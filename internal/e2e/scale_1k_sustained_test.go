@@ -576,6 +576,7 @@ func computePercentiles(durs []time.Duration) (p50, p95, p99 time.Duration) {
 // Seller SPV + Replay Claim + Reveal + Signed Receipt -> Buyer Decrypt + .nkt Verify +
 // Bilateral Countersign + Synchronous Pebble WAL Commit.
 func TestMeasured1kTPS_ColdDiscovery_Sustained10s(t *testing.T) {
+	if testing.Short() { t.Skip("skipping sustained hardware-throughput benchmark in -short mode") }
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
@@ -695,6 +696,7 @@ func TestMeasured1kTPS_ColdDiscovery_Sustained10s(t *testing.T) {
 // paid sales/sec sustained over 10 full seconds using Standing/Catalog Direct-Buy
 // (Broker.BuyDirect -> POST /v1/market/direct-quote -> binary CBOR POST /v1/market/purchase).
 func TestMeasured2kTPS_DirectBuy_Sustained10s(t *testing.T) {
+	if testing.Short() { t.Skip("skipping sustained hardware-throughput benchmark in -short mode") }
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 

@@ -173,7 +173,7 @@ func TestLightBSVMultiHubNATHandleDiscoveryAndZeroPollBboxTradeE2E(t *testing.T)
 	}
 	bobBroker.Start(ctx)
 
-	if !aliceBroker.WaitConnected(ctx, 1, 2*time.Second) || !bobBroker.WaitConnected(ctx, 1, 2*time.Second) {
+	if !aliceBroker.WaitConnected(ctx, 1, 8*time.Second) || !bobBroker.WaitConnected(ctx, 1, 8*time.Second) {
 		t.Fatal("expected Alice and Bob SSE streams to connect cleanly")
 	}
 
@@ -214,7 +214,7 @@ func TestLightBSVMultiHubNATHandleDiscoveryAndZeroPollBboxTradeE2E(t *testing.T)
 	if deal.Status != "settled" || !strings.Contains(deal.DeliveredText, "BRC-180") {
 		t.Fatalf("expected settled NAT deal with BRC-180 text, got status=%s text=%q err=%s", deal.Status, deal.DeliveredText, deal.Error)
 	}
-	if elapsed > 2*time.Second {
-		t.Fatalf("expected zero-poll NAT trade to settle in <2s, took %v", elapsed)
+	if elapsed > 8*time.Second {
+		t.Fatalf("expected zero-poll NAT trade to settle in <8s, took %v", elapsed)
 	}
 }

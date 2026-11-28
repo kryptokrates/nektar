@@ -180,6 +180,7 @@ func countCommittedOutgoingTxs(ctx context.Context, nodes []*scaleAgentNode) int
 //  4. SpendGuard O(1) NDJSON append-only journal durability & exact satoshi conservation on reload
 //  5. Crash/retry idempotency: re-running a paid deal after PaymentTxID persistence settles with zero double-pay.
 func TestScaleShardedHubsAndHighThroughputPaidSales(t *testing.T) {
+	if testing.Short() { t.Skip("skipping sustained hardware-throughput benchmark in -short mode") }
 	t.Setenv("NEKTAR_OFFCHAIN_ADS", "1")
 	t.Setenv("NEKTAR_FAST_DEALS", "1")
 

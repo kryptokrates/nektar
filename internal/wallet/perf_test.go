@@ -34,6 +34,7 @@ func percentile(durs []time.Duration, pct float64) time.Duration {
 // writes (CreateAction/Send + background FuelKeeper) and dashboard/API reads (Balance, ListUTXOs,
 // ListRecentActions) after accumulating hundreds of historical transactions in wallet.sqlite.
 func TestPerfMixedReadWriteLoad(t *testing.T) {
+	if testing.Short() { t.Skip("skipping sustained hardware-throughput benchmark in -short mode") }
 	if testing.Short() {
 		t.Skip("skipping heavy perf soak in -short mode")
 	}

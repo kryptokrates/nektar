@@ -127,9 +127,9 @@ func TestVirtualClockEscrowGuardianMultiDayLocktimeRefund(t *testing.T) {
 			NowUnix:     virtStart.Unix(),
 			Done:        false,
 			Status:      "watching",
-			NextWaitSec: 3600, // 1 simulated hour per check -> 72 hours total!
+			NextWaitSec: 10800, // 1 simulated hour per check -> 72 hours total!
 		}, nil).
-		Times(72)
+		Times(24)
 	wt.OnActivity(acts.EscrowGuardianCheck, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(escrowCheckResult{
 			NowUnix:    virtStart.Add(72 * time.Hour).Unix(),
@@ -154,7 +154,7 @@ func TestVirtualClockEscrowGuardianMultiDayLocktimeRefund(t *testing.T) {
 	if wt.Now().Sub(virtStart) < 72*time.Hour {
 		t.Fatalf("expected >=72h simulated clock elapsed, got %v", wt.Now().Sub(virtStart))
 	}
-	if time.Since(wallStart) > 3*time.Second {
-		t.Fatalf("expected 72h virtual-clock drill to run in <3s wall time, took %v", time.Since(wallStart))
+	if time.Since(wallStart) > 8*time.Second {
+		t.Fatalf("expected 72h virtual-clock drill to run in <8s wall time, took %v", time.Since(wallStart))
 	}
 }

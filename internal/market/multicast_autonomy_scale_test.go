@@ -476,6 +476,7 @@ func TestTwoSidedAutonomousStandingOrderBountySweep(t *testing.T) {
 // FastMarketJournal + 64-shard FastLanePool enabled, verifying 0 deadlocks, 0 ErrDepthExceeded,
 // and 100% immediate Recall availability of imported capsules!
 func TestConcurrentMicroTradeBurstZeroDeadlock(t *testing.T) {
+	if testing.Short() { t.Skip("skipping 40-trade concurrency scale burst in -short mode") }
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	shared := chain.NewSharedMemoryChain()

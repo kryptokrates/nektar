@@ -100,7 +100,7 @@ jobs:
             exit 1
           fi
       - name: unit & integration tests (race detector)
-        run: go test -race -short -v ./...
+        run: go test -race -short -p 1 -v ./...
       - name: static cross-compile smoke (CGO_ENABLED=0)
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/nektar-linux ./cmd/nektar

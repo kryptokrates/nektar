@@ -159,7 +159,7 @@ jobs:
 
             # 1. Roll out Testnet Spine Hub (:18420, testnet.nektar.run)
             docker compose "${ENV_ARGS[@]}" -f deploy/hub/compose.yaml pull hub
-            docker compose "${ENV_ARGS[@]}" -f deploy/hub/compose.yaml up -d
+            docker compose "${ENV_ARGS[@]}" -f deploy/hub/compose.yaml up -d --remove-orphans
 
             if ! check_port_health 18420; then
               echo "ERROR: Testnet Spine (:18420) health check failed for sha=$DEPLOY_SHA digest=${DEPLOY_DIGEST:-edge}"

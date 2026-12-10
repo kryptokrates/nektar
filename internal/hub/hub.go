@@ -235,6 +235,7 @@ type Node struct {
 	nodePushID          string
 	maxPushHops         int
 	peerPusher          *peerPushHub
+	relayMgr            *hubRelayManager
 	httpClient          *http.Client
 	metricsToken        string
 	startedAt           time.Time
@@ -454,6 +455,12 @@ func NewNode(cfg Config) (*Node, error) {
 		return nil, err
 	}
 	stateBase := filepath.Join(dataDir, "state")
+	rm, rErr := newHubRelayManager(ctx, cfg, getenv, hostWallet, stateBase)
+	if rErr != nil {
+		_ = n.Close()
+		return nil, rErr
+	}
+	n.relayMgr = rm
 	n.loadReplayCursors(filepath.Join(stateBase, "gasp-cursors.json"))
 	if err := n.mountAllModules(cfg, getenv, stateBase, defs); err != nil {
 		_ = n.Close()
@@ -1270,6 +1277,11 @@ func (n *Node) submit(ctx context.Context, rawBEEF []byte, topics []string, skip
 		}
 	}
 
+	admittedRcpt, forwardRelayHdr, relayErr := n.inspectAndGateBboxRelayBounty(ctx, linked, cleanTopics, skipScripts)
+	if relayErr != nil {
+		return nil, relayErr
+	}
+
 	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer cancel()
 	ectx = context.WithValue(ectx, verifiedBeefKey{}, beef)
@@ -1389,11 +1401,14 @@ func (n *Node) submit(ctx context.Context, rawBEEF []byte, topics []string, skip
 			admittedTopics = append(admittedTopics, t)
 		}
 	}
+	if admittedRcpt != nil {
+		n.sweepRelayBountiesForReceipt(ectx, admittedRcpt)
+	}
 	if len(admittedTopics) > 0 {
 		n.notifyLocalAdmissions(admittedTopics, atomicBytes)
 		if n.peerPusher != nil {
 			if nextTTL, visited, excludePeer, ok := resolveForwardPushHop(ctx, n.nodePushID, n.maxPushHops); ok {
-				n.peerPusher.OfferWithHop(admittedTopics, atomicBytes, nextTTL, visited, excludePeer)
+				n.peerPusher.OfferWithHopAndRelay(admittedTopics, atomicBytes, nextTTL, visited, excludePeer, forwardRelayHdr)
 			}
 		}
 	}

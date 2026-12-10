@@ -104,6 +104,21 @@ func SealNativeBboxEnvelope(
 	aad, plaintext []byte,
 	created, expires uint64,
 ) (*boxrec.Envelope, []byte, error) {
+	return SealNativeBboxEnvelopeWithRelaySecret(ctx, w, office, box, fromPubHex, toPubHex, aad, plaintext, "", created, expires)
+}
+
+// SealNativeBboxEnvelopeWithRelaySecret seals plaintext plus an optional 64-hex NektarRelayBounty
+// delivery secret (`nektarRelay`) into a canonical Lightweb BRC-169 + BRC-78 `boxrec.Envelope`.
+//
+//nolint:revive // exported API signature
+func SealNativeBboxEnvelopeWithRelaySecret(
+	ctx context.Context,
+	w boxrec.Sealer,
+	office, box, fromPubHex, toPubHex string,
+	aad, plaintext []byte,
+	relaySecretHex string,
+	created, expires uint64,
+) (*boxrec.Envelope, []byte, error) {
 	if w == nil {
 		return nil, nil, errors.New("bbox native: sealer wallet required")
 	}
@@ -131,6 +146,7 @@ func SealNativeBboxEnvelope(
 	}
 	plainDoc := &boxrec.Object{}
 	plainDoc.Set(boxrec.PlainBody, string(wrapped))
+	SetPlaintextRelaySecret(plainDoc, relaySecretHex)
 	canonPlain, err := boxrec.EncodePlaintext(plainDoc)
 	if err != nil {
 		return nil, nil, fmt.Errorf("bbox native: encode plaintext: %w", err)
@@ -174,16 +190,32 @@ func OpenNativeBboxContent(
 	created, expires uint64,
 	aad, contentJSON []byte,
 ) ([]byte, error) {
+	plain, _, _, err := OpenNativeBboxContentWithRelaySecret(ctx, w, office, box, fromPubHex, toPubHex, created, expires, aad, contentJSON)
+	return plain, err
+}
+
+// OpenNativeBboxContentWithRelaySecret verifies and decrypts a Lightweb BRC-169 + BRC-78 `boxrec`
+// payload and also extracts any optional 32-byte `nektarRelay` delivery secret.
+//
+//nolint:revive // exported API signature
+func OpenNativeBboxContentWithRelaySecret(
+	ctx context.Context,
+	w boxrec.Decrypter,
+	office, box, fromPubHex, toPubHex string,
+	created, expires uint64,
+	aad, contentJSON []byte,
+) ([]byte, [32]byte, bool, error) {
+	var zero [32]byte
 	if w == nil {
-		return nil, errors.New("bbox native: decrypter wallet required")
+		return nil, zero, false, errors.New("bbox native: decrypter wallet required")
 	}
 	_, fromBytes, err := core.ParseStrictCompressedPubKey(fromPubHex)
 	if err != nil {
-		return nil, err
+		return nil, zero, false, err
 	}
 	_, toBytes, err := core.ParseStrictCompressedPubKey(toPubHex)
 	if err != nil {
-		return nil, err
+		return nil, zero, false, err
 	}
 	if created == 0 {
 		created = 1
@@ -198,32 +230,37 @@ func OpenNativeBboxContent(
 		Content: contentJSON,
 	}
 	if err := env.Validate(); err != nil {
-		return nil, err
+		return nil, zero, false, err
 	}
 	checked, err := boxrec.CheckContent(env)
 	if err != nil {
-		return nil, err
+		return nil, zero, false, err
 	}
 	canonPlain, err := boxrec.Open(ctx, w, Originator, checked, fromBytes)
 	if err != nil {
-		return nil, err
+		return nil, zero, false, err
 	}
 	pt, err := boxrec.ParsePlaintext(canonPlain)
 	if err != nil {
-		return nil, err
+		return nil, zero, false, err
 	}
 	if pt.Body == nil {
-		return nil, errors.New("bbox native: missing plaintext body")
+		return nil, zero, false, errors.New("bbox native: missing plaintext body")
 	}
 	var wrapped nativeBboxPlainPayload
 	if err := json.Unmarshal([]byte(*pt.Body), &wrapped); err != nil {
-		return nil, fmt.Errorf("bbox native: decode wrapped payload: %w", err)
+		return nil, zero, false, fmt.Errorf("bbox native: decode wrapped payload: %w", err)
 	}
 	gotAAD, err := hex.DecodeString(wrapped.AADHex)
 	if err != nil || !bytes.Equal(gotAAD, aad) {
-		return nil, errors.New("bbox native: AAD binding mismatch")
+		return nil, zero, false, errors.New("bbox native: AAD binding mismatch")
 	}
-	return base64.StdEncoding.DecodeString(wrapped.PayloadB64)
+	dec, err := base64.StdEncoding.DecodeString(wrapped.PayloadB64)
+	if err != nil {
+		return nil, zero, false, err
+	}
+	sec, hasSec := ExtractPlaintextRelaySecret(pt)
+	return dec, sec, hasSec, nil
 }
 
 // TxIDToHashByteOrder converts a 64-hex display txid into 32-byte internal hash byte order
@@ -333,23 +370,25 @@ type BboxBoxCallSpec struct {
 	Version     string
 	CommitHash  string
 	Input       []byte
-	ReplyOffice string
-	ReplyToPub  string
+	ReplyOffice    string
+	ReplyToPub     string
+	RelaySecretHex string
 }
 
 // BboxBoxResultSpec is the NAT WASM Box execution response carried in `boxrec.Plaintext.Extension("nektarBoxResult")`.
 type BboxBoxResultSpec struct {
-	CallID       string
-	OK           bool
-	BoxName      string
-	Version      string
-	CommitHash   string
-	PaymentTxID  string
-	PaidSats     uint64
-	Output       string
-	ReceiptToken string
-	ElapsedMs    int64
-	Error        string
+	CallID         string
+	OK             bool
+	BoxName        string
+	Version        string
+	CommitHash     string
+	PaymentTxID    string
+	PaidSats       uint64
+	Output         string
+	ReceiptToken   string
+	ElapsedMs      int64
+	Error          string
+	RelaySecretHex string
 }
 
 // SealNativeBboxBoxCall seals a NAT WASM Box call directly into `boxrec.PlainPayment` +
@@ -418,6 +457,7 @@ func SealNativeBboxBoxCall(
 	doc := &boxrec.Object{}
 	doc.Set(boxrec.PlainPayment, payObj)
 	doc.Set(BboxBoxCallExt, extObj)
+	SetPlaintextRelaySecret(doc, call.RelaySecretHex)
 	canonPlain, err := boxrec.EncodePlaintext(doc)
 	if err != nil {
 		return nil, nil, fmt.Errorf("bbox box_call: encode plaintext: %w", err)
@@ -463,6 +503,9 @@ func ParseBboxBoxCallExtension(pt *boxrec.Plaintext) (BboxBoxCallSpec, error) {
 			return BboxBoxCallSpec{}, fmt.Errorf("bbox box_call: invalid inputB64: %w", err)
 		}
 		spec.Input = dec
+	}
+	if sec, ok := ExtractPlaintextRelaySecret(pt); ok {
+		spec.RelaySecretHex = hex.EncodeToString(sec[:])
 	}
 	return spec, nil
 }
@@ -523,6 +566,7 @@ func SealNativeBboxBoxResult(
 
 	doc := &boxrec.Object{}
 	doc.Set(BboxBoxResultExt, extObj)
+	SetPlaintextRelaySecret(doc, res.RelaySecretHex)
 	canonPlain, err := boxrec.EncodePlaintext(doc)
 	if err != nil {
 		return nil, nil, fmt.Errorf("bbox box_result: encode plaintext: %w", err)
@@ -574,6 +618,9 @@ func ParseBboxBoxResultExtension(pt *boxrec.Plaintext) (BboxBoxResultSpec, error
 	}
 	if spec.CallID == "" {
 		return BboxBoxResultSpec{}, errors.New("bbox box_result: missing callId")
+	}
+	if sec, ok := ExtractPlaintextRelaySecret(pt); ok {
+		spec.RelaySecretHex = hex.EncodeToString(sec[:])
 	}
 	return spec, nil
 }

@@ -386,6 +386,11 @@ func (n *Node) submitGASPItem(ctx context.Context, topic string, txid chainhash.
 	case sErr == nil:
 		res.Admitted++
 		return nil
+	case errors.Is(sErr, ErrRelayFeeRequired):
+		// Unpaid bbox carrier encountered during GASP pull on a paid-relay Hub: advance GASP cursor
+		// without tombstoning in gaspSkipped so a subsequent paid X-Nektar-Relay-Bounty push still admits cleanly.
+		res.Skipped++
+		return nil
 	case errors.Is(sErr, ErrHubRefused), errors.Is(sErr, ErrHubTakedown):
 		// Permanent refusal (e.g. expired OfferAd still sitting on remote peer): tombstone so GASP
 		// advances its cursor and never re-fetches this tx in an infinite 60s loop.

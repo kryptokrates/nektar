@@ -71,6 +71,7 @@ type BboxCascadeNoticeSpec struct {
 	PremiseStoreRoot string   `json:"premiseStoreRoot,omitempty"`
 	CommitHash       string   `json:"commitHash,omitempty"`
 	VisitedPubs      []string `json:"visitedPubs,omitempty"`
+	RelaySecretHex   string   `json:"relaySecretHex,omitempty"`
 }
 
 // BboxCascadeSubSpec registers a downstream buyer/importer as an authenticated cascade watcher
@@ -81,6 +82,7 @@ type BboxCascadeSubSpec struct {
 	SubscriberOffice string   `json:"subscriberOffice,omitempty"`
 	SubscriberHosts  []string `json:"subscriberHosts,omitempty"`
 	AllowTextSync    bool     `json:"allowTextSync"`
+	RelaySecretHex   string   `json:"relaySecretHex,omitempty"`
 }
 
 func validateCascadeNoticeSpec(spec BboxCascadeNoticeSpec) error {
@@ -251,6 +253,7 @@ func SealNativeBboxCascadeNotice(
 	doc := &boxrec.Object{}
 	doc.Set(boxrec.PlainBody, buildCascadePlainBody(spec))
 	doc.Set(BboxCascadeExt, populateCascadeExtObject(spec))
+	SetPlaintextRelaySecret(doc, spec.RelaySecretHex)
 	canonPlain, err := boxrec.EncodePlaintext(doc)
 	if err != nil {
 		return nil, nil, zero, fmt.Errorf("bbox cascade: encode plaintext: %w", err)
@@ -314,6 +317,9 @@ func ParseBboxCascadeExtension(pt *boxrec.Plaintext) (BboxCascadeNoticeSpec, err
 	}
 	if err := validateCascadeNoticeSpec(spec); err != nil {
 		return BboxCascadeNoticeSpec{}, err
+	}
+	if sec, ok := ExtractPlaintextRelaySecret(pt); ok {
+		spec.RelaySecretHex = hex.EncodeToString(sec[:])
 	}
 	return spec, nil
 }
@@ -434,6 +440,7 @@ func SealNativeBboxCascadeSub(
 	doc := &boxrec.Object{}
 	doc.Set(boxrec.PlainBody, "Register cascade watcher for "+maxNonEmpty(repo, genID))
 	doc.Set(BboxCascadeSubExt, ext)
+	SetPlaintextRelaySecret(doc, spec.RelaySecretHex)
 	canonPlain, err := boxrec.EncodePlaintext(doc)
 	if err != nil {
 		return nil, nil, zero, fmt.Errorf("bbox cascade_sub: encode plaintext: %w", err)
@@ -516,6 +523,9 @@ func OpenNativeBboxCascadeSubEnvelope(
 	}
 	if spec.UpstreamRepo == "" && spec.GenesisShardID == "" {
 		return BboxCascadeSubSpec{}, zero, errors.New("bbox cascade_sub: empty subscription coordinates")
+	}
+	if sec, ok := ExtractPlaintextRelaySecret(pt); ok {
+		spec.RelaySecretHex = hex.EncodeToString(sec[:])
 	}
 	return spec, sha256.Sum256(envCBOR), nil
 }

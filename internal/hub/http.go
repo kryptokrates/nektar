@@ -52,10 +52,11 @@ func (n *Node) Handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/metanet-handles/resolve", n.handleWellKnownResolve)
 	mux.Handle("POST /.well-known/metanet-handles/register", n.withBRC104Optional(http.HandlerFunc(n.handleWellKnownRegister)))
 	mux.HandleFunc("GET /.well-known/nektar/operator", n.handleOperatorInfo)
+	mux.HandleFunc("GET /.well-known/nektar/relay", n.handleRelayInfo)
 
 	mux.HandleFunc("GET /listTopicManagers", n.handleListTopicManagers)
 	mux.HandleFunc("GET /listLookupServiceProviders", n.handleListLookupServiceProviders)
-	mux.HandleFunc("POST /submit", n.handleSubmit)
+	mux.Handle("POST /submit", n.withBRC104Optional(http.HandlerFunc(n.handleSubmit)))
 	mux.HandleFunc("POST /lookup", n.handleLookup)
 
 	mux.HandleFunc("POST /requestSyncResponse", n.handleRequestSyncResponse)
@@ -204,7 +205,7 @@ func (n *Node) withBRC104Optional(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		n.auth104.Serve(w, r, 1<<20, func(ctx context.Context, req *http.Request, body []byte, who *auth104.Caller) auth104.Reply {
+		n.auth104.Serve(w, r, maxSubmitBodyBytes, func(ctx context.Context, req *http.Request, body []byte, who *auth104.Caller) auth104.Reply {
 			if who != nil {
 				ctx = context.WithValue(ctx, hubBRC104CallerKey{}, who)
 			}
@@ -326,6 +327,11 @@ func (n *Node) buildHubMetricsPayload() []byte {
 	writeHubPromCounter(&b, "nektar_hub_push_errors_total", "Total failed sibling Hub push deliveries (repaired by GASP).", netLbl, float64(ps.Errors))
 	writeHubPromCounter(&b, "nektar_hub_push_shed_total", "Total sibling Hub push records shed due to bounded queue saturation.", netLbl, float64(ps.Shed))
 	writeHubPromCounter(&b, "nektar_hub_uptunnel_sent_total", "Total BRC-149 records confirmed over overlay-bridge/uptunnel.", netLbl, float64(ps.UptunnelSent))
+	rs := n.RelayBountyStats()
+	writeHubPromCounter(&b, "nektar_hub_relay_bounties_accepted_total", "Total sender-funded NektarRelayBounty outputs accepted by this Hub.", netLbl, float64(rs.Accepted))
+	writeHubPromCounter(&b, "nektar_hub_relay_bounties_claimed_total", "Total NektarRelayBounty outputs claimed on-chain upon bbr\\x01 delivery receipt.", netLbl, float64(rs.Claimed))
+	writeHubPromCounter(&b, "nektar_hub_relay_sats_claimed_total", "Total satoshis claimed on-chain from NektarRelayBounty delivery receipts.", netLbl, float64(rs.SatsClaimed))
+	writeHubPromCounter(&b, "nektar_hub_relay_refused_402_total", "Total unpaid tm_bbox_* envelope submissions refused with HTTP 402.", netLbl, float64(rs.Refused402))
 
 	if n.dataDir != "" {
 		if ds, err := core.DiskUsage(n.dataDir); err == nil {
@@ -517,7 +523,15 @@ func (n *Node) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	if n.nodePushID != "" {
 		w.Header().Set(PushNodeHeader, n.nodePushID)
 	}
-	submitCtx := withPushHopMeta(r.Context(), parseIncomingPushHop(r, n.nodePushID, n.maxPushHops))
+	hopMeta := parseIncomingPushHop(r, n.nodePushID, n.maxPushHops)
+	hopMeta.relayBountyHdr = strings.TrimSpace(r.Header.Get(RelayBountyHeader))
+	if callerPub, ok := n.BRC104Caller(r); ok {
+		hopMeta.callerPubHex = callerPub
+		if len(n.operatorPubKeys) > 0 && n.operatorPubKeys[callerPub] {
+			hopMeta.isOperatorAuth = true
+		}
+	}
+	submitCtx := withPushHopMeta(r.Context(), hopMeta)
 	var steak overlay.Steak
 	if n.bridgeTrust != nil && n.bridgeTrust.Verify(r, raw) {
 		steak, err = n.SubmitBridgeVerified(submitCtx, raw, topics)
@@ -529,6 +543,10 @@ func (n *Node) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		steak, err = n.Submit(submitCtx, raw, topics)
 	}
 	if err != nil {
+		if errors.Is(err, ErrRelayFeeRequired) {
+			n.writeRelay402Challenge(w)
+			return
+		}
 		if errors.Is(err, ErrHubTakedown) && n.denyList != nil {
 			n.denyList.WriteHTTP451(w, err.Error())
 			return
@@ -946,6 +964,7 @@ func (n *Node) ManifestObject(domainOrigin, overlayOrigin string) map[string]any
 		"transportMode":       "lightbsv-bare-origin",
 		"supportedKinds":      []string{"want", "offer", "attestation", "retirement", "feed_update"},
 		"cborExtensionRule":   "rfc9413-even-critical",
+		"relay":               n.RelayDescriptor(),
 	}
 	return map[string]any{"metanet": metanet}
 }

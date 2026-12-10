@@ -98,11 +98,14 @@ func parsePushVisitedHeader(raw string) []string {
 }
 
 type pushHopMeta struct {
-	isPeerHop   bool
-	hasTTL      bool
-	forwardTTL  int
-	visited     []string
-	excludePeer string
+	isPeerHop      bool
+	hasTTL         bool
+	forwardTTL     int
+	visited        []string
+	excludePeer    string
+	relayBountyHdr string
+	callerPubHex   string
+	isOperatorAuth bool
 }
 
 type pushHopCtxKey struct{}
@@ -208,11 +211,12 @@ type PeerPushStats struct {
 }
 
 type peerPushJob struct {
-	topics      []string
-	beef        []byte
-	nextTTL     int
-	visited     []string
-	excludePeer string
+	topics         []string
+	beef           []byte
+	nextTTL        int
+	visited        []string
+	excludePeer    string
+	relayBountyHdr string
 }
 
 // peerPushHub forwards newly admitted independent-UTXO carriers asynchronously to:
@@ -313,11 +317,16 @@ func newPeerPushHub(
 
 // Offer enqueues an admitted carrier non-blockingly with the default first-hop forward TTL.
 func (h *peerPushHub) Offer(topics []string, atomicBEEF []byte) {
-	h.OfferWithHop(topics, atomicBEEF, defaultMaxPushHops-1, nil, "")
+	h.OfferWithHopAndRelay(topics, atomicBEEF, defaultMaxPushHops-1, nil, "", "")
 }
 
 // OfferWithHop enqueues an admitted carrier non-blockingly for bounded multi-hop cross-Hub push replication.
 func (h *peerPushHub) OfferWithHop(topics []string, atomicBEEF []byte, nextTTL int, visited []string, excludePeer string) {
+	h.OfferWithHopAndRelay(topics, atomicBEEF, nextTTL, visited, excludePeer, "")
+}
+
+// OfferWithHopAndRelay enqueues an admitted carrier plus any sender-funded X-Nektar-Relay-Bounty sidecar header.
+func (h *peerPushHub) OfferWithHopAndRelay(topics []string, atomicBEEF []byte, nextTTL int, visited []string, excludePeer, relayBountyHdr string) {
 	if h == nil || len(topics) == 0 || len(atomicBEEF) == 0 || nextTTL < 0 {
 		return
 	}
@@ -355,11 +364,12 @@ func (h *peerPushHub) OfferWithHop(topics []string, atomicBEEF []byte, nextTTL i
 	h.bytes.Add(sz)
 	select {
 	case h.ch <- peerPushJob{
-		topics:      pushTopics,
-		beef:        cp,
-		nextTTL:     nextTTL,
-		visited:     cpVis,
-		excludePeer: strings.TrimRight(strings.TrimSpace(excludePeer), "/"),
+		topics:         pushTopics,
+		beef:           cp,
+		nextTTL:        nextTTL,
+		visited:        cpVis,
+		excludePeer:    strings.TrimRight(strings.TrimSpace(excludePeer), "/"),
+		relayBountyHdr: strings.TrimSpace(relayBountyHdr),
 	}:
 	default:
 		h.bytes.Add(-sz)
@@ -430,6 +440,9 @@ func (h *peerPushHub) pushJobHTTPS(ctx context.Context, job peerPushJob) {
 		if visStr != "" {
 			req.Header.Set(PushVisitedHeader, visStr)
 		}
+		if job.relayBountyHdr != "" {
+			req.Header.Set(RelayBountyHeader, job.relayBountyHdr)
+		}
 		resp, dErr := h.client.Do(req)
 		if dErr != nil {
 			cancel()
@@ -442,9 +455,12 @@ func (h *peerPushHub) pushJobHTTPS(ctx context.Context, job peerPushJob) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 		cancel()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		switch {
+		case resp.StatusCode >= 200 && resp.StatusCode < 300:
 			h.sent.Add(1)
-		} else {
+		case resp.StatusCode == http.StatusPaymentRequired:
+			// Paid peer refused unpaid transit cleanly (not a transport error).
+		default:
 			h.errs.Add(1)
 		}
 	}

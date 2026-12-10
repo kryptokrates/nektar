@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/chainhash"
+	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
@@ -37,6 +38,8 @@ var (
 	ErrRateLimited = errors.New("hub: rate limit exceeded")
 	// ErrHubTakedown classifies operator takedown / tombstoned items (HTTP 451).
 	ErrHubTakedown = errors.New("hub: blocked by operator takedown policy")
+	// ErrRelayFeeRequired classifies unpaid store-and-forward bbox envelope submissions when MinRelayFeeSats > 0 (HTTP 402).
+	ErrRelayFeeRequired = errors.New("hub: relay bounty fee required")
 	// ErrHubRequiresUnix is returned on Windows when starting an overlay-engine host replica (D7).
 	ErrHubRequiresUnix = errors.New("hub: LightBSV overlay-engine host requires Linux or macOS (use WSL2 or Docker on Windows)")
 )
@@ -74,9 +77,13 @@ type Config struct {
 	UptunnelAddrs   []string // optional BRC-149 TCP uptunnel endpoints (`overlay-bridge/uptunnel`)
 	DisablePeerPush bool     // disables instant async HTTPS push to GASPPeers (useful in pure GASP-only tests)
 	GASPInterval    time.Duration
-	GASPConcurrency int
-	MinFeeSatPerKB  uint64
-	DenyList        *policy.DenyList
+	GASPConcurrency  int
+	MinFeeSatPerKB   uint64
+	MinRelayFeeSats  uint64 // required NektarRelayBounty sats per paid tm_bbox_* envelope hop (0 = free; env OVERLAY_MIN_RELAY_FEE_SATS)
+	FreePeerPubKeys  []string
+	RelayPayoutPKH   []byte // optional 20-byte P2PKH override for swept relay bounties (defaults to Hub's BRC-42 relay claim PKH)
+	RelayBroadcaster func(ctx context.Context, claimTx *transaction.Transaction, claimedSats uint64) error
+	DenyList         *policy.DenyList
 }
 
 // SyncResult summarizes one GASP + ordered Replayer catch-up round from a sibling replica.

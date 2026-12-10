@@ -310,10 +310,11 @@ func TestLiveTestnetMultiHopOfflineCascade(t *testing.T) {
 
 	// 1. Alice writes premise P1 ("Pushups are best for building chest") and exports a signed .nkt Capsule.
 	p1, err := aliceMem.Remember(ctx, memory.RememberInput{
-		Shard:  "fitness",
-		Path:   "chest.md",
-		Text:   "Pushups are best for building chest",
-		Public: true,
+		Shard:      "fitness",
+		Path:       "chest.md",
+		Text:       "Pushups are best for building chest",
+		Public:     true,
+		AutoAnchor: true,
 	})
 	if err != nil {
 		bob.close()

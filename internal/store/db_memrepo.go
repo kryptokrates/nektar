@@ -186,6 +186,29 @@ func (d *DB) GetMemObject(hash string) (string, []byte, error) {
 	return kind, body, err
 }
 
+// ListMemObjectBodiesByKind returns raw object bodies for a given kind (e.g. "blob") capped at limit rows.
+func (d *DB) ListMemObjectBodiesByKind(kind string, limit int) ([][]byte, error) {
+	rdb, release := d.rdb()
+	defer release()
+	if limit <= 0 {
+		limit = 4096
+	}
+	rows, err := rdb.QueryContext(context.Background(), `SELECT body_json FROM mem_objects WHERE kind = ? LIMIT ?`, kind, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]byte
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		out = append(out, body)
+	}
+	return out, rows.Err()
+}
+
 // MarkBlobRedacted records a content-addressed blob hash as cryptographically erased (tombstoned).
 func (d *DB) MarkBlobRedacted(blobHash, reason, tombstoneCommit string, redactedAt int64) error {
 	if blobHash == "" {

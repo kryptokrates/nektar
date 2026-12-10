@@ -209,7 +209,10 @@ func (s *Service) verifyAnchoredCommitSPV(ctx context.Context, shard string, c m
 			if vr.OK {
 				return true
 			}
-			return allowUnanchoredDraft && (vr.Reason == "Unsettled" || vr.Reason == "InsufficientDepth" || (vr.Reason == "TrackerUnavailable" && vr.AncestryVerified))
+			if vr.Reason == "Unsettled" || vr.Reason == "InsufficientDepth" || vr.Reason == "TrackerUnavailable" {
+				return vr.AncestryVerified || allowUnanchoredDraft
+			}
+			return false
 		}
 	}
 	return false

@@ -361,3 +361,76 @@ func TestRemoteCascadeAuthorityPinAndThreeAgentSupplyChain(t *testing.T) {
 		t.Fatalf("expected Charlie's local cascadeInbox to contain 1 updated alert, got %+v (err=%v)", charlieInbox, err)
 	}
 }
+
+func TestEditingDerivedNoteClearsNeedsReviewCascadeBannerAndPreservesActiveLineage(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestMemoryForChain(t)
+
+	p1, err := svc.Remember(ctx, RememberInput{
+		Shard: "fitness",
+		Text:  "Pushups are best for building chest",
+	})
+	if err != nil {
+		t.Fatalf("Remember P1: %v", err)
+	}
+	d1, err := svc.Remember(ctx, RememberInput{
+		Shard: "fitness",
+		Text:  "Preparations for bodybuilding using best chest workouts",
+	})
+	if err != nil || d1.AORGKind != core.AORGDerived {
+		t.Fatalf("Remember D1: kind=%v err=%v", d1.AORGKind, err)
+	}
+
+	// 1. Premise auto-cascades D1 -> D2 ("(benchpress)") and pushes an "updated" notice.
+	p2, err := svc.Remember(ctx, RememberInput{
+		Shard:      "fitness",
+		Text:       "Benchpress is best for building chest",
+		Supersedes: p1.Seq,
+	})
+	if err != nil || len(p2.CascadedDerivations) != 1 {
+		t.Fatalf("Remember P2: cascades=%+v err=%v", p2.CascadedDerivations, err)
+	}
+	d2Seq := p2.CascadedDerivations[0].NewDerivedSeq
+
+	// 2. Premise changes topic/structure -> pushes "needs_review" notice for D2.
+	p3, err := svc.Remember(ctx, RememberInput{
+		Shard:      "fitness",
+		Text:       "Rest 48 hours between heavy compound chest sessions",
+		Supersedes: p2.Seq,
+	})
+	if err != nil || len(p3.CascadedDerivations) != 1 || p3.CascadedDerivations[0].Status != "needs_review" {
+		t.Fatalf("expected needs_review cascade on P3, got %+v (err=%v)", p3.CascadedDerivations, err)
+	}
+	inboxBefore, err := svc.ListCascadeInbox(ctx)
+	if err != nil || len(inboxBefore) == 0 {
+		t.Fatalf("expected non-empty cascadeInbox before edit, got %+v (err=%v)", inboxBefore, err)
+	}
+
+	// 3. User reviews & saves an edit on D2 (matching handleFragmentEdit's CarryForwardActiveDerivedEdges + Supersedes).
+	d2Rec, err := svc.DB().GetFragment("fitness", d2Seq)
+	if err != nil {
+		t.Fatalf("GetFragment D2: %v", err)
+	}
+	carried := svc.CarryForwardActiveDerivedEdges("fitness", d2Rec)
+	if len(carried) != 1 || carried[0].TargetSeq != p3.Seq {
+		t.Fatalf("expected CarryForwardActiveDerivedEdges to rewire to active P3 (seq=%d), got %+v", p3.Seq, carried)
+	}
+	d3, err := svc.Remember(ctx, RememberInput{
+		Shard:      "fitness",
+		Text:       "Preparations for bodybuilding: rest 48 hours between heavy compound chest sessions",
+		Supersedes: d2Seq,
+		Refines:    carried,
+	})
+	if err != nil {
+		t.Fatalf("Remember D3 (manual edit): %v", err)
+	}
+
+	// 4. Both cascade notices targeting D1/D2 must now be auto-acknowledged, and D3 must remain valid & derived!
+	inboxAfter, err := svc.ListCascadeInbox(ctx)
+	if err != nil || len(inboxAfter) != 0 {
+		t.Fatalf("expected empty cascadeInbox after manual edit of derived note, got %+v (err=%v)", inboxAfter, err)
+	}
+	if val := svc.EvaluateFragmentValidity("fitness", d3.Seq); val.FragmentInvalid() {
+		t.Fatalf("expected edited derived note D3 to be active/valid, got %+v", val)
+	}
+}

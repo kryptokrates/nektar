@@ -1218,10 +1218,14 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 	}
 	var impacted []string
 	seenSup := make(map[string]bool)
+	isUserEdit := in.cascadeDepth == 0 && in.Source != "aorg-cascade"
 	if in.Supersedes > 0 {
 		seenSup[fmt.Sprintf("%s#%d", in.Shard, in.Supersedes)] = true
 		if imp, err := s.OnRevision(ctx, in.Shard, in.Supersedes); err == nil {
 			impacted = append(impacted, imp...)
+		}
+		if isUserEdit {
+			s.AckCascadeNoticesForDerived(ctx, in.Shard, in.Supersedes)
 		}
 		fireSup(in.Shard, in.Supersedes, "superseded")
 	}
@@ -1236,6 +1240,9 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 		seenSup[k] = true
 		if imp, err := s.OnRevision(ctx, e.TargetShard, e.TargetSeq); err == nil {
 			impacted = append(impacted, imp...)
+		}
+		if isUserEdit {
+			s.AckCascadeNoticesForDerived(ctx, e.TargetShard, e.TargetSeq)
 		}
 		if e.Kind == core.RefinementSupersedes {
 			fireSup(e.TargetShard, e.TargetSeq, e.Reason)

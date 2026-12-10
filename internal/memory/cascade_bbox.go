@@ -400,6 +400,134 @@ func (s *Service) AckCascadeInbox(_ context.Context, ids []string, ackAll bool) 
 	return rcpHash, len(verifiedAcks), nil
 }
 
+// AckCascadeNoticesForDerived acknowledges any pending cascade inbox notices targeting
+// derivedShard#derivedSeq (or any ancestor in its Supersedes chain) after an operator/user
+// manually edits, restores, supersedes, or retracts that derived note.
+func (s *Service) AckCascadeNoticesForDerived(ctx context.Context, derivedShard string, derivedSeq int64) int {
+	if s == nil || s.db == nil || strings.TrimSpace(derivedShard) == "" || derivedSeq <= 0 {
+		return 0
+	}
+	inbox, err := s.ListCascadeInbox(ctx)
+	if err != nil || len(inbox) == 0 {
+		return 0
+	}
+	matchSeqs := map[int64]bool{derivedSeq: true}
+	curShard, curSeq := derivedShard, derivedSeq
+	for range 24 {
+		rec, gErr := s.db.GetFragment(curShard, curSeq)
+		if gErr != nil || rec.Supersedes <= 0 || matchSeqs[rec.Supersedes] {
+			break
+		}
+		matchSeqs[rec.Supersedes] = true
+		curSeq = rec.Supersedes
+	}
+	var ids []string
+	for _, ev := range inbox {
+		if !strings.EqualFold(strings.TrimSpace(ev.DerivedShard), strings.TrimSpace(derivedShard)) {
+			continue
+		}
+		if matchSeqs[ev.OldDerivedSeq] || matchSeqs[ev.NewDerivedSeq] {
+			ids = append(ids, ev.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return 0
+	}
+	_, acked, ackErr := s.AckCascadeInbox(ctx, ids, false)
+	if ackErr != nil {
+		return 0
+	}
+	return acked
+}
+
+// CarryForwardActiveDerivedEdges returns active RefinementDerivedFrom edges from orig,
+// advancing any superseded premise target to its latest active head fragment (and dropping
+// forgotten or contradicted premises) so manually edited revisions preserve clean lineage.
+func (s *Service) CarryForwardActiveDerivedEdges(defaultShard string, orig store.FragmentRecord) []core.RefinementEdge {
+	if s == nil || s.db == nil || len(orig.Provenance) == 0 {
+		return nil
+	}
+	prov, err := core.ParseProvenance(orig.Provenance)
+	if err != nil || len(prov.Refines) == 0 {
+		return nil
+	}
+	var out []core.RefinementEdge
+	seen := make(map[string]bool, len(prov.Refines))
+	for _, e := range prov.Refines {
+		if e.Kind != core.RefinementDerivedFrom || e.TargetSeq <= 0 {
+			continue
+		}
+		tShard := strings.TrimSpace(e.TargetShard)
+		if tShard == "" {
+			tShard = defaultShard
+		}
+		headShard, headRec, ok := s.resolveActivePremiseHead(tShard, e.TargetSeq)
+		if !ok {
+			continue
+		}
+		key := fmt.Sprintf("%s#%d", headShard, headRec.Seq)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		nextEdge := core.RefinementEdge{
+			TargetShard: headShard,
+			TargetSeq:   headRec.Seq,
+			TargetHDP:   headRec.HDP,
+			Kind:        core.RefinementDerivedFrom,
+			Reason:      e.Reason,
+		}
+		if headShard == tShard && headRec.Seq == e.TargetSeq {
+			nextEdge.TargetClaim = e.TargetClaim
+			nextEdge.TargetClaimHash = e.TargetClaimHash
+		}
+		out = append(out, nextEdge)
+	}
+	return out
+}
+
+func (s *Service) resolveActivePremiseHead(shard string, seq int64) (string, store.FragmentRecord, bool) {
+	curShard, curSeq := shard, seq
+	visited := make(map[string]bool, 8)
+	for range 24 {
+		k := fmt.Sprintf("%s#%d", curShard, curSeq)
+		if visited[k] {
+			break
+		}
+		visited[k] = true
+		rec, err := s.db.GetFragment(curShard, curSeq)
+		if err != nil || rec.Forgotten {
+			return "", store.FragmentRecord{}, false
+		}
+		children, cErr := s.db.ListAORGChildren(curShard, curSeq, rec.HDP)
+		if cErr != nil || len(children) == 0 {
+			if s.EvaluateFragmentValidity(curShard, curSeq).FragmentInvalid() {
+				return "", store.FragmentRecord{}, false
+			}
+			return curShard, rec, true
+		}
+		var nextShard string
+		var nextSeq int64
+		for _, ch := range children {
+			if core.RefinementKind(ch.Kind) == core.RefinementSupersedes && ch.ToClaimIdx < 0 && ch.FromSeq > nextSeq {
+				if cand, gErr := s.db.GetFragment(ch.FromShard, ch.FromSeq); gErr == nil && !cand.Forgotten {
+					nextShard = ch.FromShard
+					nextSeq = ch.FromSeq
+				}
+			}
+		}
+		if nextSeq > 0 {
+			curShard, curSeq = nextShard, nextSeq
+			continue
+		}
+		if s.EvaluateFragmentValidity(curShard, curSeq).FragmentInvalid() {
+			return "", store.FragmentRecord{}, false
+		}
+		return curShard, rec, true
+	}
+	return "", store.FragmentRecord{}, false
+}
+
 func (s *Service) countSupersessionDepth(f store.FragmentRecord) int {
 	if s == nil || s.db == nil {
 		return 1

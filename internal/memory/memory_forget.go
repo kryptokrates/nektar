@@ -449,6 +449,7 @@ func (s *Service) ForgetWithOpts(ctx context.Context, shard string, seq int64, p
 	_ = s.appendRetractionVertex(ctx, rec, authorPubHex, now)
 	s.evictFragmentVector(shard, seq)
 	s.invalidateProjectionCache()
+	s.AckCascadeNoticesForDerived(ctx, shard, seq)
 	if _, rErr := s.ReconcileRevisedReceipts(ctx, shard, seq); rErr != nil {
 		log.Printf("memory: reconcile revised receipts %s#%d: %v", shard, seq, rErr)
 	}

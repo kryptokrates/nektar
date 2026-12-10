@@ -304,7 +304,7 @@ func (s *Service) RepoTreeAuthorized(ctx context.Context, repo, branch, commitHa
 		emptyTree, _ := memrepo.BuildTree(nil)
 		return nil, emptyTree, map[string]memrepo.BlobObject{}, nil
 	}
-	tr, err := s.loadTreeObject(c.TreeHash)
+	tr, err := s.loadTreeObjectForRepo(repo, c.Seq, c.TreeHash)
 	if err != nil {
 		return c, nil, nil, err
 	}

@@ -224,6 +224,20 @@
   let retractBusy = $state(false)
   let shredConfirm = $state(false)
 
+  async function ackPendingCascadeForFact() {
+    const ids = (s.cascadeInbox ?? [])
+      .filter(
+        (item) =>
+          item.derivedShard === fact.shard &&
+          (item.newDerivedSeq === fact.seq || item.oldDerivedSeq === fact.seq)
+      )
+      .map((item) => item.id)
+      .filter(Boolean)
+    if (ids.length > 0) {
+      await postJSON('/v1/inbox/cascade/ack', { ids }).catch(() => {})
+    }
+  }
+
   async function retractMemory() {
     if (retractBusy || fact.retracted) return
     retractBusy = true
@@ -238,6 +252,7 @@
         onToast(r.data.error ?? 'Could not retract memory', true)
         return
       }
+      await ackPendingCascadeForFact()
       onToast(
         r.data.retractedAtBlock
           ? `Marked outdated (as of Block #${r.data.retractedAtBlock.toLocaleString('en-US')}) · older proofs stay verifiable`
@@ -263,6 +278,7 @@
         onToast(r.data.error ?? 'Could not shred decryption key', true)
         return
       }
+      await ackPendingCascadeForFact()
       shredConfirm = false
       onToast('Decryption key shredded (GDPR) · ciphertext unrecoverable')
       await onRefresh()
@@ -280,7 +296,7 @@
       const r = await postJSON<{
         ok?: boolean
         error?: string
-        fragment?: { cascadedDerivations?: Array<{ status?: string }> }
+        fragment?: { shard?: string; seq?: number; cascadedDerivations?: Array<{ status?: string }> }
       }>(
         `/v1/memories/${encodeURIComponent(fact.shard)}/fragment/${fact.seq}/claim`,
         { claimIndex: claim.index, action: 'supersede', replacementText: nextText }
@@ -292,6 +308,8 @@
       claimSupersedeIdx = null
       selectedClaimIdx = null
       claimReplacementDraft = ''
+      await ackPendingCascadeForFact()
+      onDismissDeepLink?.()
       const cascadedCount = (r.data.fragment?.cascadedDerivations ?? []).filter((c) => c.status === 'updated').length
       onToast(
         cascadedCount > 0
@@ -299,6 +317,9 @@
           : 'Sentence updated'
       )
       await onRefresh()
+      if (claimsList.length <= 1 && r.data.fragment?.seq && r.data.fragment.seq !== fact.seq) {
+        onOpenMemory?.(r.data.fragment.shard || fact.shard, r.data.fragment.seq)
+      }
     } finally {
       claimBusy = false
     }
@@ -318,6 +339,8 @@
       }
       selectedClaimIdx = null
       claimSupersedeIdx = null
+      await ackPendingCascadeForFact()
+      onDismissDeepLink?.()
       onToast('Sentence marked outdated')
       await onRefresh()
     } finally {
@@ -498,6 +521,8 @@
       })
       const j = (await r.json().catch(() => ({}))) as {
         error?: string
+        shard?: string
+        seq?: number
         cascadedDerivations?: Array<{ status?: string }>
       }
       if (!r.ok) {
@@ -505,6 +530,8 @@
         return
       }
       editing = false
+      await ackPendingCascadeForFact()
+      onDismissDeepLink?.()
       const cascadedCount = (j.cascadedDerivations ?? []).filter((c) => c.status === 'updated').length
       if (cascadedCount > 0) {
         onToast(`Saved · ${cascadedCount} linked ${cascadedCount === 1 ? 'note' : 'notes'} auto-updated`)
@@ -512,6 +539,9 @@
         onToast(isAutoAnchor ? 'Saved · locking shortly' : 'Saved new version')
       }
       await onRefresh()
+      if (j.seq && j.seq !== fact.seq) {
+        onOpenMemory?.(j.shard || fact.shard, j.seq)
+      }
     } finally {
       editBusy = false
     }
@@ -563,7 +593,7 @@
     if (restoreBusyRev !== null) return
     restoreBusyRev = rev
     try {
-      const r = await postJSON<{ ok?: boolean; error?: string }>(
+      const r = await postJSON<{ ok?: boolean; shard?: string; seq?: number; error?: string }>(
         `/v1/memories/${encodeURIComponent(fact.shard)}/fragment/${fact.seq}/restore`,
         { rev }
       )
@@ -571,8 +601,13 @@
         onToast(r.data.error ?? `Could not restore v${rev}`, true)
         return
       }
+      await ackPendingCascadeForFact()
+      onDismissDeepLink?.()
       onToast(`Restored v${rev} as new revision on ${activeBranch}`)
       await onRefresh()
+      if (r.data.seq && r.data.seq !== fact.seq) {
+        onOpenMemory?.(r.data.shard || fact.shard, r.data.seq)
+      }
     } finally {
       restoreBusyRev = null
     }

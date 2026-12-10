@@ -2501,6 +2501,12 @@
     padding: 0.04rem 0.2rem;
     font-weight: 600;
   }
+  .d-tok.del + .d-tok.add {
+    margin-left: 0.22rem;
+  }
+  .bad {
+    color: var(--bad);
+  }
   .d-line {
     display: grid;
     grid-template-columns: 20px minmax(0, 1fr);

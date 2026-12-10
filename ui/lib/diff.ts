@@ -113,76 +113,41 @@ function lcsSeq(a: string[], b: string[]): InlineDiffToken[] {
   return out
 }
 
-function charDiff(a: string, b: string): InlineDiffToken[] {
-  if (a === b) return a ? [{ kind: 'eq', text: a }] : []
-  let p = 0
-  const maxP = Math.min(a.length, b.length)
-  while (p < maxP && a.charCodeAt(p) === b.charCodeAt(p)) p++
-  let s = 0
-  const maxS = Math.min(a.length - p, b.length - p)
-  while (s < maxS && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++
-
-  const out: InlineDiffToken[] = []
-  if (p > 0) pushToken(out, 'eq', a.slice(0, p))
-  const midA = a.slice(p, a.length - s)
-  const midB = b.slice(p, b.length - s)
-  if (midA.length > 0 && midB.length > 0 && midA.length * midB.length <= 16000) {
-    for (const t of lcsSeq([...midA], [...midB])) pushToken(out, t.kind, t.text)
-  } else {
-    if (midA) pushToken(out, 'del', midA)
-    if (midB) pushToken(out, 'add', midB)
-  }
-  if (s > 0) pushToken(out, 'eq', a.slice(a.length - s))
-  return out
-}
-
 /**
- * Computes a surgical word + character inline diff between two strings.
- * Exact common prefixes/suffixes are isolated first, then word-token LCS runs on the middle,
- * and adjacent replaced tokens are refined down to the exact changed characters.
+ * Computes a clean word-token inline diff between two strings.
+ * Exact common prefix/suffix tokens are isolated first, then word-token LCS runs on the middle
+ * so whole words are highlighted cleanly instead of slicing words mid-character (e.g. "th" + "e UK" / "ailand").
  */
 function computePreciseInlineDiff(oldText: string, newText: string): InlineDiffToken[] {
   if (oldText === newText) return oldText ? [{ kind: 'eq', text: oldText }] : []
   if (!oldText) return newText ? [{ kind: 'add', text: newText }] : []
   if (!newText) return [{ kind: 'del', text: oldText }]
 
-  let p = 0
-  const maxP = Math.min(oldText.length, newText.length)
-  while (p < maxP && oldText.charCodeAt(p) === newText.charCodeAt(p)) p++
-  let s = 0
-  const maxS = Math.min(oldText.length - p, newText.length - p)
-  while (s < maxS && oldText.charCodeAt(oldText.length - 1 - s) === newText.charCodeAt(newText.length - 1 - s)) s++
+  const tokRe = /[A-Za-z0-9_]+|\s+|[^\w\s]/g
+  const toksA = oldText.match(tokRe) ?? [oldText]
+  const toksB = newText.match(tokRe) ?? [newText]
 
-  const midA = oldText.slice(p, oldText.length - s)
-  const midB = newText.slice(p, newText.length - s)
+  let p = 0
+  const maxP = Math.min(toksA.length, toksB.length)
+  while (p < maxP && toksA[p] === toksB[p]) p++
+  let s = 0
+  const maxS = Math.min(toksA.length - p, toksB.length - p)
+  while (s < maxS && toksA[toksA.length - 1 - s] === toksB[toksB.length - 1 - s]) s++
+
+  const midA = toksA.slice(p, toksA.length - s)
+  const midB = toksB.slice(p, toksB.length - s)
 
   const out: InlineDiffToken[] = []
-  if (p > 0) pushToken(out, 'eq', oldText.slice(0, p))
+  if (p > 0) pushToken(out, 'eq', toksA.slice(0, p).join(''))
 
-  if (midA && midB) {
-    const tokRe = /[A-Za-z0-9_]+|\s+|[^\w\s]/g
-    const toksA = midA.match(tokRe) ?? [midA]
-    const toksB = midB.match(tokRe) ?? [midB]
-    const wordDiff = lcsSeq(toksA, toksB)
-    for (let k = 0; k < wordDiff.length; k++) {
-      const cur = wordDiff[k]
-      const nxt = wordDiff[k + 1]
-      if (cur.kind === 'del' && nxt && nxt.kind === 'add') {
-        for (const ct of charDiff(cur.text, nxt.text)) pushToken(out, ct.kind, ct.text)
-        k++
-      } else if (cur.kind === 'add' && nxt && nxt.kind === 'del') {
-        for (const ct of charDiff(nxt.text, cur.text)) pushToken(out, ct.kind, ct.text)
-        k++
-      } else {
-        pushToken(out, cur.kind, cur.text)
-      }
-    }
+  if (midA.length > 0 && midB.length > 0) {
+    for (const t of lcsSeq(midA, midB)) pushToken(out, t.kind, t.text)
   } else {
-    if (midA) pushToken(out, 'del', midA)
-    if (midB) pushToken(out, 'add', midB)
+    if (midA.length > 0) pushToken(out, 'del', midA.join(''))
+    if (midB.length > 0) pushToken(out, 'add', midB.join(''))
   }
 
-  if (s > 0) pushToken(out, 'eq', oldText.slice(oldText.length - s))
+  if (s > 0) pushToken(out, 'eq', toksA.slice(toksA.length - s).join(''))
   return out
 }
 

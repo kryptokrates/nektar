@@ -225,7 +225,7 @@
 
 <div class="pg-workbench" data-testid="playground-workbench">
   <!-- Calm Top Strip (4 developer tabs hidden by default unless Developer Inspector / Developer Mode is ON) -->
-  <div class="pg-top">
+  <div class="pg-top" class:pg-top-centered={!showTabBar}>
     {#if showTabBar}
       <div class="pg-tabs" role="tablist" aria-label="Test AI views" bind:this={tabsEl}>
         <span
@@ -376,6 +376,20 @@
     flex-wrap: wrap;
     gap: 0.65rem;
   }
+  .pg-top.pg-top-centered {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+  }
+  .pg-top.pg-top-centered .pg-sub {
+    grid-column: 2;
+    text-align: center;
+  }
+  .pg-top.pg-top-centered .dev-insp-btn {
+    grid-column: 3;
+    justify-self: end;
+    margin-left: 0;
+  }
   .pg-sub {
     margin: 0;
   }
@@ -471,6 +485,15 @@
   @media (max-width: 720px) {
     .pg-workbench {
       padding: 0.75rem 0.85rem 1.8rem;
+    }
+    .pg-top.pg-top-centered {
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+    .pg-top.pg-top-centered .pg-sub,
+    .pg-top.pg-top-centered .dev-insp-btn {
+      grid-column: 1;
+      justify-self: center;
     }
   }
 </style>

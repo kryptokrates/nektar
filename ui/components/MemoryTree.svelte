@@ -2724,10 +2724,11 @@
   }
   .link-pop {
     position: absolute;
-    left: 0;
+    right: 0;
+    left: auto;
     top: calc(100% + 6px);
     z-index: 30;
-    min-width: 280px;
+    min-width: 220px;
     max-width: min(360px, calc(100vw - 2rem));
     background: var(--surf);
     border: 1px solid var(--line2);

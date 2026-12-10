@@ -950,6 +950,8 @@ func (tb *Toolbox) resolveTwoLayerKeyedClaims(
 	slots := make(map[provenClaimKey]*keyedSlot, len(pairs))
 	var out keyedTwoLayerResolution
 	nliMgr := tb.NLIManager()
+	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
+	concreteNouns := extractPlaygroundConcreteNouns(question)
 
 	for _, rawPair := range pairs {
 		if !rawPair.Mapped {
@@ -971,7 +973,11 @@ func (tb *Toolbox) resolveTwoLayerKeyedClaims(
 				} else {
 					ok = false
 					out.nliRejectedCount++
-					if verdict.Label == "contradiction" || verdict.Entailment < 0.25 {
+					// Only treat an NLI rejection as an unrecoverable off-topic substitution when the
+					// underlying note itself did NOT lexically match the question's concrete nouns;
+					// if the note genuinely answers the question, allow exact-quote fallback in-place.
+					if (verdict.Label == "contradiction" || verdict.Entailment < 0.25) &&
+						scorePlaygroundFragmentLexical(qTerms, shortTerms, concreteNouns, pair.Fragment) == 0 {
 						isSub = true
 					}
 				}
@@ -1003,8 +1009,6 @@ func (tb *Toolbox) resolveTwoLayerKeyedClaims(
 		}
 	}
 
-	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
-	concreteNouns := extractPlaygroundConcreteNouns(question)
 	var flatSentences []string
 
 	for _, key := range order {

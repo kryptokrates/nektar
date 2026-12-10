@@ -472,4 +472,21 @@ func TestPlaygroundRejectsCategorySubstitutionPhoneVsCar(t *testing.T) {
 	if !foundNLITrace {
 		t.Fatalf("expected NLI model name in ToolTrace, got %+v", phoneNLI.ToolTrace)
 	}
+
+	// 5. When the note genuinely matches the question ("phone") and Tier 2 NLI rejects a bad LLM
+	// paraphrase, Playground MUST fall back in-place to the exact verified note quote (never refuse!).
+	nliReject := nli.NewManager(nli.Config{Provider: "off"})
+	nliReject.AttachBackend(&mockNLIVerifier{
+		fn: func(_, _ string) nli.Verdict {
+			return nli.Verdict{Entailment: 0.05, Neutral: 0.15, Contradiction: 0.80, Label: "contradiction", Model: "mock-nli-strict", Provider: "mock"}
+		},
+	})
+	tb.SetNLIManager(nliReject)
+	fallbackRes, err := tb.RunPlaygroundLocalWithGates(ctx, "what is my favorite phone?", "all", "", playgroundGateOpts{style: "natural"})
+	if err != nil {
+		t.Fatalf("NLI fallback query: %v", err)
+	}
+	if !fallbackRes.Grounded || fallbackRes.ReceiptToken == "" || !strings.Contains(strings.ToLower(fallbackRes.Answer), "samsung is my favorite phone") {
+		t.Fatalf("expected exact-quote fallback when NLI rejects paraphrase of matching note, got grounded=%v ans=%q", fallbackRes.Grounded, fallbackRes.Answer)
+	}
 }

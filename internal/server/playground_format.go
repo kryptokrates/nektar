@@ -21,12 +21,16 @@ const (
 	// HonestyNoteDeterministic is reserved strictly for zero-LLM deterministic projections
 	// (Exact quotes, Bullets, Table, JSON).
 	HonestyNoteDeterministic = "Deterministic zero-drift format from signed notes"
+
+	// HonestyNoteCompiler is shown when prose is rendered by the pure-Go slot compiler
+	// directly from MPE-committed CanonicalAssertion fields ("Compiler, Not Author").
+	HonestyNoteCompiler = "Compiled deterministically from committed assertion fields"
 )
 
 // PlaygroundPresentation carries Layer 2 (human/structured presentation) alongside
 // Layer 1 (the exact proven claims signed inside Receipt.Answer).
 type PlaygroundPresentation struct {
-	Kind          string                `json:"kind"`                    // "deterministic" | "constrained_paraphrase"
+	Kind          string                `json:"kind"`                    // "deterministic" | "compiled_assertion" | "constrained_paraphrase"
 	Format        string                `json:"format"`                  // "prose" | "exact" | "bullets" | "table" | "json"
 	Text          string                `json:"text"`                    // rendered presentation text
 	LinkedText    string                `json:"linkedText,omitempty"`    // markdown citation links over verified spans
@@ -83,13 +87,18 @@ func prettyShardLabel(shard string) string {
 }
 
 type deterministicJSONClaim struct {
-	Shard      string `json:"shard"`
-	Seq        int64  `json:"seq"`
-	Claim      *int   `json:"claim,omitempty"`
-	ClaimHash  string `json:"claimHash,omitempty"`
-	Text       string `json:"text"`
-	Settled    bool   `json:"settled"`
-	AnchorTxID string `json:"anchorTxid,omitempty"`
+	Shard         string `json:"shard"`
+	Seq           int64  `json:"seq"`
+	Claim         *int   `json:"claim,omitempty"`
+	ClaimHash     string `json:"claimHash,omitempty"`
+	Subject       string `json:"subject,omitempty"`
+	Predicate     string `json:"predicate,omitempty"`
+	Object        string `json:"object,omitempty"`
+	ObjectType    string `json:"objectType,omitempty"`
+	AssertionHash string `json:"assertionHash,omitempty"`
+	Text          string `json:"text"`
+	Settled       bool   `json:"settled"`
+	AnchorTxID    string `json:"anchorTxid,omitempty"`
 }
 
 type deterministicSourceKey struct {
@@ -190,6 +199,17 @@ func formatJSONClaims(claims []reasoning.Claim, srcByKey map[deterministicSource
 			Claim:     ref.Claim.IntPtr(),
 			ClaimHash: ref.ClaimHash,
 			Text:      txt,
+		}
+		claimIdx := 0
+		if ref.Claim.HasIndex() {
+			claimIdx = ref.Claim.Index()
+		}
+		if compiled, okA := reasoning.CompileClaimAssertion(claimIdx, txt); okA && compiled != nil {
+			row.Subject = compiled.Subject
+			row.Predicate = compiled.Predicate
+			row.Object = compiled.Object
+			row.ObjectType = compiled.ObjectType
+			row.AssertionHash = compiled.AssertionHash
 		}
 		if ok {
 			row.Settled = src.Settled

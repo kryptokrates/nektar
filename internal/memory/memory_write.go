@@ -1098,7 +1098,8 @@ func (s *Service) persistRememberTx(ctx context.Context, rtx *store.RepoTx, p re
 	}
 	if !dedup {
 		if len(p.claims) > 0 {
-			if cErr := rtx.SaveFragmentClaims(stored.Shard, stored.Seq, p.claims, p.isEncrypted, p.now); cErr != nil {
+			claimsWithRefs := attachShardSeqEvidenceRefs(stored.Shard, stored.Seq, p.claims)
+			if cErr := rtx.SaveFragmentClaims(stored.Shard, stored.Seq, claimsWithRefs, p.isEncrypted, p.now); cErr != nil {
 				return rememberTxOutcome{}, cErr
 			}
 		}
@@ -1560,11 +1561,11 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 		if len(in.Claims) > 0 {
 			explicit := make([]core.ExplicitClaimInput, len(in.Claims))
 			for i, cs := range in.Claims {
-				explicit[i] = core.ExplicitClaimInput{Text: cs.Text, Literal: cs.Literal}
+				explicit[i] = core.ExplicitClaimInput{Text: cs.Text, Literal: cs.Literal, Assertion: cs.Assertion}
 			}
-			atomicClaims = core.BuildExplicitAtomicClaims(string(data), explicit)
+			atomicClaims = populateCompiledAssertions(core.BuildExplicitAtomicClaims(string(data), explicit))
 		} else {
-			atomicClaims = core.SegmentAtomicClaims(string(data))
+			atomicClaims = populateCompiledAssertions(core.SegmentAtomicClaims(string(data)))
 		}
 	}
 
@@ -1684,7 +1685,7 @@ func (s *Service) Remember(ctx context.Context, in RememberInput) (*RememberResu
 		Path:             out.finalPath,
 		Seq:              out.stored.Seq,
 		AORGKind:         core.ClassifyAORGKind(resolvedRefines),
-		Claims:           txParams.claims,
+		Claims:           attachShardSeqEvidenceRefs(out.stored.Shard, out.stored.Seq, txParams.claims),
 		HDP:              out.stored.HDP,
 		Leaf:             out.stored.Leaf,
 		MPERoot:          out.stored.MPERoot,

@@ -37,11 +37,12 @@ type AuditFragmentEvidence struct {
 	Data            []byte                      `json:"data,omitempty"`
 	Provenance      []byte                      `json:"provenance,omitempty"`
 	AcceptedAtoms     []string                       `json:"acceptedAtoms,omitempty"`
-	UnanchoredDraft   bool                           `json:"unanchoredDraft,omitempty"`
-	RedactedPlaintext bool                           `json:"redactedPlaintext,omitempty"`
-	ClaimProof        *core.SelectiveDisclosureProof `json:"claimProof,omitempty"`
-	DisclosedOpenings []DisclosedClaimOpening        `json:"disclosedOpenings,omitempty"`
-	Proof             *contracts.ProofBundle         `json:"proof,omitempty"`
+	UnanchoredDraft     bool                           `json:"unanchoredDraft,omitempty"`
+	RedactedPlaintext   bool                           `json:"redactedPlaintext,omitempty"`
+	ClaimProof          *core.SelectiveDisclosureProof `json:"claimProof,omitempty"`
+	DisclosedOpenings   []DisclosedClaimOpening        `json:"disclosedOpenings,omitempty"`
+	DisclosedAssertions []DisclosedAssertionOpening    `json:"disclosedAssertions,omitempty"`
+	Proof               *contracts.ProofBundle         `json:"proof,omitempty"`
 	Authorship        *contracts.AnchorAuthorship    `json:"authorship,omitempty"`
 }
 
@@ -120,6 +121,7 @@ type AuditBundleVerification struct {
 	RevocationsVerified      int    `json:"revocationsVerified"`
 	PremiseAncestorsVerified int    `json:"premiseAncestorsVerified,omitempty"`
 	ClaimProofsVerified      int    `json:"claimProofsVerified,omitempty"`
+	AssertionProofsVerified  int    `json:"assertionProofsVerified,omitempty"`
 	TransitionsVerified      int    `json:"transitionsVerified,omitempty"`
 	RotationVerified         bool   `json:"rotationVerified,omitempty"`
 	TruthNote           string `json:"truthNote"`
@@ -387,9 +389,10 @@ func (s *Service) ExportAuditBundleWithOpts(ctx context.Context, tokenOrHash str
 			return nil, err
 		}
 		if idxs := claimIdxByKey[key]; len(idxs) > 0 && !ev.UnanchoredDraft {
-			if fp, fpErr := s.ProveFragmentClaimsAuthorized(ctx, ref.Shard, ref.Seq, idxs, principal); fpErr == nil && fp != nil && fp.Proof != nil {
+			if fp, fpErr := s.ProveFragmentClaimsAndAssertionsAuthorized(ctx, ref.Shard, ref.Seq, idxs, principal); fpErr == nil && fp != nil && fp.Proof != nil {
 				ev.ClaimProof = fp.Proof
 				ev.DisclosedOpenings = fp.DisclosedClaims
+				ev.DisclosedAssertions = fp.DisclosedAssertions
 			}
 		}
 		bundle.Citations[key] = ev
@@ -794,7 +797,7 @@ func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragment
 	if !strings.EqualFold(gotLeaf, ev.Leaf) {
 		return "", "", fmt.Errorf("fragment %s#%d recomputed Leaf mismatch", ev.Shard, ev.Seq)
 	}
-	if ev.ClaimProof != nil {
+	if ev.ClaimProof != nil || len(ev.DisclosedOpenings) > 0 || len(ev.DisclosedAssertions) > 0 {
 		if err := verifyAuditEvidenceClaimProofs(ev); err != nil {
 			return "", "", fmt.Errorf("fragment %s#%d %w", ev.Shard, ev.Seq, err)
 		}
@@ -879,6 +882,9 @@ func verifyAuditFragmentEvidence(ctx context.Context, ev AuditFragmentEvidence, 
 
 func verifyAuditEvidenceClaimProofs(ev AuditFragmentEvidence) error {
 	if ev.ClaimProof == nil {
+		if len(ev.DisclosedOpenings) > 0 || len(ev.DisclosedAssertions) > 0 {
+			return errors.New("disclosed claim/assertion openings present without selective MPE ClaimProof")
+		}
 		return nil
 	}
 	if err := core.VerifySelectiveDisclosure(ev.MPERoot, ev.ClaimProof); err != nil {
@@ -888,6 +894,7 @@ func verifyAuditEvidenceClaimProofs(ev AuditFragmentEvidence) error {
 	for _, f := range ev.ClaimProof.Fields {
 		fieldByKey[f.Key] = f
 	}
+	claimTextByIdx := make(map[int]string, len(ev.DisclosedOpenings))
 	for _, op := range ev.DisclosedOpenings {
 		key := core.MPEClaimKey(op.Claim.Index)
 		df, ok := fieldByKey[key]
@@ -903,6 +910,44 @@ func verifyAuditEvidenceClaimProofs(ev AuditFragmentEvidence) error {
 				return fmt.Errorf("disclosed claim %d span mismatches fragment plaintext", op.Claim.Index)
 			}
 		}
+		claimTextByIdx[op.Claim.Index] = op.Claim.Text
+	}
+	assertOpenedKeys := make(map[string]bool, len(ev.DisclosedAssertions))
+	for _, aop := range ev.DisclosedAssertions {
+		key := core.MPEAssertionKey(aop.Assertion.Index)
+		df, ok := fieldByKey[key]
+		if !ok {
+			return fmt.Errorf("missing MPE disclosed field %s for assertion opening", key)
+		}
+		if err := core.VerifyDisclosedAssertionField(df, aop.Assertion, aop.BlindingTokenHex); err != nil {
+			return err
+		}
+		if !ev.RedactedPlaintext {
+			if err := verifyAssertionMatchesDisclosedClaimText(aop.Assertion, claimTextByIdx); err != nil {
+				return err
+			}
+		}
+		assertOpenedKeys[key] = true
+	}
+	for _, f := range ev.ClaimProof.Fields {
+		if strings.HasPrefix(f.Key, "assert/") && !assertOpenedKeys[f.Key] {
+			return fmt.Errorf("MPE disclosed assertion field %s missing opening in DisclosedAssertions", f.Key)
+		}
+	}
+	return nil
+}
+
+func verifyAssertionMatchesDisclosedClaimText(a core.CanonicalAssertion, claimTextByIdx map[int]string) error {
+	cTxt := strings.TrimSpace(claimTextByIdx[a.Index])
+	if cTxt == "" {
+		return nil
+	}
+	compiled, okC := reasoning.CompileClaimAssertion(a.Index, cTxt)
+	if !okC || compiled == nil {
+		return nil
+	}
+	if !strings.EqualFold(compiled.AssertionHash, core.ComputeAssertionHash(a)) {
+		return fmt.Errorf("disclosed assertion %d diverges from committed claim text", a.Index)
 	}
 	return nil
 }
@@ -1276,6 +1321,7 @@ func verifyAuditCitationsRulesAndClaims(
 			}
 			if ev.ClaimProof != nil {
 				out.ClaimProofsVerified += len(ev.DisclosedOpenings)
+				out.AssertionProofsVerified += len(ev.DisclosedAssertions)
 			}
 			baseInfo = verifiedFactInfo{text: txt, hdp: ev.HDP}
 			verifiedEvByKey[key] = baseInfo

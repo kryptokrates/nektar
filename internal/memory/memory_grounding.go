@@ -43,6 +43,7 @@ type GroundedAnswerInput struct {
 	DerivedBranch     string                    `json:"derivedBranch,omitempty"`  // optional target branch (default "main")
 	DerivedPath       string                    `json:"derivedPath,omitempty"`    // optional path (default "derived/<receiptHash12>.md")
 	DerivedPublic     bool                      `json:"derivedPublic,omitempty"`  // default false (CLKA-encrypted at rest)
+	AtCommit          string                    `json:"atCommit,omitempty"`       // optional historical commit SHA/prefix or anchor/<N> tag for time-travel grounding
 }
 
 // GroundedAnswerResult carries the grounded answer text and auditable receipt footer.
@@ -378,6 +379,8 @@ type groundingFetcher struct {
 	openOpts             openPlaintextOpts
 	requireSettledSPV    bool
 	allowUnanchoredDraft bool
+	atCommit             string
+	atCommitBlobs        map[string]map[string]bool
 	spvMemos             map[recallBatchKey]*contracts.AnchorBatchMemo
 	supCache             map[string]map[int64]int64
 	fetchedTexts         map[reasoning.FragmentRef]string
@@ -387,6 +390,63 @@ type groundingFetcher struct {
 	unsettledRejected    int
 	spvFailedRejected    int
 	authzRejected        int
+}
+
+func (gf *groundingFetcher) isFragmentInAtCommitTree(ctx context.Context, r store.FragmentRecord) bool {
+	if gf.atCommitBlobs == nil {
+		gf.atCommitBlobs = make(map[string]map[string]bool)
+	}
+	blobs, cached := gf.atCommitBlobs[r.Shard]
+	if !cached {
+		blobs = gf.loadAtCommitBlobSet(ctx, r.Shard)
+		gf.atCommitBlobs[r.Shard] = blobs
+	}
+	if r.BlobHash != "" && blobs[r.BlobHash] {
+		return true
+	}
+	return r.Leaf != "" && blobs["leaf:"+strings.ToLower(r.Leaf)]
+}
+
+func (gf *groundingFetcher) loadAtCommitBlobSet(ctx context.Context, shard string) map[string]bool {
+	blobs := make(map[string]bool)
+	c, tr, _, err := gf.svc.RepoTree(ctx, shard, "", gf.atCommit)
+	if err != nil || c == nil || tr == nil {
+		return blobs
+	}
+	anchoredOK := (c.AnchorN < 0 && strings.TrimSpace(c.AnchorTxID) == "" && gf.allowUnanchoredDraft) ||
+		gf.svc.verifyAnchoredCommitSPV(ctx, shard, *c, gf.allowUnanchoredDraft)
+	if !anchoredOK {
+		return blobs
+	}
+	for _, e := range tr.Entries {
+		if e.BlobHash != "" {
+			blobs[e.BlobHash] = true
+		}
+	}
+	if c.FragmentLeaf != "" {
+		blobs["leaf:"+strings.ToLower(c.FragmentLeaf)] = true
+	}
+	return blobs
+}
+
+func (gf *groundingFetcher) checkCitationValidity(ctx context.Context, ref reasoning.FragmentRef, r store.FragmentRecord) (FragmentValidity, bool) {
+	if strings.TrimSpace(gf.atCommit) != "" {
+		if !gf.isFragmentInAtCommitTree(ctx, r) {
+			return FragmentValidity{}, false
+		}
+		gf.supCache[ref.Shard] = map[int64]int64{}
+		return FragmentValidity{}, true
+	}
+	val := gf.svc.EvaluateFragmentValidity(ref.Shard, ref.Seq)
+	if ref.Claim.HasIndex() {
+		return val, !val.IsClaimInvalid(ref.Claim.Index())
+	}
+	m, cached := gf.supCache[ref.Shard]
+	if !cached {
+		m = gf.svc.CollectSupersededSeqs(ref.Shard)
+		gf.supCache[ref.Shard] = m
+	}
+	return val, m[ref.Seq] == 0 && !val.FragmentInvalid()
 }
 
 func (s *Service) resolveFragmentConsensusTime(shard string, batchN int64) (blockHeight, consensusUnix int64) {
@@ -406,20 +466,9 @@ func (gf *groundingFetcher) fetch(ctx context.Context, ref reasoning.FragmentRef
 	if err != nil || r.Forgotten {
 		return false, "", ""
 	}
-	val := gf.svc.EvaluateFragmentValidity(ref.Shard, ref.Seq)
-	if ref.Claim.HasIndex() {
-		if val.IsClaimInvalid(ref.Claim.Index()) {
-			return false, "", ""
-		}
-	} else {
-		m, cached := gf.supCache[ref.Shard]
-		if !cached {
-			m = gf.svc.CollectSupersededSeqs(ref.Shard)
-			gf.supCache[ref.Shard] = m
-		}
-		if m[ref.Seq] > 0 || val.FragmentInvalid() {
-			return false, "", ""
-		}
+	val, okValid := gf.checkCitationValidity(ctx, ref, r)
+	if !okValid {
+		return false, "", ""
 	}
 	dec, err := gf.svc.AuthorizeAction(gf.principal, "read", policy.Resource{
 		Type:  "Fragment",
@@ -711,6 +760,7 @@ func (s *Service) GroundedAnswer(ctx context.Context, in GroundedAnswerInput) (*
 		},
 		requireSettledSPV:    in.RequireSettledSPV,
 		allowUnanchoredDraft: in.AllowUnanchoredDraft,
+		atCommit:             strings.TrimSpace(in.AtCommit),
 		spvMemos:             make(map[recallBatchKey]*contracts.AnchorBatchMemo),
 		supCache:             make(map[string]map[int64]int64),
 		fetchedTexts:         make(map[reasoning.FragmentRef]string),

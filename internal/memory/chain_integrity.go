@@ -326,19 +326,20 @@ func (s *Service) VerifyAllShardsIntegrity() ([]ShardChainReport, error) {
 // metadata fields of a fragment (e.g. source, time, modelId, class, level, hdp, path, chirpUrl)
 // directly against its BSV NektarAnchor UTXO ProofBundle without revealing plaintext.
 type FragmentFieldProof struct {
-	Shard           string                         `json:"shard"`
-	Seq             int64                          `json:"seq"`
-	Leaf            string                         `json:"leaf"`
-	HDP             string                         `json:"hdp"`
-	CiphertextHash  string                         `json:"ciphertextHash"`
-	ContentSHA256   string                         `json:"contentSha256,omitempty"`
-	CommitHash      string                         `json:"commitHash,omitempty"`
-	TransitionHash  string                         `json:"transitionHash,omitempty"`
-	FieldsRoot      string                         `json:"fieldsRoot"`
-	Anchored        bool                           `json:"anchored"`
-	Proof           *core.SelectiveDisclosureProof `json:"proof"`
-	DisclosedClaims []DisclosedClaimOpening        `json:"disclosedClaims,omitempty"`
-	ProofBundle     *contracts.ProofBundle         `json:"proofBundle"`
+	Shard               string                         `json:"shard"`
+	Seq                 int64                          `json:"seq"`
+	Leaf                string                         `json:"leaf"`
+	HDP                 string                         `json:"hdp"`
+	CiphertextHash      string                         `json:"ciphertextHash"`
+	ContentSHA256       string                         `json:"contentSha256,omitempty"`
+	CommitHash          string                         `json:"commitHash,omitempty"`
+	TransitionHash      string                         `json:"transitionHash,omitempty"`
+	FieldsRoot          string                         `json:"fieldsRoot"`
+	Anchored            bool                           `json:"anchored"`
+	Proof               *core.SelectiveDisclosureProof `json:"proof"`
+	DisclosedClaims     []DisclosedClaimOpening        `json:"disclosedClaims,omitempty"`
+	DisclosedAssertions []DisclosedAssertionOpening    `json:"disclosedAssertions,omitempty"`
+	ProofBundle         *contracts.ProofBundle         `json:"proofBundle"`
 }
 
 // ProveFragmentFields builds an L1-bound MPE proof over fragment (shard, seq) metadata and discloses
@@ -373,11 +374,32 @@ func (s *Service) reconstructCommittedMPEForRecord(f store.FragmentRecord, prov 
 	if err != nil {
 		return nil, nil, err
 	}
+	if f.MPERoot != "" && !strings.EqualFold(mpe.RootHex, f.MPERoot) {
+		legacyClaims := make([]core.AtomicClaim, len(claims))
+		hadAssertions := false
+		for i, c := range claims {
+			if c.Assertion != nil {
+				hadAssertions = true
+			}
+			c.Assertion = nil
+			legacyClaims[i] = c
+		}
+		if hadAssertions {
+			baseSpec.claims = legacyClaims
+			if legacyMPE, lErr := buildCommittedFragmentMPE(baseSpec); lErr == nil && strings.EqualFold(legacyMPE.RootHex, f.MPERoot) {
+				return legacyMPE, legacyClaims, nil
+			}
+		}
+	}
 	return mpe, claims, nil
 }
 
 // ProveFragmentFieldsAuthorized enforces system-shard denial and Cedar read authorization before proving fields.
 func (s *Service) ProveFragmentFieldsAuthorized(ctx context.Context, shard string, seq int64, fields []string, principal policy.Principal) (*FragmentFieldProof, error) {
+	return s.proveFragmentFieldsWithOptionalAuthorized(ctx, shard, seq, fields, nil, principal)
+}
+
+func (s *Service) proveFragmentFieldsWithOptionalAuthorized(ctx context.Context, shard string, seq int64, fields []string, optionalFields []string, principal policy.Principal) (*FragmentFieldProof, error) {
 	isOp := isOperatorPrincipal(principal)
 	if err := ValidateShardName(shard, isOp); err != nil {
 		return nil, err
@@ -439,31 +461,17 @@ func (s *Service) ProveFragmentFieldsAuthorized(ctx context.Context, shard strin
 	if !strings.EqualFold(mpe.RootHex, f.MPERoot) {
 		return nil, fmt.Errorf("memory: committed MPE root mismatch (%s != %s)", mpe.RootHex, f.MPERoot)
 	}
-	sdp, err := mpe.ProveFields(fields)
+	proveKeys := append([]string(nil), fields...)
+	for _, optKey := range optionalFields {
+		if _, ok := mpe.Values[optKey]; ok {
+			proveKeys = append(proveKeys, optKey)
+		}
+	}
+	sdp, err := mpe.ProveFields(proveKeys)
 	if err != nil {
 		return nil, err
 	}
-	var disclosed []DisclosedClaimOpening
-	if len(claims) > 0 {
-		isEncrypted := f.LatticeEpoch > 0 || f.BorgGroup != ""
-		hdpBytes, _ := hex.DecodeString(strings.TrimSpace(f.HDP))
-		claimByKey := make(map[string]core.AtomicClaim, len(claims))
-		for _, c := range claims {
-			claimByKey[core.MPEClaimKey(c.Index)] = c
-		}
-		for _, df := range sdp.Fields {
-			c, ok := claimByKey[df.Key]
-			if !ok {
-				continue
-			}
-			op := DisclosedClaimOpening{Claim: c}
-			if isEncrypted && len(plain) > 0 && len(hdpBytes) == 32 {
-				tok := core.DeriveClaimBlindingToken(plain, hdpBytes, c.Index)
-				op.BlindingTokenHex = hex.EncodeToString(tok[:])
-			}
-			disclosed = append(disclosed, op)
-		}
-	}
+	disclosed, disclosedAsserts := buildDisclosedClaimAndAssertionOpenings(f, plain, claims, sdp.Fields)
 	pb, vr, pErr := s.Prove(ctx, shard, seq)
 	if pErr != nil {
 		return nil, fmt.Errorf("memory: anchor UTXO proof unavailable for %s#%d: %w", shard, seq, pErr)
@@ -475,18 +483,63 @@ func (s *Service) ProveFragmentFieldsAuthorized(ctx context.Context, shard strin
 		return nil, fmt.Errorf("memory: anchor UTXO proof failed (%s: %s)", vr.Reason, vr.Detail)
 	}
 	return &FragmentFieldProof{
-		Shard:           f.Shard,
-		Seq:             f.Seq,
-		Leaf:            f.Leaf,
-		HDP:             f.HDP,
-		CiphertextHash:  hex.EncodeToString(core.ComputeEH(f.Ciphertext)),
-		ContentSHA256:   f.ContentSHA256,
-		CommitHash:      f.CommitHash,
-		TransitionHash:  f.TransitionHash,
-		FieldsRoot:      mpe.RootHex,
-		Anchored:        true,
-		Proof:           sdp,
-		DisclosedClaims: disclosed,
-		ProofBundle:     pb,
+		Shard:               f.Shard,
+		Seq:                 f.Seq,
+		Leaf:                f.Leaf,
+		HDP:                 f.HDP,
+		CiphertextHash:      hex.EncodeToString(core.ComputeEH(f.Ciphertext)),
+		ContentSHA256:       f.ContentSHA256,
+		CommitHash:          f.CommitHash,
+		TransitionHash:      f.TransitionHash,
+		FieldsRoot:          mpe.RootHex,
+		Anchored:            true,
+		Proof:               sdp,
+		DisclosedClaims:     disclosed,
+		DisclosedAssertions: disclosedAsserts,
+		ProofBundle:         pb,
 	}, nil
+}
+
+func buildDisclosedClaimAndAssertionOpenings(
+	f store.FragmentRecord,
+	plain []byte,
+	claims []core.AtomicClaim,
+	fields []core.DisclosedField,
+) ([]DisclosedClaimOpening, []DisclosedAssertionOpening) {
+	if len(claims) == 0 {
+		return nil, nil
+	}
+	isEncrypted := f.LatticeEpoch > 0 || f.BorgGroup != ""
+	hdpBytes, _ := hex.DecodeString(strings.TrimSpace(f.HDP))
+	claimByKey := make(map[string]core.AtomicClaim, len(claims))
+	assertByKey := make(map[string]core.CanonicalAssertion, len(claims))
+	for _, c := range claims {
+		claimByKey[core.MPEClaimKey(c.Index)] = c
+		if c.Assertion != nil {
+			assertByKey[core.MPEAssertionKey(c.Index)] = *c.Assertion
+		}
+	}
+	blindHex := func(idx int) string {
+		if !isEncrypted || len(plain) == 0 || len(hdpBytes) != 32 {
+			return ""
+		}
+		tok := core.DeriveClaimBlindingToken(plain, hdpBytes, idx)
+		return hex.EncodeToString(tok[:])
+	}
+	var disclosed []DisclosedClaimOpening
+	var disclosedAsserts []DisclosedAssertionOpening
+	for _, df := range fields {
+		if c, ok := claimByKey[df.Key]; ok {
+			disclosed = append(disclosed, DisclosedClaimOpening{
+				Claim:            c,
+				BlindingTokenHex: blindHex(c.Index),
+			})
+		} else if ca, okA := assertByKey[df.Key]; okA {
+			disclosedAsserts = append(disclosedAsserts, DisclosedAssertionOpening{
+				Assertion:        ca,
+				BlindingTokenHex: blindHex(ca.Index),
+			})
+		}
+	}
+	return disclosed, disclosedAsserts
 }

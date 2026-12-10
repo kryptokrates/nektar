@@ -11,6 +11,14 @@ import (
 var (
 	proseModelOnce sync.Once
 	proseModelInst *prose.Model
+
+	proseFunctionWords = map[string]bool{
+		"am": true, "auch": true, "auf": true, "bei": true, "das": true, "dem": true,
+		"den": true, "der": true, "des": true, "die": true, "ein": true, "eine": true,
+		"einem": true, "einen": true, "einer": true, "es": true, "für": true, "im": true,
+		"ist": true, "mit": true, "oder": true, "sind": true, "über": true, "und": true,
+		"unter": true, "von": true, "wer": true, "wie": true, "wo": true, "zu": true,
+	}
 )
 
 // sharedProseModel loads the embedded tsawler/prose/v3 POS+NER perceptron model exactly once
@@ -96,7 +104,7 @@ func ExtractSalientEntities(text string) SalientTokens {
 		isMod := !isNoun && (strings.HasPrefix(tag, "JJ") || strings.HasPrefix(tag, "RB"))
 
 		// Skip short function words / question pronouns even if mis-tagged in lowercase fragments.
-		if quoteStopwords[norm] && !tokenHasDigit(norm) {
+		if (quoteStopwords[norm] || proseFunctionWords[norm]) && !tokenHasDigit(norm) {
 			isNoun = false
 			isProper = false
 		}

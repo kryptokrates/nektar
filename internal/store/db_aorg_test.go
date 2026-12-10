@@ -171,3 +171,99 @@ func TestMigrateV15LegacyDBCreatesAORGTables(t *testing.T) {
 		t.Fatalf("SaveFragmentClaims after v15->v16 migration failed: %v", err)
 	}
 }
+
+func TestMigrateV16ToV17AssertionStoragePrivacyAndForget(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-v16.sqlite")
+	db1, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open initial: %v", err)
+	}
+	_ = db1.Close()
+
+	// Simulate a v16 database where fragment_claims lacked the v17 assertion columns.
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open raw: %v", err)
+	}
+	_, err = raw.Exec(`
+		DROP TABLE fragment_claims;
+		CREATE TABLE fragment_claims (
+			shard TEXT NOT NULL,
+			seq INTEGER NOT NULL,
+			claim_idx INTEGER NOT NULL,
+			claim_hash TEXT NOT NULL,
+			start_offset INTEGER NOT NULL DEFAULT 0,
+			end_offset INTEGER NOT NULL DEFAULT 0,
+			text TEXT NOT NULL DEFAULT '',
+			literal TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY (shard, seq, claim_idx)
+		);
+		PRAGMA user_version = 16;
+	`)
+	_ = raw.Close()
+	if err != nil {
+		t.Fatalf("simulate v16 db: %v", err)
+	}
+
+	db, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open v16->v17: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	pubAssert := core.NormalizeAssertion(core.CanonicalAssertion{
+		Index:      0,
+		Subject:    "Alice",
+		Predicate:  "favorite_phone",
+		Object:     "iPhone 17",
+		ObjectType: "smartphone",
+		Polarity:   "affirmative",
+	})
+	pubClaim := core.AtomicClaim{
+		Index:     0,
+		Text:      "Alice's favourite phone is the iPhone 17.",
+		ClaimHash: core.ComputeClaimHash(0, "Alice's favourite phone is the iPhone 17.", ""),
+		Assertion: &pubAssert,
+	}
+	if _, _, err := db.AppendFragment(FragmentRecord{Shard: "prefs", HDP: "h1", Leaf: "l1", Data: []byte(pubClaim.Text), Provenance: []byte("{}"), CreatedAt: 1700000001}); err != nil {
+		t.Fatalf("AppendFragment pub: %v", err)
+	}
+	if err := db.RunRepoTx(func(rtx *RepoTx) error {
+		return rtx.SaveFragmentClaims("prefs", 1, []core.AtomicClaim{pubClaim}, false, 1700000001)
+	}); err != nil {
+		t.Fatalf("SaveFragmentClaims pub: %v", err)
+	}
+	rows, err := db.ListShardClaimsBySubjectPredicate("prefs", "alice", "favorite_phone")
+	if err != nil || len(rows) != 1 || rows[0].ObjectType != "smartphone" || rows[0].AssertionHash != pubAssert.AssertionHash {
+		t.Fatalf("expected indexed public assertion, got rows=%+v err=%v", rows, err)
+	}
+
+	// Private CLKA encrypted claim MUST store zero plaintext / zero assertion metadata in SQLite!
+	if _, _, err := db.AppendFragment(FragmentRecord{Shard: "vault", HDP: "h2", Leaf: "l2", Data: []byte("cipher"), Provenance: []byte("{}"), Level: 3, CreatedAt: 1700000002}); err != nil {
+		t.Fatalf("AppendFragment priv: %v", err)
+	}
+	if err := db.RunRepoTx(func(rtx *RepoTx) error {
+		return rtx.SaveFragmentClaims("vault", 1, []core.AtomicClaim{pubClaim}, true, 1700000002)
+	}); err != nil {
+		t.Fatalf("SaveFragmentClaims priv: %v", err)
+	}
+	privRows, err := db.ListFragmentClaims("vault", 1)
+	if err != nil || len(privRows) != 1 {
+		t.Fatalf("ListFragmentClaims priv: %v", err)
+	}
+	if privRows[0].Text != "" || privRows[0].AssertionJSON != "" || privRows[0].AssertionHash != "" || privRows[0].SubjectNorm != "" || privRows[0].ObjectType != "" {
+		t.Fatalf("private encrypted claim leaked assertion metadata into SQLite: %+v", privRows[0])
+	}
+
+	// Right-to-forget shreds fragment_claims completely.
+	if err := db.RunRepoTx(func(rtx *RepoTx) error {
+		return rtx.ForgetFragmentRow("prefs", 1)
+	}); err != nil {
+		t.Fatalf("ForgetFragmentRow: %v", err)
+	}
+	after, err := db.ListFragmentClaims("prefs", 1)
+	if err != nil || len(after) != 0 {
+		t.Fatalf("expected 0 rows after forget, got %d err=%v", len(after), err)
+	}
+}

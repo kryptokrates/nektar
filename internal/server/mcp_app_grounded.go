@@ -829,7 +829,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
       foot.appendChild(form);
     }
 
-    if (grounded && pres && pres.honestyNote && (pres.kind === 'constrained_paraphrase' || (pres.format && pres.format !== 'exact'))) {
+    if (grounded && pres && pres.honestyNote && (pres.kind === 'constrained_paraphrase' || pres.kind === 'compiled_assertion' || (pres.format && pres.format !== 'exact'))) {
       const ln = document.createElement('p');
       ln.className = 'layer-note';
       ln.textContent = viewLayer === 'proven'

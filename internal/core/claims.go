@@ -60,18 +60,20 @@ func IntPtr(v int) *int {
 
 // AtomicClaim represents one atomic assertion \phi_{i,k} committed inside fragment K_i's internal MPE tree M_i.
 type AtomicClaim struct {
-	Index       int    `json:"index"`
-	Text        string `json:"text"`
-	StartOffset int    `json:"startOffset"`
-	EndOffset   int    `json:"endOffset"`
-	Literal     string `json:"literal,omitempty"`
-	ClaimHash   string `json:"claimHash"`
+	Index       int                 `json:"index"`
+	Text        string              `json:"text"`
+	StartOffset int                 `json:"startOffset"`
+	EndOffset   int                 `json:"endOffset"`
+	Literal     string              `json:"literal,omitempty"`
+	ClaimHash   string              `json:"claimHash"`
+	Assertion   *CanonicalAssertion `json:"assertion,omitempty"`
 }
 
 // ExplicitClaimInput allows callers (e.g. GroundedAnswer or structured Remember) to supply pre-segmented claims.
 type ExplicitClaimInput struct {
-	Text    string
-	Literal string
+	Text      string
+	Literal   string
+	Assertion *CanonicalAssertion
 }
 
 // MPEClaimKey returns the canonical lexicographically ordered MPE field key for claim index k ("claim/0000".."claim/0255").
@@ -323,6 +325,13 @@ func BuildExplicitAtomicClaims(fullText string, specs []ExplicitClaimInput) []At
 				end = start + len(t)
 			}
 		}
+		var normAssert *CanonicalAssertion
+		if specs[i].Assertion != nil {
+			cp := *specs[i].Assertion
+			cp.Index = idx
+			na := NormalizeAssertion(cp)
+			normAssert = &na
+		}
 		out = append(out, AtomicClaim{
 			Index:       idx,
 			Text:        t,
@@ -330,6 +339,7 @@ func BuildExplicitAtomicClaims(fullText string, specs []ExplicitClaimInput) []At
 			EndOffset:   end,
 			Literal:     lit,
 			ClaimHash:   ComputeClaimHash(idx, t, lit),
+			Assertion:   normAssert,
 		})
 	}
 	return out
@@ -361,7 +371,11 @@ func computePrivateClaimCommitment(blindingToken [32]byte, index int, claimHashH
 // a PRF-blinded 256-bit HMAC commitment so undisclosed sibling hashes in selective MPE proofs resist dictionary attacks.
 func EncodeMPEClaimValue(c AtomicClaim, encrypted bool, data, hdp []byte) ([]byte, error) {
 	if !encrypted {
-		return CanonicalJSON(c)
+		// Omit Assertion from "claim/<04d>" so legacy and v17 claim leaves remain byte-for-byte identical;
+		// typed assertions are committed under their dedicated "assert/<04d>" MPE keys.
+		plainClaim := c
+		plainClaim.Assertion = nil
+		return CanonicalJSON(plainClaim)
 	}
 	tok := DeriveClaimBlindingToken(data, hdp, c.Index)
 	return CanonicalJSON(map[string]any{
@@ -371,7 +385,8 @@ func EncodeMPEClaimValue(c AtomicClaim, encrypted bool, data, hdp []byte) ([]byt
 	})
 }
 
-// AppendClaimsToMPEFields writes "claims/count" and "claim/0000".."claim/<m-1>" into an MPE field map.
+// AppendClaimsToMPEFields writes "claims/count", "claim/0000".."claim/<m-1>", and (when present)
+// "asserts/count" + "assert/<04d>" into an MPE field map.
 func AppendClaimsToMPEFields(fields map[string][]byte, claims []AtomicClaim, encrypted bool, data, hdp []byte) error {
 	if len(claims) == 0 {
 		return nil
@@ -380,12 +395,26 @@ func AppendClaimsToMPEFields(fields map[string][]byte, claims []AtomicClaim, enc
 		return fmt.Errorf("claims: count %d exceeds max %d", len(claims), MaxClaimsPerFragment)
 	}
 	fields[MPEClaimsCountKey] = []byte(strconv.Itoa(len(claims)))
+	assertCount := 0
 	for _, c := range claims {
 		val, err := EncodeMPEClaimValue(c, encrypted, data, hdp)
 		if err != nil {
 			return fmt.Errorf("claims: encode MPE claim %d: %w", c.Index, err)
 		}
 		fields[MPEClaimKey(c.Index)] = val
+		if c.Assertion != nil {
+			ca := *c.Assertion
+			ca.Index = c.Index
+			aval, aErr := EncodeMPEAssertionValue(ca, encrypted, data, hdp)
+			if aErr != nil {
+				return fmt.Errorf("claims: encode MPE assertion %d: %w", c.Index, aErr)
+			}
+			fields[MPEAssertionKey(c.Index)] = aval
+			assertCount++
+		}
+	}
+	if assertCount > 0 {
+		fields[MPEAssertionsCountKey] = []byte(strconv.Itoa(assertCount))
 	}
 	return nil
 }
@@ -401,10 +430,12 @@ func VerifyDisclosedClaimField(field DisclosedField, claim AtomicClaim, blinding
 	if claim.ClaimHash != "" && !strings.EqualFold(claim.ClaimHash, wantHash) {
 		return fmt.Errorf("claims: claim %d hash mismatch", claim.Index)
 	}
-	claim.ClaimHash = wantHash
+	plainClaim := claim
+	plainClaim.ClaimHash = wantHash
+	plainClaim.Assertion = nil
 
 	if strings.TrimSpace(blindingTokenHex) == "" {
-		wantVal, err := CanonicalJSON(claim)
+		wantVal, err := CanonicalJSON(plainClaim)
 		if err != nil {
 			return err
 		}

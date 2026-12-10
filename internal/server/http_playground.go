@@ -111,6 +111,7 @@ type playgroundGateOpts struct {
 	allowUnanchored *bool
 	style           string // "natural" (default) | "exact"
 	format          string // "auto" (default) | "exact" | "bullets" | "table" | "json"
+	atCommit        string // optional historical commit SHA/prefix or anchor/<N> tag
 	openAIUpstream  string
 	httpClient      *http.Client
 }
@@ -223,12 +224,20 @@ func filterRankedPlaygroundLexHits(lexHits []playgroundScoredHit) []memory.Recal
 	return filtered
 }
 
-func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, notebook string, allowSemanticOnly bool) ([]memory.RecalledFragment, map[string]*PurchaseProvenance, int64, error) {
+func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, notebook, atCommit string, allowSemanticOnly bool) ([]memory.RecalledFragment, map[string]*PurchaseProvenance, int64, error) {
 	t0 := time.Now()
 	cc := CallerContextFor(ctx, policy.Principal{})
+	cleanAt := strings.TrimSpace(atCommit)
+	queryStr := strings.TrimSpace(question)
+	if cleanAt != "" {
+		// Historical commit recall uses substring filtering when Query != ""; load the commit tree entries
+		// and rank them via scorePlaygroundFragmentLexical below.
+		queryStr = ""
+	}
 	in := memory.RecallInput{
 		Memory:               strings.TrimSpace(notebook),
-		Query:                strings.TrimSpace(question),
+		AtCommit:             cleanAt,
+		Query:                queryStr,
 		Limit:                18,
 		VerifySPV:            true,
 		AllowUnanchoredDraft: true,
@@ -343,16 +352,28 @@ func extractPlaygroundQueryTermsAndShort(question string) (terms []string, short
 // surface an unrelated category note ("samsung is my favorite phone").
 func extractPlaygroundConcreteNouns(question string) []string {
 	sal := reasoning.ExtractSalientEntities(question)
-	if len(sal.ConcreteNouns) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(sal.ConcreteNouns))
-	for _, n := range sal.ConcreteNouns {
-		if playgroundStopwords[n] || playgroundShortStopwords[n] {
-			continue
+	seen := make(map[string]bool)
+	var out []string
+	addTok := func(n string) {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if n == "" || seen[n] || playgroundStopwords[n] || playgroundShortStopwords[n] {
+			return
 		}
-		if len(n) >= 3 || isAllDigits(n) {
+		if len(n) >= 2 || isAllDigits(n) {
+			seen[n] = true
 			out = append(out, n)
+		}
+	}
+	for _, n := range sal.ConcreteNouns {
+		addTok(n)
+	}
+	if qc := reasoning.ParseQuestionConstraint(question); qc.Recognized {
+		if qc.TargetSubject != "" && !strings.EqualFold(qc.TargetSubject, "user") {
+			for _, w := range strings.FieldsFunc(strings.ToLower(qc.TargetSubject), func(r rune) bool {
+				return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+			}) {
+				addTok(w)
+			}
 		}
 	}
 	return out
@@ -612,7 +633,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 	if effStyle == "natural" && effFormat == "prose" {
 		chatBackend = resolvePlaygroundChatBackend(ctx, gates.openAIUpstream)
 	}
-	rawHits, boughtMap, recallMs, err := tb.recallForPlayground(ctx, q, cleanScope, notebook, chatBackend != nil)
+	rawHits, boughtMap, recallMs, err := tb.recallForPlayground(ctx, q, cleanScope, notebook, gates.atCommit, chatBackend != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -667,34 +688,72 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 	var provenClaims []reasoning.Claim
 	var presGroups [][]reasoning.Claim
 	paraphraseActive := false
+	compiledActive := false
 
-	if chatBackend != nil {
-		earlyRes, synthStep := tb.runTwoLayerChatSynthesis(ctx, twoLayerChatInput{
-			question:    q,
-			scope:       cleanScope,
-			hitsCount:   len(hits),
-			top:         top,
-			boughtMap:   boughtMap,
-			recallMs:    recallMs,
-			gates:       gates,
-			gateRes:     gateRes,
-			chatBackend: chatBackend,
-			appliedRule: appliedRule,
-			extraTrace:  extraTrace,
+	assertEval := evaluatePlaygroundAssertionCandidates(q, top)
+	if assertEval.PreLLMRefuse {
+		trace := []PlaygroundToolTrace{
+			{Tool: "recall", Ms: recallMs, Detail: fmt.Sprintf("%d candidate note(s) checked (scope: %s)", len(hits), cleanScope)},
+		}
+		trace = append(trace, extraTrace...)
+		trace = append(trace, PlaygroundToolTrace{
+			Tool:   "assertion-type-gate",
+			Ms:     1,
+			Detail: fmt.Sprintf("Rejected incompatible proposition (%s) pre-LLM", assertEval.RefuseReason),
 		})
-		if earlyRes != nil {
-			return earlyRes, nil
+		return &PlaygroundResult{
+			OK:                true,
+			Mode:              "local",
+			ModelLabel:        "Assertion Type Gate (deterministic)",
+			McpApp:            defaultPlaygroundMCPApp(),
+			Question:          q,
+			Scope:             cleanScope,
+			Grounded:          false,
+			Verdict:           "ungrounded",
+			Answer:            fmt.Sprintf("Your saved notes don't contain an answer matching the requested entity or type for %q. Under Nektar's honesty rules, no guess or receipt was issued.", q),
+			TruthNote:         reasoning.TruthNote,
+			CallerClearance:   gates.callerClearance,
+			AllowUnanchored:   gates.allowUnanchored,
+			HiddenByClearance: gateRes.hiddenByClearance,
+			BlockedUnanchored: gateRes.blockedUnanchored,
+			RecalledFragments: buildPlaygroundRecalledList(tb.mem.DB(), top, boughtMap),
+			ToolTrace:         trace,
+		}, nil
+	}
+
+	chatIn := twoLayerChatInput{
+		question:    q,
+		scope:       cleanScope,
+		hitsCount:   len(hits),
+		top:         top,
+		boughtMap:   boughtMap,
+		recallMs:    recallMs,
+		gates:       gates,
+		gateRes:     gateRes,
+		chatBackend: chatBackend,
+		appliedRule: appliedRule,
+		extraTrace:  extraTrace,
+	}
+	earlyRes, synthStep := tb.dispatchPlaygroundCompilerOrSynthesis(ctx, chatIn, effStyle, effFormat, assertEval)
+	if earlyRes != nil {
+		return earlyRes, nil
+	}
+	if synthStep.modelLabel != "" {
+		modelLabel = synthStep.modelLabel
+	}
+	if synthStep.modeOut != "" {
+		modeOut = synthStep.modeOut
+	}
+	provenClaims = synthStep.provenClaims
+	presGroups = synthStep.presGroups
+	paraphraseActive = synthStep.paraphraseActive
+	compiledActive = synthStep.compiledActive
+	extraTrace = synthStep.extraTrace
+	if len(provenClaims) == 0 && len(assertEval.Matched) > 0 && (assertEval.Constraint.Recognized || assertEval.UnstructuredCount == 0) {
+		// In exact/table/bullets/json formats, restrict proven claims strictly to assertions satisfying QuestionConstraint.
+		for _, m := range assertEval.Matched {
+			provenClaims = append(provenClaims, m.Proven)
 		}
-		if synthStep.modelLabel != "" {
-			modelLabel = synthStep.modelLabel
-		}
-		if synthStep.modeOut != "" {
-			modeOut = synthStep.modeOut
-		}
-		provenClaims = synthStep.provenClaims
-		presGroups = synthStep.presGroups
-		paraphraseActive = synthStep.paraphraseActive
-		extraTrace = synthStep.extraTrace
 	}
 
 	allowDrafts := gates.allowUnanchored == nil || *gates.allowUnanchored
@@ -706,7 +765,9 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 		provenClaims:     provenClaims,
 		presGroups:       presGroups,
 		paraphraseActive: paraphraseActive,
+		compiledActive:   compiledActive,
 		effFormat:        effFormat,
+		atCommit:         gates.atCommit,
 		appliedRule:      appliedRule,
 		lockedByRule:     lockedByRule,
 		allowDrafts:      allowDrafts,
@@ -745,7 +806,29 @@ type twoLayerChatOutcome struct {
 	provenClaims     []reasoning.Claim
 	presGroups       [][]reasoning.Claim
 	paraphraseActive bool
+	compiledActive   bool
 	extraTrace       []PlaygroundToolTrace
+}
+
+func (tb *Toolbox) dispatchPlaygroundCompilerOrSynthesis(
+	ctx context.Context,
+	in twoLayerChatInput,
+	effStyle, effFormat string,
+	assertEval assertionGateEvaluation,
+) (*PlaygroundResult, twoLayerChatOutcome) {
+	useCompiler := effStyle == "natural" && effFormat == "prose" &&
+		len(assertEval.Matched) > 0 && (assertEval.Constraint.Recognized || assertEval.UnstructuredCount == 0)
+	if useCompiler {
+		earlyRes, compStep, handled := tb.runAssertionCompilerPipeline(ctx, in, assertEval.Matched)
+		if earlyRes != nil || handled {
+			return earlyRes, compStep
+		}
+		return nil, twoLayerChatOutcome{extraTrace: in.extraTrace}
+	}
+	if in.chatBackend != nil {
+		return tb.runTwoLayerChatSynthesis(ctx, in)
+	}
+	return nil, twoLayerChatOutcome{extraTrace: in.extraTrace}
 }
 
 func (tb *Toolbox) buildUngroundedChatRefusal(in twoLayerChatInput, mode, answer string, recalled []PlaygroundRecalledFragment, step PlaygroundToolTrace) *PlaygroundResult {
@@ -1057,7 +1140,9 @@ type playgroundGroundOpts struct {
 	provenClaims     []reasoning.Claim
 	presGroups       [][]reasoning.Claim
 	paraphraseActive bool
+	compiledActive   bool
 	effFormat        string
+	atCommit         string
 	appliedRule      *parsedOutputRule
 	lockedByRule     bool
 	allowDrafts      bool
@@ -1066,6 +1151,28 @@ type playgroundGroundOpts struct {
 	boughtMap        map[string]*PurchaseProvenance
 	recallMs         int64
 	extraTrace       []PlaygroundToolTrace
+}
+
+func resolveHistoricalAnchorHeight(ctx context.Context, svc *memory.Service, top []memory.RecalledFragment, atCommit string) int64 {
+	if svc == nil || svc.DB() == nil || strings.TrimSpace(atCommit) == "" {
+		return 0
+	}
+	var maxH int64
+	seenShard := make(map[string]bool)
+	for _, h := range top {
+		if seenShard[h.Shard] {
+			continue
+		}
+		seenShard[h.Shard] = true
+		c, _, _, err := svc.RepoTree(ctx, h.Shard, "", strings.TrimSpace(atCommit))
+		if err != nil || c == nil || c.AnchorN < 0 {
+			continue
+		}
+		if anc, aErr := svc.DB().GetAnchor(h.Shard, c.AnchorN); aErr == nil && anc.BlockHeight > maxH {
+			maxH = anc.BlockHeight
+		}
+	}
+	return maxH
 }
 
 func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroundGroundOpts) (*PlaygroundResult, error) {
@@ -1091,6 +1198,7 @@ func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroun
 		Claims:               execClaims,
 		Mode:                 "remove",
 		AllowUnanchoredDraft: opts.allowDrafts,
+		AtCommit:             opts.atCommit,
 	})
 	if err != nil {
 		return nil, err
@@ -1118,7 +1226,8 @@ func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroun
 		}, nil
 	}
 
-	ver, _ := tb.mem.VerifyReceipt(ctx, gaRes.ReceiptToken)
+	histHeight := resolveHistoricalAnchorHeight(ctx, tb.mem, opts.top, opts.atCommit)
+	ver, _ := tb.mem.VerifyReceiptAtHeight(ctx, gaRes.ReceiptToken, histHeight)
 	verdict := "amber"
 	var verSpans []memory.VerifiedSpan
 	var allCited []PlaygroundCitedSource
@@ -1273,7 +1382,7 @@ type twoLayerPresInput struct {
 }
 
 func buildTwoLayerPresentation(in twoLayerPresInput) *PlaygroundPresentation {
-	if in.opts.paraphraseActive && len(in.keptPres) > 0 {
+	if (in.opts.compiledActive || in.opts.paraphraseActive) && len(in.keptPres) > 0 {
 		parts := make([]string, 0, len(in.keptPres))
 		for _, c := range in.keptPres {
 			if t := strings.TrimSpace(c.Text); t != "" {
@@ -1282,15 +1391,21 @@ func buildTwoLayerPresentation(in twoLayerPresInput) *PlaygroundPresentation {
 		}
 		presText := strings.Join(parts, " ")
 		presSpans := memory.ComputeVerifiedSpans(presText, in.keptPres, in.rawFactualSources, false)
+		kind := "constrained_paraphrase"
+		note := HonestyNoteParaphrase
+		if in.opts.compiledActive {
+			kind = "compiled_assertion"
+			note = HonestyNoteCompiler
+		}
 		return &PlaygroundPresentation{
-			Kind:          "constrained_paraphrase",
+			Kind:          kind,
 			Format:        "prose",
 			Text:          presText,
 			LinkedText:    memory.BuildLinkedAnswerWithSources(presText, presSpans, in.rawFactualSources, in.verifyURL),
 			RefLinkedText: memory.BuildReferenceLinkedAnswer(presText, presSpans, in.rawFactualSources, in.verifyURL),
 			VerifiedSpans: presSpans,
 			ModelLabel:    in.opts.modelLabel,
-			HonestyNote:   HonestyNoteParaphrase,
+			HonestyNote:   note,
 			OutputRuleRef: in.opts.appliedRule.RefString(),
 			LockedByRule:  in.opts.lockedByRule,
 		}
@@ -1327,6 +1442,7 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 		Format          string `json:"format,omitempty"`
 		Scope           string `json:"scope"`
 		Notebook        string `json:"notebook"`
+		AtCommit        string `json:"atCommit,omitempty"`
 		ClientLabel     string `json:"clientLabel"`
 		CallerClearance *int   `json:"callerClearance,omitempty"`
 		AllowUnanchored *bool  `json:"allowUnanchored,omitempty"`
@@ -1363,6 +1479,7 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 		allowUnanchored: in.AllowUnanchored,
 		style:           style,
 		format:          strings.ToLower(strings.TrimSpace(in.Format)),
+		atCommit:        strings.TrimSpace(in.AtCommit),
 		openAIUpstream:  a.cfg.OpenAIUpstream,
 		httpClient:      a.httpClient,
 	}

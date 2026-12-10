@@ -1063,7 +1063,7 @@ func persistCapsuleFragmentsAndCommitsTx(
 			importedFrags++
 			importedSeqs = append(importedSeqs, storedF.Seq)
 			if storedF.BorgGroup == "" && storedF.LatticeEpoch == 0 && len(f.Data) > 0 && !IsSystemShard(storedF.Shard) {
-				if claims := core.SegmentAtomicClaims(string(f.Data)); len(claims) > 0 {
+				if claims := attachShardSeqEvidenceRefs(storedF.Shard, storedF.Seq, populateCompiledAssertions(core.SegmentAtomicClaims(string(f.Data)))); len(claims) > 0 {
 					if cErr := rtx.SaveFragmentClaims(storedF.Shard, storedF.Seq, claims, false, now); cErr != nil {
 						return 0, 0, nil, fmt.Errorf("memory: index imported fragment claims seq=%d: %w", storedF.Seq, cErr)
 					}

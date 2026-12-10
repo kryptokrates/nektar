@@ -708,7 +708,7 @@ func checkConcreteEntityPreservation(claimText string, verifiedQuotes []string) 
 			}
 			quoteConcreteSet[w.Norm] = true
 			quoteConcreteSet[stemToken(w.Norm)] = true
-			if tokenMatchesSet(w.Norm, claimSet) {
+			if tokenMatchesSet(w.Norm, claimSet) || hyphenatedTokenMatchesSet(w.Norm, claimSet) {
 				continue
 			}
 			droppedQuoteNouns[w.Norm] = true
@@ -780,10 +780,10 @@ func checkConcreteEntityPreservation(claimText string, verifiedQuotes []string) 
 }
 
 func hyphenatedTokenMatchesSet(norm string, qSet map[string]bool) bool {
-	if !strings.ContainsAny(norm, "-_") {
+	if !strings.ContainsAny(norm, ".-_") {
 		return false
 	}
-	parts := strings.FieldsFunc(norm, func(r rune) bool { return r == '-' || r == '_' })
+	parts := strings.FieldsFunc(norm, func(r rune) bool { return r == '.' || r == '-' || r == '_' })
 	matchedAny := false
 	for _, p := range parts {
 		if len(p) < 2 || quoteStopwords[p] {

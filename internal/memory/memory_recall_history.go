@@ -7,6 +7,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/store"
 )
 
 func (s *Service) resolveCommitAnchorState(shard, anchorTxID string) string {
@@ -82,6 +83,17 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 		disallowPrivate: in.DisallowPrivate,
 	}
 
+	fragByBlob := make(map[string]store.FragmentRecord)
+	if frags, fErr := s.db.ListFragments(in.Shard); fErr == nil {
+		for _, f := range frags {
+			if !f.Forgotten && f.BlobHash != "" {
+				if _, exists := fragByBlob[f.BlobHash]; !exists {
+					fragByBlob[f.BlobHash] = f
+				}
+			}
+		}
+	}
+
 	out := make([]RecalledFragment, 0, len(tr.Entries))
 	for idx, e := range tr.Entries {
 		b, ok := blobs[e.BlobHash]
@@ -111,16 +123,32 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 		if qLower != "" && !strings.Contains(strings.ToLower(txt), qLower) && !strings.Contains(strings.ToLower(e.Path), qLower) {
 			continue
 		}
+		seq := int64(idx + 1)
+		hdp := b.ContentSHA256
+		leaf := c.FragmentLeaf
+		if matched, okF := fragByBlob[e.BlobHash]; okF {
+			seq = matched.Seq
+			hdp = matched.HDP
+			leaf = matched.Leaf
+		}
+		histClaims := buildHistoricalRecalledClaims(txt)
+		for ci := range histClaims {
+			if histClaims[ci].Assertion != nil {
+				cp := *histClaims[ci].Assertion
+				cp.EvidenceRef = fmt.Sprintf("%s#%d#%d", in.Shard, seq, histClaims[ci].Index)
+				histClaims[ci].Assertion = &cp
+			}
+		}
 		out = append(out, RecalledFragment{
 			Shard:        in.Shard,
-			Seq:          int64(idx + 1),
+			Seq:          seq,
 			AORGKind:     "episode",
-			Claims:       buildHistoricalRecalledClaims(txt),
+			Claims:       histClaims,
 			Path:         e.Path,
 			CommitHash:   c.CommitHash,
 			Text:         txt,
-			HDP:          b.ContentSHA256,
-			Leaf:         c.FragmentLeaf,
+			HDP:          hdp,
+			Leaf:         leaf,
 			Level:        lvl,
 			Class:        cls,
 			Public:       !b.Encrypted,

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,15 +15,20 @@ import (
 // FragmentClaimRow persists metadata (and plaintext ONLY for non-encrypted public fragments)
 // for one MPE-committed atomic claim \phi_{i,k} inside (Shard, Seq).
 type FragmentClaimRow struct {
-	Shard       string `json:"shard"`
-	Seq         int64  `json:"seq"`
-	ClaimIdx    int    `json:"claimIdx"`
-	ClaimHash   string `json:"claimHash"`
-	StartOffset int    `json:"startOffset"`
-	EndOffset   int    `json:"endOffset"`
-	Text        string `json:"text,omitempty"`
-	Literal     string `json:"literal,omitempty"`
-	CreatedAt   int64  `json:"createdAt"`
+	Shard         string `json:"shard"`
+	Seq           int64  `json:"seq"`
+	ClaimIdx      int    `json:"claimIdx"`
+	ClaimHash     string `json:"claimHash"`
+	StartOffset   int    `json:"startOffset"`
+	EndOffset     int    `json:"endOffset"`
+	Text          string `json:"text,omitempty"`
+	Literal       string `json:"literal,omitempty"`
+	AssertionHash string `json:"assertionHash,omitempty"`
+	AssertionJSON string `json:"assertionJson,omitempty"`
+	SubjectNorm   string `json:"subjectNorm,omitempty"`
+	PredicateNorm string `json:"predicateNorm,omitempty"`
+	ObjectType    string `json:"objectType,omitempty"`
+	CreatedAt     int64  `json:"createdAt"`
 }
 
 // AORGEdgeRow indexes one directed edge (FromShard#FromSeq[#FromClaimIdx] -> ToShard#ToSeq[#ToClaimIdx])
@@ -46,15 +52,20 @@ type AORGEdgeRow struct {
 func migrateAORGTx(tx *sql.Tx) error {
 	const ddl = `
 CREATE TABLE IF NOT EXISTS fragment_claims (
-	shard        TEXT    NOT NULL,
-	seq          INTEGER NOT NULL,
-	claim_idx    INTEGER NOT NULL,
-	claim_hash   TEXT    NOT NULL,
-	start_offset INTEGER NOT NULL DEFAULT 0,
-	end_offset   INTEGER NOT NULL DEFAULT 0,
-	text         TEXT    NOT NULL DEFAULT '',
-	literal      TEXT    NOT NULL DEFAULT '',
-	created_at   INTEGER NOT NULL,
+	shard          TEXT    NOT NULL,
+	seq            INTEGER NOT NULL,
+	claim_idx      INTEGER NOT NULL,
+	claim_hash     TEXT    NOT NULL,
+	start_offset   INTEGER NOT NULL DEFAULT 0,
+	end_offset     INTEGER NOT NULL DEFAULT 0,
+	text           TEXT    NOT NULL DEFAULT '',
+	literal        TEXT    NOT NULL DEFAULT '',
+	assertion_hash TEXT    NOT NULL DEFAULT '',
+	assertion_json TEXT    NOT NULL DEFAULT '',
+	subject_norm   TEXT    NOT NULL DEFAULT '',
+	predicate_norm TEXT    NOT NULL DEFAULT '',
+	object_type    TEXT    NOT NULL DEFAULT '',
+	created_at     INTEGER NOT NULL,
 	PRIMARY KEY (shard, seq, claim_idx)
 );
 CREATE INDEX IF NOT EXISTS idx_fragment_claims_hash ON fragment_claims(shard, claim_hash);
@@ -81,6 +92,20 @@ CREATE INDEX IF NOT EXISTS idx_aorg_from     ON aorg_edges(from_shard, from_seq)
 	ctx := context.Background()
 	if _, err := tx.ExecContext(ctx, ddl); err != nil {
 		return fmt.Errorf("store: migrate aorg tables: %w", err)
+	}
+	for _, col := range []struct{ name, def string }{
+		{"assertion_hash", "TEXT NOT NULL DEFAULT ''"},
+		{"assertion_json", "TEXT NOT NULL DEFAULT ''"},
+		{"subject_norm", "TEXT NOT NULL DEFAULT ''"},
+		{"predicate_norm", "TEXT NOT NULL DEFAULT ''"},
+		{"object_type", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := ensureColumnTx(tx, "fragment_claims", col.name, col.def); err != nil {
+			return fmt.Errorf("store: ensure fragment_claims.%s: %w", col.name, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_fragment_claims_spo ON fragment_claims(shard, subject_norm, predicate_norm)`); err != nil {
+		return fmt.Errorf("store: ensure idx_fragment_claims_spo: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM fragment_claims
@@ -310,7 +335,8 @@ func (rt *RepoTx) rebindUntargetedEdgesAtomic(
 }
 
 // SaveFragmentClaims persists per-claim index metadata inside an active RepoTx.
-// Enforces Zero-Plaintext-at-Rest: whenever encrypted is true (CLKA or Borg), text and literal are stored empty ('').
+// Enforces Zero-Plaintext-at-Rest: whenever encrypted is true (CLKA or Borg), text, literal,
+// and all structured assertion metadata are stored empty ('').
 func (rt *RepoTx) SaveFragmentClaims(shard string, seq int64, claims []core.AtomicClaim, encrypted bool, createdAt int64) error {
 	if len(claims) == 0 {
 		return nil
@@ -319,16 +345,28 @@ func (rt *RepoTx) SaveFragmentClaims(shard string, seq int64, claims []core.Atom
 	for _, c := range claims {
 		txt := c.Text
 		lit := c.Literal
+		var assertHash, assertJSON, subjNorm, predNorm, objType string
 		if encrypted {
 			txt = ""
 			lit = ""
+		} else if c.Assertion != nil {
+			na := core.NormalizeAssertion(*c.Assertion)
+			assertHash = strings.ToLower(strings.TrimSpace(na.AssertionHash))
+			if raw, mErr := json.Marshal(na); mErr == nil {
+				assertJSON = string(raw)
+			}
+			subjNorm = strings.ToLower(strings.TrimSpace(na.Subject))
+			predNorm = strings.ToLower(strings.TrimSpace(na.Predicate))
+			objType = strings.ToLower(strings.TrimSpace(na.ObjectType))
 		}
 		if _, err := rt.tx.ExecContext(ctx, `
 			INSERT OR REPLACE INTO fragment_claims (
-				shard, seq, claim_idx, claim_hash, start_offset, end_offset, text, literal, created_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				shard, seq, claim_idx, claim_hash, start_offset, end_offset, text, literal,
+				assertion_hash, assertion_json, subject_norm, predicate_norm, object_type, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			shard, seq, c.Index, strings.ToLower(strings.TrimSpace(c.ClaimHash)),
-			c.StartOffset, c.EndOffset, txt, lit, createdAt,
+			c.StartOffset, c.EndOffset, txt, lit,
+			assertHash, assertJSON, subjNorm, predNorm, objType, createdAt,
 		); err != nil {
 			return fmt.Errorf("store: save fragment_claim %s#%d#%d: %w", shard, seq, c.Index, err)
 		}
@@ -341,7 +379,8 @@ func (d *DB) ListFragmentClaims(shard string, seq int64) ([]FragmentClaimRow, er
 	rdb, release := d.rdb()
 	defer release()
 	rows, err := rdb.QueryContext(context.Background(), `
-		SELECT shard, seq, claim_idx, claim_hash, start_offset, end_offset, text, literal, created_at
+		SELECT shard, seq, claim_idx, claim_hash, start_offset, end_offset, text, literal,
+		       assertion_hash, assertion_json, subject_norm, predicate_norm, object_type, created_at
 		FROM fragment_claims
 		WHERE shard = ? AND seq = ?
 		ORDER BY claim_idx ASC`, shard, seq)
@@ -352,7 +391,10 @@ func (d *DB) ListFragmentClaims(shard string, seq int64) ([]FragmentClaimRow, er
 	var out []FragmentClaimRow
 	for rows.Next() {
 		var r FragmentClaimRow
-		if err := rows.Scan(&r.Shard, &r.Seq, &r.ClaimIdx, &r.ClaimHash, &r.StartOffset, &r.EndOffset, &r.Text, &r.Literal, &r.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&r.Shard, &r.Seq, &r.ClaimIdx, &r.ClaimHash, &r.StartOffset, &r.EndOffset, &r.Text, &r.Literal,
+			&r.AssertionHash, &r.AssertionJSON, &r.SubjectNorm, &r.PredicateNorm, &r.ObjectType, &r.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -366,11 +408,49 @@ func (d *DB) GetFragmentClaim(shard string, seq int64, claimIdx int) (FragmentCl
 	defer release()
 	var r FragmentClaimRow
 	err := rdb.QueryRowContext(context.Background(), `
-		SELECT shard, seq, claim_idx, claim_hash, start_offset, end_offset, text, literal, created_at
+		SELECT shard, seq, claim_idx, claim_hash, start_offset, end_offset, text, literal,
+		       assertion_hash, assertion_json, subject_norm, predicate_norm, object_type, created_at
 		FROM fragment_claims
 		WHERE shard = ? AND seq = ? AND claim_idx = ?`, shard, seq, claimIdx,
-	).Scan(&r.Shard, &r.Seq, &r.ClaimIdx, &r.ClaimHash, &r.StartOffset, &r.EndOffset, &r.Text, &r.Literal, &r.CreatedAt)
+	).Scan(
+		&r.Shard, &r.Seq, &r.ClaimIdx, &r.ClaimHash, &r.StartOffset, &r.EndOffset, &r.Text, &r.Literal,
+		&r.AssertionHash, &r.AssertionJSON, &r.SubjectNorm, &r.PredicateNorm, &r.ObjectType, &r.CreatedAt,
+	)
 	return r, err
+}
+
+// ListShardClaimsBySubjectPredicate returns non-forgotten public claims in shard matching (subjectNorm, predicateNorm).
+func (d *DB) ListShardClaimsBySubjectPredicate(shard, subjectNorm, predicateNorm string) ([]FragmentClaimRow, error) {
+	sNorm := strings.ToLower(strings.TrimSpace(subjectNorm))
+	pNorm := strings.ToLower(strings.TrimSpace(predicateNorm))
+	if shard == "" || sNorm == "" || pNorm == "" {
+		return nil, nil
+	}
+	rdb, release := d.rdb()
+	defer release()
+	rows, err := rdb.QueryContext(context.Background(), `
+		SELECT fc.shard, fc.seq, fc.claim_idx, fc.claim_hash, fc.start_offset, fc.end_offset, fc.text, fc.literal,
+		       fc.assertion_hash, fc.assertion_json, fc.subject_norm, fc.predicate_norm, fc.object_type, fc.created_at
+		FROM fragment_claims fc
+		JOIN fragments f ON f.shard = fc.shard AND f.seq = fc.seq
+		WHERE fc.shard = ? AND fc.subject_norm = ? AND fc.predicate_norm = ? AND f.forgotten = 0
+		ORDER BY fc.seq ASC, fc.claim_idx ASC`, shard, sNorm, pNorm)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FragmentClaimRow
+	for rows.Next() {
+		var r FragmentClaimRow
+		if err := rows.Scan(
+			&r.Shard, &r.Seq, &r.ClaimIdx, &r.ClaimHash, &r.StartOffset, &r.EndOffset, &r.Text, &r.Literal,
+			&r.AssertionHash, &r.AssertionJSON, &r.SubjectNorm, &r.PredicateNorm, &r.ObjectType, &r.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 const aorgEdgeSelectCols = `

@@ -217,6 +217,80 @@ func (a *App) handleRecall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (a *App) handleCatchUp(w http.ResponseWriter, r *http.Request) {
+	var in memory.CatchUpInput
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil && err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	res, err := a.toolbox.ExecCatchUp(r.Context(), in)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleDeviceSyncStatus(w http.ResponseWriter, _ *http.Request) {
+	if a.toolbox == nil || a.toolbox.broker == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "available": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, a.toolbox.broker.DeviceSyncStatus())
+}
+
+func (a *App) handleDeviceSync(w http.ResponseWriter, r *http.Request) {
+	if a.toolbox == nil || a.toolbox.broker == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "device sync broker unavailable"})
+		return
+	}
+	var in struct {
+		Action  string `json:"action"` // enable | disable | status | now | push | pull
+		Memory  string `json:"memory,omitempty"`
+		Enabled *bool  `json:"enabled,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil && err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if in.Enabled != nil {
+		if err := a.toolbox.broker.SetDeviceSyncEnabled(*in.Enabled); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(in.Action)) {
+	case "enable":
+		if err := a.toolbox.broker.SetDeviceSyncEnabled(true); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, a.toolbox.broker.DeviceSyncStatus())
+	case "disable":
+		if err := a.toolbox.broker.SetDeviceSyncEnabled(false); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, a.toolbox.broker.DeviceSyncStatus())
+	case "status":
+		writeJSON(w, http.StatusOK, a.toolbox.broker.DeviceSyncStatus())
+	case "push":
+		res, err := a.toolbox.broker.PushDeviceSyncDelta(r.Context(), in.Memory)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	default:
+		res, err := a.toolbox.ExecDeviceSync(r.Context(), in.Memory)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
 func (a *App) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	var in memory.GroundedAnswerInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&in); err != nil {

@@ -31,6 +31,9 @@ type MCPRecallInput struct {
 	IncludeCode       bool   `json:"includeCode,omitempty" jsonschema:"Include repo-* code shards"`
 	LineageSeq        int64  `json:"lineageSeq,omitempty" jsonschema:"Return DAG lineage for seq"`
 	IncludeText       bool   `json:"includeText,omitempty" jsonschema:"Include plaintext in lineage"`
+	CatchUp           bool   `json:"catchUp,omitempty" jsonschema:"Return chronological catch-up delta since last cursor or compaction"`
+	SessionID         string `json:"sessionId,omitempty" jsonschema:"Session ID for automatic catch-up cursor tracking"`
+	SinceCursor       string `json:"sinceCursor,omitempty" jsonschema:"Explicit v1:<rowid> catch-up cursor"`
 }
 
 type MCPEdgeSpec struct {
@@ -123,7 +126,7 @@ type MCPVerifyInput struct {
 }
 
 type MCPMemoryInput struct {
-	Action        string                `json:"action" jsonschema:"list|read|tree|log|show|diff|blame|branch|fork|merge|revert|cherryPick|tag|bisect|rm|forget|anchor|export|import|ingest|watch|unwatch|pinSymbol"`
+	Action        string                `json:"action" jsonschema:"list|read|tree|log|show|diff|blame|branch|fork|merge|revert|cherryPick|tag|bisect|rm|forget|anchor|export|import|ingest|watch|unwatch|pinSymbol|sync"`
 	Memory        string                `json:"memory,omitempty" jsonschema:"Target Memory name"`
 	Branch        string                `json:"branch,omitempty" jsonschema:"Branch name (default main)"`
 	SourceBranch  string                `json:"sourceBranch,omitempty" jsonschema:"Source branch for merge or fork"`
@@ -244,6 +247,14 @@ type MCPSecurityInput struct {
 // --- MECE Executors ---
 
 func (tb *Toolbox) ExecRecallMECE(ctx context.Context, in MCPRecallInput) (any, error) {
+	if in.CatchUp || strings.TrimSpace(in.SinceCursor) != "" {
+		return tb.ExecCatchUp(ctx, memory.CatchUpInput{
+			Memory:      in.Memory,
+			SessionID:   in.SessionID,
+			SinceCursor: in.SinceCursor,
+			Limit:       in.Limit,
+		})
+	}
 	if in.LineageSeq > 0 {
 		memName := strings.TrimSpace(in.Memory)
 		if memName == "" {
@@ -682,6 +693,8 @@ func (tb *Toolbox) ExecMemoryMECE(ctx context.Context, in MCPMemoryInput) (any, 
 	switch action {
 	case "forget":
 		return tb.ExecForget(ctx, in.Memory, in.Seq)
+	case "sync":
+		return tb.ExecDeviceSync(ctx, in.Memory)
 	case "anchor":
 		return tb.ExecAnchor(ctx, in.Memory)
 	case "import":

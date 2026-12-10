@@ -183,6 +183,8 @@ func cmdOps(args []string) error {
 	switch sub {
 	case "backup":
 		return cmdBackup(rest)
+	case "sync":
+		return cmdOpsSync(rest)
 	case "service":
 		return cmdService(rest)
 	case "zk":
@@ -204,6 +206,7 @@ func printOpsUsage() {
 
 Subcommands:
   nektar ops backup    Encrypted WAL-safe backups (create|now|verify|restore|status)
+  nektar ops sync      Zero-plaintext cross-machine personal sync (enable|disable|status|now)
   nektar ops service   Cross-platform OS daemon supervision (install|start|stop|restart|status|uninstall)
   nektar ops zk        Pure-Go gnark BN254 ZK tools (status|init|prove|verify|export-vk|ceremony)
   nektar ops seed      Seed demo or cold-start market fixtures

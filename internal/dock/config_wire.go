@@ -138,6 +138,8 @@ func isNektarHookItem(item any) bool {
 	s := string(b)
 	return strings.Contains(s, "hook session-start") ||
 		strings.Contains(s, "hook prefetch") ||
+		strings.Contains(s, "hook pre-compact") ||
+		strings.Contains(s, "hook action") ||
 		strings.Contains(s, "hook verify-receipt") ||
 		strings.Contains(s, "hook outcome")
 }
@@ -224,8 +226,9 @@ func isOnlyEmptyOrVersion(root map[string]any) bool {
 func wireClaudeHooks(settingsPath, exePath string, dry, uninstall bool) (bool, error) {
 	return mergeJSONHooks(settingsPath, map[string]hookEventEntry{
 		"SessionStart":     {cmd: quoteHookCommand(exePath, "hook session-start --client claude"), nested: true},
+		"PreCompact":       {cmd: quoteHookCommand(exePath, "hook pre-compact --client claude"), nested: true},
 		"UserPromptSubmit": {cmd: quoteHookCommand(exePath, "hook prefetch --client claude"), nested: true},
-		"PostToolUse":      {matcher: "Bash", cmd: quoteHookCommand(exePath, "hook outcome --client claude"), nested: true},
+		"PostToolUse":      {matcher: "Bash|mcp__.*", cmd: quoteHookCommand(exePath, "hook action --client claude"), nested: true},
 		"Stop":             {cmd: quoteHookCommand(exePath, "hook verify-receipt --client claude"), nested: true},
 	}, false, false, dry, uninstall)
 }

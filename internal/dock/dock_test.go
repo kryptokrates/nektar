@@ -101,7 +101,10 @@ func TestDockAllFlagshipClientsInstallIdempotentAndUninstall(t *testing.T) {
 	if err := json.Unmarshal(claudeHooksRaw, &hookDoc); err != nil {
 		t.Fatalf("invalid claude settings.json: %v", err)
 	}
-	if !strings.Contains(string(claudeHooksRaw), "hook verify-receipt") || !strings.Contains(string(claudeHooksRaw), "hook prefetch") || !strings.Contains(string(claudeHooksRaw), "hook outcome") {
+	if !strings.Contains(string(claudeHooksRaw), "hook verify-receipt") ||
+		!strings.Contains(string(claudeHooksRaw), "hook prefetch") ||
+		!strings.Contains(string(claudeHooksRaw), "hook pre-compact") ||
+		!strings.Contains(string(claudeHooksRaw), "hook action") {
 		t.Fatalf("missing expected Claude hooks: %s", string(claudeHooksRaw))
 	}
 	cursorHooksRaw, err := os.ReadFile(filepath.Join(home, ".cursor", "hooks.json"))

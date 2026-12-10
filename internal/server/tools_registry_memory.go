@@ -328,6 +328,50 @@ func (tb *Toolbox) callRecallTool(ctx context.Context, rawArgs json.RawMessage) 
 	return tb.ExecRecall(ctx, in)
 }
 
+// ExecCatchUp returns chronological verified state changes since a caller's cursor/compaction,
+// enforcing HMAC-authenticated per-client L25/L80 Only Me clearance.
+func (tb *Toolbox) ExecCatchUp(ctx context.Context, in memory.CatchUpInput) (*memory.CatchUpResult, error) {
+	cc := CallerContextFor(ctx, in.Principal)
+	if cc.FromHTTP {
+		in.Principal = cc.Principal
+		in.CallerPub = ""
+	}
+	if strings.TrimSpace(in.ClientID) == "" {
+		if auth, ok := CallerAuthFromContext(ctx); ok && strings.TrimSpace(auth.DockClientID) != "" {
+			in.ClientID = auth.DockClientID
+		} else if lbl := CallerLabelFromContext(ctx); lbl != "" && lbl != "local" {
+			in.ClientID = lbl
+		}
+	}
+	return tb.mem.CatchUp(ctx, in)
+}
+
+// ExecDeviceSync pulls pending cross-device personal sync deltas from active LightBSV Hubs
+// and (when opt-in device sync is enabled and memory != "") pushes the local encrypted delta.
+func (tb *Toolbox) ExecDeviceSync(ctx context.Context, memName string) (map[string]any, error) {
+	if tb.broker == nil {
+		return map[string]any{"ok": false, "error": "broker unavailable (market/hub broker not started)"}, nil
+	}
+	pullRes, pErr := tb.broker.PullDeviceSyncNow(ctx)
+	out := map[string]any{
+		"ok":     pErr == nil,
+		"status": tb.broker.DeviceSyncStatus(),
+		"pull":   pullRes,
+	}
+	if pErr != nil {
+		out["pullError"] = pErr.Error()
+	}
+	if target := strings.TrimSpace(memName); target != "" && tb.broker.DeviceSyncEnabled() {
+		pushRes, err := tb.broker.PushDeviceSyncDelta(ctx, target)
+		if err != nil {
+			out["pushError"] = err.Error()
+		} else {
+			out["push"] = pushRes
+		}
+	}
+	return out, nil
+}
+
 // ExecForget shreds local plaintext/ciphertext of a fragment with Cedar authorization.
 func (tb *Toolbox) ExecForget(ctx context.Context, shard string, seq int64) (map[string]any, error) {
 	cc := CallerContextFor(ctx, policy.Principal{})

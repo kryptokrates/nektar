@@ -313,7 +313,7 @@ var receiptRe = regexp.MustCompile(`nektarr1\.[a-zA-Z0-9_-]{20,}`)
 //   - `nektar hook outcome [--client auto|claude|cursor]`: reports task outcome to reputation engine
 func cmdHook(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
-		fmt.Println("usage: nektar dock hook [session-start | prefetch | verify-receipt | outcome] [--client auto|claude|codex|cursor|gemini]")
+		fmt.Println("usage: nektar dock hook [session-start | pre-compact | prefetch | action | verify-receipt | outcome] [--client auto|claude|codex|cursor|gemini]")
 		return nil
 	}
 	sub := args[0]
@@ -331,14 +331,18 @@ func cmdHook(args []string) error {
 	switch sub {
 	case "session-start":
 		return cmdHookSessionStart(*dataDir, client, *verbose)
+	case "pre-compact":
+		return cmdHookPreCompact(*dataDir, client, *verbose)
 	case "prefetch":
 		return cmdHookPrefetch(*dataDir, client, *verbose)
+	case "action":
+		return cmdHookAction(*dataDir, client, *verbose, posArgs)
 	case "verify-receipt":
 		return cmdHookVerifyReceipt(*dataDir, client, *codexMode, posArgs)
 	case "outcome":
 		return cmdHookOutcome(*dataDir, client, *verbose, posArgs)
 	default:
-		return fmt.Errorf("unknown hook subcommand %q (use session-start, prefetch, verify-receipt, or outcome)", sub)
+		return fmt.Errorf("unknown hook subcommand %q (use session-start, pre-compact, prefetch, action, verify-receipt, or outcome)", sub)
 	}
 }
 
@@ -445,48 +449,8 @@ func callLiveHookTool(info *server.DaemonInfo, client, tool string, payload map[
 }
 
 func cmdHookSessionStart(dataDir, client string, verbose bool) error {
-	if client == "auto" {
-		client = "claude"
-	}
-	if info, ok := detectDaemon(dataDir, ""); ok {
-		if out, err := callLiveHookTool(info, client, "recall", map[string]any{"limit": 8}, 2*time.Second); err == nil {
-			if txt := formatHookMemoryBullets("nektar session-start memory", out); txt != "" {
-				fmt.Print(txt)
-			}
-			return nil
-		}
-	}
-	dir := strings.TrimSpace(dataDir)
-	if dir == "" {
-		dir = defaultDataDir()
-	}
-	releaseLock, lockErr := acquireInstanceLock(dir, "hook-session-start")
-	if lockErr != nil {
-		if verbose {
-			fmt.Fprintf(os.Stderr, "[nektar session-start] skipped offline fallback (daemon lock busy): %v\n", lockErr)
-		}
-		return nil
-	}
-	defer releaseLock()
-	ctx := context.Background()
-	rt, err := openRuntime(ctx, "", dataDir, DefaultLocalPort)
-	if err != nil {
-		if verbose {
-			fmt.Fprintf(os.Stderr, "[nektar session-start] offline open skipped: %v\n", err)
-		}
-		return nil
-	}
-	defer rt.closeFn()
-	_, _ = rt.mem.EnsureWelcome(ctx)
-	shards, items, _ := rt.mem.RecallAllShards(ctx, memory.RecallInput{
-		Limit:                8,
-		AllowUnanchoredDraft: true,
-		Principal:            offlineHookPrincipal(rt.mem, client),
-	})
-	if txt := formatHookMemoryBullets("nektar session-start memory", map[string]any{"shards": shards, "items": items}); txt != "" {
-		fmt.Print(txt)
-	}
-	return nil
+	stdinBytes := readHookStdinIfPiped(64 * 1024)
+	return runHookSessionStartBytes(dataDir, client, stdinBytes, verbose, os.Stdout)
 }
 
 func formatClientHealthLabel(c dock.ClientStatus) string {

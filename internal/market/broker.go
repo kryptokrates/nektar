@@ -552,6 +552,9 @@ func (b *Broker) Start(ctx context.Context) {
 	b.wg.Go(func() {
 		b.runOutboxDeliveryRecoveryLoop(runCtx)
 	})
+	b.wg.Go(func() {
+		b.runDeviceSyncAutoPushLoop(runCtx)
+	})
 	if b.mem != nil && b.mem.Chain() != nil {
 		netName := b.mem.Chain().Network()
 		if (netName == "testnet" || netName == "main") && b.mem.Chain().BalanceSats() >= 250 {

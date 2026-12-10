@@ -488,8 +488,16 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 	// remittances (`skill_remit`, `wallet_remit`) and AORG cascade envelopes (`cascade`, `cascade_sub`)
 	// remain valid up to their signed multi-day env.Expires horizon!
 	isLongHorizonBox := normBox == "skill_remit" || normBox == "wallet_remit" ||
-		normBox == bstack.BboxCascadeBox || normBox == bstack.BboxCascadeSubBox
+		normBox == bstack.BboxCascadeBox || normBox == bstack.BboxCascadeSubBox || normBox == bstack.BboxDeviceSyncBox
 	if int64(env.Created) > now+300 || (!isLongHorizonBox && int64(env.Created) < now-7200) {
+		return nil
+	}
+
+	if normBox == bstack.BboxDeviceSyncBox {
+		if err := b.handleBboxDeviceSyncItem(ctx, hubURL, normOffice, it); err != nil {
+			return err
+		}
+		b.markSeenBboxTx(it.Txid, now)
 		return nil
 	}
 

@@ -348,6 +348,7 @@ func (a *App) registerMarketAndAutonomyRoutes(mux *http.ServeMux) {
 	})))
 	mux.Handle("POST /v1/automation/kill", a.withOperatorAuth(http.HandlerFunc(a.handleAutomationKill)))
 	mux.Handle("POST /v1/autonomy/backup", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackup)))
+	mux.Handle("POST /v1/autonomy/backup/config", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackupConfig)))
 	mux.Handle("POST /v1/autonomy/reset", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyReset)))
 	mux.Handle("DELETE /v1/market/listings/{shard}", a.withOperatorAuth(http.HandlerFunc(a.handleDeleteSellListing)))
 	mux.Handle("PATCH /v1/market/listings/{shard}", a.withOperatorAuth(http.HandlerFunc(a.handlePatchSellListing)))
@@ -406,7 +407,7 @@ func (a *App) handleAutomationKill(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleAutonomyBackup(w http.ResponseWriter, r *http.Request) {
 	if a.backupMgr == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "backup sink not configured (set NEKTAR_BACKUP_DIR or NEKTAR_BACKUP_BSTORE_URL)"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "backup sink not configured (set NEKTAR_BACKUP_DIR or enable in Settings)"})
 		return
 	}
 	res, err := a.backupMgr.BackupNow(r.Context())
@@ -416,6 +417,45 @@ func (a *App) handleAutonomyBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	a.BroadcastDashboardEvent("backup_completed")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res, "status": a.backupMgr.Status()})
+}
+
+func (a *App) handleAutonomyBackupConfig(w http.ResponseWriter, r *http.Request) {
+	if a.backupMgr == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "backup manager unavailable"})
+		return
+	}
+	var in struct {
+		Dir           string `json:"dir"`
+		IntervalHours int    `json:"intervalHours"`
+		Keep          int    `json:"keep"`
+		RunNow        *bool  `json:"runNow"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	var interval time.Duration
+	if in.IntervalHours > 0 {
+		interval = time.Duration(in.IntervalHours) * time.Hour
+	}
+	st, err := a.backupMgr.ConfigureLocalDir(a.bgCtx, in.Dir, interval, in.Keep)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	runNow := in.RunNow == nil || *in.RunNow
+	var res any
+	if runNow {
+		bRes, bErr := a.backupMgr.BackupNow(r.Context())
+		if bErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": bErr.Error()})
+			return
+		}
+		res = bRes
+		st = a.backupMgr.Status()
+	}
+	a.BroadcastDashboardEvent("backup_completed")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": st, "result": res})
 }
 
 func (a *App) handleAutonomyReset(w http.ResponseWriter, _ *http.Request) {

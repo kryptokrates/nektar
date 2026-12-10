@@ -780,13 +780,13 @@ func checkConcreteEntityPreservation(claimText string, verifiedQuotes []string) 
 }
 
 func hyphenatedTokenMatchesSet(norm string, qSet map[string]bool) bool {
-	if !strings.ContainsAny(norm, ".-_") {
+	if !strings.ContainsAny(norm, ".-_%") {
 		return false
 	}
-	parts := strings.FieldsFunc(norm, func(r rune) bool { return r == '.' || r == '-' || r == '_' })
+	parts := strings.FieldsFunc(norm, func(r rune) bool { return r == '.' || r == '-' || r == '_' || r == '%' })
 	matchedAny := false
 	for _, p := range parts {
-		if len(p) < 2 || quoteStopwords[p] {
+		if (len(p) < 2 && !isDigitsOnlyToken(p)) || quoteStopwords[p] {
 			continue
 		}
 		if !tokenMatchesSet(p, qSet) {

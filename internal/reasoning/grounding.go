@@ -888,7 +888,7 @@ func groundByQuotesWithMode(c Claim, fetch DetailedFragmentFetcher, strict bool)
 		return GroundedClaim{Claim: c, Grounded: false, Reason: "quote-mismatch"}
 	}
 	// If Claim.Text itself is an exact verbatim span of a cited quote's verified fragment, promote to exact quote grounding!
-	nt := normText(c.Text)
+	nt := strings.TrimRight(normText(c.Text), ".!?;:")
 	if isMeaningfulQuote(nt) {
 		for i, nq := range verifiedQuotes {
 			if strings.Contains(nq, nt) && hasTokenSubsequence(rawVerifiedTexts[i], c.Text) {

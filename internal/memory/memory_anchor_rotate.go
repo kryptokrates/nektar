@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -171,7 +172,7 @@ func (s *Service) RotateShardOwner(ctx context.Context, shard string, newOwnerPu
 	}); err != nil {
 		return nil, err
 	}
-	_, _, _ = s.CommitSystemAuditRecord(ctx, IdentityShard, "shard-owner-rotation", map[string]any{
+	if _, _, aErr := s.CommitSystemAuditRecord(ctx, IdentityShard, "shard-owner-rotation", map[string]any{
 		"kind":        "shard_owner_rotation",
 		"shard":       shard,
 		"batchN":      last.N,
@@ -179,7 +180,9 @@ func (s *Service) RotateShardOwner(ctx context.Context, shard string, newOwnerPu
 		"newOwnerPkh": hex.EncodeToString(newOwnerPKH),
 		"rotateTxid":  txid,
 		"timestamp":   time.Now().Unix(),
-	}, false)
+	}, false); aErr != nil {
+		log.Printf("nektar: warn: shard-owner-rotation audit commit failed (%s): %v", shard, aErr)
+	}
 	updated := last
 	updated.TxID = txid
 	updated.Beef = beef

@@ -57,6 +57,7 @@ type cachedGoGitProjection struct {
 
 const (
 	ReceiptsShard    = "__receipts__"
+	DealsShard       = "__deals__"
 	PoliciesShard    = "__policies__"
 	OntologyShard    = "__ontology__"
 	RevocationsShard = "__revocations__"
@@ -68,7 +69,7 @@ const (
 // IsSystemShard reports whether shard is a reserved internal Memory-as-Law shard anchored by NektarAnchor.
 func IsSystemShard(shard string) bool {
 	switch strings.TrimSpace(shard) {
-	case ReceiptsShard, PoliciesShard, OntologyShard, RevocationsShard, IdentityShard, AccessLogShard, DecisionsShard:
+	case ReceiptsShard, DealsShard, PoliciesShard, OntologyShard, RevocationsShard, IdentityShard, AccessLogShard, DecisionsShard:
 		return true
 	default:
 		return false

@@ -276,6 +276,7 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	sessionAudit := bstack.NewSessionAuditWriter("session")
 	tb := NewToolbox(mem, mkt, cfg.Broker, disc, cfg.Hub, cfg.ToolProfile)
 	tb.SetDataDir(cfg.DataDir)
+	HardenDataDirSecretACLs(cfg.DataDir)
 	tb.SetSessionAudit(sessionAudit)
 	if mem != nil && mem.Chain() != nil && mem.Chain().SpendGuard() != nil {
 		restoreSpendGuardLimitsFromKV(mem)

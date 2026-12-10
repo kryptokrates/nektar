@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/backup"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/market"
@@ -174,7 +175,8 @@ func (tb *Toolbox) doctorNetworkChecks() ([]DoctorCheck, []string, []discovery.W
 		checks = append(checks, DoctorCheck{
 			Name:   "market_stream",
 			Status: "green",
-			Detail: fmt.Sprintf("sseWakes=%v pollWakes=%v bboxWakes=%v", liq["sseWakes"], liq["pollWakes"], liq["bboxWakes"]),
+			Detail: fmt.Sprintf("sseLive=%v/%v sseWakes=%v pollWakes=%v bboxWakes=%v",
+				liq["sseLiveHosts"], liq["activeHosts"], liq["sseWakes"], liq["pollWakes"], liq["bboxWakes"]),
 		})
 		if mm := tb.broker.MatcherMetrics(); mm.Enabled {
 			checks = append(checks, doctorMatcherCheck(mm))
@@ -463,15 +465,7 @@ func (tb *Toolbox) doctorMainnetAndHubChecks(ctx context.Context, in DoctorToolI
 
 	// 1. Secret file ACLs (0600 on Unix / protected NTFS DACL on Windows).
 	if dataDir != "" {
-		candidates := []string{
-			filepath.Join(dataDir, "wallet", "wallet.sqlite"),
-			filepath.Join(dataDir, "http-token"),
-			filepath.Join(dataDir, "operator-token"),
-			filepath.Join(dataDir, "workflows.key"),
-			filepath.Join(dataDir, "api-tokens.json"),
-			filepath.Join(dataDir, "handle-recovery.json"),
-			filepath.Join(dataDir, "payee.key"),
-		}
+		candidates := secretFileCandidates(dataDir)
 		checked := 0
 		var bad []string
 		for _, p := range candidates {
@@ -603,6 +597,11 @@ func (tb *Toolbox) doctorMainnetAndHubChecks(ctx context.Context, in DoctorToolI
 		if tb.currentBackup() == nil && (in.Mainnet || netName == "main") {
 			bakDir := strings.TrimSpace(os.Getenv("NEKTAR_BACKUP_DIR"))
 			bakBstore := strings.TrimSpace(os.Getenv("NEKTAR_BACKUP_BSTORE_URL"))
+			if bakDir == "" && bakBstore == "" && tb.mem != nil && tb.mem.DB() != nil {
+				if savedCfg, ok := backup.LoadPersistedConfig(tb.mem.DB()); ok {
+					bakDir = savedCfg.Dir
+				}
+			}
 			if bakDir == "" && bakBstore == "" {
 				checks = append(checks, DoctorCheck{
 					Name:   "backup_policy",

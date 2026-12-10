@@ -133,7 +133,9 @@ func (s *Service) populateAuditNegationSnapshots(
 	snapshots := make(map[string][]AuditNegationBatch, len(shards))
 	for _, sh := range shards {
 		if opts.AutoAnchorLaw {
-			_, _ = s.AnchorShard(ctx, sh)
+			if _, aErr := s.AnchorShard(ctx, sh); aErr != nil && !opts.AllowUnanchored {
+				return fmt.Errorf("memory: auto-anchor shard %q for negation AuditBundle: %w", sh, aErr)
+			}
 		}
 		unanc, uErr := s.db.ListUnanchored(sh)
 		if uErr != nil {

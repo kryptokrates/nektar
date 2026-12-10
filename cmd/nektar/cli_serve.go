@@ -270,17 +270,33 @@ func startServeSubsystems(ctx context.Context, rt *runtimeBundle, appRef *atomic
 	}
 	watchdog.Start(ctx)
 
+	backupInterval := backup.ParseIntervalEnv(os.Getenv("NEKTAR_BACKUP_INTERVAL"))
+	backupKeep := backup.ParseKeepEnv(os.Getenv("NEKTAR_BACKUP_KEEP"))
 	backupSink, bSinkErr := backup.NewSinkFromEnv(rt.mem.Chain().Network())
 	if bSinkErr != nil {
 		log.Printf("encrypted backup sink misconfigured (disabled): %v", bSinkErr)
+	} else if backupSink == nil && rt.mem != nil && rt.mem.DB() != nil {
+		if savedCfg, ok := backup.LoadPersistedConfig(rt.mem.DB()); ok {
+			if ls, lsErr := backup.NewLocalDirSink(savedCfg.Dir); lsErr == nil {
+				backupSink = ls
+				if savedCfg.IntervalSec > 0 && os.Getenv("NEKTAR_BACKUP_INTERVAL") == "" {
+					backupInterval = time.Duration(savedCfg.IntervalSec) * time.Second
+				}
+				if savedCfg.Keep > 0 && os.Getenv("NEKTAR_BACKUP_KEEP") == "" {
+					backupKeep = savedCfg.Keep
+				}
+			} else {
+				log.Printf("encrypted backup persisted dir invalid (%s): %v", savedCfg.Dir, lsErr)
+			}
+		}
 	}
 	backupMgr := backup.NewManager(backup.Config{
 		DB:       rt.mem.DB(),
 		Port:     rt.mem.Chain(),
 		DataDir:  rt.dataDir,
 		Sink:     backupSink,
-		Interval: backup.ParseIntervalEnv(os.Getenv("NEKTAR_BACKUP_INTERVAL")),
-		Keep:     backup.ParseKeepEnv(os.Getenv("NEKTAR_BACKUP_KEEP")),
+		Interval: backupInterval,
+		Keep:     backupKeep,
 		OnComplete: func(st backup.Status) {
 			if st.LastError != "" {
 				log.Printf("encrypted backup error (%s): %s", st.Target, st.LastError)

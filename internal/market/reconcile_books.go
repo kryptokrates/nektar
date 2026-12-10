@@ -23,6 +23,7 @@ type BookReconciliationReport struct {
 	SettledSellerDeals    int      `json:"settledSellerDeals"`
 	SettledSellerSats     uint64   `json:"settledSellerSats"`
 	BilateralReceipts     int      `json:"bilateralReceipts"`
+	LegacyV1Receipts      int      `json:"legacyV1Receipts,omitempty"`
 	InvalidReceipts       int      `json:"invalidReceipts"`
 	PaymentClaimCount     int      `json:"paymentClaimCount"`
 	OpenObligations       int      `json:"openObligations"`
@@ -104,7 +105,15 @@ func auditDealReceiptForBooks(rep *BookReconciliationReport, d store.DealRecord)
 		rep.Anomalies = append(rep.Anomalies, fmt.Sprintf("deal %s has corrupt dealReceiptJson: %v", d.DealID, err))
 		return
 	}
-	vr := VerifyDealReceipt(dr, false)
+	var vr DealReceiptVerification
+	if dr.Version == 1 {
+		vr = verifyArchivedLegacyV1DealReceipt(dr)
+		if vr.OK {
+			rep.LegacyV1Receipts++
+		}
+	} else {
+		vr = VerifyDealReceipt(dr, false)
+	}
 	if !vr.OK {
 		rep.InvalidReceipts++
 		rep.Anomalies = append(rep.Anomalies, fmt.Sprintf("deal %s receipt verification failed: %s", d.DealID, vr.Error))

@@ -215,6 +215,33 @@ func readExistingTokenOnRace(path string, openErr error) (string, error) {
 	return s, nil
 }
 
+func secretFileCandidates(dataDir string) []string {
+	if strings.TrimSpace(dataDir) == "" {
+		return nil
+	}
+	return []string{
+		filepath.Join(dataDir, "wallet", "wallet.sqlite"),
+		filepath.Join(dataDir, "http-token"),
+		filepath.Join(dataDir, "dock-token"),
+		filepath.Join(dataDir, "operator-token"),
+		filepath.Join(dataDir, "workflows.key"),
+		filepath.Join(dataDir, "api-tokens.json"),
+		filepath.Join(dataDir, "handle-recovery.json"),
+		filepath.Join(dataDir, "payee.key"),
+	}
+}
+
+// HardenDataDirSecretACLs enforces owner-only 0600 / protected NTFS DACLs on all existing
+// secret files in dataDir (including legacy retired files like workflows.key left from upgrades).
+func HardenDataDirSecretACLs(dataDir string) {
+	for _, p := range secretFileCandidates(dataDir) {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		_ = core.HardenSecretFileACL(p)
+	}
+}
+
 // StartupBannerOpts configures the human-readable Startup Card printed on stderr at boot.
 type StartupBannerOpts struct {
 	Version         string

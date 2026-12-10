@@ -67,6 +67,8 @@
   let switchBusy = $state(false)
   let switchMsg = $state('')
   let backingUp = $state(false)
+  let backupDirInput = $state('')
+  let editingBackupDir = $state(false)
   let hubs = $state<HubCatalogEntry[]>([])
   let addHubUrl = $state('')
   let hubBusy = $state('')
@@ -511,12 +513,36 @@
     }
   }
 
+  const backupTargetPath = $derived(
+    (s.autonomy?.backup?.target ?? '').replace(/^local:/, '')
+  )
+
   async function runBackup() {
     backingUp = true
     try {
       const r = await operatorFetch('POST', '/v1/autonomy/backup', {}, 'Create encrypted backup')
       if (r && r.ok) {
         onToast('Backup created')
+        await onRefresh()
+      }
+    } finally {
+      backingUp = false
+    }
+  }
+
+  async function saveBackupConfig(runNow = true) {
+    if (backingUp) return
+    backingUp = true
+    try {
+      const r = await operatorFetch(
+        'POST',
+        '/v1/autonomy/backup/config',
+        { dir: backupDirInput.trim(), runNow },
+        'Configure encrypted backups'
+      )
+      if (r && r.ok) {
+        editingBackupDir = false
+        onToast(runNow ? 'Encrypted backup enabled & snapshot saved' : 'Encrypted backup folder saved')
         await onRefresh()
       }
     } finally {
@@ -864,21 +890,55 @@
           </div>
         {/if}
 
-        <div class="cedar-group">
+        <div class="cedar-group" data-testid="encrypted-backup-section">
           <div class="row-hd">
             <span class="grp-lbl">Backups &amp; local search</span>
-            {#if s.autonomy?.backup?.configured}
-              <button type="button" class="btn-ghost" disabled={backingUp} onclick={() => void runBackup()}>
-                {backingUp ? 'Backing up…' : 'Backup now'}
-              </button>
-            {/if}
+            <div class="row-actions">
+              {#if s.autonomy?.backup?.configured}
+                <button
+                  type="button"
+                  class="link-mut"
+                  onclick={() => {
+                    if (!editingBackupDir) backupDirInput = backupTargetPath
+                    editingBackupDir = !editingBackupDir
+                  }}
+                >
+                  {editingBackupDir ? 'Cancel' : 'Change folder'}
+                </button>
+                <button type="button" class="btn-ghost" disabled={backingUp} onclick={() => void runBackup()}>
+                  {backingUp ? 'Backing up…' : 'Backup now'}
+                </button>
+              {/if}
+            </div>
           </div>
+          {#if !s.autonomy?.backup?.configured || editingBackupDir}
+            <form
+              class="inline-row"
+              onsubmit={(e) => {
+                e.preventDefault()
+                void saveBackupConfig(!s.autonomy?.backup?.configured)
+              }}
+            >
+              <input
+                type="text"
+                class="in"
+                data-testid="backup-dir-input"
+                bind:value={backupDirInput}
+                placeholder="Default backups folder (or custom folder path)"
+              />
+              <button type="submit" class="btn-ghost" data-testid="backup-enable-btn" disabled={backingUp}>
+                {backingUp ? 'Saving…' : s.autonomy?.backup?.configured ? 'Save folder' : 'Enable & Backup'}
+              </button>
+            </form>
+          {/if}
           <p class="mut xs">
             {embedActive ? `Search index: ${embedModel} (${embedPct}% indexed)` : 'Fast local search active.'}
             {' · '}
-            {s.autonomy?.backup?.configured
-              ? `${s.autonomy.backup.totalBackups} encrypted backups${s.autonomy.backup.lastSizeBytes ? ` (${fmtBytes(s.autonomy.backup.lastSizeBytes)})` : ''}`
-              : 'Set NEKTAR_BACKUP_DIR for automatic backups.'}
+            {#if s.autonomy?.backup?.configured}
+              {s.autonomy.backup.totalBackups} encrypted backups{s.autonomy.backup.lastSizeBytes ? ` (${fmtBytes(s.autonomy.backup.lastSizeBytes)})` : ''}{s.autonomy.backup.lastBackupAt ? ` · ${agoUnix(s.autonomy.backup.lastBackupAt)}` : ''}{backupTargetPath ? ` · ${backupTargetPath}` : ''}
+            {:else}
+              Automatic BRC-42 encrypted backups off — enable above to protect your notes &amp; state.
+            {/if}
           </p>
         </div>
 
@@ -1223,6 +1283,11 @@
     justify-content: space-between;
     gap: 0.55rem;
     flex-wrap: wrap;
+  }
+  .row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
   }
   .chk {
     display: inline-flex;

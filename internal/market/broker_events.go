@@ -102,14 +102,21 @@ func (b *Broker) LiquidityMetrics() map[string]any {
 		zeroRate = float64(zeroOffers) / float64(buyerTotal)
 	}
 	activePeers := 0
+	activeHosts := 0
 	if b.disc != nil {
 		activePeers = len(b.disc.Peers())
+		activeHosts = len(b.disc.ActiveHosts())
 	}
+	b.mu.RLock()
+	sseLiveHosts := len(b.ssePushLive)
+	b.mu.RUnlock()
 	return map[string]any{
-		"fillRate":       fillRate,
-		"zeroRate":       zeroRate,
-		"hubSupplyShare": 0.0,
-		"activePeers":    activePeers,
+		"fillRate":                  fillRate,
+		"zeroRate":                  zeroRate,
+		"hubSupplyShare":            0.0,
+		"activePeers":               activePeers,
+		"activeHosts":               activeHosts,
+		"sseLiveHosts":              sseLiveHosts,
 		"sseWakes":                  b.sseWakes.Load(),
 		"pollWakes":                 b.pollWakes.Load(),
 		"bboxWakes":                 b.bboxWakes.Load(),

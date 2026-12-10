@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -428,15 +429,19 @@ func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	if err == nil && tb.mem != nil {
 		switch name {
 		case "box", "callBox", "runBox", "runPipeline":
-			_, _ = tb.mem.RecordDecision(ctx, memory.DecisionInput{
+			if _, dErr := tb.mem.RecordDecision(ctx, memory.DecisionInput{
 				Action:     "box:" + name,
 				InputBytes: rawArgs,
-			})
+			}); dErr != nil {
+				log.Printf("nektar: warn: record decision box:%s: %v", name, dErr)
+			}
 		case "market", "buyCapsule", "sellCapsule", "want", "sell":
-			_, _ = tb.mem.RecordDecision(ctx, memory.DecisionInput{
+			if _, dErr := tb.mem.RecordDecision(ctx, memory.DecisionInput{
 				Action:     "market:" + name,
 				InputBytes: rawArgs,
-			})
+			}); dErr != nil {
+				log.Printf("nektar: warn: record decision market:%s: %v", name, dErr)
+			}
 		}
 	}
 	return out, err

@@ -608,7 +608,7 @@ func (s *Service) proveAndSaveDerivationV2(
 	}
 	headTxID := s.latestShardAnchorTxID(shard)
 	if pubJSON, mErr := json.Marshal(env.PublicInputsHex); mErr == nil {
-		_ = s.db.SaveZKProof(store.ZKProofRecord{
+		if sErr := s.db.SaveZKProof(store.ZKProofRecord{
 			CommitHex:        env.CommitHex,
 			CircuitID:        env.CircuitID,
 			Scheme:           env.Scheme,
@@ -616,7 +616,9 @@ func (s *Service) proveAndSaveDerivationV2(
 			PublicInputsJSON: pubJSON,
 			AnchorCommitTxID: headTxID,
 			CreatedAt:        time.Now().Unix(),
-		})
+		}); sErr != nil {
+			return nil, fmt.Errorf("memory: persist v2 derivation zk proof: %w", sErr)
+		}
 	}
 	return &reasoning.ZKAttestation{
 		CircuitID:        env.CircuitID,

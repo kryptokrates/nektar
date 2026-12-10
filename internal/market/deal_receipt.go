@@ -319,6 +319,17 @@ func VerifyDealReceipt(r DealReceipt, requireBilateral bool) DealReceiptVerifica
 
 // VerifyDealReceiptForNetwork verifies r and additionally enforces that r.Net matches expectedNet when non-empty.
 func VerifyDealReceiptForNetwork(r DealReceipt, expectedNet string, requireBilateral bool) DealReceiptVerification {
+	if r.Version > 0 && r.Version != DealReceiptVersion {
+		return DealReceiptVerification{
+			Net:          r.Net,
+			DealID:       r.DealID,
+			OfferID:      r.OfferID,
+			PriceSats:    r.PriceSats,
+			PaymentTxID:  r.PaymentTxID,
+			AdvisoryNote: DealReceiptAdvisoryNote,
+			Error:        fmt.Sprintf("unsupported deal receipt version v%d (v%d required)", r.Version, DealReceiptVersion),
+		}
+	}
 	r.normalizeDefaults()
 	res := DealReceiptVerification{
 		Net:          r.Net,
@@ -394,6 +405,124 @@ func VerifyDealReceiptForNetwork(r DealReceipt, expectedNet string, requireBilat
 	}
 	if !res.SellerVerified && !res.BuyerVerified {
 		res.Error = "receipt has neither valid sellerSig nor valid buyerSig"
+		return res
+	}
+	res.OK = true
+	return res
+}
+
+func legacyV1CanonicalFields(r DealReceipt) map[string][]byte {
+	doms := append([]string(nil), r.Domains...)
+	sort.Strings(doms)
+	m := map[string][]byte{
+		"v":                  []byte("1"),
+		"dealId":             []byte(r.DealID),
+		"offerId":            []byte(r.OfferID),
+		"buyerPub":           []byte(r.BuyerPub),
+		"sellerPub":          []byte(r.SellerPub),
+		"domains":            []byte(strings.Join(doms, ",")),
+		"priceSats":          []byte(strconv.FormatUint(r.PriceSats, 10)),
+		"wantHash":           []byte(r.WantHash),
+		"offerDigestHash":    []byte(r.OfferDigestHash),
+		"buyerPolicyHash":    []byte(r.BuyerPolicyHash),
+		"matchAuditHash":     []byte(r.MatchAuditHash),
+		"paymentTxid":        []byte(r.PaymentTxID),
+		"paymentOutputIndex": []byte(strconv.FormatUint(uint64(r.PaymentOutputIndex), 10)),
+		"keyCommitment":      []byte(r.KeyCommitment),
+		"fragmentLeaf":       []byte(r.FragmentLeaf),
+		"settledAt":          []byte(strconv.FormatInt(r.SettledAt, 10)),
+	}
+	if r.CedarDecision != nil {
+		m["cedarPolicySetHash"] = []byte(r.CedarDecision.PolicySetHash)
+		m["cedarDecision"] = []byte(r.CedarDecision.Decision)
+	}
+	if r.NMU != nil && !r.NMU.IsEmpty() {
+		addNMUFieldsToMap(m, r.NMU)
+	}
+	return m
+}
+
+func legacyV1DealReceiptDigest(r DealReceipt, fieldsRootBytes []byte) []byte {
+	return core.DSHA256(core.Concat(
+		[]byte("nektar:deal-receipt:v1"),
+		core.U64LE(1),
+		core.Field([]byte(r.DealID)),
+		core.Field([]byte(r.OfferID)),
+		core.Field([]byte(r.BuyerPub)),
+		core.Field([]byte(r.SellerPub)),
+		core.U64LE(r.PriceSats),
+		core.Field([]byte(r.PaymentTxID)),
+		core.U64LE(uint64(r.PaymentOutputIndex)),
+		core.Field([]byte(r.KeyCommitment)),
+		core.Field([]byte(r.FragmentLeaf)),
+		core.Field(fieldsRootBytes),
+		core.U64LE(uint64(r.SettledAt)),
+	))
+}
+
+// verifyArchivedLegacyV1DealReceipt cryptographically verifies a historical pre-v2 (Version == 1,
+// non-network-bound) commercial receipt stored in the operator's local SQLite books. Live network
+// verification (`VerifyDealReceipt` / `VerifyDealReceiptForNetwork`) remains strictly v2-only.
+func verifyArchivedLegacyV1DealReceipt(r DealReceipt) DealReceiptVerification {
+	res := DealReceiptVerification{
+		DealID:       r.DealID,
+		OfferID:      r.OfferID,
+		PriceSats:    r.PriceSats,
+		PaymentTxID:  r.PaymentTxID,
+		AdvisoryNote: DealReceiptAdvisoryNote,
+	}
+	if r.Version != 1 {
+		res.Error = fmt.Sprintf("expected legacy v1 receipt, got v%d", r.Version)
+		return res
+	}
+	if r.DealID == "" || r.OfferID == "" || r.PaymentTxID == "" || r.KeyCommitment == "" {
+		res.Error = "missing required commercial fields (dealId, offerId, paymentTxid, keyCommitment)"
+		return res
+	}
+	if strings.EqualFold(strings.TrimSpace(r.BuyerPub), strings.TrimSpace(r.SellerPub)) && r.BuyerPub != "" {
+		res.Error = "self-dealing receipt rejected (buyerPub == sellerPub)"
+		return res
+	}
+	mpe, err := core.BuildMPE(legacyV1CanonicalFields(r))
+	if err != nil {
+		res.Error = "compute legacy v1 MPE: " + err.Error()
+		return res
+	}
+	if !strings.EqualFold(mpe.RootHex, r.FieldsRoot) {
+		res.Error = fmt.Sprintf("legacy v1 fieldsRoot mismatch: got %s recomputed %s", r.FieldsRoot, mpe.RootHex)
+		return res
+	}
+	res.FieldsRootValid = true
+	if r.CedarDecision != nil {
+		if err := policy.VerifyDecisionReceipt(*r.CedarDecision); err != nil {
+			res.Error = "cedar decision receipt invalid: " + err.Error()
+			return res
+		}
+		res.CedarVerified = true
+	}
+	fieldsRootBytes, err := hex.DecodeString(r.FieldsRoot)
+	if err != nil || len(fieldsRootBytes) != 32 {
+		res.Error = "deal-receipt: invalid 32-byte fieldsRoot hex"
+		return res
+	}
+	digest := legacyV1DealReceiptDigest(r, fieldsRootBytes)
+	if r.SellerSig != "" {
+		if errMsg := verifyReceiptPartySig("seller", r.SellerPub, r.SellerSig, digest); errMsg != "" {
+			res.Error = errMsg
+			return res
+		}
+		res.SellerVerified = true
+	}
+	if r.BuyerSig != "" {
+		if errMsg := verifyReceiptPartySig("buyer", r.BuyerPub, r.BuyerSig, digest); errMsg != "" {
+			res.Error = errMsg
+			return res
+		}
+		res.BuyerVerified = true
+	}
+	res.Bilateral = res.SellerVerified && res.BuyerVerified
+	if !res.SellerVerified && !res.BuyerVerified {
+		res.Error = "legacy v1 receipt has neither valid sellerSig nor valid buyerSig"
 		return res
 	}
 	res.OK = true

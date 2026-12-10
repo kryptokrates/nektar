@@ -858,7 +858,7 @@ func (s *Service) recordEdgeReviewAudit(ctx context.Context, row store.Knowledge
 		targetHDP = frag.HDP
 		targetLeaf = frag.Leaf
 	}
-	_, _, _ = s.CommitSystemAuditRecordAtLevel(ctx, OntologyShard, "knowledge-edge-review", level, map[string]any{
+	if _, _, aErr := s.CommitSystemAuditRecordAtLevel(ctx, OntologyShard, "knowledge-edge-review", level, map[string]any{
 		"kind":       "knowledge-edge-review",
 		"shard":      row.Shard,
 		"seq":        row.Seq,
@@ -868,7 +868,9 @@ func (s *Service) recordEdgeReviewAudit(ctx context.Context, row store.Knowledge
 		"ontologyId": row.OntologyID,
 		"status":     row.Status,
 		"reason":     row.Reason,
-	}, false)
+	}, false); aErr != nil {
+		log.Printf("nektar: warn: knowledge-edge-review audit commit failed (%s#%d): %v", row.Shard, row.Seq, aErr)
+	}
 }
 
 // ListKnowledgeEdgesAuthorized lists indexed knowledge edges filtered by Cedar read authorization on each fragment.

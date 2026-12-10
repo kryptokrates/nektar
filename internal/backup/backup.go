@@ -44,7 +44,37 @@ const (
 	DefaultBackupInterval = 6 * time.Hour
 	DefaultBackupKeep     = 14
 	backupStatusKVKey     = "backup_last_status_v1"
+	backupConfigKVKey     = "backup_config_v1"
 )
+
+// PersistedConfig stores operator-configured local encrypted backup settings in SQLite KV
+// so backups enabled via the Settings UI survive daemon restarts without requiring env vars.
+type PersistedConfig struct {
+	Dir         string `json:"dir,omitempty"`
+	IntervalSec int64  `json:"intervalSec,omitempty"`
+	Keep        int    `json:"keep,omitempty"`
+}
+
+// LoadPersistedConfig loads saved backup settings from SQLite KV.
+func LoadPersistedConfig(db *store.DB) (PersistedConfig, bool) {
+	if db == nil {
+		return PersistedConfig{}, false
+	}
+	var cfg PersistedConfig
+	ok, err := db.GetJSON(backupConfigKVKey, &cfg)
+	if err != nil || !ok || strings.TrimSpace(cfg.Dir) == "" {
+		return PersistedConfig{}, false
+	}
+	return cfg, true
+}
+
+// SavePersistedConfig persists operator-configured backup settings into SQLite KV.
+func SavePersistedConfig(db *store.DB, cfg PersistedConfig) error {
+	if db == nil {
+		return nil
+	}
+	return db.SetJSON(backupConfigKVKey, cfg)
+}
 
 var (
 	backupProtocol = sdkwallet.Protocol{
@@ -208,8 +238,19 @@ func NewManager(cfg Config) *Manager {
 
 // Start launches the scheduled background backup loop when a Sink is configured.
 func (m *Manager) Start(ctx context.Context) {
-	if m == nil || m.cfg.Sink == nil {
+	if m == nil {
 		return
+	}
+	m.mu.Lock()
+	hasSink := m.cfg.Sink != nil
+	delay := max(m.cfg.StartupDelay, 0)
+	interval := m.cfg.Interval
+	m.mu.Unlock()
+	if !hasSink {
+		return
+	}
+	if interval <= 0 {
+		interval = DefaultBackupInterval
 	}
 	m.startMu.Lock()
 	if m.started {
@@ -222,7 +263,6 @@ func (m *Manager) Start(ctx context.Context) {
 	m.startMu.Unlock()
 
 	m.wg.Go(func() {
-		delay := max(m.cfg.StartupDelay, 0)
 		if delay > 0 {
 			timer := time.NewTimer(delay)
 			select {
@@ -234,7 +274,7 @@ func (m *Manager) Start(ctx context.Context) {
 		}
 		_, _ = m.BackupNow(runCtx)
 
-		ticker := time.NewTicker(m.cfg.Interval)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -245,6 +285,63 @@ func (m *Manager) Start(ctx context.Context) {
 			}
 		}
 	})
+}
+
+// ConfigureLocalDir sets (or updates) a local encrypted backup directory at runtime,
+// persists it into SQLite KV so it survives restarts without env vars, and starts scheduled backups.
+func (m *Manager) ConfigureLocalDir(ctx context.Context, dir string, interval time.Duration, keep int) (Status, error) {
+	if m == nil {
+		return Status{}, errors.New("backup: manager unavailable")
+	}
+	cleanDir := strings.TrimSpace(dir)
+	if cleanDir == "" {
+		if strings.TrimSpace(m.cfg.DataDir) == "" {
+			return Status{}, errors.New("backup: backup directory is required")
+		}
+		cleanDir = filepath.Join(m.cfg.DataDir, "backups")
+	}
+	sink, err := NewLocalDirSink(cleanDir)
+	if err != nil {
+		return Status{}, err
+	}
+	m.mu.Lock()
+	m.cfg.Sink = sink
+	if interval > 0 {
+		m.cfg.Interval = interval
+	}
+	if keep > 0 {
+		m.cfg.Keep = keep
+	}
+	effInterval := m.cfg.Interval
+	if effInterval <= 0 {
+		effInterval = DefaultBackupInterval
+	}
+	effKeep := m.cfg.Keep
+	if effKeep <= 0 {
+		effKeep = DefaultBackupKeep
+	}
+	m.status.Configured = true
+	m.status.Target = sink.Name()
+	m.status.IntervalSec = int64(effInterval.Seconds())
+	m.status.Keep = effKeep
+	m.status.LastError = ""
+	stCopy := m.status
+	db := m.cfg.DB
+	m.mu.Unlock()
+
+	if db != nil {
+		if pErr := SavePersistedConfig(db, PersistedConfig{
+			Dir:         sink.Dir,
+			IntervalSec: int64(effInterval.Seconds()),
+			Keep:        effKeep,
+		}); pErr != nil {
+			return stCopy, fmt.Errorf("backup: persist config: %w", pErr)
+		}
+	}
+	if ctx != nil {
+		m.Start(ctx)
+	}
+	return stCopy, nil
 }
 
 // Stop cancels the scheduled backup loop and waits for any active snapshot to finish cleanly.
@@ -276,10 +373,17 @@ func (m *Manager) Status() Status {
 // BackupNow takes an atomic WAL-safe snapshot, streams tar -> zstd -> chunked AES-256-GCM in O(1 MiB) RAM,
 // writes to the configured Sink, and enforces retention pruning.
 func (m *Manager) BackupNow(ctx context.Context) (*Result, error) {
-	if m == nil || m.cfg.Sink == nil {
-		return nil, errors.New("backup: no backup sink configured (set NEKTAR_BACKUP_DIR or NEKTAR_BACKUP_BSTORE_URL)")
+	if m == nil {
+		return nil, errors.New("backup: no backup sink configured (set NEKTAR_BACKUP_DIR or enable in Settings)")
 	}
-	res, err := m.BackupToSink(ctx, m.cfg.Sink, m.cfg.Keep)
+	m.mu.Lock()
+	sink := m.cfg.Sink
+	keep := m.cfg.Keep
+	m.mu.Unlock()
+	if sink == nil {
+		return nil, errors.New("backup: no backup sink configured (set NEKTAR_BACKUP_DIR or enable in Settings)")
+	}
+	res, err := m.BackupToSink(ctx, sink, keep)
 	m.mu.Lock()
 	if err != nil {
 		m.status.LastError = err.Error()

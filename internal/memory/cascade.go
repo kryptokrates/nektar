@@ -344,15 +344,15 @@ func (s *Service) detectImplicitRolePremises(ctx context.Context, in *RememberIn
 		if hasTargetRefineEdge(in.Refines, in.Shard, cand.Shard, cand.Seq) {
 			continue
 		}
-		if s.EvaluateFragmentValidity(cand.Shard, cand.Seq).FragmentInvalid() {
-			continue
-		}
 		ptBytes, ok := s.openFragmentPlaintext(ctx, cand, openOpts)
 		if !ok || len(ptBytes) == 0 {
 			continue
 		}
 		rb, isRole := extractSuperlativeRoleBinding(string(ptBytes))
 		if !isRole || !noteConsumesRoleBinding(txt, rb) {
+			continue
+		}
+		if s.EvaluateFragmentValidity(cand.Shard, cand.Seq).FragmentInvalid() {
 			continue
 		}
 		in.Refines = append(in.Refines, core.RefinementEdge{

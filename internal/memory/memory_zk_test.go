@@ -132,7 +132,7 @@ func TestPrivateZKReceiptAndNullifierReplayProtection(t *testing.T) {
 			Seq:   rec2.Seq,
 		}},
 	}
-	if _, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
+	if gaFail, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
 		Claims:               []reasoning.Claim{baseClaim, secondClaim},
 		PrivateMode:          true,
 		AllowUnanchoredDraft: true,
@@ -142,7 +142,8 @@ func TestPrivateZKReceiptAndNullifierReplayProtection(t *testing.T) {
 			RequiredLevel:   3,
 		},
 	}); err == nil {
-		t.Fatal("expected PrivateMode with partially unanchored second citation to fail closed (§13)")
+		t.Fatalf("expected PrivateMode with partially unanchored second citation to fail closed (§13), got ungrounded=%v status=%q reason=%q answer=%q report=%+v",
+			gaFail.Ungrounded, gaFail.ReceiptStatus, gaFail.UngroundedReason, gaFail.Answer, gaFail.Report)
 	}
 
 	// Anchor second batch -> 2-citation PrivateMode proves EVERY cited fragment (`len(ZKAttestations) == 2`)!

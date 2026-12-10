@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -44,5 +45,22 @@ func TestReadOrCreateTokenFileHardensSecretACL(t *testing.T) {
 	}
 	if err := core.VerifySecretFileACL(tokPath); err != nil {
 		t.Fatalf("reloaded token file failed strict ACL check: %v", err)
+	}
+}
+
+func TestHardenDataDirSecretACLsCoversWorkflowsKeyAndDockToken(t *testing.T) {
+	dir := t.TempDir()
+	wfKey := filepath.Join(dir, "workflows.key")
+	dockTok := filepath.Join(dir, "dock-token")
+	for _, p := range []string{wfKey, dockTok} {
+		if err := os.WriteFile(p, []byte("0123456789abcdef0123456789abcdef\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile %s: %v", p, err)
+		}
+	}
+	HardenDataDirSecretACLs(dir)
+	for _, p := range []string{wfKey, dockTok} {
+		if err := core.VerifySecretFileACL(p); err != nil {
+			t.Fatalf("expected %s to pass VerifySecretFileACL after HardenDataDirSecretACLs: %v", p, err)
+		}
 	}
 }

@@ -211,22 +211,26 @@ func TestEnsureVectorIndexReloadsPrivateVectorsAfterWalletUnlock(t *testing.T) {
 	savedPort := svc.port
 	svc.port = nil
 
-	idx, privMap, _ := svc.ensureVectorIndex()
-	if idx == nil || len(privMap) != 0 {
-		t.Fatalf("expected 0 decrypted private vectors while wallet locked, got %d", len(privMap))
+	sv, _ := svc.ensureShardVectorIndex("personal")
+	if sv == nil {
+		t.Fatal("expected per-shard vector index for personal")
 	}
-	svc.vecMu.RLock()
-	skippedFlag := svc.vecHasSkippedPrivate
-	svc.vecMu.RUnlock()
+	sv.mu.RLock()
+	privCnt := len(sv.private)
+	skippedFlag := sv.hasSkippedPrivate
+	sv.mu.RUnlock()
+	if privCnt != 0 {
+		t.Fatalf("expected 0 decrypted private vectors while wallet locked, got %d", privCnt)
+	}
 	if !skippedFlag {
-		t.Fatal("expected vecHasSkippedPrivate=true after skipping sealed VE\\x01\\x00 rows while locked")
+		t.Fatal("expected hasSkippedPrivate=true after skipping sealed VE\\x02\\x00 rows while locked")
 	}
 
-	// Wallet unlocks later and retry window elapses -> ensureVectorIndex automatically reloads sealed VE\x01\x00 vectors!
+	// Wallet unlocks later and retry window elapses -> ensureShardVectorIndex automatically reloads sealed vectors!
 	svc.port = savedPort
-	svc.vecMu.Lock()
-	svc.vecLastPrivateRetry = svc.vecLastPrivateRetry.Add(-privateVecRetryInterval - 1)
-	svc.vecMu.Unlock()
+	sv.mu.Lock()
+	sv.lastPrivateRetry = sv.lastPrivateRetry.Add(-privateVecRetryInterval - 1)
+	sv.mu.Unlock()
 
 	hits, err := svc.Recall(ctx, RecallInput{
 		Shard: "personal",
@@ -236,10 +240,66 @@ func TestEnsureVectorIndexReloadsPrivateVectorsAfterWalletUnlock(t *testing.T) {
 	if err != nil || len(hits) != 1 || hits[0].Seq != res.Seq {
 		t.Fatalf("expected automatic reload of sealed private vectors after wallet unlock, got hits=%+v err=%v", hits, err)
 	}
-	svc.vecMu.RLock()
-	stillSkipped := svc.vecHasSkippedPrivate
-	svc.vecMu.RUnlock()
+	sv.mu.RLock()
+	stillSkipped := sv.hasSkippedPrivate
+	sv.mu.RUnlock()
 	if stillSkipped {
-		t.Fatal("expected vecHasSkippedPrivate=false once all private vectors decrypted after unlock")
+		t.Fatal("expected hasSkippedPrivate=false once all private vectors decrypted after unlock")
+	}
+}
+
+func TestBackfillSkipsRetractionsAndSyntheticCommits(t *testing.T) {
+	ctx := context.Background()
+	svc := newHybridTestService(t, nil)
+
+	note1, err := svc.Remember(ctx, RememberInput{
+		Shard:      "notes",
+		Path:       "keep.md",
+		Text:       "Nektar anchors Merkle roots on BSV.",
+		Public:     true,
+		AutoAnchor: true,
+	})
+	if err != nil {
+		t.Fatalf("Remember note1: %v", err)
+	}
+	note2, err := svc.Remember(ctx, RememberInput{
+		Shard:      "notes",
+		Path:       "temp.md",
+		Text:       "Temporary draft note to be retracted.",
+		Public:     true,
+		AutoAnchor: true,
+	})
+	if err != nil {
+		t.Fatalf("Remember note2: %v", err)
+	}
+	if err := svc.Retract(ctx, "notes", note2.Seq, "obsolete"); err != nil {
+		t.Fatalf("Retract note2: %v", err)
+	}
+	if _, err := svc.DeleteFile(ctx, "notes", "main", "keep.md", "remove keep.md", false, nil); err != nil {
+		t.Fatalf("DeleteFile: %v", err)
+	}
+
+	localEmb := &spyLocalityEmbedder{local: true, model: "bge-m3"}
+	svc.SetHybridEmbedder(localEmb)
+	rep, err := svc.TriggerEmbeddingBackfill(ctx, true, false)
+	if err != nil {
+		t.Fatalf("TriggerEmbeddingBackfill: %v", err)
+	}
+	// Only the 2 real note fragments (note1 + note2) are eligible; retraction marker and synthetic delete stub MUST be excluded!
+	if rep.EligibleTotal != 2 || rep.EmbeddedTotal != 2 {
+		t.Fatalf("expected only 2 real notes eligible/embedded (skipping retraction & synthetic delete), got %+v", rep)
+	}
+	rows, err := svc.DB().ListFragmentEmbeddings(localEmb.ModelID(), "notes")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("expected 2 stored embedding rows for notes, got %d err=%v", len(rows), err)
+	}
+	for _, r := range rows {
+		if r.Seq != note1.Seq && r.Seq != note2.Seq {
+			t.Fatalf("unexpected non-note seq %d embedded in fragment_embeddings", r.Seq)
+		}
+	}
+	st := svc.EmbeddingStatus(ctx)
+	if st.CoveragePct != 100 || len(st.ByMemory) != 1 || st.ByMemory[0].Shard != "notes" || st.ByMemory[0].Embedded != 2 || st.ByMemory[0].Eligible != 2 {
+		t.Fatalf("unexpected per-memory EmbeddingStatus: %+v", st)
 	}
 }

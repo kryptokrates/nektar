@@ -110,6 +110,18 @@ func (tb *Toolbox) ResolvePlaygroundCommitsAsOf(memories []string, asOfUnix int6
 	return resolved, atCommits, len(candidates)
 }
 
+func sortRecalledByHybridScore(items []memory.RecalledFragment) {
+	if len(items) <= 1 {
+		return
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Score != items[j].Score {
+			return items[i].Score > items[j].Score
+		}
+		return items[i].VectorScore > items[j].VectorScore
+	})
+}
+
 func (tb *Toolbox) recallRawItemsForPlayground(
 	ctx context.Context,
 	queryStr string,
@@ -120,7 +132,7 @@ func (tb *Toolbox) recallRawItemsForPlayground(
 	cleanAt := strings.TrimSpace(gates.atCommit)
 	allowDrafts := gates.allowUnanchored == nil || *gates.allowUnanchored
 
-	// Point-in-time (`asOfUnix`) mode: recall each resolved historical commit tree directly.
+	// Point-in-time (`asOfUnix`) mode: recall each resolved historical commit tree with hybrid BM25 + bge-m3 scoring.
 	if gates.asOfUnix > 0 {
 		if len(gates.resolvedCommits) == 0 {
 			return nil, nil
@@ -131,7 +143,7 @@ func (tb *Toolbox) recallRawItemsForPlayground(
 				Memory:               rc.Memory,
 				Branch:               rc.Branch,
 				AtCommit:             rc.CommitHash,
-				Query:                "",
+				Query:                queryStr,
 				Limit:                64,
 				VerifySPV:            true,
 				AllowUnanchoredDraft: allowDrafts,
@@ -146,22 +158,20 @@ func (tb *Toolbox) recallRawItemsForPlayground(
 			}
 			combined = append(combined, items...)
 		}
+		sortRecalledByHybridScore(combined)
 		return combined, nil
 	}
 
-	// Explicit multi-topic mode (`len(selectedMemories) > 1`): recall per selected topic so no topic is starved.
+	// Explicit multi-topic mode (`len(selectedMemories) > 1`): recall per selected topic so no topic is starved,
+	// then merge cross-topic hits by hybrid RRF score.
 	if len(selectedMemories) > 1 {
-		q := queryStr
-		if cleanAt != "" {
-			q = ""
-		}
 		var combined []memory.RecalledFragment
 		seen := make(map[string]bool)
 		for _, mem := range selectedMemories {
 			in := memory.RecallInput{
 				Memory:               mem,
 				AtCommit:             cleanAt,
-				Query:                q,
+				Query:                queryStr,
 				Limit:                18,
 				VerifySPV:            true,
 				AllowUnanchoredDraft: true,
@@ -182,6 +192,7 @@ func (tb *Toolbox) recallRawItemsForPlayground(
 				}
 			}
 		}
+		sortRecalledByHybridScore(combined)
 		return combined, nil
 	}
 
@@ -189,14 +200,10 @@ func (tb *Toolbox) recallRawItemsForPlayground(
 	if len(selectedMemories) == 1 {
 		singleNotebook = selectedMemories[0]
 	}
-	q := queryStr
-	if cleanAt != "" {
-		q = ""
-	}
 	in := memory.RecallInput{
 		Memory:               singleNotebook,
 		AtCommit:             cleanAt,
-		Query:                q,
+		Query:                queryStr,
 		Limit:                18,
 		VerifySPV:            true,
 		AllowUnanchoredDraft: true,

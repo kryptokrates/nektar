@@ -234,7 +234,7 @@ func (b *Broker) handleBboxCascadeSubItem(ctx context.Context, hubURL string, it
 	}
 	subSpec, _, err := bstack.OpenNativeBboxCascadeSubEnvelope(ctx, decW, toPubHex, env)
 	if err != nil {
-		return isWalletKey, "", nil
+		return isWalletKey, "", nil //nolint:nilerr // malformed or invalid subscription envelope: retire without retrying forever
 	}
 	fromPubHex := strings.ToLower(hex.EncodeToString(env.From))
 	hosts := append([]string(nil), subSpec.SubscriberHosts...)

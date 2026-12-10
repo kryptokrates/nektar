@@ -94,7 +94,7 @@ func NewHugotVerifier(ctx context.Context, cfg HugotConfig) (*HugotVerifier, err
 			pipelines.WithLabels([]string{"entailed"}),
 		},
 	}
-	pipe, err := hugot.NewPipeline(session, pipeCfg)
+	pipe, err := session.NewPipeline(pipeCfg)
 	if err != nil {
 		_ = session.Destroy()
 		return nil, fmt.Errorf("nli/hugot: NewPipeline(%s): %w", modelName, err)

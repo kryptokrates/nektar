@@ -329,7 +329,35 @@ func (d *DB) DeleteFragmentEmbeddings(shard string, seq int64) error {
 	return err
 }
 
-// ListUnembeddedFragments returns active non-forgotten, non-system fragments that do not yet have
+const indexableFragmentFilterSQL = `
+	forgotten = 0
+	AND substr(shard, 1, 2) != '__'
+	AND substr(shard, 1, 4) != 'sys/'
+	AND LOWER(COALESCE(class, '')) != 'retraction'
+	AND NOT (
+		COALESCE(path, '') = ''
+		AND LOWER(COALESCE(class, '')) IN ('merge', 'rm', 'delete', 'revert', 'snapshot', 'cherry-pick', 'fork', 'tombstone')
+	)`
+
+const indexableFragmentJoinFilterSQL = `
+	f.forgotten = 0
+	AND substr(f.shard, 1, 2) != '__'
+	AND substr(f.shard, 1, 4) != 'sys/'
+	AND LOWER(COALESCE(f.class, '')) != 'retraction'
+	AND NOT (
+		COALESCE(f.path, '') = ''
+		AND LOWER(COALESCE(f.class, '')) IN ('merge', 'rm', 'delete', 'revert', 'snapshot', 'cherry-pick', 'fork', 'tombstone')
+	)`
+
+// ShardEmbeddingCoverage reports persisted embedding coverage for one topic/memory shard.
+type ShardEmbeddingCoverage struct {
+	Shard    string `json:"shard"`
+	Embedded int    `json:"embedded"`
+	Eligible int    `json:"eligible"`
+	Private  int    `json:"private"`
+}
+
+// ListUnembeddedFragments returns active non-forgotten, non-system, non-synthetic fragments that do not yet have
 // an embedding row for modelID (excluding private fragments unless includePrivate is true).
 func (d *DB) ListUnembeddedFragments(modelID string, includePrivate bool, limit int) ([]FragmentRecord, error) {
 	if strings.TrimSpace(modelID) == "" {
@@ -347,9 +375,7 @@ func (d *DB) ListUnembeddedFragments(modelID string, includePrivate bool, limit 
 	}
 	q := `SELECT ` + fragmentSelectCols + `
 		FROM fragments
-		WHERE forgotten = 0
-		  AND substr(shard, 1, 2) != '__'
-		  AND substr(shard, 1, 4) != 'sys/'` + privFilter + `
+		WHERE ` + indexableFragmentFilterSQL + privFilter + `
 		  AND NOT EXISTS (
 		      SELECT 1 FROM fragment_embeddings e
 		      WHERE e.shard = fragments.shard AND e.seq = fragments.seq AND e.model_id = ?
@@ -389,7 +415,7 @@ func (d *DB) EmbeddingCoverageStats(modelID string, includePrivate bool) (embedd
 			COALESCE(SUM(CASE WHEN (borg_group = '' AND COALESCE(lattice_epoch, 0) = 0) OR ? = 1 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN borg_group != '' OR COALESCE(lattice_epoch, 0) > 0 THEN 1 ELSE 0 END), 0)
 		FROM fragments
-		WHERE forgotten = 0 AND substr(shard, 1, 2) != '__' AND substr(shard, 1, 4) != 'sys/'`,
+		WHERE `+indexableFragmentFilterSQL,
 		boolToInt(includePrivate),
 	).Scan(&totalEligible, &totalPrivate); err != nil {
 		return 0, 0, 0, err
@@ -402,14 +428,71 @@ func (d *DB) EmbeddingCoverageStats(modelID string, includePrivate bool) (embedd
 		FROM fragment_embeddings e
 		JOIN fragments f ON f.shard = e.shard AND f.seq = e.seq
 		WHERE e.model_id = ?
-		  AND f.forgotten = 0
-		  AND substr(f.shard, 1, 2) != '__' AND substr(f.shard, 1, 4) != 'sys/'
+		  AND `+indexableFragmentJoinFilterSQL+`
 		  AND ((f.borg_group = '' AND COALESCE(f.lattice_epoch, 0) = 0) OR ? = 1)`,
 		modelID, boolToInt(includePrivate),
 	).Scan(&embedded); err != nil {
 		return 0, totalEligible, totalPrivate, err
 	}
 	return embedded, totalEligible, totalPrivate, nil
+}
+
+// EmbeddingCoverageByShard reports per-topic (per-shard) embedding coverage for modelID.
+func (d *DB) EmbeddingCoverageByShard(modelID string, includePrivate bool) ([]ShardEmbeddingCoverage, error) {
+	rdb, release := d.rdb()
+	defer release()
+
+	ctx := context.Background()
+	rows, err := rdb.QueryContext(ctx, `
+		SELECT
+			f.shard,
+			COALESCE(SUM(CASE WHEN e.seq IS NOT NULL AND ((f.borg_group = '' AND COALESCE(f.lattice_epoch, 0) = 0) OR ? = 1) THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN (f.borg_group = '' AND COALESCE(f.lattice_epoch, 0) = 0) OR ? = 1 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN f.borg_group != '' OR COALESCE(f.lattice_epoch, 0) > 0 THEN 1 ELSE 0 END), 0)
+		FROM fragments f
+		LEFT JOIN fragment_embeddings e
+			ON e.shard = f.shard AND e.seq = f.seq AND e.model_id = ?
+		WHERE `+indexableFragmentJoinFilterSQL+`
+		GROUP BY f.shard
+		ORDER BY f.shard ASC`,
+		boolToInt(includePrivate), boolToInt(includePrivate), strings.TrimSpace(modelID),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ShardEmbeddingCoverage
+	for rows.Next() {
+		var c ShardEmbeddingCoverage
+		if err := rows.Scan(&c.Shard, &c.Embedded, &c.Eligible, &c.Private); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// GetFragmentEmbedding loads one persisted embedding row for (shard, seq, modelID).
+func (d *DB) GetFragmentEmbedding(shard string, seq int64, modelID string) (FragmentEmbeddingRow, bool, error) {
+	if shard == "" || seq <= 0 || strings.TrimSpace(modelID) == "" {
+		return FragmentEmbeddingRow{}, false, nil
+	}
+	rdb, release := d.rdb()
+	defer release()
+	var r FragmentEmbeddingRow
+	err := rdb.QueryRowContext(context.Background(), `
+		SELECT shard, seq, model_id, dims, vec_blob, updated_at
+		FROM fragment_embeddings
+		WHERE shard = ? AND seq = ? AND model_id = ?`,
+		shard, seq, modelID,
+	).Scan(&r.Shard, &r.Seq, &r.ModelID, &r.Dims, &r.VecBlob, &r.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return FragmentEmbeddingRow{}, false, nil
+	}
+	if err != nil {
+		return FragmentEmbeddingRow{}, false, err
+	}
+	return r, true, nil
 }
 
 // PruneOtherModelEmbeddings deletes stored embeddings belonging to models other than keepModelID.

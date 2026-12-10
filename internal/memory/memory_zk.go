@@ -195,12 +195,6 @@ func (s *Service) buildAnchorBatchMetaStruct(shard string, zkRoot, prevStateQ, m
 	return metaHash, meta
 }
 
-func (s *Service) computeAnchorBatchMetaV2(shard string, zkRoot, prevStateQ, mmrRoot []byte) ([]byte, []byte) {
-	metaHash, meta := s.buildAnchorBatchMetaStruct(shard, zkRoot, prevStateQ, mmrRoot)
-	metaJSON, _ := json.Marshal(meta)
-	return metaHash, metaJSON
-}
-
 type batchAuthSignInput struct {
 	shard      string
 	shardID    string

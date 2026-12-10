@@ -40,16 +40,18 @@ type PlaygroundToolTrace struct {
 
 // PlaygroundRecalledFragment summarizes one memory fragment recalled for a Playground turn.
 type PlaygroundRecalledFragment struct {
-	Shard    string              `json:"shard"`
-	Seq      int64               `json:"seq"`
-	Text     string              `json:"text"`
-	Origin   string              `json:"origin"`
-	Purchase *PurchaseProvenance `json:"purchase,omitempty"`
-	Settled  bool                `json:"settled"`
-	Branch   string              `json:"branch,omitempty"`
-	Rev      int                 `json:"rev,omitempty"`
-	Level    int                 `json:"level,omitempty"`
-	AORGKind core.AORGKind       `json:"aorgKind,omitempty"`
+	Shard       string              `json:"shard"`
+	Seq         int64               `json:"seq"`
+	Text        string              `json:"text"`
+	Origin      string              `json:"origin"`
+	Purchase    *PurchaseProvenance `json:"purchase,omitempty"`
+	Settled     bool                `json:"settled"`
+	Branch      string              `json:"branch,omitempty"`
+	Rev         int                 `json:"rev,omitempty"`
+	Level       int                 `json:"level,omitempty"`
+	AORGKind    core.AORGKind       `json:"aorgKind,omitempty"`
+	MatchMode   string              `json:"matchMode,omitempty"`
+	VectorScore float64             `json:"vectorScore,omitempty"`
 }
 
 // PlaygroundCitedSource extends memory.CitedSource with market purchase provenance for SEP-1865 popovers.
@@ -251,6 +253,9 @@ func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope stri
 	queryTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
 	concreteNouns := extractPlaygroundConcreteNouns(question)
 
+	const minPlaygroundHighConfNeuralCosine = 0.58
+	hasNeural := tb.mem != nil && tb.mem.HasNeuralEmbedder()
+
 	var lexHits []playgroundScoredHit
 	var semanticHits []memory.RecalledFragment
 
@@ -276,15 +281,25 @@ func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope stri
 			lexHits = append(lexHits, playgroundScoredHit{item: item, lexScore: lexSc, origIdx: i})
 			continue
 		}
-		if allowSemanticOnly && len(queryTerms) >= 2 && isSemanticMatchMode(item.MatchMode) {
-			semanticHits = append(semanticHits, item)
+		if isSemanticMatchMode(item.MatchMode) {
+			allowViaLLM := allowSemanticOnly && len(queryTerms) >= 2
+			allowHighConfNeural := hasNeural && len(queryTerms) >= 1 && item.VectorScore >= minPlaygroundHighConfNeuralCosine
+			if allowViaLLM || allowHighConfNeural {
+				semanticHits = append(semanticHits, item)
+			}
 		}
 	}
 
 	if len(lexHits) > 0 {
 		return filterRankedPlaygroundLexHits(lexHits), boughtMap, max(int64(1), time.Since(t0).Milliseconds()), nil
 	}
-	if allowSemanticOnly && len(semanticHits) > 0 {
+	if len(semanticHits) > 0 {
+		sort.SliceStable(semanticHits, func(i, j int) bool {
+			if semanticHits[i].VectorScore != semanticHits[j].VectorScore {
+				return semanticHits[i].VectorScore > semanticHits[j].VectorScore
+			}
+			return semanticHits[i].Score > semanticHits[j].Score
+		})
 		return semanticHits[:min(len(semanticHits), 3)], boughtMap, max(int64(1), time.Since(t0).Milliseconds()), nil
 	}
 	return nil, boughtMap, max(int64(1), time.Since(t0).Milliseconds()), nil
@@ -594,16 +609,18 @@ func buildPlaygroundRecalledList(db *store.DB, top []memory.RecalledFragment, bo
 			branch = readActiveBranchKV(db, h.Shard)
 		}
 		out = append(out, PlaygroundRecalledFragment{
-			Shard:    h.Shard,
-			Seq:      h.Seq,
-			Text:     h.Text,
-			Origin:   origin,
-			Purchase: purch,
-			Settled:  h.AnchorState == "mined" || h.AnchorState == "broadcast",
-			Branch:   branch,
-			Rev:      1,
-			Level:    h.Level,
-			AORGKind: h.AORGKind,
+			Shard:       h.Shard,
+			Seq:         h.Seq,
+			Text:        h.Text,
+			Origin:      origin,
+			Purchase:    purch,
+			Settled:     h.AnchorState == "mined" || h.AnchorState == "broadcast",
+			Branch:      branch,
+			Rev:         1,
+			Level:       h.Level,
+			AORGKind:    h.AORGKind,
+			MatchMode:   h.MatchMode,
+			VectorScore: h.VectorScore,
 		})
 	}
 	return out
@@ -1231,6 +1248,36 @@ func resolveHistoricalAnchorHeight(ctx context.Context, svc *memory.Service, top
 	return maxH
 }
 
+func formatPlaygroundRecallTraceDetail(hitsCount int, scope string, top []memory.RecalledFragment) string {
+	var hasHybrid, hasSemantic, hasGraph, hasKeyword bool
+	for _, h := range top {
+		switch strings.ToLower(strings.TrimSpace(h.MatchMode)) {
+		case "hybrid":
+			hasHybrid = true
+		case "semantic":
+			hasSemantic = true
+		case "graph":
+			hasGraph = true
+		case "keyword":
+			hasKeyword = true
+		}
+	}
+	modeTag := ""
+	switch {
+	case hasHybrid:
+		modeTag = " · hybrid vector+keyword"
+	case hasSemantic && hasKeyword:
+		modeTag = " · semantic+keyword"
+	case hasSemantic:
+		modeTag = " · semantic vector"
+	case hasGraph:
+		modeTag = " · graph"
+	case hasKeyword:
+		modeTag = " · keyword"
+	}
+	return fmt.Sprintf("%d fragment(s) matched (scope: %s%s)", hitsCount, scope, modeTag)
+}
+
 func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroundGroundOpts) (*PlaygroundResult, error) {
 	tGround := time.Now()
 	baseClaims := opts.provenClaims
@@ -1263,7 +1310,7 @@ func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroun
 	}
 	groundMs := max(int64(1), time.Since(tGround).Milliseconds())
 	trace := []PlaygroundToolTrace{
-		{Tool: "recall", Ms: opts.recallMs, Detail: fmt.Sprintf("%d fragment(s) matched (scope: %s)", opts.hitsCount, opts.scope)},
+		{Tool: "recall", Ms: opts.recallMs, Detail: formatPlaygroundRecallTraceDetail(opts.hitsCount, opts.scope, opts.top)},
 	}
 	trace = append(trace, opts.extraTrace...)
 

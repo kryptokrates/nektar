@@ -197,7 +197,7 @@ func startClusterNode(
 	})
 	broker.SetWorkflowClient(wfClient)
 
-	ln, err := net.Listen("tcp", listenAddr)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listenAddr)
 	if err != nil {
 		disc.Close(ctx)
 		_ = mem.Close()

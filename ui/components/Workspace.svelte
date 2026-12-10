@@ -151,6 +151,7 @@
   }
 
   const notebooks = $derived(buildNotebooks(s))
+  const totalNotebookNotes = $derived(notebooks.reduce((sum, nb) => sum + nb.count, 0))
   const seals = $derived(buildSeals(s))
   const anchorMode = $derived(s.anchorPolicy?.mode ?? 'auto')
   const cadenceSec = $derived(s.anchorPolicy?.cadenceSec ?? 20)
@@ -1635,7 +1636,7 @@
                 aria-pressed={!notebookFilter}
                 onclick={() => onNotebookFilterChange('')}
               >
-                All <span class="mono num">{originCounts.all}</span>
+                All <span class="mono num">{searchQuery.trim() ? originCounts.all : totalNotebookNotes}</span>
               </button>
               {#each notebooks.slice(0, 10) as nb (nb.id)}
                 <button

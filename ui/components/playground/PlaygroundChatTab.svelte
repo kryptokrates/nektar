@@ -324,7 +324,7 @@
     const recalled = inspectedTurn.recalledFragments ?? []
     if (inspectedTurn.grounded && inspectedFactualSources.length > 0) {
       const seen = new Set<string>()
-      const out: Array<{ shard: string; seq: number; text: string; settled: boolean }> = []
+      const out: Array<{ shard: string; seq: number; text: string; settled: boolean; matchMode?: string; vectorScore?: number }> = []
       for (const src of inspectedFactualSources) {
         const key = `${src.shard}#${src.seq}`
         if (seen.has(key)) continue
@@ -334,13 +334,26 @@
           shard: src.shard,
           seq: src.seq,
           text: matched?.text || src.snippet || src.matchedText || src.label || `${src.shard}#${src.seq}`,
-          settled: matched ? matched.settled : Boolean(src.settled)
+          settled: matched ? matched.settled : Boolean(src.settled),
+          matchMode: matched?.matchMode,
+          vectorScore: matched?.vectorScore
         })
       }
       return out
     }
     return recalled
   })
+
+  function formatMatchModeBadge(mode?: string, vectorScore?: number): string {
+    const m = (mode || '').trim().toLowerCase()
+    if (!m) return ''
+    const pct = vectorScore && vectorScore > 0 ? ` ${Math.round(vectorScore * 100)}%` : ''
+    if (m === 'hybrid') return `hybrid${pct}`
+    if (m === 'semantic') return `semantic${pct}`
+    if (m === 'graph') return 'graph'
+    if (m === 'keyword') return 'keyword'
+    return m
+  }
 
   function getRenderView(turnId: string): RenderView {
     return renderViewByTurn[turnId] ?? 'app'
@@ -1579,8 +1592,19 @@
             >
               <div class="ri-top">
                 <strong class="ri-name">{prettyMemoryName(frag.shard)} <span class="mut xs mono">#{frag.seq}</span></strong>
-                <span class="xs" class:ok={frag.settled} class:amber={!frag.settled}>
-                  {frag.settled ? 'Locked' : 'Draft'}
+                <span class="ri-meta">
+                  {#if frag.matchMode}
+                    <span
+                      class="ri-mode xs mono"
+                      class:ri-mode-vec={frag.matchMode === 'semantic' || frag.matchMode === 'hybrid'}
+                      title={frag.vectorScore ? `Vector similarity ${Math.round(frag.vectorScore * 100)}%` : `Matched via ${frag.matchMode}`}
+                    >
+                      {formatMatchModeBadge(frag.matchMode, frag.vectorScore)}
+                    </span>
+                  {/if}
+                  <span class="xs" class:ok={frag.settled} class:amber={!frag.settled}>
+                    {frag.settled ? 'Locked' : 'Draft'}
+                  </span>
                 </span>
               </div>
               <p class="ri-snip">{firstLine(frag.text, 96)}</p>
@@ -2550,6 +2574,25 @@
     justify-content: space-between;
     align-items: baseline;
     gap: 0.4rem;
+  }
+  .ri-meta {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    white-space: nowrap;
+  }
+  .ri-mode {
+    font-size: 10px;
+    padding: 0.05rem 0.32rem;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    color: var(--mut);
+    background: var(--surf);
+  }
+  .ri-mode-vec {
+    border-color: var(--amber-line);
+    color: var(--amber);
+    background: var(--amber-soft);
   }
   .ri-name {
     font-size: 12.5px;

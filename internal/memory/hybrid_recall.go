@@ -163,7 +163,7 @@ type shardVectorIndex struct {
 
 func isSyntheticSnapshotClass(class string) bool {
 	switch strings.ToLower(strings.TrimSpace(class)) {
-	case "merge", "delete", "revert", "snapshot", "cherry-pick", "tombstone":
+	case "merge", "rm", "delete", "revert", "snapshot", "cherry-pick", "fork", "tombstone":
 		return true
 	default:
 		return false
@@ -210,6 +210,15 @@ func (s *Service) HybridEmbedder() vector.Embedder {
 	s.vecMu.RLock()
 	defer s.vecMu.RUnlock()
 	return s.hybridEmbedder
+}
+
+// HasNeuralEmbedder reports whether an active non-hash neural embedder (e.g. local bge-m3) is attached.
+func (s *Service) HasNeuralEmbedder() bool {
+	if s == nil {
+		return false
+	}
+	_, modelID := s.activeEmbedderAndModel()
+	return isNeuralModelID(modelID)
 }
 
 // PinEmbedderModel pins the required embedder model ID (§2 deterministic retrieval boundary);

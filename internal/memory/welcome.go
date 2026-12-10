@@ -206,7 +206,7 @@ func (s *Service) recallAllShardsRanked(ctx context.Context, shards []string, in
 	if in.Principal.ID != "" {
 		maxLvl = int(in.Principal.Level)
 	}
-	vecRanks, _ := s.searchVectorCandidates(ctx, vecSearchOpts{
+	vecRanks, vecSims := s.searchVectorCandidates(ctx, vecSearchOpts{
 		allowedShards: allowedShards,
 		query:         in.Query,
 		limit:         120,
@@ -271,6 +271,9 @@ func (s *Service) recallAllShardsRanked(ctx context.Context, shards []string, in
 	for _, f := range fused {
 		it := byCoord[f.Coord]
 		it.Score = f.Score
+		if sim := vecSims[f.Coord]; sim > it.VectorScore {
+			it.VectorScore = sim
+		}
 		it.MatchMode = f.MatchMode
 		combined = append(combined, it)
 	}

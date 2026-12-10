@@ -42,12 +42,13 @@ type EmbeddingBackfillReport struct {
 // EmbeddingStatusSnapshot combines live provider status, database coverage, and backfill state.
 type EmbeddingStatusSnapshot struct {
 	vector.EmbedStatus
-	EmbeddedFragments int                     `json:"embeddedFragments"`
-	EligibleFragments int                     `json:"eligibleFragments"`
-	PrivateFragments  int                     `json:"privateFragments"`
-	CoveragePct       int                     `json:"coveragePct"`
-	StoredModels      []string                `json:"storedModels,omitempty"`
-	Backfill          EmbeddingBackfillStatus `json:"backfill"`
+	EmbeddedFragments int                            `json:"embeddedFragments"`
+	EligibleFragments int                            `json:"eligibleFragments"`
+	PrivateFragments  int                            `json:"privateFragments"`
+	CoveragePct       int                            `json:"coveragePct"`
+	ByMemory          []store.ShardEmbeddingCoverage `json:"byMemory,omitempty"`
+	StoredModels      []string                       `json:"storedModels,omitempty"`
+	Backfill          EmbeddingBackfillStatus        `json:"backfill"`
 }
 
 func (s *Service) wakeEmbeddingBackfill() {
@@ -162,11 +163,10 @@ func (s *Service) runEmbeddingBackfillPass(ctx context.Context, pruneOld bool) (
 	if s == nil || s.db == nil {
 		return EmbeddingBackfillReport{}, nil
 	}
-	idx, _, emb := s.ensureVectorIndex()
-	if emb == nil || idx == nil || emb.ModelID() == "" {
+	emb, modelID := s.activeEmbedderAndModel()
+	if emb == nil || modelID == "" {
 		return EmbeddingBackfillReport{}, nil
 	}
-	modelID := emb.ModelID()
 	includePriv := vector.EmbedderAllowsPrivate(emb)
 
 	s.backfillMu.Lock()
@@ -229,6 +229,11 @@ func (s *Service) runEmbeddingBackfillPass(ctx context.Context, pruneOld bool) (
 		for _, rec := range batch {
 			coord := store.FragmentCoord{Shard: rec.Shard, Seq: rec.Seq}
 			if failedCoords[coord] {
+				continue
+			}
+			if !isIndexableForEmbeddings(rec) {
+				failedCoords[coord] = true
+				totalSkipped++
 				continue
 			}
 			isPriv := rec.BorgGroup != "" || rec.LatticeEpoch > 0
@@ -304,22 +309,11 @@ func (s *Service) runEmbeddingBackfillPass(ctx context.Context, pruneOld bool) (
 				totalSkipped++
 				continue
 			}
-			k := fragVectorKey(it.rec.Shard, it.rec.Seq)
-			if err := idx.UpsertBlob(k, plainBlob); err == nil && (it.isPrivate || it.rec.Level > 0) {
-				s.vecMu.Lock()
-				if it.isPrivate {
-					if s.vecPrivate == nil {
-						s.vecPrivate = make(map[string]bool)
-					}
-					s.vecPrivate[k] = true
+			if sv, e := s.ensureShardVectorIndex(it.rec.Shard); sv != nil && e != nil {
+				sup := s.CollectSupersededSeqs(it.rec.Shard)
+				if sup[it.rec.Seq] == 0 {
+					upsertShardVector(sv, it.rec.Shard, it.rec.Seq, plainBlob, it.isPrivate, it.rec.Level)
 				}
-				if it.rec.Level > 0 {
-					if s.vecLevels == nil {
-						s.vecLevels = make(map[string]int)
-					}
-					s.vecLevels[k] = it.rec.Level
-				}
-				s.vecMu.Unlock()
 			}
 			totalIndexed++
 		}
@@ -407,6 +401,7 @@ func (s *Service) EmbeddingStatus(ctx context.Context) EmbeddingStatusSnapshot {
 		} else if snap.Active {
 			snap.CoveragePct = 100
 		}
+		snap.ByMemory, _ = s.db.EmbeddingCoverageByShard(snap.ModelID, includePriv)
 		snap.StoredModels, _ = s.db.ListEmbeddingModels()
 	}
 	s.backfillMu.Lock()

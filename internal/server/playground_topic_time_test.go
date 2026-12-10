@@ -161,3 +161,103 @@ func TestPlaygroundMultiTopicAndPointInTimeCommitResolution(t *testing.T) {
 	_ = remBench
 	_ = remCrypto
 }
+
+type playgroundBGEMockEmbedder struct{}
+
+func (playgroundBGEMockEmbedder) ModelID() string           { return "http:bge-m3" }
+func (playgroundBGEMockEmbedder) Dims() int                 { return 4 }
+func (playgroundBGEMockEmbedder) IsLocal() bool             { return true }
+func (playgroundBGEMockEmbedder) ProviderName() string      { return "mock-bge-m3" }
+func (playgroundBGEMockEmbedder) AllowsRemotePrivate() bool { return true }
+func (playgroundBGEMockEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i, s := range texts {
+		low := strings.ToLower(s)
+		switch {
+		case strings.Contains(low, "kfz-police") || strings.Contains(low, "autoversicherung"):
+			out[i] = []float32{1, 0, 0, 0}
+		case strings.Contains(low, "pushups") || strings.Contains(low, "brustuebung"):
+			out[i] = []float32{0, 1, 0, 0}
+		case strings.Contains(low, "benchpress"):
+			out[i] = []float32{0, 0, 1, 0}
+		default:
+			out[i] = []float32{0, 0, 0, 1}
+		}
+	}
+	return out, nil
+}
+
+func TestPlaygroundAsOfAndExactModeSemanticBGEM3Recall(t *testing.T) {
+	t.Setenv("NEKTAR_NO_AUTO_LLM", "1")
+	ctx := context.Background()
+	tb := newMECETestToolbox(t, "agent")
+	tb.mem.SetHybridEmbedder(playgroundBGEMockEmbedder{})
+
+	remPush, err := tb.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "fitness",
+		Text:       "Pushups are the best exercise for upper body.",
+		Public:     true,
+		AutoAnchor: true,
+	})
+	if err != nil {
+		t.Fatalf("remember fitness#1: %v", err)
+	}
+	if _, err := tb.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "insurance",
+		Text:       "Allianz Kfz-Police #4821 expires December 31.",
+		Public:     true,
+		AutoAnchor: true,
+	}); err != nil {
+		t.Fatalf("remember insurance#1: %v", err)
+	}
+	t1 := time.Now().Unix()
+
+	time.Sleep(1500 * time.Millisecond)
+
+	if _, err := tb.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "fitness",
+		Text:       "Benchpress is the new favorite.",
+		Supersedes: remPush.Seq,
+		Public:     true,
+		AutoAnchor: true,
+	}); err != nil {
+		t.Fatalf("remember fitness#2: %v", err)
+	}
+
+	// 1. Exact mode (no LLM): high-confidence neural bge-m3 cross-lingual query ("Autoversicherung")
+	//    MUST surface the Allianz note with MatchMode="semantic", VectorScore >= 0.9, and a GREEN receipt.
+	resExact, err := tb.RunPlaygroundLocalWithGates(ctx, "Autoversicherung", "all", "", playgroundGateOpts{
+		style: "exact",
+	})
+	if err != nil {
+		t.Fatalf("exact semantic ask: %v", err)
+	}
+	if !resExact.Grounded || resExact.Verdict != "green" || !strings.Contains(resExact.Answer, "Allianz") {
+		t.Fatalf("expected grounded GREEN Allianz answer via bge-m3 in exact mode, got grounded=%v verdict=%q answer=%q",
+			resExact.Grounded, resExact.Verdict, resExact.Answer)
+	}
+	if len(resExact.RecalledFragments) == 0 || (resExact.RecalledFragments[0].MatchMode != "semantic" && resExact.RecalledFragments[0].MatchMode != "hybrid") || resExact.RecalledFragments[0].VectorScore < 0.9 {
+		t.Fatalf("expected semantic/hybrid matchMode + high vectorScore on recalled fragment, got %+v", resExact.RecalledFragments)
+	}
+	if len(resExact.ToolTrace) == 0 || !strings.Contains(resExact.ToolTrace[0].Detail, "vector") {
+		t.Fatalf("expected recall tool trace to report vector match mode, got %+v", resExact.ToolTrace)
+	}
+
+	// 2. Historical point-in-time (`asOfUnix = t1`): zero-lexical-overlap query ("Brustuebung")
+	//    MUST find pre-edit Pushups via persisted bge-m3 embedding in recallAtCommit!
+	resHist, err := tb.RunPlaygroundLocalWithGates(ctx, "Brustuebung", "all", "", playgroundGateOpts{
+		style:    "exact",
+		memories: []string{"fitness"},
+		asOfUnix: t1,
+	})
+	if err != nil {
+		t.Fatalf("asOf semantic ask: %v", err)
+	}
+	if !resHist.Grounded || resHist.Verdict != "green" || !strings.Contains(resHist.Answer, "Pushups") {
+		t.Fatalf("expected GREEN historical Pushups answer via bge-m3 at t1, got grounded=%v verdict=%q answer=%q",
+			resHist.Grounded, resHist.Verdict, resHist.Answer)
+	}
+	if len(resHist.RecalledFragments) == 0 || (resHist.RecalledFragments[0].MatchMode != "semantic" && resHist.RecalledFragments[0].MatchMode != "hybrid") || resHist.RecalledFragments[0].VectorScore < 0.9 {
+		t.Fatalf("expected semantic/hybrid matchMode on historical recalled fragment, got %+v", resHist.RecalledFragments)
+	}
+}

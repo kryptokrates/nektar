@@ -83,6 +83,7 @@ type RecalledFragment struct {
 	NMU              *nmu.Spec                `json:"nmu,omitempty"`
 	GradeMismatch    bool                     `json:"gradeMismatch,omitempty"`
 	Score            float64                  `json:"score,omitempty"`
+	VectorScore      float64                  `json:"vectorScore,omitempty"`
 	MatchMode        string                   `json:"matchMode,omitempty"`
 	SPV              *contracts.VerifyResult  `json:"spv,omitempty"`
 	CreatedAt        int64                    `json:"createdAt"`
@@ -821,9 +822,12 @@ func (s *Service) recallKeywordQuery(ctx context.Context, in RecallInput, qctx r
 	}
 
 	maxLvl := int(qctx.principal.Level)
-	var vecRanks map[store.FragmentCoord]int
+	var (
+		vecRanks map[store.FragmentCoord]int
+		vecSims  map[store.FragmentCoord]float64
+	)
 	if !in.DeterministicLexicalOnly {
-		vecRanks, _ = s.searchVectorCandidates(ctx, vecSearchOpts{
+		vecRanks, vecSims = s.searchVectorCandidates(ctx, vecSearchOpts{
 			shard:        in.Shard,
 			query:        in.Query,
 			limit:        100,
@@ -931,6 +935,7 @@ func (s *Service) recallKeywordQuery(ctx context.Context, in RecallInput, qctx r
 		ar := byCoord[f.Coord]
 		it := s.buildRecalledFragment(ctx, ar.rec, ar.rawText, &noSPVState)
 		it.Score = f.Score
+		it.VectorScore = vecSims[f.Coord]
 		it.MatchMode = f.MatchMode
 		if ar.preSPV != nil {
 			it.SPV = ar.preSPV

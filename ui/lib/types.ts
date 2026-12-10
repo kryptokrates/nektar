@@ -1310,6 +1310,8 @@ export type PlaygroundRecalledFragment = {
   rev?: number
   level?: number
   aorgKind?: AORGKind
+  matchMode?: string
+  vectorScore?: number
 }
 
 type PlaygroundOutputFormat = 'auto' | 'prose' | 'exact' | 'bullets' | 'table' | 'json'

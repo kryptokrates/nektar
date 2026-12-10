@@ -320,6 +320,134 @@ func TestRecallAllShardsCachesQueryEmbedding(t *testing.T) {
 	}
 }
 
+type topicIsolationMockEmbedder struct{}
+
+func (topicIsolationMockEmbedder) ModelID() string           { return "http:bge-m3" }
+func (topicIsolationMockEmbedder) Dims() int                 { return 4 }
+func (topicIsolationMockEmbedder) IsLocal() bool             { return true }
+func (topicIsolationMockEmbedder) ProviderName() string      { return "mock-bge-m3" }
+func (topicIsolationMockEmbedder) AllowsRemotePrivate() bool { return true }
+func (topicIsolationMockEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i, s := range texts {
+		low := strings.ToLower(s)
+		switch {
+		case strings.Contains(low, "pushups") || strings.Contains(low, "brustübung") || strings.Contains(low, "chest v1"):
+			out[i] = []float32{1, 0, 0, 0}
+		case strings.Contains(low, "benchpress") || strings.Contains(low, "chest v2"):
+			out[i] = []float32{0, 1, 0, 0}
+		case strings.Contains(low, "monorepo code symbol"):
+			// High cosine proximity to [1,0,0,0] so a single global HNSW > 128 nodes would starve the small topic.
+			out[i] = []float32{0.99, 0.14, 0, 0}
+		default:
+			out[i] = []float32{0, 0, 0, 1}
+		}
+	}
+	return out, nil
+}
+
+func TestPerTopicHNSWPreventsCrossTopicStarvation(t *testing.T) {
+	ctx := context.Background()
+	svc := newHybridTestService(t, topicIsolationMockEmbedder{})
+
+	// Seed 160 fragments into a large code-* shard (exceeding exactScanThreshold = 128)
+	// with vectors nearly collinear with the target fitness query.
+	for i := range 160 {
+		if _, err := svc.Remember(ctx, RememberInput{
+			Shard:  "code-monorepo",
+			Path:   fmt.Sprintf("pkg/sym-%03d.go", i),
+			Text:   fmt.Sprintf("monorepo code symbol number %d handles routing", i),
+			Public: true,
+		}); err != nil {
+			t.Fatalf("Remember code-monorepo #%d: %v", i, err)
+		}
+	}
+	fit, err := svc.Remember(ctx, RememberInput{
+		Shard:  "fitness",
+		Path:   "notes/chest.md",
+		Text:   "Pushups build upper-body strength.",
+		Public: true,
+	})
+	if err != nil {
+		t.Fatalf("Remember fitness: %v", err)
+	}
+
+	// Single-topic semantic recall on `fitness` MUST NOT be starved by 160 `code-monorepo` nodes!
+	hits, err := svc.Recall(ctx, RecallInput{
+		Shard:                "fitness",
+		Query:                "Brustübung",
+		AllowUnanchoredDraft: true,
+		Limit:                5,
+	})
+	if err != nil || len(hits) != 1 || hits[0].Seq != fit.Seq || (hits[0].MatchMode != "semantic" && hits[0].MatchMode != "hybrid") || hits[0].VectorScore < 0.95 {
+		t.Fatalf("expected 100%% semantic recall on small topic fitness, got hits=%+v err=%v", hits, err)
+	}
+
+	// Cross-topic RecallAllShards excludes code-* by default and returns only `fitness`!
+	visible, allHits, err := svc.RecallAllShards(ctx, RecallInput{
+		Query:                "Brustübung",
+		AllowUnanchoredDraft: true,
+		Limit:                5,
+	})
+	if err != nil || len(allHits) != 1 || allHits[0].Shard != "fitness" || len(visible) != 1 || visible[0] != "fitness" {
+		t.Fatalf("expected RecallAllShards to isolate fitness from code-monorepo, got visible=%v hits=%+v err=%v", visible, allHits, err)
+	}
+}
+
+func TestSupersedeEvictsOldVectorFromTipHNSWButPreservesHistoricalRecall(t *testing.T) {
+	ctx := context.Background()
+	svc := newHybridTestService(t, topicIsolationMockEmbedder{})
+
+	v1, err := svc.Remember(ctx, RememberInput{
+		Shard:      "fitness",
+		Path:       "notes/chest.md",
+		Text:       "Pushups are the top exercise.",
+		Public:     true,
+		AutoAnchor: true,
+	})
+	if err != nil {
+		t.Fatalf("Remember v1: %v", err)
+	}
+	v2, err := svc.Remember(ctx, RememberInput{
+		Shard:      "fitness",
+		Path:       "notes/chest.md",
+		Text:       "Benchpress is now the top exercise.",
+		Supersedes: v1.Seq,
+		Public:     true,
+		AutoAnchor: true,
+	})
+	if err != nil {
+		t.Fatalf("Remember v2: %v", err)
+	}
+	_ = v2
+
+	// Tip RAM HNSW for `fitness` MUST contain only v2 (v1 evicted on supersede),
+	// so querying v1's vector ("Brustübung", zero lexical overlap with v2) returns 0 hits.
+	sv, _ := svc.ensureShardVectorIndex("fitness")
+	if sv == nil || sv.idx == nil || sv.idx.Len() != 1 {
+		t.Fatalf("expected tip RAM HNSW for fitness to contain exactly 1 active vector (v2), got %v", sv)
+	}
+	tipHits, err := svc.Recall(ctx, RecallInput{
+		Shard: "fitness",
+		Query: "Brustübung",
+		Limit: 5,
+	})
+	if err != nil || len(tipHits) != 0 {
+		t.Fatalf("expected superseded v1 evicted from tip HNSW, got hits=%+v err=%v", tipHits, err)
+	}
+
+	// Historical recall at v1's commit MUST still semantically find v1 via its persisted SQLite embedding!
+	histHits, err := svc.Recall(ctx, RecallInput{
+		Shard:    "fitness",
+		AtCommit: v1.CommitHash,
+		Query:    "Brustübung",
+		Limit:    5,
+	})
+	if err != nil || len(histHits) != 1 || histHits[0].Seq != v1.Seq || (histHits[0].MatchMode != "semantic" && histHits[0].MatchMode != "hybrid") || histHits[0].VectorScore < 0.95 {
+		t.Fatalf("expected semantic recall at historical commit v1, got hits=%+v err=%v", histHits, err)
+	}
+}
+
 func BenchmarkHybridRecallRRF(b *testing.B) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")

@@ -3,11 +3,13 @@ package memory
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/vector"
 )
 
 func (s *Service) resolveCommitAnchorState(shard, anchorTxID string) string {
@@ -155,9 +157,6 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 				}
 			}
 		}
-		if qLower != "" && !strings.Contains(strings.ToLower(txt), qLower) && !strings.Contains(strings.ToLower(e.Path), qLower) {
-			continue
-		}
 		entryAnchorTxID := c.AnchorTxID
 		entryAnchorState := anchorState
 		if hasFrag && matched.AnchorTxID != "" && entryAnchorTxID == "" {
@@ -185,11 +184,132 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 			CreatedAt:    c.Timestamp,
 		})
 		s.logAccessEvent(ctx, action, in.Shard, int64(idx+1), principal, true)
-		if in.Limit > 0 && len(out) >= in.Limit {
+		if qLower == "" && in.Limit > 0 && len(out) >= in.Limit {
 			break
 		}
 	}
+	if qLower != "" {
+		return s.rankHistoricalRecallCandidates(ctx, in, out), nil
+	}
 	return out, nil
+}
+
+func (s *Service) scoreHistoricalCandidateVectors(
+	ctx context.Context,
+	in RecallInput,
+	candidates []RecalledFragment,
+) (map[store.FragmentCoord]int, map[store.FragmentCoord]float64) {
+	if s == nil || s.db == nil || in.DeterministicLexicalOnly || len(candidates) == 0 {
+		return nil, nil
+	}
+	emb, modelID := s.activeEmbedderAndModel()
+	if emb == nil || modelID == "" {
+		return nil, nil
+	}
+	queryVec := s.embedQueryCached(ctx, emb, in.Query)
+	qUnit := vector.NormalizeL2(queryVec)
+	if len(qUnit) == 0 {
+		return nil, nil
+	}
+	minCos := float32(minSemanticCosine)
+	if isNeuralModelID(modelID) {
+		minCos = float32(minNeuralCosine)
+	}
+	allowPriv := !in.DisallowPrivate && !in.DisallowBorg
+	type scoredHistVec struct {
+		coord store.FragmentCoord
+		score float32
+	}
+	var hits []scoredHistVec
+	for _, it := range candidates {
+		if it.Seq <= 0 {
+			continue
+		}
+		row, ok, err := s.db.GetFragmentEmbedding(it.Shard, it.Seq, modelID)
+		if err != nil || !ok || len(row.VecBlob) == 0 {
+			continue
+		}
+		plainBlob, isPriv, _, openOK := s.openStoredVectorBlob(ctx, it.Shard, row.VecBlob)
+		if !openOK || (isPriv && !allowPriv) {
+			continue
+		}
+		sim, simOK := vector.CosineFloat32Int8(qUnit, plainBlob)
+		if !simOK || sim < minCos {
+			continue
+		}
+		hits = append(hits, scoredHistVec{
+			coord: store.FragmentCoord{Shard: it.Shard, Seq: it.Seq},
+			score: sim,
+		})
+	}
+	if len(hits) == 0 {
+		return nil, nil
+	}
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].score != hits[j].score {
+			return hits[i].score > hits[j].score
+		}
+		return hits[i].coord.Seq > hits[j].coord.Seq
+	})
+	ranks := make(map[store.FragmentCoord]int, len(hits))
+	sims := make(map[store.FragmentCoord]float64, len(hits))
+	for i, h := range hits {
+		ranks[h.coord] = i
+		sims[h.coord] = float64(h.score)
+	}
+	return ranks, sims
+}
+
+func (s *Service) rankHistoricalRecallCandidates(
+	ctx context.Context,
+	in RecallInput,
+	candidates []RecalledFragment,
+) []RecalledFragment {
+	if len(candidates) == 0 {
+		return nil
+	}
+	qLower := strings.ToLower(strings.TrimSpace(in.Query))
+	byCoord := make(map[store.FragmentCoord]RecalledFragment, len(candidates))
+	coords := make([]store.FragmentCoord, 0, len(candidates))
+	texts := make([]string, 0, len(candidates))
+	subHits := make(map[store.FragmentCoord]bool)
+	for _, it := range candidates {
+		c := store.FragmentCoord{Shard: it.Shard, Seq: it.Seq}
+		if _, dup := byCoord[c]; dup {
+			continue
+		}
+		byCoord[c] = it
+		coords = append(coords, c)
+		texts = append(texts, composeEmbeddingText(it.Path, it.Class, it.Text))
+		if qLower != "" && (strings.Contains(strings.ToLower(it.Text), qLower) || strings.Contains(strings.ToLower(it.Path), qLower)) {
+			subHits[c] = true
+		}
+	}
+	bm25Scores := scoreBM25Batch(in.Query, texts)
+	lexRanks := buildLexicalRankMap(coords, bm25Scores, nil)
+	vecRanks, vecSims := s.scoreHistoricalCandidateVectors(ctx, in, candidates)
+
+	fused := fuseHybridRRF(rrfFusionInput{
+		coords:   coords,
+		lexRanks: lexRanks,
+		vecRanks: vecRanks,
+		subHits:  subHits,
+	})
+	if len(fused) == 0 {
+		return nil
+	}
+	if in.Limit > 0 && len(fused) > in.Limit {
+		fused = fused[:in.Limit]
+	}
+	ranked := make([]RecalledFragment, 0, len(fused))
+	for _, f := range fused {
+		it := byCoord[f.Coord]
+		it.Score = f.Score
+		it.VectorScore = vecSims[f.Coord]
+		it.MatchMode = f.MatchMode
+		ranked = append(ranked, it)
+	}
+	return ranked
 }
 
 func (s *Service) verifyAnchoredCommitSPV(ctx context.Context, shard string, c memrepo.CommitObject, allowUnanchoredDraft bool) bool {

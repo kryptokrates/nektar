@@ -466,25 +466,25 @@ func stripConsumedWildcardHeader(wire RelayBountyWire, incomingHdr, consumedWild
 	return incomingHdr
 }
 
-func (n *Node) parseVerifiedBountyTx(ctx context.Context, incomingHdr string) (RelayBountyWire, []byte, *transaction.Transaction, string, error) {
+func (n *Node) parseVerifiedBountyTx(ctx context.Context, incomingHdr string) (RelayBountyWire, []byte, *transaction.Transaction, error) {
 	wire, err := DecodeRelayBountyHeader(incomingHdr)
 	if err != nil {
-		return RelayBountyWire{}, nil, nil, "", err
+		return RelayBountyWire{}, nil, nil, err
 	}
 	bountyBEEF, err := base64.StdEncoding.DecodeString(strings.TrimSpace(wire.BountyBEEFB64))
 	if err != nil || len(bountyBEEF) == 0 {
-		return RelayBountyWire{}, nil, nil, "", errors.New("missing or invalid bountyBeefB64")
+		return RelayBountyWire{}, nil, nil, errors.New("missing or invalid bountyBeefB64")
 	}
 	_, bountyTx, bountyHash, err := guard.ParseBEEF(bountyBEEF, guard.DefaultBound)
 	if err != nil || bountyTx == nil || bountyHash == nil {
-		return RelayBountyWire{}, nil, nil, "", fmt.Errorf("malformed bounty AtomicBEEF: %w", err)
+		return RelayBountyWire{}, nil, nil, fmt.Errorf("malformed bounty AtomicBEEF: %w", err)
 	}
 	if n.spvVerifier != nil && n.tracker != nil {
 		if vd := n.spvVerifier.Verify(ctx, bountyBEEF); vd.Result != oespv.ResultOK {
-			return RelayBountyWire{}, nil, nil, "", fmt.Errorf("relay bounty SPV failed (%s): %w", vd.Reason, vd.Err)
+			return RelayBountyWire{}, nil, nil, fmt.Errorf("relay bounty SPV failed (%s): %w", vd.Reason, vd.Err)
 		}
 	}
-	return wire, bountyBEEF, bountyTx, strings.ToLower(bountyHash.String()), nil
+	return wire, bountyBEEF, bountyTx, nil
 }
 
 func (n *Node) verifyAndRecordHopBounty(
@@ -493,10 +493,11 @@ func (n *Node) verifyAndRecordHopBounty(
 	incomingHdr string,
 	minFee uint64,
 ) (matched bool, forwardHdr string, err error) {
-	wire, bountyBEEF, bountyTx, bountyTxID, err := n.parseVerifiedBountyTx(ctx, incomingHdr)
+	wire, bountyBEEF, bountyTx, err := n.parseVerifiedBountyTx(ctx, incomingHdr)
 	if err != nil {
 		return false, incomingHdr, err
 	}
+	bountyTxID := strings.ToLower(bountyTx.TxID().String())
 
 	hubPKHHex := hex.EncodeToString(n.relayMgr.hubPKH)
 	envCommitHex := hex.EncodeToString(envCommit[:])

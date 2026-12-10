@@ -306,6 +306,15 @@ func runDirtyAnchorFlusher(hCtx context.Context, rt *runtimeBundle, wfClient *ma
 	}
 }
 
+func isAutoAnchorableShard(shard string) bool {
+	sh := strings.TrimSpace(shard)
+	if sh == "" || sh == memory.AccessLogShard || sh == memory.DecisionsShard {
+		return false
+	}
+	lower := strings.ToLower(sh)
+	return !strings.HasPrefix(lower, "code-") && !strings.HasPrefix(lower, "repo-")
+}
+
 func seedDirtyUnanchoredShards(hCtx context.Context, rt *runtimeBundle, q *dirtyShardQueue) {
 	shards, err := rt.mem.DB().ListShards()
 	if err != nil {
@@ -314,6 +323,9 @@ func seedDirtyUnanchoredShards(hCtx context.Context, rt *runtimeBundle, q *dirty
 	for _, sh := range shards {
 		if hCtx.Err() != nil {
 			return
+		}
+		if !isAutoAnchorableShard(sh) {
+			continue
 		}
 		if un, uErr := rt.mem.DB().ListUnanchored(sh); uErr == nil && len(un) > 0 {
 			q.mark(sh)
@@ -354,10 +366,15 @@ func runAutonomyLoops(hCtx context.Context, rt *runtimeBundle, wfClient *market.
 		case <-hCtx.Done():
 			return
 		case <-sleepTicker.C:
+			// Never auto-pile unanchored distilled drafts in the background unless explicitly opted in
+			// via NEKTAR_ENABLE_SLEEP_DISTILL=1 and auto-anchoring is active.
+			if strings.TrimSpace(os.Getenv("NEKTAR_ENABLE_SLEEP_DISTILL")) != "1" || !isAutoAnchorMode(rt) {
+				continue
+			}
 			sCtx, cancel := context.WithTimeout(hCtx, 30*time.Second)
 			if _, sErr := wfClient.TriggerSleepCycleAsync(sCtx, market.SleepCycleInput{
 				IdleThresholdSeconds: market.DefaultSleepIdleSeconds,
-				AutoAnchor:           isAutoAnchorMode(rt),
+				AutoAnchor:           true,
 			}); sErr != nil {
 				log.Printf("autonomy sleep cycle warning: %v", sErr)
 			}
@@ -547,7 +564,11 @@ func attachWorkflowClient(
 
 	anchorCadenceSec := envInt64("NEKTAR_ANCHOR_CADENCE_SEC", 20)
 	dirtyQ := newDirtyShardQueue()
-	rt.mem.SetOnRemember(dirtyQ.mark)
+	rt.mem.SetOnRemember(func(shard string) {
+		if isAutoAnchorableShard(shard) {
+			dirtyQ.mark(shard)
+		}
+	})
 	if wfClient != nil {
 		spawnHook(func(hCtx context.Context) {
 			runDirtyAnchorFlusher(hCtx, rt, wfClient, dirtyQ, anchorCadenceSec)

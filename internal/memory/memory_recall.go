@@ -555,10 +555,15 @@ func (s *Service) Recall(ctx context.Context, in RecallInput) ([]RecalledFragmen
 	return out, nil
 }
 
-// logAccessEvent appends a signed access-audit vertex into __access__ (default-on unless NEKTAR_ACCESS_LOG=0)
-// and forwards it to the LightBSV `blogs` audit stream when attached (Paper Appendix E).
+// logAccessEvent records access-audit telemetry in memory / LightBSV `blogs`, and persists a signed
+// `__access__` vertex on clearance denials (`!allowed`) or when verbose read-auditing is explicitly
+// enabled via `NEKTAR_ACCESS_LOG=1` (preventing unbounded SQLite fragment growth on routine reads).
 func (s *Service) logAccessEvent(ctx context.Context, action, shard string, seq int64, principal policy.Principal, allowed bool) {
-	if s == nil || s.db == nil || s.port == nil || IsSystemShard(shard) || os.Getenv("NEKTAR_ACCESS_LOG") == "0" {
+	if s == nil || s.db == nil || s.port == nil || IsSystemShard(shard) {
+		return
+	}
+	accessEnv := strings.TrimSpace(os.Getenv("NEKTAR_ACCESS_LOG"))
+	if accessEnv == "0" {
 		return
 	}
 	now := time.Now().UnixNano()
@@ -573,6 +578,9 @@ func (s *Service) logAccessEvent(ctx context.Context, action, shard string, seq 
 		"timestampNs":    now,
 	}
 	_ = s.EnqueueAuditEvent(ctx, evPayload)
+	if allowed && accessEnv != "1" {
+		return
+	}
 	bodyJSON, err := core.CanonicalJSON(evPayload)
 	if err != nil {
 		return

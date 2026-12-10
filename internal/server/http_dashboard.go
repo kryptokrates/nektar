@@ -66,8 +66,12 @@ func (a *App) BuildDashboardState(ctx context.Context, baseURL string) map[strin
 
 func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, isOp bool) map[string]any {
 	cutoff24h := time.Now().Add(-24 * time.Hour).Unix()
-	shards, _ := a.mem.ListUserShards()                //nolint:contextcheck // memory.Service.ListUserShards has no context parameter
+	shards, _ := a.mem.ListUserShards()                      //nolint:contextcheck // memory.Service.ListUserShards has no context parameter
 	totalRecs, anchoredRecs, _ := a.mem.DB().CountFragments() //nolint:contextcheck // store.DB has no context parameter
+	draftRecs, dErr := a.mem.DB().CountUnanchoredDrafts()     //nolint:contextcheck // store.DB has no context parameter
+	if dErr != nil {
+		draftRecs = max(0, totalRecs-anchoredRecs)
+	}
 	rcps, _ := a.mem.DB().ListReceipts(50)             //nolint:contextcheck // store.DB has no context parameter
 	deals, _ := a.mem.DB().ListDeals(100)              //nolint:contextcheck // store.DB has no context parameter
 	listings, _ := a.mem.DB().ListSellListings()       //nolint:contextcheck // store.DB has no context parameter
@@ -127,7 +131,7 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 			"repos":    len(repos),
 			"records":  totalRecs,
 			"anchored": anchoredRecs,
-			"unproven": totalRecs - anchoredRecs,
+			"unproven": draftRecs,
 			"coverage": coverage,
 			"prover":   "SPV + Rúnar + Mangle + gnark BN254",
 		},

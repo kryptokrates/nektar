@@ -79,7 +79,10 @@ func (d *DB) CountReceiptsForShard(shard string) (int, error) {
 	return n, err
 }
 
-// CountFragments returns total fragments and settled-anchored (mined BUMP) fragments across non-system shards.
+const userCountShardFilterSQL = `shard NOT IN ('__receipts__', '__deals__', '__policies__', '__ontology__', '__identity__', '__access__', '__decisions__', '__revocations__') AND shard NOT LIKE 'code-%' AND shard NOT LIKE 'repo-%' AND forgotten = 0`
+
+// CountFragments returns total fragments and settled-anchored (mined BUMP) fragments across user shards
+// (excluding internal `__*__` system/audit shards and local-only `code-*`/`repo-*` AST indexes).
 func (d *DB) CountFragments() (total int, anchored int, err error) {
 	rdb, release := d.rdb()
 	defer release()
@@ -91,9 +94,24 @@ func (d *DB) CountFragments() (total int, anchored int, err error) {
 				WHERE a.shard = fragments.shard AND a.n = fragments.batch_n AND a.settled = 1
 			) THEN 1 ELSE 0 END), 0)
 		FROM fragments
-		WHERE shard != '__receipts__' AND forgotten = 0`).
+		WHERE `+userCountShardFilterSQL).
 		Scan(&total, &anchored)
 	return total, anchored, err
+}
+
+// CountUnanchoredDrafts returns the number of unlocked local user drafts (fragments not yet committed
+// to any batch anchor transaction), excluding internal `__*__` system shards and local `code-*` AST indexes.
+func (d *DB) CountUnanchoredDrafts() (int, error) {
+	rdb, release := d.rdb()
+	defer release()
+	var drafts int
+	err := rdb.QueryRowContext(context.Background(), `
+		SELECT COUNT(*)
+		FROM fragments
+		WHERE `+userCountShardFilterSQL+`
+		  AND batch_n < 0 AND COALESCE(anchor_txid, '') = ''`).
+		Scan(&drafts)
+	return drafts, err
 }
 
 // UpsertHost saves or updates a market host record.

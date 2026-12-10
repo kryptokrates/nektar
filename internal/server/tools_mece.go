@@ -87,8 +87,8 @@ type MCPGroundedAnswerInput struct {
 	Question             string                  `json:"question,omitempty" jsonschema:"Question"`
 	Scope                string                  `json:"scope,omitempty" jsonschema:"all|mine|bought"`
 	Memory               string                  `json:"memory,omitempty" jsonschema:"Memory"`
-	Memories             []string                `json:"memories,omitempty" jsonschema:"Topic memories"`
-	AsOfUnix             int64                   `json:"asOfUnix,omitempty" jsonschema:"Point-in-time unix sec"`
+	Memories             []string                `json:"memories,omitempty" jsonschema:"Topics"`
+	AsOfUnix             int64                   `json:"asOfUnix,omitempty" jsonschema:"Unix sec"`
 	Mode                 string                  `json:"mode,omitempty" jsonschema:"remove|flag"`
 	AutoAnchor           bool                    `json:"autoAnchor,omitempty" jsonschema:"Anchor"`
 	AllowUnanchoredDraft bool                    `json:"allowUnanchoredDraft,omitempty" jsonschema:"Allow drafts"`
@@ -184,43 +184,43 @@ type MCPMarketInput struct {
 type MCPBoxInput struct {
 	Action        string        `json:"action" jsonschema:"list|call|publish|pipeline"`
 	Box           string        `json:"box,omitempty" jsonschema:"WASM Box name"`
-	Memory        string        `json:"memory,omitempty" jsonschema:"Local Memory name for list/publish/pipeline"`
-	Input         FlexJSONInput `json:"input,omitempty" jsonschema:"JSON object or string payload passed to Box stdin"`
-	Query         string        `json:"query,omitempty" jsonschema:"Recall query for action=pipeline"`
-	SellerURL     string        `json:"sellerUrl,omitempty" jsonschema:"Optional handle@domain or Hub/seller URL for remote Box call/pipeline"`
-	MaxSats       uint64        `json:"maxSats,omitempty" jsonschema:"Maximum satoshis willing to pay (default 100)"`
-	PriceSats     uint64        `json:"priceSats,omitempty" jsonschema:"Per-call satoshi price for publish"`
-	WasmPath      string        `json:"wasmPath,omitempty" jsonschema:"Local .wasm file path for publish"`
-	WasmBase64    string        `json:"wasmBase64,omitempty" jsonschema:"Base64-encoded .wasm bytes for publish"`
-	Demo          bool          `json:"demo,omitempty" jsonschema:"Publish built-in deterministic demo Box"`
-	ExecutionMode string        `json:"executionMode,omitempty" jsonschema:"hosted (default) | tee-only | both"`
-	InputSchema   string        `json:"inputSchema,omitempty" jsonschema:"JSON Schema string for Box input validation"`
-	OutputSchema  string        `json:"outputSchema,omitempty" jsonschema:"JSON Schema string for Box output validation"`
+	Memory        string        `json:"memory,omitempty" jsonschema:"Memory name"`
+	Input         FlexJSONInput `json:"input,omitempty" jsonschema:"Box stdin JSON/string"`
+	Query         string        `json:"query,omitempty" jsonschema:"Recall query (pipeline)"`
+	SellerURL     string        `json:"sellerUrl,omitempty" jsonschema:"Remote handle@domain or Hub URL"`
+	MaxSats       uint64        `json:"maxSats,omitempty" jsonschema:"Max sats (default 100)"`
+	PriceSats     uint64        `json:"priceSats,omitempty" jsonschema:"Sats per call"`
+	WasmPath      string        `json:"wasmPath,omitempty" jsonschema:"Local .wasm path"`
+	WasmBase64    string        `json:"wasmBase64,omitempty" jsonschema:"Base64 .wasm"`
+	Demo          bool          `json:"demo,omitempty" jsonschema:"Publish demo Box"`
+	ExecutionMode string        `json:"executionMode,omitempty" jsonschema:"hosted|tee-only|both"`
+	InputSchema   string        `json:"inputSchema,omitempty" jsonschema:"Input JSON Schema"`
+	OutputSchema  string        `json:"outputSchema,omitempty" jsonschema:"Output JSON Schema"`
 	Domains       []string      `json:"domains,omitempty" jsonschema:"Discovery domains"`
 }
 
 type MCPNetworkInput struct {
 	Action  string `json:"action" jsonschema:"peers|joinHub|leaveHub|handleClaim|handleShow|handleResolve"`
-	Hub     string `json:"hub,omitempty" jsonschema:"Hub domain or origin URL for joinHub/leaveHub"`
-	Handle  string `json:"handle,omitempty" jsonschema:"Handle name or <name>@<domain> for handle actions"`
-	Domain  string `json:"domain,omitempty" jsonschema:"Handle domain (default nektar.run)"`
-	Refresh bool   `json:"refresh,omitempty" jsonschema:"Force fresh peer/Hub discovery"`
+	Hub     string `json:"hub,omitempty" jsonschema:"Hub domain or origin URL"`
+	Handle  string `json:"handle,omitempty" jsonschema:"Handle name or <name>@<domain>"`
+	Domain  string `json:"domain,omitempty" jsonschema:"Handle domain"`
+	Refresh bool   `json:"refresh,omitempty" jsonschema:"Force refresh"`
 }
 
 type MCPNodeInput struct {
-	Action          string `json:"action,omitempty" jsonschema:"status (default) | fund | doctor | approvals"`
-	Faucet          bool   `json:"faucet,omitempty" jsonschema:"Request testnet faucet drip (action=fund)"`
-	Sync            bool   `json:"sync,omitempty" jsonschema:"Sync wallet UTXOs from chain (action=fund)"`
-	Mainnet         bool   `json:"mainnet,omitempty" jsonschema:"Run mainnet pre-flight checks (action=doctor)"`
-	Hub             bool   `json:"hub,omitempty" jsonschema:"Run Hub diagnostics (action=doctor)"`
-	Network         string `json:"network,omitempty" jsonschema:"Target profile for UI switchNetwork (main|test|regtest)"`
-	Confirm         string `json:"confirm,omitempty" jsonschema:"Deprecated no-op field kept for backwards compatibility"`
-	MaxPerDaySats   uint64 `json:"maxPerDaySats,omitempty" jsonschema:"Daily SpendGuard cap in sats"`
-	MaxFeePerTxSats uint64 `json:"maxFeePerTxSats,omitempty" jsonschema:"Per-tx SpendGuard fee cap in sats"`
-	ApprovalID      string `json:"approvalId,omitempty" jsonschema:"Pending SpendPolicy approval ID"`
-	Approve         bool   `json:"approve,omitempty" jsonschema:"Approve (true) or deny (false)"`
-	SetKillSwitch   *bool  `json:"setKillSwitch,omitempty" jsonschema:"Toggle SpendPolicy KILL switch"`
-	UICapToken      string `json:"uiCapToken,omitempty" jsonschema:"UI-only capability token for Wallet Switchboard actions"`
+	Action          string `json:"action,omitempty" jsonschema:"status|fund|doctor|approvals"`
+	Faucet          bool   `json:"faucet,omitempty" jsonschema:"Testnet faucet drip"`
+	Sync            bool   `json:"sync,omitempty" jsonschema:"Sync wallet UTXOs"`
+	Mainnet         bool   `json:"mainnet,omitempty" jsonschema:"Mainnet pre-flight"`
+	Hub             bool   `json:"hub,omitempty" jsonschema:"Hub diagnostics"`
+	Network         string `json:"network,omitempty" jsonschema:"main|test|regtest"`
+	Confirm         string `json:"confirm,omitempty" jsonschema:"Deprecated no-op"`
+	MaxPerDaySats   uint64 `json:"maxPerDaySats,omitempty" jsonschema:"Daily cap sats"`
+	MaxFeePerTxSats uint64 `json:"maxFeePerTxSats,omitempty" jsonschema:"Max fee sats"`
+	ApprovalID      string `json:"approvalId,omitempty" jsonschema:"Approval ID"`
+	Approve         bool   `json:"approve,omitempty" jsonschema:"Approve or deny"`
+	SetKillSwitch   *bool  `json:"setKillSwitch,omitempty" jsonschema:"Toggle KILL switch"`
+	UICapToken      string `json:"uiCapToken,omitempty" jsonschema:"UI capability token"`
 }
 
 type MCPSecurityInput struct {

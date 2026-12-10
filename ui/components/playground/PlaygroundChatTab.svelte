@@ -135,7 +135,7 @@
   const topicOptions = $derived.by(() => {
     const counts = new Map<string, number>()
     for (const r of s.repos ?? []) {
-      if (isTopicCandidateName(r.repo)) {
+      if (isTopicCandidateName(r.repo) && (r.fragmentCount ?? 0) > 0) {
         counts.set(r.repo, r.fragmentCount ?? 0)
       }
     }
@@ -145,7 +145,7 @@
       feedCounts.set(f.shard, (feedCounts.get(f.shard) ?? 0) + 1)
     }
     for (const [sh, cnt] of feedCounts) {
-      counts.set(sh, cnt)
+      counts.set(sh, Math.max(counts.get(sh) ?? 0, cnt))
     }
     for (const sel of selectedMemories) {
       if (isTopicCandidateName(sel) && !counts.has(sel)) {
@@ -156,6 +156,8 @@
       .map(([shard, count]) => ({ shard, label: prettyMemoryName(shard), count }))
       .sort((a, b) => a.label.localeCompare(b.label))
   })
+
+  const totalTopicNotes = $derived(topicOptions.reduce((sum, opt) => sum + opt.count, 0))
 
   const filteredTopicOptions = $derived.by(() => {
     const q = topicSearch.trim().toLowerCase()
@@ -317,6 +319,28 @@
         : (inspectedTurn.recalledFragments?.length ?? 0)
       : 0
   )
+  const displayedTraceFragments = $derived.by(() => {
+    if (!inspectedTurn) return []
+    const recalled = inspectedTurn.recalledFragments ?? []
+    if (inspectedTurn.grounded && inspectedFactualSources.length > 0) {
+      const seen = new Set<string>()
+      const out: Array<{ shard: string; seq: number; text: string; settled: boolean }> = []
+      for (const src of inspectedFactualSources) {
+        const key = `${src.shard}#${src.seq}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        const matched = recalled.find((f) => f.shard === src.shard && f.seq === src.seq)
+        out.push({
+          shard: src.shard,
+          seq: src.seq,
+          text: matched?.text || src.snippet || src.matchedText || src.label || `${src.shard}#${src.seq}`,
+          settled: matched ? matched.settled : Boolean(src.settled)
+        })
+      }
+      return out
+    }
+    return recalled
+  })
 
   function getRenderView(turnId: string): RenderView {
     return renderViewByTurn[turnId] ?? 'app'
@@ -883,8 +907,8 @@
                     }}
                   >
                     <span class="topic-chk" aria-hidden="true">{selectedMemories.length === 0 ? '✓' : ''}</span>
-                    <span class="topic-name">All topics</span>
-                    <span class="topic-cnt mono mut">{cleanFeed.length}</span>
+                    <span class="topic-name">All topics ({topicOptions.length})</span>
+                    <span class="topic-cnt mono mut">{totalTopicNotes}</span>
                   </button>
                   <div class="topic-list">
                     {#each filteredTopicOptions as opt (opt.shard)}
@@ -976,7 +1000,9 @@
                 >
                   {commitsPreviewLoading
                     ? '…'
-                    : `${previewCommits.length}/${previewTotalCandidates} ${previewCommits.length === 1 ? 'commit' : 'commits'}`}
+                    : timePreset === 'custom'
+                      ? `${previewCommits.length}/${previewTotalCandidates}`
+                      : `${previewCommits.length}/${previewTotalCandidates} ${previewCommits.length === 1 ? 'commit' : 'commits'}`}
                 </span>
               {/if}
             </div>
@@ -1544,7 +1570,7 @@
 
         <!-- 1. Cited Notes -->
         <div class="recalled-list">
-          {#each inspectedTurn.recalledFragments ?? [] as frag, idx (`${inspectedTurn.id}-${frag.shard}#${frag.seq}`)}
+          {#each displayedTraceFragments as frag, idx (`${inspectedTurn.id}-${frag.shard}#${frag.seq}`)}
             <button
               type="button"
               class="rec-item"
@@ -1552,7 +1578,7 @@
               onclick={() => onOpenMemory(frag.shard, frag.seq)}
             >
               <div class="ri-top">
-                <strong class="ri-name">{prettyMemoryName(frag.shard)}</strong>
+                <strong class="ri-name">{prettyMemoryName(frag.shard)} <span class="mut xs mono">#{frag.seq}</span></strong>
                 <span class="xs" class:ok={frag.settled} class:amber={!frag.settled}>
                   {frag.settled ? 'Locked' : 'Draft'}
                 </span>
@@ -1827,16 +1853,19 @@
     background: var(--surf2);
     border: 1px solid var(--line);
     border-radius: 6px;
-    padding: 0.14rem 0.42rem;
+    padding: 0.1rem 0.28rem;
+    font-size: 10.5px;
     color: var(--ink);
-    height: 24px;
+    height: 23px;
+    width: 142px;
   }
   .commits-pill {
     color: var(--mut);
     background: var(--surf2);
     border: 1px solid var(--line);
     border-radius: 5px;
-    padding: 0.12rem 0.42rem;
+    padding: 0.1rem 0.34rem;
+    font-size: 10.5px;
     white-space: nowrap;
   }
   .commit-snap-box {
@@ -1897,7 +1926,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.5rem 0.9rem;
+    gap: 0.42rem 0.56rem;
   }
   .pf-link {
     display: inline-flex;
@@ -2095,7 +2124,7 @@
     transform: scale(0.97);
   }
   .seg-sm button {
-    padding: 0.14rem 0.45rem;
+    padding: 0.13rem 0.38rem;
     font-size: 11px;
   }
   .seg button.on {
@@ -2359,14 +2388,16 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.65rem 0.85rem;
+    flex-wrap: wrap;
+    gap: 0.32rem 0.5rem;
+    padding: 0.62rem 0.85rem;
     border-bottom: 1px solid var(--line);
   }
   .tr-title {
     display: flex;
     align-items: baseline;
     gap: 0.4rem;
+    white-space: nowrap;
   }
   .tr-acts {
     display: flex;

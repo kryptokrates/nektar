@@ -158,6 +158,12 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 		if qLower != "" && !strings.Contains(strings.ToLower(txt), qLower) && !strings.Contains(strings.ToLower(e.Path), qLower) {
 			continue
 		}
+		entryAnchorTxID := c.AnchorTxID
+		entryAnchorState := anchorState
+		if hasFrag && matched.AnchorTxID != "" && entryAnchorTxID == "" {
+			entryAnchorTxID = matched.AnchorTxID
+			entryAnchorState = s.resolveCommitAnchorState(in.Shard, entryAnchorTxID)
+		}
 		out = append(out, RecalledFragment{
 			Shard:        in.Shard,
 			Seq:          seq,
@@ -174,8 +180,8 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 			LatticeEpoch: b.LatticeEpoch,
 			BorgGroup:    b.BorgGroup,
 			BorgEpoch:    b.BorgEpoch,
-			AnchorTxID:   c.AnchorTxID,
-			AnchorState:  anchorState,
+			AnchorTxID:   entryAnchorTxID,
+			AnchorState:  entryAnchorState,
 			CreatedAt:    c.Timestamp,
 		})
 		s.logAccessEvent(ctx, action, in.Shard, int64(idx+1), principal, true)

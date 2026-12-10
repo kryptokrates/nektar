@@ -124,7 +124,6 @@ func (e *Engine) buyerBroadcastPayment(rctx context.Context, dealID string, chos
 			DerivPrefix:    res.DerivPrefix,
 			DerivSuffix:    res.DerivSuffix,
 			SenderKey:      res.SenderKey,
-			TabSpend:       res.TabSpend,
 			DeferredNoSend: res.DeferredNoSend,
 		})
 		if upErr := e.mem.DB().UpsertObligation(store.ObligationRecord{ //nolint:contextcheck // store.DB has no ctx
@@ -505,67 +504,7 @@ func (e *Engine) buyerBroadcastBRC29Payment(rctx context.Context, dealID string,
 	if len(chosen.RoyaltySplits) > 0 && e.mem.Chain().Engine() != nil {
 		return e.buyerBroadcastMultiPayeeBRC29(rctx, dealID, chosen, chosenJSON, buyMeta.Description, now)
 	}
-	if tabRes, usedTab, tabErr := e.tryBuyerTabBRC29Payment(rctx, dealID, chosen, chosenJSON, now); usedTab || tabErr != nil {
-		return tabRes, tabErr
-	}
 	return e.buyerBroadcastOneOffBRC29Payment(rctx, dealID, chosen, chosenJSON, buyMeta.Description, now)
-}
-
-func (e *Engine) tryBuyerTabBRC29Payment(
-	rctx context.Context,
-	dealID string,
-	chosen bstack.OfferAd,
-	chosenJSON []byte,
-	now int64,
-) (buyerPayResult, bool, error) {
-	br := e.getBroker()
-	if br == nil || strings.TrimSpace(chosen.SellerURL) == "" || len(chosen.RoyaltySplits) > 0 {
-		return buyerPayResult{}, false, nil
-	}
-	voucher, tabRec, err := br.AcquireBuyerTabVoucher(
-		rctx, chosen.Pub, chosen.PayIdentityKey, chosen.SellerURL,
-		"capsule", chosen.OfferID, chosen.PriceSats, chosen.Domains,
-	)
-	if err != nil {
-		if errors.Is(err, store.ErrSpendCapExceeded) || errors.Is(err, nwallet.ErrSpendRejected) {
-			e.rollbackRejectedPreBroadcastPayment(dealID)
-			return buyerPayResult{NowUnix: now, PreBroadcastErr: err.Error()}, true, nil
-		}
-		return buyerPayResult{}, false, nil
-	}
-	if voucher == nil || tabRec == nil {
-		return buyerPayResult{}, false, nil
-	}
-	db := e.mem.DB()
-	rec := store.DealRecord{
-		DealID:             dealID,
-		Role:               "buyer",
-		Status:             "paid_awaiting_reveal",
-		ChosenOfferJSON:    chosenJSON,
-		CounterpartyPub:    chosen.Pub,
-		PriceSats:          chosen.PriceSats,
-		PaymentTxID:        tabRec.FundingTxID,
-		PaymentBEEF:        tabRec.FundingBEEF,
-		PaymentOutputIndex: tabRec.FundingVout,
-		PaymentDerivPrefix: tabRec.DerivPrefix,
-		PaymentDerivSuffix: tabRec.DerivSuffix,
-		PaymentSenderKey:   tabRec.SenderKey,
-		UpdatedAt:          now,
-	}
-	if sErr := db.SaveDealWithObligations(mergeDealOrNew(db, rec), buildRevealObligationRecord(dealID, chosen.Pub, tabRec.FundingTxID, chosen.PriceSats, now, nil)); sErr != nil {
-		_ = db.FinishBuyerCreditTabDraw(voucher.TabID, chosen.PriceSats, false, nil)
-		return buyerPayResult{}, true, sErr
-	}
-	return buyerPayResult{
-		NowUnix:     now,
-		TxID:        tabRec.FundingTxID,
-		PayBEEFRaw:  tabRec.FundingBEEF,
-		OutputIndex: tabRec.FundingVout,
-		DerivPrefix: tabRec.DerivPrefix,
-		DerivSuffix: tabRec.DerivSuffix,
-		SenderKey:   tabRec.SenderKey,
-		TabSpend:    voucher,
-	}, true, nil
 }
 
 func (e *Engine) buyerBroadcastOneOffBRC29Payment(
@@ -701,7 +640,6 @@ func (e *Engine) buyerDeliverPurchase(rctx context.Context, dealID string, chose
 		DerivationPrefix:  payRes.DerivPrefix,
 		DerivationSuffix:  payRes.DerivSuffix,
 		SenderIdentityKey: payRes.SenderKey,
-		TabSpend:          payRes.TabSpend,
 	}
 	if payRes.EscrowPayload != nil {
 		pReq.EscrowMode = true
@@ -713,9 +651,6 @@ func (e *Engine) buyerDeliverPurchase(rctx context.Context, dealID string, chose
 	br.signPurchaseRequest(&pReq)
 
 	pResp, dErr := br.DeliverPurchaseAsync(rctx, chosen, dealID, pReq)
-	if payRes.TabSpend != nil {
-		pResp, payRes, dErr = e.reconcileTabPurchaseDelivery(rctx, br, dealID, chosen, payRes, pResp, dErr, now)
-	}
 	if payRes.DeferredNoSend && payRes.TxID != "" {
 		e.reconcileDeferredNoSendDelivery(rctx, dealID, payRes.TxID, pResp, dErr)
 	}
@@ -819,72 +754,6 @@ func (e *Engine) canAbortRejectedDeferredNoSend(ctx context.Context, dealID, txi
 		}
 	}
 	return true
-}
-
-func (e *Engine) reconcileTabPurchaseDelivery(
-	rctx context.Context,
-	br *Broker,
-	dealID string,
-	chosen bstack.OfferAd,
-	payRes buyerPayResult,
-	pResp *PurchaseResponse,
-	dErr error,
-	now int64,
-) (*PurchaseResponse, buyerPayResult, error) {
-	db := e.mem.DB()
-	voucher := payRes.TabSpend
-	if voucher == nil || db == nil {
-		return pResp, payRes, dErr
-	}
-	if dErr == nil && pResp != nil && pResp.OK {
-		_ = db.FinishBuyerCreditTabDraw(voucher.TabID, chosen.PriceSats, true, pResp.TabRemainingSats)
-		return pResp, payRes, nil
-	}
-	errMsg := ""
-	if dErr != nil {
-		errMsg = strings.ToLower(dErr.Error())
-	} else if pResp != nil {
-		errMsg = strings.ToLower(pResp.Error)
-	}
-	var stErr directPurchaseStatusError
-	isClientReject := errors.As(dErr, &stErr) && stErr.statusCode >= 400 && stErr.statusCode < 500
-	if !isClientReject && !strings.Contains(errMsg, "credit tab") && !strings.Contains(errMsg, "tabspend") {
-		return pResp, payRes, dErr
-	}
-	var clamp *uint64
-	if strings.Contains(errMsg, "credit tab not found") || strings.Contains(errMsg, "credit tab expired") || strings.Contains(errMsg, "insufficient remaining") {
-		zero := uint64(0)
-		clamp = &zero
-	}
-	_ = db.FinishBuyerCreditTabDraw(voucher.TabID, chosen.PriceSats, false, clamp)
-	if !strings.Contains(errMsg, "credit tab") && !strings.Contains(errMsg, "tabspend") {
-		return pResp, payRes, dErr
-	}
-	chosenJSON, _ := json.Marshal(chosen)
-	buyMeta := nwallet.ActionBuyKnowledge(chosen.OfferID, chosen.PriceSats)
-	fbPay, fbErr := e.buyerBroadcastOneOffBRC29Payment(rctx, dealID, chosen, chosenJSON, buyMeta.Description, now)
-	if fbErr != nil || fbPay.PreBroadcastErr != "" {
-		if fbErr != nil {
-			return nil, payRes, fbErr
-		}
-		return nil, payRes, errors.New(fbPay.PreBroadcastErr)
-	}
-	fbPay = e.finalizeBuyerPayResult(rctx, dealID, now, fbPay)
-	fbReq := PurchaseRequest{
-		OfferID:           chosen.OfferID,
-		WantID:            dealID,
-		BuyerPub:          br.PubHex(),
-		TxID:              fbPay.TxID,
-		PaymentBEEFHex:    fbPay.PayBEEFHex,
-		PaymentBEEFRaw:    fbPay.PayBEEFRaw,
-		OutputIndex:       fbPay.OutputIndex,
-		DerivationPrefix:  fbPay.DerivPrefix,
-		DerivationSuffix:  fbPay.DerivSuffix,
-		SenderIdentityKey: fbPay.SenderKey,
-	}
-	br.signPurchaseRequest(&fbReq)
-	fbResp, fbDelivErr := br.DeliverPurchaseAsync(rctx, chosen, dealID, fbReq)
-	return fbResp, fbPay, fbDelivErr
 }
 
 func mergeDealOrNew(db *store.DB, rec store.DealRecord) store.DealRecord {
@@ -1020,7 +889,6 @@ func (e *Engine) RetryPendingPurchaseDeliveries(ctx context.Context) int {
 			DerivSuffix:    p.DerivSuffix,
 			SenderKey:      p.SenderKey,
 			EscrowPayload:  ep,
-			TabSpend:       p.TabSpend,
 			DeferredNoSend: p.DeferredNoSend,
 		})
 		if dErr != nil {

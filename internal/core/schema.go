@@ -421,6 +421,9 @@ func verifySingleTransitionStep(i int, tr TransitionRecord, curQ []byte, curPhas
 		}
 		curPhase = toP
 		phaseTracked = true
+	} else {
+		// Legacy v1 transitions did not commit an AutomatonPhase; re-anchor phase tracking on the first v2 step.
+		phaseTracked = false
 	}
 	wantHash, err := ComputeTransitionHash(tr)
 	if err != nil {

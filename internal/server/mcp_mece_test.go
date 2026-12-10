@@ -474,4 +474,15 @@ func TestPlaygroundAndProxyClaimGranularWiring(t *testing.T) {
 	if hypRec.Code != http.StatusOK {
 		t.Fatalf("POST /v1/remember with string modality status=%d body=%s", hypRec.Code, hypRec.Body.String())
 	}
+
+	// applyPlaygroundGates MUST treat 0-conf broadcast anchors as locked (pass allowUnanchored=false), blocking only unanchored drafts.
+	allowDraftsFalse := false
+	kept, gRes := applyPlaygroundGates([]memory.RecalledFragment{
+		{Shard: "default", Seq: 1, AnchorState: "mined"},
+		{Shard: "default", Seq: 2, AnchorState: "broadcast"},
+		{Shard: "default", Seq: 3, AnchorState: "unanchored"},
+	}, playgroundGateOpts{allowUnanchored: &allowDraftsFalse})
+	if len(kept) != 2 || gRes.blockedUnanchored != 1 {
+		t.Fatalf("expected mined+broadcast to pass locked-only gate and 1 unanchored blocked, got kept=%d blocked=%d", len(kept), gRes.blockedUnanchored)
+	}
 }

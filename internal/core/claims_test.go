@@ -171,3 +171,49 @@ func TestRefinementEdgeClaimCBORBackwardCompat(t *testing.T) {
 		t.Fatalf("expected 3 preserved odd extension pairs for legacy reader, got %d", len(extra))
 	}
 }
+
+func TestVerifyTransitionChainLegacyV1ToV2Upgrade(t *testing.T) {
+	// Step 1: legacy v1 transition (no FromPhase/ToPhase)
+	q0 := Zero32Bytes()
+	in1 := DSHA256([]byte("legacy-1"))
+	c1 := DSHA256([]byte("commit-1"))
+	t1 := DSHA256([]byte("tree-1"))
+	p1 := DSHA256([]byte("pol-1"))
+	o1 := DSHA256([]byte("ont-1"))
+	q1, err := NextStepStateQ(q0, in1, c1, t1, p1, o1, 1700000001)
+	if err != nil {
+		t.Fatalf("NextStepStateQ v1: %v", err)
+	}
+	tr1 := TransitionRecord{
+		Version: 1, Shard: "default", Seq: 1, PrevStateQ: q0, InputDigest: in1,
+		CommitHash: c1, TreeHash: t1, PolicyHash: p1, OntologyHash: o1, NextStateQ: q1, Timestamp: 1700000001,
+	}
+	if tr1.Hash, err = ComputeTransitionHash(tr1); err != nil {
+		t.Fatalf("ComputeTransitionHash v1: %v", err)
+	}
+
+	// Step 2: new v2 transition appended onto the legacy shard with FromPhase="ingested" -> ToPhase="ingested"
+	in2 := DSHA256([]byte("new-v2"))
+	c2 := DSHA256([]byte("commit-2"))
+	t2 := DSHA256([]byte("tree-2"))
+	q2, err := NextStepStateQDeterministic(q1, in2, c2, t2, p1, o1)
+	if err != nil {
+		t.Fatalf("NextStepStateQDeterministic v2: %v", err)
+	}
+	tr2 := TransitionRecord{
+		Version: 2, Shard: "default", Seq: 2, PrevStateQ: q1, InputDigest: in2,
+		CommitHash: c2, TreeHash: t2, PolicyHash: p1, OntologyHash: o1, NextStateQ: q2,
+		Timestamp: 1700000002, FromPhase: string(AutomatonPhaseIngested), Symbol: string(AutomatonSymRemember), ToPhase: string(AutomatonPhaseIngested),
+	}
+	if tr2.Hash, err = ComputeTransitionHash(tr2); err != nil {
+		t.Fatalf("ComputeTransitionHash v2: %v", err)
+	}
+
+	gotQ, err := VerifyTransitionChain(nil, []TransitionRecord{tr1, tr2})
+	if err != nil {
+		t.Fatalf("VerifyTransitionChain v1->v2 failed: %v", err)
+	}
+	if !EqualBytes(gotQ, q2) {
+		t.Fatalf("VerifyTransitionChain returned wrong final state Q")
+	}
+}

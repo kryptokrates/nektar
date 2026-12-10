@@ -503,7 +503,8 @@ func applyPlaygroundGates(items []memory.RecalledFragment, gates playgroundGateO
 			gr.hiddenByClearance++
 			continue
 		}
-		if !allowDrafts && item.AnchorState != "mined" {
+		isAnchored := item.AnchorState == "mined" || item.AnchorState == "broadcast"
+		if !allowDrafts && !isAnchored {
 			gr.blockedUnanchored++
 			continue
 		}
@@ -540,7 +541,7 @@ func buildPlaygroundRecalledList(db *store.DB, top []memory.RecalledFragment, bo
 			Text:     h.Text,
 			Origin:   origin,
 			Purchase: purch,
-			Settled:  h.AnchorState == "mined",
+			Settled:  h.AnchorState == "mined" || h.AnchorState == "broadcast",
 			Branch:   branch,
 			Rev:      1,
 			Level:    h.Level,

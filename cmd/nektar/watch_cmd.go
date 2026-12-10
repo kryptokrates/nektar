@@ -88,9 +88,9 @@ func cmdWatch(args []string) error {
 		return mdErr
 	}
 
-	stats, err := rt.mem.WatchWorkspace(ctx, abs)
-	if err != nil {
-		return err
+	stats, wErr := rt.mem.WatchWorkspace(ctx, abs)
+	if wErr != nil && mdRep.ScannedFiles == 0 {
+		return wErr
 	}
 	if *jsonOut && !*follow {
 		return printJSON(map[string]any{
@@ -98,8 +98,10 @@ func cmdWatch(args []string) error {
 			"mdSync":    mdRep,
 		})
 	}
-	fmt.Printf("Indexed & watching %s -> private memory %s (%d files, %d symbols, %d commits, %d secrets blocked, %dms)\n",
-		stats.RootPath, stats.Shard, stats.FilesIndexed, stats.SymbolsIndexed, stats.CommitsIndexed, stats.SecretsBlocked, stats.ElapsedMs)
+	if stats != nil {
+		fmt.Printf("Indexed & watching %s -> private memory %s (%d files, %d symbols, %d commits, %d secrets blocked, %dms)\n",
+			stats.RootPath, stats.Shard, stats.FilesIndexed, stats.SymbolsIndexed, stats.CommitsIndexed, stats.SecretsBlocked, stats.ElapsedMs)
+	}
 	if mdRep.ScannedFiles > 0 {
 		fmt.Printf("  .md plan sync -> memory %q: files=%d updated_sections=%d unchanged=%d siphoned_only_me=%d\n",
 			mdRep.Repo, mdRep.ScannedFiles, mdRep.UpdatedSections, mdRep.SkippedSections, mdRep.SiphonedOnlyMe)
@@ -170,25 +172,28 @@ func cmdUnseal(args []string) error {
 	fs := flag.NewFlagSet("unseal", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "data directory override")
 	netName := fs.String("network", "", "network override")
+	journalPath := fs.String("journal", "", "optional vault-journal.nktvault path for zero-SQLite bare-metal recovery")
 	jsonOut := fs.Bool("json", false, "output JSON")
 	posArgs, err := parseMemoryArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(posArgs) == 0 || strings.TrimSpace(posArgs[0]) == "" {
-		return errors.New("usage: nektar mem unseal <file.md> [-data-dir <dir>]")
+		return errors.New("usage: nektar mem unseal <file.md> [-journal <vault-journal.nktvault>] [-data-dir <dir>]")
 	}
 	target := strings.TrimSpace(posArgs[0])
 	absTarget, err := filepath.Abs(target)
 	if err != nil {
 		return err
 	}
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, cErr := callLiveAPI(info, http.MethodPost, "/v1/memories/unseal", map[string]any{"path": absTarget})
-		if cErr != nil {
-			return cErr
+	if strings.TrimSpace(*journalPath) == "" {
+		if info, ok := detectDaemon(*dataDir, *netName); ok {
+			out, cErr := callLiveAPI(info, http.MethodPost, "/v1/memories/unseal", map[string]any{"path": absTarget})
+			if cErr != nil {
+				return cErr
+			}
+			return printJSON(out)
 		}
-		return printJSON(out)
 	}
 	dir := resolveMemoryDataDir(*dataDir, *netName)
 	ctx := context.Background()
@@ -198,8 +203,13 @@ func cmdUnseal(args []string) error {
 	}
 	defer rt.closeFn()
 
-	opPrincipal := policy.Principal{Type: "Agent", ID: "owner", Level: 100}
-	count, err := mdsync.UnsealFile(ctx, rt.mem, absTarget, opPrincipal)
+	var count int
+	if jPath := strings.TrimSpace(*journalPath); jPath != "" {
+		count, err = mdsync.UnsealFileFromVaultJournal(ctx, rt.mem.Chain().WalletInterface(), jPath, absTarget)
+	} else {
+		opPrincipal := policy.Principal{Type: "Agent", ID: "owner", Level: 100}
+		count, err = mdsync.UnsealFile(ctx, rt.mem, absTarget, opPrincipal)
+	}
 	if err != nil {
 		return err
 	}

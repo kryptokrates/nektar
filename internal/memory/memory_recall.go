@@ -309,6 +309,11 @@ type recallBatchKey struct {
 	n     int64
 }
 
+type verifiedRecallBatch struct {
+	vr     *contracts.VerifyResult
+	leaves []string // hex leaves whose BuildTree root was proven equal to the SPV-verified anchor R_n
+}
+
 type recallBuildState struct {
 	nmuMap               map[int64]store.FragmentNMUMeta
 	anchorSettled        map[int64]bool
@@ -316,6 +321,7 @@ type recallBuildState struct {
 	allowUnanchoredDraft bool
 	includeSuperseded    bool
 	spvMemos             map[recallBatchKey]*contracts.AnchorBatchMemo
+	verifiedBatches      map[recallBatchKey]*verifiedRecallBatch
 }
 
 func (s *Service) buildRecalledFragment(ctx context.Context, r store.FragmentRecord, text string, st *recallBuildState) RecalledFragment {
@@ -483,6 +489,7 @@ func (s *Service) Recall(ctx context.Context, in RecallInput) ([]RecalledFragmen
 		allowUnanchoredDraft: in.AllowUnanchoredDraft,
 		includeSuperseded:    in.IncludeSuperseded,
 		spvMemos:             make(map[recallBatchKey]*contracts.AnchorBatchMemo),
+		verifiedBatches:      make(map[recallBatchKey]*verifiedRecallBatch),
 	}
 	openOpts := openPlaintextOpts{
 		principal:       principal,
@@ -644,32 +651,62 @@ func (s *Service) verifyRecallRecordSPV(ctx context.Context, r store.FragmentRec
 	if r.BatchN < 0 {
 		return nil, false
 	}
+	bk := recallBatchKey{shard: r.Shard, n: r.BatchN}
+	// Fast O(1) Merkle-batch verification: once this Recall call has fully SPV-verified batch bk
+	// (anchor script + UTXO lineage + BUMP + header) AND verified that BuildTree(vb.leaves).Root == R_n,
+	// any subsequent leaf matching vb.leaves[r.LeafIndex] is cryptographically proven before decryption.
+	if st != nil && st.verifiedBatches != nil {
+		if vb, ok := st.verifiedBatches[bk]; ok && vb != nil {
+			if r.LeafIndex >= 0 && r.LeafIndex < len(vb.leaves) && strings.EqualFold(vb.leaves[r.LeafIndex], strings.TrimSpace(r.Leaf)) {
+				return vb.vr, true
+			}
+			return nil, false
+		}
+	}
 	spvCtx := ctx
 	var cancel context.CancelFunc
 	if st.allowUnanchoredDraft {
 		spvCtx, cancel = context.WithTimeout(ctx, 600*time.Millisecond)
 		defer cancel()
 	}
-	bk := recallBatchKey{shard: r.Shard, n: r.BatchN}
-	_, vr, nextMemo, pErr := s.proveWithMemo(spvCtx, r.Shard, r.Seq, policy.Principal{Type: "Agent", ID: "owner", Level: 100}, st.spvMemos[bk])
+	bundle, vr, nextMemo, pErr := s.proveWithMemo(spvCtx, r.Shard, r.Seq, policy.Principal{Type: "Agent", ID: "owner", Level: 100}, st.spvMemos[bk])
 	if nextMemo != nil {
 		st.spvMemos[bk] = nextMemo
 	}
 	if pErr != nil || vr == nil {
 		return nil, false
 	}
-	if vr.OK {
-		return vr, true
+	accepted := vr.OK || (st.allowUnanchoredDraft && (vr.Reason == "Unsettled" || vr.Reason == "InsufficientDepth" || (vr.Reason == "TrackerUnavailable" && vr.AncestryVerified)))
+	if !accepted {
+		return nil, false
 	}
-	// When 0-conf/draft inspection is enabled, broadcast-but-unmined batches (Reason=="Unsettled"),
-	// mined batches below full settleDepth (Reason=="InsufficientDepth"), AND airplane-mode local
-	// batches whose Merkle leaf->R_n, NektarAnchor script, R'/Q_n/MMR, and UTXO Script VM lineage
-	// passed while remote header witnesses are unreachable (Reason=="TrackerUnavailable" && AncestryVerified)
-	// remain immediately recallable! Any ChainInconsistent/LeafPathMismatch/BadBundle/BEEFInvalid still fails closed.
-	if st.allowUnanchoredDraft && (vr.Reason == "Unsettled" || vr.Reason == "InsufficientDepth" || (vr.Reason == "TrackerUnavailable" && vr.AncestryVerified)) {
-		return vr, true
+	if st != nil && st.verifiedBatches != nil && bundle != nil && bundle.Anchor.R != "" {
+		s.cacheVerifiedRecallBatch(st, bk, bundle.Anchor.R, vr)
 	}
-	return nil, false
+	return vr, true
+}
+
+func (s *Service) cacheVerifiedRecallBatch(st *recallBuildState, bk recallBatchKey, wantRootHex string, vr *contracts.VerifyResult) {
+	leafHashes, err := s.db.ListBatchLeafHashes(bk.shard, bk.n)
+	if err != nil || len(leafHashes) == 0 {
+		return
+	}
+	leavesBytes := make([][]byte, 0, len(leafHashes))
+	for _, lh := range leafHashes {
+		lb, dErr := hex.DecodeString(lh)
+		if dErr != nil {
+			return
+		}
+		leavesBytes = append(leavesBytes, lb)
+	}
+	tree, err := core.BuildTree(leavesBytes)
+	if err != nil || !strings.EqualFold(core.ToHex(tree.Root), wantRootHex) {
+		return
+	}
+	st.verifiedBatches[bk] = &verifiedRecallBatch{
+		vr:     vr,
+		leaves: leafHashes,
+	}
 }
 
 type recallQueryCtx struct {

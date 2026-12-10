@@ -174,7 +174,13 @@ func (e *Engine) reconcileRemoteMemoryEdits(
 	if e.mem == nil || e.mem.DB() == nil || state == nil || len(state.Sections) == 0 || len(plan.Sections) == 0 {
 		return normSrc, false, nil
 	}
-	frags, err := e.mem.DB().ListFragments(e.repo)
+	var minPrevSeq int64
+	for _, sec := range state.Sections {
+		if sec.Seq > 0 && (minPrevSeq == 0 || sec.Seq < minPrevSeq) {
+			minPrevSeq = sec.Seq
+		}
+	}
+	frags, err := e.mem.DB().ListFragmentsByPathPrefixSince(e.repo, plan.RelPath+"#", minPrevSeq)
 	if err != nil || len(frags) == 0 {
 		return normSrc, false, nil
 	}

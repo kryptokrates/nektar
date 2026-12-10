@@ -17,6 +17,7 @@ import (
 
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/gofrs/flock"
+	"github.com/natefinch/atomic"
 
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
@@ -204,4 +205,78 @@ func ReadVaultJournal(ctx context.Context, w sdkwallet.Interface, journalPath st
 		entries = append(entries, entry)
 	}
 	return entries, nil
+}
+
+// UnsealFileFromVaultJournal restores `[!LOCKED]` stubs in targetPath back to `> [!ONLY-ME]` blocks
+// using ONLY an operator's BRC-100 wallet and `vault-journal.nktvault` (zero SQLite database required).
+func UnsealFileFromVaultJournal(ctx context.Context, w sdkwallet.Interface, journalPath, targetPath string) (int, error) {
+	entries, err := ReadVaultJournal(ctx, w, journalPath)
+	if err != nil {
+		return 0, err
+	}
+	absPath, err := filepath.Abs(strings.TrimSpace(targetPath))
+	if err != nil {
+		return 0, err
+	}
+	lockPath := absPath + ".nektar.lock"
+	fl := flock.New(lockPath)
+	locked, lErr := fl.TryLockContext(ctx, 25*time.Millisecond)
+	if lErr != nil || !locked {
+		return 0, fmt.Errorf("mdsync: lock %s for journal unseal: %w", absPath, lErr)
+	}
+	defer func() {
+		_ = fl.Unlock()
+		_ = os.Remove(lockPath)
+	}()
+
+	rawBytes, err := os.ReadFile(absPath) //nolint:gosec // explicit operator bare-metal recovery path
+	if err != nil {
+		return 0, err
+	}
+	plan := ParseMarkdownPlan(filepath.Base(absPath), rawBytes)
+	if len(plan.LockedStubs) == 0 {
+		return 0, nil
+	}
+
+	reps := make([]StubReplacement, 0, len(plan.LockedStubs))
+	for _, stub := range plan.LockedStubs {
+		matched, ok := matchVaultJournalStub(entries, stub)
+		if !ok {
+			return 0, fmt.Errorf("mdsync: no matching entry in %s for %s#%d (eh:%s)", journalPath, stub.Memory, stub.Seq, stub.EHPrefix)
+		}
+		reps = append(reps, StubReplacement{
+			StartByte:   stub.StartByte,
+			EndByte:     stub.EndByte,
+			Replacement: FormatUnsealedOnlyMeBlock(matched.Plaintext),
+		})
+	}
+	restored := ApplyStubReplacements(rawBytes, reps)
+	if err := atomic.WriteFile(absPath, bytes.NewReader(restored)); err != nil {
+		return 0, err
+	}
+	return len(reps), nil
+}
+
+func matchVaultJournalStub(entries []VaultJournalEntry, stub LockedStub) (VaultJournalEntry, bool) {
+	wantEH := strings.ToLower(strings.TrimSpace(stub.EHPrefix))
+	// 1. Exact (memory, seq) match with optional ciphertext EH prefix verification.
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Memory != stub.Memory || e.Seq != stub.Seq {
+			continue
+		}
+		if wantEH != "" && e.CiphertextEH != "" && !strings.HasPrefix(strings.ToLower(e.CiphertextEH), wantEH) {
+			continue
+		}
+		return e, true
+	}
+	// 2. Fallback: match by unique ciphertext EH prefix if seq numbers shifted after replay.
+	if wantEH != "" {
+		for i := len(entries) - 1; i >= 0; i-- {
+			if strings.HasPrefix(strings.ToLower(entries[i].CiphertextEH), wantEH) {
+				return entries[i], true
+			}
+		}
+	}
+	return VaultJournalEntry{}, false
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/lightwebinc/bbox/boxrec"
 )
 
@@ -17,15 +18,16 @@ const (
 )
 
 type persistedBboxOutboxItem struct {
-	ID           string   `json:"id"`
-	Hosts        []string `json:"hosts"`
-	Office       string   `json:"office"`
-	Box          string   `json:"box"`
-	RecipientPub string   `json:"recipientPub"`
-	EnvelopeB64  string   `json:"envelopeB64"`
-	ExpiresUnix  uint64   `json:"expiresUnix"`
-	CreatedAt    int64    `json:"createdAt"`
-	Attempts     int      `json:"attempts"`
+	ID               string   `json:"id"`
+	Hosts            []string `json:"hosts"`
+	Office           string   `json:"office"`
+	Box              string   `json:"box"`
+	RecipientPub     string   `json:"recipientPub"`
+	EnvelopeB64      string   `json:"envelopeB64"`
+	ExpiresUnix      uint64   `json:"expiresUnix"`
+	UseWalletPostage bool     `json:"useWalletPostage,omitempty"`
+	CreatedAt        int64    `json:"createdAt"`
+	Attempts         int      `json:"attempts"`
 }
 
 // PreflightNATDelivery verifies that a NAT buyer/caller has at least one reachable Hub host
@@ -109,6 +111,16 @@ func (b *Broker) WarmPostageTrees(ctx context.Context) {
 }
 
 func (b *Broker) enqueueBboxOutbox(hosts []string, office, box, recipientPub string, envCBOR []byte, expiresUnix uint64) {
+	b.enqueueBboxOutboxWithPostage(hosts, office, box, recipientPub, envCBOR, expiresUnix, false)
+}
+
+func (b *Broker) enqueueBboxOutboxWithPostage(
+	hosts []string,
+	office, box, recipientPub string,
+	envCBOR []byte,
+	expiresUnix uint64,
+	useWalletPostage bool,
+) {
 	if b == nil || b.mem == nil || b.mem.DB() == nil || len(envCBOR) == 0 {
 		return
 	}
@@ -129,14 +141,15 @@ func (b *Broker) enqueueBboxOutbox(hosts []string, office, box, recipientPub str
 		return
 	}
 	kept = append(kept, persistedBboxOutboxItem{
-		ID:           "bo-" + itemID,
-		Hosts:        append([]string(nil), hosts...),
-		Office:       office,
-		Box:          box,
-		RecipientPub: strings.ToLower(strings.TrimSpace(recipientPub)),
-		EnvelopeB64:  base64.StdEncoding.EncodeToString(envCBOR),
-		ExpiresUnix:  expiresUnix,
-		CreatedAt:    now,
+		ID:               "bo-" + itemID,
+		Hosts:            append([]string(nil), hosts...),
+		Office:           office,
+		Box:              box,
+		RecipientPub:     strings.ToLower(strings.TrimSpace(recipientPub)),
+		EnvelopeB64:      base64.StdEncoding.EncodeToString(envCBOR),
+		ExpiresUnix:      expiresUnix,
+		UseWalletPostage: useWalletPostage,
+		CreatedAt:        now,
 	})
 	if len(kept) > maxBboxOutboxItems {
 		kept = kept[len(kept)-maxBboxOutboxItems:]
@@ -159,14 +172,12 @@ func (b *Broker) DrainBboxOutbox(ctx context.Context) int {
 	if len(items) == 0 {
 		return 0
 	}
+	isLiveNet := false
 	if b.mem.Chain() != nil {
-		if netName := b.mem.Chain().Network(); netName == "main" || netName == "testnet" {
-			if !b.ensureBboxPostage().HasProvenSlot(ctx) {
-				return 0
-			}
-		}
+		netName := b.mem.Chain().Network()
+		isLiveNet = netName == "main" || netName == "testnet"
 	}
-	protoWallet, _ := b.engine.signer.ProtoWallet()
+	var protoWallet, nodeWallet = b.resolveOutboxMintWallets()
 	now := time.Now().Unix()
 	delivered := 0
 	var remaining []persistedBboxOutboxItem
@@ -182,15 +193,37 @@ func (b *Broker) DrainBboxOutbox(ctx context.Context) int {
 		if dErr != nil || len(envCBOR) == 0 {
 			continue
 		}
+		if isLiveNet {
+			if it.UseWalletPostage {
+				if wp := b.ensureWalletBboxPostage(); wp == nil || !wp.HasProvenSlot(ctx) {
+					remaining = append(remaining, it)
+					continue
+				}
+			} else if !b.ensureBboxPostage().HasProvenSlot(ctx) {
+				remaining = append(remaining, it)
+				continue
+			}
+		}
 		hosts := it.Hosts
 		if len(hosts) == 0 {
 			hosts = b.disc.ActiveHosts()
 		}
 		sent := false
 		outboxStart := time.Now()
-		if protoWallet != nil {
+		mintW := protoWallet
+		if it.UseWalletPostage && nodeWallet != nil {
+			mintW = nodeWallet
+		}
+		if mintW != nil {
 			if topic, tErr := boxrec.Topic(it.Office); tErr == nil {
-				if beef, mErr := b.mintBboxCarrierBEEF(ctx, protoWallet, envCBOR); mErr == nil {
+				var beef []byte
+				var mErr error
+				if it.UseWalletPostage {
+					beef, mErr = b.mintWalletBboxCarrierBEEF(ctx, mintW, envCBOR)
+				} else {
+					beef, mErr = b.mintBboxCarrierBEEF(ctx, mintW, envCBOR)
+				}
+				if mErr == nil {
 					if n, sErr := b.disc.SubmitTopicBEEF(ctx, "bbox:"+it.Box, hosts, beef, []string{topic}); sErr == nil && n > 0 {
 						b.Telemetry().ObserveBBoxRelay(time.Since(outboxStart), "ok")
 						sent = true
@@ -212,4 +245,17 @@ func (b *Broker) DrainBboxOutbox(ctx context.Context) int {
 	}
 	b.mu.Unlock()
 	return delivered
+}
+
+func (b *Broker) resolveOutboxMintWallets() (protoWallet, nodeWallet sdkwallet.Interface) {
+	if b == nil {
+		return nil, nil
+	}
+	if b.engine != nil && b.engine.signer != nil {
+		protoWallet, _ = b.engine.signer.ProtoWallet()
+	}
+	if b.mem != nil && b.mem.Chain() != nil {
+		nodeWallet = b.mem.Chain().WalletInterface()
+	}
+	return protoWallet, nodeWallet
 }

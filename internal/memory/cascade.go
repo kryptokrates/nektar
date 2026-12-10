@@ -860,6 +860,7 @@ func (s *Service) cascadeSingleDependent(ctx context.Context, req cascadeDepende
 	if !s.verifyCascadedCandidate(ctx, depText, req.newPremiseText, nextText, delta, otherPremTexts) {
 		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "candidate update rejected by NLI / entity-preservation gate", oldPremiseRoot)
 	}
+	nextText = rewriteCascadedWikiLinkCoords(nextText, depRec.Shard, req.oldPremRec.Shard, req.oldPremRec.Seq, req.newPremise.Shard, req.newPremise.Seq)
 
 	prevRev := s.countSupersessionDepth(depRec)
 	commitMsg := fmt.Sprintf("Auto-cascade from %s#%d (%s -> %s)", req.newPremise.Shard, req.newPremise.Seq, delta.OldEntity, delta.NewEntity)
@@ -1004,4 +1005,34 @@ func truncateCascadeSummary(s string) string {
 		return clean[:180] + "…"
 	}
 	return clean
+}
+
+func rewriteCascadedWikiLinkCoords(text, depShard, oldShard string, oldSeq int64, newShard string, newSeq int64) string {
+	if oldSeq <= 0 || newSeq <= 0 || !strings.Contains(text, "[[") {
+		return text
+	}
+	return reInlineWikiCoord.ReplaceAllStringFunc(text, func(tok string) string {
+		m := reInlineWikiCoord.FindStringSubmatch(tok)
+		if len(m) < 3 {
+			return tok
+		}
+		tShard := strings.TrimSpace(m[1])
+		effShard := tShard
+		if effShard == "" {
+			effShard = depShard
+		}
+		tSeq, err := strconv.ParseInt(m[2], 10, 64)
+		if err != nil || tSeq != oldSeq || !strings.EqualFold(effShard, oldShard) {
+			return tok
+		}
+		prefix := newShard
+		if tShard == "" && strings.EqualFold(newShard, depShard) {
+			prefix = ""
+		}
+		rest := ""
+		if bar := strings.IndexByte(tok, '|'); bar > 0 && strings.HasSuffix(tok, "]]") {
+			rest = tok[bar : len(tok)-2]
+		}
+		return fmt.Sprintf("[[%s#%d%s]]", prefix, newSeq, rest)
+	})
 }

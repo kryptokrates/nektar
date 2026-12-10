@@ -279,8 +279,11 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 		bboxWakeCh:            make(chan struct{}, 1),
 		tel:                   telemetry.NewCollector(netName),
 	}
-	if mem != nil && mem.DB() != nil {
-		mem.DB().SetReputationReadHook(b.flushDirtyReputation)
+	if mem != nil {
+		mem.SetCascadeNetworkDispatchers(b.DispatchCascadeNotice, b.SendCascadeSubscription)
+		if mem.DB() != nil {
+			mem.DB().SetReputationReadHook(b.flushDirtyReputation)
+		}
 	}
 	if engine != nil {
 		engine.SetBroker(b)

@@ -17,6 +17,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -558,6 +559,7 @@ func (b *Broker) finalizeImmediatePurchase(ctx context.Context, in purchaseFinal
 	if err := b.persistSellerSettledStandard(ctx, in, revealKeyHex, sellerReceipt, sellerReceiptJSON); err != nil {
 		return nil, err
 	}
+	b.registerBuyerCascadeSubscriber(sale.Shard, req.BuyerPub, req.SenderIdentityKey, sale.OfferID)
 	// If this was a 0-sat cold-start seller's first earned sale, immediately auto-anchor the shard
 	// and warm nk\x02 + bb\x02 postage trees using the freshly internalized BRC-29 sats!
 	needAnchor := freshPB == nil && sale.Shard != ""
@@ -750,5 +752,23 @@ func (b *Broker) attachEscrowPayeeProof(ctx context.Context, sellerSignPub, escr
 				dr.PayeeSig = hex.EncodeToString(sig)
 			}
 		}
+	}
+}
+
+func (b *Broker) registerBuyerCascadeSubscriber(shard, buyerPub, senderIdentityKey, offerID string) {
+	if b == nil || b.mem == nil || strings.TrimSpace(shard) == "" {
+		return
+	}
+	for _, cand := range []string{senderIdentityKey, buyerPub} {
+		pub := strings.ToLower(strings.TrimSpace(cand))
+		if pub == "" {
+			continue
+		}
+		_, _ = b.mem.RegisterCascadeSubscriber(memory.CascadeSubscriber{
+			Shard:         shard,
+			RecipientPub:  pub,
+			AllowTextSync: true,
+			Source:        "deal:" + offerID,
+		})
 	}
 }

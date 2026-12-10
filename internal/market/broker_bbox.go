@@ -334,7 +334,7 @@ func (b *Broker) deliverSealedBboxEnvelope(ctx context.Context, d sealedBboxDeli
 	}
 	fallbackOrQueue := func(cause error) error {
 		observe("failed")
-		b.enqueueBboxOutbox(d.Hosts, d.Office, d.Box, d.RecipientPub, d.EnvelopeCBOR, d.ExpiresUnix)
+		b.enqueueBboxOutboxWithPostage(d.Hosts, d.Office, d.Box, d.RecipientPub, d.EnvelopeCBOR, d.ExpiresUnix, d.UseWalletPostage)
 		return cause
 	}
 

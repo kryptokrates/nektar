@@ -616,7 +616,11 @@ func (b *Broker) publishWalletBboxReceiptAsync(hubURL, office, envTxID string, c
 	b.spawnTracked(10*time.Second, func(rCtx context.Context) {
 		w := b.mem.Chain().WalletInterface()
 		idPub := b.mem.Chain().IdentityPubHex()
-		fundTx, vout, sErr := b.ensureWalletBboxPostage().SpendSlot(rCtx, w)
+		postage := b.ensureWalletBboxPostage()
+		if cur, _, _ := postage.Snapshot(); cur == nil {
+			_ = postage.WarmStock(rCtx, w)
+		}
+		fundTx, vout, sErr := postage.SpendSlot(rCtx, w)
 		if sErr != nil {
 			return
 		}

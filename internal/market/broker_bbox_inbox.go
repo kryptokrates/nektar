@@ -484,9 +484,43 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 		b.publishWalletBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
 		return nil
 	}
-	// Interactive deal & box envelopes allow up to 2h queue/block-confirmation skew; offline-seller
-	// `skill_remit` / `wallet_remit` remittances remain valid up to their signed 7-day env.Expires horizon!
-	if int64(env.Created) > now+300 || (normBox != "skill_remit" && normBox != "wallet_remit" && int64(env.Created) < now-7200) {
+	// Interactive deal & box envelopes allow up to 2h queue/block-confirmation skew; offline-recipient
+	// remittances (`skill_remit`, `wallet_remit`) and AORG cascade envelopes (`cascade`, `cascade_sub`)
+	// remain valid up to their signed multi-day env.Expires horizon!
+	isLongHorizonBox := normBox == "skill_remit" || normBox == "wallet_remit" ||
+		normBox == bstack.BboxCascadeBox || normBox == bstack.BboxCascadeSubBox
+	if int64(env.Created) > now+300 || (!isLongHorizonBox && int64(env.Created) < now-7200) {
+		return nil
+	}
+
+	if normBox == bstack.BboxCascadeBox {
+		useWalletRcpt, err := b.handleBboxCascadeItem(ctx, hubURL, normOffice, it)
+		if err != nil {
+			return err
+		}
+		b.markSeenBboxTx(it.Txid, now)
+		if !strings.HasPrefix(it.Txid, "br-") {
+			if useWalletRcpt {
+				b.publishWalletBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+			} else {
+				b.publishBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+			}
+		}
+		return nil
+	}
+	if normBox == bstack.BboxCascadeSubBox {
+		useWalletRcpt, err := b.handleBboxCascadeSubItem(ctx, hubURL, it)
+		if err != nil {
+			return err
+		}
+		b.markSeenBboxTx(it.Txid, now)
+		if !strings.HasPrefix(it.Txid, "br-") {
+			if useWalletRcpt {
+				b.publishWalletBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+			} else {
+				b.publishBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+			}
+		}
 		return nil
 	}
 

@@ -852,3 +852,50 @@ func (a *App) handleAckCascadeInbox(w http.ResponseWriter, r *http.Request) {
 		"acked":       count,
 	})
 }
+
+func (a *App) handleListCascadeSubscribers(w http.ResponseWriter, r *http.Request) {
+	repo := strings.TrimSpace(r.PathValue("repo"))
+	subs := a.mem.ListCascadeSubscribers(repo)
+	if subs == nil {
+		subs = []memory.CascadeSubscriber{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"memory":      repo,
+		"subscribers": subs,
+	})
+}
+
+func (a *App) handleRegisterCascadeSubscriber(w http.ResponseWriter, r *http.Request) {
+	repo := strings.TrimSpace(r.PathValue("repo"))
+	var body struct {
+		RecipientPub  string   `json:"recipientPub"`
+		BboxOffice    string   `json:"bboxOffice,omitempty"`
+		RelayHosts    []string `json:"relayHosts,omitempty"`
+		AllowTextSync *bool    `json:"allowTextSync,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	allowSync := true
+	if body.AllowTextSync != nil {
+		allowSync = *body.AllowTextSync
+	}
+	saved, err := a.mem.RegisterCascadeSubscriber(memory.CascadeSubscriber{
+		Shard:         repo,
+		RecipientPub:  body.RecipientPub,
+		BboxOffice:    body.BboxOffice,
+		RelayHosts:    body.RelayHosts,
+		AllowTextSync: allowSync,
+		Source:        "operator",
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"subscriber": saved,
+	})
+}

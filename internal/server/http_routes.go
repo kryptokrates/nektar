@@ -554,6 +554,8 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/memory-fragment", a.withAuth(http.HandlerFunc(a.handleDashboardFragment)))
 	mux.Handle("GET /v1/memory-backlinks", a.withAuth(http.HandlerFunc(a.handleDashboardBacklinks)))
 	mux.Handle("POST /v1/inbox/cascade/ack", a.withAuth(http.HandlerFunc(a.handleAckCascadeInbox)))
+	mux.Handle("GET /v1/memories/{repo}/cascade/subscribers", a.withOperatorAuth(http.HandlerFunc(a.handleListCascadeSubscribers)))
+	mux.Handle("POST /v1/memories/{repo}/cascade/subscribers", a.withOperatorAuth(http.HandlerFunc(a.handleRegisterCascadeSubscriber)))
 	mux.Handle("GET /events", a.withAuth(http.HandlerFunc(a.handleDashboardSSE)))
 
 	serveUI := func(w http.ResponseWriter, r *http.Request) {

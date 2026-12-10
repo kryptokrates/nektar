@@ -335,9 +335,26 @@ func TestRemoteCascadeAuthorityPinAndThreeAgentSupplyChain(t *testing.T) {
 	if err != nil || len(charlieEvents) != 1 || charlieEvents[0].Status != "updated" {
 		t.Fatalf("charlie ApplyRemoteCascadeNotice: events=%+v err=%v", charlieEvents, err)
 	}
-	recalls, err := charlie.Recall(ctx, RecallInput{Shard: "gym-plan", Query: "Monday gym split", Principal: ownerPrincipal()})
-	if err != nil || len(recalls) == 0 || !strings.Contains(strings.ToLower(recalls[0].Text), "benchpress") || strings.Contains(strings.ToLower(recalls[0].Text), "pushups") {
-		t.Fatalf("expected Charlie's active gym-plan note to say benchpress (not pushups), got %+v (err=%v)", recalls, err)
+	if charlieEvents[0].DerivedShard != "gym-plan" || charlieEvents[0].NewDerivedSeq <= c1.Seq {
+		t.Fatalf("expected Charlie's gym-plan note to cascade to new seq, got %+v", charlieEvents[0])
+	}
+	c2Rec, err := charlie.DB().GetFragment("gym-plan", charlieEvents[0].NewDerivedSeq)
+	if err != nil {
+		t.Fatalf("GetFragment Charlie C2: %v", err)
+	}
+	c2Plain, ok := charlie.OpenLocalFragmentPreview(ctx, c2Rec)
+	if !ok || !strings.Contains(strings.ToLower(c2Plain), "benchpress") || strings.Contains(strings.ToLower(c2Plain), "pushups") || !strings.Contains(c2Plain, "[[bob-coaching#2]]") {
+		t.Fatalf("expected Charlie's cascaded gym-plan note to say benchpress with updated [[bob-coaching#2]] link, got %q (ok=%v)", c2Plain, ok)
+	}
+	recalls, err := charlie.Recall(ctx, RecallInput{
+		Shard:                "gym-plan",
+		Query:                "Monday gym split",
+		Principal:            ownerPrincipal(),
+		CallerPub:            charliePub,
+		AllowUnanchoredDraft: true,
+	})
+	if err != nil || len(recalls) != 1 || !strings.Contains(strings.ToLower(recalls[0].Text), "benchpress") {
+		t.Fatalf("expected Charlie Recall on gym-plan to return 1 active updated benchpress note, got %+v (err=%v)", recalls, err)
 	}
 	charlieInbox, err := charlie.ListCascadeInbox(ctx)
 	if err != nil || len(charlieInbox) != 1 || charlieInbox[0].Status != "updated" {

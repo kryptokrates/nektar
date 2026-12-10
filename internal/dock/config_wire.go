@@ -289,7 +289,7 @@ func wireContinueYaml(cfgPath, legacyJSONPath, exePath string, enableMarket, dry
 			Command string   `yaml:"command"`
 			Args    []string `yaml:"args"`
 		}{
-			{Name: "nektar", Command: exePath, Args: mcpCommandArgs(enableMarket)},
+			{Name: "nektar", Command: exePath, Args: mcpCommandArgsForClient(enableMarket, "continue")},
 		},
 	}
 	var buf bytes.Buffer
@@ -367,7 +367,7 @@ func buildCodexTomlContent(cleaned, exePath string, enableMarket, disableHooks, 
 		return cleaned, ""
 	}
 	quotedExe := strconv.Quote(exePath)
-	argsLit := formatStringArrayLiteral(mcpCommandArgs(enableMarket))
+	argsLit := formatStringArrayLiteral(mcpCommandArgsForClient(enableMarket, "codex"))
 	mcpBlock := fmt.Sprintf("# BEGIN NEKTAR MCP\n[mcp_servers.nektar]\ncommand = %s\nargs = %s\n# END NEKTAR MCP\n", quotedExe, argsLit)
 	notifyPrefix := ""
 	notifyNote := ""
@@ -422,7 +422,7 @@ func wireGooseYaml(cfgPath, exePath string, enableMarket, dry, uninstall bool) (
 			"description", yamlStrNode("Provable encrypted agent memory anchored on BSV"),
 			"type", yamlStrNode("stdio"),
 			"cmd", yamlQuotedStrNode(exePath),
-			"args", yamlStrSeqNode(mcpCommandArgs(enableMarket), true),
+			"args", yamlStrSeqNode(mcpCommandArgsForClient(enableMarket, "goose"), true),
 			"envs", emptyEnvs,
 			"timeout", yamlIntNode(300),
 			"enabled", yamlBoolNode(true),

@@ -16,6 +16,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/dock"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -380,6 +381,33 @@ func detectHookClient(explicit string, stdinBytes []byte) string {
 	return "claude"
 }
 
+func resolveHookBearerToken(info *server.DaemonInfo, client string) string {
+	if info == nil {
+		return ""
+	}
+	if dockTok := strings.TrimSpace(info.DockToken); dockTok != "" {
+		if cid := core.NormalizeDockClientID(client); cid != "" {
+			return core.DeriveClientDockToken(dockTok, cid)
+		}
+		return dockTok
+	}
+	return strings.TrimSpace(info.AuthToken)
+}
+
+func offlineHookPrincipal(mem *memory.Service, client string) *policy.Principal {
+	cid := core.NormalizeDockClientID(client)
+	clearance := server.ResolveDockedClientClearanceFromDB(mem, cid)
+	id := "docked-app"
+	if cid != "" {
+		id = "dock:" + cid
+	}
+	return &policy.Principal{
+		Type:  "Agent",
+		ID:    id,
+		Level: int64(clearance),
+	}
+}
+
 func callLiveHookTool(info *server.DaemonInfo, client, tool string, payload map[string]any, timeout time.Duration) (any, error) {
 	if info == nil || strings.TrimSpace(info.URL) == "" {
 		return nil, fmt.Errorf("no live daemon")
@@ -395,7 +423,7 @@ func callLiveHookTool(info *server.DaemonInfo, client, tool string, payload map[
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if tok := strings.TrimSpace(info.AuthToken); tok != "" {
+	if tok := resolveHookBearerToken(info, client); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	if client != "" && client != "auto" {
@@ -450,7 +478,11 @@ func cmdHookSessionStart(dataDir, client string, verbose bool) error {
 	}
 	defer rt.closeFn()
 	_, _ = rt.mem.EnsureWelcome(ctx)
-	shards, items, _ := rt.mem.RecallAllShards(ctx, memory.RecallInput{Limit: 8, AllowUnanchoredDraft: true})
+	shards, items, _ := rt.mem.RecallAllShards(ctx, memory.RecallInput{
+		Limit:                8,
+		AllowUnanchoredDraft: true,
+		Principal:            offlineHookPrincipal(rt.mem, client),
+	})
 	if txt := formatHookMemoryBullets("nektar session-start memory", map[string]any{"shards": shards, "items": items}); txt != "" {
 		fmt.Print(txt)
 	}
@@ -581,7 +613,7 @@ func runHookPrefetchBytes(dataDir, explicitClient string, stdinBytes []byte, ver
 		_, _ = io.WriteString(out, `{"continue":true}`+"\n")
 		return nil
 	}
-	if !runOfflineHookPrefetch(dataDir, q, out) && verbose {
+	if !runOfflineHookPrefetch(dataDir, client, q, out) && verbose {
 		fmt.Fprintln(os.Stderr, "[nektar prefetch] no running daemon — start `nektar up`")
 	}
 	return nil
@@ -592,7 +624,7 @@ func cmdHookPrefetch(dataDir, client string, verbose bool) error {
 	return runHookPrefetchBytes(dataDir, client, stdinBytes, verbose, os.Stdout)
 }
 
-func runOfflineHookPrefetch(dataDir, query string, out io.Writer) bool {
+func runOfflineHookPrefetch(dataDir, client, query string, out io.Writer) bool {
 	dir := strings.TrimSpace(dataDir)
 	if dir == "" {
 		dir = defaultDataDir()
@@ -610,7 +642,12 @@ func runOfflineHookPrefetch(dataDir, query string, out io.Writer) bool {
 	if rErr != nil {
 		return true
 	}
-	shards, items, _ := rt.mem.RecallAllShards(ctx, memory.RecallInput{Query: query, Limit: 6, AllowUnanchoredDraft: true})
+	shards, items, _ := rt.mem.RecallAllShards(ctx, memory.RecallInput{
+		Query:                query,
+		Limit:                6,
+		AllowUnanchoredDraft: true,
+		Principal:            offlineHookPrincipal(rt.mem, client),
+	})
 	rt.closeFn()
 	if txt := formatHookMemoryBullets("nektar prefetch", map[string]any{"shards": shards, "items": items}); txt != "" {
 		_, _ = io.WriteString(out, txt)

@@ -55,8 +55,36 @@ func (tb *Toolbox) SaveDockVaultAccess(cfg DockVaultAccess) error {
 // or VaultUnlockedClearance (80 = "Only Me") if the operator unlocked Vault access globally or for rawClient.
 func (tb *Toolbox) ResolveDockedClientClearance(rawClient string) int {
 	cfg := tb.LoadDockVaultAccess()
+	return evalDockVaultClearance(cfg, rawClient)
+}
+
+// ResolveUnboundDockClearance returns the clearance for a legacy unbound dock-token (without an HMAC
+// `nktd1.<clientId>.<mac>` client binding). Unbound tokens never trust self-declared headers or MCP
+// ClientInfo names, so they only receive VaultUnlockedClearance when AllowAll is explicitly enabled.
+func (tb *Toolbox) ResolveUnboundDockClearance() int {
+	cfg := tb.LoadDockVaultAccess()
 	if cfg.AllowAll {
 		return VaultUnlockedClearance
+	}
+	return DefaultDockedAppClearance
+}
+
+// ResolveDockedClientClearanceFromDB resolves a docked client's clearance directly from SQLite KV
+// (used by offline `nektar hook` invocations when no live daemon is running).
+func ResolveDockedClientClearanceFromDB(mem *memory.Service, rawClient string) int {
+	var cfg DockVaultAccess
+	if mem != nil && mem.DB() != nil {
+		_, _ = mem.DB().GetJSON(dockVaultAccessKVKey, &cfg)
+	}
+	return evalDockVaultClearance(cfg, rawClient)
+}
+
+func evalDockVaultClearance(cfg DockVaultAccess, rawClient string) int {
+	if cfg.AllowAll {
+		return VaultUnlockedClearance
+	}
+	if len(cfg.Clients) == 0 {
+		return DefaultDockedAppClearance
 	}
 	if cid := normalizeDockClientID(rawClient); cid != "" && cfg.Clients[cid] {
 		return VaultUnlockedClearance
@@ -67,18 +95,14 @@ func (tb *Toolbox) ResolveDockedClientClearance(rawClient string) int {
 	return DefaultDockedAppClearance
 }
 
-func (a *App) resolveDockedRequestClearance(r *http.Request) int {
+func (a *App) resolveAuthenticatedDockClearance(dockClientID string, hmacBound bool) int {
 	if a == nil || a.toolbox == nil {
 		return DefaultDockedAppClearance
 	}
-	raw := ""
-	if r != nil {
-		raw = strings.TrimSpace(r.Header.Get("X-Nektar-Client"))
-		if raw == "" {
-			raw = inferCallerLabel(r)
-		}
+	if hmacBound && dockClientID != "" {
+		return a.toolbox.ResolveDockedClientClearance(dockClientID)
 	}
-	return a.toolbox.ResolveDockedClientClearance(raw)
+	return a.toolbox.ResolveUnboundDockClearance()
 }
 
 func (a *App) dockAuthToken() string {

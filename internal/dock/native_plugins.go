@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/kryptokrates/nektar/internal/core"
 )
 
 var (
@@ -104,7 +106,7 @@ func buildHermesNektarNode(spec hermesWireSpec) *yaml.Node {
 	if isLoopbackURL(spec.liveURL) && strings.TrimSpace(spec.exePath) != "" {
 		return yamlKVNode(
 			"command", yamlQuotedStrNode(spec.exePath),
-			"args", yamlStrSeqNode(mcpCommandArgs(spec.enableMarket), true),
+			"args", yamlStrSeqNode(mcpCommandArgsForClient(spec.enableMarket, "hermes"), true),
 			"enabled", yamlBoolNode(true),
 		)
 	}
@@ -119,7 +121,7 @@ func buildHermesNektarNode(spec hermesWireSpec) *yaml.Node {
 		"url", yamlStrNode(mcpURL),
 		"enabled", yamlBoolNode(true),
 	)
-	if tok := strings.TrimSpace(spec.tok); tok != "" {
+	if tok := core.DeriveClientDockToken(spec.tok, "hermes"); tok != "" {
 		yamlMapSet(node, "headers", yamlKVNode("Authorization", yamlQuotedStrNode("Bearer "+tok)))
 	}
 	return node
@@ -279,7 +281,7 @@ func wireOpenClawMCP(cfgPath, exePath string, enableMarket, dry, uninstall bool)
 	}
 	servers["nektar"] = map[string]any{
 		"command": exePath,
-		"args":    mcpCommandArgs(enableMarket),
+		"args":    mcpCommandArgsForClient(enableMarket, "openclaw"),
 	}
 	mcpObj["servers"] = servers
 	root["mcp"] = mcpObj
@@ -554,7 +556,8 @@ func uninstallFiles(res *ApplyResult, paths []string, primary string, dry bool) 
 func buildOpenAIDockFiles(exePath, liveURL, tok string, enableMarket bool) ([]byte, []byte) {
 	proxyURL := strings.TrimRight(liveURL, "/") + "/v1/proxy/openai/v1"
 	mcpURL := strings.TrimRight(liveURL, "/") + "/mcp"
-	mcpArgs := mcpCommandArgs(enableMarket)
+	mcpArgs := mcpCommandArgsForClient(enableMarket, "openai")
+	clientTok := core.DeriveClientDockToken(tok, "openai")
 	envBody := fmt.Sprintf(
 		"# For raw API-key SDKs & headless agents ONLY — do NOT export for OAuth CLIs (Claude Code, Codex, Cursor).\n"+
 			"# Source in bash/zsh (`source ~/.nektar/openai.env`) or load via dotenv in Python/TS OpenAI SDKs.\n"+
@@ -579,10 +582,10 @@ func buildOpenAIDockFiles(exePath, liveURL, tok string, enableMarket bool) ([]by
 			"l0ProxyBaseUrl": proxyURL,
 		},
 	}
-	if tok != "" {
-		envBody += fmt.Sprintf("NEKTAR_API_TOKEN=%q\n", tok)
+	if clientTok != "" {
+		envBody += fmt.Sprintf("NEKTAR_API_TOKEN=%q\n", clientTok)
 		if sh, ok := mcpDoc["openaiAgentsSDK"].(map[string]any)["streamableHttp"].(map[string]any); ok {
-			sh["headers"] = map[string]string{"Authorization": "Bearer " + tok}
+			sh["headers"] = map[string]string{"Authorization": "Bearer " + clientTok}
 		}
 	}
 	mcpBytes, _ := json.MarshalIndent(mcpDoc, "", "  ")
@@ -602,8 +605,8 @@ func dockOpenWebUISnippet(home, liveURL, tok string, dry, uninstall bool) ApplyR
 		"url":          mcpURL,
 		"instructions": "Open WebUI stores MCP servers in Admin Settings -> External Tools -> + -> MCP (Streamable HTTP). Paste the url (and Bearer token if configured).",
 	}
-	if tok != "" {
-		doc["headers"] = map[string]string{"Authorization": "Bearer " + tok}
+	if clientTok := core.DeriveClientDockToken(tok, "open-webui"); clientTok != "" {
+		doc["headers"] = map[string]string{"Authorization": "Bearer " + clientTok}
 	}
 	out, _ := json.MarshalIndent(doc, "", "  ")
 	out = append(out, '\n')
@@ -626,14 +629,14 @@ func dockPostmanSnippet(home, exePath, liveURL string, opts Options) ApplyResult
 	}
 	mcpURL := strings.TrimRight(liveURL, "/") + "/mcp"
 	httpEntry := map[string]any{"type": "http", "url": mcpURL}
-	if opts.Token != "" {
-		httpEntry["headers"] = map[string]string{"Authorization": "Bearer " + opts.Token}
+	if clientTok := core.DeriveClientDockToken(opts.Token, "postman"); clientTok != "" {
+		httpEntry["headers"] = map[string]string{"Authorization": "Bearer " + clientTok}
 	}
 	doc := map[string]any{
 		"mcpServers": map[string]any{
 			"nektar": map[string]any{
 				"command": exePath,
-				"args":    mcpCommandArgs(opts.EnableMarket),
+				"args":    mcpCommandArgsForClient(opts.EnableMarket, "postman"),
 			},
 			"nektar-http": httpEntry,
 		},

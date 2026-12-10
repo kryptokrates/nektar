@@ -27,6 +27,7 @@ type CallerAuth struct {
 	Authenticated  bool
 	IsOperator     bool
 	IsDockedApp    bool
+	DockClientID   string
 	ClearanceLevel int
 }
 
@@ -83,6 +84,9 @@ func CallerContextFor(ctx context.Context, fallback policy.Principal) CallerCont
 	id := "agent"
 	if auth.IsDockedApp {
 		id = "docked-app"
+		if auth.DockClientID != "" {
+			id = "dock:" + auth.DockClientID
+		}
 	}
 	return CallerContext{
 		Principal:    policy.Principal{Type: "Agent", ID: id, Level: lvl},

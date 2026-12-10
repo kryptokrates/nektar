@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/kryptokrates/nektar/internal/core"
 )
 
 // BundleFile is one embedded adapter file (OpenClaw plugin source).
@@ -304,8 +306,17 @@ func mcpCommandArgs(enableMarket bool) []string {
 	return []string{"mcp"}
 }
 
+func mcpCommandArgsForClient(enableMarket bool, clientID string) []string {
+	args := mcpCommandArgs(enableMarket)
+	if cid := core.NormalizeDockClientID(clientID); cid != "" {
+		args = append(args, "--client", cid)
+	}
+	return args
+}
+
 func entryPayload(t TargetSpec, exePath, mcpURL, tok string, enableMarket bool) any {
-	mcpArgs := mcpCommandArgs(enableMarket)
+	mcpArgs := mcpCommandArgsForClient(enableMarket, t.ID)
+	clientTok := core.DeriveClientDockToken(tok, t.ID)
 	switch t.Mode {
 	case "vscode":
 		return map[string]any{"type": "stdio", "command": exePath, "args": mcpArgs}
@@ -314,14 +325,14 @@ func entryPayload(t TargetSpec, exePath, mcpURL, tok string, enableMarket bool) 
 		return map[string]any{"type": "local", "command": cmd, "enabled": true}
 	case "http":
 		e := map[string]any{"type": "http", "url": mcpURL}
-		if tok != "" {
-			e["headers"] = map[string]string{"Authorization": "Bearer " + tok}
+		if clientTok != "" {
+			e["headers"] = map[string]string{"Authorization": "Bearer " + clientTok}
 		}
 		return e
 	case "gemini":
 		e := map[string]any{"httpUrl": mcpURL}
-		if tok != "" {
-			e["headers"] = map[string]string{"Authorization": "Bearer " + tok}
+		if clientTok != "" {
+			e["headers"] = map[string]string{"Authorization": "Bearer " + clientTok}
 		}
 		return e
 	default:

@@ -164,6 +164,9 @@ func recordMCPToolClientActivity(ctx context.Context, tb *Toolbox, req *mcp.Call
 	if cName == "" {
 		cName = CallerLabelFromContext(ctx)
 	}
+	if auth, ok := CallerAuthFromContext(ctx); ok && auth.DockClientID != "" {
+		cName = auth.DockClientID
+	}
 	if cName != "" {
 		if tb != nil && tb.activity != nil {
 			tb.activity.Record(cName, cVer, toolName)
@@ -173,7 +176,12 @@ func recordMCPToolClientActivity(ctx context.Context, tb *Toolbox, req *mcp.Call
 		}
 	}
 	if auth, ok := CallerAuthFromContext(ctx); ok && auth.IsDockedApp && !auth.IsOperator && tb != nil {
-		auth.ClearanceLevel = tb.ResolveDockedClientClearance(cName)
+		// Refresh live Only Me clearance strictly from the authenticated DockClientID (never from self-reported ClientInfo.Name).
+		if auth.DockClientID != "" {
+			auth.ClearanceLevel = tb.ResolveDockedClientClearance(auth.DockClientID)
+		} else {
+			auth.ClearanceLevel = tb.ResolveUnboundDockClearance()
+		}
 		ctx = WithCallerAuth(ctx, auth)
 	}
 	return ctx

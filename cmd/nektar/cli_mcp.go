@@ -19,6 +19,8 @@ func cmdMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
 	netName := fs.String("network", "", "Network override")
 	dataDir := fs.String("data-dir", "", "Data directory override")
+	clientFlag := fs.String("client", os.Getenv("NEKTAR_CLIENT"), "Docked AI client ID (e.g. claude, cursor, codex)")
+	tokenFlag := fs.String("token", os.Getenv("NEKTAR_DOCK_CLIENT_TOKEN"), "Optional HMAC-bound client dock token")
 	direct := fs.Bool("direct", false, "Force in-process stdio MCP instead of bridging to a running daemon")
 	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable market/box/network MCP tools (10-tool agent profile, enabled by default)")
 	enableZK := fs.Bool("enable-zk", envZKEnabled(), "Enable experimental Gear 1 (PLONK) & Gear 2 (Groth16) ZK proving (disabled by default)")
@@ -26,6 +28,7 @@ func cmdMCP(args []string) error {
 	if *enableZK {
 		_ = os.Setenv("NEKTAR_ENABLE_ZK", "1")
 	}
+	normClient := core.NormalizeDockClientID(*clientFlag)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -50,9 +53,19 @@ func cmdMCP(args []string) error {
 	if pinNet == "" {
 		pinNet = os.Getenv("NEKTAR_NETWORK")
 	}
+	resolveBridgeTok := func(info *server.DaemonInfo) string {
+		if explicit := *tokenFlag; explicit != "" {
+			return explicit
+		}
+		baseTok := info.EffectiveDockToken()
+		if normClient != "" && info != nil && info.DockToken != "" {
+			return core.DeriveClientDockToken(info.DockToken, normClient)
+		}
+		return baseTok
+	}
 	if !*direct {
 		if info, ok := detectDaemon(effDir, effNet); ok {
-			return server.RunStdioBridgeForNetwork(ctx, info.URL, info.EffectiveDockToken(), pinNet, os.Stdin, os.Stdout)
+			return server.RunStdioBridgeForNetwork(ctx, info.URL, resolveBridgeTok(info), pinNet, os.Stdin, os.Stdout)
 		}
 		// Auto-spawn a shared background daemon on demand so IDE/agent windows never collide on instance.lock!
 		if effNet != "memory" && os.Getenv("NEKTAR_MCP_NO_AUTOSTART") != "1" && os.Getenv("NEKTAR_EPHEMERAL") != "1" {
@@ -63,7 +76,7 @@ func cmdMCP(args []string) error {
 				EnableZK:     *enableZK,
 				Quiet:        true,
 			}); err == nil && info != nil {
-				return server.RunStdioBridgeForNetwork(ctx, info.URL, info.EffectiveDockToken(), pinNet, os.Stdin, os.Stdout)
+				return server.RunStdioBridgeForNetwork(ctx, info.URL, resolveBridgeTok(info), pinNet, os.Stdin, os.Stdout)
 			}
 		}
 	}
@@ -98,11 +111,16 @@ func cmdMCP(args []string) error {
 	})
 	tb := server.NewToolbox(rt.mem, rt.mkt, broker, rt.disc, nil, resolveDefaultToolProfile(*enableMarket))
 	srv := server.NewMCPServerWithToolbox(tb)
+	clearance := tb.ResolveUnboundDockClearance()
+	if normClient != "" {
+		clearance = tb.ResolveDockedClientClearance(normClient)
+	}
 	mcpCtx := server.WithCallerAuth(ctx, server.CallerAuth{
 		Authenticated:  true,
 		IsOperator:     false,
 		IsDockedApp:    true,
-		ClearanceLevel: tb.ResolveDockedClientClearance(""),
+		DockClientID:   normClient,
+		ClearanceLevel: clearance,
 	})
 	return srv.Run(mcpCtx, &mcp.StdioTransport{})
 }

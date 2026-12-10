@@ -369,8 +369,7 @@ type commitFileChunksSpec struct {
 }
 
 func (s *Service) commitFileChunks(ctx context.Context, spec commitFileChunksSpec) ([]int64, string, error) {
-	newSeqs := make([]int64, 0, len(spec.op.chunks))
-	var headHash string
+	inputs := make([]memory.RememberInput, 0, len(spec.op.chunks))
 	for idx, chunkText := range spec.op.chunks {
 		in := memory.RememberInput{
 			Shard:           spec.repo,
@@ -402,9 +401,17 @@ func (s *Service) commitFileChunks(ctx context.Context, spec commitFileChunksSpe
 			in.PreserveTree = true
 			in.CommitMessage = fmt.Sprintf("ingest: %s [section %d/%d]", spec.op.normPath, idx+1, len(spec.op.chunks))
 		}
-		remRes, err := s.mem.Remember(ctx, in)
-		if err != nil {
-			return nil, headHash, err
+		inputs = append(inputs, in)
+	}
+	results, err := s.mem.RememberBatch(ctx, inputs)
+	if err != nil {
+		return nil, "", err
+	}
+	newSeqs := make([]int64, 0, len(results))
+	var headHash string
+	for _, remRes := range results {
+		if remRes == nil {
+			continue
 		}
 		newSeqs = append(newSeqs, remRes.Seq)
 		if remRes.CommitHash != "" {

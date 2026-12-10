@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 	"gopkg.in/yaml.v3"
 )
 
@@ -20,7 +23,6 @@ const (
 
 var (
 	reObsidianWikiLink = regexp.MustCompile(`\[\[([^\]|#]+)(?:\|([^\]]+))?\]\]`)
-	reHeadingLine      = regexp.MustCompile(`^(#{1,4})\s+(.+?)\s*$`)
 	reCodeTopDecl      = regexp.MustCompile(`^(?:func|type|var|const|class|def|async\s+def|export|pub\s+fn|fn|struct|enum|impl|interface|contract)\b`)
 )
 
@@ -80,36 +82,30 @@ func chunkMarkdown(relPath, text string, targetWords int) []Chunk {
 	if t := strings.TrimSpace(meta["title"]); t != "" {
 		stack[0] = t
 	}
+	astHeadings := detectGoldmarkHeadingLines(body)
 	var sections []mdSection
 	var curLines []string
 	curStart := bodyStartLine
 	curCrumb := buildBreadcrumb(stack[:])
-	inFence := false
 
 	lines := strings.Split(body, "\n")
 	for idx, ln := range lines {
 		lineNo := bodyStartLine + idx
-		trimmed := strings.TrimSpace(ln)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
-		}
-		if !inFence {
-			if m := reHeadingLine.FindStringSubmatch(ln); len(m) == 3 {
-				if strings.TrimSpace(strings.Join(curLines, "\n")) != "" {
-					sections = append(sections, mdSection{
-						breadcrumb: curCrumb, lines: curLines, startLine: curStart, endLine: lineNo - 1,
-					})
-				}
-				lvl := len(m[1]) - 1
-				stack[lvl] = strings.TrimSpace(m[2])
-				for clearIdx := lvl + 1; clearIdx < len(stack); clearIdx++ {
-					stack[clearIdx] = ""
-				}
-				curCrumb = buildBreadcrumb(stack[:])
-				curLines = []string{ln}
-				curStart = lineNo
-				continue
+		if h, isHeading := astHeadings[idx]; isHeading {
+			if strings.TrimSpace(strings.Join(curLines, "\n")) != "" {
+				sections = append(sections, mdSection{
+					breadcrumb: curCrumb, lines: curLines, startLine: curStart, endLine: lineNo - 1,
+				})
 			}
+			lvl := min(max(h.level, 1), 4) - 1
+			stack[lvl] = h.title
+			for clearIdx := lvl + 1; clearIdx < len(stack); clearIdx++ {
+				stack[clearIdx] = ""
+			}
+			curCrumb = buildBreadcrumb(stack[:])
+			curLines = []string{ln}
+			curStart = lineNo
+			continue
 		}
 		curLines = append(curLines, ln)
 	}
@@ -137,6 +133,46 @@ func chunkMarkdown(relPath, text string, targetWords int) []Chunk {
 		}
 	}
 	return out
+}
+
+type goldmarkHeadingInfo struct {
+	level int
+	title string
+}
+
+func detectGoldmarkHeadingLines(body string) map[int]goldmarkHeadingInfo {
+	src := []byte(body)
+	doc := goldmark.New().Parser().Parse(text.NewReader(src))
+	out := make(map[int]goldmarkHeadingInfo)
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		h, ok := n.(*ast.Heading)
+		if !ok || h.Level > 4 || h.Lines().Len() == 0 {
+			return ast.WalkContinue, nil
+		}
+		startOffset := h.Lines().At(0).Start
+		lineIdx := strings.Count(string(src[:startOffset]), "\n")
+		title := strings.TrimSpace(extractGoldmarkInlineText(src, h))
+		if title != "" {
+			out[lineIdx] = goldmarkHeadingInfo{level: h.Level, title: title}
+		}
+		return ast.WalkSkipChildren, nil
+	})
+	return out
+}
+
+func extractGoldmarkInlineText(src []byte, n ast.Node) string {
+	var sb strings.Builder
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		if t, ok := c.(*ast.Text); ok {
+			sb.Write(t.Segment.Value(src))
+		} else {
+			sb.WriteString(extractGoldmarkInlineText(src, c))
+		}
+	}
+	return sb.String()
 }
 
 func extractObsidianWikiTargets(text string) []string {

@@ -1738,94 +1738,13 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 // and optional immediate BSV NektarAnchor.Append().
 func (s *Service) Remember(ctx context.Context, in RememberInput) (*RememberResult, error) {
 	s.TouchActivity()
-	if err := s.expandRememberAORGInputs(ctx, &in); err != nil {
-		return nil, err
-	}
-	branch, normPath, err := s.validateAndAuthorizeRemember(&in)
+	prep, err := s.prepareRememberItem(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	deltaHash := s.maybeAttachPathDelta(ctx, &in, normPath)
-	resolvedRefines, err := s.resolveRememberRefinements(in)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.enforcePremiseLevelFloor(&in, resolvedRefines); err != nil {
-		return nil, err
-	}
-	txParams, err := s.buildRememberTxParams(ctx, in, branch, normPath, resolvedRefines)
-	if err != nil {
-		return nil, err
-	}
-
-	var out rememberTxOutcome
-	unlockShard := s.lockShard(in.Shard)
-	txErr := s.db.RunRepoTx(func(rtx *store.RepoTx) error {
-		var pErr error
-		out, pErr = s.persistRememberTx(ctx, rtx, txParams)
-		return pErr
-	})
-	unlockShard()
+	out, txErr := s.coalescePersistRemember(ctx, prep.in.Shard, prep.txParams)
 	if txErr != nil {
 		return nil, txErr
 	}
-
-	var impacted []string
-	var cascaded []CascadeEvent
-	if !out.dedup {
-		if strings.TrimSpace(in.DerivedQuestion) != "" {
-			s.saveDerivedQuestionMeta(out.stored.Shard, out.stored.Seq, in.DerivedQuestion)
-		}
-		s.indexFragmentEmbeddingBestEffort(ctx, out.stored, string(txParams.data))
-		impacted = s.notifyRememberCommitAndSupersessions(ctx, in, out.stored, resolvedRefines, txParams.graph.edgesRoot, txParams.now)
-		cascaded = s.cascadeSupersessions(ctx, in, out.stored, string(txParams.data), resolvedRefines, txParams.now)
-		s.dispatchOutboundCascadeForSupersession(ctx, in, out.stored, string(txParams.data), resolvedRefines, txParams.now)
-	}
-
-	var anchorTxID string
-	if in.AutoAnchor {
-		a, aErr := s.AnchorShard(ctx, in.Shard)
-		if aErr != nil {
-			return nil, aErr
-		}
-		if a != nil {
-			anchorTxID = a.TxID
-		}
-	} else if !out.dedup {
-		s.notifyRemember(in.Shard)
-	}
-
-	return &RememberResult{
-		Shard:               out.stored.Shard,
-		Branch:              branch,
-		Path:                out.finalPath,
-		Seq:                 out.stored.Seq,
-		AORGKind:            core.ClassifyAORGKind(resolvedRefines),
-		Claims:              attachShardSeqEvidenceRefs(out.stored.Shard, out.stored.Seq, txParams.claims),
-		HDP:                 out.stored.HDP,
-		Leaf:                out.stored.Leaf,
-		MPERoot:             out.stored.MPERoot,
-		CommitHash:          out.commitHash,
-		TreeHash:            out.treeHash,
-		TransitionHash:      out.transitionHash,
-		DeltaPatchHash:      deltaHash,
-		StateQ:              out.stateQHex,
-		ChirpURL:            out.stored.ChirpURL,
-		Encrypted:           out.stored.BorgGroup != "" || out.stored.LatticeEpoch > 0,
-		Public:              out.stored.Public,
-		Distilled:           out.stored.Distilled,
-		LatticeEpoch:        out.stored.LatticeEpoch,
-		BorgGroup:           out.stored.BorgGroup,
-		BorgEpoch:           out.stored.BorgEpoch,
-		Refines:             resolvedRefines,
-		PremiseStoreRoot:    s.ComputePremiseStoreRoot(out.stored.Shard, resolvedRefines),
-		CascadedDerivations: cascaded,
-		Dedup:               out.dedup,
-		AnchorTxID:       anchorTxID,
-		ImpactedReceipts: impacted,
-		OntologyID:       txParams.rec.OntologyID,
-		EdgesRoot:        txParams.graph.edgesRoot,
-		Extraction:       txParams.graph.extractionRes,
-		NMU:              txParams.computedNMU,
-	}, nil
+	return s.finalizeRememberOutcome(ctx, prep, out, false)
 }

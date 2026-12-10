@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"log"
 	"slices"
 	"strings"
@@ -179,6 +178,7 @@ type Service struct {
 	decisionMu       sync.Mutex
 	hookWG           sync.WaitGroup
 	shardLocks       [64]sync.Mutex
+	writeCoalescer   [64]shardCoalesceSlot
 	publicChirpMu    sync.RWMutex
 	publicChirps     map[[32]byte]struct{}
 	projCacheMu      sync.RWMutex
@@ -659,9 +659,7 @@ func (s *Service) IsPublicChirp(h [32]byte) bool {
 }
 
 func (s *Service) lockShard(shard string) func() {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(shard))
-	m := &s.shardLocks[h.Sum32()%uint32(len(s.shardLocks))]
+	m := &s.shardLocks[s.shardSlotIndex(shard)]
 	m.Lock()
 	return m.Unlock
 }

@@ -139,7 +139,7 @@ func TestDockAllFlagshipClientsInstallIdempotentAndUninstall(t *testing.T) {
 		t.Fatal("missing Hermes SKILL.md")
 	}
 	hermesCfg, _ := os.ReadFile(filepath.Join(home, ".hermes", "config.yaml"))
-	if !strings.Contains(string(hermesCfg), "mcp_servers:") || !strings.Contains(string(hermesCfg), "command:") || !strings.Contains(string(hermesCfg), `["mcp"]`) || !strings.Contains(string(hermesCfg), "name: claude") {
+	if !strings.Contains(string(hermesCfg), "mcp_servers:") || !strings.Contains(string(hermesCfg), "command:") || !strings.Contains(string(hermesCfg), `["mcp", "--client", "hermes"]`) || !strings.Contains(string(hermesCfg), "name: claude") {
 		t.Fatalf("unexpected Hermes config.yaml:\n%s", string(hermesCfg))
 	}
 	if !fileExists(filepath.Join(home, ".hermes", "config.yaml.nektar.bak")) {

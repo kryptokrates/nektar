@@ -136,7 +136,37 @@ func ApplyProject(projectDir string, opts Options) ApplyResult {
 	} else if preserved {
 		res.Notes = append(res.Notes, "preserved user-edited "+cursorRule)
 	}
+	if !opts.Uninstall {
+		if planFiles := discoverStandardPlanMarkdown(dir); len(planFiles) > 0 {
+			res.Notes = append(res.Notes, "plan .md detected ("+strings.Join(planFiles, ", ")+") — sync & seal [!ONLY-ME] blocks via `nektar mem watch`")
+		}
+	}
 	return res
+}
+
+func discoverStandardPlanMarkdown(dir string) []string {
+	candidates := []string{"PLAN.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "SPEC.md", "TODO.md", "ARCHITECTURE.md"}
+	var found []string
+	for _, name := range candidates {
+		if fileExists(filepath.Join(dir, name)) {
+			found = append(found, name)
+		}
+	}
+	for _, globPat := range []string{
+		filepath.Join(dir, "docs", "*.md"),
+		filepath.Join(dir, ".cursor", "plans", "*.md"),
+	} {
+		matches, _ := filepath.Glob(globPat)
+		for _, m := range matches {
+			if rel, err := filepath.Rel(dir, m); err == nil {
+				found = append(found, filepath.ToSlash(rel))
+			}
+			if len(found) >= 6 {
+				return found[:6]
+			}
+		}
+	}
+	return found
 }
 
 func removeEmptyMCPJSON(p string) {

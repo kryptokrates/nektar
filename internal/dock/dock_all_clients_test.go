@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/kryptokrates/nektar/internal/core"
 )
 
 // TestDockAll19ClientsSchemaIdempotencyAndUninstall exercises every single one of the 21 supported AI
@@ -123,7 +125,7 @@ func validateJSONClients(t *testing.T, resMap map[string]ApplyResult, exe string
 			t.Fatalf("%s command mismatch: got %v want %s", id, srv["command"], exe)
 		}
 		args := srv["args"].([]any)
-		if len(args) != 2 || args[0] != "mcp" || args[1] != "--enable-market" {
+		if len(args) != 4 || args[0] != "mcp" || args[1] != "--enable-market" || args[2] != "--client" || args[3] != id {
 			t.Fatalf("%s unexpected args: %v", id, args)
 		}
 	}
@@ -158,7 +160,7 @@ func validateJSONClients(t *testing.T, resMap map[string]ApplyResult, exe string
 	}
 	ocSrv := ocDoc["mcp"].(map[string]any)["nektar"].(map[string]any)
 	cmdArr := ocSrv["command"].([]any)
-	if ocSrv["type"] != "local" || ocSrv["enabled"] != true || len(cmdArr) != 3 || cmdArr[0] != exe || cmdArr[2] != "--enable-market" {
+	if ocSrv["type"] != "local" || ocSrv["enabled"] != true || len(cmdArr) != 5 || cmdArr[0] != exe || cmdArr[2] != "--enable-market" || cmdArr[3] != "--client" || cmdArr[4] != "opencode" {
 		t.Fatalf("opencode schema mismatch: %+v", ocSrv)
 	}
 }
@@ -188,8 +190,8 @@ func validateNonJSONClients(t *testing.T, home string, resMap map[string]ApplyRe
 
 	// Codex CLI TOML
 	codexRaw, _ := os.ReadFile(resMap["codex"].Files[0])
-	if !strings.Contains(string(codexRaw), `args = ["mcp", "--enable-market"]`) {
-		t.Fatalf("codex config.toml missing --enable-market:\n%s", string(codexRaw))
+	if !strings.Contains(string(codexRaw), `args = ["mcp", "--enable-market", "--client", "codex"]`) {
+		t.Fatalf("codex config.toml missing --enable-market / --client codex:\n%s", string(codexRaw))
 	}
 
 	// Hermes Agent uses stdio command for loopback daemon
@@ -345,7 +347,8 @@ func TestDockHermesReplacesUnmanagedHTTPAndSupportsRemoteURL(t *testing.T) {
 	}
 	remoteRaw, _ := os.ReadFile(cfgPath)
 	remoteStr := string(remoteRaw)
-	if !strings.Contains(remoteStr, "url: https://brain.example.com/mcp") || !strings.Contains(remoteStr, `Authorization: "Bearer secret-tok"`) {
+	wantHermesTok := core.DeriveClientDockToken("secret-tok", "hermes")
+	if !strings.Contains(remoteStr, "url: https://brain.example.com/mcp") || !strings.Contains(remoteStr, `Authorization: "Bearer `+wantHermesTok+`"`) {
 		t.Fatalf("unexpected remote hermes config:\n%s", remoteStr)
 	}
 }

@@ -209,8 +209,10 @@ func (a *App) tokenMatches(got string, requireOperator bool) bool {
 	if a.cfg.OperatorToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.OperatorToken)) == 1 {
 		return true
 	}
-	if !requireOperator && a.cfg.DockToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.DockToken)) == 1 {
-		return true
+	if !requireOperator {
+		if _, _, ok := a.matchDockToken(got); ok {
+			return true
+		}
 	}
 	if !requireOperator && a.cfg.APIToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.APIToken)) == 1 {
 		return true
@@ -222,11 +224,17 @@ func (a *App) tokenMatches(got string, requireOperator bool) bool {
 	return a.matchOAuthToken(got, requireOperator)
 }
 
-func (a *App) isDockToken(got string) bool {
+func (a *App) matchDockToken(got string) (clientID string, hmacBound, ok bool) {
 	if got == "" || a.cfg.DockToken == "" {
-		return false
+		return "", false, false
 	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.DockToken)) == 1
+	if cid, valid := core.VerifyClientDockToken(a.cfg.DockToken, got); valid {
+		return cid, true, true
+	}
+	if subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.DockToken)) == 1 {
+		return "", false, true
+	}
+	return "", false, false
 }
 
 func (a *App) isOperatorToken(got string) bool {
@@ -287,11 +295,17 @@ func (a *App) withAuth(next http.Handler) http.Handler {
 		}
 		isOp := a.isOperatorToken(tok)
 		cAuth := CallerAuth{Authenticated: true, IsOperator: isOp}
-		if !isOp && a.isDockToken(tok) {
-			cAuth.IsDockedApp = true
-			cAuth.ClearanceLevel = a.resolveDockedRequestClearance(r)
+		if !isOp {
+			if dockCID, bound, ok := a.matchDockToken(tok); ok {
+				cAuth.IsDockedApp = true
+				cAuth.DockClientID = dockCID
+				cAuth.ClearanceLevel = a.resolveAuthenticatedDockClearance(dockCID, bound)
+			}
 		}
 		ctx := attachAgentContext(WithCallerAuth(r.Context(), cAuth), r)
+		if cAuth.DockClientID != "" {
+			ctx = WithCallerLabel(ctx, cAuth.DockClientID)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	}))
 }

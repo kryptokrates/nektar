@@ -44,6 +44,7 @@ var memSubcommands = map[string]func([]string) error{
 	"ingest":      cmdIngest,
 	"watch":       cmdWatch,
 	"unwatch":     cmdUnwatch,
+	"unseal":      cmdUnseal,
 	"distill":     cmdDistill,
 	"embed":       cmdEmbed,
 	"ontology":    cmdOntology,

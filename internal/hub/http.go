@@ -329,7 +329,7 @@ func (n *Node) buildHubMetricsPayload() []byte {
 	writeHubPromCounter(&b, "nektar_hub_uptunnel_sent_total", "Total BRC-149 records confirmed over overlay-bridge/uptunnel.", netLbl, float64(ps.UptunnelSent))
 	rs := n.RelayBountyStats()
 	writeHubPromCounter(&b, "nektar_hub_relay_bounties_accepted_total", "Total sender-funded NektarRelayBounty outputs accepted by this Hub.", netLbl, float64(rs.Accepted))
-	writeHubPromCounter(&b, "nektar_hub_relay_bounties_claimed_total", "Total NektarRelayBounty outputs claimed on-chain upon bbr\\x01 delivery receipt.", netLbl, float64(rs.Claimed))
+	writeHubPromCounter(&b, "nektar_hub_relay_bounties_claimed_total", "Total NektarRelayBounty outputs claimed on-chain upon bbr delivery receipt.", netLbl, float64(rs.Claimed))
 	writeHubPromCounter(&b, "nektar_hub_relay_sats_claimed_total", "Total satoshis claimed on-chain from NektarRelayBounty delivery receipts.", netLbl, float64(rs.SatsClaimed))
 	writeHubPromCounter(&b, "nektar_hub_relay_refused_402_total", "Total unpaid tm_bbox_* envelope submissions refused with HTTP 402.", netLbl, float64(rs.Refused402))
 

@@ -136,11 +136,37 @@ func (b *Broker) PublishBoxAd(ctx context.Context, entry memory.PublishedSkillEn
 		return err
 	}
 	topics := bstack.TopicsForBoxAd(netName, entry.Name, doms)
+	boxFP := computeBoxAdFingerprint(hosts, ad)
+	var savedFPs map[string]string
+	if b.mem != nil && b.mem.DB() != nil {
+		_, _ = b.mem.DB().GetJSON("last_published_box_fps_v1", &savedFPs) //nolint:contextcheck // external non-ctx dependency
+		if savedFPs != nil && savedFPs[boxID] == boxFP {
+			return nil
+		}
+	}
 	_, err = b.disc.BuildAndSubmitMarketAd(ctx, b.engine.signer, payload, hosts, topics)
 	if err == nil {
+		if b.mem != nil && b.mem.DB() != nil {
+			if savedFPs == nil {
+				savedFPs = make(map[string]string)
+			}
+			savedFPs[boxID] = boxFP
+			_ = b.mem.DB().SetJSON("last_published_box_fps_v1", savedFPs) //nolint:contextcheck // external non-ctx dependency
+		}
 		b.ReconnectStreams()
 	}
 	return err
+}
+
+func computeBoxAdFingerprint(hosts []string, ad bstack.BoxAd) string {
+	cp := ad
+	cp.Exp = 0
+	raw, _ := json.Marshal(struct {
+		Hosts []string     `json:"h"`
+		Ad    bstack.BoxAd `json:"a"`
+	}{Hosts: hosts, Ad: cp})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 func splitQualifiedBoxRef(rawSkill, rawURL string) (boxName, sellerRef string) {

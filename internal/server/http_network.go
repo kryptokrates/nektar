@@ -16,6 +16,8 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/dock"
+	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/store"
 )
 
 // SwitchNetworkInput configures an atomic 1-toggle profile switch (`POST /v1/network/switch` or MCP `_app_switch_network`).
@@ -288,6 +290,35 @@ func redockOnNetworkSwitch(targetDir, targetURL string) string {
 	return targetURL
 }
 
+type persistedSpendGuardLimits struct {
+	MaxPerDaySats   uint64 `json:"maxPerDaySats,omitempty"`
+	MaxFeePerTxSats uint64 `json:"maxFeePerTxSats,omitempty"`
+}
+
+const spendGuardLimitsKVKey = "spend_guard_limits_v1"
+
+func persistSpendGuardLimitsKV(db *store.DB, maxFee, maxDay uint64) {
+	if db == nil {
+		return
+	}
+	_ = db.SetJSON(spendGuardLimitsKVKey, persistedSpendGuardLimits{
+		MaxPerDaySats:   maxDay,
+		MaxFeePerTxSats: maxFee,
+	})
+}
+
+func restoreSpendGuardLimitsFromKV(mem *memory.Service) {
+	if mem == nil || mem.DB() == nil || mem.Chain() == nil || mem.Chain().SpendGuard() == nil {
+		return
+	}
+	var saved persistedSpendGuardLimits
+	ok, err := mem.DB().GetJSON(spendGuardLimitsKVKey, &saved)
+	if err != nil || !ok || (saved.MaxPerDaySats == 0 && saved.MaxFeePerTxSats == 0) {
+		return
+	}
+	mem.Chain().SpendGuard().SetLimits(saved.MaxFeePerTxSats, saved.MaxPerDaySats)
+}
+
 func (tb *Toolbox) ExecUpdateSpendGuard(ctx context.Context, in UpdateSpendGuardInput) (map[string]any, error) {
 	if err := tb.verifyUIOrOperatorAuth(ctx, in.UICapToken); err != nil {
 		return nil, err
@@ -306,6 +337,7 @@ func (tb *Toolbox) ExecUpdateSpendGuard(ctx context.Context, in UpdateSpendGuard
 		maxFee = curFee
 	}
 	sg.SetLimits(maxFee, maxDay)
+	persistSpendGuardLimitsKV(tb.mem.DB(), maxFee, maxDay)
 	spent, newDay, newFee, txCnt := sg.Stats()
 	if tb.sessionAudit != nil {
 		_, _ = tb.sessionAudit.AppendEvent("spendguard_updated", map[string]any{

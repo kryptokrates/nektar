@@ -278,6 +278,7 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	tb.SetDataDir(cfg.DataDir)
 	tb.SetSessionAudit(sessionAudit)
 	if mem != nil && mem.Chain() != nil && mem.Chain().SpendGuard() != nil {
+		restoreSpendGuardLimitsFromKV(mem)
 		mem.Chain().SpendGuard().SetAuditHook(func(ev core.SpendAuditEvent) {
 			_, _ = sessionAudit.AppendEvent("spendguard", map[string]any{
 				"op":           ev.Op,

@@ -284,6 +284,12 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	if limits != nil && limits.MaxPerDay > 0 && a.mem != nil && a.mem.Chain() != nil && a.mem.Chain().SpendGuard() != nil {
+		sg := a.mem.Chain().SpendGuard()
+		_, _, curFee, _ := sg.Stats()
+		sg.SetLimits(curFee, limits.MaxPerDay)
+		persistSpendGuardLimitsKV(a.mem.DB(), curFee, limits.MaxPerDay)
+	}
 	a.BroadcastDashboardEvent("policy_approved")
 	writeJSON(w, http.StatusOK, rec)
 }

@@ -601,6 +601,14 @@ func (b *Broker) AnnounceSelf(ctx context.Context) (int, error) {
 	b.mu.RLock()
 	prevFP := b.lastPublishedFingerFP
 	b.mu.RUnlock()
+	if prevFP == "" && b.mem != nil && b.mem.DB() != nil {
+		if savedFP, ok, kvErr := b.mem.DB().GetKV("last_published_finger_fp_v1"); kvErr == nil && ok && savedFP != "" { //nolint:contextcheck // external non-ctx dependency
+			prevFP = savedFP
+			b.mu.Lock()
+			b.lastPublishedFingerFP = savedFP
+			b.mu.Unlock()
+		}
+	}
 	if prevFP != "" && prevFP == fp {
 		return len(hosts), nil
 	}
@@ -610,6 +618,9 @@ func (b *Broker) AnnounceSelf(ctx context.Context) (int, error) {
 	b.mu.Lock()
 	b.lastPublishedFingerFP = fp
 	b.mu.Unlock()
+	if b.mem != nil && b.mem.DB() != nil {
+		_ = b.mem.DB().SetKV("last_published_finger_fp_v1", fp) //nolint:contextcheck // external non-ctx dependency
+	}
 	return len(hosts), nil
 }
 

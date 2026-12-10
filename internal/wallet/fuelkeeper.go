@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-const MaxConsolidationFeeSatsDay uint64 = 5_000
+const (
+	MaxConsolidationFeeSatsDay uint64 = 5_000
+	MaxFuelFanOutFeeSatsDay    uint64 = 2_500
+)
 
 // FuelKeeper maintains the two-tier UTXO hierarchy (default -> reserve -> fuel)
 // off the critical path using Engine.fanOutBasket over lightwebinc/bcommon/mint + bwallet.Signer.
@@ -18,6 +21,8 @@ type FuelKeeper struct {
 	lastCheck          time.Time
 	consolDayWindow    int64
 	consolDailyFeeSats uint64
+	fanOutDayWindow    int64
+	fanOutDailyFeeSats uint64
 }
 
 func newFuelKeeper(e *Engine) *FuelKeeper {
@@ -101,7 +106,21 @@ func (f *FuelKeeper) RunOnce(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	prof := f.engine.profile
-	lowWater := max(prof.FuelTarget*prof.LowWaterPct/100, 1)
+	fuelDenom := f.engine.fuelDenom
+	if fuelDenom == 0 {
+		fuelDenom = prof.FuelSats
+	}
+	effTarget := prof.FuelTarget
+	if fuelDenom > 0 && effTarget > 0 {
+		maxCoins := bal.TotalSats / fuelDenom
+		if maxCoins < uint64(effTarget) {
+			effTarget = int(maxCoins) // #nosec G115 -- maxCoins < effTarget (positive int)
+		}
+	}
+	if effTarget < 2 {
+		return 0, nil
+	}
+	lowWater := max(effTarget*prof.LowWaterPct/100, 1)
 	if !f.engine.cfg.InMemoryStore && bal.ConfirmedSats == 0 && f.engine.cfg.MaxUnprovenDepth > 0 {
 		// Leave at least 3 unconfirmed hops below MaxUnprovenDepth when operating on unconfirmed
 		// funds so a faucet drip (+1), recipient policy anchor (+1), and first user anchor (+1)
@@ -111,14 +130,53 @@ func (f *FuelKeeper) RunOnce(ctx context.Context) (int, error) {
 			return 0, nil
 		}
 	}
-	needProvenRefill := bal.ProvenFuelCount < lowWater && bal.ConfirmedSats >= f.engine.fuelDenom*2 && bal.FuelCount < prof.FuelTarget
+	needProvenRefill := bal.ProvenFuelCount < lowWater && bal.ConfirmedSats >= fuelDenom*2 && bal.FuelCount < effTarget
 	if bal.FuelCount < lowWater || needProvenRefill {
-		return f.WarmFuel(ctx, prof.FuelTarget, prof.FuelSats)
+		if !f.allowBackgroundFanOutToday() {
+			return 0, nil
+		}
+		minted, wErr := f.WarmFuel(WithOverrideGuard(ctx), effTarget, prof.FuelSats)
+		if minted > 0 {
+			fanMax := 1
+			if f.engine.fanoutMax > 1 && f.engine.fanoutMax <= 256 {
+				fanMax = int(f.engine.fanoutMax)
+			} else if f.engine.fanoutMax > 256 {
+				fanMax = 256
+			}
+			estFee := f.engine.estimateFeeSats(ctx, 2, min(minted, fanMax)+1)
+			f.recordBackgroundFanOutFee(estFee)
+		}
+		return minted, wErr
 	}
 	if err := f.consolidateIdleDust(ctx, prof); err != nil {
 		return 0, err
 	}
 	return 0, nil
+}
+
+func (f *FuelKeeper) allowBackgroundFanOutToday() bool {
+	curDay := time.Now().UTC().Unix() / 86400
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fanOutDayWindow != curDay {
+		f.fanOutDayWindow = curDay
+		f.fanOutDailyFeeSats = 0
+	}
+	return f.fanOutDailyFeeSats < MaxFuelFanOutFeeSatsDay
+}
+
+func (f *FuelKeeper) recordBackgroundFanOutFee(feeSats uint64) {
+	if feeSats == 0 {
+		return
+	}
+	curDay := time.Now().UTC().Unix() / 86400
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fanOutDayWindow != curDay {
+		f.fanOutDayWindow = curDay
+		f.fanOutDailyFeeSats = 0
+	}
+	f.fanOutDailyFeeSats += feeSats
 }
 
 // ConsolidateIdleNow triggers one fee-gated, Fuel-preserving background dust consolidation pass

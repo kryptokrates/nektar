@@ -413,8 +413,7 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 func (s *Service) hydratePolicyShard(ctx context.Context, polName string, pc *policy.PolicyCommitment) error {
 	if polFrags, err := s.db.ListFragments(PoliciesShard); err == nil {
 		for _, f := range slices.Backward(polFrags) {
-
-			if f.Forgotten || len(f.Data) == 0 {
+			if f.Forgotten || len(f.Data) == 0 || !strictStoredFragmentHDPValid(f) {
 				continue
 			}
 			var rec struct {
@@ -458,7 +457,7 @@ func (s *Service) hydratePolicyDAGShard(ctx context.Context) error {
 	wantRoot := s.policyDAG.RootHex()
 	if polFrags, err := s.db.ListFragments(PoliciesShard); err == nil {
 		for _, f := range slices.Backward(polFrags) {
-			if f.Forgotten || len(f.Data) == 0 {
+			if f.Forgotten || len(f.Data) == 0 || !strictStoredFragmentHDPValid(f) {
 				continue
 			}
 			var rec struct {
@@ -483,6 +482,17 @@ func (s *Service) hydratePolicyDAGShard(ctx context.Context) error {
 		s.policyDAGRef = &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
 	}
 	return nil
+}
+
+func strictStoredFragmentHDPValid(f store.FragmentRecord) bool {
+	if len(f.Provenance) == 0 {
+		return false
+	}
+	hdpB, err := hex.DecodeString(strings.TrimSpace(f.HDP))
+	if err != nil || len(hdpB) != 32 {
+		return false
+	}
+	return core.VerifyHDP(f.Data, f.Provenance, hdpB)
 }
 
 func extractStoredAxiomRules(data []byte) []string {

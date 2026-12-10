@@ -202,7 +202,7 @@ func FormatUnsealedOnlyMeBlock(plaintext string) string {
 
 // ApplyStubReplacements applies non-overlapping byte-span replacements against normalized `\n` source bytes.
 func ApplyStubReplacements(src []byte, reps []StubReplacement) []byte {
-	normSrc := bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
+	normSrc := normalizeMarkdownBytes(src)
 	if len(reps) == 0 {
 		return normSrc
 	}

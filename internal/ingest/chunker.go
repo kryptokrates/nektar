@@ -43,7 +43,7 @@ func ChunkDocument(relPath, mediaType, rawText string, targetWords int) []Chunk 
 	if targetWords <= 0 {
 		targetWords = DefaultTargetWords
 	}
-	normalized := strings.ReplaceAll(rawText, "\r\n", "\n")
+	normalized := strings.ReplaceAll(strings.TrimPrefix(rawText, "\uFEFF"), "\r\n", "\n")
 	if strings.TrimSpace(normalized) == "" {
 		return nil
 	}
@@ -141,7 +141,7 @@ type goldmarkHeadingInfo struct {
 }
 
 func detectGoldmarkHeadingLines(body string) map[int]goldmarkHeadingInfo {
-	src := []byte(body)
+	src := []byte(strings.TrimPrefix(body, "\uFEFF"))
 	doc := goldmark.New().Parser().Parse(text.NewReader(src))
 	out := make(map[int]goldmarkHeadingInfo)
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {

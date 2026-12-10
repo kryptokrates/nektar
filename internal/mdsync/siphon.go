@@ -78,10 +78,16 @@ type byteSpan struct {
 	end   int
 }
 
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+func normalizeMarkdownBytes(src []byte) []byte {
+	return bytes.ReplaceAll(bytes.TrimPrefix(src, utf8BOM), []byte("\r\n"), []byte("\n"))
+}
+
 // ParseMarkdownPlan parses raw `.md` bytes using yuin/goldmark + goldmark-meta into deterministic
 // heading-addressed sections, `[!ONLY-ME]` blocks, and existing `[!LOCKED]` stubs.
 func ParseMarkdownPlan(relPath string, src []byte) ParsedPlan {
-	normSrc := bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
+	normSrc := normalizeMarkdownBytes(src)
 	cleanRel := strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(relPath), "\\", "/"), "/")
 	if cleanRel == "" {
 		cleanRel = "PLAN.md"

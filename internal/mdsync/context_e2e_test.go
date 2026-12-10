@@ -405,3 +405,17 @@ func TestSameLineConflictLinksContradictionEdgeAndSurfacesToNextAgent(t *testing
 		t.Fatalf("expected Recall item for 5s edit to surface RefinementContradicts edge targeting mcpRes.Seq=%d; items=%+v", mcpRes.Seq, items)
 	}
 }
+
+func TestParseMarkdownPlanStripsUTF8BOM(t *testing.T) {
+	bomSrc := append([]byte{0xEF, 0xBB, 0xBF}, []byte("## Auth\r\nUse BRC-104 signatures.\r\n\r\n## Pricing\r\nPro is $29/mo.\r\n\r\n> [!ONLY-ME]\r\n> Margin floor 68%.\r\n")...)
+	plan := ParseMarkdownPlan("PLAN.md", bomSrc)
+	if len(plan.Sections) != 2 {
+		t.Fatalf("expected 2 sections, got %d (%+v)", len(plan.Sections), plan.Sections)
+	}
+	if plan.Sections[0].Slug != "auth" || plan.Sections[0].Path != "PLAN.md#auth" {
+		t.Fatalf("expected first section slug=auth path=PLAN.md#auth, got slug=%q path=%q", plan.Sections[0].Slug, plan.Sections[0].Path)
+	}
+	if plan.Sections[1].Slug != "pricing" || len(plan.OnlyMeBlocks) != 1 || plan.OnlyMeBlocks[0].SectionSlug != "pricing" {
+		t.Fatalf("expected pricing section + 1 OnlyMe block, got sections=%+v blocks=%+v", plan.Sections, plan.OnlyMeBlocks)
+	}
+}

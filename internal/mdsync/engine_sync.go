@@ -136,7 +136,7 @@ func (e *Engine) SyncFile(ctx context.Context, targetPath string) (*SyncReport, 
 	if rErr != nil {
 		return nil, rErr
 	}
-	normBytes := bytes.ReplaceAll(rawBytes, []byte("\r\n"), []byte("\n"))
+	normBytes := normalizeMarkdownBytes(rawBytes)
 	rep := &SyncReport{Repo: e.repo, Branch: e.branch, ScannedFiles: 1}
 	if e.consumeEchoHash(normBytes) {
 		return rep, nil

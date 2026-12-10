@@ -562,10 +562,6 @@ func (b *Broker) mintBboxCarrierBEEF(ctx context.Context, protoWallet sdkwallet.
 	return beef, err
 }
 
-func (b *Broker) publishBboxReceiptAsync(hubURL, office, envTxID string, created uint64) {
-	b.publishBboxReceiptWithSecretAsync(hubURL, office, envTxID, "", created)
-}
-
 func (b *Broker) publishBboxReceiptWithSecretAsync(hubURL, office, envTxID, relaySecretHex string, created uint64) {
 	if b.disc == nil || b.engine == nil || b.engine.signer == nil || len(envTxID) != 64 || strings.HasPrefix(envTxID, "br-") {
 		return

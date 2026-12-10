@@ -75,10 +75,10 @@ func (s *Service) FetchHubRelayDescriptor(ctx context.Context, hubURL string) (H
 
 // ProbeHubRelayRoute performs a bounded BFS (up to maxHops, max 12 nodes) starting from seedHosts
 // over `GET /.well-known/nektar/relay` and returns every paid Hub hop (`MinRelayFeeSats > 0`)
-// deduplicated by 20-byte HubPKH. On free Hub clusters, it returns (nil, nil).
-func (s *Service) ProbeHubRelayRoute(ctx context.Context, seedHosts []string, maxHops int) ([]HubRelayHopQuote, error) {
+// deduplicated by 20-byte HubPKH. On free Hub clusters, it returns nil.
+func (s *Service) ProbeHubRelayRoute(ctx context.Context, seedHosts []string, maxHops int) []HubRelayHopQuote {
 	if s == nil {
-		return nil, nil
+		return nil
 	}
 	if maxHops <= 0 {
 		maxHops = 4
@@ -126,7 +126,7 @@ func (s *Service) ProbeHubRelayRoute(ctx context.Context, seedHosts []string, ma
 			}
 		}
 	}
-	return paid, nil
+	return paid
 }
 
 // ApproveRelayFee checks operator HubFeePolicy before locking sender satoshis into NektarRelayBounty.

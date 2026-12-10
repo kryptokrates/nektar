@@ -76,8 +76,8 @@ func (b *Broker) prepareRelaySecret(ctx context.Context, hosts []string) string 
 	if len(hosts) == 0 {
 		hosts = b.disc.ActiveHosts()
 	}
-	paidHops, err := b.disc.ProbeHubRelayRoute(ctx, hosts, 5)
-	if err != nil || len(paidHops) == 0 {
+	paidHops := b.disc.ProbeHubRelayRoute(ctx, hosts, 5)
+	if len(paidHops) == 0 {
 		return ""
 	}
 	var sec [32]byte
@@ -124,8 +124,8 @@ func (b *Broker) fundRelayBountyHeader(
 	if len(hosts) == 0 {
 		hosts = b.disc.ActiveHosts()
 	}
-	paidHops, err := b.disc.ProbeHubRelayRoute(ctx, hosts, 5)
-	if err != nil || len(paidHops) == 0 {
+	paidHops := b.disc.ProbeHubRelayRoute(ctx, hosts, 5)
+	if len(paidHops) == 0 {
 		return "", nil
 	}
 	_, carrierTx, _, err := guard.ParseBEEF(carrierBEEF, guard.DefaultBound)

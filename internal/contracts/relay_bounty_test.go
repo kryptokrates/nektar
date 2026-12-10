@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 )
 
-func makeTestKeyAndSigner(t *testing.T) (*ec.PrivateKey, []byte, CovenantSighashSigner) {
+func makeTestKeyAndSigner(t *testing.T) ([]byte, CovenantSighashSigner) {
 	t.Helper()
 	priv, err := ec.NewPrivateKey()
 	if err != nil {
@@ -29,7 +29,7 @@ func makeTestKeyAndSigner(t *testing.T) (*ec.PrivateKey, []byte, CovenantSighash
 		}
 		return sig, pub, nil
 	}
-	return priv, pkh, signer
+	return pkh, signer
 }
 
 func makeFakeRelayFundingTx(t *testing.T, outputs ...*transaction.TransactionOutput) *transaction.Transaction {
@@ -53,10 +53,10 @@ func makeFakeRelayFundingTx(t *testing.T, outputs ...*transaction.TransactionOut
 
 func TestRelayBountyRoundTripClaimBatchAndRefund(t *testing.T) {
 	ctx := context.Background()
-	_, senderPKH, senderSigner := makeTestKeyAndSigner(t)
-	_, hub1PKH, hub1Signer := makeTestKeyAndSigner(t)
-	_, hub2PKH, hub2Signer := makeTestKeyAndSigner(t)
-	_, hub3PKH, hub3Signer := makeTestKeyAndSigner(t)
+	senderPKH, senderSigner := makeTestKeyAndSigner(t)
+	hub1PKH, hub1Signer := makeTestKeyAndSigner(t)
+	hub2PKH, hub2Signer := makeTestKeyAndSigner(t)
+	hub3PKH, hub3Signer := makeTestKeyAndSigner(t)
 
 	var envCommit1, secret1, envCommit2, secret2 [32]byte
 	_, _ = rand.Read(envCommit1[:])

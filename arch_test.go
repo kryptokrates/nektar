@@ -42,6 +42,7 @@ var packageLayer = map[string]int{
 	"tee":         1,
 	"codeindex":   1,
 	"vector":      1,
+	"nli":         1,
 
 	// Layer 2: chain, storage repositories, backup, shared testkit.
 	"chain":   2,

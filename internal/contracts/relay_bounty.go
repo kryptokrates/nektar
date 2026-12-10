@@ -218,6 +218,49 @@ type RelayBountyClaimInput struct {
 	Signer         CovenantSighashSigner
 }
 
+func validateRelayBountyPrevOut(i int, kind string, bountyTx *transaction.Transaction, vout uint32, params RelayBountyParams) (*transaction.TransactionOutput, error) {
+	if err := params.Validate(); err != nil {
+		return nil, fmt.Errorf("contracts: %s input[%d]: %w", kind, i, err)
+	}
+	if bountyTx == nil || int(vout) >= len(bountyTx.Outputs) || bountyTx.Outputs[vout] == nil {
+		return nil, fmt.Errorf("contracts: %s input[%d] invalid bountyTx/vout", kind, i)
+	}
+	prevOut := bountyTx.Outputs[vout]
+	expectedLock, err := EncodeRelayBountyLockingScript(params)
+	if err != nil {
+		return nil, err
+	}
+	if prevOut.LockingScript == nil || !bytes.Equal(*prevOut.LockingScript, *expectedLock) {
+		return nil, fmt.Errorf("contracts: %s input[%d] locking script mismatch", kind, i)
+	}
+	return prevOut, nil
+}
+
+func unlockRelayBountyClaimInput(
+	ctx context.Context,
+	art *FullArtifact,
+	tx *transaction.Transaction,
+	i int,
+	in RelayBountyClaimInput,
+) (*script.Script, error) {
+	prevOut := in.BountyTx.Outputs[in.BountyVout]
+	prevScript := []byte(*prevOut.LockingScript)
+	// Method 0 (claim) executes in OP_IF before OP_CODESEPARATOR (which sits in OP_ELSE for refund),
+	// so OP_CHECKSIG hashes the full prevScript (codeSepOffset = -1).
+	preimage, err := ComputeOpPushTxPreimage(tx, i, prevScript, prevOut.Satoshis, -1, sighash.AllForkID)
+	if err != nil {
+		return nil, fmt.Errorf("contracts: claim preimage[%d]: %w", i, err)
+	}
+	sigWithFlag, hopPub, err := in.Signer(ctx, in.Params.HopPKH, core.DSHA256(preimage))
+	if err != nil {
+		return nil, fmt.Errorf("contracts: claim sign[%d]: %w", i, err)
+	}
+	if len(hopPub) != 33 || !bytes.Equal(core.Hash160(hopPub), in.Params.HopPKH) {
+		return nil, fmt.Errorf("contracts: claim signer[%d] pubkey does not match hopPkh", i)
+	}
+	return BuildMethodUnlockingScript(art, "claim", nil, []any{sigWithFlag, hopPub, in.DeliverySecret[:]})
+}
+
 // BuildRelayBountyClaimTx constructs, signs, unlocks, and Chronicle-VM-verifies a single-input or
 // multi-input batch Claim(hopSig, hopPub, deliverySecret) transaction paying payoutPKH.
 func BuildRelayBountyClaimTx(
@@ -242,25 +285,15 @@ func BuildRelayBountyClaimTx(
 	prevOuts := make([]*transaction.TransactionOutput, len(inputs))
 	var totalSats uint64
 	for i, in := range inputs {
-		if err := in.Params.Validate(); err != nil {
-			return nil, fmt.Errorf("contracts: claim input[%d]: %w", i, err)
-		}
 		if in.Signer == nil {
 			return nil, fmt.Errorf("contracts: claim input[%d] missing hop signer", i)
-		}
-		if in.BountyTx == nil || int(in.BountyVout) >= len(in.BountyTx.Outputs) || in.BountyTx.Outputs[in.BountyVout] == nil {
-			return nil, fmt.Errorf("contracts: claim input[%d] invalid bountyTx/vout", i)
 		}
 		if RelayDeliveryCommitment(in.Params.EnvelopeCommit, in.DeliverySecret) != in.Params.DeliveryCommit {
 			return nil, fmt.Errorf("contracts: claim input[%d] deliverySecret does not match deliveryCommit", i)
 		}
-		prevOut := in.BountyTx.Outputs[in.BountyVout]
-		expectedLock, lErr := EncodeRelayBountyLockingScript(in.Params)
-		if lErr != nil {
-			return nil, lErr
-		}
-		if prevOut.LockingScript == nil || !bytes.Equal(*prevOut.LockingScript, *expectedLock) {
-			return nil, fmt.Errorf("contracts: claim input[%d] locking script mismatch", i)
+		prevOut, vErr := validateRelayBountyPrevOut(i, "claim", in.BountyTx, in.BountyVout, in.Params)
+		if vErr != nil {
+			return nil, vErr
 		}
 		prevOuts[i] = prevOut
 		totalSats += prevOut.Satoshis
@@ -272,7 +305,6 @@ func BuildRelayBountyClaimTx(
 		})
 	}
 	if minerFeeSats == 0 {
-		// ~1 sat/kB floor with safety margin across N ~740B inputs + 34B output.
 		minerFeeSats = max(uint64(1), uint64((len(inputs)*760+60+999)/1000))
 	}
 	if totalSats <= minerFeeSats {
@@ -284,25 +316,7 @@ func BuildRelayBountyClaimTx(
 	})
 
 	for i, in := range inputs {
-		prevScript := []byte(*prevOuts[i].LockingScript)
-		// Method 0 (claim) executes in OP_IF before OP_CODESEPARATOR (which sits in OP_ELSE for refund),
-		// so OP_CHECKSIG hashes the full prevScript (codeSepOffset = -1).
-		preimage, pErr := ComputeOpPushTxPreimage(tx, i, prevScript, prevOuts[i].Satoshis, -1, sighash.AllForkID)
-		if pErr != nil {
-			return nil, fmt.Errorf("contracts: claim preimage[%d]: %w", i, pErr)
-		}
-		sigWithFlag, hopPub, sErr := in.Signer(ctx, in.Params.HopPKH, core.DSHA256(preimage))
-		if sErr != nil {
-			return nil, fmt.Errorf("contracts: claim sign[%d]: %w", i, sErr)
-		}
-		if len(hopPub) != 33 || !bytes.Equal(core.Hash160(hopPub), in.Params.HopPKH) {
-			return nil, fmt.Errorf("contracts: claim signer[%d] pubkey does not match hopPkh", i)
-		}
-		unlock, uErr := BuildMethodUnlockingScript(art, "claim", nil, []any{
-			sigWithFlag,
-			hopPub,
-			in.DeliverySecret[:],
-		})
+		unlock, uErr := unlockRelayBountyClaimInput(ctx, art, tx, i, in)
 		if uErr != nil {
 			return nil, uErr
 		}
@@ -321,6 +335,31 @@ type RelayBountyRefundInput struct {
 	BountyTx   *transaction.Transaction
 	BountyVout uint32
 	Params     RelayBountyParams
+}
+
+func unlockRelayBountyRefundInput(
+	ctx context.Context,
+	art *FullArtifact,
+	tx *transaction.Transaction,
+	i int,
+	in RelayBountyRefundInput,
+	signer CovenantSighashSigner,
+) (*script.Script, error) {
+	prevOut := in.BountyTx.Outputs[in.BountyVout]
+	prevScript := []byte(*prevOut.LockingScript)
+	codeSepIdx := ResolveMethodCodeSepOffset(art, prevScript, 1) // method 1 = refund (post-OP_CODESEPARATOR)
+	preimage, err := ComputeOpPushTxPreimage(tx, i, prevScript, prevOut.Satoshis, codeSepIdx, sighash.AllForkID)
+	if err != nil {
+		return nil, fmt.Errorf("contracts: refund preimage[%d]: %w", i, err)
+	}
+	sigWithFlag, depPub, err := signer(ctx, in.Params.DepositorPKH, core.DSHA256(preimage))
+	if err != nil {
+		return nil, fmt.Errorf("contracts: refund sign[%d]: %w", i, err)
+	}
+	if len(depPub) != 33 || !bytes.Equal(core.Hash160(depPub), in.Params.DepositorPKH) {
+		return nil, fmt.Errorf("contracts: refund signer[%d] pubkey does not match depositorPkh", i)
+	}
+	return BuildMethodUnlockingScript(art, "refund", nil, []any{sigWithFlag, depPub, preimage})
 }
 
 // BuildRelayBountyRefundTx constructs, signs, unlocks, and Chronicle-VM-verifies a single-input or
@@ -353,28 +392,15 @@ func BuildRelayBountyRefundTx(
 	prevOuts := make([]*transaction.TransactionOutput, len(inputs))
 	var totalSats uint64
 	for i, in := range inputs {
-		if err := in.Params.Validate(); err != nil {
-			return nil, fmt.Errorf("contracts: refund input[%d]: %w", i, err)
-		}
 		if !bytes.Equal(in.Params.DepositorPKH, depositorPKH) {
 			return nil, fmt.Errorf("contracts: refund input[%d] depositorPkh mismatch in batch", i)
 		}
-		if uint64(lockTime) < in.Params.RefundAfter {
-			return nil, fmt.Errorf("contracts: refund input[%d] lockTime %d < refundAfter %d", i, lockTime, in.Params.RefundAfter)
+		if uint64(lockTime) < in.Params.RefundAfter || (in.Params.RefundAfter < 500_000_000) != (lockTime < 500_000_000) {
+			return nil, fmt.Errorf("contracts: refund input[%d] invalid lockTime %d for refundAfter %d", i, lockTime, in.Params.RefundAfter)
 		}
-		if (in.Params.RefundAfter < 500_000_000) != (lockTime < 500_000_000) {
-			return nil, fmt.Errorf("contracts: refund input[%d] lockTime %d domain mismatches refundAfter %d", i, lockTime, in.Params.RefundAfter)
-		}
-		if in.BountyTx == nil || int(in.BountyVout) >= len(in.BountyTx.Outputs) || in.BountyTx.Outputs[in.BountyVout] == nil {
-			return nil, fmt.Errorf("contracts: refund input[%d] invalid bountyTx/vout", i)
-		}
-		prevOut := in.BountyTx.Outputs[in.BountyVout]
-		expectedLock, lErr := EncodeRelayBountyLockingScript(in.Params)
-		if lErr != nil {
-			return nil, lErr
-		}
-		if prevOut.LockingScript == nil || !bytes.Equal(*prevOut.LockingScript, *expectedLock) {
-			return nil, fmt.Errorf("contracts: refund input[%d] locking script mismatch", i)
+		prevOut, vErr := validateRelayBountyPrevOut(i, "refund", in.BountyTx, in.BountyVout, in.Params)
+		if vErr != nil {
+			return nil, vErr
 		}
 		prevOuts[i] = prevOut
 		totalSats += prevOut.Satoshis
@@ -397,24 +423,7 @@ func BuildRelayBountyRefundTx(
 	})
 
 	for i, in := range inputs {
-		prevScript := []byte(*prevOuts[i].LockingScript)
-		codeSepIdx := ResolveMethodCodeSepOffset(art, prevScript, 1) // method 1 = refund (post-OP_CODESEPARATOR)
-		preimage, pErr := ComputeOpPushTxPreimage(tx, i, prevScript, prevOuts[i].Satoshis, codeSepIdx, sighash.AllForkID)
-		if pErr != nil {
-			return nil, fmt.Errorf("contracts: refund preimage[%d]: %w", i, pErr)
-		}
-		sigWithFlag, depPub, sErr := signer(ctx, in.Params.DepositorPKH, core.DSHA256(preimage))
-		if sErr != nil {
-			return nil, fmt.Errorf("contracts: refund sign[%d]: %w", i, sErr)
-		}
-		if len(depPub) != 33 || !bytes.Equal(core.Hash160(depPub), in.Params.DepositorPKH) {
-			return nil, fmt.Errorf("contracts: refund signer[%d] pubkey does not match depositorPkh", i)
-		}
-		unlock, uErr := BuildMethodUnlockingScript(art, "refund", nil, []any{
-			sigWithFlag,
-			depPub,
-			preimage,
-		})
+		unlock, uErr := unlockRelayBountyRefundInput(ctx, art, tx, i, in, signer)
 		if uErr != nil {
 			return nil, uErr
 		}

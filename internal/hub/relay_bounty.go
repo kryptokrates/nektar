@@ -373,16 +373,13 @@ func (n *Node) inspectAndGateBboxRelayBounty(
 	meta, _ := ctx.Value(pushHopCtxKey{}).(pushHopMeta)
 	incomingHdr := strings.TrimSpace(meta.relayBountyHdr)
 
-	_, env, parsedRcpt, decErr := bstack.DecodeVerifiedBboxCarrier(tx)
-	if decErr != nil {
-		// Funding tree or malformed carrier: let topic manager validate/refuse normally.
-		return nil, incomingHdr, nil
-	}
+	_, env, parsedRcpt, _ := bstack.DecodeVerifiedBboxCarrier(tx)
 	if parsedRcpt != nil {
 		// bbr\x01 delivery receipts retire ls_bbox storage and unlock Hub relay bounties -> ALWAYS FREE!
 		return parsedRcpt, "", nil
 	}
 	if env == nil {
+		// Funding tree or non-envelope carrier: let topic manager validate/refuse normally.
 		return nil, incomingHdr, nil
 	}
 
@@ -449,58 +446,78 @@ func parseWildcardHopKeys(hexKeys []string) map[string]string {
 	return out
 }
 
+func stripConsumedWildcardHeader(wire RelayBountyWire, incomingHdr, consumedWildcardHex string) string {
+	if consumedWildcardHex == "" {
+		return incomingHdr
+	}
+	kept := make([]string, 0, len(wire.WildcardKeysHex))
+	stripped := false
+	for _, k := range wire.WildcardKeysHex {
+		if !stripped && strings.EqualFold(strings.TrimSpace(k), consumedWildcardHex) {
+			stripped = true
+			continue
+		}
+		kept = append(kept, k)
+	}
+	wire.WildcardKeysHex = kept
+	if enc, err := EncodeRelayBountyHeader(wire); err == nil {
+		return enc
+	}
+	return incomingHdr
+}
+
+func (n *Node) parseVerifiedBountyTx(ctx context.Context, incomingHdr string) (RelayBountyWire, []byte, *transaction.Transaction, string, error) {
+	wire, err := DecodeRelayBountyHeader(incomingHdr)
+	if err != nil {
+		return RelayBountyWire{}, nil, nil, "", err
+	}
+	bountyBEEF, err := base64.StdEncoding.DecodeString(strings.TrimSpace(wire.BountyBEEFB64))
+	if err != nil || len(bountyBEEF) == 0 {
+		return RelayBountyWire{}, nil, nil, "", errors.New("missing or invalid bountyBeefB64")
+	}
+	_, bountyTx, bountyHash, err := guard.ParseBEEF(bountyBEEF, guard.DefaultBound)
+	if err != nil || bountyTx == nil || bountyHash == nil {
+		return RelayBountyWire{}, nil, nil, "", fmt.Errorf("malformed bounty AtomicBEEF: %w", err)
+	}
+	if n.spvVerifier != nil && n.tracker != nil {
+		if vd := n.spvVerifier.Verify(ctx, bountyBEEF); vd.Result != oespv.ResultOK {
+			return RelayBountyWire{}, nil, nil, "", fmt.Errorf("relay bounty SPV failed (%s): %w", vd.Reason, vd.Err)
+		}
+	}
+	return wire, bountyBEEF, bountyTx, strings.ToLower(bountyHash.String()), nil
+}
+
 func (n *Node) verifyAndRecordHopBounty(
 	ctx context.Context,
 	envCommit [32]byte,
 	incomingHdr string,
 	minFee uint64,
 ) (matched bool, forwardHdr string, err error) {
-	wire, err := DecodeRelayBountyHeader(incomingHdr)
+	wire, bountyBEEF, bountyTx, bountyTxID, err := n.parseVerifiedBountyTx(ctx, incomingHdr)
 	if err != nil {
 		return false, incomingHdr, err
 	}
-	bountyBEEF, err := base64.StdEncoding.DecodeString(strings.TrimSpace(wire.BountyBEEFB64))
-	if err != nil || len(bountyBEEF) == 0 {
-		return false, incomingHdr, errors.New("missing or invalid bountyBeefB64")
-	}
-	_, bountyTx, bountyHash, err := guard.ParseBEEF(bountyBEEF, guard.DefaultBound)
-	if err != nil || bountyTx == nil || bountyHash == nil {
-		return false, incomingHdr, fmt.Errorf("malformed bounty AtomicBEEF: %w", err)
-	}
-	if n.spvVerifier != nil && n.tracker != nil {
-		vd := n.spvVerifier.Verify(ctx, bountyBEEF)
-		if vd.Result != oespv.ResultOK {
-			return false, incomingHdr, fmt.Errorf("relay bounty SPV failed (%s): %w", vd.Reason, vd.Err)
-		}
-	}
 
-	bountyTxID := strings.ToLower(bountyHash.String())
 	hubPKHHex := hex.EncodeToString(n.relayMgr.hubPKH)
 	envCommitHex := hex.EncodeToString(envCommit[:])
 	wildcards := parseWildcardHopKeys(wire.WildcardKeysHex)
+	reqFloor := max(minFee, uint64(2)) // >= 2 sats so 1-sat miner fee leaves >= 1 sat output on single sweep
 
 	n.relayMgr.mu.Lock()
 	defer n.relayMgr.mu.Unlock()
 
-	consumedWildcardHex := ""
 	var chosenRec *pendingRelayBountyRecord
-	reqFloor := max(minFee, uint64(2)) // >= 2 sats so 1-sat miner fee leaves >= 1 sat output on single sweep
-
 	for vout, out := range bountyTx.Outputs {
 		if out == nil || out.LockingScript == nil || out.Satoshis < reqFloor {
 			continue
 		}
 		params, pErr := contracts.ParseRelayBountyLockingScript(*out.LockingScript)
-		if pErr != nil || params.EnvelopeCommit != envCommit {
-			continue
-		}
-		if mErr := n.checkRefundAfterMargin(ctx, params.RefundAfter); mErr != nil {
+		if pErr != nil || params.EnvelopeCommit != envCommit || n.checkRefundAfterMargin(ctx, params.RefundAfter) != nil {
 			continue
 		}
 		opKey := fmt.Sprintf("%s:%d", bountyTxID, vout)
 		if existing, exists := n.relayMgr.recordsByOP[opKey]; exists {
 			if existing.EnvelopeCommitHex == envCommitHex {
-				// Idempotent re-submission of the same carrier + bounty UTXO!
 				return true, incomingHdr, nil
 			}
 			continue
@@ -528,10 +545,8 @@ func (n *Node) verifyAndRecordHopBounty(
 			WildcardKeyHex:    wcKey,
 			AcceptedAt:        time.Now().Unix(),
 		}
-		consumedWildcardHex = wcKey
 		break
 	}
-
 	if chosenRec == nil {
 		return false, incomingHdr, nil
 	}
@@ -542,24 +557,7 @@ func (n *Node) verifyAndRecordHopBounty(
 	}
 	n.relayMgr.saveLocked()
 	n.relayMgr.accepted.Add(1)
-
-	forwardHdr = incomingHdr
-	if consumedWildcardHex != "" {
-		kept := make([]string, 0, len(wire.WildcardKeysHex))
-		stripped := false
-		for _, k := range wire.WildcardKeysHex {
-			if !stripped && strings.EqualFold(strings.TrimSpace(k), consumedWildcardHex) {
-				stripped = true
-				continue
-			}
-			kept = append(kept, k)
-		}
-		wire.WildcardKeysHex = kept
-		if enc, eErr := EncodeRelayBountyHeader(wire); eErr == nil {
-			forwardHdr = enc
-		}
-	}
-	return true, forwardHdr, nil
+	return true, stripConsumedWildcardHeader(wire, incomingHdr, chosenRec.WildcardKeyHex), nil
 }
 
 func signerForRelayRecord(defaultSigner contracts.CovenantSighashSigner, wildcardKeyHex string) (contracts.CovenantSighashSigner, error) {
@@ -567,6 +565,51 @@ func signerForRelayRecord(defaultSigner contracts.CovenantSighashSigner, wildcar
 		return defaultSigner, nil
 	}
 	return contracts.NewOperatorKeySigner("", wildcardKeyHex)
+}
+
+func (n *Node) buildRelayClaimInputForRecord(
+	rec *pendingRelayBountyRecord,
+	envCommit, secret [32]byte,
+) (contracts.RelayBountyClaimInput, bool) {
+	if rec == nil || rec.Claimed {
+		return contracts.RelayBountyClaimInput{}, false
+	}
+	delivBytes, err := hex.DecodeString(rec.DeliveryCommitHex)
+	if err != nil || len(delivBytes) != 32 {
+		return contracts.RelayBountyClaimInput{}, false
+	}
+	var wantDeliv [32]byte
+	copy(wantDeliv[:], delivBytes)
+	if contracts.RelayDeliveryCommitment(envCommit, secret) != wantDeliv {
+		return contracts.RelayBountyClaimInput{}, false
+	}
+	rawBEEF, err := base64.StdEncoding.DecodeString(rec.BountyBEEFB64)
+	if err != nil {
+		return contracts.RelayBountyClaimInput{}, false
+	}
+	_, bTx, _, err := guard.ParseBEEF(rawBEEF, guard.DefaultBound)
+	if err != nil || bTx == nil || int(rec.BountyVout) >= len(bTx.Outputs) {
+		return contracts.RelayBountyClaimInput{}, false
+	}
+	sigFn, err := signerForRelayRecord(n.relayMgr.signer, rec.WildcardKeyHex)
+	if err != nil || sigFn == nil {
+		return contracts.RelayBountyClaimInput{}, false
+	}
+	hopPKH, _ := hex.DecodeString(rec.HopPKHHex)
+	depPKH, _ := hex.DecodeString(rec.DepositorPKHHex)
+	return contracts.RelayBountyClaimInput{
+		BountyTx:       bTx,
+		BountyVout:     rec.BountyVout,
+		DeliverySecret: secret,
+		Signer:         sigFn,
+		Params: contracts.RelayBountyParams{
+			HopPKH:         hopPKH,
+			DepositorPKH:   depPKH,
+			EnvelopeCommit: envCommit,
+			DeliveryCommit: wantDeliv,
+			RefundAfter:    rec.RefundAfter,
+		},
+	}, true
 }
 
 // sweepRelayBountiesForReceipt sweeps all pending NektarRelayBounty outputs on this Hub unlocked
@@ -580,71 +623,25 @@ func (n *Node) sweepRelayBountiesForReceipt(ctx context.Context, rcpt *boxrec.Re
 		return
 	}
 
-	type claimCandidate struct {
-		rec   *pendingRelayBountyRecord
-		input contracts.RelayBountyClaimInput
-	}
-	var candidates []claimCandidate
+	var matchedRecs []*pendingRelayBountyRecord
+	var claimInputs []contracts.RelayBountyClaimInput
 
 	n.relayMgr.mu.Lock()
 	for envCommit, secret := range secrets {
-		opKeys := n.relayMgr.outpointsByEnv[envCommit]
-		for _, opKey := range opKeys {
+		for _, opKey := range n.relayMgr.outpointsByEnv[envCommit] {
 			rec := n.relayMgr.recordsByOP[opKey]
-			if rec == nil || rec.Claimed {
-				continue
+			if in, ok := n.buildRelayClaimInputForRecord(rec, envCommit, secret); ok {
+				matchedRecs = append(matchedRecs, rec)
+				claimInputs = append(claimInputs, in)
 			}
-			delivBytes, dErr := hex.DecodeString(rec.DeliveryCommitHex)
-			if dErr != nil || len(delivBytes) != 32 {
-				continue
-			}
-			var wantDeliv [32]byte
-			copy(wantDeliv[:], delivBytes)
-			if contracts.RelayDeliveryCommitment(envCommit, secret) != wantDeliv {
-				continue
-			}
-			rawBEEF, bErr := base64.StdEncoding.DecodeString(rec.BountyBEEFB64)
-			if bErr != nil {
-				continue
-			}
-			_, bTx, _, pErr := guard.ParseBEEF(rawBEEF, guard.DefaultBound)
-			if pErr != nil || bTx == nil || int(rec.BountyVout) >= len(bTx.Outputs) {
-				continue
-			}
-			hopPKH, _ := hex.DecodeString(rec.HopPKHHex)
-			depPKH, _ := hex.DecodeString(rec.DepositorPKHHex)
-			sigFn, sErr := signerForRelayRecord(n.relayMgr.signer, rec.WildcardKeyHex)
-			if sErr != nil || sigFn == nil {
-				continue
-			}
-			candidates = append(candidates, claimCandidate{
-				rec: rec,
-				input: contracts.RelayBountyClaimInput{
-					BountyTx:       bTx,
-					BountyVout:     rec.BountyVout,
-					DeliverySecret: secret,
-					Signer:         sigFn,
-					Params: contracts.RelayBountyParams{
-						HopPKH:         hopPKH,
-						DepositorPKH:   depPKH,
-						EnvelopeCommit: envCommit,
-						DeliveryCommit: wantDeliv,
-						RefundAfter:    rec.RefundAfter,
-					},
-				},
-			})
 		}
 	}
 	n.relayMgr.mu.Unlock()
 
-	if len(candidates) == 0 {
+	if len(claimInputs) == 0 {
 		return
 	}
 
-	claimInputs := make([]contracts.RelayBountyClaimInput, len(candidates))
-	for i, c := range candidates {
-		claimInputs[i] = c.input
-	}
 	claimTx, err := contracts.BuildRelayBountyClaimTx(ctx, claimInputs, n.relayMgr.payoutPKH, 0)
 	if err != nil {
 		n.relayMgr.claimErrors.Add(1)
@@ -662,17 +659,17 @@ func (n *Node) sweepRelayBountiesForReceipt(ctx context.Context, rcpt *boxrec.Re
 	claimTxHex := claimTx.Hex()
 	now := time.Now().Unix()
 	n.relayMgr.mu.Lock()
-	for _, c := range candidates {
-		c.rec.Claimed = true
-		c.rec.ClaimTxID = claimTxID
-		c.rec.ClaimTxHex = claimTxHex
-		c.rec.ClaimedAt = now
-		c.rec.WildcardKeyHex = ""
+	for _, rec := range matchedRecs {
+		rec.Claimed = true
+		rec.ClaimTxID = claimTxID
+		rec.ClaimTxHex = claimTxHex
+		rec.ClaimedAt = now
+		rec.WildcardKeyHex = ""
 	}
 	n.relayMgr.saveLocked()
 	n.relayMgr.mu.Unlock()
 
-	n.relayMgr.claimed.Add(uint64(len(candidates)))
+	n.relayMgr.claimed.Add(uint64(len(matchedRecs)))
 	n.relayMgr.satsClaimed.Add(claimedSats)
 }
 

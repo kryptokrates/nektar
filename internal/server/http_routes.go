@@ -438,7 +438,7 @@ func (a *App) handleAutonomyBackupConfig(w http.ResponseWriter, r *http.Request)
 	if in.IntervalHours > 0 {
 		interval = time.Duration(in.IntervalHours) * time.Hour
 	}
-	st, err := a.backupMgr.ConfigureLocalDir(a.bgCtx, in.Dir, interval, in.Keep)
+	st, err := a.backupMgr.ConfigureLocalDir(a.bgCtx, in.Dir, interval, in.Keep) //nolint:contextcheck // background backup scheduler must outlive HTTP request
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

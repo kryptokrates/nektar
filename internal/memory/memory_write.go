@@ -1221,6 +1221,7 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 	isUserEdit := in.cascadeDepth == 0 && in.Source != "aorg-cascade"
 	if in.Supersedes > 0 {
 		seenSup[fmt.Sprintf("%s#%d", in.Shard, in.Supersedes)] = true
+		s.evictFragmentVector(in.Shard, in.Supersedes)
 		if imp, err := s.OnRevision(ctx, in.Shard, in.Supersedes); err == nil {
 			impacted = append(impacted, imp...)
 		}
@@ -1238,6 +1239,9 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 			continue
 		}
 		seenSup[k] = true
+		if e.Kind == core.RefinementSupersedes {
+			s.evictFragmentVector(e.TargetShard, e.TargetSeq)
+		}
 		if imp, err := s.OnRevision(ctx, e.TargetShard, e.TargetSeq); err == nil {
 			impacted = append(impacted, imp...)
 		}

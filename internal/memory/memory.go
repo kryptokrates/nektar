@@ -237,13 +237,8 @@ type Service struct {
 	vecMu                  sync.RWMutex
 	hybridEmbedder         vector.Embedder
 	pinnedEmbedModel       string
-	vecIndex               *vector.HNSW
-	vecPrivate             map[string]bool
-	vecLevels              map[string]int
-	vecLoaded              bool
+	vecByShard             map[string]*shardVectorIndex
 	vecModelID             string
-	vecHasSkippedPrivate   bool
-	vecLastPrivateRetry    time.Time
 	queryVecMu             sync.Mutex
 	queryVecCache          map[string]cachedQueryVec
 	backfillMu             sync.Mutex

@@ -341,7 +341,8 @@ func (a *App) handleLLMProxy(w http.ResponseWriter, r *http.Request, provider, s
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized (pass X-Nektar-Token or composite nkt:<nektarToken>:<providerKey>)"})
 		return
 	}
-	r = r.WithContext(withProxyPrincipal(r.Context(), a.resolveProxyPrincipal(r, provider)))
+	ctx := withProxyPrincipal(r.Context(), a.resolveProxyPrincipal(r, provider))
+	r = r.WithContext(ctx)
 
 	upstreamBase := a.cfg.OpenAIUpstream
 	if provider == "anthropic" {
@@ -375,7 +376,7 @@ func (a *App) handleLLMProxy(w http.ResponseWriter, r *http.Request, provider, s
 	var recalledRefs []reasoning.FragmentRef
 	var clientStream bool
 	if isInferencePost {
-		rawBody, userPrompt, memoryHits, recalledRefs, clientStream = a.prepareProxyInferenceBody(r.Context(), proxyInferenceOpts{
+		rawBody, userPrompt, memoryHits, recalledRefs, clientStream = a.prepareProxyInferenceBody(ctx, proxyInferenceOpts{
 			provider:        provider,
 			subPath:         subPath,
 			shard:           shard,
@@ -386,7 +387,7 @@ func (a *App) handleLLMProxy(w http.ResponseWriter, r *http.Request, provider, s
 		}, rawBody)
 	}
 
-	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, bytes.NewReader(rawBody))
+	upReq, err := http.NewRequestWithContext(ctx, r.Method, targetURL, bytes.NewReader(rawBody))
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return

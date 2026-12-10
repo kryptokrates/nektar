@@ -155,7 +155,10 @@ func (tb *Toolbox) checkShardHasShareableNotes(ctx context.Context, shard string
 		VerifySPV:            false,
 		AllowUnanchoredDraft: true,
 	})
-	if err != nil || len(active) == 0 {
+	if err != nil {
+		return nil //nolint:nilerr // recall errors fall through to normal listing validation
+	}
+	if len(active) == 0 {
 		return nil
 	}
 	shareableCount := 0

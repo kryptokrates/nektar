@@ -111,16 +111,6 @@ func (b *Broker) WarmPostageTrees(ctx context.Context) {
 	}
 }
 
-func (b *Broker) enqueueBboxOutboxWithPostage(
-	hosts []string,
-	office, box, recipientPub string,
-	envCBOR []byte,
-	expiresUnix uint64,
-	useWalletPostage bool,
-) {
-	b.enqueueBboxOutboxWithRelay(hosts, office, box, recipientPub, envCBOR, "", expiresUnix, useWalletPostage)
-}
-
 func (b *Broker) enqueueBboxOutboxWithRelay(
 	hosts []string,
 	office, box, recipientPub string,

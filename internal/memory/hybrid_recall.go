@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/store"
@@ -147,32 +148,60 @@ func composeEmbeddingText(path, class, text string) string {
 	return b.String()
 }
 
+// shardVectorIndex holds a lazily-hydrated per-topic (per-shard) RAM HNSW index alongside
+// its private/level access-control metadata so single-topic queries never suffer cross-topic
+// HNSW post-filter starvation and excluded shards (e.g. code-*) are never decrypted or scanned.
+type shardVectorIndex struct {
+	mu                sync.RWMutex
+	idx               *vector.HNSW
+	private           map[string]bool
+	levels            map[string]int
+	loaded            bool
+	hasSkippedPrivate bool
+	lastPrivateRetry  time.Time
+}
+
+func isSyntheticSnapshotClass(class string) bool {
+	switch strings.ToLower(strings.TrimSpace(class)) {
+	case "merge", "delete", "revert", "snapshot", "cherry-pick", "tombstone":
+		return true
+	default:
+		return false
+	}
+}
+
+// isIndexableForEmbeddings returns false for system shards, forgotten fragments,
+// non-destructive retraction JSON markers, and synthetic Git tree-snapshot commit stubs.
+func isIndexableForEmbeddings(rec store.FragmentRecord) bool {
+	if rec.Forgotten || IsSystemShard(rec.Shard) {
+		return false
+	}
+	cls := strings.ToLower(strings.TrimSpace(rec.Class))
+	if cls == "retraction" {
+		return false
+	}
+	if strings.TrimSpace(rec.Path) == "" && isSyntheticSnapshotClass(cls) {
+		return false
+	}
+	return true
+}
+
 // SetHybridEmbedder attaches or replaces the pluggable semantic embedding provider (nil disables vector search).
 func (s *Service) SetHybridEmbedder(emb vector.Embedder) {
 	s.vecMu.Lock()
 	s.hybridEmbedder = emb
-	s.vecIndex = nil
-	s.vecPrivate = nil
-	s.vecLevels = nil
-	s.vecLoaded = false
+	s.vecByShard = nil
 	s.vecModelID = ""
-	s.vecHasSkippedPrivate = false
-	s.vecLastPrivateRetry = time.Time{}
 	s.vecMu.Unlock()
 	s.wakeEmbeddingBackfill()
 }
 
-// ResetVectorIndexCache forces the RAM HNSW index to reload from SQLite on the next query/write
+// ResetVectorIndexCache forces per-topic RAM HNSW indexes to reload lazily from SQLite on the next query/write
 // (e.g. after AdaptiveEmbedder hot-swaps models or after wallet unlock).
 func (s *Service) ResetVectorIndexCache() {
 	s.vecMu.Lock()
-	s.vecIndex = nil
-	s.vecPrivate = nil
-	s.vecLevels = nil
-	s.vecLoaded = false
+	s.vecByShard = nil
 	s.vecModelID = ""
-	s.vecHasSkippedPrivate = false
-	s.vecLastPrivateRetry = time.Time{}
 	s.vecMu.Unlock()
 }
 
@@ -210,95 +239,154 @@ func (s *Service) DeterministicExtractorOnly() bool {
 	return s != nil && s.detExtractorOnly.Load()
 }
 
-func (s *Service) ensureVectorIndex() (*vector.HNSW, map[string]bool, vector.Embedder) {
+func (s *Service) activeEmbedderAndModel() (vector.Embedder, string) {
 	s.vecMu.RLock()
 	emb := s.hybridEmbedder
+	pinned := s.pinnedEmbedModel
+	s.vecMu.RUnlock()
 	if emb == nil {
-		s.vecMu.RUnlock()
-		return nil, nil, nil
+		return nil, ""
 	}
 	modelID := emb.ModelID()
-	if modelID == "" || (s.pinnedEmbedModel != "" && modelID != s.pinnedEmbedModel) {
-		s.vecMu.RUnlock()
-		return nil, nil, nil
+	if modelID == "" || (pinned != "" && modelID != pinned) {
+		return nil, ""
 	}
-	if s.vecLoaded && s.vecIndex != nil && s.vecModelID == modelID &&
-		(!s.vecHasSkippedPrivate || time.Since(s.vecLastPrivateRetry) < privateVecRetryInterval) {
-		idx := s.vecIndex
-		priv := s.vecPrivate
-		s.vecMu.RUnlock()
-		return idx, priv, emb
+	return emb, modelID
+}
+
+func (s *Service) getOrCreateShardVectorBucket(shard, modelID string) *shardVectorIndex {
+	s.vecMu.RLock()
+	if s.vecModelID == modelID && s.vecByShard != nil {
+		if sv := s.vecByShard[shard]; sv != nil {
+			s.vecMu.RUnlock()
+			return sv
+		}
 	}
 	s.vecMu.RUnlock()
 
 	s.vecMu.Lock()
 	defer s.vecMu.Unlock()
-	emb = s.hybridEmbedder
-	if emb == nil {
-		return nil, nil, nil
+	if s.vecModelID != modelID || s.vecByShard == nil {
+		s.vecByShard = make(map[string]*shardVectorIndex)
+		s.vecModelID = modelID
 	}
-	modelID = emb.ModelID()
-	if modelID == "" || (s.pinnedEmbedModel != "" && modelID != s.pinnedEmbedModel) {
-		return nil, nil, nil
+	sv := s.vecByShard[shard]
+	if sv == nil {
+		sv = &shardVectorIndex{}
+		s.vecByShard[shard] = sv
 	}
-	retryPrivateOnly := s.vecLoaded && s.vecIndex != nil && s.vecModelID == modelID
-	if retryPrivateOnly && (!s.vecHasSkippedPrivate || time.Since(s.vecLastPrivateRetry) < privateVecRetryInterval) {
-		return s.vecIndex, s.vecPrivate, emb
+	return sv
+}
+
+func (s *Service) ensureShardVectorIndex(shard string) (*shardVectorIndex, vector.Embedder) {
+	shard = strings.TrimSpace(shard)
+	if shard == "" || IsSystemShard(shard) {
+		return nil, nil
 	}
-	idx := s.vecIndex
-	privMap := s.vecPrivate
-	lvlMap := s.vecLevels
-	if !retryPrivateOnly || idx == nil {
-		idx = vector.NewHNSW()
-		privMap = make(map[string]bool)
-		lvlMap = make(map[string]int)
+	emb, modelID := s.activeEmbedderAndModel()
+	if emb == nil || modelID == "" {
+		return nil, nil
 	}
+	sv := s.getOrCreateShardVectorBucket(shard, modelID)
+
+	sv.mu.RLock()
+	if sv.loaded && sv.idx != nil && (!sv.hasSkippedPrivate || time.Since(sv.lastPrivateRetry) < privateVecRetryInterval) {
+		sv.mu.RUnlock()
+		return sv, emb
+	}
+	sv.mu.RUnlock()
+
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	retryPrivateOnly := sv.loaded && sv.idx != nil
+	if retryPrivateOnly && (!sv.hasSkippedPrivate || time.Since(sv.lastPrivateRetry) < privateVecRetryInterval) {
+		return sv, emb
+	}
+	if !retryPrivateOnly || sv.idx == nil {
+		sv.idx = vector.NewHNSW()
+		sv.private = make(map[string]bool)
+		sv.levels = make(map[string]int)
+	}
+	skippedPrivate := s.hydrateShardVectorIndexLocked(sv, shard, modelID, retryPrivateOnly)
+	sv.loaded = true
+	sv.hasSkippedPrivate = skippedPrivate > 0
+	if skippedPrivate > 0 {
+		sv.lastPrivateRetry = time.Now()
+	} else {
+		sv.lastPrivateRetry = time.Time{}
+	}
+	return sv, emb
+}
+
+func (s *Service) hydrateShardVectorIndexLocked(sv *shardVectorIndex, shard, modelID string, retryPrivateOnly bool) int {
+	if s.db == nil {
+		return 0
+	}
+	rows, err := s.db.ListFragmentEmbeddings(modelID, shard)
+	if err != nil || len(rows) == 0 {
+		return 0
+	}
+	superseded := s.CollectSupersededSeqs(shard)
+	bgCtx := context.Background()
 	skippedPrivate := 0
-	if s.db != nil {
-		bgCtx := context.Background()
-		if rows, err := s.db.ListFragmentEmbeddings(modelID, ""); err == nil {
-			for _, row := range rows {
-				k := fragVectorKey(row.Shard, row.Seq)
-				if retryPrivateOnly {
-					if !isSealedVecBlob(row.VecBlob) || privMap[k] {
-						continue
-					}
-				}
-				plainBlob, isPriv, lvl, ok := s.openStoredVectorBlob(bgCtx, row.Shard, row.VecBlob)
-				if !ok {
-					if isPriv {
-						skippedPrivate++
-					}
-					continue
-				}
-				if lvl == 0 {
-					if f, fErr := s.db.GetFragment(row.Shard, row.Seq); fErr == nil && f.Level > 0 {
-						lvl = f.Level
-					}
-				}
-				if err := idx.UpsertBlob(k, plainBlob); err == nil {
-					if isPriv {
-						privMap[k] = true
-					}
-					if lvl > 0 {
-						lvlMap[k] = lvl
-					}
-				}
+	for _, row := range rows {
+		if superseded[row.Seq] > 0 {
+			continue
+		}
+		k := fragVectorKey(row.Shard, row.Seq)
+		if retryPrivateOnly && (!isSealedVecBlob(row.VecBlob) || sv.private[k]) {
+			continue
+		}
+		frag, fErr := s.db.GetFragment(row.Shard, row.Seq)
+		if fErr == nil && !isIndexableForEmbeddings(frag) {
+			continue
+		}
+		plainBlob, isPriv, lvl, ok := s.openStoredVectorBlob(bgCtx, row.Shard, row.VecBlob)
+		if !ok {
+			if isPriv {
+				skippedPrivate++
+			}
+			continue
+		}
+		if lvl == 0 && fErr == nil && frag.Level > 0 {
+			lvl = frag.Level
+		}
+		if err := sv.idx.UpsertBlob(k, plainBlob); err == nil {
+			if isPriv {
+				sv.private[k] = true
+			}
+			if lvl > 0 {
+				sv.levels[k] = lvl
 			}
 		}
 	}
-	s.vecIndex = idx
-	s.vecPrivate = privMap
-	s.vecLevels = lvlMap
-	s.vecModelID = modelID
-	s.vecLoaded = true
-	s.vecHasSkippedPrivate = skippedPrivate > 0
-	if skippedPrivate > 0 {
-		s.vecLastPrivateRetry = time.Now()
-	} else {
-		s.vecLastPrivateRetry = time.Time{}
+	return skippedPrivate
+}
+
+func upsertShardVector(sv *shardVectorIndex, shard string, seq int64, plainBlob []byte, isPrivate bool, level int) {
+	if sv == nil {
+		return
 	}
-	return idx, privMap, emb
+	k := fragVectorKey(shard, seq)
+	sv.mu.Lock()
+	if sv.idx == nil {
+		sv.idx = vector.NewHNSW()
+	}
+	if err := sv.idx.UpsertBlob(k, plainBlob); err == nil {
+		if isPrivate {
+			if sv.private == nil {
+				sv.private = make(map[string]bool)
+			}
+			sv.private[k] = true
+		}
+		if level > 0 {
+			if sv.levels == nil {
+				sv.levels = make(map[string]int)
+			}
+			sv.levels[k] = level
+		}
+	}
+	sv.mu.Unlock()
 }
 
 // indexFragmentEmbeddingBestEffort computes, int8-quantizes, persists, and indexes an embedding.
@@ -306,14 +394,14 @@ func (s *Service) ensureVectorIndex() (*vector.HNSW, map[string]bool, vector.Emb
 // active embedder permits private plaintext (local loopback by default) and are AES-256-GCM sealed
 // at rest in SQLite via chain.Port.EncryptAtRest. Never fails Remember when the embedder is offline.
 func (s *Service) indexFragmentEmbeddingBestEffort(ctx context.Context, rec store.FragmentRecord, plainText string) {
-	if s == nil || s.db == nil || rec.Forgotten || IsSystemShard(rec.Shard) {
+	if s == nil || s.db == nil || !isIndexableForEmbeddings(rec) {
 		return
 	}
 	if strings.TrimSpace(plainText) == "" {
 		return
 	}
-	idx, _, emb := s.ensureVectorIndex()
-	if emb == nil || idx == nil {
+	sv, emb := s.ensureShardVectorIndex(rec.Shard)
+	if emb == nil || sv == nil {
 		return
 	}
 	isPrivate := rec.BorgGroup != "" || rec.LatticeEpoch > 0
@@ -344,36 +432,32 @@ func (s *Service) indexFragmentEmbeddingBestEffort(ctx context.Context, rec stor
 	}); err != nil {
 		return
 	}
-	k := fragVectorKey(rec.Shard, rec.Seq)
-	if err := idx.UpsertBlob(k, plainBlob); err == nil && (isPrivate || rec.Level > 0) {
-		s.vecMu.Lock()
-		if isPrivate {
-			if s.vecPrivate == nil {
-				s.vecPrivate = make(map[string]bool)
-			}
-			s.vecPrivate[k] = true
-		}
-		if rec.Level > 0 {
-			if s.vecLevels == nil {
-				s.vecLevels = make(map[string]int)
-			}
-			s.vecLevels[k] = rec.Level
-		}
-		s.vecMu.Unlock()
-	}
+	upsertShardVector(sv, rec.Shard, rec.Seq, plainBlob, isPrivate, rec.Level)
 }
 
 func (s *Service) evictFragmentVector(shard string, seq int64) {
+	if s == nil || shard == "" || seq <= 0 {
+		return
+	}
+	s.vecMu.RLock()
+	var sv *shardVectorIndex
+	if s.vecByShard != nil {
+		sv = s.vecByShard[shard]
+	}
+	s.vecMu.RUnlock()
+	if sv == nil {
+		return
+	}
 	k := fragVectorKey(shard, seq)
-	s.vecMu.Lock()
-	idx := s.vecIndex
-	if s.vecPrivate != nil {
-		delete(s.vecPrivate, k)
+	sv.mu.Lock()
+	idx := sv.idx
+	if sv.private != nil {
+		delete(sv.private, k)
 	}
-	if s.vecLevels != nil {
-		delete(s.vecLevels, k)
+	if sv.levels != nil {
+		delete(sv.levels, k)
 	}
-	s.vecMu.Unlock()
+	sv.mu.Unlock()
 	if idx != nil {
 		idx.Delete(k)
 	}
@@ -441,70 +525,160 @@ type vecSearchOpts struct {
 	maxLevel      int
 }
 
+func searchShardVectorIndex(sv *shardVectorIndex, queryVec []float32, limit int, allowPrivate bool, maxLevel int, minCos float32) []vector.Hit {
+	if sv == nil || limit <= 0 {
+		return nil
+	}
+	sv.mu.RLock()
+	idx := sv.idx
+	if idx == nil || idx.Len() == 0 {
+		sv.mu.RUnlock()
+		return nil
+	}
+	var privSnapshot map[string]bool
+	if !allowPrivate && len(sv.private) > 0 {
+		privSnapshot = make(map[string]bool, len(sv.private))
+		for k, v := range sv.private {
+			privSnapshot[k] = v
+		}
+	}
+	var lvlSnapshot map[string]int
+	if maxLevel >= 0 && len(sv.levels) > 0 {
+		lvlSnapshot = make(map[string]int, len(sv.levels))
+		for k, v := range sv.levels {
+			lvlSnapshot[k] = v
+		}
+	}
+	sv.mu.RUnlock()
+
+	var allowFn func(string) bool
+	if len(privSnapshot) > 0 || len(lvlSnapshot) > 0 {
+		allowFn = func(k string) bool {
+			if len(privSnapshot) > 0 && privSnapshot[k] {
+				return false
+			}
+			if len(lvlSnapshot) > 0 && lvlSnapshot[k] > maxLevel {
+				return false
+			}
+			return true
+		}
+	}
+	raw := idx.Search(queryVec, limit, allowFn)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]vector.Hit, 0, len(raw))
+	for _, h := range raw {
+		if h.Score >= minCos {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func (s *Service) resolveVectorSearchTargets(opts vecSearchOpts) ([]*shardVectorIndex, vector.Embedder) {
+	if opts.shard != "" {
+		sv, emb := s.ensureShardVectorIndex(opts.shard)
+		if sv == nil || emb == nil {
+			return nil, nil
+		}
+		sv.mu.RLock()
+		n := 0
+		if sv.idx != nil {
+			n = sv.idx.Len()
+		}
+		sv.mu.RUnlock()
+		if n == 0 {
+			return nil, nil
+		}
+		return []*shardVectorIndex{sv}, emb
+	}
+	var shards []string
+	if len(opts.allowedShards) > 0 {
+		shards = make([]string, 0, len(opts.allowedShards))
+		for sh := range opts.allowedShards {
+			if !IsSystemShard(sh) {
+				shards = append(shards, sh)
+			}
+		}
+		sort.Strings(shards)
+	} else if all, err := s.ListUserShards(); err == nil {
+		for _, sh := range all {
+			if !strings.HasPrefix(strings.ToLower(sh), "code-") {
+				shards = append(shards, sh)
+			}
+		}
+	}
+	if len(shards) == 0 {
+		return nil, nil
+	}
+	var (
+		emb     vector.Embedder
+		targets []*shardVectorIndex
+	)
+	for _, sh := range shards {
+		sv, e := s.ensureShardVectorIndex(sh)
+		if e == nil || sv == nil {
+			continue
+		}
+		emb = e
+		sv.mu.RLock()
+		n := 0
+		if sv.idx != nil {
+			n = sv.idx.Len()
+		}
+		sv.mu.RUnlock()
+		if n > 0 {
+			targets = append(targets, sv)
+		}
+	}
+	if len(targets) == 0 || emb == nil {
+		return nil, nil
+	}
+	return targets, emb
+}
+
 func (s *Service) searchVectorCandidates(ctx context.Context, opts vecSearchOpts) (map[store.FragmentCoord]int, map[store.FragmentCoord]float64) {
-	idx, _, emb := s.ensureVectorIndex()
-	if emb == nil || idx == nil || idx.Len() == 0 || strings.TrimSpace(opts.query) == "" {
+	if strings.TrimSpace(opts.query) == "" || opts.limit <= 0 {
+		return nil, nil
+	}
+	targets, emb := s.resolveVectorSearchTargets(opts)
+	if len(targets) == 0 || emb == nil {
 		return nil, nil
 	}
 	queryVec := s.embedQueryCached(ctx, emb, opts.query)
 	if len(queryVec) == 0 {
 		return nil, nil
 	}
-	s.vecMu.RLock()
-	var privSnapshot map[string]bool
-	if !opts.allowPrivate && len(s.vecPrivate) > 0 {
-		privSnapshot = make(map[string]bool, len(s.vecPrivate))
-		for k, v := range s.vecPrivate {
-			privSnapshot[k] = v
-		}
-	}
-	var lvlSnapshot map[string]int
-	if opts.maxLevel >= 0 && len(s.vecLevels) > 0 {
-		lvlSnapshot = make(map[string]int, len(s.vecLevels))
-		for k, v := range s.vecLevels {
-			lvlSnapshot[k] = v
-		}
-	}
-	s.vecMu.RUnlock()
-
-	var allowFn func(string) bool
-	if opts.shard != "" || len(opts.allowedShards) > 0 || len(privSnapshot) > 0 || len(lvlSnapshot) > 0 {
-		prefix := ""
-		if opts.shard != "" {
-			prefix = opts.shard + "\x00"
-		}
-		allowFn = func(k string) bool {
-			if len(privSnapshot) > 0 && privSnapshot[k] {
-				return false
-			}
-			if len(lvlSnapshot) > 0 && lvlSnapshot[k] > opts.maxLevel {
-				return false
-			}
-			if prefix != "" {
-				return strings.HasPrefix(k, prefix)
-			}
-			if len(opts.allowedShards) > 0 {
-				c, ok := parseFragVectorKey(k)
-				return ok && opts.allowedShards[c.Shard]
-			}
-			return true
-		}
-	}
-	hits := idx.Search(queryVec, opts.limit, allowFn)
-	if len(hits) == 0 {
-		return nil, nil
-	}
 	minCos := float32(minSemanticCosine)
 	if isNeuralModelID(emb.ModelID()) {
 		minCos = float32(minNeuralCosine)
+	}
+	var hits []vector.Hit
+	for _, sv := range targets {
+		shHits := searchShardVectorIndex(sv, queryVec, opts.limit, opts.allowPrivate, opts.maxLevel, minCos)
+		if len(shHits) > 0 {
+			hits = append(hits, shHits...)
+		}
+	}
+	if len(hits) == 0 {
+		return nil, nil
+	}
+	if len(targets) > 1 {
+		sort.SliceStable(hits, func(i, j int) bool {
+			if hits[i].Score != hits[j].Score {
+				return hits[i].Score > hits[j].Score
+			}
+			return hits[i].Key < hits[j].Key
+		})
+		if len(hits) > opts.limit {
+			hits = hits[:opts.limit]
+		}
 	}
 	ranks := make(map[store.FragmentCoord]int, len(hits))
 	sims := make(map[store.FragmentCoord]float64, len(hits))
 	rank := 0
 	for _, h := range hits {
-		if h.Score < minCos {
-			continue
-		}
 		coord, ok := parseFragVectorKey(h.Key)
 		if !ok {
 			continue

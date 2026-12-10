@@ -620,6 +620,7 @@ func (s *Service) retractNonDestructive(ctx context.Context, shard string, seq i
 		_, _ = s.lattice.RotateEpoch(shard)
 	}
 	_ = s.appendRetractionVertex(ctx, rec, authorPubHex, now)
+	s.evictFragmentVector(shard, seq)
 	s.invalidateProjectionCache()
 	if _, rErr := s.ReconcileRevisedReceipts(ctx, shard, seq); rErr != nil {
 		log.Printf("memory: reconcile retracted receipts %s#%d: %v", shard, seq, rErr)

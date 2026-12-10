@@ -76,7 +76,7 @@ func main() {
 	}
 	defer func() { _ = hubNode.Close() }()
 
-	hubLn, err := net.Listen("tcp", *hubListen)
+	hubLn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", *hubListen)
 	if err != nil {
 		log.Fatalf("cluster: listen hub %s: %v", *hubListen, err)
 	}

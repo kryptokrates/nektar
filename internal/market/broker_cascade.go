@@ -198,7 +198,7 @@ func (b *Broker) handleBboxCascadeItem(ctx context.Context, hubURL, normOffice s
 	}
 	spec, _, err := bstack.OpenNativeBboxCascadeEnvelope(ctx, decW, toPubHex, env)
 	if err != nil {
-		return isWalletKey, "", nil // malformed or invalid signature: retire without retrying forever
+		return isWalletKey, "", nil //nolint:nilerr // malformed or invalid signature: retire without retrying forever
 	}
 	fromPubHex := strings.ToLower(hex.EncodeToString(env.From))
 	evs, applyErr := b.mem.ApplyRemoteCascadeNotice(ctx, fromPubHex, spec)

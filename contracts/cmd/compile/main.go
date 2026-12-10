@@ -21,6 +21,7 @@ var productionContracts = []string{
 	"NektarAutomaton",
 	"NektarAgentVault",
 	"NektarCheckpointBond",
+	"NektarRelayBounty",
 	"DisclosureSale",
 	"ClaimVerdict",
 }

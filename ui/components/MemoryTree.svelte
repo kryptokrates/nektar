@@ -23,7 +23,8 @@
     normalizeRightsOption,
     summarizeInlineDiff
   } from '../lib/diff'
-  import { agoUnix, decodeInline, fmtBytes, fmtSats, prettyMemoryName, shortHash, shortSha } from '../lib/format'
+  import { fmtSatsLabel, SATS_TOOLTIP } from '../lib/copy'
+  import { agoUnix, decodeInline, fmtBytes, prettyMemoryName, shortHash, shortSha } from '../lib/format'
   import { receiptKey, type FactConnections } from '../lib/graph'
   import { buildMemoryHref, parseWikiMemoryLinks, splitHighlightedSegments } from '../lib/router'
   import { clearanceTierForLevel, splitIntoAtomicClaims } from '../lib/trust'
@@ -35,6 +36,7 @@
     links: FactConnections
     deepLink?: MemoryDeepLink | null
     marketEnabled: boolean
+    developerMode?: boolean
     proving: boolean
     anchoring: boolean
     onAnchorShard: (shard: string) => Promise<void>
@@ -56,6 +58,7 @@
     links,
     deepLink = null,
     marketEnabled,
+    developerMode = false,
     proving,
     anchoring,
     onAnchorShard,
@@ -144,8 +147,9 @@
   let newBranchName = $state('')
   let branchBusy = $state(false)
   let restoreBusyRev = $state<number | null>(null)
+  let moreMenuOpen = $state(false)
   const showGitControls = $derived(
-    gitControlsOpen || branches.length > 1 || allRevisions.length > 1 || branchFormOpen || compareOpen
+    developerMode || gitControlsOpen || branches.length > 1 || branchFormOpen || compareOpen
   )
 
   // Direct Market publish & conditions state
@@ -169,6 +173,7 @@
       gitControlsOpen = false
       branchFormOpen = false
       linkMenuOpen = false
+      moreMenuOpen = false
       showFiles = false
       showTech = false
       showHistory = false
@@ -198,8 +203,8 @@
       }
       onToast(
         r.data.retractedAtBlock
-          ? `Marked outdated at Block #${r.data.retractedAtBlock.toLocaleString('en-US')} · historical proofs stay verifiable`
-          : 'Marked outdated · historical proofs stay verifiable'
+          ? `Marked outdated (as of Block #${r.data.retractedAtBlock.toLocaleString('en-US')}) · older proofs stay verifiable`
+          : 'Marked outdated · older proofs stay verifiable'
       )
       await onRefresh()
     } finally {
@@ -246,7 +251,7 @@
       claimSupersedeIdx = null
       selectedClaimIdx = null
       claimReplacementDraft = ''
-      onToast(`Claim #${claim.index + 1} superseded`)
+      onToast('Sentence updated')
       await onRefresh()
     } finally {
       claimBusy = false
@@ -267,7 +272,7 @@
       }
       selectedClaimIdx = null
       claimSupersedeIdx = null
-      onToast(`Claim #${claim.index + 1} marked contradicted`)
+      onToast('Sentence marked outdated')
       await onRefresh()
     } finally {
       claimBusy = false
@@ -451,7 +456,7 @@
         return
       }
       editing = false
-      onToast(isAutoAnchor ? `Committed on ${activeBranch} · queued for seal` : `Committed on ${activeBranch}`)
+      onToast(isAutoAnchor ? 'Saved · locking shortly' : 'Saved new version')
       await onRefresh()
     } finally {
       editBusy = false
@@ -531,7 +536,7 @@
           'Pause Market listing'
         )
         if (r && r.ok) {
-          onToast(`${prettyMemoryName(fact.shard)} paused on Market`)
+          onToast(`${prettyMemoryName(fact.shard)} paused in Store`)
           await onRefresh()
         }
       } else {
@@ -549,10 +554,10 @@
           active: true
         })
         if (!r.ok || r.data.ok === false) {
-          onToast(r.data.error ?? 'Could not publish on Market', true)
+          onToast(r.data.error ?? 'Could not list in Store', true)
           return
         }
-        onToast(`Published on Market (${fmtSats(priceSats)} sats)`)
+        onToast(`Listed in Store (${fmtSatsLabel(priceSats)})`)
         await onRefresh()
       }
     } finally {
@@ -576,11 +581,11 @@
             freshnessClass: freshnessDraft,
             active: true
           },
-          'Update Market conditions'
+          'Update Store listing'
         )
         if (r && r.ok) {
           marketEditOpen = false
-          onToast(`Updated conditions (${fmtSats(priceSats)} sats · ${formatRightsLabel(rightsDraft)})`)
+          onToast(`Updated listing (${fmtSatsLabel(priceSats)} · ${formatRightsLabel(rightsDraft)})`)
           await onRefresh()
         }
       } else {
@@ -596,12 +601,38 @@
         })
         if (r.ok && r.data.ok !== false) {
           marketEditOpen = false
-          onToast(`Published on Market (${fmtSats(priceSats)} sats)`)
+          onToast(`Listed in Store (${fmtSatsLabel(priceSats)})`)
           await onRefresh()
         }
       }
     } finally {
       publishBusy = false
+    }
+  }
+
+  // Open or generate a live proof directly in Check Proof
+  let viewProofBusy = $state(false)
+  async function viewNoteProof() {
+    if (viewProofBusy) return
+    const existing = links.proofs[0]
+    if (existing) {
+      if (existing.token && onInspectReceipt) onInspectReceipt(existing.token)
+      else onOpenProof(existing)
+      return
+    }
+    viewProofBusy = true
+    try {
+      const res = await proveReceiptBundle({ memory: fact.shard, seq: fact.seq, allowUnanchored: !isSealed })
+      const tok = typeof res.bundle?.receiptToken === 'string' ? res.bundle.receiptToken : ''
+      if (!res.ok || !tok) {
+        onToast(res.error ?? 'Could not prepare proof', true)
+        return
+      }
+      await onRefresh()
+      if (onInspectReceipt) onInspectReceipt(tok)
+      else await onProveFact(fact)
+    } finally {
+      viewProofBusy = false
     }
   }
 
@@ -690,23 +721,27 @@
 </script>
 
 <div class="tree-pane">
-  <!-- Header + Progressive Git / Action Controls -->
+  <!-- Header + Calm Actions -->
   <header class="tp-head">
     <div class="tp-title">
       <h2>{prettyMemoryName(fact.shard)}</h2>
       <div class="tp-status">
         {#if fact.retracted}
           <span class="bad" data-testid="memory-retracted-badge">
-            Outdated{#if fact.retractedAtBlock} · Block #{fact.retractedAtBlock.toLocaleString()}{/if}
+            Outdated{#if developerMode && fact.retractedAtBlock} · Block #{fact.retractedAtBlock.toLocaleString()}{/if}
           </span>
         {:else if isSealed}
-          <span class="ok">Verified on-chain</span>
+          <span class="ok">Locked</span>
         {:else}
-          <span class="amber">Saved locally</span>
+          <span class="amber">Draft</span>
         {/if}
         <span class="mut">·</span>
         <span class={fact.level >= 50 ? 'amber' : 'mut'} data-testid="memory-clearance-label">{clearanceTier.label}</span>
-        {#if fact.modality && fact.modality !== 'fact'}
+        {#if allRevisions.length > 1}
+          <span class="mut">·</span>
+          <span class="mut">Version {allRevisions.length}</span>
+        {/if}
+        {#if (developerMode || (fact.modality === 'obligation' && fact.slaDeadline)) && fact.modality && fact.modality !== 'fact'}
           <span class="mut">·</span>
           <span class="amber" data-testid="memory-modality-label">{modalityLabel(fact.modality)}</span>
         {/if}
@@ -726,41 +761,43 @@
       {/if}
     </div>
 
-    <div class="git-toolbar" role="toolbar" aria-label="Memory actions">
+    <div class="git-toolbar" role="toolbar" aria-label="Note actions">
       {#if showGitControls}
-        <label class="branch-wrap">
-          <span class="sr-only">Active branch</span>
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" class="b-ico">
-            <circle cx="4.5" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
-            <circle cx="4.5" cy="12.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
-            <circle cx="11.5" cy="6.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
-            <path d="M4.5 5.3v5.4M4.5 5.3c0 2.5 5 1.2 7 1.2" fill="none" stroke="currentColor" stroke-width="1.4" />
-          </svg>
-          <select
-            class="branch-sel mono"
-            value={activeBranch}
-            disabled={branchBusy}
-            onchange={(e) => void checkoutBranch(e.currentTarget.value)}
-            aria-label="Switch branch"
-          >
-            {#each branches as br (br)}
-              <option value={br}>{br}</option>
-            {/each}
-          </select>
-        </label>
+        {#if developerMode || branches.length > 1 || branchFormOpen}
+          <label class="branch-wrap">
+            <span class="sr-only">Active branch</span>
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" class="b-ico">
+              <circle cx="4.5" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <circle cx="4.5" cy="12.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <circle cx="11.5" cy="6.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <path d="M4.5 5.3v5.4M4.5 5.3c0 2.5 5 1.2 7 1.2" fill="none" stroke="currentColor" stroke-width="1.4" />
+            </svg>
+            <select
+              class="branch-sel mono"
+              value={activeBranch}
+              disabled={branchBusy}
+              onchange={(e) => void checkoutBranch(e.currentTarget.value)}
+              aria-label="Switch branch"
+            >
+              {#each branches as br (br)}
+                <option value={br}>{br}</option>
+              {/each}
+            </select>
+          </label>
 
-        <button
-          type="button"
-          class="tool-btn"
-          class:on={branchFormOpen}
-          aria-expanded={branchFormOpen}
-          onclick={() => {
-            branchFormOpen = !branchFormOpen
-            if (branchFormOpen) compareOpen = false
-          }}
-        >
-          + Branch
-        </button>
+          <button
+            type="button"
+            class="tool-btn"
+            class:on={branchFormOpen}
+            aria-expanded={branchFormOpen}
+            onclick={() => {
+              branchFormOpen = !branchFormOpen
+              if (branchFormOpen) compareOpen = false
+            }}
+          >
+            + Branch
+          </button>
+        {/if}
 
         {#if allRevisions.length > 1}
           <button
@@ -776,76 +813,118 @@
             Compare
           </button>
         {/if}
-      {:else}
-        <button
-          type="button"
-          class="tool-btn"
-          data-testid="memory-git-toggle"
-          aria-expanded={false}
-          title="Branch and Git controls"
-          onclick={() => (gitControlsOpen = true)}
-        >
-          Git ▾
-        </button>
-      {/if}
 
-      <div class="link-menu-wrap">
-        <button
-          type="button"
-          class="tool-btn"
-          class:on={linkMenuOpen}
-          data-testid="copy-memory-link-btn"
-          aria-expanded={linkMenuOpen}
-          aria-haspopup="menu"
-          onclick={() => (linkMenuOpen = !linkMenuOpen)}
-        >
-          Link ▾
-        </button>
-        {#if linkMenuOpen}
-          <div class="link-pop" role="menu" data-testid="copy-memory-link-menu">
-            <button type="button" role="menuitem" onclick={() => void copyMemoryLink('url')}>
-              <span>Copy Memory link</span>
-              <span class="mut xs mono">/m/{fact.shard}/{fact.seq}</span>
-            </button>
-            <button type="button" role="menuitem" onclick={() => void copyMemoryLink('rev')}>
-              <span>Copy pinned revision link</span>
-              <span class="mut xs mono">?rev={shortSha(latestRev?.commitHash || fact.commitHash || '')}</span>
-            </button>
-            <button type="button" role="menuitem" onclick={() => void copyMemoryLink('md')}>
-              <span>Copy Markdown link</span>
-              <span class="mut xs mono">[{fact.shard}#{fact.seq}](…)</span>
-            </button>
-            <button type="button" role="menuitem" onclick={() => void copyMemoryLink('wiki')}>
-              <span>Copy Wiki ref</span>
-              <span class="mut xs mono">[[{fact.shard}#{fact.seq}]]</span>
-            </button>
-            {#if onTestInPlayground}
+        <div class="link-menu-wrap">
+          <button
+            type="button"
+            class="tool-btn"
+            class:on={linkMenuOpen}
+            data-testid="copy-memory-link-btn"
+            aria-expanded={linkMenuOpen}
+            aria-haspopup="menu"
+            onclick={() => (linkMenuOpen = !linkMenuOpen)}
+          >
+            Link ▾
+          </button>
+          {#if linkMenuOpen}
+            <div class="link-pop" role="menu" data-testid="copy-memory-link-menu">
+              <button type="button" role="menuitem" onclick={() => void copyMemoryLink('url')}>
+                <span>Copy note link</span>
+                <span class="mut xs mono">/m/{fact.shard}/{fact.seq}</span>
+              </button>
+              <button type="button" role="menuitem" onclick={() => void copyMemoryLink('rev')}>
+                <span>Copy pinned version link</span>
+                <span class="mut xs mono">?rev={shortSha(latestRev?.commitHash || fact.commitHash || '')}</span>
+              </button>
+              <button type="button" role="menuitem" onclick={() => void copyMemoryLink('md')}>
+                <span>Copy Markdown link</span>
+                <span class="mut xs mono">[{fact.shard}#{fact.seq}](…)</span>
+              </button>
+              <button type="button" role="menuitem" onclick={() => void copyMemoryLink('wiki')}>
+                <span>Copy Wiki ref</span>
+                <span class="mut xs mono">[[{fact.shard}#{fact.seq}]]</span>
+              </button>
+            </div>
+          {/if}
+        </div>
+
+        {#if onTestInPlayground}
+          <button
+            type="button"
+            class="tool-btn"
+            data-testid="memory-test-playground-btn"
+            title="Ask a question about this notebook in Test AI"
+            onclick={() => onTestInPlayground?.(fact.shard)}
+          >
+            Test AI
+          </button>
+        {/if}
+      {:else}
+        <div class="link-menu-wrap">
+          <button
+            type="button"
+            class="tool-btn"
+            class:on={moreMenuOpen}
+            data-testid="memory-more-menu-btn"
+            aria-expanded={moreMenuOpen}
+            aria-haspopup="menu"
+            aria-label="More note actions"
+            onclick={() => (moreMenuOpen = !moreMenuOpen)}
+          >
+            ⋯
+          </button>
+          {#if moreMenuOpen}
+            <div class="link-pop" role="menu" data-testid="memory-more-menu">
+              {#if onTestInPlayground}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onclick={() => {
+                    moreMenuOpen = false
+                    onTestInPlayground?.(fact.shard)
+                  }}
+                >
+                  <span>Ask AI about this</span>
+                  <span class="amber xs">→</span>
+                </button>
+              {/if}
+              <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void copyMemoryLink('url') }}>
+                <span>Copy link to note</span>
+              </button>
               <button
                 type="button"
                 role="menuitem"
                 onclick={() => {
-                  linkMenuOpen = false
-                  onTestInPlayground?.(fact.shard)
+                  moreMenuOpen = false
+                  gitControlsOpen = true
+                  showHistory = true
                 }}
               >
-                <span>Test in Playground</span>
-                <span class="amber xs">→</span>
+                <span>History &amp; versions</span>
               </button>
-            {/if}
-          </div>
-        {/if}
-      </div>
-
-      {#if onTestInPlayground}
-        <button
-          type="button"
-          class="tool-btn"
-          data-testid="memory-test-playground-btn"
-          title="Ask a grounded question against this notebook in Playground"
-          onclick={() => onTestInPlayground?.(fact.shard)}
-        >
-          Test
-        </button>
+              {#if marketEnabled}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onclick={() => {
+                    moreMenuOpen = false
+                    marketEditOpen = true
+                  }}
+                >
+                  <span>{isListedLive ? 'Edit Store price' : 'Sell in Store'}</span>
+                </button>
+              {/if}
+              <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void exportCapsule() }}>
+                <span>Export knowledge pack</span>
+              </button>
+              {#if !fact.retracted}
+                <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void retractMemory() }}>
+                  <span class="bad">Mark outdated</span>
+                </button>
+              {/if}
+            </div>
+          {/if}
+        </div>
       {/if}
 
       {#if !editing}
@@ -904,13 +983,12 @@
     </div>
   {/if}
 
-  <!-- Derived Memory Lineage Strip -->
+  <!-- Derived Lineage Strip -->
   {#if fact.aorgKind === 'derived' || (fact.refines && fact.refines.length > 0)}
     {@const derivedEdges = fact.refines ?? []}
-    <div class="lineage-strip" role="region" aria-label="Derived memory lineage" data-testid="derived-lineage-strip">
+    <div class="lineage-strip" role="region" aria-label="Source notes" data-testid="derived-lineage-strip">
       <div class="lin-head">
-        <span class="ok sm">Derived from {derivedEdges.length} {derivedEdges.length === 1 ? 'fact' : 'facts'}</span>
-        <span class="mut xs">· Lineage verified</span>
+        <span class="ok sm">Built from {derivedEdges.length} {derivedEdges.length === 1 ? 'other note' : 'other notes'}</span>
       </div>
       {#if derivedEdges.length > 0}
         <div class="lin-links">
@@ -923,8 +1001,8 @@
               onclick={() => onOpenMemory?.(edge.targetShard, edge.targetSeq)}
             >
               <span>{prettyMemoryName(edge.targetShard)}</span>
-              {#if edge.targetSeq}<span class="mono xs mut">#{edge.targetSeq}</span>{/if}
-              {#if typeof edgeClaim === 'number'}<span class="mono xs mut">· c{edgeClaim + 1}</span>{/if}
+              {#if developerMode && edge.targetSeq}<span class="mono xs mut">#{edge.targetSeq}</span>{/if}
+              {#if developerMode && typeof edgeClaim === 'number'}<span class="mono xs mut">· c{edgeClaim + 1}</span>{/if}
             </button>
           {/each}
         </div>
@@ -932,16 +1010,18 @@
     </div>
   {/if}
 
-  <!-- Purchased Provenance Strip (for memories acquired from the Market) -->
+  <!-- Purchased Provenance Strip (for packs acquired from the Store) -->
   {#if fact.origin === 'bought' && fact.purchase}
-    <div class="bought-strip" role="note" aria-label="Purchased memory provenance">
+    <div class="bought-strip" role="note" aria-label="Purchased pack provenance">
       <div class="bs-top">
         <span class="bs-lbl ok">Bought from {fact.purchase.sellerHandle}</span>
-        <span class="mono num xs ok">-{fmtSats(fact.purchase.priceSats)} sats</span>
+        <span class="mono num xs ok" title={SATS_TOOLTIP}>-{fmtSatsLabel(fact.purchase.priceSats)}</span>
       </div>
-      <div class="bs-sub xs mut mono">
+      <div class="bs-sub xs mut">
         <span>{fact.purchase.hubName}</span>
-        <span>· TX {shortSha(fact.purchase.dealTxid)}</span>
+        {#if developerMode}
+          <span class="mono">· TX {shortSha(fact.purchase.dealTxid)}</span>
+        {/if}
         <span>· {agoUnix(fact.purchase.purchasedAt)}</span>
       </div>
     </div>
@@ -966,38 +1046,38 @@
     </form>
   {/if}
 
-  <!-- Inline Editor (creates a real Git revision on active branch) -->
+  <!-- Inline Editor -->
   {#if editing}
     <form class="edit-box" onsubmit={saveRevision}>
-      <label class="sr-only" for="mem-edit-text">Memory content</label>
-      <textarea id="mem-edit-text" rows="4" class="ta" bind:value={editDraft} placeholder="Update this memory…"></textarea>
+      <label class="sr-only" for="mem-edit-text">Note content</label>
+      <textarea id="mem-edit-text" rows="4" class="ta" bind:value={editDraft} placeholder="Update this note…"></textarea>
       <div class="edit-bar">
-        <label class="sr-only" for="mem-edit-msg">Commit note</label>
+        <label class="sr-only" for="mem-edit-msg">Version note</label>
         <input
           id="mem-edit-msg"
           type="text"
           class="msg-in"
           bind:value={editMsg}
-          placeholder={`Commit message on ${activeBranch}…`}
+          placeholder="Optional note on what changed…"
         />
         <button type="submit" class="btn-pri" disabled={editBusy || !editDraft.trim()}>
-          {editBusy ? 'Committing…' : 'Commit revision'}
+          {editBusy ? 'Saving…' : 'Save version'}
         </button>
         <button type="button" class="btn-ghost" onclick={() => (editing = false)}>Cancel</button>
       </div>
     </form>
   {:else}
     {@const singleCleanClaim = claimsList.length === 1 && retiredClaimsCount === 0}
-    <section class="claims-stage" aria-label="Atomic memory claims" data-testid="memory-body">
-      {#if !singleCleanClaim}
+    <section class="claims-stage" aria-label="Note sentences" data-testid="memory-body">
+      {#if developerMode && !singleCleanClaim}
         <div class="claims-meta">
           <span class="sm mut">
-            {activeClaimsCount} active {activeClaimsCount === 1 ? 'claim' : 'claims'}
+            {activeClaimsCount} active {activeClaimsCount === 1 ? 'sentence' : 'sentences'}
             {#if retiredClaimsCount > 0}
               · {retiredClaimsCount} updated
             {/if}
           </span>
-          <span class="xs mut2">Select a claim to correct or prove</span>
+          <span class="xs mut2">Click any sentence to edit or prove</span>
         </div>
       {/if}
 
@@ -1024,7 +1104,7 @@
                       tabindex="0"
                       class="wiki-chip mono"
                       data-testid="wiki-memory-link"
-                      title={`Open ${seg.seq ? `${seg.shard}#${seg.seq}` : seg.shard}`}
+                      title={`Open ${prettyMemoryName(seg.shard)}`}
                       onclick={(ev) => {
                         ev.stopPropagation()
                         onOpenMemory?.(seg.shard, seg.seq)
@@ -1053,7 +1133,7 @@
               {#if !claim.active}
                 {@const claimStatus = claim.status ?? (claim.contradicted ? 'contradicted' : 'superseded')}
                 <span class="claim-state xs" class:amber={claimStatus === 'superseded'} class:bad={claimStatus === 'contradicted'}>
-                  {claimStatus === 'contradicted' ? 'Contradicted' : 'Superseded'}
+                  {claimStatus === 'contradicted' ? 'Outdated' : 'Replaced'}
                 </span>
               {/if}
             </button>
@@ -1070,7 +1150,7 @@
                       claimReplacementDraft = claim.text
                     }}
                   >
-                    {isSuperseding ? 'Close' : 'Correct'}
+                    {isSuperseding ? 'Close' : 'Edit sentence'}
                   </button>
                   <span class="mut2 xs" aria-hidden="true">·</span>
                   <button
@@ -1079,7 +1159,7 @@
                     disabled={claimBusy}
                     onclick={() => void contradictClaim(claim)}
                   >
-                    Contradict
+                    Mark outdated
                   </button>
                   <span class="mut2 xs" aria-hidden="true">·</span>
                 {/if}
@@ -1089,23 +1169,23 @@
                   disabled={claimProvingIdx !== null}
                   onclick={() => void proveSingleClaim(claim)}
                 >
-                  {claimProvingIdx === claim.index ? 'Preparing…' : 'Prove only this claim'}
+                  {claimProvingIdx === claim.index ? 'Preparing…' : 'Proof for this sentence'}
                 </button>
               </div>
 
               {#if isSuperseding && claim.active}
                 <form class="claim-edit-form" onsubmit={(e) => void supersedeClaim(claim, e)}>
-                  <label class="sr-only" for={`claim-replace-${claim.index}`}>Replacement claim text</label>
+                  <label class="sr-only" for={`claim-replace-${claim.index}`}>Corrected sentence</label>
                   <input
                     id={`claim-replace-${claim.index}`}
                     type="text"
                     class="msg-in"
                     bind:value={claimReplacementDraft}
-                    placeholder="Enter corrected statement…"
+                    placeholder="Enter updated sentence…"
                     disabled={claimBusy}
                   />
                   <button type="submit" class="btn-pri" disabled={claimBusy || !claimReplacementDraft.trim()}>
-                    {claimBusy ? 'Saving…' : 'Supersede'}
+                    {claimBusy ? 'Saving…' : 'Save change'}
                   </button>
                 </form>
               {/if}
@@ -1185,31 +1265,33 @@
     </section>
   {/if}
 
-  <!-- Collapsible Git Commit & Seal History (collapsed by default so claims own the view) -->
-  <section class="git-section" aria-label="Revision history and seal timeline">
-    <div class="sec-hd">
-      <button
-        type="button"
-        class="hist-toggle"
-        data-testid="revision-history-toggle"
-        aria-expanded={showHistory}
-        onclick={() => (showHistory = !showHistory)}
-      >
-        <span class="sec-lbl">Revision history</span>
-        <span class="mut sm mono">· {activeBranch}</span>
-        <span class="mut sm num">· {revisions.length} {revisions.length === 1 ? 'commit' : 'commits'}</span>
-        <span class="mut sm">{showHistory ? '▾' : '▸'}</span>
-      </button>
-      {#if showHistory && branches.length > 1}
+  <!-- Version History (hidden when only 1 version unless opened or Developer Mode) -->
+  {#if allRevisions.length > 1 || developerMode || showHistory}
+    <section class="git-section" aria-label="Version history">
+      <div class="sec-hd">
         <button
           type="button"
-          class="foot-btn"
-          onclick={() => (branchFilterOnly = !branchFilterOnly)}
+          class="hist-toggle"
+          data-testid="revision-history-toggle"
+          aria-expanded={showHistory}
+          onclick={() => (showHistory = !showHistory)}
         >
-          {branchFilterOnly ? 'Show all branches' : `Only ${activeBranch}`}
+          <span class="sec-lbl">{revisions.length} {revisions.length === 1 ? 'version saved' : 'versions saved'}</span>
+          {#if branches.length > 1 || developerMode}
+            <span class="mut sm mono">· {activeBranch}</span>
+          {/if}
+          <span class="mut sm">{showHistory ? '▾' : '▸'}</span>
         </button>
-      {/if}
-    </div>
+        {#if showHistory && branches.length > 1}
+          <button
+            type="button"
+            class="foot-btn"
+            onclick={() => (branchFilterOnly = !branchFilterOnly)}
+          >
+            {branchFilterOnly ? 'Show all branches' : `Only ${activeBranch}`}
+          </button>
+        {/if}
+      </div>
 
     {#if showHistory}
     <div class="git-tree">
@@ -1338,50 +1420,39 @@
       {/each}
     </div>
     {/if}
-  </section>
+    </section>
+  {/if}
 
-  <!-- Unified Anchor = Proof Bar -->
-  <section class="proof-bar" aria-label="Cryptographic proof actions">
+  <!-- Calm Proof Bar -->
+  <section class="proof-bar" aria-label="Proof actions">
     {#if isSealed}
       <div class="pb-row">
-        <button type="button" class="btn-pri" disabled={proving} onclick={() => void onProveFact(fact)}>
-          {proving ? 'Preparing…' : 'Download .receipt.json'}
+        <button type="button" class="btn-pri" disabled={viewProofBusy} onclick={() => void viewNoteProof()}>
+          {viewProofBusy ? 'Opening…' : 'View proof'}
         </button>
-        <button type="button" class="btn-ghost" disabled={copyBusy} onclick={() => void copyProofCode()}>
-          Copy proof code
+        <button type="button" class="btn-ghost" disabled={proving} onclick={() => void onProveFact(fact)}>
+          {proving ? 'Preparing…' : 'Download proof file'}
         </button>
-        {#if onTestInPlayground}
-          <button type="button" class="text-act accent" onclick={() => onTestInPlayground?.(fact.shard)}>
-            Test in Playground →
+        {#if developerMode}
+          <button type="button" class="text-act" disabled={copyBusy} onclick={() => void copyProofCode()}>
+            Copy proof code
           </button>
         {/if}
       </div>
     {:else}
       <div class="pb-draft">
         <button type="button" class="btn-pri" disabled={anchoring} onclick={() => void onAnchorShard(fact.shard)}>
-          {anchoring ? 'Sealing…' : 'Seal now'}
+          {anchoring ? 'Locking…' : 'Lock now'}
         </button>
         <span class="mut sm">
-          Saved locally · ready for MCP recall now. Seal on-chain to export verifiable receipts.
+          Saved on your computer. Lock it to create a tamper-proof record.
         </span>
-      </div>
-    {/if}
-
-    {#if links.proofs.length > 0}
-      <div class="linked-proofs">
-        {#each links.proofs.slice(0, 2) as r (receiptKey(r))}
-          <button type="button" class="proof-link" onclick={() => onOpenProof(r)}>
-            <span class="pl-dot" class:ok={r.verdict === 'green' || r.anchored}></span>
-            <span class="pl-txt">Inspect grounded proof ({r.anchored ? 'Verified' : 'Signed'})</span>
-            <span class="mut">→</span>
-          </button>
-        {/each}
       </div>
     {/if}
 
     {#if backlinks.length > 0}
       <div class="backlinks-box" data-testid="memory-backlinks">
-        <span class="bl-kicker xs mut mono">LINKED BY ({backlinks.length})</span>
+        <span class="bl-kicker xs mut">LINKED BY ({backlinks.length})</span>
         <div class="bl-list">
           {#each backlinks as bl (`${bl.shard}#${bl.seq}`)}
             <button
@@ -1389,7 +1460,7 @@
               class="bl-item"
               onclick={() => onOpenMemory?.(bl.shard, bl.seq)}
             >
-              <span class="bl-ref mono xs amber">{bl.shard}#{bl.seq}</span>
+              <span class="bl-ref xs amber">{prettyMemoryName(bl.shard)}</span>
               <span class="bl-snip xs mut">{bl.snippet}</span>
             </button>
           {/each}
@@ -1398,32 +1469,38 @@
     {/if}
   </section>
 
-  <!-- Compact Market Publishing Footer (secondary to prose & proofs) -->
-  {#if marketEnabled}
-    <section class="mkt-strip" aria-label="Market publishing status" data-testid="memory-market-footer">
+  <!-- Store Status Footer (shown only when listed, editing, or in Developer Mode) -->
+  {#if marketEnabled && (isListedLive || links.listing || marketEditOpen || developerMode)}
+    <section class="mkt-strip" aria-label="Store listing" data-testid="memory-market-footer">
       <div class="ms-row">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={isListedLive}
-          class="switch-btn"
-          class:on={isListedLive}
-          disabled={publishBusy}
-          onclick={() => void toggleMarketPublish()}
-        >
-          <span class="sw-track" aria-hidden="true"><span class="sw-thumb"></span></span>
-          <span class="sw-label">{isListedLive ? 'On Market' : 'Local only'}</span>
-        </button>
+        {#if developerMode}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isListedLive}
+            class="switch-btn"
+            class:on={isListedLive}
+            disabled={publishBusy}
+            onclick={() => void toggleMarketPublish()}
+          >
+            <span class="sw-track" aria-hidden="true"><span class="sw-thumb"></span></span>
+            <span class="sw-label">{isListedLive ? 'Listed for sale' : 'Not listed'}</span>
+          </button>
+        {/if}
 
         <div class="ms-meta">
           {#if isListedLive && links.listing}
-            <span class="mono num ok">{fmtSats(links.listing.priceSats ?? 0)} sats</span>
-            <span class="mut">· {formatRightsLabel(links.listing.usageRights)}</span>
-            <span class="mut">· {formatFreshnessLabel(links.listing.freshnessClass)}</span>
+            <span class="ok sm">Listed for sale</span>
+            <span class="mut2">·</span>
+            <span class="mono num ok" title={SATS_TOOLTIP}>{fmtSatsLabel(links.listing.priceSats ?? 0)}</span>
+            {#if developerMode}
+              <span class="mut">· {formatRightsLabel(links.listing.usageRights)}</span>
+              <span class="mut">· {formatFreshnessLabel(links.listing.freshnessClass)}</span>
+            {/if}
           {:else if links.listing}
-            <span class="amber sm">Paused · {fmtSats(links.listing.priceSats ?? 0)} sats</span>
+            <span class="amber sm">Paused · {fmtSatsLabel(links.listing.priceSats ?? 0)}</span>
           {:else}
-            <span class="mut sm">Share on Market</span>
+            <span class="mut sm">Share this notebook in Store</span>
           {/if}
         </div>
 
@@ -1434,11 +1511,13 @@
             aria-expanded={marketEditOpen}
             onclick={() => (marketEditOpen = !marketEditOpen)}
           >
-            {marketEditOpen ? 'Close' : 'Conditions'}
+            {marketEditOpen ? 'Close' : isListedLive ? 'Edit price' : 'Sell in Store'}
           </button>
-          <button type="button" class="text-act accent" onclick={() => onOpenShelf(fact.shard)}>
-            Market →
-          </button>
+          {#if developerMode}
+            <button type="button" class="text-act accent" onclick={() => onOpenShelf(fact.shard)}>
+              Store →
+            </button>
+          {/if}
         </div>
       </div>
 
@@ -1449,22 +1528,22 @@
             <input type="number" min="1" class="msg-in mono num" bind:value={priceDraft} />
           </label>
           <label class="cf-fld">
-            <span class="mut xs">Usage rights</span>
+            <span class="mut xs">Reuse rights</span>
             <select class="msg-in" bind:value={rightsDraft}>
-              <option value="inference_only">Inference only</option>
-              <option value="distill_resellable">Distill &amp; resell</option>
+              <option value="inference_only">Personal AI use only</option>
+              <option value="distill_resellable">Reuse &amp; resell</option>
             </select>
           </label>
           <label class="cf-fld">
-            <span class="mut xs">Freshness</span>
+            <span class="mut xs">Updates</span>
             <select class="msg-in" bind:value={freshnessDraft}>
-              <option value="ephemeral">Ephemeral (live)</option>
+              <option value="ephemeral">Live updates</option>
               <option value="versioned">Versioned</option>
-              <option value="evergreen">Evergreen (static)</option>
+              <option value="evergreen">Always current</option>
             </select>
           </label>
           <button type="submit" class="btn-pri" disabled={publishBusy}>
-            {publishBusy ? 'Saving…' : isListedLive ? 'Save terms' : 'Seal & publish'}
+            {publishBusy ? 'Saving…' : isListedLive ? 'Save price' : 'Lock & list in Store'}
           </button>
         </form>
       {/if}
@@ -2351,44 +2430,6 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 0.4rem;
-  }
-  .linked-proofs {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-  .proof-link {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.42rem 0.6rem;
-    border: 0;
-    border-radius: 7px;
-    background: var(--surf);
-    color: var(--ink2);
-    font-size: var(--text-sm);
-    cursor: pointer;
-    text-align: left;
-    transition: background-color 140ms var(--ease);
-  }
-  .proof-link:hover {
-    background: var(--surf2);
-    color: var(--ink);
-  }
-  .pl-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--amber);
-    flex-shrink: 0;
-  }
-  .pl-dot.ok {
-    background: var(--ok);
-  }
-  .pl-txt {
-    flex: 1;
-    min-width: 0;
   }
 
   /* Quiet Disclosure Footer */

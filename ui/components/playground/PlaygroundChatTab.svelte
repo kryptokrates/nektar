@@ -26,6 +26,7 @@
     scopedMemory?: string
     onClearScopedMemory?: () => void
     marketEnabled: boolean
+    developerMode?: boolean
     theme: ResolvedTheme
     mcpReady: boolean
     mcpToolCount: number
@@ -44,6 +45,7 @@
     scopedMemory = '',
     onClearScopedMemory,
     marketEnabled,
+    developerMode = false,
     theme,
     mcpReady,
     mcpToolCount,
@@ -65,6 +67,7 @@
   let proofMode = $state<ProofMode>('exact')
   let pinnedSnapshot = $state<boolean>(true)
   let optionsOpen = $state<boolean>(false)
+  let advOptionsOpen = $state<boolean>(false)
   let traceOpen = $state<boolean>(false)
   let showDerivationTree = $state<boolean>(false)
   let showProtocolLog = $state<boolean>(false)
@@ -461,18 +464,18 @@
     <header class="chat-bar" data-testid="playground-preflight">
       <div class="cb-row">
         <div class="cb-left">
-          <strong class="cb-title">Memory chat</strong>
+          <strong class="cb-title">Test AI</strong>
           <span class="mut xs">
-            {proofMode === 'zk_private' ? 'Private ZK' : activeClearanceTier.label}
-            · {allowUnanchored ? 'Sealed + drafts' : 'Sealed only'}
-            {#if mode === 'live-llm'}· Live LLM{/if}
+            Reading: {proofMode === 'zk_private' ? 'Private proof' : `${activeClearanceTier.label} notes`}
+            ({allowUnanchored ? 'including drafts' : 'locked only'})
+            {#if mode === 'live-llm'}· Live AI{/if}
             {#if scope !== 'all'}· {scope === 'mine' ? 'Mine' : 'Bought'}{/if}
           </span>
           {#if scopedMemory}
             <span class="mut xs" data-testid="playground-scoped-memory">
               · <strong class="amber">{prettyMemoryName(scopedMemory)}</strong>
               {#if onClearScopedMemory}
-                <button type="button" class="mini-act" onclick={onClearScopedMemory} aria-label="Clear memory scope">×</button>
+                <button type="button" class="mini-act" onclick={onClearScopedMemory} aria-label="Clear notebook filter">×</button>
               {/if}
             </span>
           {/if}
@@ -481,7 +484,7 @@
         <div class="cb-controls">
           {#if cleanFeed.length === 0}
             <button type="button" class="mini-act" disabled={seeding} onclick={() => void seedSampleFact()}>
-              {seeding ? 'Seeding…' : 'Seed sample fact'}
+              {seeding ? 'Adding…' : 'Add example note'}
             </button>
           {/if}
           {#if turns.length > 0}
@@ -504,7 +507,7 @@
             data-testid="playground-options-toggle"
             onclick={() => (optionsOpen = !optionsOpen)}
           >
-            Options {optionsOpen ? '▴' : '▾'}
+            Change access {optionsOpen ? '▴' : '▾'}
           </button>
           <button
             type="button"
@@ -514,7 +517,7 @@
             data-testid="playground-trace-toggle"
             onclick={() => (traceOpen = !traceOpen)}
           >
-            Trace{#if inspectedTurn} · {inspectedTurn.grounded ? `${inspectedTurn.recalledFragments?.length ?? 0} cited` : '0'}{/if} {traceOpen ? '◂' : '▸'}
+            How it answered{#if inspectedTurn} · {inspectedTurn.grounded ? `${inspectedTurn.recalledFragments?.length ?? 0} notes` : '0'}{/if} {traceOpen ? '◂' : '▸'}
           </button>
         </div>
       </div>
@@ -523,46 +526,8 @@
         <div class="cb-drawer" data-testid="playground-options-drawer">
           <div class="cb-drawer-row">
             <div class="gate-ctrl">
-              <span class="gate-lbl xs mut">Mode</span>
-              <div class="seg seg-sm" role="group" aria-label="Answer generation mode">
-                <button type="button" class:on={mode === 'local'} aria-pressed={mode === 'local'} onclick={() => (mode = 'local')}>
-                  Local Recall
-                </button>
-                <button type="button" class:on={mode === 'live-llm'} aria-pressed={mode === 'live-llm'} onclick={() => (mode = 'live-llm')}>
-                  Live LLM
-                </button>
-              </div>
-            </div>
-
-            <div class="gate-ctrl">
-              <span class="gate-lbl xs mut">Scope</span>
-              <div class="seg seg-sm" role="group" aria-label="Memory scope">
-                <button type="button" class:on={scope === 'all'} aria-pressed={scope === 'all'} onclick={() => (scope = 'all')}>
-                  All ({cleanFeed.length})
-                </button>
-                <button type="button" class:on={scope === 'mine'} aria-pressed={scope === 'mine'} onclick={() => (scope = 'mine')}>
-                  Mine ({mineFacts.length})
-                </button>
-                <button type="button" class:on={scope === 'bought'} aria-pressed={scope === 'bought'} onclick={() => (scope = 'bought')}>
-                  Bought ({boughtFacts.length})
-                </button>
-              </div>
-            </div>
-
-            <button type="button" class="pf-link xs" onclick={onOpenDocksTab}>
-              <span
-                class="dot"
-                class:ok={dockSummary.live > 0 && dockSummary.needsAttention === 0}
-                class:warn={dockSummary.needsAttention > 0}
-              ></span>
-              AI Docks ({dockSummary.live} live) →
-            </button>
-          </div>
-
-          <div class="cb-drawer-row">
-            <div class="gate-ctrl">
-              <span class="gate-lbl xs mut">Clearance</span>
-              <div class="seg seg-sm" role="group" aria-label="Caller clearance tier" data-testid="playground-clearance-seg">
+              <span class="gate-lbl xs mut">Who is asking?</span>
+              <div class="seg seg-sm" role="group" aria-label="Who can read these notes" data-testid="playground-clearance-seg">
                 {#each CLEARANCE_TIERS as tier (tier.id)}
                   <button
                     type="button"
@@ -577,59 +542,90 @@
               </div>
             </div>
 
-            <div class="gate-ctrl">
-              <span class="gate-lbl xs mut">SPV gate</span>
-              <div class="seg seg-sm" role="group" aria-label="SPV unanchored gate" data-testid="playground-spv-seg">
-                <button
-                  type="button"
-                  class:on={!allowUnanchored}
-                  aria-pressed={!allowUnanchored}
-                  title="Only on-chain sealed memories pass SPV-before-decrypt"
-                  onclick={() => (allowUnanchored = false)}
-                >
-                  Sealed only
-                </button>
-                <button
-                  type="button"
-                  class:on={allowUnanchored}
-                  aria-pressed={allowUnanchored}
-                  title="Include unsealed local drafts in recall"
-                  onclick={() => (allowUnanchored = true)}
-                >
-                  + Drafts
-                </button>
-              </div>
-            </div>
-
-            <div class="gate-ctrl">
-              <span class="gate-lbl xs mut">Proof</span>
-              <div class="seg seg-sm" role="group" aria-label="Proof generation mode" data-testid="playground-proofmode-seg">
-                <button
-                  type="button"
-                  class:on={proofMode === 'exact'}
-                  aria-pressed={proofMode === 'exact'}
-                  title="Standard exact citation or formal derivation receipt"
-                  onclick={() => (proofMode = 'exact')}
-                >
-                  Exact / Formal
-                </button>
-                <button
-                  type="button"
-                  class:on={proofMode === 'zk_private'}
-                  aria-pressed={proofMode === 'zk_private'}
-                  title="Private ZK receipt hiding caller clearance tier"
-                  onclick={() => (proofMode = 'zk_private')}
-                >
-                  Private ZK
-                </button>
-              </div>
-            </div>
-
-            <label class="pin-chk xs" data-testid="playground-pin-toggle" title="Pin snapshot root & embedder for deterministic replay">
-              <input type="checkbox" bind:checked={pinnedSnapshot} />
-              <span class={pinnedSnapshot ? 'ink2' : 'mut'}>Pin snapshot</span>
+            <label class="pin-chk xs" data-testid="playground-spv-seg">
+              <input type="checkbox" bind:checked={allowUnanchored} />
+              <span class={allowUnanchored ? 'ink2' : 'mut'}>
+                Include unlocked drafts (let AI also read notes that aren't locked yet)
+              </span>
             </label>
+
+            {#if !developerMode}
+              <button
+                type="button"
+                class="pf-link xs"
+                aria-expanded={advOptionsOpen}
+                onclick={() => (advOptionsOpen = !advOptionsOpen)}
+              >
+                {advOptionsOpen ? 'Hide advanced ▾' : 'Advanced options ▸'}
+              </button>
+            {/if}
           </div>
+
+          {#if advOptionsOpen || developerMode}
+            <div class="cb-drawer-row">
+              <div class="gate-ctrl">
+                <span class="gate-lbl xs mut">Answer engine</span>
+                <div class="seg seg-sm" role="group" aria-label="Answer generation mode">
+                  <button type="button" class:on={mode === 'local'} aria-pressed={mode === 'local'} onclick={() => (mode = 'local')}>
+                    Local notes
+                  </button>
+                  <button type="button" class:on={mode === 'live-llm'} aria-pressed={mode === 'live-llm'} onclick={() => (mode = 'live-llm')}>
+                    Live AI
+                  </button>
+                </div>
+              </div>
+
+              {#if boughtFacts.length > 0 || developerMode}
+                <div class="gate-ctrl">
+                  <span class="gate-lbl xs mut">Note source</span>
+                  <div class="seg seg-sm" role="group" aria-label="Note scope">
+                    <button type="button" class:on={scope === 'all'} aria-pressed={scope === 'all'} onclick={() => (scope = 'all')}>
+                      All ({cleanFeed.length})
+                    </button>
+                    <button type="button" class:on={scope === 'mine'} aria-pressed={scope === 'mine'} onclick={() => (scope = 'mine')}>
+                      Mine ({mineFacts.length})
+                    </button>
+                    <button type="button" class:on={scope === 'bought'} aria-pressed={scope === 'bought'} onclick={() => (scope = 'bought')}>
+                      Bought ({boughtFacts.length})
+                    </button>
+                  </div>
+                </div>
+              {/if}
+
+              {#if s.zk?.enabled || developerMode}
+                <label
+                  class="pin-chk xs"
+                  data-testid="playground-proofmode-seg"
+                  title="Proves you had permission to read these notes without revealing your role"
+                >
+                  <input
+                    type="checkbox"
+                    checked={proofMode === 'zk_private'}
+                    onchange={(e) => (proofMode = e.currentTarget.checked ? 'zk_private' : 'exact')}
+                  />
+                  <span class={proofMode === 'zk_private' ? 'ink2' : 'mut'}>
+                    Hide my permission level on the proof
+                  </span>
+                </label>
+              {/if}
+
+              <label class="pin-chk xs" data-testid="playground-pin-toggle" title="Use a pinned snapshot so results stay consistent">
+                <input type="checkbox" bind:checked={pinnedSnapshot} />
+                <span class={pinnedSnapshot ? 'ink2' : 'mut'}>Pin snapshot</span>
+              </label>
+
+              {#if developerMode}
+                <button type="button" class="pf-link xs" onclick={onOpenDocksTab}>
+                  <span
+                    class="dot"
+                    class:ok={dockSummary.live > 0 && dockSummary.needsAttention === 0}
+                    class:warn={dockSummary.needsAttention > 0}
+                  ></span>
+                  Connected AI apps ({dockSummary.live} live) →
+                </button>
+              {/if}
+            </div>
+          {/if}
         </div>
       {/if}
     </header>
@@ -639,9 +635,9 @@
       {#if turns.length === 0 && !pendingQuestion}
         <div class="chat-empty">
           <div class="ce-head">
-            <h2>Ask your memories</h2>
+            <h2>Ask your notes</h2>
             <p class="mut">
-              Every answer cites sealed memories and mints a verifiable proof. Open <strong class="ink">Options</strong> to test visibility locks{s.zk?.enabled ? ', local drafts, or Private ZK proofs' : ' or local drafts'}.
+              Every answer cites your saved notes and creates a proof you can verify. Use <strong class="ink">Change access</strong> above to test who can read Private notes or Drafts.
             </p>
           </div>
           <div class="starter-grid">
@@ -658,7 +654,7 @@
                   {#if sp.tag === 'bought'}
                     <span class="xs ok mono">Bought</span>
                   {:else if sp.tag === 'test'}
-                    <span class="xs amber mono">Refusal check</span>
+                    <span class="xs amber mono">Anti-hallucination</span>
                   {/if}
                 </div>
                 <span class="sc-q mut sm">{sp.prompt}</span>
@@ -748,65 +744,67 @@
                           onInspectReceipt(turn.receiptToken!)
                         }}
                       >
-                        Inspect &amp; tamper-test →
+                        View proof →
                       </button>
                     {/if}
                   </div>
-                  <div class="bf-right">
-                    {#if rView === 'cli'}
-                      <button
-                        type="button"
-                        class="bf-btn bf-copy"
-                        onclick={(e) => {
-                          e.stopPropagation()
-                          void copyText(buildCliMarkdownPreview(turn), 'CLI markdown')
-                        }}
-                      >
-                        Copy
-                      </button>
-                      <span class="bf-sep" aria-hidden="true">·</span>
-                    {/if}
-                    <div class="bf-group" role="group" aria-label="Answer preview format">
-                      <button
-                        type="button"
-                        class="bf-btn"
-                        class:on={rView === 'app'}
-                        aria-pressed={rView === 'app'}
-                        onclick={(e) => {
-                          e.stopPropagation()
-                          setRenderView(turn.id, 'app')
-                        }}
-                      >
-                        MCP App
-                      </button>
-                      <span class="bf-sep" aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        class="bf-btn"
-                        class:on={rView === 'cli'}
-                        aria-pressed={rView === 'cli'}
-                        onclick={(e) => {
-                          e.stopPropagation()
-                          setRenderView(turn.id, 'cli')
-                        }}
-                      >
-                        CLI Markdown
-                      </button>
-                      <span class="bf-sep" aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        class="bf-btn"
-                        class:on={rView === 'json'}
-                        aria-pressed={rView === 'json'}
-                        onclick={(e) => {
-                          e.stopPropagation()
-                          setRenderView(turn.id, 'json')
-                        }}
-                      >
-                        Raw JSON
-                      </button>
+                  {#if developerMode}
+                    <div class="bf-right">
+                      {#if rView === 'cli'}
+                        <button
+                          type="button"
+                          class="bf-btn bf-copy"
+                          onclick={(e) => {
+                            e.stopPropagation()
+                            void copyText(buildCliMarkdownPreview(turn), 'CLI markdown')
+                          }}
+                        >
+                          Copy
+                        </button>
+                        <span class="bf-sep" aria-hidden="true">·</span>
+                      {/if}
+                      <div class="bf-group" role="group" aria-label="Answer preview format">
+                        <button
+                          type="button"
+                          class="bf-btn"
+                          class:on={rView === 'app'}
+                          aria-pressed={rView === 'app'}
+                          onclick={(e) => {
+                            e.stopPropagation()
+                            setRenderView(turn.id, 'app')
+                          }}
+                        >
+                          MCP App
+                        </button>
+                        <span class="bf-sep" aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          class="bf-btn"
+                          class:on={rView === 'cli'}
+                          aria-pressed={rView === 'cli'}
+                          onclick={(e) => {
+                            e.stopPropagation()
+                            setRenderView(turn.id, 'cli')
+                          }}
+                        >
+                          CLI Markdown
+                        </button>
+                        <span class="bf-sep" aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          class="bf-btn"
+                          class:on={rView === 'json'}
+                          aria-pressed={rView === 'json'}
+                          onclick={(e) => {
+                            e.stopPropagation()
+                            setRenderView(turn.id, 'json')
+                          }}
+                        >
+                          Raw JSON
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  {/if}
                 </div>
               </div>
             </div>
@@ -823,8 +821,8 @@
                 <span class="think-dot" aria-hidden="true"></span>
                 <span class="shimmer-txt sm">
                   {mode === 'local'
-                    ? 'Checking SPV proofs, caller clearance & minting receipt…'
-                    : 'Running live LLM over verified memories & minting receipt…'}
+                    ? 'Checking your saved notes and building proof…'
+                    : 'Asking AI using your saved notes…'}
                 </span>
               </div>
             </div>
@@ -835,30 +833,30 @@
 
     <!-- Bottom Composer -->
     <form class="chat-composer" onsubmit={(e) => void submitQuestion(e)}>
-      <label class="sr-only" for="pg-chat-question">Ask a question to test Nektar memory grounding</label>
+      <label class="sr-only" for="pg-chat-question">Ask a question about your notes</label>
       <input
         id="pg-chat-question"
         type="text"
         class="chat-in"
         bind:value={questionInput}
-        placeholder="Ask a question to test recall, clearance gates & receipt minting…"
+        placeholder="Ask a question about your notes…"
         disabled={asking}
       />
       <button type="submit" class="btn-pri" disabled={asking || !questionInput.trim()}>
-        {asking ? 'Testing…' : 'Test memory'}
+        {asking ? 'Thinking…' : 'Ask'}
       </button>
     </form>
   </section>
 
-  <!-- Collapsible Right-Side Trace Drawer (Hidden by default for calm reading) -->
+  <!-- Collapsible Right-Side Answer Inspector -->
   {#if traceOpen}
-    <aside class="trace-rail" aria-label="MCP and recall trace inspector" data-testid="playground-trace-rail">
+    <aside class="trace-rail" aria-label="How this answer was built" data-testid="playground-trace-rail">
       <div class="tr-head">
         <div class="tr-title">
-          <span class="kicker">Recall trace</span>
+          <span class="kicker">How it answered</span>
           {#if inspectedTurn}
             <span class="mut xs mono">
-              {inspectedTurn.grounded ? `${inspectedTurn.recalledFragments?.length ?? 0} cited` : '0 matched'}
+              {inspectedTurn.grounded ? `${inspectedTurn.recalledFragments?.length ?? 0} notes cited` : '0 matched'}
             </span>
           {/if}
         </div>
@@ -870,10 +868,10 @@
               disabled={proving}
               onclick={() => void exportTurnReceipt(inspectedTurn)}
             >
-              {proving ? '…' : '.receipt.json'}
+              {proving ? '…' : 'Download proof'}
             </button>
             <button type="button" class="link-act amber" onclick={() => onInspectReceipt(inspectedTurn.receiptToken!)}>
-              Verify →
+              View proof →
             </button>
           </div>
         {/if}
@@ -881,7 +879,7 @@
 
       {#if !inspectedTurn}
         <div class="empty-trace xs mut">
-          Ask a question on the left to inspect cited memories, derivation steps, and protocol logs.
+          Ask a question on the left to see which notes were used and how the proof was built.
         </div>
       {:else}
         {#if inspectedTurn.grounded && inspectedTurn.receiptToken}
@@ -893,11 +891,11 @@
                 data-testid="derived-saved-link"
                 onclick={() => onOpenMemory(inspectedTurn.derivedVertex!.shard, inspectedTurn.derivedVertex!.seq)}
               >
-                <span class="ok">Saved as knowledge</span>
-                <span class="mono mut">→ {prettyMemoryName(inspectedTurn.derivedVertex.shard)} #{inspectedTurn.derivedVertex.seq}</span>
+                <span class="ok">Saved to my notes</span>
+                <span class="mono mut">→ {prettyMemoryName(inspectedTurn.derivedVertex.shard)}</span>
               </button>
             {:else}
-              <span class="xs mut">Keep this answer as memory</span>
+              <span class="xs mut">Save this answer as a note</span>
               <button
                 type="button"
                 class="save-kn-btn"
@@ -905,7 +903,7 @@
                 disabled={savingDerivedTurnId === inspectedTurn.id}
                 onclick={() => void saveTurnAsDerivedKnowledge(inspectedTurn)}
               >
-                {savingDerivedTurnId === inspectedTurn.id ? 'Saving…' : 'Save as knowledge'}
+                {savingDerivedTurnId === inspectedTurn.id ? 'Saving…' : 'Save to my notes'}
               </button>
             {/if}
           </div>
@@ -916,7 +914,7 @@
             {#if (inspectedTurn.hiddenByClearance ?? 0) > 0}
               <div class="gn-row">
                 <span class="xs amber">
-                  <strong>{inspectedTurn.hiddenByClearance}</strong> {inspectedTurn.hiddenByClearance === 1 ? 'memory' : 'memories'} hidden above {clearanceTierForLevel(inspectedTurn.callerClearance ?? 25).label}
+                  <strong>{inspectedTurn.hiddenByClearance}</strong> {inspectedTurn.hiddenByClearance === 1 ? 'note' : 'notes'} hidden above {clearanceTierForLevel(inspectedTurn.callerClearance ?? 25).label} access
                 </span>
                 {#if (inspectedTurn.callerClearance ?? 25) < 50}
                   <button
@@ -925,7 +923,7 @@
                     disabled={asking}
                     onclick={() => void retryWithGates(inspectedTurn.question, 50, inspectedTurn.allowUnanchored)}
                   >
-                    Retry as Confidential →
+                    Include Private notes →
                   </button>
                 {/if}
               </div>
@@ -933,7 +931,7 @@
             {#if (inspectedTurn.blockedUnanchored ?? 0) > 0}
               <div class="gn-row">
                 <span class="xs amber">
-                  <strong>{inspectedTurn.blockedUnanchored}</strong> unsealed {inspectedTurn.blockedUnanchored === 1 ? 'draft' : 'drafts'} blocked
+                  <strong>{inspectedTurn.blockedUnanchored}</strong> unlocked {inspectedTurn.blockedUnanchored === 1 ? 'draft' : 'drafts'} skipped
                 </span>
                 {#if !inspectedTurn.allowUnanchored}
                   <button
@@ -942,7 +940,7 @@
                     disabled={asking}
                     onclick={() => void retryWithGates(inspectedTurn.question, inspectedTurn.callerClearance, true)}
                   >
-                    Retry + Drafts →
+                    Include drafts →
                   </button>
                 {/if}
               </div>
@@ -950,7 +948,7 @@
           </div>
         {/if}
 
-        <!-- 1. Cited Memories (Human-First) -->
+        <!-- 1. Cited Notes -->
         <div class="recalled-list">
           {#each inspectedTurn.recalledFragments ?? [] as frag, idx (`${inspectedTurn.id}-${frag.shard}#${frag.seq}`)}
             <button
@@ -962,14 +960,14 @@
               <div class="ri-top">
                 <strong class="ri-name">{prettyMemoryName(frag.shard)}</strong>
                 <span class="xs" class:ok={frag.settled} class:amber={!frag.settled}>
-                  {frag.settled ? 'Sealed' : 'Draft'}
+                  {frag.settled ? 'Locked' : 'Draft'}
                 </span>
               </div>
               <p class="ri-snip">{firstLine(frag.text, 96)}</p>
             </button>
           {:else}
             <div class="empty-trace xs mut">
-              No memory fragments matched ({clearanceTierForLevel(inspectedTurn.callerClearance ?? 25).label} · {inspectedTurn.allowUnanchored ? '+ Drafts' : 'Sealed only'}).
+              No matching notes found ({clearanceTierForLevel(inspectedTurn.callerClearance ?? 25).label} access · {inspectedTurn.allowUnanchored ? 'including drafts' : 'locked only'}).
             </div>
           {/each}
         </div>

@@ -124,3 +124,15 @@ export async function callMcpTool(
   expect(res.ok(), `MCP ${toolName} failed: ${res.status()}`).toBeTruthy()
   return res
 }
+
+export async function enableDeveloperMode(page: Page) {
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const sheet = page.locator('.sheet')
+  await expect(sheet).toBeVisible()
+  const toggle = sheet.getByTestId('toggle-developer-mode')
+  if (!(await toggle.isChecked())) {
+    await toggle.click()
+  }
+  await sheet.locator('.close-btn').click()
+  await expect(sheet).toHaveCount(0)
+}

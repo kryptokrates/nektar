@@ -48,6 +48,7 @@
     memoryDeepLink?: MemoryDeepLink | null
     marketEnabled: boolean
     complianceMode?: boolean
+    developerMode?: boolean
     theme: ResolvedTheme
     notebookFilter: string
     queuedCount: number
@@ -84,6 +85,7 @@
     memoryDeepLink = null,
     marketEnabled,
     complianceMode = false,
+    developerMode = false,
     theme,
     notebookFilter,
     queuedCount,
@@ -180,7 +182,6 @@
   let clearanceFilter = $state<'all' | ClearanceTierId>('all')
   let memFiltersOpen = $state(false)
   let asOfBlock = $state<number | null>(null)
-  let filterOpen = $state(false)
   let searchQuery = $state('')
   let remoteFeed = $state<FeedFragment[] | null>(null)
   let feedReqId = 0
@@ -191,14 +192,25 @@
 
   // First-60-seconds interactive storyline card (auto-hides once complete or dismissed)
   const QS_DISMISS_KEY = 'nektar.quickstart.dismissed'
+  const QS_SAVED_KEY = 'nektar.quickstart.saved'
+  const SAMPLE_SHARDS = new Set(['welcome', 'architecture-notes', 'incident-runbook', 'security-policy', 'refund-policy'])
   let qsDismissed = $state<boolean>(
     typeof window !== 'undefined' && window.localStorage?.getItem(QS_DISMISS_KEY) === '1'
+  )
+  let qsUserSaved = $state<boolean>(
+    typeof window !== 'undefined' && window.localStorage?.getItem(QS_SAVED_KEY) === '1'
   )
   let qsProving = $state(false)
   function dismissQuickstart() {
     qsDismissed = true
     try {
       window.localStorage.setItem(QS_DISMISS_KEY, '1')
+    } catch {}
+  }
+  function markQuickstartSaved() {
+    qsUserSaved = true
+    try {
+      window.localStorage.setItem(QS_SAVED_KEY, '1')
     } catch {}
   }
 
@@ -232,9 +244,9 @@
     const g1 = list.find((r) => r.token && r.zkTier === 'gear1_plonk')
     const g2 = list.find((r) => r.token && r.zkTier === 'gear2_groth16')
     return [
-      spv?.token ? { id: 'spv', label: 'Latest receipt', token: spv.token } : null,
-      s.zk?.enabled && g1?.token ? { id: 'g1', label: 'Private ZK (PLONK · Exp)', token: g1.token } : null,
-      s.zk?.enabled && g2?.token ? { id: 'g2', label: 'Private ZK (Groth16 · Exp)', token: g2.token } : null
+      spv?.token ? { id: 'spv', label: 'Latest answer proof', token: spv.token } : null,
+      s.zk?.enabled && g1?.token ? { id: 'g1', label: 'Private proof (PLONK · Exp)', token: g1.token } : null,
+      s.zk?.enabled && g2?.token ? { id: 'g2', label: 'Private proof (Groth16 · Exp)', token: g2.token } : null
     ].filter((x): x is { id: string; label: string; token: string } => Boolean(x))
   })
 
@@ -430,7 +442,9 @@
   const qsLiveAgents = $derived(dockedApps.filter((c) => isDockLiveState(c)).length)
   const qsDockedCount = $derived(dockedApps.filter((c) => c.docked || c.health === 'verified').length)
   const qsAgentDone = $derived(qsLiveAgents > 0 || qsDockedCount > 0)
-  const qsMemoryDone = $derived((s.feed ?? []).some((f) => !isInternalToolRecord(f) && f.shard !== 'welcome'))
+  const qsMemoryDone = $derived(
+    qsUserSaved || (s.feed ?? []).some((f) => !isInternalToolRecord(f) && !SAMPLE_SHARDS.has(f.shard))
+  )
   const qsProofDone = $derived((s.receipts?.list ?? []).length > 0)
   const showQuickstart = $derived(!qsDismissed && !(qsAgentDone && qsMemoryDone && qsProofDone))
 
@@ -471,12 +485,13 @@
         newNotebookMode = false
       }
       await onRefresh()
+      markQuickstartSaved()
       if (r.data.seq) selectNode({ kind: 'fact', shard: r.data.shard || shard, seq: r.data.seq })
       const tierLbl = clearanceTierForLevel(rememberLevel).label
       onToast(
         anchorMode === 'auto'
-          ? `Saved in ${prettyMemoryName(r.data.shard || shard)} (${tierLbl}) · ready for agents`
-          : `Saved in ${prettyMemoryName(r.data.shard || shard)} (${tierLbl}) · saved locally`
+          ? `Saved in ${prettyMemoryName(r.data.shard || shard)} (${tierLbl}) · locking shortly`
+          : `Saved in ${prettyMemoryName(r.data.shard || shard)} (${tierLbl})`
       )
     } finally {
       rememberBusy = false
@@ -500,8 +515,8 @@
     const cleanFeed = (s.feed ?? []).filter((f) => !isInternalToolRecord(f))
     const targetFact = cleanFeed.find((f) => f.shard !== 'welcome') ?? cleanFeed[0]
     if (!targetFact) {
-      prefillQuickstartMemory('Production Postgres migrations must run with lock_timeout=30s and a rollback script.')
-      onToast('Save a rule first, then generate your proof')
+      prefillQuickstartMemory('Customer #4821 is approved for a $500 refund under our support policy.')
+      onToast('Save a note first, then see how the proof works')
       return
     }
     qsProving = true
@@ -514,7 +529,7 @@
       })
       const tok = askRes.data.receiptToken
       if (!askRes.ok || !tok) {
-        onToast(askRes.data.error ?? 'Open Playground to test your memory first', true)
+        onToast(askRes.data.error ?? 'Open Test AI to try your notes first', true)
         onSelectLens('playground')
         return
       }
@@ -522,7 +537,7 @@
       verifyInput = tok
       onSelectLens('verify')
       await verifyTokenOrJson(tok)
-      onToast('Proof ready · try clicking "Tamper 1 byte & re-verify"')
+      onToast('Proof ready · try clicking "Simulate a fake edit"')
     } finally {
       qsProving = false
     }
@@ -614,7 +629,7 @@
     if (!brc100Gate.allowed) {
       brc100Prompt =
         brc100Gate.reason ??
-        'BRC-100 Wallet required to sign on-chain seals — connect to approve transactions.'
+        'Connect your wallet to lock notes permanently.'
       return
     }
     const targets = shard
@@ -624,19 +639,19 @@
     anchoring = true
     try {
       for (const sh of targets) {
-        const r = await operatorJSON('POST', '/v1/tools/anchor', { shard: sh }, `Seal ${prettyMemoryName(sh)}`)
+        const r = await operatorJSON('POST', '/v1/tools/anchor', { shard: sh }, `Lock ${prettyMemoryName(sh)}`)
         if (!r) return
         if (r.status === 409) {
-          brc100Prompt = r.data.error ?? 'Connect BRC-100 Wallet to sign seals.'
+          brc100Prompt = r.data.error ?? 'Connect your wallet to lock notes.'
           return
         }
         if (!r.ok) {
-          onToast(r.data.error ?? 'Sealing failed', true)
+          onToast(r.data.error ?? 'Locking failed', true)
           return
         }
       }
       brc100Prompt = null
-      onToast('Sealed & ready to prove')
+      onToast('Locked & tamper-proof')
       await onRefresh()
     } finally {
       anchoring = false
@@ -767,6 +782,7 @@
   }
 
   let tamperActive = $state(false)
+  let tamperDiff = $state<{ before: string; after: string } | null>(null)
   let lastCleanToken = $state('')
 
   async function tamperCurrentProof() {
@@ -780,23 +796,31 @@
         res = await proveReceiptBundle({ token: tok, allowUnanchored: true })
       }
       if (!res.ok || !res.bundle) {
-        onToast(res.error ?? 'Could not export bundle for tamper check', true)
+        onToast(res.error ?? 'Could not prepare proof for fake-edit simulation', true)
         return
       }
       const mutated = JSON.parse(JSON.stringify(res.bundle)) as Record<string, unknown>
+      let beforeText = ''
+      let afterText = ''
       const receiptObj = mutated.receipt as Record<string, unknown> | undefined
       if (receiptObj && typeof receiptObj.answer === 'string') {
         const origAns = receiptObj.answer
-        receiptObj.answer = origAns.includes('$500') ? origAns.replace('$500', '$5000') : `${origAns} [tampered]`
+        beforeText = firstLine(origAns, 90)
+        receiptObj.answer = origAns.includes('$500') ? origAns.replace('$500', '$5000') : `${origAns} [fake edit]`
+        afterText = firstLine(receiptObj.answer as string, 90)
       }
       if (typeof mutated.answer === 'string') {
         const origAns = mutated.answer
-        mutated.answer = origAns.includes('$500') ? origAns.replace('$500', '$5000') : `${origAns} [tampered]`
+        if (!beforeText) beforeText = firstLine(origAns, 90)
+        mutated.answer = origAns.includes('$500') ? origAns.replace('$500', '$5000') : `${origAns} [fake edit]`
+        if (!afterText) afterText = firstLine(mutated.answer as string, 90)
       }
       const citations = mutated.citations
       if (Array.isArray(citations) && citations.length > 0 && typeof citations[0]?.preview === 'string') {
         const orig = citations[0].preview as string
-        citations[0].preview = orig.includes('$500') ? orig.replace('$500', '$5000') : `${orig} [tampered]`
+        if (!beforeText) beforeText = firstLine(orig, 90)
+        citations[0].preview = orig.includes('$500') ? orig.replace('$500', '$5000') : `${orig} [fake edit]`
+        if (!afterText) afterText = firstLine(citations[0].preview as string, 90)
       } else if (citations && typeof citations === 'object') {
         const entries = Object.values(citations as Record<string, Record<string, unknown>>)
         if (entries.length > 0 && entries[0]) {
@@ -804,7 +828,10 @@
           if (typeof rawData === 'string' && rawData.length > 0) {
             try {
               const decoded = atob(rawData)
-              entries[0].data = btoa(`${decoded} [tampered]`)
+              if (!beforeText) beforeText = firstLine(decoded, 90)
+              const edited = decoded.includes('$500') ? decoded.replace('$500', '$5000') : `${decoded} [fake edit]`
+              if (!afterText) afterText = firstLine(edited, 90)
+              entries[0].data = btoa(edited)
             } catch {
               entries[0].data = `${rawData.slice(0, -1)}${rawData.endsWith('A') ? 'B' : 'A'}`
             }
@@ -817,6 +844,10 @@
       if (typeof mutated.bundleHash === 'string' && mutated.bundleHash.length > 2) {
         mutated.bundleHash = `${mutated.bundleHash.startsWith('0') ? '1' : '0'}${mutated.bundleHash.slice(1)}`
       }
+      tamperDiff = {
+        before: beforeText || 'Saved original wording',
+        after: afterText || `${beforeText || 'Original'} [1 word changed]`
+      }
       lastCleanToken = tok
       await verifyBundleObject(mutated, true)
       tamperActive = true
@@ -828,6 +859,7 @@
   async function restoreCleanProof() {
     if (!lastCleanToken || verifyBusy) return
     tamperActive = false
+    tamperDiff = null
     verifyInput = lastCleanToken
     await verifyTokenOrJson(lastCleanToken)
   }
@@ -837,7 +869,7 @@
     const q = (overrideQuestion ?? '').trim()
     if (!q || marketBusy) return
     if (!brc100Gate.allowed) {
-      onToast(brc100Gate.reason ?? 'Connect BRC-100 Wallet to post buyer bids', true)
+      onToast(brc100Gate.reason ?? 'Connect your wallet to post requests', true)
       onOpenWalletSheet()
       return
     }
@@ -849,15 +881,15 @@
         maxSats: 150
       })
       if (r.status === 409) {
-        onToast(r.data.error ?? 'Connect BRC-100 Wallet to sign', true)
+        onToast(r.data.error ?? 'Connect your wallet to post requests', true)
         onOpenWalletSheet()
         return
       }
       if (!r.ok || r.data.ok === false) {
-        onToast(r.data.error ?? 'Market request failed', true)
+        onToast(r.data.error ?? 'Could not post request', true)
         return
       }
-      onToast('Buyer request posted to connected hubs')
+      onToast('Knowledge request posted')
       await onRefresh()
     } finally {
       marketBusy = false
@@ -990,7 +1022,7 @@
   function testMemoryInPlayground(shard: string) {
     onSelectLens('playground')
     onPlaygroundMemoryChange?.(shard)
-    onToast(`Playground scoped to ${prettyMemoryName(shard)}`)
+    onToast(`Test AI scoped to ${prettyMemoryName(shard)}`)
   }
 
   function isSelected(n: ThreadNode): boolean {
@@ -1039,6 +1071,7 @@
     onClearScopedMemory={() => onPlaygroundMemoryChange?.('')}
     onTabChange={onPlaygroundTabChange}
     {marketEnabled}
+    {developerMode}
     {theme}
     onOpenMemory={(sh, seq, opts) => void openMemoryInWorkspace(sh, seq, opts)}
     onInspectReceipt={inspectReceiptInVerify}
@@ -1054,62 +1087,69 @@
 {:else if lens === 'metrics'}
   <TelemetryDashboard {onRefresh} {onToast} />
 {:else if lens === 'verify'}
-  <section class="verify-solo" aria-label="Verify cryptographic proof">
-    <form
-      class="omnibar"
-      onsubmit={(e) => {
-        e.preventDefault()
-        void verifyTokenOrJson(verifyInput)
-      }}
-    >
-      <label class="sr-only" for="verify-input">Proof code or receipt JSON</label>
-      <input
-        id="verify-input"
-        type="text"
-        class="omni-in"
-        bind:value={verifyInput}
-        placeholder="Paste a proof code (nektarr1.) or drop a .receipt.json file…"
-        disabled={verifyBusy}
-      />
-      <button type="button" class="sub-btn" disabled={verifyBusy} onclick={() => verifyPickerEl?.click()}>
-        Choose file
-      </button>
-      {#if verifyInput.trim()}
-        <button type="submit" class="omni-go" disabled={verifyBusy}>{verifyBusy ? '…' : 'Verify'}</button>
-      {/if}
-    </form>
+  <section class="verify-solo" aria-label="Check proof">
+    <p class="lens-sub mut sm">Check if an AI answer really came from saved notes — and was never edited.</p>
+
+    {#if externalVerify}
+      <form
+        class="omnibar"
+        onsubmit={(e) => {
+          e.preventDefault()
+          void verifyTokenOrJson(verifyInput)
+        }}
+      >
+        <label class="sr-only" for="verify-input">Proof code or proof file</label>
+        <input
+          id="verify-input"
+          type="text"
+          class="omni-in"
+          bind:value={verifyInput}
+          placeholder="Paste a proof code or JSON…"
+          disabled={verifyBusy}
+        />
+        <button type="button" class="sub-btn" disabled={verifyBusy} onclick={() => verifyPickerEl?.click()}>
+          Choose file
+        </button>
+        {#if verifyInput.trim()}
+          <button type="submit" class="omni-go" disabled={verifyBusy}>{verifyBusy ? 'Checking…' : 'Check proof'}</button>
+        {/if}
+      </form>
+    {/if}
 
     {#if verifyErr}
       <p class="bad sm">{verifyErr}</p>
     {/if}
 
-    {#if verifySamples.length > 0}
-      <div class="sample-row" role="group" aria-label="Sample local receipts">
-        <span class="mut sm">Inspect local proof:</span>
-        {#each verifySamples as sample, idx (sample.id)}
-          {#if idx > 0}<span class="mut sm" aria-hidden="true">·</span>{/if}
-          <button
-            type="button"
-            class="sample-btn"
-            class:active={externalVerify?.token === sample.token && !tamperActive}
-            onclick={() => {
-              tamperActive = false
-              verifyInput = sample.token
-              void verifyTokenOrJson(sample.token)
-            }}
-          >
-            {sample.label}
-          </button>
-        {/each}
-        {#if externalVerify && (externalVerify.token || lastCleanToken)}
-          <span class="mut sm" aria-hidden="true">·</span>
+    {#if externalVerify && (verifySamples.length > 0 || externalVerify.token || lastCleanToken)}
+      <div class="sample-row" role="group" aria-label="Sample proofs">
+        {#if verifySamples.length > 0}
+          <span class="mut sm">Try another proof:</span>
+          {#each verifySamples as sample, idx (sample.id)}
+            {#if idx > 0}<span class="mut sm" aria-hidden="true">·</span>{/if}
+            <button
+              type="button"
+              class="sample-btn"
+              class:active={externalVerify?.token === sample.token && !tamperActive}
+              onclick={() => {
+                tamperActive = false
+                tamperDiff = null
+                verifyInput = sample.token
+                void verifyTokenOrJson(sample.token)
+              }}
+            >
+              {sample.label}
+            </button>
+          {/each}
+        {/if}
+        {#if externalVerify.token || lastCleanToken}
+          {#if verifySamples.length > 0}<span class="mut sm" aria-hidden="true">·</span>{/if}
           {#if tamperActive}
             <button type="button" class="sample-btn active" disabled={verifyBusy} onclick={() => void restoreCleanProof()}>
-              Restore original
+              Undo fake edit
             </button>
           {:else}
             <button type="button" class="sample-btn bad-sample" disabled={verifyBusy} onclick={() => void tamperCurrentProof()}>
-              Tamper 1 byte &amp; re-verify
+              Simulate a fake edit
             </button>
           {/if}
         {/if}
@@ -1118,7 +1158,20 @@
 
     {#if tamperActive && externalVerify}
       <div class="tamper-banner" role="status" data-testid="tamper-demo-banner">
-        <strong>Tamper demo active:</strong> 1 byte of the saved answer was altered, so the cryptographic proof rejected it.
+        <div class="tb-top">
+          <strong>✕ Rejected: Tampering detected</strong>
+          <button type="button" class="sample-btn active" disabled={verifyBusy} onclick={() => void restoreCleanProof()}>
+            Undo fake edit
+          </button>
+        </div>
+        {#if tamperDiff}
+          <div class="tb-diff xs">
+            <div><span class="mut">Before:</span> <span class="ink2">{tamperDiff.before}</span></div>
+            <div><span class="bad">Fake edit:</span> <span class="bad">{tamperDiff.after}</span></div>
+          </div>
+        {:else}
+          <div class="xs mut">We changed 1 letter inside the saved proof and Nektar immediately rejected it.</div>
+        {/if}
       </div>
     {/if}
 
@@ -1127,6 +1180,7 @@
         data={externalVerify.data}
         token={externalVerify.token}
         verifyUrl={externalVerify.url}
+        {developerMode}
         stampAnimate
         onOpenSource={(shard, seq) =>
           void openMemoryInWorkspace(shard, seq, { receipt: externalVerify?.token || undefined })
@@ -1136,26 +1190,72 @@
         {onToast}
       />
     {:else}
-      <button type="button" class="drop-area" onclick={() => verifyPickerEl?.click()}>
-        <svg viewBox="0 0 120 36" width="120" height="36" class="drop-chain" aria-hidden="true">
-          <line x1="26" y1="18" x2="52" y2="18" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 3" />
-          <line x1="68" y1="18" x2="94" y2="18" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 3" />
-          <circle cx="18" cy="18" r="7" fill="none" stroke="currentColor" stroke-width="1.6" />
-          <circle cx="60" cy="18" r="7" fill="none" stroke="currentColor" stroke-width="1.6" />
-          <circle cx="102" cy="18" r="7" fill="none" stroke="currentColor" stroke-width="1.6" />
-        </svg>
-        <strong>Drop a .receipt.json proof file here</strong>
-        <span>Checks offline that the answer matches your saved memories and nothing was edited.</span>
-      </button>
+      <div class="drop-card">
+        <button type="button" class="drop-area" onclick={() => verifyPickerEl?.click()}>
+          <svg viewBox="0 0 120 36" width="120" height="36" class="drop-chain" aria-hidden="true">
+            <line x1="26" y1="18" x2="52" y2="18" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 3" />
+            <line x1="68" y1="18" x2="94" y2="18" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 3" />
+            <circle cx="18" cy="18" r="7" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <circle cx="60" cy="18" r="7" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <circle cx="102" cy="18" r="7" fill="none" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+          <strong>Drop a proof file here, or paste a proof code</strong>
+          <span>Checks offline that the answer matches saved notes and nothing was edited.</span>
+        </button>
+
+        <form
+          class="omnibar drop-paste"
+          onsubmit={(e) => {
+            e.preventDefault()
+            void verifyTokenOrJson(verifyInput)
+          }}
+        >
+          <label class="sr-only" for="verify-input">Paste a proof code</label>
+          <input
+            id="verify-input"
+            type="text"
+            class="omni-in"
+            bind:value={verifyInput}
+            placeholder="Paste a proof code here…"
+            disabled={verifyBusy}
+          />
+          <button type="button" class="sub-btn" disabled={verifyBusy} onclick={() => verifyPickerEl?.click()}>
+            Choose file
+          </button>
+          <button type="submit" class="omni-go" disabled={verifyBusy || !verifyInput.trim()}>
+            {verifyBusy ? 'Checking…' : 'Check proof'}
+          </button>
+        </form>
+
+        {#if verifySamples.length > 0}
+          <div class="drop-samples">
+            <button
+              type="button"
+              class="btn-pri"
+              data-testid="verify-load-sample-btn"
+              onclick={() => {
+                const first = verifySamples[0]
+                tamperActive = false
+                tamperDiff = null
+                verifyInput = first.token
+                void verifyTokenOrJson(first.token)
+              }}
+            >
+              Try a sample proof
+            </button>
+          </div>
+        {/if}
+      </div>
     {/if}
   </section>
 {:else if lens === 'market' && marketEnabled}
-  <section class="market-solo" aria-label="Market dashboard">
+  <section class="market-solo" aria-label="Store dashboard">
     <MarketDashboard
       {s}
       {boxes}
       {anchoring}
       {complianceMode}
+      {developerMode}
       highlightShard={marketHighlightShard}
       onAnchorShard={(sh) => anchorShard(sh)}
       onOpenMemory={openMemoryInWorkspace}
@@ -1168,21 +1268,23 @@
   </section>
 {:else}
   {#if lens === 'memories'}
-    <AgentStatusStrip
-      clients={dockedApps}
-      latestEvent={s.xray?.[0] ?? null}
-      {onOpenAppsSheet}
-      onOpenPlaygroundDocks={() => {
-        onPlaygroundTabChange?.('docks')
-        onSelectLens('playground')
-      }}
-      onOpenLiveWire={() => {
-        onPlaygroundTabChange?.('wire')
-        onSelectLens('playground')
-      }}
-      {onRefreshDock}
-      {onToast}
-    />
+    {#if developerMode}
+      <AgentStatusStrip
+        clients={dockedApps}
+        latestEvent={s.xray?.[0] ?? null}
+        {onOpenAppsSheet}
+        onOpenPlaygroundDocks={() => {
+          onPlaygroundTabChange?.('docks')
+          onSelectLens('playground')
+        }}
+        onOpenLiveWire={() => {
+          onPlaygroundTabChange?.('wire')
+          onSelectLens('playground')
+        }}
+        {onRefreshDock}
+        {onToast}
+      />
+    {/if}
     {#if showQuickstart}
       <QuickstartStoryCard
         agentDone={qsAgentDone}
@@ -1199,9 +1301,11 @@
     {/if}
   {/if}
   <div class="split">
-    <section class="list-col" aria-label="Memories list">
+    <section class="list-col" aria-label="Notes list">
       {#if lens === 'memories'}
-        <!-- Capture Omnibar -->
+        <p class="lens-sub mut sm">Write rules your AI must follow — locked so nothing can be silently edited.</p>
+
+        <!-- Calm Capture Bar -->
         <form class="omnibar" onsubmit={saveFact}>
           {#if newNotebookMode}
             <input
@@ -1251,82 +1355,44 @@
               <option value="__new__">+ New notebook…</option>
             </select>
           {/if}
-          <label class="sr-only" for="remember-input">Remember a fact</label>
+          <label class="sr-only" for="remember-input">Write a note or rule</label>
           <input
             id="remember-input"
             bind:this={rememberInputEl}
             type="text"
             class="omni-in"
             bind:value={rememberText}
-            placeholder="Save a note, project rule, or fix for your agents…"
+            placeholder="Write a note or rule for your AI…"
             disabled={rememberBusy}
           />
+          {#if rememberText.trim()}
+            <button type="submit" class="omni-go" disabled={rememberBusy}>{rememberBusy ? 'Saving…' : 'Save'}</button>
+          {/if}
+        </form>
+
+        <div class="cap-util-row">
           <button
             type="button"
-            class="omni-ico"
+            class="cap-opt-link xs"
             class:on={rememberOptsOpen || rememberModality !== 'fact' || rememberLevel !== 0}
             onclick={() => (rememberOptsOpen = !rememberOptsOpen)}
-            title="Capture options (kind, visibility, deadline)"
-            aria-label="Capture options"
             aria-expanded={rememberOptsOpen}
             data-testid="remember-options-toggle"
           >
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-              <path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-              <circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
-              <circle cx="10" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
-              <circle cx="18" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.6" />
-            </svg>
+            {rememberOptsOpen ? 'Hide options ▾' : 'More options ▾'}
+            {#if rememberLevel !== 0}
+              <span class="amber">· {clearanceTierForLevel(rememberLevel).label}</span>
+            {/if}
           </button>
-          <button
-            type="button"
-            class="omni-ico"
-            onclick={() => {
-              onPlaygroundMemoryChange?.(notebookFilter || '')
-              onPlaygroundTabChange?.('chat')
-              onSelectLens('playground')
-            }}
-            title="Test memories in Playground"
-            aria-label="Test in Playground"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-              <path d="M8 6l10 6-10 6V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="omni-ico"
-            class:on={filterOpen || Boolean(searchQuery.trim())}
-            onclick={() => { filterOpen = !filterOpen; if (filterOpen) importOpen = false }}
-            title="Search memories"
-            aria-label="Filter memories"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8" />
-              <path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="omni-ico"
-            class:on={importOpen}
-            onclick={() => { importOpen = !importOpen; if (importOpen) filterOpen = false }}
-            title="Import files, URL, or .nkt capsule"
-            aria-label="Import"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-            </svg>
-          </button>
-          {#if rememberText.trim()}
-            <button type="submit" class="omni-go" disabled={rememberBusy}>{rememberBusy ? '…' : 'Save'}</button>
+          {#if rememberText.trim().length > 0 && !rememberOptsOpen}
+            <span class="xs mut2">Who can read: {clearanceTierForLevel(rememberLevel).label}</span>
           {/if}
-        </form>
+        </div>
 
         {#if rememberOptsOpen}
           <div class="sub-bar cap-opts" data-testid="remember-options-drawer">
             <label class="cap-lbl xs mut">
-              <span>Kind</span>
+              <span>Note type</span>
               <select
                 id="remember-modality"
                 class="omni-lvl"
@@ -1335,12 +1401,12 @@
                 data-testid="remember-modality-select"
               >
                 <option value="fact">Fact</option>
-                <option value="hypothesis">Draft / Note</option>
+                <option value="hypothesis">Draft / Idea</option>
                 <option value="obligation">Rule / Must-do</option>
               </select>
             </label>
             <label class="cap-lbl xs mut">
-              <span>Visibility</span>
+              <span>Who can read this</span>
               <select
                 id="remember-clearance"
                 class="omni-lvl"
@@ -1369,7 +1435,7 @@
 
         {#if !preCommitCheck.consistent && preCommitCheck.reason}
           <div class="precommit-warn" role="alert" data-testid="precommit-conflict-warn">
-            <strong class="amber xs">Conflicts with an earlier memory</strong>
+            <strong class="amber xs">Conflicts with an earlier note</strong>
             <div class="pc-row xs">
               <span class="ink2">{preCommitCheck.reason}</span>
               {#if preCommitCheck.conflictingShard && preCommitCheck.conflictingSeq}
@@ -1384,88 +1450,96 @@
                     })
                   }
                 >
-                  Inspect {preCommitCheck.conflictingShard}#{preCommitCheck.conflictingSeq} →
+                  Open {prettyMemoryName(preCommitCheck.conflictingShard!)} →
                 </button>
               {/if}
             </div>
           </div>
         {/if}
 
-        <!-- Compact Seal Heartbeat & Cadence Control (Auto 20s vs Manual + Seal Now) -->
-        <div class="seal-bar" role="region" aria-label="Anchor schedule">
-          <div class="sb-left">
-            {#if queuedCount > 0}
-              <svg viewBox="0 0 16 16" width="16" height="16" class="cadence-ring" aria-hidden="true">
-                <circle cx="8" cy="8" r="6" class="cr-bg" />
-                {#if anchorMode === 'auto'}
-                  <circle cx="8" cy="8" r="6" class="cr-fg" stroke-dasharray={ringCirc} stroke-dashoffset={ringOffset} />
-                {/if}
-              </svg>
-              <span class="sb-status">
-                <strong class="amber num">{queuedCount} {queuedCount === 1 ? 'note' : 'notes'} ready locally</strong>
-                <span class="mut">
-                  {#if anchorMode === 'auto' && brc100Gate.allowed}
-                    {#if s.governance?.strictGroundedProxy}
-                      · strict proxy waits for seal ({countdownSec}s)
-                    {:else}
-                      · sealing on-chain in <span class="mono">{countdownSec}s</span>
-                    {/if}
-                  {:else}
-                    · seal on-chain to export proofs
+        <!-- Calm Draft Status Banner (only visible when drafts exist) -->
+        {#if queuedCount > 0 || developerMode}
+          <div class="seal-bar" role="region" aria-label="Draft locking status">
+            <div class="sb-left">
+              {#if queuedCount > 0}
+                <svg viewBox="0 0 16 16" width="16" height="16" class="cadence-ring" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" class="cr-bg" />
+                  {#if anchorMode === 'auto'}
+                    <circle cx="8" cy="8" r="6" class="cr-fg" stroke-dasharray={ringCirc} stroke-dashoffset={ringOffset} />
                   {/if}
+                </svg>
+                <span class="sb-status">
+                  <strong class="amber num">{queuedCount} {queuedCount === 1 ? 'draft' : 'drafts'}</strong>
+                  <span class="mut">
+                    {#if anchorMode === 'auto' && brc100Gate.allowed}
+                      · locking automatically in <span class="mono">{countdownSec}s</span>
+                    {:else}
+                      · saved locally · waiting to lock
+                    {/if}
+                  </span>
                 </span>
-              </span>
-            {:else}
-              <span class="sealed-dot" aria-hidden="true"></span>
-              <span class="sb-status mut">All memories verified on-chain</span>
-            {/if}
-          </div>
-
-          <div class="sb-right">
-            <div class="seg" role="group" aria-label="Anchoring mode">
-              <button
-                type="button"
-                class:on={anchorMode === 'auto'}
-                aria-pressed={anchorMode === 'auto'}
-                disabled={policyBusy}
-                onclick={() => void setAnchorMode('auto')}
-              >
-                Auto {cadenceSec}s
-              </button>
-              <button
-                type="button"
-                class:on={anchorMode === 'manual'}
-                aria-pressed={anchorMode === 'manual'}
-                disabled={policyBusy}
-                onclick={() => void setAnchorMode('manual')}
-              >
-                Manual
-              </button>
+              {:else}
+                <span class="sealed-dot" aria-hidden="true"></span>
+                <span class="sb-status mut">All notes locked</span>
+              {/if}
             </div>
-            {#if queuedCount > 0}
-              <button type="button" class="seal-now" disabled={anchoring} onclick={() => void anchorShard()}>
-                {anchoring ? 'Sealing…' : 'Seal now'}
-              </button>
-            {/if}
+
+            <div class="sb-right">
+              {#if developerMode}
+                <div class="seg" role="group" aria-label="Locking schedule">
+                  <button
+                    type="button"
+                    class:on={anchorMode === 'auto'}
+                    aria-pressed={anchorMode === 'auto'}
+                    disabled={policyBusy}
+                    onclick={() => void setAnchorMode('auto')}
+                  >
+                    Auto {cadenceSec}s
+                  </button>
+                  <button
+                    type="button"
+                    class:on={anchorMode === 'manual'}
+                    aria-pressed={anchorMode === 'manual'}
+                    disabled={policyBusy}
+                    onclick={() => void setAnchorMode('manual')}
+                  >
+                    Manual
+                  </button>
+                </div>
+              {/if}
+              {#if queuedCount > 0}
+                <button type="button" class="seal-now" disabled={anchoring} onclick={() => void anchorShard()}>
+                  {anchoring ? 'Locking…' : 'Lock now'}
+                </button>
+              {/if}
+            </div>
           </div>
-        </div>
+        {/if}
 
         {#if brc100Prompt && !brc100Gate.allowed}
           <div class="brc-gate-bar" role="status" aria-live="polite">
             <span class="bg-dot" aria-hidden="true"></span>
             <span class="bg-txt sm">{brc100Prompt}</span>
             <div class="bg-acts">
-              <button type="button" class="seal-now" onclick={onOpenWalletSheet}>Connect BRC-100</button>
+              <button type="button" class="seal-now" onclick={onOpenWalletSheet}>Connect wallet</button>
               <button type="button" class="bg-dismiss" onclick={() => (brc100Prompt = null)} aria-label="Dismiss wallet prompt">×</button>
             </div>
           </div>
         {/if}
 
-        {#if filterOpen}
-          <div class="sub-bar">
-            <input type="search" class="sub-in" bind:value={searchQuery} placeholder="Search memories…" aria-label="Search memories" />
-          </div>
-        {/if}
+        <!-- Single Compact Search + Import + Filter Row -->
+        <div class="list-toolbar">
+          <input type="search" class="sub-in" bind:value={searchQuery} placeholder="Search notes…" aria-label="Search notes" />
+          <button
+            type="button"
+            class="sub-btn"
+            class:on={importOpen}
+            onclick={() => (importOpen = !importOpen)}
+            data-testid="memories-import-toggle"
+          >
+            + Import
+          </button>
+        </div>
 
         {#if importOpen}
           <div class="sub-bar">
@@ -1491,84 +1565,90 @@
           </div>
         {/if}
 
-        <!-- Always-Visible Notebook Pill Bar -->
-        {#if notebooks.length > 1}
+        <!-- Compact Notebook Filter & Visibility Row -->
+        {#if notebooks.length > 1 || originCounts.bought > 0 || memFiltersOpen}
           <div class="nb-bar" role="group" aria-label="Filter by notebook" data-testid="notebook-pill-bar">
-            <button
-              type="button"
-              class="nb-pill"
-              class:on={!notebookFilter}
-              aria-pressed={!notebookFilter}
-              onclick={() => onNotebookFilterChange('')}
-            >
-              All <span class="mono num">{originCounts.all}</span>
-            </button>
-            {#each notebooks.slice(0, 10) as nb (nb.id)}
+            {#if notebooks.length > 1}
               <button
                 type="button"
                 class="nb-pill"
-                class:on={notebookFilter === nb.id}
-                aria-pressed={notebookFilter === nb.id}
-                onclick={() => onNotebookFilterChange(notebookFilter === nb.id ? '' : nb.id)}
+                class:on={!notebookFilter}
+                aria-pressed={!notebookFilter}
+                onclick={() => onNotebookFilterChange('')}
               >
-                {nb.name} <span class="mono num">{nb.count}</span>
+                All <span class="mono num">{originCounts.all}</span>
               </button>
-            {/each}
-          </div>
-        {/if}
+              {#each notebooks.slice(0, 10) as nb (nb.id)}
+                <button
+                  type="button"
+                  class="nb-pill"
+                  class:on={notebookFilter === nb.id}
+                  aria-pressed={notebookFilter === nb.id}
+                  onclick={() => onNotebookFilterChange(notebookFilter === nb.id ? '' : nb.id)}
+                >
+                  {nb.name} <span class="mono num">{nb.count}</span>
+                </button>
+              {/each}
+            {:else}
+              <span class="xs mut">
+                {visibleFacts.length} {visibleFacts.length === 1 ? 'note' : 'notes'}
+              </span>
+            {/if}
 
-        <!-- Origin Scope & Visibility Filter -->
-        <div class="origin-bar" role="group" aria-label="Filter memories by origin and visibility">
-          {#if originCounts.bought > 0}
+            {#if originCounts.bought > 0}
+              <button
+                type="button"
+                class="ob-btn"
+                class:on={originFilter === 'mine'}
+                aria-pressed={originFilter === 'mine'}
+                onclick={() => (originFilter = originFilter === 'mine' ? 'all' : 'mine')}
+              >
+                Mine <span class="mono num">{originCounts.mine}</span>
+              </button>
+              <button
+                type="button"
+                class="ob-btn has-bought"
+                class:on={originFilter === 'bought'}
+                aria-pressed={originFilter === 'bought'}
+                onclick={() => (originFilter = originFilter === 'bought' ? 'all' : 'bought')}
+              >
+                Bought <span class="mono num">{originCounts.bought}</span>
+              </button>
+            {/if}
+
             <button
               type="button"
-              class="ob-btn"
-              class:on={originFilter === 'all'}
-              aria-pressed={originFilter === 'all'}
-              onclick={() => (originFilter = 'all')}
+              class="ob-btn filters-btn"
+              class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
+              aria-expanded={memFiltersOpen}
+              data-testid="memories-filters-toggle"
+              onclick={() => (memFiltersOpen = !memFiltersOpen)}
             >
-              All <span class="mono num">{originCounts.all}</span>
+              Filters{#if clearanceFilter !== 'all' || asOfBlock !== null} · active{/if} {memFiltersOpen ? '▴' : '▾'}
             </button>
-            <button
-              type="button"
-              class="ob-btn"
-              class:on={originFilter === 'mine'}
-              aria-pressed={originFilter === 'mine'}
-              onclick={() => (originFilter = 'mine')}
-            >
-              Mine <span class="mono num">{originCounts.mine}</span>
-            </button>
-            <button
-              type="button"
-              class="ob-btn has-bought"
-              class:on={originFilter === 'bought'}
-              aria-pressed={originFilter === 'bought'}
-              onclick={() => (originFilter = 'bought')}
-            >
-              Bought <span class="mono num">{originCounts.bought}</span>
-            </button>
-          {:else}
+          </div>
+        {:else}
+          <div class="origin-bar" role="group" aria-label="Filter notes">
             <span class="xs mut">
               {visibleFacts.length} {visibleFacts.length === 1 ? 'note' : 'notes'}{#if notebookFilter} in <strong class="ink2">{prettyMemoryName(notebookFilter)}</strong>{/if}
             </span>
-          {/if}
-
-          <button
-            type="button"
-            class="ob-btn filters-btn"
-            class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
-            aria-expanded={memFiltersOpen}
-            data-testid="memories-filters-toggle"
-            onclick={() => (memFiltersOpen = !memFiltersOpen)}
-          >
-            Filters{#if clearanceFilter !== 'all' || asOfBlock !== null} · active{/if} {memFiltersOpen ? '▴' : '▾'}
-          </button>
-        </div>
+            <button
+              type="button"
+              class="ob-btn filters-btn"
+              class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
+              aria-expanded={memFiltersOpen}
+              data-testid="memories-filters-toggle"
+              onclick={() => (memFiltersOpen = !memFiltersOpen)}
+            >
+              Filters{#if clearanceFilter !== 'all' || asOfBlock !== null} · active{/if} {memFiltersOpen ? '▴' : '▾'}
+            </button>
+          </div>
+        {/if}
 
         {#if memFiltersOpen}
           <div class="sub-bar filters-drawer" data-testid="memories-filters-drawer">
             <label class="cap-lbl xs mut">
-              <span>Visibility</span>
+              <span>Who can read this</span>
               <select
                 id="clearance-filter"
                 class="ob-sel"
@@ -1582,9 +1662,9 @@
               </select>
             </label>
 
-            {#if historicalBlocks.length > 0}
+            {#if historicalBlocks.length > 0 && (developerMode || asOfBlock !== null)}
               <label class="cap-lbl xs mut">
-                <span>Time travel</span>
+                <span>View at checkpoint</span>
                 <select
                   id="time-travel-select"
                   class="ob-sel mono"
@@ -1594,7 +1674,7 @@
                     asOfBlock = v === 'latest' ? null : Number(v)
                   }}
                   data-testid="time-travel-select"
-                  title="Time-travel memory view to a historical consensus block"
+                  title="Inspect your notes as they existed at an earlier checkpoint"
                 >
                   <option value="latest">Latest</option>
                   {#each historicalBlocks as bh (bh)}
@@ -1613,8 +1693,8 @@
           </div>
         {/if}
 
-        <!-- Clean, Unboxed Memory Rows -->
-        <div class="rows" role="listbox" aria-label="Saved memories">
+        <!-- Clean, Unboxed Note Rows -->
+        <div class="rows" role="listbox" aria-label="Saved notes">
           {#each visibleFacts as grp (`${grp.fact.shard}#${grp.fact.seq}`)}
             {@const f = grp.fact}
             {@const info = describeFact(f)}
@@ -1633,14 +1713,17 @@
                 <span class="mr-txt" class:dim={info.locked}>{info.title}</span>
                 <span class="mr-sub">
                   <span>{prettyMemoryName(f.shard)}</span>
+                  {#if !qsUserSaved && SAMPLE_SHARDS.has(f.shard)}
+                    <span class="mut">· Sample</span>
+                  {/if}
                   {#if f.retracted}
-                    <span class="bad">· Retracted</span>
+                    <span class="bad">· Outdated</span>
                   {:else if !info.sealed}
-                    <span class="amber">· Local draft</span>
+                    <span class="amber">· Draft</span>
                   {:else if f.origin === 'bought'}
                     <span class="ok">· Bought</span>
                   {:else if listed?.active}
-                    <span class="ok">· On Market</span>
+                    <span class="ok">· Listed in Store</span>
                   {/if}
                   {#if f.createdAt}<span>· {agoUnix(f.createdAt)}</span>{/if}
                 </span>
@@ -1649,8 +1732,8 @@
           {:else}
             <div class="empty">
               {originFilter === 'bought'
-                ? 'No bought memories yet. Acquire an offer from the Market tab and it appears here immediately.'
-                : 'Type above to capture your first verifiable memory.'}
+                ? 'No bought packs yet. Unlock a knowledge pack in Store and it appears here.'
+                : 'Type above to save your first note or rule.'}
             </div>
           {/each}
         </div>
@@ -1665,6 +1748,7 @@
       deepLink={activeDeepLink}
       canBack={history.length > 0}
       {marketEnabled}
+      {developerMode}
       {externalVerify}
       {proving}
       {anchoring}
@@ -1950,8 +2034,7 @@
     cursor: pointer;
     flex-shrink: 0;
   }
-  .omni-ico:hover,
-  .omni-ico.on {
+  .omni-ico:hover {
     background: var(--surf2);
     color: var(--ink);
   }
@@ -2280,12 +2363,91 @@
     font-weight: 600;
   }
   .tamper-banner {
-    padding: 0.65rem 0.85rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.72rem 0.9rem;
     border-radius: var(--radius);
     border: 1px solid var(--bad-line);
     background: var(--bad-soft);
     color: var(--bad-ink);
     font-size: var(--text-sm);
+  }
+  .tb-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .tb-diff {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.48rem 0.62rem;
+    border-radius: 7px;
+    background: var(--bg-deep);
+    border: 1px solid var(--line);
+  }
+  .lens-sub {
+    margin: 0;
+    line-height: 1.42;
+  }
+  .cap-util-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0 0.15rem;
+  }
+  .cap-opt-link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--mut);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .cap-opt-link:hover,
+  .cap-opt-link.on {
+    color: var(--ink);
+  }
+  .list-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .sub-btn.on {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+  .drop-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+  .drop-paste {
+    padding: 0.25rem 0.35rem 0.25rem 0.85rem;
+  }
+  .drop-samples {
+    display: flex;
+    justify-content: center;
+  }
+  .btn-pri {
+    background: var(--amber);
+    color: var(--on-amber);
+    border: 0;
+    border-radius: 8px;
+    padding: 0.5rem 1rem;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-pri:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .ink2 {
     color: var(--ink2);

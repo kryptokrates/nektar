@@ -5,12 +5,14 @@
   import type { NetworkOffer, OfferProbeResult, RecentBuyAudit } from '../lib/types'
   import { operatorJSON } from '../lib/api'
   import { formatFreshnessLabel, formatRightsLabel } from '../lib/diff'
-  import { agoUnix, fmtSats, shortSha } from '../lib/format'
+  import { HONESTY_NOTICE, SATS_TOOLTIP, fmtSatsLabel, formatHumanTimestamp } from '../lib/copy'
+  import { agoUnix, shortSha } from '../lib/format'
   import { clearanceTierForLevel } from '../lib/trust'
 
   interface Props {
     offer: NetworkOffer
     governance: GovernanceRuntimeConfig | null
+    developerMode?: boolean
     gateDecision: GovernanceGateDecision
     needsOverride: boolean
     acquireBusyId: string | null
@@ -37,6 +39,7 @@
   let {
     offer,
     governance = null,
+    developerMode = false,
     gateDecision,
     needsOverride,
     acquireBusyId,
@@ -92,9 +95,7 @@
 
   const consensusTimeText = $derived.by(() => {
     const ts = offer.consensusTimeUnix ?? offer.updatedAt
-    if (!ts) return '—'
-    const d = new Date(ts * 1000)
-    return `${d.toISOString().slice(11, 16)} UTC`
+    return formatHumanTimestamp(ts) || '—'
   })
 
   async function runProbeQuery(e: Event) {
@@ -120,10 +121,10 @@
         'POST',
         '/v1/market/probe-query',
         { offerId: offer.id, question: q, maxSats: offer.queryPriceSats },
-        `Probe ${offer.title}`
+        `Test question on ${offer.title}`
       )
       if (!r || !r.ok || r.data.error) {
-        probeErr = r?.data.error ?? 'Probe query failed'
+        probeErr = r?.data.error ?? 'Test question failed'
         return
       }
       const next: OfferProbeResult = {
@@ -135,33 +136,32 @@
       }
       localProbe = next
       onProbed?.(offer.id, next)
-      onToast(`Probe returned 1 SPV-checked fragment (-${fmtSats(next.paidSats)}s)`)
+      onToast(`Sample answer verified (-${fmtSatsLabel(next.paidSats)})`)
     } finally {
       probeBusy = false
     }
   }
 </script>
 
-<aside class="inspector" data-testid={`offer-inspector-${offer.id}`} aria-label="Proof and privacy contract inspector">
+<aside class="inspector" data-testid={`offer-inspector-${offer.id}`} aria-label="Knowledge pack details">
   <header class="ins-hd">
     <div class="ins-hd-top">
       {#if onBackMobile}
-        <button type="button" class="back-mobile" onclick={onBackMobile}>← Discover</button>
+        <button type="button" class="back-mobile" onclick={onBackMobile}>← Browse</button>
       {/if}
 
-      <div class="ins-states mono xs">
+      <div class="ins-states xs">
         {#if stateMode === 'unlocked'}
-          <span class="ok">Unlocked · Verified</span>
+          <span class="ok">Unlocked · Added to Notes</span>
         {:else if stateMode === 'probed'}
-          <span class="amber">Sample tested · Locked</span>
+          <span class="amber">Sample checked · Locked</span>
         {:else}
-          <span class="mut">Encrypted pack · Metadata verified</span>
+          <span class="mut">Verified knowledge pack</span>
         {/if}
       </div>
 
-      <div class="ins-price mono num">
-        <strong class:ink={!outOfPolicy} class:bad={outOfPolicy}>{fmtSats(offer.priceSats)}</strong>
-        <span class="mut xs">sats</span>
+      <div class="ins-price mono num" title={SATS_TOOLTIP}>
+        <strong class:ink={!outOfPolicy} class:bad={outOfPolicy}>{fmtSatsLabel(offer.priceSats)}</strong>
       </div>
     </div>
 
@@ -169,7 +169,7 @@
     <div class="ins-sub xs">
       <span class="ink2">{offer.sellerHandle}</span>
       <span class="mut2">·</span>
-      <span class="mono mut">{offer.domain}</span>
+      <span class="mut">{offer.domain}</span>
       <span class="mut2">·</span>
       <span class="mut">{offer.hubName}</span>
       {#if offer.updatedAt}
@@ -180,22 +180,28 @@
   </header>
 
   <div class="ins-body">
-    <!-- 1. Plain Human Summary & Preview First -->
+    <!-- 1. Plain Human Summary & Free Preview -->
     <section class="td-sec">
       <div class="summary-strip xs">
-        <strong class:ok={!outOfPolicy} class:bad={outOfPolicy}>
-          {outOfPolicy ? 'Blocked by rules' : 'Permitted'}
-        </strong>
+        {#if outOfPolicy}
+          <button type="button" class="link-btn bad" onclick={() => (detailsOpen = true)}>
+            Over your spend limit
+          </button>
+          <span class="mut2">·</span>
+          <button type="button" class="link-btn amber" onclick={onOpenPolicySettings}>Adjust limit →</button>
+        {:else}
+          <strong class="ok">Within your rules</strong>
+        {/if}
         {#if offer.grade}
           <span class="mut2">·</span>
           <span class="amber">Grade {offer.grade}</span>
         {/if}
         {#if compositePct !== null}
           <span class="mut2">·</span>
-          <span class="ink2 num">{compositePct}% trust ({rep?.directDeals ?? 0} deals)</span>
+          <span class="ink2 num">{compositePct}% trust ({rep?.directDeals ?? 0} orders)</span>
         {/if}
         <span class="mut2">·</span>
-        <span class="mut">{offer.records} {offer.records === 1 ? 'record' : 'records'}</span>
+        <span class="mut">{offer.records} {offer.records === 1 ? 'note' : 'notes'}</span>
       </div>
 
       {#if outOfPolicy && gateDecision.reasons.length > 0}
@@ -209,20 +215,20 @@
       {#if offer.previewSample}
         <div class="td-preview">
           <div class="td-prev-hd xs">
-            <span class="ink2">Preview</span>
-            <span class="mut2">PII-scrubbed teaser</span>
+            <span class="ink2">Free preview</span>
+            <span class="mut2">Personal info removed</span>
           </div>
           <p class="td-prev-body sm">“{offer.previewSample}”</p>
         </div>
       {/if}
     </section>
 
-    <!-- 2. Try Before You Buy (HTTP 402 Micro-Probe) -->
+    <!-- 2. Ask a Test Question Before Buying -->
     {#if hasProbe}
       <section class="td-sec td-sep">
         <div class="td-head">
-          <span class="td-title">Try before buying</span>
-          <span class="xs mono ok num">{fmtSats(offer.queryPriceSats ?? 0)}s / probe</span>
+          <span class="td-title">Ask a test question before buying</span>
+          <span class="xs mono ok num" title={SATS_TOOLTIP}>{fmtSatsLabel(offer.queryPriceSats ?? 0)} / question</span>
         </div>
 
         <form class="probe-row" onsubmit={runProbeQuery}>
@@ -231,10 +237,10 @@
             class="in-probe"
             bind:value={probeQuestion}
             placeholder={brc100Allowed
-              ? 'Ask 1 test question to inspect a live sample…'
-              : 'Connect BRC-100 below to run a test probe…'}
+              ? 'Ask a question to test if this pack has what you need…'
+              : 'Connect your wallet below to ask a test question…'}
             disabled={probeBusy || !brc100Allowed}
-            aria-label="Test probe question"
+            aria-label="Test question"
           />
           <button
             type="submit"
@@ -242,28 +248,33 @@
             class:pri={brc100Allowed}
             disabled={probeBusy || (brc100Allowed && !probeQuestion.trim())}
           >
-            {probeBusy ? 'Probing…' : brc100Allowed ? `Probe (${fmtSats(offer.queryPriceSats ?? 0)}s)` : 'Sign to probe'}
+            {probeBusy ? 'Asking…' : brc100Allowed ? `Test question (${fmtSatsLabel(offer.queryPriceSats ?? 0)})` : 'Connect wallet to ask'}
           </button>
         </form>
+        {#if !brc100Allowed}
+          <span class="xs mut">Connect your wallet below to ask a test question.</span>
+        {:else if !probeQuestion.trim() && !probeBusy}
+          <span class="xs mut">Type a question above to test this pack before buying.</span>
+        {/if}
         {#if probeErr}
           <div class="bad xs">{probeErr}</div>
         {/if}
         {#if probeRes}
           <div class="probe-out" data-testid="probe-sample-card">
-            <div class="xs mono ok">
-              Verified sample ({probeRes.spvVerifiedCount}) · -{fmtSats(probeRes.paidSats)}s
+            <div class="xs ok" title={SATS_TOOLTIP}>
+              Sample answer verified ({probeRes.spvVerifiedCount}) · -{fmtSatsLabel(probeRes.paidSats)}
             </div>
             {#if probeRes.item?.text}
               <p class="sm probe-txt">{probeRes.item.text}</p>
             {:else}
-              <p class="xs mut">Query returned 0 matching fragments.</p>
+              <p class="xs mut">No matching notes found for that question.</p>
             {/if}
           </div>
         {/if}
       </section>
     {/if}
 
-    <!-- 3. Expandable Governance & Proof Metadata (Readable, Non-Intrusive) -->
+    <!-- 3. Expandable Technical & Policy Details -->
     <section class="td-sec td-sep" data-testid="offer-governance-gate">
       <button
         type="button"
@@ -272,79 +283,83 @@
         data-testid="offer-details-toggle"
         onclick={() => (detailsOpen = !detailsOpen)}
       >
-        <span class="td-title">Cryptographic &amp; policy details</span>
+        <span class="td-title">Technical &amp; policy details</span>
         <span class="xs mut">{detailsOpen ? 'Hide ▾' : 'Show ▸'}</span>
       </button>
 
       {#if detailsOpen}
-        <div class="gate-grid mono xs">
-          <div class="gate-item">
-            <span class="mut">Cedar caps</span>
-            <strong class:ok={gateDecision.cedarOk} class:bad={!gateDecision.cedarOk}>
-              {gateDecision.cedarOk ? 'Pass' : 'Deny'}
-            </strong>
+        {#if developerMode}
+          <div class="gate-grid mono xs">
+            <div class="gate-item">
+              <span class="mut">Spending rules</span>
+              <strong class:ok={gateDecision.cedarOk} class:bad={!gateDecision.cedarOk}>
+                {gateDecision.cedarOk ? 'Pass' : 'Deny'}
+              </strong>
+            </div>
+            <div class="gate-item">
+              <span class="mut">PolicyDAG</span>
+              <strong class:ok={gateDecision.policyDagOk} class:bad={!gateDecision.policyDagOk}>
+                {gateDecision.policyDagOk ? 'Pass' : 'Deny'}
+              </strong>
+            </div>
+            <div class="gate-item">
+              <span class="mut">Region</span>
+              <strong class:ok={gateDecision.jurisdictionOk} class:bad={!gateDecision.jurisdictionOk}>
+                {gateDecision.jurisdictionOk ? jurPack.label : 'Mismatch'}
+              </strong>
+            </div>
           </div>
-          <div class="gate-item">
-            <span class="mut">PolicyDAG</span>
-            <strong class:ok={gateDecision.policyDagOk} class:bad={!gateDecision.policyDagOk}>
-              {gateDecision.policyDagOk ? 'Pass' : 'Deny'}
-            </strong>
-          </div>
-          <div class="gate-item">
-            <span class="mut">Jurisdiction</span>
-            <strong class:ok={gateDecision.jurisdictionOk} class:bad={!gateDecision.jurisdictionOk}>
-              {gateDecision.jurisdictionOk ? jurPack.label : 'Mismatch'}
-            </strong>
-          </div>
-        </div>
+        {/if}
 
         <div class="contract-rows xs">
           <div class="c-row">
-            <span class="mut">Consensus anchor</span>
-            <span class="mono num" class:ok={offer.sealed} class:amber={!offer.sealed}>
+            <span class="mut">Locked date</span>
+            <span class="num" class:ok={offer.sealed} class:amber={!offer.sealed}>
               {offer.sealed
-                ? `Block #${(offer.consensusBlockHeight ?? 894126).toLocaleString()} · ${consensusTimeText}`
-                : 'Unsealed draft'}
+                ? `${consensusTimeText}${developerMode ? ` · Block #${(offer.consensusBlockHeight ?? 894126).toLocaleString()}` : ''}`
+                : 'Not locked yet'}
             </span>
           </div>
           <div class="c-row">
-            <span class="mut">Signer &amp; quorum</span>
-            <span class="mono">
-              Epoch #{offer.keyEpoch ?? 3} · {offer.quorumLabel ?? (offer.quorumSigned ? '2-of-3 MuSig2' : '1-of-1 Solo')}
-            </span>
-          </div>
-          <div class="c-row">
-            <span class="mut">InstanceDAG</span>
-            <span class="mono" class:ok={offer.instanceDagSigned !== false}>
-              {offer.instanceDagSigned !== false ? 'Signed · complete premises' : 'Unsigned'}
-            </span>
-          </div>
-          <div class="c-row">
-            <span class="mut">Clearance &amp; rights</span>
-            <span class="mono">
+            <span class="mut">Reuse rights</span>
+            <span>
               {clearanceTier.label} · {formatRightsLabel(offer.usageRights)} · {formatFreshnessLabel(offer.freshnessClass)}
             </span>
           </div>
           <div class="c-row">
-            <span class="mut">Seller bond</span>
-            <span class="mono num">
+            <span class="mut">Seller deposit</span>
+            <span class="mono num" title={SATS_TOOLTIP}>
               {#if offer.hasBond && (offer.bondSats ?? 0) > 0}
-                <span class="ok">{fmtSats(offer.bondSats ?? 0)}s</span>
+                <span class="ok">{fmtSatsLabel(offer.bondSats ?? 0)}</span>
               {:else}
-                <span class="mut">Unbonded</span>
+                <span class="mut">None</span>
               {/if}
             </span>
           </div>
-          <div class="c-row">
-            <span class="mut">Policy hash</span>
-            <span class="mono mut">{gateDecision.combinedHash}</span>
-          </div>
+          {#if developerMode}
+            <div class="c-row">
+              <span class="mut">Signer &amp; quorum</span>
+              <span class="mono">
+                Epoch #{offer.keyEpoch ?? 3} · {offer.quorumLabel ?? (offer.quorumSigned ? '2-of-3 MuSig2' : '1-of-1 Solo')}
+              </span>
+            </div>
+            <div class="c-row">
+              <span class="mut">Lineage</span>
+              <span class="mono" class:ok={offer.instanceDagSigned !== false}>
+                {offer.instanceDagSigned !== false ? 'Signed · complete sources' : 'Unsigned'}
+              </span>
+            </div>
+            <div class="c-row">
+              <span class="mut">Policy hash</span>
+              <span class="mono mut">{gateDecision.combinedHash}</span>
+            </div>
+          {/if}
         </div>
 
         <div class="td-inline-foot xs">
           <span class="mut2">
-            {offer.settlementMode === 'escrow' ? 'DisclosureSale escrow' : 'BRC-29 atomic reveal'}
-            {#if zkStatus?.enabled} · ZK {zkStatus.gear2Groth16.auditStatus || 'dev'}{/if}
+            {offer.settlementMode === 'escrow' ? 'Escrow protection' : 'Instant unlock'}
+            {#if developerMode && zkStatus?.enabled} · ZK {zkStatus.gear2Groth16.auditStatus || 'dev'}{/if}
           </span>
           {#if offer.sellerPub}
             <button
@@ -352,7 +367,7 @@
               class="link-btn xs mut"
               onclick={() => onMuteSeller(offer.sellerPub, offer.sellerHandle)}
             >
-              Mute seller
+              Hide this seller
             </button>
           {/if}
         </div>
@@ -360,13 +375,13 @@
     </section>
   </div>
 
-  <!-- Sticky Settlement Footer -->
+  <!-- Sticky Action Footer -->
   <footer class="ins-foot">
     {#if unlockedBuy}
       <div class="unlocked-card" data-testid="inspector-unlocked-card">
-        <div class="xs mono ok">
-          Unlocked &amp; sealed · -{fmtSats(unlockedBuy.priceSats)}s
-          {#if unlockedBuy.paymentTxid} · tx {shortSha(unlockedBuy.paymentTxid)}{/if}
+        <div class="xs ok" title={SATS_TOOLTIP}>
+          Unlocked &amp; added to Notes · -{fmtSatsLabel(unlockedBuy.priceSats)}
+          {#if developerMode && unlockedBuy.paymentTxid} · <span class="mono">tx {shortSha(unlockedBuy.paymentTxid)}</span>{/if}
         </div>
         {#if unlockedBuy.previewText}
           <p class="sm probe-txt">{unlockedBuy.previewText}</p>
@@ -378,7 +393,7 @@
               class="btn-pri sm-btn"
               onclick={() => onOpenMemory(unlockedBuy.shard, unlockedBuy.seq)}
             >
-              Open in Memories →
+              Open in Notes →
             </button>
           {/if}
           {#if unlockedBuy.receiptToken && onInspectReceipt}
@@ -387,7 +402,7 @@
               class="row-act"
               onclick={() => unlockedBuy.receiptToken && onInspectReceipt(unlockedBuy.receiptToken)}
             >
-              Inspect receipt →
+              View proof →
             </button>
           {/if}
           {#if unlockedBuy.dealId && onRateDeal}
@@ -398,7 +413,7 @@
               disabled={ratingBusyId === unlockedBuy.dealId}
               onclick={() => unlockedBuy.dealId && onRateDeal(unlockedBuy.dealId, 'useful')}
             >
-              {unlockedBuy.ratedOutcome === 'useful' ? 'Useful ✓' : 'Useful'}
+              {unlockedBuy.ratedOutcome === 'useful' ? 'Helpful ✓' : 'Helpful'}
             </button>
             <button
               type="button"
@@ -415,14 +430,14 @@
       <div class="brc-foot-gate" data-testid="inspector-brc100-gate">
         <div class="bfg-hd xs">
           <strong class="amber">
-            {brc100Code === 'BRC100_NETWORK_MISMATCH' ? 'Wallet network mismatch' : 'Wallet needed to unlock'}
+            {brc100Code === 'BRC100_NETWORK_MISMATCH' ? 'Wallet mode mismatch' : 'Connect your wallet to buy'}
           </strong>
           {#if outOfPolicy}
-            <span class="bad mono ml-auto">Over guardrails</span>
+            <span class="bad ml-auto">Over spend limit</span>
           {/if}
         </div>
         <p class="xs mut m0">
-          {brc100Reason || 'Browse and inspect previews freely. Connect your BSV Desktop wallet to test or unlock packs.'}
+          {brc100Reason || 'You can browse and read free previews anytime. Connect your wallet when you\'re ready to unlock a pack or run a test question.'}
         </p>
         <button type="button" class="btn-pri full-btn" onclick={onOpenWalletSheet}>
           Connect wallet
@@ -433,8 +448,8 @@
         <label class="zk-buy-toggle xs" data-testid="private-zk-buy-toggle">
           <input type="checkbox" bind:checked={usePrivateZk} />
           <span>
-            <strong>Private ZK unlock</strong>
-            <span class="mut"> · Hide your access tier with a zero-knowledge proof</span>
+            <strong>Private purchase</strong>
+            <span class="mut"> · Hide your access level on the proof</span>
           </span>
         </label>
       {/if}
@@ -442,9 +457,9 @@
       {#if needsOverride || outOfPolicy}
         <div class="cedar-gate" role="alert" data-testid="inspector-cedar-gate">
           <div class="cg-head xs">
-            <strong class="bad">Blocked by your guardrails</strong>
+            <strong class="bad">Blocked by your spending rules</strong>
             <button type="button" class="link-btn amber xs ml-auto" onclick={onOpenPolicySettings}>
-              Edit limits →
+              Adjust limit →
             </button>
           </div>
           <div class="it-foot">
@@ -455,8 +470,8 @@
               onclick={() => onBuy(offer, { overridePolicy: true, usePrivateZk })}
             >
               {acquireBusyId === offer.id
-                ? 'Settling…'
-                : `Confirm 1-time override (${fmtSats(offer.priceSats)}s)`}
+                ? 'Unlocking…'
+                : `Buy anyway (${fmtSatsLabel(offer.priceSats)})`}
             </button>
             {#if needsOverride}
               <button type="button" class="link-btn xs" onclick={onCancelOverride}>Cancel</button>
@@ -472,13 +487,13 @@
             onclick={() => onBuy(offer, { overridePolicy: false, usePrivateZk })}
           >
             {acquireBusyId === offer.id
-              ? 'Settling & verifying SPV…'
+              ? 'Unlocking pack…'
               : usePrivateZk
-                ? `Unlock privately via ZK (${fmtSats(offer.priceSats)} sats)`
-                : `Unlock full capsule (${fmtSats(offer.priceSats)} sats)`}
+                ? `Unlock privately (${fmtSatsLabel(offer.priceSats)})`
+                : `Unlock knowledge pack (${fmtSatsLabel(offer.priceSats)})`}
           </button>
           <span class="xs mut2">
-            Mints a Decision Chain settlement receipt · Proofs establish recorded + unaltered + schema-checked, never objective truth.
+            {HONESTY_NOTICE}
           </span>
         </div>
       {/if}

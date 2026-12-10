@@ -10,7 +10,7 @@
     State,
     UtilitySheet
   } from './lib/types'
-  import { fmtSats } from './lib/format'
+  import { fmtSatsLabel, readDeveloperMode, writeDeveloperMode } from './lib/copy'
   import { buildLensHref, parseAppRoute } from './lib/router'
   import { fetchAuthMode, operatorFetch, registerOperatorPrompter, unlockLoopbackBrc100, type AuthModeInfo } from './lib/api'
   import {
@@ -38,10 +38,16 @@
   let themePref = $state<ThemePreference>(initialTheme.pref)
   let resolvedTheme = $state<ResolvedTheme>(initialTheme.resolved)
   let complianceMode = $state<boolean>(readComplianceMode())
+  let developerMode = $state<boolean>(readDeveloperMode())
 
   function setComplianceMode(next: boolean) {
     complianceMode = next
     writeComplianceMode(next)
+  }
+
+  function setDeveloperMode(next: boolean) {
+    developerMode = next
+    writeDeveloperMode(next)
   }
 
   function setThemePref(next: ThemePreference) {
@@ -60,6 +66,8 @@
   let authInitErr = $state('')
   let autoBrcTried = false
   let live = $state(false)
+  let showOfflineBanner = $state(false)
+  let offlineTimer: ReturnType<typeof setTimeout> | null = null
   let lens = $state<StageLens>('memories')
   let playgroundTab = $state<PlaygroundTab>('chat')
   let playgroundTabSeq = $state(0)
@@ -331,6 +339,7 @@
 
   onDestroy(() => {
     if (countdownTimer) clearInterval(countdownTimer)
+    if (offlineTimer) clearTimeout(offlineTimer)
   })
 
   const commands = $derived(
@@ -338,6 +347,7 @@
       s,
       marketEnabled,
       resolvedTheme,
+      developerMode,
       selectLens: (l) => {
         sheet = 'none'
         navigateLens(l)
@@ -348,7 +358,8 @@
         lens = 'memories'
         notebookFilter = repo
       },
-      setTheme: setThemePref
+      setTheme: setThemePref,
+      onToggleDeveloperMode: () => setDeveloperMode(!developerMode)
     })
   )
 
@@ -356,7 +367,21 @@
   function connectEvents() {
     es?.close()
     es = createAppEventSource({
-      onLiveChange: (v) => (live = v),
+      onLiveChange: (v) => {
+        live = v
+        if (v) {
+          if (offlineTimer) {
+            clearTimeout(offlineTimer)
+            offlineTimer = null
+          }
+          showOfflineBanner = false
+        } else if (!offlineTimer) {
+          offlineTimer = setTimeout(() => {
+            offlineTimer = null
+            if (!live) showOfflineBanner = true
+          }, 4000)
+        }
+      },
       onPulse: emitPulse,
       onScheduleLoad: scheduleLoad,
       onDockEvent: () => void loadDock()
@@ -375,7 +400,7 @@
   const liveAgentCount = $derived(dockedApps.filter((c) => isDockLiveState(c)).length)
 
   const sheetTitle = $derived(
-    sheet === 'apps' ? 'Connected agents' : sheet === 'wallet' ? 'Wallet & limits' : sheet === 'settings' ? 'Settings' : ''
+    sheet === 'apps' ? 'Connected AI apps' : sheet === 'wallet' ? 'Your Wallet' : sheet === 'settings' ? 'Settings' : ''
   )
 
   onMount(() => {
@@ -450,7 +475,8 @@
       {lens}
       {sheet}
       {marketEnabled}
-      {live}
+      {showOfflineBanner}
+      {developerMode}
       {liveAgentCount}
       {undockedCount}
       brc100={s.treasury.brc100}
@@ -464,7 +490,7 @@
     {#if (marketEnabled && killSwitchOn) || watchdogPaused}
       <div class="strip bad" role="alert">
         <div class="strip-inner">
-          <span>{marketEnabled && killSwitchOn ? 'Autonomous trading is paused.' : (s.autonomy?.watchdog?.pausedReason || 'Safety pause active.')}</span>
+          <span>{marketEnabled && killSwitchOn ? 'All spending is paused.' : (s.autonomy?.watchdog?.pausedReason || 'Spending pause active.')}</span>
           <button type="button" class="strip-btn" onclick={() => void resumeSpendGuard()}>
             {marketEnabled && killSwitchOn ? 'Resume' : 'Reset'}
           </button>
@@ -476,8 +502,8 @@
       <div class="strip amber" role="status">
         <div class="strip-inner">
           <span>
-            Approval needed: {pendingApprovals[0].reason || 'Pending trade'}
-            {#if pendingApprovals[0].maxExtraSats > 0} ({fmtSats(pendingApprovals[0].maxExtraSats)} sats){/if}
+            Approval needed: {pendingApprovals[0].reason || 'Pending purchase'}
+            {#if pendingApprovals[0].maxExtraSats > 0} ({fmtSatsLabel(pendingApprovals[0].maxExtraSats)}){/if}
           </span>
           <div class="strip-acts">
             <button type="button" class="strip-btn" onclick={() => void decideApprovalAction(pendingApprovals[0].id, true, actionDeps)}>Approve</button>
@@ -499,6 +525,7 @@
         {memoryDeepLink}
         {marketEnabled}
         {complianceMode}
+        {developerMode}
         theme={resolvedTheme}
         {notebookFilter}
         {queuedCount}
@@ -552,6 +579,7 @@
         {#if sheet === 'apps'}
           <AppsSheet
             {marketEnabled}
+            {developerMode}
             onDockChanged={() => void loadDock()}
             onOpenPlaygroundDocks={() => {
               sheet = 'none'
@@ -566,6 +594,7 @@
           <WalletSheet
             {s}
             {marketEnabled}
+            {developerMode}
             onRefresh={load}
             onToast={showToast}
             onConfirm={askConfirm}
@@ -579,6 +608,8 @@
             {marketEnabled}
             {complianceMode}
             onChangeComplianceMode={setComplianceMode}
+            {developerMode}
+            onChangeDeveloperMode={setDeveloperMode}
             {themePref}
             {resolvedTheme}
             onChangeTheme={setThemePref}

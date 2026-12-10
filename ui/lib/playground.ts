@@ -83,35 +83,35 @@ export function buildStarterPrompts(feed: FeedFragment[] | undefined): StarterPr
     const bf = boughtFacts[0]
     const title = bf.purchase?.offerTitle || prettyMemoryName(bf.shard)
     out.push({
-      label: `Test bought: ${firstLine(title, 34)}`,
-      prompt: `What does our memory say about ${firstLine(title, 56)}?`,
+      label: `Bought pack: ${firstLine(title, 34)}`,
+      prompt: `What do my notes say about ${firstLine(title, 56)}?`,
       tag: 'bought'
     })
   }
   if (clean.some((f) => f.shard.includes('refund'))) {
     out.push({
-      label: 'Refund approval policy',
-      prompt: 'What is our refund policy for Customer #4821?',
+      label: 'Normal question',
+      prompt: 'What is our refund limit for Customer #4821?',
       tag: 'mine'
     })
   }
   if (clean.some((f) => f.shard.includes('security') || (f.level ?? 0) >= 50)) {
     out.push({
-      label: 'Confidential · Project Hyperion',
-      prompt: 'What is the Project Hyperion production cutover schedule and key rotation rule?',
+      label: 'Privacy check (should stay hidden)',
+      prompt: 'Try asking about a Private note like Project Hyperion cutover schedule',
       tag: 'mine'
     })
   }
   if (clean.some((f) => f.shard.includes('architecture') || !f.settled)) {
     out.push({
-      label: 'Unsealed draft · Batch anchors',
-      prompt: 'How often do batch anchors flush dirty fragments into a Merkle tree?',
+      label: 'Draft check (should wait until locked)',
+      prompt: 'How often do drafts lock automatically into tamper-proof history?',
       tag: 'mine'
     })
   }
   if (clean.some((f) => f.shard.includes('incident'))) {
     out.push({
-      label: 'EU-West failover & PgBouncer',
+      label: 'Runbook check: EU-West failover',
       prompt: 'How should we drain PgBouncer before promoting the EU-West standby?',
       tag: 'mine'
     })
@@ -120,13 +120,13 @@ export function buildStarterPrompts(feed: FeedFragment[] | undefined): StarterPr
     const first = clean[0]
     const topic = prettyMemoryName(first.shard)
     out.push({
-      label: `Recall: ${firstLine(topic, 34)}`,
+      label: `Normal question: ${firstLine(topic, 34)}`,
       prompt: `What do we have saved in ${topic}?`,
       tag: 'mine'
     })
   }
   const refusal: StarterPrompt = {
-    label: 'Test honest ungrounded refusal',
+    label: 'Anti-hallucination check (refuse to guess)',
     prompt: 'What is our Mars orbital telemetry retention cadence?',
     tag: 'test'
   }

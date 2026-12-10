@@ -50,6 +50,7 @@ test('buildStarterPrompts prioritizes bought memories and appends refusal check'
   assert.equal(prompts[0].tag, 'bought')
   assert.match(prompts[0].label, /PgBouncer Failover Runbook/)
   assert.equal(prompts[prompts.length - 1].tag, 'test')
+  assert.match(prompts[prompts.length - 1].label, /Anti-hallucination check/)
   assert.match(prompts[prompts.length - 1].prompt, /Mars orbital telemetry/)
 })
 

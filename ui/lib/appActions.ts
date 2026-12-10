@@ -84,21 +84,23 @@ export function buildAppCommands(ctx: {
   s: State | null
   marketEnabled: boolean
   resolvedTheme: ResolvedTheme
+  developerMode?: boolean
   selectLens: (l: StageLens) => void
   openSheet: (sh: UtilitySheet) => void
   selectNotebook: (repo: string) => void
   setTheme: (next: ThemePreference) => void
+  onToggleDeveloperMode?: () => void
 }): AppCommandItem[] {
-  const { s, marketEnabled, resolvedTheme } = ctx
+  const { s, marketEnabled, resolvedTheme, developerMode } = ctx
   const items: AppCommandItem[] = [
-    { id: 'l-playground', label: 'Playground · Test hooked AI & memory grounding', hint: 'View', run: () => ctx.selectLens('playground') },
-    { id: 'l-memories', label: 'Memories · Knowledge, history & proofs', hint: 'View', run: () => ctx.selectLens('memories') },
-    ...(marketEnabled ? [{ id: 'l-market', label: 'Market · Live quote book, My Shelf & hubs', hint: 'View', run: () => ctx.selectLens('market') }] : []),
-    { id: 'l-verify', label: 'Verify · Inspect receipt or proof file', hint: 'View', run: () => ctx.selectLens('verify') },
-    { id: 'l-metrics', label: 'Metrics & Telemetry · Hubs, BRC-88 GASP lag & alerts', hint: 'View', run: () => ctx.selectLens('metrics') },
-    { id: 'sh-apps', label: 'Connected AI apps', hint: 'Sheet', run: () => ctx.openSheet('apps') },
-    { id: 'sh-wallet', label: 'Wallet & safety limits', hint: 'Sheet', run: () => ctx.openSheet('wallet') },
-    { id: 'sh-settings', label: 'Settings & network', hint: 'Sheet', run: () => ctx.openSheet('settings') },
+    { id: 'l-memories', label: 'Notes · Your saved rules, notebooks & history', hint: 'View', run: () => ctx.selectLens('memories') },
+    { id: 'l-playground', label: 'Test AI · Ask your notes & check citations', hint: 'View', run: () => ctx.selectLens('playground') },
+    { id: 'l-verify', label: 'Check Proof · Inspect a proof code or file', hint: 'View', run: () => ctx.selectLens('verify') },
+    ...(marketEnabled ? [{ id: 'l-market', label: 'Store · Browse knowledge packs & tools', hint: 'View', run: () => ctx.selectLens('market') }] : []),
+    { id: 'l-metrics', label: 'Node metrics & health · Sources, sync & alerts', hint: 'View', run: () => ctx.selectLens('metrics') },
+    { id: 'sh-apps', label: 'Connected AI apps', hint: 'Drawer', run: () => ctx.openSheet('apps') },
+    { id: 'sh-wallet', label: 'Your Wallet & spending limits', hint: 'Drawer', run: () => ctx.openSheet('wallet') },
+    { id: 'sh-settings', label: 'Settings & privacy rules', hint: 'Drawer', run: () => ctx.openSheet('settings') },
     {
       id: 'theme-toggle',
       label: resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme',
@@ -111,6 +113,16 @@ export function buildAppCommands(ctx: {
       hint: 'Theme',
       run: () => ctx.setTheme('system')
     },
+    ...(ctx.onToggleDeveloperMode
+      ? [
+          {
+            id: 'dev-mode-toggle',
+            label: developerMode ? 'Turn off Developer / Technical mode' : 'Turn on Developer / Technical mode',
+            hint: 'Mode',
+            run: () => ctx.onToggleDeveloperMode?.()
+          }
+        ]
+      : []),
     ...(s?.repos ?? []).slice(0, 12).map((r) => ({
       id: `nb:${r.repo}`,
       label: `Filter notebook: ${r.repo}`,

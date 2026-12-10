@@ -23,6 +23,7 @@
     deepLink?: MemoryDeepLink | null
     canBack: boolean
     marketEnabled: boolean
+    developerMode?: boolean
     externalVerify: { data: VerifyReceiptPayload; token: string; url: string } | null
     proving: boolean
     anchoring: boolean
@@ -48,6 +49,7 @@
     deepLink = null,
     canBack,
     marketEnabled,
+    developerMode = false,
     externalVerify,
     proving,
     anchoring,
@@ -118,6 +120,7 @@
       links={factLinks}
       deepLink={deepLink && deepLink.shard === activeFact.shard && (!deepLink.seq || deepLink.seq === activeFact.seq) ? deepLink : null}
       {marketEnabled}
+      {developerMode}
       {proving}
       {anchoring}
       {onAnchorShard}
@@ -143,6 +146,7 @@
           data={resolvedVerify.data}
           token={resolvedVerify.token}
           verifyUrl={resolvedVerify.url}
+          {developerMode}
           borderless
           stampAnimate
           onOpenSource={(shard, seq) =>
@@ -158,7 +162,7 @@
     </div>
   {:else}
     <div class="empty-pane">
-      Select a memory on the left to inspect its revision tree, diffs, or proofs.
+      Select a note on the left to read its history or download a proof.
     </div>
   {/if}
 </aside>

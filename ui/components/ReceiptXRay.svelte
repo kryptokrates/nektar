@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CitedSource, VerifyReceiptPayload } from '../lib/types'
+  import { HONESTY_NOTICE, fmtSatsLabel, SATS_TOOLTIP, formatHumanTimestamp } from '../lib/copy'
   import { downloadReceiptBundle, postJSON, proveReceiptBundle } from '../lib/api'
   import { prettyMemoryName, shortHash, shortSha } from '../lib/format'
   import { clearanceTierForLevel, evaluateFourPointTrust } from '../lib/trust'
@@ -8,6 +9,7 @@
     data: VerifyReceiptPayload
     token?: string
     verifyUrl?: string
+    developerMode?: boolean
     borderless?: boolean
     stampAnimate?: boolean
     onOpenSource?: (shard: string, seq?: number) => void
@@ -20,6 +22,7 @@
     data,
     token = '',
     verifyUrl = '',
+    developerMode = false,
     borderless = false,
     stampAnimate = false,
     onOpenSource,
@@ -33,6 +36,7 @@
   let hoveredCite = $state<number | null>(null)
   const activeCite = $derived(hoveredCite ?? pinnedCite)
   let showProof = $state(false)
+  let moreMenuOpen = $state(false)
   let exporting = $state(false)
   let savingDerived = $state(false)
   let savedDerived = $state<{ shard: string; seq: number } | null>(null)
@@ -69,10 +73,10 @@
   const hasWarnOrFail = $derived(trustChecks.some((c) => c.status !== 'pass') || activeData.verdict !== 'green')
 
   const proofTypeLabel = $derived.by(() => {
-    if (isBox) return 'Sandboxed Tool Run'
-    if (trust?.zkClearanceHidden || trust?.proofMode === 'zk_private') return 'Private ZK Proof'
-    if (trust?.proofMode === 'formal_derivation' || trust?.proofMode === 'derivation') return 'Derived by Rules'
-    return 'Direct Quote'
+    if (isBox) return 'Online tool run'
+    if (trust?.zkClearanceHidden || trust?.proofMode === 'zk_private') return 'Private proof'
+    if (trust?.proofMode === 'formal_derivation' || trust?.proofMode === 'derivation') return 'Built from saved notes'
+    return 'Exact quote'
   })
 
   const historicalCheckBlocks = $derived.by(() => {
@@ -131,25 +135,25 @@
   const okHeadline = $derived(
     isBox
       ? activeData.verdict === 'green'
-        ? 'Verified · Sandboxed tool output'
+        ? 'Verified · Online tool output'
         : 'Verification failed'
       : isInvalidToken
-        ? 'Invalid receipt token'
+        ? 'Invalid proof code'
         : trust?.keyStatus === 'revoked'
           ? 'Rejected · Signing key revoked'
           : trust?.clearanceSatisfied === false
-            ? 'Blocked · Private memory lock'
+            ? 'Blocked · Private note'
             : zkAtt && !zkAtt.policyAllowed
               ? 'Blocked by safety rule'
               : activeData.verdict === 'green'
                 ? trust?.verifiedAsOfBlock
                   ? `Verified as of Block #${trust.verifiedAsOfBlock.toLocaleString()}`
-                  : 'Verified · Matches saved memories'
+                  : 'Verified · Saved & never edited'
                 : activeData.verdict === 'amber'
                   ? hasBroadcastAnchor
-                    ? 'Signed · Confirming on-chain'
-                    : 'Saved locally · Not yet sealed'
-                  : 'Integrity check failed'
+                    ? 'Saved · Confirming lock'
+                    : 'Saved locally · Waiting to lock'
+                  : 'Rejected · Tampering detected'
   )
 
   type Segment = { verified: boolean; text: string; sourceIndex?: number }
@@ -243,7 +247,7 @@
         onToast?.(res.error ?? 'Could not export proof file', true)
         return
       }
-      const fname = downloadReceiptBundle(res.bundle, `receipt-${shortSha(effectiveToken.replace(/^nektar[rx]1\./, ''))}`)
+      const fname = downloadReceiptBundle(res.bundle, `proof-${shortSha(effectiveToken.replace(/^nektar[rx]1\./, ''))}`)
       onToast?.(`Downloaded ${fname}`)
     } finally {
       exporting = false
@@ -259,16 +263,18 @@
         { fromReceipt: effectiveToken }
       )
       if (!r.ok || !r.data.shard || !r.data.seq) {
-        onToast?.(r.data.error ?? 'Could not save derived memory', true)
+        onToast?.(r.data.error ?? 'Could not save to your notes', true)
         return
       }
       savedDerived = { shard: r.data.shard, seq: r.data.seq }
-      onToast?.(`Saved derived memory → ${r.data.shard}#${r.data.seq}`)
+      onToast?.(`Saved to your notes (${prettyMemoryName(r.data.shard)})`)
       if (onRefresh) await onRefresh()
     } finally {
       savingDerived = false
     }
   }
+  const downloadDisabled = $derived(exporting || activeData.ok === false || activeData.verdict === 'red')
+  const issuedTimeLabel = $derived(formatHumanTimestamp(activeData.receipt?.timestamp))
 </script>
 
 <div class="xray" class:borderless>
@@ -290,15 +296,19 @@
 
     <span class="ok-meta mut sm" data-testid="receipt-proof-mode">
       {#if !isBox}
+        {#if issuedTimeLabel}
+          <span>{issuedTimeLabel}</span>
+          {#if sources.length > 0}<span aria-hidden="true"> · </span>{/if}
+        {/if}
         {#if trust?.zkClearanceHidden || trust?.proofMode === 'zk_private'}
-          <span class="ok">Private ZK</span>
+          <span class="ok">Private proof</span>
         {/if}
         {#if sources.length > 0}
-          {#if trust?.zkClearanceHidden || trust?.proofMode === 'zk_private'}· {/if}{sources.length} {sources.length === 1 ? 'memory' : 'memories'}
+          {#if trust?.zkClearanceHidden || trust?.proofMode === 'zk_private'}· {/if}{sources.length} {sources.length === 1 ? 'note' : 'notes'}
         {/if}
-        {#if (activeData.citationsMined ?? 0) > 0}· Sealed{/if}
+        {#if (activeData.citationsMined ?? 0) > 0}· Locked{/if}
       {:else if isBox && activeData.receipt?.paidSats}
-        {activeData.receipt.paidSats} sats
+        <span title={SATS_TOOLTIP}>{fmtSatsLabel(activeData.receipt.paidSats)}</span>
       {/if}
     </span>
   </div>
@@ -306,15 +316,15 @@
   {#if isBox}
     <div class="box-out-wrap">
       <div class="box-title">
-        <strong>{activeData.receipt?.box || activeData.receipt?.skill || 'Tool'}</strong>
-        {#if activeData.receipt?.version}<span class="mut">v{activeData.receipt.version}</span>{/if}
+        <strong>{activeData.receipt?.box || activeData.receipt?.skill || 'Online tool'}</strong>
+        {#if developerMode && activeData.receipt?.version}<span class="mut">v{activeData.receipt.version}</span>{/if}
       </div>
       {#if activeData.receipt?.output}
         <pre class="box-out mono">{activeData.receipt.output}</pre>
       {/if}
     </div>
   {:else if activeData.receipt?.answer}
-    <!-- Hero-Scale Verified Answer with Hover Floating Correlated Memory Preview -->
+    <!-- Hero-Scale Verified Answer with Hover Floating Note Preview -->
     <div class="answer-stage" bind:this={stageEl}>
       <p class="answer-hero" class:xray-on={xray}>
         {#each segments as seg, idx (idx)}
@@ -342,9 +352,15 @@
       </p>
 
       {#if segments.some((s) => s.verified)}
-        <p class="hover-hint mut sm">
-          Hover any highlighted phrase to inspect its correlated memory · Click to open its claims &amp; lineage
-        </p>
+        <div class="hover-hint-row">
+          <p class="hover-hint mut sm">
+            Hover any underlined phrase to see its saved note · Click to open
+          </p>
+          <label class="xray-chk">
+            <input type="checkbox" bind:checked={xray} />
+            <span>Highlight verified words</span>
+          </label>
+        </div>
       {/if}
 
       <!-- Floating Preview Card Right Beside Hovered Phrase -->
@@ -357,34 +373,32 @@
         >
           <div class="mp-top">
             {#if hoveredSource.origin === 'bought'}
-              <span class="mp-kicker ok">BOUGHT · {hoveredSource.purchase?.sellerHandle ?? 'MARKET'}</span>
+              <span class="mp-kicker ok">BOUGHT · {hoveredSource.purchase?.sellerHandle ?? 'STORE'}</span>
             {:else}
-              <span class="mp-kicker">CORRELATED MEMORY</span>
+              <span class="mp-kicker">SOURCE NOTE</span>
             {/if}
-            <span class="mp-state mono" class:ok={hoveredSource.settled} class:amber={!hoveredSource.settled}>
-              {hoveredSource.settled ? 'Sealed ✓' : 'Local draft'}
+            <span class="mp-state" class:ok={hoveredSource.settled} class:amber={!hoveredSource.settled}>
+              {hoveredSource.settled ? 'Locked ✓' : 'Draft'}
             </span>
           </div>
           <div class="mp-head">
             <strong>{prettyMemoryName(hoveredSource.shard)}</strong>
-            <span class="mut mono xs">
-              #{hoveredSource.seq}
-              {#if hoveredSource.rev}· v{hoveredSource.rev}{/if}
-              {#if hoveredSource.branch && hoveredSource.branch !== 'main'}· {hoveredSource.branch}{/if}
-            </span>
+            {#if hoveredSource.rev}
+              <span class="mut xs">· Version {hoveredSource.rev}</span>
+            {/if}
           </div>
           {#if hoveredSource.snippet}
             <p class="mp-snip">“{hoveredSource.snippet}”</p>
           {/if}
-          <div class="mp-foot xs mut mono num">
+          <div class="mp-foot xs mut">
             {#if hoveredSource.origin === 'bought' && hoveredSource.purchase}
-              <span>{hoveredSource.purchase.hubName} · {hoveredSource.purchase.priceSats}s</span>
-            {:else if hoveredSource.blockHeight}
-              <span>Block #{hoveredSource.blockHeight.toLocaleString()}</span>
-            {:else if hoveredSource.anchorTxid}
-              <span>Seal {shortSha(hoveredSource.anchorTxid)}</span>
+              <span title={SATS_TOOLTIP}>{hoveredSource.purchase.hubName} · {fmtSatsLabel(hoveredSource.purchase.priceSats)}</span>
+            {:else if developerMode && hoveredSource.blockHeight}
+              <span class="mono">Block #{hoveredSource.blockHeight.toLocaleString()}</span>
+            {:else if developerMode && hoveredSource.anchorTxid}
+              <span class="mono">Lock {shortSha(hoveredSource.anchorTxid)}</span>
             {:else}
-              <span>Signed locally</span>
+              <span>{hoveredSource.settled ? 'Locked permanently' : 'Saved on this computer'}</span>
             {/if}
             <span class="amber">Click phrase to open →</span>
           </div>
@@ -395,56 +409,82 @@
     <p class="reason">{activeData.reason}</p>
   {/if}
 
-  <div class="act-bar">
-    {#if effectiveToken && !isBox}
-      <button
-        type="button"
-        class="act-pri"
-        disabled={exporting || activeData.ok === false || activeData.verdict === 'red'}
-        onclick={() => void exportBundle()}
-      >
-        {exporting ? 'Exporting…' : 'Download .receipt.json'}
-      </button>
-    {/if}
-    {#if effectiveToken && !isBox && activeData.ok !== false && activeData.verdict !== 'red'}
-      {#if savedDerived}
+  <div class="act-wrap">
+    <div class="act-bar">
+      {#if effectiveToken && !isBox}
         <button
           type="button"
-          class="act-link ok"
-          data-testid="verify-derived-saved-link"
-          onclick={() => (onOpenMemory ?? onOpenSource)?.(savedDerived!.shard, savedDerived!.seq)}
+          class="act-pri"
+          disabled={downloadDisabled}
+          onclick={() => void exportBundle()}
         >
-          Saved → {prettyMemoryName(savedDerived.shard)} #{savedDerived.seq}
-        </button>
-      {:else}
-        <button
-          type="button"
-          class="act-sec"
-          data-testid="verify-save-derived-btn"
-          disabled={savingDerived}
-          onclick={() => void saveAsDerivedKnowledge()}
-        >
-          {savingDerived ? 'Saving…' : 'Save as knowledge'}
+          {exporting ? 'Preparing…' : 'Download proof'}
         </button>
       {/if}
-    {/if}
-    {#if !isBox && segments.some((s) => s.verified)}
-      <label class="xray-chk">
-        <input type="checkbox" bind:checked={xray} />
-        <span>Dim unverified words</span>
-      </label>
-    {/if}
-    {#if effectiveToken}
-      <button type="button" class="act-link" onclick={() => copy(effectiveToken, 'Proof code')}>Copy code</button>
-    {/if}
-    {#if effectiveUrl}
-      <a class="act-link" href={effectiveUrl} target="_blank" rel="noreferrer">Open link ↗</a>
+      {#if effectiveToken && !isBox && activeData.ok !== false && activeData.verdict !== 'red'}
+        {#if savedDerived}
+          <button
+            type="button"
+            class="act-link ok"
+            data-testid="verify-derived-saved-link"
+            onclick={() => (onOpenMemory ?? onOpenSource)?.(savedDerived!.shard, savedDerived!.seq)}
+          >
+            Saved → {prettyMemoryName(savedDerived.shard)}
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="act-sec"
+            data-testid="verify-save-derived-btn"
+            disabled={savingDerived}
+            onclick={() => void saveAsDerivedKnowledge()}
+          >
+            {savingDerived ? 'Saving…' : 'Save to my notes'}
+          </button>
+        {/if}
+      {/if}
+      {#if effectiveToken || effectiveUrl}
+        <div class="more-wrap">
+          <button
+            type="button"
+            class="act-link"
+            aria-expanded={moreMenuOpen}
+            onclick={() => (moreMenuOpen = !moreMenuOpen)}
+          >
+            More ▾
+          </button>
+          {#if moreMenuOpen}
+            <div class="more-menu" role="menu">
+              {#if effectiveToken}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onclick={() => {
+                    moreMenuOpen = false
+                    void copy(effectiveToken, 'Proof code')
+                  }}
+                >
+                  Copy proof code
+                </button>
+              {/if}
+              {#if effectiveUrl}
+                <a href={effectiveUrl} target="_blank" rel="noreferrer" onclick={() => (moreMenuOpen = false)}>
+                  Open share link ↗
+                </a>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
+    {#if effectiveToken && !isBox && (activeData.ok === false || activeData.verdict === 'red')}
+      <p class="xs bad m0">Cannot download proof — verification failed.</p>
     {/if}
   </div>
 
   {#if sources.length > 0}
-    <div class="sources" role="list" aria-label="Cited source memories">
-      <div class="src-head">Correlated memories ({sources.length})</div>
+    <div class="sources" role="list" aria-label="Notes this answer came from">
+      <div class="src-head">Notes this answer came from ({sources.length})</div>
       {#each sources as src (src.index)}
         <button
           type="button"
@@ -458,11 +498,13 @@
             <span class="src-name">
               {prettyMemoryName(src.shard)}
               {#if src.origin === 'bought'}
-                <span class="ok xs mono">· Bought{src.purchase?.sellerHandle ? ` (${src.purchase.sellerHandle})` : ''}</span>
+                <span class="ok xs">· Bought{src.purchase?.sellerHandle ? ` (${src.purchase.sellerHandle})` : ''}</span>
               {/if}
-              <span class="mut mono xs">#{src.seq}{src.rev ? ` · v${src.rev}` : ''}</span>
+              {#if src.rev}
+                <span class="mut xs">· Version {src.rev}</span>
+              {/if}
             </span>
-            <span class="src-state" class:ok={src.settled}>{src.settled ? 'Sealed' : 'Local'} →</span>
+            <span class="src-state" class:ok={src.settled}>{src.settled ? 'Locked' : 'Draft'} →</span>
           </div>
           {#if src.snippet}
             <p class="src-snip">{src.snippet}</p>
@@ -472,7 +514,7 @@
     </div>
   {/if}
 
-  <!-- Unified Calm Footer & Expandable Verification Details -->
+  <!-- Calm Footer & Expandable Technical Details -->
   <div class="x-foot">
     <div class="x-foot-row">
       {#if trustChecks.length > 0}
@@ -489,11 +531,11 @@
         data-testid="verify-details-toggle"
         onclick={() => (showProof = !showProof)}
       >
-        {showProof ? 'Hide cryptographic proof ▾' : 'Show cryptographic proof ▸'}
+        {showProof ? 'Hide technical details ▾' : 'Technical details ▸'}
       </button>
     </div>
     <p class="honesty">
-      {activeData.truthNote || 'Proofs confirm recorded and unaltered — never objective truth.'}
+      {HONESTY_NOTICE}
     </p>
   </div>
 
@@ -501,7 +543,7 @@
     <div class="verify-details-panel" data-testid="verify-details-panel">
       {#if effectiveToken && !isBox && historicalCheckBlocks.length > 0}
         <div class="vd-asof">
-          <span class="xs mut">Re-verify receipt at historical consensus block</span>
+          <span class="xs mut">Re-check proof at an earlier date &amp; checkpoint</span>
           <label class="asof-wrap">
             <span class="xs mut">Verify as of</span>
             <select
@@ -514,9 +556,9 @@
                 void selectAsOfBlock(v === 'latest' ? null : Number(v))
               }}
             >
-              <option value="latest">Latest tip</option>
+              <option value="latest">{issuedTimeLabel ? `Latest (${issuedTimeLabel})` : 'Latest'}</option>
               {#each historicalCheckBlocks as bh (bh)}
-                <option value={String(bh)}>Block #{bh.toLocaleString()}</option>
+                <option value={String(bh)}>{issuedTimeLabel ? `${issuedTimeLabel} — Block #${bh.toLocaleString()}` : `Block #${bh.toLocaleString()}`}</option>
               {/each}
             </select>
           </label>
@@ -878,11 +920,62 @@
     line-height: 1.42;
   }
 
+  .act-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
   .act-bar {
     display: flex;
     align-items: center;
     gap: 0.85rem;
     flex-wrap: wrap;
+  }
+  .hover-hint-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .more-wrap {
+    position: relative;
+  }
+  .more-menu {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    z-index: 30;
+    min-width: 170px;
+    padding: 0.3rem;
+    border-radius: 8px;
+    background: var(--popover-bg);
+    border: 1px solid var(--line2);
+    box-shadow: var(--shadow-pop);
+    display: flex;
+    flex-direction: column;
+  }
+  .more-menu button,
+  .more-menu a {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 0.4rem 0.55rem;
+    font-size: 12.5px;
+    color: var(--ink2);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .more-menu button:hover,
+  .more-menu a:hover {
+    background: var(--surf2);
+    color: var(--ink);
+  }
+  .m0 {
+    margin: 0;
   }
   .act-pri {
     background: var(--amber);

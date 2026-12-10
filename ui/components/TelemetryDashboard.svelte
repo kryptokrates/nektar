@@ -282,7 +282,7 @@
           {snapshot.metrics.arcEndpointsHealthy}/{snapshot.metrics.arcEndpointsTotal} ARC healthy
         </strong>
         <span class="kpi-meta mono num">
-          SpendGuard {fmtCompactSats(snapshot.metrics.spendGuardSpentSats)} / {fmtCompactSats(snapshot.metrics.spendGuardDailyCapSats)}s ({spendPct}%)
+          SpendGuard {fmtCompactSats(snapshot.metrics.spendGuardSpentSats)} / {fmtCompactSats(snapshot.metrics.spendGuardDailyCapSats)} sats ({spendPct}%)
         </span>
       </div>
 
@@ -381,9 +381,9 @@
                     <td class="r mono num" class:bad={h.gaspErrorsTotal >= 3}>{h.gaspErrorsTotal}</td>
                     <td class="r mono num">
                       <span class:amber={reserveRatio < 1.15}>
-                        {fmtCompactSats(h.sponsorBalanceSats)}s
+                        {fmtCompactSats(h.sponsorBalanceSats)} sats
                       </span>
-                      <span class="sub-cell">floor {fmtCompactSats(h.sponsorReserveFloorSats)}s</span>
+                      <span class="sub-cell">floor {fmtCompactSats(h.sponsorReserveFloorSats)} sats</span>
                     </td>
                     <td>
                       <div class="mono sm">{h.topics.join(', ')}</div>

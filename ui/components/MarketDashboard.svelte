@@ -25,7 +25,8 @@
     normalizeFreshnessOption,
     normalizeRightsOption
   } from '../lib/diff'
-  import { agoUnix, firstLine, fmtSats, prettyMemoryName, shortSha } from '../lib/format'
+  import { fmtSatsLabel, fmtSignedSatsLabel, humanExecutionMode, SATS_TOOLTIP, HONESTY_NOTICE } from '../lib/copy'
+  import { agoUnix, firstLine, prettyMemoryName, shortSha } from '../lib/format'
   import { CLEARANCE_TIERS, clearanceTierForLevel } from '../lib/trust'
   import MarketOfferTrustDrawer from './MarketOfferTrustDrawer.svelte'
 
@@ -34,6 +35,7 @@
     boxes: BoxCatalogItem[]
     anchoring: boolean
     complianceMode?: boolean
+    developerMode?: boolean
     highlightShard?: string
     onAnchorShard: (shard: string) => Promise<void>
     onOpenMemory: (shard: string, seq?: number) => void
@@ -49,6 +51,7 @@
     boxes,
     anchoring,
     complianceMode = false,
+    developerMode = false,
     highlightShard = '',
     onAnchorShard,
     onOpenMemory,
@@ -59,8 +62,9 @@
     onToast
   }: Props = $props()
 
-  // Clean 4-tab Market workspace (Discover | Bounties | My Shelf | Settlements)
+  // Clean 4-tab Store workspace (Browse | Requests | Selling | Orders)
   let mainTab = $state<'discover' | 'bounties' | 'shelf' | 'settlements'>('discover')
+  let showAuditLog = $state(false)
   let discoverKind = $state<'all' | 'capsules' | 'boxes'>('all')
   let compliantOnly = $state(false)
   let search = $state('')
@@ -337,7 +341,7 @@
         if (r?.status === 403 && !opts.overridePolicy) {
           pendingOverrideOfferId = offer.id
         }
-        onToast(r?.data.error ?? 'Settlement blocked by PolicyDAG', true)
+        onToast(r?.data.error ?? 'Blocked by your spending rules', true)
         return
       }
       pendingOverrideOfferId = null
@@ -359,8 +363,8 @@
       }
       onToast(
         opts.usePrivateZk
-          ? `Unlocked privately via ZK (-${fmtSats(offer.priceSats)}s)`
-          : `Unlocked & sealed in Memories (-${fmtSats(offer.priceSats)}s)`
+          ? `Unlocked privately (-${fmtSatsLabel(offer.priceSats)})`
+          : `Unlocked & added to Notes (-${fmtSatsLabel(offer.priceSats)})`
       )
       await onRefresh()
     } finally {
@@ -376,17 +380,17 @@
         'POST',
         `/v1/market/deals/${encodeURIComponent(dealId)}/rate`,
         { outcome },
-        `Rate deal as ${outcome}`
+        `Rate pack as ${outcome}`
       )
       if (!r || !r.ok || r.data.error) {
-        onToast(r?.data.error ?? 'Could not record rating', true)
+        onToast(r?.data.error ?? 'Could not save rating', true)
         return
       }
       ratedDeals = { ...ratedDeals, [dealId]: outcome }
       if (recentBuy && recentBuy.dealId === dealId) {
         recentBuy = { ...recentBuy, ratedOutcome: outcome }
       }
-      onToast(outcome === 'useful' ? 'Rated useful · EigenTrust updated' : 'Flagged misleading · EigenTrust updated')
+      onToast(outcome === 'useful' ? 'Thanks — marked helpful' : 'Flagged as misleading')
       await onRefresh()
     } finally {
       ratingBusyId = null
@@ -434,7 +438,7 @@
         reason?: string
       }>('/v1/boxes/invoke', { box: inspectedBox.name, version: inspectedBox.version, input: parsed })
       if (!r.ok || r.data.error) {
-        boxErr = r.data.reason ?? r.data.error ?? 'WASM box call failed'
+        boxErr = r.data.reason ?? r.data.error ?? 'Tool run failed'
         return
       }
       boxResult = {
@@ -442,7 +446,7 @@
         token: r.data.receiptToken ?? r.data.token,
         paidSats: r.data.paidSats ?? inspectedBox.callPriceSats
       }
-      onToast(`Box ${inspectedBox.name} verified (-${fmtSats(boxResult.paidSats ?? 0)}s)`)
+      onToast(`Tool ${inspectedBox.name} ran (-${fmtSatsLabel(boxResult.paidSats ?? 0)})`)
       await onRefresh()
     } finally {
       boxBusy = false
@@ -465,13 +469,13 @@
         maxSats: Math.max(10, parseInt(reqMaxSats, 10) || 120)
       })
       if (!r.ok || r.data.ok === false || r.data.error) {
-        onToast(r.data.error ?? 'Could not post bounty', true)
+        onToast(r.data.error ?? 'Could not post request', true)
         return
       }
       reqQuery = ''
       postReqOpen = false
       mainTab = 'bounties'
-      onToast('Standing bounty posted to connected hubs')
+      onToast('Knowledge request posted')
       await onRefresh()
     } finally {
       reqBusy = false
@@ -489,22 +493,22 @@
         throw new Error('protocol')
       }
     } catch {
-      addHubErr = 'Enter a valid http:// or https:// hub URL.'
+      addHubErr = 'Enter a valid http:// or https:// source URL.'
       onToast(addHubErr, true)
       return
     }
     addHubBusy = true
     try {
-      const r = await operatorJSON<{ ok?: boolean; error?: string }>('POST', '/v1/hubs', { url }, 'Connect hub')
+      const r = await operatorJSON<{ ok?: boolean; error?: string }>('POST', '/v1/hubs', { url }, 'Connect store source')
       if (!r || !r.ok || r.data.error) {
-        addHubErr = r?.data.error ?? 'Could not join hub'
+        addHubErr = r?.data.error ?? 'Could not connect source'
         onToast(addHubErr, true)
         return
       }
       newHubUrl = ''
       addHubErr = ''
       addHubOpen = false
-      onToast(`Joined hub ${url}`)
+      onToast(`Connected source ${url}`)
       await onRefresh()
     } finally {
       addHubBusy = false
@@ -534,14 +538,14 @@
           fillBid: true,
           piiRedactions: claimRedactions
         },
-        `Fulfill bounty ${c.domain}`
+        `Answer request ${c.domain}`
       )
       if (r && r.ok && r.data.ok !== false) {
         activeClaimId = null
-        onToast(`Bounty fulfilled (+${fmtSats(c.rewardSats)}s)`)
+        onToast(`Request answered (+${fmtSatsLabel(c.rewardSats)})`)
         await onRefresh()
       } else {
-        onToast(r?.data.error ?? 'Could not submit bounty answer', true)
+        onToast(r?.data.error ?? 'Could not submit answer', true)
       }
     } finally {
       claimBusy = false
@@ -564,10 +568,10 @@
       if (r.ok && r.data.ok !== false) {
         activeWantId = null
         wantReplyText = ''
-        onToast('Offer submitted to buyer')
+        onToast('Offer sent to requester')
         await onRefresh()
       } else {
-        onToast(r.data.error ?? 'Could not submit offer', true)
+        onToast(r.data.error ?? 'Could not send offer', true)
       }
     } finally {
       wantBusy = false
@@ -597,7 +601,7 @@
       if (r.ok && data.previewSample) {
         editPreviewSample = data.previewSample
         if (data.description && !editDescription) editDescription = data.description
-        onToast('Generated PII-scrubbed preview')
+        onToast('Generated safe preview')
       }
     } finally {
       suggestBusy = false
@@ -629,7 +633,7 @@
         )
         if (r && r.ok) {
           editingShard = null
-          onToast(`Updated ${prettyMemoryName(shard)} on Market`)
+          onToast(`Updated ${prettyMemoryName(shard)} in Store`)
           await onRefresh()
         } else {
           onToast('Could not update listing', true)
@@ -648,10 +652,10 @@
         })
         if (r.ok && r.data.ok !== false) {
           editingShard = null
-          onToast(`Published ${prettyMemoryName(shard)} on Market`)
+          onToast(`Listed ${prettyMemoryName(shard)} in Store`)
           await onRefresh()
         } else {
-          onToast(r.data.error ?? 'Could not publish listing', true)
+          onToast(r.data.error ?? 'Could not list pack', true)
         }
       }
     } finally {
@@ -666,10 +670,10 @@
         'DELETE',
         `/v1/market/listings/${encodeURIComponent(shard)}`,
         undefined,
-        `Unpublish ${shard}`
+        `Remove ${shard}`
       )
       if (r && r.ok) {
-        onToast(`Removed ${prettyMemoryName(shard)} from Market`)
+        onToast(`Removed ${prettyMemoryName(shard)} from Store`)
         await onRefresh()
       }
     } finally {
@@ -681,7 +685,7 @@
 <div class="exchange" data-testid="market-exchange">
   <!-- Clean Top Header Strip -->
   <header class="ex-bar">
-    <div class="ex-tabs" role="tablist" aria-label="Market sections">
+    <div class="ex-tabs" role="tablist" aria-label="Store sections">
       <button
         type="button"
         role="tab"
@@ -707,7 +711,7 @@
         class:active={mainTab === 'shelf'}
         onclick={() => (mainTab = 'shelf')}
       >
-        My Packs <span class="tab-n mono num">{shelfRows.filter((r) => r.listed).length}/{shelfRows.length}</span>
+        Selling <span class="tab-n mono num">{shelfRows.filter((r) => r.listed).length}/{shelfRows.length}</span>
       </button>
       <button
         type="button"
@@ -716,7 +720,7 @@
         class:active={mainTab === 'settlements'}
         onclick={() => (mainTab = 'settlements')}
       >
-        History <span class="tab-n mono num">{deals.length}</span>
+        Orders <span class="tab-n mono num">{deals.length}</span>
       </button>
     </div>
 
@@ -727,9 +731,9 @@
         class:warn={policyConflicts.length > 0}
         onclick={onOpenPolicySettings}
         data-testid="market-governance-summary"
-        title="Open agent guardrails & spend limits"
+        title="Open spending limits & safety rules"
       >
-        <span>Limits</span>
+        <span>Spending limits</span>
         <span class="mut2">·</span>
         {#if policyConflicts.length > 0}
           <span class="bad">{policyConflicts.length} {policyConflicts.length === 1 ? 'alert' : 'alerts'}</span>
@@ -739,18 +743,20 @@
       </button>
 
       <button type="button" class="hdr-btn" onclick={() => (postReqOpen = !postReqOpen)}>
-        + Ask network
+        + Request knowledge
       </button>
-      <button type="button" class="hdr-btn" onclick={() => (addHubOpen = !addHubOpen)}>
-        + Add hub
-      </button>
+      {#if connectedHubCount === 0 || developerMode}
+        <button type="button" class="hdr-btn" onclick={() => (addHubOpen = !addHubOpen)}>
+          + Add source
+        </button>
+      {/if}
     </div>
   </header>
 
   {#if postReqOpen}
     <form class="inline-drawer" onsubmit={postBounty} data-testid="ask-network-form">
       {#if connectedHubCount === 0}
-        <span class="xs amber" data-testid="ask-network-no-hub">Connect a discovery hub first to broadcast requests.</span>
+        <span class="xs amber" data-testid="ask-network-no-hub">Connect a store source first to broadcast requests.</span>
         <button
           type="button"
           class="hdr-btn"
@@ -760,26 +766,26 @@
             addHubErr = ''
           }}
         >
-          + Add hub
+          + Add source
         </button>
       {/if}
       <input
         type="text"
         class="in-text"
         bind:value={reqQuery}
-        placeholder="What verified knowledge or runbook do you need?"
-        aria-label="Bounty question"
+        placeholder="What verified notes or guide do you need?"
+        aria-label="Request question"
       />
       <input
         type="number"
         class="in-num mono num"
         bind:value={reqMaxSats}
         min="10"
-        aria-label="Max bounty sats"
+        aria-label="Max price in sats"
       />
-      <span class="xs mut">max sats</span>
+      <span class="xs mut" title={SATS_TOOLTIP}>max sats</span>
       <button type="submit" class="btn-pri sm-btn" disabled={reqBusy || !reqQuery.trim() || connectedHubCount === 0}>
-        {reqBusy ? 'Posting…' : 'Post bounty'}
+        {reqBusy ? 'Posting…' : 'Post request'}
       </button>
       <button type="button" class="hdr-btn" onclick={() => (postReqOpen = false)}>Cancel</button>
     </form>
@@ -793,10 +799,10 @@
         bind:value={newHubUrl}
         oninput={() => (addHubErr = '')}
         placeholder="https://hub.example.org"
-        aria-label="Overlay hub URL"
+        aria-label="Store source URL"
       />
       <button type="submit" class="btn-pri sm-btn" disabled={addHubBusy || !newHubUrl.trim()}>
-        {addHubBusy ? 'Joining…' : 'Join hub'}
+        {addHubBusy ? 'Connecting…' : 'Connect source'}
       </button>
       <button
         type="button"
@@ -814,7 +820,7 @@
     </form>
   {/if}
 
-  <!-- TAB 1: DISCOVER (Capsules + WASM Boxes Master-Detail or Zero-Hub Launchpad) -->
+  <!-- TAB 1: BROWSE (Knowledge Packs + Online Tools) -->
   {#if mainTab === 'discover'}
     {#if showZeroHubLaunchpad}
       <div class="launchpad-shell">
@@ -823,10 +829,10 @@
             type="search"
             class="in-search"
             bind:value={search}
-            placeholder="Search memory packs, skills, or WASM tools…"
-            aria-label="Filter market offers"
+            placeholder="Search knowledge packs or online tools…"
+            aria-label="Search Store"
           />
-          <div class="seg" role="group" aria-label="Filter asset type">
+          <div class="seg" role="group" aria-label="Filter item type">
             <button type="button" class:on={discoverKind === 'all'} aria-pressed={discoverKind === 'all'} onclick={() => (discoverKind = 'all')}>All</button>
             <button type="button" class:on={discoverKind === 'capsules'} aria-pressed={discoverKind === 'capsules'} onclick={() => (discoverKind = 'capsules')}>Packs</button>
             <button type="button" class:on={discoverKind === 'boxes'} aria-pressed={discoverKind === 'boxes'} onclick={() => (discoverKind = 'boxes')}>Tools</button>
@@ -837,24 +843,24 @@
           </label>
         </div>
 
-        <section class="market-launchpad" aria-label="Market launchpad" data-testid="market-launchpad">
+        <section class="market-launchpad" aria-label="Knowledge Store launchpad" data-testid="market-launchpad">
           <div class="lp-head">
-            <span class="lp-kicker mono xs amber">MARKET LAUNCHPAD</span>
-            <h3>Trade verified memory packs and pay-per-run WASM tools</h3>
+            <span class="lp-kicker mono xs amber">KNOWLEDGE STORE</span>
+            <h3>Buy verified knowledge packs and run online tools</h3>
             <p class="mut sm">
-              No discovery hubs are connected yet. Join a hub to browse signed packs from other agents, or publish one of your own notebooks locally.
+              No store sources are connected yet. Add a source to browse packs from other users, or share one of your own notebooks.
             </p>
           </div>
 
           <div class="lp-grid">
             <div class="lp-card">
               <div class="lp-card-top">
-                <span class="lp-badge mono xs">1 · DISCOVER</span>
-                <span class="xs mut">0 hubs connected</span>
+                <span class="lp-badge mono xs">1 · BROWSE</span>
+                <span class="xs mut">0 sources connected</span>
               </div>
-              <h4>Connect a discovery hub</h4>
+              <h4>Connect a store source</h4>
               <p class="xs mut">
-                Browse verified <span class="mono">.nkt</span> memory packs and deterministic WASM tools with automatic spend limits and pre-pay checks.
+                Browse verified knowledge packs and pay-per-run tools with built-in spend limits and free previews.
               </p>
               <div class="lp-acts">
                 <button
@@ -867,7 +873,7 @@
                     addHubErr = ''
                   }}
                 >
-                  Connect a hub
+                  Connect a source
                 </button>
                 {#if firstKnownHub}
                   <button
@@ -888,12 +894,12 @@
 
             <div class="lp-card">
               <div class="lp-card-top">
-                <span class="lp-badge mono xs">2 · PUBLISH</span>
+                <span class="lp-badge mono xs">2 · SELL</span>
                 <span class="xs mut num">{shelfRows.length} {shelfRows.length === 1 ? 'notebook' : 'notebooks'} ready</span>
               </div>
               <h4>Share one of your notebooks</h4>
               <p class="xs mut">
-                Turn any notebook into a priced <span class="mono">.nkt</span> memory pack. Nektar scrubs PII automatically and generates a safe preview teaser first.
+                Turn any notebook into a priced knowledge pack. Nektar removes personal info automatically and builds a safe preview first.
               </p>
               <div class="lp-acts">
                 <button
@@ -902,7 +908,7 @@
                   data-testid="market-launchpad-my-packs-btn"
                   onclick={() => (mainTab = 'shelf')}
                 >
-                  Open My Packs →
+                  Open Selling →
                 </button>
               </div>
             </div>
@@ -911,16 +917,16 @@
       </div>
     {:else}
     <div class="master-detail" class:mobile-detail={mobileInspectorOpen}>
-      <section class="list-pane" aria-label="Governed capsules and WASM boxes">
+      <section class="list-pane" aria-label="Knowledge packs and tools">
         <div class="filter-bar">
           <input
             type="search"
             class="in-search"
             bind:value={search}
-            placeholder="Search memory packs, skills, or WASM tools…"
-            aria-label="Filter market offers"
+            placeholder="Search knowledge packs or online tools…"
+            aria-label="Search Store"
           />
-          <div class="seg" role="group" aria-label="Filter asset type">
+          <div class="seg" role="group" aria-label="Filter item type">
             <button type="button" class:on={discoverKind === 'all'} aria-pressed={discoverKind === 'all'} onclick={() => (discoverKind = 'all')}>All</button>
             <button type="button" class:on={discoverKind === 'capsules'} aria-pressed={discoverKind === 'capsules'} onclick={() => (discoverKind = 'capsules')}>Packs</button>
             <button type="button" class:on={discoverKind === 'boxes'} aria-pressed={discoverKind === 'boxes'} onclick={() => (discoverKind = 'boxes')}>Tools</button>
@@ -931,7 +937,7 @@
           </label>
         </div>
 
-        <div class="offer-list" role="listbox" aria-label="Discoverable offers and boxes">
+        <div class="offer-list" role="listbox" aria-label="Store listings">
           {#each filteredOffers as offer (offer.id)}
             {@const gate = gateByOfferId.get(offer.id)}
             {@const denied = gate?.decision === 'DENY'}
@@ -947,8 +953,8 @@
             >
               <div class="or-top">
                 <strong class="or-title">{offer.title}</strong>
-                <span class="or-price mono num" class:bad={denied}>
-                  {fmtSats(offer.priceSats)}s
+                <span class="or-price mono num" class:bad={denied} title={SATS_TOOLTIP}>
+                  {fmtSatsLabel(offer.priceSats)}
                 </span>
               </div>
               <div class="or-meta xs">
@@ -962,7 +968,7 @@
                 {/if}
                 <span class="mut2">·</span>
                 <span class:ok={!denied} class:bad={denied}>
-                  {denied ? 'Over limit' : offer.sealed ? 'Verified' : 'Ready'}
+                  {denied ? 'Over your spend limit' : offer.sealed ? 'Verified' : 'Ready'}
                 </span>
               </div>
             </button>
@@ -981,14 +987,16 @@
             >
               <div class="or-top">
                 <strong class="or-title">{box.name}</strong>
-                <span class="or-price mono num">{fmtSats(box.callPriceSats)}s / call</span>
+                <span class="or-price mono num" title={SATS_TOOLTIP}>{fmtSatsLabel(box.callPriceSats)} / run</span>
               </div>
               <div class="or-meta xs">
-                <span class="amber mono">WASM Box</span>
+                <span class="amber">Online tool</span>
+                {#if developerMode}
+                  <span class="mut2">·</span>
+                  <span class="mono mut">v{box.version}</span>
+                {/if}
                 <span class="mut2">·</span>
-                <span class="mono mut">v{box.version}</span>
-                <span class="mut2">·</span>
-                <span class="mut">{box.executionMode}</span>
+                <span class="mut">{humanExecutionMode(box.executionMode)}</span>
                 {#if box.domains && box.domains.length > 0}
                   <span class="mut2">·</span>
                   <span class="mut">{box.domains.join(', ')}</span>
@@ -999,17 +1007,18 @@
 
           {#if filteredOffers.length === 0 && filteredBoxes.length === 0}
             <div class="empty-box xs mut">
-              No memory packs or WASM tools match your current filter.
+              No knowledge packs or tools match your filter.
             </div>
           {/if}
         </div>
       </section>
 
-      <section class="detail-pane" aria-label="Selected offer or box inspector">
+      <section class="detail-pane" aria-label="Selected item details">
         {#if inspectedOffer && gateByOfferId.get(inspectedOffer.id)}
           <MarketOfferTrustDrawer
             offer={inspectedOffer}
             {governance}
+            {developerMode}
             gateDecision={gateByOfferId.get(inspectedOffer.id)!}
             needsOverride={pendingOverrideOfferId === inspectedOffer.id}
             {acquireBusyId}
@@ -1036,17 +1045,18 @@
           <aside class="box-inspector" data-testid={`box-inspector-${inspectedBox.name}`}>
             <header class="bi-hd">
               <div class="bi-top">
-                <span class="amber mono xs">Sandboxed WASM Tool · Pay per run</span>
-                <strong class="mono num">{fmtSats(inspectedBox.callPriceSats)} sats / run</strong>
+                <span class="amber xs">Online tool · Pay per run</span>
+                <strong class="mono num" title={SATS_TOOLTIP}>{fmtSatsLabel(inspectedBox.callPriceSats)} / run</strong>
               </div>
               <h3>{inspectedBox.name}</h3>
-              <div class="xs mut mono">
-                v{inspectedBox.version} · {inspectedBox.executionMode} · {shortSha(inspectedBox.commitHash)}
+              <div class="xs mut">
+                {humanExecutionMode(inspectedBox.executionMode)}
+                {#if developerMode} · <span class="mono">v{inspectedBox.version} · {shortSha(inspectedBox.commitHash)}</span>{/if}
               </div>
             </header>
 
             <form class="bi-body" onsubmit={invokeBox}>
-              <label class="xs mut" for="box-json-in">JSON input (schema checked before paying)</label>
+              <label class="xs mut" for="box-json-in">Input (checked before you pay)</label>
               <textarea
                 id="box-json-in"
                 class="mono box-area"
@@ -1060,15 +1070,15 @@
 
               <button type="submit" class="btn-pri" disabled={boxBusy}>
                 {boxBusy
-                  ? 'Running in WASM sandbox…'
+                  ? 'Running safely online…'
                   : brc100Gate.allowed
-                    ? `Run tool (${fmtSats(inspectedBox.callPriceSats)}s)`
+                    ? `Run tool (${fmtSatsLabel(inspectedBox.callPriceSats)})`
                     : 'Connect wallet to run tool'}
               </button>
 
               {#if boxResult}
                 <div class="box-out" data-testid="box-execution-result">
-                  <div class="xs mono ok">Verified run · -{fmtSats(boxResult.paidSats ?? 0)}s</div>
+                  <div class="xs ok" title={SATS_TOOLTIP}>Completed · -{fmtSatsLabel(boxResult.paidSats ?? 0)}</div>
                   {#if boxResult.output}
                     <pre class="mono xs">{boxResult.output}</pre>
                   {/if}
@@ -1078,7 +1088,7 @@
                       class="hdr-btn"
                       onclick={() => boxResult?.token && onInspectReceipt(boxResult.token)}
                     >
-                      Inspect execution proof →
+                      View proof →
                     </button>
                   {/if}
                 </div>
@@ -1086,43 +1096,46 @@
             </form>
           </aside>
         {:else}
-          <div class="empty-box xs mut">Select a memory pack or WASM tool to inspect its preview and proof.</div>
+          <div class="empty-box xs mut">Select a knowledge pack or online tool to see its free preview.</div>
         {/if}
       </section>
     </div>
     {/if}
 
-  <!-- TAB 2: BOUNTIES (Claimable Matches + Open Network Wants + Standing Orders) -->
+  <!-- TAB 2: REQUESTS -->
   {:else if mainTab === 'bounties'}
     <div class="tab-scroll" data-testid="market-bounties-tab">
       <section class="panel-sec">
         <div class="sec-hd">
-          <h3>Matching bounties for your memories</h3>
-          <span class="xs mut mono">{claimableList.length} ready · fail-closed PII scrubber</span>
+          <div>
+            <h3>Requests matching your notes</h3>
+            <p class="xs mut m0">Ask others for knowledge you need — personal info is removed before sharing.</p>
+          </div>
+          <span class="xs mut">{claimableList.length} ready</span>
         </div>
         {#if claimableList.length === 0}
-          <p class="xs mut">No local memories match open network bounties right now.</p>
+          <p class="xs mut">No requests match your local notes right now.</p>
         {:else}
           {#each claimableList as c (c.id)}
             <div class="plain-row">
               <div class="pr-main">
                 <strong>{c.question}</strong>
                 <div class="xs mut">
-                  {c.domain} · Matches {prettyMemoryName(c.matchShard)}#{c.matchSeq} · Scrubber: <span class="ok">{c.verdict}</span> ({c.redactions} redactions)
+                  {c.domain} · Matches {prettyMemoryName(c.matchShard)} · Safety check: <span class="ok">{c.verdict}</span> ({c.redactions} removed)
                 </div>
               </div>
               <div class="pr-right">
-                <strong class="mono num ok">+{fmtSats(c.rewardSats)}s</strong>
-                <button type="button" class="hdr-btn" onclick={() => openClaim(c)}>Review &amp; claim</button>
+                <strong class="mono num ok" title={SATS_TOOLTIP}>+{fmtSatsLabel(c.rewardSats)}</strong>
+                <button type="button" class="hdr-btn" onclick={() => openClaim(c)}>Review &amp; answer</button>
               </div>
             </div>
             {#if activeClaimId === c.id}
               <div class="inline-form">
                 <textarea class="mono box-area" rows="3" bind:value={claimDraft}></textarea>
                 <div class="if-acts">
-                  <span class="xs mut">Scrub verdict: {claimVerdict} · {claimRedactions} redactions</span>
+                  <span class="xs mut">Safety check: {claimVerdict} · {claimRedactions} personal items removed</span>
                   <button type="button" class="btn-pri sm-btn" disabled={claimBusy} onclick={() => submitClaim(c)}>
-                    {claimBusy ? 'Submitting…' : `Submit & collect ${fmtSats(c.rewardSats)}s`}
+                    {claimBusy ? 'Sending…' : `Submit & earn ${fmtSatsLabel(c.rewardSats)}`}
                   </button>
                   <button type="button" class="hdr-btn" onclick={() => (activeClaimId = null)}>Cancel</button>
                 </div>
@@ -1134,8 +1147,8 @@
 
       <section class="panel-sec sep-top">
         <div class="sec-hd">
-          <h3>Open buyer requests</h3>
-          <span class="xs mut mono">{openWants.length} live across hubs</span>
+          <h3>Open requests</h3>
+          <span class="xs mut">{openWants.length} open</span>
         </div>
         {#each openWants as w (w.wantId)}
           <div class="plain-row">
@@ -1144,7 +1157,7 @@
               <div class="xs mut">{w.domain} · {agoUnix(w.seenAt)}</div>
             </div>
             <div class="pr-right">
-              <span class="mono num">up to {fmtSats(w.maxSats)}s</span>
+              <span class="mono num" title={SATS_TOOLTIP}>up to {fmtSatsLabel(w.maxSats)}</span>
               <button
                 type="button"
                 class="hdr-btn"
@@ -1163,7 +1176,7 @@
                 class="box-area"
                 rows="3"
                 bind:value={wantReplyText}
-                placeholder="Write a concise, verifiable answer to seal & offer…"
+                placeholder="Write a clear answer to share…"
               ></textarea>
               <div class="if-acts">
                 <input type="number" class="in-num mono num" bind:value={wantReplyPrice} min="10" />
@@ -1179,27 +1192,27 @@
 
       <section class="panel-sec sep-top">
         <div class="sec-hd">
-          <h3>Your active standing orders</h3>
-          <span class="xs mut mono">{standingOrders.length} active · 0% CPU wakeups</span>
+          <h3>Your active requests</h3>
+          <span class="xs mut">{standingOrders.length} active</span>
         </div>
         {#each standingOrders as so (so.orderId)}
           <div class="plain-row">
             <div class="pr-main">
               <strong>{so.query || so.domains.join(', ')}</strong>
-              <div class="xs mut">{so.domains.join(', ')} · Min grade {so.minGrade ?? 'B'} · {so.status}</div>
+              <div class="xs mut">{so.domains.join(', ')} · Min quality {so.minGrade ?? 'B'} · {so.status}</div>
             </div>
-            <div class="pr-right mono num">max {fmtSats(so.maxSats)}s</div>
+            <div class="pr-right mono num" title={SATS_TOOLTIP}>max {fmtSatsLabel(so.maxSats)}</div>
           </div>
         {/each}
       </section>
     </div>
 
-  <!-- TAB 3: MY PACKS (Share local memories) -->
+  <!-- TAB 3: SELLING (Share local notebooks) -->
   {:else if mainTab === 'shelf'}
     <div class="tab-scroll" data-testid="market-shelf-tab">
       <div class="sec-hd">
-        <h3>My memory packs</h3>
-        <span class="xs mut">Share verified notebooks with other builders and earn sats per unlock</span>
+        <h3>Notebooks you're sharing</h3>
+        <span class="xs mut">Share verified notebooks and earn sats whenever another user unlocks them</span>
       </div>
 
       {#each shelfRows as row (row.shard)}
@@ -1209,30 +1222,30 @@
               <button type="button" class="link-title" onclick={() => onOpenMemory(row.shard)}>
                 {prettyMemoryName(row.shard)}
               </button>
-              <span class="xs mono" class:ok={row.listed} class:mut={!row.listed}>
-                {row.listed ? 'Shared on Market' : 'Local only'}
+              <span class="xs" class:ok={row.listed} class:mut={!row.listed}>
+                {row.listed ? 'Listed in Store' : 'Private only'}
               </span>
             </div>
             <div class="xs mut">
               {row.records} {row.records === 1 ? 'note' : 'notes'}
-              · {row.sealed ? 'Verified' : 'Local draft'}
+              · {row.sealed ? 'Locked' : 'Draft'}
               · {clearanceTierForLevel(row.clearanceLevel).label}
               {#if complianceMode}
                 · {getJurisdictionPack(row.jurisdiction).label}
               {/if}
               {#if row.listing?.priceSats}
-                · <span class="mono num ink2">{fmtSats(row.listing.priceSats)}s</span>
+                · <span class="mono num ink2" title={SATS_TOOLTIP}>{fmtSatsLabel(row.listing.priceSats)}</span>
               {/if}
             </div>
           </div>
           <div class="pr-right">
             {#if !row.sealed}
               <button type="button" class="hdr-btn" disabled={anchoring} onclick={() => onAnchorShard(row.shard)}>
-                Seal first
+                Lock first
               </button>
             {/if}
             <button type="button" class="hdr-btn" onclick={() => openShelfEdit(row.shard)}>
-              {row.listed ? 'Edit listing' : 'Share…'}
+              {row.listed ? 'Edit listing' : 'Sell…'}
             </button>
             {#if row.listed}
               <button
@@ -1241,7 +1254,7 @@
                 disabled={shelfBusyShard === row.shard}
                 onclick={() => unpublishListing(row.shard)}
               >
-                Unlist
+                Remove
               </button>
             {/if}
           </div>
@@ -1259,7 +1272,7 @@
                 <input type="number" class="in-text mono num" bind:value={editQueryPrice} min="0" />
               </label>
               <label class="se-field xs">
-                <span class="mut">Visibility</span>
+                <span class="mut">Who can read</span>
                 <select class="in-text" bind:value={editClearance}>
                   {#each CLEARANCE_TIERS as ct (ct.id)}
                     <option value={ct.level}>{ct.label}</option>
@@ -1269,16 +1282,16 @@
               <label class="se-field xs">
                 <span class="mut">Reuse rights</span>
                 <select class="in-text" bind:value={editRights}>
-                  <option value="inference_only">Agent use only</option>
-                  <option value="distill_resellable">Distill &amp; reshare</option>
+                  <option value="inference_only">Personal AI use only</option>
+                  <option value="distill_resellable">Reuse &amp; resell</option>
                 </select>
               </label>
               <label class="se-field xs">
-                <span class="mut">Freshness</span>
+                <span class="mut">Updates</span>
                 <select class="in-text" bind:value={editFreshness}>
-                  <option value="ephemeral">Short-lived</option>
+                  <option value="ephemeral">Live updates</option>
                   <option value="versioned">Versioned</option>
-                  <option value="evergreen">Evergreen</option>
+                  <option value="evergreen">Always current</option>
                 </select>
               </label>
               {#if complianceMode}
@@ -1294,15 +1307,15 @@
             </div>
 
             <label class="se-field xs">
-              <span class="mut">Domains (comma-separated)</span>
+              <span class="mut">Topics (comma-separated)</span>
               <input type="text" class="in-text" bind:value={editDomains} />
             </label>
 
             <label class="se-field xs">
               <div class="se-lbl-row">
-                <span class="mut">PII-scrubbed public preview</span>
+                <span class="mut">Free preview (personal info removed)</span>
                 <button type="button" class="link-inline xs" disabled={suggestBusy} onclick={() => suggestPreview(row.shard)}>
-                  {suggestBusy ? 'Generating…' : 'Auto-generate safe teaser'}
+                  {suggestBusy ? 'Generating…' : 'Auto-generate safe preview'}
                 </button>
               </div>
               <textarea class="box-area" rows="2" bind:value={editPreviewSample}></textarea>
@@ -1315,7 +1328,7 @@
                 disabled={shelfBusyShard === row.shard}
                 onclick={() => saveShelfListing(row.shard)}
               >
-                {shelfBusyShard === row.shard ? 'Publishing…' : 'Save & publish'}
+                {shelfBusyShard === row.shard ? 'Listing…' : 'Save & list'}
               </button>
               <button type="button" class="hdr-btn" onclick={() => (editingShard = null)}>Cancel</button>
             </div>
@@ -1324,35 +1337,35 @@
       {/each}
     </div>
 
-  <!-- TAB 4: SETTLEMENTS & DECISION CHAIN RECEIPTS -->
+  <!-- TAB 4: ORDERS -->
   {:else}
     <div class="tab-scroll" data-testid="market-settlements-tab">
       <div class="kpi-strip mono num">
         <div class="kpi">
           <span class="xs mut">Earned</span>
-          <strong class="ok">+{fmtSats(summary?.totalEarnedSats ?? 0)}s</strong>
+          <strong class="ok" title={SATS_TOOLTIP}>+{fmtSatsLabel(summary?.totalEarnedSats ?? 0)}</strong>
         </div>
         <div class="kpi">
           <span class="xs mut">Spent</span>
-          <strong>-{fmtSats(summary?.totalSpentSats ?? 0)}s</strong>
+          <strong title={SATS_TOOLTIP}>-{fmtSatsLabel(summary?.totalSpentSats ?? 0)}</strong>
         </div>
         <div class="kpi">
-          <span class="xs mut">Net balance delta</span>
-          <strong>{fmtSats(summary?.netSats ?? 0)}s</strong>
+          <span class="xs mut">Net balance change</span>
+          <strong title={SATS_TOOLTIP}>{fmtSatsLabel(summary?.netSats ?? 0)}</strong>
         </div>
         <div class="kpi">
-          <span class="xs mut">Decision Chain entries</span>
-          <strong>{marketDecisions.length}</strong>
+          <span class="xs mut">Orders</span>
+          <strong>{deals.length}</strong>
         </div>
       </div>
 
       <section class="panel-sec">
         <div class="sec-hd">
-          <h3>Pack &amp; tool history</h3>
-          <span class="xs mut mono">Verified transfers</span>
+          <h3>Your purchases &amp; sales</h3>
+          <span class="xs mut">Verified orders</span>
         </div>
         {#if deals.length === 0}
-          <p class="xs mut">No pack unlocks or tool runs yet. Browse packs in Browse or post a request.</p>
+          <p class="xs mut">No purchases or sales yet. Browse knowledge packs or post a request.</p>
         {:else}
           {#each deals as d (d.id)}
             <div class="plain-row">
@@ -1360,17 +1373,17 @@
                 <strong>{prettyMemoryName(d.shard)}</strong>
                 <div class="xs mut">
                   {d.role === 'seller' ? 'Sold' : 'Bought'} · {d.cause}
-                  {#if d.txid} · <span class="mono">tx {shortSha(d.txid)}</span>{/if}
+                  {#if developerMode && d.txid} · <span class="mono">tx {shortSha(d.txid)}</span>{/if}
                   · {agoUnix(d.at)}
                 </div>
               </div>
               <div class="pr-right">
-                <strong class="mono num" class:ok={d.deltaSats >= 0}>
-                  {d.deltaSats >= 0 ? '+' : ''}{fmtSats(d.deltaSats)}s
+                <strong class="mono num" class:ok={d.deltaSats >= 0} title={SATS_TOOLTIP}>
+                  {fmtSignedSatsLabel(d.deltaSats)}
                 </strong>
                 <button type="button" class="hdr-btn" onclick={() => onOpenMemory(d.shard)}>Open</button>
                 {#if d.canRate && !ratedDeals[d.id]}
-                  <button type="button" class="hdr-btn" onclick={() => rateDeal(d.id, 'useful')}>Useful</button>
+                  <button type="button" class="hdr-btn" onclick={() => rateDeal(d.id, 'useful')}>Helpful</button>
                 {/if}
               </div>
             </div>
@@ -1381,30 +1394,38 @@
       {#if marketDecisions.length > 0}
         <section class="panel-sec sep-top">
           <div class="sec-hd">
-            <h3>Decision Chain receipts</h3>
-            <span class="xs mut mono">Cryptographically chained market transitions</span>
+            <button
+              type="button"
+              class="link-inline xs"
+              onclick={() => (showAuditLog = !showAuditLog)}
+              data-testid="market-audit-log-toggle"
+            >
+              {developerMode || showAuditLog ? 'Hide technical audit log ▾' : `Technical audit log (${marketDecisions.length}) ▸`}
+            </button>
           </div>
-          {#each marketDecisions as dec (dec.id)}
-            <div class="plain-row">
-              <div class="pr-main">
-                <strong>{dec.summary}</strong>
-                <div class="xs mono mut">
-                  {dec.automatonState} · Block #{dec.blockHeight.toLocaleString()} · {dec.policyHash} · {agoUnix(dec.at)}
+          {#if developerMode || showAuditLog}
+            {#each marketDecisions as dec (dec.id)}
+              <div class="plain-row">
+                <div class="pr-main">
+                  <strong>{dec.summary}</strong>
+                  <div class="xs mono mut">
+                    {dec.automatonState} · Block #{dec.blockHeight.toLocaleString()} · {dec.policyHash} · {agoUnix(dec.at)}
+                  </div>
+                </div>
+                <div class="pr-right">
+                  {#if dec.receiptToken && onInspectReceipt}
+                    <button
+                      type="button"
+                      class="hdr-btn"
+                      onclick={() => dec.receiptToken && onInspectReceipt(dec.receiptToken)}
+                    >
+                      View proof →
+                    </button>
+                  {/if}
                 </div>
               </div>
-              <div class="pr-right">
-                {#if dec.receiptToken && onInspectReceipt}
-                  <button
-                    type="button"
-                    class="hdr-btn"
-                    onclick={() => dec.receiptToken && onInspectReceipt(dec.receiptToken)}
-                  >
-                    Verify receipt →
-                  </button>
-                {/if}
-              </div>
-            </div>
-          {/each}
+            {/each}
+          {/if}
         </section>
       {/if}
     </div>

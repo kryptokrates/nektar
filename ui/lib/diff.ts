@@ -305,15 +305,15 @@ export function formatRightsLabel(rights?: string): string {
   switch ((rights ?? '').trim().toLowerCase()) {
     case 'distill_resellable':
     case 'commercial':
-      return 'Distill & resell'
+      return 'Reuse & resell'
     case 'inference_only':
     case 'internal':
     case 'citation_only':
     case 'private_use':
     case '':
-      return 'Inference only'
+      return 'Personal AI use only'
     default:
-      return rights ? rights.replace(/_/g, ' ') : 'Inference only'
+      return rights ? rights.replace(/_/g, ' ') : 'Personal AI use only'
   }
 }
 
@@ -322,7 +322,7 @@ export function formatFreshnessLabel(freshness?: string): string {
     case 'ephemeral':
     case 'live':
     case 'realtime':
-      return 'Ephemeral'
+      return 'Live updates'
     case 'versioned':
     case 'daily':
     case 'weekly':
@@ -330,7 +330,7 @@ export function formatFreshnessLabel(freshness?: string): string {
       return 'Versioned'
     case 'evergreen':
     case 'static':
-      return 'Evergreen'
+      return 'Always current'
     default:
       return freshness || 'Versioned'
   }

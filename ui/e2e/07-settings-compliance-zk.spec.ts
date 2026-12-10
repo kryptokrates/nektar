@@ -19,13 +19,16 @@ test.describe('07 · Settings Builder Presets, Advanced Compliance, Cedar DSL, K
       expect(collapsedText).not.toContain(forbidden)
     }
 
-    // 2. Test builder safety presets (Secret-Safe -> Standard) & Save guardrails
+    // 2. Expand Advanced & Audit Log drawer before testing builder presets, backups, Cedar DSL, keys & ZK
+    await page.getByTestId('advanced-compliance-toggle').click()
+
+    // Test builder safety presets (Secret-Safe -> Standard) & Save rules
     await page.getByTestId('preset-btn-secret_safe').click()
     const polSave = page.waitForResponse((r) => r.url().includes('/v1/policies') && r.request().method() === 'POST')
-    await sheet.getByRole('button', { name: /Save guardrails/i }).click()
+    await sheet.getByRole('button', { name: /Save rules/i }).click()
     expect((await polSave).status()).toBe(200)
     await page.getByTestId('preset-btn-standard').click()
-    await sheet.getByRole('button', { name: /Save guardrails/i }).click()
+    await sheet.getByRole('button', { name: /Save rules/i }).click()
 
     // 3. Encrypted backup button works (start-daemon sets NEKTAR_BACKUP_DIR)
     const backupBtn = sheet.getByRole('button', { name: /Create backup|Backup now/i }).first()
@@ -35,10 +38,7 @@ test.describe('07 · Settings Builder Presets, Advanced Compliance, Cedar DSL, K
       expect((await bResp).status()).toBe(200)
     }
 
-    // 4. Expand Advanced Compliance drawer
-    await page.getByTestId('advanced-compliance-toggle').click()
-
-    // Regression P1-4: toggling EU-GDPR updates Live AWS Cedar DSL preview
+    // 4. Regression P1-4: toggling EU-GDPR updates Live AWS Cedar DSL preview
     const dslToggle = sheet.getByRole('button', { name: /Cedar DSL/i }).first()
     if (await dslToggle.isVisible()) {
       await dslToggle.click()

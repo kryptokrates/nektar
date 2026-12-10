@@ -26,14 +26,14 @@
   }: Props = $props()
 
   const completedCount = $derived((agentDone ? 1 : 0) + (memoryDone ? 1 : 0) + (proofDone ? 1 : 0))
-  const SAMPLE_RULE = 'Production Postgres migrations must run with lock_timeout=30s and a rollback script.'
+  const SAMPLE_RULE = 'Customer #4821 is approved for a $500 refund under our support policy.'
 </script>
 
-<section class="qs-wrap" aria-label="Getting started storyline" data-testid="quickstart-story-card">
+<section class="qs-wrap" aria-label="Getting started" data-testid="quickstart-story-card">
   <div class="qs-head">
     <div class="qs-title-wrap">
-      <span class="qs-kicker mono">FIRST 60 SECONDS · {completedCount}/3</span>
-      <p class="qs-sub">Give your AI coding agents one shared, encrypted brain and verify every answer.</p>
+      <span class="qs-kicker mono">QUICKSTART · {completedCount}/3</span>
+      <p class="qs-sub">Write rules your AI must follow — and prove where every answer came from.</p>
     </div>
     <button
       type="button"
@@ -47,59 +47,59 @@
   </div>
 
   <div class="qs-grid">
-    <!-- Beat 1: Connect an agent -->
-    <div class="qs-step" class:done={agentDone} data-testid="quickstart-beat-1">
+    <!-- Step 1: Save a note -->
+    <div class="qs-step" class:done={memoryDone} data-testid="quickstart-beat-1">
       <div class="qs-step-top">
-        <span class="qs-num mono" class:ok={agentDone}>{agentDone ? '✓' : '1'}</span>
-        <strong>Connect an agent</strong>
-      </div>
-      <p class="qs-desc">
-        {#if liveAgentCount > 0}
-          {liveAgentCount} agent{liveAgentCount === 1 ? '' : 's'} live over MCP right now.
-        {:else if dockedCount > 0}
-          {dockedCount} app{dockedCount === 1 ? '' : 's'} configured. Open your agent and ask a question.
-        {:else}
-          Wire Claude Code, Codex, OpenClaw, or Hermes in 1 click.
-        {/if}
-      </p>
-      <button type="button" class="qs-btn" onclick={onConnectAgent}>
-        {agentDone ? 'Manage agents' : 'Connect agent →'}
-      </button>
-    </div>
-
-    <!-- Beat 2: Save 1 project rule -->
-    <div class="qs-step" class:done={memoryDone} data-testid="quickstart-beat-2">
-      <div class="qs-step-top">
-        <span class="qs-num mono" class:ok={memoryDone}>{memoryDone ? '✓' : '2'}</span>
-        <strong>Save 1 project rule</strong>
+        <span class="qs-num mono" class:ok={memoryDone}>{memoryDone ? '✓' : '1'}</span>
+        <strong>Save a note</strong>
       </div>
       <p class="qs-desc">
         {#if memoryDone}
-          Saved. Every connected agent now shares your project memory.
+          Saved. Your connected AI apps can read this rule anytime.
         {:else}
-          Save a fix or coding rule once so all your agents stop repeating mistakes.
+          Write one rule or fact you want your AI to remember.
         {/if}
       </p>
       <button type="button" class="qs-btn" onclick={() => onTrySampleMemory(SAMPLE_RULE)}>
-        {memoryDone ? 'Add another note' : 'Prefill sample rule'}
+        {memoryDone ? 'Add another note' : 'Try an example note'}
       </button>
     </div>
 
-    <!-- Beat 3: Prove & tamper-test -->
+    <!-- Step 2: Connect an AI app -->
+    <div class="qs-step" class:done={agentDone} data-testid="quickstart-beat-2">
+      <div class="qs-step-top">
+        <span class="qs-num mono" class:ok={agentDone}>{agentDone ? '✓' : '2'}</span>
+        <strong>Connect an AI app</strong>
+      </div>
+      <p class="qs-desc">
+        {#if liveAgentCount > 0}
+          {liveAgentCount} AI {liveAgentCount === 1 ? 'app' : 'apps'} connected live right now.
+        {:else if dockedCount > 0}
+          {dockedCount} {dockedCount === 1 ? 'app' : 'apps'} ready. Open your AI app and ask a question.
+        {:else}
+          Let Claude, Cursor, or ChatGPT read your notes automatically.
+        {/if}
+      </p>
+      <button type="button" class="qs-btn" onclick={onConnectAgent}>
+        {agentDone ? 'Manage apps' : 'Connect an app →'}
+      </button>
+    </div>
+
+    <!-- Step 3: See a live proof -->
     <div class="qs-step" class:done={proofDone} data-testid="quickstart-beat-3">
       <div class="qs-step-top">
         <span class="qs-num mono" class:ok={proofDone}>{proofDone ? '✓' : '3'}</span>
-        <strong>Prove &amp; tamper-test</strong>
+        <strong>See a live proof</strong>
       </div>
       <p class="qs-desc">
         {#if proofDone}
-          Proof verified. Try flipping 1 byte inside Verify to see it reject tampering.
+          Proof verified. Click below to simulate a fake edit and watch Nektar catch it.
         {:else}
-          Mint a verifiable receipt from your memories and test 1-byte tamper detection.
+          See a live proof — and watch it catch a fake edit.
         {/if}
       </p>
       <button type="button" class="qs-btn primary" disabled={provingBusy} onclick={onProveDemo}>
-        {provingBusy ? 'Checking…' : proofDone ? 'Open in Verify →' : 'Generate & verify proof →'}
+        {provingBusy ? 'Checking…' : proofDone ? 'Open proof demo →' : 'Try a live proof →'}
       </button>
     </div>
   </div>

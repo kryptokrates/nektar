@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { Brc100WalletState, StageLens, UtilitySheet } from '../lib/types'
-  import { fmtCompactSats } from '../lib/format'
+  import { fmtSatsLabel } from '../lib/copy'
   import type { ResolvedTheme } from '../lib/theme'
 
   interface Props {
     lens: StageLens
     sheet: UtilitySheet
     marketEnabled: boolean
-    live: boolean
+    showOfflineBanner?: boolean
+    developerMode?: boolean
     liveAgentCount?: number
     undockedCount: number
     brc100?: Brc100WalletState
@@ -23,7 +24,8 @@
     lens,
     sheet,
     marketEnabled,
-    live,
+    showOfflineBanner = false,
+    developerMode = false,
     liveAgentCount = 0,
     undockedCount,
     brc100,
@@ -40,21 +42,21 @@
   const readOnlySats = $derived(brc100?.readOnlySats ?? 0)
   const brcTitle = $derived.by(() => {
     if (walletConnected && networkMatched) {
-      return `Wallet connected (${brc100?.provider ?? 'BSV Desktop'} · ${fmtCompactSats(readOnlySats)}s) · Open wallet & limits`
+      return `Wallet connected (${fmtSatsLabel(readOnlySats)}) · Open wallet`
     }
     if (walletConnected) {
-      return 'Wallet network mismatch · Open wallet & limits'
+      return 'Wallet mode mismatch · Open wallet'
     }
-    return 'Wallet disconnected · Open wallet & limits'
+    return 'Wallet not connected · Open wallet'
   })
 
   const tabs = $derived.by<Array<{ id: StageLens; label: string }>>(() => {
     const base: Array<{ id: StageLens; label: string }> = [
-      { id: 'memories', label: 'Memories' },
-      { id: 'playground', label: 'Playground' },
-      { id: 'verify', label: 'Verify' }
+      { id: 'memories', label: 'Notes' },
+      { id: 'playground', label: 'Test AI' },
+      { id: 'verify', label: 'Check Proof' }
     ]
-    if (marketEnabled) base.push({ id: 'market', label: 'Market' })
+    if (marketEnabled) base.push({ id: 'market', label: 'Store' })
     return base
   })
 </script>
@@ -74,8 +76,8 @@
         <path d="M 150 265.5 C 161 279 176 287 196 288 C 216 287 230 278 243 265" fill="none" stroke="#221e1d" stroke-width="24" stroke-linecap="round" />
       </svg>
       <span class="wordmark">nektar</span>
-      {#if !live}
-        <span class="offline-label" title="Reconnecting…">offline</span>
+      {#if showOfflineBanner}
+        <span class="offline-label" title="Local notes still save normally while offline">Working offline · notes save locally</span>
       {/if}
     </button>
 
@@ -97,7 +99,25 @@
     <div class="utils">
       <button
         type="button"
-        class="brc-orb-btn"
+        class="agents-btn"
+        class:on={sheet === 'apps'}
+        onclick={() => onToggleSheet(sheet === 'apps' ? 'none' : 'apps')}
+        aria-label="Connected AI apps"
+        title={undockedCount > 0 ? `Connected AI apps (${undockedCount} ready to connect)` : 'Connected AI apps'}
+        data-testid="header-agents-btn"
+      >
+        <span class="ag-dot" class:live={liveAgentCount > 0} class:pending={liveAgentCount === 0 && undockedCount > 0} aria-hidden="true"></span>
+        <span>AI Apps</span>
+        {#if liveAgentCount > 0}
+          <span class="ag-count">{liveAgentCount}</span>
+        {:else if undockedCount > 0}
+          <span class="ag-count pending">+{undockedCount}</span>
+        {/if}
+      </button>
+
+      <button
+        type="button"
+        class="util-pill"
         class:on={sheet === 'wallet'}
         class:connected={walletConnected && networkMatched}
         class:mismatch={walletConnected && !networkMatched}
@@ -109,79 +129,67 @@
         title={brcTitle}
         data-testid="header-wallet-btn"
       >
-        <span class="brc-orb" aria-hidden="true"></span>
+        <span class="w-dot" class:ok={walletConnected && networkMatched} class:bad={walletConnected && !networkMatched} aria-hidden="true"></span>
+        <span>Wallet</span>
       </button>
 
       <button
         type="button"
-        class="ico-btn"
-        class:on={lens === 'metrics'}
-        onclick={() => onSelectLens(lens === 'metrics' ? 'memories' : 'metrics')}
-        aria-pressed={lens === 'metrics'}
-        aria-label="Metrics & telemetry"
-        title="Metrics & telemetry"
-      >
-        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-          <path d="M5.5 19v-5.5M12 19V5M18.5 19v-9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="agents-btn"
-        class:on={sheet === 'apps'}
-        onclick={() => onToggleSheet(sheet === 'apps' ? 'none' : 'apps')}
-        aria-label="Connected agents"
-        title={undockedCount > 0 ? `Connected AI agents (${undockedCount} ready to connect)` : 'Connected AI agents'}
-        data-testid="header-agents-btn"
-      >
-        <span class="ag-dot" class:live={liveAgentCount > 0} class:pending={liveAgentCount === 0 && undockedCount > 0} aria-hidden="true"></span>
-        <span>Agents</span>
-        {#if liveAgentCount > 0}
-          <span class="ag-count">{liveAgentCount}</span>
-        {:else if undockedCount > 0}
-          <span class="ag-count pending">+{undockedCount}</span>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        class="ico-btn"
+        class="util-pill"
         class:on={sheet === 'settings'}
         onclick={() => onToggleSheet(sheet === 'settings' ? 'none' : 'settings')}
+        aria-pressed={sheet === 'settings'}
         aria-label="Settings"
         title="Settings"
+        data-testid="header-settings-btn"
       >
-        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
           <path d="M4 6.5h4M12 6.5h8M4 12h10M18 12h2M4 17.5h6M14 17.5h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
           <circle cx="10" cy="6.5" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
           <circle cx="16" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
           <circle cx="12" cy="17.5" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
         </svg>
+        <span class="util-lbl">Settings</span>
       </button>
 
-      <button
-        type="button"
-        class="ico-btn"
-        onclick={onToggleTheme}
-        aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-      >
-        {#if theme === 'dark'}
+      {#if developerMode}
+        <button
+          type="button"
+          class="ico-btn"
+          class:on={lens === 'metrics'}
+          onclick={() => onSelectLens(lens === 'metrics' ? 'memories' : 'metrics')}
+          aria-pressed={lens === 'metrics'}
+          aria-label="Metrics & telemetry"
+          title="Metrics & telemetry"
+        >
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
-            <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            <path d="M5.5 19v-5.5M12 19V5M18.5 19v-9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
           </svg>
-        {:else}
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-            <path d="M20.2 14.4A8.3 8.3 0 0 1 9.6 3.8a8.5 8.5 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
-          </svg>
-        {/if}
-      </button>
+        </button>
 
-      <button type="button" class="kbd-btn mono" onclick={onOpenPalette} aria-label="Quick jump" title="Quick jump (Ctrl+K)">
-        ⌘K
-      </button>
+        <button
+          type="button"
+          class="ico-btn"
+          onclick={onToggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+        >
+          {#if theme === 'dark'}
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            </svg>
+          {:else}
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              <path d="M20.2 14.4A8.3 8.3 0 0 1 9.6 3.8a8.5 8.5 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+            </svg>
+          {/if}
+        </button>
+
+        <button type="button" class="kbd-btn mono" onclick={onOpenPalette} aria-label="Quick jump" title="Quick jump (Ctrl+K)">
+          ⌘K
+        </button>
+      {/if}
     </div>
   </div>
 </header>
@@ -233,9 +241,12 @@
   }
   .offline-label {
     font-size: 11px;
-    color: var(--bad);
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    color: var(--amber);
+    font-weight: 500;
+    padding: 0.12rem 0.48rem;
+    border-radius: 999px;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-line);
   }
 
   .primary-nav {
@@ -284,72 +295,53 @@
   .utils {
     display: flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 0.4rem;
     flex-shrink: 0;
   }
 
-  .brc-orb-btn {
-    position: relative;
-    width: 34px;
-    height: 34px;
-    display: grid;
-    place-items: center;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 50%;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background-color 140ms var(--ease), transform 140ms var(--ease), opacity 140ms var(--ease);
-  }
-  .brc-orb-btn:hover {
+  .util-pill {
+    height: 32px;
+    padding: 0 0.65rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
     background: var(--surf);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--ink2);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
   }
-  .brc-orb-btn:disabled {
+  .util-pill:hover {
+    border-color: var(--line2);
+    color: var(--ink);
+  }
+  .util-pill.on {
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+  .util-pill:disabled {
     cursor: wait;
     opacity: 0.55;
   }
-  .brc-orb {
-    width: 11px;
-    height: 11px;
+  .w-dot {
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
-    background: transparent;
-    border: 2px solid var(--mut2);
-    transition: background-color 150ms var(--ease), border-color 150ms var(--ease), box-shadow 150ms var(--ease), transform 150ms var(--ease);
+    border: 1.5px solid var(--mut2);
+    flex-shrink: 0;
   }
-  .brc-orb-btn:hover .brc-orb {
-    border-color: var(--ok);
-    box-shadow: 0 0 0 4px var(--ok-soft);
-  }
-  .brc-orb-btn.connected .brc-orb {
+  .w-dot.ok {
     background: var(--ok);
     border-color: var(--ok);
-    box-shadow: 0 0 0 3px var(--ok-soft);
   }
-  .brc-orb-btn.on {
-    border-color: var(--amber);
-    background: var(--surf);
-  }
-  .brc-orb-btn.connected:hover .brc-orb {
-    box-shadow: 0 0 0 4px var(--ok-soft);
-    transform: scale(1.06);
-  }
-  .brc-orb-btn.mismatch .brc-orb {
+  .w-dot.bad {
     background: var(--bad);
     border-color: var(--bad);
-    box-shadow: 0 0 0 3px var(--bad-soft);
-  }
-  .brc-orb-btn.busy .brc-orb {
-    animation: orb-pulse 900ms ease-in-out infinite;
-  }
-  @keyframes orb-pulse {
-    0%, 100% {
-      transform: scale(1);
-      opacity: 1;
-    }
-    50% {
-      transform: scale(0.8);
-      opacity: 0.45;
-    }
   }
   .agents-btn {
     height: 32px;
@@ -469,6 +461,25 @@
       justify-self: end;
     }
     .kbd-btn {
+      display: none;
+    }
+  }
+  @media (max-width: 520px) {
+    .hdr-inner {
+      padding: 0 0.65rem;
+    }
+    .utils {
+      gap: 0.2rem;
+    }
+    .util-pill {
+      padding: 0 0.45rem;
+      font-size: 12px;
+    }
+    .ico-btn {
+      width: 29px;
+      height: 29px;
+    }
+    .util-lbl {
       display: none;
     }
   }

@@ -2,7 +2,8 @@
   import { onMount } from 'svelte'
   import type { Brc100Provider, State } from '../lib/types'
   import { operatorFetch, operatorJSON, postJSON } from '../lib/api'
-  import { fmtCompactSats, fmtSats, shortHash } from '../lib/format'
+  import { fmtSatsLabel, fmtSignedSatsLabel, SATS_TOOLTIP } from '../lib/copy'
+  import { shortHash } from '../lib/format'
 
   interface WalletAction {
     txid?: string
@@ -16,13 +17,14 @@
   interface Props {
     s: State
     marketEnabled: boolean
+    developerMode?: boolean
     onRefresh: () => Promise<void>
     onToast: (msg: string, isErr?: boolean) => void
     onConfirm: (title: string, detail: string) => Promise<boolean>
     onOpenSettings?: () => void
   }
 
-  let { s, marketEnabled, onRefresh, onToast, onConfirm, onOpenSettings }: Props = $props()
+  let { s, marketEnabled, developerMode = false, onRefresh, onToast, onConfirm, onOpenSettings }: Props = $props()
 
   let busy = $state(false)
   let actions = $state<WalletAction[]>([])
@@ -85,19 +87,15 @@
         'POST',
         '/v1/wallet/brc100/connect',
         { provider: selectedProvider, endpoint },
-        'Connect BRC-100 Wallet'
+        'Connect wallet'
       )
       if (!r) return
       if (!r.ok || !r.data.ok) {
-        onToast(r.data.error ?? 'Could not connect BRC-100 Wallet', true)
+        onToast(r.data.error ?? 'Could not connect wallet', true)
         return
       }
       const prov = r.data.brc100?.provider || selectedProvider
-      onToast(
-        r.data.desktopAvailable
-          ? `Connected ${prov} (${endpoint.replace(/^https?:\/\//, '')})`
-          : `Connected ${prov}`
-      )
+      onToast(`Connected ${prov}`)
       await onRefresh()
       await loadActions()
     } finally {
@@ -113,14 +111,14 @@
         'POST',
         '/v1/wallet/brc100/disconnect',
         {},
-        'Disconnect BRC-100 Wallet'
+        'Disconnect wallet'
       )
       if (!r) return
       if (!r.ok) {
         onToast(r.data.error ?? 'Disconnect failed', true)
         return
       }
-      onToast('BRC-100 disconnected · browsing read-only')
+      onToast('Wallet disconnected · you can still read & browse')
       await onRefresh()
     } finally {
       busy = false
@@ -136,7 +134,7 @@
         onToast(r.data.error ?? 'Refresh failed', true)
         return
       }
-      onToast('Balance synced from BRC-100')
+      onToast('Balance updated')
       await onRefresh()
       await loadActions()
     } finally {
@@ -148,7 +146,7 @@
     const key = brc100?.identityPubKey
     if (!key) return
     await navigator.clipboard.writeText(key).catch(() => {})
-    onToast('Identity public key copied')
+    onToast('Wallet ID copied')
   }
 
   function pickPreset(p: 'secure' | 'standard' | 'easy') {
@@ -176,12 +174,12 @@
         zeroConfMax: profile === 'secure' ? 0 : 1000
       }
       if (s.network === 'main') {
-        const ok = await onConfirm('Update spending limits', `Allow up to ${body.maxPerDeal} sats/deal and ${body.maxPerDay} sats/day?`)
+        const ok = await onConfirm('Update spending limits', `Allow up to ${body.maxPerDeal} sats per purchase and ${body.maxPerDay} sats per day?`)
         if (!ok) return
       }
-      const r = await operatorFetch('POST', '/v1/policies', body, 'Save safety limits')
+      const r = await operatorFetch('POST', '/v1/policies', body, 'Save spending limits')
       if (r && r.ok) {
-        onToast('SpendGuard limits updated')
+        onToast('Spending limits updated')
         await onRefresh()
       }
     } finally {
@@ -191,9 +189,9 @@
 
   async function toggleKill() {
     const next = !killSwitchOn
-    const r = await operatorFetch('POST', '/v1/automation/kill', { enabled: next }, next ? 'Pause trading' : 'Resume trading')
+    const r = await operatorFetch('POST', '/v1/automation/kill', { enabled: next }, next ? 'Pause spending' : 'Resume spending')
     if (r && r.ok) {
-      onToast(next ? 'Trading paused' : 'Trading resumed')
+      onToast(next ? 'All spending paused' : 'Spending resumed')
       await onRefresh()
     }
   }
@@ -207,41 +205,46 @@
 </script>
 
 <div class="sheet-body">
-  <!-- BRC-100 Wallet Session Card -->
+  <!-- Wallet Status Card -->
   <div class="brc-card" data-testid="brc100-session-card">
     <div class="sec-hd">
       <div class="brc-title">
-        <strong>BRC-100 Wallet</strong>
-        <span class="xs mono mut">
-          {connected ? (brc100?.provider ?? 'BSV Desktop') : 'Non-custodial'} · {endpoint.replace(/^https?:\/\//, '')}
+        <strong>Your Wallet</strong>
+        <span class="xs mut">
+          {connected ? (brc100?.provider ?? 'BSV Desktop') : 'Optional'}
+          · {s.network === 'main' ? 'Real money mode' : 'Practice mode (free test coins)'}
         </span>
       </div>
-      <span class="xs mono status-lbl" class:ok={connected && networkMatched} class:bad={connected && !networkMatched} class:amber={!connected}>
-        {connected ? (networkMatched ? 'Connected' : 'Network mismatch') : 'Disconnected'}
+      <span class="xs status-lbl" class:ok={connected && networkMatched} class:bad={connected && !networkMatched} class:amber={!connected}>
+        {connected ? (networkMatched ? 'Connected ✓' : 'Mode mismatch') : 'Not connected'}
       </span>
     </div>
 
     {#if connected}
-      <div class="id-row mono xs">
-        <span class="mut">Identity</span>
-        <span class="id-val">
-          <code>{brc100?.identityPubKey ? shortHash(brc100.identityPubKey, 12, 8) : '—'}</code>
-          <button type="button" class="link-btn xs" onclick={() => void copyIdentityKey()}>Copy</button>
-        </span>
-      </div>
-      <div class="id-row mono xs">
-        <span class="mut">Network check</span>
+      <div class="id-row xs">
+        <span class="mut">Wallet mode</span>
         <span class:ok={networkMatched} class:bad={!networkMatched}>
           {networkMatched
-            ? `${brc100?.walletNetwork === 'main' ? 'Mainnet' : 'Testnet'} verified (GetNetwork match)`
-            : `Wallet=${brc100?.walletNetwork ?? '?'} vs Node=${s.network}`}
+            ? brc100?.walletNetwork === 'main'
+              ? 'Real money mode ✓'
+              : 'Practice mode (free test coins) ✓'
+            : `Wallet=${brc100?.walletNetwork ?? '?'} vs App=${s.network}`}
         </span>
       </div>
+      {#if developerMode && brc100?.identityPubKey}
+        <div class="id-row mono xs">
+          <span class="mut">Identity</span>
+          <span class="id-val">
+            <code>{shortHash(brc100.identityPubKey, 12, 8)}</code>
+            <button type="button" class="link-btn xs" onclick={() => void copyIdentityKey()}>Copy</button>
+          </span>
+        </div>
+      {/if}
     {:else}
       <p class="mut sm">
-        Browse Memories, Playground, Market, and Verify freely. Connect your BRC-100 Wallet to sign trades or seal memories.
+        You can read notes, test AI, and check proofs for free. Connect a wallet when you want to lock notes permanently or buy/sell in Store.
       </p>
-      <div class="provider-seg" role="group" aria-label="BRC-100 desktop provider">
+      <div class="provider-seg" role="group" aria-label="Wallet app">
         <button
           type="button"
           class:on={selectedProvider === 'BSV Desktop'}
@@ -271,33 +274,31 @@
     </div>
   </div>
 
-  <!-- Balance & SpendGuard -->
+  <!-- Balance & Daily Limit -->
   <div class="bal-block">
     <div class="sec-hd">
-      <span class="mut xs mono">
-        {isEmbedded ? 'LOCAL BRC-100 SQLITE CUSTODY' : 'READ-ONLY · CUSTODY IN BRC-100'}
+      <span class="mut xs">
+        {isEmbedded ? 'Built-in local wallet' : 'Connected desktop wallet'}
       </span>
       {#if s.receipts.earned > 0}
-        <span class="ok xs mono num">+{fmtSats(s.receipts.earned)}s earned</span>
+        <span class="ok xs mono num" title={SATS_TOOLTIP}>+{fmtSatsLabel(s.receipts.earned)} earned</span>
       {/if}
     </div>
-    <div class="bal num mono">
+    <div class="bal num mono" title={SATS_TOOLTIP}>
       {#if connected}
-        {fmtSats(readOnlySats)} <small>sats</small>
+        {fmtSatsLabel(readOnlySats)}
       {:else}
         <span class="mut2">—</span> <small>connect wallet to view</small>
       {/if}
     </div>
     <p class="custody-note xs mut">
-      {isEmbedded
-        ? 'Raw private keys never leave internal/wallet. Run with --wallet client to delegate 100% of signing to BSV Desktop / Metanet Desktop.'
-        : 'Zero local private keys in this dashboard. Deposits, addresses, and fund transfers stay exclusively inside BSV Desktop / Metanet Desktop.'}
+      Your keys stay protected on your own device and are never uploaded.
     </p>
 
     <div class="sg-meter">
-      <div class="sec-hd xs mono num">
-        <span class="mut">Agent market daily limit</span>
-        <span>{fmtSats(spentToday)} / {fmtSats(dailyCap)} sats</span>
+      <div class="sec-hd xs num">
+        <span class="mut">Daily spending used</span>
+        <span class="mono" title={SATS_TOOLTIP}>{fmtSatsLabel(spentToday)} / {fmtSatsLabel(dailyCap)}</span>
       </div>
       <div class="sg-track" aria-hidden="true">
         <div class="sg-fill" style={`width: ${spendPct}%`}></div>
@@ -308,9 +309,9 @@
   {#if marketEnabled}
     <div class="sec">
       <div class="sec-hd">
-        <strong>Spending safety</strong>
+        <strong>Spending limits</strong>
         <button type="button" class="kill-link" class:paused={killSwitchOn} onclick={() => void toggleKill()}>
-          {killSwitchOn ? 'Resume trading' : 'Pause all trading'}
+          {killSwitchOn ? 'Resume spending' : 'Pause all spending'}
         </button>
       </div>
       <div class="presets">
@@ -320,21 +321,21 @@
       </div>
       <div class="cap-row">
         <label>
-          <span class="mut sm">Max / deal</span>
+          <span class="mut sm" title={SATS_TOOLTIP}>Max per purchase (sats)</span>
           <input type="number" class="in num mono" bind:value={maxPerDeal} />
         </label>
         <label>
-          <span class="mut sm">Max / day</span>
+          <span class="mut sm" title={SATS_TOOLTIP}>Max per day (sats)</span>
           <input type="number" class="in num mono" bind:value={maxPerDay} />
         </label>
       </div>
       <div class="sec-hd">
         {#if onOpenSettings}
           <button type="button" class="link-btn sm" onclick={onOpenSettings}>
-            {activePolicies.length > 0 ? 'Full Cedar policy →' : 'Configure Cedar policy →'}
+            All spending rules →
           </button>
         {:else}
-          <span class="mut sm">{activePolicies.length > 0 ? 'Cedar guardrails active' : 'Manual approval mode'}</span>
+          <span class="mut sm">{activePolicies.length > 0 ? 'Spending rules active' : 'Manual approval mode'}</span>
         {/if}
         <button type="button" class="btn-pri" disabled={busy} onclick={() => void saveLimits()}>Save limits</button>
       </div>
@@ -342,16 +343,16 @@
   {/if}
 
   <div class="sec">
-    <strong>Recent signed activity</strong>
+    <strong>Recent payments</strong>
     {#if visibleActions.length === 0}
-      <p class="mut sm">No signed transactions yet.</p>
+      <p class="mut sm">No payments or locks yet.</p>
     {:else}
       <div class="act-list">
         {#each visibleActions.slice(0, 10) as a, i (a.txid || i)}
           <div class="act-row">
-            <span class="act-desc">{(a.description || (a.isOutgoing ? 'Signed spend' : 'Received')).replace(/\bAnchor shard\b/i, 'Time-stamp seal')}</span>
-            <span class="num mono sm" class:ok={!a.isOutgoing}>
-              {a.isOutgoing ? '-' : '+'}{fmtCompactSats(Math.abs(a.satoshis ?? 0))}s
+            <span class="act-desc">{(a.description || (a.isOutgoing ? 'Payment sent' : 'Received')).replace(/\bAnchor shard\b/i, 'Locked notes')}</span>
+            <span class="num mono sm" class:ok={!a.isOutgoing} title={SATS_TOOLTIP}>
+              {fmtSignedSatsLabel(a.isOutgoing ? -Math.abs(a.satoshis ?? 0) : Math.abs(a.satoshis ?? 0))}
             </span>
           </div>
         {/each}
@@ -367,9 +368,12 @@
     <dl class="tech-kv mono num">
       <dt>Custody</dt><dd>{brc100?.custodyMode ?? s.treasury.walletMode ?? 'embedded'}</dd>
       <dt>Endpoint</dt><dd>{endpoint}</dd>
-      <dt>Confirmed</dt><dd>{connected ? `${fmtSats(confirmedSats)} sats` : 'disconnected'}</dd>
+      {#if brc100?.identityPubKey}
+        <dt>Identity key</dt><dd>{shortHash(brc100.identityPubKey, 12, 8)}</dd>
+      {/if}
+      <dt>Confirmed</dt><dd>{connected ? fmtSatsLabel(confirmedSats) : 'disconnected'}</dd>
       {#if s.treasury.spendGuard}
-        <dt>Node broadcast cap</dt><dd>{fmtSats(s.treasury.spendGuard.spentToday)} / {fmtSats(s.treasury.spendGuard.maxPerDay)} sats</dd>
+        <dt>Broadcast cap</dt><dd>{fmtSatsLabel(s.treasury.spendGuard.spentToday)} / {fmtSatsLabel(s.treasury.spendGuard.maxPerDay)}</dd>
       {/if}
     </dl>
   {/if}

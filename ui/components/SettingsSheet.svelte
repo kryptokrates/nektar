@@ -9,7 +9,8 @@
     State
   } from '../lib/types'
   import { generateCedarDsl, type CedarPolicyConfig } from '../lib/cedar'
-  import { operatorFetch, postJSON, switchNetworkProfile } from '../lib/api'
+  import { fmtSatsLabel, SATS_TOOLTIP } from '../lib/copy'
+  import { operatorFetch, operatorJSON, postJSON, switchNetworkProfile } from '../lib/api'
   import { agoUnix, fmtBytes, prettyMemoryName, shortHash, shortHost } from '../lib/format'
   import { accordionSlide } from '../lib/motion'
   import type { ResolvedTheme, ThemePreference } from '../lib/theme'
@@ -32,6 +33,8 @@
     marketEnabled: boolean
     complianceMode?: boolean
     onChangeComplianceMode?: (next: boolean) => void
+    developerMode?: boolean
+    onChangeDeveloperMode?: (next: boolean) => void
     themePref: ThemePreference
     resolvedTheme: ResolvedTheme
     onChangeTheme: (next: ThemePreference) => void
@@ -49,6 +52,8 @@
     marketEnabled,
     complianceMode = false,
     onChangeComplianceMode,
+    developerMode = false,
+    onChangeDeveloperMode,
     themePref,
     resolvedTheme,
     onChangeTheme,
@@ -84,6 +89,7 @@
   let requireAnchored = $state(false)
   let killSwitch = $state(false)
   let policyBusy = $state(false)
+  let anchorPolicyBusy = $state(false)
   let zkBusy = $state(false)
   let keyBusy = $state(false)
   let govBusy = $state(false)
@@ -127,7 +133,7 @@
         deterministicRetrieval: p.deterministicRetrieval,
         strictGroundedProxy: p.strictGroundedProxy
       },
-      `${p.label} preset loaded. Click Save guardrails to persist spend & scrubber caps.`
+      `${p.label} preset loaded. Click Save rules to persist your limits.`
     )
   }
 
@@ -138,6 +144,8 @@
   const keyLifecycle = $derived(s.keyLifecycle ?? null)
   const accessAudit = $derived(s.accessAudit ?? [])
   const isMain = $derived(s.network === 'main' || s.network === 'mainnet')
+  const anchorMode = $derived(s.anchorPolicy?.mode ?? 'auto')
+  const cadenceSec = $derived(s.anchorPolicy?.cadenceSec ?? 20)
   const zkEnabled = $derived(Boolean(zk?.enabled))
   const zkStrictChecked = $derived(isMain || Boolean(zk?.requireAuditedProductionZk))
 
@@ -312,21 +320,38 @@
     }
     policyBusy = true
     try {
-      const r = await operatorFetch('POST', '/v1/policies', body, 'Commit AWS Cedar policy')
+      const r = await operatorFetch('POST', '/v1/policies', body, 'Save spending & privacy rules')
       if (r && r.ok) {
         await postJSON('/v1/governance', {
           deterministicRetrieval,
           strictGroundedProxy,
           activeJurisdictions
         })
-        onToast('Agent guardrails saved & active')
+        onToast('Spending & privacy rules saved')
         await onRefresh()
       } else if (r) {
         const j = (await r.json().catch(() => ({}))) as { error?: string }
-        onToast(j.error ?? 'Could not save guardrails', true)
+        onToast(j.error ?? 'Could not save rules', true)
       }
     } finally {
       policyBusy = false
+    }
+  }
+
+  async function toggleAutoLock(auto: boolean) {
+    if (anchorPolicyBusy) return
+    anchorPolicyBusy = true
+    try {
+      const mode = auto ? 'auto' : 'manual'
+      const r = await operatorJSON<{ ok?: boolean; error?: string }>('POST', '/v1/anchor/policy', { mode }, 'Update locking schedule')
+      if (!r || !r.ok) {
+        if (r) onToast(r.data.error ?? 'Could not update auto-lock setting', true)
+        return
+      }
+      onToast(auto ? `Auto-lock every ${cadenceSec}s enabled` : 'Manual locking enabled')
+      await onRefresh()
+    } finally {
+      anchorPolicyBusy = false
     }
   }
 
@@ -349,13 +374,13 @@
         onToast(
           next
             ? isMain
-              ? 'Experimental ZK enabled (Mainnet audit gate remains enforced)'
-              : 'Experimental ZK enabled (Gear 1 PLONK & Gear 2 Groth16)'
-            : 'Experimental ZK disabled · using standard BSV Merkle SPV'
+              ? 'Experimental private proofs enabled (audit rules enforced)'
+              : 'Experimental private proofs enabled'
+            : 'Standard proof mode active'
         )
         await onRefresh()
       } else {
-        onToast('Could not update experimental ZK setting', true)
+        onToast('Could not update experimental proof setting', true)
       }
     } finally {
       zkBusy = false
@@ -531,6 +556,133 @@
 </script>
 
 <div class="sheet-body">
+  <!-- 1. Spending Limits & 2. Privacy & Safety (Single Save Form) -->
+  <form class="sec cedar-sec" onsubmit={saveCedarPolicy} data-testid="governance-policy-section">
+    <div class="cedar-group">
+      <div class="row-hd">
+        <div class="cedar-title">
+          <strong>Spending limits</strong>
+          <span class="xs mut">Keep AI pack &amp; tool purchases inside your budget</span>
+        </div>
+        {#if policyConflicts.length > 0}
+          <span class="xs bad">{policyConflicts.length} {policyConflicts.length === 1 ? 'alert' : 'alerts'}</span>
+        {/if}
+      </div>
+
+      <div class="cap-grid-2">
+        <label class="fld">
+          <span class="xs mut" title={SATS_TOOLTIP}>Max per purchase (sats)</span>
+          <input type="number" min="1" class="in num" bind:value={maxPerDeal} aria-label="Max per purchase (sats)" />
+        </label>
+        <label class="fld">
+          <span class="xs mut" title={SATS_TOOLTIP}>Max per day (sats)</span>
+          <input type="number" min="1" class="in num" bind:value={maxPerDay} aria-label="Max per day (sats)" />
+        </label>
+      </div>
+
+      <label class="chk" class:danger-chk={killSwitch}>
+        <input type="checkbox" bind:checked={killSwitch} />
+        <span class="sm">Pause all spending (emergency stop)</span>
+      </label>
+    </div>
+
+    <div class="cedar-group">
+      <div class="cedar-title">
+        <strong>Privacy &amp; safety</strong>
+        <span class="xs mut">Protect personal details and choose when notes become permanent</span>
+      </div>
+
+      <div class="row-hd">
+        <span class="xs mut">Remove personal info before sharing</span>
+        <div class="seg" role="group" aria-label="Remove personal info mode">
+          <button
+            type="button"
+            class:on={piiScrubMode === 'redact'}
+            onclick={() => (piiScrubMode = 'redact')}
+          >Auto-remove</button>
+          <button
+            type="button"
+            class:on={piiScrubMode === 'block'}
+            onclick={() => (piiScrubMode = 'block')}
+          >Block sharing</button>
+        </div>
+      </div>
+
+      <label class="chk">
+        <input type="checkbox" bind:checked={requireAnchored} />
+        <span class="sm">Only let AI use locked notes</span>
+      </label>
+
+      <label class="chk">
+        <input
+          type="checkbox"
+          checked={anchorMode === 'auto'}
+          disabled={anchorPolicyBusy}
+          onchange={(e) => void toggleAutoLock(e.currentTarget.checked)}
+        />
+        <span class="sm">Auto-lock new drafts every {cadenceSec} seconds</span>
+      </label>
+
+      {#if zkEnabled}
+        <label class="chk">
+          <input
+            type="checkbox"
+            checked={privateZkDefault}
+            disabled={govBusy}
+            data-testid="toggle-private-zk-default"
+            onchange={(e) => {
+              privateZkDefault = e.currentTarget.checked
+              void saveGovernancePatch(
+                { privateZkDefault },
+                privateZkDefault ? 'Permission levels hidden on proofs' : 'Standard proof visibility active'
+              )
+            }}
+          />
+          <span class="sm">Hide my permission level on proofs</span>
+        </label>
+      {/if}
+    </div>
+
+    <div class="row-hd cedar-foot">
+      <span class="xs" class:amber={policyDirty} class:mut={!policyDirty}>
+        {policyDirty ? 'Unsaved changes' : 'Active across all connected AI apps'}
+      </span>
+      <button type="submit" class="btn-pri" disabled={policyBusy}>
+        {policyBusy ? 'Saving…' : 'Save rules'}
+      </button>
+    </div>
+  </form>
+
+  <!-- 3. Wallet & Preferences -->
+  <div class="sec">
+    <div class="row-hd">
+      <div class="cedar-title">
+        <strong>Wallet &amp; mode</strong>
+        <span class="xs mut">
+          {isMain ? 'Real money mode' : 'Practice mode (free test coins)'}
+          · {brc100?.connected && brc100?.networkMatched ? fmtSatsLabel(brc100.readOnlySats ?? s.treasury.sats ?? 0) : 'Not connected'}
+          {#if !live} · Reconnecting{/if}
+        </span>
+      </div>
+      {#if onOpenWallet}
+        <button type="button" class="link-acc" onclick={onOpenWallet}>Open Wallet →</button>
+      {/if}
+    </div>
+
+    <div class="net-row">
+      {#if isMain}
+        <button type="button" class="btn-ghost" disabled={switchBusy} onclick={() => void switchNet('test')}>
+          Switch to Practice mode (free test coins)
+        </button>
+      {:else}
+        <button type="button" class="btn-pri" disabled={switchBusy} onclick={() => void switchNet('main')}>
+          Switch to Real money mode
+        </button>
+      {/if}
+    </div>
+    {#if switchMsg}<span class="amber sm">{switchMsg}</span>{/if}
+  </div>
+
   <div class="sec">
     <div class="row-hd">
       <div class="cedar-title">
@@ -560,296 +712,23 @@
         >Dark</button>
       </div>
     </div>
-  </div>
 
-  <!-- 1. Builder Guardrails (Primary Daily Controls) -->
-  <form class="sec cedar-sec" onsubmit={saveCedarPolicy} data-testid="governance-policy-section">
-    <div class="row-hd">
-      <div class="cedar-title">
-        <strong>Agent guardrails</strong>
-        <span class="xs mut">Secret scrubbing, spend limits, and retrieval posture for your connected agents</span>
-      </div>
-      {#if policyConflicts.length > 0}
-        <span class="xs mono bad">{policyConflicts.length} conflict{policyConflicts.length === 1 ? '' : 's'}</span>
-      {/if}
-    </div>
-
-    <div class="cedar-group" data-testid="builder-safety-presets">
-      <div class="row-hd">
-        <span class="grp-lbl">Safety preset</span>
-        <div class="seg" role="group" aria-label="Agent safety preset">
-          {#each BUILDER_PRESETS as preset (preset.id)}
-            <button
-              type="button"
-              class:on={activePreset === preset.id}
-              aria-pressed={activePreset === preset.id}
-              disabled={govBusy}
-              data-testid={`preset-btn-${preset.id}`}
-              onclick={() => applyPreset(preset.id)}
-            >
-              {preset.label}
-            </button>
-          {/each}
-        </div>
-      </div>
-      <p class="xs mut">{getBuilderPreset(activePreset).summary}</p>
-    </div>
-
-    <div class="cedar-group">
-      <span class="grp-lbl">Spending limits (sats)</span>
-      <div class="cap-grid">
-        <label class="fld">
-          <span class="xs mut">Max / pack or call</span>
-          <input type="number" min="1" class="in num" bind:value={maxPerDeal} aria-label="Max per deal (sats)" />
-        </label>
-        <label class="fld">
-          <span class="xs mut">Max / day</span>
-          <input type="number" min="1" class="in num" bind:value={maxPerDay} aria-label="Max per day (sats)" />
-        </label>
-        <label class="fld">
-          <span class="xs mut">Instant spend cap</span>
-          <input type="number" min="0" class="in num" bind:value={zeroConfMax} aria-label="Zero-conf max (sats)" />
-        </label>
-      </div>
-    </div>
-
-    <div class="cedar-group">
-      <div class="row-hd">
-        <span class="xs mut">Secrets &amp; PII scrubber (API keys, tokens, emails)</span>
-        <div class="seg" role="group" aria-label="Outbound PII scrubber mode">
-          <button
-            type="button"
-            class:on={piiScrubMode === 'redact'}
-            onclick={() => (piiScrubMode = 'redact')}
-          >Redact</button>
-          <button
-            type="button"
-            class:on={piiScrubMode === 'block'}
-            onclick={() => (piiScrubMode = 'block')}
-          >Block</button>
-        </div>
-      </div>
-      <label class="chk">
-        <input type="checkbox" bind:checked={requireAnchored} />
-        <span class="sm">Only use on-chain sealed packs and memories</span>
-      </label>
+    <div class="dev-toggle-box">
       <label class="chk">
         <input
           type="checkbox"
-          checked={deterministicRetrieval}
-          disabled={govBusy}
-          data-testid="toggle-deterministic-retrieval"
-          onchange={(e) => {
-            deterministicRetrieval = e.currentTarget.checked
-            void saveGovernancePatch(
-              { deterministicRetrieval },
-              deterministicRetrieval ? 'Pinned local search & embedder active' : 'Dynamic retrieval enabled'
-            )
-          }}
+          checked={developerMode}
+          data-testid="toggle-developer-mode"
+          onchange={(e) => onChangeDeveloperMode?.(e.currentTarget.checked)}
         />
-        <span class="sm">Pin search model (prevent silent recall drift)</span>
+        <span class="sm"><strong>Developer / Technical mode</strong></span>
       </label>
-      <label class="chk" class:danger-chk={killSwitch}>
-        <input type="checkbox" bind:checked={killSwitch} />
-        <span class="sm">Kill switch: pause all autonomous agent spending</span>
-      </label>
+      <span class="xs mut">Show Git branches, AI activity wire, CLI/JSON views, compliance rules, and raw hashes.</span>
     </div>
-
-    <div class="cedar-group">
-      <label class="fld">
-        <span class="grp-lbl">Topics your agents care about</span>
-        <input
-          type="text"
-          class="in"
-          bind:value={domainsText}
-          placeholder="go, typescript, devops, postgres"
-          aria-label="Preferred domains"
-        />
-      </label>
-      <div class="chk-row">
-        <label class="chk">
-          <input type="checkbox" bind:checked={roleBuyer} />
-          <span class="sm">Allow buying packs &amp; tools</span>
-        </label>
-        <label class="chk">
-          <input type="checkbox" bind:checked={roleSeller} />
-          <span class="sm">Allow sharing my packs</span>
-        </label>
-      </div>
-    </div>
-
-    <div class="row-hd cedar-foot">
-      <span class="xs" class:amber={policyDirty} class:mut={!policyDirty}>
-        {policyDirty ? 'Unsaved changes' : 'Active across all connected agents'}
-      </span>
-      <button type="submit" class="btn-pri" disabled={policyBusy}>
-        {policyBusy ? 'Saving…' : 'Save guardrails'}
-      </button>
-    </div>
-  </form>
-
-  <!-- 2. Recent Agent Activity (Plain-English Access Log) -->
-  <section class="sec" aria-label="Recent agent activity" data-testid="access-audit-section">
-    <div class="row-hd">
-      <div class="cedar-title">
-        <strong>Recent agent activity</strong>
-        <span class="xs mut">Every memory read and privacy lock check across your connected tools</span>
-      </div>
-      <span class="xs mono mut num">{accessAudit.length} events</span>
-    </div>
-
-    {#if accessAudit.length > 0}
-      <div class="hl-list audit-scroll" role="list" aria-label="Recent memory access events">
-        {#each accessAudit.slice(0, 12) as entry (entry.id)}
-          {@const reqTier = clearanceTierForLevel(entry.requiredClearance)}
-          <div class="hl-row audit-row" role="listitem" data-testid="access-audit-row">
-            <div class="audit-left">
-              <div class="hl-main">
-                <strong class="xs">{entry.actor}</strong>
-                <span class="mut2 xs">·</span>
-                <span class="mono xs ink2">
-                  {prettyMemoryName(entry.shard)}{entry.seq ? ` #${entry.seq}` : ''}
-                </span>
-              </div>
-              <div class="xs mut audit-sub">
-                <span>{reqTier.label} memory</span>
-                {#if entry.detail}
-                  <span aria-hidden="true">·</span>
-                  <span>{entry.detail}</span>
-                {/if}
-              </div>
-            </div>
-            <div class="audit-right">
-              <span
-                class="xs mono"
-                class:ok={entry.outcome === 'allowed'}
-                class:amber={entry.outcome === 'blocked_spv'}
-                class:bad={entry.outcome === 'blocked_clearance'}
-              >
-                {entry.outcome === 'allowed'
-                  ? 'Allowed'
-                  : entry.outcome === 'blocked_spv'
-                    ? 'Blocked · Unsealed'
-                    : `Blocked · ${reqTier.label} lock`}
-              </span>
-              <span class="mono xs mut num">{agoUnix(entry.at)}</span>
-            </div>
-          </div>
-        {/each}
-      </div>
-    {:else}
-      <p class="xs mut">No agent reads recorded yet. Connect Claude Code, Codex, OpenClaw, or Hermes to see live activity.</p>
-    {/if}
-  </section>
-
-  <!-- 3. Environment, Smart Search, Backups & Hubs -->
-  <div class="sec">
-    <div class="row-hd">
-      <div class="cedar-title">
-        <strong>Wallet &amp; network</strong>
-        <span class="xs mut">
-          {isMain ? 'Live network (:18420)' : 'Sandbox network (:18430)'} · {live ? 'Connected' : 'Reconnecting'}
-        </span>
-      </div>
-      {#if onOpenWallet}
-        <button type="button" class="link-acc" onclick={onOpenWallet}>Wallet &amp; limits →</button>
-      {/if}
-    </div>
-
-    <div class="net-row">
-      {#if isMain}
-        <button type="button" class="btn-ghost" disabled={switchBusy} onclick={() => void switchNet('test')}>
-          Switch to sandbox (:18430)
-        </button>
-      {:else}
-        <button type="button" class="btn-pri" disabled={switchBusy} onclick={() => void switchNet('main')}>
-          Switch to live (:18420)
-        </button>
-      {/if}
-      <span
-        class="xs mono"
-        class:ok={Boolean(brc100?.connected && brc100?.networkMatched)}
-        class:amber={!brc100?.connected}
-        class:bad={Boolean(brc100?.connected && !brc100?.networkMatched)}
-      >
-        {#if brc100?.connected && brc100?.networkMatched}
-          Wallet ready · {brc100.provider ?? 'BSV Desktop'}
-        {:else if brc100?.connected}
-          Network mismatch
-        {:else}
-          Read-only browse
-        {/if}
-      </span>
-    </div>
-    {#if switchMsg}<span class="amber sm">{switchMsg}</span>{/if}
   </div>
 
-  <div class="sec">
-    <strong>Local search</strong>
-    <p class="mut sm">
-      {#if embedActive}
-        Using {embedModel} ({embedPct}% indexed).
-      {:else}
-        Fast local full-text &amp; graph search active. Connect Ollama for semantic recall.
-      {/if}
-    </p>
-  </div>
-
-  <div class="sec">
-    <div class="row-hd">
-      <strong>Encrypted backups</strong>
-      {#if s.autonomy?.backup?.configured}
-        <button type="button" class="btn-ghost" disabled={backingUp} onclick={() => void runBackup()}>
-          {backingUp ? 'Backing up…' : 'Backup now'}
-        </button>
-      {/if}
-    </div>
-    <p class="mut sm">
-      {#if s.autonomy?.backup?.configured}
-        {s.autonomy.backup.totalBackups} snapshots{#if s.autonomy.backup.lastSizeBytes} · {fmtBytes(s.autonomy.backup.lastSizeBytes)}{/if}
-      {:else}
-        Set <code class="mono">NEKTAR_BACKUP_DIR</code> to enable automatic encrypted backups.
-      {/if}
-    </p>
-  </div>
-
-  {#if marketEnabled}
-    <div class="sec">
-      <div class="row-hd">
-        <strong>Discovery hubs ({hubs.filter((h) => h.connected).length})</strong>
-        {#if onOpenMetrics}
-          <button type="button" class="link-acc" onclick={onOpenMetrics}>Metrics →</button>
-        {/if}
-      </div>
-      <form
-        class="inline-row"
-        onsubmit={(e) => {
-          e.preventDefault()
-          void joinHub(addHubUrl)
-        }}
-      >
-        <input type="url" class="in" bind:value={addHubUrl} placeholder="https://overlay.example.com" />
-        <button type="submit" class="btn-ghost" disabled={!addHubUrl.trim() || Boolean(hubBusy)}>Add</button>
-      </form>
-      {#if hubs.length > 0}
-        <div class="hub-list">
-          {#each hubs as h (h.url)}
-            <div class="hub-row">
-              <span>{shortHost(h.url)}</span>
-              {#if h.connected}
-                <button type="button" class="link-mut" disabled={hubBusy === h.url} onclick={() => void leaveHub(h.url)}>Disconnect</button>
-              {:else}
-                <button type="button" class="link-acc" disabled={hubBusy === h.url || !h.reachable} onclick={() => void joinHub(h.url)}>Connect</button>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {/if}
-
-  <!-- 4. Progressive Disclosure: Advanced Compliance, Keys & Cryptography -->
-  <section class="sec" aria-label="Advanced compliance and cryptography">
+  <!-- 4. Progressive Disclosure: Advanced & Audit Log (Collapsed by Default) -->
+  <section class="sec" aria-label="Advanced and audit log">
     <button
       type="button"
       class="adv-toggle"
@@ -858,14 +737,151 @@
       onclick={() => (showAdvanced = !showAdvanced)}
     >
       <div class="cedar-title">
-        <strong>Advanced: Compliance, Keys &amp; Cryptography</strong>
-        <span class="xs mut">Optional compliance rules, signing keys &amp; experimental ZK</span>
+        <strong>Advanced &amp; Audit Log</strong>
+        <span class="xs mut">Activity history, store sources, backups, compliance &amp; keys</span>
       </div>
       <span class="xs mut adv-caret">{showAdvanced ? 'Hide ▾' : 'Show ▸'}</span>
     </button>
 
     {#if showAdvanced}
       <div class="adv-stack" transition:slide={accordionSlide(190)} data-testid="advanced-compliance-panel">
+        <!-- Activity Audit Log -->
+        <div class="cedar-group" data-testid="access-audit-section">
+          <div class="row-hd">
+            <span class="grp-lbl">Recent AI access log</span>
+            <span class="xs mono mut num">{accessAudit.length} events</span>
+          </div>
+          {#if accessAudit.length > 0}
+            <div class="hl-list audit-scroll" role="list" aria-label="Recent memory access events">
+              {#each accessAudit.slice(0, 12) as entry (entry.id)}
+                {@const reqTier = clearanceTierForLevel(entry.requiredClearance)}
+                <div class="hl-row audit-row" role="listitem" data-testid="access-audit-row">
+                  <div class="audit-left">
+                    <div class="hl-main">
+                      <strong class="xs">{entry.actor}</strong>
+                      <span class="mut2 xs">·</span>
+                      <span class="mono xs ink2">
+                        {prettyMemoryName(entry.shard)}{entry.seq ? ` #${entry.seq}` : ''}
+                      </span>
+                    </div>
+                    <div class="xs mut audit-sub">
+                      <span>{reqTier.label} note</span>
+                      {#if entry.detail}
+                        <span aria-hidden="true">·</span>
+                        <span>{entry.detail}</span>
+                      {/if}
+                    </div>
+                  </div>
+                  <div class="audit-right">
+                    <span
+                      class="xs mono"
+                      class:ok={entry.outcome === 'allowed'}
+                      class:amber={entry.outcome === 'blocked_spv'}
+                      class:bad={entry.outcome === 'blocked_clearance'}
+                    >
+                      {entry.outcome === 'allowed'
+                        ? 'Allowed'
+                        : entry.outcome === 'blocked_spv'
+                          ? 'Blocked · Draft'
+                          : `Blocked · ${reqTier.label}`}
+                    </span>
+                    <span class="mono xs mut num">{agoUnix(entry.at)}</span>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {:else}
+            <p class="xs mut">No AI reads recorded yet.</p>
+          {/if}
+        </div>
+
+        <!-- Builder Presets & Extra Budget Controls -->
+        <div class="cedar-group" data-testid="builder-safety-presets">
+          <div class="row-hd">
+            <span class="grp-lbl">Safety preset</span>
+            <div class="seg" role="group" aria-label="Agent safety preset">
+              {#each BUILDER_PRESETS as preset (preset.id)}
+                <button
+                  type="button"
+                  class:on={activePreset === preset.id}
+                  aria-pressed={activePreset === preset.id}
+                  disabled={govBusy}
+                  data-testid={`preset-btn-${preset.id}`}
+                  onclick={() => applyPreset(preset.id)}
+                >
+                  {preset.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+          <p class="xs mut">{getBuilderPreset(activePreset).summary}</p>
+          <label class="fld">
+            <span class="xs mut">Instant spend cap (sats)</span>
+            <input type="number" min="0" class="in num" bind:value={zeroConfMax} aria-label="Zero-conf max (sats)" />
+          </label>
+          <label class="fld">
+            <span class="xs mut">Preferred topics</span>
+            <input type="text" class="in" bind:value={domainsText} placeholder="go, typescript, devops" aria-label="Preferred domains" />
+          </label>
+          <div class="chk-row">
+            <label class="chk"><input type="checkbox" bind:checked={roleBuyer} /><span class="sm">Allow buying packs &amp; tools</span></label>
+            <label class="chk"><input type="checkbox" bind:checked={roleSeller} /><span class="sm">Allow selling my packs</span></label>
+          </div>
+        </div>
+
+        {#if marketEnabled}
+          <div class="cedar-group">
+            <div class="row-hd">
+              <span class="grp-lbl">Store sources ({hubs.filter((h) => h.connected).length})</span>
+              {#if onOpenMetrics}
+                <button type="button" class="link-acc" onclick={onOpenMetrics}>Node Metrics →</button>
+              {/if}
+            </div>
+            <form
+              class="inline-row"
+              onsubmit={(e) => {
+                e.preventDefault()
+                void joinHub(addHubUrl)
+              }}
+            >
+              <input type="url" class="in" bind:value={addHubUrl} placeholder="https://overlay.example.com" />
+              <button type="submit" class="btn-ghost" disabled={!addHubUrl.trim() || Boolean(hubBusy)}>Add</button>
+            </form>
+            {#if hubs.length > 0}
+              <div class="hub-list">
+                {#each hubs as h (h.url)}
+                  <div class="hub-row">
+                    <span>{shortHost(h.url)}</span>
+                    {#if h.connected}
+                      <button type="button" class="link-mut" disabled={hubBusy === h.url} onclick={() => void leaveHub(h.url)}>Disconnect</button>
+                    {:else}
+                      <button type="button" class="link-acc" disabled={hubBusy === h.url || !h.reachable} onclick={() => void joinHub(h.url)}>Connect</button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <div class="cedar-group">
+          <div class="row-hd">
+            <span class="grp-lbl">Backups &amp; local search</span>
+            {#if s.autonomy?.backup?.configured}
+              <button type="button" class="btn-ghost" disabled={backingUp} onclick={() => void runBackup()}>
+                {backingUp ? 'Backing up…' : 'Backup now'}
+              </button>
+            {/if}
+          </div>
+          <p class="mut xs">
+            {embedActive ? `Search index: ${embedModel} (${embedPct}% indexed)` : 'Fast local search active.'}
+            {' · '}
+            {s.autonomy?.backup?.configured
+              ? `${s.autonomy.backup.totalBackups} encrypted backups${s.autonomy.backup.lastSizeBytes ? ` (${fmtBytes(s.autonomy.backup.lastSizeBytes)})` : ''}`
+              : 'Set NEKTAR_BACKUP_DIR for automatic backups.'}
+          </p>
+        </div>
+
         <div class="cedar-group">
           <label class="chk">
             <input
@@ -874,7 +890,23 @@
               data-testid="toggle-compliance-mode"
               onchange={(e) => onChangeComplianceMode?.(e.currentTarget.checked)}
             />
-            <span class="sm">Show compliance &amp; jurisdiction badges across Market and Memories</span>
+            <span class="sm">Show compliance &amp; jurisdiction badges across Store and Notes</span>
+          </label>
+          <label class="chk">
+            <input
+              type="checkbox"
+              checked={deterministicRetrieval}
+              disabled={govBusy}
+              data-testid="toggle-deterministic-retrieval"
+              onchange={(e) => {
+                deterministicRetrieval = e.currentTarget.checked
+                void saveGovernancePatch(
+                  { deterministicRetrieval },
+                  deterministicRetrieval ? 'Pinned search model active' : 'Dynamic search enabled'
+                )
+              }}
+            />
+            <span class="sm">Pin search model (prevent silent recall drift)</span>
           </label>
           <label class="chk">
             <input
@@ -886,11 +918,11 @@
                 strictGroundedProxy = e.currentTarget.checked
                 void saveGovernancePatch(
                   { strictGroundedProxy },
-                  strictGroundedProxy ? 'Strict grounded L0 proxy enforced' : 'Standard L0 proxy mode enabled'
+                  strictGroundedProxy ? 'Strict grounded proxy enforced' : 'Standard proxy mode enabled'
                 )
               }}
             />
-            <span class="sm">Strict grounded L0 proxy (block unsealed or ungrounded claims)</span>
+            <span class="sm">Strict grounded L0 proxy (block drafts or ungrounded claims)</span>
           </label>
         </div>
 
@@ -1333,20 +1365,16 @@
     flex-direction: column;
     gap: 0.35rem;
   }
-  .cap-grid {
+  .cap-grid-2 {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.5rem;
-    align-items: end;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
   }
-  .cap-grid .fld {
-    height: 100%;
-    justify-content: space-between;
-  }
-  .cap-grid .in {
-    min-width: 0;
-    width: 100%;
-    padding: 0.36rem 0.5rem;
+  .dev-toggle-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-top: 0.35rem;
   }
   .zk-card {
     display: flex;

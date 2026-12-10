@@ -5,6 +5,7 @@
 
   interface Props {
     marketEnabled: boolean
+    developerMode?: boolean
     onDockChanged: () => void
     onOpenPlaygroundDocks?: () => void
     onToast: (msg: string, isErr?: boolean) => void
@@ -32,7 +33,7 @@
     }
   }
 
-  let { marketEnabled, onDockChanged, onOpenPlaygroundDocks, onToast }: Props = $props()
+  let { marketEnabled, developerMode = false, onDockChanged, onOpenPlaygroundDocks, onToast }: Props = $props()
 
   let info = $state<DetectResp | null>(null)
   let loading = $state(false)
@@ -92,17 +93,17 @@
       const j = (await r.json().catch(() => ({}))) as ProbeResp
       if (!r.ok || !j.ok) {
         probeOk = false
-        probeLabel = 'Probe failed'
-        onToast(j.stdio?.error ? `MCP probe failed: ${j.stdio.error}` : 'MCP probe failed', true)
+        probeLabel = 'Check failed'
+        onToast(j.stdio?.error ? `Connection check failed: ${j.stdio.error}` : 'Connection check failed', true)
         return
       }
       probeOk = true
       if (j.stdio && !j.stdio.skipped && (j.stdio.toolCount ?? 0) > 0) {
         const ms = j.stdio.handshakeMs ?? j.ttfcMs ?? 1
-        probeLabel = `MCP verified · ${j.stdio.toolCount} tools · ${ms}ms`
+        probeLabel = developerMode ? `Verified · ${j.stdio.toolCount} tools · ${ms}ms` : 'Connected apps working ✓'
       } else {
         const ms = j.ttfcMs ?? 1
-        probeLabel = `Healthy (${ms}ms)`
+        probeLabel = developerMode ? `Healthy (${ms}ms)` : 'All systems ready ✓'
       }
       onToast(probeLabel)
       await refresh()
@@ -176,18 +177,18 @@
   <div class="top-row">
     <p class="sub">
       {marketEnabled
-        ? 'Connected AI tools can save, recall, prove, and trade memories automatically.'
-        : 'Connected AI tools share your private, verifiable memory automatically.'}
+        ? 'Connected AI apps can read your notes, verify answers, and unlock packs automatically.'
+        : 'Connected AI apps automatically share your private, verifiable notes.'}
     </p>
     <div class="acts">
-      {#if onOpenPlaygroundDocks}
+      {#if developerMode && onOpenPlaygroundDocks}
         <button
           type="button"
           class="btn-ghost"
           data-testid="apps-verify-in-playground"
           onclick={() => onOpenPlaygroundDocks?.()}
         >
-          Verify in Playground →
+          Inspect connections →
         </button>
       {/if}
       <button
@@ -198,7 +199,7 @@
         disabled={busyId === 'probe'}
         onclick={() => void testProbe()}
       >
-        {busyId === 'probe' ? 'Probing MCP…' : probeLabel || 'Test MCP'}
+        {busyId === 'probe' ? 'Testing…' : probeLabel || 'Test connection'}
       </button>
       {#if detected.length > 0 && !info?.containerMode}
         <button
@@ -207,16 +208,16 @@
           disabled={busyId !== ''}
           onclick={() => void toggleClient('auto', false, { label: repairCount > 0 ? 'Repaired & connected AI apps' : 'Connected all AI apps' })}
         >
-          {repairCount > 0 ? `Repair & connect (${repairCount})` : 'Connect all'}
+          {repairCount > 0 ? `Fix & connect (${repairCount})` : 'Connect all'}
         </button>
       {/if}
     </div>
   </div>
 
   {#if loading && !info}
-    <p class="mut sm">Scanning installed AI apps…</p>
+    <p class="mut sm">Scanning your installed AI apps…</p>
   {:else if detected.length === 0}
-    <p class="mut sm">No AI apps auto-detected on this computer. Expand Manual setup below to connect any MCP or SDK client.</p>
+    <p class="mut sm">No AI apps found automatically. Open Manual &amp; developer setup below to connect any AI app.</p>
   {:else}
     <div class="rows">
       {#each detected as c (c.id)}
@@ -226,40 +227,40 @@
             <div class="rm-head">
               <strong>{c.label}</strong>
               {#if c.health === 'verified'}
-                <span class="pill pill-ok">Live</span>
+                <span class="pill pill-ok">Connected ✓</span>
               {:else if c.health === 'disabled'}
-                <span class="pill pill-warn">Disabled in Cursor</span>
+                <span class="pill pill-warn">Turned off</span>
               {:else if c.health === 'needs_repair'}
-                <span class="pill pill-warn">Needs repair</span>
+                <span class="pill pill-warn">Needs reconnect</span>
               {:else if c.health === 'skill_only'}
-                <span class="pill pill-mut">Skill only</span>
+                <span class="pill pill-mut">Setup needed</span>
               {:else if c.docked && c.requiresRestart}
                 <span class="pill pill-mut">Restart app</span>
               {:else if c.docked}
-                <span class="pill pill-mut">Configured</span>
+                <span class="pill pill-ok">Connected ✓</span>
               {/if}
-              {#if c.pluginManaged}
+              {#if developerMode && c.pluginManaged}
                 <span class="pill pill-mut">Plugin</span>
               {/if}
             </div>
             {#if c.health === 'verified'}
               <span class="mut sm">
-                Verified via MCP{c.lastSeenAt ? ` · ${formatSeenAgo(c.lastSeenAt)}` : ''}{c.lastTool ? ` · ${c.lastTool}` : ''}
+                Active{c.lastSeenAt ? ` · used ${formatSeenAgo(c.lastSeenAt)}` : ''}
               </span>
             {:else if warn && c.issues && c.issues.length > 0}
               <span class="warn-txt sm">{c.issues[0]}</span>
             {:else if c.health === 'skill_only'}
-              <span class="mut sm">{c.note ?? 'Skill installed in ~/.agents/skills · import MCP snippet in app'}</span>
+              <span class="mut sm">Open app settings to finish setup</span>
             {:else if c.docked && c.requiresRestart}
-              <span class="mut sm">Config written · restart {c.label} to load MCP tools</span>
+              <span class="mut sm">Saved — restart {c.label} to finish connecting</span>
             {:else if c.docked}
-              <span class="mut sm">Configured · ready on next CLI session</span>
+              <span class="mut sm">Ready to use inside {c.label}</span>
             {:else}
-              <span class="mut sm">{c.binaryFound ? 'Installed on PATH · ready to connect' : 'Ready to connect'}</span>
+              <span class="mut sm">Installed on your computer · ready to connect</span>
             {/if}
           </div>
           <div class="row-acts">
-            {#if c.docked}
+            {#if developerMode && c.docked}
               <button
                 type="button"
                 class="btn-ghost btn-sm"
@@ -270,19 +271,19 @@
                 Copy prompt
               </button>
             {/if}
-            {#if c.id === 'claude' && c.docked && c.oneClick && !c.pluginManaged}
+            {#if developerMode && c.id === 'claude' && c.docked && c.oneClick && !c.pluginManaged}
               <button
                 type="button"
                 class="btn-ghost btn-sm"
-                title={c.hooksEnabled ? 'Disable Claude Code lifecycle hooks (MCP-only mode)' : 'Enable Claude Code auto-recall & session-save hooks'}
+                title={c.hooksEnabled ? 'Disable Claude Code lifecycle hooks' : 'Enable Claude Code auto-recall & session-save hooks'}
                 disabled={busyId !== ''}
                 onclick={() =>
                   void toggleClient('claude', false, {
                     disableHooks: Boolean(c.hooksEnabled),
-                    label: c.hooksEnabled ? 'Claude Code: MCP-only mode' : 'Claude Code: hooks enabled',
+                    label: c.hooksEnabled ? 'Claude Code: tools only' : 'Claude Code: auto-recall on',
                   })}
               >
-                {c.hooksEnabled ? 'Hooks: On' : 'MCP only'}
+                {c.hooksEnabled ? 'Auto-recall: On' : 'Tools only'}
               </button>
             {/if}
             {#if c.oneClick}
@@ -291,9 +292,9 @@
                   type="button"
                   class="btn-pri"
                   disabled={busyId !== ''}
-                  onclick={() => void toggleClient(c.id, false, { label: `Repaired ${c.label}` })}
+                  onclick={() => void toggleClient(c.id, false, { label: `Reconnected ${c.label}` })}
                 >
-                  Repair
+                  Reconnect
                 </button>
                 <button
                   type="button"
@@ -314,7 +315,7 @@
                 </button>
               {/if}
             {:else if c.note}
-              <button type="button" class="btn-ghost" onclick={() => void copy(c.note!, 'CLI command')}>Copy CLI</button>
+              <button type="button" class="btn-ghost" onclick={() => void copy(c.note!, 'Setup command')}>Copy setup</button>
             {/if}
           </div>
         </div>
@@ -337,7 +338,7 @@
             {#if c.oneClick}
               <button type="button" class="btn-ghost" disabled={busyId !== ''} onclick={() => void toggleClient(c.id, false)}>Connect</button>
             {:else if c.note}
-              <button type="button" class="btn-ghost" onclick={() => void copy(c.note!, 'CLI command')}>Copy</button>
+              <button type="button" class="btn-ghost" onclick={() => void copy(c.note!, 'Setup command')}>Copy</button>
             {/if}
           </div>
         {/each}
@@ -346,7 +347,7 @@
   {/if}
 
   <button type="button" class="fold-btn" onclick={() => (showManual = !showManual)}>
-    {showManual ? 'Hide manual MCP & proxy config ▾' : 'Manual MCP & API proxy ▸'}
+    {showManual ? 'Hide manual & developer setup ▾' : 'Manual & developer setup ▸'}
   </button>
 
   {#if showManual}

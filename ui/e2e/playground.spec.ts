@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { enableDeveloperMode } from './helpers'
 
 const SEED_FACT =
   'Refund policy v4.2: enterprise accounts qualify for a 45-day full refund with ticket approval.'
@@ -13,7 +14,8 @@ test.describe('Nektar 4-Tab Interactive Playground', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
-    await page.getByRole('button', { name: 'Playground', exact: true }).click()
+    await enableDeveloperMode(page)
+    await page.locator('header nav').getByRole('button', { name: 'Test AI', exact: true }).click()
     await expect(page.getByTestId('playground-workbench')).toBeVisible()
 
     // Switch through all 4 flat tabs
@@ -63,13 +65,14 @@ test.describe('Nektar 4-Tab Interactive Playground', () => {
 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
-    await page.getByRole('button', { name: 'Playground', exact: true }).click()
+    await enableDeveloperMode(page)
+    await page.locator('header nav').getByRole('button', { name: 'Test AI', exact: true }).click()
     await expect(page.getByTestId('playground-workbench')).toBeVisible()
 
     // Ask grounded question via Test Chat input
     const input = page.locator('#pg-chat-question')
     await input.fill('What is the enterprise refund policy v4.2?')
-    await page.getByRole('button', { name: 'Test memory', exact: true }).click()
+    await page.getByRole('button', { name: 'Ask', exact: true }).click()
 
     // Assert SEP-1865 iframe mounts, handshakes (data-ready=true), and auto-resizes
     const iframe = page.getByTestId('mcp-app-frame').first()
@@ -101,7 +104,7 @@ test.describe('Nektar 4-Tab Interactive Playground', () => {
 
     // Ask an honest ungrounded question and verify refusal without receipt token
     await input.fill('What is our Mars orbital telemetry retention cadence?')
-    await page.getByRole('button', { name: 'Test memory', exact: true }).click()
+    await page.getByRole('button', { name: 'Ask', exact: true }).click()
 
     const secondTurn = page.getByTestId('playground-turn').nth(1)
     await expect(secondTurn).toBeVisible()
@@ -117,6 +120,7 @@ test.describe('Nektar 4-Tab Interactive Playground', () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
+    await enableDeveloperMode(page)
 
     // Verify AppsSheet -> "Verify in Playground ->" opens Active AI Docks directly
     await page.getByTestId('header-agents-btn').click()
@@ -166,7 +170,8 @@ test.describe('Nektar 4-Tab Interactive Playground', () => {
   test('Tools & Hooks: executes direct MCP JSON-RPC call and native Cursor hook dry-run', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
-    await page.getByRole('button', { name: 'Playground', exact: true }).click()
+    await enableDeveloperMode(page)
+    await page.locator('header nav').getByRole('button', { name: 'Test AI', exact: true }).click()
     await page.getByTestId('pg-tab-tools').click()
 
     // Direct MCP JSON-RPC Tool Tester: select "node" preset and call tool
@@ -192,9 +197,17 @@ test.describe('Nektar 4-Tab Interactive Playground', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
 
-    // Open Settings sheet and expand Advanced Compliance drawer
+    // Open Settings sheet and expand Advanced & Audit Log drawer
     await page.getByRole('button', { name: 'Settings' }).click()
-    await page.getByTestId('advanced-compliance-toggle').click()
+    await expect(page.locator('.sheet')).toBeVisible()
+    const advToggle = page.getByTestId('advanced-compliance-toggle')
+    await expect(advToggle).toBeVisible()
+    await expect(async () => {
+      if ((await advToggle.getAttribute('aria-expanded')) !== 'true') {
+        await advToggle.click()
+      }
+      await expect(advToggle).toHaveAttribute('aria-expanded', 'true')
+    }).toPass({ timeout: 5000 })
     const zkSection = page.getByTestId('zk-determinism-controls')
     await expect(zkSection).toBeVisible()
     await expect(zkSection).toContainText('Off (Standard SPV)')

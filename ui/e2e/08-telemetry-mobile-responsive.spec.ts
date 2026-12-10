@@ -51,7 +51,7 @@ test.describe('08 · Telemetry Metrics & Full Mobile 390x844 Responsive Sweep', 
 
     // Verify SPA Verify lens on mobile
     await page.goto('/')
-    await page.getByRole('button', { name: 'Verify', exact: true }).click()
+    await page.getByRole('button', { name: 'Check Proof', exact: true }).click()
     await assertNoHorizontalOverflow(page, 'mobile-verify-spa')
 
     // Connected agents sheet on mobile

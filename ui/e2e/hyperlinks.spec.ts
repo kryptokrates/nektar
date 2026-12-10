@@ -87,13 +87,13 @@ test.describe('Nektar Memory Hyperlinks — Thorough E2E & Adversarial Suite', (
     expect(overflow).toBeLessThanOrEqual(2)
     await page.setViewportSize({ width: 1440, height: 900 })
 
-    // Backlinks section should list support-guide#1
+    // Backlinks section should list support guide
     const backlinks = page.getByTestId('memory-backlinks')
     await expect(backlinks).toBeVisible()
-    await expect(backlinks).toContainText('support-guide#1')
+    await expect(backlinks).toContainText(/support guide/i)
 
     // 4. Click backlink -> navigates to /m/support-guide/1 with clickable [[refund-policy#1]] wiki chip
-    await backlinks.getByRole('button', { name: /support-guide#1/ }).click()
+    await backlinks.getByRole('button', { name: /support guide/i }).click()
     await expect(page).toHaveURL(/\/m\/support-guide\/1/)
     const wikiChip = page.getByTestId('wiki-memory-link')
     await expect(wikiChip).toBeVisible()
@@ -108,7 +108,9 @@ test.describe('Nektar Memory Hyperlinks — Thorough E2E & Adversarial Suite', (
     await page.goForward()
     await expect(page).toHaveURL(/\/m\/refund-policy\/1/)
 
-    // 5. Copy Link menu exposes all link formats
+    // 5. Copy Link menu exposes all link formats (reveal controls via History & versions in ⋯ menu)
+    await page.getByTestId('memory-more-menu-btn').click()
+    await page.getByRole('menuitem', { name: /History & versions/i }).click()
     await page.getByTestId('copy-memory-link-btn').click()
     const menu = page.getByTestId('copy-memory-link-menu')
     await expect(menu).toBeVisible()
@@ -195,9 +197,9 @@ test.describe('Nektar Memory Hyperlinks — Thorough E2E & Adversarial Suite', (
     await expect(page.getByTestId('playground-workbench')).toBeVisible()
     await expect(page.getByTestId('playground-scoped-memory')).toContainText('versioned doc')
 
-    // Ask inside scoped Playground and click the underlined phrase INSIDE the SEP-1865 iframe!
+    // Ask inside scoped Test AI and click the underlined phrase INSIDE the SEP-1865 iframe!
     await page.locator('#pg-chat-question').fill('What is the enterprise API rate limit?')
-    await page.getByRole('button', { name: 'Test memory', exact: true }).click()
+    await page.getByRole('button', { name: 'Ask', exact: true }).click()
     const iframe = page.getByTestId('mcp-app-frame').first()
     await expect(iframe).toHaveAttribute('data-ready', 'true')
     const guest = page.frameLocator('[data-testid="mcp-app-frame"]').first()

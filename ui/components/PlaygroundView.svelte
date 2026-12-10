@@ -27,6 +27,7 @@
     onClearScopedMemory?: () => void
     onTabChange?: (tab: PlaygroundTab) => void
     marketEnabled: boolean
+    developerMode?: boolean
     theme: ResolvedTheme
     onOpenMemory: (shard: string, seq?: number, opts?: { receipt?: string; cite?: number }) => void
     onInspectReceipt: (token: string) => void
@@ -47,6 +48,7 @@
     onClearScopedMemory,
     onTabChange,
     marketEnabled,
+    developerMode = false,
     theme,
     onOpenMemory,
     onInspectReceipt,
@@ -58,6 +60,7 @@
   }: Props = $props()
 
   let activeTab = $state<PlaygroundTab>('chat')
+  let devInspectorOpen = $state(false)
   let mcpToolCount = $state(5)
   let mcpAppResourceUri = $state('ui://nektar/grounded-answer')
   let mcpReady = $state(false)
@@ -73,6 +76,7 @@
 
   const dockSummary = $derived(summarizeDockVerification(dockedApps, reportsById))
   const wireEventCount = $derived((s.xray ?? []).length)
+  const showTabBar = $derived(developerMode || devInspectorOpen || activeTab !== 'chat')
 
   function measureActiveTab() {
     if (!tabsEl) return
@@ -218,70 +222,86 @@
 </script>
 
 <div class="pg-workbench" data-testid="playground-workbench">
-  <!-- Compact Flat 4-Tab Bar -->
+  <!-- Calm Top Strip (4 developer tabs hidden by default unless Developer Inspector / Developer Mode is ON) -->
   <div class="pg-top">
-    <div class="pg-tabs" role="tablist" aria-label="Playground views" bind:this={tabsEl}>
-      <span
-        class="tab-slider"
-        class:ready={indicator.ready}
-        aria-hidden="true"
-        style={`transform: translate3d(${indicator.x}px, ${indicator.y}px, 0); width: ${indicator.w}px; height: ${indicator.h}px;`}
-      ></span>
+    {#if showTabBar}
+      <div class="pg-tabs" role="tablist" aria-label="Test AI views" bind:this={tabsEl}>
+        <span
+          class="tab-slider"
+          class:ready={indicator.ready}
+          aria-hidden="true"
+          style={`transform: translate3d(${indicator.x}px, ${indicator.y}px, 0); width: ${indicator.w}px; height: ${indicator.h}px;`}
+        ></span>
 
+        <button
+          type="button"
+          role="tab"
+          data-testid="pg-tab-chat"
+          aria-selected={activeTab === 'chat'}
+          class:on={activeTab === 'chat'}
+          onclick={() => selectTab('chat')}
+        >
+          Test AI
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="pg-tab-docks"
+          aria-selected={activeTab === 'docks'}
+          class:on={activeTab === 'docks'}
+          onclick={() => selectTab('docks')}
+        >
+          Connected AI apps
+          {#if dockSummary.needsAttention > 0}
+            <span class="tab-badge warn">{dockSummary.needsAttention}</span>
+          {:else if dockSummary.live > 0}
+            <span class="tab-badge ok">{dockSummary.live} live</span>
+          {:else if dockSummary.configured > 0}
+            <span class="tab-badge mut">{dockSummary.configured}</span>
+          {/if}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="pg-tab-wire"
+          aria-selected={activeTab === 'wire'}
+          class:on={activeTab === 'wire'}
+          onclick={() => selectTab('wire')}
+        >
+          Activity log
+          {#if wireEventCount > 0}
+            <span class="tab-badge mut">{wireEventCount}</span>
+          {/if}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="pg-tab-tools"
+          aria-selected={activeTab === 'tools'}
+          class:on={activeTab === 'tools'}
+          onclick={() => selectTab('tools')}
+        >
+          Developer tools
+        </button>
+      </div>
+    {:else}
+      <p class="pg-sub mut sm">Ask your notes a question — every answer proves which note it came from.</p>
+    {/if}
+
+    {#if !developerMode && activeTab === 'chat'}
       <button
         type="button"
-        role="tab"
-        data-testid="pg-tab-chat"
-        aria-selected={activeTab === 'chat'}
-        class:on={activeTab === 'chat'}
-        onclick={() => selectTab('chat')}
+        class="dev-insp-btn"
+        aria-expanded={devInspectorOpen}
+        data-testid="pg-dev-inspector-toggle"
+        onclick={() => (devInspectorOpen = !devInspectorOpen)}
       >
-        Test Chat
+        {devInspectorOpen ? 'Hide developer inspector ▾' : 'Developer inspector ▸'}
       </button>
-
-      <button
-        type="button"
-        role="tab"
-        data-testid="pg-tab-docks"
-        aria-selected={activeTab === 'docks'}
-        class:on={activeTab === 'docks'}
-        onclick={() => selectTab('docks')}
-      >
-        Active AI Docks
-        {#if dockSummary.needsAttention > 0}
-          <span class="tab-badge warn">{dockSummary.needsAttention}</span>
-        {:else if dockSummary.live > 0}
-          <span class="tab-badge ok">{dockSummary.live} live</span>
-        {:else if dockSummary.configured > 0}
-          <span class="tab-badge mut">{dockSummary.configured}</span>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        role="tab"
-        data-testid="pg-tab-wire"
-        aria-selected={activeTab === 'wire'}
-        class:on={activeTab === 'wire'}
-        onclick={() => selectTab('wire')}
-      >
-        Live Wire
-        {#if wireEventCount > 0}
-          <span class="tab-badge mut">{wireEventCount}</span>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        role="tab"
-        data-testid="pg-tab-tools"
-        aria-selected={activeTab === 'tools'}
-        class:on={activeTab === 'tools'}
-        onclick={() => selectTab('tools')}
-      >
-        Tools &amp; Hooks
-      </button>
-    </div>
+    {/if}
   </div>
 
   <!-- Active Tab Surface -->
@@ -294,6 +314,7 @@
           {scopedMemory}
           {onClearScopedMemory}
           {marketEnabled}
+          {developerMode}
           {theme}
           {mcpReady}
           {mcpToolCount}
@@ -351,6 +372,21 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 0.65rem;
+  }
+  .pg-sub {
+    margin: 0;
+  }
+  .dev-insp-btn {
+    margin-left: auto;
+    background: none;
+    border: 0;
+    padding: 0.2rem 0.35rem;
+    font-size: 12px;
+    color: var(--mut);
+    cursor: pointer;
+  }
+  .dev-insp-btn:hover {
+    color: var(--ink);
   }
   .pg-tabs {
     position: relative;

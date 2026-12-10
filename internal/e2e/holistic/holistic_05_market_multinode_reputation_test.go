@@ -146,15 +146,12 @@ func TestHolistic05_KnowledgeMarketMultiNodeBlindTradeAndReputation(t *testing.T
 	st, raw = buyer.doJSON(t, ctx, http.MethodGet, "/state", nil, &buyerState, buyer.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// Exercise pre-buy direct-quote, market query, credit tab & feed ticket guard endpoints!
+	// Exercise pre-buy direct-quote, market query & feed ticket guard endpoints!
 	st, _ = seller.doJSON(t, ctx, http.MethodPost, "/v1/market/direct-quote", map[string]any{}, nil, nil)
 	require.Equal(t, http.StatusBadRequest, st)
 
 	st, _ = seller.doJSON(t, ctx, http.MethodPost, "/v1/market/query", map[string]any{"shard": "bsv-ops", "query": "Teranode"}, nil, nil)
 	require.True(t, st == http.StatusOK || st == http.StatusPaymentRequired || st == http.StatusBadRequest, "unexpected /v1/market/query status %d", st)
-
-	st, _ = seller.doJSON(t, ctx, http.MethodPost, "/v1/credits/open", map[string]any{}, nil, nil)
-	require.Equal(t, http.StatusBadRequest, st)
 
 	st, _ = seller.doJSON(t, ctx, http.MethodPost, "/v1/market/subscriptions", map[string]any{"shard": "bsv-ops", "buyerPub": buyer.port.IdentityPubHex()}, nil, nil)
 	require.True(t, st == http.StatusOK || st == http.StatusPaymentRequired || st == http.StatusBadRequest || st == http.StatusNotFound, "unexpected /v1/market/subscriptions status %d", st)

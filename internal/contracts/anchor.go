@@ -142,6 +142,7 @@ func ListArtifacts() []string {
 	return []string{
 		"NektarAnchor",
 		"NektarAutomaton",
+		"NektarRelayBounty",
 		"DisclosureSale",
 		"NektarAgentVault",
 		"NektarCheckpointBond",

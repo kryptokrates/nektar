@@ -191,7 +191,7 @@ Available over Streamable HTTP (`POST /mcp`) and stdio (`nektar mcp`), plus REST
 - `GET|PUT|POST /v1/memories/{repo}[/tree|/diff|/file|/revert|/capsule]`, `POST /v1/capsules/{inspect,import}`
 - `GET /state`, `GET /events` (zero-poll SSE), `GET /v1/telemetry` (Dashboard Metrics/Alerts/Hubs), `GET /v1/metrics` (Prometheus)
 - `GET /v1/wallet[/actions|/qr|/desktop]`, `POST /v1/wallet/{sync,fund-desktop,send,sweep,import,spendguard}`, `POST /v1/auth/brc100`
-- `GET /v1/market/offers/{id}/trust`, `POST /v1/market/{probe-query,direct-quote}`, `POST /v1/market/deals/{dealId}/rate`, `POST /v1/credits/open`
+- `GET /v1/market/offers/{id}/trust`, `POST /v1/market/{probe-query,direct-quote}`, `POST /v1/market/deals/{dealId}/rate`
 - `POST /v1/proxy/openai/v1/...`, `POST /v1/proxy/anthropic/...` *(raw API-key SDKs only)*
 
 ---

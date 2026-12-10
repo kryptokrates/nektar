@@ -541,7 +541,7 @@
           ['GET /v1/embeddings/status, POST /v1/embeddings/{config|pull|reindex}', 'Configure private local semantic recall (Ollama / LM Studio / llama.cpp)'],
           ['GET /state, GET /events, GET /v1/telemetry, GET /v1/metrics', 'Dashboard state snapshot, zero-poll SSE stream, Hub/Alert/Prometheus telemetry snapshot, and Prometheus scrape endpoint'],
           ['GET /v1/wallet[/actions|/qr|/desktop], POST /v1/wallet/{sync|fund-desktop|send|sweep}, POST /v1/auth/brc100', 'Embedded BRC-100 wallet status, deposit QR, BSV Desktop (:3321) bridge & session unlock, and SpendGuard caps'],
-          ['GET /v1/market/offers/{id}/trust, POST /v1/market/{probe-query|direct-quote}, POST /v1/market/deals/{dealId}/rate, POST /v1/credits/open', 'Encrypted offer Trust Inspector (NMU-1, 6D EigenTrust, SPV-verified bond), SSRF-safe HTTP 402 micro-probes, idempotent deal rating, 1-RTT direct quotes, and Prepaid Credit Tabs'],
+          ['GET /v1/market/offers/{id}/trust, POST /v1/market/{probe-query|direct-quote}, POST /v1/market/deals/{dealId}/rate', 'Encrypted offer Trust Inspector (NMU-1, 6D EigenTrust, SPV-verified bond), SSRF-safe HTTP 402 micro-probes, idempotent deal rating, and 1-RTT direct quotes'],
           ['POST /v1/proxy/{openai/v1|anthropic}/...', 'Zero-code L0 grounded SSE OpenAI/Anthropic proxy (for raw API-key SDKs & headless agents only — not OAuth CLIs)']
         ];
 

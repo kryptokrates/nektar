@@ -222,7 +222,7 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	// Purge retired custodial credit-tab tables on upgraded SQLite DBs (zero-credit settlement only).
-	_, _ = db.ExecContext(context.Background(), `DROP TABLE IF EXISTS credit_tab_spends; DROP TABLE IF EXISTS credit_tabs;`)
+	_, _ = db.ExecContext(context.Background(), `DROP TABLE IF EXISTS credit_tab_deductions; DROP TABLE IF EXISTS credit_tab_spends; DROP TABLE IF EXISTS credit_tabs;`)
 	if err := d.ensureSellListingPreviewColumn(); err != nil {
 		_ = db.Close()
 		return nil, err

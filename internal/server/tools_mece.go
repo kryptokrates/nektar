@@ -83,24 +83,25 @@ type MCPClaim struct {
 }
 
 type MCPGroundedAnswerInput struct {
-	Claims               []MCPClaim `json:"claims,omitempty" jsonschema:"Claims grounded to fragments"`
-	Question             string     `json:"question,omitempty" jsonschema:"Question to recall and ground"`
-	Scope                string     `json:"scope,omitempty" jsonschema:"all|mine|bought"`
-	Memory               string     `json:"memory,omitempty" jsonschema:"Memory filter"`
-	Mode                 string     `json:"mode,omitempty" jsonschema:"remove (default)|flag"`
-	AutoAnchor           bool       `json:"autoAnchor,omitempty" jsonschema:"Anchor receipt on BSV"`
-	AllowUnanchoredDraft bool       `json:"allowUnanchoredDraft,omitempty" jsonschema:"Allow unanchored drafts"`
-	RequireSettledSPV    bool       `json:"requireSettledSPV,omitempty" jsonschema:"Require mined SPV proofs"`
-	PrivateMode          bool       `json:"privateMode,omitempty" jsonschema:"[Experimental] Gear 1 PLONK ZK (--enable-zk)"`
-	IncludeBundle        bool       `json:"includeBundle,omitempty" jsonschema:"Include .receipt.json bundle"`
-	PersistDerived       bool       `json:"persistDerived,omitempty" jsonschema:"Save answer as derived note"`
-	DerivedMemory        string     `json:"derivedMemory,omitempty" jsonschema:"Target Memory for derived note"`
-	CallerClearance      *int       `json:"callerClearance,omitempty" jsonschema:"Max clearance level"`
-	AllowUnanchored      *bool      `json:"allowUnanchored,omitempty" jsonschema:"Allow unsealed drafts"`
-	ProofMode            string     `json:"proofMode,omitempty" jsonschema:"exact (default)|derivation|zk_private"`
-	PinnedSnapshot       *bool      `json:"pinnedSnapshot,omitempty" jsonschema:"Pin to current snapshot"`
-	Style                string     `json:"style,omitempty" jsonschema:"natural (default)|exact"`
-	Format               string     `json:"format,omitempty" jsonschema:"auto|exact|bullets|table|json"`
+	Claims               []MCPClaim              `json:"claims,omitempty" jsonschema:"Claims"`
+	Question             string                  `json:"question,omitempty" jsonschema:"Question"`
+	Scope                string                  `json:"scope,omitempty" jsonschema:"all|mine|bought"`
+	Memory               string                  `json:"memory,omitempty" jsonschema:"Memory"`
+	Mode                 string                  `json:"mode,omitempty" jsonschema:"remove|flag"`
+	AutoAnchor           bool                    `json:"autoAnchor,omitempty" jsonschema:"Anchor"`
+	AllowUnanchoredDraft bool                    `json:"allowUnanchoredDraft,omitempty" jsonschema:"Allow drafts"`
+	RequireSettledSPV    bool                    `json:"requireSettledSPV,omitempty" jsonschema:"Mined SPV only"`
+	PrivateMode          bool                    `json:"privateMode,omitempty" jsonschema:"ZK private"`
+	IncludeBundle        bool                    `json:"includeBundle,omitempty" jsonschema:"Include bundle"`
+	PersistDerived       bool                    `json:"persistDerived,omitempty" jsonschema:"Save derived"`
+	DerivedMemory        string                  `json:"derivedMemory,omitempty" jsonschema:"Derived memory"`
+	CallerClearance      *int                    `json:"callerClearance,omitempty" jsonschema:"Max clearance"`
+	AllowUnanchored      *bool                   `json:"allowUnanchored,omitempty" jsonschema:"Allow drafts"`
+	ProofMode            string                  `json:"proofMode,omitempty" jsonschema:"exact|derivation|zk_private"`
+	PinnedSnapshot       *bool                   `json:"pinnedSnapshot,omitempty" jsonschema:"Pin snapshot"`
+	Style                string                  `json:"style,omitempty" jsonschema:"natural|exact"`
+	Format               string                  `json:"format,omitempty" jsonschema:"auto|exact|bullets|table|json"`
+	History              []PlaygroundHistoryTurn `json:"history,omitempty" jsonschema:"Prior turns"`
 }
 
 type MCPVerifyInput struct {
@@ -327,6 +328,7 @@ func (tb *Toolbox) ExecGroundedAnswerMECE(ctx context.Context, in MCPGroundedAns
 			allowUnanchored: in.AllowUnanchored,
 			style:           in.Style,
 			format:          in.Format,
+			history:         sanitizePlaygroundHistory(in.History),
 		})
 		if err != nil || playRes == nil {
 			return playRes, err

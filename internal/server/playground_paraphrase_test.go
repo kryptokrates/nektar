@@ -490,3 +490,70 @@ func TestPlaygroundRejectsCategorySubstitutionPhoneVsCar(t *testing.T) {
 		t.Fatalf("expected exact-quote fallback when NLI rejects paraphrase of matching note, got grounded=%v ans=%q", fallbackRes.Grounded, fallbackRes.Answer)
 	}
 }
+
+func TestPlaygroundMultiTurnWhoElseFollowUp(t *testing.T) {
+	t.Setenv("NEKTAR_NO_AUTO_LLM", "1")
+	t.Setenv("NEKTAR_LLM_URL", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+
+	tb := newMECETestToolbox(t, "memory")
+	ctx := context.Background()
+	if _, err := tb.mem.Remember(ctx, memory.RememberInput{Shard: "crypto", Text: "craig lives in thailand"}); err != nil {
+		t.Fatalf("Remember craig: %v", err)
+	}
+	if _, err := tb.mem.Remember(ctx, memory.RememberInput{Shard: "default", Text: "iniesta lives in japan"}); err != nil {
+		t.Fatalf("Remember iniesta: %v", err)
+	}
+	if _, err := tb.mem.AnchorShard(ctx, "crypto"); err != nil {
+		t.Fatalf("Anchor crypto: %v", err)
+	}
+	if _, err := tb.mem.AnchorShard(ctx, "default"); err != nil {
+		t.Fatalf("Anchor default: %v", err)
+	}
+
+	// Turn 1: "who lives in thailand?" -> Craig only (NOT Iniesta!).
+	turn1, err := tb.RunPlaygroundLocalWithGates(ctx, "who lives in thailand?", "all", "", playgroundGateOpts{style: "natural"})
+	if err != nil {
+		t.Fatalf("turn1: %v", err)
+	}
+	if !turn1.Grounded || !strings.Contains(strings.ToLower(turn1.Answer), "craig") || strings.Contains(strings.ToLower(turn1.Answer), "iniesta") {
+		t.Fatalf("expected Turn 1 to answer Craig only, got grounded=%v ans=%q", turn1.Grounded, turn1.Answer)
+	}
+
+	// Turn 2: "who else lives in thailand?" with Turn 1 history -> MUST refuse honestly (no Craig repeat, no Iniesta leak!).
+	hist := []PlaygroundHistoryTurn{{
+		Question:  "who lives in thailand?",
+		Answer:    turn1.Answer,
+		CitedRefs: []string{"crypto#1"},
+	}}
+	turn2, err := tb.RunPlaygroundLocalWithGates(ctx, "who else lives in thailand?", "all", "", playgroundGateOpts{
+		style:   "natural",
+		history: hist,
+	})
+	if err != nil {
+		t.Fatalf("turn2: %v", err)
+	}
+	if turn2.Grounded || turn2.ReceiptToken != "" {
+		t.Fatalf("expected honest ungrounded refusal when no one else lives in Thailand, got grounded=%v ans=%q", turn2.Grounded, turn2.Answer)
+	}
+
+	// Turn 3: After saving another Thailand resident ("alice lives in thailand"), "who else lives in thailand?" MUST return ONLY Alice!
+	if _, err := tb.mem.Remember(ctx, memory.RememberInput{Shard: "crypto", Text: "alice lives in thailand"}); err != nil {
+		t.Fatalf("Remember alice: %v", err)
+	}
+	if _, err := tb.mem.AnchorShard(ctx, "crypto"); err != nil {
+		t.Fatalf("Anchor crypto#2: %v", err)
+	}
+	turn3, err := tb.RunPlaygroundLocalWithGates(ctx, "who else lives in thailand?", "all", "", playgroundGateOpts{
+		style:   "natural",
+		history: hist,
+	})
+	if err != nil {
+		t.Fatalf("turn3: %v", err)
+	}
+	if !turn3.Grounded || !strings.Contains(strings.ToLower(turn3.Answer), "alice") || strings.Contains(strings.ToLower(turn3.Answer), "craig") || strings.Contains(strings.ToLower(turn3.Answer), "iniesta") {
+		t.Fatalf("expected Turn 3 to answer ONLY Alice (excluding prior Craig and off-topic Iniesta), got grounded=%v ans=%q", turn3.Grounded, turn3.Answer)
+	}
+}

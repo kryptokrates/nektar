@@ -71,6 +71,7 @@ const assertionPlannerSystemPrompt = `You are Nektar's Presentation Planner. You
 Rules:
 - Select ONLY assertion IDs (e.g. "E1", "E2") that directly answer the user's question and satisfy its exact subject, predicate, role direction, and object type.
 - If multiple assertions conflict on the same subject and predicate, include ALL conflicting assertion IDs and set connective "In contrast," on the contrasting assertion.
+- If Prior Conversation is provided and the question asks an exclusion follow-up (e.g. "who else", "anything else"), omit assertion IDs already answered in Prior Conversation; if no other assertions answer the question, respond ONLY with {"grounded":false,"items":[]}.
 - Allowed connectives (ONLY for items after the first): "", "Additionally,", "Furthermore,", "However,", "In contrast,", "Meanwhile,". Never put any other words in connective.
 - Allowed templates: "declarative", "possessive", "direct_answer".
 - If none of the assertions answer the question, respond ONLY with {"grounded":false,"items":[]}.
@@ -500,6 +501,7 @@ func (tb *Toolbox) invokeAssertionPlannerLLM(
 	backend *playgroundChatBackend,
 	question string,
 	matched []candidateAssertionEntry,
+	history []PlaygroundHistoryTurn,
 ) (string, int64, error) {
 	t0 := time.Now()
 	var buf strings.Builder
@@ -523,7 +525,8 @@ func (tb *Toolbox) invokeAssertionPlannerLLM(
 		}
 		buf.WriteString("\n")
 	}
-	userPrompt := fmt.Sprintf("Question: %s\n\nCommitted Canonical Assertions:\n%s", question, buf.String())
+	userPrompt := fmt.Sprintf("%sQuestion: %s\n\nCommitted Canonical Assertions:\n%s",
+		formatPlaygroundHistoryPrompt(history), question, buf.String())
 
 	timeout := 30 * time.Second
 	if backend.IsLocal {
@@ -602,7 +605,7 @@ func (tb *Toolbox) runAssertionCompilerPipeline(
 		return nil, out, true
 	}
 
-	raw, llmMs, err := tb.invokeAssertionPlannerLLM(ctx, in.gates.httpClient, in.chatBackend, in.question, matched)
+	raw, llmMs, err := tb.invokeAssertionPlannerLLM(ctx, in.gates.httpClient, in.chatBackend, in.question, matched, in.gates.history)
 	if err != nil {
 		// Step 5 Fail-Safe: planner error/timeout reverts deterministically to canonical assertion rendering.
 		proven, pres, _ := CompilePresentationPlan(nil, matched)

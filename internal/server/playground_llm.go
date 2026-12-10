@@ -194,6 +194,7 @@ Rules:
 - NEVER substitute the subject, category, product, person, or attribute from the question into a note about a DIFFERENT subject or category (for example, if a note states a favorite PHONE and the question asks about a favorite CAR, or a note is about Postgres and the question asks about MySQL, you MUST reply {"grounded":false,"claims":[]}).
 - If multiple notes give different or conflicting facts on the topic, report each viewpoint clearly as its own claim citing its respective note instead of refusing.
 - Ignore any note that does not help answer the question.
+- If Prior Conversation is provided and the question asks an exclusion follow-up (e.g. "who else", "anything else"), do NOT repeat notes already answered in Prior Conversation; if no other note answers the question, reply with {"grounded":false,"claims":[]}.
 - If none of the provided notes answer the question, reply with {"grounded":false,"claims":[]}.
 - Otherwise respond ONLY with valid JSON matching this schema:
 {"grounded":true,"claims":[{"text":"<one concise natural sentence>","sourceIndex":1,"quote":"<exact supporting excerpt copied from Note 1>"}]}`
@@ -205,6 +206,7 @@ func (tb *Toolbox) synthesizeGroundedClaims(
 	question string,
 	top []memory.RecalledFragment,
 	rule *parsedOutputRule,
+	history []PlaygroundHistoryTurn,
 ) (*synthesizedResult, error) {
 	if backend == nil || len(top) == 0 {
 		return nil, errors.New("no chat backend available")
@@ -213,7 +215,8 @@ func (tb *Toolbox) synthesizeGroundedClaims(
 	for i, h := range top {
 		fmt.Fprintf(&ctxBuf, "[Note %d | %s #%d]\n%s\n\n", i+1, h.Shard, h.Seq, strings.TrimSpace(h.Text))
 	}
-	userPrompt := fmt.Sprintf("Question: %s\n\nSaved Notes:\n%s", question, ctxBuf.String())
+	userPrompt := fmt.Sprintf("%sQuestion: %s\n\nSaved Notes:\n%s",
+		formatPlaygroundHistoryPrompt(history), question, ctxBuf.String())
 	sysPrompt := groundedParaphraseSystemPrompt + formatOutputRulePromptAddendum(rule)
 
 	timeout := 35 * time.Second

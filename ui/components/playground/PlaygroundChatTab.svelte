@@ -177,6 +177,13 @@
     const runPinnedSnapshot = pinnedSnapshot
     const runStyle = outputChoice === 'natural' ? 'natural' : 'exact'
     const runFormat = outputChoice === 'natural' ? 'auto' : outputChoice
+    const recentHistory = turns.slice(-4).map((t) => ({
+      question: t.question,
+      answer: t.provenAnswer || t.answer || '',
+      citedRefs: (t.sources ?? [])
+        .filter((src) => src.role !== 'output_rule' && Boolean(src.shard) && Boolean(src.seq))
+        .map((src) => `${src.shard}#${src.seq}`)
+    }))
 
     try {
       if (mode === 'local') {
@@ -190,6 +197,7 @@
           allowUnanchored: runAllowUnanchored,
           proofMode: runProofMode,
           pinnedSnapshot: runPinnedSnapshot,
+          ...(recentHistory.length > 0 ? { history: recentHistory } : {}),
           ...(runProofMode === 'zk_private' ? { privateMode: true } : {})
         }
         if (scopedMemory) rpcArgs.memory = scopedMemory
@@ -336,7 +344,8 @@
         callerClearance: runClearance,
         allowUnanchored: runAllowUnanchored,
         proofMode: runProofMode,
-        pinnedSnapshot: runPinnedSnapshot
+        pinnedSnapshot: runPinnedSnapshot,
+        ...(recentHistory.length > 0 ? { history: recentHistory } : {})
       })
 
       if (!r.ok || r.data.error) {

@@ -106,12 +106,20 @@ type PlaygroundResult struct {
 	ToolTrace           []PlaygroundToolTrace        `json:"toolTrace"`
 }
 
+// PlaygroundHistoryTurn carries one compact prior Q&A turn for multi-turn follow-up resolution.
+type PlaygroundHistoryTurn struct {
+	Question  string   `json:"question"`
+	Answer    string   `json:"answer,omitempty"`
+	CitedRefs []string `json:"citedRefs,omitempty"`
+}
+
 type playgroundGateOpts struct {
 	callerClearance *int
 	allowUnanchored *bool
 	style           string // "natural" (default) | "exact"
 	format          string // "auto" (default) | "exact" | "bullets" | "table" | "json"
 	atCommit        string // optional historical commit SHA/prefix or anchor/<N> tag
+	history         []PlaygroundHistoryTurn
 	openAIUpstream  string
 	httpClient      *http.Client
 }
@@ -662,6 +670,40 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 			ToolTrace:         trace,
 		}, nil
 	}
+	if excluded := 0; isExclusionFollowUpQuestion(q) && len(gates.history) > 0 {
+		hits, excluded = filterHistoryExcludedFragments(hits, gates.history)
+		if excluded > 0 {
+			gateRes.traceSteps = append(gateRes.traceSteps, PlaygroundToolTrace{
+				Tool:   "followup-gate",
+				Ms:     1,
+				Detail: fmt.Sprintf("Excluded %d already-cited note(s) from prior turn(s)", excluded),
+			})
+		}
+		if len(hits) == 0 {
+			trace := []PlaygroundToolTrace{
+				{Tool: "recall", Ms: recallMs, Detail: fmt.Sprintf("%d candidate note(s) checked (scope: %s)", len(rawHits), cleanScope)},
+			}
+			trace = append(trace, gateRes.traceSteps...)
+			return &PlaygroundResult{
+				OK:                true,
+				Mode:              "local",
+				ModelLabel:        "Follow-Up Gate (deterministic)",
+				McpApp:            defaultPlaygroundMCPApp(),
+				Question:          q,
+				Scope:             cleanScope,
+				Grounded:          false,
+				Verdict:           "ungrounded",
+				Answer:            fmt.Sprintf("Your saved notes don't contain any additional answer to %q beyond what was already cited. Under Nektar's honesty rules, no guess or receipt was issued.", q),
+				TruthNote:         reasoning.TruthNote,
+				CallerClearance:   gates.callerClearance,
+				AllowUnanchored:   gates.allowUnanchored,
+				HiddenByClearance: gateRes.hiddenByClearance,
+				BlockedUnanchored: gateRes.blockedUnanchored,
+				RecalledFragments: []PlaygroundRecalledFragment{},
+				ToolTrace:         trace,
+			}, nil
+		}
+	}
 	top := hits
 	if len(top) > 3 {
 		top = top[:3]
@@ -860,7 +902,7 @@ func (tb *Toolbox) buildUngroundedChatRefusal(in twoLayerChatInput, mode, answer
 func (tb *Toolbox) runTwoLayerChatSynthesis(ctx context.Context, in twoLayerChatInput) (*PlaygroundResult, twoLayerChatOutcome) {
 	out := twoLayerChatOutcome{extraTrace: in.extraTrace}
 	tLLM := time.Now()
-	synth, sErr := tb.synthesizeGroundedClaims(ctx, in.gates.httpClient, in.chatBackend, in.question, in.top, in.appliedRule)
+	synth, sErr := tb.synthesizeGroundedClaims(ctx, in.gates.httpClient, in.chatBackend, in.question, in.top, in.appliedRule, in.gates.history)
 	llmMs := max(int64(1), time.Since(tLLM).Milliseconds())
 
 	if sErr != nil {
@@ -1436,18 +1478,19 @@ func buildTwoLayerPresentation(in twoLayerPresInput) *PlaygroundPresentation {
 
 func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Question        string `json:"question"`
-		Mode            string `json:"mode"`
-		Style           string `json:"style,omitempty"`
-		Format          string `json:"format,omitempty"`
-		Scope           string `json:"scope"`
-		Notebook        string `json:"notebook"`
-		AtCommit        string `json:"atCommit,omitempty"`
-		ClientLabel     string `json:"clientLabel"`
-		CallerClearance *int   `json:"callerClearance,omitempty"`
-		AllowUnanchored *bool  `json:"allowUnanchored,omitempty"`
-		ProofMode       string `json:"proofMode,omitempty"`
-		PinnedSnapshot  *bool  `json:"pinnedSnapshot,omitempty"`
+		Question        string                  `json:"question"`
+		Mode            string                  `json:"mode"`
+		Style           string                  `json:"style,omitempty"`
+		Format          string                  `json:"format,omitempty"`
+		Scope           string                  `json:"scope"`
+		Notebook        string                  `json:"notebook"`
+		AtCommit        string                  `json:"atCommit,omitempty"`
+		History         []PlaygroundHistoryTurn `json:"history,omitempty"`
+		ClientLabel     string                  `json:"clientLabel"`
+		CallerClearance *int                    `json:"callerClearance,omitempty"`
+		AllowUnanchored *bool                   `json:"allowUnanchored,omitempty"`
+		ProofMode       string                  `json:"proofMode,omitempty"`
+		PinnedSnapshot  *bool                   `json:"pinnedSnapshot,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -1480,6 +1523,7 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 		style:           style,
 		format:          strings.ToLower(strings.TrimSpace(in.Format)),
 		atCommit:        strings.TrimSpace(in.AtCommit),
+		history:         sanitizePlaygroundHistory(in.History),
 		openAIUpstream:  a.cfg.OpenAIUpstream,
 		httpClient:      a.httpClient,
 	}
@@ -1597,4 +1641,102 @@ func (a *App) handlePlaygroundLiveLLM(ctx context.Context, w http.ResponseWriter
 		a.BroadcastDashboardEvent("grounded")
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func sanitizePlaygroundHistory(raw []PlaygroundHistoryTurn) []PlaygroundHistoryTurn {
+	if len(raw) == 0 {
+		return nil
+	}
+	if len(raw) > 4 {
+		raw = raw[len(raw)-4:]
+	}
+	out := make([]PlaygroundHistoryTurn, 0, len(raw))
+	for _, turn := range raw {
+		q := shortStr(strings.TrimSpace(turn.Question), 240)
+		a := shortStr(strings.TrimSpace(turn.Answer), 320)
+		if q == "" && a == "" && len(turn.CitedRefs) == 0 {
+			continue
+		}
+		refs := make([]string, 0, min(len(turn.CitedRefs), 8))
+		for _, r := range turn.CitedRefs {
+			if c := strings.ToLower(strings.TrimSpace(r)); c != "" {
+				refs = append(refs, c)
+				if len(refs) >= 8 {
+					break
+				}
+			}
+		}
+		out = append(out, PlaygroundHistoryTurn{Question: q, Answer: a, CitedRefs: refs})
+	}
+	return out
+}
+
+func isExclusionFollowUpQuestion(question string) bool {
+	low := " " + strings.ToLower(strings.TrimSpace(question)) + " "
+	for _, cue := range []string{
+		" who else", " anyone else", " anybody else", " what else", " anything else",
+		" where else", " which other", " any other", " who other",
+		" wer noch", " sonst noch", " was noch", " jemand anderes",
+	} {
+		if strings.Contains(low, cue) {
+			return true
+		}
+	}
+	return false
+}
+
+func filterHistoryExcludedFragments(items []memory.RecalledFragment, history []PlaygroundHistoryTurn) ([]memory.RecalledFragment, int) {
+	excludedRefs := make(map[string]bool)
+	excludedTexts := make(map[string]bool)
+	for _, h := range history {
+		for _, r := range h.CitedRefs {
+			if c := strings.ToLower(strings.TrimSpace(r)); c != "" {
+				excludedRefs[c] = true
+			}
+		}
+		if ans := normalizeFollowUpCompareText(h.Answer); ans != "" {
+			excludedTexts[ans] = true
+		}
+	}
+	if len(excludedRefs) == 0 && len(excludedTexts) == 0 {
+		return items, 0
+	}
+	kept := make([]memory.RecalledFragment, 0, len(items))
+	excluded := 0
+	for _, item := range items {
+		ref := fmt.Sprintf("%s#%d", strings.ToLower(strings.TrimSpace(item.Shard)), item.Seq)
+		normTxt := normalizeFollowUpCompareText(item.Text)
+		if excludedRefs[ref] || (normTxt != "" && excludedTexts[normTxt]) {
+			excluded++
+			continue
+		}
+		kept = append(kept, item)
+	}
+	return kept, excluded
+}
+
+func normalizeFollowUpCompareText(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimRight(s, ".!?;:")
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func formatPlaygroundHistoryPrompt(history []PlaygroundHistoryTurn) string {
+	if len(history) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Prior Conversation:\n")
+	for i, h := range history {
+		fmt.Fprintf(&b, "Turn %d User: %s\n", i+1, h.Question)
+		if h.Answer != "" {
+			if len(h.CitedRefs) > 0 {
+				fmt.Fprintf(&b, "Turn %d Assistant (cited %s): %s\n", i+1, strings.Join(h.CitedRefs, ", "), h.Answer)
+			} else {
+				fmt.Fprintf(&b, "Turn %d Assistant: %s\n", i+1, h.Answer)
+			}
+		}
+	}
+	b.WriteString("\n")
+	return b.String()
 }

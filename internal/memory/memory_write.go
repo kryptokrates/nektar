@@ -73,6 +73,9 @@ type RememberInput struct {
 	TreeFileMediaType string                   `json:"-"`                           // optional mediaType override for TreeFileBytes
 	ModelIDOverride   string                   `json:"modelIdOverride,omitempty"`   // optional declared extractor modelId (Honesty Rule)
 	cascadeDepth      int
+	cascadeOriginID   string
+	cascadeNetHop     int
+	cascadeVisited    []string
 }
 
 // RememberResult summarizes a persisted, Git-committed, automaton-transitioned fragment.
@@ -1674,6 +1677,7 @@ func (s *Service) Remember(ctx context.Context, in RememberInput) (*RememberResu
 		s.indexFragmentEmbeddingBestEffort(ctx, out.stored, string(txParams.data))
 		impacted = s.notifyRememberCommitAndSupersessions(ctx, in, out.stored, resolvedRefines, txParams.graph.edgesRoot, txParams.now)
 		cascaded = s.cascadeSupersessions(ctx, in, out.stored, string(txParams.data), resolvedRefines, txParams.now)
+		s.dispatchOutboundCascadeForSupersession(ctx, in, out.stored, string(txParams.data), resolvedRefines, txParams.now)
 	}
 
 	var anchorTxID string

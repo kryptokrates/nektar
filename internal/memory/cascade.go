@@ -879,6 +879,9 @@ func (s *Service) cascadeSingleDependent(ctx context.Context, req cascadeDepende
 		DerivedQuestion: s.lookupDerivedQuestionMeta(depRec.Shard, depRec.Seq),
 		Principal:       req.in.Principal,
 		cascadeDepth:    req.in.cascadeDepth + 1,
+		cascadeOriginID: req.in.cascadeOriginID,
+		cascadeNetHop:   req.in.cascadeNetHop,
+		cascadeVisited:  req.in.cascadeVisited,
 	})
 	if remErr != nil || d2Res == nil {
 		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "could not commit cascaded revision", oldPremiseRoot)

@@ -3,9 +3,11 @@ package memory
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
 )
 
@@ -182,5 +184,163 @@ func TestCascadeMultiHopAndFailClosedNeedsReview(t *testing.T) {
 	}
 	if len(p3.CascadedDerivations) == 0 || p3.CascadedDerivations[0].Status != "needs_review" {
 		t.Fatalf("expected fail-closed needs_review cascade event, got %+v", p3.CascadedDerivations)
+	}
+}
+
+func TestRemoteCascadeAuthorityPinAndThreeAgentSupplyChain(t *testing.T) {
+	ctx := context.Background()
+	alice := newTestMemoryForChain(t)
+	bob := newTestMemoryForChain(t)
+	charlie := newTestMemoryForChain(t)
+	mallory := newTestMemoryForChain(t)
+
+	alicePub := alice.Chain().IdentityPubHex()
+	bobPub := bob.Chain().IdentityPubHex()
+	charliePub := charlie.Chain().IdentityPubHex()
+	malloryPub := mallory.Chain().IdentityPubHex()
+
+	// Offline mailboxes simulating store-and-forward LightBSV tm_bbox_<office> queues while Bob & Charlie are offline.
+	type queuedNotice struct {
+		from string
+		spec bstack.BboxCascadeNoticeSpec
+	}
+	var bobQueue, charlieQueue []queuedNotice
+
+	alice.SetCascadeNetworkDispatchers(func(_ context.Context, sub CascadeSubscriber, spec bstack.BboxCascadeNoticeSpec) error {
+		if strings.EqualFold(sub.RecipientPub, bobPub) {
+			bobQueue = append(bobQueue, queuedNotice{from: alicePub, spec: spec})
+		}
+		return nil
+	}, nil)
+
+	bob.SetCascadeNetworkDispatchers(func(_ context.Context, sub CascadeSubscriber, spec bstack.BboxCascadeNoticeSpec) error {
+		if strings.EqualFold(sub.RecipientPub, charliePub) {
+			charlieQueue = append(charlieQueue, queuedNotice{from: bobPub, spec: spec})
+		}
+		return nil
+	}, func(_ context.Context, upstreamPub string, sub bstack.BboxCascadeSubSpec) error {
+		if strings.EqualFold(upstreamPub, alicePub) {
+			_, err := alice.RegisterCascadeSubscriber(CascadeSubscriber{
+				Shard:          sub.UpstreamRepo,
+				GenesisShardID: sub.GenesisShardID,
+				RecipientPub:   bobPub,
+				AllowTextSync:  sub.AllowTextSync,
+			})
+			return err
+		}
+		return nil
+	})
+
+	charlie.SetCascadeNetworkDispatchers(nil, func(_ context.Context, upstreamPub string, sub bstack.BboxCascadeSubSpec) error {
+		if strings.EqualFold(upstreamPub, bobPub) {
+			_, err := bob.RegisterCascadeSubscriber(CascadeSubscriber{
+				Shard:          sub.UpstreamRepo,
+				GenesisShardID: sub.GenesisShardID,
+				RecipientPub:   charliePub,
+				AllowTextSync:  sub.AllowTextSync,
+			})
+			return err
+		}
+		return nil
+	})
+
+	// 1. Alice authors Public premise P1 ("Pushups are best for building chest"), anchors, and exports .nkt Capsule.
+	p1, err := alice.Remember(ctx, RememberInput{
+		Shard:      "fitness",
+		Path:       "chest.md",
+		Text:       "Pushups are best for building chest",
+		Public:     true,
+		AutoAnchor: true,
+	})
+	if err != nil {
+		t.Fatalf("alice Remember P1: %v", err)
+	}
+	_, _, aliceCapBytes, err := alice.ExportCapsule(ctx, "fitness", "main", "")
+	if err != nil {
+		t.Fatalf("alice ExportCapsule: %v", err)
+	}
+
+	// 2. Bob imports Alice's .nkt Capsule (auto-pins AlicePub + sends cascade_sub to Alice),
+	// writes derived bodybuilding note B1 in shard "coaching", anchors, and exports Bob's .nkt Capsule.
+	if _, err := bob.ImportCapsule(ctx, aliceCapBytes, "", "alice-fitness", "main", false); err != nil {
+		t.Fatalf("bob ImportCapsule: %v", err)
+	}
+	b1, err := bob.Remember(ctx, RememberInput{
+		Shard:      "coaching",
+		Path:       "prep.md",
+		Text:       "Preparations for bodybuilding using best chest workouts: pushups",
+		Public:     true,
+		AutoAnchor: true,
+	})
+	if err != nil || b1.AORGKind != core.AORGDerived {
+		t.Fatalf("bob Remember B1: kind=%v err=%v", b1.AORGKind, err)
+	}
+	_, _, bobCapBytes, err := bob.ExportCapsule(ctx, "coaching", "main", "")
+	if err != nil {
+		t.Fatalf("bob ExportCapsule: %v", err)
+	}
+
+	// 3. Charlie imports Bob's .nkt Capsule (auto-pins BobPub + sends cascade_sub to Bob)
+	// and writes Charlie's own note C1 derived from [[bob-coaching#1]].
+	if _, err := charlie.ImportCapsule(ctx, bobCapBytes, "", "bob-coaching", "main", false); err != nil {
+		t.Fatalf("charlie ImportCapsule: %v", err)
+	}
+	c1, err := charlie.Remember(ctx, RememberInput{
+		Shard: "gym-plan",
+		Text:  "Monday gym split from [[bob-coaching#1]]: start with pushups",
+	})
+	if err != nil || c1.AORGKind != core.AORGDerived {
+		t.Fatalf("charlie Remember C1: kind=%v err=%v", c1.AORGKind, err)
+	}
+
+	// 4. Security check: Mallory attempts to spoof a cascade update into Bob -> MUST fail closed!
+	_, spoofErr := bob.ApplyRemoteCascadeNotice(ctx, malloryPub, bstack.BboxCascadeNoticeSpec{
+		Status:         "updated",
+		HopDepth:       1,
+		PremiseShard:   "fitness",
+		OldPremiseSeq:  1,
+		NewPremiseSeq:  2,
+		NewPremiseText: "Burpees are best for building chest",
+	})
+	if !errors.Is(spoofErr, ErrUnauthorizedCascadeSender) {
+		t.Fatalf("expected ErrUnauthorizedCascadeSender for Mallory spoof, got %v", spoofErr)
+	}
+
+	// 5. While Bob & Charlie are offline, Alice supersedes Pushups -> Benchpress!
+	if _, err := alice.Remember(ctx, RememberInput{
+		Shard:      "fitness",
+		Path:       "chest.md",
+		Text:       "Benchpress is best for building chest",
+		Public:     true,
+		Supersedes: p1.Seq,
+	}); err != nil {
+		t.Fatalf("alice Supersede P1->P2: %v", err)
+	}
+	if len(bobQueue) != 1 || bobQueue[0].spec.HopDepth != 1 {
+		t.Fatalf("expected 1 queued Hop-1 cascade notice for offline Bob, got %+v", bobQueue)
+	}
+
+	// 6. Offline Bob wakes up, drains Alice's Hop-1 notice -> auto-updates Bob's "coaching" note to benchpress
+	// AND automatically queues a Hop-2 cascade notice to offline Charlie!
+	bobEvents, err := bob.ApplyRemoteCascadeNotice(ctx, bobQueue[0].from, bobQueue[0].spec)
+	if err != nil || len(bobEvents) != 1 || bobEvents[0].Status != "updated" {
+		t.Fatalf("bob ApplyRemoteCascadeNotice: events=%+v err=%v", bobEvents, err)
+	}
+	if len(charlieQueue) != 1 || charlieQueue[0].spec.HopDepth != 2 {
+		t.Fatalf("expected 1 queued Hop-2 cascade notice from Bob to offline Charlie, got %+v", charlieQueue)
+	}
+
+	// 7. Offline Charlie wakes up (while Bob is offline!), drains Bob's Hop-2 notice -> Charlie's gym-plan cascades to benchpress!
+	charlieEvents, err := charlie.ApplyRemoteCascadeNotice(ctx, charlieQueue[0].from, charlieQueue[0].spec)
+	if err != nil || len(charlieEvents) != 1 || charlieEvents[0].Status != "updated" {
+		t.Fatalf("charlie ApplyRemoteCascadeNotice: events=%+v err=%v", charlieEvents, err)
+	}
+	recalls, err := charlie.Recall(ctx, RecallInput{Shard: "gym-plan", Query: "Monday gym split", Principal: ownerPrincipal()})
+	if err != nil || len(recalls) == 0 || !strings.Contains(strings.ToLower(recalls[0].Text), "benchpress") || strings.Contains(strings.ToLower(recalls[0].Text), "pushups") {
+		t.Fatalf("expected Charlie's active gym-plan note to say benchpress (not pushups), got %+v (err=%v)", recalls, err)
+	}
+	charlieInbox, err := charlie.ListCascadeInbox(ctx)
+	if err != nil || len(charlieInbox) != 1 || charlieInbox[0].Status != "updated" {
+		t.Fatalf("expected Charlie's local cascadeInbox to contain 1 updated alert, got %+v (err=%v)", charlieInbox, err)
 	}
 }

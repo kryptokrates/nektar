@@ -1019,20 +1019,31 @@ func persistCapsuleObjectsTx(rtx *store.RepoTx, capObj *memrepo.MemoryCapsule, n
 	return nil
 }
 
+type persistedCapsuleFragStats struct {
+	importedFrags   int
+	importedCommits int
+	importedSeqs    []int64
+	seqByOriginSeq  map[int64]int64
+	seqByOriginHDP  map[string]int64
+}
+
 func persistCapsuleFragmentsAndCommitsTx(
 	rtx *store.RepoTx,
 	capObj *memrepo.MemoryCapsule,
 	targetRepo, importBranch string,
 	isForeignImport bool,
 	now int64,
-) (importedFrags, importedCommits int, importedSeqs []int64, err error) {
+) (persistedCapsuleFragStats, error) {
 	localSeqByCommit := make(map[string]int64, len(capObj.Fragments))
 	localSeqByOriginSeq := make(map[int64]int64, len(capObj.Fragments))
+	localSeqByOriginHDP := make(map[string]int64, len(capObj.Fragments))
+	var out persistedCapsuleFragStats
 	for _, f := range capObj.Fragments {
 		if f.Forgotten && isForeignImport {
 			continue
 		}
 		origSeq := f.Seq
+		origHDP := strings.ToLower(strings.TrimSpace(f.HDP))
 		f.Shard = targetRepo
 		f.Tainted = true
 		if f.Supersedes > 0 {
@@ -1051,7 +1062,7 @@ func persistCapsuleFragmentsAndCommitsTx(
 		}
 		storedF, dedup, aErr := rtx.AppendFragment(f)
 		if aErr != nil {
-			return 0, 0, nil, fmt.Errorf("memory: append imported fragment seq=%d: %w", origSeq, aErr)
+			return out, fmt.Errorf("memory: append imported fragment seq=%d: %w", origSeq, aErr)
 		}
 		if storedF.CommitHash != "" {
 			localSeqByCommit[storedF.CommitHash] = storedF.Seq
@@ -1059,29 +1070,32 @@ func persistCapsuleFragmentsAndCommitsTx(
 		if origSeq > 0 {
 			localSeqByOriginSeq[origSeq] = storedF.Seq
 		}
+		if origHDP != "" {
+			localSeqByOriginHDP[origHDP] = storedF.Seq
+		}
 		if !dedup && !f.Forgotten {
-			importedFrags++
-			importedSeqs = append(importedSeqs, storedF.Seq)
+			out.importedFrags++
+			out.importedSeqs = append(out.importedSeqs, storedF.Seq)
 			if storedF.BorgGroup == "" && storedF.LatticeEpoch == 0 && len(f.Data) > 0 && !IsSystemShard(storedF.Shard) {
 				if claims := attachShardSeqEvidenceRefs(storedF.Shard, storedF.Seq, populateCompiledAssertions(core.SegmentAtomicClaims(string(f.Data)))); len(claims) > 0 {
 					if cErr := rtx.SaveFragmentClaims(storedF.Shard, storedF.Seq, claims, false, now); cErr != nil {
-						return 0, 0, nil, fmt.Errorf("memory: index imported fragment claims seq=%d: %w", storedF.Seq, cErr)
+						return out, fmt.Errorf("memory: index imported fragment claims seq=%d: %w", storedF.Seq, cErr)
 					}
 				}
 				if !policy.ScanInboundKnowledge(string(f.Data)).Quarantined {
 					edges := ExtractLocalMemoryEdges(storedF.Shard, storedF.Seq, storedF.Path, storedF.Class, string(f.Data), nil, nil, now)
 					if len(edges) > 0 {
 						if eErr := rtx.SaveMemoryEdges(edges); eErr != nil {
-							return 0, 0, nil, fmt.Errorf("memory: index imported graph edges seq=%d: %w", storedF.Seq, eErr)
+							return out, fmt.Errorf("memory: index imported graph edges seq=%d: %w", storedF.Seq, eErr)
 						}
 					}
 				}
 			}
 		}
 	}
-	if importedFrags > 0 {
-		if rbErr := rtx.RebindImportedAORGEdges(targetRepo, capObj.Repo, importedSeqs, localSeqByOriginSeq); rbErr != nil {
-			return 0, 0, nil, fmt.Errorf("memory: rebind imported aorg edges: %w", rbErr)
+	if out.importedFrags > 0 {
+		if rbErr := rtx.RebindImportedAORGEdges(targetRepo, capObj.Repo, out.importedSeqs, localSeqByOriginSeq); rbErr != nil {
+			return out, fmt.Errorf("memory: rebind imported aorg edges: %w", rbErr)
 		}
 	}
 	for _, c := range capObj.Commits {
@@ -1098,9 +1112,9 @@ func persistCapsuleFragmentsAndCommitsTx(
 			row.Seq = ls
 		}
 		if err := rtx.SaveMemCommit(row); err != nil {
-			return 0, 0, nil, fmt.Errorf("memory: save imported commit %s: %w", c.CommitHash, err)
+			return out, fmt.Errorf("memory: save imported commit %s: %w", c.CommitHash, err)
 		}
-		importedCommits++
+		out.importedCommits++
 	}
 	if len(capObj.Commits) > 0 {
 		lastHead := capObj.Commits[len(capObj.Commits)-1]
@@ -1113,11 +1127,13 @@ func persistCapsuleFragmentsAndCommitsTx(
 				GenesisShardID: capObj.GenesisShardID,
 				UpdatedAt:      now,
 			}); err != nil {
-				return 0, 0, nil, fmt.Errorf("memory: save imported branch %s/%s: %w", targetRepo, importBranch, err)
+				return out, fmt.Errorf("memory: save imported branch %s/%s: %w", targetRepo, importBranch, err)
 			}
 		}
 	}
-	return importedFrags, importedCommits, importedSeqs, nil
+	out.seqByOriginSeq = localSeqByOriginSeq
+	out.seqByOriginHDP = localSeqByOriginHDP
+	return out, nil
 }
 
 func persistCapsuleTransitionsAndAnchorsTx(
@@ -1353,9 +1369,7 @@ func (s *Service) importDecodedCapsule(ctx context.Context, req importCapsuleReq
 	}
 
 	var (
-		importedCommits int
-		importedFrags   int
-		importedSeqs    []int64
+		fragStats       persistedCapsuleFragStats
 		mergeCommitHash string
 	)
 
@@ -1364,7 +1378,7 @@ func (s *Service) importDecodedCapsule(ctx context.Context, req importCapsuleReq
 			return err
 		}
 		var fErr error
-		importedFrags, importedCommits, importedSeqs, fErr = persistCapsuleFragmentsAndCommitsTx(rtx, cap, targetRepo, importBranch, isForeignImport, now)
+		fragStats, fErr = persistCapsuleFragmentsAndCommitsTx(rtx, cap, targetRepo, importBranch, isForeignImport, now)
 		if fErr != nil {
 			return fErr
 		}
@@ -1378,7 +1392,7 @@ func (s *Service) importDecodedCapsule(ctx context.Context, req importCapsuleReq
 				&commitSnapshotOpts{
 					ExpectedHead:          mergePlan.expHead,
 					HasExpectedHead:       true,
-					SkipSyntheticFragment: importedFrags > 0,
+					SkipSyntheticFragment: fragStats.importedFrags > 0,
 					ForceTainted:          isForeignImport,
 				},
 			)
@@ -1396,20 +1410,23 @@ func (s *Service) importDecodedCapsule(ctx context.Context, req importCapsuleReq
 	if lastHead.CommitHash != "" && normStrategy != "quarantine" && quarantineBranch == "" {
 		s.recordMergedCapsuleCache(mergedCacheKey, mergeCommitHash)
 	}
+	if isForeignImport && fragStats.importedFrags > 0 && quarantineBranch == "" {
+		s.registerForeignCapsuleImportCascade(ctx, targetRepo, cap, fragStats.seqByOriginSeq, fragStats.seqByOriginHDP)
+	}
 
-	if importedFrags > 0 || mergeCommitHash != "" {
+	if fragStats.importedFrags > 0 || mergeCommitHash != "" {
 		s.notifyRemember(targetRepo)
 	}
-	if len(importedSeqs) > 0 && quarantineBranch == "" {
-		s.embedImportedCapsuleFragments(ctx, targetRepo, importedSeqs)
+	if len(fragStats.importedSeqs) > 0 && quarantineBranch == "" {
+		s.embedImportedCapsuleFragments(ctx, targetRepo, fragStats.importedSeqs)
 	}
 
 	return &CapsuleImportResult{
 		Repo:             targetRepo,
 		Branch:           dstBranch,
-		ImportedCommits:  importedCommits,
-		ImportedFrags:    importedFrags,
-		ImportedSeqs:     importedSeqs,
+		ImportedCommits:  fragStats.importedCommits,
+		ImportedFrags:    fragStats.importedFrags,
+		ImportedSeqs:     fragStats.importedSeqs,
 		MergeCommitHash:  mergeCommitHash,
 		QuarantineBranch: quarantineBranch,
 		MergeConflicts:   mergeConflicts,

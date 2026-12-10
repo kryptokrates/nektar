@@ -219,8 +219,10 @@ type Service struct {
 	auditStreamName  string
 	auditStream      *bstack.BlogsStreamProducer
 	auditPublish     func(ctx context.Context, topic string, beef []byte) error
-	cascadeMu        sync.Mutex
-	cascadeNLI       CascadeNLIVerifier
+	cascadeMu             sync.Mutex
+	cascadeNLI            CascadeNLIVerifier
+	cascadeNoticeDispatch CascadeNoticeDispatcher
+	cascadeSubDispatch    CascadeSubDispatcher
 	sandboxOnce      sync.Once
 	sandboxEng       *sandbox.Engine
 	wasmDecryptCount atomic.Int64

@@ -336,7 +336,9 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 		tel:        tel,
 		proxyTransport: func() *http.Transport {
 			tr := core.SafeTransport(core.SafeHTTPOpts{
-				AllowPrivate: core.AllowPrivateOutboundForNetwork(appNetworkName(mem)),
+				AllowPrivate: core.AllowPrivateOutboundForNetwork(appNetworkName(mem)) ||
+					isLoopbackBaseURL(cfg.OpenAIUpstream) ||
+					isLoopbackBaseURL(cfg.AnthropicUpstream),
 			})
 			tr.ResponseHeaderTimeout = 30 * time.Second
 			tr.MaxIdleConns = 512

@@ -10,7 +10,7 @@ import (
 const (
 	// ClientDockTokenPrefix marks an HMAC-bound per-client dock bearer token (`nktd1.<clientId>.<hmacHex>`).
 	ClientDockTokenPrefix = "nktd1."
-	dockTokenDomainTag    = "nektar-dock-client-v1|"
+	dockClientHMACDomain  = "nektar-dock-client-v1|"
 )
 
 // NormalizeDockClientID canonicalizes an AI client identifier to lowercase [a-z0-9_-]{1,32}.
@@ -76,7 +76,7 @@ func VerifyClientDockToken(masterDockToken, presented string) (string, bool) {
 
 func computeDockClientHMAC(master, canonicalClientID string) [sha256.Size]byte {
 	h := hmac.New(sha256.New, []byte(master))
-	_, _ = h.Write([]byte(dockTokenDomainTag))
+	_, _ = h.Write([]byte(dockClientHMACDomain))
 	_, _ = h.Write([]byte(canonicalClientID))
 	var out [sha256.Size]byte
 	copy(out[:], h.Sum(nil))

@@ -64,19 +64,9 @@ func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRem
 		s.dispatchOutboundCascadeForSupersession(ctx, in, out.stored, string(prep.txParams.data), prep.resolvedRefines, prep.txParams.now)
 	}
 
-	var anchorTxID string
-	if !skipAnchor {
-		if in.AutoAnchor {
-			a, aErr := s.AnchorShard(ctx, in.Shard)
-			if aErr != nil {
-				return nil, aErr
-			}
-			if a != nil {
-				anchorTxID = a.TxID
-			}
-		} else if !out.dedup {
-			s.notifyRemember(in.Shard)
-		}
+	anchorTxID, aErr := s.maybeAnchorOrNotifyRemember(ctx, in, out.dedup, skipAnchor)
+	if aErr != nil {
+		return nil, aErr
 	}
 
 	return &RememberResult{
@@ -146,71 +136,91 @@ func (s *Service) RememberBatch(ctx context.Context, inputs []RememberInput) ([]
 	return s.commitPreparedBatchByShard(ctx, prepared)
 }
 
-func (s *Service) commitPreparedBatchByShard(ctx context.Context, prepared []*preparedRememberItem) ([]*RememberResult, error) {
-	type indexedItem struct {
-		idx  int
-		prep *preparedRememberItem
+func (s *Service) maybeAnchorOrNotifyRemember(ctx context.Context, in RememberInput, dedup, skipAnchor bool) (string, error) {
+	if skipAnchor {
+		return "", nil
 	}
+	if !in.AutoAnchor {
+		if !dedup {
+			s.notifyRemember(in.Shard)
+		}
+		return "", nil
+	}
+	a, err := s.AnchorShard(ctx, in.Shard)
+	if err != nil || a == nil {
+		return "", err
+	}
+	return a.TxID, nil
+}
+
+type indexedPreparedRemember struct {
+	idx  int
+	prep *preparedRememberItem
+}
+
+func (s *Service) commitPreparedBatchByShard(ctx context.Context, prepared []*preparedRememberItem) ([]*RememberResult, error) {
 	var shardOrder []string
-	byShard := make(map[string][]indexedItem)
+	byShard := make(map[string][]indexedPreparedRemember)
 	for i, p := range prepared {
 		sh := p.in.Shard
 		if _, seen := byShard[sh]; !seen {
 			shardOrder = append(shardOrder, sh)
 		}
-		byShard[sh] = append(byShard[sh], indexedItem{idx: i, prep: p})
+		byShard[sh] = append(byShard[sh], indexedPreparedRemember{idx: i, prep: p})
 	}
 
 	results := make([]*RememberResult, len(prepared))
 	for _, sh := range shardOrder {
-		group := byShard[sh]
-		outcomes := make([]rememberTxOutcome, len(group))
-		unlock := s.lockShard(sh)
-		txErr := s.db.RunRepoTx(func(rtx *store.RepoTx) error {
-			for i, g := range group {
-				out, pErr := s.persistRememberTx(ctx, rtx, g.prep.txParams)
-				if pErr != nil {
-					return pErr
-				}
-				outcomes[i] = out
-			}
-			return nil
-		})
-		unlock()
-		if txErr != nil {
-			return nil, txErr
-		}
-
-		wantAnchor := false
-		wroteAny := false
-		for i, g := range group {
-			if g.prep.in.AutoAnchor {
-				wantAnchor = true
-			}
-			if !outcomes[i].dedup {
-				wroteAny = true
-			}
-			res, fErr := s.finalizeRememberOutcome(ctx, g.prep, outcomes[i], true)
-			if fErr != nil {
-				return nil, fErr
-			}
-			results[g.idx] = res
-		}
-		if wantAnchor {
-			a, aErr := s.AnchorShard(ctx, sh)
-			if aErr != nil {
-				return nil, aErr
-			}
-			if a != nil {
-				for _, g := range group {
-					results[g.idx].AnchorTxID = a.TxID
-				}
-			}
-		} else if wroteAny {
-			s.notifyRemember(sh)
+		if err := s.commitOnePreparedShardGroup(ctx, sh, byShard[sh], results); err != nil {
+			return nil, err
 		}
 	}
 	return results, nil
+}
+
+func (s *Service) commitOnePreparedShardGroup(ctx context.Context, sh string, group []indexedPreparedRemember, results []*RememberResult) error {
+	outcomes := make([]rememberTxOutcome, len(group))
+	unlock := s.lockShard(sh)
+	txErr := s.db.RunRepoTx(func(rtx *store.RepoTx) error {
+		for i, g := range group {
+			out, pErr := s.persistRememberTx(ctx, rtx, g.prep.txParams)
+			if pErr != nil {
+				return pErr
+			}
+			outcomes[i] = out
+		}
+		return nil
+	})
+	unlock()
+	if txErr != nil {
+		return txErr
+	}
+
+	wantAnchor := false
+	wroteAny := false
+	for i, g := range group {
+		wantAnchor = wantAnchor || g.prep.in.AutoAnchor
+		wroteAny = wroteAny || !outcomes[i].dedup
+		res, fErr := s.finalizeRememberOutcome(ctx, g.prep, outcomes[i], true)
+		if fErr != nil {
+			return fErr
+		}
+		results[g.idx] = res
+	}
+	if !wantAnchor {
+		if wroteAny {
+			s.notifyRemember(sh)
+		}
+		return nil
+	}
+	a, aErr := s.AnchorShard(ctx, sh)
+	if aErr != nil || a == nil {
+		return aErr
+	}
+	for _, g := range group {
+		results[g.idx].AnchorTxID = a.TxID
+	}
+	return nil
 }
 
 // FlushAsyncWorkers waits for all in-flight asynchronous supersession/cascade hooks to complete,

@@ -161,7 +161,13 @@ func (e *Engine) SyncFile(ctx context.Context, targetPath string) (*SyncReport, 
 	diskNeedsWrite := mergedRemote
 	outBytes := normBytes
 	if len(plan.OnlyMeBlocks) > 0 {
-		scrubbed, sErr := e.siphonOnlyMeBlocks(ctx, rawBytes, outBytes, absPath, plan, secSeqBySlug, rep)
+		scrubbed, sErr := e.siphonOnlyMeBlocks(ctx, siphonBatchReq{
+			origDiskBytes: origDiskBytes(rawBytes),
+			workingBytes:  outBytes,
+			absPath:       absPath,
+			plan:          plan,
+			secSeqBySlug:  secSeqBySlug,
+		}, rep)
 		if sErr != nil {
 			return rep, sErr
 		}
@@ -259,27 +265,34 @@ func (e *Engine) commitChangedSections(
 	return secSeqBySlug, nil
 }
 
+type siphonBatchReq struct {
+	origDiskBytes []byte
+	workingBytes  []byte
+	absPath       string
+	plan          ParsedPlan
+	secSeqBySlug  map[string]int64
+}
+
+func origDiskBytes(b []byte) []byte { return b }
+
 func (e *Engine) siphonOnlyMeBlocks(
 	ctx context.Context,
-	origDiskBytes, workingBytes []byte,
-	absPath string,
-	plan ParsedPlan,
-	secSeqBySlug map[string]int64,
+	req siphonBatchReq,
 	rep *SyncReport,
 ) ([]byte, error) {
 	// Verify disk file was not modified before committing vault fragments.
-	curDisk, err := os.ReadFile(absPath) //nolint:gosec // operator-watched workspace markdown file
+	curDisk, err := os.ReadFile(req.absPath) //nolint:gosec // operator-watched workspace markdown file
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(curDisk, origDiskBytes) {
+	if !bytes.Equal(curDisk, req.origDiskBytes) {
 		return nil, errors.New("mdsync: markdown file changed concurrently during sync; retrying on next settle")
 	}
 
-	inputs := make([]memory.RememberInput, 0, len(plan.OnlyMeBlocks))
-	for i, blk := range plan.OnlyMeBlocks {
+	inputs := make([]memory.RememberInput, 0, len(req.plan.OnlyMeBlocks))
+	for i, blk := range req.plan.OnlyMeBlocks {
 		var refines []core.RefinementEdge
-		if parentSeq := secSeqBySlug[blk.SectionSlug]; parentSeq > 0 {
+		if parentSeq := req.secSeqBySlug[blk.SectionSlug]; parentSeq > 0 {
 			refines = append(refines, core.RefinementEdge{
 				Kind:        core.RefinementRefines,
 				TargetShard: e.repo,
@@ -309,9 +322,9 @@ func (e *Engine) siphonOnlyMeBlocks(
 
 	journalPaths := e.resolveVaultJournalPaths()
 	walletIface := e.mem.Chain().WalletInterface()
-	reps := make([]StubReplacement, 0, len(plan.OnlyMeBlocks))
+	reps := make([]StubReplacement, 0, len(req.plan.OnlyMeBlocks))
 
-	for i, blk := range plan.OnlyMeBlocks {
+	for i, blk := range req.plan.OnlyMeBlocks {
 		res := results[i]
 		if res == nil || res.Seq <= 0 {
 			return nil, errors.New("mdsync: pre-scrub barrier failed (missing committed Only Me seq)")
@@ -335,7 +348,7 @@ func (e *Engine) siphonOnlyMeBlocks(
 			Memory:       e.repo,
 			Seq:          res.Seq,
 			SectionPath:  blk.SectionPath,
-			RelPath:      plan.RelPath,
+			RelPath:      req.plan.RelPath,
 			CiphertextEH: ehHex,
 			Plaintext:    blk.Plaintext,
 			CreatedAt:    time.Now().Unix(),
@@ -358,7 +371,7 @@ func (e *Engine) siphonOnlyMeBlocks(
 		rep.OnlyMeSeqs = append(rep.OnlyMeSeqs, res.Seq)
 	}
 
-	return ApplyStubReplacements(workingBytes, reps), nil
+	return ApplyStubReplacements(req.workingBytes, reps), nil
 }
 
 func (e *Engine) atomicSwapChecked(absPath string, expectedOrig, nextBytes []byte) error {
@@ -479,13 +492,43 @@ func addWatchDirs(rootDir string, w *fsnotify.Watcher) error {
 	}
 	return filepath.WalkDir(rootDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // skip unreadable subdirectories while watching workspace
 		}
 		if p != rootDir && skipDirs[strings.ToLower(d.Name())] {
 			return filepath.SkipDir
 		}
 		_ = w.Add(p)
 		return nil
+	})
+}
+
+func (e *Engine) scheduleDebouncedWatchSync(
+	ctx context.Context,
+	timerMu *sync.Mutex,
+	timers map[string]*time.Timer,
+	path string,
+	onError func(error),
+) {
+	ext := strings.ToLower(filepath.Ext(path))
+	if (ext != ".md" && ext != ".mdx") || strings.HasSuffix(path, ".nektar.lock") {
+		return
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return
+	}
+	timerMu.Lock()
+	defer timerMu.Unlock()
+	if old, ok := timers[absPath]; ok {
+		old.Stop()
+	}
+	timers[absPath] = time.AfterFunc(e.settleDelay, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, sErr := e.SyncFile(ctx, absPath); sErr != nil && !os.IsNotExist(sErr) && onError != nil {
+			onError(sErr)
+		}
 	})
 }
 
@@ -500,30 +543,6 @@ func (e *Engine) runWatchLoop(ctx context.Context, watcher *fsnotify.Watcher, on
 		timerMu.Unlock()
 	}()
 
-	schedule := func(path string) {
-		ext := strings.ToLower(filepath.Ext(path))
-		if (ext != ".md" && ext != ".mdx") || strings.HasSuffix(path, ".nektar.lock") {
-			return
-		}
-		absPath, err := filepath.Abs(path)
-		if err != nil {
-			return
-		}
-		timerMu.Lock()
-		if old, ok := timers[absPath]; ok {
-			old.Stop()
-		}
-		timers[absPath] = time.AfterFunc(e.settleDelay, func() {
-			if ctx.Err() != nil {
-				return
-			}
-			if _, sErr := e.SyncFile(ctx, absPath); sErr != nil && !os.IsNotExist(sErr) && onError != nil {
-				onError(sErr)
-			}
-		})
-		timerMu.Unlock()
-	}
-
 	for {
 		select {
 		case <-ctx.Done():
@@ -533,7 +552,7 @@ func (e *Engine) runWatchLoop(ctx context.Context, watcher *fsnotify.Watcher, on
 				return
 			}
 			if ev.Has(fsnotify.Write) || ev.Has(fsnotify.Create) || ev.Has(fsnotify.Rename) {
-				schedule(ev.Name)
+				e.scheduleDebouncedWatchSync(ctx, &timerMu, timers, ev.Name, onError)
 			}
 		case err, ok := <-watcher.Errors:
 			if !ok {

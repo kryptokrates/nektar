@@ -143,7 +143,7 @@ func DiscoverPlanFiles(rootDir string) ([]string, error) {
 	}
 	err := filepath.WalkDir(rootDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // best-effort discovery skips unreadable entries
 		}
 		if d.IsDir() {
 			if p != rootDir && skipDirs[strings.ToLower(d.Name())] {

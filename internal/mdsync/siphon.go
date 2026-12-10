@@ -294,11 +294,10 @@ func assignUniqueSlugs(headings []rawHeadingSpan) {
 func enclosingSectionSlug(headings []rawHeadingSpan, byteOffset int) string {
 	slug := "intro"
 	for _, h := range headings {
-		if h.lineStart <= byteOffset {
-			slug = h.slug
-		} else {
+		if h.lineStart > byteOffset {
 			break
 		}
+		slug = h.slug
 	}
 	return slug
 }

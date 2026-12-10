@@ -83,7 +83,7 @@ func AppendVaultJournal(ctx context.Context, w sdkwallet.Interface, journalPaths
 	var frame bytes.Buffer
 	frame.WriteString(vaultJournalMagic)
 	var lenBuf [4]byte
-	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(encRes.Ciphertext)))
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(encRes.Ciphertext))) //nolint:gosec // G115: len(encRes.Ciphertext) is verified <= maxJournalEntryBytes (4 MiB) above
 	frame.Write(lenBuf[:])
 	frame.Write(encRes.Ciphertext)
 	frameBytes := frame.Bytes()

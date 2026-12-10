@@ -415,6 +415,9 @@ func (a *App) Close() {
 		if a.bgCancel != nil {
 			a.bgCancel()
 		}
+		if a.toolbox != nil {
+			a.toolbox.CloseMDWatchers()
+		}
 		if a.stopCh != nil {
 			close(a.stopCh)
 		}

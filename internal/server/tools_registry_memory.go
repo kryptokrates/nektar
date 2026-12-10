@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"math/big"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/market"
+	"github.com/kryptokrates/nektar/internal/mdsync"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -1163,6 +1165,7 @@ func (tb *Toolbox) ExecProveZK(ctx context.Context, in ProveZKInput) (map[string
 // WatchWorkspaceInput configures the watchWorkspace MCP/REST tool.
 type WatchWorkspaceInput struct {
 	Dir     string `json:"dir,omitempty"`
+	Memory  string `json:"memory,omitempty"`
 	Unwatch bool   `json:"unwatch,omitempty"`
 	List    bool   `json:"list,omitempty"`
 }
@@ -1176,7 +1179,48 @@ type PinMemoryToSymbolInput struct {
 	SymbolID string `json:"symbolId"`
 }
 
-// ExecWatchWorkspace indexes/watches, unregisters, or lists local git workspaces.
+func (tb *Toolbox) stopMDWatcherForDir(absDir string) {
+	tb.mdWatchMu.Lock()
+	fn := tb.mdWatchers[absDir]
+	delete(tb.mdWatchers, absDir)
+	tb.mdWatchMu.Unlock()
+	if fn != nil {
+		_ = fn()
+	}
+}
+
+func (tb *Toolbox) startMDWatcherForDir(ctx context.Context, absDir, memName string) (*mdsync.SyncReport, error) {
+	tb.stopMDWatcherForDir(absDir)
+	tb.workflowMu.RLock()
+	dDir := tb.dataDir
+	tb.workflowMu.RUnlock()
+	eng, err := mdsync.NewEngine(mdsync.Config{
+		Memory:  tb.mem,
+		RootDir: absDir,
+		Repo:    strings.TrimSpace(memName),
+		DataDir: dDir,
+	})
+	if err != nil {
+		return nil, err
+	}
+	rep, err := eng.SyncAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stopFn, wErr := eng.StartWatcher(context.WithoutCancel(ctx), nil)
+	if wErr != nil {
+		return rep, wErr
+	}
+	tb.mdWatchMu.Lock()
+	if tb.mdWatchers == nil {
+		tb.mdWatchers = make(map[string]func() error)
+	}
+	tb.mdWatchers[absDir] = stopFn
+	tb.mdWatchMu.Unlock()
+	return rep, nil
+}
+
+// ExecWatchWorkspace indexes/watches, unregisters, or lists local git and Markdown workspaces.
 func (tb *Toolbox) ExecWatchWorkspace(ctx context.Context, in WatchWorkspaceInput) (any, error) {
 	if cc := CallerContextFor(ctx, policy.Principal{}); cc.FromHTTP && !cc.IsOperator {
 		return nil, errors.New("operator token required for workspace watching")
@@ -1192,16 +1236,20 @@ func (tb *Toolbox) ExecWatchWorkspace(ctx context.Context, in WatchWorkspaceInpu
 	if dir == "" {
 		dir = "."
 	}
+	absDir, absErr := filepath.Abs(dir)
+	if absErr != nil {
+		return nil, absErr
+	}
 	if in.Unwatch {
-		if err := tb.mem.UnwatchWorkspace(dir); err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true, "unwatched": dir}, nil
+		tb.stopMDWatcherForDir(absDir)
+		_ = tb.mem.UnwatchWorkspace(absDir)
+		return map[string]any{"ok": true, "unwatched": absDir}, nil
 	}
-	stats, err := tb.mem.WatchWorkspace(ctx, dir)
-	if err != nil {
-		return nil, err
+	mdRep, mdErr := tb.startMDWatcherForDir(ctx, absDir, in.Memory)
+	if mdErr != nil {
+		return nil, mdErr
 	}
+	stats, wErr := tb.mem.WatchWorkspace(ctx, absDir)
 	if stats != nil && tb.xray != nil {
 		tb.xray.Record(tb.mem.EventBus(), XRayEvent{
 			Agent:     CallerLabelFromContext(ctx),
@@ -1212,7 +1260,13 @@ func (tb *Toolbox) ExecWatchWorkspace(ctx context.Context, in WatchWorkspaceInpu
 			Summary:   fmt.Sprintf("%d files · %d AST symbols", stats.FilesIndexed, stats.SymbolsIndexed),
 		})
 	}
-	return map[string]any{"ok": true, "stats": stats}, nil
+	out := map[string]any{"ok": true, "mdSync": mdRep}
+	if stats != nil {
+		out["stats"] = stats
+	} else if wErr != nil {
+		out["codeIndexNote"] = wErr.Error()
+	}
+	return out, nil
 }
 
 // ExecPinMemoryToSymbol binds an existing memory fragment to a live AST symbol hash.

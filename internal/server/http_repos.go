@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kryptokrates/nektar/internal/mdsync"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -17,6 +18,7 @@ import (
 
 func (a *App) registerRepoRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/memories", a.withAuth(http.HandlerFunc(a.handleRepoList)))
+	mux.Handle("POST /v1/memories/unseal", a.withOperatorAuth(http.HandlerFunc(a.handleRepoUnsealMarkdown)))
 	mux.Handle("GET /v1/memories/{repo}", a.withAuth(http.HandlerFunc(a.handleRepoInspect)))
 	mux.Handle("GET /v1/memories/{repo}/log", a.withAuth(http.HandlerFunc(a.handleRepoLog)))
 	mux.Handle("GET /v1/memories/{repo}/tree", a.withAuth(http.HandlerFunc(a.handleRepoTree)))
@@ -39,6 +41,31 @@ func (a *App) registerRepoRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/capsules/inspect", a.withAuth(http.HandlerFunc(a.handleRepoInspectCapsule)))
 	mux.Handle("POST /v1/capsules/import", a.withOperatorAuth(http.HandlerFunc(a.handleRepoImportCapsule)))
 	a.registerFragmentVCSRoutes(mux)
+}
+
+func (a *App) handleRepoUnsealMarkdown(w http.ResponseWriter, r *http.Request) {
+	cc := CallerContextFor(r.Context(), policy.Principal{})
+	if !cc.IsOperator {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authentication required to unseal Only Me vault stubs"})
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+		return
+	}
+	if strings.TrimSpace(req.Path) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		return
+	}
+	count, err := mdsync.UnsealFile(r.Context(), a.mem, req.Path, cc.Principal)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": req.Path, "unsealedBlocks": count})
 }
 
 func (a *App) handleRepoList(w http.ResponseWriter, r *http.Request) {

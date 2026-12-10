@@ -48,6 +48,24 @@ type Toolbox struct {
 	workflowMu      sync.RWMutex
 	workflowAliveFn func() bool
 	onAccessAudit   func(AccessAuditEntry)
+	mdWatchMu       sync.Mutex
+	mdWatchers      map[string]func() error
+}
+
+// CloseMDWatchers stops all live mdsync filesystem watchers owned by this Toolbox.
+func (tb *Toolbox) CloseMDWatchers() {
+	if tb == nil {
+		return
+	}
+	tb.mdWatchMu.Lock()
+	stops := tb.mdWatchers
+	tb.mdWatchers = nil
+	tb.mdWatchMu.Unlock()
+	for _, fn := range stops {
+		if fn != nil {
+			_ = fn()
+		}
+	}
 }
 
 func NewToolbox(mem *memory.Service, mkt *market.Engine, broker *market.Broker, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {

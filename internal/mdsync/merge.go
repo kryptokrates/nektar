@@ -29,10 +29,87 @@ type sectionConflict struct {
 	remoteSeq int64
 }
 
-// mergeThreeWayText performs a line-level 3-way merge of base -> (localDisk, remoteMem).
-// If localDisk and remoteMem modified disjoint lines, it returns merged text with conflict=false.
-// If both modified overlapping lines incompatibly, it preserves localDisk on disk and returns conflict=true
-// so the engine links a RefinementContradicts DAG edge instead of silently losing either edit.
+type lineHunk struct {
+	baseStart int
+	baseEnd   int
+	repl      []string
+}
+
+func splitLinesNormalized(s string) []string {
+	s = strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func computeLineHunks(baseText, targetText string) []lineHunk {
+	dmp := diffmatchpatch.New()
+	aChars, bChars, lineArray := dmp.DiffLinesToChars(baseText+"\n", targetText+"\n")
+	diffs := dmp.DiffMain(aChars, bChars, false)
+	diffs = dmp.DiffCharsToLines(diffs, lineArray)
+
+	var hunks []lineHunk
+	basePos := 0
+	var cur *lineHunk
+	flush := func() {
+		if cur != nil {
+			hunks = append(hunks, *cur)
+			cur = nil
+		}
+	}
+	for _, d := range diffs {
+		lines := splitLinesNormalized(d.Text)
+		switch d.Type {
+		case diffmatchpatch.DiffEqual:
+			flush()
+			basePos += len(lines)
+		case diffmatchpatch.DiffDelete:
+			if cur == nil {
+				cur = &lineHunk{baseStart: basePos, baseEnd: basePos}
+			}
+			cur.baseEnd += len(lines)
+			basePos += len(lines)
+		case diffmatchpatch.DiffInsert:
+			if cur == nil {
+				cur = &lineHunk{baseStart: basePos, baseEnd: basePos}
+			}
+			cur.repl = append(cur.repl, lines...)
+		}
+	}
+	flush()
+	return hunks
+}
+
+func hunksOverlap(a, b lineHunk) bool {
+	if a.baseStart == a.baseEnd && b.baseStart == b.baseEnd {
+		return a.baseStart == b.baseStart
+	}
+	if a.baseStart == a.baseEnd {
+		return a.baseStart >= b.baseStart && a.baseStart <= b.baseEnd
+	}
+	if b.baseStart == b.baseEnd {
+		return b.baseStart >= a.baseStart && b.baseStart <= a.baseEnd
+	}
+	return a.baseStart < b.baseEnd && b.baseStart < a.baseEnd
+}
+
+func equalStringSlice(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// mergeThreeWayText performs a strict line-anchored diff3 merge of base -> (localDisk, remoteMem).
+// Disjoint line edits merge cleanly with conflict=false. Overlapping incompatible edits to the
+// same base line(s) NEVER fuzzy-clobber either agent: localDisk is preserved on disk and conflict=true
+// is returned so the engine commits a RefinementContradicts DAG edge instead of silently losing work.
 func mergeThreeWayText(base, localDisk, remoteMem string) (merged string, conflict bool) {
 	if localDisk == remoteMem {
 		return localDisk, false
@@ -44,19 +121,46 @@ func mergeThreeWayText(base, localDisk, remoteMem string) (merged string, confli
 		return localDisk, false
 	}
 
-	dmp := diffmatchpatch.New()
-	aChars, bChars, lineArray := dmp.DiffLinesToChars(base+"\n", remoteMem+"\n")
-	diffs := dmp.DiffMain(aChars, bChars, false)
-	diffs = dmp.DiffCharsToLines(diffs, lineArray)
-	patches := dmp.PatchMake(base+"\n", diffs)
+	baseLines := splitLinesNormalized(base)
+	localHunks := computeLineHunks(base, localDisk)
+	remoteHunks := computeLineHunks(base, remoteMem)
 
-	patched, applied := dmp.PatchApply(patches, localDisk+"\n")
-	for _, ok := range applied {
-		if !ok {
+	var out []string
+	baseIdx := 0
+	li, ri := 0, 0
+
+	for li < len(localHunks) || ri < len(remoteHunks) {
+		if li < len(localHunks) && ri < len(remoteHunks) && hunksOverlap(localHunks[li], remoteHunks[ri]) {
+			lh, rh := localHunks[li], remoteHunks[ri]
+			if lh.baseStart == rh.baseStart && lh.baseEnd == rh.baseEnd && equalStringSlice(lh.repl, rh.repl) {
+				out = append(out, baseLines[baseIdx:lh.baseStart]...)
+				out = append(out, lh.repl...)
+				baseIdx = lh.baseEnd
+				li++
+				ri++
+				continue
+			}
 			return localDisk, true
 		}
+		var next lineHunk
+		if ri >= len(remoteHunks) || (li < len(localHunks) && localHunks[li].baseStart <= remoteHunks[ri].baseStart) {
+			next = localHunks[li]
+			li++
+		} else {
+			next = remoteHunks[ri]
+			ri++
+		}
+		if next.baseStart < baseIdx {
+			return localDisk, true
+		}
+		out = append(out, baseLines[baseIdx:next.baseStart]...)
+		out = append(out, next.repl...)
+		baseIdx = next.baseEnd
 	}
-	return strings.TrimSpace(patched), false
+	if baseIdx < len(baseLines) {
+		out = append(out, baseLines[baseIdx:]...)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n")), false
 }
 
 // reconcileRemoteMemoryEdits checks whether another agent committed newer fragments to `repo` via MCP

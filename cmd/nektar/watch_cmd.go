@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -31,13 +32,19 @@ func cmdWatch(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-
 	if *listOnly {
+		if info, ok := detectDaemon(*dataDir, ""); ok {
+			out, cErr := callLiveTool(info, "watchWorkspace", map[string]any{"list": true})
+			if cErr != nil {
+				return cErr
+			}
+			return printJSON(out)
+		}
+		rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
+		if err != nil {
+			return err
+		}
+		defer rt.closeFn()
 		return renderWatchedRepos(rt, *jsonOut)
 	}
 
@@ -49,6 +56,23 @@ func cmdWatch(args []string) error {
 	if err != nil {
 		return err
 	}
+
+	if info, ok := detectDaemon(*dataDir, ""); ok && !*follow {
+		out, cErr := callLiveTool(info, "watchWorkspace", map[string]any{
+			"dir":    abs,
+			"memory": strings.TrimSpace(*memName),
+		})
+		if cErr != nil {
+			return cErr
+		}
+		return printJSON(out)
+	}
+
+	rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
 
 	eng, err := mdsync.NewEngine(mdsync.Config{
 		Memory:  rt.mem,
@@ -155,6 +179,17 @@ func cmdUnseal(args []string) error {
 		return errors.New("usage: nektar mem unseal <file.md> [-data-dir <dir>]")
 	}
 	target := strings.TrimSpace(posArgs[0])
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return err
+	}
+	if info, ok := detectDaemon(*dataDir, *netName); ok {
+		out, cErr := callLiveAPI(info, http.MethodPost, "/v1/memories/unseal", map[string]any{"path": absTarget})
+		if cErr != nil {
+			return cErr
+		}
+		return printJSON(out)
+	}
 	dir := resolveMemoryDataDir(*dataDir, *netName)
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, *netName, dir, DefaultLocalPort)
@@ -164,7 +199,7 @@ func cmdUnseal(args []string) error {
 	defer rt.closeFn()
 
 	opPrincipal := policy.Principal{Type: "Agent", ID: "owner", Level: 100}
-	count, err := mdsync.UnsealFile(ctx, rt.mem, target, opPrincipal)
+	count, err := mdsync.UnsealFile(ctx, rt.mem, absTarget, opPrincipal)
 	if err != nil {
 		return err
 	}

@@ -694,7 +694,7 @@ func checkoutLiveMemory(info *server.DaemonInfo, memName, branch, customDir, des
 	if customDir == "" {
 		return err
 	}
-	raw, dlErr := downloadLiveMemoryCapsule(info, memName, branch, "")
+	raw, dlErr := downloadLiveMemoryCapsule(info, memName, branch, "", false)
 	if dlErr != nil {
 		return dlErr
 	}
@@ -748,6 +748,7 @@ func cmdExport(args []string) error {
 	since := fs.String("since", "", "export incremental delta after commit/tag (e.g. anchor/0)")
 	outFile := fs.String("out", "", "optional .nkt file path")
 	outShort := fs.String("o", "", "alias for -out")
+	vaultFlag := fs.Bool("vault", false, "export BRC-42 AEAD-encrypted personal vault capsule (includes Only Me Level 80 notes)")
 	dataDir := fs.String("data-dir", "", "data directory override")
 	netName := fs.String("network", "", "network override")
 	pos, err := parseMemoryArgs(fs, args)
@@ -771,7 +772,7 @@ func cmdExport(args []string) error {
 	br := resolveActiveBranch(dir, *branch)
 
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		return exportLiveMemoryCapsule(info, targetMem, br, *since, targetOut)
+		return exportLiveMemoryCapsule(info, targetMem, br, *since, targetOut, *vaultFlag)
 	}
 	ctx := context.Background()
 	mem, cleanup, err := openMemoryNode(ctx, *netName, dir)
@@ -780,7 +781,15 @@ func cmdExport(args []string) error {
 	}
 	defer cleanup()
 
-	res, _, raw, err := mem.ExportCapsule(ctx, targetMem, br, *since)
+	var (
+		res *memory.CapsuleExportResult
+		raw []byte
+	)
+	if *vaultFlag {
+		res, _, raw, err = mem.ExportVaultCapsule(ctx, targetMem, br, *since)
+	} else {
+		res, _, raw, err = mem.ExportCapsule(ctx, targetMem, br, *since)
+	}
 	if err != nil {
 		return err
 	}
@@ -792,19 +801,19 @@ func cmdExport(args []string) error {
 	return printJSON(res)
 }
 
-func exportLiveMemoryCapsule(info *server.DaemonInfo, memName, branch, since, outFile string) error {
+func exportLiveMemoryCapsule(info *server.DaemonInfo, memName, branch, since, outFile string, vaultMode bool) error {
 	if strings.TrimSpace(outFile) != "" {
-		raw, err := downloadLiveMemoryCapsule(info, memName, branch, since)
+		raw, err := downloadLiveMemoryCapsule(info, memName, branch, since, vaultMode)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(outFile, raw, 0o640); err != nil {
+		if err := os.WriteFile(outFile, raw, 0o600); err != nil { //nolint:gosec // G703: explicit CLI -o/-out output path chosen by the user
 			return err
 		}
-		return printJSON(map[string]any{"ok": true, "memory": memName, "branch": branch, "out": outFile, "bytes": len(raw)})
+		return printJSON(map[string]any{"ok": true, "memory": memName, "branch": branch, "vault": vaultMode, "out": outFile, "bytes": len(raw)})
 	}
 	out, err := callLiveTool(info, "memory", map[string]any{
-		"action": "export", "memory": memName, "branch": branch, "since": since,
+		"action": "export", "memory": memName, "branch": branch, "since": since, "vault": vaultMode,
 	})
 	if err != nil {
 		return err
@@ -812,13 +821,16 @@ func exportLiveMemoryCapsule(info *server.DaemonInfo, memName, branch, since, ou
 	return printJSON(out)
 }
 
-func downloadLiveMemoryCapsule(info *server.DaemonInfo, memName, branch, since string) ([]byte, error) {
+func downloadLiveMemoryCapsule(info *server.DaemonInfo, memName, branch, since string, vaultMode bool) ([]byte, error) {
 	q := url.Values{}
 	if branch != "" {
 		q.Set("branch", branch)
 	}
 	if since != "" {
 		q.Set("since", since)
+	}
+	if vaultMode {
+		q.Set("vault", "1")
 	}
 	q.Set("download", "1")
 	ep := strings.TrimRight(info.URL, "/") + "/v1/memories/" + url.PathEscape(memName) + "/capsule?" + q.Encode()

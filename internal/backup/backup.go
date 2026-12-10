@@ -166,10 +166,12 @@ type Manager struct {
 	mu     sync.Mutex
 	status Status
 
-	startMu sync.Mutex
-	started bool
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+	startMu     sync.Mutex
+	started     bool
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	urgentMu    sync.Mutex
+	urgentTimer *time.Timer
 }
 
 // ParseIntervalEnv reads NEKTAR_BACKUP_INTERVAL (Go duration e.g. "6h" or integer seconds).
@@ -344,11 +346,49 @@ func (m *Manager) ConfigureLocalDir(ctx context.Context, dir string, interval ti
 	return stCopy, nil
 }
 
+// DefaultOnlyMeBackupDebounce is the coalesced delay after a Level >= 80 ("Only Me") vault commit
+// before running an automated WAL-safe NKTBAK02 backup when a Sink is configured.
+const DefaultOnlyMeBackupDebounce = 60 * time.Second
+
+// NotifyUrgentCommit schedules a debounced encrypted backup snapshot after high-value commits
+// (such as Level >= 80 "Only Me" vault fragments siphoned off disk) when a backup Sink is configured.
+func (m *Manager) NotifyUrgentCommit(ctx context.Context, debounce time.Duration) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	hasSink := m.cfg.Sink != nil
+	m.mu.Unlock()
+	if !hasSink {
+		return
+	}
+	if debounce <= 0 {
+		debounce = DefaultOnlyMeBackupDebounce
+	}
+	m.urgentMu.Lock()
+	if m.urgentTimer != nil {
+		m.urgentTimer.Stop()
+	}
+	m.urgentTimer = time.AfterFunc(debounce, func() {
+		if ctx != nil && ctx.Err() != nil {
+			return
+		}
+		_, _ = m.BackupNow(ctx)
+	})
+	m.urgentMu.Unlock()
+}
+
 // Stop cancels the scheduled backup loop and waits for any active snapshot to finish cleanly.
 func (m *Manager) Stop() {
 	if m == nil {
 		return
 	}
+	m.urgentMu.Lock()
+	if m.urgentTimer != nil {
+		m.urgentTimer.Stop()
+		m.urgentTimer = nil
+	}
+	m.urgentMu.Unlock()
 	m.startMu.Lock()
 	cancel := m.cancel
 	m.started = false

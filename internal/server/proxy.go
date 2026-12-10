@@ -97,8 +97,11 @@ func (a *App) resolveProxyPrincipal(r *http.Request, provider string) policy.Pri
 		p.Level = 100
 		return p
 	}
-	if a.isDockToken(tok) {
-		p.Level = int64(a.resolveDockedRequestClearance(r))
+	if dockCID, bound, ok := a.matchDockToken(tok); ok {
+		if dockCID != "" {
+			p.ID = "dock:" + dockCID
+		}
+		p.Level = int64(a.resolveAuthenticatedDockClearance(dockCID, bound))
 		return p
 	}
 	return p

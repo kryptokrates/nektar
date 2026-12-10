@@ -53,6 +53,7 @@ type RepoToolInput struct {
 	Ontology       string            `json:"ontology,omitempty"`
 	OntologyStrict bool              `json:"ontologyStrict,omitempty"`
 	Level          int               `json:"level,omitempty"`
+	Vault          bool              `json:"vault,omitempty"`
 	AutoAnchor     bool              `json:"autoAnchor,omitempty"`
 	Limit          int               `json:"limit,omitempty"`
 }
@@ -325,7 +326,15 @@ func (tb *Toolbox) execRepoCapsuleIO(ctx context.Context, action, repo string, i
 		return nil, fmt.Errorf("operator token required for repo %s", action)
 	}
 	if action == "export" {
-		res, _, _, err := tb.mem.ExportCapsuleAuthorized(ctx, repo, in.Branch, in.Since, cc.Principal, cc.DisallowBorg)
+		if in.Vault {
+			res, _, _, err := tb.mem.ExportVaultCapsule(ctx, repo, in.Branch, in.Since)
+			return res, err
+		}
+		shareP := memory.ShareableCapsulePrincipal()
+		if cc.Principal.Level < shareP.Level {
+			shareP = cc.Principal
+		}
+		res, _, _, err := tb.mem.ExportCapsuleAuthorized(ctx, repo, in.Branch, in.Since, shareP, cc.DisallowBorg)
 		return res, err
 	}
 	var raw []byte

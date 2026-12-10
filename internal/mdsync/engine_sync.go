@@ -308,7 +308,7 @@ func (e *Engine) siphonOnlyMeBlocks(
 	}
 
 	journalPaths := e.resolveVaultJournalPaths()
-	var walletIface = e.mem.Chain().Wallet()
+	walletIface := e.mem.Chain().WalletInterface()
 	reps := make([]StubReplacement, 0, len(plan.OnlyMeBlocks))
 
 	for i, blk := range plan.OnlyMeBlocks {

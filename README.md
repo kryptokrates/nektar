@@ -7,7 +7,7 @@
 <h1 align="center">nektar</h1>
 
 <p align="center">
-  <strong>Provable memory for AI agents — prove to customers and auditors what your agent knew and cited at time <em>T</em>, in one static zero-CGO Go binary.</strong>
+  <strong>One provable brain for every AI you use — sync <code>.md</code> plans across 21 AI tools, siphon <code>Only Me</code> secrets off disk, and prove what any agent knew at time <em>T</em> in one static zero-CGO Go binary.</strong>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ remember (0.47 ms)  ──►  anchor (20s Merkle batch)  ──►  prove (.rec
 | Approach | What happens in a dispute or audit | With Nektar |
 |---|---|---|
 | **Postgres / Vector DB / Mem0** | The operator controls the database and can silently edit or delete past records after an incident. | Dirty memories batch into a double-SHA-256 Merkle root anchored on-chain every 20s; altering 1 byte breaks verification. |
-| **Plain Git repo / Markdown** | Local history and timestamps can be rewritten (`git rebase`) with no external timestamp witness. | Git-native branches, diffs, and blame bound to public PoW block headers and verifiable offline via `.receipt.json`. |
+| **Plain Git repo / raw `.md` plans** | Every coding agent can `cat` every secret on disk; concurrent multi-agent edits clobber each other; stale assumptions linger and history can be rebased. | CommonMark AST 3-way section merge + epistemic drift cascades + `> [!ONLY-ME]` blocks siphoned off disk into CLKA `Level 80` (readable only by explicitly unlocked AI apps, redacted as hash-preserving `BlobStub`s in shared `.nkt` Capsules). |
 | **LLM chat logs / RAG traces** | Answers blend recalled facts with hallucinated prose; auditors must trust your SaaS dashboard. | `groundedAnswer` strips unsupported claims and emits a self-contained receipt verifiable offline with zero trust in your server. |
 
 Try a live sample proof (and test 1-byte tamper detection in your browser with zero install) at **[nektar.run/verify](https://nektar.run/verify)**.

@@ -10,7 +10,10 @@ import (
 	"strings"
 	"time"
 
+	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
+
 	"github.com/kryptokrates/nektar/internal/bstack"
+	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -617,8 +620,97 @@ func (s *Service) ExportFragmentCapsuleStream(ctx context.Context, w io.Writer, 
 
 // ExportCapsule packages repo (full history or incremental sinceCommit..head delta) into a
 // self-verifying .nkt MemoryCapsule, stores it in BRC-167 CHIRP, and returns metadata + raw bytes.
+// MaxShareableCapsuleLevel caps unencrypted (mode 0x00) shareable .nkt Capsule exports at Level 25
+// ("My AI Apps"), automatically redacting Level 80 ("Only Me") vault blobs into hash-preserving
+// BlobStubs + SubsetDisclosureProofs unless exported via ExportVaultCapsule (mode 0x01 AEAD).
+const MaxShareableCapsuleLevel = 25
+
+var vaultCapsuleProtocol = sdkwallet.Protocol{
+	SecurityLevel: sdkwallet.SecurityLevelEveryAppAndCounterparty,
+	Protocol:      "nektar backup",
+}
+
+const vaultCapsuleKeyID = "capsule-vault-v1"
+
+// ShareableCapsulePrincipal returns the default clearance principal for unencrypted shareable .nkt exports.
+func ShareableCapsulePrincipal() policy.Principal {
+	return policy.Principal{Type: "Agent", ID: "capsule-share", Level: MaxShareableCapsuleLevel}
+}
+
+// SelfWrapCapsuleDEK wraps a 32-byte outer CapsuleModeAEAD DEK using the node's BRC-42 self-key.
+func (s *Service) SelfWrapCapsuleDEK(ctx context.Context) func(dek []byte) ([]byte, string, error) {
+	return func(dek []byte) ([]byte, string, error) {
+		if s == nil || s.port == nil || s.port.WalletInterface() == nil {
+			return nil, "", errors.New("memory: BRC-100 wallet required for --vault AEAD capsule export")
+		}
+		encRes, err := s.port.WalletInterface().Encrypt(ctx, sdkwallet.EncryptArgs{
+			ProtocolID:   vaultCapsuleProtocol,
+			KeyID:        vaultCapsuleKeyID,
+			Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeSelf},
+			Plaintext:    dek,
+		}, chain.Originator)
+		if err != nil || encRes == nil || len(encRes.Ciphertext) == 0 {
+			return nil, "", fmt.Errorf("memory: BRC-42 wrap vault capsule DEK: %w", err)
+		}
+		return encRes.Ciphertext, s.port.IdentityPubHex(), nil
+	}
+}
+
+// SelfUnwrapCapsuleDEK unwraps an outer CapsuleModeAEAD DEK sealed by SelfWrapCapsuleDEK.
+func (s *Service) SelfUnwrapCapsuleDEK(ctx context.Context) func(hdr memrepo.CapsuleEnvelopeHeader) ([]byte, error) {
+	return func(hdr memrepo.CapsuleEnvelopeHeader) ([]byte, error) {
+		if s == nil || s.port == nil || s.port.WalletInterface() == nil {
+			return nil, errors.New("memory: BRC-100 wallet required to decrypt AEAD vault capsule")
+		}
+		decRes, err := s.port.WalletInterface().Decrypt(ctx, sdkwallet.DecryptArgs{
+			ProtocolID:   vaultCapsuleProtocol,
+			KeyID:        vaultCapsuleKeyID,
+			Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeSelf},
+			Ciphertext:   hdr.WrappedDEK,
+		}, chain.Originator)
+		if err != nil || decRes == nil {
+			return nil, fmt.Errorf("memory: BRC-42 unwrap vault capsule DEK: %w", err)
+		}
+		return decRes.Plaintext, nil
+	}
+}
+
+// ExportVaultCapsule packages repo (including Level 80 "Only Me" personal vault fragments) inside a
+// mandatory outer BRC-42/AES-256-GCM CapsuleModeAEAD (0x01) envelope for safe cross-machine recovery.
+func (s *Service) ExportVaultCapsule(ctx context.Context, repo, branch, sinceCommit string) (*CapsuleExportResult, *memrepo.MemoryCapsule, []byte, error) {
+	op := ownerPrincipal()
+	capObj, err := s.buildMemoryCapsule(ctx, repo, branch, sinceCommit, op, false)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var buf bytes.Buffer
+	encOpts := s.capsuleEncodeOpts(ctx, &CapsuleExportOpts{
+		SelfContained:   true,
+		SignExport:      true,
+		Principal:       &op,
+		WrapDEK:         s.SelfWrapCapsuleDEK(ctx),
+		RecipientPubHex: s.port.IdentityPubHex(),
+	})
+	if err := memrepo.WriteCapsuleStream(&buf, capObj, encOpts); err != nil {
+		return nil, nil, nil, err
+	}
+	encoded := buf.Bytes()
+	res := &CapsuleExportResult{
+		Repo:           capObj.Repo,
+		Branch:         capObj.Branch,
+		BaseCommit:     capObj.BaseCommit,
+		HeadCommit:     capObj.HeadCommit,
+		GenesisShardID: capObj.GenesisShardID,
+		CommitCount:    len(capObj.Commits),
+		BlobCount:      len(capObj.Blobs),
+		AnchorCount:    len(capObj.Anchors),
+		SizeBytes:      len(encoded),
+	}
+	return res, capObj, encoded, nil
+}
+
 func (s *Service) ExportCapsule(ctx context.Context, repo, branch, sinceCommit string) (*CapsuleExportResult, *memrepo.MemoryCapsule, []byte, error) {
-	return s.ExportCapsuleAuthorized(ctx, repo, branch, sinceCommit, ownerPrincipal(), false)
+	return s.ExportCapsuleAuthorized(ctx, repo, branch, sinceCommit, ShareableCapsulePrincipal(), false)
 }
 
 // ExportCapsuleAuthorized packages repo into a .nkt MemoryCapsule while enforcing Cedar read
@@ -671,6 +763,9 @@ func (s *Service) ImportCapsule(ctx context.Context, raw []byte, chirpURL, targe
 //
 //nolint:revive // exported signature preserved for cross-package callers
 func (s *Service) ImportCapsuleStream(ctx context.Context, r io.Reader, targetRepo, targetBranch string, mergeIntoMain bool, principal *policy.Principal, unwrapDEK func(memrepo.CapsuleEnvelopeHeader) ([]byte, error)) (*CapsuleImportResult, error) {
+	if unwrapDEK == nil {
+		unwrapDEK = s.SelfUnwrapCapsuleDEK(ctx)
+	}
 	capObj, err := memrepo.ReadCapsuleStream(r, memrepo.CapsuleVerifyOpts{
 		Objects:   s.objects,
 		UnwrapDEK: unwrapDEK,
@@ -744,6 +839,9 @@ func (s *Service) ImportCapsuleWithOpts(ctx context.Context, raw []byte, chirpUR
 		unwrapDEK = opts.UnwrapDEK
 		strategy = opts.MergeStrategy
 		resolutions = opts.Resolutions
+	}
+	if unwrapDEK == nil {
+		unwrapDEK = s.SelfUnwrapCapsuleDEK(ctx)
 	}
 	capObj, err := memrepo.ReadCapsuleStream(bytes.NewReader(raw), memrepo.CapsuleVerifyOpts{
 		Objects:   s.objects,

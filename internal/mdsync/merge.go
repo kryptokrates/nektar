@@ -168,6 +168,6 @@ func (e *Engine) openSectionFragmentText(f store.FragmentRecord) (string, bool) 
 	return e.mem.OpenLocalFragmentPreview(e.baseCtx, f)
 }
 
-func parseProvSafe(raw []byte) (*core.Provenance, error) {
+func parseProvSafe(raw []byte) (core.Provenance, error) {
 	return core.ParseProvenance(raw)
 }

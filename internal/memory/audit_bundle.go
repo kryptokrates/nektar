@@ -101,6 +101,7 @@ type ExportAuditOptions struct {
 	GenesisIssuerPub string
 	AutoAnchorLaw    bool
 	AllowUnanchored  bool
+	DiscloseOnlyMe   bool // false (default) redacts raw Data on Level >= 80 Only Me citations, disclosing only MPE-proven cited claims + CiphertextSHA256
 }
 
 // AuditBundleVerification summarizes the standalone offline verification verdict for an AuditBundle.
@@ -388,12 +389,22 @@ func (s *Service) ExportAuditBundleWithOpts(ctx context.Context, tokenOrHash str
 		if err != nil {
 			return nil, err
 		}
-		if idxs := claimIdxByKey[key]; len(idxs) > 0 && !ev.UnanchoredDraft {
+		idxs := claimIdxByKey[key]
+		if !opts.DiscloseOnlyMe && ev.Level >= 80 && !ev.UnanchoredDraft && len(idxs) == 0 {
+			idxs = inferOnlyMeCitedClaimIndices(rcp, ref.BaseRef(), ev.Data)
+		}
+		if len(idxs) > 0 && !ev.UnanchoredDraft {
 			if fp, fpErr := s.ProveFragmentClaimsAndAssertionsAuthorized(ctx, ref.Shard, ref.Seq, idxs, principal); fpErr == nil && fp != nil && fp.Proof != nil {
 				ev.ClaimProof = fp.Proof
 				ev.DisclosedOpenings = fp.DisclosedClaims
 				ev.DisclosedAssertions = fp.DisclosedAssertions
 			}
+		}
+		if !opts.DiscloseOnlyMe && ev.Level >= 80 && !ev.UnanchoredDraft &&
+			strings.TrimSpace(ev.CiphertextSHA256) != "" && ev.ClaimProof != nil && len(ev.DisclosedOpenings) > 0 {
+			ev.RedactedPlaintext = true
+			ev.Data = nil
+			ev.AcceptedAtoms = nil
 		}
 		bundle.Citations[key] = ev
 		if dagProof, pErr := s.ProvePolicyAuthorization(principal, "read", policy.Resource{
@@ -731,9 +742,95 @@ func (s *Service) populateAuditPremiseAncestors(ctx context.Context, bundle *Aud
 	return nil
 }
 
+func collectReceiptQuotesForRef(rcp *reasoning.Receipt, baseRef reasoning.FragmentRef) []string {
+	var quotes []string
+	for _, gc := range rcp.GroundedClaims {
+		citesRef := false
+		for _, cr := range gc.Cites {
+			if cr.Shard == baseRef.Shard && cr.Seq == baseRef.Seq {
+				citesRef = true
+				break
+			}
+		}
+		for _, qr := range gc.Quotes {
+			if qr.Shard == baseRef.Shard && qr.Seq == baseRef.Seq {
+				citesRef = true
+				if q := strings.TrimSpace(qr.Quote); q != "" {
+					quotes = append(quotes, q)
+				}
+			}
+		}
+		if citesRef {
+			if t := strings.TrimSpace(gc.Text); t != "" {
+				quotes = append(quotes, t)
+			}
+		}
+	}
+	return quotes
+}
+
+func matchAtomsAgainstQuotes(atoms []core.AtomicClaim, quotes []string) []int {
+	var matched []int
+	for i, a := range atoms {
+		aLower := strings.ToLower(strings.TrimSpace(a.Text))
+		for _, q := range quotes {
+			qLower := strings.ToLower(q)
+			if qLower != "" && (strings.Contains(aLower, qLower) || strings.Contains(qLower, aLower)) {
+				matched = append(matched, i)
+				break
+			}
+		}
+	}
+	return matched
+}
+
+func inferOnlyMeCitedClaimIndices(rcp *reasoning.Receipt, baseRef reasoning.FragmentRef, data []byte) []int {
+	if len(data) == 0 {
+		return nil
+	}
+	atoms := core.SegmentAtomicClaims(string(data))
+	if len(atoms) == 0 {
+		return nil
+	}
+	if len(atoms) == 1 || rcp == nil {
+		return []int{0}
+	}
+	quotes := collectReceiptQuotesForRef(rcp, baseRef)
+	if matched := matchAtomsAgainstQuotes(atoms, quotes); len(matched) > 0 {
+		return matched
+	}
+	out := make([]int, len(atoms))
+	for i := range atoms {
+		out[i] = i
+	}
+	return out
+}
+
+func isAllowedOnlyMeRedactedCitation(ev AuditFragmentEvidence) bool {
+	return ev.Level >= 80 &&
+		strings.TrimSpace(ev.CiphertextSHA256) != "" &&
+		len(ev.Data) == 0 &&
+		ev.ClaimProof != nil &&
+		len(ev.DisclosedOpenings) > 0
+}
+
+func reconstructDisclosedOpeningsText(ev AuditFragmentEvidence) string {
+	parts := make([]string, 0, len(ev.DisclosedOpenings))
+	for _, op := range ev.DisclosedOpenings {
+		txt := strings.TrimSpace(op.Claim.Text)
+		if op.Claim.Literal != "" && !strings.Contains(txt, op.Claim.Literal) {
+			txt = strings.TrimRight(txt, "\n") + "\n" + op.Claim.Literal
+		}
+		if txt != "" {
+			parts = append(parts, txt)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedactedPlaintext bool) (string, error) {
 	if ev.RedactedPlaintext {
-		if !allowRedactedPlaintext {
+		if !allowRedactedPlaintext && !isAllowedOnlyMeRedactedCitation(ev) {
 			return "", fmt.Errorf("fragment %s#%d redactedPlaintext is forbidden on direct citations/rules", ev.Shard, ev.Seq)
 		}
 		if strings.TrimSpace(ev.CiphertextSHA256) == "" || len(ev.Data) > 0 {
@@ -814,6 +911,9 @@ func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragment
 		}
 	}
 	txt := string(ev.Data)
+	if ev.RedactedPlaintext && len(ev.Data) == 0 && len(ev.DisclosedOpenings) > 0 {
+		txt = reconstructDisclosedOpeningsText(ev)
+	}
 	if len(ev.AcceptedAtoms) > 0 {
 		txt = strings.TrimRight(txt, "\n") + "\n" + strings.Join(ev.AcceptedAtoms, "\n")
 	}
@@ -1467,6 +1567,9 @@ func verifyAuditDerivationsOffline(
 
 func extractOfflineAuditClaimText(ev AuditFragmentEvidence, ref reasoning.FragmentRef) (string, bool) {
 	if !ref.Claim.HasIndex() {
+		if ev.RedactedPlaintext && len(ev.Data) == 0 && len(ev.DisclosedOpenings) > 0 {
+			return reconstructDisclosedOpeningsText(ev), true
+		}
 		return string(ev.Data), true
 	}
 	idx := ref.Claim.Index()

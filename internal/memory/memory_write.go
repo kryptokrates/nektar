@@ -1185,6 +1185,7 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 		bus.Publish("shard:"+in.Shard, "fragment_committed", map[string]any{
 			"shard":     stored.Shard,
 			"seq":       stored.Seq,
+			"level":     stored.Level,
 			"leaf":      stored.Leaf,
 			"hdp":       stored.HDP,
 			"distilled": stored.Distilled,

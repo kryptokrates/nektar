@@ -394,14 +394,14 @@ func resolveHookBearerToken(info *server.DaemonInfo, client string) string {
 	return strings.TrimSpace(info.AuthToken)
 }
 
-func offlineHookPrincipal(mem *memory.Service, client string) *policy.Principal {
+func offlineHookPrincipal(mem *memory.Service, client string) policy.Principal {
 	cid := core.NormalizeDockClientID(client)
 	clearance := server.ResolveDockedClientClearanceFromDB(mem, cid)
 	id := "docked-app"
 	if cid != "" {
 		id = "dock:" + cid
 	}
-	return &policy.Principal{
+	return policy.Principal{
 		Type:  "Agent",
 		ID:    id,
 		Level: int64(clearance),

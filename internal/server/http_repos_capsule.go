@@ -78,23 +78,51 @@ func (a *App) handleRepoExportCapsule(w http.ResponseWriter, r *http.Request) {
 	branch := strings.TrimSpace(r.URL.Query().Get("branch"))
 	since := strings.TrimSpace(r.URL.Query().Get("since"))
 	cc := CallerContextFor(r.Context(), policy.Principal{})
+	vaultMode := r.URL.Query().Get("vault") == "1" || strings.EqualFold(r.URL.Query().Get("vault"), "true")
+	if vaultMode && !cc.IsOperator {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authentication required for --vault capsule export"})
+		return
+	}
+	shareP := memory.ShareableCapsulePrincipal()
+	if cc.Principal.Level < shareP.Level {
+		shareP = cc.Principal
+	}
 	accept := strings.ToLower(strings.TrimSpace(r.Header.Get("Accept")))
 	if r.URL.Query().Get("download") == "1" || strings.Contains(accept, capsuleContentType) {
 		selfContained := r.URL.Query().Get("selfContained") != "0"
 		safeRepo := strings.ReplaceAll(repo, "/", "_")
+		ext := ".nkt"
+		if vaultMode {
+			ext = ".vault.nkt"
+		}
 		w.Header().Set("Content-Type", capsuleContentType)
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.nkt"`, safeRepo))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s%s"`, safeRepo, ext))
 		w.WriteHeader(http.StatusOK)
-		p := cc.Principal
-		_, _ = a.mem.ExportCapsuleStream(r.Context(), w, repo, branch, since, &memory.CapsuleExportOpts{
+		expOpts := &memory.CapsuleExportOpts{
 			SelfContained: selfContained,
 			SignExport:    true,
-			Principal:     &p,
+			Principal:     &shareP,
 			DisallowBorg:  cc.DisallowBorg,
-		})
+		}
+		if vaultMode {
+			op := cc.Principal
+			expOpts.Principal = &op
+			expOpts.WrapDEK = a.mem.SelfWrapCapsuleDEK(r.Context())
+			expOpts.RecipientPubHex = a.mem.Chain().IdentityPubHex()
+		}
+		_, _ = a.mem.ExportCapsuleStream(r.Context(), w, repo, branch, since, expOpts)
 		return
 	}
-	res, _, _, err := a.mem.ExportCapsuleAuthorized(r.Context(), repo, branch, since, cc.Principal, cc.DisallowBorg)
+	if vaultMode {
+		res, _, _, err := a.mem.ExportVaultCapsule(r.Context(), repo, branch, since)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+	res, _, _, err := a.mem.ExportCapsuleAuthorized(r.Context(), repo, branch, since, shareP, cc.DisallowBorg)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

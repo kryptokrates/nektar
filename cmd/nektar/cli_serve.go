@@ -331,6 +331,32 @@ func startServeSubsystems(ctx context.Context, rt *runtimeBundle, appRef *atomic
 		}()
 	}
 	if rt.mem != nil {
+		if bus := rt.mem.EventBus(); bus != nil && backupMgr != nil {
+			vaultSub := bus.Subscribe([]string{"shard:*"}, 64)
+			subWG.Add(1)
+			go func() {
+				defer subWG.Done()
+				defer vaultSub.Close()
+				for {
+					select {
+					case <-subCtx.Done():
+						return
+					case ev, ok := <-vaultSub.Events():
+						if !ok {
+							return
+						}
+						if ev.Kind != "fragment_committed" {
+							continue
+						}
+						if m, okM := ev.Payload.(map[string]any); okM {
+							if lvl, okL := m["level"].(int); okL && lvl >= 80 {
+								backupMgr.NotifyUrgentCommit(subCtx, backup.DefaultOnlyMeBackupDebounce)
+							}
+						}
+					}
+				}
+			}()
+		}
 		if watched, wErr := rt.mem.ListWatchedRepos(); wErr == nil && len(watched) > 0 {
 			subWG.Add(1)
 			go func() {

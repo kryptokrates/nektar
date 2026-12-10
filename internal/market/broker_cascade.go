@@ -52,6 +52,7 @@ func (b *Broker) DispatchCascadeNotice(ctx context.Context, sub memory.CascadeSu
 
 	created := uint64(max(time.Now().Unix(), 1))
 	expires := created + cascadeBboxDefaultTTLSeconds
+	spec.RelaySecretHex = b.prepareRelaySecret(ctx, hosts)
 	_, envCBOR, _, err := bstack.SealNativeBboxCascadeNotice(ctx, w, normOffice, fromPub, toPub, spec, created, expires)
 	if err != nil {
 		return fmt.Errorf("market: seal cascade bbox notice: %w", err)
@@ -63,6 +64,7 @@ func (b *Broker) DispatchCascadeNotice(ctx context.Context, sub memory.CascadeSu
 		Topic:            topic,
 		RecipientPub:     toPub,
 		EnvelopeCBOR:     envCBOR,
+		RelaySecretHex:   spec.RelaySecretHex,
 		ExpiresUnix:      expires,
 		MintWallet:       w,
 		UseWalletPostage: true,
@@ -101,6 +103,7 @@ func (b *Broker) SendCascadeSubscription(ctx context.Context, upstreamPub string
 
 	created := uint64(max(time.Now().Unix(), 1))
 	expires := created + cascadeBboxDefaultTTLSeconds
+	spec.RelaySecretHex = b.prepareRelaySecret(ctx, hosts)
 	_, envCBOR, _, err := bstack.SealNativeBboxCascadeSub(ctx, w, normOffice, fromPub, toPub, spec, created, expires)
 	if err != nil {
 		return fmt.Errorf("market: seal cascade_sub bbox envelope: %w", err)
@@ -112,6 +115,7 @@ func (b *Broker) SendCascadeSubscription(ctx context.Context, upstreamPub string
 		Topic:            topic,
 		RecipientPub:     toPub,
 		EnvelopeCBOR:     envCBOR,
+		RelaySecretHex:   spec.RelaySecretHex,
 		ExpiresUnix:      expires,
 		MintWallet:       w,
 		UseWalletPostage: true,
@@ -180,29 +184,29 @@ func (b *Broker) resolveLocalBboxDecrypter(toBytes []byte) (boxrec.Decrypter, st
 	return nil, "", false
 }
 
-func (b *Broker) handleBboxCascadeItem(ctx context.Context, hubURL, normOffice string, it *reader.Item) (bool, error) {
+func (b *Broker) handleBboxCascadeItem(ctx context.Context, hubURL, normOffice string, it *reader.Item) (bool, string, error) {
 	if b == nil || b.mem == nil || it == nil || it.Envelope() == nil {
-		return false, nil
+		return false, "", nil
 	}
 	if b.hasSeenCascadeBboxTxDurable(it.Txid) {
-		return false, nil
+		return false, "", nil
 	}
 	env := it.Envelope()
 	decW, toPubHex, isWalletKey := b.resolveLocalBboxDecrypter(env.To)
 	if decW == nil {
-		return isWalletKey, nil
+		return isWalletKey, "", nil
 	}
 	spec, _, err := bstack.OpenNativeBboxCascadeEnvelope(ctx, decW, toPubHex, env)
 	if err != nil {
-		return isWalletKey, nil // malformed or invalid signature: retire without retrying forever
+		return isWalletKey, "", nil // malformed or invalid signature: retire without retrying forever
 	}
 	fromPubHex := strings.ToLower(hex.EncodeToString(env.From))
 	evs, applyErr := b.mem.ApplyRemoteCascadeNotice(ctx, fromPubHex, spec)
 	if applyErr != nil {
 		if errors.Is(applyErr, memory.ErrUnauthorizedCascadeSender) {
-			return isWalletKey, nil // unpinned spoofer: drop permanently & retire carrier
+			return isWalletKey, "", nil // unpinned spoofer: drop permanently & retire carrier
 		}
-		return isWalletKey, applyErr
+		return isWalletKey, spec.RelaySecretHex, applyErr
 	}
 	b.markSeenCascadeBboxTxDurable(it.Txid, time.Now().Unix())
 	if len(evs) > 0 {
@@ -213,24 +217,24 @@ func (b *Broker) handleBboxCascadeItem(ctx context.Context, hubURL, normOffice s
 			"count":  len(evs),
 		})
 	}
-	return isWalletKey, nil
+	return isWalletKey, spec.RelaySecretHex, nil
 }
 
-func (b *Broker) handleBboxCascadeSubItem(ctx context.Context, hubURL string, it *reader.Item) (bool, error) {
+func (b *Broker) handleBboxCascadeSubItem(ctx context.Context, hubURL string, it *reader.Item) (bool, string, error) {
 	if b == nil || b.mem == nil || it == nil || it.Envelope() == nil {
-		return false, nil
+		return false, "", nil
 	}
 	if b.hasSeenCascadeBboxTxDurable(it.Txid) {
-		return false, nil
+		return false, "", nil
 	}
 	env := it.Envelope()
 	decW, toPubHex, isWalletKey := b.resolveLocalBboxDecrypter(env.To)
 	if decW == nil {
-		return isWalletKey, nil
+		return isWalletKey, "", nil
 	}
 	subSpec, _, err := bstack.OpenNativeBboxCascadeSubEnvelope(ctx, decW, toPubHex, env)
 	if err != nil {
-		return isWalletKey, nil
+		return isWalletKey, "", nil
 	}
 	fromPubHex := strings.ToLower(hex.EncodeToString(env.From))
 	hosts := append([]string(nil), subSpec.SubscriberHosts...)
@@ -247,5 +251,5 @@ func (b *Broker) handleBboxCascadeSubItem(ctx context.Context, hubURL string, it
 		Source:         "bbox:cascade_sub",
 	})
 	b.markSeenCascadeBboxTxDurable(it.Txid, time.Now().Unix())
-	return isWalletKey, nil
+	return isWalletKey, subSpec.RelaySecretHex, nil
 }

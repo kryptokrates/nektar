@@ -24,6 +24,7 @@ type persistedBboxOutboxItem struct {
 	Box              string   `json:"box"`
 	RecipientPub     string   `json:"recipientPub"`
 	EnvelopeB64      string   `json:"envelopeB64"`
+	RelaySecretHex   string   `json:"relaySecretHex,omitempty"`
 	ExpiresUnix      uint64   `json:"expiresUnix"`
 	UseWalletPostage bool     `json:"useWalletPostage,omitempty"`
 	CreatedAt        int64    `json:"createdAt"`
@@ -111,13 +112,24 @@ func (b *Broker) WarmPostageTrees(ctx context.Context) {
 }
 
 func (b *Broker) enqueueBboxOutbox(hosts []string, office, box, recipientPub string, envCBOR []byte, expiresUnix uint64) {
-	b.enqueueBboxOutboxWithPostage(hosts, office, box, recipientPub, envCBOR, expiresUnix, false)
+	b.enqueueBboxOutboxWithRelay(hosts, office, box, recipientPub, envCBOR, "", expiresUnix, false)
 }
 
 func (b *Broker) enqueueBboxOutboxWithPostage(
 	hosts []string,
 	office, box, recipientPub string,
 	envCBOR []byte,
+	expiresUnix uint64,
+	useWalletPostage bool,
+) {
+	b.enqueueBboxOutboxWithRelay(hosts, office, box, recipientPub, envCBOR, "", expiresUnix, useWalletPostage)
+}
+
+func (b *Broker) enqueueBboxOutboxWithRelay(
+	hosts []string,
+	office, box, recipientPub string,
+	envCBOR []byte,
+	relaySecretHex string,
 	expiresUnix uint64,
 	useWalletPostage bool,
 ) {
@@ -147,6 +159,7 @@ func (b *Broker) enqueueBboxOutboxWithPostage(
 		Box:              box,
 		RecipientPub:     strings.ToLower(strings.TrimSpace(recipientPub)),
 		EnvelopeB64:      base64.StdEncoding.EncodeToString(envCBOR),
+		RelaySecretHex:   strings.TrimSpace(relaySecretHex),
 		ExpiresUnix:      expiresUnix,
 		UseWalletPostage: useWalletPostage,
 		CreatedAt:        now,
@@ -224,9 +237,13 @@ func (b *Broker) DrainBboxOutbox(ctx context.Context) int {
 					beef, mErr = b.mintBboxCarrierBEEF(ctx, mintW, envCBOR)
 				}
 				if mErr == nil {
-					if n, sErr := b.disc.SubmitTopicBEEF(ctx, "bbox:"+it.Box, hosts, beef, []string{topic}); sErr == nil && n > 0 {
-						b.Telemetry().ObserveBBoxRelay(time.Since(outboxStart), "ok")
-						sent = true
+					relayHdr, rErr := b.fundRelayBountyHeader(ctx, hosts, beef, it.RelaySecretHex)
+					if rErr == nil {
+						subCtx := submitCtxWithRelayHeader(ctx, relayHdr)
+						if n, sErr := b.disc.SubmitTopicBEEF(subCtx, "bbox:"+it.Box, hosts, beef, []string{topic}); sErr == nil && n > 0 {
+							b.Telemetry().ObserveBBoxRelay(time.Since(outboxStart), "ok")
+							sent = true
+						}
 					}
 				}
 			}

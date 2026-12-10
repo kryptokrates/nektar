@@ -605,6 +605,10 @@ func (b *Broker) mintWalletBboxCarrierBEEF(ctx context.Context, w sdkwallet.Inte
 }
 
 func (b *Broker) publishWalletBboxReceiptAsync(hubURL, office, envTxID string, created uint64) {
+	b.publishWalletBboxReceiptWithSecretAsync(hubURL, office, envTxID, "", created)
+}
+
+func (b *Broker) publishWalletBboxReceiptWithSecretAsync(hubURL, office, envTxID, relaySecretHex string, created uint64) {
 	if b.disc == nil || b.mem == nil || b.mem.Chain() == nil || b.mem.Chain().WalletInterface() == nil || len(envTxID) != 64 || strings.HasPrefix(envTxID, "br-") {
 		return
 	}
@@ -612,6 +616,10 @@ func (b *Broker) publishWalletBboxReceiptAsync(hubURL, office, envTxID string, c
 	topic, err := boxrec.Topic(normOffice)
 	if err != nil {
 		return
+	}
+	var secrets map[string][32]byte
+	if sec, ok := bstack.DecodeRelaySecretHex(relaySecretHex); ok {
+		secrets = map[string][32]byte{envTxID: sec}
 	}
 	b.spawnTracked(10*time.Second, func(rCtx context.Context) {
 		w := b.mem.Chain().WalletInterface()
@@ -624,7 +632,7 @@ func (b *Broker) publishWalletBboxReceiptAsync(hubURL, office, envTxID string, c
 		if sErr != nil {
 			return
 		}
-		rcptBEEF, _, mErr := bstack.MintNativeBboxReceipt(rCtx, w, normOffice, idPub, []string{envTxID}, created, fundTx, vout)
+		rcptBEEF, _, mErr := bstack.MintNativeBboxReceiptWithSecrets(rCtx, w, normOffice, idPub, []string{envTxID}, secrets, created, fundTx, vout)
 		if mErr != nil {
 			return
 		}
@@ -858,6 +866,7 @@ func (b *Broker) sendNATBoxCallCarrier(
 		return err
 	}
 	nowUnix := uint64(max(time.Now().Unix(), 1))
+	relaySecretHex := b.prepareRelaySecret(ctx, hosts)
 	_, envCBOR, err := bstack.SealNativeBboxBoxCall(
 		ctx,
 		port.WalletInterface(),
@@ -865,13 +874,14 @@ func (b *Broker) sendNATBoxCallCarrier(
 		port.IdentityPubHex(),
 		target.payIdentityPub,
 		bstack.BboxBoxCallSpec{
-			CallID:      callID,
-			BoxName:     target.man.Name,
-			Version:     target.man.Version,
-			CommitHash:  target.commitHash,
-			Input:       input,
-			ReplyOffice: b.PrimaryBboxOffice(),
-			ReplyToPub:  port.IdentityPubHex(),
+			CallID:         callID,
+			BoxName:        target.man.Name,
+			Version:        target.man.Version,
+			CommitHash:     target.commitHash,
+			Input:          input,
+			ReplyOffice:    b.PrimaryBboxOffice(),
+			ReplyToPub:     port.IdentityPubHex(),
+			RelaySecretHex: relaySecretHex,
 		},
 		bstack.BboxPaymentSpec{
 			AtomicBEEF:       atomicBEEF,
@@ -894,6 +904,7 @@ func (b *Broker) sendNATBoxCallCarrier(
 		Topic:             topic,
 		RecipientPub:      target.payIdentityPub,
 		EnvelopeCBOR:      envCBOR,
+		RelaySecretHex:    relaySecretHex,
 		ExpiresUnix:       expUnix,
 		MintWallet:        port.WalletInterface(),
 		UseWalletPostage:  true,
@@ -951,23 +962,23 @@ func (b *Broker) recordBoxBuyerEconomics(priceSats uint64, txid string, alreadyR
 	}
 }
 
-func (b *Broker) handleBboxBoxCallItem(ctx context.Context, hubURL, normOffice string, it *reader.Item) error {
+func (b *Broker) handleBboxBoxCallItem(ctx context.Context, hubURL, normOffice string, it *reader.Item) (string, error) {
 	if b.mem == nil || b.mem.Chain() == nil || b.mem.Chain().WalletInterface() == nil {
-		return nil
+		return "", nil
 	}
 	w := b.mem.Chain().WalletInterface()
 	msg := reader.Open(ctx, w, bstack.Originator, it, b.bboxChainTracker(), time.Now())
 	if msg.Err != nil || msg.Plain == nil {
 		log.Printf("market: bbox box_call open tx=%s: %v", it.Txid, msg.Err)
-		return nil //nolint:nilerr // undecryptable/corrupt peer box_call envelope is dropped cleanly
+		return "", nil //nolint:nilerr // undecryptable/corrupt peer box_call envelope is dropped cleanly
 	}
 	callSpec, err := bstack.ParseBboxBoxCallExtension(msg.Plain)
 	if err != nil {
 		log.Printf("market: bbox box_call parse ext tx=%s: %v", it.Txid, err)
-		return nil //nolint:nilerr // permanently malformed peer box_call envelope is dropped cleanly
+		return "", nil //nolint:nilerr // permanently malformed peer box_call envelope is dropped cleanly
 	}
 	resSpec := b.executeIncomingNATBoxCall(ctx, w, msg, callSpec)
-	return b.sendNATBoxResultCarrier(ctx, hubURL, normOffice, it.Envelope(), callSpec, resSpec)
+	return callSpec.RelaySecretHex, b.sendNATBoxResultCarrier(ctx, hubURL, normOffice, it.Envelope(), callSpec, resSpec)
 }
 
 func (b *Broker) executeIncomingNATBoxCall(
@@ -1219,6 +1230,7 @@ func (b *Broker) sendNATBoxResultCarrier(
 		return err
 	}
 	nowUnix := uint64(max(time.Now().Unix(), 1))
+	resSpec.RelaySecretHex = b.prepareRelaySecret(ctx, hosts)
 	_, envCBOR, err := bstack.SealNativeBboxBoxResult(
 		ctx,
 		port.WalletInterface(),
@@ -1240,6 +1252,7 @@ func (b *Broker) sendNATBoxResultCarrier(
 		Topic:             topic,
 		RecipientPub:      replyTo,
 		EnvelopeCBOR:      envCBOR,
+		RelaySecretHex:    resSpec.RelaySecretHex,
 		ExpiresUnix:       expUnix,
 		MintWallet:        port.WalletInterface(),
 		UseWalletPostage:  true,
@@ -1247,19 +1260,19 @@ func (b *Broker) sendNATBoxResultCarrier(
 	})
 }
 
-func (b *Broker) handleBboxBoxResultItem(ctx context.Context, it *reader.Item) error {
+func (b *Broker) handleBboxBoxResultItem(ctx context.Context, it *reader.Item) (string, error) {
 	if b.mem == nil || b.mem.Chain() == nil || b.mem.Chain().WalletInterface() == nil {
-		return nil
+		return "", nil
 	}
 	msg := reader.Open(ctx, b.mem.Chain().WalletInterface(), bstack.Originator, it, b.bboxChainTracker(), time.Now())
 	if msg.Err != nil || msg.Plain == nil {
 		log.Printf("market: bbox box_result open tx=%s: %v", it.Txid, msg.Err)
-		return nil //nolint:nilerr // undecryptable/corrupt peer box_result envelope is dropped cleanly
+		return "", nil //nolint:nilerr // undecryptable/corrupt peer box_result envelope is dropped cleanly
 	}
 	resSpec, err := bstack.ParseBboxBoxResultExtension(msg.Plain)
 	if err != nil {
 		log.Printf("market: bbox box_result parse ext tx=%s: %v", it.Txid, err)
-		return nil //nolint:nilerr // permanently malformed peer box_result envelope is dropped cleanly
+		return "", nil //nolint:nilerr // permanently malformed peer box_result envelope is dropped cleanly
 	}
 	fromHex := strings.ToLower(hex.EncodeToString(it.Envelope().From))
 	b.mu.RLock()
@@ -1268,7 +1281,7 @@ func (b *Broker) handleBboxBoxResultItem(ctx context.Context, it *reader.Item) e
 	b.mu.RUnlock()
 	if expPub == "" || !strings.EqualFold(fromHex, expPub) {
 		log.Printf("market: bbox box_result sender mismatch call=%s got=%s want=%s", resSpec.CallID, fromHex, expPub)
-		return nil
+		return resSpec.RelaySecretHex, nil
 	}
 	if ch != nil {
 		select {
@@ -1276,7 +1289,7 @@ func (b *Broker) handleBboxBoxResultItem(ctx context.Context, it *reader.Item) e
 		default:
 		}
 	}
-	return nil
+	return resSpec.RelaySecretHex, nil
 }
 
 func (b *Broker) loadCachedNATBoxExec(txid string) (*cachedNATBoxExec, bool) {

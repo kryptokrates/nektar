@@ -162,6 +162,12 @@ func (s *Service) SubmitTopicBEEF(ctx context.Context, what string, hosts []stri
 	}
 
 	doorLimit := PlaneDoorTopicLimit()
+	if len(extraSubmitHeadersFrom(ctx)) > 0 {
+		if len(eligibleHosts) == 0 {
+			return 0, nil
+		}
+		return s.submitSinglePrimary(ctx, eligibleHosts, beef, topics)
+	}
 	switch TransportMode() {
 	case "unicast":
 		if len(eligibleHosts) == 0 {
@@ -254,12 +260,39 @@ func isTransientHubSubmitError(err error) bool {
 		return false
 	}
 	msg := err.Error()
-	for _, perm := range []string{"HTTP 400:", "HTTP 401:", "HTTP 403:", "HTTP 404:", "HTTP 409:", "HTTP 422:"} {
+	for _, perm := range []string{"HTTP 400:", "HTTP 401:", "HTTP 402:", "HTTP 403:", "HTTP 404:", "HTTP 409:", "HTTP 422:"} {
 		if strings.Contains(msg, perm) {
 			return false
 		}
 	}
 	return true
+}
+
+type extraSubmitHeadersKey struct{}
+
+// WithExtraSubmitHeaders attaches custom HTTP headers (such as X-Nektar-Relay-Bounty) to POST /submit calls.
+func WithExtraSubmitHeaders(ctx context.Context, hdrs map[string]string) context.Context {
+	if len(hdrs) == 0 {
+		return ctx
+	}
+	cp := make(map[string]string, len(hdrs))
+	for k, v := range hdrs {
+		if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+			cp[k] = v
+		}
+	}
+	if len(cp) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, extraSubmitHeadersKey{}, cp)
+}
+
+func extraSubmitHeadersFrom(ctx context.Context) map[string]string {
+	if ctx == nil {
+		return nil
+	}
+	m, _ := ctx.Value(extraSubmitHeadersKey{}).(map[string]string)
+	return m
 }
 
 // submitSinglePrimary emits at most ONE successful submission (trying secondary hosts immediately as failover
@@ -364,6 +397,9 @@ func (s *Service) SubmitBEEF(ctx context.Context, hubURL string, beef []byte, to
 	}
 	req.Header.Set("X-Topics", string(tHdr))
 	req.Header.Set("Content-Type", "application/octet-stream")
+	for k, v := range extraSubmitHeadersFrom(ctx) {
+		req.Header.Set(k, v)
+	}
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		return err

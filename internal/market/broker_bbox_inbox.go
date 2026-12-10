@@ -494,53 +494,55 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 	}
 
 	if normBox == bstack.BboxCascadeBox {
-		useWalletRcpt, err := b.handleBboxCascadeItem(ctx, hubURL, normOffice, it)
+		useWalletRcpt, relaySecretHex, err := b.handleBboxCascadeItem(ctx, hubURL, normOffice, it)
 		if err != nil {
 			return err
 		}
 		b.markSeenBboxTx(it.Txid, now)
 		if !strings.HasPrefix(it.Txid, "br-") {
 			if useWalletRcpt {
-				b.publishWalletBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+				b.publishWalletBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 			} else {
-				b.publishBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+				b.publishBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 			}
 		}
 		return nil
 	}
 	if normBox == bstack.BboxCascadeSubBox {
-		useWalletRcpt, err := b.handleBboxCascadeSubItem(ctx, hubURL, it)
+		useWalletRcpt, relaySecretHex, err := b.handleBboxCascadeSubItem(ctx, hubURL, it)
 		if err != nil {
 			return err
 		}
 		b.markSeenBboxTx(it.Txid, now)
 		if !strings.HasPrefix(it.Txid, "br-") {
 			if useWalletRcpt {
-				b.publishWalletBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+				b.publishWalletBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 			} else {
-				b.publishBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+				b.publishBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 			}
 		}
 		return nil
 	}
 
 	if normBox == "box_call" {
-		if err := b.handleBboxBoxCallItem(ctx, hubURL, normOffice, it); err != nil {
+		relaySecretHex, err := b.handleBboxBoxCallItem(ctx, hubURL, normOffice, it)
+		if err != nil {
 			return err
 		}
 		b.markSeenBboxTx(it.Txid, now)
 		if !strings.HasPrefix(it.Txid, "br-") {
-			b.publishWalletBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+			b.publishWalletBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 		}
 		return nil
 	}
 	if normBox == "box_result" {
-		if err := b.handleBboxBoxResultItem(ctx, it); err != nil {
+		relaySecretHex, err := b.handleBboxBoxResultItem(ctx, it)
+		if err != nil {
 			return err
 		}
 		b.markSeenBboxTx(it.Txid, now)
 		if !strings.HasPrefix(it.Txid, "br-") {
-			b.publishWalletBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+			b.publishWalletBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 		}
 		return nil
 	}
@@ -556,12 +558,16 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 		return nil
 	}
 	aad := bstack.BboxAAD(normOffice, fromPubHex, myPubHex, "", normBox)
-	plainRaw, decErr := bstack.OpenNativeBboxContent(
+	plainRaw, relaySec, hasRelaySec, decErr := bstack.OpenNativeBboxContentWithRelaySecret(
 		ctx, protoWallet, normOffice, normBox, fromPubHex, myPubHex, env.Created, env.Expires, aad, env.Content,
 	)
 	if decErr != nil {
 		log.Printf("market: OpenNativeBboxContent tx=%s box=%s: %v", it.Txid, normBox, decErr)
 		return nil
+	}
+	var relaySecretHex string
+	if hasRelaySec {
+		relaySecretHex = hex.EncodeToString(relaySec[:])
 	}
 
 	// Transparently decompress inline gzip-compressed bbox payloads (strictly rejecting > 4 MiB bombs).
@@ -627,7 +633,7 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 	}
 	b.markSeenBboxNonce(fromPubHex, inner.Nonce, now)
 	b.markSeenBboxTx(it.Txid, now)
-	b.publishBboxReceiptAsync(hubURL, normOffice, it.Txid, uint64(max(now, 1)))
+	b.publishBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 	return nil
 }
 

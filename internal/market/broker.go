@@ -116,8 +116,9 @@ type Broker struct {
 	stopCancel context.CancelFunc
 	wg         sync.WaitGroup
 
-	sseConnected       atomic.Int64
-	postageWarmRunning atomic.Bool
+	sseConnected         atomic.Int64
+	postageWarmRunning   atomic.Bool
+	relayRefundBlocksVal atomic.Uint64
 	sseConnCh    chan struct{}
 	lookupWakeCh chan struct{}
 	bboxWakeCh   chan struct{}

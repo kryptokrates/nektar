@@ -282,23 +282,25 @@ func (b *Broker) sendBboxCarrierMessage(ctx context.Context, in bboxSendInput) e
 	}
 	expires := created + ttl
 	aad := bstack.BboxAAD(normOffice, b.PubHex(), in.RecipientPub, "", normBox)
-	_, envCBOR, err := bstack.SealNativeBboxEnvelope(
-		ctx, protoWallet, normOffice, normBox, b.PubHex(), in.RecipientPub, aad, toSeal, created, expires,
+	relaySecretHex := b.prepareRelaySecret(ctx, in.Hosts)
+	_, envCBOR, err := bstack.SealNativeBboxEnvelopeWithRelaySecret(
+		ctx, protoWallet, normOffice, normBox, b.PubHex(), in.RecipientPub, aad, toSeal, relaySecretHex, created, expires,
 	)
 	if err != nil {
 		return fmt.Errorf("market: seal native bbox envelope: %w", err)
 	}
 	return b.deliverSealedBboxEnvelope(ctx, sealedBboxDelivery{
-		Hosts:         in.Hosts,
-		Office:        normOffice,
-		Box:           normBox,
-		Topic:         topic,
-		RecipientPub:  in.RecipientPub,
-		EnvelopeCBOR:  envCBOR,
-		ExpiresUnix:   expires,
-		MintWallet:    protoWallet,
-		RecordMetrics: true,
-		Start:         start,
+		Hosts:          in.Hosts,
+		Office:         normOffice,
+		Box:            normBox,
+		Topic:          topic,
+		RecipientPub:   in.RecipientPub,
+		EnvelopeCBOR:   envCBOR,
+		RelaySecretHex: relaySecretHex,
+		ExpiresUnix:    expires,
+		MintWallet:     protoWallet,
+		RecordMetrics:  true,
+		Start:          start,
 	})
 }
 
@@ -309,6 +311,7 @@ type sealedBboxDelivery struct {
 	Topic             string
 	RecipientPub      string
 	EnvelopeCBOR      []byte
+	RelaySecretHex    string
 	ExpiresUnix       uint64
 	MintWallet        sdkwallet.Interface
 	UseWalletPostage  bool
@@ -334,7 +337,7 @@ func (b *Broker) deliverSealedBboxEnvelope(ctx context.Context, d sealedBboxDeli
 	}
 	fallbackOrQueue := func(cause error) error {
 		observe("failed")
-		b.enqueueBboxOutboxWithPostage(d.Hosts, d.Office, d.Box, d.RecipientPub, d.EnvelopeCBOR, d.ExpiresUnix, d.UseWalletPostage)
+		b.enqueueBboxOutboxWithRelay(d.Hosts, d.Office, d.Box, d.RecipientPub, d.EnvelopeCBOR, d.RelaySecretHex, d.ExpiresUnix, d.UseWalletPostage)
 		return cause
 	}
 
@@ -356,7 +359,12 @@ func (b *Broker) deliverSealedBboxEnvelope(ctx context.Context, d sealedBboxDeli
 	if err != nil {
 		return fallbackOrQueue(fmt.Errorf("market: mint bbox carrier (queued in durable bbox_outbox): %w", err))
 	}
-	n, err := b.disc.SubmitTopicBEEF(ctx, "bbox:"+d.Box, d.Hosts, carrierBEEF, []string{d.Topic})
+	relayHdr, rErr := b.fundRelayBountyHeader(ctx, d.Hosts, carrierBEEF, d.RelaySecretHex)
+	if rErr != nil {
+		return fallbackOrQueue(rErr)
+	}
+	subCtx := submitCtxWithRelayHeader(ctx, relayHdr)
+	n, err := b.disc.SubmitTopicBEEF(subCtx, "bbox:"+d.Box, d.Hosts, carrierBEEF, []string{d.Topic})
 	if err != nil {
 		if strings.Contains(err.Error(), "not exactly the carrier and its proven funding tree") {
 			err = fmt.Errorf("%w: %w", ErrBboxTreeAwaitingBlock, err)
@@ -555,6 +563,10 @@ func (b *Broker) mintBboxCarrierBEEF(ctx context.Context, protoWallet sdkwallet.
 }
 
 func (b *Broker) publishBboxReceiptAsync(hubURL, office, envTxID string, created uint64) {
+	b.publishBboxReceiptWithSecretAsync(hubURL, office, envTxID, "", created)
+}
+
+func (b *Broker) publishBboxReceiptWithSecretAsync(hubURL, office, envTxID, relaySecretHex string, created uint64) {
 	if b.disc == nil || b.engine == nil || b.engine.signer == nil || len(envTxID) != 64 || strings.HasPrefix(envTxID, "br-") {
 		return
 	}
@@ -562,6 +574,10 @@ func (b *Broker) publishBboxReceiptAsync(hubURL, office, envTxID string, created
 	topic, err := boxrec.Topic(normOffice)
 	if err != nil {
 		return
+	}
+	var secrets map[string][32]byte
+	if sec, ok := bstack.DecodeRelaySecretHex(relaySecretHex); ok {
+		secrets = map[string][32]byte{envTxID: sec}
 	}
 	b.spawnTracked(10*time.Second, func(rCtx context.Context) {
 		pw, pErr := b.engine.signer.ProtoWallet()
@@ -572,7 +588,7 @@ func (b *Broker) publishBboxReceiptAsync(hubURL, office, envTxID string, created
 		if sErr != nil {
 			return
 		}
-		rcptBEEF, _, mErr := bstack.MintNativeBboxReceipt(rCtx, pw, normOffice, b.PubHex(), []string{envTxID}, created, fundTx, vout)
+		rcptBEEF, _, mErr := bstack.MintNativeBboxReceiptWithSecrets(rCtx, pw, normOffice, b.PubHex(), []string{envTxID}, secrets, created, fundTx, vout)
 		if mErr != nil {
 			return
 		}

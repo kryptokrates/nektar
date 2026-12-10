@@ -45,6 +45,8 @@ type GroundedAnswerInput struct {
 	DerivedPath       string                    `json:"derivedPath,omitempty"`    // optional path (default "derived/<receiptHash12>.md")
 	DerivedPublic     bool                      `json:"derivedPublic,omitempty"`  // default false (CLKA-encrypted at rest)
 	AtCommit          string                    `json:"atCommit,omitempty"`       // optional historical commit SHA/prefix or anchor/<N> tag for time-travel grounding
+	AtCommits         map[string]string         `json:"atCommits,omitempty"`      // optional per-memory historical commit SHA map (shard -> commitHash)
+	RestrictAtCommits bool                      `json:"restrictAtCommits,omitempty"`
 }
 
 // GroundedAnswerResult carries the grounded answer text and auditable receipt footer.
@@ -381,7 +383,11 @@ type groundingFetcher struct {
 	requireSettledSPV    bool
 	allowUnanchoredDraft bool
 	atCommit             string
+	atCommits            map[string]string
+	restrictAtCommits    bool
 	atCommitBlobs        map[string]map[string]bool
+	atCommitMeta         map[string]memrepo.CommitObject
+	atCommitMaxSeq       map[string]int64
 	spvMemos             map[recallBatchKey]*contracts.AnchorBatchMemo
 	supCache             map[string]map[int64]int64
 	fetchedTexts         map[reasoning.FragmentRef]string
@@ -393,15 +399,45 @@ type groundingFetcher struct {
 	authzRejected        int
 }
 
-func (gf *groundingFetcher) isFragmentInAtCommitTree(ctx context.Context, r store.FragmentRecord) bool {
+func (gf *groundingFetcher) commitRefForShard(shard string) (string, bool) {
+	if gf.restrictAtCommits || len(gf.atCommits) > 0 {
+		if ref, ok := gf.atCommits[shard]; ok {
+			return strings.TrimSpace(ref), true
+		}
+		if IsOutputRuleShard(shard) || IsSystemShard(shard) {
+			return "", false
+		}
+		return "", true
+	}
+	if ref := strings.TrimSpace(gf.atCommit); ref != "" {
+		if IsOutputRuleShard(shard) || IsSystemShard(shard) {
+			return "", false
+		}
+		return ref, true
+	}
+	return "", false
+}
+
+func (gf *groundingFetcher) ensureAtCommitLoaded(ctx context.Context, shard string) map[string]bool {
 	if gf.atCommitBlobs == nil {
 		gf.atCommitBlobs = make(map[string]map[string]bool)
 	}
-	blobs, cached := gf.atCommitBlobs[r.Shard]
-	if !cached {
-		blobs = gf.loadAtCommitBlobSet(ctx, r.Shard)
-		gf.atCommitBlobs[r.Shard] = blobs
+	if gf.atCommitMeta == nil {
+		gf.atCommitMeta = make(map[string]memrepo.CommitObject)
 	}
+	if gf.atCommitMaxSeq == nil {
+		gf.atCommitMaxSeq = make(map[string]int64)
+	}
+	blobs, cached := gf.atCommitBlobs[shard]
+	if !cached {
+		blobs = gf.loadAtCommitBlobSet(ctx, shard)
+		gf.atCommitBlobs[shard] = blobs
+	}
+	return blobs
+}
+
+func (gf *groundingFetcher) isFragmentInAtCommitTree(ctx context.Context, r store.FragmentRecord) bool {
+	blobs := gf.ensureAtCommitLoaded(ctx, r.Shard)
 	if r.BlobHash != "" && blobs[r.BlobHash] {
 		return true
 	}
@@ -410,7 +446,11 @@ func (gf *groundingFetcher) isFragmentInAtCommitTree(ctx context.Context, r stor
 
 func (gf *groundingFetcher) loadAtCommitBlobSet(ctx context.Context, shard string) map[string]bool {
 	blobs := make(map[string]bool)
-	c, tr, _, err := gf.svc.RepoTree(ctx, shard, "", gf.atCommit)
+	commitRef, restricted := gf.commitRefForShard(shard)
+	if !restricted || commitRef == "" {
+		return blobs
+	}
+	c, tr, _, err := gf.svc.RepoTree(ctx, shard, "", commitRef)
 	if err != nil || c == nil || tr == nil {
 		return blobs
 	}
@@ -419,24 +459,80 @@ func (gf *groundingFetcher) loadAtCommitBlobSet(ctx context.Context, shard strin
 	if !anchoredOK {
 		return blobs
 	}
+	maxSeq := c.Seq
+	var fragByBlob map[string]int64
+	if frags, fErr := gf.svc.db.ListFragments(shard); fErr == nil {
+		fragByBlob = make(map[string]int64, len(frags))
+		for _, f := range frags {
+			if !f.Forgotten && f.BlobHash != "" {
+				if _, exists := fragByBlob[f.BlobHash]; !exists {
+					fragByBlob[f.BlobHash] = f.Seq
+				}
+			}
+		}
+	}
 	for _, e := range tr.Entries {
 		if e.BlobHash != "" {
 			blobs[e.BlobHash] = true
+			if sq := fragByBlob[e.BlobHash]; sq > maxSeq {
+				maxSeq = sq
+			}
 		}
 	}
 	if c.FragmentLeaf != "" {
 		blobs["leaf:"+strings.ToLower(c.FragmentLeaf)] = true
 	}
+	gf.atCommitMeta[shard] = *c
+	gf.atCommitMaxSeq[shard] = maxSeq
 	return blobs
 }
 
+func (gf *groundingFetcher) historicalWatermark() (map[string]int64, int64) {
+	maxSeqByShard := make(map[string]int64, len(gf.atCommitMaxSeq)+len(gf.atCommits))
+	for sh := range gf.atCommits {
+		maxSeqByShard[sh] = 0
+	}
+	var maxTS int64
+	for sh, sq := range gf.atCommitMaxSeq {
+		maxSeqByShard[sh] = sq
+		if meta, ok := gf.atCommitMeta[sh]; ok && meta.Timestamp > maxTS {
+			maxTS = meta.Timestamp
+		}
+	}
+	return maxSeqByShard, maxTS
+}
+
+func (gf *groundingFetcher) resolvedHistoricalCommits(refs []reasoning.FragmentRef) map[string]string {
+	if !gf.restrictAtCommits && len(gf.atCommits) == 0 && strings.TrimSpace(gf.atCommit) == "" {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, ref := range refs {
+		if meta, ok := gf.atCommitMeta[ref.Shard]; ok && meta.CommitHash != "" {
+			out[ref.Shard] = meta.CommitHash
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (gf *groundingFetcher) checkCitationValidity(ctx context.Context, ref reasoning.FragmentRef, r store.FragmentRecord) (FragmentValidity, bool) {
-	if strings.TrimSpace(gf.atCommit) != "" {
-		if !gf.isFragmentInAtCommitTree(ctx, r) {
+	if commitRef, restricted := gf.commitRefForShard(ref.Shard); restricted {
+		if commitRef == "" || !gf.isFragmentInAtCommitTree(ctx, r) {
 			return FragmentValidity{}, false
 		}
+		for sh := range gf.atCommits {
+			gf.ensureAtCommitLoaded(ctx, sh)
+		}
+		maxSeqMap, maxTS := gf.historicalWatermark()
+		val := gf.svc.EvaluateFragmentValidityAtWatermark(ref.Shard, ref.Seq, maxSeqMap, maxTS)
 		gf.supCache[ref.Shard] = map[int64]int64{}
-		return FragmentValidity{}, true
+		if ref.Claim.HasIndex() {
+			return val, !val.IsClaimInvalid(ref.Claim.Index())
+		}
+		return val, !val.FragmentInvalid()
 	}
 	val := gf.svc.EvaluateFragmentValidity(ref.Shard, ref.Seq)
 	if ref.Claim.HasIndex() {
@@ -762,6 +858,8 @@ func (s *Service) GroundedAnswer(ctx context.Context, in GroundedAnswerInput) (*
 		requireSettledSPV:    in.RequireSettledSPV,
 		allowUnanchoredDraft: in.AllowUnanchoredDraft,
 		atCommit:             strings.TrimSpace(in.AtCommit),
+		atCommits:            in.AtCommits,
+		restrictAtCommits:    in.RestrictAtCommits || len(in.AtCommits) > 0,
 		spvMemos:             make(map[recallBatchKey]*contracts.AnchorBatchMemo),
 		supCache:             make(map[string]map[int64]int64),
 		fetchedTexts:         make(map[reasoning.FragmentRef]string),
@@ -823,6 +921,7 @@ func (s *Service) GroundedAnswer(ctx context.Context, in GroundedAnswerInput) (*
 		Delegations:         in.Delegations,
 		Payment:             in.Payment,
 		BoxExecutions:       in.BoxExecutions,
+		HistoricalCommits:   gf.resolvedHistoricalCommits(refs),
 	}
 	if in.PrivateMode {
 		if err := s.attachPrivateZKAttestation(ctx, in, &rcp, refs); err != nil {
@@ -1371,6 +1470,77 @@ func tallyCitationSPVOutcome(
 	}
 }
 
+type receiptHistoricalWatermark struct {
+	blobsByShard  map[string]map[string]bool
+	maxSeqByShard map[string]int64
+	maxTimestamp  int64
+}
+
+func (s *Service) resolveReceiptCommitWatermarks(ctx context.Context, commits map[string]string) *receiptHistoricalWatermark {
+	if len(commits) == 0 {
+		return nil
+	}
+	hw := &receiptHistoricalWatermark{
+		blobsByShard:  make(map[string]map[string]bool, len(commits)),
+		maxSeqByShard: make(map[string]int64, len(commits)),
+	}
+	for shard, cHash := range commits {
+		c, tr, _, err := s.RepoTree(ctx, shard, "", strings.TrimSpace(cHash))
+		if err != nil || c == nil || tr == nil {
+			continue
+		}
+		blobs := make(map[string]bool, len(tr.Entries)+1)
+		maxSeq := c.Seq
+		if frags, fErr := s.db.ListFragments(shard); fErr == nil {
+			byBlob := make(map[string]int64, len(frags))
+			for _, f := range frags {
+				if !f.Forgotten && f.BlobHash != "" {
+					if _, exists := byBlob[f.BlobHash]; !exists {
+						byBlob[f.BlobHash] = f.Seq
+					}
+				}
+			}
+			for _, e := range tr.Entries {
+				if e.BlobHash != "" {
+					blobs[e.BlobHash] = true
+					if sq := byBlob[e.BlobHash]; sq > maxSeq {
+						maxSeq = sq
+					}
+				}
+			}
+		} else {
+			for _, e := range tr.Entries {
+				if e.BlobHash != "" {
+					blobs[e.BlobHash] = true
+				}
+			}
+		}
+		if c.FragmentLeaf != "" {
+			blobs["leaf:"+strings.ToLower(c.FragmentLeaf)] = true
+		}
+		hw.blobsByShard[shard] = blobs
+		hw.maxSeqByShard[shard] = maxSeq
+		if c.Timestamp > hw.maxTimestamp {
+			hw.maxTimestamp = c.Timestamp
+		}
+	}
+	return hw
+}
+
+func (hw *receiptHistoricalWatermark) containsFragment(f store.FragmentRecord) (checked, ok bool) {
+	if hw == nil {
+		return false, true
+	}
+	blobs, tracked := hw.blobsByShard[f.Shard]
+	if !tracked {
+		return false, true
+	}
+	if f.BlobHash != "" && blobs[f.BlobHash] {
+		return true, true
+	}
+	return true, f.Leaf != "" && blobs["leaf:"+strings.ToLower(f.Leaf)]
+}
+
 func (s *Service) verifyReceiptCitationsAtHeight(
 	ctx context.Context,
 	rcp *reasoning.Receipt,
@@ -1386,11 +1556,19 @@ func (s *Service) verifyReceiptCitationsAtHeight(
 	plaintexts := make(map[reasoning.FragmentRef]string)
 	openOpts := verifierOpenOpts(s, principal)
 	isOp := isOperatorPrincipal(principal)
+	var hw *receiptHistoricalWatermark
+	if len(rcp.HistoricalCommits) > 0 {
+		hw = s.resolveReceiptCommitWatermarks(ctx, rcp.HistoricalCommits)
+	}
 
 	for _, ref := range rcp.FragmentRefs {
 		out.CitationsChecked++
 		f, fErr := s.db.GetFragment(ref.Shard, ref.Seq)
 		if fErr != nil || f.Forgotten || !s.isVisibleAtRequestedHeight(f, maxBlockHeight, heightCache) {
+			out.CitationsMissing++
+			continue
+		}
+		if tracked, inTree := hw.containsFragment(f); tracked && !inTree {
 			out.CitationsMissing++
 			continue
 		}
@@ -1403,7 +1581,17 @@ func (s *Service) verifyReceiptCitationsAtHeight(
 			out.CitationsInvalid++
 			continue
 		}
-		val := s.EvaluateFragmentValidityAtHeight(ref.Shard, ref.Seq, maxBlockHeight)
+		var val FragmentValidity
+		if hw != nil {
+			if _, tracked := hw.blobsByShard[ref.Shard]; tracked {
+				supCache[ref.Shard] = map[int64]int64{}
+				val = s.EvaluateFragmentValidityAtWatermark(ref.Shard, ref.Seq, hw.maxSeqByShard, hw.maxTimestamp)
+			} else {
+				val = s.EvaluateFragmentValidityAtHeight(ref.Shard, ref.Seq, maxBlockHeight)
+			}
+		} else {
+			val = s.EvaluateFragmentValidityAtHeight(ref.Shard, ref.Seq, maxBlockHeight)
+		}
 		s.recordCitationRefValidity(ref, val, maxBlockHeight, supCache, out)
 		if pt, ok := s.openFragmentPlaintext(ctx, f, openOpts); ok {
 			if filteredTxt, okClaim := s.filterPlaintextForClaimRef(f, pt, ref, val); okClaim {

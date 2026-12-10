@@ -5,6 +5,7 @@ import type {
   FeedFragment,
   PlaygroundPresentation,
   PlaygroundRecalledFragment,
+  PlaygroundResolvedCommit,
   PlaygroundToolTrace,
   PlaygroundTurn,
   ProofMode,
@@ -58,6 +59,9 @@ export type GroundedStructuredContent = {
   blockedUnanchored?: number
   proofMode?: ProofMode
   pinnedSnapshot?: boolean
+  selectedMemories?: string[]
+  asOfUnix?: number
+  resolvedCommits?: PlaygroundResolvedCommit[]
   automatonSteps?: AutomatonStep[]
   derivationSteps?: DerivationStepView[]
 }

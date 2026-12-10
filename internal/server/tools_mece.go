@@ -87,6 +87,8 @@ type MCPGroundedAnswerInput struct {
 	Question             string                  `json:"question,omitempty" jsonschema:"Question"`
 	Scope                string                  `json:"scope,omitempty" jsonschema:"all|mine|bought"`
 	Memory               string                  `json:"memory,omitempty" jsonschema:"Memory"`
+	Memories             []string                `json:"memories,omitempty" jsonschema:"Topic memories"`
+	AsOfUnix             int64                   `json:"asOfUnix,omitempty" jsonschema:"Point-in-time unix sec"`
 	Mode                 string                  `json:"mode,omitempty" jsonschema:"remove|flag"`
 	AutoAnchor           bool                    `json:"autoAnchor,omitempty" jsonschema:"Anchor"`
 	AllowUnanchoredDraft bool                    `json:"allowUnanchoredDraft,omitempty" jsonschema:"Allow drafts"`
@@ -328,6 +330,8 @@ func (tb *Toolbox) ExecGroundedAnswerMECE(ctx context.Context, in MCPGroundedAns
 			allowUnanchored: in.AllowUnanchored,
 			style:           in.Style,
 			format:          in.Format,
+			memories:        in.Memories,
+			asOfUnix:        in.AsOfUnix,
 			history:         sanitizePlaygroundHistory(in.History),
 		})
 		if err != nil || playRes == nil {

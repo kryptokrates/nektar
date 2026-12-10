@@ -1327,6 +1327,16 @@ export type PlaygroundPresentation = {
   lockedByRule?: boolean
 }
 
+export type PlaygroundResolvedCommit = {
+  memory: string
+  branch?: string
+  commitHash: string
+  shortHash: string
+  seq: number
+  timestamp: number
+  anchorTxid?: string
+}
+
 export type PlaygroundTurn = {
   id: string
   question: string
@@ -1337,6 +1347,9 @@ export type PlaygroundTurn = {
   mode: 'local' | 'live-llm'
   modelLabel: string
   scope: 'all' | 'mine' | 'bought'
+  selectedMemories?: string[]
+  asOfUnix?: number
+  resolvedCommits?: PlaygroundResolvedCommit[]
   callerClearance?: number
   allowUnanchored?: boolean
   hiddenByClearance?: number

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade, fly } from 'svelte/transition'
   import type {
+    PlaygroundResolvedCommit,
     PlaygroundToolTrace,
     PlaygroundTurn,
     ProofMode,
@@ -93,11 +94,215 @@
   let renderViewByTurn = $state<Record<string, RenderView>>({})
   let chatScrollEl = $state<HTMLDivElement | null>(null)
 
+  type TimePreset = 'now' | '15m' | '1h' | '24h' | 'custom'
+  let selectedMemories = $state<string[]>([])
+  let topicMenuOpen = $state<boolean>(false)
+  let topicSearch = $state<string>('')
+  let topicWrapEl = $state<HTMLDivElement | null>(null)
+  let timePreset = $state<TimePreset>('now')
+  let presetAnchoredUnix = $state<number>(0)
+  let customDateTimeLocal = $state<string>('')
+  let previewCommits = $state<PlaygroundResolvedCommit[]>([])
+  let previewTotalCandidates = $state<number>(0)
+  let commitsPreviewLoading = $state<boolean>(false)
+
+  let lastAppliedScopedProp = ''
+  $effect(() => {
+    const incoming = (scopedMemory ?? '').trim()
+    if (incoming !== lastAppliedScopedProp) {
+      lastAppliedScopedProp = incoming
+      if (incoming) {
+        selectedMemories = [incoming]
+      }
+    }
+  })
+
+  function isTopicCandidateName(name: string): boolean {
+    const clean = (name ?? '').trim()
+    if (!clean) return false
+    const low = clean.toLowerCase()
+    if (low.startsWith('__') || low === 'output-rules' || low.startsWith('output-rules/')) return false
+    if (low === 'skills' || low.startsWith('skills/') || low.startsWith('code-') || low.startsWith('repo-')) return false
+    return true
+  }
+
   const cleanFeed = $derived((s.feed ?? []).filter((f) => !isInternalToolRecord(f)))
   const boughtFacts = $derived(cleanFeed.filter((f) => f.origin === 'bought'))
   const mineFacts = $derived(cleanFeed.filter((f) => f.origin !== 'bought'))
   const starterPrompts = $derived(buildStarterPrompts(s.feed))
   const activeClearanceTier = $derived(clearanceTierForLevel(callerClearance))
+
+  const topicOptions = $derived.by(() => {
+    const counts = new Map<string, number>()
+    for (const r of s.repos ?? []) {
+      if (isTopicCandidateName(r.repo)) {
+        counts.set(r.repo, r.fragmentCount ?? 0)
+      }
+    }
+    const feedCounts = new Map<string, number>()
+    for (const f of cleanFeed) {
+      if (!isTopicCandidateName(f.shard)) continue
+      feedCounts.set(f.shard, (feedCounts.get(f.shard) ?? 0) + 1)
+    }
+    for (const [sh, cnt] of feedCounts) {
+      counts.set(sh, cnt)
+    }
+    for (const sel of selectedMemories) {
+      if (isTopicCandidateName(sel) && !counts.has(sel)) {
+        counts.set(sel, 0)
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([shard, count]) => ({ shard, label: prettyMemoryName(shard), count }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  })
+
+  const filteredTopicOptions = $derived.by(() => {
+    const q = topicSearch.trim().toLowerCase()
+    if (!q) return topicOptions
+    return topicOptions.filter(
+      (opt) => opt.label.toLowerCase().includes(q) || opt.shard.toLowerCase().includes(q)
+    )
+  })
+
+  const selectedTopicsSummary = $derived.by(() => {
+    if (selectedMemories.length === 0) return 'All topics'
+    if (selectedMemories.length === 1) return prettyMemoryName(selectedMemories[0])
+    if (selectedMemories.length === 2) {
+      return `${prettyMemoryName(selectedMemories[0])} +1`
+    }
+    return `${selectedMemories.length} topics`
+  })
+
+  function toDateTimeLocalValue(unixSec: number): string {
+    const d = new Date(unixSec * 1000)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  function formatShortAsOf(unixSec: number): string {
+    if (!unixSec || unixSec <= 0) return 'Now'
+    const d = new Date(unixSec * 1000)
+    const now = new Date()
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate()
+    const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    if (sameDay) return timePart
+    const datePart = d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    return `${datePart}, ${timePart}`
+  }
+
+  const effectiveAsOfUnix = $derived.by(() => {
+    if (timePreset === 'now') return 0
+    if (timePreset === 'custom') {
+      if (!customDateTimeLocal) return 0
+      const ms = Date.parse(customDateTimeLocal)
+      if (!Number.isFinite(ms) || ms <= 0) return 0
+      // Include the entire selected minute (:59) so commits made during that minute resolve cleanly.
+      return Math.floor(ms / 1000) + 59
+    }
+    return presetAnchoredUnix
+  })
+
+  const activeTimeSummaryLabel = $derived.by(() => {
+    if (timePreset === 'now' || effectiveAsOfUnix <= 0) return 'Now'
+    if (timePreset === '15m') return '15m ago'
+    if (timePreset === '1h') return '1h ago'
+    if (timePreset === '24h') return '24h ago'
+    return `As of ${formatShortAsOf(effectiveAsOfUnix)}`
+  })
+
+  function selectTimePreset(preset: TimePreset) {
+    timePreset = preset
+    const nowSec = Math.floor(Date.now() / 1000)
+    if (preset === '15m') presetAnchoredUnix = nowSec - 15 * 60
+    else if (preset === '1h') presetAnchoredUnix = nowSec - 3600
+    else if (preset === '24h') presetAnchoredUnix = nowSec - 86400
+    else if (preset === 'custom') {
+      if (!customDateTimeLocal) {
+        customDateTimeLocal = toDateTimeLocalValue(nowSec - 3600)
+      }
+    } else {
+      presetAnchoredUnix = 0
+    }
+  }
+
+  function resetTimeToNow() {
+    timePreset = 'now'
+    presetAnchoredUnix = 0
+  }
+
+  function toggleTopicMemory(shard: string) {
+    if (selectedMemories.includes(shard)) {
+      const next = selectedMemories.filter((m) => m !== shard)
+      selectedMemories = next
+      if (next.length === 0 && scopedMemory) {
+        lastAppliedScopedProp = ''
+        onClearScopedMemory?.()
+      }
+    } else {
+      selectedMemories = [...selectedMemories, shard]
+    }
+  }
+
+  function clearSelectedMemories() {
+    selectedMemories = []
+    topicSearch = ''
+    if (scopedMemory) {
+      lastAppliedScopedProp = ''
+      onClearScopedMemory?.()
+    }
+  }
+
+  $effect(() => {
+    const asOf = effectiveAsOfUnix
+    const memKey = selectedMemories.join(',')
+    const drafts = allowUnanchored ? '1' : '0'
+    if (asOf <= 0) {
+      previewCommits = []
+      previewTotalCandidates = selectedMemories.length > 0 ? selectedMemories.length : topicOptions.length
+      commitsPreviewLoading = false
+      return
+    }
+    let cancelled = false
+    commitsPreviewLoading = true
+    const qs = new URLSearchParams({ asOf: String(asOf), allowDrafts: drafts })
+    if (memKey) qs.set('memories', memKey)
+    fetch(`/v1/playground/commits-preview?${qs.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { commits?: PlaygroundResolvedCommit[]; totalCandidates?: number } | null) => {
+        if (cancelled || !j) return
+        previewCommits = Array.isArray(j.commits) ? j.commits : []
+        previewTotalCandidates =
+          typeof j.totalCandidates === 'number'
+            ? j.totalCandidates
+            : selectedMemories.length || topicOptions.length
+      })
+      .catch(() => {
+        if (!cancelled) previewCommits = []
+      })
+      .finally(() => {
+        if (!cancelled) commitsPreviewLoading = false
+      })
+    return () => {
+      cancelled = true
+    }
+  })
+
+  function handleWindowPointerDown(e: MouseEvent) {
+    if (!topicMenuOpen || !topicWrapEl) return
+    if (!topicWrapEl.contains(e.target as Node)) {
+      topicMenuOpen = false
+    }
+  }
+
+  function handleWindowKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && topicMenuOpen) {
+      topicMenuOpen = false
+    }
+  }
 
   const inspectedTurn = $derived<PlaygroundTurn | null>(
     (activeTurnId ? turns.find((t) => t.id === activeTurnId) : null) ?? turns[turns.length - 1] ?? null
@@ -177,6 +382,8 @@
     const runPinnedSnapshot = pinnedSnapshot
     const runStyle = outputChoice === 'natural' ? 'natural' : 'exact'
     const runFormat = outputChoice === 'natural' ? 'auto' : outputChoice
+    const runMemories = [...selectedMemories]
+    const runAsOfUnix = effectiveAsOfUnix
     const recentHistory = turns.slice(-4).map((t) => ({
       question: t.question,
       answer: t.provenAnswer || t.answer || '',
@@ -197,10 +404,12 @@
           allowUnanchored: runAllowUnanchored,
           proofMode: runProofMode,
           pinnedSnapshot: runPinnedSnapshot,
+          ...(runMemories.length > 0 ? { memories: runMemories } : {}),
+          ...(runAsOfUnix > 0 ? { asOfUnix: runAsOfUnix } : {}),
           ...(recentHistory.length > 0 ? { history: recentHistory } : {}),
           ...(runProofMode === 'zk_private' ? { privateMode: true } : {})
         }
-        if (scopedMemory) rpcArgs.memory = scopedMemory
+        if (runMemories.length === 1) rpcArgs.memory = runMemories[0]
         const rpc = await mcpJsonRpc<{
           structuredContent?: Record<string, unknown>
           content?: Array<{ type?: string; text?: string }>
@@ -227,6 +436,8 @@
             mode: 'local',
             modelLabel: 'Nektar Local Recall',
             scope,
+            selectedMemories: runMemories,
+            asOfUnix: runAsOfUnix || undefined,
             callerClearance: runClearance,
             allowUnanchored: runAllowUnanchored,
             mcpApp: { resourceUri: mcpAppResourceUri, mimeType: 'text/html;profile=mcp-app', toolName: 'groundedAnswer' },
@@ -256,6 +467,9 @@
           mode: 'local',
           modelLabel: sc.modelLabel ?? 'Nektar Local Recall',
           scope,
+          selectedMemories: sc.selectedMemories ?? (runMemories.length > 0 ? runMemories : undefined),
+          asOfUnix: sc.asOfUnix ?? (runAsOfUnix > 0 ? runAsOfUnix : undefined),
+          resolvedCommits: sc.resolvedCommits,
           callerClearance: sc.callerClearance ?? runClearance,
           allowUnanchored: sc.allowUnanchored ?? runAllowUnanchored,
           hiddenByClearance: sc.hiddenByClearance ?? 0,
@@ -330,6 +544,9 @@
         blockedUnanchored?: number
         proofMode?: ProofMode
         pinnedSnapshot?: boolean
+        selectedMemories?: string[]
+        asOfUnix?: number
+        resolvedCommits?: PlaygroundResolvedCommit[]
         automatonSteps?: PlaygroundTurn['automatonSteps']
         derivationSteps?: PlaygroundTurn['derivationSteps']
         error?: string
@@ -339,7 +556,9 @@
         style: runStyle,
         format: runFormat,
         scope,
-        notebook: scopedMemory || undefined,
+        notebook: runMemories.length === 1 ? runMemories[0] : undefined,
+        memories: runMemories.length > 0 ? runMemories : undefined,
+        asOfUnix: runAsOfUnix > 0 ? runAsOfUnix : undefined,
         clientLabel,
         callerClearance: runClearance,
         allowUnanchored: runAllowUnanchored,
@@ -360,6 +579,8 @@
           mode,
           modelLabel: 'Live LLM',
           scope,
+          selectedMemories: runMemories,
+          asOfUnix: runAsOfUnix || undefined,
           callerClearance: runClearance,
           allowUnanchored: runAllowUnanchored,
           mcpApp: { resourceUri: mcpAppResourceUri, mimeType: 'text/html;profile=mcp-app', toolName: 'groundedAnswer' },
@@ -389,6 +610,9 @@
         mode: r.data.mode ?? mode,
         modelLabel: r.data.modelLabel ?? 'Live LLM',
         scope,
+        selectedMemories: r.data.selectedMemories ?? (runMemories.length > 0 ? runMemories : undefined),
+        asOfUnix: r.data.asOfUnix ?? (runAsOfUnix > 0 ? runAsOfUnix : undefined),
+        resolvedCommits: r.data.resolvedCommits,
         callerClearance: r.data.callerClearance ?? runClearance,
         allowUnanchored: r.data.allowUnanchored ?? runAllowUnanchored,
         hiddenByClearance: r.data.hiddenByClearance ?? 0,
@@ -513,9 +737,11 @@
   }
 </script>
 
+<svelte:window onmousedown={handleWindowPointerDown} onkeydown={handleWindowKeyDown} />
+
 <div class="chat-layout" class:trace-open={traceOpen}>
   <!-- Main Grounded Chat Column -->
-  <section class="chat-main" aria-label="Local MCP Grounding Simulator">
+  <section class="chat-main" class:pop-open={optionsOpen && topicMenuOpen} aria-label="Local MCP Grounding Simulator">
     <!-- Single Calm Top Bar -->
     <header class="chat-bar" data-testid="playground-preflight">
       <div class="cb-row">
@@ -527,12 +753,48 @@
             {#if mode === 'live-llm'}· Live AI{/if}
             {#if scope !== 'all'}· {scope === 'mine' ? 'Mine' : 'Bought'}{/if}
           </span>
-          {#if scopedMemory}
-            <span class="mut xs" data-testid="playground-scoped-memory">
-              · <strong class="amber">{prettyMemoryName(scopedMemory)}</strong>
-              {#if onClearScopedMemory}
-                <button type="button" class="mini-act" onclick={onClearScopedMemory} aria-label="Clear notebook filter">×</button>
-              {/if}
+          <span class="mut xs scope-inline-wrap" data-testid="playground-scoped-memory">
+            ·
+            <button
+              type="button"
+              class="inline-scope-pill"
+              class:active={selectedMemories.length > 0}
+              title="Choose which memory topics AI should follow"
+              onclick={() => {
+                optionsOpen = true
+                topicMenuOpen = true
+              }}
+            >
+              {selectedTopicsSummary}
+            </button>
+            {#if selectedMemories.length > 0}
+              <button
+                type="button"
+                class="mini-clear"
+                onclick={clearSelectedMemories}
+                aria-label="Clear topic filter"
+              >×</button>
+            {/if}
+          </span>
+          {#if timePreset !== 'now' && effectiveAsOfUnix > 0}
+            <span class="mut xs scope-inline-wrap" data-testid="playground-asof-summary">
+              ·
+              <button
+                type="button"
+                class="inline-scope-pill active"
+                title={previewCommits.length > 0
+                  ? previewCommits.map((c) => `${c.memory}@${c.shortHash}`).join(', ')
+                  : 'Point-in-time Git commit snapshot'}
+                onclick={() => (optionsOpen = true)}
+              >
+                {activeTimeSummaryLabel}
+              </button>
+              <button
+                type="button"
+                class="mini-clear"
+                onclick={resetTimeToNow}
+                aria-label="Reset time filter to now"
+              >×</button>
             </span>
           {/if}
         </div>
@@ -561,9 +823,12 @@
             class:on={optionsOpen}
             aria-expanded={optionsOpen}
             data-testid="playground-options-toggle"
-            onclick={() => (optionsOpen = !optionsOpen)}
+            onclick={() => {
+              optionsOpen = !optionsOpen
+              if (!optionsOpen) topicMenuOpen = false
+            }}
           >
-            Change access {optionsOpen ? '▴' : '▾'}
+            Scope &amp; time {optionsOpen ? '▴' : '▾'}
           </button>
           <button
             type="button"
@@ -580,9 +845,144 @@
 
       {#if optionsOpen}
         <div class="cb-drawer" data-testid="playground-options-drawer">
+          <!-- Row 1: Topics · From time · Who is asking -->
           <div class="cb-drawer-row">
+            <div class="gate-ctrl topic-pop-wrap" bind:this={topicWrapEl}>
+              <span class="gate-lbl xs mut">Topics</span>
+              <button
+                type="button"
+                class="topic-trigger xs"
+                class:on={topicMenuOpen || selectedMemories.length > 0}
+                aria-expanded={topicMenuOpen}
+                aria-haspopup="listbox"
+                data-testid="playground-topics-trigger"
+                onclick={() => (topicMenuOpen = !topicMenuOpen)}
+              >
+                <span>{selectedMemories.length === 0 ? `All topics (${topicOptions.length})` : selectedTopicsSummary}</span>
+                <span class="mut" aria-hidden="true">{topicMenuOpen ? '▴' : '▾'}</span>
+              </button>
+
+              {#if topicMenuOpen}
+                <div class="topic-popover" role="listbox" aria-multiselectable="true" data-testid="playground-topics-popover">
+                  {#if topicOptions.length > 6}
+                    <input
+                      type="search"
+                      class="topic-search xs"
+                      placeholder="Filter topics…"
+                      aria-label="Filter topics"
+                      bind:value={topicSearch}
+                    />
+                  {/if}
+                  <button
+                    type="button"
+                    class="topic-opt xs"
+                    class:sel={selectedMemories.length === 0}
+                    onclick={() => {
+                      clearSelectedMemories()
+                      topicMenuOpen = false
+                    }}
+                  >
+                    <span class="topic-chk" aria-hidden="true">{selectedMemories.length === 0 ? '✓' : ''}</span>
+                    <span class="topic-name">All topics</span>
+                    <span class="topic-cnt mono mut">{cleanFeed.length}</span>
+                  </button>
+                  <div class="topic-list">
+                    {#each filteredTopicOptions as opt (opt.shard)}
+                      {@const checked = selectedMemories.includes(opt.shard)}
+                      <button
+                        type="button"
+                        class="topic-opt xs"
+                        class:sel={checked}
+                        data-testid={`topic-opt-${opt.shard}`}
+                        onclick={() => toggleTopicMemory(opt.shard)}
+                      >
+                        <span class="topic-chk" aria-hidden="true">{checked ? '✓' : ''}</span>
+                        <span class="topic-name">{opt.label}</span>
+                        <span class="topic-cnt mono mut">{opt.count}</span>
+                      </button>
+                    {:else}
+                      <div class="xs mut topic-empty">No matching topics</div>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </div>
+
             <div class="gate-ctrl">
-              <span class="gate-lbl xs mut">Who is asking?</span>
+              <span class="gate-lbl xs mut">From time</span>
+              <div class="seg seg-sm" role="group" aria-label="Point-in-time history" data-testid="playground-time-seg">
+                <button
+                  type="button"
+                  class:on={timePreset === 'now'}
+                  aria-pressed={timePreset === 'now'}
+                  onclick={() => selectTimePreset('now')}
+                >
+                  Now
+                </button>
+                <button
+                  type="button"
+                  class:on={timePreset === '15m'}
+                  aria-pressed={timePreset === '15m'}
+                  title="Select latest Git commit per topic from 15 minutes ago"
+                  onclick={() => selectTimePreset('15m')}
+                >
+                  15m
+                </button>
+                <button
+                  type="button"
+                  class:on={timePreset === '1h'}
+                  aria-pressed={timePreset === '1h'}
+                  title="Select latest Git commit per topic from 1 hour ago"
+                  onclick={() => selectTimePreset('1h')}
+                >
+                  1h
+                </button>
+                <button
+                  type="button"
+                  class:on={timePreset === '24h'}
+                  aria-pressed={timePreset === '24h'}
+                  title="Select latest Git commit per topic from 24 hours ago"
+                  onclick={() => selectTimePreset('24h')}
+                >
+                  24h
+                </button>
+                <button
+                  type="button"
+                  class:on={timePreset === 'custom'}
+                  aria-pressed={timePreset === 'custom'}
+                  title="Pick an exact date and time"
+                  onclick={() => selectTimePreset('custom')}
+                >
+                  Pick…
+                </button>
+              </div>
+              {#if timePreset === 'custom'}
+                <input
+                  type="datetime-local"
+                  class="dt-in xs mono"
+                  aria-label="As of date and time"
+                  data-testid="playground-asof-input"
+                  bind:value={customDateTimeLocal}
+                />
+              {/if}
+              {#if effectiveAsOfUnix > 0}
+                <span
+                  class="commits-pill xs mono"
+                  class:amber={previewCommits.length === 0 && !commitsPreviewLoading}
+                  data-testid="playground-commits-badge"
+                  title={previewCommits.length > 0
+                    ? previewCommits.map((c) => `${c.memory}@${c.shortHash} (seq #${c.seq})`).join('\n')
+                    : 'No commits existed at or before this timestamp'}
+                >
+                  {commitsPreviewLoading
+                    ? '…'
+                    : `${previewCommits.length}/${previewTotalCandidates} ${previewCommits.length === 1 ? 'commit' : 'commits'}`}
+                </span>
+              {/if}
+            </div>
+
+            <div class="gate-ctrl">
+              <span class="gate-lbl xs mut">Who is asking</span>
               <div class="seg seg-sm" role="group" aria-label="Who can read these notes" data-testid="playground-clearance-seg">
                 {#each CLEARANCE_TIERS as tier (tier.id)}
                   <button
@@ -597,7 +997,10 @@
                 {/each}
               </div>
             </div>
+          </div>
 
+          <!-- Row 2: Answer style · Include drafts · Advanced -->
+          <div class="cb-drawer-row">
             <div class="gate-ctrl">
               <span class="gate-lbl xs mut">Answer style</span>
               <div class="seg seg-sm" role="group" aria-label="Answer style" data-testid="playground-style-seg">
@@ -617,7 +1020,7 @@
                   title="Deterministic zero-drift exact sentences from your saved notes"
                   onclick={() => (outputChoice = 'exact')}
                 >
-                  Exact quotes
+                  Exact
                 </button>
                 <button
                   type="button"
@@ -658,24 +1061,16 @@
                 >
                   Locked by {prettyMemoryName(inspectedTurn.appliedOutputRule.shard)} →
                 </button>
-              {:else if onCreateOutputRule}
-                <button
-                  type="button"
-                  class="pf-link xs"
-                  data-testid="create-output-rule-btn"
-                  title="Save a reusable formatting rule in your output-rules notebook"
-                  onclick={() => onCreateOutputRule()}
-                >
-                  + Output formatting rule
-                </button>
               {/if}
             </div>
 
-            <label class="pin-chk xs" data-testid="playground-spv-seg">
+            <label
+              class="pin-chk xs"
+              data-testid="playground-spv-seg"
+              title="Let AI also read notes that aren't locked on BSV yet"
+            >
               <input type="checkbox" bind:checked={allowUnanchored} />
-              <span class={allowUnanchored ? 'ink2' : 'mut'}>
-                Include unlocked drafts (let AI also read notes that aren't locked yet)
-              </span>
+              <span class={allowUnanchored ? 'ink2' : 'mut'}>Include drafts</span>
             </label>
 
             {#if !developerMode}
@@ -685,7 +1080,7 @@
                 aria-expanded={advOptionsOpen}
                 onclick={() => (advOptionsOpen = !advOptionsOpen)}
               >
-                {advOptionsOpen ? 'Hide advanced ▾' : 'Advanced options ▸'}
+                {advOptionsOpen ? 'Hide advanced ▾' : 'Advanced ▸'}
               </button>
             {/if}
           </div>
@@ -743,6 +1138,18 @@
                 <span class={pinnedSnapshot ? 'ink2' : 'mut'}>Pin snapshot</span>
               </label>
 
+              {#if onCreateOutputRule && !(inspectedTurn?.presentation?.lockedByRule && inspectedTurn.appliedOutputRule)}
+                <button
+                  type="button"
+                  class="pf-link xs"
+                  data-testid="create-output-rule-btn"
+                  title="Save a reusable formatting rule in your output-rules notebook"
+                  onclick={() => onCreateOutputRule()}
+                >
+                  + Output formatting rule
+                </button>
+              {/if}
+
               {#if developerMode}
                 <button type="button" class="pf-link xs" onclick={onOpenDocksTab}>
                   <span
@@ -766,7 +1173,7 @@
           <div class="ce-head">
             <h2>Ask your notes</h2>
             <p class="mut">
-              Every answer cites your saved notes and creates a proof you can verify. Use <strong class="ink">Change access</strong> above to test who can read Private notes or Drafts.
+              Every answer cites your saved notes and creates a proof you can verify. Use <strong class="ink">Scope &amp; time</strong> above to pick topics, time-travel to an earlier commit, or test access rules.
             </p>
           </div>
           <div class="starter-grid">
@@ -1113,6 +1520,28 @@
           </div>
         {/if}
 
+        {#if (inspectedTurn.asOfUnix ?? 0) > 0}
+          <div class="commit-snap-box" data-testid="trace-commit-snapshot">
+            <div class="cs-head xs">
+              <strong class="amber">As of {formatShortAsOf(inspectedTurn.asOfUnix!)}</strong>
+              <span class="mono mut">
+                {inspectedTurn.resolvedCommits?.length ?? 0} {(inspectedTurn.resolvedCommits?.length ?? 0) === 1 ? 'commit' : 'commits'}
+              </span>
+            </div>
+            {#if inspectedTurn.resolvedCommits && inspectedTurn.resolvedCommits.length > 0}
+              <div class="cs-tags">
+                {#each inspectedTurn.resolvedCommits as rc (rc.memory)}
+                  <span class="cs-tag xs mono" title={`${rc.memory} @ ${rc.commitHash} (seq #${rc.seq})`}>
+                    {prettyMemoryName(rc.memory)}@{rc.shortHash}
+                  </span>
+                {/each}
+              </div>
+            {:else}
+              <span class="xs mut">No topic commits existed at or before this time.</span>
+            {/if}
+          </div>
+        {/if}
+
         <!-- 1. Cited Notes -->
         <div class="recalled-list">
           {#each inspectedTurn.recalledFragments ?? [] as frag, idx (`${inspectedTurn.id}-${frag.shard}#${frag.seq}`)}
@@ -1256,6 +1685,185 @@
     min-height: 580px;
     max-height: calc(100vh - 168px);
     overflow: hidden;
+  }
+  .chat-main.pop-open {
+    overflow: visible;
+  }
+  .scope-inline-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.24rem;
+  }
+  .inline-scope-pill {
+    background: none;
+    border: 0;
+    padding: 0.04rem 0.22rem;
+    border-radius: 4px;
+    font: inherit;
+    color: var(--mut);
+    cursor: pointer;
+    transition: color 130ms var(--ease), background-color 130ms var(--ease);
+  }
+  .inline-scope-pill:hover {
+    color: var(--ink);
+    background: var(--surf2);
+  }
+  .inline-scope-pill.active {
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .mini-clear {
+    background: none;
+    border: 0;
+    padding: 0 0.2rem;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--mut);
+    cursor: pointer;
+    border-radius: 3px;
+  }
+  .mini-clear:hover {
+    color: var(--ink);
+    background: var(--surf2);
+  }
+  .topic-pop-wrap {
+    position: relative;
+  }
+  .topic-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    background: var(--surf2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.2rem 0.52rem;
+    color: var(--ink2);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .topic-trigger:hover {
+    color: var(--ink);
+    border-color: var(--line2);
+  }
+  .topic-trigger.on {
+    color: var(--ink);
+    border-color: var(--amber-line);
+  }
+  .topic-popover {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    z-index: 60;
+    width: 228px;
+    background: var(--surf);
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    padding: 0.32rem;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .topic-search {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--surf2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 0.24rem 0.44rem;
+    color: var(--ink);
+    margin-bottom: 0.14rem;
+  }
+  .topic-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    max-height: 196px;
+    overflow-y: auto;
+  }
+  .topic-opt {
+    display: flex;
+    align-items: center;
+    gap: 0.38rem;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+    padding: 0.26rem 0.42rem;
+    color: var(--ink2);
+    cursor: pointer;
+    text-align: left;
+  }
+  .topic-opt:hover {
+    background: var(--row-hover);
+    color: var(--ink);
+  }
+  .topic-opt.sel {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .topic-chk {
+    width: 13px;
+    color: var(--amber);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .topic-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topic-cnt {
+    font-size: 10.5px;
+    flex-shrink: 0;
+  }
+  .topic-empty {
+    padding: 0.35rem 0.45rem;
+  }
+  .dt-in {
+    background: var(--surf2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.14rem 0.42rem;
+    color: var(--ink);
+    height: 24px;
+  }
+  .commits-pill {
+    color: var(--mut);
+    background: var(--surf2);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 0.12rem 0.42rem;
+    white-space: nowrap;
+  }
+  .commit-snap-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    padding: 0.52rem 0.85rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surf2);
+  }
+  .cs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+  .cs-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.26rem;
+  }
+  .cs-tag {
+    background: var(--surf);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0.08rem 0.36rem;
+    color: var(--ink2);
   }
   .bar-toggle {
     background: transparent;

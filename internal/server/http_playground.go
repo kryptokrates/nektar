@@ -102,6 +102,9 @@ type PlaygroundResult struct {
 	BlockedUnanchored   int                          `json:"blockedUnanchored,omitempty"`
 	ProofMode           string                       `json:"proofMode,omitempty"`
 	PinnedSnapshot      *bool                        `json:"pinnedSnapshot,omitempty"`
+	SelectedMemories    []string                     `json:"selectedMemories,omitempty"`
+	AsOfUnix            int64                        `json:"asOfUnix,omitempty"`
+	ResolvedCommits     []PlaygroundResolvedCommit   `json:"resolvedCommits,omitempty"`
 	RecalledFragments   []PlaygroundRecalledFragment `json:"recalledFragments"`
 	ToolTrace           []PlaygroundToolTrace        `json:"toolTrace"`
 }
@@ -119,6 +122,10 @@ type playgroundGateOpts struct {
 	style           string // "natural" (default) | "exact"
 	format          string // "auto" (default) | "exact" | "bullets" | "table" | "json"
 	atCommit        string // optional historical commit SHA/prefix or anchor/<N> tag
+	memories        []string
+	asOfUnix        int64
+	atCommits       map[string]string
+	resolvedCommits []PlaygroundResolvedCommit
 	history         []PlaygroundHistoryTurn
 	openAIUpstream  string
 	httpClient      *http.Client
@@ -232,29 +239,11 @@ func filterRankedPlaygroundLexHits(lexHits []playgroundScoredHit) []memory.Recal
 	return filtered
 }
 
-func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, notebook, atCommit string, allowSemanticOnly bool) ([]memory.RecalledFragment, map[string]*PurchaseProvenance, int64, error) {
+func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope string, selectedMemories []string, gates playgroundGateOpts, allowSemanticOnly bool) ([]memory.RecalledFragment, map[string]*PurchaseProvenance, int64, error) {
 	t0 := time.Now()
 	cc := CallerContextFor(ctx, policy.Principal{})
-	cleanAt := strings.TrimSpace(atCommit)
 	queryStr := strings.TrimSpace(question)
-	if cleanAt != "" {
-		// Historical commit recall uses substring filtering when Query != ""; load the commit tree entries
-		// and rank them via scorePlaygroundFragmentLexical below.
-		queryStr = ""
-	}
-	in := memory.RecallInput{
-		Memory:               strings.TrimSpace(notebook),
-		AtCommit:             cleanAt,
-		Query:                queryStr,
-		Limit:                18,
-		VerifySPV:            true,
-		AllowUnanchoredDraft: true,
-	}
-	if cc.FromHTTP {
-		in.Principal = cc.Principal
-		in.DisallowBorg = cc.DisallowBorg
-	}
-	_, rawItems, err := tb.mem.RecallAllShards(ctx, in)
+	rawItems, err := tb.recallRawItemsForPlayground(ctx, queryStr, selectedMemories, gates, cc)
 	if err != nil {
 		return nil, nil, max(int64(1), time.Since(t0).Milliseconds()), err
 	}
@@ -265,12 +254,18 @@ func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, not
 	var lexHits []playgroundScoredHit
 	var semanticHits []memory.RecalledFragment
 
-	explicitNotebook := strings.TrimSpace(notebook)
+	explicitOutputRules := false
+	for _, m := range selectedMemories {
+		if memory.IsOutputRuleShard(m) {
+			explicitOutputRules = true
+			break
+		}
+	}
 	for i, item := range rawItems {
 		if isInternalSkillShard(item.Shard, item.Text) || strings.TrimSpace(item.Text) == "" {
 			continue
 		}
-		if memory.IsOutputRuleShard(item.Shard) && !strings.EqualFold(explicitNotebook, strings.TrimSpace(item.Shard)) {
+		if memory.IsOutputRuleShard(item.Shard) && !explicitOutputRules {
 			continue
 		}
 		origin, _ := fragmentOriginAndPurchase(item.Shard, item.OriginTier, boughtMap)
@@ -630,6 +625,18 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 		return nil, errors.New("question is required")
 	}
 	cleanScope := normalizePlaygroundScope(scope)
+	selectedMemories := normalizePlaygroundMemories(notebook, gates.memories)
+	allowDrafts := gates.allowUnanchored == nil || *gates.allowUnanchored
+	var totalCandidates int
+	if gates.asOfUnix > 0 {
+		gates.resolvedCommits, gates.atCommits, totalCandidates = tb.ResolvePlaygroundCommitsAsOf(selectedMemories, gates.asOfUnix, allowDrafts)
+	}
+	snapshotStep := formatCommitSnapshotTrace(gates, totalCandidates)
+	finalizeRes := func(r *PlaygroundResult) (*PlaygroundResult, error) {
+		stampPlaygroundScopeMeta(r, selectedMemories, gates)
+		return r, nil
+	}
+
 	activeRule := tb.resolveActiveOutputRule(ctx, gates)
 	effStyle, effFormat, lockedByRule, ruleApplied := resolveEffectiveOutputMode(gates.style, gates.format, activeRule)
 	var appliedRule *parsedOutputRule
@@ -641,17 +648,20 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 	if effStyle == "natural" && effFormat == "prose" {
 		chatBackend = resolvePlaygroundChatBackend(ctx, gates.openAIUpstream)
 	}
-	rawHits, boughtMap, recallMs, err := tb.recallForPlayground(ctx, q, cleanScope, notebook, gates.atCommit, chatBackend != nil)
+	rawHits, boughtMap, recallMs, err := tb.recallForPlayground(ctx, q, cleanScope, selectedMemories, gates, chatBackend != nil)
 	if err != nil {
 		return nil, err
 	}
 	hits, gateRes := applyPlaygroundGates(rawHits, gates)
+	if snapshotStep != nil {
+		gateRes.traceSteps = append([]PlaygroundToolTrace{*snapshotStep}, gateRes.traceSteps...)
+	}
 	if len(hits) == 0 {
 		trace := []PlaygroundToolTrace{
 			{Tool: "recall", Ms: recallMs, Detail: fmt.Sprintf("0 matching notes passed gates (scope: %s)", cleanScope)},
 		}
 		trace = append(trace, gateRes.traceSteps...)
-		return &PlaygroundResult{
+		return finalizeRes(&PlaygroundResult{
 			OK:                true,
 			Mode:              "local",
 			ModelLabel:        "Nektar Local Recall",
@@ -668,7 +678,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 			BlockedUnanchored: gateRes.blockedUnanchored,
 			RecalledFragments: []PlaygroundRecalledFragment{},
 			ToolTrace:         trace,
-		}, nil
+		})
 	}
 	if excluded := 0; isExclusionFollowUpQuestion(q) && len(gates.history) > 0 {
 		hits, excluded = filterHistoryExcludedFragments(hits, gates.history)
@@ -684,7 +694,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 				{Tool: "recall", Ms: recallMs, Detail: fmt.Sprintf("%d candidate note(s) checked (scope: %s)", len(rawHits), cleanScope)},
 			}
 			trace = append(trace, gateRes.traceSteps...)
-			return &PlaygroundResult{
+			return finalizeRes(&PlaygroundResult{
 				OK:                true,
 				Mode:              "local",
 				ModelLabel:        "Follow-Up Gate (deterministic)",
@@ -701,7 +711,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 				BlockedUnanchored: gateRes.blockedUnanchored,
 				RecalledFragments: []PlaygroundRecalledFragment{},
 				ToolTrace:         trace,
-			}, nil
+			})
 		}
 	}
 	top := hits
@@ -743,7 +753,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 			Ms:     1,
 			Detail: fmt.Sprintf("Rejected incompatible proposition (%s) pre-LLM", assertEval.RefuseReason),
 		})
-		return &PlaygroundResult{
+		return finalizeRes(&PlaygroundResult{
 			OK:                true,
 			Mode:              "local",
 			ModelLabel:        "Assertion Type Gate (deterministic)",
@@ -760,7 +770,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 			BlockedUnanchored: gateRes.blockedUnanchored,
 			RecalledFragments: buildPlaygroundRecalledList(tb.mem.DB(), top, boughtMap),
 			ToolTrace:         trace,
-		}, nil
+		})
 	}
 
 	chatIn := twoLayerChatInput{
@@ -778,7 +788,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 	}
 	earlyRes, synthStep := tb.dispatchPlaygroundCompilerOrSynthesis(ctx, chatIn, effStyle, effFormat, assertEval)
 	if earlyRes != nil {
-		return earlyRes, nil
+		return finalizeRes(earlyRes)
 	}
 	if synthStep.modelLabel != "" {
 		modelLabel = synthStep.modelLabel
@@ -798,7 +808,6 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 		}
 	}
 
-	allowDrafts := gates.allowUnanchored == nil || *gates.allowUnanchored
 	res, err := tb.groundAndVerifyPlayground(ctx, playgroundGroundOpts{
 		question:         q,
 		scope:            cleanScope,
@@ -810,6 +819,8 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 		compiledActive:   compiledActive,
 		effFormat:        effFormat,
 		atCommit:         gates.atCommit,
+		atCommits:        gates.atCommits,
+		asOfUnix:         gates.asOfUnix,
 		appliedRule:      appliedRule,
 		lockedByRule:     lockedByRule,
 		allowDrafts:      allowDrafts,
@@ -824,6 +835,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 		res.AllowUnanchored = gates.allowUnanchored
 		res.HiddenByClearance = gateRes.hiddenByClearance
 		res.BlockedUnanchored = gateRes.blockedUnanchored
+		stampPlaygroundScopeMeta(res, selectedMemories, gates)
 	}
 	return res, err
 }
@@ -1185,6 +1197,8 @@ type playgroundGroundOpts struct {
 	compiledActive   bool
 	effFormat        string
 	atCommit         string
+	atCommits        map[string]string
+	asOfUnix         int64
 	appliedRule      *parsedOutputRule
 	lockedByRule     bool
 	allowDrafts      bool
@@ -1241,6 +1255,8 @@ func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroun
 		Mode:                 "remove",
 		AllowUnanchoredDraft: opts.allowDrafts,
 		AtCommit:             opts.atCommit,
+		AtCommits:            opts.atCommits,
+		RestrictAtCommits:    opts.asOfUnix > 0,
 	})
 	if err != nil {
 		return nil, err
@@ -1484,7 +1500,9 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 		Format          string                  `json:"format,omitempty"`
 		Scope           string                  `json:"scope"`
 		Notebook        string                  `json:"notebook"`
+		Memories        []string                `json:"memories,omitempty"`
 		AtCommit        string                  `json:"atCommit,omitempty"`
+		AsOfUnix        int64                   `json:"asOfUnix,omitempty"`
 		History         []PlaygroundHistoryTurn `json:"history,omitempty"`
 		ClientLabel     string                  `json:"clientLabel"`
 		CallerClearance *int                    `json:"callerClearance,omitempty"`
@@ -1523,6 +1541,8 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 		style:           style,
 		format:          strings.ToLower(strings.TrimSpace(in.Format)),
 		atCommit:        strings.TrimSpace(in.AtCommit),
+		memories:        in.Memories,
+		asOfUnix:        in.AsOfUnix,
 		history:         sanitizePlaygroundHistory(in.History),
 		openAIUpstream:  a.cfg.OpenAIUpstream,
 		httpClient:      a.httpClient,

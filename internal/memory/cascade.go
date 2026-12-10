@@ -787,24 +787,35 @@ func (s *Service) cascadeSupersessions(
 				continue
 			}
 			visitedDerived[dKey] = true
-			depEvents := s.cascadeSingleDependent(ctx, in, oldPremRec, newPremise, newPremiseText, tgt.kind, ch.FromShard, ch.FromSeq, now)
+			depEvents := s.cascadeSingleDependent(ctx, cascadeDependentReq{
+				in:             in,
+				oldPremRec:     oldPremRec,
+				newPremise:     newPremise,
+				newPremiseText: newPremiseText,
+				triggerKind:    tgt.kind,
+				depShard:       ch.FromShard,
+				depSeq:         ch.FromSeq,
+				now:            now,
+			})
 			events = append(events, depEvents...)
 		}
 	}
 	return events
 }
 
-func (s *Service) cascadeSingleDependent(
-	ctx context.Context,
-	in RememberInput,
-	oldPremRec, newPremise store.FragmentRecord,
-	newPremiseText string,
-	triggerKind core.RefinementKind,
-	depShard string,
-	depSeq int64,
-	now int64,
-) []CascadeEvent {
-	depRec, err := s.db.GetFragment(depShard, depSeq)
+type cascadeDependentReq struct {
+	in             RememberInput
+	oldPremRec     store.FragmentRecord
+	newPremise     store.FragmentRecord
+	newPremiseText string
+	triggerKind    core.RefinementKind
+	depShard       string
+	depSeq         int64
+	now            int64
+}
+
+func (s *Service) cascadeSingleDependent(ctx context.Context, req cascadeDependentReq) []CascadeEvent {
+	depRec, err := s.db.GetFragment(req.depShard, req.depSeq)
 	if err != nil || s.isFragmentDirectlySupersededOrForgotten(depRec) {
 		return nil
 	}
@@ -824,34 +835,34 @@ func (s *Service) cascadeSingleDependent(
 	depBytes, depOK := s.openFragmentPlaintext(ctx, depRec, openOpts)
 	depText := strings.TrimSpace(string(depBytes))
 	if !depOK || depText == "" {
-		return s.emitNeedsReviewCascade(ctx, oldPremRec, newPremise, depRec, "[encrypted derived memory]", "derived memory requires manual decryption to update", oldPremiseRoot, now)
+		return s.emitNeedsReviewCascade(ctx, req, depRec, "[encrypted derived memory]", "derived memory requires manual decryption to update", oldPremiseRoot)
 	}
 
-	if triggerKind == core.RefinementContradicts {
-		return s.emitNeedsReviewCascade(ctx, oldPremRec, newPremise, depRec, depText, "source premise was marked outdated", oldPremiseRoot, now)
+	if req.triggerKind == core.RefinementContradicts {
+		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "source premise was marked outdated", oldPremiseRoot)
 	}
 
-	oldPremBytes, oldOK := s.openFragmentPlaintext(ctx, oldPremRec, openOpts)
+	oldPremBytes, oldOK := s.openFragmentPlaintext(ctx, req.oldPremRec, openOpts)
 	if !oldOK || len(oldPremBytes) == 0 {
-		return s.emitNeedsReviewCascade(ctx, oldPremRec, newPremise, depRec, depText, "previous source premise unavailable for delta comparison", oldPremiseRoot, now)
+		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "previous source premise unavailable for delta comparison", oldPremiseRoot)
 	}
-	delta, hasDelta := extractPremiseDelta(string(oldPremBytes), newPremiseText)
+	delta, hasDelta := extractPremiseDelta(string(oldPremBytes), req.newPremiseText)
 	if !hasDelta {
-		return s.emitNeedsReviewCascade(ctx, oldPremRec, newPremise, depRec, depText, "source premise changed topic or structure", oldPremiseRoot, now)
+		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "source premise changed topic or structure", oldPremiseRoot)
 	}
 
 	nextText, changed := buildCascadedDerivedText(depText, delta)
 	if !changed {
-		return s.emitNeedsReviewCascade(ctx, oldPremRec, newPremise, depRec, depText, "dependent note could not be deterministically updated", oldPremiseRoot, now)
+		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "dependent note could not be deterministically updated", oldPremiseRoot)
 	}
 
-	nextRefines, otherPremTexts := s.rewireCascadedRefines(ctx, depRec.Shard, depProv.Refines, oldPremRec, newPremise, openOpts)
-	if !s.verifyCascadedCandidate(ctx, depText, newPremiseText, nextText, delta, otherPremTexts) {
-		return s.emitNeedsReviewCascade(ctx, oldPremRec, newPremise, depRec, depText, "candidate update rejected by NLI / entity-preservation gate", oldPremiseRoot, now)
+	nextRefines, otherPremTexts := s.rewireCascadedRefines(ctx, depRec.Shard, depProv.Refines, req.oldPremRec, req.newPremise, openOpts)
+	if !s.verifyCascadedCandidate(ctx, depText, req.newPremiseText, nextText, delta, otherPremTexts) {
+		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "candidate update rejected by NLI / entity-preservation gate", oldPremiseRoot)
 	}
 
 	prevRev := s.countSupersessionDepth(depRec)
-	commitMsg := fmt.Sprintf("Auto-cascade from %s#%d (%s -> %s)", newPremise.Shard, newPremise.Seq, delta.OldEntity, delta.NewEntity)
+	commitMsg := fmt.Sprintf("Auto-cascade from %s#%d (%s -> %s)", req.newPremise.Shard, req.newPremise.Seq, delta.OldEntity, delta.NewEntity)
 	d2Res, remErr := s.Remember(ctx, RememberInput{
 		Shard:           depRec.Shard,
 		Path:            depRec.Path,
@@ -859,27 +870,27 @@ func (s *Service) cascadeSingleDependent(
 		Text:            nextText,
 		CommitMessage:   commitMsg,
 		Source:          "aorg-cascade",
-		Level:           max(depRec.Level, newPremise.Level),
+		Level:           max(depRec.Level, req.newPremise.Level),
 		Class:           depRec.Class,
-		Public:          depRec.LatticeEpoch == 0 && depRec.BorgGroup == "" && newPremise.LatticeEpoch == 0 && newPremise.BorgGroup == "",
+		Public:          depRec.LatticeEpoch == 0 && depRec.BorgGroup == "" && req.newPremise.LatticeEpoch == 0 && req.newPremise.BorgGroup == "",
 		BorgGroup:       depRec.BorgGroup,
 		Supersedes:      depRec.Seq,
 		Refines:         nextRefines,
 		DerivedQuestion: s.lookupDerivedQuestionMeta(depRec.Shard, depRec.Seq),
-		Principal:       in.Principal,
-		cascadeDepth:    in.cascadeDepth + 1,
+		Principal:       req.in.Principal,
+		cascadeDepth:    req.in.cascadeDepth + 1,
 	})
 	if remErr != nil || d2Res == nil {
-		return s.emitNeedsReviewCascade(ctx, oldPremRec, newPremise, depRec, depText, "could not commit cascaded revision", oldPremiseRoot, now)
+		return s.emitNeedsReviewCascade(ctx, req, depRec, depText, "could not commit cascaded revision", oldPremiseRoot)
 	}
 
 	ev, _ := s.recordCascadeBboxAndAudit(ctx, bstack.BboxCascadeNoticeSpec{
 		Status:           "updated",
-		PremiseShard:     newPremise.Shard,
-		OldPremiseSeq:    oldPremRec.Seq,
-		NewPremiseSeq:    newPremise.Seq,
-		OldPremiseHDP:    oldPremRec.HDP,
-		NewPremiseHDP:    newPremise.HDP,
+		PremiseShard:     req.newPremise.Shard,
+		OldPremiseSeq:    req.oldPremRec.Seq,
+		NewPremiseSeq:    req.newPremise.Seq,
+		OldPremiseHDP:    req.oldPremRec.HDP,
+		NewPremiseHDP:    req.newPremise.HDP,
 		DerivedShard:     d2Res.Shard,
 		OldDerivedSeq:    depRec.Seq,
 		NewDerivedSeq:    d2Res.Seq,
@@ -890,12 +901,24 @@ func (s *Service) cascadeSingleDependent(
 		Summary:          truncateCascadeSummary(nextText),
 		PremiseStoreRoot: d2Res.PremiseStoreRoot,
 		CommitHash:       d2Res.CommitHash,
-	}, oldPremiseRoot, now)
+	}, oldPremiseRoot, req.now)
 
 	out := make([]CascadeEvent, 0, 1+len(d2Res.CascadedDerivations))
 	out = append(out, ev)
 	out = append(out, d2Res.CascadedDerivations...)
 	return out
+}
+
+func (s *Service) readOtherPremisePlaintext(ctx context.Context, shard string, seq int64, openOpts openPlaintextOpts) string {
+	rec, err := s.db.GetFragment(shard, seq)
+	if err != nil || rec.Forgotten {
+		return ""
+	}
+	pt, ok := s.openFragmentPlaintext(ctx, rec, openOpts)
+	if !ok || len(pt) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(string(pt))
 }
 
 func (s *Service) rewireCascadedRefines(
@@ -931,13 +954,8 @@ func (s *Service) rewireCascadedRefines(
 		}
 		rewired = append(rewired, e)
 		if e.Kind == core.RefinementDerivedFrom && e.TargetSeq > 0 {
-			if rec, err := s.db.GetFragment(tShard, e.TargetSeq); err == nil && !rec.Forgotten {
-				if pt, ok := s.openFragmentPlaintext(ctx, rec, openOpts); ok && len(pt) > 0 {
-					sTxt := strings.TrimSpace(string(pt))
-					if sTxt != "" && !slices.Contains(otherTexts, sTxt) {
-						otherTexts = append(otherTexts, sTxt)
-					}
-				}
+			if sTxt := s.readOtherPremisePlaintext(ctx, tShard, e.TargetSeq, openOpts); sTxt != "" && !slices.Contains(otherTexts, sTxt) {
+				otherTexts = append(otherTexts, sTxt)
 			}
 		}
 	}
@@ -955,17 +973,17 @@ func (s *Service) rewireCascadedRefines(
 
 func (s *Service) emitNeedsReviewCascade(
 	ctx context.Context,
-	oldPremRec, newPremise, depRec store.FragmentRecord,
+	req cascadeDependentReq,
+	depRec store.FragmentRecord,
 	depText, reason, oldPremiseRoot string,
-	now int64,
 ) []CascadeEvent {
 	ev, _ := s.recordCascadeBboxAndAudit(ctx, bstack.BboxCascadeNoticeSpec{
 		Status:           "needs_review",
-		PremiseShard:     oldPremRec.Shard,
-		OldPremiseSeq:    oldPremRec.Seq,
-		NewPremiseSeq:    newPremise.Seq,
-		OldPremiseHDP:    oldPremRec.HDP,
-		NewPremiseHDP:    newPremise.HDP,
+		PremiseShard:     req.oldPremRec.Shard,
+		OldPremiseSeq:    req.oldPremRec.Seq,
+		NewPremiseSeq:    req.newPremise.Seq,
+		OldPremiseHDP:    req.oldPremRec.HDP,
+		NewPremiseHDP:    req.newPremise.HDP,
 		DerivedShard:     depRec.Shard,
 		OldDerivedSeq:    depRec.Seq,
 		NewDerivedSeq:    depRec.Seq,
@@ -973,7 +991,7 @@ func (s *Service) emitNeedsReviewCascade(
 		Reason:           reason,
 		PremiseStoreRoot: oldPremiseRoot,
 		CommitHash:       depRec.CommitHash,
-	}, oldPremiseRoot, now)
+	}, oldPremiseRoot, req.now)
 	return []CascadeEvent{ev}
 }
 

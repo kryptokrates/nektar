@@ -514,10 +514,10 @@ func (n *Node) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "X-Topics header with 1..15 topics is required"})
 		return
 	}
-	submitCtx := r.Context()
-	if strings.TrimSpace(r.Header.Get(PushHopHeader)) != "" {
-		submitCtx = withPushHop(submitCtx)
+	if n.nodePushID != "" {
+		w.Header().Set(PushNodeHeader, n.nodePushID)
 	}
+	submitCtx := withPushHopMeta(r.Context(), parseIncomingPushHop(r, n.nodePushID, n.maxPushHops))
 	var steak overlay.Steak
 	if n.bridgeTrust != nil && n.bridgeTrust.Verify(r, raw) {
 		steak, err = n.SubmitBridgeVerified(submitCtx, raw, topics)

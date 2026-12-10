@@ -232,6 +232,8 @@ type Node struct {
 	gaspWakeCh          chan struct{}
 	gaspBudget          *termsroute.HandshakeBudget
 	gaspSkipped         *gaspSkipTracker
+	nodePushID          string
+	maxPushHops         int
 	peerPusher          *peerPushHub
 	httpClient          *http.Client
 	metricsToken        string
@@ -433,6 +435,8 @@ func NewNode(cfg Config) (*Node, error) {
 		gaspWakeCh:       make(chan struct{}, 1),
 		gaspBudget:       budget,
 		gaspSkipped:      newGASPSkipTracker(),
+		nodePushID:       newNodePushID(),
+		maxPushHops:      parseMaxPushHops(getenv("OVERLAY_PUSH_MAX_HOPS")),
 		submitLimiter:    newSubmitRateLimiter(getenv),
 		lookupLimiter:    newLookupRateLimiter(getenv),
 		httpClient:       core.SafeHTTPClientForNetwork(netName, 30*time.Second),
@@ -1387,8 +1391,10 @@ func (n *Node) submit(ctx context.Context, rawBEEF []byte, topics []string, skip
 	}
 	if len(admittedTopics) > 0 {
 		n.notifyLocalAdmissions(admittedTopics, atomicBytes)
-		if !isPushHop(ctx) && n.peerPusher != nil {
-			n.peerPusher.Offer(admittedTopics, atomicBytes)
+		if n.peerPusher != nil {
+			if nextTTL, visited, excludePeer, ok := resolveForwardPushHop(ctx, n.nodePushID, n.maxPushHops); ok {
+				n.peerPusher.OfferWithHop(admittedTopics, atomicBytes, nextTTL, visited, excludePeer)
+			}
 		}
 	}
 	return steak, nil

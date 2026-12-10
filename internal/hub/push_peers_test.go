@@ -323,6 +323,178 @@ func TestHubCrossRegionBboxOfficeAlignment(t *testing.T) {
 	checkManifest("US", usNode.Handler(), []string{"tm_bbox_" + sharedOffice, "tm_bbox_" + legacyOffice})
 }
 
+func mintTestWantCarrierBEEF(t *testing.T, ctx context.Context, wantID string) ([]byte, []string) {
+	t.Helper()
+	priv, err := ec.NewPrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, err := sdkwallet.NewCompletedProtoWallet(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAd := bstack.WantAd{
+		WantID:  wantID,
+		Pub:     strings.ToLower(hexEncode(priv.PubKey().Compressed())),
+		Net:     "regtest",
+		Domains: []string{"photonics"},
+		MaxSats: 500,
+		Exp:     time.Now().Add(time.Hour).UnixMilli(),
+	}
+	sig, err := bstack.SignArtifact(priv, wantAd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := bstack.NewWantPayload(bstack.SignedWant{Want: wantAd, Sig: sig})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawCBOR, err := bstack.EncodePayload(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fundLock, err := carrier.FundingLock(ctx, pw, bstack.Originator, bstack.MarketCarrierParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fundTx := transaction.NewTransaction()
+	var prevHash chainhash.Hash
+	prevHash[0] = 0x51
+	cbUnlock := script.Script{0x04, 0x01, 0x00, 0x00, 0x00, 0xcc, 0xdd}
+	fundTx.AddInput(&transaction.TransactionInput{
+		SourceTXID:       &prevHash,
+		SourceTxOutIndex: 0,
+		UnlockingScript:  &cbUnlock,
+		SequenceNumber:   transaction.DefaultSequenceNumber,
+	})
+	fundTx.AddOutput(&transaction.TransactionOutput{Satoshis: 1, LockingScript: fundLock})
+	isTx := true
+	fundTx.MerklePath = transaction.NewMerklePath(1, [][]*transaction.PathElement{
+		{{Offset: 0, Hash: fundTx.TxID(), Txid: &isTx}},
+	})
+	cTx, err := carrier.Mint(ctx, pw, bstack.Originator, bstack.MarketCarrierParams, rawCBOR, fundTx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cTx.Inputs[0].SourceTransaction = fundTx
+	rawBEEF, err := cTx.AtomicBEEF(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rawBEEF, bstack.TopicsForMarketAd("regtest", wantAd.Domains, "")
+}
+
+func TestPeerPushMultiHopChainAndCycleSuppression(t *testing.T) {
+	t.Setenv("NEKTAR_ALLOW_LOCAL_PEERS", "1")
+	ctx := context.Background()
+
+	// 1. 4-Hub bidirectional linear chain: Hub1 <-> Hub2 <-> Hub3 <-> Hub4 (3 inter-Hub hops, 0 GASP polling).
+	lns := make([]net.Listener, 4)
+	urls := make([]string, 4)
+	for i := range 4 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen hub %d: %v", i+1, err)
+		}
+		lns[i] = ln
+		urls[i] = "http://" + ln.Addr().String()
+	}
+	peersByIdx := [][]string{
+		{urls[1]},          // Hub1 <-> Hub2
+		{urls[0], urls[2]}, // Hub2 <-> Hub1, Hub3
+		{urls[1], urls[3]}, // Hub3 <-> Hub2, Hub4
+		{urls[2]},          // Hub4 <-> Hub3
+	}
+	nodes := make([]*Node, 4)
+	for i := range 4 {
+		node, err := NewNode(Config{
+			Network:      "regtest",
+			GASPPeers:    peersByIdx[i],
+			GASPInterval: 0,
+		})
+		if err != nil {
+			t.Fatalf("NewNode %d: %v", i+1, err)
+		}
+		nodes[i] = node
+		srv := &http.Server{Handler: node.Handler()}
+		go func(ln net.Listener) { _ = srv.Serve(ln) }(lns[i])
+		t.Cleanup(func() {
+			_ = srv.Close()
+			_ = node.Close()
+		})
+	}
+
+	rawBEEF, topics := mintTestWantCarrierBEEF(t, ctx, "multihop-3hop-01")
+	start := time.Now()
+	if _, err := nodes[0].Submit(ctx, rawBEEF, topics); err != nil {
+		t.Fatalf("Hub1.Submit: %v", err)
+	}
+
+	qBytes, _ := json.Marshal(map[string]any{"kind": bstack.KindWant, "wantId": "multihop-3hop-01"})
+	deadline := time.Now().Add(3 * time.Second)
+	foundOnHub4 := false
+	for time.Now().Before(deadline) {
+		ans, lErr := nodes[3].Lookup(ctx, &lookup.LookupQuestion{
+			Service: bstack.LookupService,
+			Query:   json.RawMessage(qBytes),
+		})
+		if lErr == nil && ans != nil {
+			if evs, ok := ans.Result.([]bstack.MarketEvent); ok && len(evs) == 1 {
+				foundOnHub4 = true
+				break
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !foundOnHub4 {
+		t.Fatalf("expected Hub4 (3 hops away) to receive carrier via multi-hop push")
+	}
+	t.Logf("3-hop chain (Hub1->Hub2->Hub3->Hub4) replicated in %s", time.Since(start).Round(time.Millisecond))
+
+	// 2. 3-Hub triangle cycle (HubA <-> HubB <-> HubC <-> HubA): verify bounded termination (0 infinite ping-pong).
+	triLns := make([]net.Listener, 3)
+	triURLs := make([]string, 3)
+	for i := range 3 {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen tri %d: %v", i, err)
+		}
+		triLns[i] = ln
+		triURLs[i] = "http://" + ln.Addr().String()
+	}
+	triNodes := make([]*Node, 3)
+	for i := range 3 {
+		peers := []string{triURLs[(i+1)%3], triURLs[(i+2)%3]}
+		node, err := NewNode(Config{
+			Network:      "regtest",
+			GASPPeers:    peers,
+			GASPInterval: 0,
+		})
+		if err != nil {
+			t.Fatalf("NewNode tri %d: %v", i, err)
+		}
+		triNodes[i] = node
+		srv := &http.Server{Handler: node.Handler()}
+		go func(ln net.Listener) { _ = srv.Serve(ln) }(triLns[i])
+		t.Cleanup(func() {
+			_ = srv.Close()
+			_ = node.Close()
+		})
+	}
+
+	triBEEF, triTopics := mintTestWantCarrierBEEF(t, ctx, "multihop-cycle-01")
+	if _, err := triNodes[0].Submit(ctx, triBEEF, triTopics); err != nil {
+		t.Fatalf("triNodes[0].Submit: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	sentSnap := triNodes[0].PeerPushStats().Sent + triNodes[1].PeerPushStats().Sent + triNodes[2].PeerPushStats().Sent
+	time.Sleep(150 * time.Millisecond)
+	sentAfter := triNodes[0].PeerPushStats().Sent + triNodes[1].PeerPushStats().Sent + triNodes[2].PeerPushStats().Sent
+	if sentAfter != sentSnap || sentAfter > 6 {
+		t.Fatalf("expected cycle push count to stabilize <= 6 without echo loops; snap=%d after=%d", sentSnap, sentAfter)
+	}
+}
+
 func hexEncode(b []byte) string {
 	const hexDigits = "0123456789abcdef"
 	out := make([]byte, len(b)*2)

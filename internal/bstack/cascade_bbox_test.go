@@ -143,3 +143,73 @@ func TestCascadeBboxNoticeEncryptionAndReceiptAck(t *testing.T) {
 		t.Fatalf("unexpected receipt acks: %v (want %s)", acks, commitHex)
 	}
 }
+
+func TestCascadeCrossPeerUpstreamNoticeAndSubscriptionRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	alicePriv, _ := ec.NewPrivateKey()
+	bobPriv, _ := ec.NewPrivateKey()
+
+	aliceW, _ := sdkwallet.NewProtoWallet(sdkwallet.ProtoWalletArgs{
+		Type:       sdkwallet.ProtoWalletArgsTypePrivateKey,
+		PrivateKey: alicePriv,
+	})
+	bobW, _ := sdkwallet.NewProtoWallet(sdkwallet.ProtoWalletArgs{
+		Type:       sdkwallet.ProtoWalletArgsTypePrivateKey,
+		PrivateKey: bobPriv,
+	})
+
+	alicePub := hex.EncodeToString(alicePriv.PubKey().Compressed())
+	bobPub := hex.EncodeToString(bobPriv.PubKey().Compressed())
+
+	// 1. Bob registers as a downstream watcher on Alice's capsule via `box: "cascade_sub"`.
+	subSpec := BboxCascadeSubSpec{
+		UpstreamRepo:     "fitness",
+		GenesisShardID:   "gen_fitness_01",
+		SubscriberOffice: "nektar_vbssaqkmyh",
+		SubscriberHosts:  []string{"https://testnet2.nektar.run", "https://testnet.nektar.run"},
+		AllowTextSync:    true,
+	}
+	_, subCBOR, _, err := SealNativeBboxCascadeSub(ctx, bobW, "nektar_vbssaqkmyh", bobPub, alicePub, subSpec, 1700000000, 1700604800)
+	if err != nil {
+		t.Fatalf("SealNativeBboxCascadeSub: %v", err)
+	}
+	gotSub, subEnv, _, err := OpenNativeBboxCascadeSub(ctx, aliceW, alicePub, subCBOR)
+	if err != nil {
+		t.Fatalf("OpenNativeBboxCascadeSub: %v", err)
+	}
+	if hex.EncodeToString(subEnv.From) != strings.ToLower(bobPub) || !gotSub.AllowTextSync || gotSub.GenesisShardID != "gen_fitness_01" || len(gotSub.SubscriberHosts) != 2 {
+		t.Fatalf("unexpected decoded cascade_sub: %+v", gotSub)
+	}
+
+	// 2. Alice sends Hop-1 upstream cascade notice to Bob WITHOUT knowing Bob's private DerivedShard/OldDerivedSeq.
+	upSpec := BboxCascadeNoticeSpec{
+		Status:         "updated",
+		OriginEventID:  strings.Repeat("ee", 32),
+		HopDepth:       1,
+		GenesisShardID: "gen_fitness_01",
+		PremiseShard:   "fitness",
+		OldPremiseSeq:  1,
+		NewPremiseSeq:  2,
+		OldPremiseHDP:  strings.Repeat("11", 32),
+		NewPremiseHDP:  strings.Repeat("22", 32),
+		NewPremiseText: "Benchpress is best for building chest",
+		OldEntity:      "Pushups",
+		NewEntity:      "Benchpress",
+		Summary:        "Benchpress is best for building chest",
+		VisitedPubs:    []string{alicePub},
+	}
+	_, upCBOR, _, err := SealNativeBboxCascadeNotice(ctx, aliceW, "nektar_vbssaqkmyh", alicePub, bobPub, upSpec, 1700000200, 1700605000)
+	if err != nil {
+		t.Fatalf("SealNativeBboxCascadeNotice hopDepth=1: %v", err)
+	}
+	if bytes.Contains(bytes.ToLower(upCBOR), []byte("benchpress")) || bytes.Contains(bytes.ToLower(upCBOR), []byte("gen_fitness_01")) {
+		t.Fatal("raw cross-peer cascade envelope leaked plaintext on wire")
+	}
+	gotUp, upEnv, _, err := OpenNativeBboxCascadeNotice(ctx, bobW, bobPub, upCBOR)
+	if err != nil {
+		t.Fatalf("OpenNativeBboxCascadeNotice hopDepth=1: %v", err)
+	}
+	if hex.EncodeToString(upEnv.From) != strings.ToLower(alicePub) || gotUp.HopDepth != 1 || gotUp.NewPremiseText != "Benchpress is best for building chest" || len(gotUp.VisitedPubs) != 1 {
+		t.Fatalf("unexpected decoded cross-peer cascade notice: %+v", gotUp)
+	}
+}

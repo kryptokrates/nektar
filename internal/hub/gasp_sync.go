@@ -324,7 +324,8 @@ func (n *Node) pullTopicGASP(ctx context.Context, peer, topic string, res *SyncR
 		}
 		res.Fetched++
 
-		if sErr := n.submitGASPItem(ctx, topic, item.Txid, rawBEEF, res); sErr != nil {
+		gaspCtx := withPushExcludePeer(ctx, peer, max(0, n.maxPushHops-1))
+		if sErr := n.submitGASPItem(gaspCtx, topic, item.Txid, rawBEEF, res); sErr != nil {
 			// Transient error: hold cursor before this object so next round retries it (docs/catch-up.md §5).
 			if nextCursor > since {
 				_ = n.oeStore.UpdateLastInteraction(ctx, peer, topic, nextCursor)

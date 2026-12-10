@@ -79,9 +79,11 @@ var (
 //  1. clause-aligned deontic modality softening/escalation (must != should != may),
 //  2. universal vs. partial quantifier drift (all/always != some/sometimes),
 //  3. directional subject-verb-object swaps (with active <-> passive voice normalization),
-//  4. invented numeric hedging (15s != about 15s unless source itself is ~ / approx), and
+//  4. invented numeric hedging (15s != about 15s unless source itself is ~ / approx),
 //  5. dropped hard logical exception guards (unless, except, only if, provided that, subject to)
-//     plus temporal before/after inversions.
+//     plus temporal before/after inversions, and
+//  6. grammatical concrete noun / named-entity substitution via tsawler/prose/v3 POS+NER
+//     ("favorite phone" != "favorite car", "Postgres" != "MySQL", "$500 refund" != "$500 bonus").
 func checkEpistemicDrift(claimText string, verifiedQuotes []string) bool {
 	if !checkDeonticFidelity(claimText, verifiedQuotes) {
 		return false
@@ -96,6 +98,9 @@ func checkEpistemicDrift(claimText string, verifiedQuotes []string) bool {
 		return false
 	}
 	if !checkExceptionClausesPreserved(claimText, verifiedQuotes) {
+		return false
+	}
+	if !checkConcreteEntityPreservation(claimText, verifiedQuotes) {
 		return false
 	}
 	return true
@@ -657,4 +662,182 @@ func checkExceptionClausesPreserved(claimText string, verifiedQuotes []string) b
 		}
 	}
 	return true
+}
+
+var unitExpansionNouns = map[string]bool{
+	"second": true, "seconds": true, "sec": true, "secs": true,
+	"minute": true, "minutes": true, "min": true, "mins": true,
+	"hour": true, "hours": true, "hr": true, "hrs": true,
+	"millisecond": true, "milliseconds": true, "ms": true,
+	"day": true, "days": true, "week": true, "weeks": true,
+}
+
+// checkConcreteEntityPreservation uses tsawler/prose/v3 POS tagging + NER to reject claims that
+// substitute a new concrete noun or named entity ("car", "MySQL", "bonus") in place of a
+// concrete noun or named entity dropped from the verified quote ("phone", "Postgres", "refund").
+func checkConcreteEntityPreservation(claimText string, verifiedQuotes []string) bool {
+	if len(verifiedQuotes) == 0 {
+		return true
+	}
+	_, qSet, _ := quoteTokenSets(verifiedQuotes)
+	if len(qSet) == 0 {
+		return true
+	}
+	cToks := contentTokens(claimText)
+	claimSet := make(map[string]bool, len(cToks)*2)
+	for _, tok := range cToks {
+		claimSet[tok] = true
+		claimSet[stemToken(tok)] = true
+	}
+
+	claimSalient := ExtractSalientEntities(claimText)
+	if len(claimSalient.Words) == 0 {
+		return true
+	}
+
+	// Collect concrete nouns & entities from quotes (both preserved and dropped) plus their anchors.
+	quoteConcreteSet := make(map[string]bool)
+	droppedQuoteNouns := make(map[string]bool)
+	quoteAfterAnchor := make(map[string]bool)  // anchor -> had a dropped concrete noun immediately after it
+	quoteBeforeAnchor := make(map[string]bool) // anchor -> had a dropped concrete noun immediately before it
+	for _, q := range verifiedQuotes {
+		qSal := ExtractSalientEntities(q)
+		for i, w := range qSal.Words {
+			if !w.IsConcreteNoun || paraphraseGlueWords[w.Norm] || currencyOrUnitIgnore[w.Norm] {
+				continue
+			}
+			quoteConcreteSet[w.Norm] = true
+			quoteConcreteSet[stemToken(w.Norm)] = true
+			if tokenMatchesSet(w.Norm, claimSet) {
+				continue
+			}
+			droppedQuoteNouns[w.Norm] = true
+			if i > 0 {
+				prev := qSal.Words[i-1].Norm
+				if len(prev) >= 2 && !quoteStopwords[prev] {
+					quoteAfterAnchor[stemToken(prev)] = true
+				}
+			}
+			if i+1 < len(qSal.Words) {
+				next := qSal.Words[i+1].Norm
+				if len(next) >= 2 && !quoteStopwords[next] {
+					quoteBeforeAnchor[stemToken(next)] = true
+				}
+			}
+		}
+	}
+	if len(droppedQuoteNouns) == 0 {
+		// No concrete noun from any cited quote was dropped (e.g. "soccer" -> "soccer player").
+		return true
+	}
+
+	// Inspect every new concrete noun / proper noun introduced in the claim.
+	for i, w := range claimSalient.Words {
+		if !w.IsConcreteNoun {
+			continue
+		}
+		if paraphraseGlueWords[w.Norm] || currencyOrUnitIgnore[w.Norm] || unitExpansionNouns[w.Norm] {
+			continue
+		}
+		if tokenMatchesSet(w.Norm, qSet) || hyphenatedTokenMatchesSet(w.Norm, qSet) {
+			continue
+		}
+		// 1. A brand-new proper noun / named entity (e.g. MySQL, Tesla) while dropping a quote noun is rejected.
+		if w.IsProperNoun {
+			return false
+		}
+		// 2. Compound qualification allowance: allow a generic head noun ONLY when immediately
+		//    preceded by a preserved non-numeric quote concrete noun/stem (e.g. "soccer player"
+		//    where "soccer" is preserved, or "refunding credit" where "refund" is preserved).
+		//    Modifiers ("favorite car") and amounts ("$500 bonus") do NOT qualify.
+		if i > 0 {
+			prev := claimSalient.Words[i-1]
+			if !quoteStopwords[prev.Norm] && !paraphraseGlueWords[prev.Norm] &&
+				!prev.IsModifier && !tokenHasDigit(prev.Norm) &&
+				tokenMatchesSet(prev.Norm, quoteConcreteSet) {
+				continue
+			}
+		}
+		// 3. Same-anchor slot replacement: claim placed new noun `w` in the exact slot relative to a
+		//    shared anchor where a dropped quote noun originally appeared (e.g. "favorite car" vs
+		//    "favorite phone", "$500 bonus" vs "$500 refund", "MySQL failover" vs "Postgres failover").
+		if i > 0 {
+			prev := claimSalient.Words[i-1].Norm
+			if len(prev) >= 2 && !quoteStopwords[prev] && quoteAfterAnchor[stemToken(prev)] {
+				return false
+			}
+		}
+		if i+1 < len(claimSalient.Words) {
+			next := claimSalient.Words[i+1].Norm
+			if len(next) >= 2 && !quoteStopwords[next] && quoteBeforeAnchor[stemToken(next)] {
+				return false
+			}
+		}
+		// 4. Any remaining ungrounded concrete noun introduced while dropping a quote concrete noun is rejected.
+		return false
+	}
+	return true
+}
+
+func hyphenatedTokenMatchesSet(norm string, qSet map[string]bool) bool {
+	if !strings.ContainsAny(norm, "-_") {
+		return false
+	}
+	parts := strings.FieldsFunc(norm, func(r rune) bool { return r == '-' || r == '_' })
+	matchedAny := false
+	for _, p := range parts {
+		if len(p) < 2 || quoteStopwords[p] {
+			continue
+		}
+		if !tokenMatchesSet(p, qSet) {
+			return false
+		}
+		matchedAny = true
+	}
+	return matchedAny
+}
+
+// HasQuestionEntitySubstitution returns true when an LLM-synthesized claim injects a concrete
+// noun or entity from the user's question (e.g. "car") that is absent from the cited note
+// ("samsung is my favorite phone") while dropping a concrete noun from that note ("phone").
+func HasQuestionEntitySubstitution(question, claimText, quoteText string) bool {
+	qSal := ExtractSalientEntities(question)
+	if len(qSal.ConcreteNouns) == 0 {
+		return false
+	}
+	_, noteSet, _ := quoteTokenSets([]string{quoteText})
+	if len(noteSet) == 0 {
+		return false
+	}
+	cToks := contentTokens(claimText)
+	claimSet := make(map[string]bool, len(cToks)*2)
+	for _, tok := range cToks {
+		claimSet[tok] = true
+		claimSet[stemToken(tok)] = true
+	}
+
+	injected := false
+	for _, qn := range qSal.ConcreteNouns {
+		if paraphraseGlueWords[qn] || currencyOrUnitIgnore[qn] || unitExpansionNouns[qn] {
+			continue
+		}
+		if tokenMatchesSet(qn, claimSet) && !tokenMatchesSet(qn, noteSet) {
+			injected = true
+			break
+		}
+	}
+	if !injected {
+		return false
+	}
+	// Confirm at least one concrete noun in the note was omitted from the claim.
+	noteSal := ExtractSalientEntities(quoteText)
+	for _, nn := range noteSal.ConcreteNouns {
+		if paraphraseGlueWords[nn] || currencyOrUnitIgnore[nn] {
+			continue
+		}
+		if !tokenMatchesSet(nn, claimSet) {
+			return true
+		}
+	}
+	return false
 }

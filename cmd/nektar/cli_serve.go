@@ -23,6 +23,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
+	"github.com/kryptokrates/nektar/internal/nli"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/vector"
 )
@@ -443,6 +444,10 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	}
 	defer startPeriodicReconciliationFloor(ctx, st.rt, st.isTxSettled)()
 
+	nliMgr := nli.NewManager(nli.ConfigFromEnv(""))
+	nliMgr.StartBackground(ctx)
+	defer func() { _ = nliMgr.Close() }()
+
 	app, err := server.NewApp(st.rt.mem, st.rt.mkt, server.Config{
 		ListenAddr:          st.opts.addr,
 		PublicURL:           st.pubURL,
@@ -461,6 +466,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		Broker:            broker,
 		Watchdog:          st.watchdog,
 		Backup:            st.backupMgr,
+		NLIManager:        nliMgr,
 		WorkflowClient:    st.wfClient,
 		WorkflowAdminURL:  "embedded://workflows.sqlite",
 		ExposeWalletWire:   os.Getenv("NEKTAR_EXPOSE_WALLET_WIRE") == "1",

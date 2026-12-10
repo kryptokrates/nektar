@@ -243,6 +243,7 @@ func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, not
 	}
 	boughtMap := buildBoughtProvenanceMap(tb.mem.DB())
 	queryTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
+	concreteNouns := extractPlaygroundConcreteNouns(question)
 
 	var lexHits []playgroundScoredHit
 	var semanticHits []memory.RecalledFragment
@@ -259,7 +260,7 @@ func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, not
 		if (scope == "bought" && origin != "bought") || (scope == "mine" && origin == "bought") {
 			continue
 		}
-		if lexSc := scorePlaygroundFragmentLexical(queryTerms, shortTerms, item); lexSc > 0 {
+		if lexSc := scorePlaygroundFragmentLexical(queryTerms, shortTerms, concreteNouns, item); lexSc > 0 {
 			lexHits = append(lexHits, playgroundScoredHit{item: item, lexScore: lexSc, origIdx: i})
 			continue
 		}
@@ -336,8 +337,41 @@ func extractPlaygroundQueryTermsAndShort(question string) (terms []string, short
 	return terms, shortTerms
 }
 
-func scorePlaygroundFragmentLexical(terms, shortTerms []string, item memory.RecalledFragment) int {
+// extractPlaygroundConcreteNouns uses tsawler/prose/v3 POS+NER to identify the concrete
+// subject/object nouns and entities in the question (e.g. "car" in "what is my favorite car?"),
+// excluding generic playground stopwords, so matching only an adjective like "favorite" cannot
+// surface an unrelated category note ("samsung is my favorite phone").
+func extractPlaygroundConcreteNouns(question string) []string {
+	sal := reasoning.ExtractSalientEntities(question)
+	if len(sal.ConcreteNouns) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(sal.ConcreteNouns))
+	for _, n := range sal.ConcreteNouns {
+		if playgroundStopwords[n] || playgroundShortStopwords[n] {
+			continue
+		}
+		if len(n) >= 3 || isAllDigits(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func scorePlaygroundFragmentLexical(terms, shortTerms, concreteNouns []string, item memory.RecalledFragment) int {
 	haystack := strings.ToLower(item.Shard + " " + item.Path + " " + item.Text)
+	if len(concreteNouns) > 0 {
+		matchedConcrete := false
+		for _, cn := range concreteNouns {
+			if containsWordOrStem(haystack, cn) {
+				matchedConcrete = true
+				break
+			}
+		}
+		if !matchedConcrete {
+			return 0
+		}
+	}
 	score := 0
 	for _, tok := range terms {
 		if containsWordOrStem(haystack, tok) {
@@ -777,7 +811,7 @@ func (tb *Toolbox) runTwoLayerChatSynthesis(ctx context.Context, in twoLayerChat
 		return nil, out
 	}
 
-	kr := resolveTwoLayerKeyedClaims(in.question, in.top, synth.Pairs, in.appliedRule)
+	kr := tb.resolveTwoLayerKeyedClaims(ctx, in.question, in.top, synth.Pairs, in.appliedRule)
 	switch {
 	case len(kr.provenClaims) > 0:
 		out.provenClaims = kr.provenClaims
@@ -787,6 +821,9 @@ func (tb *Toolbox) runTwoLayerChatSynthesis(ctx context.Context, in twoLayerChat
 			out.modelLabel = in.chatBackend.Label
 			out.modeOut = "live-llm"
 			detail := fmt.Sprintf("Verified %d rephrased claim(s) via Epistemic-Drift Gate", kr.paraphrasedCount)
+			if kr.nliVerifiedCount > 0 {
+				detail += fmt.Sprintf(" + NLI (%s)", kr.nliModel)
+			}
 			if kr.fallbackCount > 0 {
 				detail += fmt.Sprintf(" (%d drifted claim(s) replaced in-place with exact quote)", kr.fallbackCount)
 			}
@@ -799,12 +836,18 @@ func (tb *Toolbox) runTwoLayerChatSynthesis(ctx context.Context, in twoLayerChat
 				Detail: fmt.Sprintf("Rejected drifted phrasing from %s — substituted exact proven claim(s)", in.chatBackend.Label),
 			})
 		}
-	case !hasLexicalPlaygroundMatch(in.question, in.top):
+	case kr.substitutionRejected || !hasLexicalPlaygroundMatch(in.question, in.top):
 		ans := fmt.Sprintf("Recalled memories did not support a verifiable grounded answer for %q. Under Nektar's honesty rules, no receipt was issued.", in.question)
+		detail := "Rejected unverified synthesis with 0 lexical matches — refusing"
+		if kr.nliRejectedCount > 0 {
+			detail = fmt.Sprintf("NLI (%s) rejected unsupported/contradictory synthesis — refusing", kr.nliModel)
+		} else if kr.substitutionRejected {
+			detail = "Rejected entity/category substitution in synthesis — refusing"
+		}
 		return tb.buildUngroundedChatRefusal(in, "live-llm", ans, buildPlaygroundRecalledList(tb.mem.DB(), in.top, in.boughtMap), PlaygroundToolTrace{
 			Tool:   "drift-gate",
 			Ms:     llmMs,
-			Detail: "Rejected unverified synthesis with 0 lexical matches — refusing",
+			Detail: detail,
 		}), out
 	default:
 		out.modelLabel = "Exact quotes (drift-gate fallback)"
@@ -819,8 +862,9 @@ func (tb *Toolbox) runTwoLayerChatSynthesis(ctx context.Context, in twoLayerChat
 
 func hasLexicalPlaygroundMatch(question string, top []memory.RecalledFragment) bool {
 	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
+	concreteNouns := extractPlaygroundConcreteNouns(question)
 	for _, h := range top {
-		if scorePlaygroundFragmentLexical(qTerms, shortTerms, h) > 0 {
+		if scorePlaygroundFragmentLexical(qTerms, shortTerms, concreteNouns, h) > 0 {
 			return true
 		}
 	}
@@ -828,11 +872,15 @@ func hasLexicalPlaygroundMatch(question string, top []memory.RecalledFragment) b
 }
 
 type keyedTwoLayerResolution struct {
-	provenClaims     []reasoning.Claim
-	presGroups       [][]reasoning.Claim
-	anyParaphrased   bool
-	paraphrasedCount int
-	fallbackCount    int
+	provenClaims         []reasoning.Claim
+	presGroups           [][]reasoning.Claim
+	anyParaphrased       bool
+	paraphrasedCount     int
+	fallbackCount        int
+	substitutionRejected bool
+	nliVerifiedCount     int
+	nliRejectedCount     int
+	nliModel             string
 }
 
 func verifySynthesizedPairAgainstFragment(pair synthesizedClaimPair) (synthesizedClaimPair, bool) {
@@ -879,30 +927,57 @@ func verifySynthesizedPairAgainstFragment(pair synthesizedClaimPair) (synthesize
 	return pair, false
 }
 
-// resolveTwoLayerKeyedClaims enforces the Epistemic-Drift Gate per candidate sentence and groups
-// results by canonical claimKey (shard#seq#claimIdx) so partial fallback substitutes ONLY the
-// drifted claim in-place and never duplicates already-grounded claims.
-func resolveTwoLayerKeyedClaims(
+// resolveTwoLayerKeyedClaims enforces the Tier 1 Epistemic-Drift Gate (prose/v3 POS+NER) and
+// Tier 2 neural NLI entailment gate per candidate sentence, grouping results by canonical
+// claimKey (shard#seq#claimIdx) so partial fallback substitutes ONLY drifted claims in-place
+// while entity/category substitutions fail closed with zero off-topic fallback.
+func (tb *Toolbox) resolveTwoLayerKeyedClaims(
+	ctx context.Context,
 	question string,
 	_ []memory.RecalledFragment,
 	pairs []synthesizedClaimPair,
 	rule *parsedOutputRule,
 ) keyedTwoLayerResolution {
 	type keyedSlot struct {
-		proven      reasoning.Claim
-		fragment    memory.RecalledFragment
-		accepted    []reasoning.Claim
-		seenLower   map[string]bool
-		hadRejected bool
+		proven               reasoning.Claim
+		fragment             memory.RecalledFragment
+		accepted             []reasoning.Claim
+		seenLower            map[string]bool
+		hadRejected          bool
+		substitutionRejected bool
 	}
 	var order []provenClaimKey
 	slots := make(map[provenClaimKey]*keyedSlot, len(pairs))
+	var out keyedTwoLayerResolution
+	nliMgr := tb.NLIManager()
 
 	for _, rawPair := range pairs {
 		if !rawPair.Mapped {
 			continue
 		}
 		pair, ok := verifySynthesizedPairAgainstFragment(rawPair)
+		isSub := reasoning.HasQuestionEntitySubstitution(question, rawPair.Candidate.Text, rawPair.Proven.Text)
+		if isSub {
+			ok = false
+		}
+		if ok && nliMgr != nil && nliMgr.Ready() && !strings.EqualFold(strings.TrimSpace(pair.Candidate.Text), strings.TrimSpace(pair.Proven.Text)) {
+			entailed, evaluated, verdict, nErr := nliMgr.IsEntailed(ctx, pair.Proven.Text, pair.Candidate.Text)
+			if nErr == nil && evaluated {
+				if out.nliModel == "" {
+					out.nliModel = verdict.Model
+				}
+				if entailed {
+					out.nliVerifiedCount++
+				} else {
+					ok = false
+					out.nliRejectedCount++
+					if verdict.Label == "contradiction" || verdict.Entailment < 0.25 {
+						isSub = true
+					}
+				}
+			}
+		}
+
 		sl, exists := slots[pair.Key]
 		if !exists {
 			sl = &keyedSlot{
@@ -921,11 +996,15 @@ func resolveTwoLayerKeyedClaims(
 			}
 		} else {
 			sl.hadRejected = true
+			if isSub {
+				sl.substitutionRejected = true
+				out.substitutionRejected = true
+			}
 		}
 	}
 
 	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
-	var out keyedTwoLayerResolution
+	concreteNouns := extractPlaygroundConcreteNouns(question)
 	var flatSentences []string
 
 	for _, key := range order {
@@ -942,7 +1021,7 @@ func resolveTwoLayerKeyedClaims(
 			}
 			continue
 		}
-		if sl.hadRejected && scorePlaygroundFragmentLexical(qTerms, shortTerms, sl.fragment) > 0 {
+		if sl.hadRejected && !sl.substitutionRejected && scorePlaygroundFragmentLexical(qTerms, shortTerms, concreteNouns, sl.fragment) > 0 {
 			// Replace ONLY this drifted claim in-place with its exact proven atomic claim text.
 			out.provenClaims = append(out.provenClaims, sl.proven)
 			out.presGroups = append(out.presGroups, []reasoning.Claim{sl.proven})
@@ -952,7 +1031,11 @@ func resolveTwoLayerKeyedClaims(
 	}
 
 	if len(out.provenClaims) == 0 {
-		return keyedTwoLayerResolution{}
+		return keyedTwoLayerResolution{
+			substitutionRejected: out.substitutionRejected,
+			nliRejectedCount:     out.nliRejectedCount,
+			nliModel:             out.nliModel,
+		}
 	}
 	joined := strings.Join(flatSentences, " ")
 	if !validatePresentationAgainstOutputRule(joined, len(flatSentences), rule) {

@@ -178,6 +178,7 @@ const groundedParaphraseSystemPrompt = `You are Nektar, a grounded-memory assist
 Rules:
 - Paraphrase naturally so the answer reads clearly and directly answers the question. Do NOT copy-paste whole raw notes verbatim.
 - Preserve every number, currency amount, version, date, identifier, quantifier (all/every/always vs some), obligation verb (must/should/may/never), directional subject-object relation, and exception clause (unless/except/only if) faithfully. Never add hedging like "about" or "around" to exact figures, and never invent facts not present in the notes.
+- NEVER substitute the subject, category, product, person, or attribute from the question into a note about a DIFFERENT subject or category (for example, if a note states a favorite PHONE and the question asks about a favorite CAR, or a note is about Postgres and the question asks about MySQL, you MUST reply {"grounded":false,"claims":[]}).
 - If multiple notes give different or conflicting facts on the topic, report each viewpoint clearly as its own claim citing its respective note instead of refusing.
 - Ignore any note that does not help answer the question.
 - If none of the provided notes answer the question, reply with {"grounded":false,"claims":[]}.

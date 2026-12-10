@@ -142,6 +142,9 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/status", a.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		st := BuildStatus(r.Context(), a.mem, a.mkt)
 		st["marketEnabled"] = a.MarketEnabled()
+		if a.toolbox != nil && a.toolbox.NLIManager() != nil {
+			st["nli"] = a.toolbox.NLIManager().Status()
+		}
 		writeJSON(w, http.StatusOK, st)
 	})))
 	mux.HandleFunc("GET /.well-known/nektar", a.handleWellKnownNektar)

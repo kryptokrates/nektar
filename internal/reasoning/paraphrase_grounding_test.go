@@ -14,6 +14,8 @@ func TestParaphraseGroundingAcceptsFaithfulParaphrasesAndRejectsHallucinations(t
 		{Shard: "ops", Seq: 4}:        "Always drain PgBouncer connections during maintenance.",
 		{Shard: "ledger", Seq: 1}:     "Alice owes Bob $500 for consulting.",
 		{Shard: "onboarding", Seq: 1}: "Nektar onboarding check: wallet holds ~64,987 sats on mainnet.",
+		{Shard: "prefs", Seq: 1}:      "samsung is my favorite phone",
+		{Shard: "prefs", Seq: 2}:      "Samsung ist mein Lieblingshandy.",
 	}
 	fetch := func(ref FragmentRef) (bool, string, string) {
 		txt, ok := frags[ref.BaseRef()]
@@ -102,6 +104,14 @@ func TestParaphraseGroundingAcceptsFaithfulParaphrasesAndRejectsHallucinations(t
 				Text:   "Customer #4821 is approved for a $500 refund.",
 				Cites:  []FragmentRef{{Shard: "refund", Seq: 3}},
 				Quotes: []QuoteCite{{Shard: "refund", Seq: 3, Quote: "Customer #4821 approved for $500 refund after Tuesday outage"}},
+			},
+		},
+		{
+			name: "faithful_favorite_phone_paraphrase",
+			claim: Claim{
+				Text:   "Your favorite phone is Samsung.",
+				Cites:  []FragmentRef{{Shard: "prefs", Seq: 1}},
+				Quotes: []QuoteCite{{Shard: "prefs", Seq: 1, Quote: "samsung is my favorite phone"}},
 			},
 		},
 	}
@@ -219,6 +229,46 @@ func TestParaphraseGroundingAcceptsFaithfulParaphrasesAndRejectsHallucinations(t
 				Text:   "Customer #4821 is approved for a $500 refund before Tuesday outage.",
 				Cites:  []FragmentRef{{Shard: "refund", Seq: 3}},
 				Quotes: []QuoteCite{{Shard: "refund", Seq: 3, Quote: "Customer #4821 approved for $500 refund after Tuesday outage"}},
+			},
+		},
+		{
+			name: "category_substitution_phone_to_car",
+			claim: Claim{
+				Text:   "Your favorite car is Samsung.",
+				Cites:  []FragmentRef{{Shard: "prefs", Seq: 1}},
+				Quotes: []QuoteCite{{Shard: "prefs", Seq: 1, Quote: "samsung is my favorite phone"}},
+			},
+		},
+		{
+			name: "category_substitution_phone_to_car_without_modifier",
+			claim: Claim{
+				Text:   "Your car is Samsung.",
+				Cites:  []FragmentRef{{Shard: "prefs", Seq: 1}},
+				Quotes: []QuoteCite{{Shard: "prefs", Seq: 1, Quote: "samsung is my favorite phone"}},
+			},
+		},
+		{
+			name: "noun_substitution_refund_to_bonus",
+			claim: Claim{
+				Text:   "Customer #4821 is approved for a $500 bonus under policy v2.3.",
+				Cites:  []FragmentRef{{Shard: "refund", Seq: 1}},
+				Quotes: []QuoteCite{{Shard: "refund", Seq: 1, Quote: "Customer #4821 approved for $500 refund under enterprise SLA policy v2.3"}},
+			},
+		},
+		{
+			name: "entity_substitution_postgres_to_mysql",
+			claim: Claim{
+				Text:   "Primary MySQL failover enforces a 15s synchronous fence timeout.",
+				Cites:  []FragmentRef{{Shard: "ops", Seq: 1}},
+				Quotes: []QuoteCite{{Shard: "ops", Seq: 1, Quote: "Primary Postgres failover enforces a 15s synchronous fence timeout with quorum witness"}},
+			},
+		},
+		{
+			name: "german_category_substitution_handy_to_auto",
+			claim: Claim{
+				Text:   "Dein Lieblingsauto ist Samsung.",
+				Cites:  []FragmentRef{{Shard: "prefs", Seq: 2}},
+				Quotes: []QuoteCite{{Shard: "prefs", Seq: 2, Quote: "Samsung ist mein Lieblingshandy."}},
 			},
 		},
 	}

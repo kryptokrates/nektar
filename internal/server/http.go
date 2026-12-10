@@ -27,6 +27,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/nli"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/telemetry"
@@ -54,6 +55,7 @@ type Config struct {
 	Broker            *market.Broker
 	Watchdog          *autonomy.Watchdog     // optional SNTP clock-skew & spend anomaly safety watchdog
 	Backup            *backup.Manager        // optional scheduled encrypted state backup manager
+	NLIManager        *nli.Manager           // optional pure-Go/Ollama Tier 2 neural NLI entailment verifier
 	WorkflowClient    *market.WorkflowClient // active embedded go-workflows durable execution client
 	WorkflowAdminURL  string
 	ExposeWalletWire   bool // opt-in loopback-only BRC-100 wire at /v1/wallet/wire/
@@ -296,6 +298,9 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	}
 	if cfg.Backup != nil {
 		tb.SetBackup(cfg.Backup)
+	}
+	if cfg.NLIManager != nil {
+		tb.SetNLIManager(cfg.NLIManager)
 	}
 	dl := cfg.DenyList
 	if dl == nil && cfg.Hub != nil {

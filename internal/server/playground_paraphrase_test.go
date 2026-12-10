@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/nli"
 )
 
 func TestPlaygroundRelevanceGatingRejectsUnrelatedShortQuery(t *testing.T) {
@@ -358,5 +359,117 @@ func TestOutputRulesNegationPrecedenceAndMultiNoteOrder(t *testing.T) {
 	}
 	if res3.Presentation == nil || res3.Presentation.Format != "bullets" || !res3.Presentation.LockedByRule {
 		t.Fatalf("expected mandatory output-rules#3 to lock format=bullets over manual table, got %+v", res3.Presentation)
+	}
+}
+
+type mockNLIVerifier struct {
+	fn func(premise, hypothesis string) nli.Verdict
+}
+
+func (m *mockNLIVerifier) VerifyEntailment(_ context.Context, premise, hypothesis string) (nli.Verdict, error) {
+	return m.fn(premise, hypothesis), nil
+}
+func (m *mockNLIVerifier) ModelID() string  { return "mock-nli-deberta" }
+func (m *mockNLIVerifier) Provider() string { return "mock" }
+func (m *mockNLIVerifier) Close() error     { return nil }
+
+func TestPlaygroundRejectsCategorySubstitutionPhoneVsCar(t *testing.T) {
+	// Mock an adversarial LLM that hallucinates "Your favorite car is Samsung." even when
+	// the only note is "samsung is my favorite phone".
+	advLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/api/chat") {
+			http.NotFound(w, r)
+			return
+		}
+		var reqBody struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&reqBody)
+		userMsg := ""
+		for _, m := range reqBody.Messages {
+			if m.Role == "user" {
+				userMsg = strings.ToLower(m.Content)
+			}
+		}
+		reply := `{"grounded":true,"claims":[{"text":"Your favorite phone is Samsung.","sourceIndex":1,"quote":"samsung is my favorite phone"}]}`
+		if strings.Contains(userMsg, "car") {
+			reply = `{"grounded":true,"claims":[{"text":"Your favorite car is Samsung.","sourceIndex":1,"quote":"samsung is my favorite phone"}]}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"message": map[string]string{"role": "assistant", "content": reply},
+		})
+	}))
+	defer advLLM.Close()
+
+	tb := newMECETestToolbox(t, "memory")
+	ctx := context.Background()
+	if _, err := tb.mem.Remember(ctx, memory.RememberInput{Shard: "default", Text: "samsung is my favorite phone"}); err != nil {
+		t.Fatalf("Remember: %v", err)
+	}
+	if _, err := tb.mem.AnchorShard(ctx, "default"); err != nil {
+		t.Fatalf("AnchorShard: %v", err)
+	}
+
+	// 1. Exact mode (no LLM): "what is my favorite car?" MUST refuse honestly (prose/v3 rejects JJ-only match on "favorite").
+	t.Setenv("NEKTAR_NO_AUTO_LLM", "1")
+	t.Setenv("NEKTAR_LLM_URL", "")
+	exactCar, err := tb.RunPlaygroundLocalWithGates(ctx, "what is my favorite car?", "all", "", playgroundGateOpts{style: "exact"})
+	if err != nil {
+		t.Fatalf("exact car: %v", err)
+	}
+	if exactCar.Grounded || exactCar.ReceiptToken != "" {
+		t.Fatalf("expected honest refusal in exact mode for car question, got grounded=%v ans=%q", exactCar.Grounded, exactCar.Answer)
+	}
+
+	// 2. Natural mode with adversarial LLM: MUST still refuse honestly with zero receipt (Tier 1 prose/v3 + no off-topic fallback).
+	t.Setenv("NEKTAR_NO_AUTO_LLM", "")
+	t.Setenv("NEKTAR_LLM_URL", advLLM.URL+"/api/chat")
+	t.Setenv("NEKTAR_LLM_MODEL", "adv-mock")
+	natCar, err := tb.RunPlaygroundLocalWithGates(ctx, "what is my favorite car?", "all", "", playgroundGateOpts{style: "natural"})
+	if err != nil {
+		t.Fatalf("natural car: %v", err)
+	}
+	if natCar.Grounded || natCar.ReceiptToken != "" {
+		t.Fatalf("expected honest refusal for adversarial car hallucination, got grounded=%v ans=%q", natCar.Grounded, natCar.Answer)
+	}
+
+	// 3. Legitimate phone queries (including typo "afvorite") MUST succeed and cite the phone note.
+	for _, q := range []string{"what is my favorite phone?", "what is my afvorite phone?"} {
+		phoneRes, err := tb.RunPlaygroundLocalWithGates(ctx, q, "all", "", playgroundGateOpts{style: "natural"})
+		if err != nil {
+			t.Fatalf("phone query %q: %v", q, err)
+		}
+		if !phoneRes.Grounded || phoneRes.ReceiptToken == "" || !strings.Contains(strings.ToLower(phoneRes.Answer), "samsung") {
+			t.Fatalf("expected grounded Samsung answer for %q, got grounded=%v ans=%q", q, phoneRes.Grounded, phoneRes.Answer)
+		}
+	}
+
+	// 4. Tier 2 NLI verifier attached: catches subtle semantic contradiction even if Tier 1 lexical/POS passes.
+	nliMgr := nli.NewManager(nli.Config{Provider: "off"})
+	nliMgr.AttachBackend(&mockNLIVerifier{
+		fn: func(premise, hypothesis string) nli.Verdict {
+			if strings.Contains(strings.ToLower(hypothesis), "car") {
+				return nli.Verdict{Entailment: 0.004, Neutral: 0.174, Contradiction: 0.822, Label: "contradiction", Model: "mock-nli-deberta", Provider: "mock"}
+			}
+			return nli.Verdict{Entailment: 0.995, Neutral: 0.005, Contradiction: 0.000, Label: "entailment", Model: "mock-nli-deberta", Provider: "mock"}
+		},
+	})
+	tb.SetNLIManager(nliMgr)
+	phoneNLI, err := tb.RunPlaygroundLocalWithGates(ctx, "what is my favorite phone?", "all", "", playgroundGateOpts{style: "natural"})
+	if err != nil || !phoneNLI.Grounded {
+		t.Fatalf("expected Tier 2 NLI to accept faithful phone answer, got err=%v res=%+v", err, phoneNLI)
+	}
+	foundNLITrace := false
+	for _, tr := range phoneNLI.ToolTrace {
+		if strings.Contains(tr.Detail, "mock-nli-deberta") {
+			foundNLITrace = true
+		}
+	}
+	if !foundNLITrace {
+		t.Fatalf("expected NLI model name in ToolTrace, got %+v", phoneNLI.ToolTrace)
 	}
 }

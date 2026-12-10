@@ -17,6 +17,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/nli"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -41,6 +42,7 @@ type Toolbox struct {
 	profile         string // "memory" (5 core tools default) | "agent" (10 MECE tools) | "operator" (all 11/12 MECE tools)
 	httpClient      *http.Client
 	dataDir         string
+	nliMgr          *nli.Manager
 	sessionAudit    *bstack.SessionAuditWriter
 	workflowMu      sync.RWMutex
 	workflowAliveFn func() bool
@@ -78,6 +80,24 @@ func (tb *Toolbox) SetDataDir(dir string) {
 	tb.workflowMu.Lock()
 	tb.dataDir = dir
 	tb.workflowMu.Unlock()
+}
+
+// SetNLIManager attaches the optional Tier 2 neural NLI entailment verifier.
+func (tb *Toolbox) SetNLIManager(mgr *nli.Manager) {
+	tb.workflowMu.Lock()
+	tb.nliMgr = mgr
+	tb.workflowMu.Unlock()
+}
+
+// NLIManager returns the attached Tier 2 NLI verifier manager (or nil).
+func (tb *Toolbox) NLIManager() *nli.Manager {
+	if tb == nil {
+		return nil
+	}
+	tb.workflowMu.RLock()
+	mgr := tb.nliMgr
+	tb.workflowMu.RUnlock()
+	return mgr
 }
 
 // SetAccessAuditHook registers an App-level access audit sink for MCP/REST recall and grounding reads.

@@ -552,6 +552,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
     const verdict = d.verdict || (grounded ? 'green' : 'ungrounded');
     const okColor = grounded ? (verdict === 'green' ? 'ok' : 'amber') : d.error ? 'bad' : 'amber';
     const sources = Array.isArray(d.sources) ? d.sources : [];
+    const hasBroadcastAnchor = sources.some((s) => Boolean(s && s.anchorTxid));
 
     const stage = document.createElement('div');
     stage.className = 'stage';
@@ -675,7 +676,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
 
       const lbl = document.createElement('span');
       lbl.className = 'proof-txt';
-      lbl.textContent = verdict === 'green' ? 'Verified ↗' : 'Local draft ↗';
+      lbl.textContent = verdict === 'green' ? 'Verified ↗' : (hasBroadcastAnchor ? 'Confirming seal ↗' : 'Local draft ↗');
 
       linkBtn.appendChild(dot);
       linkBtn.appendChild(lbl);
@@ -758,7 +759,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
       dot.setAttribute('aria-hidden', 'true');
       dot.appendChild(makeIcon(grounded ? 'draft' : 'warn'));
       const stTxt = document.createElement('span');
-      if (grounded) stTxt.textContent = verdict === 'green' ? 'Verified' : 'Local draft';
+      if (grounded) stTxt.textContent = verdict === 'green' ? 'Verified' : (hasBroadcastAnchor ? 'Confirming seal' : 'Local draft');
       else if (d.error) stTxt.textContent = 'Error';
       else stTxt.textContent = 'Ungrounded';
       status.appendChild(dot);

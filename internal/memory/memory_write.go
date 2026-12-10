@@ -42,9 +42,10 @@ type RememberInput struct {
 	BorgGroup     string                `json:"borgGroup,omitempty"` // if set, seals via BRC-369 keyed under group epoch
 	Modality      *core.Modality          `json:"modality,omitempty"`
 	Refines       []core.RefinementEdge   `json:"refines,omitempty"`
-	Claims        []ClaimSpec             `json:"claims,omitempty"`      // optional explicit atomic claims (default: SegmentAtomicClaims)
-	FromReceipt   string                  `json:"fromReceipt,omitempty"` // optional nektarr1.* receipt token creating a 'derived' AORG vertex
-	TargetClaim   *int                    `json:"targetClaim,omitempty"` // optional 0-based claim index when Supersedes > 0 targets a single sub-claim
+	Claims        []ClaimSpec             `json:"claims,omitempty"`          // optional explicit atomic claims (default: SegmentAtomicClaims)
+	FromReceipt     string                  `json:"fromReceipt,omitempty"`     // optional nektarr1.* receipt token creating a 'derived' AORG vertex
+	DerivedQuestion string                  `json:"derivedQuestion,omitempty"` // optional originating question when saving a derived synthesis
+	TargetClaim     *int                    `json:"targetClaim,omitempty"`     // optional 0-based claim index when Supersedes > 0 targets a single sub-claim
 	PremiseRefs   []reasoning.FragmentRef `json:"premiseRefs,omitempty"` // explicit premises elevating output classification floor (App E)
 	CodePins      []core.CodePinRef       `json:"codePins,omitempty"`
 	Triples       []reasoning.Triple    `json:"triples,omitempty"`
@@ -71,6 +72,7 @@ type RememberInput struct {
 	TreeFileBytes     []byte                   `json:"-"`                           // optional full-file bytes for 1:1 Git TreeObject on multi-chunk files
 	TreeFileMediaType string                   `json:"-"`                           // optional mediaType override for TreeFileBytes
 	ModelIDOverride   string                   `json:"modelIdOverride,omitempty"`   // optional declared extractor modelId (Honesty Rule)
+	cascadeDepth      int
 }
 
 // RememberResult summarizes a persisted, Git-committed, automaton-transitioned fragment.
@@ -96,8 +98,10 @@ type RememberResult struct {
 	LatticeEpoch     uint64                     `json:"latticeEpoch,omitempty"`
 	BorgGroup        string                     `json:"borgGroup,omitempty"`
 	BorgEpoch        int64                      `json:"borgEpoch,omitempty"`
-	Refines          []core.RefinementEdge      `json:"refines,omitempty"`
-	Dedup            bool                       `json:"dedup"`
+	Refines             []core.RefinementEdge      `json:"refines,omitempty"`
+	PremiseStoreRoot    string                     `json:"premiseStoreRoot,omitempty"`
+	CascadedDerivations []CascadeEvent             `json:"cascadedDerivations,omitempty"`
+	Dedup               bool                       `json:"dedup"`
 	AnchorTxID       string                     `json:"anchorTxid,omitempty"`
 	ImpactedReceipts []string                   `json:"impactedReceipts,omitempty"`
 	OntologyID       string                     `json:"ontologyId,omitempty"`
@@ -259,6 +263,7 @@ func (s *Service) expandRememberAORGInputs(ctx context.Context, in *RememberInpu
 		}
 	}
 	expandRememberClaimSpecs(in)
+	s.detectPremiseEdgesForRemember(ctx, in)
 
 	// When Supersedes targets a single sub-claim (TargetClaim != nil), emit a claim-scoped RefinementSupersedes
 	// edge and clear legacy whole-fragment Supersedes so sibling claims remain active in CurrentView.
@@ -1661,9 +1666,14 @@ func (s *Service) Remember(ctx context.Context, in RememberInput) (*RememberResu
 	}
 
 	var impacted []string
+	var cascaded []CascadeEvent
 	if !out.dedup {
+		if strings.TrimSpace(in.DerivedQuestion) != "" {
+			s.saveDerivedQuestionMeta(out.stored.Shard, out.stored.Seq, in.DerivedQuestion)
+		}
 		s.indexFragmentEmbeddingBestEffort(ctx, out.stored, string(txParams.data))
 		impacted = s.notifyRememberCommitAndSupersessions(ctx, in, out.stored, resolvedRefines, txParams.graph.edgesRoot, txParams.now)
+		cascaded = s.cascadeSupersessions(ctx, in, out.stored, string(txParams.data), resolvedRefines, txParams.now)
 	}
 
 	var anchorTxID string
@@ -1680,29 +1690,31 @@ func (s *Service) Remember(ctx context.Context, in RememberInput) (*RememberResu
 	}
 
 	return &RememberResult{
-		Shard:            out.stored.Shard,
-		Branch:           branch,
-		Path:             out.finalPath,
-		Seq:              out.stored.Seq,
-		AORGKind:         core.ClassifyAORGKind(resolvedRefines),
-		Claims:           attachShardSeqEvidenceRefs(out.stored.Shard, out.stored.Seq, txParams.claims),
-		HDP:              out.stored.HDP,
-		Leaf:             out.stored.Leaf,
-		MPERoot:          out.stored.MPERoot,
-		CommitHash:       out.commitHash,
-		TreeHash:         out.treeHash,
-		TransitionHash:   out.transitionHash,
-		DeltaPatchHash:   deltaHash,
-		StateQ:           out.stateQHex,
-		ChirpURL:         out.stored.ChirpURL,
-		Encrypted:        out.stored.BorgGroup != "" || out.stored.LatticeEpoch > 0,
-		Public:           out.stored.Public,
-		Distilled:        out.stored.Distilled,
-		LatticeEpoch:     out.stored.LatticeEpoch,
-		BorgGroup:        out.stored.BorgGroup,
-		BorgEpoch:        out.stored.BorgEpoch,
-		Refines:          resolvedRefines,
-		Dedup:            out.dedup,
+		Shard:               out.stored.Shard,
+		Branch:              branch,
+		Path:                out.finalPath,
+		Seq:                 out.stored.Seq,
+		AORGKind:            core.ClassifyAORGKind(resolvedRefines),
+		Claims:              attachShardSeqEvidenceRefs(out.stored.Shard, out.stored.Seq, txParams.claims),
+		HDP:                 out.stored.HDP,
+		Leaf:                out.stored.Leaf,
+		MPERoot:             out.stored.MPERoot,
+		CommitHash:          out.commitHash,
+		TreeHash:            out.treeHash,
+		TransitionHash:      out.transitionHash,
+		DeltaPatchHash:      deltaHash,
+		StateQ:              out.stateQHex,
+		ChirpURL:            out.stored.ChirpURL,
+		Encrypted:           out.stored.BorgGroup != "" || out.stored.LatticeEpoch > 0,
+		Public:              out.stored.Public,
+		Distilled:           out.stored.Distilled,
+		LatticeEpoch:        out.stored.LatticeEpoch,
+		BorgGroup:           out.stored.BorgGroup,
+		BorgEpoch:           out.stored.BorgEpoch,
+		Refines:             resolvedRefines,
+		PremiseStoreRoot:    s.ComputePremiseStoreRoot(out.stored.Shard, resolvedRefines),
+		CascadedDerivations: cascaded,
+		Dedup:               out.dedup,
 		AnchorTxID:       anchorTxID,
 		ImpactedReceipts: impacted,
 		OntologyID:       txParams.rec.OntologyID,

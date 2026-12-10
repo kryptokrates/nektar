@@ -607,16 +607,17 @@ func (w *gradeSFeedWorker) handleEvent(ctx context.Context, sub store.ShardSubsc
 
 func (w *gradeSFeedWorker) handleDistilledFeedEvent(ctx context.Context, db *store.DB, sub store.ShardSubscription, targetShard string, raw []byte) bool {
 	var ev struct {
-		Shard       string    `json:"shard"`
-		Seq         int64     `json:"seq"`
-		Text        string    `json:"text"`
-		HDP         string    `json:"hdp"`
-		Leaf        string    `json:"leaf"`
-		OntologyID  string    `json:"ontologyId"`
-		EdgesRoot   string    `json:"edgesRoot"`
-		NMU         *nmu.Spec `json:"nmu"`
-		UsageRights string    `json:"usageRights"`
-		CreatedAt   int64     `json:"createdAt"`
+		Shard         string    `json:"shard"`
+		Seq           int64     `json:"seq"`
+		SupersedesSeq int64     `json:"supersedesSeq,omitempty"`
+		Text          string    `json:"text"`
+		HDP           string    `json:"hdp"`
+		Leaf          string    `json:"leaf"`
+		OntologyID    string    `json:"ontologyId"`
+		EdgesRoot     string    `json:"edgesRoot"`
+		NMU           *nmu.Spec `json:"nmu"`
+		UsageRights   string    `json:"usageRights"`
+		CreatedAt     int64     `json:"createdAt"`
 	}
 	if json.Unmarshal(raw, &ev) != nil || strings.TrimSpace(ev.Text) == "" || ev.Seq <= 0 {
 		return false
@@ -642,10 +643,15 @@ func (w *gradeSFeedWorker) handleDistilledFeedEvent(ctx context.Context, db *sto
 	if rights == "" {
 		rights = string(nmu.RightsInferenceOnly)
 	}
+	var supersedesLocalSeq int64
+	if ev.SupersedesSeq > 0 {
+		_, _ = db.GetJSON(w.seqMapKey(sub.SubID, ev.SupersedesSeq), &supersedesLocalSeq) //nolint:contextcheck // external non-ctx dependency
+	}
 	res, err := w.parent.mem.Remember(ctx, memory.RememberInput{
 		Shard:       targetShard,
 		Text:        ev.Text,
 		Source:      "grade-s-feed:" + sub.SubID,
+		Supersedes:  supersedesLocalSeq,
 		Tainted:     true,
 		Ontology:    ev.OntologyID,
 		NMU:         ev.NMU,
@@ -680,7 +686,7 @@ func (w *gradeSFeedWorker) handleSupersededFeedEvent(ctx context.Context, db *st
 		return false
 	}
 	var targetLocalSeq int64
-	if found, _ := db.GetJSON(w.seqMapKey(sub.SubID, ev.SupersededSeq), &targetLocalSeq); found && targetLocalSeq > 0 { //nolint:contextcheck // external non-ctx dependency
+	if found, _ := db.GetJSON(w.seqMapKey(sub.SubID, ev.SupersededSeq), &targetLocalSeq); found && targetLocalSeq > 0 && !w.parent.mem.EvaluateFragmentValidity(targetShard, targetLocalSeq).FragmentInvalid() { //nolint:contextcheck // external non-ctx dependency
 		reason := strings.TrimSpace(ev.Reason)
 		if reason == "" {
 			reason = fmt.Sprintf("superseded by seller seq #%d", ev.NewSeq)

@@ -87,6 +87,22 @@ func (tb *Toolbox) SetNLIManager(mgr *nli.Manager) {
 	tb.workflowMu.Lock()
 	tb.nliMgr = mgr
 	tb.workflowMu.Unlock()
+	if tb != nil && tb.mem != nil {
+		if mgr == nil {
+			tb.mem.SetCascadeNLIVerifier(nil)
+		} else {
+			tb.mem.SetCascadeNLIVerifier(func(ctx context.Context, premise, hypothesis string) (bool, bool, error) {
+				if !mgr.Ready() {
+					return true, false, nil
+				}
+				v, err := mgr.VerifyEntailment(ctx, premise, hypothesis)
+				if err != nil {
+					return false, false, err
+				}
+				return v.Contradiction <= nli.DefaultMaxContradiction, v.Contradiction > nli.DefaultMaxContradiction, nil
+			})
+		}
+	}
 }
 
 // NLIManager returns the attached Tier 2 NLI verifier manager (or nil).

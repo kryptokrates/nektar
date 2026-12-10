@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -130,9 +132,10 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 			"prover":   "SPV + Rúnar + Mangle + gnark BN254",
 		},
 		"zk":          a.buildDashboardZKReadiness(),
-		"repos":       repos,
-		"feed":        a.buildDashboardFeedForCaller(ctx, isOp, repos),
-		"ai":          a.buildDashboardAIStatus(),
+		"repos":        repos,
+		"feed":         a.buildDashboardFeedForCaller(ctx, isOp, repos),
+		"cascadeInbox": a.buildDashboardCascadeInbox(ctx, isOp),
+		"ai":           a.buildDashboardAIStatus(),
 		"economics":  econSec.economics,
 		"reputation": econSec.reputation,
 		"distill":    econSec.distill,
@@ -810,4 +813,42 @@ func (a *App) handleDashboardSSE(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+func (a *App) buildDashboardCascadeInbox(ctx context.Context, isOp bool) []memory.CascadeEvent {
+	if !isOp || a == nil || a.mem == nil {
+		return []memory.CascadeEvent{}
+	}
+	inbox, err := a.mem.ListCascadeInbox(ctx)
+	if err != nil || inbox == nil {
+		return []memory.CascadeEvent{}
+	}
+	return inbox
+}
+
+func (a *App) handleAckCascadeInbox(w http.ResponseWriter, r *http.Request) {
+	cc := CallerContextFor(r.Context(), policy.Principal{})
+	if cc.FromHTTP && !cc.IsOperator {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authorization required to acknowledge cascade inbox"})
+		return
+	}
+	var body struct {
+		IDs    []string `json:"ids,omitempty"`
+		AckAll bool     `json:"ackAll,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil && err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	rcpHash, count, err := a.mem.AckCascadeInbox(r.Context(), body.IDs, body.AckAll || len(body.IDs) == 0)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	a.BroadcastDashboardEvent("cascade_ack")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"receiptHash": rcpHash,
+		"acked":       count,
+	})
 }

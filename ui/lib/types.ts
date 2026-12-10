@@ -3,6 +3,29 @@ export type DiffLine = {
   text: string
 }
 
+export type CascadeInboxItem = {
+  id: string
+  box: 'cascade' | string
+  status: 'updated' | 'needs_review' | string
+  premiseShard: string
+  oldPremiseSeq: number
+  newPremiseSeq?: number
+  oldPremiseHdp?: string
+  newPremiseHdp?: string
+  derivedShard: string
+  oldDerivedSeq: number
+  newDerivedSeq?: number
+  prevRev?: number
+  newRev?: number
+  oldEntity?: string
+  newEntity?: string
+  summary: string
+  reason?: string
+  premiseStoreRoot?: string
+  commitHash?: string
+  createdAt: number
+}
+
 export type FragmentRevision = {
   rev: number
   branch?: string
@@ -1066,6 +1089,7 @@ export type State = {
   handoffs?: Record<string, ShardHandoff>
   claimable?: ClaimableMatch[]
   feed?: FeedFragment[]
+  cascadeInbox?: CascadeInboxItem[]
   ai?: AIStatus | null
   market: ListedShard[]
   networkOffers?: NetworkOffer[]

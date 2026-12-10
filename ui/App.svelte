@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import type {
+    CascadeInboxItem,
     DockClient,
     MarketTapeEvent,
     MemoryDeepLink,
@@ -11,8 +12,8 @@
     UtilitySheet
   } from './lib/types'
   import { fmtSatsLabel, readDeveloperMode, writeDeveloperMode } from './lib/copy'
-  import { buildLensHref, parseAppRoute } from './lib/router'
-  import { fetchAuthMode, operatorFetch, registerOperatorPrompter, unlockLoopbackBrc100, type AuthModeInfo } from './lib/api'
+  import { buildLensHref, buildMemoryHref, parseAppRoute } from './lib/router'
+  import { fetchAuthMode, operatorFetch, postJSON, registerOperatorPrompter, unlockLoopbackBrc100, type AuthModeInfo } from './lib/api'
   import {
     applyTheme,
     initTheme,
@@ -309,6 +310,71 @@
   const marketEnabled = $derived(s?.marketEnabled !== false)
   const undockedCount = $derived(dockedApps.filter((c) => c.detected && !c.docked).length)
   const pendingApprovals = $derived(s?.automation?.pending ?? [])
+  const cascadeInbox = $derived(s?.cascadeInbox ?? [])
+  let cascadeBusy = $state(false)
+
+  function openCascadeItem(item: CascadeInboxItem) {
+    const targetSeq = item.newDerivedSeq || item.oldDerivedSeq
+    const action = item.status === 'updated' && (item.newRev ?? 0) > 1 ? 'diff' : 'edit'
+    const fromRev = item.prevRev || 1
+    const toRev = item.newRev || 2
+    sheet = 'none'
+    lens = 'memories'
+    memoryDeepLink = {
+      shard: item.derivedShard,
+      seq: targetSeq,
+      action,
+      fromRev: action === 'diff' ? fromRev : undefined,
+      toRev: action === 'diff' ? toRev : undefined,
+      nonce: ++deepLinkNonce
+    }
+    pushAppUrl(
+      buildMemoryHref({
+        shard: item.derivedShard,
+        seq: targetSeq,
+        action,
+        fromRev: action === 'diff' ? fromRev : undefined,
+        toRev: action === 'diff' ? toRev : undefined
+      })
+    )
+  }
+
+  async function ackCascadeNotice(ids: string[], ackAll = false) {
+    if (cascadeBusy) return
+    cascadeBusy = true
+    try {
+      const r = await postJSON<{ ok?: boolean; error?: string }>('/v1/inbox/cascade/ack', ackAll ? { ackAll: true } : { ids })
+      if (!r.ok) {
+        showToast(r.data.error ?? 'Could not acknowledge notification', true)
+        return
+      }
+      await load()
+    } finally {
+      cascadeBusy = false
+    }
+  }
+
+  async function undoCascadeNotice(item: CascadeInboxItem) {
+    if (cascadeBusy) return
+    const targetSeq = item.newDerivedSeq || item.oldDerivedSeq
+    const prevRev = item.prevRev || 1
+    cascadeBusy = true
+    try {
+      const r = await postJSON<{ ok?: boolean; error?: string }>(
+        `/v1/memories/${encodeURIComponent(item.derivedShard)}/fragment/${targetSeq}/restore`,
+        { rev: prevRev }
+      )
+      if (!r.ok) {
+        showToast(r.data.error ?? 'Could not undo auto-update', true)
+        return
+      }
+      await postJSON('/v1/inbox/cascade/ack', { ids: [item.id] })
+      showToast('Restored previous version')
+      await load()
+    } finally {
+      cascadeBusy = false
+    }
+  }
   const killSwitchOn = $derived(Boolean(s?.autonomy?.killSwitch))
   const watchdogPaused = $derived(Boolean(s?.autonomy?.watchdog?.spendPaused))
   const totalEntries = $derived(Math.max(s?.memory?.records ?? 0, (s?.feed ?? []).length))
@@ -513,6 +579,58 @@
       </div>
     {/if}
 
+    {#if cascadeInbox.length > 0}
+      {@const topCascade = cascadeInbox[0]}
+      {@const isUpdated = topCascade.status === 'updated'}
+      <div class="strip" class:ok={isUpdated} class:amber={!isUpdated} role="status" data-testid="cascade-inbox-strip">
+        <div class="strip-inner">
+          <span class="cascade-msg">
+            {#if isUpdated}
+              <strong>Linked note auto-updated:</strong>
+              <span>“{topCascade.summary}”</span>
+              {#if topCascade.oldEntity && topCascade.newEntity}
+                <span class="cascade-delta">({topCascade.oldEntity} → {topCascade.newEntity})</span>
+              {/if}
+            {:else}
+              <strong>Linked note needs review:</strong>
+              <span>“{topCascade.summary}”</span>
+              {#if topCascade.reason}
+                <span class="cascade-delta">— {topCascade.reason}</span>
+              {/if}
+            {/if}
+            {#if cascadeInbox.length > 1}
+              <span class="cascade-more">+{cascadeInbox.length - 1} more</span>
+            {/if}
+          </span>
+          <div class="strip-acts">
+            <button type="button" class="strip-btn" disabled={cascadeBusy} onclick={() => openCascadeItem(topCascade)}>
+              {isUpdated ? 'View diff' : 'Review & edit'}
+            </button>
+            {#if isUpdated && topCascade.prevRev && topCascade.newDerivedSeq}
+              <button type="button" class="strip-ghost" disabled={cascadeBusy} onclick={() => void undoCascadeNotice(topCascade)}>
+                Undo
+              </button>
+            {/if}
+            {#if cascadeInbox.length > 1}
+              <button type="button" class="strip-ghost" disabled={cascadeBusy} onclick={() => void ackCascadeNotice([], true)}>
+                Dismiss all
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="strip-dismiss"
+              disabled={cascadeBusy}
+              aria-label="Dismiss update notification"
+              title="Acknowledge (LightBSV bbox receipt)"
+              onclick={() => void ackCascadeNotice([topCascade.id])}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
+
     <main>
       <Workspace
         {s}
@@ -679,6 +797,41 @@
   .strip.amber {
     background: var(--amber-soft);
     color: var(--amber-ink);
+  }
+  .strip.ok {
+    background: var(--ok-soft, rgba(22, 163, 74, 0.1));
+    color: var(--ink);
+  }
+  .cascade-msg {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .cascade-delta {
+    font-weight: 600;
+    color: var(--ok, #16a34a);
+  }
+  .strip.amber .cascade-delta {
+    color: var(--amber-ink);
+  }
+  .cascade-more {
+    font-size: var(--text-xs, 12px);
+    opacity: 0.8;
+  }
+  .strip-dismiss {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: pointer;
+    padding: 0.2rem 0.45rem;
+    font-size: 13px;
+    border-radius: 5px;
+  }
+  .strip-dismiss:hover {
+    opacity: 1;
+    background: rgba(128, 128, 128, 0.12);
   }
   .strip-inner {
     max-width: 1180px;

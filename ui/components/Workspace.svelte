@@ -167,6 +167,16 @@
     return m
   })
 
+  const cascadeByCoord = $derived.by(() => {
+    const m = new Map<string, NonNullable<State['cascadeInbox']>[number]>()
+    for (const item of s.cascadeInbox ?? []) {
+      const seq = item.newDerivedSeq || item.oldDerivedSeq
+      const key = `${item.derivedShard}#${seq}`
+      if (!m.has(key)) m.set(key, item)
+    }
+    return m
+  })
+
   // Memories state
   let rememberText = $state('')
   let rememberShard = $state('default')
@@ -176,6 +186,7 @@
   let rememberLevel = $state<number>(0)
   let rememberModality = $state<MemoryModality>('fact')
   let rememberSla = $state('')
+  let rememberSourceCoord = $state('')
   let rememberOptsOpen = $state(false)
   let rememberBusy = $state(false)
   let originFilter = $state<'all' | 'mine' | 'bought'>('all')
@@ -465,12 +476,21 @@
     rememberBusy = true
     try {
       const shard = newNotebookMode ? sanitizeNotebookSlug(newNotebookName) : rememberShard || notebookFilter || 'default'
+      let refinesPayload: Array<{ targetShard: string; targetSeq: number; kind: string; reason: string }> | undefined
+      if (rememberSourceCoord.includes('#')) {
+        const [tSh, tSqRaw] = rememberSourceCoord.split('#')
+        const tSq = parseInt(tSqRaw, 10)
+        if (tSh && tSq > 0) {
+          refinesPayload = [{ targetShard: tSh, targetSeq: tSq, kind: 'derived_from', reason: 'linked_in_composer' }]
+        }
+      }
       const r = await postJSON<{ seq?: number; shard?: string; error?: string }>('/v1/remember', {
         shard,
         text,
         level: rememberLevel,
         modality: rememberModality,
         slaDeadline: rememberModality === 'obligation' && rememberSla.trim() ? rememberSla.trim() : undefined,
+        refines: refinesPayload,
         autoAnchor: false
       })
       if (!r.ok) {
@@ -479,6 +499,7 @@
       }
       rememberText = ''
       rememberSla = ''
+      rememberSourceCoord = ''
       if (newNotebookMode) {
         rememberShard = r.data.shard || shard
         newNotebookName = ''
@@ -1386,19 +1407,22 @@
         </form>
 
         <div class="cap-util-row">
-          <button
-            type="button"
-            class="cap-opt-link xs"
-            class:on={rememberOptsOpen || rememberModality !== 'fact' || rememberLevel !== 0}
-            onclick={() => (rememberOptsOpen = !rememberOptsOpen)}
-            aria-expanded={rememberOptsOpen}
-            data-testid="remember-options-toggle"
-          >
-            {rememberOptsOpen ? 'Hide options ▾' : 'More options ▾'}
-            {#if rememberLevel !== 0}
-              <span class="amber">· {clearanceTierForLevel(rememberLevel).label}</span>
-            {/if}
-          </button>
+            <button
+              type="button"
+              class="cap-opt-link xs"
+              class:on={rememberOptsOpen || rememberModality !== 'fact' || rememberLevel !== 0 || Boolean(rememberSourceCoord)}
+              onclick={() => (rememberOptsOpen = !rememberOptsOpen)}
+              aria-expanded={rememberOptsOpen}
+              data-testid="remember-options-toggle"
+            >
+              {rememberOptsOpen ? 'Hide options ▾' : 'More options ▾'}
+              {#if rememberLevel !== 0}
+                <span class="amber">· {clearanceTierForLevel(rememberLevel).label}</span>
+              {/if}
+              {#if rememberSourceCoord}
+                <span class="ok">· Linked</span>
+              {/if}
+            </button>
           {#if rememberText.trim().length > 0 && !rememberOptsOpen}
             <span class="xs mut2">Who can read: {clearanceTierForLevel(rememberLevel).label}</span>
           {/if}
@@ -1431,6 +1455,23 @@
               >
                 {#each CLEARANCE_TIERS as tier (tier.id)}
                   <option value={tier.level}>{tier.label}</option>
+                {/each}
+              </select>
+            </label>
+            <label class="cap-lbl xs mut">
+              <span>Builds on note</span>
+              <select
+                id="remember-source-note"
+                class="omni-lvl"
+                bind:value={rememberSourceCoord}
+                disabled={rememberBusy}
+                data-testid="remember-source-select"
+              >
+                <option value="">Auto-detect / None</option>
+                {#each (s.feed ?? []).filter((x) => !isInternalToolRecord(x)).slice(0, 24) as srcOpt (`${srcOpt.shard}#${srcOpt.seq}`)}
+                  <option value={`${srcOpt.shard}#${srcOpt.seq}`}>
+                    {prettyMemoryName(srcOpt.shard)}: {firstLine(srcOpt.text, 44)}
+                  </option>
                 {/each}
               </select>
             </label>
@@ -1714,6 +1755,7 @@
             {@const f = grp.fact}
             {@const info = describeFact(f)}
             {@const listed = listedByShard.get(f.shard)}
+            {@const cascadeHit = cascadeByCoord.get(`${f.shard}#${f.seq}`)}
             {@const active = isSelected({ kind: 'fact', shard: f.shard, seq: f.seq })}
             <button
               type="button"
@@ -1730,6 +1772,17 @@
                   <span>{prettyMemoryName(f.shard)}</span>
                   {#if !qsUserSaved && SAMPLE_SHARDS.has(f.shard)}
                     <span class="mut">· Sample</span>
+                  {/if}
+                  {#if cascadeHit}
+                    {#if cascadeHit.status === 'updated'}
+                      <span class="ok" data-testid="note-cascade-badge">
+                        · Auto-updated{#if cascadeHit.oldEntity && cascadeHit.newEntity} ({cascadeHit.oldEntity} → {cascadeHit.newEntity}){/if}
+                      </span>
+                    {:else}
+                      <span class="amber" data-testid="note-cascade-badge">· Source changed · review</span>
+                    {/if}
+                  {:else if f.aorgKind === 'derived'}
+                    <span class="ok">· Linked</span>
                   {/if}
                   {#if f.retracted}
                     <span class="bad">· Outdated</span>

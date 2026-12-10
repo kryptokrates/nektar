@@ -313,11 +313,12 @@ func (a *App) handleFragmentEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	a.BroadcastDashboardEvent("remember")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"shard":      res.Shard,
-		"seq":        res.Seq,
-		"commitHash": res.CommitHash,
-		"branch":     activeBranch,
+		"ok":                  true,
+		"shard":               res.Shard,
+		"seq":                 res.Seq,
+		"commitHash":          res.CommitHash,
+		"branch":              activeBranch,
+		"cascadedDerivations": res.CascadedDerivations,
 	})
 }
 
@@ -446,11 +447,12 @@ func (a *App) handleFragmentRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	a.BroadcastDashboardEvent("remember")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"shard":      res.Shard,
-		"seq":        res.Seq,
-		"commitHash": res.CommitHash,
-		"branch":     activeBranch,
+		"ok":                  true,
+		"shard":               res.Shard,
+		"seq":                 res.Seq,
+		"commitHash":          res.CommitHash,
+		"branch":              activeBranch,
+		"cascadedDerivations": res.CascadedDerivations,
 	})
 }
 

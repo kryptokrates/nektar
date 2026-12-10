@@ -1035,6 +1035,13 @@ func persistCapsuleFragmentsAndCommitsTx(
 		origSeq := f.Seq
 		f.Shard = targetRepo
 		f.Tainted = true
+		if f.Supersedes > 0 {
+			if mapped, ok := localSeqByOriginSeq[f.Supersedes]; ok {
+				f.Supersedes = mapped
+			} else if isForeignImport || !strings.EqualFold(targetRepo, capObj.Repo) {
+				f.Supersedes = 0
+			}
+		}
 		if isForeignImport {
 			// Never trust a foreign capsule's self-declared Distilled flag (prevents autonomous resale laundering).
 			f.Distilled = false

@@ -580,10 +580,11 @@ func (b *Broker) finalizeImmediatePurchase(ctx context.Context, in purchaseFinal
 		ContentKeyHex:  revealKeyHex,
 		ClaimTxID:      in.claimTxID,
 		ClaimTxBEEFHex: in.claimTxBEEFHex,
-		CiphertextHex:  sale.SaleOffer.CiphertextHex,
-		ChirpURL:       sale.ChirpURL,
-		ProofBundle:    freshPB,
-		DealReceipt:    sellerReceipt,
+		CiphertextHex:        sale.SaleOffer.CiphertextHex,
+		ChirpURL:             sale.ChirpURL,
+		ProofBundle:          freshPB,
+		DealReceipt:          sellerReceipt,
+		InlineCiphertextSent: sale.InlineCiphertextSent,
 	}, nil
 }
 

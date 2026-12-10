@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kryptokrates/nektar/internal/core"
@@ -165,11 +166,11 @@ func indexFragmentAORGEdgesTx(tx *sql.Tx, rec FragmentRecord) error {
 		if tShard == "" {
 			tShard = rec.Shard
 		}
-		if e.Kind == core.RefinementSupersedes && tShard == rec.Shard && e.TargetSeq == rec.Supersedes {
+		if e.Kind == core.RefinementSupersedes && ((tShard == rec.Shard && e.TargetSeq == rec.Supersedes) || e.TargetHDP != "") {
 			hasExplicitSup = true
 		}
 	}
-	if rec.Supersedes > 0 && !hasExplicitSup {
+	if rec.Supersedes > 0 && rec.Supersedes != rec.Seq && !hasExplicitSup {
 		var tHDP, tLeaf string
 		_ = tx.QueryRowContext(context.Background(),
 			`SELECT hdp, leaf FROM fragments WHERE shard = ? AND seq = ?`,
@@ -236,6 +237,16 @@ func (rt *RepoTx) RebindImportedAORGEdges(targetShard, originRepo string, import
 	}
 	ctx := context.Background()
 	orig := strings.TrimSpace(originRepo)
+	// 2. Single-pass atomic CASE remapping for intra-capsule edges without target_hdp so
+	// shifted sequence numbers (e.g. 5->4, 4->3) never double-remap across map iteration.
+	oldKeys := make([]int64, 0, len(seqMap))
+	for oldSeq, newSeq := range seqMap {
+		if oldSeq > 0 && newSeq > 0 {
+			oldKeys = append(oldKeys, oldSeq)
+		}
+	}
+	slices.Sort(oldKeys)
+
 	for _, fromSeq := range importedSeqs {
 		// 1. Rebind by exact committed target_hdp when the target fragment also lives in targetShard.
 		if _, err := rt.tx.ExecContext(ctx, `
@@ -249,23 +260,53 @@ func (rt *RepoTx) RebindImportedAORGEdges(targetShard, originRepo string, import
 		); err != nil {
 			return err
 		}
-		// 2. Fallback sequence remapping for intra-capsule edges without target_hdp.
-		for oldSeq, newSeq := range seqMap {
-			if oldSeq == newSeq && (orig == "" || orig == targetShard) {
-				continue
-			}
-			if _, err := rt.tx.ExecContext(ctx, `
-				UPDATE OR REPLACE aorg_edges
-				SET to_shard = ?, to_seq = ?
-				WHERE from_shard = ? AND from_seq = ? AND target_hdp = '' AND to_seq = ?
-				  AND (to_shard = ? OR (? != '' AND to_shard = ?))`,
-				targetShard, newSeq, targetShard, fromSeq, oldSeq, targetShard, orig, orig,
-			); err != nil {
-				return err
-			}
+		if err := rt.rebindUntargetedEdgesAtomic(ctx, targetShard, orig, fromSeq, oldKeys, seqMap); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func (rt *RepoTx) rebindUntargetedEdgesAtomic(
+	ctx context.Context,
+	targetShard, orig string,
+	fromSeq int64,
+	oldKeys []int64,
+	seqMap map[int64]int64,
+) error {
+	var whenClauses []string
+	var inMarks []string
+	var caseArgs []any
+	var inArgs []any
+	needsUpdate := false
+	for _, oldSeq := range oldKeys {
+		newSeq := seqMap[oldSeq]
+		if newSeq <= 0 || newSeq == fromSeq {
+			continue
+		}
+		if oldSeq != newSeq || (orig != "" && orig != targetShard) {
+			needsUpdate = true
+		}
+		whenClauses = append(whenClauses, "WHEN ? THEN ?")
+		caseArgs = append(caseArgs, oldSeq, newSeq)
+		inMarks = append(inMarks, "?")
+		inArgs = append(inArgs, oldSeq)
+	}
+	if !needsUpdate || len(whenClauses) == 0 {
+		return nil
+	}
+	args := make([]any, 0, 1+len(caseArgs)+5+len(inArgs))
+	args = append(args, targetShard)
+	args = append(args, caseArgs...)
+	args = append(args, targetShard, fromSeq, targetShard, orig, orig)
+	args = append(args, inArgs...)
+
+	query := "UPDATE OR REPLACE aorg_edges SET to_shard = ?, to_seq = CASE to_seq " + //nolint:gosec // placeholders only; zero user strings interpolated
+		strings.Join(whenClauses, " ") +
+		" ELSE to_seq END WHERE from_shard = ? AND from_seq = ? AND target_hdp = '' AND (to_shard = ? OR (? != '' AND to_shard = ?)) AND to_seq IN (" +
+		strings.Join(inMarks, ", ") + ")"
+	_, err := rt.tx.ExecContext(ctx, query, args...)
+	return err
 }
 
 // SaveFragmentClaims persists per-claim index metadata inside an active RepoTx.

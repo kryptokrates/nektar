@@ -143,9 +143,10 @@ func (b *Broker) buildOfferForWant(ctx context.Context, want bstack.WantAd, dire
 		}
 	}
 	var offerPayload bstack.MarketPayload
+	inlineCiphertextSent := wireSale.CiphertextHex != ""
 	if !directOnly {
 		var signed bool
-		offer, offerPayload, signed = b.signAndFitOfferPayload(offer, wireSale)
+		offer, offerPayload, inlineCiphertextSent, signed = b.signAndFitOfferPayload(offer, wireSale)
 		if !signed {
 			return nil, bstack.MarketPayload{}, false
 		}
@@ -158,18 +159,19 @@ func (b *Broker) buildOfferForWant(ctx context.Context, want bstack.WantAd, dire
 		vVout = zkArt.VerdictVout
 	}
 	if !b.storeAndTrackPendingSale(ctx, pendingSaleStoreInput{
-		want:        want,
-		matched:     matched,
-		best:        best,
-		offerID:     offer.OfferID,
-		quotePrice:  pricing.quotePrice,
-		saleOffer:   saleOffer,
-		offerNMU:    pricing.offerNMU,
-		revealKey:   revealKey,
-		chirpURL:    chirpURL,
-		pb:          pb,
-		verdictTx:   vTx,
-		verdictVout: vVout,
+		want:                 want,
+		matched:              matched,
+		best:                 best,
+		offerID:              offer.OfferID,
+		quotePrice:           pricing.quotePrice,
+		saleOffer:            saleOffer,
+		offerNMU:             pricing.offerNMU,
+		revealKey:            revealKey,
+		chirpURL:             chirpURL,
+		pb:                   pb,
+		verdictTx:            vTx,
+		verdictVout:          vVout,
+		inlineCiphertextSent: inlineCiphertextSent,
 	}) {
 		return nil, bstack.MarketPayload{}, false
 	}
@@ -694,20 +696,20 @@ func mergeUniqueOfferDomains(wantDoms, listingDoms []string) []string {
 	return out
 }
 
-func (b *Broker) signAndFitOfferPayload(offer bstack.OfferAd, wireSale contracts.KeyedSaleOffer) (bstack.OfferAd, bstack.MarketPayload, bool) {
-	for attempt := range 3 {
+func (b *Broker) signAndFitOfferPayload(offer bstack.OfferAd, wireSale contracts.KeyedSaleOffer) (bstack.OfferAd, bstack.MarketPayload, bool, bool) {
+	for range 3 {
 		sig, sErr := bstack.SignArtifactWithSigner(b.engine.signer, offer)
 		if sErr != nil {
-			return offer, bstack.MarketPayload{}, false
+			return offer, bstack.MarketPayload{}, false, false
 		}
 		payload, mErr := bstack.NewOfferPayload(bstack.SignedOffer{Offer: offer, Sig: sig})
 		if mErr != nil {
-			return offer, bstack.MarketPayload{}, false
+			return offer, bstack.MarketPayload{}, false, false
 		}
 		if encoded, eErr := bstack.EncodePayload(payload); eErr == nil && len(encoded) <= bstack.MaxPayload {
-			return offer, payload, true
+			return offer, payload, wireSale.CiphertextHex != "", true
 		}
-		if attempt == 0 && wireSale.CiphertextHex != "" {
+		if wireSale.CiphertextHex != "" {
 			wireSale.CiphertextHex = ""
 			saleJSON, _ := json.Marshal(wireSale)
 			offer.SaleOffer = saleJSON
@@ -717,41 +719,44 @@ func (b *Broker) signAndFitOfferPayload(offer bstack.OfferAd, wireSale contracts
 			offer.BondBEEFHex = ""
 			continue
 		}
-		return offer, bstack.MarketPayload{}, false
+		return offer, bstack.MarketPayload{}, false, false
 	}
-	return offer, bstack.MarketPayload{}, false
+	return offer, bstack.MarketPayload{}, false, false
 }
 
 type pendingSaleStoreInput struct {
-	want        bstack.WantAd
-	matched     *store.SellListing
-	best        *memory.RecalledFragment
-	offerID     string
-	quotePrice  uint64
-	saleOffer   *contracts.KeyedSaleOffer
-	offerNMU    *nmu.Spec
-	revealKey   [32]byte
-	chirpURL    string
-	pb          *contracts.ProofBundle
-	verdictTx   *transaction.Transaction
-	verdictVout uint32
+	want                 bstack.WantAd
+	matched              *store.SellListing
+	best                 *memory.RecalledFragment
+	offerID              string
+	quotePrice           uint64
+	saleOffer            *contracts.KeyedSaleOffer
+	offerNMU             *nmu.Spec
+	revealKey            [32]byte
+	chirpURL             string
+	pb                   *contracts.ProofBundle
+	verdictTx            *transaction.Transaction
+	verdictVout          uint32
+	inlineCiphertextSent bool
 }
 
 func (b *Broker) storeAndTrackPendingSale(ctx context.Context, in pendingSaleStoreInput) bool {
+	expAt := min(in.saleOffer.ExpiresAt, uint64(1<<63-1))
 	ps := &pendingSale{
-		OfferID:     in.offerID,
-		WantID:      in.want.WantID,
-		BuyerPub:    in.want.Pub,
-		Shard:       in.matched.Shard,
-		Seq:         in.best.Seq,
-		SaleOffer:   in.saleOffer,
-		OfferNMU:    in.offerNMU,
-		RevealKey:   in.revealKey,
-		ChirpURL:    in.chirpURL,
-		ProofBundle: in.pb,
-		VerdictTx:   in.verdictTx,
-		VerdictVout: in.verdictVout,
-		ExpiresAt:   int64(in.saleOffer.ExpiresAt),
+		OfferID:              in.offerID,
+		WantID:               in.want.WantID,
+		BuyerPub:             in.want.Pub,
+		Shard:                in.matched.Shard,
+		Seq:                  in.best.Seq,
+		SaleOffer:            in.saleOffer,
+		OfferNMU:             in.offerNMU,
+		RevealKey:            in.revealKey,
+		ChirpURL:             in.chirpURL,
+		ProofBundle:          in.pb,
+		VerdictTx:            in.verdictTx,
+		VerdictVout:          in.verdictVout,
+		ExpiresAt:            int64(expAt), //nolint:gosec // clamped <= MaxInt64
+		InlineCiphertextSent: in.inlineCiphertextSent,
 	}
 	b.mu.Lock()
 	b.pendingSales[in.offerID] = ps

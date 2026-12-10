@@ -400,23 +400,20 @@ func (b *Broker) deliverConfirmedRevealKeyBbox(ctx context.Context, entry *pendi
 	if b.disc == nil || entry.BuyerPub == "" {
 		return
 	}
-	wireCT := sale.SaleOffer.CiphertextHex
-	if len(wireCT) > bstack.InlineOfferMaxHexLen && sale.ChirpURL != "" {
-		wireCT = ""
-	}
-	respPayload := &PurchaseResponse{
-		OK:             true,
-		Status:         "settled",
-		OfferID:        sale.OfferID,
-		SellerPub:      b.PubHex(),
-		ContentKeyHex:  hex.EncodeToString(sale.RevealKey[:]),
-		ClaimTxID:      claimTxID,
-		ClaimTxBEEFHex: claimTxBEEFHex,
-		CiphertextHex:  wireCT,
-		ChirpURL:       sale.ChirpURL,
-		ProofBundle:    sale.ProofBundle,
-		DealReceipt:    sellerReceipt,
-	}
+	respPayload := compactPurchaseResponseForBbox(&PurchaseResponse{
+		OK:                   true,
+		Status:               "settled",
+		OfferID:              sale.OfferID,
+		SellerPub:            b.PubHex(),
+		ContentKeyHex:        hex.EncodeToString(sale.RevealKey[:]),
+		ClaimTxID:            claimTxID,
+		ClaimTxBEEFHex:       claimTxBEEFHex,
+		CiphertextHex:        sale.SaleOffer.CiphertextHex,
+		ChirpURL:             sale.ChirpURL,
+		ProofBundle:          sale.ProofBundle,
+		DealReceipt:          sellerReceipt,
+		InlineCiphertextSent: sale.InlineCiphertextSent,
+	})
 	replyTS := time.Now().Unix()
 	bodyRaw, _ := json.Marshal(respPayload)
 	normOffice := bstack.NormalizeBboxOffice(entry.BboxOffice)

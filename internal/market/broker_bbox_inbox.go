@@ -687,11 +687,7 @@ func (b *Broker) handleBboxPurchaseBeef(ctx context.Context, hubURL, normOffice,
 	if err != nil {
 		pResp = &PurchaseResponse{OK: false, OfferID: pReq.OfferID, SellerPub: b.PubHex(), Error: err.Error()}
 	}
-	if pResp != nil && len(pResp.CiphertextHex) > bstack.InlineOfferMaxHexLen && pResp.ChirpURL != "" {
-		cp := *pResp
-		cp.CiphertextHex = ""
-		pResp = &cp
-	}
+	pResp = compactPurchaseResponseForBbox(pResp)
 	replyTS := time.Now().Unix()
 	bodyRaw, _ := json.Marshal(pResp)
 	replyHosts := b.collectBboxReplyHosts(ctx, hubURL, senderPub)
@@ -704,6 +700,25 @@ func (b *Broker) handleBboxPurchaseBeef(ctx context.Context, hubURL, normOffice,
 		NowTS:        replyTS,
 		BodyRaw:      bodyRaw,
 	})
+}
+
+// compactPurchaseResponseForBbox strips redundant blobs already held by the Buyer (inline
+// CiphertextHex from the accepted OfferAd, and PaymentBEEF from the Buyer's own funding tx)
+// so NAT reveal_key envelopes fit comfortably within Lightweb's 16 KiB boxrec.MaxContent bound.
+func compactPurchaseResponseForBbox(pResp *PurchaseResponse) *PurchaseResponse {
+	if pResp == nil {
+		return nil
+	}
+	cp := *pResp
+	if cp.InlineCiphertextSent || (len(cp.CiphertextHex) > bstack.InlineOfferMaxHexLen && cp.ChirpURL != "") {
+		cp.CiphertextHex = ""
+	}
+	if cp.DealReceipt != nil && len(cp.DealReceipt.PaymentBEEF) > 0 {
+		drCopy := *cp.DealReceipt
+		drCopy.PaymentBEEF = nil
+		cp.DealReceipt = &drCopy
+	}
+	return &cp
 }
 
 func (b *Broker) collectBboxReplyHosts(ctx context.Context, hubURL, senderPub string) []string {

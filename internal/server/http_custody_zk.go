@@ -127,6 +127,23 @@ func isLoopbackEndpointURL(raw string) bool {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
+func isDefaultDesktopWireEndpoint(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return true
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return false
+	}
+	port := u.Port()
+	return port == "2121" || port == "3321"
+}
+
 func (a *App) loadBrc100Session() brc100SessionRecord {
 	var rec brc100SessionRecord
 	if a.mem == nil || a.mem.DB() == nil {
@@ -155,6 +172,9 @@ func (a *App) refreshDesktopBrc100Session(ctx context.Context, force bool) {
 	}
 	endpoint := firstNonEmpty(sess.Endpoint, nwallet.DefaultDesktopWireURL)
 	if !isLoopbackEndpointURL(endpoint) {
+		return
+	}
+	if (ch.Network() == "memory" || ch.Network() == "regtest") && isDefaultDesktopWireEndpoint(endpoint) {
 		return
 	}
 
@@ -283,7 +303,7 @@ func (a *App) handleWalletBrc100Connect(w http.ResponseWriter, r *http.Request) 
 
 	ch := a.mem.Chain()
 	var probe nwallet.DesktopProbeStatus
-	if ch.Network() != "memory" && ch.Network() != "regtest" {
+	if (ch.Network() != "memory" && ch.Network() != "regtest") || !isDefaultDesktopWireEndpoint(in.Endpoint) {
 		probe = nwallet.ProbeDesktopWallet(r.Context(), endpoint)
 	}
 	nowMs := time.Now().UnixMilli()

@@ -475,3 +475,61 @@ func TestCoreSubsystemWiringCapsuleRecallAndInstanceDAG(t *testing.T) {
 		t.Fatalf("expected claim-scoped LineageGraphEdge in InstanceDAG, got %+v", idag.Edges)
 	}
 }
+
+func TestForeignCapsuleImportShiftedSupersedesDoesNotSelfSupersede(t *testing.T) {
+	ctx := context.Background()
+	seller := newTestMemoryForChain(t)
+
+	// Create 3 revisions where an intermediate forgotten fragment shifts exported seq numbers on buyer import:
+	// Seller seq 1 (active base) -> Seller seq 2 (forgotten!) -> Seller seq 3 (Supersedes: 1), Seller seq 4 (Supersedes: 3).
+	r1, err := seller.Remember(ctx, RememberInput{Shard: "chaos-ha", Text: "HA v1 baseline fence.", Public: true, AutoAnchor: true})
+	if err != nil {
+		t.Fatalf("r1: %v", err)
+	}
+	r2Forgotten, err := seller.Remember(ctx, RememberInput{Shard: "chaos-ha", Text: "Transient draft to forget.", Public: true, AutoAnchor: true})
+	if err != nil {
+		t.Fatalf("r2: %v", err)
+	}
+	if err := seller.Forget(ctx, "chaos-ha", r2Forgotten.Seq); err != nil {
+		t.Fatalf("Forget r2: %v", err)
+	}
+	r3, err := seller.Remember(ctx, RememberInput{Shard: "chaos-ha", Text: "HA v2 15s quorum witness.", Supersedes: r1.Seq, Public: true, AutoAnchor: true})
+	if err != nil {
+		t.Fatalf("r3: %v", err)
+	}
+	r4, err := seller.Remember(ctx, RememberInput{Shard: "chaos-ha", Text: "HA v3 final: 2-of-3 quorum witness before VIP cutover.", Supersedes: r3.Seq, Public: true, AutoAnchor: true})
+	if err != nil {
+		t.Fatalf("r4: %v", err)
+	}
+	_ = r4
+
+	var buf strings.Builder
+	if _, err := seller.ExportCapsuleStream(ctx, &buf, "chaos-ha", "main", "", nil); err != nil {
+		t.Fatalf("ExportCapsuleStream: %v", err)
+	}
+
+	buyer := newTestMemoryForChain(t)
+	impRes, err := buyer.ImportCapsule(ctx, []byte(buf.String()), "", "bought-chaos-ha", "main", true)
+	if err != nil {
+		t.Fatalf("ImportCapsule: %v", err)
+	}
+	if _, err := buyer.AnchorShard(ctx, "bought-chaos-ha"); err != nil {
+		t.Fatalf("AnchorShard buyer: %v", err)
+	}
+
+	hits, err := buyer.Recall(ctx, RecallInput{
+		Memory:               "bought-chaos-ha",
+		Query:                "2-of-3 quorum witness VIP cutover",
+		VerifySPV:            true,
+		AllowUnanchoredDraft: true,
+	})
+	if err != nil {
+		t.Fatalf("buyer Recall: %v", err)
+	}
+	if len(hits) == 0 || !strings.Contains(hits[0].Text, "2-of-3 quorum witness before VIP cutover") {
+		t.Fatalf("expected final imported v3 fragment to stay active & recallable (not self-superseded), got %+v (impRes=%+v)", hits, impRes)
+	}
+	if sup := buyer.CollectSupersededSeqs("bought-chaos-ha"); sup[hits[0].Seq] > 0 {
+		t.Fatalf("expected final imported seq=%d not to be superseded, got %+v", hits[0].Seq, sup)
+	}
+}

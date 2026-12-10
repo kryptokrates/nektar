@@ -152,10 +152,11 @@ type PurchaseResponse struct {
 	ClaimTxBEEFHex string                 `json:"claimTxBeefHex,omitempty"`
 	CiphertextHex  string                 `json:"ciphertextHex,omitempty"`
 	ChirpURL       string                 `json:"chirpUrl,omitempty"`
-	ProofBundle      *contracts.ProofBundle `json:"proofBundle,omitempty"`
-	DealReceipt      *DealReceipt           `json:"dealReceipt,omitempty"`
-	TabRemainingSats *uint64                `json:"tabRemainingSats,omitempty"`
-	Error            string                 `json:"error,omitempty"`
+	ProofBundle          *contracts.ProofBundle `json:"proofBundle,omitempty"`
+	DealReceipt          *DealReceipt           `json:"dealReceipt,omitempty"`
+	TabRemainingSats     *uint64                `json:"tabRemainingSats,omitempty"`
+	Error                string                 `json:"error,omitempty"`
+	InlineCiphertextSent bool                   `json:"-"`
 }
 
 type pendingConfirmEntry struct {
@@ -192,10 +193,11 @@ type pendingSale struct {
 	RevealKey   [32]byte
 	ChirpURL    string
 	ProofBundle *contracts.ProofBundle
-	VerdictTx   *transaction.Transaction
-	VerdictVout uint32
-	ExpiresAt   int64
-	Settled     bool
+	VerdictTx            *transaction.Transaction
+	VerdictVout          uint32
+	ExpiresAt            int64
+	Settled              bool
+	InlineCiphertextSent bool
 }
 
 // MarketTapeEvent is one verified live market flow event (want, offer, or deal)

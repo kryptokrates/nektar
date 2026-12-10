@@ -973,6 +973,7 @@ type Receipt struct {
 	IssuerSig           string                    `json:"issuerSig,omitempty"`
 	Quorum              *core.QuorumAttestation   `json:"quorum,omitempty"`
 	BoxExecutions       []BoxExecutionAttestation `json:"boxExecutions,omitempty"`
+	HistoricalCommits   map[string]string         `json:"historicalCommits,omitempty"`
 }
 
 // BoxExecutionAttestation binds a verified WASM Box execution (`nektarx1.*`) and its input

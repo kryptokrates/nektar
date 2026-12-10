@@ -21,9 +21,77 @@ import (
 // DockClientStatus describes one AI client detected (or dockable) on this machine.
 type DockClientStatus = dock.ClientStatus
 
+const dockVaultAccessKVKey = "dock_vault_access_v1"
+
+// DockVaultAccess stores operator-controlled unlocks allowing connected AI apps (or specific
+// docked client IDs) to read `Only Me` (Level 80) personal vault notes.
+type DockVaultAccess struct {
+	AllowAll bool            `json:"allowAll"`
+	Clients  map[string]bool `json:"clients,omitempty"`
+}
+
+func (tb *Toolbox) LoadDockVaultAccess() DockVaultAccess {
+	var out DockVaultAccess
+	if tb != nil && tb.mem != nil && tb.mem.DB() != nil {
+		_, _ = tb.mem.DB().GetJSON(dockVaultAccessKVKey, &out)
+	}
+	if out.Clients == nil {
+		out.Clients = map[string]bool{}
+	}
+	return out
+}
+
+func (tb *Toolbox) SaveDockVaultAccess(cfg DockVaultAccess) error {
+	if tb == nil || tb.mem == nil || tb.mem.DB() == nil {
+		return nil
+	}
+	if cfg.Clients == nil {
+		cfg.Clients = map[string]bool{}
+	}
+	return tb.mem.DB().SetJSON(dockVaultAccessKVKey, cfg)
+}
+
+// ResolveDockedClientClearance returns DefaultDockedAppClearance (25 = "My AI Apps") by default,
+// or VaultUnlockedClearance (80 = "Only Me") if the operator unlocked Vault access globally or for rawClient.
+func (tb *Toolbox) ResolveDockedClientClearance(rawClient string) int {
+	cfg := tb.LoadDockVaultAccess()
+	if cfg.AllowAll {
+		return VaultUnlockedClearance
+	}
+	if cid := normalizeDockClientID(rawClient); cid != "" && cfg.Clients[cid] {
+		return VaultUnlockedClearance
+	}
+	if clean := strings.ToLower(strings.TrimSpace(rawClient)); clean != "" && cfg.Clients[clean] {
+		return VaultUnlockedClearance
+	}
+	return DefaultDockedAppClearance
+}
+
+func (a *App) resolveDockedRequestClearance(r *http.Request) int {
+	if a == nil || a.toolbox == nil {
+		return DefaultDockedAppClearance
+	}
+	raw := ""
+	if r != nil {
+		raw = strings.TrimSpace(r.Header.Get("X-Nektar-Client"))
+		if raw == "" {
+			raw = inferCallerLabel(r)
+		}
+	}
+	return a.toolbox.ResolveDockedClientClearance(raw)
+}
+
+func (a *App) dockAuthToken() string {
+	if strings.TrimSpace(a.cfg.DockToken) != "" {
+		return strings.TrimSpace(a.cfg.DockToken)
+	}
+	return strings.TrimSpace(a.cfg.APIToken)
+}
+
 func (a *App) registerDockAndLaunchRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/dock/detect", a.withAuth(http.HandlerFunc(a.handleDockDetect)))
 	mux.Handle("POST /v1/dock/apply", a.withOperatorAuth(http.HandlerFunc(a.handleDockApply)))
+	mux.Handle("POST /v1/dock/access", a.withOperatorAuth(http.HandlerFunc(a.handleDockAccess)))
 	mux.Handle("POST /v1/dock/probe", a.withAuth(http.HandlerFunc(a.handleDockProbe)))
 	mux.Handle("POST /v1/dock/verify", a.withAuth(http.HandlerFunc(a.handleDockVerify)))
 	mux.Handle("GET /v1/hubs", a.withAuth(http.HandlerFunc(a.handleHubsDirectory)))
@@ -50,10 +118,15 @@ func (a *App) detectDockClientsForTarget(home, base, rawTarget string) []dock.Cl
 		ExpectMarket: a.MarketEnabled(),
 	})
 	var act map[string]ClientActivity
-	if a.toolbox != nil && a.toolbox.activity != nil {
-		act = a.toolbox.activity.Snapshot()
+	var vaultCfg DockVaultAccess
+	if a.toolbox != nil {
+		if a.toolbox.activity != nil {
+			act = a.toolbox.activity.Snapshot()
+		}
+		vaultCfg = a.toolbox.LoadDockVaultAccess()
 	}
 	for i := range clients {
+		clients[i].VaultAllowed = vaultCfg.AllowAll || vaultCfg.Clients[clients[i].ID]
 		if clients[i].ID == "open-webui" && base != "" {
 			clients[i].Note = strings.TrimRight(base, "/") + "/mcp"
 		}
@@ -88,8 +161,13 @@ func (a *App) handleDockDetect(w http.ResponseWriter, r *http.Request) {
 			needsRepairCount++
 		}
 	}
+	var vaultCfg DockVaultAccess
+	if a.toolbox != nil {
+		vaultCfg = a.toolbox.LoadDockVaultAccess()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"clients":          clients,
+		"vaultAccess":      vaultCfg,
 		"detectedCount":    detectedCount,
 		"dockedCount":      dockedCount,
 		"needsRepairCount": needsRepairCount,
@@ -134,7 +212,7 @@ func (a *App) handleDockApply(w http.ResponseWriter, r *http.Request) {
 		Home:         home,
 		ExePath:      exePath,
 		LiveURL:      base,
-		Token:        a.cfg.APIToken,
+		Token:        a.dockAuthToken(),
 		EnableMarket: a.MarketEnabled(),
 		DisableHooks: in.DisableHooks,
 		NativeSlot:   in.NativeSlot,
@@ -159,6 +237,48 @@ func (a *App) handleDockApply(w http.ResponseWriter, r *http.Request) {
 		"results":  results,
 		"clients":  a.detectDockClientsWithActivity(home, base),
 		"nextStep": "Restart your docked AI app (Claude, Codex, Hermes, OpenClaw, Cursor, VS Code…) to load Nektar, then try the sample prompt.",
+	})
+}
+
+func (a *App) handleDockAccess(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Client     string `json:"client"`
+		AllowAll   *bool  `json:"allowAll"`
+		AllowVault *bool  `json:"allowVault"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if a.toolbox == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "toolbox unavailable"})
+		return
+	}
+	cfg := a.toolbox.LoadDockVaultAccess()
+	if in.AllowAll != nil {
+		cfg.AllowAll = *in.AllowAll
+	}
+	if cid := strings.ToLower(strings.TrimSpace(in.Client)); cid != "" && in.AllowVault != nil {
+		if norm := normalizeDockClientID(cid); norm != "" {
+			cid = norm
+		}
+		if *in.AllowVault {
+			cfg.Clients[cid] = true
+		} else {
+			delete(cfg.Clients, cid)
+		}
+	}
+	if err := a.toolbox.SaveDockVaultAccess(cfg); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	home, _ := os.UserHomeDir()
+	base := requestBaseURL(r)
+	a.BroadcastDashboardEvent("dock_access_updated")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"vaultAccess": cfg,
+		"clients":     a.detectDockClientsWithActivity(home, base),
 	})
 }
 

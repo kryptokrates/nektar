@@ -93,12 +93,26 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 			}
 		}
 	}
+	commitMaxSeq := c.Seq
+	for _, e := range tr.Entries {
+		if matched, okF := fragByBlob[e.BlobHash]; okF && matched.Seq > commitMaxSeq {
+			commitMaxSeq = matched.Seq
+		}
+	}
 
 	out := make([]RecalledFragment, 0, len(tr.Entries))
 	for idx, e := range tr.Entries {
 		b, ok := blobs[e.BlobHash]
 		if !ok || b.Forgotten {
 			continue
+		}
+		matched, hasFrag := fragByBlob[e.BlobHash]
+		var val FragmentValidity
+		if hasFrag {
+			val = s.EvaluateFragmentValidityUpTo(in.Shard, matched.Seq, commitMaxSeq, c.Timestamp)
+			if !in.IncludeSuperseded && val.FragmentInvalid() {
+				continue
+			}
 		}
 		lvl, cls := resolveEntryLevelAndClass(e, b)
 		dec, aErr := policy.Authorize(polText, principal, action, policy.Resource{
@@ -120,24 +134,29 @@ func (s *Service) recallAtCommit(ctx context.Context, in RecallInput) ([]Recalle
 			plaintext = []byte(fmt.Sprintf("[chirp:%s %d bytes]", b.ChirpURL, b.Size))
 		}
 		txt := string(plaintext)
-		if qLower != "" && !strings.Contains(strings.ToLower(txt), qLower) && !strings.Contains(strings.ToLower(e.Path), qLower) {
-			continue
-		}
 		seq := int64(idx + 1)
 		hdp := b.ContentSHA256
 		leaf := c.FragmentLeaf
-		if matched, okF := fragByBlob[e.BlobHash]; okF {
+		var histClaims []RecalledClaim
+		if hasFrag {
 			seq = matched.Seq
 			hdp = matched.HDP
 			leaf = matched.Leaf
+			histClaims = s.buildRecalledClaims(matched, plaintext, val)
+			txt = projectActiveRecalledText(txt, histClaims, val, in.IncludeSuperseded)
 		}
-		histClaims := buildHistoricalRecalledClaims(txt)
-		for ci := range histClaims {
-			if histClaims[ci].Assertion != nil {
-				cp := *histClaims[ci].Assertion
-				cp.EvidenceRef = fmt.Sprintf("%s#%d#%d", in.Shard, seq, histClaims[ci].Index)
-				histClaims[ci].Assertion = &cp
+		if len(histClaims) == 0 {
+			histClaims = buildHistoricalRecalledClaims(txt)
+			for ci := range histClaims {
+				if histClaims[ci].Assertion != nil {
+					cp := *histClaims[ci].Assertion
+					cp.EvidenceRef = fmt.Sprintf("%s#%d#%d", in.Shard, seq, histClaims[ci].Index)
+					histClaims[ci].Assertion = &cp
+				}
 			}
+		}
+		if qLower != "" && !strings.Contains(strings.ToLower(txt), qLower) && !strings.Contains(strings.ToLower(e.Path), qLower) {
+			continue
 		}
 		out = append(out, RecalledFragment{
 			Shard:        in.Shard,

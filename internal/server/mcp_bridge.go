@@ -29,8 +29,20 @@ type DaemonInfo struct {
 	Version         string `json:"version,omitempty"`
 	ProtocolVersion int    `json:"protocolVersion,omitempty"`
 	AuthToken       string `json:"authToken,omitempty"`
+	DockToken       string `json:"dockToken,omitempty"`
 	Token           string `json:"token,omitempty"`
 	StartedAt       int64  `json:"startedAt"`
+}
+
+// EffectiveDockToken returns the Level-25 DockToken when available, falling back to AuthToken.
+func (d *DaemonInfo) EffectiveDockToken() string {
+	if d == nil {
+		return ""
+	}
+	if strings.TrimSpace(d.DockToken) != "" {
+		return strings.TrimSpace(d.DockToken)
+	}
+	return strings.TrimSpace(d.AuthToken)
 }
 
 func DaemonInfoPath(dataDir string) string {

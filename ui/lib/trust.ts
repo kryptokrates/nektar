@@ -1,6 +1,6 @@
 import type { FragmentClaim, VerifyReceiptPayload } from './types'
 
-export type ClearanceTierId = 'public' | 'internal' | 'confidential' | 'restricted'
+export type ClearanceTierId = 'public' | 'internal' | 'restricted'
 
 export interface ClearanceTier {
   id: ClearanceTierId
@@ -14,35 +14,27 @@ export interface ClearanceTier {
 export const CLEARANCE_TIERS: readonly ClearanceTier[] = [
   {
     id: 'public',
-    label: 'Anyone',
+    label: 'Shareable',
     level: 0,
     minLevel: 0,
     maxLevel: 19,
-    description: 'Readable by any connected AI app or shared verifier'
+    description: 'Readable by your AI apps and eligible to export or sell on Store'
   },
   {
     id: 'internal',
-    label: 'Team',
+    label: 'My AI Apps',
     level: 25,
     minLevel: 20,
     maxLevel: 49,
-    description: 'Encrypted on disk · shared across your local AI apps'
-  },
-  {
-    id: 'confidential',
-    label: 'Private',
-    level: 50,
-    minLevel: 50,
-    maxLevel: 79,
-    description: 'Encrypted · hidden from low-trust tools and public search'
+    description: 'Readable by your connected AI apps · never listed or sold on Store'
   },
   {
     id: 'restricted',
-    label: 'Secret',
+    label: 'Only Me',
     level: 80,
-    minLevel: 80,
+    minLevel: 50,
     maxLevel: 100,
-    description: 'Locked vault · never shared without explicit permission'
+    description: 'Personal vault · hidden from Store and AI apps unless unlocked in AI Apps'
   }
 ] as const
 

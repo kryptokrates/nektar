@@ -102,6 +102,7 @@ func (a *App) CreatePairCode() (string, error) {
 
 func (a *App) authConfigured() bool {
 	return a.cfg.APIToken != "" ||
+		a.cfg.DockToken != "" ||
 		a.cfg.OperatorToken != "" ||
 		strings.TrimSpace(a.cfg.OperatorPubKey) != "" ||
 		len(a.cfg.AllowedAgentPubKeys) > 0
@@ -208,6 +209,9 @@ func (a *App) tokenMatches(got string, requireOperator bool) bool {
 	if a.cfg.OperatorToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.OperatorToken)) == 1 {
 		return true
 	}
+	if !requireOperator && a.cfg.DockToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.DockToken)) == 1 {
+		return true
+	}
 	if !requireOperator && a.cfg.APIToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.APIToken)) == 1 {
 		return true
 	}
@@ -216,6 +220,13 @@ func (a *App) tokenMatches(got string, requireOperator bool) bool {
 		return ok
 	}
 	return a.matchOAuthToken(got, requireOperator)
+}
+
+func (a *App) isDockToken(got string) bool {
+	if got == "" || a.cfg.DockToken == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.DockToken)) == 1
 }
 
 func (a *App) isOperatorToken(got string) bool {
@@ -275,7 +286,12 @@ func (a *App) withAuth(next http.Handler) http.Handler {
 			return
 		}
 		isOp := a.isOperatorToken(tok)
-		ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{Authenticated: true, IsOperator: isOp}), r)
+		cAuth := CallerAuth{Authenticated: true, IsOperator: isOp}
+		if !isOp && a.isDockToken(tok) {
+			cAuth.IsDockedApp = true
+			cAuth.ClearanceLevel = a.resolveDockedRequestClearance(r)
+		}
+		ctx := attachAgentContext(WithCallerAuth(r.Context(), cAuth), r)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	}))
 }

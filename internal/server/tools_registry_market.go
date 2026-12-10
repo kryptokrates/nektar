@@ -16,6 +16,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/market"
+	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -143,9 +144,38 @@ type SellToolInput struct {
 	CeilingSats             uint64   `json:"ceilingSats,omitempty"`
 }
 
+func (tb *Toolbox) checkShardHasShareableNotes(ctx context.Context, shard string) error {
+	sh := strings.TrimSpace(shard)
+	if sh == "" || tb == nil || tb.mem == nil {
+		return nil
+	}
+	active, err := tb.mem.Recall(ctx, memory.RecallInput{
+		Shard:                sh,
+		Principal:            policy.Principal{Type: "Agent", ID: "owner", Level: 100},
+		VerifySPV:            false,
+		AllowUnanchoredDraft: true,
+	})
+	if err != nil || len(active) == 0 {
+		return nil
+	}
+	shareableCount := 0
+	for _, f := range active {
+		if f.Level < DefaultDockedAppClearance {
+			shareableCount++
+		}
+	}
+	if shareableCount == 0 {
+		return fmt.Errorf("cannot list %q on Store: all active notes in this memory are set to 'My AI Apps' or 'Only Me' — change note access to 'Shareable' before selling", sh)
+	}
+	return nil
+}
+
 func (tb *Toolbox) ExecSell(ctx context.Context, in SellToolInput) (any, error) {
 	if tb.broker == nil {
 		return nil, errors.New("market broker is not attached")
+	}
+	if err := tb.checkShardHasShareableNotes(ctx, in.Shard); err != nil {
+		return nil, err
 	}
 	doms := in.Domains
 	if len(doms) == 0 && in.Domain != "" {

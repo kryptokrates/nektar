@@ -27,7 +27,7 @@
   import { agoUnix, decodeInline, fmtBytes, prettyMemoryName, shortHash, shortSha } from '../lib/format'
   import { receiptKey, type FactConnections } from '../lib/graph'
   import { buildMemoryHref, parseWikiMemoryLinks, splitHighlightedSegments } from '../lib/router'
-  import { clearanceTierForLevel, splitIntoAtomicClaims } from '../lib/trust'
+  import { CLEARANCE_TIERS, clearanceTierForLevel, splitIntoAtomicClaims } from '../lib/trust'
   import { modalityLabel } from '../lib/governance'
 
   interface Props {
@@ -128,6 +128,43 @@
   let claimReplacementDraft = $state('')
   let claimBusy = $state(false)
   let claimProvingIdx = $state<number | null>(null)
+  let scopeBusy = $state(false)
+
+  async function changeNoteScope(e: Event) {
+    const sel = e.currentTarget as HTMLSelectElement
+    const nextLevel = Number(sel.value)
+    if (!Number.isFinite(nextLevel) || nextLevel === clearanceTier.level || scopeBusy) {
+      sel.value = String(clearanceTier.level)
+      return
+    }
+    scopeBusy = true
+    try {
+      const targetTier = clearanceTierForLevel(nextLevel)
+      const res = await operatorFetch(
+        'POST',
+        `/v1/memories/${encodeURIComponent(fact.shard)}/fragment/${fact.seq}/scope`,
+        { level: nextLevel },
+        `Set note access to ${targetTier.label}`
+      )
+      if (!res) {
+        sel.value = String(clearanceTier.level)
+        return
+      }
+      const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; fragment?: { seq?: number } }
+      if (!res.ok || j.error) {
+        sel.value = String(clearanceTier.level)
+        onToast(j.error ?? 'Could not change note access', true)
+        return
+      }
+      onToast(`Access set to ${targetTier.label}`)
+      await onRefresh()
+      if (j.fragment?.seq && j.fragment.seq !== fact.seq) {
+        onOpenMemory?.(fact.shard, j.fragment.seq)
+      }
+    } finally {
+      scopeBusy = false
+    }
+  }
 
   // Revision history collapsed by default so claims & clearance own the inspector
   let showHistory = $state(false)
@@ -753,7 +790,24 @@
           <span class="amber">Draft</span>
         {/if}
         <span class="mut">·</span>
-        <span class={fact.level >= 50 ? 'amber' : 'mut'} data-testid="memory-clearance-label">{clearanceTier.label}</span>
+        {#if fact.retracted}
+          <span class={fact.level >= 50 ? 'amber' : 'mut'} data-testid="memory-clearance-label">{clearanceTier.label}</span>
+        {:else}
+          <label class="scope-inline-wrap" title={clearanceTier.description}>
+            <span class="sr-only">Who can read this note</span>
+            <select
+              class="scope-inline-sel {fact.level >= 50 ? 'amber' : ''}"
+              value={clearanceTier.level}
+              disabled={scopeBusy}
+              onchange={changeNoteScope}
+              data-testid="memory-clearance-label"
+            >
+              {#each CLEARANCE_TIERS as ct (ct.id)}
+                <option value={ct.level}>{ct.label}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
         {#if allRevisions.length > 1}
           <span class="mut">·</span>
           <span class="mut">Version {allRevisions.length}</span>
@@ -2803,5 +2857,27 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .scope-inline-wrap {
+    display: inline-flex;
+    align-items: center;
+  }
+  .scope-inline-sel {
+    background: var(--surf2);
+    color: var(--mut);
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    padding: 0.1rem 0.38rem;
+    font: inherit;
+    font-size: var(--text-xs, 12px);
+    cursor: pointer;
+  }
+  .scope-inline-sel.amber {
+    color: var(--amber);
+    border-color: color-mix(in srgb, var(--amber) 45%, var(--line2));
+  }
+  .scope-inline-sel:hover:not(:disabled) {
+    border-color: var(--amber);
+    color: var(--ink);
   }
 </style>

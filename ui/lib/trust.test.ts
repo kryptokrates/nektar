@@ -11,7 +11,7 @@ test('clearanceTierForLevel maps numeric levels to human tiers', () => {
   assert.equal(clearanceTierForLevel(0).id, 'public')
   assert.equal(clearanceTierForLevel(15).id, 'public')
   assert.equal(clearanceTierForLevel(25).id, 'internal')
-  assert.equal(clearanceTierForLevel(50).id, 'confidential')
+  assert.equal(clearanceTierForLevel(50).id, 'restricted')
   assert.equal(clearanceTierForLevel(85).id, 'restricted')
 })
 
@@ -58,7 +58,7 @@ test('evaluateFourPointTrust produces clear 4-point verdicts for sealed, superse
   assert.equal(sealed.length, 4)
   assert.ok(sealed.every((c) => c.status === 'pass'))
   assert.match(sealed[0].summary, /entry #12/)
-  assert.match(sealed[3].summary, /Team access rules/)
+  assert.match(sealed[3].summary, /My AI Apps access rules/)
 
   const staleAndRevoked = evaluateFourPointTrust({
     ok: false,

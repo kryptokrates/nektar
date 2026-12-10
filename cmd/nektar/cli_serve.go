@@ -347,7 +347,7 @@ func acquireServeLock(opts serveOptions) (func(), error) {
 	return acquireInstanceLock(lockDir, opts.addr)
 }
 
-func registerServeDaemonInfo(rt *runtimeBundle, actualPort int, actualURL, apiTok string) func() {
+func registerServeDaemonInfo(rt *runtimeBundle, actualPort int, actualURL, apiTok, dockTok string) func() {
 	dInfo := server.DaemonInfo{
 		PID:       os.Getpid(),
 		Port:      actualPort,
@@ -355,6 +355,7 @@ func registerServeDaemonInfo(rt *runtimeBundle, actualPort int, actualURL, apiTo
 		Network:   rt.mem.Chain().Network(),
 		DataDir:   rt.dataDir,
 		AuthToken: apiTok,
+		DockToken: dockTok,
 		StartedAt: time.Now().Unix(),
 	}
 	if err := server.WriteDaemonInfo(rt.dataDir, dInfo); err != nil {
@@ -378,6 +379,7 @@ type serveRunState struct {
 	localBase   string
 	pubURL      string
 	apiTok      string
+	dockTok     string
 	opTok       string
 	genTokens   bool
 	bootStart   time.Time
@@ -424,6 +426,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		PublicURL:           st.pubURL,
 		DataDir:             st.rt.dataDir,
 		APIToken:            st.apiTok,
+		DockToken:           st.dockTok,
 		OperatorToken:       st.opTok,
 		OperatorPubKey:      strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")),
 		AllowedAgentPubKeys: parseCSVEnv("NEKTAR_ALLOWED_AGENT_PUBKEYS"),
@@ -486,7 +489,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	if st.opts.enableMarket {
 		broker.Start(ctx)
 	}
-	defer registerServeDaemonInfo(st.rt, actualPort, actualURL, st.apiTok)()
+	defer registerServeDaemonInfo(st.rt, actualPort, actualURL, st.apiTok, st.dockTok)()
 
 	if st.opts.enableMarket {
 		st.postBootWG.Go(func() {
@@ -590,6 +593,10 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 	if tokErr != nil {
 		return tokErr
 	}
+	dockTok, dockTokErr := server.ResolveOrCreateDockToken(rt.dataDir, os.Getenv("NEKTAR_DOCK_TOKEN"), requireAuth)
+	if dockTokErr != nil {
+		return dockTokErr
+	}
 	var wfClient *market.WorkflowClient
 	if opts.enableMarket {
 		wfDataDir := rt.dataDir
@@ -615,6 +622,7 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 		localBase:   fmt.Sprintf("http://127.0.0.1:%d", portNum),
 		pubURL:      pubURL,
 		apiTok:      apiTok,
+		dockTok:     dockTok,
 		opTok:       opTok,
 		genTokens:   genTokens,
 		bootStart:   bootStart,

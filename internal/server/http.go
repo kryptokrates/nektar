@@ -41,8 +41,9 @@ type Config struct {
 	ListenAddr        string
 	PublicURL         string
 	DataDir           string            // explicit runtime data directory (injected from CLI/config)
-	APIToken            string            // optional HTTP/agent bearer token
-	OperatorToken       string            // optional higher-privilege operator token (approvals/policies/hosts)
+	APIToken            string            // optional HTTP/agent bearer token (Level 0: Shareable / Market)
+	DockToken           string            // optional local docked-app bearer token (Level 25: My AI Apps; Level 80 when Vault unlocked)
+	OperatorToken       string            // optional higher-privilege operator token (Level 100: approvals/policies/hosts/Only Me)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
 	ToolProfile         string            // agent | operator (default operator)

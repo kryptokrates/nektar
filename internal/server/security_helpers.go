@@ -24,8 +24,10 @@ type callerAuthKey struct{}
 
 // CallerAuth carries server-verified caller privilege derived strictly from authentication middleware.
 type CallerAuth struct {
-	Authenticated bool
-	IsOperator    bool
+	Authenticated  bool
+	IsOperator     bool
+	IsDockedApp    bool
+	ClearanceLevel int
 }
 
 // WithCallerAuth attaches server-verified caller privilege to ctx.
@@ -77,8 +79,13 @@ func CallerContextFor(ctx context.Context, fallback policy.Principal) CallerCont
 			FromHTTP:     true,
 		}
 	}
+	lvl := int64(max(0, auth.ClearanceLevel))
+	id := "agent"
+	if auth.IsDockedApp {
+		id = "docked-app"
+	}
 	return CallerContext{
-		Principal:    policy.Principal{Type: "Agent", ID: "agent", Level: 0},
+		Principal:    policy.Principal{Type: "Agent", ID: id, Level: lvl},
 		IsOperator:   false,
 		DisallowBorg: true,
 		FromHTTP:     true,

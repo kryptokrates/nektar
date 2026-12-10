@@ -13,6 +13,10 @@
 
   type DetectResp = {
     clients: DockClient[]
+    vaultAccess?: {
+      allowAll?: boolean
+      clients?: Record<string, boolean>
+    }
     needsRepairCount?: number
     containerMode: boolean
     mcpUrl: string
@@ -63,6 +67,40 @@
   onMount(() => {
     void refresh()
   })
+
+  async function toggleVaultAccess(clientId: string, allowVault: boolean, label: string) {
+    busyId = `vault:${clientId}`
+    try {
+      const r = await operatorFetch(
+        'POST',
+        '/v1/dock/access',
+        { client: clientId, allowVault },
+        allowVault ? `Allow ${label} to read Only Me vault notes` : `Restrict ${label} from Only Me vault notes`
+      )
+      if (!r) return
+      const j = (await r.json().catch(() => ({}))) as {
+        error?: string
+        clients?: DockClient[]
+        vaultAccess?: DetectResp['vaultAccess']
+      }
+      if (!r.ok || j.error) {
+        onToast(j.error ?? 'Could not update vault access', true)
+        return
+      }
+      if (info) {
+        info = {
+          ...info,
+          clients: j.clients ?? info.clients,
+          vaultAccess: j.vaultAccess ?? info.vaultAccess
+        }
+      } else {
+        await refresh()
+      }
+      onToast(allowVault ? `${label} can now read Only Me notes` : `${label} restricted to My AI Apps`)
+    } finally {
+      busyId = ''
+    }
+  }
 
   async function toggleClient(id: string, uninstall: boolean, opts?: { disableHooks?: boolean; label?: string }) {
     busyId = id
@@ -177,8 +215,8 @@
   <div class="top-row">
     <p class="sub">
       {marketEnabled
-        ? 'Connected AI apps can read your notes, verify answers, and unlock packs automatically.'
-        : 'Connected AI apps automatically share your private, verifiable notes.'}
+        ? 'Connected AI apps read Shareable and My AI Apps notes by default. Only Me vault notes stay locked per app unless enabled below.'
+        : 'Connected AI apps read Shareable and My AI Apps notes by default. Only Me vault notes stay locked unless enabled below.'}
     </p>
     <div class="acts">
       {#if developerMode && onOpenPlaygroundDocks}
@@ -245,7 +283,7 @@
             </div>
             {#if c.health === 'verified'}
               <span class="mut sm">
-                Active{c.lastSeenAt ? ` · used ${formatSeenAgo(c.lastSeenAt)}` : ''}
+                Active{c.lastSeenAt ? ` · used ${formatSeenAgo(c.lastSeenAt)}` : ''} · Reads: {c.vaultAllowed ? 'My AI Apps + Only Me' : 'My AI Apps'}
               </span>
             {:else if warn && c.issues && c.issues.length > 0}
               <span class="warn-txt sm">{c.issues[0]}</span>
@@ -254,12 +292,27 @@
             {:else if c.docked && c.requiresRestart}
               <span class="mut sm">Saved — restart {c.label} to finish connecting</span>
             {:else if c.docked}
-              <span class="mut sm">Ready to use inside {c.label}</span>
+              <span class="mut sm">Ready · Reads: {c.vaultAllowed ? 'My AI Apps + Only Me' : 'My AI Apps'}</span>
             {:else}
               <span class="mut sm">Installed on your computer · ready to connect</span>
             {/if}
           </div>
           <div class="row-acts">
+            {#if c.docked || c.health === 'verified'}
+              <button
+                type="button"
+                class="btn-ghost btn-sm"
+                class:vault-on={Boolean(c.vaultAllowed)}
+                disabled={busyId !== ''}
+                data-testid={`apps-vault-toggle-${c.id}`}
+                title={c.vaultAllowed
+                  ? `${c.label} can read Only Me personal vault notes — click to lock`
+                  : `Allow ${c.label} to read Only Me personal vault notes`}
+                onclick={() => void toggleVaultAccess(c.id, !c.vaultAllowed, c.label)}
+              >
+                {c.vaultAllowed ? 'Only Me: Allowed' : 'Allow Only Me'}
+              </button>
+            {/if}
             {#if developerMode && c.docked}
               <button
                 type="button"
@@ -536,6 +589,10 @@
   .btn-ghost:hover {
     border-color: var(--amber);
     color: var(--ink);
+  }
+  .btn-ghost.vault-on {
+    border-color: var(--amber);
+    color: var(--amber);
   }
   .link-btn {
     background: none;

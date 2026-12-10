@@ -517,7 +517,7 @@ func applyUpDock(home, exePath string, info *server.DaemonInfo, dockTarget strin
 		Home:         home,
 		ExePath:      exePath,
 		LiveURL:      info.URL,
-		Token:        info.AuthToken,
+		Token:        info.EffectiveDockToken(),
 		EnableMarket: enableMarket,
 	}, targets)
 }

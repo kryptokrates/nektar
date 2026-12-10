@@ -183,7 +183,7 @@
   let newNotebookMode = $state(false)
   let newNotebookName = $state('')
   let rememberInputEl = $state<HTMLInputElement | null>(null)
-  let rememberLevel = $state<number>(0)
+  let rememberLevel = $state<number>(25)
   let rememberModality = $state<MemoryModality>('fact')
   let rememberSla = $state('')
   let rememberSourceCoord = $state('')
@@ -1410,13 +1410,13 @@
             <button
               type="button"
               class="cap-opt-link xs"
-              class:on={rememberOptsOpen || rememberModality !== 'fact' || rememberLevel !== 0 || Boolean(rememberSourceCoord)}
+              class:on={rememberOptsOpen || rememberModality !== 'fact' || rememberLevel !== 25 || Boolean(rememberSourceCoord)}
               onclick={() => (rememberOptsOpen = !rememberOptsOpen)}
               aria-expanded={rememberOptsOpen}
               data-testid="remember-options-toggle"
             >
               {rememberOptsOpen ? 'Hide options ▾' : 'More options ▾'}
-              {#if rememberLevel !== 0}
+              {#if rememberLevel !== 25}
                 <span class="amber">· {clearanceTierForLevel(rememberLevel).label}</span>
               {/if}
               {#if rememberSourceCoord}
@@ -1424,7 +1424,9 @@
               {/if}
             </button>
           {#if rememberText.trim().length > 0 && !rememberOptsOpen}
-            <span class="xs mut2">Who can read: {clearanceTierForLevel(rememberLevel).label}</span>
+            <span class="xs mut2" title={clearanceTierForLevel(rememberLevel).description}>
+              Access: {clearanceTierForLevel(rememberLevel).label}
+            </span>
           {/if}
         </div>
 
@@ -1451,6 +1453,7 @@
                 class="omni-lvl"
                 bind:value={rememberLevel}
                 disabled={rememberBusy}
+                title={clearanceTierForLevel(rememberLevel).description}
                 data-testid="remember-clearance-select"
               >
                 {#each CLEARANCE_TIERS as tier (tier.id)}

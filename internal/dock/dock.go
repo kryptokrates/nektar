@@ -35,6 +35,7 @@ type ClientStatus struct {
 	LastSeenAt      int64    `json:"lastSeenAt,omitempty"`      // unix ms of latest live MCP/HTTP tool call from this client
 	LastTool        string   `json:"lastTool,omitempty"`        // latest tool invoked by this client
 	Calls           int64    `json:"calls,omitempty"`           // count of live MCP/HTTP calls observed in this daemon session
+	VaultAllowed    bool     `json:"vaultAllowed,omitempty"`    // whether this docked app is explicitly unlocked to read Only Me (L80) vault notes
 	Note            string   `json:"note,omitempty"`
 }
 

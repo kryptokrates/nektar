@@ -504,6 +504,11 @@ func (tb *Toolbox) ExecSellCapsule(ctx context.Context, in SellCapsuleInput) (an
 	var committedSeq int64
 	var anchorTxID string
 	var redactedCount int
+	if strings.TrimSpace(txt) == "" && repo != "" {
+		if err := tb.checkShardHasShareableNotes(ctx, repo); err != nil {
+			return nil, err
+		}
+	}
 	if txt != "" {
 		cleanText, redactions, sErr := scrubCapsuleText(txt)
 		if sErr != nil {

@@ -1,6 +1,8 @@
 package reasoning
 
 import (
+	"sort"
+
 	"github.com/lightwebinc/bcommon/cbor"
 
 	"github.com/kryptokrates/nektar/internal/core"
@@ -285,6 +287,18 @@ func EncodeReceiptCBOR(r Receipt) ([]byte, error) {
 			qm = append(qm, cbor.Pair{Key: uint64(6), Val: ms})
 		}
 		m = append(m, cbor.Pair{Key: uint64(27), Val: qm})
+	}
+	if len(r.HistoricalCommits) > 0 {
+		keys := make([]string, 0, len(r.HistoricalCommits))
+		for k := range r.HistoricalCommits {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		hm := make(cbor.Map, 0, len(keys))
+		for _, k := range keys {
+			hm = append(hm, cbor.Pair{Key: k, Val: r.HistoricalCommits[k]})
+		}
+		m = append(m, cbor.Pair{Key: uint64(28), Val: hm})
 	}
 	return core.EncodeCBOR(m)
 }

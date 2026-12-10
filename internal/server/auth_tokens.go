@@ -88,6 +88,37 @@ func ShouldAllowLoopbackBRC100Auth(listenAddr, publicURL, envAPITok, envOpTok, e
 	return true
 }
 
+const (
+	// DefaultDockedAppClearance is the default clearance level (25 = "My AI Apps") granted
+	// to local AI apps docked via `nektar dock` / `nektar mcp` (reading Shareable L0 + My AI Apps L25,
+	// while remaining blocked from Only Me L80 personal vault notes unless explicitly unlocked).
+	DefaultDockedAppClearance = 25
+
+	// VaultUnlockedClearance is the clearance level (80 = "Only Me") granted to a docked AI app
+	// only when the operator explicitly unlocks personal vault access for that app in AI Apps.
+	VaultUnlockedClearance = 80
+)
+
+// ResolveOrCreateDockToken loads or generates a dedicated mode-0600 `<data-dir>/dock-token`
+// for local docked AI apps (`Level 25` by default), distinct from `<data-dir>/http-token` (`Level 0`)
+// and `<data-dir>/operator-token` (`Level 100`).
+func ResolveOrCreateDockToken(dataDir, envDockTok string, requireAuth bool) (string, error) {
+	if explicit := strings.TrimSpace(envDockTok); explicit != "" {
+		return explicit, nil
+	}
+	if !requireAuth || dataDir == "" || dataDir == ":memory:" {
+		return "", nil
+	}
+	if mkErr := os.MkdirAll(dataDir, 0o700); mkErr != nil {
+		return "", fmt.Errorf("auth: mkdir %s: %w", dataDir, mkErr)
+	}
+	tok, _, err := ReadOrCreateTokenFile(filepath.Join(dataDir, "dock-token"))
+	if err != nil {
+		return "", fmt.Errorf("auth: persist dock-token: %w", err)
+	}
+	return tok, nil
+}
+
 // ResolveOrGenerateTokens guarantees persistent mode-0600 http-token and operator-token
 // whenever auth is required without explicit env tokens. Explicit env tokens always win.
 // Returns an error instead of panicking on filesystem or CSPRNG failures.

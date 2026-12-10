@@ -52,6 +52,58 @@ func (a *App) registerProxyRoutes(mux *http.ServeMux) {
 	})
 }
 
+type proxyPrincipalKey struct{}
+
+func withProxyPrincipal(ctx context.Context, p policy.Principal) context.Context {
+	return context.WithValue(ctx, proxyPrincipalKey{}, p)
+}
+
+func proxyPrincipalFromContext(ctx context.Context) policy.Principal {
+	if ctx != nil {
+		if p, ok := ctx.Value(proxyPrincipalKey{}).(policy.Principal); ok && p.ID != "" {
+			return p
+		}
+	}
+	return policy.Principal{Type: "Agent", ID: "llm-proxy", Level: 0}
+}
+
+func (a *App) resolveProxyPrincipal(r *http.Request, provider string) policy.Principal {
+	p := policy.Principal{Type: "Agent", ID: "llm-proxy", Level: 0}
+	if a == nil || r == nil {
+		return p
+	}
+	var rawKey string
+	if provider == "anthropic" {
+		rawKey = strings.TrimSpace(r.Header.Get("x-api-key"))
+	} else if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		rawKey = strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+	}
+	var tok string
+	if strings.HasPrefix(rawKey, "nkt:") {
+		if parts := strings.SplitN(rawKey, ":", 3); len(parts) == 3 {
+			tok = strings.TrimSpace(parts[1])
+		}
+	}
+	if tok == "" {
+		tok = strings.TrimSpace(r.Header.Get("X-Nektar-Token"))
+	}
+	if tok == "" {
+		tok = a.extractToken(r)
+	}
+	if tok == "" {
+		return p
+	}
+	if a.isOperatorToken(tok) {
+		p.Level = 100
+		return p
+	}
+	if a.isDockToken(tok) {
+		p.Level = int64(a.resolveDockedRequestClearance(r))
+		return p
+	}
+	return p
+}
+
 // resolveProxyAuth checks X-Nektar-Token, composite `nkt:<nektarToken>:<providerKey>` in Authorization/x-api-key,
 // or standard session/Bearer auth (when APIToken is unset, loopback is open).
 // Returns (authorized, upstreamKeyOverride, hasOverride).
@@ -289,6 +341,7 @@ func (a *App) handleLLMProxy(w http.ResponseWriter, r *http.Request, provider, s
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized (pass X-Nektar-Token or composite nkt:<nektarToken>:<providerKey>)"})
 		return
 	}
+	r = r.WithContext(withProxyPrincipal(r.Context(), a.resolveProxyPrincipal(r, provider)))
 
 	upstreamBase := a.cfg.OpenAIUpstream
 	if provider == "anthropic" {
@@ -553,7 +606,7 @@ func (a *App) handleProxyGroundedSSEStream(
 		writeSSEDeltaChunk(w, flusher, turn.provider, "", fmt.Sprintf("[Nektar Recall: %d fragments loaded]\n", turn.memoryHits))
 	}
 
-	proxyPrincipal := policy.Principal{Type: "Agent", ID: "llm-proxy", Level: 0}
+	proxyPrincipal := proxyPrincipalFromContext(r.Context())
 	var verifiedClaims []reasoning.Claim
 	var emittedAny bool
 
@@ -683,8 +736,7 @@ func (a *App) handleProxyGroundedSSEStream(
 func (a *App) buildPromptMemoryContextWithRefs(ctx context.Context, shard, prompt string, publicOnly, allowUnanchored bool) (string, int, []reasoning.FragmentRef) {
 	rCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
 	defer cancel()
-	// External LLM disclosure: strictly Level 0 + Cedar "disclose" + SPV Verify-Before-Decrypt + never Borg secrets + never tainted external market text.
-	proxyPrincipal := policy.Principal{Type: "Agent", ID: "llm-proxy", Level: 0}
+	proxyPrincipal := proxyPrincipalFromContext(ctx)
 	excludeCode := []string{"repo-", "code-"}
 	_, frags, err := a.mem.RecallAllShards(rCtx, memory.RecallInput{
 		Shard:                shard,
@@ -1072,7 +1124,7 @@ func (a *App) applyProxyGroundingGateWithRefs(
 	if groundingMode == "flag" {
 		mode = "flag"
 	}
-	proxyPrincipal := policy.Principal{Type: "Agent", ID: "llm-proxy", Level: 0}
+	proxyPrincipal := proxyPrincipalFromContext(ctx)
 	ga, err := a.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
 		Claims:                claims,
 		Mode:                  mode,

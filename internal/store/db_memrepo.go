@@ -332,6 +332,34 @@ func (d *DB) CountMemCommits(repo string) (int, error) {
 	return n, err
 }
 
+// ResolveMemCommitAsOf returns the latest commit on (repo, branch) whose timestamp <= asOfUnix.
+// When requireAnchored is true, only commits bound to an anchor batch (anchor_n >= 0 or non-empty anchor_txid) match.
+// Returns (nil, nil) when no commit existed at or before asOfUnix.
+func (d *DB) ResolveMemCommitAsOf(repo, branch string, asOfUnix int64, requireAnchored bool) (*MemCommitRow, error) {
+	if strings.TrimSpace(repo) == "" || asOfUnix <= 0 {
+		return nil, nil
+	}
+	rdb, release := d.rdb()
+	defer release()
+	br := strings.TrimSpace(branch)
+	if br == "" {
+		br = "main"
+	}
+	q := `SELECT ` + memCommitSelectCols + ` FROM mem_commits WHERE repo = ? AND branch = ? AND timestamp <= ?`
+	if requireAnchored {
+		q += ` AND (anchor_n >= 0 OR COALESCE(anchor_txid, '') != '')`
+	}
+	q += ` ORDER BY timestamp DESC, seq DESC, rowid DESC LIMIT 1`
+	r, err := scanMemCommit(rdb.QueryRowContext(context.Background(), q, strings.TrimSpace(repo), br, asOfUnix))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
 // BindMemCommitsAnchor stamps anchored commits belonging to (repo, seqs) with their NektarAnchor txid & batch n.
 func (d *DB) BindMemCommitsAnchor(repo string, seqs []int64, anchorN int64, txid string) error {
 	if repo == "" || txid == "" || len(seqs) == 0 {

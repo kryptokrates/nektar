@@ -227,9 +227,15 @@ func (s *Service) knownClaimCount(shard string, seq int64, outgoing []core.Refin
 type validityEvalCtx struct {
 	svc            *Service
 	maxBlockHeight int64
+	maxSeqByShard  map[string]int64
+	maxTimestamp   int64
 	heightsByShard map[string]map[int64]int64
 	memo           map[string]FragmentValidity
 	visiting       map[string]bool
+}
+
+func (vc *validityEvalCtx) hasHistoricalWatermark() bool {
+	return vc.maxBlockHeight > 0 || len(vc.maxSeqByShard) > 0 || vc.maxTimestamp > 0
 }
 
 func (vc *validityEvalCtx) heights(shard string) map[int64]int64 {
@@ -242,14 +248,25 @@ func (vc *validityEvalCtx) heights(shard string) map[int64]int64 {
 }
 
 func (vc *validityEvalCtx) edgeVisibleAtHeight(e store.AORGEdgeRow) bool {
-	if vc.maxBlockHeight <= 0 {
-		return true
+	if vc.maxBlockHeight > 0 {
+		if e.FromBatchN < 0 {
+			return false
+		}
+		h := vc.heights(e.FromShard)[e.FromBatchN]
+		if h <= 0 || h > vc.maxBlockHeight {
+			return false
+		}
 	}
-	if e.FromBatchN < 0 {
-		return false
+	if len(vc.maxSeqByShard) > 0 || vc.maxTimestamp > 0 {
+		if maxSeq, ok := vc.maxSeqByShard[e.FromShard]; ok {
+			if maxSeq <= 0 || e.FromSeq <= 0 || e.FromSeq > maxSeq {
+				return false
+			}
+		} else if vc.maxTimestamp > 0 && e.CreatedAt > vc.maxTimestamp {
+			return false
+		}
 	}
-	h := vc.heights(e.FromShard)[e.FromBatchN]
-	return h > 0 && h <= vc.maxBlockHeight
+	return true
 }
 
 func (vc *validityEvalCtx) isSourceActiveContradictor(fromShard string, fromSeq int64) bool {
@@ -415,7 +432,7 @@ func (vc *validityEvalCtx) eval(shard string, seq int64) FragmentValidity {
 		vc.memo[key] = res
 		return res
 	}
-	if vc.maxBlockHeight <= 0 && rec.Forgotten {
+	if !vc.hasHistoricalWatermark() && rec.Forgotten {
 		res.FragmentSupersededBy = "forgotten"
 		vc.memo[key] = res
 		return res
@@ -454,6 +471,28 @@ func (s *Service) EvaluateFragmentValidityAtHeight(shard string, seq int64, maxB
 		visiting:       make(map[string]bool),
 	}
 	return vc.eval(shard, seq)
+}
+
+// EvaluateFragmentValidityAtWatermark computes AORG ViewSound validity restricted to commit watermarks
+// (maxSeqByShard for tracked shards, falling back to CreatedAt <= maxTimestamp for cross-shard edges).
+func (s *Service) EvaluateFragmentValidityAtWatermark(shard string, seq int64, maxSeqByShard map[string]int64, maxTimestamp int64) FragmentValidity {
+	if s == nil || s.db == nil {
+		return FragmentValidity{}
+	}
+	vc := &validityEvalCtx{
+		svc:            s,
+		maxSeqByShard:  maxSeqByShard,
+		maxTimestamp:   maxTimestamp,
+		heightsByShard: make(map[string]map[int64]int64),
+		memo:           make(map[string]FragmentValidity),
+		visiting:       make(map[string]bool),
+	}
+	return vc.eval(shard, seq)
+}
+
+// EvaluateFragmentValidityUpTo evaluates single-shard historical commit-watermark AORG ViewSound validity.
+func (s *Service) EvaluateFragmentValidityUpTo(shard string, seq, maxSeq, maxTimestamp int64) FragmentValidity {
+	return s.EvaluateFragmentValidityAtWatermark(shard, seq, map[string]int64{shard: maxSeq}, maxTimestamp)
 }
 
 // buildRecalledClaims combines reconstructed AtomicClaims with their live FragmentValidity annotations.

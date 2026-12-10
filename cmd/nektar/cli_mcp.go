@@ -52,7 +52,7 @@ func cmdMCP(args []string) error {
 	}
 	if !*direct {
 		if info, ok := detectDaemon(effDir, effNet); ok {
-			return server.RunStdioBridgeForNetwork(ctx, info.URL, info.AuthToken, pinNet, os.Stdin, os.Stdout)
+			return server.RunStdioBridgeForNetwork(ctx, info.URL, info.EffectiveDockToken(), pinNet, os.Stdin, os.Stdout)
 		}
 		// Auto-spawn a shared background daemon on demand so IDE/agent windows never collide on instance.lock!
 		if effNet != "memory" && os.Getenv("NEKTAR_MCP_NO_AUTOSTART") != "1" && os.Getenv("NEKTAR_EPHEMERAL") != "1" {
@@ -63,7 +63,7 @@ func cmdMCP(args []string) error {
 				EnableZK:     *enableZK,
 				Quiet:        true,
 			}); err == nil && info != nil {
-				return server.RunStdioBridgeForNetwork(ctx, info.URL, info.AuthToken, pinNet, os.Stdin, os.Stdout)
+				return server.RunStdioBridgeForNetwork(ctx, info.URL, info.EffectiveDockToken(), pinNet, os.Stdin, os.Stdout)
 			}
 		}
 	}
@@ -98,5 +98,11 @@ func cmdMCP(args []string) error {
 	})
 	tb := server.NewToolbox(rt.mem, rt.mkt, broker, rt.disc, nil, resolveDefaultToolProfile(*enableMarket))
 	srv := server.NewMCPServerWithToolbox(tb)
-	return srv.Run(ctx, &mcp.StdioTransport{})
+	mcpCtx := server.WithCallerAuth(ctx, server.CallerAuth{
+		Authenticated:  true,
+		IsOperator:     false,
+		IsDockedApp:    true,
+		ClearanceLevel: tb.ResolveDockedClientClearance(""),
+	})
+	return srv.Run(mcpCtx, &mcp.StdioTransport{})
 }

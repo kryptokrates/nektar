@@ -71,8 +71,9 @@ type RememberInput struct {
 	PreserveTree      bool                     `json:"preserveTree,omitempty"`      // when true, append searchable fragment/commit without altering Git TreeObject
 	TreeFileBytes     []byte                   `json:"-"`                           // optional full-file bytes for 1:1 Git TreeObject on multi-chunk files
 	TreeFileMediaType string                   `json:"-"`                           // optional mediaType override for TreeFileBytes
-	ModelIDOverride   string                   `json:"modelIdOverride,omitempty"`   // optional declared extractor modelId (Honesty Rule)
-	cascadeDepth      int
+	ModelIDOverride         string                   `json:"modelIdOverride,omitempty"` // optional declared extractor modelId (Honesty Rule)
+	AllowOperatorReclassify bool                     `json:"-"`                         // operator-only reclassification across Shareable / My AI Apps / Only Me
+	cascadeDepth            int
 	cascadeOriginID   string
 	cascadeNetHop     int
 	cascadeVisited    []string
@@ -1418,9 +1419,10 @@ func (s *Service) checkRememberOntologyConsistency(
 
 func (s *Service) enforcePremiseLevelFloor(in *RememberInput, resolvedRefines []core.RefinementEdge) error {
 	minFloor := in.Level
+	derivedFloor := 0
 	if in.Supersedes > 0 {
 		if tgt, err := s.db.GetFragment(in.Shard, in.Supersedes); err == nil {
-			if tgt.Level > minFloor {
+			if !in.AllowOperatorReclassify && tgt.Level > minFloor {
 				minFloor = tgt.Level
 			}
 			if tgt.Tainted {
@@ -1435,8 +1437,12 @@ func (s *Service) enforcePremiseLevelFloor(in *RememberInput, resolvedRefines []
 		}
 		if e.TargetSeq > 0 {
 			if tgt, err := s.db.GetFragment(sh, e.TargetSeq); err == nil {
-				if tgt.Level > minFloor {
+				isSupersedeOnly := e.Kind == core.RefinementSupersedes && in.AllowOperatorReclassify
+				if !isSupersedeOnly && tgt.Level > minFloor {
 					minFloor = tgt.Level
+				}
+				if e.Kind == core.RefinementDerivedFrom && tgt.Level > derivedFloor {
+					derivedFloor = tgt.Level
 				}
 				if tgt.Tainted && e.Kind != core.RefinementContradicts {
 					in.Tainted = true
@@ -1454,11 +1460,17 @@ func (s *Service) enforcePremiseLevelFloor(in *RememberInput, resolvedRefines []
 				if tgt.Level > minFloor {
 					minFloor = tgt.Level
 				}
+				if tgt.Level > derivedFloor {
+					derivedFloor = tgt.Level
+				}
 				if tgt.Tainted {
 					in.Tainted = true
 				}
 			}
 		}
+	}
+	if in.AllowOperatorReclassify && derivedFloor > in.Level {
+		return fmt.Errorf("cannot lower access below source note level (L%d) — change the linked source note's access first", derivedFloor)
 	}
 	if minFloor <= in.Level {
 		return nil
@@ -1481,6 +1493,85 @@ func (s *Service) enforcePremiseLevelFloor(in *RememberInput, resolvedRefines []
 		return fmt.Errorf("memory: premise level floor %d exceeds principal write clearance %d", in.Level, writePrincipal.Level)
 	}
 	return nil
+}
+
+// ReclassifyFragmentOperator appends a new operator-authorized revision of (shard, seq) at newLevel
+// (0 = Shareable, 25 = My AI Apps, 80 = Only Me), preserving derived-premise level floors so a derived
+// note can never be downgraded below an active higher-clearance premise.
+func (s *Service) ReclassifyFragmentOperator(ctx context.Context, shard string, seq int64, newLevel int) (*RememberResult, error) {
+	if s == nil || s.db == nil {
+		return nil, errors.New("memory: service unavailable")
+	}
+	if newLevel < 0 || newLevel > 100 {
+		return nil, fmt.Errorf("memory: invalid access level %d (must be 0..100)", newLevel)
+	}
+	if err := ValidateShardName(shard, false); err != nil {
+		return nil, err
+	}
+	rec, err := s.db.GetFragment(shard, seq)
+	if err != nil {
+		return nil, fmt.Errorf("memory: fragment %s#%d not found: %w", shard, seq, err)
+	}
+	if rec.Forgotten {
+		return nil, fmt.Errorf("memory: fragment %s#%d is forgotten", shard, seq)
+	}
+	var rawPlain string
+	if rec.LatticeEpoch > 0 {
+		p, ok := s.OpenLocalFragmentPreview(ctx, rec)
+		if !ok || strings.TrimSpace(p) == "" {
+			return nil, fmt.Errorf("memory: could not decrypt fragment %s#%d for reclassification", shard, seq)
+		}
+		rawPlain = p
+	} else {
+		rawPlain = string(rec.Data)
+	}
+	_, _, refines, projectedPlain := s.InspectDashboardFragmentClaims(rec, rawPlain)
+	text := strings.TrimSpace(projectedPlain)
+	if text == "" {
+		text = strings.TrimSpace(rawPlain)
+	}
+	if text == "" {
+		return nil, fmt.Errorf("memory: fragment %s#%d has no active text to reclassify", shard, seq)
+	}
+
+	var keepDerived []core.RefinementEdge
+	for _, e := range refines {
+		if e.Kind != core.RefinementDerivedFrom {
+			continue
+		}
+		tSh := e.TargetShard
+		if tSh == "" {
+			tSh = shard
+		}
+		if e.TargetSeq > 0 {
+			if parent, gErr := s.db.GetFragment(tSh, e.TargetSeq); gErr == nil && !parent.Forgotten && parent.Level > newLevel {
+				return nil, fmt.Errorf("cannot lower access below linked source note %s#%d (L%d) — change the source note's access first", tSh, e.TargetSeq, parent.Level)
+			}
+		}
+		keepDerived = append(keepDerived, e)
+	}
+
+	p := ownerPrincipal()
+	res, err := s.Remember(ctx, RememberInput{
+		Shard:                   shard,
+		Path:                    rec.Path,
+		MediaType:               rec.MediaType,
+		Text:                    text,
+		Level:                   newLevel,
+		Class:                   rec.Class,
+		BorgGroup:               rec.BorgGroup,
+		Refines:                 keepDerived,
+		Principal:               &p,
+		Supersedes:              seq,
+		Tainted:                 rec.Tainted,
+		Distilled:               rec.Distilled,
+		AllowOperatorReclassify: true,
+		CommitMessage:           fmt.Sprintf("change access scope L%d -> L%d", rec.Level, newLevel),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, branch, normPath string, resolvedRefines []core.RefinementEdge) (rememberTxParams, error) {

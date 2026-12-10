@@ -876,6 +876,20 @@
                         View proof →
                       </button>
                     {/if}
+                    {#if (turn.hiddenByClearance ?? 0) > 0 && (turn.callerClearance ?? 25) < 80}
+                      <button
+                        type="button"
+                        class="bf-btn bf-verify"
+                        data-testid="turn-include-vault-btn"
+                        disabled={asking}
+                        onclick={(e) => {
+                          e.stopPropagation()
+                          void retryWithGates(turn.question, 80, turn.allowUnanchored)
+                        }}
+                      >
+                        {turn.hiddenByClearance} {turn.hiddenByClearance === 1 ? 'note' : 'notes'} in Only Me · Include vault →
+                      </button>
+                    {/if}
                   </div>
                   {#if developerMode}
                     <div class="bf-right">
@@ -1045,14 +1059,14 @@
                 <span class="xs amber">
                   <strong>{inspectedTurn.hiddenByClearance}</strong> {inspectedTurn.hiddenByClearance === 1 ? 'note' : 'notes'} hidden above {clearanceTierForLevel(inspectedTurn.callerClearance ?? 25).label} access
                 </span>
-                {#if (inspectedTurn.callerClearance ?? 25) < 50}
+                {#if (inspectedTurn.callerClearance ?? 25) < 80}
                   <button
                     type="button"
                     class="link-act amber xs"
                     disabled={asking}
-                    onclick={() => void retryWithGates(inspectedTurn.question, 50, inspectedTurn.allowUnanchored)}
+                    onclick={() => void retryWithGates(inspectedTurn.question, 80, inspectedTurn.allowUnanchored)}
                   >
-                    Include Private notes →
+                    Include Only Me notes →
                   </button>
                 {/if}
               </div>

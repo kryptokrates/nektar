@@ -1173,6 +1173,7 @@ export type DockClient = {
   lastSeenAt?: number
   lastTool?: string
   calls?: number
+  vaultAllowed?: boolean
   oneClick: boolean
   note?: string
 }

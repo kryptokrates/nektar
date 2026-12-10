@@ -63,14 +63,14 @@ func cmdDock(args []string) error {
 		liveInfo = info
 		liveURL = strings.TrimRight(info.URL, "/")
 		if tok == "" {
-			tok = info.AuthToken
+			tok = info.EffectiveDockToken()
 		}
 	}
 	if strings.TrimSpace(*urlFlag) != "" {
 		liveURL = strings.TrimRight(strings.TrimSpace(*urlFlag), "/")
 	}
 	if tok == "" {
-		tok = envOr("NEKTAR_HTTP_TOKEN", os.Getenv("NEKTAR_API_TOKEN"))
+		tok = envOr("NEKTAR_DOCK_TOKEN", envOr("NEKTAR_HTTP_TOKEN", os.Getenv("NEKTAR_API_TOKEN")))
 	}
 	exePath, err := os.Executable()
 	if err != nil || exePath == "" {

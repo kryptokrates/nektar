@@ -172,6 +172,10 @@ func recordMCPToolClientActivity(ctx context.Context, tb *Toolbox, req *mcp.Call
 			ctx = WithCallerLabel(ctx, cName)
 		}
 	}
+	if auth, ok := CallerAuthFromContext(ctx); ok && auth.IsDockedApp && !auth.IsOperator && tb != nil {
+		auth.ClearanceLevel = tb.ResolveDockedClientClearance(cName)
+		ctx = WithCallerAuth(ctx, auth)
+	}
 	return ctx
 }
 

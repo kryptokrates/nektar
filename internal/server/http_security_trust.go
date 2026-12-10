@@ -82,6 +82,7 @@ type TrustReportSummary struct {
 
 func (a *App) registerSecurityTrustRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/memories/{repo}/fragment/{seq}/claim", a.withAuth(http.HandlerFunc(a.handleFragmentClaimMutation)))
+	mux.Handle("POST /v1/memories/{repo}/fragment/{seq}/scope", a.withOperatorAuth(http.HandlerFunc(a.handleFragmentScopeMutation)))
 	mux.Handle("GET /v1/security/audit", a.withAuth(http.HandlerFunc(a.handleSecurityAudit)))
 	mux.Handle("POST /v1/security/keys/rotate", a.withOperatorAuth(http.HandlerFunc(a.handleSecurityKeyRotate)))
 	mux.Handle("POST /v1/security/keys/revoke", a.withOperatorAuth(http.HandlerFunc(a.handleSecurityKeyRevoke)))
@@ -395,6 +396,32 @@ func (a *App) handleFragmentClaimMutation(w http.ResponseWriter, r *http.Request
 	}
 
 	res, err := a.mem.Remember(r.Context(), in)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	a.BroadcastDashboardEvent("remember")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"fragment": res,
+	})
+}
+
+func (a *App) handleFragmentScopeMutation(w http.ResponseWriter, r *http.Request) {
+	repo := strings.TrimSpace(r.PathValue("repo"))
+	seq, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("seq")), 10, 64)
+	if repo == "" || err != nil || seq <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid memory repo and seq are required"})
+		return
+	}
+	var body struct {
+		Level *int `json:"level"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Level == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "level (0, 25, or 80) is required"})
+		return
+	}
+	res, err := a.mem.ReclassifyFragmentOperator(r.Context(), repo, seq, *body.Level)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

@@ -1287,6 +1287,9 @@ func verifyAuditCitationsRulesAndClaims(
 			return fail(fmt.Sprintf("citation %s claim index out of bounds or hash mismatch", ref.String()))
 		}
 		factsByRef[ref] = resolvedInfo
+		if ref.ClaimHash != "" {
+			factsByRef[reasoning.FragmentRef{Shard: ref.Shard, Seq: ref.Seq, Claim: ref.Claim}] = resolvedInfo
+		}
 	}
 	if err := verifyAuditPremiseAncestryOffline(ctx, bundle, opts, out); err != nil {
 		return fail(err.Error())

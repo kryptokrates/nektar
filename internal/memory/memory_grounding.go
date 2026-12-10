@@ -829,7 +829,7 @@ func resolveDefaultDerivedMemory(explicit string, refs []reasoning.FragmentRef) 
 	}
 	target := ""
 	for _, ref := range refs {
-		if IsSystemShard(ref.Shard) || IsPrivilegedSchemaShard(ref.Shard) {
+		if IsSystemShard(ref.Shard) || IsPrivilegedSchemaShard(ref.Shard) || IsOutputRuleShard(ref.Shard) {
 			continue
 		}
 		if target == "" {
@@ -1577,6 +1577,14 @@ func (s *Service) verifyReceiptClaimsAndAnswer(
 	rules = filterRulesForPrincipal(s.mergeCitedDomainRules(ctx, rcp.GroundedClaims, rules), principal)
 	rep, err := reasoning.GroundWithProofs(rcp.GroundedClaims, func(ref reasoning.FragmentRef) (bool, string, string) {
 		info, ok := factPlaintextByRef[ref]
+		if !ok && ref.ClaimHash == "" {
+			for k, v := range factPlaintextByRef {
+				if k.Shard == ref.Shard && k.Seq == ref.Seq && k.Claim == ref.Claim {
+					info, ok = v, true
+					break
+				}
+			}
+		}
 		if !ok {
 			return false, "", ""
 		}

@@ -414,6 +414,21 @@ func TestLoopbackBRC100AuthFlowAndGuards(t *testing.T) {
 		t.Fatalf("missing CSRF POST /v1/auth/brc100 = %d, want 403", r4.StatusCode)
 	}
 
+	// Non-BSV Desktop provider MUST be rejected with 400 Bad Request (only BSV Desktop is eligible).
+	reqBadProv, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"provider":"Metanet Desktop","auto":false}`))
+	reqBadProv.Header.Set("Content-Type", "application/json")
+	reqBadProv.Header.Set("Origin", ts.URL)
+	reqBadProv.Header.Set("Sec-Fetch-Site", "same-origin")
+	reqBadProv.Header.Set("X-Nektar-CSRF", "1")
+	rBadProv, err := ts.Client().Do(reqBadProv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rBadProv.Body.Close()
+	if rBadProv.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unsupported provider POST /v1/auth/brc100 = %d, want 400", rBadProv.StatusCode)
+	}
+
 	// Valid same-origin loopback browser unlock -> 200 + opaque SameSite=Strict operator session cookie!
 	reqOK, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"auto":true}`))
 	reqOK.Header.Set("Content-Type", "application/json")

@@ -3,6 +3,7 @@ import type {
   DockClient,
   DockVerifyClientReport,
   FeedFragment,
+  PlaygroundPresentation,
   PlaygroundRecalledFragment,
   PlaygroundToolTrace,
   PlaygroundTurn,
@@ -35,6 +36,10 @@ export type GroundedStructuredContent = {
   grounded?: boolean
   verdict?: string
   answer?: string
+  provenAnswer?: string
+  provenVerifiedSpans?: VerifiedSpan[]
+  presentation?: PlaygroundPresentation
+  appliedOutputRule?: CitedSource
   linkedAnswer?: string
   refLinkedAnswer?: string
   footer?: string

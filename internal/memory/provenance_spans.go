@@ -22,7 +22,18 @@ type VerifiedSpan struct {
 	End         int    `json:"end"`
 	Text        string `json:"text"`
 	SourceIndex int    `json:"sourceIndex"`
-	Kind        string `json:"kind"` // verbatim | derived
+	Kind        string `json:"kind"` // verbatim | paraphrase | derived
+}
+
+// IsOutputRuleShard reports whether shard stores formatting / presentation policy rules
+// ("output-rules" or legacy alias "format-policy") rather than factual domain propositions.
+func IsOutputRuleShard(shard string) bool {
+	switch strings.ToLower(strings.TrimSpace(shard)) {
+	case "output-rules", "format-policy":
+		return true
+	default:
+		return false
+	}
 }
 
 // CitedSource carries human-readable provenance for one cited memory fragment.
@@ -30,6 +41,7 @@ type CitedSource struct {
 	Index          int    `json:"index"`
 	Shard          string `json:"shard"`
 	Seq            int64  `json:"seq"`
+	Role           string `json:"role,omitempty"` // "" / "fact" | "output_rule"
 	Label          string `json:"label,omitempty"`
 	Path           string `json:"path,omitempty"`
 	Snippet        string `json:"snippet,omitempty"`
@@ -172,24 +184,75 @@ func isSignificantToken(norm string) bool {
 	return len([]rune(norm)) >= 3
 }
 
-func buildSourceTokenSet(text string) map[string]bool {
-	toks := scanWordTokens(text)
-	set := make(map[string]bool, len(toks)*2)
-	for _, tk := range toks {
-		if !isSignificantToken(tk.norm) {
-			continue
+func spanStem(norm string) string {
+	if len(norm) < 4 || hasDigit(norm) {
+		return norm
+	}
+	s := norm
+	switch {
+	case len(s) >= 8 && strings.HasSuffix(s, "ations"):
+		s = s[:len(s)-6]
+	case len(s) >= 7 && strings.HasSuffix(s, "ation"):
+		s = s[:len(s)-5]
+	case len(s) >= 6 && strings.HasSuffix(s, "ing"):
+		s = s[:len(s)-3]
+		if len(s) >= 4 && s[len(s)-1] == s[len(s)-2] {
+			s = s[:len(s)-1]
 		}
-		set[tk.norm] = true
-		// Also index sub-parts split on '=' or ':' so key=value matches either full or part.
-		if strings.ContainsAny(tk.norm, "=:") {
-			for part := range strings.FieldsFuncSeq(tk.norm, func(r rune) bool { return r == '=' || r == ':' }) {
-				if isSignificantToken(part) {
-					set[part] = true
+	case len(s) >= 5 && strings.HasSuffix(s, "ies"):
+		s = s[:len(s)-3] + "y"
+	case len(s) >= 5 && strings.HasSuffix(s, "ed"):
+		s = s[:len(s)-2]
+		if len(s) >= 4 && s[len(s)-1] == s[len(s)-2] {
+			s = s[:len(s)-1]
+		}
+	case len(s) >= 5 && strings.HasSuffix(s, "ly"):
+		s = s[:len(s)-2]
+	case len(s) >= 4 && strings.HasSuffix(s, "s") &&
+		!strings.HasSuffix(s, "ss") && !strings.HasSuffix(s, "us") && !strings.HasSuffix(s, "is"):
+		s = s[:len(s)-1]
+	}
+	if len(s) >= 5 && strings.HasSuffix(s, "e") {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func buildSourceTokenSet(text string) (exact map[string]bool, stems map[string]bool) {
+	toks := scanWordTokens(text)
+	exact = make(map[string]bool, len(toks)*2)
+	stems = make(map[string]bool, len(toks)*2)
+	add := func(norm string) {
+		if !isSignificantToken(norm) {
+			return
+		}
+		exact[norm] = true
+		if st := spanStem(norm); st != norm {
+			stems[st] = true
+		}
+		if hasDigit(norm) {
+			i := 0
+			for i < len(norm) && norm[i] >= '0' && norm[i] <= '9' {
+				i++
+			}
+			if i > 0 && i < len(norm) {
+				suf := norm[i:]
+				if suf == "s" || suf == "ms" || suf == "m" || suf == "h" || suf == "d" || suf == "k" {
+					stems[norm[:i]] = true
 				}
 			}
 		}
 	}
-	return set
+	for _, tk := range toks {
+		add(tk.norm)
+		// Also index sub-parts split on '=' or ':' so key=value matches either full or part.
+		if strings.ContainsAny(tk.norm, "=:") {
+			for part := range strings.FieldsFuncSeq(tk.norm, func(r rune) bool { return r == '=' || r == ':' }) {
+				add(part)
+			}
+		}
+	}
+	return exact, stems
 }
 
 // ComputeVerifiedSpans deterministically computes exact byte ranges inside answer
@@ -205,13 +268,14 @@ func ComputeVerifiedSpans(
 	}
 	srcByRef := make(map[reasoning.FragmentRef]CitedSource, len(sources))
 	tokSets := make(map[int]map[string]bool, len(sources))
+	stemSets := make(map[int]map[string]bool, len(sources))
 	lowerSnips := make(map[int]string, len(sources))
 	for _, s := range sources {
 		if s.Snippet == "" {
 			continue
 		}
 		srcByRef[reasoning.FragmentRef{Shard: s.Shard, Seq: s.Seq}] = s
-		tokSets[s.Index] = buildSourceTokenSet(s.Snippet)
+		tokSets[s.Index], stemSets[s.Index] = buildSourceTokenSet(s.Snippet)
 		lowerSnips[s.Index] = strings.ToLower(s.Snippet)
 	}
 	if len(tokSets) == 0 {
@@ -226,7 +290,7 @@ func ComputeVerifiedSpans(
 				allIdxs = append(allIdxs, s.Index)
 			}
 		}
-		spans = matchSegmentSpans(answer, 0, allIdxs, nil, tokSets, lowerSnips)
+		spans = matchSegmentSpans(answer, 0, allIdxs, nil, tokSets, stemSets, lowerSnips)
 		return dedupeAndSortSpans(spans)
 	}
 
@@ -251,7 +315,7 @@ func ComputeVerifiedSpans(
 		}
 		segEnd := min(segStart+len(ct), len(answer))
 		citedIdxs := resolveClaimSourceIndices(c, srcByRef, sources)
-		claimSpans := matchSegmentSpans(answer[segStart:segEnd], segStart, citedIdxs, c.Quotes, tokSets, lowerSnips)
+		claimSpans := matchSegmentSpans(answer[segStart:segEnd], segStart, citedIdxs, c.Quotes, tokSets, stemSets, lowerSnips)
 		if len(claimSpans) == 0 && c.Literal != "" && len(citedIdxs) > 0 {
 			claimSpans = matchDerivedLiteralSpans(answer[segStart:segEnd], segStart, c.Literal, citedIdxs[0])
 		}
@@ -273,7 +337,7 @@ func resolveClaimSourceIndices(c reasoning.Claim, srcByRef map[reasoning.Fragmen
 		add(reasoning.FragmentRef{Shard: q.Shard, Seq: q.Seq})
 	}
 	for _, r := range c.Cites {
-		add(r)
+		add(reasoning.FragmentRef{Shard: r.Shard, Seq: r.Seq})
 	}
 	if len(out) == 0 {
 		for _, s := range all {
@@ -292,6 +356,7 @@ func matchSegmentSpans(
 	sourceIdxs []int,
 	quotes []reasoning.QuoteCite,
 	tokSets map[int]map[string]bool,
+	stemSets map[int]map[string]bool,
 	lowerSnips map[int]string,
 ) []VerifiedSpan {
 	if len(sourceIdxs) == 0 {
@@ -326,8 +391,10 @@ func matchSegmentSpans(
 	}
 
 	// 2. Deterministic token-run matching against cited source fragments.
+	// Exact matches are marked "verbatim"; inflected/unit-expanded matches are marked "paraphrase".
 	toks := scanWordTokens(seg)
-	matched := make([]int, len(toks)) // 0 = unmatched, else SourceIndex
+	matched := make([]int, len(toks))       // 0 = unmatched, else SourceIndex
+	matchedKind := make([]string, len(toks)) // "verbatim" | "paraphrase"
 	for i, tk := range toks {
 		if !isSignificantToken(tk.norm) {
 			continue
@@ -335,12 +402,24 @@ func matchSegmentSpans(
 		for _, idx := range sourceIdxs {
 			if tokSets[idx][tk.norm] {
 				matched[i] = idx
+				matchedKind[i] = "verbatim"
+				break
+			}
+		}
+		if matched[i] != 0 {
+			continue
+		}
+		st := spanStem(tk.norm)
+		for _, idx := range sourceIdxs {
+			if stemSets[idx][tk.norm] || stemSets[idx][st] || tokSets[idx][st] {
+				matched[i] = idx
+				matchedKind[i] = "paraphrase"
 				break
 			}
 		}
 	}
 
-	// Merge contiguous matched tokens belonging to the same source when separated only by spaces
+	// Merge contiguous matched tokens belonging to the same source and kind when separated only by spaces
 	// (or by a single short connector if the joined phrase also appears verbatim in that source).
 	for i := 0; i < len(toks); {
 		srcIdx := matched[i]
@@ -348,10 +427,14 @@ func matchSegmentSpans(
 			i++
 			continue
 		}
+		spanKind := matchedKind[i]
 		j := i
 		for j+1 < len(toks) {
 			gap := seg[toks[j].end:toks[j+1].start]
 			if matched[j+1] == srcIdx && strings.TrimSpace(gap) == "" {
+				if matchedKind[j+1] == "paraphrase" {
+					spanKind = "paraphrase"
+				}
 				j++
 				continue
 			}
@@ -371,7 +454,7 @@ func matchSegmentSpans(
 			End:         baseOff + en,
 			Text:        seg[st:en],
 			SourceIndex: srcIdx,
-			Kind:        "verbatim",
+			Kind:        spanKind,
 		})
 		i = j + 1
 	}
@@ -736,6 +819,9 @@ func (s *Service) buildCitedSources(
 			Shard: ref.Shard,
 			Seq:   ref.Seq,
 			Label: fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
+		}
+		if IsOutputRuleShard(ref.Shard) {
+			cs.Role = "output_rule"
 		}
 		if verifyURL != "" {
 			cs.VerifyAnchor = FormatCiteURL(verifyURL, idx)

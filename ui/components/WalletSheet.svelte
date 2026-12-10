@@ -28,7 +28,7 @@
 
   let busy = $state(false)
   let actions = $state<WalletAction[]>([])
-  let selectedProvider = $state<Exclude<Brc100Provider, null | 'Embedded BRC-100'>>('BSV Desktop')
+  const selectedProvider: Exclude<Brc100Provider, null | 'Embedded BRC-100'> = 'BSV Desktop'
   let showTech = $state(false)
 
   // Safety guardrail presets (synced from active Cedar policy)
@@ -242,20 +242,8 @@
       {/if}
     {:else}
       <p class="mut sm">
-        You can read notes, test AI, and check proofs for free. Connect a wallet when you want to lock notes permanently or buy/sell in Store.
+        You can read notes, test AI, and check proofs for free. Connect BSV Desktop when you want to lock notes permanently or buy/sell in Store.
       </p>
-      <div class="provider-seg" role="group" aria-label="Wallet app">
-        <button
-          type="button"
-          class:on={selectedProvider === 'BSV Desktop'}
-          onclick={() => (selectedProvider = 'BSV Desktop')}
-        >BSV Desktop</button>
-        <button
-          type="button"
-          class:on={selectedProvider === 'Metanet Desktop'}
-          onclick={() => (selectedProvider = 'Metanet Desktop')}
-        >Metanet Desktop</button>
-      </div>
     {/if}
 
     <div class="acts">
@@ -419,26 +407,6 @@
     align-items: center;
     gap: 0.45rem;
     color: var(--ink2);
-  }
-  .provider-seg {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.35rem;
-  }
-  .provider-seg button {
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    padding: 0.4rem 0.55rem;
-    color: var(--mut);
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
-  .provider-seg button.on {
-    border-color: var(--amber-line);
-    color: var(--ink);
-    background: var(--amber-soft);
-    font-weight: 600;
   }
 
   .bal-block {

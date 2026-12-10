@@ -1240,12 +1240,14 @@ export type VerifiedSpan = {
   end: number
   sourceIndex: number
   text?: string
+  kind?: 'verbatim' | 'paraphrase' | 'derived' | string
 }
 
 export type CitedSource = {
   index: number
   shard: string
   seq: number
+  role?: 'fact' | 'output_rule' | string
   label?: string
   path?: string
   snippet?: string
@@ -1285,6 +1287,21 @@ export type PlaygroundRecalledFragment = {
   aorgKind?: AORGKind
 }
 
+type PlaygroundOutputFormat = 'auto' | 'prose' | 'exact' | 'bullets' | 'table' | 'json'
+
+export type PlaygroundPresentation = {
+  kind: 'deterministic' | 'constrained_paraphrase' | string
+  format: PlaygroundOutputFormat | string
+  text: string
+  linkedText?: string
+  refLinkedText?: string
+  verifiedSpans?: VerifiedSpan[]
+  modelLabel?: string
+  honestyNote: string
+  outputRuleRef?: string
+  lockedByRule?: boolean
+}
+
 export type PlaygroundTurn = {
   id: string
   question: string
@@ -1311,6 +1328,10 @@ export type PlaygroundTurn = {
   grounded: boolean
   verdict: 'green' | 'amber' | 'red' | 'ungrounded' | string
   answer: string
+  provenAnswer?: string
+  provenVerifiedSpans?: VerifiedSpan[]
+  presentation?: PlaygroundPresentation
+  appliedOutputRule?: CitedSource
   linkedAnswer?: string
   refLinkedAnswer?: string
   footer?: string

@@ -32,6 +32,7 @@
     mcpToolCount: number
     mcpAppResourceUri: string
     onOpenMemory: (shard: string, seq?: number, opts?: { receipt?: string; cite?: number }) => void
+    onCreateOutputRule?: () => void
     onInspectReceipt: (token: string) => void
     onOpenDocksTab: () => void
     onAskMarket: (question: string) => Promise<void>
@@ -51,6 +52,7 @@
     mcpToolCount,
     mcpAppResourceUri,
     onOpenMemory,
+    onCreateOutputRule,
     onInspectReceipt,
     onOpenDocksTab,
     onAskMarket,
@@ -60,7 +62,16 @@
 
   type RenderView = 'app' | 'cli' | 'json'
 
+  type OutputChoice = 'natural' | 'exact' | 'bullets' | 'table' | 'json'
+
   let mode = $state<'local' | 'live-llm'>('local')
+  let outputChoice = $state<OutputChoice>('natural')
+
+  $effect(() => {
+    if (!developerMode && outputChoice === 'json') {
+      outputChoice = 'natural'
+    }
+  })
   let scope = $state<'all' | 'mine' | 'bought'>('all')
   let callerClearance = $state<number>(25)
   let allowUnanchored = $state<boolean>(false)
@@ -90,6 +101,16 @@
 
   const inspectedTurn = $derived<PlaygroundTurn | null>(
     (activeTurnId ? turns.find((t) => t.id === activeTurnId) : null) ?? turns[turns.length - 1] ?? null
+  )
+  const inspectedFactualSources = $derived(
+    (inspectedTurn?.sources ?? []).filter((src) => src.role !== 'output_rule')
+  )
+  const inspectedFactualCount = $derived(
+    inspectedTurn?.grounded
+      ? inspectedFactualSources.length > 0
+        ? inspectedFactualSources.length
+        : (inspectedTurn.recalledFragments?.length ?? 0)
+      : 0
   )
 
   function getRenderView(turnId: string): RenderView {
@@ -154,6 +175,8 @@
     const runAllowUnanchored = allowUnanchored
     const runProofMode = proofMode
     const runPinnedSnapshot = pinnedSnapshot
+    const runStyle = outputChoice === 'natural' ? 'natural' : 'exact'
+    const runFormat = outputChoice === 'natural' ? 'auto' : outputChoice
 
     try {
       if (mode === 'local') {
@@ -161,6 +184,8 @@
         const rpcArgs: Record<string, unknown> = {
           question: q,
           scope,
+          style: runStyle,
+          format: runFormat,
           callerClearance: runClearance,
           allowUnanchored: runAllowUnanchored,
           proofMode: runProofMode,
@@ -205,6 +230,8 @@
             recalledFragments: [],
             toolTrace: [{ tool: 'mcp tools/call', ms: rpcMs, detail: errMsg }]
           }
+          pendingQuestion = ''
+          asking = false
           turns = [...turns, errTurn]
           activeTurnId = turnId
           onToast(errMsg, true)
@@ -233,6 +260,10 @@
           grounded: Boolean(sc.grounded),
           verdict: sc.verdict ?? (sc.grounded ? 'green' : 'ungrounded'),
           answer: sc.answer ?? '',
+          provenAnswer: sc.provenAnswer,
+          provenVerifiedSpans: sc.provenVerifiedSpans ?? [],
+          presentation: sc.presentation,
+          appliedOutputRule: sc.appliedOutputRule,
           linkedAnswer: sc.linkedAnswer,
           refLinkedAnswer: sc.refLinkedAnswer,
           footer: sc.footer,
@@ -253,10 +284,12 @@
             ...(sc.toolTrace ?? [])
           ]
         }
+        pendingQuestion = ''
+        asking = false
         turns = [...turns, turn]
         activeTurnId = turnId
-        await onRefresh()
         scrollBottom()
+        void onRefresh()
         return
       }
 
@@ -267,6 +300,10 @@
         grounded?: boolean
         verdict?: string
         answer?: string
+        provenAnswer?: string
+        provenVerifiedSpans?: PlaygroundTurn['provenVerifiedSpans']
+        presentation?: PlaygroundTurn['presentation']
+        appliedOutputRule?: PlaygroundTurn['appliedOutputRule']
         linkedAnswer?: string
         refLinkedAnswer?: string
         footer?: string
@@ -291,6 +328,8 @@
       }>('/v1/playground/ask', {
         question: q,
         mode,
+        style: runStyle,
+        format: runFormat,
         scope,
         notebook: scopedMemory || undefined,
         clientLabel,
@@ -323,6 +362,8 @@
           recalledFragments: [],
           toolTrace: []
         }
+        pendingQuestion = ''
+        asking = false
         turns = [...turns, errTurn]
         activeTurnId = turnId
         onToast(errMsg, true)
@@ -351,6 +392,10 @@
         grounded: Boolean(r.data.grounded),
         verdict: r.data.verdict ?? (r.data.grounded ? 'green' : 'ungrounded'),
         answer: r.data.answer ?? '',
+        provenAnswer: r.data.provenAnswer,
+        provenVerifiedSpans: r.data.provenVerifiedSpans ?? [],
+        presentation: r.data.presentation,
+        appliedOutputRule: r.data.appliedOutputRule,
         linkedAnswer: r.data.linkedAnswer,
         refLinkedAnswer: r.data.refLinkedAnswer,
         footer: r.data.footer,
@@ -364,10 +409,12 @@
         recalledFragments: r.data.recalledFragments ?? [],
         toolTrace: r.data.toolTrace ?? []
       }
+      pendingQuestion = ''
+      asking = false
       turns = [...turns, turn]
       activeTurnId = turnId
-      await onRefresh()
       scrollBottom()
+      void onRefresh()
     } finally {
       asking = false
       pendingQuestion = ''
@@ -517,7 +564,7 @@
             data-testid="playground-trace-toggle"
             onclick={() => (traceOpen = !traceOpen)}
           >
-            How it answered{#if inspectedTurn} · {inspectedTurn.grounded ? `${inspectedTurn.recalledFragments?.length ?? 0} notes` : '0'}{/if} {traceOpen ? '◂' : '▸'}
+            How it answered{#if inspectedTurn} · {inspectedTurn.grounded ? `${inspectedFactualCount} ${inspectedFactualCount === 1 ? 'note' : 'notes'}` : '0'}{/if} {traceOpen ? '◂' : '▸'}
           </button>
         </div>
       </div>
@@ -540,6 +587,79 @@
                   </button>
                 {/each}
               </div>
+            </div>
+
+            <div class="gate-ctrl">
+              <span class="gate-lbl xs mut">Answer style</span>
+              <div class="seg seg-sm" role="group" aria-label="Answer style" data-testid="playground-style-seg">
+                <button
+                  type="button"
+                  class:on={outputChoice === 'natural'}
+                  aria-pressed={outputChoice === 'natural'}
+                  title="Rephrase naturally (checked by Epistemic-Drift Gate) or auto-apply output-rules"
+                  onclick={() => (outputChoice = 'natural')}
+                >
+                  Natural
+                </button>
+                <button
+                  type="button"
+                  class:on={outputChoice === 'exact'}
+                  aria-pressed={outputChoice === 'exact'}
+                  title="Deterministic zero-drift exact sentences from your saved notes"
+                  onclick={() => (outputChoice = 'exact')}
+                >
+                  Exact quotes
+                </button>
+                <button
+                  type="button"
+                  class:on={outputChoice === 'bullets'}
+                  aria-pressed={outputChoice === 'bullets'}
+                  title="Deterministic zero-drift bullet list"
+                  onclick={() => (outputChoice = 'bullets')}
+                >
+                  Bullets
+                </button>
+                <button
+                  type="button"
+                  class:on={outputChoice === 'table'}
+                  aria-pressed={outputChoice === 'table'}
+                  title="Deterministic zero-drift table"
+                  onclick={() => (outputChoice = 'table')}
+                >
+                  Table
+                </button>
+                {#if developerMode}
+                  <button
+                    type="button"
+                    class:on={outputChoice === 'json'}
+                    aria-pressed={outputChoice === 'json'}
+                    title="Deterministic zero-drift JSON array"
+                    onclick={() => (outputChoice = 'json')}
+                  >
+                    JSON
+                  </button>
+                {/if}
+              </div>
+              {#if inspectedTurn?.presentation?.lockedByRule && inspectedTurn.appliedOutputRule}
+                <button
+                  type="button"
+                  class="pf-link amber xs"
+                  data-testid="locked-by-output-rules-badge"
+                  onclick={() => onOpenMemory(inspectedTurn.appliedOutputRule!.shard, inspectedTurn.appliedOutputRule!.seq)}
+                >
+                  Locked by {prettyMemoryName(inspectedTurn.appliedOutputRule.shard)} →
+                </button>
+              {:else if onCreateOutputRule}
+                <button
+                  type="button"
+                  class="pf-link xs"
+                  data-testid="create-output-rule-btn"
+                  title="Save a reusable formatting rule in your output-rules notebook"
+                  onclick={() => onCreateOutputRule()}
+                >
+                  + Output formatting rule
+                </button>
+              {/if}
             </div>
 
             <label class="pin-chk xs" data-testid="playground-spv-seg">
@@ -856,7 +976,7 @@
           <span class="kicker">How it answered</span>
           {#if inspectedTurn}
             <span class="mut xs mono">
-              {inspectedTurn.grounded ? `${inspectedTurn.recalledFragments?.length ?? 0} notes cited` : '0 matched'}
+              {inspectedTurn.grounded ? `${inspectedFactualCount} ${inspectedFactualCount === 1 ? 'note' : 'notes'} cited` : '0 matched'}
             </span>
           {/if}
         </div>
@@ -945,6 +1065,28 @@
                 {/if}
               </div>
             {/if}
+          </div>
+        {/if}
+
+        {#if inspectedTurn.appliedOutputRule}
+          <div class="recalled-list" data-testid="trace-output-rule">
+            <button
+              type="button"
+              class="rec-item"
+              onclick={() => onOpenMemory(inspectedTurn.appliedOutputRule!.shard, inspectedTurn.appliedOutputRule!.seq)}
+            >
+              <div class="ri-top">
+                <strong class="ri-name amber">
+                  Formatting rule applied · {prettyMemoryName(inspectedTurn.appliedOutputRule.shard)} #{inspectedTurn.appliedOutputRule.seq}
+                </strong>
+                <span class="xs" class:ok={inspectedTurn.appliedOutputRule.settled} class:amber={!inspectedTurn.appliedOutputRule.settled}>
+                  {inspectedTurn.appliedOutputRule.settled ? 'Locked' : 'Draft'}
+                </span>
+              </div>
+              {#if inspectedTurn.appliedOutputRule.snippet}
+                <p class="ri-snip">{firstLine(inspectedTurn.appliedOutputRule.snippet, 96)}</p>
+              {/if}
+            </button>
           </div>
         {/if}
 

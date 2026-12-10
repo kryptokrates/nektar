@@ -83,22 +83,24 @@ type MCPClaim struct {
 }
 
 type MCPGroundedAnswerInput struct {
-	Claims               []MCPClaim `json:"claims,omitempty" jsonschema:"Claims grounded to recalled fragments"`
-	Question             string     `json:"question,omitempty" jsonschema:"Factual question to auto-recall and ground"`
+	Claims               []MCPClaim `json:"claims,omitempty" jsonschema:"Claims grounded to fragments"`
+	Question             string     `json:"question,omitempty" jsonschema:"Question to recall and ground"`
 	Scope                string     `json:"scope,omitempty" jsonschema:"all|mine|bought"`
-	Memory               string     `json:"memory,omitempty" jsonschema:"Memory filter for question"`
+	Memory               string     `json:"memory,omitempty" jsonschema:"Memory filter"`
 	Mode                 string     `json:"mode,omitempty" jsonschema:"remove (default)|flag"`
 	AutoAnchor           bool       `json:"autoAnchor,omitempty" jsonschema:"Anchor receipt on BSV"`
 	AllowUnanchoredDraft bool       `json:"allowUnanchoredDraft,omitempty" jsonschema:"Allow unanchored drafts"`
 	RequireSettledSPV    bool       `json:"requireSettledSPV,omitempty" jsonschema:"Require mined SPV proofs"`
-	PrivateMode          bool       `json:"privateMode,omitempty" jsonschema:"[Experimental] Gear 1 PLONK ZK attestation (--enable-zk)"`
-	IncludeBundle        bool       `json:"includeBundle,omitempty" jsonschema:"Include .receipt.json AuditBundle"`
-	PersistDerived       bool       `json:"persistDerived,omitempty" jsonschema:"Persist answer as derived vertex"`
-	DerivedMemory        string     `json:"derivedMemory,omitempty" jsonschema:"Target Memory for derived vertex"`
+	PrivateMode          bool       `json:"privateMode,omitempty" jsonschema:"[Experimental] Gear 1 PLONK ZK (--enable-zk)"`
+	IncludeBundle        bool       `json:"includeBundle,omitempty" jsonschema:"Include .receipt.json bundle"`
+	PersistDerived       bool       `json:"persistDerived,omitempty" jsonschema:"Save answer as derived note"`
+	DerivedMemory        string     `json:"derivedMemory,omitempty" jsonschema:"Target Memory for derived note"`
 	CallerClearance      *int       `json:"callerClearance,omitempty" jsonschema:"Max clearance level"`
 	AllowUnanchored      *bool      `json:"allowUnanchored,omitempty" jsonschema:"Allow unsealed drafts"`
 	ProofMode            string     `json:"proofMode,omitempty" jsonschema:"exact (default)|derivation|zk_private"`
-	PinnedSnapshot       *bool      `json:"pinnedSnapshot,omitempty" jsonschema:"Pin recall to current snapshot root"`
+	PinnedSnapshot       *bool      `json:"pinnedSnapshot,omitempty" jsonschema:"Pin to current snapshot"`
+	Style                string     `json:"style,omitempty" jsonschema:"natural (default)|exact"`
+	Format               string     `json:"format,omitempty" jsonschema:"auto|exact|bullets|table|json"`
 }
 
 type MCPVerifyInput struct {
@@ -323,6 +325,8 @@ func (tb *Toolbox) ExecGroundedAnswerMECE(ctx context.Context, in MCPGroundedAns
 		playRes, err := tb.RunPlaygroundLocalWithGates(ctx, in.Question, in.Scope, in.Memory, playgroundGateOpts{
 			callerClearance: in.CallerClearance,
 			allowUnanchored: in.AllowUnanchored,
+			style:           in.Style,
+			format:          in.Format,
 		})
 		if err != nil || playRes == nil {
 			return playRes, err

@@ -61,7 +61,7 @@ func registerMCPMemoryTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPRememberInput) (any, error) { return tb.ExecRememberMECE(ctx, in) })
 
 	addMCPToolWithMeta(srv, tb, "groundedAnswer",
-		"Verify claims against recalled memory fragments (quote + Google Mangle Datalog), strip hallucinations, and issue a signed `nektarr1.*` Memory Receipt. On CLI / non-SEP-1865 hosts, output `refLinkedAnswer` (reference-style clickable links) or `linkedAnswer` verbatim plus the `receipt:` / `verify:` footer.",
+		"Verify claims against recalled memory fragments (faithful paraphrase or exact quote + Google Mangle Datalog), strip hallucinations, and issue a signed `nektarr1.*` Memory Receipt. Agents may paraphrase naturally in `claims[].text` as long as facts, numbers, dates, and polarity stay faithful to the cited verbatim excerpts in `claims[].quotes`. On CLI / non-SEP-1865 hosts, output `refLinkedAnswer` (reference-style clickable links) or `linkedAnswer` verbatim plus the `receipt:` / `verify:` footer.",
 		groundedAppMeta,
 		func(ctx context.Context, in MCPGroundedAnswerInput) (any, error) { return tb.ExecGroundedAnswerMECE(ctx, in) })
 

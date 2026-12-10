@@ -9,7 +9,7 @@
   let { authMode = null, initialError = '', onUnlocked }: Props = $props()
 
   let token = $state('')
-  let provider = $state<'BSV Desktop' | 'Metanet Desktop'>('BSV Desktop')
+  const provider = 'BSV Desktop' as const
   let busy = $state(false)
   let err = $state('')
 
@@ -76,11 +76,11 @@
         <path d="M 150 265.5 C 161 279 176 287 196 288 C 216 287 230 278 243 265" fill="none" stroke="#221e1d" stroke-width="24" stroke-linecap="round" />
       </svg>
       <div>
-        <h1>{canUseBrc100 ? 'Connect BRC-100 Wallet' : 'Unlock nektar'}</h1>
+        <h1>{canUseBrc100 ? 'Connect BSV Desktop' : 'Unlock nektar'}</h1>
         <p class="gtag">One provable brain for every AI.</p>
         <p class="gmut">
           {#if canUseBrc100}
-            Pair with your local BRC-100 wallet on <code>{endpoint}</code> to open Nektar.
+            Pair with your local BSV Desktop wallet on <code>{endpoint}</code> to open Nektar.
           {:else}
             Authenticate with your operator token or BRC-104 wallet identity.
           {/if}
@@ -89,13 +89,9 @@
     </div>
 
     {#if canUseBrc100}
-      <div class="provider-seg" role="group" aria-label="BRC-100 desktop provider">
-        <button type="button" class:on={provider === 'BSV Desktop'} onclick={() => (provider = 'BSV Desktop')}>BSV Desktop</button>
-        <button type="button" class:on={provider === 'Metanet Desktop'} onclick={() => (provider = 'Metanet Desktop')}>Metanet Desktop</button>
-      </div>
       {#if effectiveErr}<p class="gerr">{effectiveErr}</p>{/if}
       <button class="gbtn" type="button" disabled={busy} onclick={() => void connectBrc100()}>
-        {busy ? 'Connecting…' : `Connect ${provider}`}
+        {busy ? 'Connecting…' : 'Connect BSV Desktop'}
       </button>
       <details class="tok-disclosure">
         <summary>Use operator token instead</summary>
@@ -168,31 +164,6 @@
     font-size: 12.5px;
     color: var(--mut);
     line-height: 1.45;
-  }
-  .provider-seg {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.4rem;
-    background: var(--bg);
-    padding: 0.25rem;
-    border-radius: 9px;
-    border: 1px solid var(--line);
-  }
-  .provider-seg button {
-    border: 0;
-    background: transparent;
-    color: var(--mut);
-    font: inherit;
-    font-size: var(--text-sm);
-    font-weight: 500;
-    padding: 0.45rem 0.6rem;
-    border-radius: 7px;
-    cursor: pointer;
-  }
-  .provider-seg button.on {
-    background: var(--surf2);
-    color: var(--ink);
-    font-weight: 600;
   }
   .tok-disclosure {
     border-top: 1px solid var(--line);

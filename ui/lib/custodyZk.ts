@@ -1,4 +1,4 @@
-export type Brc100Provider = 'BSV Desktop' | 'Metanet Desktop' | 'Embedded BRC-100' | null
+export type Brc100Provider = 'BSV Desktop' | 'Embedded BRC-100' | null
 
 export interface Brc100WalletState {
   custodyMode: 'brc100-readonly' | 'embedded' | string

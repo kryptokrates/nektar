@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,5 +131,43 @@ func TestAORGStoreEdgesAndClaimsPrivacyAndForget(t *testing.T) {
 	afterForget, err := db.ListFragmentClaims("vertrag", epStored.Seq)
 	if err != nil || len(afterForget) != 0 {
 		t.Fatalf("expected fragment_claims shredded on forget, got len=%d err=%v", len(afterForget), err)
+	}
+}
+
+func TestMigrateV15LegacyDBCreatesAORGTables(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy-v15.sqlite")
+	db1, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open initial: %v", err)
+	}
+	if err := db1.Close(); err != nil {
+		t.Fatalf("Close initial: %v", err)
+	}
+
+	// Simulate an existing v15 database created before fragment_claims/aorg_edges were introduced.
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open raw: %v", err)
+	}
+	if _, err := raw.Exec(`DROP TABLE IF EXISTS fragment_claims; DROP TABLE IF EXISTS aorg_edges; PRAGMA user_version = 15;`); err != nil {
+		_ = raw.Close()
+		t.Fatalf("simulate v15 db: %v", err)
+	}
+	_ = raw.Close()
+
+	db2, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open upgraded v15->v16: %v", err)
+	}
+	defer func() { _ = db2.Close() }()
+
+	if ver, err := db2.UserVersion(); err != nil || ver != latestStoreUserVersion {
+		t.Fatalf("expected user_version=%d after migration, got %d (err=%v)", latestStoreUserVersion, ver, err)
+	}
+	claims := core.SegmentAtomicClaims("Legacy DB migration works cleanly.")
+	if err := db2.RunRepoTx(func(rtx *RepoTx) error {
+		return rtx.SaveFragmentClaims("default", 1, claims, false, 1700000000)
+	}); err != nil {
+		t.Fatalf("SaveFragmentClaims after v15->v16 migration failed: %v", err)
 	}
 }

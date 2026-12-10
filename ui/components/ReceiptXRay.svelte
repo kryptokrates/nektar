@@ -46,7 +46,7 @@
 
   // Floating correlated-memory preview position relative to .answer-stage
   let stageEl = $state<HTMLDivElement | null>(null)
-  let popPos = $state<{ x: number; y: number; below: boolean; sourceIndex: number } | null>(null)
+  let popPos = $state<{ x: number; y: number; below: boolean; sourceIndex: number; kind?: string } | null>(null)
 
   const activeData = $derived(overrideData ?? data)
   const isBox = $derived(activeData.kind === 'box' || (token || activeData.receiptToken || '').startsWith('nektarx1.'))
@@ -156,7 +156,7 @@
                   : 'Rejected · Tampering detected'
   )
 
-  type Segment = { verified: boolean; text: string; sourceIndex?: number }
+  type Segment = { verified: boolean; text: string; sourceIndex?: number; kind?: string }
 
   // Build smooth phrase-level segments by merging adjacent verified words from the same correlated memory
   const segments = $derived.by<Segment[]>(() => {
@@ -165,7 +165,7 @@
     const spans = (activeData.verifiedSpans ?? []).slice().sort((a, b) => a.start - b.start)
     if (!spans.length) return [{ verified: false, text: answer }]
 
-    const merged: Array<{ start: number; end: number; sourceIndex: number }> = []
+    const merged: Array<{ start: number; end: number; sourceIndex: number; kind: string }> = []
     for (const sp of spans) {
       if (sp.start < 0 || sp.end > answer.length || sp.start >= sp.end) continue
       const prev = merged[merged.length - 1]
@@ -175,17 +175,18 @@
         // Merge words from the same source when separated only by whitespace or short punctuation/connectors
         if (/^[\s,;:()–—-]{1,4}$/.test(gap) || /^\s+(?:of|for|in|on|to|at|by|the|a|an|is|was|for|and|or|under|with|after)\s+$/i.test(gap)) {
           prev.end = sp.end
+          if (sp.kind === 'paraphrase') prev.kind = 'paraphrase'
           continue
         }
       }
-      merged.push({ start: sp.start, end: sp.end, sourceIndex: sp.sourceIndex })
+      merged.push({ start: sp.start, end: sp.end, sourceIndex: sp.sourceIndex, kind: sp.kind || 'verbatim' })
     }
 
     const out: Segment[] = []
     let pos = 0
     for (const sp of merged) {
       if (sp.start > pos) out.push({ verified: false, text: answer.slice(pos, sp.start) })
-      out.push({ verified: true, text: answer.slice(sp.start, sp.end), sourceIndex: sp.sourceIndex })
+      out.push({ verified: true, text: answer.slice(sp.start, sp.end), sourceIndex: sp.sourceIndex, kind: sp.kind })
       pos = sp.end
     }
     if (pos < answer.length) out.push({ verified: false, text: answer.slice(pos) })
@@ -193,16 +194,18 @@
   })
 
   const sources = $derived<CitedSource[]>(activeData.sources ?? [])
+  const factualSources = $derived<CitedSource[]>(sources.filter((s) => s.role !== 'output_rule'))
+  const outputRuleSources = $derived<CitedSource[]>(sources.filter((s) => s.role === 'output_rule'))
 
   const hoveredSource = $derived<CitedSource | null>(
     popPos ? sources.find((s) => s.index === popPos!.sourceIndex) ?? null : null
   )
 
-  function showPopoverForEl(el: HTMLElement, sourceIndex?: number) {
+  function showPopoverForEl(el: HTMLElement, sourceIndex?: number, kind?: string) {
     if (!sourceIndex) return
     hoveredCite = sourceIndex
     if (!stageEl) {
-      popPos = { x: 16, y: 0, below: true, sourceIndex }
+      popPos = { x: 16, y: 0, below: true, sourceIndex, kind }
       return
     }
     const stageRect = stageEl.getBoundingClientRect()
@@ -220,7 +223,8 @@
       x: clampedX,
       y: placeBelow ? relBottom + 10 : relTop - 10,
       below: placeBelow,
-      sourceIndex
+      sourceIndex,
+      kind
     }
   }
 
@@ -332,9 +336,10 @@
             <button
               type="button"
               class="v-phrase"
+              class:paraphrase={seg.kind === 'paraphrase'}
               class:active={activeCite === seg.sourceIndex}
-              onmouseenter={(e) => showPopoverForEl(e.currentTarget, seg.sourceIndex)}
-              onfocus={(e) => showPopoverForEl(e.currentTarget, seg.sourceIndex)}
+              onmouseenter={(e) => showPopoverForEl(e.currentTarget, seg.sourceIndex, seg.kind)}
+              onfocus={(e) => showPopoverForEl(e.currentTarget, seg.sourceIndex, seg.kind)}
               onmouseleave={clearPopover}
               onblur={clearPopover}
               onclick={() => {
@@ -374,6 +379,8 @@
           <div class="mp-top">
             {#if hoveredSource.origin === 'bought'}
               <span class="mp-kicker ok">BOUGHT · {hoveredSource.purchase?.sellerHandle ?? 'STORE'}</span>
+            {:else if popPos.kind === 'paraphrase'}
+              <span class="mp-kicker">PARAPHRASED FROM NOTE</span>
             {:else}
               <span class="mp-kicker">SOURCE NOTE</span>
             {/if}
@@ -482,10 +489,10 @@
     {/if}
   </div>
 
-  {#if sources.length > 0}
+  {#if factualSources.length > 0}
     <div class="sources" role="list" aria-label="Notes this answer came from">
-      <div class="src-head">Notes this answer came from ({sources.length})</div>
-      {#each sources as src (src.index)}
+      <div class="src-head">Notes this answer came from ({factualSources.length})</div>
+      {#each factualSources as src (src.index)}
         <button
           type="button"
           class="src-row"
@@ -508,6 +515,29 @@
           </div>
           {#if src.snippet}
             <p class="src-snip">{src.snippet}</p>
+          {/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if outputRuleSources.length > 0}
+    <div class="sources" role="list" aria-label="Formatting rule applied" data-testid="verify-output-rules">
+      <div class="src-head">Formatting rule applied</div>
+      {#each outputRuleSources as ruleSrc (ruleSrc.index)}
+        <button
+          type="button"
+          class="src-row"
+          onclick={() => onOpenSource?.(ruleSrc.shard, ruleSrc.seq)}
+        >
+          <div class="src-top">
+            <span class="src-name">
+              {prettyMemoryName(ruleSrc.shard)} <span class="mut xs">#{ruleSrc.seq}</span>
+            </span>
+            <span class="src-state" class:ok={ruleSrc.settled}>{ruleSrc.settled ? 'Locked' : 'Draft'} →</span>
+          </div>
+          {#if ruleSrc.snippet}
+            <p class="src-snip">{ruleSrc.snippet}</p>
           {/if}
         </button>
       {/each}
@@ -796,6 +826,9 @@
     text-underline-offset: 4px;
     text-decoration-thickness: 1.5px;
     transition: background-color 140ms var(--ease), text-decoration-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .v-phrase.paraphrase {
+    text-decoration-style: dotted;
   }
   .v-phrase:hover,
   .v-phrase:focus-visible,

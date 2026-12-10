@@ -30,6 +30,7 @@
     developerMode?: boolean
     theme: ResolvedTheme
     onOpenMemory: (shard: string, seq?: number, opts?: { receipt?: string; cite?: number }) => void
+    onCreateOutputRule?: () => void
     onInspectReceipt: (token: string) => void
     onOpenAppsSheet: () => void
     onRefreshDock: () => Promise<void>
@@ -51,6 +52,7 @@
     developerMode = false,
     theme,
     onOpenMemory,
+    onCreateOutputRule,
     onInspectReceipt,
     onOpenAppsSheet,
     onRefreshDock,
@@ -320,6 +322,7 @@
           {mcpToolCount}
           {mcpAppResourceUri}
           {onOpenMemory}
+          {onCreateOutputRule}
           {onInspectReceipt}
           onOpenDocksTab={() => selectTab('docks')}
           {onAskMarket}

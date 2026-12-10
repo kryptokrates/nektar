@@ -153,6 +153,10 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
     text-decoration-thickness: 1.5px;
     transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), text-decoration-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .v-phrase.paraphrase {
+    text-decoration-style: dotted;
+    text-decoration-thickness: 1.5px;
+  }
   .v-phrase:hover,
   .v-phrase:focus-visible,
   .v-phrase.active {
@@ -269,6 +273,60 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
   }
   .btn-pri:disabled { opacity: 0.45; cursor: not-allowed; }
   .honesty { margin: 0; color: var(--mut2); font-size: 10.5px; line-height: 1.35; opacity: 0.72; }
+  .layer-note { margin: 0; color: var(--mut); font-size: 11px; line-height: 1.35; }
+  .layer-seg {
+    display: inline-flex;
+    align-items: center;
+    background: var(--surf);
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    padding: 1px;
+    gap: 1px;
+  }
+  .layer-seg button {
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--mut);
+    cursor: pointer;
+  }
+  .layer-seg button:hover { color: var(--ink); }
+  .layer-seg button.on {
+    background: var(--amber-soft);
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .fmt-pre {
+    margin: 0;
+    padding: 8px 10px;
+    background: var(--surf);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    overflow-x: auto;
+    line-height: 1.45;
+    color: var(--ink);
+  }
+  .fmt-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin: 2px 0;
+  }
+  .fmt-tbl th, .fmt-tbl td {
+    text-align: left;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  .fmt-tbl th {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mut);
+  }
   .loading { color: var(--mut); font-size: 13px; padding: 6px 2px; }
 </style>
 </head>
@@ -284,6 +342,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
   let currentData = null;
   let rememberOpen = false;
   let rememberBusy = false;
+  let viewLayer = 'readable';
 
   function postRpc(payload) { window.parent.postMessage(payload, '*'); }
   function sendRequest(method, params) {
@@ -316,16 +375,17 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
           /^\s+(?:of|for|in|on|to|at|by|the|a|an|is|was|and|or|if|when|as|from|into|per|under|with|after)\s+$/i.test(gap)
         ) {
           prev.end = sp.end;
+          if (sp.kind === 'paraphrase') prev.kind = 'paraphrase';
           continue;
         }
       }
-      merged.push({ start: sp.start, end: sp.end, sourceIndex: sp.sourceIndex });
+      merged.push({ start: sp.start, end: sp.end, sourceIndex: sp.sourceIndex, kind: sp.kind || 'verbatim' });
     }
     const out = [];
     let pos = 0;
     for (const sp of merged) {
       if (sp.start > pos) out.push({ verified: false, text: answer.slice(pos, sp.start) });
-      out.push({ verified: true, text: answer.slice(sp.start, sp.end), sourceIndex: sp.sourceIndex });
+      out.push({ verified: true, text: answer.slice(sp.start, sp.end), sourceIndex: sp.sourceIndex, kind: sp.kind || 'verbatim' });
       pos = sp.end;
     }
     if (pos < answer.length) out.push({ verified: false, text: answer.slice(pos) });
@@ -379,7 +439,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
     reportSize();
   }
 
-  function showPopover(btn, sourceIndex) {
+  function showPopover(btn, sourceIndex, kind) {
     if (!currentData || !sourceIndex) return;
     const sources = currentData.sources || [];
     const src = sources.find((s) => s.index === sourceIndex);
@@ -401,12 +461,12 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
     const kicker = document.createElement('span');
     kicker.className = 'mp-kicker' + (src.origin === 'bought' ? ' ok' : '');
     kicker.textContent = src.origin === 'bought'
-      ? 'BOUGHT · ' + ((src.purchase && src.purchase.sellerHandle) || 'MARKET')
-      : 'CORRELATED MEMORY';
+      ? 'BOUGHT · ' + ((src.purchase && src.purchase.sellerHandle) || 'STORE')
+      : (kind === 'paraphrase' ? 'PARAPHRASED FROM NOTE' : 'CORRELATED MEMORY');
     const st = document.createElement('span');
     st.className = 'mono xs ' + (src.settled ? 'ok' : 'amber');
     st.style.fontWeight = '600';
-    st.textContent = src.settled ? 'Sealed ✓' : 'Draft';
+    st.textContent = src.settled ? 'Locked ✓' : 'Draft';
     top.appendChild(kicker);
     top.appendChild(st);
     pop.appendChild(top);
@@ -434,7 +494,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
     const orig = document.createElement('span');
     orig.className = 'mp-origin';
     if (src.origin === 'bought' && src.purchase) {
-      orig.textContent = src.purchase.hubName + ' · ' + src.purchase.priceSats + 's';
+      orig.textContent = src.purchase.hubName + ' · ' + src.purchase.priceSats + ' sats';
     } else if (src.blockHeight) {
       orig.textContent = 'Block #' + Number(src.blockHeight).toLocaleString();
     } else {
@@ -480,6 +540,14 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
 
     const receiptToken = d.receiptToken || (d.receipt && d.receipt.token) || '';
     const answerText = d.answer || (d.receipt && d.receipt.answer) || d.linkedAnswer || '';
+    const pres = d.presentation || null;
+    const provenText = d.provenAnswer || '';
+    const hasTwoLayers = Boolean(pres && provenText && pres.text && pres.text !== provenText);
+    const activeText = hasTwoLayers && viewLayer === 'proven' ? provenText : (pres && pres.text) || answerText;
+    const activeSpans = hasTwoLayers && viewLayer === 'proven'
+      ? (d.provenVerifiedSpans || [])
+      : ((pres && pres.verifiedSpans) || d.verifiedSpans || []);
+    const activeFmt = hasTwoLayers && viewLayer === 'proven' ? 'exact' : ((pres && pres.format) || 'prose');
     const grounded = Boolean(d.grounded || (d.ok && receiptToken));
     const verdict = d.verdict || (grounded ? 'green' : 'ungrounded');
     const okColor = grounded ? (verdict === 'green' ? 'ok' : 'amber') : d.error ? 'bad' : 'amber';
@@ -487,43 +555,95 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
 
     const stage = document.createElement('div');
     stage.className = 'stage';
-    const p = document.createElement('p');
-    p.className = 'answer';
-    const segs = buildSegments(answerText, d.verifiedSpans || []);
-    for (const seg of segs) {
-      if (seg.verified) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'v-phrase';
-        btn.textContent = seg.text;
-        btn.addEventListener('mouseenter', () => showPopover(btn, seg.sourceIndex));
-        btn.addEventListener('focus', () => showPopover(btn, seg.sourceIndex));
-        btn.addEventListener('mouseleave', () => hidePopover());
-        btn.addEventListener('blur', () => hidePopover());
-        btn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const src = sources.find((s) => s.index === seg.sourceIndex);
-          if (src) {
-            sendRequest('tools/call', {
-              name: 'memory',
-              arguments: {
-                action: 'open',
-                shard: src.shard,
-                seq: src.seq,
-                receipt: receiptToken || '',
-                cite: src.index || seg.sourceIndex || 0
-              }
-            });
-          }
-        });
-        p.appendChild(btn);
-      } else {
-        const sp = document.createElement('span');
-        sp.textContent = seg.text;
-        p.appendChild(sp);
+
+    function renderTableStage(mdText) {
+      const lines = String(mdText || '').split('\n').map((l) => l.trim()).filter((l) => l.startsWith('|'));
+      if (lines.length < 2) return null;
+      const parseRow = (line) => line.replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
+      const headers = parseRow(lines[0]);
+      const tbl = document.createElement('table');
+      tbl.className = 'fmt-tbl';
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const h of headers) {
+        const th = document.createElement('th');
+        th.textContent = h;
+        hr.appendChild(th);
       }
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      for (let i = 2; i < lines.length; i++) {
+        const cols = parseRow(lines[i]);
+        const tr = document.createElement('tr');
+        for (const c of cols) {
+          const td = document.createElement('td');
+          td.textContent = c;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      tbl.appendChild(tbody);
+      return tbl;
     }
-    stage.appendChild(p);
+
+    if (activeFmt === 'json') {
+      const pre = document.createElement('pre');
+      pre.className = 'fmt-pre mono xs';
+      pre.textContent = activeText;
+      stage.appendChild(pre);
+    } else if (activeFmt === 'table') {
+      const tbl = renderTableStage(activeText);
+      if (tbl) {
+        stage.appendChild(tbl);
+      } else {
+        const pre = document.createElement('pre');
+        pre.className = 'fmt-pre mono xs';
+        pre.textContent = activeText;
+        stage.appendChild(pre);
+      }
+    } else {
+      const p = document.createElement('p');
+      p.className = 'answer';
+      if (activeFmt === 'bullets') {
+        p.style.whiteSpace = 'pre-line';
+      }
+      const segs = buildSegments(activeText, activeSpans);
+      for (const seg of segs) {
+        if (seg.verified) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'v-phrase' + (seg.kind === 'paraphrase' ? ' paraphrase' : '');
+          btn.textContent = seg.text;
+          btn.addEventListener('mouseenter', () => showPopover(btn, seg.sourceIndex, seg.kind));
+          btn.addEventListener('focus', () => showPopover(btn, seg.sourceIndex, seg.kind));
+          btn.addEventListener('mouseleave', () => hidePopover());
+          btn.addEventListener('blur', () => hidePopover());
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const src = sources.find((s) => s.index === seg.sourceIndex);
+            if (src) {
+              sendRequest('tools/call', {
+                name: 'memory',
+                arguments: {
+                  action: 'open',
+                  shard: src.shard,
+                  seq: src.seq,
+                  receipt: receiptToken || '',
+                  cite: src.index || seg.sourceIndex || 0
+                }
+              });
+            }
+          });
+          p.appendChild(btn);
+        } else {
+          const sp = document.createElement('span');
+          sp.textContent = seg.text;
+          p.appendChild(sp);
+        }
+      }
+      stage.appendChild(p);
+    }
     root.appendChild(stage);
 
     const foot = document.createElement('div');
@@ -579,6 +699,56 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
         });
       });
       acts.appendChild(copyBtn);
+
+      if (hasTwoLayers) {
+        addSep();
+        const segWrap = document.createElement('span');
+        segWrap.className = 'layer-seg';
+        segWrap.setAttribute('role', 'group');
+        segWrap.setAttribute('aria-label', 'Answer layer');
+        const readBtn = document.createElement('button');
+        readBtn.type = 'button';
+        readBtn.className = viewLayer === 'readable' ? 'on' : '';
+        readBtn.textContent = 'Readable';
+        readBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          viewLayer = 'readable';
+          render();
+        });
+        const provBtn = document.createElement('button');
+        provBtn.type = 'button';
+        provBtn.className = viewLayer === 'proven' ? 'on' : '';
+        provBtn.textContent = 'Proven facts';
+        provBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          viewLayer = 'proven';
+          render();
+        });
+        segWrap.appendChild(readBtn);
+        segWrap.appendChild(provBtn);
+        acts.appendChild(segWrap);
+      }
+
+      if (d.appliedOutputRule && d.appliedOutputRule.shard) {
+        addSep();
+        const ruleBtn = document.createElement('button');
+        ruleBtn.type = 'button';
+        ruleBtn.className = 'foot-act accent';
+        ruleBtn.textContent = 'Formatting rule: ' + prettyName(d.appliedOutputRule.shard) + ' #' + d.appliedOutputRule.seq;
+        ruleBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          sendRequest('tools/call', {
+            name: 'memory',
+            arguments: {
+              action: 'open',
+              shard: d.appliedOutputRule.shard,
+              seq: d.appliedOutputRule.seq,
+              receipt: receiptToken || ''
+            }
+          });
+        });
+        acts.appendChild(ruleBtn);
+      }
     } else {
       const status = document.createElement('span');
       status.className = 'status-pill ' + okColor;
@@ -658,6 +828,15 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
       foot.appendChild(form);
     }
 
+    if (grounded && pres && pres.honestyNote && (pres.kind === 'constrained_paraphrase' || (pres.format && pres.format !== 'exact'))) {
+      const ln = document.createElement('p');
+      ln.className = 'layer-note';
+      ln.textContent = viewLayer === 'proven'
+        ? 'Showing exact proven claims signed inside the receipt.'
+        : pres.honestyNote;
+      foot.appendChild(ln);
+    }
+
     if (d.truthNote) {
       const tn = document.createElement('p');
       tn.className = 'honesty';
@@ -713,6 +892,7 @@ const mcpAppGroundedAnswerHTML = `<!DOCTYPE html>
       currentData = payload;
       rememberOpen = false;
       rememberBusy = false;
+      viewLayer = 'readable';
       render();
     }
   });

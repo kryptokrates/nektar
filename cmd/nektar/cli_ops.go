@@ -98,7 +98,7 @@ func defaultToolTimeout(tool string) time.Duration {
 	switch tool {
 	case "buyCapsule", "want", "callBox", "runPipeline", "proveZK", "importCapsule", "ingest":
 		return 5 * time.Minute
-	case "sellCapsule", "sell", "anchor", "publishBox", "peers", "handle":
+	case "sellCapsule", "sell", "anchor", "publishBox", "peers", "handle", "groundedAnswer":
 		return 60 * time.Second
 	default:
 		return 20 * time.Second

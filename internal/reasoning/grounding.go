@@ -156,13 +156,105 @@ var quoteStopwords = map[string]bool{
 	"were": true, "will": true, "with": true,
 }
 
+// paraphraseGlueWords are conversational framing/reporting verbs and pronouns that carry no
+// independent factual, deontic, or quantifier assertion when paraphrasing a verified quote.
+// Modal/deontic verbs (must/should/may/can/requires/allows), quantifiers (all/some/always),
+// and negation words are NEVER included here so epistemic drift remains strictly blocked.
+var paraphraseGlueWords = map[string]bool{
+	"about": true, "according": true, "also": true, "apply": true, "applies": true,
+	"based": true, "confirm": true, "confirms": true, "consider": true, "considered": true,
+	"current": true, "currently": true, "describe": true, "describes": true, "detail": true,
+	"details": true, "explain": true, "explains": true, "fact": true, "facts": true,
+	"generally": true, "get": true, "given": true, "holding": true, "indicate": true,
+	"indicates": true, "known": true, "mean": true, "means": true, "memory": true,
+	"memories": true, "mention": true, "mentions": true, "note": true, "noted": true,
+	"notes": true, "our": true, "per": true, "qualify": true, "qualifies": true,
+	"record": true, "recorded": true, "records": true, "refer": true, "refers": true,
+	"regard": true, "regarded": true, "regarding": true, "rule": true, "rules": true,
+	"said": true, "saved": true, "say": true, "says": true, "show": true, "shows": true,
+	"state": true, "stated": true, "states": true, "stored": true, "their": true,
+	"there": true, "these": true, "they": true, "those": true, "under": true, "use": true,
+	"used": true, "uses": true, "using": true, "very": true, "widely": true, "yes": true,
+	"your": true,
+}
+
+func tokenHasDigit(tok string) bool {
+	for _, r := range tok {
+		if r >= '0' && r <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+// stemToken applies lightweight, deterministic morphological normalization for English/German
+// prose tokens while preserving short words, acronyms, and tokens containing digits verbatim.
+func stemToken(tok string) string {
+	if len(tok) < 4 || tokenHasDigit(tok) {
+		return tok
+	}
+	s := tok
+	switch {
+	case len(s) >= 8 && strings.HasSuffix(s, "ations"):
+		s = s[:len(s)-6]
+	case len(s) >= 7 && strings.HasSuffix(s, "ation"):
+		s = s[:len(s)-5]
+	case len(s) >= 7 && strings.HasSuffix(s, "ingly"):
+		s = s[:len(s)-5]
+	case len(s) >= 6 && strings.HasSuffix(s, "edly"):
+		s = s[:len(s)-4]
+	case len(s) >= 7 && strings.HasSuffix(s, "ment"):
+		s = s[:len(s)-4]
+	case len(s) >= 7 && strings.HasSuffix(s, "ness"):
+		s = s[:len(s)-4]
+	case len(s) >= 6 && strings.HasSuffix(s, "ing"):
+		s = s[:len(s)-3]
+		if len(s) >= 4 && s[len(s)-1] == s[len(s)-2] {
+			s = s[:len(s)-1]
+		}
+	case len(s) >= 5 && strings.HasSuffix(s, "ies"):
+		s = s[:len(s)-3] + "y"
+	case len(s) >= 5 && strings.HasSuffix(s, "ied"):
+		s = s[:len(s)-3] + "y"
+	case len(s) >= 5 && strings.HasSuffix(s, "ed"):
+		s = s[:len(s)-2]
+		if len(s) >= 4 && s[len(s)-1] == s[len(s)-2] {
+			s = s[:len(s)-1]
+		}
+	case len(s) >= 5 && strings.HasSuffix(s, "ly"):
+		s = s[:len(s)-2]
+	case len(s) >= 5 && strings.HasSuffix(s, "es"):
+		if strings.HasSuffix(s, "ses") || strings.HasSuffix(s, "xes") || strings.HasSuffix(s, "zes") ||
+			strings.HasSuffix(s, "ches") || strings.HasSuffix(s, "shes") {
+			s = s[:len(s)-2]
+		} else {
+			s = s[:len(s)-1]
+		}
+	case len(s) >= 4 && strings.HasSuffix(s, "s") &&
+		!strings.HasSuffix(s, "ss") && !strings.HasSuffix(s, "us") && !strings.HasSuffix(s, "is"):
+		s = s[:len(s)-1]
+	}
+	if len(s) >= 5 && strings.HasSuffix(s, "e") {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func extractLeadingDigits(tok string) string {
+	i := 0
+	for i < len(tok) && tok[i] >= '0' && tok[i] <= '9' {
+		i++
+	}
+	return tok[:i]
+}
+
 func contentTokens(s string) []string {
 	var out []string
 	var cur []rune
 	flush := func() {
 		if len(cur) > 0 {
 			tok := strings.ToLower(string(cur))
-			if len(tok) >= 2 && !quoteStopwords[tok] {
+			if (len(tok) >= 2 || isDigitsOnlyToken(tok)) && !quoteStopwords[tok] {
 				out = append(out, tok)
 			}
 			cur = cur[:0]
@@ -229,44 +321,172 @@ func isDigitsOnlyToken(tok string) bool {
 	return true
 }
 
-func quoteTokenSets(verifiedQuotes []string) ([]map[string]bool, map[string]bool) {
+func expandedUnitStem(tok string) string {
+	lead, ok := isUnitSuffixedNumber(tok)
+	if !ok {
+		return ""
+	}
+	switch tok[len(lead):] {
+	case "s":
+		return "second"
+	case "ms":
+		return "millisecond"
+	case "m":
+		return "minut"
+	case "h":
+		return "hour"
+	case "d":
+		return "day"
+	default:
+		return ""
+	}
+}
+
+func isUnitSuffixedNumber(tok string) (string, bool) {
+	lead := extractLeadingDigits(tok)
+	if lead == "" || len(lead) == len(tok) {
+		return "", false
+	}
+	suffix := tok[len(lead):]
+	switch suffix {
+	case "s", "ms", "m", "h", "d", "k", "x", "kb", "mb", "gb", "tb", "st", "nd", "rd", "th":
+		return lead, true
+	default:
+		return "", false
+	}
+}
+
+func quoteTokenSets(verifiedQuotes []string) ([]map[string]bool, map[string]bool, int) {
 	perQuote := make([]map[string]bool, 0, len(verifiedQuotes))
 	union := make(map[string]bool)
+	rawUnique := make(map[string]bool)
 	for _, q := range verifiedQuotes {
 		m := make(map[string]bool)
 		for _, tok := range contentTokens(q) {
+			rawUnique[tok] = true
 			m[tok] = true
 			union[tok] = true
+			if st := stemToken(tok); st != tok {
+				m[st] = true
+				union[st] = true
+			}
+			if lead, ok := isUnitSuffixedNumber(tok); ok {
+				m[lead] = true
+				union[lead] = true
+				if uStem := expandedUnitStem(tok); uStem != "" {
+					m[uStem] = true
+					union[uStem] = true
+				}
+			}
+			if isDigitsOnlyToken(tok) {
+				if trimmed := strings.TrimLeft(tok, "0"); trimmed != "" && trimmed != tok {
+					m[trimmed] = true
+					union[trimmed] = true
+				}
+			}
 		}
 		if len(m) > 0 {
 			perQuote = append(perQuote, m)
 		}
 	}
-	return perQuote, union
+	return perQuote, union, len(rawUnique)
+}
+
+func tokenMatchesSet(tok string, set map[string]bool) bool {
+	if set[tok] || set[stemToken(tok)] {
+		return true
+	}
+	if lead, ok := isUnitSuffixedNumber(tok); ok && set[lead] {
+		return true
+	}
+	return false
+}
+
+func buildQuoteNumbersByAnchor(verifiedQuotes []string) map[string]map[string]bool {
+	quoteNumByAnchor := make(map[string]map[string]bool)
+	for _, q := range verifiedQuotes {
+		qToks := contentTokens(q)
+		for i, qt := range qToks {
+			if !tokenHasDigit(qt) {
+				continue
+			}
+			recordAnchorNumberRange(quoteNumByAnchor, qToks, i, qt)
+		}
+	}
+	return quoteNumByAnchor
+}
+
+func recordAnchorNumberRange(quoteNumByAnchor map[string]map[string]bool, qToks []string, idx int, qt string) {
+	lead, hasUnit := isUnitSuffixedNumber(qt)
+	for j := max(0, idx-3); j <= min(len(qToks)-1, idx+3); j++ {
+		if j == idx || tokenHasDigit(qToks[j]) || paraphraseGlueWords[qToks[j]] {
+			continue
+		}
+		anc := stemToken(qToks[j])
+		if quoteNumByAnchor[anc] == nil {
+			quoteNumByAnchor[anc] = make(map[string]bool)
+		}
+		quoteNumByAnchor[anc][qt] = true
+		if hasUnit {
+			quoteNumByAnchor[anc][lead] = true
+		}
+	}
+}
+
+// noNumericLiteralContradictions rejects paraphrased claims that alter a figure, version,
+// date, or identifier bound to the same subject/unit in a verified quote (e.g. "$900 refund"
+// when the quote says "$500 refund", or "policy v3.0" vs "policy v2.3"), while allowing
+// unverified parenthetical commentary to be left un-underlined by provenance span matching.
+func noNumericLiteralContradictions(cToks []string, verifiedQuotes []string, union map[string]bool) bool {
+	quoteNumByAnchor := buildQuoteNumbersByAnchor(verifiedQuotes)
+	for i, tok := range cToks {
+		if !tokenHasDigit(tok) || tokenMatchesSet(tok, union) {
+			continue
+		}
+		for j := max(0, i-2); j <= min(len(cToks)-1, i+2); j++ {
+			if j == i || tokenHasDigit(cToks[j]) || paraphraseGlueWords[cToks[j]] {
+				continue
+			}
+			if len(quoteNumByAnchor[stemToken(cToks[j])]) > 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func numericNeighborsCoOccur(cToks []string, perQuote []map[string]bool, union map[string]bool) bool {
 	for i, tok := range cToks {
-		if !isDigitsOnlyToken(tok) || !union[tok] {
+		if !isDigitsOnlyToken(tok) || !tokenMatchesSet(tok, union) {
 			continue
 		}
 		var neighbors []string
-		if i > 0 {
-			neighbors = append(neighbors, cToks[i-1])
+		// Look up to 2 non-glue tokens on either side so conversational paraphrases
+		// ("refund of $500", "for a $500 refund") stay bound to the same source quote.
+		for step := 1; step <= 2 && i-step >= 0; step++ {
+			nb := cToks[i-step]
+			if !paraphraseGlueWords[nb] {
+				neighbors = append(neighbors, nb)
+				break
+			}
 		}
-		if i+1 < len(cToks) {
-			neighbors = append(neighbors, cToks[i+1])
+		for step := 1; step <= 2 && i+step < len(cToks); step++ {
+			nb := cToks[i+step]
+			if !paraphraseGlueWords[nb] {
+				neighbors = append(neighbors, nb)
+				break
+			}
 		}
 		if len(neighbors) == 0 {
 			continue
 		}
 		bound := false
 		for _, qm := range perQuote {
-			if !qm[tok] {
+			if !tokenMatchesSet(tok, qm) {
 				continue
 			}
 			for _, nb := range neighbors {
-				if qm[nb] {
+				if tokenMatchesSet(nb, qm) {
 					bound = true
 					break
 				}
@@ -283,30 +503,53 @@ func numericNeighborsCoOccur(cToks []string, perQuote []map[string]bool, union m
 }
 
 func multiQuoteCoherenceOK(cToks []string, perQuote []map[string]bool) bool {
-	// Every cited quote must contribute at least 1 content token to Claim.Text.
-	for _, qm := range perQuote {
-		contributed := false
+	// Every cited quote must contribute at least 1 content token (or stem) to Claim.Text.
+	// When splicing multiple quotes into a single claim, each quote must contribute >=2
+	// distinct substantive tokens OR share a bridge token with another cited quote so a
+	// lone entity from an unrelated fragment (e.g. "Messi" + "Bob paid $500") cannot be
+	// spliced across disjoint subjects.
+	for idx, qm := range perQuote {
+		matched := make(map[string]bool)
 		for _, tok := range cToks {
-			if qm[tok] {
-				contributed = true
-				break
+			if tokenMatchesSet(tok, qm) {
+				matched[stemToken(tok)] = true
 			}
 		}
-		if !contributed {
+		if len(matched) == 0 {
 			return false
+		}
+		if len(perQuote) > 1 && len(matched) < 2 {
+			bridged := false
+			for otherIdx, oqm := range perQuote {
+				if otherIdx == idx {
+					continue
+				}
+				for st := range matched {
+					if oqm[st] {
+						bridged = true
+						break
+					}
+				}
+				if bridged {
+					break
+				}
+			}
+			if !bridged {
+				return false
+			}
 		}
 	}
 	if len(perQuote) <= 1 || len(cToks) < 2 {
 		return true
 	}
-	// At least one adjacent content-token bigram of Claim.Text must co-occur inside a single quote.
+	// At least one adjacent content-token pair of Claim.Text must co-occur inside a single quote.
 	for i := range len(cToks) - 1 {
 		a, b := cToks[i], cToks[i+1]
-		if a == b {
+		if stemToken(a) == stemToken(b) {
 			continue
 		}
 		for _, qm := range perQuote {
-			if qm[a] && qm[b] {
+			if tokenMatchesSet(a, qm) && tokenMatchesSet(b, qm) {
 				return true
 			}
 		}
@@ -314,13 +557,17 @@ func multiQuoteCoherenceOK(cToks []string, perQuote []map[string]bool) bool {
 	return false
 }
 
-// claimSupportedByQuotes checks that Claim.Text shares coherent lexical & numeric-context support
-// with the verified verbatim quotes (rejecting polarity inversions and cross-quote amount/entity splicing).
+// claimSupportedByQuotes checks that Claim.Text (including faithful natural paraphrases) shares
+// coherent lexical, morphological, and strict numeric/literal support with the verified verbatim
+// quotes while rejecting polarity inversions, fabricated figures/IDs, and cross-quote splicing.
 func claimSupportedByQuotes(claimText string, verifiedQuotes []string) bool {
 	if hasNegationPolarity(claimText) != hasNegationPolarity(strings.Join(verifiedQuotes, " ")) {
 		return false
 	}
-	perQuote, qSet := quoteTokenSets(verifiedQuotes)
+	if !checkEpistemicDrift(claimText, verifiedQuotes) {
+		return false
+	}
+	perQuote, qSet, quoteUniqueCount := quoteTokenSets(verifiedQuotes)
 	if len(qSet) == 0 || len(perQuote) != len(verifiedQuotes) {
 		return false
 	}
@@ -328,21 +575,51 @@ func claimSupportedByQuotes(claimText string, verifiedQuotes []string) bool {
 	if len(cToks) == 0 {
 		return false
 	}
+	if !noNumericLiteralContradictions(cToks, verifiedQuotes, qSet) {
+		return false
+	}
 	if !multiQuoteCoherenceOK(cToks, perQuote) || !numericNeighborsCoOccur(cToks, perQuote, qSet) {
 		return false
 	}
-	seen := make(map[string]bool, len(cToks))
-	matched := 0
+	coreStems := make(map[string]bool, len(cToks))
+	matchedCore := 0
 	for _, tok := range cToks {
-		if seen[tok] {
+		if paraphraseGlueWords[tok] && !tokenHasDigit(tok) {
 			continue
 		}
-		seen[tok] = true
-		if qSet[tok] {
-			matched++
+		st := stemToken(tok)
+		if coreStems[st] {
+			continue
+		}
+		coreStems[st] = true
+		if tokenMatchesSet(tok, qSet) {
+			matchedCore++
 		}
 	}
-	return matched*2 >= len(seen)
+	if len(coreStems) == 0 {
+		// Fallback if claim consisted exclusively of framing tokens.
+		for _, tok := range cToks {
+			st := stemToken(tok)
+			if coreStems[st] {
+				continue
+			}
+			coreStems[st] = true
+			if tokenMatchesSet(tok, qSet) {
+				matchedCore++
+			}
+		}
+	}
+	if len(coreStems) == 0 {
+		return false
+	}
+	minMatches := 2
+	if len(coreStems) == 1 || quoteUniqueCount <= 2 {
+		minMatches = 1
+	}
+	if matchedCore < minMatches {
+		return false
+	}
+	return matchedCore*100 >= len(coreStems)*35
 }
 
 // Ground verifies every claim against verified cited fragments via:

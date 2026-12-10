@@ -508,10 +508,12 @@ func (a *App) handleAuthBRC100(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "BRC-100 endpoint must be loopback (127.0.0.1 / localhost)"})
 		return
 	}
-	provider := "BSV Desktop"
-	if strings.EqualFold(strings.TrimSpace(in.Provider), "Metanet Desktop") {
-		provider = "Metanet Desktop"
+	rawProvider := strings.TrimSpace(in.Provider)
+	if rawProvider != "" && !strings.EqualFold(rawProvider, "BSV Desktop") {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "only BSV Desktop is supported"})
+		return
 	}
+	provider := "BSV Desktop"
 
 	authKind, desktopAvail, errStatus, errResp := a.resolveLoopbackBRC100Auth(r.Context(), provider, endpoint, in.Auto)
 	if errStatus != 0 {

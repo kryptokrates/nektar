@@ -38,13 +38,15 @@ type EmbedConfig struct {
 	UpdatedAt          int64  `json:"updatedAt,omitempty"`
 }
 
-// DetectedEngine summarizes one reachable loopback neural embedding server.
+// DetectedEngine summarizes one reachable loopback neural embedding/chat server.
 type DetectedEngine struct {
 	Provider      string   `json:"provider"`                // ollama | lmstudio | llamacpp
 	BaseURL       string   `json:"baseUrl"`
 	Models        []string `json:"models,omitempty"`        // installed embedding-capable models
+	ChatModels    []string `json:"chatModels,omitempty"`    // installed chat/instruct models (excludes embed-only)
 	AllModelCount int      `json:"allModelCount,omitempty"` // total models served
 	BestModel     string   `json:"bestModel,omitempty"`     // highest-ranked embedding model ready to use
+	BestChatModel string   `json:"bestChatModel,omitempty"` // highest-ranked local chat model ready to use
 }
 
 // ProviderPreset describes default base URL & recommended model for a named provider.
@@ -246,14 +248,19 @@ func probeOllamaEngine(ctx context.Context, client *http.Client, baseURL string)
 		}
 	}
 	embedModels := rankEmbeddingModels(allNames)
+	chatModels := rankChatModels(allNames)
 	eng := &DetectedEngine{
 		Provider:      "ollama",
 		BaseURL:       strings.TrimRight(baseURL, "/"),
 		Models:        embedModels,
+		ChatModels:    chatModels,
 		AllModelCount: len(allNames),
 	}
 	if len(embedModels) > 0 {
 		eng.BestModel = embedModels[0]
+	}
+	if len(chatModels) > 0 {
+		eng.BestChatModel = chatModels[0]
 	}
 	return eng
 }
@@ -292,16 +299,78 @@ func probeOpenAICompatLocalEngine(ctx context.Context, client *http.Client, prov
 		}
 	}
 	embedModels := rankEmbeddingModels(allNames)
+	chatModels := rankChatModels(allNames)
 	eng := &DetectedEngine{
 		Provider:      provider,
 		BaseURL:       strings.TrimRight(baseURL, "/"),
 		Models:        embedModels,
+		ChatModels:    chatModels,
 		AllModelCount: len(allNames),
 	}
 	if len(embedModels) > 0 {
 		eng.BestModel = embedModels[0]
 	}
+	if len(chatModels) > 0 {
+		eng.BestChatModel = chatModels[0]
+	}
 	return eng
+}
+
+// rankChatModels filters out embedding/reranker-only models and ranks fast local chat models
+// suitable for concise grounded paraphrasing.
+func rankChatModels(names []string) []string {
+	type scored struct {
+		name  string
+		score int
+	}
+	var cands []scored
+	for _, n := range names {
+		sc := chatModelScore(n)
+		if sc > 0 {
+			cands = append(cands, scored{name: n, score: sc})
+		}
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].score != cands[j].score {
+			return cands[i].score > cands[j].score
+		}
+		return cands[i].name < cands[j].name
+	})
+	out := make([]string, len(cands))
+	for i, c := range cands {
+		out[i] = c.name
+	}
+	return out
+}
+
+func chatModelScore(name string) int {
+	low := strings.ToLower(strings.TrimSpace(name))
+	if low == "" || embeddingModelScore(low) > 0 ||
+		strings.Contains(low, "rerank") || strings.Contains(low, "whisper") || strings.Contains(low, "tts") {
+		return 0
+	}
+	base := 50
+	switch {
+	case strings.Contains(low, "qwen3") || strings.Contains(low, "qwen2.5"):
+		base = 100
+	case strings.Contains(low, "gemma3") || strings.Contains(low, "gemma2"):
+		base = 95
+	case strings.Contains(low, "llama3"):
+		base = 90
+	case strings.Contains(low, "phi4") || strings.Contains(low, "phi3"):
+		base = 85
+	case strings.Contains(low, "mistral") || strings.Contains(low, "ministral"):
+		base = 82
+	case strings.Contains(low, "deepseek"):
+		base = 78
+	}
+	// Prefer fast compact local chat models (1b-4b) over heavier multimodal/default tags when
+	// co-resident with an embedding model like bge-m3 on consumer GPUs.
+	if strings.Contains(low, ":1b") || strings.Contains(low, ":1.5b") || strings.Contains(low, ":1.7b") ||
+		strings.Contains(low, ":2b") || strings.Contains(low, ":3b") {
+		base += 5
+	}
+	return base
 }
 
 // rankEmbeddingModels filters and orders model names by multilingual semantic quality.

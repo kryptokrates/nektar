@@ -1025,6 +1025,18 @@
     onToast(`Test AI scoped to ${prettyMemoryName(shard)}`)
   }
 
+  function openCreateOutputRule() {
+    onSelectLens('memories')
+    if (notebooks.some((n) => n.id === 'output-rules')) {
+      newNotebookMode = false
+      rememberShard = 'output-rules'
+    } else {
+      newNotebookMode = true
+      newNotebookName = 'output-rules'
+    }
+    requestAnimationFrame(() => rememberInputEl?.focus())
+  }
+
   function isSelected(n: ThreadNode): boolean {
     if (!selected || !n || selected.kind !== n.kind) return false
     if (selected.kind === 'fact' && n.kind === 'fact') return selected.shard === n.shard && selected.seq === n.seq
@@ -1074,6 +1086,7 @@
     {developerMode}
     {theme}
     onOpenMemory={(sh, seq, opts) => void openMemoryInWorkspace(sh, seq, opts)}
+    onCreateOutputRule={openCreateOutputRule}
     onInspectReceipt={inspectReceiptInVerify}
     {onOpenAppsSheet}
     {onRefreshDock}
@@ -1362,7 +1375,9 @@
             type="text"
             class="omni-in"
             bind:value={rememberText}
-            placeholder="Write a note or rule for your AI…"
+            placeholder={(!newNotebookMode && rememberShard === 'output-rules') || (newNotebookMode && sanitizeNotebookSlug(newNotebookName) === 'output-rules')
+              ? 'Example: Use bullets and never use JSON  (or: format: table)'
+              : 'Write a note or rule for your AI…'}
             disabled={rememberBusy}
           />
           {#if rememberText.trim()}

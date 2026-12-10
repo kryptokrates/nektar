@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -73,39 +72,47 @@ type PlaygroundMCPAppMeta struct {
 // PlaygroundResult is the canonical structured response returned by `/v1/playground/ask`
 // and question-mode MCP `groundedAnswer`.
 type PlaygroundResult struct {
-	OK                bool                         `json:"ok"`
-	Mode              string                       `json:"mode"`
-	ModelLabel        string                       `json:"modelLabel"`
-	McpApp            PlaygroundMCPAppMeta         `json:"mcpApp"`
-	Question          string                       `json:"question"`
-	Scope             string                       `json:"scope"`
-	Grounded          bool                         `json:"grounded"`
-	Verdict           string                       `json:"verdict"`
-	Answer            string                       `json:"answer"`
-	LinkedAnswer      string                       `json:"linkedAnswer,omitempty"`
-	RefLinkedAnswer   string                       `json:"refLinkedAnswer,omitempty"`
-	Footer            string                       `json:"footer,omitempty"`
-	ReceiptToken      string                       `json:"receiptToken,omitempty"`
-	VerifyURL         string                       `json:"verifyUrl,omitempty"`
-	VerifiedSpans     []memory.VerifiedSpan        `json:"verifiedSpans,omitempty"`
-	Sources           []PlaygroundCitedSource      `json:"sources,omitempty"`
-	CitationsChecked  int                          `json:"citationsChecked,omitempty"`
-	CitationsMined    int                          `json:"citationsMined,omitempty"`
-	TruthNote         string                       `json:"truthNote"`
-	DerivedVertex     *memory.RememberResult       `json:"derivedVertex,omitempty"`
-	CallerClearance   *int                         `json:"callerClearance,omitempty"`
-	AllowUnanchored   *bool                        `json:"allowUnanchored,omitempty"`
-	HiddenByClearance int                          `json:"hiddenByClearance,omitempty"`
-	BlockedUnanchored int                          `json:"blockedUnanchored,omitempty"`
-	ProofMode         string                       `json:"proofMode,omitempty"`
-	PinnedSnapshot    *bool                        `json:"pinnedSnapshot,omitempty"`
-	RecalledFragments []PlaygroundRecalledFragment `json:"recalledFragments"`
-	ToolTrace         []PlaygroundToolTrace        `json:"toolTrace"`
+	OK                  bool                         `json:"ok"`
+	Mode                string                       `json:"mode"`
+	ModelLabel          string                       `json:"modelLabel"`
+	McpApp              PlaygroundMCPAppMeta         `json:"mcpApp"`
+	Question            string                       `json:"question"`
+	Scope               string                       `json:"scope"`
+	Grounded            bool                         `json:"grounded"`
+	Verdict             string                       `json:"verdict"`
+	Answer              string                       `json:"answer"`
+	ProvenAnswer        string                       `json:"provenAnswer,omitempty"`
+	ProvenVerifiedSpans []memory.VerifiedSpan        `json:"provenVerifiedSpans,omitempty"`
+	Presentation        *PlaygroundPresentation      `json:"presentation,omitempty"`
+	AppliedOutputRule   *PlaygroundCitedSource       `json:"appliedOutputRule,omitempty"`
+	LinkedAnswer        string                       `json:"linkedAnswer,omitempty"`
+	RefLinkedAnswer     string                       `json:"refLinkedAnswer,omitempty"`
+	Footer              string                       `json:"footer,omitempty"`
+	ReceiptToken        string                       `json:"receiptToken,omitempty"`
+	VerifyURL           string                       `json:"verifyUrl,omitempty"`
+	VerifiedSpans       []memory.VerifiedSpan        `json:"verifiedSpans,omitempty"`
+	Sources             []PlaygroundCitedSource      `json:"sources,omitempty"`
+	CitationsChecked    int                          `json:"citationsChecked,omitempty"`
+	CitationsMined      int                          `json:"citationsMined,omitempty"`
+	TruthNote           string                       `json:"truthNote"`
+	DerivedVertex       *memory.RememberResult       `json:"derivedVertex,omitempty"`
+	CallerClearance     *int                         `json:"callerClearance,omitempty"`
+	AllowUnanchored     *bool                        `json:"allowUnanchored,omitempty"`
+	HiddenByClearance   int                          `json:"hiddenByClearance,omitempty"`
+	BlockedUnanchored   int                          `json:"blockedUnanchored,omitempty"`
+	ProofMode           string                       `json:"proofMode,omitempty"`
+	PinnedSnapshot      *bool                        `json:"pinnedSnapshot,omitempty"`
+	RecalledFragments   []PlaygroundRecalledFragment `json:"recalledFragments"`
+	ToolTrace           []PlaygroundToolTrace        `json:"toolTrace"`
 }
 
 type playgroundGateOpts struct {
 	callerClearance *int
 	allowUnanchored *bool
+	style           string // "natural" (default) | "exact"
+	format          string // "auto" (default) | "exact" | "bullets" | "table" | "json"
+	openAIUpstream  string
+	httpClient      *http.Client
 }
 
 type playgroundGateResult struct {
@@ -187,7 +194,36 @@ func fragmentOriginAndPurchase(shard, originTier string, boughtMap map[string]*P
 	return "authored", nil
 }
 
-func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, notebook string) ([]memory.RecalledFragment, map[string]*PurchaseProvenance, int64, error) {
+type playgroundScoredHit struct {
+	item     memory.RecalledFragment
+	lexScore int
+	origIdx  int
+}
+
+func isSemanticMatchMode(mode string) bool {
+	mm := strings.ToLower(mode)
+	return strings.Contains(mm, "semantic") || strings.Contains(mm, "vector") || strings.Contains(mm, "hybrid")
+}
+
+func filterRankedPlaygroundLexHits(lexHits []playgroundScoredHit) []memory.RecalledFragment {
+	sort.SliceStable(lexHits, func(i, j int) bool {
+		if lexHits[i].lexScore != lexHits[j].lexScore {
+			return lexHits[i].lexScore > lexHits[j].lexScore
+		}
+		return lexHits[i].origIdx < lexHits[j].origIdx
+	})
+	minKeep := max(1, (lexHits[0].lexScore+1)/2)
+	filtered := make([]memory.RecalledFragment, 0, len(lexHits))
+	for _, h := range lexHits {
+		if len(filtered) > 0 && h.lexScore < minKeep {
+			continue
+		}
+		filtered = append(filtered, h.item)
+	}
+	return filtered
+}
+
+func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, notebook string, allowSemanticOnly bool) ([]memory.RecalledFragment, map[string]*PurchaseProvenance, int64, error) {
 	t0 := time.Now()
 	cc := CallerContextFor(ctx, policy.Principal{})
 	in := memory.RecallInput{
@@ -206,25 +242,39 @@ func (tb *Toolbox) recallForPlayground(ctx context.Context, question, scope, not
 		return nil, nil, max(int64(1), time.Since(t0).Milliseconds()), err
 	}
 	boughtMap := buildBoughtProvenanceMap(tb.mem.DB())
-	queryTerms := extractPlaygroundQueryTerms(question)
-	filtered := make([]memory.RecalledFragment, 0, len(rawItems))
-	for _, item := range rawItems {
+	queryTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
+
+	var lexHits []playgroundScoredHit
+	var semanticHits []memory.RecalledFragment
+
+	explicitNotebook := strings.TrimSpace(notebook)
+	for i, item := range rawItems {
 		if isInternalSkillShard(item.Shard, item.Text) || strings.TrimSpace(item.Text) == "" {
 			continue
 		}
-		if len(queryTerms) > 0 && !playgroundFragmentMatchesTerms(queryTerms, item) {
+		if memory.IsOutputRuleShard(item.Shard) && !strings.EqualFold(explicitNotebook, strings.TrimSpace(item.Shard)) {
 			continue
 		}
 		origin, _ := fragmentOriginAndPurchase(item.Shard, item.OriginTier, boughtMap)
-		if scope == "bought" && origin != "bought" {
+		if (scope == "bought" && origin != "bought") || (scope == "mine" && origin == "bought") {
 			continue
 		}
-		if scope == "mine" && origin == "bought" {
+		if lexSc := scorePlaygroundFragmentLexical(queryTerms, shortTerms, item); lexSc > 0 {
+			lexHits = append(lexHits, playgroundScoredHit{item: item, lexScore: lexSc, origIdx: i})
 			continue
 		}
-		filtered = append(filtered, item)
+		if allowSemanticOnly && len(queryTerms) >= 2 && isSemanticMatchMode(item.MatchMode) {
+			semanticHits = append(semanticHits, item)
+		}
 	}
-	return filtered, boughtMap, max(int64(1), time.Since(t0).Milliseconds()), nil
+
+	if len(lexHits) > 0 {
+		return filterRankedPlaygroundLexHits(lexHits), boughtMap, max(int64(1), time.Since(t0).Milliseconds()), nil
+	}
+	if allowSemanticOnly && len(semanticHits) > 0 {
+		return semanticHits[:min(len(semanticHits), 3)], boughtMap, max(int64(1), time.Since(t0).Milliseconds()), nil
+	}
+	return nil, boughtMap, max(int64(1), time.Since(t0).Milliseconds()), nil
 }
 
 var playgroundStopwords = map[string]bool{
@@ -245,9 +295,16 @@ var playgroundStopwords = map[string]bool{
 	"you": true, "your": true,
 }
 
-func extractPlaygroundQueryTerms(question string) []string {
-	var out []string
+var playgroundShortStopwords = map[string]bool{
+	"a": true, "am": true, "an": true, "as": true, "at": true, "be": true, "by": true,
+	"do": true, "go": true, "he": true, "i": true, "if": true, "in": true, "is": true,
+	"it": true, "me": true, "my": true, "no": true, "of": true, "ok": true, "on": true,
+	"or": true, "so": true, "to": true, "up": true, "us": true, "we": true,
+}
+
+func extractPlaygroundQueryTermsAndShort(question string) (terms []string, shortTerms []string) {
 	seen := make(map[string]bool)
+	seenShort := make(map[string]bool)
 	var cur strings.Builder
 	flush := func() {
 		if cur.Len() == 0 {
@@ -255,11 +312,18 @@ func extractPlaygroundQueryTerms(question string) []string {
 		}
 		tok := cur.String()
 		cur.Reset()
-		if len(tok) < 3 || playgroundStopwords[tok] || seen[tok] {
+		if len(tok) >= 3 || isAllDigits(tok) {
+			if playgroundStopwords[tok] || seen[tok] {
+				return
+			}
+			seen[tok] = true
+			terms = append(terms, tok)
 			return
 		}
-		seen[tok] = true
-		out = append(out, tok)
+		if !playgroundShortStopwords[tok] && !seenShort[tok] {
+			seenShort[tok] = true
+			shortTerms = append(shortTerms, tok)
+		}
 	}
 	for _, r := range strings.ToLower(question) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
@@ -269,95 +333,122 @@ func extractPlaygroundQueryTerms(question string) []string {
 		}
 	}
 	flush()
-	return out
+	return terms, shortTerms
 }
 
-func playgroundFragmentMatchesTerms(terms []string, item memory.RecalledFragment) bool {
+func scorePlaygroundFragmentLexical(terms, shortTerms []string, item memory.RecalledFragment) int {
 	haystack := strings.ToLower(item.Shard + " " + item.Path + " " + item.Text)
+	score := 0
 	for _, tok := range terms {
-		if strings.Contains(haystack, tok) {
-			return true
+		if containsWordOrStem(haystack, tok) {
+			if isAllDigits(tok) {
+				score += 3
+			} else {
+				score += 2
+			}
 		}
 	}
-	return false
+	if len(terms) == 0 {
+		for _, tok := range shortTerms {
+			if containsWholeWord(haystack, tok) {
+				score += 2
+			}
+		}
+	}
+	return score
 }
 
-func appendOverrideFragmentCitations(h memory.RecalledFragment, overrideAnswer string, cites *[]reasoning.FragmentRef, quotes *[]reasoning.QuoteCite) {
-	matchedAnyClaim := false
-	for _, cl := range h.Claims {
-		if !cl.Active || strings.TrimSpace(cl.Text) == "" {
-			continue
-		}
-		q := firstClauseQuote(cl.Text, overrideAnswer)
-		if q != "" && strings.Contains(strings.ToLower(overrideAnswer), strings.ToLower(q)) {
+type playgroundCandClaim struct {
+	claim   reasoning.Claim
+	score   int
+	origIdx int
+}
+
+func appendFragmentCandidateClaims(cands []playgroundCandClaim, h memory.RecalledFragment, matchTerms []string, seenText map[string]bool) []playgroundCandClaim {
+	if len(h.Claims) > 0 {
+		for _, cl := range h.Claims {
+			ct := strings.TrimSpace(cl.Text)
+			if !cl.Active || ct == "" {
+				continue
+			}
+			normKey := strings.ToLower(ct)
+			if seenText[normKey] {
+				continue
+			}
+			seenText[normKey] = true
 			sel := reasoning.ClaimAt(cl.Index)
-			*cites = append(*cites, reasoning.FragmentRef{Shard: h.Shard, Seq: h.Seq, Claim: sel, ClaimHash: cl.ClaimHash})
-			*quotes = append(*quotes, reasoning.QuoteCite{Shard: h.Shard, Seq: h.Seq, Claim: sel, Quote: q})
-			matchedAnyClaim = true
-		}
-	}
-	if matchedAnyClaim {
-		return
-	}
-	*cites = append(*cites, reasoning.FragmentRef{Shard: h.Shard, Seq: h.Seq})
-	if q := firstClauseQuote(h.Text, overrideAnswer); q != "" {
-		*quotes = append(*quotes, reasoning.QuoteCite{Shard: h.Shard, Seq: h.Seq, Quote: q})
-	}
-}
-
-func buildPlaygroundClaimsFromFragments(top []memory.RecalledFragment, overrideAnswer string) []reasoning.Claim {
-	if strings.TrimSpace(overrideAnswer) != "" {
-		cites := make([]reasoning.FragmentRef, 0, len(top))
-		quotes := make([]reasoning.QuoteCite, 0, len(top))
-		for _, h := range top {
-			appendOverrideFragmentCitations(h, overrideAnswer, &cites, &quotes)
-		}
-		return []reasoning.Claim{{
-			Text:   strings.TrimSpace(overrideAnswer),
-			Cites:  cites,
-			Quotes: quotes,
-		}}
-	}
-	const maxPlaygroundAtomicClaims = 16
-	claims := make([]reasoning.Claim, 0, len(top)*2)
-	for _, h := range top {
-		if len(h.Claims) > 0 {
-			for _, cl := range h.Claims {
-				if !cl.Active {
-					continue
-				}
-				ct := strings.TrimSpace(cl.Text)
-				if ct == "" {
-					continue
-				}
-				sel := reasoning.ClaimAt(cl.Index)
-				claims = append(claims, reasoning.Claim{
+			cands = append(cands, playgroundCandClaim{
+				claim: reasoning.Claim{
 					Text:    ct,
 					Literal: cl.Literal,
 					Cites:   []reasoning.FragmentRef{{Shard: h.Shard, Seq: h.Seq, Claim: sel, ClaimHash: cl.ClaimHash}},
-					Quotes:  []reasoning.QuoteCite{{Shard: h.Shard, Seq: h.Seq, Claim: sel, Quote: shortStr(ct, 160)}},
-				})
-				if len(claims) >= maxPlaygroundAtomicClaims {
-					return claims
-				}
-			}
-			continue
+					Quotes:  []reasoning.QuoteCite{{Shard: h.Shard, Seq: h.Seq, Claim: sel, Quote: shortStr(ct, 220)}},
+				},
+				score:   overlapScoreTerms(matchTerms, ct),
+				origIdx: len(cands),
+			})
 		}
-		txt := strings.TrimSpace(h.Text)
-		if txt == "" {
-			continue
-		}
-		quote := shortStr(txt, 160)
-		claims = append(claims, reasoning.Claim{
+		return cands
+	}
+	txt := strings.TrimSpace(h.Text)
+	if txt == "" {
+		return cands
+	}
+	normKey := strings.ToLower(txt)
+	if seenText[normKey] {
+		return cands
+	}
+	seenText[normKey] = true
+	return append(cands, playgroundCandClaim{
+		claim: reasoning.Claim{
 			Text:   txt,
 			Cites:  []reasoning.FragmentRef{{Shard: h.Shard, Seq: h.Seq}},
-			Quotes: []reasoning.QuoteCite{{Shard: h.Shard, Seq: h.Seq, Quote: quote}},
-		})
-		if len(claims) >= maxPlaygroundAtomicClaims {
-			return claims
+			Quotes: []reasoning.QuoteCite{{Shard: h.Shard, Seq: h.Seq, Quote: shortStr(txt, 220)}},
+		},
+		score:   overlapScoreTerms(matchTerms, txt),
+		origIdx: len(cands),
+	})
+}
+
+func buildPlaygroundClaimsFromFragments(question string, top []memory.RecalledFragment, overrideAnswer string) []reasoning.Claim {
+	if strings.TrimSpace(overrideAnswer) != "" {
+		return buildPerSentenceClaimsFromDraft(overrideAnswer, top)
+	}
+	const maxFocusedClaims = 3
+	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
+	matchTerms := qTerms
+	if len(matchTerms) == 0 {
+		matchTerms = shortTerms
+	}
+	var cands []playgroundCandClaim
+	seenText := make(map[string]bool)
+	for _, h := range top {
+		cands = appendFragmentCandidateClaims(cands, h, matchTerms, seenText)
+	}
+	if len(cands) == 0 {
+		return nil
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].score != cands[j].score {
+			return cands[i].score > cands[j].score
+		}
+		return cands[i].origIdx < cands[j].origIdx
+	})
+	bestScore := cands[0].score
+	out := make([]reasoning.Claim, 0, min(len(cands), maxFocusedClaims))
+	for _, c := range cands {
+		if bestScore > 0 && c.score == 0 {
+			break
+		}
+		if bestScore > 0 && len(out) > 0 && c.score*2 < bestScore {
+			continue
+		}
+		out = append(out, c.claim)
+		if len(out) >= maxFocusedClaims {
+			break
 		}
 	}
-	return claims
+	return out
 }
 
 func firstClauseQuote(srcText, draftAnswer string) string {
@@ -464,21 +555,36 @@ func (tb *Toolbox) RunPlaygroundLocal(ctx context.Context, question, scope, note
 	return tb.RunPlaygroundLocalWithGates(ctx, question, scope, notebook, playgroundGateOpts{})
 }
 
-// RunPlaygroundLocalWithGates runs local Playground recall + grounding with optional clearance and SPV gates.
+// RunPlaygroundLocalWithGates runs local Playground recall + Two-Layer grounding with optional
+// clearance, SPV, output-rules (§14), deterministic formatters, and Epistemic-Drift-gated AI phrasing.
+// Layer 1 (Receipt.Answer) always signs exact proven claims (GREEN verdict), while Layer 2
+// (PlaygroundResult.Presentation) carries either a deterministic zero-drift projection or an
+// AI-rephrased presentation verified claim-by-claim with keyed partial fallback.
 func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, scope, notebook string, gates playgroundGateOpts) (*PlaygroundResult, error) {
 	q := strings.TrimSpace(question)
 	if q == "" {
 		return nil, errors.New("question is required")
 	}
 	cleanScope := normalizePlaygroundScope(scope)
-	rawHits, boughtMap, recallMs, err := tb.recallForPlayground(ctx, q, cleanScope, notebook)
+	activeRule := tb.resolveActiveOutputRule(ctx, gates)
+	effStyle, effFormat, lockedByRule, ruleApplied := resolveEffectiveOutputMode(gates.style, gates.format, activeRule)
+	var appliedRule *parsedOutputRule
+	if ruleApplied {
+		appliedRule = activeRule
+	}
+
+	var chatBackend *playgroundChatBackend
+	if effStyle == "natural" && effFormat == "prose" {
+		chatBackend = resolvePlaygroundChatBackend(ctx, gates.openAIUpstream)
+	}
+	rawHits, boughtMap, recallMs, err := tb.recallForPlayground(ctx, q, cleanScope, notebook, chatBackend != nil)
 	if err != nil {
 		return nil, err
 	}
 	hits, gateRes := applyPlaygroundGates(rawHits, gates)
 	if len(hits) == 0 {
 		trace := []PlaygroundToolTrace{
-			{Tool: "recall", Ms: recallMs, Detail: fmt.Sprintf("0 fragments passed gates (scope: %s)", cleanScope)},
+			{Tool: "recall", Ms: recallMs, Detail: fmt.Sprintf("0 matching notes passed gates (scope: %s)", cleanScope)},
 		}
 		trace = append(trace, gateRes.traceSteps...)
 		return &PlaygroundResult{
@@ -490,7 +596,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 			Scope:             cleanScope,
 			Grounded:          false,
 			Verdict:           "ungrounded",
-			Answer:            fmt.Sprintf("No readable memory matched %q under current clearance and SPV settings. Under Nektar's grounding rules, no unverified answer or receipt was generated.", q),
+			Answer:            fmt.Sprintf("No readable note matched %q under current access settings. Under Nektar's grounding rules, no unverified answer or receipt was generated.", q),
 			TruthNote:         reasoning.TruthNote,
 			CallerClearance:   gates.callerClearance,
 			AllowUnanchored:   gates.allowUnanchored,
@@ -504,16 +610,76 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 	if len(top) > 3 {
 		top = top[:3]
 	}
+
+	extraTrace := append([]PlaygroundToolTrace{}, gateRes.traceSteps...)
+	if appliedRule != nil {
+		lockNote := ""
+		if lockedByRule {
+			lockNote = " · mandatory lock"
+		}
+		extraTrace = append(extraTrace, PlaygroundToolTrace{
+			Tool:   "output-rules",
+			Ms:     1,
+			Detail: fmt.Sprintf("Applied %s (format: %s%s)", appliedRule.RefString(), effFormat, lockNote),
+		})
+	}
+
+	modelLabel := "Exact quotes (deterministic)"
+	if effFormat != "prose" && effFormat != "exact" {
+		modelLabel = fmt.Sprintf("Deterministic %s formatter", effFormat)
+	}
+	modeOut := "local"
+	var provenClaims []reasoning.Claim
+	var presGroups [][]reasoning.Claim
+	paraphraseActive := false
+
+	if chatBackend != nil {
+		earlyRes, synthStep := tb.runTwoLayerChatSynthesis(ctx, twoLayerChatInput{
+			question:    q,
+			scope:       cleanScope,
+			hitsCount:   len(hits),
+			top:         top,
+			boughtMap:   boughtMap,
+			recallMs:    recallMs,
+			gates:       gates,
+			gateRes:     gateRes,
+			chatBackend: chatBackend,
+			appliedRule: appliedRule,
+			extraTrace:  extraTrace,
+		})
+		if earlyRes != nil {
+			return earlyRes, nil
+		}
+		if synthStep.modelLabel != "" {
+			modelLabel = synthStep.modelLabel
+		}
+		if synthStep.modeOut != "" {
+			modeOut = synthStep.modeOut
+		}
+		provenClaims = synthStep.provenClaims
+		presGroups = synthStep.presGroups
+		paraphraseActive = synthStep.paraphraseActive
+		extraTrace = synthStep.extraTrace
+	}
+
+	allowDrafts := gates.allowUnanchored == nil || *gates.allowUnanchored
 	res, err := tb.groundAndVerifyPlayground(ctx, playgroundGroundOpts{
-		question:   q,
-		scope:      cleanScope,
-		mode:       "local",
-		modelLabel: "Nektar Local Recall",
-		hitsCount:  len(hits),
-		top:        top,
-		boughtMap:  boughtMap,
-		recallMs:   recallMs,
-		extraTrace: gateRes.traceSteps,
+		question:         q,
+		scope:            cleanScope,
+		mode:             modeOut,
+		modelLabel:       modelLabel,
+		provenClaims:     provenClaims,
+		presGroups:       presGroups,
+		paraphraseActive: paraphraseActive,
+		effFormat:        effFormat,
+		appliedRule:      appliedRule,
+		lockedByRule:     lockedByRule,
+		allowDrafts:      allowDrafts,
+		hitsCount:        len(hits),
+		top:              top,
+		boughtMap:        boughtMap,
+		recallMs:         recallMs,
+		extraTrace:       extraTrace,
 	})
 	if res != nil {
 		res.CallerClearance = gates.callerClearance
@@ -524,26 +690,319 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 	return res, err
 }
 
-type playgroundGroundOpts struct {
+type twoLayerChatInput struct {
 	question    string
 	scope       string
-	mode        string
-	modelLabel  string
-	draftAnswer string
 	hitsCount   int
 	top         []memory.RecalledFragment
 	boughtMap   map[string]*PurchaseProvenance
 	recallMs    int64
+	gates       playgroundGateOpts
+	gateRes     playgroundGateResult
+	chatBackend *playgroundChatBackend
+	appliedRule *parsedOutputRule
 	extraTrace  []PlaygroundToolTrace
+}
+
+type twoLayerChatOutcome struct {
+	modelLabel       string
+	modeOut          string
+	provenClaims     []reasoning.Claim
+	presGroups       [][]reasoning.Claim
+	paraphraseActive bool
+	extraTrace       []PlaygroundToolTrace
+}
+
+func (tb *Toolbox) buildUngroundedChatRefusal(in twoLayerChatInput, mode, answer string, recalled []PlaygroundRecalledFragment, step PlaygroundToolTrace) *PlaygroundResult {
+	trace := []PlaygroundToolTrace{
+		{Tool: "recall", Ms: in.recallMs, Detail: fmt.Sprintf("%d candidate note(s) checked (scope: %s)", in.hitsCount, in.scope)},
+	}
+	trace = append(trace, in.extraTrace...)
+	trace = append(trace, step)
+	return &PlaygroundResult{
+		OK:                true,
+		Mode:              mode,
+		ModelLabel:        in.chatBackend.Label,
+		McpApp:            defaultPlaygroundMCPApp(),
+		Question:          in.question,
+		Scope:             in.scope,
+		Grounded:          false,
+		Verdict:           "ungrounded",
+		Answer:            answer,
+		TruthNote:         reasoning.TruthNote,
+		CallerClearance:   in.gates.callerClearance,
+		AllowUnanchored:   in.gates.allowUnanchored,
+		HiddenByClearance: in.gateRes.hiddenByClearance,
+		BlockedUnanchored: in.gateRes.blockedUnanchored,
+		RecalledFragments: recalled,
+		ToolTrace:         trace,
+	}
+}
+
+func (tb *Toolbox) runTwoLayerChatSynthesis(ctx context.Context, in twoLayerChatInput) (*PlaygroundResult, twoLayerChatOutcome) {
+	out := twoLayerChatOutcome{extraTrace: in.extraTrace}
+	tLLM := time.Now()
+	synth, sErr := tb.synthesizeGroundedClaims(ctx, in.gates.httpClient, in.chatBackend, in.question, in.top, in.appliedRule)
+	llmMs := max(int64(1), time.Since(tLLM).Milliseconds())
+
+	if sErr != nil {
+		if !hasLexicalPlaygroundMatch(in.question, in.top) {
+			ans := fmt.Sprintf("Could not verify a match for %q because %s returned an error (%s). Try asking with a more specific keyword or switch to exact quotes.", in.question, in.chatBackend.Label, shortStr(sErr.Error(), 120))
+			return tb.buildUngroundedChatRefusal(in, "local", ans, []PlaygroundRecalledFragment{}, PlaygroundToolTrace{
+				Tool:   in.chatBackend.Label,
+				Ms:     llmMs,
+				Detail: "Chat synthesis failed on semantic-only recall (" + shortStr(sErr.Error(), 120) + ") — refusing instead of guessing",
+			}), out
+		}
+		out.extraTrace = append(out.extraTrace, PlaygroundToolTrace{
+			Tool:   in.chatBackend.Label,
+			Ms:     llmMs,
+			Detail: "Chat synthesis unavailable (" + shortStr(sErr.Error(), 100) + ") — using exact note quotes",
+		})
+		return nil, out
+	}
+	if synth == nil {
+		return nil, out
+	}
+	if synth.ExplicitlyUngrounded {
+		ans := fmt.Sprintf("Your saved notes don't contain an answer to %q. Under Nektar's honesty rules, no guess or receipt was issued.", in.question)
+		return tb.buildUngroundedChatRefusal(in, "live-llm", ans, buildPlaygroundRecalledList(tb.mem.DB(), in.top, in.boughtMap), PlaygroundToolTrace{
+			Tool:   in.chatBackend.Label,
+			Ms:     llmMs,
+			Detail: "Notes did not answer question (honest refusal)",
+		}), out
+	}
+	if len(synth.Pairs) == 0 {
+		return nil, out
+	}
+
+	kr := resolveTwoLayerKeyedClaims(in.question, in.top, synth.Pairs, in.appliedRule)
+	switch {
+	case len(kr.provenClaims) > 0:
+		out.provenClaims = kr.provenClaims
+		out.presGroups = kr.presGroups
+		out.paraphraseActive = kr.anyParaphrased
+		if out.paraphraseActive {
+			out.modelLabel = in.chatBackend.Label
+			out.modeOut = "live-llm"
+			detail := fmt.Sprintf("Verified %d rephrased claim(s) via Epistemic-Drift Gate", kr.paraphrasedCount)
+			if kr.fallbackCount > 0 {
+				detail += fmt.Sprintf(" (%d drifted claim(s) replaced in-place with exact quote)", kr.fallbackCount)
+			}
+			out.extraTrace = append(out.extraTrace, PlaygroundToolTrace{Tool: in.chatBackend.Label, Ms: llmMs, Detail: detail})
+		} else {
+			out.modelLabel = "Exact quotes (drift-gate fallback)"
+			out.extraTrace = append(out.extraTrace, PlaygroundToolTrace{
+				Tool:   "drift-gate",
+				Ms:     llmMs,
+				Detail: fmt.Sprintf("Rejected drifted phrasing from %s — substituted exact proven claim(s)", in.chatBackend.Label),
+			})
+		}
+	case !hasLexicalPlaygroundMatch(in.question, in.top):
+		ans := fmt.Sprintf("Recalled memories did not support a verifiable grounded answer for %q. Under Nektar's honesty rules, no receipt was issued.", in.question)
+		return tb.buildUngroundedChatRefusal(in, "live-llm", ans, buildPlaygroundRecalledList(tb.mem.DB(), in.top, in.boughtMap), PlaygroundToolTrace{
+			Tool:   "drift-gate",
+			Ms:     llmMs,
+			Detail: "Rejected unverified synthesis with 0 lexical matches — refusing",
+		}), out
+	default:
+		out.modelLabel = "Exact quotes (drift-gate fallback)"
+		out.extraTrace = append(out.extraTrace, PlaygroundToolTrace{
+			Tool:   "drift-gate",
+			Ms:     llmMs,
+			Detail: fmt.Sprintf("All %d candidate sentence(s) failed drift/rule gate — using exact note quotes", len(synth.Pairs)),
+		})
+	}
+	return nil, out
+}
+
+func hasLexicalPlaygroundMatch(question string, top []memory.RecalledFragment) bool {
+	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
+	for _, h := range top {
+		if scorePlaygroundFragmentLexical(qTerms, shortTerms, h) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+type keyedTwoLayerResolution struct {
+	provenClaims     []reasoning.Claim
+	presGroups       [][]reasoning.Claim
+	anyParaphrased   bool
+	paraphrasedCount int
+	fallbackCount    int
+}
+
+func verifySynthesizedPairAgainstFragment(pair synthesizedClaimPair) (synthesizedClaimPair, bool) {
+	if !pair.Mapped || strings.TrimSpace(pair.Candidate.Text) == "" || strings.TrimSpace(pair.Proven.Text) == "" {
+		return pair, false
+	}
+	rep, err := reasoning.Ground([]reasoning.Claim{pair.Candidate}, func(_ reasoning.FragmentRef) (bool, string) {
+		return true, pair.Proven.Text
+	}, "remove", nil)
+	if err == nil && rep != nil && len(rep.Kept) > 0 {
+		return pair, true
+	}
+	// If the note contains multiple sentences (atomic claims) and the LLM combined facts from two
+	// sentences within the SAME single note, verify against the whole note text and upgrade Layer 1
+	// to sign the full note text so every premise used in the paraphrase is signed verbatim.
+	if len(pair.Fragment.Claims) > 1 {
+		wholeTxt := strings.TrimSpace(pair.Fragment.Text)
+		if wholeTxt != "" && wholeTxt != pair.Proven.Text {
+			wholeRef := reasoning.FragmentRef{Shard: pair.Fragment.Shard, Seq: pair.Fragment.Seq}
+			wholeCand := reasoning.Claim{
+				Text:   pair.Candidate.Text,
+				Cites:  []reasoning.FragmentRef{wholeRef},
+				Quotes: []reasoning.QuoteCite{{Shard: pair.Fragment.Shard, Seq: pair.Fragment.Seq, Quote: resolveVerifiedQuoteExcerpt("", wholeTxt, pair.Candidate.Text)}},
+			}
+			rep2, err2 := reasoning.Ground([]reasoning.Claim{wholeCand}, func(_ reasoning.FragmentRef) (bool, string) {
+				return true, wholeTxt
+			}, "remove", nil)
+			if err2 == nil && rep2 != nil && len(rep2.Kept) > 0 {
+				pair.Key = provenClaimKey{
+					Shard:    strings.ToLower(strings.TrimSpace(pair.Fragment.Shard)),
+					Seq:      pair.Fragment.Seq,
+					ClaimIdx: -1,
+				}
+				pair.Candidate = wholeCand
+				pair.Proven = reasoning.Claim{
+					Text:   wholeTxt,
+					Cites:  []reasoning.FragmentRef{wholeRef},
+					Quotes: []reasoning.QuoteCite{{Shard: pair.Fragment.Shard, Seq: pair.Fragment.Seq, Quote: shortStr(wholeTxt, 220)}},
+				}
+				return pair, true
+			}
+		}
+	}
+	return pair, false
+}
+
+// resolveTwoLayerKeyedClaims enforces the Epistemic-Drift Gate per candidate sentence and groups
+// results by canonical claimKey (shard#seq#claimIdx) so partial fallback substitutes ONLY the
+// drifted claim in-place and never duplicates already-grounded claims.
+func resolveTwoLayerKeyedClaims(
+	question string,
+	_ []memory.RecalledFragment,
+	pairs []synthesizedClaimPair,
+	rule *parsedOutputRule,
+) keyedTwoLayerResolution {
+	type keyedSlot struct {
+		proven      reasoning.Claim
+		fragment    memory.RecalledFragment
+		accepted    []reasoning.Claim
+		seenLower   map[string]bool
+		hadRejected bool
+	}
+	var order []provenClaimKey
+	slots := make(map[provenClaimKey]*keyedSlot, len(pairs))
+
+	for _, rawPair := range pairs {
+		if !rawPair.Mapped {
+			continue
+		}
+		pair, ok := verifySynthesizedPairAgainstFragment(rawPair)
+		sl, exists := slots[pair.Key]
+		if !exists {
+			sl = &keyedSlot{
+				proven:    pair.Proven,
+				fragment:  pair.Fragment,
+				seenLower: make(map[string]bool),
+			}
+			slots[pair.Key] = sl
+			order = append(order, pair.Key)
+		}
+		if ok {
+			low := strings.ToLower(strings.TrimSpace(pair.Candidate.Text))
+			if low != "" && !sl.seenLower[low] {
+				sl.seenLower[low] = true
+				sl.accepted = append(sl.accepted, pair.Candidate)
+			}
+		} else {
+			sl.hadRejected = true
+		}
+	}
+
+	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
+	var out keyedTwoLayerResolution
+	var flatSentences []string
+
+	for _, key := range order {
+		sl := slots[key]
+		if len(sl.accepted) > 0 {
+			out.provenClaims = append(out.provenClaims, sl.proven)
+			out.presGroups = append(out.presGroups, sl.accepted)
+			for _, ac := range sl.accepted {
+				flatSentences = append(flatSentences, strings.TrimSpace(ac.Text))
+				if !strings.EqualFold(strings.TrimSpace(ac.Text), strings.TrimSpace(sl.proven.Text)) {
+					out.anyParaphrased = true
+				}
+				out.paraphrasedCount++
+			}
+			continue
+		}
+		if sl.hadRejected && scorePlaygroundFragmentLexical(qTerms, shortTerms, sl.fragment) > 0 {
+			// Replace ONLY this drifted claim in-place with its exact proven atomic claim text.
+			out.provenClaims = append(out.provenClaims, sl.proven)
+			out.presGroups = append(out.presGroups, []reasoning.Claim{sl.proven})
+			flatSentences = append(flatSentences, strings.TrimSpace(sl.proven.Text))
+			out.fallbackCount++
+		}
+	}
+
+	if len(out.provenClaims) == 0 {
+		return keyedTwoLayerResolution{}
+	}
+	joined := strings.Join(flatSentences, " ")
+	if !validatePresentationAgainstOutputRule(joined, len(flatSentences), rule) {
+		return keyedTwoLayerResolution{}
+	}
+	return out
+}
+
+type playgroundGroundOpts struct {
+	question         string
+	scope            string
+	mode             string
+	modelLabel       string
+	draftAnswer      string
+	provenClaims     []reasoning.Claim
+	presGroups       [][]reasoning.Claim
+	paraphraseActive bool
+	effFormat        string
+	appliedRule      *parsedOutputRule
+	lockedByRule     bool
+	allowDrafts      bool
+	hitsCount        int
+	top              []memory.RecalledFragment
+	boughtMap        map[string]*PurchaseProvenance
+	recallMs         int64
+	extraTrace       []PlaygroundToolTrace
 }
 
 func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroundGroundOpts) (*PlaygroundResult, error) {
 	tGround := time.Now()
-	claims := buildPlaygroundClaimsFromFragments(opts.top, opts.draftAnswer)
+	baseClaims := opts.provenClaims
+	if len(baseClaims) == 0 {
+		baseClaims = buildPlaygroundClaimsFromFragments(opts.question, opts.top, opts.draftAnswer)
+	}
+	execClaims := make([]reasoning.Claim, len(baseClaims))
+	copy(execClaims, baseClaims)
+	if opts.appliedRule != nil && len(execClaims) > 0 {
+		last := len(execClaims) - 1
+		cites := make([]reasoning.FragmentRef, len(execClaims[last].Cites), len(execClaims[last].Cites)+1)
+		copy(cites, execClaims[last].Cites)
+		cites = append(cites, reasoning.FragmentRef{
+			Shard: opts.appliedRule.Shard,
+			Seq:   opts.appliedRule.Seq,
+		})
+		execClaims[last].Cites = cites
+	}
+
 	gaRes, err := tb.ExecGroundedAnswer(ctx, memory.GroundedAnswerInput{
-		Claims:               claims,
+		Claims:               execClaims,
 		Mode:                 "remove",
-		AllowUnanchoredDraft: true,
+		AllowUnanchoredDraft: opts.allowDrafts,
 	})
 	if err != nil {
 		return nil, err
@@ -573,21 +1032,65 @@ func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroun
 
 	ver, _ := tb.mem.VerifyReceipt(ctx, gaRes.ReceiptToken)
 	verdict := "amber"
-	var spans []memory.VerifiedSpan
-	var cited []PlaygroundCitedSource
-	checked, mined := len(opts.top), 0
-	answer := strings.TrimSpace(gaRes.Answer)
+	var verSpans []memory.VerifiedSpan
+	var allCited []PlaygroundCitedSource
+	mined := 0
+	provenAnswer := strings.TrimSpace(gaRes.Answer)
 	if ver != nil {
 		if ver.Verdict != "" {
 			verdict = ver.Verdict
 		}
-		spans = ver.VerifiedSpans
-		cited = tb.enrichPlaygroundSources(ver.Sources, opts.boughtMap)
-		checked = ver.CitationsChecked
+		verSpans = ver.VerifiedSpans
+		allCited = tb.enrichPlaygroundSources(ver.Sources, opts.boughtMap)
 		mined = ver.CitationsMined
 		if ver.Receipt != nil && strings.TrimSpace(ver.Receipt.Answer) != "" {
-			answer = ver.Receipt.Answer
+			provenAnswer = ver.Receipt.Answer
 		}
+	}
+
+	verifyURL := strings.TrimSpace(gaRes.VerifyURL)
+	if verifyURL == "" {
+		verifyURL = "/verify#" + url.PathEscape(gaRes.ReceiptToken)
+	}
+	rawAllSources := gaRes.Sources
+	if ver != nil && len(ver.Sources) > 0 {
+		rawAllSources = ver.Sources
+	}
+	if len(allCited) == 0 && len(rawAllSources) > 0 {
+		allCited = tb.enrichPlaygroundSources(rawAllSources, opts.boughtMap)
+	}
+
+	// Separate factual sources from any cited output-rules formatting rule (§14) so factual source
+	// counts never count formatting policy notes as domain facts.
+	factualCited := make([]PlaygroundCitedSource, 0, len(allCited))
+	factualIdxSet := make(map[int]bool, len(allCited))
+	var appliedRuleSrc *PlaygroundCitedSource
+	for i := range allCited {
+		src := allCited[i]
+		if src.Role == "output_rule" || memory.IsOutputRuleShard(src.Shard) {
+			if src.Role == "" {
+				src.Role = "output_rule"
+			}
+			if appliedRuleSrc == nil {
+				cp := src
+				appliedRuleSrc = &cp
+			}
+			continue
+		}
+		factualCited = append(factualCited, src)
+		factualIdxSet[src.Index] = true
+	}
+	rawFactualSources := make([]memory.CitedSource, 0, len(rawAllSources))
+	for _, s := range rawAllSources {
+		if s.Role == "output_rule" || memory.IsOutputRuleShard(s.Shard) {
+			continue
+		}
+		rawFactualSources = append(rawFactualSources, s)
+	}
+
+	checked := len(factualCited)
+	if appliedRuleSrc != nil && appliedRuleSrc.Settled && mined > 0 {
+		mined--
 	}
 	trace = append(trace, PlaygroundToolTrace{
 		Tool:   "groundedAnswer",
@@ -595,53 +1098,145 @@ func (tb *Toolbox) groundAndVerifyPlayground(ctx context.Context, opts playgroun
 		Detail: fmt.Sprintf("Signed %s… (%d cited)", shortStr(gaRes.ReceiptToken, 22), checked),
 	})
 
-	verifyURL := strings.TrimSpace(gaRes.VerifyURL)
-	if verifyURL == "" {
-		verifyURL = "/verify#" + url.PathEscape(gaRes.ReceiptToken)
+	if len(verSpans) == 0 && len(gaRes.VerifiedSpans) > 0 {
+		verSpans = gaRes.VerifiedSpans
 	}
-	rawSources := gaRes.Sources
-	if ver != nil && len(ver.Sources) > 0 {
-		rawSources = ver.Sources
+	provenSpans := make([]memory.VerifiedSpan, 0, len(verSpans))
+	for _, sp := range verSpans {
+		if len(factualIdxSet) == 0 || factualIdxSet[sp.SourceIndex] {
+			provenSpans = append(provenSpans, sp)
+		}
 	}
-	if len(spans) == 0 && len(gaRes.VerifiedSpans) > 0 {
-		spans = gaRes.VerifiedSpans
+
+	// Keep only the claims that passed ExecGroundedAnswer SPV/Cedar verification.
+	var keptProven []reasoning.Claim
+	var keptPres []reasoning.Claim
+	if gaRes.Report != nil && len(gaRes.Report.Claims) == len(baseClaims) {
+		for i, gc := range gaRes.Report.Claims {
+			if !gc.Grounded {
+				continue
+			}
+			keptProven = append(keptProven, baseClaims[i])
+			if i < len(opts.presGroups) {
+				keptPres = append(keptPres, opts.presGroups[i]...)
+			}
+		}
+	} else {
+		keptProven = baseClaims
+		for _, grp := range opts.presGroups {
+			keptPres = append(keptPres, grp...)
+		}
 	}
-	linkedAnswer := memory.BuildLinkedAnswerWithSources(answer, spans, rawSources, verifyURL)
-	refLinkedAnswer := memory.BuildReferenceLinkedAnswer(answer, spans, rawSources, verifyURL)
+
+	pres := buildTwoLayerPresentation(twoLayerPresInput{
+		opts:              opts,
+		provenAnswer:      provenAnswer,
+		provenSpans:       provenSpans,
+		keptProven:        keptProven,
+		keptPres:          keptPres,
+		factualCited:      factualCited,
+		rawFactualSources: rawFactualSources,
+		verifyURL:         verifyURL,
+	})
+
 	footer := gaRes.Footer
 	if footer == "" {
 		footer = fmt.Sprintf("receipt: %s\nverify: %s", gaRes.ReceiptToken, verifyURL)
 	}
 
 	return &PlaygroundResult{
-		OK:                true,
-		Mode:              opts.mode,
-		ModelLabel:        opts.modelLabel,
-		McpApp:            defaultPlaygroundMCPApp(),
-		Question:          opts.question,
-		Scope:             opts.scope,
-		Grounded:          true,
-		Verdict:           verdict,
-		Answer:            answer,
-		LinkedAnswer:      linkedAnswer,
-		RefLinkedAnswer:   refLinkedAnswer,
-		Footer:            footer,
-		ReceiptToken:      gaRes.ReceiptToken,
-		VerifyURL:         verifyURL,
-		VerifiedSpans:     spans,
-		Sources:           cited,
-		CitationsChecked:  checked,
-		CitationsMined:    mined,
-		TruthNote:         reasoning.TruthNote,
-		RecalledFragments: buildPlaygroundRecalledList(tb.mem.DB(), opts.top, opts.boughtMap),
-		ToolTrace:         trace,
+		OK:                  true,
+		Mode:                opts.mode,
+		ModelLabel:          opts.modelLabel,
+		McpApp:              defaultPlaygroundMCPApp(),
+		Question:            opts.question,
+		Scope:               opts.scope,
+		Grounded:            true,
+		Verdict:             verdict,
+		Answer:              pres.Text,
+		ProvenAnswer:        provenAnswer,
+		ProvenVerifiedSpans: provenSpans,
+		Presentation:        pres,
+		AppliedOutputRule:   appliedRuleSrc,
+		LinkedAnswer:        pres.LinkedText,
+		RefLinkedAnswer:     pres.RefLinkedText,
+		Footer:              footer,
+		ReceiptToken:        gaRes.ReceiptToken,
+		VerifyURL:           verifyURL,
+		VerifiedSpans:       pres.VerifiedSpans,
+		Sources:             factualCited,
+		CitationsChecked:    checked,
+		CitationsMined:      mined,
+		TruthNote:           reasoning.TruthNote,
+		RecalledFragments:   buildPlaygroundRecalledList(tb.mem.DB(), opts.top, opts.boughtMap),
+		ToolTrace:           trace,
 	}, nil
+}
+
+type twoLayerPresInput struct {
+	opts              playgroundGroundOpts
+	provenAnswer      string
+	provenSpans       []memory.VerifiedSpan
+	keptProven        []reasoning.Claim
+	keptPres          []reasoning.Claim
+	factualCited      []PlaygroundCitedSource
+	rawFactualSources []memory.CitedSource
+	verifyURL         string
+}
+
+func buildTwoLayerPresentation(in twoLayerPresInput) *PlaygroundPresentation {
+	if in.opts.paraphraseActive && len(in.keptPres) > 0 {
+		parts := make([]string, 0, len(in.keptPres))
+		for _, c := range in.keptPres {
+			if t := strings.TrimSpace(c.Text); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		presText := strings.Join(parts, " ")
+		presSpans := memory.ComputeVerifiedSpans(presText, in.keptPres, in.rawFactualSources, false)
+		return &PlaygroundPresentation{
+			Kind:          "constrained_paraphrase",
+			Format:        "prose",
+			Text:          presText,
+			LinkedText:    memory.BuildLinkedAnswerWithSources(presText, presSpans, in.rawFactualSources, in.verifyURL),
+			RefLinkedText: memory.BuildReferenceLinkedAnswer(presText, presSpans, in.rawFactualSources, in.verifyURL),
+			VerifiedSpans: presSpans,
+			ModelLabel:    in.opts.modelLabel,
+			HonestyNote:   HonestyNoteParaphrase,
+			OutputRuleRef: in.opts.appliedRule.RefString(),
+			LockedByRule:  in.opts.lockedByRule,
+		}
+	}
+	detFmt := normalizeOutputFormat(in.opts.effFormat)
+	if detFmt == "auto" || detFmt == "prose" {
+		detFmt = "exact"
+	}
+	presText := in.provenAnswer
+	presSpans := in.provenSpans
+	if detFmt != "exact" {
+		presText = FormatDeterministicClaims(detFmt, in.keptProven, in.factualCited)
+		presSpans = memory.ComputeVerifiedSpans(presText, nil, in.rawFactualSources, false)
+	}
+	return &PlaygroundPresentation{
+		Kind:          "deterministic",
+		Format:        detFmt,
+		Text:          presText,
+		LinkedText:    memory.BuildLinkedAnswerWithSources(presText, presSpans, in.rawFactualSources, in.verifyURL),
+		RefLinkedText: memory.BuildReferenceLinkedAnswer(presText, presSpans, in.rawFactualSources, in.verifyURL),
+		VerifiedSpans: presSpans,
+		ModelLabel:    in.opts.modelLabel,
+		HonestyNote:   HonestyNoteDeterministic,
+		OutputRuleRef: in.opts.appliedRule.RefString(),
+		LockedByRule:  in.opts.lockedByRule,
+	}
 }
 
 func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Question        string `json:"question"`
 		Mode            string `json:"mode"`
+		Style           string `json:"style,omitempty"`
+		Format          string `json:"format,omitempty"`
 		Scope           string `json:"scope"`
 		Notebook        string `json:"notebook"`
 		ClientLabel     string `json:"clientLabel"`
@@ -659,9 +1254,16 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Please enter a question to test your memory."})
 		return
 	}
-	mode := "local"
-	if strings.EqualFold(strings.TrimSpace(in.Mode), "live-llm") {
+	mode := "auto"
+	switch strings.ToLower(strings.TrimSpace(in.Mode)) {
+	case "live-llm":
 		mode = "live-llm"
+	case "local":
+		mode = "local"
+	}
+	style := strings.ToLower(strings.TrimSpace(in.Style))
+	if style == "" && mode == "local" {
+		style = "exact"
 	}
 	cleanScope := normalizePlaygroundScope(in.Scope)
 	ctx := r.Context()
@@ -671,36 +1273,40 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 	gates := playgroundGateOpts{
 		callerClearance: in.CallerClearance,
 		allowUnanchored: in.AllowUnanchored,
+		style:           style,
+		format:          strings.ToLower(strings.TrimSpace(in.Format)),
+		openAIUpstream:  a.cfg.OpenAIUpstream,
+		httpClient:      a.httpClient,
 	}
 
-	if mode == "local" {
-		res, err := a.toolbox.RunPlaygroundLocalWithGates(ctx, q, cleanScope, in.Notebook, gates)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		if res != nil {
-			if strings.TrimSpace(in.ProofMode) != "" {
-				res.ProofMode = strings.TrimSpace(in.ProofMode)
-			}
-			res.PinnedSnapshot = in.PinnedSnapshot
-		}
-		a.auditPlaygroundResult(in.ClientLabel, in.Notebook, gates, res)
-		if res.Grounded && res.ReceiptToken != "" {
-			a.recordTTFV()
-			a.BroadcastDashboardEvent("grounded")
-		}
-		writeJSON(w, http.StatusOK, res)
+	if mode == "live-llm" {
+		a.handlePlaygroundLiveLLM(ctx, w, playgroundLiveLLMReq{
+			question:    q,
+			scope:       cleanScope,
+			notebook:    in.Notebook,
+			clientLabel: in.ClientLabel,
+			gates:       gates,
+		})
 		return
 	}
 
-	a.handlePlaygroundLiveLLM(ctx, w, playgroundLiveLLMReq{
-		question:    q,
-		scope:       cleanScope,
-		notebook:    in.Notebook,
-		clientLabel: in.ClientLabel,
-		gates:       gates,
-	})
+	res, err := a.toolbox.RunPlaygroundLocalWithGates(ctx, q, cleanScope, in.Notebook, gates)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if res != nil {
+		if strings.TrimSpace(in.ProofMode) != "" {
+			res.ProofMode = strings.TrimSpace(in.ProofMode)
+		}
+		res.PinnedSnapshot = in.PinnedSnapshot
+	}
+	a.auditPlaygroundResult(in.ClientLabel, in.Notebook, gates, res)
+	if res.Grounded && res.ReceiptToken != "" {
+		a.recordTTFV()
+		a.BroadcastDashboardEvent("grounded")
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 type playgroundLiveLLMReq struct {
@@ -765,204 +1371,25 @@ func (a *App) auditPlaygroundResult(clientLabel, notebook string, gates playgrou
 
 func (a *App) handlePlaygroundLiveLLM(ctx context.Context, w http.ResponseWriter, req playgroundLiveLLMReq) {
 	q, scope, notebook, clientLabel, gates := req.question, req.scope, req.notebook, req.clientLabel, req.gates
-	geminiKey := strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
-	openaiKey := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
-	if geminiKey == "" && openaiKey == "" {
+	backend := resolvePlaygroundChatBackend(ctx, a.cfg.OpenAIUpstream)
+	if backend == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "Live LLM requires GEMINI_API_KEY or OPENAI_API_KEY in the daemon environment. Switch to Local Recall for offline grounded testing.",
+			"error": "No chat model detected. Start a local Ollama/LM Studio chat model or set GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, or NEKTAR_LLM_URL.",
 		})
 		return
 	}
-	rawHits, boughtMap, recallMs, err := a.toolbox.recallForPlayground(ctx, q, scope, notebook)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	hits, gateRes := applyPlaygroundGates(rawHits, gates)
-	if len(hits) == 0 {
-		trace := []PlaygroundToolTrace{{Tool: "recall", Ms: recallMs, Detail: fmt.Sprintf("0 fragments matched (scope: %s)", scope)}}
-		trace = append(trace, gateRes.traceSteps...)
-		res := &PlaygroundResult{
-			OK:                true,
-			Mode:              "live-llm",
-			ModelLabel:        liveLLMModelLabel(geminiKey),
-			McpApp:            defaultPlaygroundMCPApp(),
-			Question:          q,
-			Scope:             scope,
-			Grounded:          false,
-			Verdict:           "ungrounded",
-			Answer:            fmt.Sprintf("No readable memory matched %q under current clearance and SPV settings. Under Nektar's grounding rules, no unverified answer or receipt was generated.", q),
-			TruthNote:         reasoning.TruthNote,
-			CallerClearance:   gates.callerClearance,
-			AllowUnanchored:   gates.allowUnanchored,
-			HiddenByClearance: gateRes.hiddenByClearance,
-			BlockedUnanchored: gateRes.blockedUnanchored,
-			RecalledFragments: []PlaygroundRecalledFragment{},
-			ToolTrace:         trace,
-		}
-		a.auditPlaygroundResult(clientLabel, notebook, gates, res)
-		writeJSON(w, http.StatusOK, res)
-		return
-	}
-	top := hits
-	if len(top) > 3 {
-		top = top[:3]
-	}
-	tLLM := time.Now()
-	llmText, modelName, llmErr := a.callPlaygroundLLM(ctx, geminiKey, openaiKey, q, top)
-	if llmErr != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": llmErr.Error()})
-		return
-	}
-	llmMs := max(int64(1), time.Since(tLLM).Milliseconds())
-	lbl := strings.TrimSpace(clientLabel)
-	if lbl == "" {
-		lbl = "Playground"
-	}
-	extraTrace := append([]PlaygroundToolTrace{}, gateRes.traceSteps...)
-	extraTrace = append(extraTrace, PlaygroundToolTrace{Tool: modelName, Ms: llmMs, Detail: fmt.Sprintf("Synthesized grounded reply via %s", lbl)})
-	res, err := a.toolbox.groundAndVerifyPlayground(ctx, playgroundGroundOpts{
-		question:    q,
-		scope:       scope,
-		mode:        "live-llm",
-		modelLabel:  modelName,
-		draftAnswer: llmText,
-		hitsCount:   len(hits),
-		top:         top,
-		boughtMap:   boughtMap,
-		recallMs:    recallMs,
-		extraTrace:  extraTrace,
-	})
+	gates.style = "natural"
+	gates.openAIUpstream = a.cfg.OpenAIUpstream
+	gates.httpClient = a.httpClient
+	res, err := a.toolbox.RunPlaygroundLocalWithGates(ctx, q, scope, notebook, gates)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	res.CallerClearance = gates.callerClearance
-	res.AllowUnanchored = gates.allowUnanchored
-	res.HiddenByClearance = gateRes.hiddenByClearance
-	res.BlockedUnanchored = gateRes.blockedUnanchored
 	a.auditPlaygroundResult(clientLabel, notebook, gates, res)
 	if res.Grounded && res.ReceiptToken != "" {
 		a.recordTTFV()
 		a.BroadcastDashboardEvent("grounded")
 	}
 	writeJSON(w, http.StatusOK, res)
-}
-
-func liveLLMModelLabel(geminiKey string) string {
-	if geminiKey != "" {
-		if m := strings.TrimSpace(os.Getenv("NEKTAR_GEMINI_MODEL")); m != "" {
-			return m
-		}
-		return "gemini-2.5-flash"
-	}
-	if m := strings.TrimSpace(os.Getenv("NEKTAR_OPENAI_MODEL")); m != "" {
-		return m
-	}
-	return "gpt-4o-mini"
-}
-
-func (a *App) callPlaygroundLLM(ctx context.Context, geminiKey, openaiKey, question string, top []memory.RecalledFragment) (string, string, error) {
-	var ctxBuf strings.Builder
-	for i, h := range top {
-		fmt.Fprintf(&ctxBuf, "[Memory %d | %s#%d]\n%s\n\n", i+1, h.Shard, h.Seq, strings.TrimSpace(h.Text))
-	}
-	sysPrompt := "You are a Nektar grounded-memory assistant. Answer concisely in 1-3 clear sentences using ONLY facts explicitly present in the provided Recalled Nektar Memories. Reuse exact terms, figures, and identifiers from the memories so cryptographic span verification can match every factual claim. Do not invent facts."
-	userPrompt := fmt.Sprintf("Question: %s\n\nRecalled Nektar Memories:\n%s", question, ctxBuf.String())
-
-	if geminiKey != "" {
-		model := liveLLMModelLabel(geminiKey)
-		text, err := a.callGeminiGenerateContent(ctx, geminiKey, model, sysPrompt, userPrompt)
-		return text, model, err
-	}
-	model := liveLLMModelLabel("")
-	text, err := a.callOpenAIChatCompletion(ctx, openaiKey, model, sysPrompt, userPrompt)
-	return text, model, err
-}
-
-func (a *App) callGeminiGenerateContent(ctx context.Context, apiKey, model, sysPrompt, userPrompt string) (string, error) {
-	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", url.PathEscape(model))
-	bodyBytes, _ := json.Marshal(map[string]any{
-		"systemInstruction": map[string]any{
-			"parts": []map[string]string{{"text": sysPrompt}},
-		},
-		"contents": []map[string]any{{
-			"role":  "user",
-			"parts": []map[string]string{{"text": userPrompt}},
-		}},
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", apiKey)
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("gemini API returned HTTP %d: %s", resp.StatusCode, shortStr(string(raw), 180))
-	}
-	var parsed struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", err
-	}
-	if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
-		return "", errors.New("live LLM returned an empty response")
-	}
-	return strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text), nil
-}
-
-func (a *App) callOpenAIChatCompletion(ctx context.Context, apiKey, model, sysPrompt, userPrompt string) (string, error) {
-	base := strings.TrimRight(a.cfg.OpenAIUpstream, "/")
-	if base == "" {
-		base = "https://api.openai.com"
-	}
-	bodyBytes, _ := json.Marshal(map[string]any{
-		"model": model,
-		"messages": []map[string]string{
-			{"role": "system", "content": sysPrompt},
-			{"role": "user", "content": userPrompt},
-		},
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-	resp, err := a.httpClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("openai API returned HTTP %d: %s", resp.StatusCode, shortStr(string(raw), 180))
-	}
-	var parsed struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", err
-	}
-	if len(parsed.Choices) == 0 {
-		return "", errors.New("live LLM returned an empty response")
-	}
-	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
 }

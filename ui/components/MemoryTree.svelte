@@ -240,7 +240,11 @@
     if (!nextText || claimBusy) return
     claimBusy = true
     try {
-      const r = await postJSON<{ ok?: boolean; error?: string }>(
+      const r = await postJSON<{
+        ok?: boolean
+        error?: string
+        fragment?: { cascadedDerivations?: Array<{ status?: string }> }
+      }>(
         `/v1/memories/${encodeURIComponent(fact.shard)}/fragment/${fact.seq}/claim`,
         { claimIndex: claim.index, action: 'supersede', replacementText: nextText }
       )
@@ -251,7 +255,12 @@
       claimSupersedeIdx = null
       selectedClaimIdx = null
       claimReplacementDraft = ''
-      onToast('Sentence updated')
+      const cascadedCount = (r.data.fragment?.cascadedDerivations ?? []).filter((c) => c.status === 'updated').length
+      onToast(
+        cascadedCount > 0
+          ? `Sentence updated · ${cascadedCount} linked ${cascadedCount === 1 ? 'note' : 'notes'} auto-updated`
+          : 'Sentence updated'
+      )
       await onRefresh()
     } finally {
       claimBusy = false
@@ -447,16 +456,24 @@
     try {
       const r = await fetch(`/v1/memories/${encodeURIComponent(fact.shard)}/fragment/${fact.seq}`, {
         method: 'PUT',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'X-Nektar-CSRF': '1' },
         body: JSON.stringify({ text: clean, message: editMsg.trim() || undefined })
       })
-      const j = (await r.json().catch(() => ({}))) as { error?: string }
+      const j = (await r.json().catch(() => ({}))) as {
+        error?: string
+        cascadedDerivations?: Array<{ status?: string }>
+      }
       if (!r.ok) {
         onToast(j.error ?? 'Could not save revision', true)
         return
       }
       editing = false
-      onToast(isAutoAnchor ? 'Saved · locking shortly' : 'Saved new version')
+      const cascadedCount = (j.cascadedDerivations ?? []).filter((c) => c.status === 'updated').length
+      if (cascadedCount > 0) {
+        onToast(`Saved · ${cascadedCount} linked ${cascadedCount === 1 ? 'note' : 'notes'} auto-updated`)
+      } else {
+        onToast(isAutoAnchor ? 'Saved · locking shortly' : 'Saved new version')
+      }
       await onRefresh()
     } finally {
       editBusy = false
@@ -986,9 +1003,37 @@
   <!-- Derived Lineage Strip -->
   {#if fact.aorgKind === 'derived' || (fact.refines && fact.refines.length > 0)}
     {@const derivedEdges = fact.refines ?? []}
+    {@const activeCascade = (s.cascadeInbox ?? []).find(
+      (item) => item.derivedShard === fact.shard && (item.newDerivedSeq === fact.seq || item.oldDerivedSeq === fact.seq)
+    )}
     <div class="lineage-strip" role="region" aria-label="Source notes" data-testid="derived-lineage-strip">
       <div class="lin-head">
         <span class="ok sm">Built from {derivedEdges.length} {derivedEdges.length === 1 ? 'other note' : 'other notes'}</span>
+        {#if activeCascade}
+          {#if activeCascade.status === 'updated'}
+            <button
+              type="button"
+              class="lin-link ok xs"
+              data-testid="lineage-cascade-diff-btn"
+              onclick={() => {
+                if (allRevisions.length > 1) {
+                  compareOpen = true
+                  showHistory = true
+                  if (activeCascade.prevRev && allRevisions.some((r) => r.rev === activeCascade.prevRev)) {
+                    compareFromRev = activeCascade.prevRev
+                  }
+                  if (activeCascade.newRev && allRevisions.some((r) => r.rev === activeCascade.newRev)) {
+                    compareToRev = activeCascade.newRev
+                  }
+                }
+              }}
+            >
+              Auto-updated{#if activeCascade.oldEntity && activeCascade.newEntity}: {activeCascade.oldEntity} → {activeCascade.newEntity}{/if} · View diff
+            </button>
+          {:else}
+            <span class="amber xs">Source changed · Needs review</span>
+          {/if}
+        {/if}
       </div>
       {#if derivedEdges.length > 0}
         <div class="lin-links">

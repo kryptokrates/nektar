@@ -468,7 +468,7 @@
         shard?: string
         seq?: number
         error?: string
-      }>('/v1/remember', { fromReceipt: turn.receiptToken })
+      }>('/v1/remember', { fromReceipt: turn.receiptToken, derivedQuestion: turn.question })
       if (!r.ok || !r.data.shard || !r.data.seq) {
         onToast(r.data.error ?? 'Could not save derived memory', true)
         return

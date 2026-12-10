@@ -882,7 +882,7 @@
 
       {#if optionsOpen}
         <div class="cb-drawer" data-testid="playground-options-drawer">
-          <!-- Row 1: Topics · From time · Who is asking -->
+          <!-- Row 1: Scope (Topics · Who is asking · Include drafts) -->
           <div class="cb-drawer-row">
             <div class="gate-ctrl topic-pop-wrap" bind:this={topicWrapEl}>
               <span class="gate-lbl xs mut">Topics</span>
@@ -945,6 +945,35 @@
               {/if}
             </div>
 
+            <div class="gate-ctrl">
+              <span class="gate-lbl xs mut">Who is asking</span>
+              <div class="seg seg-sm" role="group" aria-label="Who can read these notes" data-testid="playground-clearance-seg">
+                {#each CLEARANCE_TIERS as tier (tier.id)}
+                  <button
+                    type="button"
+                    class:on={activeClearanceTier.id === tier.id}
+                    aria-pressed={activeClearanceTier.id === tier.id}
+                    title={tier.description}
+                    onclick={() => (callerClearance = tier.level)}
+                  >
+                    {tier.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <label
+              class="pin-chk xs"
+              data-testid="playground-spv-seg"
+              title="Let AI also read notes that aren't locked on BSV yet"
+            >
+              <input type="checkbox" bind:checked={allowUnanchored} />
+              <span class={allowUnanchored ? 'ink2' : 'mut'}>Include drafts</span>
+            </label>
+          </div>
+
+          <!-- Row 2: Time & Output (From time · Answer style · Advanced) -->
+          <div class="cb-drawer-row">
             <div class="gate-ctrl">
               <span class="gate-lbl xs mut">From time</span>
               <div class="seg seg-sm" role="group" aria-label="Point-in-time history" data-testid="playground-time-seg">
@@ -1021,26 +1050,6 @@
             </div>
 
             <div class="gate-ctrl">
-              <span class="gate-lbl xs mut">Who is asking</span>
-              <div class="seg seg-sm" role="group" aria-label="Who can read these notes" data-testid="playground-clearance-seg">
-                {#each CLEARANCE_TIERS as tier (tier.id)}
-                  <button
-                    type="button"
-                    class:on={activeClearanceTier.id === tier.id}
-                    aria-pressed={activeClearanceTier.id === tier.id}
-                    title={tier.description}
-                    onclick={() => (callerClearance = tier.level)}
-                  >
-                    {tier.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          </div>
-
-          <!-- Row 2: Answer style · Include drafts · Advanced -->
-          <div class="cb-drawer-row">
-            <div class="gate-ctrl">
               <span class="gate-lbl xs mut">Answer style</span>
               <div class="seg seg-sm" role="group" aria-label="Answer style" data-testid="playground-style-seg">
                 <button
@@ -1103,15 +1112,6 @@
               {/if}
             </div>
 
-            <label
-              class="pin-chk xs"
-              data-testid="playground-spv-seg"
-              title="Let AI also read notes that aren't locked on BSV yet"
-            >
-              <input type="checkbox" bind:checked={allowUnanchored} />
-              <span class={allowUnanchored ? 'ink2' : 'mut'}>Include drafts</span>
-            </label>
-
             {#if !developerMode}
               <button
                 type="button"
@@ -1124,20 +1124,9 @@
             {/if}
           </div>
 
+          <!-- Row 3: Advanced (Note source · Answer engine · Pin snapshot · Output rule) -->
           {#if advOptionsOpen || developerMode}
             <div class="cb-drawer-row">
-              <div class="gate-ctrl">
-                <span class="gate-lbl xs mut">Answer engine</span>
-                <div class="seg seg-sm" role="group" aria-label="Answer generation mode">
-                  <button type="button" class:on={mode === 'local'} aria-pressed={mode === 'local'} onclick={() => (mode = 'local')}>
-                    Local notes
-                  </button>
-                  <button type="button" class:on={mode === 'live-llm'} aria-pressed={mode === 'live-llm'} onclick={() => (mode = 'live-llm')}>
-                    Live AI
-                  </button>
-                </div>
-              </div>
-
               {#if boughtFacts.length > 0 || developerMode}
                 <div class="gate-ctrl">
                   <span class="gate-lbl xs mut">Note source</span>
@@ -1155,6 +1144,23 @@
                 </div>
               {/if}
 
+              <div class="gate-ctrl">
+                <span class="gate-lbl xs mut">Answer engine</span>
+                <div class="seg seg-sm" role="group" aria-label="Answer generation mode">
+                  <button type="button" class:on={mode === 'local'} aria-pressed={mode === 'local'} onclick={() => (mode = 'local')}>
+                    Local notes
+                  </button>
+                  <button type="button" class:on={mode === 'live-llm'} aria-pressed={mode === 'live-llm'} onclick={() => (mode = 'live-llm')}>
+                    Live AI
+                  </button>
+                </div>
+              </div>
+
+              <label class="pin-chk xs" data-testid="playground-pin-toggle" title="Use a pinned snapshot so results stay consistent">
+                <input type="checkbox" bind:checked={pinnedSnapshot} />
+                <span class={pinnedSnapshot ? 'ink2' : 'mut'}>Pin snapshot</span>
+              </label>
+
               {#if s.zk?.enabled || developerMode}
                 <label
                   class="pin-chk xs"
@@ -1171,11 +1177,6 @@
                   </span>
                 </label>
               {/if}
-
-              <label class="pin-chk xs" data-testid="playground-pin-toggle" title="Use a pinned snapshot so results stay consistent">
-                <input type="checkbox" bind:checked={pinnedSnapshot} />
-                <span class={pinnedSnapshot ? 'ink2' : 'mut'}>Pin snapshot</span>
-              </label>
 
               {#if onCreateOutputRule && !(inspectedTurn?.presentation?.lockedByRule && inspectedTurn.appliedOutputRule)}
                 <button

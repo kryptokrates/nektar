@@ -1408,6 +1408,7 @@
         </form>
 
         <div class="cap-util-row">
+          <div class="cap-util-left">
             <button
               type="button"
               class="cap-opt-link xs"
@@ -1416,7 +1417,7 @@
               aria-expanded={rememberOptsOpen}
               data-testid="remember-options-toggle"
             >
-              {rememberOptsOpen ? 'Hide options ▾' : 'More options ▾'}
+              {rememberOptsOpen ? 'Hide options ▴' : 'More options ▾'}
               {#if rememberLevel !== 25}
                 <span class="amber">· {clearanceTierForLevel(rememberLevel).label}</span>
               {/if}
@@ -1424,11 +1425,22 @@
                 <span class="ok">· Linked</span>
               {/if}
             </button>
-          {#if rememberText.trim().length > 0 && !rememberOptsOpen}
-            <span class="xs mut2" title={clearanceTierForLevel(rememberLevel).description}>
-              Access: {clearanceTierForLevel(rememberLevel).label}
-            </span>
-          {/if}
+            {#if rememberText.trim().length > 0 && !rememberOptsOpen}
+              <span class="xs mut2" title={clearanceTierForLevel(rememberLevel).description}>
+                Access: {clearanceTierForLevel(rememberLevel).label}
+              </span>
+            {/if}
+          </div>
+          <button
+            type="button"
+            class="cap-opt-link xs"
+            class:on={importOpen}
+            aria-expanded={importOpen}
+            onclick={() => (importOpen = !importOpen)}
+            data-testid="memories-import-toggle"
+          >
+            {importOpen ? 'Close import ▴' : '+ Import'}
+          </button>
         </div>
 
         {#if rememberOptsOpen}
@@ -1490,6 +1502,30 @@
                 disabled={rememberBusy}
               />
             {/if}
+          </div>
+        {/if}
+
+        {#if importOpen}
+          <div class="sub-bar">
+            <input
+              type="text"
+              class="sub-in"
+              bind:value={importSource}
+              placeholder="Paste URL or folder path…"
+              aria-label="Import source URL or path"
+              onkeydown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void importSourcePath()
+                }
+              }}
+            />
+            <button type="button" class="sub-btn" disabled={importBusy || !importSource.trim()} onclick={() => void importSourcePath()}>
+              Import
+            </button>
+            <button type="button" class="sub-btn" disabled={importBusy} onclick={() => fileInputEl?.click()}>
+              Choose files
+            </button>
           </div>
         {/if}
 
@@ -1587,123 +1623,20 @@
           </div>
         {/if}
 
-        <!-- Single Compact Search + Import + Filter Row -->
+        <!-- Search + Filters Row -->
         <div class="list-toolbar">
           <input type="search" class="sub-in" bind:value={searchQuery} placeholder="Search notes…" aria-label="Search notes" />
           <button
             type="button"
             class="sub-btn"
-            class:on={importOpen}
-            onclick={() => (importOpen = !importOpen)}
-            data-testid="memories-import-toggle"
+            class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
+            aria-expanded={memFiltersOpen}
+            data-testid="memories-filters-toggle"
+            onclick={() => (memFiltersOpen = !memFiltersOpen)}
           >
-            + Import
+            Filters{#if clearanceFilter !== 'all' || asOfBlock !== null} · active{/if} {memFiltersOpen ? '▴' : '▾'}
           </button>
         </div>
-
-        {#if importOpen}
-          <div class="sub-bar">
-            <input
-              type="text"
-              class="sub-in"
-              bind:value={importSource}
-              placeholder="Paste URL or folder path…"
-              aria-label="Import source URL or path"
-              onkeydown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  void importSourcePath()
-                }
-              }}
-            />
-            <button type="button" class="sub-btn" disabled={importBusy || !importSource.trim()} onclick={() => void importSourcePath()}>
-              Import
-            </button>
-            <button type="button" class="sub-btn" disabled={importBusy} onclick={() => fileInputEl?.click()}>
-              Choose files
-            </button>
-          </div>
-        {/if}
-
-        <!-- Compact Notebook Filter & Visibility Row -->
-        {#if notebooks.length > 1 || originCounts.bought > 0 || memFiltersOpen}
-          <div class="nb-bar" role="group" aria-label="Filter by notebook" data-testid="notebook-pill-bar">
-            {#if notebooks.length > 1}
-              <button
-                type="button"
-                class="nb-pill"
-                class:on={!notebookFilter}
-                aria-pressed={!notebookFilter}
-                onclick={() => onNotebookFilterChange('')}
-              >
-                All <span class="mono num">{searchQuery.trim() ? originCounts.all : totalNotebookNotes}</span>
-              </button>
-              {#each notebooks.slice(0, 10) as nb (nb.id)}
-                <button
-                  type="button"
-                  class="nb-pill"
-                  class:on={notebookFilter === nb.id}
-                  aria-pressed={notebookFilter === nb.id}
-                  onclick={() => onNotebookFilterChange(notebookFilter === nb.id ? '' : nb.id)}
-                >
-                  {nb.name} <span class="mono num">{nb.count}</span>
-                </button>
-              {/each}
-            {:else}
-              <span class="xs mut">
-                {visibleFacts.length} {visibleFacts.length === 1 ? 'note' : 'notes'}
-              </span>
-            {/if}
-
-            {#if originCounts.bought > 0}
-              <button
-                type="button"
-                class="ob-btn"
-                class:on={originFilter === 'mine'}
-                aria-pressed={originFilter === 'mine'}
-                onclick={() => (originFilter = originFilter === 'mine' ? 'all' : 'mine')}
-              >
-                Mine <span class="mono num">{originCounts.mine}</span>
-              </button>
-              <button
-                type="button"
-                class="ob-btn has-bought"
-                class:on={originFilter === 'bought'}
-                aria-pressed={originFilter === 'bought'}
-                onclick={() => (originFilter = originFilter === 'bought' ? 'all' : 'bought')}
-              >
-                Bought <span class="mono num">{originCounts.bought}</span>
-              </button>
-            {/if}
-
-            <button
-              type="button"
-              class="ob-btn filters-btn"
-              class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
-              aria-expanded={memFiltersOpen}
-              data-testid="memories-filters-toggle"
-              onclick={() => (memFiltersOpen = !memFiltersOpen)}
-            >
-              Filters{#if clearanceFilter !== 'all' || asOfBlock !== null} · active{/if} {memFiltersOpen ? '▴' : '▾'}
-            </button>
-          </div>
-        {:else}
-          <div class="origin-bar" role="group" aria-label="Filter notes">
-            <span class="xs mut">
-              {visibleFacts.length} {visibleFacts.length === 1 ? 'note' : 'notes'}{#if notebookFilter} in <strong class="ink2">{prettyMemoryName(notebookFilter)}</strong>{/if}
-            </span>
-            <button
-              type="button"
-              class="ob-btn filters-btn"
-              class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
-              aria-expanded={memFiltersOpen}
-              data-testid="memories-filters-toggle"
-              onclick={() => (memFiltersOpen = !memFiltersOpen)}
-            >
-              Filters{#if clearanceFilter !== 'all' || asOfBlock !== null} · active{/if} {memFiltersOpen ? '▴' : '▾'}
-            </button>
-          </div>
-        {/if}
 
         {#if memFiltersOpen}
           <div class="sub-bar filters-drawer" data-testid="memories-filters-drawer">
@@ -1742,6 +1675,62 @@
                   {/each}
                 </select>
               </label>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- Notebook Filter Pills -->
+        {#if notebooks.length > 1}
+          <div class="nb-bar" role="group" aria-label="Filter by notebook" data-testid="notebook-pill-bar">
+            <button
+              type="button"
+              class="nb-pill"
+              class:on={!notebookFilter}
+              aria-pressed={!notebookFilter}
+              onclick={() => onNotebookFilterChange('')}
+            >
+              All <span class="mono num">{searchQuery.trim() ? originCounts.all : totalNotebookNotes}</span>
+            </button>
+            {#each notebooks.slice(0, 10) as nb (nb.id)}
+              <button
+                type="button"
+                class="nb-pill"
+                class:on={notebookFilter === nb.id}
+                aria-pressed={notebookFilter === nb.id}
+                onclick={() => onNotebookFilterChange(notebookFilter === nb.id ? '' : nb.id)}
+              >
+                {nb.name} <span class="mono num">{nb.count}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <!-- Ownership / Count Row -->
+        {#if originCounts.bought > 0 || notebooks.length <= 1}
+          <div class="origin-bar" role="group" aria-label="Filter by ownership">
+            {#if originCounts.bought > 0}
+              <button
+                type="button"
+                class="ob-btn"
+                class:on={originFilter === 'mine'}
+                aria-pressed={originFilter === 'mine'}
+                onclick={() => (originFilter = originFilter === 'mine' ? 'all' : 'mine')}
+              >
+                Mine <span class="mono num">{originCounts.mine}</span>
+              </button>
+              <button
+                type="button"
+                class="ob-btn has-bought"
+                class:on={originFilter === 'bought'}
+                aria-pressed={originFilter === 'bought'}
+                onclick={() => (originFilter = originFilter === 'bought' ? 'all' : 'bought')}
+              >
+                Bought <span class="mono num">{originCounts.bought}</span>
+              </button>
+            {:else}
+              <span class="xs mut">
+                {visibleFacts.length} {visibleFacts.length === 1 ? 'note' : 'notes'}{#if notebookFilter} in <strong class="ink2">{prettyMemoryName(notebookFilter)}</strong>{/if}
+              </span>
             {/if}
           </div>
         {/if}
@@ -2375,9 +2364,6 @@
     align-items: center;
     gap: 0.4rem;
   }
-  .filters-btn {
-    margin-left: auto;
-  }
   .nb-target-sel {
     max-width: 132px;
     background: var(--surf2);
@@ -2471,6 +2457,12 @@
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0 0.15rem;
+  }
+  .cap-util-left {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
   }
   .cap-opt-link {
     background: none;

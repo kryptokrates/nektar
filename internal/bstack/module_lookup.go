@@ -24,9 +24,7 @@ import (
 	"github.com/lightwebinc/bcommon/module"
 	"github.com/lightwebinc/bcommon/replay"
 
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reputation"
 )
 
 // MarketLookupService implements lightwebinc/bcommon/module.LookupService + SpendListener + Restorer
@@ -91,11 +89,6 @@ type indexedRecord struct {
 	domains           []string
 	ontologyIDs       []string
 	targetOntologyIDs []string
-	grades            []nmu.Grade
-	pricingModes      []nmu.PricingMode
-	usageRights       []nmu.UsageRights
-	freshnessClasses  []nmu.FreshnessClass
-	minSatsPer1kUnits uint64
 	exp               int64
 }
 
@@ -737,15 +730,6 @@ func populateWantRecord(rec *indexedRecord, body []byte) error {
 	if oid := strings.ToLower(strings.TrimSpace(sw.Want.OntologyID)); oid != "" {
 		rec.ontologyIDs = []string{oid}
 	}
-	if g := nmu.NormalizeGrade(sw.Want.MinGrade); g != "" {
-		rec.grades = []nmu.Grade{g}
-	}
-	rec.pricingModes = []nmu.PricingMode{nmu.EffectivePricingMode(nmu.PricingMode(sw.Want.PricingMode))}
-	rec.usageRights = []nmu.UsageRights{nmu.EffectiveRights(nmu.UsageRights(sw.Want.RequiredRights))}
-	if fc := nmu.NormalizeFreshness(sw.Want.FreshnessClass); fc != "" {
-		rec.freshnessClasses = []nmu.FreshnessClass{fc}
-	}
-	rec.minSatsPer1kUnits = sw.Want.MaxSatsPer1kUnits
 	rec.exp = sw.Want.Exp
 	return nil
 }
@@ -763,19 +747,6 @@ func populateOfferRecord(rec *indexedRecord, body []byte) error {
 	if oid := strings.ToLower(strings.TrimSpace(so.Offer.OntologyID)); oid != "" {
 		rec.ontologyIDs = []string{oid}
 	}
-	if g := nmu.NormalizeGrade(so.Offer.Grade); g != "" {
-		rec.grades = []nmu.Grade{g}
-	}
-	rec.pricingModes = []nmu.PricingMode{nmu.EffectivePricingMode(nmu.PricingMode(so.Offer.PricingMode))}
-	rec.usageRights = []nmu.UsageRights{nmu.EffectiveRights(nmu.UsageRights(so.Offer.UsageRights))}
-	if fc := nmu.NormalizeFreshness(so.Offer.FreshnessClass); fc != "" {
-		rec.freshnessClasses = []nmu.FreshnessClass{fc}
-	}
-	if so.Offer.SatsPer1kUnits > 0 {
-		rec.minSatsPer1kUnits = so.Offer.SatsPer1kUnits
-	} else if so.Offer.PriceSats > 0 {
-		rec.minSatsPer1kUnits = nmu.ComputeSatsPer1kUnits(so.Offer.PriceSats, so.Offer.UnitCount)
-	}
 	rec.exp = so.Offer.Exp
 	return nil
 }
@@ -789,9 +760,6 @@ func populateAttestationRecord(rec *indexedRecord, body []byte) error {
 	rec.subjectPub = strings.ToLower(strings.TrimSpace(sat.Attestation.SubjectPub))
 	if rec.pub != "" && sat.Attestation.DealID != "" && sat.Attestation.Role != "" {
 		rec.attestSlot = rec.pub + "|" + strings.ToLower(strings.TrimSpace(sat.Attestation.DealID)) + "|" + sat.Attestation.Role
-	}
-	if inner, iErr := reputation.DecodeAttestationToken(sat.Attestation.Token); iErr == nil && inner != nil {
-		rec.attestSeq = inner.Seq
 	}
 	if len(sat.Attestation.Domains) > 0 {
 		rec.domains = append([]string(nil), sat.Attestation.Domains...)
@@ -936,10 +904,6 @@ type compiledMarketFilter struct {
 	domLower    string
 	ontLower    string
 	tgtOntLower string
-	minGrade    nmu.Grade
-	wantMode    nmu.PricingMode
-	wantRights  nmu.UsageRights
-	wantFresh   nmu.FreshnessClass
 }
 
 func compileMarketFilter(q MarketQuery, nowMs int64) compiledMarketFilter {
@@ -950,10 +914,6 @@ func compileMarketFilter(q MarketQuery, nowMs int64) compiledMarketFilter {
 		domLower:    strings.ToLower(strings.TrimSpace(q.Domain)),
 		ontLower:    strings.ToLower(strings.TrimSpace(q.OntologyID)),
 		tgtOntLower: strings.ToLower(strings.TrimSpace(q.TargetOntologyID)),
-		minGrade:    nmu.NormalizeGrade(q.MinGrade),
-		wantMode:    nmu.NormalizePricingMode(q.PricingMode),
-		wantRights:  nmu.NormalizeRights(q.UsageRights),
-		wantFresh:   nmu.NormalizeFreshness(q.FreshnessClass),
 	}
 }
 
@@ -1016,21 +976,6 @@ func (f *compiledMarketFilter) matchesClassification(rec indexedRecord) bool {
 		return false
 	}
 	if f.tgtOntLower != "" && !hasDomain(rec.targetOntologyIDs, f.tgtOntLower) {
-		return false
-	}
-	if f.minGrade != "" && !matchesMinGrade(rec.grades, f.minGrade) {
-		return false
-	}
-	if f.wantMode != "" && !matchesPricingMode(rec.pricingModes, f.wantMode) {
-		return false
-	}
-	if f.wantRights != "" && !matchesUsageRights(rec.usageRights, f.wantRights) {
-		return false
-	}
-	if f.wantFresh != "" && !matchesFreshness(rec.freshnessClasses, f.wantFresh) {
-		return false
-	}
-	if f.q.MaxSatsPer1kUnits > 0 && (rec.minSatsPer1kUnits == 0 || rec.minSatsPer1kUnits > f.q.MaxSatsPer1kUnits) {
 		return false
 	}
 	return true
@@ -1281,32 +1226,6 @@ func hasDomain(domains []string, want string) bool {
 		}
 	}
 	return false
-}
-
-func matchesMinGrade(grades []nmu.Grade, min nmu.Grade) bool {
-	for _, g := range grades {
-		if nmu.MeetsMinGrade(g, min) {
-			return true
-		}
-	}
-	return false
-}
-
-func matchesPricingMode(modes []nmu.PricingMode, want nmu.PricingMode) bool {
-	return slices.Contains(modes, want)
-}
-
-func matchesUsageRights(rights []nmu.UsageRights, want nmu.UsageRights) bool {
-	for _, r := range rights {
-		if nmu.MeetsRequiredRights(r, want) {
-			return true
-		}
-	}
-	return false
-}
-
-func matchesFreshness(classes []nmu.FreshnessClass, want nmu.FreshnessClass) bool {
-	return slices.Contains(classes, want)
 }
 
 func (s *MarketLookupService) GetDocumentation() string {

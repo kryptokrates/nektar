@@ -189,14 +189,12 @@ func Open(path string) (*DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	// Purge retired custodial credit-tab tables on upgraded SQLite DBs (zero-credit settlement only).
-	_, _ = db.ExecContext(context.Background(), `DROP TABLE IF EXISTS credit_tab_deductions; DROP TABLE IF EXISTS credit_tab_spends; DROP TABLE IF EXISTS credit_tabs;`)
+	// Purge retired legacy tables on upgraded SQLite DBs.
+	_, _ = db.ExecContext(context.Background(), `DROP TABLE IF EXISTS credit_tab_deductions; DROP TABLE IF EXISTS credit_tab_spends; DROP TABLE IF EXISTS credit_tabs; DROP TABLE IF EXISTS zk_proofs; DROP TABLE IF EXISTS zk_nullifiers; DROP TABLE IF EXISTS zk_credentials; DROP TABLE IF EXISTS fragment_nmu_meta; DROP TABLE IF EXISTS reputation_attestations; DROP TABLE IF EXISTS reputation_6d; DROP TABLE IF EXISTS shard_subscriptions; DROP TABLE IF EXISTS recall_misses; DROP TABLE IF EXISTS watched_repos; DROP TABLE IF EXISTS code_symbol_pins;`)
 	if err := d.ensureSellListingPreviewColumn(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	// Ensure hot-path covering index exists on pre-existing DBs without forcing a user_version bump.
-	_, _ = db.ExecContext(context.Background(), `CREATE INDEX IF NOT EXISTS idx_rep_att_compute ON reputation_attestations(net, subject_role, ontology_id, created_at DESC, attest_hash)`)
 	if path != ":memory:" {
 		_ = core.HardenSecretFileACL(path)
 		_ = core.HardenSecretFileACL(path + "-wal")

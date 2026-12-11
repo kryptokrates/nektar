@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,7 +16,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/jevgraph"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -133,57 +131,7 @@ func verifyShardedSubtrees(treeHash string, tr TreeObject, allTrees map[string]T
 	return true
 }
 
-func verifyGraphSidecarEntry(
-	cap *MemoryCapsule,
-	e TreeEntry,
-	entryByPath map[string]TreeEntry,
-	isCommitRoot bool,
-	objects bstack.ObjectStore,
-	rep *CapsuleVerifyReport,
-) (verified bool, ok bool) {
-	sb, exists := cap.Blobs[e.BlobHash]
-	if !exists || sb.Encrypted || sb.Forgotten || sb.Redacted {
-		return false, true
-	}
-	rawSidecar := ResolveBlobBytes(sb, objects)
-	if len(rawSidecar) == 0 {
-		return false, true
-	}
-	var sidecar jevgraph.EdgeSidecar
-	if err := json.Unmarshal(rawSidecar, &sidecar); err != nil {
-		rep.OK = false
-		rep.Reason = fmt.Sprintf("graph sidecar %q invalid JSON: %v", e.Path, err)
-		return false, false
-	}
-	srcEntry, hasSrc := entryByPath[sidecar.SourcePath]
-	if !hasSrc {
-		// Standalone bucket tree might not hold source if source is in another bucket; only fail on commit roots!
-		if isCommitRoot {
-			rep.OK = false
-			rep.Reason = fmt.Sprintf("graph sidecar %q references missing source %q", e.Path, sidecar.SourcePath)
-			return false, false
-		}
-		return false, true
-	}
-	srcBlob, hasBlob := cap.Blobs[srcEntry.BlobHash]
-	if !hasBlob || srcBlob.Encrypted || srcBlob.Forgotten || srcBlob.Redacted {
-		return true, true
-	}
-	srcBytes := ResolveBlobBytes(srcBlob, objects)
-	if len(srcBytes) == 0 && srcBlob.ChirpURL != "" && objects == nil {
-		return true, true
-	}
-	nEdges, vErr := jevgraph.VerifySidecar(srcBytes, sidecar)
-	if vErr != nil {
-		rep.OK = false
-		rep.Reason = fmt.Sprintf("graph sidecar %q verification failed: %v", e.Path, vErr)
-		return false, false
-	}
-	rep.EdgesVerified += nEdges
-	return true, true
-}
-
-func verifyCapsuleTreeBindings(cap *MemoryCapsule, objects bstack.ObjectStore, rep *CapsuleVerifyReport) bool {
+func verifyCapsuleTreeBindings(cap *MemoryCapsule, _ bstack.ObjectStore, rep *CapsuleVerifyReport) bool {
 	checkedRoots := make(map[string]bool, len(cap.Commits))
 	rootHashes := make([]string, 0, len(cap.Commits)+len(cap.Trees))
 	for _, c := range cap.Commits {
@@ -197,7 +145,6 @@ func verifyCapsuleTreeBindings(cap *MemoryCapsule, objects bstack.ObjectStore, r
 			rootHashes = append(rootHashes, k)
 		}
 	}
-	verifiedSidecars := make(map[string]bool)
 	for _, rootH := range rootHashes {
 		entries, fErr := FlattenTreeFromMap(rootH, cap.Trees)
 		if fErr != nil {
@@ -205,25 +152,11 @@ func verifyCapsuleTreeBindings(cap *MemoryCapsule, objects bstack.ObjectStore, r
 			rep.Reason = fmt.Sprintf("flatten tree %s failed: %v", rootH, fErr)
 			return false
 		}
-		entryByPath := make(map[string]TreeEntry, len(entries))
 		for _, e := range entries {
-			entryByPath[e.Path] = e
 			if b, ok := cap.Blobs[e.BlobHash]; ok && !strings.EqualFold(b.ContentSHA256, e.ContentSHA256) {
 				rep.OK = false
 				rep.Reason = fmt.Sprintf("tree entry %q contentSha256 mismatches blob", e.Path)
 				return false
-			}
-		}
-		for _, e := range entries {
-			if !strings.HasPrefix(e.Path, "graph/") || !strings.HasSuffix(e.Path, ".edges.json") || verifiedSidecars[e.BlobHash] {
-				continue
-			}
-			done, ok := verifyGraphSidecarEntry(cap, e, entryByPath, checkedRoots[rootH], objects, rep)
-			if !ok {
-				return false
-			}
-			if done {
-				verifiedSidecars[e.BlobHash] = true
 			}
 		}
 	}

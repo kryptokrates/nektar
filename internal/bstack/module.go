@@ -17,9 +17,7 @@ import (
 	"github.com/lightwebinc/bcommon/module"
 	"github.com/lightwebinc/bcommon/pushdrop"
 
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reputation"
 )
 
 const (
@@ -227,9 +225,6 @@ func validateWantPayload(body []byte, expectedNet, expectedTopic string, nowMs, 
 	if err := validateOptionalHash32("want ontologyId", sw.Want.OntologyID); err != nil {
 		return err
 	}
-	if err := nmu.ValidateWantFilters(sw.Want.MinGrade, sw.Want.FreshnessClass, sw.Want.RequiredRights, sw.Want.PricingMode); err != nil {
-		return fmt.Errorf("want %w", err)
-	}
 	if sw.Want.Exp <= 0 || sw.Want.Exp < nowMs || sw.Want.Exp > maxExp {
 		return errors.New("want missing exp, expired, or lifetime too long")
 	}
@@ -272,20 +267,6 @@ func validateOfferFields(off OfferAd, expectedNet string, nowMs, maxExp int64) e
 	}
 	if err := validateOptionalHash32("offer edgesRoot", off.EdgesRoot); err != nil {
 		return err
-	}
-	if err := nmu.ValidateOfferSpec(nmu.Spec{
-		Grade:           nmu.Grade(off.Grade),
-		UnitCount:       off.UnitCount,
-		SatsPer1kUnits:  off.SatsPer1kUnits,
-		FreshnessClass:  nmu.FreshnessClass(off.FreshnessClass),
-		ValidUntilUnix:  off.ValidUntilUnix,
-		SubjectVersion:  off.SubjectVersion,
-		UsageRights:     nmu.UsageRights(off.UsageRights),
-		PricingMode:     nmu.PricingMode(off.PricingMode),
-		SubscriptionSec: off.SubscriptionSec,
-		FeedURL:         off.FeedURL,
-	}, off.PriceSats); err != nil {
-		return fmt.Errorf("offer %w", err)
 	}
 	if !netsCompatible(expectedNet, off.Net) {
 		return fmt.Errorf("offer net %q != %q", off.Net, expectedNet)
@@ -375,33 +356,6 @@ func validateAttestationFields(att AttestationAd, expectedNet string, nowMs, max
 	}
 	if att.Exp <= 0 || att.Exp < nowMs || att.Exp > maxExp {
 		return errors.New("attestation missing exp, expired, or lifetime too long")
-	}
-	inner, err := reputation.DecodeAttestationToken(att.Token)
-	if err != nil {
-		return fmt.Errorf("attestation inner token invalid: %w", err)
-	}
-	if err := reputation.VerifyAttestationEnvelope(inner, expectedNet, nowMs/1000); err != nil {
-		return fmt.Errorf("attestation inner verification failed: %w", err)
-	}
-	if !strings.EqualFold(inner.AttestHash, att.AttestHash) ||
-		inner.Role != att.Role ||
-		!strings.EqualFold(inner.IssuerPub, att.Pub) ||
-		!strings.EqualFold(inner.SubjectPub, att.SubjectPub) ||
-		!strings.EqualFold(inner.DealID, att.DealID) ||
-		!strings.EqualFold(inner.DealReceiptHash, att.DealReceiptHash) ||
-		inner.Scores.CompositeBP != att.CompositeBP ||
-		!netsCompatible(att.Net, inner.Net) ||
-		reputation.NormalizeOntologyID(inner.OntologyID) != reputation.NormalizeOntologyID(att.OntologyID) {
-		return errors.New("attestation outer metadata mismatches signed inner nektarrep2 token")
-	}
-	if strings.TrimSpace(att.CounterProofToken) != "" {
-		cp, cpErr := reputation.DecodeSellerCounterProofToken(att.CounterProofToken)
-		if cpErr != nil {
-			return fmt.Errorf("attestation counterProofToken invalid: %w", cpErr)
-		}
-		if !netsCompatible(att.Net, cp.Net) || !strings.EqualFold(cp.SellerPub, att.Pub) || !strings.EqualFold(cp.DealID, att.DealID) {
-			return errors.New("attestation counterProofToken mismatches outer seller/deal/net")
-		}
 	}
 	return nil
 }

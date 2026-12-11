@@ -86,6 +86,9 @@ func RecomputeBatchMetaHashMust(m *BatchAnchorMeta) ([]byte, bool) {
 
 func migrateBatchMetaTx(tx *sql.Tx) error {
 	cols := []struct{ table, col, def string }{
+		{"fragments", "distilled", "INTEGER NOT NULL DEFAULT 0"},
+		{"fragments", "ontology_id", "TEXT NOT NULL DEFAULT ''"},
+		{"fragments", "triples_json", "BLOB"},
 		{"anchors", "batch_meta_json", "BLOB"},
 		{"pending_anchors", "batch_meta_json", "BLOB"},
 	}

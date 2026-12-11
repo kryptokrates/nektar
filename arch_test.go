@@ -56,9 +56,10 @@ var packageLayer = map[string]int{
 	"discovery": 3,
 	"hub":       3,
 
-	// Layer 4: autonomous market orchestration & document ingestion.
+	// Layer 4: autonomous market orchestration, document ingestion & markdown plan sync.
 	"market": 4,
 	"ingest": 4,
+	"mdsync": 4,
 
 	// Layer 5: HTTP / MCP / A2A / dashboard transport.
 	"server": 5,
@@ -151,6 +152,13 @@ func TestArchLayerBoundaries(t *testing.T) {
 }
 
 func TestArchKeyCustodyBoundary(t *testing.T) {
+	forbiddenKeySel := map[string]bool{
+		"PrivateKey":         true,
+		"PrivateKeyFromBytes": true,
+		"NewPrivateKey":      true,
+		"PrivKeyFromBytes":   true,
+		"GeneratePrivateKey": true,
+	}
 	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
 		if pkg := internalPkgName(relPath); allowedPrivateKeyPkgs[pkg] {
 			return
@@ -161,11 +169,30 @@ func TestArchKeyCustodyBoundary(t *testing.T) {
 				return true
 			}
 			id, ok := sel.X.(*ast.Ident)
-			if ok && (id.Name == "ec" || id.Name == "dsecp") && sel.Sel.Name == "PrivateKey" {
-				t.Errorf("%s: raw %s.PrivateKey reference outside allowed key-custody packages", relPath, id.Name)
+			if ok && (id.Name == "ec" || id.Name == "dsecp") && forbiddenKeySel[sel.Sel.Name] {
+				t.Errorf("%s: raw %s.%s reference outside allowed key-custody packages", relPath, id.Name, sel.Sel.Name)
 			}
 			return true
 		})
+	})
+}
+
+func TestArchNoUnexpectedExecInServer(t *testing.T) {
+	// Only explicit self-binary MCP probes and sibling daemon startup may invoke os/exec inside internal/server.
+	allowedExecFiles := map[string]bool{
+		"internal/server/dock_activity.go": true,
+		"internal/server/dock_verify.go":   true,
+		"internal/server/http_network.go":  true,
+	}
+	walkProdGoFiles(t, []string{"internal/server"}, func(relPath string, f *ast.File) {
+		if allowedExecFiles[relPath] {
+			return
+		}
+		for _, imp := range f.Imports {
+			if strings.Trim(imp.Path.Value, `"`) == "os/exec" {
+				t.Errorf("%s: forbidden os/exec import inside HTTP/MCP server package", relPath)
+			}
+		}
 	})
 }
 

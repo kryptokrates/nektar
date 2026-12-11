@@ -665,7 +665,7 @@ func (s *Service) lockShard(shard string) func() {
 }
 
 // SetOnRemember registers an optional hook invoked whenever a new fragment is committed to a shard
-// (used to trigger durable Restate AnchorCadence scheduling).
+// (used to trigger debounced batch-anchor scheduling).
 func (s *Service) SetOnRemember(fn func(shard string)) {
 	s.mu.Lock()
 	s.onRemember = fn

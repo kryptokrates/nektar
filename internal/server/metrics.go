@@ -377,7 +377,7 @@ func (a *App) writeBrokerMetrics(b *strings.Builder) {
 	writePromGauge(b, "nektar_jev_enabled", "1 if Jev System One semantic matcher is enabled, 0 otherwise.", jevEnabled)
 	writePromCounter(b, "nektar_jev_requests_total", "Total Jev AI semantic match evaluations executed.", float64(mm.Requests))
 	writePromCounter(b, "nektar_jev_rejections_total", "Total wants or offers rejected by Jev semantic/policy post-gates.", float64(mm.Rejections))
-	writePromCounter(b, "nektar_jev_escalations_total", "Total buyer deals escalated to operator Awakeable approval by Jev matcher.", float64(mm.Escalations))
+	writePromCounter(b, "nektar_jev_escalations_total", "Total buyer deals escalated to operator approval by Jev matcher.", float64(mm.Escalations))
 	writePromCounter(b, "nektar_jev_fallbacks_total", "Total Jev matcher fallbacks to deterministic ranking.", float64(mm.Fallbacks))
 	writePromCounter(b, "nektar_jev_input_tokens_total", "Total Jev AI input tokens consumed.", float64(mm.InputTokens))
 	writePromGauge(b, "nektar_jev_avg_latency_ms", "Average Jev AI evaluation latency in milliseconds.", float64(mm.AvgLatencyMs))

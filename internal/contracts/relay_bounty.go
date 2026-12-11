@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	sighash "github.com/bsv-blockchain/go-sdk/transaction/sighash"
@@ -435,4 +436,27 @@ func BuildRelayBountyRefundTx(
 		}
 	}
 	return tx, nil
+}
+
+// ParseWildcardHopKeys maps each valid 32-byte hex private key in hexKeys to its
+// compressed public key hash160 hex (keeping raw secp256k1 key handling inside internal/contracts).
+func ParseWildcardHopKeys(hexKeys []string) map[string]string {
+	if len(hexKeys) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(hexKeys))
+	for _, kh := range hexKeys {
+		clean := strings.ToLower(strings.TrimSpace(kh))
+		raw, err := hex.DecodeString(clean)
+		if err != nil || len(raw) != 32 {
+			continue
+		}
+		priv, _ := ec.PrivateKeyFromBytes(raw)
+		if priv == nil {
+			continue
+		}
+		pkhHex := hex.EncodeToString(core.Hash160(priv.PubKey().Compressed()))
+		out[pkhHex] = clean
+	}
+	return out
 }

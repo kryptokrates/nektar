@@ -23,7 +23,7 @@ const (
 	SleepCycleObjectKeyDefault       = "default"
 )
 
-// SleepCycleInput configures a Restate SleepCycle distillation + dynamic-price decay pass.
+// SleepCycleInput configures a SleepCycle distillation + dynamic-price decay pass.
 type SleepCycleInput struct {
 	IdleThresholdSeconds int64    `json:"idleThresholdSeconds,omitempty"`
 	MaxBatch             int      `json:"maxBatch,omitempty"`
@@ -33,7 +33,7 @@ type SleepCycleInput struct {
 	Force                bool     `json:"force,omitempty"` // bypass idle check (manual trigger)
 }
 
-// SleepCycleState persists durable SleepCycle telemetry in the Restate SleepCycle Virtual Object.
+// SleepCycleState persists durable SleepCycle telemetry in SQLite KV state.
 type SleepCycleState struct {
 	Status                  string                `json:"status"` // idle_deferred | completed | error
 	LastRunAt               int64                 `json:"lastRunAt"`
@@ -51,7 +51,7 @@ type SleepCycleState struct {
 }
 
 // RunSleepCycle executes one bounded distillation + dynamic-pricing decay pass directly (used by
-// both Restate SleepCycle VO inside restate.Run and manual POST /v1/distill/run).
+// both background SleepCycle ticks and manual POST /v1/distill/run).
 func (e *Engine) RunSleepCycle(ctx context.Context, in SleepCycleInput) (*SleepCycleState, error) {
 	now := time.Now().Unix()
 	st := &SleepCycleState{LastRunAt: now}

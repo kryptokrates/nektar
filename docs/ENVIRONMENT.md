@@ -59,9 +59,9 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_SPONSOR_URL` | `https://testnet.nektar.run` | Testnet cold-start starter-fuel faucet origin (`off`/`none`/`disabled` to disable auto-fuel) | `internal/discovery/sponsor_client.go` |
 | `NEKTAR_MAX_MTP_DRIFT_MIN` | `150` | Maximum allowed drift (minutes) between local clock and consensus BSV PoW header `MedianTimePast`/tip before `internal/autonomy` trips fail-closed | `internal/autonomy/watchdog.go`, `cmd/nektar/cli_serve.go` |
 
-## Embedded Durable Execution (`go-workflows` SQLite WAL)
+## Embedded Durable Execution (Single-SQLite Broker)
 
-Durable deals (`BuyerDealWorkflow`, `SellerDealWorkflow`, `StandingOrderWorkflow`, `EscrowGuardianWorkflow`) run inside the single Go binary backed by `<NEKTAR_DATA_DIR>/workflows.sqlite` (SQLite WAL, zero external sidecars or ports required).
+Durable deals, approvals, obligations, and standing orders run inside the single Go binary backed by `<NEKTAR_DATA_DIR>/nektar.sqlite` (SQLite WAL, zero external sidecars or ports required).
 
 | Variable | Default | Purpose | Readers |
 |---|---|---|---|
@@ -75,15 +75,12 @@ Durable deals (`BuyerDealWorkflow`, `SellerDealWorkflow`, `StandingOrderWorkflow
 | `NEKTAR_SEED_DOMAINS` | `ops,bsv,agents` (`off` to disable) | Domains auto-seeded from verified CHIRP packs at boot | `cmd/nektar/cli_serve_wiring.go` |
 | `NEKTAR_BBOX_OFFICE` / `NEKTAR_HANDLE` | `default` / *(empty)* | NAT bbox office name and optional bfinger handle | `cmd/nektar/cli_serve.go` |
 | `NEKTAR_ALLOW_LOCAL_PEERS` | `0` | Opt-in loopback peer HTTP outbound for local multi-node testing | `internal/core/safehttp.go` |
-| `NEKTAR_EMBED_HUB` | `0` | Set `1` (or pass `-hub`) to mount embedded Go Overlay Hub at `/hub/` | `cmd/nektar/cli_serve.go` |
+| `NEKTAR_EMBED_HUB` | `0` | Set `1` (or pass `-hub`) to mount embedded Go Overlay Hub | `cmd/nektar/cli_serve.go` |
 | `NEKTAR_HUB_DIR` | `~/.nektar-hub` | Directory for `nektar hub up|status|logs|down` configs | `cmd/nektar/hub_deploy.go`, `internal/server/http_market.go` |
-| `NEKTAR_HUB_ROLE` | `leaf` | Spine-and-Leaf Hub role (`leaf` \| `spine`) | `cmd/nektar/{cli_serve,hub_cmd,hub_deploy}.go`, `internal/hub/fees.go` |
-| `NEKTAR_HUB_FEE_PRESET` | `free` (`hybrid` on `main`) | Hub BRC-105 fee preset (`free` \| `lightbsv_egress` \| `hybrid`) | `cmd/nektar/{cli_serve,cli_serve_wiring,hub_cmd,hub_deploy}.go`, `internal/hub/fees.go` |
-| `NEKTAR_HUB_TRANSPORT` / `NEKTAR_UPSTREAM_SPINES` / `NEKTAR_CATCHUP_PEERS` | `relay` / network spine | Hub-to-Hub BRC-149 object plane relay and BRC-24 catch-up peers | `cmd/nektar/{cli_serve,cli_serve_wiring,hub_cmd,hub_deploy}.go`, `internal/hub/{hub,replay_catchup}.go` |
-| `NEKTAR_SPINE_PEER_PUBS` / `NEKTAR_HUB_ENGINE_LISTEN` / `NEKTAR_HUB_LANES` | *(empty)* / all `0..f` | Bilateral Spine peer pubkeys, bare-origin engine listener, and subscribed nibble lanes | `cmd/nektar/{cli_serve_wiring,hub_cmd}.go`, `internal/hub/fees.go` |
-| `NEKTAR_FABRIC_UPSTREAM` / `NEKTAR_PEER_HUBS` / `NEKTAR_OFFCHAIN_ADS` | *(empty)* / `0` | BRC-223 UDP multicast upstream relay, extra peer hubs, and off-chain ad toggle | `cmd/nektar/{cli_serve,hub_cmd}.go`, `internal/fabric`, `internal/hub` |
-| `NEKTAR_HUB_SUBMIT_*_SATS` / `NEKTAR_HUB_BBOX_SEND_SATS` / `NEKTAR_HUB_EGRESS_*` / `NEKTAR_HUB_LOOKUP_PRICES` | Preset defaults | Per-valve BRC-105 Hub fee overrides | `internal/hub/fees.go` |
-| `NEKTAR_HUB_RESALE_SATS` / `NEKTAR_FAUCET_DAILY_CAP` | `120` / `50000` | Hub liquidity resale floor and daily testnet faucet cap | `internal/hub/liquidity.go` |
+| `NEKTAR_HUB_TRANSPORT` / `NEKTAR_HUB_ENGINE_LISTEN` | `relay` / *(empty)* | Hub-to-Hub BRC-149 object plane relay and bare-origin engine listener | `cmd/nektar/{cli_serve,cli_serve_wiring,hub_cmd,hub_deploy}.go`, `internal/hub` |
+| `NEKTAR_HALLS` / `NEKTAR_LANES` | *(empty)* / all `a..p` | Optional market hall identifiers and BRC-87 shard nibble lanes | `cmd/nektar/{hub_cmd,cli_serve}.go`, `internal/hub`, `module` |
+| `NEKTAR_FABRIC_UPSTREAM` / `NEKTAR_OFFCHAIN_ADS` | *(empty)* / `0` | BRC-223 UDP multicast upstream relay and off-chain ad toggle | `cmd/nektar/{cli_serve,hub_cmd}.go`, `internal/fabric`, `internal/hub` |
+| `NEKTAR_FAUCET_DAILY_CAP` | `50000` | Daily testnet faucet cap (sats) | `internal/hub/liquidity.go` |
 | `NEKTAR_JEV_MODE` / `NEKTAR_JEV_BASE_URL` / `NEKTAR_JEV_MODEL` / `NEKTAR_JEV_PRIVACY` / `NEKTAR_JEV_TIMEOUT_MS` / `NEKTAR_JEV_ALLOWED_HOSTS` | `gated` / local / `disclosable_preview` / `2500` | Optional self-hosted open-weight Jev System One evaluator backing market matching and JevGraph ontology extraction/alignment (Cedar-gated before disclosing encrypted fragments) | `cmd/nektar/main.go`, `internal/jev/types.go`, `internal/jevgraph` |
 | `NEKTAR_ZK_AUTHORITY_PUB` | *(empty)* | Optional pinned BabyJubjub EdDSA authority public key hex enforced on `AnchoredMembershipAndClearance` private receipts | `internal/memory/memory_zk_receipts.go` |
 
@@ -91,13 +88,13 @@ Durable deals (`BuyerDealWorkflow`, `SellerDealWorkflow`, `StandingOrderWorkflow
 
 | Variable | Default | Purpose | Readers |
 |---|---|---|---|
-| `NEKTAR_ZK_SRS_PATH` / `NEKTAR_ZK_SRS_URL` / `NEKTAR_ZK_SRS_SHA256` / `NEKTAR_ZK_GROTH16_CEREMONY_DIR` / `NEKTAR_REQUIRE_ZK` | `<dataDir>/zk` / `0` | Pure-Go `gnark` Universal KZG SRS path/URL/pinned SHA-256, Phase-2 Groth16 ceremony dir, and mandatory ZK gate | `cmd/nektar/cli_memory.go`, `internal/zk`, `internal/market` |
+| `NEKTAR_ENABLE_ZK` / `NEKTAR_ZK_SRS_PATH` / `NEKTAR_ZK_SRS_URL` / `NEKTAR_ZK_SRS_SHA256` / `NEKTAR_ZK_GROTH16_CEREMONY_DIR` / `NEKTAR_REQUIRE_ZK` | `0` / `<dataDir>/zk` / `0` | Experimental opt-in `gnark` ZK policy, Universal KZG SRS path/URL/pinned SHA-256, Phase-2 Groth16 ceremony dir, and mandatory ZK gate (requires `-tags zk` build) | `cmd/nektar/{cli_memory,zk_cmd}.go`, `internal/zk`, `internal/market` |
 | `NEKTAR_BACKUP_DIR` / `NEKTAR_BACKUP_BSTORE_URL` / `NEKTAR_BACKUP_INDEX_PATH` / `NEKTAR_BACKUP_INTERVAL` / `NEKTAR_BACKUP_KEEP` | *(disabled)* / `6h` / `7` | Streamed `O(1 MiB)` `NKTBAK02` BRC-42 + AES-256-GCM WAL-safe backup sink (`LocalDirSink` or `BstoreSink`), schedule interval, and retention count | `internal/backup/{backup,sink}.go`, `cmd/nektar/backup_cmd.go` |
-| `NEKTAR_AUTO_WANT_*` / `NEKTAR_AUTO_QUERY_*` / `NEKTAR_MICROEARNER_TARGET_SATS` | *(disabled)* | Optional autonomous buyer demand & micro-earner balance target | `internal/autonomy`, `cmd/nektar/cli_serve_wiring.go` |
-| `NEKTAR_MEMORY` / `NEKTAR_BRANCH` / `NEKTAR_CHIRP_QUOTA_MB` / `NEKTAR_NO_AUTO_INDEX` | `default` / `main` / `512` / `0` | Default CLI memory/branch, CHIRP disk quota, and opt-out for background code indexing | `cmd/nektar/{repo_cmd,watch_cmd,main}.go`, `internal/memory` |
-| `NEKTAR_DOMAIN` / `NEKTAR_AUTO_IP` / `NEKTAR_TUNNEL` / `NEKTAR_SERVICE_ENV_FILE` | *(empty)* | Native Hub deployment domain, auto public IP detection, tunnel mode, and systemd/service env file path | `cmd/nektar/hub_deploy.go` |
+| `NEKTAR_AUTO_WANT_ON_MISS` / `NEKTAR_AUTO_WANT_BUDGET_SATS` / `NEKTAR_AUTO_WANT_MAX_PER_DAY` / `NEKTAR_AUTO_WANT_MISS_THRESHOLD` / `NEKTAR_AUTO_QUERY_ON_MISS` / `NEKTAR_AUTO_QUERY_MAX_SATS` | *(disabled)* | Optional autonomous buyer demand & auto-query on recall miss | `internal/autonomy`, `cmd/nektar/cli_serve_wiring.go` |
+| `NEKTAR_MEMORY` / `NEKTAR_BRANCH` / `NEKTAR_CHIRP_QUOTA_MB` | `default` / `main` / `512` | Default CLI memory/branch and CHIRP disk quota | `cmd/nektar/{repo_cmd,watch_cmd,main}.go`, `internal/memory` |
+| `NEKTAR_DOMAIN` / `NEKTAR_SERVICE_ENV_FILE` | *(empty)* | Native Hub deployment domain and systemd/service env file path | `cmd/nektar/hub_deploy.go` |
 | `NEKTAR_OPERATOR_KEY_HEX` / `NEKTAR_OPERATOR_WIF` | *(empty)* | Optional cold operator signing key for CLI policy approval commands | `cmd/nektar/vault_cmd.go` |
-| `NEKTAR_FAST_HUB` / `NEKTAR_FAST_WALLET` / `NEKTAR_WIRE_GREASE` | `0` | Optional high-throughput Pebble fast-lane Hub/Wallet toggles and wire grease testing flag | `internal/hub`, `internal/wallet`, `internal/bstack` |
+| `NEKTAR_WIRE_GREASE` | `0` | Optional CBOR wire grease testing flag | `internal/bstack` |
 
 ---
 

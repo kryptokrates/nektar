@@ -676,20 +676,6 @@ CREATE INDEX IF NOT EXISTS idx_wallet_outputs_reserved ON wallet_outputs(reserve
 CREATE INDEX IF NOT EXISTS idx_wallet_outputs_spent ON wallet_outputs(spent_by_tx_id) WHERE spent_by_tx_id != 0;
 CREATE INDEX IF NOT EXISTS idx_wallet_outputs_tx_row ON wallet_outputs(tx_row_id);
 
-CREATE TABLE IF NOT EXISTS wallet_certs (
-	id            INTEGER PRIMARY KEY AUTOINCREMENT,
-	cert_type     TEXT NOT NULL,
-	serial_number TEXT NOT NULL UNIQUE,
-	certifier     TEXT NOT NULL,
-	subject       TEXT NOT NULL,
-	revocation    TEXT NOT NULL DEFAULT '',
-	signature     TEXT NOT NULL DEFAULT '',
-	fields_json   TEXT NOT NULL DEFAULT '{}',
-	keyring_json  TEXT NOT NULL DEFAULT '{}',
-	relinquished  INTEGER NOT NULL DEFAULT 0,
-	created_at    INTEGER NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS nektar_pending_brc29 (
 	id                  INTEGER PRIMARY KEY AUTOINCREMENT,
 	direction           TEXT NOT NULL,

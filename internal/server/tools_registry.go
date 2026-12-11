@@ -287,51 +287,48 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 }
 
 // legacyRestToolProfile maps backward-compatible REST /v1/tools/{name} shims (used by OpenClaw, A2A, and CLI)
-// to their required profile without inflating MCP tools/list.
+// to their minimum required profile ("memory" | "agent" | "operator") without inflating MCP tools/list.
 var legacyRestToolProfile = map[string]string{
-	"repo":              "agent",
-	"forget":            "agent",
-	"runPipeline":       "agent",
-	"verifyReceipt":     "agent",
-	"proveZK":           "agent",
-	"searchMarket":      "agent",
-	"buyCapsule":        "agent",
-	"sellCapsule":       "agent",
-	"importCapsule":     "agent",
-	"ingest":            "agent",
-	"want":              "agent",
-	"watchKnowledge":    "agent",
-	"sell":              "agent",
-	"deals":             "agent",
-	"fund":              "agent",
-	"doctor":            "agent",
-	"peers":             "agent",
-	"handle":            "agent",
-	"lineage":           "agent",
-	"catchUp":           "agent",
-	"watchWorkspace":    "agent",
-	"listBoxes":         "agent",
-	"runBox":            "agent",
-	"publishBox":        "agent",
-	"callBox":           "agent",
-	"anchor":            "operator",
-	"prove":             "operator",
-	"borgGroup":         "operator",
-	"exportPack":        "operator",
-	"importPack":        "operator",
-	"authorize":         "operator",
-	"status":            "operator",
-	"commitOntology":    "operator",
+	// Memory-core shims (allowed under "memory", "agent", and "operator"):
+	"repo":           "memory",
+	"forget":         "memory",
+	"verifyReceipt":  "memory",
+	"importCapsule":  "memory",
+	"ingest":         "memory",
+	"fund":           "memory",
+	"doctor":         "memory",
+	"lineage":        "memory",
+	"catchUp":        "memory",
+	"watchWorkspace": "memory",
+	// Market / Box / Network / ZK shims (blocked under "memory" profile; allowed under "agent" and "operator"):
+	"runPipeline":    "agent",
+	"proveZK":        "agent",
+	"searchMarket":   "agent",
+	"buyCapsule":     "agent",
+	"sellCapsule":    "agent",
+	"want":           "agent",
+	"watchKnowledge": "agent",
+	"sell":           "agent",
+	"deals":          "agent",
+	"peers":          "agent",
+	"handle":         "agent",
+	"listBoxes":      "agent",
+	"publishBox":     "agent",
+	"callBox":        "agent",
+	// Operator-only shims:
+	"anchor":             "operator",
+	"prove":              "operator",
+	"borgGroup":          "operator",
+	"exportPack":         "operator",
+	"authorize":          "operator",
+	"status":             "operator",
 	"provisionClearance": "operator",
-	"rotateLattice":     "operator",
-	"compactProve":      "operator",
-	"consistencyProof":  "operator",
+	"rotateLattice":      "operator",
 }
 
 // IsAllowedTool reports whether tool name is permitted on REST /v1/tools/{name} under the active tool profile.
-// Note: MCP tools/list is strictly gated by NewMCPServerWithToolbox + ListTools(); on authenticated REST,
-// non-operator profiles ("memory" and "agent") permit "agent"-tier CLI shims (node, wallet, market, etc.)
-// so all CLI commands remain callable while blocking "operator"-only tools (security, borgGroup, authorize).
+// Enforces strict profile isolation: under "memory" (--enable-market=false), market/box/ontology/network/ZK
+// tools and shims are blocked (only memory-core tools + local "node" diagnostics remain callable).
 func (tb *Toolbox) IsAllowedTool(name string) bool {
 	if strings.HasPrefix(name, "_app_") {
 		return true
@@ -341,14 +338,18 @@ func (tb *Toolbox) IsAllowedTool(name string) bool {
 			return true
 		}
 	}
-	if tb.profile == "memory" {
-		switch name {
-		case "ontology", "market", "box", "network", "node":
-			return true
-		}
+	if tb.profile == "memory" && name == "node" {
+		return true
 	}
 	if prof, ok := legacyRestToolProfile[name]; ok {
-		return (tb.profile != "agent" && tb.profile != "memory") || prof == "agent"
+		switch tb.profile {
+		case "memory":
+			return prof == "memory"
+		case "agent":
+			return prof == "memory" || prof == "agent"
+		default:
+			return true
+		}
 	}
 	return false
 }
@@ -398,23 +399,18 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		"catchUp":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCatchUp) },
 		"watchWorkspace": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecWatchWorkspace) },
 		"listBoxes":      func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecListSkills) },
-		"runBox":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRunSkill) },
 		"publishBox":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecPublishSkill) },
 		"callBox":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCallSkill) },
 		"anchor":         tb.callAnchorTool,
 		"prove":          tb.callProveTool,
 		"borgGroup":      func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBorgGroupCtx) },
 		"exportPack":     tb.callExportPackTool,
-		"importPack":     tb.callImportPackTool,
 		"authorize":      tb.callAuthorizeTool,
 		"status":         func(ctx context.Context, _ json.RawMessage) (any, error) { return BuildStatus(ctx, tb.mem, tb.mkt), nil },
-		"commitOntology": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCommitOntology) },
 		"provisionClearance": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			return callTypedTool(ctx, raw, tb.ExecProvisionClearance)
 		},
-		"rotateLattice":    func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRotateLattice) },
-		"compactProve":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCompactProve) },
-		"consistencyProof": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecConsistencyProof) },
+		"rotateLattice": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRotateLattice) },
 		"_app_network_profile": func(ctx context.Context, _ json.RawMessage) (any, error) { return tb.BuildNetworkProfile(ctx), nil },
 		"_app_switch_network":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSwitchNetwork) },
 		"_app_update_spendguard": func(ctx context.Context, raw json.RawMessage) (any, error) {

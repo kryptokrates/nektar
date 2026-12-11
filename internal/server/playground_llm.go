@@ -10,9 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -25,8 +22,8 @@ import (
 )
 
 type playgroundChatBackend struct {
-	Provider string // custom | devin | gemini | openai | anthropic | ollama | lmstudio | llamacpp
-	BaseURL  string // HTTP base URL (or resolved binary path when Provider == "devin")
+	Provider string // custom | gemini | openai | anthropic | ollama | lmstudio | llamacpp
+	BaseURL  string // HTTP base URL
 	Model    string
 	APIKey   string
 	Label    string
@@ -88,11 +85,6 @@ func resolvePlaygroundChatBackend(ctx context.Context, openAIUpstream string) *p
 			APIKey:   strings.TrimSpace(os.Getenv("NEKTAR_LLM_API_KEY")),
 			Label:    fmt.Sprintf("%s · %s", prov, model),
 			IsLocal:  isLoopbackBaseURL(customURL),
-		}
-	}
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("NEKTAR_LLM_PROVIDER")), "devin") {
-		if b := detectDevinCLIBackend(); b != nil {
-			return b
 		}
 	}
 	if geminiKey := strings.TrimSpace(os.Getenv("GEMINI_API_KEY")); geminiKey != "" {
@@ -159,24 +151,19 @@ func detectLocalChatBackend(ctx context.Context) *playgroundChatBackend {
 	localChatDetectMu.Unlock()
 
 	var picked *playgroundChatBackend
-	if strings.TrimSpace(os.Getenv("NEKTAR_NO_DEVIN_LLM")) != "1" {
-		picked = detectDevinCLIBackend()
-	}
-	if picked == nil {
-		engines := vector.DetectLocalEngines(ctx)
-		for _, eng := range engines {
-			if eng.BestChatModel == "" {
-				continue
-			}
-			picked = &playgroundChatBackend{
-				Provider: eng.Provider,
-				BaseURL:  strings.TrimRight(eng.BaseURL, "/"),
-				Model:    eng.BestChatModel,
-				Label:    fmt.Sprintf("%s · %s", eng.Provider, eng.BestChatModel),
-				IsLocal:  true,
-			}
-			break
+	engines := vector.DetectLocalEngines(ctx)
+	for _, eng := range engines {
+		if eng.BestChatModel == "" {
+			continue
 		}
+		picked = &playgroundChatBackend{
+			Provider: eng.Provider,
+			BaseURL:  strings.TrimRight(eng.BaseURL, "/"),
+			Model:    eng.BestChatModel,
+			Label:    fmt.Sprintf("%s · %s", eng.Provider, eng.BestChatModel),
+			IsLocal:  true,
+		}
+		break
 	}
 
 	localChatDetectMu.Lock()
@@ -256,8 +243,6 @@ func invokePlaygroundChatBackend(
 	sysPrompt, userPrompt string,
 ) (string, error) {
 	switch b.Provider {
-	case "devin":
-		return callDevinCLIChat(ctx, b.BaseURL, b.Model, sysPrompt, userPrompt)
 	case "gemini":
 		return callGeminiChat(ctx, client, b.APIKey, b.Model, sysPrompt, userPrompt)
 	case "anthropic":
@@ -792,74 +777,4 @@ func containsWholeWord(haystackLower, word string) bool {
 
 func isASCIIAlphaNum(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
-}
-
-func detectDevinCLIBackend() *playgroundChatBackend {
-	binPath := resolveDevinBinaryPath()
-	if binPath == "" {
-		return nil
-	}
-	model := firstNonEmpty(strings.TrimSpace(os.Getenv("NEKTAR_DEVIN_MODEL")), "swe-2-1-low")
-	return &playgroundChatBackend{
-		Provider: "devin",
-		BaseURL:  binPath,
-		Model:    model,
-		Label:    fmt.Sprintf("devin · %s", model),
-		IsLocal:  true,
-	}
-}
-
-func resolveDevinBinaryPath() string {
-	if envBin := strings.TrimSpace(os.Getenv("NEKTAR_DEVIN_BIN")); envBin != "" {
-		clean := filepath.Clean(envBin)
-		// #nosec G703 -- operator-configured NEKTAR_DEVIN_BIN executable path.
-		if st, err := os.Stat(clean); err == nil && !st.IsDir() {
-			return clean
-		}
-	}
-	if p, err := exec.LookPath("devin"); err == nil && p != "" {
-		return p
-	}
-	if runtime.GOOS == "windows" {
-		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
-			cand := filepath.Join(filepath.Clean(localApp), "devin", "cli", "bin", "devin.exe")
-			// #nosec G703 -- fixed relative path under Windows LOCALAPPDATA for Devin CLI.
-			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-				return cand
-			}
-		}
-	}
-	return ""
-}
-
-func callDevinCLIChat(ctx context.Context, binPath, model, sysPrompt, userPrompt string) (string, error) {
-	if strings.TrimSpace(binPath) == "" {
-		return "", errors.New("devin CLI binary not found")
-	}
-	if strings.TrimSpace(model) == "" {
-		model = "swe-2-1-low"
-	}
-	fullPrompt := sysPrompt + "\n\nDo NOT call any tools, do NOT inspect any files, and respond ONLY with the requested JSON object.\n\n" + userPrompt
-	// #nosec G204 -- binPath is resolved from LookPath/LOCALAPPDATA or operator NEKTAR_DEVIN_BIN with fixed print-mode flags and prompt on stdin.
-	cmd := exec.CommandContext(ctx, binPath, "-p", "--model", model, "--verbosity", "0", "--respect-workspace-trust", "false")
-	cmd.Dir = os.TempDir()
-	cmd.Stdin = strings.NewReader(fullPrompt)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
-		}
-		if msg != "" {
-			return "", fmt.Errorf("devin CLI failed: %w (%s)", err, shortStr(msg, 180))
-		}
-		return "", fmt.Errorf("devin CLI failed: %w", err)
-	}
-	out := strings.TrimSpace(stdout.String())
-	if out == "" {
-		return "", errors.New("devin CLI returned an empty response")
-	}
-	return out, nil
 }

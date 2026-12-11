@@ -76,6 +76,16 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 	if tbMem.IsAllowedTool("security") || tbMem.IsAllowedTool("borgGroup") {
 		t.Fatal("memory profile must block operator-only security/borgGroup tools")
 	}
+	for _, blocked := range []string{"market", "box", "ontology", "network", "buyCapsule", "sellCapsule", "want", "callBox", "proveZK"} {
+		if tbMem.IsAllowedTool(blocked) {
+			t.Fatalf("memory profile must block non-memory tool %q on REST /v1/tools", blocked)
+		}
+	}
+	for _, allowed := range []string{"recall", "remember", "groundedAnswer", "verify", "memory", "node", "repo", "doctor"} {
+		if !tbMem.IsAllowedTool(allowed) {
+			t.Fatalf("memory profile must allow %q", allowed)
+		}
+	}
 
 	// 1. Agent profile MUST expose exactly 10 MECE tools, zero _app_* leakage, and compact schema JSON.
 	tbAgent := newMECETestToolbox(t, "agent")

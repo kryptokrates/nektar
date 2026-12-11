@@ -262,6 +262,9 @@ func ThreeWayMergeWithBase(
 			res.MergedFiles[p] = []byte(resolved)
 			continue
 		}
+		if preserveOursOnRedactedPeerStub(res, p, blobs, base, ours, theirs) {
+			continue
+		}
 		if base.entries[p].Encrypted || ours.entries[p].Encrypted || theirs.entries[p].Encrypted {
 			mergeEncryptedPath(res, p, normStrategy, base, ours, theirs)
 			continue
@@ -269,6 +272,33 @@ func ThreeWayMergeWithBase(
 		mergePlaintextPath(res, p, normStrategy, base, ours, theirs)
 	}
 	return res, nil
+}
+
+// preserveOursOnRedactedPeerStub handles paths where `theirs` carries a `Redacted: true` `BlobStub`
+// (or deleted a path that was redacted in `base`), meaning the sender withheld `p` from export
+// (e.g. L25/L80 private note or foreign tainted peer path). We keep `ours[p]` intact if present and
+// never pollute `ours` with an unreadable foreign `BlobStub` or spurious binary merge conflict.
+func preserveOursOnRedactedPeerStub(
+	res *ThreeWayMergeResult,
+	p string,
+	blobs map[string]BlobObject,
+	base, ours, theirs mergeTreeSnapshot,
+) bool {
+	tEntry, hasT := theirs.entries[p]
+	bEntry, hasB := base.entries[p]
+	theirsRedacted := hasT && blobs[tEntry.BlobHash].Redacted
+	baseRedactedDelete := !hasT && hasB && blobs[bEntry.BlobHash].Redacted
+	if !theirsRedacted && !baseRedactedDelete {
+		return false
+	}
+	if oEntry, hasO := ours.entries[p]; hasO && !blobs[oEntry.BlobHash].Redacted {
+		if oEntry.Encrypted {
+			res.PreservedEncrypted[p] = oEntry
+		} else {
+			res.MergedFiles[p] = ours.files[p]
+		}
+	}
+	return true
 }
 
 type lineEdit struct {

@@ -746,6 +746,7 @@ func (s *Service) ExportShareableSubscriptionCapsule(ctx context.Context, repo, 
 		filtered = append(filtered, f)
 	}
 	capObj.Fragments = filtered
+	s.redactTaintedPeerBlobsInShareableCapsule(repo, capObj)
 	var buf bytes.Buffer
 	encOpts := s.capsuleEncodeOpts(ctx, &CapsuleExportOpts{
 		SelfContained: true,
@@ -768,6 +769,79 @@ func (s *Service) ExportShareableSubscriptionCapsule(ctx context.Context, repo, 
 		SizeBytes:      len(encoded),
 	}
 	return res, capObj, encoded, nil
+}
+
+// redactTaintedPeerBlobsInShareableCapsule converts tree blobs belonging strictly to foreign
+// undistilled peer-imported paths (`f.Tainted && !f.Distilled`) into hash-preserving `Redacted: true`
+// `BlobStub`s so an intermediate subscriber (`Org B`) NEVER re-shares another org's (`Org A`'s) Epoch-gated
+// content to third parties (`Org C`) and never triggers spurious cross-org merge conflicts.
+func (s *Service) redactTaintedPeerBlobsInShareableCapsule(repo string, capObj *memrepo.MemoryCapsule) {
+	if s == nil || s.db == nil || capObj == nil || len(capObj.Blobs) == 0 {
+		return
+	}
+	allFrags, err := s.db.ListFragments(repo)
+	if err != nil || len(allFrags) == 0 {
+		return
+	}
+	ownShareablePaths := make(map[string]bool)
+	taintedPaths := make(map[string]bool)
+	for i := range allFrags {
+		f := &allFrags[i]
+		if f.Forgotten {
+			continue
+		}
+		rawP := strings.TrimSpace(f.Path)
+		if rawP == "" {
+			rawP = fmt.Sprintf("fragments/%06d.md", f.Seq)
+		}
+		p, nErr := memrepo.NormalizePath(rawP)
+		if nErr != nil || p == "" {
+			continue
+		}
+		if f.Tainted && !f.Distilled {
+			taintedPaths[p] = true
+		} else if f.Level <= MaxShareableCapsuleLevel {
+			ownShareablePaths[p] = true
+		}
+	}
+	ownBlobHashes := make(map[string]bool)
+	redactBlobHashes := make(map[string]bool)
+	for _, cm := range capObj.Commits {
+		entries, fErr := memrepo.FlattenTreeFromMap(cm.TreeHash, capObj.Trees)
+		if fErr != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.BlobHash == "" {
+				continue
+			}
+			p, nErr := memrepo.NormalizePath(e.Path)
+			if nErr != nil || p == "" {
+				continue
+			}
+			if ownShareablePaths[p] {
+				ownBlobHashes[e.BlobHash] = true
+			} else if taintedPaths[p] {
+				redactBlobHashes[e.BlobHash] = true
+			}
+		}
+	}
+	for bh := range redactBlobHashes {
+		if ownBlobHashes[bh] {
+			continue
+		}
+		if b, ok := capObj.Blobs[bh]; ok && !b.Redacted {
+			sz := b.Size
+			if sz == 0 && len(b.Inline) > 0 {
+				sz = int64(len(b.Inline))
+			}
+			capObj.Blobs[bh] = memrepo.BlobObject{
+				BlobHash: bh,
+				Size:     sz,
+				Redacted: true,
+			}
+		}
+	}
 }
 
 // ExportCapsuleAuthorized packages repo into a .nkt MemoryCapsule while enforcing Cedar read

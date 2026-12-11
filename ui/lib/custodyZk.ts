@@ -48,7 +48,7 @@ export interface ZkReadinessState {
   gear2Groth16: Gear2Groth16Status
 }
 
-export interface ZkAttestationInput {
+export interface ZkAttestationResult {
   zkTier: 'gear1_plonk' | 'gear2_groth16'
   experimental?: boolean
   zkScheme: string
@@ -59,9 +59,6 @@ export interface ZkAttestationInput {
   ceremonyContributors?: number
   requiredContributors?: number
   covenantName?: string
-}
-
-export interface ZkAttestationResult extends ZkAttestationInput {
   zkAttested: true
   mainnetEligible: boolean
   policyAllowed: boolean
@@ -75,43 +72,12 @@ export interface Brc100GateCheck {
   reason?: string
 }
 
-export function normalizeNet(net: string | null | undefined): 'testnet' | 'main' | null {
+function normalizeNet(net: string | null | undefined): 'testnet' | 'main' | null {
   if (!net) return null
   const low = net.trim().toLowerCase()
   if (low === 'main' || low === 'mainnet') return 'main'
   if (low === 'test' || low === 'testnet' || low === 'memory' || low === 'regtest') return 'testnet'
   return null
-}
-
-export function evaluateZkAttestation(
-  input: ZkAttestationInput,
-  readiness: Pick<ZkReadinessState, 'requireAuditedProductionZk'> & Partial<Pick<ZkReadinessState, 'externalAuditCompleted'>>,
-  activeNetwork: string
-): ZkAttestationResult {
-  const isMain = normalizeNet(activeNetwork) === 'main'
-  const audited = input.auditStatus === 'audited' && (readiness.externalAuditCompleted ?? true)
-  const prodKeys = input.keysetMode === 'production-ceremony'
-  const mainnetEligible = audited && prodKeys
-  const strict = isMain || Boolean(readiness.requireAuditedProductionZk)
-  const policyAllowed = !strict || mainnetEligible
-  const devLabel =
-    input.zkTier === 'gear2_groth16'
-      ? `Dev VK (${input.ceremonyContributors ?? 0}/${input.requiredContributors ?? 3} Ceremony)`
-      : 'Dev SRS'
-  return {
-    ...input,
-    zkAttested: true,
-    mainnetEligible,
-    policyAllowed,
-    trustQualifier: mainnetEligible
-      ? 'Production ceremony & external audit verified'
-      : `${devLabel} · Unaudited (Testnet/local only)`,
-    policyNote: policyAllowed
-      ? mainnetEligible
-        ? 'Allowed on Mainnet & Testnet'
-        : 'Allowed on Testnet under dev ZK policy'
-      : 'Blocked on Mainnet: audited production ZK ceremony required'
-  }
 }
 
 export function canSignWithBrc100(

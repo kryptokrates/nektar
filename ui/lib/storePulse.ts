@@ -60,7 +60,7 @@ export interface WantedBountyCard {
   isMineMatch: boolean
 }
 
-export interface WatchEntry {
+interface WatchEntry {
   offerId: string
   savedPriceSats: number
   targetPriceSats: number | null
@@ -617,17 +617,6 @@ export function writePinnedHomeLens(lens: StageLens | null): void {
     if (!lens) window.localStorage.removeItem(HOME_LENS_KEY)
     else window.localStorage.setItem(HOME_LENS_KEY, lens)
   } catch {}
-}
-
-export function readLastLens(): StageLens | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const v = window.localStorage.getItem(LAST_LENS_KEY)
-    if (v === 'memories' || v === 'market' || v === 'playground' || v === 'verify') return v
-    return null
-  } catch {
-    return null
-  }
 }
 
 export function writeLastLens(lens: StageLens): void {

@@ -1,14 +1,14 @@
-export interface SpeechRecognitionAlternativeLike {
+interface SpeechRecognitionAlternativeLike {
   transcript: string
 }
 
-export interface SpeechRecognitionResultLike {
+interface SpeechRecognitionResultLike {
   isFinal: boolean
   length: number
   [index: number]: SpeechRecognitionAlternativeLike | undefined
 }
 
-export interface SpeechRecognitionEventLike {
+interface SpeechRecognitionEventLike {
   resultIndex: number
   results: {
     length: number
@@ -16,7 +16,7 @@ export interface SpeechRecognitionEventLike {
   }
 }
 
-export interface SpeechRecognitionErrorEventLike {
+interface SpeechRecognitionErrorEventLike {
   error: string
   message?: string
 }

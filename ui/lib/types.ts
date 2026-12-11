@@ -255,7 +255,7 @@ type AnchorPolicy = {
   cadenceSec: number
 }
 
-export type AORGKind = 'episode' | 'derived' | 'refinement'
+type AORGKind = 'episode' | 'derived' | 'refinement'
 
 export type FragmentClaim = {
   index: number
@@ -273,7 +273,7 @@ export type FragmentClaim = {
   updatedAt?: number
 }
 
-export type RefinementEdgeView = {
+type RefinementEdgeView = {
   targetShard: string
   targetSeq?: number
   targetHdp?: string
@@ -287,7 +287,7 @@ export type RefinementEdgeView = {
   note?: string
 }
 
-export type AccessAuditEntry = {
+type AccessAuditEntry = {
   id: string
   at: number
   actor: string
@@ -301,7 +301,7 @@ export type AccessAuditEntry = {
   detail?: string
 }
 
-export type KeyLifecycleEvent = {
+type KeyLifecycleEvent = {
   id: string
   epoch: number
   action: 'created' | 'rotated' | 'revoked' | string
@@ -311,7 +311,7 @@ export type KeyLifecycleEvent = {
   validBeforeEpoch?: number
 }
 
-export type KeyLifecycleState = {
+type KeyLifecycleState = {
   activeEpoch: number
   status: 'active' | 'revoked' | string
   scheme: string
@@ -325,7 +325,7 @@ export type KeyLifecycleState = {
 export type MemoryModality = 'fact' | 'hypothesis' | 'obligation'
 export type ProofMode = 'exact' | 'derivation' | 'formal_derivation' | 'zk_private'
 
-export type DecisionChainEntry = {
+type DecisionChainEntry = {
   id: string
   at: number
   kind: 'ground' | 'market_buy' | 'box_call' | 'policy' | 'retract' | 'key_event'
@@ -340,7 +340,7 @@ export type DecisionChainEntry = {
   sats?: number
 }
 
-export type TrustReportSummary = {
+type TrustReportSummary = {
   rfc9162LogSize: number
   rfc9162Verified: boolean
   keyEpoch: number
@@ -1028,7 +1028,7 @@ type WatchedRepoInfo = {
   autoWatch: boolean
 }
 
-export type BfingerIdentity = {
+type BfingerIdentity = {
   handle: string | null
   localPart: string | null
   domain: string

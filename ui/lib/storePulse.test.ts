@@ -44,7 +44,7 @@ const sampleState = {
       settled: true
     }
   ],
-  market: [{ shard: 'incident-runbook', active: true, priceSats: 150, earnedSats: 450, unlocks: 3 }],
+  market: [{ shard: 'incident-runbook', active: true, priceSats: 150, earned: 450, works: 3 }],
   networkOffers: [sampleOffer],
   hubs: [{ url: 'https://hub.nektar.run', name: 'Nektar Public Hub', connected: true }],
   claimable: [

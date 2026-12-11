@@ -406,7 +406,7 @@
   }
 
   function handleFulfillBounty(bounty: WantedBountyCard) {
-    const targetShard = bounty.matchedShard || shelfRows[0]?.id
+    const targetShard = bounty.matchedShard || shelfRows[0]?.shard
     mainTab = 'shelf'
     if (targetShard) {
       openShelfEdit(targetShard)
@@ -921,7 +921,7 @@
   }
 
   async function unpublishListing(shard: string) {
-    const prev = (s.marketBook?.myListings ?? []).find((l) => l.shard === shard)
+    const prev = (s.market ?? []).find((l) => l.shard === shard)
     shelfBusyShard = shard
     try {
       const r = await operatorFetch(
@@ -936,21 +936,18 @@
           onToast(`Removed ${prettyMemoryName(shard)} from Store`, false, {
             label: 'Undo',
             run: async () => {
-              const res = await operatorJSON<{ ok?: boolean; error?: string }>(
-                'POST',
-                '/v1/market/listings',
-                {
-                  shard,
-                  priceSats: prev.priceSats,
-                  queryPriceSats: prev.queryPriceSats ?? 0,
-                  description: prev.description ?? '',
-                  previewSample: prev.previewSample ?? '',
-                  domains: prev.domains ?? [],
-                  hubUrls: prev.advertisedHubs ?? []
-                },
-                `Restore ${shard}`
-              )
-              if (res?.ok) {
+              const res = await postJSON<{ ok?: boolean; error?: string }>('/v1/tools/sellCapsule', {
+                memory: shard,
+                domains: prev.domains?.length ? prev.domains : [shard],
+                priceSats: prev.priceSats ?? 120,
+                queryPriceSats: prev.queryPriceSats ?? 0,
+                usageRights: prev.usageRights ?? 'internal_agent',
+                freshnessClass: prev.freshnessClass ?? 'standard',
+                description: prev.description ?? '',
+                previewSample: prev.previewSample ?? '',
+                active: true
+              })
+              if (res.ok && res.data.ok !== false) {
                 await onRefresh()
                 onToast(`${prettyMemoryName(shard)} restored to Store`)
               }

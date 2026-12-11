@@ -392,17 +392,10 @@
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
   }
-  .pg-top.pg-top-centered .pg-sub {
-    grid-column: 2;
-    text-align: center;
-  }
   .pg-top.pg-top-centered .dev-insp-btn {
     grid-column: 3;
     justify-self: end;
     margin-left: 0;
-  }
-  .pg-sub {
-    margin: 0;
   }
   .dev-insp-btn {
     margin-left: auto;
@@ -501,7 +494,6 @@
       grid-template-columns: 1fr;
       justify-items: center;
     }
-    .pg-top.pg-top-centered .pg-sub,
     .pg-top.pg-top-centered .dev-insp-btn {
       grid-column: 1;
       justify-self: center;

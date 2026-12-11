@@ -105,6 +105,7 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 		"marketEnabled": a.MarketEnabled(),
 		"model":         "nektar/v0.1-go",
 		"pub":           shortStr(a.mem.Chain().IdentityPubHex(), 20),
+		"identity":      a.buildBfingerIdentityState(),
 		"uptimeSec":     int64(time.Since(a.startedAt).Seconds()),
 		"hub":           a.buildDashboardHubState(cutoff24h), //nolint:contextcheck // hub.Store has no context parameter
 		"loop": buildDashboardLoop(dashboardLoopInput{

@@ -243,6 +243,43 @@ func (a *App) handleMarketProbeQuery(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleMarketFreePreview returns a zero-sat sample excerpt from a discovered offer's
+// advertised preview metadata so users can inspect a pack before connecting a wallet.
+func (a *App) handleMarketFreePreview(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		OfferID  string `json:"offerId"`
+		Question string `json:"question"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	offerID := strings.TrimSpace(in.OfferID)
+	if offerID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "offerId is required"})
+		return
+	}
+	target := a.findNetworkOfferByID(r.Context(), offerID)
+	if target == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "offer not found on connected hubs"})
+		return
+	}
+	sample := firstNonEmpty(strings.TrimSpace(target.PreviewSample), strings.TrimSpace(target.Summary), target.Title)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"freeSample":       true,
+		"paidSats":         0,
+		"spvVerifiedCount": 0,
+		"item": map[string]any{
+			"shard":     firstNonEmpty(target.Shard, target.Domain),
+			"seq":       1,
+			"text":      sample,
+			"createdAt": target.UpdatedAt,
+		},
+		"truthNote": reasoning.TruthNote,
+	})
+}
+
 func (a *App) handleMarketMuteSeller(w http.ResponseWriter, r *http.Request) {
 	if a.mem == nil || a.mem.DB() == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "store unavailable"})

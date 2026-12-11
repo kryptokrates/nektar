@@ -491,10 +491,6 @@ func (cw *StreamCapsuleWriter) WriteAnchor(a store.BatchAnchor, consistency *cor
 	if consistency != nil {
 		m = append(m, cbor.Pair{Key: uint64(14), Val: mmrConsistencyToCBOR(*consistency)})
 	}
-	// RFC-003 non-critical odd extension keys for BN254 Poseidon2 ZKTree metadata.
-	if a.ZKRoot != "" {
-		m = append(m, cbor.Pair{Key: uint64(101), Val: a.ZKRoot})
-	}
 	if len(a.BatchMetaJSON) > 0 {
 		m = append(m, cbor.Pair{Key: uint64(103), Val: a.BatchMetaJSON})
 	}
@@ -1575,9 +1571,6 @@ func decodeAnchorMap(m map[uint64]cbor.Value) (store.BatchAnchor, *core.MMRConsi
 		if cons, err = decodeMMRConsistencyCBOR(cv); err != nil {
 			return a, nil, fmt.Errorf("memrepo: anchor consistency proof: %w", err)
 		}
-	}
-	if a.ZKRoot, err = core.CBORText(m, 101); err != nil {
-		return a, nil, err
 	}
 	if a.BatchMetaJSON, err = core.CBORBytes(m, 103); err != nil {
 		return a, nil, err

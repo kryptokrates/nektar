@@ -405,7 +405,16 @@ func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLat
 	if err != nil || pay2 == nil || !pay2.OK || pay2.PaymentTxID == "" {
 		t.Fatalf("Buyer 2 RequestPaidSubscriptionOverBbox failed: res=%+v err=%v", pay2, err)
 	}
-	_ = pubNode.broker.DrainBboxInboxNow(ctx)
+	// Wait cleanly for pubNode to process Buyer 2's bbox sub_request and for Buyer 2 to receive its bbox sub_invite (stable under -race).
+	b2Deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(b2Deadline) {
+		_ = pubNode.broker.DrainBboxInboxNow(ctx)
+		_ = buyer2.broker.DrainBboxInboxNow(ctx)
+		if subs, sErr := buyer2.db.ListUnifiedLightBSVSubscriptions(time.Now().Unix()); sErr == nil && len(subs) > 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	_, _ = buyer2.broker.PullDeviceSyncNow(ctx)
 	_, _ = buyer3.broker.PullDeviceSyncNow(ctx)
 	assertDBExcludesText(t, buyer3.db, "unlisted-vault", "Unlisted private memory")

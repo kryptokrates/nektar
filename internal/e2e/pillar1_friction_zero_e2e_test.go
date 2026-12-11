@@ -222,6 +222,8 @@ func TestNATFirstBuyZeroStrandedSatsBeforeFirstBlock(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// Ensure one-time postage tree minting completes before snapshotting sellerBalBefore (deterministic under -race).
+	seller.broker.WarmPostageTrees(ctx)
 	sellerBalBefore := seller.mem.Chain().BalanceSats()
 	buyRaw, err := buyerTB.ExecBuyCapsule(ctx, server.BuyCapsuleInput{
 		Question:    "zero stranded sats before first block confirmation",

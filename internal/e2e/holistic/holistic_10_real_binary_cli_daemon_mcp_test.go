@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -80,9 +81,9 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	)
 	serveCmd.Env = baseEnv
 	serveCmd.Dir = dataDir
-	var serveOut strings.Builder
-	serveCmd.Stdout = &serveOut
-	serveCmd.Stderr = &serveOut
+	serveOut := &holisticSyncBuf{}
+	serveCmd.Stdout = serveOut
+	serveCmd.Stderr = serveOut
 
 	coldStart := time.Now()
 	require.NoError(t, serveCmd.Start())
@@ -296,4 +297,21 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	offlineOut, offlineErr := runCLI(15*time.Second, "verify", "--data-dir", blockedDir, receiptPath)
 	require.NoError(t, offlineErr, "offline zero-daemon verify failed:\n%s", offlineOut)
 	require.Contains(t, offlineOut, "VERIFIED")
+}
+
+type holisticSyncBuf struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *holisticSyncBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *holisticSyncBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

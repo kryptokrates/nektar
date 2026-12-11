@@ -78,7 +78,7 @@
                 <button type="button" id="os-unix" class="on">macOS / Linux</button>
                 <button type="button" id="os-win">Windows</button>
                 <button type="button" id="os-docker">Docker</button>
-                <button type="button" id="os-agent">Agent</button>
+                <button type="button" id="os-agent">Paste to Agent</button>
               </div>
               <a class="cta-link" style="font-size: 13.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">Checksums →</a>
             </div>
@@ -519,7 +519,7 @@ nektar verify receipt.json</pre>
         vaultL80.classList.toggle('on', open);
         if (open) {
           vaultPreview.className = 'mini-out mono ok';
-          vaultPreview.textContent = '[L80 DECRYPTED]\nSTRIPE_LIVE_KEY=sk_live_98a4f2c701b9';
+          vaultPreview.textContent = '[L80 DECRYPTED]\nVAULT_SECRET=demo_only_me_token_4821';
         } else {
           vaultPreview.className = 'mini-out mono amber';
           vaultPreview.textContent = '<!-- nektar:sealed level=80 clka=v3\n     sha256=8198001a9971b88d... -->';

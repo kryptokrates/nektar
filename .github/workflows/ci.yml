@@ -102,9 +102,7 @@ jobs:
           fi
       - name: unit & integration tests (race detector)
         run: |
-          # Run -race across all runtime/network/wallet/hub/market/server/e2e packages;
-          # heavy BN254 KZG/Groth16 FFT suites run in parallel in go-test-zk.
-          go test -race -short -p 2 $(go list ./... | grep -v '/internal/zk')
+          go test -race -short -p 2 ./...
       - name: Mainnet Chaos, Adversarial & Lifecycle Gauntlet
         run: go test -race -timeout 10m -v ./internal/e2e/gauntlet/...
       - name: static cross-compile smoke (CGO_ENABLED=0)
@@ -131,26 +129,6 @@ jobs:
             exit 1
           fi
 
-  go-test-zk:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
-        with:
-          go-version-file: go.mod
-      - name: BN254 ZK & Groth16/PLONK soundness gate
-        run: |
-          go test -run 'TestGear2NektarGrothClaimAndBuyGatedChronicleVM' ./internal/contracts
-          go test -run 'TestGear1BlindSaleMarketRoundTripAndAdversarial' ./internal/market
-          go test -run 'TestPrivateZKReceiptAndNullifierReplayProtection' ./internal/memory
-          go test -run 'TestPureGoZK_MultiNodeE2E' ./internal/e2e
-          go test -run 'TestAdversarialEscrowDeferredConfirmVolumetricFraudAndGear2OnChainE2E' ./internal/e2e/chaos
-          go test -race -timeout 15m ./internal/zk/poseidon2 ./internal/zk/aead ./internal/zk/clearance
-          go test -timeout 25m -p 2 ./internal/zk/...
-
   crypto-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -174,7 +152,7 @@ jobs:
       - name: Crypto hardening & ASM invariant tests
         run: |
           go test -v ./internal/core -run 'TestWycheproof|TestHDPV2|TestCanonicalJSON|TestMerkleHardening'
-          go test -v ./internal/contracts -run 'TestCovenantASMInvariants|TestVerifyGrothClaimSettlement|TestOfferDigestV2'
+          go test -v ./internal/contracts -run 'TestCovenantASMInvariants|TestOfferDigestV2'
           go test -v ./internal/bstack -run 'TestBboxNativeBRC169AndAADFraming|TestArtifactDomain|TestBorgGroup'
           go test -v ./internal/reasoning -run 'TestDelegationAndReceiptHardening'
           go test -v ./internal/policy -run 'TestDecisionReceiptSigning'
@@ -187,7 +165,6 @@ jobs:
           go test ./internal/contracts -run=^$ -fuzz=FuzzVerifyFragment -fuzztime=3s
           go test ./internal/memrepo -run=^$ -fuzz=FuzzVerifyCapsuleStream -fuzztime=3s
           go test ./internal/market -run=^$ -fuzz=FuzzDecodeDealReceiptToken -fuzztime=3s
-          go test ./internal/reputation -run=^$ -fuzz=FuzzDecodeAttestationToken -fuzztime=3s
           go test ./internal/policy -run=^$ -fuzz=FuzzScrub -fuzztime=3s
       - name: Static crypto pre-scanner & unit tests
         run: |

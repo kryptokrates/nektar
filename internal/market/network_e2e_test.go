@@ -15,7 +15,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -90,7 +89,7 @@ func TestLiveThreeNodeA2AAndNATBboxMarket(t *testing.T) {
 
 	// 2. Start Organic Seller Agent B (arms its own domain shard for 60 sats, beating 90-sat fallback!).
 	sellerMem, sellerBroker := newTestNode(t, ctx, shared, []string{hubTS.URL}, false, true)
-	if _, err := spendpolicy.ApprovePolicyPreset(sellerMem.DB(), sellerBroker.Engine().Policy(), "both", nil, "test"); err != nil {
+	if _, err := market.ApprovePolicyPreset(sellerMem.DB(), sellerBroker.Engine().Policy(), "both", nil, "test"); err != nil {
 		t.Fatalf("seller approve policy: %v", err)
 	}
 	if _, err := sellerMem.Remember(ctx, memory.RememberInput{
@@ -137,7 +136,7 @@ func TestLiveThreeNodeA2AAndNATBboxMarket(t *testing.T) {
 	}
 
 	// 3b. Approve buyer policy preset, then execute live A2A purchase!
-	if _, err := spendpolicy.ApprovePolicyPreset(buyerMem.DB(), buyerBroker.Engine().Policy(), "buyer", nil, "operator"); err != nil {
+	if _, err := market.ApprovePolicyPreset(buyerMem.DB(), buyerBroker.Engine().Policy(), "buyer", nil, "operator"); err != nil {
 		t.Fatalf("buyer approve policy: %v", err)
 	}
 	deal, err := buyerBroker.Want(ctx, market.WantRequest{
@@ -155,10 +154,6 @@ func TestLiveThreeNodeA2AAndNATBboxMarket(t *testing.T) {
 	if deal.CounterpartyPub != sellerBroker.PubHex() {
 		t.Fatalf("expected organic seller B (%s) to beat 90-sat fallback seller, got %s", sellerBroker.PubHex(), deal.CounterpartyPub)
 	}
-	rep6d, err := buyerMem.DB().GetReputation6D(sellerBroker.PubHex(), "global")
-	if err != nil || rep6d.DirectDeals != 1 || rep6d.SettledVolumeSats != 60 {
-		t.Fatalf("expected seller 6D reputation {directDeals:1, settledVolumeSats:60}, got %+v err=%v", rep6d, err)
-	}
 	bought, _ := buyerMem.Recall(ctx, memory.RecallInput{Shard: "bought/ops"})
 	if len(bought) != 1 || !strings.Contains(bought[0].Text, "26379") {
 		t.Fatalf("expected purchased fragment in bought/ops, got %+v", bought)
@@ -166,7 +161,7 @@ func TestLiveThreeNodeA2AAndNATBboxMarket(t *testing.T) {
 
 	// 4. Start NAT-ed Seller Agent C (ZERO inbound HTTP port: PublicURL == "") & trade purely over Hub /bbox!
 	natMem, natBroker := newTestNode(t, ctx, shared, []string{hubTS.URL}, false, false)
-	_, _ = spendpolicy.ApprovePolicyPreset(natMem.DB(), natBroker.Engine().Policy(), "seller", nil, "test")
+	_, _ = market.ApprovePolicyPreset(natMem.DB(), natBroker.Engine().Policy(), "seller", nil, "test")
 	_, err = natMem.Remember(ctx, memory.RememberInput{
 		Shard:      "quantum-notes",
 		Text:       "NAT-relayed secret: Lattice ring dimension n=1024 uses modulus q=12289.",

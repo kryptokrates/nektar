@@ -154,7 +154,7 @@ func (s *Service) EvaluateSellableFragment(
 	if blockedRule := checkScrubSellRule(f); blockedRule != "" {
 		return SellEvaluation{Allowed: false, Reason: "scrub_blocked:" + blockedRule}
 	}
-	if f.Tainted && !f.Distilled {
+	if f.Tainted {
 		return SellEvaluation{Allowed: false, Reason: "tainted_resale_forbidden"}
 	}
 	return SellEvaluation{Allowed: true}

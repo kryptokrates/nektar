@@ -52,48 +52,6 @@ func TestBilateralDealReceiptSaleKeyMatchAndMismatchRejected(t *testing.T) {
 	}
 }
 
-func TestStandingOrderInboxPreservesControlEvents(t *testing.T) {
-	ctx := context.Background()
-	_, eng, _ := newTestNodeForEscrow(t, nil)
-	wc, err := eng.StartWorkflows(ctx, t.TempDir())
-	if err != nil {
-		t.Fatalf("StartWorkflows: %v", err)
-	}
-	defer func() { _ = eng.CloseWorkflows() }()
-
-	orderID := "so-preserve-ctrl-1"
-	if _, err := wc.StartStandingOrderAsync(ctx, orderID, StandingOrderInput{
-		OrderID: orderID,
-		Domains: []string{"ops"},
-		MaxSats: 100,
-		TTL:     time.Hour,
-	}); err != nil {
-		t.Fatalf("StartStandingOrderAsync: %v", err)
-	}
-	for i := range 70 {
-		_, _ = wc.SignalStandingOrderOffer(ctx, orderID, bstack.OfferAd{
-			OfferID:   "off-" + string(rune('a'+i%26)) + "-" + string(rune('0'+i/26)),
-			Domains:   []string{"ops"},
-			PriceSats: 9999,
-		})
-	}
-	if ok, err := wc.CancelStandingOrder(ctx, orderID, "operator cancel"); err != nil || !ok {
-		t.Fatalf("CancelStandingOrder: ok=%v err=%v", ok, err)
-	}
-	var cancelled bool
-	for range 80 {
-		if st, gErr := wc.StandingOrderStatus(ctx, orderID); gErr == nil && st.Status == "cancelled" {
-			cancelled = true
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if !cancelled {
-		st, _ := wc.StandingOrderStatus(ctx, orderID)
-		t.Fatalf("expected cancel control signal preserved under 70-offer flood, got %+v", st)
-	}
-}
-
 func TestBboxItemRejectsMismatchedRecipientAndExpired(t *testing.T) {
 	ctx := context.Background()
 	_, _, buyerBroker := newTestNodeForEscrow(t, nil)

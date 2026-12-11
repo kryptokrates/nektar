@@ -55,7 +55,7 @@ func TestStableKeysAllowedDomainsAndZeroScoreRejection(t *testing.T) {
 
 	// AllowedDomains enforcement on Policy.
 	pol := DefaultPolicy()
-	pol.AllowedDomains = map[string]bool{"bsv": true, "ops": true}
+	pol.AllowedDomains = []string{"bsv", "ops"}
 	if err := pol.CanSpendForDomains("seller-1", []string{"bsv"}, 100); err != nil {
 		t.Fatalf("expected allowed domain bsv to pass, got %v", err)
 	}

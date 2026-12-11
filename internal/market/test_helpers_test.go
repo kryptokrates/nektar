@@ -5,22 +5,68 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"testing"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
+	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/contracts"
+	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/memrepo"
-	"github.com/kryptokrates/nektar/internal/reputation"
+	"github.com/kryptokrates/nektar/internal/store"
 )
 
-// Test-only helpers relocated out of production files so the production binary
-// only compiles the live 6D ranking and broker/workflow trade paths.
+// Test-only helpers relocated out of production files.
 
-func RankOffersWithRepAndBonds(want bstack.WantAd, offers []bstack.OfferAd, pol *Policy, rep6D map[string]reputation.Vector6D, verifiedBondSats map[string]uint64) []ScoredOffer {
-	return RankOffersWith6DReputation(want, offers, pol, rep6D, verifiedBondSats)
+func newTestNodeForEscrow(t *testing.T, sharedPort *chain.Port) (*memory.Service, *Engine, *Broker) {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := store.Open(dir + "/nektar.db")
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	port := sharedPort
+	if port == nil {
+		port, err = chain.Open(ctx, chain.Config{Network: "memory", DataDir: dir})
+		if err != nil {
+			t.Fatalf("chain.Open: %v", err)
+		}
+		t.Cleanup(func() { _ = port.Close() })
+	}
+
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatalf("memory.New: %v", err)
+	}
+	pol := DefaultPolicy()
+	eng := NewEngine(mem, pol)
+	disc := discovery.New(mem, nil, nil)
+	brk := NewBroker(mem, eng, disc, BrokerConfig{})
+	t.Cleanup(func() { brk.Stop() })
+	pol.ZeroConfMaxSats = 10_000
+	pol.SetEscrowMode(EscrowModeAlways, 1)
+	return mem, eng, brk
+}
+
+func startLiveWorkflowsForTest(t *testing.T, ctx context.Context, eng *Engine) (rc *WorkflowClient, cleanup func()) {
+	t.Helper()
+	wc, err := eng.StartWorkflows(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("StartWorkflows: %v", err)
+	}
+	return wc, func() {
+		_ = eng.CloseWorkflows()
+	}
+}
+
+func RankOffersWithRepAndBonds(want bstack.WantAd, offers []bstack.OfferAd, pol *Policy, _ any, _ map[string]uint64) []ScoredOffer {
+	return RankOffers(want, offers, pol)
 }
 
 func ExecuteAtomicKnowledgeTrade(

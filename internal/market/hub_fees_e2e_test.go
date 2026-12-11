@@ -24,7 +24,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nektarmod "github.com/kryptokrates/nektar/module"
 )
@@ -179,7 +178,7 @@ func TestTermsRouteBRC104And105PaidLookupEndToEnd(t *testing.T) {
 
 	// 2. Funded Buyer Agent discovers GET /ls_nektar/terms and pays automatically via BRC-104 + BRC-105 AtomicBEEF!
 	buyerMem, buyerBroker := newSharedTestNode(t, ctx, shared, []string{frontSrv.URL}, false)
-	if _, err := spendpolicy.ApprovePolicyPreset(buyerMem.DB(), buyerBroker.Engine().Policy(), "buyer", nil, "test"); err != nil {
+	if _, err := market.ApprovePolicyPreset(buyerMem.DB(), buyerBroker.Engine().Policy(), "buyer", nil, "test"); err != nil {
 		t.Fatalf("approve buyer policy: %v", err)
 	}
 	terms, err := buyerBroker.Discovery().FetchHubTerms(ctx, frontSrv.URL, true)
@@ -231,7 +230,7 @@ func TestOverlayHostMultiAgentAndNATBboxEndToEnd(t *testing.T) {
 	})
 
 	sellerMem, sellerBroker := newSharedTestNode(t, ctx, shared, []string{ts.URL}, true)
-	if _, err := spendpolicy.ApprovePolicyPreset(sellerMem.DB(), sellerBroker.Engine().Policy(), "both", nil, "test"); err != nil {
+	if _, err := market.ApprovePolicyPreset(sellerMem.DB(), sellerBroker.Engine().Policy(), "both", nil, "test"); err != nil {
 		t.Fatalf("seller approve policy: %v", err)
 	}
 	if _, err := sellerMem.Remember(ctx, memory.RememberInput{
@@ -253,7 +252,7 @@ func TestOverlayHostMultiAgentAndNATBboxEndToEnd(t *testing.T) {
 	sellerBroker.Start(ctx)
 
 	buyerMem, buyerBroker := newSharedTestNode(t, ctx, shared, []string{ts.URL}, false)
-	if _, err := spendpolicy.ApprovePolicyPreset(buyerMem.DB(), buyerBroker.Engine().Policy(), "buyer", nil, "test"); err != nil {
+	if _, err := market.ApprovePolicyPreset(buyerMem.DB(), buyerBroker.Engine().Policy(), "buyer", nil, "test"); err != nil {
 		t.Fatalf("buyer approve policy: %v", err)
 	}
 	buyerBroker.Start(ctx)

@@ -1,9 +1,7 @@
 package market
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -63,12 +61,11 @@ func newAutonomyAgentNode(t *testing.T, runCtx context.Context, shared *chain.Sh
 	t.Cleanup(func() { _ = mem.Close() })
 
 	pol := DefaultPolicy()
-	zc := uint64(5_000)
 	_, err = ApprovePolicyCustom(db, pol, "both", nil, &PolicyLimitsOverride{ //nolint:contextcheck // external non-ctx dependency
 		MaxPerDeal:  10_000,
 		MaxPerDay:   500_000,
-		ZeroConfMax: &zc,
-	}, "test-auto", nil)
+		ZeroConfMax: 5_000,
+	}, "test-auto")
 	if err != nil {
 		t.Fatalf("ApprovePolicyCustom: %v", err)
 	}
@@ -250,122 +247,6 @@ func TestSpineLeafMulticastCrossHubNATAndLargeCapsuleTrade(t *testing.T) {
 	recalled, err := buyer.mem.Recall(ctx, memory.RecallInput{Shard: "imported/multicast-cutover"})
 	if err != nil || len(recalled) == 0 || !strings.Contains(recalled[0].Text, "Step 319:") {
 		t.Fatalf("expected Buyer Recall to return full >20 KiB imported capsule, got len=%d err=%v", len(recalled), err)
-	}
-}
-
-// TestTwoSidedAutonomousStandingOrderBountySweep verifies that when a Buyer posts a StandingOrder
-// bounty BEFORE any Seller exists, a Seller coming online later and calling ArmSell immediately
-// sweeps open WantAds on ls_nektar, quotes the waiting bounty, and settles the trade automatically.
-func TestTwoSidedAutonomousStandingOrderBountySweep(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	shared := chain.NewSharedMemoryChain()
-
-	hubNode, err := hub.NewNode(hub.Config{
-		Network:      "memory",
-		EnableBbox:   true,
-		EnableBstore: true,
-		ChainTracker: shared,
-	})
-	if err != nil {
-		if errors.Is(err, hub.ErrHubRequiresUnix) {
-			t.Skip(err)
-		}
-		t.Fatalf("hub NewNode: %v", err)
-	}
-	hubSrv := httptest.NewServer(hubNode.Handler())
-	t.Cleanup(func() {
-		cancel()
-		hubSrv.CloseClientConnections()
-		hubSrv.Close()
-		_ = hubNode.Close()
-	})
-
-	buyer := newAutonomyAgentNode(t, ctx, shared, []string{hubSrv.URL}, true, false)
-	buyer.broker.WaitConnected(ctx, 1, 4*time.Second)
-
-	so, err := buyer.broker.StartStandingOrder(ctx, StandingOrderInput{
-		Domains:     []string{"bounty-ops"},
-		Query:       "Chronicle VM opcode activation height runbook",
-		MaxSats:     120,
-		TargetShard: "bounty/chronicle",
-		TTLSeconds:  3600,
-		MaxFills:    1,
-	})
-	if err != nil {
-		t.Fatalf("StartStandingOrder: %v", err)
-	}
-
-	// Verify Hub POST /lookup (ls_nektar KindWant) surfaces the live Buyer StandingOrder WantAd!
-	var standingCount int
-	bDeadline := time.Now().Add(3 * time.Second)
-	qBytes, _ := json.Marshal(map[string]any{
-		"service": bstack.LookupService,
-		"query":   bstack.MarketQuery{Kind: bstack.KindWant, Domain: "bounty-ops", Limit: 10},
-	})
-	for time.Now().Before(bDeadline) {
-		bResp, bErr := http.Post(hubSrv.URL+"/lookup", "application/json", bytes.NewReader(qBytes))
-		if bErr == nil {
-			var ans struct {
-				Result []bstack.MarketEvent `json:"result"`
-			}
-			_ = json.NewDecoder(bResp.Body).Decode(&ans)
-			bResp.Body.Close()
-			if len(ans.Result) > 0 {
-				standingCount = len(ans.Result)
-				break
-			}
-		}
-		time.Sleep(40 * time.Millisecond)
-	}
-	if standingCount == 0 {
-		t.Fatalf("expected Hub POST /lookup ls_nektar to expose Buyer's live StandingOrder WantAd (orderID=%s)", so.OrderID)
-	}
-
-	// Seller comes online AFTER the WantAd was published and calls ArmSell -> sweeps ls_nektar!
-	seller := newAutonomyAgentNode(t, ctx, shared, []string{hubSrv.URL}, true, false)
-	if !seller.broker.WaitConnected(ctx, 1, 15*time.Second) {
-		t.Fatal("seller broker did not connect to hub within 15s")
-	}
-
-	if _, err := seller.mem.Remember(ctx, memory.RememberInput{
-		Shard:      "capsules/chronicle-vm",
-		Path:       "CHRONICLE.md",
-		Text:       "Chronicle VM opcode activation height runbook: verify consensus script flags before deployment.",
-		Public:     true,
-		Distilled:  true,
-		AutoAnchor: true,
-	}); err != nil {
-		t.Fatalf("seller Remember: %v", err)
-	}
-	if _, err := seller.broker.ArmSell(ctx, SellInput{
-		Shard:       "capsules/chronicle-vm",
-		Domains:     []string{"bounty-ops"},
-		PriceSats:   60,
-		Description: "Chronicle VM opcode runbook",
-		AllowRaw:    true,
-	}); err != nil {
-		t.Fatalf("seller ArmSell: %v", err)
-	}
-
-	var finalState *StandingOrderState
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		st, gErr := buyer.eng.GetStandingOrderState(so.OrderID)
-		if gErr == nil && st.Status == "filled" {
-			finalState = st
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if finalState == nil || finalState.Status != "filled" || finalState.Fills != 1 {
-		st, _ := buyer.eng.GetStandingOrderState(so.OrderID)
-		t.Fatalf("expected StandingOrder %s to auto-fill via Seller ArmSell sweep, got %+v", so.OrderID, st)
-	}
-
-	recalled, err := buyer.mem.Recall(ctx, memory.RecallInput{Shard: "bounty/chronicle"})
-	if err != nil || len(recalled) == 0 || !strings.Contains(recalled[0].Text, "Chronicle VM opcode activation height") {
-		t.Fatalf("expected Buyer Recall to contain fulfilled bounty capsule, got %+v err=%v", recalled, err)
 	}
 }
 

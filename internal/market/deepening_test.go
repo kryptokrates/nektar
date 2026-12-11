@@ -11,7 +11,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -120,29 +119,29 @@ func TestOperatorPolicyKeySeparationFailClosed(t *testing.T) {
 	pol.SetPinnedOperatorPub(opPub)
 
 	// 1. Policy signed by the pinned Operator key activates cleanly.
-	rec, err := spendpolicy.ApprovePolicyPresetSigned(ctx, opMem.DB(), pol, "buyer", []string{"ops"}, "cold-op", nil, opPub, opMem.Chain().SignDigest)
+	rec, err := ApprovePolicyPresetSigned(ctx, opMem.DB(), pol, "buyer", []string{"ops"}, "cold-op", nil, opPub, opMem.Chain().SignDigest)
 	if err != nil {
 		t.Fatalf("ApprovePolicyPresetSigned: %v", err)
 	}
-	if !pol.BuyerApproved || pol.ActivePolicyHash() != rec.PolicyHash || pol.TamperedPoliciesCount() != 0 {
-		t.Fatalf("expected signed policy active; buyer=%v hash=%s tampered=%d", pol.BuyerApproved, pol.ActivePolicyHash(), pol.TamperedPoliciesCount())
+	if !pol.BuyerApproved() || pol.ActivePolicyHash != rec.PolicyHash || pol.TamperedPoliciesCount() != 0 {
+		t.Fatalf("expected signed policy active; buyer=%v hash=%s tampered=%d", pol.BuyerApproved(), pol.ActivePolicyHash, pol.TamperedPoliciesCount())
 	}
 
 	// 2. Rogue/agent-signed policy under a different key MUST be rejected fail-closed!
 	_ = opMem.DB().RevokeOperatorPolicy(rec.PolicyID)
-	if _, err := spendpolicy.ApprovePolicyPresetSigned(ctx, opMem.DB(), pol, "both", []string{"ops"}, "rogue-agent", nil, roguePub, rogueMem.Chain().SignDigest); err != nil {
+	if _, err := ApprovePolicyPresetSigned(ctx, opMem.DB(), pol, "both", []string{"ops"}, "rogue-agent", nil, roguePub, rogueMem.Chain().SignDigest); err != nil {
 		t.Fatalf("save rogue policy: %v", err)
 	}
 	if err := SyncPolicyFromDB(opMem.DB(), pol); err != nil {
 		t.Fatalf("SyncPolicyFromDB: %v", err)
 	}
-	if pol.BuyerApproved || pol.SellerApproved || pol.MaxSatsPerDeal != 0 || pol.TamperedPoliciesCount() != 1 {
+	if pol.BuyerApproved() || pol.SellerApproved() || pol.MaxSatsPerDeal != 0 || pol.TamperedPoliciesCount() != 1 {
 		t.Fatalf("expected pinned operator check to fail closed on rogue policy, got buyer=%v seller=%v max=%d tampered=%d",
-			pol.BuyerApproved, pol.SellerApproved, pol.MaxSatsPerDeal, pol.TamperedPoliciesCount())
+			pol.BuyerApproved(), pol.SellerApproved(), pol.MaxSatsPerDeal, pol.TamperedPoliciesCount())
 	}
 
 	// 3. Tampering with MaxPerDeal in SQLite after valid signing MUST also fail closed!
-	validRec, err := spendpolicy.ApprovePolicyPresetSigned(ctx, opMem.DB(), pol, "buyer", []string{"ops"}, "cold-op", nil, opPub, opMem.Chain().SignDigest)
+	validRec, err := ApprovePolicyPresetSigned(ctx, opMem.DB(), pol, "buyer", []string{"ops"}, "cold-op", nil, opPub, opMem.Chain().SignDigest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,9 +153,9 @@ func TestOperatorPolicyKeySeparationFailClosed(t *testing.T) {
 	if err := SyncPolicyFromDB(opMem.DB(), pol); err != nil {
 		t.Fatal(err)
 	}
-	if pol.BuyerApproved || pol.MaxSatsPerDeal != 0 || pol.TamperedPoliciesCount() < 1 {
+	if pol.BuyerApproved() || pol.MaxSatsPerDeal != 0 || pol.TamperedPoliciesCount() < 1 {
 		t.Fatalf("expected SQLite-tampered policy to fail closed, got buyer=%v max=%d tampered=%d",
-			pol.BuyerApproved, pol.MaxSatsPerDeal, pol.TamperedPoliciesCount())
+			pol.BuyerApproved(), pol.MaxSatsPerDeal, pol.TamperedPoliciesCount())
 	}
 }
 
@@ -221,18 +220,6 @@ func TestObligationsLifecycleAndBookReconciliation(t *testing.T) {
 		PriceSats:       150,
 	})
 	_, _ = cleanMem.DB().AddDailySpend("market_daily_spend", 150)
-	_ = cleanMem.DB().UpsertReputation6D(store.Reputation6DRow{
-		Net:               "memory",
-		SubjectPub:        sellerPub,
-		OntologyID:        "global",
-		SubjectRole:       store.RepSubjectSeller,
-		AccBP:             8500,
-		DispBP:            10000,
-		CompositeBP:       8500,
-		DirectDeals:       1,
-		AttestCount:       1,
-		SettledVolumeSats: 150,
-	})
 
 	cleanRep, err := ReconcileBooks(cleanMem.DB(), nil, time.Now())
 	if err != nil {

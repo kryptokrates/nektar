@@ -1,6 +1,7 @@
 package market
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -86,8 +87,10 @@ func PolicyProfileDefaults(tier string) (PolicyProfile, bool) {
 		return PolicyProfile{Name: "read-only", Roles: nil, MaxPerDeal: 0, MaxPerDay: 0, ZeroConfMax: 0}, true
 	case "low", "cautious":
 		return PolicyProfile{Name: "low", Roles: []string{"buyer", "seller"}, MaxPerDeal: 250, MaxPerDay: 2_500, ZeroConfMax: 250}, true
-	case "standard", "default", "balanced":
+	case "standard", "default", "balanced", "both":
 		return PolicyProfile{Name: "standard", Roles: []string{"buyer", "seller"}, MaxPerDeal: 1_000, MaxPerDay: 10_000, ZeroConfMax: 1_000}, true
+	case "buyer":
+		return PolicyProfile{Name: "buyer", Roles: []string{"buyer"}, MaxPerDeal: 1_000, MaxPerDay: 10_000, ZeroConfMax: 1_000}, true
 	case "high", "pro":
 		return PolicyProfile{Name: "high", Roles: []string{"buyer", "seller"}, MaxPerDeal: 10_000, MaxPerDay: 100_000, ZeroConfMax: 2_500}, true
 	case "seller-only", "seller":
@@ -97,20 +100,21 @@ func PolicyProfileDefaults(tier string) (PolicyProfile, bool) {
 	}
 }
 
-// DefaultPolicy returns safe conservative defaults for opt-in manual Capsule trades.
+// DefaultPolicy returns safe fail-closed defaults for opt-in manual Capsule trades.
+// Counterparty 0-conf and autonomous buying/selling remain disabled until explicitly approved.
 func DefaultPolicy() *Policy {
 	return &Policy{
 		MaxSatsPerDeal:           5_000,
 		MaxSatsPerDay:            25_000,
 		MaxHubFeePerTxSats:       250,
 		MaxHubFeePerDaySats:      2_500,
-		ZeroConfMaxSats:          1_000,
-		ZeroConfMaxAggregateSats: 10_000,
+		ZeroConfMaxSats:          0,
+		ZeroConfMaxAggregateSats: 0,
 		AutoEscrowAbove:          DefaultEscrowMinSat,
 		EscrowMode:               EscrowModeAuto,
 		BlockedSellers:           make(map[string]bool),
 		PreferredSellers:         make(map[string]bool),
-		AllowSell:                true,
+		AllowSell:                false,
 		dayKey:                   time.Now().UTC().Format("2006-01-02"),
 	}
 }
@@ -197,6 +201,17 @@ func (p *Policy) IsKillSwitchEngaged() bool {
 	return false
 }
 
+// SetEscrowMode updates the escrow policy mode and threshold safely under p.mu.
+func (p *Policy) SetEscrowMode(mode string, autoAbove uint64) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.EscrowMode = strings.ToLower(strings.TrimSpace(mode))
+	p.AutoEscrowAbove = autoAbove
+	p.mu.Unlock()
+}
+
 // ShouldUseEscrow reports whether a deal of priceSats should settle via DisclosureSale escrow.
 func (p *Policy) ShouldUseEscrow(priceSats uint64) bool {
 	if p == nil {
@@ -242,29 +257,26 @@ func (p *Policy) IsPreferredSeller(sellerPub string) bool {
 // ZeroConfLimits returns (maxPerTx, maxAggregate, maxUnconfirmedAncestors) ceilings for 0-conf settlement.
 func (p *Policy) ZeroConfLimits() (uint64, uint64, int) {
 	if p == nil {
-		return 1_000, 10_000, 25
+		return 0, 0, 25
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	per := p.ZeroConfMaxSats
-	if per == 0 {
-		per = 1_000
-	}
 	agg := p.ZeroConfMaxAggregateSats
-	if agg == 0 {
+	if per > 0 && agg == 0 {
 		agg = max(per*10, 10_000)
 	}
 	return per, agg, 25
 }
 
-// BuyerApproved reports whether an active operator buyer policy (or permissive test default) allows buying.
+// BuyerApproved reports whether an active operator buyer policy allows buying.
 func (p *Policy) BuyerApproved() bool {
 	if p == nil {
 		return false
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.BuyerPolicyApproved || p.ActivePolicyHash == ""
+	return p.BuyerPolicyApproved
 }
 
 // SellerApproved reports whether an active operator seller policy allows selling.
@@ -274,7 +286,7 @@ func (p *Policy) SellerApproved() bool {
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.AllowSell && (p.SellerPolicyApproved || p.ActivePolicyHash == "")
+	return p.AllowSell && p.SellerPolicyApproved
 }
 
 func (p *Policy) rollDayLocked() {
@@ -308,7 +320,7 @@ func (p *Policy) CanSpendForDomains(sellerPub string, domains []string, priceSat
 	if len(p.AllowedDomains) > 0 && len(domains) > 0 && !domainSlicesOverlap(p.AllowedDomains, domains) {
 		return ErrDomainNotAllowed
 	}
-	if p.MaxSatsPerDeal > 0 && priceSats > p.MaxSatsPerDeal {
+	if priceSats > 0 && (p.MaxSatsPerDeal == 0 || priceSats > p.MaxSatsPerDeal) {
 		return fmt.Errorf("%w: %d > %d", ErrExceedsMaxPerDeal, priceSats, p.MaxSatsPerDeal)
 	}
 	spent := p.spentToday
@@ -320,7 +332,7 @@ func (p *Policy) CanSpendForDomains(sellerPub string, domains []string, priceSat
 			spent = dbSpent
 		}
 	}
-	if p.MaxSatsPerDay > 0 && spent+priceSats > p.MaxSatsPerDay {
+	if priceSats > 0 && (p.MaxSatsPerDay == 0 || spent+priceSats > p.MaxSatsPerDay) {
 		return fmt.Errorf("%w: spent=%d + %d > %d", ErrExceedsDailyCap, spent, priceSats, p.MaxSatsPerDay)
 	}
 	if p.spendGuard != nil {
@@ -393,8 +405,8 @@ func (p *Policy) Snapshot() (kill bool, maxDeal, maxDay, zeroConfMax, spent uint
 		}
 	}
 	kill = p.KillSwitch || (p.spendGuard != nil && p.spendGuard.KillSwitchActive())
-	buyerOK = p.BuyerPolicyApproved || p.ActivePolicyHash == ""
-	sellerOK = p.AllowSell && (p.SellerPolicyApproved || p.ActivePolicyHash == "")
+	buyerOK = p.BuyerPolicyApproved
+	sellerOK = p.AllowSell && p.SellerPolicyApproved
 	return kill, p.MaxSatsPerDeal, p.MaxSatsPerDay, p.ZeroConfMaxSats, spent, buyerOK, sellerOK
 }
 
@@ -438,8 +450,8 @@ func (p *Policy) SnapshotMap() map[string]any {
 		"blockedSellers":           blocked,
 		"preferredSellers":         preferred,
 		"allowSell":                p.AllowSell,
-		"buyerApproved":            p.BuyerPolicyApproved || p.ActivePolicyHash == "",
-		"sellerApproved":           p.AllowSell && (p.SellerPolicyApproved || p.ActivePolicyHash == ""),
+		"buyerApproved":            p.BuyerPolicyApproved,
+		"sellerApproved":           p.AllowSell && p.SellerPolicyApproved,
 		"activePolicyHash":         p.ActivePolicyHash,
 		"killSwitch":               killActive,
 	}
@@ -498,6 +510,16 @@ func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
 	defer pol.mu.Unlock()
 
 	if len(recs) == 0 {
+		if len(allRecs) > 0 {
+			// All persisted operator policies were revoked: fail closed to zero caps.
+			pol.BuyerPolicyApproved = false
+			pol.SellerPolicyApproved = false
+			pol.AllowSell = false
+			pol.MaxSatsPerDeal = 0
+			pol.MaxSatsPerDay = 0
+			pol.ZeroConfMaxSats = 0
+			pol.ActivePolicyHash = "revoked"
+		}
 		return nil
 	}
 	tampered := 0
@@ -559,9 +581,6 @@ func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
 		}
 	}
 	pol.AllowSell = pol.SellerPolicyApproved
-	if pol.spendGuard != nil && pol.MaxSatsPerDay > 0 {
-		pol.spendGuard.SetLimits(0, pol.MaxSatsPerDay)
-	}
 	return nil
 }
 
@@ -570,23 +589,25 @@ func ApprovePolicyPreset(db *store.DB, pol *Policy, preset string, domains []str
 	return ApprovePolicyCustom(db, pol, preset, domains, nil, approvedBy)
 }
 
-// ApprovePolicyPresetSigned persists a preset operator policy signed by signDigest(digest32) -> DER sig.
+// ApprovePolicyPresetSigned persists a preset operator policy signed by signDigest(ctx, digest32) -> DER sig.
 func ApprovePolicyPresetSigned(
+	ctx context.Context,
 	db *store.DB,
 	pol *Policy,
 	preset string,
 	domains []string,
 	approvedBy string,
+	limits *PolicyLimitsOverride,
 	operatorPubHex string,
-	signDigest func([]byte) ([]byte, error),
+	signDigest func(context.Context, []byte) ([]byte, error),
 ) (store.OperatorPolicyRecord, error) {
-	rec, err := buildOperatorPolicyRecord(preset, domains, nil, approvedBy)
+	rec, err := buildOperatorPolicyRecord(preset, domains, limits, approvedBy)
 	if err != nil {
 		return store.OperatorPolicyRecord{}, err
 	}
 	if operatorPubHex != "" && signDigest != nil {
 		digest, _ := hex.DecodeString(rec.PolicyHash)
-		sig, sErr := signDigest(digest)
+		sig, sErr := signDigest(ctx, digest)
 		if sErr != nil {
 			return store.OperatorPolicyRecord{}, sErr
 		}
@@ -686,7 +707,7 @@ func buildOperatorPolicyRecord(preset string, domains []string, limits *PolicyLi
 	}
 	now := time.Now().Unix()
 	rec := store.OperatorPolicyRecord{
-		PolicyID:    fmt.Sprintf("pol-%s-%d", prof.Name, now),
+		PolicyID:    fmt.Sprintf("pol-%s-%d", prof.Name, time.Now().UnixNano()),
 		Roles:       append([]string(nil), prof.Roles...),
 		Domains:     normDoms,
 		MaxPerDeal:  maxDeal,

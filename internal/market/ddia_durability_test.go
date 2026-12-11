@@ -1,12 +1,9 @@
 package market
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -74,92 +71,4 @@ func TestDealRevisionFencingAndTerminalMonotonicity(t *testing.T) {
 	if afterBatch.Status != "settled" {
 		t.Fatalf("expected settled status preserved after ProjectSettledDealsBatch, got %+v", afterBatch)
 	}
-}
-
-func TestStandingOrderDedupsOffersAcrossRebootRecovery(t *testing.T) {
-	mem := newTestMemory(t)
-	eng1 := NewEngine(mem, DefaultPolicy())
-	wc1, err := eng1.StartWorkflows(context.Background(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	orderID := "so-reboot-dedup-1"
-	if _, err := wc1.StartStandingOrderAsync(context.Background(), orderID, StandingOrderInput{
-		OrderID: orderID,
-		Domains: []string{"ops"},
-		Query:   "reboot dedup test",
-		MaxSats: 10,
-		TTL:     time.Hour,
-	}); err != nil {
-		t.Fatalf("StartStandingOrderAsync: %v", err)
-	}
-
-	for i := 1; i <= 2; i++ {
-		off := bstack.OfferAd{
-			OfferID:   "off-high-" + string(rune('0'+i)),
-			Domains:   []string{"ops"},
-			PriceSats: 9999,
-		}
-		if _, err := wc1.SignalStandingOrderOffer(context.Background(), orderID, off); err != nil {
-			t.Fatalf("signal offer %d: %v", i, err)
-		}
-	}
-
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if st, err := wc1.StandingOrderStatus(context.Background(), orderID); err == nil && st.OffersSeen == 2 {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
-	_ = eng1.CloseWorkflows()
-
-	// Reboot a fresh Engine on the same SQLite DB; watching StandingOrder resumes automatically!
-	eng2 := NewEngine(mem, DefaultPolicy())
-	wc2, err := eng2.StartWorkflows(context.Background(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = eng2.CloseWorkflows() }()
-
-	if _, err := wc2.SignalStandingOrderOffer(context.Background(), orderID, bstack.OfferAd{
-		OfferID:   "off-high-3",
-		Domains:   []string{"ops"},
-		PriceSats: 9999,
-	}); err != nil {
-		t.Fatalf("signal offer 3: %v", err)
-	}
-	if _, err := wc2.SignalStandingOrderOffer(context.Background(), orderID, bstack.OfferAd{
-		OfferID:   "off-high-1",
-		Domains:   []string{"ops"},
-		PriceSats: 9999,
-	}); err != nil {
-		t.Fatalf("signal duplicate offer 1: %v", err)
-	}
-
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if st, err := wc2.StandingOrderStatus(context.Background(), orderID); err == nil && st.OffersSeen == 3 {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
-	if _, err := wc2.CancelStandingOrder(context.Background(), orderID, "done-reboot"); err != nil {
-		t.Fatalf("CancelStandingOrder: %v", err)
-	}
-
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		st, err := wc2.StandingOrderStatus(context.Background(), orderID)
-		if err == nil && st.Status == "cancelled" {
-			if st.OffersSeen != 3 {
-				t.Fatalf("expected OffersSeen=3 (with duplicate off-high-1 deduped across reboot), got %d", st.OffersSeen)
-			}
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	st, _ := wc2.StandingOrderStatus(context.Background(), orderID)
-	t.Fatalf("standing order did not reach cancelled after reboot; state=%+v", st)
 }

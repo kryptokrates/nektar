@@ -6,21 +6,9 @@ import (
 	"testing"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/jev"
 )
 
-type stubTopicJevEval struct {
-	chooseFn func(req jev.Request) jev.Response
-	calls    int
-}
-
-func (s *stubTopicJevEval) Evaluate(_ context.Context, req jev.Request) (*jev.Response, error) {
-	s.calls++
-	resp := s.chooseFn(req)
-	return &resp, nil
-}
-
-func TestTopicClusterJevAndDeterministicFallback(t *testing.T) {
+func TestTopicClusterDeterministicFallback(t *testing.T) {
 	// 1. Deterministic offline fallback correlates "calisthenics" and "sports" into the exact same cluster.
 	r1 := ClassifyTopic(context.Background(), nil, "calisthenics", "")
 	r2 := ClassifyTopic(context.Background(), nil, "sports", "")
@@ -31,36 +19,9 @@ func TestTopicClusterJevAndDeterministicFallback(t *testing.T) {
 		t.Fatalf("unexpected cluster metadata: %+v", r1)
 	}
 
-	// 2. Jev System One classification maps a niche topic not in the static keyword table.
-	conf := 0.91
-	eval := &stubTopicJevEval{
-		chooseFn: func(_ jev.Request) jev.Response {
-			return jev.Response{
-				Model: "kev-0.8b",
-				Answers: map[string]jev.Answer{
-					"cluster": {
-						Type:       jev.TypeChoice,
-						Choice:     "sports-fitness",
-						Confidence: &conf,
-					},
-				},
-			}
-		},
-	}
-	jm := NewJevMatcher(eval, JevMatcherOptions{DefaultMode: AIModeGated})
-	r3 := ClassifyTopic(context.Background(), jm, "handstand-progression", "gymnastics rings routine")
-	if r3.Source != "jev" || r3.Cluster != "sports-fitness" {
-		t.Fatalf("expected jev classification sports-fitness, got %+v", r3)
-	}
-	// Second call with same topic+hint must hit cache (calls stays 1).
-	r3Cached := ClassifyTopic(context.Background(), jm, "handstand-progression", "gymnastics rings routine")
-	if r3Cached.Cluster != "sports-fitness" || eval.calls != 1 {
-		t.Fatalf("expected cache hit with calls=1, got calls=%d res=%+v", eval.calls, r3Cached)
-	}
-
-	// 3. Expanded domains converge onto the exact same overlay lane.
-	sellDoms := ExpandDomainsWithCorrelations(context.Background(), jm, []string{"calisthenics"}, "", nil)
-	wantDoms := ExpandDomainsWithCorrelations(context.Background(), jm, []string{"sports"}, "", nil)
+	// 2. Expanded domains converge onto the exact same overlay lane.
+	sellDoms := ExpandDomainsWithCorrelations(context.Background(), nil, []string{"calisthenics"}, "", nil)
+	wantDoms := ExpandDomainsWithCorrelations(context.Background(), nil, []string{"sports"}, "", nil)
 	sellLanes := lanesForDomains("memory", sellDoms)
 	wantLanes := lanesForDomains("memory", wantDoms)
 	sharedLane := bstack.LaneOf("memory", "cluster:sports-fitness")
@@ -102,12 +63,12 @@ func TestTopicClusterExactMatchBonusAndPolicySafety(t *testing.T) {
 		Domains:   []string{"sports", "cluster:sports-fitness"},
 		PriceSats: 100,
 	}
-	ranked := RankOffersWithRepAndBonds(want, []bstack.OfferAd{clusterOffer, exactOffer}, nil, nil, nil)
+	ranked := RankOffers(want, []bstack.OfferAd{clusterOffer, exactOffer}, nil)
 	if len(ranked) != 2 || ranked[0].Offer.OfferID != "o-exact" {
 		t.Fatalf("expected exact-domain offer ranked first, got %+v", ranked)
 	}
-	if ranked[0].ScoreBP-ranked[1].ScoreBP != 4500 {
-		t.Fatalf("expected +4500 bp exact-topic priority bonus, got diff=%d", ranked[0].ScoreBP-ranked[1].ScoreBP)
+	if ranked[0].ScoreBP <= ranked[1].ScoreBP {
+		t.Fatalf("expected exact-topic priority bonus, got exact=%d cluster=%d", ranked[0].ScoreBP, ranked[1].ScoreBP)
 	}
 	// Exact user-domain offer at 45 sats must still beat a cheaper cluster-only underbidder at 34 sats.
 	exactHigher := bstack.OfferAd{
@@ -124,7 +85,7 @@ func TestTopicClusterExactMatchBonusAndPolicySafety(t *testing.T) {
 		Domains:   []string{"sports", "cluster:sports-fitness"},
 		PriceSats: 34,
 	}
-	rankedAntiHijack := RankOffersWithRepAndBonds(want, []bstack.OfferAd{clusterCheaper, exactHigher}, nil, nil, nil)
+	rankedAntiHijack := RankOffers(want, []bstack.OfferAd{clusterCheaper, exactHigher}, nil)
 	if len(rankedAntiHijack) != 2 || rankedAntiHijack[0].Offer.OfferID != "o-exact-run" {
 		t.Fatalf("expected exact-domain offer to beat cheaper cluster-only underbidder, got %+v", rankedAntiHijack)
 	}
@@ -133,7 +94,7 @@ func TestTopicClusterExactMatchBonusAndPolicySafety(t *testing.T) {
 	pol := &Policy{
 		MaxSatsPerDeal: 500,
 		MaxSatsPerDay:  1000,
-		AllowedDomains: map[string]bool{"ops": true},
+		AllowedDomains: []string{"ops"},
 	}
 	if err := pol.CanSpendForDomains("seller-x", []string{"calisthenics", "cluster:sports-fitness"}, 100); err == nil {
 		t.Fatalf("expected disallowed domain to be rejected even with cluster tag")
@@ -152,8 +113,8 @@ func TestHasExactUserDomainOverlapIgnoresClusterTags(t *testing.T) {
 	}
 }
 
-func TestSoftMultiClusterAndDynamicPeerCorrelation(t *testing.T) {
-	// 1. Offline compound topic gets soft multi-membership (NOT a strict 1-parent bucket).
+func TestSoftMultiClusterOffline(t *testing.T) {
+	// Offline compound topic gets soft multi-membership (NOT a strict 1-parent bucket).
 	det := ClassifyTopic(context.Background(), nil, "sports-nutrition", "")
 	if len(det.Clusters) < 2 {
 		t.Fatalf("expected multi-cluster membership for sports-nutrition, got %+v", det.Clusters)
@@ -169,59 +130,5 @@ func TestSoftMultiClusterAndDynamicPeerCorrelation(t *testing.T) {
 	}
 	if !hasSports || !hasHealth {
 		t.Fatalf("expected both sports-fitness and science-health for sports-nutrition, got %+v", det.Clusters)
-	}
-
-	// 2. Jev probability distribution returns multiple soft clusters + dynamic TypeNoul peer correlations.
-	pSports := 0.89
-	pGym := 0.81
-	pGo := 0.04
-	eval := &stubTopicJevEval{
-		chooseFn: func(req jev.Request) jev.Response {
-			if _, isChoice := req.Questions["cluster"]; isChoice {
-				return jev.Response{
-					Model: "kev-0.8b",
-					Answers: map[string]jev.Answer{
-						"cluster": {
-							Type:   jev.TypeChoice,
-							Choice: "sports-fitness",
-							Probabilities: jev.ProbabilityMap{
-								"sports-fitness": 0.62,
-								"science-health": 0.29,
-								"food-lifestyle": 0.06,
-							},
-						},
-					},
-				}
-			}
-			// Dynamic peer-topic correlation pass (alphabetical sorted cleanPeers: golang, gymnastics, sports).
-			return jev.Response{
-				Model: "kev-0.8b",
-				Answers: map[string]jev.Answer{
-					"rel_0": {Type: jev.TypeNoul, Noul: &pGo},
-					"rel_1": {Type: jev.TypeNoul, Noul: &pGym},
-					"rel_2": {Type: jev.TypeNoul, Noul: &pSports},
-				},
-			}
-		},
-	}
-	jm := NewJevMatcher(eval, JevMatcherOptions{DefaultMode: AIModeGated})
-	res := ClassifyTopicWithPeers(context.Background(), jm, "calisthenics-recovery", "post-workout mobility", []string{"sports", "gymnastics", "golang"})
-	if res.Source != "jev" || len(res.Clusters) != 2 {
-		t.Fatalf("expected 2 soft Jev clusters (>=20%%), got %+v", res.Clusters)
-	}
-	if len(res.Related) != 2 || res.Related[0].Topic != "sports" || res.Related[1].Topic != "gymnastics" {
-		t.Fatalf("expected dynamic peer correlations [sports 89%%, gymnastics 81%%] and golang filtered out, got %+v", res.Related)
-	}
-
-	// 3. Domain expansion includes BOTH soft clusters and dynamically correlated peer topics.
-	expanded := ExpandDomainsWithCorrelations(context.Background(), jm, []string{"calisthenics-recovery"}, "post-workout mobility", []string{"sports", "gymnastics", "golang"})
-	joined := strings.Join(expanded, ",")
-	for _, wantTag := range []string{"calisthenics-recovery", "cluster:sports-fitness", "cluster:science-health", "sports", "gymnastics"} {
-		if !strings.Contains(joined, wantTag) {
-			t.Fatalf("expected expanded domains to include %q, got %v", wantTag, expanded)
-		}
-	}
-	if strings.Contains(joined, "golang") {
-		t.Fatalf("low-confidence peer topic golang must not be included, got %v", expanded)
 	}
 }

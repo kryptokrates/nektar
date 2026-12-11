@@ -23,8 +23,8 @@ type ObjectStore interface {
 const (
 	// MaxChirpObjectBytes caps any single CHIRP block/blob stored or served (4 MiB Profile 1 max).
 	MaxChirpObjectBytes = 4 << 20
-	// MaxChirpTotalBytes caps any single reassembled CHIRP closure (16 MiB).
-	MaxChirpTotalBytes = 16 << 20
+	// MaxChirpTotalBytes caps any single reassembled CHIRP closure (64 MiB, aligned with memrepo.MaxCapsuleDecodedBytes).
+	MaxChirpTotalBytes = 64 << 20
 	// MaxChirpReferences caps total DAG references followed during CHIRP verification.
 	MaxChirpReferences = 512
 	// DefaultChirpStoreQuotaBytes caps total disk usage of NativeBackendStore (16 GiB default, overridable via NEKTAR_CHIRP_QUOTA_MB).

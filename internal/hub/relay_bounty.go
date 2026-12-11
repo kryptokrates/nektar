@@ -665,7 +665,7 @@ func (n *Node) relayClaimMinerFeeSats(inputCount int) uint64 {
 		return 0 // keep 1 sat/kB default on in-memory/regtest
 	}
 	rate := max(n.minFeeSatPerKB, uint64(100))
-	estBytes := uint64(inputCount)*820 + 64
+	estBytes := uint64(inputCount)*360 + 64
 	return max(uint64(1), (estBytes*rate+999)/1000)
 }
 

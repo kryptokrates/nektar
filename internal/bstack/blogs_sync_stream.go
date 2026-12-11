@@ -3,6 +3,8 @@ package bstack
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -47,7 +49,9 @@ const (
 	// 180 KiB raw + ~1 KiB metadata -> ~241 KiB base64 < 256 KiB blogsMaxContent.
 	MaxInlineBlogsSyncVaultBytes = 180 << 10
 
-	syncChirpBlobMagic = "NKSB"
+	syncChirpBlobMagic          = "NKSB"
+	syncChirpBlobSegmentedMagic = "NKS2"
+	maxSyncChirpSegments        = (MaxChirpTotalBytes / keyed.MaxSegment) + 4
 )
 
 // FormatLightBSVFeedURI formats a NAT-proof 1-way LightBSV `blogs`+`borg` subscription feed URI:
@@ -430,7 +434,10 @@ func parseUnpackedSyncFrame(pt []byte, expectMode string) (*SyncStreamEntry, []b
 
 // SealChirpBlobForEpoch encrypts a large (>180 KiB) shareable capsule under a BRC-369 borg epoch key
 // into a compact binary envelope so Hub `bstore` CHIRP storage holds ZERO plaintext bytes.
-// Wire format: "NKSB" (4B) || epoch (8B BE) || contentID (32B) || commitment (32B) || salt (4B) || wrap (80B) || ciphertext.
+//
+// Wire formats:
+//   - <= 1 MiB (`keyed.MaxSegment`): "NKSB" (4B) || epoch (8B BE) || contentID (32B) || commitment (32B) || salt (4B) || wrap (80B) || single-segment ciphertext.
+//   - >  1 MiB: "NKS2" (4B) || epoch (8B BE) || contentID (32B) || commitment (32B) || salt (4B) || wrap (80B) || segSize (4B BE) || segCount (4B BE) || [ctLen (4B BE) || AES-256-GCM(SymmetricKey(k), SegmentIV(salt, i), seg_i)]...
 func SealChirpBlobForEpoch(epoch int64, epochSym [32]byte, plaintext []byte) ([]byte, error) {
 	if epoch <= 0 || len(plaintext) == 0 {
 		return nil, errors.New("blogs sync: positive epoch and non-empty plaintext required for CHIRP seal")
@@ -449,31 +456,79 @@ func SealChirpBlobForEpoch(epoch int64, epochSym [32]byte, plaintext []byte) ([]
 	if err != nil {
 		return nil, err
 	}
-	ct, err := keyed.SealSegment(k, salt, plaintext)
-	if err != nil {
-		return nil, err
-	}
 	commit := keyed.Commitment(k)
 	wrap, err := keyed.WrapToEpoch(ShardKeyDomain, epochSym, contentID, k, rand.Reader)
 	if err != nil {
 		return nil, err
 	}
 	hdrLen := 4 + 8 + 32 + 32 + keyed.SaltLen + len(wrap)
-	out := make([]byte, hdrLen+len(ct))
-	copy(out[0:4], syncChirpBlobMagic)
-	binary.BigEndian.PutUint64(out[4:12], uint64(epoch))
-	copy(out[12:44], contentID[:])
-	copy(out[44:76], commit[:])
-	copy(out[76:76+keyed.SaltLen], salt[:])
-	copy(out[76+keyed.SaltLen:hdrLen], wrap)
-	copy(out[hdrLen:], ct)
+	if len(plaintext) <= keyed.MaxSegment {
+		ct, sErr := keyed.SealSegment(k, salt, plaintext)
+		if sErr != nil {
+			return nil, sErr
+		}
+		out := make([]byte, hdrLen+len(ct))
+		copy(out[0:4], syncChirpBlobMagic)
+		binary.BigEndian.PutUint64(out[4:12], uint64(epoch))
+		copy(out[12:44], contentID[:])
+		copy(out[44:76], commit[:])
+		copy(out[76:76+keyed.SaltLen], salt[:])
+		copy(out[76+keyed.SaltLen:hdrLen], wrap)
+		copy(out[hdrLen:], ct)
+		return out, nil
+	}
+
+	// Multi-segment BRC-369 section 2.3 encryption for volumetric capsules > 1 MiB (e.g. 1M+ token contexts).
+	symKey := keyed.SymmetricKey(k)
+	defer core.Zero32Array(&symKey)
+	blk, err := aes.NewCipher(symKey[:])
+	if err != nil {
+		return nil, fmt.Errorf("blogs sync: aes cipher: %w", err)
+	}
+	gcm, err := cipher.NewGCM(blk)
+	if err != nil {
+		return nil, fmt.Errorf("blogs sync: gcm: %w", err)
+	}
+	const segSize = keyed.MaxSegment
+	segCount := (len(plaintext) + segSize - 1) / segSize
+	if segCount > maxSyncChirpSegments {
+		return nil, fmt.Errorf("blogs sync: CHIRP payload requires %d segments (max %d)", segCount, maxSyncChirpSegments)
+	}
+	totalLen := hdrLen + 8 + len(plaintext) + segCount*(4+gcm.Overhead())
+	out := make([]byte, 0, totalLen)
+	hdr := make([]byte, hdrLen+8)
+	copy(hdr[0:4], syncChirpBlobSegmentedMagic)
+	binary.BigEndian.PutUint64(hdr[4:12], uint64(epoch))
+	copy(hdr[12:44], contentID[:])
+	copy(hdr[44:76], commit[:])
+	copy(hdr[76:76+keyed.SaltLen], salt[:])
+	copy(hdr[76+keyed.SaltLen:hdrLen], wrap)
+	binary.BigEndian.PutUint32(hdr[hdrLen:hdrLen+4], uint32(segSize))
+	binary.BigEndian.PutUint32(hdr[hdrLen+4:hdrLen+8], uint32(segCount))
+	out = append(out, hdr...)
+
+	var lenBuf [4]byte
+	for i := range segCount {
+		start := i * segSize
+		end := min(start+segSize, len(plaintext))
+		iv := keyed.SegmentIV(salt, uint64(i))
+		ct := gcm.Seal(nil, iv[:], plaintext[start:end], nil)
+		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(ct)))
+		out = append(out, lenBuf[:]...)
+		out = append(out, ct...)
+	}
 	return out, nil
 }
 
-// OpenChirpBlobWithEpoch decrypts a `NKSB` binary blob fetched from `bstore` CHIRP using epochSym.
+// OpenChirpBlobWithEpoch decrypts a `NKSB` (single-segment) or `NKS2` (multi-segment BRC-369) binary blob
+// fetched from `bstore` CHIRP using epochSym.
 func OpenChirpBlobWithEpoch(raw []byte, expectedEpoch int64, epochSym [32]byte) ([]byte, error) {
-	minLen := 4 + 8 + 32 + 32 + keyed.SaltLen + keyed.WrappedKeyLen + 16
-	if len(raw) < minLen || string(raw[:4]) != syncChirpBlobMagic {
+	hdrLen := 4 + 8 + 32 + 32 + keyed.SaltLen + keyed.WrappedKeyLen
+	if len(raw) < hdrLen+16 {
+		return nil, errors.New("blogs sync: invalid NKSB encrypted CHIRP blob")
+	}
+	magic := string(raw[:4])
+	if magic != syncChirpBlobMagic && magic != syncChirpBlobSegmentedMagic {
 		return nil, errors.New("blogs sync: invalid NKSB encrypted CHIRP blob")
 	}
 	blobEpoch := binary.BigEndian.Uint64(raw[4:12])
@@ -486,16 +541,60 @@ func OpenChirpBlobWithEpoch(raw []byte, expectedEpoch int64, epochSym [32]byte) 
 	copy(commit[:], raw[44:76])
 	copy(salt[:], raw[76:76+keyed.SaltLen])
 	wrapStart := 76 + keyed.SaltLen
-	wrapEnd := wrapStart + keyed.WrappedKeyLen
-	wrap := raw[wrapStart:wrapEnd]
-	ct := raw[wrapEnd:]
+	wrap := raw[wrapStart:hdrLen]
 
 	k, err := keyed.UnwrapFromEpoch(ShardKeyDomain, epochSym, cid, wrap, commit)
 	if err != nil {
 		return nil, fmt.Errorf("blogs sync: CHIRP BRC-369 unwrap failed: %w", err)
 	}
 	defer core.Zero32Array(&k)
-	return keyed.OpenSegment(k, salt, ct)
+
+	if magic == syncChirpBlobMagic {
+		return keyed.OpenSegment(k, salt, raw[hdrLen:])
+	}
+
+	if len(raw) < hdrLen+8 {
+		return nil, errors.New("blogs sync: truncated NKS2 segmented CHIRP header")
+	}
+	segSize := int(binary.BigEndian.Uint32(raw[hdrLen : hdrLen+4]))
+	segCount := int(binary.BigEndian.Uint32(raw[hdrLen+4 : hdrLen+8]))
+	if segSize <= 0 || segSize > keyed.MaxSegment || segCount <= 0 || segCount > maxSyncChirpSegments {
+		return nil, fmt.Errorf("blogs sync: invalid NKS2 segment parameters (size=%d count=%d)", segSize, segCount)
+	}
+	symKey := keyed.SymmetricKey(k)
+	defer core.Zero32Array(&symKey)
+	blk, err := aes.NewCipher(symKey[:])
+	if err != nil {
+		return nil, fmt.Errorf("blogs sync: aes cipher: %w", err)
+	}
+	gcm, err := cipher.NewGCM(blk)
+	if err != nil {
+		return nil, fmt.Errorf("blogs sync: gcm: %w", err)
+	}
+
+	pos := hdrLen + 8
+	plain := make([]byte, 0, min(len(raw)-pos, segCount*segSize))
+	for i := range segCount {
+		if pos+4 > len(raw) {
+			return nil, fmt.Errorf("blogs sync: truncated NKS2 segment %d length", i)
+		}
+		ctLen := int(binary.BigEndian.Uint32(raw[pos : pos+4]))
+		pos += 4
+		if ctLen <= gcm.Overhead() || ctLen > segSize+gcm.Overhead() || pos+ctLen > len(raw) {
+			return nil, fmt.Errorf("blogs sync: invalid NKS2 segment %d length %d", i, ctLen)
+		}
+		iv := keyed.SegmentIV(salt, uint64(i))
+		pt, oErr := gcm.Open(nil, iv[:], raw[pos:pos+ctLen], nil)
+		if oErr != nil {
+			return nil, fmt.Errorf("blogs sync: decrypt NKS2 segment %d failed: %w", i, oErr)
+		}
+		plain = append(plain, pt...)
+		pos += ctLen
+	}
+	if pos != len(raw) {
+		return nil, errors.New("blogs sync: trailing bytes after NKS2 segments")
+	}
+	return plain, nil
 }
 
 // VerifiedBlogsBatch holds a cryptographically validated `blb\x01` carrier batch read from `ls_log`.

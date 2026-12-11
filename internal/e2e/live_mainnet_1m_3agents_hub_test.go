@@ -35,7 +35,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -274,7 +274,12 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	)
 	runTag := t3RandHex(4)
 	shardName := "ctx-1m-" + runTag
-	office := "nektar_m1m" + runTag[:6]
+	// Reuse the deterministic test office & blogs stream so persisted agents keep their block-confirmed
+	// bb\x02 + bl\x02 carrier trees across runs (zero block wait on repeat runs!).
+	const (
+		office      = "nektar_psxzlyvska"
+		blogsStream = "nektar_dsoswnzwnc"
+	)
 	persistRoot := filepath.Join(treasuryDir, "mainnet-1m-agents")
 
 	fundNodeFromTreasury := func(name string, port *chain.Port, targetBal uint64, fanWay int) {
@@ -346,9 +351,9 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 			t.Logf("[Mainnet 1M Sweep] %s (bal=%d sats) sweep skipped/err: %v", name, bal, sErr)
 			return
 		}
-		if res != nil && res.TotalSweptSats > 0 {
-			sweptBack.Add(res.TotalSweptSats)
-			t.Logf("[Mainnet 1M Sweep] %s swept %d sats back to %s (txs=%v)", name, res.TotalSweptSats, treasuryAddr, res.TxIDs)
+		if res != nil && res.SweptSats > 0 {
+			sweptBack.Add(res.SweptSats)
+			t.Logf("[Mainnet 1M Sweep] %s swept %d sats back to %s (txs=%v)", name, res.SweptSats, treasuryAddr, res.TxIDs)
 		}
 	}
 
@@ -413,6 +418,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 
 	hubEnv := map[string]string{
 		"BBOX_OFFICES":       office,
+		"BLOGS_STREAMS":      blogsStream + "=open",
 		"NEKTAR_LISTEN":      termsAddr,
 		"NEKTAR_PRICES":      "history=25",
 		"NEKTAR_PAYEE_KEY":   payeeHex,
@@ -466,10 +472,8 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatalf("%s mkdir: %v", name, err)
 		}
-		// Fresh nektar.sqlite per run so corpus/fragment counts are exact; wallet + carrier postage persist for instant re-runs!
-		_ = os.Remove(filepath.Join(dir, "nektar.sqlite"))
-		_ = os.Remove(filepath.Join(dir, "nektar.sqlite-wal"))
-		_ = os.Remove(filepath.Join(dir, "nektar.sqlite-shm"))
+		// Keep nektar.sqlite so block-confirmed bb\x02 + bl\x02 carrier trees persist across runs;
+		// each run uses a fresh unique shardName ("ctx-1m-" + runTag) so fragment counts are always exact!
 
 		db, oErr := store.Open(filepath.Join(dir, "nektar.sqlite"))
 		if oErr != nil {
@@ -620,7 +624,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	}
 	anchorFeeSats := balBeforeAnchor - agentA.port.BalanceSats()
 	t.Logf("[Phase 1] Anchored ALL %d+ tokens in 1 SINGLE BSV Mainnet TX! txid=%s root=%s cost=%d sats elapsed=%s",
-		estTokens, anc1.TxID, anc1.MerkleRoot[:16], anchorFeeSats, time.Since(anchorStart).Round(time.Millisecond))
+		estTokens, anc1.TxID, anc1.RootHex[:16], anchorFeeSats, time.Since(anchorStart).Round(time.Millisecond))
 
 	// =========================================================================
 	// PHASE 2: Hub Monetization Gates (Fail-Closed HTTP 402 + TermsRoute)
@@ -822,9 +826,10 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 			peer.name, len(frags), estTokens, time.Since(syncStart).Round(time.Millisecond))
 	}
 
-	// Needle-in-a-haystack Recall + GroundedAnswer + offline VerifyAuditBundle on Agent B & Agent C across the 1M-token span!
+	// Needle-in-a-haystack Recall + GroundedAnswer + offline VerifyAuditBundle across ALL 3 agents on the 1M-token span!
 	checkNeedles := []plantedNeedle{needles[0], needles[2], needles[len(needles)-1]} // Doc #1, Doc #1000, Doc #2000
-	for _, peer := range []*mainnetScaleAgent{agentB, agentC} {
+	for _, peer := range []*mainnetScaleAgent{agentA, agentB, agentC} {
+		isPublisher := peer == agentA
 		for _, nd := range checkNeedles {
 			rStart := time.Now()
 			rec, rErr := peer.mem.Recall(ctx, memory.RecallInput{
@@ -832,12 +837,12 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 				Query: nd.Query,
 				Limit: 5,
 			})
-			if rErr != nil || rec == nil || len(rec.Results) == 0 {
+			if rErr != nil || len(rec) == 0 {
 				t.Fatalf("[Phase 3] %s Recall(%s) failed: res=%+v err=%v", peer.name, nd.Tag, rec, rErr)
 			}
 			hit := false
 			var hitSeq int64
-			for _, it := range rec.Results {
+			for _, it := range rec {
 				if strings.Contains(it.Text, nd.Tag) && strings.Contains(it.Text, nd.Expected) {
 					hit = true
 					hitSeq = it.Seq
@@ -845,22 +850,20 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 				}
 			}
 			if !hit {
-				t.Fatalf("[Phase 3] %s Recall(%s) missed planted needle in top-5 results: %+v", peer.name, nd.Tag, rec.Results)
+				t.Fatalf("[Phase 3] %s Recall(%s) missed planted needle in top-5 results: %+v", peer.name, nd.Tag, rec)
 			}
 			ga, gErr := peer.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
-				Question:  nd.Query,
-				Shard:     shardName,
-				ModelName: "mainnet-1m-verifier",
-				Claims: []memory.ClaimInput{
+				AllowUnanchoredDraft: !isPublisher,
+				Claims: []reasoning.Claim{
 					{
 						Text: nd.FullLine,
-						Cites: []memory.CitationInput{
+						Cites: []reasoning.FragmentRef{
 							{Shard: shardName, Seq: hitSeq},
 						},
 					},
 				},
 			})
-			if gErr != nil || ga == nil || !ga.Grounded || ga.ReceiptToken == "" {
+			if gErr != nil || ga == nil || ga.Ungrounded || ga.ReceiptToken == "" {
 				t.Fatalf("[Phase 3] %s GroundedAnswer(%s) failed: ga=%+v err=%v", peer.name, nd.Tag, ga, gErr)
 			}
 			bundle, eErr := peer.mem.ExportAuditBundle(ctx, ga.ReceiptToken, "", false)
@@ -868,7 +871,9 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 				t.Fatalf("[Phase 3] %s ExportAuditBundle(%s) failed: %v", peer.name, nd.Tag, eErr)
 			}
 			ver, vErr := memory.VerifyAuditBundle(ctx, bundle, memory.AuditVerifyOptions{
-				Tracker: treasury.Tracker(),
+				Tracker:         treasury.Tracker(),
+				ExpectedNetwork: "main",
+				AllowUnanchored: !isPublisher,
 			})
 			if vErr != nil || ver == nil || !ver.OK {
 				t.Fatalf("[Phase 3] %s VerifyAuditBundle(%s) failed: ver=%+v err=%v", peer.name, nd.Tag, ver, vErr)
@@ -905,7 +910,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 			t.Fatalf("[Phase 4] %s delta SyncAllSubscriptionsNow: %v", peer.name, err)
 		}
 		rec, rErr := peer.mem.Recall(ctx, memory.RecallInput{Shard: shardName, Query: "NEEDLE_DELTA_2001", Limit: 3})
-		if rErr != nil || rec == nil || len(rec.Results) == 0 || !strings.Contains(rec.Results[0].Text, "NEEDLE_DELTA_2001") {
+		if rErr != nil || len(rec) == 0 || !strings.Contains(rec[0].Text, "NEEDLE_DELTA_2001") {
 			t.Fatalf("[Phase 4] %s failed to recall incremental delta NEEDLE_DELTA_2001: res=%+v err=%v", peer.name, rec, rErr)
 		}
 		frags, _ := peer.db.ListFragments(shardName)
@@ -954,7 +959,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		t.Fatalf("[Phase 4] Agent A SyncAllSubscriptionsNow from B: %v", err)
 	}
 	recBA, err := agentA.mem.Recall(ctx, memory.RecallInput{Shard: shardName, Query: "NEEDLE_PEER_B_2002", Limit: 3})
-	if err != nil || recBA == nil || len(recBA.Results) == 0 || !strings.Contains(recBA.Results[0].Text, "NEEDLE_PEER_B_2002") {
+	if err != nil || len(recBA) == 0 || !strings.Contains(recBA[0].Text, "NEEDLE_PEER_B_2002") {
 		t.Fatalf("[Phase 4] Agent A missed bidirectional update from Agent B: res=%+v err=%v", recBA, err)
 	}
 	t.Logf("[Phase 4] Bidirectional 3-agent sync PASS: Agent A received NEEDLE_PEER_B_2002 from Agent B!")

@@ -150,6 +150,31 @@ func TestBlogsSyncStreamSealOpenAndZeroPlaintext(t *testing.T) {
 	if _, err := OpenChirpBlobWithEpoch(sealedChirp, 2, ep1Key); err == nil {
 		t.Fatal("SECURITY BREACH: revoked Epoch 1 key decrypted Epoch 2 CHIRP blob")
 	}
+
+	// 4. Multi-segment BRC-369 CHIRP spill (> 1 MiB keyed.MaxSegment, e.g. 2.5 MiB for large 1M-token memories).
+	big25M := bytes.Repeat([]byte("LARGE-1M-TOKEN-CAPSULE-SEGMENT-"), 85_000) // ~2.63 MiB -> 3 BRC-369 segments
+	sealedMulti, err := SealChirpBlobForEpoch(2, ep2Key, big25M)
+	if err != nil {
+		t.Fatalf("SealChirpBlobForEpoch(2.6MiB): %v", err)
+	}
+	if string(sealedMulti[:4]) != syncChirpBlobSegmentedMagic {
+		t.Fatalf("expected NKS2 multi-segment magic, got %q", string(sealedMulti[:4]))
+	}
+	if bytes.Contains(sealedMulti, []byte("LARGE-1M-TOKEN-CAPSULE")) {
+		t.Fatal("PRIVACY BREACH: plaintext leaked into NKS2 multi-segment CHIRP blob")
+	}
+	openedMulti, err := OpenChirpBlobWithEpoch(sealedMulti, 2, ep2Key)
+	if err != nil || !bytes.Equal(openedMulti, big25M) {
+		t.Fatalf("OpenChirpBlobWithEpoch(NKS2) failed: err=%v len=%d want=%d", err, len(openedMulti), len(big25M))
+	}
+	if _, err := OpenChirpBlobWithEpoch(sealedMulti, 2, ep1Key); err == nil {
+		t.Fatal("SECURITY BREACH: revoked Epoch 1 key decrypted NKS2 multi-segment blob")
+	}
+	tampered := append([]byte(nil), sealedMulti...)
+	tampered[len(tampered)-17] ^= 0x5a
+	if _, err := OpenChirpBlobWithEpoch(tampered, 2, ep2Key); err == nil {
+		t.Fatal("SECURITY BREACH: tampered NKS2 multi-segment blob accepted")
+	}
 }
 
 func TestBlogsSyncStreamWithholdingDetectionAndSiblingHubRepair(t *testing.T) {

@@ -742,9 +742,10 @@ func (s *Service) filterValidChirpBases(candidateBases []string) []string {
 		if base == "" || seen[base] {
 			continue
 		}
+		allowPriv := core.AllowPrivateOutboundForNetwork(s.network)
 		if _, err := core.ValidateOutboundURL(base, core.SafeHTTPOpts{
-			AllowPrivate: core.AllowPrivateOutboundForNetwork(s.network),
-			RequireHTTPS: s.network == "main",
+			AllowPrivate: allowPriv,
+			RequireHTTPS: s.network == "main" && !allowPriv,
 		}); err != nil {
 			continue
 		}

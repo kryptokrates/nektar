@@ -12,7 +12,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/jevgraph"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -1225,39 +1224,16 @@ func extractRuleHashesFromFragment(rr reasoning.FragmentRef, rf store.FragmentRe
 			}
 		}
 	}
-	switch rf.Class {
-	case "ontology:tbox":
-		ont, oErr := jevgraph.ParseOntologyAuto(rf.Data)
-		if oErr != nil {
-			return nil, fmt.Sprintf("corrupt domain ontology fragment %s#%d: %v", rr.Shard, rr.Seq, oErr)
-		}
-		comp, cErr := jevgraph.Compile(ont)
-		if cErr != nil {
-			return nil, fmt.Sprintf("invalid domain ontology fragment %s#%d: %v", rr.Shard, rr.Seq, cErr)
-		}
-		addAll(comp.MangleRules)
-	case "ontology:bridge":
-		var bm jevgraph.BridgeManifest
-		if bErr := json.Unmarshal(rf.Data, &bm); bErr != nil {
-			return nil, fmt.Sprintf("corrupt ontology bridge fragment %s#%d", rr.Shard, rr.Seq)
-		}
-		_, rules, cErr := jevgraph.CompileBridgeRules(&bm)
-		if cErr != nil {
-			return nil, fmt.Sprintf("invalid ontology bridge fragment %s#%d: %v", rr.Shard, rr.Seq, cErr)
-		}
-		addAll(rules)
-	default:
-		var ax struct {
-			CompiledRule  string   `json:"compiledRule"`
-			CompiledRules []string `json:"compiledRules"`
-			RuleText      string   `json:"ruleText"`
-		}
-		if json.Unmarshal(rf.Data, &ax) != nil {
-			return nil, fmt.Sprintf("corrupt ontology rule fragment %s#%d", rr.Shard, rr.Seq)
-		}
-		addAll(ax.CompiledRules)
-		addAll([]string{ax.CompiledRule, ax.RuleText})
+	var ax struct {
+		CompiledRule  string   `json:"compiledRule"`
+		CompiledRules []string `json:"compiledRules"`
+		RuleText      string   `json:"ruleText"`
 	}
+	if json.Unmarshal(rf.Data, &ax) != nil {
+		return nil, fmt.Sprintf("corrupt ontology rule fragment %s#%d", rr.Shard, rr.Seq)
+	}
+	addAll(ax.CompiledRules)
+	addAll([]string{ax.CompiledRule, ax.RuleText})
 	return hset, ""
 }
 

@@ -14,12 +14,10 @@ import (
 	"unicode"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/codeindex"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memrepo"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/vector"
@@ -71,18 +69,15 @@ type RecalledFragment struct {
 	BorgGroup        string                   `json:"borgGroup,omitempty"`
 	BorgEpoch        int64                    `json:"borgEpoch,omitempty"`
 	Modality         *core.Modality           `json:"modality,omitempty"`
-	Refines          []core.RefinementEdge    `json:"refines,omitempty"`
-	CodePins         []core.CodePinRef        `json:"codePins,omitempty"`
-	WorkingTreeDrift []codeindex.DriftWarning `json:"workingTreeDrift,omitempty"`
-	AnchorTxID       string                   `json:"anchorTxid,omitempty"`
-	AnchorState      string                   `json:"anchorState,omitempty"`
-	Tainted          bool                     `json:"tainted,omitempty"`
-	OriginTier       string                   `json:"originTier,omitempty"` // self | purchased | imported_capsule | wasm_skill | external
-	Distilled        bool                     `json:"distilled,omitempty"`
-	OntologyID       string                   `json:"ontologyId,omitempty"`
-	NMU              *nmu.Spec                `json:"nmu,omitempty"`
-	GradeMismatch    bool                     `json:"gradeMismatch,omitempty"`
-	Score            float64                  `json:"score,omitempty"`
+	Refines          []core.RefinementEdge   `json:"refines,omitempty"`
+	CodePins         []core.CodePinRef       `json:"codePins,omitempty"`
+	AnchorTxID       string                  `json:"anchorTxid,omitempty"`
+	AnchorState      string                  `json:"anchorState,omitempty"`
+	Tainted          bool                    `json:"tainted,omitempty"`
+	OriginTier       string                  `json:"originTier,omitempty"` // self | purchased | imported_capsule | external
+	Distilled        bool                    `json:"distilled,omitempty"`
+	OntologyID       string                  `json:"ontologyId,omitempty"`
+	Score            float64                 `json:"score,omitempty"`
 	VectorScore      float64                  `json:"vectorScore,omitempty"`
 	MatchMode        string                   `json:"matchMode,omitempty"`
 	SPV              *contracts.VerifyResult  `json:"spv,omitempty"`

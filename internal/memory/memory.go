@@ -15,11 +15,8 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/codeindex"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/eventbus"
-	"github.com/kryptokrates/nektar/internal/jev"
-	"github.com/kryptokrates/nektar/internal/jevgraph"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -27,20 +24,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/vector"
 )
-
-type cachedOntologyEntry struct {
-	compiled *jevgraph.CompiledOntology
-	info     *DomainOntologyInfo
-}
-
-type cachedBridgeEntry struct {
-	manifest *jevgraph.BridgeManifest
-	info     *BridgeInfo
-}
-
-type cachedManifestEntry struct {
-	loaded *LoadedOntology
-}
 
 type cachedGoGitProjection struct {
 	proj    *memrepo.GoGitProjection
@@ -75,11 +58,10 @@ func isValidShardRune(c rune) bool {
 		c == '.' || c == '_' || c == '/' || c == '-'
 }
 
-// IsPrivilegedSchemaShard reports whether shard lives in the ontology (`ont-*`) or
-// cross-ontology bridge (`bridge-*`) namespaces that compile into Mangle reasoning rules.
+// IsPrivilegedSchemaShard reports whether shard lives in the legacy reserved `ont-*` / `bridge-*` namespaces.
 func IsPrivilegedSchemaShard(shard string) bool {
 	s := strings.ToLower(strings.TrimSpace(shard))
-	return strings.HasPrefix(s, OntologyRepoPrefix) || strings.HasPrefix(s, BridgeRepoPrefix)
+	return strings.HasPrefix(s, "ont-") || strings.HasPrefix(s, "bridge-")
 }
 
 // ValidateExternalImportShardName enforces safe shard names for untrusted external
@@ -140,12 +122,10 @@ type Config struct {
 	PolicyDAGRules       []string // optional §14 Mangle Deductive Policy DAG rules (defaults to policy.DefaultPolicyDAGRules)
 	DatalogRules         []string
 	VerifyBaseURL        string   // e.g. http://127.0.0.1:8080/v1/verify
-	ModelID                reasoning.ModelIdentity
-	JevEvaluator           jev.Evaluator
-	Embedder                   vector.Embedder // optional pluggable semantic embedder (defaults to vector.NewFromEnv(); nil degrades cleanly)
-	PinnedEmbedderModel        string          // optional §2 pinned embedder model ID (refuses unpinned 60s hot-swap drift)
-	DeterministicExtractorOnly bool            // §2 deterministic pure-Go jevgraph write boundary (disables external HTTP LLM extraction on write)
-	EventBus                   *eventbus.Bus
+	ModelID              reasoning.ModelIdentity
+	Embedder             vector.Embedder // optional pluggable semantic embedder (defaults to vector.NewFromEnv(); nil degrades cleanly)
+	PinnedEmbedderModel  string          // optional §2 pinned embedder model ID (refuses unpinned 60s hot-swap drift)
+	EventBus             *eventbus.Bus
 	RequireCovenantAnchors bool // deprecated: Rúnar OP_PUSH_TX NektarAnchor covenants are now enabled by default
 	UseCompactAnchors      bool // explicit opt-in to compact LightBSV nk\x01 PushDrop state-token anchors
 }
@@ -197,16 +177,9 @@ type Service struct {
 	bus              *eventbus.Bus
 	onRemember       func(shard string)
 	onSupersede      func(ev SupersessionEvent)
-	jevEval          jev.Evaluator
-	ontCacheMu       sync.RWMutex
-	ontCache         map[string]*cachedOntologyEntry
-	bridgeCache      map[string]*cachedBridgeEntry
-	manifestCache    map[string]*cachedManifestEntry
 	lastActivityUnix atomic.Int64
 	revMu            sync.RWMutex
 	revocationSMT    *core.SparseMerkleTree
-	codeMu           sync.RWMutex
-	codeWatcher      *codeindex.Watcher
 	auditMu          sync.RWMutex
 	auditStreamName  string
 	auditStream      *bstack.BlogsStreamProducer
@@ -216,7 +189,6 @@ type Service struct {
 	cascadeNoticeDispatch CascadeNoticeDispatcher
 	cascadeSubDispatch    CascadeSubDispatcher
 	requireCovenantAnchors bool
-	detExtractorOnly       atomic.Bool
 	vecMu                  sync.RWMutex
 	hybridEmbedder         vector.Embedder
 	pinnedEmbedModel       string
@@ -370,16 +342,11 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		rules:          rules,
 		verifyBaseURL:  baseURL,
 		modelID:        mid,
-		bus:            bus,
-		jevEval:        cfg.JevEvaluator,
-		ontCache:       make(map[string]*cachedOntologyEntry),
-		bridgeCache:    make(map[string]*cachedBridgeEntry),
-		manifestCache:          make(map[string]*cachedManifestEntry),
+		bus:                    bus,
 		revocationSMT:          hydrateRevocationSMT(db),
 		requireCovenantAnchors: !cfg.UseCompactAnchors,
 		pinnedEmbedModel:       strings.TrimSpace(cfg.PinnedEmbedderModel),
 	}
-	svc.detExtractorOnly.Store(cfg.DeterministicExtractorOnly)
 	if err := svc.hydrateLawShards(context.Background(), polName, pc, rules); err != nil {
 		return nil, fmt.Errorf("memory: hydrate law shards: %w", err)
 	}
@@ -699,7 +666,6 @@ func (s *Service) Close() error {
 	if s == nil {
 		return nil
 	}
-	s.closeCodeWatcher()
 	s.hookWG.Wait()
 	s.closeAuditStream()
 	return nil
@@ -710,20 +676,6 @@ func (s *Service) Chain() *chain.Port            { return s.port }
 func (s *Service) Groups() *bstack.GroupRegistry { return s.groups }
 func (s *Service) Lattice() *lattice.Manager     { return s.lattice }
 func (s *Service) Objects() bstack.ObjectStore   { return s.objects }
-
-// SetJevEvaluator attaches or replaces the self-hosted System One evaluator used by JevGraph extraction & alignment.
-func (s *Service) SetJevEvaluator(eval jev.Evaluator) {
-	s.mu.Lock()
-	s.jevEval = eval
-	s.mu.Unlock()
-}
-
-// JevEvaluator returns the configured System One evaluator, or nil when running offline/deterministic.
-func (s *Service) JevEvaluator() jev.Evaluator {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.jevEval
-}
 
 func (s *Service) PolicyCommit() *policy.PolicyCommitment {
 	s.mu.RLock()

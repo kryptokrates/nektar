@@ -13,10 +13,8 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/jevgraph"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memrepo"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -54,25 +52,14 @@ type RememberInput struct {
 	Supersedes        int64                    `json:"supersedes,omitempty"`
 	Tainted           bool                     `json:"tainted,omitempty"`
 	Distilled         bool                     `json:"distilled,omitempty"` // true iff passed fail-closed PII/secret distillation gate
-	AutoAnchor        bool                     `json:"autoAnchor,omitempty"`
-	Extra             map[string]string        `json:"extra,omitempty"`
-	Ontology          string                   `json:"ontology,omitempty"`       // domain ontology repo name (ont-<domain>) or 64-hex OntologyID
-	OntologyStrict    bool                     `json:"ontologyStrict,omitempty"` // fail closed if Jev evaluator is offline
-	EntityHints       []jevgraph.EntityEntry   `json:"entityHints,omitempty"`
-	PreExtractedEdges []jevgraph.ExtractedEdge `json:"preExtractedEdges,omitempty"`
-	DistilledEdges    []jevgraph.ExtractedEdge `json:"distilledEdges,omitempty"` // verbatim-span edges produced by SleepCycle distillation
-	NMU               *nmu.Spec                `json:"nmu,omitempty"`            // optional NMU-1 commodity metadata
-	FreshnessClass    string                   `json:"freshnessClass,omitempty"`
-	ValidUntilUnix    int64                    `json:"validUntilUnix,omitempty"`
-	SubjectVersion    string                   `json:"subjectVersion,omitempty"`
-	UsageRights       string                   `json:"usageRights,omitempty"`
-	GradeMismatch     bool                     `json:"gradeMismatch,omitempty"`     // true when buyer post-reveal verification flagged downgrade
-	QuarantineEdges   bool                     `json:"quarantineEdges,omitempty"`   // when true, skip indexing untrusted edges into knowledge_edges
-	PreserveTree      bool                     `json:"preserveTree,omitempty"`      // when true, append searchable fragment/commit without altering Git TreeObject
-	TreeFileBytes     []byte                   `json:"-"`                           // optional full-file bytes for 1:1 Git TreeObject on multi-chunk files
-	TreeFileMediaType string                   `json:"-"`                           // optional mediaType override for TreeFileBytes
-	ModelIDOverride         string                   `json:"modelIdOverride,omitempty"` // optional declared extractor modelId (Honesty Rule)
-	AllowOperatorReclassify bool                     `json:"-"`                         // operator-only reclassification across Shareable / My AI Apps / Only Me
+	AutoAnchor        bool                    `json:"autoAnchor,omitempty"`
+	Extra             map[string]string       `json:"extra,omitempty"`
+	QuarantineEdges   bool                    `json:"quarantineEdges,omitempty"`   // when true, skip indexing untrusted edges into knowledge_edges
+	PreserveTree      bool                    `json:"preserveTree,omitempty"`      // when true, append searchable fragment/commit without altering Git TreeObject
+	TreeFileBytes     []byte                  `json:"-"`                           // optional full-file bytes for 1:1 Git TreeObject on multi-chunk files
+	TreeFileMediaType string                  `json:"-"`                           // optional mediaType override for TreeFileBytes
+	ModelIDOverride         string            `json:"modelIdOverride,omitempty"` // optional declared extractor modelId (Honesty Rule)
+	AllowOperatorReclassify bool              `json:"-"`                         // operator-only reclassification across Shareable / My AI Apps / Only Me
 	cascadeDepth            int
 	cascadeOriginID   string
 	cascadeNetHop     int
@@ -81,37 +68,33 @@ type RememberInput struct {
 
 // RememberResult summarizes a persisted, Git-committed, automaton-transitioned fragment.
 type RememberResult struct {
-	Shard            string                     `json:"shard"`
-	Branch           string                     `json:"branch,omitempty"`
-	Path             string                     `json:"path,omitempty"`
-	Seq              int64                      `json:"seq"`
-	AORGKind         core.AORGKind              `json:"aorgKind"`
-	Claims           []core.AtomicClaim         `json:"claims,omitempty"`
-	HDP              string                     `json:"hdp"`
-	Leaf             string                     `json:"leaf"`
-	MPERoot          string                     `json:"mpeRoot,omitempty"`
-	CommitHash       string                     `json:"commitHash,omitempty"`
-	TreeHash         string                     `json:"treeHash,omitempty"`
-	TransitionHash   string                     `json:"transitionHash,omitempty"`
-	DeltaPatchHash   string                     `json:"deltaPatchHash,omitempty"`
-	StateQ           string                     `json:"stateQ,omitempty"`
-	ChirpURL         string                     `json:"chirpUrl,omitempty"`
-	Encrypted        bool                       `json:"encrypted"`
-	Public           bool                       `json:"public,omitempty"`
-	Distilled        bool                       `json:"distilled,omitempty"`
-	LatticeEpoch     uint64                     `json:"latticeEpoch,omitempty"`
-	BorgGroup        string                     `json:"borgGroup,omitempty"`
-	BorgEpoch        int64                      `json:"borgEpoch,omitempty"`
-	Refines             []core.RefinementEdge      `json:"refines,omitempty"`
-	PremiseStoreRoot    string                     `json:"premiseStoreRoot,omitempty"`
-	CascadedDerivations []CascadeEvent             `json:"cascadedDerivations,omitempty"`
-	Dedup               bool                       `json:"dedup"`
-	AnchorTxID       string                     `json:"anchorTxid,omitempty"`
-	ImpactedReceipts []string                   `json:"impactedReceipts,omitempty"`
-	OntologyID       string                     `json:"ontologyId,omitempty"`
-	EdgesRoot        string                     `json:"edgesRoot,omitempty"`
-	Extraction       *jevgraph.ExtractionResult `json:"extraction,omitempty"`
-	NMU              *nmu.Spec                  `json:"nmu,omitempty"`
+	Shard               string                `json:"shard"`
+	Branch              string                `json:"branch,omitempty"`
+	Path                string                `json:"path,omitempty"`
+	Seq                 int64                 `json:"seq"`
+	AORGKind            core.AORGKind         `json:"aorgKind"`
+	Claims              []core.AtomicClaim    `json:"claims,omitempty"`
+	HDP                 string                `json:"hdp"`
+	Leaf                string                `json:"leaf"`
+	MPERoot             string                `json:"mpeRoot,omitempty"`
+	CommitHash          string                `json:"commitHash,omitempty"`
+	TreeHash            string                `json:"treeHash,omitempty"`
+	TransitionHash      string                `json:"transitionHash,omitempty"`
+	DeltaPatchHash      string                `json:"deltaPatchHash,omitempty"`
+	StateQ              string                `json:"stateQ,omitempty"`
+	ChirpURL            string                `json:"chirpUrl,omitempty"`
+	Encrypted           bool                  `json:"encrypted"`
+	Public              bool                  `json:"public,omitempty"`
+	Distilled           bool                  `json:"distilled,omitempty"`
+	LatticeEpoch        uint64                `json:"latticeEpoch,omitempty"`
+	BorgGroup           string                `json:"borgGroup,omitempty"`
+	BorgEpoch           int64                 `json:"borgEpoch,omitempty"`
+	Refines             []core.RefinementEdge `json:"refines,omitempty"`
+	PremiseStoreRoot    string                `json:"premiseStoreRoot,omitempty"`
+	CascadedDerivations []CascadeEvent        `json:"cascadedDerivations,omitempty"`
+	Dedup               bool                  `json:"dedup"`
+	AnchorTxID          string                `json:"anchorTxid,omitempty"`
+	ImpactedReceipts    []string              `json:"impactedReceipts,omitempty"`
 }
 
 func appendRememberTriples(in *RememberInput) error {
@@ -493,275 +476,14 @@ func (s *Service) sealRememberFragment(ctx context.Context, in RememberInput, hd
 	return nil
 }
 
-type rememberGraphResult struct {
-	ontologyID        string
-	edgesRoot         string
-	extractionRes     *jevgraph.ExtractionResult
-	allowedPredicates map[string]struct{}
-}
-
-func validatePreExtractedRememberEdges(
-	compiledOnt *jevgraph.CompiledOntology,
-	text string,
-	existingTriples []reasoning.Triple,
-	preEdges []jevgraph.ExtractedEdge,
-) (*jevgraph.ExtractionResult, error) {
-	res := &jevgraph.ExtractionResult{
-		OntologyID:      compiledOnt.ID,
-		OntologyName:    compiledOnt.Ontology.Name,
-		ExtractorStatus: "pre_extracted",
-		AdvisoryNote:    jevgraph.AdvisoryExtractionNote,
-	}
-	running := append([]reasoning.Triple(nil), existingTriples...)
-	var accepted []jevgraph.ExtractedEdge
-	for _, pe := range preEdges {
-		pe.OntologyID = compiledOnt.ID
-		valEdge, vErr := jevgraph.ValidateEdgeAgainstOntology(compiledOnt, text, pe, running, nil)
-		if vErr != nil {
-			pe.Status = jevgraph.EdgeRejected
-			pe.Reason = vErr.Error()
-			res.Edges = append(res.Edges, pe)
-			res.RejectedCount++
-			continue
-		}
-		valEdge.Status = jevgraph.EdgeAccepted
-		valEdge.Reason = "accepted"
-		res.Edges = append(res.Edges, valEdge)
-		accepted = append(accepted, valEdge)
-		res.AcceptedCount++
-		running = append(running, valEdge.Triple)
-	}
-	er, rErr := jevgraph.ComputeEdgesRoot(accepted)
-	if rErr != nil {
-		return nil, fmt.Errorf("memory: compute edges root: %w", rErr)
-	}
-	res.EdgesRoot = er
-	return res, nil
-}
-
-func extractDistilledRememberGraph(in RememberInput) (rememberGraphResult, error) {
-	var out rememberGraphResult
-	if in.Extra != nil && strings.TrimSpace(in.Extra["ontologyId"]) != "" {
-		out.ontologyID = strings.ToLower(strings.TrimSpace(in.Extra["ontologyId"]))
-	}
-	var accepted []jevgraph.ExtractedEdge
-	for _, de := range in.DistilledEdges {
-		if out.ontologyID == "" && de.OntologyID != "" {
-			out.ontologyID = strings.ToLower(strings.TrimSpace(de.OntologyID))
-		}
-		fin, tErr := reasoning.FinalizeTriple(de.Triple)
-		if tErr != nil {
-			continue
-		}
-		de.Triple = fin
-		if de.OntologyID == "" {
-			de.OntologyID = out.ontologyID
-		}
-		if de.Status == "" {
-			de.Status = jevgraph.EdgeAccepted
-		}
-		if de.Status == jevgraph.EdgeAccepted {
-			accepted = append(accepted, de)
-		}
-	}
-	if len(accepted) == 0 {
-		return out, nil
-	}
-	er, rErr := jevgraph.ComputeEdgesRoot(accepted)
-	if rErr != nil {
-		return rememberGraphResult{}, fmt.Errorf("memory: compute distilled edges root: %w", rErr)
-	}
-	out.edgesRoot = er
-	out.extractionRes = &jevgraph.ExtractionResult{
-		OntologyID:      out.ontologyID,
-		ExtractorStatus: "distilled",
-		Edges:           accepted,
-		AcceptedCount:   len(accepted),
-		EdgesRoot:       er,
-		AdvisoryNote:    jevgraph.AdvisoryExtractionNote,
-	}
-	return out, nil
-}
-
-func (s *Service) extractRememberGraph(ctx context.Context, in RememberInput, class string, isEncrypted bool) (rememberGraphResult, error) {
-	if strings.TrimSpace(in.Ontology) == "" {
-		if len(in.DistilledEdges) > 0 {
-			return extractDistilledRememberGraph(in)
-		}
-		return rememberGraphResult{}, nil
-	}
-	compiledOnt, _, oErr := s.LoadDomainOntology(ctx, in.Ontology)
-	if oErr != nil {
-		return rememberGraphResult{}, fmt.Errorf("memory: load domain ontology %q: %w", in.Ontology, oErr)
-	}
-	out := rememberGraphResult{
-		ontologyID:        compiledOnt.ID,
-		allowedPredicates: compiledOnt.PredicateSet(),
-	}
-	existingTriples := s.activeShardTriples(in.Shard, compiledOnt.ID)
-	if len(in.PreExtractedEdges) > 0 {
-		res, err := validatePreExtractedRememberEdges(compiledOnt, in.Text, existingTriples, in.PreExtractedEdges)
-		if err != nil {
-			return rememberGraphResult{}, err
-		}
-		out.extractionRes = res
-		out.edgesRoot = res.EdgesRoot
-		return out, nil
-	}
-	if strings.TrimSpace(in.Text) == "" {
-		return out, nil
-	}
-	eval := s.JevEvaluator()
-	if s.detExtractorOnly.Load() {
-		eval = nil
-	}
-	if eval != nil && isEncrypted {
-		// Encrypted fragments (CLKA or Borg) never leave the node to an external matcher unless explicitly permitted by Cedar.
-		if dec, aErr := s.AuthorizeAction(policy.JevMatcherPrincipal, "disclose", policy.Resource{
-			Type:  "Fragment",
-			ID:    in.Shard + "#extract",
-			Level: int64(in.Level),
-			Shard: in.Shard,
-			Class: class,
-		}); aErr != nil || !dec.Allow {
-			eval = nil
-		}
-	}
-	res, eErr := jevgraph.Extract(ctx, eval, compiledOnt, in.Text, existingTriples, jevgraph.ExtractOptions{
-		Strict:      in.OntologyStrict,
-		EntityHints: in.EntityHints,
-	})
-	if eErr != nil {
-		return rememberGraphResult{}, fmt.Errorf("memory: ontology extraction: %w", eErr)
-	}
-	out.extractionRes = res
-	out.edgesRoot = res.EdgesRoot
-	return out, nil
-}
-
-func populateRememberTriplesJSON(in RememberInput, isEncrypted bool, extractionRes *jevgraph.ExtractionResult, rec *store.FragmentRecord) {
+func populateRememberTriplesJSON(in RememberInput, isEncrypted bool, rec *store.FragmentRecord) {
 	// Never persist plaintext triples_json in SQLite for CLKA- or Borg-encrypted fragments!
-	if isEncrypted {
+	if isEncrypted || len(in.Triples) == 0 {
 		return
 	}
-	if len(in.Triples) > 0 {
-		if rawTriples, tErr := json.Marshal(in.Triples); tErr == nil {
-			rec.TriplesJSON = rawTriples
-		}
-		return
+	if rawTriples, tErr := json.Marshal(in.Triples); tErr == nil {
+		rec.TriplesJSON = rawTriples
 	}
-	if extractionRes == nil || len(extractionRes.Edges) == 0 || in.QuarantineEdges {
-		return
-	}
-	var acceptedTriples []reasoning.Triple
-	for _, e := range extractionRes.Edges {
-		if e.Status == jevgraph.EdgeAccepted {
-			acceptedTriples = append(acceptedTriples, e.Triple)
-		}
-	}
-	if len(acceptedTriples) > 0 {
-		if rawTriples, tErr := json.Marshal(acceptedTriples); tErr == nil {
-			rec.TriplesJSON = rawTriples
-		}
-	}
-}
-
-func parseAndValidateRememberNMU(in RememberInput) (*nmu.Spec, error) {
-	nmuInput := in.NMU
-	if nmuInput == nil && (strings.TrimSpace(in.FreshnessClass) != "" || in.ValidUntilUnix > 0 || strings.TrimSpace(in.SubjectVersion) != "" || strings.TrimSpace(in.UsageRights) != "" || in.GradeMismatch) {
-		nmuInput = &nmu.Spec{
-			Version:        nmu.SpecVersion,
-			FreshnessClass: nmu.NormalizeFreshness(in.FreshnessClass),
-			ValidUntilUnix: in.ValidUntilUnix,
-			SubjectVersion: strings.TrimSpace(in.SubjectVersion),
-			UsageRights:    nmu.NormalizeRights(in.UsageRights),
-		}
-	}
-	if nmuInput == nil {
-		return nil, nil
-	}
-	specCopy := *nmuInput
-	if specCopy.FreshnessClass == "" && strings.TrimSpace(in.FreshnessClass) != "" {
-		specCopy.FreshnessClass = nmu.NormalizeFreshness(in.FreshnessClass)
-	}
-	if specCopy.ValidUntilUnix == 0 && in.ValidUntilUnix > 0 {
-		specCopy.ValidUntilUnix = in.ValidUntilUnix
-	}
-	if specCopy.SubjectVersion == "" && strings.TrimSpace(in.SubjectVersion) != "" {
-		specCopy.SubjectVersion = strings.TrimSpace(in.SubjectVersion)
-	}
-	if specCopy.UsageRights == "" && strings.TrimSpace(in.UsageRights) != "" {
-		specCopy.UsageRights = nmu.NormalizeRights(in.UsageRights)
-	}
-	if specCopy.FreshnessClass != "" && !nmu.ValidFreshness(nmu.NormalizeFreshness(string(specCopy.FreshnessClass))) {
-		return nil, fmt.Errorf("memory: invalid nmu freshnessClass %q", specCopy.FreshnessClass)
-	}
-	if specCopy.UsageRights != "" && !nmu.ValidRights(nmu.NormalizeRights(string(specCopy.UsageRights))) {
-		return nil, fmt.Errorf("memory: invalid nmu usageRights %q", specCopy.UsageRights)
-	}
-	if len(specCopy.SubjectVersion) > nmu.MaxSubjectVersionLen {
-		return nil, fmt.Errorf("memory: nmu subjectVersion exceeds %d bytes", nmu.MaxSubjectVersionLen)
-	}
-	specCopy.Version = nmu.SpecVersion
-	specCopy.UsageRights = nmu.EffectiveRights(specCopy.UsageRights)
-	specCopy.AdvisoryNote = nmu.AdvisoryNMUNote
-	return &specCopy, nil
-}
-
-func (s *Service) resolveRememberNMU(
-	ctx context.Context,
-	in RememberInput,
-	rec store.FragmentRecord,
-	data []byte,
-	graph rememberGraphResult,
-) (*nmu.Spec, error) {
-	computedNMU, err := parseAndValidateRememberNMU(in)
-	if err != nil {
-		return nil, err
-	}
-	if IsSystemShard(in.Shard) || (computedNMU == nil && !in.Distilled && graph.extractionRes == nil && len(in.Triples) == 0) {
-		return computedNMU, nil
-	}
-	if computedNMU == nil {
-		computedNMU = &nmu.Spec{
-			Version:      nmu.SpecVersion,
-			UsageRights:  nmu.RightsInferenceOnly,
-			AdvisoryNote: nmu.AdvisoryNMUNote,
-		}
-	}
-	if computedNMU.Grade != "" && computedNMU.UnitCount != 0 {
-		return computedNMU, nil
-	}
-	var allTriples []reasoning.Triple
-	allTriples = append(allTriples, in.Triples...)
-	if graph.extractionRes != nil {
-		for _, e := range graph.extractionRes.Edges {
-			if e.Status == jevgraph.EdgeAccepted {
-				allTriples = append(allTriples, e.Triple)
-			}
-		}
-	}
-	allowedPreds := graph.allowedPredicates
-	if allowedPreds == nil && rec.OntologyID != "" {
-		allowedPreds = s.ResolveOntologyPredicateSet(ctx, rec.OntologyID)
-	}
-	cls := nmu.ClassifyFragmentGrade(nmu.FragmentGradeInput{
-		HasCleanText:           strings.TrimSpace(in.Text) != "" || len(data) > 0,
-		Distilled:              in.Distilled || graph.extractionRes != nil,
-		OntologyID:             rec.OntologyID,
-		Triples:                allTriples,
-		AllowedPredicates:      allowedPreds,
-		MangleConsistent:       !in.GradeMismatch,
-		EdgesRoot:              graph.edgesRoot,
-		MPEHasOntologyAndEdges: rec.OntologyID != "" && graph.edgesRoot != "",
-	})
-	if computedNMU.Grade == "" {
-		computedNMU.Grade = cls.Grade
-	}
-	if computedNMU.UnitCount == 0 {
-		computedNMU.UnitCount = cls.UnitCount
-	}
-	return computedNMU, nil
 }
 
 func (s *Service) prepareRememberRepoMeta(

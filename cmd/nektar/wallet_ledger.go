@@ -15,27 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
-
-func memoryPublishSeedBoxInput(box sandbox.SeedBoxSpec) memory.PublishTEESkillInput {
-	return memory.PublishTEESkillInput{
-		Shard:         "skills",
-		Name:          box.Name,
-		Version:       box.Version,
-		Description:   box.Description,
-		WasmBytes:     box.WasmBytes,
-		InputSchema:   box.InputSchema,
-		OutputSchema:  box.OutputSchema,
-		CallPriceSats: box.PriceSats,
-		ExecutionMode: box.ExecutionMode,
-		Domains:       box.Domains,
-	}
-}
 
 func parseLedgerTimeFlag(raw string) (int64, error) {
 	s := strings.TrimSpace(raw)

@@ -21,7 +21,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/jev"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -64,7 +63,6 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"mem":      cmdMem,
 	"doctor":   cmdDoctor,
 	"market":   cmdMarket,
-	"box":      cmdSkill,
 	"hub":      cmdHub,
 	"handle":   cmdHandle,
 	"ops":      cmdOps,
@@ -171,34 +169,25 @@ Node & Funding:
   status      Show live node identity, network, wallet balance & anchored Memories
   wallet      BRC-100 wallet & network profile: status | address | fund | sync | sweep | network
 
-Run 'nektar <command> --help' for options, or 'nektar help --all' for Git VCS (mem), market, box & hub commands.`)
+Run 'nektar <command> --help' for options, or 'nektar help --all' for Git VCS (mem), market & hub commands.`)
 }
 
 func printUsageAll() {
 	printUsage()
 	fmt.Println(`
-Market, Boxes, Hubs, Git VCS & Diagnostics:
+Market, Hubs, Git VCS & Diagnostics:
   ask         Ask a question grounded in your Memories with underlined clickable terminal links (` + "`nektar ask --help`" + `)
   mem         Git-style Memory VCS, branches, merge, diff, ingest, watch & embeddings (` + "`nektar mem --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
-  market      Capsule market: search | buy | sell | standing | ticker | policy (` + "`nektar market --help`" + `)
-  box         Pay-per-call WASM Boxes: list | publish | call | run | pack | pipeline (` + "`nektar box --help`" + `)
+  market      Opt-in Capsule market: search | buy | sell | policy (` + "`nektar market --help`" + `)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status
   handle      Human identity (<name>@nektar.run): claim | show | resolve | rotate
-  ops         Maintenance: backup | service | zk | seed | version | upgrade`)
+  ops         Maintenance: backup | sync | service | seed | version | upgrade`)
 }
 
 func envMarketEnabled() bool {
 	v := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_ENABLE_MARKET")))
-	if v == "0" || v == "false" || v == "no" || v == "off" {
-		return false
-	}
-	return true
-}
-
-func envZKEnabled() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_ENABLE_ZK")))
-	return v == "1" || v == "true" || v == "yes"
+	return v == "1" || v == "true" || v == "yes" || v == "on"
 }
 
 func resolveDefaultToolProfile(enableMarket bool) string {
@@ -239,40 +228,6 @@ func parseCSVEnv(key string) []string {
 		}
 	}
 	return out
-}
-
-func buildJevClientFromEnv(network string) (*jev.Client, string, string) {
-	mode := strings.ToLower(strings.TrimSpace(envOr("NEKTAR_JEV_MODE", market.AIModeGated)))
-	if mode == market.AIModeOff {
-		return nil, mode, ""
-	}
-	timeoutMs := envUint64("NEKTAR_JEV_TIMEOUT_MS", 2500)
-	cl, err := jev.NewClient(jev.Config{
-		BaseURL:      os.Getenv("NEKTAR_JEV_BASE_URL"),
-		Model:        os.Getenv("NEKTAR_JEV_MODEL"),
-		Network:      network,
-		AllowedHosts: parseCSVEnv("NEKTAR_JEV_ALLOWED_HOSTS"),
-		Timeout:      time.Duration(timeoutMs) * time.Millisecond,
-	})
-	if err != nil {
-		log.Printf("openweight jev client disabled: %v", err)
-		return nil, mode, ""
-	}
-	privacy := envOr("NEKTAR_JEV_PRIVACY", market.PrivacyDisclosablePreview)
-	return cl, mode, privacy
-}
-
-func buildJevMatcherFromEnv(network string) market.Matcher {
-	cl, mode, privacy := buildJevClientFromEnv(network)
-	if cl == nil {
-		return nil
-	}
-	log.Printf("openweight matcher armed: endpoint=%s model=%s mode=%s privacy=%s (local keyless; falls back cleanly if offline)",
-		cl.Health().Endpoint, cl.Model(), mode, privacy)
-	return market.NewJevMatcher(cl, market.JevMatcherOptions{
-		DefaultMode:        mode,
-		DefaultPrivacyMode: privacy,
-	})
 }
 
 // registerNetworkFlags attaches consistent --network and --mainnet flags to fs.

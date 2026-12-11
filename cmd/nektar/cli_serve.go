@@ -22,7 +22,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
-	"github.com/kryptokrates/nektar/internal/nli"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/vector"
 )
@@ -35,7 +34,6 @@ type serveOptions struct {
 	addr         string
 	withHub      bool
 	enableMarket bool
-	enableZK     bool
 	hubListen    string
 	netName      string
 	dataDir      string
@@ -48,8 +46,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("listen", "", "HTTP listen address (default 127.0.0.1:18420 main | 127.0.0.1:18430 testnet)")
 	withHub := fs.Bool("hub", os.Getenv("NEKTAR_EMBED_HUB") == "1", "Also start co-process bare-origin LightBSV Overlay Host")
-	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable Capsule market, WASM Boxes, Hub discovery, and 10-tool MCP profile (enabled by default)")
-	enableZK := fs.Bool("enable-zk", envZKEnabled(), "Enable experimental Gear 1 (PLONK) & Gear 2 (Groth16) ZK proving (disabled by default)")
+	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable opt-in Capsule market, Hub discovery, and 8-tool MCP profile (disabled by default)")
 	hubListen := fs.String("hub-listen", "", "Bare-origin listen address for co-process LightBSV Overlay Host")
 	getNet := registerNetworkFlags(fs, "")
 	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")

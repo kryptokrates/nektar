@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 )
 
 type canaryHubResult struct {
@@ -220,22 +219,12 @@ func cmdSeed(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, box := range sandbox.OfficialDay1SeedBoxes() {
-		if _, pErr := rt.mem.PublishTEESkill(ctx, memoryPublishSeedBoxInput(box)); pErr != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("box %s: %v", box.Name, pErr))
-			continue
-		}
-		res.SeededBoxes = append(res.SeededBoxes, box.Name)
-	}
 	if *asJSON {
 		return printJSON(res)
 	}
-	fmt.Printf("Seeded %d Day-1 Memories and %d Day-1 WASM Boxes\n", len(res.SeededMemories), len(res.SeededBoxes))
+	fmt.Printf("Seeded %d Day-1 Memories\n", len(res.SeededMemories))
 	for _, m := range res.SeededMemories {
 		fmt.Printf("  memory: %s\n", m)
-	}
-	for _, b := range res.SeededBoxes {
-		fmt.Printf("  box   : %s\n", b)
 	}
 	return nil
 }

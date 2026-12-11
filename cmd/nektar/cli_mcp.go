@@ -22,12 +22,8 @@ func cmdMCP(args []string) error {
 	clientFlag := fs.String("client", os.Getenv("NEKTAR_CLIENT"), "Docked AI client ID (e.g. claude, cursor, codex)")
 	tokenFlag := fs.String("token", os.Getenv("NEKTAR_DOCK_CLIENT_TOKEN"), "Optional HMAC-bound client dock token")
 	direct := fs.Bool("direct", false, "Force in-process stdio MCP instead of bridging to a running daemon")
-	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable market/box/network MCP tools (10-tool agent profile, enabled by default)")
-	enableZK := fs.Bool("enable-zk", envZKEnabled(), "Enable experimental Gear 1 (PLONK) & Gear 2 (Groth16) ZK proving (disabled by default)")
+	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable opt-in Capsule market and Hub network MCP tools (8-tool agent profile; disabled by default)")
 	_ = fs.Parse(args)
-	if *enableZK {
-		_ = os.Setenv("NEKTAR_ENABLE_ZK", "1")
-	}
 	normClient := core.NormalizeDockClientID(*clientFlag)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -73,7 +69,6 @@ func cmdMCP(args []string) error {
 				Network:      effNet,
 				DataDir:      effDir,
 				EnableMarket: *enableMarket,
-				EnableZK:     *enableZK,
 				Quiet:        true,
 			}); err == nil && info != nil {
 				return server.RunStdioBridgeForNetwork(ctx, info.URL, resolveBridgeTok(info), pinNet, os.Stdin, os.Stdout)
@@ -106,9 +101,7 @@ func cmdMCP(args []string) error {
 	stopRefresher := startAnchorProofRefresher(ctx, rt.mem)
 	defer stopRefresher()
 
-	broker := market.NewBroker(rt.mem, rt.mkt, rt.disc, market.BrokerConfig{
-		Matcher: buildJevMatcherFromEnv(rt.mem.Chain().Network()),
-	})
+	broker := market.NewBroker(rt.mem, rt.mkt, rt.disc, market.BrokerConfig{})
 	tb := server.NewToolbox(rt.mem, rt.mkt, broker, rt.disc, nil, resolveDefaultToolProfile(*enableMarket))
 	srv := server.NewMCPServerWithToolbox(tb)
 	clearance := tb.ResolveUnboundDockClearance()

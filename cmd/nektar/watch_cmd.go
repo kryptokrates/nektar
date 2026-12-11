@@ -40,12 +40,11 @@ func cmdWatch(args []string) error {
 			}
 			return printJSON(out)
 		}
-		rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
-		if err != nil {
-			return err
+		if *jsonOut {
+			return printJSON([]any{})
 		}
-		defer rt.closeFn()
-		return renderWatchedRepos(rt, *jsonOut)
+		fmt.Println("No live nektar daemon detected. Start with `nektar up` or run `nektar mem watch .` to sync Markdown plans.")
+		return nil
 	}
 
 	target := "."
@@ -88,24 +87,13 @@ func cmdWatch(args []string) error {
 		return mdErr
 	}
 
-	stats, wErr := rt.mem.WatchWorkspace(ctx, abs)
-	if wErr != nil && mdRep.ScannedFiles == 0 {
-		return wErr
-	}
 	if *jsonOut && !*follow {
 		return printJSON(map[string]any{
-			"workspace": stats,
-			"mdSync":    mdRep,
+			"mdSync": mdRep,
 		})
 	}
-	if stats != nil {
-		fmt.Printf("Indexed & watching %s -> private memory %s (%d files, %d symbols, %d commits, %d secrets blocked, %dms)\n",
-			stats.RootPath, stats.Shard, stats.FilesIndexed, stats.SymbolsIndexed, stats.CommitsIndexed, stats.SecretsBlocked, stats.ElapsedMs)
-	}
-	if mdRep.ScannedFiles > 0 {
-		fmt.Printf("  .md plan sync -> memory %q: files=%d updated_sections=%d unchanged=%d siphoned_only_me=%d\n",
-			mdRep.Repo, mdRep.ScannedFiles, mdRep.UpdatedSections, mdRep.SkippedSections, mdRep.SiphonedOnlyMe)
-	}
+	fmt.Printf(".md plan sync -> memory %q: files=%d updated_sections=%d unchanged=%d siphoned_only_me=%d\n",
+		mdRep.Repo, mdRep.ScannedFiles, mdRep.UpdatedSections, mdRep.SkippedSections, mdRep.SiphonedOnlyMe)
 	if !*follow {
 		return nil
 	}
@@ -121,30 +109,6 @@ func cmdWatch(args []string) error {
 	return nil
 }
 
-func renderWatchedRepos(rt *runtimeBundle, jsonOut bool) error {
-	repos, err := rt.mem.ListWatchedRepos()
-	if err != nil {
-		return err
-	}
-	if jsonOut {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(repos)
-	}
-	if len(repos) == 0 {
-		fmt.Println("No watched repositories yet. Run `nektar mem watch .` inside a git repo.")
-		return nil
-	}
-	for _, r := range repos {
-		head := r.HeadCommit
-		if len(head) > 12 {
-			head = head[:12]
-		}
-		fmt.Printf("- %s -> memory=%s head=%s (%s)\n", r.RootPath, r.Shard, head, r.RepoID[:8])
-	}
-	return nil
-}
-
 func cmdUnwatch(args []string) error {
 	fs := flag.NewFlagSet("unwatch", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "data directory override")
@@ -155,16 +119,18 @@ func cmdUnwatch(args []string) error {
 	if fs.NArg() > 0 && strings.TrimSpace(fs.Arg(0)) != "" {
 		target = fs.Arg(0)
 	}
-	ctx := context.Background()
-	rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
+	abs, err := filepath.Abs(target)
 	if err != nil {
 		return err
 	}
-	defer rt.closeFn()
-	if err := rt.mem.UnwatchWorkspace(target); err != nil {
-		return err
+	if info, ok := detectDaemon(*dataDir, ""); ok {
+		out, cErr := callLiveTool(info, "watchWorkspace", map[string]any{"dir": abs, "stop": true})
+		if cErr != nil {
+			return cErr
+		}
+		return printJSON(out)
 	}
-	fmt.Printf("Unwatched %s\n", target)
+	fmt.Printf("Unwatched %s\n", abs)
 	return nil
 }
 

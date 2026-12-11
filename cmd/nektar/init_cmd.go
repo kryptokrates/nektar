@@ -321,13 +321,12 @@ func maybeArmDefaultMarketPolicy(rt *runtimeBundle) string {
 	if !ok {
 		return "already_armed"
 	}
-	ai := prof.AIMatching
 	zc := prof.ZeroConfMax
 	if _, aErr := market.ApprovePolicyCustom(rt.mem.DB(), rt.mkt.Policy(), role, nil, &market.PolicyLimitsOverride{
 		MaxPerDeal:  prof.MaxPerDeal,
 		MaxPerDay:   prof.MaxPerDay,
 		ZeroConfMax: &zc,
-	}, "init-"+profName, &ai); aErr == nil {
+	}, "init-"+profName); aErr == nil {
 		return fmt.Sprintf("armed:%s:%s", profName, role)
 	}
 	return "already_armed"

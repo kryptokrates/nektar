@@ -454,14 +454,8 @@ func cmdBuy(args []string) error {
 	domains := fs.String("domains", "ops", "Comma-separated capsule domains (e.g. ops,debugging,mcp,api-quirks,bsv)")
 	question := fs.String("question", "", "Capsule or runbook question to buy")
 	maxSats := fs.Uint64("max", 100, "Max satoshis to pay")
-	minGrade := fs.String("min-grade", "", "Minimum NMU-1 grade (S|A|B|C)")
 	memFlag := fs.String("memory", "", "Target local memory to import into")
 	targetShard := fs.String("shard", "", "Alias for -memory")
-	noBounty := fs.Bool("no-bounty", false, "Do not auto-post a StandingOrder bounty if 0 immediate offers match")
-	bountyTTL := fs.Int64("bounty-ttl", 86400, "StandingOrder bounty TTL in seconds when 0 offers match")
-	requireZK := fs.Bool("zk", false, "Require seller BN254 PLONK BlindSale ZK proof before funding 1 sat")
-	zkOnChain := fs.Bool("zk-onchain", false, "Require Gear 2 L1 BSV miner-verified BN254 Groth16 + BuyGated settlement")
-	zkMinUnits := fs.Uint("zk-min-units", 0, "Optional minimum ZK-proven unit count")
 	fromHandle := fs.String("from", "", "Optional seller LightBSV handle (<handle>@domain) to resolve & discover hubs from")
 	timeout := fs.Duration("timeout", 5*time.Minute, "Maximum time to wait for deal settlement (e.g. 5m)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
@@ -477,10 +471,9 @@ func cmdBuy(args []string) error {
 	if q == "" {
 		return errors.New("provide a question: `nektar market buy -domains ops -question \"...\"` (or `nektar market buy \"...\"`)")
 	}
-	postBounty := !*noBounty
 	info, ok := detectDaemon(*dataDir, "")
 	if !ok {
-		return errors.New("no live nektar daemon found — start one with `nektar up` first")
+		return errors.New("no live nektar daemon found — start one with `nektar up --enable-market` first")
 	}
 	if fh := strings.TrimSpace(*fromHandle); fh != "" {
 		if resolved, rErr := callLiveTool(info, "handle", map[string]any{"action": "resolve", "handle": fh}); rErr != nil {
@@ -497,16 +490,10 @@ func cmdBuy(args []string) error {
 	}
 	startedAt := time.Now().Add(-2 * time.Second).Unix()
 	out, err := callLiveToolWithTimeout(info, "buyCapsule", map[string]any{
-		"domains":          strings.Split(*domains, ","),
-		"question":         q,
-		"maxSats":          *maxSats,
-		"minGrade":         strings.TrimSpace(*minGrade),
-		"targetShard":      firstNonEmptyCLI(*memFlag, *targetShard),
-		"postBounty":       postBounty,
-		"bountyTtlSeconds": *bountyTTL,
-		"requireZk":        *requireZK || *zkOnChain,
-		"zkOnChain":        *zkOnChain,
-		"zkMinUnits":       uint32(*zkMinUnits),
+		"domains":     strings.Split(*domains, ","),
+		"question":    q,
+		"maxSats":     *maxSats,
+		"targetShard": firstNonEmptyCLI(*memFlag, *targetShard),
 	}, *timeout)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {

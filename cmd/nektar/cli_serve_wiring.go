@@ -40,13 +40,12 @@ func ensureHubDefaultSellerPolicy(rt *runtimeBundle) {
 	if !ok {
 		return
 	}
-	ai := prof.AIMatching
 	zc := prof.ZeroConfMax
 	if _, pErr := market.ApprovePolicyCustom(rt.mem.DB(), rt.mkt.Policy(), "seller", nil, &market.PolicyLimitsOverride{
 		MaxPerDeal:  prof.MaxPerDeal,
 		MaxPerDay:   prof.MaxPerDay,
 		ZeroConfMax: &zc,
-	}, "hub-seller", &ai); pErr != nil {
+	}, "hub-seller"); pErr != nil {
 		log.Printf("hub default seller policy warning: %v", pErr)
 	}
 }
@@ -135,8 +134,6 @@ func wireChainCallbacks(ctx context.Context, rt *runtimeBundle, broker *market.B
 		if rt.disc != nil {
 			rt.disc.CarrierTree(nil).OnTxMined(txid, height, mp)
 		}
-		market.CompactBondWithBUMP(mCtx, rt.mem.DB(), rt.mem.Chain(), txid, mp)
-		market.CompactVaultWithBUMP(mCtx, rt.mem.DB(), rt.mem.Chain(), txid, mp)
 		broker.OnPaymentTxMined(mCtx, txid, height, mp)
 		broker.OnTipAdvanced(mCtx, height)
 		if bus := rt.mem.EventBus(); bus != nil {

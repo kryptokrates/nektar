@@ -62,7 +62,6 @@ type backgroundDaemonOpts struct {
 	DataDir       string
 	WithHub       bool
 	EnableMarket  bool
-	EnableZK      bool
 	Quiet         bool
 }
 
@@ -91,9 +90,6 @@ func buildServeArgs(opts backgroundDaemonOpts) []string {
 	}
 	if opts.EnableMarket {
 		args = append(args, "--enable-market")
-	}
-	if opts.EnableZK {
-		args = append(args, "--enable-zk")
 	}
 	return args
 }

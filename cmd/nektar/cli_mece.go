@@ -45,12 +45,10 @@ var memSubcommands = map[string]func([]string) error{
 	"watch":       cmdWatch,
 	"unwatch":     cmdUnwatch,
 	"unseal":      cmdUnseal,
-	"distill":     cmdDistill,
 	"embed":       cmdEmbed,
-	"ontology":    cmdOntology,
 }
 
-// cmdMem consolidates all Git-versioned Memory, Capsule, Ingest, Code-Index, Distill, Embed & Ontology commands.
+// cmdMem consolidates all Git-versioned Memory, Capsule, Ingest, Markdown Sync & Embed commands.
 func cmdMem(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
 		printMemUsage()
@@ -78,22 +76,18 @@ Core Memory & Recall:
   nektar mem rm <path>            Non-destructively remove a path from HEAD tree
 
 Version Control (Git-style):
-  nektar mem log|show|diff|blame  Inspect signed history, diffs, and line-by-line ModelID blame
+  nektar mem log|show|diff        Inspect signed history and diffs
   nektar mem tree|checkout        Browse encrypted/public files or materialize a .git workspace
   nektar mem branch|merge|tag     Create branches, 3-way merge, or signed immutable tags
-  nektar mem revert|cherry-pick   Non-destructive inverse commit or cross-branch cherry-pick
-  nektar mem bisect               O(log N) bisect to pinpoint when a claim entered history
 
-Capsules, Ingest & Intelligence:
+Capsules, Ingest & Sync:
   nektar mem export|import        Export or SPV-verify + 3-way merge a .nkt Capsule
-  nektar mem ingest               Ingest folder, vault, file, or https:// URL (--dry-run)
-  nektar mem watch|unwatch        Index & watch a local Git repo into a private code-* Memory
-  nektar mem distill              Distill & PII-scrub memories for market readiness
-  nektar mem embed                Configure local neural semantic embeddings (status|setup|set|reindex|test)
-  nektar mem ontology             Manage domain ontologies & knowledge-graph extraction`)
+  nektar mem ingest               Ingest local folder, vault, or file (--dry-run)
+  nektar mem watch|unwatch        Sync local Markdown (.md) plans & Only Me secrets into a Memory
+  nektar mem embed                Configure local neural semantic embeddings (status|setup|set|reindex|test)`)
 }
 
-// cmdMarket consolidates all Capsule trading, bounties, standing orders, tickers, and spending policies.
+// cmdMarket consolidates opt-in manual .nkt Capsule trading and spending policies.
 func cmdMarket(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
 		printMarketUsage()
@@ -110,28 +104,22 @@ func cmdMarket(args []string) error {
 		return cmdWant(rest)
 	case "sell":
 		return cmdSell(rest)
-	case "standing":
-		return cmdStanding(rest)
-	case "ticker":
-		return cmdTicker(rest)
 	case "policy":
 		return cmdPolicy(rest)
 	default:
 		printMarketUsage()
-		return fmt.Errorf("unknown market subcommand %q (expected search|buy|sell|standing|ticker|policy)", sub)
+		return fmt.Errorf("unknown market subcommand %q (expected search|buy|want|sell|policy)", sub)
 	}
 }
 
 func printMarketUsage() {
-	fmt.Println(`nektar market — Capsule Market, Standing Bounties, NMU Ticker & Spending Policies
+	fmt.Println(`nektar market — Opt-In Manual .nkt Capsule Market & Spending Policies
 
 Subcommands:
-  nektar market search [query]    Preview ranked Hub offers & Boxes at 0 sats (-domains, -max, -limit)
-  nektar market buy [question]    Buy a verified .nkt Capsule (auto-posts 0%-CPU bounty if 0 offers match)
-  nektar market want              Low-level market buy query (-domains, -question, -max, -zk, -zk-onchain)
+  nektar market search [query]    Preview ranked Hub offers at 0 sats (-domains, -max, -limit)
+  nektar market buy [question]    Buy a verified .nkt Capsule atomically
+  nektar market want              Low-level market buy query (-domains, -question, -max)
   nektar market sell              Scrub, anchor, and list a verified .nkt Capsule (-memory, -text, -file, -price)
-  nektar market standing          Manage autonomous Standing Orders (create|list|steer|pause|resume|cancel)
-  nektar market ticker            Show NMU-1 standardized price ticker (sats/triple by ontology & grade)
   nektar market policy            Manage operator spending policies (approve|list|revoke)`)
 }
 
@@ -153,7 +141,7 @@ func cmdMarketSearch(args []string) error {
 	}
 	info, ok := detectDaemon(*dataDir, *netName)
 	if !ok {
-		return errors.New("no live nektar daemon found — start one with `nektar up` first")
+		return errors.New("no live nektar daemon found — start one with `nektar up --enable-market` first")
 	}
 	payload := map[string]any{"limit": *limit}
 	if q != "" {
@@ -172,7 +160,7 @@ func cmdMarketSearch(args []string) error {
 	return printJSON(out)
 }
 
-// cmdOps consolidates advanced infrastructure, hosting, backup, service, ZK, seed, version & upgrade tools.
+// cmdOps consolidates backup, sync, service, seed, version & upgrade tools.
 func cmdOps(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
 		printOpsUsage()
@@ -187,8 +175,6 @@ func cmdOps(args []string) error {
 		return cmdOpsSync(rest)
 	case "service":
 		return cmdService(rest)
-	case "zk":
-		return cmdZK(rest)
 	case "seed":
 		return cmdSeed(rest)
 	case "version":
@@ -197,19 +183,18 @@ func cmdOps(args []string) error {
 		return cmdUpgrade(rest)
 	default:
 		printOpsUsage()
-		return fmt.Errorf("unknown ops subcommand %q (expected backup|service|zk|seed|version|upgrade)", sub)
+		return fmt.Errorf("unknown ops subcommand %q (expected backup|sync|service|seed|version|upgrade)", sub)
 	}
 }
 
 func printOpsUsage() {
-	fmt.Println(`nektar ops — Backups, OS Services, Zero-Knowledge & Node Maintenance
+	fmt.Println(`nektar ops — Backups, Cross-Device Sync, OS Services & Node Maintenance
 
 Subcommands:
   nektar ops backup    Encrypted WAL-safe backups (create|now|verify|restore|status)
   nektar ops sync      Zero-plaintext cross-machine personal sync (enable|disable|status|now)
   nektar ops service   Cross-platform OS daemon supervision (install|start|stop|restart|status|uninstall)
-  nektar ops zk        Pure-Go gnark BN254 ZK tools (status|init|prove|verify|export-vk|ceremony)
-  nektar ops seed      Seed demo or cold-start market fixtures
+  nektar ops seed      Seed demo or starter Memory fixtures
   nektar ops version   Print build version
   nektar ops upgrade   Check for and apply signed binary updates`)
 }

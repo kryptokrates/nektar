@@ -54,30 +54,17 @@ func TestLazyGoGitProjectionBoundsLoadsAndMatchesEager(t *testing.T) {
 		t.Fatalf("lazy diff mismatch: lazy=%+v eager=%+v", lazyDiff, eagerDiff)
 	}
 
-	// 2. Blame on notes/file-00.md via lazy projection MUST only load blobs for that path (<= 8 blobs, not 40).
-	var blameStats memrepo.LazyLoadStats
-	lazyBlameProj, err := memrepo.BuildLazyAncestryProjection(lazySrc, []string{lastHash}, "notes/file-00.md", &blameStats)
+	// 2. Path-filtered ancestry projection on notes/file-00.md MUST only load blobs for that path (<= 10 blobs, not 40).
+	var pathStats memrepo.LazyLoadStats
+	lazyPathProj, err := memrepo.BuildLazyAncestryProjection(lazySrc, []string{lastHash}, "notes/file-00.md", &pathStats)
 	if err != nil {
 		t.Fatalf("BuildLazyAncestryProjection: %v", err)
 	}
-	if blobs := blameStats.BlobsLoaded.Load(); blobs > 10 {
-		t.Fatalf("expected path-filtered blame to load <= 10 blobs for file-00.md, got %d", blobs)
+	if blobs := pathStats.BlobsLoaded.Load(); blobs > 10 {
+		t.Fatalf("expected path-filtered ancestry projection to load <= 10 blobs for file-00.md, got %d", blobs)
 	}
-	lazyBlame, err := memrepo.ComputeCommitBlame(lazyBlameProj, lastHash, "notes/file-00.md")
-	if err != nil {
-		t.Fatalf("ComputeCommitBlame(lazy): %v", err)
-	}
-	eagerBlame, err := memrepo.ComputeCommitBlame(eagerProj, lastHash, "notes/file-00.md")
-	if err != nil {
-		t.Fatalf("ComputeCommitBlame(eager): %v", err)
-	}
-	if len(lazyBlame) != len(eagerBlame) || len(lazyBlame) == 0 {
-		t.Fatalf("blame line count mismatch: lazy=%d eager=%d", len(lazyBlame), len(eagerBlame))
-	}
-	for i := range lazyBlame {
-		if lazyBlame[i].CommitHash != eagerBlame[i].CommitHash || lazyBlame[i].Text != eagerBlame[i].Text {
-			t.Fatalf("blame mismatch at line %d: lazy=%+v eager=%+v", i, lazyBlame[i], eagerBlame[i])
-		}
+	if string(lazyPathProj.CommitFiles[lastHash]["notes/file-00.md"]) != string(eagerProj.CommitFiles[lastHash]["notes/file-00.md"]) {
+		t.Fatalf("path-filtered lazy blob mismatch")
 	}
 
 	// 3. MergeBase-only projection MUST load 0 trees and 0 blobs.

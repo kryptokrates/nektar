@@ -209,11 +209,11 @@ func TestPolicyRulesAndAORGPersistAcrossRestartAndAddRulesPreservesVertices(t *t
 	}
 }
 
-// TestImportShardPackRefusesLocalAnchorConflict covers F20.
+// TestImportShardPackRefusesLocalAnchorConflict covers F20:
+// importing a conflicting same-owner anchor history onto the same shard must fail closed.
 func TestImportShardPackRefusesLocalAnchorConflict(t *testing.T) {
 	ctx := context.Background()
 	src, _ := newHardeningService(t)
-	dst, _ := newHardeningService(t)
 
 	if _, err := src.Remember(ctx, RememberInput{Shard: "shared", Text: "remote alpha", AutoAnchor: true}); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,16 @@ func TestImportShardPackRefusesLocalAnchorConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Destination already has a DIFFERENT local anchor on shard "shared" (N=1)!
+	// Destination shares the same owner identity (e.g. second device) with a conflicting local anchor on "shared" (N=0)!
+	dstDB, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dstDB.Close() })
+	dst, err := New(dstDB, src.Chain(), bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := dst.Remember(ctx, RememberInput{Shard: "shared", Text: "local beta", AutoAnchor: true}); err != nil {
 		t.Fatal(err)
 	}

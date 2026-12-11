@@ -17,7 +17,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -80,8 +79,8 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 			GraceTimeout:   150 * time.Millisecond,
 		})
 		eng.SetBroker(br)
-		_, _ = spendpolicy.ApprovePolicyPreset(db, eng.Policy(), "buyer", []string{"bstore-large"}, "test")
-		_, _ = spendpolicy.ApprovePolicyPreset(db, eng.Policy(), "seller", []string{"bstore-large"}, "test")
+		_, _ = market.ApprovePolicyPreset(db, eng.Policy(), "buyer", []string{"bstore-large"}, "test")
+		_, _ = market.ApprovePolicyPreset(db, eng.Policy(), "seller", []string{"bstore-large"}, "test")
 		t.Cleanup(market.AttachTestWorkflows(br))
 		br.Start(ctx)
 		t.Cleanup(br.Stop)

@@ -15,9 +15,9 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar/internal/market"
+	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
 // TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection executes Scenario 5 of the Mainnet Chaos Gauntlet:
@@ -92,32 +92,48 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		withHTTP: true,
 	})
 
-	_, err = spendpolicy.ApprovePolicyPreset(sellerGood.mem.DB(), sellerGood.eng.Policy(), "seller", nil, "gauntlet")
+	_, err = market.ApprovePolicyPreset(sellerGood.mem.DB(), sellerGood.eng.Policy(), "seller", nil, "gauntlet")
 	require.NoError(t, err)
-	_, err = spendpolicy.ApprovePolicyPreset(sellerBad.mem.DB(), sellerBad.eng.Policy(), "seller", nil, "gauntlet")
+	_, err = market.ApprovePolicyPreset(sellerBad.mem.DB(), sellerBad.eng.Policy(), "seller", nil, "gauntlet")
 	require.NoError(t, err)
 
-	_, err = sellerGood.app.Toolbox().ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name:      "clean-science-box",
-		Version:   "1.0.0",
-		Demo:      true,
-		PriceSats: 120,
-		Domains:   []string{"science"},
+	_, err = sellerGood.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "good/capsule",
+		Text:       "Clean verifiable European energy grid research capsule.",
+		Source:     "gauntlet",
+		Public:     true,
+		Distilled:  true,
+		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	goodEvs := lookupHubBoxesByName(t, ctx, hub1, "clean-science-box")
+	_, err = sellerGood.broker.ArmSell(ctx, market.SellInput{
+		Shard:     "good/capsule",
+		PriceSats: 120,
+		Domains:   []string{"science"},
+		AllowRaw:  true,
+	})
+	require.NoError(t, err)
+	goodEvs := lookupHubOffersByDomain(t, ctx, hub1, "science")
 	require.NotEmpty(t, goodEvs)
 	goodCount := len(goodEvs)
 
-	_, err = sellerBad.app.Toolbox().ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name:      "abusive-contraband-box",
-		Version:   "1.0.0",
-		Demo:      true,
-		PriceSats: 120,
-		Domains:   []string{"contraband"},
+	_, err = sellerBad.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "illegal/capsule",
+		Text:       "Compromised abusive payload subject to EU DSA takedown notice.",
+		Source:     "gauntlet",
+		Public:     true,
+		Distilled:  true,
+		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	badEvs := lookupHubBoxesByName(t, ctx, hub1, "abusive-contraband-box")
+	_, err = sellerBad.broker.ArmSell(ctx, market.SellInput{
+		Shard:     "illegal/capsule",
+		PriceSats: 120,
+		Domains:   []string{"contraband"},
+		AllowRaw:  true,
+	})
+	require.NoError(t, err)
+	badEvs := lookupHubOffersByDomain(t, ctx, hub1, "contraband")
 	require.NotEmpty(t, badEvs)
 	badTxIDs := make([]string, 0, len(badEvs))
 	seenBad := map[string]bool{}
@@ -132,8 +148,8 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 	syncRes1, err := hub2.hubNode.SyncFromPeer(ctx, hub1.hubTS.URL)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, syncRes1.Admitted, 2)
-	require.Equal(t, goodCount, countHubBoxesByName(t, ctx, hub2, "clean-science-box"))
-	require.Equal(t, len(badEvs), countHubBoxesByName(t, ctx, hub2, "abusive-contraband-box"))
+	require.Equal(t, goodCount, countHubOffersByDomain(t, ctx, hub2, "science"))
+	require.Equal(t, len(badEvs), countHubOffersByDomain(t, ctx, hub2, "contraband"))
 
 	// 2. Execute EU Takedown on Hub 1 (`Tombstone("txid:<badTxID>")` + `sha256:<badSHA>`) BEFORE Hub 2 tombstones!
 	for _, badTxID := range badTxIDs {
@@ -146,9 +162,9 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 	_, err = dl1.AddRule("sha256:"+badSHA, "DSA Takedown #2026-99", false)
 	require.NoError(t, err)
 
-	// Verify Hub 1 immediately hides `abusive-contraband-box` while preserving `clean-science-box`!
-	require.Equal(t, 0, countHubBoxesByName(t, ctx, hub1, "abusive-contraband-box"))
-	require.Equal(t, goodCount, countHubBoxesByName(t, ctx, hub1, "clean-science-box"))
+	// Verify Hub 1 immediately hides `contraband` while preserving `science`!
+	require.Equal(t, 0, countHubOffersByDomain(t, ctx, hub1, "contraband"))
+	require.Equal(t, goodCount, countHubOffersByDomain(t, ctx, hub1, "science"))
 
 	// Verify ChirpHost returns HTTP 451 + RFC 7725 Link header on blocked blob while serving good blob 200 OK!
 	badObjURL := bstack.ChirpObjectURL(chirpTS.URL, badRoot, badSum)
@@ -169,28 +185,28 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 	for round := range 3 {
 		res, sErr := hub1.hubNode.SyncFromPeer(ctx, hub2.hubTS.URL)
 		require.NoError(t, sErr, "GASP round %d", round+1)
-		require.Equal(t, 0, countHubBoxesByName(t, ctx, hub1, "abusive-contraband-box"),
+		require.Equal(t, 0, countHubOffersByDomain(t, ctx, hub1, "contraband"),
 			"tombstoned txid must NEVER be resurrected by GASP from sibling Hub (round=%d, res=%+v)", round+1, res)
-		require.Equal(t, goodCount, countHubBoxesByName(t, ctx, hub1, "clean-science-box"))
+		require.Equal(t, goodCount, countHubOffersByDomain(t, ctx, hub1, "science"))
 	}
 
-	// 4. Tombstone on Hub 2 as well -> both replicas return 0 for `abusive-contraband-box` and keep `clean-science-box`!
+	// 4. Tombstone on Hub 2 as well -> both replicas return 0 for `contraband` and keep `science`!
 	for _, badTxID := range badTxIDs {
 		_, err = hub2.hubNode.Tombstone(ctx, "txid:"+badTxID, "DSA Takedown #2026-99", false)
 		require.NoError(t, err)
 	}
-	require.Equal(t, 0, countHubBoxesByName(t, ctx, hub2, "abusive-contraband-box"))
-	require.Equal(t, goodCount, countHubBoxesByName(t, ctx, hub2, "clean-science-box"))
+	require.Equal(t, 0, countHubOffersByDomain(t, ctx, hub2, "contraband"))
+	require.Equal(t, goodCount, countHubOffersByDomain(t, ctx, hub2, "science"))
 }
 
-func countHubBoxesByName(t *testing.T, ctx context.Context, h *gauntletNode, boxName string) int {
+func countHubOffersByDomain(t *testing.T, ctx context.Context, h *gauntletNode, domain string) int {
 	t.Helper()
-	return len(lookupHubBoxesByName(t, ctx, h, boxName))
+	return len(lookupHubOffersByDomain(t, ctx, h, domain))
 }
 
-func lookupHubBoxesByName(t *testing.T, ctx context.Context, h *gauntletNode, boxName string) []bstack.MarketEvent {
+func lookupHubOffersByDomain(t *testing.T, ctx context.Context, h *gauntletNode, domain string) []bstack.MarketEvent {
 	t.Helper()
-	qBytes, _ := json.Marshal(map[string]any{"kind": bstack.KindBox, "boxName": boxName})
+	qBytes, _ := json.Marshal(map[string]any{"kind": bstack.KindOffer, "domain": domain})
 	ans, err := h.hubNode.Lookup(ctx, &lookup.LookupQuestion{
 		Service: bstack.LookupService,
 		Query:   json.RawMessage(qBytes),

@@ -185,7 +185,23 @@ func TestArchNoUnexpectedExecInServer(t *testing.T) {
 }
 
 func TestArchForbiddenImportsAndSymbols(t *testing.T) {
+	forbiddenImports := []string{
+		"github.com/cedar-policy/cedar-go",
+		"github.com/consensys/gnark",
+		"github.com/tetratelabs/wazero",
+		"github.com/google/go-sev-guest",
+		"github.com/odvcencio/gotreesitter",
+		"github.com/knights-analytics/hugot",
+	}
 	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
+		for _, imp := range f.Imports {
+			p := strings.Trim(imp.Path.Value, `"`)
+			for _, bad := range forbiddenImports {
+				if p == bad || strings.HasPrefix(p, bad+"/") {
+					t.Errorf("%s: forbidden removed dependency %q (violates simplification boundary)", relPath, p)
+				}
+			}
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {

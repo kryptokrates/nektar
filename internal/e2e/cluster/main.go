@@ -27,7 +27,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -176,7 +175,7 @@ func startClusterNode(
 
 	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	if seedSellerPolicy {
-		if _, pErr := spendpolicy.ApprovePolicyPreset(db, mkt.Policy(), "both", nil, "e2e-seller"); pErr != nil {
+		if _, pErr := market.ApprovePolicyPreset(db, mkt.Policy(), "both", nil, "e2e-seller"); pErr != nil {
 			_ = mem.Close()
 			_ = port.Close()
 			return nil, pErr

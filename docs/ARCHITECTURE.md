@@ -9,30 +9,29 @@ Nektar enforces strict directed package layering via CI fitness tests (`TestArch
 ```mermaid
 flowchart TB
   subgraph L5["Layer 5 — Transport & UI (internal/server, cmd/nektar)"]
-    SRV["MCP (stdio + HTTP) · REST /v1/* · A2A · L0 LLM Proxy · Embedded Svelte 5 UI"]
+    SRV["MCP (stdio + HTTP) · REST /v1/* · Embedded Svelte 5 UI"]
   end
-  subgraph L4["Layer 4 — Autonomous Market & Ingestion (internal/market, internal/ingest)"]
-    MKT["go-workflows Sagas · BRC-29 + BRC-369 Atomic Trades · StandingOrders · Universal Ingest"]
+  subgraph L4["Layer 4 — Opt-In Capsule Market, Markdown Sync & Ingest (internal/market, internal/mdsync, internal/ingest)"]
+    MKT["Manual BRC-29 + BRC-369 Capsule Trades · Spend Policy + KILL Switch · .md Plan Sync & Only Me Siphoning · Local Ingest"]
   end
-  subgraph L3["Layer 3 — Memory Domain, Discovery & Overlay Hub (internal/memory, internal/discovery, internal/hub, internal/distill)"]
+  subgraph L3["Layer 3 — Memory Domain, Discovery & Overlay Hub (internal/memory, internal/discovery, internal/hub)"]
     MEM["NektarMemory · Verify-Before-Decrypt · InstanceDAG · AuditBundle · Embedded LightBSV Hub"]
   end
   subgraph L2["Layer 2 — Chain Port, Git Memory Repos & Backup (internal/chain, internal/memrepo, internal/backup)"]
     CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · .nkt Capsules · NKTBAK02"]
   end
-  subgraph L1["Layer 1 — Covenants, ZK, Policy, Reasoning, Lattice & Wallet (internal/contracts, internal/zk, internal/policy, internal/reasoning, internal/lattice, internal/wallet, internal/bstack)"]
-    COV["7 Rúnar Covenants (NektarAnchor, NektarAutomaton, DisclosureSale, NektarGrothClaim, ClaimVerdict, NektarAgentVault, NektarCheckpointBond)"]
-    ZK["Pure-Go gnark BN254 PLONK + Groth16 · Poseidon2 ZKTree · BabyJubjub EdDSA"]
-    GOV["AWS Cedar ∧ Mangle PolicyDAG · Stratified Google Mangle · Disjoint Tier CLKA v2 · BRC-100 Wallet"]
+  subgraph L1["Layer 1 — Covenants, PolicyDAG, Reasoning, CLKA v3 & Wallet (internal/contracts, internal/policy, internal/reasoning, internal/lattice, internal/wallet, internal/bstack, internal/fabric)"]
+    COV["4 Rúnar Covenants (NektarAnchor, NektarAutomaton, NektarRelayBounty, DisclosureSale)"]
+    GOV["Mangle PolicyDAG · Stratified Google Mangle · CLKA v3 2-Party ECDH · BRC-100 Wallet"]
   end
-  subgraph L0["Layer 0 — Foundational Leaves (internal/core, internal/store, internal/deals, internal/eventbus, internal/dock)"]
+  subgraph L0["Layer 0 — Foundational Leaves (internal/core, internal/store, internal/eventbus, internal/dock)"]
     FND["DSHA256 · Odd-Pair Merkle · MMR · 256-Bit Revocation SMT · Merkle Automaton · Pure-Go SQLite WAL + FTS5"]
   end
 
-  SRV --> MKT --> MEM --> CHN --> COV & ZK & GOV --> FND
+  SRV --> MKT --> MEM --> CHN --> COV & GOV --> FND
 ```
 
-## 2. Write Path: `Remember` → Disjoint CLKA v2 → `AnchorShard`
+## 2. Write Path: `Remember` → CLKA v3 → `AnchorShard`
 
 ```mermaid
 sequenceDiagram
@@ -43,36 +42,33 @@ sequenceDiagram
   participant C as NektarAnchor (Rúnar)
   participant B as BSV Network
   A->>M: Remember(shard, text/blob, level, refines, premiseRefs)
-  M->>M: Floor level >= max(cited levels) · Authorize(Cedar ∧ PolicyDAG)
+  M->>M: Floor level >= max(cited levels) · Authorize(PolicyDAG ∧ DeonticOntology)
   M->>M: Sign Provenance · hdp = ComputeHDPV2(d, p) · MPE selective root
-  M->>M: Seal under disjoint tier key K_tier^(l) (clka-brc369-v2 + PolicyHash)
+  M->>M: Seal under CLKA v3 2-party ECDH key (clka-brc369-v3 + PolicyHash)
   M->>S: Atomic RepoTx: append fragment + Git CommitObject + TransitionRecord (prevQ -> nextQ)
-  M->>M: AnchorShard: R = DSHA256-Merkle(leaves), ZKRoot = Poseidon2-Tree(leaves), RevocationSMTRoot
-  M->>M: BatchMetaHash = ComputeBatchMetaHashV3(Tree, Policy, Ontology, ZKRoot, StepQ, SMTRoot)
+  M->>M: AnchorShard: R = DSHA256-Merkle(leaves), RevocationSMTRoot
+  M->>M: BatchMetaHash = ComputeBatchMetaHashV3(Tree, Policy, Ontology, StepQ, SMTRoot)
   M->>C: Spend prior head UTXO -> output 0 {n+1, R, R', StateHash=Q_n, MmrRoot}
   C->>B: Broadcast guarded by SpendGuard · persist AtomicBEEF + BUMP
 ```
 
-## 3. Read & Grounding Path: Verify-Before-Decrypt + `Cedar ∧ PolicyDAG` + Contradiction Guard
+## 3. Read & Grounding Path: Verify-Before-Decrypt + `PolicyDAG` + Contradiction Guard
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant R as Reader / Verifier
   participant M as memory.Service
-  participant P as Cedar ∧ PolicyDAG
+  participant P as Mangle PolicyDAG
   participant V as contracts.VerifyFragment
   participant G as Google Mangle + Quote Gate
-  R->>M: GroundedAnswer(claims, clearance, privateMode?)
+  R->>M: GroundedAnswer(claims, clearance)
   M->>M: Reject forgotten, superseded, or §15 ancestor-contradicted citations
-  M->>P: Authorize(principal, "read", resource) via Cedar ∧ Merkle-committed PolicyDAG
+  M->>P: Authorize(principal, "read", resource) via Merkle-committed PolicyDAG
   M->>V: VerifyFragment SPV (Leaf -> R_n -> NektarAnchor UTXO chain -> BUMP -> PoW headers)
   Note over M,V: Verify-Before-Decrypt: unanchored drafts or failed SPV never reach decryption
-  M->>M: Open ciphertext via disjoint TierKeys[l] · inject consensus_time/2 atoms (§12)
+  M->>M: Open ciphertext via CLKA v3 TierKeys[l] · inject consensus_time/2 atoms (§12)
   M->>G: GroundWithProofs (strip ungrounded claims, check joint ontology consistency)
-  alt privateMode == true (§13)
-    M->>M: Verify pinned BabyJubjub authority & non-revocation · prove PLONK ZKAttestations for ALL citations
-  end
   M-->>R: Signed nektarr1.* receipt + TruthNote (exportable as standalone offline AuditBundle)
 ```
 
@@ -86,9 +82,9 @@ sequenceDiagram
 - Enforces deterministic transitions `(fromQ, eventHash, toQ) ∈ δ` via depth-8 double-SHA-256 Merkle inclusion proofs against `deltaRoot` (up to 256 transitions) and terminal halting `q ∈ F` against `finalRoot` (`contracts/src/NektarAutomaton.runar.go`, `3,326 B` compiled Bitcoin Script).
 - Off-chain formal language membership $\mathcal{L}(\mathcal{A}_{\text{Merkle}})$ is verified by `core.VerifyAutomatonAcceptedRun`.
 
-### 4.3 `DisclosureSale`, `NektarGrothClaim` & `ClaimVerdict` (Atomic Market Settlement)
-- **Gear 1 (`DisclosureSale.Buy`):** Buyer-funded BIP-199-style covenant revealing `wrapped` with `SHA256(wrapped) == HWrapped` while paying `price` to `sellerPkh` and change to `depositorPkh` (`fee <= maxFee`), paired with off-chain BN254 PLONK blind-capsule proofs.
-- **Gear 2 (`NektarGrothClaim.SettleValid` → `ClaimVerdict.Authorize` + `DisclosureSale.BuyGated`):** Verifies the 5-input BN254 Groth16 `OnChainVerdict` proof directly inside BSV Bitcoin Script via `AssertGroth16WitnessAssistedWithMSM()`, minting `ClaimVerdict` co-spent atomically with `DisclosureSale.BuyGated` (watcher-free consensus settlement).
+### 4.3 `NektarRelayBounty` & `DisclosureSale` (Relay Incentives & Atomic Capsule Settlement)
+- **`NektarRelayBounty`:** Trustless multi-hop LightBSV Hub relay bounty payout verified by deterministic destination delivery proof.
+- **`DisclosureSale` (`Buy` + `Refund`):** Minimal buyer-funded hash-preimage covenant revealing `wrapped` with `SHA256(wrapped) == HWrapped` while paying `price` to `sellerPkh` and change to `depositorPkh` (`fee <= maxFee`), with timelocked `Refund` back to the buyer.
 
 ## 5. Identity Rotation, 256-Bit SMT Revocation & Non-Destructive Retraction
 

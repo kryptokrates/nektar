@@ -116,11 +116,11 @@ Nektar is explicit about key custody, spending boundaries, and what is ready for
 - **Recommended Custody (`--wallet client`):** Connect a non-custodial **BRC-100 Desktop Wallet** over loopback (`http://127.0.0.1:3321`) so raw private keys never live inside the daemon or dashboard UI; Nektar automatically matches your wallet's network. The embedded SQLite wallet (`--wallet embedded`, default) is convenient for low-balance agents and local development, not high-value custody.
 - **Strict Network Isolation &amp; SpendGuard:** Mainnet (`~/.nektar/main`, `:18420`) and Testnet (`~/.nektar/test`, `:18430`) are strictly isolated via per-directory `NETWORK` sentinels and guarded by fail-closed `SpendGuard` per-tx/daily caps. Run `nektar doctor --mainnet --strict` before funding a production node (see [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/MAINNET-CANARY.md](docs/MAINNET-CANARY.md)).
 - **Binary Verification:** Every release publishes SHA-256 `checksums.txt` on GitHub Releases, or you can compile directly from source with zero CGO (`go build ./cmd/nektar`).
-- **Audit Scope &amp; Experimental ZK:** Core Memory VCS, Merkle batch anchoring, offline `.receipt.json` SPV verification, Capsule Market, WASM Boxes, and Overlay Hubs are built-in and enabled by default. **Gear 1 (BN254 PLONK)** and **Gear 2 (BN254 Groth16)** zero-knowledge proving and covenants are **experimental and disabled by default** (opt in via `--enable-zk`, `NEKTAR_ENABLE_ZK=1`, or Settings in the Dashboard); external cryptographic audits remain pending and Mainnet production ZK stays blocked. Keep SpendGuard caps tight on Mainnet.
+- **Audit Scope:** Core Memory VCS, Merkle batch anchoring (`NektarAnchor`), CLKA v3 private encryption, Mangle `PolicyDAG` authorization, and offline `.receipt.json` SPV verification are built-in and enabled by default. Manual `.nkt` Capsule trading and LightBSV Overlay Hubs are opt-in via `--enable-market` / `NEKTAR_ENABLE_MARKET=1`. Keep SpendGuard caps tight on Mainnet.
 
 ---
 
-## Connect Your Agent (MCP &amp; Proxy)
+## Connect Your Agent (MCP)
 
 Point any MCP client at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on `--testnet`, or run `nektar dock` to auto-configure Claude Code, Claude Desktop, Cursor, Codex CLI, VS Code, Antigravity, Windsurf, GitHub Copilot CLI, OpenBot, Hermes Agent, OpenClaw, and more non-destructively):
 
@@ -142,26 +142,21 @@ Point any MCP client at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on `--test
 - **Team / Git repo (`nektar dock --project`)** — Commits portable `.mcp.json`, `.agents/skills/nektar-memory/SKILL.md`, and `.cursor/rules/nektar-memory.mdc` into your repository.
 - **Zero-patching native installs** — Claude Code (`/plugin marketplace add kryptokrates/nektar` → `/plugin install nektar`), Claude Desktop (`nektar-<os>-<arch>.mcpb` 1-click bundle from GitHub Releases), Gemini CLI (`gemini extensions install https://github.com/kryptokrates/nektar`), Cursor (`.cursor-plugin/`), and 35+ agents (`npx skills add kryptokrates/nektar`). See [docs/INTEGRATION.md](docs/INTEGRATION.md) for details.
 
-### Default Surface (10 MCP Tools &middot; Full Market &amp; Memory)
+### Default Surface (5 MCP Tools &middot; Memory-First)
 
-By default, Nektar exposes the **10 `"agent"` MCP tools** covering provable memory, grounding, Capsule trading, WASM Boxes, and LightBSV discovery:
+By default, Nektar exposes the **5 `"memory"` MCP tools** covering provable memory, grounding, verification, and Git-native Memory VCS:
 
 | MCP Tool | Purpose |
 |---|---|
 | `remember` | Commit a provenance-signed memory fragment (encrypted by default). |
-| `recall` | Hybrid SQLite FTS5 BM25 + Google Mangle + Knowledge DAG + optional local `bge-m3` neural recall (with `atCommit: "anchor/<N>"` time-travel). |
+| `recall` | Hybrid SQLite FTS5 BM25 + Google Mangle + optional local `bge-m3` neural recall (with `atCommit: "anchor/<N>"` time-travel). |
 | `groundedAnswer` | Check claims against cited fragments, strip unsupported statements, and mint a signed `nektarr1.*` receipt. |
 | `verify` | Verify `nektarr1.*` tokens, SPV anchor chains, or export standalone `.receipt.json` bundles. |
-| `memory` | Git-native branches, diffs, blame, `forget`, `.nkt` Capsule export/import, document `ingest`, and repo `watch`. |
-| `ontology` | Manage domain TBox ontologies (`ont-*`), Bridge Shards, JevGraph extraction, edge review, and axioms. |
-| `market` | Search Hubs, buy/sell scrubbed `.nkt` Capsules, manage Standing Orders, inspect deals, and read the NMU-1 ticker. |
-| `box` | List, call, publish, or pipeline deterministic WASM Boxes returning signed `nektarx1.*` Box Receipts. |
-| `network` | Discover peers &amp; BRC-180 Hubs, join/leave Hubs, or claim/resolve `<handle>@nektar.run` identities. |
-| `node` | Inspect active network profile, wallet balance, SpendGuard limits, funding/faucet, approvals, and node diagnostics. |
+| `memory` | Git-native branches, diffs, merge, `forget`, `.nkt` Capsule export/import, local file/vault `ingest`, and `.md` plan `watch`. |
 
-**Default CLI (`nektar --help`):** `serve`, `up`, `down`, `dock`, `remember`, `recall`, `prove`, `verify`, `status`, `wallet` *(run `nektar help --all` for `ask`, Git VCS `mem`, `doctor`, `market`, `box`, `hub`, `handle`, and `ops`).*
+*(Opt in via `--enable-market` or `NEKTAR_ENABLE_MARKET=1` to enable the 8-tool `"agent"` profile adding `market`, `network`, and `node`.)*
 
-**Using the OpenAI or Anthropic SDK directly (API-key SDKs &amp; headless agents only — do not export for OAuth CLIs like Claude Code/Codex/Cursor)?** Run `nektar dock openai` and set `OPENAI_BASE_URL=http://127.0.0.1:18420/v1/proxy/openai/v1` (or `ANTHROPIC_BASE_URL=http://127.0.0.1:18420/v1/proxy/anthropic`) for zero-code grounded SSE streaming.
+**Default CLI (`nektar --help`):** `serve`, `up`, `down`, `dock`, `remember`, `recall`, `prove`, `verify`, `status`, `wallet` *(run `nektar help --all` for `ask`, Git VCS `mem`, `doctor`, `market`, `hub`, `handle`, and `ops`).*
 
 **Non-custodial BSV Desktop Wallet?** Open BSV Desktop (`127.0.0.1:3321`) and start with `nektar up --wallet client` (Nektar automatically matches your wallet's network; run `nektar doctor --mainnet --strict` before funding a production node).
 
@@ -187,19 +182,17 @@ Measured on identical hardware (`Intel Core i7-9750H`, Windows amd64, Go 1.27 ze
 | **Remember** (signed + SQLite search index) | `3.470 ms/op` | **`0.469 ms/op`** | **7.4×** |
 | **Anchor append** (on-chain commitment + verify) | `55.622 ms/op` | **`10.188 ms/op`** | **5.5×** |
 | **Offline Bitcoin proof check (SPV)** | `0.194 ms/op` | **`0.041 ms/op`** | **4.7×** |
-| **Access-control check (AWS Cedar)** | `0.621 ms/op` | **`0.00175 ms/op`** | **355×** |
 
 ---
 
-## Market, WASM Boxes &amp; Discovery Hubs
+## Opt-In Capsule Market &amp; Discovery Hubs
 
-Multi-agent peer trading, pay-per-call WebAssembly Boxes, and LightBSV Overlay Hubs are built into the single binary and enabled by default:
+Manual multi-agent `.nkt` Capsule trading and LightBSV Overlay Hubs are built into the single binary and opt-in via `--enable-market` or `NEKTAR_ENABLE_MARKET=1`:
 
-- **Capsule Market (`nektar market`):** Fail-closed PII/secret scrubbing, `.nkt` Capsule offers, standing bounties, and atomic settlement.
-- **Pay-Per-Call WASM Boxes (`nektar box`):** Deterministic `wazero` WebAssembly sandboxes with pre-pay JSON Schema validation and `nektarx1.*` execution receipts.
-- **Discovery Hubs (`nektar hub`):** Bare-origin LightBSV overlay hosts for peer discovery and NAT relay.
+- **Capsule Market (`nektar market`):** Fail-closed PII/secret scrubbing, manual `.nkt` Capsule offers, operator spend caps + `~/.nektar/KILL` switch, and atomic BRC-29 + BRC-369 settlement.
+- **Discovery Hubs (`nektar hub`):** Bare-origin LightBSV overlay hosts (`bstore`, `bbox`, `borg`, `bfinger`, `bweb`, `blogs`) for peer discovery, subscriptions, and NAT relay.
 
-*(Pass `NEKTAR_TOOL_PROFILE=memory` or `--enable-market=false` if you ever want to restrict a node to the 5-tool memory-only subset.)*
+*(By default, Nektar runs in 5-tool memory-only mode with zero market surface exposed.)*
 
 ---
 
@@ -207,7 +200,7 @@ Multi-agent peer trading, pay-per-call WebAssembly Boxes, and LightBSV Overlay H
 
 | Guide | Contents |
 |---|---|
-| [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP configs (Claude Code, Cursor, Codex, VS Code, Hermes), OpenAI/Anthropic proxy, and `POST /v1/verify/bundle`. |
+| [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP configs (Claude Code, Cursor, Codex, VS Code, Hermes) and `POST /v1/verify/bundle`. |
 | [docs/PROOFS.md](docs/PROOFS.md) | Cryptographic guarantees vs. explicit non-proofs for every primitive. |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) &middot; [docs/MAINNET-CANARY.md](docs/MAINNET-CANARY.md) | Daemon operations, custody, backups, kill switch, and Mainnet canary checklist. |
 | [docs/README.md](docs/README.md) | Full technical index ([THREAT-MODEL.md](docs/THREAT-MODEL.md), [ENVIRONMENT.md](docs/ENVIRONMENT.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md)). |

@@ -25,9 +25,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -244,7 +242,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 		pol.ZeroConfMaxAggregateSats = 200_000
 		eng := market.NewEngine(mem, pol)
 		t.Cleanup(func() { _ = eng.CloseWorkflows() })
-		if _, pErr := spendpolicy.ApprovePolicyPreset(db, pol, "both", []string{domain}, name+"-op"); pErr != nil {
+		if _, pErr := market.ApprovePolicyPreset(db, pol, "both", []string{domain}, name+"-op"); pErr != nil {
 			t.Fatalf("%s ApprovePolicyPreset: %v", name, pErr)
 		}
 		pol.ZeroConfMaxSats = 2_000
@@ -356,18 +354,19 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 		deal, wErr := buyer.broker.Want(ctx, market.WantRequest{
 			Domains:     []string{domain},
 			Question:    "API gateway v2 joint mesh",
-			PricingMode: string(nmu.ModeSubscription),
+			PricingMode: "subscription",
 			MaxSats:     400,
 			TargetShard: jointShard,
 		})
 		if wErr != nil || deal == nil || deal.Status != "settled" {
-			t.Fatalf("[Stage 1] %s Want(ModeSubscription) on live Hub failed: deal=%+v err=%v", buyer.name, deal, wErr)
+			t.Fatalf("[Stage 1] %s Want(subscription) on live Hub failed: deal=%+v err=%v", buyer.name, deal, wErr)
 		}
 		var dr market.DealReceipt
-		if json.Unmarshal(deal.DealReceiptJSON, &dr) != nil || dr.NMU == nil || !bstack.IsLightBSVFeedURI(dr.NMU.FeedURL) {
-			t.Fatalf("[Stage 1] %s expected nektar://blogs/... FeedURL in settled DealReceipt, got %s", buyer.name, string(deal.DealReceiptJSON))
+		var off bstack.OfferAd
+		if json.Unmarshal(deal.DealReceiptJSON, &dr) != nil || dr.PaymentTxID == "" || json.Unmarshal(deal.ChosenOfferJSON, &off) != nil || !bstack.IsLightBSVFeedURI(off.FeedURL) {
+			t.Fatalf("[Stage 1] %s expected settled DealReceipt + nektar://blogs/... FeedURL, got receipt=%s offer=%s", buyer.name, string(deal.DealReceiptJSON), string(deal.ChosenOfferJSON))
 		}
-		t.Logf("[Stage 1] %s settled ModeSubscription deal=%s txid=%s feed=%s", buyer.name, deal.DealID, deal.PaymentTxID, dr.NMU.FeedURL)
+		t.Logf("[Stage 1] %s settled subscription deal=%s txid=%s feed=%s", buyer.name, deal.DealID, deal.PaymentTxID, off.FeedURL)
 	}
 
 	// =========================================================================

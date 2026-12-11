@@ -23,7 +23,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -99,7 +98,7 @@ func openScaleAgentNode(
 	disc := discovery.New(mem, hubURLs, nil)
 	pol := market.DefaultPolicy()
 	eng := market.NewEngine(mem, pol)
-	if _, err := spendpolicy.ApprovePolicyPreset(db, pol, "both", nil, "scale-operator"); err != nil {
+	if _, err := market.ApprovePolicyPreset(db, pol, "both", nil, "scale-operator"); err != nil {
 		tb.Fatalf("%s ApprovePolicyPreset: %v", name, err)
 	}
 	broker := market.NewBroker(mem, eng, disc, market.BrokerConfig{

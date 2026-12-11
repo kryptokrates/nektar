@@ -26,7 +26,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
@@ -179,9 +178,9 @@ func RunDressRehearsal(ctx context.Context, cfg DressRehearsalConfig) (*DressReh
 		{"S4", fmt.Sprintf("%dx Parallel Swarm Micropayments & Atomic Multi-Payee Splits", cfg.SwarmWidth), func(c context.Context, d string, lr *latencyRecorder, sc *SatoshiConservation) (int, string, error) {
 			return runScenarioS4SwarmAndSplits(c, d, cfg.SwarmWidth, lr, sc)
 		}},
-		{"S5", "True SSE L0-Proxy, XSS Hardening & 3 SEP-1865 ui:// MCP Apps", runScenarioS5ProxyAndMCPApps},
+		{"S5", "Grounded Receipts, CSRF Hardening & 3 SEP-1865 ui:// MCP Apps", runScenarioS5ProxyAndMCPApps},
 		{"S6", "Multi-Hub <200ms Failover, GASP, SIGKILL Outbox & Bare-Metal Restore", runScenarioS6ChaosAndRecovery},
-		{"S7", "10x Autonomous Economy: Hybrid Recall, DLEQ Fault, 1-Click Approval & Pipeline", runScenarioS7Autonomous10x},
+		{"S7", "Autonomous Economy: Recall, Nonce-Guarded 1-Click Approval & Capsule Market", runScenarioS7Autonomous10x},
 	}
 
 	for _, st := range steps {
@@ -315,6 +314,7 @@ func openDressNode(
 		CollectTimeout: 1500 * time.Millisecond,
 		GraceTimeout:   50 * time.Millisecond,
 	})
+	eng.SetBroker(br)
 	dn := &dressNode{dir: dir, db: db, port: port, mem: mem, eng: eng, disc: disc, broker: br}
 	if withHTTP {
 		app, aErr := server.NewApp(mem, eng, server.Config{
@@ -378,7 +378,7 @@ func runScenarioS1Isolation(ctx context.Context, dir string, lr *latencyRecorder
 	}
 	checks++
 
-	// Mint Testnet artifacts: Memory Receipt (`nektarr1.*`), `.nkt` Capsule, Box Receipt (`nektarx1.*`), `.nktbak` Backup.
+	// Mint Testnet artifacts: Memory Receipt (`nektarr1.*`), `.nkt` Capsule, `.nktbak` Backup.
 	rem, err := testNode.mem.Remember(ctx, memory.RememberInput{Shard: "iso", Path: "note.md", Text: "Testnet isolation probe fact 42.", Public: true})
 	if err != nil {
 		return checks, "", err
@@ -399,42 +399,6 @@ func runScenarioS1Isolation(ctx context.Context, dir string, lr *latencyRecorder
 		return checks, "", fmt.Errorf("export testnet capsule: %w", err)
 	}
 	tbTest := testNode.app.Toolbox()
-	signPub, err := testNode.port.SigningPubKey(ctx)
-	if err != nil {
-		return checks, "", err
-	}
-	boxRcp := sandbox.ExecutionReceipt{
-		Version:        2,
-		Network:        "testnet",
-		SkillName:      "iso-box",
-		SkillVersion:   "1.0.0",
-		WasmSHA256:     strings.Repeat("a", 64),
-		ManifestSHA256: strings.Repeat("b", 64),
-		InputSHA256:    strings.Repeat("c", 64),
-		OutputSHA256:   strings.Repeat("d", 64),
-		ExecutorPubHex: hex.EncodeToString(signPub.Compressed()),
-		Timestamp:      time.Now().Unix(),
-	}
-	rcpDig, err := boxRcp.SignableDigest()
-	if err != nil {
-		return checks, "", err
-	}
-	rcpSig, err := testNode.port.SignDigest(ctx, rcpDig)
-	if err != nil {
-		return checks, "", err
-	}
-	boxRcp.SignatureDERHex = hex.EncodeToString(rcpSig)
-	boxToken, err := boxRcp.EncodeToken()
-	if err != nil {
-		return checks, "", err
-	}
-	if _, err = sandbox.VerifyExecutionReceiptForNetwork(boxToken, "testnet"); err != nil {
-		return checks, "", fmt.Errorf("verify testnet box receipt on testnet: %w", err)
-	}
-	var boxOut struct {
-		ReceiptToken string
-	}
-	boxOut.ReceiptToken = boxToken
 
 	bakPath := filepath.Join(dir, "testnet.nktbak")
 	if _, _, _, err = backup.CreateEncryptedArchiveToFileWithPassphrase(ctx, testNode.db, testNode.port, testDir, bakPath, "dress-pass-123"); err != nil {
@@ -459,12 +423,6 @@ func runScenarioS1Isolation(ctx context.Context, dir string, lr *latencyRecorder
 	avMain, err := memory.VerifyAuditBundle(ctx, &ab, memory.AuditVerifyOptions{ExpectedNetwork: "main", OfflineStructural: true})
 	if err != nil || avMain == nil || avMain.OK || !strings.Contains(avMain.Reason, core.ErrCrossNetworkArtifact.Error()) {
 		return checks, "", fmt.Errorf("attack 2b (nektarr1 cross-net AuditBundle) expected ErrCrossNetworkArtifact, got %+v err=%w", avMain, err)
-	}
-	checks++
-
-	// Attack 3: Testnet nektarx1.* box receipt -> Mainnet verifier
-	if _, err = sandbox.VerifyExecutionReceiptForNetwork(boxOut.ReceiptToken, "main"); !errors.Is(err, core.ErrCrossNetworkArtifact) {
-		return checks, "", fmt.Errorf("attack 3 (nektarx1 cross-net) expected ErrCrossNetworkArtifact, got %w", err)
 	}
 	checks++
 

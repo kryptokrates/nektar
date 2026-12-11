@@ -18,6 +18,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/store"
 )
 
 // TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection executes Scenario 5 of the Mainnet Chaos Gauntlet:
@@ -106,13 +107,14 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	_, err = sellerGood.broker.ArmSell(ctx, market.SellInput{
+	require.NoError(t, sellerGood.mem.DB().SaveSellListing(store.SellListing{
 		Shard:     "good/capsule",
 		PriceSats: 120,
 		Domains:   []string{"science"},
 		AllowRaw:  true,
-	})
-	require.NoError(t, err)
+		Active:    true,
+	}))
+	sellerGood.broker.SyncCatalogOffer(ctx, "good/capsule")
 	goodEvs := lookupHubOffersByDomain(t, ctx, hub1, "science")
 	require.NotEmpty(t, goodEvs)
 	goodCount := len(goodEvs)
@@ -126,13 +128,14 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	_, err = sellerBad.broker.ArmSell(ctx, market.SellInput{
+	require.NoError(t, sellerBad.mem.DB().SaveSellListing(store.SellListing{
 		Shard:     "illegal/capsule",
 		PriceSats: 120,
 		Domains:   []string{"contraband"},
 		AllowRaw:  true,
-	})
-	require.NoError(t, err)
+		Active:    true,
+	}))
+	sellerBad.broker.SyncCatalogOffer(ctx, "illegal/capsule")
 	badEvs := lookupHubOffersByDomain(t, ctx, hub1, "contraband")
 	require.NotEmpty(t, badEvs)
 	badTxIDs := make([]string, 0, len(badEvs))

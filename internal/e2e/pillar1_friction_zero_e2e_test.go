@@ -5,18 +5,79 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
-	"github.com/kryptokrates/nektar/internal/sandbox"
+	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
+	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
+
+type frictionTestNode struct {
+	db     *store.DB
+	port   *chain.Port
+	mem    *memory.Service
+	eng    *market.Engine
+	disc   *discovery.Service
+	broker *market.Broker
+}
+
+func openFrictionTestNode(
+	t *testing.T,
+	ctx context.Context,
+	shared *chain.SharedMemoryChain,
+	hubURLs []string,
+	handle string,
+	bboxOffice string,
+) *frictionTestNode {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "nektar.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	port, err := chain.Open(ctx, chain.Config{
+		Network:           "memory",
+		DataDir:           dir,
+		SharedMemoryChain: shared,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = port.Close() })
+
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mem.Close() })
+
+	eng := market.NewEngine(mem, market.DefaultPolicy())
+	t.Cleanup(func() { _ = eng.CloseWorkflows() })
+
+	disc := discovery.New(mem, hubURLs, nil)
+	br := market.NewBroker(mem, eng, disc, market.BrokerConfig{
+		Handle:         handle,
+		BboxOffice:     bboxOffice,
+		CollectTimeout: 2500 * time.Millisecond,
+		GraceTimeout:   80 * time.Millisecond,
+	})
+	eng.SetBroker(br)
+	t.Cleanup(market.AttachTestWorkflows(br))
+	t.Cleanup(br.Stop)
+
+	return &frictionTestNode{
+		db:     db,
+		port:   port,
+		mem:    mem,
+		eng:    eng,
+		disc:   disc,
+		broker: br,
+	}
+}
 
 func TestZeroSatMainnetSellerEarnsFirstSats(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -41,9 +102,10 @@ func TestZeroSatMainnetSellerEarnsFirstSats(t *testing.T) {
 		hubTS.CloseClientConnections()
 		hubTS.Close()
 	})
+	office := hNode.DefaultBboxOffice()
 
 	// Sponsor treasury node serving POST /v1/postage/sponsor (with PoW + reserve floor + 4-slot nk\x02 tree).
-	sponsorNode := openTEETestNode(t, ctx, shared, []string{hubTS.URL}, "sponsor", "", nil, false)
+	sponsorNode := openFrictionTestNode(t, ctx, shared, []string{hubTS.URL}, "sponsor", office)
 	sponsorApp, err := server.NewApp(sponsorNode.mem, sponsorNode.eng, server.Config{
 		DataDir:   t.TempDir(),
 		Broker:    sponsorNode.broker,
@@ -57,46 +119,47 @@ func TestZeroSatMainnetSellerEarnsFirstSats(t *testing.T) {
 	t.Setenv("NEKTAR_SPONSOR_URL", sponsorTS.URL)
 
 	// Brand-new NAT Seller swept to EXACT 0 sats!
-	seller := openTEETestNode(t, ctx, shared, []string{hubTS.URL}, "zero-sat-seller", "", nil, false)
-	seller.mem.SetTEEProvider(&unavailableTestTEEProvider{})
-	burn := openTEETestNode(t, ctx, shared, nil, "burn", "", nil, false)
+	seller := openFrictionTestNode(t, ctx, shared, []string{hubTS.URL}, "zero-sat-seller", office)
+	burn := openFrictionTestNode(t, ctx, shared, nil, "burn", office)
 	burnAddr, err := burn.mem.Chain().FundAddress()
 	require.NoError(t, err)
 	_, err = seller.mem.Chain().Sweep(ctx, nwallet.SweepArgs{ToAddress: burnAddr, OverrideGuard: true})
 	require.NoError(t, err)
 	require.Equal(t, uint64(0), seller.mem.Chain().BalanceSats(), "seller MUST start at exact 0 sats")
 	seller.broker.Start(ctx)
+	require.True(t, seller.broker.WaitConnected(ctx, 1, 3*time.Second))
 
-	// 1. 0-Sat NAT Seller publishes a WASM Box @ 200 sats -> automatically claims 4-slot starter nk\x02
-	// postage from POST /v1/postage/sponsor (solving Hashcash PoW) and publishes BoxAd to ls_nektar!
+	// 1. 0-Sat NAT Seller publishes a .nkt Capsule @ 200 sats -> automatically claims starter nk\x02
+	// postage from POST /v1/postage/sponsor (solving Hashcash PoW) and publishes OfferAd to ls_nektar!
 	sellerTB := server.NewToolbox(seller.mem, seller.eng, seller.broker, seller.disc, nil, "operator")
-	pubEntry, err := sellerTB.ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name:      "zero-sat-box",
-		Version:   "1.0.0",
-		Demo:      true,
-		PriceSats: 200,
+	sellRaw, err := sellerTB.ExecSellCapsule(ctx, server.SellCapsuleInput{
+		Text:        "Zero-sat cold-start seller verified runbook: starter postage unlocks first BRC-29 revenue.",
+		Domains:     []string{"zero-sat-cap"},
+		PriceSats:   200,
+		Description: "Zero-sat cold-start capsule",
 	})
 	require.NoError(t, err)
-	require.Equal(t, sandbox.ExecutionModeHosted, pubEntry.Manifest.EffectiveExecutionMode())
+	sellMap, _ := sellRaw.(map[string]any)
+	require.Equal(t, true, sellMap["ok"])
 	require.Equal(t, uint64(0), seller.mem.Chain().BalanceSats(), "postage sponsorship must spend 0 seller sats")
 
-	// 2. Funded NAT Buyer calls "zero-sat-box" with ZERO SellerURL!
-	buyer := openTEETestNode(t, ctx, shared, []string{hubTS.URL}, "funded-buyer", "", nil, false)
-	buyer.mem.SetTEEProvider(&unavailableTestTEEProvider{})
-	_, err = spendpolicy.ApprovePolicyPreset(buyer.mem.DB(), buyer.eng.Policy(), "buyer", nil, "test")
+	// 2. Funded NAT Buyer buys the Capsule with ZERO SellerURL over stock tm_bbox_<office>!
+	buyer := openFrictionTestNode(t, ctx, shared, []string{hubTS.URL}, "funded-buyer", office)
+	_, err = market.ApprovePolicyPreset(buyer.mem.DB(), buyer.eng.Policy(), "buyer", nil, "test")
 	require.NoError(t, err)
 	buyer.broker.Start(ctx)
+	require.True(t, buyer.broker.WaitConnected(ctx, 1, 3*time.Second))
 
 	buyerTB := server.NewToolbox(buyer.mem, buyer.eng, buyer.broker, buyer.disc, nil, "operator")
-	res, err := buyerTB.ExecCallSkill(ctx, server.CallSkillToolInput{
-		Box:     "zero-sat-box",
-		Input:   `{"customer":"alice","score":99}`,
-		MaxSats: 250,
+	buyRaw, err := buyerTB.ExecBuyCapsule(ctx, server.BuyCapsuleInput{
+		Question:    "starter postage unlocks first BRC-29 revenue",
+		Domains:     []string{"zero-sat-cap"},
+		MaxSats:     250,
+		TargetShard: "bought/zero-sat-cap",
 	})
 	require.NoError(t, err)
-	require.True(t, res.OK)
-	require.Equal(t, uint64(200), res.PaidSats)
-	require.NotEmpty(t, res.ReceiptToken)
+	buyMap, _ := buyRaw.(map[string]any)
+	require.Equal(t, "instant_fill", buyMap["mode"])
 
 	// 3. Prove 0-sat Seller now owns genuinely spendable BRC-29 sats and can spend them on-chain!
 	require.Greater(t, seller.mem.Chain().BalanceSats(), uint64(0), "0-sat seller must earn positive spendable sats on Deal #1")
@@ -123,41 +186,43 @@ func TestNATFirstBuyZeroStrandedSatsBeforeFirstBlock(t *testing.T) {
 		hubTS.CloseClientConnections()
 		hubTS.Close()
 	})
+	office := hNode.DefaultBboxOffice()
 
 	// 1. Offline preflight guard MUST refuse broadcasting BRC-29 sats when 0 Hubs are reachable!
-	offlineBuyer := openTEETestNode(t, ctx, shared, nil, "offline-buyer", "", nil, false)
+	offlineBuyer := openFrictionTestNode(t, ctx, shared, nil, "offline-buyer", office)
 	require.Error(t, offlineBuyer.broker.PreflightNATDelivery(nil), "NAT preflight must refuse when 0 hubs are reachable")
 
-	// 2. NAT Seller & NAT Buyer complete a paid WASM Box call over stock LightBSV tm_bbox_<office> with 0 stranded sats!
-	seller := openTEETestNode(t, ctx, shared, []string{hubTS.URL}, "relay-seller", "", nil, false)
-	buyer := openTEETestNode(t, ctx, shared, []string{hubTS.URL}, "relay-buyer", "", nil, false)
-	seller.mem.SetTEEProvider(&unavailableTestTEEProvider{})
-	buyer.mem.SetTEEProvider(&unavailableTestTEEProvider{})
-	_, err = spendpolicy.ApprovePolicyPreset(buyer.mem.DB(), buyer.eng.Policy(), "buyer", nil, "test")
+	// 2. NAT Seller & NAT Buyer complete a paid .nkt Capsule trade over stock LightBSV tm_bbox_<office> with 0 stranded sats!
+	seller := openFrictionTestNode(t, ctx, shared, []string{hubTS.URL}, "relay-seller", office)
+	buyer := openFrictionTestNode(t, ctx, shared, []string{hubTS.URL}, "relay-buyer", office)
+	_, err = market.ApprovePolicyPreset(buyer.mem.DB(), buyer.eng.Policy(), "buyer", nil, "test")
 	require.NoError(t, err)
 	seller.broker.Start(ctx)
 	buyer.broker.Start(ctx)
+	require.True(t, seller.broker.WaitConnected(ctx, 1, 3*time.Second))
+	require.True(t, buyer.broker.WaitConnected(ctx, 1, 3*time.Second))
 
 	sellerTB := server.NewToolbox(seller.mem, seller.eng, seller.broker, seller.disc, nil, "operator")
 	buyerTB := server.NewToolbox(buyer.mem, buyer.eng, buyer.broker, buyer.disc, nil, "operator")
 
-	_, err = sellerTB.ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name:      "nat-bbox-box",
-		Version:   "1.0.0",
-		Demo:      true,
-		PriceSats: 250,
+	_, err = sellerTB.ExecSellCapsule(ctx, server.SellCapsuleInput{
+		Text:        "NAT bbox relay capsule: zero stranded sats before first block confirmation.",
+		Domains:     []string{"nat-bbox-cap"},
+		PriceSats:   250,
+		Description: "NAT bbox relay capsule",
 	})
 	require.NoError(t, err)
 
 	sellerBalBefore := seller.mem.Chain().BalanceSats()
-	res, err := buyerTB.ExecCallSkill(ctx, server.CallSkillToolInput{
-		Box:     "nat-bbox-box",
-		Input:   `{"urgent":true}`,
-		MaxSats: 500,
+	buyRaw, err := buyerTB.ExecBuyCapsule(ctx, server.BuyCapsuleInput{
+		Question:    "zero stranded sats before first block confirmation",
+		Domains:     []string{"nat-bbox-cap"},
+		MaxSats:     500,
+		TargetShard: "bought/nat-bbox-cap",
 	})
 	require.NoError(t, err)
-	require.True(t, res.OK)
-	require.Equal(t, uint64(250), res.PaidSats)
+	buyMap, _ := buyRaw.(map[string]any)
+	require.Equal(t, "instant_fill", buyMap["mode"])
 	require.Greater(t, seller.mem.Chain().BalanceSats(), sellerBalBefore, "NAT seller must net sats via stock tm_bbox_<office>")
 
 	// Verify PreflightNATDelivery passes when a Hub is active.

@@ -19,7 +19,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
 // TestCrossHubSixHubFederationE2E validates a full 6-Hub (1 primary + 5 sibling overlay replicas)
@@ -131,7 +130,7 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 
 	allAgents := []*testAgent{agent1, agent2, agent3, agent4, agent5NAT}
 	for _, a := range allAgents {
-		if _, err := spendpolicy.ApprovePolicyPreset(a.mem.DB(), a.mkt.Policy(), "both", nil, "cross-hub-e2e"); err != nil {
+		if _, err := market.ApprovePolicyPreset(a.mem.DB(), a.mkt.Policy(), "both", nil, "cross-hub-e2e"); err != nil {
 			t.Fatalf("%s approve policy: %v", a.name, err)
 		}
 	}
@@ -224,12 +223,12 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 				t.Fatalf("hub[%d] (%s) converged only %d/%d cross-hub agents on ls_finger", idx, hURL, len(seen), len(wantPubs))
 			}
 		}
-		// Verify 6 distinct Hub identity pubkeys via /.well-known/agent.json.
+		// Verify 6 distinct Hub identity pubkeys via /.well-known/nektar.
 		hubPubs := map[string]bool{}
 		for _, h := range append([]*testAgent{spine}, leaves...) {
-			resp, err := http.Get(h.ts.URL + "/.well-known/agent.json")
+			resp, err := http.Get(h.ts.URL + "/.well-known/nektar")
 			if err != nil || resp.StatusCode != http.StatusOK {
-				t.Fatalf("%s agent.json failed: %v", h.name, err)
+				t.Fatalf("%s /.well-known/nektar failed: %v", h.name, err)
 			}
 			var card map[string]any
 			_ = json.NewDecoder(resp.Body).Decode(&card)

@@ -69,7 +69,7 @@ func TestProvenanceSpansStrictWordsOnly(t *testing.T) {
 	ga, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
 		Claims: []reasoning.Claim{
 			{
-				Text: "In Tokyo on May 10, avoid peanuts for Mom and stay under the Japan trip budget $2,000 (ramen around $45).",
+				Text: "In Tokyo on May 10, avoid peanuts for Mom and stay under the Japan trip budget $2,000 (around $45).",
 				Cites: []reasoning.FragmentRef{
 					{Shard: "trip", Seq: f1.Seq},
 					{Shard: "trip", Seq: f2.Seq},
@@ -77,8 +77,8 @@ func TestProvenanceSpansStrictWordsOnly(t *testing.T) {
 				},
 				Quotes: []reasoning.QuoteCite{
 					{Quote: "Mom is strictly allergic to peanuts", Shard: "trip", Seq: f1.Seq},
-					{Quote: "Total budget for the Japan trip is $2,000", Shard: "trip", Seq: f2.Seq},
-					{Quote: "lands in Tokyo on May 10", Shard: "trip", Seq: f3.Seq},
+					{Quote: "budget for the Japan trip is $2,000", Shard: "trip", Seq: f2.Seq},
+					{Quote: "Tokyo on May 10", Shard: "trip", Seq: f3.Seq},
 				},
 			},
 		},

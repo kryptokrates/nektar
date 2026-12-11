@@ -20,7 +20,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -45,11 +44,9 @@ type agentOpts struct {
 	natOnly        bool
 	apiToken       string
 	operatorToken  string
-	toolPrices     map[string]uint64
-	openAIUpstream string
-	anthUpstream   string
-	spendGuardCap  uint64
-	sharedChain    *chain.SharedMemoryChain
+	toolPrices    map[string]uint64
+	spendGuardCap uint64
+	sharedChain   *chain.SharedMemoryChain
 }
 
 func spawnAgent(t *testing.T, ctx context.Context, opts agentOpts) *testAgent {
@@ -131,14 +128,12 @@ func spawnAgent(t *testing.T, ctx context.Context, opts agentOpts) *testAgent {
 	t.Cleanup(market.AttachTestWorkflows(broker))
 
 	app, err := server.NewApp(mem, mkt, server.Config{
-		APIToken:          opts.apiToken,
-		OperatorToken:     opts.operatorToken,
-		ToolPrices:        opts.toolPrices,
-		OpenAIUpstream:    opts.openAIUpstream,
-		AnthropicUpstream: opts.anthUpstream,
-		Hub:               hubNode,
-		Discovery:         disc,
-		Broker:            broker,
+		APIToken:      opts.apiToken,
+		OperatorToken: opts.operatorToken,
+		ToolPrices:    opts.toolPrices,
+		Hub:           hubNode,
+		Discovery:     disc,
+		Broker:        broker,
 	})
 	if err != nil {
 		t.Fatalf("%s server.NewApp: %v", opts.name, err)
@@ -179,7 +174,7 @@ func TestFourAgentSpeedThroughputAndConcurrency(t *testing.T) {
 	domains := []string{"d0", "d1", "d2", "d3"}
 	for i := range 4 {
 		a := spawnAgent(t, ctx, agentOpts{name: fmt.Sprintf("perf-%d", i), hubURLs: []string{hubURL}})
-		_, _ = spendpolicy.ApprovePolicyPreset(a.mem.DB(), a.mkt.Policy(), "both", nil, "perf")
+		_, _ = market.ApprovePolicyPreset(a.mem.DB(), a.mkt.Policy(), "both", nil, "perf")
 		// Pre-split 20 coins so parallel trades never wait on UTXO lock!
 		if a.mem.Chain().Engine() != nil {
 			_, _ = a.mem.Chain().Engine().FuelKeeper().WarmFuel(ctx, 20, 2000)

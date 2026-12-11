@@ -17,9 +17,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -287,7 +285,7 @@ func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLat
 	defer closeSyncDeviceNode(buyer3)
 
 	// Start Seller & Buyer 1 market broker loops so `Want(PricingMode: "subscription")` settles end-to-end behind NAT!
-	if _, err := spendpolicy.ApprovePolicyPreset(pubNode.db, pubNode.mkt.Policy(), "seller", []string{"alpha"}, "pub-op"); err != nil {
+	if _, err := market.ApprovePolicyPreset(pubNode.db, pubNode.mkt.Policy(), "seller", []string{"alpha"}, "pub-op"); err != nil {
 		t.Fatal(err)
 	}
 	pubNode.mkt.SetBroker(pubNode.broker)
@@ -359,34 +357,35 @@ func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLat
 	}
 	pubIdentity := pubNode.port.IdentityPubHex()
 
-	// 1a. Without approved SpendPolicy, Buyer 1 Want(ModeSubscription) pauses fail-closed at approval_pending;
+	// 1a. Without approved SpendPolicy, Buyer 1 Want(subscription) pauses fail-closed at approval_pending;
 	//     after approving SpendPolicy ("alpha" domain), Buyer 1 settles & auto-enrolls into Seller's 1-way stream!
 	unapprovedDeal, _ := buyer1.broker.Want(ctx, market.WantRequest{
 		Domains:     []string{"alpha"},
 		Question:    "BSV overlay throughput",
-		PricingMode: string(nmu.ModeSubscription),
+		PricingMode: "subscription",
 		MaxSats:     500,
 		TargetShard: "alpha-feed",
 	})
 	if unapprovedDeal == nil || unapprovedDeal.Status != "approval_pending" {
-		t.Fatalf("expected SpendPolicy gate to hold unapproved ModeSubscription Want at approval_pending, got %+v", unapprovedDeal)
+		t.Fatalf("expected SpendPolicy gate to hold unapproved subscription Want at approval_pending, got %+v", unapprovedDeal)
 	}
-	if _, err := spendpolicy.ApprovePolicyPreset(buyer1.db, buyer1.mkt.Policy(), "buyer", []string{"alpha"}, "buyer1-op"); err != nil {
+	if _, err := market.ApprovePolicyPreset(buyer1.db, buyer1.mkt.Policy(), "buyer", []string{"alpha"}, "buyer1-op"); err != nil {
 		t.Fatal(err)
 	}
 	deal1, err := buyer1.broker.Want(ctx, market.WantRequest{
 		Domains:     []string{"alpha"},
 		Question:    "BSV overlay throughput",
-		PricingMode: string(nmu.ModeSubscription),
+		PricingMode: "subscription",
 		MaxSats:     500,
 		TargetShard: "alpha-feed",
 	})
 	if err != nil || deal1 == nil || deal1.Status != "settled" {
-		t.Fatalf("Buyer 1 Want(ModeSubscription) behind NAT failed: deal=%+v err=%v", deal1, err)
+		t.Fatalf("Buyer 1 Want(subscription) behind NAT failed: deal=%+v err=%v", deal1, err)
 	}
 	var dr1 market.DealReceipt
-	if json.Unmarshal(deal1.DealReceiptJSON, &dr1) != nil || dr1.NMU == nil || !bstack.IsLightBSVFeedURI(dr1.NMU.FeedURL) {
-		t.Fatalf("expected settled DealReceipt with nektar://blogs/... FeedURL, got %s", string(deal1.DealReceiptJSON))
+	var off1 bstack.OfferAd
+	if json.Unmarshal(deal1.DealReceiptJSON, &dr1) != nil || dr1.PaymentTxID == "" || json.Unmarshal(deal1.ChosenOfferJSON, &off1) != nil || !bstack.IsLightBSVFeedURI(off1.FeedURL) {
+		t.Fatalf("expected settled DealReceipt + nektar://blogs/... FeedURL, got receipt=%s offer=%s", string(deal1.DealReceiptJSON), string(deal1.ChosenOfferJSON))
 	}
 
 	// 1b. Buyer 2 purchases via NAT `bbox` BRC-29 `sub_request`, while Buyer 3 trying 0-sat on unlisted shard FAILS CLOSED!

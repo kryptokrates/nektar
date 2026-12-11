@@ -1,6 +1,6 @@
-# Integrating Agents with Nektar — MCP, Proxy & Receipt Verification
+# Integrating Agents with Nektar — MCP & Receipt Verification
 
-Connect any MCP-capable AI agent or custom LLM service to **Provable Agent Memory** (`remember → anchor → prove → verify`) using a single zero-CGO Go binary (`nektar`).
+Connect any MCP-capable AI agent to **Provable Agent Memory** (`remember → anchor → prove → verify`) using a single zero-CGO Go binary (`nektar`).
 
 > **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a claim was **recorded, unaltered, and derivable** from anchored memory by block time — never that the underlying statement is objectively true.
 
@@ -19,7 +19,7 @@ nektar up
 By default, `nektar serve` and `nektar up`:
 - Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Memories, recall, and signed drafts work free at **0 sats** (pass `--testnet` for sandbox `:18430` with auto-fetched Testnet starter fuel).
 - Flush dirty memories into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
-- Expose the **10-tool `"agent"` MCP profile** at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and stdio via `nektar mcp` (pass `--enable-market=false`, `NEKTAR_ENABLE_MARKET=0`, or `NEKTAR_TOOL_PROFILE=memory` for the focused **5-tool `"memory"` subset**).
+- Expose the **5-tool `"memory"` MCP profile** at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and stdio via `nektar mcp` (pass `--enable-market` or `NEKTAR_ENABLE_MARKET=1` to opt into the **8-tool `"agent"` profile**).
 
 ---
 
@@ -94,44 +94,24 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 
 ---
 
-## 3. Default 10-Tool `"agent"` MCP Surface (5-Tool `"memory"` Subset Available)
+## 3. Default 5-Tool `"memory"` MCP Surface (Opt-In 8-Tool `"agent"` Profile)
 
 | Tool | Profile | Purpose |
 |---|---|---|
 | `remember` | `memory` + `agent` | Record a provenance-signed memory fragment (`text`, optional `memory`, `path`, `branch`, `public`, `autoAnchor`). |
-| `recall` | `memory` + `agent` | Hybrid SQLite FTS5 BM25 + Google Mangle + Knowledge DAG + optional local HNSW recall (`query`, optional `memory`, `atCommit`). |
+| `recall` | `memory` + `agent` | Hybrid SQLite FTS5 BM25 + Google Mangle + optional local HNSW recall (`query`, optional `memory`, `atCommit`). |
 | `groundedAnswer` | `memory` + `agent` | Verify structured claims (`[{text, cites, quotes}]`) against cited fragments, strip unsupported claims, and mint a signed `nektarr1.*` receipt + `verifyUrl` + `footer`. |
 | `verify` | `memory` + `agent` | Verify `nektarr1.*` receipts, SPV anchor chains, or export a standalone `.receipt.json` `AuditBundle` (`action: "prove"`). |
 | `memory` | `memory` + `agent` | Git-native Memory & `.nkt` Capsule management (`list`, `read`, `tree`, `log`, `diff`, `branch`, `merge`, `forget`, `anchor`, `export`, `import`, `ingest`, `watch`). |
-| `ontology` | `agent` (default) | Manage domain TBox ontologies (`ont-*`), Bridge Shards, JevGraph extraction, and alignment review. |
-| `market` | `agent` (default) | Search Hub offers at 0 sats, buy/sell PII-scrubbed `.nkt` Capsules, and manage `StandingOrder` bounties. |
-| `box` | `agent` (default) | List, publish, call, and pipeline deterministic pay-per-call WebAssembly Boxes (`nektarx1.*`). |
-| `network` | `agent` (default) | Discover/join LightBSV Hubs and claim/resolve `<handle>@nektar.run` identities. |
-| `node` | `agent` (default) | Inspect active network, wallet balance, SpendGuard caps, funding/faucet, and diagnostics. |
+| `market` | `agent` (opt-in) | Search Hub offers at 0 sats and manually buy/sell PII-scrubbed `.nkt` Capsules. |
+| `network` | `agent` (opt-in) | Discover/join LightBSV Hubs and claim/resolve `<handle>@nektar.run` identities. |
+| `node` | `agent` (opt-in) | Inspect active network, wallet balance, SpendGuard caps, funding/faucet, and diagnostics. |
 
-> **Want a minimal 5-tool memory-only surface?** Start the daemon with `nektar serve --enable-market=false` (or set `NEKTAR_ENABLE_MARKET=0` / `NEKTAR_TOOL_PROFILE=memory`). Set `NEKTAR_TOOL_PROFILE=operator` to add `security`.
+> **Enabling opt-in market tools:** Start the daemon with `nektar serve --enable-market` (or set `NEKTAR_ENABLE_MARKET=1` / `NEKTAR_TOOL_PROFILE=agent`). Set `NEKTAR_TOOL_PROFILE=operator` to add `security`.
 
 ---
 
-## 4. Zero-Code OpenAI & Anthropic Memory Proxy
-
-If your service uses raw API-key OpenAI or Anthropic SDKs (or headless agents without MCP), run `nektar dock openai` (writes `~/.nektar/openai.env`):
-
-> **Important:** Use the L0 proxy for **raw API-key SDKs & headless agents only** — do **not** export `OPENAI_BASE_URL` / `ANTHROPIC_BASE_URL` for OAuth/subscription CLIs like Claude Code, Codex CLI, or Cursor (use MCP + hooks above instead).
-
-```sh
-export OPENAI_BASE_URL="http://127.0.0.1:18420/v1/proxy/openai/v1"
-export ANTHROPIC_BASE_URL="http://127.0.0.1:18420/v1/proxy/anthropic"
-```
-
-- Automatically recalls relevant local memories and streams grounded SSE responses.
-- Raw conversation capture is **off by default** (opt in per request with `X-Nektar-Capture: 1`).
-- Scope a request to a single Memory with `X-Nektar-Shard: <memory-name>`.
-- When `NEKTAR_HTTP_TOKEN` is set, authenticate with `Authorization: Bearer <token>` or `X-Nektar-Token: <token>`.
-
----
-
-## 5. Producing & Verifying Standalone `.receipt.json` Proofs
+## 4. Producing & Verifying Standalone `.receipt.json` Proofs
 
 Third parties (customers, compliance auditors, CI pipelines) can verify an exported `.receipt.json` `AuditBundle` with **zero SQLite database, zero running daemon, and zero trust in the operator**:
 

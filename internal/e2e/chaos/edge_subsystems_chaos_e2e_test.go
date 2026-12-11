@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -19,8 +20,6 @@ import (
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
-	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
@@ -73,25 +72,22 @@ func TestEdgeSubsystemsCodeIndexSandboxLatticeProxyAndDockChaosE2E(t *testing.T)
 
 	t.Run("CodeIndexSleepCycleZeroExfiltrationAndASTDriftReceiptDowngrade", func(t *testing.T) {
 		repoDir := t.TempDir()
-		repo, err := git.PlainInit(repoDir, false)
-		if err != nil {
-			t.Fatalf("PlainInit: %v", err)
+		runGit := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+			if out, gErr := cmd.CombinedOutput(); gErr != nil {
+				t.Fatalf("git %v: %v (%s)", args, gErr, string(out))
+			}
 		}
-		wt, err := repo.Worktree()
-		if err != nil {
-			t.Fatalf("Worktree: %v", err)
-		}
+		runGit("init")
+		runGit("config", "user.name", "Dev")
+		runGit("config", "user.email", "dev@example.com")
 		gwPath := filepath.Join(repoDir, "gateway.go")
 		if err := os.WriteFile(gwPath, []byte("package gw\nfunc SuperSecretProprietaryAlgo() int { return 8080 }\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = wt.Add("gateway.go")
-		_, err = wt.Commit("initial proprietary code", &git.CommitOptions{
-			Author: &object.Signature{Name: "Dev", Email: "dev@example.com", When: time.Now()},
-		})
-		if err != nil {
-			t.Fatalf("git commit: %v", err)
-		}
+		runGit("add", "gateway.go")
+		runGit("commit", "-m", "initial proprietary code")
 
 		nodeDir := t.TempDir()
 		db, port, _, mem := openDiskNode(t, ctx, nodeDir, shared)
@@ -159,10 +155,8 @@ func TestEdgeSubsystemsCodeIndexSandboxLatticeProxyAndDockChaosE2E(t *testing.T)
 		if err := os.WriteFile(gwPath, []byte("package gw\nfunc SuperSecretProprietaryAlgo() int { return 9090 }\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = wt.Add("gateway.go")
-		_, _ = wt.Commit("change port to 9090", &git.CommitOptions{
-			Author: &object.Signature{Name: "Dev", Email: "dev@example.com", When: time.Now()},
-		})
+		runGit("add", "gateway.go")
+		runGit("commit", "-m", "change port to 9090")
 		if _, err := mem.SyncWorkspaceHead(ctx, stats.RepoID); err != nil {
 			t.Fatal(err)
 		}

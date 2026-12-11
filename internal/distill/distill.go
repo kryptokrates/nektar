@@ -261,7 +261,7 @@ func (d *Distiller) distillFragment(ctx context.Context, sh shardDistillState, f
 		return false
 	}
 
-	// Stage 1: Fail-Closed Secret & PII Gate (gitleaks + explicit rules + PII/path redaction).
+	// Stage 1: Fail-Closed Secret & PII Gate (pure-Go RE2 rules + BIP-39 + entropy + PII/path redaction).
 	cleanText, passed := d.scrubAndGateFragment(sh.shard, frag, st.now, st.sum) //nolint:contextcheck // store.DB.RecordDistillQuarantine does not accept context.Context
 	if !passed {
 		return false

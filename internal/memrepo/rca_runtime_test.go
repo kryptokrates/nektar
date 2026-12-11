@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-git/go-git/v5/plumbing"
-
 	"github.com/kryptokrates/nektar/internal/bstack"
 )
 
@@ -54,25 +52,13 @@ func TestRCA_GitOIDImmutableAcrossAnchoringAndNotesRef(t *testing.T) {
 	}
 
 	// Verify anchor metadata is exposed cleanly via refs/notes/nektar!
-	notesRef, err := projAfter.Storer.Reference(plumbing.ReferenceName("refs/notes/nektar"))
-	if err != nil || notesRef == nil {
-		t.Fatalf("expected refs/notes/nektar ref after anchoring, got err=%v", err)
+	notes, ok := projAfter.Notes["refs/notes/nektar"]
+	if !ok {
+		t.Fatalf("expected refs/notes/nektar notes map after anchoring")
 	}
-	nc, err := projAfter.Repo.CommitObject(notesRef.Hash())
-	if err != nil {
-		t.Fatal(err)
-	}
-	nt, err := nc.Tree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	nf, err := nt.File(oidAfter.String())
-	if err != nil {
-		t.Fatalf("expected note entry for %s in refs/notes/nektar: %v", oidAfter.String(), err)
-	}
-	noteContent, err := nf.Contents()
-	if err != nil {
-		t.Fatal(err)
+	noteContent, ok := notes[oidAfter.String()]
+	if !ok {
+		t.Fatalf("expected note entry for %s in refs/notes/nektar", oidAfter.String())
 	}
 	if !strings.Contains(noteContent, "BSV-Anchor-UTXO: "+cAnchored.AnchorTxID+":0") {
 		t.Fatalf("expected BSV-Anchor-UTXO in note, got %q", noteContent)

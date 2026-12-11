@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
+	"github.com/kryptokrates/nektar/internal/core"
 )
 
 const (
@@ -337,25 +337,19 @@ func classifyFileHeaderOnly(absPath, relPath string, size, maxSingleBytes int64)
 	return ScannedItem{RelPath: relPath, AbsPath: absPath, Kind: kind, MediaType: inferUTF8MediaType(relPath, ext), Size: size}, ""
 }
 
-func loadIgnorePatterns(root string) gitignore.Matcher {
-	var patterns []gitignore.Pattern
+func loadIgnorePatterns(root string) *core.GitIgnoreMatcher {
+	var lines []string
 	for _, fname := range []string{".gitignore", ".nektarignore"} {
 		raw, err := os.ReadFile(filepath.Join(root, fname))
 		if err != nil {
 			continue
 		}
-		for ln := range strings.SplitSeq(string(raw), "\n") {
-			ln = strings.TrimRight(ln, "\r")
-			if strings.TrimSpace(ln) == "" || strings.HasPrefix(strings.TrimSpace(ln), "#") {
-				continue
-			}
-			patterns = append(patterns, gitignore.ParsePattern(ln, nil))
-		}
+		lines = append(lines, strings.Split(string(raw), "\n")...)
 	}
-	return gitignore.NewMatcher(patterns)
+	return core.ParseGitIgnore(lines)
 }
 
-func shouldIgnoreEntry(relPath, baseName string, isDir bool, matcher gitignore.Matcher) bool {
+func shouldIgnoreEntry(relPath, baseName string, isDir bool, matcher *core.GitIgnoreMatcher) bool {
 	lowerBase := strings.ToLower(baseName)
 	if isDir && defaultIgnoredDirs[lowerBase] {
 		return true

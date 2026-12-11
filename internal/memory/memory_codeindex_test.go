@@ -3,12 +3,10 @@ package memory
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
-	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
@@ -18,22 +16,24 @@ import (
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
+func runCodeindexTestGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v failed: %s", args, string(out))
+}
+
 func TestWorkspaceTwoTierMerkleAutomatonAndReceiptDowngrade(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	repo, err := git.PlainInit(dir, false)
-	require.NoError(t, err)
-	wt, err := repo.Worktree()
-	require.NoError(t, err)
+	runCodeindexTestGit(t, dir, "init")
+	runCodeindexTestGit(t, dir, "config", "user.name", "Dev")
+	runCodeindexTestGit(t, dir, "config", "user.email", "dev@example.com")
 
 	srcFile := filepath.Join(dir, "gateway.go")
 	require.NoError(t, os.WriteFile(srcFile, []byte("package gw\nfunc EdgePort() int { return 8080 }\n"), 0o600))
-	_, err = wt.Add("gateway.go")
-	require.NoError(t, err)
-	_, err = wt.Commit("initial gateway port", &git.CommitOptions{
-		Author: &object.Signature{Name: "Dev", Email: "dev@example.com", When: time.Now()},
-	})
-	require.NoError(t, err)
+	runCodeindexTestGit(t, dir, "add", "gateway.go")
+	runCodeindexTestGit(t, dir, "commit", "-m", "initial gateway port")
 
 	db, err := store.Open(":memory:")
 	require.NoError(t, err)
@@ -99,12 +99,8 @@ func TestWorkspaceTwoTierMerkleAutomatonAndReceiptDowngrade(t *testing.T) {
 	require.Equal(t, "working_tree_modified", recalled[0].WorkingTreeDrift[0].Reason)
 
 	// 4. Tier 1: Commit the refactor -> SyncWorkspaceHead emits signed append-only supersession -> VerifyReceipt turns AMBER!
-	_, err = wt.Add("gateway.go")
-	require.NoError(t, err)
-	_, err = wt.Commit("switch EdgePort to 9443", &git.CommitOptions{
-		Author: &object.Signature{Name: "Dev", Email: "dev@example.com", When: time.Now()},
-	})
-	require.NoError(t, err)
+	runCodeindexTestGit(t, dir, "add", "gateway.go")
+	runCodeindexTestGit(t, dir, "commit", "-m", "switch EdgePort to 9443")
 
 	syncRes, err := svc.SyncWorkspaceHead(ctx, stats.RepoID)
 	require.NoError(t, err)

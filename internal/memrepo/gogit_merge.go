@@ -42,33 +42,97 @@ func ThreeWayMergeTrees(
 	resolutions map[string]string,
 	strategy string,
 ) (*ThreeWayMergeResult, error) {
+	return ThreeWayMergeCapsuleTrees(proj, dstCommitHash, srcCommitHash, trees, blobs, nil, objects, resolutions, strategy)
+}
+
+// ThreeWayMergeCapsuleTrees performs an LCA 3-way merge while honoring `peerRedactedBlobs` (blob hashes
+// that were exported as `Redacted: true` `BlobStub`s in the incoming capsule, even if `blobs` already
+// holds a local copy of the same hash from another peer).
+//
+//nolint:revive // exported API signature
+func ThreeWayMergeCapsuleTrees(
+	proj *GoGitProjection,
+	dstCommitHash, srcCommitHash string,
+	trees map[string]TreeObject,
+	blobs map[string]BlobObject,
+	peerRedactedBlobs map[string]bool,
+	objects bstack.ObjectStore,
+	resolutions map[string]string,
+	strategy string,
+) (*ThreeWayMergeResult, error) {
 	// 1. Find exact Lowest Common Ancestor (MergeBase) via go-git!
 	baseCommitHash := findMergeBaseCommitHash(proj, dstCommitHash, srcCommitHash)
-	return ThreeWayMergeWithBase(proj, baseCommitHash, dstCommitHash, srcCommitHash, trees, blobs, objects, resolutions, strategy)
+	return threeWayMergeWithBaseAndRedacted(proj, baseCommitHash, dstCommitHash, srcCommitHash, trees, blobs, peerRedactedBlobs, objects, resolutions, strategy)
 }
 
 func findMergeBaseCommitHash(proj *GoGitProjection, dstCommitHash, srcCommitHash string) string {
-	if proj == nil || proj.Repo == nil || dstCommitHash == "" || srcCommitHash == "" {
+	if proj == nil || len(proj.Commits) == 0 || dstCommitHash == "" || srcCommitHash == "" {
 		return ""
 	}
-	dstOID, okD := proj.GitByNektar[dstCommitHash]
-	srcOID, okS := proj.GitByNektar[srcCommitHash]
-	if !okD || !okS {
+	if _, ok := proj.Commits[dstCommitHash]; !ok {
 		return ""
 	}
-	dstGC, errD := proj.Repo.CommitObject(dstOID)
-	srcGC, errS := proj.Repo.CommitObject(srcOID)
-	if errD != nil || errS != nil {
+	if _, ok := proj.Commits[srcCommitHash]; !ok {
 		return ""
 	}
-	bases, bErr := srcGC.MergeBase(dstGC)
-	if bErr != nil || len(bases) == 0 {
-		return ""
+	// BFS from dst to collect all ancestors and their shortest hop distance.
+	dstDist := map[string]int{dstCommitHash: 0}
+	q := []string{dstCommitHash}
+	for len(q) > 0 {
+		h := q[0]
+		q = q[1:]
+		c, ok := proj.Commits[h]
+		if !ok {
+			continue
+		}
+		d := dstDist[h] + 1
+		for _, p := range c.Parents {
+			if p.CommitHash == "" {
+				continue
+			}
+			if _, seen := dstDist[p.CommitHash]; !seen {
+				dstDist[p.CommitHash] = d
+				q = append(q, p.CommitHash)
+			}
+		}
 	}
-	if nc, ok := proj.NektarByGit[bases[0].Hash]; ok {
-		return nc.CommitHash
+
+	// BFS from src to find the lowest common ancestor (minimum combined distance, tie-broken by newest timestamp).
+	srcDist := map[string]int{srcCommitHash: 0}
+	q = []string{srcCommitHash}
+	bestHash := ""
+	bestScore := -1
+	bestTS := int64(-1)
+	for len(q) > 0 {
+		h := q[0]
+		q = q[1:]
+		sd := srcDist[h]
+		if dd, isCommon := dstDist[h]; isCommon {
+			score := sd + dd
+			ts := proj.Commits[h].Timestamp
+			if bestHash == "" || score < bestScore || (score == bestScore && (ts > bestTS || (ts == bestTS && h < bestHash))) {
+				bestHash = h
+				bestScore = score
+				bestTS = ts
+			}
+			// No ancestor of a common ancestor can be a better (lower) LCA.
+			continue
+		}
+		c, ok := proj.Commits[h]
+		if !ok {
+			continue
+		}
+		for _, p := range c.Parents {
+			if p.CommitHash == "" {
+				continue
+			}
+			if _, seen := srcDist[p.CommitHash]; !seen {
+				srcDist[p.CommitHash] = sd + 1
+				q = append(q, p.CommitHash)
+			}
+		}
 	}
-	return ""
+	return bestHash
 }
 
 type mergeTreeSnapshot struct {
@@ -92,10 +156,8 @@ func loadMergeTreeSnapshot(
 	}
 	var treeHash string
 	if proj != nil {
-		if oid, ok := proj.GitByNektar[commitHash]; ok {
-			if nc, ok2 := proj.NektarByGit[oid]; ok2 {
-				treeHash = nc.TreeHash
-			}
+		if nc, ok := proj.Commits[commitHash]; ok {
+			treeHash = nc.TreeHash
 		}
 	}
 	entries, err := FlattenTreeFromMap(treeHash, trees)
@@ -246,6 +308,19 @@ func ThreeWayMergeWithBase(
 	resolutions map[string]string,
 	strategy string,
 ) (*ThreeWayMergeResult, error) {
+	return threeWayMergeWithBaseAndRedacted(proj, baseCommitHash, oursCommitHash, theirsCommitHash, trees, blobs, nil, objects, resolutions, strategy)
+}
+
+func threeWayMergeWithBaseAndRedacted(
+	proj *GoGitProjection,
+	baseCommitHash, oursCommitHash, theirsCommitHash string,
+	trees map[string]TreeObject,
+	blobs map[string]BlobObject,
+	peerRedactedBlobs map[string]bool,
+	objects bstack.ObjectStore,
+	resolutions map[string]string,
+	strategy string,
+) (*ThreeWayMergeResult, error) {
 	res := &ThreeWayMergeResult{
 		BaseCommitHash:     baseCommitHash,
 		MergedFiles:        make(map[string][]byte),
@@ -262,7 +337,7 @@ func ThreeWayMergeWithBase(
 			res.MergedFiles[p] = []byte(resolved)
 			continue
 		}
-		if preserveOursOnRedactedPeerStub(res, p, blobs, base, ours, theirs) {
+		if preserveOursOnRedactedPeerStub(res, p, blobs, peerRedactedBlobs, base, ours, theirs) {
 			continue
 		}
 		if base.entries[p].Encrypted || ours.entries[p].Encrypted || theirs.entries[p].Encrypted {
@@ -282,12 +357,16 @@ func preserveOursOnRedactedPeerStub(
 	res *ThreeWayMergeResult,
 	p string,
 	blobs map[string]BlobObject,
+	peerRedactedBlobs map[string]bool,
 	base, ours, theirs mergeTreeSnapshot,
 ) bool {
+	isPeerRedacted := func(bh string) bool {
+		return blobs[bh].Redacted || (peerRedactedBlobs != nil && peerRedactedBlobs[bh])
+	}
 	tEntry, hasT := theirs.entries[p]
 	bEntry, hasB := base.entries[p]
-	theirsRedacted := hasT && blobs[tEntry.BlobHash].Redacted
-	baseRedactedDelete := !hasT && hasB && blobs[bEntry.BlobHash].Redacted
+	theirsRedacted := hasT && isPeerRedacted(tEntry.BlobHash)
+	baseRedactedDelete := !hasT && hasB && isPeerRedacted(bEntry.BlobHash)
 	if !theirsRedacted && !baseRedactedDelete {
 		return false
 	}

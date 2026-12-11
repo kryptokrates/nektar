@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 func TestAnchorTagsTimeTravelRecallBisectAndForgetNotes(t *testing.T) {
@@ -128,7 +126,7 @@ func TestAnchorTagsTimeTravelRecallBisectAndForgetNotes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildRepoGoGitProjection: %v", err)
 	}
-	if _, err := proj.Storer.Reference(plumbing.ReferenceName("refs/notes/nektar/revocations")); err != nil {
-		t.Fatalf("expected refs/notes/nektar/revocations note after Forget: %v", err)
+	if len(proj.Notes["refs/notes/nektar/revocations"]) == 0 {
+		t.Fatalf("expected refs/notes/nektar/revocations note after Forget")
 	}
 }

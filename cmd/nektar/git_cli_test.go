@@ -7,11 +7,10 @@ import (
 	"io"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	gogit "github.com/go-git/go-git/v5"
 
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -287,13 +286,9 @@ func runGitCLIMatrix(t *testing.T, dir string, isLiveDaemon bool) {
 	// 12. `checkout` materializing a real `.git` workspace with decrypted CLKA file (Bug #8 fix!).
 	checkoutDir := filepath.Join(t.TempDir(), "ops-git-worktree")
 	run("checkout", cmdCheckout, "-dir", checkoutDir)
-	repo, err := gogit.PlainOpen(checkoutDir)
-	if err != nil {
-		t.Fatalf("go-git PlainOpen(%s) failed on checked-out workspace: %v", checkoutDir, err)
-	}
-	headRef, err := repo.Head()
-	if err != nil || headRef.Hash().IsZero() {
-		t.Fatalf("checked-out .git HEAD invalid: ref=%v err=%v", headRef, err)
+	headOut, err := exec.Command("git", "-C", checkoutDir, "rev-parse", "--verify", "HEAD").CombinedOutput()
+	if err != nil || len(strings.TrimSpace(string(headOut))) < 40 {
+		t.Fatalf("git rev-parse HEAD(%s) failed on checked-out workspace: err=%v out=%q", checkoutDir, err, string(headOut))
 	}
 	privCheckedOut, err := os.ReadFile(filepath.Join(checkoutDir, "private", "secret.md"))
 	if err != nil || !strings.Contains(string(privCheckedOut), "PRIVATE_CLKA_SECRET_LINE=alpha-99") {

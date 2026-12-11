@@ -831,15 +831,7 @@ func (s *Service) redactTaintedPeerBlobsInShareableCapsule(repo string, capObj *
 			continue
 		}
 		if b, ok := capObj.Blobs[bh]; ok && !b.Redacted {
-			sz := b.Size
-			if sz == 0 && len(b.Inline) > 0 {
-				sz = int64(len(b.Inline))
-			}
-			capObj.Blobs[bh] = memrepo.BlobObject{
-				BlobHash: bh,
-				Size:     sz,
-				Redacted: true,
-			}
+			capObj.Blobs[bh] = b.ToRedactedStub()
 		}
 	}
 }
@@ -1187,13 +1179,20 @@ func (s *Service) prepareCapsuleMerge(
 	if err != nil {
 		return nil, fmt.Errorf("memory: build capsule 3-way projection: %w", err)
 	}
+	peerRedactedBlobs := make(map[string]bool)
+	for bh, b := range capObj.Blobs {
+		if b.Redacted {
+			peerRedactedBlobs[bh] = true
+		}
+	}
 	normStrategy := normalizeCapsuleMergeStrategy(strategy)
-	mergeRes, err := memrepo.ThreeWayMergeTrees(
+	mergeRes, err := memrepo.ThreeWayMergeCapsuleTrees(
 		proj,
 		curCommit.CommitHash,
 		lastHead.CommitHash,
 		combinedTrees,
 		combinedBlobs,
+		peerRedactedBlobs,
 		s.objects,
 		resolutions,
 		normStrategy,

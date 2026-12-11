@@ -3,17 +3,22 @@ package codeindex
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
-	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kryptokrates/nektar/internal/store"
 )
+
+func runTestGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v failed: %s", args, string(out))
+}
 
 type stubWriter struct {
 	mu      sync.Mutex
@@ -106,10 +111,9 @@ func AuthMiddleware(token string) bool {
 
 func TestTwoTierMerkleAutomatonIndexDirtyAndCommitDrift(t *testing.T) {
 	dir := t.TempDir()
-	repo, err := git.PlainInit(dir, false)
-	require.NoError(t, err)
-	wt, err := repo.Worktree()
-	require.NoError(t, err)
+	runTestGit(t, dir, "init")
+	runTestGit(t, dir, "config", "user.name", "Dev")
+	runTestGit(t, dir, "config", "user.email", "dev@example.com")
 
 	// Write a normal Go file + a secret file that MUST be blocked fail-closed.
 	authPath := filepath.Join(dir, "auth.go")
@@ -119,12 +123,8 @@ func TestTwoTierMerkleAutomatonIndexDirtyAndCommitDrift(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("ignored.go\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "ignored.go"), []byte("package app\nfunc Ignored() {}\n"), 0o600))
 
-	_, err = wt.Add("auth.go")
-	require.NoError(t, err)
-	_, err = wt.Commit("initial auth port", &git.CommitOptions{
-		Author: &object.Signature{Name: "Dev", Email: "dev@example.com", When: time.Now()},
-	})
-	require.NoError(t, err)
+	runTestGit(t, dir, "add", "auth.go")
+	runTestGit(t, dir, "commit", "-m", "initial auth port")
 
 	db, err := store.Open(":memory:")
 	require.NoError(t, err)
@@ -154,12 +154,8 @@ func TestTwoTierMerkleAutomatonIndexDirtyAndCommitDrift(t *testing.T) {
 	require.Equal(t, beforeReqCount, len(writer.reqs), "Tier-2 working-tree edit must NOT mutate append-only DAG")
 
 	// Tier 1: Commit the change -> SyncHead emits a signed RefinementSupersedes transition & clears dirty warning.
-	_, err = wt.Add("auth.go")
-	require.NoError(t, err)
-	_, err = wt.Commit("move port to 9090", &git.CommitOptions{
-		Author: &object.Signature{Name: "Dev", Email: "dev@example.com", When: time.Now()},
-	})
-	require.NoError(t, err)
+	runTestGit(t, dir, "add", "auth.go")
+	runTestGit(t, dir, "commit", "-m", "move port to 9090")
 
 	syncRes, err := w.SyncHead(context.Background(), stats.RepoID)
 	require.NoError(t, err)

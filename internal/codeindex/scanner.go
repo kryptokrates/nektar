@@ -2,22 +2,22 @@ package codeindex
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
-	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
-	"github.com/go-git/go-git/v5/plumbing/object"
-
+	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -30,7 +30,10 @@ const (
 	DefaultRecentCommits = 25
 )
 
-var nonSlugRe = regexp.MustCompile(`[^a-z0-9-]+`)
+var (
+	nonSlugRe = regexp.MustCompile(`[^a-z0-9-]+`)
+	gitSHARe  = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+)
 
 // RepoInfo identifies a discovered local git repository and its deterministic private shard name.
 type RepoInfo struct {
@@ -69,6 +72,25 @@ var defaultExcludedDirs = map[string]bool{
 	".nektar":      true,
 }
 
+func runGit(rootPath string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	fullArgs := append([]string{"-C", filepath.Clean(rootPath)}, args...)
+	// #nosec G204 -- fixed git binary with explicit -C repo root and validated commit/path arguments.
+	cmd := exec.CommandContext(ctx, "git", fullArgs...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return nil, fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, msg)
+		}
+		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	return stdout.Bytes(), nil
+}
+
 // DiscoverRepo walks upward from dir to locate the nearest git repository root and computes
 // its deterministic RepoID and private local-only memory name (`code-<slug>-<8hex>`).
 func DiscoverRepo(dir string) (RepoInfo, bool, error) {
@@ -79,16 +101,13 @@ func DiscoverRepo(dir string) (RepoInfo, bool, error) {
 	if err != nil {
 		return RepoInfo{}, false, err
 	}
-	repo, root, err := openGitRepoUpward(abs)
-	if err != nil {
-		if errors.Is(err, git.ErrRepositoryNotExists) {
-			return RepoInfo{}, false, nil
-		}
-		return RepoInfo{}, false, err
+	root, found := findGitRootUpward(abs)
+	if !found {
+		return RepoInfo{}, false, nil
 	}
 	headSHA := ""
-	if headRef, hErr := repo.Head(); hErr == nil && headRef != nil {
-		headSHA = headRef.Hash().String()
+	if out, hErr := runGit(root, "rev-parse", "--verify", "HEAD"); hErr == nil {
+		headSHA = strings.TrimSpace(string(out))
 	}
 	cleanRoot := filepath.Clean(root)
 	idSum := sha256.Sum256([]byte(strings.ToLower(filepath.ToSlash(cleanRoot))))
@@ -103,19 +122,15 @@ func DiscoverRepo(dir string) (RepoInfo, bool, error) {
 	}, true, nil
 }
 
-func openGitRepoUpward(start string) (*git.Repository, string, error) {
+func findGitRootUpward(start string) (string, bool) {
 	cur := start
 	for {
-		repo, err := git.PlainOpen(cur)
-		if err == nil {
-			return repo, cur, nil
-		}
-		if !errors.Is(err, git.ErrRepositoryNotExists) {
-			return nil, "", err
+		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
+			return cur, true
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return nil, "", git.ErrRepositoryNotExists
+			return "", false
 		}
 		cur = parent
 	}
@@ -135,21 +150,11 @@ func sanitizeRepoSlug(name string) string {
 }
 
 // LoadGitIgnoreMatcher loads repository `.gitignore` patterns from rootPath.
-func LoadGitIgnoreMatcher(rootPath string) gitignore.Matcher {
-	var patterns []gitignore.Pattern
+func LoadGitIgnoreMatcher(rootPath string) *core.GitIgnoreMatcher {
 	if b, err := os.ReadFile(filepath.Join(rootPath, ".gitignore")); err == nil {
-		for line := range strings.SplitSeq(string(b), "\n") {
-			line = strings.TrimRight(line, "\r")
-			if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
-				continue
-			}
-			patterns = append(patterns, gitignore.ParsePattern(line, nil))
-		}
+		return core.ParseGitIgnore(strings.Split(string(b), "\n"))
 	}
-	if len(patterns) == 0 {
-		return nil
-	}
-	return gitignore.NewMatcher(patterns)
+	return nil
 }
 
 // ScanRepoFiles walks rootPath honoring `.gitignore`, directory exclusions, size/binary caps,
@@ -222,103 +227,94 @@ func ScanRepoFiles(rootPath string, maxFiles int) ([]ScannedFile, int, error) {
 	return out, blockedCnt, err
 }
 
-// RecentCommits reads up to maxCommits scrubbed commit summaries from HEAD using go-git.
+// RecentCommits reads up to maxCommits scrubbed commit summaries from HEAD via git CLI.
 func RecentCommits(rootPath string, maxCommits int) ([]CommitSummary, error) {
 	if maxCommits <= 0 {
 		maxCommits = DefaultRecentCommits
 	}
-	repo, err := git.PlainOpen(rootPath)
+	raw, err := runGit(
+		rootPath,
+		"log",
+		fmt.Sprintf("-n%d", maxCommits),
+		"--name-only",
+		"--pretty=format:\x1e%H\x1f%an\x1f%at\x1f%B\x1f",
+	)
 	if err != nil {
 		return nil, err
 	}
-	head, err := repo.Head()
-	if err != nil {
-		return nil, err
-	}
-	iter, err := repo.Log(&git.LogOptions{From: head.Hash()})
-	if err != nil {
-		return nil, err
-	}
-	defer iter.Close()
-
 	var out []CommitSummary
-	_ = iter.ForEach(func(c *object.Commit) error {
-		if len(out) >= maxCommits {
-			return errors.New("stop")
+	for rec := range strings.SplitSeq(string(raw), "\x1e") {
+		rec = strings.TrimSpace(rec)
+		if rec == "" {
+			continue
 		}
-		msg := strings.TrimSpace(c.Message)
+		parts := strings.SplitN(rec, "\x1f", 5)
+		if len(parts) < 4 {
+			continue
+		}
+		hash := strings.TrimSpace(parts[0])
+		author := strings.TrimSpace(parts[1])
+		ts, _ := strconv.ParseInt(strings.TrimSpace(parts[2]), 10, 64)
+		msg := strings.TrimSpace(parts[3])
 		scrub := policy.Scrub(msg)
 		if scrub.Verdict == policy.ScrubBlocked {
-			return nil
+			continue
 		}
 		if scrub.SanitizedText != "" {
 			msg = scrub.SanitizedText
 		}
 		var files []string
-		if stats, sErr := c.Stats(); sErr == nil {
-			for i, st := range stats {
-				if i >= 16 {
+		if len(parts) == 5 {
+			for ln := range strings.SplitSeq(parts[4], "\n") {
+				p := filepath.ToSlash(strings.TrimSpace(ln))
+				if p == "" {
+					continue
+				}
+				files = append(files, p)
+				if len(files) >= 16 {
 					break
 				}
-				files = append(files, filepath.ToSlash(st.Name))
 			}
 		}
 		out = append(out, CommitSummary{
-			Hash:      c.Hash.String(),
-			Author:    strings.TrimSpace(c.Author.Name),
-			Timestamp: c.Author.When.Unix(),
+			Hash:      hash,
+			Author:    author,
+			Timestamp: ts,
 			Message:   truncateRunes(msg, 320),
 			Files:     files,
 		})
-		return nil
-	})
+	}
 	return out, nil
 }
 
 // DiffCommitsChangedFiles returns the set of relative paths modified, added, or deleted
-// between oldCommitSHA and newCommitSHA in rootPath via go-git.
+// between oldCommitSHA and newCommitSHA in rootPath via git CLI.
 func DiffCommitsChangedFiles(rootPath, oldCommitSHA, newCommitSHA string) ([]string, error) {
-	repo, err := git.PlainOpen(rootPath)
-	if err != nil {
-		return nil, err
+	newSHA := strings.TrimSpace(newCommitSHA)
+	if !gitSHARe.MatchString(newSHA) {
+		return nil, fmt.Errorf("codeindex: invalid commit SHA %q", newCommitSHA)
 	}
-	newCommit, err := repo.CommitObject(plumbing.NewHash(newCommitSHA))
-	if err != nil {
-		return nil, err
+	oldSHA := strings.TrimSpace(oldCommitSHA)
+	var raw []byte
+	var err error
+	if oldSHA == "" {
+		raw, err = runGit(rootPath, "ls-tree", "-r", "--name-only", newSHA)
+	} else {
+		if !gitSHARe.MatchString(oldSHA) {
+			return nil, fmt.Errorf("codeindex: invalid commit SHA %q", oldCommitSHA)
+		}
+		raw, err = runGit(rootPath, "diff", "--name-only", oldSHA, newSHA)
 	}
-	newTree, err := newCommit.Tree()
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(oldCommitSHA) == "" {
-		var files []string
-		_ = newTree.Files().ForEach(func(f *object.File) error {
-			files = append(files, filepath.ToSlash(f.Name))
-			return nil
-		})
-		return files, nil
-	}
-	oldCommit, err := repo.CommitObject(plumbing.NewHash(oldCommitSHA))
-	if err != nil {
-		return nil, err
-	}
-	oldTree, err := oldCommit.Tree()
-	if err != nil {
-		return nil, err
-	}
-	changes, err := oldTree.Diff(newTree)
 	if err != nil {
 		return nil, err
 	}
 	seen := make(map[string]bool)
 	var out []string
-	for _, ch := range changes {
-		for _, p := range []string{ch.From.Name, ch.To.Name} {
-			p = filepath.ToSlash(strings.TrimSpace(p))
-			if p != "" && !seen[p] {
-				seen[p] = true
-				out = append(out, p)
-			}
+	for ln := range strings.SplitSeq(string(raw), "\n") {
+		p := filepath.ToSlash(strings.TrimSpace(ln))
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
 		}
 	}
 	return out, nil
@@ -326,29 +322,26 @@ func DiffCommitsChangedFiles(rootPath, oldCommitSHA, newCommitSHA string) ([]str
 
 // ReadFileAtCommit loads relPath bytes directly from commitSHA's immutable git tree.
 func ReadFileAtCommit(rootPath, commitSHA, relPath string) ([]byte, bool, error) {
-	repo, err := git.PlainOpen(rootPath)
-	if err != nil {
-		return nil, false, err
+	sha := strings.TrimSpace(commitSHA)
+	if !gitSHARe.MatchString(sha) {
+		return nil, false, fmt.Errorf("codeindex: invalid commit SHA %q", commitSHA)
 	}
-	c, err := repo.CommitObject(plumbing.NewHash(commitSHA))
-	if err != nil {
-		return nil, false, err
+	cleanRel := strings.TrimLeft(filepath.ToSlash(filepath.Clean(relPath)), "/")
+	if cleanRel == "" || cleanRel == "." || strings.HasPrefix(cleanRel, "..") {
+		return nil, false, errors.New("codeindex: invalid relative path")
 	}
-	f, err := c.File(filepath.ToSlash(relPath))
+	raw, err := runGit(rootPath, "show", sha+":"+cleanRel)
 	if err != nil {
-		if errors.Is(err, object.ErrFileNotFound) {
+		low := strings.ToLower(err.Error())
+		if strings.Contains(low, "does not exist") || strings.Contains(low, "exists on disk, but not in") || strings.Contains(low, "path '") {
 			return nil, false, nil
 		}
 		return nil, false, err
 	}
-	if f.Size > MaxIndexedFileBytes {
+	if len(raw) > MaxIndexedFileBytes {
 		return nil, false, nil
 	}
-	content, err := f.Contents()
-	if err != nil {
-		return nil, false, err
-	}
-	return []byte(content), true, nil
+	return raw, true, nil
 }
 
 func isSensitiveFilename(name string) bool {

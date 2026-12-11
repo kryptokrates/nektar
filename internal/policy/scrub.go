@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/tyler-smith/go-bip39"
-	"github.com/zricethezav/gitleaks/v8/detect"
 )
 
 // ScrubVerdict classifies whether a candidate fragment may cross from private working memory
@@ -35,10 +34,6 @@ type ScrubResult struct {
 }
 
 var (
-	glOnce sync.Once
-	glDet  *detect.Detector
-	glErr  error
-
 	bip39WordSetOnce sync.Once
 	bip39WordSet     map[string]struct{}
 )
@@ -55,42 +50,7 @@ func getBIP39WordSet() map[string]struct{} {
 	return bip39WordSet
 }
 
-func getGitleaksDetector() (*detect.Detector, error) {
-	glOnce.Do(func() {
-		d, err := detect.NewDetectorDefaultConfig()
-		if err != nil {
-			glErr = err
-			return
-		}
-		// Never let untrusted fragment text bypass scanning via `# gitleaks:allow` comments!
-		d.IgnoreGitleaksAllow = true
-		glDet = d
-	})
-	return glDet, glErr
-}
-
-type hardSecretRule struct {
-	id string
-	re *regexp.Regexp
-}
-
-var hardSecretRules = []hardSecretRule{
-	{id: "bitcoin-wif", re: regexp.MustCompile(`\b[5KL9c][1-9A-HJ-NP-Za-km-z]{50,51}\b`)},
-	{id: "bitcoin-xprv", re: regexp.MustCompile(`\b(?:xprv|yprv|zprv|tprv)[1-9A-HJ-NP-Za-km-z]{70,115}\b`)},
-	{id: "nostr-nsec", re: regexp.MustCompile(`\bnsec1[02-9ac-hj-np-z]{58}\b`)},
-	{id: "pem-private-key", re: regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`)},
-	{id: "openai-api-key", re: regexp.MustCompile(`\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,}\b`)},
-	{id: "anthropic-api-key", re: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}\b`)},
-	{id: "github-token", re: regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b`)},
-	{id: "aws-access-key", re: regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)},
-	{id: "nektar-proxy-cred", re: regexp.MustCompile(`\bnkt:[^\s:]{4,}:[^\s]{6,}\b`)},
-	{id: "jwt-token", re: regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`)},
-	{id: "bearer-secret", re: regexp.MustCompile(`(?i)\bauthorization\s*[:=]\s*bearer\s+[A-Za-z0-9._~+/=-]{16,}`)},
-	{id: "db-uri-password", re: regexp.MustCompile(`(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^/\s:@]{1,64}:[^/\s@]{4,128}@`)},
-	{id: "hex-private-key-assign", re: regexp.MustCompile(`(?i)\b(?:priv(?:ate)?[_-]?key|wif|secret[_-]?key|api[_-]?key|access[_-]?token|master[_-]?key|mnemonic|seed[_-]?phrase)["']?\s*[:=]\s*["']?[0-9a-fA-F]{32,}["']?`)},
-}
-
-var secretAssignRe = regexp.MustCompile(`(?i)\b(?:secret|token|apikey|api_key|password|passwd|pwd|private_key|privkey|auth_token|client_secret)["']?\s*[:=]\s*["']?([A-Za-z0-9+/=._-]{16,128})["']?`)
+var secretAssignRe = regexp.MustCompile(`(?i)\b(?:secret|token|apikey|api_key|api-key|password|passwd|pwd|private_key|privkey|auth_token|client_secret|access_key|secret_key|aws_secret_access_key)["']?\s*[:=]\s*["']?([A-Za-z0-9+/=._-]{16,128})["']?`)
 
 var (
 	publicNektarTokenRe = regexp.MustCompile(`\bnektar(?:r|x|dr|rep|fault|counter)[12]\.[A-Za-z0-9_-]{16,}\b`)
@@ -148,22 +108,11 @@ func Scrub(text string) ScrubResult {
 	if hasBIP39SeedRun(text) {
 		addBlock("bip39-mnemonic")
 	}
-	for _, m := range secretAssignRe.FindAllStringSubmatch(text, -1) {
-		if len(m) >= 2 && shannonEntropy(m[1]) >= 4.2 && !isPlaceholder(m[1]) {
+	scanInput := maskSafePublicHex(text)
+	for _, m := range secretAssignRe.FindAllStringSubmatch(scanInput, -1) {
+		if len(m) >= 2 && shannonEntropy(m[1]) >= 4.0 && !isPlaceholder(m[1]) {
 			addBlock("high-entropy-secret")
 		}
-	}
-	if det, err := getGitleaksDetector(); err == nil && det != nil {
-		scanInput := maskSafePublicHex(text)
-		for _, f := range det.DetectString(scanInput) {
-			id := strings.TrimSpace(f.RuleID)
-			if id == "" {
-				id = "gitleaks-secret"
-			}
-			addBlock("gitleaks:" + id)
-		}
-	} else {
-		addBlock("gitleaks-init-error")
 	}
 
 	if len(blocked) > 0 {

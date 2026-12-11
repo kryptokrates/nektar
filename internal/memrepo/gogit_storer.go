@@ -1,20 +1,26 @@
 package memrepo
 
 import (
+	"bytes"
+	"crypto/sha1" //nolint:gosec // Git SHA-1 object ID computation (not used for cryptographic security)
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
-	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/filemode"
-	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/storage/memory"
-
 	"github.com/kryptokrates/nektar/internal/bstack"
 )
+
+// GitOID is a standard 20-byte Git SHA-1 object identifier computed in pure Go.
+type GitOID [20]byte
+
+// String renders the lowercase 40-hex Git OID.
+func (h GitOID) String() string { return hex.EncodeToString(h[:]) }
+
+// IsZero reports whether h is all zeros.
+func (h GitOID) IsZero() bool { return h == (GitOID{}) }
 
 // TagRef represents an immutable signed Git/UTXO checkpoint tag pinned to a commit.
 type TagRef struct {
@@ -47,14 +53,17 @@ func NormalizeTagName(tag string) (string, error) {
 	return t, nil
 }
 
-// GoGitProjection holds an in-memory pure-Go go-git/v5 Repository projected from Nektar's
-// content-addressed Commit/Tree/Blob DAG along with bidirectional commit hash maps.
+// GoGitProjection holds an in-memory pure-Go Git-compatible commit/tree/blob DAG projected from
+// Nektar's content-addressed objects, along with immutable Git OIDs and refs/notes metadata.
 type GoGitProjection struct {
-	Repo        *git.Repository
-	Storer      *memory.Storage
-	GitByNektar map[string]plumbing.Hash
-	NektarByGit map[plumbing.Hash]CommitObject
-	HeadGitHash plumbing.Hash
+	Commits     map[string]CommitObject
+	CommitFiles map[string]map[string][]byte
+	GitByNektar map[string]GitOID
+	NektarByGit map[GitOID]CommitObject
+	HeadGitHash GitOID
+	Branches    map[string]GitOID
+	Tags        map[string]GitOID
+	Notes       map[string]map[string]string // refName -> gitOIDHex -> note body
 }
 
 // ResolveBlobBytes returns the canonical plaintext (or encrypted metadata placeholder) bytes for b.
@@ -87,10 +96,9 @@ func ResolveBlobBytes(b BlobObject, objects bstack.ObjectStore) []byte {
 }
 
 // BuildGoGitRepo projects Nektar's CommitObject DAG, TreeObjects, BlobObjects, branches, and tags
-// into a pure-Go in-memory go-git/v5 Repository (zero disk I/O, zero CGO).
-// Commits may be passed in any order; they are topologically ordered parent-first automatically.
-// Git commit OIDs are strictly immutable across anchoring: anchor UTXO metadata is attached as
-// standard Git notes under refs/notes/nektar instead of mutating commit messages.
+// into a pure-Go in-memory projection (zero disk I/O, zero CGO, zero go-git/v5 dependency).
+// Git commit OIDs are strictly immutable across anchoring: anchor UTXO metadata is stored under
+// Notes["refs/notes/nektar"] instead of mutating commit messages.
 func BuildGoGitRepo(
 	commits []CommitObject,
 	trees map[string]TreeObject,
@@ -99,91 +107,77 @@ func BuildGoGitRepo(
 	tags []TagRef,
 	objects bstack.ObjectStore,
 ) (*GoGitProjection, error) {
-	st := memory.NewStorage()
-	repo, err := git.Init(st, nil)
-	if err != nil {
-		return nil, fmt.Errorf("memrepo: init go-git memory repo: %w", err)
-	}
-
 	proj := &GoGitProjection{
-		Repo:        repo,
-		Storer:      st,
-		GitByNektar: make(map[string]plumbing.Hash, len(commits)),
-		NektarByGit: make(map[plumbing.Hash]CommitObject, len(commits)),
+		Commits:     make(map[string]CommitObject, len(commits)),
+		CommitFiles: make(map[string]map[string][]byte, len(commits)),
+		GitByNektar: make(map[string]GitOID, len(commits)),
+		NektarByGit: make(map[GitOID]CommitObject, len(commits)),
+		Branches:    make(map[string]GitOID, len(branches)),
+		Tags:        make(map[string]GitOID, len(tags)),
+		Notes:       make(map[string]map[string]string),
 	}
 
-	// Topologically sort commits parent-first so every parent Git OID is encoded before its children.
 	ordered := topoSortCommits(commits)
-	anchorNotes := make(map[string][]byte)
-	revocationNotes := make(map[string][]byte)
-	cache := &goGitTreeCache{
-		blobs: make(map[string]plumbing.Hash, len(blobs)),
-		trees: make(map[string]plumbing.Hash, len(trees)),
-	}
+	anchorNotes := make(map[string]string)
+	revocationNotes := make(map[string]string)
+
+	blobDataCache := make(map[string][]byte, len(blobs))
+	blobOIDCache := make(map[string]GitOID, len(blobs))
+	treeOIDCache := make(map[string]GitOID, len(trees))
+	treeFilesCache := make(map[string]map[string][]byte, len(trees))
 
 	for _, c := range ordered {
-		rootTreeOID, err := projectCommitTreeOID(st, c, trees, blobs, objects, cache)
-		if err != nil {
-			return nil, err
-		}
-		var parentHashes []plumbing.Hash
+		proj.Commits[c.CommitHash] = c
+		rootTreeOID, files := projectCommitTreeNative(c, trees, blobs, objects, blobDataCache, blobOIDCache, treeOIDCache, treeFilesCache)
+		proj.CommitFiles[c.CommitHash] = files
+
+		var parentHashes []GitOID
 		for _, p := range c.Parents {
 			if pOID, ok := proj.GitByNektar[p.CommitHash]; ok {
 				parentHashes = append(parentHashes, pOID)
 			}
 		}
-		authorSig, committerSig, commitMsg := buildGoGitCommitMeta(c)
-		gc := &object.Commit{
-			Author:       authorSig,
-			Committer:    committerSig,
-			Message:      commitMsg,
-			TreeHash:     rootTreeOID,
-			ParentHashes: parentHashes,
-		}
-		encObj := st.NewEncodedObject()
-		if err := gc.Encode(encObj); err != nil {
-			return nil, fmt.Errorf("memrepo: encode go-git commit: %w", err)
-		}
-		gitOID, err := st.SetEncodedObject(encObj)
-		if err != nil {
-			return nil, fmt.Errorf("memrepo: store go-git commit: %w", err)
-		}
+		gitOID := computeGitCommitOID(c, rootTreeOID, parentHashes)
 		proj.GitByNektar[c.CommitHash] = gitOID
 		proj.NektarByGit[gitOID] = c
 		proj.HeadGitHash = gitOID
 
 		if c.AnchorTxID != "" {
-			anchorNotes[gitOID.String()] = formatAnchorNote(c)
+			anchorNotes[gitOID.String()] = string(formatAnchorNote(c))
 		}
 		if strings.HasPrefix(c.Message, "Forget ") || strings.HasPrefix(c.Message, "Tombstone ") {
-			revocationNotes[gitOID.String()] = formatRevocationNote(c)
+			revocationNotes[gitOID.String()] = string(formatRevocationNote(c))
 		}
 	}
 
-	writeGoGitNotesRef(st, "refs/notes/nektar", "nektar-anchor", "Nektar BSV anchor notes\n", anchorNotes)
-	writeGoGitNotesRef(st, "refs/notes/nektar/revocations", "nektar-revocation", "Nektar non-destructive revocation notes\n", revocationNotes)
-	populateGoGitRefs(st, proj, branches, tags)
+	if len(anchorNotes) > 0 {
+		proj.Notes["refs/notes/nektar"] = anchorNotes
+	}
+	if len(revocationNotes) > 0 {
+		proj.Notes["refs/notes/nektar/revocations"] = revocationNotes
+	}
+	populateNativeRefs(proj, branches, tags)
 	return proj, nil
 }
 
-type goGitTreeCache struct {
-	blobs map[string]plumbing.Hash
-	trees map[string]plumbing.Hash
-}
-
-func projectCommitTreeOID(
-	st *memory.Storage,
+func projectCommitTreeNative(
 	c CommitObject,
 	trees map[string]TreeObject,
 	blobs map[string]BlobObject,
 	objects bstack.ObjectStore,
-	cache *goGitTreeCache,
-) (plumbing.Hash, error) {
-	if rootTreeOID, cachedTree := cache.trees[c.TreeHash]; cachedTree {
-		return rootTreeOID, nil
+	blobDataCache map[string][]byte,
+	blobOIDCache map[string]GitOID,
+	treeOIDCache map[string]GitOID,
+	treeFilesCache map[string]map[string][]byte,
+) (GitOID, map[string][]byte) {
+	if c.TreeHash != "" {
+		if rootOID, ok := treeOIDCache[c.TreeHash]; ok {
+			return rootOID, treeFilesCache[c.TreeHash]
+		}
 	}
 	entries, _ := FlattenTreeFromMap(c.TreeHash, trees)
-	fileOIDs := make(map[string]plumbing.Hash, len(entries))
+	fileOIDs := make(map[string]GitOID, len(entries))
+	files := make(map[string][]byte, len(entries))
 	for _, e := range entries {
 		b, ok := blobs[e.BlobHash]
 		if ok && b.Forgotten {
@@ -193,34 +187,48 @@ func projectCommitTreeOID(
 		if !ok {
 			cacheKey = "__missing__"
 		}
-		oid, cachedBlob := cache.blobs[cacheKey]
-		if !cachedBlob {
-			var data []byte
+		oid, cached := blobOIDCache[cacheKey]
+		data := blobDataCache[cacheKey]
+		if !cached {
 			if ok {
 				data = ResolveBlobBytes(b, objects)
 			}
-			var bErr error
-			oid, bErr = storeGoGitBlob(st, data)
-			if bErr != nil {
-				return plumbing.ZeroHash, fmt.Errorf("memrepo: store go-git blob for %s: %w", c.CommitHash, bErr)
-			}
-			cache.blobs[cacheKey] = oid
+			oid = computeGitBlobOID(data)
+			blobDataCache[cacheKey] = data
+			blobOIDCache[cacheKey] = oid
 		}
 		fileOIDs[e.Path] = oid
+		files[e.Path] = data
 	}
-	rootTreeOID, tErr := storeGoGitTreeOIDs(st, fileOIDs)
-	if tErr != nil {
-		return plumbing.ZeroHash, fmt.Errorf("memrepo: store go-git tree for %s: %w", c.CommitHash, tErr)
-	}
+	rootOID := computeGitTreeOID(fileOIDs)
 	if c.TreeHash != "" {
-		cache.trees[c.TreeHash] = rootTreeOID
+		treeOIDCache[c.TreeHash] = rootOID
+		treeFilesCache[c.TreeHash] = files
 	}
-	return rootTreeOID, nil
+	return rootOID, files
 }
 
-func buildGoGitCommitMeta(c CommitObject) (object.Signature, object.Signature, string) {
+type nativeGitSig struct {
+	Name  string
+	Email string
+	When  time.Time
+}
+
+func (s nativeGitSig) format() string {
+	_, off := s.When.Zone()
+	sign := "+"
+	if off < 0 {
+		sign = "-"
+		off = -off
+	}
+	hours := off / 3600
+	mins := (off % 3600) / 60
+	return fmt.Sprintf("%s <%s> %d %s%02d%02d", s.Name, s.Email, s.When.Unix(), sign, hours, mins)
+}
+
+func buildNativeCommitMeta(c CommitObject) (nativeGitSig, nativeGitSig, string) {
 	if c.GitMeta != nil && c.GitMeta.AuthorName != "" {
-		authorSig := object.Signature{
+		authorSig := nativeGitSig{
 			Name:  c.GitMeta.AuthorName,
 			Email: c.GitMeta.AuthorEmail,
 			When:  time.Unix(c.GitMeta.AuthorWhen, 0).In(time.FixedZone("", c.GitMeta.AuthorOffsetSec)),
@@ -235,7 +243,7 @@ func buildGoGitCommitMeta(c CommitObject) (object.Signature, object.Signature, s
 			cWhen = c.GitMeta.AuthorWhen
 			cOff = c.GitMeta.AuthorOffsetSec
 		}
-		committerSig := object.Signature{
+		committerSig := nativeGitSig{
 			Name:  cName,
 			Email: cEmail,
 			When:  time.Unix(cWhen, 0).In(time.FixedZone("", cOff)),
@@ -250,7 +258,7 @@ func buildGoGitCommitMeta(c CommitObject) (object.Signature, object.Signature, s
 	if c.Timestamp <= 0 {
 		when = time.Unix(1, 0).UTC()
 	}
-	authorSig := object.Signature{
+	authorSig := nativeGitSig{
 		Name:  authorName,
 		Email: authorName + "@nektar.local",
 		When:  when,
@@ -270,6 +278,87 @@ func buildGoGitCommitMeta(c CommitObject) (object.Signature, object.Signature, s
 		fmt.Fprintf(&sb, "Model-Identity: %s\n", c.ModelID)
 	}
 	return authorSig, authorSig, sb.String()
+}
+
+func computeGitObjectOID(kind string, payload []byte) GitOID {
+	h := sha1.New() //nolint:gosec // Git object ID digest format
+	_, _ = fmt.Fprintf(h, "%s %d\x00", kind, len(payload))
+	_, _ = h.Write(payload)
+	var out GitOID
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
+func computeGitBlobOID(data []byte) GitOID {
+	return computeGitObjectOID("blob", data)
+}
+
+func computeGitCommitOID(c CommitObject, rootTreeOID GitOID, parents []GitOID) GitOID {
+	authorSig, committerSig, msg := buildNativeCommitMeta(c)
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "tree %s\n", rootTreeOID.String())
+	for _, p := range parents {
+		fmt.Fprintf(&b, "parent %s\n", p.String())
+	}
+	fmt.Fprintf(&b, "author %s\n", authorSig.format())
+	fmt.Fprintf(&b, "committer %s\n\n", committerSig.format())
+	b.WriteString(msg)
+	return computeGitObjectOID("commit", b.Bytes())
+}
+
+type nativeTreeNode struct {
+	files map[string]GitOID
+	dirs  map[string]*nativeTreeNode
+}
+
+func newNativeTreeNode() *nativeTreeNode {
+	return &nativeTreeNode{
+		files: make(map[string]GitOID),
+		dirs:  make(map[string]*nativeTreeNode),
+	}
+}
+
+func computeGitTreeOID(flat map[string]GitOID) GitOID {
+	root := newNativeTreeNode()
+	for p, oid := range flat {
+		parts := strings.Split(p, "/")
+		cur := root
+		for i := 0; i < len(parts)-1; i++ {
+			seg := parts[i]
+			if cur.dirs[seg] == nil {
+				cur.dirs[seg] = newNativeTreeNode()
+			}
+			cur = cur.dirs[seg]
+		}
+		cur.files[parts[len(parts)-1]] = oid
+	}
+	return encodeNativeTreeNode(root)
+}
+
+func encodeNativeTreeNode(node *nativeTreeNode) GitOID {
+	type sortEntry struct {
+		sortKey string
+		mode    string
+		name    string
+		oid     GitOID
+	}
+	items := make([]sortEntry, 0, len(node.files)+len(node.dirs))
+	for name, h := range node.files {
+		items = append(items, sortEntry{sortKey: name, mode: "100644", name: name, oid: h})
+	}
+	for name, sub := range node.dirs {
+		items = append(items, sortEntry{sortKey: name + "/", mode: "40000", name: name, oid: encodeNativeTreeNode(sub)})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].sortKey < items[j].sortKey })
+	var b bytes.Buffer
+	for _, it := range items {
+		b.WriteString(it.mode)
+		b.WriteByte(' ')
+		b.WriteString(it.name)
+		b.WriteByte(0)
+		b.Write(it.oid[:])
+	}
+	return computeGitObjectOID("tree", b.Bytes())
 }
 
 func formatAnchorNote(c CommitObject) []byte {
@@ -292,71 +381,29 @@ func formatRevocationNote(c CommitObject) []byte {
 	return []byte(nb.String())
 }
 
-// writeGoGitNotesRef emits metadata as standard Git notes under refName
-// so anchoring and revocations never mutate already-cloned Git commit SHA-1s.
-func writeGoGitNotesRef(st *memory.Storage, refName, authorName, commitMsg string, notes map[string][]byte) {
-	if len(notes) == 0 {
-		return
-	}
-	noteOIDs := make(map[string]plumbing.Hash, len(notes))
-	for path, raw := range notes {
-		oid, bErr := storeGoGitBlob(st, raw)
-		if bErr != nil {
-			return
-		}
-		noteOIDs[path] = oid
-	}
-	notesTreeOID, nErr := storeGoGitTreeOIDs(st, noteOIDs)
-	if nErr != nil {
-		return
-	}
-	notesSig := object.Signature{
-		Name:  authorName,
-		Email: authorName + "@nektar.local",
-		When:  time.Unix(1, 0).UTC(),
-	}
-	notesCommit := &object.Commit{
-		Author:    notesSig,
-		Committer: notesSig,
-		Message:   commitMsg,
-		TreeHash:  notesTreeOID,
-	}
-	encNotes := st.NewEncodedObject()
-	if err := notesCommit.Encode(encNotes); err != nil {
-		return
-	}
-	if notesOID, err := st.SetEncodedObject(encNotes); err == nil {
-		_ = st.SetReference(plumbing.NewHashReference(plumbing.ReferenceName(refName), notesOID))
-	}
-}
-
-func populateGoGitRefs(st *memory.Storage, proj *GoGitProjection, branches []BranchRef, tags []TagRef) {
+func populateNativeRefs(proj *GoGitProjection, branches []BranchRef, tags []TagRef) {
 	defaultHeadSet := false
 	for _, br := range branches {
 		if br.Branch == "" || br.HeadCommit == "" {
 			continue
 		}
 		if oid, ok := proj.GitByNektar[br.HeadCommit]; ok {
-			ref := plumbing.NewHashReference(plumbing.NewBranchReferenceName(br.Branch), oid)
-			_ = st.SetReference(ref)
+			proj.Branches[br.Branch] = oid
 			if br.Branch == DefaultBranch {
 				proj.HeadGitHash = oid
-				_ = st.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName(DefaultBranch)))
 				defaultHeadSet = true
 			}
 		}
 	}
 	if !defaultHeadSet && !proj.HeadGitHash.IsZero() {
-		ref := plumbing.NewHashReference(plumbing.NewBranchReferenceName(DefaultBranch), proj.HeadGitHash)
-		_ = st.SetReference(ref)
-		_ = st.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName(DefaultBranch)))
+		proj.Branches[DefaultBranch] = proj.HeadGitHash
 	}
 	for _, tg := range tags {
 		if tg.Tag == "" || tg.CommitHash == "" {
 			continue
 		}
 		if oid, ok := proj.GitByNektar[tg.CommitHash]; ok {
-			_ = st.SetReference(plumbing.NewHashReference(plumbing.NewTagReferenceName(tg.Tag), oid))
+			proj.Tags[tg.Tag] = oid
 		}
 	}
 }
@@ -366,7 +413,6 @@ func topoSortCommits(commits []CommitObject) []CommitObject {
 	for _, c := range commits {
 		byHash[c.CommitHash] = c
 	}
-	// Deterministic base order by timestamp ASC, CommitHash ASC.
 	keys := make([]string, 0, len(byHash))
 	for h := range byHash {
 		keys = append(keys, h)
@@ -405,93 +451,4 @@ func topoSortCommits(commits []CommitObject) []CommitObject {
 		visit(h)
 	}
 	return out
-}
-
-func storeGoGitBlob(st *memory.Storage, data []byte) (plumbing.Hash, error) {
-	obj := st.NewEncodedObject()
-	obj.SetType(plumbing.BlobObject)
-	obj.SetSize(int64(len(data)))
-	w, err := obj.Writer()
-	if err != nil {
-		return plumbing.ZeroHash, err
-	}
-	if _, err := w.Write(data); err != nil {
-		_ = w.Close()
-		return plumbing.ZeroHash, err
-	}
-	if err := w.Close(); err != nil {
-		return plumbing.ZeroHash, err
-	}
-	return st.SetEncodedObject(obj)
-}
-
-type gitTreeOIDNode struct {
-	files map[string]plumbing.Hash
-	dirs  map[string]*gitTreeOIDNode
-}
-
-func newGitTreeOIDNode() *gitTreeOIDNode {
-	return &gitTreeOIDNode{
-		files: make(map[string]plumbing.Hash),
-		dirs:  make(map[string]*gitTreeOIDNode),
-	}
-}
-
-func storeGoGitTreeOIDs(st *memory.Storage, flat map[string]plumbing.Hash) (plumbing.Hash, error) {
-	root := newGitTreeOIDNode()
-	for p, oid := range flat {
-		parts := strings.Split(p, "/")
-		cur := root
-		for i := 0; i < len(parts)-1; i++ {
-			seg := parts[i]
-			if cur.dirs[seg] == nil {
-				cur.dirs[seg] = newGitTreeOIDNode()
-			}
-			cur = cur.dirs[seg]
-		}
-		cur.files[parts[len(parts)-1]] = oid
-	}
-	return encodeGoGitTreeOIDNode(st, root)
-}
-
-func encodeGoGitTreeOIDNode(st *memory.Storage, node *gitTreeOIDNode) (plumbing.Hash, error) {
-	type sortEntry struct {
-		sortKey string
-		entry   object.TreeEntry
-	}
-	items := make([]sortEntry, 0, len(node.files)+len(node.dirs))
-	for name, h := range node.files {
-		items = append(items, sortEntry{
-			sortKey: name,
-			entry: object.TreeEntry{
-				Name: name,
-				Mode: filemode.Regular,
-				Hash: h,
-			},
-		})
-	}
-	for name, sub := range node.dirs {
-		h, err := encodeGoGitTreeOIDNode(st, sub)
-		if err != nil {
-			return plumbing.ZeroHash, err
-		}
-		items = append(items, sortEntry{
-			sortKey: name + "/",
-			entry: object.TreeEntry{
-				Name: name,
-				Mode: filemode.Dir,
-				Hash: h,
-			},
-		})
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].sortKey < items[j].sortKey })
-	tr := &object.Tree{Entries: make([]object.TreeEntry, len(items))}
-	for i, it := range items {
-		tr.Entries[i] = it.entry
-	}
-	obj := st.NewEncodedObject()
-	if err := tr.Encode(obj); err != nil {
-		return plumbing.ZeroHash, err
-	}
-	return st.SetEncodedObject(obj)
 }

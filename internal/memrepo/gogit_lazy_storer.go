@@ -4,11 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
-
-	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/object"
-	"github.com/go-git/go-git/v5/storage/memory"
 )
 
 // LazyObjectSource supplies Nektar DAG objects on demand for a single authorized request.
@@ -20,29 +15,29 @@ type LazyObjectSource interface {
 	ResolveAuthorizedBlob(commitHash string, entry TreeEntry) (data []byte, allowed bool, err error)
 }
 
-// LazyLoadStats records exact object loads performed by a lazy go-git projection.
+// LazyLoadStats records exact object loads performed by a lazy projection.
 type LazyLoadStats struct {
 	CommitsLoaded atomic.Int64
 	TreesLoaded   atomic.Int64
 	BlobsLoaded   atomic.Int64
 }
 
-// BuildLazyDiffProjection constructs a minimal go-git projection containing ONLY fromHash and toHash
+// BuildLazyDiffProjection constructs a minimal projection containing ONLY fromHash and toHash
 // (O(1) commits regardless of repository history length) for ComputeUnifiedDiff.
 func BuildLazyDiffProjection(src LazyObjectSource, fromHash, toHash string, stats *LazyLoadStats) (*GoGitProjection, error) {
-	st := memory.NewStorage()
-	repo, err := git.Init(st, nil)
-	if err != nil {
-		return nil, fmt.Errorf("memrepo: init lazy diff repo: %w", err)
-	}
 	proj := &GoGitProjection{
-		Repo:        repo,
-		Storer:      st,
-		GitByNektar: make(map[string]plumbing.Hash, 2),
-		NektarByGit: make(map[plumbing.Hash]CommitObject, 2),
+		Commits:     make(map[string]CommitObject, 2),
+		CommitFiles: make(map[string]map[string][]byte, 2),
+		GitByNektar: make(map[string]GitOID, 2),
+		NektarByGit: make(map[GitOID]CommitObject, 2),
+		Branches:    make(map[string]GitOID),
+		Tags:        make(map[string]GitOID),
+		Notes:       make(map[string]map[string]string),
 	}
-	blobOIDCache := make(map[string]plumbing.Hash)
-	treeOIDCache := make(map[string]plumbing.Hash)
+	blobDataCache := make(map[string][]byte)
+	blobOIDCache := make(map[string]GitOID)
+	treeOIDCache := make(map[string]GitOID)
+	treeFilesCache := make(map[string]map[string][]byte)
 
 	targets := make([]string, 0, 2)
 	if strings.TrimSpace(fromHash) != "" {
@@ -63,14 +58,13 @@ func BuildLazyDiffProjection(src LazyObjectSource, fromHash, toHash string, stat
 		if stats != nil {
 			stats.CommitsLoaded.Add(1)
 		}
-		rootTreeOID, err := materializeLazyTree(st, src, c, "", blobOIDCache, treeOIDCache, stats)
+		rootTreeOID, files, err := materializeLazyTreeNative(src, c, "", blobDataCache, blobOIDCache, treeOIDCache, treeFilesCache, stats)
 		if err != nil {
 			return nil, err
 		}
-		gitOID, err := encodeLazyCommit(st, c, rootTreeOID, nil)
-		if err != nil {
-			return nil, err
-		}
+		gitOID := computeGitCommitOID(c, rootTreeOID, nil)
+		proj.Commits[c.CommitHash] = c
+		proj.CommitFiles[c.CommitHash] = files
 		proj.GitByNektar[c.CommitHash] = gitOID
 		proj.NektarByGit[gitOID] = c
 		proj.HeadGitHash = gitOID
@@ -79,26 +73,24 @@ func BuildLazyDiffProjection(src LazyObjectSource, fromHash, toHash string, stat
 }
 
 // BuildLazyAncestryProjection walks ONLY the commits reachable from tipHashes and builds a
-// request-scoped go-git projection.
+// request-scoped native DAG projection.
 //   - pathFilter == "" : materialize all authorized blobs in reachable trees.
-//   - pathFilter == "__mergebase__" : commit-graph only (zero tree/blob loads) for Commit.MergeBase().
-//   - any other pathFilter : materialize ONLY the single matching path (ideal for git.Blame).
+//   - pathFilter == "__mergebase__" : commit-graph only (zero tree/blob loads) for LCA merge-base.
+//   - any other pathFilter : materialize ONLY the single matching path (ideal for ComputeCommitBlame).
 func BuildLazyAncestryProjection(
 	src LazyObjectSource,
 	tipHashes []string,
 	pathFilter string,
 	stats *LazyLoadStats,
 ) (*GoGitProjection, error) {
-	st := memory.NewStorage()
-	repo, err := git.Init(st, nil)
-	if err != nil {
-		return nil, fmt.Errorf("memrepo: init lazy ancestry repo: %w", err)
-	}
 	proj := &GoGitProjection{
-		Repo:        repo,
-		Storer:      st,
-		GitByNektar: make(map[string]plumbing.Hash),
-		NektarByGit: make(map[plumbing.Hash]CommitObject),
+		Commits:     make(map[string]CommitObject),
+		CommitFiles: make(map[string]map[string][]byte),
+		GitByNektar: make(map[string]GitOID),
+		NektarByGit: make(map[GitOID]CommitObject),
+		Branches:    make(map[string]GitOID),
+		Tags:        make(map[string]GitOID),
+		Notes:       make(map[string]map[string]string),
 	}
 
 	normFilter := ""
@@ -111,7 +103,6 @@ func BuildLazyAncestryProjection(
 		}
 	}
 
-	// Collect reachable commits via iterative DFS from tipHashes.
 	loaded := make(map[string]CommitObject)
 	stack := make([]string, 0, len(tipHashes))
 	for _, tip := range tipHashes {
@@ -151,38 +142,34 @@ func BuildLazyAncestryProjection(
 	}
 	ordered := topoSortCommits(commits)
 
-	var emptyTreeOID plumbing.Hash
-	if mergeBaseOnly {
-		var tErr error
-		emptyTreeOID, tErr = storeGoGitTreeOIDs(st, nil)
-		if tErr != nil {
-			return nil, tErr
-		}
-	}
-
-	blobOIDCache := make(map[string]plumbing.Hash)
-	treeOIDCache := make(map[string]plumbing.Hash)
+	emptyTreeOID := computeGitTreeOID(nil)
+	blobDataCache := make(map[string][]byte)
+	blobOIDCache := make(map[string]GitOID)
+	treeOIDCache := make(map[string]GitOID)
+	treeFilesCache := make(map[string]map[string][]byte)
 
 	for _, c := range ordered {
-		var rootTreeOID plumbing.Hash
+		var rootTreeOID GitOID
+		var files map[string][]byte
 		if mergeBaseOnly {
 			rootTreeOID = emptyTreeOID
 		} else {
 			var tErr error
-			rootTreeOID, tErr = materializeLazyTree(st, src, c, normFilter, blobOIDCache, treeOIDCache, stats)
+			rootTreeOID, files, tErr = materializeLazyTreeNative(src, c, normFilter, blobDataCache, blobOIDCache, treeOIDCache, treeFilesCache, stats)
 			if tErr != nil {
 				return nil, tErr
 			}
 		}
-		var parentHashes []plumbing.Hash
+		var parentHashes []GitOID
 		for _, p := range c.Parents {
 			if pOID, ok := proj.GitByNektar[p.CommitHash]; ok {
 				parentHashes = append(parentHashes, pOID)
 			}
 		}
-		gitOID, err := encodeLazyCommit(st, c, rootTreeOID, parentHashes)
-		if err != nil {
-			return nil, err
+		gitOID := computeGitCommitOID(c, rootTreeOID, parentHashes)
+		proj.Commits[c.CommitHash] = c
+		if files != nil {
+			proj.CommitFiles[c.CommitHash] = files
 		}
 		proj.GitByNektar[c.CommitHash] = gitOID
 		proj.NektarByGit[gitOID] = c
@@ -192,38 +179,43 @@ func BuildLazyAncestryProjection(
 	return proj, nil
 }
 
-func materializeLazyTree(
-	st *memory.Storage,
+func materializeLazyTreeNative(
 	src LazyObjectSource,
 	c CommitObject,
 	normFilter string,
-	blobOIDCache map[string]plumbing.Hash,
-	treeOIDCache map[string]plumbing.Hash,
+	blobDataCache map[string][]byte,
+	blobOIDCache map[string]GitOID,
+	treeOIDCache map[string]GitOID,
+	treeFilesCache map[string]map[string][]byte,
 	stats *LazyLoadStats,
-) (plumbing.Hash, error) {
+) (GitOID, map[string][]byte, error) {
 	treeCacheKey := c.TreeHash + "\x00" + normFilter
 	if c.TreeHash != "" {
 		if oid, ok := treeOIDCache[treeCacheKey]; ok {
-			return oid, nil
+			return oid, treeFilesCache[treeCacheKey], nil
 		}
 	}
 	entries, err := src.LoadTreeEntries(c.TreeHash)
 	if err != nil {
-		return plumbing.ZeroHash, err
+		return GitOID{}, nil, err
 	}
 	if stats != nil {
 		stats.TreesLoaded.Add(1)
 	}
-	fileOIDs := make(map[string]plumbing.Hash, len(entries))
+	fileOIDs := make(map[string]GitOID, len(entries))
+	files := make(map[string][]byte, len(entries))
 	for _, e := range entries {
 		if normFilter != "" && e.Path != normFilter {
 			continue
 		}
 		oid, ok := blobOIDCache[e.BlobHash]
+		data := blobDataCache[e.BlobHash]
 		if !ok {
-			data, allowed, bErr := src.ResolveAuthorizedBlob(c.CommitHash, e)
+			var allowed bool
+			var bErr error
+			data, allowed, bErr = src.ResolveAuthorizedBlob(c.CommitHash, e)
 			if bErr != nil {
-				return plumbing.ZeroHash, bErr
+				return GitOID{}, nil, bErr
 			}
 			if !allowed {
 				continue
@@ -231,46 +223,17 @@ func materializeLazyTree(
 			if stats != nil {
 				stats.BlobsLoaded.Add(1)
 			}
-			var sErr error
-			oid, sErr = storeGoGitBlob(st, data)
-			if sErr != nil {
-				return plumbing.ZeroHash, fmt.Errorf("memrepo: store lazy blob %s: %w", e.BlobHash, sErr)
-			}
+			oid = computeGitBlobOID(data)
+			blobDataCache[e.BlobHash] = data
 			blobOIDCache[e.BlobHash] = oid
 		}
 		fileOIDs[e.Path] = oid
+		files[e.Path] = data
 	}
-	rootTreeOID, err := storeGoGitTreeOIDs(st, fileOIDs)
-	if err != nil {
-		return plumbing.ZeroHash, fmt.Errorf("memrepo: store lazy tree %s: %w", c.TreeHash, err)
-	}
+	rootTreeOID := computeGitTreeOID(fileOIDs)
 	if c.TreeHash != "" {
 		treeOIDCache[treeCacheKey] = rootTreeOID
+		treeFilesCache[treeCacheKey] = files
 	}
-	return rootTreeOID, nil
-}
-
-func encodeLazyCommit(
-	st *memory.Storage,
-	c CommitObject,
-	rootTreeOID plumbing.Hash,
-	parentHashes []plumbing.Hash,
-) (plumbing.Hash, error) {
-	authorSig, committerSig, commitMsg := buildGoGitCommitMeta(c)
-	gc := &object.Commit{
-		Author:       authorSig,
-		Committer:    committerSig,
-		Message:      commitMsg,
-		TreeHash:     rootTreeOID,
-		ParentHashes: parentHashes,
-	}
-	encObj := st.NewEncodedObject()
-	if err := gc.Encode(encObj); err != nil {
-		return plumbing.ZeroHash, fmt.Errorf("memrepo: encode lazy commit: %w", err)
-	}
-	gitOID, err := st.SetEncodedObject(encObj)
-	if err != nil {
-		return plumbing.ZeroHash, fmt.Errorf("memrepo: store lazy commit: %w", err)
-	}
-	return gitOID, nil
+	return rootTreeOID, files, nil
 }

@@ -19,7 +19,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/reputation"
 )
 
 // SalePubHex returns this node's compressed 33-byte market signing public key hex.
@@ -404,7 +403,7 @@ func extractFeedFrameSeq(raw []byte, curSeq int64) int64 {
 	return max(curSeq, seqPeek.Seq, seqPeek.NewSeq)
 }
 
-func (e *Engine) slashDeadSubscriptionFeed(ctx context.Context, cfg SubscriptionStreamConfig, reason string) {
+func (e *Engine) slashDeadSubscriptionFeed(_ context.Context, cfg SubscriptionStreamConfig, reason string) {
 	if e == nil || e.mem == nil || e.mem.DB() == nil {
 		return
 	}
@@ -412,29 +411,8 @@ func (e *Engine) slashDeadSubscriptionFeed(ctx context.Context, cfg Subscription
 		return
 	}
 	sellerPub := strings.TrimSpace(cfg.SellerPub)
-	if cfg.DealReceipt != nil {
-		dr := *cfg.DealReceipt
-		if dr.BuyerSig == "" && e.signer != nil {
-			_ = SignDealReceiptBuyer(ctx, e.salePubHex(), e.signSaleDigest, &dr)
-		}
-		if sellerPub == "" {
-			sellerPub = dr.SellerPub
-		}
-		scores := reputation.EvaluatePurchasedFragment(reputation.BuyerEvalInput{
-			SellerPub:         sellerPub,
-			OntologyID:        cfg.OntologyID,
-			SPVVerified:       true,
-			MPEVerified:       true,
-			HasPinnedOntology: cfg.OntologyID != "",
-			FeedDroppedEarly:  true,
-		})
-		nextSeq := uint32(1)
-		if prev, pErr := e.mem.DB().GetOwnAttestationForDeal(activeMarketNet(e.mem.Chain()), e.salePubHex(), dr.DealID, reputation.RoleBuyerRatesSeller); pErr == nil && prev.Seq > 0 {
-			nextSeq = prev.Seq + 1
-		}
-		if _, aErr := e.EmitPostDealAttestationWithSeq(ctx, reputation.RoleBuyerRatesSeller, nextSeq, dr, cfg.OntologyID, scores, cfg.Domains); aErr != nil {
-			log.Printf("market: emit feed-drop slash seq=%d for deal %s: %v", nextSeq, dr.DealID, aErr)
-		}
+	if sellerPub == "" && cfg.DealReceipt != nil {
+		sellerPub = cfg.DealReceipt.SellerPub
 	}
 	if cfg.OnSlash != nil {
 		cfg.OnSlash(sellerPub, reason)

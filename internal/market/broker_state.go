@@ -19,7 +19,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -180,18 +179,17 @@ type pendingConfirmEntry struct {
 }
 
 type pendingSale struct {
-	OfferID     string
-	WantID      string
-	BuyerPub    string
-	Shard       string
-	Seq         int64
-	SaleOffer   *contracts.KeyedSaleOffer
-	OfferNMU    *nmu.Spec
-	RevealKey   [32]byte
-	ChirpURL    string
-	ProofBundle *contracts.ProofBundle
-	VerdictTx            *transaction.Transaction
-	VerdictVout          uint32
+	OfferID              string
+	WantID               string
+	BuyerPub             string
+	Shard                string
+	Seq                  int64
+	SaleOffer            *contracts.KeyedSaleOffer
+	PricingMode          string
+	SubscriptionSec      int64
+	RevealKey            [32]byte
+	ChirpURL             string
+	ProofBundle          *contracts.ProofBundle
 	ExpiresAt            int64
 	Settled              bool
 	InlineCiphertextSent bool

@@ -395,9 +395,6 @@ func legacyV1CanonicalFields(r DealReceipt) map[string][]byte {
 		m["cedarPolicySetHash"] = []byte(r.CedarDecision.PolicySetHash)
 		m["cedarDecision"] = []byte(r.CedarDecision.Decision)
 	}
-	if r.NMU != nil && !r.NMU.IsEmpty() {
-		addNMUFieldsToMap(m, r.NMU)
-	}
 	return m
 }
 

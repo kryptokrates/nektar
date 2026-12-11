@@ -18,10 +18,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/distill"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
-	"github.com/kryptokrates/nektar/internal/reputation"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -32,10 +30,7 @@ type MarketQueryItem struct {
 	Text        string                 `json:"text"`
 	HDP         string                 `json:"hdp"`
 	Leaf        string                 `json:"leaf"`
-	OntologyID  string                 `json:"ontologyId,omitempty"`
-	EdgesRoot   string                 `json:"edgesRoot,omitempty"`
 	AnchorTxID  string                 `json:"anchorTxid,omitempty"`
-	NMU         *nmu.Spec              `json:"nmu,omitempty"`
 	ProofBundle *contracts.ProofBundle `json:"proofBundle,omitempty"`
 	CreatedAt   int64                  `json:"createdAt"`
 }
@@ -291,14 +286,6 @@ func (b *Broker) executePeerQuery402Once(
 			b.spawnTracked(8*time.Second, func(cCtx context.Context) {
 				b.engine.DeliverBuyerCountersig(cCtx, dr, sellerBase)
 			})
-			scores := reputation.EvaluatePurchasedFragment(reputation.BuyerEvalInput{
-				SellerPub:         sellerPub,
-				OntologyID:        req.OntologyID,
-				SPVVerified:       spvCount > 0 || len(verifiedItems) > 0,
-				MPEVerified:       len(verifiedItems) > 0,
-				HasPinnedOntology: req.OntologyID != "",
-			})
-			_, _ = b.engine.EmitPostDealAttestation(qCtx, reputation.RoleBuyerRatesSeller, dr, req.OntologyID, scores, req.Domains)
 		}
 	}
 	return &PeerQueryResult{
@@ -356,7 +343,7 @@ func (b *Broker) ingestPeerQueryItems(qCtx context.Context, targetShard, sellerP
 	spvCount := 0
 	tracker := b.mem.Chain().Tracker()
 	for _, item := range wire.Items {
-		if strings.TrimSpace(item.Text) == "" || distill.Scrub(item.Text).Verdict == distill.ScrubBlocked {
+		if strings.TrimSpace(item.Text) == "" || policy.Scrub(item.Text).Verdict == policy.ScrubBlocked {
 			continue
 		}
 		if item.ProofBundle != nil {
@@ -369,24 +356,17 @@ func (b *Broker) ingestPeerQueryItems(qCtx context.Context, targetShard, sellerP
 				continue
 			}
 		}
-		rights := string(nmu.RightsInferenceOnly)
-		if item.NMU != nil && item.NMU.UsageRights != "" {
-			rights = string(nmu.EffectiveRights(item.NMU.UsageRights))
-		}
 		memRes, mErr := b.mem.Remember(qCtx, memory.RememberInput{
-			Shard:       targetShard,
-			Text:        item.Text,
-			Source:      "per-query-402:" + sellerPub,
-			Tainted:     true,
-			Ontology:    item.OntologyID,
-			NMU:         item.NMU,
-			UsageRights: rights,
+			Shard:   targetShard,
+			Text:    item.Text,
+			Source:  "per-query-402:" + sellerPub,
+			Tainted: true,
 			Extra: map[string]string{
 				"seller_pub":    sellerPub,
 				"source_shard":  item.Shard,
 				"source_seq":    strconv.FormatInt(item.Seq, 10),
 				"payment_txid":  wire.PaymentTxID,
-				"pricing_mode":  string(nmu.ModePerQuery),
+				"pricing_mode":  "per_query",
 				"receipt_token": wire.DealReceiptToken,
 			},
 		})
@@ -401,19 +381,18 @@ func (b *Broker) ingestPeerQueryItems(qCtx context.Context, targetShard, sellerP
 	return verifiedItems, storedSeqs, spvCount, nil
 }
 
-func (b *Broker) recordPeerQuerySpend(pol *Policy, wd *autonomy.Watchdog, effPaid uint64, ontologyID, targetShard, paymentTxID string) {
+func (b *Broker) recordPeerQuerySpend(pol *Policy, wd *autonomy.Watchdog, effPaid uint64, _, targetShard, paymentTxID string) {
 	if effPaid > 0 {
 		if pol != nil {
 			pol.RecordSpend(effPaid)
 		}
 		if b.mem.DB() != nil {
 			if err := b.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{
-				Kind:       "deal_buy",
-				SatsDelta:  -int64(effPaid),
-				OntologyID: reputation.NormalizeOntologyID(ontologyID),
-				Shard:      targetShard,
-				DealID:     "qry:" + paymentTxID,
-				CreatedAt:  time.Now().Unix(),
+				Kind:      "deal_buy",
+				SatsDelta: -int64(effPaid),
+				Shard:     targetShard,
+				DealID:    "qry:" + paymentTxID,
+				CreatedAt: time.Now().Unix(),
 			}); err != nil {
 				log.Printf("market: record query economics event qry:%s: %v", paymentTxID, err)
 			}
@@ -424,13 +403,10 @@ func (b *Broker) recordPeerQuerySpend(pol *Policy, wd *autonomy.Watchdog, effPai
 	}
 }
 
-func (b *Broker) collectFallbackQueryCandidates(ctx context.Context, req FallbackRecallRequest, pol *Policy, wd *autonomy.Watchdog, capSats uint64) []queryCandidate {
+func (b *Broker) collectFallbackQueryCandidates(_ context.Context, req FallbackRecallRequest, pol *Policy, wd *autonomy.Watchdog, capSats uint64) []queryCandidate {
 	selfPub := strings.ToLower(b.PubHex())
-	wantOnt := strings.ToLower(strings.TrimSpace(req.OntologyID))
-	wantMinGrade := nmu.NormalizeGrade(req.MinGrade)
 	wantDomSet := buildFallbackDomainSet(req)
 	peers := b.disc.Peers()
-	tEval, sellerVecs := b.syncAndEvalFallbackTrust(ctx, wantOnt, pol, selfPub, peers)
 	var cands []queryCandidate
 	for _, p := range peers {
 		pub := strings.ToLower(strings.TrimSpace(p.Pub))
@@ -440,68 +416,14 @@ func (b *Broker) collectFallbackQueryCandidates(ctx context.Context, req Fallbac
 		if wd != nil && wd.AllowPeerQuery(pub) != nil {
 			continue
 		}
-		if tEval != nil && tEval.SybilOrSlashed[pub] {
-			continue
-		}
 		cands = appendPeerQueryCandidates(cands, p, fallbackPeerFilter{
-			pub:          pub,
-			repScore:     fallbackPeerRepScore(pub, tEval, sellerVecs),
-			preferred:    pol.IsPreferredSeller(pub),
-			capSats:      capSats,
-			wantOnt:      wantOnt,
-			wantMinGrade: wantMinGrade,
-			wantDomSet:   wantDomSet,
+			pub:        pub,
+			preferred:  pol.IsPreferredSeller(pub),
+			capSats:    capSats,
+			wantDomSet: wantDomSet,
 		})
 	}
 	return cands
-}
-
-func (b *Broker) syncAndEvalFallbackTrust(
-	ctx context.Context,
-	wantOnt string,
-	pol *Policy,
-	selfPub string,
-	peers []discovery.PeerInfo,
-) (*reputation.TrustEvaluation, map[string]reputation.Vector6D) {
-	peerPubs := make([]string, 0, len(peers))
-	for _, p := range peers {
-		if pub := strings.ToLower(strings.TrimSpace(p.Pub)); pub != "" && pub != selfPub {
-			peerPubs = append(peerPubs, pub)
-		}
-	}
-	if len(peerPubs) > 0 {
-		b.SyncAttestationsForSubjects(ctx, nil, peerPubs)
-	}
-	if b.mem == nil || b.mem.DB() == nil {
-		return nil, nil
-	}
-	netName := activeMarketNet(b.mem.Chain())
-	var contradictions []reputation.ContradictionRecord
-	if b.engine != nil {
-		contradictions = b.engine.loadPersistedContradictions()
-	}
-	tEval, sellerVecs, _ := EvaluateTrustForNetOntology(
-		b.mem.DB(), TrustEvalScope{Net: netName, SelfPub: b.PubHex(), OntologyID: reputation.NormalizeOntologyID(wantOnt)},
-		pol, nil, contradictions,
-	)
-	return tEval, sellerVecs
-}
-
-func fallbackPeerRepScore(pub string, tEval *reputation.TrustEvaluation, sellerVecs map[string]reputation.Vector6D) float64 {
-	var repScore float64
-	if sellerVecs != nil {
-		if v, ok := sellerVecs[pub]; ok {
-			if v.EigenTrustBP > 0 {
-				repScore = float64((v.CompositeBP * v.EigenTrustBP) / reputation.MaxBP)
-			} else if v.DirectDeals > 0 {
-				repScore = float64(v.CompositeBP)
-			}
-		}
-	}
-	if tEval != nil && tEval.TrustedSellers[pub] {
-		repScore += 2000
-	}
-	return repScore
 }
 
 func buildFallbackDomainSet(req FallbackRecallRequest) map[string]bool {
@@ -523,13 +445,10 @@ func buildFallbackDomainSet(req FallbackRecallRequest) map[string]bool {
 }
 
 type fallbackPeerFilter struct {
-	pub          string
-	repScore     float64
-	preferred    bool
-	capSats      uint64
-	wantOnt      string
-	wantMinGrade nmu.Grade
-	wantDomSet   map[string]bool
+	pub        string
+	preferred  bool
+	capSats    uint64
+	wantDomSet map[string]bool
 }
 
 func appendPeerQueryCandidates(cands []queryCandidate, p discovery.PeerInfo, f fallbackPeerFilter) []queryCandidate {
@@ -544,12 +463,6 @@ func appendPeerQueryCandidates(cands []queryCandidate, p discovery.PeerInfo, f f
 		if ep == "" {
 			continue
 		}
-		if f.wantOnt != "" && pk.OntologyID != "" && !strings.EqualFold(pk.OntologyID, f.wantOnt) {
-			continue
-		}
-		if f.wantMinGrade != "" && pk.Grade != "" && !nmu.MeetsMinGrade(nmu.NormalizeGrade(pk.Grade), f.wantMinGrade) {
-			continue
-		}
 		if len(f.wantDomSet) > 0 && !packMatchesDomains(pk, f.wantDomSet) {
 			continue
 		}
@@ -557,7 +470,6 @@ func appendPeerQueryCandidates(cands []queryCandidate, p discovery.PeerInfo, f f
 			sellerPub: f.pub,
 			pack:      pk,
 			endpoint:  ep,
-			repScore:  f.repScore,
 			preferred: f.preferred,
 		})
 	}
@@ -649,11 +561,11 @@ func (b *Broker) QueryFallbackOnRecallMiss(ctx context.Context, req FallbackReca
 }
 
 func packSupportsPerQuery(pk bstack.PackRef) bool {
-	if strings.EqualFold(pk.PricingMode, string(nmu.ModePerQuery)) {
+	if strings.EqualFold(pk.PricingMode, "per_query") {
 		return true
 	}
 	for _, m := range pk.EnabledModes {
-		if strings.EqualFold(strings.TrimSpace(m), string(nmu.ModePerQuery)) {
+		if strings.EqualFold(strings.TrimSpace(m), "per_query") {
 			return true
 		}
 	}

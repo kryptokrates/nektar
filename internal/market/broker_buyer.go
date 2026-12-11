@@ -595,7 +595,7 @@ func (b *Broker) Want(ctx context.Context, req WantRequest) (*store.DealRecord, 
 		return nil, errors.New("market: no active hub hosts configured (join a hub first)")
 	}
 
-	wantDomains := ExpandDomainsWithCorrelations(ctx, b.Matcher(), req.Domains, req.Question, b.ActiveNetworkTopics()) //nolint:contextcheck // external non-ctx dependency
+	wantDomains := ExpandDomainsWithCorrelations(ctx, nil, req.Domains, req.Question, b.ActiveNetworkTopics()) //nolint:contextcheck // external non-ctx dependency
 	if len(wantDomains) > bstack.MaxDomains {
 		wantDomains = wantDomains[:bstack.MaxDomains]
 	}
@@ -604,40 +604,15 @@ func (b *Broker) Want(ctx context.Context, req WantRequest) (*store.DealRecord, 
 		return nil, rErr
 	}
 	wantID := fmt.Sprintf("want-%s-%s", shortPub(b.PubHex()), randSuffix)
-	reqZK := req.RequireZK || req.ZKOnChain
-	if reqZK && (b.engine == nil || !b.engine.ZKEngine().Enabled()) {
-		return nil, zk.ErrZKExperimentalDisabled
-	}
-	if !reqZK && b.engine != nil && b.engine.ZKEngine().Enabled() && b.engine.Policy() != nil && b.engine.Policy().AutonomyConfig().RequireZK {
-		reqZK = true
-	}
-	var zkNonceHex string
-	if reqZK || req.ZKOnChain || req.ZKMinUnits > 0 {
-		var nb [16]byte
-		if _, rErr := rand.Read(nb[:]); rErr != nil {
-			return nil, fmt.Errorf("market: sample zkNonce: %w", rErr)
-		}
-		zkNonceHex = hex.EncodeToString(nb[:])
-	}
 	want := bstack.WantAd{
-		WantID:            wantID,
-		Pub:               b.PubHex(),
-		Net:               b.mem.Chain().Network(),
-		Domains:           wantDomains,
-		Query:             req.Question,
-		OntologyID:        strings.ToLower(strings.TrimSpace(req.OntologyID)),
-		MaxSats:           req.MaxSats,
-		MinGrade:          string(nmu.NormalizeGrade(req.MinGrade)),
-		MaxSatsPer1kUnits: req.MaxSatsPer1kUnits,
-		FreshnessClass:    string(nmu.NormalizeFreshness(req.FreshnessClass)),
-		RequiredRights:    string(nmu.NormalizeRights(req.RequiredRights)),
-		PricingMode:       string(nmu.NormalizePricingMode(req.PricingMode)),
-		Revision:          1,
-		Exp:               time.Now().Add(30 * time.Minute).UnixMilli(),
-		RequireZK:         reqZK,
-		ZKOnChain:         req.ZKOnChain,
-		ZKMinUnits:        req.ZKMinUnits,
-		ZKNonce:           zkNonceHex,
+		WantID:   wantID,
+		Pub:      b.PubHex(),
+		Net:      b.mem.Chain().Network(),
+		Domains:  wantDomains,
+		Query:    req.Question,
+		MaxSats:  req.MaxSats,
+		Revision: 1,
+		Exp:      time.Now().Add(30 * time.Minute).UnixMilli(),
 	}
 
 	if err := b.syncAndCheckWantPolicy(); err != nil { //nolint:contextcheck // external non-ctx dependency
@@ -649,16 +624,9 @@ func (b *Broker) Want(ctx context.Context, req WantRequest) (*store.DealRecord, 
 		TargetShard:        req.TargetShard,
 		CollectTimeout:     req.CollectTimeout,
 		WaitTimeout:        5 * time.Minute,
-		StandingTTL:        time.Duration(req.StandingTTLSeconds) * time.Second,
 		ApprovedOverrideID: req.ApprovedOverrideID,
 	}
-	useDirect := os.Getenv("NEKTAR_FAST_DEALS") != "0" &&
-		b.engine != nil &&
-		b.Matcher() == nil &&
-		dealInput.StandingTTL <= 0 &&
-		!want.RequireZK &&
-		!want.ZKOnChain
-	if (useDirect || os.Getenv("NEKTAR_FAST_DEALS") == "1") && b.engine != nil && b.Matcher() == nil && dealInput.StandingTTL <= 0 {
+	if os.Getenv("NEKTAR_FAST_DEALS") != "0" && b.engine != nil {
 		if rec, handled, dErr := b.tryDirectBuyerDeal(ctx, wantID, dealInput); handled {
 			return rec, dErr
 		}
@@ -666,7 +634,7 @@ func (b *Broker) Want(ctx context.Context, req WantRequest) (*store.DealRecord, 
 	return b.runWorkflowBuyerDeal(ctx, wantID, dealInput)
 }
 
-func (b *Broker) resolveWantAutoBidSats(req WantRequest) uint64 {
+func (b *Broker) resolveWantAutoBidSats(_ WantRequest) uint64 {
 	var maxPolicyDeal uint64 = 500
 	if b.engine != nil && b.engine.Policy() != nil {
 		_, mpd, _, _, _, _, _ := b.engine.Policy().Snapshot()
@@ -674,17 +642,7 @@ func (b *Broker) resolveWantAutoBidSats(req WantRequest) uint64 {
 			maxPolicyDeal = mpd
 		}
 	}
-	estTok := req.EstTokensSaved
-	if estTok == 0 {
-		qTok := uint64(DefaultTokenCounter().CountTokens(req.Question))
-		estTok = DefaultEstimatedReasoningTokens + qTok*10
-	}
-	bid := ComputeAutoBidSats(ArbitrageBidInput{
-		EstTokensSaved:    estTok,
-		MaxPolicyDealSats: maxPolicyDeal,
-		SellerBonded:      true,
-	})
-	return bid.MaxBidSats
+	return maxPolicyDeal
 }
 
 func (b *Broker) syncAndCheckWantPolicy() error {

@@ -495,27 +495,13 @@ func broadcastEscrowRefundTx(ctx context.Context, db *store.DB, port *chain.Port
 	if bErr != nil || escrowTx == nil {
 		return recordEscrowObligationNote(db, ob.ID, "parse escrow BEEF failed", rep) //nolint:contextcheck // external non-ctx dependency
 	}
-	var (
-		refundTx *transaction.Transaction
-		rErr     error
-	)
-	if esc.GrothClaim != nil {
-		cParams, cErr := esc.GrothClaim.toClaimParams()
-		if cErr != nil {
-			return recordEscrowObligationNote(db, ob.ID, "invalid GrothClaim params: "+cErr.Error(), rep) //nolint:contextcheck // external non-ctx dependency
-		}
-		refundTx, rErr = contracts.BuildNektarGrothClaimRefundTxForNetwork(
-			ctx, port.Network(), escrowTx, esc.EscrowVout, cParams, lockTime, 0, port.SignCovenantSighash,
-		)
-	} else {
-		params, pErr := esc.toParams()
-		if pErr != nil {
-			return recordEscrowObligationNote(db, ob.ID, "invalid escrow params: "+pErr.Error(), rep) //nolint:contextcheck // external non-ctx dependency
-		}
-		refundTx, rErr = contracts.BuildDisclosureSaleRefundTx(
-			ctx, escrowTx, esc.EscrowVout, params, lockTime, 0, port.SignCovenantSighash,
-		)
+	params, pErr := esc.toParams()
+	if pErr != nil {
+		return recordEscrowObligationNote(db, ob.ID, "invalid escrow params: "+pErr.Error(), rep) //nolint:contextcheck // external non-ctx dependency
 	}
+	refundTx, rErr := contracts.BuildDisclosureSaleRefundTx(
+		ctx, escrowTx, esc.EscrowVout, params, lockTime, 0, port.SignCovenantSighash,
+	)
 	if rErr != nil {
 		return recordEscrowObligationNote(db, ob.ID, "build Refund tx: "+rErr.Error(), rep) //nolint:contextcheck // external non-ctx dependency
 	}

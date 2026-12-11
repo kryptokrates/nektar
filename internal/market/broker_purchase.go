@@ -18,7 +18,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -549,7 +548,7 @@ func firstNonEmptyStr(a, b string) string {
 }
 
 func (b *Broker) enrollBuyerSubscriptionOnSale(ctx context.Context, sale *pendingSale, buyerPub, txid string) string {
-	if b == nil || sale == nil || sale.OfferNMU == nil || sale.OfferNMU.PricingMode != nmu.ModeSubscription {
+	if b == nil || sale == nil || !strings.EqualFold(sale.PricingMode, "subscription") {
 		return ""
 	}
 	buyerPub = strings.ToLower(strings.TrimSpace(buyerPub))
@@ -560,7 +559,7 @@ func (b *Broker) enrollBuyerSubscriptionOnSale(ctx context.Context, sale *pendin
 		Memory:      sale.Shard,
 		PeerPub:     buyerPub,
 		PriceSats:   sale.SaleOffer.Config.Price,
-		DurationSec: sale.OfferNMU.SubscriptionSec,
+		DurationSec: sale.SubscriptionSec,
 		PaymentTxID: txid,
 		SendBbox:    true,
 	})

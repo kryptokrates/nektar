@@ -21,9 +21,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/distill"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -468,7 +467,7 @@ func (s *SubscriptionSupervisor) SubscribePeer(ctx context.Context, req Subscrib
 		Shard:           shard,
 		BuyerPub:        buyerPub,
 		SellerPub:       sellerPub,
-		PricingMode:     string(nmu.ModeSubscription),
+		PricingMode:     "subscription",
 		PriceSats:       out.PaidSats,
 		PaymentTxID:     out.PaymentTxID,
 		UsageRights:     out.UsageRights,
@@ -682,17 +681,14 @@ func (w *gradeSFeedWorker) handleEvent(ctx context.Context, sub store.ShardSubsc
 
 func (w *gradeSFeedWorker) handleDistilledFeedEvent(ctx context.Context, db *store.DB, sub store.ShardSubscription, targetShard string, raw []byte) bool {
 	var ev struct {
-		Shard         string    `json:"shard"`
-		Seq           int64     `json:"seq"`
-		SupersedesSeq int64     `json:"supersedesSeq,omitempty"`
-		Text          string    `json:"text"`
-		HDP           string    `json:"hdp"`
-		Leaf          string    `json:"leaf"`
-		OntologyID    string    `json:"ontologyId"`
-		EdgesRoot     string    `json:"edgesRoot"`
-		NMU           *nmu.Spec `json:"nmu"`
-		UsageRights   string    `json:"usageRights"`
-		CreatedAt     int64     `json:"createdAt"`
+		Shard         string `json:"shard"`
+		Seq           int64  `json:"seq"`
+		SupersedesSeq int64  `json:"supersedesSeq,omitempty"`
+		Text          string `json:"text"`
+		HDP           string `json:"hdp"`
+		Leaf          string `json:"leaf"`
+		UsageRights   string `json:"usageRights"`
+		CreatedAt     int64  `json:"createdAt"`
 	}
 	if json.Unmarshal(raw, &ev) != nil || strings.TrimSpace(ev.Text) == "" || ev.Seq <= 0 {
 		return false
@@ -704,33 +700,23 @@ func (w *gradeSFeedWorker) handleDistilledFeedEvent(ctx context.Context, db *sto
 		}
 		return true
 	}
-	if sr := distill.Scrub(ev.Text); sr.Verdict == distill.ScrubBlocked {
+	if sr := policy.Scrub(ev.Text); sr.Verdict == policy.ScrubBlocked {
 		if uErr := db.UpdateSubscriptionCursor(sub.SubID, ev.Seq, time.Now().Unix()); uErr != nil { //nolint:contextcheck // external non-ctx dependency
 			log.Printf("market: update subscription cursor %s scrubbed seq=%d: %v", sub.SubID, ev.Seq, uErr)
 			return false
 		}
 		return true
 	}
-	rights := strings.TrimSpace(ev.UsageRights)
-	if rights == "" {
-		rights = sub.UsageRights
-	}
-	if rights == "" {
-		rights = string(nmu.RightsInferenceOnly)
-	}
 	var supersedesLocalSeq int64
 	if ev.SupersedesSeq > 0 {
 		_, _ = db.GetJSON(w.seqMapKey(sub.SubID, ev.SupersedesSeq), &supersedesLocalSeq) //nolint:contextcheck // external non-ctx dependency
 	}
 	res, err := w.parent.mem.Remember(ctx, memory.RememberInput{
-		Shard:       targetShard,
-		Text:        ev.Text,
-		Source:      "grade-s-feed:" + sub.SubID,
-		Supersedes:  supersedesLocalSeq,
-		Tainted:     true,
-		Ontology:    ev.OntologyID,
-		NMU:         ev.NMU,
-		UsageRights: rights,
+		Shard:      targetShard,
+		Text:       ev.Text,
+		Source:     "grade-s-feed:" + sub.SubID,
+		Supersedes: supersedesLocalSeq,
+		Tainted:    true,
 		Extra: map[string]string{
 			"source_sub":   sub.SubID,
 			"seller_pub":   sub.SellerPub,

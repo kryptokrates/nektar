@@ -18,9 +18,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/distill"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -48,9 +46,6 @@ func (b *Broker) ArmSell(ctx context.Context, in SellInput) (ArmSellResult, erro
 	if len(in.Domains) == 0 {
 		in.Domains = []string{"general"}
 	}
-	if err := nmu.ValidateWantFilters(in.MinAdvertisedGrade, in.FreshnessClass, in.UsageRights, ""); err != nil {
-		return ArmSellResult{}, err
-	}
 	if in.PriceSats == 0 && in.QueryPriceSats == 0 && in.SubscriptionPriceSats == 0 {
 		in.PriceSats = 100
 	}
@@ -68,20 +63,7 @@ func (b *Broker) ArmSell(ctx context.Context, in SellInput) (ArmSellResult, erro
 			norm = append(norm, d)
 		}
 	}
-	norm = ExpandDomainsWithCorrelations(ctx, b.Matcher(), norm, in.Description, b.ActiveNetworkTopics()) //nolint:contextcheck // external non-ctx dependency
-	var dynJSON []byte
-	if in.DynamicPricing {
-		dp := DynamicPriceState{
-			Enabled:          true,
-			PerUnitMode:      in.PricePerUnit,
-			FloorSats:        in.FloorSats,
-			CeilingSats:      in.CeilingSats,
-			CurrentPriceSats: in.PriceSats,
-			DecayIntervalSec: DefaultDecayIntervalSec,
-		}
-		dp.normalize(in.PriceSats)
-		dynJSON, _ = json.Marshal(dp)
-	}
+	norm = ExpandDomainsWithCorrelations(ctx, nil, norm, in.Description, b.ActiveNetworkTopics()) //nolint:contextcheck // external non-ctx dependency
 	subDur := in.SubscriptionDurationSec
 	if in.SubscriptionPriceSats > 0 && subDur <= 0 {
 		subDur = store.DefaultSubscriptionDurationSec
@@ -90,18 +72,12 @@ func (b *Broker) ArmSell(ctx context.Context, in SellInput) (ArmSellResult, erro
 		Shard:                   shard,
 		Domains:                 norm,
 		PriceSats:               in.PriceSats,
-		PricePerUnit:            in.PricePerUnit,
 		QueryPriceSats:          in.QueryPriceSats,
 		SubscriptionPriceSats:   in.SubscriptionPriceSats,
 		SubscriptionDurationSec: subDur,
-		FreshnessClass:          string(nmu.NormalizeFreshness(in.FreshnessClass)),
-		UsageRights:             string(nmu.EffectiveRights(nmu.UsageRights(in.UsageRights))),
-		MinAdvertisedGrade:      string(nmu.NormalizeGrade(in.MinAdvertisedGrade)),
 		Description:             safeDesc,
 		PreviewSample:           safePreview,
-		OntologyID:              strings.ToLower(strings.TrimSpace(in.OntologyID)),
 		AllowRaw:                in.AllowRaw,
-		DynamicPricingJSON:      dynJSON,
 		Active:                  true,
 		CreatedAt:               time.Now().Unix(),
 	}
@@ -161,35 +137,19 @@ func (b *Broker) scrubShardBeforeArmSell(ctx context.Context, shard string) (has
 	}
 	for _, f := range frags {
 		hasAnyFrag = true
-		sr := distill.Scrub(f.Text)
-		if sr.Verdict == distill.ScrubBlocked {
+		sr := policy.Scrub(f.Text)
+		if sr.Verdict == policy.ScrubBlocked {
 			ruleID := "secret-detected"
 			if len(sr.BlockedRules) > 0 {
 				ruleID = sr.BlockedRules[0]
 			}
-			b.recordSellQuarantine(shard, f.Seq, ruleID, sr.ContentHashHex) //nolint:contextcheck // external non-ctx dependency
-			return true, hasUndistilled, fmt.Errorf("market: cannot arm shard %q for sale — secret/PII blocked by rule %s (run `nektar distill` to sanitize)", shard, ruleID)
+			return true, hasUndistilled, fmt.Errorf("market: cannot arm shard %q for sale — secret/PII blocked by rule %s", shard, ruleID)
 		}
 		if !f.Distilled {
 			hasUndistilled = true
 		}
 	}
 	return hasAnyFrag, hasUndistilled, nil
-}
-
-func (b *Broker) recordSellQuarantine(shard string, seq int64, ruleID, contentHash string) {
-	if b.mem == nil || b.mem.DB() == nil {
-		return
-	}
-	if qErr := b.mem.DB().RecordDistillQuarantine(store.DistillQuarantineRecord{
-		ID:          fmt.Sprintf("sell-%s-%d-%s", shard, seq, ruleID),
-		Shard:       shard,
-		Seq:         seq,
-		RuleID:      ruleID,
-		ContentHash: contentHash,
-	}); qErr != nil {
-		log.Printf("market: record distill quarantine %s#%d: %v", shard, seq, qErr)
-	}
 }
 
 func (b *Broker) evaluateArmSellReadiness(ctx context.Context, listing store.SellListing, hasAnyFrag, hasUndistilled, allowRaw bool) ([]string, error) {

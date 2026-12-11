@@ -33,8 +33,7 @@ type BrokerConfig struct {
 	GraceTimeout   time.Duration // wait after first offer for competing quotes (default 200ms, or 500ms with AI matcher)
 	OnStateChange  func(event string, payload any)
 	HTTPClient     *http.Client
-	WorkflowClient *WorkflowClient    // active embedded go-workflows durable executor client (BuyerDeal, SellerDeal, Custody, Tx, AnchorCadence)
-	Matcher        Matcher            // optional Jev System One semantic matcher
+	WorkflowClient *WorkflowClient    // active embedded durable executor client (BuyerDeal, SellerDeal, Custody, Tx, AnchorCadence)
 	Watchdog       *autonomy.Watchdog // optional clock-skew & spend anomaly safety watchdog
 }
 

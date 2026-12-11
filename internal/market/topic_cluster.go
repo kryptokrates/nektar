@@ -72,14 +72,14 @@ const topicCacheTTL = 10 * time.Minute
 var topicCache, _ = lru.New[string, cachedTopicCluster](1024)
 
 // ClassifyTopic maps a free-form topic (e.g. "calisthenics" or "sports-nutrition") to
-// soft multi-cluster memberships using Jev when available and falling back deterministically offline.
-func ClassifyTopic(ctx context.Context, matcher Matcher, topic, hint string) TopicClusterResult {
-	return ClassifyTopicWithPeers(ctx, matcher, topic, hint, nil)
+// deterministic soft multi-cluster memberships offline.
+func ClassifyTopic(ctx context.Context, _ any, topic, hint string) TopicClusterResult {
+	return ClassifyTopicWithPeers(ctx, nil, topic, hint, nil)
 }
 
 // ClassifyTopicWithPeers computes BOTH soft multi-cluster memberships AND dynamic
-// flat correlations against active peerTopics on the network.
-func ClassifyTopicWithPeers(ctx context.Context, matcher Matcher, topic, hint string, peerTopics []string) TopicClusterResult {
+// flat correlations against active peerTopics on the network deterministically offline.
+func ClassifyTopicWithPeers(_ context.Context, _ any, topic, hint string, peerTopics []string) TopicClusterResult {
 	norm := strings.ToLower(strings.TrimSpace(topic))
 	if norm == "" && strings.TrimSpace(hint) == "" {
 		norm = "general"
@@ -100,27 +100,12 @@ func ClassifyTopicWithPeers(ctx context.Context, matcher Matcher, topic, hint st
 		}
 	}
 
-	// Normalize & bound peer topics for deterministic cache key and Jev fan-out.
 	cleanPeers := normalizePeerTopicList(norm, peerTopics)
-
-	useJev := false
-	var clf TopicClassifier
-	if matcher != nil && matcher.DefaultMode() != AIModeOff {
-		if tc, ok := matcher.(TopicClassifier); ok {
-			clf = tc
-			useJev = true
-		}
-	}
-
 	hintKey := strings.ToLower(strings.TrimSpace(hint))
 	if len(hintKey) > 96 {
 		hintKey = hintKey[:96]
 	}
-	cacheMode := "det"
-	if useJev {
-		cacheMode = "jev"
-	}
-	cacheKey := cacheMode + "|" + norm + "|" + hintKey + "|" + strings.Join(cleanPeers, ",")
+	cacheKey := "det|" + norm + "|" + hintKey + "|" + strings.Join(cleanPeers, ",")
 
 	if hit, ok := topicCache.Get(cacheKey); ok {
 		if time.Now().Before(hit.expiresAt) {
@@ -129,26 +114,11 @@ func ClassifyTopicWithPeers(ctx context.Context, matcher Matcher, topic, hint st
 		topicCache.Remove(cacheKey)
 	}
 
-	var members []TopicMembership
-	source := "deterministic"
-	if useJev && clf != nil {
-		if soft, ok := clf.ClassifyTopicSoft(ctx, norm, hint); ok && len(soft) > 0 {
-			members = soft
-			source = "jev"
-		}
+	members := deterministicSoftClusters(norm, hint)
+	var related []RelatedTopic
+	if len(cleanPeers) > 0 {
+		related = deterministicCorrelatePeerTopics(norm, members, cleanPeers)
 	}
-	if len(members) == 0 {
-		members = deterministicSoftClusters(norm, hint)
-		source = "deterministic"
-	}
-
-	related := resolveRelatedPeerTopics(ctx, peerCorrelationInput{
-		clf:        clf,
-		topic:      norm,
-		hint:       hint,
-		members:    members,
-		cleanPeers: cleanPeers,
-	})
 
 	primary := members[0]
 	res := TopicClusterResult{
@@ -157,33 +127,13 @@ func ClassifyTopicWithPeers(ctx context.Context, matcher Matcher, topic, hint st
 		ClusterTag: primary.ClusterTag,
 		Label:      primary.Label,
 		Confidence: primary.Confidence,
-		Source:     source,
+		Source:     "deterministic",
 		Clusters:   members,
 		Related:    related,
 	}
 
 	topicCache.Add(cacheKey, cachedTopicCluster{res: res, expiresAt: time.Now().Add(topicCacheTTL)})
 	return res
-}
-
-type peerCorrelationInput struct {
-	clf        TopicClassifier
-	topic      string
-	hint       string
-	members    []TopicMembership
-	cleanPeers []string
-}
-
-func resolveRelatedPeerTopics(ctx context.Context, in peerCorrelationInput) []RelatedTopic {
-	if len(in.cleanPeers) == 0 {
-		return nil
-	}
-	if in.clf != nil {
-		if rel, ok := in.clf.CorrelatePeerTopics(ctx, in.topic, in.hint, in.cleanPeers); ok && len(rel) > 0 {
-			return rel
-		}
-	}
-	return deterministicCorrelatePeerTopics(in.topic, in.members, in.cleanPeers)
 }
 
 func normalizePeerTopicList(exclude string, peerTopics []string) []string {
@@ -209,7 +159,7 @@ func normalizePeerTopicList(exclude string, peerTopics []string) []string {
 
 // ExpandDomainsWithCorrelations expands user domains with BOTH soft multi-cluster tags
 // AND dynamically correlated live peer topics (confidence >= 0.65).
-func ExpandDomainsWithCorrelations(ctx context.Context, matcher Matcher, domains []string, hint string, peerTopics []string) []string {
+func ExpandDomainsWithCorrelations(ctx context.Context, _ any, domains []string, hint string, peerTopics []string) []string {
 	seen := make(map[string]bool, len(domains)*3)
 	out := make([]string, 0, len(domains)*3)
 	var extraTags []string
@@ -226,7 +176,7 @@ func ExpandDomainsWithCorrelations(ctx context.Context, matcher Matcher, domains
 		if d == "*" || IsClusterDomain(d) {
 			continue
 		}
-		res := ClassifyTopicWithPeers(ctx, matcher, d, hint, peerTopics)
+		res := ClassifyTopicWithPeers(ctx, nil, d, hint, peerTopics)
 		extraTags = appendExpandedDomainTags(extraTags, seen, d, res)
 	}
 	return append(out, extraTags...)

@@ -64,60 +64,50 @@ type Broker struct {
 	subInviteWaitMu    sync.Mutex
 	subInviteWaiters   map[string]chan bstack.BboxSubInviteSpec
 
-	mu                   sync.RWMutex
-	workflows            *WorkflowClient
-	matcher              Matcher
-	watchdog             *autonomy.Watchdog
-	subSup               *SubscriptionSupervisor
-	fabricSub            *fabric.Subscriber
-	ssePushCancels       map[string]context.CancelFunc
-	ssePushTopics        map[string]string
-	ssePushLive          map[string]bool
-	ssePushUnsupported   map[string]bool
-	engineAskCancels     map[string]context.CancelFunc
-	planeHosts           map[string]bool
+	mu                    sync.RWMutex
+	workflows             *WorkflowClient
+	watchdog              *autonomy.Watchdog
+	subSup                *SubscriptionSupervisor
+	fabricSub             *fabric.Subscriber
+	ssePushCancels        map[string]context.CancelFunc
+	ssePushTopics         map[string]string
+	ssePushLive           map[string]bool
+	ssePushUnsupported    map[string]bool
+	engineAskCancels      map[string]context.CancelFunc
+	planeHosts            map[string]bool
 	wantDomains           map[string]int
 	wantDomainStickyUntil map[string]int64
 	lastPendingSweepUnix  int64
 	pendingSales          map[string]*pendingSale
 	catalogOffers         map[string]string // lower(shard) -> published Hub catalog OfferID
-	pendingConfirmations map[string]*pendingConfirmEntry // txid -> over-cap payment waiting for settleDepth
-	offerInbox           map[string]chan bstack.OfferAd
-	bboxReplies          map[string]chan PurchaseResponse
-	bboxBoxReplies       map[string]chan bstack.BboxBoxResultSpec
-	bboxBoxExpected      map[string]string
-	bboxExpected         map[string]string // offerID -> expected sellerPub
-	bboxWantByOffer      map[string]string // offerID -> wantID (for BuyerDeal/deliverKey wakeup)
-	bboxExpectedAt       map[string]int64  // offerID -> registered unix timestamp (bounded TTL eviction)
-	activeLoops          map[string]context.CancelFunc
-	feedSubs             map[string]*planeFeedSub // tm_nektar_<net>_feed_<alpha16> -> Grade S multicast key
-	seenWants            *seenRing                // wantID O(1) FIFO ring (bounded)
-	seenBboxNonces       map[string]int64 // sender:nonce -> seenUnix (bounded replay guard)
-	seenLookupOutpoints  *seenRing        // host|txid.vout O(1) FIFO ring (bounded lookup dedup)
-	inFlightBboxTxs      map[string]bool  // txid -> worker currently processing handleBboxItem
-	packs                []bstack.PackRef
-	bountyDoms           []string
-	marketTape           []MarketTapeEvent
-	tapeListeners        []func(event string, ev MarketTapeEvent)
+	pendingConfirmations  map[string]*pendingConfirmEntry // txid -> over-cap payment waiting for settleDepth
+	offerInbox            map[string]chan bstack.OfferAd
+	bboxReplies           map[string]chan PurchaseResponse
+	bboxExpected          map[string]string // offerID -> expected sellerPub
+	bboxWantByOffer       map[string]string // offerID -> wantID (for BuyerDeal/deliverKey wakeup)
+	bboxExpectedAt        map[string]int64  // offerID -> registered unix timestamp (bounded TTL eviction)
+	activeLoops           map[string]context.CancelFunc
+	feedSubs              map[string]*planeFeedSub // tm_nektar_<net>_feed_<alpha16> -> Grade S multicast key
+	seenWants             *seenRing                // wantID O(1) FIFO ring (bounded)
+	seenBboxNonces        map[string]int64         // sender:nonce -> seenUnix (bounded replay guard)
+	seenLookupOutpoints   *seenRing                // host|txid.vout O(1) FIFO ring (bounded lookup dedup)
+	inFlightBboxTxs       map[string]bool          // txid -> worker currently processing handleBboxItem
+	packs                 []bstack.PackRef
+	bountyDoms            []string
+	marketTape            []MarketTapeEvent
+	tapeListeners         []func(event string, ev MarketTapeEvent)
 
 	hubCursors            map[string]int64
 	dirtyCursors          map[string]int64
 	lastPublishedFingerFP string
 	lastSellActivityUnix  atomic.Int64
 
-	repMu           sync.Mutex
-	hasDirtyRep     atomic.Bool
-	dirtyRepOnts    map[string]struct{}
-	repWakeCh       chan struct{}
-	boxCandCache    *lru.Cache[string, cachedBoxCandidates]
-	attestSyncCache *lru.Cache[string, int64]
-	warmSellers     *lru.Cache[string, []warmSellerEntry]
+	warmSellers *lru.Cache[string, []warmSellerEntry]
 
 	startMu         sync.Mutex
-	skillPayMu      sync.Mutex
 	purchaseStripes [64]sync.Mutex
 	started         bool
-	stopping   bool
+	stopping        bool
 	runCtx     context.Context
 	stopCancel context.CancelFunc
 	wg         sync.WaitGroup
@@ -216,11 +206,7 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 		}
 	}
 	if cfg.GraceTimeout <= 0 {
-		if cfg.Matcher != nil && cfg.Matcher.DefaultMode() != AIModeOff {
-			cfg.GraceTimeout = 500 * time.Millisecond
-		} else {
-			cfg.GraceTimeout = 50 * time.Millisecond
-		}
+		cfg.GraceTimeout = 50 * time.Millisecond
 	}
 	netName := ""
 	if mem != nil && mem.Chain() != nil {
@@ -234,8 +220,6 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 	if err := SyncPolicyFromDB(mem.DB(), engine.Policy()); err != nil {
 		log.Printf("market: initial policy sync from DB: %v", err)
 	}
-	boxCache, _ := lru.New[string, cachedBoxCandidates](256)
-	attCache, _ := lru.New[string, int64](1024)
 	warmCache, _ := lru.New[string, []warmSellerEntry](256)
 	b := &Broker{
 		mem:                   mem,
@@ -248,7 +232,6 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 		bgSem:                 make(chan struct{}, 256),
 		bboxWorkCh:            make(chan bboxWorkItem, 256),
 		workflows:             cfg.WorkflowClient,
-		matcher:               cfg.Matcher,
 		watchdog:              cfg.Watchdog,
 		engineAskCancels:      make(map[string]context.CancelFunc),
 		planeHosts:            make(map[string]bool),
@@ -259,8 +242,6 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 		pendingConfirmations:  make(map[string]*pendingConfirmEntry),
 		offerInbox:            make(map[string]chan bstack.OfferAd),
 		bboxReplies:           make(map[string]chan PurchaseResponse),
-		bboxBoxReplies:        make(map[string]chan bstack.BboxBoxResultSpec),
-		bboxBoxExpected:       make(map[string]string),
 		bboxExpected:          make(map[string]string),
 		bboxWantByOffer:       make(map[string]string),
 		bboxExpectedAt:        make(map[string]int64),
@@ -272,10 +253,6 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 		inFlightBboxTxs:       make(map[string]bool),
 		hubCursors:            make(map[string]int64),
 		dirtyCursors:          make(map[string]int64),
-		dirtyRepOnts:          make(map[string]struct{}),
-		repWakeCh:             make(chan struct{}, 1),
-		boxCandCache:          boxCache,
-		attestSyncCache:       attCache,
 		warmSellers:           warmCache,
 		sseConnCh:             make(chan struct{}, 1),
 		lookupWakeCh:          make(chan struct{}, 1),
@@ -284,15 +261,9 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 	}
 	if mem != nil {
 		mem.SetCascadeNetworkDispatchers(b.DispatchCascadeNotice, b.SendCascadeSubscription)
-		if mem.DB() != nil {
-			mem.DB().SetReputationReadHook(b.flushDirtyReputation)
-		}
 	}
 	if engine != nil {
 		engine.SetBroker(b)
-		if cfg.Matcher != nil {
-			engine.SetMatcher(cfg.Matcher)
-		}
 		if disc != nil && engine.Policy() != nil {
 			disc.SetHubFeePolicy(engine.Policy().CanPayHubFee, engine.Policy().RecordHubFeeSpend)
 		}
@@ -423,29 +394,6 @@ func (b *Broker) EnsureWorkflowClient() (*WorkflowClient, error) {
 	}
 	b.SetWorkflowClient(wc)
 	return wc, nil
-}
-func (b *Broker) SetMatcher(m Matcher) {
-	b.mu.Lock()
-	b.matcher = m
-	b.mu.Unlock()
-	if b.engine != nil {
-		b.engine.SetMatcher(m)
-	}
-}
-func (b *Broker) Matcher() Matcher {
-	b.mu.RLock()
-	m := b.matcher
-	b.mu.RUnlock()
-	if m == nil && b.engine != nil {
-		return b.engine.Matcher()
-	}
-	return m
-}
-func (b *Broker) MatcherMetrics() MatcherMetrics {
-	if m := b.Matcher(); m != nil {
-		return m.MetricsSnapshot()
-	}
-	return MatcherMetrics{}
 }
 
 // ActiveNetworkTopics returns deduplicated live user topics currently advertised by

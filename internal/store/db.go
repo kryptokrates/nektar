@@ -415,7 +415,10 @@ func (d *DB) migrate() error {
 		if err := migrateAORGTx(tx); err != nil {
 			return err
 		}
-		return migrateMarketTx(tx, userVer)
+		if err := migrateMarketTx(tx, userVer); err != nil {
+			return err
+		}
+		return migrateSubscriptionsTx(tx)
 	})
 }
 

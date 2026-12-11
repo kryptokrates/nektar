@@ -591,54 +591,6 @@ func computeFingerAnnounceFingerprint(hosts []string, fields map[string]string) 
 	return hex.EncodeToString(sum[:])
 }
 
-func (b *Broker) summarizeListingNMU(ctx context.Context, l store.SellListing, hasActiveBond bool, feedEP string) (bestGrade nmu.Grade, avgUnits uint32, count int, ontID string) {
-	if b == nil || b.mem == nil || b.mem.DB() == nil {
-		return "", 1, 0, ""
-	}
-	recalled, err := b.mem.Recall(ctx, memory.RecallInput{
-		Shard:                l.Shard,
-		Principal:            policy.Principal{Type: "Agent", ID: "market-seller", Level: 0},
-		Action:               "disclose",
-		DisallowBorg:         true,
-		VerifySPV:            false,
-		AllowUnanchoredDraft: true,
-	})
-	if err != nil {
-		return "", 1, 0, ""
-	}
-	nowUnix := time.Now().Unix()
-	var totalUnits uint64
-	for _, f := range recalled {
-		eval := b.mem.EvaluateSellableFragment(ctx, f, &l, hasActiveBond, feedEP, nowUnix)
-		if !eval.Allowed {
-			continue
-		}
-		count++
-		if ontID == "" && len(eval.OntologyID) == 64 {
-			ontID = eval.OntologyID
-		}
-		if nmu.GradeRank(eval.Classification.Grade) > nmu.GradeRank(bestGrade) {
-			bestGrade = eval.Classification.Grade
-		}
-		u := eval.Classification.UnitCount
-		if u == 0 {
-			u = 1
-		}
-		totalUnits += uint64(u)
-	}
-	if count == 0 {
-		return "", 1, 0, ontID
-	}
-	avg := totalUnits / uint64(count)
-	if avg == 0 {
-		avg = 1
-	}
-	if avg > uint64(nmu.MaxUnitCount) {
-		avg = uint64(nmu.MaxUnitCount)
-	}
-	return bestGrade, uint32(avg), count, ontID
-}
-
 // SyncCatalogOffer publishes (or refreshes/retires) a browseable KindOffer catalog carrier on
 // connected LightBSV Hubs whenever an operator listing is published, updated, paused, or joined.
 func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
@@ -692,17 +644,17 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 		return
 	}
 
-	pricingMode := string(nmu.ModeSpot)
+	pricingMode := "spot"
 	price := listing.PriceSats
 	var subSec int64
-	if listing.SupportsMode(string(nmu.ModeSubscription)) {
+	if listing.SupportsMode("subscription") {
 		subSec = listing.EffectiveSubscriptionDurationSec()
 	}
 	if price == 0 && listing.SubscriptionPriceSats > 0 {
-		pricingMode = string(nmu.ModeSubscription)
+		pricingMode = "subscription"
 		price = listing.SubscriptionPriceSats
 	} else if price == 0 && listing.QueryPriceSats > 0 {
-		pricingMode = string(nmu.ModePerQuery)
+		pricingMode = "per_query"
 		price = listing.QueryPriceSats
 	}
 	if price == 0 {
@@ -713,15 +665,11 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 	if rErr != nil || len(frags) == 0 {
 		return
 	}
-	var bond announceBondInfo
-	if bRec, _, bErr := LoadActiveBond(b.mem.DB()); bErr == nil && bRec != nil && !bRec.State.Seized { //nolint:contextcheck // external non-ctx dependency
-		bond = announceBondInfo{active: true, sats: bRec.Satoshis}
-	}
 	feedEP := b.resolveListingSubscriptionFeedURL(ctx, *listing, pubURL)
 	var bestFrag *memory.RecalledFragment
 	nowUnix := time.Now().Unix()
 	for i := range frags {
-		eval := b.mem.EvaluateSellableFragment(ctx, frags[i], listing, bond.active, feedEP, nowUnix)
+		eval := b.mem.EvaluateSellableFragment(ctx, frags[i], listing, false, feedEP, nowUnix)
 		if !eval.Allowed {
 			continue
 		}
@@ -742,16 +690,6 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 		leafHex = hex.EncodeToString(h[:])
 	}
 
-	bestGrade, avgUnits, _, ontID := b.summarizeListingNMU(ctx, *listing, bond.active, feedEP)
-	if len(ontID) != 64 {
-		ontID = ""
-	}
-	grade := string(nmu.NormalizeGrade(string(bestGrade)))
-	if grade == "" {
-		grade = string(nmu.GradeC)
-	}
-	units := max(uint32(1), avgUnits)
-	satsPer1k := nmu.ComputeSatsPer1kUnits(price, units)
 	rawDesc := listing.PreviewSample
 	if strings.TrimSpace(rawDesc) == "" {
 		rawDesc = listing.Description
@@ -771,27 +709,21 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 		pubPrefix = pubPrefix[:8]
 	}
 	off := bstack.OfferAd{
-		OfferID:        fmt.Sprintf("cat-%s-%x", pubPrefix, time.Now().UnixNano()),
-		WantID:         "catalog:" + listing.Shard,
-		Pub:            b.PubHex(),
-		Net:            netName,
-		Domains:        doms,
-		PriceSats:      price,
-		Grade:          grade,
-		UnitCount:      units,
-		SatsPer1kUnits: satsPer1k,
-		FreshnessClass:  string(nmu.NormalizeFreshness(listing.FreshnessClass)),
-		UsageRights:     string(nmu.EffectiveRights(nmu.UsageRights(listing.UsageRights))),
+		OfferID:         fmt.Sprintf("cat-%s-%x", pubPrefix, time.Now().UnixNano()),
+		WantID:          "catalog:" + listing.Shard,
+		Pub:             b.PubHex(),
+		Net:             netName,
+		Domains:         doms,
+		PriceSats:       price,
 		PricingMode:     pricingMode,
 		SubscriptionSec: subSec,
 		FeedURL:         feedEP,
 		Shard:           listing.Shard,
-		Leaf:           leafHex,
-		OntologyID:     ontID,
-		SellerURL:      pubURL,
-		BboxOffice:     office,
-		Description:    safeDesc,
-		Exp:            time.Now().Add(24 * time.Hour).UnixMilli(),
+		Leaf:            leafHex,
+		SellerURL:       pubURL,
+		BboxOffice:      office,
+		Description:     safeDesc,
+		Exp:             time.Now().Add(24 * time.Hour).UnixMilli(),
 	}
 	sig, err := bstack.SignArtifactWithSigner(b.engine.signer, off)
 	if err != nil {
@@ -801,7 +733,7 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 	if err != nil {
 		return
 	}
-	topics := topicsForMarketAd(netName, doms, ontID)
+	topics := topicsForMarketAd(netName, doms, "")
 	if subN, sErr := b.disc.BuildAndSubmitMarketAd(ctx, b.engine.signer, payload, hosts, topics); sErr == nil && subN > 0 {
 		b.mu.Lock()
 		b.catalogOffers[lowerShard] = off.OfferID

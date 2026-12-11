@@ -630,8 +630,6 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 		handleErr = b.handleBboxPurchaseBeef(ctx, hubURL, normOffice, fromPubHex, inner.DealID, inner.Payload)
 	case "reveal_key":
 		handleErr = b.handleBboxRevealKey(ctx, fromPubHex, inner.DealID, inner.Payload)
-	case "skill_remit":
-		handleErr = b.handleBboxSkillRemit(ctx, inner.Payload)
 	case "wallet_remit":
 		handleErr = b.handleBboxWalletRemit(ctx, inner.Payload)
 	case "deal_countersig":
@@ -647,59 +645,6 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 	b.markSeenBboxTx(it.Txid, now)
 	b.publishBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 	return nil
-}
-
-func (b *Broker) handleBboxSkillRemit(ctx context.Context, plainBody []byte) error {
-	msg, ok := unmarshalSkillRemitPayload(plainBody)
-	if !ok {
-		return nil
-	}
-	r := msg.Remittance
-	if r.DerivationPrefix == "" || r.DerivationSuffix == "" || r.SenderPubHex == "" {
-		return nil
-	}
-	beefBytes, ok := decodeNonEmptyHex(msg.AtomicBEEFHex)
-	if !ok {
-		return nil
-	}
-	if b.mem == nil || b.mem.Chain() == nil {
-		return nil
-	}
-	sats, err := b.mem.Chain().InternalizeBRC29(
-		ctx,
-		beefBytes,
-		r.OutputIndex,
-		r.DerivationPrefix,
-		r.DerivationSuffix,
-		r.SenderPubHex,
-		"TEE skill payment: "+r.SkillName,
-		[]string{"skill", "tee-remit", r.SkillName},
-	)
-	if err != nil {
-		return err
-	}
-	if b.mem.DB() != nil && r.PaymentTxID != "" {
-		if cErr := b.mem.DB().ClaimPaymentAtomic(r.PaymentTxID, nil); cErr == nil && sats > 0 {
-			if eErr := b.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{
-				Kind:      "skill_sell",
-				SatsDelta: int64(sats),
-				Shard:     "skills",
-				DealID:    "skill:" + r.PaymentTxID,
-				CreatedAt: time.Now().Unix(),
-			}); eErr != nil {
-				log.Printf("market: record tee box sell economics tx=%s: %v", r.PaymentTxID, eErr)
-			}
-		}
-	}
-	return nil
-}
-
-func unmarshalSkillRemitPayload(raw []byte) (skillRemittanceBboxPayload, bool) {
-	var msg skillRemittanceBboxPayload
-	if err := json.Unmarshal(raw, &msg); err != nil {
-		return skillRemittanceBboxPayload{}, false
-	}
-	return msg, true
 }
 
 func decodeNonEmptyHex(raw string) ([]byte, bool) {

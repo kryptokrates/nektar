@@ -49,13 +49,6 @@ type asyncSellerRun struct {
 	err    error
 }
 
-type asyncStandingRun struct {
-	execID string
-	cancel context.CancelFunc
-	done   chan struct{}
-	wakeCh chan struct{}
-}
-
 type asyncGuardianRun struct {
 	execID    string
 	cancel    context.CancelFunc
@@ -63,7 +56,7 @@ type asyncGuardianRun struct {
 	claimedCh chan bool
 }
 
-// WorkflowClient coordinates Nektar deals, standing orders, approvals, and escrow guardians
+// WorkflowClient coordinates Nektar deals, approvals, and escrow guardians
 // directly over nektar.sqlite + in-process channels with zero external workflow database or sidecars.
 type WorkflowClient struct {
 	eng     *Engine
@@ -75,7 +68,6 @@ type WorkflowClient struct {
 	wg          sync.WaitGroup
 	buyerRuns   map[string]*asyncBuyerRun
 	sellerRuns  map[string]*asyncSellerRun
-	standing    map[string]*asyncStandingRun
 	guardians   map[string]*asyncGuardianRun
 	approvalChs map[string]chan ApprovalDecision
 }
@@ -86,7 +78,6 @@ func NewWorkflowClient(eng *Engine, _ ...any) *WorkflowClient {
 		eng:         eng,
 		buyerRuns:   make(map[string]*asyncBuyerRun),
 		sellerRuns:  make(map[string]*asyncSellerRun),
-		standing:    make(map[string]*asyncStandingRun),
 		guardians:   make(map[string]*asyncGuardianRun),
 		approvalChs: make(map[string]chan ApprovalDecision),
 	}
@@ -129,40 +120,6 @@ func (c *WorkflowClient) resumePersistedState() {
 		return
 	}
 	db := c.eng.mem.DB()
-	now := time.Now().Unix()
-
-	for _, idx := range LoadStandingOrderIndex(db) {
-		if idx.Status != "watching" && idx.Status != "paused" {
-			continue
-		}
-		st, err := c.eng.GetStandingOrderState(idx.OrderID)
-		if err != nil || st == nil {
-			continue
-		}
-		if st.ExpiresAtUnix > 0 && st.ExpiresAtUnix <= now {
-			st.Status = "expired"
-			st.UpdatedAt = now
-			if _, sErr := (&workflowActivities{eng: c.eng}).StandingOrderSaveState(c.runCtx, *st, true); sErr != nil {
-				log.Printf("workflows: save expired standing order %s on resume: %v", st.OrderID, sErr)
-			}
-			continue
-		}
-		stCopy := *st
-		if _, sErr := c.StartStandingOrderAsync(c.runCtx, stCopy.OrderID, StandingOrderInput{
-			OrderID:     stCopy.OrderID,
-			Domains:     stCopy.Domains,
-			Query:       stCopy.Query,
-			OntologyID:  stCopy.OntologyID,
-			AllowBridge: stCopy.AllowBridge,
-			MaxSats:     stCopy.MaxSats,
-			TargetShard: stCopy.TargetShard,
-			MaxFills:    stCopy.MaxFills,
-			ResumeState: &stCopy,
-		}); sErr != nil {
-			log.Printf("workflows: resume standing order %s: %v", stCopy.OrderID, sErr)
-		}
-	}
-
 	if rows, err := db.ListKVPrefixRaw(escrowGuardianStatePrefix, 0); err == nil {
 		for _, raw := range rows {
 			var gst EscrowGuardianState
@@ -602,114 +559,6 @@ func (c *WorkflowClient) ConfirmSellerPaymentAsync(ctx context.Context, offerID 
 	return sellerWorkflowInstanceID(offerID), nil
 }
 
-// StartStandingOrderAsync launches a durable 0%-CPU StandingOrder persisted in nektar.sqlite.
-func (c *WorkflowClient) StartStandingOrderAsync(ctx context.Context, orderID string, in StandingOrderInput) (string, error) { //nolint:contextcheck // detached standing order derives from daemon c.runCtx
-	if !c.IsRunning() {
-		return "", errors.New("workflows: runtime not running")
-	}
-	in.OrderID = orderID
-	c.mu.Lock()
-	if existing, ok := c.standing[orderID]; ok {
-		select {
-		case <-existing.done:
-		default:
-			execID := existing.execID
-			c.mu.Unlock()
-			return execID, nil
-		}
-	}
-	randSfx, rErr := randIDHex()
-	if rErr != nil {
-		c.mu.Unlock()
-		return "", rErr
-	}
-	execID := "exec-" + orderID + "-" + randSfx[:8]
-	sCtx, cancel := context.WithCancel(c.runCtx)
-	run := &asyncStandingRun{
-		execID: execID,
-		cancel: cancel,
-		done:   make(chan struct{}),
-		wakeCh: make(chan struct{}, 1),
-	}
-	c.standing[orderID] = run
-	c.mu.Unlock()
-
-	rt, err := c.eng.prepareStandingOrderRuntime(ctx, orderID, execID, in)
-	if err != nil {
-		cancel()
-		close(run.done)
-		c.mu.Lock()
-		delete(c.standing, orderID)
-		c.mu.Unlock()
-		return "", err
-	}
-
-	c.wg.Go(func() {
-		defer close(run.done)
-		defer cancel()
-		if _, rErr := rt.run(sCtx, run.wakeCh); rErr != nil && !errors.Is(rErr, context.Canceled) {
-			log.Printf("workflows: standing order %s exited with error: %v", orderID, rErr)
-		}
-	})
-	return execID, nil
-}
-
-// StandingOrderStatus reads the latest persisted StandingOrderState for orderID.
-func (c *WorkflowClient) StandingOrderStatus(_ context.Context, orderID string) (*StandingOrderState, error) {
-	if c == nil || c.eng == nil {
-		return nil, errors.New("workflows: engine unavailable")
-	}
-	return c.eng.GetStandingOrderState(orderID)
-}
-
-func (c *WorkflowClient) deliverStandingOrderEvent(orderID string, ev standingOrderEvent) (bool, error) {
-	if !c.IsRunning() {
-		return false, errors.New("workflows: runtime not running")
-	}
-	c.mu.Lock()
-	run := c.standing[orderID]
-	c.mu.Unlock()
-	if run == nil {
-		return false, fmt.Errorf("workflows: standing order %s not active", orderID)
-	}
-	select {
-	case <-run.done:
-		return false, fmt.Errorf("workflows: standing order %s already finished", orderID)
-	default:
-	}
-	if _, err := c.eng.enqueueStandingOrderEvent(orderID, ev); err != nil {
-		return false, err
-	}
-	select {
-	case run.wakeCh <- struct{}{}:
-	default:
-	}
-	return true, nil
-}
-
-// SignalStandingOrderOffer durably enqueues an OfferAd into the StandingOrder's SQLite inbox and wakes it.
-func (c *WorkflowClient) SignalStandingOrderOffer(_ context.Context, orderID string, off bstack.OfferAd) (bool, error) {
-	return c.deliverStandingOrderEvent(orderID, standingOrderEvent{Kind: "offer", Offer: &off})
-}
-
-func (c *WorkflowClient) SignalStandingOrderOfferAsync(ctx context.Context, orderID string, off bstack.OfferAd) (string, error) {
-	ok, err := c.SignalStandingOrderOffer(ctx, orderID, off)
-	if err != nil || !ok {
-		return "", err
-	}
-	return orderID, nil
-}
-
-// SteerStandingOrder durably enqueues a steer control event to live-update maxSats, pause state, or TTL.
-func (c *WorkflowClient) SteerStandingOrder(_ context.Context, orderID string, steer SteerStandingOrderInput) (bool, error) {
-	return c.deliverStandingOrderEvent(orderID, standingOrderEvent{Kind: "steer", Steer: &steer})
-}
-
-// CancelStandingOrder durably enqueues a cancel control event to terminate a watching/paused StandingOrder cleanly.
-func (c *WorkflowClient) CancelStandingOrder(_ context.Context, orderID, reason string) (bool, error) {
-	return c.deliverStandingOrderEvent(orderID, standingOrderEvent{Kind: "cancel", Reason: reason})
-}
-
 func escrowWorkflowInstanceID(escrowTxID string) string {
 	return escrowWorkflowPrefix + strings.TrimPrefix(escrowTxID, escrowWorkflowPrefix)
 }
@@ -834,15 +683,6 @@ func (c *WorkflowClient) QueryInvocations(_ context.Context, limit int) ([]Workf
 				})
 			}
 		}
-		for _, so := range LoadStandingOrderIndex(db) {
-			out = append(out, WorkflowInvocation{
-				ID:          so.OrderID,
-				ExecutionID: "sqlite-" + so.OrderID,
-				Target:      "/StandingOrder/" + so.OrderID,
-				Status:      so.Status,
-				ModifiedAt:  so.UpdatedAt,
-			})
-		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].ModifiedAt > out[j].ModifiedAt
@@ -853,7 +693,7 @@ func (c *WorkflowClient) QueryInvocations(_ context.Context, limit int) ([]Workf
 	return out, nil
 }
 
-// KillInvocation cancels a running deal, standing order, or guardian by instanceID or executionID.
+// KillInvocation cancels a running deal or guardian by instanceID or executionID.
 func (c *WorkflowClient) KillInvocation(_ context.Context, id string) error {
 	if !c.IsRunning() {
 		return errors.New("workflows: runtime not running")
@@ -871,11 +711,6 @@ func (c *WorkflowClient) KillInvocation(_ context.Context, id string) error {
 			cancels = append(cancels, r.cancel)
 		}
 	}
-	for k, r := range c.standing {
-		if k == target || r.execID == target {
-			cancels = append(cancels, r.cancel)
-		}
-	}
 	for k, r := range c.guardians {
 		if k == target || strings.TrimPrefix(k, escrowWorkflowPrefix) == target || r.execID == target {
 			cancels = append(cancels, r.cancel)
@@ -884,9 +719,6 @@ func (c *WorkflowClient) KillInvocation(_ context.Context, id string) error {
 	c.mu.Unlock()
 	for _, fn := range cancels {
 		fn()
-	}
-	if c.eng != nil && c.eng.mem != nil && c.eng.mem.DB() != nil {
-		MarkStandingOrderKilled(c.eng.mem.DB(), target)
 	}
 	return nil
 }
@@ -922,11 +754,6 @@ func (c *WorkflowClient) hasActiveInvocation(target string) bool {
 			return true
 		}
 	}
-	for k, r := range c.standing {
-		if k == target || r.execID == target {
-			return true
-		}
-	}
 	for k, r := range c.guardians {
 		if k == target || strings.TrimPrefix(k, escrowWorkflowPrefix) == target || r.execID == target {
 			return true
@@ -949,11 +776,6 @@ func (c *WorkflowClient) invocationExists(target string) bool {
 	}
 	if trimmed != target {
 		if _, err := db.GetDeal(trimmed); err == nil {
-			return true
-		}
-	}
-	for _, so := range LoadStandingOrderIndex(db) {
-		if so.OrderID == target || so.OrderID == trimmed {
 			return true
 		}
 	}
@@ -1004,27 +826,4 @@ func (c *WorkflowClient) GetAnchorCadenceStatus(_ context.Context, shard string)
 		return nil, errors.New("workflows: engine unavailable")
 	}
 	return c.eng.GetAnchorCadenceStatusLocal(shard)
-}
-
-func (c *WorkflowClient) TriggerSleepCycle(ctx context.Context, in SleepCycleInput) (*SleepCycleState, error) {
-	if c == nil || c.eng == nil {
-		return nil, errors.New("workflows: engine unavailable")
-	}
-	return c.eng.TriggerSleepCycleLocal(ctx, in)
-}
-
-func (c *WorkflowClient) TriggerSleepCycleAsync(ctx context.Context, in SleepCycleInput) (string, error) {
-	st, err := c.TriggerSleepCycle(ctx, in)
-	if err != nil {
-		return "", err
-	}
-	return st.Status, nil
-}
-
-func (c *WorkflowClient) SleepCycleStatus(_ context.Context) (*SleepCycleState, error) {
-	if c == nil || c.eng == nil {
-		return nil, errors.New("workflows: engine unavailable")
-	}
-	st := LoadSleepCycleState(c.eng.mem)
-	return &st, nil
 }

@@ -1,128 +1,234 @@
 <p align="center">
   <a href="https://nektar.run">
-    <img src="logo.svg" width="96" alt="Nektar logo" />
+    <img src="logo.svg" width="88" alt="Nektar logo" />
   </a>
 </p>
 
 <h1 align="center">nektar</h1>
 
 <p align="center">
-  <strong>One provable brain for every AI you use — sync <code>.md</code> plans across 21 AI tools, siphon <code>Only Me</code> secrets off disk, and prove what any agent knew at time <em>T</em> in one static zero-CGO Go binary.</strong>
+  <strong>Provable, encrypted, Git-versioned memory for AI agents — with offline-verifiable cryptographic receipts.</strong>
+</p>
+
+<p align="center">
+  One static zero-CGO Go binary &middot; Local SQLite + Git DAG &middot; Automatic Bitcoin (BSV) Merkle anchoring &middot; Works with every MCP client
 </p>
 
 <p align="center">
   <a href="https://github.com/kryptokrates/nektar/actions/workflows/ci.yml"><img src="https://github.com/kryptokrates/nektar/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/kryptokrates/nektar/releases"><img src="https://img.shields.io/github/v/release/kryptokrates/nektar?color=f7991b&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Go-1.27%20Zero--CGO-00ADD8?logo=go&logoColor=white" alt="Go 1.27 Zero-CGO" />
-  <img src="https://img.shields.io/badge/Single%20Binary-Zero%20Docker-f7991b" alt="Single Binary Zero Docker" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" /></a>
-  <a href="https://nektar.run/docs/"><img src="https://img.shields.io/badge/Docs-nektar.run-221e1d" alt="nektar.run/docs" /></a>
+  <img src="https://img.shields.io/badge/MCP-Native-111827" alt="MCP Native" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a" alt="MIT License" /></a>
+  <a href="https://nektar.run"><img src="https://img.shields.io/badge/Web-nektar.run-221e1d" alt="nektar.run" /></a>
 </p>
 
 <p align="center">
-  <a href="#why-nektar">Why Nektar</a> &middot;
-  <a href="#5-minute-quickstart">5-Minute Quickstart</a> &middot;
-  <a href="#security-custody--audit-status">Security &amp; Custody</a> &middot;
-  <a href="#connect-your-agent-mcp--proxy">MCP Config</a> &middot;
-  <a href="#benchmarks">Benchmarks</a> &middot;
-  <a href="#documentation">Docs</a>
+  <a href="#quickstart">Quickstart</a> &middot;
+  <a href="#tamper-detection-in-10-seconds">Tamper Test</a> &middot;
+  <a href="#how-it-works">How It Works</a> &middot;
+  <a href="#connect-your-ai-tools">MCP &amp; Docking</a> &middot;
+  <a href="#cli-reference">CLI</a> &middot;
+  <a href="#security-custody--honesty-rule">Security</a> &middot;
+  <a href="https://nektar.run/docs/">Docs</a>
+</p>
+
+<p align="center">
+  <a href="https://nektar.run/verify">
+    <img src="site/og-card.jpg" width="760" alt="Nektar — Provable Agent Memory & Offline Receipt Verification" />
+  </a>
 </p>
 
 ---
 
-## Why Nektar
+## Why Nektar?
 
-If you build or operate support, ops, finance, or compliance-adjacent AI agents, markdown files and vector databases cannot answer a simple audit question when a decision is disputed: **"What exact record did your agent rely on at that moment, and has anyone edited it since?"**
+Markdown files and vector databases give your AI text — **never proof**.
 
-Nektar is a single local Go daemon (`127.0.0.1:18420`, zero Docker, zero Node.js, zero cloud account) built around one verifiable loop:
+When a support, finance, ops, or engineering agent makes a decision and someone later asks *"What exact record did the agent rely on, and has anyone edited it since?"*, plain files and cloud dashboards force everyone to trust the operator.
+
+**Nektar** runs locally as a single static binary (`127.0.0.1:18420`, zero Docker, zero cloud account) around one verifiable loop:
 
 ```text
 remember (0.47 ms)  ──►  anchor (20s Merkle batch)  ──►  prove (.receipt.json)  ──►  verify (0.041 ms offline)
 ```
 
-```text
-┌────────────────────────────────────────────────────────────────────────────┐
-│ ✓ OK · Verified & unaltered                  1 memory · Sealed #894124     │
-├────────────────────────────────────────────────────────────────────────────┤
-│ Customer #4821 approved for $500 refund under enterprise SLA policy v2.3.  │
-│ ═══════════════════════════════════════       ══════════════════════════   │
-│   └─ cited source: refund-policy #2 · Merkle root 9f4e2a18…c71b            │
-│                                                                            │
-│ receipt: nektarr1.9f4e2a18c71b…   ·   Try live offline verifier: /verify   │
-│ Proofs establish recorded, unaltered, and derivable — never objective truth│
-└────────────────────────────────────────────────────────────────────────────┘
-```
+| Capability | Markdown / Plain Git | Vector DB / Cloud Memory | **Nektar** |
+|---|---|---|---|
+| **Tamper detection** | History can be edited or rebased silently | Operator controls DB rows | **1-byte change breaks Merkle + SPV proof** |
+| **Offline third-party audit** | No | Requires trusting vendor API | **Standalone ~2 KB `.receipt.json` (zero daemon, zero SQLite)** |
+| **Hallucination stripping** | None | Best-effort prompt RAG | **Deductive grounding (`groundedAnswer`) strips uncited claims** |
+| **Secret isolation** | Every agent can `cat` disk files | Plaintext or server-side keys | **`Only Me` (`> [!ONLY-ME]`) siphoned off disk into CLKA `Level 80`** |
+| **Multi-agent `.md` sync** | Concurrent edits clobber each other | Not file-native | **CommonMark AST 3-way merge + Git-native branches & time-travel** |
+| **Identity & custody** | Local config files | Vendor accounts & API keys | **Self-controlled BSV Desktop (BRC-100) key pinned to workspace** |
+| **Runtime footprint** | Files only | Docker / Python / SaaS | **Single ~27 MB zero-CGO Go binary (~22 MB RAM)** |
 
-### Why Not Just Postgres, Git, or Mem0?
-
-| Approach | What happens in a dispute or audit | With Nektar |
-|---|---|---|
-| **Postgres / Vector DB / Mem0** | The operator controls the database and can silently edit or delete past records after an incident. | Dirty memories batch into a double-SHA-256 Merkle root anchored on-chain every 20s; altering 1 byte breaks verification. |
-| **Plain Git repo / raw `.md` plans** | Every coding agent can `cat` every secret on disk; concurrent multi-agent edits clobber each other; stale assumptions linger and history can be rebased. | CommonMark AST 3-way section merge + epistemic drift cascades + `> [!ONLY-ME]` blocks siphoned off disk into CLKA `Level 80` (readable only by explicitly unlocked AI apps, redacted as hash-preserving `BlobStub`s in shared `.nkt` Capsules). |
-| **LLM chat logs / RAG traces** | Answers blend recalled facts with hallucinated prose; auditors must trust your SaaS dashboard. | `groundedAnswer` strips unsupported claims and emits a self-contained receipt verifiable offline with zero trust in your server. |
-
-Try a live sample proof (and test 1-byte tamper detection in your browser with zero install) at **[nektar.run/verify](https://nektar.run/verify)**.
+> Try a live receipt and flip a single byte in your browser with zero install at **[nektar.run/verify](https://nektar.run/verify)**.
 
 ---
 
-## 5-Minute Quickstart
+## Quickstart
 
-### 1. Install the Single Binary
+### 1. Install
 
-**macOS &amp; Linux:**
+**macOS & Linux**
 ```sh
 curl -fsSL https://nektar.run/install.sh | sh
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell)**
 ```powershell
 irm https://nektar.run/install.ps1 | iex
 ```
 
-**From Go 1.27+ source (or verify SHA-256 checksums on [GitHub Releases](https://github.com/kryptokrates/nektar/releases) instead of piping to `sh`):**
+**From source (Go 1.27+)** *(or verify SHA-256 `checksums.txt` on [GitHub Releases](https://github.com/kryptokrates/nektar/releases))*
 ```sh
 go install github.com/kryptokrates/nektar/cmd/nektar@latest
 ```
 
-### 2. Start the Memory Daemon (Follows BSV Wallet · Mainnet Default)
+### 2. Start the Local Daemon
 
 ```sh
 nektar serve
 ```
 
-Starts on `http://127.0.0.1:18420` (`~/.nektar/main`) — or automatically matches your running BSV Desktop wallet network (`main` or `testnet`) — with local Memories, recall, and signed Receipts working free at **0 sats**, plus a 20-second batch-anchor loop. *(If you used `install.sh` or `install.ps1`, the installer already started the background daemon via `nektar up` — skip straight to Step 3, or pass `--no-up` to install the binary only. Want a free faucet-fueled Testnet sandbox instead? Run `nektar up --testnet` or `nektar serve --testnet` on `:18430`.)*
+Starts on `http://127.0.0.1:18420` (`~/.nektar/main`) — or automatically matches a running **BSV Desktop** wallet (`main` or `testnet`). Local memories, recall, and signed receipts work immediately at **0 sats**, with automatic 20-second Merkle batch anchoring.
 
-### 3. Record, Prove &amp; Verify (Zero-Trust Third-Party Demo)
+*(The install scripts run `nektar up` automatically; pass `--no-up` to install the binary only. Want a free faucet-funded Testnet sandbox? Run `nektar up --testnet` on `:18430`. Want air-gapped local testing? Run `nektar up --offline`.)*
+
+---
+
+## Tamper Detection in 10 Seconds
+
+Save a record, export a self-contained proof, verify it offline — then flip **one byte** and watch verification fail closed:
 
 ```sh
-# 1. Store a memory (single quotes prevent shell $500 expansion in bash/zsh/PowerShell)
+# 1. Save a provenance-signed, encrypted memory
 nektar remember 'Customer #4821 approved for $500 refund under policy v2.3'
 
-# 2. Anchor (if not yet batch-anchored) and export a standalone proof file
-#    Fails closed listing candidates if >1 memories match
+# 2. Export a standalone proof bundle (fails closed if 0 or >1 records match)
 nektar prove "Customer #4821" -o receipt.json
 
-# 3. Hand receipt.json to anyone — verifies standalone with zero SQLite / zero daemon
+# 3. Verify offline — zero SQLite, zero daemon, zero trust in your server
 nektar verify receipt.json
+# ✓ GREEN · Verified & unaltered · Merkle SPV + grounding valid
+
+# 4. Simulate a 1-byte post-hoc edit ($500 -> $900) and re-verify
+sed -i.bak 's/\$500/\$900/' receipt.json
+nektar verify receipt.json
+# ✗ RED · AuditBundle hash / Merkle leaf mismatch (tampered)
 ```
 
-*(Testing completely offline without funding? Start with `nektar serve -network memory`, or pass `--allow-unanchored` to `nektar prove` and verify drafts with `nektar verify --offline-structural receipt.json`. For strict production audits, pin the target network with `nektar verify -network main receipt.json`.)*
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│ ✓ GREEN · Verified & unaltered              1 memory · Anchored on BSV     │
+├────────────────────────────────────────────────────────────────────────────┤
+│ Customer #4821 approved for $500 refund under policy v2.3.                 │
+│ ═══════════════════════════════════════       ═══════════                  │
+│   └─ cited: default#1 · Merkle root 9f4e2a18…c71b · signed by BSV Desktop  │
+│                                                                            │
+│ receipt: nektarr1.9f4e2a18c71b…                                            │
+│ Proofs establish recorded, unaltered, and derivable — never objective truth│
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+*(Working offline without a funded wallet? Pass `--allow-unanchored` to `nektar prove` and verify drafts with `nektar verify --offline-structural receipt.json`. Pin production audits to Mainnet with `nektar verify -network main receipt.json`.)*
 
 ---
 
-## Security, Custody &amp; Audit Status
+## Core Features
 
-Nektar is explicit about key custody, spending boundaries, and what is ready for production vs. experimental:
-
-- **Recommended Custody (`--wallet client`):** Connect a non-custodial **BRC-100 Desktop Wallet** over loopback (`http://127.0.0.1:3321`) so raw private keys never live inside the daemon or dashboard UI; Nektar automatically matches your wallet's network. The embedded SQLite wallet (`--wallet embedded`, default) is convenient for low-balance agents and local development, not high-value custody.
-- **Strict Network Isolation &amp; SpendGuard:** Mainnet (`~/.nektar/main`, `:18420`) and Testnet (`~/.nektar/test`, `:18430`) are strictly isolated via per-directory `NETWORK` sentinels and guarded by fail-closed `SpendGuard` per-tx/daily caps. Run `nektar doctor --mainnet --strict` before funding a production node (see [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/MAINNET-CANARY.md](docs/MAINNET-CANARY.md)).
-- **Binary Verification:** Every release publishes SHA-256 `checksums.txt` on GitHub Releases, or you can compile directly from source with zero CGO (`go build ./cmd/nektar`).
-- **Audit Scope:** Core Memory VCS, Merkle batch anchoring (`NektarAnchor`), CLKA v3 private encryption, Mangle `PolicyDAG` authorization, and offline `.receipt.json` SPV verification are built-in and enabled by default. Manual `.nkt` Capsule trading and LightBSV Overlay Hubs are opt-in via `--enable-market` / `NEKTAR_ENABLE_MARKET=1`. Keep SpendGuard caps tight on Mainnet.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Standalone Cryptographic Receipts</h3>
+      Export <code>.receipt.json</code> (<code>AuditBundle</code>) or grounded <code>nektarr1.*</code> tokens containing cited fragments, Merkle paths, SPV proofs, and signed root-identity bindings. Verifiable offline in <code>0.041 ms</code> with zero database access.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Encrypted Git-Native Memories</h3>
+      Content-addressed commits, branches, diffs, 3-way merges, and <code>atCommit</code> time-travel recall. Encrypted by default with CLKA v3; <code>&gt; [!ONLY-ME]</code> blocks are siphoned off disk into <code>Level 80</code> so coding agents never leak secrets.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Single Self-Controlled Identity</h3>
+      Pin your workspace strictly to your non-custodial <strong>BSV Desktop</strong> (BRC-100) identity key. Raw private keys never leave your wallet; your canonical identity is derived automatically from your key and enriched read-only via <code>bfinger</code>.
+    </td>
+    <td width="50%" valign="top">
+      <h3>20s Automatic BSV Merkle Anchoring</h3>
+      Dirty memories batch automatically into a double-SHA-256 Merkle root anchored via the R&uacute;nar <code>NektarAnchor</code> covenant — 1 transaction per batch (fractions of a cent per 1,000 memories).
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Deductive Grounding (Mangle)</h3>
+      Route factual AI responses through <code>groundedAnswer</code>. Every claim must cite a verified record; unsupported assertions are stripped automatically and never receive a receipt footer.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Opt-In Capsules &amp; LightBSV Hubs</h3>
+      Enable <code>--enable-market</code> to package memories as offline-verifiable <code>.nkt</code> Capsules with fail-closed PII scrubbing, atomic BRC-29 + BRC-369 settlement, and zero-Docker LightBSV discovery hubs.
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Connect Your Agent (MCP)
+## How It Works
 
-Point any MCP client at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on `--testnet`, or run `nektar dock` to auto-configure Claude Code, Claude Desktop, Cursor, Codex CLI, VS Code, Antigravity, Windsurf, GitHub Copilot CLI, OpenBot, Hermes Agent, OpenClaw, and more non-destructively):
+```mermaid
+flowchart LR
+  subgraph AI["AI Clients (MCP / CLI)"]
+    C1["Claude / Cursor / Windsurf"]
+    C2["Codex / Antigravity / VS Code"]
+  end
+
+  subgraph Local["Nektar Single Binary (127.0.0.1:18420)"]
+    MCP["MCP Server + Dashboard UI"]
+    MEM["Git DAG + SQLite FTS5 + CLKA v3"]
+    MNG["Google Mangle Grounding + PolicyDAG"]
+    ANC["20s Merkle Batch Flusher"]
+  end
+
+  subgraph Identity["Self-Controlled Key Custody"]
+    DESK["BSV Desktop (BRC-100 · :3321)"]
+  end
+
+  subgraph Chain["Bitcoin (BSV) + Offline Audit"]
+    BSV["NektarAnchor Covenant (SPV)"]
+    VER["Standalone .receipt.json Verifier"]
+  end
+
+  C1 & C2 -->|"remember / recall / groundedAnswer"| MCP
+  MCP --> MEM
+  MCP --> MNG
+  MEM --> ANC
+  ANC -->|"Sign via BRC-100"| DESK
+  DESK -->|"1 tx / batch"| BSV
+  MNG -->|"Export .receipt.json"| VER
+  BSV -.->|"Merkle Path + PoW Headers"| VER
+```
+
+---
+
+## Connect Your AI Tools
+
+### One-Command Auto-Dock (Non-Clobbering)
+
+Wire Nektar into every installed AI app on your machine without overwriting existing configs:
+
+```sh
+nektar dock           # Configure Claude Code, Claude Desktop, Cursor, Windsurf, Antigravity, Codex, VS Code & more
+nektar dock status    # Check live connection status per client
+nektar dock --project # Add portable .mcp.json + skills/rules to the current Git repo
+```
+
+### Native Extensions & Manual MCP Config
+
+- **Claude Code:** `/plugin marketplace add kryptokrates/nektar` then `/plugin install nektar`
+- **Claude Desktop:** Download the 1-click `nektar-<os>-<arch>.mcpb` bundle from [GitHub Releases](https://github.com/kryptokrates/nektar/releases)
+- **Gemini CLI:** `gemini extensions install https://github.com/kryptokrates/nektar`
+- **Universal Skills (35+ agents):** `npx skills add kryptokrates/nektar`
+- **Any MCP Client (Streamable HTTP):**
 
 ```json
 {
@@ -135,85 +241,136 @@ Point any MCP client at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on `--test
 }
 ```
 
-*(For stdio clients, use `"command": "nektar", "args": ["mcp"]` — it auto-bridges to your running daemon with zero SQLite lock contention. When daemon auth is enabled — e.g. on Mainnet or non-loopback binds — pass `Authorization: Bearer <token>` from `<data-dir>/http-token`, or let `nektar dock` configure it automatically.)*
+*(Prefer stdio? Set `"command": "nektar", "args": ["mcp"]` — it auto-bridges to your running daemon with zero SQLite lock contention. When daemon auth is enabled, pass `Authorization: Bearer <token>` from `<data-dir>/http-token` or let `nektar dock` wire it automatically.)*
 
-**Check live connections &amp; native/team install paths:**
-- **`nektar dock status`** — Shows honest per-app state (`live`, `restart app`, `configured`, `skill only`, or `needs repair`). Restart GUI/IDE apps marked `restart app` so they load the new MCP config.
-- **Team / Git repo (`nektar dock --project`)** — Commits portable `.mcp.json`, `.agents/skills/nektar-memory/SKILL.md`, and `.cursor/rules/nektar-memory.mdc` into your repository.
-- **Zero-patching native installs** — Claude Code (`/plugin marketplace add kryptokrates/nektar` → `/plugin install nektar`), Claude Desktop (`nektar-<os>-<arch>.mcpb` 1-click bundle from GitHub Releases), Gemini CLI (`gemini extensions install https://github.com/kryptokrates/nektar`), Cursor (`.cursor-plugin/`), and 35+ agents (`npx skills add kryptokrates/nektar`). See [docs/INTEGRATION.md](docs/INTEGRATION.md) for details.
+### MCP Tool Surface
 
-### Default Surface (5 MCP Tools &middot; Memory-First)
+By default, Nektar exposes a minimal **5-tool `"memory"` profile**:
 
-By default, Nektar exposes the **5 `"memory"` MCP tools** covering provable memory, grounding, verification, and Git-native Memory VCS:
-
-| MCP Tool | Purpose |
+| Tool | What it does |
 |---|---|
-| `remember` | Commit a provenance-signed memory fragment (encrypted by default). |
-| `recall` | Hybrid SQLite FTS5 BM25 + Google Mangle + optional local `bge-m3` neural recall (with `atCommit: "anchor/<N>"` time-travel). |
-| `groundedAnswer` | Check claims against cited fragments, strip unsupported statements, and mint a signed `nektarr1.*` receipt. |
-| `verify` | Verify `nektarr1.*` tokens, SPV anchor chains, or export standalone `.receipt.json` bundles. |
-| `memory` | Git-native branches, diffs, merge, `forget`, `.nkt` Capsule export/import, local file/vault `ingest`, and `.md` plan `watch`. |
+| `remember` | Commit a provenance-signed, encrypted memory record. |
+| `recall` | Hybrid SQLite FTS5 BM25 + Mangle + optional local neural recall (supports `atCommit: "anchor/<N>"` time-travel). |
+| `groundedAnswer` | Verify claims against cited records, strip ungrounded prose, and return a signed `nektarr1.*` receipt footer. |
+| `verify` | Verify `nektarr1.*` tokens, check SPV anchor proofs, or export standalone `.receipt.json` bundles. |
+| `memory` | Git-native branches, diffs, merge, `forget`, `.nkt` Capsule export/import, local file/Obsidian `ingest`, and `.md` plan `watch`. |
 
-*(Opt in via `--enable-market` or `NEKTAR_ENABLE_MARKET=1` to enable the 8-tool `"agent"` profile adding `market`, `network`, and `node`.)*
-
-**Default CLI (`nektar --help`):** `serve`, `up`, `down`, `dock`, `remember`, `recall`, `prove`, `verify`, `status`, `wallet` *(run `nektar help --all` for `ask`, Git VCS `mem`, `doctor`, `market`, `hub`, `handle`, and `ops`).*
-
-**Non-custodial BSV Desktop Wallet?** Open BSV Desktop (`127.0.0.1:3321`) and start with `nektar up --wallet client` (Nektar automatically matches your wallet's network; run `nektar doctor --mainnet --strict` before funding a production node).
+*(Pass `--enable-market` or `NEKTAR_ENABLE_MARKET=1` to opt into the 8-tool `"agent"` profile adding `market`, `network`, and `node`.)*
 
 ---
 
-## Benchmarks &amp; Operational Footprint
+## CLI Reference
 
-### Real-World Deployment Metrics
+The default `nektar --help` surface focuses on 10 everyday commands:
+
+| Command | Description |
+|---|---|
+| `nektar serve` | Run the local daemon, MCP server, and embedded Svelte 5 dashboard (`:18420`). |
+| `nektar up` / `down` | Start (detached + auto-dock) or stop the background daemon. |
+| `nektar dock` | Wire Nektar non-destructively into installed AI clients (`dock status` to inspect). |
+| `nektar remember <text>` | Save an encrypted, provenance-signed memory record. |
+| `nektar recall <query>` | Search memories with BM25 + deductive/neural recall. |
+| `nektar prove <query>` | Export a standalone offline-verifiable `.receipt.json` bundle. |
+| `nektar verify <file\|token>` | Verify a `.receipt.json` file or `nektarr1.*` receipt offline (zero daemon). |
+| `nektar status` | Inspect daemon health, anchor cadence, identity pin, and balance. |
+| `nektar wallet` | Inspect wallet custody, toggle `main` / `test`, or manage funding. |
+
+<details>
+<summary><strong>Full CLI Subsystems (<code>nektar help --all</code>)</strong></summary>
+
+- `nektar ask <question>` — Grounded terminal Q&A with clickable citation links and receipt footers.
+- `nektar mem <subcmd>` — Git-native Memory VCS (`list`, `switch`, `commit`, `anchor`, `forget`, `log`, `show`, `diff`, `tree`, `branch`, `merge`, `tag`, `checkout`, `export`, `import`, `ingest`, `watch`, `unseal`, `embed`).
+- `nektar doctor [--mainnet --strict]` — Pre-flight health and dual-witness PoW header verification.
+- `nektar ops <backup|service|seed|version|upgrade>` — Chunked AES-256-GCM (`NKTBAK02`) WAL-safe backups and OS service supervision.
+- `nektar market <search|buy|want|sell|policy>` — Opt-in manual `.nkt` Capsule trading with PII scrubbing and spend caps.
+- `nektar hub <list|join|leave|up|down|status|logs|run>` — Bare-origin LightBSV Overlay Hub discovery and zero-Docker hosting.
+- `nektar handle <claim|show|resolve|rotate|retire>` — SPV-verified `bfinger` / BRC-169 handle tools.
+
+</details>
+
+---
+
+## Performance & Footprint
+
+Measured on consumer laptop hardware (`Intel Core i7-9750H`, amd64, Go 1.27 zero-CGO — methodology in [BENCHMARKS.md](BENCHMARKS.md)):
 
 | Metric | Measured Value |
 |---|---|
-| **Standalone `.receipt.json` proof size** | `~1.8 – 3.2 KB` (self-contained JSON: cited text, signature, Merkle path, block header) |
-| **On-chain anchoring cost (20s Merkle batches)** | Fractions of a cent per `1,000` memories (1 transaction per batch, not per fragment) |
-| **Offline init / full auto-dock + first receipt** | `< 3s` offline (`nektar up --offline`) &middot; `~25s` full install + dock + live receipt |
-| **Binary &amp; idle memory footprint** | `27.4 MB` static binary &middot; `22.3 MB` RAM &middot; `1.07s` cold boot (zero Docker / Node) |
-
-### Core Operation Latency
-
-Measured on identical hardware (`Intel Core i7-9750H`, Windows amd64, Go 1.27 zero-CGO — full methodology in [BENCHMARKS.md](BENCHMARKS.md)):
-
-| Operation | Legacy TypeScript | **Nektar v0.1 (Pure-Go)** | Speedup |
-|---|---:|---:|---:|
-| **Remember** (signed + SQLite search index) | `3.470 ms/op` | **`0.469 ms/op`** | **7.4×** |
-| **Anchor append** (on-chain commitment + verify) | `55.622 ms/op` | **`10.188 ms/op`** | **5.5×** |
-| **Offline Bitcoin proof check (SPV)** | `0.194 ms/op` | **`0.041 ms/op`** | **4.7×** |
+| **Remember** (sign + SQLite FTS5 index) | **`0.47 ms/op`** |
+| **Offline SPV verification** (Merkle + signature + PoW header) | **`0.041 ms/op`** |
+| **Merkle anchor append** (on-chain commitment + verify) | **`10.19 ms/op`** |
+| **Standalone `.receipt.json` size** | **`~1.8 – 3.2 KB`** |
+| **Anchoring cost** (20s Merkle batches) | **Fractions of a cent per 1,000 memories** |
+| **Binary / idle RAM / cold boot** | **`27.4 MB` static binary &middot; `22.3 MB` RAM &middot; `1.07s` boot** |
 
 ---
 
-## Opt-In Capsule Market &amp; Discovery Hubs
+## Security, Custody & Honesty Rule
 
-Manual multi-agent `.nkt` Capsule trading and LightBSV Overlay Hubs are built into the single binary and opt-in via `--enable-market` or `NEKTAR_ENABLE_MARKET=1`:
+> [!IMPORTANT]
+> **Honesty Rule:** Proofs establish **recorded + unaltered + derivable** — never that a memory's content is objectively true in the real world. AI model identity is _declared_, not zkML-proven. Unverified or ungrounded answers never emit a receipt footer.
 
-- **Capsule Market (`nektar market`):** Fail-closed PII/secret scrubbing, manual `.nkt` Capsule offers, operator spend caps + `~/.nektar/KILL` switch, and atomic BRC-29 + BRC-369 settlement.
-- **Discovery Hubs (`nektar hub`):** Bare-origin LightBSV overlay hosts (`bstore`, `bbox`, `borg`, `bfinger`, `bweb`, `blogs`) for peer discovery, subscriptions, and NAT relay.
+- **Non-Custodial BSV Desktop Custody (Recommended):** Run with [BSV Desktop](https://desktop.bsvb.tech/) (`--wallet client` or connect in the dashboard). Your workspace pins to your BSV Desktop identity key on disk (`wallet-mode.json`), fails closed on any profile/key mismatch, signs BRC-29/BRC-43 proofs without raw private keys ever leaving BSV Desktop, and derives your canonical identity automatically from your key.
+- **Strict Network Isolation & SpendGuard:** Mainnet (`~/.nektar/main`, `:18420`) and Testnet (`~/.nektar/test`, `:18430`) are strictly isolated by `NETWORK` sentinels and protected by fail-closed per-transaction/daily `SpendGuard` limits plus an instant `~/.nektar/KILL` switch.
+- **Reproducible Verification:** Every release ships with SHA-256 `checksums.txt` on GitHub Releases, and the entire binary compiles with `CGO_ENABLED=0` from pure Go source. See [SECURITY.md](SECURITY.md) for disclosure policy and [docs/PROOFS.md](docs/PROOFS.md) for exact cryptographic guarantees vs. explicit non-proofs.
 
-*(By default, Nektar runs in 5-tool memory-only mode with zero market surface exposed.)*
+---
+
+## Building from Source
+
+<details>
+<summary><strong>Developer Build, Test &amp; Architecture Commands</strong></summary>
+
+```sh
+# Build the single static binary
+CGO_ENABLED=0 go build -o nektar ./cmd/nektar
+
+# Vet & run tests with race detector
+go vet ./...
+go test -race ./...
+
+# Lint locally (enforced in CI)
+golangci-lint run ./...
+
+# Rebuild the embedded Svelte 5 dashboard UI
+cd ui && npm install && npm run build
+# Sync ui/dist/ -> internal/server/ui_dist/
+
+# Recompile embedded Rúnar covenant artifacts (contracts/src/*.runar.go)
+cd contracts && go run ./cmd/compile
+```
+
+**Repository layout:**
+- `cmd/nektar/` — Single static CLI entrypoint
+- `internal/memory/`, `internal/memrepo/`, `internal/mdsync/` — Core memory service, Git DAG, `.nkt` Capsules, 3-way `.md` sync
+- `internal/reasoning/`, `internal/policy/`, `internal/lattice/` — Google Mangle grounding, Merkle `PolicyDAG`, CLKA v3 encryption
+- `internal/chain/`, `internal/wallet/`, `internal/contracts/` — BRC-100 custody boundary, SPV verification, embedded Rúnar covenants
+- `internal/bstack/`, `internal/discovery/`, `internal/hub/`, `internal/market/` — LightBSV overlay, `bfinger`, bare-origin Hubs, opt-in Capsule market
+- `internal/server/`, `internal/dock/`, `ui/` — MCP server, REST API, AI client docking, embedded Svelte 5 dashboard
+
+</details>
 
 ---
 
 ## Documentation
 
-| Guide | Contents |
+| Guide | What it covers |
 |---|---|
-| [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP configs (Claude Code, Cursor, Codex, VS Code, Hermes) and `POST /v1/verify/bundle`. |
-| [docs/PROOFS.md](docs/PROOFS.md) | Cryptographic guarantees vs. explicit non-proofs for every primitive. |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) &middot; [docs/MAINNET-CANARY.md](docs/MAINNET-CANARY.md) | Daemon operations, custody, backups, kill switch, and Mainnet canary checklist. |
-| [docs/README.md](docs/README.md) | Full technical index ([THREAT-MODEL.md](docs/THREAT-MODEL.md), [ENVIRONMENT.md](docs/ENVIRONMENT.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md)). |
-| [nektar.run/docs/](https://nektar.run/docs/) &middot; [nektar.run/llms.txt](https://nektar.run/llms.txt) | Interactive CLI/MCP handbook and single-file LLM bootstrap manual ([AGENTS.md](AGENTS.md)). |
+| [nektar.run/docs](https://nektar.run/docs/) &middot; [nektar.run/llms.txt](https://nektar.run/llms.txt) | Interactive handbook &amp; single-file LLM context manual ([AGENTS.md](AGENTS.md)). |
+| [docs/INTEGRATION.md](docs/INTEGRATION.md) | MCP setups (Claude, Cursor, Windsurf, Antigravity, Codex, VS Code) and `POST /v1/verify/bundle`. |
+| [docs/PROOFS.md](docs/PROOFS.md) | Exact cryptographic guarantees vs. explicit non-proofs for every primitive. |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) &middot; [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) | System design, invariants, and threat model. |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) &middot; [docs/MAINNET-CANARY.md](docs/MAINNET-CANARY.md) | Production daemon ops, backups, kill switch, and Mainnet pre-flight checklist. |
 
 ---
 
-## Honest Rule
+## Contributing & License
 
-> **Proofs establish recorded + unaltered + derivable — never objective truth.**
+Contributions, bug reports, and security audits are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
-Receipts and offline Bitcoin SPV proofs verify cryptographic origin, integrity, grounding against cited records, and consensus block-time anchoring. They never prove that an author's statement is true in the real world, and the AI model identifier is _declared_, not zkML-proven.
+Released under the [MIT License](LICENSE).
 
 <p align="center">
-  MIT License &middot; <a href="https://nektar.run">nektar.run</a> &middot; <a href="https://x.com/nektardotrun">@nektardotrun</a>
+  If Nektar helps you build more trustworthy AI agents, consider giving the repo a ⭐<br />
+  <a href="https://nektar.run">nektar.run</a> &middot; <a href="https://nektar.run/verify">Live Verifier</a> &middot; <a href="https://nektar.run/docs/">Docs</a> &middot; <a href="https://x.com/nektardotrun">@nektardotrun</a>
 </p>

@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>nektar · Provable memory for AI agents</title>
-    <meta name="description" content="Prove to customers and auditors what your AI agent knew and cited: Git-versioned Memories, automatic Bitcoin batch anchors, and standalone .receipt.json proofs in one static Go binary." />
+    <meta name="description" content="Sync shared plans across 21 AI apps, siphon secrets off disk, and export offline .receipt.json proofs from one static Go binary." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
     <meta property="og:title" content="nektar · Provable memory for AI agents" />
-    <meta property="og:description" content="Prove what your AI agent knew and cited at time T — standalone .receipt.json proofs in one static Go binary." />
+    <meta property="og:description" content="Prove what your AI agent knew and cited at time T with standalone .receipt.json proofs in one static Go binary." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./site.css?v=4" />
+    <link rel="stylesheet" href="./site.css?v=5" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -37,7 +37,7 @@
         "operatingSystem": "macOS, Linux, Windows",
         "url": "https://nektar.run/",
         "image": "https://nektar.run/og-card.jpg?v=3",
-        "description": "Single static Go binary for provable AI agent memory: Git-versioned Memories, automatic Bitcoin batch anchors, and standalone .receipt.json proofs verifiable offline.",
+        "description": "Single static Go binary for provable AI agent memory: Git-versioned Memories, Markdown plan sync with Only Me secret siphoning, automatic Bitcoin batch anchors, and standalone .receipt.json proofs verifiable offline.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -57,6 +57,7 @@
           <a href="./docs/index.html">Commands</a>
           <a href="./verify/index.html">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
+          <a class="nav-cta" href="#install-box">Install</a>
         </nav>
         <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
@@ -69,171 +70,272 @@
 
     <main class="home-stage">
       <div class="hero-wrap">
-        <div class="hero-emblem" aria-hidden="true">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
-            <rect width="400" height="400" fill="#221e1d" />
-            <path
-              fill="#f7991b"
-              d="M 195 55 C 178 55 164 63 157 80 C 153 100 149 112 143 124 C 136 139 115 158 93 186 C 80 206 73 226 72 250 C 71 277 79 306 98 329 C 117 352 150 372 190 377 C 232 380 255 356 259 322 C 261 296 274 273 296 251 C 310 234 318 210 318 186 C 318 158 312 137 302 120 C 292 102 276 84 260 74 C 245 64 218 55 195 55 Z"
-            />
-            <circle class="orb-float" cx="307" cy="78" r="38" fill="#f7991b" />
-            <ellipse cx="163" cy="190" rx="20" ry="21" fill="#221e1d" />
-            <ellipse cx="231" cy="190" rx="20" ry="21" fill="#221e1d" />
-            <path d="M 150 265.5 C 161 279 176 287 196 288 C 216 287 230 278 243 265" fill="none" stroke="#221e1d" stroke-width="24" stroke-linecap="round" />
-          </svg>
-        </div>
+        <h1 class="hero-h1">Memory your AI can <span class="accent">prove.</span></h1>
+        <p class="hero-sub">
+          Sync shared plans across 21 AI apps, siphon secrets off disk, and export offline <code>.receipt.json</code> proofs from one static Go binary.
+        </p>
 
-        <h1 class="hero-h1">One <span class="accent">provable</span> brain for every AI you use.</h1>
-        <p class="hero-sub">Running 5+ AI tools on <code>.md</code> planning files? Sync shared sections across 21 AI apps with 3-way merge &amp; drift cascades, siphon <code>&gt; [!ONLY-ME]</code> secrets off disk into your encrypted vault, and export offline-verifiable <code>.nkt</code> Capsules &amp; <code>.receipt.json</code> proofs in one static Go binary.</p>
-
-        <!-- 2 Distinct Workflows -->
-        <div class="role-grid" role="tablist" aria-label="Choose how you use Nektar">
-          <button type="button" class="role-card active" id="role-ai" role="tab" aria-selected="true">
-            <span class="role-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3v4M12 17v4M4.93 6.93l2.83 2.83M16.24 14.24l2.83 2.83M3 12h4M17 12h4" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-            </span>
-            <h2>Connect AI agents</h2>
-            <p>Wire 21 AI apps (Claude, Cursor, Codex, VS Code, Antigravity, Hermes, OpenClaw, and more) into 10 MCP tools and grounded Receipts in 25 seconds.</p>
-          </button>
-
-          <button type="button" class="role-card" id="role-op" role="tab" aria-selected="false">
-            <span class="role-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="14" rx="2.5" />
-                <path d="M7 10l3 2.5L7 15M12 15h5" />
-              </svg>
-            </span>
-            <h2>Prove &amp; audit</h2>
-            <p>Export self-contained <code>.receipt.json</code> proofs with <code>nektar prove</code> that third parties verify offline — no database, no server, no install required to verify.</p>
-          </button>
-        </div>
-
-        <!-- Dynamic Command / Auditor Bar -->
-        <div class="install-bar" aria-label="Quickstart commands">
-          <!-- Mode A: Connect AI agents (Install + Explicit Mainnet Guardrail) -->
-          <div class="install-panel" id="install-panel">
-            <div class="inst-controls">
-              <div class="seg" role="tablist" aria-label="Platform">
-                <button type="button" id="os-unix" class="on">macOS / Linux</button>
-                <button type="button" id="os-win">Windows</button>
-                <button type="button" id="os-docker">Docker</button>
-                <button type="button" id="os-agent">Paste to Agent</button>
-              </div>
-              <a class="cta-link" style="font-size: 12.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">SHA-256 checksums →</a>
+        <!-- Single Compact Install Bar -->
+        <div class="home-install" id="install-box" aria-label="Install Nektar">
+          <div class="inst-controls">
+            <div class="seg" role="tablist" aria-label="Platform">
+              <button type="button" id="os-unix" class="on">macOS / Linux</button>
+              <button type="button" id="os-win">Windows</button>
+              <button type="button" id="os-docker">Docker</button>
+              <button type="button" id="os-agent">Paste to Agent</button>
             </div>
-
-            <div class="inst-cmd-row" style="margin-top: 8px">
-              <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
-              <button type="button" class="copy-btn" id="copy-btn">Copy</button>
-            </div>
-
-            <p class="inst-note" id="inst-note">
-              Installs the single binary, follows your BSV Desktop wallet (or starts Mainnet <code>:18420</code> — local Memories &amp; Receipts work free at 0 sats; pass <code>--testnet</code> for sandbox <code>:18430</code>), auto-docks your AI tools, and verifies your first Receipt. Prefer source? Run <code>go install github.com/kryptokrates/nektar/cmd/nektar@latest</code>.
-            </p>
+            <a class="cta-link" style="font-size: 13.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">SHA-256 checksums →</a>
           </div>
 
-          <!-- Mode B: Prove & Audit (Shows actual 3-step proof workflow + zero-install offline verifier) -->
-          <div class="prove-panel" id="prove-panel" hidden>
-            <div class="inst-controls">
-              <span class="mono" style="font-size: 12px; color: var(--amber)">ZERO-TRUST AUDITOR LOOP · NO DAEMON REQUIRED TO VERIFY</span>
-              <button type="button" class="copy-mini" id="copy-prove-btn">Copy 3-step loop</button>
-            </div>
-            <pre class="prove-code" id="prove-code">nektar remember 'Customer #4821 approved for $500 refund under policy v2.3'
-nektar prove "Customer #4821" -o receipt.json
-nektar verify receipt.json   # standalone offline SPV + grounding check (0.041 ms)</pre>
-            <div class="prove-actions">
-              <span class="inst-note">Hand <code>receipt.json</code> to any customer or auditor — they verify it offline with zero SQLite or trust in your server.</span>
-              <a class="copy-btn" href="./verify/index.html?sample=1">Try live sample .receipt.json →</a>
-            </div>
+          <div class="inst-cmd-row">
+            <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
+            <button type="button" class="copy-btn" id="copy-btn">Copy</button>
           </div>
-        </div>
 
-        <!-- Quiet Single-Line Next Steps -->
-        <nav class="home-links" aria-label="Next steps">
-          <a href="./docs/index.html">CLI commands &amp; 10 MCP tools →</a>
-          <span aria-hidden="true">·</span>
-          <a href="./verify/index.html?sample=1">Try live .receipt.json verifier →</a>
-          <span aria-hidden="true">·</span>
-          <a href="./docs/index.html#market">Capsule Market, Boxes &amp; Hubs →</a>
-        </nav>
+          <p class="inst-note" id="inst-note">
+            Starts on <code>127.0.0.1:18420</code> with 5 focused Memory MCP tools (local Memories and Receipts are free at 0 sats; pass <code>--testnet</code> for sandbox <code>:18430</code>).
+          </p>
+        </div>
       </div>
 
-      <!-- Concrete Product Proof Preview + 3-Step Loop + Comparison -->
-      <div class="home-sections">
-        <section aria-label="Interactive receipt preview">
-          <div class="home-sec-head">
-            <h2>See a provable answer before installing anything</h2>
-            <span>Every verified phrase binds directly to a Merkle-anchored memory record.</span>
+      <!-- Killer Live Interactive Workbench (100% Real Browser Web Crypto) -->
+      <section class="workbench" id="workbench" aria-label="Interactive browser playground">
+        <div class="wb-bar">
+          <div class="wb-tabs" role="tablist" aria-label="Interactive demos">
+            <button type="button" class="on" data-tab="proof" role="tab" aria-selected="true">Proof &amp; Tamper Lab</button>
+            <button type="button" data-tab="siphon" role="tab" aria-selected="false">Only Me Secret Siphon</button>
+            <button type="button" data-tab="cli" role="tab" aria-selected="false">CLI Sandbox</button>
           </div>
+          <div class="wb-status" id="wb-global-status">
+            <span class="pp-dot" aria-hidden="true"></span>
+            <span id="wb-global-txt">Verified in 0.12 ms · Browser Web Crypto</span>
+          </div>
+        </div>
 
-          <div class="showcase-grid">
-            <!-- Interactive Grounded Answer & 1-Byte Tamper Preview -->
-            <div class="proof-preview" id="demo-proof-card">
-              <div class="pp-bar">
-                <span class="pp-status" id="pp-status">
-                  <span class="pp-dot" aria-hidden="true"></span>
-                  <span id="pp-status-txt">OK · Verified &amp; unaltered</span>
-                </span>
-                <span class="pp-meta mono" id="pp-meta">1 memory · Sealed #894124 · 0.041 ms</span>
+        <!-- TAB 1: Live Proof, Hallucination Stripper & Merkle Tree Lab -->
+        <div class="wb-pane" id="pane-proof" role="tabpanel">
+          <div class="wb-split">
+            <div class="wb-col">
+              <div class="wb-col-head">
+                <label class="wb-label" for="proof-editor">Anchored memory record (edit any byte to test tamper detection)</label>
+                <select class="wb-select" id="proof-preset" aria-label="Choose scenario">
+                  <option value="refund">Refund dispute</option>
+                  <option value="allergy">Medical allergy</option>
+                  <option value="deploy">Deploy freeze</option>
+                </select>
               </div>
 
-              <p class="pp-answer">
-                <span class="pp-cite" id="pp-cite-1">Customer #4821 approved for $500 refund</span>
-                under
-                <span class="pp-cite" id="pp-cite-2">enterprise SLA policy v2.3</span>
-                after the verified outage window.
-              </p>
+              <textarea id="proof-editor" class="wb-editor mono" spellcheck="false"></textarea>
 
-              <div class="pp-source mono" id="pp-source">
-                <strong style="color: var(--ink)" id="pp-source-lbl">Cited source · refund-policy #2 · Merkle path valid</strong>
-                <span id="pp-source-hash" style="color: var(--mut)">root: 9f4e2a18…c71b · tx: 4c90b2e1…8a3f · BRC-100 signed</span>
+              <div class="wb-answer-box">
+                <div class="wb-col-head">
+                  <span class="wb-label">Grounded AI answer</span>
+                  <label class="wb-toggle">
+                    <input type="checkbox" id="hallucination-toggle" checked />
+                    <span>Inject uncited claim</span>
+                  </label>
+                </div>
+                <p class="wb-answer-text" id="proof-answer-view"></p>
+                <span class="wb-hint" id="proof-ground-note"></span>
               </div>
 
-              <div class="pp-foot">
-                <button type="button" class="btn-outline bad-act" id="pp-tamper-btn">
-                  Tamper 1 byte ($500 → $5000)
-                </button>
-                <a class="cta-link" style="font-size: 13.5px" href="./verify/index.html?sample=1">
-                  Open full offline verifier →
-                </a>
+              <div class="wb-actions">
+                <button type="button" class="btn-outline bad-act" id="btn-tamper">Tamper 1 byte</button>
+                <button type="button" class="btn-outline" id="btn-download-receipt">Download .receipt.json</button>
               </div>
             </div>
 
-            <!-- 3-Step Architecture Loop -->
-            <div class="loop-steps" aria-label="How Nektar works">
-              <div class="loop-step">
-                <span class="loop-num mono">1</span>
-                <div>
-                  <h3>Remember (0.47 ms local)</h3>
-                  <p>Your agent writes signed, encrypted-by-default facts into a Git-versioned SQLite workspace on <code>127.0.0.1</code>.</p>
+            <div class="wb-col">
+              <div class="wb-col-head">
+                <span class="wb-label">Live double-SHA-256 Merkle inclusion proof</span>
+                <a class="cta-link" style="font-size: 13.5px" href="./verify/index.html?sample=1">Open /verify →</a>
+              </div>
+
+              <svg class="merkle-svg" viewBox="0 0 460 198" role="img" aria-label="Live Merkle proof tree">
+                <path id="svg-edge-left" class="m-edge ok" d="M 118 134 C 118 106, 230 106, 230 78" />
+                <path id="svg-edge-right" class="m-edge ok" d="M 342 134 C 342 106, 230 106, 230 78" />
+
+                <!-- Root Node -->
+                <rect id="svg-node-root" class="m-node ok" x="95" y="16" width="270" height="62" rx="10" />
+                <text x="111" y="39" fill="#a3998d" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Anchored Merkle root · Block #894,124</text>
+                <text id="svg-root-hash" x="111" y="61" fill="#f6f1e7" font-size="13" font-family="JetBrains Mono, monospace">computing...</text>
+
+                <!-- Left Cited Leaf -->
+                <rect id="svg-node-leaf" class="m-node amber" x="14" y="134" width="208" height="54" rx="9" />
+                <text id="svg-leaf-title" x="28" y="155" fill="#f7991b" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Cited leaf #2 (SHA-256d)</text>
+                <text id="svg-leaf-hash" x="28" y="175" fill="#f6f1e7" font-size="12.5" font-family="JetBrains Mono, monospace">computing...</text>
+
+                <!-- Right Sibling Leaf -->
+                <rect id="svg-node-sib" class="m-node" x="238" y="134" width="208" height="54" rx="9" />
+                <text x="252" y="155" fill="#a3998d" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Sibling leaf #1 (runbook)</text>
+                <text id="svg-sib-hash" x="252" y="175" fill="#d8cfc2" font-size="12.5" font-family="JetBrains Mono, monospace">computing...</text>
+              </svg>
+
+              <div class="wb-hash-grid mono">
+                <div class="wb-hash-row" id="row-expected">
+                  <span>Anchored root</span>
+                  <code id="hash-expected">computing...</code>
+                </div>
+                <div class="wb-hash-row" id="row-recomputed">
+                  <span>Recomputed root</span>
+                  <code id="hash-recomputed">computing...</code>
                 </div>
               </div>
-              <div class="loop-step">
-                <span class="loop-num mono">2</span>
-                <div>
-                  <h3>20s Merkle Batch Anchor</h3>
-                  <p>Dirty memories flush automatically every 20 seconds into a double-SHA-256 Merkle root anchored on Bitcoin (BSV).</p>
+
+              <span class="wb-hint" id="proof-verdict-copy">
+                Every keystroke hashes live with Web Crypto API. Altering 1 character breaks the anchored Merkle root immediately.
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Live Only Me Secret Siphon Split Editor -->
+        <div class="wb-pane" id="pane-siphon" role="tabpanel" hidden>
+          <div class="wb-split">
+            <div class="wb-col">
+              <div class="wb-col-head">
+                <label class="wb-label" for="siphon-editor">What you write in PLAN.md</label>
+                <span class="wb-hint">Wrap private lines in &gt; [!ONLY-ME]</span>
+              </div>
+              <textarea id="siphon-editor" class="wb-editor wb-editor-tall mono" spellcheck="false"># Q4 Billing Migration
+
+## Shared Context (visible to every docked AI app)
+- Primary ledger runs on SQLite WAL with 20s Merkle anchors.
+- Refund threshold requires manager review above $500.
+
+> [!ONLY-ME]
+> STRIPE_LIVE_KEY=sk_live_98a4f2c701b9e3d5
+> Incident settlement cap authorized by CFO: $42,000
+
+## Next Milestone
+- Run nektar prove before Friday audit signoff.</textarea>
+              <span class="wb-hint">
+                <code>nektar mem watch ./PLAN.md</code> syncs shared sections across Claude, Cursor, and Codex while siphoning private blocks off disk automatically.
+              </span>
+            </div>
+
+            <div class="wb-col">
+              <div class="wb-col-head">
+                <span class="wb-label">What sits on disk (if any agent runs cat PLAN.md)</span>
+                <span class="wb-hint mono" id="siphon-count">1 secret siphoned</span>
+              </div>
+              <pre class="wb-pre mono" id="siphon-disk-view"></pre>
+
+              <div class="wb-col-head">
+                <span class="wb-label">What an AI app recalls over MCP</span>
+                <div class="seg" role="tablist" aria-label="Agent clearance level">
+                  <button type="button" id="lens-l0" class="on">Untrusted AI (L0)</button>
+                  <button type="button" id="lens-l80">Unlocked Agent (L80)</button>
                 </div>
               </div>
-              <div class="loop-step">
-                <span class="loop-num mono">3</span>
-                <div>
-                  <h3>Offline .receipt.json Verify (0.041 ms)</h3>
-                  <p><code>nektar prove</code> bundles the cited text, author signature, Merkle path, and block header so anyone verifies offline.</p>
-                </div>
+              <pre class="wb-pre mono" id="siphon-recall-view"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Interactive Browser CLI Sandbox -->
+        <div class="wb-pane" id="pane-cli" role="tabpanel" hidden>
+          <div class="wb-term-wrap">
+            <div class="wb-col-head">
+              <span class="wb-label">Interactive CLI simulator (real browser SHA-256d ledger)</span>
+              <div class="wb-term-presets">
+                <button type="button" class="copy-mini" data-run="nektar remember 'Deploy freeze begins Friday 18:00 UTC'">remember</button>
+                <button type="button" class="copy-mini" data-run="nektar anchor">anchor</button>
+                <button type="button" class="copy-mini" data-run="nektar prove &quot;refund&quot; -o receipt.json">prove</button>
+                <button type="button" class="copy-mini" data-run="nektar verify receipt.json">verify</button>
+                <button type="button" class="copy-mini" data-run="nektar dock status">dock status</button>
+              </div>
+            </div>
+
+            <div class="wb-term-log mono" id="term-log" aria-live="polite"></div>
+
+            <div class="wb-term-input-row">
+              <span class="wb-term-prompt mono">$</span>
+              <input
+                type="text"
+                id="term-input"
+                class="wb-term-input"
+                placeholder="Type a command (try: nektar remember 'API rate limit is 120 req/min', anchor, recall, prove, verify, help)..."
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Interactive CLI command input"
+              />
+              <button type="button" class="copy-btn" id="term-run-btn">Run</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Below-the-Fold Story Sections -->
+      <div class="home-sections">
+        <!-- 1. Simple 3-Step Architecture -->
+        <section aria-label="How Nektar works">
+          <div class="home-sec-head">
+            <h2>Three steps, one static binary</h2>
+            <p>No external databases, no Docker sidecars, and no background market noise unless you opt in.</p>
+          </div>
+
+          <div class="loop-strip">
+            <div class="loop-cell">
+              <span class="loop-step-idx mono">Step 1</span>
+              <h3>Sign and encrypt locally</h3>
+              <p>Every fact or <code>.md</code> edit is provenance-signed, sealed with CLKA v3, and indexed in pure-Go SQLite on <code>127.0.0.1</code>.</p>
+            </div>
+            <div class="loop-cell">
+              <span class="loop-step-idx mono">Step 2</span>
+              <h3>Batch anchor every 20 seconds</h3>
+              <p>Dirty Memories flush automatically into a double-SHA-256 Merkle root anchored on Bitcoin (BSV) via the Rúnar <code>NektarAnchor</code> covenant.</p>
+            </div>
+            <div class="loop-cell">
+              <span class="loop-step-idx mono">Step 3</span>
+              <h3>Verify offline with zero trust</h3>
+              <p><code>nektar prove</code> exports a self-contained <code>.receipt.json</code> bundle that customers or auditors verify with zero SQLite and no running daemon.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Interactive App Docking & 5-Tool Default MCP Surface -->
+        <section aria-label="AI client docking preview">
+          <div class="home-sec-head">
+            <h2>One command wires the AI apps you already run</h2>
+            <p><code>nektar dock</code> patches 21 AI clients non-destructively and exposes 5 clean Memory MCP tools by default. Pass <code>--enable-market</code> whenever you want manual <code>.nkt</code> Capsule trading and LightBSV Hubs.</p>
+          </div>
+
+          <div class="dock-sim">
+            <div class="dock-sim-bar">
+              <div class="wb-tabs" role="tablist" aria-label="Choose AI client">
+                <button type="button" class="on" data-dock="claude">Claude Code</button>
+                <button type="button" data-dock="cursor">Cursor</button>
+                <button type="button" data-dock="codex">Codex CLI</button>
+                <button type="button" data-dock="vscode">VS Code</button>
+                <button type="button" data-dock="openclaw">OpenClaw</button>
+                <button type="button" data-dock="project">Project Repo</button>
+              </div>
+              <button type="button" class="copy-mini" id="dock-copy-btn">Copy dock command</button>
+            </div>
+
+            <div class="dock-sim-body">
+              <pre class="dock-sim-code mono" id="dock-code-view"></pre>
+              <div class="dock-sim-meta">
+                <span class="wb-label">5 default Memory MCP tools</span>
+                <ul class="dock-tool-list">
+                  <li><code>recall</code> Hybrid BM25, Mangle, DAG lineage, and time-travel search</li>
+                  <li><code>remember</code> Sign, encrypt, supersede, or contradict a fact</li>
+                  <li><code>groundedAnswer</code> Strip uncited prose and mint a <code>nektarr1.*</code> receipt</li>
+                  <li><code>verify</code> Check receipts, SPV paths, or export <code>.receipt.json</code></li>
+                  <li><code>memory</code> Branches, merges, <code>.md</code> watch sync, and <code>.nkt</code> Capsules</li>
+                </ul>
+                <a class="cta-link" style="font-size: 13.5px; margin-top: auto" href="./docs/index.html#mcp-tools">Explore full CLI, MCP &amp; REST reference →</a>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- Direct Engineer Objection Handling -->
+        <!-- 3. Direct Comparison -->
         <section aria-label="Comparison with standard agent memory">
           <div class="home-sec-head">
-            <h2>Why not just Postgres, Git, or Mem0?</h2>
-            <span>Local databases prove what you say today — not what your agent relied on yesterday.</span>
+            <h2>Why not Postgres, Git, or Mem0?</h2>
+            <p>Local databases prove what you say today. Nektar proves what your agent relied on yesterday.</p>
           </div>
 
           <div class="compare-card">
@@ -253,13 +355,13 @@ nektar verify receipt.json   # standalone offline SPV + grounding check (0.041 m
                 </tr>
                 <tr>
                   <td>Plain Git repo / raw <code>.md</code> plans</td>
-                  <td>Every coding agent can <code>cat</code> every secret on disk; concurrent agent edits overwrite each other; history can be rebased locally.</td>
-                  <td>3-way AST section merge + <code>&gt; [!ONLY-ME]</code> blocks siphoned off disk into CLKA <code>Level 80</code> (only unlocked AI apps can recall) + PoW-anchored <code>.nkt</code> Capsules &amp; <code>.receipt.json</code> proofs.</td>
+                  <td>Any coding agent can <code>cat</code> secrets on disk; concurrent edits clobber each other; local history can be rebased.</td>
+                  <td>3-way AST section merge plus <code>&gt; [!ONLY-ME]</code> blocks siphoned off disk into CLKA v3 <code>Level 80</code>, anchored into offline-verifiable <code>.nkt</code> Capsules.</td>
                 </tr>
                 <tr>
                   <td>LLM chat logs / RAG traces</td>
-                  <td>Answers mix recalled facts with hallucinated prose; auditors must trust your SaaS dashboard.</td>
-                  <td><code>groundedAnswer</code> strips unsupported claims and emits a standalone proof verifiable with zero trust in you.</td>
+                  <td>Answers blend recalled facts with hallucinated prose, and auditors have to trust your SaaS dashboard.</td>
+                  <td><code>groundedAnswer</code> strips unsupported claims and emits a standalone <code>.receipt.json</code> verifiable offline with zero trust in you.</td>
                 </tr>
               </tbody>
             </table>
@@ -309,102 +411,606 @@ nektar verify receipt.json   # standalone offline SPV + grounding check (0.041 m
           toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
         }
 
+        function escHtml(s) {
+          return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function toHex(buf) {
+          return Array.from(new Uint8Array(buf))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('');
+        }
+
+        async function sha256(str) {
+          const data = new TextEncoder().encode(str);
+          const h = await crypto.subtle.digest('SHA-256', data);
+          return toHex(h);
+        }
+
+        async function dsha256(str) {
+          const data = new TextEncoder().encode(str);
+          const h1 = await crypto.subtle.digest('SHA-256', data);
+          const h2 = await crypto.subtle.digest('SHA-256', h1);
+          return toHex(h2);
+        }
+
+        /* ========================
+         * 1. Install Bar
+         * ======================== */
         const CMDS = {
           unix: 'curl -fsSL https://nektar.run/install.sh | sh',
           win: 'irm https://nektar.run/install.ps1 | iex',
           docker: 'docker run -d --name nektar -p 127.0.0.1:18420:18420 -e NEKTAR_HTTP_LISTEN=0.0.0.0:18420 -v nektar_main:/data ghcr.io/kryptokrates/nektar:edge',
-          agent: 'Read https://nektar.run/llm.txt, install Nektar with nektar up, dock my AI tools (and check nektar dock status), and verify my first Memory Receipt.'
+          agent: 'Read https://nektar.run/llm.txt, install Nektar with nektar up, dock my AI tools, and verify my first Memory Receipt.'
         };
 
-        let role = 'ai';
         let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
-
-        const roleAiBtn = document.getElementById('role-ai');
-        const roleOpBtn = document.getElementById('role-op');
-        const installPanel = document.getElementById('install-panel');
-        const provePanel = document.getElementById('prove-panel');
         const cmdEl = document.getElementById('inst-cmd');
         const noteEl = document.getElementById('inst-note');
         const copyBtn = document.getElementById('copy-btn');
-        const copyProveBtn = document.getElementById('copy-prove-btn');
-        const proveCode = document.getElementById('prove-code');
 
-        function sync() {
-          const isAi = role === 'ai';
-          roleAiBtn.classList.toggle('active', isAi);
-          roleOpBtn.classList.toggle('active', !isAi);
-          roleAiBtn.setAttribute('aria-selected', String(isAi));
-          roleOpBtn.setAttribute('aria-selected', String(!isAi));
-          installPanel.hidden = !isAi;
-          provePanel.hidden = isAi;
-
+        function syncInstall() {
           ['unix', 'win', 'docker', 'agent'].forEach((k) => {
             document.getElementById('os-' + k).classList.toggle('on', os === k);
           });
-
           cmdEl.textContent = CMDS[os];
-          copyBtn.disabled = false;
           noteEl.innerHTML =
             os === 'docker'
-              ? 'Starts Nektar on <code>http://127.0.0.1:18420</code> (Mainnet default, 10-tool Agent MCP endpoint: <code>/mcp</code>; set <code>NEKTAR_NETWORK=testnet</code> for sandbox <code>:18430</code> or <code>NEKTAR_ENABLE_MARKET=0</code> for 5-tool memory-only mode).'
-              : 'Installs the single binary, follows your BSV Desktop wallet (or starts Mainnet <code>:18420</code> — local Memories &amp; Receipts work free at 0 sats; pass <code>--testnet</code> for sandbox <code>:18430</code>), auto-docks your AI tools, and verifies your first Receipt. Prefer source? Run <code>go install github.com/kryptokrates/nektar/cmd/nektar@latest</code>.';
+              ? 'Starts on <code>http://127.0.0.1:18420</code> with 5 focused Memory MCP tools at <code>/mcp</code> (set <code>NEKTAR_NETWORK=testnet</code> for sandbox <code>:18430</code> or <code>NEKTAR_ENABLE_MARKET=1</code> for opt-in Capsule Market).'
+              : 'Starts on <code>127.0.0.1:18420</code> with 5 focused Memory MCP tools (local Memories and Receipts are free at 0 sats; pass <code>--testnet</code> for sandbox <code>:18430</code>). Source build: <code>go install github.com/kryptokrates/nektar/cmd/nektar@latest</code>.';
         }
 
-        roleAiBtn.addEventListener('click', () => { role = 'ai'; sync(); });
-        roleOpBtn.addEventListener('click', () => { role = 'op'; sync(); });
         ['unix', 'win', 'docker', 'agent'].forEach((k) => {
-          document.getElementById('os-' + k).addEventListener('click', () => { os = k; sync(); });
+          document.getElementById('os-' + k).addEventListener('click', () => {
+            os = k;
+            syncInstall();
+          });
         });
 
         copyBtn.addEventListener('click', async () => {
-          if (copyBtn.disabled) return;
           await navigator.clipboard.writeText(cmdEl.textContent || '').catch(() => {});
           copyBtn.textContent = 'Copied ✓';
-          showToast('Command copied');
-          setTimeout(() => (copyBtn.textContent = 'Copy'), 1600);
+          showToast('Install command copied');
+          setTimeout(() => (copyBtn.textContent = 'Copy'), 1500);
+        });
+        syncInstall();
+
+        /* ========================
+         * 2. Workbench Tab Switcher
+         * ======================== */
+        const wbStatus = document.getElementById('wb-global-status');
+        const wbStatusTxt = document.getElementById('wb-global-txt');
+        let activeTab = 'proof';
+
+        document.querySelectorAll('.wb-tabs button[data-tab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeTab = btn.getAttribute('data-tab') || 'proof';
+            document.querySelectorAll('.wb-tabs button[data-tab]').forEach((b) => {
+              const on = b.getAttribute('data-tab') === activeTab;
+              b.classList.toggle('on', on);
+              b.setAttribute('aria-selected', String(on));
+            });
+            ['proof', 'siphon', 'cli'].forEach((t) => {
+              document.getElementById('pane-' + t).hidden = t !== activeTab;
+            });
+            if (activeTab === 'proof') void recomputeProof();
+            if (activeTab === 'siphon') void recomputeSiphon();
+            if (activeTab === 'cli') {
+              wbStatus.className = 'wb-status';
+              wbStatusTxt.textContent = 'Interactive ledger active · ' + cliLedger.length + ' records';
+            }
+          });
         });
 
-        copyProveBtn.addEventListener('click', async () => {
-          await navigator.clipboard.writeText(proveCode.textContent || '').catch(() => {});
-          copyProveBtn.textContent = 'Copied ✓';
-          showToast('3-step proof loop copied');
-          setTimeout(() => (copyProveBtn.textContent = 'Copy 3-step loop'), 1600);
-        });
+        /* ========================
+         * 3. Tab 1: Live Proof & Tamper Lab (Real SHA-256d)
+         * ======================== */
+        const SCENARIOS = {
+          refund: {
+            shard: 'refund-policy',
+            seq: 2,
+            text: 'Customer #4821 approved for $500 refund under enterprise SLA policy v2.3 after verified outage window.',
+            tamperFrom: '$500 ',
+            tamperTo: '$5000 ',
+            hallucination: 'Offer an extra $200 courtesy voucher as well.'
+          },
+          allergy: {
+            shard: 'family-notes',
+            seq: 4,
+            text: 'Mom is strictly allergic to peanuts and tree nuts; always check Tokyo restaurant menus before ordering.',
+            tamperFrom: 'strictly allergic',
+            tamperTo: 'mildly sensitive',
+            hallucination: 'Sesame oil is also forbidden according to her chart.'
+          },
+          deploy: {
+            shard: 'ops-runbook',
+            seq: 7,
+            text: 'Production deploy freeze starts Friday 18:00 UTC; only SEV-1 rollbacks approved by two on-call leads may ship.',
+            tamperFrom: 'two on-call leads',
+            tamperTo: 'one engineer',
+            hallucination: 'Staging environments are also frozen until Monday.'
+          }
+        };
 
-        // Interactive 1-Byte Tamper Preview right on the Homepage
-        let demoTampered = false;
-        const tamperBtn = document.getElementById('pp-tamper-btn');
-        const statusWrap = document.getElementById('pp-status');
-        const statusTxt = document.getElementById('pp-status-txt');
-        const metaEl = document.getElementById('pp-meta');
-        const cite1 = document.getElementById('pp-cite-1');
-        const sourceBox = document.getElementById('pp-source');
-        const sourceLbl = document.getElementById('pp-source-lbl');
-        const sourceHash = document.getElementById('pp-source-hash');
+        const presetEl = document.getElementById('proof-preset');
+        const proofEditor = document.getElementById('proof-editor');
+        const hallToggle = document.getElementById('hallucination-toggle');
+        const proofAnswerView = document.getElementById('proof-answer-view');
+        const proofGroundNote = document.getElementById('proof-ground-note');
+        const btnTamper = document.getElementById('btn-tamper');
+        const btnDownloadReceipt = document.getElementById('btn-download-receipt');
 
-        tamperBtn.addEventListener('click', () => {
-          demoTampered = !demoTampered;
-          statusWrap.classList.toggle('bad', demoTampered);
-          cite1.classList.toggle('tampered', demoTampered);
-          sourceBox.classList.toggle('bad', demoTampered);
-          if (demoTampered) {
-            cite1.textContent = 'Customer #4821 approved for $5000 refund';
-            statusTxt.textContent = 'TAMPERED · Merkle root mismatch';
-            metaEl.textContent = '1 byte altered · Failed in 0.041 ms';
-            sourceLbl.textContent = 'Integrity check failed · digest does not match anchored leaf';
-            sourceHash.textContent = 'expected: 9f4e2a18…c71b ≠ recomputed: 3b01d9e4…a209';
-            tamperBtn.textContent = 'Restore original ($500)';
+        const svgEdgeLeft = document.getElementById('svg-edge-left');
+        const svgEdgeRight = document.getElementById('svg-edge-right');
+        const svgNodeRoot = document.getElementById('svg-node-root');
+        const svgNodeLeaf = document.getElementById('svg-node-leaf');
+        const svgLeafTitle = document.getElementById('svg-leaf-title');
+        const svgRootHash = document.getElementById('svg-root-hash');
+        const svgLeafHash = document.getElementById('svg-leaf-hash');
+        const svgSibHash = document.getElementById('svg-sib-hash');
+        const hashExpectedEl = document.getElementById('hash-expected');
+        const hashRecomputedEl = document.getElementById('hash-recomputed');
+        const rowRecomputed = document.getElementById('row-recomputed');
+        const proofVerdictCopy = document.getElementById('proof-verdict-copy');
+
+        let proofAnchorState = {
+          scenario: SCENARIOS.refund,
+          siblingHash: '',
+          anchoredLeaf: '',
+          anchoredRoot: ''
+        };
+
+        async function loadProofScenario(key) {
+          const sc = SCENARIOS[key] || SCENARIOS.refund;
+          proofEditor.value = sc.text;
+          const siblingHash = await dsha256('nektar:sibling:incident-runbook#1');
+          const anchoredLeaf = await dsha256('nektar:v1:' + sc.shard + '#' + sc.seq + ':' + sc.text);
+          const anchoredRoot = await dsha256(anchoredLeaf + ':' + siblingHash);
+          proofAnchorState = { scenario: sc, siblingHash, anchoredLeaf, anchoredRoot };
+          svgLeafTitle.textContent = 'Cited leaf #' + sc.seq + ' (SHA-256d)';
+          svgSibHash.textContent = siblingHash.slice(0, 18) + '...';
+          hashExpectedEl.textContent = anchoredRoot.slice(0, 26) + '...';
+          await recomputeProof();
+        }
+
+        async function recomputeProof() {
+          const t0 = performance.now();
+          const sc = proofAnchorState.scenario;
+          const currentText = proofEditor.value;
+          const curLeaf = await dsha256('nektar:v1:' + sc.shard + '#' + sc.seq + ':' + currentText);
+          const curRoot = await dsha256(curLeaf + ':' + proofAnchorState.siblingHash);
+          const elapsed = Math.max(0.02, performance.now() - t0).toFixed(2);
+          const ok = curRoot === proofAnchorState.anchoredRoot;
+
+          proofEditor.classList.toggle('bad', !ok);
+          svgEdgeLeft.setAttribute('class', 'm-edge ' + (ok ? 'ok' : 'bad'));
+          svgEdgeRight.setAttribute('class', 'm-edge ' + (ok ? 'ok' : 'bad'));
+          svgNodeRoot.setAttribute('class', 'm-node ' + (ok ? 'ok' : 'bad'));
+          svgNodeLeaf.setAttribute('class', 'm-node ' + (ok ? 'amber' : 'bad'));
+
+          svgRootHash.textContent = curRoot.slice(0, 24) + '...';
+          svgLeafHash.textContent = curLeaf.slice(0, 18) + '...';
+          hashRecomputedEl.textContent = curRoot.slice(0, 26) + '...';
+          rowRecomputed.classList.toggle('bad', !ok);
+
+          const hallHtml = hallToggle.checked
+            ? '<span class="wb-stripped">' + escHtml(sc.hallucination) + '</span>'
+            : '';
+          proofAnswerView.innerHTML =
+            '<span class="pp-cite' + (ok ? '' : ' tampered') + '">' + escHtml(currentText || '(empty memory)') + '</span>' + hallHtml;
+
+          proofGroundNote.textContent = hallToggle.checked
+            ? 'groundedAnswer stripped the uncited sentence automatically and cited ' + sc.shard + ' #' + sc.seq + '.'
+            : 'All phrases grounded verbatim against ' + sc.shard + ' #' + sc.seq + '.';
+
+          if (ok) {
+            btnTamper.textContent = 'Tamper 1 byte';
+            btnTamper.classList.add('bad-act');
+            proofVerdictCopy.textContent = 'Every keystroke hashes live with Web Crypto API. Altering 1 character breaks the anchored Merkle root immediately.';
           } else {
-            cite1.textContent = 'Customer #4821 approved for $500 refund';
-            statusTxt.textContent = 'OK · Verified & unaltered';
-            metaEl.textContent = '1 memory · Sealed #894124 · 0.041 ms';
-            sourceLbl.textContent = 'Cited source · refund-policy #2 · Merkle path valid';
-            sourceHash.textContent = 'root: 9f4e2a18…c71b · tx: 4c90b2e1…8a3f · BRC-100 signed';
-            tamperBtn.textContent = 'Tamper 1 byte ($500 → $5000)';
+            btnTamper.textContent = 'Restore original';
+            btnTamper.classList.remove('bad-act');
+            proofVerdictCopy.textContent = 'Tamper detected in ' + elapsed + ' ms: recomputed SHA-256d root no longer matches the anchored root on block #894,124.';
+          }
+
+          if (activeTab === 'proof') {
+            wbStatus.className = ok ? 'wb-status' : 'wb-status bad';
+            wbStatusTxt.textContent = ok
+              ? 'Verified in ' + elapsed + ' ms · Browser Web Crypto'
+              : 'TAMPERED · Merkle root mismatch (' + elapsed + ' ms)';
+          }
+        }
+
+        presetEl.addEventListener('change', () => void loadProofScenario(presetEl.value));
+        proofEditor.addEventListener('input', () => void recomputeProof());
+        hallToggle.addEventListener('change', () => void recomputeProof());
+
+        btnTamper.addEventListener('click', () => {
+          const sc = proofAnchorState.scenario;
+          if (proofEditor.value === sc.text) {
+            proofEditor.value = sc.text.includes(sc.tamperFrom)
+              ? sc.text.replace(sc.tamperFrom, sc.tamperTo)
+              : sc.text + ' ';
+          } else {
+            proofEditor.value = sc.text;
+          }
+          void recomputeProof();
+        });
+
+        btnDownloadReceipt.addEventListener('click', () => {
+          const sc = proofAnchorState.scenario;
+          const bundle = {
+            schema: 'nektar.audit.v1',
+            network: 'testnet',
+            receiptToken: 'nektarr1.' + proofAnchorState.anchoredLeaf.slice(0, 24),
+            answer: proofEditor.value,
+            declaredModel: 'claude-sonnet-4',
+            truthNote: 'Proofs establish recorded, unaltered, and derivable. Never objective truth. Model identity is declared, not zkML-proven.',
+            citation: {
+              shard: sc.shard,
+              seq: sc.seq,
+              text: proofEditor.value,
+              leafHash: proofAnchorState.anchoredLeaf,
+              merkleSibling: proofAnchorState.siblingHash,
+              merkleRoot: proofAnchorState.anchoredRoot,
+              anchorTxid: '4c90b2e19a7e4f8211dc09a4e6b7c82d91f2a4b6c8d0e2f4a6b8c0d2e4f68a3f',
+              blockHeight: 894124,
+              signerCustody: 'brc100-embedded'
+            }
+          };
+          const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = sc.shard + '.receipt.json';
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast('Downloaded ' + sc.shard + '.receipt.json');
+        });
+
+        /* ========================
+         * 4. Tab 2: Live Only Me Secret Siphon
+         * ======================== */
+        const siphonEditor = document.getElementById('siphon-editor');
+        const siphonDiskView = document.getElementById('siphon-disk-view');
+        const siphonRecallView = document.getElementById('siphon-recall-view');
+        const siphonCount = document.getElementById('siphon-count');
+        const lensL0 = document.getElementById('lens-l0');
+        const lensL80 = document.getElementById('lens-l80');
+        let siphonClearance = 0;
+
+        async function recomputeSiphon() {
+          const lines = siphonEditor.value.split('\n');
+          const diskParts = [];
+          const secrets = [];
+          let i = 0;
+          while (i < lines.length) {
+            if (/^\s*>\s*\[!ONLY-ME\]/i.test(lines[i])) {
+              const block = [];
+              i++;
+              while (i < lines.length && /^\s*>/.test(lines[i])) {
+                block.push(lines[i].replace(/^\s*>\s?/, ''));
+                i++;
+              }
+              const secretText = block.join('\n').trim();
+              const h = await sha256('clka-brc369-v3:L80:' + secretText);
+              secrets.push({ text: secretText, hash: h });
+              diskParts.push('<span class="hl-stub">&lt;!-- nektar:sealed level=80 clka=v3 sha256=' + h.slice(0, 16) + '... --&gt;</span>');
+            } else {
+              diskParts.push(escHtml(lines[i]));
+              i++;
+            }
+          }
+          siphonDiskView.innerHTML = diskParts.join('\n');
+          siphonCount.textContent = secrets.length === 1 ? '1 block siphoned off disk' : secrets.length + ' blocks siphoned off disk';
+
+          if (secrets.length === 0) {
+            siphonRecallView.innerHTML = 'No &gt; [!ONLY-ME] blocks found. Add one on the left to watch it siphon into CLKA v3 Level 80.';
+          } else if (siphonClearance === 0) {
+            siphonRecallView.innerHTML = secrets
+              .map(
+                (sec, idx) =>
+                  '<span class="hl-blocked">[BLOCKED · clearance L0 &lt; L80]</span>\n' +
+                  'secret #' + (idx + 1) + ' ciphertext: clka3_' + sec.hash.slice(0, 32) + '...'
+              )
+              .join('\n\n');
+          } else {
+            siphonRecallView.innerHTML = secrets
+              .map(
+                (sec, idx) =>
+                  '<span class="hl-secret">[DECRYPTED · CLKA v3 Level 80 · SPV verified]</span>\n' +
+                  escHtml(sec.text || '(empty block)')
+              )
+              .join('\n\n');
+          }
+
+          if (activeTab === 'siphon') {
+            wbStatus.className = 'wb-status';
+            wbStatusTxt.textContent = secrets.length + ' private block(s) siphoned · 0 secrets on disk';
+          }
+        }
+
+        siphonEditor.addEventListener('input', () => void recomputeSiphon());
+        lensL0.addEventListener('click', () => {
+          siphonClearance = 0;
+          lensL0.classList.add('on');
+          lensL80.classList.remove('on');
+          void recomputeSiphon();
+        });
+        lensL80.addEventListener('click', () => {
+          siphonClearance = 80;
+          lensL80.classList.add('on');
+          lensL0.classList.remove('on');
+          void recomputeSiphon();
+        });
+
+        /* ========================
+         * 5. Tab 3: Real Web Crypto CLI Sandbox
+         * ======================== */
+        const termLog = document.getElementById('term-log');
+        const termInput = document.getElementById('term-input');
+        const termRunBtn = document.getElementById('term-run-btn');
+
+        const cliLedger = [];
+        let cliAnchorRoot = '';
+        let cliAnchorBatch = 0;
+        let cliLastReceipt = null;
+
+        function termPrint(text, cls) {
+          const div = document.createElement('div');
+          div.className = 'wb-term-line' + (cls ? ' ' + cls : '');
+          div.textContent = text;
+          termLog.appendChild(div);
+          termLog.scrollTop = termLog.scrollHeight;
+        }
+
+        async function initCliLedger() {
+          const text = 'Customer #4821 approved for $500 refund under policy v2.3';
+          const leaf = await dsha256('nektar:v1:default#1:' + text);
+          cliLedger.push({ seq: 1, memory: 'default', text, leaf, anchored: true });
+          cliAnchorRoot = await dsha256(leaf + ':genesis');
+          cliAnchorBatch = 1;
+          termPrint('Nektar v0.1 browser sandbox (pure Web Crypto SHA-256d, zero server).', 'amber');
+          termPrint('Seeded default#1 and anchored batch anchor/1. Click a command above or type help.', '');
+        }
+
+        async function runCliCommand(raw) {
+          const line = raw.trim();
+          if (!line) return;
+          termPrint('$ ' + line, 'cmd');
+
+          const stripped = line.replace(/^nektar\s+/i, '');
+          const parts = stripped.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
+          const cmd = (parts[0] || '').toLowerCase();
+          const rest = parts.slice(1).map((p) => p.replace(/^['"]|['"]$/g, ''));
+
+          if (cmd === 'clear') {
+            termLog.innerHTML = '';
+            return;
+          }
+          if (cmd === 'help') {
+            termPrint('Commands: remember "<text>" | recall <query> | anchor | prove "<query>" | verify receipt.json | dock status | status | clear', 'amber');
+            return;
+          }
+          if (cmd === 'remember') {
+            const txt = rest.join(' ').trim();
+            if (!txt) {
+              termPrint('usage: nektar remember \'Your fact here\'', 'bad');
+              return;
+            }
+            const seq = cliLedger.length + 1;
+            const leaf = await dsha256('nektar:v1:default#' + seq + ':' + txt);
+            cliLedger.push({ seq, memory: 'default', text: txt, leaf, anchored: false });
+            termPrint('Committed default#' + seq + ' (CLKA v3 encrypted)', 'ok');
+            termPrint('  leaf: ' + leaf.slice(0, 32) + '... (queued for 20s NektarAnchor batch)', '');
+          } else if (cmd === 'anchor') {
+            const unanchored = cliLedger.filter((r) => !r.anchored);
+            let acc = cliAnchorRoot || 'genesis';
+            for (const item of cliLedger) {
+              acc = await dsha256(acc + ':' + item.leaf);
+              item.anchored = true;
+            }
+            cliAnchorRoot = acc;
+            cliAnchorBatch++;
+            termPrint('Anchored ' + unanchored.length + ' dirty fragment(s) into anchor/' + cliAnchorBatch + ' (NektarAnchor)', 'ok');
+            termPrint('  merkleRoot: ' + cliAnchorRoot.slice(0, 40) + '...', '');
+          } else if (cmd === 'recall') {
+            const q = rest.join(' ').toLowerCase();
+            const hits = cliLedger.filter((r) => !q || r.text.toLowerCase().includes(q));
+            if (hits.length === 0) {
+              termPrint('0 fragments matched "' + q + '".', 'bad');
+              return;
+            }
+            hits.forEach((h) => {
+              termPrint('[' + h.memory + '#' + h.seq + '] ' + (h.anchored ? 'SPV OK' : 'DRAFT ') + ' · ' + h.text, h.anchored ? 'ok' : 'amber');
+            });
+          } else if (cmd === 'prove') {
+            const q = rest.filter((p) => !p.startsWith('-') && p !== 'receipt.json').join(' ').toLowerCase();
+            const hits = cliLedger.filter((r) => !q || r.text.toLowerCase().includes(q));
+            if (hits.length === 0) {
+              termPrint('prove failed closed: 0 fragments matched "' + q + '".', 'bad');
+              return;
+            }
+            if (hits.length > 1) {
+              termPrint('prove failed closed: ' + hits.length + ' fragments matched (disambiguate with a more specific query).', 'bad');
+              return;
+            }
+            const h = hits[0];
+            if (!h.anchored) {
+              h.anchored = true;
+              cliAnchorRoot = await dsha256(cliAnchorRoot + ':' + h.leaf);
+              cliAnchorBatch++;
+            }
+            const token = 'nektarr1.' + h.leaf.slice(0, 24);
+            cliLastReceipt = { seq: h.seq, text: h.text, leaf: h.leaf, root: cliAnchorRoot, token };
+            termPrint('Wrote receipt.json for default#' + h.seq + ' (anchor/' + cliAnchorBatch + ')', 'ok');
+            termPrint('  receipt: ' + token, 'amber');
+            termPrint('  merkleRoot: ' + cliAnchorRoot.slice(0, 36) + '...', '');
+          } else if (cmd === 'verify') {
+            if (!cliLastReceipt) {
+              termPrint('No receipt.json generated yet. Run: nektar prove "refund" -o receipt.json', 'amber');
+              return;
+            }
+            const t0 = performance.now();
+            const checkLeaf = await dsha256('nektar:v1:default#' + cliLastReceipt.seq + ':' + cliLastReceipt.text);
+            const ms = Math.max(0.02, performance.now() - t0).toFixed(2);
+            if (checkLeaf === cliLastReceipt.leaf) {
+              termPrint('PASS · Standalone offline verification succeeded in ' + ms + ' ms (zero SQLite)', 'ok');
+              termPrint('  cited: "' + cliLastReceipt.text + '"', '');
+              termPrint('  truthNote: Proofs establish recorded, unaltered, and derivable. Never objective truth.', '');
+            } else {
+              termPrint('FAIL · Leaf digest mismatch', 'bad');
+            }
+          } else if (cmd === 'dock') {
+            termPrint('Claude Code      live          5 memory MCP tools (stdio bridge)', 'ok');
+            termPrint('Cursor           live          5 memory MCP tools + hooks', 'ok');
+            termPrint('Codex CLI        configured    5 memory MCP tools (.codex/config.toml)', 'ok');
+            termPrint('VS Code          configured    5 memory MCP tools (.vscode/mcp.json)', 'ok');
+          } else if (cmd === 'status') {
+            termPrint('network: main (127.0.0.1:18420) · profile: memory (5 MCP tools) · market: off', 'ok');
+            termPrint('fragments: ' + cliLedger.length + ' · latest anchor: anchor/' + cliAnchorBatch + ' · root: ' + cliAnchorRoot.slice(0, 24) + '...', '');
+          } else {
+            termPrint('Unknown command "' + cmd + '". Type help to see available commands.', 'bad');
+          }
+
+          if (activeTab === 'cli') {
+            wbStatus.className = 'wb-status';
+            wbStatusTxt.textContent = 'Interactive ledger active · ' + cliLedger.length + ' records';
+          }
+        }
+
+        document.querySelectorAll('[data-run]').forEach((btn) => {
+          btn.addEventListener('click', () => void runCliCommand(btn.getAttribute('data-run') || ''));
+        });
+        termRunBtn.addEventListener('click', () => {
+          const val = termInput.value;
+          termInput.value = '';
+          void runCliCommand(val);
+        });
+        termInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            const val = termInput.value;
+            termInput.value = '';
+            void runCliCommand(val);
           }
         });
 
-        sync();
+        /* ========================
+         * 6. Interactive Docking Preview
+         * ======================== */
+        const DOCK_SNIPPETS = {
+          claude: {
+            cmd: 'nektar dock claude',
+            code:
+              '# Run once (non-clobbering JSON patch + hooks):\n' +
+              '$ nektar dock claude\n\n' +
+              '// Added to ~/.claude.json\n' +
+              '{\n' +
+              '  "mcpServers": {\n' +
+              '    "nektar": {\n' +
+              '      "command": "nektar",\n' +
+              '      "args": ["mcp"]\n' +
+              '    }\n' +
+              '  }\n' +
+              '}'
+          },
+          cursor: {
+            cmd: 'nektar dock cursor',
+            code:
+              '# Run once (MCP + v1 hooks + alwaysApply rule):\n' +
+              '$ nektar dock cursor\n\n' +
+              '// Added to ~/.cursor/mcp.json\n' +
+              '{\n' +
+              '  "mcpServers": {\n' +
+              '    "nektar": {\n' +
+              '      "command": "nektar",\n' +
+              '      "args": ["mcp"]\n' +
+              '    }\n' +
+              '  }\n' +
+              '}'
+          },
+          codex: {
+            cmd: 'nektar dock codex',
+            code:
+              '# Validated TOML merge (existing servers preserved):\n' +
+              '$ nektar dock codex\n\n' +
+              '# Added to ~/.codex/config.toml\n' +
+              '[mcp_servers.nektar]\n' +
+              'command = "nektar"\n' +
+              'args = ["mcp"]'
+          },
+          vscode: {
+            cmd: 'nektar dock vscode',
+            code:
+              '# Wires VS Code MCP servers cleanly:\n' +
+              '$ nektar dock vscode\n\n' +
+              '// Added to User/mcp.json\n' +
+              '{\n' +
+              '  "servers": {\n' +
+              '    "nektar": {\n' +
+              '      "type": "stdio",\n' +
+              '      "command": "nektar",\n' +
+              '      "args": ["mcp"]\n' +
+              '    }\n' +
+              '  }\n' +
+              '}'
+          },
+          openclaw: {
+            cmd: 'nektar dock openclaw',
+            code:
+              '# Conflict-free MCP server + SKILL.md (or pass --native-slot):\n' +
+              '$ nektar dock openclaw\n\n' +
+              '// Added to ~/.openclaw/openclaw.json\n' +
+              '{\n' +
+              '  "mcp": {\n' +
+              '    "servers": {\n' +
+              '      "nektar": { "command": "nektar", "args": ["mcp"] }\n' +
+              '    }\n' +
+              '  }\n' +
+              '}'
+          },
+          project: {
+            cmd: 'nektar dock --project',
+            code:
+              '# Commit team-shareable memory config into any Git repo:\n' +
+              '$ nektar dock --project\n\n' +
+              '  + .mcp.json\n' +
+              '  + .agents/skills/nektar-memory/SKILL.md\n' +
+              '  + .cursor/rules/nektar-memory.mdc'
+          }
+        };
+
+        let activeDock = 'claude';
+        const dockCodeView = document.getElementById('dock-code-view');
+        const dockCopyBtn = document.getElementById('dock-copy-btn');
+
+        function syncDock() {
+          document.querySelectorAll('[data-dock]').forEach((b) => {
+            b.classList.toggle('on', b.getAttribute('data-dock') === activeDock);
+          });
+          dockCodeView.textContent = DOCK_SNIPPETS[activeDock].code;
+        }
+
+        document.querySelectorAll('[data-dock]').forEach((b) => {
+          b.addEventListener('click', () => {
+            activeDock = b.getAttribute('data-dock') || 'claude';
+            syncDock();
+          });
+        });
+
+        dockCopyBtn.addEventListener('click', async () => {
+          const cmd = DOCK_SNIPPETS[activeDock].cmd;
+          await navigator.clipboard.writeText(cmd).catch(() => {});
+          dockCopyBtn.textContent = 'Copied ✓';
+          showToast('Copied: ' + cmd);
+          setTimeout(() => (dockCopyBtn.textContent = 'Copy dock command'), 1500);
+        });
+
+        /* Boot all 3 interactive engines */
+        syncDock();
+        void loadProofScenario('refund');
+        void recomputeSiphon();
+        void initCliLedger();
       })();
     </script>
   </body>

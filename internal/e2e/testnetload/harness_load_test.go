@@ -835,7 +835,16 @@ type LocalLoadHub struct {
 
 func (h *LoadHarness) SpawnLocalTestnetHub(t *testing.T, gaspPeers []string, denyList *policy.DenyList) *LocalLoadHub {
 	t.Helper()
-	dir := t.TempDir()
+	return h.spawnLocalTestnetHubWithDir(t, t.TempDir(), "", gaspPeers, denyList)
+}
+
+func (h *LoadHarness) SpawnPersistentLocalTestnetHub(t *testing.T, dir, blogsStream string, gaspPeers []string, denyList *policy.DenyList) *LocalLoadHub {
+	t.Helper()
+	return h.spawnLocalTestnetHubWithDir(t, dir, blogsStream, gaspPeers, denyList)
+}
+
+func (h *LoadHarness) spawnLocalTestnetHubWithDir(t *testing.T, dir, blogsStream string, gaspPeers []string, denyList *policy.DenyList) *LocalLoadHub {
+	t.Helper()
 	node, err := hub.NewNode(hub.Config{
 		Network:       "testnet",
 		DataDir:       filepath.Join(dir, "hub_host"),
@@ -856,8 +865,8 @@ func (h *LoadHarness) SpawnLocalTestnetHub(t *testing.T, gaspPeers []string, den
 			case "BBOX_OFFICES":
 				return h.liveBboxOffice
 			case "BLOGS_STREAMS":
-				if h.liveBlogsStream != "" {
-					return h.liveBlogsStream + "=open"
+				if strings.TrimSpace(blogsStream) != "" {
+					return strings.TrimSpace(blogsStream) + "=open"
 				}
 			}
 			return os.Getenv(k)

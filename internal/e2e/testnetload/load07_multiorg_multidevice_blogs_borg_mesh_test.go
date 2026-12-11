@@ -36,17 +36,16 @@ func TestLoad07_MultiOrgMultiDeviceBlogsBorgMesh(t *testing.T) {
 	runtime.GC()
 	gBefore := runtime.NumGoroutine()
 
-	localHub := h.SpawnLocalTestnetHub(t, nil, nil)
+	// Reuse persistent pre-warmed Testnet3 org identities + persistent local Hub state so bb\x02/bl\x02
+	// carrier trees and monotonic blogs sequence numbers stay 100% consistent across runs!
+	persistRoot := filepath.Join(h.treasuryDir, "three-org-persistent")
+	localHub := h.SpawnPersistentLocalTestnetHub(t, filepath.Join(persistRoot, "hub-load07"), "nektar_loadmeshok", nil, nil)
 	office := localHub.Node.DefaultBboxOffice()
 	t.Setenv("NEKTAR_BSTORE_PROVIDERS", localHub.RawTS.URL)
 
 	runTag := randHex(3)
 	domain := "load07-mesh-" + runTag
 	jointShard := "joint-mesh-" + runTag
-
-	// Reuse persistent pre-warmed Testnet3 org identities (with mined bb\x02 + bl\x02 carrier trees!)
-	// just like live_testnet_three_org_subscriptions_test.go, so all 3 Orgs operate strictly behind NAT!
-	persistRoot := filepath.Join(h.treasuryDir, "three-org-persistent")
 	orgA := h.OpenLoadNode(t, ctx, LoadNodeOpts{
 		Name: "org-a-dev1", DataDir: filepath.Join(persistRoot, "org-a"), MinBalanceSats: 4_000, SkipSweepBack: true,
 		HubURLs: []string{localHub.URL}, BboxOffice: office, WithBroker: true, EnableMarket: true, ZeroConfMax: 10_000,
@@ -100,7 +99,7 @@ func TestLoad07_MultiOrgMultiDeviceBlogsBorgMesh(t *testing.T) {
 		allProven := true
 		var pending []string
 		for _, n := range primaries {
-			bbOK, blOK := n.Broker.EnsureLivePostageSlots(ctx, 8)
+			bbOK, blOK := n.Broker.EnsureLivePostageSlots(ctx, 4)
 			if !bbOK || !blOK {
 				allProven = false
 				pending = append(pending, fmt.Sprintf("%s(bb=%v,bl=%v)", n.Name, bbOK, blOK))
@@ -321,10 +320,17 @@ func TestLoad07_MultiOrgMultiDeviceBlogsBorgMesh(t *testing.T) {
 		t.Fatalf("Org B Epoch2 sync failed: %v", err)
 	}
 	bHits, err := orgB.Mem.Recall(ctx, memory.RecallInput{
-		Shard: jointShard, Query: "Epoch2 commit #39 post-revocation", Limit: 5,
+		Shard: jointShard, Query: "org-a-dev1 Epoch2 commit #39 post-revocation", Limit: 10,
 		Principal: policy.Principal{Type: "Agent", ID: "owner", Level: 25}, AllowUnanchoredDraft: true,
 	})
-	if err != nil || len(bHits) == 0 {
+	sawOrgAE2 := false
+	for _, h := range bHits {
+		if strings.Contains(h.Text, "org-a-dev1 Epoch2 commit #39") {
+			sawOrgAE2 = true
+			break
+		}
+	}
+	if err != nil || !sawOrgAE2 {
 		t.Fatalf("Org B missed Org A Epoch2 commit #39: hits=%+v err=%v", bHits, err)
 	}
 

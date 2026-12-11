@@ -1350,31 +1350,43 @@ func (b *Broker) saveSubWriterCursor(subID, stream, writerPub string, cur BlogsW
 }
 
 func (b *Broker) minKnownSubEpoch(ctx context.Context, sub store.ShardSubscription) int64 {
-	if minEp := minPositiveEpochKey(b.groupEpochMembers(sub.BorgGroup)); minEp > 0 {
-		return minEp
+	var selfPub string
+	if b != nil && b.mem != nil && b.mem.Chain() != nil {
+		selfPub = strings.TrimSpace(b.mem.Chain().IdentityPubHex())
+	}
+	if b != nil && b.mem != nil && b.mem.Groups() != nil && selfPub != "" {
+		if minEp := b.mem.Groups().MinEpochForMember(sub.BorgGroup, selfPub); minEp > 0 {
+			return minEp
+		}
 	}
 	kr, ok, err := b.loadFallbackKeyring(ctx, sub.BorgGroup)
 	if err != nil || !ok || kr == nil {
 		return 0
 	}
-	return minPositiveEpochKey(kr.EpochKeysB64)
+	return minPositiveEpochForMember(kr.EpochKeysB64, kr.EpochMembers, selfPub)
 }
 
-func (b *Broker) groupEpochMembers(groupID string) map[int64][]string {
-	if b == nil || b.mem == nil || b.mem.Groups() == nil {
-		return nil
-	}
-	g, ok := b.mem.Groups().GetGroup(groupID)
-	if !ok || g == nil {
-		return nil
-	}
-	return g.EpochMembers
-}
-
-func minPositiveEpochKey[V any](m map[int64]V) int64 {
+func minPositiveEpochForMember(keys map[int64]string, epochMembers map[int64][]string, pubHex string) int64 {
+	want := strings.TrimSpace(pubHex)
 	var minEp int64
-	for ep := range m {
-		if ep > 0 && (minEp == 0 || ep < minEp) {
+	for ep := range keys {
+		if ep <= 0 {
+			continue
+		}
+		if want != "" && len(epochMembers) > 0 {
+			ms := epochMembers[ep]
+			found := false
+			for _, m := range ms {
+				if strings.EqualFold(strings.TrimSpace(m), want) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+		}
+		if minEp == 0 || ep < minEp {
 			minEp = ep
 		}
 	}

@@ -149,12 +149,16 @@ func TestHookUUIDSessionIDAndLiveDaemonCWDMemory(t *testing.T) {
 		t.Fatalf("UpsertWatchedRepo: %v", err)
 	}
 
-	app := server.NewApp(rt.mem, rt.mkt, nil, rt.disc, nil, server.AppConfig{
+	app, err := server.NewApp(rt.mem, rt.mkt, server.Config{
 		APIToken:      "hook-api-token-00000000000000000",
 		DockToken:     "hook-dock-token-1111111111111111",
 		OperatorToken: "hook-op-token-999999999999999999",
 		DataDir:       dir,
 	})
+	if err != nil {
+		t.Fatalf("server.NewApp: %v", err)
+	}
+	defer app.Close()
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 

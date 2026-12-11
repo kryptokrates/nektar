@@ -231,6 +231,7 @@ func (tb *Toolbox) callRememberTool(ctx context.Context, rawArgs json.RawMessage
 		Memory         string                `json:"memory,omitempty"`
 		Shard          string                `json:"shard,omitempty"`
 		Repo           string                `json:"repo,omitempty"`
+		CWD            string                `json:"cwd,omitempty"`
 		Branch         string                `json:"branch,omitempty"`
 		Path           string                `json:"path,omitempty"`
 		MediaType      string                `json:"mediaType,omitempty"`
@@ -268,6 +269,7 @@ func (tb *Toolbox) callRememberTool(ctx context.Context, rawArgs json.RawMessage
 		Memory:         wire.Memory,
 		Shard:          wire.Shard,
 		Repo:           wire.Repo,
+		CWD:            wire.CWD,
 		Branch:         wire.Branch,
 		Path:           wire.Path,
 		MediaType:      wire.MediaType,

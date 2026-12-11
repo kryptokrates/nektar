@@ -60,3 +60,41 @@ func TestRFC005_LiveNetworkFailClosedBorg(t *testing.T) {
 		t.Fatal("expected bound borg/enforce.Enforcer with nil Spends to fail closed")
 	}
 }
+
+func TestGroupRegistryMinEpochForMemberIgnoresPreJoinEpochs(t *testing.T) {
+	reg := bstack.NewGroupRegistry()
+	const (
+		ownerPub    = "02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		subPub      = "02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		strangerPub = "02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	)
+
+	// Hydrate historical pre-join epochs 1 and 2 (only ownerPub was a member), then subscriber joins at epoch 3 & 4.
+	var sym1, sym2, sym3, sym4 [32]byte
+	sym1[0], sym2[0], sym3[0], sym4[0] = 1, 2, 3, 4
+	if err := reg.InstallEpochGrant("grp-hist", "Shared", 1, sym1, map[string]string{ownerPub: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.InstallEpochGrant("grp-hist", "Shared", 2, sym2, map[string]string{ownerPub: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.InstallEpochGrant("grp-hist", "Shared", 3, sym3, map[string]string{ownerPub: "owner", subPub: "reader"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.InstallEpochGrant("grp-hist", "Shared", 4, sym4, map[string]string{ownerPub: "owner", subPub: "reader"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := reg.MinEpochForMember("grp-hist", subPub); got != 3 {
+		t.Fatalf("MinEpochForMember(subPub) = %d, want 3 (must ignore pre-join epochs 1..2)", got)
+	}
+	if got := reg.MinEpochForMember("grp-hist", ownerPub); got != 1 {
+		t.Fatalf("MinEpochForMember(ownerPub) = %d, want 1", got)
+	}
+	if got := reg.MinEpochForMember("grp-hist", strangerPub); got != 0 {
+		t.Fatalf("MinEpochForMember(strangerPub) = %d, want 0", got)
+	}
+	if got := reg.MinEpochForMember("unknown-group", subPub); got != 0 {
+		t.Fatalf("MinEpochForMember(unknown) = %d, want 0", got)
+	}
+}

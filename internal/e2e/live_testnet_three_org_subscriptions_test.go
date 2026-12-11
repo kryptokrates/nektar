@@ -388,9 +388,28 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 			}
 		}
 	}
-	// Each org drains incoming `sub_invite` envelopes from live Hub `tm_bbox_*`!
-	for _, n := range orgs {
-		_ = n.broker.DrainBboxInboxNow(ctx)
+	// Each org drains incoming `sub_invite` envelopes from live Hub `tm_bbox_*`
+	// (accounting for the Hub's 100ms `bbox` `journal_sync` index flush over WAN).
+	inviteDeadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(inviteDeadline) {
+		allEnrolled := true
+		for _, n := range orgs {
+			_ = n.broker.DrainBboxInboxNow(ctx)
+			subs, _ := n.db.ListUnifiedLightBSVSubscriptions(time.Now().Unix())
+			buyerCount := 0
+			for _, sub := range subs {
+				if sub.Role == "buyer" && sub.TargetShard == jointShard && sub.Active {
+					buyerCount++
+				}
+			}
+			if buyerCount < 2 {
+				allEnrolled = false
+			}
+		}
+		if allEnrolled {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 
 	// =========================================================================
@@ -503,7 +522,15 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 		t.Fatalf("[Stage 4] Org A Epoch 2 PublishSubscriptionDelta failed: res=%+v err=%v", pubA2, err)
 	}
 
-	// Org B drains Epoch 2 re-key from live Hub bbox and decrypts Update #2 cleanly at 0 sats!
+	// Org B drains Epoch 2 re-key from live Hub bbox (accounting for 100ms WAN bbox journal_sync) and decrypts Update #2 cleanly at 0 sats!
+	rekeyDeadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(rekeyDeadline) {
+		_ = orgB.broker.DrainBboxInboxNow(ctx)
+		if g, ok := orgB.mem.Groups().GetGroup(revRes.BorgGroup); ok && g.CurrentEpoch >= 2 {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 	if _, err := orgB.broker.SyncAllSubscriptionsNow(ctx, jointShard); err != nil {
 		t.Fatalf("[Stage 4] Org B Epoch 2 sync failed: %v", err)
 	}

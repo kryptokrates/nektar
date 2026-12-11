@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -545,4 +546,49 @@ func (r *GroupRegistry) GetGroup(groupID string) (*BorgGroup, bool) {
 		cp.EpochMembers[ep] = append([]string(nil), ms...)
 	}
 	return cp, true
+}
+
+// MinEpochForMember returns the smallest positive epoch in groupID for which pubHex is both
+// present in EpochMembers[ep] and backed by a locally installed epoch key (g.Epochs[ep]).
+// Returns 0 if groupID or pubHex has no readable epoch, preventing pre-join historical borg roll
+// epochs from being misclassified as readable by a later-joining subscriber.
+func (r *GroupRegistry) MinEpochForMember(groupID, pubHex string) int64 {
+	if r == nil {
+		return 0
+	}
+	normPub := strings.TrimSpace(pubHex)
+	if normPub == "" {
+		return 0
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	g, ok := r.groups[groupID]
+	if !ok || g == nil {
+		return 0
+	}
+	var minEp int64
+	for ep, ms := range g.EpochMembers {
+		if ep <= 0 {
+			continue
+		}
+		if _, hasKey := g.Epochs[ep]; !hasKey {
+			continue
+		}
+		if !containsPubCaseInsensitive(ms, normPub) {
+			continue
+		}
+		if minEp == 0 || ep < minEp {
+			minEp = ep
+		}
+	}
+	return minEp
+}
+
+func containsPubCaseInsensitive(pubs []string, want string) bool {
+	for _, p := range pubs {
+		if strings.EqualFold(strings.TrimSpace(p), want) {
+			return true
+		}
+	}
+	return false
 }

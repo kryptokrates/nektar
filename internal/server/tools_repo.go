@@ -14,9 +14,9 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
-// RepoToolInput is the unified input schema for the Git-compatible `memory` tool across MCP, HTTP, and A2A.
+// RepoToolInput is the unified input schema for the Git-compatible `memory` tool across MCP and HTTP.
 type RepoToolInput struct {
-	Action         string            `json:"action"` // list|log|show|tree|read|diff|blame|verify|commit|rm|branch|fork|merge|cherryPick|revert|tag|bisect|export|import|prove|rotate
+	Action         string            `json:"action"` // list|log|show|tree|read|diff|verify|commit|rm|branch|merge|tag|export|import|prove|rotate
 	Memory         string            `json:"memory,omitempty"`
 	Repo           string            `json:"repo,omitempty"`  // backward-compatible alias for memory
 	Shard          string            `json:"shard,omitempty"` // backward-compatible alias for memory
@@ -89,12 +89,6 @@ func (tb *Toolbox) ExecRepo(ctx context.Context, in RepoToolInput) (any, error) 
 		return tb.execRepoRead(ctx, repo, in, cc)
 	case "diff":
 		return tb.execRepoDiff(ctx, repo, in, cc)
-	case "blame":
-		lines, err := tb.mem.RepoBlameAuthorized(ctx, repo, in.Branch, in.Commit, in.Path, cc.Principal, cc.DisallowBorg)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"memory": repo, "repo": repo, "path": in.Path, "lines": lines}, nil
 	case "verify":
 		return tb.execRepoVerify(ctx, repo, in, cc)
 	case "commit":
@@ -104,18 +98,10 @@ func (tb *Toolbox) ExecRepo(ctx context.Context, in RepoToolInput) (any, error) 
 			return nil, errors.New("operator token required for autoAnchor")
 		}
 		return tb.mem.DeleteFile(ctx, repo, in.Branch, in.Path, in.Message, in.AutoAnchor, principalPtr)
-	case "branch", "fork", "merge", "cherrypick", "cherry-pick", "cherry_pick", "revert":
+	case "branch", "merge":
 		return tb.execRepoBranchOps(ctx, strings.ToLower(strings.TrimSpace(in.Action)), repo, in, cc, principalPtr)
 	case "tag", "tags":
 		return tb.execRepoTag(ctx, repo, in, cc, principalPtr)
-	case "bisect":
-		return tb.mem.RepoBisect(ctx, memory.RepoBisectInput{
-			Repo:      repo,
-			GoodRef:   firstNonEmpty(in.GoodRef, in.From),
-			BadRef:    firstNonEmpty(in.BadRef, in.To, in.Branch),
-			Query:     firstNonEmpty(in.Query, in.Text),
-			Principal: cc.Principal,
-		})
 	case "export", "import":
 		return tb.execRepoCapsuleIO(ctx, strings.ToLower(strings.TrimSpace(in.Action)), repo, in, cc, principalPtr)
 	case "prove":
@@ -129,7 +115,7 @@ func (tb *Toolbox) ExecRepo(ctx context.Context, in RepoToolInput) (any, error) 
 		}
 		return tb.mem.RotateShardOwner(ctx, repo, in.NewOwner)
 	default:
-		return nil, fmt.Errorf("unknown memory action %q (use list|log|show|tree|read|diff|blame|verify|commit|rm|branch|fork|merge|cherryPick|revert|tag|bisect|export|import|prove|rotate)", in.Action)
+		return nil, fmt.Errorf("unknown memory action %q (use list|log|show|tree|read|diff|verify|commit|rm|branch|merge|tag|export|import|prove|rotate)", in.Action)
 	}
 }
 
@@ -269,12 +255,6 @@ func (tb *Toolbox) execRepoBranchOps(ctx context.Context, action, repo string, i
 	switch action {
 	case "branch":
 		return tb.mem.CreateBranchAuthorized(ctx, repo, in.Branch, in.From, principalPtr)
-	case "fork":
-		dst := firstNonEmpty(in.NewMemory, in.NewRepo)
-		if dst == "" {
-			return nil, errors.New("fork requires newMemory (name of the new forked Memory)")
-		}
-		return tb.mem.ForkRepo(ctx, repo, in.Branch, dst, in.AutoAnchor, principalPtr)
 	case "merge":
 		res, err := tb.mem.MergeBranchWithOptions(ctx, memory.MergeBranchInput{
 			Repo:         repo,
@@ -296,10 +276,6 @@ func (tb *Toolbox) execRepoBranchOps(ctx context.Context, action, repo string, i
 			}, nil
 		}
 		return res, err
-	case "cherrypick", "cherry-pick", "cherry_pick":
-		return tb.mem.CherryPickCommit(ctx, repo, in.TargetBranch, firstNonEmpty(in.Commit, in.From), in.AutoAnchor, principalPtr)
-	case "revert":
-		return tb.mem.RevertCommit(ctx, repo, in.Branch, firstNonEmpty(in.Commit, in.From), in.AutoAnchor, principalPtr)
 	default:
 		return nil, fmt.Errorf("unknown repo branch op %q", action)
 	}

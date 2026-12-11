@@ -335,7 +335,6 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 	}{
 		{"rest-tree", http.MethodGet, "/v1/memories/classified/tree", ""},
 		{"rest-diff", http.MethodGet, "/v1/memories/classified/diff?to=" + secretRes.CommitHash, ""},
-		{"rest-blame", http.MethodGet, "/v1/memories/classified/blame?path=secret.md", ""},
 		{"tool-repo-tree", http.MethodPost, "/v1/tools/repo", `{"action":"tree","repo":"classified"}`},
 		{"tool-repo-read", http.MethodPost, "/v1/tools/repo", `{"action":"read","repo":"classified","path":"secret.md"}`},
 		{"recall-atCommit", http.MethodPost, "/v1/recall", `{"shard":"classified","atCommit":"` + secretRes.CommitHash + `"}`},
@@ -362,10 +361,9 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 		t.Fatalf("RCA-RT-2 REGRESSION: operator token locked out of repo branch (status=%d body=%s)", opBranch.StatusCode, string(opBranchRaw))
 	}
 
-	// Agent token MUST be denied operator repo mutations via /v1/tools/repo (branch, fork, merge, revert, cherryPick, tag, rotate, export, import)!
+	// Agent token MUST be denied operator repo mutations via /v1/tools/repo (branch, merge, tag, rotate, export, import)!
 	for _, actionBody := range []string{
 		`{"action":"branch","repo":"classified","branch":"evil-br"}`,
-		`{"action":"fork","repo":"classified","newRepo":"evil-fork"}`,
 		`{"action":"merge","repo":"classified","sourceBranch":"op-feature","targetBranch":"main"}`,
 		`{"action":"tag","repo":"classified","tag":"evil-tag","commit":"main"}`,
 		`{"action":"rotate","repo":"classified","newOwner":"02deadbeef"}`,
@@ -386,11 +384,10 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 		t.Fatalf("expected 415 on text/plain POST /v1/memories/*/commit, got %d", csrfRepo.StatusCode)
 	}
 
-	// 4. RCA-RT-6: /v1/tools/repo MUST route to full 20-action ExecRepo (not stale 7-action callRepoTool)!
+	// 4. RCA-RT-6: /v1/tools/repo MUST route to ExecRepo!
 	for _, actionBody := range []string{
 		`{"action":"show","repo":"classified","commit":"main"}`,
 		`{"action":"read","repo":"classified","path":"public.md"}`,
-		`{"action":"blame","repo":"classified","path":"public.md"}`,
 		`{"action":"verify","repo":"classified"}`,
 		`{"action":"tags","repo":"classified"}`,
 	} {

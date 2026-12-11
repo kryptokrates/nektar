@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -23,15 +22,11 @@ func (a *App) registerRepoRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/memories/{repo}/log", a.withAuth(http.HandlerFunc(a.handleRepoLog)))
 	mux.Handle("GET /v1/memories/{repo}/tree", a.withAuth(http.HandlerFunc(a.handleRepoTree)))
 	mux.Handle("GET /v1/memories/{repo}/diff", a.withAuth(http.HandlerFunc(a.handleRepoDiff)))
-	mux.Handle("GET /v1/memories/{repo}/blame", a.withAuth(http.HandlerFunc(a.handleRepoBlame)))
 	mux.Handle("POST /v1/memories/{repo}/commit", a.withAuth(http.HandlerFunc(a.handleRepoCommit)))
 	mux.Handle("PUT /v1/memories/{repo}/file", a.withAuth(http.HandlerFunc(a.handleRepoCommit)))
 	mux.Handle("DELETE /v1/memories/{repo}/file", a.withAuth(http.HandlerFunc(a.handleRepoDeleteFile)))
 	mux.Handle("POST /v1/memories/{repo}/branches", a.withOperatorAuth(http.HandlerFunc(a.handleRepoBranch)))
 	mux.Handle("POST /v1/memories/{repo}/merge", a.withOperatorAuth(http.HandlerFunc(a.handleRepoMerge)))
-	mux.Handle("POST /v1/memories/{repo}/revert", a.withOperatorAuth(http.HandlerFunc(a.handleRepoRevert)))
-	mux.Handle("POST /v1/memories/{repo}/cherry-pick", a.withOperatorAuth(http.HandlerFunc(a.handleRepoCherryPick)))
-	mux.Handle("POST /v1/memories/{repo}/fork", a.withOperatorAuth(http.HandlerFunc(a.handleRepoFork)))
 	mux.Handle("GET /v1/memories/{repo}/tags", a.withAuth(http.HandlerFunc(a.handleRepoListTags)))
 	mux.Handle("POST /v1/memories/{repo}/tags", a.withOperatorAuth(http.HandlerFunc(a.handleRepoCreateTag)))
 	mux.Handle("POST /v1/memories/{repo}/prove-fields", a.withAuth(http.HandlerFunc(a.handleRepoProveFields)))
@@ -154,20 +149,6 @@ func (a *App) handleRepoDiff(w http.ResponseWriter, r *http.Request) {
 	}
 	patch, _ := a.mem.RepoDiffPatchAuthorized(r.Context(), repo, fromC, toC, cc.Principal, cc.DisallowBorg)
 	writeJSON(w, http.StatusOK, map[string]any{"repo": repo, "from": fromC, "to": toC, "changes": diff, "patch": patch})
-}
-
-func (a *App) handleRepoBlame(w http.ResponseWriter, r *http.Request) {
-	repo := strings.TrimSpace(r.PathValue("repo"))
-	branch := strings.TrimSpace(r.URL.Query().Get("branch"))
-	commitRef := strings.TrimSpace(r.URL.Query().Get("commit"))
-	relPath := strings.TrimSpace(r.URL.Query().Get("path"))
-	cc := CallerContextFor(r.Context(), policy.Principal{})
-	lines, err := a.mem.RepoBlameAuthorized(r.Context(), repo, branch, commitRef, relPath, cc.Principal, cc.DisallowBorg)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"repo": repo, "path": relPath, "lines": lines})
 }
 
 func (a *App) handleRepoCommit(w http.ResponseWriter, r *http.Request) {
@@ -340,93 +321,6 @@ func (a *App) handleRepoMerge(w http.ResponseWriter, r *http.Request) {
 	}
 	a.BroadcastDashboardEvent("repo_merge")
 	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleRepoRevert(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Branch     string `json:"branch,omitempty"`
-		Commit     string `json:"commit"`
-		AutoAnchor bool   `json:"autoAnchor,omitempty"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.execRepoCommitTransform(w, r, in.Branch, in.Commit, in.AutoAnchor, a.mem.RevertCommit)
-}
-
-func (a *App) handleRepoCherryPick(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		TargetBranch string `json:"targetBranch,omitempty"`
-		Commit       string `json:"commit"`
-		AutoAnchor   bool   `json:"autoAnchor,omitempty"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.execRepoCommitTransform(w, r, in.TargetBranch, in.Commit, in.AutoAnchor, a.mem.CherryPickCommit)
-}
-
-func (a *App) execRepoCommitTransform(
-	w http.ResponseWriter,
-	r *http.Request,
-	branch, commit string,
-	autoAnchor bool,
-	fn func(context.Context, string, string, string, bool, *policy.Principal) (*memory.MergeBranchResult, error),
-) {
-	repo := strings.TrimSpace(r.PathValue("repo"))
-	cc := CallerContextFor(r.Context(), policy.Principal{})
-	var principalPtr *policy.Principal
-	if cc.FromHTTP {
-		p := cc.Principal
-		principalPtr = &p
-		if !cc.IsOperator && autoAnchor {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator token required for autoAnchor"})
-			return
-		}
-	}
-	res, err := fn(r.Context(), repo, branch, commit, autoAnchor, principalPtr)
-	if err != nil {
-		if errors.Is(err, memory.ErrMergeConflict) && res != nil {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "conflicts": res.Conflicts})
-			return
-		}
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.BroadcastDashboardEvent("remember")
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleRepoFork(w http.ResponseWriter, r *http.Request) {
-	repo := strings.TrimSpace(r.PathValue("repo"))
-	var in struct {
-		Branch     string `json:"branch,omitempty"`
-		NewRepo    string `json:"newRepo"`
-		AutoAnchor bool   `json:"autoAnchor,omitempty"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	cc := CallerContextFor(r.Context(), policy.Principal{})
-	var principalPtr *policy.Principal
-	if cc.FromHTTP {
-		p := cc.Principal
-		principalPtr = &p
-		if !cc.IsOperator && in.AutoAnchor {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator token required for autoAnchor"})
-			return
-		}
-	}
-	sum, err := a.mem.ForkRepo(r.Context(), repo, in.Branch, in.NewRepo, in.AutoAnchor, principalPtr)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.BroadcastDashboardEvent("repo_branch")
-	writeJSON(w, http.StatusOK, sum)
 }
 
 func (a *App) handleRepoListTags(w http.ResponseWriter, r *http.Request) {

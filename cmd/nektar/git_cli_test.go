@@ -202,17 +202,7 @@ func runGitCLIMatrix(t *testing.T, dir string, isLiveDaemon bool) {
 		t.Fatalf("expected `-strategy theirs` merge to adopt protocol v2-BRANCH, got:\n%s", showMerged)
 	}
 
-	// 7. `blame` on both public AND private CLKA files!
-	blamePub := run("blame(public)", cmdBlame, "policy.md")
-	if !strings.Contains(blamePub, "cap spend 250 sats") || !strings.Contains(blamePub, "protocol v2-BRANCH") {
-		t.Fatalf("unexpected public blame output:\n%s", blamePub)
-	}
-	blamePriv := run("blame(private-clka)", cmdBlame, "private/secret.md")
-	if !strings.Contains(blamePriv, "PRIVATE_CLKA_SECRET_LINE=alpha-99") {
-		t.Fatalf("expected owner blame on private CLKA file to show decrypted line, got:\n%s", blamePriv)
-	}
-
-	// 8. `rm` (non-destructive delete) + `tree` check + `revert` restoring deleted file!
+	// 7. `rm` (non-destructive delete) + `tree` check!
 	rmOut := run("rm", cmdRm, "docs/runbook.txt", "-m", "retire runbook")
 	var rmC struct {
 		CommitHash string `json:"commitHash"`
@@ -229,51 +219,9 @@ func runGitCLIMatrix(t *testing.T, dir string, isLiveDaemon bool) {
 	if !strings.Contains(treeHist, "docs/runbook.txt") {
 		t.Fatalf("expected docs/runbook.txt preserved at anchor/0, got:\n%s", treeHist)
 	}
-	run("revert(rm)", cmdRevert, rmC.CommitHash)
-	treeRestored := run("tree(after-revert)", cmdTree)
-	if !strings.Contains(treeRestored, "docs/runbook.txt") {
-		t.Fatalf("expected `nektar revert` to restore docs/runbook.txt, got:\n%s", treeRestored)
-	}
 
-	// 9. `cherry-pick` single commit from a 2-commit feature branch onto `main`!
-	run("switch(-c-cp)", cmdSwitch, "-c", "working/cp")
-	run("commit(cp-skip)", cmdCommit, "-m", "cp commit 1 skip", "-path", "notes/skip.md", "-text", "DO_NOT_CHERRY_PICK\n", "-public")
-	cpOut := run("commit(cp-pick)", cmdCommit, "-m", "cp commit 2 pick", "-path", "notes/picked.md", "-text", "CHERRY_PICKED_OK\n", "-public")
-	var cpC struct {
-		CommitHash string `json:"commitHash"`
-	}
-	if err := json.Unmarshal([]byte(cpOut), &cpC); err != nil || cpC.CommitHash == "" {
-		t.Fatalf("decode cp commit: err=%v out=%s", err, cpOut)
-	}
-	run("switch(main-3)", cmdSwitch, "ops", "main")
-	run("cherry-pick", cmdCherryPick, cpC.CommitHash)
-	treeAfterCP := run("tree(after-cherry-pick)", cmdTree)
-	if !strings.Contains(treeAfterCP, "notes/picked.md") || strings.Contains(treeAfterCP, "notes/skip.md") {
-		t.Fatalf("expected ONLY notes/picked.md on main after cherry-pick, got:\n%s", treeAfterCP)
-	}
-
-	// 10. `bisect` asserting EXACT first-bad commit across multi-commit history!
-	run("commit(bisect-clean-1)", cmdCommit, "-m", "clean step 1", "-path", "notes/log.md", "-text", "ok-1\n", "-public")
-	badOut := run("commit(bisect-bad)", cmdCommit, "-m", "introduce regression marker", "-path", "notes/log.md", "-text", "ok-1\nREGRESSION_TOKEN_Z99\n", "-public")
-	var badC struct {
-		CommitHash string `json:"commitHash"`
-	}
-	if err := json.Unmarshal([]byte(badOut), &badC); err != nil || badC.CommitHash == "" {
-		t.Fatalf("decode bisect bad commit: err=%v out=%s", err, badOut)
-	}
-	run("commit(bisect-after-1)", cmdCommit, "-m", "after regression 1", "-path", "notes/other.md", "-text", "unrelated\n", "-public")
-	bisectOut := run("bisect", cmdBisect, "-good", "anchor/0", "-query", "REGRESSION_TOKEN_Z99")
-	var bisectRes struct {
-		Found          bool `json:"found"`
-		FirstBadCommit *struct {
-			CommitHash string `json:"commitHash"`
-		} `json:"firstBadCommit"`
-	}
-	if err := json.Unmarshal([]byte(bisectOut), &bisectRes); err != nil || !bisectRes.Found || bisectRes.FirstBadCommit == nil || bisectRes.FirstBadCommit.CommitHash != badC.CommitHash {
-		t.Fatalf("bisect failed to pinpoint exact bad commit %s: err=%v out=%s", badC.CommitHash, err, bisectOut)
-	}
-
-	// 11. `recall -at` time-travel recall (must NOT leak future facts!).
+	// 8. `recall -at` time-travel recall (must NOT leak future facts!).
+	run("commit(future-marker)", cmdCommit, "-m", "add future marker", "-path", "notes/log.md", "-text", "ok-1\nREGRESSION_TOKEN_Z99\n", "-public")
 	ttFuture := run("recall(at-anchor0-future)", cmdRecall, "-memory", "ops", "-at", "anchor/0", "-query", "REGRESSION_TOKEN_Z99")
 	if strings.Contains(ttFuture, "REGRESSION_TOKEN_Z99") {
 		t.Fatalf("time-travel `recall -at anchor/0` leaked future claim:\n%s", ttFuture)

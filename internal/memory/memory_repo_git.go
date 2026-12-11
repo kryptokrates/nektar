@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -476,118 +475,6 @@ func (s *Service) RepoDiffPatchAuthorized(ctx context.Context, repo, fromRef, to
 		return nil, err
 	}
 	return memrepo.ComputeUnifiedDiff(proj, fromHash, toCommit.CommitHash)
-}
-
-// RepoBlame runs go-git/v5 git.Blame over relPath at commitRef (or branch head) enriched with ModelID & BSV UTXO.
-func (s *Service) RepoBlame(ctx context.Context, repo, branch, commitRef, relPath string) ([]memrepo.BlameLine, error) {
-	return s.RepoBlameAuthorized(ctx, repo, branch, commitRef, relPath, ownerPrincipal(), false)
-}
-
-// RepoBlameAuthorized enforces Cedar read authorization before running line-level blame.
-//
-//nolint:revive // exported signature preserved for cross-package callers
-func (s *Service) RepoBlameAuthorized(ctx context.Context, repo, branch, commitRef, relPath string, principal policy.Principal, disallowBorg bool) ([]memrepo.BlameLine, error) {
-	ref := strings.TrimSpace(commitRef)
-	if ref == "" {
-		ref = strings.TrimSpace(branch)
-	}
-	if ref == "" {
-		ref = memrepo.DefaultBranch
-	}
-	c, err := s.ResolveCommitRefAuthorized(ctx, repo, ref, principal)
-	if err != nil {
-		return nil, err
-	}
-	lazySrc := s.newLazyObjectSource(ctx, repo, principal, disallowBorg, nil)
-	proj, err := memrepo.BuildLazyAncestryProjection(lazySrc, []string{c.CommitHash}, relPath, nil)
-	if err != nil {
-		return nil, err
-	}
-	return memrepo.ComputeCommitBlame(proj, c.CommitHash, relPath)
-}
-
-// ForkRepo forks sourceRepo/sourceBranch into a brand-new isolated Memory Repo with its own
-// unique BRC-43 GenesisOwner on-chain identity, linking its genesis commit back to the source UTXO.
-func (s *Service) ForkRepo(ctx context.Context, sourceRepo, sourceBranch, newRepo string, autoAnchor bool, principal *policy.Principal) (*RepoSummary, error) {
-	if err := ValidateShardName(sourceRepo, false); err != nil {
-		return nil, err
-	}
-	if err := ValidateShardName(newRepo, false); err != nil {
-		return nil, err
-	}
-	if strings.EqualFold(sourceRepo, newRepo) {
-		return nil, errors.New("memory: fork target repo must differ from source repo")
-	}
-	if existing, _ := s.db.ListMemCommits(newRepo, "", 1); len(existing) > 0 {
-		return nil, fmt.Errorf("memory: target repo %q already exists", newRepo)
-	}
-	srcBr, err := memrepo.NormalizeBranch(sourceBranch)
-	if err != nil {
-		return nil, err
-	}
-	srcSum, err := s.GetRepoSummary(ctx, sourceRepo)
-	if err != nil {
-		return nil, err
-	}
-	readPrincipal := ownerPrincipal()
-	if principal != nil && principal.ID != "" {
-		readPrincipal = *principal
-	}
-	srcHead, srcTree, srcBlobs, err := s.RepoTreeAuthorized(ctx, sourceRepo, srcBr, "", readPrincipal, true)
-	if err != nil {
-		return nil, err
-	}
-	if srcHead == nil || srcTree == nil {
-		return nil, fmt.Errorf("memory: source repo %s/%s has no commits to fork", sourceRepo, srcBr)
-	}
-
-	files := make(map[string][]byte, len(srcTree.Entries))
-	existingEntries := make(map[string]memrepo.TreeEntry, len(srcTree.Entries))
-	for _, e := range srcTree.Entries {
-		b, ok := srcBlobs[e.BlobHash]
-		if !ok || b.Forgotten || b.BorgGroup != "" {
-			continue
-		}
-		if b.Encrypted && b.LatticeEpoch > 0 {
-			if pt, opened := s.openBlobPlaintext(ctx, b, openPlaintextOpts{
-				principal:    readPrincipal,
-				disallowBorg: true,
-			}); opened {
-				files[e.Path] = pt
-				e.Encrypted = true
-				existingEntries[e.Path] = e
-			}
-			continue
-		}
-		if !b.Encrypted {
-			files[e.Path] = memrepo.ResolveBlobBytes(b, s.objects)
-			existingEntries[e.Path] = e
-		}
-	}
-	srcAnchor := srcHead.AnchorTxID
-	if srcAnchor == "" {
-		srcAnchor = srcSum.HeadAnchorTxID
-	}
-	parents := []memrepo.ParentRef{{
-		CommitHash:  srcHead.CommitHash,
-		AnchorTxID:  srcAnchor,
-		RepoGenesis: srcSum.GenesisShardID,
-	}}
-	msg := fmt.Sprintf("Fork %s/%s (%s)", sourceRepo, srcBr, srcHead.CommitHash[:min(7, len(srcHead.CommitHash))])
-	if _, err := s.commitFileSnapshotWithOpts(ctx, commitSnapshotReq{
-		repo:       newRepo,
-		branch:     memrepo.DefaultBranch,
-		files:      files,
-		parents:    parents,
-		message:    msg,
-		class:      "fork",
-		autoAnchor: autoAnchor,
-		principal:  principal,
-		opts:       &commitSnapshotOpts{ExistingEntries: existingEntries},
-	}); err != nil {
-		return nil, err
-	}
-	return s.GetRepoSummary(ctx, newRepo)
 }
 
 // CreateTag creates a signed immutable checkpoint tag pinned to commitRef (defaulting to main head).

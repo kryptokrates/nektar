@@ -206,21 +206,7 @@ func TestRepoRESTEndpointsDiffBlameDeleteTagForkProveInspect(t *testing.T) {
 		t.Fatalf("unexpected REST diff patch: %+v", diffOut)
 	}
 
-	// 2. GET /v1/memories/beta/blame
-	bResp, err := http.Get(ts.URL + "/v1/memories/beta/blame?path=a.md")
-	if err != nil || bResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET blame failed: %v %+v", err, bResp)
-	}
-	var blameOut struct {
-		Lines []map[string]any `json:"lines"`
-	}
-	_ = json.NewDecoder(bResp.Body).Decode(&blameOut)
-	bResp.Body.Close()
-	if len(blameOut.Lines) != 3 {
-		t.Fatalf("expected 3 blame lines, got %+v", blameOut)
-	}
-
-	// 3. POST /v1/memories/beta/prove-fields
+	// 2. POST /v1/memories/beta/prove-fields
 	pResp, err := http.Post(ts.URL+"/v1/memories/beta/prove-fields", "application/json",
 		strings.NewReader(`{"commit":"`+r2.CommitHash+`","fields":["source","path","modelId"]}`))
 	if err != nil || pResp.StatusCode != http.StatusOK {
@@ -228,7 +214,7 @@ func TestRepoRESTEndpointsDiffBlameDeleteTagForkProveInspect(t *testing.T) {
 	}
 	pResp.Body.Close()
 
-	// 4. POST /v1/memories/beta/tags & GET /v1/memories/beta/tags
+	// 3. POST /v1/memories/beta/tags & GET /v1/memories/beta/tags
 	tResp, err := http.Post(ts.URL+"/v1/memories/beta/tags", "application/json",
 		strings.NewReader(`{"tag":"v2-release","commit":"main","message":"Release v2"}`))
 	if err != nil || tResp.StatusCode != http.StatusOK {
@@ -236,15 +222,7 @@ func TestRepoRESTEndpointsDiffBlameDeleteTagForkProveInspect(t *testing.T) {
 	}
 	tResp.Body.Close()
 
-	// 5. POST /v1/memories/beta/fork
-	fResp, err := http.Post(ts.URL+"/v1/memories/beta/fork", "application/json",
-		strings.NewReader(`{"branch":"main","newRepo":"beta-fork","autoAnchor":true}`))
-	if err != nil || fResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST fork failed: %v %+v", err, fResp)
-	}
-	fResp.Body.Close()
-
-	// 6. Export .nkt capsule & inspect read-only via POST /v1/capsules/inspect!
+	// 4. Export .nkt capsule & inspect read-only via POST /v1/capsules/inspect!
 	_, _, capRaw, err := mem.ExportCapsule(ctx, "beta", "main", "")
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +243,7 @@ func TestRepoRESTEndpointsDiffBlameDeleteTagForkProveInspect(t *testing.T) {
 		t.Fatalf("unexpected inspect-capsule output: %+v", inspOut)
 	}
 
-	// 7. DELETE /v1/memories/beta/file + POST /v1/memories/beta/revert
+	// 5. DELETE /v1/memories/beta/file
 	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/v1/memories/beta/file",
 		strings.NewReader(`{"branch":"main","path":"a.md","autoAnchor":true}`))
 	delReq.Header.Set("Content-Type", "application/json")
@@ -273,16 +251,5 @@ func TestRepoRESTEndpointsDiffBlameDeleteTagForkProveInspect(t *testing.T) {
 	if err != nil || dResp.StatusCode != http.StatusOK {
 		t.Fatalf("DELETE /file failed: %v %+v", err, dResp)
 	}
-	var delC struct {
-		CommitHash string `json:"commitHash"`
-	}
-	_ = json.NewDecoder(dResp.Body).Decode(&delC)
 	dResp.Body.Close()
-
-	revResp, err := http.Post(ts.URL+"/v1/memories/beta/revert", "application/json",
-		strings.NewReader(`{"branch":"main","commit":"`+delC.CommitHash+`","autoAnchor":true}`))
-	if err != nil || revResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /revert failed: %v %+v", err, revResp)
-	}
-	revResp.Body.Close()
 }

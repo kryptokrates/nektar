@@ -197,22 +197,7 @@ func TestMyersDiffBlameDeleteRevertCherryPickForkTagAndTimeTravel(t *testing.T) 
 		t.Fatalf("unexpected Myers patch: %+v", patch)
 	}
 
-	// 2. Cryptographic + BSV UTXO Blame via go-git git.Blame
-	blame, err := svc.RepoBlame(ctx, "arch", "main", "", "notes/design.md")
-	if err != nil {
-		t.Fatalf("RepoBlame: %v", err)
-	}
-	if len(blame) != 3 {
-		t.Fatalf("expected 3 blame lines, got %d: %+v", len(blame), blame)
-	}
-	if blame[0].CommitHash != r1.CommitHash || blame[0].AnchorTxID == "" {
-		t.Fatalf("line 1 should blame commit 1 with anchor UTXO, got %+v", blame[0])
-	}
-	if blame[2].CommitHash != r2.CommitHash || blame[2].AnchorTxID == "" {
-		t.Fatalf("line 3 should blame commit 2 with anchor UTXO, got %+v", blame[2])
-	}
-
-	// 3. Epistemic Time-Travel Recall pinned to immutable tag v1.0-audit (must NOT see "gamma"!)
+	// 2. Epistemic Time-Travel Recall pinned to immutable tag v1.0-audit (must NOT see "gamma"!)
 	past, err := svc.Recall(ctx, RecallInput{
 		Repo:     "arch",
 		AtCommit: "v1.0-audit",
@@ -233,58 +218,13 @@ func TestMyersDiffBlameDeleteRevertCherryPickForkTagAndTimeTravel(t *testing.T) 
 		t.Fatalf("time-travel recall missed historical 'alpha': err=%v res=%+v", err, pastHit)
 	}
 
-	// 4. Non-destructive git rm (DeleteFile) + RevertCommit restoring the deleted file!
-	delC, err := svc.DeleteFile(ctx, "arch", "main", "notes/design.md", "Retire design doc", true, nil)
-	if err != nil {
+	// 3. Non-destructive git rm (DeleteFile)!
+	if _, err := svc.DeleteFile(ctx, "arch", "main", "notes/design.md", "Retire design doc", true, nil); err != nil {
 		t.Fatalf("DeleteFile: %v", err)
 	}
 	_, trDel, _, err := svc.RepoTree(ctx, "arch", "main", "")
 	if err != nil || len(trDel.Entries) != 0 {
 		t.Fatalf("expected empty tree after git rm, got err=%v entries=%+v", err, trDel)
-	}
-	revRes, err := svc.RevertCommit(ctx, "arch", "main", delC.CommitHash, true, nil)
-	if err != nil || revRes.Commit == nil {
-		t.Fatalf("RevertCommit: err=%v res=%+v", err, revRes)
-	}
-	_, trRestored, _, err := svc.RepoTree(ctx, "arch", "main", "")
-	if err != nil || len(trRestored.Entries) != 1 || trRestored.Entries[0].Path != "notes/design.md" {
-		t.Fatalf("expected notes/design.md restored after revert, got %+v", trRestored)
-	}
-
-	// 5. CherryPickCommit from an experimental branch onto main.
-	if _, err := svc.CreateBranch(ctx, "arch", "exp", "main"); err != nil {
-		t.Fatal(err)
-	}
-	cpSource, err := svc.Remember(ctx, RememberInput{
-		Shard: "arch", Branch: "exp", Path: "notes/cherry.md", Text: "cherry picked wisdom", CommitMessage: "Add cherry",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cpRes, err := svc.CherryPickCommit(ctx, "arch", "main", cpSource.CommitHash, true, nil)
-	if err != nil || cpRes.Commit == nil {
-		t.Fatalf("CherryPickCommit: err=%v res=%+v", err, cpRes)
-	}
-	_, trAfterCP, _, err := svc.RepoTree(ctx, "arch", "main", "")
-	if err != nil || len(trAfterCP.Entries) != 2 {
-		t.Fatalf("expected 2 files on main after cherry-pick, got %+v", trAfterCP)
-	}
-
-	// 6. ForkRepo creates isolated repo with distinct BRC-43 GenesisShardID and parent link!
-	srcSum, err := svc.GetRepoSummary(ctx, "arch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	forkSum, err := svc.ForkRepo(ctx, "arch", "main", "arch-fork", true, nil)
-	if err != nil {
-		t.Fatalf("ForkRepo: %v", err)
-	}
-	if forkSum.GenesisShardID == "" || forkSum.GenesisShardID == srcSum.GenesisShardID {
-		t.Fatalf("expected distinct GenesisShardID for fork, src=%s fork=%s", srcSum.GenesisShardID, forkSum.GenesisShardID)
-	}
-	forkLog, err := svc.RepoLog(ctx, "arch-fork", "main", 5)
-	if err != nil || len(forkLog) != 1 || len(forkLog[0].Parents) != 1 || forkLog[0].Parents[0].RepoGenesis != srcSum.GenesisShardID {
-		t.Fatalf("expected fork genesis commit to link parent RepoGenesis=%s, got %+v", srcSum.GenesisShardID, forkLog)
 	}
 }
 

@@ -300,55 +300,6 @@ func TestRCA4_ReceiptChainIntegrityAndRotateCrashRecovery(t *testing.T) {
 	}
 }
 
-// TestRCA6_RevertAndCherryPickAutoMergeNonOverlappingLines verifies RevertCommit & CherryPickCommit
-// use the shared line-level ThreeWayMergeWithBase engine instead of failing on whole-file mismatch.
-func TestRCA6_RevertAndCherryPickAutoMergeNonOverlappingLines(t *testing.T) {
-	ctx := context.Background()
-	svc, _ := newHardeningService(t)
-
-	// Base file with 5 lines.
-	base := "line1\nline2\nline3\nline4\nline5\n"
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "merge3", Path: "doc.txt", Text: base}); err != nil {
-		t.Fatal(err)
-	}
-	// Commit 2 modifies line1 only.
-	c2, err := svc.Remember(ctx, RememberInput{Shard: "merge3", Path: "doc.txt", Text: "LINE1_MOD\nline2\nline3\nline4\nline5\n"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Commit 3 modifies line5 only.
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "merge3", Path: "doc.txt", Text: "LINE1_MOD\nline2\nline3\nline4\nLINE5_MOD\n"}); err != nil {
-		t.Fatal(err)
-	}
-	// Reverting commit 2 on top of commit 3 MUST auto-merge cleanly to "line1\nline2\nline3\nline4\nLINE5_MOD\n"!
-	rev, err := svc.RevertCommit(ctx, "merge3", "main", c2.CommitHash, false, nil)
-	if err != nil {
-		t.Fatalf("expected RevertCommit to auto-merge non-overlapping line edit, got err=%v res=%+v", err, rev)
-	}
-	_, tr, blobs, err := svc.RepoTree(ctx, "merge3", "main", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got string
-	for _, e := range tr.Entries {
-		if e.Path == "doc.txt" {
-			b := blobs[e.BlobHash]
-			if !b.Encrypted || len(b.Inline) != 0 {
-				t.Fatalf("expected reverted CLKA blob to stay encrypted at rest, got encrypted=%v inlineLen=%d", b.Encrypted, len(b.Inline))
-			}
-			pt, ok := svc.OpenBlobAuthorized(ctx, b, ownerPrincipal(), false)
-			if !ok {
-				t.Fatal("OpenBlobAuthorized failed on reverted CLKA blob")
-			}
-			got = string(pt)
-		}
-	}
-	want := "line1\nline2\nline3\nline4\nLINE5_MOD\n"
-	if got != want {
-		t.Fatalf("RevertCommit auto-merge mismatch:\ngot:  %q\nwant: %q", got, want)
-	}
-}
-
 // TestRCA7_SetPolicyAndAddRulesFailClosedOnDBError verifies SetPolicy/AddRules do not silently
 // diverge RAM from disk when SQLite writes fail.
 func TestRCA7_SetPolicyAndAddRulesFailClosedOnDBError(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -195,6 +196,35 @@ func (a *App) refreshDesktopBrc100Session(ctx context.Context, force bool) {
 	}
 }
 
+func (a *App) resolveDisplayHandle(pub, nodeNet string, mismatch bool) (*string, *string) {
+	if mismatch {
+		return nil, nil
+	}
+	if a.disc != nil {
+		if rec, ok := a.disc.LocalClaimedHandle(); ok && strings.TrimSpace(rec.Acct) != "" {
+			h := rec.Acct
+			var bfDomain *string
+			if d := strings.TrimSpace(rec.Domain); d != "" {
+				bfDomain = &d
+			}
+			return &h, bfDomain
+		}
+	}
+	if pub == "" {
+		return nil, nil
+	}
+	dom := "nektar.run"
+	if nodeNet == "testnet" {
+		dom = "testnet.nektar.run"
+	}
+	if _, acct := discovery.DeriveKeyIdentityHandle(pub, dom); acct != "" {
+		h := acct
+		d := dom
+		return &h, &d
+	}
+	return nil, nil
+}
+
 func (a *App) buildBrc100WalletState(balSpendable, balConfirmed uint64) Brc100WalletState {
 	ch := a.mem.Chain()
 	nodeNet := normalizeBrcNet(ch.Network())
@@ -246,16 +276,7 @@ func (a *App) buildBrc100WalletState(balSpendable, balConfirmed uint64) Brc100Wa
 		v := sess.LastConnectedAt
 		lastConn = &v
 	}
-	var bfHandle, bfDomain *string
-	if !mismatch && a.disc != nil {
-		if rec, ok := a.disc.LocalClaimedHandle(); ok && strings.TrimSpace(rec.Acct) != "" {
-			h := rec.Acct
-			bfHandle = &h
-			if d := strings.TrimSpace(rec.Domain); d != "" {
-				bfDomain = &d
-			}
-		}
-	}
+	bfHandle, bfDomain := a.resolveDisplayHandle(pub, nodeNet, mismatch)
 	return Brc100WalletState{
 		CustodyMode:            custodyMode,
 		Connected:              true,

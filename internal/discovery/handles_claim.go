@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,22 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
 )
+
+// DeriveKeyIdentityHandle deterministically derives a canonical, zero-config identity handle
+// (`id-<12-hex>@<domain>`) directly from Hash160 of a 33-byte compressed identity public key.
+func DeriveKeyIdentityHandle(pubHex, domain string) (localPart, acct string) {
+	_, pubBytes, err := core.ParseStrictCompressedPubKey(strings.ToLower(strings.TrimSpace(pubHex)))
+	if err != nil || len(pubBytes) != 33 {
+		return "", ""
+	}
+	h160 := core.Hash160(pubBytes)
+	localPart = "id-" + hex.EncodeToString(h160[:6])
+	dom := strings.ToLower(strings.TrimSpace(domain))
+	if dom == "" {
+		dom = "nektar.run"
+	}
+	return localPart, localPart + "@" + dom
+}
 
 const (
 	registeredHandlesStoreKey  = "registered_handles_v1"

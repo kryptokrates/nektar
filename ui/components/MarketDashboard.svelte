@@ -24,14 +24,12 @@
     normalizeFreshnessOption,
     normalizeRightsOption
   } from '../lib/diff'
-  import { fmtSatsLabel, fmtSignedSatsLabel, SATS_TOOLTIP } from '../lib/copy'
+  import { fmtSatsLabel, SATS_TOOLTIP } from '../lib/copy'
   import { agoUnix, firstLine, prettyMemoryName, shortHash } from '../lib/format'
   import {
     describeHubIncentive,
     extractHandleDomain,
-    formatBfingerHandle,
     partitionOffersByPolicy,
-    validateBfingerLocalPart,
     type StoreFeedMode,
     type StoreSortMode
   } from '../lib/storefront'
@@ -62,6 +60,7 @@
   import StoreLiveTicker from './StoreLiveTicker.svelte'
   import StoreDetailedList from './StoreDetailedList.svelte'
   import StoreWantedTab from './StoreWantedTab.svelte'
+  import StoreOrdersView from './StoreOrdersView.svelte'
 
   interface Props {
     s: State
@@ -105,7 +104,6 @@
 
   // 5-tab Store hangout (Discover | Wanted | Publishing | Hubs | Orders)
   let mainTab = $state<'discover' | 'wanted' | 'shelf' | 'hubs' | 'settlements'>('discover')
-  let showAuditLog = $state(false)
 
   // Default to policy-matched packs first; supports Watchlist & Cards/Detailed view
   let feedMode = $state<StoreFeedMode | 'watchlist'>('matching')
@@ -178,12 +176,9 @@
     return 'Outside'
   }
 
-  // BSV Desktop Identity & bfinger handle drawer
+  // Read-only BSV Desktop Identity drawer (predefined from Identity Key / auto-hydrated bfinger)
   let identityDrawerOpen = $state(false)
-  let handleLocalDraft = $state('')
-  let handleDomainDraft = $state('hub.nektar.run')
-  let handleBusy = $state(false)
-  let handleErr = $state('')
+  let identitySyncBusy = $state(false)
   let connectingWallet = $state(false)
 
   // Hub sync & add-hub controls
@@ -269,15 +264,6 @@
     }
   })
 
-  $effect(() => {
-    if (identity?.localPart && !handleLocalDraft) {
-      handleLocalDraft = identity.localPart
-    }
-    if (identity?.domain && !identityDrawerOpen) {
-      handleDomainDraft = identity.domain
-    }
-  })
-
   const hubs = $derived<HubCatalogEntry[]>(s.hubs ?? [])
   const connectedHubs = $derived(hubs.filter((h) => h.connected))
   const connectedHubCount = $derived(connectedHubs.length)
@@ -286,14 +272,6 @@
     const map = new Map<string, HubCatalogEntry>()
     for (const h of hubs) map.set(h.url, h)
     return map
-  })
-
-  const hubDomains = $derived.by(() => {
-    const set = new Set<string>(['hub.nektar.run'])
-    for (const h of connectedHubs) {
-      set.add(extractHandleDomain(h.url))
-    }
-    return Array.from(set)
   })
 
   const policyConflicts = $derived(detectPolicyConflicts(activePolicy, governance))
@@ -607,36 +585,19 @@
     onToast('BSV Identity Key copied')
   }
 
-  async function claimBfinger(e: Event) {
-    e.preventDefault()
-    handleErr = ''
-    const check = validateBfingerLocalPart(handleLocalDraft)
-    if (!check.ok) {
-      handleErr = check.error
-      return
-    }
-    if (!brc100Gate.allowed) {
-      handleErr = 'Connect BSV Desktop wallet first to sign your bfinger handle.'
-      return
-    }
-    handleBusy = true
+  async function refreshIdentityFromChain() {
+    if (identitySyncBusy) return
+    identitySyncBusy = true
     try {
-      const r = await operatorJSON<{ ok?: boolean; identity?: { handle?: string }; error?: string }>(
-        'POST',
-        '/v1/identity/bfinger',
-        { localPart: check.value, domain: handleDomainDraft },
-        `Bind bfinger handle ${formatBfingerHandle(check.value, handleDomainDraft)}`
-      )
-      if (!r || !r.ok || !r.data.ok) {
-        handleErr = r?.data.error ?? 'Could not bind bfinger handle'
-        onToast(handleErr, true)
+      const r = await fetch('/v1/identity/bfinger?refresh=1')
+      if (!r.ok) {
+        onToast('Could not refresh identity profile', true)
         return
       }
       await onRefresh()
-      identityDrawerOpen = false
-      onToast(`Bound ${r.data.identity?.handle ?? formatBfingerHandle(check.value, handleDomainDraft)} to BSV Desktop key`)
+      onToast('Identity synced from key')
     } finally {
-      handleBusy = false
+      identitySyncBusy = false
     }
   }
 
@@ -1046,7 +1007,7 @@
           </svg>
         </button>
       {/if}
-      <!-- BSV Desktop Identity Key & bfinger Handle Control -->
+      <!-- Predefined BSV Desktop Identity Key Pill (read-only) -->
       {#if brc100Gate.allowed && identityPub}
         <button
           type="button"
@@ -1054,14 +1015,10 @@
           class:active={identityDrawerOpen}
           onclick={() => (identityDrawerOpen = !identityDrawerOpen)}
           data-testid="store-identity-btn"
-          title={`BSV Identity Key: ${identityPub}`}
+          title={`Predefined from BSV Identity Key: ${identityPub}`}
         >
           <span class="id-dot" aria-hidden="true"></span>
-          {#if activeHandle}
-            <strong class="ink">{activeHandle}</strong>
-          {:else}
-            <span class="amber">Claim @handle</span>
-          {/if}
+          <strong class="ink mono">{activeHandle ?? shortHash(identityPub, 8, 6)}</strong>
         </button>
       {:else}
         <button
@@ -1070,7 +1027,7 @@
           disabled={connectingWallet}
           onclick={() => void connectDesktopWalletDirect()}
           data-testid="store-connect-desktop-btn"
-          title="Connect BSV Desktop to sign packs and bind your bfinger handle"
+          title="Connect BSV Desktop to sign packs with your self-controlled Identity Key"
         >
           {connectingWallet ? 'Connecting…' : 'Connect BSV'}
         </button>
@@ -1093,53 +1050,43 @@
     </div>
   </header>
 
-  <!-- Expandable BSV Desktop Identity & bfinger Handle Bar -->
+  <!-- Read-Only Predefined BSV Desktop Identity Bar -->
   {#if identityDrawerOpen && brc100Gate.allowed && identityPub}
-    <form class="identity-drawer" novalidate onsubmit={claimBfinger} data-testid="bfinger-claim-form">
+    <div class="identity-drawer" data-testid="bfinger-identity-bar">
       <div class="id-d-left">
         <div class="id-d-line xs">
-          <strong class="ink">BSV Desktop Identity Key</strong>
+          <strong class="ink">BSV Identity</strong>
           <span class="mut2">·</span>
-          <code class="mono ink2">{shortHash(identityPub, 12, 8)}</code>
+          <code class="mono ink2">{activeHandle ?? shortHash(identityPub, 12, 8)}</code>
+          <span class="mut2">·</span>
+          <code class="mono mut">{shortHash(identityPub, 10, 6)}</code>
           <button type="button" class="link-inline xs" onclick={() => void copyIdentityKey()}>Copy key</button>
-          {#if identity?.boundViaBrc100 && activeHandle}
+          {#if identity?.source === 'bfinger'}
             <span class="mut2">·</span>
-            <span class="ok">Signed by {identity.signedByProvider ?? 'BSV Desktop'}</span>
+            <span class="ok">Verified bfinger ✓</span>
+          {:else}
+            <span class="mut2">·</span>
+            <span class="ok">Predefined from key ✓</span>
           {/if}
         </div>
         <p class="xs mut m0">
-          Bind a <span class="mono">bfinger</span> handle to your BSV Desktop Identity Key. Buyers pin this key on first use so no hub can spoof your published packs.
+          Your identity is derived automatically from your BSV Desktop key (and synced read-only from <span class="mono">bfinger</span> when published). No manual handle setup required.
         </p>
       </div>
 
-      <div class="id-d-form">
-        <div class="handle-combo">
-          <input
-            type="text"
-            class="in-handle"
-            bind:value={handleLocalDraft}
-            oninput={() => (handleErr = '')}
-            placeholder="your-handle"
-            aria-label="bfinger handle name"
-            data-testid="bfinger-local-input"
-          />
-          <span class="at-sep mono xs mut">@</span>
-          <select class="in-domain mono xs" bind:value={handleDomainDraft} aria-label="bfinger hub domain">
-            {#each hubDomains as dom (dom)}
-              <option value={dom}>{dom}</option>
-            {/each}
-          </select>
-        </div>
-        <button type="submit" class="btn-pri sm-btn" disabled={handleBusy || !handleLocalDraft.trim()} data-testid="bfinger-bind-btn">
-          {handleBusy ? 'Signing…' : activeHandle ? 'Update handle' : 'Sign & bind'}
+      <div class="id-d-actions">
+        <button
+          type="button"
+          class="hdr-btn"
+          disabled={identitySyncBusy}
+          onclick={() => void refreshIdentityFromChain()}
+          data-testid="bfinger-refresh-btn"
+        >
+          {identitySyncBusy ? 'Syncing…' : 'Sync bfinger'}
         </button>
         <button type="button" class="hdr-btn" onclick={() => (identityDrawerOpen = false)}>Close</button>
       </div>
-
-      {#if handleErr}
-        <div class="xs bad id-d-err" role="alert" data-testid="bfinger-error">{handleErr}</div>
-      {/if}
-    </form>
+    </div>
   {/if}
 
   {#if addHubOpen}
@@ -2152,95 +2099,23 @@
       </div>
     </div>
 
-  <!-- TAB 4: ORDERS (Clean Stat Tiles + Crisp Rows) -->
+  <!-- TAB 4: ORDERS (Cards & Expandable Detailed View + Settlement Proofs) -->
   {:else}
     <div class="tab-scroll" data-testid="market-settlements-tab">
-      <div class="ord-kpis mono num">
-        <div class="ord-kpi">
-          <strong class="ok" title={SATS_TOOLTIP}>+{fmtSatsLabel(summary?.totalEarnedSats ?? 0)}</strong>
-          <span class="xs mut">Earned</span>
-        </div>
-        <div class="ord-kpi">
-          <strong class="ink" title={SATS_TOOLTIP}>-{fmtSatsLabel(summary?.totalSpentSats ?? 0)}</strong>
-          <span class="xs mut">Spent</span>
-        </div>
-        <div class="ord-kpi">
-          <strong class="ink" title={SATS_TOOLTIP}>{fmtSatsLabel(summary?.netSats ?? 0)}</strong>
-          <span class="xs mut">Net</span>
-        </div>
-        <div class="ord-kpi">
-          <strong class="ink">{deals.length}</strong>
-          <span class="xs mut">Orders</span>
-        </div>
-      </div>
-
-      <section class="shelf-sec">
-        <div class="shelf-hd">
-          <h3>History</h3>
-          <span class="xs mut2 mono num">{deals.length}</span>
-        </div>
-        {#if deals.length === 0}
-          <div class="empty-inline xs mut">No purchases or sales yet.</div>
-        {:else}
-          <div class="ord-list">
-            {#each deals as d (d.id)}
-              <div class="ord-row">
-                <div class="ord-main">
-                  <strong class="ink">{prettyMemoryName(d.shard)}</strong>
-                  <span class="xs mut">
-                    {d.role === 'seller' ? 'Sold' : 'Bought'} · {agoUnix(d.at)}
-                  </span>
-                </div>
-                <div class="pr-right">
-                  <strong class="mono num" class:ok={d.deltaSats >= 0} class:ink={d.deltaSats < 0} title={SATS_TOOLTIP}>
-                    {fmtSignedSatsLabel(d.deltaSats)}
-                  </strong>
-                  <button type="button" class="hdr-btn" onclick={() => onOpenMemory(d.shard)}>Open</button>
-                  {#if d.canRate && !ratedDeals[d.id]}
-                    <button type="button" class="quiet-btn xs" onclick={() => rateDeal(d.id, 'useful')}>Helpful</button>
-                  {/if}
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
-
-      {#if marketDecisions.length > 0}
-        <div class="ord-audit">
-          <button
-            type="button"
-            class="quiet-btn xs"
-            onclick={() => (showAuditLog = !showAuditLog)}
-            data-testid="market-audit-log-toggle"
-          >
-            {developerMode || showAuditLog ? 'Hide receipts ▴' : `Settlement proofs (${marketDecisions.length}) ▾`}
-          </button>
-          {#if developerMode || showAuditLog}
-            <div class="ord-list">
-              {#each marketDecisions as dec (dec.id)}
-                <div class="ord-row">
-                  <div class="ord-main">
-                    <strong class="ink sm">{dec.summary}</strong>
-                    <span class="xs mono mut">
-                      Block #{dec.blockHeight.toLocaleString()} · {agoUnix(dec.at)}
-                    </span>
-                  </div>
-                  {#if dec.receiptToken && onInspectReceipt}
-                    <button
-                      type="button"
-                      class="hdr-btn"
-                      onclick={() => dec.receiptToken && onInspectReceipt(dec.receiptToken)}
-                    >
-                      Proof →
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/if}
+      <StoreOrdersView
+        {deals}
+        {summary}
+        {marketDecisions}
+        network={s.network}
+        {viewMode}
+        {showFiatHints}
+        {ratedDeals}
+        onViewModeChange={setViewMode}
+        {onOpenMemory}
+        onRateDeal={rateDeal}
+        {onInspectReceipt}
+        {onToast}
+      />
     </div>
   {/if}
 </div>
@@ -2393,43 +2268,11 @@
     gap: 0.4rem;
     flex-wrap: wrap;
   }
-  .id-d-form {
+  .id-d-actions {
     display: flex;
     align-items: center;
     gap: 0.45rem;
     flex-wrap: wrap;
-  }
-  .handle-combo {
-    display: inline-flex;
-    align-items: center;
-    background: var(--surf);
-    border: 1px solid var(--line2);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .in-handle {
-    border: 0;
-    background: transparent;
-    padding: 0.36rem 0.55rem;
-    width: 140px;
-    font-size: 12.5px;
-    color: var(--ink);
-  }
-  .in-handle:focus {
-    outline: none;
-  }
-  .at-sep {
-    padding: 0 0.15rem;
-  }
-  .in-domain {
-    border: 0;
-    border-left: 1px solid var(--line);
-    background: var(--surf2);
-    color: var(--ink2);
-    padding: 0.36rem 0.5rem;
-  }
-  .id-d-err {
-    width: 100%;
   }
 
   .inline-drawer {
@@ -3319,53 +3162,6 @@
     margin-left: auto;
   }
 
-  /* Orders Tab */
-  .ord-kpis {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.75rem;
-  }
-  .ord-kpi {
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 11px;
-    padding: 0.85rem 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.18rem;
-  }
-  .ord-kpi strong {
-    font-size: 17px;
-    font-weight: 700;
-  }
-  .ord-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-  }
-  .ord-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.85rem 1rem;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-  }
-  .ord-main {
-    display: flex;
-    flex-direction: column;
-    gap: 0.18rem;
-    min-width: 0;
-  }
-  .ord-audit {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.7rem;
-  }
-
   /* Shared Form Styles */
   .box-area {
     width: 100%;
@@ -3530,9 +3326,6 @@
   @media (max-width: 960px) {
     .lp-grid {
       grid-template-columns: 1fr;
-    }
-    .ord-kpis {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .pr-meta {
       margin-left: 0;

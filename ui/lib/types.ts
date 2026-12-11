@@ -325,7 +325,7 @@ type KeyLifecycleState = {
 export type MemoryModality = 'fact' | 'hypothesis' | 'obligation'
 export type ProofMode = 'exact' | 'derivation' | 'formal_derivation' | 'zk_private'
 
-type DecisionChainEntry = {
+export type DecisionChainEntry = {
   id: string
   at: number
   kind: 'ground' | 'market_buy' | 'box_call' | 'policy' | 'retract' | 'key_event'
@@ -1034,6 +1034,9 @@ type BfingerIdentity = {
   domain: string
   identityPubKey: string | null
   boundViaBrc100: boolean
+  identityPinned?: boolean
+  source?: 'bfinger' | 'identity_key' | string
+  derivedFromKey?: boolean
   signedByProvider: string | null
   verifiedAt: number | null
   resolveUrl: string | null

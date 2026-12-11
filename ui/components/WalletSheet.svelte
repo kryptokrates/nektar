@@ -5,7 +5,6 @@
   import { fmtSatsLabel, fmtSignedSatsLabel, SATS_TOOLTIP } from '../lib/copy'
   import { formatFiatApprox } from '../lib/friendlyUx'
   import { shortHash } from '../lib/format'
-  import { extractHandleDomain, formatBfingerHandle, validateBfingerLocalPart } from '../lib/storefront'
 
   interface WalletAction {
     txid?: string
@@ -63,13 +62,7 @@
   const killSwitchOn = $derived(Boolean(s.autonomy?.killSwitch))
   const activePolicies = $derived((s.settings?.policies ?? []).filter((p) => p.active && !p.revokedAt))
   const bfingerHandle = $derived(s.identity?.handle ?? brc100?.bfingerHandle ?? null)
-  const bfingerDomain = $derived(
-    s.identity?.domain ?? extractHandleDomain((s.hubs ?? []).find((h) => h.connected)?.url)
-  )
-  let handleEditOpen = $state(false)
-  let handleDraft = $state('')
-  let handleBusy = $state(false)
-  let handleErr = $state('')
+  const isBfingerVerified = $derived(s.identity?.source === 'bfinger')
 
   const spentToday = $derived(s.treasury.spendGuard?.spentToday ?? s.treasury.dailySpent ?? 0)
   const dailyCap = $derived(Math.max(1, s.marketBook?.activePolicy?.maxPerDay ?? s.treasury.spendGuard?.maxPerDay ?? 20000))
@@ -171,35 +164,6 @@
     if (!key) return
     await navigator.clipboard.writeText(key).catch(() => {})
     onToast('BSV Identity Key copied')
-  }
-
-  async function saveBfingerHandle(e: Event) {
-    e.preventDefault()
-    handleErr = ''
-    const check = validateBfingerLocalPart(handleDraft)
-    if (!check.ok) {
-      handleErr = check.error
-      return
-    }
-    handleBusy = true
-    try {
-      const r = await operatorJSON<{ ok?: boolean; identity?: { handle?: string }; error?: string }>(
-        'POST',
-        '/v1/identity/bfinger',
-        { localPart: check.value, domain: bfingerDomain },
-        `Sign bfinger handle ${formatBfingerHandle(check.value, bfingerDomain)}`
-      )
-      if (!r || !r.ok || !r.data.ok) {
-        handleErr = r?.data.error ?? 'Could not bind bfinger handle'
-        onToast(handleErr, true)
-        return
-      }
-      handleEditOpen = false
-      onToast(`Bound ${r.data.identity?.handle ?? formatBfingerHandle(check.value, bfingerDomain)}`)
-      await onRefresh()
-    } finally {
-      handleBusy = false
-    }
   }
 
   function pickPreset(p: 'secure' | 'standard' | 'easy') {
@@ -311,49 +275,14 @@
         {/if}
 
         <div class="id-row xs" data-testid="wallet-bfinger-row">
-          <span class="mut">Store handle</span>
+          <span class="mut">Identity</span>
           <span class="id-val">
-            {#if bfingerHandle}
-              <strong class="ink">{bfingerHandle}</strong>
-            {:else}
-              <span class="mut2">Not set yet</span>
-            {/if}
-            <button
-              type="button"
-              class="link-btn xs"
-              disabled={identityMismatch}
-              onclick={() => {
-                handleDraft = s.identity?.localPart ?? ''
-                handleErr = ''
-                handleEditOpen = !handleEditOpen
-              }}
-            >
-              {handleEditOpen ? 'Cancel' : bfingerHandle ? 'Edit' : 'Choose'}
-            </button>
+            <strong class="ink mono">{bfingerHandle ?? shortHash(brc100.identityPubKey, 10, 8)}</strong>
+            <span class="xs" class:ok={isBfingerVerified} class:mut={!isBfingerVerified}>
+              {isBfingerVerified ? 'bfinger ✓' : 'From key'}
+            </span>
           </span>
         </div>
-
-        {#if handleEditOpen}
-          <form class="bf-form" novalidate onsubmit={saveBfingerHandle} data-testid="wallet-bfinger-form">
-            <div class="bf-input-row">
-              <input
-                type="text"
-                class="in xs"
-                bind:value={handleDraft}
-                oninput={() => (handleErr = '')}
-                placeholder="your-name"
-                aria-label="Store handle name"
-              />
-              <span class="mono xs mut">@{bfingerDomain}</span>
-              <button type="submit" class="btn-pri xs-btn" disabled={handleBusy || !handleDraft.trim()}>
-                {handleBusy ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-            {#if handleErr}
-              <span class="xs bad" role="alert">{handleErr}</span>
-            {/if}
-          </form>
-        {/if}
       {/if}
     {:else}
       <p class="mut sm">
@@ -548,22 +477,6 @@
     align-items: center;
     gap: 0.45rem;
     color: var(--ink2);
-  }
-  .bf-form {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding-top: 0.35rem;
-  }
-  .bf-input-row {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .xs-btn {
-    padding: 0.32rem 0.65rem;
-    font-size: 12px;
-    white-space: nowrap;
   }
 
   .bal-block {

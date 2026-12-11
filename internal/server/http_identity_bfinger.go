@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/kryptokrates/nektar/internal/discovery"
 )
 
 func (a *App) buildBfingerIdentityState() map[string]any {
@@ -34,6 +36,8 @@ func (a *App) buildBfingerIdentityState() map[string]any {
 	var resolveURL any
 	var verifiedAt any
 	tofuPinned := false
+	derivedFromKey := false
+	source := "identity_key"
 	if a.disc != nil {
 		if rec, ok := a.disc.LocalClaimedHandle(); ok && strings.TrimSpace(rec.Acct) != "" {
 			handle = rec.Acct
@@ -41,9 +45,18 @@ func (a *App) buildBfingerIdentityState() map[string]any {
 			domain = firstNonEmpty(strings.TrimSpace(rec.Domain), domain)
 			resolveURL = "https://" + domain + "/.well-known/bsvalias"
 			tofuPinned = true
+			source = "bfinger"
 			if rec.UpdatedAt > 0 {
 				verifiedAt = rec.UpdatedAt
 			}
+		}
+	}
+	if handle == nil && idPub != "" {
+		if lp, acct := discovery.DeriveKeyIdentityHandle(idPub, domain); acct != "" {
+			handle = acct
+			localPart = lp
+			tofuPinned = true
+			derivedFromKey = true
 		}
 	}
 	var pubVal any
@@ -58,6 +71,8 @@ func (a *App) buildBfingerIdentityState() map[string]any {
 		"boundViaBrc100":    boundViaBrc100,
 		"identityPinned":    identityPinned,
 		"pinnedIdentityPub": pinnedPubVal,
+		"source":            source,
+		"derivedFromKey":    derivedFromKey,
 		"signedByProvider":  nil,
 		"verifiedAt":        verifiedAt,
 		"resolveUrl":        resolveURL,
@@ -66,7 +81,10 @@ func (a *App) buildBfingerIdentityState() map[string]any {
 	}
 }
 
-func (a *App) handleIdentityBfingerGet(w http.ResponseWriter, _ *http.Request) {
+func (a *App) handleIdentityBfingerGet(w http.ResponseWriter, r *http.Request) {
+	if r != nil && r.URL.Query().Get("refresh") == "1" {
+		a.hydrateDesktopHandleBestEffort(r.Context())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"identity": a.buildBfingerIdentityState(),

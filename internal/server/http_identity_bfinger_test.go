@@ -67,6 +67,10 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 	if !idResp.OK || idResp.Identity == nil || idResp.Identity["identityPubKey"] == "" {
 		t.Fatalf("unexpected identity response: %+v", idResp)
 	}
+	wantLP, wantAcct := discovery.DeriveKeyIdentityHandle(port.IdentityPubHex(), "nektar.run")
+	if idResp.Identity["handle"] != wantAcct || idResp.Identity["localPart"] != wantLP || idResp.Identity["source"] != "identity_key" || idResp.Identity["derivedFromKey"] != true {
+		t.Fatalf("expected predefined key-derived identity %q, got %+v", wantAcct, idResp.Identity)
+	}
 
 	// 2. GET /state exposes identity field for HeaderBar, WalletSheet, and Storefront.
 	req = httptest.NewRequest(http.MethodGet, "/state", nil)

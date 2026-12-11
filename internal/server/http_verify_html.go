@@ -512,66 +512,6 @@ func (a *App) renderVerifyInspectorHTML(w http.ResponseWriter, r *http.Request, 
 	)
 }
 
-func (a *App) renderBoxReceiptHTML(w http.ResponseWriter, tok string, ok bool, reason string, box, version, mode, commit, inputHash, outputHash, output, payTx string, paidSats uint64) {
-	verdict := "red"
-	label := "Box verification failed"
-	if ok {
-		verdict = "green"
-		label = "Verified Box Receipt"
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.WriteHeader(http.StatusOK)
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<title>nektar Box Receipt · %s</title>
-<script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script>
-<style>%s</style></head><body>
-<div class="top">
-  <div class="brand-row">%s<h1 class="title">nektar Box Receipt</h1></div>
-  <span class="status %s"><span class="sdot"></span>%s</span>
-</div>
-%s
-<div class="section">
-  <div class="sec-hdr"><span>Execution summary</span><span class="mut mono">%s · %s · %d sats</span></div>
-  <pre class="box-out mono">%s</pre>
-</div>
-<div class="proof-wrap">
-  <details>
-    <summary>Technical &amp; cryptographic proof</summary>
-    <dl class="kv mono">
-      <dt>Receipt</dt><dd>%s</dd>
-      <dt>Box</dt><dd>%s v%s</dd>
-      <dt>Commit hash</dt><dd>%s</dd>
-      <dt>Input SHA-256</dt><dd>%s</dd>
-      <dt>Output SHA-256</dt><dd>%s</dd>
-      <dt>Payment TX</dt><dd>%s</dd>
-    </dl>
-    <p class="mut" style="font-size:.8rem">Proofs verify deterministic WebAssembly output against the pinned module commit hash and seller signature.</p>
-  </details>
-</div>
-</body></html>`,
-		html.EscapeString(label),
-		verifyInspectorCSS,
-		nektarBrandSVG,
-		verdict, html.EscapeString(label),
-		func() string {
-			if ok || reason == "" {
-				return ""
-			}
-			return `<div class="err-banner">` + html.EscapeString(reason) + `</div>`
-		}(),
-		html.EscapeString(box), html.EscapeString(mode), paidSats,
-		html.EscapeString(output),
-		html.EscapeString(shortHex16(tok)),
-		html.EscapeString(box), html.EscapeString(version),
-		html.EscapeString(shortHex16(commit)),
-		html.EscapeString(shortHex16(inputHash)),
-		html.EscapeString(shortHex16(outputHash)),
-		html.EscapeString(shortHex16(payTx)),
-	)
-}
-
 func (a *App) renderLineageHistoryHTML(w http.ResponseWriter, rep *memory.LineageReport, canEdit bool) {
 	bootstrapJSON := safeJSONForScript(map[string]any{
 		"report":  rep,

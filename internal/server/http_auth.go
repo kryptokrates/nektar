@@ -1210,13 +1210,6 @@ func (a *App) prepareBRC105PaymentWithSplits(
 	}, true
 }
 
-func (a *App) abortPreparedBRC105Payment(prep *preparedBRC105Payment, reason string) {
-	if prep == nil || prep.txid == "" {
-		return
-	}
-	a.releasePaymentClaimLogged(prep.txid, reason)
-}
-
 func (a *App) commitPreparedBRC105Payment(
 	w http.ResponseWriter,
 	r *http.Request,

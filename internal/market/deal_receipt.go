@@ -1,7 +1,6 @@
 package market
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -498,20 +497,6 @@ func dealReceiptNetsMatch(expected, actual string) bool {
 		return ne == "testnet" && na == "testnet"
 	}
 	return (ne == "memory" || ne == "regtest") && (na == "memory" || na == "regtest")
-}
-
-func verifyP2PKHOutputMatchesPayee(lockingScript []byte, payeePubHex string) bool {
-	_, pubBytes, err := core.ParseStrictCompressedPubKey(payeePubHex)
-	if err != nil {
-		return false
-	}
-	pkh := core.Hash160(pubBytes)
-	if len(lockingScript) == 25 &&
-		lockingScript[0] == 0x76 && lockingScript[1] == 0xa9 && lockingScript[2] == 0x14 &&
-		lockingScript[23] == 0x88 && lockingScript[24] == 0xac {
-		return bytes.Equal(lockingScript[3:23], pkh)
-	}
-	return bytes.Contains(lockingScript, pkh)
 }
 
 func verifyReceiptPartySig(role, pubHex, sigHex string, digest []byte) string {

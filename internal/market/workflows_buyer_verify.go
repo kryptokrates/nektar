@@ -465,7 +465,9 @@ func (e *Engine) enrollSettledBuyerSubscription(rctx context.Context, p buyerSet
 		if err == nil && sub != nil && len(p.dealReceiptJSON) > 0 && e.mem != nil && e.mem.DB() != nil {
 			sub.DealReceiptJSON = p.dealReceiptJSON
 			sub.Domains = append([]string(nil), p.in.Want.Domains...)
-			_ = e.mem.DB().UpsertUnifiedSubscription(*sub)
+			if uerr := e.mem.DB().UpsertUnifiedSubscription(*sub); uerr != nil {
+				log.Printf("market: persist buyer unified subscription %s: %v", sub.SubID, uerr)
+			}
 		}
 		return
 	}

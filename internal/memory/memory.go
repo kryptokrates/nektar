@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
@@ -175,7 +174,6 @@ type Service struct {
 	bus              *eventbus.Bus
 	onRemember       func(shard string)
 	onSupersede      func(ev SupersessionEvent)
-	lastActivityUnix atomic.Int64
 	revMu            sync.RWMutex
 	revocationSMT    *core.SparseMerkleTree
 	auditMu          sync.RWMutex

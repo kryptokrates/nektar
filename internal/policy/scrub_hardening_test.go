@@ -33,27 +33,27 @@ func TestScrubBlocksJSONSecretsAndMixedCaseBIP39(t *testing.T) {
 		},
 		{
 			name: "google_api_key",
-			text: "Set GEMINI_API_KEY=AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q for queries",
+			text: "Set GEMINI_API_KEY=AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q for queries",
 		},
 		{
 			name: "gitlab_pat",
-			text: "GitLab runner token glpat-AbCdEfGhIjKlMnOpQrSt12345",
+			text: "GitLab runner token glpat-" + "AbCdEfGhIjKlMnOpQrSt12345",
 		},
 		{
 			name: "huggingface_token",
-			text: "Model mirror uses hf_AbCdEfGhIjKlMnOpQrStUvWxYz123456",
+			text: "Model mirror uses hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz123456",
 		},
 		{
 			name: "npm_and_sendgrid",
-			text: "Publish key npm_AbCdEfGhIjKlMnOpQrStUvWxYz1234567890 in CI",
+			text: "Publish key npm_" + "AbCdEfGhIjKlMnOpQrStUvWxYz1234567890 in CI",
 		},
 		{
 			name: "sendgrid_key",
-			text: "Mail relay key SG.abcdefghijklmnop123456.ABCDEFGHIJKLMNOP1234567890",
+			text: "Mail relay key SG." + "abcdefghijklmnop123456.ABCDEFGHIJKLMNOP1234567890",
 		},
 		{
 			name: "age_secret_key",
-			text: "Backup key AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+			text: "Backup key AGE-SECRET-KEY-" + "1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
 		},
 		{
 			name: "http_basic_auth_url",

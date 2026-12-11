@@ -597,14 +597,6 @@ func (tb *Toolbox) ExecImportPack(ctx context.Context, in PackToolInput) (map[st
 	return map[string]any{"imported": n, "shard": in.TargetShard}, nil
 }
 
-func (tb *Toolbox) callImportPackTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in PackToolInput
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecImportPack(ctx, in)
-}
-
 // ExecAuthorize evaluates the conjoined active Cedar ∧ PolicyDAG ∧ DeonticOntology policy set and returns a signed decision receipt.
 func (tb *Toolbox) ExecAuthorize(ctx context.Context, in AuthorizeToolInput) (map[string]any, error) {
 	pc := tb.mem.PolicyCommit()

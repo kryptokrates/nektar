@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	lru "github.com/hashicorp/golang-lru/v2"
 	_ "modernc.org/sqlite"
 
 	"github.com/kryptokrates/nektar/internal/core"
@@ -115,34 +114,8 @@ type DB struct {
 	readSQL     *sql.DB
 	path        string
 	policyEpoch atomic.Uint64
-	trustEpoch  atomic.Uint64
 	busyErrors  atomic.Uint64
-	repReadHook atomic.Pointer[func()]
-	trustCache  *lru.Cache[string, cachedTrustItem]
 	closed      atomic.Bool
-}
-
-// SetReputationReadHook registers (or clears when fn == nil) a lazy pre-read flush callback
-// invoked before reading computed `reputation_6d` rows so debounced EigenTrust batching remains
-// 100% linearizable to direct DB readers.
-func (d *DB) SetReputationReadHook(fn func()) {
-	if d == nil {
-		return
-	}
-	if fn == nil {
-		d.repReadHook.Store(nil)
-		return
-	}
-	d.repReadHook.Store(&fn)
-}
-
-func (d *DB) invokeReputationReadHook() {
-	if d == nil {
-		return
-	}
-	if fnPtr := d.repReadHook.Load(); fnPtr != nil && *fnPtr != nil {
-		(*fnPtr)()
-	}
 }
 
 // BusyErrorCount returns the number of SQLITE_BUSY / lock-timeout errors that escaped busy_timeout.
@@ -206,8 +179,7 @@ func Open(path string) (*DB, error) {
 			mmapBytes,
 		)
 	}
-	tc, _ := lru.New[string, cachedTrustItem](64)
-	d := &DB{path: path, trustCache: tc}
+	d := &DB{path: path}
 	db := openTrackedSQLite(dsn, &d.busyErrors)
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
@@ -330,6 +302,9 @@ CREATE TABLE IF NOT EXISTS fragments (
 	mpe_root       TEXT NOT NULL DEFAULT '',
 	commit_hash    TEXT NOT NULL DEFAULT '',
 	blob_hash      TEXT NOT NULL DEFAULT '',
+	distilled      INTEGER NOT NULL DEFAULT 0,
+	ontology_id    TEXT NOT NULL DEFAULT '',
+	triples_json   BLOB,
 	created_at     INTEGER NOT NULL,
 	PRIMARY KEY (shard, seq),
 	UNIQUE (shard, hdp)

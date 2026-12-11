@@ -205,12 +205,23 @@ CREATE TABLE IF NOT EXISTS hosts (
 );
 
 CREATE TABLE IF NOT EXISTS sell_listings (
-	shard        TEXT PRIMARY KEY,
-	domains_json TEXT NOT NULL DEFAULT '[]',
-	price_sats   INTEGER NOT NULL DEFAULT 0,
-	description  TEXT NOT NULL DEFAULT '',
-	active       INTEGER NOT NULL DEFAULT 1,
-	created_at   INTEGER NOT NULL
+	shard                     TEXT PRIMARY KEY,
+	domains_json              TEXT NOT NULL DEFAULT '[]',
+	price_sats                INTEGER NOT NULL DEFAULT 0,
+	price_per_unit            INTEGER NOT NULL DEFAULT 0,
+	query_price_sats          INTEGER NOT NULL DEFAULT 0,
+	subscription_price_sats   INTEGER NOT NULL DEFAULT 0,
+	subscription_duration_sec INTEGER NOT NULL DEFAULT 0,
+	freshness_class           TEXT NOT NULL DEFAULT '',
+	usage_rights              TEXT NOT NULL DEFAULT 'inference_only',
+	min_advertised_grade      TEXT NOT NULL DEFAULT '',
+	description               TEXT NOT NULL DEFAULT '',
+	preview_sample            TEXT NOT NULL DEFAULT '',
+	ontology_id               TEXT NOT NULL DEFAULT '',
+	allow_raw                 INTEGER NOT NULL DEFAULT 0,
+	dynamic_pricing_json      BLOB,
+	active                    INTEGER NOT NULL DEFAULT 1,
+	created_at                INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS operator_policies (
@@ -374,13 +385,8 @@ func migrateMarketTx(tx *sql.Tx, userVer int) error {
 			return ensureColumnTx(tx, "deals", "confirm_height", "INTEGER NOT NULL DEFAULT 0")
 		}},
 		{5, migrateMarketV5Tx},
-		{6, migrateDistillTx},
-		{7, migrateReputationTx},
 		{8, migrateEconomicsTx},
-		{9, migrateNMUTx},
-		{10, migrateAutonomyTx},
 		{11, migrateMarketV11Tx},
-		{13, migrateReputationV13Tx},
 	}
 	for _, step := range steps {
 		if userVer < step.target {

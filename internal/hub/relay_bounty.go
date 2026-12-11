@@ -625,7 +625,8 @@ func (n *Node) sweepRelayBountiesForReceipt(ctx context.Context, rcpt *boxrec.Re
 		return
 	}
 
-	claimTx, err := contracts.BuildRelayBountyClaimTx(ctx, claimInputs, n.relayMgr.payoutPKH, 0)
+	claimFeeSats := n.relayClaimMinerFeeSats(len(claimInputs))
+	claimTx, err := contracts.BuildRelayBountyClaimTx(ctx, claimInputs, n.relayMgr.payoutPKH, claimFeeSats)
 	if err != nil {
 		n.relayMgr.claimErrors.Add(1)
 		log.Printf("hub: build relay bounty claim tx failed: %v", err)
@@ -654,6 +655,18 @@ func (n *Node) sweepRelayBountiesForReceipt(ctx context.Context, rcpt *boxrec.Re
 
 	n.relayMgr.claimed.Add(uint64(len(matchedRecs)))
 	n.relayMgr.satsClaimed.Add(claimedSats)
+}
+
+func (n *Node) relayClaimMinerFeeSats(inputCount int) uint64 {
+	if n == nil || inputCount <= 0 {
+		return 0
+	}
+	if n.net != "main" && n.net != "testnet" {
+		return 0 // keep 1 sat/kB default on in-memory/regtest
+	}
+	rate := max(n.minFeeSatPerKB, uint64(100))
+	estBytes := uint64(inputCount)*820 + 64
+	return max(uint64(1), (estBytes*rate+999)/1000)
 }
 
 func (n *Node) broadcastRelayClaimTx(ctx context.Context, claimTx *transaction.Transaction, claimedSats uint64) error {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -441,14 +442,33 @@ func (b *Broker) markSeenDeviceSyncTx(txid string, now int64) {
 	}
 	seen[txid] = now
 	if len(seen) > maxSeenDeviceSyncTxs {
-		for k := range seen {
-			delete(seen, k)
-			if len(seen) <= maxSeenDeviceSyncTxs/2 {
-				break
-			}
-		}
+		trimSeenDeviceSyncTxs(seen, maxSeenDeviceSyncTxs/2)
 	}
 	_ = b.mem.DB().SetJSON(deviceSyncSeenTxsKVKey, seen)
+}
+
+func trimSeenDeviceSyncTxs(seen map[string]int64, keep int) {
+	if len(seen) <= keep {
+		return
+	}
+	type entry struct {
+		txid string
+		ts   int64
+	}
+	entries := make([]entry, 0, len(seen))
+	for k, ts := range seen {
+		entries = append(entries, entry{txid: k, ts: ts})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].ts != entries[j].ts {
+			return entries[i].ts < entries[j].ts
+		}
+		return entries[i].txid < entries[j].txid
+	})
+	evict := len(entries) - keep
+	for i := 0; i < evict; i++ {
+		delete(seen, entries[i].txid)
+	}
 }
 
 // handleBboxDeviceSyncItem processes an incoming `device_sync` LightBSV `bbox` envelope:

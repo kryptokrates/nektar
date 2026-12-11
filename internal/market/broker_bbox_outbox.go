@@ -108,7 +108,47 @@ func (b *Broker) WarmPostageTrees(ctx context.Context) {
 				log.Printf("market: eager warm wallet bb\\x02 bbox postage tree: %v", err)
 			}
 		}
+		if st, ok := b.hubSupportsBlogs(wCtx, b.disc.ActiveHosts()); ok {
+			if prod, pErr := b.syncBlogsProducer(st); pErr == nil && prod != nil && prod.Postage() != nil {
+				if err := prod.Postage().WarmStock(wCtx, w); err != nil && wCtx.Err() == nil {
+					log.Printf("market: eager warm bl\\x02 blogs postage tree: %v", err)
+				}
+			}
+		}
 	}
+}
+
+// HasLivePostageReady reports whether both `bb\x02` (`tm_bbox_*`) and `bl\x02` (`tm_log_*`) carrier
+// funding trees have at least 1 block-confirmed BUMP slot ready for live LightBSV Hub submission.
+func (b *Broker) HasLivePostageReady(ctx context.Context) (bboxReady, blogsReady bool) {
+	if b == nil || b.mem == nil || b.mem.Chain() == nil {
+		return false, false
+	}
+	var pw sdkwallet.Interface
+	if b.engine != nil && b.engine.signer != nil {
+		pw, _ = b.engine.signer.ProtoWallet()
+	}
+	bboxReady = b.ensureLiveBboxPostageReady(ctx, false, pw)
+	w := b.mem.Chain().WalletInterface()
+	if w != nil && !b.ensureLiveBboxPostageReady(ctx, true, w) {
+		bboxReady = false
+	}
+	if b.disc == nil {
+		return bboxReady, false
+	}
+	st, ok := b.hubSupportsBlogs(ctx, b.disc.ActiveHosts())
+	if !ok {
+		return bboxReady, false
+	}
+	prod, err := b.syncBlogsProducer(st)
+	if err != nil || prod == nil || prod.Postage() == nil {
+		return bboxReady, false
+	}
+	if cur, _, _ := prod.Postage().Snapshot(); cur == nil && w != nil {
+		_ = prod.Postage().WarmStock(ctx, w)
+	}
+	blogsReady = prod.Postage().HasProvenSlot(ctx)
+	return bboxReady, blogsReady
 }
 
 func (b *Broker) enqueueBboxOutboxWithRelay(

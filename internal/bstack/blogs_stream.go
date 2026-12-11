@@ -469,6 +469,7 @@ type BlogsStreamConfig struct {
 	SettleAnchor        func(ctx context.Context, tx *transaction.Transaction) (*transaction.MerklePath, uint32, error)
 	FundAndSettleAnchor  func(ctx context.Context, prevTx *transaction.Transaction, prevVout uint32, anchorLock *script.Script, unlocker transaction.UnlockingScriptTemplate) (*transaction.Transaction, *transaction.MerklePath, uint32, error)
 	VerifyRoot           func(ctx context.Context, root *chainhash.Hash, height uint32) bool
+	LookupProof          func(ctx context.Context, txid string) (*transaction.MerklePath, uint32, bool)
 	LookupProofLocal     func(ctx context.Context, txid string) (*transaction.MerklePath, uint32, bool)
 	PublishTopic         func(ctx context.Context, topic string, beef []byte) error
 	LoadState            func() (PersistedBlogsStreamState, bool)
@@ -540,6 +541,7 @@ func NewBlogsStreamProducer(cfg BlogsStreamConfig) (*BlogsStreamProducer, error)
 		OutputSats:        DefaultBlogsFundingSats,
 		Fund:              cfg.FundTree,
 		VerifyRoot:        cfg.VerifyRoot,
+		LookupProof:       cfg.LookupProof,
 		LookupProofLocal:  cfg.LookupProofLocal,
 		LoadState:         cfg.LoadPostage,
 		SaveState:         cfg.SavePostage,

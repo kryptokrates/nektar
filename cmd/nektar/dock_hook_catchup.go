@@ -9,12 +9,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -65,33 +63,24 @@ func readHookStdinIfPiped(maxBytes int64) []byte {
 }
 
 func resolveWorkspaceMemoryForCWD(mem *memory.Service, cwd string) string {
-	if mem == nil || strings.TrimSpace(cwd) == "" {
+	return mem.ResolveWorkspaceMemoryForCWD(cwd)
+}
+
+// normalizeHookSessionID canonicalizes a hook session_id (including 36-char Claude UUIDs)
+// into a safe single-segment path token `[a-z0-9_-]{1,96}`, falling back to "default".
+func normalizeHookSessionID(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || s == "auto" || len(s) > 96 {
 		return "default"
 	}
-	absCWD, err := filepath.Abs(strings.TrimSpace(cwd))
-	if err != nil {
-		return "default"
-	}
-	repos, err := mem.ListWatchedRepos()
-	if err != nil {
-		return "default"
-	}
-	normCWD := strings.ToLower(filepath.Clean(absCWD))
-	bestLen := 0
-	bestShard := "default"
-	for _, r := range repos {
-		root := strings.ToLower(filepath.Clean(r.RootPath))
-		if root == "" {
-			continue
-		}
-		if normCWD == root || strings.HasPrefix(normCWD, root+string(os.PathSeparator)) {
-			if len(root) > bestLen && strings.TrimSpace(r.Shard) != "" {
-				bestLen = len(root)
-				bestShard = strings.TrimSpace(r.Shard)
-			}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '-' && c != '_' {
+			return "default"
 		}
 	}
-	return bestShard
+	return s
 }
 
 // runHookSessionStartBytes runs compaction-aware catch_up (falling back to recall on fresh cursors)
@@ -121,6 +110,9 @@ func runLiveHookSessionStart(info *server.DaemonInfo, client string, payload hoo
 			"sessionId": payload.SessionID,
 			"clientId":  client,
 			"limit":     15,
+		}
+		if cwd := strings.TrimSpace(payload.CWD); cwd != "" {
+			cuIn["cwd"] = cwd
 		}
 		if cuOut, err := callLiveHookTool(info, client, "catchUp", cuIn, 2*time.Second); err == nil {
 			if txt := formatCatchUpHookBullets(isCompact, cuOut); txt != "" {
@@ -284,24 +276,21 @@ func runHookPreCompactBytes(dataDir, explicitClient string, stdinBytes []byte, v
 		return nil
 	}
 
-	sid := strings.TrimSpace(payload.SessionID)
-	if sid == "" {
-		sid = "default"
-	}
-	path := fmt.Sprintf("sessions/%s/checkpoint", core.NormalizeDockClientID(sid))
-	if path == "sessions//checkpoint" {
-		path = "sessions/default/checkpoint"
-	}
+	path := fmt.Sprintf("sessions/%s/checkpoint", normalizeHookSessionID(payload.SessionID))
 
 	if info, ok := detectDaemon(dataDir, ""); ok {
-		_, err := callLiveHookTool(info, client, "remember", map[string]any{
+		remIn := map[string]any{
 			"memory":        "default",
 			"path":          path,
 			"class":         "compaction-checkpoint",
 			"source":        "hook:" + client,
 			"text":          scrubbed,
 			"commitMessage": "pre-compact checkpoint (" + client + ")",
-		}, 1500*time.Millisecond)
+		}
+		if cwd := strings.TrimSpace(payload.CWD); cwd != "" {
+			remIn["cwd"] = cwd
+		}
+		_, err := callLiveHookTool(info, client, "remember", remIn, 1500*time.Millisecond)
 		if err != nil && verbose {
 			fmt.Fprintf(os.Stderr, "[nektar pre-compact] live remember skipped: %v\n", err)
 		}
@@ -511,14 +500,18 @@ func runHookActionBytes(dataDir, explicitClient string, stdinBytes []byte, verbo
 	actionPath := "actions/" + actionKey
 
 	if live && info != nil {
-		_, err := callLiveHookTool(info, client, "remember", map[string]any{
+		remIn := map[string]any{
 			"memory":        "default",
 			"path":          actionPath,
 			"class":         "action-receipt",
 			"source":        "dock:" + client,
 			"text":          cleanText,
 			"commitMessage": "action receipt: " + payload.ToolName,
-		}, 1500*time.Millisecond)
+		}
+		if cwd := strings.TrimSpace(payload.CWD); cwd != "" {
+			remIn["cwd"] = cwd
+		}
+		_, err := callLiveHookTool(info, client, "remember", remIn, 1500*time.Millisecond)
 		if err != nil && verbose {
 			fmt.Fprintf(os.Stderr, "[nektar hook action] live remember skipped: %v\n", err)
 		}

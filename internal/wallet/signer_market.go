@@ -1,15 +1,19 @@
 package wallet
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	dsecp "github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"github.com/lightwebinc/bcommon/bwallet"
 
 	"github.com/kryptokrates/nektar/internal/core"
 )
@@ -209,4 +213,64 @@ func (s *MarketSigner) ECDHSharedKey(peerPub *ec.PublicKey) ([32]byte, error) {
 	}
 	defer core.ZeroBytes(raw)
 	return sha256.Sum256(raw), nil
+}
+
+// LoadOrCreateSealedSubWallet opens (or generates and seals) an isolated per-device/sub-identity
+// BRC-100 ProtoWallet wrapped as sdkwallet.Interface, encrypting the 32-byte signing key at rest
+// via mainWal's BRC-42 self-encryption so raw *ec.PrivateKey bytes never leave internal/wallet (ARCH-S1).
+// When a new key is generated, newSealedB64 carries the base64 ciphertext for the caller to persist.
+func LoadOrCreateSealedSubWallet(
+	ctx context.Context,
+	mainWal sdkwallet.Interface,
+	protocol sdkwallet.Protocol,
+	keyID, originator, existingSealedB64 string,
+) (pubHex string, subWal sdkwallet.Interface, newSealedB64 string, err error) {
+	if mainWal == nil {
+		return "", nil, "", errors.New("wallet: main wallet required for sealed sub-wallet")
+	}
+	var priv *ec.PrivateKey
+	if encB64 := strings.TrimSpace(existingSealedB64); encB64 != "" {
+		if ct, dErr := base64.StdEncoding.DecodeString(encB64); dErr == nil {
+			dec, uErr := mainWal.Decrypt(ctx, sdkwallet.DecryptArgs{
+				EncryptionArgs: sdkwallet.EncryptionArgs{
+					ProtocolID:   protocol,
+					KeyID:        keyID,
+					Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeSelf},
+				},
+				Ciphertext: ct,
+			}, originator)
+			if uErr == nil && dec != nil && len(dec.Plaintext) == 32 {
+				priv, _ = ec.PrivateKeyFromBytes(dec.Plaintext)
+				core.ZeroBytes(dec.Plaintext)
+			}
+		}
+	}
+	if priv == nil {
+		priv, err = ec.NewPrivateKey()
+		if err != nil {
+			return "", nil, "", err
+		}
+		raw := priv.Serialize()
+		enc, eErr := mainWal.Encrypt(ctx, sdkwallet.EncryptArgs{
+			EncryptionArgs: sdkwallet.EncryptionArgs{
+				ProtocolID:   protocol,
+				KeyID:        keyID,
+				Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeSelf},
+			},
+			Plaintext: raw,
+		}, originator)
+		core.ZeroBytes(raw)
+		if eErr != nil {
+			return "", nil, "", fmt.Errorf("wallet: seal sub-wallet key: %w", eErr)
+		}
+		newSealedB64 = base64.StdEncoding.EncodeToString(enc.Ciphertext)
+	}
+	pw, err := sdkwallet.NewProtoWallet(sdkwallet.ProtoWalletArgs{
+		Type:       sdkwallet.ProtoWalletArgsTypePrivateKey,
+		PrivateKey: priv,
+	})
+	if err != nil {
+		return "", nil, "", err
+	}
+	return strings.ToLower(hex.EncodeToString(priv.PubKey().Compressed())), &bwallet.Embedded{ProtoWallet: pw}, newSealedB64, nil
 }

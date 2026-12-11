@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +28,7 @@ const (
 // committed since a caller's prior Git CommitHash (`SinceCommit`) or session watermark.
 type CatchUpInput struct {
 	Memory           string            `json:"memory,omitempty"`
+	CWD              string            `json:"cwd,omitempty"`
 	SessionID        string            `json:"sessionId,omitempty"`
 	ClientID         string            `json:"clientId,omitempty"`
 	SinceCommit      string            `json:"sinceCommit,omitempty"`
@@ -236,6 +239,38 @@ func (s *Service) collectCatchUpDeltaCommits(headHash string, stopSet map[string
 	return out
 }
 
+// ResolveWorkspaceMemoryForCWD resolves the longest matching watched workspace Memory for cwd,
+// falling back to "default" when cwd does not fall under any watched repository root.
+func (s *Service) ResolveWorkspaceMemoryForCWD(cwd string) string {
+	if s == nil || strings.TrimSpace(cwd) == "" {
+		return "default"
+	}
+	absCWD, err := filepath.Abs(strings.TrimSpace(cwd))
+	if err != nil {
+		return "default"
+	}
+	repos, err := s.ListWatchedRepos()
+	if err != nil {
+		return "default"
+	}
+	normCWD := strings.ToLower(filepath.Clean(absCWD))
+	bestLen := 0
+	bestShard := "default"
+	for _, r := range repos {
+		root := strings.ToLower(filepath.Clean(r.RootPath))
+		if root == "" {
+			continue
+		}
+		if normCWD == root || strings.HasPrefix(normCWD, root+string(os.PathSeparator)) {
+			if len(root) > bestLen && strings.TrimSpace(r.Shard) != "" {
+				bestLen = len(root)
+				bestShard = strings.TrimSpace(r.Shard)
+			}
+		}
+	}
+	return bestShard
+}
+
 // CatchUp returns topological commit-DAG deltas committed after the caller's Git CommitHash
 // (`SinceCommit` or session watermark) while strictly enforcing Cedar + CLKA (L0/L25/L80) clearance.
 func (s *Service) CatchUp(ctx context.Context, in CatchUpInput) (*CatchUpResult, error) {
@@ -243,6 +278,11 @@ func (s *Service) CatchUp(ctx context.Context, in CatchUpInput) (*CatchUpResult,
 		return nil, fmt.Errorf("memory: store unavailable")
 	}
 	singleShard := strings.TrimSpace(in.Memory)
+	if singleShard == "" && strings.TrimSpace(in.CWD) != "" {
+		if resolved := s.ResolveWorkspaceMemoryForCWD(in.CWD); resolved != "" && resolved != "default" {
+			singleShard = resolved
+		}
+	}
 	explicitSince, err := ParseCatchUpCommit(in.SinceCommit)
 	if err != nil {
 		return nil, err

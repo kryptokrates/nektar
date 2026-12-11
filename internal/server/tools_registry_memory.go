@@ -32,6 +32,7 @@ type RememberToolInput struct {
 	Memory        string                `json:"memory,omitempty"`
 	Shard         string                `json:"shard,omitempty"`
 	Repo          string                `json:"repo,omitempty"`
+	CWD           string                `json:"cwd,omitempty"`
 	Branch        string                `json:"branch,omitempty"`
 	Path          string                `json:"path,omitempty"`
 	MediaType     string                `json:"mediaType,omitempty"`
@@ -160,6 +161,9 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 		blob = dec
 	}
 	shard := firstNonEmpty(raw.Memory, raw.Shard, raw.Repo)
+	if strings.TrimSpace(raw.CWD) != "" && (shard == "" || shard == "default") && tb != nil && tb.mem != nil {
+		shard = tb.mem.ResolveWorkspaceMemoryForCWD(raw.CWD)
+	}
 	txt := raw.Text
 	if txt == "" && raw.Data != "" {
 		txt = raw.Data // Hermes NektarMemoryProvider uses `data`

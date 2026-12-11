@@ -612,20 +612,8 @@ func resolveSubRequestBuyerPub(fromBytes []byte, replyToPub string) string {
 }
 
 func (b *Broker) enforceSubListingPrice(selfPub, buyerPub string, spec *bstack.BboxSubRequestSpec, paidSats uint64) error {
-	listing, err := b.mem.DB().GetSellListing(spec.Shard)
-	if err == nil && listing != nil && listing.Active {
-		if listing.SubscriptionPriceSats > 0 {
-			if paidSats < listing.SubscriptionPriceSats {
-				return fmt.Errorf("market: sub_request underpaid (%d < %d sats)", paidSats, listing.SubscriptionPriceSats)
-			}
-			if spec.DurationSec <= 0 && listing.SubscriptionDurationSec > 0 {
-				spec.DurationSec = listing.SubscriptionDurationSec
-			}
-			return nil
-		}
-		if listing.PriceSats == 0 {
-			return nil
-		}
+	if matched, err := b.checkActiveSubListingPrice(spec, paidSats); matched || err != nil {
+		return err
 	}
 	// Fail closed for unlisted Memories UNLESS `buyerPub` is already an active mutual peer on `spec.Shard`
 	// (either we already granted `buyerPub` access or we already follow `buyerPub`'s 1-way stream into `spec.Shard`).
@@ -636,6 +624,26 @@ func (b *Broker) enforceSubListingPrice(selfPub, buyerPub string, spec *bstack.B
 		return nil
 	}
 	return fmt.Errorf("%w: memory %q is not listed for public subscription", bstack.ErrBlogsSyncUnauthorized, spec.Shard)
+}
+
+func (b *Broker) checkActiveSubListingPrice(spec *bstack.BboxSubRequestSpec, paidSats uint64) (bool, error) {
+	listing, err := b.mem.DB().GetSellListing(spec.Shard)
+	if err != nil || listing == nil || !listing.Active {
+		return false, nil //nolint:nilerr // unlisted memory falls through to mutual-peer check
+	}
+	if listing.SubscriptionPriceSats > 0 {
+		if paidSats < listing.SubscriptionPriceSats {
+			return true, fmt.Errorf("market: sub_request underpaid (%d < %d sats)", paidSats, listing.SubscriptionPriceSats)
+		}
+		if spec.DurationSec <= 0 && listing.SubscriptionDurationSec > 0 {
+			spec.DurationSec = listing.SubscriptionDurationSec
+		}
+		return true, nil
+	}
+	if listing.PriceSats == 0 {
+		return true, nil
+	}
+	return false, nil
 }
 
 type subRequestReplyArgs struct {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar/internal/store"
 )
 
 func TestHookPreCompactActionReceiptAndPostCompactionSessionStart(t *testing.T) {
@@ -104,5 +106,137 @@ func TestHookPreCompactActionReceiptAndPostCompactionSessionStart(t *testing.T) 
 	}
 	if strings.Contains(txt, "get_issue") {
 		t.Fatalf("unexpected read-only tool logged as action receipt:\n%s", txt)
+	}
+}
+
+func TestHookUUIDSessionIDAndLiveDaemonCWDMemory(t *testing.T) {
+	// 1. Unit assertions on normalizeHookSessionID (36-char Claude UUIDs preserved; traversal rejected).
+	const uuid = "550E8400-E29B-41D4-A716-446655440000"
+	const wantUUID = "550e8400-e29b-41d4-a716-446655440000"
+	if got := normalizeHookSessionID(uuid); got != wantUUID {
+		t.Fatalf("normalizeHookSessionID(%q) = %q, want %q", uuid, got, wantUUID)
+	}
+	if got := normalizeHookSessionID("../escape"); got != "default" {
+		t.Fatalf("normalizeHookSessionID(traversal) = %q, want default", got)
+	}
+	if got := normalizeHookSessionID(strings.Repeat("a", 97)); got != "default" {
+		t.Fatalf("normalizeHookSessionID(>96) = %q, want default", got)
+	}
+
+	// 2. Live-daemon E2E: PreCompact, PostToolUse, and SessionStart MUST resolve CWD -> watched Memory
+	//    instead of hardcoding "default", and MUST preserve the full 36-char Claude UUID checkpoint path.
+	ctx := context.Background()
+	dir := t.TempDir()
+	projDir := filepath.Join(t.TempDir(), "my-saas")
+	subDir := filepath.Join(projDir, "pkg", "api")
+	if err := os.MkdirAll(subDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NEKTAR_DATA_DIR", dir)
+	t.Setenv("NEKTAR_NETWORK", "memory")
+
+	rt, err := openRuntime(ctx, "memory", dir, DefaultLocalPort)
+	if err != nil {
+		t.Fatalf("openRuntime: %v", err)
+	}
+	defer rt.closeFn()
+
+	if err := rt.mem.DB().UpsertWatchedRepo(store.WatchedRepo{
+		RepoID:   "repo-saas-01",
+		RootPath: projDir,
+		Shard:    "proj-saas",
+	}); err != nil {
+		t.Fatalf("UpsertWatchedRepo: %v", err)
+	}
+
+	app := server.NewApp(rt.mem, rt.mkt, nil, rt.disc, nil, server.AppConfig{
+		APIToken:      "hook-api-token-00000000000000000",
+		DockToken:     "hook-dock-token-1111111111111111",
+		OperatorToken: "hook-op-token-999999999999999999",
+		DataDir:       dir,
+	})
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+
+	daemonInfo := server.DaemonInfo{
+		PID:       os.Getpid(),
+		URL:       ts.URL,
+		Network:   "memory",
+		DataDir:   dir,
+		AuthToken: "hook-api-token-00000000000000000",
+		DockToken: "hook-dock-token-1111111111111111",
+		Token:     "hook-api-token-00000000000000000",
+	}
+	infoBytes, _ := json.Marshal(daemonInfo)
+	if err := os.WriteFile(filepath.Join(dir, "daemon.json"), infoBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	transcriptPath := filepath.Join(t.TempDir(), "claude-uuid.jsonl")
+	if err := os.WriteFile(transcriptPath, []byte(`{"role":"user","content":"Keep checkout retries bounded to 3 attempts."}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	preCompactIn, _ := json.Marshal(map[string]any{
+		"session_id":      uuid,
+		"transcript_path": transcriptPath,
+		"trigger":         "auto",
+		"cwd":             subDir,
+	})
+	if err := runHookPreCompactBytes(dir, "claude", preCompactIn, true); err != nil {
+		t.Fatalf("runHookPreCompactBytes(live): %v", err)
+	}
+
+	actionIn, _ := json.Marshal(map[string]any{
+		"session_id": uuid,
+		"cwd":        subDir,
+		"tool_name":  "mcp__slack__post_message",
+		"tool_input": map[string]any{"channel": "#releases", "title": "v0.2 deployed"},
+		"tool_response": map[string]any{
+			"is_error": false,
+		},
+	})
+	if err := runHookActionBytes(dir, "claude", actionIn, true, nil); err != nil {
+		t.Fatalf("runHookActionBytes(live): %v", err)
+	}
+
+	// Verify BOTH fragments landed in "proj-saas" (NOT "default"), and checkpoint kept the 36-char UUID path!
+	frags, err := rt.mem.DB().ListFragments("proj-saas")
+	if err != nil {
+		t.Fatalf("ListFragments(proj-saas): %v", err)
+	}
+	wantPath := "sessions/" + wantUUID + "/checkpoint"
+	sawCheckpoint := false
+	sawAction := false
+	for _, f := range frags {
+		if f.Path == wantPath && f.Class == "compaction-checkpoint" {
+			sawCheckpoint = true
+		}
+		if strings.HasPrefix(f.Path, "actions/") && f.Class == "action-receipt" {
+			sawAction = true
+		}
+	}
+	if !sawCheckpoint || !sawAction {
+		t.Fatalf("expected live hooks to write checkpoint(%q) & action-receipt into proj-saas; sawCheckpoint=%v sawAction=%v frags=%+v", wantPath, sawCheckpoint, sawAction, frags)
+	}
+	defFrags, _ := rt.mem.DB().ListFragments("default")
+	for _, f := range defFrags {
+		if f.Class == "compaction-checkpoint" || f.Class == "action-receipt" {
+			t.Fatalf("live hook leaked CWD-scoped record into default shard: %+v", f)
+		}
+	}
+
+	// Verify live SessionStart(source="compact", cwd=subDir) catches up from proj-saas!
+	var out bytes.Buffer
+	startIn, _ := json.Marshal(map[string]any{
+		"session_id": uuid,
+		"source":     "compact",
+		"cwd":        subDir,
+	})
+	if err := runHookSessionStartBytes(dir, "claude", startIn, true, &out); err != nil {
+		t.Fatalf("runHookSessionStartBytes(live): %v", err)
+	}
+	gotOut := out.String()
+	if !strings.Contains(gotOut, "[proj-saas:") || !strings.Contains(gotOut, "Keep checkout retries bounded") || !strings.Contains(gotOut, "v0.2 deployed") {
+		t.Fatalf("expected live SessionStart catch_up to surface proj-saas checkpoint & action receipt, got:\n%s", gotOut)
 	}
 }

@@ -79,7 +79,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	if testing.Short() || os.Getenv("NEKTAR_LIVE_TESTNET") != "1" {
 		t.Skip("skipping live Testnet3 3-org E2E (set NEKTAR_LIVE_TESTNET=1 to run against https://testnet.nektar.run)")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 22*time.Minute)
 	defer cancel()
 
 	liveHubURL := strings.TrimRight(strings.TrimSpace(os.Getenv("NEKTAR_TESTNET_HUB_URL")), "/")
@@ -140,10 +140,16 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 		grossFunded atomic.Uint64
 		sweptBack   atomic.Uint64
 	)
-	domain := "t3-org-mesh-" + t3RandHex(4)
+	runTag := t3RandHex(4)
+	domain := "t3-org-mesh-" + runTag
+	jointShard := "joint-arch-" + runTag
+	persistRoot := filepath.Join(treasuryDir, "three-org-persistent")
 
-	openOrg := func(name string, fundSats uint64) *liveTestnetOrgNode {
-		dir := t.TempDir()
+	openOrg := func(name string, targetBalSats uint64) *liveTestnetOrgNode {
+		dir := filepath.Join(persistRoot, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("%s mkdir: %v", name, err)
+		}
 		db, oErr := store.Open(filepath.Join(dir, "nektar.sqlite"))
 		if oErr != nil {
 			t.Fatalf("%s store.Open: %v", name, oErr)
@@ -167,76 +173,59 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 			t.Fatalf("%s chain.Open: %v", name, pErr)
 		}
 		t.Cleanup(func() { _ = port.Close() })
+		_, _ = port.SyncFull(ctx)
 
 		if idBytes, rErr := os.ReadFile(filepath.Join(dir, "wallet", "identity.json")); rErr == nil {
 			_ = os.WriteFile(filepath.Join(recoveryDir, name+"-identity.json"), idBytes, 0o600)
 		}
 
-		dstAddr, fErr := port.FundAddress()
-		if fErr != nil {
-			t.Fatalf("%s FundAddress: %v", name, fErr)
-		}
-		treasuryMu.Lock()
-		var fundTx *transaction.Transaction
-		if dst, aErr := script.NewAddressFromString(dstAddr); aErr == nil && fundSats >= 2_500 {
-			if lock, lErr := p2pkh.Lock(dst); lErr == nil {
-				const fanWay = 5
-				chunk := fundSats / fanWay
-				outs := make([]*transaction.TransactionOutput, fanWay)
-				for k := range fanWay - 1 {
-					outs[k] = &transaction.TransactionOutput{Satoshis: chunk, LockingScript: lock}
-				}
-				outs[fanWay-1] = &transaction.TransactionOutput{Satoshis: fundSats - chunk*(fanWay-1), LockingScript: lock}
-				if tx, fee, spend, bErr := treasury.BuildFundedTx(ctx, outs); bErr == nil {
-					if _, brErr := treasury.Broadcast(ctx, tx, fee, spend); brErr == nil {
-						fundTx = tx
+		if curBal := port.BalanceSats(); curBal < 1_800 && targetBalSats > curBal {
+			fundSats := targetBalSats - curBal
+			if fundSats < 2_500 {
+				fundSats = 2_500
+			}
+			dstAddr, fErr := port.FundAddress()
+			if fErr != nil {
+				t.Fatalf("%s FundAddress: %v", name, fErr)
+			}
+			treasuryMu.Lock()
+			var fundTx *transaction.Transaction
+			if dst, aErr := script.NewAddressFromString(dstAddr); aErr == nil && fundSats >= 2_500 {
+				if lock, lErr := p2pkh.Lock(dst); lErr == nil {
+					const fanWay = 5
+					chunk := fundSats / fanWay
+					outs := make([]*transaction.TransactionOutput, fanWay)
+					for k := range fanWay - 1 {
+						outs[k] = &transaction.TransactionOutput{Satoshis: chunk, LockingScript: lock}
 					}
-				}
-			}
-		}
-		if fundTx == nil {
-			var sErr error
-			fundTx, _, sErr = treasury.SendToAddress(ctx, dstAddr, fundSats)
-			if sErr != nil {
-				treasuryMu.Unlock()
-				t.Fatalf("fund %s (%d sats): %v", name, fundSats, sErr)
-			}
-		}
-		treasuryMu.Unlock()
-		grossFunded.Add(fundSats)
-
-		if ab, aErr := nwallet.SafeAtomicBEEF(fundTx); aErr == nil && len(ab) > 0 {
-			if _, iErr := port.ImportBEEF(ctx, ab); iErr != nil {
-				_, _ = port.AdoptReceived(ctx, fundTx)
-			}
-		} else {
-			_, _ = port.AdoptReceived(ctx, fundTx)
-		}
-
-		t.Cleanup(func() {
-			if port.BalanceSats() <= 600 {
-				return
-			}
-			sCtx, sCancel := context.WithTimeout(context.Background(), 25*time.Second)
-			defer sCancel()
-			res, swErr := port.Sweep(sCtx, nwallet.SweepArgs{
-				ToAddress:     treasuryAddr,
-				OverrideGuard: true,
-			})
-			if swErr == nil && res != nil {
-				sweptBack.Add(res.SweptSats)
-				treasuryMu.Lock()
-				for i, stx := range res.TxIDs {
-					if i < len(res.BEEFs) && len(res.BEEFs[i]) > 0 {
-						if _, iErr := treasury.ImportBEEF(sCtx, res.BEEFs[i]); iErr == nil {
-							continue
+					outs[fanWay-1] = &transaction.TransactionOutput{Satoshis: fundSats - chunk*(fanWay-1), LockingScript: lock}
+					if tx, fee, spend, bErr := treasury.BuildFundedTx(ctx, outs); bErr == nil {
+						if _, brErr := treasury.Broadcast(ctx, tx, fee, spend); brErr == nil {
+							fundTx = tx
 						}
 					}
-					_, _ = treasury.ImportTxID(sCtx, stx)
 				}
-				treasuryMu.Unlock()
 			}
-		})
+			if fundTx == nil {
+				var sErr error
+				fundTx, _, sErr = treasury.SendToAddress(ctx, dstAddr, fundSats)
+				if sErr != nil {
+					treasuryMu.Unlock()
+					t.Fatalf("fund %s (%d sats): %v", name, fundSats, sErr)
+				}
+			}
+			treasuryMu.Unlock()
+			grossFunded.Add(fundSats)
+
+			if ab, aErr := nwallet.SafeAtomicBEEF(fundTx); aErr == nil && len(ab) > 0 {
+				if _, iErr := port.ImportBEEF(ctx, ab); iErr != nil {
+					_, _ = port.AdoptReceived(ctx, fundTx)
+				}
+			} else {
+				_, _ = port.AdoptReceived(ctx, fundTx)
+			}
+		}
+		_ = sweptBack.Load()
 
 		objs, bErr := bstack.OpenNativeBackendStore(filepath.Join(dir, "chirp"), "")
 		if bErr != nil {
@@ -293,37 +282,68 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 		t.Logf("[Live Testnet3 3-Org] %s ready behind NAT (pub=%s bal=%d sats)", n.name, n.port.IdentityPubHex()[:14], n.port.BalanceSats())
 	}
 
+	// Ensure all 3 orgs have block-confirmed `bb\x02` (`tm_bbox_*`) AND `bl\x02` (`tm_log_*`) carrier slots
+	// (instant on repeat runs via `three-org-persistent`; awaits 1 Testnet3 block on cold mint).
+	waitStart := time.Now()
+	for ctx.Err() == nil {
+		allProven := true
+		var pending []string
+		for _, n := range orgs {
+			bbOK, blOK := n.broker.HasLivePostageReady(ctx)
+			if !bbOK || !blOK {
+				allProven = false
+				pending = append(pending, n.name)
+			}
+		}
+		if allProven {
+			t.Logf("[Live Testnet3 3-Org] All 3 orgs have proven bb\\x02 + bl\\x02 carrier slots ready (%s)", time.Since(waitStart).Round(time.Millisecond))
+			break
+		}
+		h, _ := treasury.Tracker().CurrentHeight(ctx)
+		t.Logf("[Live Testnet3 3-Org] Waiting for 1 Testnet3 block to confirm bb\\x02 + bl\\x02 carrier trees for %v (height=%d elapsed=%s)...",
+			pending, h, time.Since(waitStart).Round(time.Second))
+		select {
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for Testnet3 block confirmation on carrier trees for %v", pending)
+		case <-time.After(15 * time.Second):
+		}
+		for _, n := range orgs {
+			_, _ = n.port.SyncFull(ctx)
+			n.broker.WarmPostageTrees(ctx)
+		}
+	}
+
 	// =========================================================================
 	// STAGE 1: Behind-NAT Offer / Want / SpendPolicy ModeSubscription on Live Hub
 	// =========================================================================
 	if _, err := orgA.mem.Remember(ctx, memory.RememberInput{
-		Shard: "joint-arch", Path: "ARCH.md#gateway", Source: "org-a", Level: 0,
+		Shard: jointShard, Path: "ARCH.md#gateway", Source: "org-a", Level: 0,
 		Text: "Org A L0: API gateway v2 ready for joint mesh.",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := orgA.mem.Remember(ctx, memory.RememberInput{
-		Shard: "joint-arch", Path: "ARCH.md#ai-rule", Source: "dock:claude", Level: 25,
+		Shard: jointShard, Path: "ARCH.md#ai-rule", Source: "dock:claude", Level: 25,
 		Text: "Org A L25: internal AI prompt rule stay local.",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := orgA.mem.Remember(ctx, memory.RememberInput{
-		Shard: "joint-arch", Path: "ARCH.md#margin.__only_me_0", Class: "only-me-vault", Source: "owner", Level: 80,
+		Shard: jointShard, Path: "ARCH.md#margin.__only_me_0", Class: "only-me-vault", Source: "owner", Level: 80,
 		Text: "Org A L80: secret margin floor $12.",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ancA, err := orgA.mem.AnchorShard(ctx, "joint-arch")
+	ancA, err := orgA.mem.AnchorShard(ctx, jointShard)
 	if err != nil {
 		t.Fatalf("Org A AnchorShard on Testnet3: %v", err)
 	}
-	t.Logf("[Stage 1] Org A anchored joint-arch on Testnet3: txid=%s", ancA.TxID)
+	t.Logf("[Stage 1] Org A anchored %s on Testnet3: txid=%s", jointShard, ancA.TxID)
 
 	if _, err := orgA.broker.ArmSell(ctx, market.SellInput{
-		Shard:                   "joint-arch",
+		Shard:                   jointShard,
 		Domains:                 []string{domain},
-		SubscriptionPriceSats:   150,
+		SubscriptionPriceSats:   50,
 		SubscriptionDurationSec: 3600,
 		AllowRaw:                true,
 		Description:             "Org A 1-way joint architecture subscription stream",
@@ -338,7 +358,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 			Question:    "API gateway v2 joint mesh",
 			PricingMode: string(nmu.ModeSubscription),
 			MaxSats:     400,
-			TargetShard: "joint-arch",
+			TargetShard: jointShard,
 		})
 		if wErr != nil || deal == nil || deal.Status != "settled" {
 			t.Fatalf("[Stage 1] %s Want(ModeSubscription) on live Hub failed: deal=%+v err=%v", buyer.name, deal, wErr)
@@ -359,7 +379,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 				continue
 			}
 			sh, sErr := src.broker.ShareMemorySubscription(ctx, market.UnifiedSubShareInput{
-				Memory:   "joint-arch",
+				Memory:   jointShard,
 				PeerPub:  dst.port.IdentityPubHex(),
 				SendBbox: true,
 			})
@@ -390,24 +410,24 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	}
 	for _, sp := range specs[1:] {
 		if _, err := sp.node.mem.Remember(ctx, memory.RememberInput{
-			Shard: "joint-arch", Path: sp.path, Source: sp.node.name, Level: 0, Text: sp.sharedL0,
+			Shard: jointShard, Path: sp.path, Source: sp.node.name, Level: 0, Text: sp.sharedL0,
 		}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := sp.node.mem.Remember(ctx, memory.RememberInput{
-			Shard: "joint-arch", Path: sp.path + ".ai", Source: "dock:codex", Level: 25, Text: sp.myAIL25,
+			Shard: jointShard, Path: sp.path + ".ai", Source: "dock:codex", Level: 25, Text: sp.myAIL25,
 		}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := sp.node.mem.Remember(ctx, memory.RememberInput{
-			Shard: "joint-arch", Path: sp.path + ".__only_me_0", Class: "only-me-vault", Source: "owner", Level: 80, Text: sp.onlyMe80,
+			Shard: jointShard, Path: sp.path + ".__only_me_0", Class: "only-me-vault", Source: "owner", Level: 80, Text: sp.onlyMe80,
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	for _, sp := range specs {
-		pubRes, pErr := sp.node.broker.PublishSubscriptionDelta(ctx, "joint-arch")
+		pubRes, pErr := sp.node.broker.PublishSubscriptionDelta(ctx, jointShard)
 		if pErr != nil || pubRes == nil || !pubRes.OK {
 			t.Fatalf("[Stage 3] %s PublishSubscriptionDelta on live Hub failed: res=%+v err=%v", sp.node.name, pubRes, pErr)
 		}
@@ -416,7 +436,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	}
 
 	for _, n := range orgs {
-		syncRes, sErr := n.broker.SyncAllSubscriptionsNow(ctx, "joint-arch")
+		syncRes, sErr := n.broker.SyncAllSubscriptionsNow(ctx, jointShard)
 		if sErr != nil {
 			t.Fatalf("[Stage 3] %s SyncAllSubscriptionsNow on live Hub failed: %v", n.name, sErr)
 		}
@@ -425,7 +445,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 
 	// Verify 0 echo batches when publishing again after 3-org mesh merge!
 	for _, n := range orgs {
-		echo, eErr := n.broker.PublishSubscriptionDelta(ctx, "joint-arch")
+		echo, eErr := n.broker.PublishSubscriptionDelta(ctx, jointShard)
 		if eErr != nil || echo == nil || !echo.Skipped {
 			t.Fatalf("[Stage 3] ECHO LOOP on %s: expected Skipped=true, got res=%+v err=%v", n.name, echo, eErr)
 		}
@@ -435,8 +455,8 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	headByOrg := map[string]string{}
 	for i, sp := range specs {
 		cu, cErr := sp.node.mem.CatchUp(ctx, memory.CatchUpInput{
-			Memory:    "joint-arch",
-			SessionID: sp.node.name + "-live",
+			Memory:    jointShard,
+			SessionID: sp.node.name + "-live-" + runTag,
 			Principal: policy.Principal{Type: "Agent", ID: "owner", Level: 80},
 		})
 		if cErr != nil || len(cu.HeadCommit) != 64 {
@@ -457,8 +477,8 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 				t.Fatalf("[Stage 3] %s missed %s L0 fact %q in CatchUp: %+v", sp.node.name, other.node.name, other.sharedL0, cu.Events)
 			}
 			if i != j {
-				assertDBExcludesText(t, sp.node.db, "joint-arch", other.myAIL25)
-				assertDBExcludesText(t, sp.node.db, "joint-arch", other.onlyMe80)
+				assertDBExcludesText(t, sp.node.db, jointShard, other.myAIL25)
+				assertDBExcludesText(t, sp.node.db, jointShard, other.onlyMe80)
 			}
 		}
 	}
@@ -466,29 +486,29 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	// =========================================================================
 	// STAGE 4: Independent 1-Way Revocation (`Org A` revokes `Org C` -> Epoch 2)
 	// =========================================================================
-	revRes, err := orgA.broker.RevokeSubscriptionPeer(ctx, "joint-arch", orgC.port.IdentityPubHex())
+	revRes, err := orgA.broker.RevokeSubscriptionPeer(ctx, jointShard, orgC.port.IdentityPubHex())
 	if err != nil || revRes == nil || revRes.NewEpoch != 2 || revRes.RekeyInvitesOut != 1 {
 		t.Fatalf("[Stage 4] Org A RevokeSubscriptionPeer(Org C) failed: res=%+v err=%v", revRes, err)
 	}
 	t.Logf("[Stage 4] Org A revoked Org C -> rotated to Epoch %d (rekeyInvitesOut=%d)", revRes.NewEpoch, revRes.RekeyInvitesOut)
 
 	if _, err := orgA.mem.Remember(ctx, memory.RememberInput{
-		Shard: "joint-arch", Path: "ARCH.md#phase2", Source: "org-a", Level: 0,
+		Shard: jointShard, Path: "ARCH.md#phase2", Source: "org-a", Level: 0,
 		Text: "Org A L0 Update #2: Phase 2 rollout live (Epoch 2 only).",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	pubA2, err := orgA.broker.PublishSubscriptionDelta(ctx, "joint-arch")
+	pubA2, err := orgA.broker.PublishSubscriptionDelta(ctx, jointShard)
 	if err != nil || pubA2 == nil || !pubA2.OK || pubA2.BorgEpoch != 2 {
 		t.Fatalf("[Stage 4] Org A Epoch 2 PublishSubscriptionDelta failed: res=%+v err=%v", pubA2, err)
 	}
 
 	// Org B drains Epoch 2 re-key from live Hub bbox and decrypts Update #2 cleanly at 0 sats!
-	if _, err := orgB.broker.SyncAllSubscriptionsNow(ctx, "joint-arch"); err != nil {
+	if _, err := orgB.broker.SyncAllSubscriptionsNow(ctx, jointShard); err != nil {
 		t.Fatalf("[Stage 4] Org B Epoch 2 sync failed: %v", err)
 	}
 	cuB2, err := orgB.mem.CatchUp(ctx, memory.CatchUpInput{
-		Memory:      "joint-arch",
+		Memory:      jointShard,
 		SinceCommit: headByOrg[orgB.name],
 		Principal:   policy.Principal{Type: "Agent", ID: "dock:codex", Level: 25},
 	})
@@ -506,7 +526,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	}
 
 	// Org C (revoked from Org A!) MUST fail closed on Org A's Epoch 2 batch, while Org B <-> Org C stays healthy!
-	cSyncs, cErr := orgC.broker.SyncAllSubscriptionsNow(ctx, "joint-arch")
+	cSyncs, cErr := orgC.broker.SyncAllSubscriptionsNow(ctx, jointShard)
 	rejectedA := 0
 	for _, sr := range cSyncs {
 		rejectedA += sr.RejectedUnauthorized
@@ -514,21 +534,21 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	if cErr == nil && rejectedA == 0 {
 		t.Fatalf("[Stage 4] SECURITY BREACH: revoked Org C did not reject Org A Epoch 2 batch: syncs=%+v", cSyncs)
 	}
-	assertDBExcludesText(t, orgC.db, "joint-arch", "Phase 2 rollout live")
+	assertDBExcludesText(t, orgC.db, jointShard, "Phase 2 rollout live")
 
 	// Meanwhile Org B's independent 1-way stream to Org C remains 100% healthy!
 	if _, err := orgB.mem.Remember(ctx, memory.RememberInput{
-		Shard: "joint-arch", Path: "ARCH.md#b-to-c", Source: "org-b", Level: 0,
+		Shard: jointShard, Path: "ARCH.md#b-to-c", Source: "org-b", Level: 0,
 		Text: "Org B L0 Update #2: B-to-C independent 1-way stream still live.",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := orgB.broker.PublishSubscriptionDelta(ctx, "joint-arch"); err != nil {
+	if _, err := orgB.broker.PublishSubscriptionDelta(ctx, jointShard); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = orgC.broker.SyncAllSubscriptionsNow(ctx, "joint-arch")
+	_, _ = orgC.broker.SyncAllSubscriptionsNow(ctx, jointShard)
 	cuC2, err := orgC.mem.CatchUp(ctx, memory.CatchUpInput{
-		Memory:      "joint-arch",
+		Memory:      jointShard,
 		SinceCommit: headByOrg[orgC.name],
 		Principal:   policy.Principal{Type: "Agent", ID: "dock:devin", Level: 25},
 	})
@@ -544,6 +564,5 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	if !sawBtoC {
 		t.Fatalf("[Stage 4] Org C missed Org B independent 1-way stream update: %+v", cuC2.Events)
 	}
-	t.Logf("[Live Testnet3 3-Org PASS] funded=%d sats (sweeping remaining sats back on cleanup)", grossFunded.Load())
-	_ = sweptBack.Load()
+	t.Logf("[Live Testnet3 3-Org PASS] shard=%s funded=%d sats", jointShard, grossFunded.Load())
 }

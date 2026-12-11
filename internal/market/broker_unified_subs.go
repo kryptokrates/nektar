@@ -17,11 +17,9 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/chainhash"
-	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
-	"github.com/lightwebinc/bcommon/bwallet"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
@@ -291,57 +289,23 @@ func (b *Broker) selfDeviceBlogsWallet(ctx context.Context) (string, sdkwallet.I
 	}
 	devID := b.DeviceID()
 	kvKey := selfDeviceBlogsPrivPrefix + devID
-	mainWal := b.mem.Chain().WalletInterface()
-	var privBytes []byte
 	var encB64 string
-	if ok, err := b.mem.DB().GetJSON(kvKey, &encB64); err == nil && ok && encB64 != "" {
-		if ct, dErr := base64.StdEncoding.DecodeString(encB64); dErr == nil {
-			if dec, uErr := mainWal.Decrypt(ctx, sdkwallet.DecryptArgs{
-				EncryptionArgs: sdkwallet.EncryptionArgs{
-					ProtocolID:   bstack.BsecretSelfProtocol,
-					KeyID:        "self-device-blogs:" + devID,
-					Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeSelf},
-				},
-				Ciphertext: ct,
-			}, bstack.Originator); uErr == nil && len(dec.Plaintext) == 32 {
-				privBytes = append([]byte(nil), dec.Plaintext...)
-			}
-		}
-	}
-	var priv *ec.PrivateKey
-	if len(privBytes) == 32 {
-		priv, _ = ec.PrivateKeyFromBytes(privBytes)
-		core.ZeroBytes(privBytes)
-	}
-	if priv == nil {
-		var err error
-		priv, err = ec.NewPrivateKey()
-		if err != nil {
-			return "", nil, err
-		}
-		raw := priv.Serialize()
-		enc, err := mainWal.Encrypt(ctx, sdkwallet.EncryptArgs{
-			EncryptionArgs: sdkwallet.EncryptionArgs{
-				ProtocolID:   bstack.BsecretSelfProtocol,
-				KeyID:        "self-device-blogs:" + devID,
-				Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeSelf},
-			},
-			Plaintext: raw,
-		}, bstack.Originator)
-		core.ZeroBytes(raw)
-		if err != nil {
-			return "", nil, fmt.Errorf("market: seal per-device blogs producer key: %w", err)
-		}
-		_ = b.mem.DB().SetJSON(kvKey, base64.StdEncoding.EncodeToString(enc.Ciphertext))
-	}
-	pw, err := sdkwallet.NewProtoWallet(sdkwallet.ProtoWalletArgs{
-		Type:       sdkwallet.ProtoWalletArgsTypePrivateKey,
-		PrivateKey: priv,
-	})
+	_, _ = b.mem.DB().GetJSON(kvKey, &encB64)
+	devPub, devWal, newSealedB64, err := nwallet.LoadOrCreateSealedSubWallet(
+		ctx,
+		b.mem.Chain().WalletInterface(),
+		bstack.BsecretSelfProtocol,
+		"self-device-blogs:"+devID,
+		bstack.Originator,
+		encB64,
+	)
 	if err != nil {
-		return "", nil, err
+		return "", nil, fmt.Errorf("market: per-device blogs producer wallet: %w", err)
 	}
-	return strings.ToLower(hex.EncodeToString(priv.PubKey().Compressed())), &bwallet.Embedded{ProtoWallet: pw}, nil
+	if newSealedB64 != "" {
+		_ = b.mem.DB().SetJSON(kvKey, newSealedB64)
+	}
+	return devPub, devWal, nil
 }
 
 func (b *Broker) syncBlogsProducerWithIdentity(
@@ -380,6 +344,9 @@ func (b *Broker) syncBlogsProducerWithIdentity(
 			}
 			ok, vErr := port.Tracker().IsValidRootForHeight(ctx, root, height)
 			return vErr == nil && ok
+		},
+		LookupProof: func(ctx context.Context, txid string) (*transaction.MerklePath, uint32, bool) {
+			return port.Proof(ctx, txid)
 		},
 		PublishTopic: func(ctx context.Context, topic string, beef []byte) error {
 			return b.submitBlogsTopicBEEF(ctx, b.disc.ActiveHosts(), topic, beef)
@@ -1066,24 +1033,27 @@ func (b *Broker) syncWriterStream(
 	// RFC 6962 interval completeness check: marks anchor_verified ONLY up to anc.First+anc.Count-1!
 	nextInterval := cur.LastVerifiedInterval + 1
 	if anc, _, vErr := bstack.VerifyBlogsIntervalCompleteness(ctx, readOpts, nextInterval, rep.Batches); vErr == nil && anc != nil {
-		cur.LastVerifiedInterval = anc.Interval
-		if anc.Count > 0 {
-			endSeq := anc.First + anc.Count - 1
-			if endSeq > cur.LastAnchoredSeq {
-				cur.LastAnchoredSeq = endSeq
-			}
-		}
-		if iv := safeInt64FromUint64(anc.Interval); iv > res.LastVerifiedInterval {
-			res.LastVerifiedInterval = iv
-		}
-		if aSeq := safeInt64FromUint64(cur.LastAnchoredSeq); aSeq > res.LastAnchoredSeq {
-			res.LastAnchoredSeq = aSeq
-		}
+		applyVerifiedIntervalToCursor(&cur, res, anc)
 	}
 	cur.CompletenessState = computeCompletenessState(cur.LastSeq, cur.LastAnchoredSeq)
 	res.WriterCursors[writerPub] = cur
 	b.saveSubWriterCursor(sub.SubID, sub.BlogsStream, writerPub, cur)
 	return nil
+}
+
+func applyVerifiedIntervalToCursor(cur *BlogsWriterCursor, res *UnifiedSubSyncResult, anc *bstack.VerifiedBlogsAnchor) {
+	cur.LastVerifiedInterval = anc.Interval
+	if anc.Count > 0 {
+		if endSeq := anc.First + anc.Count - 1; endSeq > cur.LastAnchoredSeq {
+			cur.LastAnchoredSeq = endSeq
+		}
+	}
+	if iv := safeInt64FromUint64(anc.Interval); iv > res.LastVerifiedInterval {
+		res.LastVerifiedInterval = iv
+	}
+	if aSeq := safeInt64FromUint64(cur.LastAnchoredSeq); aSeq > res.LastAnchoredSeq {
+		res.LastAnchoredSeq = aSeq
+	}
 }
 
 type syncBatchApplyCtx struct {
@@ -1235,31 +1205,7 @@ func (b *Broker) importSyncedDelta(
 	if len(impRes.MergeConflicts) > 0 {
 		res.ConflictsRecorded += b.recordSyncMergeConflicts(ctx, targetRepo, entry, impRes)
 	}
-	if sub.Mode == bstack.SyncModeSelf {
-		applied := map[string]string{}
-		_, _ = b.mem.DB().GetJSON(deviceSyncAppliedKVKey, &applied)
-		applied[targetRepo] = entry.HeadCommit
-		_ = b.mem.DB().SetJSON(deviceSyncAppliedKVKey, applied)
-		pushed := map[string]string{}
-		_, _ = b.mem.DB().GetJSON(deviceSyncPushedKVKey, &pushed)
-		if br, bErr := b.mem.DB().GetMemBranch(targetRepo, branch); bErr == nil && br.HeadCommit != "" {
-			pushed[targetRepo] = br.HeadCommit
-			_ = b.mem.DB().SetJSON(deviceSyncPushedKVKey, pushed)
-		}
-	} else if len(impRes.MergeConflicts) == 0 && b.mem.Chain() != nil {
-		// In symmetric 1-way N-org meshes (`Org A <-> Org B <-> Org C`), if this org has ALREADY pushed all
-		// of its own local commits (`lastOwnPush == prevHead`), advance our outbound push watermark past the
-		// merge commit so pulling a peer's delta never triggers an echo re-broadcast!
-		selfPub := strings.ToLower(strings.TrimSpace(b.mem.Chain().IdentityPubHex()))
-		ownKey := subPushedHeadKVPrefix + deterministicSubGroupID(selfPub, targetRepo) + ":" + targetRepo
-		var lastOwnPush string
-		_, _ = b.mem.DB().GetJSON(ownKey, &lastOwnPush)
-		if lastOwnPush != "" && strings.EqualFold(lastOwnPush, prevHead) {
-			if br, bErr := b.mem.DB().GetMemBranch(targetRepo, branch); bErr == nil && br.HeadCommit != "" {
-				_ = b.mem.DB().SetJSON(ownKey, br.HeadCommit)
-			}
-		}
-	}
+	b.updatePostImportWatermarks(sub.Mode, targetRepo, branch, prevHead, entry.HeadCommit, len(impRes.MergeConflicts))
 	b.notify("subscription_synced", map[string]any{
 		"subId":           sub.SubID,
 		"mode":            sub.Mode,
@@ -1272,6 +1218,38 @@ func (b *Broker) importSyncedDelta(
 		"hub":             sourceHost,
 	})
 	return nil
+}
+
+func (b *Broker) updatePostImportWatermarks(mode, targetRepo, branch, prevHead, entryHead string, conflictCount int) {
+	if mode == bstack.SyncModeSelf {
+		applied := map[string]string{}
+		_, _ = b.mem.DB().GetJSON(deviceSyncAppliedKVKey, &applied)
+		applied[targetRepo] = entryHead
+		_ = b.mem.DB().SetJSON(deviceSyncAppliedKVKey, applied)
+		pushed := map[string]string{}
+		_, _ = b.mem.DB().GetJSON(deviceSyncPushedKVKey, &pushed)
+		if br, bErr := b.mem.DB().GetMemBranch(targetRepo, branch); bErr == nil && br.HeadCommit != "" {
+			pushed[targetRepo] = br.HeadCommit
+			_ = b.mem.DB().SetJSON(deviceSyncPushedKVKey, pushed)
+		}
+		return
+	}
+	if conflictCount > 0 || b.mem.Chain() == nil {
+		return
+	}
+	// In symmetric 1-way N-org meshes (`Org A <-> Org B <-> Org C`), if this org has ALREADY pushed all
+	// of its own local commits (`lastOwnPush == prevHead`), advance our outbound push watermark past the
+	// merge commit so pulling a peer's delta never triggers an echo re-broadcast!
+	selfPub := strings.ToLower(strings.TrimSpace(b.mem.Chain().IdentityPubHex()))
+	ownKey := subPushedHeadKVPrefix + deterministicSubGroupID(selfPub, targetRepo) + ":" + targetRepo
+	var lastOwnPush string
+	_, _ = b.mem.DB().GetJSON(ownKey, &lastOwnPush)
+	if lastOwnPush == "" || !strings.EqualFold(lastOwnPush, prevHead) {
+		return
+	}
+	if br, bErr := b.mem.DB().GetMemBranch(targetRepo, branch); bErr == nil && br.HeadCommit != "" {
+		_ = b.mem.DB().SetJSON(ownKey, br.HeadCommit)
+	}
 }
 
 func (b *Broker) recordSyncMergeConflicts(

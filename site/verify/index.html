@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Verify Receipt · nektar</title>
     <meta name="description" content="Standalone offline verifier for Nektar .receipt.json bundles and nektarr1.* Memory Receipts. Zero database, zero server trust." />
     <meta name="theme-color" content="#161312" />
@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="../site.css?v=4" />
+    <link rel="stylesheet" href="../site.css?v=6" />
   </head>
   <body class="home-body">
     <header class="site-header solid">
@@ -24,7 +24,13 @@
           <a href="./index.html" class="on">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
         </nav>
+        <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
+      <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
+        <a href="../index.html">Home</a>
+        <a href="../docs/index.html">Commands &amp; Docs</a>
+        <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
+      </nav>
     </header>
 
     <main class="verify-stage">
@@ -102,6 +108,20 @@
 
     <script>
       (function () {
+        const mobBtn = document.getElementById('mob-menu-btn');
+        const mobDrawer = document.getElementById('mob-drawer');
+        if (mobBtn && mobDrawer) {
+          mobBtn.addEventListener('click', () => {
+            const open = mobDrawer.classList.toggle('open');
+            mobBtn.setAttribute('aria-expanded', String(open));
+          });
+          mobDrawer.querySelectorAll('a').forEach((a) => {
+            a.addEventListener('click', () => {
+              mobDrawer.classList.remove('open');
+              mobBtn.setAttribute('aria-expanded', 'false');
+            });
+          });
+        }
         const inputEl = document.getElementById('bundle-input');
         const dropEl = document.getElementById('verify-drop');
         const filePicker = document.getElementById('file-picker');

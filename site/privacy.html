@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Privacy Policy · nektar</title>
     <meta name="description" content="How nektar.run and the local-first Nektar software handle data, encryption, hubs, and public BSV anchoring." />
     <meta name="theme-color" content="#161312" />
@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./site.css?v=3" />
+    <link rel="stylesheet" href="./site.css?v=6" />
   </head>
   <body>
     <header class="site-header solid">
@@ -23,7 +23,15 @@
           <a href="./terms.html">Terms</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
         </nav>
+        <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
+      <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
+        <a href="./index.html">Home</a>
+        <a href="./docs/index.html">Commands &amp; Docs</a>
+        <a href="/verify">Verify a Receipt</a>
+        <a href="./terms.html">Terms</a>
+        <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
+      </nav>
     </header>
     <main class="prose-page">
       <h1>Privacy Policy</h1>
@@ -68,5 +76,11 @@
         </div>
       </div>
     </footer>
+    <script>
+      (function () {
+        var b = document.getElementById('mob-menu-btn'), d = document.getElementById('mob-drawer');
+        if (b && d) b.addEventListener('click', function () { var o = d.classList.toggle('open'); b.setAttribute('aria-expanded', String(o)); });
+      })();
+    </script>
   </body>
 </html>

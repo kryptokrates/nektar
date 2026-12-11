@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Commands &amp; Docs · nektar</title>
     <meta name="description" content="Plain-English reference for Nektar: 10 default memory CLI commands, 5 default Memory MCP tools, Markdown plan sync &amp; Only Me secret siphoning, standalone .receipt.json verification, and opt-in Capsule Market &amp; LightBSV Hubs." />
     <meta name="theme-color" content="#161312" />
@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="../site.css?v=5" />
+    <link rel="stylesheet" href="../site.css?v=6" />
   </head>
   <body>
     <header class="site-header solid">
@@ -61,7 +61,7 @@
             <button type="button" class="on" data-role="all">All</button>
             <button type="button" data-role="ai">Core</button>
             <button type="button" data-role="operator">Operator</button>
-            <button type="button" data-role="infra">Market &amp; Hubs</button>
+            <button type="button" data-role="infra">Market</button>
           </div>
         </div>
 
@@ -170,6 +170,12 @@
         mobBtn.addEventListener('click', () => {
           const open = mobDrawer.classList.toggle('open');
           mobBtn.setAttribute('aria-expanded', String(open));
+        });
+        mobDrawer.querySelectorAll('a').forEach((a) => {
+          a.addEventListener('click', () => {
+            mobDrawer.classList.remove('open');
+            mobBtn.setAttribute('aria-expanded', 'false');
+          });
         });
 
         const toastEl = document.getElementById('toast');

@@ -2,14 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Not found · nektar</title>
     <meta name="theme-color" content="#161312" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg?v=2" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=3" />
+    <link rel="stylesheet" href="/site.css?v=6" />
   </head>
   <body>
     <header class="site-header solid">
@@ -20,7 +20,14 @@
           <a href="/verify">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
         </nav>
+        <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
+      <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
+        <a href="/">Home</a>
+        <a href="/docs/">Commands &amp; Docs</a>
+        <a href="/verify">Verify a Receipt</a>
+        <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
+      </nav>
     </header>
     <main class="prose-page" style="text-align:center;padding-top:96px">
       <h1>Page not found</h1>
@@ -30,5 +37,11 @@
         <a class="cta-link" href="/" style="margin:0">Back to Home →</a>
       </div>
     </main>
+    <script>
+      (function () {
+        var b = document.getElementById('mob-menu-btn'), d = document.getElementById('mob-drawer');
+        if (b && d) b.addEventListener('click', function () { var o = d.classList.toggle('open'); b.setAttribute('aria-expanded', String(o)); });
+      })();
+    </script>
   </body>
 </html>

@@ -66,14 +66,32 @@ type ClaimHandleResult struct {
 	Verified       bool   `json:"verified"`
 }
 
-// LocalClaimedHandle returns the persisted local `<handle>@<domain>` claimed by this node, if any.
+func (s *Service) activeIdentityPubHex() string {
+	if s == nil {
+		return ""
+	}
+	if s.mem != nil && s.mem.Chain() != nil {
+		if pub := strings.ToLower(strings.TrimSpace(s.mem.Chain().IdentityPubHex())); pub != "" {
+			return pub
+		}
+	}
+	return strings.ToLower(strings.TrimSpace(s.AnnouncePubHex()))
+}
+
+// LocalClaimedHandle returns the persisted local `<handle>@<domain>` claimed by the current active
+// identity key, rejecting any stale handle recorded under a different identity key.
 func (s *Service) LocalClaimedHandle() (RegisteredHandle, bool) {
 	if s == nil {
 		return RegisteredHandle{}, false
 	}
+	activePub := s.activeIdentityPubHex()
 	if s.mem != nil && s.mem.DB() != nil {
 		var rec RegisteredHandle
 		if ok, err := s.mem.DB().GetJSON(localClaimedHandleStoreKey, &rec); err == nil && ok && rec.Acct != "" {
+			if rec.IdentityPubHex != "" && activePub != "" && !strings.EqualFold(rec.IdentityPubHex, activePub) {
+				// Fail closed: do not advertise another identity key's handle.
+				return RegisteredHandle{}, false
+			}
 			return rec, true
 		}
 	}
@@ -89,9 +107,69 @@ func (s *Service) LocalClaimedHandle() (RegisteredHandle, bool) {
 		Handle:         h,
 		Domain:         d,
 		Acct:           lh,
-		IdentityPubHex: s.AnnouncePubHex(),
+		IdentityPubHex: activePub,
 		Messagebox:     loff,
 	}, true
+}
+
+// HydrateHandleFromChainCtx checks whether the active identity key already owns an SPV-verified
+// `bfinger` profile on `ls_finger`, verifies TOFU pinning, and hydrates local handle state + wallet-mode pin.
+func (s *Service) HydrateHandleFromChainCtx(ctx context.Context) (RegisteredHandle, bool) {
+	if s == nil {
+		return RegisteredHandle{}, false
+	}
+	activePub := s.activeIdentityPubHex()
+	if len(activePub) != 66 {
+		return RegisteredHandle{}, false
+	}
+	if rec, ok := s.LocalClaimedHandle(); ok && strings.EqualFold(rec.IdentityPubHex, activePub) {
+		if s.mem != nil && s.mem.Chain() != nil && rec.Acct != "" {
+			s.mem.Chain().PinHandle(rec.Acct)
+		}
+		return rec, true
+	}
+	ver, _, err := s.LookupFingerProfileCtx(ctx, activePub)
+	if err != nil || ver == nil {
+		return RegisteredHandle{}, false
+	}
+	rawHandle := strings.ToLower(strings.TrimSpace(ver.Fields["handle"]))
+	if rawHandle == "" {
+		return RegisteredHandle{}, false
+	}
+	h, d, hasAt := strings.Cut(rawHandle, "@")
+	if !hasAt {
+		d = "nektar.run"
+	}
+	acct, pErr := s.parseClaimTarget(h, d)
+	if pErr != nil {
+		return RegisteredHandle{}, false
+	}
+	office := strings.TrimSpace(ver.Fields["messagebox"])
+	if office == "" {
+		office = bstack.NormalizeBboxOffice("nektar")
+	}
+	if pinErr := s.VerifyOrPinHandle(acct.acctStr, activePub, office); pinErr != nil {
+		return RegisteredHandle{}, false
+	}
+	now := time.Now().Unix()
+	rec := RegisteredHandle{
+		Handle:         acct.handle,
+		Domain:         acct.domain,
+		Acct:           acct.acctStr,
+		IdentityPubHex: activePub,
+		Messagebox:     office,
+		FingerTxID:     ver.TokenTxID,
+		RegisteredAt:   now,
+		UpdatedAt:      now,
+	}
+	s.SetLocalHandle(acct.acctStr, strings.TrimSpace(ver.Fields["publicUrl"]), office)
+	if s.mem != nil && s.mem.DB() != nil {
+		_ = s.mem.DB().SetJSON(localClaimedHandleStoreKey, rec)
+	}
+	if s.mem != nil && s.mem.Chain() != nil {
+		s.mem.Chain().PinHandle(acct.acctStr)
+	}
+	return rec, true
 }
 
 func (s *Service) loadRegisteredHandlesLocked() map[string]RegisteredHandle {
@@ -411,6 +489,8 @@ func (s *Service) ClaimHandleCtx(ctx context.Context, rawHandle string, opts Cla
 	}
 
 	s.SetLocalHandle(acct.acctStr, opts.PublicURL, office)
+	_ = s.VerifyOrPinHandle(acct.acctStr, pubHex, office)
+	port.PinHandle(acct.acctStr)
 	if s.mem.DB() != nil {
 		now := time.Now().Unix()
 		_ = s.mem.DB().SetJSON(localClaimedHandleStoreKey, RegisteredHandle{

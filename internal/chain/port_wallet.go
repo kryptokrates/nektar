@@ -2,10 +2,14 @@ package chain
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/chainhash"
+	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/lightwebinc/bcommon/guard"
@@ -241,11 +245,67 @@ func (p *Port) MarketSigner() *nwallet.MarketSigner {
 
 // SignBRC29PayeeDigest signs a 32-byte deal/box receipt digest with the wallet's derived BRC-29
 // payee key for (senderPubHex, prefix, suffix), returning (derivedPayeePubHex, sigDERHex).
-func (p *Port) SignBRC29PayeeDigest(_ context.Context, senderPubHex, prefix, suffix string, digest32 []byte) (string, string, error) {
-	if p == nil || p.engine == nil {
-		return "", "", errors.New("chain: BRC-29 payee proof signing requires embedded wallet")
+// Works in both embedded mode and BRC-100 client mode (BSV Desktop) without exposing raw private keys.
+func (p *Port) SignBRC29PayeeDigest(ctx context.Context, senderPubHex, prefix, suffix string, digest32 []byte) (string, string, error) {
+	if p == nil || len(digest32) != 32 {
+		return "", "", errors.New("chain: SignBRC29PayeeDigest requires non-nil port and 32-byte digest")
 	}
-	return p.engine.SignBRC29PayeeDigest(senderPubHex, prefix, suffix, digest32)
+	p.walletMu.RLock()
+	eng := p.engine
+	w := p.wallet
+	p.walletMu.RUnlock()
+	if eng != nil {
+		return eng.SignBRC29PayeeDigest(senderPubHex, prefix, suffix, digest32)
+	}
+	if w == nil {
+		return "", "", errors.New("chain: BRC-29 payee proof signing requires an active BRC-100 wallet")
+	}
+	senderPub, err := ec.PublicKeyFromString(strings.ToLower(strings.TrimSpace(senderPubHex)))
+	if err != nil {
+		return "", "", fmt.Errorf("chain: invalid BRC-29 sender pubkey: %w", err)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	proto := sdkwallet.Protocol{
+		SecurityLevel: sdkwallet.SecurityLevelEveryAppAndCounterparty,
+		Protocol:      "3241645161d8",
+	}
+	keyID := prefix + " " + suffix
+	cp := sdkwallet.Counterparty{
+		Type:         sdkwallet.CounterpartyTypeOther,
+		Counterparty: senderPub,
+	}
+	forSelf := true
+	pubRes, err := w.GetPublicKey(ctx, sdkwallet.GetPublicKeyArgs{
+		EncryptionArgs: sdkwallet.EncryptionArgs{
+			ProtocolID:   proto,
+			KeyID:        keyID,
+			Counterparty: cp,
+		},
+		ForSelf: &forSelf,
+	}, Originator)
+	if err != nil || pubRes == nil || pubRes.PublicKey == nil {
+		if err == nil {
+			err = errors.New("empty derived public key")
+		}
+		return "", "", fmt.Errorf("chain: BRC-29 payee GetPublicKey: %w", err)
+	}
+	sigRes, err := w.CreateSignature(ctx, sdkwallet.CreateSignatureArgs{
+		EncryptionArgs: sdkwallet.EncryptionArgs{
+			ProtocolID:   proto,
+			KeyID:        keyID,
+			Counterparty: cp,
+		},
+		HashToDirectlySign: digest32,
+	}, Originator)
+	if err != nil || sigRes == nil || sigRes.Signature == nil {
+		if err == nil {
+			err = errors.New("empty signature")
+		}
+		return "", "", fmt.Errorf("chain: BRC-29 payee CreateSignature: %w", err)
+	}
+	return hex.EncodeToString(pubRes.PublicKey.Compressed()), hex.EncodeToString(sigRes.Signature.Serialize()), nil
 }
 
 // ProveBRC29PaymentOwnership generates a non-secret Chaum-Pedersen DLEQ proof that this buyer

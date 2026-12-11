@@ -217,25 +217,34 @@ func (p *Port) openClientWallet(ctx context.Context, cfg Config, dir string, sti
 	if err != nil {
 		return fmt.Errorf("chain: BRC-100 wallet identity key (is BSV Desktop unlocked?): %w", err)
 	}
-	p.walletMu.Lock()
-	p.wallet = w
-	p.signer = &bwallet.Signer{
+	signer := &bwallet.Signer{
 		Interface:  w,
 		Identity:   idPub,
 		Originator: Originator,
 		Mainnet:    p.mainnet,
 		Profile:    NektarWalletProfile,
 	}
+	gotHex := strings.ToLower(strings.TrimSpace(signer.IdentityHex()))
+	if err := validatePinnedIdentity(dir, gotHex); err != nil {
+		return err
+	}
+	p.walletMu.Lock()
+	p.wallet = w
+	p.signer = signer
 	p.walletMode = "client"
 	p.wireURL = wireURL
+	p.pinnedIdentityPub = gotHex
+	if m, ok := readWalletModeMarker(dir); ok && strings.EqualFold(m.IdentityPub, gotHex) {
+		p.pinnedHandle = strings.ToLower(strings.TrimSpace(m.Handle))
+	}
 	p.walletMu.Unlock()
-	persistWalletModeMarker(dir, "client", wireURL, p.network)
+	persistWalletModeMarker(dir, "client", wireURL, p.network, gotHex, "")
 	return nil
 }
 
 // AttachClientSigner switches this live Port's active BRC-100 signer to a loopback BRC-100
 // desktop wallet (BSV Desktop / Metanet Desktop / Cicada) without restarting the daemon,
-// verifying GetNetwork == p.network and fetching the desktop wallet's identity key first.
+// verifying GetNetwork == p.network and enforcing any pinned workspace identity key first.
 func (p *Port) AttachClientSigner(ctx context.Context, wireURL string) (string, error) {
 	if p == nil {
 		return "", errors.New("chain: nil port")
@@ -279,7 +288,24 @@ func (p *Port) AttachClientSigner(ctx context.Context, wireURL string) (string, 
 		Mainnet:    p.mainnet,
 		Profile:    NektarWalletProfile,
 	}
+	gotHex := strings.ToLower(strings.TrimSpace(signer.IdentityHex()))
+	// Enforce any already-pinned client identity so switching seeds inside BSV Desktop cannot split-brain a workspace.
+	if m, ok := readWalletModeMarker(p.dataDir); ok && m.Mode == "client" && strings.TrimSpace(m.IdentityPub) != "" {
+		if err := validatePinnedIdentity(p.dataDir, gotHex); err != nil {
+			return "", err
+		}
+	}
 	p.walletMu.Lock()
+	if p.pinnedIdentityPub != "" && !strings.EqualFold(p.pinnedIdentityPub, gotHex) {
+		want := p.pinnedIdentityPub
+		wantHandle := p.pinnedHandle
+		p.walletMu.Unlock()
+		who := shortHexPreview(want)
+		if wantHandle != "" {
+			who = fmt.Sprintf("%s (%s)", wantHandle, who)
+		}
+		return "", fmt.Errorf("%w: workspace is pinned to %s, but unlocked BSV Desktop wallet is %s", ErrIdentityKeyMismatch, who, shortHexPreview(gotHex))
+	}
 	if p.engine != nil && p.embeddedEngine == nil {
 		p.embeddedEngine = p.engine
 	}
@@ -288,18 +314,29 @@ func (p *Port) AttachClientSigner(ctx context.Context, wireURL string) (string, 
 	p.signer = signer
 	p.walletMode = "client"
 	p.wireURL = wireURL
+	p.pinnedIdentityPub = gotHex
+	dir := p.dataDir
+	netName := p.network
 	p.walletMu.Unlock()
-	return signer.IdentityHex(), nil
+	// Pin client mode + BSV Desktop identityPub on disk so restarts never silently morph back to an embedded key.
+	persistWalletModeMarker(dir, "client", wireURL, netName, gotHex, "")
+	return gotHex, nil
 }
 
-// DetachClientSigner restores the local embedded engine signer if this Port originally booted
-// with an embedded engine (no-op for nodes booted strictly in --wallet client mode).
+// DetachClientSigner pauses client signing without silently reverting a BSV Desktop-pinned workspace
+// back to a different embedded identity key. Returns true only for unpinned dev/test ports.
 func (p *Port) DetachClientSigner() bool {
 	if p == nil {
 		return false
 	}
 	p.walletMu.Lock()
 	defer p.walletMu.Unlock()
+	if p.pinnedIdentityPub != "" {
+		return false
+	}
+	if m, ok := readWalletModeMarker(p.dataDir); ok && m.Mode == "client" && strings.TrimSpace(m.IdentityPub) != "" {
+		return false
+	}
 	if p.embeddedEngine == nil {
 		return false
 	}
@@ -382,7 +419,7 @@ func (p *Port) openEmbeddedWallet(ctx context.Context, cfg Config, dir, walletDi
 	p.wallet = eng
 	p.signer = eng.Signer()
 	if !skipPersistMarker {
-		persistWalletModeMarker(dir, "embedded", "", p.network)
+		persistWalletModeMarker(dir, "embedded", "", p.network, eng.IdentityPubHex(), "")
 	}
 	return nil
 }

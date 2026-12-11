@@ -143,9 +143,11 @@ type Port struct {
 	tcMu            *sync.Mutex
 	network         string
 	mainnet         bool
-	walletMode      string
-	wireURL         string
-	dataDir         string
+	walletMode        string
+	wireURL           string
+	pinnedIdentityPub string
+	pinnedHandle      string
+	dataDir           string
 	clientTxDir     string
 	settleDepth     int
 	zeroConfMax     uint64
@@ -407,6 +409,83 @@ func (p *Port) IdentityPubHex() string {
 		return ""
 	}
 	return s.IdentityHex()
+}
+
+// PinnedIdentityPub returns the compressed BSV Desktop client identity public key pinned to this data directory, if any.
+func (p *Port) PinnedIdentityPub() string {
+	if p == nil {
+		return ""
+	}
+	p.walletMu.RLock()
+	pinned := p.pinnedIdentityPub
+	dir := p.dataDir
+	p.walletMu.RUnlock()
+	if pinned != "" {
+		return pinned
+	}
+	if m, ok := readWalletModeMarker(dir); ok && m.Mode == "client" {
+		return strings.ToLower(strings.TrimSpace(m.IdentityPub))
+	}
+	return ""
+}
+
+// PinnedHandle returns the bfinger handle recorded alongside this workspace's pinned identity.
+func (p *Port) PinnedHandle() string {
+	if p == nil {
+		return ""
+	}
+	p.walletMu.RLock()
+	h := p.pinnedHandle
+	dir := p.dataDir
+	p.walletMu.RUnlock()
+	if h != "" {
+		return h
+	}
+	if m, ok := readWalletModeMarker(dir); ok {
+		return strings.ToLower(strings.TrimSpace(m.Handle))
+	}
+	return ""
+}
+
+// IsIdentityPinned reports whether this workspace is strictly bound to a pinned BSV Desktop client identity.
+func (p *Port) IsIdentityPinned() bool {
+	if p == nil {
+		return false
+	}
+	p.walletMu.RLock()
+	mode := p.walletMode
+	pinned := p.pinnedIdentityPub
+	dir := p.dataDir
+	p.walletMu.RUnlock()
+	if mode == "client" && pinned != "" {
+		return true
+	}
+	if m, ok := readWalletModeMarker(dir); ok {
+		return m.Mode == "client" && strings.TrimSpace(m.IdentityPub) != ""
+	}
+	return false
+}
+
+// PinHandle persists the verified bfinger handle bound to the current active identity key.
+func (p *Port) PinHandle(handle string) {
+	if p == nil {
+		return
+	}
+	clean := strings.ToLower(strings.TrimSpace(handle))
+	p.walletMu.Lock()
+	p.pinnedHandle = clean
+	mode := p.walletMode
+	wireURL := p.wireURL
+	netName := p.network
+	dir := p.dataDir
+	idHex := p.pinnedIdentityPub
+	if idHex == "" && p.signer != nil {
+		idHex = strings.ToLower(strings.TrimSpace(p.signer.IdentityHex()))
+	}
+	p.walletMu.Unlock()
+	if dir != "" && netName != "memory" {
+		persistWalletModeMarker(dir, mode, wireURL, netName, idHex, clean)
+	}
 }
 
 // ConsensusTipTime returns the witnessed BSV PoW tip header timestamp and 11-block MedianTimePast

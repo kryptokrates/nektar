@@ -96,4 +96,28 @@ func TestHandleClaimAndResolveEndToEnd(t *testing.T) {
 	}); err == nil || !strings.Contains(strings.ToLower(err.Error()), "already claimed") {
 		t.Fatalf("expected 409 already claimed when Mallory squats alice, got: %v", err)
 	}
+
+	// 4. Stale SQLite handle owned by a different identity key MUST be rejected fail-closed.
+	otherPub := "02" + strings.Repeat("ee", 32)
+	if err := aliceMem.DB().SetJSON(localClaimedHandleStoreKey, RegisteredHandle{
+		Handle:         "stale",
+		Domain:         spineDomain,
+		Acct:           "stale@" + spineDomain,
+		IdentityPubHex: otherPub,
+	}); err != nil {
+		t.Fatalf("seed stale handle: %v", err)
+	}
+	if rec, ok := aliceDisc.LocalClaimedHandle(); ok {
+		t.Fatalf("expected stale handle owned by different key to be rejected, got %+v", rec)
+	}
+
+	// 5. HydrateHandleFromChainCtx re-discovers & SPV-verifies Alice's bfinger profile from ls_finger!
+	aliceDisc.SetLocalHandle("", "", "")
+	hydrated, ok := aliceDisc.HydrateHandleFromChainCtx(ctx)
+	if !ok || hydrated.Acct != claimRes.Acct || !strings.EqualFold(hydrated.IdentityPubHex, aliceMem.Chain().IdentityPubHex()) {
+		t.Fatalf("expected HydrateHandleFromChainCtx to recover %q, got ok=%v rec=%+v", claimRes.Acct, ok, hydrated)
+	}
+	if rec, ok := aliceDisc.LocalClaimedHandle(); !ok || rec.Acct != claimRes.Acct {
+		t.Fatalf("expected hydrated LocalClaimedHandle %q, got ok=%v rec=%+v", claimRes.Acct, ok, rec)
+	}
 }

@@ -17,10 +17,41 @@ import (
 
 const walletModeMarkerFile = "wallet-mode.json"
 
+// ErrIdentityKeyMismatch is returned fail-closed when an unlocked wallet's compressed secp256k1
+// identity key does not match the identity pinned to this data directory.
+var ErrIdentityKeyMismatch = errors.New("chain: workspace identity key mismatch")
+
 type walletModeMarker struct {
-	Mode    string `json:"mode"`              // "client" | "embedded"
-	WireURL string `json:"wireUrl,omitempty"` // recorded when Mode == "client"
-	Network string `json:"network,omitempty"`
+	Mode        string `json:"mode"`                  // "client" | "embedded"
+	WireURL     string `json:"wireUrl,omitempty"`     // recorded when Mode == "client"
+	Network     string `json:"network,omitempty"`     // "main" | "testnet"
+	IdentityPub string `json:"identityPub,omitempty"` // pinned 33-byte compressed pubkey hex
+	Handle      string `json:"handle,omitempty"`      // verified bfinger handle bound to IdentityPub
+}
+
+func validatePinnedIdentity(dir, gotPub string) error {
+	m, ok := readWalletModeMarker(dir)
+	if !ok || m.Mode != "client" || strings.TrimSpace(m.IdentityPub) == "" {
+		return nil
+	}
+	want := strings.ToLower(strings.TrimSpace(m.IdentityPub))
+	got := strings.ToLower(strings.TrimSpace(gotPub))
+	if want == "" || got == "" || want == got {
+		return nil
+	}
+	who := shortHexPreview(want)
+	if strings.TrimSpace(m.Handle) != "" {
+		who = fmt.Sprintf("%s (%s)", strings.TrimSpace(m.Handle), who)
+	}
+	return fmt.Errorf("%w: workspace is pinned to %s, but unlocked BSV Desktop wallet is %s — switch BSV Desktop profile or use a separate --data-dir", ErrIdentityKeyMismatch, who, shortHexPreview(got))
+}
+
+func shortHexPreview(hexStr string) string {
+	s := strings.TrimSpace(hexStr)
+	if len(s) <= 16 {
+		return s
+	}
+	return s[:10] + "…" + s[len(s)-6:]
 }
 
 // resolveWalletMode turns requestedMode ("", "auto", "client", "embedded") into a concrete
@@ -112,13 +143,24 @@ func readWalletModeMarker(dir string) (walletModeMarker, bool) {
 	return m, true
 }
 
-func persistWalletModeMarker(dir, mode, wireURL, netName string) {
+func persistWalletModeMarker(dir, mode, wireURL, netName, identityPub, handle string) {
 	if strings.TrimSpace(dir) == "" || netName == "memory" {
 		return
 	}
+	prev, hasPrev := readWalletModeMarker(dir)
+	idHex := strings.ToLower(strings.TrimSpace(identityPub))
+	if idHex == "" && hasPrev {
+		idHex = strings.ToLower(strings.TrimSpace(prev.IdentityPub))
+	}
+	hStr := strings.ToLower(strings.TrimSpace(handle))
+	if hStr == "" && hasPrev && (idHex == "" || strings.EqualFold(prev.IdentityPub, idHex)) {
+		hStr = strings.ToLower(strings.TrimSpace(prev.Handle))
+	}
 	m := walletModeMarker{
-		Mode:    mode,
-		Network: netName,
+		Mode:        mode,
+		Network:     netName,
+		IdentityPub: idHex,
+		Handle:      hStr,
 	}
 	if mode == "client" {
 		m.WireURL = wireURL

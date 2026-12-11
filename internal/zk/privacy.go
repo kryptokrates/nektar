@@ -1,8 +1,9 @@
+//go:build zk
+
 package zk
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -253,15 +254,4 @@ func (e *Engine) VerifyPrivateDerivation(ctx context.Context, env *ProofEnvelope
 		}
 	}
 	return e.VerifyPLONK(ctx, env)
-}
-
-// ComputePublicInputsHash computes a deterministic 32-byte SHA-256 hex digest over canonical public input hex strings.
-func ComputePublicInputsHash(pubHex []string) string {
-	h := sha256.New()
-	h.Write([]byte("nektar:zk:pubinputs:v1\x00"))
-	for _, s := range pubHex {
-		h.Write([]byte(s))
-		h.Write([]byte{','})
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }

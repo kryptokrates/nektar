@@ -3,6 +3,7 @@ package nli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -150,6 +151,9 @@ func TestHugotNLILive(t *testing.T) {
 		CacheDir:     cacheDir,
 		Offline:      !live,
 	})
+	if errors.Is(err, ErrHugotBuildDisabled) {
+		t.Skip("hugot NLI runtime disabled in default build (run with -tags nli_hugot)")
+	}
 	if err != nil {
 		t.Fatalf("NewHugotVerifier failed: %v", err)
 	}

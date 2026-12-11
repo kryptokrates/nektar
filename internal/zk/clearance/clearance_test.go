@@ -1,3 +1,5 @@
+//go:build zk
+
 package clearance
 
 import (

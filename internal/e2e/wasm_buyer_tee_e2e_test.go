@@ -117,6 +117,9 @@ func newPinnedSEVSimulator(t *testing.T, fillByte byte) *tee.SimulatorProvider {
 		MigrateMA:   false,
 		VMPL:        0,
 	})
+	if errors.Is(err, tee.ErrTEENotAvailable) {
+		t.Skip("AMD SEV-SNP TEE simulator disabled in default build (run with -tags tee)")
+	}
 	require.NoError(t, err)
 	return sim
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"testing"
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
@@ -25,6 +26,9 @@ func TestSEVSNPQuoteVerification_BlocksDebugMigrateMAAndBadMeasurement(t *testin
 		MigrateMA:   false,
 		VMPL:        0,
 	})
+	if errors.Is(err, ErrTEENotAvailable) {
+		t.Skip("AMD SEV-SNP TEE simulator disabled in default build (run with -tags tee)")
+	}
 	require.NoError(t, err)
 
 	vault, err := NewEnclaveVault()

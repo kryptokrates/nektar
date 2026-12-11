@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	sevclient "github.com/google/go-sev-guest/client"
-	"github.com/google/go-sev-guest/abi"
+	"time"
 )
 
 const (
@@ -21,18 +19,40 @@ const (
 )
 
 var (
-	// ErrTEENotAvailable is returned fail-closed when /dev/sev-guest hardware is absent.
+	// ErrTEENotAvailable is returned fail-closed when /dev/sev-guest hardware is absent or built without -tags tee.
 	ErrTEENotAvailable = errors.New("tee: AMD SEV-SNP hardware (/dev/sev-guest) is not available; refusing unencrypted execution")
 	// ErrAttestationRejected is returned when an SEV-SNP quote fails signature, policy, or measurement checks.
 	ErrAttestationRejected = errors.New("tee: AMD SEV-SNP attestation verification failed")
 )
 
 // Provider abstracts AMD SEV-SNP hardware quote generation (/dev/sev-guest in production,
-// google/go-sev-guest/testing simulator in explicit unit/E2E tests).
+// google/go-sev-guest/testing simulator in explicit -tags tee unit/E2E tests).
 type Provider interface {
 	Scheme() string
 	Available() bool
 	GetRawQuote(reportData [64]byte) (rawQuote []byte, measurementHex string, err error)
+}
+
+// SimulatorConfig configures a deterministic, cryptographically signed AMD SEV-SNP quote simulator
+// for cross-OS (Windows, macOS, Linux) unit, E2E, and chaos tests under `-tags tee`.
+type SimulatorConfig struct {
+	Measurement [MeasurementBytes]byte
+	Debug       bool
+	MigrateMA   bool
+	VMPL        uint32
+	Now         time.Time
+}
+
+// NormalizeMeasurementHex validates and lowercases a 48-byte (96-hex-char) SHA-384 launch measurement.
+func NormalizeMeasurementHex(raw string) (string, error) {
+	clean := strings.ToLower(strings.TrimSpace(raw))
+	if len(clean) != MeasurementHexLen {
+		return "", fmt.Errorf("tee: measurement must be %d hex chars (48-byte SHA-384), got %d", MeasurementHexLen, len(clean))
+	}
+	if b, err := hex.DecodeString(clean); err != nil || len(b) != MeasurementBytes {
+		return "", fmt.Errorf("tee: invalid measurement hex: %w", err)
+	}
+	return clean, nil
 }
 
 // UnsealReportData computes the domain-separated 64-byte SHA-512 ReportData binding an
@@ -57,43 +77,4 @@ func ExecReceiptReportData(skillName, wasmSHA256, inputSHA256, outputSHA256, pay
 		strings.ToLower(strings.TrimSpace(paymentTxID)),
 	)
 	return sha512.Sum512([]byte(msg))
-}
-
-type hardwareSEVProvider struct {
-	qp sevclient.QuoteProvider
-}
-
-// NewHardwareProvider constructs a production AMD SEV-SNP Provider backed by
-// github.com/google/go-sev-guest/client (/dev/sev-guest). Returns an unavailable
-// fail-closed provider on machines without SEV-SNP hardware.
-func NewHardwareProvider() Provider {
-	qp, err := sevclient.GetQuoteProvider()
-	if err != nil || qp == nil || !qp.IsSupported() {
-		return &hardwareSEVProvider{qp: nil}
-	}
-	return &hardwareSEVProvider{qp: qp}
-}
-
-func (h *hardwareSEVProvider) Scheme() string {
-	return SchemeAMDSEVSNPV1
-}
-
-func (h *hardwareSEVProvider) Available() bool {
-	return h != nil && h.qp != nil && h.qp.IsSupported()
-}
-
-func (h *hardwareSEVProvider) GetRawQuote(reportData [64]byte) ([]byte, string, error) {
-	if !h.Available() {
-		return nil, "", ErrTEENotAvailable
-	}
-	raw, err := h.qp.GetRawQuote(reportData)
-	if err != nil {
-		return nil, "", fmt.Errorf("tee: get /dev/sev-guest raw quote: %w", err)
-	}
-	att, err := abi.ReportCertsToProto(raw)
-	if err != nil || att.GetReport() == nil {
-		return nil, "", fmt.Errorf("tee: parse raw quote report: %w", err)
-	}
-	measHex := strings.ToLower(hex.EncodeToString(att.GetReport().GetMeasurement()))
-	return raw, measHex, nil
 }

@@ -13,8 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/go-sev-guest/verify/trust"
-
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/codeindex"
@@ -230,7 +228,7 @@ type Service struct {
 	teeMu            sync.RWMutex
 	teeProvider      tee.Provider
 	teeVault         *tee.EnclaveVault
-	teeTrustedRoots  map[string][]*trust.AMDRootCerts
+	teeTrustedRoots  tee.TrustedRoots
 	unsealNonces           map[string]int64
 	requireCovenantAnchors bool
 	detExtractorOnly       atomic.Bool

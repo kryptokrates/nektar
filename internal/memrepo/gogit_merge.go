@@ -62,7 +62,18 @@ func ThreeWayMergeCapsuleTrees(
 ) (*ThreeWayMergeResult, error) {
 	// 1. Find exact Lowest Common Ancestor (MergeBase) via go-git!
 	baseCommitHash := findMergeBaseCommitHash(proj, dstCommitHash, srcCommitHash)
-	return threeWayMergeWithBaseAndRedacted(proj, baseCommitHash, dstCommitHash, srcCommitHash, trees, blobs, peerRedactedBlobs, objects, resolutions, strategy)
+	return threeWayMergeWithBaseAndRedacted(threeWayMergeArgs{
+		proj:              proj,
+		baseCommitHash:    baseCommitHash,
+		oursCommitHash:    dstCommitHash,
+		theirsCommitHash:  srcCommitHash,
+		trees:             trees,
+		blobs:             blobs,
+		peerRedactedBlobs: peerRedactedBlobs,
+		objects:           objects,
+		resolutions:       resolutions,
+		strategy:          strategy,
+	})
 }
 
 func findMergeBaseCommitHash(proj *GoGitProjection, dstCommitHash, srcCommitHash string) string {
@@ -308,36 +319,50 @@ func ThreeWayMergeWithBase(
 	resolutions map[string]string,
 	strategy string,
 ) (*ThreeWayMergeResult, error) {
-	return threeWayMergeWithBaseAndRedacted(proj, baseCommitHash, oursCommitHash, theirsCommitHash, trees, blobs, nil, objects, resolutions, strategy)
+	return threeWayMergeWithBaseAndRedacted(threeWayMergeArgs{
+		proj:             proj,
+		baseCommitHash:   baseCommitHash,
+		oursCommitHash:   oursCommitHash,
+		theirsCommitHash: theirsCommitHash,
+		trees:            trees,
+		blobs:            blobs,
+		objects:          objects,
+		resolutions:      resolutions,
+		strategy:         strategy,
+	})
 }
 
-func threeWayMergeWithBaseAndRedacted(
-	proj *GoGitProjection,
-	baseCommitHash, oursCommitHash, theirsCommitHash string,
-	trees map[string]TreeObject,
-	blobs map[string]BlobObject,
-	peerRedactedBlobs map[string]bool,
-	objects bstack.ObjectStore,
-	resolutions map[string]string,
-	strategy string,
-) (*ThreeWayMergeResult, error) {
+type threeWayMergeArgs struct {
+	proj              *GoGitProjection
+	baseCommitHash    string
+	oursCommitHash    string
+	theirsCommitHash  string
+	trees             map[string]TreeObject
+	blobs             map[string]BlobObject
+	peerRedactedBlobs map[string]bool
+	objects           bstack.ObjectStore
+	resolutions       map[string]string
+	strategy          string
+}
+
+func threeWayMergeWithBaseAndRedacted(a threeWayMergeArgs) (*ThreeWayMergeResult, error) {
 	res := &ThreeWayMergeResult{
-		BaseCommitHash:     baseCommitHash,
+		BaseCommitHash:     a.baseCommitHash,
 		MergedFiles:        make(map[string][]byte),
 		PreservedEncrypted: make(map[string]TreeEntry),
 	}
-	base := loadMergeTreeSnapshot(proj, baseCommitHash, trees, blobs, objects)
-	ours := loadMergeTreeSnapshot(proj, oursCommitHash, trees, blobs, objects)
-	theirs := loadMergeTreeSnapshot(proj, theirsCommitHash, trees, blobs, objects)
+	base := loadMergeTreeSnapshot(a.proj, a.baseCommitHash, a.trees, a.blobs, a.objects)
+	ours := loadMergeTreeSnapshot(a.proj, a.oursCommitHash, a.trees, a.blobs, a.objects)
+	theirs := loadMergeTreeSnapshot(a.proj, a.theirsCommitHash, a.trees, a.blobs, a.objects)
 
 	sortedPaths := collectSortedMergePaths(base.entries, ours.entries, theirs.entries)
-	normStrategy := strings.ToLower(strings.TrimSpace(strategy))
+	normStrategy := strings.ToLower(strings.TrimSpace(a.strategy))
 	for _, p := range sortedPaths {
-		if resolved, hasRes := resolutions[p]; hasRes {
+		if resolved, hasRes := a.resolutions[p]; hasRes {
 			res.MergedFiles[p] = []byte(resolved)
 			continue
 		}
-		if preserveOursOnRedactedPeerStub(res, p, blobs, peerRedactedBlobs, base, ours, theirs) {
+		if preserveOursOnRedactedPeerStub(res, p, a.blobs, a.peerRedactedBlobs, base, ours, theirs) {
 			continue
 		}
 		if base.entries[p].Encrypted || ours.entries[p].Encrypted || theirs.entries[p].Encrypted {

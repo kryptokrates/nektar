@@ -253,6 +253,9 @@ func exerciseOneSatWASMBombs(t *testing.T, ctx context.Context) {
 func exerciseMode3SEVSnpFailClosed(t *testing.T, ctx context.Context, seller, buyer *TestnetNode) {
 	t.Helper()
 	simProv, err := tee.NewSimulatorProvider(tee.SimulatorConfig{})
+	if errors.Is(err, tee.ErrTEENotAvailable) {
+		t.Skip("AMD SEV-SNP TEE simulator disabled in default build (run with -tags tee)")
+	}
 	if err != nil {
 		t.Fatalf("NewSimulatorProvider: %v", err)
 	}

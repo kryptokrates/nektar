@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -41,6 +42,9 @@ func TestSkillsUnseal_BlocksNonceReplayAndBadInputs(t *testing.T) {
 	var meas [tee.MeasurementBytes]byte
 	meas[0] = 0xab
 	sim, err := tee.NewSimulatorProvider(tee.SimulatorConfig{Measurement: meas})
+	if errors.Is(err, tee.ErrTEENotAvailable) {
+		t.Skip("AMD SEV-SNP TEE simulator disabled in default build (run with -tags tee)")
+	}
 	require.NoError(t, err)
 	mem.SetTEETrustedRoots(sim.TrustedRoots())
 

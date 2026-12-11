@@ -1,3 +1,5 @@
+//go:build tee
+
 package tee
 
 import (
@@ -17,11 +19,14 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 )
 
+// TrustedRoots holds AMD ARK/ASK root certificate bundles for SEV-SNP verification.
+type TrustedRoots = map[string][]*trust.AMDRootCerts
+
 // VerifyOpts configures strict cryptographic verification of an AMD SEV-SNP extended quote.
 type VerifyOpts struct {
 	ExpectedReportData       [64]byte
 	AllowedMeasurementsHex   []string
-	TrustedRoots             map[string][]*trust.AMDRootCerts
+	TrustedRoots             TrustedRoots
 	Getter                   trust.HTTPSGetter
 	DisableCertFetching      bool
 	CheckRevocations         bool
@@ -68,18 +73,6 @@ func (g *safeHTTPSGetter) GetContext(ctx context.Context, url string) ([]byte, e
 		return nil, fmt.Errorf("tee: KDS HTTP %d", resp.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-}
-
-// NormalizeMeasurementHex validates and lowercases a 48-byte (96-hex-char) SHA-384 launch measurement.
-func NormalizeMeasurementHex(raw string) (string, error) {
-	clean := strings.ToLower(strings.TrimSpace(raw))
-	if len(clean) != MeasurementHexLen {
-		return "", fmt.Errorf("tee: measurement must be %d hex chars (48-byte SHA-384), got %d", MeasurementHexLen, len(clean))
-	}
-	if b, err := hex.DecodeString(clean); err != nil || len(b) != MeasurementBytes {
-		return "", fmt.Errorf("tee: invalid measurement hex: %w", err)
-	}
-	return clean, nil
 }
 
 // VerifyQuote parses and cryptographically verifies rawQuote against AMD ARK->ASK->VCEK roots,

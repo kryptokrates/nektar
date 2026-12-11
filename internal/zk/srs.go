@@ -1,3 +1,5 @@
+//go:build zk
+
 package zk
 
 import (
@@ -5,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -21,36 +22,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/core"
 )
-
-const (
-	// SchemePLONKBN254 identifies Gear 1 universal-SRS BN254 PLONK proofs.
-	SchemePLONKBN254 = "plonk-bn254-v1"
-	// SchemeGroth16BN254 identifies Gear 2 frozen BN254 Groth16 proofs verified by BSV miners.
-	SchemeGroth16BN254 = "groth16-bn254-v1"
-
-	// DefaultUniversalSRSFile is the cached canonical KZG SRS filename under <dataDir>/zk/.
-	DefaultUniversalSRSFile = "bn254_kzg_universal.srs"
-	// MaxSRSBytes caps downloaded SRS files (64 MiB).
-	MaxSRSBytes = 64 << 20
-)
-
-var (
-	// ErrMainnetDevSRSDisallowed refuses non-ceremony synthetic SRS on BSV Mainnet fail-closed.
-	ErrMainnetDevSRSDisallowed = errors.New("zk: synthetic/dev SRS is forbidden on BSV mainnet; set NEKTAR_ZK_SRS_PATH or run `nektar zk init` with a verified universal SRS")
-	// ErrSRSChecksumMismatch refuses any SRS whose SHA-256 fails the pinned digest.
-	ErrSRSChecksumMismatch = errors.New("zk: universal SRS SHA-256 checksum mismatch")
-)
-
-// SRSConfig configures universal KZG SRS loading, lazy fetching, and mainnet enforcement.
-type SRSConfig struct {
-	DataDir          string // e.g. ~/.nektar (cache stored under <DataDir>/zk/)
-	Network          string // memory | regtest | testnet | main
-	SRSPath          string // explicit override (or NEKTAR_ZK_SRS_PATH)
-	DownloadURL      string // optional HTTPS mirror for universal Powers-of-Tau SRS (or NEKTAR_ZK_SRS_URL)
-	ExpectedSHA256   string // required when downloading remote SRS (or NEKTAR_ZK_SRS_SHA256)
-	AllowSynthetic   bool   // permitted on memory/regtest/testnet dev; ALWAYS refused on main
-	HTTPClient       *http.Client
-}
 
 // LoadedSRS bundles the canonical and Lagrange-basis BN254 KZG SRS for a constraint system plus its provenance digest.
 type LoadedSRS struct {

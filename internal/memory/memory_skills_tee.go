@@ -13,7 +13,6 @@ import (
 	"time"
 
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
-	"github.com/google/go-sev-guest/verify/trust"
 
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -126,14 +125,14 @@ func (s *Service) SetTEEProvider(p tee.Provider) {
 }
 
 // SetTEETrustedRoots overrides the AMD ARK/ASK root bundle used by UnsealTEESkillForEnclave in tests.
-func (s *Service) SetTEETrustedRoots(roots map[string][]*trust.AMDRootCerts) {
+func (s *Service) SetTEETrustedRoots(roots tee.TrustedRoots) {
 	s.teeMu.Lock()
 	s.teeTrustedRoots = roots
 	s.teeMu.Unlock()
 }
 
 // TEETrustedRoots returns any test-configured AMD ARK/ASK root override (nil in production).
-func (s *Service) TEETrustedRoots() map[string][]*trust.AMDRootCerts {
+func (s *Service) TEETrustedRoots() tee.TrustedRoots {
 	s.teeMu.RLock()
 	defer s.teeMu.RUnlock()
 	return s.teeTrustedRoots

@@ -1,3 +1,5 @@
+//go:build tee
+
 package tee
 
 import (
@@ -20,16 +22,6 @@ import (
 	sevdata "github.com/google/go-sev-guest/testing/data"
 	"github.com/google/go-sev-guest/verify/trust"
 )
-
-// SimulatorConfig configures a deterministic, cryptographically signed AMD SEV-SNP quote simulator
-// for cross-OS (Windows, macOS, Linux) unit, E2E, and chaos tests.
-type SimulatorConfig struct {
-	Measurement [MeasurementBytes]byte
-	Debug       bool
-	MigrateMA   bool
-	VMPL        uint32
-	Now         time.Time
-}
 
 type cachedSimChain struct {
 	arkCert   *x509.Certificate

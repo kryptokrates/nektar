@@ -4,10 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
-
-	cedar "github.com/cedar-policy/cedar-go"
 
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -42,61 +39,24 @@ func FinalizePolicyEdge(e PolicyEdgeCommitment) (PolicyEdgeCommitment, error) {
 	return e, nil
 }
 
-// AuthorizeWithContextMap evaluates a Cedar policy set with typed key/value context attributes
-// (auto-converting "true"/"false" to cedar.Boolean and base-10 integers to cedar.Long).
-func AuthorizeWithContextMap(
-	policyText string,
-	principal Principal,
-	action string,
-	resource Resource,
-	ctxAttrs map[string]string,
-) (Decision, error) {
-	if len(ctxAttrs) == 0 {
-		return Authorize(policyText, principal, action, resource)
-	}
-	recMap := make(cedar.RecordMap, len(ctxAttrs))
-	for k, v := range ctxAttrs {
-		key := cedar.String(strings.TrimSpace(k))
-		trimmed := strings.TrimSpace(v)
-		switch {
-		case strings.EqualFold(trimmed, "true"):
-			recMap[key] = cedar.Boolean(true)
-		case strings.EqualFold(trimmed, "false"):
-			recMap[key] = cedar.Boolean(false)
-		default:
-			if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
-				recMap[key] = cedar.Long(n)
-			} else {
-				recMap[key] = cedar.String(v)
-			}
-		}
-	}
-	return authorizeWithContext(policyText, principal, action, resource, cedar.NewRecord(recMap))
-}
-
-// DetectPolicyConflicts checks for structural contradictions Conflict(pi) across a Cedar policy set
-// and a Mangle Deductive PolicyDAG (§14):
-//  1. Validates Cedar AST syntax and rejects empty policy sets with zero permit clauses.
+// DetectPolicyConflicts checks for structural contradictions Conflict(pi) in a Mangle Deductive PolicyDAG (§14):
+//  1. Rejects empty or total-lockout policy sets with zero permit clauses.
 //  2. Probes PolicyDAG across canonical request shapes to detect simultaneous permit(P,A,R) ^ forbid(P,A,R)
 //     (e.g. a custom permit rule omitting !forbid(P,A,R)) or explicit policy_conflict(...) derivations.
-func DetectPolicyConflicts(policyText string, dag *PolicyDAG) ([]string, error) {
-	ps, err := parsePolicySetCached(policyText)
-	if err != nil {
-		return nil, err
+func DetectPolicyConflicts(dag *PolicyDAG) ([]string, error) {
+	if dag == nil {
+		return nil, errors.New("policy: nil PolicyDAG")
 	}
 	hasPermit := false
-	for _, p := range ps.All() {
-		if p != nil && p.Effect() == cedar.Permit {
+	for _, r := range dag.Rules() {
+		if strings.HasPrefix(strings.TrimSpace(r), "permit(") {
 			hasPermit = true
 			break
 		}
 	}
 	var conflicts []string
 	if !hasPermit {
-		conflicts = append(conflicts, "cedar: policy set contains zero permit clauses (total lockout)")
-	}
-	if dag == nil {
-		return conflicts, nil
+		conflicts = append(conflicts, "policydag: policy contains zero permit rules (total lockout)")
 	}
 	dagConflicts, err := detectDAGPermitForbidOverlap(dag)
 	if err != nil {
@@ -122,7 +82,7 @@ func detectDAGPermitForbidOverlap(dag *PolicyDAG) ([]string, error) {
 	b.WriteString("Decl active_jurisdiction(J).\n")
 	b.WriteString("Decl forbid(P, A, R).\n")
 
-	actions := []string{"read", "write", "disclose", "sell", "rotate", "revoke", "execute_skill", "cap_recall", "cap_remember", "cap_fs_read", "cap_http", "match"}
+	actions := []string{"read", "write", "disclose", "sell", "rotate", "revoke"}
 	for _, act := range actions {
 		fmt.Fprintf(&b, "requested_action(\"probe_agent\", %q, \"probe_res\").\n", act)
 		// Inject synthetic forbid to verify no permit rule bypasses !forbid(P, A, R) monotonic safety!

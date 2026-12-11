@@ -39,7 +39,7 @@ func TestPolicyDAGMerkleProofsAndStructuralIsolation(t *testing.T) {
 		t.Fatalf("expected PolicyDAG to deny Level 1 < Level 2, got allow=%v err=%v", allowLow, err)
 	}
 
-	// 3. Leaky Mangle policy rule without level_ok(P, R) MUST be rejected by ProvePolicyDAGLevelIsolation!
+	// 3. Leaky Mangle policy rules without level_ok(P, R) MUST be rejected by ProvePolicyDAGLevelIsolation & ProveLevelIsolation!
 	leakyDAG, err := CompilePolicyDAG([]string{
 		`permit(P, "read", R) :- requested_action(P, "read", R), resource_shard(R, "leaked").`,
 	})
@@ -50,7 +50,7 @@ func TestPolicyDAGMerkleProofsAndStructuralIsolation(t *testing.T) {
 		t.Fatal("expected ProvePolicyDAGLevelIsolation to catch missing level_ok(P, R) dominance guard")
 	}
 
-	// 4. DefaultPolicySet passes ProveLevelIsolation; shard/principal/distilled/context backdoors are ALL caught!
+	// 4. DefaultPolicySet passes ProveLevelIsolation; shard/principal/distilled/context backdoors are ALL caught structurally!
 	ok, checked, violations, err := ProveLevelIsolation(DefaultPolicySet, 0, 5)
 	if err != nil || !ok || violations != 0 || checked < 10 {
 		t.Fatalf("DefaultPolicySet failed ProveLevelIsolation: ok=%v checked=%d violations=%d err=%v", ok, checked, violations, err)
@@ -62,19 +62,19 @@ func TestPolicyDAGMerkleProofsAndStructuralIsolation(t *testing.T) {
 	}{
 		{
 			name: "shard-conditional leak",
-			pol:  DefaultPolicySet + `permit(principal, action == Action::"read", resource) when { principal.level >= 0 && resource.shard == "secret-backdoor" };`,
+			pol:  DefaultPolicySet + "\n" + `permit(P, "read", R) :- requested_action(P, "read", R), resource_shard(R, "secret-backdoor").`,
 		},
 		{
 			name: "principal-specific backdoor",
-			pol:  DefaultPolicySet + `permit(principal == Agent::"mallory", action == Action::"read", resource) when { principal.level >= 0 };`,
+			pol:  DefaultPolicySet + "\n" + `permit("mallory", "read", R) :- requested_action("mallory", "read", R).`,
 		},
 		{
 			name: "undistilled disclosure leak",
-			pol:  DefaultPolicySet + `permit(principal, action == Action::"disclose", resource) when { principal.level >= 0 && !resource.distilled };`,
+			pol:  DefaultPolicySet + "\n" + `permit(P, "disclose", R) :- requested_action(P, "disclose", R), resource_distilled(R, "false").`,
 		},
 		{
 			name: "context bypass flag leak",
-			pol:  DefaultPolicySet + `permit(principal, action == Action::"read", resource) when { principal.level >= 0 && context has bypass && context.bypass == true };`,
+			pol:  DefaultPolicySet + "\n" + `permit(P, "read", R) :- requested_action(P, "read", R), context_attr("bypass", "true").`,
 		},
 	}
 	for _, tc := range backdoors {

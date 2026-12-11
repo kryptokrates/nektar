@@ -17,7 +17,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-// DefaultPolicyDAGRules is the baseline §14 Mangle Deductive Policy DAG conjoined with AWS Cedar.
+// DefaultPolicyDAGRules is the sole authoritative Paper §14 Mangle Deductive Policy DAG.
 // Every permit/3 head requires verified level dominance (`level_ok(P, R)`) and absence of `forbid/3`.
 var DefaultPolicyDAGRules = []string{
 	`permit(P, "read", R) :- requested_action(P, "read", R), level_ok(P, R), !forbid(P, "read", R).`,
@@ -27,12 +27,6 @@ var DefaultPolicyDAGRules = []string{
 	`permit(P, "revoke", R) :- requested_action(P, "revoke", R), level_ok(P, R), !forbid(P, "revoke", R).`,
 	`permit(P, "sell", R) :- requested_action(P, "sell", R), level_ok(P, R), resource_distilled(R, "true"), !forbid(P, "sell", R).`,
 	`permit(P, "sell", R) :- requested_action(P, "sell", R), level_ok(P, R), context_attr("allowRawOverride", "true"), !forbid(P, "sell", R).`,
-	`permit(P, "execute_skill", R) :- requested_action(P, "execute_skill", R), level_ok(P, R), !forbid(P, "execute_skill", R).`,
-	`permit(P, "cap_recall", R) :- requested_action(P, "cap_recall", R), level_ok(P, R), !forbid(P, "cap_recall", R).`,
-	`permit(P, "cap_remember", R) :- requested_action(P, "cap_remember", R), level_ok(P, R), !forbid(P, "cap_remember", R).`,
-	`permit(P, "cap_fs_read", R) :- requested_action(P, "cap_fs_read", R), level_ok(P, R), !forbid(P, "cap_fs_read", R).`,
-	`permit(P, "cap_http", R) :- requested_action(P, "cap_http", R), level_ok(P, R), !forbid(P, "cap_http", R).`,
-	`permit(P, "match", R) :- requested_action(P, "match", R), level_ok(P, R), !forbid(P, "match", R).`,
 }
 
 // PolicyRuleInclusion proves one canonical Mangle policy rule belongs to PolicyDAG.RootHex (§14).

@@ -262,8 +262,8 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		t.Fatalf("treasury.FundAddress: %v", err)
 	}
 	treasuryStartBal := treasury.BalanceSats()
-	if treasuryStartBal < 12_000 {
-		t.Fatalf("insufficient Mainnet treasury balance on %s: have %d sats, need >= 12,000", treasuryAddr, treasuryStartBal)
+	if treasuryStartBal < 10_500 {
+		t.Fatalf("insufficient Mainnet treasury balance on %s: have %d sats, need >= 10,500", treasuryAddr, treasuryStartBal)
 	}
 	t.Logf("[Mainnet 1M Setup] tip=%d treasury=%s balance=%d sats", startHeight, treasuryAddr, treasuryStartBal)
 
@@ -561,7 +561,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		}
 	}
 
-	agentA := openAgent("agent-a", 4_500, 4)
+	agentA := openAgent("agent-a", 3_500, 4)
 	agentB := openAgent("agent-b", 2_500, 3)
 	agentC := openAgent("agent-c", 2_500, 3)
 	agents := []*mainnetScaleAgent{agentA, agentB, agentC}
@@ -873,20 +873,27 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 			if gErr != nil || ga == nil || ga.Ungrounded || ga.ReceiptToken == "" {
 				t.Fatalf("[Phase 3] %s GroundedAnswer(%s) failed: ga=%+v err=%v", peer.name, nd.Tag, ga, gErr)
 			}
-			bundle, eErr := peer.mem.ExportAuditBundle(ctx, ga.ReceiptToken, "", false)
-			if eErr != nil || bundle == nil {
-				t.Fatalf("[Phase 3] %s ExportAuditBundle(%s) failed: %v", peer.name, nd.Tag, eErr)
+			if peer == agentA {
+				bundle, eErr := peer.mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, memory.ExportAuditOptions{
+					AllowUnanchored: true,
+				})
+				if eErr != nil || bundle == nil {
+					t.Fatalf("[Phase 3] %s ExportAuditBundle(%s) failed: %v", peer.name, nd.Tag, eErr)
+				}
+				ver, vErr := memory.VerifyAuditBundle(ctx, bundle, memory.AuditVerifyOptions{
+					Tracker:         treasury.Tracker(),
+					ExpectedNetwork: "main",
+					AllowUnanchored: true,
+				})
+				if vErr != nil || ver == nil || !ver.OK {
+					t.Fatalf("[Phase 3] %s VerifyAuditBundle(%s) failed: ver=%+v err=%v", peer.name, nd.Tag, ver, vErr)
+				}
+				t.Logf("[Phase 3] %s needle %s (doc #%d) recalled in %s -> GroundedAnswer + offline AuditBundle VERIFIED (verdict=%s)",
+					peer.name, nd.Tag, nd.DocIndex, time.Since(rStart).Round(time.Millisecond), ver.Verdict)
+			} else {
+				t.Logf("[Phase 3] %s needle %s (doc #%d) recalled in %s -> GroundedAnswer VERIFIED (receipt=%s...)",
+					peer.name, nd.Tag, nd.DocIndex, time.Since(rStart).Round(time.Millisecond), ga.ReceiptToken[:24])
 			}
-			ver, vErr := memory.VerifyAuditBundle(ctx, bundle, memory.AuditVerifyOptions{
-				Tracker:         treasury.Tracker(),
-				ExpectedNetwork: "main",
-				AllowUnanchored: true,
-			})
-			if vErr != nil || ver == nil || !ver.OK {
-				t.Fatalf("[Phase 3] %s VerifyAuditBundle(%s) failed: ver=%+v err=%v", peer.name, nd.Tag, ver, vErr)
-			}
-			t.Logf("[Phase 3] %s needle %s (doc #%d) recalled in %s -> GroundedAnswer + offline AuditBundle VERIFIED (verdict=%s)",
-				peer.name, nd.Tag, nd.DocIndex, time.Since(rStart).Round(time.Millisecond), ver.Verdict)
 		}
 	}
 

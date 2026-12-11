@@ -185,8 +185,7 @@ type Service struct {
 	cascadeMu             sync.Mutex
 	cascadeNoticeDispatch CascadeNoticeDispatcher
 	cascadeSubDispatch    CascadeSubDispatcher
-	requireCovenantAnchors bool
-	vecMu                  sync.RWMutex
+	vecMu                 sync.RWMutex
 	hybridEmbedder         vector.Embedder
 	pinnedEmbedModel       string
 	vecByShard             map[string]*shardVectorIndex
@@ -229,36 +228,7 @@ func loadPublicChirpAllowlist(db *store.DB) map[[32]byte]struct{} {
 			}
 		}
 	}
-	migrateLegacyPublicChirpHashes(db, pubChirps)
 	return pubChirps
-}
-
-func migrateLegacyPublicChirpHashes(db *store.DB, pubChirps map[[32]byte]struct{}) {
-	var savedPub []string
-	if ok, _ := db.GetJSON("public_chirp_hashes_v1", &savedPub); !ok {
-		return
-	}
-	var migrateHex []string
-	for _, hx := range savedPub {
-		b, err := hex.DecodeString(strings.TrimSpace(hx))
-		if err != nil || len(b) != 32 {
-			continue
-		}
-		var arr [32]byte
-		copy(arr[:], b)
-		pubChirps[arr] = struct{}{}
-		migrateHex = append(migrateHex, hex.EncodeToString(b))
-	}
-	if len(migrateHex) == 0 {
-		return
-	}
-	if err := db.AllowPublicChirpHashes(migrateHex, time.Now().Unix()); err != nil {
-		log.Printf("memory: migrate public chirp hashes allowlist: %v", err)
-		return
-	}
-	if dErr := db.DeleteKV("public_chirp_hashes_v1"); dErr != nil {
-		log.Printf("memory: delete legacy public_chirp_hashes_v1: %v", dErr)
-	}
 }
 
 // DefaultUniversalVerifyBaseURL is the fragment-preserving LightBSV `bweb` verification portal URL.

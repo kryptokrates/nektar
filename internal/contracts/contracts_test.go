@@ -143,27 +143,7 @@ func TestAnchorEncodeDecodeAndSaleBRC369(t *testing.T) {
 }
 
 func TestContractsHardeningRegressions(t *testing.T) {
-	// 1. AgentVaultState.Validate rejects WindowStart == 0 (single-block window reset guard).
-	pkh := make([]byte, 20)
-	pkh[0] = 1
-	st := AgentVaultState{
-		OperatorPKH:  pkh,
-		AgentPKH:     pkh,
-		PerTxCap:     1000,
-		WindowCap:    2000,
-		WindowBlocks: 144,
-		MaxFee:       500,
-		WindowStart:  0,
-	}
-	if err := st.Validate(); err == nil {
-		t.Fatal("expected AgentVaultState.Validate to reject WindowStart == 0")
-	}
-	st.WindowStart = 100
-	if err := st.ValidateForHeight(150); err != nil {
-		t.Fatalf("expected valid WindowStart=100 at height 150, got %v", err)
-	}
-
-	// 2. EncodeNum2Bin handles math.MinInt64 without overflow to -0, and state serialization fails closed.
+	// 1. EncodeNum2Bin handles math.MinInt64 without overflow to -0, and state serialization fails closed.
 	encMin := EncodeNum2Bin(math.MinInt64, 8)
 	if bytes.Equal(encMin, []byte{0, 0, 0, 0, 0, 0, 0, 0x80}) {
 		t.Fatalf("EncodeNum2Bin(MinInt64, 8) overflowed to -0: %x", encMin)
@@ -228,27 +208,5 @@ func TestContractsHardeningRegressions(t *testing.T) {
 	}, nil, 6, memo)
 	if vrDepth.OK {
 		t.Fatal("expected VerifyFragmentWithMemo to reject memo with Depth 1 < minDepth 6")
-	}
-
-	// 6. BuildBondCommitTx and BuildBondCloseTx reject minerFeeSats == MaxFee+1.
-	opPKH := core.Hash160(k.PubKey().Compressed())
-	bondLock, err := EncodeCheckpointBondLockingScript(CheckpointBondState{
-		OperatorPKH:       opPKH,
-		BondReleaseHeight: 300,
-		MaxFee:            500,
-		EpochLen:          50,
-		N:                 0,
-		Deadline:          150,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bondTx := transaction.NewTransaction()
-	bondTx.AddOutput(&transaction.TransactionOutput{Satoshis: 10_000, LockingScript: bondLock})
-	if _, _, err := BuildBondCommitTx(context.Background(), bondTx, 0, core.SHA256([]byte("r")), 120, 501, privKeySigner(k)); err == nil {
-		t.Fatal("expected BuildBondCommitTx to reject minerFeeSats == MaxFee+1")
-	}
-	if _, err := BuildBondCloseTx(context.Background(), bondTx, 0, 300, 501, privKeySigner(k)); err == nil {
-		t.Fatal("expected BuildBondCloseTx to reject minerFeeSats == MaxFee+1")
 	}
 }

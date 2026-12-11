@@ -568,11 +568,6 @@ func (s *MarketLookupService) applyRetirement(ctx context.Context, op transactio
 		candidates = s.byWantID[ret.TargetID]
 	case string(KindOffer):
 		candidates = s.byOfferID[ret.TargetID]
-	case string(KindBox):
-		candidates = s.byBoxID[ret.TargetID]
-		if len(candidates) == 0 {
-			candidates = s.byBoxName[strings.ToLower(strings.TrimSpace(ret.TargetID))]
-		}
 	}
 	var keys []string
 	for k := range candidates {

@@ -384,7 +384,7 @@ const fragmentSelectCols = `shard, seq, hdp, leaf, COALESCE(prev_leaf, ''), COAL
 		       anchor_txid, supersedes, forgotten, tainted, created_at,
 		       COALESCE(path, ''), COALESCE(media_type, ''), COALESCE(chirp_url, ''),
 		       COALESCE(content_sha256, ''), COALESCE(mpe_root, ''), COALESCE(commit_hash, ''), COALESCE(transition_hash, ''), COALESCE(blob_hash, ''),
-		       COALESCE(distilled, 0), COALESCE(ontology_id, ''), triples_json, COALESCE(zk_leaf, ''), COALESCE(zk_index, -1)`
+		       COALESCE(distilled, 0), COALESCE(ontology_id, ''), triples_json`
 
 // GetFragment fetches a single fragment by (shard, seq).
 func (d *DB) GetFragment(shard string, seq int64) (FragmentRecord, error) {
@@ -727,7 +727,7 @@ func scanFragment(s scanner) (FragmentRecord, error) {
 		&r.Level, &r.Class, &r.BorgGroup, &r.BorgEpoch, &r.LatticeEpoch, &pubFlag, &r.BatchN, &r.LeafIndex,
 		&r.AnchorTxID, &r.Supersedes, &forgotten, &tainted, &r.CreatedAt,
 		&r.Path, &r.MediaType, &r.ChirpURL, &r.ContentSHA256, &r.MPERoot, &r.CommitHash, &r.TransitionHash, &r.BlobHash,
-		&distilled, &r.OntologyID, &r.TriplesJSON, &r.ZKLeaf, &r.ZKIndex,
+		&distilled, &r.OntologyID, &r.TriplesJSON,
 	)
 	r.Public = pubFlag != 0
 	r.Forgotten = forgotten != 0

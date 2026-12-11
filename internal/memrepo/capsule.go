@@ -171,7 +171,6 @@ type CapsuleVerifyReport struct {
 	SettledByN           map[int64]bool         `json:"-"`
 	BlockHeightByN       map[int64]int64        `json:"-"`
 	GenesisShardID       string                 `json:"genesisShardId,omitempty"`
-	Skills               []VerifiedSkillSummary `json:"skills,omitempty"`
 	Reason               string                 `json:"reason,omitempty"`
 }
 
@@ -260,9 +259,6 @@ func VerifyCapsuleWithOpts(
 	}
 
 	if !verifyCapsuleObjects(cap, opts, rep) {
-		return rep, nil
-	}
-	if !verifyCapsuleSkills(cap, opts, rep) {
 		return rep, nil
 	}
 	if !verifyCapsuleTransitions(cap, rep) {

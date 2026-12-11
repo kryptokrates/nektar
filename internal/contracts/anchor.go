@@ -1,7 +1,6 @@
 package contracts
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/binary"
@@ -130,10 +129,6 @@ func ListArtifacts() []string {
 		"NektarAutomaton",
 		"NektarRelayBounty",
 		"DisclosureSale",
-		"NektarAgentVault",
-		"NektarCheckpointBond",
-		"ClaimVerdict",
-		"NektarGrothClaim",
 	}
 }
 

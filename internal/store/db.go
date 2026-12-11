@@ -55,8 +55,6 @@ type FragmentRecord struct {
 	Distilled      bool   `json:"distilled,omitempty"`
 	OntologyID     string `json:"ontologyId,omitempty"`
 	TriplesJSON    []byte `json:"triplesJson,omitempty"`
-	ZKLeaf         string `json:"zkLeaf,omitempty"`
-	ZKIndex        int    `json:"zkIndex,omitempty"`
 }
 
 // BatchAnchor tracks one closed & anchored batch for a shard.
@@ -69,7 +67,6 @@ type BatchAnchor struct {
 	ChainedHex    string `json:"Rp"`
 	StateHash     string `json:"stateHash,omitempty"`
 	MmrRoot       string `json:"mmrRoot,omitempty"`
-	ZKRoot        string `json:"zkRoot,omitempty"`
 	BatchMetaJSON []byte `json:"batchMetaJson,omitempty"`
 	TxID          string `json:"txid"`
 	Beef          []byte `json:"beef,omitempty"`
@@ -89,7 +86,6 @@ type PendingAnchor struct {
 	ChainedHex    string  `json:"Rp"`
 	StateHash     string  `json:"stateHash,omitempty"`
 	MmrRoot       string  `json:"mmrRoot,omitempty"`
-	ZKRoot        string  `json:"zkRoot,omitempty"`
 	BatchMetaJSON []byte  `json:"batchMetaJson,omitempty"`
 	TxID          string  `json:"txid,omitempty"`
 	Beef          []byte  `json:"beef,omitempty"`
@@ -437,7 +433,7 @@ func (d *DB) migrate() error {
 		if err := migrateMemRepoTx(tx); err != nil {
 			return err
 		}
-		if err := migrateZKTx(tx); err != nil {
+		if err := migrateBatchMetaTx(tx); err != nil {
 			return err
 		}
 		if err := migrateHybridRecallTx(tx); err != nil {

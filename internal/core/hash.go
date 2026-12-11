@@ -149,41 +149,22 @@ func pad32(b []byte) []byte {
 }
 
 // ComputeBatchMetaHash computes the domain-separated 32-byte commitment over the Git tree head,
-// active Cedar policy commitment, and active ontology shard head at anchor time.
+// active PolicyDAG commitment, and active ontology shard head at anchor time.
 func ComputeBatchMetaHash(treeHash, policyHash, ontologyHash []byte) []byte {
 	return DSHA256(Concat(TagBatchMeta, pad32(treeHash), pad32(policyHash), pad32(ontologyHash)))
 }
 
-// ComputeBatchMetaHashV2 extends ComputeBatchMetaHash with the 32-byte BN254 Poseidon2 ZKTree root
-// so zkRoot is consensus-enforced inside NektarAnchor.StateHash with zero covenant redeploy.
-func ComputeBatchMetaHashV2(treeHash, policyHash, ontologyHash, zkRoot []byte) []byte {
-	return ComputeBatchMetaHashV2WithStepQ(treeHash, policyHash, ontologyHash, zkRoot, nil)
-}
-
-// ComputeBatchMetaHashV2WithStepQ binds the per-commit Merkle Automaton TransitionRecord head Q
-// alongside (treeHash, policyHash, ontologyHash, zkRoot) into NektarAnchor.StateHash when non-empty.
-func ComputeBatchMetaHashV2WithStepQ(treeHash, policyHash, ontologyHash, zkRoot, headStepStateQ []byte) []byte {
-	if len(headStepStateQ) == 32 && !EqualBytes(headStepStateQ, Zero32Bytes()) {
-		return DSHA256(Concat(TagBatchMetaV2, pad32(treeHash), pad32(policyHash), pad32(ontologyHash), pad32(zkRoot), headStepStateQ))
-	}
-	return DSHA256(Concat(TagBatchMetaV2, pad32(treeHash), pad32(policyHash), pad32(ontologyHash), pad32(zkRoot)))
-}
-
-// ComputeBatchMetaHashV3 extends ComputeBatchMetaHashV2WithStepQ with the 32-byte §19 Sparse Merkle Tree
-// revocation registry root when non-zero; falls back cleanly to V2 when revocationSMTRoot is empty/zero.
-func ComputeBatchMetaHashV3(treeHash, policyHash, ontologyHash, zkRoot, headStepStateQ, revocationSMTRoot []byte) []byte {
-	if len(revocationSMTRoot) == 32 && !EqualBytes(revocationSMTRoot, Zero32Bytes()) {
-		return DSHA256(Concat(
-			TagBatchMetaV3,
-			pad32(treeHash),
-			pad32(policyHash),
-			pad32(ontologyHash),
-			pad32(zkRoot),
-			pad32(headStepStateQ),
-			revocationSMTRoot,
-		))
-	}
-	return ComputeBatchMetaHashV2WithStepQ(treeHash, policyHash, ontologyHash, zkRoot, headStepStateQ)
+// ComputeBatchMetaHashWithState extends ComputeBatchMetaHash with the per-commit Merkle Automaton
+// TransitionRecord head Q and the 256-bit §19 Sparse Merkle Tree revocation registry root.
+func ComputeBatchMetaHashWithState(treeHash, policyHash, ontologyHash, headStepStateQ, revocationSMTRoot []byte) []byte {
+	return DSHA256(Concat(
+		TagBatchMetaV3,
+		pad32(treeHash),
+		pad32(policyHash),
+		pad32(ontologyHash),
+		pad32(headStepStateQ),
+		pad32(revocationSMTRoot),
+	))
 }
 
 // ChainStateQ computes the consensus-enforced NektarAnchor Merkle Automaton state hash:

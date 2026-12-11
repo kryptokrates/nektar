@@ -414,9 +414,6 @@ func (d *DB) migrate() error {
 		if err := migrateHybridRecallTx(tx); err != nil {
 			return err
 		}
-		if err := migrateASTPinsTx(tx); err != nil {
-			return err
-		}
 		if err := migrateAORGTx(tx); err != nil {
 			return err
 		}

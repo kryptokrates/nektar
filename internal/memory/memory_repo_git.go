@@ -136,10 +136,14 @@ func (s *Service) collectCapsuleTreeBlobs(
 	short string,
 	filter capsuleBlobFilter,
 	collectChirpHashes bool,
+	skipBlobs map[string]bool,
 	blobs map[string]memrepo.BlobObject,
 ) [][32]byte {
 	var chirpHashes [][32]byte
 	for _, e := range tr.Entries {
+		if skipBlobs[e.BlobHash] {
+			continue
+		}
 		if _, bSeen := blobs[e.BlobHash]; bSeen {
 			continue
 		}
@@ -171,6 +175,17 @@ func (s *Service) collectCapsuleDAGObjects(
 	principal policy.Principal,
 	disallowBorg bool,
 	collectChirpHashes bool,
+) (map[string]memrepo.TreeObject, map[string]memrepo.BlobObject, [][32]byte) {
+	return s.collectCapsuleDAGObjectsSkipping(repo, commits, principal, disallowBorg, collectChirpHashes, nil)
+}
+
+func (s *Service) collectCapsuleDAGObjectsSkipping(
+	repo string,
+	commits []memrepo.CommitObject,
+	principal policy.Principal,
+	disallowBorg bool,
+	collectChirpHashes bool,
+	skipBlobs map[string]bool,
 ) (map[string]memrepo.TreeObject, map[string]memrepo.BlobObject, [][32]byte) {
 	if principal.ID == "" {
 		principal = ownerPrincipal()
@@ -209,7 +224,7 @@ func (s *Service) collectCapsuleDAGObjects(
 			trees[rawTr.TreeHash] = *rawTr
 		}
 		short := c.CommitHash[:min(7, len(c.CommitHash))]
-		chirpHashes = append(chirpHashes, s.collectCapsuleTreeBlobs(tr, short, filter, collectChirpHashes, blobs)...)
+		chirpHashes = append(chirpHashes, s.collectCapsuleTreeBlobs(tr, short, filter, collectChirpHashes, skipBlobs, blobs)...)
 	}
 	return trees, blobs, chirpHashes
 }

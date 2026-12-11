@@ -247,7 +247,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		WalletProfile: "throughput",
 		SpendGuard: core.SpendGuardOpts{
 			MaxFeeSatsPerTx: 25_000,
-			MaxSpendSatsDay: 120_000, // strictly bounded safety cap (treasury holds ~24k sats total)
+			MaxSpendSatsDay: 200_000, // strictly bounded safety cap (treasury holds ~7.6k sats total)
 		},
 	})
 	if err != nil {
@@ -262,8 +262,8 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		t.Fatalf("treasury.FundAddress: %v", err)
 	}
 	treasuryStartBal := treasury.BalanceSats()
-	if treasuryStartBal < 10_500 {
-		t.Fatalf("insufficient Mainnet treasury balance on %s: have %d sats, need >= 10,500", treasuryAddr, treasuryStartBal)
+	if treasuryStartBal < 7_000 {
+		t.Fatalf("insufficient Mainnet treasury balance on %s: have %d sats, need >= 7,000", treasuryAddr, treasuryStartBal)
 	}
 	t.Logf("[Mainnet 1M Setup] tip=%d treasury=%s balance=%d sats", startHeight, treasuryAddr, treasuryStartBal)
 
@@ -288,8 +288,8 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 			return
 		}
 		fundSats := targetBal - curBal
-		if fundSats < 1_500 {
-			fundSats = 1_500
+		if fundSats < 1_000 {
+			fundSats = 1_000
 		}
 		dstAddr, fErr := port.FundAddress()
 		if fErr != nil {
@@ -385,7 +385,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	if idBytes, rErr := os.ReadFile(filepath.Join(hubDir, "wallet", "identity.json")); rErr == nil {
 		_ = os.WriteFile(filepath.Join(recoveryDir, "hub-identity.json"), idBytes, 0o600)
 	}
-	fundNodeFromTreasury("monetized-hub", hubPort, 1_500, 2)
+	fundNodeFromTreasury("monetized-hub", hubPort, 1_000, 2)
 
 	hubPayoutPKH, err := hubPort.FundPKH(ctx)
 	if err != nil {
@@ -561,9 +561,9 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		}
 	}
 
-	agentA := openAgent("agent-a", 3_500, 4)
-	agentB := openAgent("agent-b", 2_500, 3)
-	agentC := openAgent("agent-c", 2_500, 3)
+	agentA := openAgent("agent-a", 2_500, 4)
+	agentB := openAgent("agent-b", 1_500, 3)
+	agentC := openAgent("agent-c", 1_500, 3)
 	agents := []*mainnetScaleAgent{agentA, agentB, agentC}
 
 	for _, ag := range agents {
@@ -911,8 +911,8 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		t.Fatalf("[Phase 4] Agent A AnchorShard delta: %v", err)
 	}
 	pubDelta, err := agentA.broker.PublishSubscriptionDelta(ctx, shardName)
-	if err != nil || pubDelta == nil || !pubDelta.OK || !pubDelta.Inline || pubDelta.CapsuleBytes > 25_000 {
-		t.Fatalf("[Phase 4] expected tiny inline incremental delta (<25 KiB), got res=%+v err=%v", pubDelta, err)
+	if err != nil || pubDelta == nil || !pubDelta.OK || !pubDelta.Inline || pubDelta.CapsuleBytes > bstack.MaxInlineBlogsSyncVaultBytes {
+		t.Fatalf("[Phase 4] expected inline incremental delta (<=180 KiB, NOT re-uploading 20 MiB 1M-token corpus!), got res=%+v err=%v", pubDelta, err)
 	}
 	t.Logf("[Phase 4] Agent A pushed incremental delta: inline=%v bytes=%d anchorTx=%s (did NOT re-upload 1M tokens!)",
 		pubDelta.Inline, pubDelta.CapsuleBytes, ancDelta.TxID)

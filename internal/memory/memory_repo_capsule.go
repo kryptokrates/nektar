@@ -249,7 +249,23 @@ func (s *Service) buildMemoryCapsule(
 		}
 	}
 
-	trees, blobs, _ := s.collectCapsuleDAGObjects(repo, chrono, principal, disallowBorg, false)
+	// On incremental delta exports (sinceCommit != ""), omit unchanged blobs that already
+	// exist at sinceCommit so adding 1 note to a 1M-token Memory ships only the new/modified
+	// blob(s) instead of re-exporting the entire corpus!
+	var skipBlobs map[string]bool
+	if strings.TrimSpace(sinceCommit) != "" {
+		if baseRow, bErr := s.db.GetMemCommit(strings.TrimSpace(sinceCommit)); bErr == nil && baseRow.TreeHash != "" {
+			if baseTr, tErr := s.loadTreeObject(baseRow.TreeHash); tErr == nil && baseTr != nil {
+				skipBlobs = make(map[string]bool, len(baseTr.Entries))
+				for _, e := range baseTr.Entries {
+					if e.BlobHash != "" {
+						skipBlobs[e.BlobHash] = true
+					}
+				}
+			}
+		}
+	}
+	trees, blobs, _ := s.collectCapsuleDAGObjectsSkipping(repo, chrono, principal, disallowBorg, false, skipBlobs)
 	allAnchors, _ := s.db.ListAnchors(repo)
 	frags, _ := s.db.ListFragments(repo)
 

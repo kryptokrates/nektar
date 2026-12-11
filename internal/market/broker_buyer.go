@@ -16,15 +16,11 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/eventbus"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/zk"
 )
 
 // ExecuteBuyerDealDirect executes the complete P2P BuyerDeal state machine over Nektar's single
-// SQLite database (`nektar.sqlite` + `wallet.sqlite`) — including operator approval suspension,
-// semantic Jev escalation, 0%-CPU StandingOrder spawning, CustodyReserve, pre-broadcast
-// SaveDealWithObligations, SpendGuard, and SettleDealAndFulfillObligations.
+// SQLite database (`nektar.sqlite` + `wallet.sqlite`).
 func (e *Engine) ExecuteBuyerDealDirect(ctx context.Context, dealID string, in BuyerDealInput) (*DealState, bool, error) {
 	if e == nil {
 		return nil, false, nil
@@ -82,24 +78,6 @@ func (e *Engine) ExecuteBuyerDealDirect(ctx context.Context, dealID string, in B
 		}
 	}
 	if collectRes.NoOffers {
-		if in.StandingTTL > 0 {
-			orderID := "so-" + dealID
-			if _, sErr := acts.BuyerSpawnStandingOrder(ctx, orderID, StandingOrderInput{
-				OrderID:         orderID,
-				Domains:         want.Domains,
-				Query:           want.Query,
-				OntologyID:      want.OntologyID,
-				MaxSats:         want.MaxSats,
-				TargetShard:     in.TargetShard,
-				TTL:             in.StandingTTL,
-				MaxFills:        1,
-				ApprovalTimeout: in.ApprovalTimeout,
-			}); sErr != nil {
-				log.Printf("market: spawn standing order %s: %v", orderID, sErr)
-			} else {
-				st.StandingOrderID = orderID
-			}
-		}
 		st.Status = "expired"
 		st.Error = collectRes.Error
 		st.UpdatedAt = collectRes.NowUnix
@@ -120,13 +98,11 @@ func (e *Engine) ExecuteBuyerDealDirect(ctx context.Context, dealID string, in B
 		if !allowSuspend || rankedRes.Chosen == nil {
 			return nil, false, nil
 		}
-		st.MatchAudit = rankedRes.MatchAudit
 		approved, aErr := e.awaitBuyerApprovalDirect(ctx, acts, buyerApprovalReq{
 			DealID:          dealID,
 			Kind:            "escalation",
 			Want:            want,
 			Chosen:          rankedRes.Chosen,
-			MatchAudit:      rankedRes.MatchAudit,
 			Reason:          rankedRes.EscalationReason,
 			MaxExtraSats:    rankedRes.Chosen.PriceSats,
 			ApprovalTimeout: in.ApprovalTimeout,
@@ -147,7 +123,6 @@ func (e *Engine) ExecuteBuyerDealDirect(ctx context.Context, dealID string, in B
 	}
 	if rankedRes.PolicyRejected || rankedRes.Chosen == nil {
 		st.Status = "failed"
-		st.MatchAudit = rankedRes.MatchAudit
 		st.Error = rankedRes.Error
 		st.UpdatedAt = rankedRes.NowUnix
 		return st, true, nil
@@ -157,7 +132,6 @@ func (e *Engine) ExecuteBuyerDealDirect(ctx context.Context, dealID string, in B
 	if len(candidates) == 0 {
 		candidates = []bstack.OfferAd{*rankedRes.Chosen}
 	}
-	st.MatchAudit = rankedRes.MatchAudit
 
 	for idx, cand := range candidates {
 		done, resSt, cErr := e.executeBuyerCandidateDirect(ctx, buyerDirectAttempt{

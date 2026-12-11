@@ -3,7 +3,6 @@ package market
 import (
 	"context"
 	"encoding/hex"
-	"log"
 	"os"
 	"strings"
 	"time"
@@ -11,8 +10,6 @@ import (
 	"github.com/lightwebinc/bcommon/verify"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/reputation"
-	"github.com/kryptokrates/nektar/internal/store"
 )
 
 // verifyMarketEventBEEF validates carried BEEF bytes on an incoming Hub MarketEvent before trusting its payload.

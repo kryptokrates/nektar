@@ -11,7 +11,6 @@ import (
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
@@ -58,7 +57,7 @@ func (e *Engine) checkCustodyPolicy(in CustodyReserveInput, maxDeal, maxDay *uin
 		return ""
 	}
 	// Even on operator override, explicitly blocked sellers stay blocked!
-	if err := e.policy.CanSpend(in.SellerPub, 0); errors.Is(err, spendpolicy.ErrSellerBlocked) {
+	if err := e.policy.CanSpend(in.SellerPub, 0); errors.Is(err, ErrSellerBlocked) {
 		return err.Error()
 	}
 	// STATE-7 fix: bind override ceiling strictly to ApprovedCapSats (never ^uint64(0) infinite!).

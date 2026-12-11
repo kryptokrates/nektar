@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -51,7 +50,6 @@ type DealReceipt struct {
 	PayeeSig           string                  `json:"payeeSig,omitempty"`    // low-S DER proof-of-control over DealReceiptDigest
 	KeyCommitment      string                  `json:"keyCommitment"`
 	FragmentLeaf       string                  `json:"fragmentLeaf,omitempty"`
-	NMU                *nmu.Spec               `json:"nmu,omitempty"`
 	FieldsRoot         string                  `json:"fieldsRoot"`
 	SettledAt          int64                   `json:"settledAt"`
 	SellerSig          string                  `json:"sellerSig,omitempty"`
@@ -118,46 +116,7 @@ func (r DealReceipt) CanonicalFields() map[string][]byte {
 		m["cedarPolicySetHash"] = []byte(r.CedarDecision.PolicySetHash)
 		m["cedarDecision"] = []byte(r.CedarDecision.Decision)
 	}
-	if r.NMU != nil && !r.NMU.IsEmpty() {
-		addNMUFieldsToMap(m, r.NMU)
-	}
 	return m
-}
-
-func addNMUFieldsToMap(m map[string][]byte, spec *nmu.Spec) {
-	if spec.Version != "" {
-		m["nmuVersion"] = []byte(spec.Version)
-	}
-	if spec.Grade != "" {
-		m["nmuGrade"] = []byte(nmu.NormalizeGrade(string(spec.Grade)))
-	}
-	if spec.UnitCount > 0 {
-		m["nmuUnitCount"] = []byte(strconv.FormatUint(uint64(spec.UnitCount), 10))
-	}
-	if spec.SatsPer1kUnits > 0 {
-		m["nmuSatsPer1kUnits"] = []byte(strconv.FormatUint(spec.SatsPer1kUnits, 10))
-	}
-	if spec.FreshnessClass != "" {
-		m["nmuFreshnessClass"] = []byte(nmu.NormalizeFreshness(string(spec.FreshnessClass)))
-	}
-	if spec.ValidUntilUnix > 0 {
-		m["nmuValidUntilUnix"] = []byte(strconv.FormatInt(spec.ValidUntilUnix, 10))
-	}
-	if spec.SubjectVersion != "" {
-		m["nmuSubjectVersion"] = []byte(spec.SubjectVersion)
-	}
-	if spec.UsageRights != "" {
-		m["nmuUsageRights"] = []byte(nmu.EffectiveRights(spec.UsageRights))
-	}
-	if spec.PricingMode != "" {
-		m["nmuPricingMode"] = []byte(nmu.EffectivePricingMode(spec.PricingMode))
-	}
-	if spec.SubscriptionSec > 0 {
-		m["nmuSubscriptionSec"] = []byte(strconv.FormatInt(spec.SubscriptionSec, 10))
-	}
-	if spec.FeedURL != "" {
-		m["nmuFeedUrl"] = []byte(spec.FeedURL)
-	}
 }
 
 // ComputeFieldsMPE builds the Merkle Proof Entity over r's canonical commercial fields.

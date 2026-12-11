@@ -239,10 +239,10 @@ func (p *Policy) IsPreferredSeller(sellerPub string) bool {
 	return p.PreferredSellers[strings.ToLower(strings.TrimSpace(sellerPub))] || p.PreferredSellers[sellerPub]
 }
 
-// ZeroConfLimits returns (maxPerTx, maxAggregate) satoshi ceilings for 0-conf settlement.
-func (p *Policy) ZeroConfLimits() (uint64, uint64) {
+// ZeroConfLimits returns (maxPerTx, maxAggregate, maxUnconfirmedAncestors) ceilings for 0-conf settlement.
+func (p *Policy) ZeroConfLimits() (uint64, uint64, int) {
 	if p == nil {
-		return 1_000, 10_000
+		return 1_000, 10_000, 25
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -254,7 +254,7 @@ func (p *Policy) ZeroConfLimits() (uint64, uint64) {
 	if agg == 0 {
 		agg = max(per*10, 10_000)
 	}
-	return per, agg
+	return per, agg, 25
 }
 
 // BuyerApproved reports whether an active operator buyer policy (or permissive test default) allows buying.
@@ -376,8 +376,30 @@ func (p *Policy) RecordHubFeeSpend(sats uint64) {
 	p.mu.Unlock()
 }
 
-// Snapshot returns a JSON-friendly read-only summary of Policy state.
-func (p *Policy) Snapshot() map[string]any {
+// Snapshot returns the current atomic policy ceilings and state flags.
+func (p *Policy) Snapshot() (kill bool, maxDeal, maxDay, zeroConfMax, spent uint64, buyerOK, sellerOK bool) {
+	if p == nil {
+		return true, 0, 0, 0, 0, false, false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	spent = p.spentToday
+	if p.dayKey != time.Now().UTC().Format("2006-01-02") {
+		spent = 0
+	}
+	if p.db != nil {
+		if dbSpent, err := p.db.SpentTodaySats(time.Now().UTC().Format("2006-01-02")); err == nil && dbSpent > spent {
+			spent = dbSpent
+		}
+	}
+	kill = p.KillSwitch || (p.spendGuard != nil && p.spendGuard.KillSwitchActive())
+	buyerOK = p.BuyerPolicyApproved || p.ActivePolicyHash == ""
+	sellerOK = p.AllowSell && (p.SellerPolicyApproved || p.ActivePolicyHash == "")
+	return kill, p.MaxSatsPerDeal, p.MaxSatsPerDay, p.ZeroConfMaxSats, spent, buyerOK, sellerOK
+}
+
+// SnapshotMap returns a JSON-friendly read-only summary of Policy state.
+func (p *Policy) SnapshotMap() map[string]any {
 	if p == nil {
 		return map[string]any{}
 	}

@@ -9,26 +9,24 @@ import (
 
 // DealState records the durable lifecycle of one buyer or seller deal.
 type DealState struct {
-	DealID          string                    `json:"dealId"`
-	Role            string                    `json:"role"`   // buyer | seller
-	Status          string                    `json:"status"` // open | approval_pending | collecting | offered | payment_pending | paid_awaiting_reveal | claimed | settled | failed | expired
-	Want            bstack.WantAd             `json:"want"`
-	ChosenOffer     *bstack.OfferAd           `json:"chosenOffer,omitempty"`
-	MatchAudit      *MatchAudit               `json:"matchAudit,omitempty"`
-	DealReceipt     *DealReceipt              `json:"dealReceipt,omitempty"`
-	ChirpURL        string                    `json:"chirpUrl,omitempty"`
-	SaleOffer       *contracts.KeyedSaleOffer `json:"saleOffer,omitempty"`
-	PaymentTxID     string                    `json:"paymentTxid,omitempty"`
-	ClaimTxID       string                    `json:"claimTxid,omitempty"`
-	ClaimPromise    string                    `json:"claimPromise,omitempty"`
-	ApprovalID      string                    `json:"approvalId,omitempty"`
-	AwakeableID     string                    `json:"awakeableId,omitempty"`
-	StandingOrderID string                    `json:"standingOrderId,omitempty"`
-	EscrowTxID      string                    `json:"escrowTxid,omitempty"`
-	Shard           string                    `json:"shard,omitempty"`
-	DeliveredTxt    string                    `json:"deliveredText,omitempty"`
-	Error           string                    `json:"error,omitempty"`
-	UpdatedAt       int64                     `json:"updatedAt"`
+	DealID       string                    `json:"dealId"`
+	Role         string                    `json:"role"`   // buyer | seller
+	Status       string                    `json:"status"` // open | approval_pending | collecting | offered | payment_pending | paid_awaiting_reveal | claimed | settled | failed | expired
+	Want         bstack.WantAd             `json:"want"`
+	ChosenOffer  *bstack.OfferAd           `json:"chosenOffer,omitempty"`
+	DealReceipt  *DealReceipt              `json:"dealReceipt,omitempty"`
+	ChirpURL     string                    `json:"chirpUrl,omitempty"`
+	SaleOffer    *contracts.KeyedSaleOffer `json:"saleOffer,omitempty"`
+	PaymentTxID  string                    `json:"paymentTxid,omitempty"`
+	ClaimTxID    string                    `json:"claimTxid,omitempty"`
+	ClaimPromise string                    `json:"claimPromise,omitempty"`
+	ApprovalID   string                    `json:"approvalId,omitempty"`
+	AwakeableID  string                    `json:"awakeableId,omitempty"`
+	EscrowTxID   string                    `json:"escrowTxid,omitempty"`
+	Shard        string                    `json:"shard,omitempty"`
+	DeliveredTxt string                    `json:"deliveredText,omitempty"`
+	Error        string                    `json:"error,omitempty"`
+	UpdatedAt    int64                     `json:"updatedAt"`
 }
 
 // ApprovalDecision resolves a suspended BuyerDealWorkflow approval signal channel.
@@ -46,7 +44,6 @@ type BuyerDealInput struct {
 	CollectTimeout     time.Duration    `json:"collectTimeout,omitempty"`
 	WaitTimeout        time.Duration    `json:"waitTimeout,omitempty"`
 	ApprovalTimeout    time.Duration    `json:"approvalTimeout,omitempty"`
-	StandingTTL        time.Duration    `json:"standingTtl,omitempty"`
 	ApprovedOverrideID string           `json:"approvedOverrideId,omitempty"`
 }
 

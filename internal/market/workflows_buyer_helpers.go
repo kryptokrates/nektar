@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/reputation"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -39,7 +38,6 @@ type buyerRankResult struct {
 	Error            string           `json:"error,omitempty"`
 	Chosen           *bstack.OfferAd  `json:"chosen,omitempty"`
 	Candidates       []bstack.OfferAd `json:"candidates,omitempty"`
-	MatchAudit       *MatchAudit      `json:"matchAudit,omitempty"`
 	FirstOfferMs     int64            `json:"firstOfferMs"`
 }
 
@@ -82,7 +80,6 @@ type buyerApprovalReq struct {
 	SigToken        string          `json:"sigToken,omitempty"`
 	Want            bstack.WantAd   `json:"want"`
 	Chosen          *bstack.OfferAd `json:"chosen,omitempty"`
-	MatchAudit      *MatchAudit     `json:"matchAudit,omitempty"`
 	Reason          string          `json:"reason"`
 	MaxExtraSats    uint64          `json:"maxExtraSats"`
 	ApprovalTimeout time.Duration   `json:"approvalTimeout,omitempty"`
@@ -109,15 +106,6 @@ func (a *workflowActivities) LookupOffersSingleHost(ctx context.Context, host, d
 		return nil, nil
 	}
 	return br.LookupOffersSingleHost(ctx, host, dealID, pub), nil
-}
-
-func (a *workflowActivities) BuyerSpawnStandingOrder(ctx context.Context, orderID string, in StandingOrderInput) (bool, error) {
-	wc := a.eng.WorkflowClient()
-	if wc == nil {
-		return false, nil
-	}
-	_, err := wc.StartStandingOrderAsync(ctx, orderID, in)
-	return err == nil, err
 }
 
 func (a *workflowActivities) ArmEscrowGuardian(ctx context.Context, in EscrowGuardianInput) (bool, error) {
@@ -167,9 +155,6 @@ func (a *workflowActivities) BuyerPersistApproval(_ context.Context, req buyerAp
 		rec.CounterpartyPub = chosen.Pub
 		rec.ChirpURL = chosen.ChirpURL
 	}
-	if req.MatchAudit != nil {
-		rec.MatchAuditJSON, _ = json.Marshal(*req.MatchAudit)
-	}
 	if err := a.eng.persistDealRecordChecked(rec); err != nil { //nolint:contextcheck // external non-ctx dependency
 		return 0, err
 	}
@@ -203,13 +188,8 @@ func (a *workflowActivities) BuyerConsumeResolvedApproval(_ context.Context, dea
 	return true, nil
 }
 
-func (a *workflowActivities) BuyerRecordDeliveryFailure(ctx context.Context, dealID, sellerPub, errMsg string) (int64, error) {
+func (a *workflowActivities) BuyerRecordDeliveryFailure(_ context.Context, dealID, _ string, errMsg string) (int64, error) {
 	now := time.Now().Unix()
-	if sellerPub != "" && a.eng != nil && a.eng.mem != nil && a.eng.mem.DB() != nil {
-		if rec, gErr := a.eng.mem.DB().GetDeal(dealID); gErr == nil && rec.PaymentTxID != "" { //nolint:contextcheck // store.DB has no ctx
-			_, _ = a.eng.EmitUnilateralFaultAttestation(ctx, dealID, reputation.FaultNonDeliveryTimeout, "purchase delivery failed: "+errMsg)
-		}
-	}
 	if err := a.eng.persistDealRecordChecked(store.DealRecord{ //nolint:contextcheck // external non-ctx dependency
 		DealID: dealID,
 		Role:   "buyer",

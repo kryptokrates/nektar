@@ -10,19 +10,14 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/memory"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
-	"github.com/kryptokrates/nektar/internal/zk"
 )
 
-// Engine coordinates Nektar v0.1 market deals, standing orders, and covenant guardians directly
-// over Nektar's single pure-Go SQLite database (`nektar.sqlite`) — zero external sidecars,
-// zero secondary workflow databases, and zero internal HTTP/h2c ports.
+// Engine coordinates Nektar v0.1 opt-in manual Capsule market deals and covenant guardians
+// directly over Nektar's single pure-Go SQLite database (`nektar.sqlite`).
 type Engine struct {
-	mu              sync.RWMutex
-	standingInboxMu sync.Mutex
-	standingIndexMu sync.Mutex
-	txStateMu       sync.Mutex
-	cadenceMu       sync.Mutex
-	sleepMu         sync.Mutex
+	mu        sync.RWMutex
+	txStateMu sync.Mutex
+	cadenceMu sync.Mutex
 
 	mem             *memory.Service
 	policy          *Policy
@@ -30,13 +25,9 @@ type Engine struct {
 	keyInitErr      error                 // fail-closed error if protected key decryption failed (RCA-4)
 	fallbackSalePub string
 	broker          *Broker
-	matcher         Matcher
 
 	wfMu     sync.RWMutex
 	wfClient *WorkflowClient
-
-	zkMu  sync.Mutex
-	zkEng *zk.Engine
 
 	deliverMu       sync.Mutex
 	inFlightDeliver map[string]*dealDeliveryLock
@@ -105,6 +96,9 @@ func NewEngine(mem *memory.Service, pol *Policy) *Engine {
 	}
 	if mem != nil && mem.DB() != nil {
 		pol.AttachDB(mem.DB())
+	}
+	if mem != nil && mem.Chain() != nil {
+		pol.AttachSpendGuard(mem.Chain().SpendGuard())
 	}
 	var fallbackPub string
 	if signer == nil && mem != nil && mem.Chain() != nil && keyErr == nil {
@@ -221,22 +215,7 @@ func (e *Engine) sealKeyAtRest(ctx context.Context, keyHex string) (string, erro
 	return marketKeyEncPrefix + hex.EncodeToString(ct), nil
 }
 
-// SetMatcher attaches an optional Jev System One semantic Matcher for deal evaluation.
-func (e *Engine) SetMatcher(m Matcher) {
-	e.mu.Lock()
-	e.matcher = m
-	e.mu.Unlock()
-}
-
-// Matcher returns the attached semantic Matcher (or nil if deterministic-only).
-func (e *Engine) Matcher() Matcher {
-	e.mu.RLock()
-	m := e.matcher
-	e.mu.RUnlock()
-	return m
-}
-
-// StartWorkflows initializes and starts the in-process single-SQLite deal, standing-order, and
+// StartWorkflows initializes and starts the in-process single-SQLite deal and
 // escrow-guardian coordinator backed directly by `nektar.sqlite` (zero secondary SQLite DBs).
 func (e *Engine) StartWorkflows(ctx context.Context, _ string) (*WorkflowClient, error) {
 	if e == nil {

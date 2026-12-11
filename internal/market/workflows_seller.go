@@ -13,7 +13,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reputation"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -267,17 +266,14 @@ func (a *workflowActivities) SellerSettle(ctx context.Context, offerID, dealID s
 			return 0, err
 		}
 		if err := e.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{ //nolint:contextcheck // external non-ctx dependency
-			Kind:       "deal_sell",
-			SatsDelta:  int64(in.PriceSats),
-			OntologyID: reputation.NormalizeOntologyID(in.Want.OntologyID),
-			Shard:      in.Shard,
-			DealID:     dealID,
-			CreatedAt:  now,
+			Kind:      "deal_sell",
+			SatsDelta: int64(in.PriceSats),
+			Shard:     in.Shard,
+			DealID:    dealID,
+			CreatedAt: now,
 		}); err != nil {
 			log.Printf("market: record seller economics event %s: %v", dealID, err)
 		}
-		e.updateSellerDynamicPricingOnSale(in.Shard, in.Want.OntologyID, now) //nolint:contextcheck // external non-ctx dependency
-		e.emitSellerPostDealAttestation(ctx, dealID, in.Want)
 	}
 	if err := e.persistDealRecordChecked(store.DealRecord{ //nolint:contextcheck // external non-ctx dependency
 		DealID:      dealID,
@@ -289,57 +285,6 @@ func (a *workflowActivities) SellerSettle(ctx context.Context, offerID, dealID s
 		return 0, err
 	}
 	return now, nil
-}
-
-func (e *Engine) updateSellerDynamicPricingOnSale(shard, ontologyID string, now int64) {
-	listings, lErr := e.mem.DB().ListSellListings()
-	if lErr != nil {
-		return
-	}
-	for _, l := range listings {
-		if l.Shard != shard || len(l.DynamicPricingJSON) == 0 {
-			continue
-		}
-		dp := ParseDynamicPriceState(l.DynamicPricingJSON, l.PriceSats)
-		var sellerComp int64 = 7500
-		if r6, rErr := e.mem.DB().GetReputation6D(e.salePubHex(), reputation.NormalizeOntologyID(ontologyID)); rErr == nil && r6.CompositeBP > 0 {
-			sellerComp = r6.CompositeBP
-		}
-		nextPrice := dp.OnDemandHit(l.PriceSats, sellerComp, now)
-		if rawDyn, mErr := json.Marshal(dp); mErr == nil {
-			if err := e.mem.DB().UpdateSellListingPricing(l.Shard, nextPrice, rawDyn); err != nil {
-				log.Printf("market: update sell listing pricing %s: %v", l.Shard, err)
-			}
-		}
-		return
-	}
-}
-
-func (e *Engine) emitSellerPostDealAttestation(ctx context.Context, dealID string, want bstack.WantAd) {
-	dRec, gErr := e.mem.DB().GetDeal(dealID) //nolint:contextcheck // external non-ctx dependency
-	if gErr != nil || len(dRec.DealReceiptJSON) == 0 {
-		return
-	}
-	var dr DealReceipt
-	if json.Unmarshal(dRec.DealReceiptJSON, &dr) != nil || dr.DealID == "" || dr.BuyerPub == "" {
-		return
-	}
-	// Wait for HandleDealCountersig when BuyerSig has not arrived yet so we never emit invalid unilateral deal receipts.
-	if dr.BuyerSig == "" {
-		return
-	}
-	if len(dr.PaymentBEEF) == 0 && len(dRec.PaymentBEEF) > 0 {
-		dr.PaymentBEEF = dRec.PaymentBEEF
-	}
-	bScores := reputation.EvaluateBuyerCollaboration(reputation.SellerEvalInput{
-		BuyerPub:          dr.BuyerPub,
-		OntologyID:        want.OntologyID,
-		HasPinnedOntology: want.OntologyID != "",
-		CleanFirstPay:     true,
-	})
-	if _, err := e.EmitPostDealAttestation(ctx, reputation.RoleSellerRatesBuyer, dr, want.OntologyID, bScores, want.Domains); err != nil {
-		log.Printf("market: emit seller post-deal attestation %s: %v", dealID, err)
-	}
 }
 
 // PrepareDirectSale creates a signed BRC-369 keyed DisclosureSale offer for (shard, seq),

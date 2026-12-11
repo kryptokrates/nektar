@@ -9,7 +9,6 @@ import (
 	"github.com/lightwebinc/bcommon/cbor"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -60,9 +59,6 @@ func EncodeDealReceiptCBOR(r DealReceipt) ([]byte, error) {
 	if r.FragmentLeaf != "" {
 		m = append(m, cbor.Pair{Key: uint64(16), Val: r.FragmentLeaf})
 	}
-	if r.NMU != nil && !r.NMU.IsEmpty() {
-		m = append(m, cbor.Pair{Key: uint64(17), Val: encodeNMUSpecCBOR(r.NMU)})
-	}
 	if r.SellerSig != "" {
 		m = append(m, cbor.Pair{Key: uint64(20), Val: r.SellerSig})
 	}
@@ -82,105 +78,6 @@ func EncodeDealReceiptCBOR(r DealReceipt) ([]byte, error) {
 		m = append(m, cbor.Pair{Key: uint64(26), Val: r.PayeeSig})
 	}
 	return core.EncodeCBOR(m)
-}
-
-var nmuSpecKnownKeys = core.KnownKeyRange(1, 12)
-
-func encodeNMUSpecCBOR(spec *nmu.Spec) cbor.Map {
-	nm := cbor.Map{}
-	if spec.Version != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(1), Val: spec.Version})
-	}
-	if spec.Grade != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(2), Val: string(spec.Grade)})
-	}
-	if spec.UnitCount > 0 {
-		nm = append(nm, cbor.Pair{Key: uint64(3), Val: uint64(spec.UnitCount)})
-	}
-	if spec.SatsPer1kUnits > 0 {
-		nm = append(nm, cbor.Pair{Key: uint64(4), Val: spec.SatsPer1kUnits})
-	}
-	if spec.FreshnessClass != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(5), Val: string(spec.FreshnessClass)})
-	}
-	if spec.ValidUntilUnix > 0 {
-		nm = append(nm, cbor.Pair{Key: uint64(6), Val: spec.ValidUntilUnix})
-	}
-	if spec.SubjectVersion != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(7), Val: spec.SubjectVersion})
-	}
-	if spec.UsageRights != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(8), Val: string(spec.UsageRights)})
-	}
-	if spec.PricingMode != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(9), Val: string(spec.PricingMode)})
-	}
-	if spec.SubscriptionSec > 0 {
-		nm = append(nm, cbor.Pair{Key: uint64(10), Val: spec.SubscriptionSec})
-	}
-	if spec.FeedURL != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(11), Val: spec.FeedURL})
-	}
-	if spec.AdvisoryNote != "" {
-		nm = append(nm, cbor.Pair{Key: uint64(12), Val: spec.AdvisoryNote})
-	}
-	return nm
-}
-
-func decodeNMUSpecCBOR(nv any) (*nmu.Spec, error) {
-	nm, _, nErr := core.SplitCBORMap(nv, nmuSpecKnownKeys)
-	if nErr != nil {
-		return nil, fmt.Errorf("deal-receipt: nmu map: %w", nErr)
-	}
-	sp := &nmu.Spec{}
-	var err error
-	if sp.Version, err = core.CBORText(nm, 1); err != nil {
-		return nil, err
-	}
-	g, err := core.CBORText(nm, 2)
-	if err != nil {
-		return nil, err
-	}
-	sp.Grade = nmu.Grade(g)
-	uc, err := core.CBORUint(nm, 3)
-	if err != nil {
-		return nil, err
-	}
-	sp.UnitCount = uint32(uc)
-	if sp.SatsPer1kUnits, err = core.CBORUint(nm, 4); err != nil {
-		return nil, err
-	}
-	fc, err := core.CBORText(nm, 5)
-	if err != nil {
-		return nil, err
-	}
-	sp.FreshnessClass = nmu.FreshnessClass(fc)
-	if sp.ValidUntilUnix, err = core.CBORInt(nm, 6); err != nil {
-		return nil, err
-	}
-	if sp.SubjectVersion, err = core.CBORText(nm, 7); err != nil {
-		return nil, err
-	}
-	ur, err := core.CBORText(nm, 8)
-	if err != nil {
-		return nil, err
-	}
-	sp.UsageRights = nmu.UsageRights(ur)
-	pm, err := core.CBORText(nm, 9)
-	if err != nil {
-		return nil, err
-	}
-	sp.PricingMode = nmu.PricingMode(pm)
-	if sp.SubscriptionSec, err = core.CBORInt(nm, 10); err != nil {
-		return nil, err
-	}
-	if sp.FeedURL, err = core.CBORText(nm, 11); err != nil {
-		return nil, err
-	}
-	if sp.AdvisoryNote, err = core.CBORText(nm, 12); err != nil {
-		return nil, err
-	}
-	return sp, nil
 }
 
 // DecodeDealReceiptCBOR strictly decodes an RFC 8949 CDE CBOR v2 DealReceipt.
@@ -261,13 +158,6 @@ func DecodeDealReceiptCBOR(raw []byte) (*DealReceipt, error) {
 	}
 	if r.FragmentLeaf, err = core.CBORText(m, 16); err != nil {
 		return nil, err
-	}
-	if nv, ok := m[17]; ok {
-		sp, nErr := decodeNMUSpecCBOR(nv)
-		if nErr != nil {
-			return nil, nErr
-		}
-		r.NMU = sp
 	}
 	if r.FieldsRoot, err = core.CBORText(m, 18); err != nil {
 		return nil, err

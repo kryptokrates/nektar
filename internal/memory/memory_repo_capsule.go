@@ -1312,7 +1312,7 @@ func persistCapsuleFragmentsAndCommitsTx(
 					}
 				}
 				if !policy.ScanInboundKnowledge(string(f.Data)).Quarantined {
-					edges := ExtractLocalMemoryEdges(storedF.Shard, storedF.Seq, storedF.Path, storedF.Class, string(f.Data), nil, nil, now)
+					edges := ExtractLocalMemoryEdges(storedF.Shard, storedF.Seq, storedF.Path, storedF.Class, string(f.Data), nil, now)
 					if len(edges) > 0 {
 						if eErr := rtx.SaveMemoryEdges(edges); eErr != nil {
 							return out, fmt.Errorf("memory: index imported graph edges seq=%d: %w", storedF.Seq, eErr)

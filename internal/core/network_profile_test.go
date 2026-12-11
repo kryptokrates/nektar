@@ -55,31 +55,6 @@ func TestNetworkProfileIsolationAndMigration(t *testing.T) {
 	if err := VerifyOrInitDataDirSentinel(mainDir, "test"); !errors.Is(err, ErrCrossNetworkDataDir) {
 		t.Fatalf("expected ErrCrossNetworkDataDir, got %v", err)
 	}
-
-	// 4. Legacy ~/.nektar/ root Testnet state migrates cleanly into ~/.nektar/test/.
-	if err := os.WriteFile(filepath.Join(base, "nektar.sqlite"), []byte("sqlite-test"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(base, "wallet"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "wallet", "identity.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	migrated, err := MigrateLegacyRootTestnetDir(base)
-	if err != nil || !migrated {
-		t.Fatalf("MigrateLegacyRootTestnetDir: migrated=%v err=%v", migrated, err)
-	}
-	if _, err := os.Stat(filepath.Join(base, "nektar.sqlite")); !os.IsNotExist(err) {
-		t.Fatalf("expected root nektar.sqlite moved out of root, got %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(base, "test", "nektar.sqlite")); err != nil {
-		t.Fatalf("expected migrated test/nektar.sqlite: %v", err)
-	}
-	// ActiveProfile in root must remain untouched!
-	if prof, ok := ReadActiveProfile(base); !ok || prof.Network != "main" || !prof.MainnetConfirm {
-		t.Fatalf("expected active-profile.json preserved in root, got ok=%v prof=%+v", ok, prof)
-	}
 }
 
 func TestSpendGuardTokenBucketBurstAllows50Parallel(t *testing.T) {

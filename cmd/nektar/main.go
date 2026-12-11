@@ -256,15 +256,12 @@ func defaultDataDir() string {
 }
 
 // defaultDataDirForNetwork isolates every BSV network into its own subdirectory under ~/.nektar/
-// (~/.nektar/main, ~/.nektar/test, ~/.nektar/regtest) with automatic legacy root Testnet migration.
+// (~/.nektar/main, ~/.nektar/test, ~/.nektar/regtest).
 func defaultDataDirForNetwork(network string) string {
 	if v := strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR")); v != "" {
 		return v
 	}
 	effectiveNet := core.ResolveEffectiveNetwork(network, "")
-	if effectiveNet == "testnet" {
-		_, _ = core.MigrateLegacyRootTestnetDir("")
-	}
 	return core.ProfileDataDir("", effectiveNet)
 }
 

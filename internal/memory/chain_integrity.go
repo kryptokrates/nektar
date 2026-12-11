@@ -349,7 +349,6 @@ func (s *Service) ProveFragmentFields(ctx context.Context, shard string, seq int
 }
 
 func (s *Service) reconstructCommittedMPEForRecord(f store.FragmentRecord, prov core.Provenance, plain []byte, dataHash string) (*core.MPE, []core.AtomicClaim, error) {
-	ontID, edgesRoot, _ := s.db.GetFragmentGraphMeta(f.Shard, f.Seq)
 	isEncrypted := f.LatticeEpoch > 0 || f.BorgGroup != ""
 	hdpBytes, _ := hex.DecodeString(strings.TrimSpace(f.HDP))
 	claims := s.reconstructFragmentAtomicClaims(f, plain)
@@ -364,8 +363,6 @@ func (s *Service) reconstructCommittedMPEForRecord(f store.FragmentRecord, prov 
 		mediaType:   f.MediaType,
 		chirpURL:    f.ChirpURL,
 		dataHashHex: dataHash,
-		ontologyID:  ontID,
-		edgesRoot:   edgesRoot,
 		claims:      claims,
 		encrypted:   isEncrypted,
 		data:        plain,

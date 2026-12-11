@@ -400,9 +400,6 @@ func (d *DB) migrate() error {
 		if err := migrateEpistemicTx(tx); err != nil {
 			return err
 		}
-		if err := migrateGraphTx(tx); err != nil {
-			return err
-		}
 		if err := migrateMemRepoTx(tx); err != nil {
 			return err
 		}

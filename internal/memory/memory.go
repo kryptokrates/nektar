@@ -125,9 +125,7 @@ type Config struct {
 	ModelID              reasoning.ModelIdentity
 	Embedder             vector.Embedder // optional pluggable semantic embedder (defaults to vector.NewFromEnv(); nil degrades cleanly)
 	PinnedEmbedderModel  string          // optional §2 pinned embedder model ID (refuses unpinned 60s hot-swap drift)
-	EventBus             *eventbus.Bus
-	RequireCovenantAnchors bool // deprecated: Rúnar OP_PUSH_TX NektarAnchor covenants are now enabled by default
-	UseCompactAnchors      bool // explicit opt-in to compact LightBSV nk\x01 PushDrop state-token anchors
+	EventBus            *eventbus.Bus
 }
 
 // OntologyCommitResult summarizes a batch of DL-Lite / OWL 2 RL / deontic axioms committed to __ontology__.

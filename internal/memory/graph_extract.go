@@ -86,7 +86,6 @@ func ExtractLocalMemoryEdges(
 	seq int64,
 	path, class, text string,
 	refines []core.RefinementEdge,
-	jevEdges []store.KnowledgeEdgeRow,
 	createdAt int64,
 ) []store.MemoryEdgeRow {
 	if shard == "" || seq <= 0 || IsSystemShard(shard) {
@@ -124,19 +123,7 @@ func ExtractLocalMemoryEdges(
 		})
 	}
 
-	// 1. Mirror accepted JevGraph ontology edges.
-	for _, ke := range jevEdges {
-		if !strings.EqualFold(ke.Status, "accepted") {
-			continue
-		}
-		w := 0.95
-		if ke.ConfidenceBP > 0 {
-			w = min(1.0, float64(ke.ConfidenceBP)/10000.0)
-		}
-		add(ke.Subject, ke.Predicate, ke.Object, "jevgraph", w)
-	}
-
-	// 2. Mirror L1 Provenance.Refines edges.
+	// 1. Mirror L1 Provenance.Refines edges.
 	for _, rf := range refines {
 		tShard := strings.TrimSpace(rf.TargetShard)
 		if tShard == "" {

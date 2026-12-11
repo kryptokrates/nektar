@@ -73,7 +73,6 @@ CREATE TABLE IF NOT EXISTS memory_edges (
 CREATE INDEX IF NOT EXISTS idx_memory_edges_subject ON memory_edges(subject, shard);
 CREATE INDEX IF NOT EXISTS idx_memory_edges_object ON memory_edges(object, shard);
 CREATE INDEX IF NOT EXISTS idx_memory_edges_shard_seq ON memory_edges(shard, seq);
-CREATE INDEX IF NOT EXISTS idx_knowledge_edges_object ON knowledge_edges(object, status);
 `
 
 func migrateHybridRecallTx(tx *sql.Tx) error {
@@ -99,19 +98,6 @@ func migrateHybridRecallTx(tx *sql.Tx) error {
 			WHERE f.shard = memory_edges.shard AND f.seq = memory_edges.seq AND f.forgotten = 1
 		)`); err != nil {
 		return fmt.Errorf("store: clean forgotten memory_edges: %w", err)
-	}
-	// Backfill accepted jevgraph edges into memory_edges idempotently.
-	if _, err := tx.ExecContext(ctx, `
-		INSERT OR IGNORE INTO memory_edges (shard, seq, subject, predicate, object, source, weight, created_at)
-		SELECT ke.shard, ke.seq, LOWER(TRIM(ke.subject)), LOWER(TRIM(ke.predicate)), LOWER(TRIM(ke.object)),
-		       'jevgraph',
-		       CASE WHEN ke.confidence_bp > 0 THEN MIN(1.0, ke.confidence_bp / 10000.0) ELSE 0.9 END,
-		       ke.created_at
-		FROM knowledge_edges ke
-		JOIN fragments f ON f.shard = ke.shard AND f.seq = ke.seq
-		WHERE ke.status = 'accepted' AND f.forgotten = 0 AND f.public_flag = 1 AND COALESCE(f.level, 0) = 0 AND f.borg_group = '' AND COALESCE(f.lattice_epoch, 0) = 0
-		  AND TRIM(ke.subject) != '' AND TRIM(ke.object) != ''`); err != nil {
-		return fmt.Errorf("store: backfill memory_edges from knowledge_edges: %w", err)
 	}
 	return nil
 }

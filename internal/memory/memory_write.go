@@ -832,7 +832,7 @@ func (s *Service) persistRememberTx(ctx context.Context, rtx *store.RepoTx, p re
 func persistRememberLocalEdgesTx(rtx *store.RepoTx, stored store.FragmentRecord, p rememberTxParams) error {
 	// Persist lightweight local recall graph edges strictly for non-encrypted, non-quarantined fragments.
 	if !p.isEncrypted && !p.in.QuarantineEdges && !IsSystemShard(stored.Shard) && len(p.data) > 0 {
-		localEdges := ExtractLocalMemoryEdges(stored.Shard, stored.Seq, stored.Path, stored.Class, string(p.data), p.prov.Refines, nil, p.now)
+		localEdges := ExtractLocalMemoryEdges(stored.Shard, stored.Seq, stored.Path, stored.Class, string(p.data), p.prov.Refines, p.now)
 		if len(localEdges) > 0 {
 			if meErr := rtx.SaveMemoryEdges(localEdges); meErr != nil {
 				return meErr

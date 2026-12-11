@@ -122,7 +122,7 @@ func cmdVersion(args []string) error {
 	if buildinfo.Commit != "" && buildinfo.Commit != "dev" {
 		commitSuffix = " (" + buildinfo.Commit + ")"
 	}
-	fmt.Printf("nektar v%s%s (pure-Go single binary — LightBSV + Rúnar + Cedar + Mangle + SQLite + MCP)\n",
+	fmt.Printf("nektar v%s%s (pure-Go single binary — LightBSV + Rúnar + Mangle + SQLite + MCP)\n",
 		buildinfo.CleanVersion(), commitSuffix)
 	return nil
 }

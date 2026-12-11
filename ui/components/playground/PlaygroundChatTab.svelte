@@ -608,8 +608,6 @@
           scope,
           style: runStyle,
           format: runFormat,
-          clientLabel,
-          ...(target?.kind === 'connected' ? { clientId: target.id } : {}),
           callerClearance: runClearance,
           allowUnanchored: runAllowUnanchored,
           proofMode: runProofMode,

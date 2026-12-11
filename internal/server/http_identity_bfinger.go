@@ -28,9 +28,7 @@ func (a *App) buildBfingerIdentityState() map[string]any {
 		if rec, ok := a.disc.LocalClaimedHandle(); ok && strings.TrimSpace(rec.Acct) != "" {
 			handle = rec.Acct
 			localPart = rec.Handle
-			if strings.TrimSpace(rec.Domain) != "" {
-				domain = rec.Domain
-			}
+			domain = firstNonEmpty(strings.TrimSpace(rec.Domain), domain)
 			resolveURL = "https://" + domain + "/.well-known/bsvalias"
 			tofuPinned = true
 			if rec.UpdatedAt > 0 {

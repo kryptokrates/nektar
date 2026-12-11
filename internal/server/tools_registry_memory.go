@@ -23,8 +23,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/zk"
-	"github.com/kryptokrates/nektar/internal/zk/clearance"
 )
 
 // RememberToolInput is the canonical input schema shared by MCP, REST /v1/tools/remember, and A2A.
@@ -124,17 +122,6 @@ type WantToolInput struct {
 	ZKMinUnits         uint32   `json:"zkMinUnits,omitempty"`
 }
 
-// ProveZKInput drives the `proveZK` MCP / REST / CLI tool for BN254 PLONK membership+clearance proofs and ZK engine status.
-type ProveZKInput struct {
-	Mode            string                `json:"mode,omitempty"` // membership_clearance (default) | status
-	Shard           string                `json:"shard,omitempty"`
-	Seq             int64                 `json:"seq,omitempty"`
-	RequiredLevel   uint8                 `json:"requiredLevel,omitempty"`
-	QueryID         string                `json:"queryId,omitempty"`
-	HolderSecretHex string                `json:"holderSecretHex,omitempty"`
-	Credential      *clearance.Credential `json:"credential,omitempty"`
-}
-
 // PackToolInput is the canonical input schema for exportPack and importPack.
 type PackToolInput struct {
 	Shard       string `json:"shard,omitempty"`
@@ -169,35 +156,29 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 		txt = raw.Data // Hermes NektarMemoryProvider uses `data`
 	}
 	in := memory.RememberInput{
-		Shard:          shard,
-		Branch:         raw.Branch,
-		Path:           raw.Path,
-		MediaType:      raw.MediaType,
-		Text:           txt,
-		Blob:           blob,
-		ChirpURL:       raw.ChirpURL,
-		CommitMessage:  raw.CommitMessage,
-		Source:         raw.Source,
-		Level:          raw.Level,
-		Class:          raw.Class,
-		Public:         raw.Public,
-		Ontology:       raw.Ontology,
-		OntologyStrict: raw.OntologyStrict,
-		BorgGroup:      raw.BorgGroup,
-		Modality:       raw.Modality,
-		Refines:        raw.Refines,
-		Claims:         raw.Claims,
-		FromReceipt:    raw.FromReceipt,
-		TargetClaim:    raw.TargetClaim,
-		Triples:        raw.Triples,
-		CallerPub:      raw.CallerPub,
-		Supersedes:     raw.Supersedes,
-		AutoAnchor:     raw.AutoAnchor,
-		FreshnessClass: raw.FreshnessClass,
-		ValidUntilUnix: raw.ValidUntilUnix,
-		SubjectVersion: raw.SubjectVersion,
-		UsageRights:    raw.UsageRights,
-		Extra:          raw.Extra,
+		Shard:         shard,
+		Branch:        raw.Branch,
+		Path:          raw.Path,
+		MediaType:     raw.MediaType,
+		Text:          txt,
+		Blob:          blob,
+		ChirpURL:      raw.ChirpURL,
+		CommitMessage: raw.CommitMessage,
+		Source:        raw.Source,
+		Level:         raw.Level,
+		Class:         raw.Class,
+		Public:        raw.Public,
+		BorgGroup:     raw.BorgGroup,
+		Modality:      raw.Modality,
+		Refines:       raw.Refines,
+		Claims:        raw.Claims,
+		FromReceipt:   raw.FromReceipt,
+		TargetClaim:   raw.TargetClaim,
+		Triples:       raw.Triples,
+		CallerPub:     raw.CallerPub,
+		Supersedes:    raw.Supersedes,
+		AutoAnchor:    raw.AutoAnchor,
+		Extra:         raw.Extra,
 	}
 	cc := CallerContextFor(ctx, policy.Principal{})
 	if cc.FromHTTP {
@@ -728,8 +709,6 @@ func fallbackItemsToRecalled(fbRes *market.PeerQueryResult) []memory.RecalledFra
 			Leaf:       qit.Leaf,
 			AnchorTxID: qit.AnchorTxID,
 			Tainted:    true,
-			OntologyID: qit.OntologyID,
-			NMU:        qit.NMU,
 		})
 	}
 	return out
@@ -761,11 +740,6 @@ func (tb *Toolbox) ExecRecall(ctx context.Context, in memory.RecallInput) (map[s
 	var marketFallback map[string]any
 	if len(items) == 0 && strings.TrimSpace(in.Query) != "" {
 		shards, items, marketFallback = tb.tryRecallMarketFallback(ctx, in, shards, items)
-		if len(items) == 0 && len(strings.TrimSpace(in.Query)) >= 8 && tb.mem != nil && tb.mem.DB() != nil {
-			if err := tb.mem.DB().RecordRecallMiss(in.Shard, in.Query, time.Now().Unix()); err != nil { //nolint:contextcheck // store.DB has no ctx
-				log.Printf("server: record recall miss shard=%q: %v", in.Shard, err)
-			}
-		}
 	}
 	tb.recordRecallXRay(ctx, in, shards, items, time.Since(t0).Milliseconds())
 	resp := map[string]any{
@@ -1110,133 +1084,12 @@ func (tb *Toolbox) ExecConsistencyProof(ctx context.Context, in ConsistencyProof
 	return out, nil
 }
 
-func (tb *Toolbox) authorizeProveZKCaller(ctx context.Context, shard string, seq int64) error {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if !cc.FromHTTP {
-		return nil
-	}
-	frag, fErr := tb.mem.DB().GetFragment(shard, seq) //nolint:contextcheck // store.DB has no ctx
-	if fErr != nil {
-		return fmt.Errorf("proveZK: fragment %s#%d not found: %w", shard, seq, fErr)
-	}
-	res := policy.Resource{Type: "Fragment", ID: fmt.Sprintf("%s#%d", shard, seq), Shard: shard, Level: int64(frag.Level)}
-	if dec, aErr := tb.mem.AuthorizeAction(cc.Principal, "read", res); aErr != nil || !dec.Allow {
-		return fmt.Errorf("proveZK: cedar policy denied read on %s#%d", shard, seq)
-	}
-	return nil
-}
-
-func (tb *Toolbox) resolveProveZKClearance(in ProveZKInput, shard string, reqLevel uint8) (*big.Int, *clearance.Credential, bool, error) {
-	if in.Credential != nil && strings.TrimSpace(in.HolderSecretHex) != "" {
-		hsBytes, dErr := hex.DecodeString(strings.TrimSpace(in.HolderSecretHex))
-		if dErr != nil || len(hsBytes) == 0 {
-			return nil, nil, false, errors.New("proveZK: invalid holderSecretHex")
-		}
-		return new(big.Int).SetBytes(hsBytes), in.Credential, false, nil
-	}
-	if tb.mem.Chain() != nil && tb.mem.Chain().Mainnet() {
-		return nil, nil, false, errors.New("proveZK: explicit authority-signed credential and holderSecretHex are required on mainnet")
-	}
-	authKP, err := clearance.GenerateKeyPair()
-	if err != nil {
-		return nil, nil, false, err
-	}
-	hs, err := clearance.SampleHolderSecret()
-	if err != nil {
-		return nil, nil, false, err
-	}
-	pt, err := clearance.HolderKeyFromSecret(hs)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	issued, err := clearance.Issue(authKP, pt, shard, reqLevel, uint64(time.Now().Add(time.Hour).Unix()))
-	if err != nil {
-		return nil, nil, false, err
-	}
-	return hs, issued, true, nil
-}
-
-// ExecProveZK generates an experimental Gear 1 BN254 PLONK AnchoredMembershipAndClearance proof against an anchored batch ZKRoot,
-// or reports live ZK engine readiness when mode == "status".
-func (tb *Toolbox) ExecProveZK(ctx context.Context, in ProveZKInput) (map[string]any, error) {
-	if strings.EqualFold(strings.TrimSpace(in.Mode), "status") {
-		st := tb.mem.ZKEngine().Status()
-		return map[string]any{
-			"ok":           true,
-			"mode":         "status",
-			"experimental": true,
-			"enabled":      st.Enabled,
-			"zk":           st,
-			"truthNote":    reasoning.TruthNote,
-		}, nil
-	}
-	if !tb.mem.ZKEngine().Enabled() {
-		return nil, zk.ErrZKExperimentalDisabled
-	}
-	shard := strings.TrimSpace(in.Shard)
-	if shard == "" {
-		shard = "default"
-	}
-	if in.Seq <= 0 {
-		return nil, errors.New("proveZK: seq (> 0) is required for membership_clearance proof")
-	}
-	if err := tb.authorizeProveZKCaller(ctx, shard, in.Seq); err != nil {
-		return nil, err
-	}
-	reqLevel := in.RequiredLevel
-	if reqLevel == 0 {
-		reqLevel = 1
-	}
-	queryID := strings.TrimSpace(in.QueryID)
-	if queryID == "" {
-		var qb [12]byte
-		if _, rErr := rand.Read(qb[:]); rErr != nil {
-			return nil, fmt.Errorf("proveZK: sample queryId: %w", rErr)
-		}
-		queryID = "zkq-" + hex.EncodeToString(qb[:])
-	}
-	holderSecret, cred, demoCred, err := tb.resolveProveZKClearance(in, shard, reqLevel)
-	if err != nil {
-		return nil, err
-	}
-	env, nullifierHex, err := tb.mem.ProveMembershipClearance(ctx, shard, in.Seq, holderSecret, cred, reqLevel, queryID)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"ok":              true,
-		"mode":            "membership_clearance",
-		"shard":           shard,
-		"seq":             in.Seq,
-		"queryId":         queryID,
-		"commitHex":       env.CommitHex,
-		"circuitId":       env.CircuitID,
-		"scheme":          env.Scheme,
-		"nullifierHex":    nullifierHex,
-		"proofUrl":        "/v1/zkproof/" + env.CommitHex,
-		"proofBytes":      len(env.ProofBytes),
-		"publicInputsHex": env.PublicInputsHex,
-		"proveDurationMs": env.ProveDurationMs,
-		"demoCredential":  demoCred,
-		"truthNote":       reasoning.TruthNote,
-	}, nil
-}
-
-// WatchWorkspaceInput configures the watchWorkspace MCP/REST tool.
+// WatchWorkspaceInput configures the watchWorkspace MCP/REST tool for live Markdown plan sync.
 type WatchWorkspaceInput struct {
 	Dir     string `json:"dir,omitempty"`
 	Memory  string `json:"memory,omitempty"`
 	Unwatch bool   `json:"unwatch,omitempty"`
 	List    bool   `json:"list,omitempty"`
-}
-
-// PinMemoryToSymbolInput binds an existing fragment (shard, seq) to a repository AST symbol hash.
-type PinMemoryToSymbolInput struct {
-	Shard    string `json:"shard"`
-	Seq      int64  `json:"seq"`
-	Dir      string `json:"dir,omitempty"`
-	RelPath  string `json:"relPath"`
-	SymbolID string `json:"symbolId"`
 }
 
 func (tb *Toolbox) stopMDWatcherForDir(absDir string) {
@@ -1280,17 +1133,19 @@ func (tb *Toolbox) startMDWatcherForDir(ctx context.Context, absDir, memName str
 	return rep, nil
 }
 
-// ExecWatchWorkspace indexes/watches, unregisters, or lists local git and Markdown workspaces.
+// ExecWatchWorkspace syncs/watches, unregisters, or lists local Markdown workspaces via mdsync.
 func (tb *Toolbox) ExecWatchWorkspace(ctx context.Context, in WatchWorkspaceInput) (any, error) {
 	if cc := CallerContextFor(ctx, policy.Principal{}); cc.FromHTTP && !cc.IsOperator {
 		return nil, errors.New("operator token required for workspace watching")
 	}
 	if in.List {
-		repos, err := tb.mem.ListWatchedRepos()
-		if err != nil {
-			return nil, err
+		tb.mdWatchMu.Lock()
+		dirs := make([]string, 0, len(tb.mdWatchers))
+		for d := range tb.mdWatchers {
+			dirs = append(dirs, d)
 		}
-		return map[string]any{"ok": true, "repos": repos}, nil
+		tb.mdWatchMu.Unlock()
+		return map[string]any{"ok": true, "repos": dirs}, nil
 	}
 	dir := strings.TrimSpace(in.Dir)
 	if dir == "" {
@@ -1302,102 +1157,11 @@ func (tb *Toolbox) ExecWatchWorkspace(ctx context.Context, in WatchWorkspaceInpu
 	}
 	if in.Unwatch {
 		tb.stopMDWatcherForDir(absDir)
-		_ = tb.mem.UnwatchWorkspace(absDir)
 		return map[string]any{"ok": true, "unwatched": absDir}, nil
 	}
 	mdRep, mdErr := tb.startMDWatcherForDir(ctx, absDir, in.Memory)
 	if mdErr != nil {
 		return nil, mdErr
 	}
-	stats, wErr := tb.mem.WatchWorkspace(ctx, absDir)
-	if stats != nil && tb.xray != nil {
-		tb.xray.Record(tb.mem.EventBus(), XRayEvent{
-			Agent:     CallerLabelFromContext(ctx),
-			Action:    "watch",
-			Shard:     stats.Shard,
-			Count:     stats.SymbolsIndexed,
-			LatencyMs: stats.ElapsedMs,
-			Summary:   fmt.Sprintf("%d files · %d AST symbols", stats.FilesIndexed, stats.SymbolsIndexed),
-		})
-	}
-	out := map[string]any{"ok": true, "mdSync": mdRep}
-	if stats != nil {
-		out["stats"] = stats
-	} else if wErr != nil {
-		out["codeIndexNote"] = wErr.Error()
-	}
-	return out, nil
-}
-
-// ExecPinMemoryToSymbol binds an existing memory fragment to a live AST symbol hash.
-func (tb *Toolbox) ExecPinMemoryToSymbol(ctx context.Context, in PinMemoryToSymbolInput) (any, error) {
-	if cc := CallerContextFor(ctx, policy.Principal{}); cc.FromHTTP && !cc.IsOperator {
-		return nil, errors.New("operator token required to pin memory to repository symbols")
-	}
-	dir := strings.TrimSpace(in.Dir)
-	if dir == "" {
-		dir = "."
-	}
-	pin, err := tb.mem.PinMemoryToSymbol(ctx, strings.TrimSpace(in.Shard), in.Seq, dir, in.RelPath, in.SymbolID)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"ok": true, "pin": pin}, nil
-}
-
-// ListSkillsInput filters verified local WASM boxes by Memory.
-type ListSkillsInput struct {
-	Memory string `json:"memory,omitempty"`
-	Shard  string `json:"shard,omitempty"`
-}
-
-// RunSkillToolInput invokes a verified local WASM box via MCP/REST.
-type RunSkillToolInput struct {
-	Memory    string `json:"memory,omitempty"`
-	Shard     string `json:"shard,omitempty"`
-	Box       string `json:"box,omitempty"`
-	SkillName string `json:"skillName,omitempty"`
-	Input     string `json:"input,omitempty"`
-}
-
-// ExecListSkills returns all verified local WASM boxes stored in Memories.
-func (tb *Toolbox) ExecListSkills(ctx context.Context, in ListSkillsInput) (any, error) {
-	memName := strings.TrimSpace(in.Memory)
-	if memName == "" {
-		memName = strings.TrimSpace(in.Shard)
-	}
-	skills, err := tb.mem.ListSkills(ctx, memName)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"ok": true, "boxes": skills, "skills": skills}, nil
-}
-
-// ExecRunSkill executes a verified local WASM box under Cedar policy.
-func (tb *Toolbox) ExecRunSkill(ctx context.Context, in RunSkillToolInput) (any, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	memName := strings.TrimSpace(in.Memory)
-	if memName == "" {
-		memName = strings.TrimSpace(in.Shard)
-	}
-	boxName := strings.TrimSpace(in.Box)
-	if boxName == "" {
-		boxName = strings.TrimSpace(in.SkillName)
-	}
-	res, err := tb.mem.RunSkill(ctx, memory.RunSkillInput{
-		Shard:     memName,
-		SkillName: boxName,
-		Input:     []byte(in.Input),
-		Principal: cc.Principal,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"ok":               true,
-		"output":           string(res.Output),
-		"elapsedMs":        res.ElapsedMs,
-		"receiptToken":     res.ReceiptToken,
-		"decisionReceipts": res.DecisionReceipts,
-	}, nil
+	return map[string]any{"ok": true, "mdSync": mdRep}, nil
 }

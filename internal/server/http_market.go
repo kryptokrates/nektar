@@ -217,14 +217,13 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 		Roles           []string                 `json:"roles,omitempty"`
 		Domains         []string                 `json:"domains,omitempty"`
 		MaxPerDeal      uint64                   `json:"maxPerDeal,omitempty"`
-		MaxPerDay       uint64                   `json:"maxPerDay,omitempty"`
-		ZeroConfMax     *uint64                  `json:"zeroConfMax,omitempty"`
-		SortPreference  string                   `json:"sortPreference,omitempty"`
-		PIIScrubMode    string                   `json:"piiScrubMode,omitempty"`
-		RequireAnchored *bool                    `json:"requireAnchored,omitempty"`
-		KillSwitch      *bool                    `json:"killSwitch,omitempty"`
-		Confirm         string                   `json:"confirm,omitempty"`
-		AIMatching      *market.AIMatchingPolicy `json:"aiMatching,omitempty"`
+		MaxPerDay       uint64  `json:"maxPerDay,omitempty"`
+		ZeroConfMax     *uint64 `json:"zeroConfMax,omitempty"`
+		SortPreference  string  `json:"sortPreference,omitempty"`
+		PIIScrubMode    string  `json:"piiScrubMode,omitempty"`
+		RequireAnchored *bool   `json:"requireAnchored,omitempty"`
+		KillSwitch      *bool   `json:"killSwitch,omitempty"`
+		Confirm         string  `json:"confirm,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -232,13 +231,9 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 	}
 	a.applyCedarPolicyPrefsPatch(in.SortPreference, in.PIIScrubMode, in.RequireAnchored)
 	if in.KillSwitch != nil && a.mkt != nil && a.mkt.Policy() != nil {
-		if err := a.mkt.Policy().SetKillSwitchChecked(*in.KillSwitch); err != nil { //nolint:contextcheck // spendpolicy has no ctx
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "persist kill switch: " + err.Error()})
-			return
-		}
+		a.mkt.Policy().SetKillSwitch(*in.KillSwitch)
 	}
-	// If only UI preferences (sortPreference / piiScrubMode / requireAnchored / killSwitch) were updated without policy cap/role changes:
-	if in.Profile == "" && in.Preset == "" && len(in.Roles) == 0 && len(in.Domains) == 0 && in.MaxPerDeal == 0 && in.MaxPerDay == 0 && in.ZeroConfMax == nil && in.AIMatching == nil {
+	if in.Profile == "" && in.Preset == "" && len(in.Roles) == 0 && len(in.Domains) == 0 && in.MaxPerDeal == 0 && in.MaxPerDay == 0 && in.ZeroConfMax == nil {
 		policies, _ := a.mem.DB().ListOperatorPolicies()
 		a.BroadcastDashboardEvent("policy_updated")
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "activePolicy": a.buildActiveCedarPolicy(policies)})
@@ -253,12 +248,7 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown policy profile %q (use easy, standard, or secure)", in.Profile)})
 		return
 	}
-	preset := resolvePolicyPreset(in.Preset, in.Roles, prof.Preset)
-	aiPol := in.AIMatching
-	if aiPol == nil {
-		cp := prof.AIMatching
-		aiPol = &cp
-	}
+	preset := resolvePolicyPreset(in.Preset, in.Roles, prof.Name)
 	var limits *market.PolicyLimitsOverride
 	if in.MaxPerDeal > 0 || in.MaxPerDay > 0 || in.ZeroConfMax != nil || strings.TrimSpace(in.Profile) != "" {
 		zc := prof.ZeroConfMax
@@ -276,10 +266,10 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 		limits = &market.PolicyLimitsOverride{
 			MaxPerDeal:  deal,
 			MaxPerDay:   day,
-			ZeroConfMax: &zc,
+			ZeroConfMax: zc,
 		}
 	}
-	rec, err := market.ApprovePolicyCustom(a.mem.DB(), a.mkt.Policy(), preset, in.Domains, limits, "dashboard", aiPol) //nolint:contextcheck // market.ApprovePolicyCustom has no context parameter
+	rec, err := market.ApprovePolicyCustom(a.mem.DB(), a.mkt.Policy(), preset, in.Domains, limits, "dashboard") //nolint:contextcheck // market.ApprovePolicyCustom has no context parameter
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -364,87 +354,6 @@ func (a *App) handleApprovalDecision(w http.ResponseWriter, r *http.Request) {
 	}
 	a.BroadcastDashboardEvent("approval_decided")
 	writeJSON(w, http.StatusOK, map[string]any{"approval": appr, "deal": deal})
-}
-
-func (a *App) handleCreateStandingOrder(w http.ResponseWriter, r *http.Request) {
-	if a.broker == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "market broker not attached"})
-		return
-	}
-	var in market.StandingOrderInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if in.AgentID == "" {
-		in.AgentID = strings.TrimSpace(r.Header.Get("X-Nektar-Agent"))
-	}
-	st, err := a.broker.StartStandingOrder(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.BroadcastDashboardEvent("standing_order_created")
-	writeJSON(w, http.StatusCreated, st)
-}
-
-func (a *App) handleListStandingOrders(w http.ResponseWriter, r *http.Request) {
-	if a.broker == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"standingOrders": []market.StandingOrderState{}})
-		return
-	}
-	orders := a.broker.ListStandingOrders(r.Context())
-	if orders == nil {
-		orders = []market.StandingOrderState{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"standingOrders": orders})
-}
-
-func (a *App) handleSteerStandingOrder(w http.ResponseWriter, r *http.Request) {
-	if a.broker == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "market broker not attached"})
-		return
-	}
-	id := strings.TrimSpace(r.PathValue("id"))
-	if id == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "order id required"})
-		return
-	}
-	var in market.SteerStandingOrderInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	ok, err := a.broker.SteerStandingOrder(r.Context(), id, in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.BroadcastDashboardEvent("standing_order_steered")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "orderId": id})
-}
-
-func (a *App) handleCancelStandingOrder(w http.ResponseWriter, r *http.Request) {
-	if a.broker == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "market broker not attached"})
-		return
-	}
-	id := strings.TrimSpace(r.PathValue("id"))
-	if id == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "order id required"})
-		return
-	}
-	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
-	if reason == "" {
-		reason = "cancelled by operator"
-	}
-	ok, err := a.broker.CancelStandingOrder(r.Context(), id, reason)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.BroadcastDashboardEvent("standing_order_cancelled")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "orderId": id})
 }
 
 func (a *App) handleResumeInvocation(w http.ResponseWriter, r *http.Request) {

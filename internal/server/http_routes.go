@@ -53,9 +53,8 @@ func (a *App) buildMux() http.Handler {
 	a.registerRepoRoutes(mux)
 	a.registerWalletRoutes(mux)
 
-	// 5. Market, Policy, Autonomy, Buyer-TEE Skills & Standing Order routes.
+	// 5. Market, Policy, and Autonomy routes.
 	a.registerMarketAndAutonomyRoutes(mux)
-	a.registerSkillRoutes(mux)
 
 	// 6. L0 Transparent LLM Memory Proxy, MCP OAuth 2.1, OpenAPI, Bundled Adapters & Prometheus Metrics.
 	a.registerProxyRoutes(mux)
@@ -63,7 +62,6 @@ func (a *App) buildMux() http.Handler {
 	a.registerAdapterRoutes(mux)
 	a.registerMetricsRoutes(mux)
 	a.registerDockAndLaunchRoutes(mux)
-	a.registerAutonomousRoutes(mux)
 	a.registerEmbedRoutes(mux)
 
 	// 7. Svelte 5 Dashboard routes (overlay host runs on its own bare origin — never under /hub/).
@@ -142,9 +140,6 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/status", a.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		st := BuildStatus(r.Context(), a.mem, a.mkt)
 		st["marketEnabled"] = a.MarketEnabled()
-		if a.toolbox != nil && a.toolbox.NLIManager() != nil {
-			st["nli"] = a.toolbox.NLIManager().Status()
-		}
 		writeJSON(w, http.StatusOK, st)
 	})))
 	mux.HandleFunc("GET /.well-known/nektar", a.handleWellKnownNektar)
@@ -309,8 +304,6 @@ func (a *App) registerMemoryRESTRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/widgets/provenance.js", a.handleProvenanceEmbedJS)
 	mux.HandleFunc("HEAD /v1/widgets/provenance.js", a.handleProvenanceEmbedJS)
 	mux.HandleFunc("OPTIONS /v1/widgets/provenance.js", a.handleProvenanceEmbedJS)
-	mux.HandleFunc("GET /v1/zkproof/{commit}", a.handleGetZKProof)
-	mux.Handle("POST /v1/zk/policy", a.withOperatorAuth(http.HandlerFunc(a.handleZKPolicy)))
 }
 
 func (a *App) registerMarketAndAutonomyRoutes(mux *http.ServeMux) {
@@ -321,10 +314,8 @@ func (a *App) registerMarketAndAutonomyRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/market/subscriptions", a.withBRC104Optional(http.HandlerFunc(a.handleMarketSubscribe)))
 	mux.HandleFunc("POST /v1/market/feeds/{shard}/ticket", a.handleMarketFeedTicket)
 	mux.HandleFunc("GET /v1/market/feeds/{shard}", a.handleMarketFeedSSE)
-	mux.HandleFunc("GET /v1/market/ticker", a.handleMarketTicker)
 	mux.Handle("POST /v1/market/acquire", a.withOperatorAuth(http.HandlerFunc(a.handleMarketAcquire)))
 	mux.Handle("POST /v1/market/probe-query", a.withOperatorAuth(http.HandlerFunc(a.handleMarketProbeQuery)))
-	mux.Handle("POST /v1/market/deals/{dealId}/rate", a.withOperatorAuth(http.HandlerFunc(a.handleMarketRateDeal)))
 	mux.Handle("POST /v1/market/sellers/mute", a.withOperatorAuth(http.HandlerFunc(a.handleMarketMuteSeller)))
 	mux.Handle("DELETE /v1/market/sellers/mute/{pub}", a.withOperatorAuth(http.HandlerFunc(a.handleMarketUnmuteSeller)))
 	mux.Handle("GET /v1/market/listings/{shard}/suggest-preview", a.withAuth(http.HandlerFunc(a.handleSuggestListingPreview)))
@@ -356,10 +347,6 @@ func (a *App) registerMarketAndAutonomyRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /v1/market/listings/{shard}", a.withOperatorAuth(http.HandlerFunc(a.handleDeleteSellListing)))
 	mux.Handle("PATCH /v1/market/listings/{shard}", a.withOperatorAuth(http.HandlerFunc(a.handlePatchSellListing)))
 	mux.Handle("POST /v1/automation/approvals/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleApprovalDecision)))
-	mux.Handle("POST /v1/market/standing", a.withOperatorAuth(http.HandlerFunc(a.handleCreateStandingOrder)))
-	mux.Handle("GET /v1/market/standing", a.withAuth(http.HandlerFunc(a.handleListStandingOrders)))
-	mux.Handle("POST /v1/market/standing/{id}/steer", a.withOperatorAuth(http.HandlerFunc(a.handleSteerStandingOrder)))
-	mux.Handle("DELETE /v1/market/standing/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleCancelStandingOrder)))
 	mux.Handle("POST /v1/runtime/invocations/{id}/resume", a.withOperatorAuth(http.HandlerFunc(a.handleResumeInvocation)))
 	mux.Handle("POST /v1/runtime/invocations/{id}/restart", a.withOperatorAuth(http.HandlerFunc(a.handleRestartInvocation)))
 	mux.Handle("DELETE /v1/runtime/invocations/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleKillInvocation)))
@@ -400,10 +387,7 @@ func (a *App) handleAutomationKill(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := a.mkt.Policy().SetKillSwitchChecked(in.Enabled); err != nil { //nolint:contextcheck // market.Policy.SetKillSwitchChecked has no context parameter
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "persist kill switch: " + err.Error()})
-		return
-	}
+	a.mkt.Policy().SetKillSwitch(in.Enabled)
 	a.BroadcastDashboardEvent("kill_switch")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "killSwitch": in.Enabled})
 }

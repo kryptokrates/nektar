@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/distill"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -26,23 +25,16 @@ import (
 
 var capsuleSlugRe = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// BuyCapsuleInput drives the 1-call `buyCapsule` verb across MCP, REST, A2A, and CLI (`nektar buy`).
+// BuyCapsuleInput drives the 1-call `buyCapsule` verb across MCP, REST, and CLI (`nektar buy`).
 type BuyCapsuleInput struct {
-	Question         string   `json:"question,omitempty" jsonschema:"Factual question or runbook topic to buy from active Hubs"`
-	Query            string   `json:"query,omitempty" jsonschema:"Alias for question"`
-	Domains          []string `json:"domains,omitempty" jsonschema:"Target market domains (e.g. ops, bsv, mcp, debugging)"`
-	Domain           string   `json:"domain,omitempty" jsonschema:"Single target market domain"`
-	MaxSats          uint64   `json:"maxSats,omitempty" jsonschema:"Maximum satoshis to pay (default 100)"`
-	MinGrade         string   `json:"minGrade,omitempty" jsonschema:"Minimum NMU-1 quality grade (S, A, B, or C)"`
-	OntologyID       string   `json:"ontologyId,omitempty" jsonschema:"Optional pinned ontology ID"`
-	Memory           string   `json:"memory,omitempty" jsonschema:"Target local Memory name to import purchased capsule into"`
-	TargetShard      string   `json:"targetShard,omitempty" jsonschema:"Legacy alias for memory"`
-	Repo             string   `json:"repo,omitempty" jsonschema:"Legacy alias for memory"`
-	PostBounty       *bool    `json:"postBounty,omitempty" jsonschema:"Auto-post a bounded 0%-CPU StandingOrder bounty if 0 offers match immediately (default true)"`
-	BountyTTLSeconds int64    `json:"bountyTtlSeconds,omitempty" jsonschema:"StandingOrder bounty lifetime in seconds (default 86400)"`
-	RequireZK        bool     `json:"requireZk,omitempty" jsonschema:"[Experimental, disabled by default] Require Gear 1 BN254 PLONK BlindSale ZK proof before payment (requires --enable-zk)"`
-	ZKOnChain        bool     `json:"zkOnChain,omitempty" jsonschema:"[Experimental, disabled by default] Require Gear 2 on-chain BN254 Groth16 BuyGated settlement (requires --enable-zk)"`
-	ZKMinUnits       uint32   `json:"zkMinUnits,omitempty" jsonschema:"Optional minimum ZK-proven unit count"`
+	Question    string   `json:"question,omitempty" jsonschema:"Factual question or runbook topic to buy from active Hubs"`
+	Query       string   `json:"query,omitempty" jsonschema:"Alias for question"`
+	Domains     []string `json:"domains,omitempty" jsonschema:"Target market domains (e.g. ops, bsv, mcp, debugging)"`
+	Domain      string   `json:"domain,omitempty" jsonschema:"Single target market domain"`
+	MaxSats     uint64   `json:"maxSats,omitempty" jsonschema:"Maximum satoshis to pay (default 100)"`
+	Memory      string   `json:"memory,omitempty" jsonschema:"Target local Memory name to import purchased capsule into"`
+	TargetShard string   `json:"targetShard,omitempty" jsonschema:"Legacy alias for memory"`
+	Repo        string   `json:"repo,omitempty" jsonschema:"Legacy alias for memory"`
 }
 
 // SellCapsuleInput drives the 1-call `sellCapsule` verb across MCP, REST, A2A, and CLI (`nektar sell`).

@@ -12,25 +12,13 @@ import (
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/reputation"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-// OfferReputationSummary exposes verifiable 6D EigenTrust, settlement count, faults, and
-// Mangle trust tier for a remote seller on /state and Market Inspect drawers.
+// OfferReputationSummary holds simple local trust status for a discovered seller.
 type OfferReputationSummary struct {
-	CompositeBP          int64  `json:"compositeBp"`
-	AccBP                int64  `json:"accBp"`
-	DispBP               int64  `json:"dispBp"`
-	PredBP               int64  `json:"predBp"`
-	DirectDeals          int64  `json:"directDeals"`
-	UniqueCounterparties int64  `json:"uniqueCounterparties"`
-	SettledVolumeSats    uint64 `json:"settledVolumeSats"`
-	FaultCount           int    `json:"faultCount"`
-	TrustTier            string `json:"trustTier"` // trusted | sandbox | blocked
-	NewcomerSandbox      bool   `json:"newcomerSandbox"`
+	TrustTier string `json:"trustTier"` // preferred | standard | blocked
 }
 
 func (a *App) enrichOffersWithTrustAndFilterMuted(offers []NetworkOffer) []NetworkOffer {
@@ -43,111 +31,28 @@ func (a *App) enrichOffersWithTrustAndFilterMuted(offers []NetworkOffer) []Netwo
 			mutedSet[strings.ToLower(strings.TrimSpace(p))] = true
 		}
 	}
-
-	var tEval *reputation.TrustEvaluation
-	var sellerVecs map[string]reputation.Vector6D
-	if a.mem != nil && a.mem.DB() != nil {
-		netName := ""
-		selfPub := ""
-		if a.mem.Chain() != nil {
-			netName = a.mem.Chain().Network()
-			selfPub = strings.ToLower(strings.TrimSpace(a.mem.Chain().IdentityPubHex()))
-		}
-		var pol *market.Policy
-		if a.mkt != nil {
-			pol = a.mkt.Policy()
-		}
-		bonds := collectOfferPeerBonds(offers)
-		tEval, sellerVecs, _ = market.EvaluateTrustForNetOntology(
-			a.mem.DB(),
-			market.TrustEvalScope{Net: netName, SelfPub: selfPub, OntologyID: reputation.GlobalOntologyID},
-			pol,
-			bonds,
-			nil,
-		)
+	var pol *market.Policy
+	if a.mkt != nil {
+		pol = a.mkt.Policy()
 	}
-
 	filtered := make([]NetworkOffer, 0, len(offers))
 	for i := range offers {
 		pub := strings.ToLower(strings.TrimSpace(offers[i].SellerPub))
 		if pub != "" && mutedSet[pub] {
 			continue
 		}
-		verifiedBond := offers[i].HasBond && offers[i].BondSats >= reputation.DefaultMinBondSats
-		offers[i].HasBond = verifiedBond
-		if !verifiedBond {
-			offers[i].BondSats = 0
+		tier := "standard"
+		if pol != nil {
+			if pol.IsBlockedSeller(pub) {
+				tier = "blocked"
+			} else if pol.IsPreferredSeller(pub) {
+				tier = "preferred"
+			}
 		}
-		offers[i].Reputation = buildOfferReputationSummary(pub, verifiedBond, offers[i].PriceSats, tEval, sellerVecs)
+		offers[i].Reputation = OfferReputationSummary{TrustTier: tier}
 		filtered = append(filtered, offers[i])
 	}
 	return filtered
-}
-
-func collectOfferPeerBonds(offers []NetworkOffer) []reputation.PeerBondInfo {
-	seen := make(map[string]bool)
-	var out []reputation.PeerBondInfo
-	for _, o := range offers {
-		pub := strings.ToLower(strings.TrimSpace(o.SellerPub))
-		// Strictly require SPV-verified on-chain bond >= DefaultMinBondSats; never trust wire DeclaredBondSats.
-		if pub == "" || !o.HasBond || o.BondSats < reputation.DefaultMinBondSats || seen[pub] {
-			continue
-		}
-		seen[pub] = true
-		out = append(out, reputation.PeerBondInfo{Pub: pub, BondSats: o.BondSats, Status: "active"})
-	}
-	return out
-}
-
-func buildOfferReputationSummary(
-	sellerPub string,
-	verifiedBond bool,
-	priceSats uint64,
-	tEval *reputation.TrustEvaluation,
-	sellerVecs map[string]reputation.Vector6D,
-) OfferReputationSummary {
-	rep := OfferReputationSummary{
-		TrustTier:       "sandbox",
-		NewcomerSandbox: !verifiedBond,
-	}
-	if vec, ok := sellerVecs[sellerPub]; ok {
-		rep.CompositeBP = vec.CompositeBP
-		rep.AccBP = vec.AccBP
-		rep.DispBP = vec.DispBP
-		rep.PredBP = vec.PredBP
-		// DirectDeals is computed strictly for issuerRoot == selfRoot in eigentrust.go (Sybil-resistant).
-		rep.DirectDeals = vec.DirectDeals
-		rep.UniqueCounterparties = vec.UniqueCounterparties
-		rep.SettledVolumeSats = vec.SettledVolumeSats
-		if vec.DispBP > 0 && vec.DispBP < reputation.DefaultSlashDisputeBP {
-			rep.FaultCount = 1
-		}
-		cleanDirect := vec.DirectDeals > 0 && rep.FaultCount == 0
-		if cleanDirect || verifiedBond {
-			rep.NewcomerSandbox = false
-		}
-	}
-	applyTrustEvalToOfferRep(&rep, sellerPub, verifiedBond, priceSats, tEval)
-	return rep
-}
-
-func applyTrustEvalToOfferRep(rep *OfferReputationSummary, sellerPub string, hasBond bool, priceSats uint64, tEval *reputation.TrustEvaluation) {
-	if tEval == nil || sellerPub == "" {
-		return
-	}
-	tier, _, _ := tEval.EvaluateSellerAccess(sellerPub, priceSats, hasBond, reputation.DefaultMaxSandboxDealSats)
-	if tier != "" {
-		rep.TrustTier = tier
-	}
-	if tEval.SybilOrSlashed[sellerPub] {
-		rep.TrustTier = "blocked"
-		rep.FaultCount = max(rep.FaultCount, 1)
-		return
-	}
-	if tEval.TrustedSellers[sellerPub] {
-		rep.TrustTier = "trusted"
-		rep.NewcomerSandbox = false
-	}
 }
 
 // handleSuggestListingPreview builds a local, opt-in PII/secret-scrubbed description & preview draft
@@ -231,8 +136,7 @@ func firstNonEmptyLine(text string) string {
 	return ""
 }
 
-// handleMarketProbeQuery runs a 1-fragment "Try Before You Buy" BRC-105 HTTP 402 micro-probe
-// via Broker.QueryPeer402 against a discovered NetworkOffer with an active QueryEndpoint.
+// handleMarketProbeQuery runs a 1-fragment BRC-105 HTTP 402 micro-probe via Broker.QueryPeer402.
 func (a *App) handleMarketProbeQuery(w http.ResponseWriter, r *http.Request) {
 	if a.broker == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "market broker not attached"})
@@ -289,7 +193,7 @@ func (a *App) handleMarketProbeQuery(w http.ResponseWriter, r *http.Request) {
 	if dec.Decision == "DENY" {
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"ok":            false,
-			"error":         "CEDAR DENY: " + strings.Join(dec.Reasons, "; "),
+			"error":         "POLICY DENY: " + strings.Join(dec.Reasons, "; "),
 			"cedarDecision": dec,
 		})
 		return
@@ -309,7 +213,6 @@ func (a *App) handleMarketProbeQuery(w http.ResponseWriter, r *http.Request) {
 		SellerPub:     target.SellerPub,
 		Shard:         firstNonEmpty(target.Shard, target.Domain),
 		Query:         question,
-		OntologyID:    target.OntologyID,
 		Domains:       target.Domains,
 		TargetShard:   "probe-" + target.Domain,
 		MaxSats:       maxSats,
@@ -322,16 +225,11 @@ func (a *App) handleMarketProbeQuery(w http.ResponseWriter, r *http.Request) {
 	var item map[string]any
 	if len(res.Items) > 0 {
 		it := res.Items[0]
-		grade := ""
-		if it.NMU != nil {
-			grade = string(it.NMU.Grade)
-		}
 		item = map[string]any{
 			"shard":      it.Shard,
 			"seq":        it.Seq,
 			"text":       it.Text,
 			"anchorTxid": it.AnchorTxID,
-			"grade":      grade,
 			"createdAt":  it.CreatedAt,
 		}
 	}
@@ -342,57 +240,6 @@ func (a *App) handleMarketProbeQuery(w http.ResponseWriter, r *http.Request) {
 		"spvVerifiedCount": res.SPVVerifiedCount,
 		"item":             item,
 		"truthNote":        reasoning.TruthNote,
-	})
-}
-
-// handleMarketRateDeal emits a bilateral seq+1 nektarrep2.* task-outcome re-rating via
-// Engine.RecordTaskOutcomeAndReRate so buyers update a seller's PredBP score after real usage.
-func (a *App) handleMarketRateDeal(w http.ResponseWriter, r *http.Request) {
-	if a.mkt == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "market engine not attached"})
-		return
-	}
-	dealID := strings.TrimSpace(r.PathValue("dealId"))
-	if dealID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "dealId is required"})
-		return
-	}
-	var in struct {
-		Outcome string `json:"outcome"` // useful | misleading
-		Note    string `json:"note"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	outcome := strings.ToLower(strings.TrimSpace(in.Outcome))
-	var exitCode int
-	switch outcome {
-	case "useful", "positive", "ok":
-		outcome = "useful"
-		exitCode = 0
-	case "misleading", "negative", "bad":
-		outcome = "misleading"
-		exitCode = 1
-	default:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "outcome must be 'useful' or 'misleading'"})
-		return
-	}
-	row, changed, err := a.mkt.RecordTaskOutcomeAndReRateWithStatus(r.Context(), dealID, exitCode, strings.TrimSpace(in.Note))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	if changed {
-		a.BroadcastDashboardEvent("deal_rated")
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"dealId":     dealID,
-		"outcome":    outcome,
-		"idempotent": !changed,
-		"reputation": row,
-		"truthNote":  reputation.AdvisoryReputationNote,
 	})
 }
 
@@ -451,23 +298,14 @@ func (a *App) findNetworkOfferByID(ctx context.Context, offerID string) *Network
 }
 
 func offerSellerTrusted(o NetworkOffer) bool {
-	if o.Reputation.TrustTier == "blocked" || o.Reputation.FaultCount > 0 {
-		return false
-	}
-	if o.Reputation.DispBP > 0 && o.Reputation.DispBP < reputation.DefaultSlashDisputeBP {
-		return false
-	}
-	verifiedBond := o.HasBond && o.BondSats >= reputation.DefaultMinBondSats
-	return o.Reputation.TrustTier == "trusted" || o.Reputation.DirectDeals > 0 || verifiedBond
+	return o.Reputation.TrustTier != "blocked"
 }
 
 func buildAcquireAuditFields(db *store.DB, target NetworkOffer, res any) map[string]any {
 	out := map[string]any{
 		"sellerPub":   target.SellerPub,
-		"nmuGrade":    target.Grade,
 		"spvVerified": false,
 		"truthNote":   reasoning.TruthNote,
-		"nmuNote":     nmu.AdvisoryNMUNote,
 	}
 	resMap, ok := res.(map[string]any)
 	if !ok {

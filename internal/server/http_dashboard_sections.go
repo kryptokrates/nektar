@@ -10,7 +10,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/market"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -103,12 +102,6 @@ func (a *App) buildDashboardReceiptRow(
 		"anchored": r.AnchorTxID != "",
 		"verdict":  verdict,
 	}
-	if parsed.ZKAttestation != nil {
-		row["zkAttested"] = true
-		row["zkCircuitId"] = parsed.ZKAttestation.CircuitID
-		row["zkTier"] = parsed.ZKAttestation.VerificationTier
-		row["zkProofCommit"] = parsed.ZKAttestation.ProofCommit
-	}
 	return row
 }
 
@@ -182,12 +175,6 @@ func (a *App) buildDashboardPolicies(policies []store.OperatorPolicyRecord) dash
 				"zeroConfMax": p.ZeroConfMax,
 			},
 		}
-		if strings.TrimSpace(p.AIPolicyJSON) != "" {
-			var aiPol market.AIMatchingPolicy
-			if json.Unmarshal([]byte(p.AIPolicyJSON), &aiPol) == nil {
-				policyBody["aiMatching"] = aiPol
-			}
-		}
 		row := map[string]any{
 			"policyHash": p.PolicyHash,
 			"policyId":   p.PolicyID,
@@ -217,29 +204,20 @@ type dashboardNetSection struct {
 	liquidity      map[string]any
 }
 
-func (a *App) buildDashboardListingRow(ctx context.Context, l store.SellListing, hasActiveBond bool, baseURL string) map[string]any {
+func (a *App) buildDashboardListingRow(_ context.Context, l store.SellListing) map[string]any {
 	frags, _ := a.mem.DB().ListFragments(l.Shard)          //nolint:contextcheck // store.DB has no context parameter
 	works, shardEarned, _ := a.mem.DB().SellerShardStats(l.Shard) //nolint:contextcheck // store.DB has no context parameter
-	feedEP := ""
-	if baseURL != "" && l.SupportsMode(string(nmu.ModeSubscription)) {
-		feedEP = baseURL + "/v1/market/feeds/" + l.Shard
-	}
-	bestGrade, totalUnits, _, _ := a.summarizeLocalListing(ctx, l, hasActiveBond, feedEP)
 	enabled := l.EnabledModes()
 	modeStrs := make([]string, 0, len(enabled))
 	offerParts := make([]string, 0, len(enabled))
 	for _, m := range enabled {
 		modeStrs = append(modeStrs, m)
-		switch nmu.PricingMode(m) {
-		case nmu.ModeSpot:
-			if l.PricePerUnit {
-				offerParts = append(offerParts, fmt.Sprintf("%d sats/u", l.PriceSats))
-			} else {
-				offerParts = append(offerParts, fmt.Sprintf("%d sats", l.PriceSats))
-			}
-		case nmu.ModePerQuery:
+		switch m {
+		case "spot":
+			offerParts = append(offerParts, fmt.Sprintf("%d sats", l.PriceSats))
+		case "per_query":
 			offerParts = append(offerParts, fmt.Sprintf("%d/q", l.QueryPriceSats))
-		case nmu.ModeSubscription:
+		case "subscription":
 			offerParts = append(offerParts, fmt.Sprintf("%d/sub", l.SubscriptionPriceSats))
 		}
 	}
@@ -247,6 +225,7 @@ func (a *App) buildDashboardListingRow(ctx context.Context, l store.SellListing,
 	if offerSummary == "" {
 		offerSummary = fmt.Sprintf("%d sats", l.PriceSats)
 	}
+	rights := firstNonEmpty(strings.TrimSpace(l.UsageRights), "inference_only")
 	return map[string]any{
 		"shard":                 l.Shard,
 		"domains":               l.Domains,
@@ -255,29 +234,21 @@ func (a *App) buildDashboardListingRow(ctx context.Context, l store.SellListing,
 		"earned":                shardEarned,
 		"active":                l.Active,
 		"offers":                offerSummary,
-		"grade":                 string(bestGrade),
-		"unitCount":             totalUnits,
 		"modes":                 modeStrs,
 		"priceSats":             l.PriceSats,
-		"pricePerUnit":          l.PricePerUnit,
 		"queryPriceSats":        l.QueryPriceSats,
 		"subscriptionPriceSats": l.SubscriptionPriceSats,
 		"freshnessClass":        l.FreshnessClass,
-		"usageRights":           string(nmu.EffectiveRights(nmu.UsageRights(l.UsageRights))),
+		"usageRights":           rights,
 		"description":           l.Description,
 		"previewSample":         l.PreviewSample,
 	}
 }
 
 func (a *App) buildDashboardMarketAndNet(ctx context.Context, listings []store.SellListing) dashboardNetSection {
-	hasActiveBond := false
-	if bRec, _, bErr := market.LoadActiveBond(a.mem.DB()); bErr == nil && bRec != nil && !bRec.State.Seized { //nolint:contextcheck // market.LoadActiveBond has no context parameter
-		hasActiveBond = true
-	}
-	baseURL := strings.TrimRight(strings.TrimSpace(a.cfg.PublicURL), "/")
 	marketRows := make([]map[string]any, 0, len(listings))
 	for _, l := range listings {
-		marketRows = append(marketRows, a.buildDashboardListingRow(ctx, l, hasActiveBond, baseURL))
+		marketRows = append(marketRows, a.buildDashboardListingRow(ctx, l))
 	}
 	unmatchedWants, _ := a.mem.DB().ListUnmatchedWants(20) //nolint:contextcheck // store.DB has no context parameter
 	if unmatchedWants == nil {
@@ -344,7 +315,7 @@ func (a *App) buildDashboardMarketAndNet(ctx context.Context, listings []store.S
 
 type dashboardAutomationSection struct {
 	pendingRows    []map[string]any
-	standingOrders []market.StandingOrderState
+	standingOrders []any
 	dealFeed       []map[string]any
 	marketTape     []market.MarketTapeEvent
 	ops            []map[string]any
@@ -371,15 +342,6 @@ func (a *App) buildDashboardAutomation(
 			"expiresAt":    time.Unix(p.ExpiresAt, 0).UTC().Format(time.RFC3339),
 		})
 	}
-	standingOrders := make([]market.StandingOrderState, 0)
-	if a.broker != nil {
-		for _, so := range a.broker.ListStandingOrders(ctx) {
-			switch strings.ToLower(so.Status) {
-			case "watching", "matching", "paused":
-				standingOrders = append(standingOrders, so)
-			}
-		}
-	}
 	dealFeed := buildDashboardDealFeed(deals)
 	marketTape := a.buildDashboardMarketTape(deals)
 	rtExecutor, rtPending, rtJournal, rtNextAt := a.queryDashboardWorkflowTelemetry(ctx)
@@ -397,7 +359,7 @@ func (a *App) buildDashboardAutomation(
 
 	return dashboardAutomationSection{
 		pendingRows:    pendingRows,
-		standingOrders: standingOrders,
+		standingOrders: []any{},
 		dealFeed:       dealFeed,
 		marketTape:     marketTape,
 		ops:            ops,
@@ -429,40 +391,9 @@ func buildDashboardDealFeed(deals []store.DealRecord) []map[string]any {
 			"paymentTxid":   d.PaymentTxID,
 			"deliveredText": shortStr(d.DeliveredText, 180),
 		}
-		if len(d.MatchAuditJSON) > 0 {
-			var ma market.MatchAudit
-			if json.Unmarshal(d.MatchAuditJSON, &ma) == nil {
-				entry["matchAudit"] = ma
-			}
-		}
-		attachDealFeedZKMeta(entry, d.ChosenOfferJSON)
 		dealFeed = append(dealFeed, entry)
 	}
 	return dealFeed
-}
-
-func attachDealFeedZKMeta(entry map[string]any, chosenOfferJSON []byte) {
-	if len(chosenOfferJSON) == 0 {
-		return
-	}
-	var offZK struct {
-		ZKScheme        string `json:"zkScheme"`
-		VerdictOutpoint string `json:"verdictOutpoint"`
-		CiphertextMode  string `json:"ciphertextMode"`
-	}
-	if json.Unmarshal(chosenOfferJSON, &offZK) != nil || offZK.ZKScheme == "" {
-		return
-	}
-	entry["zkScheme"] = offZK.ZKScheme
-	if offZK.VerdictOutpoint != "" {
-		entry["zkTier"] = "gear2_groth16"
-		entry["verdictOutpoint"] = offZK.VerdictOutpoint
-	} else {
-		entry["zkTier"] = "gear1_plonk"
-	}
-	if offZK.CiphertextMode != "" {
-		entry["ciphertextMode"] = offZK.CiphertextMode
-	}
 }
 
 func (a *App) buildDashboardMarketTape(deals []store.DealRecord) []market.MarketTapeEvent {

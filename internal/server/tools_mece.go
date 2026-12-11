@@ -14,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 )
 
 // --- Lean MECE MCP Input Structs (10 agent + 2 operator = 12 total) ---
@@ -110,8 +109,8 @@ type MCPGroundedAnswerInput struct {
 }
 
 type MCPVerifyInput struct {
-	Action          string   `json:"action,omitempty" jsonschema:"receipt (default)|prove|spv|compact|consistency|fields|claims|zk"`
-	Token           string   `json:"token,omitempty" jsonschema:"nektarr1.* or nektarx1.* receipt token"`
+	Action          string   `json:"action,omitempty" jsonschema:"receipt (default)|prove|spv|compact|consistency|fields|claims"`
+	Token           string   `json:"token,omitempty" jsonschema:"nektarr1.* receipt token"`
 	Query           string   `json:"query,omitempty" jsonschema:"Query/claim to prove into .receipt.json (action=prove)"`
 	Memory          string   `json:"memory,omitempty" jsonschema:"Memory filter"`
 	Seq             int64    `json:"seq,omitempty" jsonschema:"Fragment seq"`
@@ -121,85 +120,43 @@ type MCPVerifyInput struct {
 	FromN           int64    `json:"fromN,omitempty" jsonschema:"Start anchor batch"`
 	ToN             int64    `json:"toN,omitempty" jsonschema:"End anchor batch"`
 	Fields          []string `json:"fields,omitempty" jsonschema:"MPE fields (action=fields)"`
-	ZKMode          string   `json:"zkMode,omitempty" jsonschema:"[Experimental] membership_clearance|status"`
-	Level           uint8    `json:"level,omitempty" jsonschema:"[Experimental] Clearance level for ZK proof"`
 }
 
 type MCPMemoryInput struct {
-	Action        string                `json:"action" jsonschema:"list|read|tree|log|show|diff|blame|branch|fork|merge|revert|cherryPick|tag|bisect|rm|forget|anchor|export|import|ingest|watch|unwatch|pinSymbol|sync"`
+	Action        string                `json:"action" jsonschema:"list|read|tree|log|show|diff|branch|merge|tag|rm|forget|anchor|export|import|ingest|watch|unwatch|sync"`
 	Memory        string                `json:"memory,omitempty" jsonschema:"Target Memory name"`
 	Branch        string                `json:"branch,omitempty" jsonschema:"Branch name (default main)"`
-	SourceBranch  string                `json:"sourceBranch,omitempty" jsonschema:"Source branch for merge or fork"`
-	Path          string                `json:"path,omitempty" jsonschema:"File path inside Memory for read/blame/rm/pinSymbol"`
-	Commit        string                `json:"commit,omitempty" jsonschema:"Commit hash or ref for show/tree/revert/cherryPick/tag"`
-	From          string                `json:"from,omitempty" jsonschema:"Base commit or goodRef for diff/bisect"`
-	To            string                `json:"to,omitempty" jsonschema:"Head commit or badRef for diff/bisect"`
+	SourceBranch  string                `json:"sourceBranch,omitempty" jsonschema:"Source branch for merge"`
+	Path          string                `json:"path,omitempty" jsonschema:"File path inside Memory for read/rm"`
+	Commit        string                `json:"commit,omitempty" jsonschema:"Commit hash or ref for show/tree/tag"`
+	From          string                `json:"from,omitempty" jsonschema:"Base commit for diff"`
+	To            string                `json:"to,omitempty" jsonschema:"Head commit for diff"`
 	Tag           string                `json:"tag,omitempty" jsonschema:"Tag name"`
 	Message       string                `json:"message,omitempty" jsonschema:"Optional commit or tag message"`
-	Seq           int64                 `json:"seq,omitempty" jsonschema:"Fragment seq for forget or pinSymbol"`
-	Source        string                `json:"source,omitempty" jsonschema:"Local file/folder/git dir/URL/chirp URI for import/ingest/watch/unwatch"`
+	Seq           int64                 `json:"seq,omitempty" jsonschema:"Fragment seq for forget"`
+	Source        string                `json:"source,omitempty" jsonschema:"Local file/folder/git dir/chirp URI for import/ingest/watch/unwatch"`
 	CapsuleBase64 string                `json:"capsuleBase64,omitempty" jsonschema:"Base64-encoded .nkt Capsule for import"`
 	Strategy      string                `json:"strategy,omitempty" jsonschema:"Merge or import conflict strategy"`
 	DryRun        bool                  `json:"dryRun,omitempty" jsonschema:"Preview ingest without committing"`
 	Limit         int                   `json:"limit,omitempty" jsonschema:"Result limit for log"`
-	SymbolID      string                `json:"symbolId,omitempty" jsonschema:"AST symbol ID for pinSymbol"`
 	CreatorHandle string                `json:"creatorHandle,omitempty" jsonschema:"Optional creator handle@domain for import"`
 	ExtractedDocs []ingest.ExtractedDoc `json:"extractedDocs,omitempty" jsonschema:"Extracted rich documents for ingest"`
 }
 
-type MCPOntologyInput struct {
-	Action       string `json:"action" jsonschema:"init|list|show|validate|extract|edges|review|align|commitAxioms"`
-	Ontology     string `json:"ontology,omitempty" jsonschema:"Ontology domain or ID (e.g. finops or ont-finops)"`
-	Memory       string `json:"memory,omitempty" jsonschema:"Target Memory or repo for extract/edges/init"`
-	Seq          int64  `json:"seq,omitempty" jsonschema:"Fragment seq for extract"`
-	YAML         string `json:"yaml,omitempty" jsonschema:"TBox YAML for init/validate"`
-	Text         string `json:"text,omitempty" jsonschema:"Text for extract"`
-	TripleHash   string `json:"tripleHash,omitempty" jsonschema:"Candidate edge hash for review"`
-	Accept       *bool                     `json:"accept,omitempty" jsonschema:"Accept (true) or reject (false) a candidate edge during review"`
-	Source       string `json:"source,omitempty" jsonschema:"Source ontology for align"`
-	Target       string `json:"target,omitempty" jsonschema:"Target ontology for align"`
-	Axioms     []reasoning.OntologyAxiom `json:"axioms,omitempty" jsonschema:"DL-Lite/OWL axioms for operator commitAxioms"`
-	AutoAnchor bool                      `json:"autoAnchor,omitempty" jsonschema:"Anchor immediately"`
-	Limit        int    `json:"limit,omitempty" jsonschema:"Maximum edges to return"`
-}
-
 type MCPMarketInput struct {
-	Action                 string   `json:"action" jsonschema:"search|buy|sell|orders|orderCreate|orderSteer|orderCancel|deals|ticker|subscriptions|revokeSubscription"`
-	Query                  string   `json:"query,omitempty" jsonschema:"Search query or buyer question"`
-	Memory                 string   `json:"memory,omitempty" jsonschema:"Target Memory (buy/orderCreate) or source Memory (sell)"`
-	Text                   string   `json:"text,omitempty" jsonschema:"Inline facts/runbook text to scrub, commit, anchor, and sell"`
-	File                   string   `json:"file,omitempty" jsonschema:"Local file path to package and sell"`
-	Domains                []string `json:"domains,omitempty" jsonschema:"Market discovery domains"`
-	PriceSats              uint64   `json:"priceSats,omitempty" jsonschema:"Ask price in sats for sell"`
-	MaxSats                uint64   `json:"maxSats,omitempty" jsonschema:"Max bid in sats for buy or orderCreate/orderSteer"`
-	MaxTotalSats           uint64   `json:"maxTotalSats,omitempty" jsonschema:"Total satoshi budget for StandingOrder"`
-	MinSettledDeals        int      `json:"minSettledDeals,omitempty" jsonschema:"Minimum seller settled deals"`
-	OrderID                string   `json:"orderId,omitempty" jsonschema:"StandingOrder or subscription ID for steer/cancel/revoke"`
-	Paused                 *bool    `json:"paused,omitempty" jsonschema:"Pause/resume flag for orderSteer"`
-	Seller                 string   `json:"seller,omitempty" jsonschema:"Optional seller handle@domain or pubkey for buy"`
-	Description            string   `json:"description,omitempty" jsonschema:"Offer summary shown to buyers"`
-	ExportPath             string   `json:"exportPath,omitempty" jsonschema:"Optional local path to export .nkt Capsule on sell"`
-	OntologyID             string   `json:"ontologyId,omitempty" jsonschema:"Optional ontology filter"`
-	RequireTrustedOrBonded bool     `json:"requireTrustedOrBonded,omitempty" jsonschema:"Require EigenTrust trusted or bonded seller"`
-	Limit                  int      `json:"limit,omitempty" jsonschema:"Max results for search"`
-}
-
-type MCPBoxInput struct {
-	Action        string        `json:"action" jsonschema:"list|call|publish|pipeline"`
-	Box           string        `json:"box,omitempty" jsonschema:"WASM Box name"`
-	Memory        string        `json:"memory,omitempty" jsonschema:"Memory name"`
-	Input         FlexJSONInput `json:"input,omitempty" jsonschema:"Box stdin JSON/string"`
-	Query         string        `json:"query,omitempty" jsonschema:"Recall query (pipeline)"`
-	SellerURL     string        `json:"sellerUrl,omitempty" jsonschema:"Remote handle@domain or Hub URL"`
-	MaxSats       uint64        `json:"maxSats,omitempty" jsonschema:"Max sats (default 100)"`
-	PriceSats     uint64        `json:"priceSats,omitempty" jsonschema:"Sats per call"`
-	WasmPath      string        `json:"wasmPath,omitempty" jsonschema:"Local .wasm path"`
-	WasmBase64    string        `json:"wasmBase64,omitempty" jsonschema:"Base64 .wasm"`
-	Demo          bool          `json:"demo,omitempty" jsonschema:"Publish demo Box"`
-	ExecutionMode string        `json:"executionMode,omitempty" jsonschema:"hosted|tee-only|both"`
-	InputSchema   string        `json:"inputSchema,omitempty" jsonschema:"Input JSON Schema"`
-	OutputSchema  string        `json:"outputSchema,omitempty" jsonschema:"Output JSON Schema"`
-	Domains       []string      `json:"domains,omitempty" jsonschema:"Discovery domains"`
+	Action      string   `json:"action" jsonschema:"search|buy|sell|deals|subscriptions|revokeSubscription"`
+	Query       string   `json:"query,omitempty" jsonschema:"Search query or buyer question"`
+	Memory      string   `json:"memory,omitempty" jsonschema:"Target Memory (buy) or source Memory (sell)"`
+	Text        string   `json:"text,omitempty" jsonschema:"Inline facts/runbook text to scrub, commit, anchor, and sell"`
+	File        string   `json:"file,omitempty" jsonschema:"Local file path to package and sell"`
+	Domains     []string `json:"domains,omitempty" jsonschema:"Market discovery domains"`
+	PriceSats   uint64   `json:"priceSats,omitempty" jsonschema:"Ask price in sats for sell"`
+	MaxSats     uint64   `json:"maxSats,omitempty" jsonschema:"Max bid in sats for buy"`
+	OrderID     string   `json:"orderId,omitempty" jsonschema:"Subscription ID for revokeSubscription"`
+	Seller      string   `json:"seller,omitempty" jsonschema:"Optional seller handle@domain or pubkey for buy"`
+	Description string   `json:"description,omitempty" jsonschema:"Offer summary shown to buyers"`
+	ExportPath  string   `json:"exportPath,omitempty" jsonschema:"Optional local path to export .nkt Capsule on sell"`
+	Limit       int      `json:"limit,omitempty" jsonschema:"Max results for search"`
 }
 
 type MCPNetworkInput struct {
@@ -424,8 +381,8 @@ func (tb *Toolbox) ExecGroundedAnswerMECE(ctx context.Context, in MCPGroundedAns
 	return out, nil
 }
 
-// ExecVerifyMECE handles receipt verification (both nektarr1.* Memory Receipts and nektarx1.* Box Receipts)
-// plus standalone .receipt.json bundle generation (`action=prove`), SPV, MMR compact/consistency, MPE selective-disclosure, and BN254 PLONK ZK proofs.
+// ExecVerifyMECE handles nektarr1.* receipt verification plus standalone .receipt.json bundle generation,
+// SPV, MMR compact/consistency, and MPE selective-disclosure proofs.
 func (tb *Toolbox) ExecVerifyMECE(ctx context.Context, in MCPVerifyInput) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	if action == "" {
@@ -436,9 +393,6 @@ func (tb *Toolbox) ExecVerifyMECE(ctx context.Context, in MCPVerifyInput) (any, 
 		tok := strings.TrimSpace(in.Token)
 		if tok == "" {
 			return nil, errors.New("verify: token is required for action=receipt")
-		}
-		if strings.HasPrefix(tok, sandbox.ExecutionReceiptPrefix) {
-			return verifyBoxReceiptPayload(tok), nil
 		}
 		return tb.ExecVerifyReceipt(ctx, tok)
 	case "prove", "bundle", "exportbundle":
@@ -458,15 +412,8 @@ func (tb *Toolbox) ExecVerifyMECE(ctx context.Context, in MCPVerifyInput) (any, 
 	case "claims":
 		cc := CallerContextFor(ctx, policy.Principal{})
 		return tb.mem.ProveFragmentClaimsAuthorized(ctx, in.Memory, in.Seq, in.Claims, cc.Principal)
-	case "zk":
-		return tb.ExecProveZK(ctx, ProveZKInput{
-			Mode:          in.ZKMode,
-			Shard:         in.Memory,
-			Seq:           in.Seq,
-			RequiredLevel: in.Level,
-		})
 	default:
-		return nil, fmt.Errorf("verify: unknown action %q (want receipt|prove|spv|compact|consistency|fields|zk)", in.Action)
+		return nil, fmt.Errorf("verify: unknown action %q (want receipt|prove|spv|compact|consistency|fields|claims)", in.Action)
 	}
 }
 
@@ -666,28 +613,6 @@ func (tb *Toolbox) anchorRefsForProve(ctx context.Context, refs []reasoning.Frag
 	return nil
 }
 
-func verifyBoxReceiptPayload(tok string) map[string]any {
-	rcp, err := sandbox.VerifyExecutionReceipt(tok)
-	if err != nil {
-		return map[string]any{
-			"ok":           false,
-			"kind":         "box",
-			"verdict":      "red",
-			"receiptToken": tok,
-			"reason":       err.Error(),
-			"truthNote":    reasoning.TruthNote,
-		}
-	}
-	return map[string]any{
-		"ok":           true,
-		"kind":         "box",
-		"verdict":      "green",
-		"receiptToken": tok,
-		"receipt":      rcp,
-		"truthNote":    reasoning.TruthNote,
-	}
-}
-
 func (tb *Toolbox) ExecMemoryMECE(ctx context.Context, in MCPMemoryInput) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	switch action {
@@ -718,14 +643,6 @@ func (tb *Toolbox) ExecMemoryMECE(ctx context.Context, in MCPMemoryInput) (any, 
 		return tb.ExecWatchWorkspace(ctx, WatchWorkspaceInput{Dir: in.Source, List: in.Source == ""})
 	case "unwatch":
 		return tb.ExecWatchWorkspace(ctx, WatchWorkspaceInput{Dir: in.Source, Unwatch: true})
-	case "pinsymbol":
-		return tb.ExecPinMemoryToSymbol(ctx, PinMemoryToSymbolInput{
-			Shard:    in.Memory,
-			Seq:      in.Seq,
-			Dir:      in.Source,
-			RelPath:  in.Path,
-			SymbolID: in.SymbolID,
-		})
 	default:
 		return tb.ExecRepo(ctx, RepoToolInput{
 			Action:       in.Action,
@@ -744,30 +661,6 @@ func (tb *Toolbox) ExecMemoryMECE(ctx context.Context, in MCPMemoryInput) (any, 
 	}
 }
 
-func (tb *Toolbox) ExecOntologyMECE(ctx context.Context, in MCPOntologyInput) (any, error) {
-	if strings.EqualFold(strings.TrimSpace(in.Action), "commitaxioms") {
-		return tb.ExecCommitOntology(ctx, CommitOntologyInput{
-			Axioms:     in.Axioms,
-			AutoAnchor: in.AutoAnchor,
-		})
-	}
-	return tb.ExecOntology(ctx, OntologyToolInput{
-		Action:     in.Action,
-		Ontology:   in.Ontology,
-		Repo:       in.Memory,
-		Shard:      in.Memory,
-		Seq:        in.Seq,
-		YAML:       in.YAML,
-		Text:       in.Text,
-		TripleHash: in.TripleHash,
-		Accept:     in.Accept,
-		Source:     in.Source,
-		Target:     in.Target,
-		AutoAnchor: in.AutoAnchor,
-		Limit:      in.Limit,
-	})
-}
-
 func (tb *Toolbox) ExecMarketMECE(ctx context.Context, in MCPMarketInput) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	switch action {
@@ -779,11 +672,10 @@ func (tb *Toolbox) ExecMarketMECE(ctx context.Context, in MCPMarketInput) (any, 
 		})
 	case "buy":
 		return tb.ExecBuyCapsule(ctx, BuyCapsuleInput{
-			Question:   in.Query,
-			Domains:    in.Domains,
-			MaxSats:    in.MaxSats,
-			Memory:     in.Memory,
-			OntologyID: in.OntologyID,
+			Question: in.Query,
+			Domains:  in.Domains,
+			MaxSats:  in.MaxSats,
+			Memory:   in.Memory,
 		})
 	case "sell":
 		return tb.ExecSellCapsule(ctx, SellCapsuleInput{
@@ -793,109 +685,19 @@ func (tb *Toolbox) ExecMarketMECE(ctx context.Context, in MCPMarketInput) (any, 
 			Domains:     in.Domains,
 			PriceSats:   in.PriceSats,
 			Description: in.Description,
-			OntologyID:  in.OntologyID,
 			ExportPath:  in.ExportPath,
-		})
-	case "orders":
-		return tb.ExecWatchKnowledge(ctx, WatchKnowledgeInput{Action: "list"})
-	case "ordercreate":
-		return tb.ExecWatchKnowledge(ctx, WatchKnowledgeInput{
-			Action:          "create",
-			Domains:         in.Domains,
-			Query:           in.Query,
-			OntologyID:      in.OntologyID,
-			MaxSats:         in.MaxSats,
-			MaxTotalSats:    in.MaxTotalSats,
-			MinSettledDeals: in.MinSettledDeals,
-			TargetShard:     in.Memory,
-		})
-	case "ordersteer":
-		return tb.ExecWatchKnowledge(ctx, WatchKnowledgeInput{
-			Action:  "steer",
-			OrderID: in.OrderID,
-			MaxSats: in.MaxSats,
-			Paused:  in.Paused,
-		})
-	case "ordercancel":
-		return tb.ExecWatchKnowledge(ctx, WatchKnowledgeInput{
-			Action:  "cancel",
-			OrderID: in.OrderID,
 		})
 	case "deals":
 		return tb.ExecDeals(ctx), nil
-	case "ticker", "subscriptions", "revokesubscription":
+	case "subscriptions", "revokesubscription":
 		return tb.ExecMarketContract(ctx, MarketContractInput{
-			Action:     in.Action,
-			OntologyID: in.OntologyID,
-			Shard:      in.Memory,
-			SubID:      in.OrderID,
+			Action: in.Action,
+			Shard:  in.Memory,
+			SubID:  in.OrderID,
 		})
 	default:
 		return nil, fmt.Errorf("market: unknown action %q", in.Action)
 	}
-}
-
-func (tb *Toolbox) ExecBoxMECE(ctx context.Context, in MCPBoxInput) (any, error) {
-	action := strings.ToLower(strings.TrimSpace(in.Action))
-	switch action {
-	case "", "list":
-		return tb.ExecListSkills(ctx, ListSkillsInput{Memory: in.Memory})
-	case "publish":
-		var inSchema, outSchema json.RawMessage
-		if s := strings.TrimSpace(in.InputSchema); s != "" {
-			inSchema = json.RawMessage(s)
-		}
-		if s := strings.TrimSpace(in.OutputSchema); s != "" {
-			outSchema = json.RawMessage(s)
-		}
-		return tb.ExecPublishSkill(ctx, PublishSkillToolInput{
-			Memory:        in.Memory,
-			Name:          in.Box,
-			WasmPath:      in.WasmPath,
-			WasmBase64:    in.WasmBase64,
-			Demo:          in.Demo,
-			PriceSats:     in.PriceSats,
-			ExecutionMode: in.ExecutionMode,
-			InputSchema:   inSchema,
-			OutputSchema:  outSchema,
-			Domains:       in.Domains,
-		})
-	case "pipeline":
-		return tb.ExecRunPipeline(ctx, RunPipelineToolInput{
-			Query:   in.Query,
-			Memory:  in.Memory,
-			Box:     in.Box,
-			Seller:  in.SellerURL,
-			MaxSats: in.MaxSats,
-		})
-	case "call":
-		return tb.execBoxCallAuto(ctx, in)
-	default:
-		return nil, fmt.Errorf("box: unknown action %q (want list|call|publish|pipeline)", in.Action)
-	}
-}
-
-func (tb *Toolbox) execBoxCallAuto(ctx context.Context, in MCPBoxInput) (any, error) {
-	if strings.TrimSpace(in.SellerURL) == "" && strings.TrimSpace(in.Box) != "" && tb.mem != nil {
-		if skills, err := tb.mem.ListSkills(ctx, strings.TrimSpace(in.Memory)); err == nil {
-			for _, sk := range skills {
-				if strings.EqualFold(sk.Name, strings.TrimSpace(in.Box)) {
-					return tb.ExecRunSkill(ctx, RunSkillToolInput{
-						Memory: in.Memory,
-						Box:    in.Box,
-						Input:  string(in.Input),
-					})
-				}
-			}
-		}
-	}
-	return tb.ExecCallSkill(ctx, CallSkillToolInput{
-		SellerURL: in.SellerURL,
-		Box:       in.Box,
-		Input:     in.Input,
-		MaxSats:   in.MaxSats,
-		Domains:   in.Domains,
-	})
 }
 
 func (tb *Toolbox) ExecNetworkMECE(ctx context.Context, in MCPNetworkInput) (any, error) {

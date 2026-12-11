@@ -18,18 +18,17 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nli"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
-// ToolSpec describes one unified tool exposed across MCP, POST /v1/tools/{name}, GET /v1/tools, and A2A.
+// ToolSpec describes one unified tool exposed across MCP, POST /v1/tools/{name}, and GET /v1/tools.
 type ToolSpec struct {
 	Name        string `json:"name"`
 	Profile     string `json:"profile"` // memory | agent | operator
 	Description string `json:"description"`
 }
 
-// Toolbox is the single source of truth backing MCP stdio/HTTP, REST /v1/tools/{name}, and A2A.
+// Toolbox is the single source of truth backing MCP stdio/HTTP and REST /v1/tools/{name}.
 type Toolbox struct {
 	mem             *memory.Service
 	mkt             *market.Engine
@@ -40,10 +39,9 @@ type Toolbox struct {
 	backupMgr       *backup.Manager
 	xray            *XRayTracker
 	activity        *dockActivityTracker
-	profile         string // "memory" (5 core tools default) | "agent" (10 MECE tools) | "operator" (all 11/12 MECE tools)
+	profile         string // "memory" (5 core tools default) | "agent" (8 tools with --enable-market) | "operator" (9 tools)
 	httpClient      *http.Client
 	dataDir         string
-	nliMgr          *nli.Manager
 	sessionAudit    *bstack.SessionAuditWriter
 	workflowMu      sync.RWMutex
 	workflowAliveFn func() bool
@@ -70,7 +68,7 @@ func (tb *Toolbox) CloseMDWatchers() {
 
 func NewToolbox(mem *memory.Service, mkt *market.Engine, broker *market.Broker, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
 	if profile == "" {
-		profile = "operator"
+		profile = "memory"
 	}
 	if disc == nil && broker != nil {
 		disc = broker.Discovery()
@@ -99,40 +97,6 @@ func (tb *Toolbox) SetDataDir(dir string) {
 	tb.workflowMu.Lock()
 	tb.dataDir = dir
 	tb.workflowMu.Unlock()
-}
-
-// SetNLIManager attaches the optional Tier 2 neural NLI entailment verifier.
-func (tb *Toolbox) SetNLIManager(mgr *nli.Manager) {
-	tb.workflowMu.Lock()
-	tb.nliMgr = mgr
-	tb.workflowMu.Unlock()
-	if tb != nil && tb.mem != nil {
-		if mgr == nil {
-			tb.mem.SetCascadeNLIVerifier(nil)
-		} else {
-			tb.mem.SetCascadeNLIVerifier(func(ctx context.Context, premise, hypothesis string) (bool, bool, error) {
-				if !mgr.Ready() {
-					return true, false, nil
-				}
-				v, err := mgr.VerifyEntailment(ctx, premise, hypothesis)
-				if err != nil {
-					return false, false, err
-				}
-				return v.Contradiction <= nli.DefaultMaxContradiction, v.Contradiction > nli.DefaultMaxContradiction, nil
-			})
-		}
-	}
-}
-
-// NLIManager returns the attached Tier 2 NLI verifier manager (or nil).
-func (tb *Toolbox) NLIManager() *nli.Manager {
-	if tb == nil {
-		return nil
-	}
-	tb.workflowMu.RLock()
-	mgr := tb.nliMgr
-	tb.workflowMu.RUnlock()
-	return mgr
 }
 
 // SetAccessAuditHook registers an App-level access audit sink for MCP/REST recall and grounding reads.
@@ -246,23 +210,21 @@ func (tb *Toolbox) isWorkflowAlive() bool {
 }
 
 // ListTools returns the canonical MECE catalog visible to the active MCP tool profile
-// (`memory` = 5 provable-memory tools; `agent` = 10 tools; `operator` = 11/12 tools).
+// (`memory` = 5 provable-memory tools default; `agent` = 8 tools with --enable-market; `operator` = 9 tools).
 func (tb *Toolbox) ListTools() []ToolSpec {
 	all := []ToolSpec{
-		// Core 5-tool Provable Memory profile:
-		{Name: "recall", Profile: "memory", Description: "Search Memories using 3-way hybrid recall (BM25 + HNSW + graph), time-travel, or Knowledge DAG lineage."},
+		// Core 5-tool Provable Memory profile (default):
+		{Name: "recall", Profile: "memory", Description: "Search Memories using hybrid recall (BM25 + HNSW + graph), time-travel, or Knowledge DAG lineage."},
 		{Name: "remember", Profile: "memory", Description: "Save, update, supersede, or contradict a single provenance-signed fact or file in a Memory."},
 		{Name: "groundedAnswer", Profile: "memory", Description: "Verify claims against recalled fragments (quote + Google Mangle Datalog), strip hallucinations, and emit a nektarr1.* receipt."},
-		{Name: "verify", Profile: "memory", Description: "Verify any Memory Receipt (nektarr1.*) or Box Receipt (nektarx1.*), or generate SPV / MMR / selective-disclosure / ZK proofs."},
-		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned Memories, bulk ingest, workspace watching, anchoring, shredding, and .nkt Capsule export/import."},
-		// Market / Box / Network / Node tools (included in default 10-tool "agent" profile):
-		{Name: "ontology", Profile: "agent", Description: "Manage domain TBox ontologies (ont-*), Bridge Shards, JevGraph extraction, edge review, and axioms."},
-		{Name: "market", Profile: "agent", Description: "Search Hubs, buy/sell scrubbed Capsules, manage Standing Orders, inspect deals, and read the NMU-1 ticker."},
-		{Name: "box", Profile: "agent", Description: "List, call (auto local/remote), publish, or pipeline deterministic WASM Boxes returning signed nektarx1.* Box Receipts."},
+		{Name: "verify", Profile: "memory", Description: "Verify any Memory Receipt (nektarr1.*) or generate standalone .receipt.json / SPV / MMR / selective-disclosure proofs."},
+		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned Memories, local ingest, Markdown sync, anchoring, shredding, and .nkt Capsule export/import."},
+		// Opt-in Market / Network / Node tools (enabled when --enable-market / profile=agent):
+		{Name: "market", Profile: "agent", Description: "Search Hubs, manually buy/sell scrubbed Capsules, inspect deals, and manage shard subscriptions."},
 		{Name: "network", Profile: "agent", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
 		{Name: "node", Profile: "agent", Description: "Inspect active network profile, wallet balance, SpendGuard limits, funding/faucet, approvals, or run node health diagnostics."},
-		// 1 MECE operator-only tool:
-		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and Cedar policy authorization."},
+		// Operator-only tool:
+		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and policy authorization."},
 	}
 	switch tb.profile {
 	case "memory":
@@ -274,7 +236,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 		}
 		return out
 	case "agent":
-		out := make([]ToolSpec, 0, 10)
+		out := make([]ToolSpec, 0, 8)
 		for _, t := range all {
 			if t.Profile == "memory" || t.Profile == "agent" {
 				out = append(out, t)
@@ -286,7 +248,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 	}
 }
 
-// legacyRestToolProfile maps backward-compatible REST /v1/tools/{name} shims (used by OpenClaw, A2A, and CLI)
+// legacyRestToolProfile maps backward-compatible REST /v1/tools/{name} shims
 // to their minimum required profile ("memory" | "agent" | "operator") without inflating MCP tools/list.
 var legacyRestToolProfile = map[string]string{
 	// Memory-core shims (allowed under "memory", "agent", and "operator"):
@@ -300,21 +262,15 @@ var legacyRestToolProfile = map[string]string{
 	"lineage":        "memory",
 	"catchUp":        "memory",
 	"watchWorkspace": "memory",
-	// Market / Box / Network / ZK shims (blocked under "memory" profile; allowed under "agent" and "operator"):
-	"runPipeline":    "agent",
-	"proveZK":        "agent",
-	"searchMarket":   "agent",
-	"buyCapsule":     "agent",
-	"sellCapsule":    "agent",
-	"want":           "agent",
-	"watchKnowledge": "agent",
-	"sell":           "agent",
-	"deals":          "agent",
-	"peers":          "agent",
-	"handle":         "agent",
-	"listBoxes":      "agent",
-	"publishBox":     "agent",
-	"callBox":        "agent",
+	// Opt-in Market / Network shims (blocked under "memory" profile; allowed under "agent" and "operator"):
+	"searchMarket": "agent",
+	"buyCapsule":   "agent",
+	"sellCapsule":  "agent",
+	"want":         "agent",
+	"sell":         "agent",
+	"deals":        "agent",
+	"peers":        "agent",
+	"handle":       "agent",
 	// Operator-only shims:
 	"anchor":             "operator",
 	"prove":              "operator",
@@ -327,8 +283,7 @@ var legacyRestToolProfile = map[string]string{
 }
 
 // IsAllowedTool reports whether tool name is permitted on REST /v1/tools/{name} under the active tool profile.
-// Enforces strict profile isolation: under "memory" (--enable-market=false), market/box/ontology/network/ZK
-// tools and shims are blocked (only memory-core tools + local "node" diagnostics remain callable).
+// Enforces strict profile isolation: under "memory" (default), market/network tools and shims are blocked.
 func (tb *Toolbox) IsAllowedTool(name string) bool {
 	if strings.HasPrefix(name, "_app_") {
 		return true
@@ -364,31 +319,26 @@ func callTypedTool[In any, Out any](ctx context.Context, rawArgs json.RawMessage
 
 func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessage) (any, error) {
 	return map[string]func(context.Context, json.RawMessage) (any, error){
-		// Canonical 12 MECE tools:
+		// Canonical MECE tools (5 memory + 3 opt-in agent + 1 operator):
 		"recall":         tb.callRecallTool,
 		"remember":       tb.callRememberTool,
 		"groundedAnswer": tb.callGroundedAnswerTool,
 		"verify":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyMECE) },
 		"memory":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRepo) },
-		"ontology":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecOntology) },
 		"market":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecMarketMECE) },
-		"box":            func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBoxMECE) },
 		"network":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNetworkMECE) },
 		"node":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNodeMECE) },
 		"security":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSecurityMECE) },
-		// Backward-compatible REST /v1/tools/* & A2A shims (not exposed on MCP tools/list):
+		// Backward-compatible REST /v1/tools/* shims (not exposed on MCP tools/list):
 		"repo":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRepo) },
 		"forget":         tb.callForgetTool,
-		"runPipeline":    func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRunPipeline) },
 		"verifyReceipt":  tb.callVerifyReceiptTool,
-		"proveZK":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecProveZK) },
 		"searchMarket":   func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSearchMarket) },
 		"buyCapsule":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBuyCapsule) },
 		"sellCapsule":    func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSellCapsule) },
 		"importCapsule":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecImportCapsule) },
 		"ingest":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecIngest) },
 		"want":           tb.callWantTool,
-		"watchKnowledge": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecWatchKnowledge) },
 		"sell":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSell) },
 		"deals":          func(ctx context.Context, _ json.RawMessage) (any, error) { return tb.ExecDeals(ctx), nil },
 		"fund":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecFund) },
@@ -398,9 +348,6 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		"lineage":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecLineage) },
 		"catchUp":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCatchUp) },
 		"watchWorkspace": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecWatchWorkspace) },
-		"listBoxes":      func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecListSkills) },
-		"publishBox":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecPublishSkill) },
-		"callBox":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCallSkill) },
 		"anchor":         tb.callAnchorTool,
 		"prove":          tb.callProveTool,
 		"borgGroup":      func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBorgGroupCtx) },
@@ -428,7 +375,7 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 	}
 }
 
-// Call executes any tool by name from raw JSON args (used identically by HTTP /v1/tools/{name}, A2A, and CLI).
+// Call executes any tool by name from raw JSON args (used identically by HTTP /v1/tools/{name} and CLI).
 func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessage) (any, error) {
 	cc := CallerContextFor(ctx, policy.Principal{})
 	if !tb.IsAllowedTool(name) && !cc.IsOperator {
@@ -444,13 +391,6 @@ func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	out, err := fn(ctx, rawArgs)
 	if err == nil && tb.mem != nil {
 		switch name {
-		case "box", "callBox", "runBox", "runPipeline":
-			if _, dErr := tb.mem.RecordDecision(ctx, memory.DecisionInput{
-				Action:     "box:" + name,
-				InputBytes: rawArgs,
-			}); dErr != nil {
-				log.Printf("nektar: warn: record decision box:%s: %v", name, dErr)
-			}
 		case "market", "buyCapsule", "sellCapsule", "want", "sell":
 			if _, dErr := tb.mem.RecordDecision(ctx, memory.DecisionInput{
 				Action:     "market:" + name,

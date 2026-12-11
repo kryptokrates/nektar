@@ -82,7 +82,6 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 	polSec := a.buildDashboardPolicies(policies)
 	netSec := a.buildDashboardMarketAndNet(ctx, listings)
 	autoSec := a.buildDashboardAutomation(ctx, deals, listings, pendingApprs)
-	econSec := a.buildDashboardAutonomous(ctx, cutoff24h)
 	treasury, bal := a.buildDashboardTreasury(ctx, rcpSec, polSec)
 
 	repos, _ := a.mem.ListRepos(ctx)
@@ -106,9 +105,9 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 		"network":       a.mem.Chain().Network(),
 		"marketEnabled": a.MarketEnabled(),
 		"model":         "nektar/v0.1-go",
-		"pub":       shortStr(a.mem.Chain().IdentityPubHex(), 20),
-		"uptimeSec": int64(time.Since(a.startedAt).Seconds()),
-		"hub":       a.buildDashboardHubState(cutoff24h), //nolint:contextcheck // hub.Store has no context parameter
+		"pub":           shortStr(a.mem.Chain().IdentityPubHex(), 20),
+		"uptimeSec":     int64(time.Since(a.startedAt).Seconds()),
+		"hub":           a.buildDashboardHubState(cutoff24h), //nolint:contextcheck // hub.Store has no context parameter
 		"loop": buildDashboardLoop(dashboardLoopInput{
 			marketEnabled:   a.MarketEnabled(),
 			totalRecs:       totalRecs,
@@ -118,7 +117,7 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 			hasActivePolicy: polSec.hasActivePolicy,
 			activeHostCount: len(netSec.activeHostURLs),
 		}),
-		"treasury":  treasury,
+		"treasury": treasury,
 		"receipts": map[string]any{
 			"count":     len(rcps),
 			"earned":    rcpSec.earned,
@@ -133,20 +132,14 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 			"anchored": anchoredRecs,
 			"unproven": draftRecs,
 			"coverage": coverage,
-			"prover":   "SPV + Rúnar + Mangle + gnark BN254",
+			"prover":   "SPV + Rúnar + Mangle",
 		},
-		"zk":          a.buildDashboardZKReadiness(),
 		"repos":        repos,
 		"feed":         a.buildDashboardFeedForCaller(ctx, isOp, repos),
 		"cascadeInbox": a.buildDashboardCascadeInbox(ctx, isOp),
-		"ai":           a.buildDashboardAIStatus(),
-		"economics":  econSec.economics,
-		"reputation": econSec.reputation,
-		"distill":    econSec.distill,
-		"autonomy":   a.buildDashboardAutonomy(),
-		"market":     netSec.marketRows,
-		"ticker":     a.BuildCommodityTicker(ctx, TickerFilter{}),
-		"marketTape": autoSec.marketTape,
+		"autonomy":     a.buildDashboardAutonomy(),
+		"market":       netSec.marketRows,
+		"marketTape":   autoSec.marketTape,
 		"net": map[string]any{
 			"hosts": netSec.hostRows, "seeds": discovery.DefaultSeedHosts(a.mem.Chain().Network()),
 			"slots": map[string]int{"peers": len(netSec.peers), "bounties": len(netSec.unmatchedWants), "listings": len(listings)},
@@ -199,15 +192,6 @@ func (a *App) buildDashboardTreasury(ctx context.Context, rcpSec dashboardReceip
 	dailySpent, _ := a.mem.DB().DailySpend("market_daily_spend") //nolint:contextcheck // store.DB.DailySpend has no context parameter
 	spent := max(rcpSec.spent, dailySpent)
 
-	var activeVault map[string]any
-	if vRec, _, vErr := market.LoadActiveVault(a.mem.DB()); vErr == nil && vRec != nil && vRec.Satoshis > 0 { //nolint:contextcheck // market.LoadActiveVault has no context parameter
-		activeVault = map[string]any{
-			"txid":            vRec.TxID,
-			"sats":            vRec.Satoshis,
-			"maxPerSpendSats": vRec.State.PerTxCap,
-			"paused":          vRec.State.Paused,
-		}
-	}
 	custody := "embedded"
 	if a.mem.Chain().WalletMode() == "client" {
 		custody = "bsv-desktop"
@@ -248,7 +232,6 @@ func (a *App) buildDashboardTreasury(ctx context.Context, rcpSec dashboardReceip
 			"maxPerDeal": polSec.perDealCapSats,
 		},
 		"spendGuard":       spendGuard,
-		"vault":            activeVault,
 		"utxos":            balBreakdown.SpendableCount,
 		"fuelUtxos":        balBreakdown.FuelCount,
 		"reserveUtxos":     balBreakdown.ReserveCount,
@@ -309,29 +292,6 @@ func buildDashboardLoop(in dashboardLoopInput) map[string]any {
 		"frontier": fmt.Sprintf("%d/%d", doneCount, len(steps)),
 		"next":     nextStep,
 	}
-}
-
-func (a *App) buildDashboardAIStatus() map[string]any {
-	if a.broker == nil {
-		return nil
-	}
-	mm := a.broker.MatcherMetrics()
-	aiStatus := map[string]any{
-		"enabled":      mm.Enabled,
-		"mode":         mm.DefaultMode,
-		"requests":     mm.Requests,
-		"rejections":   mm.Rejections,
-		"escalations":  mm.Escalations,
-		"fallbacks":    mm.Fallbacks,
-		"errors":       mm.Errors,
-		"avgLatencyMs": mm.AvgLatencyMs,
-	}
-	if mm.ClientHealth != nil {
-		aiStatus["endpoint"] = mm.ClientHealth.Endpoint
-		aiStatus["model"] = mm.ClientHealth.Model
-		aiStatus["circuitOpen"] = mm.ClientHealth.CircuitOpen
-	}
-	return aiStatus
 }
 
 func (a *App) buildDashboardHubState(_ int64) map[string]any {

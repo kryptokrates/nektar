@@ -20,7 +20,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 )
 
 func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
@@ -382,56 +381,6 @@ func (a *App) handleLineage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (a *App) writeBoxReceiptVerification(w http.ResponseWriter, r *http.Request, tok string) {
-	wantsHTML := strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json")
-	rcp, err := sandbox.VerifyExecutionReceipt(tok)
-	if err != nil {
-		if wantsHTML {
-			a.renderBoxReceiptHTML(w, tok, false, err.Error(), "", "", "", "", "", "", "", "", 0)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":           false,
-			"verdict":      "red",
-			"kind":         "box",
-			"reason":       err.Error(),
-			"receiptToken": tok,
-		})
-		return
-	}
-	if a.denyList != nil {
-		for _, pair := range [][2]string{
-			{policy.DenyKindSHA256, rcp.WasmSHA256},
-			{policy.DenyKindSHA256, rcp.InputSHA256},
-			{policy.DenyKindSHA256, rcp.OutputSHA256},
-			{policy.DenyKindTxID, rcp.PaymentTxID},
-		} {
-			if pair[1] != "" {
-				if reason, blocked := a.denyList.Check(pair[0], pair[1]); blocked {
-					a.denyList.WriteHTTP451(w, reason)
-					return
-				}
-			}
-		}
-	}
-	if wantsHTML {
-		mode := rcp.TEEScheme
-		if mode == "" {
-			mode = "hosted"
-		}
-		summary := fmt.Sprintf("WASM SHA-256: %s\nInput SHA-256: %s\nOutput SHA-256: %s\nElapsed: %d ms", rcp.WasmSHA256, rcp.InputSHA256, rcp.OutputSHA256, rcp.ElapsedMs)
-		a.renderBoxReceiptHTML(w, tok, true, "", rcp.SkillName, rcp.SkillVersion, mode, rcp.CommitHash, rcp.InputSHA256, rcp.OutputSHA256, summary, rcp.PaymentTxID, rcp.PaidSats)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"verdict":      "green",
-		"kind":         "box",
-		"receipt":      rcp,
-		"receiptToken": tok,
-	})
-}
-
 func (a *App) allowVerifyIP(r *http.Request) bool {
 	return allowRateLimitedIP(&a.verifyRateMu, a.verifyRateIPs, &a.verifyRateLastPrune, extractClientIP(r), ipRateLimit{
 		limit:     60,
@@ -510,10 +459,6 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost {
 		parseVerifyPostBody(r, &tok, &asOfBlock)
-	}
-	if strings.HasPrefix(tok, sandbox.ExecutionReceiptPrefix) {
-		a.writeBoxReceiptVerification(w, r, tok)
-		return
 	}
 	authRequired := a.authConfigured()
 	brcAuth, brcOK := a.brc104CallerAuth(r.Context())

@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/distill"
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -212,15 +211,7 @@ type scrubPreviewResult struct {
 }
 
 func previewScrubText(txt string) scrubPreviewResult {
-	sr := distill.Scrub(txt)
-	if sr.Verdict == distill.ScrubBlocked {
-		rule := "secret-detected"
-		if len(sr.BlockedRules) > 0 {
-			rule = sr.BlockedRules[0]
-		}
-		return scrubPreviewResult{Verdict: "blocked", BlockedRule: rule}
-	}
-	psr := policy.Scrub(sr.SanitizedText)
+	psr := policy.Scrub(txt)
 	if psr.Verdict == policy.ScrubBlocked {
 		rule := "secret-detected"
 		if len(psr.BlockedRules) > 0 {
@@ -230,9 +221,9 @@ func previewScrubText(txt string) scrubPreviewResult {
 	}
 	clean := psr.SanitizedText
 	if clean == "" {
-		clean = sr.SanitizedText
+		clean = txt
 	}
-	reds := len(sr.Redactions) + len(psr.Redactions)
+	reds := len(psr.Redactions)
 	verdict := "clean"
 	if reds > 0 {
 		verdict = "redacted"

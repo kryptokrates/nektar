@@ -27,7 +27,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nli"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/telemetry"
@@ -56,15 +55,13 @@ type Config struct {
 	Broker            *market.Broker
 	Watchdog          *autonomy.Watchdog     // optional SNTP clock-skew & spend anomaly safety watchdog
 	Backup            *backup.Manager        // optional scheduled encrypted state backup manager
-	NLIManager        *nli.Manager           // optional pure-Go/Ollama Tier 2 neural NLI entailment verifier
 	WorkflowClient    *market.WorkflowClient // active embedded go-workflows durable execution client
 	WorkflowAdminURL  string
 	ExposeWalletWire   bool // opt-in loopback-only BRC-100 wire at /v1/wallet/wire/
 	LoopbackBRC100Auth bool // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
-	MarketDisabled     bool // opt-out flag to disable market/hub/box features (enabled by default)
-	EnableZK           bool // opt-in flag to enable experimental Gear 1 (PLONK) & Gear 2 (Groth16) ZK proving (disabled by default)
-	DenyList          *policy.DenyList
-	HTTPClient        *http.Client
+	EnableMarket       bool // opt-in flag to enable manual Capsule market/hub tools (disabled by default)
+	DenyList           *policy.DenyList
+	HTTPClient         *http.Client
 }
 
 type pairTicket struct {
@@ -119,21 +116,14 @@ type App struct {
 	feedTicketMu sync.Mutex
 	feedTickets  map[string]feedStreamTicket
 
-	rcpVerdictCache   *ttlCache[string, cachedReceiptVerdict]
-	skillExecMemCache *ttlCache[string, cachedSkillExecEntry]
-	skillExecInserts  atomic.Uint64
-	skillExecPruning  atomic.Bool
-	skillExecPruneAt  atomic.Int64
-	stateSF           singleflight.Group
-	stateCache        *ttlCache[stateCacheKey, map[string]any]
-	claimableCache    *ttlCache[string, []ClaimableMatch]
+	rcpVerdictCache *ttlCache[string, cachedReceiptVerdict]
+	stateSF         singleflight.Group
+	stateCache      *ttlCache[stateCacheKey, map[string]any]
+	claimableCache  *ttlCache[string, []ClaimableMatch]
 
 	metricsSF    singleflight.Group
 	metricsCache *ttlCache[string, []byte]
 	tel          *telemetry.Collector
-
-	tickerSF    singleflight.Group
-	tickerCache *ttlCache[string, CommodityTickerResponse]
 
 	pairMu    sync.Mutex
 	pairCodes map[string]pairTicket
@@ -158,10 +148,6 @@ type App struct {
 	oauthRegMu        sync.Mutex
 	oauthRegIPs       map[string][]int64
 	oauthRegLastPrune int64
-
-	freeBoxMu        sync.Mutex
-	freeBoxIPs       map[string][]int64
-	freeBoxLastPrune int64
 
 	oauthMu      sync.Mutex
 	oauthClients map[string]oauthClient
@@ -274,7 +260,15 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	sessionAudit := bstack.NewSessionAuditWriter("session")
-	tb := NewToolbox(mem, mkt, cfg.Broker, disc, cfg.Hub, cfg.ToolProfile)
+	toolProfile := strings.TrimSpace(cfg.ToolProfile)
+	if toolProfile == "" {
+		if cfg.EnableMarket {
+			toolProfile = "agent"
+		} else {
+			toolProfile = "memory"
+		}
+	}
+	tb := NewToolbox(mem, mkt, cfg.Broker, disc, cfg.Hub, toolProfile)
 	tb.SetDataDir(cfg.DataDir)
 	HardenDataDirSecretACLs(cfg.DataDir)
 	tb.SetSessionAudit(sessionAudit)
@@ -301,9 +295,6 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	}
 	if cfg.Backup != nil {
 		tb.SetBackup(cfg.Backup)
-	}
-	if cfg.NLIManager != nil {
-		tb.SetNLIManager(cfg.NLIManager)
 	}
 	dl := cfg.DenyList
 	if dl == nil && cfg.Hub != nil {
@@ -348,19 +339,16 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 		evSubs:          make(map[chan []byte]struct{}),
 		feedSubs:        make(map[string]map[chan shardFeedFrame]struct{}),
 		feedTickets:     make(map[string]feedStreamTicket),
-		rcpVerdictCache:   newTTLCache[string, cachedReceiptVerdict](512),
-		skillExecMemCache: newTTLCache[string, cachedSkillExecEntry](4096),
-		stateCache:        newTTLCache[stateCacheKey, map[string]any](8),
-		claimableCache:    newTTLCache[string, []ClaimableMatch](16),
+		rcpVerdictCache: newTTLCache[string, cachedReceiptVerdict](512),
+		stateCache:      newTTLCache[stateCacheKey, map[string]any](8),
+		claimableCache:  newTTLCache[string, []ClaimableMatch](16),
 		metricsCache:    newTTLCache[string, []byte](4),
-		tickerCache:     newTTLCache[string, CommodityTickerResponse](256),
 		pairCodes:       make(map[string]pairTicket),
 		sessions:        make(map[string]browserSession),
 		verifyRateIPs:   make(map[string][]int64),
 		verifySem:       make(chan struct{}, max(runtime.GOMAXPROCS(0), 4)),
 		faucetIPs:       make(map[string][]int64),
 		oauthRegIPs:     make(map[string][]int64),
-		freeBoxIPs:      make(map[string][]int64),
 		oauthClients:    make(map[string]oauthClient),
 		oauthCodes:      make(map[string]oauthCode),
 		oauthTokens:     make(map[string]oauthAccessToken),
@@ -396,7 +384,6 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 		})
 	}
 	app.loadOAuthState()
-	app.syncInitialZKEnabled()
 	app.attachMemoryEventBridge(mem)
 	app.handler = app.buildMux()
 	return app, nil

@@ -85,13 +85,13 @@ func PolicyProfileDefaults(tier string) (PolicyProfile, bool) {
 	switch strings.ToLower(strings.TrimSpace(tier)) {
 	case "read-only", "readonly", "observer":
 		return PolicyProfile{Name: "read-only", Roles: nil, MaxPerDeal: 0, MaxPerDay: 0, ZeroConfMax: 0}, true
-	case "low", "cautious":
+	case "low", "cautious", "secure":
 		return PolicyProfile{Name: "low", Roles: []string{"buyer", "seller"}, MaxPerDeal: 250, MaxPerDay: 2_500, ZeroConfMax: 250}, true
 	case "standard", "default", "balanced", "both":
 		return PolicyProfile{Name: "standard", Roles: []string{"buyer", "seller"}, MaxPerDeal: 1_000, MaxPerDay: 10_000, ZeroConfMax: 1_000}, true
 	case "buyer":
 		return PolicyProfile{Name: "buyer", Roles: []string{"buyer"}, MaxPerDeal: 1_000, MaxPerDay: 10_000, ZeroConfMax: 1_000}, true
-	case "high", "pro":
+	case "high", "pro", "easy":
 		return PolicyProfile{Name: "high", Roles: []string{"buyer", "seller"}, MaxPerDeal: 10_000, MaxPerDay: 100_000, ZeroConfMax: 2_500}, true
 	case "seller-only", "seller":
 		return PolicyProfile{Name: "seller-only", Roles: []string{"seller"}, MaxPerDeal: 0, MaxPerDay: 0, ZeroConfMax: 1_000}, true

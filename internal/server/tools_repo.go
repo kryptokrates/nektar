@@ -254,13 +254,11 @@ func (tb *Toolbox) execRepoCommit(ctx context.Context, repo string, in RepoToolI
 		Blob:           blob,
 		ChirpURL:       in.ChirpURL,
 		CommitMessage:  in.Message,
-		BorgGroup:      in.BorgGroup,
-		Public:         in.Public,
-		Ontology:       in.Ontology,
-		OntologyStrict: in.OntologyStrict,
-		Level:          in.Level,
-		Principal:      principalPtr,
-		AutoAnchor:     in.AutoAnchor,
+		BorgGroup:     in.BorgGroup,
+		Public:        in.Public,
+		Level:         in.Level,
+		Principal:     principalPtr,
+		AutoAnchor:    in.AutoAnchor,
 	})
 }
 

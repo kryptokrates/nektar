@@ -12,26 +12,10 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/market"
-	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-// RunPipelineToolInput executes a composable Memory -> WASM Box -> GroundedAnswer pipeline.
-type RunPipelineToolInput struct {
-	Query                string         `json:"query"`
-	Memory               string         `json:"memory,omitempty"`
-	Shard                string         `json:"shard,omitempty"`
-	RecallLimit          int            `json:"recallLimit,omitempty"`
-	Box                  string         `json:"box"`
-	Seller               string         `json:"seller,omitempty"` // optional handle@domain or URL for remote pay-per-call Box
-	MaxSats              uint64         `json:"maxSats,omitempty"`
-	BoxInputExtra        map[string]any `json:"boxInputExtra,omitempty"`
-	AllowUnanchoredDraft bool           `json:"allowUnanchoredDraft,omitempty"`
-	AutoAnchor           bool           `json:"autoAnchor,omitempty"`
-}
-
-// DecideApprovalInput resolves a pending SpendPolicy approval or toggles the SpendPolicy KILL switch.
+// DecideApprovalInput resolves a pending market policy approval or toggles the SpendGuard KILL switch.
 type DecideApprovalInput struct {
 	ApprovalID    string `json:"approvalId,omitempty"`
 	Approve       bool   `json:"approve"`
@@ -41,7 +25,7 @@ type DecideApprovalInput struct {
 
 // MintUIApprovalCapabilityToken derives a per-process HMAC capability token embedded exclusively
 // into the `ui://nektar/wallet-switchboard` SEP-1865 resource (never returned in LLM tool JSON)
-// so prompt-injected models cannot self-approve their own blocked out-of-policy SpendPolicy deals.
+// so prompt-injected models cannot self-approve their own blocked out-of-policy deals.
 func (tb *Toolbox) MintUIApprovalCapabilityToken() string {
 	salt := core.ProcessHMACSalt()
 	mac := hmac.New(sha256.New, salt[:])
@@ -73,114 +57,15 @@ func (tb *Toolbox) verifyUIOrOperatorAuth(ctx context.Context, uiCapToken string
 	return tb.verifyUIApprovalAuth(ctx, uiCapToken)
 }
 
-// ExecSearchMarket performs a zero-spend read-only ranked search across active Hubs for Capsules,
-// local & remote WASM Boxes, and active Standing Orders.
+// ExecSearchMarket performs a zero-spend read-only ranked search across active Hubs for Capsules.
 func (tb *Toolbox) ExecSearchMarket(ctx context.Context, in market.SearchMarketInput) (*market.SearchMarketResult, error) {
 	if tb.broker != nil {
 		return tb.broker.SearchAndRankMarket(ctx, in)
 	}
-	res := &market.SearchMarketResult{
+	return &market.SearchMarketResult{
 		Query:                   in.Query,
 		UntrustedMetadataNotice: market.UntrustedMarketMetadataNotice,
-	}
-	if tb.mem != nil {
-		if skills, err := tb.mem.ListPublishedTEESkills(); err == nil {
-			for _, sk := range skills {
-				mode := sk.Manifest.ExecutionMode
-				if mode == "" {
-					mode = "hosted"
-				}
-				res.Boxes = append(res.Boxes, market.MarketBoxListing{
-					Name:          sk.Manifest.Name,
-					Version:       sk.Manifest.Version,
-					Description:   sk.Manifest.Description,
-					PriceSats:     sk.Manifest.CallPriceSats,
-					ExecutionMode: mode,
-					WasmSHA256:    sk.Manifest.WasmSHA256,
-				})
-			}
-		}
-		if tb.mem.DB() != nil {
-			res.StandingOrders = market.LoadStandingOrderIndex(tb.mem.DB())
-		}
-	}
-	return res, nil
-}
-
-// ExecRunPipeline chains Recall -> WASM Box (local runBox or remote pay-per-call callBox) -> GroundedAnswer,
-// returning a single composite `nektarr1.*` receipt binding both recalled facts and the signed `nektarx1.*` execution.
-func (tb *Toolbox) ExecRunPipeline(ctx context.Context, in RunPipelineToolInput) (*memory.PipelineResult, error) {
-	if tb.mem == nil {
-		return nil, errors.New("memory service unavailable")
-	}
-	shard := strings.TrimSpace(firstNonEmpty(in.Memory, in.Shard))
-	boxName := strings.TrimSpace(in.Box)
-	if boxName == "" {
-		return nil, errors.New("box is required")
-	}
-	cc := CallerContextFor(ctx, policy.Principal{})
-	execFn := func(eCtx context.Context, name string, inputJSON []byte, _ string, _ []string) (*memory.PipelineBoxExecOutput, error) {
-		useRemote := strings.TrimSpace(in.Seller) != "" || strings.Contains(name, "@")
-		if !useRemote {
-			runRes, rErr := tb.mem.RunSkill(eCtx, memory.RunSkillInput{
-				SkillName: name,
-				Input:     inputJSON,
-				Principal: cc.Principal,
-			})
-			if rErr == nil && runRes != nil {
-				return &memory.PipelineBoxExecOutput{
-					SkillName:      name,
-					WasmSHA256:     runRes.Receipt.WasmSHA256,
-					ManifestSHA256: runRes.Receipt.ManifestSHA256,
-					InputJSON:      inputJSON,
-					OutputJSON:     runRes.Output,
-					ReceiptToken:   runRes.ReceiptToken,
-					ExecutorPubHex: runRes.Receipt.ExecutorPubHex,
-				}, nil
-			}
-			useRemote = tb.broker != nil
-		}
-		if useRemote && tb.broker != nil {
-			callRes, cErr := tb.broker.CallTEESkill(eCtx, market.CallTEESkillRequest{
-				Skill:     name,
-				SellerURL: strings.TrimSpace(in.Seller),
-				Input:     inputJSON,
-				MaxSats:   in.MaxSats,
-			})
-			if cErr != nil {
-				return nil, cErr
-			}
-			var wasmSHA, manSHA, execPub, teeMeas string
-			if callRes.Receipt != nil {
-				wasmSHA = callRes.Receipt.WasmSHA256
-				manSHA = callRes.Receipt.ManifestSHA256
-				execPub = callRes.Receipt.ExecutorPubHex
-				teeMeas = callRes.Receipt.TEEMeasurementHex
-			}
-			return &memory.PipelineBoxExecOutput{
-				SkillName:         name,
-				WasmSHA256:        wasmSHA,
-				ManifestSHA256:    manSHA,
-				InputJSON:         inputJSON,
-				OutputJSON:        []byte(callRes.Output),
-				ReceiptToken:      callRes.ReceiptToken,
-				ExecutorPubHex:    execPub,
-				PaymentTxID:       callRes.PaymentTxID,
-				PaidSats:          callRes.PaidSats,
-				TEEMeasurementHex: teeMeas,
-			}, nil
-		}
-		return nil, fmt.Errorf("box %q not found locally and market broker is unavailable", name)
-	}
-	return tb.mem.RunPipeline(ctx, memory.PipelineInput{
-		Query:                in.Query,
-		Shard:                shard,
-		RecallLimit:          in.RecallLimit,
-		BoxName:              boxName,
-		BoxInputExtra:        in.BoxInputExtra,
-		AllowUnanchoredDraft: in.AllowUnanchoredDraft,
-		AutoAnchor:           in.AutoAnchor,
-	}, execFn)
+	}, nil
 }
 
 // ExecWalletStatus returns a read-only agent-profile wallet + fuel pool + SpendPolicy + pending approval count snapshot.

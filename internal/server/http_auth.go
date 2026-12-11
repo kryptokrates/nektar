@@ -43,7 +43,7 @@ func resolvePaywallZeroConfLimits(chainMax, chainAgg uint64, chainAnc int, pol *
 	}
 	zeroConfMax, zeroConfAgg, maxAnc := chainMax, chainAgg, chainAnc
 	pMax, pAgg, pAnc := pol.ZeroConfLimits()
-	if pol.ActivePolicyHash() != "" {
+	if pol.ActivePolicyHash != "" {
 		zeroConfMax = pMax
 		zeroConfAgg = pAgg
 	} else {
@@ -1012,17 +1012,12 @@ func (a *App) verifyBRC29MultiPayeeOutputs(
 	inKeys []string,
 	errMsg string,
 ) {
-	if cached, ok := ctx.Value(preParsedBRC105CtxKey{}).(*preParsedBRC105Beef); ok && cached != nil && cached.tx != nil && bytes.Equal(cached.rawBeef, rawBeef) {
-		tx = cached.tx
-		txid = cached.txid
-	} else {
-		_, parsedTx, txHash, err := guard.ParseBEEF(rawBeef, guard.DefaultBound)
-		if err != nil || parsedTx == nil || txHash == nil {
-			return nil, "", nil, 0, "", 0, false, nil, "unparseable X-BSV-Payment AtomicBEEF"
-		}
-		tx = parsedTx
-		txid = txHash.String()
+	_, parsedTx, txHash, err := guard.ParseBEEF(rawBeef, guard.DefaultBound)
+	if err != nil || parsedTx == nil || txHash == nil {
+		return nil, "", nil, 0, "", 0, false, nil, "unparseable X-BSV-Payment AtomicBEEF"
 	}
+	tx = parsedTx
+	txid = txHash.String()
 	inKeys = make([]string, 0, len(tx.Inputs))
 	for _, in := range tx.Inputs {
 		if in.SourceTXID != nil {

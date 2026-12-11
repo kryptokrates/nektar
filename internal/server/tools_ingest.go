@@ -89,7 +89,6 @@ func (tb *Toolbox) ExecIngest(ctx context.Context, in IngestToolInput) (any, err
 		ScrubPrivate:       in.ScrubPrivate,
 		DryRun:             in.DryRun,
 		AutoAnchor:         autoAnchor,
-		Ontology:           strings.TrimSpace(in.Ontology),
 		BorgGroup:          strings.TrimSpace(in.BorgGroup),
 		TargetWords:        in.TargetWords,
 		MaxFiles:           in.MaxFiles,
@@ -97,7 +96,6 @@ func (tb *Toolbox) ExecIngest(ctx context.Context, in IngestToolInput) (any, err
 		MaxSingleFileBytes: in.MaxSingleFileBytes,
 		ExtractedDocs:      in.ExtractedDocs,
 		Principal:          principalPtr,
-		HTTPClient:         tb.httpClient,
 	})
 	if err != nil {
 		return nil, err

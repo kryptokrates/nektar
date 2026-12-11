@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Brc100WalletState, StageLens, UtilitySheet } from '../lib/types'
   import { fmtSatsLabel } from '../lib/copy'
+  import { formatFiatApprox } from '../lib/friendlyUx'
+  import { fmtSats } from '../lib/format'
   import type { ResolvedTheme } from '../lib/theme'
 
   interface Props {
@@ -9,6 +11,8 @@
     marketEnabled: boolean
     showOfflineBanner?: boolean
     developerMode?: boolean
+    showFiatHints?: boolean
+    balanceBumpSats?: number
     liveAgentCount?: number
     undockedCount: number
     brc100?: Brc100WalletState
@@ -26,6 +30,8 @@
     marketEnabled,
     showOfflineBanner = false,
     developerMode = false,
+    showFiatHints = true,
+    balanceBumpSats = 0,
     liveAgentCount = 0,
     undockedCount,
     brc100,
@@ -40,9 +46,12 @@
   const walletConnected = $derived(Boolean(brc100?.connected))
   const networkMatched = $derived(Boolean(brc100?.connected && brc100?.networkMatched))
   const readOnlySats = $derived(brc100?.readOnlySats ?? 0)
+  const bfingerHandle = $derived(brc100?.bfingerHandle ?? null)
   const brcTitle = $derived.by(() => {
     if (walletConnected && networkMatched) {
-      return `Wallet connected (${fmtSatsLabel(readOnlySats)}) · Open wallet`
+      const idPart = bfingerHandle ? `${bfingerHandle} · ` : ''
+      const fiatPart = showFiatHints ? ` (${formatFiatApprox(readOnlySats)})` : ''
+      return `${idPart}Wallet connected · ${fmtSatsLabel(readOnlySats)}${fiatPart} · Open wallet`
     }
     if (walletConnected) {
       return 'Wallet mode mismatch · Open wallet'
@@ -130,7 +139,14 @@
         data-testid="header-wallet-btn"
       >
         <span class="w-dot" class:ok={walletConnected && networkMatched} class:bad={walletConnected && !networkMatched} aria-hidden="true"></span>
-        <span>Wallet</span>
+        {#if walletConnected && networkMatched}
+          <span class="mono num w-bal" data-testid="header-wallet-balance">{fmtSats(readOnlySats)}s</span>
+          {#if balanceBumpSats > 0}
+            <span class="w-bump mono num" data-testid="header-wallet-bump">+{fmtSats(balanceBumpSats)}</span>
+          {/if}
+        {:else}
+          <span>Wallet</span>
+        {/if}
       </button>
 
       <button
@@ -152,6 +168,37 @@
         <span class="util-lbl">Settings</span>
       </button>
 
+      <button
+        type="button"
+        class="ico-btn"
+        onclick={onToggleTheme}
+        aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+        title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+        data-testid="header-theme-btn"
+      >
+        {#if theme === 'dark'}
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
+            <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+        {:else}
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M20.2 14.4A8.3 8.3 0 0 1 9.6 3.8a8.5 8.5 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+          </svg>
+        {/if}
+      </button>
+
+      <button
+        type="button"
+        class="kbd-btn mono"
+        onclick={onOpenPalette}
+        aria-label="Quick search and actions"
+        title="Quick search & actions (⌘K / Ctrl+K)"
+        data-testid="header-palette-btn"
+      >
+        ⌘K
+      </button>
+
       {#if developerMode}
         <button
           type="button"
@@ -165,29 +212,6 @@
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
             <path d="M5.5 19v-5.5M12 19V5M18.5 19v-9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
           </svg>
-        </button>
-
-        <button
-          type="button"
-          class="ico-btn"
-          onclick={onToggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        >
-          {#if theme === 'dark'}
-            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
-              <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-            </svg>
-          {:else}
-            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-              <path d="M20.2 14.4A8.3 8.3 0 0 1 9.6 3.8a8.5 8.5 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
-            </svg>
-          {/if}
-        </button>
-
-        <button type="button" class="kbd-btn mono" onclick={onOpenPalette} aria-label="Quick jump" title="Quick jump (Ctrl+K)">
-          ⌘K
         </button>
       {/if}
     </div>
@@ -430,6 +454,20 @@
   .kbd-btn:hover {
     color: var(--ink);
     border-color: var(--line2);
+  }
+  .w-bal {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .w-bump {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ok);
+    background: var(--ok-soft);
+    border-radius: 999px;
+    padding: 0.04rem 0.35rem;
+    margin-left: 0.1rem;
   }
 
   @media (max-width: 720px) {

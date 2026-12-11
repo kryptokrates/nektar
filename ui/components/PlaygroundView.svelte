@@ -24,6 +24,9 @@
     initialTab?: PlaygroundTab
     initialTabSeq?: number
     scopedMemory?: string
+    initialClientId?: string
+    initialClientSeq?: number
+    initialQuestion?: string
     onClearScopedMemory?: () => void
     onTabChange?: (tab: PlaygroundTab) => void
     marketEnabled: boolean
@@ -46,6 +49,9 @@
     initialTab = 'chat',
     initialTabSeq = 0,
     scopedMemory = '',
+    initialClientId = '',
+    initialClientSeq = 0,
+    initialQuestion = '',
     onClearScopedMemory,
     onTabChange,
     marketEnabled,
@@ -290,7 +296,7 @@
         </button>
       </div>
     {:else}
-      <p class="pg-sub mut sm">Ask your notes a question — every answer proves which note it came from.</p>
+      <span aria-hidden="true"></span>
     {/if}
 
     {#if !developerMode && activeTab === 'chat'}
@@ -312,8 +318,12 @@
       {#if activeTab === 'chat'}
         <PlaygroundChatTab
           {s}
+          {dockedApps}
           {dockSummary}
           {scopedMemory}
+          {initialClientId}
+          {initialClientSeq}
+          {initialQuestion}
           {onClearScopedMemory}
           {marketEnabled}
           {developerMode}
@@ -324,6 +334,7 @@
           {onOpenMemory}
           {onCreateOutputRule}
           {onInspectReceipt}
+          {onOpenAppsSheet}
           onOpenDocksTab={() => selectTab('docks')}
           {onAskMarket}
           {onRefresh}

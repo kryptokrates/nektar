@@ -10,19 +10,51 @@
   interface Props {
     open: boolean
     commands: CommandItem[]
+    defaultAiLabel?: string
+    onQuickSaveNote?: (text: string) => void
+    onQuickAskAi?: (text: string) => void
     onClose: () => void
   }
 
-  let { open, commands, onClose }: Props = $props()
+  let { open, commands, defaultAiLabel = 'your AI', onQuickSaveNote, onQuickAskAi, onClose }: Props = $props()
 
   let q = $state('')
   let selectedIdx = $state(0)
   let inputEl = $state<HTMLInputElement | null>(null)
 
-  const filtered = $derived.by(() => {
-    const t = q.trim().toLowerCase()
-    if (!t) return commands
-    return commands.filter((c) => `${c.label} ${c.hint} ${c.group ?? ''}`.toLowerCase().includes(t))
+  const filtered = $derived.by<CommandItem[]>(() => {
+    const raw = q.trim()
+    const t = raw.toLowerCase()
+    const staticMatches = t
+      ? commands.filter((c) => `${c.label} ${c.hint} ${c.group ?? ''}`.toLowerCase().includes(t))
+      : commands
+
+    if (raw.length < 2 || (!onQuickSaveNote && !onQuickAskAi)) {
+      return staticMatches
+    }
+
+    const preview = raw.length > 52 ? `${raw.slice(0, 51)}…` : raw
+    const instant: CommandItem[] = []
+    if (onQuickSaveNote) {
+      instant.push({
+        id: 'instant-save-note',
+        group: 'Instant action',
+        label: `Save “${preview}” as a note`,
+        hint: 'Notes',
+        run: () => onQuickSaveNote(raw)
+      })
+    }
+    if (onQuickAskAi) {
+      instant.push({
+        id: 'instant-ask-ai',
+        group: 'Instant action',
+        label: `Ask ${defaultAiLabel}: “${preview}”`,
+        hint: 'Test AI',
+        run: () => onQuickAskAi(raw)
+      })
+    }
+
+    return staticMatches.length > 0 ? [...staticMatches, ...instant] : instant
   })
 
   $effect(() => {
@@ -64,7 +96,16 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="overlay" onclick={onClose}>
-    <div class="palette" role="dialog" aria-modal="true" aria-label="Quick jump" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={onKey}>
+    <div
+      class="palette"
+      data-testid="command-palette"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick actions"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={onKey}
+    >
       <div class="ptop">
         <svg viewBox="0 0 24 24" width="16" height="16" class="sico" aria-hidden="true">
           <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8" />
@@ -74,13 +115,16 @@
           bind:this={inputEl}
           bind:value={q}
           class="pin"
-          placeholder="Jump to a view, Memory, or action…"
+          placeholder="Type a note, question, or jump anywhere…"
         />
         <kbd class="esc">Esc</kbd>
       </div>
 
       <div class="plist" role="listbox">
         {#each filtered as c, i (c.id)}
+          {#if c.group && (i === 0 || filtered[i - 1]?.group !== c.group)}
+            <div class="pgroup" aria-hidden="true">{c.group}</div>
+          {/if}
           <button
             type="button"
             class="pitem"
@@ -94,7 +138,7 @@
             <span class="phint">{c.hint}</span>
           </button>
         {:else}
-          <div class="pempty">No matching destination</div>
+          <div class="pempty">No matching action</div>
         {/each}
       </div>
     </div>
@@ -111,10 +155,10 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 12vh 1rem 1rem;
+    padding: 11vh 1rem 1rem;
   }
   .palette {
-    width: min(520px, 100%);
+    width: min(540px, 100%);
     background: var(--surf);
     border: 1px solid var(--line2);
     border-radius: var(--radius-lg);
@@ -143,6 +187,9 @@
     font-size: var(--text-body);
     outline: none;
   }
+  .pin::placeholder {
+    color: var(--mut2);
+  }
   .esc {
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 11px;
@@ -152,12 +199,22 @@
     padding: 1px 6px;
   }
   .plist {
-    max-height: 320px;
+    max-height: 360px;
     overflow-y: auto;
-    padding: 0.35rem;
+    padding: 0.35rem 0.4rem 0.45rem;
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .pgroup {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mut2);
+    padding: 0.5rem 0.72rem 0.18rem;
+    letter-spacing: 0.01em;
+  }
+  .pgroup:first-child {
+    padding-top: 0.25rem;
   }
   .pitem {
     display: flex;
@@ -169,7 +226,7 @@
     color: var(--ink2);
     font: inherit;
     font-size: var(--text-sm);
-    padding: 0.58rem 0.72rem;
+    padding: 0.54rem 0.72rem;
     border-radius: 8px;
     cursor: pointer;
     text-align: left;
@@ -183,10 +240,17 @@
     color: var(--amber);
     font-weight: 600;
   }
+  .plbl {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .phint {
     color: var(--mut2);
     font-size: 12px;
     white-space: nowrap;
+    flex-shrink: 0;
   }
   .pempty {
     padding: 1.25rem;

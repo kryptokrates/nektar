@@ -4,6 +4,7 @@
   import { downloadReceiptBundle, postJSON, proveReceiptBundle } from '../lib/api'
   import { prettyMemoryName, shortHash, shortSha } from '../lib/format'
   import { clearanceTierForLevel, evaluateFourPointTrust } from '../lib/trust'
+  import { buildPlainVerdictSummary } from '../lib/visibility'
 
   interface Props {
     data: VerifyReceiptPayload
@@ -63,7 +64,7 @@
       savedDerived = null
       overrideData = null
       asOfBlock = null
-      showProof = data.verdict !== 'green'
+      showProof = data.verdict === 'red' || data.ok === false
     }
   })
 
@@ -279,10 +280,11 @@
   }
   const downloadDisabled = $derived(exporting || activeData.ok === false || activeData.verdict === 'red')
   const issuedTimeLabel = $derived(formatHumanTimestamp(activeData.receipt?.timestamp))
+  const plainVerdictSummary = $derived(buildPlainVerdictSummary(activeData))
 </script>
 
 <div class="xray" class:borderless>
-  <!-- Single Compact OK Status Header -->
+  <!-- Single Compact Traffic-Light Verdict Header -->
   <div class="ok-bar {verdictColor}" class:stamp-in={stampAnimate} role="status" aria-live="polite">
     <span class="ok-glyph {verdictColor}" aria-hidden="true">
       <svg viewBox="0 0 24 24" width="15" height="15">
@@ -296,25 +298,25 @@
       </svg>
     </span>
 
-    <strong class="ok-title {verdictColor}">{okHeadline}</strong>
-
-    <span class="ok-meta mut sm" data-testid="receipt-proof-mode">
-      {#if !isBox}
-        {#if issuedTimeLabel}
-          <span>{issuedTimeLabel}</span>
-          {#if sources.length > 0}<span aria-hidden="true"> · </span>{/if}
-        {/if}
-        {#if trust?.zkClearanceHidden || trust?.proofMode === 'zk_private'}
-          <span class="ok">Private proof</span>
-        {/if}
-        {#if sources.length > 0}
-          {#if trust?.zkClearanceHidden || trust?.proofMode === 'zk_private'}· {/if}{sources.length} {sources.length === 1 ? 'note' : 'notes'}
-        {/if}
-        {#if (activeData.citationsMined ?? 0) > 0}· Locked{/if}
-      {:else if isBox && activeData.receipt?.paidSats}
-        <span title={SATS_TOOLTIP}>{fmtSatsLabel(activeData.receipt.paidSats)}</span>
-      {/if}
-    </span>
+    <div class="ok-copy">
+      <div class="ok-top-row">
+        <strong class="ok-title {verdictColor}">{okHeadline}</strong>
+        <span class="ok-meta mut sm" data-testid="receipt-proof-mode">
+          {#if !isBox}
+            {#if issuedTimeLabel}
+              <span>{issuedTimeLabel}</span>
+            {/if}
+            {#if trust?.zkClearanceHidden || trust?.proofMode === 'zk_private'}
+              {#if issuedTimeLabel}<span aria-hidden="true"> · </span>{/if}
+              <span class="ok">Private proof</span>
+            {/if}
+          {:else if isBox && activeData.receipt?.paidSats}
+            <span title={SATS_TOOLTIP}>{fmtSatsLabel(activeData.receipt.paidSats)}</span>
+          {/if}
+        </span>
+      </div>
+      <p class="ok-summary" data-testid="receipt-plain-verdict">{plainVerdictSummary}</p>
+    </div>
   </div>
 
   {#if isBox}
@@ -359,7 +361,7 @@
       {#if segments.some((s) => s.verified)}
         <div class="hover-hint-row">
           <p class="hover-hint mut sm">
-            Hover any underlined phrase to see its saved note · Click to open
+            Hover underlined phrases to preview · click to open
           </p>
           <label class="xray-chk">
             <input type="checkbox" bind:checked={xray} />
@@ -561,7 +563,7 @@
         data-testid="verify-details-toggle"
         onclick={() => (showProof = !showProof)}
       >
-        {showProof ? 'Hide technical details ▾' : 'Technical details ▸'}
+        {showProof ? 'Hide technical proof ▴' : 'Show technical proof ▾'}
       </button>
     </div>
     <p class="honesty">
@@ -731,12 +733,12 @@
     border-radius: 0;
   }
 
-  /* Compact Single Green OK Indicator */
+  /* Compact Traffic-Light Verdict Header */
   .ok-bar {
     display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding-bottom: 0.8rem;
+    align-items: flex-start;
+    gap: 0.68rem;
+    padding-bottom: 0.85rem;
     border-bottom: 1px solid var(--line);
   }
   .ok-bar.stamp-in {
@@ -753,8 +755,9 @@
     }
   }
   .ok-glyph {
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
+    margin-top: 1px;
     border-radius: 50%;
     display: grid;
     place-items: center;
@@ -775,8 +778,22 @@
     border: 1.5px solid var(--bad);
     color: var(--bad);
   }
+  .ok-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+  .ok-top-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
   .ok-title {
-    font-size: 14.5px;
+    font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
@@ -791,6 +808,13 @@
   }
   .ok-meta {
     margin-left: auto;
+    white-space: nowrap;
+  }
+  .ok-summary {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--ink2);
   }
 
   /* Hero Grounded Answer Text + Floating Hover Popover */

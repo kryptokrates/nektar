@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { fade, fly } from 'svelte/transition'
   import type {
+    DockClient,
     PlaygroundResolvedCommit,
     PlaygroundToolTrace,
     PlaygroundTurn,
@@ -12,19 +14,34 @@
   import { isInternalToolRecord } from '../../lib/graph'
   import { crispFade, panelFly, prefersReducedMotion } from '../../lib/motion'
   import {
+    buildAiTargetOptions,
     buildCliMarkdownPreview,
     buildStarterPrompts,
+    CONNECT_AI_SENTINEL,
     parseMcpGroundedResult,
+    pickDefaultAiTargetId,
+    suggestedClearanceForTarget,
     type DockRollupSummary
   } from '../../lib/playground'
+  import {
+    describeVoiceError,
+    getSpeechRecognitionCtor,
+    mergeVoiceTranscript,
+    type SpeechRecognitionInstance
+  } from '../../lib/voiceInput'
+  import { summarizeClientNoteVisibility } from '../../lib/visibility'
   import { CLEARANCE_TIERS, clearanceTierForLevel } from '../../lib/trust'
   import type { ResolvedTheme } from '../../lib/theme'
   import McpAppFrame from '../McpAppFrame.svelte'
 
   interface Props {
     s: State
+    dockedApps: DockClient[]
     dockSummary: DockRollupSummary
     scopedMemory?: string
+    initialClientId?: string
+    initialClientSeq?: number
+    initialQuestion?: string
     onClearScopedMemory?: () => void
     marketEnabled: boolean
     developerMode?: boolean
@@ -35,6 +52,7 @@
     onOpenMemory: (shard: string, seq?: number, opts?: { receipt?: string; cite?: number }) => void
     onCreateOutputRule?: () => void
     onInspectReceipt: (token: string) => void
+    onOpenAppsSheet: () => void
     onOpenDocksTab: () => void
     onAskMarket: (question: string) => Promise<void>
     onRefresh: () => Promise<void>
@@ -43,8 +61,12 @@
 
   let {
     s,
+    dockedApps = [],
     dockSummary,
     scopedMemory = '',
+    initialClientId = '',
+    initialClientSeq = 0,
+    initialQuestion = '',
     onClearScopedMemory,
     marketEnabled,
     developerMode = false,
@@ -55,6 +77,7 @@
     onOpenMemory,
     onCreateOutputRule,
     onInspectReceipt,
+    onOpenAppsSheet,
     onOpenDocksTab,
     onAskMarket,
     onRefresh,
@@ -66,7 +89,145 @@
   type OutputChoice = 'natural' | 'exact' | 'bullets' | 'table' | 'json'
 
   let mode = $state<'local' | 'live-llm'>('local')
+  let selectedTargetId = $state<string>('')
+  let userPickedTarget = $state<boolean>(false)
   let outputChoice = $state<OutputChoice>('natural')
+
+  let voiceListening = $state<boolean>(false)
+  let voiceRec: SpeechRecognitionInstance | null = null
+  let voiceBaseText = ''
+  let questionInputEl = $state<HTMLInputElement | null>(null)
+
+  const aiTargetOptions = $derived(buildAiTargetOptions(dockedApps))
+  const connectedAiTargets = $derived(aiTargetOptions.filter((o) => o.kind === 'connected'))
+  const builtinAiTargets = $derived(aiTargetOptions.filter((o) => o.kind !== 'connected'))
+  const activeTarget = $derived(
+    aiTargetOptions.find((o) => o.id === selectedTargetId) ??
+      aiTargetOptions.find((o) => o.id === pickDefaultAiTargetId(aiTargetOptions)) ??
+      aiTargetOptions[0]
+  )
+
+  $effect(() => {
+    const opts = aiTargetOptions
+    if (opts.length === 0) return
+    const exists = opts.some((o) => o.id === selectedTargetId)
+    if (!exists || (!userPickedTarget && selectedTargetId !== pickDefaultAiTargetId(opts))) {
+      const nextId = pickDefaultAiTargetId(opts)
+      selectedTargetId = nextId
+      const nextTarget = opts.find((o) => o.id === nextId)
+      if (nextTarget) {
+        mode = nextTarget.kind === 'live-llm' ? 'live-llm' : 'local'
+      }
+    }
+  })
+
+  let lastAppliedInitialClientSeq = 0
+  $effect(() => {
+    if (initialClientSeq > 0 && initialClientSeq !== lastAppliedInitialClientSeq) {
+      lastAppliedInitialClientSeq = initialClientSeq
+      if (initialClientId) {
+        const hit = aiTargetOptions.find((o) => o.id === initialClientId)
+        if (hit) {
+          userPickedTarget = true
+          selectedTargetId = hit.id
+          mode = hit.kind === 'live-llm' ? 'live-llm' : 'local'
+          const suggested = suggestedClearanceForTarget(hit)
+          if (suggested !== null) callerClearance = suggested
+        }
+      }
+      if (initialQuestion.trim()) {
+        questionInput = initialQuestion.trim()
+      }
+      requestAnimationFrame(() => questionInputEl?.focus())
+    }
+  })
+
+  function handleSelectAiTarget(nextId: string) {
+    if (nextId === CONNECT_AI_SENTINEL) {
+      onOpenAppsSheet()
+      return
+    }
+    const target = aiTargetOptions.find((o) => o.id === nextId)
+    if (!target) return
+    userPickedTarget = true
+    selectedTargetId = target.id
+    mode = target.kind === 'live-llm' ? 'live-llm' : 'local'
+    const suggested = suggestedClearanceForTarget(target)
+    if (suggested !== null) {
+      callerClearance = suggested
+    }
+  }
+
+  function stopVoiceInput(abort = false) {
+    const rec = voiceRec
+    voiceRec = null
+    voiceListening = false
+    if (!rec) return
+    try {
+      if (abort) rec.abort()
+      else rec.stop()
+    } catch {
+      // Ignore already-stopped recognition instances
+    }
+  }
+
+  function toggleVoiceInput() {
+    if (voiceListening) {
+      stopVoiceInput(false)
+      return
+    }
+    const Ctor = getSpeechRecognitionCtor()
+    if (!Ctor) {
+      onToast(describeVoiceError('unsupported'), true)
+      return
+    }
+    try {
+      const rec = new Ctor()
+      rec.continuous = false
+      rec.interimResults = true
+      rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US'
+      voiceBaseText = questionInput.trim()
+      let finalized = ''
+
+      rec.onstart = () => {
+        voiceListening = true
+      }
+      rec.onresult = (ev) => {
+        let interim = ''
+        let finals = finalized
+        for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+          const res = ev.results[i]
+          const chunk = res?.[0]?.transcript ?? ''
+          if (!chunk) continue
+          if (res?.isFinal) finals = `${finals} ${chunk}`.trim()
+          else interim = `${interim} ${chunk}`.trim()
+        }
+        finalized = finals
+        questionInput = mergeVoiceTranscript(voiceBaseText, finalized, interim)
+      }
+      rec.onerror = (ev) => {
+        const msg = describeVoiceError(ev.error)
+        voiceRec = null
+        voiceListening = false
+        if (msg) onToast(msg, true)
+      }
+      rec.onend = () => {
+        voiceRec = null
+        voiceListening = false
+        questionInputEl?.focus()
+      }
+      voiceRec = rec
+      rec.start()
+    } catch {
+      voiceRec = null
+      voiceListening = false
+      onToast(describeVoiceError('unsupported'), true)
+    }
+  }
+
+  onDestroy(() => {
+    stopVoiceInput(true)
+  })
 
   $effect(() => {
     if (!developerMode && outputChoice === 'json') {
@@ -131,6 +292,7 @@
   const mineFacts = $derived(cleanFeed.filter((f) => f.origin !== 'bought'))
   const starterPrompts = $derived(buildStarterPrompts(s.feed))
   const activeClearanceTier = $derived(clearanceTierForLevel(callerClearance))
+  const activeVisibility = $derived(summarizeClientNoteVisibility(s.feed, callerClearance, allowUnanchored))
 
   const topicOptions = $derived.by(() => {
     const counts = new Map<string, number>()
@@ -301,8 +463,9 @@
   }
 
   function handleWindowKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && topicMenuOpen) {
-      topicMenuOpen = false
+    if (e.key === 'Escape') {
+      if (topicMenuOpen) topicMenuOpen = false
+      if (voiceListening) stopVoiceInput(false)
     }
   }
 
@@ -403,6 +566,7 @@
 
   async function submitQuestion(e?: Event, overrideQ?: string) {
     e?.preventDefault()
+    if (voiceListening) stopVoiceInput(false)
     const q = (overrideQ ?? questionInput).trim()
     if (!q || asking) return
     asking = true
@@ -411,7 +575,14 @@
     scrollBottom()
 
     const turnId = `turn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-    const clientLabel = mode === 'local' ? 'Local /mcp Simulator' : 'Live LLM Simulator'
+    const target = activeTarget
+    const targetClientId = target?.kind === 'connected' ? target.id : mode === 'live-llm' ? 'live-llm' : 'local-mcp'
+    const clientLabel =
+      target?.kind === 'connected'
+        ? target.label
+        : mode === 'live-llm'
+          ? 'Live AI'
+          : 'Local notes'
     const clientProtocol = `MCP · ${mcpToolCount} tools`
     const runClearance = callerClearance
     const runAllowUnanchored = allowUnanchored
@@ -437,6 +608,8 @@
           scope,
           style: runStyle,
           format: runFormat,
+          clientLabel,
+          ...(target?.kind === 'connected' ? { clientId: target.id } : {}),
           callerClearance: runClearance,
           allowUnanchored: runAllowUnanchored,
           proofMode: runProofMode,
@@ -467,11 +640,11 @@
             id: turnId,
             question: q,
             createdAt: Date.now(),
-            clientId: 'local-mcp',
+            clientId: targetClientId,
             clientLabel,
             clientProtocol,
             mode: 'local',
-            modelLabel: 'Nektar Local Recall',
+            modelLabel: target?.kind === 'connected' ? `${clientLabel} · MCP` : 'Nektar Local Recall',
             scope,
             selectedMemories: runMemories,
             asOfUnix: runAsOfUnix || undefined,
@@ -498,11 +671,11 @@
           id: turnId,
           question: q,
           createdAt: Date.now(),
-          clientId: 'local-mcp',
+          clientId: targetClientId,
           clientLabel,
           clientProtocol,
           mode: 'local',
-          modelLabel: sc.modelLabel ?? 'Nektar Local Recall',
+          modelLabel: sc.modelLabel ?? (target?.kind === 'connected' ? `${clientLabel} · MCP` : 'Nektar Local Recall'),
           scope,
           selectedMemories: sc.selectedMemories ?? (runMemories.length > 0 ? runMemories : undefined),
           asOfUnix: sc.asOfUnix ?? (runAsOfUnix > 0 ? runAsOfUnix : undefined),
@@ -536,7 +709,7 @@
           recalledFragments: sc.recalledFragments ?? [],
           toolTrace: [
             {
-              tool: 'POST /mcp',
+              tool: target?.kind === 'connected' ? `${clientLabel} → /mcp` : 'POST /mcp',
               ms: rpcMs,
               detail: `groundedAnswer (${runProofMode === 'zk_private' ? 'Private ZK' : clearanceTierForLevel(runClearance).label} · ${runAllowUnanchored ? '+ Drafts' : 'Sealed only'}${runPinnedSnapshot ? ' · Pinned' : ''})`
             },
@@ -596,6 +769,7 @@
         notebook: runMemories.length === 1 ? runMemories[0] : undefined,
         memories: runMemories.length > 0 ? runMemories : undefined,
         asOfUnix: runAsOfUnix > 0 ? runAsOfUnix : undefined,
+        clientId: target?.kind === 'connected' ? target.id : undefined,
         clientLabel,
         callerClearance: runClearance,
         allowUnanchored: runAllowUnanchored,
@@ -736,7 +910,7 @@
       }
       const derived = { shard: r.data.shard, seq: r.data.seq, aorgKind: 'derived' as const }
       turns = turns.map((t) => (t.id === turn.id ? { ...t, derivedVertex: derived } : t))
-      onToast(`Saved derived memory → ${derived.shard}#${derived.seq}`)
+      onToast(`Saved to ${prettyMemoryName(derived.shard)}`)
       await onRefresh()
     } finally {
       savingDerivedTurnId = null
@@ -784,10 +958,9 @@
       <div class="cb-row">
         <div class="cb-left">
           <strong class="cb-title">Test AI</strong>
-          <span class="mut xs">
-            Reading: {proofMode === 'zk_private' ? 'Private proof' : `${activeClearanceTier.label} notes`}
-            ({allowUnanchored ? 'including drafts' : 'locked only'})
-            {#if mode === 'live-llm'}· Live AI{/if}
+          <span class="mut xs" data-testid="playground-visibility-summary" title={activeVisibility.sentence(activeTarget?.label)}>
+            {activeTarget?.label ?? 'Local notes'}
+            · {proofMode === 'zk_private' ? 'Private proof' : activeVisibility.compact}
             {#if scope !== 'all'}· {scope === 'mine' ? 'Mine' : 'Bought'}{/if}
           </span>
           <span class="mut xs scope-inline-wrap" data-testid="playground-scoped-memory">
@@ -1144,39 +1317,10 @@
                 </div>
               {/if}
 
-              <div class="gate-ctrl">
-                <span class="gate-lbl xs mut">Answer engine</span>
-                <div class="seg seg-sm" role="group" aria-label="Answer generation mode">
-                  <button type="button" class:on={mode === 'local'} aria-pressed={mode === 'local'} onclick={() => (mode = 'local')}>
-                    Local notes
-                  </button>
-                  <button type="button" class:on={mode === 'live-llm'} aria-pressed={mode === 'live-llm'} onclick={() => (mode = 'live-llm')}>
-                    Live AI
-                  </button>
-                </div>
-              </div>
-
               <label class="pin-chk xs" data-testid="playground-pin-toggle" title="Use a pinned snapshot so results stay consistent">
                 <input type="checkbox" bind:checked={pinnedSnapshot} />
                 <span class={pinnedSnapshot ? 'ink2' : 'mut'}>Pin snapshot</span>
               </label>
-
-              {#if s.zk?.enabled || developerMode}
-                <label
-                  class="pin-chk xs"
-                  data-testid="playground-proofmode-seg"
-                  title="Proves you had permission to read these notes without revealing your role"
-                >
-                  <input
-                    type="checkbox"
-                    checked={proofMode === 'zk_private'}
-                    onchange={(e) => (proofMode = e.currentTarget.checked ? 'zk_private' : 'exact')}
-                  />
-                  <span class={proofMode === 'zk_private' ? 'ink2' : 'mut'}>
-                    Hide my permission level on the proof
-                  </span>
-                </label>
-              {/if}
 
               {#if onCreateOutputRule && !(inspectedTurn?.presentation?.lockedByRule && inspectedTurn.appliedOutputRule)}
                 <button
@@ -1229,8 +1373,6 @@
                   <span class="sc-lbl">{sp.label}</span>
                   {#if sp.tag === 'bought'}
                     <span class="xs ok mono">Bought</span>
-                  {:else if sp.tag === 'test'}
-                    <span class="xs amber mono">Anti-hallucination</span>
                   {/if}
                 </div>
                 <span class="sc-q mut sm">{sp.prompt}</span>
@@ -1323,6 +1465,35 @@
                         View proof →
                       </button>
                     {/if}
+                    {#if turn.grounded && turn.receiptToken}
+                      <span class="bf-sep" aria-hidden="true">·</span>
+                      {#if turn.derivedVertex}
+                        <button
+                          type="button"
+                          class="bf-btn bf-saved"
+                          data-testid="turn-saved-note-link"
+                          onclick={(e) => {
+                            e.stopPropagation()
+                            onOpenMemory(turn.derivedVertex!.shard, turn.derivedVertex!.seq)
+                          }}
+                        >
+                          Saved in {prettyMemoryName(turn.derivedVertex.shard)} →
+                        </button>
+                      {:else}
+                        <button
+                          type="button"
+                          class="bf-btn bf-save"
+                          data-testid="turn-save-as-note-btn"
+                          disabled={savingDerivedTurnId === turn.id}
+                          onclick={(e) => {
+                            e.stopPropagation()
+                            void saveTurnAsDerivedKnowledge(turn)
+                          }}
+                        >
+                          {savingDerivedTurnId === turn.id ? 'Saving…' : 'Save as note'}
+                        </button>
+                      {/if}
+                    {/if}
                     {#if (turn.hiddenByClearance ?? 0) > 0 && (turn.callerClearance ?? 25) < 80}
                       <button
                         type="button"
@@ -1410,9 +1581,11 @@
               <div class="thinking-card">
                 <span class="think-dot" aria-hidden="true"></span>
                 <span class="shimmer-txt sm">
-                  {mode === 'local'
-                    ? 'Checking your saved notes and building proof…'
-                    : 'Asking AI using your saved notes…'}
+                  {activeTarget?.kind === 'connected'
+                    ? `Asking ${activeTarget.label} against your notes…`
+                    : mode === 'local'
+                      ? 'Checking your saved notes and building proof…'
+                      : 'Asking Live AI using your saved notes…'}
                 </span>
               </div>
             </div>
@@ -1423,18 +1596,83 @@
 
     <!-- Bottom Composer -->
     <form class="chat-composer" onsubmit={(e) => void submitQuestion(e)}>
-      <label class="sr-only" for="pg-chat-question">Ask a question about your notes</label>
-      <input
-        id="pg-chat-question"
-        type="text"
-        class="chat-in"
-        bind:value={questionInput}
-        placeholder="Ask a question about your notes…"
-        disabled={asking}
-      />
-      <button type="submit" class="btn-pri" disabled={asking || !questionInput.trim()}>
-        {asking ? 'Thinking…' : 'Ask'}
-      </button>
+      <div class="composer-shell" class:recording={voiceListening}>
+        <label class="sr-only" for="pg-chat-question">Ask a question about your notes</label>
+        <input
+          bind:this={questionInputEl}
+          id="pg-chat-question"
+          type="text"
+          class="chat-in"
+          bind:value={questionInput}
+          placeholder={voiceListening
+            ? 'Listening… speak your question'
+            : activeTarget?.kind === 'connected'
+              ? `Ask ${activeTarget.label} about your notes…`
+              : 'Ask a question about your notes…'}
+          disabled={asking}
+        />
+
+        <button
+          type="button"
+          class="voice-btn"
+          class:listening={voiceListening}
+          aria-label={voiceListening ? 'Stop voice dictation' : 'Dictate question by voice'}
+          aria-pressed={voiceListening}
+          title={voiceListening ? 'Stop dictation (Esc)' : 'Voice input (speech to text)'}
+          data-testid="pg-voice-btn"
+          disabled={asking}
+          onclick={toggleVoiceInput}
+        >
+          {#if voiceListening}
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span class="voice-lbl">Stop</span>
+          {:else}
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" x2="12" y1="19" y2="22" />
+            </svg>
+          {/if}
+        </button>
+
+        <label class="sr-only" for="pg-ai-target">Choose connected AI</label>
+        <select
+          id="pg-ai-target"
+          class="ai-target-sel"
+          aria-label="Choose connected AI"
+          data-testid="pg-ai-target-select"
+          title="Choose which connected AI app or engine to test"
+          value={activeTarget?.id ?? 'local-recall'}
+          disabled={asking}
+          onchange={(e) => {
+            const val = e.currentTarget.value
+            if (val === CONNECT_AI_SENTINEL) {
+              e.currentTarget.value = activeTarget?.id ?? 'local-recall'
+              onOpenAppsSheet()
+              return
+            }
+            handleSelectAiTarget(val)
+          }}
+        >
+          {#if connectedAiTargets.length > 0}
+            <optgroup label="Connected AI apps">
+              {#each connectedAiTargets as opt (opt.id)}
+                <option value={opt.id}>{opt.label}</option>
+              {/each}
+            </optgroup>
+          {/if}
+          <optgroup label="Built-in">
+            {#each builtinAiTargets as opt (opt.id)}
+              <option value={opt.id}>{opt.label}</option>
+            {/each}
+          </optgroup>
+          <option value={CONNECT_AI_SENTINEL}>+ Connect AI app…</option>
+        </select>
+
+        <button type="submit" class="btn-pri" disabled={asking || !questionInput.trim()}>
+          {asking ? 'Thinking…' : 'Ask'}
+        </button>
+      </div>
     </form>
   </section>
 
@@ -2098,6 +2336,9 @@
   .bad {
     color: var(--bad);
   }
+  .mut {
+    color: var(--mut);
+  }
   .mut2 {
     color: var(--mut2);
   }
@@ -2249,6 +2490,7 @@
     color: var(--ink);
   }
   .sc-q {
+    color: var(--mut);
     line-height: 1.38;
   }
   .turns {
@@ -2351,6 +2593,23 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  .bf-btn.bf-save {
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .bf-btn.bf-save:hover:not(:disabled) {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .bf-btn.bf-saved {
+    color: var(--ok);
+    font-weight: 600;
+  }
+  .bf-btn.bf-saved:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   .bf-sep {
     font-size: 10px;
     color: var(--mut);
@@ -2358,37 +2617,120 @@
     user-select: none;
   }
   .chat-composer {
-    display: flex;
-    gap: 0.55rem;
-    padding: 0.7rem 0.9rem;
+    padding: 0.68rem 0.9rem;
     border-top: 1px solid var(--line);
     background: var(--surf2);
+  }
+  .composer-shell {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--surf);
+    border: 1px solid var(--line2);
+    border-radius: 9px;
+    padding: 0.28rem 0.32rem 0.28rem 0.78rem;
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .composer-shell:focus-within {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 2px var(--amber-soft);
+  }
+  .composer-shell.recording {
+    border-color: var(--bad);
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.16);
   }
   .chat-in {
     flex: 1;
     min-width: 0;
-    background: var(--surf);
-    border: 1px solid var(--line2);
-    border-radius: 6px;
-    padding: 0.55rem 0.78rem;
+    background: transparent;
+    border: 0;
+    padding: 0.42rem 0.25rem 0.42rem 0;
     color: var(--ink);
     font-size: 13.5px;
-    transition: border-color 140ms var(--ease);
   }
   .chat-in:focus {
     outline: none;
-    border-color: var(--amber);
+  }
+  .voice-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.34rem;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 0.42rem;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 130ms var(--ease), background-color 130ms var(--ease);
+  }
+  .voice-btn:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--surf2);
+  }
+  .voice-btn.listening {
+    color: var(--bad);
+    background: rgba(220, 38, 38, 0.12);
+    padding: 0 0.56rem;
+  }
+  .voice-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .rec-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--bad);
+    flex-shrink: 0;
+    animation: nektar-sonar 1.2s ease-out infinite;
+  }
+  .voice-lbl {
+    white-space: nowrap;
+  }
+  .ai-target-sel {
+    field-sizing: content;
+    min-width: 78px;
+    max-width: 148px;
+    background: transparent;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 0.28rem 0.35rem 0.28rem 0.55rem;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    flex-shrink: 0;
+    outline: none;
+    transition: color 130ms var(--ease);
+  }
+  .ai-target-sel:hover,
+  .ai-target-sel:focus-visible {
+    color: var(--ink);
+  }
+  .ai-target-sel option,
+  .ai-target-sel optgroup {
+    background: var(--surf);
+    color: var(--ink);
   }
   .btn-pri {
     background: var(--amber);
     color: var(--on-amber);
     border: 0;
     border-radius: 6px;
-    padding: 0.5rem 0.95rem;
+    padding: 0.44rem 0.92rem;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: filter 140ms var(--ease), transform 110ms var(--ease);
   }
   .btn-pri:hover:not(:disabled) {

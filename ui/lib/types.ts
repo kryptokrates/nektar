@@ -255,7 +255,7 @@ type AnchorPolicy = {
   cadenceSec: number
 }
 
-type AORGKind = 'episode' | 'derived' | 'refinement'
+export type AORGKind = 'episode' | 'derived' | 'refinement'
 
 export type FragmentClaim = {
   index: number
@@ -273,7 +273,7 @@ export type FragmentClaim = {
   updatedAt?: number
 }
 
-type RefinementEdgeView = {
+export type RefinementEdgeView = {
   targetShard: string
   targetSeq?: number
   targetHdp?: string
@@ -287,7 +287,7 @@ type RefinementEdgeView = {
   note?: string
 }
 
-type AccessAuditEntry = {
+export type AccessAuditEntry = {
   id: string
   at: number
   actor: string
@@ -301,7 +301,7 @@ type AccessAuditEntry = {
   detail?: string
 }
 
-type KeyLifecycleEvent = {
+export type KeyLifecycleEvent = {
   id: string
   epoch: number
   action: 'created' | 'rotated' | 'revoked' | string
@@ -311,7 +311,7 @@ type KeyLifecycleEvent = {
   validBeforeEpoch?: number
 }
 
-type KeyLifecycleState = {
+export type KeyLifecycleState = {
   activeEpoch: number
   status: 'active' | 'revoked' | string
   scheme: string
@@ -325,7 +325,7 @@ type KeyLifecycleState = {
 export type MemoryModality = 'fact' | 'hypothesis' | 'obligation'
 export type ProofMode = 'exact' | 'derivation' | 'formal_derivation' | 'zk_private'
 
-type DecisionChainEntry = {
+export type DecisionChainEntry = {
   id: string
   at: number
   kind: 'ground' | 'market_buy' | 'box_call' | 'policy' | 'retract' | 'key_event'
@@ -340,7 +340,7 @@ type DecisionChainEntry = {
   sats?: number
 }
 
-type TrustReportSummary = {
+export type TrustReportSummary = {
   rfc9162LogSize: number
   rfc9162Verified: boolean
   keyEpoch: number
@@ -1028,11 +1028,25 @@ type WatchedRepoInfo = {
   autoWatch: boolean
 }
 
+export type BfingerIdentity = {
+  handle: string | null
+  localPart: string | null
+  domain: string
+  identityPubKey: string | null
+  boundViaBrc100: boolean
+  signedByProvider: string | null
+  verifiedAt: number | null
+  resolveUrl: string | null
+  tofuPinned: boolean
+  signatureHex: string | null
+}
+
 export type State = {
   network: string
   marketEnabled?: boolean
   model: string
   pub: string
+  identity?: BfingerIdentity
   uptimeSec: number
   hub?: EmbeddedHubState | null
   loop: { steps: { name: string; done: boolean }[]; done: number; frontier: string; next: string }
@@ -1235,6 +1249,14 @@ export type HubCatalogEntry = {
   network?: string
   networkMismatch?: boolean
   feePreset?: 'free' | 'termsroute' | string
+  relayFeeBps?: number
+  queryFeeSats?: number
+  operatorHandle?: string
+  operatorPub?: string
+  gaspLagSec?: number
+  sponsorBalanceSats?: number
+  lastSyncAt?: number
+  offersCount?: number
   fees?: HubFeeSummary | null
   topics?: string[]
   replicas?: number

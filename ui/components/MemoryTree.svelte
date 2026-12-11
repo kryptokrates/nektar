@@ -12,7 +12,7 @@
     State,
     VerifyReceiptPayload
   } from '../lib/types'
-  import { downloadReceiptBundle, operatorFetch, postJSON, proveReceiptBundle } from '../lib/api'
+  import { downloadReceiptBundle, operatorFetch, operatorJSON, postJSON, proveReceiptBundle } from '../lib/api'
   import {
     buildInlineDiffStream,
     computeClientDiff,
@@ -24,7 +24,7 @@
     summarizeInlineDiff
   } from '../lib/diff'
   import { fmtSatsLabel, SATS_TOOLTIP } from '../lib/copy'
-  import { agoUnix, decodeInline, fmtBytes, prettyMemoryName, shortHash, shortSha } from '../lib/format'
+  import { agoUnix, decodeInline, firstLine, fmtBytes, prettyMemoryName, shortHash, shortSha } from '../lib/format'
   import { receiptKey, type FactConnections } from '../lib/graph'
   import { buildMemoryHref, parseWikiMemoryLinks, splitHighlightedSegments } from '../lib/router'
   import { CLEARANCE_TIERS, clearanceTierForLevel, splitIntoAtomicClaims } from '../lib/trust'
@@ -168,6 +168,7 @@
 
   // Revision history collapsed by default so claims & clearance own the inspector
   let showHistory = $state(false)
+  let lineageOpen = $state(false)
 
   let expandedRev = $state<number | null>(null)
   let diffMode = $state<'inline' | 'lines'>('inline')
@@ -214,12 +215,178 @@
       showFiles = false
       showTech = false
       showHistory = false
+      lineageOpen = false
       selectedClaimIdx = null
       claimSupersedeIdx = null
       claimReplacementDraft = ''
       shredConfirm = false
     }
   })
+
+  // Notebook Share & Sync state (always bound to the inspected notebook fact.shard)
+  interface SyncSubscriptionRow {
+    subId: string
+    role: string
+    shard: string
+    targetShard?: string
+    buyerPub?: string
+    sellerPub?: string
+    lastBlogsSeq?: number
+    active: boolean
+  }
+  interface SyncStatusPayload {
+    enabled?: boolean
+    identityPub?: string
+    headCommits?: Record<string, string>
+    subscriptions?: SyncSubscriptionRow[]
+  }
+  let shareOpen = $state(false)
+  let syncBusy = $state(false)
+  let sharePeerInput = $state('')
+  let shareMutual = $state(false)
+  let shareInviteOut = $state('')
+  let followInviteInput = $state('')
+  let syncStatus = $state<SyncStatusPayload | null>(null)
+  let lastShareShard = $state('')
+
+  const activeHeadCommit = $derived(syncStatus?.headCommits?.[fact.shard] ?? '')
+  const activeSubscribers = $derived(
+    (syncStatus?.subscriptions ?? []).filter((r) => r.active && r.role === 'subscriber' && r.shard === fact.shard)
+  )
+  const activeFollowedPeers = $derived(
+    (syncStatus?.subscriptions ?? []).filter(
+      (r) => r.active && r.role === 'buyer' && (r.targetShard === fact.shard || r.shard === fact.shard)
+    )
+  )
+  const activeShareCount = $derived(activeSubscribers.length + activeFollowedPeers.length)
+
+  async function refreshSyncStatus() {
+    const res = await operatorJSON<SyncStatusPayload>('GET', '/v1/sync/status', undefined, 'Load sync status')
+    if (res?.ok && res.data) {
+      syncStatus = res.data
+    }
+  }
+
+  $effect(() => {
+    const sh = fact.shard
+    if (sh !== lastShareShard) {
+      lastShareShard = sh
+      shareInviteOut = ''
+      void refreshSyncStatus()
+    }
+  })
+
+  $effect(() => {
+    if (shareOpen) {
+      void refreshSyncStatus()
+    }
+  })
+
+  async function shareCurrentNotebook() {
+    const peer = sharePeerInput.trim()
+    if (!peer || syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ inviteToken?: string; bboxSent?: boolean; mutualRequested?: boolean; error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'share', memory: fact.shard, peer, mutual: shareMutual },
+        `Share ${prettyMemoryName(fact.shard)}`
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Could not share notebook', true)
+        return
+      }
+      shareInviteOut = res.data.inviteToken ?? ''
+      await operatorJSON('POST', '/v1/sync', { action: 'push', memory: fact.shard }, 'Sync shared commits')
+      sharePeerInput = ''
+      await refreshSyncStatus()
+      onToast(
+        res.data.bboxSent
+          ? `Shared ${prettyMemoryName(fact.shard)} with ${peer}${res.data.mutualRequested ? ' & asked them to share back' : ''}`
+          : 'Invite token created — copy to share with your peer'
+      )
+    } finally {
+      syncBusy = false
+    }
+  }
+
+  async function followInviteStream() {
+    const invite = followInviteInput.trim()
+    if (!invite || syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ ok?: boolean; error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'join', invite, memory: fact.shard },
+        `Follow peer into ${prettyMemoryName(fact.shard)}`
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Invalid or unauthorized invite token', true)
+        return
+      }
+      followInviteInput = ''
+      await refreshSyncStatus()
+      await onRefresh()
+      onToast(`Following peer stream in ${prettyMemoryName(fact.shard)}`)
+    } finally {
+      syncBusy = false
+    }
+  }
+
+  async function revokeSubscriber(peerPub: string) {
+    if (!peerPub || syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ newEpoch?: number; error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'revoke', memory: fact.shard, peer: peerPub },
+        `Revoke access to ${prettyMemoryName(fact.shard)}`
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Could not revoke access', true)
+        return
+      }
+      await refreshSyncStatus()
+      onToast(`Revoked access · rotated key to epoch #${res.data.newEpoch ?? '?'}`)
+    } finally {
+      syncBusy = false
+    }
+  }
+
+  async function syncNotebookNow() {
+    if (syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'now', memory: fact.shard },
+        'Sync notebook commits'
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Sync failed', true)
+        return
+      }
+      await refreshSyncStatus()
+      await onRefresh()
+      onToast(`Synced ${prettyMemoryName(fact.shard)}`)
+    } finally {
+      syncBusy = false
+    }
+  }
+
+  function findSourceFact(shard: string, seq?: number): FeedFragment | null {
+    if (!shard) return null
+    const list = s.feed ?? []
+    if (typeof seq === 'number') {
+      const exact = list.find((item) => item.shard === shard && item.seq === seq)
+      if (exact) return exact
+    }
+    return list.find((item) => item.shard === shard) ?? null
+  }
 
   let retractBusy = $state(false)
   let shredConfirm = $state(false)
@@ -845,26 +1012,13 @@
         {/if}
         {#if allRevisions.length > 1}
           <span class="mut">·</span>
-          <span class="mut">Version {allRevisions.length}</span>
+          <span class="mut">v{allRevisions.length}</span>
         {/if}
-        {#if (developerMode || (fact.modality === 'obligation' && fact.slaDeadline)) && fact.modality && fact.modality !== 'fact'}
+        {#if developerMode && fact.modality && fact.modality !== 'fact'}
           <span class="mut">·</span>
           <span class="amber" data-testid="memory-modality-label">{modalityLabel(fact.modality)}</span>
         {/if}
       </div>
-      {#if links.writtenBy || links.recalledBy.length > 0}
-        <div class="tp-handoff xs mut" data-testid="memory-handoff-line">
-          {#if links.writtenBy}
-            <span>Saved by <strong class="handoff-agent">{links.writtenBy}</strong></span>
-          {/if}
-          {#if links.writtenBy && links.recalledBy.length > 0}
-            <span class="handoff-arrow" aria-hidden="true">→</span>
-          {/if}
-          {#if links.recalledBy.length > 0}
-            <span>Used by <strong class="handoff-agent">{links.recalledBy.slice(0, 3).join(', ')}</strong></span>
-          {/if}
-        </div>
-      {/if}
     </div>
 
     <div class="git-toolbar" role="toolbar" aria-label="Note actions">
@@ -1033,11 +1187,154 @@
         </div>
       {/if}
 
+      <button
+        type="button"
+        class="tool-btn"
+        class:on={shareOpen || activeShareCount > 0}
+        aria-expanded={shareOpen}
+        data-testid="memories-share-toggle"
+        onclick={() => (shareOpen = !shareOpen)}
+      >
+        Share{#if activeShareCount > 0} <span class="ok">· {activeShareCount}</span>{/if}
+      </button>
+
       {#if !editing}
         <button type="button" class="tool-btn pri-outline" onclick={startEdit}>Edit</button>
       {/if}
     </div>
   </header>
+
+  {#if shareOpen}
+    <section class="share-card" aria-label="Share and sync notebook" data-testid="memories-share-drawer">
+      <div class="sc-head">
+        <div class="sc-title-wrap">
+          <div class="sc-title-line">
+            <strong>Share &amp; sync · {prettyMemoryName(fact.shard)}</strong>
+            {#if developerMode && activeHeadCommit}
+              <span class="mono xs mut2" title={`Git HEAD: ${activeHeadCommit}`}>HEAD {activeHeadCommit.slice(0, 8)}</span>
+            {/if}
+          </div>
+          <p class="xs mut m0">
+            Shares <span class="amber">Shareable</span> notes only — <em>My AI Apps</em> &amp; <em>Only Me</em> stay on your devices.
+          </p>
+        </div>
+        <div class="sc-head-acts">
+          <button type="button" class="tool-btn" disabled={syncBusy} onclick={() => void syncNotebookNow()}>
+            {syncBusy ? 'Syncing…' : 'Sync now'}
+          </button>
+          <button
+            type="button"
+            class="sc-close"
+            aria-label="Close share and sync"
+            onclick={() => (shareOpen = false)}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+
+      <form
+        class="sc-section"
+        onsubmit={(e) => {
+          e.preventDefault()
+          void shareCurrentNotebook()
+        }}
+      >
+        <label class="sc-lbl xs mut" for="share-peer-in">Share with a peer</label>
+        <input
+          id="share-peer-in"
+          type="text"
+          class="sc-input"
+          bind:value={sharePeerInput}
+          placeholder="Peer handle or public key (e.g. alice@nektar.run)"
+          disabled={syncBusy}
+        />
+        <div class="sc-row-between">
+          <label class="xs mut sc-chk">
+            <input type="checkbox" bind:checked={shareMutual} disabled={syncBusy} />
+            <span>Ask them to share back</span>
+          </label>
+          <button type="submit" class="btn-pri sc-btn" disabled={syncBusy || !sharePeerInput.trim()}>
+            {syncBusy ? 'Sharing…' : 'Share'}
+          </button>
+        </div>
+      </form>
+
+      {#if shareInviteOut}
+        <div class="sc-invite-box">
+          <input type="text" class="sc-input mono xs" readonly value={shareInviteOut} aria-label="Invite token" />
+          <button
+            type="button"
+            class="tool-btn"
+            onclick={() => {
+              void navigator.clipboard?.writeText(shareInviteOut)
+              onToast('Invite token copied')
+            }}
+          >
+            Copy invite
+          </button>
+        </div>
+      {/if}
+
+      <form
+        class="sc-section sc-sep"
+        onsubmit={(e) => {
+          e.preventDefault()
+          void followInviteStream()
+        }}
+      >
+        <label class="sc-lbl xs mut" for="follow-invite-in">Follow a peer's notebook</label>
+        <div class="sc-inline">
+          <input
+            id="follow-invite-in"
+            type="text"
+            class="sc-input"
+            bind:value={followInviteInput}
+            placeholder="Paste a peer's invite link or token…"
+            disabled={syncBusy}
+          />
+          <button type="submit" class="tool-btn" disabled={syncBusy || !followInviteInput.trim()}>
+            Follow
+          </button>
+        </div>
+      </form>
+
+      {#if activeSubscribers.length > 0 || activeFollowedPeers.length > 0}
+        <div class="sc-section sc-sep" data-testid="share-connections-list">
+          <span class="sc-lbl xs mut">Active connections</span>
+          <div class="sc-peers">
+            {#each activeSubscribers as sub (sub.subId)}
+              <div class="sc-peer-row xs">
+                <div class="sc-peer-main">
+                  <span class="mut">Sharing to</span>
+                  <strong class="mono">{sub.buyerPub && sub.buyerPub.length > 26 ? `${sub.buyerPub.slice(0, 18)}…` : sub.buyerPub}</strong>
+                </div>
+                <button
+                  type="button"
+                  class="sc-revoke bad xs"
+                  disabled={syncBusy}
+                  onclick={() => void revokeSubscriber(sub.buyerPub ?? '')}
+                >
+                  Revoke
+                </button>
+              </div>
+            {/each}
+            {#each activeFollowedPeers as fsub (fsub.subId)}
+              <div class="sc-peer-row xs">
+                <div class="sc-peer-main">
+                  <span class="ok">Following</span>
+                  <strong class="mono">{fsub.sellerPub && fsub.sellerPub.length > 26 ? `${fsub.sellerPub.slice(0, 18)}…` : fsub.sellerPub}</strong>
+                  {#if fsub.lastBlogsSeq}
+                    <span class="mut2 mono">· #{fsub.lastBlogsSeq}</span>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </section>
+  {/if}
 
   <!-- Citation Context Banner (shown when landed via ?receipt=nektarr1...&cite=N or Verify/Playground click) -->
   {#if deepLink?.receipt}
@@ -1085,61 +1382,6 @@
       </div>
       {#if citeReceipt?.truthNote}
         <p class="cb-note xs mut">{citeReceipt.truthNote}</p>
-      {/if}
-    </div>
-  {/if}
-
-  <!-- Derived Lineage Strip -->
-  {#if fact.aorgKind === 'derived' || (fact.refines && fact.refines.length > 0)}
-    {@const derivedEdges = fact.refines ?? []}
-    {@const activeCascade = (s.cascadeInbox ?? []).find(
-      (item) => item.derivedShard === fact.shard && (item.newDerivedSeq === fact.seq || item.oldDerivedSeq === fact.seq)
-    )}
-    <div class="lineage-strip" role="region" aria-label="Source notes" data-testid="derived-lineage-strip">
-      <div class="lin-head">
-        <span class="ok sm">Built from {derivedEdges.length} {derivedEdges.length === 1 ? 'other note' : 'other notes'}</span>
-        {#if activeCascade}
-          {#if activeCascade.status === 'updated'}
-            <button
-              type="button"
-              class="lin-link ok xs"
-              data-testid="lineage-cascade-diff-btn"
-              onclick={() => {
-                if (allRevisions.length > 1) {
-                  compareOpen = true
-                  showHistory = true
-                  if (activeCascade.prevRev && allRevisions.some((r) => r.rev === activeCascade.prevRev)) {
-                    compareFromRev = activeCascade.prevRev
-                  }
-                  if (activeCascade.newRev && allRevisions.some((r) => r.rev === activeCascade.newRev)) {
-                    compareToRev = activeCascade.newRev
-                  }
-                }
-              }}
-            >
-              Auto-updated{#if activeCascade.oldEntity && activeCascade.newEntity}: {activeCascade.oldEntity} → {activeCascade.newEntity}{/if} · View diff
-            </button>
-          {:else}
-            <span class="amber xs">Source changed · Needs review</span>
-          {/if}
-        {/if}
-      </div>
-      {#if derivedEdges.length > 0}
-        <div class="lin-links">
-          {#each derivedEdges as edge, eIdx (`${edge.targetShard}#${edge.targetSeq ?? ''}:${eIdx}`)}
-            {@const edgeClaim = edge.targetClaim ?? edge.claimIndex}
-            {#if eIdx > 0}<span class="mut xs" aria-hidden="true">·</span>{/if}
-            <button
-              type="button"
-              class="lin-link"
-              onclick={() => onOpenMemory?.(edge.targetShard, edge.targetSeq)}
-            >
-              <span>{prettyMemoryName(edge.targetShard)}</span>
-              {#if developerMode && edge.targetSeq}<span class="mono xs mut">#{edge.targetSeq}</span>{/if}
-              {#if developerMode && typeof edgeClaim === 'number'}<span class="mono xs mut">· c{edgeClaim + 1}</span>{/if}
-            </button>
-          {/each}
-        </div>
       {/if}
     </div>
   {/if}
@@ -1565,11 +1807,11 @@
           {viewProofBusy ? 'Opening…' : 'View proof'}
         </button>
         <button type="button" class="btn-ghost" disabled={proving} onclick={() => void onProveFact(fact)}>
-          {proving ? 'Preparing…' : 'Download proof file'}
+          {proving ? 'Preparing…' : 'Download proof'}
         </button>
         {#if developerMode}
           <button type="button" class="text-act" disabled={copyBusy} onclick={() => void copyProofCode()}>
-            Copy proof code
+            Copy code
           </button>
         {/if}
       </div>
@@ -1579,14 +1821,102 @@
           {anchoring ? 'Locking…' : 'Lock now'}
         </button>
         <span class="mut sm">
-          Saved on your computer. Lock it to create a tamper-proof record.
+          Saved locally — lock to make it tamper-proof.
         </span>
+      </div>
+    {/if}
+
+    <!-- Quiet Provenance & Linked Sources (collapsed by default so the note text stays hero) -->
+    {#if links.writtenBy || links.recalledBy.length > 0 || fact.aorgKind === 'derived' || (fact.refines && fact.refines.length > 0)}
+      <div class="quiet-meta">
+        {#if links.writtenBy || links.recalledBy.length > 0}
+          <div class="tp-handoff xs mut" data-testid="memory-handoff-line">
+            {#if links.writtenBy}
+              <span><strong class="handoff-agent">{links.writtenBy}</strong></span>
+            {/if}
+            {#if links.writtenBy && links.recalledBy.length > 0}
+              <span class="handoff-arrow" aria-hidden="true">→</span>
+            {/if}
+            {#if links.recalledBy.length > 0}
+              <span>Used by <strong class="handoff-agent">{links.recalledBy.slice(0, 3).join(', ')}</strong></span>
+            {/if}
+          </div>
+        {/if}
+
+        {#if fact.aorgKind === 'derived' || (fact.refines && fact.refines.length > 0)}
+          {@const derivedEdges = fact.refines ?? []}
+          {@const activeCascade = (s.cascadeInbox ?? []).find(
+            (item) => item.derivedShard === fact.shard && (item.newDerivedSeq === fact.seq || item.oldDerivedSeq === fact.seq)
+          )}
+          <div class="lineage-fold" data-testid="derived-lineage-strip">
+            <div class="lin-head">
+              <button
+                type="button"
+                class="lin-toggle xs"
+                aria-expanded={lineageOpen || Boolean(activeCascade)}
+                onclick={() => (lineageOpen = !lineageOpen)}
+                data-testid="derived-lineage-toggle"
+              >
+                <span class="ok">Built from {derivedEdges.length} {derivedEdges.length === 1 ? 'note' : 'notes'}</span>
+                <span class="mut2">{lineageOpen || Boolean(activeCascade) ? '▴' : '▾'}</span>
+              </button>
+              {#if activeCascade}
+                {#if activeCascade.status === 'updated'}
+                  <button
+                    type="button"
+                    class="lin-link ok xs"
+                    data-testid="lineage-cascade-diff-btn"
+                    onclick={() => {
+                      if (allRevisions.length > 1) {
+                        compareOpen = true
+                        showHistory = true
+                        if (activeCascade.prevRev && allRevisions.some((r) => r.rev === activeCascade.prevRev)) {
+                          compareFromRev = activeCascade.prevRev
+                        }
+                        if (activeCascade.newRev && allRevisions.some((r) => r.rev === activeCascade.newRev)) {
+                          compareToRev = activeCascade.newRev
+                        }
+                      }
+                    }}
+                  >
+                    Auto-updated · View diff
+                  </button>
+                {:else}
+                  <span class="amber xs">Source changed</span>
+                {/if}
+              {/if}
+            </div>
+            {#if (lineageOpen || Boolean(activeCascade)) && derivedEdges.length > 0}
+              <div class="lin-links">
+                {#each derivedEdges as edge, eIdx (`${edge.targetShard}#${edge.targetSeq ?? ''}:${eIdx}`)}
+                  {@const edgeClaim = edge.targetClaim ?? edge.claimIndex}
+                  {@const srcFact = findSourceFact(edge.targetShard, edge.targetSeq)}
+                  {@const srcSnippet = srcFact?.text ? firstLine(srcFact.text, 56) : ''}
+                  <button
+                    type="button"
+                    class="lin-link"
+                    title={srcFact?.text || `${prettyMemoryName(edge.targetShard)}${edge.targetSeq ? ` #${edge.targetSeq}` : ''}`}
+                    onclick={() => onOpenMemory?.(edge.targetShard, edge.targetSeq)}
+                  >
+                    <span class="lin-ref">
+                      {prettyMemoryName(edge.targetShard)}{#if edge.targetSeq} <span class="mono xs mut">#{edge.targetSeq}</span>{/if}
+                    </span>
+                    {#if srcSnippet}
+                      <span class="lin-snip xs mut">— {srcSnippet}</span>
+                    {/if}
+                    {#if developerMode && typeof edgeClaim === 'number'}<span class="mono xs mut">· c{edgeClaim + 1}</span>{/if}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
       </div>
     {/if}
 
     {#if backlinks.length > 0}
       <div class="backlinks-box" data-testid="memory-backlinks">
-        <span class="bl-kicker xs mut">LINKED BY ({backlinks.length})</span>
+        <span class="bl-kicker xs mut">Linked by ({backlinks.length})</span>
         <div class="bl-list">
           {#each backlinks as bl (`${bl.shard}#${bl.seq}`)}
             <button
@@ -1603,7 +1933,7 @@
     {/if}
   </section>
 
-  <!-- Store Status Footer (shown only when listed, editing, or in Developer Mode) -->
+  <!-- Store Status Footer (clean hairline row instead of heavy box) -->
   {#if marketEnabled && (isListedLive || links.listing || marketEditOpen || developerMode)}
     <section class="mkt-strip" aria-label="Store listing" data-testid="memory-market-footer">
       <div class="ms-row">
@@ -1618,23 +1948,23 @@
             onclick={() => void toggleMarketPublish()}
           >
             <span class="sw-track" aria-hidden="true"><span class="sw-thumb"></span></span>
-            <span class="sw-label">{isListedLive ? 'Listed for sale' : 'Not listed'}</span>
+            <span class="sw-label">{isListedLive ? 'In Store' : 'Not listed'}</span>
           </button>
         {/if}
 
         <div class="ms-meta">
           {#if isListedLive && links.listing}
-            <span class="ok sm">Listed for sale</span>
+            <span class="ok xs">In Store</span>
             <span class="mut2">·</span>
-            <span class="mono num ok" title={SATS_TOOLTIP}>{fmtSatsLabel(links.listing.priceSats ?? 0)}</span>
+            <span class="mono num xs ok" title={SATS_TOOLTIP}>{fmtSatsLabel(links.listing.priceSats ?? 0)}</span>
             {#if developerMode}
-              <span class="mut">· {formatRightsLabel(links.listing.usageRights)}</span>
-              <span class="mut">· {formatFreshnessLabel(links.listing.freshnessClass)}</span>
+              <span class="mut xs">· {formatRightsLabel(links.listing.usageRights)}</span>
+              <span class="mut xs">· {formatFreshnessLabel(links.listing.freshnessClass)}</span>
             {/if}
           {:else if links.listing}
-            <span class="amber sm">Paused · {fmtSatsLabel(links.listing.priceSats ?? 0)}</span>
+            <span class="amber xs">Paused · {fmtSatsLabel(links.listing.priceSats ?? 0)}</span>
           {:else}
-            <span class="mut sm">Share this notebook in Store</span>
+            <span class="mut xs">List in Store</span>
           {/if}
         </div>
 
@@ -1645,7 +1975,7 @@
             aria-expanded={marketEditOpen}
             onclick={() => (marketEditOpen = !marketEditOpen)}
           >
-            {marketEditOpen ? 'Close' : isListedLive ? 'Edit price' : 'Sell in Store'}
+            {marketEditOpen ? 'Close' : isListedLive ? 'Edit price' : 'Sell'}
           </button>
           {#if developerMode}
             <button type="button" class="text-act accent" onclick={() => onOpenShelf(fact.shard)}>
@@ -1974,15 +2304,13 @@
     flex-wrap: wrap;
   }
 
-  /* Direct Market Publish Strip */
+  /* Direct Market Publish Strip (quiet hairline row) */
   .mkt-strip {
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
-    padding: 0.65rem 0.8rem;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    padding: 0.65rem 0 0;
+    border-top: 1px solid var(--line);
   }
   .ms-row {
     display: flex;
@@ -2069,26 +2397,191 @@
     min-width: 96px;
   }
 
-  .lineage-strip {
+  .share-card {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    padding: 0.52rem 0.72rem;
-    border-left: 2px solid var(--ok);
-    background: var(--ok-soft);
-    border-radius: 0 6px 6px 0;
+    gap: 0.72rem;
+    padding: 0.9rem 1rem;
+    border-radius: 10px;
+    border: 1px solid var(--line2);
+    background: var(--surf);
+  }
+  .sc-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .sc-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+  .sc-title-line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 13.5px;
+    color: var(--ink);
+  }
+  .sc-head-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }
+  .sc-close {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--mut);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sc-close:hover {
+    color: var(--ink);
+    background: var(--surf2);
+  }
+  .sc-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+  }
+  .sc-sep {
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--line);
+  }
+  .sc-lbl {
+    font-weight: 500;
+  }
+  .sc-input {
+    width: 100%;
+    background: var(--bg-deep);
+    border: 1px solid var(--line2);
+    border-radius: 7px;
+    padding: 0.44rem 0.68rem;
+    font-size: var(--text-sm);
+    color: var(--ink);
+  }
+  .sc-input:focus {
+    outline: none;
+    border-color: var(--amber);
+  }
+  .sc-row-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .sc-chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+  }
+  .sc-chk input {
+    accent-color: var(--amber);
+    margin: 0;
+  }
+  .sc-btn {
+    padding: 0.34rem 0.78rem;
+    font-size: 12.5px;
+  }
+  .sc-inline,
+  .sc-invite-box {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .sc-inline .sc-input,
+  .sc-invite-box .sc-input {
+    flex: 1;
+    min-width: 0;
+  }
+  .sc-peers {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+  }
+  .sc-peer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg-deep);
+  }
+  .sc-peer-main {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .sc-revoke {
+    background: none;
+    border: 0;
+    padding: 0.1rem 0.25rem;
+    cursor: pointer;
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+  .sc-revoke:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .m0 {
+    margin: 0;
+  }
+
+  .quiet-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding-top: 0.35rem;
+  }
+  .lineage-fold {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
   }
   .lin-head {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .lin-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--mut);
+    cursor: pointer;
     font-weight: 500;
+  }
+  .lin-toggle:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .lin-links {
     display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.26rem;
   }
   .lin-link {
     background: none;
@@ -2096,16 +2589,24 @@
     padding: 0;
     display: inline-flex;
     align-items: baseline;
-    gap: 0.25rem;
+    flex-wrap: wrap;
+    gap: 0.32rem;
+    text-align: left;
     color: var(--ink);
     font-size: var(--text-sm);
     font-weight: 500;
     cursor: pointer;
+  }
+  .lin-ref {
     text-decoration: underline;
     text-decoration-color: var(--line2);
     text-underline-offset: 3px;
   }
-  .lin-link:hover {
+  .lin-snip {
+    font-weight: 400;
+    text-decoration: none;
+  }
+  .lin-link:hover .lin-ref {
     color: var(--amber);
     text-decoration-color: var(--amber);
   }

@@ -6,7 +6,7 @@ import type {
   RepoAnchorSummary,
   State
 } from './types'
-import { prettyMemoryName } from './format'
+import { prettyMemoryName } from './format.ts'
 
 export interface SealRecord {
   key: string

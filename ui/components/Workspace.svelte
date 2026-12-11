@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy } from 'svelte'
   import type {
     DockClient,
     FeedFragment,
@@ -27,6 +27,14 @@
   import { CLEARANCE_TIERS, clearanceTierForLevel, type ClearanceTierId } from '../lib/trust'
   import { detectOntologyConflict, projectFragmentsAtBlock } from '../lib/governance'
   import { isDockLiveState } from '../lib/playground'
+  import {
+    describeVoiceError,
+    getSpeechRecognitionCtor,
+    mergeVoiceTranscript,
+    type SpeechRecognitionInstance
+  } from '../lib/voiceInput'
+  import { parseInlineNotebookTag, suggestNotebookForNote } from '../lib/friendlyUx'
+  import type { ToastUndoAction } from '../lib/appActions'
   import type { ResolvedTheme } from '../lib/theme'
   import ThreadPanel from './ThreadPanel.svelte'
   import ReceiptXRay from './ReceiptXRay.svelte'
@@ -44,6 +52,10 @@
     playgroundTab?: PlaygroundTab
     playgroundTabSeq?: number
     playgroundMemory?: string
+    playgroundClientId?: string
+    playgroundClientSeq?: number
+    playgroundInitialQuestion?: string
+    focusCaptureSeq?: number
     memoryDeepLink?: MemoryDeepLink | null
     marketEnabled: boolean
     complianceMode?: boolean
@@ -64,13 +76,17 @@
     onNavigateUrl?: (href: string, replace?: boolean) => void
     onPlaygroundTabChange?: (tab: PlaygroundTab) => void
     onPlaygroundMemoryChange?: (shard: string) => void
+    isStorePinnedHome?: boolean
+    onTogglePinStoreHome?: () => void
+    showFiatHints?: boolean
+    onTestUnlockedPack?: (shard: string) => void
     onOpenAppsSheet: () => void
     onOpenWalletSheet: () => void
     onOpenSettingsSheet: () => void
     onRefreshDock: () => Promise<void>
     onForgetFact: (shard: string, seq: number) => void
     onRefresh: () => Promise<void>
-    onToast: (msg: string, isErr?: boolean) => void
+    onToast: (msg: string, isErr?: boolean, undo?: ToastUndoAction) => void
   }
 
   let {
@@ -81,6 +97,10 @@
     playgroundTab = 'chat',
     playgroundTabSeq = 0,
     playgroundMemory = '',
+    playgroundClientId = '',
+    playgroundClientSeq = 0,
+    playgroundInitialQuestion = '',
+    focusCaptureSeq = 0,
     memoryDeepLink = null,
     marketEnabled,
     complianceMode = false,
@@ -101,6 +121,10 @@
     onNavigateUrl,
     onPlaygroundTabChange,
     onPlaygroundMemoryChange,
+    isStorePinnedHome = false,
+    onTogglePinStoreHome,
+    showFiatHints = true,
+    onTestUnlockedPack,
     onOpenAppsSheet,
     onOpenWalletSheet,
     onOpenSettingsSheet,
@@ -201,157 +225,6 @@
   let importBusy = $state(false)
   let fileInputEl = $state<HTMLInputElement | null>(null)
 
-  // Inline 1-way Share / Subscriptions drawer state
-  interface SyncSubscriptionRow {
-    subId: string
-    role?: string
-    mode?: string
-    shard: string
-    targetShard?: string
-    buyerPub?: string
-    sellerPub?: string
-    feedUrl?: string
-    lastBlogsSeq?: number
-    active: boolean
-  }
-  interface SyncStatusPayload {
-    enabled?: boolean
-    identityPub?: string
-    headCommits?: Record<string, string>
-    subscriptions?: SyncSubscriptionRow[]
-  }
-  let shareOpen = $state(false)
-  let syncBusy = $state(false)
-  let sharePeerInput = $state('')
-  let shareMutual = $state(false)
-  let shareInviteOut = $state('')
-  let followInviteInput = $state('')
-  let syncStatus = $state<SyncStatusPayload | null>(null)
-
-  const activeShareMemory = $derived(
-    notebookFilter ? notebookFilter : newNotebookMode ? sanitizeNotebookSlug(newNotebookName) || 'default' : rememberShard || 'default'
-  )
-  const activeHeadCommit = $derived(syncStatus?.headCommits?.[activeShareMemory] ?? '')
-  const activeSubscribers = $derived(
-    (syncStatus?.subscriptions ?? []).filter(
-      (r) => r.active && r.role === 'subscriber' && r.shard === activeShareMemory
-    )
-  )
-  const activeFollowedPeers = $derived(
-    (syncStatus?.subscriptions ?? []).filter(
-      (r) => r.active && r.role === 'buyer' && (r.targetShard === activeShareMemory || r.shard === activeShareMemory)
-    )
-  )
-
-  async function refreshSyncStatus() {
-    const res = await operatorJSON<SyncStatusPayload>('GET', '/v1/sync/status', undefined, 'Load subscription status')
-    if (res?.ok && res.data) {
-      syncStatus = res.data
-    }
-  }
-
-  $effect(() => {
-    if (shareOpen) {
-      void refreshSyncStatus()
-    }
-  })
-
-  async function shareActiveMemory() {
-    const peer = sharePeerInput.trim()
-    if (!peer || syncBusy) return
-    syncBusy = true
-    try {
-      const res = await operatorJSON<{ inviteToken?: string; bboxSent?: boolean; mutualRequested?: boolean; error?: string }>(
-        'POST',
-        '/v1/sync',
-        { action: 'share', memory: activeShareMemory, peer, mutual: shareMutual },
-        `Share ${prettyMemoryName(activeShareMemory)} Shareable notes`
-      )
-      if (!res?.ok) {
-        onToast(res?.data?.error || 'Could not share Memory stream', true)
-        return
-      }
-      shareInviteOut = res.data.inviteToken ?? ''
-      await operatorJSON('POST', '/v1/sync', { action: 'push', memory: activeShareMemory }, 'Publish Shareable commits')
-      sharePeerInput = ''
-      await refreshSyncStatus()
-      onToast(
-        res.data.bboxSent
-          ? `Shared ${prettyMemoryName(activeShareMemory)} (Shareable notes only)${res.data.mutualRequested ? ' & requested mutual stream' : ''}`
-          : 'Invite token generated (copy to share with peer)'
-      )
-    } finally {
-      syncBusy = false
-    }
-  }
-
-  async function followInviteStream() {
-    const invite = followInviteInput.trim()
-    if (!invite || syncBusy) return
-    syncBusy = true
-    try {
-      const res = await operatorJSON<{ ok?: boolean; error?: string }>(
-        'POST',
-        '/v1/sync',
-        { action: 'join', invite, memory: activeShareMemory },
-        `Follow 1-way stream into ${prettyMemoryName(activeShareMemory)}`
-      )
-      if (!res?.ok) {
-        onToast(res?.data?.error || 'Invalid or unauthorized invite token', true)
-        return
-      }
-      followInviteInput = ''
-      await refreshSyncStatus()
-      await onRefresh()
-      onToast(`Following peer stream into ${prettyMemoryName(activeShareMemory)}`)
-    } finally {
-      syncBusy = false
-    }
-  }
-
-  async function revokeSubscriber(peerPub: string) {
-    if (!peerPub || syncBusy) return
-    syncBusy = true
-    try {
-      const res = await operatorJSON<{ newEpoch?: number; error?: string }>(
-        'POST',
-        '/v1/sync',
-        { action: 'revoke', memory: activeShareMemory, peer: peerPub },
-        `Revoke subscriber from ${prettyMemoryName(activeShareMemory)}`
-      )
-      if (!res?.ok) {
-        onToast(res?.data?.error || 'Revoke failed', true)
-        return
-      }
-      await refreshSyncStatus()
-      onToast(`Revoked subscriber · rotated key to epoch #${res.data.newEpoch ?? '?'}`)
-    } finally {
-      syncBusy = false
-    }
-  }
-
-  async function syncSubscriptionsNow() {
-    if (syncBusy) return
-    syncBusy = true
-    try {
-      const res = await operatorJSON<{ error?: string }>(
-        'POST',
-        '/v1/sync',
-        { action: 'now', memory: activeShareMemory },
-        'Sync Memory commits'
-      )
-      if (!res?.ok) {
-        onToast(res?.data?.error || 'Sync failed', true)
-        return
-      }
-      await refreshSyncStatus()
-      await onRefresh()
-      onToast(`Synced ${prettyMemoryName(activeShareMemory)}`)
-    } finally {
-      syncBusy = false
-    }
-  }
-
   // First-60-seconds interactive storyline card (auto-hides once complete or dismissed)
   const QS_DISMISS_KEY = 'nektar.quickstart.dismissed'
   const QS_SAVED_KEY = 'nektar.quickstart.saved'
@@ -376,10 +249,97 @@
     } catch {}
   }
 
+  let notesVoiceListening = $state(false)
+  let notesVoiceRec: SpeechRecognitionInstance | null = null
+  let notesVoiceBaseText = ''
+
+  function stopNotesVoice(abort = false) {
+    const rec = notesVoiceRec
+    notesVoiceRec = null
+    notesVoiceListening = false
+    if (!rec) return
+    try {
+      if (abort) rec.abort()
+      else rec.stop()
+    } catch {}
+  }
+
+  function toggleNotesVoice() {
+    if (notesVoiceListening) {
+      stopNotesVoice(false)
+      return
+    }
+    const Ctor = getSpeechRecognitionCtor()
+    if (!Ctor) {
+      onToast(describeVoiceError('unsupported'), true)
+      return
+    }
+    try {
+      const rec = new Ctor()
+      rec.continuous = false
+      rec.interimResults = true
+      rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US'
+      notesVoiceBaseText = rememberText.trim()
+      let finalized = ''
+
+      rec.onstart = () => {
+        notesVoiceListening = true
+      }
+      rec.onresult = (ev) => {
+        let interim = ''
+        let finals = finalized
+        for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+          const res = ev.results[i]
+          const chunk = res?.[0]?.transcript ?? ''
+          if (!chunk) continue
+          if (res?.isFinal) finals = `${finals} ${chunk}`.trim()
+          else interim = `${interim} ${chunk}`.trim()
+        }
+        finalized = finals
+        rememberText = mergeVoiceTranscript(notesVoiceBaseText, finalized, interim)
+      }
+      rec.onerror = (ev) => {
+        const msg = describeVoiceError(ev.error)
+        notesVoiceRec = null
+        notesVoiceListening = false
+        if (msg) onToast(msg, true)
+      }
+      rec.onend = () => {
+        notesVoiceRec = null
+        notesVoiceListening = false
+        rememberInputEl?.focus()
+      }
+      notesVoiceRec = rec
+      rec.start()
+    } catch {
+      notesVoiceRec = null
+      notesVoiceListening = false
+      onToast(describeVoiceError('unsupported'), true)
+    }
+  }
+
+  onDestroy(() => {
+    stopNotesVoice(true)
+  })
+
+  let lastAppliedFocusCaptureSeq = 0
   $effect(() => {
-    if (notebookFilter) {
-      rememberShard = notebookFilter
-      newNotebookMode = false
+    if (focusCaptureSeq > 0 && focusCaptureSeq !== lastAppliedFocusCaptureSeq && lens === 'memories') {
+      lastAppliedFocusCaptureSeq = focusCaptureSeq
+      requestAnimationFrame(() => rememberInputEl?.focus())
+    }
+  })
+
+  let lastSyncedNotebookFilter = ''
+  $effect(() => {
+    if (notebookFilter !== lastSyncedNotebookFilter) {
+      lastSyncedNotebookFilter = notebookFilter
+      if (notebookFilter) {
+        rememberShard = notebookFilter
+        newNotebookMode = false
+      } else if (!newNotebookMode) {
+        rememberShard = 'default'
+      }
     }
   })
 
@@ -597,13 +557,36 @@
     )
   }
 
+  const smartNotebookSuggestion = $derived(
+    newNotebookMode
+      ? null
+      : suggestNotebookForNote(
+          rememberText,
+          rememberShard || 'default',
+          notebooks.map((n) => ({ id: n.id, name: n.name })),
+          (s.feed ?? []).map((f) => ({ shard: f.shard, text: f.text }))
+        )
+  )
+
   async function saveFact(e?: Event) {
     e?.preventDefault()
-    const text = rememberText.trim()
-    if (!text || rememberBusy) return
+    if (notesVoiceListening) stopNotesVoice(false)
+    const rawText = rememberText.trim()
+    if (!rawText || rememberBusy) return
     rememberBusy = true
     try {
-      const shard = newNotebookMode ? sanitizeNotebookSlug(newNotebookName) : rememberShard || notebookFilter || 'default'
+      const parsedTag = parseInlineNotebookTag(
+        rawText,
+        notebooks.map((n) => ({ id: n.id, name: n.name }))
+      )
+      const text = parsedTag.cleanedText || rawText
+      const shard = newNotebookMode
+        ? sanitizeNotebookSlug(newNotebookName)
+        : parsedTag.matchedShard ||
+          (parsedTag.newSlug ? sanitizeNotebookSlug(parsedTag.newSlug) : null) ||
+          rememberShard ||
+          notebookFilter ||
+          'default'
       let refinesPayload: Array<{ targetShard: string; targetSeq: number; kind: string; reason: string }> | undefined
       if (rememberSourceCoord.includes('#')) {
         const [tSh, tSqRaw] = rememberSourceCoord.split('#')
@@ -1229,6 +1212,9 @@
     initialTab={playgroundTab}
     initialTabSeq={playgroundTabSeq}
     scopedMemory={playgroundMemory}
+    initialClientId={playgroundClientId}
+    initialClientSeq={playgroundClientSeq}
+    initialQuestion={playgroundInitialQuestion}
     onClearScopedMemory={() => onPlaygroundMemoryChange?.('')}
     onTabChange={onPlaygroundTabChange}
     {marketEnabled}
@@ -1414,12 +1400,17 @@
   <section class="market-solo" aria-label="Store dashboard">
     <MarketDashboard
       {s}
+      {pulse}
       {anchoring}
       {complianceMode}
       {developerMode}
+      {isStorePinnedHome}
+      {onTogglePinStoreHome}
+      {showFiatHints}
       highlightShard={marketHighlightShard}
       onAnchorShard={(sh) => anchorShard(sh)}
       onOpenMemory={openMemoryInWorkspace}
+      onTestUnlockedPack={onTestUnlockedPack}
       onInspectReceipt={inspectReceiptInVerify}
       onOpenPolicySettings={onOpenSettingsSheet}
       {onOpenWalletSheet}
@@ -1464,10 +1455,50 @@
   <div class="split">
     <section class="list-col" aria-label="Notes list">
       {#if lens === 'memories'}
-        <p class="lens-sub mut sm">Write rules your AI must follow — locked so nothing can be silently edited.</p>
-
-        <!-- Calm Capture Bar -->
-        <form class="omnibar" onsubmit={saveFact}>
+        <!-- Calm Capture Bar (Input flush-left, target notebook quiet on the right) -->
+        <form class="omnibar" class:recording={notesVoiceListening} onsubmit={saveFact}>
+          <label class="sr-only" for="remember-input">Write a note or rule</label>
+          <input
+            id="remember-input"
+            bind:this={rememberInputEl}
+            type="text"
+            class="omni-in"
+            bind:value={rememberText}
+            placeholder={notesVoiceListening
+              ? 'Listening… speak a note or rule'
+              : (!newNotebookMode && rememberShard === 'output-rules') || (newNotebookMode && sanitizeNotebookSlug(newNotebookName) === 'output-rules')
+                ? 'Example: Use bullets and never use JSON  (or: format: table)'
+                : 'Write a note or rule for your AI…'}
+            disabled={rememberBusy}
+            onkeydown={(e) => {
+              if (e.key === 'Escape' && notesVoiceListening) {
+                e.preventDefault()
+                stopNotesVoice(false)
+              }
+            }}
+          />
+          <button
+            type="button"
+            class="omni-voice"
+            class:listening={notesVoiceListening}
+            aria-label={notesVoiceListening ? 'Stop voice dictation' : 'Dictate note by voice'}
+            aria-pressed={notesVoiceListening}
+            title={notesVoiceListening ? 'Stop dictation (Esc)' : 'Voice input (speech to text)'}
+            data-testid="notes-voice-btn"
+            disabled={rememberBusy}
+            onclick={toggleNotesVoice}
+          >
+            {#if notesVoiceListening}
+              <span class="omni-rec-dot" aria-hidden="true"></span>
+              <span>Stop</span>
+            {:else}
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" x2="12" y1="19" y2="22" />
+              </svg>
+            {/if}
+          </button>
           {#if newNotebookMode}
             <input
               type="text"
@@ -1492,7 +1523,7 @@
             </button>
           {:else}
             <select
-              class="nb-target-sel mono"
+              class="nb-target-sel"
               value={rememberShard}
               aria-label="Target notebook"
               data-testid="capture-notebook-select"
@@ -1508,26 +1539,14 @@
               }}
             >
               {#if !notebooks.some((n) => n.id === 'default')}
-                <option value="default">in default</option>
+                <option value="default">default</option>
               {/if}
               {#each notebooks as nb (nb.id)}
-                <option value={nb.id}>in {nb.name}</option>
+                <option value={nb.id}>{nb.name}</option>
               {/each}
               <option value="__new__">+ New notebook…</option>
             </select>
           {/if}
-          <label class="sr-only" for="remember-input">Write a note or rule</label>
-          <input
-            id="remember-input"
-            bind:this={rememberInputEl}
-            type="text"
-            class="omni-in"
-            bind:value={rememberText}
-            placeholder={(!newNotebookMode && rememberShard === 'output-rules') || (newNotebookMode && sanitizeNotebookSlug(newNotebookName) === 'output-rules')
-              ? 'Example: Use bullets and never use JSON  (or: format: table)'
-              : 'Write a note or rule for your AI…'}
-            disabled={rememberBusy}
-          />
           {#if rememberText.trim()}
             <button type="submit" class="omni-go" disabled={rememberBusy}>{rememberBusy ? 'Saving…' : 'Save'}</button>
           {/if}
@@ -1551,6 +1570,19 @@
                 <span class="ok">· Linked</span>
               {/if}
             </button>
+            {#if smartNotebookSuggestion}
+              <button
+                type="button"
+                class="smart-nb-chip xs"
+                data-testid="smart-notebook-chip"
+                title={smartNotebookSuggestion.reason}
+                onclick={() => {
+                  rememberShard = smartNotebookSuggestion.shard
+                }}
+              >
+                → {smartNotebookSuggestion.name}
+              </button>
+            {/if}
             {#if rememberText.trim().length > 0 && !rememberOptsOpen}
               <span class="xs mut2" title={clearanceTierForLevel(rememberLevel).description}>
                 Access: {clearanceTierForLevel(rememberLevel).label}
@@ -1558,19 +1590,6 @@
             {/if}
           </div>
           <div class="cap-util-right">
-            <button
-              type="button"
-              class="cap-opt-link xs"
-              class:on={shareOpen || activeSubscribers.length > 0 || activeFollowedPeers.length > 0}
-              aria-expanded={shareOpen}
-              onclick={() => (shareOpen = !shareOpen)}
-              data-testid="memories-share-toggle"
-            >
-              {shareOpen ? 'Close sharing ▴' : 'Share / Subscriptions'}
-              {#if activeSubscribers.length > 0 || activeFollowedPeers.length > 0}
-                <span class="ok">· {activeSubscribers.length + activeFollowedPeers.length}</span>
-              {/if}
-            </button>
             <button
               type="button"
               class="cap-opt-link xs"
@@ -1646,112 +1665,6 @@
           </div>
         {/if}
 
-        {#if shareOpen}
-          <div class="sub-bar share-drawer" data-testid="memories-share-drawer">
-            <div class="share-head xs">
-              <span class="ink2">
-                <strong>{prettyMemoryName(activeShareMemory)}</strong> · shares <span class="amber">Shareable</span> notes only (<em>My AI Apps</em> &amp; <em>Only Me</em> stay on your devices)
-              </span>
-              <div class="share-head-right">
-                {#if activeHeadCommit}
-                  <span class="mono mut2" title={`Current Git HEAD commit: ${activeHeadCommit}`}>
-                    HEAD {activeHeadCommit.slice(0, 10)}
-                  </span>
-                {/if}
-                <button type="button" class="sub-btn" disabled={syncBusy} onclick={() => void syncSubscriptionsNow()}>
-                  {syncBusy ? 'Syncing…' : 'Sync now'}
-                </button>
-              </div>
-            </div>
-
-            <div class="share-row">
-              <input
-                type="text"
-                class="sub-in mono"
-                bind:value={sharePeerInput}
-                placeholder="Share 1-way stream with peer pubkey or handle@nektar.run…"
-                aria-label="Peer pubkey or handle"
-                disabled={syncBusy}
-              />
-              <label class="xs mut share-chk" title="Also send a 1-way request asking this peer to share their stream back">
-                <input type="checkbox" bind:checked={shareMutual} disabled={syncBusy} />
-                <span>Ask peer to share back</span>
-              </label>
-              <button
-                type="button"
-                class="sub-btn"
-                disabled={syncBusy || !sharePeerInput.trim()}
-                onclick={() => void shareActiveMemory()}
-              >
-                Share
-              </button>
-            </div>
-
-            {#if shareInviteOut}
-              <div class="share-row xs">
-                <input type="text" class="sub-in mono" readonly value={shareInviteOut} aria-label="Generated invite token" />
-                <button
-                  type="button"
-                  class="sub-btn"
-                  onclick={() => {
-                    void navigator.clipboard?.writeText(shareInviteOut)
-                    onToast('Copied encrypted 1-way invite token')
-                  }}
-                >
-                  Copy invite
-                </button>
-              </div>
-            {/if}
-
-            <div class="share-row">
-              <input
-                type="text"
-                class="sub-in mono"
-                bind:value={followInviteInput}
-                placeholder="Follow a peer’s 1-way invite token into this Memory…"
-                aria-label="Follow invite token"
-                disabled={syncBusy}
-              />
-              <button
-                type="button"
-                class="sub-btn"
-                disabled={syncBusy || !followInviteInput.trim()}
-                onclick={() => void followInviteStream()}
-              >
-                Follow
-              </button>
-            </div>
-
-            {#if activeSubscribers.length > 0 || activeFollowedPeers.length > 0}
-              <div class="share-lists xs">
-                {#each activeSubscribers as sub (sub.subId)}
-                  <div class="share-pill">
-                    <span class="mut">Subscriber</span>
-                    <span class="mono">{(sub.buyerPub ?? '').slice(0, 14)}…</span>
-                    <button
-                      type="button"
-                      class="pc-link bad"
-                      disabled={syncBusy}
-                      onclick={() => void revokeSubscriber(sub.buyerPub ?? '')}
-                    >
-                      Revoke
-                    </button>
-                  </div>
-                {/each}
-                {#each activeFollowedPeers as fsub (fsub.subId)}
-                  <div class="share-pill">
-                    <span class="ok">Following</span>
-                    <span class="mono">{(fsub.sellerPub ?? '').slice(0, 14)}…</span>
-                    {#if fsub.lastBlogsSeq}
-                      <span class="mut2 mono">seq #{fsub.lastBlogsSeq}</span>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/if}
-
         {#if importOpen}
           <div class="sub-bar">
             <input
@@ -1815,9 +1728,9 @@
                   <strong class="amber num">{queuedCount} {queuedCount === 1 ? 'draft' : 'drafts'}</strong>
                   <span class="mut">
                     {#if anchorMode === 'auto' && brc100Gate.allowed}
-                      · locking automatically in <span class="mono">{countdownSec}s</span>
+                      · locking in <span class="mono">{countdownSec}s</span>
                     {:else}
-                      · saved locally · waiting to lock
+                      · waiting to lock
                     {/if}
                   </span>
                 </span>
@@ -2010,19 +1923,14 @@
                 <span class="mr-txt" class:dim={info.locked}>{info.title}</span>
                 <span class="mr-sub">
                   <span>{prettyMemoryName(f.shard)}</span>
-                  {#if !qsUserSaved && SAMPLE_SHARDS.has(f.shard)}
-                    <span class="mut">· Sample</span>
-                  {/if}
                   {#if cascadeHit}
                     {#if cascadeHit.status === 'updated'}
                       <span class="ok" data-testid="note-cascade-badge">
-                        · Auto-updated{#if cascadeHit.oldEntity && cascadeHit.newEntity} ({cascadeHit.oldEntity} → {cascadeHit.newEntity}){/if}
+                        · Updated{#if cascadeHit.oldEntity && cascadeHit.newEntity} ({cascadeHit.oldEntity} → {cascadeHit.newEntity}){/if}
                       </span>
                     {:else}
-                      <span class="amber" data-testid="note-cascade-badge">· Source changed · review</span>
+                      <span class="amber" data-testid="note-cascade-badge">· Review needed</span>
                     {/if}
-                  {:else if f.aorgKind === 'derived'}
-                    <span class="ok">· Linked</span>
                   {/if}
                   {#if f.retracted}
                     <span class="bad">· Outdated</span>
@@ -2031,7 +1939,7 @@
                   {:else if f.origin === 'bought'}
                     <span class="ok">· Bought</span>
                   {:else if listed?.active}
-                    <span class="ok">· Listed in Store</span>
+                    <span class="ok">· Store</span>
                   {/if}
                   {#if f.createdAt}<span>· {agoUnix(f.createdAt)}</span>{/if}
                 </span>
@@ -2149,6 +2057,24 @@
   }
   .pc-link:hover {
     text-decoration: underline;
+  }
+  .smart-nb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--amber-line);
+    background: var(--amber-soft);
+    color: var(--amber);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .smart-nb-chip:hover {
+    border-color: var(--amber);
+    color: var(--ink);
   }
   .tt-banner {
     display: flex;
@@ -2281,7 +2207,7 @@
   .market-solo {
     max-width: 1320px;
     margin: 0 auto;
-    padding: 1.15rem 1.4rem 3rem;
+    padding: 0.65rem 1.15rem 0.65rem;
   }
 
   /* Split Workspace */
@@ -2316,6 +2242,45 @@
   }
   .omnibar:focus-within {
     border-color: var(--line2);
+  }
+  .omnibar.recording {
+    border-color: var(--bad);
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14);
+  }
+  .omni-voice {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    height: 28px;
+    min-width: 28px;
+    padding: 0 0.36rem;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 130ms var(--ease), background-color 130ms var(--ease);
+  }
+  .omni-voice:hover:not(:disabled) {
+    color: var(--ink);
+    background: var(--surf2);
+  }
+  .omni-voice.listening {
+    color: var(--bad);
+    background: rgba(220, 38, 38, 0.12);
+    padding: 0 0.5rem;
+  }
+  .omni-rec-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bad);
+    flex-shrink: 0;
+    animation: nektar-sonar 1.2s ease-out infinite;
   }
   .omni-in {
     flex: 1;
@@ -2612,15 +2577,28 @@
     gap: 0.4rem;
   }
   .nb-target-sel {
-    max-width: 132px;
-    background: var(--surf2);
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    color: var(--ink2);
+    field-sizing: content;
+    min-width: 72px;
+    max-width: 138px;
+    background: transparent;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--mut);
     font-size: 12px;
-    padding: 0.28rem 0.45rem;
+    padding: 0.28rem 0.35rem 0.28rem 0.55rem;
+    text-overflow: ellipsis;
     cursor: pointer;
     flex-shrink: 0;
+    outline: none;
+  }
+  .nb-target-sel:hover,
+  .nb-target-sel:focus-visible {
+    color: var(--ink);
+  }
+  .nb-target-sel option {
+    background: var(--surf);
+    color: var(--ink);
   }
   .nb-new-in {
     width: 118px;
@@ -2641,24 +2619,35 @@
   .nb-bar {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    flex-wrap: wrap;
+    gap: 0.2rem;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 0.15rem;
+    padding-right: 24px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+  }
+  .nb-bar::-webkit-scrollbar {
+    display: none;
   }
   .nb-pill {
     display: inline-flex;
     align-items: center;
     gap: 0.32rem;
-    padding: 0.22rem 0.56rem;
+    padding: 0.26rem 0.62rem;
     border-radius: 7px;
-    border: 1px solid var(--line);
-    background: var(--surf);
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--mut);
-    font-size: 12px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     transition: border-color 140ms var(--ease), color 140ms var(--ease), background-color 140ms var(--ease);
   }
   .nb-pill:hover {
-    border-color: var(--line2);
+    background: var(--surf);
     color: var(--ink);
   }
   .nb-pill.on {
@@ -2711,49 +2700,6 @@
     align-items: center;
     gap: 0.75rem;
     min-width: 0;
-  }
-  .share-drawer {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.5rem;
-  }
-  .share-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-  .share-head-right {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .share-row {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    flex-wrap: wrap;
-  }
-  .share-chk {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    white-space: nowrap;
-  }
-  .share-lists {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-  .share-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.2rem 0.5rem;
-    border-radius: 6px;
-    border: 1px solid var(--line);
-    background: var(--bg);
   }
   .cap-opt-link {
     background: none;

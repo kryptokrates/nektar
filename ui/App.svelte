@@ -23,9 +23,12 @@
     type ThemePreference
   } from './lib/theme'
   import './lib/appTheme.css'
-  import { buildAppCommands, createAppEventSource, decideApprovalAction, forgetMemoryAction } from './lib/appActions'
+  import { buildAppCommands, createAppEventSource, decideApprovalAction, forgetMemoryAction, type ToastUndoAction } from './lib/appActions'
+  import { prettyMemoryName } from './lib/format'
   import { readComplianceMode, writeComplianceMode } from './lib/governance'
   import { isDockLiveState } from './lib/playground'
+  import { readPinnedHomeLens, writeLastLens, writePinnedHomeLens } from './lib/storePulse'
+  import { readShowFiatHints, writeShowFiatHints } from './lib/friendlyUx'
   import AuthGate from './components/AuthGate.svelte'
   import HeaderBar from './components/HeaderBar.svelte'
   import Workspace from './components/Workspace.svelte'
@@ -40,6 +43,13 @@
   let resolvedTheme = $state<ResolvedTheme>(initialTheme.resolved)
   let complianceMode = $state<boolean>(readComplianceMode())
   let developerMode = $state<boolean>(readDeveloperMode())
+  let pinnedHomeLens = $state<StageLens | null>(readPinnedHomeLens())
+  let showFiatHints = $state<boolean>(readShowFiatHints())
+
+  function setShowFiatHints(next: boolean) {
+    showFiatHints = next
+    writeShowFiatHints(next)
+  }
 
   function setComplianceMode(next: boolean) {
     complianceMode = next
@@ -73,6 +83,10 @@
   let playgroundTab = $state<PlaygroundTab>('chat')
   let playgroundTabSeq = $state(0)
   let playgroundMemory = $state('')
+  let playgroundClientId = $state('')
+  let playgroundClientSeq = $state(0)
+  let playgroundInitialQuestion = $state('')
+  let focusCaptureSeq = $state(0)
   let memoryDeepLink = $state<MemoryDeepLink | null>(null)
   let deepLinkNonce = 0
   let sheet = $state<UtilitySheet>('none')
@@ -83,8 +97,11 @@
   let incomingReceiptFile = $state<File | null>(null)
   let incomingFiles = $state<File[]>([])
   let dragDepth = $state(0)
-  let toast = $state<{ msg: string; isErr: boolean } | null>(null)
+  let toast = $state<{ msg: string; isErr: boolean; undo?: ToastUndoAction } | null>(null)
   let toastTimer: ReturnType<typeof setTimeout> | null = null
+  let balanceBumpSats = $state(0)
+  let balanceBumpTimer: ReturnType<typeof setTimeout> | null = null
+  let prevEarnedSats = -1
 
   let pulse = $state<PulseSignal | null>(null)
   let pulseSeq = 0
@@ -108,10 +125,18 @@
   let tokenResolver: ((v: string | null) => void) | null = null
   let confirmResolver: ((ok: boolean) => void) | null = null
 
-  function showToast(msg: string, isErr = false) {
-    toast = { msg, isErr }
+  function showToast(msg: string, isErr = false, undo?: ToastUndoAction) {
+    toast = { msg, isErr, undo }
     if (toastTimer) clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => (toast = null), 3000)
+    toastTimer = setTimeout(() => (toast = null), undo ? 5500 : 3000)
+  }
+
+  async function runToastUndo() {
+    const act = toast?.undo
+    if (!act) return
+    if (toastTimer) clearTimeout(toastTimer)
+    toast = null
+    await act.run()
   }
 
   function promptOperator(reason: string): Promise<string | null> {
@@ -165,7 +190,15 @@
       if (!r.ok) throw new Error(`state ${r.status}`)
       needsAuth = false
       authInitErr = ''
-      s = await r.json()
+      const nextState = (await r.json()) as State
+      const nextEarned = nextState.receipts?.earned ?? 0
+      if (prevEarnedSats >= 0 && nextEarned > prevEarnedSats) {
+        balanceBumpSats = nextEarned - prevEarnedSats
+        if (balanceBumpTimer) clearTimeout(balanceBumpTimer)
+        balanceBumpTimer = setTimeout(() => (balanceBumpSats = 0), 3400)
+      }
+      prevEarnedSats = nextEarned
+      s = nextState
       document.title = 'nektar'
     } catch (e) {
       showToast(String(e), true)
@@ -180,7 +213,7 @@
     }, 180)
   }
 
-  const actionDeps = { showToast, askConfirm, load }
+  const actionDeps = { showToast, askConfirm, load, getState: () => s }
 
   function pushAppUrl(href: string, replace = false) {
     if (typeof window === 'undefined' || !href) return
@@ -195,6 +228,7 @@
   function navigateLens(next: StageLens, replace = false) {
     sheet = 'none'
     lens = next
+    writeLastLens(next)
     if (next !== 'memories') {
       memoryDeepLink = null
     }
@@ -205,6 +239,21 @@
       }),
       replace
     )
+  }
+
+  function togglePinStoreHome() {
+    const next: StageLens | null = pinnedHomeLens === 'market' ? null : 'market'
+    pinnedHomeLens = next
+    writePinnedHomeLens(next)
+    showToast(next === 'market' ? 'Store pinned as your home tab' : 'Default home reset to Notes')
+  }
+
+  function testUnlockedPack(shard: string) {
+    sheet = 'none'
+    playgroundTab = 'chat'
+    playgroundTabSeq += 1
+    playgroundMemory = shard
+    navigateLens('playground')
   }
 
   function syncFromLocation() {
@@ -249,6 +298,11 @@
     }
     if (route.kind === 'metrics') {
       lens = 'metrics'
+      return
+    }
+    const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
+    if (cleanPath === '/' && pinnedHomeLens === 'market' && marketEnabled) {
+      lens = 'market'
       return
     }
     lens = 'memories'
@@ -406,11 +460,65 @@
   onDestroy(() => {
     if (countdownTimer) clearInterval(countdownTimer)
     if (offlineTimer) clearTimeout(offlineTimer)
+    if (balanceBumpTimer) clearTimeout(balanceBumpTimer)
   })
+
+  const defaultAiClient = $derived(
+    dockedApps.find((c) => isDockLiveState(c)) ?? dockedApps.find((c) => c.docked) ?? null
+  )
+
+  function openNewNote() {
+    sheet = 'none'
+    navigateLens('memories')
+    focusCaptureSeq += 1
+  }
+
+  function openTestAsClient(clientId: string, initialQ = '') {
+    sheet = 'none'
+    playgroundTab = 'chat'
+    playgroundTabSeq += 1
+    playgroundClientId = clientId
+    playgroundInitialQuestion = initialQ
+    playgroundClientSeq += 1
+    navigateLens('playground')
+  }
+
+  async function quickSaveNote(text: string) {
+    const clean = text.trim()
+    if (!clean) return
+    const target = notebookFilter || 'default'
+    const r = await postJSON<{ ok?: boolean; shard?: string; error?: string }>('/v1/remember', {
+      text: clean,
+      shard: target,
+      category: 'fact'
+    })
+    if (!r.ok) {
+      showToast(r.data.error ?? 'Could not save note', true)
+      return
+    }
+    showToast(`Saved to ${prettyMemoryName(r.data.shard ?? target)}`)
+    navigateLens('memories')
+    await load()
+  }
+
+  async function lockDraftsNow() {
+    const r = await postJSON<{ ok?: boolean; code?: string; message?: string; error?: string }>('/v1/tools/anchor', {})
+    if (!r.ok) {
+      if (r.data.code === 'BRC100_REQUIRED') {
+        sheet = 'wallet'
+      }
+      showToast(r.data.error ?? 'Could not lock drafts', true)
+      return
+    }
+    showToast(r.data.message ?? 'Drafts locked')
+    await load()
+  }
 
   const commands = $derived(
     buildAppCommands({
       s,
+      dockedApps,
+      queuedCount,
       marketEnabled,
       resolvedTheme,
       developerMode,
@@ -425,6 +533,9 @@
         notebookFilter = repo
       },
       setTheme: setThemePref,
+      onNewNote: openNewNote,
+      onAskClient: (clientId) => openTestAsClient(clientId),
+      onLockDrafts: () => void lockDraftsNow(),
       onToggleDeveloperMode: () => setDeveloperMode(!developerMode)
     })
   )
@@ -543,6 +654,8 @@
       {marketEnabled}
       {showOfflineBanner}
       {developerMode}
+      {showFiatHints}
+      {balanceBumpSats}
       {liveAgentCount}
       {undockedCount}
       brc100={s.treasury.brc100}
@@ -640,6 +753,10 @@
         {playgroundTab}
         {playgroundTabSeq}
         {playgroundMemory}
+        {playgroundClientId}
+        {playgroundClientSeq}
+        {playgroundInitialQuestion}
+        {focusCaptureSeq}
         {memoryDeepLink}
         {marketEnabled}
         {complianceMode}
@@ -673,6 +790,10 @@
             true
           )
         }}
+        isStorePinnedHome={pinnedHomeLens === 'market'}
+        onTogglePinStoreHome={togglePinStoreHome}
+        {showFiatHints}
+        onTestUnlockedPack={testUnlockedPack}
         onOpenAppsSheet={() => (sheet = 'apps')}
         onOpenWalletSheet={() => (sheet = 'wallet')}
         onOpenSettingsSheet={() => (sheet = 'settings')}
@@ -698,7 +819,9 @@
           <AppsSheet
             {marketEnabled}
             {developerMode}
+            feed={s.feed}
             onDockChanged={() => void loadDock()}
+            onTestAsClient={(clientId) => openTestAsClient(clientId)}
             onOpenPlaygroundDocks={() => {
               sheet = 'none'
               playgroundTab = 'docks'
@@ -713,6 +836,8 @@
             {s}
             {marketEnabled}
             {developerMode}
+            {showFiatHints}
+            onChangeShowFiatHints={setShowFiatHints}
             onRefresh={load}
             onToast={showToast}
             onConfirm={askConfirm}
@@ -728,6 +853,10 @@
             onChangeComplianceMode={setComplianceMode}
             {developerMode}
             onChangeDeveloperMode={setDeveloperMode}
+            {showFiatHints}
+            onChangeShowFiatHints={setShowFiatHints}
+            isStorePinnedHome={pinnedHomeLens === 'market'}
+            onTogglePinStoreHome={togglePinStoreHome}
             {themePref}
             {resolvedTheme}
             onChangeTheme={setThemePref}
@@ -751,7 +880,14 @@
     </div>
   {/if}
 
-  <CommandPalette open={paletteOpen} {commands} onClose={() => (paletteOpen = false)} />
+  <CommandPalette
+    open={paletteOpen}
+    {commands}
+    defaultAiLabel={defaultAiClient?.label || defaultAiClient?.id || 'your AI'}
+    onQuickSaveNote={(text) => void quickSaveNote(text)}
+    onQuickAskAi={(text) => openTestAsClient(defaultAiClient?.id ?? '', text)}
+    onClose={() => (paletteOpen = false)}
+  />
   <OperatorModal
     mode={modalMode}
     title={modalTitle}
@@ -769,7 +905,19 @@
   />
 
   {#if toast}
-    <div class="toast" class:err={toast.isErr} role="status">{toast.msg}</div>
+    <div class="toast" class:err={toast.isErr} role="status" data-testid="app-toast">
+      <span>{toast.msg}</span>
+      {#if toast.undo}
+        <button
+          type="button"
+          class="toast-undo"
+          data-testid="toast-undo-btn"
+          onclick={() => void runToastUndo()}
+        >
+          {toast.undo.label ?? 'Undo'}
+        </button>
+      {/if}
+    </div>
   {/if}
 {/if}
 
@@ -945,14 +1093,33 @@
     z-index: 110;
     background: var(--toast-bg);
     color: var(--toast-ink);
-    padding: 0.5rem 0.9rem;
-    border-radius: 8px;
+    padding: 0.5rem 0.85rem;
+    border-radius: 9px;
     font-size: var(--text-sm);
     font-weight: 600;
     box-shadow: var(--shadow-toast);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
   }
   .toast.err {
     background: var(--toast-err-bg);
     color: var(--toast-err-ink);
+  }
+  .toast-undo {
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 0.16rem 0.55rem;
+    cursor: pointer;
+    opacity: 0.92;
+  }
+  .toast-undo:hover {
+    opacity: 1;
+    background: rgba(128, 128, 128, 0.16);
   }
 </style>

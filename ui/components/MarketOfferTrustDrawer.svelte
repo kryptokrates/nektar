@@ -1,29 +1,30 @@
 <script lang="ts">
-  import type { ZkReadinessState } from '../lib/custodyZk'
-  import type { GovernanceGateDecision, GovernanceRuntimeConfig } from '../lib/governance'
+  import type { GovernanceGateDecision } from '../lib/governance'
   import { getJurisdictionPack } from '../lib/governance'
-  import type { NetworkOffer, OfferProbeResult, RecentBuyAudit } from '../lib/types'
-  import { operatorJSON } from '../lib/api'
+  import type { HubCatalogEntry, NetworkOffer, OfferProbeResult, RecentBuyAudit } from '../lib/types'
+  import { operatorJSON, postJSON } from '../lib/api'
   import { formatFreshnessLabel, formatRightsLabel } from '../lib/diff'
   import { HONESTY_NOTICE, SATS_TOOLTIP, fmtSatsLabel, formatHumanTimestamp } from '../lib/copy'
-  import { agoUnix, shortSha } from '../lib/format'
+  import { formatFiatApprox } from '../lib/friendlyUx'
+  import { agoUnix, shortHash, shortSha } from '../lib/format'
+  import { describeHubIncentive } from '../lib/storefront'
   import { clearanceTierForLevel } from '../lib/trust'
 
   interface Props {
     offer: NetworkOffer
-    governance: GovernanceRuntimeConfig | null
+    hub?: HubCatalogEntry | null
+    policyReasons?: string[]
     developerMode?: boolean
+    showFiatHints?: boolean
     gateDecision: GovernanceGateDecision
     needsOverride: boolean
     acquireBusyId: string | null
     brc100Allowed: boolean
     brc100Code?: 'BRC100_DISCONNECTED' | 'BRC100_NETWORK_MISMATCH'
-    brc100Reason?: string
-    zkStatus?: ZkReadinessState | null
     cachedProbe?: OfferProbeResult | null
     unlockedBuy?: RecentBuyAudit & { receiptToken?: string } | null
     ratingBusyId?: string | null
-    onBuy: (offer: NetworkOffer, opts: { overridePolicy: boolean; usePrivateZk: boolean }) => void
+    onBuy: (offer: NetworkOffer, opts: { overridePolicy: boolean }) => void
     onCancelOverride: () => void
     onOpenPolicySettings: () => void
     onOpenWalletSheet: () => void
@@ -31,22 +32,26 @@
     onProbed?: (offerId: string, res: OfferProbeResult) => void
     onRateDeal?: (dealId: string, outcome: 'useful' | 'misleading') => void
     onOpenMemory?: (shard: string, seq?: number) => void
+    onTestInPlayground?: (shard: string) => void
     onInspectReceipt?: (token: string) => void
+    watched?: boolean
+    onToggleWatch?: () => void
     onBackMobile?: () => void
+    onClose?: () => void
     onToast: (msg: string, isErr?: boolean) => void
   }
 
   let {
     offer,
-    governance = null,
+    hub = null,
+    policyReasons = [],
     developerMode = false,
+    showFiatHints = true,
     gateDecision,
     needsOverride,
     acquireBusyId,
     brc100Allowed,
     brc100Code,
-    brc100Reason,
-    zkStatus = null,
     cachedProbe = null,
     unlockedBuy = null,
     ratingBusyId = null,
@@ -58,57 +63,163 @@
     onProbed,
     onRateDeal,
     onOpenMemory,
+    onTestInPlayground,
     onInspectReceipt,
+    watched = false,
+    onToggleWatch,
     onBackMobile,
+    onClose,
     onToast
   }: Props = $props()
 
   let probeQuestion = $state('')
+  let probeOpen = $state(false)
   let probeBusy = $state(false)
   let probeErr = $state('')
   let localProbe = $state<OfferProbeResult | null>(null)
   let lastOfferId = $state('')
-  let usePrivateZk = $state(false)
   let detailsOpen = $state(false)
+  let bfingerBusy = $state(false)
+  let bfingerVerified = $state<{ handle: string; identityPubKey?: string; tofuPinned?: boolean } | null>(null)
 
   $effect(() => {
     if (offer.id !== lastOfferId) {
       lastOfferId = offer.id
       probeQuestion = ''
+      probeOpen = false
       probeErr = ''
       localProbe = null
-      usePrivateZk = Boolean(governance?.privateZkDefault && offer.zkPrivateBuySupported)
-      detailsOpen = gateDecision.decision === 'DENY'
+      bfingerVerified = null
+      detailsOpen = false
     }
   })
 
+  function domainKind(domain: string): 'postgres' | 'compliance' | 'security' | 'sre' {
+    const d = (domain || '').toLowerCase()
+    if (d.includes('postgres') || d.includes('sql') || d.includes('data')) return 'postgres'
+    if (d.includes('compliance') || d.includes('audit') || d.includes('legal')) return 'compliance'
+    if (d.includes('security') || d.includes('sec')) return 'security'
+    return 'sre'
+  }
+
+  function domainColor(domain: string): string {
+    const k = domainKind(domain)
+    if (k === 'postgres') return '#3b82f6'
+    if (k === 'compliance') return '#16a34a'
+    if (k === 'security') return '#8b5cf6'
+    return '#d97706'
+  }
+
+  function domainTint(domain: string): string {
+    const k = domainKind(domain)
+    if (k === 'postgres') return 'rgba(59, 130, 246, 0.14)'
+    if (k === 'compliance') return 'rgba(22, 163, 74, 0.14)'
+    if (k === 'security') return 'rgba(139, 92, 246, 0.15)'
+    return 'rgba(217, 119, 6, 0.15)'
+  }
+
+  function shortHubLabel(name: string): string {
+    return (name || '')
+      .replace(/\s+Public\s+Hub$/i, '')
+      .replace(/\s+Relay$/i, '')
+      .replace(/\s+Hub$/i, '')
+      .trim() || name
+  }
+
+  const kind = $derived(domainKind(offer.domain))
   const probeRes = $derived(localProbe ?? cachedProbe ?? null)
-  const rep = $derived(offer.reputation)
   const hasProbe = $derived(Boolean(offer.queryEndpoint && (offer.queryPriceSats ?? 0) > 0))
-  const compositePct = $derived(rep && rep.compositeBp > 0 ? Math.round(rep.compositeBp / 100) : null)
-  const outOfPolicy = $derived(gateDecision.decision === 'DENY')
+  const effectiveReasons = $derived(
+    policyReasons.length > 0 ? policyReasons : gateDecision.reasons
+  )
+  const outOfPolicy = $derived(gateDecision.decision === 'DENY' || effectiveReasons.length > 0)
   const stateMode = $derived<'unlocked' | 'probed' | 'encrypted'>(
     unlockedBuy ? 'unlocked' : probeRes ? 'probed' : 'encrypted'
   )
   const jurPack = $derived(getJurisdictionPack(offer.jurisdiction ?? 'global'))
   const clearanceTier = $derived(clearanceTierForLevel(offer.clearanceLevel ?? 0))
+  const hubIncentive = $derived(
+    hub
+      ? describeHubIncentive(hub)
+      : describeHubIncentive({ feePreset: 'free', relayFeeBps: 0, queryFeeSats: 0 })
+  )
+  const shortHubFee = $derived(
+    hubIncentive.modelLabel === 'TermsRoute relay'
+      ? `${((hub?.relayFeeBps ?? 200) / 100).toFixed((hub?.relayFeeBps ?? 200) % 100 === 0 ? 0 : 1)}% relay`
+      : '0% fee'
+  )
 
   const consensusTimeText = $derived.by(() => {
     const ts = offer.consensusTimeUnix ?? offer.updatedAt
     return formatHumanTimestamp(ts) || '—'
   })
 
-  async function runProbeQuery(e: Event) {
-    e.preventDefault()
-    const q = probeQuestion.trim()
-    if (!q || probeBusy || !hasProbe) return
-    if (!brc100Allowed) {
-      onOpenWalletSheet()
-      return
+  async function verifySellerBfinger() {
+    if (bfingerBusy || !offer.sellerHandle) return
+    bfingerBusy = true
+    try {
+      const r = await fetch(`/v1/identity/bfinger/resolve?handle=${encodeURIComponent(offer.sellerHandle)}`)
+      const data = (await r.json().catch(() => ({}))) as {
+        ok?: boolean
+        handle?: string
+        identityPubKey?: string
+        tofuPinned?: boolean
+        error?: string
+      }
+      if (!r.ok || !data.ok) {
+        onToast(data.error ?? `Could not resolve ${offer.sellerHandle}`, true)
+        return
+      }
+      bfingerVerified = {
+        handle: data.handle ?? offer.sellerHandle,
+        identityPubKey: data.identityPubKey ?? offer.sellerPub,
+        tofuPinned: data.tofuPinned !== false
+      }
+      onToast(`Verified ${bfingerVerified.handle}`)
+    } finally {
+      bfingerBusy = false
     }
+  }
+
+  async function copySellerPub() {
+    if (!offer.sellerPub) return
+    await navigator.clipboard.writeText(offer.sellerPub).catch(() => {})
+    onToast('Seller key copied')
+  }
+
+  async function runProbeQuery(e?: Event) {
+    e?.preventDefault()
+    if (probeBusy) return
+    const q = probeQuestion.trim() || `Key takeaway from ${offer.title}`
     probeBusy = true
     probeErr = ''
     try {
+      if (!brc100Allowed) {
+        const r = await postJSON<{
+          ok?: boolean
+          freeSample?: boolean
+          paidSats?: number
+          spvVerifiedCount?: number
+          item?: OfferProbeResult['item']
+          truthNote?: string
+          error?: string
+        }>('/v1/market/free-preview', { offerId: offer.id, question: q })
+        if (!r.ok || r.data.error) {
+          probeErr = r.data.error ?? 'Free preview unavailable'
+          return
+        }
+        const next: OfferProbeResult = {
+          paidSats: 0,
+          spvVerifiedCount: r.data.spvVerifiedCount ?? 1,
+          item: r.data.item,
+          truthNote: r.data.truthNote
+        }
+        localProbe = next
+        onProbed?.(offer.id, next)
+        onToast('Free verified sample loaded (0 sats)')
+        return
+      }
+      if (!hasProbe) return
       const r = await operatorJSON<{
         ok?: boolean
         paidSats?: number
@@ -136,162 +247,175 @@
       }
       localProbe = next
       onProbed?.(offer.id, next)
-      onToast(`Sample answer verified (-${fmtSatsLabel(next.paidSats)})`)
+      onToast(`Sample verified (-${fmtSatsLabel(next.paidSats)})`)
     } finally {
       probeBusy = false
     }
   }
 </script>
 
-<aside class="inspector" data-testid={`offer-inspector-${offer.id}`} aria-label="Knowledge pack details">
-  <header class="ins-hd">
-    <div class="ins-hd-top">
-      {#if onBackMobile}
-        <button type="button" class="back-mobile" onclick={onBackMobile}>← Browse</button>
+<aside class="modal-card" data-testid={`offer-inspector-${offer.id}`} aria-label="Knowledge pack details">
+  <!-- 1. Visual Hero Header -->
+  <header class="m-hd">
+    <div
+      class="m-icon"
+      style={`background:${domainTint(offer.domain)}; color:${domainColor(offer.domain)}`}
+      aria-hidden="true"
+    >
+      {#if kind === 'postgres'}
+        <svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="10" cy="5.5" rx="6" ry="2.5" />
+          <path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9" />
+          <path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
+        </svg>
+      {:else if kind === 'compliance'}
+        <svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 2.5l6 2.5v5c0 3.7-2.6 6.4-6 7.5-3.4-1.1-6-3.8-6-7.5V5l6-2.5z" />
+          <path d="M7.3 10.2l1.8 1.8 3.7-3.8" />
+        </svg>
+      {:else if kind === 'security'}
+        <svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4.5" y="9" width="11" height="8" rx="2" />
+          <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+          <circle cx="10" cy="13" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      {:else}
+        <svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2.5 10.5h3.2l2-5.5 3.6 10 2-4.5h4.2" />
+        </svg>
       {/if}
+    </div>
 
-      <div class="ins-states xs">
-        {#if stateMode === 'unlocked'}
-          <span class="ok">Unlocked · Added to Notes</span>
-        {:else if stateMode === 'probed'}
-          <span class="amber">Sample checked · Locked</span>
-        {:else}
-          <span class="mut">Verified knowledge pack</span>
-        {/if}
-      </div>
-
-      <div class="ins-price mono num" title={SATS_TOOLTIP}>
-        <strong class:ink={!outOfPolicy} class:bad={outOfPolicy}>{fmtSatsLabel(offer.priceSats)}</strong>
+    <div class="m-hd-copy">
+      <h3 class="m-title">{offer.title}</h3>
+      <div class="m-author xs">
+        <button
+          type="button"
+          class="author-btn"
+          title={offer.sellerPub ? `Copy BSV key (${offer.sellerPub})` : offer.sellerHandle}
+          onclick={() => void copySellerPub()}
+        >
+          {offer.sellerHandle}
+        </button>
+        <button
+          type="button"
+          class="verify-chip"
+          class:verified={Boolean(bfingerVerified)}
+          disabled={bfingerBusy}
+          onclick={() => void verifySellerBfinger()}
+          data-testid="verify-seller-bfinger-btn"
+          title="Verify bfinger handle against pinned BSV Identity Key"
+        >
+          {#if bfingerVerified}
+            ✓ Pinned
+          {:else if bfingerBusy}
+            …
+          {:else}
+            Verify
+          {/if}
+        </button>
       </div>
     </div>
 
-    <h3 class="ins-title">{offer.title}</h3>
-    <div class="ins-sub xs">
-      <span class="ink2">{offer.sellerHandle}</span>
-      <span class="mut2">·</span>
-      <span class="mut">{offer.domain}</span>
-      <span class="mut2">·</span>
-      <span class="mut">{offer.hubName}</span>
-      {#if offer.updatedAt}
-        <span class="mut2">·</span>
-        <span class="mut2">{agoUnix(offer.updatedAt)}</span>
-      {/if}
-    </div>
+    {#if onClose}
+      <button
+        type="button"
+        class="close-x"
+        aria-label="Close pack details"
+        onclick={onClose}
+        data-testid="offer-sheet-close"
+      >
+        ✕
+      </button>
+    {/if}
   </header>
 
-  <div class="ins-body">
-    <!-- 1. Plain Human Summary & Free Preview -->
-    <section class="td-sec">
-      <div class="summary-strip xs">
-        {#if outOfPolicy}
-          <button type="button" class="link-btn bad" onclick={() => (detailsOpen = true)}>
-            Over your spend limit
-          </button>
-          <span class="mut2">·</span>
-          <button type="button" class="link-btn amber" onclick={onOpenPolicySettings}>Adjust limit →</button>
-        {:else}
-          <strong class="ok">Within your rules</strong>
-        {/if}
-        {#if offer.grade}
-          <span class="mut2">·</span>
-          <span class="amber">Grade {offer.grade}</span>
-        {/if}
-        {#if compositePct !== null}
-          <span class="mut2">·</span>
-          <span class="ink2 num">{compositePct}% trust ({rep?.directDeals ?? 0} orders)</span>
-        {/if}
-        <span class="mut2">·</span>
-        <span class="mut">{offer.records} {offer.records === 1 ? 'note' : 'notes'}</span>
+  <div class="m-body">
+    <!-- 2. 3 Crisp Visual Metric Tiles -->
+    <div class="stat-strip">
+      <div class="stat-tile" title={SATS_TOOLTIP}>
+        <strong class="stat-val mono num" class:bad={outOfPolicy}>{fmtSatsLabel(offer.priceSats)}</strong>
+        <span class="stat-lbl xs mut">
+          {showFiatHints ? `Unlock · ${formatFiatApprox(offer.priceSats)}` : 'Unlock'}
+        </span>
       </div>
+      <div class="stat-tile">
+        <strong class="stat-val num">{offer.records} notes</strong>
+        <span class="stat-lbl xs" class:ok={offer.sealed} class:amber={!offer.sealed}>
+          {offer.sealed ? '● Locked' : 'Draft'}
+        </span>
+      </div>
+      <div class="stat-tile" title={hub?.gaspLagSec !== undefined ? `${offer.hubName} · ${hub.gaspLagSec}s GASP sync` : offer.hubName}>
+        <strong class="stat-val">{shortHubLabel(offer.hubName)}</strong>
+        <span class="stat-lbl xs amber mono num">{shortHubFee}</span>
+      </div>
+    </div>
 
-      {#if outOfPolicy && gateDecision.reasons.length > 0}
-        <ul class="gate-reasons xs bad">
-          {#each gateDecision.reasons as reason (reason)}
-            <li>{reason}</li>
-          {/each}
-        </ul>
-      {/if}
+    {#if outOfPolicy && effectiveReasons.length > 0}
+      <div class="policy-note xs bad">
+        {effectiveReasons[0]}
+      </div>
+    {/if}
 
-      {#if offer.previewSample}
-        <div class="td-preview">
-          <div class="td-prev-hd xs">
-            <span class="ink2">Free preview</span>
-            <span class="mut2">Personal info removed</span>
-          </div>
-          <p class="td-prev-body sm">“{offer.previewSample}”</p>
-        </div>
-      {/if}
-    </section>
+    <!-- 3. Clean Editorial Preview -->
+    {#if offer.previewSample}
+      <p class="m-preview sm">
+        “{offer.previewSample}”
+      </p>
+    {/if}
 
-    <!-- 2. Ask a Test Question Before Buying -->
-    {#if hasProbe}
-      <section class="td-sec td-sep">
-        <div class="td-head">
-          <span class="td-title">Ask a test question before buying</span>
-          <span class="xs mono ok num" title={SATS_TOOLTIP}>{fmtSatsLabel(offer.queryPriceSats ?? 0)} / question</span>
-        </div>
-
+    <!-- 4. Progressive Disclosure: Free Sample (without wallet) or Paid Probe -->
+    {#if (probeOpen || probeRes) && (hasProbe || !brc100Allowed)}
+      <div class="sub-box">
         <form class="probe-row" onsubmit={runProbeQuery}>
           <input
             type="text"
             class="in-probe"
             bind:value={probeQuestion}
-            placeholder={brc100Allowed
-              ? 'Ask a question to test if this pack has what you need…'
-              : 'Connect your wallet below to ask a test question…'}
-            disabled={probeBusy || !brc100Allowed}
+            placeholder={brc100Allowed ? 'Ask a sample question…' : 'Ask 1 free preview question (no wallet needed)…'}
+            disabled={probeBusy}
             aria-label="Test question"
+            data-testid="offer-probe-input"
           />
           <button
             type="submit"
-            class="row-act"
-            class:pri={brc100Allowed}
+            class="row-act pri"
             disabled={probeBusy || (brc100Allowed && !probeQuestion.trim())}
+            data-testid="offer-probe-submit"
           >
-            {probeBusy ? 'Asking…' : brc100Allowed ? `Test question (${fmtSatsLabel(offer.queryPriceSats ?? 0)})` : 'Connect wallet to ask'}
+            {probeBusy ? '…' : brc100Allowed ? `Ask · ${offer.queryPriceSats}s` : 'Try free'}
           </button>
         </form>
-        {#if !brc100Allowed}
-          <span class="xs mut">Connect your wallet below to ask a test question.</span>
-        {:else if !probeQuestion.trim() && !probeBusy}
-          <span class="xs mut">Type a question above to test this pack before buying.</span>
-        {/if}
         {#if probeErr}
           <div class="bad xs">{probeErr}</div>
         {/if}
         {#if probeRes}
           <div class="probe-out" data-testid="probe-sample-card">
-            <div class="xs ok" title={SATS_TOOLTIP}>
-              Sample answer verified ({probeRes.spvVerifiedCount}) · -{fmtSatsLabel(probeRes.paidSats)}
+            <div class="xs ok">
+              {probeRes.paidSats === 0
+                ? `Free verified sample · 0 sats`
+                : `Verified (${probeRes.spvVerifiedCount}) · -${fmtSatsLabel(probeRes.paidSats)}`}
             </div>
             {#if probeRes.item?.text}
               <p class="sm probe-txt">{probeRes.item.text}</p>
             {:else}
-              <p class="xs mut">No matching notes found for that question.</p>
+              <p class="xs mut m0">No matching notes found.</p>
+            {/if}
+            {#if probeRes.paidSats === 0 && !brc100Allowed}
+              <div class="xs mut">Want all {offer.records} notes? Connect your wallet below to unlock.</div>
             {/if}
           </div>
         {/if}
-      </section>
+      </div>
     {/if}
 
-    <!-- 3. Expandable Technical & Policy Details -->
-    <section class="td-sec td-sep" data-testid="offer-governance-gate">
-      <button
-        type="button"
-        class="details-toggle"
-        aria-expanded={detailsOpen}
-        data-testid="offer-details-toggle"
-        onclick={() => (detailsOpen = !detailsOpen)}
-      >
-        <span class="td-title">Technical &amp; policy details</span>
-        <span class="xs mut">{detailsOpen ? 'Hide ▾' : 'Show ▸'}</span>
-      </button>
-
-      {#if detailsOpen}
+    <!-- 5. Progressive Disclosure: Technical Details (only shown when toggled) -->
+    {#if detailsOpen}
+      <div class="sub-box" data-testid="offer-governance-gate">
         {#if developerMode}
           <div class="gate-grid mono xs">
             <div class="gate-item">
-              <span class="mut">Spending rules</span>
+              <span class="mut">SpendGuard</span>
               <strong class:ok={gateDecision.cedarOk} class:bad={!gateDecision.cedarOk}>
                 {gateDecision.cedarOk ? 'Pass' : 'Deny'}
               </strong>
@@ -312,97 +436,77 @@
         {/if}
 
         <div class="contract-rows xs">
-          <div class="c-row">
-            <span class="mut">Locked date</span>
-            <span class="num" class:ok={offer.sealed} class:amber={!offer.sealed}>
-              {offer.sealed
-                ? `${consensusTimeText}${developerMode ? ` · Block #${(offer.consensusBlockHeight ?? 894126).toLocaleString()}` : ''}`
-                : 'Not locked yet'}
-            </span>
-          </div>
-          <div class="c-row">
-            <span class="mut">Reuse rights</span>
-            <span>
-              {clearanceTier.label} · {formatRightsLabel(offer.usageRights)} · {formatFreshnessLabel(offer.freshnessClass)}
-            </span>
-          </div>
-          <div class="c-row">
-            <span class="mut">Seller deposit</span>
-            <span class="mono num" title={SATS_TOOLTIP}>
-              {#if offer.hasBond && (offer.bondSats ?? 0) > 0}
-                <span class="ok">{fmtSatsLabel(offer.bondSats ?? 0)}</span>
-              {:else}
-                <span class="mut">None</span>
-              {/if}
-            </span>
-          </div>
-          {#if developerMode}
+          {#if offer.sellerPub}
             <div class="c-row">
-              <span class="mut">Signer &amp; quorum</span>
-              <span class="mono">
-                Epoch #{offer.keyEpoch ?? 3} · {offer.quorumLabel ?? (offer.quorumSigned ? '2-of-3 MuSig2' : '1-of-1 Solo')}
-              </span>
+              <span class="mut">BSV key</span>
+              <button type="button" class="mono-btn mono xs" onclick={() => void copySellerPub()}>
+                {shortHash(offer.sellerPub, 10, 6)}
+              </button>
             </div>
+          {/if}
+          <div class="c-row">
+            <span class="mut">Updated</span>
+            <span class="mut2">{agoUnix(offer.updatedAt)} · {consensusTimeText}</span>
+          </div>
+          <div class="c-row">
+            <span class="mut">Rights</span>
+            <span>{clearanceTier.label} · {formatRightsLabel(offer.usageRights)} · {formatFreshnessLabel(offer.freshnessClass)}</span>
+          </div>
+          <div class="c-row">
+            <span class="mut">Hub</span>
+            <span>{offer.hubName} · {hubIncentive.feeDetail}</span>
+          </div>
+          {#if offer.hasBond && (offer.bondSats ?? 0) > 0}
             <div class="c-row">
-              <span class="mut">Lineage</span>
-              <span class="mono" class:ok={offer.instanceDagSigned !== false}>
-                {offer.instanceDagSigned !== false ? 'Signed · complete sources' : 'Unsigned'}
-              </span>
-            </div>
-            <div class="c-row">
-              <span class="mut">Policy hash</span>
-              <span class="mono mut">{gateDecision.combinedHash}</span>
+              <span class="mut">Bond</span>
+              <span class="ok mono num">{fmtSatsLabel(offer.bondSats ?? 0)}</span>
             </div>
           {/if}
         </div>
 
-        <div class="td-inline-foot xs">
-          <span class="mut2">
-            {offer.settlementMode === 'escrow' ? 'Escrow protection' : 'Instant unlock'}
-            {#if developerMode && zkStatus?.enabled} · ZK {zkStatus.gear2Groth16.auditStatus || 'dev'}{/if}
-          </span>
+        <div class="detail-foot xs">
+          <span class="mut2">{HONESTY_NOTICE}</span>
           {#if offer.sellerPub}
             <button
               type="button"
-              class="link-btn xs mut"
+              class="quiet-link bad"
               onclick={() => onMuteSeller(offer.sellerPub, offer.sellerHandle)}
             >
-              Hide this seller
+              Mute
             </button>
           {/if}
         </div>
-      {/if}
-    </section>
+      </div>
+    {/if}
   </div>
 
-  <!-- Sticky Action Footer -->
-  <footer class="ins-foot">
+  <!-- 6. Clean Action Footer -->
+  <footer class="m-foot">
     {#if unlockedBuy}
       <div class="unlocked-card" data-testid="inspector-unlocked-card">
-        <div class="xs ok" title={SATS_TOOLTIP}>
-          Unlocked &amp; added to Notes · -{fmtSatsLabel(unlockedBuy.priceSats)}
-          {#if developerMode && unlockedBuy.paymentTxid} · <span class="mono">tx {shortSha(unlockedBuy.paymentTxid)}</span>{/if}
+        <div class="xs ok">
+          Unlocked · -{fmtSatsLabel(unlockedBuy.priceSats)}
+          {#if developerMode && unlockedBuy.paymentTxid} · <span class="mono">{shortSha(unlockedBuy.paymentTxid)}</span>{/if}
         </div>
-        {#if unlockedBuy.previewText}
-          <p class="sm probe-txt">{unlockedBuy.previewText}</p>
-        {/if}
         <div class="it-foot">
-          {#if onOpenMemory}
+          {#if onTestInPlayground}
             <button
               type="button"
               class="btn-pri sm-btn"
-              onclick={() => onOpenMemory(unlockedBuy.shard, unlockedBuy.seq)}
+              data-testid="inspector-test-unlocked-btn"
+              onclick={() => onTestInPlayground?.(unlockedBuy.shard)}
             >
-              Open in Notes →
+              Ask in Test AI →
+            </button>
+          {/if}
+          {#if onOpenMemory}
+            <button type="button" class="row-act" onclick={() => onOpenMemory(unlockedBuy.shard, unlockedBuy.seq)}>
+              Open in Notes
             </button>
           {/if}
           {#if unlockedBuy.receiptToken && onInspectReceipt}
-            <button
-              type="button"
-              class="row-act"
-              onclick={() => unlockedBuy.receiptToken && onInspectReceipt(unlockedBuy.receiptToken)}
-            >
-              View proof →
+            <button type="button" class="row-act" onclick={() => unlockedBuy.receiptToken && onInspectReceipt(unlockedBuy.receiptToken)}>
+              Proof
             </button>
           {/if}
           {#if unlockedBuy.dealId && onRateDeal}
@@ -415,255 +519,234 @@
             >
               {unlockedBuy.ratedOutcome === 'useful' ? 'Helpful ✓' : 'Helpful'}
             </button>
-            <button
-              type="button"
-              class="row-act"
-              disabled={ratingBusyId === unlockedBuy.dealId}
-              onclick={() => unlockedBuy.dealId && onRateDeal(unlockedBuy.dealId, 'misleading')}
-            >
-              {unlockedBuy.ratedOutcome === 'misleading' ? 'Flagged' : 'Flag'}
-            </button>
           {/if}
         </div>
       </div>
     {:else if !brc100Allowed}
-      <div class="brc-foot-gate" data-testid="inspector-brc100-gate">
-        <div class="bfg-hd xs">
-          <strong class="amber">
-            {brc100Code === 'BRC100_NETWORK_MISMATCH' ? 'Wallet mode mismatch' : 'Connect your wallet to buy'}
-          </strong>
-          {#if outOfPolicy}
-            <span class="bad ml-auto">Over spend limit</span>
-          {/if}
-        </div>
-        <p class="xs mut m0">
-          {brc100Reason || 'You can browse and read free previews anytime. Connect your wallet when you\'re ready to unlock a pack or run a test question.'}
-        </p>
+      <div data-testid="inspector-brc100-gate">
         <button type="button" class="btn-pri full-btn" onclick={onOpenWalletSheet}>
-          Connect wallet
+          {brc100Code === 'BRC100_NETWORK_MISMATCH'
+            ? 'Switch wallet mode to unlock'
+            : `Connect BSV Desktop · ${fmtSatsLabel(offer.priceSats)}`}
         </button>
       </div>
+    {:else if needsOverride || outOfPolicy}
+      <div class="it-foot" role="alert" data-testid="inspector-cedar-gate">
+        <button
+          type="button"
+          class="btn-danger flex-1"
+          disabled={acquireBusyId !== null}
+          onclick={() => onBuy(offer, { overridePolicy: true })}
+        >
+          {acquireBusyId === offer.id ? 'Unlocking…' : `Unlock anyway · ${fmtSatsLabel(offer.priceSats)}`}
+        </button>
+        <button type="button" class="row-act" onclick={onOpenPolicySettings}>Rules</button>
+        {#if needsOverride}
+          <button type="button" class="quiet-link xs" onclick={onCancelOverride}>Cancel</button>
+        {/if}
+      </div>
     {:else}
-      {#if zkStatus?.enabled && offer.zkPrivateBuySupported !== false}
-        <label class="zk-buy-toggle xs" data-testid="private-zk-buy-toggle">
-          <input type="checkbox" bind:checked={usePrivateZk} />
-          <span>
-            <strong>Private purchase</strong>
-            <span class="mut"> · Hide your access level on the proof</span>
-          </span>
-        </label>
-      {/if}
+      <button
+        type="button"
+        class="btn-pri full-btn"
+        disabled={acquireBusyId !== null}
+        onclick={() => onBuy(offer, { overridePolicy: false })}
+      >
+        {acquireBusyId === offer.id ? 'Unlocking…' : `Unlock pack · ${fmtSatsLabel(offer.priceSats)}`}
+      </button>
+    {/if}
 
-      {#if needsOverride || outOfPolicy}
-        <div class="cedar-gate" role="alert" data-testid="inspector-cedar-gate">
-          <div class="cg-head xs">
-            <strong class="bad">Blocked by your spending rules</strong>
-            <button type="button" class="link-btn amber xs ml-auto" onclick={onOpenPolicySettings}>
-              Adjust limit →
-            </button>
-          </div>
-          <div class="it-foot">
-            <button
-              type="button"
-              class="btn-danger sm-btn"
-              disabled={acquireBusyId !== null}
-              onclick={() => onBuy(offer, { overridePolicy: true, usePrivateZk })}
-            >
-              {acquireBusyId === offer.id
-                ? 'Unlocking…'
-                : `Buy anyway (${fmtSatsLabel(offer.priceSats)})`}
-            </button>
-            {#if needsOverride}
-              <button type="button" class="link-btn xs" onclick={onCancelOverride}>Cancel</button>
-            {/if}
-          </div>
-        </div>
-      {:else}
-        <div class="buy-cta-wrap">
+    <div class="foot-links xs">
+      <div class="fl-group">
+        {#if !unlockedBuy && (hasProbe || !brc100Allowed)}
           <button
             type="button"
-            class="btn-pri full-btn"
-            disabled={acquireBusyId !== null}
-            onclick={() => onBuy(offer, { overridePolicy: false, usePrivateZk })}
+            class="quiet-link"
+            class:ok={!brc100Allowed && !probeOpen}
+            onclick={() => (probeOpen = !probeOpen)}
+            data-testid="offer-probe-toggle"
           >
-            {acquireBusyId === offer.id
-              ? 'Unlocking pack…'
-              : usePrivateZk
-                ? `Unlock privately (${fmtSatsLabel(offer.priceSats)})`
-                : `Unlock knowledge pack (${fmtSatsLabel(offer.priceSats)})`}
+            {probeOpen
+              ? 'Hide sample question'
+              : brc100Allowed
+                ? `Try a question · ${fmtSatsLabel(offer.queryPriceSats ?? 0)}`
+                : 'Try 1 free sample'}
           </button>
-          <span class="xs mut2">
-            {HONESTY_NOTICE}
-          </span>
-        </div>
-      {/if}
-    {/if}
+        {/if}
+        {#if onToggleWatch}
+          <button
+            type="button"
+            class="quiet-link"
+            class:amber={watched}
+            onclick={() => onToggleWatch?.()}
+            data-testid="offer-modal-watch-btn"
+          >
+            {watched ? '★ Watching' : '☆ Watch price'}
+          </button>
+        {/if}
+      </div>
+      <button
+        type="button"
+        class="quiet-link"
+        aria-expanded={detailsOpen}
+        onclick={() => (detailsOpen = !detailsOpen)}
+        data-testid="offer-details-toggle"
+      >
+        {detailsOpen ? 'Hide details ▴' : 'Details ▾'}
+      </button>
+    </div>
   </footer>
 </aside>
 
 <style>
-  .inspector {
+  .modal-card {
     display: flex;
     flex-direction: column;
     background: var(--surf);
+    color: var(--ink);
     min-width: 0;
-    height: 100%;
+    max-height: calc(100dvh - 3rem);
   }
-  .ins-hd {
-    padding: 0.95rem 1.1rem 0.85rem;
-    border-bottom: 1px solid var(--line);
+  .m-hd {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.9rem;
+    padding: 1.25rem 1.25rem 0.95rem;
+    flex-shrink: 0;
+  }
+  .m-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .m-hd-copy {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
-  .ins-hd-top {
-    display: flex;
+  .m-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.32;
+    text-wrap: balance;
+  }
+  .m-author {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
+    gap: 0.45rem;
+    flex-wrap: wrap;
   }
-  .back-mobile {
-    display: none;
+  .author-btn {
     background: none;
-    border: 1px solid var(--line2);
+    border: 0;
+    padding: 0;
+    color: var(--mut);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .author-btn:hover {
+    color: var(--ink);
+  }
+  .verify-chip {
+    background: var(--bg-deep);
+    border: 1px solid var(--line);
     border-radius: 5px;
-    padding: 0.2rem 0.55rem;
-    font-size: 12px;
+    padding: 0.1rem 0.42rem;
+    font-size: 11px;
     color: var(--ink2);
     cursor: pointer;
   }
-  @media (max-width: 960px) {
-    .back-mobile {
-      display: inline-flex;
-      align-items: center;
-    }
-  }
-  .ins-price {
-    display: flex;
-    align-items: baseline;
-    gap: 0.25rem;
-    font-size: 18px;
-  }
-  .ins-title {
-    margin: 0;
-    font-size: 15.5px;
-    font-weight: 600;
+  .verify-chip:hover {
+    border-color: var(--amber);
     color: var(--ink);
-    line-height: 1.3;
   }
-  .ins-sub {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
+  .verify-chip.verified {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+  .close-x {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 0;
+    background: transparent;
+    color: var(--mut);
+    font-size: 14px;
+    display: inline-flex;
     align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
   }
-  .ins-body {
+  .close-x:hover {
+    background: var(--bg-deep);
+    color: var(--ink);
+  }
+
+  .m-body {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding: 0.2rem 1.1rem 0.85rem;
+    padding: 0.1rem 1.25rem 1.1rem;
     display: flex;
     flex-direction: column;
+    gap: 0.95rem;
   }
-  .td-sec {
-    padding: 0.8rem 0;
+  .stat-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+  .stat-tile {
+    background: var(--bg-deep);
+    border-radius: 10px;
+    padding: 0.68rem 0.78rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+  }
+  .stat-val {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stat-lbl {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .policy-note {
+    padding: 0.45rem 0.7rem;
+    border-radius: 8px;
+    background: var(--bad-soft, rgba(220, 38, 38, 0.1));
+    font-weight: 500;
+  }
+  .m-preview {
+    margin: 0;
+    padding: 0.15rem 0 0.15rem 0.85rem;
+    border-left: 2px solid var(--line2);
+    color: var(--ink2);
+    line-height: 1.55;
+  }
+
+  .sub-box {
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
-  }
-  .td-sep {
-    border-top: 1px solid var(--line);
-  }
-  .td-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .td-title {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .summary-strip {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .details-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    background: none;
-    border: 0;
-    padding: 0.1rem 0;
-    cursor: pointer;
-    text-align: left;
-  }
-  .details-toggle:hover .td-title {
-    color: var(--amber);
-  }
-  .gate-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.5rem;
-    padding: 0.55rem 0.65rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surf2);
-  }
-  .gate-item {
-    display: flex;
-    flex-direction: column;
-    gap: 0.14rem;
-  }
-  .gate-reasons {
-    margin: 0;
-    padding-left: 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.18rem;
-  }
-  .contract-rows {
-    display: flex;
-    flex-direction: column;
-  }
-  .c-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.34rem 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .c-row:last-child {
-    border-bottom: 0;
-  }
-  .td-preview {
-    padding: 0.6rem 0.75rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surf2);
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-  .td-prev-hd {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .td-prev-body {
-    margin: 0;
-    color: var(--ink);
-    line-height: 1.45;
-  }
-  .td-inline-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: 10px;
+    background: var(--bg-deep);
   }
   .probe-row {
     display: flex;
@@ -674,58 +757,104 @@
     min-width: 0;
     background: var(--surf);
     border: 1px solid var(--line2);
-    border-radius: 6px;
-    padding: 0.4rem 0.6rem;
+    border-radius: 7px;
+    padding: 0.4rem 0.65rem;
     font-size: 12.5px;
     color: var(--ink);
   }
   .probe-out {
-    padding: 0.55rem 0.7rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surf2);
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.2rem;
+    padding-top: 0.25rem;
   }
   .probe-txt {
     margin: 0;
     color: var(--ink);
     line-height: 1.45;
   }
-  .ins-foot {
-    padding: 0.85rem 1.1rem 1.05rem;
+  .gate-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+  .gate-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+  .contract-rows {
+    display: flex;
+    flex-direction: column;
+  }
+  .c-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.28rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .c-row:last-child {
+    border-bottom: 0;
+  }
+  .detail-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-top: 0.15rem;
+  }
+  .mono-btn {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: var(--ink2);
+    cursor: pointer;
+    text-decoration: underline dotted var(--line2);
+    text-underline-offset: 2px;
+  }
+  .mono-btn:hover {
+    color: var(--amber);
+  }
+
+  .m-foot {
+    padding: 0.9rem 1.25rem 1.05rem;
     border-top: 1px solid var(--line);
     background: var(--surf2);
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.6rem;
+    flex-shrink: 0;
   }
-  .zk-buy-toggle {
+  .foot-links {
     display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-    color: var(--ink);
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .fl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .quiet-link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--mut);
+    font-size: 12px;
     cursor: pointer;
-    line-height: 1.38;
   }
-  .zk-buy-toggle input {
-    margin-top: 0.15rem;
-    accent-color: var(--amber);
+  .quiet-link:hover {
+    color: var(--ink);
   }
-  .buy-cta-wrap,
-  .brc-foot-gate,
-  .cedar-gate,
   .unlocked-card {
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
-  }
-  .bfg-hd,
-  .cg-head {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
   }
   .it-foot {
     display: flex;
@@ -733,13 +862,16 @@
     align-items: center;
     gap: 0.45rem;
   }
+  .flex-1 {
+    flex: 1;
+  }
   .btn-pri {
     background: var(--amber);
     color: var(--on-amber);
     border: 0;
-    border-radius: 6px;
-    padding: 0.5rem 0.9rem;
-    font-size: 13px;
+    border-radius: 9px;
+    padding: 0.62rem 1rem;
+    font-size: 13.5px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -752,9 +884,9 @@
     background: var(--bad);
     color: #fff;
     border: 0;
-    border-radius: 6px;
-    padding: 0.44rem 0.8rem;
-    font-size: 12.5px;
+    border-radius: 9px;
+    padding: 0.58rem 0.9rem;
+    font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -763,14 +895,14 @@
     width: 100%;
   }
   .sm-btn {
-    padding: 0.36rem 0.7rem;
+    padding: 0.4rem 0.75rem;
     font-size: 12px;
   }
   .row-act {
     background: var(--surf);
     border: 1px solid var(--line2);
-    border-radius: 6px;
-    padding: 0.36rem 0.65rem;
+    border-radius: 7px;
+    padding: 0.4rem 0.7rem;
     font-size: 12px;
     color: var(--ink);
     cursor: pointer;
@@ -780,18 +912,10 @@
     border-color: var(--amber);
     color: var(--amber);
   }
-  .link-btn {
-    background: none;
-    border: 0;
-    padding: 0;
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .ml-auto {
-    margin-left: auto;
-  }
-  .m0 {
-    margin: 0;
-  }
+  .m0 { margin: 0; }
+  .mut { color: var(--mut); }
+  .mut2 { color: var(--mut2); }
+  .amber { color: var(--amber); }
+  .ok { color: var(--ok); }
+  .bad { color: var(--bad); }
 </style>

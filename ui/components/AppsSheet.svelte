@@ -1,13 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import type { DockClient } from '../lib/types'
+  import type { DockClient, FeedFragment } from '../lib/types'
   import { operatorFetch } from '../lib/api'
+  import { summarizeClientNoteVisibility } from '../lib/visibility'
 
   interface Props {
+    feed?: FeedFragment[]
     marketEnabled: boolean
     developerMode?: boolean
     onDockChanged: () => void
     onOpenPlaygroundDocks?: () => void
+    onTestAsClient?: (clientId: string) => void
     onToast: (msg: string, isErr?: boolean) => void
   }
 
@@ -35,7 +38,7 @@
     }
   }
 
-  let { marketEnabled, developerMode = false, onDockChanged, onOpenPlaygroundDocks, onToast }: Props = $props()
+  let { feed = [], marketEnabled, developerMode = false, onDockChanged, onOpenPlaygroundDocks, onTestAsClient, onToast }: Props = $props()
 
   let info = $state<DetectResp | null>(null)
   let loading = $state(false)
@@ -255,7 +258,7 @@
     <div class="rows">
       {#each detected as c (c.id)}
         {@const warn = isWarningHealth(c.health)}
-        <div class="row">
+        <div class="row" class:row-connected={c.docked || c.health === 'verified'}>
           <div class="rm">
             <div class="rm-head">
               <strong>{c.label}</strong>
@@ -276,23 +279,40 @@
                 <span class="pill pill-mut">Plugin</span>
               {/if}
             </div>
-            {#if c.health === 'verified'}
-              <span class="mut sm">
-                Active{c.lastSeenAt ? ` · used ${formatSeenAgo(c.lastSeenAt)}` : ''} · Reads: {c.vaultAllowed ? 'My AI Apps + Only Me' : 'My AI Apps'}
+            {#if c.health === 'verified' || c.docked}
+              {@const vis = summarizeClientNoteVisibility(feed, c.vaultAllowed ? 80 : 25, false)}
+              <span class="mut sm" data-testid={`apps-visibility-${c.id}`}>
+                {#if c.health === 'verified'}
+                  {vis.sentence()}{c.lastSeenAt ? ` · used ${formatSeenAgo(c.lastSeenAt)}` : ''}
+                {:else if warn && c.issues && c.issues.length > 0}
+                  <span class="warn-txt">{c.issues[0]}</span>
+                {:else if c.requiresRestart}
+                  Restart {c.label} to finish · {vis.sentence()}
+                {:else}
+                  {vis.sentence()}
+                {/if}
               </span>
             {:else if warn && c.issues && c.issues.length > 0}
               <span class="warn-txt sm">{c.issues[0]}</span>
             {:else if c.health === 'skill_only'}
               <span class="mut sm">Open app settings to finish setup</span>
-            {:else if c.docked && c.requiresRestart}
-              <span class="mut sm">Saved — restart {c.label} to finish connecting</span>
-            {:else if c.docked}
-              <span class="mut sm">Ready · Reads: {c.vaultAllowed ? 'My AI Apps + Only Me' : 'My AI Apps'}</span>
             {:else}
               <span class="mut sm">Installed on your computer · ready to connect</span>
             {/if}
           </div>
           <div class="row-acts">
+            {#if (c.docked || c.health === 'verified') && onTestAsClient}
+              <button
+                type="button"
+                class="btn-ghost btn-sm"
+                data-testid={`apps-test-as-${c.id}`}
+                aria-label={`Test as ${c.label}`}
+                title={`Open Test AI as ${c.label} to see what it can read`}
+                onclick={() => onTestAsClient?.(c.id)}
+              >
+                Test →
+              </button>
+            {/if}
             {#if c.docked || c.health === 'verified'}
               <button
                 type="button"
@@ -448,6 +468,12 @@
     gap: 0.75rem;
     padding: 0.7rem 0;
     border-bottom: 1px solid var(--line);
+  }
+  .row.row-connected {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.52rem;
+    padding: 0.8rem 0;
   }
   .rm {
     display: flex;

@@ -2,12 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { DockClient, DockVerifyClientReport, FeedFragment, PlaygroundTurn } from './types.ts'
 import {
+  buildAiTargetOptions,
   buildCliMarkdownPreview,
   buildMcpToolPresets,
   buildStarterPrompts,
   filterDockClients,
   isDockLiveState,
   parseMcpGroundedResult,
+  pickDefaultAiTargetId,
+  suggestedClearanceForTarget,
   summarizeDockVerification,
   validateSep1865GuestMessage
 } from './playground.ts'
@@ -203,4 +206,61 @@ test('buildMcpToolPresets respects discovered tool list', () => {
   const full = buildMcpToolPresets(['remember', 'recall', 'groundedAnswer', 'verify', 'memory', 'node', 'network'])
   assert.ok(full.some((p) => p.tool === 'node'))
   assert.ok(full.some((p) => p.tool === 'network'))
+})
+
+test('buildAiTargetOptions prioritizes live connected apps and maps vault clearance', () => {
+  const clients: DockClient[] = [
+    {
+      id: 'cursor',
+      label: 'Cursor',
+      tier: 'L2',
+      tierLabel: 'MCP + Rules',
+      summary: '',
+      configPath: '~/.cursor/mcp.json',
+      detected: true,
+      docked: true,
+      health: 'configured',
+      vaultAllowed: true,
+      oneClick: true
+    },
+    {
+      id: 'claude-code',
+      label: 'Claude Code',
+      tier: 'L2',
+      tierLabel: 'MCP + Hooks',
+      summary: '',
+      configPath: '~/.claude.json',
+      detected: true,
+      docked: true,
+      health: 'verified',
+      calls: 4,
+      vaultAllowed: false,
+      oneClick: true
+    },
+    {
+      id: 'vscode',
+      label: 'VS Code',
+      tier: 'L1',
+      tierLabel: 'MCP Extension',
+      summary: '',
+      configPath: '.vscode/mcp.json',
+      detected: true,
+      docked: false,
+      health: 'ready',
+      oneClick: true
+    }
+  ]
+
+  const opts = buildAiTargetOptions(clients)
+  assert.deepEqual(
+    opts.map((o) => o.id),
+    ['claude-code', 'cursor', 'local-recall', 'live-llm']
+  )
+  assert.equal(pickDefaultAiTargetId(opts), 'claude-code')
+  assert.equal(suggestedClearanceForTarget(opts[0]), 25)
+  assert.equal(suggestedClearanceForTarget(opts[1]), 80)
+  assert.equal(suggestedClearanceForTarget(opts[2]), null)
+
+  const emptyOpts = buildAiTargetOptions([])
+  assert.equal(pickDefaultAiTargetId(emptyOpts), 'local-recall')
 })

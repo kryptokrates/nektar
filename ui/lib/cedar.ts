@@ -1,6 +1,6 @@
-type PolicySortPreference = 'policy_fit' | 'best_price' | 'domain_first'
+export type PolicySortPreference = 'policy_fit' | 'best_price' | 'domain_first'
 
-type PiiScrubMode = 'redact' | 'block'
+export type PiiScrubMode = 'redact' | 'block'
 
 export interface CedarPolicyConfig {
   policyId: string

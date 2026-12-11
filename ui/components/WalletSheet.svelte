@@ -3,7 +3,9 @@
   import type { Brc100Provider, State } from '../lib/types'
   import { operatorFetch, operatorJSON, postJSON } from '../lib/api'
   import { fmtSatsLabel, fmtSignedSatsLabel, SATS_TOOLTIP } from '../lib/copy'
+  import { formatFiatApprox } from '../lib/friendlyUx'
   import { shortHash } from '../lib/format'
+  import { extractHandleDomain, formatBfingerHandle, validateBfingerLocalPart } from '../lib/storefront'
 
   interface WalletAction {
     txid?: string
@@ -18,13 +20,25 @@
     s: State
     marketEnabled: boolean
     developerMode?: boolean
+    showFiatHints?: boolean
+    onChangeShowFiatHints?: (next: boolean) => void
     onRefresh: () => Promise<void>
     onToast: (msg: string, isErr?: boolean) => void
     onConfirm: (title: string, detail: string) => Promise<boolean>
     onOpenSettings?: () => void
   }
 
-  let { s, marketEnabled, developerMode = false, onRefresh, onToast, onConfirm, onOpenSettings }: Props = $props()
+  let {
+    s,
+    marketEnabled,
+    developerMode = false,
+    showFiatHints = true,
+    onChangeShowFiatHints,
+    onRefresh,
+    onToast,
+    onConfirm,
+    onOpenSettings
+  }: Props = $props()
 
   let busy = $state(false)
   let actions = $state<WalletAction[]>([])
@@ -46,6 +60,14 @@
   const isEmbedded = $derived((brc100?.custodyMode ?? s.treasury.walletMode) === 'embedded')
   const killSwitchOn = $derived(Boolean(s.autonomy?.killSwitch))
   const activePolicies = $derived((s.settings?.policies ?? []).filter((p) => p.active && !p.revokedAt))
+  const bfingerHandle = $derived(s.identity?.handle ?? brc100?.bfingerHandle ?? null)
+  const bfingerDomain = $derived(
+    s.identity?.domain ?? extractHandleDomain((s.hubs ?? []).find((h) => h.connected)?.url)
+  )
+  let handleEditOpen = $state(false)
+  let handleDraft = $state('')
+  let handleBusy = $state(false)
+  let handleErr = $state('')
 
   const spentToday = $derived(s.treasury.spendGuard?.spentToday ?? s.treasury.dailySpent ?? 0)
   const dailyCap = $derived(Math.max(1, s.marketBook?.activePolicy?.maxPerDay ?? s.treasury.spendGuard?.maxPerDay ?? 20000))
@@ -146,7 +168,36 @@
     const key = brc100?.identityPubKey
     if (!key) return
     await navigator.clipboard.writeText(key).catch(() => {})
-    onToast('Wallet ID copied')
+    onToast('BSV Identity Key copied')
+  }
+
+  async function saveBfingerHandle(e: Event) {
+    e.preventDefault()
+    handleErr = ''
+    const check = validateBfingerLocalPart(handleDraft)
+    if (!check.ok) {
+      handleErr = check.error
+      return
+    }
+    handleBusy = true
+    try {
+      const r = await operatorJSON<{ ok?: boolean; identity?: { handle?: string }; error?: string }>(
+        'POST',
+        '/v1/identity/bfinger',
+        { localPart: check.value, domain: bfingerDomain },
+        `Sign bfinger handle ${formatBfingerHandle(check.value, bfingerDomain)}`
+      )
+      if (!r || !r.ok || !r.data.ok) {
+        handleErr = r?.data.error ?? 'Could not bind bfinger handle'
+        onToast(handleErr, true)
+        return
+      }
+      handleEditOpen = false
+      onToast(`Bound ${r.data.identity?.handle ?? formatBfingerHandle(check.value, bfingerDomain)}`)
+      await onRefresh()
+    } finally {
+      handleBusy = false
+    }
   }
 
   function pickPreset(p: 'secure' | 'standard' | 'easy') {
@@ -231,18 +282,64 @@
             : `Wallet=${brc100?.walletNetwork ?? '?'} vs App=${s.network}`}
         </span>
       </div>
-      {#if developerMode && brc100?.identityPubKey}
-        <div class="id-row mono xs">
-          <span class="mut">Identity</span>
+      {#if brc100?.identityPubKey}
+        {#if developerMode}
+          <div class="id-row mono xs" data-testid="wallet-identity-key-row">
+            <span class="mut">Identity key</span>
+            <span class="id-val">
+              <code>{shortHash(brc100.identityPubKey, 10, 8)}</code>
+              <button type="button" class="link-btn xs" onclick={() => void copyIdentityKey()}>Copy</button>
+            </span>
+          </div>
+        {/if}
+
+        <div class="id-row xs" data-testid="wallet-bfinger-row">
+          <span class="mut">Store handle</span>
           <span class="id-val">
-            <code>{shortHash(brc100.identityPubKey, 12, 8)}</code>
-            <button type="button" class="link-btn xs" onclick={() => void copyIdentityKey()}>Copy</button>
+            {#if bfingerHandle}
+              <strong class="ink">{bfingerHandle}</strong>
+            {:else}
+              <span class="mut2">Not set yet</span>
+            {/if}
+            <button
+              type="button"
+              class="link-btn xs"
+              onclick={() => {
+                handleDraft = s.identity?.localPart ?? ''
+                handleErr = ''
+                handleEditOpen = !handleEditOpen
+              }}
+            >
+              {handleEditOpen ? 'Cancel' : bfingerHandle ? 'Edit' : 'Choose'}
+            </button>
           </span>
         </div>
+
+        {#if handleEditOpen}
+          <form class="bf-form" novalidate onsubmit={saveBfingerHandle} data-testid="wallet-bfinger-form">
+            <div class="bf-input-row">
+              <input
+                type="text"
+                class="in xs"
+                bind:value={handleDraft}
+                oninput={() => (handleErr = '')}
+                placeholder="your-name"
+                aria-label="Store handle name"
+              />
+              <span class="mono xs mut">@{bfingerDomain}</span>
+              <button type="submit" class="btn-pri xs-btn" disabled={handleBusy || !handleDraft.trim()}>
+                {handleBusy ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+            {#if handleErr}
+              <span class="xs bad" role="alert">{handleErr}</span>
+            {/if}
+          </form>
+        {/if}
       {/if}
     {:else}
       <p class="mut sm">
-        You can read notes, test AI, and check proofs for free. Connect BSV Desktop when you want to lock notes permanently or buy/sell in Store.
+        Reading notes, testing AI, checking proofs, and trying Store samples are free. Connect BSV Desktop when you want to lock notes permanently or unlock full packs.
       </p>
     {/if}
 
@@ -269,35 +366,57 @@
         {isEmbedded ? 'Built-in local wallet' : 'Connected desktop wallet'}
       </span>
       {#if s.receipts.earned > 0}
-        <span class="ok xs mono num" title={SATS_TOOLTIP}>+{fmtSatsLabel(s.receipts.earned)} earned</span>
+        <span class="ok xs mono num" title={SATS_TOOLTIP}>
+          +{fmtSatsLabel(s.receipts.earned)}{showFiatHints ? ` (${formatFiatApprox(s.receipts.earned)})` : ''} earned
+        </span>
       {/if}
     </div>
     <div class="bal num mono" title={SATS_TOOLTIP}>
       {#if connected}
-        {fmtSatsLabel(readOnlySats)}
+        <span>{fmtSatsLabel(readOnlySats)}</span>
+        {#if showFiatHints}
+          <small class="bal-fiat mut" data-testid="wallet-balance-fiat">{formatFiatApprox(readOnlySats)}</small>
+        {/if}
       {:else}
         <span class="mut2">—</span> <small>connect wallet to view</small>
       {/if}
     </div>
     <p class="custody-note xs mut">
-      Your keys stay protected on your own device and are never uploaded.
+      Your keys stay on your own device and are never uploaded.
     </p>
 
     <div class="sg-meter">
       <div class="sec-hd xs num">
         <span class="mut">Daily spending used</span>
-        <span class="mono" title={SATS_TOOLTIP}>{fmtSatsLabel(spentToday)} / {fmtSatsLabel(dailyCap)}</span>
+        <span class="mono" title={SATS_TOOLTIP}>
+          {fmtSatsLabel(spentToday)} / {fmtSatsLabel(dailyCap)}
+          {#if showFiatHints}
+            <span class="mut2">({formatFiatApprox(dailyCap)})</span>
+          {/if}
+        </span>
       </div>
       <div class="sg-track" aria-hidden="true">
         <div class="sg-fill" style={`width: ${spendPct}%`}></div>
       </div>
     </div>
+
+    {#if onChangeShowFiatHints}
+      <label class="fiat-chk xs mut">
+        <input
+          type="checkbox"
+          checked={showFiatHints}
+          data-testid="wallet-toggle-fiat-hints"
+          onchange={(e) => onChangeShowFiatHints?.(e.currentTarget.checked)}
+        />
+        <span>Show approximate USD hints (e.g. &lt;1¢) alongside sats</span>
+      </label>
+    {/if}
   </div>
 
   {#if marketEnabled}
     <div class="sec">
       <div class="sec-hd">
-        <strong>Spending limits</strong>
+        <strong>Spending safety</strong>
         <button type="button" class="kill-link" class:paused={killSwitchOn} onclick={() => void toggleKill()}>
           {killSwitchOn ? 'Resume spending' : 'Pause all spending'}
         </button>
@@ -309,18 +428,22 @@
       </div>
       <div class="cap-row">
         <label>
-          <span class="mut sm" title={SATS_TOOLTIP}>Max per purchase (sats)</span>
+          <span class="mut sm" title={SATS_TOOLTIP}>
+            Max per pack {showFiatHints ? `(${formatFiatApprox(parseInt(maxPerDeal, 10) || 0)})` : '(sats)'}
+          </span>
           <input type="number" class="in num mono" bind:value={maxPerDeal} />
         </label>
         <label>
-          <span class="mut sm" title={SATS_TOOLTIP}>Max per day (sats)</span>
+          <span class="mut sm" title={SATS_TOOLTIP}>
+            Max per day {showFiatHints ? `(${formatFiatApprox(parseInt(maxPerDay, 10) || 0)})` : '(sats)'}
+          </span>
           <input type="number" class="in num mono" bind:value={maxPerDay} />
         </label>
       </div>
       <div class="sec-hd">
         {#if onOpenSettings}
           <button type="button" class="link-btn sm" onclick={onOpenSettings}>
-            All spending rules →
+            All settings →
           </button>
         {:else}
           <span class="mut sm">{activePolicies.length > 0 ? 'Spending rules active' : 'Manual approval mode'}</span>
@@ -408,6 +531,22 @@
     gap: 0.45rem;
     color: var(--ink2);
   }
+  .bf-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding-top: 0.35rem;
+  }
+  .bf-input-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .xs-btn {
+    padding: 0.32rem 0.65rem;
+    font-size: 12px;
+    white-space: nowrap;
+  }
 
   .bal-block {
     display: flex;
@@ -419,6 +558,24 @@
     font-weight: 700;
     letter-spacing: -0.03em;
     line-height: 1.15;
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .bal-fiat {
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .fiat-chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    cursor: pointer;
+    padding-top: 0.25rem;
+  }
+  .fiat-chk input {
+    accent-color: var(--amber);
   }
   .bal small {
     font-size: 13px;

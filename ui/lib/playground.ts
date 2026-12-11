@@ -83,6 +83,73 @@ export type DockRollupSummary = {
   needsAttention: number
 }
 
+export type PlaygroundAiTarget = {
+  id: string
+  label: string
+  kind: 'connected' | 'local' | 'live-llm'
+  live: boolean
+  docked: boolean
+  vaultAllowed: boolean
+  tierLabel?: string
+}
+
+export const CONNECT_AI_SENTINEL = '__connect_ai__'
+
+export function buildAiTargetOptions(clients: DockClient[] | undefined): PlaygroundAiTarget[] {
+  const connected = (clients ?? [])
+    .filter((c) => Boolean(c.docked || isDockLiveState(c)))
+    .sort((a, b) => {
+      const aLive = isDockLiveState(a)
+      const bLive = isDockLiveState(b)
+      if (aLive !== bLive) return aLive ? -1 : 1
+      return a.label.localeCompare(b.label)
+    })
+    .map<PlaygroundAiTarget>((c) => ({
+      id: c.id,
+      label: c.label,
+      kind: 'connected',
+      live: isDockLiveState(c),
+      docked: Boolean(c.docked),
+      vaultAllowed: Boolean(c.vaultAllowed),
+      tierLabel: c.tierLabel
+    }))
+
+  return [
+    ...connected,
+    {
+      id: 'local-recall',
+      label: 'Local notes',
+      kind: 'local',
+      live: true,
+      docked: false,
+      vaultAllowed: false,
+      tierLabel: 'Offline recall'
+    },
+    {
+      id: 'live-llm',
+      label: 'Live AI',
+      kind: 'live-llm',
+      live: true,
+      docked: false,
+      vaultAllowed: false,
+      tierLabel: 'Cloud model'
+    }
+  ]
+}
+
+export function pickDefaultAiTargetId(options: PlaygroundAiTarget[]): string {
+  const liveConnected = options.find((o) => o.kind === 'connected' && o.live)
+  if (liveConnected) return liveConnected.id
+  const anyConnected = options.find((o) => o.kind === 'connected')
+  if (anyConnected) return anyConnected.id
+  return 'local-recall'
+}
+
+export function suggestedClearanceForTarget(target: PlaygroundAiTarget | undefined): number | null {
+  if (!target || target.kind !== 'connected') return null
+  return target.vaultAllowed ? 80 : 25
+}
+
 export function buildStarterPrompts(feed: FeedFragment[] | undefined): StarterPrompt[] {
   const clean = (feed ?? []).filter((f) => !isInternalSkillFragment(f))
   const boughtFacts = clean.filter((f) => f.origin === 'bought')
@@ -107,7 +174,7 @@ export function buildStarterPrompts(feed: FeedFragment[] | undefined): StarterPr
   if (clean.some((f) => f.shard.includes('security') || (f.level ?? 0) >= 50)) {
     out.push({
       label: 'Privacy check (should stay hidden)',
-      prompt: 'Try asking about a Private note like Project Hyperion cutover schedule',
+      prompt: 'Try asking about an Only Me note like Project Hyperion cutover schedule',
       tag: 'mine'
     })
   }

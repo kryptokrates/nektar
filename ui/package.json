@@ -2,14 +2,14 @@
   "name": "nektar-dashboard-ui",
   "private": true,
   "version": "0.1.0",
-  "description": "Nektar local workspace for verifiable AI Memories, Capsules, WASM Boxes, Hubs, and Receipts.",
+  "description": "Nektar local workspace for provable AI Memories, Capsules, Hubs, and Receipts.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check",
     "knip": "knip",
-    "test": "node --experimental-strip-types --test lib/copy.test.ts lib/telemetry.test.ts lib/orderBook.test.ts lib/playground.test.ts lib/router.test.ts lib/trust.test.ts lib/governance.test.ts",
+    "test": "node --experimental-strip-types --test lib/copy.test.ts lib/telemetry.test.ts lib/orderBook.test.ts lib/playground.test.ts lib/router.test.ts lib/trust.test.ts lib/governance.test.ts lib/friendlyUx.test.ts lib/visibility.test.ts lib/voiceInput.test.ts lib/storefront.test.ts lib/storePulse.test.ts",
     "test:e2e": "playwright test"
   },
   "knip": {

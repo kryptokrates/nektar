@@ -1671,6 +1671,8 @@
         {s}
         bounties={wantedBounties}
         brc100Allowed={brc100Gate.allowed}
+        {viewMode}
+        onViewModeChange={setViewMode}
         onFulfillBounty={handleFulfillBounty}
         {onOpenMemory}
         {onOpenWalletSheet}
@@ -1736,14 +1738,123 @@
 
       <!-- Live Packs -->
       <section class="shelf-sec">
-        <div class="shelf-hd">
-          <h3>Live</h3>
-          <span class="xs mut2 mono num">{livePublishedRows.length}</span>
+        <div class="shelf-hd shelf-hd-between">
+          <div class="shelf-hd-left">
+            <h3>Live</h3>
+            <span class="xs mut2 mono num">{livePublishedRows.length}</span>
+          </div>
+          <div class="seg-ctrl view-seg" role="group" aria-label="Publishing layout view">
+            <button
+              type="button"
+              class="seg-ico"
+              class:on={viewMode === 'cards'}
+              aria-pressed={viewMode === 'cards'}
+              aria-label="Card grid view"
+              onclick={() => setViewMode('cards')}
+              data-testid="publishing-view-cards"
+              title="Card grid view"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="2" width="5" height="5" rx="1" />
+                <rect x="9" y="2" width="5" height="5" rx="1" />
+                <rect x="2" y="9" width="5" height="5" rx="1" />
+                <rect x="9" y="9" width="5" height="5" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="seg-ico"
+              class:on={viewMode === 'detailed'}
+              aria-pressed={viewMode === 'detailed'}
+              aria-label="Detailed list view"
+              onclick={() => setViewMode('detailed')}
+              data-testid="publishing-view-detailed"
+              title="Detailed list view"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         {#if livePublishedRows.length === 0}
           <div class="empty-inline xs mut">
             Nothing published yet. Pick a notebook below to list it.
+          </div>
+        {:else if viewMode === 'detailed'}
+          <div class="shelf-table" role="list" data-testid="pub-live-detailed-list">
+            {#each livePublishedRows as row (row.shard)}
+              {@const hint = notebookDomainHint(row.shard, row.listing?.domains)}
+              <div class="shelf-row live" role="listitem" data-testid={`pub-live-${row.shard}`}>
+                <div class="sr-main">
+                  <div
+                    class="sr-ico"
+                    style={`background:${domainTint(hint)}; color:${domainColor(hint)}`}
+                    aria-hidden="true"
+                  >
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2.5 10.5h3.2l2-5.5 3.6 10 2-4.5h4.2" />
+                    </svg>
+                  </div>
+                  <div class="sr-text">
+                    <div class="sr-title-row">
+                      <button type="button" class="sc-title sr-title" onclick={() => onOpenMemory(row.shard)}>
+                        {prettyMemoryName(row.shard)}
+                      </button>
+                      <span class="xs ok live-lbl"><span class="live-dot" aria-hidden="true"></span>Live</span>
+                      {#if row.listing?.domains && row.listing.domains.length > 0}
+                        <span class="xs mut2 mono">{row.listing.domains.slice(0, 3).join(', ')}</span>
+                      {/if}
+                    </div>
+                    <div class="sr-sub xs mut">
+                      <span class="mono">{row.shard}</span>
+                      <span class="mut2">·</span>
+                      <span class="num">{row.records} {row.records === 1 ? 'note' : 'notes'}</span>
+                      {#if row.listing?.usageRights}
+                        <span class="mut2">·</span>
+                        <span>{row.listing.usageRights.replace(/_/g, ' ')}</span>
+                      {/if}
+                      {#if row.listing?.freshnessClass}
+                        <span class="mut2">·</span>
+                        <span>{row.listing.freshnessClass}</span>
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="sr-metrics mono num">
+                  <div class="sr-metric">
+                    <strong class="ink" title={SATS_TOOLTIP}>{fmtSatsLabel(row.listing?.priceSats ?? 0)}</strong>
+                    <span class="xs mut">Price</span>
+                  </div>
+                  <div class="sr-metric">
+                    <strong class="ink">{row.listing?.works ?? 0}</strong>
+                    <span class="xs mut">Unlocks</span>
+                  </div>
+                  <div class="sr-metric">
+                    <strong class:ok={(row.listing?.earned ?? 0) > 0} class:mut={(row.listing?.earned ?? 0) === 0}>
+                      {(row.listing?.earned ?? 0) > 0 ? `+${fmtSatsLabel(row.listing?.earned ?? 0)}` : '0 sats'}
+                    </strong>
+                    <span class="xs mut">Earned</span>
+                  </div>
+                </div>
+
+                <div class="sr-acts">
+                  <button type="button" class="hdr-btn" onclick={() => openShelfEdit(row.shard)}>
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet-btn xs"
+                    disabled={shelfBusyShard === row.shard}
+                    onclick={() => unpublishListing(row.shard)}
+                  >
+                    Unpublish
+                  </button>
+                </div>
+              </div>
+            {/each}
           </div>
         {:else}
           <div class="shelf-grid">
@@ -1828,43 +1939,38 @@
           <span class="xs mut2 mono num">{draftShelfRows.length}</span>
         </div>
 
-        <div class="shelf-grid">
-          {#each draftShelfRows as row (row.shard)}
-            {@const hint = notebookDomainHint(row.shard)}
-            {@const kind = domainKind(hint)}
-            <article class="shelf-card" data-testid={`pub-private-${row.shard}`}>
-              <div class="pc-top">
-                <div
-                  class="pc-icon muted-ico"
-                  style={`background:${domainTint(hint)}; color:${domainColor(hint)}`}
-                  aria-hidden="true"
-                >
-                  {#if kind === 'postgres'}
-                    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                      <ellipse cx="10" cy="5.5" rx="6" ry="2.5" />
-                      <path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9" />
-                      <path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
-                    </svg>
-                  {:else if kind === 'compliance'}
-                    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M10 2.5l6 2.5v5c0 3.7-2.6 6.4-6 7.5-3.4-1.1-6-3.8-6-7.5V5l6-2.5z" />
-                      <path d="M7.3 10.2l1.8 1.8 3.7-3.8" />
-                    </svg>
-                  {:else if kind === 'security'}
-                    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="4.5" y="9" width="11" height="8" rx="2" />
-                      <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
-                      <circle cx="10" cy="13" r="1" fill="currentColor" stroke="none" />
-                    </svg>
-                  {:else}
-                    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        {#if viewMode === 'detailed'}
+          <div class="shelf-table" role="list" data-testid="pub-private-detailed-list">
+            {#each draftShelfRows as row (row.shard)}
+              {@const hint = notebookDomainHint(row.shard)}
+              <div class="shelf-row" role="listitem" data-testid={`pub-private-${row.shard}`}>
+                <div class="sr-main">
+                  <div
+                    class="sr-ico muted-ico"
+                    style={`background:${domainTint(hint)}; color:${domainColor(hint)}`}
+                    aria-hidden="true"
+                  >
+                    <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M4.5 3.5h11a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15V5a1.5 1.5 0 0 1 1.5-1.5z" />
                       <path d="M6.5 7.5h7M6.5 11h4.5" />
                     </svg>
-                  {/if}
+                  </div>
+                  <div class="sr-text">
+                    <div class="sr-title-row">
+                      <button type="button" class="sc-title sr-title" onclick={() => onOpenMemory(row.shard)}>
+                        {prettyMemoryName(row.shard)}
+                      </button>
+                      <span class="xs" class:ok={row.sealed} class:mut={!row.sealed}>{row.sealed ? 'Locked' : 'Draft'}</span>
+                    </div>
+                    <div class="sr-sub xs mut">
+                      <span class="mono">{row.shard}</span>
+                      <span class="mut2">·</span>
+                      <span class="num">{row.records} {row.records === 1 ? 'note' : 'notes'}</span>
+                    </div>
+                  </div>
                 </div>
 
-                <div class="sc-top-acts">
+                <div class="sr-acts">
                   {#if !row.sealed}
                     <button type="button" class="quiet-btn xs" disabled={anchoring} onclick={() => onAnchorShard(row.shard)}>
                       Lock
@@ -1875,19 +1981,70 @@
                   </button>
                 </div>
               </div>
+            {/each}
+          </div>
+        {:else}
+          <div class="shelf-grid">
+            {#each draftShelfRows as row (row.shard)}
+              {@const hint = notebookDomainHint(row.shard)}
+              {@const kind = domainKind(hint)}
+              <article class="shelf-card" data-testid={`pub-private-${row.shard}`}>
+                <div class="pc-top">
+                  <div
+                    class="pc-icon muted-ico"
+                    style={`background:${domainTint(hint)}; color:${domainColor(hint)}`}
+                    aria-hidden="true"
+                  >
+                    {#if kind === 'postgres'}
+                      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <ellipse cx="10" cy="5.5" rx="6" ry="2.5" />
+                        <path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9" />
+                        <path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
+                      </svg>
+                    {:else if kind === 'compliance'}
+                      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 2.5l6 2.5v5c0 3.7-2.6 6.4-6 7.5-3.4-1.1-6-3.8-6-7.5V5l6-2.5z" />
+                        <path d="M7.3 10.2l1.8 1.8 3.7-3.8" />
+                      </svg>
+                    {:else if kind === 'security'}
+                      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4.5" y="9" width="11" height="8" rx="2" />
+                        <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+                        <circle cx="10" cy="13" r="1" fill="currentColor" stroke="none" />
+                      </svg>
+                    {:else}
+                      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4.5 3.5h11a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15V5a1.5 1.5 0 0 1 1.5-1.5z" />
+                        <path d="M6.5 7.5h7M6.5 11h4.5" />
+                      </svg>
+                    {/if}
+                  </div>
 
-              <button type="button" class="sc-title" onclick={() => onOpenMemory(row.shard)}>
-                {prettyMemoryName(row.shard)}
-              </button>
+                  <div class="sc-top-acts">
+                    {#if !row.sealed}
+                      <button type="button" class="quiet-btn xs" disabled={anchoring} onclick={() => onAnchorShard(row.shard)}>
+                        Lock
+                      </button>
+                    {/if}
+                    <button type="button" class="hdr-btn" onclick={() => openShelfEdit(row.shard)}>
+                      Publish
+                    </button>
+                  </div>
+                </div>
 
-              <div class="sc-meta xs">
-                <span class="mut num">{row.records} {row.records === 1 ? 'note' : 'notes'}</span>
-                <span class="mut2">·</span>
-                <span class:ok={row.sealed} class:mut={!row.sealed}>{row.sealed ? 'Locked' : 'Draft'}</span>
-              </div>
-            </article>
-          {/each}
-        </div>
+                <button type="button" class="sc-title" onclick={() => onOpenMemory(row.shard)}>
+                  {prettyMemoryName(row.shard)}
+                </button>
+
+                <div class="sc-meta xs">
+                  <span class="mut num">{row.records} {row.records === 1 ? 'note' : 'notes'}</span>
+                  <span class="mut2">·</span>
+                  <span class:ok={row.sealed} class:mut={!row.sealed}>{row.sealed ? 'Locked' : 'Draft'}</span>
+                </div>
+              </article>
+            {/each}
+          </div>
+        {/if}
       </section>
 
       <!-- Centered Publish / Edit Listing Modal -->
@@ -2006,7 +2163,7 @@
       {/if}
     </div>
 
-  <!-- TAB 3: HUBS (Clean Visual Hub Cards) -->
+  <!-- TAB 3: HUBS (Visual Hub Cards + Detailed View) -->
   {:else if mainTab === 'hubs'}
     <div class="tab-scroll" data-testid="market-hubs-tab">
       <div class="shelf-hd hubs-top-hd">
@@ -2014,89 +2171,207 @@
           <h3>Hubs</h3>
           <span class="xs mut2 mono num">{connectedHubCount} live</span>
         </div>
-        <button type="button" class="btn-pri sm-btn" onclick={() => (addHubOpen = !addHubOpen)}>
-          + Add hub
-        </button>
+        <div class="hubs-hd-acts">
+          <div class="seg-ctrl view-seg" role="group" aria-label="Hubs layout view">
+            <button
+              type="button"
+              class="seg-ico"
+              class:on={viewMode === 'cards'}
+              aria-pressed={viewMode === 'cards'}
+              aria-label="Card grid view"
+              onclick={() => setViewMode('cards')}
+              data-testid="hubs-view-cards"
+              title="Card grid view"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="2" width="5" height="5" rx="1" />
+                <rect x="9" y="2" width="5" height="5" rx="1" />
+                <rect x="2" y="9" width="5" height="5" rx="1" />
+                <rect x="9" y="9" width="5" height="5" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="seg-ico"
+              class:on={viewMode === 'detailed'}
+              aria-pressed={viewMode === 'detailed'}
+              aria-label="Detailed list view"
+              onclick={() => setViewMode('detailed')}
+              data-testid="hubs-view-detailed"
+              title="Detailed list view"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+              </svg>
+            </button>
+          </div>
+          <button type="button" class="btn-pri sm-btn" onclick={() => (addHubOpen = !addHubOpen)}>
+            + Add hub
+          </button>
+        </div>
       </div>
 
-      <div class="hub-grid">
-        {#each hubs as hub (hub.url)}
-          {@const packCount = hub.offersCount ?? networkOffers.filter((o) => o.hubUrl === hub.url).length}
-          <article class="hub-card" class:disconnected={!hub.connected} data-testid={`hub-card-${extractHandleDomain(hub.url)}`}>
-            <div class="hc-top">
-              <div class="hc-ico" aria-hidden="true">
-                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="10" cy="10" r="7" />
-                  <path d="M3.5 10h13M10 3a10 10 0 0 1 0 14M10 3a10 10 0 0 0 0 14" />
-                </svg>
+      {#if viewMode === 'detailed'}
+        <div class="shelf-table" role="list" data-testid="hubs-detailed-list">
+          {#each hubs as hub (hub.url)}
+            {@const packCount = hub.offersCount ?? networkOffers.filter((o) => o.hubUrl === hub.url).length}
+            <div class="shelf-row" class:live={hub.connected} class:disconnected={!hub.connected} role="listitem" data-testid={`hub-card-${extractHandleDomain(hub.url)}`}>
+              <div class="sr-main">
+                <div class="sr-ico hc-ico-sm" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="10" cy="10" r="7" />
+                    <path d="M3.5 10h13M10 3a10 10 0 0 1 0 14M10 3a10 10 0 0 0 0 14" />
+                  </svg>
+                </div>
+                <div class="sr-text">
+                  <div class="sr-title-row">
+                    <strong class="hc-name">{hub.name}</strong>
+                    <span class="xs live-lbl" class:ok={hub.connected} class:mut={!hub.connected}>
+                      {#if hub.connected}<span class="live-dot" aria-hidden="true"></span>Live{:else}Off{/if}
+                    </span>
+                  </div>
+                  <div class="sr-sub xs mut mono">{hub.url}</div>
+                </div>
               </div>
-              <div class="hc-title-wrap">
-                <strong class="hc-name">{hub.name}</strong>
-                <span class="xs mut">{extractHandleDomain(hub.url)}</span>
-              </div>
-              <span class="xs live-lbl" class:ok={hub.connected} class:mut={!hub.connected}>
-                {#if hub.connected}<span class="live-dot" aria-hidden="true"></span>Live{:else}Off{/if}
-              </span>
-            </div>
 
-            <div class="hc-stats mono num">
-              <div class="hc-stat">
-                <strong>{packCount}</strong>
-                <span class="xs mut">Packs</span>
+              <div class="sr-metrics mono num">
+                <div class="sr-metric">
+                  <strong class="ink">{packCount}</strong>
+                  <span class="xs mut">Packs</span>
+                </div>
+                <div class="sr-metric">
+                  <strong class="amber">{shortHubFee(hub)}</strong>
+                  <span class="xs mut">Fee</span>
+                </div>
+                <div class="sr-metric">
+                  <strong class:ok={hub.connected && (hub.gaspLagSec ?? 0) <= 30}>
+                    {hub.connected ? `${hub.gaspLagSec ?? 12}s` : '—'}
+                  </strong>
+                  <span class="xs mut">Sync</span>
+                </div>
               </div>
-              <div class="hc-stat">
-                <strong class="amber">{shortHubFee(hub)}</strong>
-                <span class="xs mut">Fee</span>
-              </div>
-              <div class="hc-stat">
-                <strong class:ok={hub.connected && (hub.gaspLagSec ?? 0) <= 30}>
-                  {hub.connected ? `${hub.gaspLagSec ?? 12}s` : '—'}
-                </strong>
-                <span class="xs mut">Sync</span>
-              </div>
-            </div>
 
-            <div class="hc-foot">
-              {#if hub.connected}
-                <button
-                  type="button"
-                  class="hdr-btn"
-                  onclick={() => {
-                    hubFilter = hub.url
-                    feedMode = 'all'
-                    mainTab = 'discover'
-                  }}
-                >
-                  Browse packs
-                </button>
-                <button
-                  type="button"
-                  class="quiet-btn xs"
-                  disabled={syncSingleHubUrl === hub.url}
-                  onclick={() => void syncSingleHub(hub.url, hub.name)}
-                >
-                  {syncSingleHubUrl === hub.url ? 'Syncing…' : 'Sync'}
-                </button>
-                <button
-                  type="button"
-                  class="quiet-btn xs hc-dis"
-                  onclick={() => void disconnectHub(hub.url, hub.name)}
-                >
-                  Disconnect
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  class="btn-pri sm-btn"
-                  onclick={() => void reconnectHub(hub.url, hub.name)}
-                >
-                  Reconnect
-                </button>
-              {/if}
+              <div class="sr-acts">
+                {#if hub.connected}
+                  <button
+                    type="button"
+                    class="hdr-btn"
+                    onclick={() => {
+                      hubFilter = hub.url
+                      feedMode = 'all'
+                      mainTab = 'discover'
+                    }}
+                  >
+                    Browse packs
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet-btn xs"
+                    disabled={syncSingleHubUrl === hub.url}
+                    onclick={() => void syncSingleHub(hub.url, hub.name)}
+                  >
+                    {syncSingleHubUrl === hub.url ? 'Syncing…' : 'Sync'}
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet-btn xs hc-dis"
+                    onclick={() => void disconnectHub(hub.url, hub.name)}
+                  >
+                    Disconnect
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="btn-pri sm-btn"
+                    onclick={() => void reconnectHub(hub.url, hub.name)}
+                  >
+                    Reconnect
+                  </button>
+                {/if}
+              </div>
             </div>
-          </article>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="hub-grid">
+          {#each hubs as hub (hub.url)}
+            {@const packCount = hub.offersCount ?? networkOffers.filter((o) => o.hubUrl === hub.url).length}
+            <article class="hub-card" class:disconnected={!hub.connected} data-testid={`hub-card-${extractHandleDomain(hub.url)}`}>
+              <div class="hc-top">
+                <div class="hc-ico" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="10" cy="10" r="7" />
+                    <path d="M3.5 10h13M10 3a10 10 0 0 1 0 14M10 3a10 10 0 0 0 0 14" />
+                  </svg>
+                </div>
+                <div class="hc-title-wrap">
+                  <strong class="hc-name">{hub.name}</strong>
+                  <span class="xs mut">{extractHandleDomain(hub.url)}</span>
+                </div>
+                <span class="xs live-lbl" class:ok={hub.connected} class:mut={!hub.connected}>
+                  {#if hub.connected}<span class="live-dot" aria-hidden="true"></span>Live{:else}Off{/if}
+                </span>
+              </div>
+
+              <div class="hc-stats mono num">
+                <div class="hc-stat">
+                  <strong>{packCount}</strong>
+                  <span class="xs mut">Packs</span>
+                </div>
+                <div class="hc-stat">
+                  <strong class="amber">{shortHubFee(hub)}</strong>
+                  <span class="xs mut">Fee</span>
+                </div>
+                <div class="hc-stat">
+                  <strong class:ok={hub.connected && (hub.gaspLagSec ?? 0) <= 30}>
+                    {hub.connected ? `${hub.gaspLagSec ?? 12}s` : '—'}
+                  </strong>
+                  <span class="xs mut">Sync</span>
+                </div>
+              </div>
+
+              <div class="hc-foot">
+                {#if hub.connected}
+                  <button
+                    type="button"
+                    class="hdr-btn"
+                    onclick={() => {
+                      hubFilter = hub.url
+                      feedMode = 'all'
+                      mainTab = 'discover'
+                    }}
+                  >
+                    Browse packs
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet-btn xs"
+                    disabled={syncSingleHubUrl === hub.url}
+                    onclick={() => void syncSingleHub(hub.url, hub.name)}
+                  >
+                    {syncSingleHubUrl === hub.url ? 'Syncing…' : 'Sync'}
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet-btn xs hc-dis"
+                    onclick={() => void disconnectHub(hub.url, hub.name)}
+                  >
+                    Disconnect
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="btn-pri sm-btn"
+                    onclick={() => void reconnectHub(hub.url, hub.name)}
+                  >
+                    Reconnect
+                  </button>
+                {/if}
+              </div>
+            </article>
+          {/each}
+        </div>
+      {/if}
     </div>
 
   <!-- TAB 4: ORDERS (Cards & Expandable Detailed View + Settlement Proofs) -->
@@ -2893,6 +3168,109 @@
     display: flex;
     align-items: baseline;
     gap: 0.5rem;
+  }
+  .shelf-hd-between {
+    align-items: center;
+    justify-content: space-between;
+  }
+  .shelf-hd-left,
+  .hubs-hd-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .shelf-table {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surf);
+    overflow: hidden;
+  }
+  .shelf-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.72rem 1rem;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .shelf-row:last-child {
+    border-bottom: none;
+  }
+  .shelf-row:hover {
+    background: var(--bg-deep);
+  }
+  .shelf-row.live {
+    border-left: 3px solid var(--ok);
+  }
+  .shelf-row.disconnected {
+    opacity: 0.72;
+  }
+  .sr-main {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 220px;
+    flex: 1;
+  }
+  .sr-ico {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .hc-ico-sm {
+    background: var(--bg-deep);
+    color: var(--amber);
+  }
+  .sr-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+  }
+  .sr-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .sr-title {
+    margin: 0;
+    padding: 0;
+  }
+  .sr-sub {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .sr-metrics {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    flex-shrink: 0;
+  }
+  .sr-metric {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    min-width: 56px;
+  }
+  .sr-metric strong {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sr-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
   }
   .shelf-hd h3 {
     margin: 0;

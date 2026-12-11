@@ -38,6 +38,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/transaction/template/p2pkh"
+	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/kryptokrates/nektar/internal/autonomy"
 	"github.com/kryptokrates/nektar/internal/backup"
@@ -184,6 +185,7 @@ type LoadHarness struct {
 	treasuryAddr    string
 	liveHubURL      string
 	liveBboxOffice  string
+	liveBlogsStream string
 	binaryPath      string
 	binaryTempDir   string
 	initialTreasury uint64
@@ -285,8 +287,9 @@ func initLoadHarness() (*LoadHarness, error) {
 		return nil, fmt.Errorf("insufficient Testnet3 treasury balance on %s: have %d sats, need >= %d", addr, bal, minLoadTreasurySats)
 	}
 
-	// Probe live Hub manifest to discover active messagebox office handle.
+	// Probe live Hub manifest to discover active messagebox office & blogs stream names.
 	liveOffice := "nektar_vbssaqkmyh"
+	liveBlogs := "nektar_hwlaydqgai"
 	if req, rErr := http.NewRequestWithContext(ctx, http.MethodGet, liveHub+"/manifest.json", nil); rErr == nil {
 		if resp, dErr := (&http.Client{Timeout: 8 * time.Second}).Do(req); dErr == nil && resp != nil {
 			var man struct {
@@ -294,10 +297,19 @@ func initLoadHarness() (*LoadHarness, error) {
 					Handles struct {
 						Messagebox string `json:"messagebox"`
 					} `json:"handles"`
+					Overlays map[string]string `json:"overlays"`
 				} `json:"metanet"`
 			}
-			if json.NewDecoder(resp.Body).Decode(&man) == nil && strings.TrimSpace(man.Metanet.Handles.Messagebox) != "" {
-				liveOffice = strings.TrimSpace(man.Metanet.Handles.Messagebox)
+			if json.NewDecoder(resp.Body).Decode(&man) == nil {
+				if strings.TrimSpace(man.Metanet.Handles.Messagebox) != "" {
+					liveOffice = strings.TrimSpace(man.Metanet.Handles.Messagebox)
+				}
+				for topic := range man.Metanet.Overlays {
+					if strings.HasPrefix(topic, "tm_log_") && len(topic) > len("tm_log_") {
+						liveBlogs = strings.TrimPrefix(topic, "tm_log_")
+						break
+					}
+				}
 			}
 			_ = resp.Body.Close()
 		}
@@ -311,6 +323,7 @@ func initLoadHarness() (*LoadHarness, error) {
 		treasuryAddr:    addr,
 		liveHubURL:      liveHub,
 		liveBboxOffice:  liveOffice,
+		liveBlogsStream: liveBlogs,
 		binaryPath:      binPath,
 		binaryTempDir:   binDir,
 		initialTreasury: bal,
@@ -330,12 +343,47 @@ func (h *LoadHarness) Close() {
 	}
 }
 
+func countLargeSpendableUTXOs(ctx context.Context, port *chain.Port, minSats uint64) int {
+	if port == nil || port.BRC100Wallet() == nil {
+		return 0
+	}
+	lim := uint32(500)
+	seen := make(map[string]bool)
+	count := 0
+	for _, basket := range []string{nwallet.BasketFuel, nwallet.BasketReserve, nwallet.BasketDefault, nwallet.BasketFunding} {
+		res, err := port.BRC100Wallet().ListOutputs(ctx, sdkwallet.ListOutputsArgs{
+			Basket: basket,
+			Limit:  &lim,
+		}, "nektar")
+		if err != nil || res == nil {
+			continue
+		}
+		for _, o := range res.Outputs {
+			if !o.Spendable || o.Satoshis < minSats {
+				continue
+			}
+			key := o.Outpoint.String()
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			count++
+		}
+	}
+	return count
+}
+
 func prefanoutLoadTreasury(ctx context.Context, port *chain.Port, addr string) {
 	if port == nil {
 		return
 	}
 	bal, err := port.Balance(ctx)
-	if err != nil || bal.ConfirmedSats < 350_000 || port.UTXOCount() >= 40 {
+	if err != nil || bal.ConfirmedSats < 650_000 {
+		return
+	}
+	// Ensure at least 24 parallel UTXOs >= 15,000 sats exist so back-to-back node fundings
+	// across all 10 suites never vertically chain a single large change coin past depth 3.
+	if largeCnt := countLargeSpendableUTXOs(ctx, port, 15_000); largeCnt >= 24 {
 		return
 	}
 	dst, err := script.NewAddressFromString(addr)
@@ -346,9 +394,9 @@ func prefanoutLoadTreasury(ctx context.Context, port *chain.Port, addr string) {
 	if err != nil {
 		return
 	}
-	outs := make([]*transaction.TransactionOutput, 32)
+	outs := make([]*transaction.TransactionOutput, 30)
 	for i := range outs {
-		outs[i] = &transaction.TransactionOutput{Satoshis: 8_000, LockingScript: lock}
+		outs[i] = &transaction.TransactionOutput{Satoshis: 20_000, LockingScript: lock}
 	}
 	tx, fee, spend, err := port.BuildFundedTx(ctx, outs)
 	if err != nil {
@@ -361,7 +409,7 @@ func prefanoutLoadTreasury(ctx context.Context, port *chain.Port, addr string) {
 		return
 	}
 	_, _ = port.AdoptReceived(ctx, tx)
-	fmt.Fprintf(os.Stderr, "[testnetload] Pre-fanned treasury into 32x8,000 sat shallow UTXOs (tx=%s, utxos=%d)\n", txid, port.UTXOCount())
+	fmt.Fprintf(os.Stderr, "[testnetload] Pre-fanned treasury into 30x20,000 sat parallel UTXOs (tx=%s, utxos=%d)\n", txid, port.UTXOCount())
 }
 
 func resolveLoadTreasuryDir() (string, error) {
@@ -625,6 +673,7 @@ type LoadNodeOpts struct {
 	OperatorToken  string
 	OperatorPubHex string
 	BackupMgr      *backup.Manager
+	BackupDir      string
 	Watchdog       *autonomy.Watchdog
 	SpendGuard     core.SpendGuardOpts
 	Embedder       vector.Embedder
@@ -730,6 +779,16 @@ func (h *LoadHarness) OpenLoadNode(t *testing.T, ctx context.Context, opts LoadN
 		node.Broker = br
 	}
 
+	bakMgr := opts.BackupMgr
+	if bakMgr == nil && strings.TrimSpace(opts.BackupDir) != "" {
+		if sink, sErr := backup.NewLocalDirSink(opts.BackupDir); sErr == nil {
+			bakMgr = backup.NewManager(backup.Config{
+				DB: db, Port: port, DataDir: dir, Sink: sink, Keep: 3,
+			})
+			_, _ = bakMgr.BackupNow(ctx)
+		}
+	}
+
 	if opts.WithHTTP {
 		var wfCli *market.WorkflowClient
 		if node.Broker != nil {
@@ -747,7 +806,7 @@ func (h *LoadHarness) OpenLoadNode(t *testing.T, ctx context.Context, opts LoadN
 			Discovery:      disc,
 			Broker:         node.Broker,
 			WorkflowClient: wfCli,
-			Backup:         opts.BackupMgr,
+			Backup:         bakMgr,
 			Watchdog:       opts.Watchdog,
 			EnableMarket:   opts.EnableMarket || opts.WithBroker,
 		})
@@ -793,8 +852,13 @@ func (h *LoadHarness) SpawnLocalTestnetHub(t *testing.T, gaspPeers []string, den
 		DenyList:      denyList,
 		ChainTracker:  h.treasuryPort.Tracker(),
 		Getenv: func(k string) string {
-			if k == "BBOX_OFFICES" {
+			switch k {
+			case "BBOX_OFFICES":
 				return h.liveBboxOffice
+			case "BLOGS_STREAMS":
+				if h.liveBlogsStream != "" {
+					return h.liveBlogsStream + "=open"
+				}
 			}
 			return os.Getenv(k)
 		},

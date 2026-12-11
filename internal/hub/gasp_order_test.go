@@ -188,3 +188,27 @@ func TestGASPTopologicalFingerOrderNoBadPrev(t *testing.T) {
 		}
 	}
 }
+
+func TestIsPermanentRemoteGASPFetchErrClassifiesPoisonVsTransient(t *testing.T) {
+	permanentCases := []error{
+		errors.New(`request foreign GASP node abc.0: 500-server error: {"error":"missing-input"}`),
+		errors.New(`request foreign GASP node def.1: 404-server error: not found`),
+		errors.New(`request foreign GASP node ghi.0: 400-server error: unknown outpoint`),
+	}
+	for _, err := range permanentCases {
+		if !isPermanentRemoteGASPFetchErr(err) {
+			t.Fatalf("expected permanent classification for %q", err)
+		}
+	}
+	transientCases := []error{
+		nil,
+		errors.New("dial tcp 127.0.0.1:443: connect: connection refused"),
+		errors.New("503-server error: upstream unavailable"),
+		context.DeadlineExceeded,
+	}
+	for _, err := range transientCases {
+		if isPermanentRemoteGASPFetchErr(err) {
+			t.Fatalf("expected transient (non-permanent) classification for %v", err)
+		}
+	}
+}

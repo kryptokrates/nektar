@@ -67,7 +67,7 @@ func TestLoad06_HFTCapsuleMarketAndUTXOClearingHouse(t *testing.T) {
 	for i := range 4 {
 		sellers[i] = h.OpenLoadNode(t, ctx, LoadNodeOpts{
 			Name:           fmt.Sprintf("l06-seller-%d", i),
-			FundSats:       10_000,
+			FundSats:       8_000,
 			HubURLs:        []string{localHub.URL},
 			BboxOffice:     office,
 			WithHTTP:       true,
@@ -79,7 +79,7 @@ func TestLoad06_HFTCapsuleMarketAndUTXOClearingHouse(t *testing.T) {
 		sellers[i].Broker.SetPublicURL(sellers[i].TS.URL)
 		buyers[i] = h.OpenLoadNode(t, ctx, LoadNodeOpts{
 			Name:           fmt.Sprintf("l06-buyer-%d", i),
-			FundSats:       12_000,
+			FundSats:       8_000,
 			HubURLs:        []string{localHub.URL},
 			BboxOffice:     office,
 			WithHTTP:       true,

@@ -722,3 +722,82 @@ func TestUnifiedLightBSVSubscriptions_ThreeOrgOneWayMeshZeroEchoAndConflictMerge
 	}
 	_ = errors.Is(bstack.ErrBlogsSyncUnauthorized, bstack.ErrBlogsSyncUnauthorized)
 }
+
+// TestUnifiedLightBSVSubscriptions_ForeignSyncOnEmptyMemoryForkMergesAnchoredOrigin guards against
+// the multi-org bug where Org B joins Org A's already-anchored Memory onto an empty local Memory:
+// importSyncedDelta MUST fork-and-merge via a cross-repo parent (`RepoGenesis != ""`) so Org B's
+// subsequent local commits and outbound Shareable capsule exports never walk into Org A's anchored
+// commits whose BatchAnchor n=0 lives under `import:<genesis>`.
+func TestUnifiedLightBSVSubscriptions_ForeignSyncOnEmptyMemoryForkMergesAnchoredOrigin(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	shared := chain.NewSharedMemoryChain()
+	office := "nektar_anchormesh"
+	_, hubURLs := spawnChainedPaidOverlayHubs(t, ctx, 1, 0, shared, office)
+	hubURL := hubURLs[0]
+
+	orgA := openSyncDeviceNode(t, ctx, "org-a", t.TempDir(), shared, hubURL, office)
+	defer closeSyncDeviceNode(orgA)
+	orgB := openSyncDeviceNode(t, ctx, "org-b", t.TempDir(), shared, hubURL, office)
+	defer closeSyncDeviceNode(orgB)
+
+	const shard = "anchored-joint-mesh"
+	if _, err := orgA.mem.Remember(ctx, memory.RememberInput{
+		Shard: shard, Path: "SPEC.md#seed", Source: "org-a", Level: 0,
+		Text: "Org A anchored genesis policy v1",
+	}); err != nil {
+		t.Fatalf("orgA Remember: %v", err)
+	}
+	if _, err := orgA.mem.AnchorShard(ctx, shard); err != nil {
+		t.Fatalf("orgA AnchorShard: %v", err)
+	}
+
+	// Org A shares anchored memory to Org B (whose local `anchored-joint-mesh` is EMPTY!)
+	shAB, err := orgA.broker.ShareMemorySubscription(ctx, market.UnifiedSubShareInput{
+		Memory: shard, PeerPub: orgB.port.IdentityPubHex(), SendBbox: true,
+	})
+	if err != nil {
+		t.Fatalf("orgA ShareMemorySubscription: %v", err)
+	}
+	if _, err := orgA.broker.PublishSubscriptionDelta(ctx, shard); err != nil {
+		t.Fatalf("orgA PublishSubscriptionDelta: %v", err)
+	}
+	if _, err := orgB.broker.JoinMemorySubscription(ctx, market.UnifiedSubJoinInput{
+		InviteToken: shAB.InviteToken, LocalMemory: shard,
+	}); err != nil {
+		t.Fatalf("orgB JoinMemorySubscription: %v", err)
+	}
+
+	// Org B writes its own local commits on top and shares its 1-way stream BACK to Org A!
+	if _, err := orgB.mem.Remember(ctx, memory.RememberInput{
+		Shard: shard, Path: "SPEC.md#orgb", Source: "org-b", Level: 0,
+		Text: "Org B addendum authored after syncing anchored Org A origin",
+	}); err != nil {
+		t.Fatalf("orgB Remember: %v", err)
+	}
+	shBA, err := orgB.broker.ShareMemorySubscription(ctx, market.UnifiedSubShareInput{
+		Memory: shard, PeerPub: orgA.port.IdentityPubHex(), SendBbox: true,
+	})
+	if err != nil {
+		t.Fatalf("orgB ShareMemorySubscription: %v", err)
+	}
+	if _, err := orgB.broker.PublishSubscriptionDelta(ctx, shard); err != nil {
+		t.Fatalf("orgB PublishSubscriptionDelta: %v", err)
+	}
+	if _, err := orgA.broker.JoinMemorySubscription(ctx, market.UnifiedSubJoinInput{
+		InviteToken: shBA.InviteToken, LocalMemory: shard,
+	}); err != nil {
+		t.Fatalf("orgA JoinMemorySubscription (Org B delta): %v", err)
+	}
+	if _, err := orgA.broker.SyncAllSubscriptionsNow(ctx, shard); err != nil {
+		t.Fatalf("orgA SyncAllSubscriptionsNow failed (foreign anchor leak?): %v", err)
+	}
+	hits, err := orgA.mem.Recall(ctx, memory.RecallInput{
+		Shard: shard, Query: "Org B addendum authored after syncing", Limit: 5,
+		Principal: policy.Principal{Type: "Agent", ID: "owner", Level: 25}, AllowUnanchoredDraft: true,
+	})
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("orgA did not receive Org B's note: hits=%+v err=%v", hits, err)
+	}
+}

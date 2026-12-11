@@ -1191,7 +1191,11 @@ func (b *Broker) importSyncedDelta(
 		branch = "main"
 	}
 	prevHead := ""
-	mergeIntoMain := false
+	// Non-self LightBSV peer streams (1-way / paid subscriptions) ALWAYS fork-and-merge onto local
+	// `targetRepo/main` via a cross-repo parent (`RepoGenesis != ""`), even when `targetRepo` is empty.
+	// Pointing `targetRepo/main` directly at a foreign author's anchored commit causes subsequent local
+	// exports/publishes to walk into foreign commits whose anchors live under `import:<genesis>`.
+	mergeIntoMain := sub.Mode != bstack.SyncModeSelf
 	if curBr, bErr := b.mem.DB().GetMemBranch(targetRepo, branch); bErr == nil && strings.TrimSpace(curBr.HeadCommit) != "" {
 		prevHead = strings.TrimSpace(curBr.HeadCommit)
 		mergeIntoMain = true

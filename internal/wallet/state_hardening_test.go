@@ -669,3 +669,65 @@ func TestAutoChangeSplittingAnd16WayParallelBurst(t *testing.T) {
 		}
 	}
 }
+
+// TestConcurrentCreateActionWaitsOnTransientUTXOReservation verifies that when a single-UTXO wallet
+// has 0 immediately unreserved spendable sats ONLY because a sibling goroutine transiently holds an
+// in-flight reservation whose change will replenish the pool, CreateAction waits via
+// reserveWalletUTXOsWithWait instead of fast-failing with ErrInsufficient.
+func TestConcurrentCreateActionWaitsOnTransientUTXOReservation(t *testing.T) {
+	ctx := context.Background()
+	tc := testchain.New(1)
+	var tcMu sync.Mutex
+
+	// Inject a 120ms broadcast delay so goroutine A holds the sole UTXO long enough for
+	// goroutine B to observe bal.SpendableSats == 0 while reservedSpendingPoolSats > 0.
+	var firstBroadcastDone atomic.Bool
+	eng, err := Open(Config{
+		Dir:           t.TempDir(),
+		InMemoryStore: true,
+		Originator:    "nektar-test",
+		Tracker:       tc,
+		Broadcast: func(_ context.Context, tx *transaction.Transaction) error {
+			if firstBroadcastDone.CompareAndSwap(false, true) {
+				time.Sleep(120 * time.Millisecond)
+			}
+			tcMu.Lock()
+			defer tcMu.Unlock()
+			return tc.Send(tx)
+		},
+		ProofLookup: func(_ context.Context, txid string) (*transaction.MerklePath, uint32, bool, error) {
+			tcMu.Lock()
+			defer tcMu.Unlock()
+			mp, h, ok := tc.Proof(txid)
+			return mp, h, ok, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer eng.Close()
+	seedTestEngine(t, tc, &tcMu, eng, 1)
+
+	sink := newTestEngine(t, tc, &tcMu, t.TempDir(), nil)
+	defer sink.Close()
+	sinkAddr := sink.FundAddress()
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, errs[0] = eng.Send(ctx, SendArgs{ToAddress: sinkAddr, Satoshis: 100, Description: "holder-a"})
+	}()
+	go func() {
+		defer wg.Done()
+		time.Sleep(25 * time.Millisecond)
+		_, errs[1] = eng.Send(ctx, SendArgs{ToAddress: sinkAddr, Satoshis: 100, Description: "waiter-b"})
+	}()
+	wg.Wait()
+	for i, e := range errs {
+		if e != nil {
+			t.Fatalf("concurrent single-UTXO Send[%d] failed unexpectedly: %v", i, e)
+		}
+	}
+}

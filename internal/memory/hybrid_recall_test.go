@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
@@ -489,5 +490,57 @@ func BenchmarkHybridRecallRRF(b *testing.B) {
 		if err != nil || len(hits) == 0 {
 			b.Fatalf("Recall failed: hits=%d err=%v", len(hits), err)
 		}
+	}
+}
+
+type countingBatchEmbedder struct {
+	calls atomic.Int64
+	texts atomic.Int64
+}
+
+func (c *countingBatchEmbedder) ModelID() string { return "counting-batch-v1" }
+func (c *countingBatchEmbedder) Dims() int       { return 4 }
+
+func (c *countingBatchEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	c.calls.Add(1)
+	c.texts.Add(int64(len(texts)))
+	out := make([][]float32, len(texts))
+	for i := range texts {
+		out[i] = vector.NormalizeL2([]float32{0.8, 0.2, float32(i%5) * 0.1, 0.1})
+	}
+	return out, nil
+}
+
+func TestRememberBatchBatchesEmbeddingsAndNegativeSPVCache(t *testing.T) {
+	ctx := context.Background()
+	emb := &countingBatchEmbedder{}
+	svc := newHybridTestService(t, emb)
+
+	inputs := make([]RememberInput, 12)
+	for i := range inputs {
+		inputs[i] = RememberInput{
+			Shard:  "batch-embed",
+			Path:   fmt.Sprintf("docs/note-%02d.md", i),
+			Text:   fmt.Sprintf("Batch ingestion note #%02d describing BSV Merkle indexing efficiency.", i),
+			Public: true,
+		}
+	}
+	res, err := svc.RememberBatch(ctx, inputs)
+	if err != nil || len(res) != 12 {
+		t.Fatalf("RememberBatch(12): len=%d err=%v", len(res), err)
+	}
+	if calls := emb.calls.Load(); calls != 1 {
+		t.Fatalf("expected RememberBatch(12) to issue exactly 1 batched Embed call, got %d (texts=%d)", calls, emb.texts.Load())
+	}
+	if texts := emb.texts.Load(); texts != 12 {
+		t.Fatalf("expected 12 texts embedded in batch, got %d", texts)
+	}
+
+	// Negative shared SPV batch cache must serve cached negative entries cleanly without re-proving.
+	key := "batch-embed\x000\x00unsettled-txid\x00false"
+	svc.storeSharedVerifiedBatch(key, nil, true)
+	vb, hit := svc.lookupSharedVerifiedBatch(key)
+	if !hit || vb != nil {
+		t.Fatalf("expected negative SPV batch cache hit with nil value, got hit=%v vb=%+v", hit, vb)
 	}
 }

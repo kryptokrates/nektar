@@ -22,7 +22,6 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
 	"github.com/kryptokrates/nektar/internal/autonomy"
-	"github.com/kryptokrates/nektar/internal/backup"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
@@ -78,10 +77,8 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 
 	nodeDir := t.TempDir()
 	bakDir := t.TempDir()
-	sink, err := backup.NewLocalDirSink(bakDir)
-	if err != nil {
-		t.Fatalf("NewLocalDirSink: %v", err)
-	}
+	t.Setenv("NEKTAR_BACKUP_DIR", bakDir)
+	t.Setenv("NEKTAR_OPERATOR_PUBKEY", coldPubHex)
 
 	// Open node with generous multi-UTXO balance (>= 10,000 sats so NektarFeeBalanceLow doesn't fire!)
 	gateNode := h.OpenLoadNode(t, ctx, LoadNodeOpts{
@@ -97,18 +94,10 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 		APIToken:       "l10-api-tok",
 		OperatorToken:  "l10-op-tok",
 		OperatorPubHex: coldPubHex,
+		BackupDir:      bakDir,
 		HubNode:        localHub.Node,
 		Watchdog:       wd,
 	})
-	// Attach BackupManager and take a fresh snapshot so Doctor sees active verified backups!
-	bakMgr := backup.NewManager(backup.Config{
-		DB: gateNode.DB, Port: gateNode.Port, DataDir: nodeDir, Sink: sink, Keep: 3,
-	})
-	if _, bErr := bakMgr.BackupNow(ctx); bErr != nil {
-		t.Fatalf("gateNode initial BackupNow: %v", bErr)
-	}
-	t.Setenv("NEKTAR_BACKUP_DIR", bakDir)
-	t.Setenv("NEKTAR_OPERATOR_PUBKEY", coldPubHex)
 	// Approve cold-signed market policy so Doctor policy check is green!
 	gateNode.Eng.Policy().SetPinnedOperatorPub(coldPubHex)
 	if _, pErr := market.ApprovePolicyPresetSigned(ctx, gateNode.DB, gateNode.Eng.Policy(), "both", []string{"load10-gate"}, "cold-op", nil, coldPubHex, func(_ context.Context, d []byte) ([]byte, error) {
@@ -168,9 +157,10 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 	t.Logf("[Load 10] ExecDoctorWithInput(Strict: true) verdict=%q (%d checks)", verdict, len(checks))
 	var redChecks, amberChecks []string
 	for _, c := range checks {
-		if c.Status == "red" {
+		switch c.Status {
+		case "red":
 			redChecks = append(redChecks, fmt.Sprintf("%s=%s (%s)", c.Name, c.Status, c.Detail))
-		} else if c.Status == "amber" {
+		case "amber":
 			amberChecks = append(amberChecks, fmt.Sprintf("%s=%s (%s)", c.Name, c.Status, c.Detail))
 		}
 	}

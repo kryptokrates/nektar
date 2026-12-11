@@ -1138,10 +1138,17 @@ func (s *Service) prepareCapsuleMerge(
 	if sellerAnchorTx == "" && len(capObj.Anchors) > 0 {
 		sellerAnchorTx = capObj.Anchors[len(capObj.Anchors)-1].TxID
 	}
+	repoGen := strings.TrimSpace(capObj.GenesisShardID)
+	if repoGen == "" {
+		repoGen = strings.TrimSpace(capObj.OwnerPub)
+	}
+	if repoGen == "" {
+		repoGen = "external:" + strings.TrimSpace(capObj.Repo)
+	}
 	out.parents = append(out.parents, memrepo.ParentRef{
 		CommitHash:  lastHead.CommitHash,
 		AnchorTxID:  sellerAnchorTx,
-		RepoGenesis: capObj.GenesisShardID,
+		RepoGenesis: repoGen,
 	})
 
 	msg := fmt.Sprintf("Fork & merge verified capsule %s (%d commits)", capObj.Repo, len(capObj.Commits))

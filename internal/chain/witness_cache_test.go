@@ -134,3 +134,84 @@ func TestWitnessedTrackerParallelWindowAndPoWDiskCache(t *testing.T) {
 		t.Fatalf("expected cached height 10 with 0 network calls, got %v err=%v", got10, err)
 	}
 }
+
+func TestWitnessDiskCacheAndHistoricalHeadersDoNotSpoofStaleTip(t *testing.T) {
+	ctx := context.Background()
+	oldTs := uint32(time.Now().Add(-12 * time.Hour).Unix())
+	freshTs := uint32(time.Now().Add(-2 * time.Minute).Unix())
+
+	chainHdrs := make(map[uint32]*headers.Header, 125)
+	var prev chainhash.Hash
+	for h := uint32(0); h <= 115; h++ {
+		mr := chainhash.DoubleHashH([]byte{byte(h), 0x77})
+		ts := oldTs + h
+		if h == 115 {
+			ts = freshTs
+		}
+		hdr := mineStubHeader(h, prev, mr, ts)
+		chainHdrs[h] = hdr
+		prev = hdr.Hash
+	}
+
+	w1 := &delayedWitness{headers: chainHdrs, tip: 115, delay: 5 * time.Millisecond}
+	w2 := &delayedWitness{headers: chainHdrs, tip: 115, delay: 5 * time.Millisecond}
+	wt, err := NewWitnessedTracker("regtest", []NamedWitness{
+		{Name: "w1", Origin: "https://w1.example", Kind: headers.WhatsOnChain, Source: w1},
+		{Name: "w2", Origin: "https://w2.example", Kind: headers.Arcade, Source: w2},
+	})
+	if err != nil {
+		t.Fatalf("NewWitnessedTracker: %v", err)
+	}
+	wt.quorum = 2
+	wt.minDifficulty = 0
+
+	cachePath := filepath.Join(t.TempDir(), "headers-pow-cache.bin")
+	wt.AttachDiskCache(cachePath)
+	if _, err := wt.CurrentHeight(ctx); err != nil {
+		t.Fatalf("CurrentHeight: %v", err)
+	}
+	if _, err := wt.HeaderAt(ctx, 10); err != nil {
+		t.Fatalf("HeaderAt(10): %v", err)
+	}
+	if err := wt.PersistDeepHeaders(); err != nil {
+		t.Fatalf("PersistDeepHeaders: %v", err)
+	}
+
+	// Reload into a fresh tracker: disk cache MUST NOT stamp cachedTipAt = now, and historical
+	// cached headers (12h old) MUST NOT spoof a stale tip in LatestHeaderAge() before live tip sync!
+	wt2, err := NewWitnessedTracker("regtest", []NamedWitness{
+		{Name: "w1", Origin: "https://w1.example", Kind: headers.WhatsOnChain, Source: w1},
+		{Name: "w2", Origin: "https://w2.example", Kind: headers.Arcade, Source: w2},
+	})
+	if err != nil {
+		t.Fatalf("NewWitnessedTracker wt2: %v", err)
+	}
+	wt2.quorum = 2
+	wt2.minDifficulty = 0
+	if loaded := wt2.AttachDiskCache(cachePath); loaded == 0 {
+		t.Fatal("expected deep headers loaded from disk cache")
+	}
+
+	wt2.mu.RLock()
+	tipAt := wt2.cachedTipAt
+	wt2.mu.RUnlock()
+	if !tipAt.IsZero() {
+		t.Fatalf("AttachDiskCache must NOT stamp cachedTipAt=now on old disk headers (got %v)", tipAt)
+	}
+	if age, h, ok := wt2.LatestHeaderAge(); ok {
+		t.Fatalf("LatestHeaderAge must return ok=false before live tip sync (got ok=true height=%d age=%v)", h, age)
+	}
+
+	// Live CurrentHeight MUST NOT be skipped by a fake cachedTipAt, and MUST populate fresh tip 115!
+	gotTip, err := wt2.CurrentHeight(ctx)
+	if err != nil || gotTip != 115 {
+		t.Fatalf("expected live CurrentHeight=115, got %d err=%v", gotTip, err)
+	}
+	if _, err := wt2.HeaderAt(ctx, 115); err != nil {
+		t.Fatalf("HeaderAt(115): %v", err)
+	}
+	age, h, ok := wt2.LatestHeaderAge()
+	if !ok || h != 115 || age > 10*time.Minute {
+		t.Fatalf("expected fresh LatestHeaderAge at tip 115 (<10m), got ok=%v h=%d age=%v", ok, h, age)
+	}
+}

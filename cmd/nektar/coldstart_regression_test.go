@@ -220,3 +220,31 @@ func TestBuyToolTimeoutAndRecoverySummary(t *testing.T) {
 		t.Fatalf("expected cmdBuy with 2s timeout to succeed, got: %v", err)
 	}
 }
+
+func TestUpOfflineAcceptsNoOpenFlag(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NEKTAR_DATA_DIR", dir)
+	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
+	t.Setenv("NEKTAR_SPONSOR_URL", "off")
+
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	initErr := cmdInit([]string{"--no-open", "--no-dock", "--json", "--network", "memory", "--data-dir", dir})
+	_ = w.Close()
+	os.Stdout = origStdout
+	outBytes, _ := io.ReadAll(r)
+	if initErr != nil {
+		t.Fatalf("cmdInit --no-open --no-dock --json failed: %v\noutput:\n%s", initErr, string(outBytes))
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(outBytes, &parsed); err != nil {
+		t.Fatalf("expected valid JSON output from cmdInit --no-open --json: %v\nraw:\n%s", err, string(outBytes))
+	}
+	if ok, _ := parsed["ok"].(bool); !ok {
+		t.Fatalf("expected ok=true in cmdInit output, got: %v", parsed)
+	}
+}

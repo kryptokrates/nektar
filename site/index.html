@@ -622,104 +622,108 @@ nektar verify receipt.json</pre>
       onScroll();
 
       /* ========================
-       * 5-Chapter 3D Pose Mathematics
-       * Ch 0: BSV Blockchain — Live AI memories streaming & sealing into linked blocks
-       * Ch 1: 3D Merkle Pyramid inside Block #894,124 (Save -> Lock -> Change 1 Byte -> Shatter!)
-       * Ch 2: Only Me CLKA v3 Vault
-       * Ch 3: 21 AI Apps Constellation
-       * Ch 4: Verified BSV Blockchain — All 21 memories sealed inside chained blocks + SPV wave
+       * 5-Chapter Unified 3D Story: Always-On Merkle Tree + Endless 13-Block BSV Blockchain
+       * Zero generic globes — every chapter shows memories hashing down a 3D Merkle Tree
+       * directly into an unbounded edge-to-edge BSV blockchain.
        * ======================== */
       const SHARD_COUNT = 21;
-      const BLOCK_COUNT = 5;
+      const BLOCK_COUNT = 13;
+      const CENTER_BLOCK = 6; // Block #894,124 directly under the active Merkle Tree
       const BLOCK_META = [
-        { height: '#894,122', prev: '0000…8b1c', root: '3c9a…1e04', count: '4 MEMORIES' },
-        { height: '#894,123', prev: '0000…3c9a', root: '7a1d…88b2', count: '4 MEMORIES' },
-        { height: '#894,124', prev: '0000…7a1d', root: '9f4e…c71b', count: '4 MEMORIES' },
-        { height: '#894,125', prev: '0000…9f4e', root: 'd20b…51a9', count: '4 MEMORIES' },
-        { height: '#894,126', prev: '0000…d20b', root: 'e84c…0f93', count: '5 MEMORIES' }
+        { height: '#894,118', prev: '0000…11a0', root: '1a2b…90f1', count: '31,400 MEMORIES' },
+        { height: '#894,119', prev: '0000…1a2b', root: '4c8e…33d2', count: '42,180 MEMORIES' },
+        { height: '#894,120', prev: '0000…4c8e', root: '8f10…6b4c', count: '29,950 MEMORIES' },
+        { height: '#894,121', prev: '0000…8f10', root: '2b77…e5a1', count: '54,600 MEMORIES' },
+        { height: '#894,122', prev: '0000…2b77', root: '3c9a…1e04', count: '38,900 MEMORIES' },
+        { height: '#894,123', prev: '0000…3c9a', root: '7a1d…88b2', count: '61,240 MEMORIES' },
+        { height: '#894,124', prev: '0000…7a1d', root: '9f4e…c71b', count: '48,200 MEMORIES' },
+        { height: '#894,125', prev: '0000…9f4e', root: 'd20b…51a9', count: '73,510 MEMORIES' },
+        { height: '#894,126', prev: '0000…d20b', root: 'e84c…0f93', count: '92,800 MEMORIES' },
+        { height: '#894,127', prev: '0000…e84c', root: '5f19…a2c4', count: '64,120 MEMORIES' },
+        { height: '#894,128', prev: '0000…5f19', root: 'b03e…77d8', count: '81,450 MEMORIES' },
+        { height: '#894,129', prev: '0000…b03e', root: 'c94a…18e2', count: '104,000+ MEMORIES' },
+        { height: '#894,130', prev: '0000…c94a', root: 'f12d…44b9', count: 'UNBOUNDED SPACE' }
       ];
-      const CHAIN_BLOCK_COORDS = [
-        [-3.9, 0.12, -0.55],
-        [-1.95, 0.05, -0.18],
-        [0.0, 0.0, 0.05],
-        [1.95, 0.05, -0.18],
-        [3.9, 0.12, -0.55]
-      ];
-      const INNER_SLOT_OFFSETS = [
-        [-0.26, -0.24, 0.18],
-        [0.26, -0.24, -0.16],
-        [-0.22, -0.02, -0.22],
-        [0.24, -0.02, 0.2],
-        [0.0, -0.34, 0.0]
+      const CHAIN_BLOCK_COORDS = [];
+      for (let b = 0; b < BLOCK_COUNT; b++) {
+        const offset = b - CENTER_BLOCK;
+        // Panoramic horizon sweep stretching edge-to-edge off both sides of the viewport
+        CHAIN_BLOCK_COORDS.push([
+          offset * 2.12,
+          Math.abs(offset) * 0.018,
+          -Math.abs(offset) * 0.14
+        ]);
+      }
+
+      // Unified 15-node 3D Merkle Tree: 8 memory leaves (TOP) -> 4 mid -> 2 branches -> 1 Merkle Root (BOTTOM, anchored in Block #894,124)
+      const MERKLE_COORDS = [
+        [-2.35, 1.72, 0.55], [-1.68, 1.72, -0.55], [-1.01, 1.72, 0.55], [-0.34, 1.72, -0.55],
+        [0.34, 1.72, 0.55], [1.01, 1.72, -0.55], [1.68, 1.72, 0.55], [2.35, 1.72, -0.55],
+        [-1.85, 0.86, 0.0], [-0.62, 0.86, 0.0], [0.62, 0.86, 0.0], [1.85, 0.86, 0.0],
+        [-1.08, 0.02, 0.0], [1.08, 0.02, 0.0],
+        [0.0, -0.84, 0.0]
       ];
       const POSES = [0, 1, 2, 3, 4].map(() => []);
 
-      // Pose 0: Opening Hero — 15 memories stored inside the 5 linked blockchain blocks + 6 live memories streaming into newest blocks
-      for (let i = 0; i < SHARD_COUNT; i++) {
-        if (i < 15) {
-          const bIdx = Math.floor(i / 3);
-          const sIdx = i % 3;
-          const bc = CHAIN_BLOCK_COORDS[bIdx];
-          const off = INNER_SLOT_OFFSETS[sIdx];
-          POSES[0].push([bc[0] + off[0], bc[1] + off[1], bc[2] + off[2]]);
-        } else {
-          const k = i - 15;
-          const targetBlock = k < 3 ? 3 : 4;
-          const bc = CHAIN_BLOCK_COORDS[targetBlock];
-          const spread = ((k % 3) - 1) * 0.72;
-          POSES[0].push([bc[0] + spread, bc[1] + 1.42 + (k % 2) * 0.34, bc[2] + 0.32 - (k % 3) * 0.22]);
-        }
-      }
-
-      // Pose 1: 3D Double-SHA-256 Merkle Pyramid (8 leaves -> 4 mid -> 2 branches -> 1 apex)
-      const MERKLE_COORDS = [
-        [-2.1, -1.65, 0.85], [-1.5, -1.65, -0.85], [-0.9, -1.65, 0.85], [-0.3, -1.65, -0.85],
-        [0.3, -1.65, 0.85], [0.9, -1.65, -0.85], [1.5, -1.65, 0.85], [2.1, -1.65, -0.85],
-        [-1.8, -0.55, 0], [-0.6, -0.55, 0], [0.6, -0.55, 0], [1.8, -0.55, 0],
-        [-1.1, 0.55, 0], [1.1, 0.55, 0],
-        [0, 1.72, 0]
-      ];
+      // Pose 0 (Hero): Full 3D Merkle Tree anchored to Block #894,124 + 6 live incoming memories streaming into top leaves
       for (let i = 0; i < SHARD_COUNT; i++) {
         if (i < MERKLE_COORDS.length) {
-          POSES[1].push(MERKLE_COORDS[i]);
+          POSES[0].push(MERKLE_COORDS[i]);
         } else {
           const k = i - MERKLE_COORDS.length;
-          const a = (k / 6) * Math.PI * 2;
-          POSES[1].push([Math.cos(a) * 2.95, 1.72, Math.sin(a) * 2.95]);
+          const targetLeaf = MERKLE_COORDS[k % 8];
+          POSES[0].push([targetLeaf[0], targetLeaf[1] + 1.05 + (k % 2) * 0.35, targetLeaf[2] * 0.8]);
         }
       }
 
-      // Pose 2: Only Me Secret Siphon — 18 shards form PLAN.md sheet, 3 secret crystals lock inside CLKA v3 Vault
+      // Pose 1 (1-Byte Tamper Proof): Exact same 3D Merkle Tree zoomed slightly for crystal-clear leaf -> root shatter
       for (let i = 0; i < SHARD_COUNT; i++) {
-        if (i < 3) {
-          const a = (i / 3) * Math.PI * 2;
-          POSES[2].push([Math.cos(a) * 0.42, (i - 1) * 0.34, Math.sin(a) * 0.42]);
+        if (i < MERKLE_COORDS.length) {
+          POSES[1].push([MERKLE_COORDS[i][0] * 1.05, MERKLE_COORDS[i][1] + 0.08, MERKLE_COORDS[i][2]]);
         } else {
-          const g = i - 3;
-          const col = g % 6;
-          const row = Math.floor(g / 6);
-          POSES[2].push([(col - 2.5) * 0.68, (row - 1) * 0.66 - 1.55, -0.55 + row * 0.25]);
+          const k = i - MERKLE_COORDS.length;
+          const targetLeaf = MERKLE_COORDS[(k + 2) % 8];
+          POSES[1].push([targetLeaf[0] * 1.15, targetLeaf[1] + 0.65, targetLeaf[2] - 0.85]);
         }
       }
 
-      // Pose 3: 21 AI Apps Constellation — Dual rings feeding central Git DAG spine
+      // Pose 2 (Only Me Vault): Merkle Tree stays rooted in Block #894,124; 3 secret crystals lock inside CLKA v3 Vault above top leaves
       for (let i = 0; i < SHARD_COUNT; i++) {
-        const outer = i < 13;
-        const idx = outer ? i : i - 13;
-        const total = outer ? 13 : 8;
-        const a = (idx / total) * Math.PI * 2 + (outer ? 0 : 0.4);
-        const r = outer ? 2.75 : 1.65;
-        const y = outer ? ((idx % 3) - 1) * 0.75 : ((idx % 2) - 0.5) * 1.45;
-        POSES[3].push([Math.cos(a) * r, y, Math.sin(a) * r]);
+        if (i < MERKLE_COORDS.length) {
+          POSES[2].push([MERKLE_COORDS[i][0] * 0.92, MERKLE_COORDS[i][1] - 0.12, MERKLE_COORDS[i][2] * 0.85]);
+        } else {
+          const k = i - MERKLE_COORDS.length;
+          if (k < 3) {
+            const a = (k / 3) * Math.PI * 2;
+            POSES[2].push([Math.cos(a) * 0.42, 1.85 + (k - 1) * 0.24, Math.sin(a) * 0.42]);
+          } else {
+            const col = k - 3;
+            POSES[2].push([(col - 1) * 1.45, 2.38, -0.4]);
+          }
+        }
       }
 
-      // Pose 4: Ending — All 21 memory crystals permanently sealed INSIDE the 5 chained BSV blocks
+      // Pose 3 (21 AI Apps): Merkle Tree stays rooted in Block #894,124; outer 6 AI apps crown the 8 leaves -> all 21 apps feed one Merkle Tree -> one Blockchain
       for (let i = 0; i < SHARD_COUNT; i++) {
-        const bIdx = i < 20 ? Math.floor(i / 4) : 4;
-        const sIdx = i < 20 ? (i % 4) : 4;
-        const bc = CHAIN_BLOCK_COORDS[bIdx];
-        const off = INNER_SLOT_OFFSETS[sIdx];
-        POSES[4].push([bc[0] + off[0], bc[1] + off[1], bc[2] + off[2]]);
+        if (i < MERKLE_COORDS.length) {
+          POSES[3].push([MERKLE_COORDS[i][0] * 1.02, MERKLE_COORDS[i][1] - 0.05, MERKLE_COORDS[i][2]]);
+        } else {
+          const k = i - MERKLE_COORDS.length;
+          const a = ((k + 0.5) / 6) * Math.PI;
+          POSES[3].push([Math.cos(a) * 3.15, 2.28 + Math.sin(a) * 0.52, -0.35 + (k % 2) * 0.7]);
+        }
+      }
+
+      // Pose 4 (Verify Offline): Merkle Tree + Endless 13-Block Blockchain aligned in luminous emerald SPV proof mode
+      for (let i = 0; i < SHARD_COUNT; i++) {
+        if (i < MERKLE_COORDS.length) {
+          POSES[4].push([MERKLE_COORDS[i][0] * 0.96, MERKLE_COORDS[i][1] - 0.08, MERKLE_COORDS[i][2] * 0.85]);
+        } else {
+          const k = i - MERKLE_COORDS.length;
+          const bIdx = (CENTER_BLOCK - 3) + k + (k >= 3 ? 1 : 0);
+          const bc = CHAIN_BLOCK_COORDS[Math.max(0, Math.min(BLOCK_COUNT - 1, bIdx))];
+          POSES[4].push([bc[0], -1.85 + bc[1], bc[2]]);
+        }
       }
 
       const MERKLE_EDGES = [
@@ -776,47 +780,20 @@ nektar verify receipt.json</pre>
         const rig = new THREE.Group();
         scene.add(rig);
 
-        /* Central Sculpted Obsidian-Honey Core */
-        const coreGroup = new THREE.Group();
-        rig.add(coreGroup);
-
-        const coreObsidian = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(0.92, 0),
-          new THREE.MeshStandardMaterial({ color: 0x231d1b, roughness: 0.24, metalness: 0.85, flatShading: true })
-        );
-        coreGroup.add(coreObsidian);
-
-        const coreWireMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0.72 });
-        const coreWire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(1.16, 1)), coreWireMat);
-        coreGroup.add(coreWire);
-
-        const heartMat = new THREE.MeshStandardMaterial({
-          color: 0xf7991b, emissive: 0xf7991b, emissiveIntensity: 1.4, roughness: 0.18, metalness: 0.2, transparent: true, opacity: 0.9
-        });
-        const coreHeart = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 0), heartMat);
-        coreGroup.add(coreHeart);
-
-        /* Chapter 3: Vertical Git DAG Spine */
-        const spineMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const dagSpine = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -2.6, 0), new THREE.Vector3(0, 2.6, 0)]),
-          spineMat
-        );
-        rig.add(dagSpine);
-
-        /* Chapter 2: 3 Concentric Octagonal CLKA v3 Vault Rings */
+        /* Chapter 2: 3 Concentric Octagonal CLKA v3 Vault Rings wrapping around secret Merkle leaves (zero globe!) */
         const vaultGroup = new THREE.Group();
+        vaultGroup.position.set(0, 1.82, 0);
         rig.add(vaultGroup);
-        const vaultRings = [1.05, 1.45, 1.85].map((radius, idx) => {
+        const vaultRings = [0.78, 1.08, 1.38].map((radius, idx) => {
           const mat = new THREE.MeshStandardMaterial({
             color: 0xf7991b, emissive: 0xf7991b, emissiveIntensity: 0.65, roughness: 0.3, metalness: 0.75, transparent: true, opacity: 0, wireframe: idx === 1
           });
-          const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.032, 8, 8), mat);
+          const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.028, 8, 8), mat);
           vaultGroup.add(mesh);
           return mesh;
         });
 
-        /* Chapter 0 & Chapter 4: 5-Block Linked BSV Blockchain Storing Memory Shards */
+        /* Endless 13-Block Panoramic BSV Blockchain Storing Unbounded Memory Space */
         function makeBlockHeaderTexture(meta, accentHex) {
           const c = document.createElement('canvas');
           c.width = 512;
@@ -838,10 +815,10 @@ nektar verify receipt.json</pre>
           g.fillText('PREV  ' + meta.prev, 24, 108);
           g.fillText('ROOT  ' + meta.root, 24, 142);
           g.fillStyle = 'rgba(247, 153, 27, 0.16)';
-          g.fillRect(24, 162, 260, 40);
+          g.fillRect(24, 162, 464, 40);
           g.font = '700 21px "JetBrains Mono", monospace';
           g.fillStyle = '#f6f1e7';
-          g.fillText('■ ' + meta.count + ' SEALED', 36, 189);
+          g.fillText('■ ' + meta.count, 36, 189);
           const tex = new THREE.CanvasTexture(c);
           tex.anisotropy = 4;
           return tex;
@@ -850,10 +827,31 @@ nektar verify receipt.json</pre>
         const blockchainGroup = new THREE.Group();
         rig.add(blockchainGroup);
 
-        const blockShellGeo = new THREE.BoxGeometry(1.24, 1.24, 1.24);
-        const blockEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.27, 1.27, 1.27));
-        const chamberEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.92, 0.56, 0.88));
-        const headerPlaneGeo = new THREE.PlaneGeometry(1.12, 0.49);
+        const blockShellGeo = new THREE.BoxGeometry(1.42, 1.38, 1.38);
+        const blockEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.45, 1.41, 1.41));
+        const chamberEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.16, 0.68, 1.08));
+        const headerPlaneGeo = new THREE.PlaneGeometry(1.28, 0.56);
+
+        // Dense glowing 3D memory-capacity matrix inside EVERY single block (650 stored memory cells in 1 draw call!)
+        const CELLS_PER_BLOCK = 50;
+        const cellPositions = new Float32Array(BLOCK_COUNT * CELLS_PER_BLOCK * 3);
+        for (let b = 0; b < BLOCK_COUNT; b++) {
+          const [bx, by, bz] = CHAIN_BLOCK_COORDS[b];
+          for (let j = 0; j < CELLS_PER_BLOCK; j++) {
+            const idx3 = (b * CELLS_PER_BLOCK + j) * 3;
+            const gx = (j % 5) - 2;
+            const gy = Math.floor((j % 10) / 5) - 0.5;
+            const gz = Math.floor(j / 10) - 2;
+            cellPositions[idx3] = bx + gx * 0.22;
+            cellPositions[idx3 + 1] = by - 0.26 + gy * 0.24;
+            cellPositions[idx3 + 2] = bz + gz * 0.21;
+          }
+        }
+        const cellGeo = new THREE.BufferGeometry();
+        cellGeo.setAttribute('position', new THREE.BufferAttribute(cellPositions, 3));
+        const cellMat = new THREE.PointsMaterial({ color: 0xf7991b, size: 0.068, transparent: true, opacity: 0.78 });
+        const blockMemoryCloud = new THREE.Points(cellGeo, cellMat);
+        blockchainGroup.add(blockMemoryCloud);
 
         const chainBlocks = [];
         for (let b = 0; b < BLOCK_COUNT; b++) {
@@ -895,7 +893,7 @@ nektar verify receipt.json</pre>
             depthWrite: false
           });
           const plate = new THREE.Mesh(headerPlaneGeo, plateMat);
-          plate.position.set(0, 0.31, 0.65);
+          plate.position.set(0, 0.36, 0.72);
           bGroup.add(plate);
 
           blockchainGroup.add(bGroup);
@@ -1098,49 +1096,37 @@ nektar verify receipt.json</pre>
           sceneState.leafPulse = Math.max(0, sceneState.leafPulse - dt * 1.4);
           sceneState.dockPulse = Math.max(0, sceneState.dockPulse - dt * 1.8);
 
-          // Rig framing offset (keeps 3D stage clear & legible on both desktop and mobile across all 5 chapters)
-          const targetRigXArr = isMobile ? [0, 0, 0, 0, 0] : [0, 2.55, -2.35, 2.25, 0];
-          const targetRigYArr = isMobile ? [1.65, 1.55, 1.35, 1.35, 1.85] : [0.55, 0.32, 0.32, 0.35, 1.55];
-          const targetZArr = isMobile ? [13.2, 12.2, 11.4, 11.8, 12.8] : [9.6, 9.6, 9.0, 9.4, 9.2];
+          // Rig framing offset (keeps Merkle Tree + Endless 13-Block Blockchain framed cleanly on desktop & mobile)
+          const targetRigXArr = isMobile ? [0, 0, 0, 0, 0] : [0, 2.35, -2.2, 2.25, 0];
+          const targetRigYArr = isMobile ? [0.85, 0.85, 0.75, 0.75, 0.95] : [0.22, 0.2, 0.18, 0.2, 0.42];
+          const targetZArr = isMobile ? [12.4, 11.8, 11.6, 11.8, 12.2] : [9.3, 9.1, 9.0, 9.2, 9.1];
 
           rig.position.x = lerp(targetRigXArr[i0], targetRigXArr[i1], f);
           rig.position.y = lerp(targetRigYArr[i0], targetRigYArr[i1], f);
           camera.position.z = lerp(targetZArr[i0], targetZArr[i1], f);
 
-          // Keep the continuous 5-block blockchain always facing forward with gentle cinematic sway
-          const targetRotY = Math.sin(t * 0.34) * 0.2 + sceneState.mouseX * 0.18;
-          const targetRotX = sceneState.mouseY * 0.11 + w2 * 0.12 + wChain * 0.1 + (1 - wChain) * 0.06;
+          // Keep the endless 13-block blockchain & Merkle Tree facing forward with gentle cinematic sway
+          const targetRotY = Math.sin(t * 0.3) * 0.16 + sceneState.mouseX * 0.16;
+          const targetRotX = sceneState.mouseY * 0.09 + 0.08 + w2 * 0.05;
           rig.rotation.y = lerp(rig.rotation.y, targetRotY, Math.min(1, dt * 4));
           rig.rotation.x = lerp(rig.rotation.x, targetRotX, Math.min(1, dt * 4));
 
-          // Central Obsidian Core appears for Ch 2 (Vault) & Ch 3 (21 AI Apps); Ch 0 & Ch 4 showcase the 5-block Blockchain
-          const coreScale = Math.max(0, (1 - w1 * 1.25) * (1 - wChain * 1.25) * (1 - w2 * 0.35 + sceneState.vaultOpenLerp * w2 * 0.22));
-          coreGroup.scale.setScalar(Math.max(0.001, coreScale));
-          coreGroup.visible = coreScale > 0.05;
-          coreObsidian.rotation.y = t * 0.3;
-          coreWire.rotation.y = -t * 0.22;
-          coreWire.rotation.z = t * 0.12;
-          coreHeart.rotation.y = t * 0.55;
-
-          // Dynamic lighting mood
+          // Dynamic lighting mood (no generic globe!)
           tmpColor.copy(cAmber);
           if (w1 > 0.1) {
             if (sceneState.tampered) tmpColor.lerp(cCrimson, w1 * (0.45 + sceneState.tamperLerp * 0.55));
             else if (sceneState.proofPhase === 1 || sceneState.proofPhase === 4) tmpColor.lerp(cEmerald, w1 * 0.65);
           }
-          if (w2 > 0.1) tmpColor.lerp(sceneState.vaultUnlocked ? cEmerald : cRuby, w2 * 0.85);
-          if (w4 > 0.1) tmpColor.lerp(cEmerald, w4 * 0.68);
+          if (w2 > 0.1) tmpColor.lerp(sceneState.vaultUnlocked ? cEmerald : cRuby, w2 * 0.75);
+          if (w4 > 0.1) tmpColor.lerp(cEmerald, w4 * 0.78);
 
-          heartMat.color.copy(tmpColor);
-          heartMat.emissive.copy(tmpColor);
-          coreWireMat.color.copy(tmpColor);
           corePointLight.color.copy(tmpColor);
-          corePointLight.position.set(rig.position.x, rig.position.y + 0.5, 2.2);
+          corePointLight.position.set(rig.position.x, rig.position.y + 0.4, 2.8);
 
-          // Continuous 5-Block Linked BSV Blockchain — ALWAYS visible across ALL 5 chapters!
-          const chainYArr = [0.0, -2.55, -2.55, -2.58, 0.0];
-          const chainZArr = [0.0, -0.35, -0.25, -0.22, 0.0];
-          const chainScaleArr = [1.0, 0.56, 0.54, 0.58, 1.0];
+          // Endless 13-Block Panoramic BSV Blockchain — ALWAYS visible edge-to-edge across ALL 5 chapters!
+          const chainYArr = [-2.05, -2.18, -2.18, -2.18, -2.02];
+          const chainZArr = [-0.15, -0.25, -0.25, -0.22, -0.15];
+          const chainScaleArr = [0.84, 0.74, 0.74, 0.76, 0.86];
           const chainY = lerp(chainYArr[i0], chainYArr[i1], f);
           const chainZ = lerp(chainZArr[i0], chainZArr[i1], f);
           const chainScale = lerp(chainScaleArr[i0], chainScaleArr[i1], f);
@@ -1148,22 +1134,25 @@ nektar verify receipt.json</pre>
           blockchainGroup.position.set(0, chainY, chainZ);
           blockchainGroup.scale.setScalar(chainScale);
 
-          const spvWavePos = BLOCK_COUNT - 1 - ((t * 1.15) % (BLOCK_COUNT + 0.8)); // sweeps right-to-left in Ch 4
-          const isMidChapter = 1 - wChain;
-          const chainOpacityBase = lerp(0.84, 1.0, wChain);
+          const spvWavePos = BLOCK_COUNT - 1 - ((t * 2.4) % (BLOCK_COUNT + 1.5)); // sweeps right-to-left across all 13 blocks in Ch 4
+          const chainOpacityBase = lerp(0.88, 1.0, wChain);
           const ch1Tampered = w1 > 0.35 && sceneState.tampered;
           const ch1Restored = w1 > 0.35 && (sceneState.proofPhase === 1 || sceneState.proofPhase === 4);
           const ch2Unlocked = w2 > 0.35 && sceneState.vaultUnlocked;
 
+          cellMat.color.copy(ch1Tampered ? cCrimson : (w4 > 0.45 || ch1Restored) ? cEmerald : cAmber);
+          cellMat.opacity = chainOpacityBase * (0.68 + (w3 > 0.3 ? sceneState.dockPulse * 0.3 : 0));
+
           chainBlocks.forEach((blk, bIdx) => {
             const baseC = CHAIN_BLOCK_COORDS[bIdx];
-            const bob = Math.sin(t * 1.1 + bIdx * 0.9) * (0.028 + wChain * 0.025);
+            const distFromCenter = Math.abs(bIdx - CENTER_BLOCK);
+            const horizonFade = Math.max(0.28, 1 - distFromCenter * 0.11);
+            const bob = Math.sin(t * 1.05 + bIdx * 0.75) * 0.032;
             blk.group.position.set(baseC[0], baseC[1] + bob, baseC[2]);
 
-            const waveBoost = w4 > 0.2 ? Math.max(0, 1 - Math.abs(bIdx - spvWavePos) * 0.9) : 0;
-            const isCenterBlock = bIdx === 2; // Block #894,124 (active anchor target in Ch 1, 2, 3)
-            const isTipBlock = bIdx === BLOCK_COUNT - 1;
-            const isBrokenDownstream = ch1Tampered && bIdx >= 2;
+            const waveBoost = w4 > 0.2 ? Math.max(0, 1 - Math.abs(bIdx - spvWavePos) * 0.55) : 0;
+            const isCenterBlock = bIdx === CENTER_BLOCK; // Block #894,124 directly under Merkle Tree
+            const isBrokenDownstream = ch1Tampered && bIdx >= CENTER_BLOCK;
 
             let desiredMode = 'amber';
             if (isBrokenDownstream) desiredMode = 'crimson';
@@ -1175,31 +1164,32 @@ nektar verify receipt.json</pre>
               blk.plateMat.needsUpdate = true;
             }
             const accent = desiredMode === 'crimson' ? cCrimson : desiredMode === 'emerald' ? cEmerald : cAmber;
-            const focusBoost = (isMidChapter > 0.3 && isCenterBlock ? 0.28 : 0) + (w3 > 0.3 ? sceneState.dockPulse * 0.35 : 0);
+            const focusBoost = (isCenterBlock ? 0.24 : 0) + (w3 > 0.3 ? sceneState.dockPulse * 0.35 : 0);
 
-            blk.shellMat.opacity = chainOpacityBase * (0.34 + waveBoost * 0.14 + focusBoost * 0.22);
+            blk.shellMat.opacity = chainOpacityBase * horizonFade * (0.34 + waveBoost * 0.16 + focusBoost * 0.2);
             blk.shellMat.emissive.copy(accent);
-            blk.shellMat.emissiveIntensity = 0.14 + waveBoost * 0.45 + focusBoost * 0.65 + (w0 > 0.3 && isTipBlock ? 0.18 : 0) + (isBrokenDownstream ? 0.42 : 0);
+            blk.shellMat.emissiveIntensity = 0.14 + waveBoost * 0.48 + focusBoost * 0.55 + (isBrokenDownstream ? 0.42 : 0);
             blk.edgeMat.color.copy(accent);
-            blk.edgeMat.opacity = chainOpacityBase * (0.68 + waveBoost * 0.32 + focusBoost * 0.32 + (w0 > 0.3 && isTipBlock ? 0.2 : 0));
+            blk.edgeMat.opacity = chainOpacityBase * horizonFade * (0.72 + waveBoost * 0.28 + focusBoost * 0.28);
             blk.chamberMat.color.copy(accent);
-            blk.chamberMat.opacity = chainOpacityBase * (0.36 + waveBoost * 0.4 + focusBoost * 0.3);
-            blk.plateMat.opacity = chainOpacityBase * (0.86 + waveBoost * 0.14);
-            blk.group.scale.setScalar(1.0 + waveBoost * 0.05 + (isMidChapter > 0.3 && isCenterBlock ? 0.09 : 0));
+            blk.chamberMat.opacity = chainOpacityBase * horizonFade * (0.36 + waveBoost * 0.42 + focusBoost * 0.25);
+            blk.plateMat.opacity = chainOpacityBase * horizonFade * (0.88 + waveBoost * 0.12);
+            blk.group.scale.setScalar(1.0 + waveBoost * 0.05 + (isCenterBlock ? 0.07 : 0));
           });
 
           chainLinks.forEach((lnk, idx) => {
-            const isBrokenLink = ch1Tampered && idx >= 2;
+            const distFromCenter = Math.abs((idx + 0.5) - CENTER_BLOCK);
+            const horizonFade = Math.max(0.28, 1 - distFromCenter * 0.11);
+            const isBrokenLink = ch1Tampered && idx >= CENTER_BLOCK;
             const isEmeraldLink = !isBrokenLink && (w4 > 0.45 || ch1Restored);
-            const waveHit = w4 > 0.2 ? Math.max(0, 1 - Math.abs(idx + 0.5 - spvWavePos)) : 0;
+            const waveHit = w4 > 0.2 ? Math.max(0, 1 - Math.abs(idx + 0.5 - spvWavePos) * 0.6) : 0;
             const col = isBrokenLink ? cCrimson : isEmeraldLink ? cEmerald : cAmber;
             lnk.linkMat.color.copy(col);
             lnk.linkMat.emissive.copy(col);
             lnk.linkMat.emissiveIntensity = 0.72 + waveHit * 1.3 + (isBrokenLink ? 0.9 : 0) + (w3 > 0.3 ? sceneState.dockPulse * 0.9 : 0);
-            lnk.linkMat.opacity = chainOpacityBase * (0.78 + waveHit * 0.22);
+            lnk.linkMat.opacity = chainOpacityBase * horizonFade * (0.8 + waveHit * 0.2);
 
-            // Animated hash packet traveling along the chain link (forward in Ch 0-3, backward SPV in Ch 4)
-            const rawU = (t * 0.85 + idx * 0.27) % 1;
+            const rawU = (t * 0.95 + idx * 0.19) % 1;
             const u = w4 > 0.45 ? (1 - rawU) : rawU;
             lnk.pulse.position.set(
               lerp(lnk.from[0], lnk.to[0], u),
@@ -1207,37 +1197,37 @@ nektar verify receipt.json</pre>
               lerp(lnk.from[2], lnk.to[2], u)
             );
             lnk.pulseMat.color.copy(col);
-            lnk.pulseMat.opacity = chainOpacityBase * 0.95;
+            lnk.pulseMat.opacity = chainOpacityBase * horizonFade * 0.95;
           });
 
-          // Vertical commitment tether connecting Ch 1 (Merkle), Ch 2 (Vault), & Ch 3 (21 Apps) down into Block #894,124
-          const tetherVis = Math.max(w1, w2, w3);
-          tetherLine.visible = tetherVis > 0.04;
-          tetherPulse.visible = tetherVis > 0.04;
-          if (tetherVis > 0.04) {
-            const topY = w1 > 0.5 ? -1.78 : w2 > 0.5 ? -0.95 : -1.45;
-            const botY = chainY + 0.36;
+          // Continuous Vertical Merkle Root Tether plugging Merkle Root (shards[14]) straight into Block #894,124 in ALL 5 chapters!
+          tetherLine.visible = true;
+          tetherPulse.visible = true;
+          {
+            const rootPos = shards[14].position;
+            const botY = chainY + 0.56 * chainScale;
             const tAttr = tetherGeo.attributes.position;
-            tAttr.setXYZ(0, 0, topY, 0);
+            tAttr.setXYZ(0, rootPos.x, rootPos.y, rootPos.z);
             tAttr.setXYZ(1, 0, botY, chainZ);
             tAttr.needsUpdate = true;
 
-            const tCol = ch1Tampered ? cCrimson : (ch1Restored || ch2Unlocked) ? cEmerald : cAmber;
+            const tCol = ch1Tampered ? cCrimson : (w4 > 0.45 || ch1Restored || ch2Unlocked) ? cEmerald : cAmber;
             tetherMat.color.copy(tCol);
-            tetherMat.opacity = tetherVis * (0.68 + sceneState.dockPulse * 0.3);
+            tetherMat.opacity = 0.82 + sceneState.dockPulse * 0.18;
             tetherPulseMat.color.copy(tCol);
-            tetherPulseMat.opacity = tetherVis * 0.95;
-            const tu = (t * 0.95) % 1;
-            tetherPulse.position.set(0, lerp(topY, botY, tu), lerp(0, chainZ, tu));
+            tetherPulseMat.opacity = 0.98;
+            const rawTu = (t * 1.15) % 1;
+            const tu = w4 > 0.45 ? (1 - rawTu) : rawTu; // flows down into chain in Ch 0-3, flows UP to verify in Ch 4!
+            tetherPulse.position.set(
+              lerp(rootPos.x, 0, tu),
+              lerp(rootPos.y, botY, tu),
+              lerp(rootPos.z, chainZ, tu)
+            );
           }
 
-          // Chapter 3: DAG Spine & 21 App Spokes
-          spineMat.opacity = w3 * 0.7;
-          spokeMat.opacity = w3 * (0.34 + sceneState.dockPulse * 0.5);
-
-          // Chapter 2: CLKA v3 Vault Rings
+          // Chapter 2: CLKA v3 Vault Rings wrapping around secret leaves at top of Merkle Tree (zero globe!)
           vaultGroup.visible = w2 > 0.02;
-          const openSpread = 1 + sceneState.vaultOpenLerp * 0.62;
+          const openSpread = 1 + sceneState.vaultOpenLerp * 0.52;
           vaultRings.forEach((ring, idx) => {
             ring.material.opacity = w2 * (0.82 - sceneState.vaultOpenLerp * 0.22);
             ring.material.color.copy(sceneState.vaultUnlocked ? cEmerald : cAmber);
@@ -1247,87 +1237,71 @@ nektar verify receipt.json</pre>
             ring.rotation.y = t * (0.35 + idx * 0.18) + idx * 0.7;
           });
 
-          // Chapter 1: Expanded BSV Block #894,124 Zoom Cube
+          // Chapter 1: Subtle framing cube around the zoomed Merkle Tree
           blockCube.visible = w1 > 0.02;
-          blockWireMat.opacity = w1 * sceneState.lockBuildLerp * (0.36 + sceneState.tamperLerp * 0.34);
+          blockWireMat.opacity = w1 * sceneState.lockBuildLerp * (0.28 + sceneState.tamperLerp * 0.34);
           blockWireMat.color.copy(sceneState.tampered ? cCrimson : sceneState.proofPhase === 4 ? cEmerald : cAmber);
-          blockCube.scale.setScalar(0.86 + sceneState.lockBuildLerp * 0.14);
+          blockCube.scale.setScalar(0.88 + sceneState.lockBuildLerp * 0.12);
 
-          // Morph all 21 shards smoothly (stored inside blocks in Ch 0 & Ch 4!)
+          // Morph all 21 shards smoothly: nodes 0..14 ALWAYS form the 3D Merkle Tree; nodes 15..20 are live memories / vault secrets / extra AI apps!
           const sPosAttr = spokeGeo.attributes.position;
           const ingAttr = ingestGeo.attributes.position;
           ingestLines.visible = w0 > 0.05;
-          ingestMat.opacity = w0 * 0.62;
+          ingestMat.opacity = w0 * 0.65;
+          spokeMat.opacity = Math.max(w3 * (0.58 + sceneState.dockPulse * 0.4), w2 * 0.45);
+          spokeMat.color.copy(w2 > 0.4 ? (sceneState.vaultUnlocked ? cEmerald : cCrimson) : cAmber);
 
           for (let i = 0; i < SHARD_COUNT; i++) {
             const p0 = POSES[i0][i];
             const p1 = POSES[i1][i];
             let x = lerp(p0[0], p1[0], f);
-            let y = lerp(p0[1], p1[1], f) + Math.sin(t * 1.4 + i * 0.7) * 0.05 * (1 - w1 * 0.7 - wChain * 0.5);
+            let y = lerp(p0[1], p1[1], f) + Math.sin(t * 1.4 + i * 0.7) * 0.045 * (1 - w1 * 0.65);
             let z = lerp(p0[2], p1[2], f);
 
-            // Chapter 0: 15 memories ride inside blocks; 6 live memories stream down into blocks #894,125 & #894,126
-            if (w0 > 0.05) {
-              if (i < 15) {
-                const bIdx = Math.floor(i / 3);
-                y += Math.sin(t * 1.1 + bIdx * 0.9) * 0.05 * w0;
-              } else {
-                const k = i - 15;
-                const targetBlock = k < 3 ? 3 : 4;
-                const bc = CHAIN_BLOCK_COORDS[targetBlock];
-                const slot = INNER_SLOT_OFFSETS[k % 3];
-                const cycle = (t * 0.42 + k * 0.18) % 1;
-                const easeIn = smoothstep(cycle);
-                const startX = bc[0] + ((k % 3) - 1) * 0.85;
-                const startY = bc[1] + 1.85 + (k % 2) * 0.35;
-                const startZ = bc[2] + 0.35 - (k % 3) * 0.25;
-                const endX = bc[0] + slot[0];
-                const endY = bc[1] + slot[1] + Math.sin(t * 1.1 + targetBlock * 0.9) * 0.05;
-                const endZ = bc[2] + slot[2];
-                x = lerp(x, lerp(startX, endX, easeIn), w0);
-                y = lerp(y, lerp(startY, endY, easeIn), w0);
-                z = lerp(z, lerp(startZ, endZ, easeIn), w0);
-                ingAttr.setXYZ(k * 2, x, y, z);
-                ingAttr.setXYZ(k * 2 + 1, endX, endY, endZ);
-              }
+            // Chapter 0: 6 live incoming memories stream down into the top Merkle Tree leaves
+            if (w0 > 0.05 && i >= 15) {
+              const k = i - 15;
+              const targetLeaf = MERKLE_COORDS[k % 8];
+              const cycle = (t * 0.48 + k * 0.17) % 1;
+              const easeIn = smoothstep(cycle);
+              const startX = targetLeaf[0] * 1.15;
+              const startY = targetLeaf[1] + 1.35 + (k % 2) * 0.28;
+              const startZ = targetLeaf[2] * 1.1;
+              x = lerp(x, lerp(startX, targetLeaf[0], easeIn), w0);
+              y = lerp(y, lerp(startY, targetLeaf[1], easeIn), w0);
+              z = lerp(z, lerp(startZ, targetLeaf[2], easeIn), w0);
+              ingAttr.setXYZ(k * 2, x, y, z);
+              ingAttr.setXYZ(k * 2 + 1, targetLeaf[0], targetLeaf[1], targetLeaf[2]);
             }
 
-            // Chapter 4: all 21 memory crystals ride nested inside the 5 chained blocks
-            let ch4WaveHit = 0;
-            if (w4 > 0.05) {
-              const bIdx = i < 20 ? Math.floor(i / 4) : 4;
-              y += Math.sin(t * 1.1 + bIdx * 0.9) * 0.05 * w4;
-              ch4WaveHit = Math.max(0, 1 - Math.abs(bIdx - spvWavePos) * 0.9);
+            // Chapter 2: 3 secret crystals (i = 15..17) expand slightly inside CLKA v3 Vault when unlocked
+            if (w2 > 0.05 && i >= 15 && i < 18) {
+              const spread = 1 + sceneState.vaultOpenLerp * 0.75;
+              x *= spread;
+              y = 1.85 + (y - 1.85) * spread;
+              z *= spread;
             }
 
-            if (w2 > 0.05 && i < 3) {
-              const spread = 1 + sceneState.vaultOpenLerp * 0.9;
-              x *= spread; y *= spread; z *= spread;
-            }
-
-            // Chapter 1 animation physics:
+            // Chapter 1 tamper physics on the Merkle Tree:
             const isTamperedLeaf = i === 0;
             const isTamperedPath = TAMPER_PATH_NODES.has(i);
             if (w1 > 0.05) {
-              // Phase 0 (Save): leaf #0 rises/drops cleanly into position while glowing
               if (sceneState.proofPhase === 0 && isTamperedLeaf) {
-                y -= (1 - sceneState.lockBuildLerp) * 0.28 * w1;
+                y += (1 - sceneState.lockBuildLerp) * 0.32 * w1;
               }
-              // Phase 2 (Change): leaf #0 vibrates subtly as the attacker edits 1 byte
               if (sceneState.proofPhase === 2 && isTamperedLeaf) {
                 x += Math.sin(t * 42) * 0.09 * w1;
               }
-              // Phase 3 (Verify -> Caught!): 3D shatter outward cleanly inside frame!
               if (sceneState.tamperLerp > 0.001) {
                 if (isTamperedLeaf) {
-                  x -= sceneState.tamperLerp * 0.95 * w1;
-                  y -= sceneState.tamperLerp * 0.24 * w1;
-                  z += sceneState.tamperLerp * 0.85 * w1;
+                  x -= sceneState.tamperLerp * 0.85 * w1;
+                  y += sceneState.tamperLerp * 0.28 * w1;
+                  z += sceneState.tamperLerp * 0.75 * w1;
                 } else if (i === 14) {
-                  y += sceneState.tamperLerp * 0.34 * w1;
+                  y -= sceneState.tamperLerp * 0.26 * w1;
                 } else if (isTamperedPath) {
-                  x -= sceneState.tamperLerp * 0.2 * w1;
-                  z += sceneState.tamperLerp * 0.22 * w1;
+                  x -= sceneState.tamperLerp * 0.18 * w1;
+                  z += sceneState.tamperLerp * 0.2 * w1;
                 }
               }
             }
@@ -1337,12 +1311,11 @@ nektar verify receipt.json</pre>
             sh.rotation.x = t * 0.5 + i + (isTamperedLeaf ? sceneState.tamperLerp * 3.8 : 0);
             sh.rotation.y = t * 0.65 + i * 0.5;
 
-            let sc = 1;
-            if (wChain > 0.25) sc = lerp(1, 0.76 + ch4WaveHit * 0.24, wChain);
-            if (w1 > 0.2 && i === 14) sc = 1 + w1 * (0.4 + sceneState.lockBuildLerp * 0.5);
-            else if (w1 > 0.2 && isTamperedLeaf) sc = 1 + w1 * (0.28 + (sceneState.proofPhase === 0 ? 0.22 : 0) + sceneState.tamperLerp * 0.28);
-            else if (w2 > 0.2 && i < 3) sc = 1 + w2 * 0.42;
-            else if (w1 > 0.2 && i >= 15) sc = Math.max(0.25, 1 - w1 * 0.58);
+            let sc = i === 14 ? 1.38 : i < 15 ? 0.96 : 0.82;
+            if (w1 > 0.2 && i === 14) sc = 1.42 + w1 * (0.25 + sceneState.lockBuildLerp * 0.35);
+            else if (w1 > 0.2 && isTamperedLeaf) sc = 1.15 + w1 * (0.2 + sceneState.tamperLerp * 0.28);
+            else if (w2 > 0.2 && i >= 15 && i < 18) sc = 1.12;
+            else if (w1 > 0.2 && i >= 15) sc = Math.max(0.28, 0.82 - w1 * 0.5);
             sh.scale.setScalar(sc);
 
             const { mat, wireMat } = sh.userData;
@@ -1358,42 +1331,54 @@ nektar verify receipt.json</pre>
               } else if ((sceneState.proofPhase === 1 || sceneState.proofPhase === 4) && isTamperedPath) {
                 mat.emissive.copy(cEmerald);
                 wireMat.color.copy(cEmerald);
-                mat.emissiveIntensity = i === 14 ? 1.35 : 0.9;
+                mat.emissiveIntensity = i === 14 ? 1.4 : 0.95;
               } else {
                 mat.emissive.copy(i === 14 ? cEmerald : cAmber);
                 wireMat.color.copy(i === 14 ? cEmerald : cAmber);
-                mat.emissiveIntensity = i === 14 ? 1.05 : 0.52;
+                mat.emissiveIntensity = i === 14 ? 1.15 : 0.58;
               }
-            } else if (w2 > 0.25 && i < 3) {
+            } else if (w2 > 0.25 && i >= 15 && i < 18) {
               const col = sceneState.vaultUnlocked ? cEmerald : cCrimson;
               mat.emissive.copy(col);
               wireMat.color.copy(col);
-              mat.emissiveIntensity = 1.25;
+              mat.emissiveIntensity = 1.3;
             } else if (w4 > 0.25) {
+              const proofNode = TAMPER_PATH_NODES.has(i);
               mat.emissive.copy(cEmerald);
               wireMat.color.copy(cEmerald);
-              mat.emissiveIntensity = 0.72 + ch4WaveHit * 1.1;
+              mat.emissiveIntensity = proofNode ? 1.35 : 0.78;
             } else if (w0 > 0.25) {
-              const isIncoming = i >= 15;
-              mat.emissive.copy(isIncoming ? cEmerald : cAmber);
-              wireMat.color.copy(isIncoming ? cEmerald : cAmber);
-              mat.emissiveIntensity = isIncoming ? 1.15 : 0.75;
+              const isIncomingOrRoot = i >= 15 || i === 14;
+              mat.emissive.copy(isIncomingOrRoot ? cEmerald : cAmber);
+              wireMat.color.copy(isIncomingOrRoot ? cEmerald : cAmber);
+              mat.emissiveIntensity = i === 14 ? 1.25 : isIncomingOrRoot ? 1.05 : 0.65;
             } else {
-              mat.emissive.copy(cAmber);
-              wireMat.color.copy(cAmber);
-              mat.emissiveIntensity = 0.45 + sceneState.dockPulse * w3 * 0.8;
+              mat.emissive.copy(i === 14 ? cEmerald : cAmber);
+              wireMat.color.copy(i === 14 ? cEmerald : cAmber);
+              mat.emissiveIntensity = (i === 14 ? 1.05 : 0.6) + sceneState.dockPulse * w3 * 0.85;
             }
 
-            sPosAttr.setXYZ(i * 2, x, y, z);
-            sPosAttr.setXYZ(i * 2 + 1, 0, y * 0.55, 0);
+            // Connect outer AI Apps (Ch 3) & Vault secrets (Ch 2) directly into the Merkle Tree's top leaves (zero globe!)
+            if (i >= 15) {
+              const targetLeafIdx = (i - 15) % 8;
+              const leafPos = shards[targetLeafIdx].position;
+              sPosAttr.setXYZ(i * 2, x, y, z);
+              sPosAttr.setXYZ(i * 2 + 1, leafPos.x, leafPos.y, leafPos.z);
+            } else {
+              sPosAttr.setXYZ(i * 2, 0, 0, 0);
+              sPosAttr.setXYZ(i * 2 + 1, 0, 0, 0);
+            }
           }
           sPosAttr.needsUpdate = true;
           ingAttr.needsUpdate = true;
 
-          // Update Chapter 1 Merkle edges
-          merkleNormLines.visible = w1 > 0.02;
+          // ALWAYS show the 3D Merkle Tree edges across ALL 5 chapters!
+          merkleNormLines.visible = true;
           merkleBadLines.visible = w1 > 0.02 && sceneState.tamperLerp > 0.01;
-          merkleNormMat.opacity = w1 * sceneState.lockBuildLerp * (sceneState.tampered ? 0.35 : 0.78);
+          const treeColor = w4 > 0.45 || ch1Restored ? cEmerald : cAmber;
+          merkleNormMat.color.copy(treeColor);
+          const ch1Factor = w1 > 0.05 ? lerp(1, sceneState.lockBuildLerp, w1) : 1;
+          merkleNormMat.opacity = ch1Factor * (ch1Tampered ? 0.36 : 0.78 + w4 * 0.16 + sceneState.dockPulse * w3 * 0.2);
           merkleBadMat.opacity = w1 * sceneState.tamperLerp * 0.98;
 
           const mNormAttr = merkleNormGeo.attributes.position;
@@ -1403,7 +1388,7 @@ nektar verify receipt.json</pre>
             const [aIdx, bIdx] = MERKLE_EDGES[e];
             const pa = shards[aIdx].position;
             const pb = shards[bIdx].position;
-            if (sceneState.tampered && TAMPER_PATH_EDGES.has(e)) {
+            if (ch1Tampered && TAMPER_PATH_EDGES.has(e)) {
               mNormAttr.setXYZ(e * 2, 0, 0, 0);
               mNormAttr.setXYZ(e * 2 + 1, 0, 0, 0);
               mBadAttr.setXYZ(badCursor * 2, pa.x, pa.y, pa.z);
@@ -1499,17 +1484,18 @@ nektar verify receipt.json</pre>
             return [cx + x1 * scale * persp, cy - y2 * scale * persp, persp];
           }
 
-          // Continuous 5-block linked BSV blockchain across ALL 5 chapters in Canvas2D fallback
+          // Continuous 13-block endless BSV blockchain + always-on Merkle Tree in Canvas2D fallback (zero globe!)
           {
-            const fbY = lerp([0.0, -2.55, -2.55, -2.58, 0.0][i0], [0.0, -2.55, -2.55, -2.58, 0.0][i1], f);
-            const fbSc = lerp([1.0, 0.56, 0.54, 0.58, 1.0][i0], [1.0, 0.56, 0.54, 0.58, 1.0][i1], f);
-            const fbAlpha = lerp(0.76, 0.92, wChain);
+            const fbY = lerp([-2.05, -2.18, -2.18, -2.18, -2.02][i0], [-2.05, -2.18, -2.18, -2.18, -2.02][i1], f);
+            const fbSc = lerp([0.84, 0.74, 0.74, 0.76, 0.86][i0], [0.84, 0.74, 0.74, 0.76, 0.86][i1], f);
+            const fbAlpha = 0.86;
             const isEm = w4 > 0.45 || (w1 > 0.35 && (sceneState.proofPhase === 1 || sceneState.proofPhase === 4));
             const isCh1Bad = w1 > 0.35 && sceneState.tampered;
             const blkCenters = CHAIN_BLOCK_COORDS.map((c) => proj(c[0] * fbSc, c[1] * fbSc + fbY, c[2] * fbSc));
             for (let b = 0; b < BLOCK_COUNT - 1; b++) {
-              const linkCol = (isCh1Bad && b >= 2) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
-              ctx.strokeStyle = 'rgba(' + linkCol + ', ' + (fbAlpha * 0.8).toFixed(2) + ')';
+              const fade = Math.max(0.25, 1 - Math.abs((b + 0.5) - CENTER_BLOCK) * 0.12);
+              const linkCol = (isCh1Bad && b >= CENTER_BLOCK) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
+              ctx.strokeStyle = 'rgba(' + linkCol + ', ' + (fbAlpha * fade * 0.85).toFixed(2) + ')';
               ctx.lineWidth = 2;
               ctx.beginPath();
               ctx.moveTo(blkCenters[b][0], blkCenters[b][1]);
@@ -1517,16 +1503,17 @@ nektar verify receipt.json</pre>
               ctx.stroke();
             }
             for (let b = 0; b < BLOCK_COUNT; b++) {
+              const fade = Math.max(0.25, 1 - Math.abs(b - CENTER_BLOCK) * 0.12);
               const [bx, by, bp] = blkCenters[b];
-              const sz = 1.15 * fbSc * scale * bp;
-              const colRgb = (isCh1Bad && b >= 2) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
-              ctx.fillStyle = 'rgba(22, 19, 18, ' + (fbAlpha * 0.78).toFixed(2) + ')';
+              const sz = 1.3 * fbSc * scale * bp;
+              const colRgb = (isCh1Bad && b >= CENTER_BLOCK) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
+              ctx.fillStyle = 'rgba(22, 19, 18, ' + (fbAlpha * fade * 0.78).toFixed(2) + ')';
               ctx.fillRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
-              ctx.strokeStyle = 'rgba(' + colRgb + ', ' + fbAlpha.toFixed(2) + ')';
-              ctx.lineWidth = 1.6;
+              ctx.strokeStyle = 'rgba(' + colRgb + ', ' + (fbAlpha * fade).toFixed(2) + ')';
+              ctx.lineWidth = 1.5;
               ctx.strokeRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
-              ctx.fillStyle = 'rgba(' + colRgb + ', ' + fbAlpha.toFixed(2) + ')';
-              ctx.font = '600 ' + Math.max(8, Math.round(sz * 0.14)) + 'px "JetBrains Mono", monospace';
+              ctx.fillStyle = 'rgba(' + colRgb + ', ' + (fbAlpha * fade).toFixed(2) + ')';
+              ctx.font = '600 ' + Math.max(8, Math.round(sz * 0.13)) + 'px "JetBrains Mono", monospace';
               ctx.textAlign = 'center';
               ctx.fillText('BSV ' + BLOCK_META[b].height, bx, by - sz * 0.22);
             }
@@ -1538,52 +1525,63 @@ nektar verify receipt.json</pre>
             let y = lerp(POSES[i0][i][1], POSES[i1][i][1], f);
             let z = lerp(POSES[i0][i][2], POSES[i1][i][2], f);
             if (w1 > 0.05 && sceneState.tamperLerp > 0.01 && i === 0) {
-              x -= sceneState.tamperLerp * 1.2 * w1;
-              z += sceneState.tamperLerp * 1.1 * w1;
+              x -= sceneState.tamperLerp * 1.0 * w1;
+              z += sceneState.tamperLerp * 0.9 * w1;
             }
             pts.push(proj(x, y, z));
           }
 
-          if (w1 > 0.05) {
-            for (let e = 0; e < MERKLE_EDGES.length; e++) {
-              const [a, b] = MERKLE_EDGES[e];
-              const isBad = sceneState.tampered && TAMPER_PATH_EDGES.has(e);
-              ctx.strokeStyle = isBad
-                ? 'rgba(248, 113, 113, ' + (w1 * 0.92).toFixed(2) + ')'
-                : 'rgba(74, 222, 128, ' + (w1 * 0.65).toFixed(2) + ')';
-              ctx.lineWidth = isBad ? 2.2 : 1.3;
-              ctx.beginPath();
-              ctx.moveTo(pts[a][0], pts[a][1]);
-              ctx.lineTo(pts[b][0], pts[b][1]);
-              ctx.stroke();
-            }
+          // Always render Merkle Tree edges across ALL 5 chapters!
+          for (let e = 0; e < MERKLE_EDGES.length; e++) {
+            const [a, b] = MERKLE_EDGES[e];
+            const isBad = w1 > 0.3 && sceneState.tampered && TAMPER_PATH_EDGES.has(e);
+            const isGreen = w4 > 0.45 || (w1 > 0.3 && !sceneState.tampered);
+            ctx.strokeStyle = isBad
+              ? 'rgba(248, 113, 113, 0.95)'
+              : isGreen
+                ? 'rgba(74, 222, 128, 0.78)'
+                : 'rgba(247, 153, 27, 0.72)';
+            ctx.lineWidth = isBad ? 2.2 : 1.5;
+            ctx.beginPath();
+            ctx.moveTo(pts[a][0], pts[a][1]);
+            ctx.lineTo(pts[b][0], pts[b][1]);
+            ctx.stroke();
+          }
+
+          // Tether Merkle Root (pts[14]) straight down into Block #894,124
+          {
+            const fbY = lerp([-2.05, -2.18, -2.18, -2.18, -2.02][i0], [-2.05, -2.18, -2.18, -2.18, -2.02][i1], f);
+            const blkTop = proj(0, fbY + 0.45, 0);
+            ctx.strokeStyle = (w1 > 0.3 && sceneState.tampered) ? 'rgba(248, 113, 113, 0.9)' : w4 > 0.45 ? 'rgba(74, 222, 128, 0.85)' : 'rgba(247, 153, 27, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(pts[14][0], pts[14][1]);
+            ctx.lineTo(blkTop[0], blkTop[1]);
+            ctx.stroke();
           }
 
           if (w2 > 0.05) {
+            const vCenter = proj(0, 1.82, 0);
             ctx.strokeStyle = sceneState.vaultUnlocked
               ? 'rgba(74, 222, 128, ' + (w2 * 0.72).toFixed(2) + ')'
               : 'rgba(247, 153, 27, ' + (w2 * 0.72).toFixed(2) + ')';
             ctx.lineWidth = 1.6;
-            [1.1, 1.5, 1.9].forEach((r, idx) => {
-              const rr = r * (1 + sceneState.vaultOpenLerp * 0.45) * scale;
+            [0.75, 1.05, 1.35].forEach((r, idx) => {
+              const rr = r * (1 + sceneState.vaultOpenLerp * 0.4) * scale;
               ctx.beginPath();
-              ctx.ellipse(cx, cy, rr, rr * (0.45 + idx * 0.16), t * (0.4 + idx * 0.2), 0, Math.PI * 2);
+              ctx.ellipse(vCenter[0], vCenter[1], rr, rr * (0.45 + idx * 0.16), t * (0.4 + idx * 0.2), 0, Math.PI * 2);
               ctx.stroke();
             });
           }
 
           if (w3 > 0.05) {
-            ctx.strokeStyle = 'rgba(247, 153, 27, ' + (w3 * 0.45).toFixed(2) + ')';
+            ctx.strokeStyle = 'rgba(247, 153, 27, ' + (w3 * 0.55).toFixed(2) + ')';
             ctx.lineWidth = 1.2;
-            const topS = proj(0, 2.3, 0);
-            const botS = proj(0, -2.3, 0);
             ctx.beginPath();
-            ctx.moveTo(topS[0], topS[1]);
-            ctx.lineTo(botS[0], botS[1]);
-            for (let i = 0; i < SHARD_COUNT; i++) {
-              const mid = proj(0, lerp(POSES[i0][i][1], POSES[i1][i][1], f) * 0.5, 0);
+            for (let i = 15; i < SHARD_COUNT; i++) {
+              const leaf = pts[(i - 15) % 8];
               ctx.moveTo(pts[i][0], pts[i][1]);
-              ctx.lineTo(mid[0], mid[1]);
+              ctx.lineTo(leaf[0], leaf[1]);
             }
             ctx.stroke();
           }
@@ -1591,10 +1589,10 @@ nektar verify receipt.json</pre>
           for (let i = 0; i < SHARD_COUNT; i++) {
             const [px, py, persp] = pts[i];
             const isBad = w1 > 0.25 && sceneState.tampered && TAMPER_PATH_NODES.has(i);
-            const isGreen = (w1 > 0.25 && !sceneState.tampered && i === 14) || (w2 > 0.25 && sceneState.vaultUnlocked && i < 3) || (w4 > 0.3 && i % 2 === 0);
+            const isGreen = i === 14 || (w2 > 0.25 && sceneState.vaultUnlocked && i >= 15 && i < 18) || w4 > 0.35;
             ctx.fillStyle = isBad ? '#f87171' : isGreen ? '#4ade80' : '#f7991b';
             ctx.beginPath();
-            ctx.arc(px, py, Math.max(3, 5.5 * persp), 0, Math.PI * 2);
+            ctx.arc(px, py, Math.max(3, (i === 14 ? 7 : 5) * persp), 0, Math.PI * 2);
             ctx.fill();
           }
         }

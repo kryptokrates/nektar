@@ -1266,6 +1266,10 @@ func persistCapsuleFragmentsAndCommitsTx(
 			row.Seq = ls
 		} else if ls, ok := localSeqByOriginSeq[c.Seq]; ok {
 			row.Seq = ls
+		} else {
+			// Commit's blob was redacted to a stub (e.g. L25/L80 excluded from Shareable capsule);
+			// OriginSeq preserves c.Seq for commit signature verification while local Seq=0 prevents aliasing.
+			row.Seq = 0
 		}
 		if err := rtx.SaveMemCommit(row); err != nil {
 			return out, fmt.Errorf("memory: save imported commit %s: %w", c.CommitHash, err)

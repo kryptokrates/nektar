@@ -272,18 +272,7 @@ func (s *SubscriptionSupervisor) Ensure(sub store.ShardSubscription) error {
 	if strings.TrimSpace(sub.TargetShard) == "" {
 		sub.TargetShard = "sub-" + sub.Shard
 	}
-	if st, authorPub, grp, ok := bstack.ParseLightBSVFeedURI(sub.FeedURL); ok {
-		sub.Mode = bstack.SyncModeSubscription
-		sub.BlogsStream = st
-		if sub.SellerPub == "" {
-			sub.SellerPub = authorPub
-		}
-		if sub.BorgGroup == "" {
-			sub.BorgGroup = grp
-		}
-		if sub.BorgOrgPub == "" {
-			sub.BorgOrgPub = authorPub
-		}
+	if hydrateLightBSVSubscriptionFields(&sub) {
 		if err := s.mem.DB().UpsertUnifiedSubscription(sub); err != nil {
 			return err
 		}
@@ -294,6 +283,28 @@ func (s *SubscriptionSupervisor) Ensure(sub store.ShardSubscription) error {
 		return nil
 	}
 	return s.attachLockedOrSpawn(sub)
+}
+
+func hydrateLightBSVSubscriptionFields(sub *store.ShardSubscription) bool {
+	if sub == nil {
+		return false
+	}
+	st, authorPub, grp, ok := bstack.ParseLightBSVFeedURI(sub.FeedURL)
+	if !ok {
+		return false
+	}
+	sub.Mode = bstack.SyncModeSubscription
+	sub.BlogsStream = st
+	if sub.SellerPub == "" {
+		sub.SellerPub = authorPub
+	}
+	if sub.BorgGroup == "" {
+		sub.BorgGroup = grp
+	}
+	if sub.BorgOrgPub == "" {
+		sub.BorgOrgPub = authorPub
+	}
+	return true
 }
 
 func (s *SubscriptionSupervisor) attachLockedOrSpawn(sub store.ShardSubscription) error {

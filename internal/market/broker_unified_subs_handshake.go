@@ -96,47 +96,21 @@ func (b *Broker) ShareMemorySubscription(ctx context.Context, in UnifiedSubShare
 	peerSubID := deterministicSubID(selfPub, shard, peerPub)
 	ownerSubID := deterministicSubID(selfPub, shard, selfPub)
 	now := time.Now().Unix()
-
-	// 1. Persist owner's 1-way seller stream row so PublishSubscriptionDelta works automatically.
-	if err := b.mem.DB().UpsertUnifiedSubscription(store.ShardSubscription{
-		SubID:       ownerSubID,
-		Role:        "seller",
-		Shard:       shard,
-		TargetShard: shard,
-		BuyerPub:    selfPub,
-		SellerPub:   selfPub,
-		PriceSats:   in.PriceSats,
-		StartedAt:   now,
-		ExpiresAt:   0,
-		Active:      true,
-		FeedURL:     feedURI,
-		Mode:        mode,
-		BlogsStream: stream,
-		BorgHall:    strings.TrimSpace(in.BorgHall),
-		BorgGroup:   groupID,
-		BorgOrgPub:  selfPub,
-	}); err != nil {
-		return nil, err
-	}
-	// 2. Persist per-subscriber tracking row so ExpirySweep & RevokeSubscriptionPeer track every subscriber individually.
-	if err := b.mem.DB().UpsertUnifiedSubscription(store.ShardSubscription{
-		SubID:       peerSubID,
-		Role:        "subscriber",
-		Shard:       shard,
-		TargetShard: shard,
-		BuyerPub:    peerPub,
-		SellerPub:   selfPub,
-		PriceSats:   in.PriceSats,
-		PaymentTxID: strings.TrimSpace(in.PaymentTxID),
-		StartedAt:   now,
-		ExpiresAt:   expiresAt,
-		Active:      true,
-		FeedURL:     feedURI,
-		Mode:        mode,
-		BlogsStream: stream,
-		BorgHall:    strings.TrimSpace(in.BorgHall),
-		BorgGroup:   groupID,
-		BorgOrgPub:  selfPub,
+	if err := b.persistSharedSubscriptionRows(subPersistRowsArgs{
+		ownerSubID:  ownerSubID,
+		peerSubID:   peerSubID,
+		shard:       shard,
+		selfPub:     selfPub,
+		peerPub:     peerPub,
+		feedURI:     feedURI,
+		mode:        mode,
+		stream:      stream,
+		borgHall:    strings.TrimSpace(in.BorgHall),
+		groupID:     groupID,
+		priceSats:   in.PriceSats,
+		paymentTxID: strings.TrimSpace(in.PaymentTxID),
+		now:         now,
+		expiresAt:   expiresAt,
 	}); err != nil {
 		return nil, err
 	}
@@ -189,6 +163,67 @@ func (b *Broker) ShareMemorySubscription(ctx context.Context, in UnifiedSubShare
 		MutualRequested: mutualSent,
 		ExpiresAt:       expiresAt,
 	}, nil
+}
+
+type subPersistRowsArgs struct {
+	ownerSubID  string
+	peerSubID   string
+	shard       string
+	selfPub     string
+	peerPub     string
+	feedURI     string
+	mode        string
+	stream      string
+	borgHall    string
+	groupID     string
+	priceSats   uint64
+	paymentTxID string
+	now         int64
+	expiresAt   int64
+}
+
+func (b *Broker) persistSharedSubscriptionRows(a subPersistRowsArgs) error {
+	// 1. Persist owner's 1-way seller stream row so PublishSubscriptionDelta works automatically.
+	if err := b.mem.DB().UpsertUnifiedSubscription(store.ShardSubscription{
+		SubID:       a.ownerSubID,
+		Role:        "seller",
+		Shard:       a.shard,
+		TargetShard: a.shard,
+		BuyerPub:    a.selfPub,
+		SellerPub:   a.selfPub,
+		PriceSats:   a.priceSats,
+		StartedAt:   a.now,
+		ExpiresAt:   0,
+		Active:      true,
+		FeedURL:     a.feedURI,
+		Mode:        a.mode,
+		BlogsStream: a.stream,
+		BorgHall:    a.borgHall,
+		BorgGroup:   a.groupID,
+		BorgOrgPub:  a.selfPub,
+	}); err != nil {
+		return err
+	}
+	// 2. Persist per-subscriber tracking row so ExpirySweep & RevokeSubscriptionPeer track every subscriber individually.
+	return b.mem.DB().UpsertUnifiedSubscription(store.ShardSubscription{
+		SubID:       a.peerSubID,
+		Role:        "subscriber",
+		Shard:       a.shard,
+		TargetShard: a.shard,
+		BuyerPub:    a.peerPub,
+		SellerPub:   a.selfPub,
+		PriceSats:   a.priceSats,
+		PaymentTxID: a.paymentTxID,
+		StartedAt:   a.now,
+		ExpiresAt:   a.expiresAt,
+		Active:      true,
+		FeedURL:     a.feedURI,
+		Mode:        a.mode,
+		BlogsStream: a.stream,
+		BorgHall:    a.borgHall,
+		BorgGroup:   a.groupID,
+		BorgOrgPub:  a.selfPub,
+	})
 }
 
 // JoinMemorySubscription opens a sealed `sub_invite` token, installs the BRC-369 `borg` epoch key &

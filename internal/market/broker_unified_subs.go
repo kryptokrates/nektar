@@ -721,18 +721,7 @@ func (b *Broker) publishBorgSubDelta(ctx context.Context, sub store.ShardSubscri
 	epochRotated := lastEpoch > 0 && lastEpoch != epoch
 
 	if !epochRotated && lastHead != "" && strings.EqualFold(lastHead, br.HeadCommit) {
-		return &UnifiedSubPublishResult{
-			OK:          true,
-			Skipped:     true,
-			Reason:      "already pushed head commit",
-			SubID:       sub.SubID,
-			Mode:        sub.Mode,
-			Memory:      localRepo,
-			BlogsStream: sub.BlogsStream,
-			BorgGroup:   sub.BorgGroup,
-			BorgEpoch:   epoch,
-			HeadCommit:  br.HeadCommit,
-		}, nil
+		return skippedSubPublishResult(sub, localRepo, br.HeadCommit, epoch, "already pushed head commit"), nil
 	}
 
 	// CRITICAL 3-TIER PRIVACY + EPOCH CHECKPOINT RULE:
@@ -755,18 +744,7 @@ func (b *Broker) publishBorgSubDelta(ctx context.Context, sub store.ShardSubscri
 	if !epochRotated && capObj != nil && len(capObj.Fragments) == 0 && !hasShareableDeletionCommit(capObj.Commits) {
 		_ = b.mem.DB().SetJSON(pushKey, br.HeadCommit)
 		_ = b.mem.DB().SetJSON(epochKey, epoch)
-		return &UnifiedSubPublishResult{
-			OK:          true,
-			Skipped:     true,
-			Reason:      "no new local shareable commits",
-			SubID:       sub.SubID,
-			Mode:        sub.Mode,
-			Memory:      localRepo,
-			BlogsStream: sub.BlogsStream,
-			BorgGroup:   sub.BorgGroup,
-			BorgEpoch:   epoch,
-			HeadCommit:  br.HeadCommit,
-		}, nil
+		return skippedSubPublishResult(sub, localRepo, br.HeadCommit, epoch, "no new local shareable commits"), nil
 	}
 
 	if epoch <= 0 {
@@ -820,6 +798,21 @@ func (b *Broker) publishBorgSubDelta(ctx context.Context, sub store.ShardSubscri
 		ChirpURL:     entry.ChirpURL,
 		HeadCommit:   br.HeadCommit,
 	}, nil
+}
+
+func skippedSubPublishResult(sub store.ShardSubscription, localRepo, headCommit string, epoch int64, reason string) *UnifiedSubPublishResult {
+	return &UnifiedSubPublishResult{
+		OK:          true,
+		Skipped:     true,
+		Reason:      reason,
+		SubID:       sub.SubID,
+		Mode:        sub.Mode,
+		Memory:      localRepo,
+		BlogsStream: sub.BlogsStream,
+		BorgGroup:   sub.BorgGroup,
+		BorgEpoch:   epoch,
+		HeadCommit:  headCommit,
+	}
 }
 
 func (b *Broker) attachBorgSubDeltaPayload(
@@ -1379,24 +1372,32 @@ func (b *Broker) saveSubWriterCursor(subID, stream, writerPub string, cur BlogsW
 }
 
 func (b *Broker) minKnownSubEpoch(ctx context.Context, sub store.ShardSubscription) int64 {
-	var minEp int64
-	if b.mem != nil && b.mem.Groups() != nil {
-		if g, ok := b.mem.Groups().GetGroup(sub.BorgGroup); ok {
-			for ep := range g.Epochs {
-				if ep > 0 && (minEp == 0 || ep < minEp) {
-					minEp = ep
-				}
-			}
-			if minEp > 0 {
-				return minEp
-			}
-		}
+	if minEp := minPositiveEpochKey(b.groupEpochMembers(sub.BorgGroup)); minEp > 0 {
+		return minEp
 	}
-	if kr, ok, err := b.loadFallbackKeyring(ctx, sub.BorgGroup); err == nil && ok && kr != nil {
-		for ep := range kr.EpochKeysB64 {
-			if ep > 0 && (minEp == 0 || ep < minEp) {
-				minEp = ep
-			}
+	kr, ok, err := b.loadFallbackKeyring(ctx, sub.BorgGroup)
+	if err != nil || !ok || kr == nil {
+		return 0
+	}
+	return minPositiveEpochKey(kr.EpochKeysB64)
+}
+
+func (b *Broker) groupEpochMembers(groupID string) map[int64][]string {
+	if b == nil || b.mem == nil || b.mem.Groups() == nil {
+		return nil
+	}
+	g, ok := b.mem.Groups().GetGroup(groupID)
+	if !ok || g == nil {
+		return nil
+	}
+	return g.EpochMembers
+}
+
+func minPositiveEpochKey[V any](m map[int64]V) int64 {
+	var minEp int64
+	for ep := range m {
+		if ep > 0 && (minEp == 0 || ep < minEp) {
+			minEp = ep
 		}
 	}
 	return minEp

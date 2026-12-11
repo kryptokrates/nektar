@@ -492,8 +492,6 @@ func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLat
 	if err != nil {
 		t.Fatalf("Buyer 1 Epoch 2 sync: %v (res=%+v)", err, b1Sync2)
 	}
-	b1Subs, _ := buyer1.db.ListUnifiedLightBSVSubscriptions(time.Now().Unix())
-	t.Logf("Buyer 1 Epoch 2 sync=%+v subs=%+v pubSubs=%+v", b1Sync2, b1Subs, allPubSubs)
 	b1CU2, err := buyer1.mem.CatchUp(ctx, memory.CatchUpInput{
 		Memory:    "alpha-feed",
 		SessionID: "buyer-1-s1",

@@ -208,20 +208,20 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		}
 	})
 
-	t.Run("PendingAnchorCrashRecoveryRestoresZKLeavesAndGitTag", func(t *testing.T) {
+	t.Run("PendingAnchorCrashRecoveryRestoresAnchorAndGitTag", func(t *testing.T) {
 		nodeDir := t.TempDir()
 		db1, port1, _, mem1 := openDiskNode(t, ctx, nodeDir, shared)
 
 		frag, err := mem1.Remember(ctx, memory.RememberInput{
 			Shard:     "crash-ops",
-			Text:      "Anchor crash recovery must restore ZK leaves and anchor/0 tag.",
+			Text:      "Anchor crash recovery must restore batch leaf hashes and anchor/0 tag.",
 			Public:    true,
 			Distilled: true,
 		})
 		if err != nil {
 			t.Fatalf("Remember: %v", err)
 		}
-		// Snapshot pre-anchor SQLite state (where `anchors`, `zk_leaf`, and `anchor/0` do NOT yet exist!).
+		// Snapshot pre-anchor SQLite state (where `anchors` and `anchor/0` do NOT yet exist!).
 		preAnchorPath := filepath.Join(t.TempDir(), "pre-anchor.sqlite")
 		if err := db1.VacuumInto(ctx, preAnchorPath); err != nil {
 			t.Fatalf("VacuumInto pre-anchor snapshot: %v", err)
@@ -239,7 +239,6 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 			ChainedHex:    anc.ChainedHex,
 			StateHash:     anc.StateHash,
 			MmrRoot:       anc.MmrRoot,
-			ZKRoot:        anc.ZKRoot,
 			BatchMetaJSON: anc.BatchMetaJSON,
 			TxID:          anc.TxID,
 			Beef:          anc.Beef,
@@ -250,7 +249,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		_ = db1.Close()
 
 		// Restore pre-anchor SQLite snapshot and write ONLY `pending_anchors`, reproducing a power loss
-		// right after broadcast BEFORE `RecordBatchAnchor` / `UpdateBatchZKLeaves` / `recordAnchorTag`!
+		// right after broadcast BEFORE `RecordBatchAnchor` / `recordAnchorTag`!
 		preBytes, err := os.ReadFile(preAnchorPath)
 		if err != nil {
 			t.Fatal(err)
@@ -279,9 +278,12 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		if _, err := mem2.ReconcilePendingAnchors(ctx); err != nil {
 			t.Fatalf("ReconcilePendingAnchors: %v", err)
 		}
-		zkLeaves, err := db2.ListBatchZKLeaves("crash-ops", 0)
-		if err != nil || len(zkLeaves) != 1 || zkLeaves[0] == "" {
-			t.Fatalf("Regression [F-1.1]: expected non-empty ZK leaves after crash recovery, got leaves=%v err=%v", zkLeaves, err)
+		if recAnc, err := db2.GetAnchor("crash-ops", 0); err != nil || recAnc.TxID != anc.TxID {
+			t.Fatalf("Regression [F-1.1]: expected restored anchor/0 txid %s after crash recovery, got rec=%+v err=%v", anc.TxID, recAnc, err)
+		}
+		leaves, err := db2.ListBatchLeafHashes("crash-ops", 0)
+		if err != nil || len(leaves) != 1 || leaves[0] == "" {
+			t.Fatalf("Regression [F-1.1]: expected non-empty batch leaf hashes after crash recovery, got leaves=%v err=%v", leaves, err)
 		}
 		if _, err := db2.GetMemTag("crash-ops", "anchor/0"); err != nil {
 			t.Fatalf("Regression [F-1.1]: expected signed anchor/0 Git tag after crash recovery: %v", err)

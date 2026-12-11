@@ -2,9 +2,6 @@ package e2e_test
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,13 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/bcommon/purse"
 
@@ -35,9 +30,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -379,7 +372,7 @@ func openHFTNode(t *testing.T, ctx context.Context, opts hftNodeOpts) *hftNode {
 	pol.ZeroConfMaxAggregateSats = 250_000
 	eng := market.NewEngine(mem, pol)
 	t.Cleanup(func() { _ = eng.CloseWorkflows() })
-	if _, err := spendpolicy.ApprovePolicyPreset(db, pol, "both", nil, "hft-operator"); err != nil {
+	if _, err := market.ApprovePolicyPreset(db, pol, "both", nil, "hft-operator"); err != nil {
 		t.Fatalf("%s ApprovePolicyPreset: %v", name, err)
 	}
 	// Persist ZeroConfMax into active operator policy so Seller workflows honor 0-conf micro-deals.
@@ -432,12 +425,6 @@ func openHFTNode(t *testing.T, ctx context.Context, opts hftNodeOpts) *hftNode {
 	}
 }
 
-func hftRandHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 func countHFTNodeOutgoingTxs(ctx context.Context, node *hftNode) int {
 	if node == nil || node.Port == nil || node.Port.Engine() == nil {
 		return 0
@@ -462,7 +449,7 @@ func countHFTNodeOutgoingTxs(ctx context.Context, node *hftNode) int {
 //   - 2 GASP-peered Hubs (EU <-> US) separated by a simulated ~90ms transatlantic proxy + mid-burst Hub blackout
 //   - CarrierPostage M=64 funding tree rollover (>68 ads published with 0 peer-push shed)
 //   - Direct HTTP BRC-29+BRC-369 Capsule deals (0-conf <= ZeroConfMax AND > ZeroConfMax confirmed settlement)
-//   - Zero-URL NAT tm_bbox relay trades, HTTP 402 WASM Boxes, Memory->Box pipelines, StandingOrders, & DLEQ fault slash
+//   - Zero-URL NAT tm_bbox relay trades & ARC 429/unknown fault recovery
 func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping holistic Mainnet-profile HFT E2E in -short mode")
@@ -557,7 +544,7 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 3. Phase A: Publish >68 OfferAd + KindBox carriers on seller0 (forcing M=64 CarrierPostage tree rollover!)
+	// 3. Phase A: Publish >68 OfferAd carriers on seller0 (forcing M=64 CarrierPostage tree rollover!)
 	//    and verify 16-worker transatlantic HTTP/2 push to hubUS achieves 0 shed!
 	rolloverCount := 68
 	fastDomains := make([]string, 6)
@@ -591,7 +578,7 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 		}
 	}
 
-	// Arm NAT-only seller shard + high-value (> ZeroConfMax = 250) shard + WASM Box!
+	// Arm NAT-only seller shard + high-value (> ZeroConfMax = 250) shard!
 	natDomain := "hft-nat-dom"
 	if _, err := sellerNAT.Mem.Remember(ctx, memory.RememberInput{
 		Shard:      "nat-alpha",
@@ -632,17 +619,7 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 		t.Fatalf("seller1 highval ArmSell: %v", err)
 	}
 
-	boxName := "hft-risk-box"
-	if _, err := seller0.App.Toolbox().ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name:      boxName,
-		Version:   "1.0.0",
-		Demo:      true,
-		PriceSats: 90,
-	}); err != nil {
-		t.Fatalf("ExecPublishSkill: %v", err)
-	}
-
-	// Wait for transatlantic peer-push to replicate all >68 rollover carriers + KindBox across hubEU <-> hubUS with ZERO shed!
+	// Wait for transatlantic peer-push to replicate all >68 rollover carriers across hubEU <-> hubUS with ZERO shed!
 	pushDeadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(pushDeadline) {
 		totEU, _, _, _ := hubNodeEU.MarketLookup().Counts()
@@ -709,7 +686,6 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 	var (
 		wg            sync.WaitGroup
 		capsuleCnt    atomic.Int64
-		boxCnt        atomic.Int64
 		natCnt        atomic.Int64
 		latMu         sync.Mutex
 		dealLatencies []time.Duration
@@ -786,32 +762,7 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 		}
 	}()
 
-	// 4c. Concurrent HTTP 402 pay-per-call WASM Box calls (15 calls across buyers 0..4) + 2 Memory->Box Pipelines!
-	for bIdx := range 5 {
-		wg.Add(1)
-		go func(idx int, buyer *hftNode) {
-			defer wg.Done()
-			for c := range 3 {
-				res, cErr := buyer.App.Toolbox().ExecCallSkill(ctx, server.CallSkillToolInput{
-					SellerURL: seller0.TS.URL,
-					Box:       boxName,
-					Input:     server.FlexJSONInput(fmt.Sprintf(`{"claim":"hft-%d-%d","severity":%d}`, idx, c, 5+c)),
-					MaxSats:   150,
-				})
-				if cErr != nil || res == nil || !res.OK || !strings.HasPrefix(res.ReceiptToken, "nektarx1.") {
-					recordErr(fmt.Errorf("%s WASM box call %d: res=%+v err=%w", buyer.Name, c, res, cErr))
-					continue
-				}
-				if _, vErr := sandbox.VerifyExecutionReceipt(res.ReceiptToken); vErr != nil {
-					recordErr(fmt.Errorf("%s VerifyExecutionReceipt: %w", buyer.Name, vErr))
-					continue
-				}
-				boxCnt.Add(1)
-			}
-		}(bIdx, buyers[bIdx])
-	}
-
-	// 4d. Mid-burst Chaos #1: Blackout EU Hub for 1.2s while multi-hub buyers fail over to US Hub!
+	// 4c. Mid-burst Chaos #1: Blackout EU Hub for 1.2s while multi-hub buyers fail over to US Hub!
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -854,121 +805,7 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 		t.Fatalf("HFT burst encountered %d errors (first: %v)", len(burstErrs), burstErrs[0])
 	}
 
-	// 5. Phase C1: Composable Memory -> WASM Box Pipeline emitting composite nektarr1.* + nektarx1.* receipt!
-	if _, err := buyers[0].Mem.Remember(ctx, memory.RememberInput{
-		Shard:      "hft-pipe-src",
-		Path:       "rules/risk.md",
-		Text:       "Risk escalation rule: severity >= 8 triggers automated circuit breaker.",
-		Public:     true,
-		Distilled:  true,
-		AutoAnchor: false,
-	}); err != nil {
-		t.Fatalf("pipeline Remember: %v", err)
-	}
-	pipeRes, err := buyers[0].Mem.RunPipeline(ctx, memory.PipelineInput{
-		Shard:                "hft-pipe-src",
-		Query:                "severity circuit breaker",
-		BoxName:              boxName,
-		BoxInputExtra:        map[string]any{"severity": 9},
-		AllowUnanchoredDraft: true,
-	}, func(pCtx context.Context, bn string, inJSON []byte, _ string, _ []string) (*memory.PipelineBoxExecOutput, error) {
-		res, cErr := buyers[0].App.Toolbox().ExecCallSkill(pCtx, server.CallSkillToolInput{
-			SellerURL: seller0.TS.URL,
-			Box:       bn,
-			Input:     server.FlexJSONInput(inJSON),
-			MaxSats:   150,
-		})
-		if cErr != nil {
-			return nil, cErr
-		}
-		verRec, _ := sandbox.VerifyExecutionReceipt(res.ReceiptToken)
-		wasmSHA := strings.Repeat("0", 64)
-		if verRec != nil && verRec.WasmSHA256 != "" {
-			wasmSHA = verRec.WasmSHA256
-		}
-		_ = sha256.Sum256([]byte(res.Output))
-		return &memory.PipelineBoxExecOutput{
-			SkillName:      bn,
-			WasmSHA256:     wasmSHA,
-			InputJSON:      inJSON,
-			OutputJSON:     []byte(res.Output),
-			ReceiptToken:   res.ReceiptToken,
-			ExecutorPubHex: seller0.Port.IdentityPubHex(),
-			PaymentTxID:    res.PaymentTxID,
-			PaidSats:       res.PaidSats,
-		}, nil
-	})
-	if err != nil || !strings.HasPrefix(pipeRes.ReceiptToken, "nektarr1.") || !strings.HasPrefix(pipeRes.BoxReceiptToken, "nektarx1.") {
-		t.Fatalf("Memory->Box pipeline failed: res=%+v err=%v", pipeRes, err)
-	}
-
-	// 6. Phase C2: Event-Driven StandingOrder Bounty across US Buyer -> EU Late Seller!
-	bountyDom := "hft-bounty-" + hftRandHex(3)
-	orderID := "so-hft-" + hftRandHex(4)
-	if _, err := buyers[1].Broker.StartStandingOrder(ctx, market.StandingOrderInput{
-		OrderID:      orderID,
-		Domains:      []string{bountyDom},
-		Query:        "cross continent standing bounty signal",
-		MaxSats:      200,
-		MaxTotalSats: 200,
-		TargetShard:  "bounty-filled",
-		TTL:          2 * time.Minute,
-		WaitTimeout:  20 * time.Second,
-	}); err != nil {
-		t.Fatalf("StartStandingOrder: %v", err)
-	}
-	// Wait until StandingOrderWorkflow's async WantAd for bountyDom is indexed on BOTH hubUS and hubEU before the late Seller arms!
-	bountyQuery, _ := json.Marshal(map[string]any{"kind": bstack.KindWant, "domain": bountyDom, "limit": 5})
-	wantWaitDeadline := time.Now().Add(8 * time.Second)
-	for time.Now().Before(wantWaitDeadline) {
-		ansEU, eErr := hubNodeEU.Lookup(ctx, &lookup.LookupQuestion{Service: bstack.LookupService, Query: json.RawMessage(bountyQuery)})
-		ansUS, uErr := hubNodeUS.Lookup(ctx, &lookup.LookupQuestion{Service: bstack.LookupService, Query: json.RawMessage(bountyQuery)})
-		gotEU := eErr == nil && ansEU != nil && len(ansEU.Result.([]bstack.MarketEvent)) > 0
-		gotUS := uErr == nil && ansUS != nil && len(ansUS.Result.([]bstack.MarketEvent)) > 0
-		if gotEU && gotUS {
-			break
-		}
-		time.Sleep(60 * time.Millisecond)
-	}
-	if _, err := seller1.Mem.Remember(ctx, memory.RememberInput{
-		Shard:      "bounty-supply",
-		Path:       "bounty/signal.md",
-		Text:       "Cross continent standing bounty signal delivered with SPV proof.",
-		Public:     true,
-		Distilled:  true,
-		AutoAnchor: true,
-	}); err != nil {
-		t.Fatalf("bounty Remember: %v", err)
-	}
-	if _, err := seller1.Broker.ArmSell(ctx, market.SellInput{
-		Shard:     "bounty-supply",
-		Domains:   []string{bountyDom},
-		PriceSats: 140,
-		AllowRaw:  true,
-	}); err != nil {
-		t.Fatalf("bounty ArmSell: %v", err)
-	}
-	soSettled := false
-	soDeadline := time.Now().Add(12 * time.Second)
-	for time.Now().Before(soDeadline) {
-		for _, item := range buyers[1].Broker.ListStandingOrders(ctx) {
-			if item.OrderID == orderID && (item.SpentSats > 0 || item.Status == "filled" || item.Status == "settled") {
-				soSettled = true
-				break
-			}
-		}
-		if soSettled {
-			break
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
-	if !soSettled {
-		curOrders := buyers[1].Broker.ListStandingOrders(ctx)
-		_, _ = buyers[1].Broker.CancelStandingOrder(ctx, orderID, "timeout")
-		t.Fatalf("StandingOrder %s did not auto-settle across EU->US hubs: orders=%+v", orderID, curOrders)
-	}
-
-	// 7. Phase C3: Explicit ARC 429 + ErrBroadcastUnknown Fault Recovery & Hostile Seller DLEQ Fault!
+	// 5. Phase C: Explicit ARC 429 + ErrBroadcastUnknown Fault Recovery!
 	simARC.inject429Once.Store(true)
 	_, _, err429 := buyers[2].Port.SendToAddress(ctx, seller0.Port.Engine().FundAddress(), 600)
 	if err429 == nil {
@@ -980,44 +817,7 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 		t.Fatalf("expected ErrBroadcastUnknown on gateway timeout, got %v", errUnk)
 	}
 
-	// Hostile non-delivering seller -> unilateral DLEQ fault emission!
-	hostileFrag, err := seller1.Mem.Remember(ctx, memory.RememberInput{
-		Shard:     "hostile-sim",
-		Text:      "Non-delivering counterparty fault test.",
-		Public:    true,
-		Distilled: true,
-	})
-	if err != nil {
-		t.Fatalf("hostile Remember: %v", err)
-	}
-	saleOff, _, _, err := seller1.Eng.PrepareDirectSale(ctx, "hostile-sim", hostileFrag.Seq, 100, buyers[0].Eng.SalePubHex())
-	if err != nil {
-		t.Fatalf("PrepareDirectSale: %v", err)
-	}
-	hostileDealID := "deal-hostile-" + hftRandHex(4)
-	offBytes, _ := json.Marshal(bstack.OfferAd{
-		OfferID:      "off-" + hostileDealID,
-		Pub:          seller1.Eng.SalePubHex(),
-		BuyerPub:     buyers[0].Eng.SalePubHex(),
-		Shard:        "hostile-sim",
-		PriceSats:    100,
-		KeyCommitHex: saleOff.KeyCommitment,
-	})
-	if sErr := buyers[0].DB.SaveDeal(store.DealRecord{
-		DealID:          hostileDealID,
-		Role:            "buyer",
-		Status:          "paid",
-		ChosenOfferID:   "off-" + hostileDealID,
-		ChosenOfferJSON: offBytes,
-		Shard:           "hostile-sim",
-		PaymentTxID:     strings.Repeat("b", 64),
-		UpdatedAt:       time.Now().Unix(),
-	}); sErr != nil {
-		t.Fatalf("SaveDeal hostile: %v", sErr)
-	}
-	_, _ = buyers[0].Eng.EmitAndBroadcastUnilateralFault(ctx, hostileDealID, "non_delivery", []byte(`{"reason":"timeout"}`))
-
-	// 8. Phase D: Stop periodic miner, mine final drain block, and verify ALL Hard HFT Gates!
+	// 6. Phase D: Stop periodic miner, mine final drain block, and verify ALL Hard HFT Gates!
 	close(minerStop)
 	<-minerDone
 	if _, mErr := simARC.MinePendingBlock(); mErr != nil {
@@ -1090,14 +890,14 @@ func TestHFTMainnetProfileEndToEnd(t *testing.T) {
 	p50 := dealLatencies[len(dealLatencies)*50/100]
 	p95 := dealLatencies[len(dealLatencies)*95/100]
 	p99 := dealLatencies[len(dealLatencies)*99/100]
-	totalOps := capsuleCnt.Load() + natCnt.Load() + boxCnt.Load() + 2 // + pipeline + standing order
+	totalOps := capsuleCnt.Load() + natCnt.Load()
 	opsPerSec := float64(totalOps) / burstElapsed.Seconds()
 
 	t.Logf(
-		"HFT MAINNET-PROFILE E2E PASS: ops=%d (capsules=%d nat=%d boxes=%d + pipeline + bounty) in %s (%.1f ops/s) | "+
+		"HFT MAINNET-PROFILE E2E PASS: ops=%d (capsules=%d nat=%d) in %s (%.1f ops/s) | "+
 			"deal latency p50=%s p95=%s p99=%s | mempoolPeak=%d maxUnconfAnc=%d blocksMined=%d minedTxs=%d totalMinerFees=%d sats | "+
 			"backupUnderLoad=%d bytes | hubEU blackout faults=%d | SQLITE_BUSY=0",
-		totalOps, capsuleCnt.Load(), natCnt.Load(), boxCnt.Load(),
+		totalOps, capsuleCnt.Load(), natCnt.Load(),
 		burstElapsed.Round(time.Millisecond), opsPerSec,
 		p50.Round(time.Millisecond), p95.Round(time.Millisecond), p99.Round(time.Millisecond),
 		simARC.mempoolPeak.Load(), simARC.maxObservedAnc.Load(), simARC.blocksMined.Load(),

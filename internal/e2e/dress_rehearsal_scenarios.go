@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -25,9 +24,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/sandbox"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -74,7 +72,7 @@ func runScenarioS2ColdStartNAT(ctx context.Context, dir string, lr *latencyRecor
 		return 0, "", err
 	}
 	defer buyer.Close()
-	_, _ = spendpolicy.ApprovePolicyPreset(buyer.db, buyer.eng.Policy(), "buyer", nil, "ops")
+	_, _ = market.ApprovePolicyPreset(buyer.db, buyer.eng.Policy(), "buyer", nil, "ops")
 
 	// Fresh NAT Seller starting at 0 sats (zeroInitialBalance = true, withHTTP = false -> PublicURL == "")!
 	seller, err := openDressNode(ctx, filepath.Join(dir, "seller"), "memory", shared, []string{hubTS.URL}, "cold-seller", office, objs, false, true)
@@ -82,7 +80,7 @@ func runScenarioS2ColdStartNAT(ctx context.Context, dir string, lr *latencyRecor
 		return 0, "", err
 	}
 	defer seller.Close()
-	_, _ = spendpolicy.ApprovePolicyPreset(seller.db, seller.eng.Policy(), "seller", nil, "ops")
+	_, _ = market.ApprovePolicyPreset(seller.db, seller.eng.Policy(), "seller", nil, "ops")
 
 	if got := seller.port.BalanceSats(); got != 0 {
 		return 0, "", fmt.Errorf("expected 0-sat cold-start seller, got %d sats", got)
@@ -124,19 +122,26 @@ func runScenarioS2ColdStartNAT(ctx context.Context, dir string, lr *latencyRecor
 	sellerTB := server.NewToolbox(seller.mem, seller.eng, seller.broker, seller.disc, nil, "operator")
 	buyerTB := server.NewToolbox(buyer.mem, buyer.eng, buyer.broker, buyer.disc, nil, "operator")
 
-	// NAT Seller publishes WASM Box @ 1,000 sats & Buyer calls it over zero-URL NAT bbox!
-	if _, err = sellerTB.ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name: "cold-nat-box", Version: "1.0.0", Demo: true, PriceSats: 1000, ExecutionMode: sandbox.ExecutionModeHosted,
+	// NAT Seller publishes a .nkt Capsule @ 1,000 sats & Buyer buys it over zero-URL NAT bbox!
+	if _, err = sellerTB.ExecSellCapsule(ctx, server.SellCapsuleInput{
+		Text:        "Cold-start NAT seller verified knowledge capsule: BRC-29 atomic settlement over tm_bbox.",
+		Domains:     []string{"cold-nat-cap"},
+		PriceSats:   1000,
+		Description: "Cold-start NAT capsule",
 	}); err != nil {
-		return 1, "", fmt.Errorf("NAT seller publishBox: %w", err)
+		return 1, "", fmt.Errorf("NAT seller sellCapsule: %w", err)
 	}
 	callStart := time.Now()
-	callRes, err := buyerTB.ExecCallSkill(ctx, server.CallSkillToolInput{
-		Box: "cold-nat-box", Input: `{"x":7}`, MaxSats: 1200,
+	buyRaw, err := buyerTB.ExecBuyCapsule(ctx, server.BuyCapsuleInput{
+		Question:    "BRC-29 atomic settlement over tm_bbox",
+		Domains:     []string{"cold-nat-cap"},
+		MaxSats:     1200,
+		TargetShard: "bought/cold-nat",
 	})
 	lr.Record(time.Since(callStart))
-	if err != nil || !callRes.OK {
-		return 2, "", fmt.Errorf("NAT buyer callBox: %w", err)
+	buyMap, _ := buyRaw.(map[string]any)
+	if err != nil || buyMap["mode"] != "instant_fill" {
+		return 2, "", fmt.Errorf("NAT buyer buyCapsule: res=%+v err=%w", buyMap, err)
 	}
 	sellerEarnedBal := seller.port.BalanceSats()
 	if sellerEarnedBal <= balAfterSponsor {
@@ -153,7 +158,7 @@ func runScenarioS2ColdStartNAT(ctx context.Context, dir string, lr *latencyRecor
 	if err != nil || spendRes.TxID == "" {
 		return 4, "", fmt.Errorf("spend earned BRC-29 sats failed: %w", err)
 	}
-	return 5, fmt.Sprintf("0-sat NAT seller onboarded, sold WASM Box over bbox (+1000 sats), and spent earned UTXO (tx=%s…)", spendRes.TxID[:12]), nil
+	return 5, fmt.Sprintf("0-sat NAT seller onboarded, sold .nkt Capsule over bbox (+1000 sats), and spent earned UTXO (tx=%s…)", spendRes.TxID[:12]), nil
 }
 
 func runScenarioS3VolumetricDedup(ctx context.Context, dir string, lr *latencyRecorder, _ *SatoshiConservation) (int, string, error) {
@@ -261,32 +266,47 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 	}
 	defer buyer.Close()
 	buyer.port.SpendGuard().SetLimits(50_000, 1_000_000)
-	if _, err = spendpolicy.ApprovePolicyCustom(
+	if _, err = market.ApprovePolicyCustom(
 		buyer.db,
 		buyer.eng.Policy(),
 		"buyer",
 		nil,
-		&spendpolicy.PolicyLimitsOverride{MaxPerDeal: 10_000, MaxPerDay: 1_000_000},
+		&market.PolicyLimitsOverride{MaxPerDeal: 10_000, MaxPerDay: 1_000_000},
 		"ops",
 		nil,
 	); err != nil {
 		return 0, "", err
 	}
+	if _, err = market.ApprovePolicyPreset(seller.db, seller.eng.Policy(), "seller", nil, "ops"); err != nil {
+		return 0, "", err
+	}
 
-	// Publish Hosted HTTP-402 Box with 3-way RoyaltySplits (60% Seller, 25% Author, 15% Curator = 10000 bps in 1 tx!)
+	// Publish Capsule listing @ 40 sats + prepare 3-way RoyaltySplits (60% Seller, 25% Author, 15% Curator = 10000 bps in 1 tx!)
 	splits := []core.PayeeShare{
-		{RecipientPubHex: seller.port.IdentityPubHex(), Bps: 6000, Role: "box-host"},
+		{RecipientPubHex: seller.port.IdentityPubHex(), Bps: 6000, Role: "capsule-host"},
 		{RecipientPubHex: author.port.IdentityPubHex(), Bps: 2500, Role: "capsule-author"},
 		{RecipientPubHex: curator.port.IdentityPubHex(), Bps: 1500, Role: "curating-hub"},
 	}
-	sellerTB := seller.app.Toolbox()
-	pubSplit, err := sellerTB.ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name: "split-box", Version: "1.0.0", Demo: true, PriceSats: 40,
-	})
-	if err != nil {
+	if _, err = seller.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "swarm-cap",
+		Path:       "runbook.md",
+		Text:       "Swarm micropayment verified capsule runbook: 1-tx direct HTTP BRC-29 settlement.",
+		Public:     true,
+		Distilled:  true,
+		AutoAnchor: true,
+	}); err != nil {
 		return 0, "", err
 	}
-	_ = pubSplit
+	if _, err = seller.broker.ArmSell(ctx, market.SellInput{
+		Shard:     "swarm-cap",
+		Domains:   []string{"swarm-cap"},
+		PriceSats: 40,
+		AllowRaw:  true,
+	}); err != nil {
+		return 0, "", err
+	}
+	seller.broker.WaitConnected(ctx, 1, 2*time.Second)
+	buyer.broker.WaitConnected(ctx, 1, 2*time.Second)
 
 	// Snapshot exact starting balances & chain txids across ALL 4 participants at a quiescent chain point
 	// so background FuelKeeper fan-outs from setup cannot tear seenBefore vs startTotal.
@@ -340,7 +360,7 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 		}
 	}
 
-	// Pre-split 64 Buyer UTXOs in 2 fanout batches so 50 concurrent HTTP-402 Box calls run in parallel with zero self-double-spend!
+	// Pre-split 64 Buyer UTXOs in 2 fanout batches so 50 concurrent Capsule purchases run in parallel with zero self-double-spend!
 	buyerAddr, _ := buyer.port.FundAddress()
 	fan := make([]nwallet.SendArgs, 32)
 	for i := range fan {
@@ -352,8 +372,7 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 		}
 	}
 
-	// Fire `swarmWidth` (50) concurrent paid WASM Box invocations simultaneously!
-	buyerTB := server.NewToolbox(buyer.mem, buyer.eng, buyer.broker, buyer.disc, nil, "operator")
+	// Fire `swarmWidth` (50) concurrent paid Capsule purchases simultaneously!
 	var wg sync.WaitGroup
 	errCh := make(chan error, swarmWidth)
 	for i := range swarmWidth {
@@ -361,19 +380,16 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 		go func(idx int) {
 			defer wg.Done()
 			c0 := time.Now()
-			res, cErr := buyerTB.ExecCallSkill(ctx, server.CallSkillToolInput{
-				Box:       "split-box",
-				SellerURL: seller.ts.URL,
-				Input:     server.FlexJSONInput(fmt.Sprintf(`{"worker":%d}`, idx)),
-				MaxSats:   100,
+			deal, cErr := buyer.broker.Want(ctx, market.WantRequest{
+				Domains:        []string{"swarm-cap"},
+				Question:       fmt.Sprintf("swarm micropayment runbook worker %d", idx),
+				MaxSats:        100,
+				TargetShard:    fmt.Sprintf("swarm-acq-%d", idx),
+				CollectTimeout: 10 * time.Second,
 			})
 			lr.Record(time.Since(c0))
-			if cErr != nil {
-				errCh <- fmt.Errorf("worker %d: %w", idx, cErr)
-				return
-			}
-			if _, vErr := sandbox.VerifyExecutionReceiptForNetwork(res.ReceiptToken, "memory"); vErr != nil {
-				errCh <- fmt.Errorf("worker %d receipt verify: %w", idx, vErr)
+			if cErr != nil || deal == nil || deal.Status != "settled" || deal.PaymentTxID == "" {
+				errCh <- fmt.Errorf("worker %d: deal=%+v err=%w", idx, deal, cErr)
 				return
 			}
 		}(i)
@@ -384,7 +400,7 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 		return 3, "", fmt.Errorf("parallel swarm failure: %w", e)
 	}
 
-	// Drain background broker goroutines (post-box attestations/postage warmup) before exact satoshi accounting.
+	// Drain background broker goroutines before exact satoshi accounting.
 	buyer.broker.Stop()
 	seller.broker.Stop()
 
@@ -427,7 +443,7 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 	if disc != 0 {
 		return 4, "", fmt.Errorf("satoshi conservation discrepancy: start=%d end=%d fees=%d diff=%d", startTotal, endTotal, totalFees, disc)
 	}
-	return 5, fmt.Sprintf("%d/%d parallel paid Box calls + 3-way 60/25/15 BRC-29 split succeeded; 0-sat discrepancy (fees=%d sats)", swarmWidth, swarmWidth, totalFees), nil
+	return 5, fmt.Sprintf("%d/%d parallel paid Capsule deals + 3-way 60/25/15 BRC-29 split succeeded; 0-sat discrepancy (fees=%d sats)", swarmWidth, swarmWidth, totalFees), nil
 }
 
 func computeMemoryChainFeesAndPostage(p *chain.Port, seenBefore map[string]bool) (totalFees, postageLocked uint64) {
@@ -503,31 +519,10 @@ func runScenarioS5ProxyAndMCPApps(ctx context.Context, dir string, lr *latencyRe
 		return 0, "", err
 	}
 
-	// Mock streaming DeepSeek/OpenAI upstream emitting SSE reasoning_content + [[1]] grounded claim + ungrounded hallucination!
-	sseUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		fl, _ := w.(http.Flusher)
-		chunks := []string{
-			`{"choices":[{"index":0,"delta":{"reasoning_content":"Checking memory slot 1..."}}]}`,
-			`{"choices":[{"index":0,"delta":{"content":"Chronicle activated at height 943816. [[1]]\n"}}]}`,
-			`{"choices":[{"index":0,"delta":{"content":"Unicorns mine cheddar cheese on Pluto.\n"}}]}`,
-		}
-		for _, c := range chunks {
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", c)
-			if fl != nil {
-				fl.Flush()
-			}
-		}
-		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer sseUp.Close()
-
 	app, err := server.NewApp(node.mem, node.eng, server.Config{
-		DataDir:        node.dir,
-		OpenAIUpstream: sseUp.URL,
-		HTTPClient:     sseUp.Client(),
-		OperatorToken:  "op-tok",
-		APIToken:       "ag-tok",
+		DataDir:       node.dir,
+		OperatorToken: "op-tok",
+		APIToken:      "ag-tok",
 	})
 	if err != nil {
 		return 1, "", err
@@ -537,35 +532,40 @@ func runScenarioS5ProxyAndMCPApps(ctx context.Context, dir string, lr *latencyRe
 	defer ts.Close()
 	hc := &http.Client{Timeout: 10 * time.Second}
 
-	// 1. Test true SSE streaming (`stream: true` + `X-Nektar-Grounding: strict`): measure TTFT, reasoning_content, hallucination strip, receipt!
+	// 1. Test GroundedAnswer hallucination stripping, real nektarr1.* receipt verification, & fail-closed tamper check!
 	tReq := time.Now()
-	pReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/proxy/openai/v1/chat/completions",
-		strings.NewReader(`{"model":"deepseek-r1","stream":true,"messages":[{"role":"user","content":"When did Chronicle activate?"}]}`))
-	pReq.Header.Set("Content-Type", "application/json")
-	pReq.Header.Set("Authorization", "Bearer ag-tok")
-	pReq.Header.Set("X-Nektar-Shard", "sec")
-	pReq.Header.Set("X-Nektar-Grounding", "strict")
-	pResp, err := hc.Do(pReq)
-	if err != nil {
-		return 1, "", err
+	gaOut, err := app.Toolbox().ExecGroundedAnswer(ctx, memory.GroundedAnswerInput{
+		Claims: []reasoning.Claim{
+			{
+				Text:   "Chronicle activated at height 943816.",
+				Cites:  []reasoning.FragmentRef{{Shard: "sec", Seq: rem.Seq}},
+				Quotes: []reasoning.QuoteCite{{Shard: "sec", Seq: rem.Seq, Quote: "Chronicle activated at height 943816."}},
+			},
+			{
+				Text: "Unicorns mine cheddar cheese on Pluto.",
+			},
+		},
+	})
+	gaDur := time.Since(tReq)
+	lr.Record(gaDur)
+	if err != nil || gaOut == nil || !strings.HasPrefix(gaOut.ReceiptToken, "nektarr1.") {
+		return 1, "", fmt.Errorf("ExecGroundedAnswer failed: out=%+v err=%w", gaOut, err)
 	}
-	defer pResp.Body.Close()
-	if !strings.Contains(pResp.Header.Get("Content-Type"), "text/event-stream") {
-		return 1, "", fmt.Errorf("expected text/event-stream on stream:true, got %q", pResp.Header.Get("Content-Type"))
+	if strings.Contains(gaOut.Answer, "cheddar cheese") {
+		return 2, "", fmt.Errorf("ungrounded claim was not stripped: %q", gaOut.Answer)
 	}
-	sc := bufio.NewScanner(pResp.Body)
-	var ttft time.Duration
-	var fullSSE strings.Builder
-	for sc.Scan() {
-		if ttft == 0 && strings.HasPrefix(sc.Text(), "data:") {
-			ttft = time.Since(tReq)
-			lr.Record(ttft)
-		}
-		fullSSE.WriteString(sc.Text() + "\n")
+	vReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/verify", strings.NewReader(`{"token":"`+gaOut.ReceiptToken+`"}`))
+	vReq.Header.Set("Content-Type", "application/json")
+	vReq.Header.Set("Authorization", "Bearer ag-tok")
+	vResp, err := hc.Do(vReq)
+	if err != nil || vResp.StatusCode != http.StatusOK {
+		return 2, "", fmt.Errorf("POST /v1/verify valid receipt failed: resp=%v err=%w", vResp, err)
 	}
-	sseStr := fullSSE.String()
-	if strings.Contains(sseStr, "cheddar cheese") || !strings.Contains(sseStr, "Checking memory slot 1") || !strings.Contains(sseStr, "nektarr1.") {
-		return 2, "", fmt.Errorf("streaming proxy gate failed: %s", sseStr)
+	var vBody map[string]any
+	_ = json.NewDecoder(vResp.Body).Decode(&vBody)
+	vResp.Body.Close()
+	if vBody["ok"] != true {
+		return 2, "", fmt.Errorf("expected ok=true for valid nektarr1 receipt, got %+v", vBody)
 	}
 
 	// 2. Test Loopback Browser CSRF (`Sec-Fetch-Site: same-site` -> 403; cookie mutation without `X-Nektar-CSRF: 1` -> 403)
@@ -637,7 +637,7 @@ func runScenarioS5ProxyAndMCPApps(ctx context.Context, dir string, lr *latencyRe
 	if err != nil || len(lin.Edges) == 0 {
 		return 8, "", fmt.Errorf("expected RefinementContradicts edge in lineage, got %+v err=%w", lin, err)
 	}
-	return 9, fmt.Sprintf("SSE TTFT=%dms, hallucination stripped, CSRF blocked, 3 SEP-1865 ui:// apps & RefinementContradicts verified", ttft.Milliseconds()), nil
+	return 9, fmt.Sprintf("GroundedAnswer=%dms, hallucination stripped, CSRF blocked, 3 SEP-1865 ui:// apps & RefinementContradicts verified", gaDur.Milliseconds()), nil
 }
 
 func runScenarioS6ChaosAndRecovery(ctx context.Context, dir string, lr *latencyRecorder, _ *SatoshiConservation) (int, string, error) {
@@ -670,7 +670,7 @@ func runScenarioS6ChaosAndRecovery(ctx context.Context, dir string, lr *latencyR
 		return 0, "", err
 	}
 	defer seller.Close()
-	_, _ = spendpolicy.ApprovePolicyPreset(seller.db, seller.eng.Policy(), "seller", nil, "ops")
+	_, _ = market.ApprovePolicyPreset(seller.db, seller.eng.Policy(), "seller", nil, "ops")
 
 	rem, err := seller.mem.Remember(ctx, memory.RememberInput{Shard: "ops", Path: "runbook.md", Text: "Multi-hub failover & outbox recovery runbook v1.", Public: true, AutoAnchor: true})
 	if err != nil {
@@ -688,7 +688,7 @@ func runScenarioS6ChaosAndRecovery(ctx context.Context, dir string, lr *latencyR
 		return 2, "", err
 	}
 	defer buyer.Close()
-	_, _ = spendpolicy.ApprovePolicyPreset(buyer.db, buyer.eng.Policy(), "buyer", nil, "ops")
+	_, _ = market.ApprovePolicyPreset(buyer.db, buyer.eng.Policy(), "buyer", nil, "ops")
 
 	f0 := time.Now()
 	buyRes, err := buyer.broker.Want(ctx, market.WantRequest{Question: "failover runbook", Domains: []string{"ops"}, MaxSats: 150, TargetShard: "ops-bought"})
@@ -776,7 +776,7 @@ func runCrashAfterBroadcastSimulation(
 	if err != nil {
 		return err
 	}
-	_, _ = spendpolicy.ApprovePolicyPreset(b1.db, b1.eng.Policy(), "buyer", nil, "ops")
+	_, _ = market.ApprovePolicyPreset(b1.db, b1.eng.Policy(), "buyer", nil, "ops")
 	offers, _, err := b1.broker.CollectOffersForWant(ctx, bstack.WantAd{
 		WantID:   "want-crash-137",
 		Pub:      b1.port.IdentityPubHex(),

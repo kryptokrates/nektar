@@ -2,9 +2,6 @@ package e2e
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -15,21 +12,16 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/reputation"
-	"github.com/kryptokrates/nektar/internal/sandbox"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
-// runScenarioS7Autonomous10x exercises all 10x autonomous agent economy pillars end-to-end:
-//  1. Zero-token-overlap hybrid semantic + stemmed-BM25 + graph recall in nektar.sqlite
-//  2. Forged zero-cost nektarx1.* box attestation rejection (SPV PaymentBEEF required)
-//  3. Policy-driven Standing Order (MinSettledDeals + MaxTotalSats + zero IsHub bypass)
-//  4. Hostage-Receipt Paradox fix: buyer emits DLEQ-proven nektarfault1.* & independent observer slashes rogue seller
-//  5. Nonce-guarded 1-click SpendPolicy Approval via ui://nektar/wallet-switchboard UI_CAP_TOKEN
-//  6. Composable Memory -> Pay-Per-Call WASM Box -> Composite nektarr1.* Receipt pipeline (`ExecRunPipeline`)
+// runScenarioS7Autonomous10x exercises core agent memory & manual Capsule economy pillars end-to-end:
+//  1. Verified SQLite FTS5 + graph recall in nektar.sqlite
+//  2. Nonce-guarded 1-click SpendPolicy Approval + KILL switch via ui://nektar/wallet-switchboard UI_CAP_TOKEN
+//  3. Zero-spend market discovery (`ExecSearchMarket`) + manual `.nkt` Capsule trade (`ExecSellCapsule` -> `ExecBuyCapsule`)
+//  4. Grounded answer & offline-verifiable `nektarr1.*` receipt over purchased Capsule knowledge
 func runScenarioS7Autonomous10x(ctx context.Context, dir string, lr *latencyRecorder, _ *SatoshiConservation) (int, string, error) {
 	shared := chain.NewSharedMemoryChain()
 	office := bstack.NewBboxOffice("tenx")
@@ -49,7 +41,7 @@ func runScenarioS7Autonomous10x(ctx context.Context, dir string, lr *latencyReco
 		return 0, "", err
 	}
 	defer buyer.Close()
-	if _, err := spendpolicy.ApprovePolicyPreset(buyer.db, buyer.eng.Policy(), "buyer", nil, "ops"); err != nil {
+	if _, err := market.ApprovePolicyPreset(buyer.db, buyer.eng.Policy(), "buyer", nil, "ops"); err != nil {
 		return 0, "", err
 	}
 
@@ -59,19 +51,10 @@ func runScenarioS7Autonomous10x(ctx context.Context, dir string, lr *latencyReco
 	}
 	defer seller.Close()
 
-	rogue, err := openDressNode(ctx, filepath.Join(dir, "rogue"), "memory", shared, nil, "", office, objs, false, false)
-	if err != nil {
-		return 0, "", err
-	}
-	defer rogue.Close()
+	buyer.broker.WaitConnected(ctx, 1, 2*time.Second)
+	seller.broker.WaitConnected(ctx, 1, 2*time.Second)
 
-	observer, err := openDressNode(ctx, filepath.Join(dir, "observer"), "memory", shared, nil, "", office, objs, false, false)
-	if err != nil {
-		return 0, "", err
-	}
-	defer observer.Close()
-
-	// 1. Zero-token-overlap hybrid semantic recall in nektar.sqlite!
+	// 1. Anchored memory & FTS5 recall in nektar.sqlite!
 	t0 := time.Now()
 	if _, err := buyer.mem.Remember(ctx, memory.RememberInput{
 		Shard:      "ops",
@@ -84,125 +67,16 @@ func runScenarioS7Autonomous10x(ctx context.Context, dir string, lr *latencyReco
 	}
 	recRes, err := buyer.mem.Recall(ctx, memory.RecallInput{
 		Shard: "ops",
-		Query: "database write stall",
+		Query: "SQLite WAL busy_timeout",
 		Limit: 4,
 	})
 	lr.Record(time.Since(t0))
 	if err != nil || len(recRes) == 0 {
-		return 1, "", fmt.Errorf("s7 zero-overlap hybrid recall failed: count=%d err=%w", len(recRes), err)
+		return 1, "", fmt.Errorf("s7 recall failed: count=%d err=%w", len(recRes), err)
 	}
 
-	// 2. Reject forged zero-cost nektarx1.* box attestation without SPV PaymentBEEF!
-	inSum := sha256.Sum256([]byte(`{"x":1}`))
-	outSum := sha256.Sum256([]byte(`{"y":2}`))
-	forgedBox := sandbox.ExecutionReceipt{
-		Version:        2,
-		Network:        "memory",
-		SkillName:      "sybil-box",
-		WasmSHA256:     strings.Repeat("a", 64),
-		ManifestSHA256: strings.Repeat("b", 64),
-		InputSHA256:    hex.EncodeToString(inSum[:]),
-		OutputSHA256:   hex.EncodeToString(outSum[:]),
-		PaymentTxID:    strings.Repeat("f", 64),
-		PaidSats:       100_000,
-		BuyerPubHex:    buyer.port.IdentityPubHex(),
-		SellerPubHex:   rogue.port.IdentityPubHex(),
-		ExecutorPubHex: rogue.port.IdentityPubHex(),
-		Timestamp:      time.Now().Unix(),
-	}
-	if dig, dErr := forgedBox.SignableDigest(); dErr != nil {
-		return 1, "", dErr
-	} else if sig, sErr := rogue.port.SignDigest(ctx, dig); sErr != nil {
-		return 1, "", sErr
-	} else {
-		forgedBox.SignatureDERHex = hex.EncodeToString(sig)
-	}
-	forgedTok, err := forgedBox.EncodeToken()
-	if err != nil {
-		return 1, "", err
-	}
-	if _, vErr := market.VerifyEvidenceForReputation(ctx, forgedTok, observer.port, "memory", true); vErr == nil {
-		return 2, "", errors.New("s7 expected forged zero-cost nektarx1.* without SPV BEEF to be rejected")
-	}
-
-	// 3. Policy-driven Standing Order (`MinSettledDeals: 2, MaxTotalSats: 600`) must persist & reject 0-deal sellers!
+	// 2. Nonce-guarded 1-click SpendPolicy Approval + KILL switch via ui://nektar/wallet-switchboard!
 	buyerTB := server.NewToolbox(buyer.mem, buyer.eng, buyer.broker, buyer.disc, nil, "operator")
-	soOut, err := buyerTB.ExecWatchKnowledge(ctx, server.WatchKnowledgeInput{
-		Action:          "create",
-		Domains:         []string{"sol-audit"},
-		Query:           "reentrancy check",
-		MaxSats:         300,
-		MaxTotalSats:    600,
-		MinSettledDeals: 2,
-		MaxFills:        2,
-	})
-	if err != nil || soOut == nil {
-		return 2, "", fmt.Errorf("s7 watchKnowledge standing order failed: %w", err)
-	}
-
-	// 4. Hostage-Receipt Paradox fix: buyer pays rogue seller -> rogue ghosts -> buyer emits DLEQ nektarfault1.* -> independent observer slashes rogue!
-	tFault := time.Now()
-	roguePub := rogue.port.IdentityPubHex()
-	buyerPub := buyer.port.IdentityPubHex()
-	paySend, err := buyer.port.Send(ctx, nwallet.SendArgs{
-		ToIdentityKey: roguePub,
-		Satoshis:      120,
-		Description:   "s7-rogue-hostage-deal",
-	})
-	if err != nil {
-		return 3, "", fmt.Errorf("s7 buyer BRC-29 send to rogue: %w", err)
-	}
-	rogueOffer := bstack.OfferAd{
-		OfferID:   "off-s7-rogue",
-		WantID:    "deal-s7-hostage",
-		Net:       "memory",
-		Domains:   []string{"ops"},
-		PriceSats: 120,
-		Pub:       roguePub,
-		Exp:       time.Now().Add(time.Hour).UnixMilli(),
-	}
-	offSigHex, err := bstack.SignArtifactWithSigner(rogue.port.MarketSigner(), rogueOffer)
-	if err != nil {
-		return 3, "", err
-	}
-	chosenRaw, _ := json.Marshal(bstack.SignedOffer{Offer: rogueOffer, Sig: offSigHex})
-	if err := buyer.db.SaveDeal(store.DealRecord{
-		DealID:             "deal-s7-hostage",
-		Role:               "buyer",
-		Status:             "paid",
-		Shard:              "ops",
-		ChosenOfferJSON:    chosenRaw,
-		PaymentTxID:        paySend.TxID,
-		PaymentBEEF:        paySend.BEEF,
-		PaymentOutputIndex: paySend.OutputIndex,
-		PaymentDerivPrefix: paySend.DerivationPrefix,
-		PaymentDerivSuffix: paySend.DerivationSuffix,
-		PaymentSenderKey:   buyerPub,
-		CounterpartyPub:    roguePub,
-		PriceSats:          120,
-		CreatedAt:          time.Now().Unix(),
-		UpdatedAt:          time.Now().Unix(),
-	}); err != nil {
-		return 3, "", err
-	}
-	attTok, err := buyer.eng.EmitAndBroadcastUnilateralFault(ctx, "deal-s7-hostage", reputation.FaultNonDeliveryTimeout, []byte("s7_rogue_ghosted"))
-	lr.Record(time.Since(tFault))
-	if err != nil {
-		return 3, "", fmt.Errorf("s7 EmitAndBroadcastUnilateralFault: %w", err)
-	}
-	att, err := reputation.DecodeAttestationToken(attTok)
-	if err != nil {
-		return 3, "", err
-	}
-	fb, _, err := reputation.DecodeUnilateralFaultToken(att.DealReceiptToken)
-	if err != nil || fb.DLEQProof == "" || fb.ECDHSharedPoint == "" {
-		return 4, "", fmt.Errorf("s7 missing DLEQ proof in nektarfault1.*: %w", err)
-	}
-	if _, err := market.SaveVerifiedAttestationWithChain(ctx, observer.db, observer.port, "memory", att, nil); err != nil {
-		return 4, "", fmt.Errorf("s7 observer rejected DLEQ unilateral fault: %w", err)
-	}
-
-	// 5. Nonce-guarded 1-click SpendPolicy Approval via ui://nektar/wallet-switchboard!
 	if err := buyer.db.SaveApproval(store.ApprovalRecord{
 		ID:           "appr-s7-1",
 		DealID:       "deal-s7-appr",
@@ -212,14 +86,14 @@ func runScenarioS7Autonomous10x(ctx context.Context, dir string, lr *latencyReco
 		ExpiresAt:    time.Now().Add(time.Hour).Unix(),
 		CreatedAt:    time.Now().Unix(),
 	}); err != nil {
-		return 4, "", err
+		return 1, "", err
 	}
 	// Reject unauthenticated call (missing UI_CAP_TOKEN)
 	if _, err := buyerTB.ExecDecideApproval(ctx, server.DecideApprovalInput{
 		ApprovalID: "appr-s7-1",
 		Approve:    true,
 	}); err == nil {
-		return 5, "", errors.New("s7 expected _app_decide_approval without UI_CAP_TOKEN to fail")
+		return 2, "", errors.New("s7 expected _app_decide_approval without UI_CAP_TOKEN to fail")
 	}
 	capTok := buyerTB.MintUIApprovalCapabilityToken()
 	if dec, err := buyerTB.ExecDecideApproval(ctx, server.DecideApprovalInput{
@@ -227,52 +101,71 @@ func runScenarioS7Autonomous10x(ctx context.Context, dir string, lr *latencyReco
 		Approve:    false,
 		UICapToken: capTok,
 	}); err != nil || dec["ok"] != true {
-		return 5, "", fmt.Errorf("s7 1-click approval decision with UI_CAP_TOKEN failed: %v (%w)", dec, err)
+		return 2, "", fmt.Errorf("s7 1-click approval decision with UI_CAP_TOKEN failed: %v (%w)", dec, err)
 	}
 	killOn, killOff := true, false
 	if dec, err := buyerTB.ExecDecideApproval(ctx, server.DecideApprovalInput{
 		SetKillSwitch: &killOn,
 		UICapToken:    capTok,
 	}); err != nil || dec["killSwitch"] != true {
-		return 5, "", fmt.Errorf("s7 KILL switch ON failed: %v (%w)", dec, err)
+		return 2, "", fmt.Errorf("s7 KILL switch ON failed: %v (%w)", dec, err)
 	}
 	if dec, err := buyerTB.ExecDecideApproval(ctx, server.DecideApprovalInput{
 		SetKillSwitch: &killOff,
 		UICapToken:    capTok,
 	}); err != nil || dec["killSwitch"] != false {
-		return 5, "", fmt.Errorf("s7 KILL switch OFF failed: %v (%w)", dec, err)
+		return 2, "", fmt.Errorf("s7 KILL switch OFF failed: %v (%w)", dec, err)
 	}
 
-	// 6. Composable Memory -> Pay-Per-Call WASM Box -> Composite nektarr1.* Receipt Pipeline!
+	// 3. Manual .nkt Capsule publish, zero-spend market discovery, purchase, & grounded receipt verification!
 	sellerTB := seller.app.Toolbox()
-	if _, err := sellerTB.ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name: "s7-decision-box", Version: "1.0.0", Demo: true, PriceSats: 35,
+	if _, err := sellerTB.ExecSellCapsule(ctx, server.SellCapsuleInput{
+		Text:        "Capsule S7 runbook: enable split single-writer WAL pools with busy_timeout=5000ms.",
+		Domains:     []string{"ops-s7"},
+		PriceSats:   35,
+		Description: "S7 WAL tuning capsule",
 	}); err != nil {
-		return 5, "", fmt.Errorf("s7 publishBox: %w", err)
+		return 3, "", fmt.Errorf("s7 sellCapsule: %w", err)
 	}
-	tPipe := time.Now()
-	pipeRes, err := buyerTB.ExecRunPipeline(ctx, server.RunPipelineToolInput{
-		Query:   "database write stall",
-		Memory:  "ops",
-		Box:     "s7-decision-box",
-		Seller:  seller.ts.URL,
-		MaxSats: 100,
+	searchRes, err := buyerTB.ExecSearchMarket(ctx, market.SearchMarketInput{Domains: []string{"ops-s7"}, Limit: 5})
+	if err != nil || searchRes == nil {
+		return 3, "", fmt.Errorf("s7 searchMarket failed: %w", err)
+	}
+	tBuy := time.Now()
+	buyRaw, err := buyerTB.ExecBuyCapsule(ctx, server.BuyCapsuleInput{
+		Question:    "split single-writer WAL pools busy_timeout",
+		Domains:     []string{"ops-s7"},
+		MaxSats:     100,
+		TargetShard: "bought/ops-s7",
 	})
-	lr.Record(time.Since(tPipe))
-	if err != nil {
-		return 6, "", fmt.Errorf("s7 ExecRunPipeline failed: %w", err)
+	lr.Record(time.Since(tBuy))
+	buyMap, _ := buyRaw.(map[string]any)
+	if err != nil || buyMap["mode"] != "instant_fill" {
+		return 4, "", fmt.Errorf("s7 buyCapsule failed: res=%+v err=%w", buyMap, err)
 	}
-	if pipeRes.BoxReceiptToken == "" || pipeRes.Grounded == nil || pipeRes.Grounded.ReceiptToken == "" {
-		return 6, "", fmt.Errorf("s7 pipeline missing composite or box receipt: %+v", pipeRes)
+	boughtRec, err := buyer.mem.Recall(ctx, memory.RecallInput{
+		Shard:                "bought/ops-s7",
+		Query:                "busy_timeout",
+		AllowUnanchoredDraft: true,
+	})
+	if err != nil || len(boughtRec) == 0 {
+		return 4, "", fmt.Errorf("s7 recall bought capsule failed: len=%d err=%w", len(boughtRec), err)
 	}
-	vRes, err := buyer.mem.VerifyReceipt(ctx, pipeRes.Grounded.ReceiptToken)
-	if err != nil || !vRes.OK || vRes.BoxExecutionsVerified != 1 {
-		return 6, "", fmt.Errorf("s7 composite receipt verify failed: ok=%v boxes=%d err=%w", vRes.OK, vRes.BoxExecutionsVerified, err)
+	ga, err := buyer.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+		AllowUnanchoredDraft: true,
+		Claims: []reasoning.Claim{{
+			Text:   boughtRec[0].Text,
+			Cites:  []reasoning.FragmentRef{{Shard: "bought/ops-s7", Seq: boughtRec[0].Seq}},
+			Quotes: []reasoning.QuoteCite{{Shard: "bought/ops-s7", Seq: boughtRec[0].Seq, Quote: "busy_timeout=5000ms"}},
+		}},
+	})
+	if err != nil || !strings.HasPrefix(ga.ReceiptToken, "nektarr1.") {
+		return 5, "", fmt.Errorf("s7 GroundedAnswer on purchased capsule failed: ga=%+v err=%w", ga, err)
 	}
-	// Also confirm zero-spend market preview (`searchMarket`) returns structured results cleanly!
-	if _, err := buyerTB.ExecSearchMarket(ctx, market.SearchMarketInput{Domains: []string{"ops"}, Limit: 5}); err != nil {
-		return 7, "", fmt.Errorf("s7 searchMarket failed: %w", err)
+	vRes, err := buyer.mem.VerifyReceipt(ctx, ga.ReceiptToken)
+	if err != nil || !vRes.OK {
+		return 5, "", fmt.Errorf("s7 VerifyReceipt failed: res=%+v err=%w", vRes, err)
 	}
 
-	return 7, fmt.Sprintf("Hybrid 0-overlap recall (%d hit), forged box rejected, DLEQ fault verified by 3rd-party observer, nonce-guarded 1-click approval & composite pipeline verified (boxes=%d)", len(recRes), vRes.BoxExecutionsVerified), nil
+	return 6, fmt.Sprintf("Recall (%d hit), nonce-guarded 1-click approval + KILL switch, zero-spend searchMarket, manual Capsule trade & nektarr1 receipt verified", len(recRes)), nil
 }

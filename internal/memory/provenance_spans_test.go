@@ -87,7 +87,7 @@ func TestProvenanceSpansStrictWordsOnly(t *testing.T) {
 		t.Fatalf("GroundedAnswer: %v", err)
 	}
 	if ga.Ungrounded {
-		t.Fatalf("expected grounded answer, got ungrounded: %s", ga.UngroundedReason)
+		t.Fatalf("expected grounded answer, got ungrounded: %s (report=%+v)", ga.UngroundedReason, ga.Report)
 	}
 	if len(ga.Sources) != 3 {
 		t.Fatalf("expected 3 cited sources, got %d", len(ga.Sources))

@@ -24,7 +24,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -58,7 +57,7 @@ func TestMidDealDaemonCrashRestartZeroDoubleSpendAndUncertainBroadcastE2E(t *tes
 			_ = sDB.Close()
 		}()
 		sellerMkt := market.NewEngine(sellerMem, market.DefaultPolicy())
-		if _, err := spendpolicy.ApprovePolicyPreset(sDB, sellerMkt.Policy(), "both", []string{"ops"}, "seller-op"); err != nil {
+		if _, err := market.ApprovePolicyPreset(sDB, sellerMkt.Policy(), "both", []string{"ops"}, "seller-op"); err != nil {
 			t.Fatal(err)
 		}
 
@@ -150,7 +149,7 @@ func TestMidDealDaemonCrashRestartZeroDoubleSpendAndUncertainBroadcastE2E(t *tes
 		buyerBroker1 := market.NewBroker(buyerMem1, buyerMkt1, nil, market.BrokerConfig{
 			HTTPClient: sellerSrv.Client(),
 		})
-		if _, err := spendpolicy.ApprovePolicyPreset(bDB1, buyerMkt1.Policy(), "buyer", []string{"ops"}, "buyer-op"); err != nil {
+		if _, err := market.ApprovePolicyPreset(bDB1, buyerMkt1.Policy(), "buyer", []string{"ops"}, "buyer-op"); err != nil {
 			t.Fatal(err)
 		}
 		wc1, err := buyerMkt1.StartWorkflows(ctx, buyerDir)
@@ -369,7 +368,7 @@ func TestMidDealDaemonCrashRestartZeroDoubleSpendAndUncertainBroadcastE2E(t *tes
 		buyerMkt := market.NewEngine(buyerMem, market.DefaultPolicy())
 		buyerBroker := market.NewBroker(buyerMem, buyerMkt, nil, market.BrokerConfig{HTTPClient: s2Srv.Client()})
 		defer buyerBroker.Stop()
-		_, _ = spendpolicy.ApprovePolicyPreset(bDB, buyerMkt.Policy(), "buyer", []string{"ops"}, "op")
+		_, _ = market.ApprovePolicyPreset(bDB, buyerMkt.Policy(), "buyer", []string{"ops"}, "op")
 		wc, err := buyerMkt.StartWorkflows(ctx, buyerDir)
 		if err != nil {
 			t.Fatal(err)

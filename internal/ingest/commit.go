@@ -274,6 +274,52 @@ func (s *Service) executeIngestPlan(
 	}
 	distilled := req.Public || req.Sell || req.ScrubPrivate
 
+	const ingestBatchTarget = 64
+	type queuedFileSpan struct {
+		op      plannedFileOp
+		refines []core.RefinementEdge
+		start   int
+		count   int
+	}
+	var pendingInputs []memory.RememberInput
+	var pendingSpans []queuedFileSpan
+
+	flushTextBatch := func() error {
+		if len(pendingInputs) == 0 {
+			return nil
+		}
+		results, err := s.mem.RememberBatch(ctx, pendingInputs)
+		if err != nil {
+			return err
+		}
+		for _, sp := range pendingSpans {
+			newSeqs := make([]int64, 0, sp.count)
+			for j := sp.start; j < sp.start+sp.count && j < len(results); j++ {
+				if results[j] == nil {
+					continue
+				}
+				newSeqs = append(newSeqs, results[j].Seq)
+				if results[j].CommitHash != "" {
+					res.HeadCommit = results[j].CommitHash
+				}
+			}
+			res.CommittedFiles++
+			res.CreatedFragments += len(newSeqs)
+			res.SupersededFragments += len(sp.refines)
+			res.RedactedPII += sp.op.redactions
+			stateMap[sp.op.normPath] = ingestedFileState{
+				SourceSHA256:  sp.op.sourceSHA256,
+				FragmentSeqs:  newSeqs,
+				PendingRich:   false,
+				TreeCommitted: true,
+			}
+			activeByPath[sp.op.normPath] = newSeqs
+		}
+		pendingInputs = pendingInputs[:0]
+		pendingSpans = pendingSpans[:0]
+		return nil
+	}
+
 	for _, op := range ops {
 		prev, hasPrev := stateMap[op.normPath]
 		if !op.isRichPending && len(op.chunks) == 0 && hasPrev && prev.SourceSHA256 == op.sourceSHA256 && !prev.PendingRich {
@@ -282,6 +328,9 @@ func (s *Service) executeIngestPlan(
 		}
 
 		if op.isRichPending {
+			if err := flushTextBatch(); err != nil {
+				return err
+			}
 			treeCommitted := prev.TreeCommitted && prev.SourceSHA256 == op.sourceSHA256
 			if op.storeRawTree && !treeCommitted {
 				remRes, err := s.mem.Remember(ctx, memory.RememberInput{
@@ -328,34 +377,35 @@ func (s *Service) executeIngestPlan(
 
 		oldSeqs := collectPriorSeqs(op.normPath, prev, activeByPath)
 		refines := buildSupersedesEdges(repo, oldSeqs)
-		newSeqs, headHash, err := s.commitFileChunks(ctx, commitFileChunksSpec{
-			req:      req,
-			repo:     repo,
-			branch:   branch,
-			class:    cls,
-			distill:  distilled,
-			op:       op,
-			refines:  refines,
+		fileInputs := buildFileChunkInputs(commitFileChunksSpec{
+			req:     req,
+			repo:    repo,
+			branch:  branch,
+			class:   cls,
+			distill: distilled,
+			op:      op,
+			refines: refines,
 		})
-		if err != nil {
-			return err
+		if len(pendingInputs) > 0 && len(pendingInputs)+len(fileInputs) > ingestBatchTarget {
+			if err := flushTextBatch(); err != nil {
+				return err
+			}
 		}
-		if headHash != "" {
-			res.HeadCommit = headHash
+		startIdx := len(pendingInputs)
+		pendingInputs = append(pendingInputs, fileInputs...)
+		pendingSpans = append(pendingSpans, queuedFileSpan{
+			op:      op,
+			refines: refines,
+			start:   startIdx,
+			count:   len(fileInputs),
+		})
+		if len(pendingInputs) >= ingestBatchTarget {
+			if err := flushTextBatch(); err != nil {
+				return err
+			}
 		}
-		res.CommittedFiles++
-		res.CreatedFragments += len(newSeqs)
-		res.SupersededFragments += len(refines)
-		res.RedactedPII += op.redactions
-		stateMap[op.normPath] = ingestedFileState{
-			SourceSHA256:  op.sourceSHA256,
-			FragmentSeqs:  newSeqs,
-			PendingRich:   false,
-			TreeCommitted: true,
-		}
-		activeByPath[op.normPath] = newSeqs
 	}
-	return nil
+	return flushTextBatch()
 }
 
 type commitFileChunksSpec struct {
@@ -368,7 +418,7 @@ type commitFileChunksSpec struct {
 	refines []core.RefinementEdge
 }
 
-func (s *Service) commitFileChunks(ctx context.Context, spec commitFileChunksSpec) ([]int64, string, error) {
+func buildFileChunkInputs(spec commitFileChunksSpec) []memory.RememberInput {
 	inputs := make([]memory.RememberInput, 0, len(spec.op.chunks))
 	for idx, chunkText := range spec.op.chunks {
 		in := memory.RememberInput{
@@ -402,22 +452,7 @@ func (s *Service) commitFileChunks(ctx context.Context, spec commitFileChunksSpe
 		}
 		inputs = append(inputs, in)
 	}
-	results, err := s.mem.RememberBatch(ctx, inputs)
-	if err != nil {
-		return nil, "", err
-	}
-	newSeqs := make([]int64, 0, len(results))
-	var headHash string
-	for _, remRes := range results {
-		if remRes == nil {
-			continue
-		}
-		newSeqs = append(newSeqs, remRes.Seq)
-		if remRes.CommitHash != "" {
-			headHash = remRes.CommitHash
-		}
-	}
-	return newSeqs, headHash, nil
+	return inputs
 }
 
 func (s *Service) collectActiveSeqsByPath(repo string) map[string][]int64 {

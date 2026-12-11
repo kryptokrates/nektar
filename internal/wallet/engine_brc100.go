@@ -477,7 +477,7 @@ func (e *Engine) reserveWalletUTXOsWithWait(
 	preferredBaskets []string,
 ) (int64, []reservedUTXO, uint64, error) {
 	wait := 4 * time.Millisecond
-	const maxAttempts = 16
+	const maxAttempts = 40
 	for attempt := range maxAttempts {
 		txRowID, ins, sum, err := e.reserveWalletUTXOs(ctx, ref, desc, labels, targetSats, preferredBaskets)
 		if err == nil || !errors.Is(err, ErrInsufficient) || attempt == maxAttempts-1 {
@@ -493,7 +493,7 @@ func (e *Engine) reserveWalletUTXOsWithWait(
 			return 0, nil, 0, ctx.Err()
 		case <-timer.C:
 		}
-		if wait < 80*time.Millisecond {
+		if wait < 150*time.Millisecond {
 			wait *= 2
 		}
 	}
@@ -696,9 +696,11 @@ func (e *Engine) CreateAction(ctx context.Context, args sdkwallet.CreateActionAr
 
 	plannedOuts, outSum, extOutSum := buildPlannedOutputs(args.Outputs, e.fundScript)
 	plannedOutBytes := plannedOutputsWireBytes(plannedOuts)
-	// Fast-fail 0-sat wallets before calling remote ARC /policy fee discovery (shaves 2-4s off cold-start probes).
+	// Fast-fail genuinely empty 0-sat wallets before calling remote ARC /policy fee discovery
+	// (shaves 2-4s off cold-start probes), while allowing concurrent callers to proceed into
+	// reserveWalletUTXOsWithWait whenever sibling goroutines transiently hold in-flight UTXOs.
 	if extSum <= outSum {
-		if bal, bErr := e.Balance(ctx); bErr == nil && bal.SpendableSats == 0 {
+		if bal, bErr := e.Balance(ctx); bErr == nil && bal.SpendableSats == 0 && e.reservedSpendingPoolSats(ctx) == 0 {
 			return nil, ErrInsufficient
 		}
 	}

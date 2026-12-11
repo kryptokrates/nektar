@@ -692,6 +692,13 @@ func (t *WitnessedTracker) StartBackground(ctx context.Context, interval time.Du
 		interval = 30 * time.Second
 	}
 	go func() {
+		// Immediately sync the live PoW tip on startup so cold-booted nodes replace their
+		// compile-time header checkpoint within ~500ms instead of waiting a full interval
+		// (which otherwise causes /readyz to report 503 spv_headers_stale on fresh boots).
+		initCtx, initCancel := context.WithTimeout(ctx, 15*time.Second)
+		_, _ = t.CurrentHeight(initCtx)
+		initCancel()
+
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -707,28 +714,25 @@ func (t *WitnessedTracker) StartBackground(ctx context.Context, interval time.Du
 	}()
 }
 
-// LatestHeaderAge returns the wallclock age of the highest cached PoW header's block timestamp,
-// plus that tip height (or ok=false if no header has been verified yet).
+// LatestHeaderAge returns the wallclock age of the witnessed chain tip header's block timestamp,
+// plus that tip height (or ok=false if no chain tip has been witnessed yet).
+// Historical SPV proof headers cached for older UTXOs never masquerade as a stale chain tip.
 func (t *WitnessedTracker) LatestHeaderAge() (age time.Duration, height uint32, ok bool) {
 	if t == nil {
 		return 0, 0, false
 	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	var bestH uint32
-	var bestTime uint32
-	for h, e := range t.cache {
-		if h >= bestH && e.hdr.Time > 0 {
-			bestH = h
-			bestTime = e.hdr.Time
-		}
-	}
-	if bestTime == 0 {
+	if t.cachedTip == 0 || t.cachedTipAt.IsZero() {
 		return 0, 0, false
 	}
-	d := time.Since(time.Unix(int64(bestTime), 0))
+	e, exists := t.cache[t.cachedTip]
+	if !exists || e.hdr.Time == 0 {
+		return 0, 0, false
+	}
+	d := time.Since(time.Unix(int64(e.hdr.Time), 0))
 	if d < 0 {
 		d = 0
 	}
-	return d, bestH, true
+	return d, t.cachedTip, true
 }

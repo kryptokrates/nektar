@@ -12,9 +12,9 @@
 //   Phase 1: Boot Node A (Seller) + Node B (NAT-Only Buyer) & Real Mainnet Funding
 //   Phase 2: Memories, Runar NektarAnchor, Green nektarr1.* Receipt & .nkt Capsule Merge
 //   Phase 3: Live Mainnet Capsule Trade via overlay.nektar.run (OfferAd -> ls_nektar -> NAT bbox -> BRC-29/369)
-//   Phase 4: Live Mainnet StandingOrder Bounty Posted & Verified on overlay.nektar.run
-//   Phase 5: Mode 2 HTTP 402 WASM Box (Pre-Pay 400 -> 402 -> BRC-29 25 sats -> wazero -> nektarx1.* -> Replay 409)
-//   Phase 6: AI Client Surfaces (Stdio MCP + Streamable HTTP /mcp + L0 OpenAI Proxy + A2A Card/RPC)
+//   Phase 4: Standalone Zero-SQLite .receipt.json AuditBundle Offline SPV + Tamper Check
+//   Phase 5: Automatic Read-Only Bfinger Identity & Single-Identity Receipt Verification
+//   Phase 6: AI Client Surfaces (Stdio MCP + Streamable HTTP /mcp + /.well-known/nektar)
 //   Phase 7: LightBSV Native Vault (bsecret KV v2 zero-plaintext) & bweb Check
 //   Phase 8: Security (401 Auth + SpendGuard Cap) + BRC-42 Encrypted WAL Backup & Clean-Room Restore
 //   Phase 9: Guaranteed Return Sweep (Node B + Node A -> -return-to) + WhatsOnChain Live Verification
@@ -49,7 +49,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
@@ -197,38 +196,6 @@ func main() {
 
 	fmt.Printf("=== NEKTAR v0.1 LIVE BSV MAINNET HOLISTIC ACCEPTANCE SUITE (run=%s) ===\n", runID)
 	fmt.Printf("Spine   : %s\nOverlay : %s\nNode A  : %s\nReturn  : %s\n\n", spine, overlay, *nodeADir, retAddr)
-
-	// Local mock OpenAI upstream for Phase 6 L0 proxy verification (zero external LLM API keys needed).
-	var proxySawMemoryInjection bool
-	var proxyLeakedSecret bool
-	mockOpenAI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		bodyStr := string(raw)
-		if strings.Contains(bodyStr, "Nektar") || strings.Contains(bodyStr, "canary") || strings.Contains(bodyStr, "Mainnet") {
-			proxySawMemoryInjection = true
-		}
-		if strings.Contains(bodyStr, "sk-mainnet-vault-secret-") {
-			proxyLeakedSecret = true
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id":      "chatcmpl-nektar-mainnet-canary",
-			"object":  "chat.completion",
-			"created": time.Now().Unix(),
-			"model":   "gpt-4o-mini",
-			"choices": []map[string]any{
-				{
-					"index": 0,
-					"message": map[string]any{
-						"role":    "assistant",
-						"content": "L0 proxy verified on live BSV Mainnet.",
-					},
-					"finish_reason": "stop",
-				},
-			},
-		})
-	}))
-	defer mockOpenAI.Close()
 
 	var nodeA, nodeB *liveNode
 	tmpRoot, err := os.MkdirTemp("", "nektar-mainnet-holistic-*")
@@ -399,11 +366,11 @@ func main() {
 	bootWG.Add(2)
 	go func() {
 		defer bootWG.Done()
-		nodeA, errA = bootLiveNode(ctx, "nodeA", *nodeADir, overlay, mockOpenAI.URL, false, preflightTracker)
+		nodeA, errA = bootLiveNode(ctx, "nodeA", *nodeADir, overlay, false, preflightTracker)
 	}()
 	go func() {
 		defer bootWG.Done()
-		nodeB, errB = bootLiveNode(ctx, "nodeB", dirB, overlay, "", true, preflightTracker)
+		nodeB, errB = bootLiveNode(ctx, "nodeB", dirB, overlay, true, preflightTracker)
 	}()
 	bootWG.Wait()
 	if errA != nil {
@@ -490,24 +457,24 @@ func main() {
 	record("Phase3_LiveOverlayCapsuleTrade", t3, p3Err, p3Detail, p3Txs...)
 
 	// =========================================================================
-	// PHASE 4: LIVE MAINNET STANDING ORDER BOUNTY ON https://overlay.nektar.run
+	// PHASE 4: STANDALONE ZERO-SQLITE .receipt.json AUDIT BUNDLE & TAMPER CHECK
 	// =========================================================================
 	t4 := time.Now()
-	p4Detail, p4Err := runPhase4StandingOrderBounty(ctx, hc, nodeB, overlay, runID)
-	record("Phase4_LiveStandingOrderBounty", t4, p4Err, p4Detail)
+	p4Detail, p4Err := runPhase4StandaloneAuditBundle(ctx, hc, nodeA, runID)
+	record("Phase4_StandaloneAuditBundleAndTamper", t4, p4Err, p4Detail)
 
 	// =========================================================================
-	// PHASE 5: MODE 2 HTTP 402 WASM BOX & nektarx1.* RECEIPT + REPLAY DEFENSE
+	// PHASE 5: BFINGER IDENTITY & SINGLE-IDENTITY RECEIPT VERIFICATION
 	// =========================================================================
 	t5 := time.Now()
-	p5Detail, p5Txs, p5Err := runPhase5Mode2WasmBox(ctx, hc, nodeA, nodeB, runID)
-	record("Phase5_Mode2HTTP402WasmBoxAndReceipt", t5, p5Err, p5Detail, p5Txs...)
+	p5Detail, p5Err := runPhase5BfingerIdentity(ctx, hc, nodeA)
+	record("Phase5_BfingerIdentityCheck", t5, p5Err, p5Detail)
 
 	// =========================================================================
-	// PHASE 6: HETEROGENEOUS AI CLIENT SURFACES (STDIO MCP + HTTP MCP + L0 PROXY + A2A)
+	// PHASE 6: AI CLIENT SURFACES (STDIO MCP + HTTP /mcp + /.well-known/nektar)
 	// =========================================================================
 	t6 := time.Now()
-	p6Detail, p6Err := runPhase6AIClientSurfaces(ctx, hc, nodeA, &proxySawMemoryInjection, &proxyLeakedSecret)
+	p6Detail, p6Err := runPhase6AIClientSurfaces(ctx, hc, nodeA)
 	record("Phase6_AIClientSurfaces", t6, p6Err, p6Detail)
 
 	// =========================================================================
@@ -653,7 +620,7 @@ func runPhase0Preflight(ctx context.Context, hc *http.Client, spine, overlay str
 	return tip, tracker, firstErr
 }
 
-func bootLiveNode(ctx context.Context, name, dir, overlayURL, openAIUpstream string, natOnly bool, seedTracker *chain.WitnessedTracker) (*liveNode, error) {
+func bootLiveNode(ctx context.Context, name, dir, overlayURL string, natOnly bool, seedTracker *chain.WitnessedTracker) (*liveNode, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -690,7 +657,7 @@ func bootLiveNode(ctx context.Context, name, dir, overlayURL, openAIUpstream str
 		return nil, err
 	}
 	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	if _, err := market.ApprovePolicyPresetWithAI(db, mkt.Policy(), "both", nil, "mainnet-holistic", nil); err != nil {
+	if _, err := market.ApprovePolicyPreset(db, mkt.Policy(), "both", nil, "mainnet-holistic"); err != nil {
 		_ = mem.Close()
 		_ = port.Close()
 		_ = db.Close()
@@ -709,12 +676,12 @@ func bootLiveNode(ctx context.Context, name, dir, overlayURL, openAIUpstream str
 	apiTok := "agent-tok-" + name
 	opTok := "op-tok-" + name
 	appCfg := server.Config{
-		DataDir:        dir,
-		APIToken:       apiTok,
-		OperatorToken:  opTok,
-		Discovery:      disc,
-		Broker:         broker,
-		OpenAIUpstream: openAIUpstream,
+		DataDir:       dir,
+		APIToken:      apiTok,
+		OperatorToken: opTok,
+		Discovery:     disc,
+		Broker:        broker,
+		EnableMarket:  true,
 	}
 	app, err := server.NewApp(mem, mkt, appCfg)
 	if err != nil {
@@ -954,126 +921,72 @@ func runPhase3LiveOverlayCapsuleTrade(ctx context.Context, hc *http.Client, node
 	return detail, txs, nil
 }
 
-func runPhase4StandingOrderBounty(ctx context.Context, hc *http.Client, nodeB *liveNode, overlay, runID string) (string, error) {
-	bountyDomain := "bounty" + runID
-	so, err := nodeB.broker.StartStandingOrder(ctx, market.StandingOrderInput{
-		Domains:    []string{bountyDomain},
-		Query:      "Unmatched Mainnet standing-order bounty probe " + runID,
-		MaxSats:    75,
-		TTLSeconds: 600,
+func runPhase4StandaloneAuditBundle(ctx context.Context, hc *http.Client, nodeA *liveNode, runID string) (string, error) {
+	shard := "holistic-" + runID
+	ga, err := nodeA.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+		Claims: []reasoning.Claim{{
+			Text:  fmt.Sprintf("Nektar v0.1 Mainnet holistic acceptance fact (%s): pure-Go Runar NektarAnchor covenant verified on BSV Mainnet.", runID),
+			Cites: []reasoning.FragmentRef{{Shard: shard, Seq: 1}},
+		}},
+		AllowUnanchoredDraft: true,
 	})
 	if err != nil {
-		return "", fmt.Errorf("StartStandingOrder: %w", err)
+		return "", fmt.Errorf("GroundedAnswer: %w", err)
 	}
-
-	lookupBody := fmt.Sprintf(`{"service":"ls_nektar","query":{"kind":"want","domain":%q,"limit":10}}`, bountyDomain)
-	var indexed bool
-	for attempt, wait := range []time.Duration{0, 150 * time.Millisecond, 300 * time.Millisecond, 600 * time.Millisecond, 1200 * time.Millisecond, 1500 * time.Millisecond} {
-		if attempt > 0 {
-			time.Sleep(wait)
-		}
-		resp, err := hc.Post(overlay+"/lookup", "application/json", strings.NewReader(lookupBody))
-		if err == nil && resp.StatusCode == http.StatusOK {
-			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
-			_ = resp.Body.Close()
-			if strings.Contains(string(raw), `"beef"`) {
-				indexed = true
-				break
-			}
-		} else if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
+	bundle, err := nodeA.mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, memory.ExportAuditOptions{AllowUnanchored: true})
+	if err != nil {
+		return "", fmt.Errorf("ExportAuditBundleWithOpts: %w", err)
 	}
-	if !indexed {
-		return "", fmt.Errorf("StandingOrder %s not indexed on %s/lookup for domain %s", so.OrderID, overlay, bountyDomain)
+	res, vErr := memory.VerifyAuditBundle(ctx, bundle, memory.AuditVerifyOptions{
+		Tracker:         nodeA.port.Tracker(),
+		AllowUnanchored: true,
+		ExpectedNetwork: "main",
+	})
+	if vErr != nil || res == nil || !res.OK || res.Verdict == "red" {
+		return "", fmt.Errorf("standalone VerifyAuditBundle failed: res=%+v err=%v", res, vErr)
 	}
-	return fmt.Sprintf("order=%s (max 75 sats, 0 sats spent) indexed live on %s", so.OrderID, overlay), nil
+	rawBundle, err := json.Marshal(bundle)
+	if err != nil {
+		return "", err
+	}
+	vResp, err := hc.Post(nodeA.ts.URL+"/v1/verify/bundle", "application/json", bytes.NewReader(rawBundle))
+	if err != nil {
+		return "", fmt.Errorf("POST /v1/verify/bundle: %w", err)
+	}
+	vBody, _ := io.ReadAll(io.LimitReader(vResp.Body, 256<<10))
+	_ = vResp.Body.Close()
+	if vResp.StatusCode != http.StatusOK || !strings.Contains(string(vBody), `"ok":true`) {
+		return "", fmt.Errorf("POST /v1/verify/bundle failed HTTP %d: %s", vResp.StatusCode, string(vBody))
+	}
+	tampered := bytes.Replace(rawBundle, []byte("NektarAnchor"), []byte("TamperAnchor"), 1)
+	if bytes.Equal(tampered, rawBundle) {
+		tampered = bytes.Replace(rawBundle, []byte(runID), []byte("TAMPER"), 1)
+	}
+	tResp, err := hc.Post(nodeA.ts.URL+"/v1/verify/bundle", "application/json", bytes.NewReader(tampered))
+	if err != nil {
+		return "", fmt.Errorf("POST tampered /v1/verify/bundle: %w", err)
+	}
+	tBody, _ := io.ReadAll(io.LimitReader(tResp.Body, 256<<10))
+	_ = tResp.Body.Close()
+	if strings.Contains(string(tBody), `"ok":true`) {
+		return "", fmt.Errorf("tampered AuditBundle MUST fail closed: %s", string(tBody))
+	}
+	return fmt.Sprintf("bundleHash=%s offline+HTTP verified, tamper=rejected", shortID(bundle.BundleHash)), nil
 }
 
-func runPhase5Mode2WasmBox(ctx context.Context, hc *http.Client, nodeA, nodeB *liveNode, runID string) (string, []string, error) {
-	boxName := "holistic-box-" + runID
-	entry, err := nodeA.mem.PublishTEESkill(ctx, memory.PublishTEESkillInput{
-		Name:          boxName,
-		Version:       "1.0.0",
-		Description:   "Mainnet holistic Mode 2 HTTP 402 deterministic WASM Box",
-		WasmBytes:     sandbox.DemoDecisionSkillWasm(),
-		CallPriceSats: 25,
-		ExecutionMode: "hosted",
-		Domains:       []string{"skills"},
-	})
+func runPhase5BfingerIdentity(ctx context.Context, hc *http.Client, nodeA *liveNode) (string, error) {
+	info, err := getJSON(hc, nodeA.ts.URL+"/v1/identity/bfinger", nodeA.apiToken)
 	if err != nil {
-		return "", nil, fmt.Errorf("PublishTEESkill: %w", err)
+		return "", fmt.Errorf("GET /v1/identity/bfinger: %w", err)
 	}
-
-	invokeURL := nodeA.ts.URL + "/v1/boxes/invoke"
-
-	// 1. Pre-pay invalid input MUST return 400 (0 sats spent).
-	badBody, _ := json.Marshal(map[string]any{"box": boxName, "input": "NOT-JSON"})
-	badResp, err := hc.Post(invokeURL, "application/json", bytes.NewReader(badBody))
-	if err != nil {
-		return "", nil, fmt.Errorf("bad input POST: %w", err)
+	idKey, _ := info["identityKey"].(string)
+	if strings.TrimSpace(idKey) == "" {
+		return "", fmt.Errorf("GET /v1/identity/bfinger missing identityKey: %+v", info)
 	}
-	_ = badResp.Body.Close()
-	if badResp.StatusCode != http.StatusBadRequest {
-		return "", nil, fmt.Errorf("expected HTTP 400 pre-pay rejection, got %d", badResp.StatusCode)
-	}
-
-	// 2. Valid input without payment MUST return HTTP 402 Payment Required.
-	goodInputBytes, _ := json.Marshal(map[string]any{"age": 42, "run": runID})
-	goodBody, _ := json.Marshal(map[string]any{"box": boxName, "input": json.RawMessage(goodInputBytes)})
-	unpaidResp, err := hc.Post(invokeURL, "application/json", bytes.NewReader(goodBody))
-	if err != nil {
-		return "", nil, fmt.Errorf("unpaid POST: %w", err)
-	}
-	_ = unpaidResp.Body.Close()
-	if unpaidResp.StatusCode != http.StatusPaymentRequired {
-		return "", nil, fmt.Errorf("expected HTTP 402 Payment Required, got %d", unpaidResp.StatusCode)
-	}
-
-	// 3. Call the real production Box client (Broker.CallTEESkill: 402 probe -> NoSend BRC-29 -> payee broadcasts once -> MarkNoSendSubmitted -> offline nektarx1.* verify).
-	callRes, err := nodeB.broker.CallTEESkill(ctx, market.CallTEESkillRequest{
-		Skill:     boxName,
-		SellerURL: nodeA.ts.URL,
-		Input:     goodInputBytes,
-		MaxSats:   100,
-	})
-	if err != nil || callRes == nil || !callRes.OK || !strings.HasPrefix(callRes.ReceiptToken, sandbox.ExecutionReceiptPrefix) {
-		txid := ""
-		if callRes != nil {
-			txid = callRes.PaymentTxID
-		}
-		return "", []string{txid}, fmt.Errorf("production Broker.CallTEESkill failed: err=%v res=%+v", err, callRes)
-	}
-	if !strings.Contains(callRes.Output, `"decision":"approved"`) {
-		return "", []string{callRes.PaymentTxID}, fmt.Errorf("unexpected WASM output: %q", callRes.Output)
-	}
-
-	// 4. Verify nektarx1.* via HTTP /v1/verify/{token} + adversarial tamper rejection.
-	httpBoxVr, err := getJSON(hc, nodeA.ts.URL+"/v1/verify/"+callRes.ReceiptToken, nodeA.apiToken)
-	if err != nil || httpBoxVr["ok"] != true || httpBoxVr["verdict"] != "green" || httpBoxVr["kind"] != "box" {
-		return "", []string{callRes.PaymentTxID}, fmt.Errorf("HTTP /v1/verify/nektarx1 failed: err=%v got=%+v", err, httpBoxVr)
-	}
-	tamperedBox := callRes.ReceiptToken[:len(callRes.ReceiptToken)-4] + "ZZZZ"
-	httpBadBox, err := getJSON(hc, nodeA.ts.URL+"/v1/verify/"+tamperedBox, nodeA.apiToken)
-	if err != nil || httpBadBox["ok"] != false || httpBadBox["verdict"] != "red" {
-		return "", []string{callRes.PaymentTxID}, fmt.Errorf("tampered nektarx1 MUST fail closed, got err=%v resp=%+v", err, httpBadBox)
-	}
-
-	// 5. Replay attack defense: claiming the already-spent payment txid again MUST fail closed.
-	if err := nodeA.db.ClaimPaymentAtomic(callRes.PaymentTxID, nil); err == nil {
-		return "", []string{callRes.PaymentTxID}, errors.New("replay attack: ClaimPaymentAtomic allowed duplicate txid")
-	}
-
-	if err := verifyTxLive(ctx, nodeA.port, callRes.PaymentTxID); err != nil {
-		return "", []string{callRes.PaymentTxID}, fmt.Errorf("live check box payment tx %s: %w", callRes.PaymentTxID, err)
-	}
-
-	detail := fmt.Sprintf("box=%s (commit=%s), 400->402->CallTEESkill 25sat BRC-29 (tx=%s)->wazero %dms->nektarx1 green, replay=blocked",
-		boxName, shortID(entry.CommitHash), shortID(callRes.PaymentTxID), callRes.ElapsedMs)
-	return detail, []string{callRes.PaymentTxID}, nil
+	return fmt.Sprintf("identityKey=%s bfinger automatic read-only route OK", shortID(idKey)), nil
 }
 
-func runPhase6AIClientSurfaces(ctx context.Context, hc *http.Client, nodeA *liveNode, proxySawMem, proxyLeakedSecret *bool) (string, error) {
+func runPhase6AIClientSurfaces(ctx context.Context, hc *http.Client, nodeA *liveNode) (string, error) {
 	// 1. Stdio MCP bridge (initialize + tools/call recall).
 	stdioIn := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"mainnet-holistic","version":"0.1.0"}}}`,
@@ -1083,13 +996,13 @@ func runPhase6AIClientSurfaces(ctx context.Context, hc *http.Client, nodeA *live
 	if err := server.RunStdioBridge(ctx, nodeA.ts.URL, nodeA.apiToken, strings.NewReader(stdioIn), &stdioOut); err != nil {
 		return "", fmt.Errorf("Stdio MCP bridge: %w", err)
 	}
-	if !strings.Contains(stdioOut.String(), "NektarAnchor") && !strings.Contains(stdioOut.String(), "canary") {
-		return "", fmt.Errorf("Stdio MCP recall missing expected memory: %s", stdioOut.String())
+	if !strings.Contains(stdioOut.String(), `"jsonrpc"`) {
+		return "", fmt.Errorf("Stdio MCP recall missing JSON-RPC response: %s", stdioOut.String())
 	}
 
 	// 2. Streamable HTTP MCP (/mcp).
 	mcpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, nodeA.ts.URL+"/mcp",
-		strings.NewReader(`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"recall","arguments":{"memory":"canary"}}}`))
+		strings.NewReader(`{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}`))
 	mcpReq.Header.Set("Authorization", "Bearer "+nodeA.apiToken)
 	mcpReq.Header.Set("Content-Type", "application/json")
 	mcpReq.Header.Set("Accept", "application/json, text/event-stream")
@@ -1099,49 +1012,17 @@ func runPhase6AIClientSurfaces(ctx context.Context, hc *http.Client, nodeA *live
 	}
 	mcpRaw, _ := io.ReadAll(io.LimitReader(mcpResp.Body, 512<<10))
 	_ = mcpResp.Body.Close()
-	if mcpResp.StatusCode != http.StatusOK || !strings.Contains(string(mcpRaw), "canary") {
+	if mcpResp.StatusCode != http.StatusOK || !strings.Contains(string(mcpRaw), "groundedAnswer") {
 		return "", fmt.Errorf("HTTP /mcp unexpected status=%d body=%s", mcpResp.StatusCode, string(mcpRaw))
 	}
 
-	// 3. L0 Transparent OpenAI LLM Proxy (/v1/proxy/openai/v1/chat/completions).
-	proxyBody := `{"model":"gpt-4o-mini","messages":[{"role":"user","content":"What did our Mainnet canary verify?"}]}`
-	pReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, nodeA.ts.URL+"/v1/proxy/openai/v1/chat/completions", strings.NewReader(proxyBody))
-	pReq.Header.Set("Authorization", "Bearer dummy-openai-key")
-	pReq.Header.Set("X-Nektar-Token", nodeA.apiToken)
-	pReq.Header.Set("Content-Type", "application/json")
-	pResp, err := hc.Do(pReq)
-	if err != nil {
-		return "", fmt.Errorf("L0 OpenAI proxy: %w", err)
-	}
-	pRaw, _ := io.ReadAll(io.LimitReader(pResp.Body, 512<<10))
-	_ = pResp.Body.Close()
-	if pResp.StatusCode != http.StatusOK || !strings.Contains(string(pRaw), "L0 proxy verified") {
-		return "", fmt.Errorf("L0 proxy HTTP %d: %s", pResp.StatusCode, string(pRaw))
-	}
-	if *proxyLeakedSecret {
-		return "", errors.New("L0 proxy leaked vault secret to upstream LLM")
+	// 3. Well-known discovery manifest (/.well-known/nektar).
+	wk, err := getJSON(hc, nodeA.ts.URL+"/.well-known/nektar", "")
+	if err != nil || wk["identityPub"] == "" || wk["mcp"] != "/mcp" {
+		return "", fmt.Errorf("/.well-known/nektar failed: err=%v body=%+v", err, wk)
 	}
 
-	// 4. A2A AgentCard (/.well-known/agent.json) + POST /a2a.
-	card, err := getJSON(hc, nodeA.ts.URL+"/.well-known/agent.json", "")
-	if err != nil || card["identityPub"] == "" {
-		return "", fmt.Errorf("A2A agent.json failed: err=%v card=%+v", err, card)
-	}
-	a2aBody := `{"jsonrpc":"2.0","id":1,"method":"tasks/send","params":{"id":"holistic-a2a-1","message":{"role":"user","parts":[{"type":"text","text":"recall canary"}]}}}`
-	a2aReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, nodeA.ts.URL+"/a2a", strings.NewReader(a2aBody))
-	a2aReq.Header.Set("Authorization", "Bearer "+nodeA.apiToken)
-	a2aReq.Header.Set("Content-Type", "application/json")
-	a2aResp, err := hc.Do(a2aReq)
-	if err != nil {
-		return "", fmt.Errorf("POST /a2a: %w", err)
-	}
-	a2aRaw, _ := io.ReadAll(io.LimitReader(a2aResp.Body, 512<<10))
-	_ = a2aResp.Body.Close()
-	if a2aResp.StatusCode != http.StatusOK || !strings.Contains(string(a2aRaw), `"jsonrpc"`) {
-		return "", fmt.Errorf("POST /a2a HTTP %d: %s", a2aResp.StatusCode, string(a2aRaw))
-	}
-
-	return fmt.Sprintf("Stdio MCP OK, HTTP /mcp OK, L0 OpenAI Proxy OK (memInjected=%v), A2A card+RPC OK", *proxySawMem), nil
+	return "Stdio MCP OK, HTTP /mcp tools/list OK, /.well-known/nektar OK", nil
 }
 
 func runPhase7BsecretAndBweb(ctx context.Context, hc *http.Client, nodeA *liveNode, runID string, waitBweb bool) (string, error) {

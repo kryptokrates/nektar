@@ -30,6 +30,7 @@ func cmdInit(args []string) error {
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
 	dockTarget := fs.String("dock", "auto", "AI clients to dock (auto or comma-separated IDs)")
 	noDock := fs.Bool("no-dock", false, "Skip auto-docking AI clients")
+	_ = fs.Bool("no-open", false, "No-op compatibility flag (offline init never opens a browser)")
 	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable Capsule market & 10-tool MCP profile (enabled by default)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	if err := fs.Parse(args); err != nil {

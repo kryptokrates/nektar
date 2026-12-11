@@ -432,6 +432,78 @@ func (s *Service) indexFragmentEmbeddingBestEffort(ctx context.Context, rec stor
 	upsertShardVector(sv, rec.Shard, rec.Seq, plainBlob, isPrivate, rec.Level)
 }
 
+type batchEmbedTarget struct {
+	rec       store.FragmentRecord
+	plainText string
+}
+
+const batchEmbedChunkSize = 64
+
+// indexFragmentEmbeddingsBatchBestEffort embeds a batch of newly committed fragments in one
+// provider round-trip per chunk (up to 64 texts per EmbedWithKind call) instead of N sequential
+// single-text HTTP calls during RememberBatch / bulk vault ingestion.
+func (s *Service) indexFragmentEmbeddingsBatchBestEffort(ctx context.Context, shard string, items []batchEmbedTarget) {
+	if s == nil || s.db == nil || len(items) == 0 {
+		return
+	}
+	sv, emb := s.ensureShardVectorIndex(shard)
+	if emb == nil || sv == nil {
+		return
+	}
+	allowPriv := vector.EmbedderAllowsPrivate(emb)
+	eligible := make([]batchEmbedTarget, 0, len(items))
+	for _, it := range items {
+		if !isIndexableForEmbeddings(it.rec) || strings.TrimSpace(it.plainText) == "" {
+			continue
+		}
+		isPrivate := it.rec.BorgGroup != "" || it.rec.LatticeEpoch > 0
+		if isPrivate && !allowPriv {
+			continue
+		}
+		eligible = append(eligible, it)
+	}
+	for start := 0; start < len(eligible); start += batchEmbedChunkSize {
+		end := min(start+batchEmbedChunkSize, len(eligible))
+		chunk := eligible[start:end]
+		texts := make([]string, len(chunk))
+		for i, it := range chunk {
+			texts[i] = composeEmbeddingText(it.rec.Path, it.rec.Class, it.plainText)
+		}
+		eCtx, cancel := context.WithTimeout(ctx, max(embedWriteTimeout*4, 30*time.Second))
+		vecs, err := vector.EmbedWithKind(eCtx, emb, vector.KindDocument, texts)
+		cancel()
+		if err != nil || len(vecs) != len(chunk) {
+			return
+		}
+		nowUnix := time.Now().Unix()
+		for i, it := range chunk {
+			if len(vecs[i]) == 0 {
+				continue
+			}
+			plainBlob, qErr := vector.QuantizeInt8(vecs[i])
+			if qErr != nil {
+				continue
+			}
+			isPrivate := it.rec.BorgGroup != "" || it.rec.LatticeEpoch > 0
+			storeBlob, sErr := s.sealVectorBlobForStorage(ctx, it.rec, isPrivate, plainBlob)
+			if sErr != nil {
+				continue
+			}
+			if err := s.db.SaveFragmentEmbedding(store.FragmentEmbeddingRow{
+				Shard:     it.rec.Shard,
+				Seq:       it.rec.Seq,
+				ModelID:   emb.ModelID(),
+				Dims:      len(vecs[i]),
+				VecBlob:   storeBlob,
+				UpdatedAt: nowUnix,
+			}); err != nil {
+				continue
+			}
+			upsertShardVector(sv, it.rec.Shard, it.rec.Seq, plainBlob, isPrivate, it.rec.Level)
+		}
+	}
+}
+
 func (s *Service) evictFragmentVector(shard string, seq int64) {
 	if s == nil || shard == "" || seq <= 0 {
 		return
@@ -486,30 +558,34 @@ func (s *Service) embedQueryCached(ctx context.Context, emb vector.Embedder, que
 	}
 	s.queryVecMu.Unlock()
 
-	eCtx, cancel := context.WithTimeout(ctx, embedQueryTimeout)
-	defer cancel()
-	vecs, err := vector.EmbedWithKind(eCtx, emb, vector.KindQuery, []string{q})
-	if err != nil || len(vecs) == 0 || len(vecs[0]) == 0 {
-		return nil
-	}
-	vec := vecs[0]
-
-	s.queryVecMu.Lock()
-	if s.queryVecCache == nil {
-		s.queryVecCache = make(map[string]cachedQueryVec, 32)
-	}
-	if len(s.queryVecCache) >= queryVecCacheMaxEntries {
-		for k, v := range s.queryVecCache {
-			if now.After(v.expiresAt) {
-				delete(s.queryVecCache, k)
-			}
+	vAny, _, _ := s.queryVecSF.Do(key, func() (any, error) {
+		eCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), embedQueryTimeout)
+		defer cancel()
+		vecs, err := vector.EmbedWithKind(eCtx, emb, vector.KindQuery, []string{q})
+		if err != nil || len(vecs) == 0 || len(vecs[0]) == 0 {
+			return nil, nil
 		}
-		if len(s.queryVecCache) >= queryVecCacheMaxEntries {
+		vec := vecs[0]
+		ts := time.Now()
+		s.queryVecMu.Lock()
+		if s.queryVecCache == nil {
 			s.queryVecCache = make(map[string]cachedQueryVec, 32)
 		}
-	}
-	s.queryVecCache[key] = cachedQueryVec{vec: vec, expiresAt: now.Add(queryVecCacheTTL)}
-	s.queryVecMu.Unlock()
+		if len(s.queryVecCache) >= queryVecCacheMaxEntries {
+			for k, v := range s.queryVecCache {
+				if ts.After(v.expiresAt) {
+					delete(s.queryVecCache, k)
+				}
+			}
+			if len(s.queryVecCache) >= queryVecCacheMaxEntries {
+				s.queryVecCache = make(map[string]cachedQueryVec, 32)
+			}
+		}
+		s.queryVecCache[key] = cachedQueryVec{vec: vec, expiresAt: ts.Add(queryVecCacheTTL)}
+		s.queryVecMu.Unlock()
+		return vec, nil
+	})
+	vec, _ := vAny.([]float32)
 	return vec
 }
 

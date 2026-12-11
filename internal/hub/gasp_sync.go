@@ -292,6 +292,18 @@ func isTopicNotCarriedErr(err error) bool {
 		strings.Contains(low, "index is not restored yet")
 }
 
+func isPermanentRemoteGASPFetchErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "missing-input") ||
+		strings.Contains(low, "404-server error") ||
+		strings.Contains(low, "400-server error") ||
+		strings.Contains(low, "not found") ||
+		strings.Contains(low, "unknown outpoint")
+}
+
 func (n *Node) pullTopicGASP(ctx context.Context, peer, topic string, res *SyncResult) error {
 	since, err := n.oeStore.GetLastInteraction(ctx, peer, topic)
 	if err != nil {
@@ -340,6 +352,15 @@ func (n *Node) pullTopicGASP(ctx context.Context, peer, topic string, res *SyncR
 		op := &transaction.Outpoint{Txid: item.Txid, Index: item.OutputIndex}
 		rawBEEF, _, fErr := n.assembleGASPObjectBEEF(ctx, remote, op)
 		if fErr != nil {
+			if isPermanentRemoteGASPFetchErr(fErr) {
+				if n.gaspSkipped != nil {
+					n.gaspSkipped.Mark(topic, item.Txid)
+				}
+				n.poisonSkipped.Add(1)
+				res.Skipped++
+				nextCursor = max(nextCursor, scoreNext)
+				continue
+			}
 			if nextCursor > since {
 				_ = n.oeStore.UpdateLastInteraction(ctx, peer, topic, nextCursor)
 			}
@@ -435,6 +456,15 @@ func (n *Node) pullFingerGASPBatch(
 		op := &transaction.Outpoint{Txid: item.Txid, Index: item.OutputIndex}
 		rawBEEF, tx, fErr := n.assembleGASPObjectBEEF(ctx, remote, op)
 		if fErr != nil {
+			if isPermanentRemoteGASPFetchErr(fErr) {
+				if n.gaspSkipped != nil {
+					n.gaspSkipped.Mark(topic, item.Txid)
+				}
+				n.poisonSkipped.Add(1)
+				res.Skipped++
+				nextCursor = max(nextCursor, scoreNext)
+				continue
+			}
 			return nextCursor, fmt.Errorf("GASP fetch %s %s: %w", topic, op.String(), fErr)
 		}
 		res.Fetched++

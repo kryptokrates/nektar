@@ -1368,5 +1368,5 @@ func (s *Service) Remember(ctx context.Context, in RememberInput) (*RememberResu
 	if txErr != nil {
 		return nil, txErr
 	}
-	return s.finalizeRememberOutcome(ctx, prep, out, false)
+	return s.finalizeRememberOutcome(ctx, prep, out, false, false)
 }

@@ -27,21 +27,23 @@ func TestTestnetChaos01_OnboardPostageDockAndMCP(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 
-	// 1. Real compiled `nektar init` on Testnet3 in an isolated temp HOME & data dir.
+	// 1. Real compiled `nektar up --offline` on Testnet3 in an isolated temp HOME & data dir (<3s cold start).
 	initDir := t.TempDir()
 	fakeHome := t.TempDir()
+	coldStart := time.Now()
 	out, err := h.RunCLI(t, ctx, map[string]string{
 		"HOME":           fakeHome,
 		"USERPROFILE":    fakeHome,
+		"NEKTAR_HOME":    fakeHome,
 		"NEKTAR_NETWORK": "testnet",
-	}, "init", "-network", "testnet", "-data-dir", initDir, "-no-dock", "-json")
+	}, "up", "--offline", "--testnet", "--data-dir", initDir, "--no-open", "--json")
 	if err != nil {
-		t.Fatalf("compiled `nektar init` failed: %v\n%s", err, out)
+		t.Fatalf("compiled `nektar up --offline --testnet` failed: %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "nektarr1.") {
-		t.Fatalf("expected `nektar init` offline receipt verification (nektarr1.*), got:\n%s", out)
+		t.Fatalf("expected `nektar up --offline` receipt verification (nektarr1.*), got:\n%s", out)
 	}
-	t.Logf("[Suite 01] Compiled `nektar init` verified offline nektarr1.* receipt cleanly")
+	t.Logf("[Suite 01] Compiled `nektar up --offline --testnet` verified offline nektarr1.* receipt cleanly in %s", time.Since(coldStart).Round(time.Millisecond))
 
 	// 2. Spawn a real child `nektar serve` daemon on Testnet3 + check live MCP Streamable HTTP!
 	daemonDir := t.TempDir()

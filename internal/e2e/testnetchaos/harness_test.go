@@ -459,21 +459,33 @@ func (h *TestnetHarness) FundPort(t *testing.T, ctx context.Context, dstPort *ch
 }
 
 // FundAddress sends real Testnet3 sats from the shared treasury (serialized by treasuryMu).
-// When sats >= 1500, splits into 2 parallel outputs to dstAddr in ONE single tx so the funded
-// ephemeral node can run AnchorShard and nk\x02 CarrierPostage concurrently without chaining depth.
+// Splits into 4 parallel outputs when sats >= 4000 (or 2 when sats >= 1500) in ONE single tx so
+// funded nodes can run parallel anchors, CarrierPostage, and deals without chaining unproven depth.
 func (h *TestnetHarness) FundAddress(t *testing.T, ctx context.Context, dstAddr string, sats uint64) (*transaction.Transaction, string) {
 	t.Helper()
 	h.treasuryMu.Lock()
 	defer h.treasuryMu.Unlock()
 
-	if sats >= 1_500 {
+	splits := 1
+	if sats >= 4_000 {
+		splits = 4
+	} else if sats >= 1_500 {
+		splits = 2
+	}
+	if splits > 1 {
 		dst, err := script.NewAddressFromString(dstAddr)
 		if err == nil {
 			if lock, lErr := p2pkh.Lock(dst); lErr == nil {
-				half := sats / 2
-				outs := []*transaction.TransactionOutput{
-					{Satoshis: half, LockingScript: lock},
-					{Satoshis: sats - half, LockingScript: lock},
+				part := sats / uint64(splits)
+				outs := make([]*transaction.TransactionOutput, splits)
+				var assigned uint64
+				for i := range splits {
+					amt := part
+					if i == splits-1 {
+						amt = sats - assigned
+					}
+					assigned += amt
+					outs[i] = &transaction.TransactionOutput{Satoshis: amt, LockingScript: lock}
 				}
 				if tx, fee, spend, bErr := h.treasuryPort.BuildFundedTx(ctx, outs); bErr == nil {
 					if txid, brErr := h.treasuryPort.Broadcast(ctx, tx, fee, spend); brErr == nil {
@@ -609,11 +621,15 @@ func (h *TestnetHarness) OpenTestnetNode(t *testing.T, ctx context.Context, opts
 	port, err := chain.Open(ctx, chain.Config{
 		Network:         "testnet",
 		DataDir:         dir,
+		WalletProfile:   "throughput",
 		SpendGuard:      sg,
 		ZeroConfMaxSats: zcMax,
 	})
 	if err != nil {
 		t.Fatalf("chain.Open(testnet, %s): %v", opts.Name, err)
+	}
+	if wt := port.WitnessedTracker(); wt != nil && h.treasuryPort != nil && h.treasuryPort.WitnessedTracker() != nil {
+		wt.SeedFromTracker(h.treasuryPort.WitnessedTracker())
 	}
 	t.Cleanup(func() { _ = port.Close() })
 

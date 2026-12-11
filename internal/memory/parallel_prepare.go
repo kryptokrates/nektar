@@ -50,7 +50,7 @@ func (s *Service) prepareRememberItem(ctx context.Context, in RememberInput) (*p
 	}, nil
 }
 
-func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRememberItem, out rememberTxOutcome, skipAnchor bool) (*RememberResult, error) {
+func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRememberItem, out rememberTxOutcome, skipAnchor, skipEmbed bool) (*RememberResult, error) {
 	in := prep.in
 	var impacted []string
 	var cascaded []CascadeEvent
@@ -58,7 +58,9 @@ func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRem
 		if strings.TrimSpace(in.DerivedQuestion) != "" {
 			s.saveDerivedQuestionMeta(out.stored.Shard, out.stored.Seq, in.DerivedQuestion)
 		}
-		s.indexFragmentEmbeddingBestEffort(ctx, out.stored, string(prep.txParams.data))
+		if !skipEmbed {
+			s.indexFragmentEmbeddingBestEffort(ctx, out.stored, string(prep.txParams.data))
+		}
 		impacted = s.notifyRememberCommitAndSupersessions(ctx, in, out.stored, prep.resolvedRefines, prep.txParams.now)
 		cascaded = s.cascadeSupersessions(ctx, in, out.stored, string(prep.txParams.data), prep.resolvedRefines, prep.txParams.now)
 		s.dispatchOutboundCascadeForSupersession(ctx, in, out.stored, string(prep.txParams.data), prep.resolvedRefines, prep.txParams.now)
@@ -193,14 +195,24 @@ func (s *Service) commitOnePreparedShardGroup(ctx context.Context, sh string, gr
 
 	wantAnchor := false
 	wroteAny := false
+	embedTargets := make([]batchEmbedTarget, 0, len(group))
 	for i, g := range group {
 		wantAnchor = wantAnchor || g.prep.in.AutoAnchor
-		wroteAny = wroteAny || !outcomes[i].dedup
-		res, fErr := s.finalizeRememberOutcome(ctx, g.prep, outcomes[i], true)
+		if !outcomes[i].dedup {
+			wroteAny = true
+			embedTargets = append(embedTargets, batchEmbedTarget{
+				rec:       outcomes[i].stored,
+				plainText: string(g.prep.txParams.data),
+			})
+		}
+		res, fErr := s.finalizeRememberOutcome(ctx, g.prep, outcomes[i], true, true)
 		if fErr != nil {
 			return fErr
 		}
 		results[g.idx] = res
+	}
+	if len(embedTargets) > 0 {
+		s.indexFragmentEmbeddingsBatchBestEffort(ctx, sh, embedTargets)
 	}
 	if !wantAnchor {
 		if wroteAny {

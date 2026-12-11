@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
@@ -190,6 +192,10 @@ type Service struct {
 	vecModelID             string
 	queryVecMu             sync.Mutex
 	queryVecCache          map[string]cachedQueryVec
+	queryVecSF             singleflight.Group
+	spvBatchCacheMu        sync.RWMutex
+	spvBatchCache          map[string]*cachedVerifiedRecallBatch
+	spvBatchSF             singleflight.Group
 	backfillMu             sync.Mutex
 	backfillState          EmbeddingBackfillStatus
 	backfillWake           chan struct{}

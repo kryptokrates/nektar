@@ -90,8 +90,10 @@ func (t *WitnessedTracker) loadRawDiskCacheBytes(raw []byte) int {
 		}
 		t.mu.Lock()
 		if t.cachedTip == 0 && maxH > 0 {
+			// Preserve maxH as an offline fallback tip without stamping cachedTipAt=now:
+			// otherwise CurrentHeight() treats an hours-old disk cache as fresh for tipCacheTTL
+			// (30s) and /readyz fails closed with 503 spv_headers_stale on every cold restart.
 			t.cachedTip = maxH
-			t.cachedTipAt = now
 		}
 		t.mu.Unlock()
 	}

@@ -624,63 +624,168 @@ func (s *Service) logAccessEvent(ctx context.Context, action, shard string, seq 
 	}
 }
 
+type cachedVerifiedRecallBatch struct {
+	vb        *verifiedRecallBatch
+	rejected  bool
+	expiresAt time.Time
+}
+
+const (
+	spvRecallBatchCacheTTL    = 15 * time.Second
+	spvRecallBatchRejectTTL   = 5 * time.Second
+)
+
+func (s *Service) lookupSharedVerifiedBatch(cacheKey string) (*verifiedRecallBatch, bool) {
+	s.spvBatchCacheMu.RLock()
+	defer s.spvBatchCacheMu.RUnlock()
+	if s.spvBatchCache == nil {
+		return nil, false
+	}
+	ent := s.spvBatchCache[cacheKey]
+	if ent == nil || time.Now().After(ent.expiresAt) {
+		return nil, false
+	}
+	if ent.rejected {
+		return nil, true
+	}
+	return ent.vb, true
+}
+
+func (s *Service) storeSharedVerifiedBatch(cacheKey string, vb *verifiedRecallBatch, rejected bool) {
+	if !rejected && vb == nil {
+		return
+	}
+	now := time.Now()
+	ttl := spvRecallBatchCacheTTL
+	if rejected {
+		ttl = spvRecallBatchRejectTTL
+	}
+	s.spvBatchCacheMu.Lock()
+	if s.spvBatchCache == nil {
+		s.spvBatchCache = make(map[string]*cachedVerifiedRecallBatch, 32)
+	}
+	if len(s.spvBatchCache) >= 128 {
+		for k, v := range s.spvBatchCache {
+			if now.After(v.expiresAt) {
+				delete(s.spvBatchCache, k)
+			}
+		}
+	}
+	s.spvBatchCache[cacheKey] = &cachedVerifiedRecallBatch{
+		vb:        vb,
+		rejected:  rejected,
+		expiresAt: now.Add(ttl),
+	}
+	s.spvBatchCacheMu.Unlock()
+}
+
 func (s *Service) verifyRecallRecordSPV(ctx context.Context, r store.FragmentRecord, st *recallBuildState) (*contracts.VerifyResult, bool) {
 	if r.BatchN < 0 {
 		return nil, false
 	}
 	bk := recallBatchKey{shard: r.Shard, n: r.BatchN}
-	// Fast O(1) Merkle-batch verification: once this Recall call has fully SPV-verified batch bk
+	// Fast O(1) Merkle-batch verification: once this Recall call (or a sibling within 15s for the
+	// identical shard, batchN, AnchorTxID, and draft flag) has fully SPV-verified batch bk
 	// (anchor script + UTXO lineage + BUMP + header) AND verified that BuildTree(vb.leaves).Root == R_n,
 	// any subsequent leaf matching vb.leaves[r.LeafIndex] is cryptographically proven before decryption.
 	if st != nil && st.verifiedBatches != nil {
-		if vb, ok := st.verifiedBatches[bk]; ok && vb != nil {
+		if vb, ok := st.verifiedBatches[bk]; ok {
+			if vb == nil {
+				return nil, false // batch already rejected (e.g. unsettled 0-conf) in this Recall call
+			}
 			if r.LeafIndex >= 0 && r.LeafIndex < len(vb.leaves) && strings.EqualFold(vb.leaves[r.LeafIndex], strings.TrimSpace(r.Leaf)) {
 				return vb.vr, true
 			}
 			return nil, false
 		}
 	}
-	spvCtx := ctx
-	var cancel context.CancelFunc
-	if st.allowUnanchoredDraft {
-		spvCtx, cancel = context.WithTimeout(ctx, 600*time.Millisecond)
-		defer cancel()
-	}
-	bundle, vr, nextMemo, pErr := s.proveWithMemo(spvCtx, r.Shard, r.Seq, policy.Principal{Type: "Agent", ID: "owner", Level: 100}, st.spvMemos[bk])
-	if nextMemo != nil {
-		st.spvMemos[bk] = nextMemo
-	}
-	if pErr != nil || vr == nil {
+	allowDraft := st != nil && st.allowUnanchoredDraft
+	sharedKey := fmt.Sprintf("%s\x00%d\x00%s\x00%v", r.Shard, r.BatchN, strings.TrimSpace(r.AnchorTxID), allowDraft)
+	if vb, hit := s.lookupSharedVerifiedBatch(sharedKey); hit {
+		if st != nil && st.verifiedBatches != nil {
+			st.verifiedBatches[bk] = vb
+		}
+		if vb == nil {
+			return nil, false
+		}
+		if r.LeafIndex >= 0 && r.LeafIndex < len(vb.leaves) && strings.EqualFold(vb.leaves[r.LeafIndex], strings.TrimSpace(r.Leaf)) {
+			return vb.vr, true
+		}
 		return nil, false
 	}
-	accepted := vr.OK || (st.allowUnanchoredDraft && (vr.Reason == "Unsettled" || vr.Reason == "InsufficientDepth" || (vr.Reason == "TrackerUnavailable" && vr.AncestryVerified)))
-	if !accepted {
+
+	valAny, _, _ := s.spvBatchSF.Do(sharedKey, func() (any, error) {
+		if vb, hit := s.lookupSharedVerifiedBatch(sharedKey); hit {
+			return vb, nil
+		}
+		spvCtx := context.WithoutCancel(ctx)
+		var cancel context.CancelFunc
+		if allowDraft {
+			spvCtx, cancel = context.WithTimeout(spvCtx, 600*time.Millisecond)
+			defer cancel()
+		}
+		var memo *contracts.AnchorBatchMemo
+		if st != nil {
+			memo = st.spvMemos[bk]
+		}
+		bundle, vr, nextMemo, pErr := s.proveWithMemo(spvCtx, r.Shard, r.Seq, policy.Principal{Type: "Agent", ID: "owner", Level: 100}, memo)
+		if st != nil && nextMemo != nil {
+			st.spvMemos[bk] = nextMemo
+		}
+		if pErr != nil || vr == nil {
+			s.storeSharedVerifiedBatch(sharedKey, nil, true)
+			return (*verifiedRecallBatch)(nil), nil
+		}
+		accepted := vr.OK || (allowDraft && (vr.Reason == "Unsettled" || vr.Reason == "InsufficientDepth" || (vr.Reason == "TrackerUnavailable" && vr.AncestryVerified)))
+		if !accepted {
+			s.storeSharedVerifiedBatch(sharedKey, nil, true)
+			return (*verifiedRecallBatch)(nil), nil
+		}
+		if bundle != nil && bundle.Anchor.R != "" {
+			if vb := s.buildVerifiedRecallBatch(bk, bundle.Anchor.R, vr); vb != nil {
+				s.storeSharedVerifiedBatch(sharedKey, vb, false)
+				return vb, nil
+			}
+		}
+		return &verifiedRecallBatch{vr: vr}, nil
+	})
+	vb, _ := valAny.(*verifiedRecallBatch)
+	if vb == nil || vb.vr == nil {
+		if st != nil && st.verifiedBatches != nil {
+			st.verifiedBatches[bk] = nil
+		}
 		return nil, false
 	}
-	if st != nil && st.verifiedBatches != nil && bundle != nil && bundle.Anchor.R != "" {
-		s.cacheVerifiedRecallBatch(st, bk, bundle.Anchor.R, vr)
+	if len(vb.leaves) > 0 {
+		if st != nil && st.verifiedBatches != nil {
+			st.verifiedBatches[bk] = vb
+		}
+		if r.LeafIndex >= 0 && r.LeafIndex < len(vb.leaves) && strings.EqualFold(vb.leaves[r.LeafIndex], strings.TrimSpace(r.Leaf)) {
+			return vb.vr, true
+		}
+		return nil, false
 	}
-	return vr, true
+	return vb.vr, true
 }
 
-func (s *Service) cacheVerifiedRecallBatch(st *recallBuildState, bk recallBatchKey, wantRootHex string, vr *contracts.VerifyResult) {
+func (s *Service) buildVerifiedRecallBatch(bk recallBatchKey, wantRootHex string, vr *contracts.VerifyResult) *verifiedRecallBatch {
 	leafHashes, err := s.db.ListBatchLeafHashes(bk.shard, bk.n)
 	if err != nil || len(leafHashes) == 0 {
-		return
+		return nil
 	}
 	leavesBytes := make([][]byte, 0, len(leafHashes))
 	for _, lh := range leafHashes {
 		lb, dErr := hex.DecodeString(lh)
 		if dErr != nil {
-			return
+			return nil
 		}
 		leavesBytes = append(leavesBytes, lb)
 	}
 	tree, err := core.BuildTree(leavesBytes)
 	if err != nil || !strings.EqualFold(core.ToHex(tree.Root), wantRootHex) {
-		return
+		return nil
 	}
-	st.verifiedBatches[bk] = &verifiedRecallBatch{
+	return &verifiedRecallBatch{
 		vr:     vr,
 		leaves: leafHashes,
 	}
@@ -857,58 +962,79 @@ func (s *Service) recallKeywordQuery(ctx context.Context, in RecallInput, qctx r
 	}
 	graphRanks := s.searchGraphCandidates(in.Shard, nil, in.Query, seedCoords, 100, maxLvl)
 
+	// On large shards (>128 records) where candidate indexes (HNSW, FTS5, Graph) already produced
+	// ranked candidates, evaluate ONLY indexed + cheap path/public-plaintext candidates first before
+	// paying per-record Mangle Policy + SPV + CLKA ECDH decryption across thousands of irrelevant rows.
+	// If the fast indexed pass yields zero authorized hits, fall back transparently to a full scan.
+	useFastCandidateFilter := len(qctx.records) > 128 && (len(ftsCoords) > 0 || len(vecRanks) > 0 || len(graphRanks) > 0)
+
 	var matched []authorizedRecallRecord
 	byCoord := make(map[store.FragmentCoord]authorizedRecallRecord)
-	for i, r := range qctx.records {
-		if i&31 == 0 && ctx.Err() != nil {
-			break
-		}
-		if r.Forgotten || (!in.IncludeSuperseded && (qctx.superseded[r.Seq] > 0 || r.Class == "retraction")) {
-			continue
-		}
-		if !s.authorizeRecallRecord(qctx.polText, qctx.principal, qctx.action, r) {
-			s.logAccessEvent(ctx, qctx.action, r.Shard, r.Seq, qctx.principal, false)
-			continue
-		}
-		if !verifyStoredFragmentLeaf(r) {
-			continue
-		}
-		coord := store.FragmentCoord{Shard: r.Shard, Seq: r.Seq}
-		_, ftsHit := ftsCoords[coord]
-		_, vecHit := vecRanks[coord]
-		_, graphHit := graphRanks[coord]
-		isPrivate := r.LatticeEpoch > 0 || r.BorgGroup != ""
+	scanPass := func(indexedOnly bool) {
+		for i, r := range qctx.records {
+			if i&31 == 0 && ctx.Err() != nil {
+				break
+			}
+			if r.Forgotten || (!in.IncludeSuperseded && (qctx.superseded[r.Seq] > 0 || r.Class == "retraction")) {
+				continue
+			}
+			coord := store.FragmentCoord{Shard: r.Shard, Seq: r.Seq}
+			_, ftsHit := ftsCoords[coord]
+			_, vecHit := vecRanks[coord]
+			_, graphHit := graphRanks[coord]
+			isPrivate := r.LatticeEpoch > 0 || r.BorgGroup != ""
+			if indexedOnly {
+				pathHit := strings.Contains(strings.ToLower(r.Path), qctx.qLower)
+				pubSubHit := !isPrivate && len(r.Data) > 0 && strings.Contains(strings.ToLower(string(r.Data)), qctx.qLower)
+				if !ftsHit && !vecHit && !graphHit && !pathHit && !pubSubHit {
+					continue
+				}
+			}
+			if !s.authorizeRecallRecord(qctx.polText, qctx.principal, qctx.action, r) {
+				s.logAccessEvent(ctx, qctx.action, r.Shard, r.Seq, qctx.principal, false)
+				continue
+			}
+			if !verifyStoredFragmentLeaf(r) {
+				continue
+			}
 
-		var preSPV *contracts.VerifyResult
-		if r.BatchN < 0 {
-			if !in.AllowUnanchoredDraft {
+			var preSPV *contracts.VerifyResult
+			if r.BatchN < 0 {
+				if !in.AllowUnanchoredDraft {
+					continue
+				}
+			} else {
+				// Paper §6 & §13 Verify-Before-Decrypt: anchored fragments MUST pass VerifyFragment SPV before decryption.
+				var okSPV bool
+				preSPV, okSPV = s.verifyRecallRecordSPV(ctx, r, qctx.buildState)
+				if !okSPV {
+					continue
+				}
+			}
+			plaintext, ok := s.openFragmentPlaintext(ctx, r, qctx.openOpts)
+			if !ok {
 				continue
 			}
-		} else {
-			// Paper §6 & §13 Verify-Before-Decrypt: anchored fragments MUST pass VerifyFragment SPV before decryption.
-			var okSPV bool
-			preSPV, okSPV = s.verifyRecallRecordSPV(ctx, r, qctx.buildState)
-			if !okSPV {
-				continue
+			rawText := string(plaintext)
+			matchText, keepFTS := s.projectQueryMatchText(r, plaintext, in.IncludeSuperseded, in.Query)
+			if ftsHit && !keepFTS {
+				ftsHit = false
+				delete(ftsCoords, coord)
+			}
+			subHit := strings.Contains(strings.ToLower(matchText), qctx.qLower) ||
+				strings.Contains(strings.ToLower(r.Path), qctx.qLower)
+			if ftsHit || subHit || vecHit || graphHit || isPrivate {
+				ar := authorizedRecallRecord{rec: r, rawText: rawText, matchText: matchText, preSPV: preSPV}
+				matched = append(matched, ar)
+				byCoord[coord] = ar
 			}
 		}
-		plaintext, ok := s.openFragmentPlaintext(ctx, r, qctx.openOpts)
-		if !ok {
-			continue
-		}
-		rawText := string(plaintext)
-		matchText, keepFTS := s.projectQueryMatchText(r, plaintext, in.IncludeSuperseded, in.Query)
-		if ftsHit && !keepFTS {
-			ftsHit = false
-			delete(ftsCoords, coord)
-		}
-		subHit := strings.Contains(strings.ToLower(matchText), qctx.qLower) ||
-			strings.Contains(strings.ToLower(r.Path), qctx.qLower)
-		if ftsHit || subHit || vecHit || graphHit || isPrivate {
-			ar := authorizedRecallRecord{rec: r, rawText: rawText, matchText: matchText, preSPV: preSPV}
-			matched = append(matched, ar)
-			byCoord[coord] = ar
-		}
+	}
+	if useFastCandidateFilter {
+		scanPass(true)
+	}
+	if len(matched) == 0 {
+		scanPass(false)
 	}
 	if len(matched) == 0 {
 		return nil

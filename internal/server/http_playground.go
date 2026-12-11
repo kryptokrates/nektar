@@ -1663,7 +1663,7 @@ func (a *App) auditPlaygroundResult(clientLabel, notebook string, gates playgrou
 
 func (a *App) handlePlaygroundLiveLLM(ctx context.Context, w http.ResponseWriter, req playgroundLiveLLMReq) {
 	q, scope, notebook, clientLabel, gates := req.question, req.scope, req.notebook, req.clientLabel, req.gates
-	backend := resolvePlaygroundChatBackend(ctx, a.cfg.OpenAIUpstream)
+	backend := resolvePlaygroundChatBackend(ctx)
 	if backend == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "No chat model detected. Start a local Ollama/LM Studio chat model or set GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, or NEKTAR_LLM_URL.",
@@ -1671,7 +1671,6 @@ func (a *App) handlePlaygroundLiveLLM(ctx context.Context, w http.ResponseWriter
 		return
 	}
 	gates.style = "natural"
-	gates.openAIUpstream = a.cfg.OpenAIUpstream
 	gates.httpClient = a.httpClient
 	res, err := a.toolbox.RunPlaygroundLocalWithGates(ctx, q, scope, notebook, gates)
 	if err != nil {

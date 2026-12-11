@@ -387,9 +387,6 @@ func (a *App) Close() {
 		if a.stopCh != nil {
 			close(a.stopCh)
 		}
-		if a.proxyTransport != nil {
-			a.proxyTransport.CloseIdleConnections()
-		}
 		a.bgWG.Wait()
 	})
 }

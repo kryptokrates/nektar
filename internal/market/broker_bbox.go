@@ -876,3 +876,117 @@ func (b *Broker) sendDirectPurchase(ctx context.Context, sellerURL string, req P
 	}
 	return &out, nil
 }
+
+const bboxWalletCarrierTreesKVKey = "bbox_wallet_carrier_trees_v1"
+
+func (b *Broker) ensureWalletBboxPostage() *bstack.CarrierPostage {
+	if b.mem != nil && b.mem.Chain() != nil && strings.EqualFold(b.PubHex(), b.mem.Chain().IdentityPubHex()) {
+		return b.ensureBboxPostage()
+	}
+	b.bboxPostageMu.Lock()
+	defer b.bboxPostageMu.Unlock()
+	if b.walletBboxPostage != nil {
+		return b.walletBboxPostage
+	}
+	idPub := b.PubHex()
+	if b.mem != nil && b.mem.Chain() != nil && b.mem.Chain().IdentityPubHex() != "" {
+		idPub = b.mem.Chain().IdentityPubHex()
+	}
+	topic, _ := boxrec.Topic(bstack.NormalizeBboxOffice(b.cfg.BboxOffice))
+	if topic == "" {
+		topic = "tm_bbox_nektar_nektarbbox"
+	}
+	var db *store.DB
+	if b.mem != nil {
+		db = b.mem.DB()
+	}
+	postage := bstack.NewCarrierPostage(bstack.CarrierPostageConfig{
+		IdentityPubHex: idPub,
+		Params:         boxrec.Params(),
+		Topic:          topic,
+		Width:          bboxFundingTreeWidth,
+		Ahead:          1,
+		Fund:           b.fundBboxCarrierTree,
+		LookupProof: func(ctx context.Context, txid string) (*transaction.MerklePath, uint32, bool) {
+			if b.mem == nil || b.mem.Chain() == nil {
+				return nil, 0, false
+			}
+			return b.mem.Chain().Proof(ctx, txid)
+		},
+		VerifyRoot: func(ctx context.Context, root *chainhash.Hash, height uint32) bool {
+			if b.mem == nil || b.mem.Chain() == nil || b.mem.Chain().Tracker() == nil {
+				return true
+			}
+			ok, err := b.mem.Chain().Tracker().IsValidRootForHeight(ctx, root, height)
+			return err == nil && ok
+		},
+		LoadState: func() (bstack.PersistedCarrierTrees, bool) {
+			var st bstack.PersistedCarrierTrees
+			if db == nil {
+				return st, false
+			}
+			ok, err := db.GetJSON(bboxWalletCarrierTreesKVKey, &st)
+			return st, err == nil && ok
+		},
+		SaveState: func(st bstack.PersistedCarrierTrees) error {
+			if db == nil {
+				return nil
+			}
+			return db.SetJSON(bboxWalletCarrierTreesKVKey, st)
+		},
+	})
+	b.walletBboxPostage = postage
+	if b.mem != nil && b.mem.Chain() != nil {
+		b.mem.Chain().OnTxMined(func(txid string, height uint32, mp *transaction.MerklePath) {
+			postage.OnTxMined(txid, height, mp)
+		})
+	}
+	return b.walletBboxPostage
+}
+
+func (b *Broker) mintWalletBboxCarrierBEEF(ctx context.Context, w sdkwallet.Interface, envCBOR []byte) ([]byte, error) {
+	beef, _, _, err := b.ensureWalletBboxPostage().MintCarrier(ctx, w, envCBOR)
+	return beef, err
+}
+
+func (b *Broker) publishWalletBboxReceiptAsync(hubURL, office, envTxID string, created uint64) {
+	b.publishWalletBboxReceiptWithSecretAsync(hubURL, office, envTxID, "", created)
+}
+
+func (b *Broker) publishWalletBboxReceiptWithSecretAsync(hubURL, office, envTxID, relaySecretHex string, created uint64) {
+	if b.disc == nil || b.mem == nil || b.mem.Chain() == nil || b.mem.Chain().WalletInterface() == nil || len(envTxID) != 64 || strings.HasPrefix(envTxID, "br-") {
+		return
+	}
+	normOffice := bstack.NormalizeBboxOffice(office)
+	topic, err := boxrec.Topic(normOffice)
+	if err != nil {
+		return
+	}
+	var secrets map[string][32]byte
+	if sec, ok := bstack.DecodeRelaySecretHex(relaySecretHex); ok {
+		secrets = map[string][32]byte{envTxID: sec}
+	}
+	b.spawnTracked(10*time.Second, func(rCtx context.Context) {
+		w := b.mem.Chain().WalletInterface()
+		idPub := b.mem.Chain().IdentityPubHex()
+		postage := b.ensureWalletBboxPostage()
+		if cur, _, _ := postage.Snapshot(); cur == nil {
+			_ = postage.WarmStock(rCtx, w)
+		}
+		fundTx, vout, sErr := postage.SpendSlot(rCtx, w)
+		if sErr != nil {
+			return
+		}
+		rcptBEEF, _, mErr := bstack.MintNativeBboxReceiptWithSecrets(rCtx, w, normOffice, idPub, []string{envTxID}, secrets, created, fundTx, vout)
+		if mErr != nil {
+			return
+		}
+		hosts := b.disc.ActiveHosts()
+		if hubURL != "" {
+			hosts = append([]string{hubURL}, hosts...)
+		}
+		if len(hosts) > 0 {
+			_, _ = b.disc.SubmitTopicBEEF(rCtx, "bbox:receipt", hosts, rcptBEEF, []string{topic})
+		}
+	})
+}

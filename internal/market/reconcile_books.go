@@ -3,7 +3,6 @@ package market
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/core"
@@ -11,7 +10,7 @@ import (
 )
 
 // BookReconciliationReport verifies exact deterministic arithmetic and evidence invariants
-// across Nektar's local SQLite deals, daily spend counters, SpendGuard, reputation, payment claims,
+// across Nektar's local SQLite deals, daily spend counters, SpendGuard, payment claims,
 // and surviving obligations (verifiable-accounting discipline).
 type BookReconciliationReport struct {
 	OK                    bool     `json:"ok"`
@@ -50,12 +49,10 @@ func ReconcileBooks(db *store.DB, guard *core.SpendGuard, now time.Time) (*BookR
 		return nil, err
 	}
 
-	buyerDealsBySeller := make(map[string]sellerDealAgg)
-
 	for _, d := range deals {
 		auditDealReceiptForBooks(rep, d)
 		if d.Status == "settled" {
-			accumulateSettledDealForBooks(rep, d, dayStart, dayEnd, buyerDealsBySeller)
+			accumulateSettledDealForBooks(rep, d, dayStart, dayEnd)
 		}
 	}
 
@@ -74,8 +71,6 @@ func ReconcileBooks(db *store.DB, guard *core.SpendGuard, now time.Time) (*BookR
 			rep.SettledBuyerTodaySats, rep.MarketDailySpendSats))
 	}
 
-	checkReputationRollForward(db, rep, buyerDealsBySeller)
-
 	if claims, err := db.ListPaymentClaims(2000); err == nil {
 		rep.PaymentClaimCount = len(claims)
 	}
@@ -88,11 +83,6 @@ func ReconcileBooks(db *store.DB, guard *core.SpendGuard, now time.Time) (*BookR
 	}
 	rep.OK = len(rep.Anomalies) == 0
 	return rep, nil
-}
-
-type sellerDealAgg struct {
-	count int64
-	sats  uint64
 }
 
 func auditDealReceiptForBooks(rep *BookReconciliationReport, d store.DealRecord) {
@@ -122,7 +112,7 @@ func auditDealReceiptForBooks(rep *BookReconciliationReport, d store.DealRecord)
 	}
 }
 
-func accumulateSettledDealForBooks(rep *BookReconciliationReport, d store.DealRecord, dayStart, dayEnd int64, bySeller map[string]sellerDealAgg) {
+func accumulateSettledDealForBooks(rep *BookReconciliationReport, d store.DealRecord, dayStart, dayEnd int64) {
 	switch d.Role {
 	case "buyer":
 		rep.SettledBuyerDeals++
@@ -133,36 +123,11 @@ func accumulateSettledDealForBooks(rep *BookReconciliationReport, d store.DealRe
 		if d.PriceSats > 0 && d.PaymentTxID == "" {
 			rep.Anomalies = append(rep.Anomalies, fmt.Sprintf("settled buyer deal %s (%d sats) missing paymentTxid", d.DealID, d.PriceSats))
 		}
-		if d.CounterpartyPub != "" {
-			cur := bySeller[d.CounterpartyPub]
-			cur.count++
-			cur.sats += d.PriceSats
-			bySeller[d.CounterpartyPub] = cur
-		}
 	case "seller":
 		rep.SettledSellerDeals++
 		rep.SettledSellerSats += d.PriceSats
 		if d.PriceSats > 0 && d.PaymentTxID == "" {
 			rep.Anomalies = append(rep.Anomalies, fmt.Sprintf("settled seller deal %s (%d sats) missing paymentTxid", d.DealID, d.PriceSats))
-		}
-	}
-}
-
-func checkReputationRollForward(db *store.DB, rep *BookReconciliationReport, bySeller map[string]sellerDealAgg) {
-	// 6D Reputation roll-forward invariant: Seller-role Global 6D SettledVolumeSats should never
-	// under-report observed settled buyer deals once 6D vectors have been computed for that seller.
-	reps, err := db.ListReputation6D("global", 500)
-	if err != nil {
-		return
-	}
-	repByPub := make(map[string]store.Reputation6DRow, len(reps))
-	for _, r := range reps {
-		repByPub[strings.ToLower(r.SubjectPub)] = r
-	}
-	for pub, agg := range bySeller {
-		if r, ok := repByPub[strings.ToLower(pub)]; ok && r.DirectDeals > 0 && r.SettledVolumeSats < agg.sats {
-			rep.Anomalies = append(rep.Anomalies, fmt.Sprintf("reputation roll-forward drift for seller %.12s: rep6d.settledVolumeSats=%d < settled buyer deals=%d",
-				pub, r.SettledVolumeSats, agg.sats))
 		}
 	}
 }

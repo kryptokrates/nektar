@@ -73,12 +73,6 @@ func dealStateFromRecord(r store.DealRecord) DealState {
 			st.ChosenOffer = &off
 		}
 	}
-	if len(r.MatchAuditJSON) > 0 {
-		var ma MatchAudit
-		if json.Unmarshal(r.MatchAuditJSON, &ma) == nil {
-			st.MatchAudit = &ma
-		}
-	}
 	if len(r.DealReceiptJSON) > 0 {
 		var dr DealReceipt
 		if json.Unmarshal(r.DealReceiptJSON, &dr) == nil {

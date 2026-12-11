@@ -19,7 +19,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/eventbus"
-	"github.com/kryptokrates/nektar/internal/store"
 )
 
 type bboxWorkItem struct {
@@ -532,29 +531,6 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 			} else {
 				b.publishBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 			}
-		}
-		return nil
-	}
-
-	if normBox == "box_call" {
-		relaySecretHex, err := b.handleBboxBoxCallItem(ctx, hubURL, normOffice, it)
-		if err != nil {
-			return err
-		}
-		b.markSeenBboxTx(it.Txid, now)
-		if !strings.HasPrefix(it.Txid, "br-") {
-			b.publishWalletBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
-		}
-		return nil
-	}
-	if normBox == "box_result" {
-		relaySecretHex, err := b.handleBboxBoxResultItem(ctx, it)
-		if err != nil {
-			return err
-		}
-		b.markSeenBboxTx(it.Txid, now)
-		if !strings.HasPrefix(it.Txid, "br-") {
-			b.publishWalletBboxReceiptWithSecretAsync(hubURL, normOffice, it.Txid, relaySecretHex, uint64(max(now, 1)))
 		}
 		return nil
 	}

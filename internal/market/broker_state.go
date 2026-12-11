@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/bcommon/cbor"
 
 	"github.com/kryptokrates/nektar/internal/autonomy"

@@ -192,16 +192,9 @@ func (b *Broker) TryWarmDirectQuotes(ctx context.Context, want bstack.WantAd) ([
 		return nil, 0
 	}
 	offers := make([]bstack.OfferAd, 0, len(seenOffers))
-	sellerPubs := make([]string, 0, len(seenOffers))
 	for _, o := range seenOffers {
 		offers = append(offers, o)
 		b.RecordWarmSeller(o)
-		if o.Pub != "" {
-			sellerPubs = append(sellerPubs, o.Pub)
-		}
-	}
-	if len(sellerPubs) > 0 && b.disc != nil {
-		b.SyncAttestationsForSubjects(ctx, b.disc.ActiveHosts(), sellerPubs)
 	}
 	return offers, firstOfferMs
 }

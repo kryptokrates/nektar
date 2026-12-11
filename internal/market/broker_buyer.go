@@ -2,8 +2,6 @@ package market
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -532,7 +530,7 @@ func (e *Engine) checkBuyerDealSettled(dealID string) (*DealState, bool) {
 func (e *Engine) verifyAndCommitBuyerDirect(ctx context.Context, a buyerDirectAttempt, claim ClaimSignal) (bool, *DealState, error) {
 	verRes, err := a.acts.BuyerVerifyAndCommit(ctx, buyerVerifyInput{
 		DealID: a.dealID, Want: a.want, TargetShard: a.in.TargetShard, Chosen: a.chosen,
-		PaymentTxID: a.st.PaymentTxID, MatchAudit: a.st.MatchAudit, Sig: claim,
+		PaymentTxID: a.st.PaymentTxID, Sig: claim,
 	})
 	if err != nil {
 		return true, a.st, err
@@ -584,9 +582,6 @@ func (b *Broker) Want(ctx context.Context, req WantRequest) (*store.DealRecord, 
 	}
 	if strings.TrimSpace(req.Question) == "" {
 		return nil, errors.New("market: question is required")
-	}
-	if err := nmu.ValidateWantFilters(req.MinGrade, req.FreshnessClass, req.RequiredRights, req.PricingMode); err != nil {
-		return nil, err
 	}
 	if req.MaxSats == 0 {
 		req.MaxSats = b.resolveWantAutoBidSats(req) //nolint:contextcheck // external non-ctx dependency

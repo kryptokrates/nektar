@@ -201,11 +201,8 @@ func (a *workflowActivities) BuyerRecordDeliveryFailure(_ context.Context, dealI
 	return now, nil
 }
 
-func (a *workflowActivities) BuyerRecordClaimExpired(ctx context.Context, dealID, sellerPub string, hadPayment bool) (int64, error) {
+func (a *workflowActivities) BuyerRecordClaimExpired(_ context.Context, dealID, _ string, _ bool) (int64, error) {
 	now := time.Now().Unix()
-	if hadPayment && sellerPub != "" {
-		_, _ = a.eng.EmitUnilateralFaultAttestation(ctx, dealID, reputation.FaultNonDeliveryTimeout, "timed out waiting for seller claim reveal")
-	}
 	if err := a.eng.persistDealRecordChecked(store.DealRecord{ //nolint:contextcheck // external non-ctx dependency
 		DealID: dealID,
 		Role:   "buyer",
@@ -217,10 +214,7 @@ func (a *workflowActivities) BuyerRecordClaimExpired(ctx context.Context, dealID
 	return now, nil
 }
 
-func (a *workflowActivities) BuyerRecordVerifyFailure(ctx context.Context, dealID, sellerPub, failReason string) (bool, error) {
-	if sellerPub != "" {
-		_, _ = a.eng.EmitUnilateralFaultAttestation(ctx, dealID, reputation.FaultCorruptPayload, failReason)
-	}
+func (a *workflowActivities) BuyerRecordVerifyFailure(_ context.Context, dealID, _, failReason string) (bool, error) {
 	if err := a.eng.persistDealRecordChecked(store.DealRecord{ //nolint:contextcheck // external non-ctx dependency
 		DealID: dealID,
 		Role:   "buyer",

@@ -231,12 +231,11 @@ func (e *Engine) ensureExistingPaymentBroadcast(rctx context.Context, dealID, pa
 type buyerEscrowBuildSpec struct {
 	saleOffer   contracts.KeyedSaleOffer
 	sellerPKH   []byte
-	depPKH          []byte
-	refundAfter     uint64
-	maxFee          uint64
-	verdictOutpoint []byte
-	escrowLock      *script.Script
-	escrowSats      uint64
+	depPKH      []byte
+	refundAfter uint64
+	maxFee      uint64
+	escrowLock  *script.Script
+	escrowSats  uint64
 }
 
 func (e *Engine) buildBuyerEscrowSpec(rctx context.Context, chosen bstack.OfferAd, now int64) (buyerEscrowBuildSpec, string) {
@@ -272,64 +271,42 @@ func (e *Engine) buildBuyerEscrowSpec(rctx context.Context, chosen bstack.OfferA
 	if refundAfter == 0 || (refundAfter >= 500_000_000 && int64(refundAfter) <= now+120) {
 		refundAfter = uint64(now + 3600)
 	}
-	var verdictOutpointBytes []byte
-	if chosen.VerdictOutpoint != "" {
-		if so.VerdictOutpoint != "" && !strings.EqualFold(so.VerdictOutpoint, chosen.VerdictOutpoint) {
-			return buyerEscrowBuildSpec{}, "offer verdictOutpoint mismatches signed V3 saleOffer verdictOutpoint"
-		}
-		vop, vErr := parseVerdictOutpoint(chosen.VerdictOutpoint, chosen.VerdictBEEF, sellerPKH)
-		if vErr != nil {
-			return buyerEscrowBuildSpec{}, "invalid Gear 2 ClaimVerdict outpoint: " + vErr.Error()
-		}
-		verdictOutpointBytes = vop
-	}
 	escrowParams := contracts.DisclosureSaleParams{
-		SellerPKH:       sellerPKH,
-		Price:           chosen.PriceSats,
-		HWrapped:        hWrapped,
-		RefundAfter:     refundAfter,
-		MaxFee:          maxFee,
-		DepositorPKH:    depPKH,
-		VerdictOutpoint: verdictOutpointBytes,
+		SellerPKH:    sellerPKH,
+		Price:        chosen.PriceSats,
+		HWrapped:     hWrapped,
+		RefundAfter:  refundAfter,
+		MaxFee:       maxFee,
+		DepositorPKH: depPKH,
 	}
 	escrowLock, lErr := contracts.EncodeDisclosureSaleLockingScript(escrowParams)
 	if lErr != nil {
 		return buyerEscrowBuildSpec{}, "encode DisclosureSale escrow: " + lErr.Error()
 	}
 	return buyerEscrowBuildSpec{
-		saleOffer:       so,
-		sellerPKH:       sellerPKH,
-		depPKH:          depPKH,
-		refundAfter:     refundAfter,
-		maxFee:          maxFee,
-		verdictOutpoint: verdictOutpointBytes,
-		escrowLock:      escrowLock,
-		escrowSats:      escrowParams.RequiredEscrowSatoshis() + 50,
+		saleOffer:   so,
+		sellerPKH:   sellerPKH,
+		depPKH:      depPKH,
+		refundAfter: refundAfter,
+		maxFee:      maxFee,
+		escrowLock:  escrowLock,
+		escrowSats:  escrowParams.RequiredEscrowSatoshis() + 50,
 	}, ""
 }
 
 func makeEscrowObligationPayload(chosen bstack.OfferAd, spec buyerEscrowBuildSpec, payTxID string, outIdx uint32, payBEEF []byte) *EscrowObligationPayload {
 	return &EscrowObligationPayload{
-		OfferID:         chosen.OfferID,
-		EscrowTxID:      payTxID,
-		EscrowVout:      outIdx,
-		EscrowBEEF:      hex.EncodeToString(payBEEF),
-		SellerPKH:       hex.EncodeToString(spec.sellerPKH),
-		DepositorPKH:    hex.EncodeToString(spec.depPKH),
-		Price:           chosen.PriceSats,
-		HWrapped:        spec.saleOffer.Config.HWrapped,
-		RefundAfter:     spec.refundAfter,
-		MaxFee:          spec.maxFee,
-		VerdictOutpoint: hex.EncodeToString(spec.verdictOutpoint),
+		OfferID:      chosen.OfferID,
+		EscrowTxID:   payTxID,
+		EscrowVout:   outIdx,
+		EscrowBEEF:   hex.EncodeToString(payBEEF),
+		SellerPKH:    hex.EncodeToString(spec.sellerPKH),
+		DepositorPKH: hex.EncodeToString(spec.depPKH),
+		Price:        chosen.PriceSats,
+		HWrapped:     spec.saleOffer.Config.HWrapped,
+		RefundAfter:  spec.refundAfter,
+		MaxFee:       spec.maxFee,
 	}
-}
-
-func loadActiveVaultForEscrow(db *store.DB) (*LiveVaultRecord, string) {
-	vRec, _, vErr := LoadActiveVault(db)
-	if vErr != nil {
-		return nil, "load active vault: " + vErr.Error()
-	}
-	return vRec, ""
 }
 
 type buyerEscrowDealCtx struct {
@@ -349,38 +326,15 @@ func (e *Engine) buyerBroadcastEscrowPayment(rctx context.Context, dealID string
 	if preErr != "" {
 		return buyerPayResult{NowUnix: now, PreBroadcastErr: preErr}, nil
 	}
-	vRec, vaultErr := loadActiveVaultForEscrow(db) //nolint:contextcheck // external non-ctx dependency
-	if vaultErr != "" {
-		return buyerPayResult{NowUnix: now, PreBroadcastErr: vaultErr}, nil
-	}
 	dctx := buyerEscrowDealCtx{
 		dealID: dealID, chosen: chosen, chosenJSON: chosenJSON, spec: spec, now: now,
 	}
 
-	var payTxID string
-	var payBEEF []byte
-	var outIdx uint32
-	var escrowPayload *EscrowObligationPayload
-
-	if vRec != nil && !vRec.State.Paused {
-		vTx, vBEEF, vOutIdx, _, _, svErr := SpendActiveVault(rctx, db, e.mem.Chain(), spec.escrowLock, spec.escrowSats)
-		if svErr != nil {
-			return e.handleFailedVaultEscrowSpend(dctx, vTx, vBEEF, vOutIdx, svErr) //nolint:contextcheck // external non-ctx dependency
-		}
-		if vTx == nil {
-			return buyerPayResult{NowUnix: now, PreBroadcastErr: "active vault spend returned nil transaction"}, nil
-		}
-		payTxID, payBEEF, outIdx = vTx.TxID().String(), vBEEF, vOutIdx
-		escrowPayload = makeEscrowObligationPayload(chosen, spec, payTxID, outIdx, payBEEF)
-	} else {
-		var fRes buyerPayResult
-		var fErr error
-		fRes, fErr = e.fundEscrowFromWallet(rctx, dctx)
-		if fErr != nil || fRes.PreBroadcastErr != "" {
-			return fRes, fErr
-		}
-		payTxID, payBEEF, outIdx, escrowPayload = fRes.TxID, fRes.PayBEEFRaw, fRes.OutputIndex, fRes.EscrowPayload
+	fRes, fErr := e.fundEscrowFromWallet(rctx, dctx)
+	if fErr != nil || fRes.PreBroadcastErr != "" {
+		return fRes, fErr
 	}
+	payTxID, payBEEF, outIdx, escrowPayload := fRes.TxID, fRes.PayBEEFRaw, fRes.OutputIndex, fRes.EscrowPayload
 
 	if err := db.SaveDealWithObligations(mergeDealOrNew(db, store.DealRecord{ //nolint:contextcheck // external non-ctx dependency
 		DealID:             dealID,
@@ -403,32 +357,6 @@ func (e *Engine) buyerBroadcastEscrowPayment(rctx context.Context, dealID string
 		OutputIndex:   outIdx,
 		EscrowPayload: escrowPayload,
 	}, nil
-}
-
-func (e *Engine) handleFailedVaultEscrowSpend(dctx buyerEscrowDealCtx, vTx *transaction.Transaction, vBEEF []byte, vOutIdx uint32, svErr error) (buyerPayResult, error) {
-	db := e.mem.DB()
-	if vTx != nil {
-		payTxID := vTx.TxID().String()
-		ep := makeEscrowObligationPayload(dctx.chosen, dctx.spec, payTxID, vOutIdx, vBEEF)
-		if sErr := db.SaveDealWithObligations(mergeDealOrNew(db, store.DealRecord{
-			DealID:             dctx.dealID,
-			Role:               "buyer",
-			Status:             "payment_pending",
-			ChosenOfferJSON:    dctx.chosenJSON,
-			CounterpartyPub:    dctx.chosen.Pub,
-			PriceSats:          dctx.chosen.PriceSats,
-			PaymentTxID:        payTxID,
-			PaymentBEEF:        vBEEF,
-			PaymentOutputIndex: vOutIdx,
-		}), buildRevealObligationRecord(dctx.dealID, dctx.chosen.Pub, payTxID, dctx.chosen.PriceSats, dctx.now, ep)); sErr != nil {
-			return buyerPayResult{}, fmt.Errorf("market: vault error (%w) and persist obligation failed: %w", svErr, sErr)
-		}
-		return buyerPayResult{}, svErr
-	}
-	if errors.Is(svErr, nwallet.ErrBroadcastUnknown) {
-		return buyerPayResult{}, svErr
-	}
-	return buyerPayResult{NowUnix: dctx.now, PreBroadcastErr: "active vault spend refused: " + svErr.Error()}, nil
 }
 
 func (e *Engine) fundEscrowFromWallet(rctx context.Context, dctx buyerEscrowDealCtx) (buyerPayResult, error) {

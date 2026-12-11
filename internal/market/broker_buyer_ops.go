@@ -65,9 +65,6 @@ func verifySaleDelivery(ctx context.Context, in saleDeliveryVerifyInput) ([]byte
 	if errMsg := populateSaleCiphertextHex(ctx, disc, chosen, &saleOffer, ciphertextHex); errMsg != "" {
 		return nil, "", nil, errMsg
 	}
-	if zkErr := verifyDeliveryZKBindings(chosen, &saleOffer, proofBundle); zkErr != "" {
-		return nil, "", nil, zkErr
-	}
 	keyBytes, kErr := hex.DecodeString(contentKeyHex)
 	if kErr != nil || len(keyBytes) != 32 {
 		core.ZeroBytes(keyBytes)
@@ -381,16 +378,9 @@ collectLoop:
 	}
 
 	offers := make([]bstack.OfferAd, 0, len(seenOffers))
-	sellerPubs := make([]string, 0, len(seenOffers))
 	for _, o := range seenOffers {
 		offers = append(offers, o)
 		b.RecordWarmSeller(o)
-		if o.Pub != "" {
-			sellerPubs = append(sellerPubs, o.Pub)
-		}
-	}
-	if len(sellerPubs) > 0 {
-		b.SyncAttestationsForSubjects(ctx, hosts, sellerPubs)
 	}
 	return offers, firstOfferMs, nil
 }

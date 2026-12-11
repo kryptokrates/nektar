@@ -316,7 +316,7 @@ func (p *Policy) CanSpendForDomains(sellerPub string, domains []string, priceSat
 		spent = 0
 	}
 	if p.db != nil {
-		if dbSpent, err := p.db.SpentTodaySats(time.Now().UTC().Format("2006-01-02")); err == nil && dbSpent > spent {
+		if dbSpent, err := p.db.DailySpend("market_daily_spend"); err == nil && dbSpent > spent {
 			spent = dbSpent
 		}
 	}
@@ -343,7 +343,7 @@ func (p *Policy) RecordSpend(sats uint64) {
 }
 
 // CanPayHubFee validates a LightBSV Hub posting fee against per-tx and daily fee caps.
-func (p *Policy) CanPayHubFee(sats uint64) error {
+func (p *Policy) CanPayHubFee(_ string, sats uint64) error {
 	if p == nil {
 		return ErrNilPolicy
 	}
@@ -388,7 +388,7 @@ func (p *Policy) Snapshot() (kill bool, maxDeal, maxDay, zeroConfMax, spent uint
 		spent = 0
 	}
 	if p.db != nil {
-		if dbSpent, err := p.db.SpentTodaySats(time.Now().UTC().Format("2006-01-02")); err == nil && dbSpent > spent {
+		if dbSpent, err := p.db.DailySpend("market_daily_spend"); err == nil && dbSpent > spent {
 			spent = dbSpent
 		}
 	}
@@ -421,7 +421,7 @@ func (p *Policy) SnapshotMap() map[string]any {
 	sort.Strings(preferred)
 	spent := p.spentToday
 	if p.db != nil {
-		if dbSpent, err := p.db.SpentTodaySats(time.Now().UTC().Format("2006-01-02")); err == nil && dbSpent > spent {
+		if dbSpent, err := p.db.DailySpend("market_daily_spend"); err == nil && dbSpent > spent {
 			spent = dbSpent
 		}
 	}
@@ -484,9 +484,15 @@ func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
 	if db == nil || pol == nil {
 		return nil
 	}
-	recs, err := db.ListActiveOperatorPolicies()
+	allRecs, err := db.ListOperatorPolicies()
 	if err != nil {
 		return err
+	}
+	var recs []store.OperatorPolicyRecord
+	for _, r := range allRecs {
+		if r.Active && r.RevokedAt == 0 {
+			recs = append(recs, r)
+		}
 	}
 	pol.mu.Lock()
 	defer pol.mu.Unlock()
@@ -513,7 +519,7 @@ func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
 			}
 			digest, dErr := hex.DecodeString(r.PolicyHash)
 			sig, sErr := hex.DecodeString(r.OperatorSig)
-			if dErr != nil || sErr != nil || !core.VerifyECDSADigest(pol.pinnedOperatorPub, digest, sig) {
+			if dErr != nil || sErr != nil || core.FastVerifyStrictBytes(pol.pinnedOperatorPub, sig, digest) != nil {
 				tampered++
 				continue
 			}

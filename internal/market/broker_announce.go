@@ -352,12 +352,7 @@ func SanitizePublicListingText(raw string, maxLen int) (string, error) {
 	return clean, nil
 }
 
-type announceBondInfo struct {
-	active bool
-	sats   uint64
-}
-
-func (b *Broker) enrichAnnouncePacks(ctx context.Context, listings []store.SellListing, packs []bstack.PackRef, pubURL string, bond announceBondInfo) []bstack.PackRef {
+func (b *Broker) enrichAnnouncePacks(ctx context.Context, listings []store.SellListing, packs []bstack.PackRef, pubURL string) []bstack.PackRef {
 	packIdx := make(map[string]int, len(packs))
 	for i, p := range packs {
 		packIdx[p.Shard] = i
@@ -367,7 +362,7 @@ func (b *Broker) enrichAnnouncePacks(ctx context.Context, listings []store.SellL
 		if !l.Active {
 			continue
 		}
-		ref := b.buildListingPackRef(ctx, l, baseURL, bond)
+		ref := b.buildListingPackRef(ctx, l, baseURL)
 		if idx, exists := packIdx[l.Shard]; exists {
 			if ref.ChirpURL == "" {
 				ref.ChirpURL = packs[idx].ChirpURL
@@ -375,101 +370,45 @@ func (b *Broker) enrichAnnouncePacks(ctx context.Context, listings []store.SellL
 			if ref.RootHex == "" {
 				ref.RootHex = packs[idx].RootHex
 			}
-			if ref.OntologyID == "" {
-				ref.OntologyID = packs[idx].OntologyID
-			}
-			ref.TargetOntologyID = packs[idx].TargetOntologyID
 			packs[idx] = ref
 		} else if len(packs) < 16 {
 			packIdx[l.Shard] = len(packs)
 			packs = append(packs, ref)
 		}
 	}
-	return b.appendPublishedSkillPackRefs(packs, baseURL)
-}
-
-func (b *Broker) appendPublishedSkillPackRefs(packs []bstack.PackRef, baseURL string) []bstack.PackRef {
-	if b.mem == nil {
-		return packs
-	}
-	skills, err := b.mem.ListPublishedTEESkills()
-	if err != nil || len(skills) == 0 {
-		return packs
-	}
-	unsealEP := ""
-	if baseURL != "" {
-		unsealEP = baseURL + "/v1/boxes/unseal"
-	}
-	for _, sk := range skills {
-		if len(packs) >= 16 {
-			break
-		}
-		doms := sk.Domains
-		if len(doms) == 0 {
-			doms = []string{"skills"}
-		}
-		packs = append(packs, bstack.PackRef{
-			Shard:          sk.Shard,
-			Domains:        doms,
-			PricingMode:    "per_call",
-			SkillName:      sk.Name,
-			SkillVersion:   sk.Version,
-			WasmSHA256:     sk.Manifest.WasmSHA256,
-			CallPriceSats:  sk.Manifest.CallPriceSats,
-			SkillUnsealURL: unsealEP,
-		})
-	}
 	return packs
 }
 
-func (b *Broker) buildListingPackRef(ctx context.Context, l store.SellListing, baseURL string, bond announceBondInfo) bstack.PackRef {
+func (b *Broker) buildListingPackRef(ctx context.Context, l store.SellListing, baseURL string) bstack.PackRef {
 	modeStrs := l.EnabledModes()
 	var queryEP string
-	if baseURL != "" && l.SupportsMode(string(nmu.ModePerQuery)) {
+	if baseURL != "" && l.SupportsMode("per_query") {
 		queryEP = baseURL + "/v1/market/query"
 	}
 	feedEP := b.resolveListingSubscriptionFeedURL(ctx, l, baseURL)
-	bestGrade, avgUnits, fragCount, fragOnt := b.summarizeListingNMU(ctx, l, bond.active, feedEP)
-	ontID := strings.ToLower(strings.TrimSpace(l.OntologyID))
-	if ontID == "" {
-		ontID = fragOnt
-	}
-	if len(ontID) != 64 {
-		ontID = ""
-	}
-	var spotPrice, unitRate uint64
-	if l.PriceSats > 0 {
-		dp := ParseDynamicPriceState(l.DynamicPricingJSON, l.PriceSats)
-		dp.PerUnitMode = l.PricePerUnit || dp.PerUnitMode
-		spotPrice, unitRate = dp.QuoteForFactPack(l.PriceSats, avgUnits, false, 0)
-	}
+	frags, _ := b.recallListingFragments(ctx, l.Shard)
 	safeDesc, _ := SanitizePublicListingText(l.Description, MaxPublicPreviewChars)
 	safePreview, _ := SanitizePublicListingText(l.PreviewSample, MaxPublicPreviewChars)
-	var advBond uint64
-	if bond.active {
-		advBond = bond.sats
+	rights := strings.TrimSpace(l.UsageRights)
+	if rights == "" {
+		rights = "internal"
 	}
 	return bstack.PackRef{
 		Shard:                 l.Shard,
 		Domains:               append([]string(nil), l.Domains...),
-		OntologyID:            ontID,
-		Count:                 fragCount,
-		Grade:                 string(bestGrade),
-		UnitCount:             avgUnits,
+		Count:                 len(frags),
 		PricingMode:           modeStrs[0],
 		EnabledModes:          modeStrs,
-		PriceSats:             spotPrice,
-		SatsPer1kUnits:        unitRate,
+		PriceSats:             l.PriceSats,
 		QueryPriceSats:        l.QueryPriceSats,
 		SubscriptionPriceSats: l.SubscriptionPriceSats,
 		SubscriptionSec:       l.EffectiveSubscriptionDurationSec(),
 		FreshnessClass:        l.FreshnessClass,
-		UsageRights:           string(nmu.EffectiveRights(nmu.UsageRights(l.UsageRights))),
+		UsageRights:           rights,
 		QueryEndpoint:         queryEP,
 		FeedEndpoint:          feedEP,
 		Description:           safeDesc,
 		PreviewSample:         safePreview,
-		BondSats:              advBond,
 	}
 }
 
@@ -490,11 +429,7 @@ func (b *Broker) AnnounceSelf(ctx context.Context) (int, error) {
 	bountyDoms := append([]string(nil), b.bountyDoms...)
 	b.mu.RUnlock()
 
-	var bond announceBondInfo
-	if bRec, _, bErr := LoadActiveBond(b.mem.DB()); bErr == nil && bRec != nil && !bRec.State.Seized { //nolint:contextcheck // external non-ctx dependency
-		bond = announceBondInfo{active: true, sats: bRec.Satoshis}
-	}
-	packs = b.enrichAnnouncePacks(ctx, listings, packs, pubURL, bond)
+	packs = b.enrichAnnouncePacks(ctx, listings, packs, pubURL)
 
 	hosts := b.disc.ActiveHosts() //nolint:contextcheck // external non-ctx dependency
 	b.disc.UpsertPeer(discovery.PeerInfo{
@@ -511,8 +446,6 @@ func (b *Broker) AnnounceSelf(ctx context.Context) (int, error) {
 		IsHub:         isHub,
 		Exp:           time.Now().Add(72 * time.Hour).UnixMilli(),
 	})
-
-	boxCount, _ := b.PublishBoxAds(ctx)
 
 	if len(hosts) > 0 && b.mem.Chain() != nil && b.mem.Chain().BalanceSats() >= 100 { //nolint:contextcheck // external non-ctx dependency
 		for _, l := range listings {
@@ -531,7 +464,7 @@ func (b *Broker) AnnounceSelf(ctx context.Context) (int, error) {
 	// Paper 009/013: skip on-chain bfinger directory transitions for anonymous NAT-only buyers
 	// with no handle, PublicURL, active SellListings, or Hub role.
 	if handle == "" && pubURL == "" && len(sellDoms) == 0 && !isHub {
-		return boxCount, nil
+		return 0, nil
 	}
 	const minBfingerBroadcastSats = 100
 	if len(hosts) == 0 || b.mem.Chain() == nil || b.mem.Chain().BalanceSats() < minBfingerBroadcastSats { //nolint:contextcheck // external non-ctx dependency

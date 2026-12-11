@@ -753,13 +753,11 @@ func (w *gradeSFeedWorker) handleSupersededFeedEvent(ctx context.Context, db *st
 			reason = fmt.Sprintf("superseded by seller seq #%d", ev.NewSeq)
 		}
 		if _, err := w.parent.mem.Remember(ctx, memory.RememberInput{
-			Shard:       targetShard,
-			Text:        fmt.Sprintf("[Grade S supersession notice] source %s#%d superseded (%s)", ev.Shard, ev.SupersededSeq, reason),
-			Source:      "grade-s-supersession:" + sub.SubID,
-			Supersedes:  targetLocalSeq,
-			Tainted:     true,
-			Ontology:    ev.OntologyID,
-			UsageRights: sub.UsageRights,
+			Shard:      targetShard,
+			Text:       fmt.Sprintf("[Grade S supersession notice] source %s#%d superseded (%s)", ev.Shard, ev.SupersededSeq, reason),
+			Source:     "grade-s-supersession:" + sub.SubID,
+			Supersedes: targetLocalSeq,
+			Tainted:    true,
 			Extra: map[string]string{
 				"source_sub":     sub.SubID,
 				"superseded_seq": strconv.FormatInt(ev.SupersededSeq, 10),

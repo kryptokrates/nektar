@@ -459,7 +459,7 @@ func (b *Broker) assembleOfferAd(
 	offerID := fmt.Sprintf("off-%s-%s", shortPub(b.PubHex()), randSuffix)
 
 	var offerTags []string
-	if cls := sanitizeUntrusted(best.Class, 32); cls != "" {
+	if cls := core.SanitizeUntrustedText(best.Class, 32); cls != "" {
 		offerTags = append(offerTags, cls)
 	}
 	if best.AnchorTxID != "" {
@@ -487,7 +487,7 @@ func (b *Broker) assembleOfferAd(
 		SellerURL:       qctx.pubURL,
 		BboxOffice:      qctx.office,
 		SaleOffer:       saleJSON,
-		Description:     sanitizeUntrusted(matched.Description, maxOfferDescChars),
+		Description:     core.SanitizeUntrustedText(matched.Description, MaxPublicPreviewChars),
 		Tags:            offerTags,
 		IsHub:           qctx.isHub,
 		Direct:          qctx.pubURL != "",

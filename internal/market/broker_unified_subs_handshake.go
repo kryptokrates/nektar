@@ -520,7 +520,7 @@ func (b *Broker) buildBboxSubPaymentSpec(ctx context.Context, sellerPub, shard s
 	if err != nil {
 		return nil, "", err
 	}
-	b.skillPayMu.Lock()
+	b.subPayMu.Lock()
 	sendRes, sErr := port.Send(ctx, nwallet.SendArgs{
 		ToIdentityKey:    sellerPub,
 		DerivationPrefix: prefixB64,
@@ -529,7 +529,7 @@ func (b *Broker) buildBboxSubPaymentSpec(ctx context.Context, sellerPub, shard s
 		Description:      "LightBSV subscription: " + shard,
 		Labels:           []string{"subscription", "bbox", shard},
 	})
-	b.skillPayMu.Unlock()
+	b.subPayMu.Unlock()
 	if sErr != nil {
 		return nil, "", fmt.Errorf("market: build bbox subscription BRC-29 payment: %w", sErr)
 	}

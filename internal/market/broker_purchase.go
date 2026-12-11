@@ -92,7 +92,7 @@ func (b *Broker) HandlePurchase(ctx context.Context, req PurchaseRequest) (*Purc
 	var claimTxID, claimTxBEEFHex string
 	if payOut.isEscrow && !spv.needsConfirm {
 		var cErr error
-		claimTxID, claimTxBEEFHex, cErr = b.claimImmediateEscrowPurchase(ctx, parsed.tx, parsed.txid, req.OutputIndex, payOut.escrowParams, sale.RevealKey[:], sale.VerdictTx, sale.VerdictVout)
+		claimTxID, claimTxBEEFHex, cErr = b.claimImmediateEscrowPurchase(ctx, parsed.tx, parsed.txid, req.OutputIndex, payOut.escrowParams, sale.RevealKey[:])
 		if cErr != nil {
 			releaseClaim()
 			return nil, cErr
@@ -361,17 +361,9 @@ func (b *Broker) claimImmediateEscrowPurchase(
 	vout uint32,
 	escrowParams contracts.DisclosureSaleParams,
 	revealKey []byte,
-	verdictTx *transaction.Transaction,
-	verdictVout uint32,
 ) (string, string, error) {
 	buyFee := min(escrowParams.MaxFee, uint64(150))
-	var buyTx *transaction.Transaction
-	var bErr error
-	if len(escrowParams.VerdictOutpoint) == 36 && verdictTx != nil {
-		buyTx, bErr = contracts.BuildDisclosureSaleBuyGatedTx(tx, vout, escrowParams, verdictTx, verdictVout, revealKey, buyFee) //nolint:contextcheck // external non-ctx dependency
-	} else {
-		buyTx, bErr = contracts.BuildDisclosureSaleBuyTx(tx, vout, escrowParams, revealKey, buyFee) //nolint:contextcheck // external non-ctx dependency
-	}
+	buyTx, bErr := contracts.BuildDisclosureSaleBuyTx(tx, vout, escrowParams, revealKey, buyFee) //nolint:contextcheck // external non-ctx dependency
 	if bErr != nil {
 		return "", "", fmt.Errorf("market: build DisclosureSale.Buy tx: %w", bErr)
 	}
@@ -636,7 +628,6 @@ func (b *Broker) buildSignedPurchaseReceipt(ctx context.Context, req PurchaseReq
 		PaymentOutputIndex: req.OutputIndex,
 		PaymentBEEF:        beefBytes,
 		KeyCommitment:      sale.SaleOffer.KeyCommitment,
-		NMU:                sale.OfferNMU,
 		SettledAt:          time.Now().Unix(),
 	}
 	if freshPB != nil {

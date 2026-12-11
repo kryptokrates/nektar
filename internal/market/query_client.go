@@ -489,8 +489,7 @@ func (b *Broker) QueryFallbackOnRecallMiss(ctx context.Context, req FallbackReca
 	if pol == nil {
 		return nil, nil
 	}
-	autoCfg := pol.AutonomyConfig()
-	if !req.ForceEnable && !autoCfg.AutoQueryOnMiss {
+	if !req.ForceEnable {
 		return nil, nil
 	}
 	kill, maxDeal, _, _, _, _, _ := pol.Snapshot() //nolint:contextcheck // external non-ctx dependency
@@ -504,10 +503,7 @@ func (b *Broker) QueryFallbackOnRecallMiss(ctx context.Context, req FallbackReca
 		}
 	}
 	capSats := req.MaxSats
-	if capSats == 0 || (autoCfg.MaxAutoQuerySats > 0 && capSats > autoCfg.MaxAutoQuerySats) {
-		capSats = autoCfg.MaxAutoQuerySats
-	}
-	if maxDeal > 0 && capSats > maxDeal {
+	if maxDeal > 0 && (capSats == 0 || capSats > maxDeal) {
 		capSats = maxDeal
 	}
 	if capSats == 0 {

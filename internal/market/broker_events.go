@@ -191,11 +191,7 @@ func (b *Broker) electedPlaneTopics() []string {
 		}
 	}
 	listingDoms := b.activeListingDomains()
-	standingDoms := b.activeStandingOrderDomains()
 	for _, d := range listingDoms {
-		addDomain(d)
-	}
-	for _, d := range standingDoms {
 		addDomain(d)
 	}
 	for _, d := range wantDoms {
@@ -393,8 +389,7 @@ func (b *Broker) lookupHostLoop(ctx context.Context, hubURL string) {
 		}
 		markUp(ok)
 		hasBbox := b.hasPendingBboxActivity()
-		needsBoxFallback := !hasBbox && b.hasPublishedBoxes() && !b.hasActivePushForHost(hubURL)
-		if hasBbox || needsBoxFallback {
+		if hasBbox {
 			b.WakeBbox()
 		}
 
@@ -402,7 +397,7 @@ func (b *Broker) lookupHostLoop(ctx context.Context, hubURL string) {
 		// When connected AND either BRC-223 UDP fabric (which carries tm_bbox_*) is live, OR WAN SSE topic
 		// push is live with no pending NAT bbox work, OR the node has zero active listings/wants/bbox deals,
 		// block strictly on explicit wakeups with ZERO periodic POST /lookup timer!
-		if ok && (b.hasActiveFabricSub() || (!hasBbox && !needsBoxFallback && (b.hasActivePushForHost(hubURL) || len(queries) == 0))) {
+		if ok && (b.hasActiveFabricSub() || (!hasBbox && (b.hasActivePushForHost(hubURL) || len(queries) == 0))) {
 			select {
 			case <-ctx.Done():
 				return
@@ -445,24 +440,16 @@ func (b *Broker) probeHostReady(ctx context.Context, hubURL string) bool {
 	return false
 }
 
-func (b *Broker) hasPublishedBoxes() bool {
-	if b == nil || b.mem == nil {
-		return false
-	}
-	skills, err := b.mem.ListPublishedTEESkills()
-	return err == nil && len(skills) > 0
-}
-
 func (b *Broker) hasPendingBboxActivity() bool {
 	b.mu.RLock()
-	hasBbox := len(b.bboxReplies) > 0 || len(b.bboxExpected) > 0 || len(b.pendingSales) > 0 || len(b.bboxBoxReplies) > 0
+	hasBbox := len(b.bboxReplies) > 0 || len(b.bboxExpected) > 0 || len(b.pendingSales) > 0
 	b.mu.RUnlock()
 	return hasBbox
 }
 
 func (b *Broker) hasInFlightDealActivity() bool {
 	b.mu.RLock()
-	active := len(b.offerInbox) > 0 || len(b.bboxReplies) > 0 || len(b.bboxExpected) > 0 || len(b.pendingSales) > 0 || len(b.bboxBoxReplies) > 0
+	active := len(b.offerInbox) > 0 || len(b.bboxReplies) > 0 || len(b.bboxExpected) > 0 || len(b.pendingSales) > 0
 	b.mu.RUnlock()
 	if active {
 		return true
@@ -472,7 +459,7 @@ func (b *Broker) hasInFlightDealActivity() bool {
 		netName = b.mem.Chain().Network()
 	}
 	if netName == "memory" || netName == "regtest" {
-		return len(b.activeListingDomains()) > 0 || b.hasPublishedBoxes()
+		return len(b.activeListingDomains()) > 0
 	}
 	return false
 }
@@ -609,10 +596,9 @@ func (b *Broker) buildLiveLookupQueries() []bstack.MarketQuery {
 		}
 	}
 	b.mu.RUnlock()
-	soDoms := b.activeStandingOrderDomains()
 
-	if len(listings) == 0 && !hasOpenWants && len(wantDoms) == 0 && len(soDoms) == 0 {
-		// DEV-05 (Paper 009 §4.3): an idle node with 0 listings, 0 wants, and 0 active standing orders stays completely silent.
+	if len(listings) == 0 && !hasOpenWants && len(wantDoms) == 0 {
+		// DEV-05 (Paper 009 §4.3): an idle node with 0 listings and 0 wants stays completely silent.
 		return nil
 	}
 	domSeen := make(map[string]bool, 8)
@@ -639,33 +625,12 @@ func (b *Broker) buildLiveLookupQueries() []bstack.MarketQuery {
 	for _, d := range wantDoms {
 		addDom(d)
 	}
-	for _, d := range soDoms {
-		addDom(d)
-	}
 	if hasWildcard || len(doms) == 0 || len(doms) > 4 {
 		return []bstack.MarketQuery{{Limit: 100}}
 	}
 	out := make([]bstack.MarketQuery, 0, len(doms))
 	for _, d := range doms {
 		out = append(out, bstack.MarketQuery{Domain: d, Limit: 100})
-	}
-	return out
-}
-
-func (b *Broker) activeStandingOrderDomains() []string {
-	if b.mem == nil || b.mem.DB() == nil {
-		return nil
-	}
-	now := time.Now().Unix()
-	var out []string
-	for _, e := range LoadStandingOrderIndex(b.mem.DB()) {
-		if e.Status != "watching" && e.Status != "" {
-			continue
-		}
-		if e.ExpiresAtUnix > 0 && e.ExpiresAtUnix < now {
-			continue
-		}
-		out = append(out, e.Domains...)
 	}
 	return out
 }

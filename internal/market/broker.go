@@ -105,6 +105,7 @@ type Broker struct {
 	warmSellers *lru.Cache[string, []warmSellerEntry]
 
 	startMu         sync.Mutex
+	subPayMu        sync.Mutex
 	purchaseStripes [64]sync.Mutex
 	started         bool
 	stopping        bool
@@ -522,11 +523,7 @@ func (b *Broker) Start(ctx context.Context) {
 			b.triggerWarmPostageAsync(runCtx)
 		}
 	}
-	b.wg.Add(4)
-	go func() {
-		defer b.wg.Done()
-		b.runStateFlusher(runCtx)
-	}()
+	b.wg.Add(3)
 	// Event-driven discovery & chain confirmation watcher (ZERO 2s/45s polling timers).
 	go func() {
 		defer b.wg.Done()
@@ -760,10 +757,6 @@ func (b *Broker) Stop() {
 	}
 	drainCancel()
 	b.flushDirtyCursors()
-	b.flushDirtyReputation()
-	if b.mem != nil && b.mem.DB() != nil {
-		b.mem.DB().SetReputationReadHook(nil)
-	}
 }
 
 func (b *Broker) isStarted() bool {

@@ -146,6 +146,7 @@
           data={resolvedVerify.data}
           token={resolvedVerify.token}
           verifyUrl={resolvedVerify.url}
+          network={s.network}
           {developerMode}
           borderless
           stampAnimate

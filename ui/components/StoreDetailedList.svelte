@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { slide } from 'svelte/transition'
+  import { accordionSlide } from '../lib/motion'
   import type { HubCatalogEntry, NetworkOffer } from '../lib/types'
   import {
     buildOfferMarketSignal,
@@ -177,7 +179,7 @@
         {@const bigArea = pointsToAreaPath(sig.points, 360, 62, 6, 8)}
         {@const pt = scrubIdx !== null && bigCoords[scrubIdx] ? bigCoords[scrubIdx] : bigCoords[bigCoords.length - 1]}
         {@const reasons = reasonsByOfferId.get(offer.id) ?? []}
-        <div class="dt-drawer" data-testid={`detailed-drawer-${offer.id}`}>
+        <div class="dt-drawer" transition:slide={accordionSlide(200)} data-testid={`detailed-drawer-${offer.id}`}>
           <div class="dd-chart-col">
             <div class="dd-chart-hd xs">
               <span class="mut">7-day price &amp; demand</span>
@@ -394,6 +396,17 @@
   }
   .star-btn.on {
     color: var(--amber);
+    animation: detail-star-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes detail-star-pop {
+    0% { transform: scale(0.75); }
+    55% { transform: scale(1.28); }
+    100% { transform: scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .star-btn.on {
+      animation: none;
+    }
   }
   .dt-drawer {
     display: grid;

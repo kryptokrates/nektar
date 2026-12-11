@@ -584,6 +584,15 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 				log.Printf("reconciled %d pending shard anchor(s) from crash journal", nRec)
 			}
 		})
+		if rt.disc != nil {
+			postBootWG.Go(func() {
+				hCtx, hCancel := context.WithTimeout(bgCtx, 5*time.Second)
+				defer hCancel()
+				if rec, ok := rt.disc.HydrateHandleFromChainCtx(hCtx); ok && rec.Acct != "" {
+					log.Printf("bfinger: hydrated verified handle %s for active identity", rec.Acct)
+				}
+			})
+		}
 	}
 	schedulePostBootSync(ctx, bgCtx, rt, isTxSettled, opts.enableMarket, &postBootWG)
 	defer startAnchorProofRefresher(ctx, rt.mem)()

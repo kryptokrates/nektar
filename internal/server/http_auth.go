@@ -485,6 +485,14 @@ func (a *App) resolveLoopbackBRC100Auth(ctx context.Context, provider, endpoint 
 
 	switch {
 	case probe.Available:
+		if mismatch, reason := a.checkPinnedDesktopIdentity(probe.IdentityPub); mismatch {
+			return "", true, http.StatusForbidden, map[string]any{
+				"ok":               false,
+				"code":             "BRC100_IDENTITY_MISMATCH",
+				"identityMismatch": true,
+				"error":            reason,
+			}
+		}
 		if !auto || !prev.Disconnected {
 			_ = a.saveBrc100Session(brc100SessionRecord{
 				Provider:        provider,
@@ -496,8 +504,11 @@ func (a *App) resolveLoopbackBRC100Auth(ctx context.Context, provider, endpoint 
 				LastConnectedAt: nowMs,
 			})
 		}
+		if ch.WalletMode() == "client" {
+			a.hydrateDesktopHandleBestEffort(ctx)
+		}
 		return "brc100-desktop", true, 0, nil
-	case ch.WalletMode() == "client":
+	case ch.WalletMode() == "client" || ch.IsIdentityPinned():
 		msg := firstNonEmpty(probe.Error, fmt.Sprintf("%s not reachable at %s — open your BRC-100 desktop wallet and retry", provider, endpoint))
 		return "", false, http.StatusBadRequest, map[string]any{"ok": false, "desktopRequired": true, "error": msg}
 	default:

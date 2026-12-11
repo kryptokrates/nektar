@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -10,9 +11,18 @@ import (
 func (a *App) buildBfingerIdentityState() map[string]any {
 	idPub := ""
 	netName := ""
+	identityPinned := false
+	var pinnedPubVal any
+	var boundViaBrc100 bool
 	if a.mem != nil && a.mem.Chain() != nil {
-		idPub = a.mem.Chain().IdentityPubHex()
-		netName = a.mem.Chain().Network()
+		ch := a.mem.Chain()
+		idPub = ch.IdentityPubHex()
+		netName = ch.Network()
+		identityPinned = ch.IsIdentityPinned()
+		boundViaBrc100 = ch.WalletMode() == "client" || identityPinned
+		if pp := strings.TrimSpace(ch.PinnedIdentityPub()); pp != "" {
+			pinnedPubVal = pp
+		}
 	}
 	defaultDomain := "nektar.run"
 	if netName == "testnet" {
@@ -41,16 +51,18 @@ func (a *App) buildBfingerIdentityState() map[string]any {
 		pubVal = idPub
 	}
 	return map[string]any{
-		"handle":           handle,
-		"localPart":        localPart,
-		"domain":           domain,
-		"identityPubKey":   pubVal,
-		"boundViaBrc100":   a.mem != nil && a.mem.Chain() != nil && a.mem.Chain().WalletMode() == "client",
-		"signedByProvider": nil,
-		"verifiedAt":       verifiedAt,
-		"resolveUrl":       resolveURL,
-		"tofuPinned":       tofuPinned,
-		"signatureHex":     nil,
+		"handle":            handle,
+		"localPart":         localPart,
+		"domain":            domain,
+		"identityPubKey":    pubVal,
+		"boundViaBrc100":    boundViaBrc100,
+		"identityPinned":    identityPinned,
+		"pinnedIdentityPub": pinnedPubVal,
+		"signedByProvider":  nil,
+		"verifiedAt":        verifiedAt,
+		"resolveUrl":        resolveURL,
+		"tofuPinned":        tofuPinned,
+		"signatureHex":      nil,
 	}
 }
 
@@ -86,10 +98,16 @@ func (a *App) handleIdentityBfingerClaim(w http.ResponseWriter, r *http.Request)
 		domain = "nektar.run"
 	}
 	skipReg := in.SkipRegister
+	netName := ""
 	if a.mem != nil && a.mem.Chain() != nil {
-		netName := a.mem.Chain().Network()
-		if netName == "memory" || netName == "regtest" {
-			skipReg = true
+		netName = a.mem.Chain().Network()
+	}
+	if netName == "memory" || netName == "regtest" {
+		skipReg = true
+	} else {
+		if ok, code, reason := a.checkBrc100SigningAllowed(r.Context()); !ok {
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "code": code, "error": reason})
+			return
 		}
 	}
 	if _, err := a.toolbox.ExecHandle(r.Context(), HandleToolInput{
@@ -102,6 +120,7 @@ func (a *App) handleIdentityBfingerClaim(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	a.BroadcastDashboardEvent("identity_updated")
+	a.BroadcastDashboardEvent("wallet_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"identity": a.buildBfingerIdentityState(),
@@ -132,8 +151,22 @@ func (a *App) handleIdentityBfingerResolve(w http.ResponseWriter, r *http.Reques
 	if acct == "" {
 		acct = target
 	}
+	expectedPub := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("expectedPub")))
+	if expectedPub != "" && !strings.EqualFold(strings.TrimSpace(idKey), expectedPub) {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"ok":             false,
+			"matched":        false,
+			"code":           "BFINGER_KEY_MISMATCH",
+			"handle":         acct,
+			"identityPubKey": idKey,
+			"expectedPub":    expectedPub,
+			"error":          fmt.Sprintf("bfinger handle %s resolves to a different identity key than expected", acct),
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
+		"matched":        true,
 		"handle":         acct,
 		"identityPubKey": idKey,
 		"tofuPinned":     true,

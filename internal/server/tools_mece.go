@@ -431,10 +431,24 @@ func (tb *Toolbox) proveExistingReceiptToken(ctx context.Context, token string, 
 	if err := tb.anchorRefsForProve(ctx, ver.Receipt.FragmentRefs, allowUnanchored); err != nil {
 		return nil, err
 	}
+	signerHandle, fingerTxID := tb.localSignerHandleMeta()
 	return tb.mem.ExportAuditBundleWithOpts(ctx, token, memory.ExportAuditOptions{
+		SignerHandle:    signerHandle,
+		FingerTxID:      fingerTxID,
 		AutoAnchorLaw:   false,
 		AllowUnanchored: allowUnanchored,
 	})
+}
+
+func (tb *Toolbox) localSignerHandleMeta() (string, string) {
+	if tb == nil || tb.disc == nil {
+		return "", ""
+	}
+	rec, ok := tb.disc.LocalClaimedHandle()
+	if !ok {
+		return "", ""
+	}
+	return strings.TrimSpace(rec.Acct), strings.TrimSpace(rec.FingerTxID)
 }
 
 func filterProveCandidates(items []memory.RecalledFragment, memFilter string, seq int64) []memory.RecalledFragment {
@@ -559,7 +573,10 @@ func (tb *Toolbox) ExecProveBundle(ctx context.Context, in MCPVerifyInput) (*mem
 	if ga == nil || ga.Ungrounded || ga.ReceiptToken == "" {
 		return nil, fmt.Errorf("prove: failed to mint grounded receipt for %s#%d", chosen.Shard, chosen.Seq)
 	}
+	signerHandle, fingerTxID := tb.localSignerHandleMeta()
 	return tb.mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, memory.ExportAuditOptions{
+		SignerHandle:    signerHandle,
+		FingerTxID:      fingerTxID,
 		AutoAnchorLaw:   false,
 		AllowUnanchored: in.AllowUnanchored,
 	})

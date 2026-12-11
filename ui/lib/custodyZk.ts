@@ -13,6 +13,10 @@ export interface Brc100WalletState {
   lastConnectedAt?: number | null
   bfingerHandle?: string | null
   bfingerDomain?: string | null
+  identityPinned?: boolean
+  pinnedIdentityPub?: string | null
+  identityMismatch?: boolean
+  identityMismatchReason?: string
 }
 
 interface Gear1PlonkStatus {
@@ -68,7 +72,7 @@ export interface ZkAttestationResult {
 
 export interface Brc100GateCheck {
   allowed: boolean
-  code?: 'BRC100_DISCONNECTED' | 'BRC100_NETWORK_MISMATCH'
+  code?: 'BRC100_DISCONNECTED' | 'BRC100_NETWORK_MISMATCH' | 'BRC100_IDENTITY_MISMATCH'
   reason?: string
 }
 
@@ -81,7 +85,10 @@ function normalizeNet(net: string | null | undefined): 'testnet' | 'main' | null
 }
 
 export function canSignWithBrc100(
-  brc100: Pick<Brc100WalletState, 'connected' | 'walletNetwork' | 'networkMatched'> | null | undefined,
+  brc100:
+    | Pick<Brc100WalletState, 'connected' | 'walletNetwork' | 'networkMatched' | 'identityMismatch' | 'identityMismatchReason'>
+    | null
+    | undefined,
   activeNetwork?: string
 ): Brc100GateCheck {
   if (!brc100 || !brc100.connected) {
@@ -89,6 +96,15 @@ export function canSignWithBrc100(
       allowed: false,
       code: 'BRC100_DISCONNECTED',
       reason: 'BRC-100 Wallet required to sign — connect to approve transactions.'
+    }
+  }
+  if (brc100.identityMismatch) {
+    return {
+      allowed: false,
+      code: 'BRC100_IDENTITY_MISMATCH',
+      reason:
+        brc100.identityMismatchReason ||
+        'BSV Desktop identity key does not match this workspace — switch profile to sign.'
     }
   }
   const activeNorm = normalizeNet(activeNetwork)

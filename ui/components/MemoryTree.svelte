@@ -29,6 +29,7 @@
   import { buildMemoryHref, parseWikiMemoryLinks, splitHighlightedSegments } from '../lib/router'
   import { CLEARANCE_TIERS, clearanceTierForLevel, splitIntoAtomicClaims } from '../lib/trust'
   import { modalityLabel } from '../lib/governance'
+  import { buildWocBlockUrl, buildWocTxUrl } from '../lib/proofChain'
 
   interface Props {
     s: State
@@ -964,10 +965,11 @@
   }
 
   function explorerUrl(txid?: string): string {
-    if (!txid) return ''
-    if (s.network === 'main' || s.network === 'mainnet') return `https://whatsonchain.com/tx/${txid}`
-    if (s.network === 'testnet' || s.network === 'test') return `https://test.whatsonchain.com/tx/${txid}`
-    return ''
+    return buildWocTxUrl(txid, s.network)
+  }
+
+  function blockExplorerUrl(height?: number): string {
+    return buildWocBlockUrl(height, s.network)
   }
 
   const activeFileEntry = $derived(repoEntries.find((e) => e.path === activeFilePath) ?? null)
@@ -1123,12 +1125,13 @@
         <div class="link-menu-wrap">
           <button
             type="button"
-            class="tool-btn"
+            class="tool-btn tool-ico"
             class:on={moreMenuOpen}
             data-testid="memory-more-menu-btn"
             aria-expanded={moreMenuOpen}
             aria-haspopup="menu"
             aria-label="More note actions"
+            title="More actions"
             onclick={() => (moreMenuOpen = !moreMenuOpen)}
           >
             ⋯
@@ -1190,16 +1193,37 @@
       <button
         type="button"
         class="tool-btn"
+        class:tool-ico={activeShareCount === 0}
         class:on={shareOpen || activeShareCount > 0}
         aria-expanded={shareOpen}
+        aria-label={activeShareCount > 0 ? `Share notebook (${activeShareCount} active)` : 'Share notebook'}
+        title={activeShareCount > 0 ? `Share & sync (${activeShareCount} connected)` : 'Share & sync notebook'}
         data-testid="memories-share-toggle"
         onclick={() => (shareOpen = !shareOpen)}
       >
-        Share{#if activeShareCount > 0} <span class="ok">· {activeShareCount}</span>{/if}
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+          <polyline points="16 6 12 2 8 6" />
+          <line x1="12" y1="2" x2="12" y2="15" />
+        </svg>
+        {#if activeShareCount > 0}
+          <span class="ok mono num">{activeShareCount}</span>
+        {/if}
       </button>
 
       {#if !editing}
-        <button type="button" class="tool-btn pri-outline" onclick={startEdit}>Edit</button>
+        <button
+          type="button"
+          class="tool-btn tool-ico pri-outline"
+          aria-label="Edit note"
+          title="Edit note"
+          onclick={startEdit}
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+        </button>
       {/if}
     </div>
   </header>
@@ -1725,6 +1749,18 @@
                   <span>· {agoUnix(rev.timestamp)}</span>
                   {#if revSealed}
                     <span class="ok">· Sealed{rev.blockHeight ? ` #${rev.blockHeight}` : ''}</span>
+                    {#if explorerUrl(rev.anchorTxid)}
+                      <a
+                        class="exp-link mono"
+                        href={explorerUrl(rev.anchorTxid)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onclick={(ev) => ev.stopPropagation()}
+                        title={`View TX ${rev.anchorTxid} on WhatsOnChain`}
+                      >
+                        · {shortSha(rev.anchorTxid!)} ↗
+                      </a>
+                    {/if}
                   {:else}
                     <span class="amber">· Draft</span>
                   {/if}
@@ -1806,8 +1842,19 @@
         <button type="button" class="btn-pri" disabled={viewProofBusy} onclick={() => void viewNoteProof()}>
           {viewProofBusy ? 'Opening…' : 'View proof'}
         </button>
-        <button type="button" class="btn-ghost" disabled={proving} onclick={() => void onProveFact(fact)}>
-          {proving ? 'Preparing…' : 'Download proof'}
+        <button
+          type="button"
+          class="btn-ghost ico-proof"
+          disabled={proving}
+          aria-label={proving ? 'Preparing proof file' : 'Download proof file'}
+          title={proving ? 'Preparing proof file…' : 'Download standalone proof file (.receipt.json)'}
+          onclick={() => void onProveFact(fact)}
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
         </button>
         {#if developerMode}
           <button type="button" class="text-act" disabled={copyBusy} onclick={() => void copyProofCode()}>
@@ -2075,7 +2122,15 @@
           {/if}
           {#if fact.blockHeight}
             <dt>Block</dt>
-            <dd>#{fact.blockHeight.toLocaleString()}</dd>
+            <dd>
+              {#if blockExplorerUrl(fact.blockHeight)}
+                <a class="exp-link" href={blockExplorerUrl(fact.blockHeight)} target="_blank" rel="noreferrer">
+                  #{fact.blockHeight.toLocaleString()} ↗
+                </a>
+              {:else}
+                #{fact.blockHeight.toLocaleString()}
+              {/if}
+            </dd>
           {/if}
           {#if fact.modality}
             <dt>Type</dt>
@@ -2248,16 +2303,24 @@
   }
   .tool-btn {
     height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
     background: transparent;
     border: 1px solid var(--line);
     border-radius: 7px;
     color: var(--ink2);
-    padding: 0 0.62rem;
+    padding: 0 0.56rem;
     font-size: 12.5px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
     transition: border-color 140ms var(--ease), color 140ms var(--ease), background-color 140ms var(--ease);
+  }
+  .tool-btn.tool-ico {
+    width: 30px;
+    padding: 0;
   }
   .tool-btn:hover,
   .tool-btn.on {
@@ -2267,6 +2330,14 @@
   }
   .tool-btn.pri-outline {
     border-color: var(--line2);
+  }
+  .btn-ghost.ico-proof {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
   }
 
   .inline-bar {

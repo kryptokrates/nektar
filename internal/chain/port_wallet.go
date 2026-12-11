@@ -264,9 +264,6 @@ func (p *Port) SignBRC29PayeeDigest(ctx context.Context, senderPubHex, prefix, s
 	if err != nil {
 		return "", "", fmt.Errorf("chain: invalid BRC-29 sender pubkey: %w", err)
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	proto := sdkwallet.Protocol{
 		SecurityLevel: sdkwallet.SecurityLevelEveryAppAndCounterparty,
 		Protocol:      "3241645161d8",

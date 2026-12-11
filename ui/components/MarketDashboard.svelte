@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fade } from 'svelte/transition'
+  import { crispFade } from '../lib/motion'
   import type {
     HubCatalogEntry,
     NetworkOffer,
@@ -1030,13 +1032,18 @@
       {#if onTogglePinStoreHome}
         <button
           type="button"
-          class="pin-home-btn xs"
+          class="pin-home-btn ico"
           class:on={isStorePinnedHome}
+          aria-pressed={isStorePinnedHome}
+          aria-label={isStorePinnedHome ? 'Unpin Store as default home' : 'Set Store as default home'}
           onclick={() => onTogglePinStoreHome?.()}
           data-testid="store-pin-home-btn"
-          title={isStorePinnedHome ? 'Store opens by default — click to unpin' : 'Make Store your default landing page'}
+          title={isStorePinnedHome ? 'Store opens by default — click to unpin' : 'Set Store as default home'}
         >
-          {isStorePinnedHome ? 'Home ✓' : 'Set as home'}
+          <svg viewBox="0 0 24 24" width="14" height="14" fill={isStorePinnedHome ? 'currentColor' : 'none'} fill-opacity={isStorePinnedHome ? '0.2' : '0'} stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5" />
+            <path d="M5.5 9.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5" />
+          </svg>
         </button>
       {/if}
       <!-- BSV Desktop Identity Key & bfinger Handle Control -->
@@ -1346,21 +1353,34 @@
         <div class="seg-ctrl view-seg" role="group" aria-label="Store layout view">
           <button
             type="button"
+            class="seg-ico"
             class:on={viewMode === 'cards'}
+            aria-pressed={viewMode === 'cards'}
+            aria-label="Card grid view"
             onclick={() => setViewMode('cards')}
             data-testid="store-view-cards"
-            title="Relaxed card grid"
+            title="Card grid view"
           >
-            Cards
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2" width="5" height="5" rx="1" />
+              <rect x="9" y="2" width="5" height="5" rx="1" />
+              <rect x="2" y="9" width="5" height="5" rx="1" />
+              <rect x="9" y="9" width="5" height="5" rx="1" />
+            </svg>
           </button>
           <button
             type="button"
+            class="seg-ico"
             class:on={viewMode === 'detailed'}
+            aria-pressed={viewMode === 'detailed'}
+            aria-label="Detailed list view"
             onclick={() => setViewMode('detailed')}
             data-testid="store-view-detailed"
             title="Detailed comparison list with inline charts"
           >
-            Detailed
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+            </svg>
           </button>
         </div>
 
@@ -1658,6 +1678,7 @@
       {#if inspectedOffer && gateByOfferId.get(inspectedOffer.id)}
         <div
           class="pack-sheet-bg"
+          transition:fade={crispFade(140)}
           role="presentation"
           onclick={closeOfferSheet}
           data-testid="offer-sheet-backdrop"
@@ -1928,6 +1949,7 @@
         {@const isAlreadyLive = Boolean(listedByShard.get(activeShard)?.active !== false && listedByShard.get(activeShard))}
         <div
           class="pack-sheet-bg"
+          transition:fade={crispFade(140)}
           role="presentation"
           onclick={() => (editingShard = null)}
         ></div>
@@ -2639,6 +2661,13 @@
     color: var(--ink);
     border-color: var(--amber-line);
   }
+  .pin-home-btn.ico {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
   .pin-home-btn.on {
     color: var(--amber);
     border-color: var(--amber-line);
@@ -2656,6 +2685,23 @@
     background: var(--ok-soft);
     border: 1px solid var(--ok-line);
     font-size: 13px;
+    animation: settle-spark 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes settle-spark {
+    0% {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.99);
+      box-shadow: 0 0 0 0 var(--ok-soft);
+    }
+    60% {
+      opacity: 1;
+      box-shadow: 0 0 0 5px var(--ok-soft);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      box-shadow: 0 0 0 0 transparent;
+    }
   }
   .stb-left,
   .stb-acts {
@@ -2669,6 +2715,7 @@
     height: 8px;
     border-radius: 50%;
     background: var(--ok);
+    box-shadow: 0 0 0 3px var(--ok-soft);
   }
   .stb-x {
     background: transparent;
@@ -2696,6 +2743,13 @@
   }
   .view-seg {
     flex-shrink: 0;
+  }
+  .view-seg .seg-ico {
+    width: 30px;
+    height: 26px;
+    padding: 0;
+    display: grid;
+    place-items: center;
   }
 
   /* Spacious Visual Storefront Grid */
@@ -2783,6 +2837,12 @@
   }
   .pc-watch-btn.on {
     color: var(--amber);
+    animation: card-star-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes card-star-pop {
+    0% { transform: scale(0.75); }
+    55% { transform: scale(1.28); }
+    100% { transform: scale(1); }
   }
   .pc-icon {
     width: 40px;
@@ -2892,6 +2952,24 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    animation: pack-modal-pop 185ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes pack-modal-pop {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -48.5%) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .settled-toast-bar,
+    .pc-watch-btn.on,
+    .pack-sheet {
+      animation: none;
+    }
   }
 
   /* Publishing Shelf (Visual Cards + Modal) */

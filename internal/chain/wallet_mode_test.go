@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -181,20 +182,26 @@ func TestBRC100NamingConformanceAndRuntimeSignerSwitch(t *testing.T) {
 		t.Fatalf("failed attach mutated wallet state: mode=%q pub=%s", p.WalletMode(), p.IdentityPubHex())
 	}
 
-	// Matching testnet desktop switches active signer + identity pubkey live!
+	// Matching testnet desktop switches active signer + pins identity pubkey live!
 	gotPub, err := p.AttachClientSigner(ctx, desktopTest.URL)
 	if err != nil {
 		t.Fatalf("AttachClientSigner(testnet): %v", err)
 	}
-	if gotPub != desktopPub || p.WalletMode() != "client" || p.IdentityPubHex() != desktopPub || p.Engine() != nil {
-		t.Fatalf("expected client signer active (pub=%s), got mode=%q pub=%s engineNil=%v", desktopPub, p.WalletMode(), p.IdentityPubHex(), p.Engine() == nil)
+	if gotPub != desktopPub || p.WalletMode() != "client" || p.IdentityPubHex() != desktopPub || p.Engine() != nil || !p.IsIdentityPinned() {
+		t.Fatalf("expected pinned client signer active (pub=%s), got mode=%q pub=%s engineNil=%v pinned=%v", desktopPub, p.WalletMode(), p.IdentityPubHex(), p.Engine() == nil, p.IsIdentityPinned())
 	}
 
-	// Detach cleanly restores embedded engine signer.
-	if !p.DetachClientSigner() {
-		t.Fatalf("expected DetachClientSigner to restore embedded engine")
+	// Switching BSV Desktop to a DIFFERENT testnet identity key MUST fail closed (ErrIdentityKeyMismatch).
+	desktopOther, _ := startMockDesktopWallet(t, "testnet")
+	if _, err := p.AttachClientSigner(ctx, desktopOther.URL); !errors.Is(err, ErrIdentityKeyMismatch) {
+		t.Fatalf("expected ErrIdentityKeyMismatch when attaching second desktop key, got: %v", err)
 	}
-	if p.WalletMode() != "embedded" || p.IdentityPubHex() != embPub || p.Engine() == nil {
-		t.Fatalf("expected embedded signer restored, got mode=%q pub=%s engineNil=%v", p.WalletMode(), p.IdentityPubHex(), p.Engine() == nil)
+
+	// Detach refuses to silently revert a pinned BSV Desktop workspace back to a different embedded identity key.
+	if p.DetachClientSigner() {
+		t.Fatalf("expected DetachClientSigner to refuse silent fallback on pinned BSV Desktop workspace")
+	}
+	if p.WalletMode() != "client" || p.IdentityPubHex() != desktopPub || p.Engine() != nil {
+		t.Fatalf("expected pinned client identity to remain intact, got mode=%q pub=%s engineNil=%v", p.WalletMode(), p.IdentityPubHex(), p.Engine() == nil)
 	}
 }

@@ -34,6 +34,8 @@
     type SpeechRecognitionInstance
   } from '../lib/voiceInput'
   import { parseInlineNotebookTag, suggestNotebookForNote } from '../lib/friendlyUx'
+  import { accordionSlide, diffTamperedTokens } from '../lib/motion'
+  import { slide } from 'svelte/transition'
   import type { ToastUndoAction } from '../lib/appActions'
   import type { ResolvedTheme } from '../lib/theme'
   import ThreadPanel from './ThreadPanel.svelte'
@@ -177,13 +179,11 @@
   const totalNotebookNotes = $derived(notebooks.reduce((sum, nb) => sum + nb.count, 0))
   const seals = $derived(buildSeals(s))
   const anchorMode = $derived(s.anchorPolicy?.mode ?? 'auto')
-  const cadenceSec = $derived(s.anchorPolicy?.cadenceSec ?? 20)
-  const ringCirc = 2 * Math.PI * 6
-  const ringOffset = $derived(
-    queuedCount > 0 && anchorMode === 'auto'
-      ? ringCirc * (1 - Math.max(0, Math.min(cadenceSec, cadenceSec - countdownSec)) / cadenceSec)
-      : 0
-  )
+  $effect(() => {
+    void queuedCount
+  })
+  let recentlyLockedKeys = $state<Set<string>>(new Set())
+  let sealFlashTimer: ReturnType<typeof setTimeout> | null = null
 
   const listedByShard = $derived.by(() => {
     const m = new Map<string, State['market'][number]>()
@@ -217,9 +217,25 @@
   let clearanceFilter = $state<'all' | ClearanceTierId>('all')
   let memFiltersOpen = $state(false)
   let asOfBlock = $state<number | null>(null)
+  let omnibarMode = $state<'write' | 'search'>('write')
+  let searchInputEl = $state<HTMLInputElement | null>(null)
   let searchQuery = $state('')
   let remoteFeed = $state<FeedFragment[] | null>(null)
   let feedReqId = 0
+
+  function enterSearchMode() {
+    omnibarMode = 'search'
+    rememberOptsOpen = false
+    importOpen = false
+    requestAnimationFrame(() => searchInputEl?.focus())
+  }
+
+  function exitSearchMode(clearQuery = false) {
+    if (clearQuery) searchQuery = ''
+    omnibarMode = 'write'
+    memFiltersOpen = false
+    requestAnimationFrame(() => rememberInputEl?.focus())
+  }
   let importOpen = $state(false)
   let importSource = $state('')
   let importBusy = $state(false)
@@ -320,12 +336,14 @@
 
   onDestroy(() => {
     stopNotesVoice(true)
+    if (sealFlashTimer) clearTimeout(sealFlashTimer)
   })
 
   let lastAppliedFocusCaptureSeq = 0
   $effect(() => {
     if (focusCaptureSeq > 0 && focusCaptureSeq !== lastAppliedFocusCaptureSeq && lens === 'memories') {
       lastAppliedFocusCaptureSeq = focusCaptureSeq
+      omnibarMode = 'write'
       requestAnimationFrame(() => rememberInputEl?.focus())
     }
   })
@@ -345,7 +363,6 @@
 
   // Anchor timing controls & BRC-100 signing gate
   let anchoring = $state(false)
-  let policyBusy = $state(false)
   let proving = $state(false)
   let brc100Prompt = $state<string | null>(null)
   const brc100Gate = $derived(canSignWithBrc100(s.treasury.brc100, s.network))
@@ -522,22 +539,6 @@
     }
   })
 
-  async function setAnchorMode(mode: 'auto' | 'manual') {
-    if (policyBusy || anchorMode === mode) return
-    policyBusy = true
-    try {
-      const r = await operatorJSON<{ ok?: boolean; error?: string }>('POST', '/v1/anchor/policy', { mode }, 'Update anchor schedule')
-      if (!r || !r.ok) {
-        if (r) onToast(r.data.error ?? 'Could not update anchor schedule', true)
-        return
-      }
-      onToast(mode === 'auto' ? `Auto-seal enabled (${cadenceSec}s)` : 'Manual sealing enabled')
-      await onRefresh()
-    } finally {
-      policyBusy = false
-    }
-  }
-
   const qsLiveAgents = $derived(dockedApps.filter((c) => isDockLiveState(c)).length)
   const qsDockedCount = $derived(dockedApps.filter((c) => c.docked || c.health === 'verified').length)
   const qsAgentDone = $derived(qsLiveAgents > 0 || qsDockedCount > 0)
@@ -631,8 +632,9 @@
   }
 
   function prefillQuickstartMemory(sample: string) {
+    omnibarMode = 'write'
     rememberText = sample
-    rememberInputEl?.focus()
+    requestAnimationFrame(() => rememberInputEl?.focus())
   }
 
   async function runQuickstartProof() {
@@ -764,6 +766,9 @@
         'Connect your wallet to lock notes permanently.'
       return
     }
+    const draftKeys = (s.feed ?? [])
+      .filter((f) => !f.anchorTxid && !f.settled && (!shard || f.shard === shard))
+      .map((f) => `${f.shard}#${f.seq}`)
     const targets = shard
       ? [shard]
       : Array.from(new Set((s.feed ?? []).filter((f) => !f.anchorTxid && !f.settled).map((f) => f.shard))).slice(0, 6)
@@ -785,6 +790,14 @@
       brc100Prompt = null
       onToast('Locked & tamper-proof')
       await onRefresh()
+      if (draftKeys.length > 0) {
+        recentlyLockedKeys = new Set(draftKeys)
+        if (sealFlashTimer) clearTimeout(sealFlashTimer)
+        sealFlashTimer = setTimeout(() => {
+          recentlyLockedKeys = new Set()
+          sealFlashTimer = null
+        }, 2100)
+      }
     } finally {
       anchoring = false
     }
@@ -1158,6 +1171,7 @@
   }
 
   function openCreateOutputRule() {
+    omnibarMode = 'write'
     onSelectLens('memories')
     if (notebooks.some((n) => n.id === 'output-rules')) {
       newNotebookMode = false
@@ -1236,7 +1250,9 @@
   <TelemetryDashboard {onRefresh} {onToast} />
 {:else if lens === 'verify'}
   <section class="verify-solo" aria-label="Check proof">
-    <p class="lens-sub mut sm">Check if an AI answer really came from saved notes — and was never edited.</p>
+    {#if !externalVerify}
+      <p class="lens-sub mut sm">Check if an AI answer really came from saved notes — and was never edited.</p>
+    {/if}
 
     {#if externalVerify}
       <form
@@ -1255,11 +1271,27 @@
           placeholder="Paste a proof code or JSON…"
           disabled={verifyBusy}
         />
-        <button type="button" class="sub-btn" disabled={verifyBusy} onclick={() => verifyPickerEl?.click()}>
-          Choose file
+        <button
+          type="button"
+          class="omni-ico"
+          disabled={verifyBusy}
+          aria-label="Choose proof file"
+          title="Choose proof file (.receipt.json)"
+          onclick={() => verifyPickerEl?.click()}
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
         </button>
         {#if verifyInput.trim()}
-          <button type="submit" class="omni-go" disabled={verifyBusy}>{verifyBusy ? 'Checking…' : 'Check proof'}</button>
+          <button type="submit" class="omni-go" disabled={verifyBusy}>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+            <span>{verifyBusy ? 'Checking…' : 'Check'}</span>
+          </button>
         {/if}
       </form>
     {/if}
@@ -1269,11 +1301,9 @@
     {/if}
 
     {#if externalVerify && (verifySamples.length > 0 || externalVerify.token || lastCleanToken)}
-      <div class="sample-row" role="group" aria-label="Sample proofs">
+      <div class="sample-row" role="group" aria-label="Quick proof actions">
         {#if verifySamples.length > 0}
-          <span class="mut sm">Try another proof:</span>
-          {#each verifySamples as sample, idx (sample.id)}
-            {#if idx > 0}<span class="mut sm" aria-hidden="true">·</span>{/if}
+          {#each verifySamples as sample (sample.id)}
             <button
               type="button"
               class="sample-btn"
@@ -1285,19 +1315,28 @@
                 void verifyTokenOrJson(sample.token)
               }}
             >
-              {sample.label}
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+              <span>{sample.id === 'spv' ? 'Latest proof' : sample.label}</span>
             </button>
           {/each}
         {/if}
         {#if externalVerify.token || lastCleanToken}
-          {#if verifySamples.length > 0}<span class="mut sm" aria-hidden="true">·</span>{/if}
           {#if tamperActive}
             <button type="button" class="sample-btn active" disabled={verifyBusy} onclick={() => void restoreCleanProof()}>
-              Undo fake edit
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 7v6h6" />
+                <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+              </svg>
+              <span>Undo tamper</span>
             </button>
           {:else}
             <button type="button" class="sample-btn bad-sample" disabled={verifyBusy} onclick={() => void tamperCurrentProof()}>
-              Simulate a fake edit
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+              <span>Test tamper</span>
             </button>
           {/if}
         {/if}
@@ -1305,17 +1344,29 @@
     {/if}
 
     {#if tamperActive && externalVerify}
-      <div class="tamper-banner" role="status" data-testid="tamper-demo-banner">
+      <div class="tamper-banner tamper-shake" role="status" data-testid="tamper-demo-banner">
         <div class="tb-top">
           <strong>✕ Rejected: Tampering detected</strong>
           <button type="button" class="sample-btn active" disabled={verifyBusy} onclick={() => void restoreCleanProof()}>
-            Undo fake edit
+            Undo tamper
           </button>
         </div>
         {#if tamperDiff}
+          {@const diffTokens = diffTamperedTokens(tamperDiff.before, tamperDiff.after)}
           <div class="tb-diff xs">
             <div><span class="mut">Before:</span> <span class="ink2">{tamperDiff.before}</span></div>
-            <div><span class="bad">Fake edit:</span> <span class="bad">{tamperDiff.after}</span></div>
+            <div>
+              <span class="bad">Fake edit:</span>
+              <span class="ink2">
+                {#each diffTokens as tok, i (i)}
+                  {#if tok.changed}
+                    <mark class="tamper-word" data-testid="tamper-changed-word">{tok.text}</mark>
+                  {:else}
+                    {tok.text}
+                  {/if}
+                {/each}
+              </span>
+            </div>
           </div>
         {:else}
           <div class="xs mut">We changed 1 letter inside the saved proof and Nektar immediately rejected it.</div>
@@ -1328,6 +1379,7 @@
         data={externalVerify.data}
         token={externalVerify.token}
         verifyUrl={externalVerify.url}
+        network={s.network}
         {developerMode}
         stampAnimate
         onOpenSource={(shard, seq) =>
@@ -1367,8 +1419,19 @@
             placeholder="Paste a proof code here…"
             disabled={verifyBusy}
           />
-          <button type="button" class="sub-btn" disabled={verifyBusy} onclick={() => verifyPickerEl?.click()}>
-            Choose file
+          <button
+            type="button"
+            class="omni-ico"
+            disabled={verifyBusy}
+            aria-label="Choose proof file"
+            title="Choose proof file (.receipt.json)"
+            onclick={() => verifyPickerEl?.click()}
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
           </button>
           <button type="submit" class="omni-go" disabled={verifyBusy || !verifyInput.trim()}>
             {verifyBusy ? 'Checking…' : 'Check proof'}
@@ -1455,156 +1518,284 @@
   <div class="split">
     <section class="list-col" aria-label="Notes list">
       {#if lens === 'memories'}
-        <!-- Calm Capture Bar (Input flush-left, target notebook quiet on the right) -->
-        <form class="omnibar" class:recording={notesVoiceListening} onsubmit={saveFact}>
-          <label class="sr-only" for="remember-input">Write a note or rule</label>
-          <input
-            id="remember-input"
-            bind:this={rememberInputEl}
-            type="text"
-            class="omni-in"
-            bind:value={rememberText}
-            placeholder={notesVoiceListening
-              ? 'Listening… speak a note or rule'
-              : (!newNotebookMode && rememberShard === 'output-rules') || (newNotebookMode && sanitizeNotebookSlug(newNotebookName) === 'output-rules')
-                ? 'Example: Use bullets and never use JSON  (or: format: table)'
-                : 'Write a note or rule for your AI…'}
-            disabled={rememberBusy}
-            onkeydown={(e) => {
-              if (e.key === 'Escape' && notesVoiceListening) {
-                e.preventDefault()
-                stopNotesVoice(false)
-              }
-            }}
-          />
-          <button
-            type="button"
-            class="omni-voice"
-            class:listening={notesVoiceListening}
-            aria-label={notesVoiceListening ? 'Stop voice dictation' : 'Dictate note by voice'}
-            aria-pressed={notesVoiceListening}
-            title={notesVoiceListening ? 'Stop dictation (Esc)' : 'Voice input (speech to text)'}
-            data-testid="notes-voice-btn"
-            disabled={rememberBusy}
-            onclick={toggleNotesVoice}
-          >
-            {#if notesVoiceListening}
-              <span class="omni-rec-dot" aria-hidden="true"></span>
-              <span>Stop</span>
-            {:else}
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <line x1="12" x2="12" y1="19" y2="22" />
+        <!-- Unified Write & Search Bar -->
+        {#if omnibarMode === 'search'}
+          <div class="omnibar searching" role="search" aria-label="Search notes" data-testid="notes-search-bar">
+            <span class="omni-lead" class:on={Boolean(searchQuery.trim())} aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
-            {/if}
-          </button>
-          {#if newNotebookMode}
+            </span>
+            <label class="sr-only" for="notes-search-input">Search notes</label>
             <input
+              id="notes-search-input"
+              bind:this={searchInputEl}
+              type="search"
+              class="omni-in"
+              bind:value={searchQuery}
+              placeholder="Search notes…"
+              aria-label="Search notes"
+              onkeydown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  if (searchQuery) searchQuery = ''
+                  else exitSearchMode(false)
+                }
+              }}
+            />
+            {#if searchQuery}
+              <button
+                type="button"
+                class="omni-ico"
+                aria-label="Clear search"
+                title="Clear search"
+                onclick={() => {
+                  searchQuery = ''
+                  searchInputEl?.focus()
+                }}
+              >
+                ×
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="omni-ico"
+              class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
+              aria-expanded={memFiltersOpen}
+              aria-label={clearanceFilter !== 'all' || asOfBlock !== null ? 'Filter notes (active)' : 'Filter notes'}
+              title="Filter notes by privacy or history"
+              data-testid="memories-filters-toggle"
+              onclick={() => (memFiltersOpen = !memFiltersOpen)}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+              </svg>
+              {#if clearanceFilter !== 'all' || asOfBlock !== null}
+                <span class="ico-dot" aria-hidden="true"></span>
+              {/if}
+            </button>
+            <button
+              type="button"
+              class="omni-ico"
+              aria-label="Back to writing notes"
+              title="Back to writing notes (Esc)"
+              data-testid="omnibar-write-toggle"
+              onclick={() => exitSearchMode(false)}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
+          </div>
+        {:else}
+          <form class="omnibar" class:recording={notesVoiceListening} onsubmit={saveFact}>
+            <label class="sr-only" for="remember-input">Write a note or rule</label>
+            <input
+              id="remember-input"
+              bind:this={rememberInputEl}
               type="text"
-              class="nb-new-in mono"
-              bind:value={newNotebookName}
-              placeholder="new-notebook"
-              aria-label="New notebook name"
-              data-testid="capture-new-notebook-input"
+              class="omni-in"
+              bind:value={rememberText}
+              placeholder={notesVoiceListening
+                ? 'Listening… speak a note or rule'
+                : (!newNotebookMode && rememberShard === 'output-rules') || (newNotebookMode && sanitizeNotebookSlug(newNotebookName) === 'output-rules')
+                  ? 'Example: Use bullets and never use JSON  (or: format: table)'
+                  : 'Write a note or rule for your AI…'}
               disabled={rememberBusy}
+              onkeydown={(e) => {
+                if (e.key === 'Escape' && notesVoiceListening) {
+                  e.preventDefault()
+                  stopNotesVoice(false)
+                }
+              }}
             />
             <button
               type="button"
-              class="omni-ico nb-cancel"
-              title="Use existing notebook"
-              aria-label="Cancel new notebook"
-              onclick={() => {
-                newNotebookMode = false
-                newNotebookName = ''
-              }}
+              class="omni-ico"
+              class:on={Boolean(searchQuery.trim()) || clearanceFilter !== 'all' || asOfBlock !== null}
+              aria-label="Search notes"
+              title={searchQuery.trim() ? `Searching "${searchQuery.trim()}" — click to edit` : 'Search & filter notes'}
+              data-testid="omnibar-search-toggle"
+              onclick={enterSearchMode}
             >
-              ×
-            </button>
-          {:else}
-            <select
-              class="nb-target-sel"
-              value={rememberShard}
-              aria-label="Target notebook"
-              data-testid="capture-notebook-select"
-              disabled={rememberBusy}
-              onchange={(e) => {
-                const v = e.currentTarget.value
-                if (v === '__new__') {
-                  newNotebookMode = true
-                  newNotebookName = ''
-                } else {
-                  rememberShard = v
-                }
-              }}
-            >
-              {#if !notebooks.some((n) => n.id === 'default')}
-                <option value="default">default</option>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              {#if searchQuery.trim() || clearanceFilter !== 'all' || asOfBlock !== null}
+                <span class="ico-dot" aria-hidden="true"></span>
               {/if}
-              {#each notebooks as nb (nb.id)}
-                <option value={nb.id}>{nb.name}</option>
-              {/each}
-              <option value="__new__">+ New notebook…</option>
-            </select>
-          {/if}
-          {#if rememberText.trim()}
-            <button type="submit" class="omni-go" disabled={rememberBusy}>{rememberBusy ? 'Saving…' : 'Save'}</button>
-          {/if}
-        </form>
-
-        <div class="cap-util-row">
-          <div class="cap-util-left">
+            </button>
             <button
               type="button"
-              class="cap-opt-link xs"
-              class:on={rememberOptsOpen || rememberModality !== 'fact' || rememberLevel !== 25 || Boolean(rememberSourceCoord)}
-              onclick={() => (rememberOptsOpen = !rememberOptsOpen)}
-              aria-expanded={rememberOptsOpen}
-              data-testid="remember-options-toggle"
+              class="omni-voice"
+              class:listening={notesVoiceListening}
+              aria-label={notesVoiceListening ? 'Stop voice dictation' : 'Dictate note by voice'}
+              aria-pressed={notesVoiceListening}
+              title={notesVoiceListening ? 'Stop dictation (Esc)' : 'Voice input (speech to text)'}
+              data-testid="notes-voice-btn"
+              disabled={rememberBusy}
+              onclick={toggleNotesVoice}
             >
-              {rememberOptsOpen ? 'Hide options ▴' : 'More options ▾'}
-              {#if rememberLevel !== 25}
-                <span class="amber">· {clearanceTierForLevel(rememberLevel).label}</span>
-              {/if}
-              {#if rememberSourceCoord}
-                <span class="ok">· Linked</span>
+              {#if notesVoiceListening}
+                <span class="voice-eq" data-testid="notes-voice-eq" aria-hidden="true">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </span>
+                <span>Stop</span>
+              {:else}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
               {/if}
             </button>
-            {#if smartNotebookSuggestion}
+            <button
+              type="button"
+              class="omni-ico"
+              class:on={rememberOptsOpen || rememberModality !== 'fact' || rememberLevel !== 25 || Boolean(rememberSourceCoord)}
+              aria-label={rememberOptsOpen ? 'Hide note options' : 'Note options (privacy, type, linked note)'}
+              aria-expanded={rememberOptsOpen}
+              title={rememberOptsOpen ? 'Hide note options' : 'Note options (privacy, type, linked note)'}
+              data-testid="remember-options-toggle"
+              onclick={() => (rememberOptsOpen = !rememberOptsOpen)}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 7h4M12 7h8M4 17h10M18 17h2" />
+                <circle cx="10" cy="7" r="2" />
+                <circle cx="16" cy="17" r="2" />
+              </svg>
+              {#if rememberModality !== 'fact' || rememberLevel !== 25 || Boolean(rememberSourceCoord)}
+                <span class="ico-dot" aria-hidden="true"></span>
+              {/if}
+            </button>
+            <button
+              type="button"
+              class="omni-ico"
+              class:on={importOpen}
+              aria-label={importOpen ? 'Close import' : 'Import files or notes'}
+              aria-expanded={importOpen}
+              title={importOpen ? 'Close import' : 'Import files, URLs, or .nkt pack'}
+              data-testid="memories-import-toggle"
+              onclick={() => (importOpen = !importOpen)}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+            </button>
+            {#if newNotebookMode}
+              <input
+                type="text"
+                class="nb-new-in mono"
+                bind:value={newNotebookName}
+                placeholder="new-notebook"
+                aria-label="New notebook name"
+                data-testid="capture-new-notebook-input"
+                disabled={rememberBusy}
+              />
               <button
                 type="button"
-                class="smart-nb-chip xs"
-                data-testid="smart-notebook-chip"
-                title={smartNotebookSuggestion.reason}
+                class="omni-ico nb-cancel"
+                title="Use existing notebook"
+                aria-label="Cancel new notebook"
                 onclick={() => {
-                  rememberShard = smartNotebookSuggestion.shard
+                  newNotebookMode = false
+                  newNotebookName = ''
                 }}
               >
-                → {smartNotebookSuggestion.name}
+                ×
               </button>
+            {:else}
+              <select
+                class="nb-target-sel"
+                value={rememberShard}
+                aria-label="Target notebook"
+                data-testid="capture-notebook-select"
+                disabled={rememberBusy}
+                onchange={(e) => {
+                  const v = e.currentTarget.value
+                  if (v === '__new__') {
+                    newNotebookMode = true
+                    newNotebookName = ''
+                  } else {
+                    rememberShard = v
+                  }
+                }}
+              >
+                {#if !notebooks.some((n) => n.id === 'default')}
+                  <option value="default">default</option>
+                {/if}
+                {#each notebooks as nb (nb.id)}
+                  <option value={nb.id}>{nb.name}</option>
+                {/each}
+                <option value="__new__">+ New notebook…</option>
+              </select>
             {/if}
-            {#if rememberText.trim().length > 0 && !rememberOptsOpen}
-              <span class="xs mut2" title={clearanceTierForLevel(rememberLevel).description}>
-                Access: {clearanceTierForLevel(rememberLevel).label}
-              </span>
+            {#if rememberText.trim()}
+              <button type="submit" class="omni-go" disabled={rememberBusy}>{rememberBusy ? 'Saving…' : 'Save'}</button>
             {/if}
-          </div>
-          <div class="cap-util-right">
-            <button
-              type="button"
-              class="cap-opt-link xs"
-              class:on={importOpen}
-              aria-expanded={importOpen}
-              onclick={() => (importOpen = !importOpen)}
-              data-testid="memories-import-toggle"
-            >
-              {importOpen ? 'Close import ▴' : '+ Import'}
-            </button>
-          </div>
-        </div>
+          </form>
+        {/if}
 
-        {#if rememberOptsOpen}
-          <div class="sub-bar cap-opts" data-testid="remember-options-drawer">
+        {#if (omnibarMode === 'write' && (smartNotebookSuggestion || (rememberText.trim().length > 0 && !rememberOptsOpen) || rememberLevel !== 25 || rememberSourceCoord || Boolean(searchQuery.trim()) || clearanceFilter !== 'all'))}
+          <div class="cap-util-row">
+            <div class="cap-util-left">
+              {#if smartNotebookSuggestion}
+                <button
+                  type="button"
+                  class="smart-nb-chip xs"
+                  data-testid="smart-notebook-chip"
+                  title={smartNotebookSuggestion.reason}
+                  onclick={() => {
+                    rememberShard = smartNotebookSuggestion.shard
+                  }}
+                >
+                  → {smartNotebookSuggestion.name}
+                </button>
+              {/if}
+              {#if rememberLevel !== 25}
+                <span class="xs amber">Access: {clearanceTierForLevel(rememberLevel).label}</span>
+              {:else if rememberText.trim().length > 0 && !rememberOptsOpen}
+                <span class="xs mut2" title={clearanceTierForLevel(rememberLevel).description}>
+                  Access: {clearanceTierForLevel(rememberLevel).label}
+                </span>
+              {/if}
+              {#if rememberSourceCoord}
+                <span class="xs ok">· Linked note</span>
+              {/if}
+              {#if searchQuery.trim()}
+                <button
+                  type="button"
+                  class="smart-nb-chip xs"
+                  onclick={() => {
+                    searchQuery = ''
+                  }}
+                >
+                  Search: “{searchQuery.trim()}” ×
+                </button>
+              {/if}
+              {#if clearanceFilter !== 'all'}
+                <button
+                  type="button"
+                  class="smart-nb-chip xs"
+                  onclick={() => {
+                    clearanceFilter = 'all'
+                  }}
+                >
+                  Access filter ×
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/if}
+
+        {#if omnibarMode === 'write' && rememberOptsOpen}
+          <div class="sub-bar cap-opts" transition:slide={accordionSlide(160)} data-testid="remember-options-drawer">
             <label class="cap-lbl xs mut">
               <span>Note type</span>
               <select
@@ -1665,8 +1856,8 @@
           </div>
         {/if}
 
-        {#if importOpen}
-          <div class="sub-bar">
+        {#if omnibarMode === 'write' && importOpen}
+          <div class="sub-bar" transition:slide={accordionSlide(160)}>
             <input
               type="text"
               class="sub-in"
@@ -1689,7 +1880,7 @@
           </div>
         {/if}
 
-        {#if !preCommitCheck.consistent && preCommitCheck.reason}
+        {#if omnibarMode === 'write' && !preCommitCheck.consistent && preCommitCheck.reason}
           <div class="precommit-warn" role="alert" data-testid="precommit-conflict-warn">
             <strong class="amber xs">Conflicts with an earlier note</strong>
             <div class="pc-row xs">
@@ -1713,65 +1904,6 @@
           </div>
         {/if}
 
-        <!-- Calm Draft Status Banner (only visible when drafts exist) -->
-        {#if queuedCount > 0 || developerMode}
-          <div class="seal-bar" role="region" aria-label="Draft locking status">
-            <div class="sb-left">
-              {#if queuedCount > 0}
-                <svg viewBox="0 0 16 16" width="16" height="16" class="cadence-ring" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6" class="cr-bg" />
-                  {#if anchorMode === 'auto'}
-                    <circle cx="8" cy="8" r="6" class="cr-fg" stroke-dasharray={ringCirc} stroke-dashoffset={ringOffset} />
-                  {/if}
-                </svg>
-                <span class="sb-status">
-                  <strong class="amber num">{queuedCount} {queuedCount === 1 ? 'draft' : 'drafts'}</strong>
-                  <span class="mut">
-                    {#if anchorMode === 'auto' && brc100Gate.allowed}
-                      · locking in <span class="mono">{countdownSec}s</span>
-                    {:else}
-                      · waiting to lock
-                    {/if}
-                  </span>
-                </span>
-              {:else}
-                <span class="sealed-dot" aria-hidden="true"></span>
-                <span class="sb-status mut">All notes locked</span>
-              {/if}
-            </div>
-
-            <div class="sb-right">
-              {#if developerMode}
-                <div class="seg" role="group" aria-label="Locking schedule">
-                  <button
-                    type="button"
-                    class:on={anchorMode === 'auto'}
-                    aria-pressed={anchorMode === 'auto'}
-                    disabled={policyBusy}
-                    onclick={() => void setAnchorMode('auto')}
-                  >
-                    Auto {cadenceSec}s
-                  </button>
-                  <button
-                    type="button"
-                    class:on={anchorMode === 'manual'}
-                    aria-pressed={anchorMode === 'manual'}
-                    disabled={policyBusy}
-                    onclick={() => void setAnchorMode('manual')}
-                  >
-                    Manual
-                  </button>
-                </div>
-              {/if}
-              {#if queuedCount > 0}
-                <button type="button" class="seal-now" disabled={anchoring} onclick={() => void anchorShard()}>
-                  {anchoring ? 'Locking…' : 'Lock now'}
-                </button>
-              {/if}
-            </div>
-          </div>
-        {/if}
-
         {#if brc100Prompt && !brc100Gate.allowed}
           <div class="brc-gate-bar" role="status" aria-live="polite">
             <span class="bg-dot" aria-hidden="true"></span>
@@ -1783,23 +1915,8 @@
           </div>
         {/if}
 
-        <!-- Search + Filters Row -->
-        <div class="list-toolbar">
-          <input type="search" class="sub-in" bind:value={searchQuery} placeholder="Search notes…" aria-label="Search notes" />
-          <button
-            type="button"
-            class="sub-btn"
-            class:on={memFiltersOpen || clearanceFilter !== 'all' || asOfBlock !== null}
-            aria-expanded={memFiltersOpen}
-            data-testid="memories-filters-toggle"
-            onclick={() => (memFiltersOpen = !memFiltersOpen)}
-          >
-            Filters{#if clearanceFilter !== 'all' || asOfBlock !== null} · active{/if} {memFiltersOpen ? '▴' : '▾'}
-          </button>
-        </div>
-
-        {#if memFiltersOpen}
-          <div class="sub-bar filters-drawer" data-testid="memories-filters-drawer">
+        {#if omnibarMode === 'search' && memFiltersOpen}
+          <div class="sub-bar filters-drawer" transition:slide={accordionSlide(160)} data-testid="memories-filters-drawer">
             <label class="cap-lbl xs mut">
               <span>Who can read this</span>
               <select
@@ -1910,15 +2027,17 @@
             {@const listed = listedByShard.get(f.shard)}
             {@const cascadeHit = cascadeByCoord.get(`${f.shard}#${f.seq}`)}
             {@const active = isSelected({ kind: 'fact', shard: f.shard, seq: f.seq })}
+            {@const justLocked = recentlyLockedKeys.has(`${f.shard}#${f.seq}`)}
             <button
               type="button"
               role="option"
               aria-selected={active}
               class="mem-row"
               class:active
+              class:just-locked={justLocked}
               onclick={() => selectNode({ kind: 'fact', shard: f.shard, seq: f.seq })}
             >
-              <span class="mem-glyph" class:sealed={info.sealed} class:draft={!info.sealed} aria-hidden="true"></span>
+              <span class="mem-glyph" class:sealed={info.sealed} class:draft={!info.sealed} class:just-locked={justLocked} aria-hidden="true"></span>
               <div class="mr-main">
                 <span class="mr-txt" class:dim={info.locked}>{info.title}</span>
                 <span class="mr-sub">
@@ -1935,7 +2054,19 @@
                   {#if f.retracted}
                     <span class="bad">· Outdated</span>
                   {:else if !info.sealed}
-                    <span class="amber">· Draft</span>
+                    <span
+                      class="unlocked-badge"
+                      data-testid="note-unlocked-badge"
+                      title={anchorMode === 'auto' && brc100Gate.allowed
+                        ? `Not locked yet · auto-locking in ${countdownSec}s`
+                        : 'Not locked yet — open note to lock'}
+                    >
+                      <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                        <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                      </svg>
+                      Not locked
+                    </span>
                   {:else if f.origin === 'bought'}
                     <span class="ok">· Bought</span>
                   {:else if listed?.active}
@@ -1947,9 +2078,31 @@
             </button>
           {:else}
             <div class="empty">
-              {originFilter === 'bought'
-                ? 'No bought packs yet. Unlock a knowledge pack in Store and it appears here.'
-                : 'Type above to save your first note or rule.'}
+              {#if searchQuery.trim()}
+                <div class="empty-search">
+                  <span>No notes match “{searchQuery.trim()}”.</span>
+                  <div class="empty-search-acts">
+                    <button type="button" class="pc-link" onclick={() => (searchQuery = '')}>Clear search</button>
+                    <span class="mut" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      class="pc-link"
+                      data-testid="save-search-as-note-btn"
+                      onclick={() => {
+                        rememberText = searchQuery.trim()
+                        searchQuery = ''
+                        exitSearchMode(false)
+                      }}
+                    >
+                      Save as a note →
+                    </button>
+                  </div>
+                </div>
+              {:else if originFilter === 'bought'}
+                No bought packs yet. Unlock a knowledge pack in Store and it appears here.
+              {:else}
+                Type above to save your first note or rule.
+              {/if}
             </div>
           {/each}
         </div>
@@ -2138,29 +2291,33 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 0.5rem;
+    gap: 0.75rem;
     flex-wrap: wrap;
-    padding: 0 0.2rem;
+    padding: 0 0.15rem;
   }
   .sample-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     background: none;
     border: 0;
     padding: 0;
-    color: var(--amber);
-    font-size: var(--text-sm);
+    color: var(--mut);
+    font-size: 12.5px;
     font-weight: 500;
     cursor: pointer;
+    transition: color 130ms var(--ease);
   }
   .sample-btn:hover,
   .sample-btn.active {
-    text-decoration: underline;
     color: var(--ink);
   }
   .sample-btn.bad-sample {
     color: var(--bad);
   }
   .sample-btn.bad-sample:hover {
-    color: #fecaca;
+    color: var(--bad);
+    text-decoration: underline;
   }
   .brc-gate-bar {
     display: flex;
@@ -2246,6 +2403,7 @@
   .omnibar.recording {
     border-color: var(--bad);
     box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14);
+    animation: rec-halo 1.9s ease-in-out infinite;
   }
   .omni-voice {
     display: inline-flex;
@@ -2274,13 +2432,32 @@
     background: rgba(220, 38, 38, 0.12);
     padding: 0 0.5rem;
   }
-  .omni-rec-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--bad);
+  .voice-eq {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 12px;
     flex-shrink: 0;
-    animation: nektar-sonar 1.2s ease-out infinite;
+  }
+  .voice-eq span {
+    width: 2px;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--bad);
+    transform-origin: center;
+    animation: eq-bounce 780ms ease-in-out infinite;
+  }
+  .voice-eq span:nth-child(1) { animation-delay: 0ms; }
+  .voice-eq span:nth-child(2) { animation-delay: 140ms; }
+  .voice-eq span:nth-child(3) { animation-delay: 280ms; }
+  .voice-eq span:nth-child(4) { animation-delay: 90ms; }
+  @keyframes eq-bounce {
+    0%, 100% { transform: scaleY(0.28); opacity: 0.72; }
+    50% { transform: scaleY(1); opacity: 1; }
+  }
+  @keyframes rec-halo {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14); }
+    50% { box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.22); }
   }
   .omni-in {
     flex: 1;
@@ -2312,6 +2489,9 @@
     color: var(--ink);
   }
   .omni-go {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
     background: var(--amber);
     color: var(--on-amber);
     border: 0;
@@ -2326,81 +2506,20 @@
     opacity: 0.45;
   }
 
-  /* Seal Heartbeat & Cadence Bar */
-  .seal-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.65rem;
-    flex-wrap: wrap;
-    padding: 0.45rem 0.2rem;
-    border-bottom: 1px solid var(--line);
+  .omnibar.searching {
+    border-color: var(--amber-line);
+    padding-left: 0.65rem;
   }
-  .sb-left {
-    display: flex;
-    align-items: center;
-    gap: 0.48rem;
-    min-width: 0;
-  }
-  .sb-status {
-    font-size: var(--text-sm);
-  }
-  .cadence-ring {
-    transform: rotate(-90deg);
-    flex-shrink: 0;
-  }
-  .cr-bg {
-    fill: none;
-    stroke: var(--line2);
-    stroke-width: 1.7;
-  }
-  .cr-fg {
-    fill: none;
-    stroke: var(--amber);
-    stroke-width: 1.9;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 450ms linear;
-  }
-  .sealed-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--ok);
-    flex-shrink: 0;
-  }
-  .sb-right {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  /* Segmented Controls */
-  .seg {
+  .omni-lead {
     display: inline-flex;
     align-items: center;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--bg-deep);
-    border: 1px solid var(--line);
-  }
-  .seg button {
-    border: 0;
-    background: transparent;
+    justify-content: center;
     color: var(--mut);
-    font-size: 12px;
-    font-weight: 500;
-    padding: 0.24rem 0.55rem;
-    border-radius: 6px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+    flex-shrink: 0;
   }
-  .seg button.on {
-    background: var(--surf2);
-    color: var(--ink);
-    font-weight: 600;
+  .omni-lead.on {
+    color: var(--amber);
   }
-
   .seal-now {
     background: var(--amber);
     color: var(--on-amber);
@@ -2522,12 +2641,31 @@
     border-radius: 50%;
     justify-self: center;
   }
+  .mem-row.just-locked {
+    animation: row-seal-shimmer 780ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
   .mem-glyph.sealed {
     background: var(--ok);
+  }
+  .mem-glyph.just-locked {
+    animation: glyph-seal-pop 300ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .mem-glyph.draft {
     border: 1.8px solid var(--amber);
     background: transparent;
+  }
+  @keyframes row-seal-shimmer {
+    0% {
+      background-color: var(--ok-soft);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+  @keyframes glyph-seal-pop {
+    0% { transform: scale(0.6); }
+    65% { transform: scale(1.32); }
+    100% { transform: scale(1); }
   }
 
   .mr-main {
@@ -2557,11 +2695,34 @@
     color: var(--mut);
     flex-wrap: wrap;
   }
+  .unlocked-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.24rem;
+    padding: 0.05rem 0.42rem;
+    border-radius: 999px;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-line);
+    color: var(--amber);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
 
   .empty {
     padding: 2.2rem 0.5rem;
     color: var(--mut);
     font-size: var(--text-sm);
+  }
+  .empty-search {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .empty-search-acts {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
   }
 
   .cap-opts,
@@ -2667,6 +2828,38 @@
     color: var(--bad-ink);
     font-size: var(--text-sm);
   }
+  .tamper-banner.tamper-shake {
+    animation: tamper-shake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+  .tamper-word {
+    background: rgba(220, 38, 38, 0.22);
+    color: var(--bad);
+    font-weight: 700;
+    padding: 0.04rem 0.28rem;
+    border-radius: 4px;
+    animation: tamper-word-pulse 1.5s ease-in-out 2;
+  }
+  @keyframes tamper-shake {
+    0%, 100% { transform: translateX(0); }
+    18% { transform: translateX(-5px); }
+    38% { transform: translateX(5px); }
+    58% { transform: translateX(-3px); }
+    78% { transform: translateX(2.5px); }
+  }
+  @keyframes tamper-word-pulse {
+    0%, 100% { background: rgba(220, 38, 38, 0.2); }
+    50% { background: rgba(220, 38, 38, 0.36); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .omnibar.recording,
+    .voice-eq span,
+    .mem-row.just-locked,
+    .mem-glyph.just-locked,
+    .tamper-banner.tamper-shake,
+    .tamper-word {
+      animation: none;
+    }
+  }
   .tb-top {
     display: flex;
     align-items: center;
@@ -2694,35 +2887,33 @@
     gap: 0.5rem;
     padding: 0 0.15rem;
   }
-  .cap-util-left,
-  .cap-util-right {
+  .cap-util-left {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.55rem;
     min-width: 0;
   }
-  .cap-opt-link {
-    background: none;
-    border: 0;
-    padding: 0;
-    color: var(--mut);
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
+  .omni-ico {
+    position: relative;
   }
-  .cap-opt-link:hover,
-  .cap-opt-link.on {
-    color: var(--ink);
+  .omni-ico.on {
+    color: var(--amber);
+    background: var(--amber-soft);
   }
-  .list-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
+  .ico-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--amber);
   }
   .sub-btn.on {
     border-color: var(--amber);
     color: var(--amber);
+    background: var(--amber-soft);
   }
   .drop-card {
     display: flex;

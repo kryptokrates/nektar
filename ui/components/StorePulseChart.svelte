@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import type { State } from '../lib/types'
   import {
     buildMarketPulseSeries,
@@ -9,6 +10,7 @@
     type PulseRange
   } from '../lib/storePulse'
   import { SATS_TOOLTIP } from '../lib/copy'
+  import { interpolateNumber, prefersReducedMotion } from '../lib/motion'
 
   interface Props {
     s: State
@@ -37,8 +39,55 @@
     scrubIdx !== null && coords[scrubIdx] ? coords[scrubIdx] : coords[coords.length - 1] ?? null
   )
   const displayValue = $derived(activePoint ? activePoint.point.value : series.currentValue)
+
+  let rolledValue = $state<number | null>(null)
+  let currentRolledVal: number | null = null
+  let rollRaf: number | null = null
+  let lastTargetValue: number | null = null
+
+  function cancelRoll() {
+    if (rollRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rollRaf)
+    }
+    rollRaf = null
+  }
+
+  $effect(() => {
+    const target = displayValue
+    const isScrubbing = scrubIdx !== null
+    if (isScrubbing || lastTargetValue === null || lastTargetValue === target || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
+      cancelRoll()
+      if (currentRolledVal !== target) {
+        currentRolledVal = target
+        rolledValue = target
+      }
+      lastTargetValue = target
+      return
+    }
+    const startVal = currentRolledVal ?? lastTargetValue
+    lastTargetValue = target
+    cancelRoll()
+    const durationMs = 240
+    const startTs = performance.now()
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTs) / durationMs)
+      const next = interpolateNumber(startVal, target, progress)
+      currentRolledVal = next
+      rolledValue = next
+      if (progress < 1) {
+        rollRaf = requestAnimationFrame(tick)
+      } else {
+        rollRaf = null
+      }
+    }
+    rollRaf = requestAnimationFrame(tick)
+  })
+
+  onDestroy(() => cancelRoll())
+
+  const shownValue = $derived(scrubIdx !== null ? displayValue : (rolledValue ?? displayValue))
   const displayHeadline = $derived(
-    metric === 'earnings' ? `+${displayValue.toLocaleString()} sats` : `${displayValue.toLocaleString()} sats`
+    metric === 'earnings' ? `+${shownValue.toLocaleString()} sats` : `${shownValue.toLocaleString()} sats`
   )
   const displayDelta = $derived.by(() => {
     const first = series.points[0]?.value ?? 0
@@ -89,7 +138,11 @@
           {series.deltaSats >= 0 ? '↗' : '↘'} {Math.abs(series.deltaPct)}%
         </span>
         <span class="pm-sub xs mut">{series.subline}</span>
-        <span class="pm-chev xs mut2">Expand ▾</span>
+        <span class="pm-chev xs mut2" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m4 6 4 4 4-4" />
+          </svg>
+        </span>
       </button>
     </div>
   {:else}
@@ -160,13 +213,16 @@
 
         <button
           type="button"
-          class="fold-btn xs"
+          class="fold-btn"
           onclick={() => onToggleCollapsed?.()}
           data-testid="store-pulse-toggle"
           aria-expanded="true"
+          aria-label="Collapse market pulse chart"
           title="Collapse chart into compact bar"
         >
-          Collapse ▴
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m4 10 4-4 4 4" />
+          </svg>
         </button>
       </div>
     </div>
@@ -198,20 +254,24 @@
           <line x1="0" y1="22" x2={W} y2="22" stroke="var(--line)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke" />
           <line x1="0" y1="62" x2={W} y2="62" stroke="var(--line)" stroke-dasharray="2 4" vector-effect="non-scaling-stroke" />
 
-          {#if areaPath}
-            <path d={areaPath} fill={`url(#${gradId})`} />
-          {/if}
-          {#if linePath}
-            <path
-              d={linePath}
-              fill="none"
-              stroke={strokeColor}
-              stroke-width="2.1"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              vector-effect="non-scaling-stroke"
-            />
-          {/if}
+          {#key `${metric}-${range}`}
+            <g class="chart-series-fade">
+              {#if areaPath}
+                <path d={areaPath} fill={`url(#${gradId})`} />
+              {/if}
+              {#if linePath}
+                <path
+                  d={linePath}
+                  fill="none"
+                  stroke={strokeColor}
+                  stroke-width="2.1"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  vector-effect="non-scaling-stroke"
+                />
+              {/if}
+            </g>
+          {/key}
         </svg>
 
         {#if activePoint}
@@ -222,6 +282,7 @@
           {/if}
           <span
             class="live-halo"
+            class:breathing={scrubIdx === null}
             style={`left:${leftPct}%; top:${topPct}%; --dot-col:${strokeColor}`}
             aria-hidden="true"
           ></span>
@@ -380,16 +441,23 @@
     font-weight: 600;
   }
   .fold-btn {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
     background: transparent;
     border: 0;
-    padding: 0.2rem 0.35rem;
+    border-radius: 6px;
+    padding: 0;
     color: var(--mut);
     font: inherit;
     cursor: pointer;
-    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease);
   }
   .fold-btn:hover {
     color: var(--ink);
+    background: var(--surf2);
   }
   .chart-wrap {
     display: flex;
@@ -416,15 +484,39 @@
     border-left: 1px dashed var(--line2);
     pointer-events: none;
   }
+  .chart-series-fade {
+    animation: chart-fade-in 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes chart-fade-in {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+  }
   .live-halo {
     position: absolute;
     width: 16px;
     height: 16px;
     border-radius: 50%;
     background: var(--dot-col);
-    opacity: 0.2;
-    transform: translate(-50%, -50%);
+    opacity: 0.22;
+    transform: translate(-50%, -50%) scale(1);
     pointer-events: none;
+  }
+  .live-halo.breathing {
+    animation: pulse-radar 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+  @keyframes pulse-radar {
+    0% {
+      transform: translate(-50%, -50%) scale(0.85);
+      opacity: 0.34;
+    }
+    70% {
+      transform: translate(-50%, -50%) scale(1.75);
+      opacity: 0;
+    }
+    100% {
+      transform: translate(-50%, -50%) scale(1.75);
+      opacity: 0;
+    }
   }
   .live-dot {
     position: absolute;
@@ -435,6 +527,12 @@
     border: 2px solid var(--surf);
     transform: translate(-50%, -50%);
     pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chart-series-fade,
+    .live-halo.breathing {
+      animation: none;
+    }
   }
   .x-axis {
     display: flex;

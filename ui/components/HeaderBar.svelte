@@ -68,6 +68,60 @@
     if (marketEnabled) base.push({ id: 'market', label: 'Store' })
     return base
   })
+
+  let navEl = $state<HTMLElement | null>(null)
+  let indicator = $state<{ left: number; width: number; ready: boolean; animated: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+    animated: false
+  })
+  let hasMeasured = false
+  let lastLeft = -1
+  let lastWidth = -1
+
+  function measureIndicator(allowAnimate: boolean) {
+    if (!navEl) return
+    const activeBtn = navEl.querySelector<HTMLButtonElement>('.nav-tab.active')
+    if (!activeBtn) {
+      if (hasMeasured) {
+        hasMeasured = false
+        lastLeft = -1
+        lastWidth = -1
+        indicator = { left: 0, width: 0, ready: false, animated: false }
+      }
+      return
+    }
+    const inset = activeBtn.offsetWidth > 48 ? 13 : 6
+    const nextLeft = Math.round(activeBtn.offsetLeft + inset)
+    const nextWidth = Math.max(14, Math.round(activeBtn.offsetWidth - inset * 2))
+    const shouldAnimate = allowAnimate && hasMeasured
+    if (hasMeasured && nextLeft === lastLeft && nextWidth === lastWidth) return
+    hasMeasured = true
+    lastLeft = nextLeft
+    lastWidth = nextWidth
+    indicator = {
+      left: nextLeft,
+      width: nextWidth,
+      ready: true,
+      animated: shouldAnimate
+    }
+  }
+
+  $effect(() => {
+    // Re-measure whenever active tab or tab list changes
+    void lens
+    void tabs.length
+    if (!navEl) return
+    measureIndicator(true)
+  })
+
+  $effect(() => {
+    if (!navEl || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => measureIndicator(false))
+    ro.observe(navEl)
+    return () => ro.disconnect()
+  })
 </script>
 
 <header class="hdr">
@@ -90,19 +144,29 @@
       {/if}
     </button>
 
-    <nav class="primary-nav" aria-label="Workspace">
+    <nav class="primary-nav" bind:this={navEl} aria-label="Workspace">
       {#each tabs as tab (tab.id)}
         {@const active = lens === tab.id}
         <button
           type="button"
           class="nav-tab"
           class:active
+          class:fallback-line={!indicator.ready}
           aria-current={active ? 'page' : undefined}
           onclick={() => onSelectLens(tab.id)}
         >
           {tab.label}
         </button>
       {/each}
+      {#if indicator.ready}
+        <span
+          class="nav-indicator"
+          class:animated={indicator.animated}
+          data-testid="nav-indicator"
+          style={`transform: translateX(${indicator.left}px); width: ${indicator.width}px;`}
+          aria-hidden="true"
+        ></span>
+      {/if}
     </nav>
 
     <div class="utils">
@@ -151,7 +215,7 @@
 
       <button
         type="button"
-        class="util-pill"
+        class="ico-btn"
         class:on={sheet === 'settings'}
         onclick={() => onToggleSheet(sheet === 'settings' ? 'none' : 'settings')}
         aria-pressed={sheet === 'settings'}
@@ -159,13 +223,12 @@
         title="Settings"
         data-testid="header-settings-btn"
       >
-        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
           <path d="M4 6.5h4M12 6.5h8M4 12h10M18 12h2M4 17.5h6M14 17.5h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
           <circle cx="10" cy="6.5" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
           <circle cx="16" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
           <circle cx="12" cy="17.5" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
         </svg>
-        <span class="util-lbl">Settings</span>
       </button>
 
       <button
@@ -274,6 +337,7 @@
   }
 
   .primary-nav {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -305,7 +369,7 @@
     color: var(--ink);
     font-weight: 600;
   }
-  .nav-tab.active::after {
+  .nav-tab.active.fallback-line::after {
     content: '';
     position: absolute;
     left: 0.85rem;
@@ -314,6 +378,21 @@
     height: 2px;
     background: var(--amber);
     border-radius: 2px 2px 0 0;
+  }
+  .nav-indicator {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--amber);
+    border-radius: 2px 2px 0 0;
+    pointer-events: none;
+    will-change: transform, width;
+  }
+  .nav-indicator.animated {
+    transition:
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .utils {
@@ -468,6 +547,29 @@
     border-radius: 999px;
     padding: 0.04rem 0.35rem;
     margin-left: 0.1rem;
+    animation: wallet-bump-pop 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes wallet-bump-pop {
+    0% {
+      opacity: 0;
+      transform: translateY(3px) scale(0.86);
+    }
+    70% {
+      opacity: 1;
+      transform: translateY(-1px) scale(1.06);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-indicator.animated {
+      transition: none;
+    }
+    .w-bump {
+      animation: none;
+    }
   }
 
   @media (max-width: 720px) {

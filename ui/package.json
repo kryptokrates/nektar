@@ -9,7 +9,7 @@
     "build": "vite build",
     "check": "svelte-check",
     "knip": "knip",
-    "test": "node --experimental-strip-types --test lib/copy.test.ts lib/telemetry.test.ts lib/orderBook.test.ts lib/playground.test.ts lib/router.test.ts lib/trust.test.ts lib/governance.test.ts lib/friendlyUx.test.ts lib/visibility.test.ts lib/voiceInput.test.ts lib/storefront.test.ts lib/storePulse.test.ts",
+    "test": "node --experimental-strip-types --test lib/copy.test.ts lib/custodyZk.test.ts lib/telemetry.test.ts lib/orderBook.test.ts lib/playground.test.ts lib/router.test.ts lib/trust.test.ts lib/governance.test.ts lib/friendlyUx.test.ts lib/visibility.test.ts lib/voiceInput.test.ts lib/storefront.test.ts lib/storePulse.test.ts lib/motion.test.ts lib/proofChain.test.ts",
     "test:e2e": "playwright test"
   },
   "knip": {

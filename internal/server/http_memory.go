@@ -16,6 +16,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/buildinfo"
 	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -627,11 +628,16 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 		memoryMode = netName == "memory"
 		tracker = a.mem.Chain().Tracker()
 	}
+	var resolveHandlePub func(context.Context, string) (string, error)
+	if a.disc != nil {
+		resolveHandlePub = a.resolveBundleSignerHandlePub(memoryMode)
+	}
 	ver, err := memory.VerifyAuditBundle(r.Context(), &bundle, memory.AuditVerifyOptions{
 		Tracker:           tracker,
 		OfflineStructural: memoryMode,
 		AllowUnanchored:   memoryMode,
 		ExpectedNetwork:   netName,
+		ResolveHandlePub:  resolveHandlePub,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "verdict": "red", "error": err.Error()})
@@ -654,6 +660,9 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 		"receiptToken":             bundle.ReceiptToken,
 		"network":                  effNet,
 		"issuerPub":                bundle.Receipt.IssuerPub,
+		"signerIdentityPub":        ver.SignerIdentityPub,
+		"signerHandle":             ver.SignerHandle,
+		"handleVerified":           ver.HandleVerified,
 		"answer":                   bundle.Receipt.Answer,
 		"claims":                   bundle.Receipt.GroundedClaims,
 		"citations":                citations,
@@ -663,4 +672,28 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 		"verification":             ver,
 		"truthNote":                ver.TruthNote,
 	})
+}
+
+func (a *App) resolveBundleSignerHandlePub(memoryMode bool) func(context.Context, string) (string, error) {
+	return func(rCtx context.Context, handle string) (string, error) {
+		if pin, ok := a.disc.GetHandlePin(handle); ok && pin.IdentityPubHex != "" {
+			return pin.IdentityPubHex, nil
+		}
+		if rec, ok := a.disc.LocalClaimedHandle(); ok && strings.EqualFold(rec.Acct, handle) && rec.IdentityPubHex != "" {
+			return rec.IdentityPubHex, nil
+		}
+		if memoryMode {
+			return "", nil
+		}
+		hCtx, cancel := context.WithTimeout(rCtx, 4*time.Second)
+		defer cancel()
+		peer, rErr := a.disc.ResolveAgentCtx(hCtx, handle)
+		if rErr != nil {
+			if errors.Is(rErr, discovery.ErrHandleKeyChanged) {
+				return "", rErr
+			}
+			return "", nil
+		}
+		return peer.Pub, nil
+	}
 }

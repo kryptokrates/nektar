@@ -20,7 +20,7 @@
     needsOverride: boolean
     acquireBusyId: string | null
     brc100Allowed: boolean
-    brc100Code?: 'BRC100_DISCONNECTED' | 'BRC100_NETWORK_MISMATCH'
+    brc100Code?: 'BRC100_DISCONNECTED' | 'BRC100_NETWORK_MISMATCH' | 'BRC100_IDENTITY_MISMATCH'
     cachedProbe?: OfferProbeResult | null
     unlockedBuy?: RecentBuyAudit & { receiptToken?: string } | null
     ratingBusyId?: string | null
@@ -81,6 +81,7 @@
   let detailsOpen = $state(false)
   let bfingerBusy = $state(false)
   let bfingerVerified = $state<{ handle: string; identityPubKey?: string; tofuPinned?: boolean } | null>(null)
+  let bfingerMismatch = $state<string | null>(null)
 
   $effect(() => {
     if (offer.id !== lastOfferId) {
@@ -90,6 +91,7 @@
       probeErr = ''
       localProbe = null
       bfingerVerified = null
+      bfingerMismatch = null
       detailsOpen = false
     }
   })
@@ -157,14 +159,25 @@
   async function verifySellerBfinger() {
     if (bfingerBusy || !offer.sellerHandle) return
     bfingerBusy = true
+    bfingerMismatch = null
     try {
-      const r = await fetch(`/v1/identity/bfinger/resolve?handle=${encodeURIComponent(offer.sellerHandle)}`)
+      const qs = new URLSearchParams({ handle: offer.sellerHandle })
+      if (offer.sellerPub) qs.set('expectedPub', offer.sellerPub)
+      const r = await fetch(`/v1/identity/bfinger/resolve?${qs.toString()}`)
       const data = (await r.json().catch(() => ({}))) as {
         ok?: boolean
+        matched?: boolean
+        code?: string
         handle?: string
         identityPubKey?: string
         tofuPinned?: boolean
         error?: string
+      }
+      if (r.status === 409 || data.code === 'BFINGER_KEY_MISMATCH' || data.matched === false) {
+        bfingerVerified = null
+        bfingerMismatch = data.error ?? `${offer.sellerHandle} resolved to a different BSV Identity Key than this listing.`
+        onToast(bfingerMismatch, true)
+        return
       }
       if (!r.ok || !data.ok) {
         onToast(data.error ?? `Could not resolve ${offer.sellerHandle}`, true)
@@ -301,12 +314,15 @@
           type="button"
           class="verify-chip"
           class:verified={Boolean(bfingerVerified)}
+          class:mismatch={Boolean(bfingerMismatch)}
           disabled={bfingerBusy}
           onclick={() => void verifySellerBfinger()}
           data-testid="verify-seller-bfinger-btn"
           title="Verify bfinger handle against pinned BSV Identity Key"
         >
-          {#if bfingerVerified}
+          {#if bfingerMismatch}
+            ✕ Key mismatch
+          {:else if bfingerVerified}
             ✓ Pinned
           {:else if bfingerBusy}
             …
@@ -315,6 +331,9 @@
           {/if}
         </button>
       </div>
+      {#if bfingerMismatch}
+        <div class="bad xs" role="alert" data-testid="bfinger-mismatch-alert">{bfingerMismatch}</div>
+      {/if}
     </div>
 
     {#if onClose}
@@ -525,7 +544,9 @@
     {:else if !brc100Allowed}
       <div data-testid="inspector-brc100-gate">
         <button type="button" class="btn-pri full-btn" onclick={onOpenWalletSheet}>
-          {brc100Code === 'BRC100_NETWORK_MISMATCH'
+          {brc100Code === 'BRC100_IDENTITY_MISMATCH'
+            ? 'Switch BSV Desktop identity to unlock'
+            : brc100Code === 'BRC100_NETWORK_MISMATCH'
             ? 'Switch wallet mode to unlock'
             : `Connect BSV Desktop · ${fmtSatsLabel(offer.priceSats)}`}
         </button>
@@ -671,6 +692,10 @@
   .verify-chip.verified {
     border-color: var(--ok);
     color: var(--ok);
+  }
+  .verify-chip.mismatch {
+    border-color: var(--bad, #dc2626);
+    color: var(--bad, #dc2626);
   }
   .close-x {
     width: 28px;

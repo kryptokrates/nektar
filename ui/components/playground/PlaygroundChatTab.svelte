@@ -1622,7 +1622,12 @@
           onclick={toggleVoiceInput}
         >
           {#if voiceListening}
-            <span class="rec-dot" aria-hidden="true"></span>
+            <span class="voice-eq" data-testid="pg-voice-eq" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+              <span></span>
+            </span>
             <span class="voice-lbl">Stop</span>
           {:else}
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2636,6 +2641,7 @@
   .composer-shell.recording {
     border-color: var(--bad);
     box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.16);
+    animation: pg-rec-halo 1.9s ease-in-out infinite;
   }
   .chat-in {
     flex: 1;
@@ -2680,13 +2686,38 @@
     opacity: 0.45;
     cursor: default;
   }
-  .rec-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--bad);
+  .voice-eq {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 12px;
     flex-shrink: 0;
-    animation: nektar-sonar 1.2s ease-out infinite;
+  }
+  .voice-eq span {
+    width: 2px;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--bad);
+    transform-origin: center;
+    animation: pg-eq-bounce 780ms ease-in-out infinite;
+  }
+  .voice-eq span:nth-child(1) { animation-delay: 0ms; }
+  .voice-eq span:nth-child(2) { animation-delay: 140ms; }
+  .voice-eq span:nth-child(3) { animation-delay: 280ms; }
+  .voice-eq span:nth-child(4) { animation-delay: 90ms; }
+  @keyframes pg-eq-bounce {
+    0%, 100% { transform: scaleY(0.28); opacity: 0.72; }
+    50% { transform: scaleY(1); opacity: 1; }
+  }
+  @keyframes pg-rec-halo {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.16); }
+    50% { box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.24); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .composer-shell.recording,
+    .voice-eq span {
+      animation: none;
+    }
   }
   .voice-lbl {
     white-space: nowrap;

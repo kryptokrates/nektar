@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
+  import { fade, fly } from 'svelte/transition'
+  import { crispFade, panelFly, sheetSlideX } from './lib/motion'
   import type {
     CascadeInboxItem,
     DockClient,
@@ -97,8 +99,12 @@
   let incomingReceiptFile = $state<File | null>(null)
   let incomingFiles = $state<File[]>([])
   let dragDepth = $state(0)
-  let toast = $state<{ msg: string; isErr: boolean; undo?: ToastUndoAction } | null>(null)
+  let toast = $state<{ id: number; msg: string; isErr: boolean; undo?: ToastUndoAction; durationMs: number } | null>(null)
+  let toastSeq = 0
+  let toastPaused = $state(false)
   let toastTimer: ReturnType<typeof setTimeout> | null = null
+  let toastStartedAt = 0
+  let toastRemainingMs = 0
   let balanceBumpSats = $state(0)
   let balanceBumpTimer: ReturnType<typeof setTimeout> | null = null
   let prevEarnedSats = -1
@@ -125,16 +131,48 @@
   let tokenResolver: ((v: string | null) => void) | null = null
   let confirmResolver: ((ok: boolean) => void) | null = null
 
-  function showToast(msg: string, isErr = false, undo?: ToastUndoAction) {
-    toast = { msg, isErr, undo }
+  function armToastTimer(ms: number) {
     if (toastTimer) clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => (toast = null), undo ? 5500 : 3000)
+    toastRemainingMs = Math.max(250, ms)
+    toastStartedAt = Date.now()
+    toastTimer = setTimeout(() => {
+      toast = null
+      toastPaused = false
+      toastTimer = null
+    }, toastRemainingMs)
+  }
+
+  function pauseToastTimer() {
+    if (!toast || toastPaused) return
+    toastPaused = true
+    if (toastTimer) {
+      clearTimeout(toastTimer)
+      toastTimer = null
+    }
+    const elapsed = Date.now() - toastStartedAt
+    toastRemainingMs = Math.max(400, toastRemainingMs - elapsed)
+  }
+
+  function resumeToastTimer() {
+    if (!toast || !toastPaused) return
+    toastPaused = false
+    armToastTimer(toastRemainingMs)
+  }
+
+  function showToast(msg: string, isErr = false, undo?: ToastUndoAction) {
+    const durationMs = undo ? 5500 : 3000
+    toastSeq += 1
+    toastPaused = false
+    toast = { id: toastSeq, msg, isErr, undo, durationMs }
+    armToastTimer(durationMs)
   }
 
   async function runToastUndo() {
     const act = toast?.undo
     if (!act) return
     if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = null
+    toastPaused = false
     toast = null
     await act.run()
   }
@@ -808,8 +846,13 @@
   {#if sheet !== 'none'}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="sheet-bg" onclick={() => (sheet = 'none')}></div>
-    <aside class="sheet" class:wide={sheet === 'settings'} aria-label={sheetTitle}>
+    <div class="sheet-bg" transition:fade={crispFade(150)} onclick={() => (sheet = 'none')}></div>
+    <aside
+      class="sheet"
+      class:wide={sheet === 'settings'}
+      transition:fly={sheetSlideX({ x: 36, duration: 210 })}
+      aria-label={sheetTitle}
+    >
       <header class="sheet-hd">
         <h2>{sheetTitle}</h2>
         <button type="button" class="close-btn" onclick={() => (sheet = 'none')} aria-label="Close">✕</button>
@@ -875,7 +918,7 @@
   {/if}
 
   {#if dragDepth > 0}
-    <div class="drop-cover" aria-hidden="true">
+    <div class="drop-cover" transition:fade={crispFade(130)} aria-hidden="true">
       <div class="drop-pill">Drop a proof file to verify, or files to remember</div>
     </div>
   {/if}
@@ -905,19 +948,37 @@
   />
 
   {#if toast}
-    <div class="toast" class:err={toast.isErr} role="status" data-testid="app-toast">
-      <span>{toast.msg}</span>
-      {#if toast.undo}
-        <button
-          type="button"
-          class="toast-undo"
-          data-testid="toast-undo-btn"
-          onclick={() => void runToastUndo()}
-        >
-          {toast.undo.label ?? 'Undo'}
-        </button>
-      {/if}
-    </div>
+    {#key toast.id}
+      <div
+        class="toast"
+        class:err={toast.isErr}
+        class:has-undo={Boolean(toast.undo)}
+        transition:fly={panelFly({ y: 10, duration: 175 })}
+        onmouseenter={pauseToastTimer}
+        onmouseleave={resumeToastTimer}
+        role="status"
+        data-testid="app-toast"
+      >
+        <span>{toast.msg}</span>
+        {#if toast.undo}
+          <button
+            type="button"
+            class="toast-undo"
+            data-testid="toast-undo-btn"
+            onclick={() => void runToastUndo()}
+          >
+            {toast.undo.label ?? 'Undo'}
+          </button>
+          <span
+            class="toast-progress"
+            class:paused={toastPaused}
+            style={`animation-duration: ${toast.durationMs}ms;`}
+            data-testid="toast-progress"
+            aria-hidden="true"
+          ></span>
+        {/if}
+      </div>
+    {/key}
   {/if}
 {/if}
 
@@ -1101,6 +1162,10 @@
     display: inline-flex;
     align-items: center;
     gap: 0.7rem;
+    overflow: hidden;
+  }
+  .toast.has-undo {
+    padding-bottom: 0.62rem;
   }
   .toast.err {
     background: var(--toast-err-bg);
@@ -1121,5 +1186,32 @@
   .toast-undo:hover {
     opacity: 1;
     background: rgba(128, 128, 128, 0.16);
+  }
+  .toast-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    background: currentColor;
+    opacity: 0.42;
+    transform-origin: left center;
+    animation: toast-drain linear forwards;
+  }
+  .toast-progress.paused {
+    animation-play-state: paused;
+  }
+  @keyframes toast-drain {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .toast-progress {
+      animation: none;
+    }
   }
 </style>

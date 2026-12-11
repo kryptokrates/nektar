@@ -12,6 +12,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 	"github.com/lightwebinc/bcommon/guard"
 
+	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -62,10 +63,14 @@ type AuditRevocationProof struct {
 // nektarr1.* Receipt, SPV ProofBundles for every citation/rule/policy, Merkle-committed PolicyDAGProofs,
 // optional §19 RotationCert chains, and 256-bit Sparse Merkle non-revocation proofs.
 type AuditBundle struct {
-	Version          int                              `json:"v"`
-	Network          string                           `json:"network,omitempty"`
-	BundleHash       string                           `json:"bundleHash"`
-	ReceiptToken     string                           `json:"receiptToken"`
+	Version           int                              `json:"v"`
+	Network           string                           `json:"network,omitempty"`
+	BundleHash        string                           `json:"bundleHash"`
+	SignerHandle      string                           `json:"signerHandle,omitempty"`
+	FingerTxID        string                           `json:"fingerTxId,omitempty"`
+	SignerIdentityPub string                           `json:"signerIdentityPub,omitempty"`
+	SignerIdentitySig string                           `json:"signerIdentitySig,omitempty"`
+	ReceiptToken      string                           `json:"receiptToken"`
 	Receipt          reasoning.Receipt                `json:"receipt"`
 	ReceiptProof     *contracts.ProofBundle           `json:"receiptProof,omitempty"`
 	Citations        map[string]AuditFragmentEvidence `json:"citations,omitempty"`
@@ -91,14 +96,17 @@ type AuditVerifyOptions struct {
 	OfflineStructural    bool
 	AllowUnanchored      bool   // opt-in acceptance of signed unanchored draft citations (Verdict="amber")
 	RequireMined         bool   // reject 0-conf broadcast citations even when SPV input ancestry verifies
-	ExpectedNetwork      string // optional active BSV network ("main" | "testnet") enforced fail-closed
-	TrustedPolicyDAGRoot string // optional pinned PolicyDAG root required by the external verifier
-	ExpectedGenesisPub   string // optional pinned genesis issuer pubkey hex (verified via RotationChain -> Receipt.IssuerPub)
+	ExpectedNetwork      string                                                // optional active BSV network ("main" | "testnet") enforced fail-closed
+	TrustedPolicyDAGRoot string                                                // optional pinned PolicyDAG root required by the external verifier
+	ExpectedGenesisPub   string                                                // optional pinned genesis issuer pubkey hex (verified via RotationChain -> Receipt.IssuerPub)
+	ResolveHandlePub     func(ctx context.Context, handle string) (string, error) // optional bfinger/BRC-169 handle -> pubkey resolver; mismatches fail closed
 }
 
 // ExportAuditOptions configures ExportAuditBundleWithOpts.
 type ExportAuditOptions struct {
 	GenesisIssuerPub string
+	SignerHandle     string
+	FingerTxID       string
 	AutoAnchorLaw    bool
 	AllowUnanchored  bool
 	DiscloseOnlyMe   bool // false (default) redacts raw Data on Level >= 80 Only Me citations, disclosing only MPE-proven cited claims + CiphertextSHA256
@@ -112,6 +120,9 @@ type AuditBundleVerification struct {
 	Reason              string `json:"reason"`
 	BundleHash          string `json:"bundleHash"`
 	ReceiptHash         string `json:"receiptHash"`
+	SignerHandle        string `json:"signerHandle,omitempty"`
+	SignerIdentityPub   string `json:"signerIdentityPub,omitempty"`
+	HandleVerified      bool   `json:"handleVerified,omitempty"`
 	CitationsVerified   int    `json:"citationsVerified"`
 	CitationsMined      int    `json:"citationsMined,omitempty"`
 	CitationsBroadcast  int    `json:"citationsBroadcast,omitempty"`
@@ -295,6 +306,27 @@ func (s *Service) ExportAuditBundle(ctx context.Context, tokenOrHash string, gen
 	})
 }
 
+func (s *Service) signAuditIdentityBinding(ctx context.Context, bundle *AuditBundle, rcp *reasoning.Receipt) {
+	if s == nil || s.port == nil || s.port.WalletInterface() == nil || bundle == nil || rcp == nil {
+		return
+	}
+	idPub := strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
+	if idPub == "" {
+		return
+	}
+	rcpHash, err := reasoning.ReceiptHash(*rcp)
+	if err != nil || rcpHash == "" {
+		return
+	}
+	payload := auditIdentityBindPayload(rcp.IssuerPub, rcpHash, bundle.SignerHandle)
+	sigHex, err := bstack.SignArtifactRawWithWallet(ctx, s.port.WalletInterface(), tagAuditIdentityBindV1, payload)
+	if err != nil || sigHex == "" {
+		return
+	}
+	bundle.SignerIdentityPub = idPub
+	bundle.SignerIdentitySig = sigHex
+}
+
 func (s *Service) attachAuditLawAndReceiptProofs(ctx context.Context, bundle *AuditBundle, recShardSeq int64, rcp *reasoning.Receipt, principal policy.Principal) {
 	if dag := s.PolicyDAG(); dag != nil {
 		bundle.PolicyDAGRoot = dag.RootHex()
@@ -359,6 +391,8 @@ func (s *Service) ExportAuditBundleWithOpts(ctx context.Context, tokenOrHash str
 	bundle := AuditBundle{
 		Version:         1,
 		Network:         bundleNet,
+		SignerHandle:    strings.ToLower(strings.TrimSpace(opts.SignerHandle)),
+		FingerTxID:      strings.TrimSpace(opts.FingerTxID),
 		ReceiptToken:    prelim.ReceiptToken,
 		Receipt:         *rcp,
 		Citations:       make(map[string]AuditFragmentEvidence),
@@ -367,6 +401,7 @@ func (s *Service) ExportAuditBundleWithOpts(ctx context.Context, tokenOrHash str
 		PolicyDAGProofs: make(map[string]*policy.PolicyDAGProof),
 		TruthNote:       reasoning.TruthNote,
 	}
+	s.signAuditIdentityBinding(ctx, &bundle, rcp)
 	s.attachAuditLawAndReceiptProofs(ctx, &bundle, rec.ShardSeq, rcp, principal)
 	claimIdxByKey := collectCitedClaimIndices(rcp)
 	for _, ref := range rcp.FragmentRefs {
@@ -1170,6 +1205,9 @@ func VerifyAuditBundle(ctx context.Context, bundle *AuditBundle, opts AuditVerif
 	if err := reasoning.VerifyReceiptSignature(bundle.Receipt); err != nil {
 		return fail(err.Error())
 	}
+	if okHandle, reason := verifyAuditSignerHandle(ctx, bundle, rcpHash, opts, out); !okHandle {
+		return fail(reason)
+	}
 	bundleNet := strings.TrimSpace(bundle.Receipt.Network)
 	if bundleNet == "" {
 		bundleNet = strings.TrimSpace(bundle.Network)
@@ -1194,6 +1232,54 @@ func VerifyAuditBundle(ctx context.Context, bundle *AuditBundle, opts AuditVerif
 		return fail(reason)
 	}
 	return verifyAuditCitationsRulesAndClaims(ctx, bundle, opts, out)
+}
+
+var tagAuditIdentityBindV1 = []byte("nektar:audit-identity-bind:v1\x00")
+
+func auditIdentityBindPayload(issuerPub, receiptHash, signerHandle string) []byte {
+	return []byte(strings.ToLower(strings.TrimSpace(issuerPub)) + "|" +
+		strings.ToLower(strings.TrimSpace(receiptHash)) + "|" +
+		strings.ToLower(strings.TrimSpace(signerHandle)))
+}
+
+func verifyAuditSignerHandle(ctx context.Context, bundle *AuditBundle, rcpHash string, opts AuditVerifyOptions, out *AuditBundleVerification) (bool, string) {
+	idPub := strings.ToLower(strings.TrimSpace(bundle.SignerIdentityPub))
+	idSig := strings.TrimSpace(bundle.SignerIdentitySig)
+	handle := strings.ToLower(strings.TrimSpace(bundle.SignerHandle))
+	if idPub != "" || idSig != "" {
+		if idPub == "" || idSig == "" {
+			return false, "incomplete signerIdentityPub/signerIdentitySig binding"
+		}
+		payload := auditIdentityBindPayload(bundle.Receipt.IssuerPub, rcpHash, handle)
+		if err := bstack.VerifyArtifactRaw(idPub, idSig, tagAuditIdentityBindV1, payload); err != nil {
+			return false, fmt.Sprintf("signerIdentitySig invalid for %s: %v", idPub, err)
+		}
+		out.SignerIdentityPub = idPub
+	}
+	if handle == "" {
+		return true, ""
+	}
+	out.SignerHandle = handle
+	if opts.ResolveHandlePub == nil {
+		return true, ""
+	}
+	resolvedPub, err := opts.ResolveHandlePub(ctx, handle)
+	if err != nil {
+		return false, fmt.Sprintf("signerHandle %q verification failed: %v", handle, err)
+	}
+	resolvedPub = strings.ToLower(strings.TrimSpace(resolvedPub))
+	if resolvedPub == "" {
+		return true, ""
+	}
+	wantPub := idPub
+	if wantPub == "" {
+		wantPub = strings.ToLower(strings.TrimSpace(bundle.Receipt.IssuerPub))
+	}
+	if !strings.EqualFold(resolvedPub, wantPub) {
+		return false, fmt.Sprintf("signerHandle %q resolves to identity key %s, not signer identity %s", handle, resolvedPub, wantPub)
+	}
+	out.HandleVerified = true
+	return true, ""
 }
 
 func bundleHasAnchoredEvidence(bundle *AuditBundle) bool {

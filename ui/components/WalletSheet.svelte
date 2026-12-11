@@ -53,7 +53,9 @@
 
   const brc100 = $derived(s.treasury.brc100)
   const connected = $derived(Boolean(brc100?.connected))
-  const networkMatched = $derived(Boolean(brc100?.connected && brc100?.networkMatched))
+  const identityPinned = $derived(Boolean(brc100?.identityPinned))
+  const identityMismatch = $derived(Boolean(brc100?.identityMismatch))
+  const networkMatched = $derived(Boolean(brc100?.connected && brc100?.networkMatched && !brc100?.identityMismatch))
   const readOnlySats = $derived(brc100?.readOnlySats ?? s.treasury.sats ?? 0)
   const confirmedSats = $derived(brc100?.confirmedSats ?? s.treasury.confirmedSats ?? 0)
   const endpoint = $derived(brc100?.endpoint ?? 'http://127.0.0.1:3321')
@@ -267,21 +269,36 @@
         </span>
       </div>
       <span class="xs status-lbl" class:ok={connected && networkMatched} class:bad={connected && !networkMatched} class:amber={!connected}>
-        {connected ? (networkMatched ? 'Connected ✓' : 'Mode mismatch') : 'Not connected'}
+        {connected ? (identityMismatch ? 'Identity mismatch' : networkMatched ? 'Connected ✓' : 'Mode mismatch') : 'Not connected'}
       </span>
     </div>
+
+    {#if identityMismatch}
+      <div class="id-alert xs bad" role="alert" data-testid="wallet-identity-mismatch">
+        <strong>Different BSV Desktop identity detected.</strong>
+        <span>{brc100?.identityMismatchReason ?? 'Switch back to this workspace’s pinned BSV Desktop profile to sign.'}</span>
+      </div>
+    {/if}
 
     {#if connected}
       <div class="id-row xs">
         <span class="mut">Wallet mode</span>
         <span class:ok={networkMatched} class:bad={!networkMatched}>
-          {networkMatched
+          {identityMismatch
+            ? 'Signing blocked (identity mismatch)'
+            : networkMatched
             ? brc100?.walletNetwork === 'main'
               ? 'Real money mode ✓'
               : 'Practice mode (free test coins) ✓'
             : `Wallet=${brc100?.walletNetwork ?? '?'} vs App=${s.network}`}
         </span>
       </div>
+      {#if identityPinned && !identityMismatch}
+        <div class="id-row xs" data-testid="wallet-identity-pinned">
+          <span class="mut">Identity lock</span>
+          <span class="ok">Self-controlled · Pinned ✓</span>
+        </div>
+      {/if}
       {#if brc100?.identityPubKey}
         {#if developerMode}
           <div class="id-row mono xs" data-testid="wallet-identity-key-row">
@@ -304,6 +321,7 @@
             <button
               type="button"
               class="link-btn xs"
+              disabled={identityMismatch}
               onclick={() => {
                 handleDraft = s.identity?.localPart ?? ''
                 handleErr = ''
@@ -585,6 +603,16 @@
   .custody-note {
     margin: 0;
     line-height: 1.45;
+  }
+  .id-alert {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    border: 1px solid rgba(220, 38, 38, 0.35);
+    background: rgba(220, 38, 38, 0.08);
+    line-height: 1.4;
   }
   .sg-meter {
     display: flex;

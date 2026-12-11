@@ -461,15 +461,22 @@ func (s *Service) ExportAuditBundleWithOpts(ctx context.Context, tokenOrHash str
 			}
 		}
 	}
-	revProof := s.buildAuditNonRevocationProof(rcp.IssuerPub)
+	preferredShards := make([]string, 0, len(bundle.Citations)+2)
+	for _, ev := range bundle.Citations {
+		if ev.Shard != "" {
+			preferredShards = append(preferredShards, ev.Shard)
+		}
+	}
+	preferredShards = append(preferredShards, ReceiptsShard, RevocationsShard)
+	revProof := s.buildAuditNonRevocationProof(rcp.IssuerPub, preferredShards...)
 	if !opts.AllowUnanchored && len(revProof.AnchorBEEF) == 0 {
 		// Ensure the current RevocationSMTRoot is committed on-chain in an SPV-verifiable anchor before exporting.
 		if _, aErr := s.AnchorShard(ctx, ReceiptsShard); aErr == nil {
-			revProof = s.buildAuditNonRevocationProof(rcp.IssuerPub)
+			revProof = s.buildAuditNonRevocationProof(rcp.IssuerPub, preferredShards...)
 		}
 		if len(revProof.AnchorBEEF) == 0 {
 			if _, aErr := s.AnchorShard(ctx, RevocationsShard); aErr == nil {
-				revProof = s.buildAuditNonRevocationProof(rcp.IssuerPub)
+				revProof = s.buildAuditNonRevocationProof(rcp.IssuerPub, preferredShards...)
 			}
 		}
 	}
@@ -542,29 +549,62 @@ func verifyAuditShardTransitionsOffline(bundle *AuditBundle, out *AuditBundleVer
 	return nil
 }
 
-func (s *Service) buildAuditNonRevocationProof(keyID string) AuditRevocationProof {
+func anchorMatchesRevocationSMT(last store.BatchAnchor, smtRoot string) (*store.BatchAnchorMeta, bool) {
+	if len(last.Beef) == 0 {
+		return nil, false
+	}
+	var meta store.BatchAnchorMeta
+	if json.Unmarshal(last.BatchMetaJSON, &meta) != nil || !strings.EqualFold(meta.RevocationSMTRoot, smtRoot) {
+		return nil, false
+	}
+	gotMeta, okM := store.RecomputeBatchMetaHashMust(&meta)
+	prevQ, _ := hex.DecodeString(meta.PrevStateQ)
+	rootR, _ := hex.DecodeString(last.RootHex)
+	mmrR, _ := hex.DecodeString(meta.MmrRoot)
+	wantQ, _ := hex.DecodeString(last.StateHash)
+	if !okM || len(rootR) != 32 || len(wantQ) != 32 || !core.EqualBytes(core.ChainStateQ(prevQ, rootR, gotMeta, mmrR), wantQ) {
+		return nil, false
+	}
+	return &meta, true
+}
+
+func (s *Service) buildAuditNonRevocationProof(keyID string, preferredShards ...string) AuditRevocationProof {
 	smtProof, smtRoot := s.ProveKeyRevocation(keyID)
 	out := AuditRevocationProof{
 		KeyID:      strings.ToLower(strings.TrimSpace(keyID)),
 		SMTRootHex: smtRoot,
 		SMTProof:   smtProof,
 	}
-	// Attach the latest anchored batch's BatchAnchorZKMeta if it commits this exact SMTRootHex!
+	// Attach a verified anchored batch's BatchAnchorMeta committing this exact SMTRootHex,
+	// preferring the bundle's own cited shards before falling back across other shards.
+	seen := make(map[string]bool, len(preferredShards))
+	candidates := make([]string, 0, len(preferredShards)+8)
+	for _, sh := range preferredShards {
+		if sh != "" && !seen[sh] {
+			seen[sh] = true
+			candidates = append(candidates, sh)
+		}
+	}
 	if shList, err := s.db.ListShards(); err == nil {
 		for _, sh := range shList {
-			anchors, aErr := s.db.ListAnchors(sh)
-			if aErr != nil || len(anchors) == 0 {
-				continue
+			if sh != "" && !seen[sh] {
+				seen[sh] = true
+				candidates = append(candidates, sh)
 			}
-			last := anchors[len(anchors)-1]
-			var meta store.BatchAnchorMeta
-			if json.Unmarshal(last.BatchMetaJSON, &meta) == nil && strings.EqualFold(meta.RevocationSMTRoot, smtRoot) && len(last.Beef) > 0 {
-				out.AnchorBatchR = last.RootHex
-				out.AnchorStateQ = last.StateHash
-				out.AnchorBatchMeta = &meta
-				out.AnchorBEEF = append([]byte(nil), last.Beef...)
-				break
-			}
+		}
+	}
+	for _, sh := range candidates {
+		anchors, aErr := s.db.ListAnchors(sh)
+		if aErr != nil || len(anchors) == 0 {
+			continue
+		}
+		last := anchors[len(anchors)-1]
+		if meta, ok := anchorMatchesRevocationSMT(last, smtRoot); ok {
+			out.AnchorBatchR = last.RootHex
+			out.AnchorStateQ = last.StateHash
+			out.AnchorBatchMeta = meta
+			out.AnchorBEEF = append([]byte(nil), last.Beef...)
+			break
 		}
 	}
 	return out

@@ -179,6 +179,65 @@ func TestConsensusTimeRevocationSMTRotationChainAndOfflineAuditBundle(t *testing
 	}
 }
 
+func TestBuildAuditNonRevocationProofSkipsCorruptLegacyAnchor(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer db.Close()
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("chain.Open: %v", err)
+	}
+	svc, err := New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), Config{})
+	if err != nil {
+		t.Fatalf("memory.New: %v", err)
+	}
+
+	// Remember + anchor a valid shard ("genesis") after an alphabetically earlier shard ("aaa-legacy")
+	// whose stored anchor StateHash does not satisfy ChainStateQ (simulating a pre-v0.1.0 dev shard).
+	if _, err := svc.Remember(ctx, RememberInput{
+		Shard: "aaa-legacy", Text: "legacy shard", Public: true, AutoAnchor: true,
+	}); err != nil {
+		t.Fatalf("Remember legacy: %v", err)
+	}
+	legacyAnchors, err := db.ListAnchors("aaa-legacy")
+	if err != nil || len(legacyAnchors) == 0 {
+		t.Fatalf("ListAnchors legacy: %v", err)
+	}
+	bad := legacyAnchors[len(legacyAnchors)-1]
+	bad.StateHash = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	if err := db.SaveBatchAnchorStrict(bad); err != nil {
+		t.Fatalf("SaveBatchAnchorStrict corrupt legacy: %v", err)
+	}
+
+	rem, err := svc.Remember(ctx, RememberInput{
+		Shard: "genesis", Text: "Nektar v0.1.0 Mainnet Genesis record.", Public: true, AutoAnchor: true,
+	})
+	if err != nil {
+		t.Fatalf("Remember genesis: %v", err)
+	}
+	ga, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
+		Claims: []reasoning.Claim{{
+			Text:   "Nektar v0.1.0 Mainnet Genesis record.",
+			Cites:  []reasoning.FragmentRef{{Shard: "genesis", Seq: rem.Seq}},
+			Quotes: []reasoning.QuoteCite{{Shard: "genesis", Seq: rem.Seq, Quote: "Nektar v0.1.0 Mainnet Genesis record."}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("GroundedAnswer: %v", err)
+	}
+	bundle, err := svc.ExportAuditBundle(ctx, ga.ReceiptToken, "", true)
+	if err != nil {
+		t.Fatalf("ExportAuditBundle: %v", err)
+	}
+	ver, err := VerifyAuditBundle(ctx, bundle, AuditVerifyOptions{Tracker: port.Tracker()})
+	if err != nil || !ver.OK {
+		t.Fatalf("VerifyAuditBundle failed despite valid genesis anchor: ver=%+v err=%v", ver, err)
+	}
+}
+
 func formatInt64Test(v int64) string {
 	if v == 0 {
 		return "0"

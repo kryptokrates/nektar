@@ -905,6 +905,93 @@ func (p *CarrierPostage) HasProvenSlot(ctx context.Context) bool {
 	return proven
 }
 
+// EnsureMinProvenSlots guarantees the active funding.Tree holds at least `minSlots` unused slots
+// backed by a mined BUMP (minting and adopting one fresh `Width` tree at most once when `cur` is nil
+// or nearly exhausted, then refreshing its BUMP via `LookupProof` once mined).
+func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet sdkwallet.Interface, minSlots uint32) (uint32, bool) {
+	if p == nil || protoWallet == nil {
+		return 0, false
+	}
+	if minSlots == 0 {
+		minSlots = 1
+	}
+	_ = p.HasProvenSlot(ctx)
+
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return 0, false
+	}
+	if p.state.cur != nil {
+		rem := p.state.cur.Remaining()
+		if p.state.cur.BumpHex != "" && rem >= minSlots {
+			p.mu.Unlock()
+			return rem, true
+		}
+		if p.state.cur.BumpHex == "" && rem >= minSlots {
+			// Fresh funding tree already broadcast and awaiting its first mined block; do not re-mint.
+			p.mu.Unlock()
+			return 0, false
+		}
+	}
+	fundLock := p.cachedFundLock
+	width := p.cfg.Width
+	p.mu.Unlock()
+
+	if width < int(minSlots) {
+		width = int(minSlots) * 2
+	}
+	if fundLock == nil {
+		derived, err := carrier.FundingLock(ctx, protoWallet, Originator, p.cfg.Params)
+		if err != nil {
+			return 0, false
+		}
+		p.mu.Lock()
+		p.cachedFundLock = derived
+		p.mu.Unlock()
+		fundLock = derived
+	}
+	if p.cfg.Fund == nil {
+		return 0, false
+	}
+	tx, mp, h, err := p.cfg.Fund(ctx, fundLock, width)
+	if err != nil || tx == nil {
+		return 0, false
+	}
+	actual := countLeadingMatchingOutputs(tx, fundLock)
+	if actual == 0 {
+		return 0, false
+	}
+	beefHex, err := funding.KeepBEEF(tx, mp)
+	if err != nil {
+		return 0, false
+	}
+	sats := p.cfg.OutputSats
+	if sats == 0 {
+		sats = 1
+	}
+	rec := funding.Tree{
+		IdentityKeyHex: p.cfg.IdentityPubHex,
+		Txid:           tx.TxID().String(),
+		RawHex:         tx.Hex(),
+		BumpHex:        funding.BumpHex(mp),
+		BeefHex:        beefHex,
+		Height:         h,
+		Sats:           sats,
+		Count:          actual,
+		Next:           0,
+		Funder:         "wallet",
+	}
+	p.mu.Lock()
+	_ = p.state.Adopt(rec)
+	p.activeRemaining.Store(rec.Remaining())
+	p.mu.Unlock()
+	if rec.BumpHex != "" && rec.Remaining() >= minSlots {
+		return rec.Remaining(), true
+	}
+	return 0, false
+}
+
 // Close drains any background Ahead mints, proof refreshes, and pending group-commit state flushes cleanly.
 func (p *CarrierPostage) Close(ctx context.Context) {
 	if p == nil {

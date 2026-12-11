@@ -289,7 +289,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 		allProven := true
 		var pending []string
 		for _, n := range orgs {
-			bbOK, blOK := n.broker.HasLivePostageReady(ctx)
+			bbOK, blOK := n.broker.EnsureLivePostageSlots(ctx, 8)
 			if !bbOK || !blOK {
 				allProven = false
 				pending = append(pending, n.name)

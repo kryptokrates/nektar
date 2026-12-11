@@ -33,7 +33,7 @@ import (
 const (
 	// bboxFundingTreeWidth pre-mints 16 equal-valued 1-sat bb\x02 slots per funding.Tree
 	// (keeping carrier BEEFs compact and avoiding ~500+ sat mint fees on newly funded agent wallets).
-	bboxFundingTreeWidth  = 16
+	bboxFundingTreeWidth  = 32
 	bboxCarrierTreesKVKey = "bbox_carrier_trees_v1"
 	// Keep compressed envelopes <=8.5 KiB strictly inline inside Lightweb's 16 KiB boxrec.MaxContent
 	// ceiling (accounting for ~1.78x double-base64 + BRC-78 AEAD overhead: 700 + 1.78*8500 = 15,830 < 16,384)

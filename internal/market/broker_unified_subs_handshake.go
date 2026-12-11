@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -832,6 +833,7 @@ func (b *Broker) sealAndMaybeSendSubInvite(
 		RecordMetrics:    true,
 		Start:            time.Now(),
 	}); dErr != nil {
+		log.Printf("market: bbox sub_invite delivery to %s queued in bbox_outbox: %v", shortPub(peerPub), dErr)
 		return tokenB64, false, nil //nolint:nilerr // fallback to out-of-band invite token when hub relay unavailable
 	}
 	return tokenB64, true, nil

@@ -281,20 +281,26 @@ func (w *Watchdog) Stop() {
 	w.wg.Wait()
 }
 
-func (w *Watchdog) probeConsensusTip(ctx context.Context) (time.Duration, string, bool, bool, error) {
+type clockProbeResult struct {
+	offset   time.Duration
+	source   string
+	degraded bool
+}
+
+func (w *Watchdog) probeConsensusTip(ctx context.Context) (clockProbeResult, bool, error) {
 	if w.cfg.ConsensusTipProbe == nil {
-		return 0, "", false, false, nil
+		return clockProbeResult{}, false, nil
 	}
 	tipUnix, mtpUnix, err := w.cfg.ConsensusTipProbe(ctx)
 	if err != nil {
-		return 0, "", false, false, err
+		return clockProbeResult{}, false, err
 	}
 	now := w.now()
 	if mtpUnix > 0 {
 		mtpTime := time.Unix(int64(mtpUnix), 0)
 		// Consensus invariant: valid blocks have MTP <= network time; if local clock lags behind PoW MTP, flag positive skew!
 		if mtpTime.After(now) {
-			return mtpTime.Sub(now), "bsv-headers:mtp", true, false, nil
+			return clockProbeResult{offset: mtpTime.Sub(now), source: "bsv-headers:mtp"}, true, nil
 		}
 	}
 	if tipUnix > 0 {
@@ -305,21 +311,21 @@ func (w *Watchdog) probeConsensusTip(ctx context.Context) (time.Duration, string
 		}
 		// Bitcoin consensus rejects headers far ahead of network time; if tip exceeds now+maxAhead, local clock lags!
 		if tipTime.Sub(now) > maxAhead {
-			return tipTime.Add(-maxAhead).Sub(now), "bsv-headers:tip", true, false, nil
+			return clockProbeResult{offset: tipTime.Add(-maxAhead).Sub(now), source: "bsv-headers:tip"}, true, nil
 		}
 		// Conversely if local clock jumped far ahead of witnessed PoW tip, cross-check HTTPS Date or flag staleness!
 		maxBehind := max(2*time.Hour, maxAhead)
 		if now.Sub(tipTime) > maxBehind {
 			if off, src, ok := w.probeHTTPDate(ctx); ok {
-				return off, src, true, true, nil
+				return clockProbeResult{offset: off, source: src, degraded: true}, true, nil
 			}
-			return 0, "", false, false, fmt.Errorf("witnessed BSV header tip lags local clock by %s", now.Sub(tipTime).Round(time.Second))
+			return clockProbeResult{}, false, fmt.Errorf("witnessed BSV header tip lags local clock by %s", now.Sub(tipTime).Round(time.Second))
 		}
 	}
 	if off, src, ok := w.probeHTTPDate(ctx); ok {
-		return off, "bsv-headers+" + src, true, false, nil
+		return clockProbeResult{offset: off, source: "bsv-headers+" + src}, true, nil
 	}
-	return 0, "bsv-headers:mtp", true, false, nil
+	return clockProbeResult{source: "bsv-headers:mtp"}, true, nil
 }
 
 // CheckClockNow verifies local clock alignment strictly against PoW-witnessed BSV headers (MedianTimePast/tip)
@@ -329,9 +335,9 @@ func (w *Watchdog) CheckClockNow(ctx context.Context) (time.Duration, error) {
 		return 0, nil
 	}
 	var lastErr error
-	if off, src, ok, degraded, cErr := w.probeConsensusTip(ctx); ok {
-		w.applyClockSample(off, src, degraded, lastErr)
-		return off, nil
+	if res, ok, cErr := w.probeConsensusTip(ctx); ok {
+		w.applyClockSample(res.offset, res.source, res.degraded, lastErr)
+		return res.offset, nil
 	} else if cErr != nil {
 		lastErr = cErr
 	}

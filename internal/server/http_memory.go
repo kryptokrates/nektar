@@ -105,7 +105,7 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 <div class="card"><h1>Nektar v0.1 Verifiable Agent</h1>
 <p class="sub">One shared, verifiable brain for all your AI agents — encrypted, Git-versioned memory &amp; BSV knowledge market.</p>
 <p><strong>Identity:</strong> <code>%s</code></p>
-<p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a> · <a href="/.well-known/agent.json">A2A Card ↗</a></p>
+<p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a></p>
 <p><strong>Checkable Receipts:</strong> %v · <strong>Earned:</strong> %v sats</p>
 <p><small>%s</small></p></div>
 <div class="card"><h3>Dock your AI agents in 25 seconds</h3>
@@ -518,82 +518,6 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.writeVerifyReceiptJSONWithAsOf(w, ver, asOfBlock)
-}
-
-func (a *App) handleAgentCard(w http.ResponseWriter, r *http.Request) {
-	base := a.cfg.PublicURL
-	if base == "" {
-		base = "http://" + r.Host
-	}
-	// Note: name == "nektar" matches integrations/hermes auto-discovery probe!
-	writeJSON(w, http.StatusOK, map[string]any{
-		"name":        "nektar",
-		"displayName": "Nektar Verifiable Memory Agent",
-		"description": "One shared, verifiable brain for all your AI agents — encrypted, Git-compatible Memory Repos anchored on BSV with AWS Cedar policies, Google Mangle nektarr1.* receipts, 14 dockable AI clients, and autonomous BRC-369 knowledge trading.",
-		"version":             buildinfo.CleanVersion(),
-		"protocolVersion":     buildinfo.APIProtocolVersion,
-		"minSupportedVersion": buildinfo.MinSupportedAPIVersion,
-		"homepage":            "https://nektar.run",
-		"repository":  "https://github.com/kryptokrates/nektar",
-		"url":         base + "/a2a",
-		"identityPub": a.mem.Chain().IdentityPubHex(),
-		"truthNote":   reasoning.TruthNote,
-		"capabilities": map[string]bool{
-			"streaming":               true,
-			"verifiableReceipts":      true,
-			"gitMemoryRepos":          true,
-			"paidKnowledgeDisclosure": true,
-		},
-		"skills": []map[string]string{
-			{"id": "memory.recall", "name": "Verified Recall", "description": "Recall SPV-verified, Cedar-authorized fragments."},
-			{"id": "memory.repo", "name": "Git Memory Repos", "description": "Clone, branch, diff, blame, and merge BSV UTXO-anchored Memory Repos over MCP or .nkt capsules."},
-			{"id": "memory.answer", "name": "Grounded Answer", "description": "Produce Mangle-grounded answers with nektarr1.* receipts."},
-			{"id": "memory.verify", "name": "Verify Receipt", "description": "Verify a nektarr1.* receipt offline."},
-			{"id": "market.want", "name": "Buy Verified Knowledge", "description": "Buy BRC-369 disclosed knowledge over AtomicBEEF."},
-			{"id": "market.sell", "name": "Sell Verified Knowledge", "description": "Sell anchored shards to peers or Hub bounties."},
-		},
-	})
-}
-
-func (a *App) handleA2A(w http.ResponseWriter, r *http.Request) {
-	var rpc struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      any             `json:"id"`
-		Method  string          `json:"method"`
-		Params  json.RawMessage `json:"params"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&rpc); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": err.Error()}})
-		return
-	}
-	methodMap := map[string]string{
-		"memory/recall":   "recall",
-		"memory/remember": "remember",
-		"memory/anchor":   "anchor",
-		"memory/answer":   "groundedAnswer",
-		"memory/verify":   "verifyReceipt",
-		"market/want":     "want",
-		"market/sell":     "sell",
-		"market/deals":    "deals",
-		"market/peers":    "peers",
-	}
-	toolName := methodMap[rpc.Method]
-	if toolName == "" {
-		toolName = rpc.Method
-	}
-	exec := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		result, callErr := a.toolbox.Call(r.Context(), toolName, rpc.Params)
-		if callErr != nil {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"jsonrpc": "2.0",
-				"id":      rpc.ID,
-				"error":   map[string]any{"code": -32601, "message": callErr.Error()},
-			})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": rpc.ID, "result": result})
-	})
-	a.withPaywall(toolName, exec).ServeHTTP(w, r)
 }
 
 func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *memory.AuditBundle, receiptHash string) bool {

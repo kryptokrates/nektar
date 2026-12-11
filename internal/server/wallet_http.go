@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
-	"github.com/lightwebinc/bcommon/wirewallet"
 
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -30,27 +29,6 @@ func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/wallet/spendguard", a.withOperatorAuth(http.HandlerFunc(a.handleUpdateSpendGuard)))
 	mux.Handle("POST /v1/wallet/brc100/connect", a.withOperatorAuth(http.HandlerFunc(a.handleWalletBrc100Connect)))
 	mux.Handle("POST /v1/wallet/brc100/disconnect", a.withOperatorAuth(http.HandlerFunc(a.handleWalletBrc100Disconnect)))
-
-	// Optional opt-in loopback-only BRC-100 binary wire endpoint (`NEKTAR_EXPOSE_WALLET_WIRE=1`)
-	// allowing local BSV tools or another local process to speak BRC-100 wire directly to Nektar's wallet.
-	if a.cfg.ExposeWalletWire && a.mem.Chain().WalletInterface() != nil {
-		wireHandler := wirewallet.Serve(a.mem.Chain().WalletInterface())
-		protectedWire := a.withOperatorAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !isStrictLoopbackWireRequest(r) {
-				http.Error(w, "wallet wire is strictly direct loopback-only", http.StatusForbidden)
-				return
-			}
-			if r.Method == http.MethodPost {
-				ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
-				if ct != "" && !strings.HasPrefix(ct, "application/octet-stream") {
-					http.Error(w, "wallet wire requires application/octet-stream", http.StatusUnsupportedMediaType)
-					return
-				}
-			}
-			wireHandler.ServeHTTP(w, r)
-		}))
-		mux.Handle("/v1/wallet/wire/", http.StripPrefix("/v1/wallet/wire", protectedWire))
-	}
 }
 
 func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
@@ -145,22 +123,6 @@ func isLoopbackRequest(r *http.Request) bool {
 	}
 	ip := net.ParseIP(strings.Trim(host, "[]"))
 	return ip != nil && ip.IsLoopback()
-}
-
-func isStrictLoopbackWireRequest(r *http.Request) bool {
-	if !isLoopbackRequest(r) {
-		return false
-	}
-	// Reject any reverse-proxied or browser cross-origin requests.
-	for _, hdr := range []string{"X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Host", "Origin", "Referer", "Sec-Fetch-Site"} {
-		if strings.TrimSpace(r.Header.Get(hdr)) != "" {
-			return false
-		}
-	}
-	if r.Host != "" && !isLoopbackHost(r.Host) {
-		return false
-	}
-	return true
 }
 
 func (a *App) handleWalletStatus(w http.ResponseWriter, r *http.Request) {

@@ -274,7 +274,6 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 	fmt.Fprintf(&b, "╭─ nektar v%s ready (%s · %s)\n", opts.Version, mode, sec)
 	fmt.Fprintf(&b, "│ Dashboard : %s\n", dashURL)
 	fmt.Fprintf(&b, "│ MCP (HTTP): %s/mcp\n", base)
-	fmt.Fprintf(&b, "│ LLM Proxy : %s/v1/proxy/openai/v1  (any OpenAI/Anthropic agent)\n", base)
 	if opts.FeeAddress != "" {
 		hint := ""
 		switch {
@@ -291,7 +290,7 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		b.WriteString("│ Auth      : auto-generated Bearer token saved in <data-dir>/http-token (or run 'nektar up --open')\n")
 	}
 	if opts.ContainerMode {
-		fmt.Fprintf(&b, "│ Dock Apps : nektar dock   (or OPENAI_BASE_URL=%s/v1/proxy/openai/v1)\n", base)
+		fmt.Fprintf(&b, "│ Dock Apps : nektar dock   (or connect MCP at %s/mcp)\n", base)
 	} else {
 		b.WriteString("│ Dock Apps : nektar dock   (auto-wires Claude, Cursor, Hermes, OpenClaw, Codex…)\n")
 	}

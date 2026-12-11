@@ -74,7 +74,7 @@ func TestDockAntigravityAndOpenAISDKIdempotentAndUninstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing openai.env: %v", err)
 	}
-	if !strings.Contains(string(openaiEnvRaw), "http://127.0.0.1:18420/v1/proxy/openai/v1") {
+	if !strings.Contains(string(openaiEnvRaw), "http://127.0.0.1:18420/mcp") {
 		t.Fatalf("unexpected openai.env:\n%s", string(openaiEnvRaw))
 	}
 	openaiMCPRaw, err := os.ReadFile(filepath.Join(home, ".nektar", "openai-mcp.json"))

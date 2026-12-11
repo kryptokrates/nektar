@@ -528,7 +528,7 @@ func dockOpenAI(home, exePath, liveURL string, opts Options) ApplyResult {
 		res.Error = err.Error()
 		return res
 	}
-	res.Notes = append(res.Notes, "proxy env (API-key SDKs only) -> "+envPath, "MCP/SDK config -> "+mcpCfgPath)
+	res.Notes = append(res.Notes, "MCP env -> "+envPath, "MCP/SDK config -> "+mcpCfgPath)
 	return res
 }
 
@@ -554,15 +554,13 @@ func uninstallFiles(res *ApplyResult, paths []string, primary string, dry bool) 
 }
 
 func buildOpenAIDockFiles(exePath, liveURL, tok string, enableMarket bool) ([]byte, []byte) {
-	proxyURL := strings.TrimRight(liveURL, "/") + "/v1/proxy/openai/v1"
 	mcpURL := strings.TrimRight(liveURL, "/") + "/mcp"
 	mcpArgs := mcpCommandArgsForClient(enableMarket, "openai")
 	clientTok := core.DeriveClientDockToken(tok, "openai")
 	envBody := fmt.Sprintf(
-		"# For raw API-key SDKs & headless agents ONLY — do NOT export for OAuth CLIs (Claude Code, Codex, Cursor).\n"+
-			"# Source in bash/zsh (`source ~/.nektar/openai.env`) or load via dotenv in Python/TS OpenAI SDKs.\n"+
-			"OPENAI_BASE_URL=%q\nNEKTAR_MCP_URL=%q\n",
-		proxyURL, mcpURL,
+		"# Source in bash/zsh (`source ~/.nektar/openai.env`) or load via dotenv in Python/TS OpenAI Agents SDK.\n"+
+			"NEKTAR_MCP_URL=%q\n",
+		mcpURL,
 	)
 	mcpDoc := map[string]any{
 		"mcpServers": map[string]any{
@@ -579,7 +577,6 @@ func buildOpenAIDockFiles(exePath, liveURL, tok string, enableMarket bool) ([]by
 			"streamableHttp": map[string]any{
 				"url": mcpURL,
 			},
-			"l0ProxyBaseUrl": proxyURL,
 		},
 	}
 	if clientTok != "" {

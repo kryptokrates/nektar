@@ -280,21 +280,7 @@ func (a *App) isAllowedOrigin(origin string, r *http.Request) bool {
 }
 
 func isJSONMutationPath(p string) bool {
-	if p == "/a2a" {
-		return true
-	}
-	if !strings.HasPrefix(p, "/v1/") {
-		return false
-	}
-	for _, exempt := range []string{
-		"/v1/wallet/wire/",
-		"/v1/proxy/",
-	} {
-		if strings.HasPrefix(p, exempt) {
-			return false
-		}
-	}
-	return true
+	return strings.HasPrefix(p, "/v1/")
 }
 
 func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) bool {
@@ -321,8 +307,7 @@ func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) b
 		r.Header.Get("X-Nektar-Token") == "" &&
 		r.Header.Get("X-BSV-Payment") == "" &&
 		r.Header.Get(brc104.HeaderRequestID) == "" &&
-		p != "/pair" && p != "/mcp" && p != "/a2a" &&
-		!strings.HasPrefix(p, "/v1/proxy/") && !strings.HasPrefix(p, "/oauth/") {
+		p != "/pair" && p != "/mcp" && !strings.HasPrefix(p, "/oauth/") {
 		if strings.TrimSpace(r.Header.Get("X-Nektar-CSRF")) != "1" {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing X-Nektar-CSRF: 1 header on browser mutation"})
 			return false
@@ -343,7 +328,7 @@ func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) b
 
 // withSecurityHeaders attaches baseline HTTP security headers to every response.
 // HSTS is emitted when the request arrives over HTTPS (direct TLS, trusted X-Forwarded-Proto,
-// or configured https:// PublicURL), and CSP is skipped on transparent LLM proxy passthrough routes.
+// or configured https:// PublicURL).
 func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 	const defaultCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -351,9 +336,7 @@ func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
-		if !strings.HasPrefix(r.URL.Path, "/v1/proxy/") {
-			h.Set("Content-Security-Policy", defaultCSP)
-		}
+		h.Set("Content-Security-Policy", defaultCSP)
 		if isHTTPSRequest(r, a.cfg.PublicURL) {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}

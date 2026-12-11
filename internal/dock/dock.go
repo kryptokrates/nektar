@@ -456,19 +456,6 @@ func Apply(opts Options, targets []string) []ApplyResult {
 		agentSkill := filepath.Join(home, ".agents", "skills", "nektar-memory", "SKILL.md")
 		_, _ = installEmbeddedSkill(agentSkill, opts.Dry, opts.Uninstall)
 	}
-
-	if selected["proxy"] {
-		results = append(results, ApplyResult{
-			Client: "proxy",
-			Label:  "L0 LLM Memory Proxy (API-Key SDKs only)",
-			Level:  "L0",
-			Notes: []string{
-				liveURL + "/v1/proxy/openai/v1",
-				liveURL + "/v1/proxy/anthropic",
-				"API-key SDKs & headless agents only (do not export for OAuth CLIs like Claude Code/Codex)",
-			},
-		})
-	}
 	return results
 }
 

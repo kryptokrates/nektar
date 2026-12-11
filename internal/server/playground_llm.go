@@ -71,7 +71,7 @@ func liveLLMModelLabel(geminiKey string) string {
 	return "gpt-4o-mini"
 }
 
-func resolvePlaygroundChatBackend(ctx context.Context, openAIUpstream string) *playgroundChatBackend {
+func resolvePlaygroundChatBackend(ctx context.Context) *playgroundChatBackend {
 	if customURL := strings.TrimSpace(os.Getenv("NEKTAR_LLM_URL")); customURL != "" {
 		model := firstNonEmpty(strings.TrimSpace(os.Getenv("NEKTAR_LLM_MODEL")), "default")
 		prov := "custom"
@@ -98,7 +98,7 @@ func resolvePlaygroundChatBackend(ctx context.Context, openAIUpstream string) *p
 	}
 	if openaiKey := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")); openaiKey != "" {
 		model := liveLLMModelLabel("")
-		base := strings.TrimRight(strings.TrimSpace(openAIUpstream), "/")
+		base := strings.TrimRight(strings.TrimSpace(os.Getenv("OPENAI_BASE_URL")), "/")
 		if base == "" {
 			base = "https://api.openai.com"
 		}

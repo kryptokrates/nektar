@@ -270,14 +270,7 @@ func evalDockConfigLayer(c dock.ClientStatus) DockVerifyLayer {
 }
 
 func evalDockTransportLayer(c dock.ClientStatus, base string, stdioRes StdioProbeResult, stdioRan bool, toolCount int) DockVerifyLayer {
-	if c.ID == "openai" {
-		return DockVerifyLayer{
-			Name:   "transport",
-			Status: "pass",
-			Detail: fmt.Sprintf("L0 proxy ready at %s/v1/proxy/openai/v1", strings.TrimRight(base, "/")),
-		}
-	}
-	if !clientUsesStdioMCP(c.ID) {
+	if c.ID == "openai" || !clientUsesStdioMCP(c.ID) {
 		return DockVerifyLayer{
 			Name:   "transport",
 			Status: "pass",

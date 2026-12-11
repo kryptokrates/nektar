@@ -197,9 +197,6 @@ func (a *App) handleDockDetect(w http.ResponseWriter, r *http.Request) {
 		"needsRepairCount": needsRepairCount,
 		"containerMode":    IsContainerEnv(),
 		"mcpUrl":           base + "/mcp",
-		"openaiProxy":      base + "/v1/proxy/openai/v1",
-		"anthropicProxy":   base + "/v1/proxy/anthropic",
-		"a2aCard":          base + "/.well-known/agent.json",
 		"samplePrompt":     "Remember that our production Postgres database runs version 16 on port 5432, then recall it with a verified receipt.",
 	})
 }
@@ -207,7 +204,7 @@ func (a *App) handleDockDetect(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleDockApply(w http.ResponseWriter, r *http.Request) {
 	if IsContainerEnv() {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "containerized daemon cannot edit host IDE configs — run `nektar dock` on your host machine or use the L0 LLM Proxy / MCP URL",
+			"error": "containerized daemon cannot edit host IDE configs — run `nektar dock` on your host machine or connect via the MCP URL",
 		})
 		return
 	}

@@ -56,8 +56,7 @@ func (a *App) buildMux() http.Handler {
 	// 5. Market, Policy, and Autonomy routes.
 	a.registerMarketAndAutonomyRoutes(mux)
 
-	// 6. L0 Transparent LLM Memory Proxy, MCP OAuth 2.1, OpenAPI, Bundled Adapters & Prometheus Metrics.
-	a.registerProxyRoutes(mux)
+	// 6. MCP OAuth 2.1, OpenAPI, Bundled Adapters & Prometheus Metrics.
 	a.registerOAuthRoutes(mux)
 	a.registerAdapterRoutes(mux)
 	a.registerMetricsRoutes(mux)
@@ -73,14 +72,10 @@ func (a *App) buildMux() http.Handler {
 func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		// Only explicit long-lived SSE / streaming proxy / MCP routes clear the server-level ReadTimeout
+		// Only explicit long-lived SSE / MCP routes clear the server-level ReadTimeout
 		// (never clear ReadTimeout based on an untrusted Accept: text/event-stream header on ordinary routes).
-		if p == "/events" || strings.HasPrefix(p, "/v1/market/feeds/") || strings.HasPrefix(p, "/v1/proxy/") || p == "/mcp" {
+		if p == "/events" || strings.HasPrefix(p, "/v1/market/feeds/") || p == "/mcp" {
 			_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
-			if strings.HasPrefix(p, "/v1/proxy/") {
-				next.ServeHTTP(w, r)
-				return
-			}
 		}
 		if r.Body != nil && r.Body != http.NoBody {
 			maxBytes := int64(8 << 20) // 8 MiB default hard HTTP body ceiling
@@ -151,8 +146,6 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"httpStatus": http.StatusUnavailableForLegalReasons})
 	})
-	mux.HandleFunc("GET /.well-known/agent.json", a.handleAgentCard)
-	mux.Handle("POST /a2a", a.withAuth(http.HandlerFunc(a.handleA2A)))
 	mux.HandleFunc("GET /card", a.handlePublicCard)
 	mux.Handle("GET /v1/tools", a.withAuth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"profile": a.toolbox.Profile(), "tools": a.toolbox.ListTools()})
@@ -268,7 +261,6 @@ func (a *App) handleWellKnownNektar(w http.ResponseWriter, _ *http.Request) {
 		"packBase":    "/v1/pack/",
 		"verifyBase":  "/v1/verify/",
 		"mcp":         "/mcp",
-		"a2a":         "/a2a",
 		"publicPacks": publicPacks,
 		"hosts":       a.disc.ActiveHosts(), //nolint:contextcheck // discovery.ActiveHosts has no context parameter
 	}

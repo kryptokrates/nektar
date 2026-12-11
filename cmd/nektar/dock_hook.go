@@ -127,13 +127,6 @@ func cmdDock(args []string) error {
 
 	results := dock.Apply(dockOpts, targets)
 
-	showProxy := false
-	for _, t := range targets {
-		if t == "proxy" || t == "openai" {
-			showProxy = true
-		}
-	}
-
 	var probe map[string]any
 	if !*uninstall && liveInfo != nil {
 		probe = runLiveDockProbe(liveInfo)
@@ -152,10 +145,6 @@ func cmdDock(args []string) error {
 
 	printDockSummaryHeader(exePath, liveURL, liveInfo, dryMode, *uninstall)
 	printDockResults(results, home, dryMode, *uninstall)
-
-	if showProxy || len(results) == 0 {
-		printDockProxyInstructions(liveURL, tok, *shardFlag)
-	}
 
 	if !*uninstall {
 		printDockProbe(probe)
@@ -202,27 +191,6 @@ func printDockSummaryHeader(exePath, liveURL string, liveInfo *server.DaemonInfo
 	fmt.Println()
 }
 
-func printDockProxyInstructions(liveURL, tok, shardFlag string) {
-	shardHint := shardFlag
-	if shardHint == "" {
-		shardHint = "welcome"
-	}
-	keyHint := "sk-..."
-	antHint := "sk-ant-..."
-	if tok != "" {
-		keyHint = "nkt:" + tok + ":sk-..."
-		antHint = "nkt:" + tok + ":sk-ant-..."
-	}
-	fmt.Printf(`
-Zero-Code LLM Memory Proxy (for raw API-key SDKs & headless agents ONLY — do NOT export for OAuth CLIs like Claude Code/Codex/Cursor):
-  export OPENAI_BASE_URL="%s/v1/proxy/openai/v1"
-  export OPENAI_API_KEY="%s"
-  export ANTHROPIC_BASE_URL="%s/v1/proxy/anthropic"
-  export ANTHROPIC_API_KEY="%s"
-  # Optional headers: X-Nektar-Shard: %s | X-Nektar-Grounding: strict | X-Nektar-Public-Only: 1 | X-Nektar-Recall: 0
-`, liveURL, keyHint, liveURL, antHint, shardHint)
-}
-
 func tierDisplayName(lvl string) string {
 	switch lvl {
 	case "L3":
@@ -231,8 +199,6 @@ func tierDisplayName(lvl string) string {
 		return "MCP + Hooks"
 	case "L1":
 		return "MCP Tools"
-	case "L0":
-		return "Zero-Code Proxy"
 	default:
 		return lvl
 	}
@@ -241,7 +207,7 @@ func tierDisplayName(lvl string) string {
 func printDockResults(results []dock.ApplyResult, home string, dry, uninstall bool) {
 	if len(results) == 0 {
 		fmt.Printf("  No AI clients auto-detected in %s.\n", home)
-		fmt.Println("  Pass an explicit app name: `nektar dock claude codex hermes antigravity openai openclaw cursor claude-desktop vscode proxy`")
+		fmt.Println("  Pass an explicit app name: `nektar dock claude codex hermes antigravity openai openclaw cursor claude-desktop vscode`")
 		fmt.Println("  Or dock this repo for your team: `nektar dock --project`")
 		return
 	}

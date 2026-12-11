@@ -453,8 +453,6 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		AllowedAgentPubKeys: parseCSVEnv("NEKTAR_ALLOWED_AGENT_PUBKEYS"),
 		ToolProfile:         resolveDefaultToolProfile(st.opts.enableMarket),
 		ToolPrices:          parseToolPricesEnv(os.Getenv("NEKTAR_TOOL_PRICES")),
-		OpenAIUpstream:      os.Getenv("NEKTAR_OPENAI_UPSTREAM"),
-		AnthropicUpstream:   os.Getenv("NEKTAR_ANTHROPIC_UPSTREAM"),
 		Hub:                 st.hubNode,
 		OverlayOrigin:       overlayOrigin,
 		Discovery:           st.rt.disc,
@@ -463,7 +461,6 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		Backup:              st.backupMgr,
 		WorkflowClient:      st.wfClient,
 		WorkflowAdminURL:    "embedded://workflows.sqlite",
-		ExposeWalletWire:    os.Getenv("NEKTAR_EXPOSE_WALLET_WIRE") == "1",
 		LoopbackBRC100Auth: server.ShouldAllowLoopbackBRC100Auth(
 			st.opts.addr,
 			st.pubURL,

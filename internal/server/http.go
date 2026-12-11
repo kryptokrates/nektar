@@ -45,23 +45,20 @@ type Config struct {
 	OperatorToken       string            // optional higher-privilege operator token (Level 100: approvals/policies/hosts/Only Me)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
-	ToolProfile         string            // agent | operator (default operator)
-	ToolPrices        map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
-	OpenAIUpstream    string            // L0 proxy upstream (default https://api.openai.com)
-	AnthropicUpstream string            // L0 proxy upstream (default https://api.anthropic.com)
-	Hub               *hub.Node         // optional co-process LightBSV overlay host (served on bare OverlayOrigin)
-	OverlayOrigin     string            // bare origin of co-process or domain overlay host (e.g. http://127.0.0.1:18421 or https://overlay.example.com)
-	Discovery         *discovery.Service
-	Broker            *market.Broker
-	Watchdog          *autonomy.Watchdog     // optional SNTP clock-skew & spend anomaly safety watchdog
-	Backup            *backup.Manager        // optional scheduled encrypted state backup manager
-	WorkflowClient    *market.WorkflowClient // active embedded go-workflows durable execution client
-	WorkflowAdminURL  string
-	ExposeWalletWire   bool // opt-in loopback-only BRC-100 wire at /v1/wallet/wire/
-	LoopbackBRC100Auth bool // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
-	EnableMarket       bool // opt-in flag to enable manual Capsule market/hub tools (disabled by default)
-	DenyList           *policy.DenyList
-	HTTPClient         *http.Client
+	ToolProfile         string            // memory | agent | operator (default memory; agent when EnableMarket)
+	ToolPrices          map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
+	Hub                 *hub.Node         // optional co-process LightBSV overlay host (served on bare OverlayOrigin)
+	OverlayOrigin       string            // bare origin of co-process or domain overlay host (e.g. http://127.0.0.1:18421 or https://overlay.example.com)
+	Discovery           *discovery.Service
+	Broker              *market.Broker
+	Watchdog            *autonomy.Watchdog     // optional SNTP clock-skew & spend anomaly safety watchdog
+	Backup              *backup.Manager        // optional scheduled encrypted state backup manager
+	WorkflowClient      *market.WorkflowClient // active embedded go-workflows durable execution client
+	WorkflowAdminURL    string
+	LoopbackBRC100Auth  bool // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
+	EnableMarket        bool // opt-in flag to enable manual Capsule market/hub tools (disabled by default)
+	DenyList            *policy.DenyList
+	HTTPClient          *http.Client
 }
 
 type pairTicket struct {
@@ -99,11 +96,10 @@ type App struct {
 	backupMgr      *backup.Manager
 	toolbox        *Toolbox
 	mcpSrv         *mcp.Server
-	cfg            Config
-	startedAt      time.Time
-	httpClient     *http.Client
-	proxyTransport *http.Transport
-	denyList       *policy.DenyList
+	cfg        Config
+	startedAt  time.Time
+	httpClient *http.Client
+	denyList   *policy.DenyList
 	sponsor        *sponsorBreaker
 	handler        http.Handler
 
@@ -241,15 +237,9 @@ func (a *App) attachMemoryEventBridge(mem *memory.Service) {
 	})
 }
 
-// NewApp wires MCP Streamable HTTP, Unified Tools API, REST API, A2A Agent Card + JSON-RPC,
-// L0 LLM Proxy, BRC-105/402 payment claims, Svelte 5 Dashboard (/state + /events + /pair), Hub, and Workflows.
+// NewApp wires MCP Streamable HTTP, Unified Tools API, REST API, BRC-105/402 payment claims,
+// Svelte 5 Dashboard (/state + /events + /pair), Hub, and Workflows.
 func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
-	if cfg.OpenAIUpstream == "" {
-		cfg.OpenAIUpstream = "https://api.openai.com"
-	}
-	if cfg.AnthropicUpstream == "" {
-		cfg.AnthropicUpstream = "https://api.anthropic.com"
-	}
 	hc := resolveAppHTTPClient(mem, cfg)
 	disc := cfg.Discovery
 	if disc == nil && cfg.Broker != nil {
@@ -323,19 +313,8 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 		startedAt:  time.Now(),
 		httpClient: hc,
 		denyList:   dl,
-		sponsor:    newSponsorBreaker(),
-		tel:        tel,
-		proxyTransport: func() *http.Transport {
-			tr := core.SafeTransport(core.SafeHTTPOpts{
-				AllowPrivate: core.AllowPrivateOutboundForNetwork(appNetworkName(mem)) ||
-					isLoopbackBaseURL(cfg.OpenAIUpstream) ||
-					isLoopbackBaseURL(cfg.AnthropicUpstream),
-			})
-			tr.ResponseHeaderTimeout = 30 * time.Second
-			tr.MaxIdleConns = 512
-			tr.MaxIdleConnsPerHost = 128
-			return tr
-		}(),
+		sponsor:         newSponsorBreaker(),
+		tel:             tel,
 		evSubs:          make(map[chan []byte]struct{}),
 		feedSubs:        make(map[string]map[chan shardFeedFrame]struct{}),
 		feedTickets:     make(map[string]feedStreamTicket),

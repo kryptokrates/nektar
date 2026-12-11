@@ -129,7 +129,6 @@ type playgroundGateOpts struct {
 	atCommits       map[string]string
 	resolvedCommits []PlaygroundResolvedCommit
 	history         []PlaygroundHistoryTurn
-	openAIUpstream  string
 	httpClient      *http.Client
 }
 
@@ -663,7 +662,7 @@ func (tb *Toolbox) RunPlaygroundLocalWithGates(ctx context.Context, question, sc
 
 	var chatBackend *playgroundChatBackend
 	if effStyle == "natural" && effFormat == "prose" {
-		chatBackend = resolvePlaygroundChatBackend(ctx, gates.openAIUpstream)
+		chatBackend = resolvePlaygroundChatBackend(ctx)
 	}
 	rawHits, boughtMap, recallMs, err := tb.recallForPlayground(ctx, q, cleanScope, selectedMemories, gates, chatBackend != nil)
 	if err != nil {
@@ -1569,7 +1568,6 @@ func (a *App) handlePlaygroundAsk(w http.ResponseWriter, r *http.Request) {
 		memories:        in.Memories,
 		asOfUnix:        in.AsOfUnix,
 		history:         sanitizePlaygroundHistory(in.History),
-		openAIUpstream:  a.cfg.OpenAIUpstream,
 		httpClient:      a.httpClient,
 	}
 

@@ -214,7 +214,9 @@ func TestSectionGranularityVaultSiphonCapsulesProofsAndCrashRecovery(t *testing.
 	if err != nil {
 		t.Fatalf("ExportCapsule(shareable): %v", err)
 	}
-	if bytes.Contains(shareNKT, []byte("68%")) || bytes.Contains(shareNKT, []byte("19 million")) {
+	// Check multi-byte secret phrases on raw zstd/CBOR bytes (a 3-byte string like "68%" can occur by chance in compressed/signature bytes),
+	// and check short secret tokens ("68%", "19 million") strictly against the decompressed/decoded capsule below.
+	if bytes.Contains(shareNKT, []byte("gross margin floor is 68%")) || bytes.Contains(shareNKT, []byte("19 million USD")) {
 		t.Fatal("SECURITY BREACH: shareable .nkt capsule leaked Only Me plaintext")
 	}
 	decShare, shareVer, err := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(shareNKT), memrepo.CapsuleVerifyOpts{
@@ -223,6 +225,20 @@ func TestSectionGranularityVaultSiphonCapsulesProofsAndCrashRecovery(t *testing.
 	})
 	if err != nil || shareVer == nil || !shareVer.OK || shareVer.BlobsRedacted < 1 || decShare == nil {
 		t.Fatalf("shareable capsule offline SPV verify failed: ver=%+v err=%v", shareVer, err)
+	}
+	decShareJSON, _ := json.Marshal(decShare)
+	if bytes.Contains(decShareJSON, []byte("68%")) || bytes.Contains(decShareJSON, []byte("19 million")) {
+		t.Fatal("SECURITY BREACH: decoded shareable .nkt capsule leaked Only Me plaintext")
+	}
+	for _, b := range decShare.Blobs {
+		if bytes.Contains(b.Inline, []byte("68%")) || bytes.Contains(b.Inline, []byte("19 million")) {
+			t.Fatal("SECURITY BREACH: decoded shareable .nkt blob leaked Only Me plaintext")
+		}
+	}
+	for _, f := range decShare.Fragments {
+		if bytes.Contains(f.Data, []byte("68%")) || bytes.Contains(f.Data, []byte("19 million")) {
+			t.Fatal("SECURITY BREACH: decoded shareable .nkt fragment leaked Only Me plaintext")
+		}
 	}
 
 	// 6b. Personal --vault .vault.nkt Capsule uses mandatory CapsuleModeAEAD (0x01) and restores L80 on import!
@@ -233,7 +249,7 @@ func TestSectionGranularityVaultSiphonCapsulesProofsAndCrashRecovery(t *testing.
 	if len(vaultNKT) < 10 || vaultNKT[len(memrepo.CapsuleMagicHeader)] != memrepo.CapsuleModeAEAD {
 		t.Fatalf("expected CapsuleModeAEAD (0x01) header byte on --vault capsule")
 	}
-	if bytes.Contains(vaultNKT, []byte("68%")) || bytes.Contains(vaultNKT, []byte("19 million")) {
+	if bytes.Contains(vaultNKT, []byte("gross margin floor is 68%")) || bytes.Contains(vaultNKT, []byte("19 million USD")) {
 		t.Fatal("outer AEAD --vault capsule exposed raw plaintext bytes")
 	}
 	// Verify unauthorized reader without UnwrapDEK fails closed!

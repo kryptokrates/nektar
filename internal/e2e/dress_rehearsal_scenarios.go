@@ -323,25 +323,13 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 
 	// Snapshot exact starting balances & chain txids across ALL 4 participants at a quiescent chain point
 	// so background FuelKeeper / postage warmup fan-outs from setup cannot tear seenBefore vs startTotal.
-	var seenBefore map[string]bool
-	var sellerStart, authorStart, curatorStart, startTotal uint64
-	for range 30 {
-		txsBefore := buyer.port.TestChain().Txids()
-		time.Sleep(50 * time.Millisecond)
-		txsAfter := buyer.port.TestChain().Txids()
-		depths := seller.broker.PostageDepths()
-		if len(txsBefore) == len(txsAfter) && depths["bbox_sale"] > 0 {
-			sellerStart = seller.port.BalanceSats()
-			authorStart = author.port.BalanceSats()
-			curatorStart = curator.port.BalanceSats()
-			startTotal = buyer.port.BalanceSats() + sellerStart + authorStart + curatorStart
-			seenBefore = make(map[string]bool, len(txsAfter))
-			for _, txid := range txsAfter {
-				seenBefore[txid] = true
-			}
-			break
-		}
-	}
+	snap := snapshotQuiescentS4State(ctx, buyer, seller, author, curator)
+	seenBefore := snap.seenBefore
+	seenSellerActions := snap.seenSellerActions
+	sellerStart := snap.sellerStart
+	authorStart := snap.authorStart
+	curatorStart := snap.curatorStart
+	startTotal := snap.startTotal
 
 	// Execute 1 explicit 3-way atomic BRC-29 RoyaltySplits SendMany (100 sats -> 60 / 25 / 15) and internalize on all 3 payees!
 	shares, err := core.ComputePayeeOutputs(100, seller.port.IdentityPubHex(), splits)
@@ -419,17 +407,9 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 	seller.broker.Stop()
 
 	// Verify exact payee credits to the single satoshi!
-	// Account for any seller overlay carrier-tree rollover txs minted mid-swarm (e.g. bbox receipt postage).
-	var sellerCarrierSpent uint64
-	if seller.port.Engine() != nil {
-		if recs, _, _ := seller.port.Engine().ListRecentActions(ctx, 200, 0); len(recs) > 0 {
-			for _, r := range recs {
-				if r.IsOutgoing && !seenBefore[r.TxID] && strings.Contains(r.Description, "carrier tree") && r.Satoshis < 0 {
-					sellerCarrierSpent += uint64(-r.Satoshis)
-				}
-			}
-		}
-	}
+	// Account for any seller overlay carrier-tree rollover txs actually broadcast mid-swarm
+	// (excluding aborted/failed refills canceled by seller.broker.Stop() whose inputs were released).
+	sellerCarrierSpent := sumBroadcastSellerCarrierSpend(ctx, buyer, seller, seenBefore, seenSellerActions)
 	wantSellerDelta := uint64(60) + uint64(swarmWidth)*40
 	if got := seller.port.BalanceSats() + sellerCarrierSpent - sellerStart; got != wantSellerDelta {
 		return 4, "", fmt.Errorf("seller balance delta mismatch: got %d want %d (carrierSpent=%d)", got, wantSellerDelta, sellerCarrierSpent)
@@ -469,6 +449,88 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 		return 4, "", fmt.Errorf("satoshi conservation discrepancy: start=%d end=%d fees=%d diff=%d", startTotal, endTotal, totalFees, disc)
 	}
 	return 5, fmt.Sprintf("%d/%d parallel paid Capsule deals + 3-way 60/25/15 BRC-29 split succeeded; 0-sat discrepancy (fees=%d sats)", swarmWidth, swarmWidth, totalFees), nil
+}
+
+type s4QuiescentSnapshot struct {
+	seenBefore        map[string]bool
+	seenSellerActions map[string]bool
+	sellerStart       uint64
+	authorStart       uint64
+	curatorStart      uint64
+	startTotal        uint64
+}
+
+func snapshotQuiescentS4State(ctx context.Context, buyer, seller, author, curator *dressNode) s4QuiescentSnapshot {
+	snap := s4QuiescentSnapshot{
+		seenSellerActions: make(map[string]bool),
+	}
+	for range 30 {
+		txsBefore := buyer.port.TestChain().Txids()
+		balBefore := seller.port.BalanceSats()
+		time.Sleep(50 * time.Millisecond)
+		txsAfter := buyer.port.TestChain().Txids()
+		depths := seller.broker.PostageDepths()
+		if len(txsBefore) != len(txsAfter) || depths["bbox_sale"] == 0 {
+			continue
+		}
+		sBal := seller.port.BalanceSats()
+		if sBal != balBefore {
+			continue
+		}
+		aBal := author.port.BalanceSats()
+		cBal := curator.port.BalanceSats()
+		bBal := buyer.port.BalanceSats()
+		txsCheck := buyer.port.TestChain().Txids()
+		if len(txsCheck) != len(txsAfter) || seller.port.BalanceSats() != sBal {
+			continue
+		}
+		snap.sellerStart = sBal
+		snap.authorStart = aBal
+		snap.curatorStart = cBal
+		snap.startTotal = bBal + sBal + aBal + cBal
+		snap.seenBefore = make(map[string]bool, len(txsCheck))
+		for _, txid := range txsCheck {
+			snap.seenBefore[txid] = true
+		}
+		collectSellerActionTxIDs(ctx, seller, snap.seenSellerActions)
+		break
+	}
+	return snap
+}
+
+func collectSellerActionTxIDs(ctx context.Context, seller *dressNode, dst map[string]bool) {
+	if seller.port.Engine() == nil {
+		return
+	}
+	recs, _, _ := seller.port.Engine().ListRecentActions(ctx, 200, 0)
+	for _, r := range recs {
+		if r.TxID != "" {
+			dst[r.TxID] = true
+		}
+	}
+}
+
+func sumBroadcastSellerCarrierSpend(ctx context.Context, buyer, seller *dressNode, seenBefore, seenSellerActions map[string]bool) uint64 {
+	if seller.port.Engine() == nil {
+		return 0
+	}
+	recs, _, _ := seller.port.Engine().ListRecentActions(ctx, 200, 0)
+	var spent uint64
+	for _, r := range recs {
+		if !r.IsOutgoing || r.TxID == "" || seenBefore[r.TxID] || seenSellerActions[r.TxID] {
+			continue
+		}
+		if r.Status == nwallet.StatusAborted || r.Status == nwallet.StatusFailed || r.Status == nwallet.StatusUnsigned || r.Status == nwallet.StatusNoSend {
+			continue
+		}
+		if buyer.port.TestChain().Tx(r.TxID) == nil {
+			continue
+		}
+		if strings.Contains(r.Description, "carrier tree") && r.Satoshis < 0 {
+			spent += uint64(-r.Satoshis)
+		}
+	}
+	return spent
 }
 
 func computeMemoryChainFeesAndPostage(p *chain.Port, seenBefore map[string]bool) (totalFees, postageLocked uint64) {

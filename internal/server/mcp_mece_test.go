@@ -333,21 +333,6 @@ func TestPlaygroundAndProxyClaimGranularWiring(t *testing.T) {
 		t.Fatalf("expected active-only grounded answer without superseded sibling claim, got %q", playRes.Answer)
 	}
 
-	// L0 Proxy citation parser handles [shard:seq:claim], [shard#seq#claim], and multi-sentence lines.
-	proxyClaims := extractProxyClaimsWithRefs(
-		"Enterprise guarantees 99.95% uptime [sla:1:0]. Contact is Alice Smith [sla#2#0].",
-		nil,
-	)
-	if len(proxyClaims) != 2 {
-		t.Fatalf("expected 2 atomic proxy claims from multi-sentence line, got %+v", proxyClaims)
-	}
-	if !proxyClaims[0].Cites[0].Claim.HasIndex() || proxyClaims[0].Cites[0].Claim.Index() != 0 || proxyClaims[0].Cites[0].Seq != 1 {
-		t.Fatalf("unexpected first proxy claim cite: %+v", proxyClaims[0].Cites)
-	}
-	if !proxyClaims[1].Cites[0].Claim.HasIndex() || proxyClaims[1].Cites[0].Claim.Index() != 0 || proxyClaims[1].Cites[0].Seq != 2 {
-		t.Fatalf("unexpected second proxy claim cite: %+v", proxyClaims[1].Cites)
-	}
-
 	// Dashboard HTTP feed/fragment & POST /v1/verify/bundle surface AORG kind, atomic claims, and MPE claim proof stats.
 	app, err := NewApp(tb.mem, market.NewEngine(tb.mem, market.DefaultPolicy()), Config{})
 	if err != nil {

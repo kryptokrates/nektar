@@ -117,7 +117,7 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 	}
 
 	// 3. Standalone Visual Fragment History HTML on GET /v1/lineage/{shard}/{seq}.
-	reqLin, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/lineage/sec/"+itoa64(f1.Seq), nil)
+	reqLin, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/lineage/sec/"+strconv.FormatInt(f1.Seq, 10), nil)
 	reqLin.Header.Set("Accept", "text/html")
 	reqLin.Header.Set("Authorization", "Bearer op-tok")
 	respLin, err := http.DefaultClient.Do(reqLin)

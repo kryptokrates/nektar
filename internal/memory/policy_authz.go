@@ -14,46 +14,46 @@ import (
 
 var tagJointPolicyCommitV1 = []byte("nektar:policy-joint:v1")
 
-// ComputeJointPolicyHash computes the canonical joint commitment over a Cedar policy hash and a Mangle PolicyDAG root (§14).
-func ComputeJointPolicyHash(cedarHash, dagRootHex string) string {
-	ch := strings.ToLower(strings.TrimSpace(cedarHash))
+// ComputeJointPolicyHash returns the canonical policy commitment hash (§14).
+// When policyHash and dagRootHex are identical (unified PolicyDAG) or one is empty,
+// the single 64-hex PolicyDAG Merkle root is returned directly.
+func ComputeJointPolicyHash(policyHash, dagRootHex string) string {
+	ph := strings.ToLower(strings.TrimSpace(policyHash))
 	dr := strings.ToLower(strings.TrimSpace(dagRootHex))
-	if ch == "" {
+	if ph == "" || strings.EqualFold(ph, dr) {
 		return dr
 	}
 	if dr == "" {
-		return ch
+		return ph
 	}
 	return core.ToHex(core.DSHA256(core.Concat(
 		tagJointPolicyCommitV1,
-		core.Field([]byte(ch)),
+		core.Field([]byte(ph)),
 		core.Field([]byte(dr)),
 	)))
 }
 
-// CombinedPolicyCommitmentHash returns the active joint Cedar ∧ PolicyDAG commitment hash (§14).
+// CombinedPolicyCommitmentHash returns the active Mangle PolicyDAG Merkle root commitment (§14).
 func (s *Service) CombinedPolicyCommitmentHash() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cedarHash := ""
-	if s.policyCommit != nil {
-		cedarHash = s.policyCommit.Hash
-	}
-	dagRoot := ""
 	if s.policyDAG != nil {
-		dagRoot = s.policyDAG.RootHex()
+		return s.policyDAG.RootHex()
 	}
-	return ComputeJointPolicyHash(cedarHash, dagRoot)
+	if s.policyCommit != nil {
+		return s.policyCommit.Hash
+	}
+	return ""
 }
 
-func (s *Service) matchesCommittedPolicyHash(cedarHash, receiptPolicyHash string) bool {
-	if strings.EqualFold(cedarHash, receiptPolicyHash) {
+func (s *Service) matchesCommittedPolicyHash(policyHash, receiptPolicyHash string) bool {
+	if strings.EqualFold(policyHash, receiptPolicyHash) {
 		return true
 	}
 	s.mu.RLock()
 	dag := s.policyDAG
 	s.mu.RUnlock()
-	if dag != nil && strings.EqualFold(ComputeJointPolicyHash(cedarHash, dag.RootHex()), receiptPolicyHash) {
+	if dag != nil && strings.EqualFold(ComputeJointPolicyHash(policyHash, dag.RootHex()), receiptPolicyHash) {
 		return true
 	}
 	if s == nil || s.db == nil {
@@ -72,7 +72,7 @@ func (s *Service) matchesCommittedPolicyHash(cedarHash, receiptPolicyHash string
 			RootHex string `json:"rootHex"`
 		}
 		if json.Unmarshal(f.Data, &rec) == nil && rec.Kind == "mangle-policy-dag" && rec.RootHex != "" {
-			if strings.EqualFold(ComputeJointPolicyHash(cedarHash, rec.RootHex), receiptPolicyHash) {
+			if strings.EqualFold(rec.RootHex, receiptPolicyHash) || strings.EqualFold(ComputeJointPolicyHash(policyHash, rec.RootHex), receiptPolicyHash) {
 				return true
 			}
 		}
@@ -203,7 +203,7 @@ func (s *Service) checkDeonticActionProhibited(
 	return false, ""
 }
 
-// AuthorizeActionWithContext evaluates the conjoined active AWS Cedar policy ∧ Mangle Deductive Policy DAG
+// AuthorizeActionWithContext evaluates the active Mangle Deductive PolicyDAG
 // ∧ committed __ontology__ deontic prohibitions (§14) under optional context attributes.
 func (s *Service) AuthorizeActionWithContext(
 	principal policy.Principal,
@@ -212,16 +212,12 @@ func (s *Service) AuthorizeActionWithContext(
 	ctxAttrs map[string]string,
 ) (policy.Decision, error) {
 	s.mu.RLock()
-	polText := s.policyText
 	dag := s.policyDAG
+	polText := s.policyText
 	rules := make([]reasoning.CommittedRule, len(s.committedRules))
 	copy(rules, s.committedRules)
 	s.mu.RUnlock()
 
-	dec, err := policy.AuthorizeWithContextMap(polText, principal, action, resource, ctxAttrs)
-	if err != nil || !dec.Allow {
-		return dec, err
-	}
 	if dag != nil {
 		dagAllow, dErr := dag.AuthorizeWithContext(principal, action, resource, ctxAttrs)
 		if dErr != nil {
@@ -230,124 +226,26 @@ func (s *Service) AuthorizeActionWithContext(
 		if !dagAllow {
 			return policy.Decision{Allow: false, Reasons: []string{"mangle-policy-dag-deny"}}, nil
 		}
+	} else {
+		dec, err := policy.AuthorizeWithContextMap(polText, principal, action, resource, ctxAttrs)
+		if err != nil || !dec.Allow {
+			return dec, err
+		}
 	}
 	if prohibited, atom := s.checkDeonticActionProhibited(principal, action, rules); prohibited {
 		return policy.Decision{Allow: false, Reasons: []string{"deontic-ontology-prohibition:" + atom}}, nil
 	}
-	return dec, nil
+	return policy.Decision{Allow: true}, nil
 }
 
-// AuthorizeSell evaluates Action::"sell" across Cedar ∧ PolicyDAG ∧ DeonticOntology (§14).
+// AuthorizeSell evaluates Action="sell" across PolicyDAG ∧ DeonticOntology (§14).
 func (s *Service) AuthorizeSell(principal policy.Principal, resource policy.Resource, allowRawOverride bool) (policy.Decision, error) {
-	s.mu.RLock()
-	polText := s.policyText
-	dag := s.policyDAG
-	rules := make([]reasoning.CommittedRule, len(s.committedRules))
-	copy(rules, s.committedRules)
-	s.mu.RUnlock()
-
-	dec, err := policy.AuthorizeSell(polText, principal, resource, allowRawOverride)
-	if err != nil || !dec.Allow {
-		return dec, err
+	if !allowRawOverride {
+		sh := strings.ToLower(strings.TrimSpace(resource.Shard))
+		if strings.HasPrefix(sh, "code-") || strings.HasPrefix(sh, "repo-") {
+			return policy.Decision{Allow: false, Reasons: []string{"private-code-shard-sell-forbidden"}}, nil
+		}
 	}
 	ctxAttrs := map[string]string{"allowRawOverride": strconv.FormatBool(allowRawOverride)}
-	if dag != nil {
-		dagAllow, dErr := dag.AuthorizeWithContext(principal, "sell", resource, ctxAttrs)
-		if dErr != nil {
-			return policy.Decision{Allow: false}, dErr
-		}
-		if !dagAllow {
-			return policy.Decision{Allow: false, Reasons: []string{"mangle-policy-dag-deny"}}, nil
-		}
-	}
-	if prohibited, atom := s.checkDeonticActionProhibited(principal, "sell", rules); prohibited {
-		return policy.Decision{Allow: false, Reasons: []string{"deontic-ontology-prohibition:" + atom}}, nil
-	}
-	return dec, nil
-}
-
-// AuthorizeSkill evaluates WASM skill/capability execution across Cedar ∧ PolicyDAG ∧ DeonticOntology (§14).
-func (s *Service) AuthorizeSkill(principal policy.Principal, action string, resource policy.Resource, sctx policy.SkillContext) (policy.Decision, error) {
-	s.mu.RLock()
-	polText := s.policyText
-	dag := s.policyDAG
-	rules := make([]reasoning.CommittedRule, len(s.committedRules))
-	copy(rules, s.committedRules)
-	s.mu.RUnlock()
-
-	dec, err := policy.AuthorizeSkill(polText, principal, action, resource, sctx)
-	if err != nil || !dec.Allow {
-		return dec, err
-	}
-	ctxAttrs := map[string]string{
-		"tier":           strconv.FormatInt(sctx.Tier, 10),
-		"capsuleHash":    sctx.CapsuleHash,
-		"wasmSha256":     sctx.WasmSHA256,
-		"authorPub":      sctx.AuthorPub,
-		"targetShard":    sctx.TargetShard,
-		"targetHost":     sctx.TargetHost,
-		"targetPath":     sctx.TargetPath,
-		"maxMemoryBytes": strconv.FormatInt(sctx.MaxMemoryBytes, 10),
-		"maxTimeoutMs":   strconv.FormatInt(sctx.MaxTimeoutMs, 10),
-	}
-	if dag != nil {
-		dagAllow, dErr := dag.AuthorizeWithContext(principal, action, resource, ctxAttrs)
-		if dErr != nil {
-			return policy.Decision{Allow: false}, dErr
-		}
-		if !dagAllow {
-			return policy.Decision{Allow: false, Reasons: []string{"mangle-policy-dag-deny"}}, nil
-		}
-	}
-	if prohibited, atom := s.checkDeonticActionProhibited(principal, action, rules); prohibited {
-		return policy.Decision{Allow: false, Reasons: []string{"deontic-ontology-prohibition:" + atom}}, nil
-	}
-	return dec, nil
-}
-
-// AuthorizeMatch evaluates market offer/standing-order matching across Cedar ∧ PolicyDAG ∧ DeonticOntology (§14).
-func (s *Service) AuthorizeMatch(principal policy.Principal, action string, resource policy.Resource, mctx policy.MatchContext) (policy.Decision, error) {
-	s.mu.RLock()
-	polText := s.policyText
-	dag := s.policyDAG
-	rules := make([]reasoning.CommittedRule, len(s.committedRules))
-	copy(rules, s.committedRules)
-	s.mu.RUnlock()
-
-	dec, err := policy.AuthorizeMatch(polText, principal, action, resource, mctx)
-	if err != nil || !dec.Allow {
-		return dec, err
-	}
-	ctxAttrs := map[string]string{
-		"role":          mctx.Role,
-		"relevanceBp":   strconv.FormatInt(mctx.RelevanceBP, 10),
-		"confidenceBp":  strconv.FormatInt(mctx.ConfidenceBP, 10),
-		"abuseProbBp":   strconv.FormatInt(mctx.AbuseProbBP, 10),
-		"policyFitBp":   strconv.FormatInt(mctx.PolicyFitBP, 10),
-		"priceSats":     strconv.FormatInt(mctx.PriceSats, 10),
-		"maxSats":       strconv.FormatInt(mctx.MaxSats, 10),
-		"settledDeals":  strconv.FormatInt(mctx.SettledDeals, 10),
-		"failedDeals":   strconv.FormatInt(mctx.FailedDeals, 10),
-		"domainTrustBp": strconv.FormatInt(mctx.DomainTrustBP, 10),
-		"accBp":         strconv.FormatInt(mctx.AccBP, 10),
-		"dispBp":        strconv.FormatInt(mctx.DispBP, 10),
-		"eigenTrustBp":  strconv.FormatInt(mctx.EigenTrustBP, 10),
-		"isHub":         strconv.FormatBool(mctx.IsHub),
-		"direct":        strconv.FormatBool(mctx.Direct),
-		"riskFlag":      mctx.RiskFlag,
-		"domain":        mctx.Domain,
-	}
-	if dag != nil {
-		dagAllow, dErr := dag.AuthorizeWithContext(principal, action, resource, ctxAttrs)
-		if dErr != nil {
-			return policy.Decision{Allow: false}, dErr
-		}
-		if !dagAllow {
-			return policy.Decision{Allow: false, Reasons: []string{"mangle-policy-dag-deny"}}, nil
-		}
-	}
-	if prohibited, atom := s.checkDeonticActionProhibited(principal, action, rules); prohibited {
-		return policy.Decision{Allow: false, Reasons: []string{"deontic-ontology-prohibition:" + atom}}, nil
-	}
-	return dec, nil
+	return s.AuthorizeActionWithContext(principal, "sell", resource, ctxAttrs)
 }

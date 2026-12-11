@@ -174,8 +174,8 @@ func TestPolicyRulesAndAORGPersistAcrossRestartAndAddRulesPreservesVertices(t *t
 		t.Fatal(err)
 	}
 
-	customCedar := `permit(principal, action == Action::"read", resource);`
-	pc1, err := svc1.SetPolicy("custom-v1", customCedar)
+	customPolicy := `permit(P, "read", R) :- requested_action(P, "read", R), level_ok(P, R), !forbid(P, "read", R).`
+	pc1, err := svc1.SetPolicy("custom-v1", customPolicy)
 	if err != nil {
 		t.Fatalf("SetPolicy: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestPolicyRulesAndAORGPersistAcrossRestartAndAddRulesPreservesVertices(t *t
 	_ = port1.Close()
 	_ = db1.Close()
 
-	// Reopen on the same SQLite DB and verify Cedar policy and Mangle rules survived restart!
+	// Reopen on the same SQLite DB and verify PolicyDAG and Mangle rules survived restart!
 	db2, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestPolicyRulesAndAORGPersistAcrossRestartAndAddRulesPreservesVertices(t *t
 		t.Fatal(err)
 	}
 	if svc2.PolicyCommit().Hash != pc1.Hash {
-		t.Fatalf("expected persisted Cedar policy hash %s, got %s", pc1.Hash, svc2.PolicyCommit().Hash)
+		t.Fatalf("expected persisted PolicyDAG hash %s, got %s", pc1.Hash, svc2.PolicyCommit().Hash)
 	}
 	if len(svc2.rules) == 0 {
 		t.Fatalf("expected persisted Mangle rules after restart, got none")

@@ -220,8 +220,8 @@ func TestRCA2_CedarAuthorizationEnforcedAcrossRepoAPIs(t *testing.T) {
 	// 3. Install strict write-deny policy for "readonly" principal -> CreateBranchAuthorized,
 	//    CreateTagAuthorized, and MergeBranchWithOptions with Principal must FAIL CLOSED!
 	strictPol := `
-permit(principal, action == Action::"read", resource) when { principal.level >= resource.level };
-permit(principal, action == Action::"write", resource) when { principal.level >= 10 };
+permit(P, "read", R) :- requested_action(P, "read", R), level_ok(P, R), !forbid(P, "read", R).
+permit(P, "write", R) :- requested_action(P, "write", R), level_ok(P, R), principal_level(P, "100"), !forbid(P, "write", R).
 `
 	if _, err := svc.SetPolicy("strict-write", strictPol); err != nil {
 		t.Fatal(err)
@@ -356,7 +356,7 @@ func TestRCA7_SetPolicyAndAddRulesFailClosedOnDBError(t *testing.T) {
 	origHash := svc.PolicyCommit().Hash
 	_ = db.Close()
 
-	if _, err := svc.SetPolicy("broken", `permit(principal, action, resource);`); err == nil {
+	if _, err := svc.SetPolicy("broken", `permit(P, "read", R) :- requested_action(P, "read", R), level_ok(P, R), !forbid(P, "read", R).`); err == nil {
 		t.Fatal("expected SetPolicy to return error on closed DB")
 	}
 	if svc.PolicyCommit().Hash != origHash {

@@ -140,9 +140,9 @@ type OntologyCommitResult struct {
 //   - pure-Go SQLite persistence (internal/store),
 //   - BSV chain + BRC-100 custody + SpendGuard (internal/chain),
 //   - Rúnar NektarAnchor Merkle Automaton + SPV/MMR verification (internal/contracts),
-//   - Cryptographic Lattice Key Assignment (CLKA) private-by-default encryption (internal/lattice),
+//   - Cryptographic Lattice Key Assignment (CLKA v3) private-by-default encryption (internal/lattice),
 //   - Lightweb Borg/BRC-369 encryption + CHIRP object storage (internal/bstack),
-//   - native AWS Cedar authorization anchored in __policies__ (internal/policy),
+//   - Paper §14 Merkle-committed Mangle Deductive PolicyDAG authorization anchored in __policies__ (internal/policy),
 //   - Google Mangle Datalog + DL-Lite/OWL 2 RL ontology in __ontology__ + proof-carrying nektarr1 receipts (internal/reasoning).
 type Service struct {
 	mu               sync.RWMutex
@@ -198,23 +198,22 @@ type Service struct {
 	backfillDone           chan struct{}
 }
 
-func resolveInitialPolicy(db *store.DB, cfgPolicy string) (string, string) {
-	polName := "default"
-	pol := cfgPolicy
-	if strings.TrimSpace(pol) != "" {
-		return polName, pol
+func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (string, *policy.PolicyDAG, error) {
+	if len(cfgRules) > 0 {
+		dag, err := policy.CompilePolicyDAG(cfgRules)
+		return "default", dag, err
 	}
-	var saved struct {
-		Name string `json:"name"`
-		Text string `json:"text"`
+	if strings.TrimSpace(cfgPolicy) != "" {
+		dag, err := policy.CompilePolicyDAGText(cfgPolicy)
+		return "default", dag, err
 	}
-	if ok, _ := db.GetJSON("cedar_policy_v1", &saved); ok && strings.TrimSpace(saved.Text) != "" {
-		if saved.Name != "" {
-			polName = saved.Name
-		}
-		return polName, saved.Text
+	var saved []string
+	if ok, _ := db.GetJSON("mangle_policy_dag_v1", &saved); ok && len(saved) > 0 {
+		dag, err := policy.CompilePolicyDAG(saved)
+		return "default", dag, err
 	}
-	return polName, policy.DefaultPolicySet
+	dag, err := policy.CompilePolicyDAG(nil)
+	return "default", dag, err
 }
 
 func loadPublicChirpAllowlist(db *store.DB) map[[32]byte]struct{} {
@@ -246,14 +245,15 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 	if objects == nil {
 		objects = bstack.NewMemoryObjectStore()
 	}
-	polName, pol := resolveInitialPolicy(db, cfg.PolicyText)
-	pc, err := policy.Canonicalize(polName, pol)
+	polName, polDAG, err := resolveInitialPolicyDAG(db, cfg.PolicyText, cfg.PolicyDAGRules)
 	if err != nil {
 		return nil, err
 	}
-	polDAG, err := resolveInitialPolicyDAG(db, cfg.PolicyDAGRules)
-	if err != nil {
-		return nil, err
+	pol := strings.Join(polDAG.Rules(), "\n")
+	pc := &policy.PolicyCommitment{
+		Name: polName,
+		Text: pol,
+		Hash: polDAG.RootHex(),
 	}
 	rules := append([]string(nil), cfg.DatalogRules...)
 	if len(rules) == 0 {
@@ -320,46 +320,6 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 }
 
 func (s *Service) hydratePolicyShard(ctx context.Context, polName string, pc *policy.PolicyCommitment) error {
-	if polFrags, err := s.db.ListFragments(PoliciesShard); err == nil {
-		for _, f := range slices.Backward(polFrags) {
-			if f.Forgotten || len(f.Data) == 0 || !strictStoredFragmentHDPValid(f) {
-				continue
-			}
-			var rec struct {
-				Hash string `json:"hash"`
-			}
-			if json.Unmarshal(f.Data, &rec) == nil && strings.EqualFold(rec.Hash, pc.Hash) {
-				s.policyRef = &reasoning.FragmentRef{Shard: PoliciesShard, Seq: f.Seq}
-				return s.hydratePolicyDAGShard(ctx)
-			}
-		}
-	}
-	stored, _, err := s.CommitSystemAuditRecord(ctx, PoliciesShard, "cedar-policy", map[string]any{
-		"name":      polName,
-		"hash":      pc.Hash,
-		"canonical": pc.Text,
-	}, false)
-	if err != nil {
-		return fmt.Errorf("commit initial policy to %s: %w", PoliciesShard, err)
-	}
-	if stored != nil {
-		s.policyRef = &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
-	}
-	return s.hydratePolicyDAGShard(ctx)
-}
-
-func resolveInitialPolicyDAG(db *store.DB, cfgRules []string) (*policy.PolicyDAG, error) {
-	if len(cfgRules) > 0 {
-		return policy.CompilePolicyDAG(cfgRules)
-	}
-	var saved []string
-	if ok, _ := db.GetJSON("mangle_policy_dag_v1", &saved); ok && len(saved) > 0 {
-		return policy.CompilePolicyDAG(saved)
-	}
-	return policy.CompilePolicyDAG(nil)
-}
-
-func (s *Service) hydratePolicyDAGShard(ctx context.Context) error {
 	if s.policyDAG == nil {
 		return nil
 	}
@@ -371,24 +331,33 @@ func (s *Service) hydratePolicyDAGShard(ctx context.Context) error {
 			}
 			var rec struct {
 				Kind    string `json:"kind"`
+				Hash    string `json:"hash"`
 				RootHex string `json:"rootHex"`
 			}
-			if json.Unmarshal(f.Data, &rec) == nil && rec.Kind == "mangle-policy-dag" && strings.EqualFold(rec.RootHex, wantRoot) {
-				s.policyDAGRef = &reasoning.FragmentRef{Shard: PoliciesShard, Seq: f.Seq}
+			if json.Unmarshal(f.Data, &rec) == nil &&
+				(strings.EqualFold(rec.RootHex, wantRoot) || strings.EqualFold(rec.Hash, wantRoot)) {
+				ref := &reasoning.FragmentRef{Shard: PoliciesShard, Seq: f.Seq}
+				s.policyRef = ref
+				s.policyDAGRef = ref
 				return nil
 			}
 		}
 	}
 	stored, _, err := s.CommitSystemAuditRecord(ctx, PoliciesShard, "mangle-policy-dag", map[string]any{
-		"kind":    "mangle-policy-dag",
-		"rootHex": wantRoot,
-		"rules":   s.policyDAG.Rules(),
+		"kind":      "mangle-policy-dag",
+		"name":      polName,
+		"hash":      wantRoot,
+		"rootHex":   wantRoot,
+		"canonical": pc.Text,
+		"rules":     s.policyDAG.Rules(),
 	}, false)
 	if err != nil {
 		return fmt.Errorf("commit initial PolicyDAG to %s: %w", PoliciesShard, err)
 	}
 	if stored != nil {
-		s.policyDAGRef = &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
+		ref := &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
+		s.policyRef = ref
+		s.policyDAGRef = ref
 	}
 	return nil
 }
@@ -698,58 +667,21 @@ func (s *Service) CommittedRules() []reasoning.CommittedRule {
 	return out
 }
 
-// SetPolicy updates the active Cedar policy set atomically, verifies zero Conflict(pi) against PolicyDAG (§14),
-// commits it with policy refinement lineage into __policies__, and persists it to SQLite. Fails closed on any error.
+// SetPolicy updates the active Mangle Deductive PolicyDAG atomically from newline-delimited Horn clauses,
+// verifies structural level isolation and zero Conflict(pi) (§14), commits policy refinement lineage into
+// __policies__, and persists rules to SQLite. Fails closed on any error.
 func (s *Service) SetPolicy(name, text string) (*policy.PolicyCommitment, error) {
-	pc, err := policy.Canonicalize(name, text)
+	rules, err := policy.ParsePolicyDAGText(text)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.RLock()
-	dag := s.policyDAG
-	prevCommit := s.policyCommit
-	var prevRef *reasoning.FragmentRef
-	if s.policyRef != nil {
-		cp := *s.policyRef
-		prevRef = &cp
+	if strings.TrimSpace(name) == "" {
+		name = "default"
 	}
-	s.mu.RUnlock()
-
-	if conflicts, cErr := policy.DetectPolicyConflicts(text, dag); cErr != nil {
-		return nil, cErr
-	} else if len(conflicts) > 0 {
-		return nil, fmt.Errorf("memory: policy conflict detected (§14): %s", strings.Join(conflicts, "; "))
-	}
-	payload := map[string]any{
-		"name":      name,
-		"hash":      pc.Hash,
-		"canonical": pc.Text,
-	}
-	if prevRef != nil && prevCommit != nil {
-		payload["prevSeq"] = prevRef.Seq
-		payload["prevHash"] = prevCommit.Hash
-		if edge, eErr := policy.FinalizePolicyEdge(policy.PolicyEdgeCommitment{
-			ParentHash: prevCommit.Hash,
-			ChildHash:  pc.Hash,
-			Timestamp:  time.Now().Unix(),
-		}); eErr == nil {
-			payload["inheritanceEdge"] = edge
-		}
-	}
-	stored, _, err := s.CommitSystemAuditRecord(context.Background(), PoliciesShard, "cedar-policy", payload, false)
+	_, pc, err := s.setPolicyDAGNamed(name, rules)
 	if err != nil {
-		return nil, fmt.Errorf("memory: commit cedar policy to %s: %w", PoliciesShard, err)
+		return nil, err
 	}
-	if err := s.db.SetJSON("cedar_policy_v1", map[string]string{"name": name, "text": text}); err != nil {
-		return nil, fmt.Errorf("memory: persist cedar policy: %w", err)
-	}
-	s.mu.Lock()
-	s.policyText = text
-	s.policyCommit = pc
-	if stored != nil {
-		s.policyRef = &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
-	}
-	s.mu.Unlock()
 	return pc, nil
 }
 
@@ -940,37 +872,54 @@ func (s *Service) PolicyDAGRef() *reasoning.FragmentRef {
 }
 
 // SetPolicyDAG compiles a new Mangle Deductive Policy DAG (§14), verifies structural level isolation and zero Conflict(pi),
-// commits its Merkle root + rules + inheritance lineage into __policies__, and atomically activates it alongside Cedar.
+// commits its Merkle root + rules + inheritance lineage into __policies__, and atomically activates it.
 func (s *Service) SetPolicyDAG(rules []string) (*policy.PolicyDAG, error) {
+	dag, _, err := s.setPolicyDAGNamed("mangle-policy-dag", rules)
+	return dag, err
+}
+
+func (s *Service) setPolicyDAGNamed(name string, rules []string) (*policy.PolicyDAG, *policy.PolicyCommitment, error) {
 	dag, err := policy.CompilePolicyDAG(rules)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := policy.ProvePolicyDAGLevelIsolation(dag); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if conflicts, cErr := policy.DetectPolicyConflicts(dag); cErr != nil {
+		return nil, nil, cErr
+	} else if len(conflicts) > 0 {
+		return nil, nil, fmt.Errorf("memory: PolicyDAG conflict detected (§14): %s", strings.Join(conflicts, "; "))
 	}
 	s.mu.RLock()
-	polText := s.policyText
 	prevDAG := s.policyDAG
 	var prevRef *reasoning.FragmentRef
 	if s.policyDAGRef != nil {
 		cp := *s.policyDAGRef
 		prevRef = &cp
+	} else if s.policyRef != nil {
+		cp := *s.policyRef
+		prevRef = &cp
 	}
 	s.mu.RUnlock()
 
-	if conflicts, cErr := policy.DetectPolicyConflicts(polText, dag); cErr != nil {
-		return nil, cErr
-	} else if len(conflicts) > 0 {
-		return nil, fmt.Errorf("memory: PolicyDAG conflict detected (§14): %s", strings.Join(conflicts, "; "))
+	canonical := strings.Join(dag.Rules(), "\n")
+	pc := &policy.PolicyCommitment{
+		Name: name,
+		Text: canonical,
+		Hash: dag.RootHex(),
 	}
 	payload := map[string]any{
-		"kind":    "mangle-policy-dag",
-		"rootHex": dag.RootHex(),
-		"rules":   dag.Rules(),
+		"kind":      "mangle-policy-dag",
+		"name":      name,
+		"hash":      dag.RootHex(),
+		"rootHex":   dag.RootHex(),
+		"canonical": canonical,
+		"rules":     dag.Rules(),
 	}
 	if prevRef != nil && prevDAG != nil {
 		payload["prevSeq"] = prevRef.Seq
+		payload["prevHash"] = prevDAG.RootHex()
 		payload["prevRootHex"] = prevDAG.RootHex()
 		if edge, eErr := policy.FinalizePolicyEdge(policy.PolicyEdgeCommitment{
 			ParentHash: prevDAG.RootHex(),
@@ -982,21 +931,25 @@ func (s *Service) SetPolicyDAG(rules []string) (*policy.PolicyDAG, error) {
 	}
 	stored, _, err := s.CommitSystemAuditRecord(context.Background(), PoliciesShard, "mangle-policy-dag", payload, false)
 	if err != nil {
-		return nil, fmt.Errorf("memory: commit PolicyDAG to %s: %w", PoliciesShard, err)
+		return nil, nil, fmt.Errorf("memory: commit PolicyDAG to %s: %w", PoliciesShard, err)
 	}
 	if err := s.db.SetJSON("mangle_policy_dag_v1", dag.Rules()); err != nil {
-		return nil, fmt.Errorf("memory: persist PolicyDAG: %w", err)
+		return nil, nil, fmt.Errorf("memory: persist PolicyDAG: %w", err)
 	}
 	s.mu.Lock()
 	s.policyDAG = dag
+	s.policyText = canonical
+	s.policyCommit = pc
 	if stored != nil {
-		s.policyDAGRef = &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
+		ref := &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
+		s.policyRef = ref
+		s.policyDAGRef = ref
 	}
 	s.mu.Unlock()
-	return dag, nil
+	return dag, pc, nil
 }
 
-// ProvePolicyAuthorization evaluates the conjoined Cedar ∧ PolicyDAG authorizer and returns the
+// ProvePolicyAuthorization evaluates the PolicyDAG ∧ DeonticOntology authorizer and returns the
 // Merkle-proven PolicyDAGProof when permitted (§14).
 func (s *Service) ProvePolicyAuthorization(principal policy.Principal, action string, resource policy.Resource) (*policy.PolicyDAGProof, error) {
 	dec, err := s.AuthorizeAction(principal, action, resource)
@@ -1004,7 +957,7 @@ func (s *Service) ProvePolicyAuthorization(principal policy.Principal, action st
 		return nil, err
 	}
 	if !dec.Allow {
-		return nil, errors.New("memory: authorization denied by conjoined Cedar ∧ PolicyDAG ∧ DeonticOntology policy")
+		return nil, errors.New("memory: authorization denied by PolicyDAG ∧ DeonticOntology policy")
 	}
 	s.mu.RLock()
 	dag := s.policyDAG
@@ -1022,7 +975,7 @@ func (s *Service) ProvePolicyAuthorization(principal policy.Principal, action st
 	return proof, nil
 }
 
-// AuthorizeAction evaluates the conjoined active AWS Cedar policy ∧ Mangle Deductive Policy DAG
+// AuthorizeAction evaluates the active Mangle Deductive PolicyDAG
 // ∧ committed __ontology__ deontic prohibitions (§14) for any action.
 func (s *Service) AuthorizeAction(principal policy.Principal, action string, resource policy.Resource) (policy.Decision, error) {
 	return s.AuthorizeActionWithContext(principal, action, resource, nil)

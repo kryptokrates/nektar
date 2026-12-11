@@ -10,7 +10,6 @@ import (
 	"codeberg.org/TauCeti/mangle-go/engine"
 	"codeberg.org/TauCeti/mangle-go/factstore"
 	"codeberg.org/TauCeti/mangle-go/parse"
-	cedar "github.com/cedar-policy/cedar-go"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
@@ -98,7 +97,7 @@ func BenchmarkVerifyFragment16Leaf(b *testing.B) {
 	}
 }
 
-func BenchmarkCedarAuthorizeParseAndEval(b *testing.B) {
+func BenchmarkPolicyDAGAuthorize(b *testing.B) {
 	p := policy.Principal{Type: "Agent", ID: "alice", Level: 5}
 	r := policy.Resource{Type: "Fragment", ID: "ops#1", Level: 3, Shard: "ops", Class: "general"}
 	b.ResetTimer()
@@ -106,28 +105,6 @@ func BenchmarkCedarAuthorizeParseAndEval(b *testing.B) {
 		d, err := policy.Authorize(policy.DefaultPolicySet, p, "read", r)
 		if err != nil || !d.Allow {
 			b.Fatalf("authorize failed: %+v %v", d, err)
-		}
-	}
-}
-
-func BenchmarkCedarAuthorizeCompiled(b *testing.B) {
-	ps, err := cedar.NewPolicySetFromBytes("default.cedar", []byte(policy.DefaultPolicySet))
-	if err != nil {
-		b.Fatal(err)
-	}
-	pUID := cedar.NewEntityUID("Agent", "alice")
-	aUID := cedar.NewEntityUID("Action", "read")
-	rUID := cedar.NewEntityUID("Fragment", "ops#1")
-	entities := cedar.EntityMap{
-		pUID: {UID: pUID, Attributes: cedar.NewRecord(cedar.RecordMap{"level": cedar.Long(5)})},
-		rUID: {UID: rUID, Attributes: cedar.NewRecord(cedar.RecordMap{"level": cedar.Long(3), "shard": cedar.String("ops"), "class": cedar.String("general")})},
-	}
-	req := cedar.Request{Principal: pUID, Action: aUID, Resource: rUID, Context: cedar.NewRecord(nil)}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		dec, _ := cedar.Authorize(ps, entities, req)
-		if dec != cedar.Allow {
-			b.Fatal("expected allow")
 		}
 	}
 }

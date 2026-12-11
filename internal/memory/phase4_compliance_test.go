@@ -11,21 +11,22 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-func TestPhase4UnifiedCedarPolicyDAGAndDeonticProhibition(t *testing.T) {
+func TestPhase4UnifiedPolicyDAGAndDeonticProhibition(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newTestMemoryService(t)
 
 	if svc.PolicyRef() == nil || svc.PolicyDAGRef() == nil {
 		t.Fatalf("expected initial PolicyRef and PolicyDAGRef, got ref=%v dagRef=%v", svc.PolicyRef(), svc.PolicyDAGRef())
 	}
-	initJoint := svc.CombinedPolicyCommitmentHash()
-	if len(initJoint) != 64 || strings.EqualFold(initJoint, svc.PolicyCommit().Hash) {
-		t.Fatalf("expected 64-hex joint Cedar+PolicyDAG hash distinct from Cedar-only hash, got %q", initJoint)
+	initHash := svc.CombinedPolicyCommitmentHash()
+	if len(initHash) != 64 || !strings.EqualFold(initHash, svc.PolicyDAG().RootHex()) || !strings.EqualFold(initHash, svc.PolicyCommit().Hash) {
+		t.Fatalf("expected 64-hex unified PolicyDAG commitment hash, got combined=%q commit=%q dag=%q",
+			initHash, svc.PolicyCommit().Hash, svc.PolicyDAG().RootHex())
 	}
 
-	// 1. Conflict(pi) rejects zero-permit lockout Cedar policy and !forbid-bypassing PolicyDAG rule.
-	if _, err := svc.SetPolicy("lockout", `forbid (principal, action, resource);`); err == nil {
-		t.Fatal("expected SetPolicy to reject total-lockout Cedar policy with zero permit rules")
+	// 1. Conflict(pi) rejects zero-permit lockout policy and !forbid-bypassing PolicyDAG rule.
+	if _, err := svc.SetPolicy("lockout", `forbid(P, A, R) :- requested_action(P, A, R).`); err == nil {
+		t.Fatal("expected SetPolicy to reject total-lockout policy with zero permit rules")
 	}
 	badDAGRules := append([]string{
 		`permit(P, "sell", R) :- requested_action(P, "sell", R), level_ok(P, R).`, // missing !forbid(P, "sell", R)
@@ -37,8 +38,8 @@ func TestPhase4UnifiedCedarPolicyDAGAndDeonticProhibition(t *testing.T) {
 	// 2. Valid SetPolicy records PolicyEdgeCommitment refinement lineage in __policies__.
 	prevRef := svc.PolicyRef()
 	prevHash := svc.PolicyCommit().Hash
-	refinedCedar := policy.DefaultPolicySet + "\nforbid (principal == Agent::\"quarantined\", action, resource);\n"
-	pc2, err := svc.SetPolicy("refined-v2", refinedCedar)
+	refinedPolicy := policy.DefaultPolicySet + "\n" + `forbid("quarantined", A, R) :- requested_action("quarantined", A, R).` + "\n"
+	pc2, err := svc.SetPolicy("refined-v2", refinedPolicy)
 	if err != nil {
 		t.Fatalf("SetPolicy(refined-v2): %v", err)
 	}
@@ -58,7 +59,7 @@ func TestPhase4UnifiedCedarPolicyDAGAndDeonticProhibition(t *testing.T) {
 		t.Fatalf("expected signed PolicyEdgeCommitment lineage, got %+v", polRec)
 	}
 
-	// 3. Deontic prohibition committed into __ontology__ blocks AuthorizeAction & AuthorizeSell even when Cedar+PolicyDAG permit!
+	// 3. Deontic prohibition committed into __ontology__ blocks AuthorizeAction & AuthorizeSell even when PolicyDAG permits!
 	contractor := policy.Principal{Type: "ExternalVendor", ID: "vendor:acme", Level: 50}
 	res := policy.Resource{Type: "Fragment", ID: "sales#1", Level: 10, Shard: "sales", Class: "fact", Distilled: true}
 	decBefore, err := svc.AuthorizeSell(contractor, res, false)

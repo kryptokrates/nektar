@@ -353,11 +353,7 @@ func (s *Service) catchUpSingleShard(
 ) ([]CatchUpEvent, persistedCatchUpShardState, bool) {
 	br, err := s.db.GetMemBranch(shard, "main")
 	if err != nil || br.HeadCommit == "" {
-		_ = s.backfillSingleLegacyRepo(ctx, shard)
-		br, err = s.db.GetMemBranch(shard, "main")
-		if err != nil || br.HeadCommit == "" {
-			return nil, persistedCatchUpShardState{HeadCommit: sinceCommit}, false
-		}
+		return nil, persistedCatchUpShardState{HeadCommit: sinceCommit}, false
 	}
 	if br.HeadCommit == sinceCommit && len(extraSeen) == 0 {
 		return nil, persistedCatchUpShardState{HeadCommit: br.HeadCommit}, false

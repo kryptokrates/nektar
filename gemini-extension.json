@@ -1,6 +1,6 @@
 {
   "name": "nektar",
-  "version": "0.2.2",
+  "version": "0.1.0",
   "description": "Provable, encrypted, Git-versioned agent memory anchored on BSV with checkable nektarr1.* answer receipts and standalone .receipt.json bundles.",
   "contextFileName": "skills/nektar-memory/SKILL.md",
   "mcpServers": {

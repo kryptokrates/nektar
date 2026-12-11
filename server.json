@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.kryptokrates/nektar",
-  "title": "nektar — Verifiable Agent Memory & Knowledge Market",
-  "description": "One shared, verifiable brain for AI agents — encrypted, Git-versioned BSV memory with cryptographic receipts and policy-gated knowledge trading. Zero-config testnet boot.",
+  "title": "nektar — Provable Agent Memory",
+  "description": "Provable, encrypted, Git-versioned agent memory anchored on BSV with checkable nektarr1.* receipts, offline .receipt.json bundles, and opt-in Capsule trading.",
   "repository": {
     "url": "https://github.com/kryptokrates/nektar",
     "source": "github"
@@ -11,7 +11,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/kryptokrates/nektar:latest",
+      "identifier": "ghcr.io/kryptokrates/nektar:0.1.0",
       "packageArguments": [
         {
           "type": "positional",
@@ -24,25 +24,31 @@
       "environmentVariables": [
         {
           "name": "NEKTAR_NETWORK",
-          "description": "BSV network: testnet (default zero-config), memory, regtest, or main",
+          "description": "BSV network: main (default, follows running BSV Desktop), testnet (zero-config starter fuel), memory, or regtest",
           "isRequired": false,
-          "default": "testnet"
+          "default": "main"
         },
         {
           "name": "NEKTAR_TOOL_PROFILE",
-          "description": "Exposed tool surface: agent (10 MECE tools, default) or operator (12 tools)",
+          "description": "Exposed MCP tool profile: memory (5 core tools, default), agent (8 tools with opt-in market), or operator (9/10 tools)",
           "isRequired": false,
-          "default": "agent"
+          "default": "memory"
         },
         {
           "name": "NEKTAR_WALLET",
-          "description": "Key custody mode: auto (BSV Desktop :3321 first, else embedded BRC-100 SQLite), embedded, or client",
+          "description": "Key custody mode: embedded (pure-LightBSV SQLite default) or client (explicit opt-in BSV Desktop wirewallet)",
           "isRequired": false,
-          "default": "auto"
+          "default": "embedded"
+        },
+        {
+          "name": "NEKTAR_ENABLE_MARKET",
+          "description": "Set to 1 to opt into manual .nkt Capsule trading and the 8-tool agent MCP profile",
+          "isRequired": false,
+          "default": "0"
         },
         {
           "name": "NEKTAR_MARKET_HOSTS",
-          "description": "Optional comma-separated market Hub URLs (defaults to nektar.run/hub)",
+          "description": "Optional comma-separated LightBSV Hub URLs (defaults to nektar.run/hub)",
           "isRequired": false
         }
       ]

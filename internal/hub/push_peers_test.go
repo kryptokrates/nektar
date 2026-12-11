@@ -486,10 +486,17 @@ func TestPeerPushMultiHopChainAndCycleSuppression(t *testing.T) {
 	if _, err := triNodes[0].Submit(ctx, triBEEF, triTopics); err != nil {
 		t.Fatalf("triNodes[0].Submit: %v", err)
 	}
-	time.Sleep(150 * time.Millisecond)
-	sentSnap := triNodes[0].PeerPushStats().Sent + triNodes[1].PeerPushStats().Sent + triNodes[2].PeerPushStats().Sent
-	time.Sleep(150 * time.Millisecond)
-	sentAfter := triNodes[0].PeerPushStats().Sent + triNodes[1].PeerPushStats().Sent + triNodes[2].PeerPushStats().Sent
+	totalSent := func() uint64 {
+		return triNodes[0].PeerPushStats().Sent + triNodes[1].PeerPushStats().Sent + triNodes[2].PeerPushStats().Sent
+	}
+	waitDeadline := time.Now().Add(2 * time.Second)
+	for totalSent() == 0 && time.Now().Before(waitDeadline) {
+		time.Sleep(25 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	sentSnap := totalSent()
+	time.Sleep(200 * time.Millisecond)
+	sentAfter := totalSent()
 	if sentAfter != sentSnap || sentAfter > 6 {
 		t.Fatalf("expected cycle push count to stabilize <= 6 without echo loops; snap=%d after=%d", sentSnap, sentAfter)
 	}

@@ -174,6 +174,21 @@ func ReconcileObligations(_ context.Context, db *store.DB, isTxSettled func(txid
 			errs = append(errs, obErr)
 		}
 	}
+	if overdueList, oErr := db.ListObligations("overdue", 500); oErr == nil { //nolint:contextcheck // external non-ctx dependency
+		for _, ob := range overdueList {
+			if ob.Kind != ObligationCountersigOwed || ob.Role != "seller" {
+				continue
+			}
+			deal, dealErr := db.GetDeal(ob.DealID)
+			if dealErr != nil || deal.Status != "settled" {
+				continue
+			}
+			rep.Checked++
+			if obErr := reconcileCountersigOwedObligation(db, ob, deal, dealErr, nowUnix, &rep); obErr != nil {
+				errs = append(errs, obErr)
+			}
+		}
+	}
 	return rep, errors.Join(errs...)
 }
 
@@ -254,6 +269,13 @@ func reconcileCountersigOwedObligation(db *store.DB, ob store.ObligationRecord, 
 		}
 	}
 	if ob.DeadlineUnix > 0 && nowUnix >= ob.DeadlineUnix {
+		if ob.Role == "seller" && dealErr == nil && deal.Status == "settled" {
+			if uErr := db.UpdateObligationStatus(ob.ID, "cancelled", "buyer bilateral countersignature window elapsed; unilateral seller receipt settled", false); uErr != nil {
+				log.Printf("market: archive expired seller countersig %s: %v", ob.ID, uErr)
+				return uErr
+			}
+			return nil
+		}
 		return markObligationOverdue(db, ob.ID, "buyer bilateral receipt countersignature deadline elapsed", rep)
 	}
 	rep.StillOpen++

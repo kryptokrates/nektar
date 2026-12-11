@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/transaction"
@@ -208,11 +209,14 @@ func (s *Service) reconcilePendingAnchorLocked(ctx context.Context, p store.Pend
 		})
 		return batch, false, walletStatus, pErr
 	}
-	if len(beef) == 0 && !mined && walletStatus == "" {
-		if dErr := s.db.DeletePendingAnchor(p.Shard, p.N); dErr != nil {
-			return nil, false, walletStatus, dErr
+	if !mined && walletStatus == "" {
+		orphanedWithBeef := s.port.Engine() != nil && p.CreatedAt > 0 && time.Since(time.Unix(p.CreatedAt, 0)) > 15*time.Minute
+		if len(beef) == 0 || orphanedWithBeef {
+			if dErr := s.db.DeletePendingAnchor(p.Shard, p.N); dErr != nil {
+				return nil, false, walletStatus, dErr
+			}
+			return nil, true, walletStatus, nil
 		}
-		return nil, true, walletStatus, nil
 	}
 	return nil, false, walletStatus, nil
 }

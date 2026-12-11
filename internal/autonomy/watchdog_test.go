@@ -147,6 +147,23 @@ func TestWatchdogConsensusProbeUnreachableFallsBackToHTTPDate(t *testing.T) {
 	if st := w.Status(); st.ClockStatus != "degraded-http-date" || st.SpendPaused {
 		t.Fatalf("expected degraded-http-date without pause, got %+v", st)
 	}
+
+	// When PoW consensus tip succeeds AND HTTP Date refines offset, status must be "ok" (not degraded).
+	wHealthy := NewWatchdog(Config{
+		Network:      "main",
+		HTTPDateURLs: []string{ts.URL},
+		HTTPClient:   ts.Client(),
+		Now:          func() time.Time { return now },
+		ConsensusTipProbe: func(_ context.Context) (uint32, uint32, error) {
+			return uint32(now.Add(-5 * time.Minute).Unix()), uint32(now.Add(-30 * time.Minute).Unix()), nil
+		},
+	})
+	if _, err := wHealthy.CheckClockNow(context.Background()); err != nil {
+		t.Fatalf("expected healthy PoW + HTTP Date clock check, got %v", err)
+	}
+	if st := wHealthy.Status(); st.ClockStatus != "ok" || st.SpendPaused {
+		t.Fatalf("expected ok clock status when PoW tip is healthy + HTTP Date refines offset, got %+v", st)
+	}
 }
 
 func TestWatchdogSpendBreakerSlashBurstAndPeerIsolation(t *testing.T) {

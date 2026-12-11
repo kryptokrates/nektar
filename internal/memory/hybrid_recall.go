@@ -236,18 +236,6 @@ func (s *Service) PinnedEmbedderModel() string {
 	return s.pinnedEmbedModel
 }
 
-// SetDeterministicExtractorOnly toggles §2 deterministic pure-Go jevgraph write extraction (disabling external HTTP LLM calls on Remember).
-func (s *Service) SetDeterministicExtractorOnly(enabled bool) {
-	if s != nil {
-		s.detExtractorOnly.Store(enabled)
-	}
-}
-
-// DeterministicExtractorOnly reports whether external HTTP LLM extraction is disabled during Remember.
-func (s *Service) DeterministicExtractorOnly() bool {
-	return s != nil && s.detExtractorOnly.Load()
-}
-
 func (s *Service) activeEmbedderAndModel() (vector.Embedder, string) {
 	s.vecMu.RLock()
 	emb := s.hybridEmbedder

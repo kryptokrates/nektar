@@ -123,53 +123,6 @@ func collectDerivationRuleRefs(step *reasoning.DerivationStep, seen map[reasonin
 	}
 }
 
-func (s *Service) mergeCitedDomainRules(ctx context.Context, claims []reasoning.Claim, committedRules []reasoning.CommittedRule) []reasoning.CommittedRule {
-	citedOntIDs := make(map[string]bool)
-	for _, c := range claims {
-		for _, ref := range c.Cites {
-			if oid, err := s.db.FragmentOntologyID(ref.Shard, ref.Seq); err == nil && oid != "" {
-				citedOntIDs[strings.ToLower(oid)] = true
-			}
-		}
-	}
-	if len(citedOntIDs) == 0 {
-		return committedRules
-	}
-	seenRH := make(map[string]bool, len(committedRules))
-	for _, cr := range committedRules {
-		seenRH[cr.RuleHash] = true
-	}
-	for _, dr := range s.domainOntologyCommittedRules(ctx, citedOntIDs) {
-		if !seenRH[dr.RuleHash] {
-			seenRH[dr.RuleHash] = true
-			committedRules = append(committedRules, dr)
-		}
-	}
-	return committedRules
-}
-
-func (s *Service) appendAcceptedEdgeAtoms(shard string, seq int64, textOut string) string {
-	edges, eErr := s.db.ListKnowledgeEdges(store.KnowledgeEdgeFilter{
-		Shard:  shard,
-		Seq:    seq,
-		Status: "accepted",
-	})
-	if eErr != nil || len(edges) == 0 {
-		return textOut
-	}
-	var extraLines []string
-	for _, edge := range edges {
-		if edge.EvidenceQuote != "" && !strings.Contains(textOut, edge.EvidenceQuote) {
-			continue
-		}
-		extraLines = append(extraLines, knowledgeEdgeToMangleAtoms(edge)...)
-	}
-	if len(extraLines) == 0 {
-		return textOut
-	}
-	return strings.TrimRight(textOut, "\n") + "\n" + strings.Join(extraLines, "\n")
-}
-
 func collectGroundedClaimOutputs(report *reasoning.GroundingReport) ([]string, []reasoning.FragmentRef, []reasoning.FragmentRef) {
 	type refCoord struct {
 		shard string
@@ -604,16 +557,8 @@ func (gf *groundingFetcher) fetch(ctx context.Context, ref reasoning.FragmentRef
 		gf.hasPrivateCite = true
 	}
 	quarantineFacts := r.Tainted
-	if !quarantineFacts && gf.svc.db != nil {
-		if nmuMeta, mErr := gf.svc.db.GetFragmentNMUMeta(ref.Shard, ref.Seq); mErr == nil && nmuMeta != nil && nmuMeta.GradeMismatch {
-			quarantineFacts = true
-		}
-	}
 	sanitizedPT := reasoning.SanitizeFragmentTextForMangle(filteredPlain, quarantineFacts)
 	fullText := sanitizedPT
-	if !ref.Claim.HasIndex() {
-		fullText = gf.svc.appendAcceptedEdgeAtoms(ref.Shard, ref.Seq, sanitizedPT)
-	}
 	if bh, tc := gf.svc.resolveFragmentConsensusTime(r.Shard, r.BatchN); bh > 0 {
 		fullText = reasoning.AppendConsensusTimeAtoms(ref, bh, tc, fullText)
 		if tc > gf.maxConsensusTime {
@@ -838,7 +783,7 @@ func (s *Service) GroundedAnswer(ctx context.Context, in GroundedAnswerInput) (*
 	if in.AutoAnchor && !in.RequireSettledSPV {
 		s.autoAnchorCitedShards(ctx, in.Claims)
 	}
-	committedRules = filterRulesForPrincipal(s.mergeCitedDomainRules(ctx, in.Claims, committedRules), principal)
+	committedRules = filterRulesForPrincipal(committedRules, principal)
 
 	gf := &groundingFetcher{
 		svc:       s,
@@ -1610,24 +1555,6 @@ func (s *Service) verifyDerivationFactAtom(
 			return nil
 		}
 	}
-	// Also accept verified JevGraph edges anchored to this fragment whose evidence quote exists verbatim in info.text.
-	edges, eErr := s.db.ListKnowledgeEdges(store.KnowledgeEdgeFilter{
-		Shard:  ref.Shard,
-		Seq:    ref.Seq,
-		Status: "accepted",
-	})
-	if eErr == nil {
-		for _, edge := range edges {
-			if edge.EvidenceQuote != "" && !strings.Contains(info.text, edge.EvidenceQuote) {
-				continue
-			}
-			for _, a := range knowledgeEdgeToMangleAtoms(edge) {
-				if parsed, okE := reasoning.ParseGroundFact(a); okE && parsed.String() == wantAtom.String() {
-					return nil
-				}
-			}
-		}
-	}
 	return fmt.Errorf("atom %s not found in fragment %s#%d", wantAtom.String(), ref.Shard, ref.Seq)
 }
 
@@ -1668,7 +1595,7 @@ func (s *Service) collectActiveABoxFactsForShards(ctx context.Context, refs []re
 				continue
 			}
 			if pt, ok := s.openFragmentPlaintext(ctx, r, openOpts); ok {
-				facts = appendTextABoxAtoms(facts, s.appendAcceptedEdgeAtoms(r.Shard, r.Seq, string(pt)))
+				facts = appendTextABoxAtoms(facts, string(pt))
 			}
 		}
 	}
@@ -1676,11 +1603,12 @@ func (s *Service) collectActiveABoxFactsForShards(ctx context.Context, refs []re
 }
 
 func (s *Service) collectReceiptRuleTexts(ctx context.Context, rcp *reasoning.Receipt, principal policy.Principal) []string {
+	_ = ctx
 	s.mu.RLock()
 	base := make([]reasoning.CommittedRule, len(s.committedRules))
 	copy(base, s.committedRules)
 	s.mu.RUnlock()
-	base = filterRulesForPrincipal(s.mergeCitedDomainRules(ctx, rcp.GroundedClaims, base), principal)
+	base = filterRulesForPrincipal(base, principal)
 	seen := make(map[string]bool, len(base)+len(rcp.Derivations))
 	var out []string
 	for _, cr := range base {
@@ -1759,6 +1687,7 @@ func (s *Service) verifyReceiptClaimsAndAnswer(
 	principal policy.Principal,
 	out *ReceiptVerification,
 ) bool {
+	_ = ctx
 	if len(rcp.GroundedClaims) == 0 {
 		return true
 	}
@@ -1779,7 +1708,7 @@ func (s *Service) verifyReceiptClaimsAndAnswer(
 	rules := make([]reasoning.CommittedRule, len(s.committedRules))
 	copy(rules, s.committedRules)
 	s.mu.RUnlock()
-	rules = filterRulesForPrincipal(s.mergeCitedDomainRules(ctx, rcp.GroundedClaims, rules), principal)
+	rules = filterRulesForPrincipal(rules, principal)
 	rep, err := reasoning.GroundWithProofs(rcp.GroundedClaims, func(ref reasoning.FragmentRef) (bool, string, string) {
 		info, ok := factPlaintextByRef[ref]
 		if !ok && ref.ClaimHash == "" {
@@ -1793,7 +1722,7 @@ func (s *Service) verifyReceiptClaimsAndAnswer(
 		if !ok {
 			return false, "", ""
 		}
-		return true, s.appendAcceptedEdgeAtoms(ref.Shard, ref.Seq, info.text), info.hdp
+		return true, info.text, info.hdp
 	}, "remove", rules)
 	if err != nil || len(rep.Kept) != len(rcp.GroundedClaims) {
 		out.Verdict = "red"

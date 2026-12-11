@@ -301,7 +301,7 @@ func (s *Service) selectInstanceDAGSeqs(
 			continue
 		}
 		s.logAccessEvent(ctx, "read", shard, r.Seq, principal, true)
-		matched := extractMatchingInstanceAtoms(s.appendAcceptedEdgeAtoms(shard, r.Seq, string(pt)), predFilter)
+		matched := extractMatchingInstanceAtoms(string(pt), predFilter)
 		if len(predFilter) > 0 && len(matched) == 0 {
 			continue
 		}

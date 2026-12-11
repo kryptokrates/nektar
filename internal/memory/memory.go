@@ -185,7 +185,6 @@ type Service struct {
 	auditStream      *bstack.BlogsStreamProducer
 	auditPublish     func(ctx context.Context, topic string, beef []byte) error
 	cascadeMu             sync.Mutex
-	cascadeNLI            CascadeNLIVerifier
 	cascadeNoticeDispatch CascadeNoticeDispatcher
 	cascadeSubDispatch    CascadeSubDispatcher
 	requireCovenantAnchors bool
@@ -461,6 +460,34 @@ func extractStoredAxiomRules(data []byte) []string {
 	default:
 		return nil
 	}
+}
+
+func appendUniqueCommittedRulesAtLevel(
+	out []reasoning.CommittedRule,
+	seenHash map[string]bool,
+	ref reasoning.FragmentRef,
+	rules []string,
+	level int,
+) []reasoning.CommittedRule {
+	for _, rt := range rules {
+		trimmed := strings.TrimSpace(rt)
+		if trimmed == "" {
+			continue
+		}
+		rh := reasoning.ComputeRuleHash(trimmed)
+		if seenHash[rh] {
+			continue
+		}
+		seenHash[rh] = true
+		rc := ref
+		out = append(out, reasoning.CommittedRule{
+			RuleText: trimmed,
+			Ref:      &rc,
+			RuleHash: rh,
+			Level:    level,
+		})
+	}
+	return out
 }
 
 func (s *Service) hydrateOntologyShard(ctx context.Context, initRules []string) error {

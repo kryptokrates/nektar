@@ -310,7 +310,6 @@ type verifiedRecallBatch struct {
 }
 
 type recallBuildState struct {
-	nmuMap               map[int64]store.FragmentNMUMeta
 	anchorSettled        map[int64]bool
 	verifySPV            bool
 	allowUnanchoredDraft bool
@@ -341,45 +340,31 @@ func (s *Service) buildRecalledFragment(ctx context.Context, r store.FragmentRec
 	recalledClaims := s.buildRecalledClaims(r, []byte(safeText), val)
 	projectedText := projectActiveRecalledText(safeText, recalledClaims, val, st != nil && st.includeSuperseded)
 	item := RecalledFragment{
-		Shard:            r.Shard,
-		Seq:              r.Seq,
-		AORGKind:         core.ClassifyAORGKind(refines),
-		Claims:           recalledClaims,
-		Path:             r.Path,
-		CommitHash:       r.CommitHash,
-		TransitionHash:   r.TransitionHash,
-		Text:             projectedText,
-		HDP:              r.HDP,
-		Leaf:             r.Leaf,
-		Level:            r.Level,
-		Class:            r.Class,
-		Public:           r.Public,
-		LatticeEpoch:     r.LatticeEpoch,
-		BorgGroup:        r.BorgGroup,
-		BorgEpoch:        r.BorgEpoch,
-		Modality:         mod,
-		Refines:          refines,
-		CodePins:         codePins,
-		WorkingTreeDrift: s.WorkingTreeDrift(r.Shard, r.Seq),
-		AnchorTxID:       r.AnchorTxID,
-		Tainted:          r.Tainted,
-		OriginTier:       originTier,
-		Distilled:        r.Distilled,
-		OntologyID:       r.OntologyID,
-		CreatedAt:        r.CreatedAt,
-	}
-	if nm, hasNMU := st.nmuMap[r.Seq]; hasNMU {
-		item.NMU = &nmu.Spec{
-			Version:        nmu.SpecVersion,
-			Grade:          nmu.Grade(nm.Grade),
-			UnitCount:      nm.UnitCount,
-			FreshnessClass: nmu.FreshnessClass(nm.FreshnessClass),
-			ValidUntilUnix: nm.ValidUntilUnix,
-			SubjectVersion: nm.SubjectVersion,
-			UsageRights:    nmu.EffectiveRights(nmu.UsageRights(nm.UsageRights)),
-			AdvisoryNote:   nmu.AdvisoryNMUNote,
-		}
-		item.GradeMismatch = nm.GradeMismatch
+		Shard:          r.Shard,
+		Seq:            r.Seq,
+		AORGKind:       core.ClassifyAORGKind(refines),
+		Claims:         recalledClaims,
+		Path:           r.Path,
+		CommitHash:     r.CommitHash,
+		TransitionHash: r.TransitionHash,
+		Text:           projectedText,
+		HDP:            r.HDP,
+		Leaf:           r.Leaf,
+		Level:          r.Level,
+		Class:          r.Class,
+		Public:         r.Public,
+		LatticeEpoch:   r.LatticeEpoch,
+		BorgGroup:      r.BorgGroup,
+		BorgEpoch:      r.BorgEpoch,
+		Modality:       mod,
+		Refines:        refines,
+		CodePins:       codePins,
+		AnchorTxID:     r.AnchorTxID,
+		Tainted:        r.Tainted,
+		OriginTier:     originTier,
+		Distilled:      r.Distilled,
+		OntologyID:     r.OntologyID,
+		CreatedAt:      r.CreatedAt,
 	}
 	switch {
 	case r.BatchN < 0:
@@ -405,7 +390,7 @@ func (s *Service) buildRecalledFragment(ctx context.Context, r store.FragmentRec
 	return item
 }
 
-func (s *Service) loadRecallIndex(shard, query string) (ftsRank map[int64]int, anchorSettled map[int64]bool, nmuMap map[int64]store.FragmentNMUMeta) {
+func (s *Service) loadRecallIndex(shard, query string) (ftsRank map[int64]int, anchorSettled map[int64]bool) {
 	if strings.TrimSpace(query) != "" {
 		if hits, err := s.db.SearchFTS(shard, query, 200); err == nil && len(hits) > 0 {
 			ftsRank = make(map[int64]int, len(hits))
@@ -420,8 +405,7 @@ func (s *Service) loadRecallIndex(shard, query string) (ftsRank map[int64]int, a
 			anchorSettled[a.N] = a.Settled
 		}
 	}
-	nmuMap, _ = s.db.ListFragmentNMUMeta(shard)
-	return ftsRank, anchorSettled, nmuMap
+	return ftsRank, anchorSettled
 }
 
 func (s *Service) normalizeRecallDefaults(in *RecallInput) (policy.Principal, string, string) {
@@ -456,7 +440,6 @@ func (s *Service) Recall(ctx context.Context, in RecallInput) ([]RecalledFragmen
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s.TouchActivity()
 	principal, action, callerPub := s.normalizeRecallDefaults(&in)
 	if err := ValidateShardName(in.Shard, false); err != nil {
 		return nil, err
@@ -476,9 +459,8 @@ func (s *Service) Recall(ctx context.Context, in RecallInput) ([]RecalledFragmen
 	s.mu.RUnlock()
 
 	qLower := strings.ToLower(strings.TrimSpace(in.Query))
-	ftsRank, anchorSettled, nmuMap := s.loadRecallIndex(in.Shard, in.Query)
+	ftsRank, anchorSettled := s.loadRecallIndex(in.Shard, in.Query)
 	buildState := &recallBuildState{
-		nmuMap:               nmuMap,
 		anchorSettled:        anchorSettled,
 		verifySPV:            in.VerifySPV,
 		allowUnanchoredDraft: in.AllowUnanchoredDraft,

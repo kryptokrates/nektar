@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -239,36 +237,9 @@ func (s *Service) collectCatchUpDeltaCommits(headHash string, stopSet map[string
 	return out
 }
 
-// ResolveWorkspaceMemoryForCWD resolves the longest matching watched workspace Memory for cwd,
-// falling back to "default" when cwd does not fall under any watched repository root.
-func (s *Service) ResolveWorkspaceMemoryForCWD(cwd string) string {
-	if s == nil || strings.TrimSpace(cwd) == "" {
-		return "default"
-	}
-	absCWD, err := filepath.Abs(strings.TrimSpace(cwd))
-	if err != nil {
-		return "default"
-	}
-	repos, err := s.ListWatchedRepos()
-	if err != nil {
-		return "default"
-	}
-	normCWD := strings.ToLower(filepath.Clean(absCWD))
-	bestLen := 0
-	bestShard := "default"
-	for _, r := range repos {
-		root := strings.ToLower(filepath.Clean(r.RootPath))
-		if root == "" {
-			continue
-		}
-		if normCWD == root || strings.HasPrefix(normCWD, root+string(os.PathSeparator)) {
-			if len(root) > bestLen && strings.TrimSpace(r.Shard) != "" {
-				bestLen = len(root)
-				bestShard = strings.TrimSpace(r.Shard)
-			}
-		}
-	}
-	return bestShard
+// ResolveWorkspaceMemoryForCWD returns the default memory name for a working directory.
+func (s *Service) ResolveWorkspaceMemoryForCWD(_ string) string {
+	return "default"
 }
 
 // CatchUp returns topological commit-DAG deltas committed after the caller's Git CommitHash

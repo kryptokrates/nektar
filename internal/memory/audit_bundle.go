@@ -157,19 +157,8 @@ func extractBlockHeightFromBEEF(beef []byte) int64 {
 	return int64(tx.MerklePath.BlockHeight)
 }
 
-func (s *Service) collectAcceptedFragmentAtoms(shard string, seq int64, plain []byte) []string {
-	edges, err := s.db.ListKnowledgeEdges(store.KnowledgeEdgeFilter{Shard: shard, Seq: seq, Status: "accepted"})
-	if err != nil {
-		return nil
-	}
-	var atoms []string
-	text := string(plain)
-	for _, ed := range edges {
-		if ed.EvidenceQuote == "" || strings.Contains(text, ed.EvidenceQuote) {
-			atoms = append(atoms, knowledgeEdgeToMangleAtoms(ed)...)
-		}
-	}
-	return atoms
+func (s *Service) collectAcceptedFragmentAtoms(_ string, _ int64, _ []byte) []string {
+	return nil
 }
 
 func extractProofTailAuthorship(pb *contracts.ProofBundle) *contracts.AnchorAuthorship {

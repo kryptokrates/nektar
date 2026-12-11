@@ -10,7 +10,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
 )
 
 var tagJointPolicyCommitV1 = []byte("nektar:policy-joint:v1")
@@ -121,11 +120,6 @@ func (s *Service) collectPrincipalRoleFacts(principalID, principalType string) [
 	}
 	if s == nil || s.db == nil {
 		return facts
-	}
-	if edges, err := s.db.ListKnowledgeEdges(store.KnowledgeEdgeFilter{Subject: pID, Status: "accepted", Limit: 64}); err == nil {
-		for _, ed := range edges {
-			facts = append(facts, knowledgeEdgeToMangleAtoms(ed)...)
-		}
 	}
 	needle := []byte(pID)
 	shards, err := s.db.ListShards()

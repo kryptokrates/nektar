@@ -669,30 +669,7 @@ func (s *Service) verifyCascadedCandidate(
 		return false
 	}
 	_ = newPremAllowed
-
-	// Tier 2: Neural NLI gate (hugot DeBERTa-v3 when wired) — fail closed on contradiction against updated premises!
-	nliFn := s.getCascadeNLIVerifier()
-	if nliFn == nil {
-		return true
-	}
-	// Build updated premise world (masking OldEntity->NewEntity in the derived template so NLI checks consistency with P2).
-	templateWorld, _ := replaceCaseInsensitiveWholeSpan(oldDerivedText, delta.OldEntity, delta.NewEntity, delta.NewIsPlural)
-	worldParts := []string{strings.TrimSpace(newPremiseText), strings.TrimSpace(templateWorld)}
-	for _, op := range otherPremiseTexts {
-		if strings.TrimSpace(op) != "" {
-			worldParts = append(worldParts, strings.TrimSpace(op))
-		}
-	}
-	premiseWorld := strings.Join(worldParts, ". ")
-	for _, cl := range core.SegmentAtomicClaims(candidateText) {
-		entailed, contradicted, err := nliFn(ctx, premiseWorld, cl.Text)
-		if err != nil {
-			return false
-		}
-		if contradicted || !entailed {
-			return false
-		}
-	}
+	_ = ctx
 	return true
 }
 

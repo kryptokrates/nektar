@@ -22,9 +22,6 @@ const (
 	maxStoredCascadeNotices  = 64
 )
 
-// CascadeNLIVerifier checks whether premise entails hypothesis (returns entailed=false on contradiction/neutral).
-type CascadeNLIVerifier func(ctx context.Context, premise, hypothesis string) (entailed bool, contradicted bool, err error)
-
 // CascadeEvent summarizes one cascaded re-derivation or fail-closed review alert triggered by a premise update.
 type CascadeEvent struct {
 	ID               string `json:"id"`               // 64-hex LightBSV bbox envelope commitment hash
@@ -59,27 +56,6 @@ type storedCascadeEnvelope struct {
 type storedCascadeReceipts struct {
 	ReceiptsB64 []string        `json:"receiptsB64"` // canonical `bbr\x01` boxrec.Receipt CBOR records
 	AckedIDs    map[string]bool `json:"ackedIds"`    // verified 64-hex commitments acknowledged by ReceiptsB64
-}
-
-// SetCascadeNLIVerifier wires an optional neural NLI verifier (e.g. pure-Go hugot DeBERTa-v3)
-// into the AORG cascade re-derivation gate.
-func (s *Service) SetCascadeNLIVerifier(fn CascadeNLIVerifier) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.cascadeNLI = fn
-	s.mu.Unlock()
-}
-
-func (s *Service) getCascadeNLIVerifier() CascadeNLIVerifier {
-	if s == nil {
-		return nil
-	}
-	s.mu.RLock()
-	fn := s.cascadeNLI
-	s.mu.RUnlock()
-	return fn
 }
 
 // ComputePremiseStoreRoot computes the canonical LightBSV `bcommon/store` (`Name: "premises"`)

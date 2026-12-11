@@ -190,9 +190,6 @@ func TestPhase2SideChannelsAndClearanceVerification(t *testing.T) {
 }
 
 func TestPhase2OntologyLevelsAndTripleHashBinding(t *testing.T) {
-	ctx := context.Background()
-	svc, db := openPhase2TestService(t)
-
 	// O-09: Triple hash H(s||p||o||l) binds clearance level l > 0 while preserving l == 0 compatibility.
 	t0, err := reasoning.FinalizeTriple(reasoning.Triple{Subject: "alice", Predicate: "clears", Object: "vaultA", Level: 0})
 	if err != nil {
@@ -212,50 +209,5 @@ func TestPhase2OntologyLevelsAndTripleHashBinding(t *testing.T) {
 	dec, err := reasoning.DecodeTripleCBOR(rawCBOR)
 	if err != nil || dec.Level != 50 || dec.Hash != t50.Hash {
 		t.Fatalf("DecodeTripleCBOR mismatch: dec=%+v err=%v", dec, err)
-	}
-
-	// O-09: Classified domain ontology (level: 40) seals ont-<domain> via CLKA and blocks Level-0 principals.
-	const classifiedOntYAML = `
-version: 1
-name: defense
-namespace: nektar:ont:defense:v1
-level: 40
-classes:
-  - id: Asset
-    definition: Classified defense asset
-relations:
-  - id: guards
-    domain: Asset
-    range: Asset
-    definition: Asset guards another asset
-`
-	info, compiled, err := svc.CommitDomainOntology(ctx, "ont-defense", []byte(classifiedOntYAML), true)
-	if err != nil {
-		t.Fatalf("CommitDomainOntology classified: %v", err)
-	}
-	if info.Level != 40 || compiled.Ontology.Level != 40 {
-		t.Fatalf("expected ontology level 40, got info=%d compiled=%d", info.Level, compiled.Ontology.Level)
-	}
-	ontFrag, err := db.GetFragment("ont-defense", info.Seq)
-	if err != nil {
-		t.Fatalf("GetFragment ont-defense: %v", err)
-	}
-	if ontFrag.Public || len(ontFrag.Data) != 0 || len(ontFrag.Ciphertext) == 0 || ontFrag.Level != 40 {
-		t.Fatalf("expected classified ontology fragment to be CLKA-encrypted at level 40, got public=%v level=%d data=%d ct=%d",
-			ontFrag.Public, ontFrag.Level, len(ontFrag.Data), len(ontFrag.Ciphertext))
-	}
-
-	lowP := policy.Principal{Type: "Agent", ID: "agent-l0", Level: 0}
-	if _, _, lErr := svc.LoadDomainOntologyAuthorized(ctx, "ont-defense", lowP); lErr == nil {
-		t.Fatalf("expected Level-0 principal to be denied LoadDomainOntologyAuthorized on Level-40 ontology")
-	}
-	visibleLow, err := svc.ListDomainOntologiesAuthorized(ctx, lowP)
-	if err != nil || len(visibleLow) != 0 {
-		t.Fatalf("expected Level-0 ListDomainOntologiesAuthorized to hide Level-40 ontology, got %+v err=%v", visibleLow, err)
-	}
-
-	highP := policy.Principal{Type: "Agent", ID: "agent-l50", Level: 50}
-	if loaded, _, hErr := svc.LoadDomainOntologyAuthorized(ctx, "ont-defense", highP); hErr != nil || loaded == nil {
-		t.Fatalf("expected Level-50 principal to load Level-40 ontology, got err=%v", hErr)
 	}
 }

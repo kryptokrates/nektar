@@ -59,7 +59,7 @@ func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRem
 			s.saveDerivedQuestionMeta(out.stored.Shard, out.stored.Seq, in.DerivedQuestion)
 		}
 		s.indexFragmentEmbeddingBestEffort(ctx, out.stored, string(prep.txParams.data))
-		impacted = s.notifyRememberCommitAndSupersessions(ctx, in, out.stored, prep.resolvedRefines, prep.txParams.graph.edgesRoot, prep.txParams.now)
+		impacted = s.notifyRememberCommitAndSupersessions(ctx, in, out.stored, prep.resolvedRefines, prep.txParams.now)
 		cascaded = s.cascadeSupersessions(ctx, in, out.stored, string(prep.txParams.data), prep.resolvedRefines, prep.txParams.now)
 		s.dispatchOutboundCascadeForSupersession(ctx, in, out.stored, string(prep.txParams.data), prep.resolvedRefines, prep.txParams.now)
 	}
@@ -97,10 +97,6 @@ func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRem
 		Dedup:               out.dedup,
 		AnchorTxID:          anchorTxID,
 		ImpactedReceipts:    impacted,
-		OntologyID:          prep.txParams.rec.OntologyID,
-		EdgesRoot:           prep.txParams.graph.edgesRoot,
-		Extraction:          prep.txParams.graph.extractionRes,
-		NMU:                 prep.txParams.computedNMU,
 	}, nil
 }
 
@@ -118,7 +114,6 @@ func (s *Service) RememberBatch(ctx context.Context, inputs []RememberInput) ([]
 		}
 		return []*RememberResult{res}, nil
 	}
-	s.TouchActivity()
 
 	workers := max(2, runtime.GOMAXPROCS(0))
 	prepPool := pool.NewWithResults[*preparedRememberItem]().WithContext(ctx).WithCancelOnError().WithMaxGoroutines(workers)

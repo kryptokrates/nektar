@@ -609,8 +609,6 @@ type rememberTxParams struct {
 	hdpHex          string
 	mpeRootBytes    []byte
 	rec             store.FragmentRecord
-	graph           rememberGraphResult
-	computedNMU     *nmu.Spec
 	preBuiltBlob    *memrepo.BlobObject
 	genPub          string
 	genID           string
@@ -668,20 +666,7 @@ func (s *Service) buildRememberCommitBlobs(relPath string, p rememberTxParams) (
 			return nil, nil, "", fmt.Errorf("memory: build repo blob: %w", bErr)
 		}
 	}
-	var extraBlobs []*memrepo.BlobObject
-	if p.graph.extractionRes != nil && !p.isEncrypted {
-		sidecar := jevgraph.BuildSidecar(relPath, p.data, p.graph.extractionRes)
-		sidecarBytes, scErr := core.CanonicalJSON(sidecar)
-		if scErr != nil {
-			return nil, nil, "", fmt.Errorf("memory: marshal graph sidecar: %w", scErr)
-		}
-		sb, _, sbErr := memrepo.BuildBlobWithMeta(s.objects, "graph/"+relPath+".edges.json", "application/json", sidecarBytes, false, rec.Level, rec.Class)
-		if sbErr != nil {
-			return nil, nil, "", fmt.Errorf("memory: build graph sidecar blob: %w", sbErr)
-		}
-		extraBlobs = append(extraBlobs, sb)
-	}
-	return blobObj, extraBlobs, msg, nil
+	return blobObj, nil, msg, nil
 }
 
 func persistRememberSystemShardTx(rtx *store.RepoTx, p rememberTxParams) (rememberTxOutcome, error) {
@@ -834,7 +819,7 @@ func (s *Service) persistRememberTx(ctx context.Context, rtx *store.RepoTx, p re
 				return rememberTxOutcome{}, cErr
 			}
 		}
-		if err := persistRememberGraphAndNMUTx(rtx, stored, p); err != nil {
+		if err := persistRememberLocalEdgesTx(rtx, stored, p); err != nil {
 			return rememberTxOutcome{}, err
 		}
 	}
@@ -844,47 +829,14 @@ func (s *Service) persistRememberTx(ctx context.Context, rtx *store.RepoTx, p re
 	}, nil
 }
 
-func persistRememberGraphAndNMUTx(rtx *store.RepoTx, stored store.FragmentRecord, p rememberTxParams) error {
-	var savedJevRows []store.KnowledgeEdgeRow
-	if p.graph.ontologyID != "" {
-		if mErr := rtx.SaveFragmentGraphMeta(stored.Shard, stored.Seq, p.graph.ontologyID, p.graph.edgesRoot); mErr != nil {
-			return mErr
-		}
-		// Never persist plaintext extracted triples into SQLite for CLKA/Borg-encrypted secrets OR quarantined mismatched purchases!
-		if p.graph.extractionRes != nil && !p.isEncrypted && !p.in.QuarantineEdges && len(p.graph.extractionRes.Edges) > 0 {
-			rows := make([]store.KnowledgeEdgeRow, 0, len(p.graph.extractionRes.Edges))
-			for _, e := range p.graph.extractionRes.Edges {
-				rows = append(rows, edgeToStoreRow(stored.Shard, stored.Seq, p.now, e))
-			}
-			if kErr := rtx.SaveKnowledgeEdges(rows); kErr != nil {
-				return kErr
-			}
-			savedJevRows = rows
-		}
-	}
+func persistRememberLocalEdgesTx(rtx *store.RepoTx, stored store.FragmentRecord, p rememberTxParams) error {
 	// Persist lightweight local recall graph edges strictly for non-encrypted, non-quarantined fragments.
 	if !p.isEncrypted && !p.in.QuarantineEdges && !IsSystemShard(stored.Shard) && len(p.data) > 0 {
-		localEdges := ExtractLocalMemoryEdges(stored.Shard, stored.Seq, stored.Path, stored.Class, string(p.data), p.prov.Refines, savedJevRows, p.now)
+		localEdges := ExtractLocalMemoryEdges(stored.Shard, stored.Seq, stored.Path, stored.Class, string(p.data), p.prov.Refines, nil, p.now)
 		if len(localEdges) > 0 {
 			if meErr := rtx.SaveMemoryEdges(localEdges); meErr != nil {
 				return meErr
 			}
-		}
-	}
-	if p.computedNMU != nil {
-		if nErr := rtx.SaveFragmentNMUMeta(store.FragmentNMUMeta{
-			Shard:          stored.Shard,
-			Seq:            stored.Seq,
-			Grade:          string(p.computedNMU.Grade),
-			UnitCount:      p.computedNMU.UnitCount,
-			FreshnessClass: string(p.computedNMU.FreshnessClass),
-			ValidUntilUnix: p.computedNMU.ValidUntilUnix,
-			SubjectVersion: p.computedNMU.SubjectVersion,
-			UsageRights:    string(nmu.EffectiveRights(p.computedNMU.UsageRights)),
-			GradeMismatch:  p.in.GradeMismatch,
-			UpdatedAt:      p.now,
-		}); nErr != nil {
-			return nErr
 		}
 	}
 	return nil
@@ -895,7 +847,6 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 	in RememberInput,
 	stored store.FragmentRecord,
 	resolvedRefines []core.RefinementEdge,
-	edgesRoot string,
 	now int64,
 ) []string {
 	s.mu.RLock()
@@ -923,8 +874,6 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 			NewLeaf:       stored.Leaf,
 			NewHDP:        stored.HDP,
 			SupersededSeq: targetSeq,
-			OntologyID:    stored.OntologyID,
-			EdgesRoot:     edgesRoot,
 			Reason:        reason,
 			Timestamp:     now,
 		}
@@ -1020,28 +969,6 @@ func (s *Service) validateAndAuthorizeRemember(in *RememberInput) (branch, normP
 	return branch, normPath, nil
 }
 
-func appendEncryptedGraphAtoms(in *RememberInput, isEncrypted bool, graph rememberGraphResult) {
-	if !isEncrypted || in.QuarantineEdges || graph.extractionRes == nil || len(in.Blob) > 0 {
-		return
-	}
-	var extra []string
-	for _, e := range graph.extractionRes.Edges {
-		if e.Status != jevgraph.EdgeAccepted {
-			continue
-		}
-		extra = append(extra, knowledgeEdgeToMangleAtoms(edgeToStoreRow(in.Shard, 0, 0, e))...)
-	}
-	if len(extra) == 0 {
-		return
-	}
-	joined := strings.Join(extra, "\n")
-	if strings.TrimSpace(in.Text) == "" {
-		in.Text = joined
-	} else {
-		in.Text = strings.TrimRight(in.Text, "\n") + "\n" + joined
-	}
-}
-
 func (s *Service) collectRefinementAncestorAtoms(ctx context.Context, refines []core.RefinementEdge) []string {
 	if len(refines) == 0 {
 		return nil
@@ -1080,7 +1007,6 @@ func (s *Service) collectRefinementAncestorAtoms(ctx context.Context, refines []
 func (s *Service) collectRememberConsistencyFacts(
 	ctx context.Context,
 	in RememberInput,
-	graph rememberGraphResult,
 	resolvedRefines []core.RefinementEdge,
 ) []string {
 	var factStrs []string
@@ -1088,15 +1014,6 @@ func (s *Service) collectRememberConsistencyFacts(
 		if fin, err := reasoning.FinalizeTriple(tr); err == nil {
 			if atoms, aErr := fin.ToMangleAtoms(); aErr == nil {
 				factStrs = append(factStrs, atoms...)
-			}
-		}
-	}
-	if graph.extractionRes != nil && !in.QuarantineEdges {
-		for _, e := range graph.extractionRes.Edges {
-			if e.Status == jevgraph.EdgeAccepted {
-				if atoms, aErr := e.Triple.ToMangleAtoms(); aErr == nil {
-					factStrs = append(factStrs, atoms...)
-				}
 			}
 		}
 	}
@@ -1114,10 +1031,9 @@ func (s *Service) collectRememberConsistencyFacts(
 func (s *Service) checkRememberOntologyConsistency(
 	ctx context.Context,
 	in RememberInput,
-	graph rememberGraphResult,
 	resolvedRefines []core.RefinementEdge,
 ) error {
-	hasDirectFacts := len(in.Triples) > 0 || (graph.extractionRes != nil && graph.extractionRes.AcceptedCount > 0) || len(resolvedRefines) > 0
+	hasDirectFacts := len(in.Triples) > 0 || len(resolvedRefines) > 0
 	if !hasDirectFacts {
 		return nil
 	}
@@ -1125,9 +1041,6 @@ func (s *Service) checkRememberOntologyConsistency(
 	rules := make([]reasoning.CommittedRule, len(s.committedRules))
 	copy(rules, s.committedRules)
 	s.mu.RUnlock()
-	if graph.ontologyID != "" {
-		rules = append(rules, s.domainOntologyCommittedRules(ctx, map[string]bool{strings.ToLower(graph.ontologyID): true})...)
-	}
 	if len(rules) == 0 {
 		return nil
 	}
@@ -1137,7 +1050,7 @@ func (s *Service) checkRememberOntologyConsistency(
 			ruleStrs = append(ruleStrs, r.RuleText)
 		}
 	}
-	factStrs := s.collectRememberConsistencyFacts(ctx, in, graph, resolvedRefines)
+	factStrs := s.collectRememberConsistencyFacts(ctx, in, resolvedRefines)
 	if len(factStrs) == 0 {
 		return nil
 	}
@@ -1320,14 +1233,9 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 	useCLKA := !in.Public && in.BorgGroup == "" && !IsSystemShard(in.Shard)
 	isEncrypted := in.BorgGroup != "" || useCLKA
 
-	graph, err := s.extractRememberGraph(ctx, in, class, isEncrypted)
-	if err != nil {
+	if err := s.checkRememberOntologyConsistency(ctx, in, resolvedRefines); err != nil {
 		return rememberTxParams{}, err
 	}
-	if err := s.checkRememberOntologyConsistency(ctx, in, graph, resolvedRefines); err != nil {
-		return rememberTxParams{}, err
-	}
-	appendEncryptedGraphAtoms(&in, isEncrypted, graph)
 
 	modelID := s.modelID.Provider + "/" + s.modelID.Release
 	if override := strings.TrimSpace(in.ModelIDOverride); override != "" {
@@ -1413,8 +1321,6 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 		mediaType:   mediaType,
 		chirpURL:    rec.ChirpURL,
 		dataHashHex: dataHashHex,
-		ontologyID:  graph.ontologyID,
-		edgesRoot:   graph.edgesRoot,
 		claims:      atomicClaims,
 		encrypted:   isEncrypted,
 		data:        data,
@@ -1424,17 +1330,11 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 	}
 	rec.MPERoot = mpe.RootHex
 	rec.Distilled = in.Distilled
-	if graph.ontologyID != "" {
-		rec.OntologyID = graph.ontologyID
-	} else if in.Extra != nil && strings.TrimSpace(in.Extra["ontologyId"]) != "" {
+	if in.Extra != nil && strings.TrimSpace(in.Extra["ontologyId"]) != "" {
 		rec.OntologyID = strings.ToLower(strings.TrimSpace(in.Extra["ontologyId"]))
 	}
-	populateRememberTriplesJSON(in, isEncrypted, graph.extractionRes, &rec)
+	populateRememberTriplesJSON(in, isEncrypted, &rec)
 
-	computedNMU, err := s.resolveRememberNMU(ctx, in, rec, data, graph)
-	if err != nil {
-		return rememberTxParams{}, err
-	}
 	genPub, genID, preBuiltBlob, err := s.prepareRememberRepoMeta(ctx, in, normPath, data, rec)
 	if err != nil {
 		return rememberTxParams{}, err
@@ -1448,7 +1348,7 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 		in: in, branch: branch, normPath: normPath, mediaType: mediaType,
 		commitMsg: strings.TrimSpace(in.CommitMessage), isEncrypted: isEncrypted, now: now,
 		data: data, contentSHA: contentSHA, prov: prov, hdp: hdp, hdpHex: hdpHex,
-		mpeRootBytes: mpe.Root, rec: rec, graph: graph, computedNMU: computedNMU,
+		mpeRootBytes: mpe.Root, rec: rec,
 		preBuiltBlob: preBuiltBlob, genPub: genPub, genID: genID,
 		authorPubHex: s.commitAuthorPubHex(ctx), policyHashHex: policyHashHex, ontologyHashHex: s.OntologyHead(),
 		claims: atomicClaims,
@@ -1460,7 +1360,6 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 // an atomic Git/Metanet CommitObject + Merkle Automaton TransitionRecord + unified core.ComputeLeaf,
 // and optional immediate BSV NektarAnchor.Append().
 func (s *Service) Remember(ctx context.Context, in RememberInput) (*RememberResult, error) {
-	s.TouchActivity()
 	prep, err := s.prepareRememberItem(ctx, in)
 	if err != nil {
 		return nil, err

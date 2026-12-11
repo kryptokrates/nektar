@@ -354,9 +354,8 @@ func (s *Service) hydrateExtraCrossShardCandidates(
 		if !ok {
 			continue
 		}
-		_, anchorSettled, nmuMap := s.loadRecallIndex(rec.Shard, "")
+		_, anchorSettled := s.loadRecallIndex(rec.Shard, "")
 		buildState.anchorSettled = anchorSettled
-		buildState.nmuMap = nmuMap
 		it := s.buildRecalledFragment(ctx, rec, string(plaintext), buildState)
 		if preSPV != nil {
 			it.SPV = preSPV

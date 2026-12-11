@@ -24,25 +24,15 @@ var packageLayer = map[string]int{
 	"telemetry": 0,
 
 	// Layer 1: domain primitives, cryptography, policy, reasoning, wallet custody.
-	"autonomy":    1,
-	"contracts":   1,
-	"policy":      1,
-	"reasoning":   1,
-	"reputation":  1,
-	"nmu":         1,
-	"lattice":     1,
-	"jev":         1,
-	"jevgraph":    1,
-	"wallet":      1,
-	"bstack":      1,
-	"spendpolicy": 1,
-	"fabric":      1,
-	"zk":          1,
-	"sandbox":     1,
-	"tee":         1,
-	"codeindex":   1,
-	"vector":      1,
-	"nli":         1,
+	"autonomy":  1,
+	"contracts": 1,
+	"policy":    1,
+	"reasoning": 1,
+	"lattice":   1,
+	"wallet":    1,
+	"bstack":    1,
+	"fabric":    1,
+	"vector":    1,
 
 	// Layer 2: chain, storage repositories, backup, shared testkit.
 	"chain":   2,
@@ -50,18 +40,17 @@ var packageLayer = map[string]int{
 	"memrepo": 2,
 	"testkit": 2,
 
-	// Layer 3: core domain services, distillation, and network planes.
+	// Layer 3: core domain services and network planes.
 	"memory":    3,
-	"distill":   3,
 	"discovery": 3,
 	"hub":       3,
 
-	// Layer 4: autonomous market orchestration, document ingestion & markdown plan sync.
+	// Layer 4: manual Capsule market orchestration, document ingestion & markdown plan sync.
 	"market": 4,
 	"ingest": 4,
 	"mdsync": 4,
 
-	// Layer 5: HTTP / MCP / A2A / dashboard transport.
+	// Layer 5: HTTP / MCP / dashboard transport.
 	"server": 5,
 
 	// Layer 6: end-to-end integration tests.
@@ -73,7 +62,6 @@ var allowedPrivateKeyPkgs = map[string]bool{
 	"wallet":    true,
 	"bstack":    true,
 	"contracts": true,
-	"tee":       true, // ephemeral in-RAM enclave ECDH key only (never wallet/funding keys)
 }
 
 func walkProdGoFiles(t *testing.T, roots []string, fn func(relPath string, f *ast.File)) {

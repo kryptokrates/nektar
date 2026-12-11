@@ -750,14 +750,9 @@
             type="search"
             class="in-search"
             bind:value={search}
-            placeholder="Search knowledge packs or online tools…"
+            placeholder="Search knowledge packs…"
             aria-label="Search Store"
           />
-          <div class="seg" role="group" aria-label="Filter item type">
-            <button type="button" class:on={discoverKind === 'all'} aria-pressed={discoverKind === 'all'} onclick={() => (discoverKind = 'all')}>All</button>
-            <button type="button" class:on={discoverKind === 'capsules'} aria-pressed={discoverKind === 'capsules'} onclick={() => (discoverKind = 'capsules')}>Packs</button>
-            <button type="button" class:on={discoverKind === 'boxes'} aria-pressed={discoverKind === 'boxes'} onclick={() => (discoverKind = 'boxes')}>Tools</button>
-          </div>
           <label class="chk xs">
             <input type="checkbox" bind:checked={compliantOnly} />
             <span>Within limits</span>
@@ -767,7 +762,7 @@
         <section class="market-launchpad" aria-label="Knowledge Store launchpad" data-testid="market-launchpad">
           <div class="lp-head">
             <span class="lp-kicker mono xs amber">KNOWLEDGE STORE</span>
-            <h3>Buy verified knowledge packs and run online tools</h3>
+            <h3>Buy and share verified knowledge packs</h3>
             <p class="mut sm">
               No store sources are connected yet. Add a source to browse packs from other users, or share one of your own notebooks.
             </p>
@@ -781,7 +776,7 @@
               </div>
               <h4>Connect a store source</h4>
               <p class="xs mut">
-                Browse verified knowledge packs and pay-per-run tools with built-in spend limits and free previews.
+                Browse verified knowledge packs with built-in spend limits and free previews.
               </p>
               <div class="lp-acts">
                 <button
@@ -838,20 +833,15 @@
       </div>
     {:else}
     <div class="master-detail" class:mobile-detail={mobileInspectorOpen}>
-      <section class="list-pane" aria-label="Knowledge packs and tools">
+      <section class="list-pane" aria-label="Knowledge packs">
         <div class="filter-bar">
           <input
             type="search"
             class="in-search"
             bind:value={search}
-            placeholder="Search knowledge packs or online tools…"
+            placeholder="Search knowledge packs…"
             aria-label="Search Store"
           />
-          <div class="seg" role="group" aria-label="Filter item type">
-            <button type="button" class:on={discoverKind === 'all'} aria-pressed={discoverKind === 'all'} onclick={() => (discoverKind = 'all')}>All</button>
-            <button type="button" class:on={discoverKind === 'capsules'} aria-pressed={discoverKind === 'capsules'} onclick={() => (discoverKind = 'capsules')}>Packs</button>
-            <button type="button" class:on={discoverKind === 'boxes'} aria-pressed={discoverKind === 'boxes'} onclick={() => (discoverKind = 'boxes')}>Tools</button>
-          </div>
           <label class="chk xs">
             <input type="checkbox" bind:checked={compliantOnly} />
             <span>Within limits</span>
@@ -895,40 +885,9 @@
             </button>
           {/each}
 
-          {#each filteredBoxes as box (box.name)}
-            {@const isSel = selectedItem?.kind === 'box' && selectedItem.name === box.name}
-            <button
-              type="button"
-              role="option"
-              aria-selected={isSel}
-              class="offer-row"
-              class:selected={isSel}
-              onclick={() => selectBox(box.name)}
-              data-testid={`market-box-row-${box.name}`}
-            >
-              <div class="or-top">
-                <strong class="or-title">{box.name}</strong>
-                <span class="or-price mono num" title={SATS_TOOLTIP}>{fmtSatsLabel(box.callPriceSats)} / run</span>
-              </div>
-              <div class="or-meta xs">
-                <span class="amber">Online tool</span>
-                {#if developerMode}
-                  <span class="mut2">·</span>
-                  <span class="mono mut">v{box.version}</span>
-                {/if}
-                <span class="mut2">·</span>
-                <span class="mut">{humanExecutionMode(box.executionMode)}</span>
-                {#if box.domains && box.domains.length > 0}
-                  <span class="mut2">·</span>
-                  <span class="mut">{box.domains.join(', ')}</span>
-                {/if}
-              </div>
-            </button>
-          {/each}
-
-          {#if filteredOffers.length === 0 && filteredBoxes.length === 0}
+          {#if filteredOffers.length === 0}
             <div class="empty-box xs mut">
-              No knowledge packs or tools match your filter.
+              No knowledge packs match your filter.
             </div>
           {/if}
         </div>
@@ -962,62 +921,8 @@
             onBackMobile={() => (mobileInspectorOpen = false)}
             {onToast}
           />
-        {:else if inspectedBox}
-          <aside class="box-inspector" data-testid={`box-inspector-${inspectedBox.name}`}>
-            <header class="bi-hd">
-              <div class="bi-top">
-                <span class="amber xs">Online tool · Pay per run</span>
-                <strong class="mono num" title={SATS_TOOLTIP}>{fmtSatsLabel(inspectedBox.callPriceSats)} / run</strong>
-              </div>
-              <h3>{inspectedBox.name}</h3>
-              <div class="xs mut">
-                {humanExecutionMode(inspectedBox.executionMode)}
-                {#if developerMode} · <span class="mono">v{inspectedBox.version} · {shortSha(inspectedBox.commitHash)}</span>{/if}
-              </div>
-            </header>
-
-            <form class="bi-body" onsubmit={invokeBox}>
-              <label class="xs mut" for="box-json-in">Input (checked before you pay)</label>
-              <textarea
-                id="box-json-in"
-                class="mono box-area"
-                rows="5"
-                bind:value={boxInput}
-              ></textarea>
-
-              {#if boxErr}
-                <div class="xs bad">{boxErr}</div>
-              {/if}
-
-              <button type="submit" class="btn-pri" disabled={boxBusy}>
-                {boxBusy
-                  ? 'Running safely online…'
-                  : brc100Gate.allowed
-                    ? `Run tool (${fmtSatsLabel(inspectedBox.callPriceSats)})`
-                    : 'Connect wallet to run tool'}
-              </button>
-
-              {#if boxResult}
-                <div class="box-out" data-testid="box-execution-result">
-                  <div class="xs ok" title={SATS_TOOLTIP}>Completed · -{fmtSatsLabel(boxResult.paidSats ?? 0)}</div>
-                  {#if boxResult.output}
-                    <pre class="mono xs">{boxResult.output}</pre>
-                  {/if}
-                  {#if boxResult.token && onInspectReceipt}
-                    <button
-                      type="button"
-                      class="hdr-btn"
-                      onclick={() => boxResult?.token && onInspectReceipt(boxResult.token)}
-                    >
-                      View proof →
-                    </button>
-                  {/if}
-                </div>
-              {/if}
-            </form>
-          </aside>
         {:else}
-          <div class="empty-box xs mut">Select a knowledge pack or online tool to see its free preview.</div>
+          <div class="empty-box xs mut">Select a knowledge pack to see its free preview.</div>
         {/if}
       </section>
     </div>
@@ -1108,22 +1013,6 @@
               </div>
             </div>
           {/if}
-        {/each}
-      </section>
-
-      <section class="panel-sec sep-top">
-        <div class="sec-hd">
-          <h3>Your active requests</h3>
-          <span class="xs mut">{standingOrders.length} active</span>
-        </div>
-        {#each standingOrders as so (so.orderId)}
-          <div class="plain-row">
-            <div class="pr-main">
-              <strong>{so.query || so.domains.join(', ')}</strong>
-              <div class="xs mut">{so.domains.join(', ')} · Min quality {so.minGrade ?? 'B'} · {so.status}</div>
-            </div>
-            <div class="pr-right mono num" title={SATS_TOOLTIP}>max {fmtSatsLabel(so.maxSats)}</div>
-          </div>
         {/each}
       </section>
     </div>

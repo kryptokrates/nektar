@@ -31,9 +31,9 @@ type MCPRecallInput struct {
 	IncludeCode       bool   `json:"includeCode,omitempty" jsonschema:"Include repo-* code shards"`
 	LineageSeq        int64  `json:"lineageSeq,omitempty" jsonschema:"Return DAG lineage for seq"`
 	IncludeText       bool   `json:"includeText,omitempty" jsonschema:"Include plaintext in lineage"`
-	CatchUp           bool   `json:"catchUp,omitempty" jsonschema:"Return chronological catch-up delta since last cursor or compaction"`
-	SessionID         string `json:"sessionId,omitempty" jsonschema:"Session ID for automatic catch-up cursor tracking"`
-	SinceCursor       string `json:"sinceCursor,omitempty" jsonschema:"Explicit v1:<rowid> catch-up cursor"`
+	CatchUp           bool   `json:"catchUp,omitempty" jsonschema:"Return commit-DAG catch-up delta since last commit or compaction"`
+	SessionID         string `json:"sessionId,omitempty" jsonschema:"Session ID for automatic HEAD commit tracking"`
+	SinceCommit       string `json:"sinceCommit,omitempty" jsonschema:"Explicit Git commit hash for catch-up delta"`
 }
 
 type MCPEdgeSpec struct {
@@ -247,11 +247,11 @@ type MCPSecurityInput struct {
 // --- MECE Executors ---
 
 func (tb *Toolbox) ExecRecallMECE(ctx context.Context, in MCPRecallInput) (any, error) {
-	if in.CatchUp || strings.TrimSpace(in.SinceCursor) != "" {
+	if in.CatchUp || strings.TrimSpace(in.SinceCommit) != "" {
 		return tb.ExecCatchUp(ctx, memory.CatchUpInput{
 			Memory:      in.Memory,
 			SessionID:   in.SessionID,
-			SinceCursor: in.SinceCursor,
+			SinceCommit: in.SinceCommit,
 			Limit:       in.Limit,
 		})
 	}

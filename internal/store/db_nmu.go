@@ -43,9 +43,16 @@ type ShardSubscription struct {
 	OntologyID      string   `json:"ontologyId,omitempty"`
 	Domains         []string `json:"domains,omitempty"`
 	TargetShard     string   `json:"targetShard,omitempty"`
-	DealReceiptJSON []byte   `json:"dealReceiptJson,omitempty"`
-	Slashed         bool     `json:"slashed,omitempty"`
-	LastEventAt     int64    `json:"lastEventAt,omitempty"`
+	DealReceiptJSON      []byte   `json:"dealReceiptJson,omitempty"`
+	Slashed              bool     `json:"slashed,omitempty"`
+	LastEventAt          int64    `json:"lastEventAt,omitempty"`
+	Mode                 string   `json:"mode,omitempty"` // "" | "self" | "subscription"
+	BlogsStream          string   `json:"blogsStream,omitempty"`
+	BorgHall             string   `json:"borgHall,omitempty"`
+	BorgGroup            string   `json:"borgGroup,omitempty"`
+	BorgOrgPub           string   `json:"borgOrgPub,omitempty"`
+	LastBlogsSeq         int64    `json:"lastBlogsSeq,omitempty"`
+	LastVerifiedInterval int64    `json:"lastVerifiedInterval,omitempty"`
 }
 
 func migrateNMUTx(tx *sql.Tx) error {
@@ -278,11 +285,11 @@ func (d *DB) ListActiveSubscriptions(shard string, nowUnix int64) ([]ShardSubscr
 	if strings.TrimSpace(shard) != "" {
 		rows, err = rdb.QueryContext(context.Background(), `
 			SELECT `+shardSubSelectCols+`
-			FROM shard_subscriptions WHERE shard = ? AND active = 1 AND expires_at > ? ORDER BY started_at DESC`, shard, nowUnix)
+			FROM shard_subscriptions WHERE shard = ? AND active = 1 AND (expires_at = 0 OR expires_at > ?) ORDER BY started_at DESC`, shard, nowUnix)
 	} else {
 		rows, err = rdb.QueryContext(context.Background(), `
 			SELECT `+shardSubSelectCols+`
-			FROM shard_subscriptions WHERE active = 1 AND expires_at > ? ORDER BY started_at DESC`, nowUnix)
+			FROM shard_subscriptions WHERE active = 1 AND (expires_at = 0 OR expires_at > ?) ORDER BY started_at DESC`, nowUnix)
 	}
 	if err != nil {
 		return nil, err

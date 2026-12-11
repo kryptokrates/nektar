@@ -18,6 +18,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -508,6 +509,7 @@ func (b *Broker) finalizeImmediatePurchase(ctx context.Context, in purchaseFinal
 		return nil, err
 	}
 	b.registerBuyerCascadeSubscriber(sale.Shard, req.BuyerPub, req.SenderIdentityKey, sale.OfferID)
+	subInviteToken := b.enrollBuyerSubscriptionOnSale(ctx, sale, firstNonEmptyStr(req.BuyerPub, req.SenderIdentityKey), txid)
 	// If this was a 0-sat cold-start seller's first earned sale, immediately auto-anchor the shard
 	// and warm nk\x02 + bb\x02 postage trees using the freshly internalized BRC-29 sats!
 	needAnchor := freshPB == nil && sale.Shard != ""
@@ -523,19 +525,52 @@ func (b *Broker) finalizeImmediatePurchase(ctx context.Context, in purchaseFinal
 		})
 	}
 	return &PurchaseResponse{
-		OK:             true,
-		Status:         "settled",
-		OfferID:        sale.OfferID,
-		SellerPub:      b.PubHex(),
-		ContentKeyHex:  revealKeyHex,
-		ClaimTxID:      in.claimTxID,
-		ClaimTxBEEFHex: in.claimTxBEEFHex,
+		OK:                   true,
+		Status:               "settled",
+		OfferID:              sale.OfferID,
+		SellerPub:            b.PubHex(),
+		ContentKeyHex:        revealKeyHex,
+		ClaimTxID:            in.claimTxID,
+		ClaimTxBEEFHex:       in.claimTxBEEFHex,
 		CiphertextHex:        sale.SaleOffer.CiphertextHex,
 		ChirpURL:             sale.ChirpURL,
 		ProofBundle:          freshPB,
 		DealReceipt:          sellerReceipt,
+		SubInviteToken:       subInviteToken,
 		InlineCiphertextSent: sale.InlineCiphertextSent,
 	}, nil
+}
+
+func firstNonEmptyStr(a, b string) string {
+	if s := strings.TrimSpace(a); s != "" {
+		return s
+	}
+	return strings.TrimSpace(b)
+}
+
+func (b *Broker) enrollBuyerSubscriptionOnSale(ctx context.Context, sale *pendingSale, buyerPub, txid string) string {
+	if b == nil || sale == nil || sale.OfferNMU == nil || sale.OfferNMU.PricingMode != nmu.ModeSubscription {
+		return ""
+	}
+	buyerPub = strings.ToLower(strings.TrimSpace(buyerPub))
+	if sale.Shard == "" || buyerPub == "" {
+		return ""
+	}
+	shareRes, err := b.ShareMemorySubscription(ctx, UnifiedSubShareInput{
+		Memory:      sale.Shard,
+		PeerPub:     buyerPub,
+		PriceSats:   sale.SaleOffer.Config.Price,
+		DurationSec: sale.OfferNMU.SubscriptionSec,
+		PaymentTxID: txid,
+		SendBbox:    true,
+	})
+	if err != nil || shareRes == nil {
+		return ""
+	}
+	if len(b.activeHostsOrNil()) > 0 {
+		_, _ = b.PublishSubscriptionDelta(ctx, sale.Shard)
+	}
+	return shareRes.InviteToken
 }
 
 func (b *Broker) persistSellerSettledStandard(

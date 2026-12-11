@@ -464,15 +464,11 @@ func (b *Broker) appendPublishedSkillPackRefs(packs []bstack.PackRef, baseURL st
 
 func (b *Broker) buildListingPackRef(ctx context.Context, l store.SellListing, baseURL string, bond announceBondInfo) bstack.PackRef {
 	modeStrs := l.EnabledModes()
-	var queryEP, feedEP string
-	if baseURL != "" {
-		if l.SupportsMode(string(nmu.ModePerQuery)) {
-			queryEP = baseURL + "/v1/market/query"
-		}
-		if l.SupportsMode(string(nmu.ModeSubscription)) {
-			feedEP = baseURL + "/v1/market/feeds/" + l.Shard
-		}
+	var queryEP string
+	if baseURL != "" && l.SupportsMode(string(nmu.ModePerQuery)) {
+		queryEP = baseURL + "/v1/market/query"
 	}
+	feedEP := b.resolveListingSubscriptionFeedURL(ctx, l, baseURL)
 	bestGrade, avgUnits, fragCount, fragOnt := b.summarizeListingNMU(ctx, l, bond.active, feedEP)
 	ontID := strings.ToLower(strings.TrimSpace(l.OntologyID))
 	if ontID == "" {
@@ -736,8 +732,17 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 		return
 	}
 
+	pricingMode := string(nmu.ModeSpot)
 	price := listing.PriceSats
-	if price == 0 {
+	var subSec int64
+	if listing.SupportsMode(string(nmu.ModeSubscription)) {
+		subSec = listing.EffectiveSubscriptionDurationSec()
+	}
+	if price == 0 && listing.SubscriptionPriceSats > 0 {
+		pricingMode = string(nmu.ModeSubscription)
+		price = listing.SubscriptionPriceSats
+	} else if price == 0 && listing.QueryPriceSats > 0 {
+		pricingMode = string(nmu.ModePerQuery)
 		price = listing.QueryPriceSats
 	}
 	if price == 0 {
@@ -752,10 +757,11 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 	if bRec, _, bErr := LoadActiveBond(b.mem.DB()); bErr == nil && bRec != nil && !bRec.State.Seized { //nolint:contextcheck // external non-ctx dependency
 		bond = announceBondInfo{active: true, sats: bRec.Satoshis}
 	}
+	feedEP := b.resolveListingSubscriptionFeedURL(ctx, *listing, pubURL)
 	var bestFrag *memory.RecalledFragment
 	nowUnix := time.Now().Unix()
 	for i := range frags {
-		eval := b.mem.EvaluateSellableFragment(ctx, frags[i], listing, bond.active, "", nowUnix)
+		eval := b.mem.EvaluateSellableFragment(ctx, frags[i], listing, bond.active, feedEP, nowUnix)
 		if !eval.Allowed {
 			continue
 		}
@@ -776,7 +782,7 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 		leafHex = hex.EncodeToString(h[:])
 	}
 
-	bestGrade, avgUnits, _, ontID := b.summarizeListingNMU(ctx, *listing, bond.active, "")
+	bestGrade, avgUnits, _, ontID := b.summarizeListingNMU(ctx, *listing, bond.active, feedEP)
 	if len(ontID) != 64 {
 		ontID = ""
 	}
@@ -814,10 +820,12 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 		Grade:          grade,
 		UnitCount:      units,
 		SatsPer1kUnits: satsPer1k,
-		FreshnessClass: string(nmu.NormalizeFreshness(listing.FreshnessClass)),
-		UsageRights:    string(nmu.EffectiveRights(nmu.UsageRights(listing.UsageRights))),
-		PricingMode:    string(nmu.ModeSpot),
-		Shard:          listing.Shard,
+		FreshnessClass:  string(nmu.NormalizeFreshness(listing.FreshnessClass)),
+		UsageRights:     string(nmu.EffectiveRights(nmu.UsageRights(listing.UsageRights))),
+		PricingMode:     pricingMode,
+		SubscriptionSec: subSec,
+		FeedURL:         feedEP,
+		Shard:           listing.Shard,
 		Leaf:           leafHex,
 		OntologyID:     ontID,
 		SellerURL:      pubURL,

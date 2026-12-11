@@ -581,8 +581,64 @@ func (e *Engine) persistSettledBuyerDeal(rctx context.Context, p buyerSettlePers
 		return err
 	}
 	e.publishDealEvent(p.in.DealID, "settled")
+	e.enrollSettledBuyerSubscription(rctx, p)
 	e.recordBuyerPostSettlementTelemetry(rctx, db, p)
 	return nil
+}
+
+func (e *Engine) enrollSettledBuyerSubscription(rctx context.Context, p buyerSettlePersistInput) {
+	if p.gEval.claimedNMU.PricingMode != nmu.ModeSubscription {
+		return
+	}
+	e.mu.RLock()
+	br := e.broker
+	e.mu.RUnlock()
+	if br == nil {
+		return
+	}
+	if tok := strings.TrimSpace(p.in.Sig.SubInviteToken); tok != "" {
+		sub, err := br.JoinMemorySubscription(rctx, UnifiedSubJoinInput{
+			InviteToken: tok,
+			LocalMemory: p.targetShard,
+		})
+		if err == nil && sub != nil && len(p.dealReceiptJSON) > 0 && e.mem != nil && e.mem.DB() != nil {
+			sub.DealReceiptJSON = p.dealReceiptJSON
+			sub.Domains = append([]string(nil), p.in.Want.Domains...)
+			sub.OntologyID = p.in.Chosen.OntologyID
+			_ = e.mem.DB().UpsertUnifiedSubscription(*sub)
+		}
+		return
+	}
+	feedURL := strings.TrimSpace(p.gEval.claimedNMU.FeedURL)
+	if bstack.IsLightBSVFeedURI(feedURL) {
+		_ = br.DrainBboxInboxNow(rctx)
+		return
+	}
+	if strings.HasPrefix(feedURL, "http") && br.Subscriptions() != nil {
+		var expAt int64
+		if p.gEval.claimedNMU.SubscriptionSec > 0 {
+			expAt = p.now + p.gEval.claimedNMU.SubscriptionSec
+		}
+		_ = br.Subscriptions().Ensure(store.ShardSubscription{
+			SubID:           "deal:" + p.in.DealID,
+			Role:            "buyer",
+			Shard:           firstNonEmptyStr(p.in.Chosen.Shard, p.targetShard),
+			TargetShard:     p.targetShard,
+			BuyerPub:        e.salePubHex(),
+			SellerPub:       strings.ToLower(strings.TrimSpace(p.in.Chosen.Pub)),
+			PricingMode:     string(nmu.ModeSubscription),
+			PriceSats:       p.in.Chosen.PriceSats,
+			PaymentTxID:     p.in.PaymentTxID,
+			UsageRights:     string(nmu.EffectiveRights(p.gEval.claimedNMU.UsageRights)),
+			StartedAt:       p.now,
+			ExpiresAt:       expAt,
+			Active:          true,
+			FeedURL:         feedURL,
+			OntologyID:      p.in.Chosen.OntologyID,
+			Domains:         append([]string(nil), p.in.Want.Domains...),
+			DealReceiptJSON: p.dealReceiptJSON,
+		})
+	}
 }
 
 func (e *Engine) recordBuyerPostSettlementTelemetry(rctx context.Context, db *store.DB, p buyerSettlePersistInput) {

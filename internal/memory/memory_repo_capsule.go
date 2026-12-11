@@ -620,10 +620,10 @@ func (s *Service) ExportFragmentCapsuleStream(ctx context.Context, w io.Writer, 
 
 // ExportCapsule packages repo (full history or incremental sinceCommit..head delta) into a
 // self-verifying .nkt MemoryCapsule, stores it in BRC-167 CHIRP, and returns metadata + raw bytes.
-// MaxShareableCapsuleLevel caps unencrypted (mode 0x00) shareable .nkt Capsule exports at Level 25
-// ("My AI Apps"), automatically redacting Level 80 ("Only Me") vault blobs into hash-preserving
-// BlobStubs + SubsetDisclosureProofs unless exported via ExportVaultCapsule (mode 0x01 AEAD).
-const MaxShareableCapsuleLevel = 25
+// MaxShareableCapsuleLevel caps external shareable .nkt Capsule & 1-way subscription exports at Level 19
+// ("Shareable" tier 0..19), automatically redacting Level 25 ("My AI Apps") and Level 80 ("Only Me")
+// blobs into hash-preserving BlobStubs so they stay strictly on your own devices (Self sync / ExportVaultCapsule).
+const MaxShareableCapsuleLevel = 19
 
 var vaultCapsuleProtocol = sdkwallet.Protocol{
 	SecurityLevel: sdkwallet.SecurityLevelEveryAppAndCounterparty,
@@ -711,6 +711,63 @@ func (s *Service) ExportVaultCapsule(ctx context.Context, repo, branch, sinceCom
 
 func (s *Service) ExportCapsule(ctx context.Context, repo, branch, sinceCommit string) (*CapsuleExportResult, *memrepo.MemoryCapsule, []byte, error) {
 	return s.ExportCapsuleAuthorized(ctx, repo, branch, sinceCommit, ShareableCapsulePrincipal(), false)
+}
+
+// ExportShareableSubscriptionCapsule exports a peer-readable capsule for 1-way (`Author -> Subscribers`)
+// LightBSV `borg`-encrypted subscriptions:
+//   - Strictly enforces ShareableCapsulePrincipal() (`Level <= 19` = "Shareable" tier): ZERO `My AI Apps` (`L25`)
+//     or `Only Me` (`L80`) fragments/blobs ever leave to external subscribers (all `L >= 20` blobs become BlobStubs).
+//   - Excludes foreign tainted peer-imported fragments (`f.Tainted && !f.Distilled`) so each org's 1-way stream
+//     only publishes that org's own authored Shareable facts (zero re-broadcast loops in N-org meshes).
+//   - Unseals owner-local CLKA (`LatticeEpoch > 0`) `Level <= 19` fragments into plaintext `Data`
+//     (preserving exact HDP/Leaf/Provenance/Ciphertext hashes!) for authorized subscribers under outer BRC-369 encryption.
+func (s *Service) ExportShareableSubscriptionCapsule(ctx context.Context, repo, branch, sinceCommit string) (*CapsuleExportResult, *memrepo.MemoryCapsule, []byte, error) {
+	p := ShareableCapsulePrincipal()
+	capObj, err := s.buildMemoryCapsule(ctx, repo, branch, sinceCommit, p, false)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	openOpts := openPlaintextOpts{principal: p}
+	filtered := capObj.Fragments[:0]
+	for i := range capObj.Fragments {
+		f := capObj.Fragments[i]
+		if !f.Forgotten && f.Tainted && !f.Distilled {
+			continue
+		}
+		if !f.Forgotten && f.Level <= MaxShareableCapsuleLevel && f.LatticeEpoch > 0 && len(f.Data) == 0 {
+			if plain, ok := s.openFragmentPlaintext(ctx, f, openOpts); ok && len(plain) > 0 {
+				f.Data = plain
+				// Preserve f.Ciphertext intact so ComputeLeaf(..., Ciphertext, ...) & BSV Merkle proofs verify 100%,
+				// while clearing LatticeEpoch so authorized peers verify HDP(f.Data, Provenance) directly!
+				f.KeyedMeta = nil
+				f.LatticeEpoch = 0
+			}
+		}
+		filtered = append(filtered, f)
+	}
+	capObj.Fragments = filtered
+	var buf bytes.Buffer
+	encOpts := s.capsuleEncodeOpts(ctx, &CapsuleExportOpts{
+		SelfContained: true,
+		SignExport:    true,
+		Principal:     &p,
+	})
+	if err := memrepo.WriteCapsuleStream(&buf, capObj, encOpts); err != nil {
+		return nil, nil, nil, err
+	}
+	encoded := buf.Bytes()
+	res := &CapsuleExportResult{
+		Repo:           capObj.Repo,
+		Branch:         capObj.Branch,
+		BaseCommit:     capObj.BaseCommit,
+		HeadCommit:     capObj.HeadCommit,
+		GenesisShardID: capObj.GenesisShardID,
+		CommitCount:    len(capObj.Commits),
+		BlobCount:      len(capObj.Blobs),
+		AnchorCount:    len(capObj.Anchors),
+		SizeBytes:      len(encoded),
+	}
+	return res, capObj, encoded, nil
 }
 
 // ExportCapsuleAuthorized packages repo into a .nkt MemoryCapsule while enforcing Cedar read

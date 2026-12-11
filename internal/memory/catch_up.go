@@ -2,9 +2,9 @@ package memory
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -15,33 +15,34 @@ import (
 )
 
 const (
-	catchUpCursorKVPrefix = "catchup_cursor_v1:"
-	catchUpCursorIndexKey = "catchup_cursor_index_v1"
+	catchUpCommitKVPrefix = "catchup_commit_v2:"
+	catchUpCommitIndexKey = "catchup_commit_index_v2"
 	maxCatchUpSessions    = 256
 	defaultCatchUpLimit   = 25
 	maxCatchUpLimit       = 100
 )
 
-// CatchUpInput requests a chronological delta of verified memory state changes committed
-// since a caller's prior cursor or compaction boundary.
+// CatchUpInput requests a topological commit-DAG delta of verified memory state changes
+// committed since a caller's prior Git CommitHash (`SinceCommit`) or session watermark.
 type CatchUpInput struct {
-	Memory           string           `json:"memory,omitempty"`
-	SessionID        string           `json:"sessionId,omitempty"`
-	ClientID         string           `json:"clientId,omitempty"`
-	SinceCursor      string           `json:"sinceCursor,omitempty"`
-	Limit            int              `json:"limit,omitempty"`
-	ExcludeSelfAgent bool             `json:"excludeSelfAgent,omitempty"`
-	AdvanceCursor    *bool            `json:"advanceCursor,omitempty"` // default true when SessionID != ""
-	Principal        policy.Principal `json:"-"`
-	CallerPub        string           `json:"-"`
+	Memory           string            `json:"memory,omitempty"`
+	SessionID        string            `json:"sessionId,omitempty"`
+	ClientID         string            `json:"clientId,omitempty"`
+	SinceCommit      string            `json:"sinceCommit,omitempty"`
+	SinceCommits     map[string]string `json:"sinceCommits,omitempty"`
+	Limit            int               `json:"limit,omitempty"`
+	ExcludeSelfAgent bool              `json:"excludeSelfAgent,omitempty"`
+	AdvanceCursor    *bool             `json:"advanceCursor,omitempty"` // default true when SessionID != ""
+	Principal        policy.Principal  `json:"-"`
+	CallerPub        string            `json:"-"`
 }
 
-// CatchUpEvent represents one verified state change, supersession, contradiction, or completed
-// action surfaced in a session catch-up delta.
+// CatchUpEvent represents one verified memory commit/fragment surfaced in a catch-up delta.
+// Context fragments and memory fragments share the exact same Git-committed FragmentRecord model.
 type CatchUpEvent struct {
 	Shard         string `json:"shard"`
 	Seq           int64  `json:"seq"`
-	RowID         int64  `json:"rowId"`
+	CommitHash    string `json:"commitHash,omitempty"`
 	Path          string `json:"path,omitempty"`
 	Class         string `json:"class,omitempty"`
 	ChangeKind    string `json:"changeKind"` // new | supersedes | contradicts | action_receipt | compaction_checkpoint | remote_sync
@@ -55,47 +56,43 @@ type CatchUpEvent struct {
 	CreatedAt     int64  `json:"createdAt"`
 }
 
-// CatchUpResult holds the chronological catch-up delta and the advanced watermark cursor.
+// CatchUpResult holds the topological commit-DAG delta and the advanced Git CommitHash watermarks.
 type CatchUpResult struct {
-	Cursor      string         `json:"cursor"`
-	PrevCursor  string         `json:"prevCursor,omitempty"`
-	HasMore     bool           `json:"hasMore"`
-	Count       int            `json:"count"`
-	SessionID   string         `json:"sessionId,omitempty"`
-	ClientID    string         `json:"clientId,omitempty"`
-	Events      []CatchUpEvent `json:"events"`
-	TruthNote   string         `json:"truthNote"`
+	HeadCommit  string            `json:"headCommit,omitempty"`
+	PrevCommit  string            `json:"prevCommit,omitempty"`
+	HeadCommits map[string]string `json:"headCommits,omitempty"`
+	PrevCommits map[string]string `json:"prevCommits,omitempty"`
+	HasMore     bool              `json:"hasMore"`
+	Count       int               `json:"count"`
+	SessionID   string            `json:"sessionId,omitempty"`
+	ClientID    string            `json:"clientId,omitempty"`
+	Events      []CatchUpEvent    `json:"events"`
+	TruthNote   string            `json:"truthNote"`
 }
 
-type persistedCatchUpCursor struct {
-	RowID     int64  `json:"rowId"`
-	UpdatedAt int64  `json:"updatedAt"`
-	Memory    string `json:"memory,omitempty"`
+type persistedCatchUpShardState struct {
+	HeadCommit string   `json:"headCommit,omitempty"`
+	ExtraSeen  []string `json:"extraSeen,omitempty"`
 }
 
-// FormatCatchUpCursor renders a monotonic SQLite rowid watermark into a canonical cursor string.
-func FormatCatchUpCursor(rowID int64) string {
-	if rowID < 0 {
-		rowID = 0
-	}
-	return fmt.Sprintf("v1:%d", rowID)
+type persistedCatchUpCommits struct {
+	Shards    map[string]persistedCatchUpShardState `json:"shards"`
+	UpdatedAt int64                                 `json:"updatedAt"`
 }
 
-// ParseCatchUpCursor parses a canonical `v1:<rowid>` cursor string.
-func ParseCatchUpCursor(raw string) (int64, error) {
-	s := strings.TrimSpace(raw)
+// ParseCatchUpCommit validates a canonical 64-hex Git/Metanet CommitHash string (empty allowed).
+func ParseCatchUpCommit(raw string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
 	if s == "" {
-		return 0, nil
+		return "", nil
 	}
-	numStr, ok := strings.CutPrefix(s, "v1:")
-	if !ok {
-		return 0, fmt.Errorf("memory: invalid catch_up cursor %q (want v1:<rowid>)", raw)
+	if len(s) != 64 {
+		return "", fmt.Errorf("memory: invalid sinceCommit %q (want 64-char hex commit hash)", raw)
 	}
-	v, err := strconv.ParseInt(numStr, 10, 64)
-	if err != nil || v < 0 {
-		return 0, fmt.Errorf("memory: invalid catch_up cursor %q", raw)
+	if _, err := hex.DecodeString(s); err != nil {
+		return "", fmt.Errorf("memory: invalid sinceCommit %q: %w", raw, err)
 	}
-	return v, nil
+	return s, nil
 }
 
 func catchUpSessionKey(clientID, sessionID string) string {
@@ -107,36 +104,32 @@ func catchUpSessionKey(clientID, sessionID string) string {
 	if len(sid) > 96 {
 		sid = sid[:96]
 	}
-	return catchUpCursorKVPrefix + c + ":" + sid
+	return catchUpCommitKVPrefix + c + ":" + sid
 }
 
-func (s *Service) loadCatchUpCursor(clientID, sessionID string) (int64, bool) {
+func (s *Service) loadCatchUpState(clientID, sessionID string) persistedCatchUpCommits {
 	if s == nil || s.db == nil || strings.TrimSpace(sessionID) == "" {
-		return 0, false
+		return persistedCatchUpCommits{}
 	}
-	var cur persistedCatchUpCursor
-	ok, err := s.db.GetJSON(catchUpSessionKey(clientID, sessionID), &cur)
-	if err != nil || !ok {
-		return 0, false
+	var st persistedCatchUpCommits
+	ok, err := s.db.GetJSON(catchUpSessionKey(clientID, sessionID), &st)
+	if err != nil || !ok || st.Shards == nil {
+		return persistedCatchUpCommits{Shards: make(map[string]persistedCatchUpShardState)}
 	}
-	return cur.RowID, true
+	return st
 }
 
-func (s *Service) saveCatchUpCursor(clientID, sessionID, shard string, rowID int64) {
+func (s *Service) saveCatchUpState(clientID, sessionID string, st persistedCatchUpCommits) {
 	if s == nil || s.db == nil || strings.TrimSpace(sessionID) == "" {
 		return
 	}
 	key := catchUpSessionKey(clientID, sessionID)
 	now := time.Now().Unix()
-	_ = s.db.SetJSON(key, persistedCatchUpCursor{
-		RowID:     rowID,
-		UpdatedAt: now,
-		Memory:    strings.TrimSpace(shard),
-	})
+	st.UpdatedAt = now
+	_ = s.db.SetJSON(key, st)
 
-	// Bounded LRU session index so KV never grows unbounded.
 	var idx map[string]int64
-	_, _ = s.db.GetJSON(catchUpCursorIndexKey, &idx)
+	_, _ = s.db.GetJSON(catchUpCommitIndexKey, &idx)
 	if idx == nil {
 		idx = make(map[string]int64)
 	}
@@ -156,37 +149,117 @@ func (s *Service) saveCatchUpCursor(clientID, sessionID, shard string, rowID int
 			_ = s.db.DeleteKV(all[i].k)
 		}
 	}
-	_ = s.db.SetJSON(catchUpCursorIndexKey, idx)
+	_ = s.db.SetJSON(catchUpCommitIndexKey, idx)
 }
 
-func (s *Service) resolveCatchUpStartCursor(in CatchUpInput) (int64, string, error) {
-	if strings.TrimSpace(in.SinceCursor) != "" {
-		parsed, err := ParseCatchUpCursor(in.SinceCursor)
+func (s *Service) resolveCatchUpShards(singleShard string) ([]string, error) {
+	if singleShard != "" {
+		if err := ValidateShardName(singleShard, false); err != nil {
+			return nil, err
+		}
+		return []string{singleShard}, nil
+	}
+	all, err := s.db.ListShards()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(all))
+	for _, sh := range all {
+		if IsSystemShard(sh) || strings.HasPrefix(sh, "code-") || strings.HasPrefix(sh, "repo-") || strings.HasPrefix(sh, "import:") {
+			continue
+		}
+		out = append(out, sh)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// collectCatchUpStopCommits gathers `sinceCommit` (plus any mid-page `extraSeen` commits) and
+// all of their reachable DAG ancestors — including merged 1-way peer capsule commits — so delta
+// traversal never re-emits previously caught-up local or peer-synced commits.
+func (s *Service) collectCatchUpStopCommits(sinceCommit string, extraSeen []string) map[string]bool {
+	stop := make(map[string]bool)
+	var queue []string
+	if sinceCommit != "" {
+		stop[sinceCommit] = true
+		queue = append(queue, sinceCommit)
+	}
+	for _, h := range extraSeen {
+		if h != "" && !stop[h] {
+			stop[h] = true
+			queue = append(queue, h)
+		}
+	}
+	for len(queue) > 0 && len(stop) < 8192 {
+		cur := queue[0]
+		queue = queue[1:]
+		row, err := s.db.GetMemCommit(cur)
 		if err != nil {
-			return 0, "", err
+			continue
 		}
-		return parsed, FormatCatchUpCursor(parsed), nil
-	}
-	if strings.TrimSpace(in.SessionID) != "" {
-		if saved, ok := s.loadCatchUpCursor(in.ClientID, in.SessionID); ok {
-			return saved, FormatCatchUpCursor(saved), nil
+		c := commitFromRow(row)
+		for _, p := range c.Parents {
+			if p.CommitHash != "" && !stop[p.CommitHash] {
+				stop[p.CommitHash] = true
+				queue = append(queue, p.CommitHash)
+			}
 		}
 	}
-	return 0, "", nil
+	return stop
 }
 
-// CatchUp returns chronological verified state changes, supersessions, contradictions, and
-// completed action receipts committed after the caller's cursor while strictly enforcing
-// Cedar + CLKA (L25 vs L80 Only Me) clearance boundaries.
+// collectCatchUpDeltaCommits performs a post-order topological walk from `headHash` stopping at
+// `stopSet`, traversing both first-parent local commits and second-parent merged peer commits.
+func (s *Service) collectCatchUpDeltaCommits(headHash string, stopSet map[string]bool) []store.MemCommitRow {
+	if headHash == "" || stopSet[headHash] {
+		return nil
+	}
+	visited := make(map[string]bool)
+	var out []store.MemCommitRow
+	var dfs func(h string)
+	dfs = func(h string) {
+		if h == "" || stopSet[h] || visited[h] {
+			return
+		}
+		visited[h] = true
+		row, err := s.db.GetMemCommit(h)
+		if err != nil {
+			return
+		}
+		c := commitFromRow(row)
+		for _, p := range c.Parents {
+			dfs(p.CommitHash)
+		}
+		out = append(out, row)
+	}
+	dfs(headHash)
+	return out
+}
+
+// CatchUp returns topological commit-DAG deltas committed after the caller's Git CommitHash
+// (`SinceCommit` or session watermark) while strictly enforcing Cedar + CLKA (L0/L25/L80) clearance.
 func (s *Service) CatchUp(ctx context.Context, in CatchUpInput) (*CatchUpResult, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("memory: store unavailable")
 	}
-	shard := strings.TrimSpace(in.Memory)
-	if shard != "" {
-		if err := ValidateShardName(shard, false); err != nil {
-			return nil, err
+	singleShard := strings.TrimSpace(in.Memory)
+	explicitSince, err := ParseCatchUpCommit(in.SinceCommit)
+	if err != nil {
+		return nil, err
+	}
+	explicitMap := make(map[string]string, len(in.SinceCommits))
+	for k, v := range in.SinceCommits {
+		pv, pErr := ParseCatchUpCommit(v)
+		if pErr != nil {
+			return nil, pErr
 		}
+		if strings.TrimSpace(k) != "" && pv != "" {
+			explicitMap[strings.TrimSpace(k)] = pv
+		}
+	}
+	shards, err := s.resolveCatchUpShards(singleShard)
+	if err != nil {
+		return nil, err
 	}
 	limit := in.Limit
 	if limit <= 0 {
@@ -194,76 +267,136 @@ func (s *Service) CatchUp(ctx context.Context, in CatchUpInput) (*CatchUpResult,
 	}
 	limit = min(limit, maxCatchUpLimit)
 
-	afterRowID, prevCursor, err := s.resolveCatchUpStartCursor(in)
-	if err != nil {
-		return nil, err
+	fctx := s.buildCatchUpFilterCtx(in)
+	saved := s.loadCatchUpState(in.ClientID, in.SessionID)
+	if saved.Shards == nil {
+		saved.Shards = make(map[string]persistedCatchUpShardState)
 	}
 
-	principal := in.Principal
-	if principal.ID == "" {
-		principal = ownerPrincipal()
-	}
-	callerPub := strings.TrimSpace(in.CallerPub)
-	if callerPub == "" && s.port != nil {
-		callerPub = s.port.IdentityPubHex()
-	}
-
-	s.mu.RLock()
-	polText := s.policyText
-	s.mu.RUnlock()
-
-	// Fetch a bounded oversample so unauthorized L80 rows or self-filtered rows do not starve limit.
-	fetchLimit := min(limit*4+1, 401)
-	rows, maxRowID, err := s.db.ListFragmentsAfterRowID(afterRowID, shard, fetchLimit)
-	if err != nil {
-		return nil, err
-	}
-
-	fctx := catchUpFilterCtx{
-		polText:     polText,
-		principal:   principal,
-		openOpts:    openPlaintextOpts{principal: principal, callerPub: callerPub},
-		excludeSelf: in.ExcludeSelfAgent,
-		selfNorm:    core.NormalizeDockClientID(in.ClientID),
-	}
-	events := make([]CatchUpEvent, 0, min(len(rows), limit))
-	advancedRowID := afterRowID
+	events := make([]CatchUpEvent, 0, limit)
+	headCommits := make(map[string]string, len(shards))
+	prevCommits := make(map[string]string, len(shards))
 	hasMore := false
 
-	for _, item := range rows {
-		if len(events) >= limit {
+	for _, sh := range shards {
+		prevSt := saved.Shards[sh]
+		since := prevSt.HeadCommit
+		var extraSeen []string
+		if explicitSince != "" && (singleShard != "" || len(shards) == 1) {
+			since = explicitSince
+		} else if mv, ok := explicitMap[sh]; ok {
+			since = mv
+		} else {
+			extraSeen = prevSt.ExtraSeen
+		}
+		if since != "" {
+			prevCommits[sh] = since
+		}
+
+		shEvents, newSt, shMore := s.catchUpSingleShard(ctx, sh, since, extraSeen, limit-len(events), fctx)
+		events = append(events, shEvents...)
+		if newSt.HeadCommit != "" {
+			headCommits[sh] = newSt.HeadCommit
+			saved.Shards[sh] = newSt
+		}
+		if shMore {
 			hasMore = true
 			break
 		}
-		advancedRowID = max(advancedRowID, item.RowID)
-		ev, ok := s.buildCatchUpEvent(ctx, item, fctx)
-		if !ok {
-			continue
-		}
-		events = append(events, ev)
 	}
 
-	if !hasMore && maxRowID > advancedRowID {
-		advancedRowID = maxRowID
-	}
 	advance := strings.TrimSpace(in.SessionID) != ""
 	if in.AdvanceCursor != nil {
 		advance = *in.AdvanceCursor
 	}
 	if advance && strings.TrimSpace(in.SessionID) != "" {
-		s.saveCatchUpCursor(in.ClientID, in.SessionID, shard, advancedRowID)
+		s.saveCatchUpState(in.ClientID, in.SessionID, saved)
 	}
 
-	return &CatchUpResult{
-		Cursor:     FormatCatchUpCursor(advancedRowID),
-		PrevCursor: prevCursor,
-		HasMore:    hasMore,
-		Count:      len(events),
-		SessionID:  strings.TrimSpace(in.SessionID),
-		ClientID:   strings.TrimSpace(in.ClientID),
-		Events:     events,
-		TruthNote:  reasoning.TruthNote,
-	}, nil
+	res := &CatchUpResult{
+		HeadCommits: headCommits,
+		PrevCommits: prevCommits,
+		HasMore:     hasMore,
+		Count:       len(events),
+		SessionID:   strings.TrimSpace(in.SessionID),
+		ClientID:    strings.TrimSpace(in.ClientID),
+		Events:      events,
+		TruthNote:   reasoning.TruthNote,
+	}
+	if singleShard != "" {
+		res.HeadCommit = headCommits[singleShard]
+		res.PrevCommit = prevCommits[singleShard]
+	} else if len(shards) == 1 {
+		res.HeadCommit = headCommits[shards[0]]
+		res.PrevCommit = prevCommits[shards[0]]
+	}
+	return res, nil
+}
+
+func (s *Service) catchUpSingleShard(
+	ctx context.Context,
+	shard, sinceCommit string,
+	extraSeen []string,
+	remLimit int,
+	fctx catchUpFilterCtx,
+) ([]CatchUpEvent, persistedCatchUpShardState, bool) {
+	br, err := s.db.GetMemBranch(shard, "main")
+	if err != nil || br.HeadCommit == "" {
+		_ = s.backfillSingleLegacyRepo(ctx, shard)
+		br, err = s.db.GetMemBranch(shard, "main")
+		if err != nil || br.HeadCommit == "" {
+			return nil, persistedCatchUpShardState{HeadCommit: sinceCommit}, false
+		}
+	}
+	if br.HeadCommit == sinceCommit && len(extraSeen) == 0 {
+		return nil, persistedCatchUpShardState{HeadCommit: br.HeadCommit}, false
+	}
+	if remLimit <= 0 {
+		return nil, persistedCatchUpShardState{HeadCommit: sinceCommit, ExtraSeen: extraSeen}, true
+	}
+
+	stopSet := s.collectCatchUpStopCommits(sinceCommit, extraSeen)
+	commits := s.collectCatchUpDeltaCommits(br.HeadCommit, stopSet)
+	if len(commits) == 0 {
+		return nil, persistedCatchUpShardState{HeadCommit: br.HeadCommit}, false
+	}
+
+	seenSeq := make(map[int64]bool, len(commits))
+	events := make([]CatchUpEvent, 0, min(len(commits), remLimit))
+	newExtra := append([]string(nil), extraSeen...)
+
+	for _, cRow := range commits {
+		if cRow.Seq <= 0 || seenSeq[cRow.Seq] {
+			newExtra = appendBoundedCommit(newExtra, cRow.CommitHash)
+			continue
+		}
+		if len(events) >= remLimit {
+			return events, persistedCatchUpShardState{
+				HeadCommit: sinceCommit,
+				ExtraSeen:  newExtra,
+			}, true
+		}
+		seenSeq[cRow.Seq] = true
+		newExtra = appendBoundedCommit(newExtra, cRow.CommitHash)
+
+		rec, gErr := s.db.GetFragment(shard, cRow.Seq)
+		if gErr != nil || rec.Forgotten {
+			continue
+		}
+		ev, ok := s.buildCatchUpEvent(ctx, rec, cRow.CommitHash, fctx)
+		if !ok {
+			continue
+		}
+		events = append(events, ev)
+	}
+	return events, persistedCatchUpShardState{HeadCommit: br.HeadCommit}, false
+}
+
+func appendBoundedCommit(list []string, hash string) []string {
+	if hash == "" || len(list) >= 256 {
+		return list
+	}
+	return append(list, hash)
 }
 
 type catchUpFilterCtx struct {
@@ -274,8 +407,28 @@ type catchUpFilterCtx struct {
 	selfNorm    string
 }
 
-func (s *Service) buildCatchUpEvent(ctx context.Context, item store.FragmentWithRowID, fctx catchUpFilterCtx) (CatchUpEvent, bool) {
-	r := item.Record
+func (s *Service) buildCatchUpFilterCtx(in CatchUpInput) catchUpFilterCtx {
+	principal := in.Principal
+	if principal.ID == "" {
+		principal = ownerPrincipal()
+	}
+	callerPub := strings.TrimSpace(in.CallerPub)
+	if callerPub == "" && s.port != nil {
+		callerPub = s.port.IdentityPubHex()
+	}
+	s.mu.RLock()
+	polText := s.policyText
+	s.mu.RUnlock()
+	return catchUpFilterCtx{
+		polText:     polText,
+		principal:   principal,
+		openOpts:    openPlaintextOpts{principal: principal, callerPub: callerPub},
+		excludeSelf: in.ExcludeSelfAgent,
+		selfNorm:    core.NormalizeDockClientID(in.ClientID),
+	}
+}
+
+func (s *Service) buildCatchUpEvent(ctx context.Context, r store.FragmentRecord, commitHash string, fctx catchUpFilterCtx) (CatchUpEvent, bool) {
 	dec, aErr := policy.Authorize(fctx.polText, fctx.principal, "read", policy.Resource{
 		Type:  "Fragment",
 		ID:    fmt.Sprintf("%s#%d", r.Shard, r.Seq),
@@ -298,10 +451,14 @@ func (s *Service) buildCatchUpEvent(ctx context.Context, item store.FragmentWith
 	if r.BatchN >= 0 {
 		anchorState = "anchored"
 	}
+	ch := commitHash
+	if ch == "" {
+		ch = r.CommitHash
+	}
 	return CatchUpEvent{
 		Shard:         r.Shard,
 		Seq:           r.Seq,
-		RowID:         item.RowID,
+		CommitHash:    ch,
 		Path:          r.Path,
 		Class:         r.Class,
 		ChangeKind:    meta.changeKind,
@@ -363,7 +520,7 @@ func classifyCatchUpFragment(r store.FragmentRecord) catchUpFragMeta {
 		meta.changeKind = "compaction_checkpoint"
 	case meta.changeKind == "new" && meta.supersedesSeq > 0:
 		meta.changeKind = "supersedes"
-	case meta.changeKind == "new" && meta.originDevice != "":
+	case meta.changeKind == "new" && (meta.originDevice != "" || r.Tainted):
 		meta.changeKind = "remote_sync"
 	}
 	return meta

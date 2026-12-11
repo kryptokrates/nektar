@@ -700,6 +700,7 @@ func (e *Engine) buyerDeliverPurchase(rctx context.Context, dealID string, chose
 			ChirpURL:       pResp.ChirpURL,
 			ProofBundle:    pResp.ProofBundle,
 			DealReceipt:    pResp.DealReceipt,
+			SubInviteToken: pResp.SubInviteToken,
 		}
 	}
 	return out, nil

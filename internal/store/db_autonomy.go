@@ -37,6 +37,14 @@ func migrateAutonomyTx(tx *sql.Tx) error {
 		{"deal_receipt_json", "BLOB"},
 		{"slashed", "INTEGER NOT NULL DEFAULT 0"},
 		{"last_event_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"mode", "TEXT NOT NULL DEFAULT ''"},
+		{"blogs_stream", "TEXT NOT NULL DEFAULT ''"},
+		{"borg_hall", "TEXT NOT NULL DEFAULT ''"},
+		{"borg_group", "TEXT NOT NULL DEFAULT ''"},
+		{"borg_org_pub", "TEXT NOT NULL DEFAULT ''"},
+		{"peer_writers_json", "TEXT NOT NULL DEFAULT '[]'"},
+		{"last_blogs_seq", "INTEGER NOT NULL DEFAULT 0"},
+		{"last_verified_interval", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, c := range cols {
 		if err := ensureColumnTx(tx, "shard_subscriptions", c.col, c.def); err != nil {
@@ -64,7 +72,7 @@ CREATE INDEX IF NOT EXISTS idx_recall_misses_seen ON recall_misses(last_seen DES
 	return nil
 }
 
-const shardSubSelectCols = `sub_id, role, shard, buyer_pub, seller_pub, pricing_mode, price_sats, payment_txid, usage_rights, started_at, expires_at, last_seq, active, feed_url, ontology_id, domains_json, target_shard, deal_receipt_json, slashed, last_event_at`
+const shardSubSelectCols = `sub_id, role, shard, buyer_pub, seller_pub, pricing_mode, price_sats, payment_txid, usage_rights, started_at, expires_at, last_seq, active, feed_url, ontology_id, domains_json, target_shard, deal_receipt_json, slashed, last_event_at, mode, blogs_stream, borg_hall, borg_group, borg_org_pub, last_blogs_seq, last_verified_interval`
 
 func scanShardSubscriptionFull(s scanner) (ShardSubscription, error) {
 	var sub ShardSubscription
@@ -75,6 +83,8 @@ func scanShardSubscriptionFull(s scanner) (ShardSubscription, error) {
 		&sub.PriceSats, &sub.PaymentTxID, &sub.UsageRights, &sub.StartedAt,
 		&sub.ExpiresAt, &sub.LastSeq, &active, &sub.FeedURL, &sub.OntologyID,
 		&domainsJSON, &sub.TargetShard, &sub.DealReceiptJSON, &slashed, &sub.LastEventAt,
+		&sub.Mode, &sub.BlogsStream, &sub.BorgHall, &sub.BorgGroup, &sub.BorgOrgPub,
+		&sub.LastBlogsSeq, &sub.LastVerifiedInterval,
 	)
 	sub.Active = active != 0
 	sub.Slashed = slashed != 0
@@ -147,7 +157,7 @@ func (d *DB) ListActiveBuyerSubscriptions(nowUnix int64) ([]ShardSubscription, e
 	rows, err := rdb.QueryContext(context.Background(), `
 		SELECT `+shardSubSelectCols+`
 		FROM shard_subscriptions
-		WHERE role = 'buyer' AND active = 1 AND slashed = 0 AND expires_at > ?
+		WHERE role = 'buyer' AND active = 1 AND slashed = 0 AND (expires_at = 0 OR expires_at > ?)
 		ORDER BY started_at ASC`, nowUnix)
 	if err != nil {
 		return nil, err
@@ -193,11 +203,149 @@ func (d *DB) DeactivateExpiredSubscriptions(nowUnix int64) (int64, error) {
 	if nowUnix <= 0 {
 		nowUnix = time.Now().Unix()
 	}
-	res, err := d.sql.ExecContext(context.Background(), `UPDATE shard_subscriptions SET active = 0 WHERE active = 1 AND expires_at <= ?`, nowUnix)
+	res, err := d.sql.ExecContext(context.Background(), `UPDATE shard_subscriptions SET active = 0 WHERE active = 1 AND expires_at > 0 AND expires_at <= ?`, nowUnix)
 	if err != nil {
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// ListExpiredActiveSubscriptions returns active subscriptions whose finite expires_at has elapsed
+// so the supervisor can revoke their borg group membership and rotate BRC-369 epoch keys before deactivation.
+func (d *DB) ListExpiredActiveSubscriptions(nowUnix int64) ([]ShardSubscription, error) {
+	rdb, release := d.rdb()
+	defer release()
+	if nowUnix <= 0 {
+		nowUnix = time.Now().Unix()
+	}
+	rows, err := rdb.QueryContext(context.Background(), `
+		SELECT `+shardSubSelectCols+`
+		FROM shard_subscriptions
+		WHERE active = 1 AND expires_at > 0 AND expires_at <= ?
+		ORDER BY expires_at ASC`, nowUnix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ShardSubscription
+	for rows.Next() {
+		sub, err := scanShardSubscriptionFull(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
+}
+
+// UpsertUnifiedSubscription persists or updates a unified 1-way LightBSV subscription (`self` or `subscription`).
+func (d *DB) UpsertUnifiedSubscription(sub ShardSubscription) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if strings.TrimSpace(sub.SubID) == "" || strings.TrimSpace(sub.Shard) == "" {
+		return errors.New("store: unified subscription requires subId and shard")
+	}
+	if strings.TrimSpace(sub.Role) == "" {
+		sub.Role = "buyer"
+	}
+	if strings.TrimSpace(sub.PaymentTxID) == "" {
+		sub.PaymentTxID = "sub:" + strings.TrimSpace(sub.SubID)
+	}
+	if sub.StartedAt == 0 {
+		sub.StartedAt = time.Now().Unix()
+	}
+	if sub.PricingMode == "" {
+		sub.PricingMode = "subscription"
+	}
+	if sub.UsageRights == "" {
+		sub.UsageRights = "inference_only"
+	}
+	if strings.TrimSpace(sub.TargetShard) == "" {
+		sub.TargetShard = sub.Shard
+	}
+	domRaw, _ := json.Marshal(sub.Domains)
+	if len(domRaw) == 0 || string(domRaw) == "null" {
+		domRaw = []byte("[]")
+	}
+	_, err := d.sql.ExecContext(context.Background(), `
+		INSERT INTO shard_subscriptions (
+			sub_id, role, shard, buyer_pub, seller_pub, pricing_mode, price_sats, payment_txid,
+			usage_rights, started_at, expires_at, last_seq, active, feed_url, ontology_id,
+			domains_json, target_shard, deal_receipt_json, slashed, last_event_at,
+			mode, blogs_stream, borg_hall, borg_group, borg_org_pub,
+			last_blogs_seq, last_verified_interval
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(sub_id) DO UPDATE SET
+			role = excluded.role,
+			shard = excluded.shard,
+			buyer_pub = excluded.buyer_pub,
+			seller_pub = excluded.seller_pub,
+			price_sats = excluded.price_sats,
+			expires_at = excluded.expires_at,
+			active = excluded.active,
+			feed_url = excluded.feed_url,
+			target_shard = excluded.target_shard,
+			mode = excluded.mode,
+			blogs_stream = excluded.blogs_stream,
+			borg_hall = excluded.borg_hall,
+			borg_group = excluded.borg_group,
+			borg_org_pub = excluded.borg_org_pub,
+			last_blogs_seq = MAX(shard_subscriptions.last_blogs_seq, excluded.last_blogs_seq),
+			last_verified_interval = MAX(shard_subscriptions.last_verified_interval, excluded.last_verified_interval)`,
+		sub.SubID, sub.Role, sub.Shard, strings.ToLower(strings.TrimSpace(sub.BuyerPub)),
+		strings.ToLower(strings.TrimSpace(sub.SellerPub)), sub.PricingMode, sub.PriceSats,
+		strings.ToLower(strings.TrimSpace(sub.PaymentTxID)), strings.ToLower(strings.TrimSpace(sub.UsageRights)),
+		sub.StartedAt, sub.ExpiresAt, sub.LastSeq, boolToInt(sub.Active),
+		strings.TrimSpace(sub.FeedURL), strings.TrimSpace(sub.OntologyID), string(domRaw),
+		strings.TrimSpace(sub.TargetShard), sub.DealReceiptJSON, boolToInt(sub.Slashed), sub.LastEventAt,
+		strings.TrimSpace(sub.Mode), strings.TrimSpace(sub.BlogsStream), strings.TrimSpace(sub.BorgHall),
+		strings.TrimSpace(sub.BorgGroup), strings.ToLower(strings.TrimSpace(sub.BorgOrgPub)),
+		sub.LastBlogsSeq, sub.LastVerifiedInterval,
+	)
+	return err
+}
+
+// UpdateSubscriptionSyncState monotonically advances blogs sync sequence & verified interval cursors.
+func (d *DB) UpdateSubscriptionSyncState(subID string, lastBlogsSeq, lastVerifiedInterval, lastEventAt int64) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if lastEventAt <= 0 {
+		lastEventAt = time.Now().Unix()
+	}
+	_, err := d.sql.ExecContext(context.Background(), `
+		UPDATE shard_subscriptions
+		SET last_blogs_seq = MAX(last_blogs_seq, ?),
+		    last_verified_interval = MAX(last_verified_interval, ?),
+		    last_event_at = MAX(last_event_at, ?)
+		WHERE sub_id = ?`, lastBlogsSeq, lastVerifiedInterval, lastEventAt, subID)
+	return err
+}
+
+// ListUnifiedLightBSVSubscriptions returns all active, non-slashed, unexpired LightBSV `blogs`-backed subscriptions.
+func (d *DB) ListUnifiedLightBSVSubscriptions(nowUnix int64) ([]ShardSubscription, error) {
+	rdb, release := d.rdb()
+	defer release()
+	if nowUnix <= 0 {
+		nowUnix = time.Now().Unix()
+	}
+	rows, err := rdb.QueryContext(context.Background(), `
+		SELECT `+shardSubSelectCols+`
+		FROM shard_subscriptions
+		WHERE active = 1 AND slashed = 0 AND blogs_stream != '' AND (expires_at = 0 OR expires_at > ?)
+		ORDER BY started_at ASC`, nowUnix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ShardSubscription
+	for rows.Next() {
+		sub, err := scanShardSubscriptionFull(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
 }
 
 // NormalizeRecallMissKey produces a canonical topic key for deduplicating repeated recall misses.

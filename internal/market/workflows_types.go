@@ -83,6 +83,7 @@ type ClaimSignal struct {
 	ChirpURL       string                 `json:"chirpUrl,omitempty"`
 	ProofBundle    *contracts.ProofBundle `json:"proofBundle,omitempty"`
 	DealReceipt    *DealReceipt           `json:"dealReceipt,omitempty"`
+	SubInviteToken string                 `json:"subInviteToken,omitempty"`
 }
 
 // CustodyReserveInput serializes global spend reservation atomically in SQLite.

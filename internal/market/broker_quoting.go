@@ -307,10 +307,7 @@ func (b *Broker) collectSellerCandidates(ctx context.Context, qctx quoteSellerCo
 		if rErr != nil || len(frags) == 0 {
 			continue
 		}
-		candFeedURL := ""
-		if strings.TrimSpace(qctx.pubURL) != "" && listing.SupportsMode(string(nmu.ModeSubscription)) {
-			candFeedURL = strings.TrimRight(strings.TrimSpace(qctx.pubURL), "/") + "/v1/market/feeds/" + listing.Shard
-		}
+		candFeedURL := b.resolveListingSubscriptionFeedURL(ctx, listing, qctx.pubURL)
 		evalCfg := sellerCandEvalConfig{qctx: qctx, listing: listing, candFeedURL: candFeedURL, tokens: tokens, useAI: useAI}
 		for _, f := range frags {
 			if cand, ok := b.evalSellerCandidateFragment(ctx, evalCfg, f); ok {
@@ -488,16 +485,33 @@ type sellerQuotePricing struct {
 	offerNMU       *nmu.Spec
 }
 
+func (b *Broker) resolveListingSubscriptionFeedURL(ctx context.Context, listing store.SellListing, pubURL string) string {
+	if !listing.SupportsMode(string(nmu.ModeSubscription)) {
+		return ""
+	}
+	selfPub := ""
+	if b.mem != nil && b.mem.Chain() != nil {
+		selfPub = strings.ToLower(strings.TrimSpace(b.mem.Chain().IdentityPubHex()))
+	}
+	if st, ok := b.hubSupportsBlogs(ctx, b.activeHostsOrNil()); ok && selfPub != "" {
+		return bstack.FormatLightBSVFeedURI(st, selfPub, deterministicSubGroupID(selfPub, listing.Shard))
+	}
+	if strings.TrimSpace(pubURL) != "" {
+		return strings.TrimRight(strings.TrimSpace(pubURL), "/") + "/v1/market/feeds/" + listing.Shard
+	}
+	if selfPub != "" {
+		return bstack.FormatLightBSVFeedURI("nektar", selfPub, deterministicSubGroupID(selfPub, listing.Shard))
+	}
+	return ""
+}
+
 func (b *Broker) computeSellerQuotePricing(
 	ctx context.Context,
 	qctx quoteSellerContext,
 	matched *store.SellListing,
 	best *memory.RecalledFragment,
 ) (sellerQuotePricing, bool) {
-	bestFeedURL := ""
-	if strings.TrimSpace(qctx.pubURL) != "" && matched.SupportsMode(string(nmu.ModeSubscription)) {
-		bestFeedURL = strings.TrimRight(strings.TrimSpace(qctx.pubURL), "/") + "/v1/market/feeds/" + matched.Shard
-	}
+	bestFeedURL := b.resolveListingSubscriptionFeedURL(ctx, *matched, qctx.pubURL)
 	bestCls, bestOntID, bestEdgesRoot := b.classifyFragmentForMarket(ctx, classifyFragmentInput{
 		Shard: matched.Shard, Seq: best.Seq, Distilled: best.Distilled, FragOnt: best.OntologyID, HasActiveBond: qctx.hasActiveBond, LiveFeedURL: bestFeedURL,
 	})

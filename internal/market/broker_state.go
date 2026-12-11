@@ -151,6 +151,7 @@ type PurchaseResponse struct {
 	ChirpURL       string                 `json:"chirpUrl,omitempty"`
 	ProofBundle          *contracts.ProofBundle `json:"proofBundle,omitempty"`
 	DealReceipt          *DealReceipt           `json:"dealReceipt,omitempty"`
+	SubInviteToken       string                 `json:"subInviteToken,omitempty"`
 	Error                string                 `json:"error,omitempty"`
 	InlineCiphertextSent bool                   `json:"-"`
 }

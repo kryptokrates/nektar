@@ -18,6 +18,7 @@ import (
 	"github.com/thejerf/suture/v4"
 
 	"github.com/kryptokrates/nektar/internal/autonomy"
+	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/distill"
@@ -35,6 +36,8 @@ type SubscriptionSupervisorConfig struct {
 	MaxRetryBackoff time.Duration // default 60s max backoff
 	ExpirySweep     time.Duration // default 60s
 	OnUpdate        func(event string, subID string)
+	OnLightBSVSync  func(ctx context.Context, sub store.ShardSubscription) error
+	OnLightBSVExpiry func(ctx context.Context, nowUnix int64)
 }
 
 // SubscriptionSupervisorStatus captures live runtime health of supervised buyer Grade S feeds.
@@ -121,6 +124,20 @@ func (s *SubscriptionSupervisor) SetWatchdog(w *autonomy.Watchdog) {
 	s.mu.Unlock()
 }
 
+// SetLightBSVHooks attaches unified LightBSV `blogs`+`borg` sync and expiry-rotation callbacks.
+func (s *SubscriptionSupervisor) SetLightBSVHooks(
+	syncFn func(ctx context.Context, sub store.ShardSubscription) error,
+	expiryFn func(ctx context.Context, nowUnix int64),
+) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.cfg.OnLightBSVSync = syncFn
+	s.cfg.OnLightBSVExpiry = expiryFn
+	s.mu.Unlock()
+}
+
 // Start boots the suture/v4 supervision tree, reloads every unexpired buyer subscription from SQLite,
 // and starts periodic expiry cleanup. Idempotent across calls.
 func (s *SubscriptionSupervisor) Start(ctx context.Context) error {
@@ -156,7 +173,9 @@ func (s *SubscriptionSupervisor) Start(ctx context.Context) error {
 			case <-runCtx.Done():
 				return
 			case <-ticker.C:
-				if _, dErr := s.mem.DB().DeactivateExpiredSubscriptions(time.Now().Unix()); dErr != nil && runCtx.Err() == nil { //nolint:contextcheck // external non-ctx dependency
+				nowUnix := time.Now().Unix()
+				s.runLightBSVExpiryHook(runCtx, nowUnix)
+				if _, dErr := s.mem.DB().DeactivateExpiredSubscriptions(nowUnix); dErr != nil && runCtx.Err() == nil { //nolint:contextcheck // external non-ctx dependency
 					log.Printf("market: feed supervisor expire subscriptions: %v", dErr)
 				}
 				if rErr := s.Reload(runCtx); rErr != nil && runCtx.Err() == nil {
@@ -207,6 +226,7 @@ func (s *SubscriptionSupervisor) Reload(ctx context.Context) error {
 		return nil
 	}
 	now := time.Now().Unix()
+	s.runLightBSVExpiryHook(ctx, now)
 	if _, dErr := s.mem.DB().DeactivateExpiredSubscriptions(now); dErr != nil { //nolint:contextcheck // external non-ctx dependency
 		return dErr
 	}
@@ -222,7 +242,25 @@ func (s *SubscriptionSupervisor) Reload(ctx context.Context) error {
 			continue
 		}
 	}
+	lightSubs, lErr := s.mem.DB().ListUnifiedLightBSVSubscriptions(now) //nolint:contextcheck // external non-ctx dependency
+	if lErr == nil {
+		for _, sub := range lightSubs {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			_ = s.attachLockedOrSpawn(sub)
+		}
+	}
 	return nil
+}
+
+func (s *SubscriptionSupervisor) runLightBSVExpiryHook(ctx context.Context, nowUnix int64) {
+	s.mu.Lock()
+	fn := s.cfg.OnLightBSVExpiry
+	s.mu.Unlock()
+	if fn != nil {
+		fn(ctx, nowUnix)
+	}
 }
 
 // Ensure persists a buyer subscription to SQLite and attaches a supervised suture worker if running.
@@ -234,7 +272,22 @@ func (s *SubscriptionSupervisor) Ensure(sub store.ShardSubscription) error {
 	if strings.TrimSpace(sub.TargetShard) == "" {
 		sub.TargetShard = "sub-" + sub.Shard
 	}
-	if err := s.mem.DB().UpsertBuyerSubscription(sub); err != nil {
+	if st, authorPub, grp, ok := bstack.ParseLightBSVFeedURI(sub.FeedURL); ok {
+		sub.Mode = bstack.SyncModeSubscription
+		sub.BlogsStream = st
+		if sub.SellerPub == "" {
+			sub.SellerPub = authorPub
+		}
+		if sub.BorgGroup == "" {
+			sub.BorgGroup = grp
+		}
+		if sub.BorgOrgPub == "" {
+			sub.BorgOrgPub = authorPub
+		}
+		if err := s.mem.DB().UpsertUnifiedSubscription(sub); err != nil {
+			return err
+		}
+	} else if err := s.mem.DB().UpsertBuyerSubscription(sub); err != nil {
 		return err
 	}
 	if !sub.Active || sub.Slashed || (sub.ExpiresAt > 0 && time.Now().Unix() >= sub.ExpiresAt) {
@@ -244,6 +297,9 @@ func (s *SubscriptionSupervisor) Ensure(sub store.ShardSubscription) error {
 }
 
 func (s *SubscriptionSupervisor) attachLockedOrSpawn(sub store.ShardSubscription) error {
+	if sub.Role == "seller" || sub.Role == "subscriber" {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.running || s.sup == nil {
@@ -252,9 +308,17 @@ func (s *SubscriptionSupervisor) attachLockedOrSpawn(sub store.ShardSubscription
 	if _, exists := s.entries[sub.SubID]; exists {
 		return nil
 	}
-	svc := &gradeSFeedWorker{
-		parent: s,
-		sub:    sub,
+	var svc suture.Service
+	if strings.TrimSpace(sub.BlogsStream) != "" || bstack.IsLightBSVFeedURI(sub.FeedURL) {
+		svc = &lightBSVSubWorker{
+			parent: s,
+			sub:    sub,
+		}
+	} else {
+		svc = &gradeSFeedWorker{
+			parent: s,
+			sub:    sub,
+		}
 	}
 	tok := s.sup.Add(svc)
 	s.entries[sub.SubID] = &supervisedFeedEntry{sub: sub, token: tok}
@@ -718,4 +782,99 @@ func (w *gradeSFeedWorker) handleSupersededFeedEvent(ctx context.Context, db *st
 		w.parent.cfg.OnUpdate("subscription_superseded", sub.SubID)
 	}
 	return true
+}
+
+// lightBSVSubWorker supervises one 1-way LightBSV `blogs`+`borg` subscription (`self` or `subscription`),
+// waking immediately on EventBus `hub:admit:tm_log_*` / `fabric:tm_log_*` deliveries with zero HTTP SSE requirement.
+type lightBSVSubWorker struct {
+	parent *SubscriptionSupervisor
+	sub    store.ShardSubscription
+}
+
+func (w *lightBSVSubWorker) String() string {
+	return "lightbsv-sub:" + w.sub.SubID
+}
+
+func (w *lightBSVSubWorker) Serve(ctx context.Context) error {
+	db := w.parent.mem.DB()
+	latest, err := db.GetShardSubscription(w.sub.SubID) //nolint:contextcheck // external non-ctx dependency
+	if err != nil {
+		return err
+	}
+	if latest == nil || !latest.Active || latest.Slashed || (latest.ExpiresAt > 0 && time.Now().Unix() >= latest.ExpiresAt) {
+		w.parent.removeEntry(w.sub.SubID)
+		return suture.ErrDoNotRestart
+	}
+	w.parent.mu.Lock()
+	syncFn := w.parent.cfg.OnLightBSVSync
+	w.parent.mu.Unlock()
+	if syncFn == nil {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	_ = syncFn(ctx, *latest)
+	busCh, cleanup := w.subscribeWakeEvents(ctx)
+	defer cleanup()
+
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-busCh:
+			if err := w.syncOnce(ctx, db, syncFn); err != nil {
+				return err
+			}
+		case <-ticker.C:
+			if err := w.syncOnce(ctx, db, syncFn); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (w *lightBSVSubWorker) subscribeWakeEvents(ctx context.Context) (<-chan struct{}, func()) {
+	bus := w.parent.mem.EventBus()
+	if bus == nil {
+		return nil, func() {}
+	}
+	evSub := bus.Subscribe([]string{"hub:admit:tm_log_*", "fabric:tm_log_*"}, 16)
+	if evSub == nil {
+		return nil, func() {}
+	}
+	ch := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-evSub.Events():
+				if !ok {
+					return
+				}
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	return ch, func() { evSub.Close() }
+}
+
+func (w *lightBSVSubWorker) syncOnce(ctx context.Context, db *store.DB, syncFn func(context.Context, store.ShardSubscription) error) error {
+	cur, err := db.GetShardSubscription(w.sub.SubID) //nolint:contextcheck // external non-ctx dependency
+	if err != nil {
+		return err
+	}
+	if cur == nil || !cur.Active || cur.Slashed || (cur.ExpiresAt > 0 && time.Now().Unix() >= cur.ExpiresAt) {
+		w.parent.removeEntry(w.sub.SubID)
+		return suture.ErrDoNotRestart
+	}
+	if err := syncFn(ctx, *cur); err == nil {
+		w.parent.eventsTotal.Add(1)
+	}
+	return nil
 }

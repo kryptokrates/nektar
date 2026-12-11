@@ -18,7 +18,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/store"
 )
 
 func (tb *Toolbox) ExecWant(ctx context.Context, req market.WantRequest) (any, error) {
@@ -246,10 +245,39 @@ func (tb *Toolbox) ExecMarketContract(ctx context.Context, in MarketContractInpu
 		if err != nil {
 			return nil, err
 		}
-		if subs == nil {
-			subs = []store.ShardSubscription{}
+		items := make([]map[string]any, 0, len(subs))
+		for _, s := range subs {
+			items = append(items, map[string]any{
+				"subId":                s.SubID,
+				"role":                 s.Role,
+				"mode":                 s.Mode,
+				"shard":                s.Shard,
+				"targetShard":          s.TargetShard,
+				"buyerPub":             s.BuyerPub,
+				"sellerPub":            s.SellerPub,
+				"priceSats":            s.PriceSats,
+				"active":               s.Active,
+				"expiresAt":            s.ExpiresAt,
+				"blogsStream":          s.BlogsStream,
+				"borgHall":             s.BorgHall,
+				"borgGroup":            s.BorgGroup,
+				"lastSeq":              s.LastSeq,
+				"lastBlogsSeq":         s.LastBlogsSeq,
+				"lastVerifiedInterval": s.LastVerifiedInterval,
+				"completenessState": func() string {
+					if s.LastBlogsSeq <= 0 {
+						return "empty"
+					}
+					if s.LastVerifiedInterval > 0 {
+						return "interval_anchored"
+					}
+					return "chain_contiguous"
+				}(),
+				"completenessVerified": s.LastVerifiedInterval > 0 && s.LastBlogsSeq > 0,
+				"feedUrl":              s.FeedURL,
+			})
 		}
-		return map[string]any{"subscriptions": subs, "count": len(subs)}, nil
+		return map[string]any{"subscriptions": items, "count": len(items)}, nil
 	case "subscribe":
 		if tb.broker == nil || tb.broker.Subscriptions() == nil {
 			return nil, errors.New("marketContract subscribe requires an active market broker")

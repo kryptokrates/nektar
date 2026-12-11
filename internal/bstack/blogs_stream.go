@@ -581,6 +581,25 @@ func (p *BlogsStreamProducer) Stream() string         { return p.stream }
 func (p *BlogsStreamProducer) Topic() string          { return p.topic }
 func (p *BlogsStreamProducer) Postage() *CarrierPostage { return p.postage }
 
+// AdoptRemoteHead advances the producer's sequence & prev-batch hash when another device sharing the
+// same wallet identity has already published higher contiguous batches onto the same `blogs` stream.
+func (p *BlogsStreamProducer) AdoptRemoteHead(seq uint64, prevCommit [32]byte) error {
+	if p == nil || seq == 0 {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if seq <= p.seq {
+		return nil
+	}
+	p.seq = seq
+	p.prevBatch = prevCommit
+	if p.firstUnanchoredSeq <= seq && len(p.pendingCommits) == 0 {
+		p.firstUnanchoredSeq = seq + 1
+	}
+	return p.saveLocked()
+}
+
 func (p *BlogsStreamProducer) saveLocked() error {
 	if p.cfg.SaveState == nil {
 		return nil

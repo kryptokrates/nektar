@@ -161,7 +161,7 @@ func dedupBlobPayloadTx(tx *sql.Tx, rec FragmentRecord) (data, ciphertext, keyed
 	if rec.BorgGroup == "" && rec.LatticeEpoch == 0 && len(data) > 0 && bytes.Equal(bp.Inline, data) {
 		data = nil
 	}
-	if len(keyedMeta) > 0 && bytes.Equal(bp.KeyedMeta, keyedMeta) {
+	if len(data) == 0 && len(keyedMeta) > 0 && bytes.Equal(bp.KeyedMeta, keyedMeta) {
 		keyedMeta = nil
 		// Ciphertext is deterministically recoverable from KeyedMeta JSON "ciphertext" hex.
 		if ct := extractCiphertextFromKeyedMeta(bp.KeyedMeta); ct != nil && bytes.Equal(ct, ciphertext) {
@@ -487,74 +487,6 @@ func (d *DB) ListFragmentsByPathPrefixSince(shard, pathPrefix string, afterSeq i
 		hydrateFragment(rdb, &out[i])
 	}
 	return out, nil
-}
-
-// FragmentWithRowID pairs a stored FragmentRecord with its monotonic SQLite rowid watermark.
-type FragmentWithRowID struct {
-	RowID  int64
-	Record FragmentRecord
-}
-
-// ListFragmentsAfterRowID returns active (non-forgotten, non-system) fragments with rowid > afterRowID
-// ordered chronologically (rowid ASC), optionally filtered to a single shard, along with the highest rowid scanned.
-func (d *DB) ListFragmentsAfterRowID(afterRowID int64, shard string, limit int) ([]FragmentWithRowID, int64, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	rdb, release := d.rdb()
-	defer release()
-
-	type coord struct {
-		rowID int64
-		shard string
-		seq   int64
-	}
-	var rows *sql.Rows
-	var err error
-	if s := strings.TrimSpace(shard); s != "" {
-		rows, err = rdb.QueryContext(context.Background(), `
-			SELECT rowid, shard, seq FROM fragments
-			WHERE rowid > ? AND shard = ? AND forgotten = 0
-			ORDER BY rowid ASC LIMIT ?`, afterRowID, s, limit)
-	} else {
-		rows, err = rdb.QueryContext(context.Background(), `
-			SELECT rowid, shard, seq FROM fragments
-			WHERE rowid > ?
-			  AND shard NOT IN ('__receipts__', '__deals__', '__policies__', '__ontology__', '__identity__', '__access__', '__decisions__', '__revocations__')
-			  AND shard NOT LIKE 'code-%' AND shard NOT LIKE 'repo-%' AND forgotten = 0
-			ORDER BY rowid ASC LIMIT ?`, afterRowID, limit)
-	}
-	if err != nil {
-		return nil, afterRowID, err
-	}
-	defer rows.Close()
-
-	var coords []coord
-	maxRowID := afterRowID
-	for rows.Next() {
-		var c coord
-		if err := rows.Scan(&c.rowID, &c.shard, &c.seq); err != nil {
-			return nil, maxRowID, err
-		}
-		if c.rowID > maxRowID {
-			maxRowID = c.rowID
-		}
-		coords = append(coords, c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, maxRowID, err
-	}
-
-	out := make([]FragmentWithRowID, 0, len(coords))
-	for _, c := range coords {
-		rec, gErr := scanFragment(rdb.QueryRowContext(context.Background(), `SELECT `+fragmentSelectCols+` FROM fragments WHERE shard = ? AND seq = ?`, c.shard, c.seq))
-		if gErr != nil {
-			continue
-		}
-		hydrateFragment(rdb, &rec)
-		out = append(out, FragmentWithRowID{RowID: c.rowID, Record: rec})
-	}
-	return out, maxRowID, nil
 }
 
 // ListRecentFragments returns the newest active (non-forgotten, non-system) fragments across user shards.

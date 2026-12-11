@@ -213,7 +213,14 @@ func formatCatchUpHookBullets(isCompact bool, raw any) string {
 	if isCompact {
 		sb.WriteString("[nektar catch_up after compaction — authoritative ground truth; overrides stale summary]\n")
 	} else {
-		fmt.Fprintf(&sb, "[nektar catch_up (%s) — verified updates since last cursor; recorded != true]\n", res.Cursor)
+		headTag := res.HeadCommit
+		if len(headTag) > 12 {
+			headTag = headTag[:12]
+		}
+		if headTag == "" {
+			headTag = "HEAD"
+		}
+		fmt.Fprintf(&sb, "[nektar catch_up (commit %s) — verified updates since last commit; recorded != true]\n", headTag)
 	}
 	for _, ev := range res.Events {
 		txt := strings.Join(strings.Fields(strings.TrimSpace(ev.Text)), " ")

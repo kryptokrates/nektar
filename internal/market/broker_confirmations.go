@@ -400,6 +400,7 @@ func (b *Broker) deliverConfirmedRevealKeyBbox(ctx context.Context, entry *pendi
 	if b.disc == nil || entry.BuyerPub == "" {
 		return
 	}
+	subInviteToken := b.enrollBuyerSubscriptionOnSale(ctx, sale, entry.BuyerPub, entry.TxID)
 	respPayload := compactPurchaseResponseForBbox(&PurchaseResponse{
 		OK:                   true,
 		Status:               "settled",
@@ -412,6 +413,7 @@ func (b *Broker) deliverConfirmedRevealKeyBbox(ctx context.Context, entry *pendi
 		ChirpURL:             sale.ChirpURL,
 		ProofBundle:          sale.ProofBundle,
 		DealReceipt:          sellerReceipt,
+		SubInviteToken:       subInviteToken,
 		InlineCiphertextSent: sale.InlineCiphertextSent,
 	})
 	replyTS := time.Now().Unix()

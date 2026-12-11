@@ -33,12 +33,14 @@ var ErrUnauthorizedDeviceSyncSender = errors.New("bbox device_sync: unauthorized
 // self-signed (`from == selfPub`), self-encrypted (`to == selfPub`) LightBSV `bbe\x01` envelope.
 type BboxDeviceSyncSpec struct {
 	DeviceID        string   `json:"deviceId"`
-	Repo            string   `json:"repo"`
+	ProducerPub     string   `json:"producerPub,omitempty"`
+	BlogsStream     string   `json:"blogsStream,omitempty"`
+	Repo            string   `json:"repo,omitempty"`
 	GenesisShardID  string   `json:"genesisShardId,omitempty"`
-	Branch          string   `json:"branch"`
+	Branch          string   `json:"branch,omitempty"`
 	BaseCommit      string   `json:"baseCommit,omitempty"`
-	HeadCommit      string   `json:"headCommit"`
-	CapsuleSHA256   string   `json:"capsuleSha256"`
+	HeadCommit      string   `json:"headCommit,omitempty"`
+	CapsuleSHA256   string   `json:"capsuleSha256,omitempty"`
 	CapsuleChirpURL string   `json:"capsuleChirpUrl,omitempty"`
 	InlineVaultB64  string   `json:"inlineVaultB64,omitempty"`
 	RelayHosts      []string `json:"relayHosts,omitempty"`
@@ -46,9 +48,26 @@ type BboxDeviceSyncSpec struct {
 	RelaySecretHex  string   `json:"relaySecretHex,omitempty"`
 }
 
+// IsRosterBeacon reports whether spec is a per-device `blogs` producer stream roster announcement
+// (carrying no capsule payload of its own).
+func (s BboxDeviceSyncSpec) IsRosterBeacon() bool {
+	return strings.TrimSpace(s.ProducerPub) != "" &&
+		strings.TrimSpace(s.BlogsStream) != "" &&
+		strings.TrimSpace(s.InlineVaultB64) == "" &&
+		strings.TrimSpace(s.CapsuleChirpURL) == ""
+}
+
 func validateDeviceSyncSpec(spec BboxDeviceSyncSpec) error {
 	if strings.TrimSpace(spec.DeviceID) == "" {
 		return errors.New("bbox device_sync: deviceId required")
+	}
+	if spec.ProducerPub != "" {
+		if _, _, err := core.ParseStrictCompressedPubKey(spec.ProducerPub); err != nil {
+			return fmt.Errorf("bbox device_sync: invalid producerPub: %w", err)
+		}
+	}
+	if spec.IsRosterBeacon() {
+		return CheckBlogsStream(NormalizeBlogsStream(spec.BlogsStream))
 	}
 	if strings.TrimSpace(spec.Repo) == "" {
 		return errors.New("bbox device_sync: repo required")
@@ -103,10 +122,22 @@ func SealNativeBboxDeviceSync(
 
 	ext := &boxrec.Object{}
 	ext.Set("deviceId", strings.TrimSpace(spec.DeviceID))
-	ext.Set("repo", strings.TrimSpace(spec.Repo))
+	if spec.ProducerPub != "" {
+		ext.Set("producerPub", strings.ToLower(strings.TrimSpace(spec.ProducerPub)))
+	}
+	if spec.BlogsStream != "" {
+		ext.Set("blogsStream", NormalizeBlogsStream(spec.BlogsStream))
+	}
+	if spec.Repo != "" {
+		ext.Set("repo", strings.TrimSpace(spec.Repo))
+	}
 	ext.Set("branch", branch)
-	ext.Set("headCommit", strings.TrimSpace(spec.HeadCommit))
-	ext.Set("capsuleSha256", strings.ToLower(strings.TrimSpace(spec.CapsuleSHA256)))
+	if spec.HeadCommit != "" {
+		ext.Set("headCommit", strings.TrimSpace(spec.HeadCommit))
+	}
+	if spec.CapsuleSHA256 != "" {
+		ext.Set("capsuleSha256", strings.ToLower(strings.TrimSpace(spec.CapsuleSHA256)))
+	}
 	if spec.GenesisShardID != "" {
 		ext.Set("genesisShardId", strings.TrimSpace(spec.GenesisShardID))
 	}
@@ -220,6 +251,8 @@ func parseBboxDeviceSyncExtension(pt *boxrec.Plaintext) (BboxDeviceSyncSpec, err
 	}
 	spec := BboxDeviceSyncSpec{
 		DeviceID:        strField("deviceId"),
+		ProducerPub:     strings.ToLower(strField("producerPub")),
+		BlogsStream:     strField("blogsStream"),
 		Repo:            strField("repo"),
 		GenesisShardID:  strField("genesisShardId"),
 		Branch:          strField("branch"),

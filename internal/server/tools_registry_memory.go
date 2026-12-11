@@ -346,8 +346,8 @@ func (tb *Toolbox) ExecCatchUp(ctx context.Context, in memory.CatchUpInput) (*me
 	return tb.mem.CatchUp(ctx, in)
 }
 
-// ExecDeviceSync pulls pending cross-device personal sync deltas from active LightBSV Hubs
-// and (when opt-in device sync is enabled and memory != "") pushes the local encrypted delta.
+// ExecDeviceSync pulls all active 1-way LightBSV subscriptions (`self` and `subscription`) plus
+// pending `bbox` invites/deltas from active Hubs and pushes any writable delta for `memName`.
 func (tb *Toolbox) ExecDeviceSync(ctx context.Context, memName string) (map[string]any, error) {
 	if tb.broker == nil {
 		return map[string]any{"ok": false, "error": "broker unavailable (market/hub broker not started)"}, nil
@@ -361,15 +361,25 @@ func (tb *Toolbox) ExecDeviceSync(ctx context.Context, memName string) (map[stri
 	if pErr != nil {
 		out["pullError"] = pErr.Error()
 	}
-	if target := strings.TrimSpace(memName); target != "" && tb.broker.DeviceSyncEnabled() {
-		pushRes, err := tb.broker.PushDeviceSyncDelta(ctx, target)
-		if err != nil {
-			out["pushError"] = err.Error()
-		} else {
-			out["push"] = pushRes
-		}
+	if target := strings.TrimSpace(memName); target != "" {
+		tb.attachDeviceSyncPush(ctx, target, out)
 	}
 	return out, nil
+}
+
+func (tb *Toolbox) attachDeviceSyncPush(ctx context.Context, target string, out map[string]any) {
+	if pubRes, pubErr := tb.broker.PublishSubscriptionDelta(ctx, target); pubErr == nil && pubRes != nil {
+		out["subscriptionPush"] = pubRes
+	}
+	if !tb.broker.DeviceSyncEnabled() {
+		return
+	}
+	pushRes, err := tb.broker.PushDeviceSyncDelta(ctx, target)
+	if err != nil {
+		out["pushError"] = err.Error()
+		return
+	}
+	out["push"] = pushRes
 }
 
 // ExecForget shreds local plaintext/ciphertext of a fragment with Cedar authorization.

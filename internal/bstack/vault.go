@@ -152,15 +152,35 @@ func (r *GroupRegistry) AttachBorgEnforcer(groupID string, e *enforce.Enforcer) 
 }
 
 // AuthorizeEpochKey enforces Lightweb's borg/enforce.Enforcer (mandatory on live networks when
-// requireOnChain is true, failing closed on any missing enforcer, deny, or verification error)
-// and then returns the BRC-369 epoch symmetric key.
+// requireOnChain is true, failing closed on any missing enforcer, deny, or verification error),
+// checks local member write role when permission == "write", and returns the BRC-369 epoch symmetric key.
 func (r *GroupRegistry) AuthorizeEpochKey(ctx context.Context, groupID, pubHex, permission string, epoch int64) ([32]byte, *enforce.Verdict, error) {
 	verdict, err := r.CheckBorgPermission(ctx, groupID, pubHex, permission)
 	if err != nil {
 		return [32]byte{}, verdict, err
 	}
+	if permission == "write" {
+		if role, ok := r.RoleOf(groupID, pubHex); ok && role != "owner" && role != "writer" {
+			return [32]byte{}, verdict, fmt.Errorf("borg: %s role %q lacks write permission in %q", pubHex, role, groupID)
+		}
+	}
 	sym, err := r.EpochKey(groupID, pubHex, epoch)
 	return sym, verdict, err
+}
+
+// RoleOf returns the active member role ("owner"|"writer"|"reader") for pubHex in groupID.
+func (r *GroupRegistry) RoleOf(groupID, pubHex string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	g, ok := r.groups[groupID]
+	if !ok {
+		return "", false
+	}
+	role, active := g.Members[pubHex]
+	return role, active
 }
 
 // SetPersistence attaches a durable store, loading any previously saved groups immediately.
@@ -437,6 +457,62 @@ func (r *GroupRegistry) ImportEpochBsecret(
 	next.Epochs[ep] = sym
 	if !slices.Contains(next.EpochMembers[ep], memberPubHex) {
 		next.EpochMembers[ep] = append(next.EpochMembers[ep], memberPubHex)
+	}
+	if r.persist != nil {
+		if err := r.persist.SaveBorgGroup(next); err != nil {
+			return err
+		}
+	}
+	r.groups[groupID] = next
+	return nil
+}
+
+// InstallEpochGrant installs a BRC-369 epoch symmetric key and member role map received from an
+// authenticated owner invite (`sub_invite`) onto a subscriber or reciprocal peer node.
+func (r *GroupRegistry) InstallEpochGrant(
+	groupID, groupName string,
+	epoch int64,
+	epochSym [32]byte,
+	members map[string]string,
+) error {
+	if r == nil || groupID == "" || epoch <= 0 {
+		return errors.New("borg: groupID and positive epoch required for epoch grant")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.requireOnChain && r.enforcers[groupID] == nil {
+		return ErrBorgOnChainRequired
+	}
+	var next *BorgGroup
+	if existing, ok := r.groups[groupID]; ok {
+		next = cloneBorgGroup(existing)
+	} else {
+		next = &BorgGroup{
+			GroupID:      groupID,
+			Name:         groupName,
+			CurrentEpoch: epoch,
+			Members:      make(map[string]string, len(members)),
+			Revoked:      make(map[string]int64),
+			Epochs:       make(map[int64][32]byte),
+			EpochMembers: make(map[int64][]string),
+		}
+	}
+	if epoch > next.CurrentEpoch {
+		next.CurrentEpoch = epoch
+	}
+	next.Epochs[epoch] = epochSym
+	for pub, role := range members {
+		if pub == "" {
+			continue
+		}
+		if role == "" {
+			role = "reader"
+		}
+		next.Members[pub] = role
+		delete(next.Revoked, pub)
+		if !slices.Contains(next.EpochMembers[epoch], pub) {
+			next.EpochMembers[epoch] = append(next.EpochMembers[epoch], pub)
+		}
 	}
 	if r.persist != nil {
 		if err := r.persist.SaveBorgGroup(next); err != nil {

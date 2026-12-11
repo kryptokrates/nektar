@@ -18,7 +18,7 @@ export const CLEARANCE_TIERS: readonly ClearanceTier[] = [
     level: 0,
     minLevel: 0,
     maxLevel: 19,
-    description: 'Readable by your AI apps and eligible to export or sell on Store'
+    description: 'Readable by your AI apps and shared with this Memory’s 1-way subscribers or Store buyers'
   },
   {
     id: 'internal',
@@ -26,7 +26,7 @@ export const CLEARANCE_TIERS: readonly ClearanceTier[] = [
     level: 25,
     minLevel: 20,
     maxLevel: 49,
-    description: 'Readable by your connected AI apps · never listed or sold on Store'
+    description: 'Readable by your connected AI apps on your devices · never shared with external subscribers or Store'
   },
   {
     id: 'restricted',
@@ -34,7 +34,7 @@ export const CLEARANCE_TIERS: readonly ClearanceTier[] = [
     level: 80,
     minLevel: 50,
     maxLevel: 100,
-    description: 'Personal vault · hidden from Store and AI apps unless unlocked in AI Apps'
+    description: 'Personal vault · hidden from Store, subscribers, and AI apps unless unlocked in AI Apps'
   }
 ] as const
 

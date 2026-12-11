@@ -488,7 +488,8 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 	// remittances (`skill_remit`, `wallet_remit`) and AORG cascade envelopes (`cascade`, `cascade_sub`)
 	// remain valid up to their signed multi-day env.Expires horizon!
 	isLongHorizonBox := normBox == "skill_remit" || normBox == "wallet_remit" ||
-		normBox == bstack.BboxCascadeBox || normBox == bstack.BboxCascadeSubBox || normBox == bstack.BboxDeviceSyncBox
+		normBox == bstack.BboxCascadeBox || normBox == bstack.BboxCascadeSubBox ||
+		normBox == bstack.BboxDeviceSyncBox || normBox == bstack.BboxSubRequestBox || normBox == bstack.BboxSubInviteBox
 	if int64(env.Created) > now+300 || (!isLongHorizonBox && int64(env.Created) < now-7200) {
 		return nil
 	}
@@ -499,6 +500,9 @@ func (b *Broker) handleBboxItem(ctx context.Context, hubURL string, it *reader.I
 		}
 		b.markSeenBboxTx(it.Txid, now)
 		return nil
+	}
+	if normBox == bstack.BboxSubRequestBox || normBox == bstack.BboxSubInviteBox {
+		return b.dispatchBboxSubscriptionItem(ctx, hubURL, normOffice, normBox, it, now)
 	}
 
 	if normBox == bstack.BboxCascadeBox {
@@ -855,6 +859,7 @@ func (b *Broker) deliverBboxBuyerKey(ctx context.Context, rc *WorkflowClient, wa
 		ChirpURL:       pResp.ChirpURL,
 		ProofBundle:    pResp.ProofBundle,
 		DealReceipt:    pResp.DealReceipt,
+		SubInviteToken: pResp.SubInviteToken,
 	}
 	dCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

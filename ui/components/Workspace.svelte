@@ -202,6 +202,157 @@
   let importBusy = $state(false)
   let fileInputEl = $state<HTMLInputElement | null>(null)
 
+  // Inline 1-way Share / Subscriptions drawer state
+  interface SyncSubscriptionRow {
+    subId: string
+    role?: string
+    mode?: string
+    shard: string
+    targetShard?: string
+    buyerPub?: string
+    sellerPub?: string
+    feedUrl?: string
+    lastBlogsSeq?: number
+    active: boolean
+  }
+  interface SyncStatusPayload {
+    enabled?: boolean
+    identityPub?: string
+    headCommits?: Record<string, string>
+    subscriptions?: SyncSubscriptionRow[]
+  }
+  let shareOpen = $state(false)
+  let syncBusy = $state(false)
+  let sharePeerInput = $state('')
+  let shareMutual = $state(false)
+  let shareInviteOut = $state('')
+  let followInviteInput = $state('')
+  let syncStatus = $state<SyncStatusPayload | null>(null)
+
+  const activeShareMemory = $derived(
+    notebookFilter ? notebookFilter : newNotebookMode ? sanitizeNotebookSlug(newNotebookName) || 'default' : rememberShard || 'default'
+  )
+  const activeHeadCommit = $derived(syncStatus?.headCommits?.[activeShareMemory] ?? '')
+  const activeSubscribers = $derived(
+    (syncStatus?.subscriptions ?? []).filter(
+      (r) => r.active && r.role === 'subscriber' && r.shard === activeShareMemory
+    )
+  )
+  const activeFollowedPeers = $derived(
+    (syncStatus?.subscriptions ?? []).filter(
+      (r) => r.active && r.role === 'buyer' && (r.targetShard === activeShareMemory || r.shard === activeShareMemory)
+    )
+  )
+
+  async function refreshSyncStatus() {
+    const res = await operatorJSON<SyncStatusPayload>('GET', '/v1/sync/status', undefined, 'Load subscription status')
+    if (res?.ok && res.data) {
+      syncStatus = res.data
+    }
+  }
+
+  $effect(() => {
+    if (shareOpen) {
+      void refreshSyncStatus()
+    }
+  })
+
+  async function shareActiveMemory() {
+    const peer = sharePeerInput.trim()
+    if (!peer || syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ inviteToken?: string; bboxSent?: boolean; mutualRequested?: boolean; error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'share', memory: activeShareMemory, peer, mutual: shareMutual },
+        `Share ${prettyMemoryName(activeShareMemory)} Shareable notes`
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Could not share Memory stream', true)
+        return
+      }
+      shareInviteOut = res.data.inviteToken ?? ''
+      await operatorJSON('POST', '/v1/sync', { action: 'push', memory: activeShareMemory }, 'Publish Shareable commits')
+      sharePeerInput = ''
+      await refreshSyncStatus()
+      onToast(
+        res.data.bboxSent
+          ? `Shared ${prettyMemoryName(activeShareMemory)} (Shareable notes only)${res.data.mutualRequested ? ' & requested mutual stream' : ''}`
+          : 'Invite token generated (copy to share with peer)'
+      )
+    } finally {
+      syncBusy = false
+    }
+  }
+
+  async function followInviteStream() {
+    const invite = followInviteInput.trim()
+    if (!invite || syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ ok?: boolean; error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'join', invite, memory: activeShareMemory },
+        `Follow 1-way stream into ${prettyMemoryName(activeShareMemory)}`
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Invalid or unauthorized invite token', true)
+        return
+      }
+      followInviteInput = ''
+      await refreshSyncStatus()
+      await onRefresh()
+      onToast(`Following peer stream into ${prettyMemoryName(activeShareMemory)}`)
+    } finally {
+      syncBusy = false
+    }
+  }
+
+  async function revokeSubscriber(peerPub: string) {
+    if (!peerPub || syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ newEpoch?: number; error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'revoke', memory: activeShareMemory, peer: peerPub },
+        `Revoke subscriber from ${prettyMemoryName(activeShareMemory)}`
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Revoke failed', true)
+        return
+      }
+      await refreshSyncStatus()
+      onToast(`Revoked subscriber · rotated key to epoch #${res.data.newEpoch ?? '?'}`)
+    } finally {
+      syncBusy = false
+    }
+  }
+
+  async function syncSubscriptionsNow() {
+    if (syncBusy) return
+    syncBusy = true
+    try {
+      const res = await operatorJSON<{ error?: string }>(
+        'POST',
+        '/v1/sync',
+        { action: 'now', memory: activeShareMemory },
+        'Sync Memory commits'
+      )
+      if (!res?.ok) {
+        onToast(res?.data?.error || 'Sync failed', true)
+        return
+      }
+      await refreshSyncStatus()
+      await onRefresh()
+      onToast(`Synced ${prettyMemoryName(activeShareMemory)}`)
+    } finally {
+      syncBusy = false
+    }
+  }
+
   // First-60-seconds interactive storyline card (auto-hides once complete or dismissed)
   const QS_DISMISS_KEY = 'nektar.quickstart.dismissed'
   const QS_SAVED_KEY = 'nektar.quickstart.saved'
@@ -1431,16 +1582,31 @@
               </span>
             {/if}
           </div>
-          <button
-            type="button"
-            class="cap-opt-link xs"
-            class:on={importOpen}
-            aria-expanded={importOpen}
-            onclick={() => (importOpen = !importOpen)}
-            data-testid="memories-import-toggle"
-          >
-            {importOpen ? 'Close import ▴' : '+ Import'}
-          </button>
+          <div class="cap-util-right">
+            <button
+              type="button"
+              class="cap-opt-link xs"
+              class:on={shareOpen || activeSubscribers.length > 0 || activeFollowedPeers.length > 0}
+              aria-expanded={shareOpen}
+              onclick={() => (shareOpen = !shareOpen)}
+              data-testid="memories-share-toggle"
+            >
+              {shareOpen ? 'Close sharing ▴' : 'Share / Subscriptions'}
+              {#if activeSubscribers.length > 0 || activeFollowedPeers.length > 0}
+                <span class="ok">· {activeSubscribers.length + activeFollowedPeers.length}</span>
+              {/if}
+            </button>
+            <button
+              type="button"
+              class="cap-opt-link xs"
+              class:on={importOpen}
+              aria-expanded={importOpen}
+              onclick={() => (importOpen = !importOpen)}
+              data-testid="memories-import-toggle"
+            >
+              {importOpen ? 'Close import ▴' : '+ Import'}
+            </button>
+          </div>
         </div>
 
         {#if rememberOptsOpen}
@@ -1501,6 +1667,112 @@
                 aria-label="Rule deadline"
                 disabled={rememberBusy}
               />
+            {/if}
+          </div>
+        {/if}
+
+        {#if shareOpen}
+          <div class="sub-bar share-drawer" data-testid="memories-share-drawer">
+            <div class="share-head xs">
+              <span class="ink2">
+                <strong>{prettyMemoryName(activeShareMemory)}</strong> · shares <span class="amber">Shareable</span> notes only (<em>My AI Apps</em> &amp; <em>Only Me</em> stay on your devices)
+              </span>
+              <div class="share-head-right">
+                {#if activeHeadCommit}
+                  <span class="mono mut2" title={`Current Git HEAD commit: ${activeHeadCommit}`}>
+                    HEAD {activeHeadCommit.slice(0, 10)}
+                  </span>
+                {/if}
+                <button type="button" class="sub-btn" disabled={syncBusy} onclick={() => void syncSubscriptionsNow()}>
+                  {syncBusy ? 'Syncing…' : 'Sync now'}
+                </button>
+              </div>
+            </div>
+
+            <div class="share-row">
+              <input
+                type="text"
+                class="sub-in mono"
+                bind:value={sharePeerInput}
+                placeholder="Share 1-way stream with peer pubkey or handle@nektar.run…"
+                aria-label="Peer pubkey or handle"
+                disabled={syncBusy}
+              />
+              <label class="xs mut share-chk" title="Also send a 1-way request asking this peer to share their stream back">
+                <input type="checkbox" bind:checked={shareMutual} disabled={syncBusy} />
+                <span>Ask peer to share back</span>
+              </label>
+              <button
+                type="button"
+                class="sub-btn"
+                disabled={syncBusy || !sharePeerInput.trim()}
+                onclick={() => void shareActiveMemory()}
+              >
+                Share
+              </button>
+            </div>
+
+            {#if shareInviteOut}
+              <div class="share-row xs">
+                <input type="text" class="sub-in mono" readonly value={shareInviteOut} aria-label="Generated invite token" />
+                <button
+                  type="button"
+                  class="sub-btn"
+                  onclick={() => {
+                    void navigator.clipboard?.writeText(shareInviteOut)
+                    onToast('Copied encrypted 1-way invite token')
+                  }}
+                >
+                  Copy invite
+                </button>
+              </div>
+            {/if}
+
+            <div class="share-row">
+              <input
+                type="text"
+                class="sub-in mono"
+                bind:value={followInviteInput}
+                placeholder="Follow a peer’s 1-way invite token into this Memory…"
+                aria-label="Follow invite token"
+                disabled={syncBusy}
+              />
+              <button
+                type="button"
+                class="sub-btn"
+                disabled={syncBusy || !followInviteInput.trim()}
+                onclick={() => void followInviteStream()}
+              >
+                Follow
+              </button>
+            </div>
+
+            {#if activeSubscribers.length > 0 || activeFollowedPeers.length > 0}
+              <div class="share-lists xs">
+                {#each activeSubscribers as sub (sub.subId)}
+                  <div class="share-pill">
+                    <span class="mut">Subscriber</span>
+                    <span class="mono">{(sub.buyerPub ?? '').slice(0, 14)}…</span>
+                    <button
+                      type="button"
+                      class="pc-link bad"
+                      disabled={syncBusy}
+                      onclick={() => void revokeSubscriber(sub.buyerPub ?? '')}
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                {/each}
+                {#each activeFollowedPeers as fsub (fsub.subId)}
+                  <div class="share-pill">
+                    <span class="ok">Following</span>
+                    <span class="mono">{(fsub.sellerPub ?? '').slice(0, 14)}…</span>
+                    {#if fsub.lastBlogsSeq}
+                      <span class="mut2 mono">seq #{fsub.lastBlogsSeq}</span>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
             {/if}
           </div>
         {/if}
@@ -2458,11 +2730,55 @@
     gap: 0.5rem;
     padding: 0 0.15rem;
   }
-  .cap-util-left {
+  .cap-util-left,
+  .cap-util-right {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
+    gap: 0.75rem;
     min-width: 0;
+  }
+  .share-drawer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+  .share-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .share-head-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .share-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .share-chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    white-space: nowrap;
+  }
+  .share-lists {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .share-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--bg);
   }
   .cap-opt-link {
     background: none;

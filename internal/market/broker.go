@@ -27,6 +27,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/fabric"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/telemetry"
 )
 
@@ -57,6 +58,11 @@ type Broker struct {
 	bboxPostageMu     sync.Mutex
 	bboxPostage       *bstack.CarrierPostage
 	walletBboxPostage *bstack.CarrierPostage
+
+	syncBlogsMu        sync.Mutex
+	syncBlogsProducers map[string]*bstack.BlogsStreamProducer
+	subInviteWaitMu    sync.Mutex
+	subInviteWaiters   map[string]chan bstack.BboxSubInviteSpec
 
 	mu                   sync.RWMutex
 	workflows            *WorkflowClient
@@ -298,6 +304,13 @@ func NewBroker(mem *memory.Service, engine *Engine, disc *discovery.Service, cfg
 			if cfg.OnStateChange != nil {
 				cfg.OnStateChange(ev, map[string]string{"subId": subID})
 			}
+		},
+		OnLightBSVSync: func(sCtx context.Context, sub store.ShardSubscription) error {
+			_, err := b.SyncSubscriptionNow(sCtx, sub.SubID)
+			return err
+		},
+		OnLightBSVExpiry: func(eCtx context.Context, nowUnix int64) {
+			_ = b.RotateExpiredBorgSubscriptions(eCtx, nowUnix)
 		},
 	})
 	b.restorePersistedState()
@@ -793,6 +806,7 @@ func (b *Broker) Stop() {
 	if wbp != nil && wbp != bp {
 		wbp.Close(drainCtx)
 	}
+	b.closeAllSyncBlogsProducers(drainCtx)
 	if b.disc != nil {
 		b.disc.Close(drainCtx)
 	}

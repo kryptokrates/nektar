@@ -38,7 +38,7 @@ func TestCatchUpCompactionDoubleSendPreventionCursorAndOnlyMeIsolation(t *testin
 		t.Fatal(err)
 	}
 
-	// Claude records its baseline cursor before compaction hits.
+	// Claude records its baseline HEAD commit before compaction hits.
 	baseCU, err := svc.CatchUp(ctx, CatchUpInput{
 		Memory:    "ops-team",
 		SessionID: "sess-claude-1",
@@ -48,8 +48,8 @@ func TestCatchUpCompactionDoubleSendPreventionCursorAndOnlyMeIsolation(t *testin
 	if err != nil {
 		t.Fatalf("baseline CatchUp: %v", err)
 	}
-	if baseCU.Count != 1 || baseCU.Cursor == "" {
-		t.Fatalf("expected 1 baseline event, got %+v", baseCU)
+	if baseCU.Count != 1 || len(baseCU.HeadCommit) != 64 {
+		t.Fatalf("expected 1 baseline event and 64-hex HeadCommit, got %+v", baseCU)
 	}
 
 	// Second immediate CatchUp with same session MUST return 0 duplicate items!
@@ -120,10 +120,10 @@ func TestCatchUpCompactionDoubleSendPreventionCursorAndOnlyMeIsolation(t *testin
 		}
 	}
 
-	// 4. Unlocked L80 Devin catching up from Claude's baseline cursor sees BOTH the action_receipt AND Only Me!
+	// 4. Unlocked L80 Devin catching up from Claude's baseline HEAD commit sees BOTH the action_receipt AND Only Me!
 	devinCU, err := svc.CatchUp(ctx, CatchUpInput{
 		Memory:      "ops-team",
-		SinceCursor: baseCU.Cursor,
+		SinceCommit: baseCU.HeadCommit,
 		ClientID:    "devin",
 		Principal:   devinUnlockedP,
 	})

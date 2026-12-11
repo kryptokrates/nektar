@@ -79,6 +79,20 @@ CREATE INDEX IF NOT EXISTS idx_shard_subs_role_active ON shard_subscriptions(rol
 	if _, err := tx.ExecContext(context.Background(), ddl); err != nil {
 		return fmt.Errorf("store: migrate shard_subscriptions: %w", err)
 	}
+	subCols := []struct{ col, def string }{
+		{"mode", "TEXT NOT NULL DEFAULT ''"},
+		{"blogs_stream", "TEXT NOT NULL DEFAULT ''"},
+		{"borg_hall", "TEXT NOT NULL DEFAULT ''"},
+		{"borg_group", "TEXT NOT NULL DEFAULT ''"},
+		{"borg_org_pub", "TEXT NOT NULL DEFAULT ''"},
+		{"last_blogs_seq", "INTEGER NOT NULL DEFAULT 0"},
+		{"last_verified_interval", "INTEGER NOT NULL DEFAULT 0"},
+	}
+	for _, c := range subCols {
+		if err := ensureColumnTx(tx, "shard_subscriptions", c.col, c.def); err != nil {
+			return fmt.Errorf("store: shard_subscriptions add %s: %w", c.col, err)
+		}
+	}
 	sellCols := []struct{ col, def string }{
 		{"price_per_unit", "INTEGER NOT NULL DEFAULT 0"},
 		{"query_price_sats", "INTEGER NOT NULL DEFAULT 0"},

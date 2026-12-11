@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { State } from '../lib/types'
-  import type { WantedBountyCard } from '../lib/storePulse'
+  import type { StoreViewMode, WantedBountyCard } from '../lib/storePulse'
   import { postJSON } from '../lib/api'
   import { fmtSatsLabel, SATS_TOOLTIP } from '../lib/copy'
   import { prettyMemoryName } from '../lib/format'
@@ -9,6 +9,8 @@
     s: State
     bounties: WantedBountyCard[]
     brc100Allowed: boolean
+    viewMode?: StoreViewMode
+    onViewModeChange?: (next: StoreViewMode) => void
     onFulfillBounty: (bounty: WantedBountyCard) => void
     onOpenMemory: (shard: string, seq?: number) => void
     onOpenWalletSheet: () => void
@@ -19,6 +21,8 @@
   let {
     bounties,
     brc100Allowed,
+    viewMode = 'cards',
+    onViewModeChange,
     onFulfillBounty,
     onOpenMemory,
     onOpenWalletSheet,
@@ -84,14 +88,51 @@
         <strong class="ink">Live knowledge bounties across your hubs</strong>
       {/if}
     </div>
-    <button
-      type="button"
-      class="btn-post"
-      onclick={() => (postOpen = !postOpen)}
-      data-testid="wanted-post-toggle"
-    >
-      {postOpen ? 'Cancel' : '+ Post a bounty'}
-    </button>
+    <div class="w-head-acts">
+      {#if onViewModeChange}
+        <div class="w-view-seg" role="group" aria-label="Wanted layout view">
+          <button
+            type="button"
+            class="w-seg-ico"
+            class:on={viewMode === 'cards'}
+            aria-pressed={viewMode === 'cards'}
+            aria-label="Card grid view"
+            onclick={() => onViewModeChange('cards')}
+            data-testid="wanted-view-cards"
+            title="Card grid view"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2" width="5" height="5" rx="1" />
+              <rect x="9" y="2" width="5" height="5" rx="1" />
+              <rect x="2" y="9" width="5" height="5" rx="1" />
+              <rect x="9" y="9" width="5" height="5" rx="1" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="w-seg-ico"
+            class:on={viewMode === 'detailed'}
+            aria-pressed={viewMode === 'detailed'}
+            aria-label="Detailed list view"
+            onclick={() => onViewModeChange('detailed')}
+            data-testid="wanted-view-detailed"
+            title="Detailed list view"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+            </svg>
+          </button>
+        </div>
+      {/if}
+      <button
+        type="button"
+        class="btn-post"
+        onclick={() => (postOpen = !postOpen)}
+        data-testid="wanted-post-toggle"
+      >
+        {postOpen ? 'Cancel' : '+ Post a bounty'}
+      </button>
+    </div>
   </div>
 
   {#if postOpen}
@@ -127,111 +168,203 @@
   {#if matchedMine.length > 0}
     <section class="w-sec" aria-label="Bounties matching your notes">
       <div class="sec-kicker xs ok">Matching your notes · ready to earn</div>
-      <div class="w-grid">
-        {#each matchedMine as b (b.id)}
-          <article class="w-card match" data-testid={`wanted-match-card-${b.id}`}>
-            <div class="wc-top">
-              <span class="wc-topic xs">
-                <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
-                <span>{b.domain}</span>
-                <span class="mut2">·</span>
-                <span class="mut">{b.hubName}</span>
-              </span>
-              <strong class="wc-reward mono num ok" title={SATS_TOOLTIP}>
-                +{fmtSatsLabel(b.rewardSats)}
-              </strong>
-            </div>
-
-            <p class="wc-q">{b.question}</p>
-
-            {#if b.matchedShard}
-              <div class="wc-match-box">
-                <div class="wcm-top xs">
-                  <span class="ok">Matches your <strong>{prettyMemoryName(b.matchedShard)}</strong></span>
-                  {#if b.matchedSeq}
-                    <button
-                      type="button"
-                      class="link-quiet xs"
-                      onclick={() => onOpenMemory(b.matchedShard!, b.matchedSeq)}
-                    >
-                      Open note →
-                    </button>
+      {#if viewMode === 'detailed'}
+        <div class="w-table" role="list" data-testid="wanted-match-detailed-list">
+          {#each matchedMine as b (b.id)}
+            <div class="w-row match" role="listitem" data-testid={`wanted-match-card-${b.id}`}>
+              <div class="wr-main">
+                <div class="wr-top xs">
+                  <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
+                  <span class="ink">{b.domain}</span>
+                  <span class="mut2">·</span>
+                  <span class="mut">{b.hubName}</span>
+                  {#if b.matchedShard}
+                    <span class="mut2">·</span>
+                    <span class="ok">Matches <strong>{prettyMemoryName(b.matchedShard)}</strong></span>
+                    {#if b.matchedSeq}
+                      <button
+                        type="button"
+                        class="link-quiet xs"
+                        onclick={() => onOpenMemory(b.matchedShard!, b.matchedSeq)}
+                      >
+                        Open →
+                      </button>
+                    {/if}
                   {/if}
                 </div>
+                <div class="wr-q">{b.question}</div>
                 {#if b.matchedSnippet}
-                  <p class="wcm-snip xs mut">“{b.matchedSnippet.slice(0, 120)}{b.matchedSnippet.length > 120 ? '…' : ''}”</p>
+                  <div class="wr-snip xs mut">“{b.matchedSnippet.slice(0, 140)}{b.matchedSnippet.length > 140 ? '…' : ''}”</div>
                 {/if}
               </div>
-            {/if}
-
-            <div class="wc-foot">
-              <span class="xs mut">Personal info scrubbed automatically before publishing</span>
-              <button
-                type="button"
-                class="btn-pri"
-                data-testid={`wanted-fulfill-${b.id}`}
-                onclick={() => onFulfillBounty(b)}
-              >
-                Publish &amp; earn {fmtSatsLabel(b.rewardSats)} →
-              </button>
+              <div class="wr-right">
+                <strong class="wc-reward mono num ok" title={SATS_TOOLTIP}>+{fmtSatsLabel(b.rewardSats)}</strong>
+                <button
+                  type="button"
+                  class="btn-pri xs-btn"
+                  data-testid={`wanted-fulfill-${b.id}`}
+                  onclick={() => onFulfillBounty(b)}
+                >
+                  Publish &amp; earn →
+                </button>
+              </div>
             </div>
-          </article>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="w-grid">
+          {#each matchedMine as b (b.id)}
+            <article class="w-card match" data-testid={`wanted-match-card-${b.id}`}>
+              <div class="wc-top">
+                <span class="wc-topic xs">
+                  <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
+                  <span>{b.domain}</span>
+                  <span class="mut2">·</span>
+                  <span class="mut">{b.hubName}</span>
+                </span>
+                <strong class="wc-reward mono num ok" title={SATS_TOOLTIP}>
+                  +{fmtSatsLabel(b.rewardSats)}
+                </strong>
+              </div>
+
+              <p class="wc-q">{b.question}</p>
+
+              {#if b.matchedShard}
+                <div class="wc-match-box">
+                  <div class="wcm-top xs">
+                    <span class="ok">Matches your <strong>{prettyMemoryName(b.matchedShard)}</strong></span>
+                    {#if b.matchedSeq}
+                      <button
+                        type="button"
+                        class="link-quiet xs"
+                        onclick={() => onOpenMemory(b.matchedShard!, b.matchedSeq)}
+                      >
+                        Open note →
+                      </button>
+                    {/if}
+                  </div>
+                  {#if b.matchedSnippet}
+                    <p class="wcm-snip xs mut">“{b.matchedSnippet.slice(0, 120)}{b.matchedSnippet.length > 120 ? '…' : ''}”</p>
+                  {/if}
+                </div>
+              {/if}
+
+              <div class="wc-foot">
+                <span class="xs mut">Personal info scrubbed automatically before publishing</span>
+                <button
+                  type="button"
+                  class="btn-pri"
+                  data-testid={`wanted-fulfill-${b.id}`}
+                  onclick={() => onFulfillBounty(b)}
+                >
+                  Publish &amp; earn {fmtSatsLabel(b.rewardSats)} →
+                </button>
+              </div>
+            </article>
+          {/each}
+        </div>
+      {/if}
     </section>
   {/if}
 
   {#if openMarket.length > 0}
     <section class="w-sec" aria-label="Open bounties on hubs">
       <div class="sec-kicker xs mut">Open across hubs</div>
-      <div class="w-grid two-col">
-        {#each openMarket as b (b.id)}
-          <article class="w-card" data-testid={`wanted-open-card-${b.id}`}>
-            <div class="wc-top">
-              <span class="wc-topic xs">
-                <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
-                <span>{b.domain}</span>
-                <span class="mut2">·</span>
-                <span class="mut">{b.hubName}</span>
-              </span>
-              <strong class="wc-reward mono num amber" title={SATS_TOOLTIP}>
-                {fmtSatsLabel(b.rewardSats)}
-              </strong>
+      {#if viewMode === 'detailed'}
+        <div class="w-table" role="list" data-testid="wanted-open-detailed-list">
+          {#each openMarket as b (b.id)}
+            <div class="w-row" role="listitem" data-testid={`wanted-open-card-${b.id}`}>
+              <div class="wr-main">
+                <div class="wr-top xs">
+                  <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
+                  <span class="ink">{b.domain}</span>
+                  <span class="mut2">·</span>
+                  <span class="mut">{b.hubName}</span>
+                  <span class="mut2">·</span>
+                  <span class="mut2">{b.agoText}</span>
+                </div>
+                <div class="wr-q">{b.question}</div>
+              </div>
+              <div class="wr-right">
+                <strong class="wc-reward mono num amber" title={SATS_TOOLTIP}>{fmtSatsLabel(b.rewardSats)}</strong>
+                <button type="button" class="btn-ghost xs" onclick={() => onFulfillBounty(b)}>
+                  Publish →
+                </button>
+              </div>
             </div>
-            <p class="wc-q">{b.question}</p>
-            <div class="wc-foot">
-              <span class="xs mut2">{b.agoText}</span>
-              <button type="button" class="btn-ghost xs" onclick={() => onFulfillBounty(b)}>
-                Publish a notebook →
-              </button>
-            </div>
-          </article>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="w-grid two-col">
+          {#each openMarket as b (b.id)}
+            <article class="w-card" data-testid={`wanted-open-card-${b.id}`}>
+              <div class="wc-top">
+                <span class="wc-topic xs">
+                  <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
+                  <span>{b.domain}</span>
+                  <span class="mut2">·</span>
+                  <span class="mut">{b.hubName}</span>
+                </span>
+                <strong class="wc-reward mono num amber" title={SATS_TOOLTIP}>
+                  {fmtSatsLabel(b.rewardSats)}
+                </strong>
+              </div>
+              <p class="wc-q">{b.question}</p>
+              <div class="wc-foot">
+                <span class="xs mut2">{b.agoText}</span>
+                <button type="button" class="btn-ghost xs" onclick={() => onFulfillBounty(b)}>
+                  Publish a notebook →
+                </button>
+              </div>
+            </article>
+          {/each}
+        </div>
+      {/if}
     </section>
   {/if}
 
   {#if myOrders.length > 0}
     <section class="w-sec" aria-label="Your standing bounties">
       <div class="sec-kicker xs mut">Your active standing bounties</div>
-      <div class="w-grid two-col">
-        {#each myOrders as b (b.id)}
-          <article class="w-card quiet" data-testid={`wanted-my-order-${b.id}`}>
-            <div class="wc-top">
-              <span class="wc-topic xs">
-                <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
-                <span>{b.domain}</span>
-                <span class="mut2">·</span>
-                <span class="ok">Auto-watching hubs</span>
-              </span>
-              <strong class="wc-reward mono num ink" title={SATS_TOOLTIP}>
-                ≤ {fmtSatsLabel(b.rewardSats)}
-              </strong>
+      {#if viewMode === 'detailed'}
+        <div class="w-table" role="list" data-testid="wanted-my-orders-detailed-list">
+          {#each myOrders as b (b.id)}
+            <div class="w-row quiet" role="listitem" data-testid={`wanted-my-order-${b.id}`}>
+              <div class="wr-main">
+                <div class="wr-top xs">
+                  <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
+                  <span class="ink">{b.domain}</span>
+                  <span class="mut2">·</span>
+                  <span class="ok">Auto-watching hubs</span>
+                </div>
+                <div class="wr-q">{b.question}</div>
+              </div>
+              <div class="wr-right">
+                <strong class="wc-reward mono num ink" title={SATS_TOOLTIP}>≤ {fmtSatsLabel(b.rewardSats)}</strong>
+              </div>
             </div>
-            <p class="wc-q">{b.question}</p>
-          </article>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="w-grid two-col">
+          {#each myOrders as b (b.id)}
+            <article class="w-card quiet" data-testid={`wanted-my-order-${b.id}`}>
+              <div class="wc-top">
+                <span class="wc-topic xs">
+                  <span class="t-dot" style={`background:${domainColor(b.domain)}`} aria-hidden="true"></span>
+                  <span>{b.domain}</span>
+                  <span class="mut2">·</span>
+                  <span class="ok">Auto-watching hubs</span>
+                </span>
+                <strong class="wc-reward mono num ink" title={SATS_TOOLTIP}>
+                  ≤ {fmtSatsLabel(b.rewardSats)}
+                </strong>
+              </div>
+              <p class="wc-q">{b.question}</p>
+            </article>
+          {/each}
+        </div>
+      {/if}
     </section>
   {/if}
 </div>
@@ -261,6 +394,104 @@
     border-radius: 50%;
     background: var(--ok);
     box-shadow: 0 0 0 3px var(--ok-soft);
+  }
+  .w-head-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .w-view-seg {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-deep);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .w-seg-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--mut);
+    cursor: pointer;
+    padding: 0;
+  }
+  .w-seg-ico:hover {
+    color: var(--ink);
+  }
+  .w-seg-ico.on {
+    background: var(--surf);
+    color: var(--amber);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  }
+  .w-table {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surf);
+    overflow: hidden;
+  }
+  .w-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.72rem 0.95rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .w-row:last-child {
+    border-bottom: none;
+  }
+  .w-row:hover {
+    background: var(--bg-deep);
+  }
+  .w-row.match {
+    border-left: 3px solid var(--ok);
+  }
+  .w-row.quiet {
+    opacity: 0.88;
+  }
+  .wr-main {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .wr-top {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+  .wr-q {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink);
+    line-height: 1.38;
+  }
+  .wr-snip {
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wr-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-shrink: 0;
+  }
+  .xs-btn {
+    padding: 0.34rem 0.68rem;
+    font-size: 12px;
   }
   .btn-post {
     background: var(--surf);

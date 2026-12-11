@@ -339,7 +339,7 @@
       return
     }
     const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
-    if (cleanPath === '/' && pinnedHomeLens === 'market' && marketEnabled) {
+    if (cleanPath === '/' && pinnedHomeLens === 'market') {
       lens = 'market'
       return
     }
@@ -474,9 +474,7 @@
   const autoAnchor = $derived((s?.anchorPolicy?.mode ?? 'auto') === 'auto')
   const cadenceSec = $derived(s?.anchorPolicy?.cadenceSec ?? 20)
 
-  $effect(() => {
-    if (!marketEnabled && lens === 'market') lens = 'memories'
-  })
+  // Keep the Store tab accessible by default even in memory-only mode.
 
   const brc100Ready = $derived(Boolean(s?.treasury?.brc100?.connected && s?.treasury?.brc100?.networkMatched))
 

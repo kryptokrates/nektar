@@ -59,14 +59,14 @@
     return 'Wallet not connected · Open wallet'
   })
 
-  const tabs = $derived.by<Array<{ id: StageLens; label: string }>>(() => {
-    const base: Array<{ id: StageLens; label: string }> = [
-      { id: 'memories', label: 'Notes' },
-      { id: 'playground', label: 'Test AI' },
-      { id: 'verify', label: 'Check Proof' }
-    ]
-    if (marketEnabled) base.push({ id: 'market', label: 'Store' })
-    return base
+  const tabs: Array<{ id: StageLens; label: string }> = [
+    { id: 'memories', label: 'Notes' },
+    { id: 'playground', label: 'Test AI' },
+    { id: 'verify', label: 'Check Proof' },
+    { id: 'market', label: 'Store' }
+  ]
+  $effect(() => {
+    void marketEnabled
   })
 
   let navEl = $state<HTMLElement | null>(null)

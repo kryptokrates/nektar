@@ -1459,8 +1459,15 @@
       </div>
     {/if}
   </section>
-{:else if lens === 'market' && marketEnabled}
+{:else if lens === 'market'}
   <section class="market-solo" aria-label="Store dashboard">
+    {#if !marketEnabled}
+      <div class="strip amber" role="status" style="margin-bottom: 12px; border-radius: 10px;">
+        <div class="strip-inner">
+          <span>Store trading is in read-only mode. Start Nektar with <code class="mono">nektar serve --enable-market</code> (or <code class="mono">NEKTAR_ENABLE_MARKET=1</code>) to enable live Capsule buying &amp; selling.</span>
+        </div>
+      </div>
+    {/if}
     <MarketDashboard
       {s}
       {pulse}
@@ -2071,6 +2078,9 @@
                     <span class="ok">· Bought</span>
                   {:else if listed?.active}
                     <span class="ok">· Store</span>
+                  {/if}
+                  {#if grp.count > 1}
+                    <span class="mono" title={`${grp.count} identical notes grouped`}>· ×{grp.count}</span>
                   {/if}
                   {#if f.createdAt}<span>· {agoUnix(f.createdAt)}</span>{/if}
                 </span>

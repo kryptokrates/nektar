@@ -34,6 +34,7 @@ export interface NotebookMeta {
 export interface CleanFactDisplay {
   title: string
   locked: boolean
+  placeholder: boolean
   sealed: boolean
   broadcast: boolean
 }
@@ -64,7 +65,9 @@ export function describeFact(f: FeedFragment): CleanFactDisplay {
 
   let title = raw
   if (isPlaceholder) {
-    title = `Private memory in ${prettyMemoryName(f.shard)}`
+    title = f.seq
+      ? `Private memory #${f.seq} in ${prettyMemoryName(f.shard)}`
+      : `Private memory in ${prettyMemoryName(f.shard)}`
   } else if (raw.startsWith('[file:')) {
     const match = raw.match(/^\[file:([^\s\]]+)/)
     if (match?.[1]) {
@@ -76,6 +79,7 @@ export function describeFact(f: FeedFragment): CleanFactDisplay {
   return {
     title,
     locked: Boolean(f.encrypted) || isPlaceholder,
+    placeholder: isPlaceholder,
     sealed: Boolean(f.settled),
     broadcast: Boolean(f.anchorTxid) && !f.settled
   }
@@ -98,10 +102,12 @@ export function buildNotebooks(s: State): NotebookMeta[] {
   }
   for (const r of s.repos ?? []) {
     if (r.repo === 'skills' || r.repo.startsWith('skills/')) continue
+    const fragCount = r.fragmentCount || 0
+    if (fragCount <= 0) continue
     map.set(r.repo, {
       id: r.repo,
       name: prettyMemoryName(r.repo),
-      count: Math.max(r.fragmentCount || 0, r.commitCount || 0),
+      count: fragCount,
       anchored: (r.anchorCount || 0) > 0,
       updatedAt: r.updatedAt || 0,
       priceSats: priceByShard.get(r.repo)
@@ -227,14 +233,17 @@ export interface GroupedFact {
 }
 
 /**
- * Collapses duplicate entries with identical visible text within the same notebook.
+ * Collapses duplicate entries with identical visible plaintext within the same notebook.
+ * Encrypted/redacted placeholders are never collapsed together because distinct notes share the same placeholder text.
  */
 export function deduplicateFacts(list: FeedFragment[]): GroupedFact[] {
   const out: GroupedFact[] = []
   const byKey = new Map<string, GroupedFact>()
   for (const f of list) {
     const info = describeFact(f)
-    const key = `${f.shard}|${info.title.toLowerCase().replace(/\s+/g, ' ')}`
+    const key = info.placeholder
+      ? `${f.shard}#${f.seq}`
+      : `${f.shard}|${info.title.toLowerCase().replace(/\s+/g, ' ')}`
     const existing = byKey.get(key)
     if (existing) {
       existing.count += 1

@@ -48,7 +48,7 @@ func cmdDock(args []string) error {
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
-	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Include --enable-market on docked MCP entries (enabled by default)")
+	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Include --enable-market on docked MCP entries (disabled by default)")
 	posArgs, err := parseInterspersedFlags(fs, args)
 	if err != nil {
 		return err

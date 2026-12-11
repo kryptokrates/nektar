@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>nektar · Provable memory for AI agents</title>
-    <meta name="description" content="Sync shared plans across 21 AI apps, siphon secrets off disk, and export offline .receipt.json proofs from one static Go binary." />
+    <meta name="description" content="One static Go binary. 21 AI apps. Offline cryptographic receipts." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
     <meta property="og:title" content="nektar · Provable memory for AI agents" />
-    <meta property="og:description" content="Prove what your AI agent knew and cited at time T with standalone .receipt.json proofs in one static Go binary." />
+    <meta property="og:description" content="Sync 21 AI apps, siphon secrets off disk, and prove what your agent cited with offline .receipt.json bundles." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -28,25 +28,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./site.css?v=5" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "Nektar",
-        "applicationCategory": "DeveloperApplication",
-        "operatingSystem": "macOS, Linux, Windows",
-        "url": "https://nektar.run/",
-        "image": "https://nektar.run/og-card.jpg?v=3",
-        "description": "Single static Go binary for provable AI agent memory: Git-versioned Memories, Markdown plan sync with Only Me secret siphoning, automatic Bitcoin batch anchors, and standalone .receipt.json proofs verifiable offline.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
-      }
-    </script>
+    <link rel="stylesheet" href="./story.css?v=2" />
   </head>
-  <body class="home-body">
+  <body class="story-body">
+    <!-- Fixed Full-Viewport Three.js WebGL Stage -->
+    <canvas class="stage-canvas" id="stage-canvas" aria-hidden="true"></canvas>
+    <div class="stage-vignette" aria-hidden="true"></div>
+
     <header class="site-header" id="site-header">
       <div class="header-inner">
         <a class="brand" href="./index.html">
@@ -57,7 +45,7 @@
           <a href="./docs/index.html">Commands</a>
           <a href="./verify/index.html">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
-          <a class="nav-cta" href="#install-box">Install</a>
+          <a class="nav-cta" href="#ch-0">Install</a>
         </nav>
         <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
@@ -68,309 +56,153 @@
       </nav>
     </header>
 
-    <main class="home-stage">
-      <div class="hero-wrap">
-        <h1 class="hero-h1">Memory your AI can <span class="accent">prove.</span></h1>
-        <p class="hero-sub">
-          Sync shared plans across 21 AI apps, siphon secrets off disk, and export offline <code>.receipt.json</code> proofs from one static Go binary.
-        </p>
+    <!-- Right-Edge Scroll Chapter Rail -->
+    <nav class="chapter-rail" aria-label="Story chapters">
+      <button type="button" class="chapter-dot on" data-jump="ch-0"><span class="lbl">Overview</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">1-Byte Proof</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Only Me Vault</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">21 AI Apps</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Verify Offline</span><span class="pip"></span></button>
+    </nav>
 
-        <!-- Single Compact Install Bar -->
-        <div class="home-install" id="install-box" aria-label="Install Nektar">
-          <div class="inst-controls">
-            <div class="seg" role="tablist" aria-label="Platform">
-              <button type="button" id="os-unix" class="on">macOS / Linux</button>
-              <button type="button" id="os-win">Windows</button>
-              <button type="button" id="os-docker">Docker</button>
-              <button type="button" id="os-agent">Paste to Agent</button>
+    <main class="story-main" id="story-main">
+      <!-- CHAPTER 0: Opening Hero -->
+      <section class="chapter chapter-center" id="ch-0" data-chapter="0">
+        <div class="hero-clearing">
+          <h1 class="story-h1">Memory your AI can <span class="accent">prove.</span></h1>
+          <p class="story-lead">One Go binary. 21 AI apps. Offline cryptographic receipts.</p>
+
+          <div class="hero-install-bar" aria-label="Install Nektar">
+            <div class="inst-controls">
+              <div class="seg" role="tablist" aria-label="Platform">
+                <button type="button" id="os-unix" class="on">macOS / Linux</button>
+                <button type="button" id="os-win">Windows</button>
+                <button type="button" id="os-docker">Docker</button>
+                <button type="button" id="os-agent">Agent</button>
+              </div>
+              <a class="cta-link" style="font-size: 13.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">Checksums →</a>
             </div>
-            <a class="cta-link" style="font-size: 13.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">SHA-256 checksums →</a>
+            <div class="inst-cmd-row">
+              <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
+              <button type="button" class="copy-btn" id="copy-btn">Copy</button>
+            </div>
           </div>
 
-          <div class="inst-cmd-row">
-            <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
-            <button type="button" class="copy-btn" id="copy-btn">Copy</button>
-          </div>
-
-          <p class="inst-note" id="inst-note">
-            Starts on <code>127.0.0.1:18420</code> with 5 focused Memory MCP tools (local Memories and Receipts are free at 0 sats; pass <code>--testnet</code> for sandbox <code>:18430</code>).
-          </p>
-        </div>
-      </div>
-
-      <!-- Killer Live Interactive Workbench (100% Real Browser Web Crypto) -->
-      <section class="workbench" id="workbench" aria-label="Interactive browser playground">
-        <div class="wb-bar">
-          <div class="wb-tabs" role="tablist" aria-label="Interactive demos">
-            <button type="button" class="on" data-tab="proof" role="tab" aria-selected="true">Proof &amp; Tamper Lab</button>
-            <button type="button" data-tab="siphon" role="tab" aria-selected="false">Only Me Secret Siphon</button>
-            <button type="button" data-tab="cli" role="tab" aria-selected="false">CLI Sandbox</button>
-          </div>
-          <div class="wb-status" id="wb-global-status">
-            <span class="pp-dot" aria-hidden="true"></span>
-            <span id="wb-global-txt">Verified in 0.12 ms · Browser Web Crypto</span>
+          <div class="hero-sub-links">
+            <a href="#ch-1">Watch 1-byte tamper detection ↓</a>
+            <span aria-hidden="true">·</span>
+            <a href="./docs/index.html">Commands &amp; 5 MCP tools →</a>
+            <span aria-hidden="true">·</span>
+            <a href="./verify/index.html?sample=1">Live verifier →</a>
           </div>
         </div>
+      </section>
 
-        <!-- TAB 1: Live Proof, Hallucination Stripper & Merkle Tree Lab -->
-        <div class="wb-pane" id="pane-proof" role="tabpanel">
-          <div class="wb-split">
-            <div class="wb-col">
-              <div class="wb-col-head">
-                <label class="wb-label" for="proof-editor">Anchored memory record (edit any byte to test tamper detection)</label>
-                <select class="wb-select" id="proof-preset" aria-label="Choose scenario">
-                  <option value="refund">Refund dispute</option>
-                  <option value="allergy">Medical allergy</option>
-                  <option value="deploy">Deploy freeze</option>
-                </select>
-              </div>
+      <!-- CHAPTER 1: Self-Playing Save -> Lock -> Change 1 Byte -> Verify Animation + 3D Merkle Pyramid -->
+      <section class="chapter chapter-left" id="ch-1" data-chapter="1">
+        <div class="chapter-panel chapter-panel-wide" id="panel-merkle" data-panel="1">
+          <h2>Save. Lock. Change 1 byte. Caught.</h2>
 
-              <textarea id="proof-editor" class="wb-editor mono" spellcheck="false"></textarea>
+          <!-- Interactive 4-Step Auto-Advancing Timeline -->
+          <div class="anim-steps" role="tablist" aria-label="Proof animation stages">
+            <button type="button" class="anim-step on" data-stage="0">1. Save</button>
+            <button type="button" class="anim-step" data-stage="1">2. Lock</button>
+            <button type="button" class="anim-step" data-stage="2">3. Change</button>
+            <button type="button" class="anim-step" data-stage="3">4. Verify</button>
+          </div>
 
-              <div class="wb-answer-box">
-                <div class="wb-col-head">
-                  <span class="wb-label">Grounded AI answer</span>
-                  <label class="wb-toggle">
-                    <input type="checkbox" id="hallucination-toggle" checked />
-                    <span>Inject uncited claim</span>
-                  </label>
-                </div>
-                <p class="wb-answer-text" id="proof-answer-view"></p>
-                <span class="wb-hint" id="proof-ground-note"></span>
-              </div>
-
-              <div class="wb-actions">
-                <button type="button" class="btn-outline bad-act" id="btn-tamper">Tamper 1 byte</button>
-                <button type="button" class="btn-outline" id="btn-download-receipt">Download .receipt.json</button>
-              </div>
-            </div>
-
-            <div class="wb-col">
-              <div class="wb-col-head">
-                <span class="wb-label">Live double-SHA-256 Merkle inclusion proof</span>
-                <a class="cta-link" style="font-size: 13.5px" href="./verify/index.html?sample=1">Open /verify →</a>
-              </div>
-
-              <svg class="merkle-svg" viewBox="0 0 460 198" role="img" aria-label="Live Merkle proof tree">
-                <path id="svg-edge-left" class="m-edge ok" d="M 118 134 C 118 106, 230 106, 230 78" />
-                <path id="svg-edge-right" class="m-edge ok" d="M 342 134 C 342 106, 230 106, 230 78" />
-
-                <!-- Root Node -->
-                <rect id="svg-node-root" class="m-node ok" x="95" y="16" width="270" height="62" rx="10" />
-                <text x="111" y="39" fill="#a3998d" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Anchored Merkle root · Block #894,124</text>
-                <text id="svg-root-hash" x="111" y="61" fill="#f6f1e7" font-size="13" font-family="JetBrains Mono, monospace">computing...</text>
-
-                <!-- Left Cited Leaf -->
-                <rect id="svg-node-leaf" class="m-node amber" x="14" y="134" width="208" height="54" rx="9" />
-                <text id="svg-leaf-title" x="28" y="155" fill="#f7991b" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Cited leaf #2 (SHA-256d)</text>
-                <text id="svg-leaf-hash" x="28" y="175" fill="#f6f1e7" font-size="12.5" font-family="JetBrains Mono, monospace">computing...</text>
-
-                <!-- Right Sibling Leaf -->
-                <rect id="svg-node-sib" class="m-node" x="238" y="134" width="208" height="54" rx="9" />
-                <text x="252" y="155" fill="#a3998d" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Sibling leaf #1 (runbook)</text>
-                <text id="svg-sib-hash" x="252" y="175" fill="#d8cfc2" font-size="12.5" font-family="JetBrains Mono, monospace">computing...</text>
-              </svg>
-
-              <div class="wb-hash-grid mono">
-                <div class="wb-hash-row" id="row-expected">
-                  <span>Anchored root</span>
-                  <code id="hash-expected">computing...</code>
-                </div>
-                <div class="wb-hash-row" id="row-recomputed">
-                  <span>Recomputed root</span>
-                  <code id="hash-recomputed">computing...</code>
-                </div>
-              </div>
-
-              <span class="wb-hint" id="proof-verdict-copy">
-                Every keystroke hashes live with Web Crypto API. Altering 1 character breaks the anchored Merkle root immediately.
+          <!-- Live Animated Note Box -->
+          <div class="anim-note-box" id="anim-note-box">
+            <div class="anim-note-head">
+              <span class="mono">refund-policy #2</span>
+              <span class="anim-lock-state" id="anim-lock-state">
+                <svg id="anim-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5" y="11" width="14" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                </svg>
+                <span id="anim-lock-lbl">Saving note...</span>
               </span>
             </div>
+            <p class="anim-note-text mono" id="anim-note-text"></p>
           </div>
-        </div>
 
-        <!-- TAB 2: Live Only Me Secret Siphon Split Editor -->
-        <div class="wb-pane" id="pane-siphon" role="tabpanel" hidden>
-          <div class="wb-split">
-            <div class="wb-col">
-              <div class="wb-col-head">
-                <label class="wb-label" for="siphon-editor">What you write in PLAN.md</label>
-                <span class="wb-hint">Wrap private lines in &gt; [!ONLY-ME]</span>
-              </div>
-              <textarea id="siphon-editor" class="wb-editor wb-editor-tall mono" spellcheck="false"># Q4 Billing Migration
-
-## Shared Context (visible to every docked AI app)
-- Primary ledger runs on SQLite WAL with 20s Merkle anchors.
-- Refund threshold requires manager review above $500.
-
-> [!ONLY-ME]
-> STRIPE_LIVE_KEY=sk_live_98a4f2c701b9e3d5
-> Incident settlement cap authorized by CFO: $42,000
-
-## Next Milestone
-- Run nektar prove before Friday audit signoff.</textarea>
-              <span class="wb-hint">
-                <code>nektar mem watch ./PLAN.md</code> syncs shared sections across Claude, Cursor, and Codex while siphoning private blocks off disk automatically.
-              </span>
+          <!-- Real Web Crypto SHA-256d Avalanche Diff -->
+          <div class="hash-diff-wrap mono">
+            <div class="hash-diff-row" id="diff-row-locked">
+              <span class="h-lbl">Locked root</span>
+              <span class="h-val" id="diff-val-locked">waiting for anchor...</span>
             </div>
-
-            <div class="wb-col">
-              <div class="wb-col-head">
-                <span class="wb-label">What sits on disk (if any agent runs cat PLAN.md)</span>
-                <span class="wb-hint mono" id="siphon-count">1 secret siphoned</span>
-              </div>
-              <pre class="wb-pre mono" id="siphon-disk-view"></pre>
-
-              <div class="wb-col-head">
-                <span class="wb-label">What an AI app recalls over MCP</span>
-                <div class="seg" role="tablist" aria-label="Agent clearance level">
-                  <button type="button" id="lens-l0" class="on">Untrusted AI (L0)</button>
-                  <button type="button" id="lens-l80">Unlocked Agent (L80)</button>
-                </div>
-              </div>
-              <pre class="wb-pre mono" id="siphon-recall-view"></pre>
+            <div class="hash-diff-row" id="diff-row-live">
+              <span class="h-lbl">Live verify</span>
+              <span class="h-val" id="diff-val-live">computing...</span>
             </div>
           </div>
-        </div>
 
-        <!-- TAB 3: Interactive Browser CLI Sandbox -->
-        <div class="wb-pane" id="pane-cli" role="tabpanel" hidden>
-          <div class="wb-term-wrap">
-            <div class="wb-col-head">
-              <span class="wb-label">Interactive CLI simulator (real browser SHA-256d ledger)</span>
-              <div class="wb-term-presets">
-                <button type="button" class="copy-mini" data-run="nektar remember 'Deploy freeze begins Friday 18:00 UTC'">remember</button>
-                <button type="button" class="copy-mini" data-run="nektar anchor">anchor</button>
-                <button type="button" class="copy-mini" data-run="nektar prove &quot;refund&quot; -o receipt.json">prove</button>
-                <button type="button" class="copy-mini" data-run="nektar verify receipt.json">verify</button>
-                <button type="button" class="copy-mini" data-run="nektar dock status">dock status</button>
-              </div>
-            </div>
-
-            <div class="wb-term-log mono" id="term-log" aria-live="polite"></div>
-
-            <div class="wb-term-input-row">
-              <span class="wb-term-prompt mono">$</span>
-              <input
-                type="text"
-                id="term-input"
-                class="wb-term-input"
-                placeholder="Type a command (try: nektar remember 'API rate limit is 120 req/min', anchor, recall, prove, verify, help)..."
-                autocomplete="off"
-                spellcheck="false"
-                aria-label="Interactive CLI command input"
-              />
-              <button type="button" class="copy-btn" id="term-run-btn">Run</button>
+          <div class="anim-verdict">
+            <span class="anim-verdict-msg" id="anim-verdict-msg">Step 1: Signing note locally...</span>
+            <div class="anim-controls">
+              <button type="button" class="copy-mini" id="anim-play-btn">Pause</button>
+              <button type="button" class="copy-mini" id="anim-replay-btn">Replay</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Below-the-Fold Story Sections -->
-      <div class="home-sections">
-        <!-- 1. Simple 3-Step Architecture -->
-        <section aria-label="How Nektar works">
-          <div class="home-sec-head">
-            <h2>Three steps, one static binary</h2>
-            <p>No external databases, no Docker sidecars, and no background market noise unless you opt in.</p>
+      <!-- CHAPTER 2: Only Me Secret Siphon + 3D CLKA v3 Vault -->
+      <section class="chapter chapter-right" id="ch-2" data-chapter="2">
+        <div class="chapter-panel" data-panel="2">
+          <h2>Secrets vanish off disk.</h2>
+          <p><code>&gt; [!ONLY-ME]</code> blocks siphon out of <code>.md</code> plans into CLKA v3 <code>Level 80</code> before any agent can <code>cat</code> them.</p>
+
+          <div class="seg" role="tablist" aria-label="Clearance level">
+            <button type="button" id="vault-l0" class="on">Untrusted AI (L0)</button>
+            <button type="button" id="vault-l80">Unlocked Agent (L80)</button>
           </div>
 
-          <div class="loop-strip">
-            <div class="loop-cell">
-              <span class="loop-step-idx mono">Step 1</span>
-              <h3>Sign and encrypt locally</h3>
-              <p>Every fact or <code>.md</code> edit is provenance-signed, sealed with CLKA v3, and indexed in pure-Go SQLite on <code>127.0.0.1</code>.</p>
-            </div>
-            <div class="loop-cell">
-              <span class="loop-step-idx mono">Step 2</span>
-              <h3>Batch anchor every 20 seconds</h3>
-              <p>Dirty Memories flush automatically into a double-SHA-256 Merkle root anchored on Bitcoin (BSV) via the Rúnar <code>NektarAnchor</code> covenant.</p>
-            </div>
-            <div class="loop-cell">
-              <span class="loop-step-idx mono">Step 3</span>
-              <h3>Verify offline with zero trust</h3>
-              <p><code>nektar prove</code> exports a self-contained <code>.receipt.json</code> bundle that customers or auditors verify with zero SQLite and no running daemon.</p>
-            </div>
-          </div>
-        </section>
+          <pre class="mini-out mono amber" id="vault-preview">&lt;!-- nektar:sealed level=80 clka=v3 sha256=8198001a9971... --&gt;</pre>
+        </div>
+      </section>
 
-        <!-- 2. Interactive App Docking & 5-Tool Default MCP Surface -->
-        <section aria-label="AI client docking preview">
-          <div class="home-sec-head">
-            <h2>One command wires the AI apps you already run</h2>
-            <p><code>nektar dock</code> patches 21 AI clients non-destructively and exposes 5 clean Memory MCP tools by default. Pass <code>--enable-market</code> whenever you want manual <code>.nkt</code> Capsule trading and LightBSV Hubs.</p>
+      <!-- CHAPTER 3: 21 AI Apps Constellation -->
+      <section class="chapter chapter-left" id="ch-3" data-chapter="3">
+        <div class="chapter-panel" data-panel="3">
+          <h2>One brain across 21 AI apps.</h2>
+          <p><code>nektar dock</code> connects Claude, Cursor, Codex, and VS Code into 5 local MCP tools with zero overwrite.</p>
+
+          <div class="seg" role="tablist" aria-label="Choose AI client">
+            <button type="button" class="on" data-dock="claude">Claude</button>
+            <button type="button" data-dock="cursor">Cursor</button>
+            <button type="button" data-dock="codex">Codex</button>
+            <button type="button" data-dock="vscode">VS Code</button>
+            <button type="button" data-dock="project">Repo</button>
           </div>
 
-          <div class="dock-sim">
-            <div class="dock-sim-bar">
-              <div class="wb-tabs" role="tablist" aria-label="Choose AI client">
-                <button type="button" class="on" data-dock="claude">Claude Code</button>
-                <button type="button" data-dock="cursor">Cursor</button>
-                <button type="button" data-dock="codex">Codex CLI</button>
-                <button type="button" data-dock="vscode">VS Code</button>
-                <button type="button" data-dock="openclaw">OpenClaw</button>
-                <button type="button" data-dock="project">Project Repo</button>
-              </div>
-              <button type="button" class="copy-mini" id="dock-copy-btn">Copy dock command</button>
-            </div>
-
-            <div class="dock-sim-body">
-              <pre class="dock-sim-code mono" id="dock-code-view"></pre>
-              <div class="dock-sim-meta">
-                <span class="wb-label">5 default Memory MCP tools</span>
-                <ul class="dock-tool-list">
-                  <li><code>recall</code> Hybrid BM25, Mangle, DAG lineage, and time-travel search</li>
-                  <li><code>remember</code> Sign, encrypt, supersede, or contradict a fact</li>
-                  <li><code>groundedAnswer</code> Strip uncited prose and mint a <code>nektarr1.*</code> receipt</li>
-                  <li><code>verify</code> Check receipts, SPV paths, or export <code>.receipt.json</code></li>
-                  <li><code>memory</code> Branches, merges, <code>.md</code> watch sync, and <code>.nkt</code> Capsules</li>
-                </ul>
-                <a class="cta-link" style="font-size: 13.5px; margin-top: auto" href="./docs/index.html#mcp-tools">Explore full CLI, MCP &amp; REST reference →</a>
-              </div>
-            </div>
+          <div class="mini-cmd">
+            <code id="dock-cmd">nektar dock claude</code>
+            <button type="button" class="copy-mini" id="dock-copy">Copy</button>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <!-- 3. Direct Comparison -->
-        <section aria-label="Comparison with standard agent memory">
-          <div class="home-sec-head">
-            <h2>Why not Postgres, Git, or Mem0?</h2>
-            <p>Local databases prove what you say today. Nektar proves what your agent relied on yesterday.</p>
-          </div>
+      <!-- CHAPTER 4: Verify Offline & Get Started -->
+      <section class="chapter chapter-center" id="ch-4" data-chapter="4">
+        <div class="closing-panel">
+          <h2>Verify offline. Trust nobody.</h2>
+          <p>Hand <code>receipt.json</code> to any customer or auditor. Zero SQLite, zero daemon, verified in milliseconds.</p>
 
-          <div class="compare-card">
-            <table class="compare-table">
-              <thead>
-                <tr>
-                  <th>Approach</th>
-                  <th>What happens in a dispute or audit</th>
-                  <th>With Nektar</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Postgres / Vector DB / Mem0</td>
-                  <td>The operator controls the database and can silently edit or delete past records after an incident.</td>
-                  <td>Every memory batch is Merkle-anchored on-chain every 20s; editing 1 byte breaks the inclusion proof.</td>
-                </tr>
-                <tr>
-                  <td>Plain Git repo / raw <code>.md</code> plans</td>
-                  <td>Any coding agent can <code>cat</code> secrets on disk; concurrent edits clobber each other; local history can be rebased.</td>
-                  <td>3-way AST section merge plus <code>&gt; [!ONLY-ME]</code> blocks siphoned off disk into CLKA v3 <code>Level 80</code>, anchored into offline-verifiable <code>.nkt</code> Capsules.</td>
-                </tr>
-                <tr>
-                  <td>LLM chat logs / RAG traces</td>
-                  <td>Answers blend recalled facts with hallucinated prose, and auditors have to trust your SaaS dashboard.</td>
-                  <td><code>groundedAnswer</code> strips unsupported claims and emits a standalone <code>.receipt.json</code> verifiable offline with zero trust in you.</td>
-                </tr>
-              </tbody>
-            </table>
+          <pre class="closing-code mono">nektar remember 'Customer #4821 approved for $500 refund'
+nektar prove "Customer #4821" -o receipt.json
+nektar verify receipt.json</pre>
+
+          <div class="closing-actions">
+            <a class="story-cta" href="./verify/index.html?sample=1">Try live .receipt.json verifier →</a>
+            <a class="cta-link" href="./docs/index.html">Commands &amp; Docs →</a>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </main>
 
-    <footer class="site-footer">
+    <footer class="site-footer story-footer">
       <div class="footer-inner">
         <span>Proofs establish recorded, unaltered, and derivable. Never objective truth.</span>
         <div class="footer-links">
@@ -386,632 +218,989 @@
 
     <div class="toast" id="toast" role="status"></div>
 
-    <script>
-      (function () {
-        const headerEl = document.getElementById('site-header');
-        function syncHeader() {
-          if (headerEl) headerEl.classList.toggle('scrolled', window.scrollY > 4);
-        }
-        window.addEventListener('scroll', syncHeader, { passive: true });
-        syncHeader();
+    <script type="module">
+      const headerEl = document.getElementById('site-header');
+      const mobBtn = document.getElementById('mob-menu-btn');
+      const mobDrawer = document.getElementById('mob-drawer');
+      const toastEl = document.getElementById('toast');
+      let toastTimer = null;
 
-        const mobBtn = document.getElementById('mob-menu-btn');
-        const mobDrawer = document.getElementById('mob-drawer');
-        mobBtn.addEventListener('click', () => {
-          const open = mobDrawer.classList.toggle('open');
-          mobBtn.setAttribute('aria-expanded', String(open));
-        });
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+      }
 
-        const toastEl = document.getElementById('toast');
-        let toastTimer = null;
-        function showToast(msg) {
-          toastEl.textContent = msg;
-          toastEl.classList.add('show');
-          if (toastTimer) clearTimeout(toastTimer);
-          toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
-        }
+      mobBtn.addEventListener('click', () => {
+        const open = mobDrawer.classList.toggle('open');
+        mobBtn.setAttribute('aria-expanded', String(open));
+      });
 
-        function escHtml(s) {
-          return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        }
+      /* ========================
+       * Shared 3D Interactive State
+       * ======================== */
+      const sceneState = {
+        scrollTarget: 0,
+        scrollSmooth: 0,
+        mouseX: 0,
+        mouseY: 0,
+        // Chapter 1: Self-playing Proof Animation state
+        proofPhase: 0,       // 0=Save, 1=Lock, 2=Change 1 byte, 3=Verify/Caught, 4=Restored
+        lockBuildLerp: 0,    // 0..1 Merkle edges rising to Apex
+        tampered: false,
+        tamperLerp: 0,
+        leafPulse: 0,
+        // Chapter 2: Only Me Vault state
+        vaultUnlocked: false,
+        vaultOpenLerp: 0,
+        vaultUserOverride: false,
+        // Chapter 3: 21 AI Apps pulse
+        dockPulse: 0
+      };
 
-        function toHex(buf) {
-          return Array.from(new Uint8Array(buf))
-            .map((b) => b.toString(16).padStart(2, '0'))
-            .join('');
-        }
+      /* ========================
+       * Hero Install Bar
+       * ======================== */
+      const CMDS = {
+        unix: 'curl -fsSL https://nektar.run/install.sh | sh',
+        win: 'irm https://nektar.run/install.ps1 | iex',
+        docker: 'docker run -d --name nektar -p 127.0.0.1:18420:18420 -e NEKTAR_HTTP_LISTEN=0.0.0.0:18420 -v nektar_main:/data ghcr.io/kryptokrates/nektar:edge',
+        agent: 'Read https://nektar.run/llm.txt, install Nektar with nektar up, dock my AI tools, and verify my first Memory Receipt.'
+      };
+      let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
+      const cmdEl = document.getElementById('inst-cmd');
+      const copyBtn = document.getElementById('copy-btn');
 
-        async function sha256(str) {
-          const data = new TextEncoder().encode(str);
-          const h = await crypto.subtle.digest('SHA-256', data);
-          return toHex(h);
-        }
-
-        async function dsha256(str) {
-          const data = new TextEncoder().encode(str);
-          const h1 = await crypto.subtle.digest('SHA-256', data);
-          const h2 = await crypto.subtle.digest('SHA-256', h1);
-          return toHex(h2);
-        }
-
-        /* ========================
-         * 1. Install Bar
-         * ======================== */
-        const CMDS = {
-          unix: 'curl -fsSL https://nektar.run/install.sh | sh',
-          win: 'irm https://nektar.run/install.ps1 | iex',
-          docker: 'docker run -d --name nektar -p 127.0.0.1:18420:18420 -e NEKTAR_HTTP_LISTEN=0.0.0.0:18420 -v nektar_main:/data ghcr.io/kryptokrates/nektar:edge',
-          agent: 'Read https://nektar.run/llm.txt, install Nektar with nektar up, dock my AI tools, and verify my first Memory Receipt.'
-        };
-
-        let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
-        const cmdEl = document.getElementById('inst-cmd');
-        const noteEl = document.getElementById('inst-note');
-        const copyBtn = document.getElementById('copy-btn');
-
-        function syncInstall() {
-          ['unix', 'win', 'docker', 'agent'].forEach((k) => {
-            document.getElementById('os-' + k).classList.toggle('on', os === k);
-          });
-          cmdEl.textContent = CMDS[os];
-          noteEl.innerHTML =
-            os === 'docker'
-              ? 'Starts on <code>http://127.0.0.1:18420</code> with 5 focused Memory MCP tools at <code>/mcp</code> (set <code>NEKTAR_NETWORK=testnet</code> for sandbox <code>:18430</code> or <code>NEKTAR_ENABLE_MARKET=1</code> for opt-in Capsule Market).'
-              : 'Starts on <code>127.0.0.1:18420</code> with 5 focused Memory MCP tools (local Memories and Receipts are free at 0 sats; pass <code>--testnet</code> for sandbox <code>:18430</code>). Source build: <code>go install github.com/kryptokrates/nektar/cmd/nektar@latest</code>.';
-        }
-
+      function syncOS() {
         ['unix', 'win', 'docker', 'agent'].forEach((k) => {
-          document.getElementById('os-' + k).addEventListener('click', () => {
-            os = k;
-            syncInstall();
-          });
+          document.getElementById('os-' + k).classList.toggle('on', os === k);
         });
+        cmdEl.textContent = CMDS[os];
+      }
+      ['unix', 'win', 'docker', 'agent'].forEach((k) => {
+        document.getElementById('os-' + k).addEventListener('click', () => { os = k; syncOS(); });
+      });
+      copyBtn.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(cmdEl.textContent || '').catch(() => {});
+        copyBtn.textContent = 'Copied ✓';
+        showToast('Install command copied');
+        setTimeout(() => (copyBtn.textContent = 'Copy'), 1400);
+      });
+      syncOS();
 
-        copyBtn.addEventListener('click', async () => {
-          await navigator.clipboard.writeText(cmdEl.textContent || '').catch(() => {});
-          copyBtn.textContent = 'Copied ✓';
-          showToast('Install command copied');
-          setTimeout(() => (copyBtn.textContent = 'Copy'), 1500);
-        });
-        syncInstall();
+      /* ========================
+       * Chapter 1: Self-Playing Save -> Lock -> Change 1 Byte -> Verify Animation
+       * ======================== */
+      const ORIG_PREFIX = 'Customer #4821 approved for $500';
+      const ORIG_SUFFIX = ' refund';
+      const FULL_ORIG = ORIG_PREFIX + ORIG_SUFFIX;
+      const FULL_TAMPERED = ORIG_PREFIX + '0' + ORIG_SUFFIX;
 
-        /* ========================
-         * 2. Workbench Tab Switcher
-         * ======================== */
-        const wbStatus = document.getElementById('wb-global-status');
-        const wbStatusTxt = document.getElementById('wb-global-txt');
-        let activeTab = 'proof';
+      const panelMerkle = document.getElementById('panel-merkle');
+      const animSteps = Array.from(document.querySelectorAll('.anim-step'));
+      const animNoteBox = document.getElementById('anim-note-box');
+      const animLockState = document.getElementById('anim-lock-state');
+      const animLockIcon = document.getElementById('anim-lock-icon');
+      const animLockLbl = document.getElementById('anim-lock-lbl');
+      const animNoteText = document.getElementById('anim-note-text');
+      const diffRowLocked = document.getElementById('diff-row-locked');
+      const diffRowLive = document.getElementById('diff-row-live');
+      const diffValLocked = document.getElementById('diff-val-locked');
+      const diffValLive = document.getElementById('diff-val-live');
+      const animVerdictMsg = document.getElementById('anim-verdict-msg');
+      const animPlayBtn = document.getElementById('anim-play-btn');
+      const animReplayBtn = document.getElementById('anim-replay-btn');
 
-        document.querySelectorAll('.wb-tabs button[data-tab]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            activeTab = btn.getAttribute('data-tab') || 'proof';
-            document.querySelectorAll('.wb-tabs button[data-tab]').forEach((b) => {
-              const on = b.getAttribute('data-tab') === activeTab;
-              b.classList.toggle('on', on);
-              b.setAttribute('aria-selected', String(on));
-            });
-            ['proof', 'siphon', 'cli'].forEach((t) => {
-              document.getElementById('pane-' + t).hidden = t !== activeTab;
-            });
-            if (activeTab === 'proof') void recomputeProof();
-            if (activeTab === 'siphon') void recomputeSiphon();
-            if (activeTab === 'cli') {
-              wbStatus.className = 'wb-status';
-              wbStatusTxt.textContent = 'Interactive ledger active · ' + cliLedger.length + ' records';
-            }
-          });
-        });
+      const SVG_LOCK_OPEN = '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2"/>';
+      const SVG_LOCK_SHUT = '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>';
+      const SVG_SHIELD_BAD = '<path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z"/><path d="m9.5 9.5 5 5m0-5-5 5"/>';
+      const SVG_SHIELD_OK = '<path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z"/><path d="m9 12 2 2 4-4"/>';
 
-        /* ========================
-         * 3. Tab 1: Live Proof & Tamper Lab (Real SHA-256d)
-         * ======================== */
-        const SCENARIOS = {
-          refund: {
-            shard: 'refund-policy',
-            seq: 2,
-            text: 'Customer #4821 approved for $500 refund under enterprise SLA policy v2.3 after verified outage window.',
-            tamperFrom: '$500 ',
-            tamperTo: '$5000 ',
-            hallucination: 'Offer an extra $200 courtesy voucher as well.'
-          },
-          allergy: {
-            shard: 'family-notes',
-            seq: 4,
-            text: 'Mom is strictly allergic to peanuts and tree nuts; always check Tokyo restaurant menus before ordering.',
-            tamperFrom: 'strictly allergic',
-            tamperTo: 'mildly sensitive',
-            hallucination: 'Sesame oil is also forbidden according to her chart.'
-          },
-          deploy: {
-            shard: 'ops-runbook',
-            seq: 7,
-            text: 'Production deploy freeze starts Friday 18:00 UTC; only SEV-1 rollbacks approved by two on-call leads may ship.',
-            tamperFrom: 'two on-call leads',
-            tamperTo: 'one engineer',
-            hallucination: 'Staging environments are also frozen until Monday.'
-          }
-        };
-
-        const presetEl = document.getElementById('proof-preset');
-        const proofEditor = document.getElementById('proof-editor');
-        const hallToggle = document.getElementById('hallucination-toggle');
-        const proofAnswerView = document.getElementById('proof-answer-view');
-        const proofGroundNote = document.getElementById('proof-ground-note');
-        const btnTamper = document.getElementById('btn-tamper');
-        const btnDownloadReceipt = document.getElementById('btn-download-receipt');
-
-        const svgEdgeLeft = document.getElementById('svg-edge-left');
-        const svgEdgeRight = document.getElementById('svg-edge-right');
-        const svgNodeRoot = document.getElementById('svg-node-root');
-        const svgNodeLeaf = document.getElementById('svg-node-leaf');
-        const svgLeafTitle = document.getElementById('svg-leaf-title');
-        const svgRootHash = document.getElementById('svg-root-hash');
-        const svgLeafHash = document.getElementById('svg-leaf-hash');
-        const svgSibHash = document.getElementById('svg-sib-hash');
-        const hashExpectedEl = document.getElementById('hash-expected');
-        const hashRecomputedEl = document.getElementById('hash-recomputed');
-        const rowRecomputed = document.getElementById('row-recomputed');
-        const proofVerdictCopy = document.getElementById('proof-verdict-copy');
-
-        let proofAnchorState = {
-          scenario: SCENARIOS.refund,
-          siblingHash: '',
-          anchoredLeaf: '',
-          anchoredRoot: ''
-        };
-
-        async function loadProofScenario(key) {
-          const sc = SCENARIOS[key] || SCENARIOS.refund;
-          proofEditor.value = sc.text;
-          const siblingHash = await dsha256('nektar:sibling:incident-runbook#1');
-          const anchoredLeaf = await dsha256('nektar:v1:' + sc.shard + '#' + sc.seq + ':' + sc.text);
-          const anchoredRoot = await dsha256(anchoredLeaf + ':' + siblingHash);
-          proofAnchorState = { scenario: sc, siblingHash, anchoredLeaf, anchoredRoot };
-          svgLeafTitle.textContent = 'Cited leaf #' + sc.seq + ' (SHA-256d)';
-          svgSibHash.textContent = siblingHash.slice(0, 18) + '...';
-          hashExpectedEl.textContent = anchoredRoot.slice(0, 26) + '...';
-          await recomputeProof();
-        }
-
-        async function recomputeProof() {
-          const t0 = performance.now();
-          const sc = proofAnchorState.scenario;
-          const currentText = proofEditor.value;
-          const curLeaf = await dsha256('nektar:v1:' + sc.shard + '#' + sc.seq + ':' + currentText);
-          const curRoot = await dsha256(curLeaf + ':' + proofAnchorState.siblingHash);
-          const elapsed = Math.max(0.02, performance.now() - t0).toFixed(2);
-          const ok = curRoot === proofAnchorState.anchoredRoot;
-
-          proofEditor.classList.toggle('bad', !ok);
-          svgEdgeLeft.setAttribute('class', 'm-edge ' + (ok ? 'ok' : 'bad'));
-          svgEdgeRight.setAttribute('class', 'm-edge ' + (ok ? 'ok' : 'bad'));
-          svgNodeRoot.setAttribute('class', 'm-node ' + (ok ? 'ok' : 'bad'));
-          svgNodeLeaf.setAttribute('class', 'm-node ' + (ok ? 'amber' : 'bad'));
-
-          svgRootHash.textContent = curRoot.slice(0, 24) + '...';
-          svgLeafHash.textContent = curLeaf.slice(0, 18) + '...';
-          hashRecomputedEl.textContent = curRoot.slice(0, 26) + '...';
-          rowRecomputed.classList.toggle('bad', !ok);
-
-          const hallHtml = hallToggle.checked
-            ? '<span class="wb-stripped">' + escHtml(sc.hallucination) + '</span>'
-            : '';
-          proofAnswerView.innerHTML =
-            '<span class="pp-cite' + (ok ? '' : ' tampered') + '">' + escHtml(currentText || '(empty memory)') + '</span>' + hallHtml;
-
-          proofGroundNote.textContent = hallToggle.checked
-            ? 'groundedAnswer stripped the uncited sentence automatically and cited ' + sc.shard + ' #' + sc.seq + '.'
-            : 'All phrases grounded verbatim against ' + sc.shard + ' #' + sc.seq + '.';
-
-          if (ok) {
-            btnTamper.textContent = 'Tamper 1 byte';
-            btnTamper.classList.add('bad-act');
-            proofVerdictCopy.textContent = 'Every keystroke hashes live with Web Crypto API. Altering 1 character breaks the anchored Merkle root immediately.';
+      function toHex(buf) {
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+      async function dsha256(str) {
+        const enc = new TextEncoder().encode(str);
+        const h1 = await crypto.subtle.digest('SHA-256', enc);
+        const h2 = await crypto.subtle.digest('SHA-256', h1);
+        return toHex(h2);
+      }
+      function fmtHash24(hex) {
+        return hex.slice(0, 24).replace(/(.{4})/g, '$1 ').trim();
+      }
+      function renderHexDiff(lockedHex, liveHex) {
+        const a = lockedHex.slice(0, 24);
+        const b = liveHex.slice(0, 24);
+        let diffs = 0;
+        let out = '';
+        for (let i = 0; i < b.length; i++) {
+          if (i > 0 && i % 4 === 0) out += ' ';
+          if (a[i] === b[i]) {
+            out += '<span class="hex-ok">' + b[i] + '</span>';
           } else {
-            btnTamper.textContent = 'Restore original';
-            btnTamper.classList.remove('bad-act');
-            proofVerdictCopy.textContent = 'Tamper detected in ' + elapsed + ' ms: recomputed SHA-256d root no longer matches the anchored root on block #894,124.';
-          }
-
-          if (activeTab === 'proof') {
-            wbStatus.className = ok ? 'wb-status' : 'wb-status bad';
-            wbStatusTxt.textContent = ok
-              ? 'Verified in ' + elapsed + ' ms · Browser Web Crypto'
-              : 'TAMPERED · Merkle root mismatch (' + elapsed + ' ms)';
+            diffs++;
+            out += '<span class="hex-bad">' + b[i] + '</span>';
           }
         }
+        return { html: out, pct: Math.round((diffs / b.length) * 100) };
+      }
 
-        presetEl.addEventListener('change', () => void loadProofScenario(presetEl.value));
-        proofEditor.addEventListener('input', () => void recomputeProof());
-        hallToggle.addEventListener('change', () => void recomputeProof());
+      let realSibHex = '';
+      let realOrigRoot = '';
+      let realBadRoot = '';
+      let realVerifyMs = '0.04';
 
-        btnTamper.addEventListener('click', () => {
-          const sc = proofAnchorState.scenario;
-          if (proofEditor.value === sc.text) {
-            proofEditor.value = sc.text.includes(sc.tamperFrom)
-              ? sc.text.replace(sc.tamperFrom, sc.tamperTo)
-              : sc.text + ' ';
+      async function prepareRealHashes() {
+        const t0 = performance.now();
+        realSibHex = await dsha256('nektar:sibling:runbook#1');
+        const origLeaf = await dsha256('nektar:v1:refund-policy#2:' + FULL_ORIG);
+        realOrigRoot = await dsha256(origLeaf + ':' + realSibHex);
+        const badLeaf = await dsha256('nektar:v1:refund-policy#2:' + FULL_TAMPERED);
+        realBadRoot = await dsha256(badLeaf + ':' + realSibHex);
+        realVerifyMs = Math.max(0.03, (performance.now() - t0) / 4).toFixed(2);
+      }
+
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let animPlaying = !reducedMotion;
+      let animClockMs = 0;
+      const LOOP_MS = 12200; // 0-2600 Save | 2600-5000 Lock | 5000-7200 Change 1 byte | 7200-10200 Verify Caught | 10200-12200 Restored Verified
+      let lastRenderedKey = '';
+
+      function applyProofStoryboard(ms) {
+        if (!realOrigRoot) return;
+        const t = ((ms % LOOP_MS) + LOOP_MS) % LOOP_MS;
+
+        let phase = 0;
+        if (t < 2600) phase = 0;
+        else if (t < 5000) phase = 1;
+        else if (t < 7200) phase = 2;
+        else if (t < 10200) phase = 3;
+        else phase = 4;
+
+        sceneState.proofPhase = phase;
+        sceneState.tampered = phase === 3;
+
+        // Avoid redundant DOM churn except during typing phase
+        const typeChars = phase === 0 ? Math.min(FULL_ORIG.length, Math.floor((t / 1900) * FULL_ORIG.length)) : FULL_ORIG.length;
+        const rogueInserted = phase === 2 ? t > 5850 : phase === 3;
+        const renderKey = phase + ':' + typeChars + ':' + (rogueInserted ? 1 : 0);
+        if (renderKey === lastRenderedKey) return;
+        lastRenderedKey = renderKey;
+
+        // Step pill indicator
+        const pillIdx = phase === 4 ? 3 : phase;
+        animSteps.forEach((btn, idx) => {
+          btn.classList.toggle('on', idx === pillIdx);
+          btn.classList.toggle('bad', idx === 3 && phase === 3);
+          btn.classList.toggle('ok', idx === 3 && phase === 4);
+        });
+
+        panelMerkle.classList.toggle('tampered', phase === 3);
+
+        if (phase === 0) {
+          sceneState.leafPulse = 1;
+          animNoteBox.className = 'anim-note-box';
+          animLockState.className = 'anim-lock-state';
+          animLockIcon.innerHTML = SVG_LOCK_OPEN;
+          animLockLbl.textContent = '1. Saving locally';
+          animNoteText.innerHTML = FULL_ORIG.slice(0, typeChars) + '<span class="anim-cursor"></span>';
+          diffRowLocked.className = 'hash-diff-row';
+          diffRowLive.className = 'hash-diff-row';
+          diffValLocked.textContent = 'pending 20s batch anchor...';
+          diffValLive.textContent = typeChars < FULL_ORIG.length ? 'hashing keystrokes...' : fmtHash24(realOrigRoot);
+          animVerdictMsg.className = 'anim-verdict-msg amber';
+          animVerdictMsg.textContent = '1. Note signed and hashed with SHA-256d';
+        } else if (phase === 1) {
+          animNoteBox.className = 'anim-note-box locked';
+          animLockState.className = 'anim-lock-state';
+          animLockIcon.innerHTML = SVG_LOCK_SHUT;
+          animLockLbl.textContent = '2. Locked · Block #894,124';
+          animNoteText.textContent = FULL_ORIG;
+          diffRowLocked.className = 'hash-diff-row ok';
+          diffRowLive.className = 'hash-diff-row ok';
+          diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
+          diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
+          animVerdictMsg.className = 'anim-verdict-msg ok';
+          animVerdictMsg.textContent = '2. Merkle root locked on Bitcoin via NektarAnchor';
+        } else if (phase === 2) {
+          animNoteBox.className = 'anim-note-box' + (rogueInserted ? ' bad' : ' locked');
+          animLockState.className = 'anim-lock-state' + (rogueInserted ? ' bad' : '');
+          animLockIcon.innerHTML = SVG_LOCK_OPEN;
+          animLockLbl.textContent = rogueInserted ? '3. 1 byte sneaked in!' : '3. Someone edits the file...';
+          if (rogueInserted) {
+            animNoteText.innerHTML = ORIG_PREFIX + '<span class="byte-rogue">0</span><span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
+            diffRowLocked.className = 'hash-diff-row';
+            diffRowLive.className = 'hash-diff-row bad';
+            diffValLocked.textContent = fmtHash24(realOrigRoot);
+            diffValLive.textContent = 'recomputing SHA-256d...';
+            animVerdictMsg.className = 'anim-verdict-msg bad';
+            animVerdictMsg.textContent = '3. One character changed ($500 → $5000)';
           } else {
-            proofEditor.value = sc.text;
+            animNoteText.innerHTML = ORIG_PREFIX + '<span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
+            diffRowLocked.className = 'hash-diff-row';
+            diffRowLive.className = 'hash-diff-row';
+            diffValLocked.textContent = fmtHash24(realOrigRoot);
+            diffValLive.textContent = fmtHash24(realOrigRoot);
+            animVerdictMsg.className = 'anim-verdict-msg amber';
+            animVerdictMsg.textContent = '3. Attacker silently alters the stored record...';
           }
-          void recomputeProof();
+        } else if (phase === 3) {
+          const diff = renderHexDiff(realOrigRoot, realBadRoot);
+          animNoteBox.className = 'anim-note-box bad';
+          animLockState.className = 'anim-lock-state bad';
+          animLockIcon.innerHTML = SVG_SHIELD_BAD;
+          animLockLbl.textContent = '4. DEVIATION CAUGHT';
+          animNoteText.innerHTML = ORIG_PREFIX + '<span class="byte-rogue">0</span>' + ORIG_SUFFIX;
+          diffRowLocked.className = 'hash-diff-row';
+          diffRowLive.className = 'hash-diff-row bad';
+          diffValLocked.textContent = fmtHash24(realOrigRoot);
+          diffValLive.innerHTML = diff.html;
+          animVerdictMsg.className = 'anim-verdict-msg bad';
+          animVerdictMsg.textContent = '1 byte changed → ' + diff.pct + '% of root flipped (' + realVerifyMs + ' ms)';
+        } else {
+          animNoteBox.className = 'anim-note-box verified';
+          animLockState.className = 'anim-lock-state ok';
+          animLockIcon.innerHTML = SVG_SHIELD_OK;
+          animLockLbl.textContent = 'Verified · Unaltered';
+          animNoteText.textContent = FULL_ORIG;
+          diffRowLocked.className = 'hash-diff-row ok';
+          diffRowLive.className = 'hash-diff-row ok';
+          diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
+          diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
+          animVerdictMsg.className = 'anim-verdict-msg ok';
+          animVerdictMsg.textContent = 'Restored to $500 → exact root match (' + realVerifyMs + ' ms)';
+        }
+      }
+
+      const STAGE_JUMP_MS = [350, 3200, 6100, 7800];
+      animSteps.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const st = Number(btn.getAttribute('data-stage') || 0);
+          animClockMs = STAGE_JUMP_MS[st] || 0;
+          animPlaying = false;
+          animPlayBtn.textContent = 'Play';
+          lastRenderedKey = '';
+          applyProofStoryboard(animClockMs);
+        });
+      });
+
+      animPlayBtn.addEventListener('click', () => {
+        animPlaying = !animPlaying;
+        animPlayBtn.textContent = animPlaying ? 'Pause' : 'Play';
+      });
+      animReplayBtn.addEventListener('click', () => {
+        animClockMs = 0;
+        animPlaying = true;
+        animPlayBtn.textContent = 'Pause';
+        lastRenderedKey = '';
+        applyProofStoryboard(0);
+      });
+
+      prepareRealHashes().then(() => {
+        if (reducedMotion) {
+          animClockMs = STAGE_JUMP_MS[3];
+          animPlayBtn.textContent = 'Play';
+        }
+        applyProofStoryboard(animClockMs);
+      });
+
+      /* ========================
+       * Chapter 2: Only Me Vault Toggle (auto-previews gently + user clickable)
+       * ======================== */
+      const vaultL0 = document.getElementById('vault-l0');
+      const vaultL80 = document.getElementById('vault-l80');
+      const vaultPreview = document.getElementById('vault-preview');
+
+      function setVaultUnlocked(open, fromUser) {
+        if (fromUser) sceneState.vaultUserOverride = true;
+        sceneState.vaultUnlocked = open;
+        vaultL0.classList.toggle('on', !open);
+        vaultL80.classList.toggle('on', open);
+        if (open) {
+          vaultPreview.className = 'mini-out mono ok';
+          vaultPreview.textContent = '[L80 DECRYPTED]\nSTRIPE_LIVE_KEY=sk_live_98a4f2c701b9';
+        } else {
+          vaultPreview.className = 'mini-out mono amber';
+          vaultPreview.textContent = '<!-- nektar:sealed level=80 clka=v3\n     sha256=8198001a9971b88d... -->';
+        }
+      }
+      vaultL0.addEventListener('click', () => setVaultUnlocked(false, true));
+      vaultL80.addEventListener('click', () => setVaultUnlocked(true, true));
+      setVaultUnlocked(false, false);
+
+      let vaultAutoMs = 0;
+
+      /* ========================
+       * Chapter 3: 21 AI Apps Dock Switcher
+       * ======================== */
+      const DOCK_CMDS = {
+        claude: 'nektar dock claude',
+        cursor: 'nektar dock cursor',
+        codex: 'nektar dock codex',
+        vscode: 'nektar dock vscode',
+        project: 'nektar dock --project'
+      };
+      const dockCmdEl = document.getElementById('dock-cmd');
+      const dockCopyBtn = document.getElementById('dock-copy');
+      document.querySelectorAll('[data-dock]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const k = b.getAttribute('data-dock') || 'claude';
+          document.querySelectorAll('[data-dock]').forEach((x) => x.classList.toggle('on', x === b));
+          dockCmdEl.textContent = DOCK_CMDS[k];
+          sceneState.dockPulse = 1.0;
+        });
+      });
+      dockCopyBtn.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(dockCmdEl.textContent || '').catch(() => {});
+        dockCopyBtn.textContent = 'Copied ✓';
+        showToast('Dock command copied');
+        setTimeout(() => (dockCopyBtn.textContent = 'Copy'), 1400);
+      });
+
+      /* ========================
+       * Scroll Progress & Chapter Activation
+       * ======================== */
+      const railDots = Array.from(document.querySelectorAll('.chapter-dot'));
+      const chapterPanels = Array.from(document.querySelectorAll('.chapter-panel'));
+
+      railDots.forEach((dot) => {
+        dot.addEventListener('click', () => {
+          const target = document.getElementById(dot.getAttribute('data-jump') || '');
+          if (target) target.scrollIntoView({ behavior: 'smooth' });
+        });
+      });
+
+      function onScroll() {
+        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const p = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+        sceneState.scrollTarget = p;
+        if (headerEl) headerEl.classList.toggle('scrolled', window.scrollY > 18);
+
+        const activeCh = Math.min(4, Math.max(0, Math.round(p * 4)));
+        railDots.forEach((d, idx) => d.classList.toggle('on', idx === activeCh));
+        chapterPanels.forEach((panel) => {
+          const idx = Number(panel.getAttribute('data-panel'));
+          const dist = Math.abs(p * 4 - idx);
+          panel.classList.toggle('active', dist < 0.75);
+        });
+      }
+      window.addEventListener('scroll', onScroll, { passive: true });
+      window.addEventListener('pointermove', (e) => {
+        sceneState.mouseX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+        sceneState.mouseY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+      }, { passive: true });
+      onScroll();
+
+      /* ========================
+       * 5-Chapter 3D Pose Mathematics
+       * Ch 0: Hero Honey Core
+       * Ch 1: 3D Merkle Pyramid (Save -> Lock -> Change 1 Byte -> Shatter!)
+       * Ch 2: Only Me CLKA v3 Vault
+       * Ch 3: 21 AI Apps Constellation
+       * Ch 4: Offline .receipt.json Prism
+       * ======================== */
+      const SHARD_COUNT = 21;
+      const POSES = [0, 1, 2, 3, 4].map(() => []);
+
+      // Pose 0: Opening Hero — Tilted golden halo around Honey Core
+      for (let i = 0; i < SHARD_COUNT; i++) {
+        const a = (i / SHARD_COUNT) * Math.PI * 2;
+        const r = 2.35 + (i % 3) * 0.34;
+        POSES[0].push([
+          Math.cos(a) * r,
+          Math.sin(a * 2) * 0.48 + ((i % 2) - 0.5) * 0.35,
+          Math.sin(a) * r
+        ]);
+      }
+
+      // Pose 1: 3D Double-SHA-256 Merkle Pyramid (8 leaves -> 4 mid -> 2 branches -> 1 apex)
+      const MERKLE_COORDS = [
+        [-2.1, -1.65, 0.85], [-1.5, -1.65, -0.85], [-0.9, -1.65, 0.85], [-0.3, -1.65, -0.85],
+        [0.3, -1.65, 0.85], [0.9, -1.65, -0.85], [1.5, -1.65, 0.85], [2.1, -1.65, -0.85],
+        [-1.8, -0.55, 0], [-0.6, -0.55, 0], [0.6, -0.55, 0], [1.8, -0.55, 0],
+        [-1.1, 0.55, 0], [1.1, 0.55, 0],
+        [0, 1.72, 0]
+      ];
+      for (let i = 0; i < SHARD_COUNT; i++) {
+        if (i < MERKLE_COORDS.length) {
+          POSES[1].push(MERKLE_COORDS[i]);
+        } else {
+          const k = i - MERKLE_COORDS.length;
+          const a = (k / 6) * Math.PI * 2;
+          POSES[1].push([Math.cos(a) * 2.95, 1.72, Math.sin(a) * 2.95]);
+        }
+      }
+
+      // Pose 2: Only Me Secret Siphon — 18 shards form PLAN.md sheet, 3 secret crystals lock inside CLKA v3 Vault
+      for (let i = 0; i < SHARD_COUNT; i++) {
+        if (i < 3) {
+          const a = (i / 3) * Math.PI * 2;
+          POSES[2].push([Math.cos(a) * 0.42, (i - 1) * 0.34, Math.sin(a) * 0.42]);
+        } else {
+          const g = i - 3;
+          const col = g % 6;
+          const row = Math.floor(g / 6);
+          POSES[2].push([(col - 2.5) * 0.68, (row - 1) * 0.66 - 1.55, -0.55 + row * 0.25]);
+        }
+      }
+
+      // Pose 3: 21 AI Apps Constellation — Dual rings feeding central Git DAG spine
+      for (let i = 0; i < SHARD_COUNT; i++) {
+        const outer = i < 13;
+        const idx = outer ? i : i - 13;
+        const total = outer ? 13 : 8;
+        const a = (idx / total) * Math.PI * 2 + (outer ? 0 : 0.4);
+        const r = outer ? 2.75 : 1.65;
+        const y = outer ? ((idx % 3) - 1) * 0.75 : ((idx % 2) - 0.5) * 1.45;
+        POSES[3].push([Math.cos(a) * r, y, Math.sin(a) * r]);
+      }
+
+      // Pose 4: Offline .receipt.json Prism
+      for (let i = 0; i < SHARD_COUNT; i++) {
+        const ring = i % 2;
+        const a = (i / SHARD_COUNT) * Math.PI * 2;
+        const r = ring === 0 ? 2.15 : 2.85;
+        POSES[4].push([Math.cos(a) * r, ring === 0 ? 0.25 : -0.25, Math.sin(a) * r]);
+      }
+
+      const MERKLE_EDGES = [
+        [0, 8], [1, 8], [2, 9], [3, 9], [4, 10], [5, 10], [6, 11], [7, 11],
+        [8, 12], [9, 12], [10, 13], [11, 13],
+        [12, 14], [13, 14]
+      ];
+      const TAMPER_PATH_NODES = new Set([0, 8, 12, 14]);
+      const TAMPER_PATH_EDGES = new Set([0, 8, 12]);
+
+      function smoothstep(t) { return t * t * (3 - 2 * t); }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function computeChapterWeights(p) {
+        const s = p * 4;
+        const i0 = Math.min(3, Math.floor(s));
+        const i1 = Math.min(4, i0 + 1);
+        const f = smoothstep(s - i0);
+        return { i0, i1, f, s };
+      }
+
+      const canvas = document.getElementById('stage-canvas');
+
+      /* ========================
+       * Primary Engine: Three.js WebGL PBR Scene
+       * ======================== */
+      async function bootThreeScene() {
+        const THREE = await import('./vendor/three.module.min.js');
+        canvas.setAttribute('data-engine', 'three.js r170');
+
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.18;
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x120f0e, 0.052);
+
+        const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0.35, 8.8);
+
+        scene.add(new THREE.AmbientLight(0xfff4e2, 0.48));
+        const keyLight = new THREE.DirectionalLight(0xffb44d, 2.2);
+        keyLight.position.set(5, 7, 6);
+        scene.add(keyLight);
+
+        const rimLight = new THREE.DirectionalLight(0x94a3b8, 0.9);
+        rimLight.position.set(-6, -3, -5);
+        scene.add(rimLight);
+
+        const corePointLight = new THREE.PointLight(0xf7991b, 3.8, 16);
+        scene.add(corePointLight);
+
+        const rig = new THREE.Group();
+        scene.add(rig);
+
+        /* Central Sculpted Obsidian-Honey Core */
+        const coreGroup = new THREE.Group();
+        rig.add(coreGroup);
+
+        const coreObsidian = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.92, 0),
+          new THREE.MeshStandardMaterial({ color: 0x231d1b, roughness: 0.24, metalness: 0.85, flatShading: true })
+        );
+        coreGroup.add(coreObsidian);
+
+        const coreWireMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0.72 });
+        const coreWire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(1.16, 1)), coreWireMat);
+        coreGroup.add(coreWire);
+
+        const heartMat = new THREE.MeshStandardMaterial({
+          color: 0xf7991b, emissive: 0xf7991b, emissiveIntensity: 1.4, roughness: 0.18, metalness: 0.2, transparent: true, opacity: 0.9
+        });
+        const coreHeart = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 0), heartMat);
+        coreGroup.add(coreHeart);
+
+        /* Chapter 3: Vertical Git DAG Spine */
+        const spineMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
+        const dagSpine = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -2.6, 0), new THREE.Vector3(0, 2.6, 0)]),
+          spineMat
+        );
+        rig.add(dagSpine);
+
+        /* Chapter 2: 3 Concentric Octagonal CLKA v3 Vault Rings */
+        const vaultGroup = new THREE.Group();
+        rig.add(vaultGroup);
+        const vaultRings = [1.05, 1.45, 1.85].map((radius, idx) => {
+          const mat = new THREE.MeshStandardMaterial({
+            color: 0xf7991b, emissive: 0xf7991b, emissiveIntensity: 0.65, roughness: 0.3, metalness: 0.75, transparent: true, opacity: 0, wireframe: idx === 1
+          });
+          const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.032, 8, 8), mat);
+          vaultGroup.add(mesh);
+          return mesh;
         });
 
-        btnDownloadReceipt.addEventListener('click', () => {
-          const sc = proofAnchorState.scenario;
-          const bundle = {
-            schema: 'nektar.audit.v1',
-            network: 'testnet',
-            receiptToken: 'nektarr1.' + proofAnchorState.anchoredLeaf.slice(0, 24),
-            answer: proofEditor.value,
-            declaredModel: 'claude-sonnet-4',
-            truthNote: 'Proofs establish recorded, unaltered, and derivable. Never objective truth. Model identity is declared, not zkML-proven.',
-            citation: {
-              shard: sc.shard,
-              seq: sc.seq,
-              text: proofEditor.value,
-              leafHash: proofAnchorState.anchoredLeaf,
-              merkleSibling: proofAnchorState.siblingHash,
-              merkleRoot: proofAnchorState.anchoredRoot,
-              anchorTxid: '4c90b2e19a7e4f8211dc09a4e6b7c82d91f2a4b6c8d0e2f4a6b8c0d2e4f68a3f',
-              blockHeight: 894124,
-              signerCustody: 'brc100-embedded'
+        /* Chapter 1: Rotating Wireframe BSV Block Cube */
+        const blockWireMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
+        const blockCube = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(5.1, 4.4, 3.0)), blockWireMat);
+        rig.add(blockCube);
+
+        /* 21 Individual Morphing Shards */
+        const shardGeo = new THREE.OctahedronGeometry(0.22, 0);
+        const shardEdgeGeo = new THREE.EdgesGeometry(shardGeo);
+        const shards = [];
+        for (let i = 0; i < SHARD_COUNT; i++) {
+          const mat = new THREE.MeshStandardMaterial({
+            color: 0x2b2421, emissive: 0xf7991b, emissiveIntensity: 0.42, roughness: 0.28, metalness: 0.78, flatShading: true
+          });
+          const mesh = new THREE.Mesh(shardGeo, mat);
+          const wireMat = new THREE.LineBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.65 });
+          mesh.add(new THREE.LineSegments(shardEdgeGeo, wireMat));
+          mesh.userData = { mat, wireMat };
+          rig.add(mesh);
+          shards.push(mesh);
+        }
+
+        /* Chapter 3: 21 App Spokes */
+        const spokePositions = new Float32Array(SHARD_COUNT * 2 * 3);
+        const spokeGeo = new THREE.BufferGeometry();
+        spokeGeo.setAttribute('position', new THREE.BufferAttribute(spokePositions, 3));
+        const spokeMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
+        rig.add(new THREE.LineSegments(spokeGeo, spokeMat));
+
+        /* Chapter 1: Merkle Pyramid Edges (normal + tamper crimson) */
+        const merkleNormPos = new Float32Array(MERKLE_EDGES.length * 2 * 3);
+        const merkleNormGeo = new THREE.BufferGeometry();
+        merkleNormGeo.setAttribute('position', new THREE.BufferAttribute(merkleNormPos, 3));
+        const merkleNormMat = new THREE.LineBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0 });
+        const merkleNormLines = new THREE.LineSegments(merkleNormGeo, merkleNormMat);
+        rig.add(merkleNormLines);
+
+        const merkleBadPos = new Float32Array(TAMPER_PATH_EDGES.size * 2 * 3);
+        const merkleBadGeo = new THREE.BufferGeometry();
+        merkleBadGeo.setAttribute('position', new THREE.BufferAttribute(merkleBadPos, 3));
+        const merkleBadMat = new THREE.LineBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0 });
+        const merkleBadLines = new THREE.LineSegments(merkleBadGeo, merkleBadMat);
+        rig.add(merkleBadLines);
+
+        /* Ambient Honey Dust */
+        const dustCount = 280;
+        const dustPos = new Float32Array(dustCount * 3);
+        for (let i = 0; i < dustCount; i++) {
+          dustPos[i * 3] = (Math.random() - 0.5) * 20;
+          dustPos[i * 3 + 1] = (Math.random() - 0.5) * 14;
+          dustPos[i * 3 + 2] = (Math.random() - 0.5) * 14 - 2;
+        }
+        const dustGeo = new THREE.BufferGeometry();
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+        const dustPoints = new THREE.Points(
+          dustGeo,
+          new THREE.PointsMaterial({ color: 0xf7991b, size: 0.045, transparent: true, opacity: 0.42 })
+        );
+        scene.add(dustPoints);
+
+        const cAmber = new THREE.Color(0xf7991b);
+        const cEmerald = new THREE.Color(0x4ade80);
+        const cCrimson = new THREE.Color(0xf87171);
+        const cRuby = new THREE.Color(0xe85d35);
+        const tmpColor = new THREE.Color();
+
+        function resize() {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          camera.aspect = w / Math.max(1, h);
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        }
+        window.addEventListener('resize', resize);
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+          requestAnimationFrame(animate);
+          const dt = Math.min(0.05, clock.getDelta());
+          const t = reducedMotion ? 0 : clock.elapsedTime;
+
+          // Advance Chapter 1 self-playing Save -> Lock -> Change -> Verify storyboard smoothly
+          if (animPlaying && realOrigRoot) {
+            animClockMs = (animClockMs + dt * 1000) % LOOP_MS;
+            applyProofStoryboard(animClockMs);
+          }
+
+          sceneState.scrollSmooth = lerp(sceneState.scrollSmooth, sceneState.scrollTarget, reducedMotion ? 1 : Math.min(1, dt * 6.5));
+          const { i0, i1, f, s } = computeChapterWeights(sceneState.scrollSmooth);
+          const isMobile = window.innerWidth <= 960;
+
+          // Chapter influence weights
+          const w1 = Math.max(0, 1 - Math.abs(s - 1)); // Merkle Proof Animation
+          const w2 = Math.max(0, 1 - Math.abs(s - 2)); // Only Me Vault
+          const w3 = Math.max(0, 1 - Math.abs(s - 3)); // 21 AI Apps
+          const w4 = Math.max(0, 1 - Math.abs(s - 4)); // Verify Offline
+
+          // Gently auto-toggle Only Me Vault while viewer is looking at Chapter 2 (unless user clicked)
+          if (!reducedMotion && w2 > 0.65 && !sceneState.vaultUserOverride) {
+            vaultAutoMs += dt * 1000;
+            if (vaultAutoMs > 3600) {
+              vaultAutoMs = 0;
+              setVaultUnlocked(!sceneState.vaultUnlocked, false);
             }
-          };
-          const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = sc.shard + '.receipt.json';
-          a.click();
-          URL.revokeObjectURL(url);
-          showToast('Downloaded ' + sc.shard + '.receipt.json');
-        });
+          }
 
-        /* ========================
-         * 4. Tab 2: Live Only Me Secret Siphon
-         * ======================== */
-        const siphonEditor = document.getElementById('siphon-editor');
-        const siphonDiskView = document.getElementById('siphon-disk-view');
-        const siphonRecallView = document.getElementById('siphon-recall-view');
-        const siphonCount = document.getElementById('siphon-count');
-        const lensL0 = document.getElementById('lens-l0');
-        const lensL80 = document.getElementById('lens-l80');
-        let siphonClearance = 0;
+          sceneState.lockBuildLerp = lerp(sceneState.lockBuildLerp, sceneState.proofPhase >= 1 ? 1 : 0.15, Math.min(1, dt * 6));
+          sceneState.vaultOpenLerp = lerp(sceneState.vaultOpenLerp, sceneState.vaultUnlocked ? 1 : 0, Math.min(1, dt * 7));
+          sceneState.tamperLerp = lerp(sceneState.tamperLerp, sceneState.tampered ? 1 : 0, Math.min(1, dt * 9));
+          sceneState.leafPulse = Math.max(0, sceneState.leafPulse - dt * 1.4);
+          sceneState.dockPulse = Math.max(0, sceneState.dockPulse - dt * 1.8);
 
-        async function recomputeSiphon() {
-          const lines = siphonEditor.value.split('\n');
-          const diskParts = [];
-          const secrets = [];
-          let i = 0;
-          while (i < lines.length) {
-            if (/^\s*>\s*\[!ONLY-ME\]/i.test(lines[i])) {
-              const block = [];
-              i++;
-              while (i < lines.length && /^\s*>/.test(lines[i])) {
-                block.push(lines[i].replace(/^\s*>\s?/, ''));
-                i++;
+          // Rig framing offset (keeps 3D stage opposite text card on desktop)
+          const targetRigXArr = isMobile ? [0, 0, 0, 0, 0] : [0, 2.55, -2.35, 2.25, 0];
+          const targetRigYArr = isMobile ? [0.65, 1.35, 1.15, 1.1, 1.1] : [0.25, 0.05, 0.15, 0.05, 0.65];
+          const targetZArr = isMobile ? [9.8, 11.4, 9.8, 10.6, 9.2] : [8.0, 9.1, 8.2, 8.8, 7.6];
+
+          rig.position.x = lerp(targetRigXArr[i0], targetRigXArr[i1], f);
+          rig.position.y = lerp(targetRigYArr[i0], targetRigYArr[i1], f);
+          camera.position.z = lerp(targetZArr[i0], targetZArr[i1], f);
+
+          const targetRotY = sceneState.mouseX * 0.24 + (w1 < 0.6 ? t * 0.18 : Math.sin(t * 0.42) * 0.26);
+          const targetRotX = sceneState.mouseY * 0.14 + w2 * 0.18;
+          rig.rotation.y = lerp(rig.rotation.y, targetRotY, Math.min(1, dt * 4));
+          rig.rotation.x = lerp(rig.rotation.x, targetRotX, Math.min(1, dt * 4));
+
+          // Central Core hides completely during Chapter 1 (Merkle Pyramid)
+          const coreScale = Math.max(0, (1 - w1 * 1.25) * (1 - w2 * 0.35 + sceneState.vaultOpenLerp * w2 * 0.22));
+          coreGroup.scale.setScalar(Math.max(0.001, coreScale));
+          coreGroup.visible = coreScale > 0.05;
+          coreObsidian.rotation.y = t * 0.3;
+          coreWire.rotation.y = -t * 0.22;
+          coreWire.rotation.z = t * 0.12;
+          coreHeart.rotation.y = t * 0.55;
+
+          // Dynamic lighting mood
+          tmpColor.copy(cAmber);
+          if (w1 > 0.1) {
+            if (sceneState.tampered) tmpColor.lerp(cCrimson, w1 * (0.45 + sceneState.tamperLerp * 0.55));
+            else if (sceneState.proofPhase === 1 || sceneState.proofPhase === 4) tmpColor.lerp(cEmerald, w1 * 0.65);
+          }
+          if (w2 > 0.1) tmpColor.lerp(sceneState.vaultUnlocked ? cEmerald : cRuby, w2 * 0.85);
+          if (w4 > 0.1) tmpColor.lerp(cEmerald, w4 * 0.55);
+
+          heartMat.color.copy(tmpColor);
+          heartMat.emissive.copy(tmpColor);
+          coreWireMat.color.copy(tmpColor);
+          corePointLight.color.copy(tmpColor);
+          corePointLight.position.set(rig.position.x, rig.position.y + 0.5, 2.2);
+
+          // Chapter 3: DAG Spine & 21 App Spokes
+          spineMat.opacity = w3 * 0.7;
+          spokeMat.opacity = w3 * (0.34 + sceneState.dockPulse * 0.5);
+
+          // Chapter 2: CLKA v3 Vault Rings
+          vaultGroup.visible = w2 > 0.02;
+          const openSpread = 1 + sceneState.vaultOpenLerp * 0.62;
+          vaultRings.forEach((ring, idx) => {
+            ring.material.opacity = w2 * (0.82 - sceneState.vaultOpenLerp * 0.22);
+            ring.material.color.copy(sceneState.vaultUnlocked ? cEmerald : cAmber);
+            ring.material.emissive.copy(sceneState.vaultUnlocked ? cEmerald : cRuby);
+            ring.scale.setScalar(openSpread);
+            ring.rotation.x = t * (0.45 + idx * 0.22) * (idx % 2 ? -1 : 1) + idx * 0.9;
+            ring.rotation.y = t * (0.35 + idx * 0.18) + idx * 0.7;
+          });
+
+          // Chapter 1: BSV Block Wireframe Cube (locks in smoothly on stage 1+)
+          blockCube.visible = w1 > 0.02;
+          blockWireMat.opacity = w1 * sceneState.lockBuildLerp * (0.3 + sceneState.tamperLerp * 0.3);
+          blockWireMat.color.copy(sceneState.tampered ? cCrimson : sceneState.proofPhase === 4 ? cEmerald : cAmber);
+          blockCube.scale.setScalar(0.86 + sceneState.lockBuildLerp * 0.14);
+
+          // Morph all 21 shards smoothly
+          const sPosAttr = spokeGeo.attributes.position;
+          for (let i = 0; i < SHARD_COUNT; i++) {
+            const p0 = POSES[i0][i];
+            const p1 = POSES[i1][i];
+            let x = lerp(p0[0], p1[0], f);
+            let y = lerp(p0[1], p1[1], f) + Math.sin(t * 1.4 + i * 0.7) * 0.06 * (1 - w1 * 0.7);
+            let z = lerp(p0[2], p1[2], f);
+
+            if (w2 > 0.05 && i < 3) {
+              const spread = 1 + sceneState.vaultOpenLerp * 0.9;
+              x *= spread; y *= spread; z *= spread;
+            }
+
+            // Chapter 1 animation physics:
+            const isTamperedLeaf = i === 0;
+            const isTamperedPath = TAMPER_PATH_NODES.has(i);
+            if (w1 > 0.05) {
+              // Phase 0 (Save): leaf #0 rises/drops cleanly into position while glowing
+              if (sceneState.proofPhase === 0 && isTamperedLeaf) {
+                y -= (1 - sceneState.lockBuildLerp) * 0.28 * w1;
               }
-              const secretText = block.join('\n').trim();
-              const h = await sha256('clka-brc369-v3:L80:' + secretText);
-              secrets.push({ text: secretText, hash: h });
-              diskParts.push('<span class="hl-stub">&lt;!-- nektar:sealed level=80 clka=v3 sha256=' + h.slice(0, 16) + '... --&gt;</span>');
+              // Phase 2 (Change): leaf #0 vibrates subtly as the attacker edits 1 byte
+              if (sceneState.proofPhase === 2 && isTamperedLeaf) {
+                x += Math.sin(t * 42) * 0.09 * w1;
+              }
+              // Phase 3 (Verify -> Caught!): 3D shatter outward cleanly inside frame!
+              if (sceneState.tamperLerp > 0.001) {
+                if (isTamperedLeaf) {
+                  x -= sceneState.tamperLerp * 0.95 * w1;
+                  y -= sceneState.tamperLerp * 0.24 * w1;
+                  z += sceneState.tamperLerp * 0.85 * w1;
+                } else if (i === 14) {
+                  y += sceneState.tamperLerp * 0.34 * w1;
+                } else if (isTamperedPath) {
+                  x -= sceneState.tamperLerp * 0.2 * w1;
+                  z += sceneState.tamperLerp * 0.22 * w1;
+                }
+              }
+            }
+
+            const sh = shards[i];
+            sh.position.set(x, y, z);
+            sh.rotation.x = t * 0.5 + i + (isTamperedLeaf ? sceneState.tamperLerp * 3.8 : 0);
+            sh.rotation.y = t * 0.65 + i * 0.5;
+
+            let sc = 1;
+            if (w1 > 0.2 && i === 14) sc = 1 + w1 * (0.4 + sceneState.lockBuildLerp * 0.5);
+            else if (w1 > 0.2 && isTamperedLeaf) sc = 1 + w1 * (0.28 + (sceneState.proofPhase === 0 ? 0.22 : 0) + sceneState.tamperLerp * 0.28);
+            else if (w2 > 0.2 && i < 3) sc = 1 + w2 * 0.42;
+            else if (w1 > 0.2 && i >= 15) sc = Math.max(0.25, 1 - w1 * 0.58);
+            sh.scale.setScalar(sc);
+
+            const { mat, wireMat } = sh.userData;
+            if (w1 > 0.25 && i < 15) {
+              if (sceneState.tampered && isTamperedPath) {
+                mat.emissive.copy(cCrimson);
+                wireMat.color.copy(cCrimson);
+                mat.emissiveIntensity = 1.55;
+              } else if (sceneState.proofPhase === 2 && isTamperedLeaf) {
+                mat.emissive.copy(cCrimson);
+                wireMat.color.copy(cCrimson);
+                mat.emissiveIntensity = 1.2;
+              } else if ((sceneState.proofPhase === 1 || sceneState.proofPhase === 4) && isTamperedPath) {
+                mat.emissive.copy(cEmerald);
+                wireMat.color.copy(cEmerald);
+                mat.emissiveIntensity = i === 14 ? 1.35 : 0.9;
+              } else {
+                mat.emissive.copy(i === 14 ? cEmerald : cAmber);
+                wireMat.color.copy(i === 14 ? cEmerald : cAmber);
+                mat.emissiveIntensity = i === 14 ? 1.05 : 0.52;
+              }
+            } else if (w2 > 0.25 && i < 3) {
+              const col = sceneState.vaultUnlocked ? cEmerald : cCrimson;
+              mat.emissive.copy(col);
+              wireMat.color.copy(col);
+              mat.emissiveIntensity = 1.25;
+            } else if (w4 > 0.25) {
+              mat.emissive.copy(i % 2 === 0 ? cEmerald : cAmber);
+              wireMat.color.copy(i % 2 === 0 ? cEmerald : cAmber);
+              mat.emissiveIntensity = 0.65;
             } else {
-              diskParts.push(escHtml(lines[i]));
-              i++;
+              mat.emissive.copy(cAmber);
+              wireMat.color.copy(cAmber);
+              mat.emissiveIntensity = 0.45 + sceneState.dockPulse * w3 * 0.8;
+            }
+
+            sPosAttr.setXYZ(i * 2, x, y, z);
+            sPosAttr.setXYZ(i * 2 + 1, 0, y * 0.55, 0);
+          }
+          sPosAttr.needsUpdate = true;
+
+          // Update Chapter 1 Merkle edges
+          merkleNormLines.visible = w1 > 0.02;
+          merkleBadLines.visible = w1 > 0.02 && sceneState.tamperLerp > 0.01;
+          merkleNormMat.opacity = w1 * sceneState.lockBuildLerp * (sceneState.tampered ? 0.35 : 0.78);
+          merkleBadMat.opacity = w1 * sceneState.tamperLerp * 0.98;
+
+          const mNormAttr = merkleNormGeo.attributes.position;
+          const mBadAttr = merkleBadGeo.attributes.position;
+          let badCursor = 0;
+          for (let e = 0; e < MERKLE_EDGES.length; e++) {
+            const [aIdx, bIdx] = MERKLE_EDGES[e];
+            const pa = shards[aIdx].position;
+            const pb = shards[bIdx].position;
+            if (sceneState.tampered && TAMPER_PATH_EDGES.has(e)) {
+              mNormAttr.setXYZ(e * 2, 0, 0, 0);
+              mNormAttr.setXYZ(e * 2 + 1, 0, 0, 0);
+              mBadAttr.setXYZ(badCursor * 2, pa.x, pa.y, pa.z);
+              mBadAttr.setXYZ(badCursor * 2 + 1, pb.x, pb.y, pb.z);
+              badCursor++;
+            } else {
+              mNormAttr.setXYZ(e * 2, pa.x, pa.y, pa.z);
+              mNormAttr.setXYZ(e * 2 + 1, pb.x, pb.y, pb.z);
             }
           }
-          siphonDiskView.innerHTML = diskParts.join('\n');
-          siphonCount.textContent = secrets.length === 1 ? '1 block siphoned off disk' : secrets.length + ' blocks siphoned off disk';
+          mNormAttr.needsUpdate = true;
+          mBadAttr.needsUpdate = true;
 
-          if (secrets.length === 0) {
-            siphonRecallView.innerHTML = 'No &gt; [!ONLY-ME] blocks found. Add one on the left to watch it siphon into CLKA v3 Level 80.';
-          } else if (siphonClearance === 0) {
-            siphonRecallView.innerHTML = secrets
-              .map(
-                (sec, idx) =>
-                  '<span class="hl-blocked">[BLOCKED · clearance L0 &lt; L80]</span>\n' +
-                  'secret #' + (idx + 1) + ' ciphertext: clka3_' + sec.hash.slice(0, 32) + '...'
-              )
-              .join('\n\n');
-          } else {
-            siphonRecallView.innerHTML = secrets
-              .map(
-                (sec, idx) =>
-                  '<span class="hl-secret">[DECRYPTED · CLKA v3 Level 80 · SPV verified]</span>\n' +
-                  escHtml(sec.text || '(empty block)')
-              )
-              .join('\n\n');
-          }
-
-          if (activeTab === 'siphon') {
-            wbStatus.className = 'wb-status';
-            wbStatusTxt.textContent = secrets.length + ' private block(s) siphoned · 0 secrets on disk';
-          }
+          dustPoints.rotation.y = t * 0.03 + sceneState.scrollSmooth * 0.8;
+          renderer.render(scene, camera);
         }
 
-        siphonEditor.addEventListener('input', () => void recomputeSiphon());
-        lensL0.addEventListener('click', () => {
-          siphonClearance = 0;
-          lensL0.classList.add('on');
-          lensL80.classList.remove('on');
-          void recomputeSiphon();
-        });
-        lensL80.addEventListener('click', () => {
-          siphonClearance = 80;
-          lensL80.classList.add('on');
-          lensL0.classList.remove('on');
-          void recomputeSiphon();
-        });
+        animate();
+      }
 
-        /* ========================
-         * 5. Tab 3: Real Web Crypto CLI Sandbox
-         * ======================== */
-        const termLog = document.getElementById('term-log');
-        const termInput = document.getElementById('term-input');
-        const termRunBtn = document.getElementById('term-run-btn');
+      /* ========================
+       * Zero-Dependency 3D Perspective Fallback (offline / airgapped)
+       * ======================== */
+      function bootCanvasFallback() {
+        canvas.setAttribute('data-engine', 'canvas2d-3d-fallback');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
 
-        const cliLedger = [];
-        let cliAnchorRoot = '';
-        let cliAnchorBatch = 0;
-        let cliLastReceipt = null;
-
-        function termPrint(text, cls) {
-          const div = document.createElement('div');
-          div.className = 'wb-term-line' + (cls ? ' ' + cls : '');
-          div.textContent = text;
-          termLog.appendChild(div);
-          termLog.scrollTop = termLog.scrollHeight;
+        function resize() {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = window.innerWidth * dpr;
+          canvas.height = window.innerHeight * dpr;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
+        window.addEventListener('resize', resize);
+        resize();
 
-        async function initCliLedger() {
-          const text = 'Customer #4821 approved for $500 refund under policy v2.3';
-          const leaf = await dsha256('nektar:v1:default#1:' + text);
-          cliLedger.push({ seq: 1, memory: 'default', text, leaf, anchored: true });
-          cliAnchorRoot = await dsha256(leaf + ':genesis');
-          cliAnchorBatch = 1;
-          termPrint('Nektar v0.1 browser sandbox (pure Web Crypto SHA-256d, zero server).', 'amber');
-          termPrint('Seeded default#1 and anchored batch anchor/1. Click a command above or type help.', '');
-        }
+        let lastTs = performance.now();
+        function frame(now) {
+          requestAnimationFrame(frame);
+          const dt = Math.min(0.05, (now - lastTs) / 1000);
+          lastTs = now;
+          const t = reducedMotion ? 0 : now * 0.001;
 
-        async function runCliCommand(raw) {
-          const line = raw.trim();
-          if (!line) return;
-          termPrint('$ ' + line, 'cmd');
-
-          const stripped = line.replace(/^nektar\s+/i, '');
-          const parts = stripped.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
-          const cmd = (parts[0] || '').toLowerCase();
-          const rest = parts.slice(1).map((p) => p.replace(/^['"]|['"]$/g, ''));
-
-          if (cmd === 'clear') {
-            termLog.innerHTML = '';
-            return;
+          if (animPlaying && realOrigRoot) {
+            animClockMs = (animClockMs + dt * 1000) % LOOP_MS;
+            applyProofStoryboard(animClockMs);
           }
-          if (cmd === 'help') {
-            termPrint('Commands: remember "<text>" | recall <query> | anchor | prove "<query>" | verify receipt.json | dock status | status | clear', 'amber');
-            return;
+
+          sceneState.scrollSmooth = lerp(sceneState.scrollSmooth, sceneState.scrollTarget, Math.min(1, dt * 6.5));
+          sceneState.vaultOpenLerp = lerp(sceneState.vaultOpenLerp, sceneState.vaultUnlocked ? 1 : 0, Math.min(1, dt * 7));
+          sceneState.tamperLerp = lerp(sceneState.tamperLerp, sceneState.tampered ? 1 : 0, Math.min(1, dt * 9));
+
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          ctx.clearRect(0, 0, w, h);
+
+          const { i0, i1, f, s } = computeChapterWeights(sceneState.scrollSmooth);
+          const isMob = w <= 960;
+          const w1 = Math.max(0, 1 - Math.abs(s - 1));
+          const w2 = Math.max(0, 1 - Math.abs(s - 2));
+          const w3 = Math.max(0, 1 - Math.abs(s - 3));
+          const w4 = Math.max(0, 1 - Math.abs(s - 4));
+
+          const cxOff = isMob ? [0, 0, 0, 0, 0] : [0, w * 0.24, -w * 0.22, w * 0.22, 0];
+          const cyOff = isMob ? [-h * 0.14, -h * 0.22, -h * 0.18, -h * 0.18, -h * 0.18] : [0, 0, 0, 0, -h * 0.14];
+          const cx = w * 0.5 + lerp(cxOff[i0], cxOff[i1], f);
+          const cy = h * 0.5 + lerp(cyOff[i0], cyOff[i1], f);
+
+          const glowCol = w1 > 0.3 && sceneState.tampered
+            ? 'rgba(248, 113, 113, 0.22)'
+            : (w2 > 0.3 && sceneState.vaultUnlocked) || w4 > 0.4
+              ? 'rgba(74, 222, 128, 0.18)'
+              : 'rgba(247, 153, 27, 0.2)';
+          const grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.min(w, h) * 0.42);
+          grad.addColorStop(0, glowCol);
+          grad.addColorStop(1, 'rgba(18, 15, 14, 0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h);
+
+          const rotY = sceneState.mouseX * 0.35 + t * 0.32;
+          const rotX = sceneState.mouseY * 0.18 + 0.2;
+          const scale = Math.min(w, h) * 0.115;
+
+          function proj(x, y, z) {
+            const x1 = x * Math.cos(rotY) - z * Math.sin(rotY);
+            const z1 = x * Math.sin(rotY) + z * Math.cos(rotY);
+            const y2 = y * Math.cos(rotX) - z1 * Math.sin(rotX);
+            const z2 = y * Math.sin(rotX) + z1 * Math.cos(rotX);
+            const persp = 8 / (8 - z2);
+            return [cx + x1 * scale * persp, cy - y2 * scale * persp, persp];
           }
-          if (cmd === 'remember') {
-            const txt = rest.join(' ').trim();
-            if (!txt) {
-              termPrint('usage: nektar remember \'Your fact here\'', 'bad');
-              return;
+
+          const pts = [];
+          for (let i = 0; i < SHARD_COUNT; i++) {
+            let x = lerp(POSES[i0][i][0], POSES[i1][i][0], f);
+            let y = lerp(POSES[i0][i][1], POSES[i1][i][1], f);
+            let z = lerp(POSES[i0][i][2], POSES[i1][i][2], f);
+            if (w1 > 0.05 && sceneState.tamperLerp > 0.01 && i === 0) {
+              x -= sceneState.tamperLerp * 1.2 * w1;
+              z += sceneState.tamperLerp * 1.1 * w1;
             }
-            const seq = cliLedger.length + 1;
-            const leaf = await dsha256('nektar:v1:default#' + seq + ':' + txt);
-            cliLedger.push({ seq, memory: 'default', text: txt, leaf, anchored: false });
-            termPrint('Committed default#' + seq + ' (CLKA v3 encrypted)', 'ok');
-            termPrint('  leaf: ' + leaf.slice(0, 32) + '... (queued for 20s NektarAnchor batch)', '');
-          } else if (cmd === 'anchor') {
-            const unanchored = cliLedger.filter((r) => !r.anchored);
-            let acc = cliAnchorRoot || 'genesis';
-            for (const item of cliLedger) {
-              acc = await dsha256(acc + ':' + item.leaf);
-              item.anchored = true;
+            pts.push(proj(x, y, z));
+          }
+
+          if (w1 > 0.05) {
+            for (let e = 0; e < MERKLE_EDGES.length; e++) {
+              const [a, b] = MERKLE_EDGES[e];
+              const isBad = sceneState.tampered && TAMPER_PATH_EDGES.has(e);
+              ctx.strokeStyle = isBad
+                ? 'rgba(248, 113, 113, ' + (w1 * 0.92).toFixed(2) + ')'
+                : 'rgba(74, 222, 128, ' + (w1 * 0.65).toFixed(2) + ')';
+              ctx.lineWidth = isBad ? 2.2 : 1.3;
+              ctx.beginPath();
+              ctx.moveTo(pts[a][0], pts[a][1]);
+              ctx.lineTo(pts[b][0], pts[b][1]);
+              ctx.stroke();
             }
-            cliAnchorRoot = acc;
-            cliAnchorBatch++;
-            termPrint('Anchored ' + unanchored.length + ' dirty fragment(s) into anchor/' + cliAnchorBatch + ' (NektarAnchor)', 'ok');
-            termPrint('  merkleRoot: ' + cliAnchorRoot.slice(0, 40) + '...', '');
-          } else if (cmd === 'recall') {
-            const q = rest.join(' ').toLowerCase();
-            const hits = cliLedger.filter((r) => !q || r.text.toLowerCase().includes(q));
-            if (hits.length === 0) {
-              termPrint('0 fragments matched "' + q + '".', 'bad');
-              return;
-            }
-            hits.forEach((h) => {
-              termPrint('[' + h.memory + '#' + h.seq + '] ' + (h.anchored ? 'SPV OK' : 'DRAFT ') + ' · ' + h.text, h.anchored ? 'ok' : 'amber');
+          }
+
+          if (w2 > 0.05) {
+            ctx.strokeStyle = sceneState.vaultUnlocked
+              ? 'rgba(74, 222, 128, ' + (w2 * 0.72).toFixed(2) + ')'
+              : 'rgba(247, 153, 27, ' + (w2 * 0.72).toFixed(2) + ')';
+            ctx.lineWidth = 1.6;
+            [1.1, 1.5, 1.9].forEach((r, idx) => {
+              const rr = r * (1 + sceneState.vaultOpenLerp * 0.45) * scale;
+              ctx.beginPath();
+              ctx.ellipse(cx, cy, rr, rr * (0.45 + idx * 0.16), t * (0.4 + idx * 0.2), 0, Math.PI * 2);
+              ctx.stroke();
             });
-          } else if (cmd === 'prove') {
-            const q = rest.filter((p) => !p.startsWith('-') && p !== 'receipt.json').join(' ').toLowerCase();
-            const hits = cliLedger.filter((r) => !q || r.text.toLowerCase().includes(q));
-            if (hits.length === 0) {
-              termPrint('prove failed closed: 0 fragments matched "' + q + '".', 'bad');
-              return;
-            }
-            if (hits.length > 1) {
-              termPrint('prove failed closed: ' + hits.length + ' fragments matched (disambiguate with a more specific query).', 'bad');
-              return;
-            }
-            const h = hits[0];
-            if (!h.anchored) {
-              h.anchored = true;
-              cliAnchorRoot = await dsha256(cliAnchorRoot + ':' + h.leaf);
-              cliAnchorBatch++;
-            }
-            const token = 'nektarr1.' + h.leaf.slice(0, 24);
-            cliLastReceipt = { seq: h.seq, text: h.text, leaf: h.leaf, root: cliAnchorRoot, token };
-            termPrint('Wrote receipt.json for default#' + h.seq + ' (anchor/' + cliAnchorBatch + ')', 'ok');
-            termPrint('  receipt: ' + token, 'amber');
-            termPrint('  merkleRoot: ' + cliAnchorRoot.slice(0, 36) + '...', '');
-          } else if (cmd === 'verify') {
-            if (!cliLastReceipt) {
-              termPrint('No receipt.json generated yet. Run: nektar prove "refund" -o receipt.json', 'amber');
-              return;
-            }
-            const t0 = performance.now();
-            const checkLeaf = await dsha256('nektar:v1:default#' + cliLastReceipt.seq + ':' + cliLastReceipt.text);
-            const ms = Math.max(0.02, performance.now() - t0).toFixed(2);
-            if (checkLeaf === cliLastReceipt.leaf) {
-              termPrint('PASS · Standalone offline verification succeeded in ' + ms + ' ms (zero SQLite)', 'ok');
-              termPrint('  cited: "' + cliLastReceipt.text + '"', '');
-              termPrint('  truthNote: Proofs establish recorded, unaltered, and derivable. Never objective truth.', '');
-            } else {
-              termPrint('FAIL · Leaf digest mismatch', 'bad');
-            }
-          } else if (cmd === 'dock') {
-            termPrint('Claude Code      live          5 memory MCP tools (stdio bridge)', 'ok');
-            termPrint('Cursor           live          5 memory MCP tools + hooks', 'ok');
-            termPrint('Codex CLI        configured    5 memory MCP tools (.codex/config.toml)', 'ok');
-            termPrint('VS Code          configured    5 memory MCP tools (.vscode/mcp.json)', 'ok');
-          } else if (cmd === 'status') {
-            termPrint('network: main (127.0.0.1:18420) · profile: memory (5 MCP tools) · market: off', 'ok');
-            termPrint('fragments: ' + cliLedger.length + ' · latest anchor: anchor/' + cliAnchorBatch + ' · root: ' + cliAnchorRoot.slice(0, 24) + '...', '');
-          } else {
-            termPrint('Unknown command "' + cmd + '". Type help to see available commands.', 'bad');
           }
 
-          if (activeTab === 'cli') {
-            wbStatus.className = 'wb-status';
-            wbStatusTxt.textContent = 'Interactive ledger active · ' + cliLedger.length + ' records';
+          if (w3 > 0.05) {
+            ctx.strokeStyle = 'rgba(247, 153, 27, ' + (w3 * 0.45).toFixed(2) + ')';
+            ctx.lineWidth = 1.2;
+            const topS = proj(0, 2.3, 0);
+            const botS = proj(0, -2.3, 0);
+            ctx.beginPath();
+            ctx.moveTo(topS[0], topS[1]);
+            ctx.lineTo(botS[0], botS[1]);
+            for (let i = 0; i < SHARD_COUNT; i++) {
+              const mid = proj(0, lerp(POSES[i0][i][1], POSES[i1][i][1], f) * 0.5, 0);
+              ctx.moveTo(pts[i][0], pts[i][1]);
+              ctx.lineTo(mid[0], mid[1]);
+            }
+            ctx.stroke();
+          }
+
+          for (let i = 0; i < SHARD_COUNT; i++) {
+            const [px, py, persp] = pts[i];
+            const isBad = w1 > 0.25 && sceneState.tampered && TAMPER_PATH_NODES.has(i);
+            const isGreen = (w1 > 0.25 && !sceneState.tampered && i === 14) || (w2 > 0.25 && sceneState.vaultUnlocked && i < 3) || (w4 > 0.3 && i % 2 === 0);
+            ctx.fillStyle = isBad ? '#f87171' : isGreen ? '#4ade80' : '#f7991b';
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(3, 5.5 * persp), 0, Math.PI * 2);
+            ctx.fill();
           }
         }
+        requestAnimationFrame(frame);
+      }
 
-        document.querySelectorAll('[data-run]').forEach((btn) => {
-          btn.addEventListener('click', () => void runCliCommand(btn.getAttribute('data-run') || ''));
-        });
-        termRunBtn.addEventListener('click', () => {
-          const val = termInput.value;
-          termInput.value = '';
-          void runCliCommand(val);
-        });
-        termInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            const val = termInput.value;
-            termInput.value = '';
-            void runCliCommand(val);
-          }
-        });
-
-        /* ========================
-         * 6. Interactive Docking Preview
-         * ======================== */
-        const DOCK_SNIPPETS = {
-          claude: {
-            cmd: 'nektar dock claude',
-            code:
-              '# Run once (non-clobbering JSON patch + hooks):\n' +
-              '$ nektar dock claude\n\n' +
-              '// Added to ~/.claude.json\n' +
-              '{\n' +
-              '  "mcpServers": {\n' +
-              '    "nektar": {\n' +
-              '      "command": "nektar",\n' +
-              '      "args": ["mcp"]\n' +
-              '    }\n' +
-              '  }\n' +
-              '}'
-          },
-          cursor: {
-            cmd: 'nektar dock cursor',
-            code:
-              '# Run once (MCP + v1 hooks + alwaysApply rule):\n' +
-              '$ nektar dock cursor\n\n' +
-              '// Added to ~/.cursor/mcp.json\n' +
-              '{\n' +
-              '  "mcpServers": {\n' +
-              '    "nektar": {\n' +
-              '      "command": "nektar",\n' +
-              '      "args": ["mcp"]\n' +
-              '    }\n' +
-              '  }\n' +
-              '}'
-          },
-          codex: {
-            cmd: 'nektar dock codex',
-            code:
-              '# Validated TOML merge (existing servers preserved):\n' +
-              '$ nektar dock codex\n\n' +
-              '# Added to ~/.codex/config.toml\n' +
-              '[mcp_servers.nektar]\n' +
-              'command = "nektar"\n' +
-              'args = ["mcp"]'
-          },
-          vscode: {
-            cmd: 'nektar dock vscode',
-            code:
-              '# Wires VS Code MCP servers cleanly:\n' +
-              '$ nektar dock vscode\n\n' +
-              '// Added to User/mcp.json\n' +
-              '{\n' +
-              '  "servers": {\n' +
-              '    "nektar": {\n' +
-              '      "type": "stdio",\n' +
-              '      "command": "nektar",\n' +
-              '      "args": ["mcp"]\n' +
-              '    }\n' +
-              '  }\n' +
-              '}'
-          },
-          openclaw: {
-            cmd: 'nektar dock openclaw',
-            code:
-              '# Conflict-free MCP server + SKILL.md (or pass --native-slot):\n' +
-              '$ nektar dock openclaw\n\n' +
-              '// Added to ~/.openclaw/openclaw.json\n' +
-              '{\n' +
-              '  "mcp": {\n' +
-              '    "servers": {\n' +
-              '      "nektar": { "command": "nektar", "args": ["mcp"] }\n' +
-              '    }\n' +
-              '  }\n' +
-              '}'
-          },
-          project: {
-            cmd: 'nektar dock --project',
-            code:
-              '# Commit team-shareable memory config into any Git repo:\n' +
-              '$ nektar dock --project\n\n' +
-              '  + .mcp.json\n' +
-              '  + .agents/skills/nektar-memory/SKILL.md\n' +
-              '  + .cursor/rules/nektar-memory.mdc'
-          }
-        };
-
-        let activeDock = 'claude';
-        const dockCodeView = document.getElementById('dock-code-view');
-        const dockCopyBtn = document.getElementById('dock-copy-btn');
-
-        function syncDock() {
-          document.querySelectorAll('[data-dock]').forEach((b) => {
-            b.classList.toggle('on', b.getAttribute('data-dock') === activeDock);
-          });
-          dockCodeView.textContent = DOCK_SNIPPETS[activeDock].code;
-        }
-
-        document.querySelectorAll('[data-dock]').forEach((b) => {
-          b.addEventListener('click', () => {
-            activeDock = b.getAttribute('data-dock') || 'claude';
-            syncDock();
-          });
-        });
-
-        dockCopyBtn.addEventListener('click', async () => {
-          const cmd = DOCK_SNIPPETS[activeDock].cmd;
-          await navigator.clipboard.writeText(cmd).catch(() => {});
-          dockCopyBtn.textContent = 'Copied ✓';
-          showToast('Copied: ' + cmd);
-          setTimeout(() => (dockCopyBtn.textContent = 'Copy dock command'), 1500);
-        });
-
-        /* Boot all 3 interactive engines */
-        syncDock();
-        void loadProofScenario('refund');
-        void recomputeSiphon();
-        void initCliLedger();
-      })();
+      bootThreeScene().catch(() => {
+        bootCanvasFallback();
+      });
     </script>
   </body>
 </html>

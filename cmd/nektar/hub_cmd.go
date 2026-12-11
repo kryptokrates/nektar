@@ -26,7 +26,7 @@ import (
 
 const hubUsage = `nektar hub — Connect to, deploy, or operate a Nektar Hub (Linux / macOS / Windows)
 
-  nektar hub list                       list connected Hubs, verified peers, and available Capsules/Boxes (alias: ls)
+  nektar hub list                       list connected Hubs, verified peers, and available Capsules (alias: ls)
   nektar hub join <domain-or-url>       connect your node to a community Hub
   nektar hub leave <domain-or-url>      disconnect your node from a Hub
   nektar hub up [options]               deploy a zero-Docker Nektar Hub on this machine

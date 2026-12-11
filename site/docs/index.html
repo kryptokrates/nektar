@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="../site.css?v=4" />
+    <link rel="stylesheet" href="../site.css?v=5" />
   </head>
   <body>
     <header class="site-header solid">
@@ -56,7 +56,7 @@
       <!-- Center Single-Column Reference -->
       <main class="docs-main">
         <div class="docs-mob-bar">
-          <input type="search" class="docs-search" id="cmd-search-mob" placeholder="Filter commands &amp; subcommands…" aria-label="Filter commands" />
+          <input type="search" class="docs-search" id="cmd-search-mob" placeholder="Filter commands…" aria-label="Filter commands" />
           <div class="role-filter" id="role-filter-mob" role="tablist" aria-label="Filter by role">
             <button type="button" class="on" data-role="all">All</button>
             <button type="button" data-role="ai">Core</button>
@@ -255,7 +255,7 @@
                   ['dock status [--json]', 'Show per-app connection health (live | restart app | configured | skill only | needs repair)'],
                   ['--project [dir]', 'Write team-shareable .mcp.json + .agents/skills/nektar-memory/SKILL.md + .cursor/rules/nektar-memory.mdc'],
                   ['--no-hooks / --native-slot / --dry / --uninstall', 'MCP-only mode, OpenClaw exclusive plugins.slots.memory opt-in, dry-run diff preview, or clean revert'],
-                  ['dock hook <session-start|prefetch|verify-receipt|outcome> [--client auto|claude|codex|cursor|gemini]', 'Zero-Node Go lifecycle hooks across Claude Code, Codex (.codex/hooks.json), Cursor, and Gemini CLI'],
+                  ['dock hook <session-start|pre-compact|prefetch|action|verify-receipt|outcome> [--client auto|claude|codex|cursor|gemini]', 'Zero-Node Go lifecycle hooks across Claude Code, Codex (.codex/hooks.json), Cursor, and Gemini CLI'],
                   ['nektar mcp [--direct] [--enable-market]  (or dock mcp)', 'Run the stdio MCP bridge (auto-bridges to your running daemon with zero SQLite lock contention)']
                 ],
                 example: 'nektar dock --client auto --dry\nnektar dock status\nnektar dock --project'
@@ -287,11 +287,12 @@
                 roles: ['ai', 'operator'],
                 roleText: 'Core default',
                 keywords: 'write commit store fragment positional text anchor branch group public clka',
-                sig: "nektar remember '<text>' [-memory default] [-branch main] [-path P] [-m MSG] [-public] [-anchor] [-group ID] [-json]",
+                sig: "nektar remember '<text>' [-memory default] [-branch main] [-path P] [-m MSG] [-public] [-anchor] [-group ID] [-supersedes N | -contradicts N] [-json]",
                 desc: 'Commit a provenance-signed fact into a local Memory (CLKA v3 encrypted by default; wrap text in single quotes to avoid shell $ expansion).',
                 flags: [
                   ["'<text>'", 'Positional fact or note text to sign and store (use nektar mem commit -file for files)'],
                   ['-memory <name> / -branch <br> / -path <p> / -m <msg>', 'Target Memory workspace (defaults to active HEAD), branch, tree path, or commit message'],
+                  ['-claim TXT / -supersedes N / -contradicts N / -from-receipt TOK', 'Attach explicit atomic claims, supersede or contradict a prior seq, or commit a verified nektarr1.* receipt as a derived AORG vertex'],
                   ['-public / -anchor / -group <borg-id> / -json', 'Store plaintext, force immediate BSV anchor, seal for a Borg BRC-369 group, or emit JSON']
                 ],
                 example: "nektar remember 'Customer #4821 approved for $500 refund under policy v2.3'"
@@ -361,15 +362,15 @@
                 roles: ['operator'],
                 roleText: 'Git VCS & MD Sync (help --all)',
                 keywords: 'git branch merge diff tag export import ingest watch unwatch mdsync only-me secrets embed checkout forget rm',
-                sig: 'nektar mem <list|switch|commit|recall|anchor|forget|rm|log|show|diff|tree|checkout|branch|merge|tag|export|import|ingest|watch|unwatch|embed>',
-                desc: 'Git-compatible Memory VCS, local folder/Obsidian ingestion, CommonMark .md plan synchronization with > [!ONLY-ME] secret siphoning off disk into CLKA Level 80, GDPR-style crypto-shredding, .nkt Capsule export/import, and optional local embeddings.',
+                sig: 'nektar mem <list|switch|commit|recall|anchor|forget|rm|log|show|diff|tree|checkout|branch|merge|tag|export|import|ingest|watch|unwatch|unseal|embed>',
+                desc: 'Git-compatible Memory VCS, local folder/Obsidian ingestion, CommonMark .md plan synchronization with > [!ONLY-ME] secret siphoning off disk into CLKA v3 Level 80, GDPR-style crypto-shredding, .nkt Capsule export/import, and optional local embeddings.',
                 flags: [
                   ['list | switch <memory> [branch] [-c]', 'List Memories, branches, commits, and anchor/<N> tags, or switch/create branches'],
                   ['commit|remember [-m MSG] [-text TXT | -file F] [-path P] [-anchor]', 'Commit text or local files into the active Memory DAG'],
                   ['log | show | diff | tree | checkout | branch | merge | tag', 'Inspect signed commit history, diff revisions, materialize a workspace, or 3-way merge branches'],
                   ['forget <seq>  /  rm <path>  /  anchor', 'Crypto-shred a fragment with epoch rotation, remove a path from HEAD, or trigger immediate BSV anchoring'],
                   ['export [-memory M] [-since anchor/0] -out f.nkt  /  import <file.nkt>', 'Export full/delta snapshots or offline-SPV-verify & 3-way merge .nkt Capsules'],
-                  ['ingest <file|dir> [--dry-run]  /  watch|unwatch <dir-or-md>', 'Chunk local files/Obsidian vaults (~400-word sections) or live-sync .md plans & siphon > [!ONLY-ME] blocks into encrypted Level 80'],
+                  ['ingest <file|dir> [--dry-run]  /  watch|unwatch <dir-or-md>  /  unseal <file.md>', 'Chunk local files/Obsidian vaults (~400-word sections), live-sync .md plans & siphon > [!ONLY-ME] blocks into CLKA v3 Level 80, or unseal back to disk'],
                   ['embed <status|setup|set|reindex|test> [--model bge-m3]', 'Configure optional private local neural recall (Ollama / LM Studio / llama.cpp)']
                 ],
                 example: 'nektar mem watch ./PLAN.md\nnektar mem export -memory default -out audit-snapshot.nkt'
@@ -431,9 +432,9 @@
                 desc: 'Preview Hub offers at 0 sats, manually buy or sell fail-closed PII-scrubbed .nkt Capsules atomically via BRC-29 + BRC-369 (and the Rúnar DisclosureSale escrow), and manage operator spending policies & the ~/.nektar/KILL switch.',
                 flags: [
                   ['search [query] [-domains CSV] [-max N] [-limit N]', 'Preview ranked Hub offers at 0 sats without spending'],
-                  ['buy [question] [-domains ops] [-max 100] [-from handle@domain]', 'Manually settle, SPV-verify, and 3-way merge a .nkt Capsule'],
-                  ['want [-domains ops] [-question Q] [-max 100]', 'Low-level market buy query over LightBSV Discovery Hubs'],
-                  ['sell [-memory M] [-text TXT | -file F] [-domains ops] [-price 50]', 'Run fail-closed secret/PII scrubbing, anchor, and publish an OfferAd'],
+                  ['buy [question] [-domains ops] [-max 100] [-timeout 5m] [-from handle@domain]', 'Manually settle, SPV-verify, and 3-way merge a .nkt Capsule'],
+                  ['want [-domains ops] [-question Q] [-max 200]', 'Low-level market buy query over LightBSV Discovery Hubs'],
+                  ['sell [-memory M] [-text TXT | -file F] [-domains ops] [-price 50] [-query-price N] [-sub-price N -sub-days 30]', 'Run fail-closed secret/PII scrubbing, anchor, and publish a spot, per-query, or subscription OfferAd'],
                   ['policy <approve --preset buyer|seller|both | list | revoke ID>', 'Approve or revoke operator spending caps (enforced alongside SpendGuard & ~/.nektar/KILL)']
                 ],
                 example: 'nektar market search -domains ops "SQLite WAL"\nnektar market buy -domains ops -max 100 "SQLite lock tuning"'
@@ -498,7 +499,7 @@
           ['recall', 'Hybrid SQLite FTS5 BM25 + Google Mangle + Knowledge DAG + optional local HNSW recall (supports atCommit: "anchor/<N>" time-travel, lineageSeq, and commit-DAG catchUp deltas).'],
           ['remember', 'Commit, update, supersede, or contradict a provenance-signed fact or file (CLKA v3 encrypted by default; supports path, branch, claims, refines, fromReceipt, borgGroup, public, and autoAnchor).'],
           ['groundedAnswer', 'Check structured claims against cited fragments via quote + Google Mangle Datalog grounding, strip hallucinations, and mint a signed nektarr1.* Receipt + verifyUrl.'],
-          ['verify', 'Verify nektarr1.* receipts, SPV anchor chains, MMR consistency, selective-disclosure fields/claims, or export standalone .receipt.json AuditBundles (action: "prove").'],
+          ['verify', 'Verify nektarr1.* receipts, SPV anchor chains, compact/MMR consistency proofs, selective-disclosure fields/claims, or export standalone .receipt.json AuditBundles (action: receipt|prove|spv|compact|consistency|fields|claims).'],
           ['memory', 'Git-native Memory, Markdown plan sync & .nkt Capsule lifecycle: list, read, tree, log, show, diff, branch, merge, tag, rm, forget, anchor, export, import, ingest, watch, unwatch, sync.']
         ];
 
@@ -515,15 +516,16 @@
         const REST_ROWS = [
           ['GET /v1/health, /healthz, /readyz, /v1/openapi.json', 'Liveness/readiness probes (PoW header freshness, broadcaster breakers, disk guard) and OpenAPI 3.1 route specification'],
           ['POST /mcp, GET /.well-known/nektar, POST /.well-known/auth', 'Streamable HTTP MCP endpoint (5-tool memory default; 8-tool agent with --enable-market), node card, and BRC-104 mutual auth handshake'],
-          ['GET /v1/dock/detect, POST /v1/dock/{apply|probe}', '21-client detection with config drift checks, non-clobbering dock/repair, live client activity telemetry, and real stdio MCP probes'],
+          ['GET /v1/dock/detect, POST /v1/dock/{apply|probe|verify}', '21-client detection with config drift checks, non-clobbering dock/repair, live client activity telemetry, and real stdio MCP probes'],
           ['POST /v1/remember, POST /v1/recall, POST /v1/catch-up, POST /v1/answer, GET /v1/lineage/{shard}/{seq}', 'Core memory write, hybrid recall, commit-DAG catch-up deltas, grounded nektarr1.* answer minting, and bi-temporal AORG lineage'],
           ['GET /v1/sync/status, POST /v1/sync', 'Zero-plaintext cross-machine personal Memory sync status and manual trigger'],
-          ['POST /v1/verify/bundle, GET /verify, GET|POST /v1/verify', 'Standalone .receipt.json AuditBundle verification (zero SQLite, up to 8 MiB), drag-and-drop /verify UI, and compact token verifier'],
-          ['GET|POST|PUT /v1/memories/{repo}[/tree|/diff|/file|/capsule]', 'Browse, edit, diff, and export Git-versioned Memories as offline-verifiable .nkt Capsules'],
+          ['POST /v1/verify/bundle, GET /verify, GET|POST /v1/verify, GET /v1/verify/{token}', 'Standalone .receipt.json AuditBundle verification (zero SQLite, up to 8 MiB), drag-and-drop /verify UI, and compact token verifier'],
+          ['GET /v1/memories/{repo}[/tree|/log|/diff|/tags|/capsule], POST /v1/memories/{repo}/{commit|branches|merge|tags|checkout|prove-fields|rotate}, PUT|DELETE /v1/memories/{repo}/file, POST /v1/memories/unseal', 'Browse, commit, branch, merge, diff, unseal Only Me blocks, and export Git-versioned Memories as offline-verifiable .nkt Capsules'],
           ['POST /v1/capsules/inspect, POST /v1/capsules/import', 'Offline SPV verification and 3-way merge for .nkt Capsules (up to 68 MiB)'],
+          ['GET|PUT /v1/secrets/{vault}/{name...}, GET /v1/vault/{mount}/data/{name...}', 'Encrypted LightBSV bsecret vaults and KV v2 secret reads'],
           ['GET /v1/embeddings/status, POST /v1/embeddings/{config|pull|reindex}', 'Configure optional private local semantic recall (Ollama / LM Studio / llama.cpp)'],
           ['GET /state, GET /events, GET /v1/telemetry, GET /v1/metrics', 'Dashboard state snapshot, zero-poll EventBus SSE stream, Hub/Alert telemetry, and Prometheus scrape endpoint'],
-          ['GET /v1/wallet[/actions|/qr|/desktop], POST /v1/wallet/{sync|fund-desktop|send|sweep|import|spendguard}, POST /v1/auth/brc100', 'Embedded BRC-100 wallet status, deposit QR, BSV Desktop (:3321) 1-click funding & unlock, and SpendGuard caps'],
+          ['GET /v1/wallet[/actions|/baskets|/desktop|/ledger|/qr|/utxos], POST /v1/wallet/{sync|fund-desktop|send|sweep|import|consolidate|fuel|spendguard}, POST /v1/auth/brc100', 'Embedded BRC-100 wallet status, deposit QR, BSV Desktop (:3321) 1-click funding & unlock, UTXO management, and SpendGuard caps'],
           ['POST /v1/market/{purchase|direct-quote|query|subscriptions|acquire|probe-query}, GET /v1/market/feeds/{shard}, GET|POST|DELETE /v1/policies, POST /v1/automation/kill', 'Opt-in manual Capsule purchase, BRC-105 metered queries & shard feeds, operator spend policies, and emergency KILL switch']
         ];
 

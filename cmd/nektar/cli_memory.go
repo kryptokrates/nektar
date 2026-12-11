@@ -625,7 +625,7 @@ func cmdVerify(args []string) error {
 		fmt.Fprintf(fs.Output(), "Usage: nektar verify <receipt.json | nektarr1.* | file.nkt> [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
-	token := fs.String("token", "", "Receipt token (nektarr1...., nektarx1...., nektardr2...., or nektarrep2....)")
+	token := fs.String("token", "", "Receipt token (nektarr1.... or nektardr2....)")
 	bundlePath := fs.String("bundle", "", "Verify a standalone offline §16 AuditBundle JSON file (zero SQLite required)")
 	exportBundle := fs.String("export-bundle", "", "Export a self-contained §16 AuditBundle JSON file for -token")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")

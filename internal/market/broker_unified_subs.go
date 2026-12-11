@@ -841,6 +841,7 @@ func (b *Broker) SyncAllSubscriptionsNow(ctx context.Context, memoryFilter strin
 	}
 	filter := strings.TrimSpace(memoryFilter)
 	var results []UnifiedSubSyncResult
+	var firstErr error
 	seenSelfStream := map[string]bool{}
 	for _, sub := range subs {
 		if sub.Role == "subscriber" {
@@ -856,8 +857,8 @@ func (b *Broker) SyncAllSubscriptionsNow(ctx context.Context, memoryFilter strin
 		if res != nil {
 			results = append(results, *res)
 		}
-		if sErr != nil && len(results) == 0 {
-			return results, sErr
+		if sErr != nil && firstErr == nil {
+			firstErr = sErr
 		}
 	}
 	// Even on a brand-new Device B with zero local `shard_subscriptions` rows yet, discover the Hub's
@@ -882,7 +883,7 @@ func (b *Broker) SyncAllSubscriptionsNow(ctx context.Context, memoryFilter strin
 			}
 		}
 	}
-	return results, nil
+	return results, firstErr
 }
 
 func (b *Broker) syncOneLightBSVSubscription(ctx context.Context, sub store.ShardSubscription) (*UnifiedSubSyncResult, error) {

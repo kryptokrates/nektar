@@ -454,12 +454,14 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 			sp.node.name, pubRes.BlogsStream, pubRes.Seq, pubRes.Skipped, pubRes.HeadCommit[:12])
 	}
 
+	// Allow the live Hub's 100ms `blogs` `ls_log` journal_sync to index all 3 org streams before pulling.
+	time.Sleep(350 * time.Millisecond)
 	for _, n := range orgs {
 		syncRes, sErr := n.broker.SyncAllSubscriptionsNow(ctx, jointShard)
 		if sErr != nil {
-			t.Fatalf("[Stage 3] %s SyncAllSubscriptionsNow on live Hub failed: %v", n.name, sErr)
+			t.Fatalf("[Stage 3] %s SyncAllSubscriptionsNow on live Hub failed: %v (res=%+v)", n.name, sErr, syncRes)
 		}
-		t.Logf("[Stage 3] %s synced %d 1-way streams on live Hub", n.name, len(syncRes))
+		t.Logf("[Stage 3] %s synced %d 1-way streams on live Hub: %+v", n.name, len(syncRes), syncRes)
 	}
 
 	// Verify 0 echo batches when publishing again after 3-org mesh merge!
@@ -531,6 +533,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	time.Sleep(350 * time.Millisecond)
 	if _, err := orgB.broker.SyncAllSubscriptionsNow(ctx, jointShard); err != nil {
 		t.Fatalf("[Stage 4] Org B Epoch 2 sync failed: %v", err)
 	}
@@ -573,6 +576,7 @@ func TestLiveTestnetThreeOrgOneWaySubscriptions(t *testing.T) {
 	if _, err := orgB.broker.PublishSubscriptionDelta(ctx, jointShard); err != nil {
 		t.Fatal(err)
 	}
+	time.Sleep(350 * time.Millisecond)
 	_, _ = orgC.broker.SyncAllSubscriptionsNow(ctx, jointShard)
 	cuC2, err := orgC.mem.CatchUp(ctx, memory.CatchUpInput{
 		Memory:      jointShard,

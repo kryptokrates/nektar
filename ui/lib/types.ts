@@ -1242,24 +1242,6 @@ export type HubCatalogEntry = {
   error?: string
 }
 
-export type BoxCatalogItem = {
-  shard: string
-  name: string
-  version: string
-  commitHash: string
-  executionMode: string
-  callPriceSats: number
-  sellerPub: string
-  bboxOffice?: string
-  invokeUrl?: string
-  unsealUrl?: string
-  inputSchema?: unknown
-  outputSchema?: unknown
-  domains?: string[]
-  updatedAt?: number
-  hubUrl?: string
-}
-
 export type VerifiedSpan = {
   start: number
   end: number

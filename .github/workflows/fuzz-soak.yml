@@ -35,10 +35,8 @@ jobs:
           go test -fuzz=FuzzReadEncryptedCapsuleStream -fuzztime=15s ./internal/memrepo
           go test -fuzz=FuzzParseGroundFactNoRuleInjection -fuzztime=15s ./internal/reasoning
           go test -fuzz=FuzzEvalDatalogAndStratification -fuzztime=15s ./internal/reasoning
-          go test -fuzz=FuzzCedarProveLevelIsolationSoundness -fuzztime=15s ./internal/policy
-          go test -fuzz=FuzzJSONSchemaDefinitionAndValidation -fuzztime=15s ./internal/sandbox
-          go test -fuzz=FuzzVerifyExecutionReceipt -fuzztime=15s ./internal/sandbox
-          go test -fuzz=FuzzDecodeNektarAnchorAndCompact -fuzztime=15s ./internal/contracts
+          go test -fuzz=FuzzScrub -fuzztime=15s ./internal/policy
+          go test -fuzz=FuzzDecodeNektarAnchor -fuzztime=15s ./internal/contracts
           go test -fuzz=FuzzVerifySaleOfferV2V3 -fuzztime=15s ./internal/contracts
 
   soak-e2-micro:

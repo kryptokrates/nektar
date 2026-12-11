@@ -1371,28 +1371,6 @@
     font-size: 12.5px;
     color: var(--ink);
   }
-  .seg {
-    display: inline-flex;
-    background: var(--surf2);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 2px;
-  }
-  .seg button {
-    background: none;
-    border: 0;
-    padding: 0.2rem 0.55rem;
-    border-radius: 4px;
-    font-size: 11.5px;
-    color: var(--mut);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .seg button.on {
-    background: var(--surf);
-    color: var(--ink);
-    font-weight: 600;
-  }
   .chk {
     display: inline-flex;
     align-items: center;
@@ -1448,34 +1426,6 @@
     align-items: center;
     gap: 0.32rem;
   }
-  .box-inspector {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  }
-  .bi-hd {
-    padding: 1rem 1.15rem;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .bi-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .bi-hd h3 {
-    margin: 0;
-    font-size: 16px;
-  }
-  .bi-body {
-    padding: 1rem 1.15rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.65rem;
-    overflow-y: auto;
-  }
   .box-area {
     width: 100%;
     background: var(--bg);
@@ -1485,20 +1435,6 @@
     font-size: 12.5px;
     color: var(--ink);
     resize: vertical;
-  }
-  .box-out {
-    padding: 0.75rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surf2);
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-  .box-out pre {
-    margin: 0;
-    white-space: pre-wrap;
-    color: var(--ink);
   }
   .tab-scroll {
     flex: 1;

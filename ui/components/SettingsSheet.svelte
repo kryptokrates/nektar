@@ -1281,15 +1281,6 @@
     gap: 0.25rem;
     padding-top: 0.35rem;
   }
-  .zk-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.55rem 0.65rem;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 7px;
-  }
   .fld {
     display: flex;
     flex-direction: column;
@@ -1390,13 +1381,6 @@
     flex-wrap: wrap;
     gap: 0.35rem;
     line-height: 1.4;
-  }
-  .zk-meta {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-    color: var(--mut);
   }
   .ok {
     color: var(--ok);

@@ -44,20 +44,9 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 		defer func() { _ = hubNode.Close() }()
 	}
 
-	// Mock upstream LLM capturing L0 proxy memory injection!
-	var capturedOpenAIBody string
-	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		capturedOpenAIBody = string(b)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"chatcmpl-1","choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
-	}))
-	defer mockLLM.Close()
-
 	app, err := NewApp(mem, mkt, Config{
-		ToolPrices:     map[string]uint64{"groundedAnswer": 100},
-		OpenAIUpstream: mockLLM.URL,
-		Hub:            hubNode,
+		ToolPrices: map[string]uint64{"groundedAnswer": 100},
+		Hub:        hubNode,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -141,39 +130,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 		t.Fatalf("expected green receipt verdict, got %+v", ver)
 	}
 
-	// 5. L0 Transparent OpenAI Memory Proxy injects verified memory context!
-	proxyReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/proxy/openai/v1/chat/completions",
-		strings.NewReader(`{"model":"gpt-4o","messages":[{"role":"user","content":"What is Nektar v0.1?"}]}`))
-	proxyReq.Header.Set("Content-Type", "application/json")
-	proxyReq.Header.Set("X-Nektar-Shard", "ops")
-	proxyResp, err := http.DefaultClient.Do(proxyReq)
-	if err != nil || proxyResp.StatusCode != http.StatusOK {
-		t.Fatalf("L0 OpenAI proxy failed: %+v %v", proxyResp, err)
-	}
-	proxyResp.Body.Close()
-	if !strings.Contains(capturedOpenAIBody, "Nektar v0.1 compiles into one static Go binary.") {
-		t.Fatalf("expected L0 proxy to inject verified shard memory into OpenAI messages, got: %s", capturedOpenAIBody)
-	}
-
-	// 6. A2A Agent Card & JSON-RPC 2.0!
-	cardResp, err := http.Get(ts.URL + "/.well-known/agent.json")
-	if err != nil || cardResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /.well-known/agent.json failed: %+v %v", cardResp, err)
-	}
-	cardResp.Body.Close()
-
-	a2aResp, err := http.Post(ts.URL+"/a2a", "application/json",
-		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"memory/verify","params":{"token":"`+ga.ReceiptToken+`"}}`))
-	if err != nil || a2aResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /a2a failed: %+v %v", a2aResp, err)
-	}
-	a2aBody, _ := io.ReadAll(a2aResp.Body)
-	a2aResp.Body.Close()
-	if !strings.Contains(string(a2aBody), `"verdict":"green"`) {
-		t.Fatalf("unexpected A2A verify response: %s", string(a2aBody))
-	}
-
-	// 7. Embedded go-workflows runs in-process.
+	// 5. Embedded go-workflows runs in-process.
 	wc, err := mkt.StartWorkflows(ctx, t.TempDir())
 	if err != nil || wc == nil || !wc.IsRunning() {
 		t.Fatalf("StartWorkflows failed: %v", err)

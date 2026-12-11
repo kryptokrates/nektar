@@ -66,37 +66,11 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var capturedAuth, capturedAnthropicBody string
-	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capturedAuth = r.Header.Get("Authorization")
-		raw, _ := io.ReadAll(r.Body)
-		if strings.HasPrefix(r.URL.Path, "/v1/messages") {
-			capturedAnthropicBody = string(raw)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"msg_1","content":[{"type":"text","text":"answer"}]}`))
-			return
-		}
-		if strings.Contains(string(raw), `"stream":true`) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			fl, _ := w.(http.Flusher)
-			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"))
-			if fl != nil {
-				fl.Flush()
-			}
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"chatcmpl-1","choices":[{"message":{"role":"assistant","content":"hi"}}]}`))
-	}))
-	defer mockUpstream.Close()
-
 	app, err := NewApp(mem, mkt, Config{
-		APIToken:          "agent-secret-tok",
-		OperatorToken:     "op-secret-tok",
-		ToolProfile:       "agent",
-		OpenAIUpstream:    mockUpstream.URL,
-		AnthropicUpstream: mockUpstream.URL,
-		Hub:               hubNode,
+		APIToken:      "agent-secret-tok",
+		OperatorToken: "op-secret-tok",
+		ToolProfile:   "agent",
+		Hub:           hubNode,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +78,7 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// 1. Auth gates on /v1/status, /v1/wallet, and POST /a2a; /v1/health remains public.
+	// 1. Auth gates on /v1/status and /v1/wallet; /v1/health remains public.
 	if resp, err := http.Get(ts.URL + "/v1/health"); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("GET /v1/health expected 200, got %+v %v", resp, err)
 	}
@@ -115,11 +89,6 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
-	a2aUnauth, _ := http.Post(ts.URL+"/a2a", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"memory/recall"}`))
-	if a2aUnauth.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("POST /a2a without auth expected 401, got %d", a2aUnauth.StatusCode)
-	}
-	a2aUnauth.Body.Close()
 
 	// 2. Agent ToolProfile must block operator-only tools like borgGroup.
 	reqTool, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/borgGroup", strings.NewReader(`{"action":"list"}`))
@@ -130,36 +99,7 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	}
 	respTool.Body.Close()
 
-	// 3. L0 Proxy composite key `nkt:<nektarTok>:<providerKey>` + SSE streaming + Anthropic array system.
-	reqProxy, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/proxy/openai/v1/chat/completions",
-		strings.NewReader(`{"model":"gpt-4o","stream":true,"messages":[{"role":"user","content":"Chronicle height?"}]}`))
-	reqProxy.Header.Set("Content-Type", "application/json")
-	reqProxy.Header.Set("Authorization", "Bearer nkt:agent-secret-tok:sk-real-openai")
-	respProxy, err := http.DefaultClient.Do(reqProxy)
-	if err != nil || respProxy.StatusCode != 200 {
-		t.Fatalf("L0 OpenAI proxy failed: %+v %v", respProxy, err)
-	}
-	bodyProxy, _ := io.ReadAll(respProxy.Body)
-	respProxy.Body.Close()
-	if capturedAuth != "Bearer sk-real-openai" || !strings.Contains(string(bodyProxy), "[DONE]") {
-		t.Fatalf("unexpected proxy auth=%q body=%q", capturedAuth, string(bodyProxy))
-	}
-
-	reqAnth, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/proxy/anthropic/v1/messages",
-		strings.NewReader(`{"model":"claude-3-7-sonnet","system":[{"type":"text","text":"Be concise."}],"messages":[{"role":"user","content":"Chronicle activation?"}]}`))
-	reqAnth.Header.Set("Content-Type", "application/json")
-	reqAnth.Header.Set("X-Nektar-Token", "agent-secret-tok")
-	reqAnth.Header.Set("x-api-key", "sk-ant-real")
-	respAnth, err := http.DefaultClient.Do(reqAnth)
-	if err != nil || respAnth.StatusCode != 200 {
-		t.Fatalf("L0 Anthropic proxy failed: %+v %v", respAnth, err)
-	}
-	respAnth.Body.Close()
-	if !strings.Contains(capturedAnthropicBody, "943816") || !strings.Contains(capturedAnthropicBody, "Be concise.") {
-		t.Fatalf("expected Anthropic array system to preserve prompt and inject recall, got: %s", capturedAnthropicBody)
-	}
-
-	// 4. MCP OAuth 2.1 PKCE end-to-end flow!
+	// 3. MCP OAuth 2.1 PKCE end-to-end flow!
 	regResp, err := http.Post(ts.URL+"/oauth/register", "application/json", strings.NewReader(`{"client_name":"test-client","redirect_uris":["http://127.0.0.1/cb"]}`))
 	if err != nil || regResp.StatusCode != http.StatusCreated {
 		t.Fatalf("POST /oauth/register failed: %+v %v", regResp, err)

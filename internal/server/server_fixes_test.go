@@ -255,7 +255,7 @@ func TestMCPPaywallGatesResourcesRead(t *testing.T) {
 	}
 }
 
-func TestProxyRefusesRedirectSSRFAndDrainsBackgroundOnClose(t *testing.T) {
+func TestAppCloseDrainsBackgroundGoroutines(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -272,44 +272,9 @@ func TestProxyRefusesRedirectSSRFAndDrainsBackgroundOnClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	mkt := market.NewEngine(mem, market.DefaultPolicy())
-
-	var followed atomic.Bool
-	internalTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		followed.Store(true)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer internalTarget.Close()
-
-	redirectUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, internalTarget.URL+"/secret", http.StatusFound)
-	}))
-	defer redirectUpstream.Close()
-
-	app, err := NewApp(mem, mkt, Config{
-		OpenAIUpstream: redirectUpstream.URL,
-	})
+	app, err := NewApp(mem, mkt, Config{})
 	if err != nil {
 		t.Fatal(err)
-	}
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
-
-	cli := &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/proxy/openai/v1/chat/completions",
-		strings.NewReader(`{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}`))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := cli.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("expected proxy to return 302 without following redirect, got %d", resp.StatusCode)
-	}
-	if followed.Load() {
-		t.Fatal("proxy followed upstream 3xx redirect (SSRF/credential-leak regression)")
 	}
 
 	// Verify app.Close() cancels bgCtx and waits for tracked background goroutines.

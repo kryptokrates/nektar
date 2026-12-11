@@ -162,16 +162,16 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 		t.Fatalf("unexpected /v1/verify?r= body: %s", string(vBody))
 	}
 
-	// 6. Hermes agent card discovery checks `name == "nektar"`!
-	cResp, err := http.Get(ts.URL + "/.well-known/agent.json")
+	// 6. Discovery manifest (/.well-known/nektar) exposes /mcp!
+	cResp, err := http.Get(ts.URL + "/.well-known/nektar")
 	if err != nil || cResp.StatusCode != http.StatusOK {
 		t.Fatal(err)
 	}
-	var card map[string]any
-	_ = json.NewDecoder(cResp.Body).Decode(&card)
+	var wk map[string]any
+	_ = json.NewDecoder(cResp.Body).Decode(&wk)
 	cResp.Body.Close()
-	if card["name"] != "nektar" {
-		t.Fatalf("expected agent.json name==\"nektar\" for Hermes discovery, got %v", card["name"])
+	if wk["mcp"] != "/mcp" {
+		t.Fatalf("expected /.well-known/nektar mcp==\"/mcp\", got %v", wk["mcp"])
 	}
 
 	// 7. Policy creation + bare-origin hub join!

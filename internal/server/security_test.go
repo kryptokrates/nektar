@@ -67,25 +67,12 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Mock LLM upstream to verify L0 proxy strips Nektar creds and never injects secret/Borg fragments.
-	var upstreamAuth, upstreamBody string
-	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		upstreamAuth = r.Header.Get("Authorization")
-		b, _ := io.ReadAll(r.Body)
-		upstreamBody = string(b)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"chatcmpl-sec","choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
-	}))
-	defer mockLLM.Close()
-
 	app, err := NewApp(mem, mkt, Config{
-		ListenAddr:       "127.0.0.1:18420",
-		APIToken:         "agent-api-secret",
-		OperatorToken:    "operator-root-secret",
-		ToolProfile:      "operator",
-		ToolPrices:       map[string]uint64{"remember": 100},
-		OpenAIUpstream:   mockLLM.URL,
-		ExposeWalletWire: true,
+		ListenAddr:    "127.0.0.1:18420",
+		APIToken:      "agent-api-secret",
+		OperatorToken: "operator-root-secret",
+		ToolProfile:   "operator",
+		ToolPrices:    map[string]uint64{"remember": 100},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +108,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		t.Fatalf("/card JSON leaked private state: %s", string(cardBody))
 	}
 
-	// 5. APIToken (non-operator) must be rejected (403) on operator-only routes (pair-code, fund-desktop, wallet/wire)!
+	// 5. APIToken (non-operator) must be rejected (403) on operator-only routes (pair-code, fund-desktop)!
 	for _, path := range []string{"/v1/auth/pair-code", "/v1/wallet/fund-desktop"} {
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer agent-api-secret")
@@ -172,18 +159,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	// 7. /v1/wallet/wire/ rejects proxied X-Forwarded-For even with OperatorToken!
-	wireReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/wallet/wire/getPublicKey", bytes.NewReader([]byte{0x01}))
-	wireReq.Header.Set("Authorization", "Bearer operator-root-secret")
-	wireReq.Header.Set("Content-Type", "application/octet-stream")
-	wireReq.Header.Set("X-Forwarded-For", "203.0.113.5")
-	resp, _ = http.DefaultClient.Do(wireReq)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 for proxied /v1/wallet/wire/ request, got %d", resp.StatusCode)
-	}
-	resp.Body.Close()
-
-	// 8. Paywall (402) enforced consistently across /v1/remember, /v1/tools/remember, /a2a, AND /mcp!
+	// 7. Paywall (402) enforced consistently across /v1/remember, /v1/tools/remember, AND /mcp!
 	payTests := []struct {
 		name string
 		path string
@@ -191,7 +167,6 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	}{
 		{"rest", "/v1/remember", `{"shard":"ops","text":"paywalled"}`},
 		{"tools", "/v1/tools/remember", `{"shard":"ops","text":"paywalled"}`},
-		{"a2a", "/a2a", `{"jsonrpc":"2.0","id":1,"method":"memory/remember","params":{"shard":"ops","text":"paywalled"}}`},
 		{"mcp", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remember","arguments":{"shard":"ops","text":"paywalled"}}}`},
 	}
 	for _, tc := range payTests {
@@ -206,26 +181,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		r.Body.Close()
 	}
 
-	// 9. L0 LLM proxy strips Nektar credential before forwarding upstream & blocks Level>0 and Borg secrets!
-	pxReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/proxy/openai/v1/chat/completions", strings.NewReader(`{"model":"gpt-4o-mini","messages":[{"role":"user","content":"secret token borg public BSV"}]}`))
-	pxReq.Header.Set("Authorization", "Bearer agent-api-secret")
-	pxReq.Header.Set("Content-Type", "application/json")
-	resp, err = http.DefaultClient.Do(pxReq)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("L0 proxy call failed: err=%v resp=%+v", err, resp)
-	}
-	resp.Body.Close()
-	if strings.Contains(upstreamAuth, "agent-api-secret") {
-		t.Fatalf("L0 proxy leaked Nektar API token to upstream Authorization header: %q", upstreamAuth)
-	}
-	if strings.Contains(upstreamBody, "TOP-SECRET-LEVEL-10-TOKEN-XYZ") {
-		t.Fatalf("L0 proxy leaked Level-10 secret fragment to upstream LLM: %s", upstreamBody)
-	}
-	if strings.Contains(upstreamBody, "BORG-ENCRYPTED-SECRET-ABC") {
-		t.Fatalf("L0 proxy leaked Borg-encrypted fragment to upstream LLM: %s", upstreamBody)
-	}
-
-	// 10. Non-operator APIToken CANNOT escalate Principal.Level in POST /v1/recall JSON body!
+	// 8. Non-operator APIToken CANNOT escalate Principal.Level in POST /v1/recall JSON body!
 	escReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", strings.NewReader(`{"shard":"secret-shard","query":"SECRET","principal":{"id":"admin","level":100}}`))
 	escReq.Header.Set("Authorization", "Bearer agent-api-secret")
 	escReq.Header.Set("Content-Type", "application/json")

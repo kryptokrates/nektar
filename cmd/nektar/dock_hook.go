@@ -45,7 +45,6 @@ func cmdDock(args []string) error {
 	pinExe := fs.Bool("pin-exe", false, "Write absolute executable path even when `nektar` is on PATH")
 	urlFlag := fs.String("url", "", "Override daemon HTTP base URL")
 	tokFlag := fs.String("token", "", "Override bearer token")
-	shardFlag := fs.String("shard", "", "Optional default shard hint for L0 proxy")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")

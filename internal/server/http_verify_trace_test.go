@@ -1,12 +1,11 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -132,136 +131,6 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 	}
 	if strings.Contains(string(linHTML), "<script>alert(1)</script>") {
 		t.Fatalf("XSS VULNERABILITY: unescaped <script> in lineage HTML!")
-	}
-}
-
-func TestProxyReasoningContentAndAnthropicNoForge(t *testing.T) {
-	ctx := context.Background()
-	db, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{
-		VerifyBaseURL: "http://127.0.0.1:18420/v1/verify",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	r1, err := mem.Remember(ctx, memory.RememberInput{
-		Shard:      "ops",
-		Path:       "runbook/db.md",
-		Text:       "Postgres primary runs on port 5439 with scram-sha-256.",
-		AutoAnchor: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	openaiUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id": "chatcmpl-r1",
-			"choices": []map[string]any{{
-				"index": 0,
-				"message": map[string]any{
-					"role":              "assistant",
-					"reasoning_content": "Upstream model thought step.",
-					"content":           "Postgres primary runs on port 5439 with scram-sha-256. [ops:" + itoa64(r1.Seq) + "]",
-				},
-			}},
-		})
-	}))
-	defer openaiUp.Close()
-
-	anthUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id":      "msg_test",
-			"content": []map[string]any{{"type": "text", "text": "Postgres primary runs on port 5439 with scram-sha-256. [ops:" + itoa64(r1.Seq) + "]"}},
-		})
-	}))
-	defer anthUp.Close()
-
-	app, err := NewApp(mem, nil, Config{
-		OpenAIUpstream:    openaiUp.URL,
-		AnthropicUpstream: anthUp.URL,
-		HTTPClient:        openaiUp.Client(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Close()
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
-
-	// 1. OpenAI proxy: MUST populate reasoning_content (preserving upstream reasoning) + strict linked words + X-Nektar-Verify-Url!
-	reqOAI, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/proxy/openai/v1/chat/completions",
-		bytes.NewBufferString(`{"model":"deepseek-r1","messages":[{"role":"user","content":"What port?"}]}`))
-	reqOAI.Header.Set("Content-Type", "application/json")
-	reqOAI.Header.Set("X-Nektar-Shard", "ops")
-	reqOAI.Header.Set("X-Nektar-Grounding", "strict")
-	respOAI, err := http.DefaultClient.Do(reqOAI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer respOAI.Body.Close()
-	verifyURL := respOAI.Header.Get("X-Nektar-Verify-Url")
-	if !strings.Contains(verifyURL, "/v1/verify/nektarr1.") {
-		t.Fatalf("expected X-Nektar-Verify-Url header, got %q", verifyURL)
-	}
-	var oaiOut struct {
-		Choices []struct {
-			Message struct {
-				Content          string `json:"content"`
-				ReasoningContent string `json:"reasoning_content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.NewDecoder(respOAI.Body).Decode(&oaiOut); err != nil {
-		t.Fatal(err)
-	}
-	msg := oaiOut.Choices[0].Message
-	if !strings.Contains(msg.ReasoningContent, "Nektar verified memory trace") || !strings.Contains(msg.ReasoningContent, "Upstream model thought step.") {
-		t.Fatalf("expected merged Nektar + upstream reasoning_content, got: %q", msg.ReasoningContent)
-	}
-	if !strings.Contains(msg.Content, "/m/ops/1?cite=1&receipt=nektarr1.") || !strings.Contains(msg.Content, "verify: http://127.0.0.1:18420/v1/verify/nektarr1.") {
-		t.Fatalf("expected strict verified word Memory Hyperlink + verify footer in OpenAI content, got: %q", msg.Content)
-	}
-
-	// 2. Anthropic proxy: MUST NEVER forge an unsigned thinking block!
-	reqAnth, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/proxy/anthropic/v1/messages",
-		bytes.NewBufferString(`{"model":"claude-sonnet-4","messages":[{"role":"user","content":"What port?"}]}`))
-	reqAnth.Header.Set("Content-Type", "application/json")
-	reqAnth.Header.Set("X-Nektar-Shard", "ops")
-	reqAnth.Header.Set("X-Nektar-Grounding", "strict")
-	respAnth, err := http.DefaultClient.Do(reqAnth)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer respAnth.Body.Close()
-	var anthOut struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-	}
-	if err := json.NewDecoder(respAnth.Body).Decode(&anthOut); err != nil {
-		t.Fatal(err)
-	}
-	for _, blk := range anthOut.Content {
-		if blk.Type == "thinking" {
-			t.Fatal("CRITICAL: Anthropic proxy forged an unsigned thinking block!")
-		}
-	}
-	if len(anthOut.Content) == 0 || !strings.Contains(anthOut.Content[0].Text, "/m/ops/1?cite=1&receipt=nektarr1.") {
-		t.Fatalf("expected clean Memory Hyperlink answer on Anthropic proxy, got: %+v", anthOut.Content)
 	}
 }
 

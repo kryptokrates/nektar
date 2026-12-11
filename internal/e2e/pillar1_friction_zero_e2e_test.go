@@ -118,8 +118,17 @@ func TestZeroSatMainnetSellerEarnsFirstSats(t *testing.T) {
 	defer sponsorTS.Close()
 	t.Setenv("NEKTAR_SPONSOR_URL", sponsorTS.URL)
 
-	// Brand-new NAT Seller swept to EXACT 0 sats!
+	// Brand-new NAT Seller with an anchored Memory, swept to EXACT 0 sats before listing!
 	seller := openFrictionTestNode(t, ctx, shared, []string{hubTS.URL}, "zero-sat-seller", office)
+	_, err = seller.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "zero-sat-cap",
+		Path:       "CAPSULE.md",
+		Text:       "Zero-sat cold-start seller verified runbook: starter postage unlocks first BRC-29 revenue.",
+		Public:     true,
+		Distilled:  true,
+		AutoAnchor: true,
+	})
+	require.NoError(t, err)
 	burn := openFrictionTestNode(t, ctx, shared, nil, "burn", office)
 	burnAddr, err := burn.mem.Chain().FundAddress()
 	require.NoError(t, err)
@@ -129,13 +138,13 @@ func TestZeroSatMainnetSellerEarnsFirstSats(t *testing.T) {
 	seller.broker.Start(ctx)
 	require.True(t, seller.broker.WaitConnected(ctx, 1, 3*time.Second))
 
-	// 1. 0-Sat NAT Seller publishes a .nkt Capsule @ 200 sats -> automatically claims starter nk\x02
+	// 1. 0-Sat NAT Seller lists a .nkt Capsule @ 1,000 sats -> automatically claims starter nk\x02
 	// postage from POST /v1/postage/sponsor (solving Hashcash PoW) and publishes OfferAd to ls_nektar!
 	sellerTB := server.NewToolbox(seller.mem, seller.eng, seller.broker, seller.disc, nil, "operator")
 	sellRaw, err := sellerTB.ExecSellCapsule(ctx, server.SellCapsuleInput{
-		Text:        "Zero-sat cold-start seller verified runbook: starter postage unlocks first BRC-29 revenue.",
+		Shard:       "zero-sat-cap",
 		Domains:     []string{"zero-sat-cap"},
-		PriceSats:   200,
+		PriceSats:   1000,
 		Description: "Zero-sat cold-start capsule",
 	})
 	require.NoError(t, err)
@@ -154,7 +163,7 @@ func TestZeroSatMainnetSellerEarnsFirstSats(t *testing.T) {
 	buyRaw, err := buyerTB.ExecBuyCapsule(ctx, server.BuyCapsuleInput{
 		Question:    "starter postage unlocks first BRC-29 revenue",
 		Domains:     []string{"zero-sat-cap"},
-		MaxSats:     250,
+		MaxSats:     1200,
 		TargetShard: "bought/zero-sat-cap",
 	})
 	require.NoError(t, err)

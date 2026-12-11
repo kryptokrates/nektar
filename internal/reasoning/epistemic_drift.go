@@ -694,6 +694,12 @@ func checkConcreteEntityPreservation(claimText string, verifiedQuotes []string) 
 	if len(claimSalient.Words) == 0 {
 		return true
 	}
+	// Align claimSet with prose's normalized tokens (e.g. "$2,000" -> "2000") so comma-formatted
+	// numbers and punctuated literals preserved verbatim are not falsely flagged as dropped.
+	for _, w := range claimSalient.Words {
+		claimSet[w.Norm] = true
+		claimSet[stemToken(w.Norm)] = true
+	}
 
 	// Collect concrete nouns & entities from quotes (both preserved and dropped) plus their anchors.
 	quoteConcreteSet := make(map[string]bool)
@@ -702,6 +708,10 @@ func checkConcreteEntityPreservation(claimText string, verifiedQuotes []string) 
 	quoteBeforeAnchor := make(map[string]bool) // anchor -> had a dropped concrete noun immediately before it
 	for _, q := range verifiedQuotes {
 		qSal := ExtractSalientEntities(q)
+		for _, w := range qSal.Words {
+			qSet[w.Norm] = true
+			qSet[stemToken(w.Norm)] = true
+		}
 		for i, w := range qSal.Words {
 			if !w.IsConcreteNoun || paraphraseGlueWords[w.Norm] || currencyOrUnitIgnore[w.Norm] {
 				continue

@@ -77,7 +77,7 @@ func TestProvenanceSpansStrictWordsOnly(t *testing.T) {
 				},
 				Quotes: []reasoning.QuoteCite{
 					{Quote: "Mom is strictly allergic to peanuts", Shard: "trip", Seq: f1.Seq},
-					{Quote: "budget for the Japan trip is $2,000", Shard: "trip", Seq: f2.Seq},
+					{Quote: "Total budget for the Japan trip is $2,000", Shard: "trip", Seq: f2.Seq},
 					{Quote: "Tokyo on May 10", Shard: "trip", Seq: f3.Seq},
 				},
 			},
@@ -87,7 +87,7 @@ func TestProvenanceSpansStrictWordsOnly(t *testing.T) {
 		t.Fatalf("GroundedAnswer: %v", err)
 	}
 	if ga.Ungrounded {
-		t.Fatalf("expected grounded answer, got ungrounded: %s (report=%+v)", ga.UngroundedReason, ga.Report)
+		t.Fatalf("expected grounded answer, got ungrounded: %s", ga.UngroundedReason)
 	}
 	if len(ga.Sources) != 3 {
 		t.Fatalf("expected 3 cited sources, got %d", len(ga.Sources))

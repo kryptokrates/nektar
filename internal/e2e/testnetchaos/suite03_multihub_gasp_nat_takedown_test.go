@@ -20,7 +20,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
 // TestTestnetChaos03_MultiHubGASPReplayNATBBoxFailoverAndTakedown hammers multi-Hub federation on live Testnet3:
@@ -85,8 +84,8 @@ func TestTestnetChaos03_MultiHubGASPReplayNATBBoxFailoverAndTakedown(t *testing.
 		BboxOffice: office,
 		WithBroker: true,
 	})
-	_, _ = spendpolicy.ApprovePolicyPreset(seller.DB, seller.Eng.Policy(), "seller", []string{domain}, "s03")
-	_, _ = spendpolicy.ApprovePolicyPreset(buyer.DB, buyer.Eng.Policy(), "buyer", []string{domain}, "s03")
+	_, _ = market.ApprovePolicyPreset(seller.DB, seller.Eng.Policy(), "seller", []string{domain}, "s03")
+	_, _ = market.ApprovePolicyPreset(buyer.DB, buyer.Eng.Policy(), "buyer", []string{domain}, "s03")
 	seller.Broker.Start(ctx)
 	buyer.Broker.Start(ctx)
 

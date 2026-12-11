@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
 // TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg hammers every LightBSV module on Testnet3:
@@ -50,8 +50,8 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 		WithBroker: true,
 		WithHTTP:   true,
 	})
-	_, _ = spendpolicy.ApprovePolicyPreset(seller.DB, seller.Eng.Policy(), "seller", []string{domain}, "s07")
-	_, _ = spendpolicy.ApprovePolicyPreset(buyer.DB, buyer.Eng.Policy(), "buyer", []string{domain}, "s07")
+	_, _ = market.ApprovePolicyPreset(seller.DB, seller.Eng.Policy(), "seller", []string{domain}, "s07")
+	_, _ = market.ApprovePolicyPreset(buyer.DB, buyer.Eng.Policy(), "buyer", []string{domain}, "s07")
 	seller.Broker.Start(ctx)
 	buyer.Broker.Start(ctx)
 	if !seller.Broker.WaitConnected(ctx, 1, 10*time.Second) || !buyer.Broker.WaitConnected(ctx, 1, 10*time.Second) {
@@ -116,7 +116,7 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 		t.Logf("[Suite 07] blogs AppendAuditEvent OK: batch=%+v anchor=%+v", batchRes != nil, anchorRes != nil)
 	}
 
-	chkResp, err := seller.TS.Client().Get(hubURL + "/manifest.json")
+	chkResp, err := seller.TS.Client().Get(localHub.URL + "/manifest.json")
 	if err != nil || chkResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET Hub /manifest.json failed: resp=%v err=%v", chkResp, err)
 	}

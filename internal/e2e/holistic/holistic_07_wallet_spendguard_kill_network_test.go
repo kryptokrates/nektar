@@ -27,14 +27,14 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	mockDesktop := startMockBRC100Desktop(t, ctx, shared)
 
 	node := spawnHolisticNode(t, ctx, nodeOpts{
-		name:             "holistic-07-wallet",
-		sharedChain:      shared,
-		apiToken:         "wal-agent-tok",
-		operatorToken:    "wal-op-tok",
-		exposeWalletWire: true,
-		withWatchdog:     true,
-		warmFuelCount:    8,
-		warmFuelSats:     2000,
+		name:          "holistic-07-wallet",
+		sharedChain:   shared,
+		apiToken:      "wal-agent-tok",
+		operatorToken: "wal-op-tok",
+		enableMarket:  true,
+		withWatchdog:  true,
+		warmFuelCount: 8,
+		warmFuelSats:  2000,
 	})
 	recipient := spawnHolisticNode(t, ctx, nodeOpts{
 		name:        "holistic-07-recipient",
@@ -121,7 +121,7 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, "wallet/sweep dryRun: %s", string(raw))
 
-	// 3. BRC-100 Desktop Custody Connect -> Fund-Desktop -> Disconnect + /v1/wallet/wire/ strict loopback guard!
+	// 3. BRC-100 Desktop Custody Connect -> Fund-Desktop -> Disconnect!
 	var brcConn struct {
 		OK               bool `json:"ok"`
 		DesktopAvailable bool `json:"desktopAvailable"`
@@ -146,31 +146,7 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/brc100/disconnect", nil, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// Strict loopback /v1/wallet/wire/ guards: proxied X-Forwarded-For -> 403, non-octet-stream -> 415, non-operator -> 403!
-	wireBadFwd := http.Header{
-		"Authorization":   {"Bearer " + node.opToken},
-		"Content-Type":    {"application/octet-stream"},
-		"X-Forwarded-For": {"203.0.113.9"},
-	}
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/wallet/wire/getVersion", []byte{0x01}, wireBadFwd)
-	require.Equal(t, http.StatusForbidden, st)
-
-	wireBadCT := http.Header{
-		"Authorization": {"Bearer " + node.opToken},
-		"Content-Type":  {"application/json"},
-	}
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/wallet/wire/getVersion", []byte(`{}`), wireBadCT)
-	require.Equal(t, http.StatusUnsupportedMediaType, st)
-
-	wireOKHdr := http.Header{
-		"Authorization": {"Bearer " + node.opToken},
-		"Content-Type":  {"application/octet-stream"},
-	}
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/wallet/wire/getVersion", []byte{}, wireOKHdr)
-	require.NotEqual(t, http.StatusForbidden, st)
-	require.NotEqual(t, http.StatusUnsupportedMediaType, st)
-
-	// 4. SpendGuard, Cedar Policies CRUD, Pending Approvals Queue, Emergency KILL Switch & Watchdog Reset!
+	// 4. SpendGuard, Policies CRUD, Pending Approvals Queue, Emergency KILL Switch & Watchdog Reset!
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/wallet/spendguard", map[string]any{
 		"maxPerDaySats":   750000,
 		"maxFeePerTxSats": 25000,

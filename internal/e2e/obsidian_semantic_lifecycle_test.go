@@ -260,13 +260,13 @@ The primary hub [[Hetzner Primary]] replicates market topics to [[GCP Replica]] 
 		t.Fatalf("expected 100%% backfill coverage on v1, got %+v", rep1)
 	}
 
-	// Confirm every persisted private vector blob is AES-256-GCM sealed ("VE\x01\x00"), never plaintext ("VQ\x01\x00").
+	// Confirm every persisted private vector blob is AES-256-GCM sealed ("VE\x01\x00" or "VE\x02\x00"), never plaintext ("VQ\x01\x00").
 	vecRows, err := nodeA.DB().ListFragmentEmbeddings(embV1.ModelID(), "obsidian-private")
 	if err != nil || len(vecRows) == 0 {
 		t.Fatalf("ListFragmentEmbeddings: rows=%d err=%v", len(vecRows), err)
 	}
 	for _, r := range vecRows {
-		if len(r.VecBlob) < 4 || string(r.VecBlob[:4]) != "VE\x01\x00" {
+		if len(r.VecBlob) < 4 || (string(r.VecBlob[:4]) != "VE\x01\x00" && string(r.VecBlob[:4]) != "VE\x02\x00") {
 			t.Fatalf("PRIVACY FAILURE: private Obsidian fragment %s#%d stored unsealed vector magic=%x", r.Shard, r.Seq, r.VecBlob[:4])
 		}
 	}

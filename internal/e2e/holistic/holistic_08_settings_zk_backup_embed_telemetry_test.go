@@ -17,10 +17,9 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/testkit"
-	"github.com/kryptokrates/nektar/internal/zk"
 )
 
-func TestHolistic08_SettingsZKBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
+func TestHolistic08_SettingsBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	fakeHome := isolateHomeEnv(t)
@@ -36,6 +35,7 @@ func TestHolistic08_SettingsZKBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
 		bboxOffice:    overlay.BboxOffice(),
 		apiToken:      "set-agent-tok",
 		operatorToken: "set-op-tok",
+		enableMarket:  true,
 		withBackup:    true,
 		withWatchdog:  true,
 		withWorkflows: true,
@@ -64,54 +64,11 @@ func TestHolistic08_SettingsZKBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, ga.ReceiptToken)
 
-	// 1. SettingsSheet: Experimental ZK Gate (disabled by default -> toggle on -> /v1/zkproof/{commit} checks -> toggle off)!
+	// 1. SettingsSheet: Verify /state responds cleanly before backup & embedding flows.
 	var stateInit map[string]any
 	st, raw = node.doJSON(t, ctx, http.MethodGet, "/state", nil, &stateInit, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
-	zkInit, _ := stateInit["zk"].(map[string]any)
-	require.NotNil(t, zkInit, "GET /state must include zk section")
-	require.Equal(t, false, zkInit["enabled"], "Experimental ZK must be disabled by default")
-
-	// Non-operator must be rejected on POST /v1/zk/policy!
-	st, _ = node.doJSON(t, ctx, http.MethodPost, "/v1/zk/policy", map[string]any{"experimentalZkEnabled": true}, nil, node.apiHeaders())
-	require.Equal(t, http.StatusForbidden, st)
-
-	// Operator enables experimental ZK, verifies /state flips, then disables it again.
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/zk/policy", map[string]any{"experimentalZkEnabled": true}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	var stateZKOn map[string]any
-	st, raw = node.doJSON(t, ctx, http.MethodGet, "/state", nil, &stateZKOn, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	zkOn, _ := stateZKOn["zk"].(map[string]any)
-	require.Equal(t, true, zkOn["enabled"])
-
-	// GET /v1/zkproof/{commit} validation: invalid hex -> 400; unknown 32-byte hex -> 404 (no panic); valid seeded commit -> 200!
-	st, _, _ = node.doRaw(t, ctx, http.MethodGet, "/v1/zkproof/not-a-32byte-hex", nil, nil)
-	require.Equal(t, http.StatusBadRequest, st)
-
-	st, _, _ = node.doRaw(t, ctx, http.MethodGet, "/v1/zkproof/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", nil, nil)
-	require.Equal(t, http.StatusNotFound, st)
-
-	pubInputs := []string{"0001"}
-	proofBytes := []byte("synthetic-holistic-zk-proof")
-	commitHex := zk.ComputeProofCommit("test-circuit", "plonk", proofBytes, pubInputs)
-	pubJSON, err := json.Marshal(pubInputs)
-	require.NoError(t, err)
-	require.NoError(t, node.db.SaveZKProof(store.ZKProofRecord{
-		CommitHex:        commitHex,
-		CircuitID:        "test-circuit",
-		Scheme:           "plonk",
-		ProofBytes:       proofBytes,
-		PublicInputsJSON: pubJSON,
-		CreatedAt:        time.Now().Unix(),
-	}))
-	st, _, raw = node.doRaw(t, ctx, http.MethodGet, "/v1/zkproof/"+commitHex, nil, nil)
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Contains(t, string(raw), commitHex)
-
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/zk/policy", map[string]any{"experimentalZkEnabled": false}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
+	require.Equal(t, "memory", stateInit["network"])
 
 	// 2. Encrypted WAL-Safe Backup (`NKTBAK02`) via SettingsSheet POST /v1/autonomy/backup + Clean-Room Restore!
 	sse := openSSECollector(t, node.ts.URL, node.opHeaders())

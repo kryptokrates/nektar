@@ -268,7 +268,7 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	require.True(t, ok, "stdio tools/list result missing: %+v", toolsRPC)
 	toolsSlice, ok := resMap["tools"].([]any)
 	require.True(t, ok)
-	require.Len(t, toolsSlice, 10, "stdio nektar mcp against --enable-market daemon must expose 10 tools")
+	require.Len(t, toolsSlice, 8, "stdio nektar mcp against --enable-market daemon must expose 8 tools")
 
 	remRPC := sendRPC(map[string]any{
 		"jsonrpc": "2.0",

@@ -3,10 +3,8 @@
 package e2e_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -35,9 +33,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -325,7 +321,7 @@ func TestLiveTestnetHFTSoak(t *testing.T) {
 		pol.ZeroConfMaxAggregateSats = 200_000
 		eng := market.NewEngine(mem, pol)
 		t.Cleanup(func() { _ = eng.CloseWorkflows() })
-		_, _ = spendpolicy.ApprovePolicyPreset(db, pol, "both", nil, "testnet-soak")
+		_, _ = market.ApprovePolicyPreset(db, pol, "both", nil, "testnet-soak")
 		pol.ZeroConfMaxSats = 1_000
 		pol.ZeroConfMaxAggregateSats = 200_000
 
@@ -395,7 +391,6 @@ func TestLiveTestnetHFTSoak(t *testing.T) {
 	dom1 := "tsoak-b-" + runTag
 	repDom := "tsoak-rep-" + runTag
 	natDom := "tsoak-nat-" + runTag
-	bountyDom := "tsoak-bounty-" + runTag
 
 	for idx, dom := range []string{dom0, dom1} {
 		shard := fmt.Sprintf("soak-shard-%d", idx)
@@ -458,16 +453,6 @@ func TestLiveTestnetHFTSoak(t *testing.T) {
 		t.Fatalf("sellerNAT ArmSell: %v", err)
 	}
 
-	boxName := "tsoak-box-" + runTag
-	if _, err := seller.App.Toolbox().ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name:      boxName,
-		Version:   "1.0.0",
-		Demo:      true,
-		PriceSats: 45,
-	}); err != nil {
-		t.Fatalf("ExecPublishSkill: %v", err)
-	}
-
 	capsuleTarget := 10
 	if raw := strings.TrimSpace(os.Getenv("NEKTAR_SOAK_TRADES")); raw != "" {
 		if n, pErr := strconv.Atoi(raw); pErr == nil && n >= 4 {
@@ -478,7 +463,6 @@ func TestLiveTestnetHFTSoak(t *testing.T) {
 	var (
 		wg          sync.WaitGroup
 		capsuleSett atomic.Int64
-		boxSett     atomic.Int64
 		natSett     atomic.Int64
 		latMu       sync.Mutex
 		lats        []time.Duration
@@ -527,36 +511,6 @@ func TestLiveTestnetHFTSoak(t *testing.T) {
 		}(bIdx, bn)
 	}
 
-	// Concurrent WASM Box calls (6 calls across buyer0 & buyer1)!
-	for bIdx, bn := range []*soakTestnetNode{buyer0, buyer1} {
-		wg.Add(1)
-		go func(idx int, buyer *soakTestnetNode) {
-			defer wg.Done()
-			for c := range 3 {
-				t0 := time.Now()
-				res, cErr := buyer.App.Toolbox().ExecCallSkill(ctx, server.CallSkillToolInput{
-					SellerURL: seller.TS.URL,
-					Box:       boxName,
-					Input:     server.FlexJSONInput(fmt.Sprintf(`{"claim":"testnet-soak-%d-%d","severity":%d}`, idx, c, 6+c)),
-					MaxSats:   100,
-				})
-				dur := time.Since(t0)
-				if cErr != nil || res == nil || !res.OK || !strings.HasPrefix(res.ReceiptToken, "nektarx1.") {
-					recErr(fmt.Errorf("%s box %d: res=%+v err=%w", buyer.Name, c, res, cErr))
-					continue
-				}
-				if _, vErr := sandbox.VerifyExecutionReceipt(res.ReceiptToken); vErr != nil {
-					recErr(fmt.Errorf("%s VerifyExecutionReceipt: %w", buyer.Name, vErr))
-					continue
-				}
-				boxSett.Add(1)
-				latMu.Lock()
-				lats = append(lats, dur)
-				latMu.Unlock()
-			}
-		}(bIdx, bn)
-	}
-
 	wg.Wait()
 	if len(errs) > 0 {
 		t.Fatalf("live Testnet3 HFT soak burst had %d errors (first: %v)", len(errs), errs[0])
@@ -595,125 +549,6 @@ func TestLiveTestnetHFTSoak(t *testing.T) {
 		t.Logf("[Testnet3 Soak] Verified zero-stranded-sats NAT preflight shield on unmined bb\\x02 tree (bal=%d unchanged)", balBeforeNAT)
 	}
 
-	// Composable Memory -> WASM Box pipeline on Testnet3!
-	if _, err := buyer0.Mem.Remember(ctx, memory.RememberInput{
-		Shard:     "tsoak-pipe",
-		Path:      "rules/triage.md",
-		Text:      "Testnet3 HFT escalation rule: severity >= 8 triggers alert.",
-		Public:    true,
-		Distilled: true,
-	}); err != nil {
-		t.Fatalf("pipeline Remember: %v", err)
-	}
-	pipeRes, err := buyer0.Mem.RunPipeline(ctx, memory.PipelineInput{
-		Shard:                "tsoak-pipe",
-		Query:                "severity triggers alert",
-		BoxName:              boxName,
-		BoxInputExtra:        map[string]any{"severity": 9},
-		AllowUnanchoredDraft: true,
-	}, func(pCtx context.Context, bn string, inJSON []byte, _ string, _ []string) (*memory.PipelineBoxExecOutput, error) {
-		res, cErr := buyer0.App.Toolbox().ExecCallSkill(pCtx, server.CallSkillToolInput{
-			SellerURL: seller.TS.URL,
-			Box:       bn,
-			Input:     server.FlexJSONInput(inJSON),
-			MaxSats:   100,
-		})
-		if cErr != nil {
-			return nil, cErr
-		}
-		verRec, _ := sandbox.VerifyExecutionReceipt(res.ReceiptToken)
-		wasmSHA := strings.Repeat("0", 64)
-		if verRec != nil && verRec.WasmSHA256 != "" {
-			wasmSHA = verRec.WasmSHA256
-		}
-		_ = sha256.Sum256([]byte(res.Output))
-		return &memory.PipelineBoxExecOutput{
-			SkillName:      bn,
-			WasmSHA256:     wasmSHA,
-			InputJSON:      inJSON,
-			OutputJSON:     []byte(res.Output),
-			ReceiptToken:   res.ReceiptToken,
-			ExecutorPubHex: seller.Port.IdentityPubHex(),
-			PaymentTxID:    res.PaymentTxID,
-			PaidSats:       res.PaidSats,
-		}, nil
-	})
-	if err != nil || !strings.HasPrefix(pipeRes.ReceiptToken, "nektarr1.") || !strings.HasPrefix(pipeRes.BoxReceiptToken, "nektarx1.") {
-		t.Fatalf("Testnet3 Memory->Box pipeline failed: res=%+v err=%v", pipeRes, err)
-	}
-
-	// Cross-Hub StandingOrder auto-match (buyer0 on live https://testnet.nektar.run, seller pushes from replica)!
-	soID := "so-tsoak-" + runTag
-	if _, err := buyer0.Broker.StartStandingOrder(ctx, market.StandingOrderInput{
-		OrderID:      soID,
-		Domains:      []string{bountyDom},
-		Query:        "late bounty testnet soak " + runTag,
-		MaxSats:      50,
-		MaxTotalSats: 50,
-		TargetShard:  "soak-bounty-acq",
-		TTL:          2 * time.Minute,
-		WaitTimeout:  25 * time.Second,
-	}); err != nil {
-		t.Fatalf("StartStandingOrder: %v", err)
-	}
-	hc := &http.Client{Timeout: 8 * time.Second}
-	qWant, _ := json.Marshal(map[string]any{
-		"service": bstack.LookupService,
-		"query":   map[string]any{"kind": bstack.KindWant, "domain": bountyDom, "limit": 5},
-	})
-	wantWait := time.Now().Add(15 * time.Second)
-	for time.Now().Before(wantWait) {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, liveHubURL+"/lookup", bytes.NewReader(qWant))
-		req.Header.Set("Content-Type", "application/json")
-		if resp, lErr := hc.Do(req); lErr == nil && resp != nil {
-			var out struct {
-				Result []any `json:"result"`
-			}
-			_ = json.NewDecoder(resp.Body).Decode(&out)
-			_ = resp.Body.Close()
-			if len(out.Result) > 0 {
-				break
-			}
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	if _, err := seller.Mem.Remember(ctx, memory.RememberInput{
-		Shard:      "soak-bounty-src",
-		Path:       "bounty/ans.md",
-		Text:       "Late bounty testnet soak " + runTag + " fulfilled across replica->live Hub.",
-		Public:     true,
-		Distilled:  true,
-		AutoAnchor: true,
-	}); err != nil {
-		t.Fatalf("bounty Remember: %v", err)
-	}
-	if _, err := seller.Broker.ArmSell(ctx, market.SellInput{
-		Shard:     "soak-bounty-src",
-		Domains:   []string{bountyDom},
-		PriceSats: 45,
-		AllowRaw:  true,
-	}); err != nil {
-		t.Fatalf("bounty ArmSell: %v", err)
-	}
-	soDone := false
-	soDeadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(soDeadline) {
-		for _, it := range buyer0.Broker.ListStandingOrders(ctx) {
-			if it.OrderID == soID && (it.SpentSats > 0 || it.Status == "filled" || it.Status == "settled") {
-				soDone = true
-				break
-			}
-		}
-		if soDone {
-			break
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	if !soDone {
-		_, _ = buyer0.Broker.CancelStandingOrder(ctx, soID, "timeout")
-		t.Fatalf("Testnet3 StandingOrder %s did not settle across replica <-> live Hub", soID)
-	}
-
 	for _, n := range nodes {
 		if busy := n.DB.BusyErrorCount(); busy != 0 {
 			t.Fatalf("%s had %d SQLITE_BUSY errors", n.Name, busy)
@@ -725,13 +560,13 @@ func TestLiveTestnetHFTSoak(t *testing.T) {
 	p50 := lats[len(lats)*50/100]
 	p95 := lats[len(lats)*95/100]
 	p99 := lats[len(lats)*99/100]
-	totalTrades := capsuleSett.Load() + boxSett.Load() + natSett.Load() + 2
+	totalTrades := capsuleSett.Load() + natSett.Load()
 	pushSt := replicaNode.PeerPushStats()
 
 	t.Logf(
-		"LIVE TESTNET3 HFT SOAK PASS: trades=%d (capsules=%d boxes=%d nat=%d + pipeline + bounty) in %s | "+
+		"LIVE TESTNET3 HFT SOAK PASS: trades=%d (capsules=%d nat=%d) in %s | "+
 			"WAN latency p50=%s p95=%s p99=%s | replica->liveHub push=%+v | grossFunded=%d sats (auto-sweep on cleanup) | SQLITE_BUSY=0",
-		totalTrades, capsuleSett.Load(), boxSett.Load(), natSett.Load(), soakDur.Round(time.Millisecond),
+		totalTrades, capsuleSett.Load(), natSett.Load(), soakDur.Round(time.Millisecond),
 		p50.Round(time.Millisecond), p95.Round(time.Millisecond), p99.Round(time.Millisecond),
 		pushSt, grossFunded.Load(),
 	)

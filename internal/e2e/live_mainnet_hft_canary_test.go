@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -30,9 +29,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -512,13 +509,11 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 		pol := market.DefaultPolicy()
 		pol.ZeroConfMaxSats = 200
 		pol.ZeroConfMaxAggregateSats = 5_000
-		pol.MaxUnconfirmedAncestors = 12
 		eng := market.NewEngine(mem, pol)
 		t.Cleanup(func() { _ = eng.CloseWorkflows() })
-		_, _ = spendpolicy.ApprovePolicyPreset(db, pol, "both", nil, "mainnet-canary")
+		_, _ = market.ApprovePolicyPreset(db, pol, "both", nil, "mainnet-canary")
 		pol.ZeroConfMaxSats = 200
 		pol.ZeroConfMaxAggregateSats = 5_000
-		pol.MaxUnconfirmedAncestors = 12
 
 		disc := discovery.New(mem, []string{hubURL}, nil)
 		br := market.NewBroker(mem, eng, disc, market.BrokerConfig{
@@ -619,10 +614,9 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 		t.Fatal("BuyerNodeB failed to connect SSE to https://overlay2.nektar.run")
 	}
 
-	// 2. SellerNodeA anchors a real Mainnet Memory + arms Capsule listing + publishes paid WASM Box on EU Hub!
+	// 2. SellerNodeA anchors a real Mainnet Memory + arms Capsule listing on EU Hub!
 	tag := canaryRandHex(3)
 	capDomain := "mcny-cap-" + tag
-	boxName := "mcny-box-" + tag
 
 	var anchorTxID string
 	if ancs, aErr := sellerEU.DB.ListAnchors("canary-alpha"); aErr == nil && len(ancs) > 0 && ancs[len(ancs)-1].TxID != "" {
@@ -647,6 +641,7 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 		_ = ct.WarmStock(ctx)
 	}
 
+	pubStart := time.Now()
 	if _, err := sellerEU.Broker.ArmSell(ctx, market.SellInput{
 		Shard:     "canary-alpha",
 		Domains:   []string{capDomain},
@@ -656,23 +651,13 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 		t.Fatalf("sellerEU ArmSell: %v", err)
 	}
 
-	pubStart := time.Now()
-	if _, err := sellerEU.App.Toolbox().ExecPublishSkill(ctx, server.PublishSkillToolInput{
-		Name:      boxName,
-		Version:   "1.0.0",
-		Demo:      true,
-		PriceSats: 5,
-	}); err != nil {
-		t.Fatalf("sellerEU ExecPublishSkill(paid): %v", err)
-	}
-
-	// Measure exact real-world EU (overlay.nektar.run) -> US (overlay2.nektar.run) replication latency for KindBox!
+	// Measure exact real-world EU (overlay.nektar.run) -> US (overlay2.nektar.run) replication latency for OfferAd!
 	hc := &http.Client{Timeout: 8 * time.Second}
 	qBytes, _ := json.Marshal(map[string]any{
 		"service": "ls_nektar",
-		"query":   map[string]any{"kind": "box", "boxName": boxName, "limit": 5},
+		"query":   map[string]any{"kind": bstack.KindOffer, "domain": capDomain, "limit": 5},
 	})
-	var euToUSBoxReplication time.Duration
+	var euToUSReplication time.Duration
 	repDeadline := time.Now().Add(25 * time.Second)
 	for time.Now().Before(repDeadline) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, mainnetUSHubURL+"/lookup", bytes.NewReader(qBytes))
@@ -684,18 +669,18 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 			_ = json.NewDecoder(resp.Body).Decode(&out)
 			_ = resp.Body.Close()
 			if len(out.Result) > 0 {
-				euToUSBoxReplication = time.Since(pubStart)
+				euToUSReplication = time.Since(pubStart)
 				break
 			}
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-	if euToUSBoxReplication == 0 {
-		t.Fatalf("KindBox %s published on %s was not replicated to %s within 25s", boxName, mainnetEUHubURL, mainnetUSHubURL)
+	if euToUSReplication == 0 {
+		t.Fatalf("OfferAd %s published on %s was not replicated to %s within 25s", capDomain, mainnetEUHubURL, mainnetUSHubURL)
 	}
-	t.Logf("[Mainnet Canary] Real EU->US Hub replication verified: %s appeared on overlay2.nektar.run in %s!", boxName, euToUSBoxReplication.Round(time.Millisecond))
+	t.Logf("[Mainnet Canary] Real EU->US Hub replication verified: %s appeared on overlay2.nektar.run in %s!", capDomain, euToUSReplication.Round(time.Millisecond))
 
-	// 3. Execute 10 Sequential Mainnet Micro-Trades (6 Capsules + 3 Zero-URL WASM Boxes + 1 Memory->Box Pipeline)!
+	// 3. Execute Sequential Mainnet Capsule Micro-Trades!
 	var (
 		seqLats    []time.Duration
 		parLats    []time.Duration
@@ -748,75 +733,14 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 		t.Fatalf("Mainnet GroundedAnswer receipt/TruthNote verification failed: ga=%+v err=%v", ga, err)
 	}
 
-	// 2 Zero-URL Paid WASM Box calls (discovered live from GCP US overlay2.nektar.run!)
-	for c := range 2 {
-		t0 := time.Now()
-		res, cErr := buyerUS.App.Toolbox().ExecCallSkill(ctx, server.CallSkillToolInput{
-			SellerURL: "",
-			Box:       boxName,
-			Input:     server.FlexJSONInput(fmt.Sprintf(`{"claim":"mainnet-seq-%d","severity":%d}`, c, 6+c)),
-			MaxSats:   20,
-		})
-		dur := time.Since(t0)
-		if cErr != nil || res == nil || !res.OK || !strings.HasPrefix(res.ReceiptToken, "nektarx1.") {
-			t.Fatalf("sequential zero-URL Mainnet WASM Box #%d failed: res=%+v err=%v", c, res, cErr)
-		}
-		if _, vErr := sandbox.VerifyExecutionReceipt(res.ReceiptToken); vErr != nil {
-			t.Fatalf("VerifyExecutionReceipt #%d: %v", c, vErr)
-		}
-		seqLats = append(seqLats, dur)
-		addTx(res.PaymentTxID)
-	}
-
-	// Paid Composable Memory -> WASM Box Pipeline on Mainnet (#7 of sequential trades)!
-	t0Pipe := time.Now()
-	pipeRes, err := buyerUS.Mem.RunPipeline(ctx, memory.PipelineInput{
-		Shard:                "mcny-seq-0",
-		Query:                "BRC-29 atomic settlement",
-		BoxName:              boxName,
-		BoxInputExtra:        map[string]any{"severity": 9},
-		AllowUnanchoredDraft: true,
-	}, func(pCtx context.Context, bn string, inJSON []byte, _ string, _ []string) (*memory.PipelineBoxExecOutput, error) {
-		res, cErr := buyerUS.App.Toolbox().ExecCallSkill(pCtx, server.CallSkillToolInput{
-			SellerURL: sellerEU.TS.URL,
-			Box:       bn,
-			Input:     server.FlexJSONInput(inJSON),
-			MaxSats:   20,
-		})
-		if cErr != nil {
-			return nil, cErr
-		}
-		verRec, _ := sandbox.VerifyExecutionReceipt(res.ReceiptToken)
-		wasmSHA := strings.Repeat("0", 64)
-		if verRec != nil && verRec.WasmSHA256 != "" {
-			wasmSHA = verRec.WasmSHA256
-		}
-		_ = sha256.Sum256([]byte(res.Output))
-		addTx(res.PaymentTxID)
-		return &memory.PipelineBoxExecOutput{
-			SkillName:      bn,
-			WasmSHA256:     wasmSHA,
-			InputJSON:      inJSON,
-			OutputJSON:     []byte(res.Output),
-			ReceiptToken:   res.ReceiptToken,
-			ExecutorPubHex: sellerEU.Port.IdentityPubHex(),
-			PaymentTxID:    res.PaymentTxID,
-			PaidSats:       res.PaidSats,
-		}, nil
-	})
-	if err != nil || !strings.HasPrefix(pipeRes.ReceiptToken, "nektarr1.") || !strings.HasPrefix(pipeRes.BoxReceiptToken, "nektarx1.") {
-		t.Fatalf("Mainnet Memory->Box pipeline failed: res=%+v err=%v", pipeRes, err)
-	}
-	seqLats = append(seqLats, time.Since(t0Pipe))
-
-	// 4. Execute 5-Worker Paid Parallel Burst on Mainnet (3 Concurrent Capsules + 2 Concurrent WASM Boxes)!
+	// 4. Execute 5-Worker Paid Parallel Capsule Burst on Mainnet!
 	var (
 		wg      sync.WaitGroup
 		parMu   sync.Mutex
 		parErrs []error
 	)
 	burstStart := time.Now()
-	for p := range 3 {
+	for p := range 5 {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
@@ -838,28 +762,6 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 			parLats = append(parLats, dur)
 			addTx(deal.PaymentTxID)
 		}(p)
-	}
-	for b := range 2 {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			t0 := time.Now()
-			res, cErr := buyerUS.App.Toolbox().ExecCallSkill(ctx, server.CallSkillToolInput{
-				SellerURL: sellerEU.TS.URL,
-				Box:       boxName,
-				Input:     server.FlexJSONInput(fmt.Sprintf(`{"claim":"mainnet-par-%d","severity":%d}`, idx, 7+idx)),
-				MaxSats:   20,
-			})
-			dur := time.Since(t0)
-			parMu.Lock()
-			defer parMu.Unlock()
-			if cErr != nil || res == nil || !res.OK || !strings.HasPrefix(res.ReceiptToken, "nektarx1.") {
-				parErrs = append(parErrs, fmt.Errorf("parallel Mainnet WASM Box #%d: res=%+v err=%w", idx, res, cErr))
-				return
-			}
-			parLats = append(parLats, dur)
-			addTx(res.PaymentTxID)
-		}(b)
 	}
 	wg.Wait()
 	burstDur := time.Since(burstStart)
@@ -896,7 +798,7 @@ func TestLiveMainnetTwoNodeHFTCanary(t *testing.T) {
 			"%d sequential p50=%s p95=%s | %d parallel burst completed in %s (p50=%s max=%s) | "+
 			"grossFunded=%d sats (sellerEnd=%d buyerEnd=%d inTestMinerAndPostage=%d sats) | "+
 			"paymentTxs=%d (sample=%s) | SQLITE_BUSY=0",
-		len(seqLats)+len(parLats), euToUSBoxReplication.Round(time.Millisecond),
+		len(seqLats)+len(parLats), euToUSReplication.Round(time.Millisecond),
 		len(seqLats), seqP50.Round(time.Millisecond), seqP95.Round(time.Millisecond),
 		len(parLats), burstDur.Round(time.Millisecond), parP50.Round(time.Millisecond), parMax.Round(time.Millisecond),
 		grossFunded.Load(), sellerEndBal, buyerEndBal, inTestFeesAndPostage,

@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/kryptokrates/nektar/internal/codeindex"
 	"github.com/kryptokrates/nektar/internal/memory"
 )
 
@@ -124,13 +123,12 @@ func TestHolistic03_GitMemoryVCSFragmentEditsIngestAndCapsules(t *testing.T) {
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.NotEmpty(t, commit2.CommitHash)
 
-	// GET inspect, log, tree, diff, blame.
+	// GET inspect, log, tree, diff.
 	for _, ep := range []string{
 		"/v1/memories/engineering",
 		"/v1/memories/engineering/log?limit=10",
 		"/v1/memories/engineering/tree?branch=main",
 		"/v1/memories/engineering/diff?from=" + commit1.CommitHash + "&to=" + commit2.CommitHash,
-		"/v1/memories/engineering/blame?path=docs/architecture.md",
 	} {
 		st, _, raw = node.doRaw(t, ctx, http.MethodGet, ep, nil, node.opHeaders())
 		require.Equal(t, http.StatusOK, st, "GET %s: %s", ep, string(raw))
@@ -161,7 +159,7 @@ func TestHolistic03_GitMemoryVCSFragmentEditsIngestAndCapsules(t *testing.T) {
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// Create Tag + List Tags + Cherry-Pick + Revert + Fork + Prove-Fields + Checkout + Delete File + Rotate!
+	// Create Tag + List Tags + Prove-Fields + Checkout + Delete File + Rotate!
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering/tags", map[string]any{
 		"tag":     "v1.0.0",
 		"commit":  commit2.CommitHash,
@@ -171,32 +169,6 @@ func TestHolistic03_GitMemoryVCSFragmentEditsIngestAndCapsules(t *testing.T) {
 
 	var tagsResp map[string]any
 	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/memories/engineering/tags", nil, &tagsResp, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	// Cherry-pick featCommit onto a new branch, then revert it.
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering/branches", map[string]any{
-		"branch": "release/cp",
-		"from":   commit1.CommitHash,
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	var cpRes map[string]any
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering/cherry-pick", map[string]any{
-		"targetBranch": "release/cp",
-		"commit":       featCommit.CommitHash,
-	}, &cpRes, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering/revert", map[string]any{
-		"branch": "main",
-		"commit": featCommit.CommitHash,
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering/fork", map[string]any{
-		"branch":  "main",
-		"newRepo": "engineering-fork",
-	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering/prove-fields", map[string]any{
@@ -210,22 +182,30 @@ func TestHolistic03_GitMemoryVCSFragmentEditsIngestAndCapsules(t *testing.T) {
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	st, raw = node.doJSON(t, ctx, http.MethodDelete, "/v1/memories/engineering-fork/file", map[string]any{
-		"branch":  "main",
-		"path":    "docs/architecture.md",
-		"message": "Remove doc in fork",
+	// Seed a dedicated repo to exercise file delete, anchor, and RotateShardOwner.
+	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering-rot/commit", map[string]any{
+		"path":          "docs/architecture.md",
+		"text":          "Rotatable memory doc.\n",
+		"commitMessage": "Seed rotatable repo",
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// Anchor engineering-fork before testing RotateShardOwner.
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/anchor", map[string]any{"shard": "engineering-fork"}, nil, node.opHeaders())
+	st, raw = node.doJSON(t, ctx, http.MethodDelete, "/v1/memories/engineering-rot/file", map[string]any{
+		"branch":  "main",
+		"path":    "docs/architecture.md",
+		"message": "Remove doc in rotatable repo",
+	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering-fork/rotate", map[string]any{
+
+	// Anchor engineering-rot before testing RotateShardOwner.
+	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/anchor", map[string]any{"shard": "engineering-rot"}, nil, node.opHeaders())
+	require.Equal(t, http.StatusOK, st, string(raw))
+	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/memories/engineering-rot/rotate", map[string]any{
 		"newOwner": importer.port.IdentityPubHex(),
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// 3. Structural Ingest (POST /v1/tools/ingest) + Tree-sitter CodeIndex AST Pinning + Domain Ontology!
+	// 3. Structural Ingest (POST /v1/tools/ingest)!
 	ingestDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(ingestDir, "runbook.md"), []byte("# Incident Runbook\n\nAlways verify BSV Merkle SPV proofs before releasing funds.\n"), 0o600))
 
@@ -242,65 +222,6 @@ func TestHolistic03_GitMemoryVCSFragmentEditsIngestAndCapsules(t *testing.T) {
 		"repo":   "ingested-runbook",
 		"public": true,
 	}, &ingestRes, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	// Pure-Go Tree-sitter workspace AST indexing via internal/codeindex!
-	codeRepoDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(codeRepoDir, ".git"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(codeRepoDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600))
-	require.NoError(t, os.MkdirAll(filepath.Join(codeRepoDir, ".git", "refs", "heads"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(codeRepoDir, ".git", "refs", "heads", "main"), []byte("0123456789abcdef0123456789abcdef01234567\n"), 0o600))
-	goSrcPath := filepath.Join(codeRepoDir, "refund.go")
-	require.NoError(t, os.WriteFile(goSrcPath, []byte("package billing\n\nfunc CalculateRefund(cents int) int {\n\treturn cents\n}\n"), 0o600))
-
-	watcher := codeindex.NewWatcher(node.db, node.mem)
-	idxStats, err := watcher.WatchRepo(ctx, codeRepoDir)
-	require.NoError(t, err)
-	require.GreaterOrEqual(t, idxStats.SymbolsIndexed, 1)
-	// Modify file in working tree and trigger Tier-2 ephemeral AST drift detection!
-	require.NoError(t, os.WriteFile(goSrcPath, []byte("package billing\n\nfunc CalculateRefund(cents int) int {\n\treturn cents / 2\n}\n"), 0o600))
-	require.NoError(t, watcher.CheckWorkingTreeFile(idxStats.RepoID, "refund.go"))
-	require.NoError(t, watcher.Close())
-
-	// Domain Ontology (validate, init, list, show, extract, edges).
-	ontYAML := `version: 1
-name: refund-domain
-namespace: "nektar:ont:billing:v1"
-description: "Billing refund policy ontology."
-classes:
-  - id: Policy
-    label: "Policy"
-    definition: "A written customer refund policy."
-  - id: Customer
-    label: "Customer"
-    definition: "An account holder eligible for refunds."
-relations:
-  - id: governs
-    domain: Policy
-    range: Customer
-    definition: "The policy governs the customer refund."
-entities:
-  - id: PolicyV2
-    type: Policy
-  - id: Customer4821
-    type: Customer
-`
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ontology", map[string]any{"action": "validate", "yaml": ontYAML}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ontology", map[string]any{"action": "init", "repo": "ont-billing", "yaml": ontYAML}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ontology", map[string]any{"action": "list"}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ontology", map[string]any{"action": "show", "ontology": "ont-billing"}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ontology", map[string]any{
-		"action":   "extract",
-		"ontology": "ont-billing",
-		"shard":    "handbook",
-		"text":     "PolicyV2 governs Customer4821.",
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ontology", map[string]any{"action": "edges", "ontology": "ont-billing"}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
 	// 4. .nkt Capsule Export -> Inspect -> Import (Clean + Conflict Quarantine + Tampered Rejection)!
@@ -341,7 +262,7 @@ entities:
 	require.NoError(t, json.Unmarshal(raw, &impRes))
 
 	// Create diverging local edit on importer, then re-import -> conflict quarantined safely!
-	_, err = importer.mem.Remember(ctx, memory.RememberInput{
+	_, err := importer.mem.Remember(ctx, memory.RememberInput{
 		Shard: "imported-eng",
 		Path:  "docs/architecture.md",
 		Text:  "LOCAL CONFLICTING EDIT: different line 1\n",

@@ -569,19 +569,17 @@ type TestnetNode struct {
 }
 
 type TestnetNodeOpts struct {
-	Name          string
-	DataDir       string
-	FundSats      uint64
-	HubURLs       []string
-	BboxOffice    string
-	WithHTTP      bool
-	WithBroker    bool
-	APIToken      string
-	OperatorToken string
-	OpenAIUp      string
-	AnthropicUp   string
-	SpendGuard    core.SpendGuardOpts
-	Embedder      vector.Embedder
+	Name            string
+	DataDir         string
+	FundSats        uint64
+	HubURLs         []string
+	BboxOffice      string
+	WithHTTP        bool
+	WithBroker      bool
+	APIToken        string
+	OperatorToken   string
+	SpendGuard      core.SpendGuardOpts
+	Embedder        vector.Embedder
 	HubNode         *hub.Node
 	OverlayOrigin   string
 	ZeroConfMax     uint64
@@ -675,15 +673,14 @@ func (h *TestnetHarness) OpenTestnetNode(t *testing.T, ctx context.Context, opts
 
 	if opts.WithHTTP {
 		app, aErr := server.NewApp(mem, eng, server.Config{
-			DataDir:           dir,
-			APIToken:          opts.APIToken,
-			OperatorToken:     opts.OperatorToken,
-			OpenAIUpstream:    opts.OpenAIUp,
-			AnthropicUpstream: opts.AnthropicUp,
-			OverlayOrigin:     opts.OverlayOrigin,
-			Hub:               opts.HubNode,
-			Discovery:         disc,
-			Broker:            node.Broker,
+			DataDir:       dir,
+			APIToken:      opts.APIToken,
+			OperatorToken: opts.OperatorToken,
+			OverlayOrigin: opts.OverlayOrigin,
+			Hub:           opts.HubNode,
+			Discovery:     disc,
+			Broker:        node.Broker,
+			EnableMarket:  true,
 		})
 		if aErr != nil {
 			t.Fatalf("server.NewApp(%s): %v", opts.Name, aErr)

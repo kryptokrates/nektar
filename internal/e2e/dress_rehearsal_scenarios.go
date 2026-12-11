@@ -273,7 +273,6 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 		nil,
 		&market.PolicyLimitsOverride{MaxPerDeal: 10_000, MaxPerDay: 1_000_000},
 		"ops",
-		nil,
 	); err != nil {
 		return 0, "", err
 	}
@@ -307,26 +306,41 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 	}
 	seller.broker.WaitConnected(ctx, 1, 2*time.Second)
 	buyer.broker.WaitConnected(ctx, 1, 2*time.Second)
+	seller.broker.WarmPostageTrees(ctx)
+	buyer.broker.WarmPostageTrees(ctx)
+
+	// Warm Buyer's direct-quote seller cache with 1 discovery Want so the 50x HFT swarm uses 1-RTT direct HTTP
+	// without minting extra seller carrier trees mid-burst.
+	if warmDeal, wErr := buyer.broker.Want(ctx, market.WantRequest{
+		Domains:        []string{"swarm-cap"},
+		Question:       "swarm micropayment runbook warmup",
+		MaxSats:        100,
+		TargetShard:    "swarm-warmup",
+		CollectTimeout: 5 * time.Second,
+	}); wErr != nil || warmDeal == nil || warmDeal.Status != "settled" {
+		return 0, "", fmt.Errorf("swarm warmup Want failed: deal=%+v err=%w", warmDeal, wErr)
+	}
 
 	// Snapshot exact starting balances & chain txids across ALL 4 participants at a quiescent chain point
-	// so background FuelKeeper fan-outs from setup cannot tear seenBefore vs startTotal.
+	// so background FuelKeeper / postage warmup fan-outs from setup cannot tear seenBefore vs startTotal.
 	var seenBefore map[string]bool
 	var sellerStart, authorStart, curatorStart, startTotal uint64
-	for range 20 {
+	for range 30 {
 		txsBefore := buyer.port.TestChain().Txids()
-		sellerStart = seller.port.BalanceSats()
-		authorStart = author.port.BalanceSats()
-		curatorStart = curator.port.BalanceSats()
-		startTotal = buyer.port.BalanceSats() + sellerStart + authorStart + curatorStart
+		time.Sleep(50 * time.Millisecond)
 		txsAfter := buyer.port.TestChain().Txids()
-		seenBefore = make(map[string]bool, len(txsAfter))
-		for _, txid := range txsAfter {
-			seenBefore[txid] = true
-		}
-		if len(txsBefore) == len(txsAfter) {
+		depths := seller.broker.PostageDepths()
+		if len(txsBefore) == len(txsAfter) && depths["bbox_sale"] > 0 {
+			sellerStart = seller.port.BalanceSats()
+			authorStart = author.port.BalanceSats()
+			curatorStart = curator.port.BalanceSats()
+			startTotal = buyer.port.BalanceSats() + sellerStart + authorStart + curatorStart
+			seenBefore = make(map[string]bool, len(txsAfter))
+			for _, txid := range txsAfter {
+				seenBefore[txid] = true
+			}
 			break
 		}
-		time.Sleep(25 * time.Millisecond)
 	}
 
 	// Execute 1 explicit 3-way atomic BRC-29 RoyaltySplits SendMany (100 sats -> 60 / 25 / 15) and internalize on all 3 payees!

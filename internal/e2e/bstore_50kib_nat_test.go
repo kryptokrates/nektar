@@ -79,8 +79,7 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 			GraceTimeout:   150 * time.Millisecond,
 		})
 		eng.SetBroker(br)
-		_, _ = market.ApprovePolicyPreset(db, eng.Policy(), "buyer", []string{"bstore-large"}, "test")
-		_, _ = market.ApprovePolicyPreset(db, eng.Policy(), "seller", []string{"bstore-large"}, "test")
+		_, _ = market.ApprovePolicyPreset(db, eng.Policy(), "both", []string{"bstore-large"}, "test")
 		t.Cleanup(market.AttachTestWorkflows(br))
 		br.Start(ctx)
 		t.Cleanup(br.Stop)

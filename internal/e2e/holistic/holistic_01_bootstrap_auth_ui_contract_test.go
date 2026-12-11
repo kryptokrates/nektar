@@ -33,6 +33,7 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 		apiToken:           "holistic-agent-token-01",
 		operatorToken:      "holistic-operator-token-01",
 		toolProfile:        "agent",
+		enableMarket:       true,
 		loopbackBRC100Auth: true,
 		seedWelcome:        true,
 	})

@@ -114,12 +114,8 @@ type nodeOpts struct {
 	operatorToken      string
 	toolProfile        string
 	toolPrices         map[string]uint64
-	openAIUpstream     string
-	anthropicUpstream  string
-	exposeWalletWire   bool
 	loopbackBRC100Auth bool
-	marketDisabled     bool
-	enableZK           bool
+	enableMarket       bool
 	withBackup         bool
 	withWatchdog       bool
 	withWorkflows      bool
@@ -284,10 +280,10 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 
 	profile := opts.toolProfile
 	if profile == "" {
-		if opts.marketDisabled {
-			profile = "memory"
-		} else {
+		if opts.enableMarket {
 			profile = "agent"
+		} else {
+			profile = "memory"
 		}
 	}
 
@@ -299,17 +295,13 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		OperatorToken:      opts.operatorToken,
 		ToolProfile:        profile,
 		ToolPrices:         opts.toolPrices,
-		OpenAIUpstream:     opts.openAIUpstream,
-		AnthropicUpstream:  opts.anthropicUpstream,
 		Discovery:          disc,
 		Broker:             broker,
 		Watchdog:           wd,
 		Backup:             bakMgr,
 		WorkflowClient:     wfClient,
-		ExposeWalletWire:   opts.exposeWalletWire,
 		LoopbackBRC100Auth: opts.loopbackBRC100Auth,
-		MarketDisabled:     opts.marketDisabled,
-		EnableZK:           opts.enableZK,
+		EnableMarket:       opts.enableMarket,
 	})
 	if err != nil {
 		_ = db.Close()

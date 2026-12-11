@@ -19,7 +19,7 @@ import (
 
 // TestTestnetChaos02_ObsidianGitDAGLiveBGEM3PoisonFirewallAndForget hammers memory, semantics, and anti-poisoning on Testnet3:
 //   - Real Obsidian vault ingest (.obsidian/ & .trash/ ignored, YAML tags, [[wikilinks]], PDF rich binary, fail-closed secret blocker)
-//   - Concurrent Git-DAG branch edits, 3-way merge conflict quarantine (`fork/<tag>`), time-travel `atCommit`, `RevertCommit`, `CherryPickCommit`
+//   - Concurrent Git-DAG branch edits, 3-way merge conflict quarantine (`fork/<tag>`), time-travel `atCommit`
 //   - Real live local Ollama `bge-m3` encrypted private embeddings (`VE\x01\x00`), cross-lingual zero-overlap recall, model upgrade + cold restart
 //   - Adversarial prompt-injected `.nkt` capsule quarantine & trust-tier firewall (`imported_capsule`, `-15%` external discount, non-auto-embedded)
 //   - `Forget` cryptographic shredding of SQLite, `memory_edges`, and HNSW vectors
@@ -165,14 +165,13 @@ func exerciseGitDAGChaos(t *testing.T, ctx context.Context, node *TestnetNode) {
 	}); err != nil {
 		t.Fatalf("main diverging edit: %v", err)
 	}
-	featEdit, err := node.Mem.Remember(ctx, memory.RememberInput{
+	if _, err := node.Mem.Remember(ctx, memory.RememberInput{
 		Shard:  "dag-chaos",
 		Branch: "feature/chaos",
 		Path:   "policy.md",
 		Text:   "line1: strict SPV\nline2: fee cap 900 sat/kB (feature)\nline3: audit daily\n",
 		Public: true,
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatalf("feature diverging edit: %v", err)
 	}
 	mergeRes, mergeErr := node.Mem.MergeBranchWithOptions(ctx, memory.MergeBranchInput{
@@ -193,24 +192,6 @@ func exerciseGitDAGChaos(t *testing.T, ctx context.Context, node *TestnetNode) {
 	})
 	if err != nil || len(ttHits) == 0 || !strings.Contains(ttHits[0].Text, "500 sat/kB") {
 		t.Fatalf("time-travel recall at base commit failed: hits=%+v err=%v", ttHits, err)
-	}
-
-	// RevertCommit + CherryPickCommit on a non-conflicting file.
-	extraRes, err := node.Mem.Remember(ctx, memory.RememberInput{
-		Shard:  "dag-chaos",
-		Branch: "feature/chaos",
-		Path:   "extra.md",
-		Text:   "Cherry-picked canary telemetry runbook.",
-		Public: true,
-	})
-	if err != nil {
-		t.Fatalf("extra feature Remember: %v", err)
-	}
-	if _, err := node.Mem.CherryPickCommit(ctx, "dag-chaos", "main", extraRes.CommitHash, false, nil); err != nil {
-		t.Fatalf("CherryPickCommit failed: %v", err)
-	}
-	if _, err := node.Mem.RevertCommit(ctx, "dag-chaos", "feature/chaos", featEdit.CommitHash, false, nil); err != nil {
-		t.Fatalf("RevertCommit failed: %v", err)
 	}
 }
 

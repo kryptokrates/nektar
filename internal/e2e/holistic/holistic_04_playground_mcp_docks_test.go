@@ -26,27 +26,29 @@ func TestHolistic04_PlaygroundMCPAppsHooksDocksAndMemoryMode(t *testing.T) {
 	require.NoError(t, os.MkdirAll(cursorDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(cursorDir, "mcp.json"), []byte(`{"mcpServers":{}}`), 0o600))
 
-	// 1. Default "agent" profile (10 tools, market enabled).
+	// 1. Opt-in "agent" profile (8 tools, market enabled).
 	agentNode := spawnHolisticNode(t, ctx, nodeOpts{
 		name:          "holistic-04-agent",
 		apiToken:      "pg-agent-tok",
 		operatorToken: "pg-op-tok",
+		enableMarket:  true,
 		toolProfile:   "agent",
 		seedWelcome:   true,
 	})
 
-	// 2. "--enable-market=false" / "memory" profile (5 tools, marketDisabled: true).
+	// 2. Default "memory" profile (5 tools, enableMarket: false).
 	memOnlyNode := spawnHolisticNode(t, ctx, nodeOpts{
-		name:           "holistic-04-memonly",
-		operatorToken:  "memonly-op-tok",
-		marketDisabled: true,
-		toolProfile:    "memory",
+		name:          "holistic-04-memonly",
+		operatorToken: "memonly-op-tok",
+		enableMarket:  false,
+		toolProfile:   "memory",
 	})
 
-	// 3. "operator" profile (11 tools including security).
+	// 3. "operator" profile (9 tools including security).
 	opNode := spawnHolisticNode(t, ctx, nodeOpts{
 		name:          "holistic-04-operator",
 		operatorToken: "op-prof-tok",
+		enableMarket:  true,
 		toolProfile:   "operator",
 	})
 
@@ -85,9 +87,9 @@ func TestHolistic04_PlaygroundMCPAppsHooksDocksAndMemoryMode(t *testing.T) {
 		require.True(t, foundReq, "expected tool %q in profile %s", requireTool, n.name)
 	}
 
-	checkMCPProfile(agentNode, 10, true, "market")
+	checkMCPProfile(agentNode, 8, true, "market")
 	checkMCPProfile(memOnlyNode, 5, false, "memory")
-	checkMCPProfile(opNode, 11, true, "security")
+	checkMCPProfile(opNode, 9, true, "security")
 
 	// Verify memory-only /state reflects marketEnabled: false cleanly.
 	var memOnlyState map[string]any
@@ -284,7 +286,7 @@ func TestHolistic04_PlaygroundMCPAppsHooksDocksAndMemoryMode(t *testing.T) {
 	}
 	require.True(t, foundLive, "expected Cursor live verify layer to flip after MCP call: %s", string(raw))
 
-	// --- Full 10-Tool MECE MCP Coverage (memory, market, box, network, node, security) ---
+	// --- Full MECE MCP Coverage (memory, market, network, node, security) ---
 	meceCalls := []struct {
 		node *holisticNode
 		name string
@@ -301,7 +303,6 @@ func TestHolistic04_PlaygroundMCPAppsHooksDocksAndMemoryMode(t *testing.T) {
 		{agentNode, "memory", map[string]any{"action": "verify", "memory": "playground-lab"}},
 		{agentNode, "market", map[string]any{"action": "search", "query": "postgres"}},
 		{agentNode, "market", map[string]any{"action": "deals"}},
-		{agentNode, "box", map[string]any{"action": "list"}},
 		{agentNode, "network", map[string]any{"action": "peers"}},
 		{agentNode, "network", map[string]any{"action": "handleShow"}},
 		{agentNode, "node", map[string]any{"action": "status"}},

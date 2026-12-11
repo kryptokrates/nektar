@@ -35,7 +35,7 @@ import (
 //   - Wrong-network restore header guard fails closed (mainnet refused on testnet archive)
 //   - Nuke live node dir -> clean-room restore -> private CLKA recall, `nektarr1.*` verification & real Testnet3 anchor continue seamlessly
 //   - SpendGuard fail-closed `KILL` switch & consensus PoW `MedianTimePast` clock-drift Watchdog (lag, +90s jump, 2-poll recovery)
-//   - Adversarial wire-parser & SSRF fuzz torture (BEEF, CBOR, .nkt, Cedar, Mangle, metadata IP 169.254.169.254 / loopback)
+//   - Adversarial wire-parser & SSRF fuzz torture (BEEF, CBOR, .nkt, PolicyDAG, Mangle, metadata IP 169.254.169.254 / loopback)
 func TestTestnetChaos09_UnderLoadBackupRestoreKillSwitchWatchdogAndFuzz(t *testing.T) {
 	h := requireHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -237,9 +237,7 @@ func exerciseWatchdogAndKillSwitch(t *testing.T, ctx context.Context, node *Test
 	}
 
 	// SpendPolicy emergency KILL switch!
-	if err := node.Eng.Policy().SetKillSwitchChecked(true); err != nil {
-		t.Fatalf("SetKillSwitchChecked: %v", err)
-	}
+	node.Eng.Policy().SetKillSwitch(true)
 	if err := node.Eng.Policy().CanSpend(node.Eng.SalePubHex(), 10); err == nil {
 		t.Fatal("KILL SWITCH VIOLATION: allowed spend check after KILL switch armed!")
 	}
@@ -271,7 +269,7 @@ func exerciseWireParserAndSSRFFuzz(t *testing.T, ctx context.Context) {
 		}
 	}
 
-	// 2. 150 randomized/corrupt wire payloads across BEEF, CBOR market payloads, .nkt capsules, and Cedar policies -> ZERO panics!
+	// 2. 150 randomized/corrupt wire payloads across BEEF, CBOR market payloads, .nkt capsules, and bfinger records -> ZERO panics!
 	buf := make([]byte, 256)
 	for i := range 150 {
 		n := (i % 250) + 1

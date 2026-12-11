@@ -26,21 +26,21 @@ cd ui && npm install && npm run build
 
 ## 2. Running & Operating a Node
 
-### Default Full Mode vs. Memory-Only Mode (`--enable-market=false`)
+### Default Memory-First Mode vs. Opt-In Market Mode (`--enable-market`)
 
-By default, `nektar serve` and `nektar up` follow your running BSV Desktop wallet network (or default to BSV Mainnet `127.0.0.1:18420` in `~/.nektar/main`) with full Provable Memory + Market/Boxes/Hubs enabled:
-- Exposes the 10-tool `"agent"` MCP profile, REST API, and Dashboard (`127.0.0.1:18420` on Mainnet in `~/.nektar/main`; `127.0.0.1:18430` on Testnet in `~/.nektar/test`).
-- Runs a standalone 20-second debounced batch-anchor flusher (`NEKTAR_ANCHOR_CADENCE_SEC=20`) alongside the embedded SQLite broker and Hub discovery.
+By default, `nektar serve` and `nektar up` follow your running BSV Desktop wallet network (or default to BSV Mainnet `127.0.0.1:18420` in `~/.nektar/main`) in compact **5-tool memory-first mode**:
+- Exposes the 5-tool `"memory"` MCP profile (`remember`, `recall`, `groundedAnswer`, `verify`, `memory`), REST API, and Dashboard (`127.0.0.1:18420` on Mainnet in `~/.nektar/main`; `127.0.0.1:18430` on Testnet in `~/.nektar/test`).
+- Runs a standalone 20-second debounced batch-anchor flusher (`NEKTAR_ANCHOR_CADENCE_SEC=20`) with no background market broker or external peer activity.
 - Local Memories, recall, and signed drafts work free at **0 sats**. On `--testnet` 0-sat cold start, requests SPV-verified starter fuel from `NEKTAR_SPONSOR_URL` (`https://testnet.nektar.run/v1/faucet`), falling back cleanly to signed local memories if offline.
-- Pass `--enable-market=false` (`NEKTAR_ENABLE_MARKET=0`) to run in compact **5-tool memory-only mode** with no background market broker or Hub discovery.
+- Pass `--enable-market` (`NEKTAR_ENABLE_MARKET=1`) to enable manual `.nkt` Capsule trading, LightBSV Hub discovery, and the 8-tool `"agent"` MCP profile (`+ market`, `network`, `node`).
 
 ```sh
 # Foreground daemon (systemd / Docker / local terminal):
-nektar serve                                           # Follows BSV Wallet or Mainnet (:18420, ~/.nektar/main)
+nektar serve                                           # Memory-first default (:18420, ~/.nektar/main)
 nektar serve --testnet                                 # Testnet sandbox (:18430, ~/.nektar/test)
 
 # Detached background daemon + auto-dock:
-nektar up                                              # Follows BSV Wallet or Mainnet background daemon
+nektar up                                              # Memory-first background daemon
 nektar up --testnet                                    # Testnet sandbox background daemon
 nektar up --install-service                            # Install login autostart service
 
@@ -48,9 +48,9 @@ nektar up --install-service                            # Install login autostart
 nektar down
 nektar down --uninstall-service
 
-# Compact 5-tool memory-only mode:
-nektar serve --enable-market=false
-nektar up --enable-market=false
+# Opt-in manual Capsule Market & Hub discovery:
+nektar serve --enable-market
+nektar up --enable-market
 ```
 
 ### Custody & Funding Operations

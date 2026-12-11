@@ -67,23 +67,6 @@ func derivationStepToCBOR(d DerivationStep) cbor.Map {
 	return dm
 }
 
-func zkAttestationToCBOR(att ZKAttestation) cbor.Map {
-	zm := cbor.Map{
-		{Key: uint64(1), Val: att.CircuitID},
-		{Key: uint64(2), Val: att.Scheme},
-		{Key: uint64(3), Val: att.ProofCommit},
-		{Key: uint64(4), Val: att.PublicInputsHash},
-		{Key: uint64(7), Val: att.VerificationTier},
-	}
-	if att.AnchorCommitTxID != "" {
-		zm = append(zm, cbor.Pair{Key: uint64(5), Val: att.AnchorCommitTxID})
-	}
-	if att.VerdictTxID != "" {
-		zm = append(zm, cbor.Pair{Key: uint64(6), Val: att.VerdictTxID})
-	}
-	return zm
-}
-
 func quoteCiteToCBOR(q QuoteCite) cbor.Map {
 	m := cbor.Map{
 		{Key: uint64(1), Val: q.Quote},
@@ -204,62 +187,17 @@ func EncodeReceiptCBOR(r Receipt) ([]byte, error) {
 	if r.IssuerSig != "" {
 		m = append(m, cbor.Pair{Key: uint64(17), Val: r.IssuerSig})
 	}
-	if r.ZKAttestation != nil {
-		m = append(m, cbor.Pair{Key: uint64(19), Val: zkAttestationToCBOR(*r.ZKAttestation)})
-	}
 	if len(r.GroundedClaims) > 0 {
 		m = append(m, cbor.Pair{Key: uint64(20), Val: claimsToCBOR(r.GroundedClaims)})
 	}
 	if r.PrivateCitations {
 		m = append(m, cbor.Pair{Key: uint64(21), Val: true})
 	}
-	if len(r.ZKAttestations) > 0 {
-		atts := make([]cbor.Value, len(r.ZKAttestations))
-		for i, a := range r.ZKAttestations {
-			atts[i] = zkAttestationToCBOR(a)
-		}
-		m = append(m, cbor.Pair{Key: uint64(22), Val: atts})
-	}
 	if r.ConsensusTime > 0 {
 		m = append(m, cbor.Pair{Key: uint64(23), Val: r.ConsensusTime})
 	}
 	if r.Network != "" {
 		m = append(m, cbor.Pair{Key: uint64(24), Val: r.Network})
-	}
-	if len(r.BoxExecutions) > 0 {
-		boxes := make([]cbor.Value, len(r.BoxExecutions))
-		for i, b := range r.BoxExecutions {
-			bm := cbor.Map{
-				{Key: uint64(1), Val: b.BoxReceiptToken},
-				{Key: uint64(2), Val: b.WasmSHA256},
-				{Key: uint64(3), Val: b.InputSHA256},
-				{Key: uint64(4), Val: b.OutputSHA256},
-				{Key: uint64(5), Val: b.ExecutorPubHex},
-			}
-			if b.SkillName != "" {
-				bm = append(bm, cbor.Pair{Key: uint64(6), Val: b.SkillName})
-			}
-			if b.ManifestSHA256 != "" {
-				bm = append(bm, cbor.Pair{Key: uint64(7), Val: b.ManifestSHA256})
-			}
-			if len(b.InputFragmentRefs) > 0 {
-				bm = append(bm, cbor.Pair{Key: uint64(8), Val: fragmentRefsToCBOR(b.InputFragmentRefs)})
-			}
-			if b.InputMemoryRoot != "" {
-				bm = append(bm, cbor.Pair{Key: uint64(9), Val: b.InputMemoryRoot})
-			}
-			if b.PaymentTxID != "" {
-				bm = append(bm, cbor.Pair{Key: uint64(10), Val: b.PaymentTxID})
-			}
-			if b.PaidSats > 0 {
-				bm = append(bm, cbor.Pair{Key: uint64(11), Val: b.PaidSats})
-			}
-			if b.TEEMeasurementHex != "" {
-				bm = append(bm, cbor.Pair{Key: uint64(12), Val: b.TEEMeasurementHex})
-			}
-			boxes[i] = bm
-		}
-		m = append(m, cbor.Pair{Key: uint64(25), Val: boxes})
 	}
 	if r.DecisionHash != "" {
 		m = append(m, cbor.Pair{Key: uint64(26), Val: r.DecisionHash})

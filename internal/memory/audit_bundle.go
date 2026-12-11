@@ -54,7 +54,7 @@ type AuditRevocationProof struct {
 	SMTProof        *core.SMTProof           `json:"smtProof"`
 	AnchorBatchR    string                   `json:"anchorBatchR,omitempty"`
 	AnchorStateQ    string                   `json:"anchorStateQ,omitempty"`
-	AnchorBatchMeta *store.BatchAnchorZKMeta `json:"anchorBatchMeta,omitempty"`
+	AnchorBatchMeta *store.BatchAnchorMeta `json:"anchorBatchMeta,omitempty"`
 	AnchorBEEF      []byte                   `json:"anchorBeef,omitempty"`
 }
 
@@ -205,7 +205,7 @@ func (s *Service) resolveFragmentAuthorship(shard string, batchN int64, pb *cont
 		if a.N != batchN || len(a.BatchMetaJSON) == 0 {
 			continue
 		}
-		var meta store.BatchAnchorZKMeta
+		var meta store.BatchAnchorMeta
 		if json.Unmarshal(a.BatchMetaJSON, &meta) != nil || meta.AuthorPubHex == "" || meta.AuthorSigHex == "" {
 			continue
 		}
@@ -533,7 +533,7 @@ func (s *Service) buildAuditNonRevocationProof(keyID string) AuditRevocationProo
 				continue
 			}
 			last := anchors[len(anchors)-1]
-			var meta store.BatchAnchorZKMeta
+			var meta store.BatchAnchorMeta
 			if json.Unmarshal(last.BatchMetaJSON, &meta) == nil && strings.EqualFold(meta.RevocationSMTRoot, smtRoot) && len(last.Beef) > 0 {
 				out.AnchorBatchR = last.RootHex
 				out.AnchorStateQ = last.StateHash

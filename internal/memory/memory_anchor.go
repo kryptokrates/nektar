@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/script"
@@ -268,7 +269,7 @@ func (s *Service) attachAnchorBlockHeaderMeta(ctx context.Context, metaJSON, bee
 	if len(metaJSON) == 0 {
 		return metaJSON
 	}
-	var meta store.BatchAnchorZKMeta
+	var meta store.BatchAnchorMeta
 	if json.Unmarshal(metaJSON, &meta) != nil {
 		return metaJSON
 	}
@@ -284,11 +285,96 @@ func extractAnchorHeaderFields(metaJSON []byte) (headerHex string, headerTime in
 	if len(metaJSON) == 0 {
 		return "", 0
 	}
-	var meta store.BatchAnchorZKMeta
+	var meta store.BatchAnchorMeta
 	if json.Unmarshal(metaJSON, &meta) != nil {
 		return "", 0
 	}
 	return meta.BlockHeaderHex, meta.HeaderTimeUnix
+}
+
+func (s *Service) buildAnchorBatchMetaStruct(shard string, prevStateQ, mmrRoot []byte) ([]byte, store.BatchAnchorMeta) {
+	var treeHashBytes, policyHashBytes, ontologyHashBytes, stepQBytes []byte
+	var treeHex, policyHex, ontologyHex, stepQHex, identityRootHex string
+	if latestCommits, cErr := s.db.ListMemCommits(shard, "", 1); cErr == nil && len(latestCommits) > 0 && latestCommits[0].TreeHash != "" {
+		treeHex = latestCommits[0].TreeHash
+		treeHashBytes = decodeHex32(treeHex)
+	}
+	if pc := s.PolicyCommit(); pc != nil && pc.Hash != "" {
+		policyHex = pc.Hash
+		policyHashBytes = decodeHex32(policyHex)
+	}
+	if oh := s.OntologyHead(); oh != "" {
+		ontologyHex = oh
+		ontologyHashBytes = decodeHex32(ontologyHex)
+	}
+	if trRow, qErr := s.db.GetLatestTransition(shard); qErr == nil && trRow.NextQ != "" {
+		if b := decodeHex32(trRow.NextQ); b != nil && !core.EqualBytes(b, core.Zero32Bytes()) {
+			stepQHex = trRow.NextQ
+			stepQBytes = b
+		}
+	}
+	if idAnchors, iErr := s.db.ListAnchorSummaries(IdentityShard); iErr == nil && len(idAnchors) > 0 {
+		identityRootHex = idAnchors[len(idAnchors)-1].RootHex
+	}
+	smtRootHex := s.RevocationSMTRoot()
+	smtRootBytes := decodeHex32(smtRootHex)
+	metaHash := core.ComputeBatchMetaHashWithState(treeHashBytes, policyHashBytes, ontologyHashBytes, stepQBytes, smtRootBytes)
+	meta := store.BatchAnchorMeta{
+		Version:           3,
+		TreeHash:          treeHex,
+		PolicyHash:        policyHex,
+		OntologyHash:      ontologyHex,
+		HeadStepStateQ:    stepQHex,
+		RevocationSMTRoot: smtRootHex,
+		IdentityRootHex:   identityRootHex,
+		PrevStateQ:        core.ToHex(prevStateQ),
+		MmrRoot:           core.ToHex(mmrRoot),
+	}
+	return metaHash, meta
+}
+
+type batchAuthSignInput struct {
+	shard      string
+	shardID    string
+	nextN      int64
+	nowUnix    int64
+	batchSize  int
+	root       []byte
+	rp         []byte
+	nextStateQ []byte
+}
+
+func (s *Service) finalizeSignedBatchMetaJSON(ctx context.Context, meta store.BatchAnchorMeta, in batchAuthSignInput) ([]byte, error) {
+	meta.RootHex = core.ToHex(in.root)
+	meta.RpHex = core.ToHex(in.rp)
+	meta.StateHash = core.ToHex(in.nextStateQ)
+	meta.BatchSize = in.batchSize
+	if s.port != nil && in.shardID != "" {
+		ownerPub := strings.ToLower(strings.TrimSpace(s.commitAuthorPubHex(ctx)))
+		if ownerPub != "" {
+			ts := in.nowUnix
+			if ts <= 0 {
+				ts = 1
+			}
+			auth, err := contracts.SignBatchAuthorship(contracts.BatchAuthorshipSpec{
+				Shard:         in.shardID,
+				N:             uint64(in.nextN),
+				TimestampUnix: ts,
+				RHex:          meta.RootHex,
+				RpHex:         meta.RpHex,
+				StateHashHex:  meta.StateHash,
+			}, ownerPub, func(d []byte) ([]byte, error) {
+				return s.port.SignDigest(ctx, d)
+			})
+			if err != nil {
+				return nil, err
+			}
+			meta.AuthorPubHex = auth.OwnerPubHex
+			meta.AuthorSigHex = auth.SigDERHex
+			meta.AuthorTimeUnix = auth.TimestampUnix
+		}
+	}
+	return json.Marshal(meta)
 }
 
 type anchorChainStep struct {
@@ -373,11 +459,7 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 	if err != nil {
 		return nil, err
 	}
-	zkRoot, zkRootHex, zkLeavesHex, err := s.buildBatchZKTree(ctx, unanchored)
-	if err != nil {
-		return nil, fmt.Errorf("memory: build batch zk tree: %w", err)
-	}
-	batchMetaHash, batchMetaStruct := s.buildAnchorBatchMetaStruct(shard, zkRoot, step.prevStateQ, step.mmrRoot)
+	batchMetaHash, batchMetaStruct := s.buildAnchorBatchMetaStruct(shard, step.prevStateQ, step.mmrRoot)
 	nextStateQ := core.ChainStateQ(step.prevStateQ, root, batchMetaHash, step.mmrRoot)
 
 	genesisPubHex, shardID, err := s.resolveRepoGenesis(ctx, shard, anchors)
@@ -405,7 +487,6 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 		ChainedHex:    core.ToHex(step.rp),
 		StateHash:     core.ToHex(nextStateQ),
 		MmrRoot:       core.ToHex(step.mmrRoot),
-		ZKRoot:        zkRootHex,
 		BatchMetaJSON: batchMetaJSON,
 		CreatedAt:     now,
 	}); err != nil {
@@ -461,7 +542,6 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 		ChainedHex:    core.ToHex(step.rp),
 		StateHash:     core.ToHex(built.nextStateQ),
 		MmrRoot:       core.ToHex(step.mmrRoot),
-		ZKRoot:        zkRootHex,
 		BatchMetaJSON: batchMetaJSON,
 		TxID:          txid,
 		Beef:          beef,
@@ -471,9 +551,6 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 	}
 	if err := s.db.RecordBatchAnchor(batch, seqs); err != nil {
 		return nil, err
-	}
-	if err := s.db.UpdateBatchZKLeaves(shard, step.nextN, zkRootHex, batchMetaJSON, seqs, zkLeavesHex); err != nil {
-		return nil, fmt.Errorf("memory: persist batch zk leaves: %w", err)
 	}
 	s.recordAnchorTag(ctx, shard, batch)
 	s.invalidateProjectionCache()

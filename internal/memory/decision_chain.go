@@ -162,7 +162,7 @@ func (s *Service) recordGroundedAnswerDecision(
 		return nil
 	}
 	shards := make([]string, 0, len(refs))
-	links := make([]core.CausalLink, 0, len(refs)+len(rcp.RuleRefs)+len(rcp.BoxExecutions)+2)
+	links := make([]core.CausalLink, 0, len(refs)+len(rcp.RuleRefs)+2)
 	if rcp.PolicyRef != nil {
 		links = append(links, core.CausalLink{
 			Ref:  rcp.PolicyRef.String(),
@@ -185,12 +185,6 @@ func (s *Service) recordGroundedAnswerDecision(
 			Ref:           ref.String(),
 			Role:          core.CausalRolePremise,
 			ConsensusTime: tc,
-		})
-	}
-	for _, bx := range rcp.BoxExecutions {
-		links = append(links, core.CausalLink{
-			Ref:  bx.BoxReceiptToken,
-			Role: core.CausalRoleBoxExec,
 		})
 	}
 	dt, err := s.RecordDecision(ctx, DecisionInput{

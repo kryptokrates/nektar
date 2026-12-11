@@ -122,13 +122,12 @@ func (s *Service) promotePendingAnchor(ctx context.Context, req promotePendingAn
 		ChainedHex:    req.p.ChainedHex,
 		StateHash:     req.p.StateHash,
 		MmrRoot:       req.p.MmrRoot,
-		ZKRoot:        req.p.ZKRoot,
 		BatchMetaJSON: req.p.BatchMetaJSON,
-		TxID:        req.p.TxID,
-		Beef:        beef,
-		Settled:     settled,
-		BlockHeight: blockHeight,
-		CreatedAt:   req.p.CreatedAt,
+		TxID:          req.p.TxID,
+		Beef:          beef,
+		Settled:       settled,
+		BlockHeight:   blockHeight,
+		CreatedAt:     req.p.CreatedAt,
 	}
 	if req.p.Kind == "rotate" {
 		batch.Size = 0
@@ -139,29 +138,6 @@ func (s *Service) promotePendingAnchor(ctx context.Context, req promotePendingAn
 	}
 	if rErr := s.db.RecordBatchAnchor(batch, req.p.Seqs); rErr != nil {
 		return nil, rErr
-	}
-	if len(req.p.Seqs) > 0 {
-		if allFrags, fErr := s.db.ListFragments(req.p.Shard); fErr == nil {
-			bySeq := make(map[int64]store.FragmentRecord, len(allFrags))
-			for _, f := range allFrags {
-				bySeq[f.Seq] = f
-			}
-			batchFrags := make([]store.FragmentRecord, 0, len(req.p.Seqs))
-			for _, seq := range req.p.Seqs {
-				if f, ok := bySeq[seq]; ok {
-					batchFrags = append(batchFrags, f)
-				}
-			}
-			if len(batchFrags) == len(req.p.Seqs) {
-				if _, zkRootHex, zkLeavesHex, zErr := s.buildBatchZKTree(ctx, batchFrags); zErr == nil {
-					rootToSave := req.p.ZKRoot
-					if rootToSave == "" {
-						rootToSave = zkRootHex
-					}
-					_ = s.db.UpdateBatchZKLeaves(req.p.Shard, req.p.N, rootToSave, req.p.BatchMetaJSON, req.p.Seqs, zkLeavesHex)
-				}
-			}
-		}
 	}
 	s.recordAnchorTag(ctx, req.p.Shard, batch)
 	s.invalidateProjectionCache()

@@ -35,10 +35,7 @@ type GroundedAnswerInput struct {
 	QuorumSign            func(signDigest []byte) (*core.QuorumAttestation, error) `json:"-"`
 	Delegations           []reasoning.Delegation    `json:"delegations,omitempty"`
 	Payment           *reasoning.PaymentSummary          `json:"payment,omitempty"`
-	BoxExecutions     []reasoning.BoxExecutionAttestation `json:"boxExecutions,omitempty"`
 	AutoAnchor        bool                               `json:"autoAnchor,omitempty"`
-	PrivateMode       bool                      `json:"privateMode,omitempty"` // redact cited fragments & attach BN254 PLONK ZKAttestation
-	ZKClearance       *ZKClearanceInput         `json:"zkClearance,omitempty"`
 	PersistDerived    bool                      `json:"persistDerived,omitempty"` // when true (or DerivedMemory != ""), commit verified answer as a 'derived' AORG vertex
 	DerivedMemory     string                    `json:"derivedMemory,omitempty"`  // target Memory for derived AORG vertex (defaults to single cited Memory or "default")
 	DerivedBranch     string                    `json:"derivedBranch,omitempty"`  // optional target branch (default "main")
@@ -920,14 +917,7 @@ func (s *Service) GroundedAnswer(ctx context.Context, in GroundedAnswerInput) (*
 		TruthNote:           reasoning.TruthNote,
 		Delegations:         in.Delegations,
 		Payment:             in.Payment,
-		BoxExecutions:       in.BoxExecutions,
 		HistoricalCommits:   gf.resolvedHistoricalCommits(refs),
-	}
-	if in.PrivateMode {
-		if err := s.attachPrivateZKAttestation(ctx, in, &rcp, refs); err != nil {
-			return nil, err
-		}
-		refs = nil // do not emit public citation edges for redacted private citations
 	}
 	if decTuple := s.recordGroundedAnswerDecision(ctx, &rcp, refs, in.AutoAnchor); decTuple != nil {
 		rcp.DecisionHash = decTuple.DecisionHash
@@ -940,12 +930,12 @@ func (s *Service) GroundedAnswer(ctx context.Context, in GroundedAnswerInput) (*
 	verifyURL := formatVerifyURL(s.verifyBaseURL, tok)
 	footer := fmt.Sprintf("receipt: %s\nverify: %s", tok, verifyURL)
 
-	sources := s.buildCitedSources(ctx, rcp.FragmentRefs, gf.fetchedTexts, verifyURL, in.PrivateMode, gf.supCache, nil)
-	spans := ComputeVerifiedSpans(answer, report.Kept, sources, in.PrivateMode)
+	sources := s.buildCitedSources(ctx, rcp.FragmentRefs, gf.fetchedTexts, verifyURL, false, gf.supCache, nil)
+	spans := ComputeVerifiedSpans(answer, report.Kept, sources, false)
 	attachMatchedTextToSources(sources, spans)
 	linkedAnswer := BuildLinkedAnswerWithSources(answer, spans, sources, verifyURL)
 	refLinkedAnswer := BuildReferenceLinkedAnswer(answer, spans, sources, verifyURL)
-	traceText := BuildReasoningTraceText(report, sources, verifyURL, in.PrivateMode)
+	traceText := BuildReasoningTraceText(report, sources, verifyURL, false)
 
 	derivedVertex, dErr := s.maybePersistGroundedDerivedVertex(ctx, in, rcp.FragmentRefs, tok, callerPub, principal)
 	if dErr != nil {
@@ -1001,7 +991,7 @@ func (s *Service) maybePersistGroundedDerivedVertex(
 	tok, callerPub string,
 	principal policy.Principal,
 ) (*RememberResult, error) {
-	if in.PrivateMode || (!in.PersistDerived && strings.TrimSpace(in.DerivedMemory) == "") {
+	if !in.PersistDerived && strings.TrimSpace(in.DerivedMemory) == "" {
 		return nil, nil
 	}
 	targetMem := resolveDefaultDerivedMemory(in.DerivedMemory, refs)
@@ -1614,8 +1604,8 @@ func (s *Service) verifyReceiptCitationsAtHeight(
 		tallyCitationSPVOutcome(ref, vr, pErr, settledByRef, out)
 	}
 	verifyURL := formatVerifyURL(s.verifyBaseURL, out.ReceiptToken)
-	sources := s.buildCitedSources(ctx, rcp.FragmentRefs, plaintexts, verifyURL, rcp.ZKAttestation != nil, supCache, settledByRef)
-	spans := ComputeVerifiedSpans(rcp.Answer, rcp.GroundedClaims, sources, rcp.ZKAttestation != nil)
+	sources := s.buildCitedSources(ctx, rcp.FragmentRefs, plaintexts, verifyURL, false, supCache, settledByRef)
+	spans := ComputeVerifiedSpans(rcp.Answer, rcp.GroundedClaims, sources, false)
 	attachMatchedTextToSources(sources, spans)
 	out.Sources = sources
 	out.VerifiedSpans = spans
@@ -1793,7 +1783,7 @@ func (s *Service) verifyReceiptClaimsAndAnswer(
 	principal policy.Principal,
 	out *ReceiptVerification,
 ) bool {
-	if len(rcp.GroundedClaims) == 0 || rcp.ZKAttestation != nil {
+	if len(rcp.GroundedClaims) == 0 {
 		return true
 	}
 	texts := make([]string, len(rcp.GroundedClaims))
@@ -1911,12 +1901,6 @@ func (s *Service) VerifyReceiptAuthorized(
 	}
 	ruleHashesByRef, ok := s.verifyReceiptOntologyRules(ctx, rcp, maxBlockHeight, principal, out)
 	if !ok {
-		return out, nil
-	}
-	if !s.verifyReceiptZKAttestation(ctx, rcp, out) {
-		return out, nil
-	}
-	if !s.verifyReceiptBoxExecutions(rcp, out) {
 		return out, nil
 	}
 	factPlaintextByRef := s.verifyReceiptCitationsAtHeight(ctx, rcp, maxBlockHeight, principal, out)

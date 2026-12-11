@@ -931,21 +931,9 @@ type PaymentSummary struct {
 	BEEFHex    string `json:"beefHex,omitempty"`
 }
 
-// ZKAttestation commits a zero-knowledge proof artifact inside a signed nektarr1.* receipt.
-// Always paired with TruthNote: establishes recorded + unaltered + derivable + policy-compliant, never objective truth.
-type ZKAttestation struct {
-	CircuitID        string `json:"circuitId"`
-	Scheme           string `json:"scheme"`           // plonk-bn254-v1 | groth16-bn254-v1
-	ProofCommit      string `json:"proofCommit"`      // 32-byte hex SHA-256 commit for GET /v1/zkproof/{commit}
-	PublicInputsHash string `json:"publicInputsHash"` // 32-byte hex SHA-256 over canonical public inputs
-	AnchorCommitTxID string `json:"anchorCommitTxid,omitempty"`
-	VerdictTxID      string `json:"verdictTxid,omitempty"`
-	VerificationTier string `json:"verificationTier"` // gear1-plonk | gear2-l1-groth16
-}
-
 // Receipt is the committed, auditable answer artifact hashed into nektarr1.<token>,
-// binding cited ABox fragments, committed Cedar policy, committed __ontology__ TBox rules,
-// and offline-verifiable DerivationStep / ZKAttestation proof witnesses.
+// binding cited ABox fragments, committed PolicyDAG, committed __ontology__ TBox rules,
+// and offline-verifiable DerivationStep proof witnesses.
 type Receipt struct {
 	Answer              string           `json:"answer"`
 	FragmentRefs        []FragmentRef    `json:"fragmentRefs"`
@@ -964,33 +952,13 @@ type Receipt struct {
 	TruthNote           string           `json:"truthNote"`
 	Delegations         []Delegation     `json:"delegations,omitempty"`
 	Payment             *PaymentSummary  `json:"payment,omitempty"`
-	ZKAttestation       *ZKAttestation   `json:"zkAttestation,omitempty"`
-	ZKAttestations      []ZKAttestation  `json:"zkAttestations,omitempty"`
-	ConsensusTime       int64                     `json:"consensusTime,omitempty"`
-	DecisionHash        string                    `json:"decisionHash,omitempty"`
-	Network             string                    `json:"network,omitempty"`
-	IssuerPub           string                    `json:"issuerPub,omitempty"`
-	IssuerSig           string                    `json:"issuerSig,omitempty"`
-	Quorum              *core.QuorumAttestation   `json:"quorum,omitempty"`
-	BoxExecutions       []BoxExecutionAttestation `json:"boxExecutions,omitempty"`
-	HistoricalCommits   map[string]string         `json:"historicalCommits,omitempty"`
-}
-
-// BoxExecutionAttestation binds a verified WASM Box execution (`nektarx1.*`) and its input
-// recalled memory commitments into a composite `nektarr1.*` receipt (CBOR key 25).
-type BoxExecutionAttestation struct {
-	BoxReceiptToken   string        `json:"boxReceiptToken"`
-	SkillName         string        `json:"skillName,omitempty"`
-	WasmSHA256        string        `json:"wasmSha256"`
-	ManifestSHA256    string        `json:"manifestSha256,omitempty"`
-	InputSHA256       string        `json:"inputSha256"`
-	OutputSHA256      string        `json:"outputSha256"`
-	InputFragmentRefs []FragmentRef `json:"inputFragmentRefs,omitempty"`
-	InputMemoryRoot   string        `json:"inputMemoryRoot,omitempty"`
-	ExecutorPubHex    string        `json:"executorPubHex"`
-	PaymentTxID       string        `json:"paymentTxid,omitempty"`
-	PaidSats          uint64        `json:"paidSats,omitempty"`
-	TEEMeasurementHex string        `json:"teeMeasurementHex,omitempty"`
+	ConsensusTime       int64                   `json:"consensusTime,omitempty"`
+	DecisionHash        string                  `json:"decisionHash,omitempty"`
+	Network             string                  `json:"network,omitempty"`
+	IssuerPub           string                  `json:"issuerPub,omitempty"`
+	IssuerSig           string                  `json:"issuerSig,omitempty"`
+	Quorum              *core.QuorumAttestation `json:"quorum,omitempty"`
+	HistoricalCommits   map[string]string       `json:"historicalCommits,omitempty"`
 }
 
 // ReceiptSignDigest computes the domain-separated CBOR digest signed by the issuing agent (TagReceiptSig)

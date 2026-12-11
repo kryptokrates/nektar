@@ -24,11 +24,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/sandbox"
 	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/tee"
 	"github.com/kryptokrates/nektar/internal/vector"
-	"github.com/kryptokrates/nektar/internal/zk"
 )
 
 type cachedOntologyEntry struct {
@@ -142,7 +139,6 @@ type Config struct {
 	PolicyText           string
 	PolicyDAGRules       []string // optional §14 Mangle Deductive Policy DAG rules (defaults to policy.DefaultPolicyDAGRules)
 	DatalogRules         []string
-	TrustedZKAuthorities []string // pinned BabyJubjub EdDSA authority pubkey hexes (§13)
 	VerifyBaseURL        string   // e.g. http://127.0.0.1:8080/v1/verify
 	ModelID                reasoning.ModelIdentity
 	JevEvaluator           jev.Evaluator
@@ -207,9 +203,6 @@ type Service struct {
 	bridgeCache      map[string]*cachedBridgeEntry
 	manifestCache    map[string]*cachedManifestEntry
 	lastActivityUnix atomic.Int64
-	zkMu             sync.Mutex
-	zkEng            *zk.Engine
-	trustedZKAuths   map[string]bool
 	revMu            sync.RWMutex
 	revocationSMT    *core.SparseMerkleTree
 	codeMu           sync.RWMutex
@@ -222,14 +215,6 @@ type Service struct {
 	cascadeNLI            CascadeNLIVerifier
 	cascadeNoticeDispatch CascadeNoticeDispatcher
 	cascadeSubDispatch    CascadeSubDispatcher
-	sandboxOnce      sync.Once
-	sandboxEng       *sandbox.Engine
-	wasmDecryptCount atomic.Int64
-	teeMu            sync.RWMutex
-	teeProvider      tee.Provider
-	teeVault         *tee.EnclaveVault
-	teeTrustedRoots  tee.TrustedRoots
-	unsealNonces           map[string]int64
 	requireCovenantAnchors bool
 	detExtractorOnly       atomic.Bool
 	vecMu                  sync.RWMutex
@@ -389,16 +374,12 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		jevEval:        cfg.JevEvaluator,
 		ontCache:       make(map[string]*cachedOntologyEntry),
 		bridgeCache:    make(map[string]*cachedBridgeEntry),
-		manifestCache:  make(map[string]*cachedManifestEntry),
-		trustedZKAuths:         make(map[string]bool),
+		manifestCache:          make(map[string]*cachedManifestEntry),
 		revocationSMT:          hydrateRevocationSMT(db),
 		requireCovenantAnchors: !cfg.UseCompactAnchors,
 		pinnedEmbedModel:       strings.TrimSpace(cfg.PinnedEmbedderModel),
 	}
 	svc.detExtractorOnly.Store(cfg.DeterministicExtractorOnly)
-	for _, ap := range cfg.TrustedZKAuthorities {
-		_ = svc.RegisterTrustedZKAuthority(ap)
-	}
 	if err := svc.hydrateLawShards(context.Background(), polName, pc, rules); err != nil {
 		return nil, fmt.Errorf("memory: hydrate law shards: %w", err)
 	}
@@ -713,16 +694,12 @@ func (s *Service) notifyRemember(shard string) {
 	}
 }
 
-// Close waits for all in-flight asynchronous hooks to finish draining and zeroes in-RAM enclave keys/modules.
+// Close waits for all in-flight asynchronous hooks to finish draining.
 func (s *Service) Close() error {
 	if s == nil {
 		return nil
 	}
 	s.closeCodeWatcher()
-	s.closeTEEEnclave()
-	if s.sandboxEng != nil {
-		_ = s.sandboxEng.Close()
-	}
 	s.hookWG.Wait()
 	s.closeAuditStream()
 	return nil

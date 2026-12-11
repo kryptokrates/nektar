@@ -132,11 +132,10 @@ func TestProveCLIOfflineAndViaLiveMemoryModeDaemon(t *testing.T) {
 
 		const apiTok = "test-api-tok-prove"
 		app, err := server.NewApp(rt.mem, rt.mkt, server.Config{
-			DataDir:        dir,
-			APIToken:       apiTok,
-			ToolProfile:    "memory",
-			MarketDisabled: true,
-			Discovery:      rt.disc,
+			DataDir:     dir,
+			APIToken:    apiTok,
+			ToolProfile: "memory",
+			Discovery:   rt.disc,
 		})
 		if err != nil {
 			t.Fatalf("server.NewApp: %v", err)

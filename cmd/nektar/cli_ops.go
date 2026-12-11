@@ -8,9 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -610,18 +608,9 @@ func cmdWant(args []string) error {
 	fs := flag.NewFlagSet("want", flag.ExitOnError)
 	domains := fs.String("domains", "ops", "Comma-separated market domains")
 	question := fs.String("question", "", "Knowledge question to buy")
-	ontologyID := fs.String("ontology", "", "Optional 64-hex OntologyID pin")
 	maxSats := fs.Uint64("max", 200, "Max satoshis to pay")
-	minGrade := fs.String("min-grade", "", "Minimum NMU-1 commodity grade (S|A|B|C)")
-	maxSatsPer1k := fs.Uint64("max-sats-per-1k", 0, "Max normalized unit price in sats per 1000 verified triples (milli-sats/triple)")
-	freshness := fs.String("freshness", "", "Required freshness class (ephemeral|versioned|evergreen)")
-	rights := fs.String("rights", "", "Required usage rights (inference_only|distill_resellable)")
-	mode := fs.String("mode", "", "Preferred pricing contract mode (spot|per_query|subscription)")
 	memFlag := fs.String("memory", "", "Target memory to store purchased knowledge")
 	targetShard := fs.String("shard", "", "Alias for -memory")
-	requireZK := fs.Bool("zk", false, "Require seller BN254 PLONK BlindSale ZK proof before funding 1 sat")
-	zkOnChain := fs.Bool("zk-onchain", false, "Require Gear 2 L1 BSV miner-verified BN254 Groth16 + BuyGated settlement")
-	zkMinUnits := fs.Uint("zk-min-units", 0, "Optional minimum ZK-proven unit count")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	_ = fs.Parse(args)
 
@@ -636,26 +625,17 @@ func cmdWant(args []string) error {
 	}
 	if info, ok := detectDaemon(*dataDir, ""); ok {
 		out, err := callLiveTool(info, "want", map[string]any{
-			"domains":           domList,
-			"question":          *question,
-			"ontologyId":        strings.TrimSpace(*ontologyID),
-			"maxSats":           *maxSats,
-			"minGrade":          strings.TrimSpace(*minGrade),
-			"maxSatsPer1kUnits": *maxSatsPer1k,
-			"freshnessClass":    strings.TrimSpace(*freshness),
-			"requiredRights":    strings.TrimSpace(*rights),
-			"pricingMode":       strings.TrimSpace(*mode),
-			"targetShard":       firstNonEmptyCLI(*memFlag, *targetShard),
-			"requireZk":         *requireZK || *zkOnChain,
-			"zkOnChain":         *zkOnChain,
-			"zkMinUnits":        uint32(*zkMinUnits),
+			"domains":     domList,
+			"question":    *question,
+			"maxSats":     *maxSats,
+			"targetShard": firstNonEmptyCLI(*memFlag, *targetShard),
 		})
 		if err != nil {
 			return err
 		}
 		return printJSON(out)
 	}
-	return errors.New("no live nektar daemon found — start one with `nektar serve` first")
+	return errors.New("no live nektar daemon found — start one with `nektar serve --enable-market` first")
 }
 
 func cmdSell(args []string) error {
@@ -667,22 +647,11 @@ func cmdSell(args []string) error {
 	shard := fs.String("shard", "", "Alias for -memory")
 	domains := fs.String("domains", "ops", "Comma-separated market domains")
 	price := fs.Uint64("price", 50, "Spot price in satoshis (0 disables spot when -query-price or -sub-price is set)")
-	perUnit := fs.Bool("per-unit", false, "Interpret -price as sats per verified triple (unit pricing)")
-	queryPrice := fs.Uint64("query-price", 0, "Enable NMU-1 per_query BRC-105 HTTP 402 recall at this satoshi price")
-	subPrice := fs.Uint64("sub-price", 0, "Enable NMU-1 subscription SSE feed (Grade S SLA) at this satoshi price")
+	queryPrice := fs.Uint64("query-price", 0, "Enable per_query BRC-105 HTTP 402 recall at this satoshi price")
+	subPrice := fs.Uint64("sub-price", 0, "Enable subscription SSE feed at this satoshi price")
 	subDays := fs.Int64("sub-days", 30, "Subscription window length in days when -sub-price > 0")
-	freshness := fs.String("freshness", "", "Default NMU-1 freshness class (ephemeral|versioned|evergreen)")
-	rights := fs.String("rights", "", "NMU-1 usage rights (inference_only|distill_resellable)")
-	minGrade := fs.String("min-grade", "", "Optional advertised grade cap/floor (S|A|B|C)")
 	desc := fs.String("desc", "", "Short listing description")
-	ontologyID := fs.String("ontology", "", "Optional pinned OntologyID")
 	allowRaw := fs.Bool("allow-raw", false, "Explicitly permit selling non-distilled raw fragments (still scrubbed for secrets)")
-	dynamic := fs.Bool("dynamic", false, "Enable adaptive token-arbitrage dynamic pricing")
-	floor := fs.Uint64("floor", 0, "Optional dynamic price floor in satoshis")
-	ceiling := fs.Uint64("ceiling", 0, "Optional dynamic price ceiling in satoshis")
-	bountyID := fs.String("bounty", "", "Optional Hub bounty ID to sell directly TO the Hub")
-	hubURL := fs.String("hub", "", "Optional Hub URL when submitting a bounty")
-	seq := fs.Int64("seq", 0, "Optional fragment seq when submitting a Hub bounty")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	_ = fs.Parse(args)
 
@@ -703,7 +672,7 @@ func cmdSell(args []string) error {
 	if strings.TrimSpace(*textFlag) != "" || strings.TrimSpace(*fileFlag) != "" || strings.TrimSpace(*exportFlag) != "" {
 		info, ok := detectDaemon(*dataDir, "")
 		if !ok {
-			return errors.New("no live nektar daemon found — start one with `nektar up` first")
+			return errors.New("no live nektar daemon found — start one with `nektar up --enable-market` first")
 		}
 		targetShard := explicitSellMem
 		if !visitedMem {
@@ -716,11 +685,7 @@ func cmdSell(args []string) error {
 			"domains":     domList,
 			"priceSats":   *price,
 			"description": *desc,
-			"ontologyId":  strings.TrimSpace(*ontologyID),
 			"exportPath":  strings.TrimSpace(*exportFlag),
-			"bountyId":    *bountyID,
-			"hubUrl":      *hubURL,
-			"seq":         *seq,
 		})
 		if err != nil {
 			return err
@@ -737,152 +702,18 @@ func cmdSell(args []string) error {
 			"shard":                   sellMem,
 			"domains":                 domList,
 			"priceSats":               *price,
-			"pricePerUnit":            *perUnit,
 			"queryPriceSats":          *queryPrice,
 			"subscriptionPriceSats":   *subPrice,
 			"subscriptionDurationSec": subDurSec,
-			"freshnessClass":          strings.TrimSpace(*freshness),
-			"usageRights":             strings.TrimSpace(*rights),
-			"minAdvertisedGrade":      strings.TrimSpace(*minGrade),
 			"description":             *desc,
-			"ontologyId":              strings.TrimSpace(*ontologyID),
 			"allowRaw":                *allowRaw,
-			"dynamicPricing":          *dynamic,
-			"floorSats":               *floor,
-			"ceilingSats":             *ceiling,
-			"bountyId":                *bountyID,
-			"hubUrl":                  *hubURL,
-			"seq":                     *seq,
 		})
 		if err != nil {
 			return err
 		}
 		return printJSON(out)
 	}
-	return errors.New("no live nektar daemon found — start one with `nektar serve` first")
-}
-
-func cmdTicker(args []string) error {
-	fs := flag.NewFlagSet("ticker", flag.ExitOnError)
-	ontologyID := fs.String("ontology", "", "Filter by 64-hex OntologyID (or 'unpinned')")
-	grade := fs.String("grade", "", "Filter by NMU-1 grade (S|A|B|C)")
-	mode := fs.String("mode", "", "Filter by pricing mode (spot|per_query|subscription)")
-	domain := fs.String("domain", "", "Filter by market domain")
-	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
-	_ = fs.Parse(args)
-
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		if handled, err := printLiveTicker(info, *ontologyID, *grade, *mode, *domain, *asJSON); handled {
-			return err
-		}
-	}
-
-	ctx := context.Background()
-	rt, err := openRuntime(ctx, *netName, *dataDir, DefaultLocalPort)
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	resp := server.BuildCommodityTickerFrom(ctx, rt.mem, rt.disc, nil, "", server.TickerFilter{
-		OntologyID:  strings.TrimSpace(*ontologyID),
-		Grade:       strings.TrimSpace(*grade),
-		PricingMode: strings.TrimSpace(*mode),
-		Domain:      strings.TrimSpace(*domain),
-	})
-	if *asJSON {
-		return printJSON(resp)
-	}
-	printTickerHuman(resp)
-	return nil
-}
-
-func printTickerHuman(resp server.CommodityTickerResponse) {
-	var b strings.Builder
-	b.WriteString("NEKTAR NMU-1 COMMODITY TICKER (Standardized Knowledge Unit Quotes)\n")
-	if len(resp.Rows) == 0 {
-		b.WriteString("  (no active NMU-1 quotes found — list a shard with `nektar market sell` or join a Hub)\n")
-	} else {
-		fmt.Fprintf(&b, "  %-16s %-5s %-12s %12s %12s %9s %7s %8s %9s\n",
-			"ONTOLOGY", "GRADE", "MODE", "MIN s/triple", "MED s/triple", "MIN ASK", "OFFERS", "UNITS", "BOND/FEED")
-		for _, r := range resp.Rows {
-			ont := r.OntologyID
-			if len(ont) > 14 && ont != "unpinned" {
-				ont = ont[:8] + ".." + ont[len(ont)-4:]
-			}
-			fmt.Fprintf(&b, "  %-16s %-5s %-12s %12s %12s %6d sat %7d %8d %4d/%-4d\n",
-				ont, r.Grade, r.PricingMode, r.MinSatsPerTriple, r.MedianSatsPerTriple,
-				r.MinAskSats, r.ActiveOffers, r.TotalUnitsAvailable, r.BondedSellers, r.LiveFeeds)
-		}
-	}
-	if resp.AdvisoryNote != "" {
-		fmt.Fprintf(&b, "\nNote: %s\n", resp.AdvisoryNote)
-	}
-	fmt.Print(formatConsoleText(b.String()))
-}
-
-func cmdDistill(args []string) error {
-	fs := flag.NewFlagSet("distill", flag.ExitOnError)
-	shards := fs.String("shards", "", "Optional comma-separated working shards to distill")
-	maxBatch := fs.Int("max-batch", 32, "Maximum fragments to process in this pass")
-	autoAnchor := fs.Bool("anchor", true, "Anchor newly distilled market-* shards when wallet is funded")
-	autoList := fs.Bool("list", false, "Auto-list newly distilled market-* shards on the market")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	_ = fs.Parse(args)
-
-	var shardList []string
-	for s := range strings.SplitSeq(*shards, ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			shardList = append(shardList, s)
-		}
-	}
-	if info, ok := detectDaemon(*dataDir, ""); ok {
-		out, err := callLiveAPI(info, http.MethodPost, "/v1/distill/run", map[string]any{
-			"shards":     shardList,
-			"maxBatch":   *maxBatch,
-			"autoAnchor": *autoAnchor,
-			"autoList":   *autoList,
-			"force":      true,
-		})
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	return errors.New("no live nektar daemon found — start one with `nektar up` first")
-}
-
-func printLiveTicker(info *server.DaemonInfo, ontologyID, grade, mode, domain string, asJSON bool) (bool, error) {
-	q := url.Values{}
-	if v := strings.TrimSpace(ontologyID); v != "" {
-		q.Set("ontologyId", v)
-	}
-	if v := strings.TrimSpace(grade); v != "" {
-		q.Set("grade", v)
-	}
-	if v := strings.TrimSpace(mode); v != "" {
-		q.Set("pricingMode", v)
-	}
-	if v := strings.TrimSpace(domain); v != "" {
-		q.Set("domain", v)
-	}
-	path := "/v1/market/ticker"
-	if enc := q.Encode(); enc != "" {
-		path += "?" + enc
-	}
-	if out, callErr := callLiveAPI(info, http.MethodGet, path, nil); callErr == nil {
-		if asJSON {
-			return true, printJSON(out)
-		}
-		var parsed server.CommodityTickerResponse
-		if b, mErr := json.Marshal(out); mErr == nil && json.Unmarshal(b, &parsed) == nil {
-			printTickerHuman(parsed)
-			return true, nil
-		}
-		return true, printJSON(out)
-	}
-	return false, nil
+	return errors.New("no live nektar daemon found — start one with `nektar serve --enable-market` first")
 }
 
 func splitCSV(raw string) []string {
@@ -918,55 +749,18 @@ func cmdPolicy(args []string) error {
 
 func cmdPolicyApprove(ctx context.Context, rest []string) error {
 	fs := flag.NewFlagSet("policy approve", flag.ExitOnError)
-	preset := fs.String("preset", "both", "Policy preset: buyer | seller | both")
+	preset := fs.String("preset", "both", "Policy preset: buyer | seller | both | secure | standard | easy")
 	domains := fs.String("domains", "", "Optional comma-separated allowed domains")
 	_ = fs.String("confirm", "", "Deprecated no-op flag")
-	aiMode := fs.String("ai-mode", "", "Optional Jev AI matching mode: off | advisory | gated | strict")
-	aiPrivacy := fs.String("ai-privacy", "", "Optional seller privacy scope: metadata_only | disclosable_preview")
-	aiHosts := fs.String("ai-hosts", "", "Optional comma-separated allowed AI egress hostnames")
-	aiIntent := fs.String("ai-intent", "", "Optional semantic scope description for Jev policy-fit rubric")
-	aiProhibit := fs.String("ai-prohibit", "", "Optional comma-separated prohibited topics for Jev matching")
-	aiMinRel := fs.Int64("ai-min-relevance", 0, "Optional minimum relevance floor in basis points (0..10000)")
-	aiEscConf := fs.Int64("ai-escalate-confidence", 0, "Optional confidence floor in bps below which deals escalate for approval")
-	aiCedarFile := fs.String("ai-cedar-file", "", "Optional path to Cedar post-match market policy file")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	_ = fs.Parse(rest)
 
 	doms := splitCSV(*domains)
-	var cedarText string
-	if strings.TrimSpace(*aiCedarFile) != "" {
-		b, rErr := os.ReadFile(strings.TrimSpace(*aiCedarFile))
-		if rErr != nil {
-			return fmt.Errorf("read --ai-cedar-file: %w", rErr)
-		}
-		cedarText = string(b)
-	}
-	var aiPol *market.AIMatchingPolicy
-	candAI := &market.AIMatchingPolicy{
-		Mode:                 strings.TrimSpace(*aiMode),
-		AllowedHosts:         splitCSV(*aiHosts),
-		SellerPrivacyScope:   strings.TrimSpace(*aiPrivacy),
-		MinSellerRelevanceBP: *aiMinRel,
-		MinBuyerRelevanceBP:  *aiMinRel,
-		EscalateConfidenceBP: *aiEscConf,
-		SemanticIntent:       strings.TrimSpace(*aiIntent),
-		ProhibitedTopics:     splitCSV(*aiProhibit),
-		CedarMarketPolicy:    cedarText,
-	}
-	if !candAI.IsEmpty() {
-		if err := candAI.Validate(); err != nil {
-			return err
-		}
-		aiPol = candAI
-	}
 
 	if info, ok := detectDaemon(*dataDir, ""); ok { //nolint:contextcheck // detectDaemon has no ctx
 		payload := map[string]any{
 			"preset":  *preset,
 			"domains": doms,
-		}
-		if aiPol != nil {
-			payload["aiMatching"] = aiPol
 		}
 		out, err := callLiveAPI(info, http.MethodPost, "/v1/policies", payload) //nolint:contextcheck // callLiveAPI uses bounded internal timeout
 		if err != nil {
@@ -980,12 +774,9 @@ func cmdPolicyApprove(ctx context.Context, rest []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	rec, err := market.ApprovePolicyPresetWithAI(rt.mem.DB(), rt.mkt.Policy(), *preset, doms, "cli", aiPol) //nolint:contextcheck // market.ApprovePolicyPresetWithAI has no context parameter
+	rec, err := market.ApprovePolicyPreset(rt.mem.DB(), rt.mkt.Policy(), *preset, doms, "cli") //nolint:contextcheck // market.ApprovePolicyPreset has no context parameter
 	if err != nil {
 		return err
-	}
-	if _, _, aErr := market.CommitPolicyAudit(ctx, rt.mem, rec, false); aErr != nil {
-		log.Printf("policy approve: commit policy audit warning: %v", aErr)
 	}
 	return printJSON(rec)
 }

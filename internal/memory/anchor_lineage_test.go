@@ -22,22 +22,6 @@ import (
 //     - Rotating to another local BRC-43 key (SigningPubKey) allows continued Append().
 //     - Rotating to an external key not held locally causes subsequent AnchorShard to fail closed (no silent fork!).
 func TestNektarAnchorSingletonAppendAndRotateE2E(t *testing.T) {
-	cases := []struct {
-		name            string
-		requireCovenant bool
-	}{
-		{name: "runar_covenant_default", requireCovenant: true},
-		{name: "compact_nk01_optin", requireCovenant: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			runAnchorSingletonAppendAndRotateCase(t, tc.requireCovenant)
-		})
-	}
-}
-
-func runAnchorSingletonAppendAndRotateCase(t *testing.T, requireCovenant bool) {
-	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	db, err := store.Open(dir + "/nektar.db")
@@ -52,9 +36,7 @@ func runAnchorSingletonAppendAndRotateCase(t *testing.T, requireCovenant bool) {
 	}
 	defer port.Close()
 
-	svc, err := New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), Config{
-		UseCompactAnchors: !requireCovenant,
-	})
+	svc, err := New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), Config{})
 	if err != nil {
 		t.Fatalf("memory.New: %v", err)
 	}
@@ -73,14 +55,8 @@ func runAnchorSingletonAppendAndRotateCase(t *testing.T, requireCovenant bool) {
 		t.Fatalf("parse a0 BEEF: %v", err)
 	}
 	ls0 := []byte(*tx0.Outputs[0].LockingScript)
-	if requireCovenant {
-		if contracts.IsCompactAnchorScript(ls0) || len(ls0) < 2000 {
-			t.Fatalf("expected full Runar NektarAnchor covenant (>2000 B), got len=%d compact=%v", len(ls0), contracts.IsCompactAnchorScript(ls0))
-		}
-	} else {
-		if !contracts.IsCompactAnchorScript(ls0) || len(ls0) > 320 {
-			t.Fatalf("expected compact nk01 anchor (<320 B), got len=%d compact=%v", len(ls0), contracts.IsCompactAnchorScript(ls0))
-		}
+	if len(ls0) < 2000 || !contracts.IsSpendableNektarAnchorScript(ls0) {
+		t.Fatalf("expected full Runar NektarAnchor covenant (>2000 B), got len=%d spendable=%v", len(ls0), contracts.IsSpendableNektarAnchorScript(ls0))
 	}
 
 	// Batch 1 (must spend tx0:0 via Append!).

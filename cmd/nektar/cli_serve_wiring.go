@@ -355,31 +355,6 @@ func flushDirtyAnchorBatch(hCtx context.Context, rt *runtimeBundle, wfClient *ma
 	}
 }
 
-func runAutonomyLoops(hCtx context.Context, rt *runtimeBundle, wfClient *market.WorkflowClient, sleepSec int64) {
-	sleepTicker := time.NewTicker(time.Duration(sleepSec) * time.Second)
-	defer sleepTicker.Stop()
-	for {
-		select {
-		case <-hCtx.Done():
-			return
-		case <-sleepTicker.C:
-			// Never auto-pile unanchored distilled drafts in the background unless explicitly opted in
-			// via NEKTAR_ENABLE_SLEEP_DISTILL=1 and auto-anchoring is active.
-			if strings.TrimSpace(os.Getenv("NEKTAR_ENABLE_SLEEP_DISTILL")) != "1" || !isAutoAnchorMode(rt) {
-				continue
-			}
-			sCtx, cancel := context.WithTimeout(hCtx, 30*time.Second)
-			if _, sErr := wfClient.TriggerSleepCycleAsync(sCtx, market.SleepCycleInput{
-				IdleThresholdSeconds: market.DefaultSleepIdleSeconds,
-				AutoAnchor:           true,
-			}); sErr != nil {
-				log.Printf("autonomy sleep cycle warning: %v", sErr)
-			}
-			cancel()
-		}
-	}
-}
-
 type localAnchorFlushState struct {
 	lastFuelAttempt time.Time
 	loggedNoFunds   bool
@@ -569,10 +544,6 @@ func attachWorkflowClient(
 	if wfClient != nil {
 		spawnHook(func(hCtx context.Context) {
 			runDirtyAnchorFlusher(hCtx, rt, wfClient, dirtyQ, anchorCadenceSec)
-		})
-		sleepSec := max(envInt64("NEKTAR_SLEEP_INTERVAL_SEC", market.DefaultSleepIntervalSec), 30)
-		spawnHook(func(hCtx context.Context) {
-			runAutonomyLoops(hCtx, rt, wfClient, sleepSec)
 		})
 	} else {
 		spawnHook(func(hCtx context.Context) {

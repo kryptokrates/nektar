@@ -148,7 +148,7 @@ func cmdMarketSearch(args []string) error {
 		payload["query"] = q
 	}
 	if strings.TrimSpace(*domains) != "" {
-		payload["domains"] = splitCSVArg(*domains)
+		payload["domains"] = splitCSV(*domains)
 	}
 	if *maxSats > 0 {
 		payload["maxSats"] = *maxSats

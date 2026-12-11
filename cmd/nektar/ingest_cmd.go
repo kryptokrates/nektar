@@ -92,7 +92,6 @@ func cmdIngest(args []string) error {
 		ScrubPrivate:  *scrubFlag,
 		DryRun:        *dryRun,
 		AutoAnchor:    *anchorFlag,
-		Ontology:      strings.TrimSpace(*ontology),
 		BorgGroup:     strings.TrimSpace(*group),
 		MaxFiles:      *maxFiles,
 		MaxTotalBytes: maxBytes,

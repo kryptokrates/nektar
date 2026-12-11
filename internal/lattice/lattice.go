@@ -28,11 +28,7 @@ import (
 const (
 	// MaxLevel is the top clearance tier of the cryptographic level lattice [0..MaxLevel].
 	MaxLevel = 100
-	// SchemeV1 identifies legacy downward-chained CLKA envelopes (read-only compatibility).
-	SchemeV1 = "clka-brc369-v1"
-	// SchemeV2 identifies strict §6–§7 disjoint-tier + policy-bound CLKA envelopes.
-	SchemeV2 = "clka-brc369-v2"
-	// SchemeV3 identifies Two-Party BRC-42 ECDH K_{U,A} + full (t_i, psi_i, rho_i, pi_i, l) HKDF envelopes (§6 Eq. 316).
+	// SchemeV3 identifies Two-Party BRC-42 ECDH K_{U,A} + disjoint-tier + full (t_i, psi_i, rho_i, pi_i, l) HKDF envelopes (Paper §§6–7).
 	SchemeV3 = "clka-brc369-v3"
 	// BRC369LatticeDomain domain-separates CLKA wraps inside bcommon/keyed.
 	BRC369LatticeDomain = "nektar:lattice:brc369:v1"
@@ -91,12 +87,12 @@ type Manifest struct {
 // SealedEnvelope is a BRC-369 keyed content envelope sealed under a CLKA (level, domain, epoch, hdp) node key.
 // Compatible with DisclosureSale paid atomic reveals via KeyCommitment == keyed.Commitment(k).
 type SealedEnvelope struct {
-	Scheme          string `json:"scheme"`                    // "clka-brc369-v1" | "clka-brc369-v2" | "clka-brc369-v3"
+	Scheme          string `json:"scheme"`                    // "clka-brc369-v3"
 	Shard           string `json:"shard"`
 	Epoch           uint64 `json:"epoch"`
 	Level           int    `json:"level"`
 	Domain          string `json:"domain"`
-	PolicyHash      string `json:"policyHash,omitempty"`      // pi_i: committed Cedar + PolicyDAG hash bound into node key
+	PolicyHash      string `json:"policyHash,omitempty"`      // pi_i: committed PolicyDAG hash bound into node key
 	Timestamp       int64  `json:"timestamp,omitempty"`       // t_i: unix timestamp bound into node key (§6 Eq. 316)
 	ContextTag      string `json:"contextTag,omitempty"`      // psi_i: contextual classifier bound into node key (§6 Eq. 316)
 	RefRoot         string `json:"refRoot,omitempty"`         // rho_i: prior anchored shard Merkle root bound into node key (§6 Eq. 316)
@@ -176,51 +172,6 @@ func DeriveDisjointTierKey(root [32]byte, level int, shard string, epoch uint64)
 	copy(out[:], b)
 	core.ZeroBytes(b)
 	return out, nil
-}
-
-// deriveTopLevelKey derives legacy v1 K_{MaxLevel} from the BRC-43 shard epoch root seed.
-func deriveTopLevelKey(root [32]byte, shard string, epoch uint64) ([32]byte, error) {
-	var out [32]byte
-	salt := core.DSHA256(core.Concat([]byte("nektar:lattice:level-salt:v1"), core.Field([]byte(shard)), core.U64LE(epoch)))
-	b, err := hkdf.Key(sha256.New, root[:], salt, fmt.Sprintf("nektar:lattice:top:%d", MaxLevel), 32)
-	if err != nil {
-		return out, err
-	}
-	copy(out[:], b)
-	core.ZeroBytes(b)
-	return out, nil
-}
-
-// DeriveLevelKey steps strictly DOWNWARD along the one-way HKDF-SHA256 clearance chain
-// from (fromLevel, fromKey) to toLevel. Any attempt at upward traversal (toLevel > fromLevel)
-// fails closed immediately with ErrUpwardTraversal.
-func DeriveLevelKey(fromKey [32]byte, fromLevel, toLevel int, shard string, epoch uint64) ([32]byte, error) {
-	var zero [32]byte
-	if err := clampLevel(fromLevel); err != nil {
-		return zero, err
-	}
-	if err := clampLevel(toLevel); err != nil {
-		return zero, err
-	}
-	if toLevel > fromLevel {
-		return zero, fmt.Errorf("%w: cannot derive level %d from clearance level %d", ErrUpwardTraversal, toLevel, fromLevel)
-	}
-	cur := fromKey
-	if fromLevel == toLevel {
-		return cur, nil
-	}
-	salt := core.DSHA256(core.Concat(core.TagLatticeDown, core.Field([]byte(shard)), core.U64LE(epoch)))
-	for lvl := fromLevel - 1; lvl >= toLevel; lvl-- {
-		info := fmt.Sprintf("nektar:lattice:down:v1:%d", lvl)
-		next, err := hkdf.Key(sha256.New, cur[:], salt, info, 32)
-		if err != nil {
-			core.Zero32Array(&cur)
-			return zero, err
-		}
-		copy(cur[:], next)
-		core.ZeroBytes(next)
-	}
-	return cur, nil
 }
 
 // deriveDomainSecret derives an independent 256-bit secret S_domain from (root, shard, epoch, domain).
@@ -451,12 +402,8 @@ func SealWithKeysAndContext(shard string, epoch uint64, level int, domain string
 		core.Zero32Array(&k)
 		return nil, [32]byte{}, fmt.Errorf("lattice: wrap to node key: %w", err)
 	}
-	scheme := SchemeV2
-	if cpub != "" || sctx.Timestamp > 0 || ctag != "" || rroot != "" {
-		scheme = SchemeV3
-	}
 	return &SealedEnvelope{
-		Scheme:          scheme,
+		Scheme:          SchemeV3,
 		Shard:           shard,
 		Epoch:           epoch,
 		Level:           level,
@@ -476,15 +423,8 @@ func SealWithKeysAndContext(shard string, epoch uint64, level int, domain string
 
 func resolveTierKeyFromClearance(env *SealedEnvelope, clr *Clearance) ([32]byte, error) {
 	var zero [32]byte
-	if env.Scheme == SchemeV1 {
-		lkBytes, err := hex.DecodeString(strings.TrimSpace(clr.LevelKeyHex))
-		if err != nil || len(lkBytes) != 32 {
-			return zero, errors.New("lattice: invalid clearance levelKeyHex")
-		}
-		var clrLevelKey [32]byte
-		copy(clrLevelKey[:], lkBytes)
-		defer core.Zero32Array(&clrLevelKey)
-		return DeriveLevelKey(clrLevelKey, clr.MaxLevel, env.Level, env.Shard, env.Epoch)
+	if env.Scheme != "" && env.Scheme != SchemeV3 {
+		return zero, fmt.Errorf("lattice: unsupported CLKA scheme %q (only %s is supported)", env.Scheme, SchemeV3)
 	}
 	if len(clr.TierKeys) > 0 {
 		hx, ok := clr.TierKeys[strconv.Itoa(env.Level)]
@@ -1205,19 +1145,9 @@ func (m *Manager) SealFragmentWithContext(ctx context.Context, shard string, lev
 	return SealWithKeysAndContext(shard, epoch, level, domain, sctx, contentID, lvlKey, domKey, plaintext)
 }
 
-func (m *Manager) deriveEnvelopeTierKey(root [32]byte, env *SealedEnvelope, principalLevel int) ([32]byte, error) {
-	if env.Scheme == SchemeV1 {
-		topKey, err := deriveTopLevelKey(root, env.Shard, env.Epoch)
-		if err != nil {
-			return [32]byte{}, err
-		}
-		defer core.Zero32Array(&topKey)
-		princKey, err := DeriveLevelKey(topKey, MaxLevel, principalLevel, env.Shard, env.Epoch)
-		if err != nil {
-			return [32]byte{}, err
-		}
-		defer core.Zero32Array(&princKey)
-		return DeriveLevelKey(princKey, principalLevel, env.Level, env.Shard, env.Epoch)
+func (m *Manager) deriveEnvelopeTierKey(root [32]byte, env *SealedEnvelope) ([32]byte, error) {
+	if env.Scheme != "" && env.Scheme != SchemeV3 {
+		return [32]byte{}, fmt.Errorf("lattice: unsupported CLKA scheme %q (only %s is supported)", env.Scheme, SchemeV3)
 	}
 	return DeriveDisjointTierKey(root, env.Level, env.Shard, env.Epoch)
 }
@@ -1241,7 +1171,7 @@ func (m *Manager) OpenFragmentForPrincipal(ctx context.Context, env *SealedEnvel
 	}
 	defer core.Zero32Array(&root)
 
-	fragKey, err := m.deriveEnvelopeTierKey(root, env, principalLevel)
+	fragKey, err := m.deriveEnvelopeTierKey(root, env)
 	if err != nil {
 		return nil, err
 	}

@@ -48,7 +48,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		"status", "wallet",
 	}
 	wantExtended := []string{
-		"ask", "mem", "doctor", "market", "box", "hub", "handle", "ops",
+		"ask", "mem", "doctor", "market", "hub", "handle", "ops",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -69,9 +69,9 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 			t.Fatalf("default command %q missing from printUsage():\n%s", cmd, usage)
 		}
 	}
-	for _, ext := range []string{"market", "box", "hub", "handle"} {
+	for _, ext := range []string{"market", "hub", "handle"} {
 		if strings.Contains(usage, "\n  "+ext+" ") {
-			t.Fatalf("experimental command %q must be hidden from default printUsage():\n%s", ext, usage)
+			t.Fatalf("extended command %q must be hidden from default printUsage():\n%s", ext, usage)
 		}
 	}
 
@@ -97,28 +97,21 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"doctor", "--help"},
 		{"mem", "--help"},
 		{"mem", "embed", "--help"},
-		{"mem", "ontology", "--help"},
 		{"market", "--help"},
-		{"market", "standing", "--help"},
 		{"market", "policy", "--help"},
 		{"market", "search", "--help"},
-		{"box", "--help"},
-		{"box", "pipeline", "--help"},
 		{"hub", "--help"},
 		{"hub", "moderate", "--help"},
 		{"hub", "bstore-provider", "--help"},
 		{"hub", "payee", "--help"},
 		{"verify", "--help"},
 		{"wallet", "--help"},
-		{"wallet", "vault", "--help"},
-		{"wallet", "bond", "--help"},
 		{"handle", "--help"},
 		{"dock", "--help"},
 		{"dock", "hook", "--help"},
 		{"ops", "--help"},
 		{"ops", "backup", "--help"},
 		{"ops", "service", "--help"},
-		{"ops", "zk", "--help"},
 	}
 
 	for _, argv := range helpInvocations {

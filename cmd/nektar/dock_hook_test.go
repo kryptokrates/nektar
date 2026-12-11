@@ -148,79 +148,37 @@ func TestHookVerifyReceiptCursorObservationalAndCodexError(t *testing.T) {
 	}
 }
 
-func TestMarketEnabledByDefault(t *testing.T) {
+func TestMarketOptInByDefault(t *testing.T) {
 	t.Setenv("NEKTAR_ENABLE_MARKET", "")
 	t.Setenv("NEKTAR_TOOL_PROFILE", "")
 
-	if !envMarketEnabled() {
-		t.Fatal("expected envMarketEnabled() to default to true")
-	}
-	if got := resolveDefaultToolProfile(envMarketEnabled()); got != "agent" {
-		t.Fatalf("expected default tool profile 'agent', got %q", got)
-	}
-	serveOpts, err := parseServeFlags(nil)
-	if err != nil {
-		t.Fatalf("parseServeFlags: %v", err)
-	}
-	if !serveOpts.enableMarket {
-		t.Fatal("expected `nektar serve` to enable market by default")
-	}
-	upCfg, err := parseUpFlags(nil)
-	if err != nil {
-		t.Fatalf("parseUpFlags: %v", err)
-	}
-	if !upCfg.opts.EnableMarket {
-		t.Fatal("expected `nektar up` to enable market by default")
-	}
-
-	// Explicit opt-out still works when NEKTAR_ENABLE_MARKET=0 or --enable-market=false.
-	t.Setenv("NEKTAR_ENABLE_MARKET", "0")
 	if envMarketEnabled() {
-		t.Fatal("expected NEKTAR_ENABLE_MARKET=0 to disable market")
+		t.Fatal("expected envMarketEnabled() to default to false (opt-in)")
 	}
 	if got := resolveDefaultToolProfile(envMarketEnabled()); got != "memory" {
-		t.Fatalf("expected memory profile when market explicitly disabled, got %q", got)
-	}
-}
-
-func TestExperimentalZKDisabledByDefault(t *testing.T) {
-	t.Setenv("NEKTAR_ENABLE_ZK", "")
-
-	if envZKEnabled() {
-		t.Fatal("expected envZKEnabled() to default to false")
+		t.Fatalf("expected default tool profile 'memory', got %q", got)
 	}
 	serveOpts, err := parseServeFlags(nil)
 	if err != nil {
 		t.Fatalf("parseServeFlags: %v", err)
 	}
-	if serveOpts.enableZK {
-		t.Fatal("expected `nektar serve` to disable experimental ZK by default")
+	if serveOpts.enableMarket {
+		t.Fatal("expected `nektar serve` to keep market disabled by default")
 	}
 	upCfg, err := parseUpFlags(nil)
 	if err != nil {
 		t.Fatalf("parseUpFlags: %v", err)
 	}
-	if upCfg.opts.EnableZK {
-		t.Fatal("expected `nektar up` to disable experimental ZK by default")
-	}
-	eng, err := buildZKEngineFromEnv(t.TempDir(), "testnet")
-	if err != nil {
-		t.Fatalf("buildZKEngineFromEnv: %v", err)
-	}
-	if eng.Enabled() || !eng.Status().Experimental {
-		t.Fatalf("expected default ZK engine disabled & marked experimental, got %+v", eng.Status())
+	if upCfg.opts.EnableMarket {
+		t.Fatal("expected `nektar up` to keep market disabled by default")
 	}
 
-	// Explicit opt-in via NEKTAR_ENABLE_ZK=1 or --enable-zk enables experimental ZK.
-	t.Setenv("NEKTAR_ENABLE_ZK", "1")
-	if !envZKEnabled() {
-		t.Fatal("expected NEKTAR_ENABLE_ZK=1 to enable experimental ZK")
+	// Explicit opt-in works when NEKTAR_ENABLE_MARKET=1 or --enable-market.
+	t.Setenv("NEKTAR_ENABLE_MARKET", "1")
+	if !envMarketEnabled() {
+		t.Fatal("expected NEKTAR_ENABLE_MARKET=1 to enable market")
 	}
-	engOn, err := buildZKEngineFromEnv(t.TempDir(), "testnet")
-	if err != nil {
-		t.Fatalf("buildZKEngineFromEnv(enabled): %v", err)
-	}
-	if !engOn.Enabled() {
-		t.Fatal("expected ZK engine enabled when NEKTAR_ENABLE_ZK=1")
+	if got := resolveDefaultToolProfile(envMarketEnabled()); got != "agent" {
+		t.Fatalf("expected agent profile when market explicitly enabled, got %q", got)
 	}
 }

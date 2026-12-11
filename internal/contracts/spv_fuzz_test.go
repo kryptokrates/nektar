@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func FuzzDecodeNektarAnchorAndCompact(f *testing.F) {
+func FuzzDecodeNektarAnchor(f *testing.F) {
 	f.Add([]byte{0x6a, 0x04, 'n', 'k', 't', '1'})
 	f.Add([]byte{0x00, 0x6a})
 	f.Fuzz(func(t *testing.T, scriptBytes []byte) {
@@ -14,7 +14,6 @@ func FuzzDecodeNektarAnchorAndCompact(f *testing.F) {
 			return
 		}
 		_, _ = DecodeNektarAnchor(scriptBytes)
-		_, _ = DecodeCompactAnchor(scriptBytes)
 	})
 }
 

@@ -370,8 +370,8 @@ func TestGitStyleMemoryCLIEndToEnd(t *testing.T) {
 	memHelp := captureOutput(t, printMemUsage)
 	for _, wantSub := range []string{
 		"list", "switch", "commit", "remember", "log", "show", "diff",
-		"blame", "tree", "rm", "forget", "branch", "merge", "tag", "revert",
-		"cherry-pick", "bisect", "checkout", "export", "import", "recall", "anchor",
+		"tree", "rm", "forget", "branch", "merge", "tag",
+		"checkout", "export", "import", "recall", "anchor",
 	} {
 		if !strings.Contains(memHelp, wantSub) {
 			t.Fatalf("missing Git memory subcommand %q in printMemUsage()", wantSub)

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -479,7 +478,6 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 	}
 	verifyBase := resolveVerifyBaseURL(net, listenPort, rawPublicURL)
 	modelRelease := envOr("NEKTAR_MODEL_RELEASE", envOr("NEKTAR_MODEL_ID", Version))
-	jevClient, _, _ := buildJevClientFromEnv(net)
 	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objStore, memory.Config{ //nolint:contextcheck // memory.New has no context parameter
 		VerifyBaseURL: verifyBase,
 		ModelID: reasoning.ModelIdentity{
@@ -487,7 +485,6 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 			Provider: envOr("NEKTAR_MODEL_PROVIDER", "nektar"),
 			Release:  modelRelease,
 		},
-		JevEvaluator: jevClient,
 	})
 	if err != nil {
 		_ = port.Close() //nolint:contextcheck // chain.Port.Close has no context parameter
@@ -495,8 +492,8 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 		releaseLock()
 		return nil, err
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())                   //nolint:contextcheck // market.NewEngine has no context parameter
-	if err := wireRuntimeMarketAndZK(db, mem, mkt, dir, net); err != nil { //nolint:contextcheck // helper calls non-ctx store/market/zk init
+	mkt := market.NewEngine(mem, market.DefaultPolicy())             //nolint:contextcheck // market.NewEngine has no context parameter
+	if err := wireRuntimeMarket(db, mkt, dir); err != nil { //nolint:contextcheck // helper calls non-ctx store/market init
 		_ = mem.Close()  //nolint:contextcheck // memory.Service.Close has no context parameter
 		_ = port.Close() //nolint:contextcheck // chain.Port.Close has no context parameter
 		_ = db.Close()   //nolint:contextcheck // store.DB.Close has no context parameter
@@ -518,21 +515,7 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 	}, nil
 }
 
-func wireRuntimeMarketAndZK(db *store.DB, mem *memory.Service, mkt *market.Engine, dir, net string) error {
-	zkEng, zkErr := buildZKEngineFromEnv(dir, net)
-	if zkErr != nil {
-		return fmt.Errorf("init ZK engine: %w", zkErr)
-	}
-	if !zkEng.Enabled() && db != nil {
-		var saved struct {
-			ExperimentalZKEnabled bool `json:"experimentalZkEnabled"`
-		}
-		if ok, _ := db.GetJSON("zk_policy_v1", &saved); ok && saved.ExperimentalZKEnabled {
-			zkEng.SetEnabled(true)
-		}
-	}
-	mem.SetZKEngine(zkEng)
-	mkt.SetZKEngine(zkEng)
+func wireRuntimeMarket(db *store.DB, mkt *market.Engine, dir string) error {
 	if pinnedOp := strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")); pinnedOp != "" {
 		mkt.Policy().SetPinnedOperatorPub(pinnedOp)
 	}
@@ -540,9 +523,7 @@ func wireRuntimeMarketAndZK(db *store.DB, mem *memory.Service, mkt *market.Engin
 		return fmt.Errorf("sync operator policies from db: %w", err)
 	}
 	if killActive(dir) {
-		if err := mkt.Policy().SetKillSwitchChecked(true); err != nil {
-			return fmt.Errorf("persist active kill switch: %w", err)
-		}
+		mkt.Policy().SetKillSwitch(true)
 	}
 	return nil
 }

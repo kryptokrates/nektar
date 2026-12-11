@@ -383,12 +383,6 @@ func cmdCommit(args []string) error {
 	treePath := fs.String("path", "", "Optional path inside memory tree (e.g. notes/spec.md)")
 	group := fs.String("group", "", "Optional Borg group ID for BRC-369 encryption")
 	publicFlag := fs.Bool("public", false, "Opt out of private-by-default CLKA encryption")
-	ontology := fs.String("ontology", "", "Optional committed domain ontology (ont-<domain>) or 64-hex OntologyID")
-	ontologyStrict := fs.Bool("ontology-strict", false, "Fail closed on -ontology writes if Jev System One evaluator is offline")
-	freshness := fs.String("freshness", "", "Optional NMU-1 freshness class: ephemeral | versioned | evergreen")
-	validUntil := fs.Int64("valid-until", 0, "Optional Unix timestamp expiry for ephemeral/versioned facts")
-	subjectVersion := fs.String("subject-version", "", "Optional subject version tag (e.g. go-1.27, sdk-v1.7.8)")
-	rights := fs.String("rights", "", "Optional NMU-1 usage rights: inference_only | distill_resellable")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
 	netName := fs.String("network", "", "Network override (testnet|main|memory)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
@@ -422,21 +416,15 @@ func cmdCommit(args []string) error {
 
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
 		payload := map[string]any{
-			"memory":         targetMem,
-			"shard":          targetMem,
-			"branch":         targetBr,
-			"path":           targetPath,
-			"text":           *text,
-			"commitMessage":  strings.TrimSpace(*msg),
-			"borgGroup":      *group,
-			"public":         *publicFlag,
-			"ontology":       *ontology,
-			"ontologyStrict": *ontologyStrict,
-			"freshnessClass": strings.TrimSpace(*freshness),
-			"validUntilUnix": *validUntil,
-			"subjectVersion": strings.TrimSpace(*subjectVersion),
-			"usageRights":    strings.TrimSpace(*rights),
-			"autoAnchor":     *anchor,
+			"memory":        targetMem,
+			"shard":         targetMem,
+			"branch":        targetBr,
+			"path":          targetPath,
+			"text":          *text,
+			"commitMessage": strings.TrimSpace(*msg),
+			"borgGroup":     *group,
+			"public":        *publicFlag,
+			"autoAnchor":    *anchor,
 		}
 		if len(blob) > 0 {
 			payload["blobBase64"] = base64.StdEncoding.EncodeToString(blob)
@@ -456,21 +444,15 @@ func cmdCommit(args []string) error {
 	defer rt.closeFn()
 
 	res, err := rt.mem.Remember(ctx, memory.RememberInput{
-		Shard:          targetMem,
-		Branch:         targetBr,
-		Path:           targetPath,
-		Text:           *text,
-		Blob:           blob,
-		CommitMessage:  strings.TrimSpace(*msg),
-		BorgGroup:      *group,
-		Public:         *publicFlag,
-		Ontology:       *ontology,
-		OntologyStrict: *ontologyStrict,
-		FreshnessClass: strings.TrimSpace(*freshness),
-		ValidUntilUnix: *validUntil,
-		SubjectVersion: strings.TrimSpace(*subjectVersion),
-		UsageRights:    strings.TrimSpace(*rights),
-		AutoAnchor:     *anchor,
+		Shard:         targetMem,
+		Branch:        targetBr,
+		Path:          targetPath,
+		Text:          *text,
+		Blob:          blob,
+		CommitMessage: strings.TrimSpace(*msg),
+		BorgGroup:     *group,
+		Public:        *publicFlag,
+		AutoAnchor:    *anchor,
 	})
 	if err != nil {
 		return err
@@ -682,11 +664,7 @@ func cmdVerify(args []string) error {
 		return verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON)
 	}
 
-	// 1. Box execution receipt token (nektarx1.*)
-	if strings.HasPrefix(target, sandbox.ExecutionReceiptPrefix) {
-		return verifyBoxReceiptCLI(target)
-	}
-	// 2. Deal receipt token (nektardr2.*)
+	// 1. Deal receipt token (nektardr2.*)
 	if strings.HasPrefix(target, market.DealReceiptTokenPrefix) {
 		rcp, dErr := market.DecodeDealReceiptToken(target)
 		if dErr != nil {
@@ -695,54 +673,7 @@ func cmdVerify(args []string) error {
 		vr := market.VerifyDealReceiptForNetwork(*rcp, *netName, false)
 		return printJSON(map[string]any{"verification": vr, "receipt": rcp})
 	}
-	// 2b. Reputation attestation token (nektarrep2.*), unilateral fault (nektarfault1.*), or seller counter-proof (nektarcounter1.*)
-	if strings.HasPrefix(target, reputation.TokenPrefix) {
-		att, dErr := reputation.DecodeAttestationToken(target)
-		if dErr != nil {
-			return dErr
-		}
-		evFn := func(tok string) (*reputation.DealReceiptBinding, error) {
-			return market.VerifyEvidenceForReputation(context.Background(), tok, nil, *netName, false)
-		}
-		binding, vErr := reputation.VerifyAttestationAt(att, reputation.VerifyOpts{
-			ExpectedNet: *netName,
-			NowUnix:     time.Now().Unix(),
-			VerifyDeal:  evFn,
-			VerifyBox:   evFn,
-			VerifyFault: evFn,
-		})
-		if vErr != nil {
-			return vErr
-		}
-		return printJSON(map[string]any{"ok": true, "attestation": att, "settlementBinding": binding})
-	}
-	if strings.HasPrefix(target, reputation.FaultTokenPrefix) {
-		fb, digestHex, dErr := reputation.DecodeUnilateralFaultToken(target)
-		if dErr != nil {
-			return dErr
-		}
-		binding, vErr := market.VerifyEvidenceForReputation(context.Background(), target, nil, *netName, false)
-		if vErr != nil {
-			return vErr
-		}
-		return printJSON(map[string]any{"ok": true, "kind": "unilateral_fault", "digest": digestHex, "fault": fb, "settlementBinding": binding})
-	}
-	if strings.HasPrefix(target, reputation.CounterProofTokenPrefix) {
-		cp, dErr := reputation.DecodeSellerCounterProofToken(target)
-		if dErr != nil {
-			return dErr
-		}
-		dr, drErr := market.DecodeDealReceiptToken(cp.DealReceiptToken)
-		if drErr != nil {
-			return drErr
-		}
-		vr := market.VerifyDealReceiptForNetwork(*dr, *netName, true)
-		if !vr.OK || !vr.Bilateral {
-			return fmt.Errorf("counter-proof bilateral receipt invalid: %s", vr.Error)
-		}
-		return printJSON(map[string]any{"ok": true, "kind": "seller_counter_proof", "counterProof": cp, "receiptVerification": vr})
-	}
-	// 3. Grounding receipt token (nektarr1.* or explicit -token)
+	// 2. Grounding receipt token (nektarr1.* or explicit -token)
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
 		return verifyReceiptCLI(target, *dataDir, *netName)
 	}
@@ -771,26 +702,6 @@ func cmdVerify(args []string) error {
 		return err
 	}
 	return printJSON(rep)
-}
-
-func verifyBoxReceiptCLI(token string) error {
-	rcp, err := sandbox.VerifyExecutionReceipt(token)
-	if err != nil {
-		return printJSON(map[string]any{
-			"ok":           false,
-			"verdict":      "red",
-			"kind":         "box",
-			"reason":       err.Error(),
-			"receiptToken": token,
-		})
-	}
-	return printJSON(map[string]any{
-		"ok":           true,
-		"verdict":      "green",
-		"kind":         "box",
-		"receipt":      rcp,
-		"receiptToken": token,
-	})
 }
 
 func isCapsuleFileOnDisk(p string) bool {
@@ -1272,10 +1183,6 @@ func cmdCheckMainnet(args []string) error {
 	if err := chain.ValidateHeaderIndependence("main", headerSpec, chainSpec, settleSpec); err != nil {
 		return fmt.Errorf("mainnet header independence gate failed: %w", err)
 	}
-	zkSummary, err := validateMainnetZKGates()
-	if err != nil {
-		return fmt.Errorf("mainnet ZK gate failed: %w", err)
-	}
 	if *live {
 		wt, err := chain.NewWitnessedTrackerFromSpec("main", headerSpec, chainSpec, settleSpec, nil)
 		if err != nil {
@@ -1292,7 +1199,7 @@ func cmdCheckMainnet(args []string) error {
 		}
 		fmt.Printf("live PoW header quorum OK: tip=%d (sources=%s)\n", tip, headerSpec)
 	}
-	fmt.Printf("mainnet gates OK: confirmation, >=2 independent PoW header witnesses (non-circular), settlement spec, SpendGuard, and ZK (%s) configured\n", zkSummary)
+	fmt.Println("mainnet gates OK: confirmation, >=2 independent PoW header witnesses (non-circular), settlement spec, and SpendGuard configured")
 	if strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")) == "" {
 		fmt.Println("advisory: NEKTAR_OPERATOR_PUBKEY is unset (recommended: pin off-box cold operator pubkey before funding)")
 	}
@@ -1300,58 +1207,4 @@ func cmdCheckMainnet(args []string) error {
 		fmt.Println("advisory: neither NEKTAR_BACKUP_DIR nor NEKTAR_BACKUP_BSTORE_URL is set (recommended: enable encrypted WAL backups)")
 	}
 	return nil
-}
-
-func validateMainnetZKGates() (string, error) {
-	srsPath := strings.TrimSpace(os.Getenv("NEKTAR_ZK_SRS_PATH"))
-	if srsPath == "" {
-		cand := filepath.Join(defaultDataDirForNetwork("main"), "zk", zk.DefaultUniversalSRSFile)
-		if _, err := os.Stat(cand); err == nil {
-			srsPath = cand
-		}
-	}
-	srsURL := strings.TrimSpace(os.Getenv("NEKTAR_ZK_SRS_URL"))
-	srsSHA := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_ZK_SRS_SHA256")))
-	reqZK := strings.EqualFold(strings.TrimSpace(os.Getenv("NEKTAR_REQUIRE_ZK")), "1") ||
-		strings.EqualFold(strings.TrimSpace(os.Getenv("NEKTAR_REQUIRE_ZK")), "true")
-
-	srsStatus := "lazy (set NEKTAR_ZK_SRS_PATH or run `nektar zk import-ptau` before ZK trades)"
-	switch {
-	case srsPath != "":
-		raw, err := os.ReadFile(srsPath)
-		if err != nil {
-			return "", fmt.Errorf("read NEKTAR_ZK_SRS_PATH (%s): %w", srsPath, err)
-		}
-		sum := sha256.Sum256(raw)
-		gotHex := hex.EncodeToString(sum[:])
-		if srsSHA != "" && !strings.EqualFold(gotHex, srsSHA) {
-			return "", fmt.Errorf("%w: %s has sha256=%s, want %s", zk.ErrSRSChecksumMismatch, srsPath, gotHex, srsSHA)
-		}
-		srsStatus = "universal-srs:" + gotHex[:12]
-	case srsURL != "":
-		if srsSHA == "" {
-			return "", errors.New("NEKTAR_ZK_SRS_URL requires pinned NEKTAR_ZK_SRS_SHA256 on mainnet")
-		}
-		srsStatus = "remote-pinned:" + srsSHA[:min(12, len(srsSHA))]
-	case reqZK:
-		return "", zk.ErrMainnetDevSRSDisallowed
-	}
-
-	gStatus := "gear2:pending-ceremony"
-	if cDir := strings.TrimSpace(os.Getenv("NEKTAR_ZK_GROTH16_CEREMONY_DIR")); cDir != "" {
-		m, err := ceremony.LoadManifest(cDir)
-		if err != nil {
-			return "", fmt.Errorf("load NEKTAR_ZK_GROTH16_CEREMONY_DIR (%s): %w", cDir, err)
-		}
-		if !m.IsMainnetReady() {
-			return "", fmt.Errorf("gear 2 Groth16 ceremony in %s is not mainnet-ready (finalized=%v, phase1=%s, contributors=%d, need >=%d)",
-				cDir, m.Finalized, m.Phase1Source, max(0, len(m.Contributions)-1), ceremony.MinMainnetContributors)
-		}
-		if !contracts.HasMainnetGrothClaimArtifact() {
-			return "", fmt.Errorf("%w (ceremony in %s is finalized, recompile Rúnar covenants with -groth16-mainnet-vk and rebuild binary)",
-				contracts.ErrMainnetGrothClaimUnavailable, cDir)
-		}
-		gStatus = fmt.Sprintf("gear2:ceremony-ready(%d-contributors)", len(m.Contributions)-1)
-	}
-	return srsStatus + ", " + gStatus, nil
 }

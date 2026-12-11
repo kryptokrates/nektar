@@ -12,7 +12,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
 )
 
 func TestHookPreCompactActionReceiptAndPostCompactionSessionStart(t *testing.T) {
@@ -141,14 +140,6 @@ func TestHookUUIDSessionIDAndLiveDaemonCWDMemory(t *testing.T) {
 	}
 	defer rt.closeFn()
 
-	if err := rt.mem.DB().UpsertWatchedRepo(store.WatchedRepo{
-		RepoID:   "repo-saas-01",
-		RootPath: projDir,
-		Shard:    "proj-saas",
-	}); err != nil {
-		t.Fatalf("UpsertWatchedRepo: %v", err)
-	}
-
 	app, err := server.NewApp(rt.mem, rt.mkt, server.Config{
 		APIToken:      "hook-api-token-00000000000000000",
 		DockToken:     "hook-dock-token-1111111111111111",
@@ -203,10 +194,10 @@ func TestHookUUIDSessionIDAndLiveDaemonCWDMemory(t *testing.T) {
 		t.Fatalf("runHookActionBytes(live): %v", err)
 	}
 
-	// Verify BOTH fragments landed in "proj-saas" (NOT "default"), and checkpoint kept the 36-char UUID path!
-	frags, err := rt.mem.DB().ListFragments("proj-saas")
+	// Verify BOTH fragments landed in "default" and checkpoint kept the 36-char UUID path!
+	frags, err := rt.mem.DB().ListFragments("default")
 	if err != nil {
-		t.Fatalf("ListFragments(proj-saas): %v", err)
+		t.Fatalf("ListFragments(default): %v", err)
 	}
 	wantPath := "sessions/" + wantUUID + "/checkpoint"
 	sawCheckpoint := false
@@ -220,16 +211,10 @@ func TestHookUUIDSessionIDAndLiveDaemonCWDMemory(t *testing.T) {
 		}
 	}
 	if !sawCheckpoint || !sawAction {
-		t.Fatalf("expected live hooks to write checkpoint(%q) & action-receipt into proj-saas; sawCheckpoint=%v sawAction=%v frags=%+v", wantPath, sawCheckpoint, sawAction, frags)
-	}
-	defFrags, _ := rt.mem.DB().ListFragments("default")
-	for _, f := range defFrags {
-		if f.Class == "compaction-checkpoint" || f.Class == "action-receipt" {
-			t.Fatalf("live hook leaked CWD-scoped record into default shard: %+v", f)
-		}
+		t.Fatalf("expected live hooks to write checkpoint(%q) & action-receipt into default; sawCheckpoint=%v sawAction=%v frags=%+v", wantPath, sawCheckpoint, sawAction, frags)
 	}
 
-	// Verify live SessionStart(source="compact", cwd=subDir) catches up from proj-saas!
+	// Verify live SessionStart(source="compact", cwd=subDir) catches up from default!
 	var out bytes.Buffer
 	startIn, _ := json.Marshal(map[string]any{
 		"session_id": uuid,
@@ -240,7 +225,7 @@ func TestHookUUIDSessionIDAndLiveDaemonCWDMemory(t *testing.T) {
 		t.Fatalf("runHookSessionStartBytes(live): %v", err)
 	}
 	gotOut := out.String()
-	if !strings.Contains(gotOut, "[proj-saas:") || !strings.Contains(gotOut, "Keep checkout retries bounded") || !strings.Contains(gotOut, "v0.2 deployed") {
-		t.Fatalf("expected live SessionStart catch_up to surface proj-saas checkpoint & action receipt, got:\n%s", gotOut)
+	if !strings.Contains(gotOut, "[default:") || !strings.Contains(gotOut, "Keep checkout retries bounded") || !strings.Contains(gotOut, "v0.2 deployed") {
+		t.Fatalf("expected live SessionStart catch_up to surface default checkpoint & action receipt, got:\n%s", gotOut)
 	}
 }

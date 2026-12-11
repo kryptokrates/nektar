@@ -110,15 +110,11 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	if *ephemeral {
 		_ = os.Setenv("NEKTAR_EPHEMERAL", "1")
 	}
-	if *enableZK {
-		_ = os.Setenv("NEKTAR_ENABLE_ZK", "1")
-	}
 	marketOn := *enableMarket || *withHub
 	return serveOptions{
 		addr:         resolvedAddr,
 		withHub:      *withHub,
 		enableMarket: marketOn,
-		enableZK:     *enableZK,
 		hubListen:    resolvedHubListen,
 		netName:      netOverride,
 		dataDir:      *dataDir,
@@ -354,15 +350,6 @@ func startServeSubsystems(ctx context.Context, rt *runtimeBundle, appRef *atomic
 				}
 			}()
 		}
-		if watched, wErr := rt.mem.ListWatchedRepos(); wErr == nil && len(watched) > 0 {
-			subWG.Add(1)
-			go func() {
-				defer subWG.Done()
-				if err := rt.mem.StartCodeWatcher(subCtx); err != nil {
-					log.Printf("code watcher startup warning: %v", err)
-				}
-			}()
-		}
 	}
 	return watchdog, backupMgr, func() {
 		cancelSub()
@@ -434,7 +421,6 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		Handle:     os.Getenv("NEKTAR_HANDLE"),
 		IsHub:      st.opts.withHub,
 		Hub:        st.hubNode,
-		Matcher:    buildJevMatcherFromEnv(st.rt.mem.Chain().Network()),
 		Watchdog:   st.watchdog,
 		OnStateChange: func(ev string, _ any) {
 			if a := st.appRef.Load(); a != nil {
@@ -456,10 +442,6 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	}
 	defer startPeriodicReconciliationFloor(ctx, st.rt, st.isTxSettled)()
 
-	nliMgr := nli.NewManager(nli.ConfigFromEnv(""))
-	nliMgr.StartBackground(ctx)
-	defer func() { _ = nliMgr.Close() }()
-
 	app, err := server.NewApp(st.rt.mem, st.rt.mkt, server.Config{
 		ListenAddr:          st.opts.addr,
 		PublicURL:           st.pubURL,
@@ -470,19 +452,18 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		OperatorPubKey:      strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")),
 		AllowedAgentPubKeys: parseCSVEnv("NEKTAR_ALLOWED_AGENT_PUBKEYS"),
 		ToolProfile:         resolveDefaultToolProfile(st.opts.enableMarket),
-		ToolPrices:        parseToolPricesEnv(os.Getenv("NEKTAR_TOOL_PRICES")),
-		OpenAIUpstream:    os.Getenv("NEKTAR_OPENAI_UPSTREAM"),
-		AnthropicUpstream: os.Getenv("NEKTAR_ANTHROPIC_UPSTREAM"),
-		Hub:               st.hubNode,
-		OverlayOrigin:     overlayOrigin,
-		Discovery:         st.rt.disc,
-		Broker:            broker,
-		Watchdog:          st.watchdog,
-		Backup:            st.backupMgr,
-		NLIManager:        nliMgr,
-		WorkflowClient:    st.wfClient,
-		WorkflowAdminURL:  "embedded://workflows.sqlite",
-		ExposeWalletWire:   os.Getenv("NEKTAR_EXPOSE_WALLET_WIRE") == "1",
+		ToolPrices:          parseToolPricesEnv(os.Getenv("NEKTAR_TOOL_PRICES")),
+		OpenAIUpstream:      os.Getenv("NEKTAR_OPENAI_UPSTREAM"),
+		AnthropicUpstream:   os.Getenv("NEKTAR_ANTHROPIC_UPSTREAM"),
+		Hub:                 st.hubNode,
+		OverlayOrigin:       overlayOrigin,
+		Discovery:           st.rt.disc,
+		Broker:              broker,
+		Watchdog:            st.watchdog,
+		Backup:              st.backupMgr,
+		WorkflowClient:      st.wfClient,
+		WorkflowAdminURL:    "embedded://workflows.sqlite",
+		ExposeWalletWire:    os.Getenv("NEKTAR_EXPOSE_WALLET_WIRE") == "1",
 		LoopbackBRC100Auth: server.ShouldAllowLoopbackBRC100Auth(
 			st.opts.addr,
 			st.pubURL,
@@ -491,8 +472,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 			os.Getenv("NEKTAR_OPERATOR_PUBKEY"),
 			os.Getenv("NEKTAR_ALLOWED_AGENT_PUBKEYS"),
 		),
-		MarketDisabled: !st.opts.enableMarket,
-		EnableZK:       st.opts.enableZK,
+		EnableMarket: st.opts.enableMarket,
 	})
 	if err != nil {
 		return err

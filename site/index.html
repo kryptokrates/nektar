@@ -887,6 +887,7 @@ nektar verify receipt.json</pre>
           // Crisp front header plate (BSV BLOCK #894,12x / PREV / ROOT / MEMORIES SEALED)
           const amberTex = makeBlockHeaderTexture(BLOCK_META[b], '#f7991b');
           const emeraldTex = makeBlockHeaderTexture(BLOCK_META[b], '#4ade80');
+          const crimsonTex = makeBlockHeaderTexture(BLOCK_META[b], '#f87171');
           const plateMat = new THREE.MeshBasicMaterial({
             map: amberTex,
             transparent: true,
@@ -906,7 +907,8 @@ nektar verify receipt.json</pre>
             plateMat,
             amberTex,
             emeraldTex,
-            usingEmerald: false
+            crimsonTex,
+            texMode: 'amber'
           });
         }
 
@@ -969,32 +971,23 @@ nektar verify receipt.json</pre>
         const ingestLines = new THREE.LineSegments(ingestGeo, ingestMat);
         rig.add(ingestLines);
 
-        /* Chapter 1: Active BSV Block #894,124 Cube + Flanking Neighbor Blocks */
+        /* Chapter 1: Active BSV Block #894,124 Zoom Cube (connected straight down into the live blockchain) */
         const blockWireMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const blockCube = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(5.1, 4.4, 3.0)), blockWireMat);
+        const blockCube = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(5.1, 4.1, 2.8)), blockWireMat);
+        blockCube.position.y = 0.25;
         rig.add(blockCube);
 
-        const ch1ChainGroup = new THREE.Group();
-        rig.add(ch1ChainGroup);
-        const ch1PrevMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const ch1PrevBlock = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.5, 1.5, 1.5)), ch1PrevMat);
-        ch1PrevBlock.position.set(-4.1, 0, -0.5);
-        ch1ChainGroup.add(ch1PrevBlock);
-        const ch1PrevLink = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-3.35, 0, -0.35), new THREE.Vector3(-2.55, 0, 0)]),
-          ch1PrevMat
-        );
-        ch1ChainGroup.add(ch1PrevLink);
+        /* Continuous Vertical Commitment Tether connecting Ch 1 (Merkle), Ch 2 (Vault), & Ch 3 (21 Apps) directly into Block #894,124 */
+        const tetherPos = new Float32Array(6);
+        const tetherGeo = new THREE.BufferGeometry();
+        tetherGeo.setAttribute('position', new THREE.BufferAttribute(tetherPos, 3));
+        const tetherMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
+        const tetherLine = new THREE.Line(tetherGeo, tetherMat);
+        rig.add(tetherLine);
 
-        const ch1NextMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const ch1NextBlock = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.5, 1.5, 1.5)), ch1NextMat);
-        ch1NextBlock.position.set(4.1, 0, -0.5);
-        ch1ChainGroup.add(ch1NextBlock);
-        const ch1NextLink = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(2.55, 0, 0), new THREE.Vector3(3.35, 0, -0.35)]),
-          ch1NextMat
-        );
-        ch1ChainGroup.add(ch1NextLink);
+        const tetherPulseMat = new THREE.MeshBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
+        const tetherPulse = new THREE.Mesh(pulseGeo, tetherPulseMat);
+        rig.add(tetherPulse);
 
         /* 21 Individual Morphing Shards */
         const shardGeo = new THREE.OctahedronGeometry(0.22, 0);
@@ -1105,19 +1098,18 @@ nektar verify receipt.json</pre>
           sceneState.leafPulse = Math.max(0, sceneState.leafPulse - dt * 1.4);
           sceneState.dockPulse = Math.max(0, sceneState.dockPulse - dt * 1.8);
 
-          // Rig framing offset (keeps 3D stage clear & legible on both desktop and mobile)
+          // Rig framing offset (keeps 3D stage clear & legible on both desktop and mobile across all 5 chapters)
           const targetRigXArr = isMobile ? [0, 0, 0, 0, 0] : [0, 2.55, -2.35, 2.25, 0];
-          const targetRigYArr = isMobile ? [1.65, 1.35, 1.15, 1.1, 1.85] : [0.55, 0.05, 0.15, 0.05, 1.55];
-          const targetZArr = isMobile ? [13.2, 11.4, 9.8, 10.6, 12.8] : [9.6, 9.1, 8.2, 8.8, 9.2];
+          const targetRigYArr = isMobile ? [1.65, 1.55, 1.35, 1.35, 1.85] : [0.55, 0.32, 0.32, 0.35, 1.55];
+          const targetZArr = isMobile ? [13.2, 12.2, 11.4, 11.8, 12.8] : [9.6, 9.6, 9.0, 9.4, 9.2];
 
           rig.position.x = lerp(targetRigXArr[i0], targetRigXArr[i1], f);
           rig.position.y = lerp(targetRigYArr[i0], targetRigYArr[i1], f);
           camera.position.z = lerp(targetZArr[i0], targetZArr[i1], f);
 
-          const chainRotY = Math.sin(t * 0.34) * 0.18 + sceneState.mouseX * 0.18;
-          const freeRotY = sceneState.mouseX * 0.24 + (w1 < 0.6 ? t * 0.18 : Math.sin(t * 0.42) * 0.26);
-          const targetRotY = lerp(freeRotY, chainRotY, smoothstep(wChain));
-          const targetRotX = sceneState.mouseY * 0.12 + w2 * 0.18 + wChain * 0.12;
+          // Keep the continuous 5-block blockchain always facing forward with gentle cinematic sway
+          const targetRotY = Math.sin(t * 0.34) * 0.2 + sceneState.mouseX * 0.18;
+          const targetRotX = sceneState.mouseY * 0.11 + w2 * 0.12 + wChain * 0.1 + (1 - wChain) * 0.06;
           rig.rotation.y = lerp(rig.rotation.y, targetRotY, Math.min(1, dt * 4));
           rig.rotation.x = lerp(rig.rotation.x, targetRotX, Math.min(1, dt * 4));
 
@@ -1145,56 +1137,98 @@ nektar verify receipt.json</pre>
           corePointLight.color.copy(tmpColor);
           corePointLight.position.set(rig.position.x, rig.position.y + 0.5, 2.2);
 
-          // Chapter 0 & Chapter 4: 5-Block Linked BSV Blockchain Animation
-          blockchainGroup.visible = wChain > 0.02;
+          // Continuous 5-Block Linked BSV Blockchain — ALWAYS visible across ALL 5 chapters!
+          const chainYArr = [0.0, -2.55, -2.55, -2.58, 0.0];
+          const chainZArr = [0.0, -0.35, -0.25, -0.22, 0.0];
+          const chainScaleArr = [1.0, 0.56, 0.54, 0.58, 1.0];
+          const chainY = lerp(chainYArr[i0], chainYArr[i1], f);
+          const chainZ = lerp(chainZArr[i0], chainZArr[i1], f);
+          const chainScale = lerp(chainScaleArr[i0], chainScaleArr[i1], f);
+          blockchainGroup.visible = true;
+          blockchainGroup.position.set(0, chainY, chainZ);
+          blockchainGroup.scale.setScalar(chainScale);
+
           const spvWavePos = BLOCK_COUNT - 1 - ((t * 1.15) % (BLOCK_COUNT + 0.8)); // sweeps right-to-left in Ch 4
-          if (wChain > 0.02) {
-            const chainVis = smoothstep(wChain);
-            chainBlocks.forEach((blk, bIdx) => {
-              const baseC = CHAIN_BLOCK_COORDS[bIdx];
-              const bob = Math.sin(t * 1.1 + bIdx * 0.9) * 0.05;
-              blk.group.position.set(baseC[0], baseC[1] + bob, baseC[2]);
+          const isMidChapter = 1 - wChain;
+          const chainOpacityBase = lerp(0.84, 1.0, wChain);
+          const ch1Tampered = w1 > 0.35 && sceneState.tampered;
+          const ch1Restored = w1 > 0.35 && (sceneState.proofPhase === 1 || sceneState.proofPhase === 4);
+          const ch2Unlocked = w2 > 0.35 && sceneState.vaultUnlocked;
 
-              const waveBoost = w4 > 0.2 ? Math.max(0, 1 - Math.abs(bIdx - spvWavePos) * 0.9) : 0;
-              const isTipBlock = bIdx === BLOCK_COUNT - 1;
-              const isEmerald = w4 > 0.45;
-              if (blk.usingEmerald !== isEmerald) {
-                blk.usingEmerald = isEmerald;
-                blk.plateMat.map = isEmerald ? blk.emeraldTex : blk.amberTex;
-                blk.plateMat.needsUpdate = true;
-              }
-              const accent = isEmerald ? cEmerald : cAmber;
-              blk.shellMat.opacity = chainVis * (0.34 + waveBoost * 0.14);
-              blk.shellMat.emissive.copy(accent);
-              blk.shellMat.emissiveIntensity = 0.12 + waveBoost * 0.45 + (w0 > 0.3 && isTipBlock ? 0.18 : 0);
-              blk.edgeMat.color.copy(accent);
-              blk.edgeMat.opacity = chainVis * (0.68 + waveBoost * 0.32 + (w0 > 0.3 && isTipBlock ? 0.2 : 0));
-              blk.chamberMat.color.copy(accent);
-              blk.chamberMat.opacity = chainVis * (0.34 + waveBoost * 0.42);
-              blk.plateMat.opacity = chainVis * (0.86 + waveBoost * 0.14);
-              blk.group.scale.setScalar(0.9 + chainVis * 0.1 + waveBoost * 0.05);
-            });
+          chainBlocks.forEach((blk, bIdx) => {
+            const baseC = CHAIN_BLOCK_COORDS[bIdx];
+            const bob = Math.sin(t * 1.1 + bIdx * 0.9) * (0.028 + wChain * 0.025);
+            blk.group.position.set(baseC[0], baseC[1] + bob, baseC[2]);
 
-            chainLinks.forEach((lnk, idx) => {
-              const isEmerald = w4 > 0.45;
-              const waveHit = w4 > 0.2 ? Math.max(0, 1 - Math.abs(idx + 0.5 - spvWavePos)) : 0;
-              const col = isEmerald ? cEmerald : cAmber;
-              lnk.linkMat.color.copy(col);
-              lnk.linkMat.emissive.copy(col);
-              lnk.linkMat.emissiveIntensity = 0.7 + waveHit * 1.3;
-              lnk.linkMat.opacity = chainVis * (0.78 + waveHit * 0.22);
+            const waveBoost = w4 > 0.2 ? Math.max(0, 1 - Math.abs(bIdx - spvWavePos) * 0.9) : 0;
+            const isCenterBlock = bIdx === 2; // Block #894,124 (active anchor target in Ch 1, 2, 3)
+            const isTipBlock = bIdx === BLOCK_COUNT - 1;
+            const isBrokenDownstream = ch1Tampered && bIdx >= 2;
 
-              // Animated hash packet traveling along the chain link (forward in Ch 0, backward SPV in Ch 4)
-              const rawU = (t * 0.85 + idx * 0.27) % 1;
-              const u = isEmerald ? (1 - rawU) : rawU;
-              lnk.pulse.position.set(
-                lerp(lnk.from[0], lnk.to[0], u),
-                lerp(lnk.from[1], lnk.to[1], u),
-                lerp(lnk.from[2], lnk.to[2], u)
-              );
-              lnk.pulseMat.color.copy(isEmerald ? cEmerald : cAmber);
-              lnk.pulseMat.opacity = chainVis * 0.95;
-            });
+            let desiredMode = 'amber';
+            if (isBrokenDownstream) desiredMode = 'crimson';
+            else if (w4 > 0.45 || ch1Restored || (ch2Unlocked && isCenterBlock)) desiredMode = 'emerald';
+
+            if (blk.texMode !== desiredMode) {
+              blk.texMode = desiredMode;
+              blk.plateMat.map = desiredMode === 'crimson' ? blk.crimsonTex : desiredMode === 'emerald' ? blk.emeraldTex : blk.amberTex;
+              blk.plateMat.needsUpdate = true;
+            }
+            const accent = desiredMode === 'crimson' ? cCrimson : desiredMode === 'emerald' ? cEmerald : cAmber;
+            const focusBoost = (isMidChapter > 0.3 && isCenterBlock ? 0.28 : 0) + (w3 > 0.3 ? sceneState.dockPulse * 0.35 : 0);
+
+            blk.shellMat.opacity = chainOpacityBase * (0.34 + waveBoost * 0.14 + focusBoost * 0.22);
+            blk.shellMat.emissive.copy(accent);
+            blk.shellMat.emissiveIntensity = 0.14 + waveBoost * 0.45 + focusBoost * 0.65 + (w0 > 0.3 && isTipBlock ? 0.18 : 0) + (isBrokenDownstream ? 0.42 : 0);
+            blk.edgeMat.color.copy(accent);
+            blk.edgeMat.opacity = chainOpacityBase * (0.68 + waveBoost * 0.32 + focusBoost * 0.32 + (w0 > 0.3 && isTipBlock ? 0.2 : 0));
+            blk.chamberMat.color.copy(accent);
+            blk.chamberMat.opacity = chainOpacityBase * (0.36 + waveBoost * 0.4 + focusBoost * 0.3);
+            blk.plateMat.opacity = chainOpacityBase * (0.86 + waveBoost * 0.14);
+            blk.group.scale.setScalar(1.0 + waveBoost * 0.05 + (isMidChapter > 0.3 && isCenterBlock ? 0.09 : 0));
+          });
+
+          chainLinks.forEach((lnk, idx) => {
+            const isBrokenLink = ch1Tampered && idx >= 2;
+            const isEmeraldLink = !isBrokenLink && (w4 > 0.45 || ch1Restored);
+            const waveHit = w4 > 0.2 ? Math.max(0, 1 - Math.abs(idx + 0.5 - spvWavePos)) : 0;
+            const col = isBrokenLink ? cCrimson : isEmeraldLink ? cEmerald : cAmber;
+            lnk.linkMat.color.copy(col);
+            lnk.linkMat.emissive.copy(col);
+            lnk.linkMat.emissiveIntensity = 0.72 + waveHit * 1.3 + (isBrokenLink ? 0.9 : 0) + (w3 > 0.3 ? sceneState.dockPulse * 0.9 : 0);
+            lnk.linkMat.opacity = chainOpacityBase * (0.78 + waveHit * 0.22);
+
+            // Animated hash packet traveling along the chain link (forward in Ch 0-3, backward SPV in Ch 4)
+            const rawU = (t * 0.85 + idx * 0.27) % 1;
+            const u = w4 > 0.45 ? (1 - rawU) : rawU;
+            lnk.pulse.position.set(
+              lerp(lnk.from[0], lnk.to[0], u),
+              lerp(lnk.from[1], lnk.to[1], u),
+              lerp(lnk.from[2], lnk.to[2], u)
+            );
+            lnk.pulseMat.color.copy(col);
+            lnk.pulseMat.opacity = chainOpacityBase * 0.95;
+          });
+
+          // Vertical commitment tether connecting Ch 1 (Merkle), Ch 2 (Vault), & Ch 3 (21 Apps) down into Block #894,124
+          const tetherVis = Math.max(w1, w2, w3);
+          tetherLine.visible = tetherVis > 0.04;
+          tetherPulse.visible = tetherVis > 0.04;
+          if (tetherVis > 0.04) {
+            const topY = w1 > 0.5 ? -1.78 : w2 > 0.5 ? -0.95 : -1.45;
+            const botY = chainY + 0.36;
+            const tAttr = tetherGeo.attributes.position;
+            tAttr.setXYZ(0, 0, topY, 0);
+            tAttr.setXYZ(1, 0, botY, chainZ);
+            tAttr.needsUpdate = true;
+
+            const tCol = ch1Tampered ? cCrimson : (ch1Restored || ch2Unlocked) ? cEmerald : cAmber;
+            tetherMat.color.copy(tCol);
+            tetherMat.opacity = tetherVis * (0.68 + sceneState.dockPulse * 0.3);
+            tetherPulseMat.color.copy(tCol);
+            tetherPulseMat.opacity = tetherVis * 0.95;
+            const tu = (t * 0.95) % 1;
+            tetherPulse.position.set(0, lerp(topY, botY, tu), lerp(0, chainZ, tu));
           }
 
           // Chapter 3: DAG Spine & 21 App Spokes
@@ -1213,17 +1247,11 @@ nektar verify receipt.json</pre>
             ring.rotation.y = t * (0.35 + idx * 0.18) + idx * 0.7;
           });
 
-          // Chapter 1: BSV Block #894,124 Cube + Flanking Linked Neighbor Blocks
+          // Chapter 1: Expanded BSV Block #894,124 Zoom Cube
           blockCube.visible = w1 > 0.02;
           blockWireMat.opacity = w1 * sceneState.lockBuildLerp * (0.36 + sceneState.tamperLerp * 0.34);
           blockWireMat.color.copy(sceneState.tampered ? cCrimson : sceneState.proofPhase === 4 ? cEmerald : cAmber);
           blockCube.scale.setScalar(0.86 + sceneState.lockBuildLerp * 0.14);
-
-          ch1ChainGroup.visible = w1 > 0.02;
-          ch1PrevMat.opacity = w1 * 0.34;
-          ch1PrevMat.color.copy(sceneState.proofPhase === 4 ? cEmerald : cAmber);
-          ch1NextMat.opacity = w1 * (sceneState.tampered ? 0.85 : 0.34);
-          ch1NextMat.color.copy(sceneState.tampered ? cCrimson : sceneState.proofPhase === 4 ? cEmerald : cAmber);
 
           // Morph all 21 shards smoothly (stored inside blocks in Ch 0 & Ch 4!)
           const sPosAttr = spokeGeo.attributes.position;
@@ -1458,9 +1486,9 @@ nektar verify receipt.json</pre>
           ctx.fillStyle = grad;
           ctx.fillRect(0, 0, w, h);
 
-          const rotY = lerp(sceneState.mouseX * 0.35 + t * 0.32, Math.sin(t * 0.34) * 0.18 + sceneState.mouseX * 0.16, smoothstep(wChain));
+          const rotY = Math.sin(t * 0.34) * 0.18 + sceneState.mouseX * 0.16;
           const rotX = sceneState.mouseY * 0.15 + 0.16;
-          const scale = Math.min(w, h) * (wChain > 0.3 ? (isMob ? 0.082 : 0.105) : 0.115);
+          const scale = Math.min(w, h) * (wChain > 0.3 ? (isMob ? 0.082 : 0.105) : 0.105);
 
           function proj(x, y, z) {
             const x1 = x * Math.cos(rotY) - z * Math.sin(rotY);
@@ -1471,13 +1499,18 @@ nektar verify receipt.json</pre>
             return [cx + x1 * scale * persp, cy - y2 * scale * persp, persp];
           }
 
-          if (wChain > 0.05) {
-            const isEm = w4 > 0.45;
-            const colRgb = isEm ? '74, 222, 128' : '247, 153, 27';
-            const blkCenters = CHAIN_BLOCK_COORDS.map((c) => proj(c[0], c[1], c[2]));
-            ctx.strokeStyle = 'rgba(' + colRgb + ', ' + (wChain * 0.72).toFixed(2) + ')';
-            ctx.lineWidth = 2;
+          // Continuous 5-block linked BSV blockchain across ALL 5 chapters in Canvas2D fallback
+          {
+            const fbY = lerp([0.0, -2.55, -2.55, -2.58, 0.0][i0], [0.0, -2.55, -2.55, -2.58, 0.0][i1], f);
+            const fbSc = lerp([1.0, 0.56, 0.54, 0.58, 1.0][i0], [1.0, 0.56, 0.54, 0.58, 1.0][i1], f);
+            const fbAlpha = lerp(0.76, 0.92, wChain);
+            const isEm = w4 > 0.45 || (w1 > 0.35 && (sceneState.proofPhase === 1 || sceneState.proofPhase === 4));
+            const isCh1Bad = w1 > 0.35 && sceneState.tampered;
+            const blkCenters = CHAIN_BLOCK_COORDS.map((c) => proj(c[0] * fbSc, c[1] * fbSc + fbY, c[2] * fbSc));
             for (let b = 0; b < BLOCK_COUNT - 1; b++) {
+              const linkCol = (isCh1Bad && b >= 2) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
+              ctx.strokeStyle = 'rgba(' + linkCol + ', ' + (fbAlpha * 0.8).toFixed(2) + ')';
+              ctx.lineWidth = 2;
               ctx.beginPath();
               ctx.moveTo(blkCenters[b][0], blkCenters[b][1]);
               ctx.lineTo(blkCenters[b + 1][0], blkCenters[b + 1][1]);
@@ -1485,16 +1518,17 @@ nektar verify receipt.json</pre>
             }
             for (let b = 0; b < BLOCK_COUNT; b++) {
               const [bx, by, bp] = blkCenters[b];
-              const sz = 1.15 * scale * bp;
-              ctx.fillStyle = 'rgba(22, 19, 18, ' + (wChain * 0.72).toFixed(2) + ')';
+              const sz = 1.15 * fbSc * scale * bp;
+              const colRgb = (isCh1Bad && b >= 2) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
+              ctx.fillStyle = 'rgba(22, 19, 18, ' + (fbAlpha * 0.78).toFixed(2) + ')';
               ctx.fillRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
-              ctx.strokeStyle = 'rgba(' + colRgb + ', ' + (wChain * 0.85).toFixed(2) + ')';
+              ctx.strokeStyle = 'rgba(' + colRgb + ', ' + fbAlpha.toFixed(2) + ')';
               ctx.lineWidth = 1.6;
               ctx.strokeRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
-              ctx.fillStyle = 'rgba(' + colRgb + ', ' + (wChain * 0.92).toFixed(2) + ')';
-              ctx.font = '600 ' + Math.max(9, Math.round(sz * 0.13)) + 'px "JetBrains Mono", monospace';
+              ctx.fillStyle = 'rgba(' + colRgb + ', ' + fbAlpha.toFixed(2) + ')';
+              ctx.font = '600 ' + Math.max(8, Math.round(sz * 0.14)) + 'px "JetBrains Mono", monospace';
               ctx.textAlign = 'center';
-              ctx.fillText('BSV ' + BLOCK_META[b].height, bx, by - sz * 0.24);
+              ctx.fillText('BSV ' + BLOCK_META[b].height, bx, by - sz * 0.22);
             }
           }
 

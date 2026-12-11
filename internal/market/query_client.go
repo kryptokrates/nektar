@@ -389,7 +389,7 @@ func (b *Broker) recordPeerQuerySpend(pol *Policy, wd *autonomy.Watchdog, effPai
 		if b.mem.DB() != nil {
 			if err := b.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{
 				Kind:      "deal_buy",
-				SatsDelta: -int64(effPaid),
+				SatsDelta: -int64(min(effPaid, 1<<62)), //nolint:gosec // G115: clamped to <= 2^62 sats
 				Shard:     targetShard,
 				DealID:    "qry:" + paymentTxID,
 				CreatedAt: time.Now().Unix(),

@@ -362,6 +362,21 @@ func (a *App) consumeFeedStreamTicket(rawTok, wantShard string, nowUnix int64) (
 	return tkt, true
 }
 
+func resolveSubscribeBuyerPub(r *http.Request, rawBuyerPub string) (string, int, string) {
+	buyerPub := strings.ToLower(strings.TrimSpace(rawBuyerPub))
+	if who := brc104CallerFrom(r.Context()); who != nil && strings.TrimSpace(who.Hex) != "" {
+		callerPub := strings.ToLower(strings.TrimSpace(who.Hex))
+		if buyerPub != "" && !strings.EqualFold(buyerPub, callerPub) {
+			return "", http.StatusForbidden, "buyerPub does not match BRC-104 authenticated caller"
+		}
+		buyerPub = callerPub
+	}
+	if _, _, err := core.ParseStrictCompressedPubKey(buyerPub); err != nil {
+		return "", http.StatusBadRequest, "valid 33-byte compressed hex buyerPub (or BRC-104 authentication) is required"
+	}
+	return buyerPub, 0, ""
+}
+
 // handleMarketSubscribe activates a time-windowed Shard Feed subscription over BRC-104 + BRC-105 HTTP 402.
 func (a *App) handleMarketSubscribe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -378,17 +393,9 @@ func (a *App) handleMarketSubscribe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "shard is required"})
 		return
 	}
-	buyerPub := strings.ToLower(strings.TrimSpace(in.BuyerPub))
-	if who := brc104CallerFrom(r.Context()); who != nil && strings.TrimSpace(who.Hex) != "" {
-		callerPub := strings.ToLower(strings.TrimSpace(who.Hex))
-		if buyerPub != "" && !strings.EqualFold(buyerPub, callerPub) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "buyerPub does not match BRC-104 authenticated caller"})
-			return
-		}
-		buyerPub = callerPub
-	}
-	if _, _, err := core.ParseStrictCompressedPubKey(buyerPub); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid 33-byte compressed hex buyerPub (or BRC-104 authentication) is required"})
+	buyerPub, errStatus, errMsg := resolveSubscribeBuyerPub(r, in.BuyerPub)
+	if errStatus != 0 {
+		writeJSON(w, errStatus, map[string]string{"error": errMsg})
 		return
 	}
 	listing, err := a.mem.DB().GetSellListing(shard) //nolint:contextcheck // store.DB has no ctx
@@ -731,11 +738,4 @@ func shortRandHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
-}
-
-func maxU64(a, b uint64) uint64 {
-	if a > b {
-		return a
-	}
-	return b
 }

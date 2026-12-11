@@ -630,8 +630,15 @@ func (b *Broker) buildSignedPurchaseReceipt(ctx context.Context, req PurchaseReq
 		KeyCommitment:      sale.SaleOffer.KeyCommitment,
 		SettledAt:          time.Now().Unix(),
 	}
-	if freshPB != nil {
+	switch {
+	case freshPB != nil && freshPB.Leaf != "":
 		dr.FragmentLeaf = freshPB.Leaf
+	case sale.ProofBundle != nil && sale.ProofBundle.Leaf != "":
+		dr.FragmentLeaf = sale.ProofBundle.Leaf
+	case b.mem != nil && b.mem.DB() != nil:
+		if frag, gErr := b.mem.DB().GetFragment(sale.Shard, sale.Seq); gErr == nil && frag.Leaf != "" {
+			dr.FragmentLeaf = frag.Leaf
+		}
 	}
 	if sErr := SignDealReceiptSeller(ctx, sellerSignPub, b.engine.signSaleDigest, &dr); sErr != nil {
 		return nil, nil

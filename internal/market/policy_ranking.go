@@ -55,8 +55,8 @@ func RankOffers(want bstack.WantAd, offers []bstack.OfferAd, pol *Policy) []Scor
 
 func scoreOffer(want bstack.WantAd, o bstack.OfferAd, pol *Policy) int64 {
 	var score int64 = 3000
-	if want.MaxSats > 0 {
-		score = int64(((want.MaxSats - o.PriceSats) * 6000) / want.MaxSats)
+	if want.MaxSats > 0 && o.PriceSats <= want.MaxSats {
+		score = int64(((want.MaxSats - o.PriceSats) * 6000) / want.MaxSats) //nolint:gosec // G115: ratio bounded in [0, 6000]
 	}
 	if o.Direct {
 		score += 1500

@@ -231,7 +231,7 @@ func DecisionReceiptDigest(dr DecisionReceipt) []byte {
 		core.Field([]byte(dr.ResourceID)),
 		core.Field([]byte(dr.PolicySetHash)),
 		core.Field([]byte(dr.Decision)),
-		core.U64LE(uint64(dr.Time)),
+		core.U64LE(uint64(max(dr.Time, 0))), //nolint:gosec // G115: clamped non-negative unix timestamp
 	))
 }
 

@@ -409,6 +409,8 @@ func (p *Policy) RecordHubFeeSpend(sats uint64) {
 }
 
 // Snapshot returns the current atomic policy ceilings and state flags.
+//
+//nolint:revive // function-result-limit: preserved atomic snapshot signature
 func (p *Policy) Snapshot() (kill bool, maxDeal, maxDay, zeroConfMax, spent uint64, buyerOK, sellerOK bool) {
 	if p == nil {
 		return true, 0, 0, 0, 0, false, false
@@ -510,6 +512,56 @@ func (p *Policy) Refresh() error {
 	return SyncPolicyFromDB(db, p)
 }
 
+func verifyOperatorPolicyRecord(r store.OperatorPolicyRecord, pinnedOperatorPub string) bool {
+	if r.PolicyHash != "" && !strings.EqualFold(r.PolicyHash, ComputeOperatorPolicyHash(r)) {
+		log.Printf("market: rejected tampered operator policy %s", r.PolicyID)
+		return false
+	}
+	if pinnedOperatorPub == "" {
+		return true
+	}
+	if !strings.EqualFold(strings.TrimSpace(r.OperatorPub), pinnedOperatorPub) || r.OperatorSig == "" {
+		return false
+	}
+	digest, dErr := hex.DecodeString(r.PolicyHash)
+	sig, sErr := hex.DecodeString(r.OperatorSig)
+	return dErr == nil && sErr == nil && core.FastVerifyStrictBytes(pinnedOperatorPub, sig, digest) == nil
+}
+
+func failClosedPolicyLocked(pol *Policy, reason string, clearZeroConf bool) {
+	pol.BuyerPolicyApproved = false
+	pol.SellerPolicyApproved = false
+	pol.AllowSell = false
+	pol.MaxSatsPerDeal = 0
+	pol.MaxSatsPerDay = 0
+	if clearZeroConf {
+		pol.ZeroConfMaxSats = 0
+	}
+	pol.ActivePolicyHash = reason
+}
+
+func applyOperatorPolicyLocked(pol *Policy, chosen store.OperatorPolicyRecord) {
+	pol.MaxSatsPerDeal = chosen.MaxPerDeal
+	pol.MaxSatsPerDay = chosen.MaxPerDay
+	pol.ZeroConfMaxSats = chosen.ZeroConfMax
+	if chosen.ZeroConfMax == 0 {
+		pol.ZeroConfMaxAggregateSats = 0
+	}
+	pol.AllowedDomains = append([]string(nil), chosen.Domains...)
+	pol.ActivePolicyHash = chosen.PolicyHash
+	pol.BuyerPolicyApproved = false
+	pol.SellerPolicyApproved = false
+	for _, role := range chosen.Roles {
+		switch strings.ToLower(strings.TrimSpace(role)) {
+		case "buyer":
+			pol.BuyerPolicyApproved = true
+		case "seller":
+			pol.SellerPolicyApproved = true
+		}
+	}
+	pol.AllowSell = pol.SellerPolicyApproved
+}
+
 // SyncPolicyFromDB loads active OperatorPolicyRecords from SQLite, verifies their hashes/signatures,
 // and updates Policy + core.SpendGuard ceilings.
 func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
@@ -532,41 +584,18 @@ func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
 	if len(recs) == 0 {
 		if len(allRecs) > 0 {
 			// All persisted operator policies were revoked: fail closed to zero caps.
-			pol.BuyerPolicyApproved = false
-			pol.SellerPolicyApproved = false
-			pol.AllowSell = false
-			pol.MaxSatsPerDeal = 0
-			pol.MaxSatsPerDay = 0
-			pol.ZeroConfMaxSats = 0
-			pol.ActivePolicyHash = "revoked"
+			failClosedPolicyLocked(pol, "revoked", true)
 		}
 		return nil
 	}
 	tampered := 0
 	var chosen *store.OperatorPolicyRecord
 	for i := range recs {
-		r := recs[i]
-		if r.PolicyHash != "" {
-			want := ComputeOperatorPolicyHash(r)
-			if !strings.EqualFold(r.PolicyHash, want) {
-				tampered++
-				log.Printf("market: rejected tampered operator policy %s", r.PolicyID)
-				continue
-			}
+		if !verifyOperatorPolicyRecord(recs[i], pol.pinnedOperatorPub) {
+			tampered++
+			continue
 		}
-		if pol.pinnedOperatorPub != "" {
-			if !strings.EqualFold(strings.TrimSpace(r.OperatorPub), pol.pinnedOperatorPub) || r.OperatorSig == "" {
-				tampered++
-				continue
-			}
-			digest, dErr := hex.DecodeString(r.PolicyHash)
-			sig, sErr := hex.DecodeString(r.OperatorSig)
-			if dErr != nil || sErr != nil || core.FastVerifyStrictBytes(pol.pinnedOperatorPub, sig, digest) != nil {
-				tampered++
-				continue
-			}
-		}
-		cp := r
+		cp := recs[i]
 		chosen = &cp
 		break
 	}
@@ -574,34 +603,11 @@ func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
 	if chosen == nil {
 		// Fail closed if all active DB policies failed tamper verification.
 		if tampered > 0 {
-			pol.BuyerPolicyApproved = false
-			pol.SellerPolicyApproved = false
-			pol.AllowSell = false
-			pol.MaxSatsPerDeal = 0
-			pol.MaxSatsPerDay = 0
-			pol.ActivePolicyHash = "tampered"
+			failClosedPolicyLocked(pol, "tampered", false)
 		}
 		return nil
 	}
-	pol.MaxSatsPerDeal = chosen.MaxPerDeal
-	pol.MaxSatsPerDay = chosen.MaxPerDay
-	pol.ZeroConfMaxSats = chosen.ZeroConfMax
-	if chosen.ZeroConfMax == 0 {
-		pol.ZeroConfMaxAggregateSats = 0
-	}
-	pol.AllowedDomains = append([]string(nil), chosen.Domains...)
-	pol.ActivePolicyHash = chosen.PolicyHash
-	pol.BuyerPolicyApproved = false
-	pol.SellerPolicyApproved = false
-	for _, role := range chosen.Roles {
-		switch strings.ToLower(strings.TrimSpace(role)) {
-		case "buyer":
-			pol.BuyerPolicyApproved = true
-		case "seller":
-			pol.SellerPolicyApproved = true
-		}
-	}
-	pol.AllowSell = pol.SellerPolicyApproved
+	applyOperatorPolicyLocked(pol, *chosen)
 	return nil
 }
 
@@ -611,6 +617,8 @@ func ApprovePolicyPreset(db *store.DB, pol *Policy, preset string, domains []str
 }
 
 // ApprovePolicyPresetSigned persists a preset operator policy signed by signDigest(ctx, digest32) -> DER sig.
+//
+//nolint:revive // argument-limit: preserved signed-policy API migrated from internal/spendpolicy
 func ApprovePolicyPresetSigned(
 	ctx context.Context,
 	db *store.DB,
@@ -664,33 +672,16 @@ func ApprovePolicyCustom(
 			return store.OperatorPolicyRecord{}, err
 		}
 	}
-	if pol != nil {
-		if db != nil {
-			_ = SyncPolicyFromDB(db, pol)
-		} else {
-			pol.mu.Lock()
-			pol.MaxSatsPerDeal = rec.MaxPerDeal
-			pol.MaxSatsPerDay = rec.MaxPerDay
-			pol.ZeroConfMaxSats = rec.ZeroConfMax
-			if rec.ZeroConfMax == 0 {
-				pol.ZeroConfMaxAggregateSats = 0
-			}
-			pol.AllowedDomains = append([]string(nil), rec.Domains...)
-			pol.ActivePolicyHash = rec.PolicyHash
-			pol.BuyerPolicyApproved = false
-			pol.SellerPolicyApproved = false
-			for _, role := range rec.Roles {
-				if role == "buyer" {
-					pol.BuyerPolicyApproved = true
-				}
-				if role == "seller" {
-					pol.SellerPolicyApproved = true
-				}
-			}
-			pol.AllowSell = pol.SellerPolicyApproved
-			pol.mu.Unlock()
-		}
+	if pol == nil {
+		return rec, nil
 	}
+	if db != nil {
+		_ = SyncPolicyFromDB(db, pol)
+		return rec, nil
+	}
+	pol.mu.Lock()
+	applyOperatorPolicyLocked(pol, rec)
+	pol.mu.Unlock()
 	return rec, nil
 }
 

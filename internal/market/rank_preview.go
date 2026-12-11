@@ -176,7 +176,7 @@ func (b *Broker) SearchAndRankMarket(ctx context.Context, in SearchMarketInput) 
 		}
 		priceEff := int64(500)
 		if off.PriceSats <= priceCap && priceCap > 0 {
-			priceEff = max(int64(((priceCap-off.PriceSats)*5000)/priceCap), 500)
+			priceEff = max(int64(((priceCap-off.PriceSats)*5000)/priceCap), 500) //nolint:gosec // G115: ratio bounded in [0, 5000]
 		}
 		matchPart := int64(1000)
 		if len(qToks) > 0 {

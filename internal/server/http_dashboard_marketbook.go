@@ -335,8 +335,8 @@ func generateCedarDSL(ap ActivePolicySummary) string {
 			`  action in [Nektar::Action::"buy_capsule", Nektar::Action::"invoke_box"],`,
 			"  resource is Nektar::Offer",
 			") when {",
-			fmt.Sprintf("  context.priceSats <= %d &&", maxU64(1, ap.MaxPerDeal)),
-			fmt.Sprintf("  context.dailySpent + context.priceSats <= %d &&", maxU64(1, ap.MaxPerDay)),
+			fmt.Sprintf("  context.priceSats <= %d &&", max(uint64(1), ap.MaxPerDeal)),
+			fmt.Sprintf("  context.dailySpent + context.priceSats <= %d &&", max(uint64(1), ap.MaxPerDay)),
 			fmt.Sprintf("  context.zeroConfSats <= %d%s", ap.ZeroConfMax, ancCond),
 			"};",
 		)
@@ -373,8 +373,8 @@ func generateCedarDSL(ap ActivePolicySummary) string {
 		`  action in [Nektar::Action::"buy_capsule", Nektar::Action::"invoke_box"],`,
 		"  resource",
 		") when {",
-		fmt.Sprintf("  context.priceSats > %d ||", maxU64(1, ap.MaxPerDeal)),
-		fmt.Sprintf("  context.dailySpent + context.priceSats > %d", maxU64(1, ap.MaxPerDay)),
+		fmt.Sprintf("  context.priceSats > %d ||", max(uint64(1), ap.MaxPerDeal)),
+		fmt.Sprintf("  context.dailySpent + context.priceSats > %d", max(uint64(1), ap.MaxPerDay)),
 		"};",
 	)
 	if len(quotedDoms) > 0 {
@@ -1029,7 +1029,7 @@ func (a *App) buildDashboardMarketBook(in marketBookBuildInput) MarketBook {
 }
 
 func scoreOfferQuote(ap ActivePolicySummary, o NetworkOffer, hay string, rel bool, spentToday uint64) MarketQuoteEntry {
-	capSats := maxU64(1, ap.MaxPerDeal)
+	capSats := max(uint64(1), ap.MaxPerDeal)
 	withinCap := o.PriceSats <= capSats
 	matchDom := matchesCedarDomain(ap.Domains, hay)
 	dec := evaluateCedarAction(ap, cedarActionInput{

@@ -329,31 +329,30 @@ func (s *Service) finalizeSignedBatchMetaJSON(ctx context.Context, meta store.Ba
 	meta.RpHex = core.ToHex(in.rp)
 	meta.StateHash = core.ToHex(in.nextStateQ)
 	meta.BatchSize = in.batchSize
-	if s.port != nil && in.shardID != "" {
-		ownerPub := strings.ToLower(strings.TrimSpace(s.commitAuthorPubHex(ctx)))
-		if ownerPub != "" {
-			ts := in.nowUnix
-			if ts <= 0 {
-				ts = 1
-			}
-			auth, err := contracts.SignBatchAuthorship(contracts.BatchAuthorshipSpec{
-				Shard:         in.shardID,
-				N:             uint64(in.nextN),
-				TimestampUnix: ts,
-				RHex:          meta.RootHex,
-				RpHex:         meta.RpHex,
-				StateHashHex:  meta.StateHash,
-			}, ownerPub, func(d []byte) ([]byte, error) {
-				return s.port.SignDigest(ctx, d)
-			})
-			if err != nil {
-				return nil, err
-			}
-			meta.AuthorPubHex = auth.OwnerPubHex
-			meta.AuthorSigHex = auth.SigDERHex
-			meta.AuthorTimeUnix = auth.TimestampUnix
-		}
+	if s.port == nil || in.shardID == "" {
+		return json.Marshal(meta)
 	}
+	ownerPub := strings.ToLower(strings.TrimSpace(s.commitAuthorPubHex(ctx)))
+	if ownerPub == "" {
+		return json.Marshal(meta)
+	}
+	ts := max(in.nowUnix, int64(1))
+	auth, err := contracts.SignBatchAuthorship(contracts.BatchAuthorshipSpec{
+		Shard:         in.shardID,
+		N:             uint64(max(in.nextN, int64(0))), //nolint:gosec // G115: clamped non-negative anchor sequence
+		TimestampUnix: ts,
+		RHex:          meta.RootHex,
+		RpHex:         meta.RpHex,
+		StateHashHex:  meta.StateHash,
+	}, ownerPub, func(d []byte) ([]byte, error) {
+		return s.port.SignDigest(ctx, d)
+	})
+	if err != nil {
+		return nil, err
+	}
+	meta.AuthorPubHex = auth.OwnerPubHex
+	meta.AuthorSigHex = auth.SigDERHex
+	meta.AuthorTimeUnix = auth.TimestampUnix
 	return json.Marshal(meta)
 }
 

@@ -198,22 +198,18 @@ type Service struct {
 	backfillDone           chan struct{}
 }
 
-func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (string, *policy.PolicyDAG, error) {
+func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (*policy.PolicyDAG, error) {
 	if len(cfgRules) > 0 {
-		dag, err := policy.CompilePolicyDAG(cfgRules)
-		return "default", dag, err
+		return policy.CompilePolicyDAG(cfgRules)
 	}
 	if strings.TrimSpace(cfgPolicy) != "" {
-		dag, err := policy.CompilePolicyDAGText(cfgPolicy)
-		return "default", dag, err
+		return policy.CompilePolicyDAGText(cfgPolicy)
 	}
 	var saved []string
 	if ok, _ := db.GetJSON("mangle_policy_dag_v1", &saved); ok && len(saved) > 0 {
-		dag, err := policy.CompilePolicyDAG(saved)
-		return "default", dag, err
+		return policy.CompilePolicyDAG(saved)
 	}
-	dag, err := policy.CompilePolicyDAG(nil)
-	return "default", dag, err
+	return policy.CompilePolicyDAG(nil)
 }
 
 func loadPublicChirpAllowlist(db *store.DB) map[[32]byte]struct{} {
@@ -245,13 +241,13 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 	if objects == nil {
 		objects = bstack.NewMemoryObjectStore()
 	}
-	polName, polDAG, err := resolveInitialPolicyDAG(db, cfg.PolicyText, cfg.PolicyDAGRules)
+	polDAG, err := resolveInitialPolicyDAG(db, cfg.PolicyText, cfg.PolicyDAGRules)
 	if err != nil {
 		return nil, err
 	}
 	pol := strings.Join(polDAG.Rules(), "\n")
 	pc := &policy.PolicyCommitment{
-		Name: polName,
+		Name: "default",
 		Text: pol,
 		Hash: polDAG.RootHex(),
 	}

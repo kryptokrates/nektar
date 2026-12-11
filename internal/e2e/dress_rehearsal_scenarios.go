@@ -419,9 +419,20 @@ func runScenarioS4SwarmAndSplits(ctx context.Context, dir string, swarmWidth int
 	seller.broker.Stop()
 
 	// Verify exact payee credits to the single satoshi!
+	// Account for any seller overlay carrier-tree rollover txs minted mid-swarm (e.g. bbox receipt postage).
+	var sellerCarrierSpent uint64
+	if seller.port.Engine() != nil {
+		if recs, _, _ := seller.port.Engine().ListRecentActions(ctx, 200, 0); len(recs) > 0 {
+			for _, r := range recs {
+				if r.IsOutgoing && !seenBefore[r.TxID] && strings.Contains(r.Description, "carrier tree") && r.Satoshis < 0 {
+					sellerCarrierSpent += uint64(-r.Satoshis)
+				}
+			}
+		}
+	}
 	wantSellerDelta := uint64(60) + uint64(swarmWidth)*40
-	if got := seller.port.BalanceSats() - sellerStart; got != wantSellerDelta {
-		return 4, "", fmt.Errorf("seller balance delta mismatch: got %d want %d", got, wantSellerDelta)
+	if got := seller.port.BalanceSats() + sellerCarrierSpent - sellerStart; got != wantSellerDelta {
+		return 4, "", fmt.Errorf("seller balance delta mismatch: got %d want %d (carrierSpent=%d)", got, wantSellerDelta, sellerCarrierSpent)
 	}
 	if got := author.port.BalanceSats() - authorStart; got != 25 {
 		return 4, "", fmt.Errorf("author balance delta mismatch: got %d want 25", got)
@@ -577,7 +588,7 @@ func runScenarioS5ProxyAndMCPApps(ctx context.Context, dir string, lr *latencyRe
 	}
 	var vBody map[string]any
 	_ = json.NewDecoder(vResp.Body).Decode(&vBody)
-	vResp.Body.Close()
+	_ = vResp.Body.Close()
 	if vBody["ok"] != true {
 		return 2, "", fmt.Errorf("expected ok=true for valid nektarr1 receipt, got %+v", vBody)
 	}

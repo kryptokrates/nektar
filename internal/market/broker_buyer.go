@@ -600,14 +600,15 @@ func (b *Broker) Want(ctx context.Context, req WantRequest) (*store.DealRecord, 
 	}
 	wantID := fmt.Sprintf("want-%s-%s", shortPub(b.PubHex()), randSuffix)
 	want := bstack.WantAd{
-		WantID:   wantID,
-		Pub:      b.PubHex(),
-		Net:      b.mem.Chain().Network(),
-		Domains:  wantDomains,
-		Query:    req.Question,
-		MaxSats:  req.MaxSats,
-		Revision: 1,
-		Exp:      time.Now().Add(30 * time.Minute).UnixMilli(),
+		WantID:      wantID,
+		Pub:         b.PubHex(),
+		Net:         b.mem.Chain().Network(),
+		Domains:     wantDomains,
+		Query:       req.Question,
+		PricingMode: strings.TrimSpace(req.PricingMode),
+		MaxSats:     req.MaxSats,
+		Revision:    1,
+		Exp:         time.Now().Add(30 * time.Minute).UnixMilli(),
 	}
 
 	if err := b.syncAndCheckWantPolicy(); err != nil { //nolint:contextcheck // external non-ctx dependency

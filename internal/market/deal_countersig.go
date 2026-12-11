@@ -151,7 +151,7 @@ func (b *Broker) handleBboxDealCountersig(ctx context.Context, fromPubHex, _ str
 	}
 	var msg DealCountersigMessage
 	if err := json.Unmarshal(plainBody, &msg); err != nil {
-		return nil
+		return nil //nolint:nilerr // drop malformed unsolicited countersig so bbox sync marks tx seen
 	}
 	if fromPubHex != "" && msg.BuyerPub != "" && !strings.EqualFold(fromPubHex, msg.BuyerPub) {
 		return nil

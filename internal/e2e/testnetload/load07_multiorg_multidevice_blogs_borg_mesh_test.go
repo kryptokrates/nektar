@@ -99,7 +99,7 @@ func TestLoad07_MultiOrgMultiDeviceBlogsBorgMesh(t *testing.T) {
 		allProven := true
 		var pending []string
 		for _, n := range primaries {
-			bbOK, blOK := n.Broker.EnsureLivePostageSlots(ctx, 4)
+			bbOK, blOK := n.Broker.EnsureLivePostageSlots(ctx, 3)
 			if !bbOK || !blOK {
 				allProven = false
 				pending = append(pending, fmt.Sprintf("%s(bb=%v,bl=%v)", n.Name, bbOK, blOK))

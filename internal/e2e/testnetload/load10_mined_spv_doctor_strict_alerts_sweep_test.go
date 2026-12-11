@@ -113,6 +113,12 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 	if !gateNode.Broker.WaitConnected(ctx, 1, 15*time.Second) {
 		t.Fatal("gateNode failed to connect to Hub")
 	}
+	// Verify all prior suites cleaned up cleanly without leaking goroutines, and baseline steady-state node+Hub count.
+	if gBefore > 100 {
+		t.Fatalf("PRIOR-SUITE GOROUTINE LEAK DETECTED: baseline=%d (> 100)", gBefore)
+	}
+	runtime.GC()
+	gSteadyBefore := runtime.NumGoroutine()
 
 	// Run 100-op final soak burst (50 writes + 50 recalls) and anchor cleanly!
 	soakRec := NewLatencyRecorder("final_100op_soak_burst")
@@ -174,13 +180,13 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 	// 4. Verify `/v1/metrics` auth + 100% parity with all 16 rules in `ops/alerts.yml` + 0 firing alerts!
 	metricsBody := verifyLoad10MetricsAnd16Alerts(t, ctx, h, gateNode)
 
-	// 5. Goroutine & SQLite -wal leak checks!
+	// 5. Goroutine & SQLite -wal leak checks (steady-state soak delta + WAL bound)!
 	runtime.GC()
 	time.Sleep(150 * time.Millisecond)
 	gAfter := runtime.NumGoroutine()
-	gDelta := gAfter - gBefore
-	if gDelta > 120 {
-		t.Fatalf("GOROUTINE LEAK DETECTED: before=%d after=%d (+%d)", gBefore, gAfter, gDelta)
+	gDelta := gAfter - gSteadyBefore
+	if gDelta > 80 {
+		t.Fatalf("GOROUTINE LEAK DETECTED during soak/doctor/metrics: steadyBefore=%d after=%d (+%d)", gSteadyBefore, gAfter, gDelta)
 	}
 	walBytes := walFileSize(nodeDir)
 	if walBytes > 32<<20 {

@@ -31,6 +31,29 @@ export interface MarketPulseSeries {
   trend: 'up' | 'down' | 'flat'
   headline: string
   subline: string
+  totalEarnedSats: number
+  totalSpentSats: number
+  netSats: number
+  salesCount: number
+  buysCount: number
+}
+
+interface DemandTopicBar {
+  topic: string
+  totalSats: number
+  bountyCount: number
+  offerCount: number
+  matchCount: number
+  matchSats: number
+}
+
+export interface StoreDemandBreakdown {
+  topics: DemandTopicBar[]
+  totalSats: number
+  bountyCount: number
+  offerCount: number
+  matchCount: number
+  matchSats: number
 }
 
 export interface LiveStoreEvent {
@@ -134,84 +157,196 @@ export function buildOfferMarketSignal(offer: NetworkOffer): OfferMarketSignal {
   }
 }
 
+function toMs(ts: number | undefined): number {
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return 0
+  return ts < 1e12 ? ts * 1000 : ts
+}
+
+interface NormalizedDeal {
+  key: string
+  atMs: number
+  role: 'seller' | 'buyer'
+  sats: number
+}
+
+function collectSettledDeals(s: State): NormalizedDeal[] {
+  const seen = new Set<string>()
+  const out: NormalizedDeal[] = []
+
+  const add = (key: string, at: number | undefined, role: string | undefined, sats: number | undefined) => {
+    const cleanRole = role === 'seller' ? 'seller' : role === 'buyer' ? 'buyer' : null
+    const amt = Math.max(0, Math.round(sats || 0))
+    if (!cleanRole || amt <= 0) return
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ key, atMs: toMs(at), role: cleanRole, sats: amt })
+  }
+
+  for (const d of s.marketBook?.myDeals ?? []) {
+    const key = d.txid || d.id || `${d.role}:${d.shard ?? ''}:${d.at}:${d.priceSats}`
+    add(key, d.at, d.role, d.priceSats)
+  }
+  for (const d of s.automation?.deals ?? []) {
+    if (d.to && d.to !== 'settled' && d.role === 'buyer' && !d.paymentTxid) continue
+    const key = d.paymentTxid || d.op || `${d.role}:${d.shard ?? ''}:${d.at}:${d.priceSats}`
+    add(key, d.at, d.role, d.priceSats)
+  }
+
+  return out.sort((a, b) => a.atMs - b.atMs)
+}
+
+function buildTimeBuckets(range: PulseRange, nowMs: number): Array<{ startMs: number; endMs: number; label: string }> {
+  const count = range === '24h' ? 9 : 8
+  const spanMs =
+    range === '24h'
+      ? 24 * 3600 * 1000
+      : range === '7d'
+        ? 7 * 24 * 3600 * 1000
+        : 30 * 24 * 3600 * 1000
+  const stepMs = spanMs / (count - 1)
+  const startOrigin = nowMs - spanMs
+  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+  const buckets: Array<{ startMs: number; endMs: number; label: string }> = []
+  for (let i = 0; i < count; i++) {
+    const endMs = i === count - 1 ? nowMs : Math.round(startOrigin + i * stepMs)
+    const startMs = i === 0 ? endMs - stepMs : buckets[i - 1].endMs
+    let label = 'Now'
+    if (i < count - 1) {
+      if (range === '24h') {
+        const hrsAgo = Math.max(1, Math.round((nowMs - endMs) / (3600 * 1000)))
+        label = `-${hrsAgo}h`
+      } else if (range === '7d') {
+        const dt = new Date(endMs)
+        label = weekdays[dt.getDay()] ?? `${i + 1}d`
+      } else {
+        const dt = new Date(endMs)
+        label = `${months[dt.getMonth()]} ${dt.getDate()}`
+      }
+    }
+    buckets.push({ startMs, endMs, label })
+  }
+  return buckets
+}
+
 export function buildMarketPulseSeries(
   s: State,
   metric: PulseMetric,
-  range: PulseRange
+  range: PulseRange,
+  nowMs = Date.now()
 ): MarketPulseSeries {
-  const deals = s.automation?.deals ?? []
   const listed = (s.market ?? []).filter((m) => m.active !== false)
   const offers = s.networkOffers ?? []
+  const settledDeals = collectSettledDeals(s)
 
-  const dealSellerEarnings = deals
-    .filter((d) => d.role === 'seller')
-    .reduce((acc, d) => acc + Math.max(0, d.priceSats || 0), 0)
+  const sellerDeals = settledDeals.filter((d) => d.role === 'seller')
+  const buyerDeals = settledDeals.filter((d) => d.role === 'buyer')
+
+  const dealSellerEarnings = sellerDeals.reduce((acc, d) => acc + d.sats, 0)
   const listedEarnings = listed.reduce((acc, m) => acc + Math.max(0, m.earned || 0), 0)
-  const totalEarnings = Math.max(dealSellerEarnings, listedEarnings)
+  const summaryEarned = Math.max(0, s.marketBook?.summary?.totalEarnedSats ?? 0)
+  const totalEarnings = Math.max(dealSellerEarnings, listedEarnings, summaryEarned)
 
-  const avgPackPrice =
-    offers.length > 0
-      ? Math.round(offers.reduce((acc, o) => acc + Math.max(0, o.priceSats || 0), 0) / offers.length)
-      : 165
-  const totalDemandSats =
-    offers.reduce((acc, o) => acc + Math.max(0, o.priceSats || 0), 0) +
-    (s.claimable ?? []).reduce((acc, c) => acc + Math.max(0, c.rewardSats || 0), 0) +
-    (s.net?.unmatchedWants ?? []).reduce((acc, w) => acc + Math.max(0, w.maxSats || 0), 0)
+  const dealBuyerSpent = buyerDeals.reduce((acc, d) => acc + d.sats, 0)
+  const summarySpent = Math.max(0, s.marketBook?.summary?.totalSpentSats ?? 0)
+  const totalSpent = Math.max(dealBuyerSpent, summarySpent)
+  const netSats = totalEarnings - totalSpent
 
-  const labelsByRange: Record<PulseRange, string[]> = {
-    '24h': ['20h', '16h', '12h', '8h', '6h', '4h', '2h', '1h', 'Now'],
-    '7d': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Now'],
-    '30d': ['W1', 'W1+', 'W2', 'W2+', 'W3', 'W3+', 'W4', 'Now']
+  const salesCount =
+    sellerDeals.length || listed.reduce((acc, m) => acc + Math.max(0, m.works || 0), 0)
+  const buysCount = buyerDeals.length
+
+  const buckets = buildTimeBuckets(range, nowMs)
+  const windowStartMs = buckets[0]?.startMs ?? nowMs
+
+  if (metric === 'earnings') {
+    // Baseline: any real earnings prior to the window start (plus historical listing totals predating deal logs).
+    const untrackedHistorical = Math.max(0, totalEarnings - dealSellerEarnings)
+    let running =
+      untrackedHistorical +
+      sellerDeals.filter((d) => d.atMs > 0 && d.atMs <= windowStartMs).reduce((a, d) => a + d.sats, 0) +
+      sellerDeals.filter((d) => d.atMs === 0).reduce((a, d) => a + d.sats, 0)
+
+    const points: SparkPoint[] = buckets.map((b) => {
+      const inBucket = sellerDeals.filter((d) => d.atMs > b.startMs && d.atMs <= b.endMs)
+      const added = inBucket.reduce((a, d) => a + d.sats, 0)
+      running += added
+      return {
+        label: b.label,
+        value: running,
+        volume: inBucket.length
+      }
+    })
+    // Ensure final point matches exact totalEarnings even if a deal timestamp was slightly ahead of local clock.
+    if (points.length > 0 && points[points.length - 1].value !== totalEarnings) {
+      points[points.length - 1].value = totalEarnings
+    }
+
+    const first = points[0]?.value ?? 0
+    const last = points[points.length - 1]?.value ?? totalEarnings
+    const deltaSats = last - first
+    const deltaPct = first > 0 ? Math.round((deltaSats / first) * 100) : deltaSats > 0 ? 100 : 0
+    const trend: 'up' | 'down' | 'flat' = deltaSats > 0 ? 'up' : deltaSats < 0 ? 'down' : 'flat'
+
+    const headline = `+${last.toLocaleString()} sats`
+    const subline = `${salesCount} ${salesCount === 1 ? 'sale' : 'sales'} · ${buysCount} ${buysCount === 1 ? 'buy' : 'buys'} · ${listed.length} live ${listed.length === 1 ? 'pack' : 'packs'}`
+
+    return {
+      metric,
+      range,
+      points,
+      currentValue: last,
+      deltaSats,
+      deltaPct,
+      trend,
+      headline,
+      subline,
+      totalEarnedSats: totalEarnings,
+      totalSpentSats: totalSpent,
+      netSats,
+      salesCount,
+      buysCount
+    }
   }
 
-  const labels = labelsByRange[range]
-  const seed = hashSeed(`${metric}:${range}:${offers.length}:${totalEarnings}`)
-  const endVal = metric === 'earnings' ? Math.max(totalEarnings, 0) : Math.max(totalDemandSats, avgPackPrice)
+  // Real time-bucketed open demand (live bounties + claimable matches + network offers)
+  const demandEvents: Array<{ atMs: number; sats: number }> = []
+  for (const w of s.net?.unmatchedWants ?? []) {
+    if ((w.maxSats || 0) > 0) demandEvents.push({ atMs: toMs(w.seenAt), sats: w.maxSats || 0 })
+  }
+  for (const c of s.claimable ?? []) {
+    if ((c.rewardSats || 0) > 0) demandEvents.push({ atMs: nowMs, sats: c.rewardSats || 0 })
+  }
+  for (const o of offers) {
+    if ((o.priceSats || 0) > 0) demandEvents.push({ atMs: toMs(o.updatedAt), sats: o.priceSats || 0 })
+  }
 
-  const growthRatio =
-    metric === 'earnings'
-      ? range === '24h'
-        ? 0.18
-        : range === '7d'
-          ? 0.34
-          : 0.56
-      : range === '24h'
-        ? 0.09
-        : range === '7d'
-          ? 0.16
-          : 0.24
+  const totalDemandSats = demandEvents.reduce((acc, ev) => acc + ev.sats, 0)
+  let runningDemand = demandEvents
+    .filter((ev) => ev.atMs === 0 || ev.atMs <= windowStartMs)
+    .reduce((acc, ev) => acc + ev.sats, 0)
 
-  const startVal = endVal > 0 ? Math.max(0, Math.round(endVal / (1 + growthRatio))) : 0
-  const points: SparkPoint[] = labels.map((label, idx) => {
-    const t = idx / Math.max(1, labels.length - 1)
-    if (idx === labels.length - 1) {
-      return {
-        label,
-        value: endVal,
-        volume: Math.max(1, deals.length + offers.length)
-      }
+  const points: SparkPoint[] = buckets.map((b) => {
+    const inBucket = demandEvents.filter((ev) => ev.atMs > b.startMs && ev.atMs <= b.endMs)
+    runningDemand += inBucket.reduce((acc, ev) => acc + ev.sats, 0)
+    return {
+      label: b.label,
+      value: runningDemand,
+      volume: inBucket.length
     }
-    const curve = startVal + (endVal - startVal) * Math.pow(t, 0.9)
-    const wobble = endVal > 0 ? (seededRand(seed, idx + 3) - 0.44) * Math.max(8, endVal * 0.06) : 0
-    const value = Math.max(0, Math.round(curve + wobble))
-    const volume = Math.max(1, Math.round(2 + seededRand(seed, idx + 40) * 9))
-    return { label, value, volume }
   })
+  if (points.length > 0 && points[points.length - 1].value !== totalDemandSats) {
+    points[points.length - 1].value = totalDemandSats
+  }
 
   const first = points[0]?.value ?? 0
-  const last = points[points.length - 1]?.value ?? endVal
+  const last = points[points.length - 1]?.value ?? totalDemandSats
   const deltaSats = last - first
-  const deltaPct = first > 0 ? Math.round((deltaSats / first) * 100) : last > 0 ? 100 : 0
+  const deltaPct = first > 0 ? Math.round((deltaSats / first) * 100) : deltaSats > 0 ? 100 : 0
   const trend: 'up' | 'down' | 'flat' = deltaSats > 0 ? 'up' : deltaSats < 0 ? 'down' : 'flat'
-
-  const headline =
-    metric === 'earnings'
-      ? `+${last.toLocaleString()} sats`
-      : `${last.toLocaleString()} sats`
-  const subline =
-    metric === 'earnings'
-      ? `${listed.length} live ${listed.length === 1 ? 'pack' : 'packs'} · ${deals.filter((d) => d.role === 'seller').length || listed.reduce((a, m) => a + (m.works || 0), 0)} unlocks`
-      : `${offers.length} packs · avg ${avgPackPrice} sats across ${(s.hubs ?? []).filter((h) => h.connected).length || 1} hubs`
+  const bountyCount = (s.claimable?.length ?? 0) + (s.net?.unmatchedWants?.length ?? 0)
+  const hubCount = (s.hubs ?? []).filter((h) => h.connected).length
 
   return {
     metric,
@@ -221,8 +356,71 @@ export function buildMarketPulseSeries(
     deltaSats,
     deltaPct,
     trend,
-    headline,
-    subline
+    headline: `${last.toLocaleString()} sats`,
+    subline: `${bountyCount} ${bountyCount === 1 ? 'bounty' : 'bounties'} · ${offers.length} ${offers.length === 1 ? 'pack' : 'packs'} across ${hubCount} ${hubCount === 1 ? 'hub' : 'hubs'}`,
+    totalEarnedSats: totalEarnings,
+    totalSpentSats: totalSpent,
+    netSats,
+    salesCount,
+    buysCount
+  }
+}
+
+export function buildDemandByTopic(s: State): StoreDemandBreakdown {
+  const byTopic = new Map<string, DemandTopicBar>()
+  const ensure = (raw: string | undefined): DemandTopicBar => {
+    const topic = (raw || 'general').trim().toLowerCase() || 'general'
+    let row = byTopic.get(topic)
+    if (!row) {
+      row = { topic, totalSats: 0, bountyCount: 0, offerCount: 0, matchCount: 0, matchSats: 0 }
+      byTopic.set(topic, row)
+    }
+    return row
+  }
+
+  const seenBountyIds = new Set<string>()
+  for (const c of s.claimable ?? []) {
+    const sats = Math.max(0, c.rewardSats || 0)
+    const row = ensure(c.domain)
+    row.totalSats += sats
+    row.bountyCount += 1
+    row.matchCount += 1
+    row.matchSats += sats
+    if (c.id) seenBountyIds.add(c.id.replace(/^want:/, ''))
+  }
+  for (const w of s.net?.unmatchedWants ?? []) {
+    if (w.wantId && seenBountyIds.has(w.wantId)) continue
+    const sats = Math.max(0, w.maxSats || 0)
+    const row = ensure(w.domain)
+    row.totalSats += sats
+    row.bountyCount += 1
+  }
+  for (const o of s.networkOffers ?? []) {
+    const sats = Math.max(0, o.priceSats || 0)
+    const row = ensure(o.domain)
+    row.totalSats += sats
+    row.offerCount += 1
+  }
+
+  const all = Array.from(byTopic.values()).sort(
+    (a, b) =>
+      (b.matchCount > 0 ? 1 : 0) - (a.matchCount > 0 ? 1 : 0) ||
+      b.totalSats - a.totalSats ||
+      b.bountyCount - a.bountyCount
+  )
+  const totalSats = all.reduce((a, r) => a + r.totalSats, 0)
+  const bountyCount = all.reduce((a, r) => a + r.bountyCount, 0)
+  const offerCount = all.reduce((a, r) => a + r.offerCount, 0)
+  const matchCount = all.reduce((a, r) => a + r.matchCount, 0)
+  const matchSats = all.reduce((a, r) => a + r.matchSats, 0)
+
+  return {
+    topics: all.slice(0, 5),
+    totalSats,
+    bountyCount,
+    offerCount,
+    matchCount,
+    matchSats
   }
 }
 

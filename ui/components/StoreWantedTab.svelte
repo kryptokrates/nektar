@@ -167,7 +167,10 @@
 
   {#if matchedMine.length > 0}
     <section class="w-sec" aria-label="Bounties matching your notes">
-      <div class="sec-kicker xs ok">Matching your notes · ready to earn</div>
+      <div class="sec-hd">
+        <div class="sec-kicker xs ok">Matching your notes · ready to earn</div>
+        <span class="xs mut2">Personal info is scrubbed automatically before publishing</span>
+      </div>
       {#if viewMode === 'detailed'}
         <div class="w-table" role="list" data-testid="wanted-match-detailed-list">
           {#each matchedMine as b (b.id)}
@@ -212,7 +215,7 @@
           {/each}
         </div>
       {:else}
-        <div class="w-grid">
+        <div class="w-grid two-col">
           {#each matchedMine as b (b.id)}
             <article class="w-card match" data-testid={`wanted-match-card-${b.id}`}>
               <div class="wc-top">
@@ -232,28 +235,27 @@
               {#if b.matchedShard}
                 <div class="wc-match-box">
                   <div class="wcm-top xs">
-                    <span class="ok">Matches your <strong>{prettyMemoryName(b.matchedShard)}</strong></span>
+                    <span class="ok">★ <strong>{prettyMemoryName(b.matchedShard)}</strong></span>
                     {#if b.matchedSeq}
                       <button
                         type="button"
                         class="link-quiet xs"
                         onclick={() => onOpenMemory(b.matchedShard!, b.matchedSeq)}
                       >
-                        Open note →
+                        Open →
                       </button>
                     {/if}
                   </div>
                   {#if b.matchedSnippet}
-                    <p class="wcm-snip xs mut">“{b.matchedSnippet.slice(0, 120)}{b.matchedSnippet.length > 120 ? '…' : ''}”</p>
+                    <p class="wcm-snip xs mut">{b.matchedSnippet}</p>
                   {/if}
                 </div>
               {/if}
 
-              <div class="wc-foot">
-                <span class="xs mut">Personal info scrubbed automatically before publishing</span>
+              <div class="wc-foot match-foot">
                 <button
                   type="button"
-                  class="btn-pri"
+                  class="btn-pri match-cta"
                   data-testid={`wanted-fulfill-${b.id}`}
                   onclick={() => onFulfillBounty(b)}
                 >
@@ -571,14 +573,21 @@
     flex-direction: column;
     gap: 0.5rem;
   }
+  .sec-hd {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
   .sec-kicker {
     font-weight: 600;
     letter-spacing: 0.01em;
   }
   .w-grid {
     display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.65rem;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 0.7rem;
   }
   .w-grid.two-col {
     grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
@@ -594,7 +603,8 @@
   }
   .w-card.match {
     border-color: var(--ok-line);
-    background: linear-gradient(180deg, var(--ok-soft), var(--surf) 55%);
+    background: var(--surf);
+    box-shadow: inset 0 2px 0 0 var(--ok);
   }
   .w-card.quiet {
     background: var(--bg-deep);
@@ -610,6 +620,7 @@
     align-items: center;
     gap: 0.38rem;
     color: var(--ink2);
+    min-width: 0;
   }
   .t-dot {
     width: 7px;
@@ -618,25 +629,25 @@
     flex-shrink: 0;
   }
   .wc-reward {
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 700;
     white-space: nowrap;
   }
   .wc-q {
     margin: 0;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 500;
-    line-height: 1.45;
+    line-height: 1.42;
     color: var(--ink);
   }
   .wc-match-box {
     background: var(--bg-deep);
     border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 0.55rem 0.7rem;
+    padding: 0.48rem 0.65rem;
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.2rem;
   }
   .wcm-top {
     display: flex;
@@ -646,7 +657,12 @@
   }
   .wcm-snip {
     margin: 0;
-    line-height: 1.4;
+    line-height: 1.38;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .wc-foot {
     display: flex;
@@ -654,7 +670,15 @@
     justify-content: space-between;
     gap: 0.65rem;
     flex-wrap: wrap;
-    padding-top: 0.2rem;
+    margin-top: auto;
+    padding-top: 0.25rem;
+  }
+  .match-foot {
+    justify-content: flex-end;
+  }
+  .match-cta {
+    width: 100%;
+    justify-content: center;
   }
   .btn-pri {
     background: var(--amber);

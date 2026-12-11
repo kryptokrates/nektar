@@ -1195,6 +1195,7 @@
           {s}
           collapsed={pulseCollapsed}
           onToggleCollapsed={togglePulseCollapsed}
+          onOpenWanted={() => (mainTab = 'wanted')}
           flashPositive={pulseFlash}
         />
         <StoreLiveTicker events={liveEvents} onSelectEvent={handleTickerEvent} />

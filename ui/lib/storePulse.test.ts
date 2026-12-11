@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { NetworkOffer, State } from './types'
 import {
+  buildDemandByTopic,
   buildLiveStoreEvents,
   buildMarketPulseSeries,
   buildOfferMarketSignal,
@@ -126,15 +127,27 @@ test('buildOfferMarketSignal creates deterministic 7-point sparkline ending at c
   assert.ok(area.endsWith('Z'))
 })
 
-test('buildMarketPulseSeries builds earnings and market demand series across ranges', () => {
+test('buildMarketPulseSeries uses real timestamped deals without synthetic wobble and builds demand by topic', () => {
   const earn = buildMarketPulseSeries(sampleState, 'earnings', '7d')
   assert.equal(earn.currentValue, 450)
   assert.equal(earn.points[earn.points.length - 1].value, 450)
   assert.match(earn.headline, /\+450 sats/)
+  // All buckets prior to the single recent 150-sat deal stay honestly flat at 300 (historical baseline),
+  // then step cleanly to 450 in the bucket where the deal actually occurred.
+  assert.equal(earn.points[0].value, 300)
+  assert.equal(earn.points[earn.points.length - 2].value, 300)
+  assert.equal(earn.points[earn.points.length - 1].volume, 1)
 
   const mkt = buildMarketPulseSeries(sampleState, 'market', '24h')
   assert.ok(mkt.currentValue > 180)
   assert.equal(mkt.points.length, 9)
+
+  const demand = buildDemandByTopic(sampleState)
+  assert.equal(demand.bountyCount, 3)
+  assert.equal(demand.matchCount, 1)
+  assert.equal(demand.topics[0].topic, 'postgres')
+  assert.equal(demand.topics[0].matchCount, 1)
+  assert.equal(demand.totalSats, 180 + 120 + 240 + 310)
 })
 
 test('matchWantedBounties puts matching local notebooks first and detects token overlap', () => {

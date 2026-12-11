@@ -267,6 +267,7 @@ func TestUnifiedLightBSVSubscriptions_SelfMultiDeviceOfflineConcurrentNoForkAndB
 //     - Buyer 2 (revoked) FAILS CLOSED on Epoch 2!
 //     - Buyer 3 (LATE JOINER subscribing at Epoch 2 without Epoch 1 key!) skips Epoch 1 and bootstraps BOTH Signal #1 and Signal #2!
 func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLateJoiner(t *testing.T) {
+	t.Setenv("NEKTAR_ALLOW_LOCAL_PEERS", "1")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -289,12 +290,19 @@ func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLat
 	if _, err := spendpolicy.ApprovePolicyPreset(pubNode.db, pubNode.mkt.Policy(), "seller", []string{"alpha"}, "pub-op"); err != nil {
 		t.Fatal(err)
 	}
+	pubNode.mkt.SetBroker(pubNode.broker)
+	t.Cleanup(market.AttachTestWorkflows(pubNode.broker))
+	buyer1.mkt.SetBroker(buyer1.broker)
+	t.Cleanup(market.AttachTestWorkflows(buyer1.broker))
 	pubCtx, pubCancel := context.WithCancel(ctx)
 	defer pubCancel()
 	pubNode.broker.Start(pubCtx)
 	b1Ctx, b1Cancel := context.WithCancel(ctx)
 	defer b1Cancel()
 	buyer1.broker.Start(b1Ctx)
+	if !pubNode.broker.WaitConnected(ctx, 1, 5*time.Second) || !buyer1.broker.WaitConnected(ctx, 1, 5*time.Second) {
+		t.Fatal("brokers failed to connect to overlay Hub SSE stream")
+	}
 
 	// Publisher writes all 3 tiers (`L0` Shareable, `L25` My AI Apps, `L80` Only Me) + private unlisted shard!
 	if _, err := pubNode.mem.Remember(ctx, memory.RememberInput{
@@ -344,6 +352,7 @@ func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLat
 		Domains:                 []string{"alpha"},
 		SubscriptionPriceSats:   250,
 		SubscriptionDurationSec: 3600,
+		AllowRaw:                true,
 		Description:             "Live BSV overlay alpha subscription stream",
 	}); err != nil {
 		t.Fatalf("ArmSell(ModeSubscription): %v", err)
@@ -479,9 +488,12 @@ func TestUnifiedLightBSVSubscriptions_MarketOfferWantPolicyEpochCheckpointAndLat
 	}
 
 	// Buyer 1 (re-keyed) decrypts Update #2 cleanly!
-	if _, err := buyer1.broker.SyncAllSubscriptionsNow(ctx, ""); err != nil {
-		t.Fatalf("Buyer 1 Epoch 2 sync: %v", err)
+	b1Sync2, err := buyer1.broker.SyncAllSubscriptionsNow(ctx, "")
+	if err != nil {
+		t.Fatalf("Buyer 1 Epoch 2 sync: %v (res=%+v)", err, b1Sync2)
 	}
+	b1Subs, _ := buyer1.db.ListUnifiedLightBSVSubscriptions(time.Now().Unix())
+	t.Logf("Buyer 1 Epoch 2 sync=%+v subs=%+v pubSubs=%+v", b1Sync2, b1Subs, allPubSubs)
 	b1CU2, err := buyer1.mem.CatchUp(ctx, memory.CatchUpInput{
 		Memory:    "alpha-feed",
 		SessionID: "buyer-1-s1",

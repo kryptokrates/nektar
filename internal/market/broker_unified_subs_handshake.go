@@ -197,8 +197,20 @@ func (b *Broker) JoinMemorySubscription(ctx context.Context, in UnifiedSubJoinIn
 	if b == nil || b.mem == nil || b.mem.Chain() == nil || b.mem.Chain().WalletInterface() == nil {
 		return nil, errors.New("market: broker and wallet required to join subscription")
 	}
-	selfPub := strings.ToLower(strings.TrimSpace(b.mem.Chain().IdentityPubHex()))
-	inv, err := bstack.OpenSubInviteToken(ctx, b.mem.Chain().WalletInterface(), selfPub, in.InviteToken)
+	rawCBOR, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.InviteToken))
+	if err != nil {
+		return nil, fmt.Errorf("market: decode subscription invite base64: %w", err)
+	}
+	env, err := boxrec.DecodeEnvelope(rawCBOR)
+	if err != nil {
+		return nil, fmt.Errorf("market: decode subscription invite envelope: %w", err)
+	}
+	decW, expectedToPub, _ := b.resolveLocalBboxDecrypter(env.To)
+	if decW == nil {
+		decW = b.mem.Chain().WalletInterface()
+		expectedToPub = strings.ToLower(strings.TrimSpace(b.mem.Chain().IdentityPubHex()))
+	}
+	inv, err := bstack.OpenNativeBboxSubInviteEnvelope(ctx, decW, expectedToPub, env)
 	if err != nil {
 		return nil, err
 	}

@@ -509,7 +509,7 @@ func (b *Broker) finalizeImmediatePurchase(ctx context.Context, in purchaseFinal
 		return nil, err
 	}
 	b.registerBuyerCascadeSubscriber(sale.Shard, req.BuyerPub, req.SenderIdentityKey, sale.OfferID)
-	subInviteToken := b.enrollBuyerSubscriptionOnSale(ctx, sale, firstNonEmptyStr(req.BuyerPub, req.SenderIdentityKey), txid)
+	subInviteToken := b.enrollBuyerSubscriptionOnSale(ctx, sale, firstNonEmptyStr(req.SenderIdentityKey, req.BuyerPub), txid)
 	// If this was a 0-sat cold-start seller's first earned sale, immediately auto-anchor the shard
 	// and warm nk\x02 + bb\x02 postage trees using the freshly internalized BRC-29 sats!
 	needAnchor := freshPB == nil && sale.Shard != ""

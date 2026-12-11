@@ -947,7 +947,8 @@ func (s *Service) checkCapsuleAnchorConflicts(targetRepo, anchorTargetShard stri
 		return nil
 	}
 	checkShards := []string{anchorTargetShard}
-	if anchorTargetShard != targetRepo && strings.EqualFold(targetRepo, capObj.Repo) {
+	sameOwner := s.port != nil && capObj.OwnerPub != "" && strings.EqualFold(capObj.OwnerPub, s.port.IdentityPubHex())
+	if sameOwner && anchorTargetShard != targetRepo && strings.EqualFold(targetRepo, capObj.Repo) {
 		checkShards = append([]string{targetRepo}, checkShards...)
 	}
 	for _, chkShard := range checkShards {

@@ -437,7 +437,7 @@ func (e *Engine) persistSettledBuyerDeal(rctx context.Context, p buyerSettlePers
 	e.enrollSettledBuyerSubscription(rctx, p)
 	if err := db.RecordEconomicsEvent(store.EconomicsEventRow{ //nolint:contextcheck // external non-ctx dependency
 		Kind:      "deal_buy",
-		SatsDelta: -int64(p.in.Chosen.PriceSats),
+		SatsDelta: -int64(min(p.in.Chosen.PriceSats, 1<<62)), //nolint:gosec // G115: clamped to <= 2^62 sats
 		Shard:     p.targetShard,
 		DealID:    p.in.DealID,
 		CreatedAt: p.now,

@@ -309,13 +309,13 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		revocationSMT:    hydrateRevocationSMT(db),
 		pinnedEmbedModel: strings.TrimSpace(cfg.PinnedEmbedderModel),
 	}
-	if err := svc.hydrateLawShards(context.Background(), polName, pc, rules); err != nil {
+	if err := svc.hydrateLawShards(context.Background(), pc, rules); err != nil {
 		return nil, fmt.Errorf("memory: hydrate law shards: %w", err)
 	}
 	return svc, nil
 }
 
-func (s *Service) hydratePolicyShard(ctx context.Context, polName string, pc *policy.PolicyCommitment) error {
+func (s *Service) hydratePolicyShard(ctx context.Context, pc *policy.PolicyCommitment) error {
 	if s.policyDAG == nil {
 		return nil
 	}
@@ -341,7 +341,7 @@ func (s *Service) hydratePolicyShard(ctx context.Context, polName string, pc *po
 	}
 	stored, _, err := s.CommitSystemAuditRecord(ctx, PoliciesShard, "mangle-policy-dag", map[string]any{
 		"kind":      "mangle-policy-dag",
-		"name":      polName,
+		"name":      pc.Name,
 		"hash":      wantRoot,
 		"rootHex":   wantRoot,
 		"canonical": pc.Text,
@@ -480,9 +480,9 @@ func (s *Service) hydrateOntologyShard(ctx context.Context, initRules []string) 
 }
 
 // hydrateLawShards loads previously committed __policies__ and __ontology__ fragments on startup
-// and ensures the active Cedar policy and any configured Mangle rules are committed as immutable memory.
-func (s *Service) hydrateLawShards(ctx context.Context, polName string, pc *policy.PolicyCommitment, initRules []string) error {
-	if err := s.hydratePolicyShard(ctx, polName, pc); err != nil {
+// and ensures the active PolicyDAG and any configured Mangle rules are committed as immutable memory.
+func (s *Service) hydrateLawShards(ctx context.Context, pc *policy.PolicyCommitment, initRules []string) error {
+	if err := s.hydratePolicyShard(ctx, pc); err != nil {
 		return err
 	}
 	if err := s.hydrateOntologyShard(ctx, initRules); err != nil {

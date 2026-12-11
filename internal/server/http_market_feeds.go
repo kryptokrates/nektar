@@ -276,7 +276,7 @@ func (a *App) handleMarketQuery(w http.ResponseWriter, r *http.Request) {
 	}, prep)
 	if err := a.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{ //nolint:contextcheck // store.DB has no ctx
 		Kind:      "deal_sell",
-		SatsDelta: int64(paid),
+		SatsDelta: int64(min(paid, 1<<62)), //nolint:gosec // G115: clamped to <= 2^62 sats
 		Shard:     shard,
 		DealID:    "qry:" + txid,
 		CreatedAt: now,
@@ -467,7 +467,7 @@ func (a *App) handleMarketSubscribe(w http.ResponseWriter, r *http.Request) {
 	}, prep)
 	if err := a.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{ //nolint:contextcheck // store.DB has no ctx
 		Kind:      "deal_sell",
-		SatsDelta: int64(paid),
+		SatsDelta: int64(min(paid, 1<<62)), //nolint:gosec // G115: clamped to <= 2^62 sats
 		Shard:     shard,
 		DealID:    subID,
 		CreatedAt: now,

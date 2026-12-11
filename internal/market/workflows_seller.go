@@ -267,7 +267,7 @@ func (a *workflowActivities) SellerSettle(ctx context.Context, offerID, dealID s
 		}
 		if err := e.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{ //nolint:contextcheck // external non-ctx dependency
 			Kind:      "deal_sell",
-			SatsDelta: int64(in.PriceSats),
+			SatsDelta: int64(min(in.PriceSats, 1<<62)), //nolint:gosec // G115: clamped to <= 2^62 sats
 			Shard:     in.Shard,
 			DealID:    dealID,
 			CreatedAt: now,

@@ -2,7 +2,6 @@ package contracts
 
 import (
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"embed"
 	"encoding/binary"
@@ -10,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"sync"
 
 	"github.com/bsv-blockchain/go-sdk/script"
@@ -18,23 +16,11 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 )
 
-//go:embed artifacts/*.json artifacts/*.json.gz
+//go:embed artifacts/*.json
 var artifactsFS embed.FS
 
 func readEmbeddedArtifactBytes(name string) ([]byte, error) {
-	if raw, err := artifactsFS.ReadFile("artifacts/" + name + ".json"); err == nil {
-		return raw, nil
-	}
-	gzRaw, err := artifactsFS.ReadFile("artifacts/" + name + ".json.gz")
-	if err != nil {
-		return nil, err
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(gzRaw))
-	if err != nil {
-		return nil, err
-	}
-	defer zr.Close()
-	return io.ReadAll(zr)
+	return artifactsFS.ReadFile("artifacts/" + name + ".json")
 }
 
 // Artifact represents a compiled Rúnar Bitcoin Script covenant artifact.

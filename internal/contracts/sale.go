@@ -35,12 +35,8 @@ type KeyedSaleOffer struct {
 	OfferSig         string     `json:"offerSig"`
 	Artifact         CovenantID `json:"artifact"`
 	Direct           bool       `json:"direct,omitempty"`
-	Version          int        `json:"version,omitempty"`         // 2 = framed OfferDigestV2, 3 = OfferDigestV3 (+ZK/Gear2 fields)
-	PayloadFormat    string     `json:"payloadFormat,omitempty"`   // "nkt" when sealed payload is a self-verifying .nkt capsule
-	VerdictOutpoint      string     `json:"verdictOutpoint,omitempty"`      // Gear 2 ClaimVerdict "<txid>:<vout>" (signed in V3)
-	ZKProofCommit        string     `json:"zkProofCommit,omitempty"`        // 32-byte hex SHA-256 of canonical ZKProofCBOR (signed in V3)
-	CiphertextMode       string     `json:"ciphertextMode,omitempty"`       // ""/"brc369" | "poseidon2-aead-v1" | "poseidon2-chunk-v1" (signed in V3)
-	ExpectedPlainRootHex string     `json:"expectedPlainRootHex,omitempty"` // ZK-verified PlainChunkRoot for volumetric fraud detection
+	Version          int        `json:"version,omitempty"`       // 2 = framed OfferDigestV2
+	PayloadFormat    string     `json:"payloadFormat,omitempty"` // "nkt" when sealed payload is a self-verifying .nkt capsule
 	// Seller-only secret material (never placed on public wire offer).
 	contentKey [32]byte
 }
@@ -94,165 +90,6 @@ func OfferDigestV2(cfg SaleConfig, buyerPub, leafHex string, expiresAt uint64, k
 	)), nil
 }
 
-// OfferDigestV3 computes the domain-separated, length-prefixed SHA-256 digest (v3)
-// signing all V2 fields PLUS VerdictOutpoint, ZKProofCommit, and CiphertextMode so a MITM
-// cannot strip Zero-Knowledge proofs or downgrade Gear 2 escrows.
-//
-//nolint:revive // exported API signature
-func OfferDigestV3(
-	cfg SaleConfig,
-	buyerPub, leafHex string,
-	expiresAt uint64,
-	keyCommit, salt, ctHash []byte,
-	verdictOutpoint, zkProofCommit, ciphertextMode string,
-) ([]byte, error) {
-	sellerPKH, err := hex.DecodeString(cfg.SellerPKH)
-	if err != nil {
-		return nil, err
-	}
-	hWrapped, err := hex.DecodeString(cfg.HWrapped)
-	if err != nil {
-		return nil, err
-	}
-	var buyerBytes []byte
-	if buyerPub != "" {
-		buyerBytes, err = hex.DecodeString(buyerPub)
-		if err != nil {
-			return nil, err
-		}
-	}
-	var leafBytes []byte
-	if leafHex != "" {
-		leafBytes, err = hex.DecodeString(leafHex)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return core.DSHA256(core.Concat(
-		core.TagSaleOfferV3,
-		core.Field(sellerPKH),
-		core.Field(hWrapped),
-		core.U64LE(cfg.Price),
-		core.U64LE(cfg.RefundAfter),
-		core.U64LE(cfg.MaxFee),
-		core.Field(buyerBytes),
-		core.Field(leafBytes),
-		core.U64LE(expiresAt),
-		core.Field(keyCommit),
-		core.Field(salt),
-		core.Field(ctHash),
-		core.Field([]byte(verdictOutpoint)),
-		core.Field([]byte(zkProofCommit)),
-		core.Field([]byte(ciphertextMode)),
-	)), nil
-}
-
-// SaleOfferV3Opts configures V3 KeyedSaleOffer signing (with optional pre-sealed Poseidon2-AEAD ciphertext and ZK metadata).
-type SaleOfferV3Opts struct {
-	Key             *[32]byte            // optional pre-sampled 32-byte BRC-369 content scalar
-	Salt            *[keyed.SaltLen]byte // optional pre-sampled 4-byte salt
-	Ciphertext      []byte               // optional pre-sealed ciphertext matching CiphertextMode
-	CiphertextMode       string               // ""/"brc369" | "poseidon2-aead-v1" | "poseidon2-chunk-v1"
-	ZKProofCommit        string               // optional 32-byte hex SHA-256 of canonical ZKProofCBOR
-	VerdictOutpoint      string               // optional Gear 2 ClaimVerdict "<txid>:<vout>"
-	PayloadFormat        string               // e.g. "nkt"
-	ExpectedPlainRootHex string               // optional ZK-verified volumetric PlainChunkRoot hex
-}
-
-func resolveSaleOfferKeyAndSalt(opts SaleOfferV3Opts) ([32]byte, [keyed.SaltLen]byte, error) {
-	var k [32]byte
-	var salt [keyed.SaltLen]byte
-	var err error
-	if opts.Key != nil {
-		k = *opts.Key
-	} else {
-		k, err = keyed.SampleKey(rand.Reader)
-		if err != nil {
-			return k, salt, fmt.Errorf("sale: sample BRC-369 key: %w", err)
-		}
-	}
-	if opts.Salt != nil {
-		salt = *opts.Salt
-	} else {
-		salt, err = keyed.SampleSalt(rand.Reader)
-		if err != nil {
-			return k, salt, fmt.Errorf("sale: sample BRC-369 salt: %w", err)
-		}
-	}
-	return k, salt, nil
-}
-
-// CreateKeyedSaleOfferV3WithSigner creates a V3-signed KeyedSaleOffer binding ZKProofCommit, CiphertextMode,
-// and VerdictOutpoint under TagSaleOfferV3.
-//
-//nolint:revive // exported API signature
-func CreateKeyedSaleOfferV3WithSigner(
-	sellerPubHex string,
-	signDigest func([]byte) ([]byte, error),
-	plaintext []byte,
-	price, refundAfter, maxFee, expiresAt uint64,
-	buyerPub, leafHex string,
-	direct bool,
-	opts SaleOfferV3Opts,
-) (*KeyedSaleOffer, error) {
-	if signDigest == nil {
-		return nil, errors.New("sale: signDigest is nil")
-	}
-	_, sellerPubBytes, err := core.ParseStrictCompressedPubKey(sellerPubHex)
-	if err != nil {
-		return nil, fmt.Errorf("sale: invalid sellerPub: %w", err)
-	}
-	k, salt, err := resolveSaleOfferKeyAndSalt(opts)
-	if err != nil {
-		return nil, err
-	}
-	ctMode := opts.CiphertextMode
-	ct, err := sealSaleOfferCiphertext(k, salt, ctMode, plaintext, opts.Ciphertext)
-	if err != nil {
-		return nil, fmt.Errorf("sale: seal segment (%s): %w", ctMode, err)
-	}
-	commit := keyed.Commitment(k)
-	sellerPKH := hex.EncodeToString(core.Hash160(sellerPubBytes))
-	cfg := SaleConfig{
-		SellerPKH:   sellerPKH,
-		Price:       price,
-		HWrapped:    hex.EncodeToString(commit[:]),
-		RefundAfter: refundAfter,
-		MaxFee:      maxFee,
-	}
-	ctHash := core.SHA256(ct)
-	digest, err := OfferDigestV3(cfg, buyerPub, leafHex, expiresAt, commit[:], salt[:], ctHash, opts.VerdictOutpoint, opts.ZKProofCommit, ctMode)
-	if err != nil {
-		return nil, err
-	}
-	sigDER, err := signDigest(digest)
-	if err != nil {
-		return nil, fmt.Errorf("sale: sign v3 offer: %w", err)
-	}
-	art, err := LoadArtifact("DisclosureSale")
-	if err != nil {
-		return nil, err
-	}
-	return &KeyedSaleOffer{
-		Config:           cfg,
-		SellerPub:        hex.EncodeToString(sellerPubBytes),
-		KeyCommitment:    hex.EncodeToString(commit[:]),
-		SaltHex:          hex.EncodeToString(salt[:]),
-		CiphertextHex:    hex.EncodeToString(ct),
-		CiphertextSHA256: hex.EncodeToString(ctHash),
-		ExpiresAt:        expiresAt,
-		OfferSig:         hex.EncodeToString(sigDER),
-		Artifact:         art.ID(),
-		Direct:           direct,
-		Version:          3,
-		PayloadFormat:    opts.PayloadFormat,
-		VerdictOutpoint:      opts.VerdictOutpoint,
-		ZKProofCommit:        opts.ZKProofCommit,
-		CiphertextMode:       ctMode,
-		ExpectedPlainRootHex: opts.ExpectedPlainRootHex,
-		contentKey:           k,
-	}, nil
-}
 
 // CreateKeyedSaleOffer seals plaintext under a fresh BRC-369 content key (lightwebinc/bcommon/keyed),
 // commits keyed.Commitment(k) into DisclosureSale's hWrapped, and signs the offer with sellerKey (v2 framed digest).
@@ -434,28 +271,11 @@ func verifySaleOfferFields(offer *KeyedSaleOffer, buyerPub, leafHex string) (com
 }
 
 func computeVerifyOfferDigest(offer *KeyedSaleOffer, buyerPub, leafHex string, commitBytes, saltBytes, ctHash []byte) ([]byte, error) {
-	if offer.Version < 3 {
-		// Prevent unsigned V3 field injection onto V2-signed offers.
-		if offer.VerdictOutpoint != "" || offer.ZKProofCommit != "" ||
-			(offer.CiphertextMode != "" && offer.CiphertextMode != aead.CiphertextModeBRC369) {
-			return nil, errors.New("sale: V2 offer cannot carry unsigned V3 ZK/verdict/ciphertextMode fields")
-		}
-		return OfferDigestV2(offer.Config, buyerPub, leafHex, offer.ExpiresAt, commitBytes, saltBytes, ctHash)
-	}
-	if offer.ZKProofCommit != "" {
-		if b, dErr := hex.DecodeString(offer.ZKProofCommit); dErr != nil || len(b) != 32 {
-			return nil, errors.New("sale: zkProofCommit must be 32-byte hex")
-		}
-	}
-	return OfferDigestV3(
-		offer.Config, buyerPub, leafHex, offer.ExpiresAt,
-		commitBytes, saltBytes, ctHash,
-		offer.VerdictOutpoint, offer.ZKProofCommit, offer.CiphertextMode,
-	)
+	return OfferDigestV2(offer.Config, buyerPub, leafHex, offer.ExpiresAt, commitBytes, saltBytes, ctHash)
 }
 
 // VerifySaleOffer validates expiry, exact cryptographic field lengths, canonical compressed pubkey,
-// low-S DER signature (binding keyCommitment, salt, ciphertext hash, and V3 ZK/Gear2 fields), and the DisclosureSale artifact ID.
+// low-S DER signature (binding keyCommitment, salt, and ciphertext hash), and the DisclosureSale artifact ID.
 func VerifySaleOffer(offer *KeyedSaleOffer, buyerPub, leafHex string) error {
 	if offer == nil {
 		return errors.New("sale: nil offer")
@@ -479,8 +299,7 @@ func VerifySaleOffer(offer *KeyedSaleOffer, buyerPub, leafHex string) error {
 
 // ClaimKeyedSale verifies a released 32-byte BRC-369 content key against the unified
 // DisclosureSale hWrapped == BRC-369 keyed.Commitment(k) commitment (F-05),
-// validates scalar range via keyed.CheckOpened, and decrypts the ciphertext segment
-// using either legacy BRC-369 or ZK-verifiable Poseidon2-Duplex AEAD.
+// validates scalar range via keyed.CheckOpened, and decrypts the BRC-369 ciphertext segment.
 func ClaimKeyedSale(offer *KeyedSaleOffer, releasedKey []byte) ([]byte, error) {
 	if offer == nil {
 		return nil, errors.New("sale: nil offer")
@@ -512,5 +331,5 @@ func ClaimKeyedSale(offer *KeyedSaleOffer, releasedKey []byte) ([]byte, error) {
 	if offer.CiphertextSHA256 != "" && hex.EncodeToString(core.SHA256(ct)) != offer.CiphertextSHA256 {
 		return nil, errors.New("sale: ciphertext SHA-256 does not match signed offer ciphertextSha256")
 	}
-	return openSaleOfferCiphertext(k, salt, offer, ct)
+	return keyed.OpenSegment(k, salt, ct)
 }

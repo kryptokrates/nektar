@@ -1023,7 +1023,8 @@ func (s *Service) recallKeywordQuery(ctx context.Context, in RecallInput, qctx r
 			}
 			subHit := strings.Contains(strings.ToLower(matchText), qctx.qLower) ||
 				strings.Contains(strings.ToLower(r.Path), qctx.qLower)
-			if ftsHit || subHit || vecHit || graphHit || isPrivate {
+			bm25Hit := !indexedOnly && !ftsHit && !subHit && !vecHit && !graphHit && !isPrivate && hasBM25TermOverlap(in.Query, matchText)
+			if ftsHit || subHit || vecHit || graphHit || isPrivate || bm25Hit {
 				ar := authorizedRecallRecord{rec: r, rawText: rawText, matchText: matchText, preSPV: preSPV}
 				matched = append(matched, ar)
 				byCoord[coord] = ar

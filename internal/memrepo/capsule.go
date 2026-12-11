@@ -20,9 +20,10 @@ const (
 	CapsuleMagicHeader = "NKTCAP1\n"
 	// CapsuleFormatVersion identifies the canonical capsule schema version.
 	CapsuleFormatVersion = "nektar-capsule-v1"
-	// MaxCapsuleDecodedBytes bounds convenience in-memory decoded capsule payloads (64 MiB);
+	// MaxCapsuleDecodedBytes bounds convenience in-memory decoded capsule payloads (256 MiB,
+	// accommodating 1M+ token compressed capsules whose decoded CBOR stream exceeds 64 MiB);
 	// streaming callers via VerifyCapsuleStream / NewCapsuleWriter have O(1) chunk memory.
-	MaxCapsuleDecodedBytes = 64 << 20
+	MaxCapsuleDecodedBytes = 256 << 20
 	// CapsuleBlobChunkSize is the maximum binary chunk size emitted per TypeBlobChunk record (1 MiB).
 	CapsuleBlobChunkSize = 1 << 20
 	// MaxCapsuleRecordBytes caps any single CBOR sequence record (16 MiB).

@@ -510,9 +510,9 @@ func (a *App) BroadcastDashboardPayload(kind string, tape *market.MarketTapeEven
 	a.evMu.Unlock()
 }
 
-// MarketEnabled reports whether market/hub/box features are active on this server (true by default).
+// MarketEnabled reports whether opt-in market features are active on this server (false by default).
 func (a *App) MarketEnabled() bool {
-	return a == nil || !a.cfg.MarketDisabled
+	return a != nil && a.cfg.EnableMarket
 }
 
 // BuildStatus computes the live node status payload shared by MCP, REST, and CLI.

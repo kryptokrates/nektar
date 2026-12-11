@@ -260,14 +260,10 @@ func (a *App) attachRetentionHooks(
 		xrayEvs = []XRayEvent{}
 		handoffs = map[string]ShardHandoff{}
 	}
-	watched, _ := a.mem.ListWatchedRepos() //nolint:contextcheck // memory.Service.ListWatchedRepos has no context parameter
-	if watched == nil {
-		watched = []store.WatchedRepo{}
-	}
 	out["xray"] = xrayEvs
 	out["handoffs"] = handoffs
 	out["claimable"] = a.buildDashboardClaimable(ctx, wants, listings)
-	out["watchedRepos"] = watched
+	out["watchedRepos"] = []any{}
 }
 
 type demandProbe struct {

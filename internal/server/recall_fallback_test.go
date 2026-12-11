@@ -14,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
@@ -46,8 +45,8 @@ func TestPerQuery402BuyerRecallFallbackAndFailClosedSafety(t *testing.T) {
 		mkt := market.NewEngine(mem, market.DefaultPolicy()) //nolint:contextcheck // test fixture setup
 		disc := discovery.New(mem, nil, nil)                 //nolint:contextcheck // test fixture setup
 		wd := autonomy.NewWatchdog(autonomy.Config{Network: "memory", PeerConsecutiveFailures: 2})
-		broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{Watchdog: wd})       //nolint:contextcheck // test fixture setup
-		app, err := NewApp(mem, mkt, Config{Discovery: disc, Broker: broker, Watchdog: wd}) //nolint:contextcheck // test fixture setup
+		broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{Watchdog: wd})                           //nolint:contextcheck // test fixture setup
+		app, err := NewApp(mem, mkt, Config{Discovery: disc, Broker: broker, Watchdog: wd, EnableMarket: true}) //nolint:contextcheck // test fixture setup
 		if err != nil {
 			broker.Stop()    //nolint:contextcheck // test fixture setup
 			_ = port.Close() //nolint:contextcheck // test fixture setup
@@ -66,11 +65,10 @@ func TestPerQuery402BuyerRecallFallbackAndFailClosedSafety(t *testing.T) {
 	sellerApp, sellerBroker, _, closeSeller := openTestApp(t)
 	defer closeSeller()
 	if _, err := sellerApp.mem.Remember(ctx, memory.RememberInput{
-		Shard:       "market-ops",
-		Text:        "Kubernetes kubelet eviction hard threshold is memory.available<100Mi on production nodes",
-		Distilled:   true,
-		UsageRights: string(nmu.RightsInferenceOnly),
-		AutoAnchor:  true,
+		Shard:      "market-ops",
+		Text:       "Kubernetes kubelet eviction hard threshold is memory.available<100Mi on production nodes",
+		Distilled:  true,
+		AutoAnchor: true,
 	}); err != nil {
 		t.Fatalf("seller Remember: %v", err)
 	}
@@ -79,7 +77,7 @@ func TestPerQuery402BuyerRecallFallbackAndFailClosedSafety(t *testing.T) {
 		Domains:        []string{"ops"},
 		PriceSats:      100,
 		QueryPriceSats: 15,
-		UsageRights:    string(nmu.RightsInferenceOnly),
+		UsageRights:    "inference_only",
 		AllowRaw:       true,
 		Active:         true,
 	}); err != nil {
@@ -91,7 +89,7 @@ func TestPerQuery402BuyerRecallFallbackAndFailClosedSafety(t *testing.T) {
 	// 2. Setup Buyer with empty local memory + Seller discovered in peer directory.
 	buyerApp, buyerBroker, buyerDisc, closeBuyer := openTestApp(t)
 	defer closeBuyer()
-	if _, err := market.ApprovePolicyCustom(buyerApp.mem.DB(), buyerApp.mkt.Policy(), "buyer", []string{"ops"}, nil, "test", nil); err != nil {
+	if _, err := market.ApprovePolicyCustom(buyerApp.mem.DB(), buyerApp.mkt.Policy(), "buyer", []string{"ops"}, nil, "test"); err != nil {
 		t.Fatalf("buyer ApprovePolicyCustom: %v", err)
 	}
 	buyerDisc.UpsertPeer(discovery.PeerInfo{
@@ -102,56 +100,39 @@ func TestPerQuery402BuyerRecallFallbackAndFailClosedSafety(t *testing.T) {
 		Packs: []bstack.PackRef{{
 			Shard:          "market-ops",
 			Domains:        []string{"ops"},
-			PricingMode:    string(nmu.ModePerQuery),
-			EnabledModes:   []string{string(nmu.ModePerQuery)},
+			PricingMode:    "per_query",
+			EnabledModes:   []string{"per_query"},
 			QueryPriceSats: 15,
 			QueryEndpoint:  sellerTS.URL + "/v1/market/query",
 		}},
 	})
 
-	// 3. Default posture (AutoQueryOnMiss == false) MUST fail closed: 0 hits, 0 sats spent, miss recorded!
+	// 3. ExecRecall stays purely local (no silent autonomous spend): 0 hits, 0 sats spent!
 	resOff, err := buyerApp.Toolbox().ExecRecall(ctx, memory.RecallInput{
 		Shard: "ops",
 		Query: "kubelet eviction hard threshold",
 	})
 	if err != nil {
-		t.Fatalf("ExecRecall default off: %v", err)
+		t.Fatalf("ExecRecall local: %v", err)
 	}
 	if resOff["count"].(int) != 0 {
-		t.Fatalf("expected 0 hits when AutoQueryOnMiss is off, got %v", resOff["count"])
-	}
-	if resOff["marketFallback"] != nil {
-		t.Fatalf("expected nil marketFallback when disabled, got %+v", resOff["marketFallback"])
-	}
-	misses, _ := buyerApp.mem.DB().ListEligibleRecallMisses(1, 0, time.Now().Unix(), 10)
-	if len(misses) != 1 || misses[0].MissCount != 1 {
-		t.Fatalf("expected 1 recorded recall miss, got %+v", misses)
+		t.Fatalf("expected 0 hits on empty local memory, got %v", resOff["count"])
 	}
 
-	// 4. Enable opt-in AutoQueryOnMiss with 25-sat cap -> ExecRecall pays 402 (15 sats), SPV-verifies, caches Tainted!
-	if err := buyerApp.mkt.Policy().SetAutonomyConfig(market.PolicyAutonomyConfig{
-		AutoQueryOnMiss:  true,
-		MaxAutoQuerySats: 25,
-	}); err != nil {
-		t.Fatalf("SetAutonomyConfig: %v", err)
-	}
-	resOn, err := buyerApp.Toolbox().ExecRecall(ctx, memory.RecallInput{
-		Shard: "ops",
-		Query: "kubelet eviction hard threshold",
+	// 4. Explicit manual QueryPeer402 pays 15 sats, SPV-verifies, and returns verified hits.
+	qRes, err := buyerBroker.QueryPeer402(ctx, market.PeerQueryRequest{
+		QueryEndpoint: sellerTS.URL + "/v1/market/query",
+		SellerPub:     sellerBroker.PubHex(),
+		Shard:         "market-ops",
+		Query:         "kubelet eviction hard threshold",
+		Domains:       []string{"ops"},
+		MaxSats:       25,
 	})
 	if err != nil {
-		t.Fatalf("ExecRecall opt-in fallback: %v", err)
+		t.Fatalf("explicit QueryPeer402: %v", err)
 	}
-	if resOn["count"].(int) != 1 {
-		t.Fatalf("expected 1 hit via per_query 402 fallback, got %v", resOn["count"])
-	}
-	fb, ok := resOn["marketFallback"].(map[string]any)
-	if !ok || fb["used"] != true || fb["paidSats"].(uint64) != 15 || fb["spvVerifiedCount"].(int) != 1 {
-		t.Fatalf("unexpected marketFallback metadata: %+v", resOn["marketFallback"])
-	}
-	items := resOn["items"].([]memory.RecalledFragment)
-	if !items[0].Tainted {
-		t.Fatalf("expected cached fallback fragment to be marked Tainted=true")
+	if qRes.PaidSats != 15 || len(qRes.Items) != 1 {
+		t.Fatalf("unexpected QueryPeer402 result: %+v", qRes)
 	}
 
 	// 5. Anti-MITM spoofed sellerPub in 402 challenge MUST fail closed and trip per-peer breaker!

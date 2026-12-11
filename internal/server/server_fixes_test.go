@@ -206,12 +206,11 @@ func TestResolvePaywallZeroConfLimitsActivePolicyZeroOverridesChain(t *testing.T
 	}
 
 	// Approve an operator policy explicitly setting ZeroConfMax = 0 -> MUST override chain default 500 -> 0!
-	zero := uint64(0)
 	if _, err := market.ApprovePolicyCustom(db, pol, "both", nil, &market.PolicyLimitsOverride{
 		MaxPerDeal:  250,
 		MaxPerDay:   1000,
-		ZeroConfMax: &zero,
-	}, "test", nil); err != nil {
+		ZeroConfMax: 0,
+	}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	maxSats, aggSats, _ = resolvePaywallZeroConfLimits(500, 2000, 15, pol)

@@ -503,9 +503,7 @@ func (a *App) buildReceiptTrustReport(ver *memory.ReceiptVerification, asOfBlock
 		autoState = "q_reject"
 	}
 	proofMode := "exact"
-	if ver.Receipt != nil && ver.Receipt.ZKAttestation != nil {
-		proofMode = "zk_private"
-	} else if ver.Receipt != nil && len(ver.Receipt.Derivations) > 0 {
+	if ver.Receipt != nil && len(ver.Receipt.Derivations) > 0 {
 		proofMode = "derivation"
 	}
 	clearanceFailed := !ver.OK && strings.Contains(strings.ToLower(ver.Reason), "clearance")

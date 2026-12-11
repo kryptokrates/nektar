@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nli"
 )
 
 // TestPlaygroundCompiler20UseCases validates all 20 architectural use cases from the
@@ -443,13 +442,6 @@ func testCompilerCategoryD(t *testing.T) {
 		t.Setenv("NEKTAR_LLM_MODEL", "prose-fallback-mock")
 
 		tb := newMECETestToolbox(t, "memory")
-		nliMgr := nli.NewManager(nli.Config{Provider: "off"})
-		nliMgr.AttachBackend(&mockNLIVerifier{
-			fn: func(_, _ string) nli.Verdict {
-				return nli.Verdict{Entailment: 0.99, Label: "entailment", Model: "mock-deberta-nli", Provider: "mock"}
-			},
-		})
-		tb.SetNLIManager(nliMgr)
 
 		rem, err := tb.mem.Remember(ctx, memory.RememberInput{Shard: "eng", Text: procNote, Public: true, AutoAnchor: true})
 		if err != nil || len(rem.Claims) == 0 || rem.Claims[0].Assertion != nil {

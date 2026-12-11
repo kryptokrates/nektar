@@ -1103,7 +1103,6 @@ func (tb *Toolbox) resolveTwoLayerKeyedClaims(
 	var order []provenClaimKey
 	slots := make(map[provenClaimKey]*keyedSlot, len(pairs))
 	var out keyedTwoLayerResolution
-	nliMgr := tb.NLIManager()
 	qTerms, shortTerms := extractPlaygroundQueryTermsAndShort(question)
 	concreteNouns := extractPlaygroundConcreteNouns(question)
 
@@ -1115,27 +1114,6 @@ func (tb *Toolbox) resolveTwoLayerKeyedClaims(
 		isSub := reasoning.HasQuestionEntitySubstitution(question, rawPair.Candidate.Text, rawPair.Proven.Text)
 		if isSub {
 			ok = false
-		}
-		if ok && nliMgr != nil && nliMgr.Ready() && !strings.EqualFold(strings.TrimSpace(pair.Candidate.Text), strings.TrimSpace(pair.Proven.Text)) {
-			entailed, evaluated, verdict, nErr := nliMgr.IsEntailed(ctx, pair.Proven.Text, pair.Candidate.Text)
-			if nErr == nil && evaluated {
-				if out.nliModel == "" {
-					out.nliModel = verdict.Model
-				}
-				if entailed {
-					out.nliVerifiedCount++
-				} else {
-					ok = false
-					out.nliRejectedCount++
-					// Only treat an NLI rejection as an unrecoverable off-topic substitution when the
-					// underlying note itself did NOT lexically match the question's concrete nouns;
-					// if the note genuinely answers the question, allow exact-quote fallback in-place.
-					if (verdict.Label == "contradiction" || verdict.Entailment < 0.25) &&
-						scorePlaygroundFragmentLexical(qTerms, shortTerms, concreteNouns, pair.Fragment) == 0 {
-						isSub = true
-					}
-				}
-			}
 		}
 
 		sl, exists := slots[pair.Key]

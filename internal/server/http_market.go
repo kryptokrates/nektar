@@ -417,24 +417,9 @@ func (a *App) handleKillInvocation(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invocation id required"})
 		return
 	}
-	var killedStandingOrderID string
-	if invs, lErr := rc.QueryInvocations(r.Context(), 200); lErr == nil {
-		for _, inv := range invs {
-			if inv.ID == id {
-				parts := strings.Split(strings.TrimPrefix(inv.Target, "/"), "/")
-				if len(parts) >= 2 && parts[0] == "StandingOrder" && parts[1] != "" {
-					killedStandingOrderID = parts[1]
-				}
-				break
-			}
-		}
-	}
 	if err := rc.KillInvocation(r.Context(), id); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
-	}
-	if killedStandingOrderID != "" && a.mem != nil && a.mem.DB() != nil {
-		market.MarkStandingOrderKilled(a.mem.DB(), killedStandingOrderID) //nolint:contextcheck // market.MarkStandingOrderKilled has no context parameter
 	}
 	a.BroadcastDashboardEvent("invocation_killed")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "invocationId": id, "action": "killed"})

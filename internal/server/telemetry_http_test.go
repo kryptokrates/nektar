@@ -31,7 +31,7 @@ func TestTelemetryEndpointsReturnLiveSnapshotAndValidateHubSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	mkt := market.NewEngine(mem, nil)
-	app, err := NewApp(mem, mkt, Config{ToolProfile: "memory", MarketDisabled: true})
+	app, err := NewApp(mem, mkt, Config{ToolProfile: "memory"})
 	if err != nil {
 		t.Fatal(err)
 	}

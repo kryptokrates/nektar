@@ -412,7 +412,7 @@ func generateCedarDSL(ap ActivePolicySummary) string {
 		"  resource",
 		") when {",
 		"  resource.sellerTrusted == false &&",
-		fmt.Sprintf("  context.priceSats > %d", reputation.DefaultMaxSandboxDealSats),
+		"  context.priceSats > 500",
 		"};",
 	)
 	return strings.Join(lines, "\n")
@@ -456,20 +456,16 @@ func evaluateCedarAction(ap ActivePolicySummary, in cedarActionInput) CedarDecis
 	isSell := in.Action == "sell_capsule" || in.Action == "fill_bid"
 	if isBuy && !slices.Contains(ap.Roles, "buyer") {
 		violated = append(violated, "nektar-permit-buy")
-		reasons = append(reasons, "Buyer role disabled in Cedar policy")
+		reasons = append(reasons, "Buyer role disabled in policy")
 	}
 	if isSell && !slices.Contains(ap.Roles, "seller") {
 		violated = append(violated, "nektar-permit-sell")
-		reasons = append(reasons, "Seller role disabled in Cedar policy")
+		reasons = append(reasons, "Seller role disabled in policy")
 	}
 	if isBuy {
 		if in.SellerBlocked {
 			violated = append(violated, "nektar-forbid-slashed-seller")
-			reasons = append(reasons, "Seller is slashed or blocked by Mangle trust policy")
-		}
-		if in.Action == "buy_capsule" && !in.SellerTrusted && in.PriceSats > reputation.DefaultMaxSandboxDealSats {
-			violated = append(violated, "nektar-forbid-untrusted-sandbox")
-			reasons = append(reasons, fmt.Sprintf("Unknown seller (0 deals, unbonded) exceeds %ds newcomer sandbox cap", reputation.DefaultMaxSandboxDealSats))
+			reasons = append(reasons, "Seller is blocked by local trust policy")
 		}
 		if in.PriceSats > ap.MaxPerDeal {
 			violated = append(violated, "nektar-forbid-spend-cap")
@@ -614,23 +610,6 @@ func (a *App) buildNetworkOffers(ctx context.Context, peers []discovery.PeerInfo
 	seen := make(map[string]bool)
 	offers := collectPeerNetworkOffers(peers, selfPub, hubNameByURL, defaultHubURL, seen)
 	hubOffers := a.collectLocalHubNetworkOffers(ctx, selfPub, seen)
-	// Propagate ONLY SPV-verified on-chain bonds by SellerPub (never wire CBOR key 115 DeclaredBondSats).
-	verifiedBondByPub := make(map[string]uint64)
-	for _, ho := range hubOffers {
-		if ho.HasBond && ho.BondSats >= reputation.DefaultMinBondSats {
-			pub := strings.ToLower(strings.TrimSpace(ho.SellerPub))
-			if ho.BondSats > verifiedBondByPub[pub] {
-				verifiedBondByPub[pub] = ho.BondSats
-			}
-		}
-	}
-	for i := range offers {
-		pub := strings.ToLower(strings.TrimSpace(offers[i].SellerPub))
-		if vs := verifiedBondByPub[pub]; vs >= reputation.DefaultMinBondSats {
-			offers[i].HasBond = true
-			offers[i].BondSats = vs
-		}
-	}
 	offers = append(offers, hubOffers...)
 	remoteOffers := a.collectRemoteHubNetworkOffers(ctx, selfPub, hubNameByURL, seen)
 	offers = append(offers, remoteOffers...)
@@ -790,10 +769,6 @@ func (a *App) collectLocalHubNetworkOffers(ctx context.Context, selfPub string, 
 		if off.PricingMode != "" {
 			modes = []string{off.PricingMode}
 		}
-		var verifiedBond uint64
-		if a.mem != nil && a.mem.Chain() != nil {
-			verifiedBond = market.VerifyOfferBondSats(ctx, off, a.mem.Chain())
-		}
 		offers = append(offers, NetworkOffer{
 			ID:             id,
 			Shard:          off.Shard,
@@ -814,8 +789,6 @@ func (a *App) collectLocalHubNetworkOffers(ctx context.Context, selfPub string, 
 			UsageRights:    strings.TrimSpace(off.UsageRights),
 			OntologyID:     strings.TrimSpace(off.OntologyID),
 			EnabledModes:   modes,
-			HasBond:        verifiedBond >= reputation.DefaultMinBondSats,
-			BondSats:       verifiedBond,
 			SettlementMode: settleMode,
 			Records:        max(1, int(off.UnitCount)),
 			Sealed:         true,
@@ -868,10 +841,6 @@ func (a *App) collectRemoteHubNetworkOffers(ctx context.Context, selfPub string,
 		if off.PricingMode != "" {
 			modes = []string{off.PricingMode}
 		}
-		var verifiedBond uint64
-		if a.mem != nil && a.mem.Chain() != nil {
-			verifiedBond = market.VerifyOfferBondSats(ctx, off, a.mem.Chain())
-		}
 		hubURL := strings.TrimSpace(item.HostURL)
 		offers = append(offers, NetworkOffer{
 			ID:             id,
@@ -894,8 +863,6 @@ func (a *App) collectRemoteHubNetworkOffers(ctx context.Context, selfPub string,
 			UsageRights:    strings.TrimSpace(off.UsageRights),
 			OntologyID:     strings.TrimSpace(off.OntologyID),
 			EnabledModes:   modes,
-			HasBond:        verifiedBond >= reputation.DefaultMinBondSats,
-			BondSats:       verifiedBond,
 			SettlementMode: settleMode,
 			Records:        max(1, int(off.UnitCount)),
 			Sealed:         true,
@@ -1503,7 +1470,6 @@ func (a *App) handleMarketAcquire(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	postBounty := false
 	doms := append([]string{}, target.Domains...)
 	if len(doms) == 0 && target.Domain != "" {
 		doms = []string{target.Domain}
@@ -1513,7 +1479,6 @@ func (a *App) handleMarketAcquire(w http.ResponseWriter, r *http.Request) {
 		Domains:     doms,
 		MaxSats:     target.PriceSats,
 		TargetShard: "bought-" + target.Domain,
-		PostBounty:  &postBounty,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})

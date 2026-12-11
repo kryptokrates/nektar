@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -103,37 +102,4 @@ func TestAutonomousHTTPAndDashboardStateEndpoints(t *testing.T) {
 	if err != nil || sum.TokensIn != 1800 || sum.TokensOut != 240 || sum.TokensSaved == 0 {
 		t.Fatalf("expected recorded proxy economics (in=1800, out=240, saved>0), got %+v err=%v", sum, err)
 	}
-
-	// 2. POST /v1/distill/run promotes dev-work into market-ops!
-	dResp, err := http.Post(ts.URL+"/v1/distill/run", "application/json", bytes.NewReader([]byte(`{"autoList":true}`)))
-	if err != nil || dResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/distill/run: resp=%v err=%v", dResp, err)
-	}
-	var dState market.SleepCycleState
-	_ = json.NewDecoder(dResp.Body).Decode(&dState)
-	dResp.Body.Close()
-	if dState.Status != "completed" || dState.TotalDistilled < 1 {
-		t.Fatalf("unexpected distill state: %+v", dState)
-	}
-
-	// 3. GET /state exposes economics, reputation, distill, microEarner for the Svelte 5 dashboard!
-	sResp, err := http.Get(ts.URL + "/state")
-	if err != nil || sResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /state: resp=%v err=%v", sResp, err)
-	}
-	var state map[string]any
-	_ = json.NewDecoder(sResp.Body).Decode(&state)
-	sResp.Body.Close()
-	for _, key := range []string{"economics", "reputation", "distill"} {
-		if _, ok := state[key]; !ok {
-			t.Fatalf("GET /state missing %q key", key)
-		}
-	}
-
-	// 4. GET /v1/reputation returns 200 OK.
-	rResp, err := http.Get(ts.URL + "/v1/reputation")
-	if err != nil || rResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/reputation: resp=%v err=%v", rResp, err)
-	}
-	rResp.Body.Close()
 }

@@ -139,22 +139,6 @@ func (tb *Toolbox) doctorPolicyCheck() (DoctorCheck, string) {
 	}
 }
 
-func doctorMatcherCheck(mm market.MatcherMetrics) DoctorCheck {
-	st := "green"
-	ep, model := "", ""
-	if mm.ClientHealth != nil {
-		ep = mm.ClientHealth.Endpoint
-		model = mm.ClientHealth.Model
-	}
-	detail := fmt.Sprintf("provider=openweight endpoint=%s model=%s mode=%s requests=%d rejections=%d escalations=%d fallbacks=%d inputTokens=%d",
-		ep, model, mm.DefaultMode, mm.Requests, mm.Rejections, mm.Escalations, mm.Fallbacks, mm.InputTokens)
-	if mm.ClientHealth != nil && mm.ClientHealth.CircuitOpen {
-		st = "amber"
-		detail += " (circuit breaker open)"
-	}
-	return DoctorCheck{Name: "jev_matcher", Status: st, Detail: detail}
-}
-
 func (tb *Toolbox) doctorNetworkChecks() ([]DoctorCheck, []string, []discovery.WithholdingWarning) {
 	var checks []DoctorCheck
 	var nextSteps []string
@@ -178,9 +162,6 @@ func (tb *Toolbox) doctorNetworkChecks() ([]DoctorCheck, []string, []discovery.W
 			Detail: fmt.Sprintf("sseLive=%v/%v sseWakes=%v pollWakes=%v bboxWakes=%v",
 				liq["sseLiveHosts"], liq["activeHosts"], liq["sseWakes"], liq["pollWakes"], liq["bboxWakes"]),
 		})
-		if mm := tb.broker.MatcherMetrics(); mm.Enabled {
-			checks = append(checks, doctorMatcherCheck(mm))
-		}
 	}
 	var withholdings []discovery.WithholdingWarning
 	if tb.disc != nil {
@@ -386,38 +367,6 @@ func (tb *Toolbox) doctorRuntimeAndBackupChecks() ([]DoctorCheck, []string) {
 		}
 	}
 	return checks, nextSteps
-}
-
-func (tb *Toolbox) doctorZKCheck() (DoctorCheck, string, bool) {
-	zkEng := tb.mem.ZKEngine()
-	if zkEng == nil {
-		return DoctorCheck{}, "", false
-	}
-	zst := zkEng.Status()
-	if !zst.Enabled {
-		return DoctorCheck{
-			Name:   "zk_prover",
-			Status: "green",
-			Detail: "disabled by default (experimental Gear 1 PLONK & Gear 2 Groth16; pass --enable-zk or NEKTAR_ENABLE_ZK=1 to opt in)",
-		}, "", true
-	}
-	st := "green"
-	detail := fmt.Sprintf("experimental=true enabled=true network=%s compiled=%d groth16Prod=%v", zst.Network, len(zst.CompiledCircuits), zst.Groth16Production)
-	if zst.SRSProvenance != "" {
-		prov := zst.SRSProvenance
-		if len(prov) > 12 {
-			prov = prov[:12]
-		}
-		detail += fmt.Sprintf(" srs=%s synthetic=%v", prov, zst.SRSSynthetic)
-	} else {
-		detail += " srs=lazy-on-demand"
-	}
-	var step string
-	if tb.mem.Chain().Network() == "main" && zst.SRSSynthetic {
-		st = "red"
-		step = "Configure a verified universal BN254 KZG SRS via NEKTAR_ZK_SRS_PATH or `nektar zk init --enable-zk` before mainnet experimental ZK proving."
-	}
-	return DoctorCheck{Name: "zk_prover", Status: st, Detail: detail}, step, true
 }
 
 func (tb *Toolbox) ExecDoctor(ctx context.Context) map[string]any {
@@ -744,11 +693,6 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	rtChecks, rtSteps := tb.doctorRuntimeAndBackupChecks()
 	checks = append(checks, rtChecks...)
 	nextSteps = append(nextSteps, rtSteps...)
-
-	if zkChk, zkStep, ok := tb.doctorZKCheck(); ok {
-		checks = append(checks, zkChk)
-		addStep(zkStep)
-	}
 
 	mhChecks, mhSteps := tb.doctorMainnetAndHubChecks(ctx, in)
 	checks = append(checks, mhChecks...)

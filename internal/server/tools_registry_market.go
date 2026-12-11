@@ -22,104 +22,9 @@ import (
 
 func (tb *Toolbox) ExecWant(ctx context.Context, req market.WantRequest) (any, error) {
 	if tb.broker == nil {
-		return nil, errors.New("market broker is not attached (start with `nektar serve`)")
+		return nil, errors.New("market broker is not attached (start with `nektar serve --enable-market`)")
 	}
 	return tb.broker.Want(ctx, req)
-}
-
-type WatchKnowledgeInput struct {
-	Action               string   `json:"action,omitempty"` // create (default) | list | steer | cancel
-	OrderID              string   `json:"orderId,omitempty"`
-	Domains              []string `json:"domains,omitempty"`
-	Domain               string   `json:"domain,omitempty"`
-	Query                string   `json:"query,omitempty"`
-	OntologyID           string   `json:"ontologyId,omitempty"`
-	AllowBridge          bool     `json:"allowBridge,omitempty"`
-	MaxSats              uint64   `json:"maxSats,omitempty"`
-	MaxTotalSats         uint64   `json:"maxTotalSats,omitempty"`
-	MinSettledDeals      int      `json:"minSettledDeals,omitempty"`
-	MinSettledVolumeSats uint64   `json:"minSettledVolumeSats,omitempty"`
-	AllowUntrusted       bool     `json:"allowUntrusted,omitempty"`
-	CedarPolicy          string   `json:"cedarPolicy,omitempty"`
-	MinGrade             string   `json:"minGrade,omitempty"`
-	MaxSatsPer1kUnits    uint64   `json:"maxSatsPer1kUnits,omitempty"`
-	FreshnessClass       string   `json:"freshnessClass,omitempty"`
-	RequiredRights       string   `json:"requiredRights,omitempty"`
-	PricingMode          string   `json:"pricingMode,omitempty"`
-	TargetShard          string   `json:"targetShard,omitempty"`
-	TTLSeconds           int64    `json:"ttlSeconds,omitempty"`
-	MaxFills             int      `json:"maxFills,omitempty"`
-	Paused               *bool    `json:"paused,omitempty"`
-	ExtendSeconds        int64    `json:"extendSeconds,omitempty"`
-	Reason               string   `json:"reason,omitempty"`
-}
-
-func (tb *Toolbox) ExecWatchKnowledge(ctx context.Context, in WatchKnowledgeInput) (any, error) {
-	if tb.broker == nil {
-		return nil, errors.New("market broker is not attached (start with `nektar serve`)")
-	}
-	action := strings.ToLower(strings.TrimSpace(in.Action))
-	if action == "" {
-		action = "create"
-	}
-	switch action {
-	case "list":
-		return map[string]any{"standingOrders": tb.broker.ListStandingOrders(ctx)}, nil
-	case "steer":
-		if strings.TrimSpace(in.OrderID) == "" {
-			return nil, errors.New("watchKnowledge steer requires orderId")
-		}
-		var maxPtr *uint64
-		if in.MaxSats > 0 {
-			v := in.MaxSats
-			maxPtr = &v
-		}
-		ok, err := tb.broker.SteerStandingOrder(ctx, in.OrderID, market.SteerStandingOrderInput{
-			MaxSats:       maxPtr,
-			Paused:        in.Paused,
-			ExtendSeconds: in.ExtendSeconds,
-			Reason:        in.Reason,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": ok, "orderId": in.OrderID}, nil
-	case "cancel":
-		if strings.TrimSpace(in.OrderID) == "" {
-			return nil, errors.New("watchKnowledge cancel requires orderId")
-		}
-		ok, err := tb.broker.CancelStandingOrder(ctx, in.OrderID, in.Reason)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": ok, "orderId": in.OrderID}, nil
-	default:
-		doms := in.Domains
-		if len(doms) == 0 && in.Domain != "" {
-			doms = []string{in.Domain}
-		}
-		return tb.broker.StartStandingOrder(ctx, market.StandingOrderInput{
-			OrderID:              in.OrderID,
-			Domains:              doms,
-			Query:                in.Query,
-			OntologyID:           in.OntologyID,
-			AllowBridge:          in.AllowBridge,
-			MaxSats:              in.MaxSats,
-			MaxTotalSats:         in.MaxTotalSats,
-			MinSettledDeals:      in.MinSettledDeals,
-			MinSettledVolumeSats: in.MinSettledVolumeSats,
-			AllowUntrusted:       in.AllowUntrusted,
-			CedarPolicy:          in.CedarPolicy,
-			MinGrade:             in.MinGrade,
-			MaxSatsPer1kUnits:    in.MaxSatsPer1kUnits,
-			FreshnessClass:       in.FreshnessClass,
-			RequiredRights:       in.RequiredRights,
-			PricingMode:          in.PricingMode,
-			TargetShard:          in.TargetShard,
-			TTLSeconds:           in.TTLSeconds,
-			MaxFills:             in.MaxFills,
-		})
-	}
 }
 
 type SellToolInput struct {
@@ -226,20 +131,9 @@ type MarketContractInput struct {
 func (tb *Toolbox) ExecMarketContract(ctx context.Context, in MarketContractInput) (any, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	if action == "" {
-		action = "ticker"
+		action = "subscriptions"
 	}
 	switch action {
-	case "ticker":
-		pubURL := ""
-		if tb.broker != nil {
-			pubURL = tb.broker.PublicURL()
-		}
-		return BuildCommodityTickerFrom(ctx, tb.mem, tb.disc, tb.hubNode, pubURL, TickerFilter{
-			OntologyID:  in.OntologyID,
-			Grade:       in.Grade,
-			PricingMode: in.PricingMode,
-			Domain:      in.Domain,
-		}), nil
 	case "subscriptions":
 		subs, err := tb.mem.DB().ListActiveSubscriptions(strings.TrimSpace(in.Shard), 0) //nolint:contextcheck // store.DB has no ctx
 		if err != nil {
@@ -313,29 +207,23 @@ func (tb *Toolbox) ExecMarketContract(ctx context.Context, in MarketContractInpu
 		}
 		return map[string]any{"ok": true, "revoked": subID}, nil
 	default:
-		return nil, fmt.Errorf("unknown marketContract action %q (use ticker, subscriptions, or revokeSubscription)", in.Action)
+		return nil, fmt.Errorf("unknown marketContract action %q (use subscriptions, subscribe, or revokeSubscription)", in.Action)
 	}
 }
 
 func (tb *Toolbox) ExecDeals(_ context.Context) map[string]any {
-	deals, _ := tb.mem.DB().ListDeals(50)              //nolint:contextcheck // store.DB has no ctx
-	pending, _ := tb.mem.DB().ListPendingApprovals()   //nolint:contextcheck // store.DB has no ctx
-	listings, _ := tb.mem.DB().ListSellListings()      //nolint:contextcheck // store.DB has no ctx
-	reps, _ := tb.mem.DB().ListReputation6D("", 100)   //nolint:contextcheck // store.DB has no ctx
+	deals, _ := tb.mem.DB().ListDeals(50)            //nolint:contextcheck // store.DB has no ctx
+	pending, _ := tb.mem.DB().ListPendingApprovals() //nolint:contextcheck // store.DB has no ctx
+	listings, _ := tb.mem.DB().ListSellListings()    //nolint:contextcheck // store.DB has no ctx
 	var liq map[string]any
-	var matcherMetrics *market.MatcherMetrics
 	if tb.broker != nil {
 		liq = tb.broker.LiquidityMetrics() //nolint:contextcheck // LiquidityMetrics has no ctx
-		mm := tb.broker.MatcherMetrics()
-		matcherMetrics = &mm
 	}
 	return map[string]any{
 		"deals":            deals,
 		"pendingApprovals": pending,
 		"sellListings":     listings,
-		"reputations":      reps,
 		"liquidity":        liq,
-		"matcher":          matcherMetrics,
 	}
 }
 

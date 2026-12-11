@@ -18,7 +18,6 @@ import (
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -893,9 +892,8 @@ func (a *App) postProxyTurn(parentCtx context.Context, turn proxyTurnMeta) {
 	inTok, outTok := extractProxyUsage(turn.provider, turn.rawResp, turn.isStream)
 	assistantText := extractAssistantText(turn.provider, turn.rawResp, turn.isStream)
 	if inTok == 0 && outTok == 0 && assistantText != "" {
-		tc := market.DefaultTokenCounter()
-		inTok = int64(tc.CountTokens(turn.userPrompt))
-		outTok = int64(tc.CountTokens(assistantText))
+		inTok = int64((len(turn.userPrompt) + 3) / 4)
+		outTok = int64((len(assistantText) + 3) / 4)
 	}
 	if a.mem != nil && a.mem.DB() != nil && (inTok > 0 || outTok > 0 || turn.memoryHits > 0) {
 		var saved int64

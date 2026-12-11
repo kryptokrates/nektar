@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nli"
 )
 
 func TestPlaygroundRelevanceGatingRejectsUnrelatedShortQuery(t *testing.T) {
@@ -362,17 +361,6 @@ func TestOutputRulesNegationPrecedenceAndMultiNoteOrder(t *testing.T) {
 	}
 }
 
-type mockNLIVerifier struct {
-	fn func(premise, hypothesis string) nli.Verdict
-}
-
-func (m *mockNLIVerifier) VerifyEntailment(_ context.Context, premise, hypothesis string) (nli.Verdict, error) {
-	return m.fn(premise, hypothesis), nil
-}
-func (m *mockNLIVerifier) ModelID() string  { return "mock-nli-deberta" }
-func (m *mockNLIVerifier) Provider() string { return "mock" }
-func (m *mockNLIVerifier) Close() error     { return nil }
-
 func TestPlaygroundRejectsCategorySubstitutionPhoneVsCar(t *testing.T) {
 	// Mock an adversarial LLM that hallucinates "Your favorite car is Samsung." even when
 	// the only note is "samsung is my favorite phone".
@@ -446,48 +434,6 @@ func TestPlaygroundRejectsCategorySubstitutionPhoneVsCar(t *testing.T) {
 		if !phoneRes.Grounded || phoneRes.ReceiptToken == "" || !strings.Contains(strings.ToLower(phoneRes.Answer), "samsung") {
 			t.Fatalf("expected grounded Samsung answer for %q, got grounded=%v ans=%q", q, phoneRes.Grounded, phoneRes.Answer)
 		}
-	}
-
-	// 4. Tier 2 NLI verifier attached: catches subtle semantic contradiction even if Tier 1 lexical/POS passes.
-	nliMgr := nli.NewManager(nli.Config{Provider: "off"})
-	nliMgr.AttachBackend(&mockNLIVerifier{
-		fn: func(premise, hypothesis string) nli.Verdict {
-			if strings.Contains(strings.ToLower(hypothesis), "car") {
-				return nli.Verdict{Entailment: 0.004, Neutral: 0.174, Contradiction: 0.822, Label: "contradiction", Model: "mock-nli-deberta", Provider: "mock"}
-			}
-			return nli.Verdict{Entailment: 0.995, Neutral: 0.005, Contradiction: 0.000, Label: "entailment", Model: "mock-nli-deberta", Provider: "mock"}
-		},
-	})
-	tb.SetNLIManager(nliMgr)
-	phoneNLI, err := tb.RunPlaygroundLocalWithGates(ctx, "what is my favorite phone?", "all", "", playgroundGateOpts{style: "natural"})
-	if err != nil || !phoneNLI.Grounded {
-		t.Fatalf("expected Tier 2 NLI to accept faithful phone answer, got err=%v res=%+v", err, phoneNLI)
-	}
-	foundNLITrace := false
-	for _, tr := range phoneNLI.ToolTrace {
-		if strings.Contains(tr.Detail, "mock-nli-deberta") {
-			foundNLITrace = true
-		}
-	}
-	if !foundNLITrace {
-		t.Fatalf("expected NLI model name in ToolTrace, got %+v", phoneNLI.ToolTrace)
-	}
-
-	// 5. When the note genuinely matches the question ("phone") and Tier 2 NLI rejects a bad LLM
-	// paraphrase, Playground MUST fall back in-place to the exact verified note quote (never refuse!).
-	nliReject := nli.NewManager(nli.Config{Provider: "off"})
-	nliReject.AttachBackend(&mockNLIVerifier{
-		fn: func(_, _ string) nli.Verdict {
-			return nli.Verdict{Entailment: 0.05, Neutral: 0.15, Contradiction: 0.80, Label: "contradiction", Model: "mock-nli-strict", Provider: "mock"}
-		},
-	})
-	tb.SetNLIManager(nliReject)
-	fallbackRes, err := tb.RunPlaygroundLocalWithGates(ctx, "what is my favorite phone?", "all", "", playgroundGateOpts{style: "natural"})
-	if err != nil {
-		t.Fatalf("NLI fallback query: %v", err)
-	}
-	if !fallbackRes.Grounded || fallbackRes.ReceiptToken == "" || !strings.Contains(strings.ToLower(fallbackRes.Answer), "samsung is my favorite phone") {
-		t.Fatalf("expected exact-quote fallback when NLI rejects paraphrase of matching note, got grounded=%v ans=%q", fallbackRes.Grounded, fallbackRes.Answer)
 	}
 }
 

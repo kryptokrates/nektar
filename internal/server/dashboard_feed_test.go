@@ -33,10 +33,9 @@ func TestDashboardFeedDecryptsLocalCLKAForOperatorOnly(t *testing.T) {
 	}
 	mkt := market.NewEngine(mem, nil)
 	app, err := NewApp(mem, mkt, Config{
-		APIToken:       "agent-tok",
-		OperatorToken:  "op-tok",
-		ToolProfile:    "memory",
-		MarketDisabled: true,
+		APIToken:      "agent-tok",
+		OperatorToken: "op-tok",
+		ToolProfile:   "memory",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +104,7 @@ func TestDashboardFeedEndpointFiltersShardAndCommitHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	mkt := market.NewEngine(mem, nil)
-	app, err := NewApp(mem, mkt, Config{ToolProfile: "memory", MarketDisabled: true})
+	app, err := NewApp(mem, mkt, Config{ToolProfile: "memory"})
 	if err != nil {
 		t.Fatal(err)
 	}

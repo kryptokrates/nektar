@@ -2,14 +2,12 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"math/big"
 	"path/filepath"
 	"strings"
 	"time"

@@ -356,7 +356,6 @@ func (tb *Toolbox) ExecGroundedAnswerMECE(ctx context.Context, in MCPGroundedAns
 		AutoAnchor:           in.AutoAnchor,
 		AllowUnanchoredDraft: in.AllowUnanchoredDraft,
 		RequireSettledSPV:    in.RequireSettledSPV,
-		PrivateMode:          in.PrivateMode,
 		PersistDerived:       in.PersistDerived,
 		DerivedMemory:        in.DerivedMemory,
 	})

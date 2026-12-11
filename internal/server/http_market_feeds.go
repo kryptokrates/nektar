@@ -157,7 +157,7 @@ func (a *App) signMarketDealReceiptWithPayment(ctx context.Context, receipt mark
 			senderKey = strings.TrimSpace(receipt.BuyerPub)
 		}
 		if digest, dErr := market.DealReceiptDigest(receipt); dErr == nil && senderKey != "" {
-			if pPub, pSig, pErr := a.mem.Chain().SignWithBRC29Payee(ctx, senderKey, prep.pay.DerivationPrefix, derivSuffix, digest); pErr == nil && pPub != "" && pSig != "" {
+			if pPub, pSig, pErr := a.mem.Chain().SignBRC29PayeeDigest(ctx, senderKey, prep.pay.DerivationPrefix, derivSuffix, digest); pErr == nil && pPub != "" && pSig != "" {
 				receipt.PayeePub = pPub
 				receipt.PayeeSig = pSig
 			}

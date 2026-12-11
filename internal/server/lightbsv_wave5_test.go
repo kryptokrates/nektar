@@ -13,7 +13,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/nmu"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -42,6 +41,7 @@ func TestWave5MetricsAuthZeroPollDashboardAndShardFeedSSE(t *testing.T) {
 	app, err := server.NewApp(mem, mkt, server.Config{
 		APIToken:      "agent-secret-tok",
 		OperatorToken: "op-secret-tok",
+		EnableMarket:  true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -157,10 +157,10 @@ func TestWave5MetricsAuthZeroPollDashboardAndShardFeedSSE(t *testing.T) {
 		Shard:       "live-ops",
 		BuyerPub:    buyerPort.IdentityPubHex(),
 		SellerPub:   mkt.SalePubHex(),
-		PricingMode: string(nmu.ModeSubscription),
+		PricingMode: "subscription",
 		PriceSats:   100,
 		PaymentTxID: strings.Repeat("a", 64),
-		UsageRights: string(nmu.RightsInferenceOnly),
+		UsageRights: "inference_only",
 		StartedAt:   nowUnix,
 		ExpiresAt:   nowUnix + 600,
 		LastSeq:     1,

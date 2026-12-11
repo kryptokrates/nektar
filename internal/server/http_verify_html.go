@@ -284,21 +284,6 @@ func (a *App) renderPaperProofDrawerHTML(r *http.Request, ver *memory.ReceiptVer
 			}
 			addKV("Ontology TBox", ontStr)
 		}
-		if ver.ZKVerified || rcp.ZKAttestation != nil {
-			var zkParts []string
-			if ver.ZKCircuitID != "" {
-				zkParts = append(zkParts, ver.ZKCircuitID)
-			}
-			if ver.ZKTier != "" {
-				zkParts = append(zkParts, ver.ZKTier)
-			}
-			zkHTML := `<span style="color:var(--cyan)">` + html.EscapeString(strings.Join(zkParts, " · ")) + `</span>`
-			if rcp.ZKAttestation != nil && rcp.ZKAttestation.ProofCommit != "" {
-				c := rcp.ZKAttestation.ProofCommit
-				zkHTML += fmt.Sprintf(` · <a class="mono" href="/v1/zkproof/%s" target="_blank">proof %s ↗</a>`, url.PathEscape(c), html.EscapeString(shortHex16(c)))
-			}
-			addKV("ZK Attestation", zkHTML)
-		}
 		if len(rcp.Delegations) > 0 {
 			var dels []string
 			for _, d := range rcp.Delegations {

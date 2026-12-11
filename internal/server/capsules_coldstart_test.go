@@ -103,6 +103,7 @@ func TestOneCallCapsuleSellImportAutoBountyAndInstantBuy(t *testing.T) {
 		app, aErr := NewApp(mem, mkt, Config{ //nolint:contextcheck // test fixture setup
 			Discovery:      disc,
 			Broker:         broker,
+			EnableMarket:   true,
 			ToolProfile:    "agent",
 			WorkflowClient: wfClient,
 		})
@@ -141,29 +142,7 @@ func TestOneCallCapsuleSellImportAutoBountyAndInstantBuy(t *testing.T) {
 		t.Fatal("expected sellCapsule to block secret leak fail-closed")
 	}
 
-	// 3. Cold-Start Zero-State -> Auto-Bounty (`buyCapsule` when 0 offers match yet)!
-	bountyRaw, err := buyerTB.ExecBuyCapsule(ctx, BuyCapsuleInput{
-		Question: "Unseen quantum kernel MCP bridge runbook",
-		Domains:  []string{"mcp"},
-		MaxSats:  80,
-	})
-	if err != nil {
-		t.Fatalf("buyCapsule zero-state failed: %v", err)
-	}
-	bountyMap, _ := bountyRaw.(map[string]any)
-	if bountyMap["mode"] != "bounty_posted" || bountyMap["ok"] != true {
-		t.Fatalf("expected mode=bounty_posted when 0 offers match, got %+v", bountyMap)
-	}
-	watchRaw, err := buyerTB.ExecWatchKnowledge(ctx, WatchKnowledgeInput{Action: "list"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	watchBytes, _ := json.Marshal(watchRaw)
-	if !strings.Contains(string(watchBytes), "Unseen quantum kernel") {
-		t.Fatalf("expected active StandingOrder bounty in watchKnowledge list, got %s", string(watchBytes))
-	}
-
-	// 4. 1-call `sellCapsule` (inline text -> scrub -> commit -> anchor -> auto-policy -> OfferAd + .nkt export)!
+	// 3. 1-call `sellCapsule` (inline text -> scrub -> commit -> anchor -> auto-policy -> OfferAd + .nkt export)!
 	nktFile := filepath.Join(capsuleDir, "sqlite-wal.nkt")
 	sellRaw, err := sellerTB.ExecSellCapsule(ctx, SellCapsuleInput{
 		Text:        "SQLite WAL concurrency fix: set busy_timeout=5000ms and split single-writer / multi-reader pools.",

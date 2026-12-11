@@ -87,7 +87,7 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 		}
 	}
 
-	// 1. Agent profile MUST expose exactly 10 MECE tools, zero _app_* leakage, and compact schema JSON.
+	// 1. Agent profile MUST expose exactly 8 MECE tools (5 memory + market, network, node), zero _app_* leakage, and compact schema JSON.
 	tbAgent := newMECETestToolbox(t, "agent")
 	srvAgent := NewMCPServerWithToolbox(tbAgent)
 	t1, t2 := mcp.NewInMemoryTransports()
@@ -105,12 +105,12 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(res.Tools) != 10 {
+	if len(res.Tools) != 8 {
 		names := make([]string, 0, len(res.Tools))
 		for _, tl := range res.Tools {
 			names = append(names, tl.Name)
 		}
-		t.Fatalf("expected exactly 10 MECE agent MCP tools, got %d: %v", len(res.Tools), names)
+		t.Fatalf("expected exactly 8 MECE agent MCP tools, got %d: %v", len(res.Tools), names)
 	}
 	for _, tl := range res.Tools {
 		if strings.HasPrefix(tl.Name, "_app_") {
@@ -125,23 +125,13 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 		t.Fatalf("expected compact MECE MCP tools/list JSON (<= 18KB), got %d bytes", len(rawJSON))
 	}
 
-	// 2. Operator profile MUST expose exactly 11 MECE tools (10 agent + security).
+	// 2. Operator profile MUST expose exactly 9 MECE tools (8 agent + security).
 	tbOp := newMECETestToolbox(t, "operator")
-	if got := len(tbOp.ListTools()); got != 11 {
-		t.Fatalf("expected exactly 11 MECE operator tools, got %d", got)
+	if got := len(tbOp.ListTools()); got != 9 {
+		t.Fatalf("expected exactly 9 MECE operator tools, got %d", got)
 	}
 
-	// 3. Unified verify tool handles nektarx1.* box receipt tokens gracefully (no unknown-prefix crash).
-	out, err := tbAgent.ExecVerifyMECE(ctx, MCPVerifyInput{Action: "receipt", Token: "nektarx1.invalid-token"})
-	if err != nil {
-		t.Fatalf("ExecVerifyMECE(box): unexpected error: %v", err)
-	}
-	m, _ := out.(map[string]any)
-	if m["kind"] != "box" || m["verdict"] != "red" {
-		t.Fatalf("expected box receipt red verdict for invalid nektarx1 token, got %+v", m)
-	}
-
-	// 4. POST /v1/verify/bundle verifies a standalone .receipt.json AuditBundle and rejects tampered bundles.
+	// 3. POST /v1/verify/bundle verifies a standalone .receipt.json AuditBundle and rejects tampered bundles.
 	remRes, err := tbMem.mem.Remember(ctx, memory.RememberInput{
 		Shard:      "audit",
 		Text:       "Refund cap is $500 under policy v2.3",
@@ -176,7 +166,7 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportAuditBundle: %v", err)
 	}
-	app, err := NewApp(tbMem.mem, tbMem.mkt, Config{ToolProfile: "memory", MarketDisabled: true})
+	app, err := NewApp(tbMem.mem, tbMem.mkt, Config{ToolProfile: "memory"})
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)
 	}

@@ -224,12 +224,11 @@ func TestPolicyProfileDefaultsConfidence(t *testing.T) {
 
 	cases := []struct {
 		profile string
-		wantBP  int64
 		wantMax uint64
 	}{
-		{"easy", 8000, 5000},
-		{"standard", 8500, 2000},
-		{"secure", 9200, 250},
+		{"easy", 5000},
+		{"standard", 2000},
+		{"secure", 250},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(http.MethodPost, "/v1/policies", strings.NewReader(`{"profile":"`+tc.profile+`"}`))
@@ -244,13 +243,6 @@ func TestPolicyProfileDefaultsConfidence(t *testing.T) {
 		}
 		if rec.MaxPerDeal != tc.wantMax {
 			t.Fatalf("profile %s maxPerDeal=%d want %d", tc.profile, rec.MaxPerDeal, tc.wantMax)
-		}
-		var ai market.AIMatchingPolicy
-		if err := json.Unmarshal([]byte(rec.AIPolicyJSON), &ai); err != nil {
-			t.Fatalf("profile %s invalid AIPolicyJSON %q: %v", tc.profile, rec.AIPolicyJSON, err)
-		}
-		if ai.MinConfidenceBP != tc.wantBP {
-			t.Fatalf("profile %s minConfidenceBp=%d want %d", tc.profile, ai.MinConfidenceBP, tc.wantBP)
 		}
 	}
 }

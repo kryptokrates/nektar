@@ -682,9 +682,6 @@ func (tb *Toolbox) handleLegacyUnrestrictedClaimsOnAssertions(
 			return nil, out, true
 		}
 	}
-	if nliOut, okNLI := tb.tryAuditLegacyClaimsWithNLI(ctx, in, raw, llmMs); okNLI {
-		return nil, nliOut, true
-	}
 	proven, pres, _ := CompilePresentationPlan(nil, matched)
 	out.provenClaims = proven
 	out.presGroups = pres
@@ -697,42 +694,4 @@ func (tb *Toolbox) handleLegacyUnrestrictedClaimsOnAssertions(
 		Detail: fmt.Sprintf("Validated & compiled %d committed assertion(s)", len(proven)),
 	})
 	return nil, out, true
-}
-
-func (tb *Toolbox) tryAuditLegacyClaimsWithNLI(
-	ctx context.Context,
-	in twoLayerChatInput,
-	raw string,
-	llmMs int64,
-) (twoLayerChatOutcome, bool) {
-	out := twoLayerChatOutcome{extraTrace: in.extraTrace}
-	nliMgr := tb.NLIManager()
-	if nliMgr == nil || !nliMgr.Ready() {
-		return out, false
-	}
-	synth := parseSynthesizedGroundedClaims(raw, in.chatBackend.Label, in.top)
-	if synth == nil || len(synth.Pairs) == 0 {
-		return out, false
-	}
-	kr := tb.resolveTwoLayerKeyedClaims(ctx, in.question, in.top, synth.Pairs, in.appliedRule)
-	if len(kr.provenClaims) == 0 {
-		return out, false
-	}
-	out.provenClaims = kr.provenClaims
-	out.presGroups = kr.presGroups
-	out.paraphraseActive = kr.anyParaphrased
-	if out.paraphraseActive {
-		out.modelLabel = in.chatBackend.Label
-		out.modeOut = "live-llm"
-		detail := fmt.Sprintf("Verified %d claim(s) via Assertion-Validator + NLI (%s)", kr.paraphrasedCount, kr.nliModel)
-		out.extraTrace = append(out.extraTrace, PlaygroundToolTrace{Tool: in.chatBackend.Label, Ms: llmMs, Detail: detail})
-		return out, true
-	}
-	out.modelLabel = "Exact quotes (drift-gate fallback)"
-	out.extraTrace = append(out.extraTrace, PlaygroundToolTrace{
-		Tool:   "drift-gate",
-		Ms:     llmMs,
-		Detail: fmt.Sprintf("NLI (%s) rejected paraphrase — substituted exact proven claim(s)", kr.nliModel),
-	})
-	return out, true
 }

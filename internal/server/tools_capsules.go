@@ -162,33 +162,19 @@ func (tb *Toolbox) canAutoBuyMainnet(needBuyer bool) bool {
 	return tb.mem.Chain().BalanceSats() > 0 || tb.mem.Chain().WalletMode() == "client" //nolint:contextcheck // BalanceSats has no ctx
 }
 
-func (tb *Toolbox) approveProfilePolicy(profileName, preset, approvedBy string, enableAutonomy bool) {
+func (tb *Toolbox) approveProfilePolicy(profileName, preset, approvedBy string, _ bool) {
 	prof, ok := market.PolicyProfileDefaults(profileName)
 	if !ok {
 		return
 	}
-	ai := prof.AIMatching
 	zc := prof.ZeroConfMax
 	if _, pErr := market.ApprovePolicyCustom(tb.mem.DB(), tb.mkt.Policy(), preset, nil, &market.PolicyLimitsOverride{ //nolint:contextcheck // ApprovePolicyCustom has no ctx
 		MaxPerDeal:  prof.MaxPerDeal,
 		MaxPerDay:   prof.MaxPerDay,
-		ZeroConfMax: &zc,
-	}, approvedBy, &ai); pErr != nil {
+		ZeroConfMax: zc,
+	}, approvedBy); pErr != nil {
 		log.Printf("server: auto-approve %s policy (%s): %v", preset, approvedBy, pErr)
 		return
-	}
-	if !enableAutonomy {
-		return
-	}
-	if pol := tb.mkt.Policy(); pol != nil {
-		if err := pol.SetAutonomyConfig(market.AutonomyConfig{
-			AutoWantOnMiss:        true,
-			AutoWantMissThreshold: 3,
-			AutoWantMaxPerDay:     3,
-			AutoWantBudgetSats:    250,
-		}); err != nil {
-			log.Printf("server: set bounded autonomy config: %v", err)
-		}
 	}
 }
 
@@ -225,22 +211,10 @@ func (tb *Toolbox) ensureAutoTradingPolicy(allowMainnetSeller bool, wantBuyer ..
 	}
 }
 
-func isZeroOffersOutcome(dealErr string, callErr error) bool {
-	s := strings.ToLower(dealErr)
-	if callErr != nil {
-		s += " " + strings.ToLower(callErr.Error())
-	}
-	return strings.Contains(s, "no verified offers") ||
-		strings.Contains(s, "no matching offers") ||
-		strings.Contains(s, "no offers") ||
-		strings.Contains(s, "0 offers")
-}
-
-// ExecBuyCapsule searches active Hubs, settles atomically with SPV verification, and — when 0 offers
-// match immediately — automatically posts a bounded 0%-CPU StandingOrder satoshi bounty on the Hub.
+// ExecBuyCapsule searches active Hubs and settles a manual atomic .nkt Capsule trade with SPV verification.
 func (tb *Toolbox) ExecBuyCapsule(ctx context.Context, in BuyCapsuleInput) (any, error) {
 	if tb.broker == nil {
-		return nil, errors.New("market broker is not attached (start your node with `nektar up`)")
+		return nil, errors.New("market broker is not attached (start your node with `nektar up --enable-market`)")
 	}
 	question := strings.TrimSpace(in.Question)
 	if question == "" {
@@ -255,35 +229,14 @@ func (tb *Toolbox) ExecBuyCapsule(ctx context.Context, in BuyCapsuleInput) (any,
 	if maxSats == 0 {
 		maxSats = 100
 	}
-	postBounty := true
-	if in.PostBounty != nil {
-		postBounty = *in.PostBounty
-	}
-	ttlSec := in.BountyTTLSeconds
-	if ttlSec <= 0 {
-		ttlSec = 86400
-	}
 
 	tb.ensureAutoTradingPolicy(false, true) //nolint:contextcheck // policy helpers call non-ctx store/market methods
 
-	collectTimeout := time.Duration(0)
-	if postBounty && tb.mem != nil && tb.mem.Chain() != nil && (tb.mem.Chain().Network() == "main" || tb.mem.Chain().Network() == "testnet") {
-		// Fast initial spot probe (8s) before posting a durable 0%-CPU StandingOrder bounty so interactive
-		// Claude/Hermes/Codex sessions reliably catch live testnet/mainnet offers without blocking 45s on an empty topic.
-		collectTimeout = 8 * time.Second
-	}
-
 	deal, err := tb.broker.Want(ctx, market.WantRequest{
-		Domains:        doms,
-		Question:       question,
-		OntologyID:     strings.TrimSpace(in.OntologyID),
-		MaxSats:        maxSats,
-		MinGrade:       strings.TrimSpace(in.MinGrade),
-		TargetShard:    targetShard,
-		CollectTimeout: collectTimeout,
-		RequireZK:      in.RequireZK,
-		ZKOnChain:      in.ZKOnChain,
-		ZKMinUnits:     in.ZKMinUnits,
+		Domains:     doms,
+		Question:    question,
+		MaxSats:     maxSats,
+		TargetShard: targetShard,
 	})
 	if err == nil && deal != nil && (deal.Status == "settled" || deal.Status == "awaiting_confirmation" || deal.Status == "paid_awaiting_reveal") {
 		resp := map[string]any{
@@ -301,39 +254,6 @@ func (tb *Toolbox) ExecBuyCapsule(ctx context.Context, in BuyCapsuleInput) (any,
 			resp["sellerPub"] = deal.CounterpartyPub
 		}
 		return resp, nil
-	}
-
-	dealErr := ""
-	if deal != nil {
-		dealErr = deal.Error
-	}
-	if postBounty && (deal != nil && deal.Status == "expired" || isZeroOffersOutcome(dealErr, err)) {
-		bountyOrder, bErr := tb.broker.StartStandingOrder(ctx, market.StandingOrderInput{
-			Domains:     doms,
-			Query:       question,
-			OntologyID:  strings.TrimSpace(in.OntologyID),
-			MaxSats:     maxSats,
-			MinGrade:    strings.TrimSpace(in.MinGrade),
-			TargetShard: targetShard,
-			TTLSeconds:  ttlSec,
-			MaxFills:    1,
-			RequireZK:   in.RequireZK,
-			ZKOnChain:   in.ZKOnChain,
-			ZKMinUnits:  in.ZKMinUnits,
-		})
-		if bErr == nil {
-			return map[string]any{
-				"ok":          true,
-				"mode":        "bounty_posted",
-				"domains":     doms,
-				"question":    question,
-				"maxSats":     maxSats,
-				"ttlSeconds":  ttlSec,
-				"bountyOrder": bountyOrder,
-				"message":     "No immediate capsule matched — posted a live 0%-CPU StandingOrder satoshi bounty on your active Hub(s). As soon as a seller fulfills it, Nektar will SPV-verify and import the capsule automatically.",
-				"truthNote":   reasoning.TruthNote,
-			}, nil
-		}
 	}
 
 	if err != nil {
@@ -381,15 +301,7 @@ func (tb *Toolbox) loadSellCapsuleFile(
 }
 
 func scrubCapsuleText(txt string) (string, int, error) {
-	sr := distill.Scrub(txt)
-	if sr.Verdict == distill.ScrubBlocked {
-		rule := "secret-detected"
-		if len(sr.BlockedRules) > 0 {
-			rule = sr.BlockedRules[0]
-		}
-		return "", 0, fmt.Errorf("sellCapsule blocked fail-closed by secret scrubber (%s) — remove credentials/keys before publishing", rule)
-	}
-	psr := policy.Scrub(sr.SanitizedText)
+	psr := policy.Scrub(txt)
 	if psr.Verdict == policy.ScrubBlocked {
 		rule := "secret-detected"
 		if len(psr.BlockedRules) > 0 {
@@ -399,9 +311,9 @@ func scrubCapsuleText(txt string) (string, int, error) {
 	}
 	cleanText := psr.SanitizedText
 	if cleanText == "" {
-		cleanText = sr.SanitizedText
+		cleanText = txt
 	}
-	return cleanText, len(sr.Redactions) + len(psr.Redactions), nil
+	return cleanText, len(psr.Redactions), nil
 }
 
 func (tb *Toolbox) canAutoAnchorCapsule() bool {
@@ -520,7 +432,6 @@ func (tb *Toolbox) ExecSellCapsule(ctx context.Context, in SellCapsuleInput) (an
 			CommitMessage: firstNonEmpty(in.Description, in.Desc, "Publish verified capsule ("+doms[0]+")"),
 			Public:        true,
 			Distilled:     true,
-			Ontology:      strings.TrimSpace(in.OntologyID),
 			Principal:     principalPtr,
 			AutoAnchor:    tb.canAutoAnchorCapsule() && allowHostFS, //nolint:contextcheck // BalanceSats has no ctx
 		})

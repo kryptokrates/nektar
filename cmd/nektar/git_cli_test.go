@@ -296,10 +296,10 @@ func runGitCLIMatrix(t *testing.T, dir string, isLiveDaemon bool) {
 		t.Fatalf("incremental -since export failed: err=%v", err)
 	}
 
-	// Import full capsule into a new memory "ops-copy", then verify it has `notes/picked.md`!
+	// Import full capsule into a new memory "ops-copy", then verify it has `notes/log.md` and `policy.md`!
 	run("import(ops-copy)", cmdImport, capPath, "-memory", "ops-copy")
 	copyTree := run("tree(ops-copy)", cmdTree, "ops-copy")
-	if !strings.Contains(copyTree, "notes/picked.md") || !strings.Contains(copyTree, "policy.md") {
+	if !strings.Contains(copyTree, "notes/log.md") || !strings.Contains(copyTree, "policy.md") {
 		t.Fatalf("imported memory `ops-copy` missing expected files:\n%s", copyTree)
 	}
 }

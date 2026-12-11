@@ -20,8 +20,6 @@
     needsRepairCount?: number
     containerMode: boolean
     mcpUrl: string
-    openaiProxy: string
-    anthropicProxy: string
   }
 
   type ProbeResp = {
@@ -50,9 +48,6 @@
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:18430'
   const mcpUrl = $derived(info?.mcpUrl ?? `${origin}/mcp`)
   const mcpSnippet = $derived(JSON.stringify({ mcpServers: { nektar: { type: 'http', url: mcpUrl } } }, null, 2))
-  const proxySnippet = $derived(
-    `export OPENAI_BASE_URL="${info?.openaiProxy ?? `${origin}/v1/proxy/openai/v1`}"\nexport ANTHROPIC_BASE_URL="${info?.anthropicProxy ?? `${origin}/v1/proxy/anthropic`}"`
-  )
 
   async function refresh() {
     loading = true
@@ -416,12 +411,6 @@
         <button type="button" class="link-btn" onclick={() => void copy(mcpSnippet, 'MCP config')}>Copy</button>
       </div>
       <pre class="code mono">{mcpSnippet}</pre>
-
-      <div class="cb-head">
-        <span class="mut sm">OpenAI / Anthropic proxy (API-key SDKs only — not for OAuth CLIs)</span>
-        <button type="button" class="link-btn" onclick={() => void copy(proxySnippet, 'Proxy env')}>Copy</button>
-      </div>
-      <pre class="code mono">{proxySnippet}</pre>
     </div>
   {/if}
 </div>

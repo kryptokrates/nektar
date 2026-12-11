@@ -1,6 +1,5 @@
 <script lang="ts">
   import type {
-    BoxCatalogItem,
     ClaimableMatch,
     NetworkOffer,
     OfferProbeResult,
@@ -25,14 +24,13 @@
     normalizeFreshnessOption,
     normalizeRightsOption
   } from '../lib/diff'
-  import { fmtSatsLabel, fmtSignedSatsLabel, humanExecutionMode, SATS_TOOLTIP, HONESTY_NOTICE } from '../lib/copy'
+  import { fmtSatsLabel, fmtSignedSatsLabel, SATS_TOOLTIP, HONESTY_NOTICE } from '../lib/copy'
   import { agoUnix, firstLine, prettyMemoryName, shortSha } from '../lib/format'
   import { CLEARANCE_TIERS, clearanceTierForLevel } from '../lib/trust'
   import MarketOfferTrustDrawer from './MarketOfferTrustDrawer.svelte'
 
   interface Props {
     s: State
-    boxes: BoxCatalogItem[]
     anchoring: boolean
     complianceMode?: boolean
     developerMode?: boolean
@@ -48,7 +46,6 @@
 
   let {
     s,
-    boxes,
     anchoring,
     complianceMode = false,
     developerMode = false,
@@ -65,12 +62,11 @@
   // Clean 4-tab Store workspace (Browse | Requests | Selling | Orders)
   let mainTab = $state<'discover' | 'bounties' | 'shelf' | 'settlements'>('discover')
   let showAuditLog = $state(false)
-  let discoverKind = $state<'all' | 'capsules' | 'boxes'>('all')
   let compliantOnly = $state(false)
   let search = $state('')
 
   // Selection state for Master-Detail Discover pane
-  let selectedItem = $state<{ kind: 'offer'; id: string } | { kind: 'box'; name: string } | null>(null)
+  let selectedItem = $state<{ kind: 'offer'; id: string } | null>(null)
   let mobileInspectorOpen = $state(false)
 
   // Settlement & Probe state
@@ -80,12 +76,6 @@
   let probedByOfferId = $state<Record<string, OfferProbeResult>>({})
   let ratingBusyId = $state<string | null>(null)
   let ratedDeals = $state<Record<string, 'useful' | 'misleading'>>({})
-
-  // WASM Box runner state
-  let boxInput = $state('{"age": 42}')
-  let boxBusy = $state(false)
-  let boxErr = $state('')
-  let boxResult = $state<{ output?: string; token?: string; paidSats?: number } | null>(null)
 
   // Header drawers (+ Post bounty, + Add hub)
   let postReqOpen = $state(false)
@@ -191,7 +181,6 @@
   })
 
   const filteredOffers = $derived.by(() => {
-    if (discoverKind === 'boxes') return []
     const q = search.trim().toLowerCase()
     return networkOffers.filter((o) => {
       if (compliantOnly && gateByOfferId.get(o.id)?.decision === 'DENY') return false
@@ -200,21 +189,10 @@
     })
   })
 
-  const filteredBoxes = $derived.by(() => {
-    if (discoverKind === 'capsules') return []
-    const q = search.trim().toLowerCase()
-    return (boxes ?? []).filter((b) => {
-      if (!q) return true
-      return `${b.name} ${b.shard} ${(b.domains ?? []).join(' ')} ${b.executionMode}`.toLowerCase().includes(q)
-    })
-  })
-
   const showZeroHubLaunchpad = $derived(
     connectedHubCount === 0 &&
       networkOffers.length === 0 &&
-      (boxes ?? []).length === 0 &&
       !search.trim() &&
-      discoverKind === 'all' &&
       !compliantOnly
   )
 
@@ -222,11 +200,8 @@
   $effect(() => {
     const cur = selectedItem
     if (cur?.kind === 'offer' && filteredOffers.some((o) => o.id === cur.id)) return
-    if (cur?.kind === 'box' && filteredBoxes.some((b) => b.name === cur.name)) return
     if (filteredOffers.length > 0) {
       selectedItem = { kind: 'offer', id: filteredOffers[0].id }
-    } else if (filteredBoxes.length > 0) {
-      selectedItem = { kind: 'box', name: filteredBoxes[0].name }
     } else {
       selectedItem = null
     }
@@ -242,10 +217,6 @@
   const inspectedOffer = $derived.by(() => {
     const cur = selectedItem
     return cur?.kind === 'offer' ? networkOffers.find((o) => o.id === cur.id) ?? null : null
-  })
-  const inspectedBox = $derived.by(() => {
-    const cur = selectedItem
-    return cur?.kind === 'box' ? boxes.find((b) => b.name === cur.name) ?? null : null
   })
 
   const notebooks = $derived(buildNotebooks(s))
@@ -289,23 +260,15 @@
 
   const claimableList = $derived(s.claimable ?? [])
   const openWants = $derived(s.net.unmatchedWants ?? [])
-  const standingOrders = $derived(s.automation?.standingOrders ?? [])
   const deals = $derived(s.marketBook?.myDeals ?? [])
   const marketDecisions = $derived(
-    (s.decisionChain ?? []).filter((d) => d.kind === 'market_buy' || d.kind === 'box_call')
+    (s.decisionChain ?? []).filter((d) => d.kind === 'market_buy')
   )
   const summary = $derived(s.marketBook?.summary)
 
   function selectOffer(id: string) {
     selectedItem = { kind: 'offer', id }
     pendingOverrideOfferId = null
-    mobileInspectorOpen = true
-  }
-
-  function selectBox(name: string) {
-    selectedItem = { kind: 'box', name }
-    boxErr = ''
-    boxResult = null
     mobileInspectorOpen = true
   }
 
@@ -408,48 +371,6 @@
     if (r && r.ok) {
       onToast(`Muted ${sellerHandle}`)
       await onRefresh()
-    }
-  }
-
-  async function invokeBox(e: Event) {
-    e.preventDefault()
-    if (!inspectedBox || boxBusy) return
-    if (!brc100Gate.allowed) {
-      onOpenWalletSheet()
-      return
-    }
-    boxBusy = true
-    boxErr = ''
-    boxResult = null
-    try {
-      let parsed: unknown = {}
-      try {
-        parsed = JSON.parse(boxInput)
-      } catch {
-        boxErr = 'Input must be valid JSON'
-        return
-      }
-      const r = await postJSON<{
-        output?: string
-        receiptToken?: string
-        token?: string
-        paidSats?: number
-        error?: string
-        reason?: string
-      }>('/v1/boxes/invoke', { box: inspectedBox.name, version: inspectedBox.version, input: parsed })
-      if (!r.ok || r.data.error) {
-        boxErr = r.data.reason ?? r.data.error ?? 'Tool run failed'
-        return
-      }
-      boxResult = {
-        output: r.data.output,
-        token: r.data.receiptToken ?? r.data.token,
-        paidSats: r.data.paidSats ?? inspectedBox.callPriceSats
-      }
-      onToast(`Tool ${inspectedBox.name} ran (-${fmtSatsLabel(boxResult.paidSats ?? 0)})`)
-      await onRefresh()
-    } finally {
-      boxBusy = false
     }
   }
 
@@ -693,7 +614,7 @@
         class:active={mainTab === 'discover'}
         onclick={() => (mainTab = 'discover')}
       >
-        Browse <span class="tab-n mono num">{networkOffers.length + boxes.length}</span>
+        Browse <span class="tab-n mono num">{networkOffers.length}</span>
       </button>
       <button
         type="button"

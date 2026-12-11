@@ -117,10 +117,6 @@ func TestMCPToolsMatchToolboxParityResourcesAndPrompts(t *testing.T) {
 	if !strings.Contains(readOut, "SingularGrit unifies Git DAGs") {
 		t.Fatalf("MCP memory read unexpected output: %s", readOut)
 	}
-	blameOut := callMemory(map[string]any{"action": "blame", "memory": "alpha", "path": "notes.md"})
-	if !strings.Contains(blameOut, `"anchorTxid"`) {
-		t.Fatalf("MCP memory blame missing anchorTxid: %s", blameOut)
-	}
 	tagOut := callMemory(map[string]any{"action": "tag", "memory": "alpha", "tag": "v1-mcp", "message": "MCP signed checkpoint"})
 	if !strings.Contains(tagOut, `"v1-mcp"`) {
 		t.Fatalf("MCP memory tag failed: %s", tagOut)

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type {
-    BoxCatalogItem,
     DockClient,
     FeedFragment,
     MemoryDeepLink,
@@ -403,35 +402,13 @@
 
   const verifySamples = $derived.by(() => {
     const list = s.receipts?.list ?? []
-    const spv = list.find((r) => r.token && !r.zkTier)
-    const g1 = list.find((r) => r.token && r.zkTier === 'gear1_plonk')
-    const g2 = list.find((r) => r.token && r.zkTier === 'gear2_groth16')
-    return [
-      spv?.token ? { id: 'spv', label: 'Latest answer proof', token: spv.token } : null,
-      s.zk?.enabled && g1?.token ? { id: 'g1', label: 'Private proof (PLONK · Exp)', token: g1.token } : null,
-      s.zk?.enabled && g2?.token ? { id: 'g2', label: 'Private proof (Groth16 · Exp)', token: g2.token } : null
-    ].filter((x): x is { id: string; label: string; token: string } => Boolean(x))
+    const spv = list.find((r) => r.token)
+    return spv?.token ? [{ id: 'spv', label: 'Latest answer proof', token: spv.token }] : []
   })
 
-  // Market dashboard highlight state & WASM tools catalog
+  // Market dashboard highlight state
   let marketHighlightShard = $state('')
   let marketBusy = $state(false)
-  let boxes = $state<BoxCatalogItem[]>([])
-
-  async function loadBoxes() {
-    if (!marketEnabled) return
-    try {
-      const r = await fetch('/v1/boxes/catalog')
-      if (r.ok) {
-        const j = (await r.json()) as { boxes?: BoxCatalogItem[] }
-        boxes = j.boxes ?? []
-      }
-    } catch {}
-  }
-
-  onMount(() => {
-    void loadBoxes()
-  })
 
   const isFiltered = $derived(Boolean(notebookFilter || searchQuery.trim()))
   $effect(() => {
@@ -515,7 +492,6 @@
     if (lens === 'memories' && !memoryDeepLink && !activeDeepLink && selected === null && visibleFacts.length > 0) {
       selected = { kind: 'fact', shard: visibleFacts[0].fact.shard, seq: visibleFacts[0].fact.seq }
     } else if (lens === 'market') {
-      void loadBoxes()
       selected = null
     } else if (lens !== 'memories') {
       selected = null
@@ -1438,7 +1414,6 @@
   <section class="market-solo" aria-label="Store dashboard">
     <MarketDashboard
       {s}
-      {boxes}
       {anchoring}
       {complianceMode}
       {developerMode}

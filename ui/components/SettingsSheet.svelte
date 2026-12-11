@@ -141,15 +141,12 @@
 
   const activePolicy = $derived(s.marketBook?.activePolicy)
   const brc100 = $derived(s.treasury.brc100)
-  const zk = $derived(s.zk)
   const governance = $derived(s.governance ?? null)
   const keyLifecycle = $derived(s.keyLifecycle ?? null)
   const accessAudit = $derived(s.accessAudit ?? [])
   const isMain = $derived(s.network === 'main' || s.network === 'mainnet')
   const anchorMode = $derived(s.anchorPolicy?.mode ?? 'auto')
   const cadenceSec = $derived(s.anchorPolicy?.cadenceSec ?? 20)
-  const zkEnabled = $derived(Boolean(zk?.enabled))
-  const zkStrictChecked = $derived(isMain || Boolean(zk?.requireAuditedProductionZk))
 
   $effect(() => {
     const g = governance
@@ -359,59 +356,7 @@
 
   async function copyCedarDsl() {
     await navigator.clipboard.writeText(liveCedarDsl).catch(() => {})
-    onToast('Cedar DSL copied')
-  }
-
-  async function toggleZkEnabled(next: boolean) {
-    if (zkBusy) return
-    zkBusy = true
-    try {
-      const r = await operatorFetch(
-        'POST',
-        '/v1/zk/policy',
-        { experimentalZkEnabled: next },
-        next ? 'Enable experimental ZK' : 'Disable experimental ZK'
-      )
-      if (r && r.ok) {
-        onToast(
-          next
-            ? isMain
-              ? 'Experimental private proofs enabled (audit rules enforced)'
-              : 'Experimental private proofs enabled'
-            : 'Standard proof mode active'
-        )
-        await onRefresh()
-      } else {
-        onToast('Could not update experimental proof setting', true)
-      }
-    } finally {
-      zkBusy = false
-    }
-  }
-
-  async function toggleZkStrict(next: boolean) {
-    if (isMain || zkBusy) return
-    zkBusy = true
-    try {
-      const r = await operatorFetch(
-        'POST',
-        '/v1/zk/policy',
-        { requireAuditedProductionZk: next },
-        'Update ZK audit policy'
-      )
-      if (r && r.ok) {
-        onToast(
-          next
-            ? 'Strict ZK gate enabled · unaudited dev proofs blocked'
-            : 'Testnet dev ZK proofs allowed (Mainnet remains blocked)'
-        )
-        await onRefresh()
-      } else {
-        onToast('Could not update ZK policy', true)
-      }
-    } finally {
-      zkBusy = false
-    }
+    onToast('Policy rules copied')
   }
 
   async function rotateSigningKey() {
@@ -648,25 +593,6 @@
         />
         <span class="sm">Auto-lock new drafts every {cadenceSec} seconds</span>
       </label>
-
-      {#if zkEnabled}
-        <label class="chk">
-          <input
-            type="checkbox"
-            checked={privateZkDefault}
-            disabled={govBusy}
-            data-testid="toggle-private-zk-default"
-            onchange={(e) => {
-              privateZkDefault = e.currentTarget.checked
-              void saveGovernancePatch(
-                { privateZkDefault },
-                privateZkDefault ? 'Permission levels hidden on proofs' : 'Standard proof visibility active'
-              )
-            }}
-          />
-          <span class="sm">Hide my permission level on proofs</span>
-        </label>
-      {/if}
     </div>
 
     <div class="row-hd cedar-foot">
@@ -1116,92 +1042,6 @@
             </div>
           </div>
         {/if}
-
-        <div class="cedar-group" data-testid="zk-determinism-controls">
-          <div class="row-hd">
-            <span class="grp-lbl">Experimental Zero-Knowledge</span>
-            <span class="mono xs" class:amber={zkEnabled} class:mut={!zkEnabled}>
-              {zkEnabled ? 'Experimental · On' : 'Off (Standard SPV)'}
-            </span>
-          </div>
-          <div class="zk-meta xs mono mut">
-            <span>Embedder <code class="ink2">{governance?.pinnedEmbedderId ?? 'local-fts5+neural'}</code></span>
-            {#if governance?.recursiveZkRoot}
-              <span class="mut2">·</span>
-              <span>ZKRoot <code class="ink2">{shortHash(governance.recursiveZkRoot, 8, 4)}</code></span>
-            {/if}
-          </div>
-          <label class="chk" data-testid="zk-experimental-optin">
-            <input
-              type="checkbox"
-              checked={zkEnabled}
-              disabled={zkBusy}
-              onchange={(e) => void toggleZkEnabled(e.currentTarget.checked)}
-            />
-            <span class="sm">Enable experimental ZK circuits (Gear 1 PLONK &amp; Gear 2 Groth16)</span>
-          </label>
-          {#if zkEnabled}
-            {#if zk?.gear1Plonk}
-              <div class="zk-card" data-testid="zk-gear1-card">
-                <div class="row-hd">
-                  <span class="grp-lbl">Gear 1 · {zk.gear1Plonk.scheme} (Experimental)</span>
-                  <span class="xs mono" class:amber={zk.gear1Plonk.auditStatus !== 'audited'} class:ok={zk.gear1Plonk.auditStatus === 'audited'}>
-                    {zk.gear1Plonk.srsMode === 'dev' ? 'Dev SRS · Unaudited' : 'Universal SRS · Audited'}
-                  </span>
-                </div>
-                <div class="zk-meta xs mono num">
-                  <span>KZG SRS <code class="ink2">{shortHash(zk.gear1Plonk.srsSha256, 10, 6)}</code></span>
-                  <span class="mut2">·</span>
-                  <span class="amber">{zk.gear1Plonk.mainnetAllowed ? 'Mainnet enabled' : 'Testnet allowed · Mainnet blocked'}</span>
-                </div>
-                <p class="xs mut">Circuits: {(zk.gear1Plonk.circuits ?? []).join(' · ')}</p>
-              </div>
-            {/if}
-            {#if zk?.gear2Groth16}
-              <div class="zk-card" data-testid="zk-gear2-card">
-                <div class="row-hd">
-                  <span class="grp-lbl">Gear 2 · {zk.gear2Groth16.scheme} (Experimental)</span>
-                  <span class="xs mono num" class:amber={zk.gear2Groth16.auditStatus !== 'audited'} class:ok={zk.gear2Groth16.auditStatus === 'audited'}>
-                    {zk.gear2Groth16.ceremonyContributors} / {zk.gear2Groth16.requiredContributors} contributors · {zk.gear2Groth16.vkMode === 'dev' ? 'Dev VK' : 'Ceremony VK'}
-                  </span>
-                </div>
-                <div class="zk-meta xs mono">
-                  <span>Covenant <code class="ink2">{zk.gear2Groth16.covenantName}</code></span>
-                  <span class="mut2">·</span>
-                  <span class="amber">{zk.gear2Groth16.mainnetAllowed ? 'Mainnet enabled' : 'Unaudited · Mainnet blocked'}</span>
-                </div>
-                <p class="xs mut">
-                  Requires ≥ {zk.gear2Groth16.requiredContributors} independent Phase-2 MPC ceremony contributors and an external audit before Mainnet covenant settlement.
-                </p>
-              </div>
-            {/if}
-            <label class="chk">
-              <input
-                type="checkbox"
-                checked={privateZkDefault}
-                disabled={govBusy}
-                data-testid="toggle-private-zk-default"
-                onchange={(e) => {
-                  privateZkDefault = e.currentTarget.checked
-                  void saveGovernancePatch(
-                    { privateZkDefault },
-                    privateZkDefault ? 'Private ZK enabled by default' : 'Standard receipts active by default'
-                  )
-                }}
-              />
-              <span class="sm">Private ZK mode by default (hide visibility tier on receipts)</span>
-            </label>
-            <label class="chk">
-              <input
-                type="checkbox"
-                checked={zkStrictChecked}
-                disabled={isMain || zkBusy}
-                onchange={(e) => void toggleZkStrict(e.currentTarget.checked)}
-              />
-              <span class="sm">Block unaudited dev ZK proofs</span>
-            </label>
-          {/if}
-        </div>
 
         <div class="cedar-group">
           <button type="button" class="fold-btn" onclick={() => (showDev = !showDev)}>

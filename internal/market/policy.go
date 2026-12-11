@@ -75,23 +75,25 @@ type PolicyProfile struct {
 
 // PolicyLimitsOverride overrides preset caps when approving a custom policy.
 type PolicyLimitsOverride struct {
-	MaxPerDeal  uint64 `json:"maxPerDeal,omitempty"`
-	MaxPerDay   uint64 `json:"maxPerDay,omitempty"`
-	ZeroConfMax uint64 `json:"zeroConfMax,omitempty"`
+	MaxPerDeal  uint64  `json:"maxPerDeal,omitempty"`
+	MaxPerDay   uint64  `json:"maxPerDay,omitempty"`
+	ZeroConfMax *uint64 `json:"zeroConfMax,omitempty"`
 }
 
-// PolicyProfileDefaults returns canonical caps for preset tiers ("read-only", "low", "standard", "high", "seller-only").
+// PolicyProfileDefaults returns canonical caps for preset tiers ("read-only", "low"/"secure", "standard"/"both", "easy", "high", "seller-only").
 func PolicyProfileDefaults(tier string) (PolicyProfile, bool) {
 	switch strings.ToLower(strings.TrimSpace(tier)) {
 	case "read-only", "readonly", "observer":
 		return PolicyProfile{Name: "read-only", Roles: nil, MaxPerDeal: 0, MaxPerDay: 0, ZeroConfMax: 0}, true
 	case "low", "cautious", "secure":
-		return PolicyProfile{Name: "low", Roles: []string{"buyer", "seller"}, MaxPerDeal: 250, MaxPerDay: 2_500, ZeroConfMax: 250}, true
+		return PolicyProfile{Name: "secure", Roles: []string{"buyer", "seller"}, MaxPerDeal: 250, MaxPerDay: 2_500, ZeroConfMax: 250}, true
 	case "standard", "default", "balanced", "both":
-		return PolicyProfile{Name: "standard", Roles: []string{"buyer", "seller"}, MaxPerDeal: 1_000, MaxPerDay: 10_000, ZeroConfMax: 1_000}, true
+		return PolicyProfile{Name: "standard", Roles: []string{"buyer", "seller"}, MaxPerDeal: 2_000, MaxPerDay: 20_000, ZeroConfMax: 1_000}, true
 	case "buyer":
-		return PolicyProfile{Name: "buyer", Roles: []string{"buyer"}, MaxPerDeal: 1_000, MaxPerDay: 10_000, ZeroConfMax: 1_000}, true
-	case "high", "pro", "easy":
+		return PolicyProfile{Name: "buyer", Roles: []string{"buyer"}, MaxPerDeal: 2_000, MaxPerDay: 20_000, ZeroConfMax: 1_000}, true
+	case "easy":
+		return PolicyProfile{Name: "easy", Roles: []string{"buyer", "seller"}, MaxPerDeal: 5_000, MaxPerDay: 50_000, ZeroConfMax: 2_500}, true
+	case "high", "pro":
 		return PolicyProfile{Name: "high", Roles: []string{"buyer", "seller"}, MaxPerDeal: 10_000, MaxPerDay: 100_000, ZeroConfMax: 2_500}, true
 	case "seller-only", "seller":
 		return PolicyProfile{Name: "seller-only", Roles: []string{"seller"}, MaxPerDeal: 0, MaxPerDay: 0, ZeroConfMax: 1_000}, true
@@ -119,13 +121,23 @@ func DefaultPolicy() *Policy {
 	}
 }
 
-// AttachDB binds SQLite persistence to Policy and hydrates any active operator policy.
+const killSwitchKVKey = "market_kill_switch"
+
+// AttachDB binds SQLite persistence to Policy and hydrates any active operator policy and persisted kill switch.
 func (p *Policy) AttachDB(db *store.DB) {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
 	p.db = db
+	if db != nil {
+		if v, ok, _ := db.GetKV(killSwitchKVKey); ok && (v == "1" || strings.EqualFold(v, "true")) {
+			p.KillSwitch = true
+			if p.spendGuard != nil {
+				p.spendGuard.EngageKillSwitch()
+			}
+		}
+	}
 	p.mu.Unlock()
 	if db != nil {
 		_ = p.Refresh()
@@ -165,7 +177,7 @@ func (p *Policy) TamperedPoliciesCount() int {
 	return p.tamperedCount
 }
 
-// SetKillSwitch engages or disengages the operator emergency stop across Policy and core.SpendGuard.
+// SetKillSwitch engages or disengages the operator emergency stop across Policy, SQLite KV, and core.SpendGuard.
 func (p *Policy) SetKillSwitch(engaged bool) {
 	if p == nil {
 		return
@@ -173,7 +185,15 @@ func (p *Policy) SetKillSwitch(engaged bool) {
 	p.mu.Lock()
 	p.KillSwitch = engaged
 	sg := p.spendGuard
+	db := p.db
 	p.mu.Unlock()
+	if db != nil {
+		val := "0"
+		if engaged {
+			val = "1"
+		}
+		_ = db.SetKV(killSwitchKVKey, val)
+	}
 	if sg != nil {
 		if engaged {
 			sg.EngageKillSwitch()
@@ -565,8 +585,9 @@ func SyncPolicyFromDB(db *store.DB, pol *Policy) error {
 	}
 	pol.MaxSatsPerDeal = chosen.MaxPerDeal
 	pol.MaxSatsPerDay = chosen.MaxPerDay
-	if chosen.ZeroConfMax > 0 {
-		pol.ZeroConfMaxSats = chosen.ZeroConfMax
+	pol.ZeroConfMaxSats = chosen.ZeroConfMax
+	if chosen.ZeroConfMax == 0 {
+		pol.ZeroConfMaxAggregateSats = 0
 	}
 	pol.AllowedDomains = append([]string(nil), chosen.Domains...)
 	pol.ActivePolicyHash = chosen.PolicyHash
@@ -650,8 +671,9 @@ func ApprovePolicyCustom(
 			pol.mu.Lock()
 			pol.MaxSatsPerDeal = rec.MaxPerDeal
 			pol.MaxSatsPerDay = rec.MaxPerDay
-			if rec.ZeroConfMax > 0 {
-				pol.ZeroConfMaxSats = rec.ZeroConfMax
+			pol.ZeroConfMaxSats = rec.ZeroConfMax
+			if rec.ZeroConfMax == 0 {
+				pol.ZeroConfMaxAggregateSats = 0
 			}
 			pol.AllowedDomains = append([]string(nil), rec.Domains...)
 			pol.ActivePolicyHash = rec.PolicyHash
@@ -690,8 +712,8 @@ func buildOperatorPolicyRecord(preset string, domains []string, limits *PolicyLi
 		if limits.MaxPerDay > 0 {
 			maxDay = limits.MaxPerDay
 		}
-		if limits.ZeroConfMax > 0 {
-			zeroConf = limits.ZeroConfMax
+		if limits.ZeroConfMax != nil {
+			zeroConf = *limits.ZeroConfMax
 		}
 	}
 	if approvedBy == "" {

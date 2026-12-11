@@ -144,18 +144,21 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 		t.Fatalf("expected Store listing on Shareable memory to succeed, got err=%v", sErr)
 	}
 
-	// 4. Docked AI apps (DockToken = Level 25 by default) read Shareable (L0) + My AI Apps (L25),
+	// 4. Docked AI apps (HMAC-bound nktd1.<client>.* tokens = Level 25 by default) read Shareable (L0) + My AI Apps (L25),
 	//    and are BLOCKED from Only Me (L80) by default!
-	if out := callRecall(dockTok, "claude-code", "MY_AI_APPS_FACT_BETA"); !strings.Contains(out, "MY_AI_APPS_FACT_BETA") {
+	claudeTok := core.DeriveClientDockToken(dockTok, "claude-code")
+	cursorTok := core.DeriveClientDockToken(dockTok, "cursor")
+	if out := callRecall(claudeTok, "claude-code", "MY_AI_APPS_FACT_BETA"); !strings.Contains(out, "MY_AI_APPS_FACT_BETA") {
 		t.Fatalf("expected docked Claude (L25) to read My AI Apps note, got: %s", out)
 	}
-	if out := callRecall(dockTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
+	if out := callRecall(claudeTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
 		t.Fatalf("docked Claude read Only Me vault note BEFORE operator unlock: %s", out)
 	}
 
 	// 5. Operator unlocks Only Me vault ONLY for `claude` (`POST /v1/dock/access`):
-	//    - `claude-code` now reads `ONLY_ME_VAULT_GAMMA`
-	//    - `cursor` (not unlocked!) remains blocked from `ONLY_ME_VAULT_GAMMA`!
+	//    - HMAC-bound `claude-code` token now reads `ONLY_ME_VAULT_GAMMA`
+	//    - HMAC-bound `cursor` token (not unlocked!) remains blocked from `ONLY_ME_VAULT_GAMMA`!
+	//    - Unbound raw master dockTok with spoofed header MUST also remain blocked!
 	doOpPost := func(path string, payload map[string]any) (int, string) {
 		t.Helper()
 		b, _ := json.Marshal(payload)
@@ -175,11 +178,14 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 	if code, raw := doOpPost("/v1/dock/access", map[string]any{"client": "claude", "allowVault": true}); code != http.StatusOK {
 		t.Fatalf("POST /v1/dock/access failed: code=%d body=%s", code, raw)
 	}
-	if out := callRecall(dockTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); !strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
+	if out := callRecall(claudeTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); !strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
 		t.Fatalf("expected vault-unlocked Claude to read Only Me note, got: %s", out)
 	}
-	if out := callRecall(dockTok, "cursor", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
+	if out := callRecall(cursorTok, "cursor", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
 		t.Fatalf("non-unlocked Cursor leaked Only Me vault note: %s", out)
+	}
+	if out := callRecall(dockTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
+		t.Fatalf("unbound master dock token with spoofed header leaked Only Me vault note: %s", out)
 	}
 
 	// 6. Derived note from Only Me cannot be downgraded below Only Me, whereas the root Only Me note

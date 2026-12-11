@@ -266,7 +266,7 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 		limits = &market.PolicyLimitsOverride{
 			MaxPerDeal:  deal,
 			MaxPerDay:   day,
-			ZeroConfMax: zc,
+			ZeroConfMax: &zc,
 		}
 	}
 	rec, err := market.ApprovePolicyCustom(a.mem.DB(), a.mkt.Policy(), preset, in.Domains, limits, "dashboard") //nolint:contextcheck // market.ApprovePolicyCustom has no context parameter

@@ -171,7 +171,7 @@ func (tb *Toolbox) approveProfilePolicy(profileName, preset, approvedBy string, 
 	if _, pErr := market.ApprovePolicyCustom(tb.mem.DB(), tb.mkt.Policy(), preset, nil, &market.PolicyLimitsOverride{ //nolint:contextcheck // ApprovePolicyCustom has no ctx
 		MaxPerDeal:  prof.MaxPerDeal,
 		MaxPerDay:   prof.MaxPerDay,
-		ZeroConfMax: zc,
+		ZeroConfMax: &zc,
 	}, approvedBy); pErr != nil {
 		log.Printf("server: auto-approve %s policy (%s): %v", preset, approvedBy, pErr)
 		return

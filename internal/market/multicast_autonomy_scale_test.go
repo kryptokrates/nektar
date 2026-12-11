@@ -61,10 +61,11 @@ func newAutonomyAgentNode(t *testing.T, runCtx context.Context, shared *chain.Sh
 	t.Cleanup(func() { _ = mem.Close() })
 
 	pol := DefaultPolicy()
+	zc5k := uint64(5_000)
 	_, err = ApprovePolicyCustom(db, pol, "both", nil, &PolicyLimitsOverride{ //nolint:contextcheck // external non-ctx dependency
 		MaxPerDeal:  10_000,
 		MaxPerDay:   500_000,
-		ZeroConfMax: 5_000,
+		ZeroConfMax: &zc5k,
 	}, "test-auto")
 	if err != nil {
 		t.Fatalf("ApprovePolicyCustom: %v", err)

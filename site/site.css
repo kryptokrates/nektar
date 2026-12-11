@@ -68,6 +68,10 @@ a {
   touch-action: manipulation;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 a {
   color: inherit;
   text-decoration: none;

@@ -309,16 +309,12 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		rules:          rules,
 		verifyBaseURL:  baseURL,
 		modelID:        mid,
-		bus:                    bus,
-		revocationSMT:          hydrateRevocationSMT(db),
-		requireCovenantAnchors: !cfg.UseCompactAnchors,
-		pinnedEmbedModel:       strings.TrimSpace(cfg.PinnedEmbedderModel),
+		bus:              bus,
+		revocationSMT:    hydrateRevocationSMT(db),
+		pinnedEmbedModel: strings.TrimSpace(cfg.PinnedEmbedderModel),
 	}
 	if err := svc.hydrateLawShards(context.Background(), polName, pc, rules); err != nil {
 		return nil, fmt.Errorf("memory: hydrate law shards: %w", err)
-	}
-	if err := svc.backfillLegacyRepos(context.Background()); err != nil {
-		return nil, fmt.Errorf("memory: backfill legacy repos: %w", err)
 	}
 	return svc, nil
 }

@@ -383,7 +383,6 @@ func (s *Service) commitFileChunks(ctx context.Context, spec commitFileChunksSpe
 			Public:          spec.req.Public,
 			BorgGroup:       spec.req.BorgGroup,
 			Distilled:       spec.distill,
-			Ontology:        spec.req.Ontology,
 			Principal:       spec.req.Principal,
 			AutoAnchor:      false,
 			ModelIDOverride: spec.op.modelOverride,

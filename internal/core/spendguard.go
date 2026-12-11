@@ -33,6 +33,8 @@ var (
 	ErrMinInterval = errors.New("spendguard: minimum broadcast interval not elapsed")
 	// ErrSpendStateCorrupt indicates an existing spend-guard.json failed to read or parse (fail-closed).
 	ErrSpendStateCorrupt = errors.New("spendguard: persisted state file corrupt or unreadable")
+	// ErrKillSwitchEngaged indicates the operator emergency stop (KILL file, env, or runtime toggle) is active.
+	ErrKillSwitchEngaged = errors.New("spendguard: operator kill switch is engaged")
 )
 
 // SpendJournal is an optional high-throughput persistent journal backend (e.g. Pebble WAL)
@@ -52,6 +54,7 @@ type SpendGuardOpts struct {
 	Burst           int           // optional token-bucket burst when MinInterval > 0 (<=1 = strict spacing)
 	ReservationTTL  time.Duration // optional TTL for uncertain pre-broadcast reservations (0 = 15m default)
 	StatePath       string        // optional persisted daily spend ledger (append-only NDJSON, legacy JSON compatible)
+	KillPath        string        // optional emergency kill-switch file path (e.g. ~/.nektar/main/KILL)
 	Journal         SpendJournal  // optional fast WAL journal (takes precedence over StatePath when set)
 	Now             func() time.Time
 }
@@ -131,6 +134,8 @@ type SpendGuard struct {
 	lastTokenFill  time.Time
 	reservationTTL time.Duration
 	statePath      string
+	killPath       string
+	killed         atomic.Bool
 	journal        SpendJournal
 	logFile        *os.File
 	now            func() time.Time
@@ -147,6 +152,42 @@ type SpendGuard struct {
 	corruptErr     error
 	preCheck       atomic.Pointer[func() error]
 	auditHook      atomic.Pointer[func(SpendAuditEvent)]
+}
+
+// EngageKillSwitch immediately halts all SpendGuard-protected spends until disengaged.
+func (g *SpendGuard) EngageKillSwitch() {
+	if g != nil {
+		g.killed.Store(true)
+	}
+}
+
+// DisengageKillSwitch clears the in-memory kill switch (a KILL file on disk or NEKTAR_KILL_SWITCH=1 still halts spends).
+func (g *SpendGuard) DisengageKillSwitch() {
+	if g != nil {
+		g.killed.Store(false)
+	}
+}
+
+// KillSwitchActive reports whether any emergency stop (runtime toggle, NEKTAR_KILL_SWITCH env, or KILL file) is engaged.
+func (g *SpendGuard) KillSwitchActive() bool {
+	if g != nil && g.killed.Load() {
+		return true
+	}
+	if env := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_KILL_SWITCH"))); env == "1" || env == "true" || env == "yes" {
+		return true
+	}
+	if g != nil && g.killPath != "" {
+		if _, err := os.Stat(g.killPath); err == nil {
+			return true
+		}
+		parentKill := filepath.Join(filepath.Dir(filepath.Dir(g.killPath)), "KILL")
+		if parentKill != g.killPath {
+			if _, err := os.Stat(parentKill); err == nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SetAuditHook registers an optional non-blocking observer (e.g. LightBSV blogs stream) for SpendGuard events.
@@ -233,6 +274,7 @@ func NewSpendGuard(opts SpendGuardOpts) *SpendGuard {
 		lastTokenFill:  nowTime,
 		reservationTTL: resTTL,
 		statePath:      opts.StatePath,
+		killPath:       strings.TrimSpace(opts.KillPath),
 		journal:        opts.Journal,
 		now:            nowFn,
 		usesWallClock:  usesWall,
@@ -361,6 +403,8 @@ func (g *SpendGuard) loadNDJSON(trimmed []byte) {
 			g.spentToday = 0
 			g.txCount = 0
 			clear(g.txSpend)
+			clear(g.reservations)
+			g.reservedToday = 0
 			g.needsCompact = true
 		} else if e.Day < g.dayKey {
 			g.needsCompact = true
@@ -694,6 +738,9 @@ func (g *SpendGuard) effectiveLastBroadcastLocked() time.Time {
 func (g *SpendGuard) checkLocked(now time.Time, feeSats, spendSats uint64) (uint64, error) {
 	if g.corruptErr != nil {
 		return 0, g.corruptErr
+	}
+	if g.KillSwitchActive() {
+		return 0, ErrKillSwitchEngaged
 	}
 	if feeSats > g.maxFeePerTx {
 		return 0, fmt.Errorf("%w: tx fee %d sats exceeds per-tx cap %d sats", ErrFeeCapExceeded, feeSats, g.maxFeePerTx)

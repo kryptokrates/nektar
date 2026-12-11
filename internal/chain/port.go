@@ -236,6 +236,9 @@ func Open(ctx context.Context, cfg Config) (*Port, error) {
 	if guardOpts.StatePath == "" && cfg.DataDir != "" && guardOpts.Journal == nil && netName != "memory" {
 		guardOpts.StatePath = filepath.Join(cfg.DataDir, "spend-guard.json")
 	}
+	if guardOpts.KillPath == "" && cfg.DataDir != "" && netName != "memory" {
+		guardOpts.KillPath = filepath.Join(cfg.DataDir, "KILL")
+	}
 	guardInst := core.NewSpendGuard(guardOpts)
 
 	settleDepth := cfg.SettleDepth

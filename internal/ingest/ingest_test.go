@@ -7,8 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -328,50 +326,16 @@ func TestIngest_MarketSellScrubGateAndOfflineVerifiableCapsule(t *testing.T) {
 	}
 }
 
-func TestIngest_URLStaticHTMLAndJSShellDetection(t *testing.T) {
+func TestIngest_RemoteURLRejected(t *testing.T) {
 	ctx := context.Background()
 	mem, cleanup := newTestIngestMemory(t)
 	defer cleanup()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if r.URL.Path == "/spa" {
-			_, _ = w.Write([]byte(`<html><head><title>App</title><script src="/bundle.js"></script></head><body><div id="root">Loading...</div></body></html>`))
-			return
-		}
-		_, _ = w.Write([]byte(`<html><head><title>SQLite WAL Guide</title><script>window.analytics=1;</script></head><body><nav>Home</nav><article><h1>SQLite WAL Tuning</h1><p>Enable PRAGMA synchronous = NORMAL and busy_timeout = 5000 for high-concurrency pure-Go readers and single-writer durability across restarts.</p></article><footer>Copyright</footer></body></html>`))
-	}))
-	defer srv.Close()
-
 	svc := NewService(mem)
-	resStatic, err := svc.Run(ctx, Request{
-		Source:     srv.URL + "/wal",
-		Repo:       "web-docs",
-		HTTPClient: srv.Client(),
-	})
-	if err != nil {
-		t.Fatalf("static URL ingest: %v", err)
-	}
-	if resStatic.CommittedFiles != 1 || len(resStatic.PendingRichFiles) != 0 {
-		t.Fatalf("expected static HTML committed cleanly, got %+v", resStatic)
-	}
-	if _, err := mem.AnchorShard(ctx, "web-docs"); err != nil {
-		t.Fatalf("AnchorShard(web-docs): %v", err)
-	}
-	hits, err := mem.Recall(ctx, memory.RecallInput{Shard: "web-docs", Query: "busy_timeout 5000", Limit: 3})
-	if err != nil || len(hits) == 0 || strings.Contains(hits[0].Text, "window.analytics") {
-		t.Fatalf("expected clean HTML recall without <script> noise, got %+v err=%v", hits, err)
-	}
-
-	resSPA, err := svc.Run(ctx, Request{
-		Source:     srv.URL + "/spa",
-		Repo:       "web-docs",
-		HTTPClient: srv.Client(),
-	})
-	if err != nil {
-		t.Fatalf("SPA URL ingest: %v", err)
-	}
-	if len(resSPA.PendingRichFiles) != 1 || resSPA.PendingRichFiles[0].Reason != "js_rendered_shell" {
-		t.Fatalf("expected empty JS shell routed to PendingRichFiles(js_rendered_shell), got %+v", resSPA.PendingRichFiles)
+	if _, err := svc.Run(ctx, Request{
+		Source: "https://example.com/article",
+		Repo:   "web-docs",
+	}); err == nil {
+		t.Fatalf("expected remote URL ingest to be rejected")
 	}
 }

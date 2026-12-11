@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -58,7 +57,6 @@ type Request struct {
 	ScrubPrivate       bool              `json:"scrubPrivate,omitempty"`
 	DryRun             bool              `json:"dryRun,omitempty"`
 	AutoAnchor         bool              `json:"autoAnchor,omitempty"`
-	Ontology           string            `json:"ontology,omitempty"`
 	BorgGroup          string            `json:"borgGroup,omitempty"`
 	TargetWords        int               `json:"targetWords,omitempty"`
 	MaxFiles           int               `json:"maxFiles,omitempty"`
@@ -66,7 +64,6 @@ type Request struct {
 	MaxSingleFileBytes int64             `json:"maxSingleFileBytes,omitempty"`
 	ExtractedDocs      []ExtractedDoc    `json:"extractedDocs,omitempty"`
 	Principal          *policy.Principal `json:"-"`
-	HTTPClient         *http.Client      `json:"-"`
 }
 
 // Result summarizes a completed (or --dry-run previewed) ingestion run.
@@ -174,20 +171,10 @@ func (s *Service) Run(ctx context.Context, req Request) (*Result, error) {
 	return res, nil
 }
 
-func (s *Service) scanSource(ctx context.Context, req Request, src string, res *Result) ([]ScannedItem, error) {
+func (s *Service) scanSource(_ context.Context, req Request, src string, res *Result) ([]ScannedItem, error) {
 	lower := strings.ToLower(src)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-		netName := "main"
-		if s.mem.Chain() != nil {
-			netName = s.mem.Chain().Network()
-		}
-		item, err := FetchURL(ctx, src, netName, req.HTTPClient, req.MaxSingleFileBytes)
-		if err != nil {
-			return nil, err
-		}
-		res.ScannedFiles = 1
-		res.TotalBytes = item.Size
-		return []ScannedItem{item}, nil
+		return nil, errors.New("ingest: remote URL scraping is not supported; pass a local file or directory path")
 	}
 
 	wRep, err := ScanLocalPath(src, WalkOptions{

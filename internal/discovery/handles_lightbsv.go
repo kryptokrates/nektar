@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,7 +29,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/store"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
@@ -215,21 +213,8 @@ func (s *Service) RotateHandlePin(acct, newPubHex, messagebox string) error {
 	if err := s.saveKnownKeysLocked(updatedRecs); err != nil {
 		return err
 	}
-	if prevPub != "" && prevPub != newPubHex {
-		netName := ""
-		if s.mem.Chain() != nil {
-			netName = s.mem.Chain().Network()
-		}
-		if lErr := s.mem.DB().SaveIdentityLineage(store.IdentityLineageRow{
-			Net:       netName,
-			ChildPub:  newPubHex,
-			ParentPub: prevPub,
-			Handle:    acct,
-			Seq:       nextSeq,
-		}); lErr != nil {
-			return lErr
-		}
-	}
+	_ = prevPub
+	_ = nextSeq
 	return nil
 }
 
@@ -727,30 +712,6 @@ func (s *Service) LookupFingerProfileOnHostsCtx(ctx context.Context, hosts []str
 			if vErr != nil {
 				lastErr = vErr
 				continue
-			}
-			// Persist verified bfinger key-rotation lineage automatically so reputation slash/trust inheritance
-			// spans rotated pubkeys without requiring manual operator intervention.
-			if ver != nil && ver.Record != nil && ver.Record.Kind == bstack.BfingerKindRotate && ver.Record.Successor != nil && s.mem != nil && s.mem.DB() != nil {
-				succHex := strings.ToLower(hex.EncodeToString(ver.Record.Successor[:]))
-				oldHex := strings.ToLower(strings.TrimSpace(identityPubHex))
-				netName := "testnet"
-				if s.mem.Chain() != nil {
-					netName = s.mem.Chain().Network()
-				}
-				txRef := ver.TokenTxID
-				if txRef == "" {
-					txRef = ver.CarrierTxID
-				}
-				if lErr := s.mem.DB().SaveIdentityLineage(store.IdentityLineageRow{ //nolint:contextcheck // store.DB has no ctx
-					Net:       netName,
-					ChildPub:  succHex,
-					ParentPub: oldHex,
-					Handle:    strings.TrimSpace(ver.Fields["handle"]),
-					BfingerTx: txRef,
-					Seq:       ver.Seq,
-				}); lErr != nil {
-					log.Printf("discovery: save identity lineage %s -> %s: %v", oldHex, succHex, lErr)
-				}
 			}
 			return ver, h, nil
 		}

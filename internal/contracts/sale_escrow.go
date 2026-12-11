@@ -268,7 +268,7 @@ func BuildDisclosureSaleRefundTx(
 }
 
 // ExtractRevealedKeyFromBuyTx recovers the 32-byte BRC-369 content key directly from a mined or
-// mempool DisclosureSale.Buy / BuyGated spending transaction's unlocking script, verifying that
+// mempool DisclosureSale.Buy spending transaction's unlocking script, verifying that
 // keyed.Commitment(k) equals expectedHWrappedHex (even if the seller vanished off HTTP/bbox!).
 func ExtractRevealedKeyFromBuyTx(spendTx *transaction.Transaction, inputIdx int, expectedHWrappedHex string) ([]byte, error) {
 	if spendTx == nil || inputIdx < 0 || inputIdx >= len(spendTx.Inputs) || spendTx.Inputs[inputIdx] == nil || spendTx.Inputs[inputIdx].UnlockingScript == nil {
@@ -286,15 +286,8 @@ func ExtractRevealedKeyFromBuyTx(spendTx *transaction.Transaction, inputIdx int,
 		return nil, fmt.Errorf("contracts: parse Buy unlocking script: %w", err)
 	}
 	// Buy: [wrapped32, changeSats, txPreimage, OP_0] (4 pushes)
-	// BuyGated: [wrapped32, changeSats, prevouts, txPreimage, OP_1] (5 pushes)
-	if len(pushes) != 4 && len(pushes) != 5 {
-		return nil, fmt.Errorf("contracts: unexpected DisclosureSale Buy push count %d", len(pushes))
-	}
-	selector := pushes[len(pushes)-1]
-	isBuy := len(pushes) == 4 && len(selector) == 0
-	isBuyGated := len(pushes) == 5 && len(selector) == 1 && selector[0] == 1
-	if !isBuy && !isBuyGated {
-		return nil, errors.New("contracts: unlocking script is not a DisclosureSale Buy/BuyGated call")
+	if len(pushes) != 4 || len(pushes[3]) != 0 {
+		return nil, errors.New("contracts: unlocking script is not a DisclosureSale Buy call")
 	}
 	wrapped := pushes[0]
 	if len(wrapped) != 32 {

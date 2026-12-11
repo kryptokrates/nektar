@@ -182,12 +182,6 @@ func TopicMatchesPayload(expectedNet, expectedTopic string, p MarketPayload) boo
 			return false
 		}
 		return FeedTopic(expectedNet, sf.Feed.Pub, sf.Feed.Shard) == expectedTopic
-	case KindBox:
-		sb, err := DecodeBoxPayload(p.Body)
-		if err != nil {
-			return false
-		}
-		return boxMatchesTopic(expectedNet, expectedTopic, sb.Box)
 	default:
 		return false
 	}
@@ -208,8 +202,6 @@ func ValidateMarketPayload(p MarketPayload, expectedNet, expectedTopic string, n
 		return validateRetirementPayload(p.Body, expectedNet, expectedTopic, nowMs, maxExp)
 	case KindFeedUpdate:
 		return validateFeedUpdatePayload(p.Body, expectedNet, expectedTopic, nowMs, maxExp)
-	case KindBox:
-		return validateBoxPayload(p.Body, expectedNet, expectedTopic, nowMs, maxExp)
 	default:
 		return fmt.Errorf("unsupported market kind %q", p.Kind)
 	}
@@ -522,12 +514,6 @@ func ExtractPayloadIdentity(p MarketPayload) ([]byte, error) {
 			return nil, fmt.Errorf("invalid feed_update CBOR: %w", err)
 		}
 		pubHex = sf.Feed.Pub
-	case KindBox:
-		sb, err := DecodeBoxPayload(p.Body)
-		if err != nil {
-			return nil, fmt.Errorf("invalid box CBOR: %w", err)
-		}
-		pubHex = sb.Box.Pub
 	default:
 		return nil, fmt.Errorf("unsupported market kind %q", p.Kind)
 	}

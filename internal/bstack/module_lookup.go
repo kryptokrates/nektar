@@ -716,28 +716,9 @@ func populateIndexedRecord(rec *indexedRecord, p MarketPayload) error {
 		return populateAttestationRecord(rec, p.Body)
 	case KindFeedUpdate:
 		return populateFeedUpdateRecord(rec, p.Body)
-	case KindBox:
-		return populateBoxRecord(rec, p.Body)
 	default:
 		return nil
 	}
-}
-
-func populateBoxRecord(rec *indexedRecord, body []byte) error {
-	sb, err := DecodeBoxPayload(body)
-	if err != nil {
-		return err
-	}
-	rec.boxID = sb.Box.BoxID
-	rec.boxName = sb.Box.BoxName
-	rec.pub = sb.Box.Pub
-	if len(sb.Box.Domains) > 0 {
-		rec.domains = append([]string(nil), sb.Box.Domains...)
-	} else {
-		rec.domains = []string{"skills"}
-	}
-	rec.exp = sb.Box.Exp
-	return nil
 }
 
 func populateFeedUpdateRecord(rec *indexedRecord, body []byte) error {

@@ -181,7 +181,7 @@ func (n *Node) handleBboxFastlaneSubmit(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": ErrRateLimited.Error()})
 		return
 	}
-	rawBody, err := io.ReadAll(io.LimitReader(r.Body, maxFastlaneEnvelopeBytes+8192))
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, maxFastlaneEnvelopeBytes+128<<10))
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "read body: " + err.Error()})
 		return
@@ -190,6 +190,7 @@ func (n *Node) handleBboxFastlaneSubmit(w http.ResponseWriter, r *http.Request) 
 		Office      string `json:"office"`
 		EnvCBORB64  string `json:"envCborB64"`
 		PoW         string `json:"pow,omitempty"`
+		RelayBounty string `json:"relayBounty,omitempty"`
 	}
 	if err := json.Unmarshal(rawBody, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
@@ -241,6 +242,9 @@ func (n *Node) handleBboxFastlaneSubmit(w http.ResponseWriter, r *http.Request) 
 	if minFee > 0 {
 		// Paid Hub: require a real 0-conf SPV-verified NektarRelayBounty committed to sha256(envCBOR).
 		hdr := strings.TrimSpace(r.Header.Get(RelayBountyHeader))
+		if hdr == "" {
+			hdr = strings.TrimSpace(req.RelayBounty)
+		}
 		if hdr == "" {
 			n.relayMgr.refused402.Add(1)
 			n.writeRelay402Challenge(w)

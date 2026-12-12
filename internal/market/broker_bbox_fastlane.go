@@ -19,7 +19,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/hub"
 )
 
 const fastlaneTxPrefix = "fl-"
@@ -74,15 +73,16 @@ func (b *Broker) postBboxFastlaneToHost(
 	headers := map[string]string{
 		"Content-Type": "application/json",
 	}
+	var relayHdr string
 	if desc.MinRelayFeeSats > 0 {
-		relayHdr, rErr := b.fundRelayBountyHeaderForCommit(ctx, []string{hostURL}, envCommit, relaySecretHex)
+		var rErr error
+		relayHdr, rErr = b.fundRelayBountyHeaderForCommit(ctx, []string{hostURL}, envCommit, relaySecretHex)
 		if rErr != nil {
 			return rErr
 		}
 		if relayHdr == "" {
 			return errors.New("market: paid fast-lane requires relay secret to fund NektarRelayBounty")
 		}
-		headers[hub.RelayBountyHeader] = relayHdr
 	}
 	endpoint := hostURL + "/v1/bbox/fastlane"
 	sendOnce := func(powSol string) (*http.Response, []byte, error) {
@@ -90,9 +90,11 @@ func (b *Broker) postBboxFastlaneToHost(
 			"office":     office,
 			"envCborB64": envB64,
 		}
+		if relayHdr != "" {
+			payload["relayBounty"] = relayHdr
+		}
 		if powSol != "" {
 			payload["pow"] = powSol
-			headers["X-Nektar-PoW"] = powSol
 		}
 		body, _ := json.Marshal(payload)
 		resp, _, err := discovery.FetchWithBRC104And105Detailed(

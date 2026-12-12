@@ -26,11 +26,31 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 )
 
+func makeTestBoxEnvelopeCBOR(t *testing.T, ctx context.Context, senderW sdkwallet.Interface, office, fromHex, toHex, relaySecretHex string, content []byte) ([]byte, [32]byte) {
+	t.Helper()
+	now := uint64(time.Now().Unix())
+	aad := bstack.BboxAAD(office, fromHex, toHex, "", "inbox")
+	_, raw, err := bstack.SealNativeBboxEnvelopeWithRelaySecret(
+		ctx, senderW, office, "inbox", fromHex, toHex, aad, content, relaySecretHex, now, now+600,
+	)
+	if err != nil {
+		t.Fatalf("SealNativeBboxEnvelopeWithRelaySecret: %v", err)
+	}
+	return raw, sha256.Sum256(raw)
+}
+
 func TestHubBboxFastlaneFreePoWAndRecipientScoping(t *testing.T) {
 	ctx := context.Background()
+	office := "nektar_fastlanete"
 	node, err := hub.NewNode(hub.Config{
 		Network:    "memory",
 		EnableBbox: true,
+		Getenv: func(k string) string {
+			if k == "BBOX_OFFICES" {
+				return office
+			}
+			return ""
+		},
 	})
 	if err != nil {
 		t.Fatalf("hub.NewNode: %v", err)
@@ -50,7 +70,7 @@ func TestHubBboxFastlaneFreePoWAndRecipientScoping(t *testing.T) {
 		}
 		return w, hex.EncodeToString(priv.PubKey().Compressed())
 	}
-	senderW, _ := mkWallet()
+	senderW, senderPub := mkWallet()
 	recipW, recipPub := mkWallet()
 	otherW, _ := mkWallet()
 
@@ -58,22 +78,16 @@ func TestHubBboxFastlaneFreePoWAndRecipientScoping(t *testing.T) {
 	recipAF := authhttp.New(recipW, authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
 	otherAF := authhttp.New(otherW, authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
 
-	sealed := []byte("sealed-fastlane-payload-demo")
-	envCommit := sha256.Sum256(sealed)
 	var secret [32]byte
 	_, _ = rand.Read(secret[:])
-	delivCommit := sha256.Sum256(secret[:])
+	envCBOR, envCommit := makeTestBoxEnvelopeCBOR(t, ctx, senderW, office, senderPub, recipPub, hex.EncodeToString(secret[:]), []byte("sealed-fastlane-payload-demo"))
 
 	postBody, _ := json.Marshal(map[string]any{
-		"recipientPubKey":   recipPub,
-		"envelopeCommitHex": hex.EncodeToString(envCommit[:]),
-		"deliveryCommitHex": hex.EncodeToString(delivCommit[:]),
-		"sealedB64":         base64.StdEncoding.EncodeToString(sealed),
-		"createdAt":         time.Now().Unix(),
-		"ttlSeconds":        600,
+		"office":     office,
+		"envCborB64": base64.StdEncoding.EncodeToString(envCBOR),
 	})
 
-	// 1. First POST without PoW -> 429 with X-Nektar-PoW-Challenge.
+	// 1. First POST without PoW -> 429 with powChallenge in JSON body.
 	resp, err := senderAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane", &authhttp.SimplifiedFetchRequestOptions{
 		Method:  http.MethodPost,
 		Headers: map[string]string{"content-type": "application/json"},
@@ -83,9 +97,17 @@ func TestHubBboxFastlaneFreePoWAndRecipientScoping(t *testing.T) {
 		t.Fatalf("fastlane POST without PoW: %v", err)
 	}
 	chal := resp.Header.Get("X-Nektar-PoW-Challenge")
+	rawBody, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	if chal == "" {
+		var chalBody struct {
+			PoWChallenge string `json:"powChallenge"`
+		}
+		_ = json.Unmarshal(rawBody, &chalBody)
+		chal = chalBody.PoWChallenge
+	}
 	if resp.StatusCode != http.StatusTooManyRequests || chal == "" {
-		t.Fatalf("expected 429 + X-Nektar-PoW-Challenge, got %d chal=%q", resp.StatusCode, chal)
+		t.Fatalf("expected 429 + powChallenge, got %d chal=%q body=%s", resp.StatusCode, chal, string(rawBody))
 	}
 	sol, err := core.SolvePoW(chal)
 	if err != nil {
@@ -93,13 +115,15 @@ func TestHubBboxFastlaneFreePoWAndRecipientScoping(t *testing.T) {
 	}
 
 	// 2. Retry POST with solved PoW -> 201 Created.
+	postBodyPoW, _ := json.Marshal(map[string]any{
+		"office":     office,
+		"envCborB64": base64.StdEncoding.EncodeToString(envCBOR),
+		"pow":        sol,
+	})
 	resp2, err := senderAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane", &authhttp.SimplifiedFetchRequestOptions{
-		Method: http.MethodPost,
-		Headers: map[string]string{
-			"content-type": "application/json",
-			"x-nektar-pow": sol,
-		},
-		Body: postBody,
+		Method:  http.MethodPost,
+		Headers: map[string]string{"content-type": "application/json"},
+		Body:    postBodyPoW,
 	})
 	if err != nil {
 		t.Fatalf("fastlane POST with PoW: %v", err)
@@ -116,38 +140,38 @@ func TestHubBboxFastlaneFreePoWAndRecipientScoping(t *testing.T) {
 		t.Fatalf("other inbox: %v", err)
 	}
 	var otherInbox struct {
-		Envelopes []json.RawMessage `json:"envelopes"`
+		Items []json.RawMessage `json:"items"`
 	}
 	_ = json.NewDecoder(respOther.Body).Decode(&otherInbox)
 	respOther.Body.Close()
-	if len(otherInbox.Envelopes) != 0 {
-		t.Fatalf("expected 0 envelopes for unrelated caller, got %d", len(otherInbox.Envelopes))
+	if len(otherInbox.Items) != 0 {
+		t.Fatalf("expected 0 envelopes for unrelated caller, got %d", len(otherInbox.Items))
 	}
 
-	// 4. Intended recipient receives exact sealed payload.
-	respRecip, err := recipAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane/inbox", &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
+	// 4. Intended recipient receives exact envelope CBOR.
+	respRecip, err := recipAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane/inbox?office="+office, &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
 	if err != nil {
 		t.Fatalf("recip inbox: %v", err)
 	}
 	var recipInbox struct {
-		Envelopes []struct {
-			EnvelopeCommitHex string `json:"envelopeCommitHex"`
-			SealedB64         string `json:"sealedB64"`
-		} `json:"envelopes"`
+		Items []struct {
+			EnvCommitHex string `json:"envCommitHex"`
+			EnvCBORB64   string `json:"envCborB64"`
+		} `json:"items"`
 	}
 	_ = json.NewDecoder(respRecip.Body).Decode(&recipInbox)
 	respRecip.Body.Close()
-	if len(recipInbox.Envelopes) != 1 {
-		t.Fatalf("expected 1 envelope for recipient, got %d", len(recipInbox.Envelopes))
+	if len(recipInbox.Items) != 1 {
+		t.Fatalf("expected 1 envelope for recipient, got %d", len(recipInbox.Items))
 	}
-	gotSealed, _ := base64.StdEncoding.DecodeString(recipInbox.Envelopes[0].SealedB64)
-	if !bytes.Equal(gotSealed, sealed) {
-		t.Fatalf("sealed payload mismatch: got %q want %q", gotSealed, sealed)
+	gotCBOR, _ := base64.StdEncoding.DecodeString(recipInbox.Items[0].EnvCBORB64)
+	if !bytes.Equal(gotCBOR, envCBOR) {
+		t.Fatalf("envelope CBOR mismatch")
 	}
 
 	// 5. Recipient ACKs -> envelope deleted from inbox.
 	ackBody, _ := json.Marshal(map[string]string{
-		"envelopeCommitHex": hex.EncodeToString(envCommit[:]),
+		"envCommitHex":      hex.EncodeToString(envCommit[:]),
 		"deliverySecretHex": hex.EncodeToString(secret[:]),
 	})
 	respAck, err := recipAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane/ack", &authhttp.SimplifiedFetchRequestOptions{
@@ -163,23 +187,24 @@ func TestHubBboxFastlaneFreePoWAndRecipientScoping(t *testing.T) {
 		t.Fatalf("expected 200 ACK, got %d", respAck.StatusCode)
 	}
 
-	respEmpty, err := recipAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane/inbox", &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
+	respEmpty, err := recipAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane/inbox?office="+office, &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
 	if err != nil {
 		t.Fatalf("recip inbox after ack: %v", err)
 	}
 	var afterInbox struct {
-		Envelopes []json.RawMessage `json:"envelopes"`
+		Items []json.RawMessage `json:"items"`
 	}
 	_ = json.NewDecoder(respEmpty.Body).Decode(&afterInbox)
 	respEmpty.Body.Close()
-	if len(afterInbox.Envelopes) != 0 {
-		t.Fatalf("expected 0 envelopes after ACK, got %d", len(afterInbox.Envelopes))
+	if len(afterInbox.Items) != 0 {
+		t.Fatalf("expected 0 envelopes after ACK, got %d", len(afterInbox.Items))
 	}
 }
 
 func TestMonetizedHubPaidFastlaneAndVolumetricBstoreBRC105AutoPay(t *testing.T) {
 	ctx := context.Background()
 	shared := chain.NewSharedMemoryChain()
+	office := "nektar_paidfastln"
 
 	hubPort, err := chain.Open(ctx, chain.Config{
 		Network:           "memory",
@@ -220,6 +245,12 @@ func TestMonetizedHubPaidFastlaneAndVolumetricBstoreBRC105AutoPay(t *testing.T) 
 		ChainTracker:    shared,
 		Wallet:          hubPort.WalletInterface(),
 		MinRelayFeeSats: 200, // enables BOTH paid bbox fastlane AND default 10 sats/MiB volumetric bstore!
+		Getenv: func(k string) string {
+			if k == "BBOX_OFFICES" {
+				return office
+			}
+			return ""
+		},
 		RelayBroadcaster: func(_ context.Context, _ *transaction.Transaction, _ uint64) error {
 			claimBroadcasts++
 			return nil
@@ -243,36 +274,28 @@ func TestMonetizedHubPaidFastlaneAndVolumetricBstoreBRC105AutoPay(t *testing.T) 
 		t.Fatalf("invalid hub pkh: %q", desc.HubPKHHex)
 	}
 
-	sealed := []byte("monetized-fastlane-0conf-envelope")
-	envCommit := sha256.Sum256(sealed)
 	var secret [32]byte
 	_, _ = rand.Read(secret[:])
-	delivCommit := sha256.Sum256(secret[:])
+	envCBOR, envCommit := makeTestBoxEnvelopeCBOR(t, ctx, senderPort.WalletInterface(), office, senderPort.IdentityPubHex(), recipPort.IdentityPubHex(), hex.EncodeToString(secret[:]), []byte("monetized-fastlane-0conf-envelope"))
+	delivCommit := contracts.RelayDeliveryCommitment(envCommit, secret)
 
 	postBody, _ := json.Marshal(map[string]any{
-		"recipientPubKey":   recipPort.IdentityPubHex(),
-		"envelopeCommitHex": hex.EncodeToString(envCommit[:]),
-		"deliveryCommitHex": hex.EncodeToString(delivCommit[:]),
-		"sealedB64":         base64.StdEncoding.EncodeToString(sealed),
-		"createdAt":         time.Now().Unix(),
-		"ttlSeconds":        600,
+		"office":     office,
+		"envCborB64": base64.StdEncoding.EncodeToString(envCBOR),
 	})
 
 	senderAF := authhttp.New(senderPort.WalletInterface(), authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
 	recipAF := authhttp.New(recipPort.WalletInterface(), authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
 
 	// 1a. Unpaid POST -> fail-closed 402 Payment Required.
-	resp402, err := senderAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane", &authhttp.SimplifiedFetchRequestOptions{
-		Method:  http.MethodPost,
-		Headers: map[string]string{"content-type": "application/json"},
-		Body:    postBody,
-	})
+	resp402, err := ts.Client().Post(ts.URL+"/v1/bbox/fastlane", "application/json", bytes.NewReader(postBody))
 	if err != nil {
 		t.Fatalf("unpaid fastlane POST: %v", err)
 	}
+	raw402, _ := io.ReadAll(resp402.Body)
 	resp402.Body.Close()
 	if resp402.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("expected 402 for unpaid fastlane on monetized hub, got %d", resp402.StatusCode)
+		t.Fatalf("expected 402 for unpaid fastlane on monetized hub, got %d: %s", resp402.StatusCode, string(raw402))
 	}
 	if hubNode.RelayBountyStats().Refused402 != 1 {
 		t.Fatalf("expected Refused402=1, got %+v", hubNode.RelayBountyStats())
@@ -295,7 +318,7 @@ func TestMonetizedHubPaidFastlaneAndVolumetricBstoreBRC105AutoPay(t *testing.T) 
 		LockingScript: bountyScript,
 	}}, "test fastlane relay bounty", []string{"relay-bounty"})
 	if err != nil {
-		t.Fatalf("BuildFundedTx: %v", err)
+		t.Fatalf("BuildFundedTxWithMeta: %v", err)
 	}
 	if _, err := senderPort.Broadcast(ctx, bountyTx, feeSats, spendSats); err != nil {
 		t.Fatalf("Broadcast bountyTx: %v", err)
@@ -310,13 +333,15 @@ func TestMonetizedHubPaidFastlaneAndVolumetricBstoreBRC105AutoPay(t *testing.T) 
 	if err != nil {
 		t.Fatalf("EncodeRelayBountyHeader: %v", err)
 	}
+	paidBody, _ := json.Marshal(map[string]any{
+		"office":      office,
+		"envCborB64":  base64.StdEncoding.EncodeToString(envCBOR),
+		"relayBounty": hdrVal,
+	})
 	respPaid, err := senderAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane", &authhttp.SimplifiedFetchRequestOptions{
-		Method: http.MethodPost,
-		Headers: map[string]string{
-			"content-type":           "application/json",
-			"x-nektar-relay-bounty":  hdrVal,
-		},
-		Body: postBody,
+		Method:  http.MethodPost,
+		Headers: map[string]string{"content-type": "application/json"},
+		Body:    paidBody,
 	})
 	if err != nil {
 		t.Fatalf("paid fastlane POST: %v", err)
@@ -328,7 +353,7 @@ func TestMonetizedHubPaidFastlaneAndVolumetricBstoreBRC105AutoPay(t *testing.T) 
 	}
 
 	ackBody, _ := json.Marshal(map[string]string{
-		"envelopeCommitHex": hex.EncodeToString(envCommit[:]),
+		"envCommitHex":      hex.EncodeToString(envCommit[:]),
 		"deliverySecretHex": hex.EncodeToString(secret[:]),
 	})
 	respAck, err := recipAF.Fetch(ctx, ts.URL+"/v1/bbox/fastlane/ack", &authhttp.SimplifiedFetchRequestOptions{

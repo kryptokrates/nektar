@@ -802,6 +802,7 @@ func (s *Service) searchGraphCandidates(
 type rrfFusionInput struct {
 	coords                []store.FragmentCoord
 	lexRanks              map[store.FragmentCoord]int
+	bm25Scores            map[store.FragmentCoord]float64
 	vecRanks              map[store.FragmentCoord]int
 	graphRanks            map[store.FragmentCoord]int
 	subHits               map[store.FragmentCoord]bool
@@ -818,6 +819,22 @@ type rrfFusedScore struct {
 // fuseHybridRRF combines Lexical (BM25/FTS5), Semantic (HNSW cosine), and Graph (1/2-hop proximity)
 // rankings via Reciprocal Rank Fusion (k=60), applying an optional -15% external OriginTier discount.
 func fuseHybridRRF(in rrfFusionInput) []rrfFusedScore {
+	var maxBM25, sumBM25 float64
+	var nonZeroBM25 int
+	for _, sc := range in.bm25Scores {
+		if sc > 0 {
+			nonZeroBM25++
+			sumBM25 += sc
+			if sc > maxBM25 {
+				maxBM25 = sc
+			}
+		}
+	}
+	var meanBM25 float64
+	if nonZeroBM25 >= 2 {
+		meanBM25 = sumBM25 / float64(nonZeroBM25)
+	}
+
 	out := make([]rrfFusedScore, 0, len(in.coords))
 	seen := make(map[store.FragmentCoord]struct{}, len(in.coords))
 	for _, c := range in.coords {
@@ -834,6 +851,11 @@ func fuseHybridRRF(in rrfFusionInput) []rrfFusedScore {
 
 		if hasLex {
 			score += rrfWeightLexical / (rrfConstantK + float64(lexRank+1))
+			if maxBM25 > 0 && meanBM25 > 0 {
+				if bScore := in.bm25Scores[c]; bScore > meanBM25*1.5 {
+					score += 0.025 * (bScore / maxBM25)
+				}
+			}
 			signals++
 		}
 		if hasVec {

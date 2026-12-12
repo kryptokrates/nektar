@@ -1054,10 +1054,17 @@ func (s *Service) recallKeywordQuery(ctx context.Context, in RecallInput, qctx r
 		}
 	}
 	bm25Scores := scoreBM25Batch(in.Query, texts)
+	bm25ByCoord := make(map[store.FragmentCoord]float64, len(coords))
+	for i, c := range coords {
+		if bm25Scores[i] > 0 {
+			bm25ByCoord[c] = bm25Scores[i]
+		}
+	}
 	lexRanks := buildLexicalRankMap(coords, bm25Scores, ftsCoords)
 	fused := fuseHybridRRF(rrfFusionInput{
 		coords:     coords,
 		lexRanks:   lexRanks,
+		bm25Scores: bm25ByCoord,
 		vecRanks:   vecRanks,
 		graphRanks: graphRanks,
 		subHits:    subHits,

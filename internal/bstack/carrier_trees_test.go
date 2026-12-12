@@ -123,7 +123,26 @@ func TestCarrierPostageRolloverPreservesActiveMinedTreeAndPromotesHeld(t *testin
 		Ahead:          2,
 		Fund: func(_ context.Context, fundLock *script.Script, count int) (*transaction.Transaction, *transaction.MerklePath, uint32, error) {
 			fundCalls++
+			opTrue, _ := script.NewFromHex("51")
+			var cbHash chainhash.Hash
+			cbHash[0] = byte(fundCalls)
+			cbUnlock := script.Script([]byte{0x04, 0x01, 0x00, 0x00, 0x00, byte(fundCalls)})
+			parent := transaction.NewTransaction()
+			parent.AddInput(&transaction.TransactionInput{
+				SourceTXID:       &cbHash,
+				SourceTxOutIndex: 0xffffffff,
+				UnlockingScript:  &cbUnlock,
+				SequenceNumber:   transaction.DefaultSequenceNumber,
+			})
+			parent.AddOutput(&transaction.TransactionOutput{Satoshis: 10_000, LockingScript: opTrue})
+			parent.MerklePath = makeDummyMinedMerklePath(parent.TxID(), 900000+uint32(fundCalls))
 			tx := transaction.NewTransaction()
+			tx.AddInput(&transaction.TransactionInput{
+				SourceTXID:        parent.TxID(),
+				SourceTxOutIndex:  0,
+				SourceTransaction: parent,
+				UnlockingScript:   opTrue,
+			})
 			for range count {
 				tx.AddOutput(&transaction.TransactionOutput{Satoshis: 1, LockingScript: fundLock})
 			}
@@ -142,8 +161,8 @@ func TestCarrierPostageRolloverPreservesActiveMinedTreeAndPromotesHeld(t *testin
 	})
 
 	// 1. Fund initial mined tree (4 slots).
-	if _, err := cp.EnsureMinProvenSlots(ctx, wIfc, 2); err != nil {
-		t.Fatalf("EnsureMinProvenSlots initial: %v", err)
+	if slots, ok := cp.EnsureMinProvenSlots(ctx, wIfc, 2); !ok || slots < 2 {
+		t.Fatalf("EnsureMinProvenSlots initial: slots=%d ok=%v", slots, ok)
 	}
 	if !cp.HasProvenSlot(ctx) || !cp.HasReadySlot(ctx) {
 		t.Fatal("expected initial mined tree to be both proven and ready")
@@ -156,8 +175,8 @@ func TestCarrierPostageRolloverPreservesActiveMinedTreeAndPromotesHeld(t *testin
 	cp.state.cur.Next = 2
 	cp.mu.Unlock()
 
-	if _, err := cp.EnsureMinProvenSlots(ctx, wIfc, 3); err != nil {
-		t.Fatalf("EnsureMinProvenSlots pre-warm: %v", err)
+	if slots, ok := cp.EnsureMinProvenSlots(ctx, wIfc, 3); ok || slots != 2 {
+		t.Fatalf("EnsureMinProvenSlots pre-warm: expected ok=false slots=2 while replacement is unmined, got ok=%v slots=%d", ok, slots)
 	}
 	if fundCalls != 2 {
 		t.Fatalf("expected 2 fund calls (initial + pre-warm), got %d", fundCalls)

@@ -166,6 +166,11 @@ func (rt localTreeFacadeTransport) RoundTrip(req *http.Request) (*http.Response,
 	}, nil
 }
 
+type heldTreeProof struct {
+	bumpHex string
+	height  uint32
+}
+
 // CarrierPostage unifies PushDrop carrier funding-tree management across Nektar (market ads,
 // bbox envelopes/receipts, blogs batches, bfinger records, and beefcat streams) directly on
 // lightwebinc/bcommon/producer.Trees + bcommon/funding.Tree + bcommon/carrier.Mint.
@@ -175,6 +180,7 @@ type CarrierPostage struct {
 	state          *postageTreeState
 	kept           *producer.Kept
 	trees          *producer.Trees
+	provenHeld     map[string]heldTreeProof
 	cachedFundLock *script.Script
 	closed         bool
 
@@ -294,11 +300,31 @@ func (p *CarrierPostage) loadTreeTxLocked(txid string) (*transaction.Transaction
 	return nil, fmt.Errorf("bstack: funding tree %s not found in postage state", txid)
 }
 
+func (p *CarrierPostage) heldWithProofsLocked() []funding.Tree {
+	if p.trees == nil {
+		return nil
+	}
+	held := p.trees.Held()
+	if len(p.provenHeld) == 0 {
+		return held
+	}
+	for i := range held {
+		if held[i].BumpHex == "" {
+			if pr, ok := p.provenHeld[held[i].Txid]; ok && pr.bumpHex != "" {
+				held[i].BumpHex = pr.bumpHex
+				held[i].BeefHex = ""
+				held[i].Height = pr.height
+			}
+		}
+	}
+	return held
+}
+
 func (p *CarrierPostage) snapshotStateLocked(includeHeld bool) (PersistedCarrierTrees, uint64) {
 	p.nextSaveGen++
 	var held []funding.Tree
 	if includeHeld && p.trees != nil {
-		held = p.trees.Held()
+		held = p.heldWithProofsLocked()
 	}
 	snap := PersistedCarrierTrees{
 		Held:    held,
@@ -727,6 +753,10 @@ func (p *CarrierPostage) OnTxMined(txid string, height uint32, mp *transaction.M
 	for _, ht := range p.trees.Held() {
 		if ht.Txid == txid {
 			heldMatched = true
+			if p.provenHeld == nil {
+				p.provenHeld = make(map[string]heldTreeProof)
+			}
+			p.provenHeld[txid] = heldTreeProof{bumpHex: bumpHex, height: height}
 			break
 		}
 	}
@@ -761,6 +791,12 @@ func (p *CarrierPostage) HandleReorg(forkHeight uint32) {
 	downgrade(p.state.cur)
 	for i := range p.state.history {
 		downgrade(&p.state.history[i])
+	}
+	for txid, pr := range p.provenHeld {
+		if pr.height >= forkHeight {
+			delete(p.provenHeld, txid)
+			changed = true
+		}
 	}
 	if changed {
 		p.persistLocked()
@@ -821,7 +857,7 @@ func (p *CarrierPostage) WarmStock(ctx context.Context, protoWallet sdkwallet.In
 		sats = 1
 	}
 	rec := funding.Tree{
-		IdentityKeyHex: p.cfg.IdentityPubHex,
+		IdentityKeyHex: strings.ToLower(strings.TrimSpace(p.cfg.IdentityPubHex)),
 		Txid:           tx.TxID().String(),
 		RawHex:         tx.Hex(),
 		BumpHex:        funding.BumpHex(mp),
@@ -837,7 +873,11 @@ func (p *CarrierPostage) WarmStock(ctx context.Context, protoWallet sdkwallet.In
 
 // HoldTree adopts or enqueues a pre-minted funding.Tree into the CarrierPostage state.
 func (p *CarrierPostage) HoldTree(rec funding.Tree) error {
+	rec.IdentityKeyHex = strings.ToLower(strings.TrimSpace(rec.IdentityKeyHex))
 	p.mu.Lock()
+	if rec.IdentityKeyHex == "" {
+		rec.IdentityKeyHex = strings.ToLower(strings.TrimSpace(p.cfg.IdentityPubHex))
+	}
 	if rec.Count > 0 && p.trees.Ahead > max(uint32(1), rec.Count/2) {
 		p.trees.Ahead = max(uint32(1), rec.Count/2)
 	}
@@ -847,7 +887,13 @@ func (p *CarrierPostage) HoldTree(rec funding.Tree) error {
 		return nil
 	}
 	p.mu.Unlock()
-	return p.trees.Hold(rec)
+	if err := p.trees.Hold(rec); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.persistLocked()
+	p.mu.Unlock()
+	return nil
 }
 
 // Snapshot returns copies of the current funding.Tree, held Ahead trees, and retired history.
@@ -923,13 +969,14 @@ func (p *CarrierPostage) HasProvenSlot(ctx context.Context) bool {
 	if p.state.cur != nil && p.state.cur.Remaining() > 0 && p.state.cur.Txid != "" {
 		unminedTxIDs = append(unminedTxIDs, p.state.cur.Txid)
 	}
-	for _, ht := range p.trees.Held() {
+	for _, ht := range p.heldWithProofsLocked() {
 		if ht.Remaining() == 0 {
 			continue
 		}
 		if ht.BumpHex != "" {
 			// Promote an already-proven standby tree when cur is empty or still unmined.
 			_ = p.state.Adopt(ht)
+			delete(p.provenHeld, ht.Txid)
 			p.activeRemaining.Store(ht.Remaining())
 			p.mu.Unlock()
 			return true
@@ -954,9 +1001,10 @@ func (p *CarrierPostage) HasProvenSlot(ctx context.Context) bool {
 	if p.state.cur != nil && p.state.cur.Remaining() > 0 && p.state.cur.BumpHex != "" {
 		return true
 	}
-	for _, ht := range p.trees.Held() {
+	for _, ht := range p.heldWithProofsLocked() {
 		if ht.Remaining() > 0 && ht.BumpHex != "" {
 			_ = p.state.Adopt(ht)
+			delete(p.provenHeld, ht.Txid)
 			p.activeRemaining.Store(ht.Remaining())
 			return true
 		}
@@ -991,7 +1039,7 @@ func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet s
 			pendingUnmined += rem
 		}
 	}
-	for _, ht := range p.trees.Held() {
+	for _, ht := range p.heldWithProofsLocked() {
 		rem := ht.Remaining()
 		if ht.BumpHex != "" {
 			provenTotal += rem
@@ -1045,7 +1093,7 @@ func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet s
 		sats = 1
 	}
 	rec := funding.Tree{
-		IdentityKeyHex: p.cfg.IdentityPubHex,
+		IdentityKeyHex: strings.ToLower(strings.TrimSpace(p.cfg.IdentityPubHex)),
 		Txid:           tx.TxID().String(),
 		RawHex:         tx.Hex(),
 		BumpHex:        funding.BumpHex(mp),

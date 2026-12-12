@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -24,8 +25,6 @@ import (
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/transaction/template/p2pkh"
-	"github.com/lightwebinc/bbox/boxrec"
-	"github.com/lightwebinc/bcommon/carrier"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
@@ -271,13 +270,9 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	)
 	runTag := t3RandHex(4)
 	shardName := "ctx-1m-" + runTag
-	// Reuse the deterministic test office & blogs stream so persisted agents keep their block-confirmed
-	// bb\x02 + bl\x02 carrier trees across runs (zero block wait on repeat runs!).
-	const (
-		office      = "nektar_psxzlyvska"
-		blogsStream = "nektar_dsoswnzwnc"
-	)
-	persistRoot := filepath.Join(treasuryDir, "mainnet-1m-agents")
+	office := bstack.NewBboxOffice("nektar")
+	blogsStream := bstack.NewBlogsStream("nektar")
+	agentsRoot := t.TempDir() // brand-new cold-start agents: ZERO persisted carrier trees, ZERO block wait!
 
 	fundNodeFromTreasury := func(name string, port *chain.Port, targetBal uint64, fanWay int) {
 		curBal := port.BalanceSats()
@@ -466,12 +461,10 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	// 2. Open & Fund 3 Isolated Mainnet Agents (`Agent A`, `Agent B`, `Agent C`)
 	// =========================================================================
 	openAgent := func(name string, targetBal uint64, fanWay int) *mainnetScaleAgent {
-		dir := filepath.Join(persistRoot, name)
+		dir := filepath.Join(agentsRoot, name)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatalf("%s mkdir: %v", name, err)
 		}
-		// Keep nektar.sqlite so block-confirmed bb\x02 + bl\x02 carrier trees persist across runs;
-		// each run uses a fresh unique shardName ("ctx-1m-" + runTag) so fragment counts are always exact!
 
 		db, oErr := store.Open(filepath.Join(dir, "nektar.sqlite"))
 		if oErr != nil {
@@ -508,7 +501,9 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		if idBytes, rErr := os.ReadFile(filepath.Join(dir, "wallet", "identity.json")); rErr == nil {
 			_ = os.WriteFile(filepath.Join(recoveryDir, name+"-identity.json"), idBytes, 0o600)
 		}
-		fundNodeFromTreasury(name, port, targetBal, fanWay)
+		if targetBal > 0 {
+			fundNodeFromTreasury(name, port, targetBal, fanWay)
+		}
 
 		objs, bErr := bstack.OpenNativeBackendStore(filepath.Join(dir, "chirp"), "")
 		if bErr != nil {
@@ -550,7 +545,9 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		t.Cleanup(market.AttachTestWorkflows(br))
 		br.Start(ctx)
 		t.Cleanup(br.Stop)
-		br.WarmPostageTrees(ctx)
+		if targetBal > 0 {
+			br.WarmPostageTrees(ctx)
+		}
 
 		return &mainnetScaleAgent{
 			name: name, dir: dir, db: db, port: port,
@@ -558,18 +555,22 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		}
 	}
 
-	agentA := openAgent("agent-a", 2_000, 3)
-	agentB := openAgent("agent-b", 1_500, 3)
-	agentC := openAgent("agent-c", 1_500, 3)
+	agentA := openAgent("agent-a", 3_100, 3)
+	agentB := openAgent("agent-b", 1_400, 3)
+	agentC := openAgent("agent-c", 0, 0) // 0-sat cold-start subscriber: proves read-only agents need ZERO sats to sync 1M+ tokens!
 	agents := []*mainnetScaleAgent{agentA, agentB, agentC}
 
 	for _, ag := range agents {
 		if !ag.broker.WaitConnected(ctx, 1, 15*time.Second) {
 			t.Fatalf("%s failed to connect SSE to Monetized Mainnet Hub %s", ag.name, hubURL)
 		}
-		// Kick off bb\x02 + bl\x02 carrier tree funding immediately so all 3 agents confirm in the very next Mainnet block!
-		ag.broker.EnsureLivePostageSlots(ctx, 3)
-		t.Logf("[Mainnet 1M Agent] %s ready behind NAT (pub=%s bal=%d sats)", ag.name, ag.port.IdentityPubHex()[:14], ag.port.BalanceSats())
+		// Warm 0-conf carrier trees in the background without blocking — brand-new cold-start agents
+		// sync IMMEDIATELY over paid 0-conf bbox Fast-Lane + 0-conf blogs + volumetric BRC-105 bstore!
+		if ag.port.BalanceSats() > 0 {
+			ag.broker.WarmPostageTrees(ctx)
+		}
+		t.Logf("[Mainnet 1M Agent] %s ready behind NAT (cold-start, 0 block wait! pub=%s bal=%d sats)",
+			ag.name, ag.port.IdentityPubHex()[:14], ag.port.BalanceSats())
 	}
 
 	// =========================================================================
@@ -664,42 +665,8 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	}
 	t.Logf("[Phase 2] TermsRoute gate PASS: /ls_nektar/terms advertises history=25; unpaid history /lookup refused fail-closed")
 
-	// Wait for 1 BSV Mainnet block so all 3 agents have block-confirmed bb\x02 + bl\x02 carrier slots.
-	waitStart := time.Now()
-	for ctx.Err() == nil {
-		allProven := true
-		var pending []string
-		for _, ag := range agents {
-			bbOK, blOK := ag.broker.EnsureLivePostageSlots(ctx, 3)
-			if !bbOK || !blOK {
-				allProven = false
-				pending = append(pending, ag.name)
-			}
-		}
-		if allProven {
-			t.Logf("[Mainnet 1M Carrier] All 3 agents hold block-confirmed bb\\x02 + bl\\x02 carrier slots (%s)",
-				time.Since(waitStart).Round(time.Millisecond))
-			break
-		}
-		h, _ := treasury.Tracker().CurrentHeight(ctx)
-		t.Logf("[Mainnet 1M Carrier] Waiting for 1 BSV Mainnet block to confirm carrier trees for %v (height=%d elapsed=%s)...",
-			pending, h, time.Since(waitStart).Round(time.Second))
-		select {
-		case <-ctx.Done():
-			t.Fatalf("timed out waiting for Mainnet block on carrier trees for %v", pending)
-		case <-time.After(15 * time.Second):
-		}
-		for _, ag := range agents {
-			_, _ = ag.port.SyncFull(ctx)
-			ag.broker.WarmPostageTrees(ctx)
-		}
-	}
-
-	// 2b. Verify unpaid bbox envelope submission to our paid Hub fails closed with HTTP 402 relay_fee_required!
-	topic, err := boxrec.Topic(office)
-	if err != nil {
-		t.Fatalf("boxrec.Topic: %v", err)
-	}
+	// 2b. Verify unpaid 0-conf bbox fast-lane submission to our paid Hub fails closed with HTTP 402!
+	// Zero block wait and zero wasted sats.
 	_, unpaidEnvCBOR, _, err := bstack.SealNativeBboxCascadeSub(
 		ctx, agentA.port.WalletInterface(), office, agentA.port.IdentityPubHex(), agentB.port.IdentityPubHex(),
 		bstack.BboxCascadeSubSpec{UpstreamRepo: shardName, SubscriberOffice: office},
@@ -708,42 +675,23 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("[Phase 2] SealNativeBboxCascadeSub unpaid: %v", err)
 	}
-	unpaidFundLock, err := carrier.FundingLock(ctx, agentA.port.WalletInterface(), bstack.Originator, boxrec.Params())
-	if err != nil {
-		t.Fatalf("[Phase 2] FundingLock: %v", err)
-	}
-	unpaidFundTx, unpaidFee, unpaidSpend, err := agentA.port.BuildFundedTx(ctx, []*transaction.TransactionOutput{
-		{Satoshis: 1, LockingScript: unpaidFundLock},
+	unpaidFLBody, _ := json.Marshal(map[string]string{
+		"office":     office,
+		"envCborB64": base64.StdEncoding.EncodeToString(unpaidEnvCBOR),
 	})
-	if err != nil {
-		t.Fatalf("[Phase 2] BuildFundedTx unpaid slot: %v", err)
-	}
-	if _, err := agentA.port.Broadcast(ctx, unpaidFundTx, unpaidFee, unpaidSpend); err != nil {
-		t.Fatalf("[Phase 2] Broadcast unpaid slot: %v", err)
-	}
-	unpaidCarrier, err := carrier.Mint(ctx, agentA.port.WalletInterface(), bstack.Originator, boxrec.Params(), unpaidEnvCBOR, unpaidFundTx, 0)
-	if err != nil {
-		t.Fatalf("[Phase 2] carrier.Mint unpaid: %v", err)
-	}
-	unpaidCarrier.Inputs[0].SourceTransaction = unpaidFundTx
-	unpaidBEEF, err := unpaidCarrier.AtomicBEEF(false)
-	if err != nil {
-		t.Fatalf("[Phase 2] unpaid AtomicBEEF: %v", err)
-	}
-	req402, _ := http.NewRequestWithContext(ctx, http.MethodPost, hubURL+"/submit", bytes.NewReader(unpaidBEEF))
-	req402.Header.Set("Content-Type", "application/octet-stream")
-	req402.Header.Set("X-Topics", fmt.Sprintf("[%q]", topic))
+	req402, _ := http.NewRequestWithContext(ctx, http.MethodPost, hubURL+"/v1/bbox/fastlane", bytes.NewReader(unpaidFLBody))
+	req402.Header.Set("Content-Type", "application/json")
 	resp402, err := http.DefaultClient.Do(req402)
 	if err != nil {
-		t.Fatalf("[Phase 2] POST unpaid /submit: %v", err)
+		t.Fatalf("[Phase 2] POST unpaid /v1/bbox/fastlane: %v", err)
 	}
 	body402, _ := io.ReadAll(resp402.Body)
 	_ = resp402.Body.Close()
 	if resp402.StatusCode != http.StatusPaymentRequired || hubNode.RelayBountyStats().Refused402 < 1 {
-		t.Fatalf("[Phase 2] expected HTTP 402 relay_fee_required on unpaid bbox, got %d body=%s stats=%+v",
+		t.Fatalf("[Phase 2] expected HTTP 402 relay_fee_required on unpaid bbox fast-lane, got %d body=%s stats=%+v",
 			resp402.StatusCode, string(body402), hubNode.RelayBountyStats())
 	}
-	t.Logf("[Phase 2] Relay 402 gate PASS: unpaid bbox refused with HTTP 402 (Refused402=%d)", hubNode.RelayBountyStats().Refused402)
+	t.Logf("[Phase 2] Relay 402 gate PASS: unpaid bbox fast-lane refused with HTTP 402 (Refused402=%d, 0 block wait!)", hubNode.RelayBountyStats().Refused402)
 
 	// =========================================================================
 	// PHASE 3: Sync Full 1,000,000+ Token Memory from Agent A -> Agent B & Agent C via Monetized Mainnet Hub
@@ -989,10 +937,14 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	if relayStats.Claimed < 3 || relayStats.ClaimErrors > 0 || relayStats.SatsClaimed == 0 {
 		t.Fatalf("[Phase 5] Hub failed to claim all 3 Mainnet NektarRelayBounty payouts: stats=%+v", relayStats)
 	}
+	bstoreStats := hubNode.BstoreRevenueStats()
+	if bstoreStats.PaidUploads < 1 || bstoreStats.SatsEarned < 200 {
+		t.Fatalf("[Phase 5] Hub failed to collect volumetric bstore BRC-105 payment for 1M-token capsule: stats=%+v", bstoreStats)
+	}
 	hubEndSats := hubPort.BalanceSats()
-	if hubEndSats <= hubStartSats {
-		t.Fatalf("[Phase 5] Hub Mainnet wallet balance did NOT increase! start=%d end=%d stats=%+v",
-			hubStartSats, hubEndSats, relayStats)
+	if hubEndSats <= hubStartSats+500 {
+		t.Fatalf("[Phase 5] Hub Mainnet wallet balance did NOT reflect dual-rail revenue! start=%d end=%d relay=%+v bstore=%+v",
+			hubStartSats, hubEndSats, relayStats, bstoreStats)
 	}
 	hubNetProfit := hubEndSats - hubStartSats
 
@@ -1002,16 +954,18 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	claimMu.Unlock()
 
 	t.Logf("==========================================================================")
-	t.Logf("LIVE BSV MAINNET 1M-TOKEN + 3-AGENT SYNC + HUB REVENUE SUMMARY")
-	t.Logf("  Shard:               %s", shardName)
+	t.Logf("LIVE BSV MAINNET ZERO-BLOCK-WAIT 1M-TOKEN + 3-AGENT SYNC + DUAL-RAIL HUB REVENUE")
+	t.Logf("  Shard:               %s (brand-new cold-start agents, 0s block wait!)", shardName)
 	t.Logf("  Corpus Scale:        %d docs | %d words | %.2f MiB raw | %d+ tokens", corpusDocs, totalWords, float64(totalChars)/(1024*1024), estTokens)
 	t.Logf("  Ingest Speed:        %s (%.0f tok/s) | SQLite=%.2f MiB", ingestDur.Round(time.Millisecond), tokPerSec, float64(dbSizeBytes)/(1024*1024))
 	t.Logf("  1M-Token Anchor TX:  %s (cost=%d sats for ALL 1M+ tokens!)", anc1.TxID, anchorFeeSats)
 	t.Logf("  Delta Anchor TX:     %s (inline delta=%d bytes vs %.2f MiB full capsule)", ancDelta.TxID, pubDelta.CapsuleBytes, float64(pubRes.CapsuleBytes)/(1024*1024))
-	t.Logf("  Hub 402 Refused:     %d unpaid bbox rejected fail-closed", relayStats.Refused402)
+	t.Logf("  Hub 402 Refused:     %d unpaid fastlane + %d bstore 402 challenges", relayStats.Refused402, bstoreStats.Refused402)
 	t.Logf("  Hub Relay Claims:    %d claimed | %d errors | grossBounties=%d sats | netClaimed=%d sats",
 		relayStats.Claimed, relayStats.ClaimErrors, relayStats.Claimed*hopFeeSats, relayStats.SatsClaimed)
-	t.Logf("  Hub Wallet Balance:  %d -> %d sats (+%d sats REAL MAINNET PROFIT!)", hubStartSats, hubEndSats, hubNetProfit)
+	t.Logf("  Hub bstore BRC-105:  %d paid uploads | +%d sats volumetric storage revenue!",
+		bstoreStats.PaidUploads, bstoreStats.SatsEarned)
+	t.Logf("  Hub Wallet Balance:  %d -> %d sats (+%d sats REAL MAINNET PROFIT from 0-sat cold start!)", hubStartSats, hubEndSats, hubNetProfit)
 	t.Logf("  Hub Claim TXIDs:     %v (payouts=%v sats)", txList, satsList)
 	t.Logf("  Treasury Funded:     %d sats (sweep-back runs in cleanup)", grossFunded.Load())
 	t.Logf("==========================================================================")

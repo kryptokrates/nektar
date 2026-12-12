@@ -148,7 +148,12 @@ func (b *Broker) EnsureLivePostageSlots(ctx context.Context, minSlots uint32) (b
 	if err != nil || prod == nil || prod.Postage() == nil {
 		return bboxReady, false
 	}
-	_, blogsReady = prod.Postage().EnsureMinProvenSlots(ctx, w, minSlots)
+	if prod.Postage().HasReadySlot(ctx) {
+		return bboxReady, true
+	}
+	// LightBSV `blogs` (logrec.Admit) accepts 0-conf SPV carrier batches natively; warm 1 tree if empty.
+	_ = prod.Postage().WarmStock(ctx, w)
+	blogsReady = prod.Postage().HasReadySlot(ctx)
 	return bboxReady, blogsReady
 }
 

@@ -31,9 +31,10 @@ import (
 )
 
 const (
-	// bboxFundingTreeWidth pre-mints 16 equal-valued 1-sat bb\x02 slots per funding.Tree
-	// (keeping carrier BEEFs compact and avoiding ~500+ sat mint fees on newly funded agent wallets).
-	bboxFundingTreeWidth  = 32
+	// bboxFundingTreeWidth pre-mints 64 equal-valued 1-sat bb\x02 slots per funding.Tree
+	// with a 50% Ahead watermark (32 slots) so background tree refills confirm well before exhaustion.
+	bboxFundingTreeWidth  = 64
+	bboxFundingTreeAhead  = 32
 	bboxCarrierTreesKVKey = "bbox_carrier_trees_v1"
 	// Keep compressed envelopes <=8.5 KiB strictly inline inside Lightweb's 16 KiB boxrec.MaxContent
 	// ceiling (accounting for ~1.78x double-base64 + BRC-78 AEAD overhead: 700 + 1.78*8500 = 15,830 < 16,384)
@@ -456,7 +457,7 @@ func (b *Broker) ensureBboxPostage() *bstack.CarrierPostage {
 		Params:         boxrec.Params(),
 		Topic:          topic,
 		Width:          bboxFundingTreeWidth,
-		Ahead:          2,
+		Ahead:          bboxFundingTreeAhead,
 		Fund:           b.fundBboxCarrierTree,
 		LookupProof: func(ctx context.Context, txid string) (*transaction.MerklePath, uint32, bool) {
 			if b.mem == nil || b.mem.Chain() == nil {
@@ -905,7 +906,7 @@ func (b *Broker) ensureWalletBboxPostage() *bstack.CarrierPostage {
 		Params:         boxrec.Params(),
 		Topic:          topic,
 		Width:          bboxFundingTreeWidth,
-		Ahead:          1,
+		Ahead:          bboxFundingTreeAhead,
 		Fund:           b.fundBboxCarrierTree,
 		LookupProof: func(ctx context.Context, txid string) (*transaction.MerklePath, uint32, bool) {
 			if b.mem == nil || b.mem.Chain() == nil {

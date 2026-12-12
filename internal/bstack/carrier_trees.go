@@ -523,8 +523,8 @@ func (p *CarrierPostage) spendSlotLocked(ctx context.Context, protoWallet sdkwal
 		p.state.history = producer.Index(p.state.history, p.state.cur)
 		p.persistLocked()
 	}
-	if p.state.cur != nil && p.state.cur.Count > 0 && p.trees.Ahead >= p.state.cur.Count {
-		p.trees.Ahead = max(uint32(1), p.state.cur.Count/4)
+	if p.state.cur != nil && p.state.cur.Count > 0 && p.trees.Ahead > max(uint32(1), p.state.cur.Count/2) {
+		p.trees.Ahead = max(uint32(1), p.state.cur.Count/2)
 	}
 
 	p.trees.Fund = p.makeFundCallback(fundLock)
@@ -539,8 +539,8 @@ func (p *CarrierPostage) spendSlotLocked(ctx context.Context, protoWallet sdkwal
 	if cur := p.state.Current(); cur != nil {
 		cur.Next = vout + 1
 		p.activeRemaining.Store(cur.Remaining())
-		if cur.Count > 0 && p.trees.Ahead >= cur.Count {
-			p.trees.Ahead = max(uint32(1), cur.Count/4)
+		if cur.Count > 0 && p.trees.Ahead > max(uint32(1), cur.Count/2) {
+			p.trees.Ahead = max(uint32(1), cur.Count/2)
 		}
 		p.state.history = producer.Index(p.state.history, cur)
 	} else {
@@ -723,7 +723,14 @@ func (p *CarrierPostage) OnTxMined(txid string, height uint32, mp *transaction.M
 	for i := range p.state.history {
 		upgrade(&p.state.history[i])
 	}
-	if changed {
+	heldMatched := false
+	for _, ht := range p.trees.Held() {
+		if ht.Txid == txid {
+			heldMatched = true
+			break
+		}
+	}
+	if changed || heldMatched {
 		p.kept.Prove(txid, mp)
 		p.persistLocked()
 	}
@@ -831,8 +838,8 @@ func (p *CarrierPostage) WarmStock(ctx context.Context, protoWallet sdkwallet.In
 // HoldTree adopts or enqueues a pre-minted funding.Tree into the CarrierPostage state.
 func (p *CarrierPostage) HoldTree(rec funding.Tree) error {
 	p.mu.Lock()
-	if rec.Count > 0 && p.trees.Ahead > max(uint32(1), rec.Count/4) {
-		p.trees.Ahead = max(uint32(1), rec.Count/4)
+	if rec.Count > 0 && p.trees.Ahead > max(uint32(1), rec.Count/2) {
+		p.trees.Ahead = max(uint32(1), rec.Count/2)
 	}
 	if p.state.cur == nil || p.state.cur.Remaining() == 0 {
 		_ = p.state.Adopt(rec)
@@ -872,42 +879,95 @@ func (p *CarrierPostage) PostageDepth() int {
 	return total
 }
 
-// HasProvenSlot reports whether the active funding.Tree currently holds at least one unused
-// carrier slot backed by a mined BUMP (refreshing via LookupProof once if needed).
+// HasReadySlot reports whether this CarrierPostage holds at least one unused carrier slot backed
+// by either a mined BUMP or a 0-conf SPV BEEF (used by protocols such as LightBSV `blogs` whose
+// TopicManager admits 0-conf carrier batches directly without waiting for a funding-tree block).
+func (p *CarrierPostage) HasReadySlot(ctx context.Context) bool {
+	if p == nil {
+		return false
+	}
+	_ = ctx
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	if p.state.cur != nil && p.state.cur.Remaining() > 0 && (p.state.cur.BumpHex != "" || p.state.cur.BeefHex != "") {
+		return true
+	}
+	for _, ht := range p.trees.Held() {
+		if ht.Remaining() > 0 && (ht.BumpHex != "" || ht.BeefHex != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// HasProvenSlot reports whether the active or held funding trees currently hold at least one unused
+// carrier slot backed by a mined BUMP (refreshing via LookupProof once if needed and promoting a
+// proven standby tree if `cur` is empty or still unmined).
 func (p *CarrierPostage) HasProvenSlot(ctx context.Context) bool {
 	if p == nil {
 		return false
 	}
 	p.mu.Lock()
-	if p.closed || p.state.cur == nil || p.state.cur.Remaining() == 0 {
+	if p.closed {
 		p.mu.Unlock()
 		return false
 	}
-	if p.state.cur.BumpHex != "" {
+	if p.state.cur != nil && p.state.cur.Remaining() > 0 && p.state.cur.BumpHex != "" {
 		p.mu.Unlock()
 		return true
 	}
-	txid := p.state.cur.Txid
+	var unminedTxIDs []string
+	if p.state.cur != nil && p.state.cur.Remaining() > 0 && p.state.cur.Txid != "" {
+		unminedTxIDs = append(unminedTxIDs, p.state.cur.Txid)
+	}
+	for _, ht := range p.trees.Held() {
+		if ht.Remaining() == 0 {
+			continue
+		}
+		if ht.BumpHex != "" {
+			// Promote an already-proven standby tree when cur is empty or still unmined.
+			_ = p.state.Adopt(ht)
+			p.activeRemaining.Store(ht.Remaining())
+			p.mu.Unlock()
+			return true
+		}
+		if ht.Txid != "" {
+			unminedTxIDs = append(unminedTxIDs, ht.Txid)
+		}
+	}
 	lookup := p.cfg.LookupProof
 	p.mu.Unlock()
 
-	if lookup == nil || txid == "" {
+	if lookup == nil || len(unminedTxIDs) == 0 {
 		return false
 	}
-	mp, h, ok := lookup(ctx, txid)
-	if !ok || mp == nil {
-		return false
+	for _, txid := range unminedTxIDs {
+		if mp, h, ok := lookup(ctx, txid); ok && mp != nil {
+			p.OnTxMined(txid, h, mp)
+		}
 	}
-	p.OnTxMined(txid, h, mp)
 	p.mu.Lock()
-	proven := p.state.cur != nil && p.state.cur.Remaining() > 0 && p.state.cur.BumpHex != ""
-	p.mu.Unlock()
-	return proven
+	defer p.mu.Unlock()
+	if p.state.cur != nil && p.state.cur.Remaining() > 0 && p.state.cur.BumpHex != "" {
+		return true
+	}
+	for _, ht := range p.trees.Held() {
+		if ht.Remaining() > 0 && ht.BumpHex != "" {
+			_ = p.state.Adopt(ht)
+			p.activeRemaining.Store(ht.Remaining())
+			return true
+		}
+	}
+	return false
 }
 
-// EnsureMinProvenSlots guarantees the active funding.Tree holds at least `minSlots` unused slots
-// backed by a mined BUMP (minting and adopting one fresh `Width` tree at most once when `cur` is nil
-// or nearly exhausted, then refreshing its BUMP via `LookupProof` once mined).
+// EnsureMinProvenSlots guarantees the postage pool holds at least `minSlots` unused slots backed
+// by a mined BUMP. Crucially, if `cur` still has proven slots remaining (`0 < rem < minSlots`),
+// the newly minted replacement tree is queued via `HoldTree` (background standby) instead of
+// overwriting `cur`, so ongoing 0-conf sends never stall during rollover.
 func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet sdkwallet.Interface, minSlots uint32) (uint32, bool) {
 	if p == nil || protoWallet == nil {
 		return 0, false
@@ -922,17 +982,31 @@ func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet s
 		p.mu.Unlock()
 		return 0, false
 	}
+	var provenTotal, pendingUnmined uint32
 	if p.state.cur != nil {
 		rem := p.state.cur.Remaining()
-		if p.state.cur.BumpHex != "" && rem >= minSlots {
-			p.mu.Unlock()
-			return rem, true
+		if p.state.cur.BumpHex != "" {
+			provenTotal += rem
+		} else {
+			pendingUnmined += rem
 		}
-		if p.state.cur.BumpHex == "" && rem >= minSlots {
-			// Fresh funding tree already broadcast and awaiting its first mined block; do not re-mint.
-			p.mu.Unlock()
-			return 0, false
+	}
+	for _, ht := range p.trees.Held() {
+		rem := ht.Remaining()
+		if ht.BumpHex != "" {
+			provenTotal += rem
+		} else {
+			pendingUnmined += rem
 		}
+	}
+	if provenTotal >= minSlots {
+		p.mu.Unlock()
+		return provenTotal, true
+	}
+	if pendingUnmined >= minSlots {
+		// Fresh replacement tree already broadcast and awaiting its first mined block; do not re-mint.
+		p.mu.Unlock()
+		return provenTotal, false
 	}
 	fundLock := p.cachedFundLock
 	width := p.cfg.Width
@@ -944,7 +1018,7 @@ func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet s
 	if fundLock == nil {
 		derived, err := carrier.FundingLock(ctx, protoWallet, Originator, p.cfg.Params)
 		if err != nil {
-			return 0, false
+			return provenTotal, false
 		}
 		p.mu.Lock()
 		p.cachedFundLock = derived
@@ -952,19 +1026,19 @@ func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet s
 		fundLock = derived
 	}
 	if p.cfg.Fund == nil {
-		return 0, false
+		return provenTotal, false
 	}
 	tx, mp, h, err := p.cfg.Fund(ctx, fundLock, width)
 	if err != nil || tx == nil {
-		return 0, false
+		return provenTotal, false
 	}
 	actual := countLeadingMatchingOutputs(tx, fundLock)
 	if actual == 0 {
-		return 0, false
+		return provenTotal, false
 	}
 	beefHex, err := funding.KeepBEEF(tx, mp)
 	if err != nil {
-		return 0, false
+		return provenTotal, false
 	}
 	sats := p.cfg.OutputSats
 	if sats == 0 {
@@ -982,14 +1056,12 @@ func (p *CarrierPostage) EnsureMinProvenSlots(ctx context.Context, protoWallet s
 		Next:           0,
 		Funder:         "wallet",
 	}
-	p.mu.Lock()
-	_ = p.state.Adopt(rec)
-	p.activeRemaining.Store(rec.Remaining())
-	p.mu.Unlock()
-	if rec.BumpHex != "" && rec.Remaining() >= minSlots {
-		return rec.Remaining(), true
+	// Never overwrite a still-usable mined cur tree with an unmined replacement!
+	_ = p.HoldTree(rec)
+	if rec.BumpHex != "" {
+		provenTotal += rec.Remaining()
 	}
-	return 0, false
+	return provenTotal, provenTotal >= minSlots
 }
 
 // Close drains any background Ahead mints, proof refreshes, and pending group-commit state flushes cleanly.

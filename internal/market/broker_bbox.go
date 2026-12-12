@@ -346,6 +346,10 @@ func (b *Broker) deliverSealedBboxEnvelope(ctx context.Context, d sealedBboxDeli
 		return fallbackOrQueue(fmt.Errorf("market: no tm_bbox hub available for %s delivery", d.Box))
 	}
 	if !b.ensureLiveBboxPostageReady(ctx, d.UseWalletPostage, d.MintWallet) {
+		if flErr := b.tryDeliverBboxFastlane(ctx, d); flErr == nil {
+			observe("sent")
+			return nil
+		}
 		return fallbackOrQueue(ErrBboxTreeAwaitingBlock)
 	}
 	var (
@@ -564,6 +568,10 @@ func (b *Broker) mintBboxCarrierBEEF(ctx context.Context, protoWallet sdkwallet.
 }
 
 func (b *Broker) publishBboxReceiptWithSecretAsync(hubURL, office, envTxID, relaySecretHex string, created uint64) {
+	if strings.HasPrefix(envTxID, fastlaneTxPrefix) {
+		b.ackBboxFastlaneAsync(hubURL, strings.TrimPrefix(envTxID, fastlaneTxPrefix), relaySecretHex)
+		return
+	}
 	if b.disc == nil || b.engine == nil || b.engine.signer == nil || len(envTxID) != 64 || strings.HasPrefix(envTxID, "br-") {
 		return
 	}
@@ -955,6 +963,10 @@ func (b *Broker) publishWalletBboxReceiptAsync(hubURL, office, envTxID string, c
 }
 
 func (b *Broker) publishWalletBboxReceiptWithSecretAsync(hubURL, office, envTxID, relaySecretHex string, created uint64) {
+	if strings.HasPrefix(envTxID, fastlaneTxPrefix) {
+		b.ackBboxFastlaneAsync(hubURL, strings.TrimPrefix(envTxID, fastlaneTxPrefix), relaySecretHex)
+		return
+	}
 	if b.disc == nil || b.mem == nil || b.mem.Chain() == nil || b.mem.Chain().WalletInterface() == nil || len(envTxID) != 64 || strings.HasPrefix(envTxID, "br-") {
 		return
 	}

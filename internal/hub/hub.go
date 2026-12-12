@@ -236,6 +236,7 @@ type Node struct {
 	maxPushHops         int
 	peerPusher          *peerPushHub
 	relayMgr            *hubRelayManager
+	bboxFastlane        *hubBboxFastlane
 	httpClient          *http.Client
 	metricsToken        string
 	startedAt           time.Time
@@ -755,6 +756,7 @@ func (n *Node) mountAllModules(cfg Config, getenv func(string) string, stateBase
 		if len(bCfg.Offices) > 0 {
 			n.defaultBboxOffice = bCfg.Offices[0]
 		}
+		n.bboxFastlane = newHubBboxFastlane()
 	}
 
 	// 4. blogs (tm_log_<stream>, ls_log).

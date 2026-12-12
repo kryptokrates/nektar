@@ -21,6 +21,7 @@ type HubRelayDescriptor struct {
 	HubPubKey       string   `json:"hubPubKey"`
 	HubPKHHex       string   `json:"hubPkhHex"`
 	MinRelayFeeSats uint64   `json:"minRelayFeeSats"`
+	Fastlane        bool     `json:"fastlane,omitempty"`
 	Peers           []string `json:"peers,omitempty"`
 }
 

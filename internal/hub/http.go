@@ -73,6 +73,11 @@ func (n *Node) Handler() http.Handler {
 	if n.sseTopics != nil {
 		mux.Handle("GET /v1/events/topics", n.sseTopics)
 	}
+	if n.bboxFastlane != nil {
+		mux.Handle("POST /v1/bbox/fastlane", n.withBRC104Optional(http.HandlerFunc(n.handleBboxFastlaneSubmit)))
+		mux.Handle("GET /v1/bbox/fastlane/inbox", n.withBRC104Optional(http.HandlerFunc(n.handleBboxFastlaneInbox)))
+		mux.Handle("POST /v1/bbox/fastlane/ack", n.withBRC104Optional(http.HandlerFunc(n.handleBboxFastlaneAck)))
+	}
 	if n.chirpHost != nil {
 		n.chirpHost.RegisterUploadAndObjectRoutes(mux)
 	}

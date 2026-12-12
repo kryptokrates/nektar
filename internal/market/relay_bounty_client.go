@@ -117,6 +117,23 @@ func (b *Broker) fundRelayBountyHeader(
 	carrierBEEF []byte,
 	relaySecretHex string,
 ) (string, error) {
+	_, hasSecret := bstack.DecodeRelaySecretHex(relaySecretHex)
+	if !hasSecret || b == nil || b.disc == nil || b.mem == nil || b.mem.Chain() == nil {
+		return "", nil
+	}
+	_, carrierTx, _, err := guard.ParseBEEF(carrierBEEF, guard.DefaultBound)
+	if err != nil || carrierTx == nil {
+		return "", fmt.Errorf("market: parse carrier BEEF for relay bounty: %w", err)
+	}
+	return b.fundRelayBountyHeaderForCommit(ctx, hosts, carrier.Commitment(carrierTx), relaySecretHex)
+}
+
+func (b *Broker) fundRelayBountyHeaderForCommit(
+	ctx context.Context,
+	hosts []string,
+	envCommit [32]byte,
+	relaySecretHex string,
+) (string, error) {
 	secret, hasSecret := bstack.DecodeRelaySecretHex(relaySecretHex)
 	if !hasSecret || b == nil || b.disc == nil || b.mem == nil || b.mem.Chain() == nil {
 		return "", nil
@@ -128,11 +145,6 @@ func (b *Broker) fundRelayBountyHeader(
 	if len(paidHops) == 0 {
 		return "", nil
 	}
-	_, carrierTx, _, err := guard.ParseBEEF(carrierBEEF, guard.DefaultBound)
-	if err != nil || carrierTx == nil {
-		return "", fmt.Errorf("market: parse carrier BEEF for relay bounty: %w", err)
-	}
-	envCommit := carrier.Commitment(carrierTx)
 	envCommitHex := hex.EncodeToString(envCommit[:])
 
 	if existingHdr := b.lookupExistingRelayBountyHeader(envCommitHex); existingHdr != "" {

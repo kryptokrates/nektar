@@ -97,6 +97,7 @@ type HubRelayDescriptor struct {
 	HubPubKey       string   `json:"hubPubKey"`
 	HubPKHHex       string   `json:"hubPkhHex"`
 	MinRelayFeeSats uint64   `json:"minRelayFeeSats"`
+	Fastlane        bool     `json:"fastlane,omitempty"`
 	Peers           []string `json:"peers,omitempty"`
 }
 
@@ -292,12 +293,13 @@ func (m *hubRelayManager) saveLocked() {
 // RelayDescriptor returns this Hub's public zero-credit relay bounty policy & peer graph.
 func (n *Node) RelayDescriptor() HubRelayDescriptor {
 	if n == nil || n.relayMgr == nil {
-		return HubRelayDescriptor{}
+		return HubRelayDescriptor{Fastlane: n != nil && n.bboxFastlane != nil}
 	}
 	return HubRelayDescriptor{
 		HubPubKey:       n.relayMgr.hubPubHex,
 		HubPKHHex:       hex.EncodeToString(n.relayMgr.hubPKH),
 		MinRelayFeeSats: n.relayMgr.minFeeSats,
+		Fastlane:        n.bboxFastlane != nil,
 		Peers:           append([]string(nil), n.gaspPeers...),
 	}
 }
@@ -602,7 +604,11 @@ func (n *Node) sweepRelayBountiesForReceipt(ctx context.Context, rcpt *boxrec.Re
 		return
 	}
 	secrets := bstack.ParseRelaySecretsFromReceipt(rcpt)
-	if len(secrets) == 0 {
+	n.sweepRelayBountiesForSecrets(ctx, secrets)
+}
+
+func (n *Node) sweepRelayBountiesForSecrets(ctx context.Context, secrets map[[32]byte][32]byte) {
+	if n == nil || n.relayMgr == nil || len(secrets) == 0 {
 		return
 	}
 

@@ -330,6 +330,9 @@ func (b *Broker) drainBboxHostsWithMode(ctx context.Context, syncDirect bool) bo
 			}
 		}
 	}
+	if b.drainBboxFastlaneHosts(ctx, bboxHosts, syncDirect) {
+		gotAny = true
+	}
 	return gotAny
 }
 

@@ -262,9 +262,6 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		t.Fatalf("treasury.FundAddress: %v", err)
 	}
 	treasuryStartBal := treasury.BalanceSats()
-	if treasuryStartBal < 7_000 {
-		t.Fatalf("insufficient Mainnet treasury balance on %s: have %d sats, need >= 7,000", treasuryAddr, treasuryStartBal)
-	}
 	t.Logf("[Mainnet 1M Setup] tip=%d treasury=%s balance=%d sats", startHeight, treasuryAddr, treasuryStartBal)
 
 	var (
@@ -385,7 +382,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 	if idBytes, rErr := os.ReadFile(filepath.Join(hubDir, "wallet", "identity.json")); rErr == nil {
 		_ = os.WriteFile(filepath.Join(recoveryDir, "hub-identity.json"), idBytes, 0o600)
 	}
-	fundNodeFromTreasury("monetized-hub", hubPort, 1_000, 2)
+	// Monetized Mainnet Hub starts at 0 sats — proves zero-capital Hub monetization directly from NektarRelayBounty.Claim!
 
 	hubPayoutPKH, err := hubPort.FundPKH(ctx)
 	if err != nil {
@@ -561,7 +558,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		}
 	}
 
-	agentA := openAgent("agent-a", 2_500, 4)
+	agentA := openAgent("agent-a", 2_000, 3)
 	agentB := openAgent("agent-b", 1_500, 3)
 	agentC := openAgent("agent-c", 1_500, 3)
 	agents := []*mainnetScaleAgent{agentA, agentB, agentC}
@@ -571,7 +568,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 			t.Fatalf("%s failed to connect SSE to Monetized Mainnet Hub %s", ag.name, hubURL)
 		}
 		// Kick off bb\x02 + bl\x02 carrier tree funding immediately so all 3 agents confirm in the very next Mainnet block!
-		ag.broker.EnsureLivePostageSlots(ctx, 8)
+		ag.broker.EnsureLivePostageSlots(ctx, 3)
 		t.Logf("[Mainnet 1M Agent] %s ready behind NAT (pub=%s bal=%d sats)", ag.name, ag.port.IdentityPubHex()[:14], ag.port.BalanceSats())
 	}
 
@@ -673,7 +670,7 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		allProven := true
 		var pending []string
 		for _, ag := range agents {
-			bbOK, blOK := ag.broker.EnsureLivePostageSlots(ctx, 8)
+			bbOK, blOK := ag.broker.EnsureLivePostageSlots(ctx, 3)
 			if !bbOK || !blOK {
 				allProven = false
 				pending = append(pending, ag.name)

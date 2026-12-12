@@ -49,8 +49,14 @@ func IsLoopbackURL(raw string) bool {
 }
 
 // ShouldRequireAuth reports whether the server must require authentication (BRC-104 and/or bearer tokens).
-// Auth is mandatory in containers, on non-loopback binds, behind reverse proxies (non-loopback PublicURL
-// or NEKTAR_TRUST_PROXY=1), and on BSV mainnet even when bound to loopback.
+//
+// Auth is required on EVERY network, including bare-metal loopback testnet/regtest/memory: without
+// tokens every local process was treated as the owner (Level 100), silently disabling docked-app
+// clearance isolation (L25 vs Locked L80) exactly where users first try Nektar.
+//
+// NEKTAR_INSECURE_LOOPBACK=1 restores the legacy unauthenticated local-owner mode for CI/dev scripts,
+// but only on non-mainnet bare-metal loopback binds (never in containers, behind proxies, or on main).
+// Liveness probes (GET /healthz, GET /v1/health) are always unauthenticated and expose no data.
 func ShouldRequireAuth(listenAddr, publicURL, network string) bool {
 	if IsContainerEnv() || IsNonLoopbackListen(listenAddr) {
 		return true
@@ -61,7 +67,10 @@ func ShouldRequireAuth(listenAddr, publicURL, network string) bool {
 	if os.Getenv("NEKTAR_TRUST_PROXY") == "1" {
 		return true
 	}
-	return core.NormalizeNetwork(network) == "main"
+	if core.NormalizeNetwork(network) == "main" {
+		return true
+	}
+	return os.Getenv("NEKTAR_INSECURE_LOOPBACK") != "1"
 }
 
 // ShouldAllowLoopbackBRC100Auth reports whether a bare-metal loopback browser dashboard

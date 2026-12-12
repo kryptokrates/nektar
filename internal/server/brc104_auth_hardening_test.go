@@ -257,12 +257,23 @@ func TestOpaqueSessionAndPairCodeNoEviction(t *testing.T) {
 func TestShouldRequireAuthAndEnvAlias(t *testing.T) {
 	t.Setenv("NEKTAR_CONTAINER", "")
 	t.Setenv("NEKTAR_TRUST_PROXY", "")
+	t.Setenv("NEKTAR_INSECURE_LOOPBACK", "")
+	for _, net := range []string{"testnet", "regtest", "memory", "main"} {
+		if !ShouldRequireAuth("127.0.0.1:18430", "", net) {
+			t.Fatalf("%s bare-metal loopback must require auth (clearance isolation)", net)
+		}
+	}
+	t.Setenv("NEKTAR_INSECURE_LOOPBACK", "1")
 	if ShouldRequireAuth("127.0.0.1:18430", "", "testnet") {
-		t.Fatal("testnet bare-metal loopback should not force requireAuth")
+		t.Fatal("NEKTAR_INSECURE_LOOPBACK=1 should allow legacy open loopback on testnet")
 	}
 	if !ShouldRequireAuth("127.0.0.1:18420", "", "main") {
-		t.Fatal("mainnet loopback must require auth")
+		t.Fatal("NEKTAR_INSECURE_LOOPBACK must never disable auth on mainnet")
 	}
+	if !ShouldRequireAuth("0.0.0.0:18430", "", "testnet") {
+		t.Fatal("NEKTAR_INSECURE_LOOPBACK must never disable auth on non-loopback binds")
+	}
+	t.Setenv("NEKTAR_INSECURE_LOOPBACK", "")
 	if !ShouldRequireAuth("127.0.0.1:18430", "https://agent.example.com", "testnet") {
 		t.Fatal("non-loopback PublicURL behind local reverse proxy must require auth")
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
@@ -38,14 +40,41 @@ const (
 	maxUploadObjectsSession      = 1 << 14
 	defaultMaxUnclaimedBytes     = 512 << 20 // 512 MiB staged pool cap on embedded hub
 	DefaultBstoreFreeTierBytes   = 64 << 10  // 64 KiB free tier for small capsules
+	DefaultBstorePricePerMiBSats = 10        // default volumetric rate (10 sats/MiB, min 10 sats) on monetized Hubs
+	maxIssuedPaymentPrefixes     = 4096
+	issuedPaymentPrefixTTL       = 10 * time.Minute
 )
+
+// ChirpPaymentVerifier validates and internalizes a BRC-105 X-BSV-Payment header for an upload session.
+// consumePrefix validates that prefix was issued by this host to callerPubHex and marks it spent atomically.
+type ChirpPaymentVerifier func(
+	ctx context.Context,
+	callerPubHex string,
+	requiredSats uint64,
+	paymentHeader string,
+	consumePrefix func(prefix string) (uint64, bool),
+) error
+
+// ChirpRevenueStats snapshots cumulative volumetric bstore BRC-105 payment counters on ChirpHost.
+type ChirpRevenueStats struct {
+	PaidUploads uint64 `json:"paidUploads"`
+	SatsEarned  uint64 `json:"satsEarned"`
+	Refused402  uint64 `json:"refused402"`
+}
+
+type chirpIssuedPrefix struct {
+	owner        string
+	requiredSats uint64
+	expires      time.Time
+}
 
 // ChirpQuotaConfig configures disk, staging, PoW, and free-tier upload gates on ChirpHost.
 type ChirpQuotaConfig struct {
 	MinDiskFreeBytes     uint64
 	MinDiskFreeRatio     float64
 	MaxUnclaimedBytes    uint64
-	FreeTierMaxBytes     uint64 // when > 0, closures > FreeTierMaxBytes require X-BSV-Payment or X-Nektar-PoW
+	FreeTierMaxBytes     uint64 // when > 0, closures > FreeTierMaxBytes require X-BSV-Payment
+	PricePerMiBSats      uint64 // sats per MiB (ceil, min PricePerMiBSats) when EnforcePaidAboveFree is true
 	UploadPoWBits        int    // when > 0, requires stateless Hashcash X-Nektar-PoW on POST /chirp/v1/uploads
 	EnforcePaidAboveFree bool
 }
@@ -73,12 +102,18 @@ type ChirpHost struct {
 	auth        *auth104.Server
 	mux         *http.ServeMux
 
-	mu                sync.RWMutex
-	uploads           map[string]*chirpUploadSession
-	holdings          map[[32]byte]map[[32]byte]bool
-	totalUnclaimed    uint64
-	deny              *policy.DenyList
-	quotas            ChirpQuotaConfig
+	mu              sync.RWMutex
+	uploads         map[string]*chirpUploadSession
+	holdings        map[[32]byte]map[[32]byte]bool
+	totalUnclaimed  uint64
+	deny            *policy.DenyList
+	quotas          ChirpQuotaConfig
+	paymentVerifier ChirpPaymentVerifier
+	issuedPrefixes  map[string]chirpIssuedPrefix
+
+	paidUploads atomic.Uint64
+	satsEarned  atomic.Uint64
+	refused402  atomic.Uint64
 }
 
 // NewChirpHost opens or creates a BRC-104/167 CHIRP host under dir (or a temporary directory if dir == "").
@@ -134,18 +169,20 @@ func NewChirpHost(ctx context.Context, dir, baseURL string, walletIfc auth104.Wa
 	}
 
 	h := &ChirpHost{
-		dir:         dir,
-		ownsTempDir: ownsTemp,
-		baseURL:     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		store:       store,
-		auth:        authSrv,
-		uploads:     make(map[string]*chirpUploadSession),
-		holdings:    make(map[[32]byte]map[[32]byte]bool),
+		dir:            dir,
+		ownsTempDir:    ownsTemp,
+		baseURL:        strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		store:          store,
+		auth:           authSrv,
+		uploads:        make(map[string]*chirpUploadSession),
+		holdings:       make(map[[32]byte]map[[32]byte]bool),
+		issuedPrefixes: make(map[string]chirpIssuedPrefix),
 		quotas: ChirpQuotaConfig{
 			MinDiskFreeBytes:  256 << 20,
 			MinDiskFreeRatio:  0.02,
 			MaxUnclaimedBytes: defaultMaxUnclaimedBytes,
 			FreeTierMaxBytes:  DefaultBstoreFreeTierBytes,
+			PricePerMiBSats:   DefaultBstorePricePerMiBSats,
 		},
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "roots"), 0o700); err != nil {
@@ -211,6 +248,114 @@ func (h *ChirpHost) SetQuotaConfig(q ChirpQuotaConfig) {
 	h.mu.Lock()
 	h.quotas = q
 	h.mu.Unlock()
+}
+
+// QuotaConfig returns a copy of ChirpHost's current quota configuration.
+func (h *ChirpHost) QuotaConfig() ChirpQuotaConfig {
+	if h == nil {
+		return ChirpQuotaConfig{}
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.quotas
+}
+
+// SetPaymentVerifier wires a BRC-105 payment verifier (SPV + BRC-29 internalization) for closures
+// above FreeTierMaxBytes when EnforcePaidAboveFree is enabled.
+func (h *ChirpHost) SetPaymentVerifier(fn ChirpPaymentVerifier) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.paymentVerifier = fn
+	h.mu.Unlock()
+}
+
+// RevenueStats snapshots cumulative volumetric bstore BRC-105 payment counters on this ChirpHost.
+func (h *ChirpHost) RevenueStats() ChirpRevenueStats {
+	if h == nil {
+		return ChirpRevenueStats{}
+	}
+	return ChirpRevenueStats{
+		PaidUploads: h.paidUploads.Load(),
+		SatsEarned:  h.satsEarned.Load(),
+		Refused402:  h.refused402.Load(),
+	}
+}
+
+func calcChirpUploadFee(declaredBytes, pricePerMiBSats uint64) uint64 {
+	rate := pricePerMiBSats
+	if rate == 0 {
+		rate = DefaultBstorePricePerMiBSats
+	}
+	if declaredBytes == 0 {
+		return rate
+	}
+	mibs := (declaredBytes + (1 << 20) - 1) / (1 << 20)
+	if mibs == 0 {
+		mibs = 1
+	}
+	return max(rate, mibs*rate)
+}
+
+func (h *ChirpHost) issuePaymentChallenge(ownerLower string, requiredSats uint64, desc string) auth104.Reply {
+	var raw [16]byte
+	_, _ = rand.Read(raw[:])
+	prefix := base64.StdEncoding.EncodeToString(raw[:])
+	now := time.Now()
+	h.mu.Lock()
+	if h.issuedPrefixes == nil {
+		h.issuedPrefixes = make(map[string]chirpIssuedPrefix)
+	}
+	if len(h.issuedPrefixes) >= maxIssuedPaymentPrefixes {
+		for k, v := range h.issuedPrefixes {
+			if now.After(v.expires) {
+				delete(h.issuedPrefixes, k)
+			}
+		}
+		if len(h.issuedPrefixes) >= maxIssuedPaymentPrefixes {
+			for k := range h.issuedPrefixes {
+				delete(h.issuedPrefixes, k)
+				break
+			}
+		}
+	}
+	h.issuedPrefixes[prefix] = chirpIssuedPrefix{
+		owner:        ownerLower,
+		requiredSats: requiredSats,
+		expires:      now.Add(issuedPaymentPrefixTTL),
+	}
+	h.mu.Unlock()
+	h.refused402.Add(1)
+	return auth104.Error(
+		http.StatusPaymentRequired,
+		"ERR_PAYMENT_REQUIRED",
+		desc,
+		"X-BSV-Payment-Version", "1.0",
+		"X-BSV-Payment-Satoshis-Required", strconv.FormatUint(requiredSats, 10),
+		"X-BSV-Payment-Derivation-Prefix", prefix,
+	)
+}
+
+func (h *ChirpHost) consumeIssuedPrefixFor(ownerLower string) func(prefix string) (uint64, bool) {
+	return func(prefix string) (uint64, bool) {
+		key := strings.TrimSpace(prefix)
+		if key == "" {
+			return 0, false
+		}
+		now := time.Now()
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		rec, ok := h.issuedPrefixes[key]
+		if !ok {
+			return 0, false
+		}
+		delete(h.issuedPrefixes, key)
+		if now.After(rec.expires) || rec.owner != ownerLower {
+			return 0, false
+		}
+		return rec.requiredSats, true
+	}
 }
 
 func (h *ChirpHost) sweepExpiredUploadsLocked(now time.Time) [][32]byte {
@@ -351,6 +496,7 @@ func (h *ChirpHost) handleUploadCreate(w http.ResponseWriter, r *http.Request) {
 	h.mu.RLock()
 	q := h.quotas
 	dl := h.deny
+	payVerifier := h.paymentVerifier
 	h.mu.RUnlock()
 	if err := core.CheckDiskCircuitBreaker(h.dir, q.MinDiskFreeBytes, q.MinDiskFreeRatio); err != nil {
 		auth104.Write(w, auth104.Error(http.StatusInsufficientStorage, "ERR_DISK_FULL", err.Error()))
@@ -366,7 +512,7 @@ func (h *ChirpHost) handleUploadCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	subnetKey := core.ClientSubnetSybilKey(r, core.TrustedProxiesFromEnv(), core.ProcessHMACSalt())
-	h.auth.Serve(w, r, 4<<10, func(_ context.Context, reqHTTP *http.Request, body []byte, who *auth104.Caller) auth104.Reply {
+	h.auth.Serve(w, r, 4<<10, func(ctx context.Context, reqHTTP *http.Request, body []byte, who *auth104.Caller) auth104.Reply {
 		if who == nil {
 			return auth104.Error(http.StatusUnauthorized, "ERR_AUTH_REQUIRED", "an upload session is opened over BRC-104 authentication")
 		}
@@ -396,14 +542,26 @@ func (h *ChirpHost) handleUploadCreate(w http.ResponseWriter, r *http.Request) {
 			}
 			declared = v
 		}
+		ownerLower := strings.ToLower(who.Hex)
 		if q.EnforcePaidAboveFree && q.FreeTierMaxBytes > 0 && (declared == 0 || declared > q.FreeTierMaxBytes) {
-			if strings.TrimSpace(reqHTTP.Header.Get("X-BSV-Payment")) == "" {
-				return auth104.Error(http.StatusPaymentRequired, "ERR_PAYMENT_REQUIRED",
-					fmt.Sprintf("free bstore tier is capped at %d bytes; provide BRC-105 X-BSV-Payment for larger closures", q.FreeTierMaxBytes))
+			requiredSats := calcChirpUploadFee(declared, q.PricePerMiBSats)
+			payHdr := strings.TrimSpace(reqHTTP.Header.Get("X-BSV-Payment"))
+			if payHdr == "" {
+				return h.issuePaymentChallenge(
+					ownerLower,
+					requiredSats,
+					fmt.Sprintf("free bstore tier is capped at %d bytes; pay %d sats via BRC-105 X-BSV-Payment", q.FreeTierMaxBytes, requiredSats),
+				)
+			}
+			if payVerifier != nil {
+				if err := payVerifier(ctx, ownerLower, requiredSats, payHdr, h.consumeIssuedPrefixFor(ownerLower)); err != nil {
+					return h.issuePaymentChallenge(ownerLower, requiredSats, "bstore payment rejected: "+err.Error())
+				}
+				h.paidUploads.Add(1)
+				h.satsEarned.Add(requiredSats)
 			}
 		}
 		now := time.Now()
-		ownerLower := strings.ToLower(who.Hex)
 		var idBuf [16]byte
 		_, _ = rand.Read(idBuf[:])
 		sess := &chirpUploadSession{
@@ -537,6 +695,12 @@ func (h *ChirpHost) uploadObject(method, id string, obj [32]byte, body []byte, w
 	if !had {
 		if nextSessBytes > MaxChirpTotalBytes {
 			return auth104.Error(http.StatusRequestEntityTooLarge, "ERR_TOO_LARGE", "session staged bytes exceed max closure size")
+		}
+		if q.EnforcePaidAboveFree && sess.maxDeclared > 0 {
+			headroom := max(uint64(64<<10), sess.maxDeclared/16)
+			if nextSessBytes > sess.maxDeclared+headroom {
+				return auth104.Error(http.StatusRequestEntityTooLarge, "ERR_TOO_LARGE", "staged bytes exceed paid logicalLength declaration")
+			}
 		}
 		if q.EnforcePaidAboveFree && q.FreeTierMaxBytes > 0 && sess.maxDeclared <= q.FreeTierMaxBytes && nextSessBytes > q.FreeTierMaxBytes+4096 {
 			return auth104.Error(http.StatusPaymentRequired, "ERR_PAYMENT_REQUIRED", "staged bytes exceed unpaid free-tier quota")

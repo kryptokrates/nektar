@@ -108,8 +108,8 @@ func DefaultPolicy() *Policy {
 	return &Policy{
 		MaxSatsPerDeal:           5_000,
 		MaxSatsPerDay:            25_000,
-		MaxHubFeePerTxSats:       250,
-		MaxHubFeePerDaySats:      2_500,
+		MaxHubFeePerTxSats:       1_000,
+		MaxHubFeePerDaySats:      10_000,
 		ZeroConfMaxSats:          0,
 		ZeroConfMaxAggregateSats: 0,
 		AutoEscrowAbove:          DefaultEscrowMinSat,

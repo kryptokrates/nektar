@@ -875,6 +875,7 @@ func (n *Node) mountAllModules(cfg Config, getenv func(string) string, stateBase
 		chHost.SetAuth104(n.auth104)
 		chHost.SetDenyList(n.denyList)
 		n.chirpHost = chHost
+		n.configureChirpPayments(cfg, getenv)
 		n.modClosers = append(n.modClosers, chHost)
 	}
 

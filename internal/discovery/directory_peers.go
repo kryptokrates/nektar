@@ -820,7 +820,28 @@ func (s *Service) UploadChirpObjects(ctx context.Context, providers []string, ob
 	}
 	var walletIfc sdkwallet.Interface
 	if s.mem != nil && s.mem.Chain() != nil {
-		walletIfc = s.mem.Chain().WalletInterface()
+		if rawWallet := s.mem.Chain().WalletInterface(); rawWallet != nil {
+			s.mu.RLock()
+			approver := s.feeApprover
+			recorder := s.feeRecorder
+			s.mu.RUnlock()
+			if approver == nil {
+				const defaultMaxBstoreUploadSats uint64 = 5000
+				approver = func(_ string, sats uint64) error {
+					if sats > defaultMaxBstoreUploadSats {
+						return fmt.Errorf("discovery: bstore upload fee %d sats exceeds default safety cap %d sats", sats, defaultMaxBstoreUploadSats)
+					}
+					return nil
+				}
+			}
+			walletIfc = &gatedPaymentWallet{
+				Interface: rawWallet,
+				port:      s.mem.Chain(),
+				action:    "bstore_upload",
+				approver:  approver,
+				recorder:  recorder,
+			}
+		}
 	}
 	var lastErr error
 	stagedAny := false

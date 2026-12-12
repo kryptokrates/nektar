@@ -35,6 +35,17 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
+      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
+        with:
+          go-version-file: go.mod
+
+      - name: build browser receipt verifier (internal/verifycore -> js/wasm)
+        run: |
+          set -euo pipefail
+          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o site/verify/verifycore.wasm ./cmd/verifywasm
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" site/verify/wasm_exec.js
+          node site/verify/verify.check.mjs site/verify/wasm_exec.js site/verify/verifycore.wasm site/verify/sample.receipt.json
+
       - name: verify CI & fetch reproducible static binary (nektar-linux-amd64.tar.gz)
         id: resolve
         env:

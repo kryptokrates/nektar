@@ -24,6 +24,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/vector"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 type cachedGoGitProjection struct {
@@ -34,25 +35,18 @@ type cachedGoGitProjection struct {
 }
 
 const (
-	ReceiptsShard    = "__receipts__"
-	DealsShard       = "__deals__"
-	PoliciesShard    = "__policies__"
-	OntologyShard    = "__ontology__"
-	RevocationsShard = "__revocations__"
-	IdentityShard    = "__identity__"
-	AccessLogShard   = "__access__"
-	DecisionsShard   = "__decisions__"
+	ReceiptsShard    = verifycore.ReceiptsShard
+	DealsShard       = verifycore.DealsShard
+	PoliciesShard    = verifycore.PoliciesShard
+	OntologyShard    = verifycore.OntologyShard
+	RevocationsShard = verifycore.RevocationsShard
+	IdentityShard    = verifycore.IdentityShard
+	AccessLogShard   = verifycore.AccessLogShard
+	DecisionsShard   = verifycore.DecisionsShard
 )
 
 // IsSystemShard reports whether shard is a reserved internal Memory-as-Law shard anchored by NektarAnchor.
-func IsSystemShard(shard string) bool {
-	switch strings.TrimSpace(shard) {
-	case ReceiptsShard, DealsShard, PoliciesShard, OntologyShard, RevocationsShard, IdentityShard, AccessLogShard, DecisionsShard:
-		return true
-	default:
-		return false
-	}
-}
+func IsSystemShard(shard string) bool { return verifycore.IsSystemShard(shard) }
 
 func isValidShardRune(c rune) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
@@ -119,13 +113,13 @@ type SupersessionEvent struct {
 
 // Config configures a NektarMemory service instance.
 type Config struct {
-	PolicyText           string
-	PolicyDAGRules       []string // optional §14 Mangle Deductive Policy DAG rules (defaults to policy.DefaultPolicyDAGRules)
-	DatalogRules         []string
-	VerifyBaseURL        string   // e.g. http://127.0.0.1:8080/v1/verify
-	ModelID              reasoning.ModelIdentity
-	Embedder             vector.Embedder // optional pluggable semantic embedder (defaults to vector.NewFromEnv(); nil degrades cleanly)
-	PinnedEmbedderModel  string          // optional §2 pinned embedder model ID (refuses unpinned 60s hot-swap drift)
+	PolicyText          string
+	PolicyDAGRules      []string // optional §14 Mangle Deductive Policy DAG rules (defaults to policy.DefaultPolicyDAGRules)
+	DatalogRules        []string
+	VerifyBaseURL       string // e.g. http://127.0.0.1:8080/v1/verify
+	ModelID             reasoning.ModelIdentity
+	Embedder            vector.Embedder // optional pluggable semantic embedder (defaults to vector.NewFromEnv(); nil degrades cleanly)
+	PinnedEmbedderModel string          // optional §2 pinned embedder model ID (refuses unpinned 60s hot-swap drift)
 	EventBus            *eventbus.Bus
 }
 
@@ -146,60 +140,60 @@ type OntologyCommitResult struct {
 //   - Paper §14 Merkle-committed Mangle Deductive PolicyDAG authorization anchored in __policies__ (internal/policy),
 //   - Google Mangle Datalog + DL-Lite/OWL 2 RL ontology in __ontology__ + proof-carrying nektarr1 receipts (internal/reasoning).
 type Service struct {
-	mu               sync.RWMutex
-	keyMu            sync.Mutex
-	decisionMu       sync.Mutex
-	hookWG           sync.WaitGroup
-	shardLocks       [64]sync.Mutex
-	writeCoalescer   [64]shardCoalesceSlot
-	publicChirpMu    sync.RWMutex
-	publicChirps     map[[32]byte]struct{}
-	projCacheMu      sync.RWMutex
-	projCache        map[string]*cachedGoGitProjection
-	mergedCapMu      sync.RWMutex
-	mergedCapsules   map[string]string
-	db               *store.DB
-	port             *chain.Port
-	groups           *bstack.GroupRegistry
-	lattice          *lattice.Manager
-	objects          bstack.ObjectStore
-	policyText       string
-	policyCommit     *policy.PolicyCommitment
-	policyRef        *reasoning.FragmentRef
-	policyDAG        *policy.PolicyDAG
-	policyDAGRef     *reasoning.FragmentRef
-	rules            []string
-	committedRules   []reasoning.CommittedRule
-	ontologyHead     string
-	verifyBaseURL    string
-	modelID          reasoning.ModelIdentity
-	bus              *eventbus.Bus
-	onRemember       func(shard string)
-	onSupersede      func(ev SupersessionEvent)
-	revMu            sync.RWMutex
-	revocationSMT    *core.SparseMerkleTree
-	auditMu          sync.RWMutex
-	auditStreamName  string
-	auditStream      *bstack.BlogsStreamProducer
-	auditPublish     func(ctx context.Context, topic string, beef []byte) error
+	mu                    sync.RWMutex
+	keyMu                 sync.Mutex
+	decisionMu            sync.Mutex
+	hookWG                sync.WaitGroup
+	shardLocks            [64]sync.Mutex
+	writeCoalescer        [64]shardCoalesceSlot
+	publicChirpMu         sync.RWMutex
+	publicChirps          map[[32]byte]struct{}
+	projCacheMu           sync.RWMutex
+	projCache             map[string]*cachedGoGitProjection
+	mergedCapMu           sync.RWMutex
+	mergedCapsules        map[string]string
+	db                    *store.DB
+	port                  *chain.Port
+	groups                *bstack.GroupRegistry
+	lattice               *lattice.Manager
+	objects               bstack.ObjectStore
+	policyText            string
+	policyCommit          *policy.PolicyCommitment
+	policyRef             *reasoning.FragmentRef
+	policyDAG             *policy.PolicyDAG
+	policyDAGRef          *reasoning.FragmentRef
+	rules                 []string
+	committedRules        []reasoning.CommittedRule
+	ontologyHead          string
+	verifyBaseURL         string
+	modelID               reasoning.ModelIdentity
+	bus                   *eventbus.Bus
+	onRemember            func(shard string)
+	onSupersede           func(ev SupersessionEvent)
+	revMu                 sync.RWMutex
+	revocationSMT         *core.SparseMerkleTree
+	auditMu               sync.RWMutex
+	auditStreamName       string
+	auditStream           *bstack.BlogsStreamProducer
+	auditPublish          func(ctx context.Context, topic string, beef []byte) error
 	cascadeMu             sync.Mutex
 	cascadeNoticeDispatch CascadeNoticeDispatcher
 	cascadeSubDispatch    CascadeSubDispatcher
 	vecMu                 sync.RWMutex
-	hybridEmbedder         vector.Embedder
-	pinnedEmbedModel       string
-	vecByShard             map[string]*shardVectorIndex
-	vecModelID             string
-	queryVecMu             sync.Mutex
-	queryVecCache          map[string]cachedQueryVec
-	queryVecSF             singleflight.Group
-	spvBatchCacheMu        sync.RWMutex
-	spvBatchCache          map[string]*cachedVerifiedRecallBatch
-	spvBatchSF             singleflight.Group
-	backfillMu             sync.Mutex
-	backfillState          EmbeddingBackfillStatus
-	backfillWake           chan struct{}
-	backfillDone           chan struct{}
+	hybridEmbedder        vector.Embedder
+	pinnedEmbedModel      string
+	vecByShard            map[string]*shardVectorIndex
+	vecModelID            string
+	queryVecMu            sync.Mutex
+	queryVecCache         map[string]cachedQueryVec
+	queryVecSF            singleflight.Group
+	spvBatchCacheMu       sync.RWMutex
+	spvBatchCache         map[string]*cachedVerifiedRecallBatch
+	spvBatchSF            singleflight.Group
+	backfillMu            sync.Mutex
+	backfillState         EmbeddingBackfillStatus
+	backfillWake          chan struct{}
+	backfillDone          chan struct{}
 }
 
 func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (*policy.PolicyDAG, error) {
@@ -296,19 +290,19 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		emb = vector.NewFromEnv()
 	}
 	svc := &Service{
-		publicChirps:   pubChirps,
-		hybridEmbedder: emb,
-		db:             db,
-		port:           port,
-		groups:         groups,
-		lattice:        latMgr,
-		objects:        objects,
-		policyText:     pol,
-		policyCommit:   pc,
-		policyDAG:      polDAG,
-		rules:          rules,
-		verifyBaseURL:  baseURL,
-		modelID:        mid,
+		publicChirps:     pubChirps,
+		hybridEmbedder:   emb,
+		db:               db,
+		port:             port,
+		groups:           groups,
+		lattice:          latMgr,
+		objects:          objects,
+		policyText:       pol,
+		policyCommit:     pc,
+		policyDAG:        polDAG,
+		rules:            rules,
+		verifyBaseURL:    baseURL,
+		modelID:          mid,
 		bus:              bus,
 		revocationSMT:    hydrateRevocationSMT(db),
 		pinnedEmbedModel: strings.TrimSpace(cfg.PinnedEmbedderModel),
@@ -373,27 +367,7 @@ func strictStoredFragmentHDPValid(f store.FragmentRecord) bool {
 	return core.VerifyHDP(f.Data, f.Provenance, hdpB)
 }
 
-func extractStoredAxiomRules(data []byte) []string {
-	var ax struct {
-		CompiledRule  string   `json:"compiledRule"`
-		CompiledRules []string `json:"compiledRules"`
-		RuleText      string   `json:"ruleText"`
-		RuleHash      string   `json:"ruleHash"`
-	}
-	if json.Unmarshal(data, &ax) != nil {
-		return nil
-	}
-	switch {
-	case len(ax.CompiledRules) > 0:
-		return ax.CompiledRules
-	case strings.TrimSpace(ax.CompiledRule) != "":
-		return []string{strings.TrimSpace(ax.CompiledRule)}
-	case strings.TrimSpace(ax.RuleText) != "":
-		return []string{strings.TrimSpace(ax.RuleText)}
-	default:
-		return nil
-	}
-}
+func extractStoredAxiomRules(data []byte) []string { return verifycore.ExtractStoredAxiomRules(data) }
 
 func appendUniqueCommittedRulesAtLevel(
 	out []reasoning.CommittedRule,

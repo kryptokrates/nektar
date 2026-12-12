@@ -96,7 +96,8 @@ func cmdRemember(args []string) error {
 	msg := fs.String("m", "", "Commit message")
 	treePath := fs.String("path", "", "Optional path inside memory tree (e.g. notes/spec.md)")
 	group := fs.String("group", "", "Optional Borg group ID for BRC-369 encryption")
-	publicFlag := fs.Bool("public", false, "Opt out of private-by-default CLKA encryption")
+	publicFlag := fs.Bool("public", false, "Deprecated: store as plaintext public note (notes are private by default; share via `nektar mem export`)")
+	lockedFlag := fs.Bool("locked", false, "Locked note: hidden from AI apps until you unlock them")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
 	fromReceipt := fs.String("from-receipt", "", "Commit verified nektarr1.* receipt as a derived AORG vertex")
 	supersedesSeq := fs.Int64("supersedes", 0, "Supersede prior fragment seq in target memory")
@@ -117,8 +118,12 @@ func cmdRemember(args []string) error {
 	}
 	bodyText := strings.TrimSpace(strings.Join(pos, " "))
 	if bodyText == "" && strings.TrimSpace(*fromReceipt) == "" && len(explicitClaims) == 0 && *contradictsSeq <= 0 {
-		return errors.New("usage: nektar remember \"<fact or decision>\" [-memory <name>] [-claim \"...\"] [-from-receipt nektarr1...] [-derived-from mem#seq[#claim]] [-supersedes <seq>] [-target-claim <idx>] [-public] [-anchor] [--json]")
+		return errors.New("usage: nektar remember \"<fact or decision>\" [-memory <name>] [-locked] [-claim \"...\"] [-from-receipt nektarr1...] [-derived-from mem#seq[#claim]] [-supersedes <seq>] [-target-claim <idx>] [-anchor] [--json]")
 	}
+	if *publicFlag {
+		fmt.Fprintln(os.Stderr, "warning: -public is deprecated and will be removed — notes are private by default; share explicitly with `nektar mem export`.")
+	}
+	noteLevel := memory.ResolveUserNoteLevel(0, *publicFlag, strings.TrimSpace(*group), *lockedFlag)
 	dir := resolveMemoryDataDir(*dataDir, *netName)
 	targetMem := resolveActiveMemory(dir, firstNonEmptyCLI(*memFlag, *shardAlias, *repoAlias))
 	targetBr := resolveActiveBranch(dir, *branch)
@@ -173,6 +178,7 @@ func cmdRemember(args []string) error {
 			"commitMessage": strings.TrimSpace(*msg),
 			"borgGroup":     *group,
 			"public":        *publicFlag,
+			"locked":        *lockedFlag,
 			"autoAnchor":    *anchor,
 		}
 		if len(claimSpecs) > 0 {
@@ -219,6 +225,7 @@ func cmdRemember(args []string) error {
 		CommitMessage: strings.TrimSpace(*msg),
 		BorgGroup:     *group,
 		Public:        *publicFlag,
+		Level:         noteLevel,
 		AutoAnchor:    *anchor,
 	})
 	if err != nil {
@@ -452,6 +459,7 @@ func cmdCommit(args []string) error {
 		CommitMessage: strings.TrimSpace(*msg),
 		BorgGroup:     *group,
 		Public:        *publicFlag,
+		Level:         memory.ResolveUserNoteLevel(0, *publicFlag, strings.TrimSpace(*group), false),
 		AutoAnchor:    *anchor,
 	})
 	if err != nil {

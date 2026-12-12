@@ -41,6 +41,7 @@ type RememberToolInput struct {
 	Level          int                   `json:"level,omitempty"`
 	Class          string                `json:"class,omitempty"`
 	Public         bool                  `json:"public,omitempty"`
+	Locked         bool                  `json:"locked,omitempty"`
 	Ontology       string                `json:"ontology,omitempty"`
 	OntologyStrict bool                  `json:"ontologyStrict,omitempty"`
 	BorgGroup      string                `json:"borgGroup,omitempty"`
@@ -163,7 +164,7 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 		ChirpURL:      raw.ChirpURL,
 		CommitMessage: raw.CommitMessage,
 		Source:        raw.Source,
-		Level:         raw.Level,
+		Level:         memory.ResolveUserNoteLevel(raw.Level, raw.Public, strings.TrimSpace(raw.BorgGroup), raw.Locked),
 		Class:         raw.Class,
 		Public:        raw.Public,
 		BorgGroup:     raw.BorgGroup,
@@ -188,6 +189,9 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 		}
 		if !cc.IsOperator && in.AutoAnchor {
 			return nil, errors.New("operator token required for autoAnchor")
+		}
+		if in.Level >= memory.LockedNoteLevel && !cc.IsOperator && int(cc.Principal.Level) < in.Level {
+			return nil, fmt.Errorf("ERR_LOCKED_NOT_GRANTED: this app may not write Locked notes (clearance L%d < L%d); unlock it for this app in the dashboard or run `nektar dock <app> --locked 1h`", cc.Principal.Level, in.Level)
 		}
 	}
 	t0 := time.Now()

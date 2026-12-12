@@ -54,7 +54,8 @@ type MCPRememberInput struct {
 	Branch        string        `json:"branch,omitempty" jsonschema:"Branch (default main)"`
 	CommitMessage string        `json:"commitMessage,omitempty" jsonschema:"Revision message"`
 	Source        string        `json:"source,omitempty" jsonschema:"Originator/source label"`
-	Public        bool          `json:"public,omitempty" jsonschema:"Public plaintext (default false = CLKA)"`
+	Public        bool          `json:"public,omitempty" jsonschema:"Deprecated: plaintext public note. Notes are private by default; share via Memory Pack export"`
+	Locked        bool          `json:"locked,omitempty" jsonschema:"Locked note: hidden from AI apps until the user unlocks them"`
 	AutoAnchor    bool          `json:"autoAnchor,omitempty" jsonschema:"Anchor immediately on BSV"`
 	Supersedes    int64         `json:"supersedes,omitempty" jsonschema:"Prior seq superseded"`
 	Contradicts   int64         `json:"contradicts,omitempty" jsonschema:"Prior seq contradicted"`
@@ -279,6 +280,7 @@ func (tb *Toolbox) ExecRememberMECE(ctx context.Context, in MCPRememberInput) (a
 		CommitMessage: in.CommitMessage,
 		Source:        in.Source,
 		Public:        in.Public,
+		Locked:        in.Locked,
 		AutoAnchor:    in.AutoAnchor,
 		Supersedes:    in.Supersedes,
 		TargetClaim:   in.TargetClaim,

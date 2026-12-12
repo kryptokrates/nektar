@@ -17,32 +17,33 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // GroundedAnswerInput requests a grounded, receipt-backed answer from claims citing memory fragments.
 type GroundedAnswerInput struct {
-	Claims            []reasoning.Claim         `json:"claims"`
-	Mode              string                    `json:"mode,omitempty"` // remove (default) | flag
-	Principal         policy.Principal          `json:"principal,omitempty"`
-	Clearance         *lattice.Clearance        `json:"clearance,omitempty"`
-	CallerPub         string                    `json:"callerPub,omitempty"`
-	DisallowBorg         bool                      `json:"-"`
-	DisallowPrivate      bool                      `json:"-"`
-	RequireSettledSPV     bool                      `json:"requireSettledSpv,omitempty"`
-	AllowUnanchoredDraft  bool                      `json:"allowUnanchoredDraft,omitempty"` // explicit opt-in to cite BatchN<0 staging drafts
-	StrictFormalGrounding bool                      `json:"strictFormalGrounding,omitempty"`
+	Claims                []reasoning.Claim                                        `json:"claims"`
+	Mode                  string                                                   `json:"mode,omitempty"` // remove (default) | flag
+	Principal             policy.Principal                                         `json:"principal,omitempty"`
+	Clearance             *lattice.Clearance                                       `json:"clearance,omitempty"`
+	CallerPub             string                                                   `json:"callerPub,omitempty"`
+	DisallowBorg          bool                                                     `json:"-"`
+	DisallowPrivate       bool                                                     `json:"-"`
+	RequireSettledSPV     bool                                                     `json:"requireSettledSpv,omitempty"`
+	AllowUnanchoredDraft  bool                                                     `json:"allowUnanchoredDraft,omitempty"` // explicit opt-in to cite BatchN<0 staging drafts
+	StrictFormalGrounding bool                                                     `json:"strictFormalGrounding,omitempty"`
 	QuorumSign            func(signDigest []byte) (*core.QuorumAttestation, error) `json:"-"`
-	Delegations           []reasoning.Delegation    `json:"delegations,omitempty"`
-	Payment           *reasoning.PaymentSummary          `json:"payment,omitempty"`
-	AutoAnchor        bool                               `json:"autoAnchor,omitempty"`
-	PersistDerived    bool                      `json:"persistDerived,omitempty"` // when true (or DerivedMemory != ""), commit verified answer as a 'derived' AORG vertex
-	DerivedMemory     string                    `json:"derivedMemory,omitempty"`  // target Memory for derived AORG vertex (defaults to single cited Memory or "default")
-	DerivedBranch     string                    `json:"derivedBranch,omitempty"`  // optional target branch (default "main")
-	DerivedPath       string                    `json:"derivedPath,omitempty"`    // optional path (default "derived/<receiptHash12>.md")
-	DerivedPublic     bool                      `json:"derivedPublic,omitempty"`  // default false (CLKA-encrypted at rest)
-	AtCommit          string                    `json:"atCommit,omitempty"`       // optional historical commit SHA/prefix or anchor/<N> tag for time-travel grounding
-	AtCommits         map[string]string         `json:"atCommits,omitempty"`      // optional per-memory historical commit SHA map (shard -> commitHash)
-	RestrictAtCommits bool                      `json:"restrictAtCommits,omitempty"`
+	Delegations           []reasoning.Delegation                                   `json:"delegations,omitempty"`
+	Payment               *reasoning.PaymentSummary                                `json:"payment,omitempty"`
+	AutoAnchor            bool                                                     `json:"autoAnchor,omitempty"`
+	PersistDerived        bool                                                     `json:"persistDerived,omitempty"` // when true (or DerivedMemory != ""), commit verified answer as a 'derived' AORG vertex
+	DerivedMemory         string                                                   `json:"derivedMemory,omitempty"`  // target Memory for derived AORG vertex (defaults to single cited Memory or "default")
+	DerivedBranch         string                                                   `json:"derivedBranch,omitempty"`  // optional target branch (default "main")
+	DerivedPath           string                                                   `json:"derivedPath,omitempty"`    // optional path (default "derived/<receiptHash12>.md")
+	DerivedPublic         bool                                                     `json:"derivedPublic,omitempty"`  // default false (CLKA-encrypted at rest)
+	AtCommit              string                                                   `json:"atCommit,omitempty"`       // optional historical commit SHA/prefix or anchor/<N> tag for time-travel grounding
+	AtCommits             map[string]string                                        `json:"atCommits,omitempty"`      // optional per-memory historical commit SHA map (shard -> commitHash)
+	RestrictAtCommits     bool                                                     `json:"restrictAtCommits,omitempty"`
 }
 
 // GroundedAnswerResult carries the grounded answer text and auditable receipt footer.
@@ -972,21 +973,21 @@ func formatVerifyURL(base, tok string) string {
 
 // ReceiptVerification is the traffic-light verdict returned by VerifyReceipt and GET /v1/verify/{token}.
 type ReceiptVerification struct {
-	OK                   bool               `json:"ok"`
-	Verdict              string             `json:"verdict"` // green | amber | red
-	Reason               string             `json:"reason"`
-	ReceiptHash          string             `json:"receiptHash"`
-	ReceiptToken         string             `json:"receiptToken"`
-	Receipt              *reasoning.Receipt `json:"receipt,omitempty"`
-	ReceiptAnchored      bool               `json:"receiptAnchored"`
-	PolicyAnchored       bool               `json:"policyAnchored,omitempty"`
-	OntologyAnchored     bool               `json:"ontologyAnchored,omitempty"`
+	OK                    bool               `json:"ok"`
+	Verdict               string             `json:"verdict"` // green | amber | red
+	Reason                string             `json:"reason"`
+	ReceiptHash           string             `json:"receiptHash"`
+	ReceiptToken          string             `json:"receiptToken"`
+	Receipt               *reasoning.Receipt `json:"receipt,omitempty"`
+	ReceiptAnchored       bool               `json:"receiptAnchored"`
+	PolicyAnchored        bool               `json:"policyAnchored,omitempty"`
+	OntologyAnchored      bool               `json:"ontologyAnchored,omitempty"`
 	DerivationsVerified   int                `json:"derivationsVerified,omitempty"`
 	BoxExecutionsVerified int                `json:"boxExecutionsVerified,omitempty"`
 	TraceText             string             `json:"traceText,omitempty"`
 	CitationsChecked      int                `json:"citationsChecked"`
-	CitationsMined       int                `json:"citationsMined"`
-	CitationsMissing     int                `json:"citationsMissing"`
+	CitationsMined        int                `json:"citationsMined"`
+	CitationsMissing      int                `json:"citationsMissing"`
 	CitationsInvalid      int                `json:"citationsInvalid,omitempty"`
 	CitationsUnavailable  int                `json:"citationsUnavailable,omitempty"`
 	CitationsSuperseded   int                `json:"citationsSuperseded,omitempty"`
@@ -995,11 +996,11 @@ type ReceiptVerification struct {
 	ContradictedRefs      []string           `json:"contradictedRefs,omitempty"`
 	HistoricalMaxHeight   int64              `json:"historicalMaxHeight,omitempty"`
 	ZKVerified            bool               `json:"zkVerified,omitempty"`
-	ZKCircuitID          string             `json:"zkCircuitId,omitempty"`
-	ZKTier               string             `json:"zkTier,omitempty"`
-	Sources              []CitedSource      `json:"sources,omitempty"`
-	VerifiedSpans        []VerifiedSpan     `json:"verifiedSpans,omitempty"`
-	TruthNote            string             `json:"truthNote"`
+	ZKCircuitID           string             `json:"zkCircuitId,omitempty"`
+	ZKTier                string             `json:"zkTier,omitempty"`
+	Sources               []CitedSource      `json:"sources,omitempty"`
+	VerifiedSpans         []VerifiedSpan     `json:"verifiedSpans,omitempty"`
+	TruthNote             string             `json:"truthNote"`
 }
 
 type verifiedFactInfo struct {
@@ -1161,25 +1162,7 @@ func (s *Service) verifyReceiptPolicyCommitment(ctx context.Context, rcp *reason
 }
 
 func extractRuleHashesFromFragment(rr reasoning.FragmentRef, rf store.FragmentRecord) (map[string]bool, string) {
-	hset := make(map[string]bool)
-	addAll := func(rules []string) {
-		for _, rt := range rules {
-			if strings.TrimSpace(rt) != "" {
-				hset[reasoning.ComputeRuleHash(rt)] = true
-			}
-		}
-	}
-	var ax struct {
-		CompiledRule  string   `json:"compiledRule"`
-		CompiledRules []string `json:"compiledRules"`
-		RuleText      string   `json:"ruleText"`
-	}
-	if json.Unmarshal(rf.Data, &ax) != nil {
-		return nil, fmt.Sprintf("corrupt ontology rule fragment %s#%d", rr.Shard, rr.Seq)
-	}
-	addAll(ax.CompiledRules)
-	addAll([]string{ax.CompiledRule, ax.RuleText})
-	return hset, ""
+	return verifycore.ExtractRuleHashesFromData(rr, rf.Data)
 }
 
 func (s *Service) extractRuleHashesFromFragmentAuthorized(

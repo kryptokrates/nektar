@@ -13,6 +13,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 const (
@@ -28,10 +29,7 @@ type revocationMetaEntry struct {
 
 // RevocationKeyDigest maps an arbitrary public key or credential identifier hex/string
 // to its canonical 32-byte 256-bit Sparse Merkle Tree key `SHA256("nektar:smt:key:v1:" || lower(id))` (§19).
-func RevocationKeyDigest(keyID string) [32]byte {
-	clean := strings.ToLower(strings.TrimSpace(keyID))
-	return sha256.Sum256([]byte("nektar:smt:key:v1:" + clean))
-}
+func RevocationKeyDigest(keyID string) [32]byte { return verifycore.RevocationKeyDigest(keyID) }
 
 func hydrateRevocationSMT(db *store.DB) *core.SparseMerkleTree {
 	smt := core.NewSparseMerkleTree()

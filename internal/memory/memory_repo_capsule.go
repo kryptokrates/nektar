@@ -44,6 +44,9 @@ type CapsuleExportResult struct {
 	BlobCount      int    `json:"blobCount"`
 	AnchorCount    int    `json:"anchorCount"`
 	SizeBytes      int    `json:"sizeBytes"`
+	// PIIFlagged lists readable outbound notes where the scrubber detected personal data (emails, phone
+	// numbers, IBANs, local paths, private IPs). They are reported, never silently mutated.
+	PIIFlagged []string `json:"piiFlagged,omitempty"`
 }
 
 // CapsuleImportOpts controls capsule import authorization, decryption, and 3-way merge behavior.
@@ -763,6 +766,10 @@ func (s *Service) ExportShareableSubscriptionCapsule(ctx context.Context, repo, 
 	}
 	capObj.Fragments = filtered
 	s.redactTaintedPeerBlobsInShareableCapsule(repo, capObj)
+	scan := scanOutboundCapsule(repo, capObj)
+	if err := scan.errIfSecrets(); err != nil {
+		return nil, nil, nil, err
+	}
 	var buf bytes.Buffer
 	encOpts := s.capsuleEncodeOpts(ctx, &CapsuleExportOpts{
 		SelfContained: true,
@@ -783,6 +790,7 @@ func (s *Service) ExportShareableSubscriptionCapsule(ctx context.Context, repo, 
 		BlobCount:      len(capObj.Blobs),
 		AnchorCount:    len(capObj.Anchors),
 		SizeBytes:      len(encoded),
+		PIIFlagged:     scan.PIIFlagged,
 	}
 	return res, capObj, encoded, nil
 }
@@ -859,6 +867,15 @@ func (s *Service) ExportCapsuleAuthorized(ctx context.Context, repo, branch, sin
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Outbound (below-owner clearance) exports fail closed on readable hard secrets. Owner-level exports
+	// (self-sync to your own devices) are exempt — they never leave your custody boundary.
+	var scan packScanReport
+	if principal.Level < ownerPrincipal().Level {
+		scan = scanOutboundCapsule(repo, capObj)
+		if err := scan.errIfSecrets(); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	var buf bytes.Buffer
 	encOpts := s.capsuleEncodeOpts(ctx, &CapsuleExportOpts{
 		SelfContained: true,
@@ -887,6 +904,7 @@ func (s *Service) ExportCapsuleAuthorized(ctx context.Context, repo, branch, sin
 		BlobCount:      len(capObj.Blobs),
 		AnchorCount:    len(capObj.Anchors),
 		SizeBytes:      len(encoded),
+		PIIFlagged:     scan.PIIFlagged,
 	}
 	return res, capObj, encoded, nil
 }

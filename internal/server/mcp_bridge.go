@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -475,6 +476,27 @@ func reconnectBearerToken(info *DaemonInfo, resolve func(*DaemonInfo) string, cu
 	return current
 }
 
+// errBridgeNetworkMismatch marks a re-discovered daemon that violates the pinned network.
+var errBridgeNetworkMismatch = errors.New("mcp bridge: re-discovered daemon network mismatch")
+
+// rebindBridgeDaemon re-discovers the live daemon once after a connection failure (daemon restart).
+// When expectedNetwork is pinned (--network / NEKTAR_NETWORK) it enforces a strict match; otherwise
+// (default `nektar mcp`) it hot-rebinds across `nektar wallet network main|test`.
+// Returns (nil, errBridgeNetworkMismatch-wrapped) on a pinned-network mismatch, (nil, original-style
+// error) when no daemon is found.
+func rebindBridgeDaemon(hc *http.Client, expectedNetwork string) (*DaemonInfo, error) {
+	info, ok := detectLiveDaemonFn("")
+	if !ok || info == nil || strings.TrimSpace(info.URL) == "" {
+		return nil, errors.New("mcp bridge: daemon unreachable")
+	}
+	if strings.TrimSpace(expectedNetwork) != "" {
+		if mErr := verifyDaemonNetworkMatch(hc, info.URL, expectedNetwork); mErr != nil {
+			return nil, fmt.Errorf("%w: %w", errBridgeNetworkMismatch, mErr)
+		}
+	}
+	return info, nil
+}
+
 // RunStdioBridgeWithOptions proxies stdio MCP JSON-RPC to a live daemon `/mcp` endpoint.
 func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in io.Reader, out io.Writer) error {
 	daemonURL, bearerToken, expectedNetwork := opts.DaemonURL, opts.BearerToken, opts.ExpectedNetwork
@@ -505,21 +527,16 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 
 		resp, err := postBridgeLine(ctx, hc, endpoint, bearerToken, line, clientHdr)
 		if err != nil {
-			// On connection refused / daemon restart, re-discover the live daemon once.
-			// When expectedNetwork is explicitly pinned (--network / NEKTAR_NETWORK), enforce strict match;
-			// otherwise (default `nektar mcp`), hot-rebind seamlessly across `nektar switch-network`!
-			if info, ok := detectLiveDaemonFn(""); ok && info != nil && strings.TrimSpace(info.URL) != "" {
-				if strings.TrimSpace(expectedNetwork) != "" {
-					if mErr := verifyDaemonNetworkMatch(hc, info.URL, expectedNetwork); mErr != nil {
-						if hasID {
-							writeJSONRPCBridgeError(out, reqID, -32000, mErr.Error())
-						}
-						return mErr
-					}
-				}
+			info, rbErr := rebindBridgeDaemon(hc, expectedNetwork)
+			if info != nil {
 				endpoint = strings.TrimRight(info.URL, "/") + "/mcp"
 				bearerToken = reconnectBearerToken(info, opts.ResolveToken, bearerToken)
 				resp, err = postBridgeLine(ctx, hc, endpoint, bearerToken, line, clientHdr)
+			} else if errors.Is(rbErr, errBridgeNetworkMismatch) {
+				if hasID {
+					writeJSONRPCBridgeError(out, reqID, -32000, rbErr.Error())
+				}
+				return rbErr
 			}
 		}
 		if err != nil {

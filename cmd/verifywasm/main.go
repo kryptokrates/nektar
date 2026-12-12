@@ -1,0 +1,95 @@
+//go:build js && wasm
+
+// Command verifywasm is the browser build of Nektar's standalone .receipt.json verifier.
+//
+// It compiles internal/verifycore (the exact same verification code as `nektar verify` and
+// POST /v1/verify/bundle) to js/wasm and exposes:
+//
+//	nektarVerifyReceipt(jsonText: string) -> string  // JSON-encoded result (see verifyResult)
+//	nektarVerifierInfo() -> string                   // JSON {version, mode}
+//
+// Honesty: the browser cannot run the witnessed PoW block-header check that `nektar verify` performs
+// against independent header sources, so this build runs STRUCTURAL verification (bundle hash,
+// receipt signature, delegations, Merkle inclusion, grounding, claim/assertion proofs, revocation
+// proofs) and reports headersVerified=false. Run `nektar verify receipt.json` for full SPV.
+//
+// Build: GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o site/verify/verifycore.wasm ./cmd/verifywasm
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"syscall/js"
+	"time"
+
+	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar/internal/verifycore"
+)
+
+type verifyResult struct {
+	*verifycore.AuditBundleVerification
+	Mode            string `json:"mode"`
+	HeadersVerified bool   `json:"headersVerified"`
+	HeadersNote     string `json:"headersNote"`
+	ElapsedMs       int64  `json:"elapsedMs"`
+	ParseError      string `json:"parseError,omitempty"`
+	Answer          string `json:"answer,omitempty"`
+	Sources         []any  `json:"sources,omitempty"`
+}
+
+const headersNote = "Structural check: bundle hash, signatures, Merkle inclusion and grounding verified in your browser. " +
+	"Block headers were not checked here; run `nektar verify receipt.json` for full SPV against independent header sources."
+
+func verifyReceipt(text string) string {
+	t0 := time.Now()
+	out := verifyResult{Mode: "structural", HeadersNote: headersNote}
+	var bundle verifycore.AuditBundle
+	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &bundle); err != nil {
+		out.AuditBundleVerification = &verifycore.AuditBundleVerification{Verdict: "red", Reason: "not a valid .receipt.json AuditBundle"}
+		out.ParseError = err.Error()
+		return encode(out, t0)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ver, err := verifycore.VerifyAuditBundle(ctx, &bundle, verifycore.AuditVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   true,
+	})
+	if err != nil {
+		ver = &verifycore.AuditBundleVerification{Verdict: "red", Reason: err.Error()}
+	}
+	out.AuditBundleVerification = ver
+	out.Answer = bundle.Receipt.Answer
+	for key, ev := range bundle.Citations {
+		out.Sources = append(out.Sources, map[string]any{
+			"key": key, "shard": ev.Shard, "seq": ev.Seq, "level": ev.Level,
+			"text": string(ev.Data), "redacted": ev.RedactedPlaintext, "draft": ev.UnanchoredDraft,
+			"leaf": ev.Leaf,
+		})
+	}
+	return encode(out, t0)
+}
+
+func encode(out verifyResult, t0 time.Time) string {
+	out.ElapsedMs = time.Since(t0).Milliseconds()
+	b, err := json.Marshal(out)
+	if err != nil {
+		return `{"ok":false,"verdict":"red","reason":"internal encode error"}`
+	}
+	return string(b)
+}
+
+func main() {
+	js.Global().Set("nektarVerifyReceipt", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || args[0].Type() != js.TypeString {
+			return `{"ok":false,"verdict":"red","reason":"expected receipt JSON string"}`
+		}
+		return verifyReceipt(args[0].String())
+	}))
+	js.Global().Set("nektarVerifierInfo", js.FuncOf(func(js.Value, []js.Value) any {
+		b, _ := json.Marshal(map[string]string{"version": buildinfo.CleanVersion(), "mode": "structural"})
+		return string(b)
+	}))
+	select {}
+}

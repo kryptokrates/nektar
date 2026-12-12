@@ -34,11 +34,12 @@ var packageLayer = map[string]int{
 	"fabric":    1,
 	"vector":    1,
 
-	// Layer 2: chain, storage repositories, backup, shared testkit.
-	"chain":   2,
-	"backup":  2,
-	"memrepo": 2,
-	"testkit": 2,
+	// Layer 2: chain, storage repositories, backup, shared testkit, offline receipt verifier.
+	"chain":      2,
+	"backup":     2,
+	"memrepo":    2,
+	"testkit":    2,
+	"verifycore": 2,
 
 	// Layer 3: core domain services and network planes.
 	"memory":    3,

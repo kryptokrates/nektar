@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 var tagJointPolicyCommitV1 = []byte("nektar:policy-joint:v1")
@@ -18,19 +18,7 @@ var tagJointPolicyCommitV1 = []byte("nektar:policy-joint:v1")
 // When policyHash and dagRootHex are identical (unified PolicyDAG) or one is empty,
 // the single 64-hex PolicyDAG Merkle root is returned directly.
 func ComputeJointPolicyHash(policyHash, dagRootHex string) string {
-	ph := strings.ToLower(strings.TrimSpace(policyHash))
-	dr := strings.ToLower(strings.TrimSpace(dagRootHex))
-	if ph == "" || strings.EqualFold(ph, dr) {
-		return dr
-	}
-	if dr == "" {
-		return ph
-	}
-	return core.ToHex(core.DSHA256(core.Concat(
-		tagJointPolicyCommitV1,
-		core.Field([]byte(ph)),
-		core.Field([]byte(dr)),
-	)))
+	return verifycore.ComputeJointPolicyHash(policyHash, dagRootHex)
 }
 
 // CombinedPolicyCommitmentHash returns the active Mangle PolicyDAG Merkle root commitment (§14).

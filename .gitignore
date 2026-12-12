@@ -51,3 +51,7 @@ ui/node_modules/
 ui/test-results/
 ui/playwright-report/
 .cache/
+
+# Built at deploy/CI time from ./cmd/verifywasm (never committed)
+site/verify/verifycore.wasm
+site/verify/wasm_exec.js

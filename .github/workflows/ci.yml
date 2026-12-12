@@ -119,6 +119,17 @@ jobs:
           /tmp/nektar-linux remember "Customer #4821 approved for \$500 refund under policy v2.3" -network memory -data-dir "$smoke_dir"
           /tmp/nektar-linux prove "Customer #4821" -o "$smoke_dir/receipt.json" -network memory -data-dir "$smoke_dir"
           /tmp/nektar-linux verify "$smoke_dir/receipt.json" | grep -q 'VERIFIED'
+          # Browser verifier: compile internal/verifycore to js/wasm and check it against the receipt
+          # produced above plus the committed site sample (1-character edits must fail).
+          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o /tmp/verifycore.wasm ./cmd/verifywasm
+          node site/verify/verify.check.mjs "$(go env GOROOT)/lib/wasm/wasm_exec.js" /tmp/verifycore.wasm "$smoke_dir/receipt.json" site/verify/sample.receipt.json
+          wasm_gz="$(gzip -9 -c /tmp/verifycore.wasm | wc -c)"
+          wasm_budget=$((12 * 1024 * 1024))
+          echo "### Browser verifier (js/wasm) gzipped: $((wasm_gz / 1024)) KiB / $((wasm_budget / 1024)) KiB budget" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$wasm_gz" -gt "$wasm_budget" ]; then
+            echo "ERROR: verifycore.wasm gzipped size ${wasm_gz} exceeds ${wasm_budget} budget (ratchet down as verifycore deps slim)"
+            exit 1
+          fi
           size_bytes="$(stat -c%s /tmp/nektar-linux)"
           max_bytes=$((120 * 1024 * 1024))
           size_mib="$(awk "BEGIN { printf \"%.2f\", $size_bytes / 1048576 }")"

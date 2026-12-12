@@ -12,6 +12,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // ClaimSpec supplies an explicit atomic claim (and optional per-claim AORG premises or typed assertion) to Remember.
@@ -38,17 +39,11 @@ type RecalledClaim struct {
 
 // DisclosedClaimOpening accompanies a SelectiveDisclosureProof for an MPE "claim/<04d>" field,
 // carrying the claim payload and (for CLKA/Borg-encrypted fragments) its per-claim PRF blinding token B_k.
-type DisclosedClaimOpening struct {
-	Claim            core.AtomicClaim `json:"claim"`
-	BlindingTokenHex string           `json:"blindingTokenHex,omitempty"`
-}
+type DisclosedClaimOpening = verifycore.DisclosedClaimOpening
 
 // DisclosedAssertionOpening accompanies a SelectiveDisclosureProof for an MPE "assert/<04d>" field,
 // carrying the typed CanonicalAssertion and (for CLKA/Borg-encrypted fragments) its per-claim PRF blinding token B_k.
-type DisclosedAssertionOpening struct {
-	Assertion        core.CanonicalAssertion `json:"assertion"`
-	BlindingTokenHex string                  `json:"blindingTokenHex,omitempty"`
-}
+type DisclosedAssertionOpening = verifycore.DisclosedAssertionOpening
 
 func populateCompiledAssertions(claims []core.AtomicClaim) []core.AtomicClaim {
 	for i := range claims {

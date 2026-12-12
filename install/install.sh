@@ -159,8 +159,9 @@ tar -xzf "$tmp/$asset" -C "$tmp"
 chmod 755 "$tmp/nektar"
 if curl -fsSL "$base_dl/SHA256SUMS.ed25519" -o "$tmp/SHA256SUMS.ed25519" 2>/dev/null; then
   "$tmp/nektar" version --verify-sums "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.ed25519"
-elif [ "${NEKTAR_REQUIRE_RELEASE_SIG:-0}" = "1" ]; then
-  printf 'ERROR: SHA256SUMS.ed25519 missing and NEKTAR_REQUIRE_RELEASE_SIG=1\n' >&2
+elif [ "${NEKTAR_REQUIRE_RELEASE_SIG:-1}" != "0" ]; then
+  # Tagged releases always ship SHA256SUMS.ed25519 — a missing signature is treated as tampering.
+  printf 'ERROR: SHA256SUMS.ed25519 missing from release — refusing unsigned binary (set NEKTAR_REQUIRE_RELEASE_SIG=0 to override)\n' >&2
   exit 1
 fi
 if [ -x "$BIN_DIR/nektar" ]; then

@@ -555,19 +555,14 @@ func TestLiveMainnet1MillionTokensThreeAgentsAndHubRevenue(t *testing.T) {
 		}
 	}
 
-	agentA := openAgent("agent-a", 3_100, 3)
-	agentB := openAgent("agent-b", 1_400, 3)
+	agentA := openAgent("agent-a", 2_900, 3)
+	agentB := openAgent("agent-b", 1_800, 3)
 	agentC := openAgent("agent-c", 0, 0) // 0-sat cold-start subscriber: proves read-only agents need ZERO sats to sync 1M+ tokens!
 	agents := []*mainnetScaleAgent{agentA, agentB, agentC}
 
 	for _, ag := range agents {
 		if !ag.broker.WaitConnected(ctx, 1, 15*time.Second) {
 			t.Fatalf("%s failed to connect SSE to Monetized Mainnet Hub %s", ag.name, hubURL)
-		}
-		// Warm 0-conf carrier trees in the background without blocking — brand-new cold-start agents
-		// sync IMMEDIATELY over paid 0-conf bbox Fast-Lane + 0-conf blogs + volumetric BRC-105 bstore!
-		if ag.port.BalanceSats() > 0 {
-			ag.broker.WarmPostageTrees(ctx)
 		}
 		t.Logf("[Mainnet 1M Agent] %s ready behind NAT (cold-start, 0 block wait! pub=%s bal=%d sats)",
 			ag.name, ag.port.IdentityPubHex()[:14], ag.port.BalanceSats())

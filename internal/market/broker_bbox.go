@@ -349,6 +349,8 @@ func (b *Broker) deliverSealedBboxEnvelope(ctx context.Context, d sealedBboxDeli
 		if flErr := b.tryDeliverBboxFastlane(ctx, d); flErr == nil {
 			observe("sent")
 			return nil
+		} else {
+			log.Printf("market: bbox fast-lane unavailable for %s -> %s (%v); queuing for block confirmation", d.Box, shortPub(d.RecipientPub), flErr)
 		}
 		return fallbackOrQueue(ErrBboxTreeAwaitingBlock)
 	}
@@ -400,10 +402,17 @@ func (b *Broker) ensureLiveBboxPostageReady(ctx context.Context, useWalletPostag
 			postage = wp
 		}
 	}
-	if cur, _, _ := postage.Snapshot(); cur == nil && mintWallet != nil {
-		_ = postage.WarmStock(ctx, mintWallet)
+	if postage.HasProvenSlot(ctx) {
+		return true
 	}
-	return postage.HasProvenSlot(ctx)
+	// Pre-warm a 64-slot bb\x02 funding tree asynchronously only when the wallet has comfortable headroom
+	// (>= 1,500 sats), so cold-start low-balance wallets never starve their immediate fast-lane relay budget.
+	if cur, _, _ := postage.Snapshot(); cur == nil && mintWallet != nil && b.mem.Chain().BalanceSats() >= 1_500 {
+		b.spawnTracked(30*time.Second, func(wCtx context.Context) {
+			_ = postage.WarmStock(wCtx, mintWallet)
+		})
+	}
+	return false
 }
 
 func (b *Broker) maybeOffloadBboxPayloadToChirp(ctx context.Context, _ []string, innerRaw, fallback []byte) []byte {

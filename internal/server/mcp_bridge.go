@@ -440,6 +440,44 @@ func RunStdioBridge(ctx context.Context, daemonURL, bearerToken string, in io.Re
 
 // RunStdioBridgeForNetwork proxies stdio MCP JSON-RPC while strictly enforcing expectedNetwork against `/v1/health`.
 func RunStdioBridgeForNetwork(ctx context.Context, daemonURL, bearerToken, expectedNetwork string, in io.Reader, out io.Writer) error {
+	return RunStdioBridgeWithOptions(ctx, StdioBridgeOptions{
+		DaemonURL:       daemonURL,
+		BearerToken:     bearerToken,
+		ExpectedNetwork: expectedNetwork,
+	}, in, out)
+}
+
+// StdioBridgeOptions configures RunStdioBridgeWithOptions.
+type StdioBridgeOptions struct {
+	DaemonURL       string
+	BearerToken     string
+	ExpectedNetwork string
+	// ResolveToken re-derives the bearer token after a daemon restart / profile hot-rebind.
+	// Docked clients MUST set this so the HMAC-bound per-client dock token (L25/L80 clearance)
+	// is re-derived from the new DaemonInfo instead of silently downgrading to the L0 API token.
+	ResolveToken func(*DaemonInfo) string
+}
+
+// reconnectBearerToken picks the bearer token for a re-discovered daemon.
+func reconnectBearerToken(info *DaemonInfo, resolve func(*DaemonInfo) string, current string) string {
+	if resolve != nil {
+		if tok := strings.TrimSpace(resolve(info)); tok != "" {
+			return tok
+		}
+		return current
+	}
+	if info.AuthToken != "" {
+		return info.AuthToken
+	}
+	if info.Token != "" {
+		return info.Token
+	}
+	return current
+}
+
+// RunStdioBridgeWithOptions proxies stdio MCP JSON-RPC to a live daemon `/mcp` endpoint.
+func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in io.Reader, out io.Writer) error {
+	daemonURL, bearerToken, expectedNetwork := opts.DaemonURL, opts.BearerToken, opts.ExpectedNetwork
 	if !core.IsLoopbackEndpointURL(daemonURL) {
 		return fmt.Errorf("mcp bridge: refusing non-loopback daemon URL %q", daemonURL)
 	}
@@ -480,11 +518,7 @@ func RunStdioBridgeForNetwork(ctx context.Context, daemonURL, bearerToken, expec
 					}
 				}
 				endpoint = strings.TrimRight(info.URL, "/") + "/mcp"
-				if info.AuthToken != "" {
-					bearerToken = info.AuthToken
-				} else if info.Token != "" {
-					bearerToken = info.Token
-				}
+				bearerToken = reconnectBearerToken(info, opts.ResolveToken, bearerToken)
 				resp, err = postBridgeLine(ctx, hc, endpoint, bearerToken, line, clientHdr)
 			}
 		}

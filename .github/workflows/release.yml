@@ -14,7 +14,9 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+  # Never cancel an in-flight release: cancelling mid-pipeline left GitHub Releases empty
+  # (release-assets waits on image + hub-image + 5 cross-compiles and was always pre-empted).
+  cancel-in-progress: false
 
 jobs:
   # Gate every image push and binary release on vet + race-checked runtime tests.
@@ -274,10 +276,15 @@ jobs:
           ED25519_PRIV_HEX: ${{ secrets.NEKTAR_RELEASE_ED25519_PRIV_HEX }}
         run: |
           set -euo pipefail
+          # Tag pushes (v*) publish a real versioned release marked --latest.
+          # Branch pushes publish/refresh a rolling `nightly` prerelease and never steal --latest,
+          # so install.sh / install.ps1 / `nektar ops upgrade` always resolve a signed tagged build.
           if [[ "$RAW_REF" == refs/tags/* ]]; then
             TAG="$RAW_REF_NAME"
+            IS_TAG=1
           else
-            TAG="v0.1.0"
+            TAG="nightly"
+            IS_TAG=0
           fi
           SHORT_SHA="${COMMIT_SHA::12}"
           BUILD_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -286,42 +293,28 @@ jobs:
           cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
           EXTRA_FILES=(SHA256SUMS checksums.txt SHA256SUMS.sigstore.json)
           if [ -n "$ED25519_PRIV_HEX" ]; then
-            go run -e - <<'EOF'
-          package main
-          import (
-            "crypto/ed25519"
-            "encoding/hex"
-            "os"
-          )
-          func main() {
-            seedOrPriv, err := hex.DecodeString(os.Getenv("ED25519_PRIV_HEX"))
-            if err != nil { panic(err) }
-            var priv ed25519.PrivateKey
-            if len(seedOrPriv) == ed25519.SeedSize {
-              priv = ed25519.NewKeyFromSeed(seedOrPriv)
-            } else {
-              priv = ed25519.PrivateKey(seedOrPriv)
-            }
-            sums, err := os.ReadFile("SHA256SUMS")
-            if err != nil { panic(err) }
-            sig := ed25519.Sign(priv, sums)
-            if err := os.WriteFile("SHA256SUMS.ed25519", []byte(hex.EncodeToString(sig)+"\n"), 0644); err != nil { panic(err) }
-          }
-          EOF
+            go run ./tools/signsums SHA256SUMS > SHA256SUMS.ed25519
             tar -xzf nektar-linux-amd64.tar.gz nektar
             ./nektar version --verify-sums SHA256SUMS SHA256SUMS.ed25519
             rm -f nektar
             EXTRA_FILES+=(SHA256SUMS.ed25519)
+          elif [ "$IS_TAG" = "1" ]; then
+            echo "ERROR: tagged release $TAG requires NEKTAR_RELEASE_ED25519_PRIV_HEX (nektar ops upgrade fails closed without SHA256SUMS.ed25519)"
+            exit 1
           fi
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --latest --title "nektar $TAG" --generate-notes
-          fi
-          gh release upload "$TAG" nektar-*.tar.gz nektar-*.zip nektar-*.mcpb "${EXTRA_FILES[@]}" --clobber
-          if [[ "$RAW_REF" != refs/tags/* ]]; then
-            gh release edit "$TAG" --latest --title "nektar $TAG" \
-              --notes "Latest verified build from \`master\` commit \`${SHORT_SHA}\` (${BUILD_UTC})."
-          else
+          if [ "$IS_TAG" = "1" ]; then
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" --latest --title "nektar $TAG" --generate-notes
+            fi
+            gh release upload "$TAG" nektar-*.tar.gz nektar-*.zip nektar-*.mcpb "${EXTRA_FILES[@]}" --clobber
             gh release edit "$TAG" --latest
+          else
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              gh release create "$TAG" --prerelease --latest=false --title "nektar nightly" --notes "Rolling build from master."
+            fi
+            gh release upload "$TAG" nektar-*.tar.gz nektar-*.zip nektar-*.mcpb "${EXTRA_FILES[@]}" --clobber
+            gh release edit "$TAG" --prerelease --latest=false --title "nektar nightly" \
+              --notes "Rolling prerelease from \`master\` commit \`${SHORT_SHA}\` (${BUILD_UTC}). Not for production — install a tagged release."
           fi
       - name: generate GitHub SLSA Build Provenance Attestations
         uses: actions/attest-build-provenance@c074443f1aee8d4aeeae555aebba3282517141b2 # v2.2.3

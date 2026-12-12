@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kryptokrates/nektar/internal/core"
 )
 
 func TestDetectAnyLiveDaemonFindsMainnetAndActivePointer(t *testing.T) {
@@ -168,5 +170,45 @@ func TestRunStdioBridgeErrorWrappingAndDaemonRestartRecovery(t *testing.T) {
 	}
 	if !strings.Contains(outRecov.String(), `"ok":true`) || !strings.Contains(outRecov.String(), `"id":99`) {
 		t.Fatalf("expected recovered JSON-RPC result after daemon restart, got %q", outRecov.String())
+	}
+}
+
+// Regression (B4): after a daemon restart, a docked client must re-derive its HMAC-bound per-client
+// dock token (L25/L80) from the new DaemonInfo — never silently fall back to the L0 API token.
+func TestRunStdioBridgeReconnectKeepsDockedClientClearance(t *testing.T) {
+	const newDock = "dock-master-after-restart"
+	wantTok := core.DeriveClientDockToken(newDock, "cursor")
+	var gotTok string
+	restarted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotTok = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": 7, "result": map[string]any{"ok": true}})
+	}))
+	defer restarted.Close()
+
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close()
+
+	origDetect := detectLiveDaemonFn
+	detectLiveDaemonFn = func(string) (*DaemonInfo, bool) {
+		return &DaemonInfo{URL: restarted.URL, AuthToken: "l0-api-token", DockToken: newDock}, true
+	}
+	defer func() { detectLiveDaemonFn = origDetect }()
+
+	resolve := func(info *DaemonInfo) string { return core.DeriveClientDockToken(info.DockToken, "cursor") }
+	var out bytes.Buffer
+	err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{
+		DaemonURL:    deadURL,
+		BearerToken:  core.DeriveClientDockToken("dock-master-before-restart", "cursor"),
+		ResolveToken: resolve,
+	}, strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"ping"}`+"\n"), &out)
+	if err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	if gotTok == "l0-api-token" {
+		t.Fatal("docked client was downgraded to the L0 API token after daemon restart")
+	}
+	if gotTok != wantTok {
+		t.Fatalf("reconnect bearer = %q, want re-derived client dock token %q", gotTok, wantTok)
 	}
 }

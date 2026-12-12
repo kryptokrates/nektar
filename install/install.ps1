@@ -52,8 +52,10 @@ try {
     Invoke-WebRequest -UseBasicParsing -Uri "$baseDl/SHA256SUMS.ed25519" -OutFile $sigFile -ErrorAction Stop
     $hasSig = $true
   } catch {
-    if ($env:NEKTAR_REQUIRE_RELEASE_SIG -eq '1') {
-      throw 'SHA256SUMS.ed25519 missing and NEKTAR_REQUIRE_RELEASE_SIG=1'
+    # Tagged releases always ship SHA256SUMS.ed25519 -- a missing signature is treated as tampering.
+    if ($env:NEKTAR_REQUIRE_RELEASE_SIG -ne '0') {
+      Remove-Item $extractTmp -Recurse -Force -ErrorAction SilentlyContinue
+      throw 'SHA256SUMS.ed25519 missing from release -- refusing unsigned binary (set NEKTAR_REQUIRE_RELEASE_SIG=0 to override)'
     }
   }
   if ($hasSig) {

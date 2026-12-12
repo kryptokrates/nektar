@@ -59,9 +59,17 @@ func cmdMCP(args []string) error {
 		}
 		return baseTok
 	}
+	runBridge := func(info *server.DaemonInfo) error {
+		return server.RunStdioBridgeWithOptions(ctx, server.StdioBridgeOptions{
+			DaemonURL:       info.URL,
+			BearerToken:     resolveBridgeTok(info),
+			ExpectedNetwork: pinNet,
+			ResolveToken:    resolveBridgeTok, // re-derive per-client dock token after daemon restarts
+		}, os.Stdin, os.Stdout)
+	}
 	if !*direct {
 		if info, ok := detectDaemon(effDir, effNet); ok {
-			return server.RunStdioBridgeForNetwork(ctx, info.URL, resolveBridgeTok(info), pinNet, os.Stdin, os.Stdout)
+			return runBridge(info)
 		}
 		// Auto-spawn a shared background daemon on demand so IDE/agent windows never collide on instance.lock!
 		if effNet != "memory" && os.Getenv("NEKTAR_MCP_NO_AUTOSTART") != "1" && os.Getenv("NEKTAR_EPHEMERAL") != "1" {
@@ -71,7 +79,7 @@ func cmdMCP(args []string) error {
 				EnableMarket: *enableMarket,
 				Quiet:        true,
 			}); err == nil && info != nil {
-				return server.RunStdioBridgeForNetwork(ctx, info.URL, resolveBridgeTok(info), pinNet, os.Stdin, os.Stdout)
+				return runBridge(info)
 			}
 		}
 	}

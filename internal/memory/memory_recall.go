@@ -1270,7 +1270,7 @@ func (s *Service) proveWithMemo(ctx context.Context, shard string, seq int64, pr
 			Settled:          aState == "mined",
 			AncestryVerified: true,
 			AnchorState:      aState,
-			TxID:             env.HubProof.Anchor.TxID,
+			HeaderTimeUnix:   env.HubProof.Anchor.HeaderTimeUnix,
 			Reason:           map[bool]string{true: "", false: "Unsettled"}[aState == "mined"],
 		}, memo, nil
 	}

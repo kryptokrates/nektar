@@ -60,7 +60,7 @@ func runLegacyCapsuleImport(src, targetMem, branch, strategy, creator string, jo
 		Branch:         strings.TrimSpace(branch),
 		Strategy:       strings.TrimSpace(strategy),
 		CreatorHandle:  strings.TrimSpace(creator),
-		JoinCreatorHub: joinHub,
+		JoinCreatorHub: &joinHub,
 	})
 	if err != nil {
 		return err

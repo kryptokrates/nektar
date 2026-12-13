@@ -151,8 +151,8 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 	// 6. GroundedAnswer + ExportAuditBundle -> verify offline against real ChainTracker headers (`OfflineStructural: false`)!
 	ga, err := userMem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
-			Text: "Apollo daemon listens on loopback port 18420 by default.",
-			Cite: []reasoning.FragmentRef{{Shard: space, Seq: noteRes.Seq}},
+			Text:  "Apollo daemon listens on loopback port 18420 by default.",
+			Cites: []reasoning.FragmentRef{{Shard: space, Seq: noteRes.Seq}},
 		}},
 	})
 	if err != nil || ga.Ungrounded || ga.ReceiptToken == "" {

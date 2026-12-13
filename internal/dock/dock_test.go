@@ -101,18 +101,18 @@ func TestDockAllFlagshipClientsInstallIdempotentAndUninstall(t *testing.T) {
 	if err := json.Unmarshal(claudeHooksRaw, &hookDoc); err != nil {
 		t.Fatalf("invalid claude settings.json: %v", err)
 	}
-	if !strings.Contains(string(claudeHooksRaw), "hook verify-receipt") ||
-		!strings.Contains(string(claudeHooksRaw), "hook prefetch") ||
-		!strings.Contains(string(claudeHooksRaw), "hook pre-compact") ||
-		!strings.Contains(string(claudeHooksRaw), "hook action") {
+	if !strings.Contains(string(claudeHooksRaw), "hook run --provider=claude-code") ||
+		!strings.Contains(string(claudeHooksRaw), "UserPromptSubmit") ||
+		!strings.Contains(string(claudeHooksRaw), "PreCompact") ||
+		!strings.Contains(string(claudeHooksRaw), "PostToolUse") {
 		t.Fatalf("missing expected Claude hooks: %s", string(claudeHooksRaw))
 	}
 	cursorHooksRaw, err := os.ReadFile(filepath.Join(home, ".cursor", "hooks.json"))
 	if err != nil {
 		t.Fatalf("missing cursor hooks.json: %v", err)
 	}
-	if !strings.Contains(string(cursorHooksRaw), "hook outcome") {
-		t.Fatalf("missing expected Cursor outcome hook: %s", string(cursorHooksRaw))
+	if !strings.Contains(string(cursorHooksRaw), "hook run --provider=cursor") {
+		t.Fatalf("missing expected Cursor hook run command: %s", string(cursorHooksRaw))
 	}
 	if !fileExists(filepath.Join(home, ".claude", "skills", "nektar-memory", "SKILL.md")) {
 		t.Fatal("missing Claude SKILL.md")

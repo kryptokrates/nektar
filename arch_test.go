@@ -35,22 +35,25 @@ var packageLayer = map[string]int{
 	"fabric":    1,
 	"vector":    1,
 
-	// Layer 2: chain, storage repositories, backup, shared testkit, offline receipt verifier.
+	// Layer 2: chain, storage repositories, backup, shared testkit, offline receipt verifier, directive extractor.
 	"chain":      2,
 	"backup":     2,
 	"memrepo":    2,
 	"testkit":    2,
 	"verifycore": 2,
+	"extract":    2,
 
 	// Layer 3: core domain services and network planes.
 	"memory":    3,
 	"discovery": 3,
 	"hub":       3,
 
-	// Layer 4: manual Capsule market orchestration, document ingestion & markdown plan sync.
-	"market": 4,
-	"ingest": 4,
-	"mdsync": 4,
+	// Layer 4: manual Capsule market orchestration, document ingestion, markdown sync, hooks & rescue importer.
+	"market":   4,
+	"ingest":   4,
+	"mdsync":   4,
+	"hooks":    4,
+	"importer": 4,
 
 	// Layer 5: HTTP / MCP / dashboard transport.
 	"server": 5,

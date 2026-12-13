@@ -22,8 +22,8 @@ func (a *App) buildMux() http.Handler {
 	mux := http.NewServeMux()
 
 	// 1. Official MCP Streamable HTTP transport (/mcp) with localhost protection, client activity tracking & BRC-105 paywall.
-	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
-		return a.mcpSrv
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		return a.MCPForRequest(r)
 	}, &mcp.StreamableHTTPOptions{
 		Stateless: true,
 	})

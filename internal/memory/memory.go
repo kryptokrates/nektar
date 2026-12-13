@@ -170,6 +170,8 @@ type Service struct {
 	bus                   *eventbus.Bus
 	onRemember            func(shard string)
 	onSupersede           func(ev SupersessionEvent)
+	anchorHoldMu          sync.RWMutex
+	anchorHoldFn          func(space string, seq int64) bool
 	revMu                 sync.RWMutex
 	revocationSMT         *core.SparseMerkleTree
 	auditMu               sync.RWMutex

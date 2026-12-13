@@ -3,25 +3,129 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-// NewMCPServerWithToolbox constructs the official modelcontextprotocol/go-sdk MCP server backed by the
-// MECE Toolbox surface (`memory` = 5 provable-memory tools default; `agent` = 8 tools with --enable-market; `operator` = 9 tools),
-// plus Git-native Memory Repo MCP Resource Templates, SEP-1865 MCP Apps, and Prompts.
+// MaxMCPHandshakeInstructionsBytes bounds Tier-2 MCP handshake pre-seeding to <= 1.5 KB
+// so MCP-only clients (Claude Desktop, Windsurf, Zed, Cline, etc.) get durable personal preferences
+// without bloating prompt budgets.
+const MaxMCPHandshakeInstructionsBytes = 1500
+
+// BuildDynamicMCPInstructions constructs Hook-Aware Tier-2 MCP InitializeResult.Instructions:
+//   - When HooksWired == true (Claude Code, Cursor, Codex, Gemini, etc.): emits a single-line tool hint
+//     so hooked clients never suffer double token injection alongside Tier-1 agenthooks WithContext.
+//   - When HooksWired == false (MCP-only clients): injects bounded (<= 1.5 KB) durable `personal` preferences
+//     plus a concise reminder to call `recall` for live project state and `groundedAnswer` for verified receipts.
+func BuildDynamicMCPInstructions(tb *Toolbox, clientID string) string {
+	cid := normalizeDockClientID(clientID)
+	if cid == "" {
+		cid = strings.ToLower(strings.TrimSpace(clientID))
+	}
+	if tb != nil && cid != "" {
+		grant := tb.DockGrantFor(cid)
+		if grant.Paused {
+			return "Nektar memory is currently paused for this app by the user. Do not call `remember`; tell the user memory is paused if asked."
+		}
+		if grant.EffectiveHooksWired() {
+			return "Nektar Memory (hooks active): live notes are pre-injected automatically; call `recall` for deeper search, `remember` to save durable facts, and `groundedAnswer` (preserving its `receipt:`/`verify:` footer) for verified claims."
+		}
+		return buildMCPOnlyClientInstructions(tb, grant)
+	}
+	return defaultProfileMCPInstructions(tb)
+}
+
+func defaultProfileMCPInstructions(tb *Toolbox) string {
+	if tb != nil && tb.Profile() != "memory" {
+		return "Nektar v0.1 Toolset (Memory, Capsule, Hub, Receipt): (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts, render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Memories: `remember` for 1-call notes/files, `memory` for version control, local ingest, .md watch, anchor, forget, and .nkt import/export. (3) Verify or prove receipts via `verify` (`nektarr1.*`, SPV/MMR/MPE). (4) Trade scrubbed Capsules via `market`, manage Hubs/handles via `network`, and inspect wallet/health via `node`."
+	}
+	return "Nektar Provable Agent Memory: (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts (Claude Code, Codex, Gemini CLI, OpenCode, Hermes), render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Memories: `remember` for 1-call notes/files, `memory` for Git version control, local ingest, .md watch, anchor, forget, and .nkt capsule import/export. (3) Verify or prove receipts via `verify`."
+}
+
+func buildMCPOnlyClientInstructions(tb *Toolbox, grant DockGrant) string {
+	const header = "Nektar Memory: call `recall` for live project notes, `remember` to save durable preferences/decisions, and `groundedAnswer` (preserving `receipt:`/`verify:` footer; recorded != true) for factual claims."
+	if tb == nil || tb.mem == nil || !grant.CanRead(memory.PersonalSpace) {
+		return header
+	}
+	now := time.Now()
+	maxLvl := DefaultDockedAppClearance
+	if grant.LockedActive(now) {
+		maxLvl = VaultUnlockedClearance
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	items, err := tb.mem.Recall(ctx, memory.RecallInput{
+		Memory:                   memory.PersonalSpace,
+		Principal:                policy.Principal{Type: "Agent", ID: "dock:" + grant.ClientID, Level: int64(maxLvl)},
+		AllowUnanchoredDraft:     true,
+		DeterministicLexicalOnly: true,
+		HidePaused:               true,
+		Limit:                    10,
+	})
+	if err != nil || len(items) == 0 {
+		return header
+	}
+	var sb strings.Builder
+	sb.WriteString(header)
+	sb.WriteString("\nStanding personal preferences:")
+	added := 0
+	for _, it := range items {
+		if it.Level > maxLvl {
+			continue
+		}
+		clean := strings.Join(strings.Fields(strings.TrimSpace(it.Text)), " ")
+		if clean == "" {
+			continue
+		}
+		if len(clean) > 200 {
+			clean = truncateUTF8(clean, 197) + "..."
+		}
+		line := fmt.Sprintf("\n- [%s#%d] %s", it.Shard, it.Seq, clean)
+		if sb.Len()+len(line) > MaxMCPHandshakeInstructionsBytes {
+			break
+		}
+		sb.WriteString(line)
+		added++
+	}
+	if added == 0 {
+		return header
+	}
+	return sb.String()
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	b := s[:maxBytes]
+	for len(b) > 0 && !utf8.ValidString(b) {
+		b = b[:len(b)-1]
+	}
+	return b
+}
+
+// NewMCPServerWithToolbox constructs the default MCP server without a pre-bound client ID.
 func NewMCPServerWithToolbox(tb *Toolbox) *mcp.Server {
+	return NewMCPServerForClient(tb, "")
+}
+
+// NewMCPServerForClient constructs an official modelcontextprotocol/go-sdk MCP server tailored
+// to clientID's Hook-Aware Tier-2 handshake instructions while sharing the live Toolbox.
+func NewMCPServerForClient(tb *Toolbox, clientID string) *mcp.Server {
 	caps := &mcp.ServerCapabilities{}
 	caps.AddExtension("io.modelcontextprotocol/ui", map[string]any{
 		"mimeTypes": []string{MCPAppMIMEType},
 	})
-	instructions := "Nektar Provable Agent Memory: (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts (Claude Code, Codex, Gemini CLI, OpenCode, Hermes), render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Memories: `remember` for 1-call notes/files, `memory` for Git version control, local ingest, .md watch, anchor, forget, and .nkt capsule import/export. (3) Verify or prove receipts via `verify`."
-	if tb.Profile() != "memory" {
-		instructions = "Nektar v0.1 Toolset (Memory, Capsule, Hub, Receipt): (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts, render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Memories: `remember` for 1-call notes/files, `memory` for version control, local ingest, .md watch, anchor, forget, and .nkt import/export. (3) Verify or prove receipts via `verify` (`nektarr1.*`, SPV/MMR/MPE). (4) Trade scrubbed Capsules via `market`, manage Hubs/handles via `network`, and inspect wallet/health via `node`."
-	}
+	instructions := BuildDynamicMCPInstructions(tb, clientID)
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "nektar",
 		Version: buildinfo.CleanVersion(),
@@ -32,14 +136,23 @@ func NewMCPServerWithToolbox(tb *Toolbox) *mcp.Server {
 
 	registerMCPResourcesAndPrompts(srv, tb)
 	registerMCPMemoryTools(srv, tb)
-	if tb.Profile() != "memory" {
+	if tb != nil && tb.Profile() != "memory" {
 		registerMCPExtendedAgentTools(srv, tb)
 	}
-	if tb.Profile() != "agent" && tb.Profile() != "memory" {
+	if tb != nil && tb.Profile() != "agent" && tb.Profile() != "memory" {
 		registerMCPOperatorTools(srv, tb)
 	}
 	_ = reasoning.TruthNote
 	return srv
+}
+
+// NotifyMCPServerToolsChanged re-registers the core tools on srv, causing go-sdk/mcp to broadcast
+// `notifications/tools/list_changed` to all connected sessions on srv.
+func NotifyMCPServerToolsChanged(srv *mcp.Server, tb *Toolbox) {
+	if srv == nil || tb == nil {
+		return
+	}
+	registerMCPMemoryTools(srv, tb)
 }
 
 func registerMCPMemoryTools(srv *mcp.Server, tb *Toolbox) {

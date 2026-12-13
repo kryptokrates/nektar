@@ -1,23 +1,41 @@
 {
-  "version": 1,
   "hooks": {
     "beforeSubmitPrompt": [
       {
-        "type": "command",
-        "command": "nektar hook prefetch --client cursor"
+        "command": "nektar hook run --provider=cursor",
+        "type": "command"
       }
     ],
-    "afterAgentResponse": [
+    "postToolUse": [
       {
-        "type": "command",
-        "command": "nektar hook verify-receipt --client cursor"
+        "command": "nektar hook run --provider=cursor",
+        "type": "command"
+      }
+    ],
+    "preCompact": [
+      {
+        "command": "nektar hook run --provider=cursor",
+        "type": "command"
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "nektar hook run --provider=cursor",
+        "type": "command"
+      }
+    ],
+    "sessionStart": [
+      {
+        "command": "nektar hook run --provider=cursor",
+        "type": "command"
       }
     ],
     "stop": [
       {
-        "type": "command",
-        "command": "nektar hook outcome --client cursor"
+        "command": "nektar hook run --provider=cursor",
+        "type": "command"
       }
     ]
-  }
+  },
+  "version": 1
 }

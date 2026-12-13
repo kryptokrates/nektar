@@ -1,32 +1,41 @@
 {
   "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "nektar hook run --provider=claude-code",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "command": "nektar hook run --provider=claude-code",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "nektar hook run --provider=claude-code",
+            "type": "command"
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "hooks": [
           {
-            "type": "command",
-            "command": "nektar hook session-start --client claude"
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "nektar hook prefetch --client claude"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "nektar hook outcome --client claude"
+            "command": "nektar hook run --provider=claude-code",
+            "type": "command"
           }
         ]
       }
@@ -35,8 +44,18 @@
       {
         "hooks": [
           {
-            "type": "command",
-            "command": "nektar hook verify-receipt --client claude"
+            "command": "nektar hook run --provider=claude-code",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "nektar hook run --provider=claude-code",
+            "type": "command"
           }
         ]
       }

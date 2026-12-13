@@ -136,7 +136,9 @@ type hookEventEntry struct {
 func isNektarHookItem(item any) bool {
 	b, _ := json.Marshal(item)
 	s := string(b)
-	return strings.Contains(s, "hook session-start") ||
+	return strings.Contains(s, "hook run --provider=") ||
+		strings.Contains(s, "agenthooks run --provider=") ||
+		strings.Contains(s, "hook session-start") ||
 		strings.Contains(s, "hook prefetch") ||
 		strings.Contains(s, "hook pre-compact") ||
 		strings.Contains(s, "hook action") ||
@@ -224,35 +226,19 @@ func isOnlyEmptyOrVersion(root map[string]any) bool {
 }
 
 func wireClaudeHooks(settingsPath, exePath string, dry, uninstall bool) (bool, error) {
-	return mergeJSONHooks(settingsPath, map[string]hookEventEntry{
-		"SessionStart":     {cmd: quoteHookCommand(exePath, "hook session-start --client claude"), nested: true},
-		"PreCompact":       {cmd: quoteHookCommand(exePath, "hook pre-compact --client claude"), nested: true},
-		"UserPromptSubmit": {cmd: quoteHookCommand(exePath, "hook prefetch --client claude"), nested: true},
-		"PostToolUse":      {matcher: "Bash|mcp__.*", cmd: quoteHookCommand(exePath, "hook action --client claude"), nested: true},
-		"Stop":             {cmd: quoteHookCommand(exePath, "hook verify-receipt --client claude"), nested: true},
-	}, false, false, dry, uninstall)
+	return mergeJSONHooks(settingsPath, claudeHookEntriesForExe(exePath), false, false, dry, uninstall)
 }
 
 func wireCursorHooks(hooksPath, exePath string, dry, uninstall bool) (bool, error) {
-	return mergeJSONHooks(hooksPath, map[string]hookEventEntry{
-		"beforeSubmitPrompt": {cmd: quoteHookCommand(exePath, "hook prefetch --client cursor")},
-		"afterAgentResponse": {cmd: quoteHookCommand(exePath, "hook verify-receipt --client cursor")},
-		"stop":               {cmd: quoteHookCommand(exePath, "hook outcome --client cursor")},
-	}, true, true, dry, uninstall)
+	return mergeJSONHooks(hooksPath, cursorHookEntriesForExe(exePath), true, true, dry, uninstall)
 }
 
 func wireCodexHooks(hooksPath, exePath string, dry, uninstall bool) (bool, error) {
-	return mergeJSONHooks(hooksPath, map[string]hookEventEntry{
-		"SessionStart":     {cmd: quoteHookCommand(exePath, "hook session-start --client codex")},
-		"UserPromptSubmit": {cmd: quoteHookCommand(exePath, "hook prefetch --client codex")},
-	}, false, true, dry, uninstall)
+	return mergeJSONHooks(hooksPath, codexHookEntriesForExe(exePath), false, true, dry, uninstall)
 }
 
 func wireGeminiHooks(settingsPath, exePath string, dry, uninstall bool) (bool, error) {
-	return mergeJSONHooks(settingsPath, map[string]hookEventEntry{
-		"SessionStart": {cmd: quoteHookCommand(exePath, "hook session-start --client gemini"), nested: true},
-		"AfterAgent":   {cmd: quoteHookCommand(exePath, "hook verify-receipt --client gemini"), nested: true},
-	}, false, false, dry, uninstall)
+	return mergeJSONHooks(settingsPath, geminiHookEntriesForExe(exePath), false, false, dry, uninstall)
 }
 
 // wireContinueYaml writes Continue's official v1 YAML schema into ~/.continue/mcpServers/nektar.yaml

@@ -111,7 +111,7 @@ func cmdMCP(args []string) error {
 
 	broker := market.NewBroker(rt.mem, rt.mkt, rt.disc, market.BrokerConfig{})
 	tb := server.NewToolbox(rt.mem, rt.mkt, broker, rt.disc, nil, resolveDefaultToolProfile(*enableMarket))
-	srv := server.NewMCPServerWithToolbox(tb)
+	srv := server.NewMCPServerForClient(tb, normClient)
 	clearance := tb.ResolveUnboundDockClearance()
 	if normClient != "" {
 		clearance = tb.ResolveDockedClientClearance(normClient)

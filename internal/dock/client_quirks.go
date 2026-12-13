@@ -430,7 +430,9 @@ func fileContainsAnyHook(p string) bool {
 		return false
 	}
 	s := string(raw)
-	return strings.Contains(s, "hook prefetch") ||
+	return strings.Contains(s, "hook run --provider=") ||
+		strings.Contains(s, "agenthooks run --provider=") ||
+		strings.Contains(s, "hook prefetch") ||
 		strings.Contains(s, "hook verify-receipt") ||
 		strings.Contains(s, "hook session-start") ||
 		strings.Contains(s, "hook outcome")

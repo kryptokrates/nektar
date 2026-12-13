@@ -20,14 +20,21 @@ func (a *App) registerDockGrantRoutes(mux *http.ServeMux) {
 // DockGrantView is a grant plus its live effective state, for `nektar dock status` and the dashboard.
 type DockGrantView struct {
 	DockGrant
-	Clearance     int    `json:"clearance"`
-	LockedActive  bool   `json:"lockedActive"`
-	LockedExpires string `json:"lockedExpires,omitempty"` // RFC3339, "never", or ""
-	Stored        bool   `json:"stored"`                  // false = default open-continuity grant
+	Clearance        int    `json:"clearance"`
+	LockedActive     bool   `json:"lockedActive"`
+	LockedExpires    string `json:"lockedExpires,omitempty"` // RFC3339, "never", or ""
+	HooksWiredActive bool   `json:"hooksWiredActive"`
+	Stored           bool   `json:"stored"` // false = default open-continuity grant
 }
 
 func viewOf(g DockGrant, stored bool, now time.Time) DockGrantView {
-	v := DockGrantView{DockGrant: g, Clearance: g.Clearance(now), LockedActive: g.LockedActive(now), Stored: stored}
+	v := DockGrantView{
+		DockGrant:        g,
+		Clearance:        g.Clearance(now),
+		LockedActive:     g.LockedActive(now),
+		HooksWiredActive: g.EffectiveHooksWired(),
+		Stored:           stored,
+	}
 	switch {
 	case g.LockedUntil == LockedForever:
 		v.LockedExpires = "never"
@@ -69,6 +76,8 @@ type DockGrantUpdate struct {
 	DefaultSpace *string   `json:"defaultSpace,omitempty"`
 	LockedFor    *string   `json:"lockedFor,omitempty"` // "8h", "30m", "forever", "off"
 	Paused       *bool     `json:"paused,omitempty"`
+	HooksWired   *bool     `json:"hooksWired,omitempty"`
+	GuardSecrets *bool     `json:"guardSecrets,omitempty"`
 	Reset        bool      `json:"reset,omitempty"`
 }
 
@@ -118,6 +127,13 @@ func ApplyDockGrantUpdate(g DockGrant, u DockGrantUpdate, now time.Time) (DockGr
 	if u.Paused != nil {
 		g.Paused = *u.Paused
 	}
+	if u.HooksWired != nil {
+		hw := *u.HooksWired
+		g.HooksWired = &hw
+	}
+	if u.GuardSecrets != nil {
+		g.GuardSecrets = *u.GuardSecrets
+	}
 	return g, nil
 }
 
@@ -155,6 +171,7 @@ func (a *App) handleDockGrantUpdate(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		a.NotifyMCPToolsListChanged()
 		a.BroadcastDashboardEvent("dock_access_updated")
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "grant": viewOf(a.toolbox.DockGrantFor(u.Client), false, time.Now())})
 		return
@@ -169,6 +186,7 @@ func (a *App) handleDockGrantUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	a.NotifyMCPToolsListChanged()
 	a.BroadcastDashboardEvent("dock_access_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "grant": viewOf(a.toolbox.DockGrantFor(g.ClientID), true, now)})
 }

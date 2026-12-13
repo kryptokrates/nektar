@@ -414,6 +414,33 @@ func decodeUnanchoredLeaves(unanchored []store.FragmentRecord) ([][]byte, []int6
 	return leaves, seqs, root, nil
 }
 
+// SetAnchorHoldCheck installs an optional predicate holding newly auto-captured fragments
+// inside their 5-minute Undo grace window out of BSV batch notarization until the window matures.
+func (s *Service) SetAnchorHoldCheck(fn func(space string, seq int64) bool) {
+	if s == nil {
+		return
+	}
+	s.anchorHoldMu.Lock()
+	s.anchorHoldFn = fn
+	s.anchorHoldMu.Unlock()
+}
+
+func (s *Service) filterAnchorableFragments(shard string, unanchored []store.FragmentRecord) []store.FragmentRecord {
+	s.anchorHoldMu.RLock()
+	holdFn := s.anchorHoldFn
+	s.anchorHoldMu.RUnlock()
+	if holdFn == nil || len(unanchored) == 0 {
+		return unanchored
+	}
+	ready := make([]store.FragmentRecord, 0, len(unanchored))
+	for _, f := range unanchored {
+		if !holdFn(shard, f.Seq) {
+			ready = append(ready, f)
+		}
+	}
+	return ready
+}
+
 // AnchorShard commits all unanchored fragments in shard into a real NektarAnchor BSV transaction,
 // enforcing Merkle Automaton StateHash (Q_n) chaining and O(log N) MmrRoot accumulation on-chain,
 // serialized per-shard with durable pre-broadcast pending_anchors persistence, guarded by SpendGuard.
@@ -424,6 +451,10 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 	unanchored, err := s.db.ListUnanchored(shard)
 	if err != nil || len(unanchored) == 0 {
 		return nil, err
+	}
+	unanchored = s.filterAnchorableFragments(shard, unanchored)
+	if len(unanchored) == 0 {
+		return nil, nil
 	}
 	leaves, seqs, root, err := decodeUnanchoredLeaves(unanchored)
 	if err != nil {

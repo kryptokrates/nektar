@@ -24,6 +24,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar/internal/extract"
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
@@ -95,8 +96,11 @@ type App struct {
 	watchdog       *autonomy.Watchdog
 	backupMgr      *backup.Manager
 	toolbox        *Toolbox
+	graceQueue     *extract.GraceQueue
 	mcpSrv         *mcp.Server
-	cfg        Config
+	mcpMu          sync.Mutex
+	clientMCPSrvs  map[string]*mcp.Server
+	cfg            Config
 	startedAt  time.Time
 	httpClient *http.Client
 	denyList   *policy.DenyList
@@ -220,6 +224,9 @@ func (a *App) attachMemoryEventBridge(mem *memory.Service) {
 				if kind == "" {
 					kind = "memory_updated"
 				}
+				if ev.Topic == "shard:"+memory.PersonalSpace {
+					a.invalidateClientMCPServers()
+				}
 				if kind == "chain_reorg" || ev.Topic == "chain:reorg" {
 					a.rcpVerdictCache.Clear()
 					a.stateCache.Clear()
@@ -300,6 +307,10 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	if cfg.Hub != nil {
 		cfg.Hub.SetTelemetry(tel)
 	}
+	graceQ := extract.NewGraceQueue(extract.AutoCaptureUndoGraceWindow)
+	if mem != nil {
+		mem.SetAnchorHoldCheck(graceQ.IsNoteHeldFromAnchor)
+	}
 	app := &App{
 		mem:        mem,
 		mkt:        mkt,
@@ -308,7 +319,9 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 		watchdog:   wd,
 		backupMgr:  cfg.Backup,
 		toolbox:    tb,
+		graceQueue: graceQ,
 		mcpSrv:     NewMCPServerWithToolbox(tb),
+		clientMCPSrvs: make(map[string]*mcp.Server),
 		cfg:        cfg,
 		startedAt:  time.Now(),
 		httpClient: hc,
@@ -371,6 +384,73 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 func (a *App) Handler() http.Handler { return a.handler }
 func (a *App) MCP() *mcp.Server      { return a.mcpSrv }
 func (a *App) Toolbox() *Toolbox     { return a.toolbox }
+
+// MCPForRequest resolves (and tracks) a client-tailored *mcp.Server so Streamable HTTP `/mcp`
+// handshakes deliver Hook-Aware Tier-2 InitializeResult.Instructions while receiving live tool-list updates.
+func (a *App) MCPForRequest(r *http.Request) *mcp.Server {
+	if a == nil {
+		return nil
+	}
+	var cid string
+	if r != nil {
+		if auth, ok := CallerAuthFromContext(r.Context()); ok && auth.DockClientID != "" {
+			cid = normalizeDockClientID(auth.DockClientID)
+		}
+		if cid == "" {
+			cid = normalizeDockClientID(r.Header.Get("X-Nektar-Client"))
+		}
+	}
+	if cid == "" {
+		return a.mcpSrv
+	}
+	a.mcpMu.Lock()
+	if existing, ok := a.clientMCPSrvs[cid]; ok && existing != nil {
+		a.mcpMu.Unlock()
+		return existing
+	}
+	a.mcpMu.Unlock()
+
+	srv := NewMCPServerForClient(a.toolbox, cid)
+	a.mcpMu.Lock()
+	if a.clientMCPSrvs == nil {
+		a.clientMCPSrvs = make(map[string]*mcp.Server)
+	}
+	if existing, ok := a.clientMCPSrvs[cid]; ok && existing != nil {
+		a.mcpMu.Unlock()
+		return existing
+	}
+	a.clientMCPSrvs[cid] = srv
+	a.mcpMu.Unlock()
+	return srv
+}
+
+func (a *App) invalidateClientMCPServers() {
+	if a == nil {
+		return
+	}
+	a.mcpMu.Lock()
+	clear(a.clientMCPSrvs)
+	a.mcpMu.Unlock()
+}
+
+// NotifyMCPToolsListChanged broadcasts `notifications/tools/list_changed` across the default and
+// client-scoped MCP servers whenever a DockGrant or Paused state changes in the daemon.
+func (a *App) NotifyMCPToolsListChanged() {
+	if a == nil || a.toolbox == nil {
+		return
+	}
+	NotifyMCPServerToolsChanged(a.mcpSrv, a.toolbox)
+	a.mcpMu.Lock()
+	srvs := make([]*mcp.Server, 0, len(a.clientMCPSrvs))
+	for _, srv := range a.clientMCPSrvs {
+		srvs = append(srvs, srv)
+	}
+	clear(a.clientMCPSrvs)
+	a.mcpMu.Unlock()
+	for _, srv := range srvs {
+		NotifyMCPServerToolsChanged(srv, a.toolbox)
+	}
+}
 
 // Close wakes and disconnects active Dashboard SSE streams and drains tracked background goroutines.
 func (a *App) Close() {

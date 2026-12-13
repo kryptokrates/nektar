@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/dock"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -32,7 +33,17 @@ type DockGrant struct {
 	DefaultSpace string   `json:"defaultSpace,omitempty"` // where writes go when the app names no Space ("" = repo of cwd, else default)
 	LockedUntil  int64    `json:"lockedUntil,omitempty"`  // unix seconds; 0 = Locked off; LockedForever = no expiry
 	Paused       bool     `json:"paused,omitempty"`
+	HooksWired   *bool    `json:"hooksWired,omitempty"`   // nil = auto-detect on disk; true = Tier-1 hooks active (suppresses double MCP injection)
+	GuardSecrets bool     `json:"guardSecrets,omitempty"` // opt-in FailClosed pre-tool secret-exfiltration guard
 	UpdatedAt    int64    `json:"updatedAt,omitempty"`
+}
+
+// EffectiveHooksWired reports whether Tier-1 lifecycle hooks are active for this client.
+func (g DockGrant) EffectiveHooksWired() bool {
+	if g.HooksWired != nil {
+		return *g.HooksWired
+	}
+	return dock.ClientHasHooksWired("", g.ClientID)
 }
 
 // DefaultDockGrant returns the open-continuity default for clientID.

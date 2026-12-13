@@ -136,23 +136,23 @@ func TestCodexCursorGeminiLifecycleHooksAndRules(t *testing.T) {
 		}
 	}
 
-	// Codex ~/.codex/hooks.json has SessionStart + UserPromptSubmit!
+	// Codex ~/.codex/hooks.json has SessionStart + UserPromptSubmit + unified hook runner!
 	codexHooks, err := os.ReadFile(filepath.Join(home, ".codex", "hooks.json"))
 	if err != nil {
 		t.Fatalf("missing ~/.codex/hooks.json: %v", err)
 	}
-	for _, want := range []string{"SessionStart", "UserPromptSubmit", "hook session-start --client codex", "hook prefetch --client codex"} {
+	for _, want := range []string{"SessionStart", "UserPromptSubmit", "hook run --provider=codex"} {
 		if !strings.Contains(string(codexHooks), want) {
 			t.Fatalf("codex hooks.json missing %q:\n%s", want, string(codexHooks))
 		}
 	}
 
-	// Cursor ~/.cursor/hooks.json has beforeSubmitPrompt, afterAgentResponse, stop + managed nektar-memory.mdc!
+	// Cursor ~/.cursor/hooks.json has beforeSubmitPrompt, postToolUse, stop + managed nektar-memory.mdc!
 	cursorHooks, err := os.ReadFile(filepath.Join(home, ".cursor", "hooks.json"))
 	if err != nil {
 		t.Fatalf("missing ~/.cursor/hooks.json: %v", err)
 	}
-	for _, want := range []string{"beforeSubmitPrompt", "afterAgentResponse", "stop", "--client cursor"} {
+	for _, want := range []string{"beforeSubmitPrompt", "postToolUse", "stop", "hook run --provider=cursor"} {
 		if !strings.Contains(string(cursorHooks), want) {
 			t.Fatalf("cursor hooks.json missing %q:\n%s", want, string(cursorHooks))
 		}
@@ -167,7 +167,7 @@ func TestCodexCursorGeminiLifecycleHooksAndRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing ~/.gemini/settings.json: %v", err)
 	}
-	for _, want := range []string{"SessionStart", "AfterAgent", "--client gemini"} {
+	for _, want := range []string{"SessionStart", "AfterAgent", "hook run --provider=gemini"} {
 		if !strings.Contains(string(geminiCfg), want) {
 			t.Fatalf("gemini settings.json missing %q:\n%s", want, string(geminiCfg))
 		}

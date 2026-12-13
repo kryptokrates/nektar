@@ -75,6 +75,15 @@ func openHookBackend(ctx context.Context, dataDirFlag, netFlag string) (hooks.Ba
 	return hooks.NewInProcessBackend(mem, nil), cleanup
 }
 
+func hasInternalAgentHooksFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--async" || strings.HasPrefix(a, "--agenthooks-internal-") {
+			return true
+		}
+	}
+	return false
+}
+
 // cmdAgentHooks executes Nektar's Tier-1 universal `agenthooks` runner (`run | notify | serve --provider=<id>`).
 func cmdAgentHooks(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
@@ -91,6 +100,14 @@ func cmdAgentHooks(args []string) error {
 	ctx := context.Background()
 	backend, cleanup := openHookBackend(ctx, dataDir, netName)
 	runner := hooks.NewRunner(backend)
+	if hasInternalAgentHooksFlag(cleanArgs) {
+		// Detached worker carrying internal agenthooks flags (e.g. --agenthooks-internal-codex-launch-context):
+		// delegate through agenthooks.Main so prepended launch-context framing is decoded before Run.
+		os.Args = append([]string{os.Args[0], "agenthooks"}, cleanArgs...)
+		agenthooks.Main(runner)
+		cleanup()
+		return nil
+	}
 	code := runner.Run(ctx, cleanArgs, os.Stdin, os.Stdout, os.Stderr)
 	cleanup()
 	if code != 0 {

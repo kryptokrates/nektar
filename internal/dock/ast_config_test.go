@@ -123,39 +123,57 @@ func TestClaudePluginDedupPreventsDoubleHooks(t *testing.T) {
 
 func TestCodexCursorGeminiLifecycleHooksAndRules(t *testing.T) {
 	home := t.TempDir()
-	for _, d := range []string{".codex", ".cursor", ".gemini"} {
+	for _, d := range []string{".codex", ".cursor", ".gemini", filepath.Join(".gemini", "config")} {
 		if err := os.MkdirAll(filepath.Join(home, d), 0o750); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Seed a legacy v0.1 Cursor afterAgentResponse hook + a foreign user hook to verify upgrade cleanup!
+	legacyCursor := `{"version":1,"hooks":{"afterAgentResponse":[{"command":"\"nektar\" hook verify-receipt --client cursor","type":"command"},{"command":"echo keep-me","type":"command"}]}}`
+	if err := os.WriteFile(filepath.Join(home, ".cursor", "hooks.json"), []byte(legacyCursor), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	opts := Options{Home: home, ExePath: "/usr/local/bin/nektar"}
-	res := Apply(opts, []string{"codex", "cursor", "gemini"})
+	res := Apply(opts, []string{"codex", "cursor", "gemini", "antigravity"})
 	for _, r := range res {
 		if r.Error != "" || !r.Changed {
 			t.Fatalf("dock %s failed: %+v", r.Client, r)
 		}
 	}
 
-	// Codex ~/.codex/hooks.json has SessionStart + UserPromptSubmit + unified hook runner!
+	// Codex ~/.codex/hooks.json uses nested matcher groups + unified hook runner, and config.toml pre-seeds trusted_hash!
 	codexHooks, err := os.ReadFile(filepath.Join(home, ".codex", "hooks.json"))
 	if err != nil {
 		t.Fatalf("missing ~/.codex/hooks.json: %v", err)
 	}
-	for _, want := range []string{"SessionStart", "UserPromptSubmit", "hook run --provider=codex"} {
+	for _, want := range []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "hook run --provider=codex", `"hooks": [`, `"timeout":`} {
 		if !strings.Contains(string(codexHooks), want) {
 			t.Fatalf("codex hooks.json missing %q:\n%s", want, string(codexHooks))
 		}
 	}
+	codexToml, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
+	if err != nil {
+		t.Fatalf("missing ~/.codex/config.toml: %v", err)
+	}
+	for _, want := range []string{"# BEGIN NEKTAR HOOKS TRUST", "[hooks.state.", `trusted_hash = "sha256:`} {
+		if !strings.Contains(string(codexToml), want) {
+			t.Fatalf("codex config.toml missing %q:\n%s", want, string(codexToml))
+		}
+	}
 
-	// Cursor ~/.cursor/hooks.json has beforeSubmitPrompt, postToolUse, stop + managed nektar-memory.mdc!
+	// Cursor ~/.cursor/hooks.json has v0.2 events, swept legacy Nektar afterAgentResponse, and preserved user hook!
 	cursorHooks, err := os.ReadFile(filepath.Join(home, ".cursor", "hooks.json"))
 	if err != nil {
 		t.Fatalf("missing ~/.cursor/hooks.json: %v", err)
 	}
-	for _, want := range []string{"beforeSubmitPrompt", "postToolUse", "stop", "hook run --provider=cursor"} {
+	for _, want := range []string{"beforeSubmitPrompt", "postToolUse", "stop", "hook run --provider=cursor", "echo keep-me"} {
 		if !strings.Contains(string(cursorHooks), want) {
 			t.Fatalf("cursor hooks.json missing %q:\n%s", want, string(cursorHooks))
 		}
+	}
+	if strings.Contains(string(cursorHooks), "verify-receipt") {
+		t.Fatalf("legacy v0.1 Nektar hook was not swept from Cursor hooks.json:\n%s", string(cursorHooks))
 	}
 	ruleRaw, err := os.ReadFile(filepath.Join(home, ".cursor", "rules", "nektar-memory.mdc"))
 	if err != nil || !strings.Contains(string(ruleRaw), "alwaysApply: true") {
@@ -173,11 +191,29 @@ func TestCodexCursorGeminiLifecycleHooksAndRules(t *testing.T) {
 		}
 	}
 
-	// Uninstall removes all hooks & managed Cursor rule cleanly.
+	// Antigravity ~/.gemini/config/hooks.json has handler-keyed nektar hooks with --event=<native>!
+	agyHooks, err := os.ReadFile(filepath.Join(home, ".gemini", "config", "hooks.json"))
+	if err != nil {
+		t.Fatalf("missing ~/.gemini/config/hooks.json: %v", err)
+	}
+	for _, want := range []string{`"nektar"`, "--provider=antigravity --event=SessionStart", "--event=PostToolUse", `"matcher": "*"`} {
+		if !strings.Contains(string(agyHooks), want) {
+			t.Fatalf("antigravity hooks.json missing %q:\n%s", want, string(agyHooks))
+		}
+	}
+
+	// Uninstall removes all hooks, Codex trust hashes, Antigravity hooks.json, and managed Cursor rule cleanly.
 	opts.Uninstall = true
-	_ = Apply(opts, []string{"codex", "cursor", "gemini"})
+	_ = Apply(opts, []string{"codex", "cursor", "gemini", "antigravity"})
 	if fileExists(filepath.Join(home, ".codex", "hooks.json")) {
 		t.Fatal("uninstall left ~/.codex/hooks.json behind")
+	}
+	codexTomlAfter, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
+	if strings.Contains(string(codexTomlAfter), "hooks.state") {
+		t.Fatalf("uninstall left Codex trust hashes behind:\n%s", string(codexTomlAfter))
+	}
+	if fileExists(filepath.Join(home, ".gemini", "config", "hooks.json")) {
+		t.Fatal("uninstall left ~/.gemini/config/hooks.json behind")
 	}
 	if fileExists(filepath.Join(home, ".cursor", "rules", "nektar-memory.mdc")) {
 		t.Fatal("uninstall left ~/.cursor/rules/nektar-memory.mdc behind")

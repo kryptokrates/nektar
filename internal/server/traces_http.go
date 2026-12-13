@@ -64,6 +64,19 @@ func (a *App) handleTraceAppend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	if a.toolbox != nil && a.toolbox.activity != nil {
+		cid := strings.TrimSpace(strings.TrimPrefix(in.Client, "dock:"))
+		if cid == "" {
+			cid = strings.TrimSpace(r.Header.Get("X-Nektar-Client"))
+		}
+		if cid != "" {
+			toolLabel := "hook:" + strings.TrimSpace(string(in.EventKind))
+			if toolLabel == "hook:" {
+				toolLabel = "hook:trace"
+			}
+			a.toolbox.activity.Record(cid, strings.TrimSpace(r.Header.Get("X-Nektar-Client-Version")), toolLabel)
+		}
+	}
 	a.BroadcastDashboardEvent("trace")
 	writeJSON(w, http.StatusOK, res)
 }

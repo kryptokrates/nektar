@@ -296,6 +296,9 @@ func detectJSONSpec(home string, t TargetSpec, binFound bool, opts DetectOptions
 	case "gemini":
 		he := geminiHooksEnabled(t.Path)
 		cs.HooksEnabled = &he
+	case "antigravity":
+		he := antigravityHooksEnabled(home)
+		cs.HooksEnabled = &he
 	}
 }
 
@@ -501,7 +504,7 @@ func applyJSONTarget(home, exePath, mcpURL string, t TargetSpec, opts Options) A
 	case "claude":
 		applyClaudeExtras(home, exePath, opts, &res)
 	case "antigravity":
-		applyAntigravityExtras(home, t.Path, opts, &res)
+		applyAntigravityExtras(home, t.Path, exePath, opts, &res)
 	case "cursor":
 		applyCursorExtras(home, exePath, opts, &res)
 	case "gemini":
@@ -547,8 +550,16 @@ func applyGeminiExtras(settingsPath, exePath string, opts Options, res *ApplyRes
 	}
 }
 
-func applyAntigravityExtras(home, cfgPath string, opts Options, res *ApplyResult) {
+func applyAntigravityExtras(home, cfgPath, exePath string, opts Options, res *ApplyResult) {
 	agyDir := filepath.Dir(cfgPath)
+	hooksPath := filepath.Join(agyDir, "hooks.json")
+	if hChanged, hErr := wireAntigravityHooks(hooksPath, exePath, opts.Dry, opts.Uninstall || opts.DisableHooks); hErr != nil {
+		res.Notes = append(res.Notes, "hooks error: "+hErr.Error())
+	} else if hChanged {
+		res.Changed = true
+		res.Files = append(res.Files, hooksPath)
+		res.Notes = append(res.Notes, "hooks (SessionStart/PreToolUse/PostToolUse/Stop) -> "+hooksPath)
+	}
 	agySkill := filepath.Join(agyDir, "skills", "nektar-memory", "SKILL.md")
 	if sChanged, sErr := installEmbeddedSkill(agySkill, opts.Dry, opts.Uninstall); sErr == nil && sChanged {
 		res.Changed = true
@@ -621,24 +632,31 @@ func applyContinueTarget(continueDir, exePath string, opts Options) ApplyResult 
 func applyCodexTarget(codexDir, exePath string, opts Options) ApplyResult {
 	cfg := filepath.Join(codexDir, "config.toml")
 	r := ApplyResult{Client: "codex", Label: "Codex CLI", Level: "L2", Files: []string{cfg}}
-	changed, notifyNote, cErr := wireCodexToml(cfg, exePath, opts.EnableMarket, opts.DisableHooks, opts.Dry, opts.Uninstall)
-	if cErr != nil {
-		r.Error = cErr.Error()
-		r.Notes = append(r.Notes, "error: "+cErr.Error())
-	} else {
-		r.Changed = changed
-		r.Notes = append(r.Notes, cfg)
-		if notifyNote != "" {
-			r.Notes = append(r.Notes, notifyNote)
-		}
-	}
 	hooksPath := filepath.Join(codexDir, "hooks.json")
-	if hChanged, hErr := wireCodexHooks(hooksPath, exePath, opts.Dry, opts.Uninstall || opts.DisableHooks); hErr != nil {
+	hChanged, groupIndices, hErr := wireCodexHooks(hooksPath, exePath, opts.Dry, opts.Uninstall || opts.DisableHooks)
+	if hErr != nil {
 		r.Notes = append(r.Notes, "hooks.json error: "+hErr.Error())
 	} else if hChanged {
 		r.Changed = true
 		r.Files = append(r.Files, hooksPath)
-		r.Notes = append(r.Notes, "hooks (SessionStart/UserPromptSubmit) -> "+hooksPath)
+		r.Notes = append(r.Notes, "hooks (SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/PreCompact/Stop) -> "+hooksPath)
+	}
+	trustBlock := ""
+	if !opts.Uninstall && !opts.DisableHooks && hErr == nil {
+		trustBlock = buildCodexHooksTrustBlock(hooksPath, exePath, groupIndices)
+	}
+	changed, notifyNote, cErr := wireCodexToml(cfg, exePath, trustBlock, opts)
+	if cErr != nil {
+		r.Error = cErr.Error()
+		r.Notes = append(r.Notes, "error: "+cErr.Error())
+	} else {
+		if changed {
+			r.Changed = true
+		}
+		r.Notes = append(r.Notes, cfg)
+		if notifyNote != "" {
+			r.Notes = append(r.Notes, notifyNote)
+		}
 	}
 	codexSkill := filepath.Join(codexDir, "skills", "nektar-memory", "SKILL.md")
 	if sChanged, sErr := installEmbeddedSkill(codexSkill, opts.Dry, opts.Uninstall); sErr == nil && sChanged {

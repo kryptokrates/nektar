@@ -146,12 +146,47 @@ func cursorHookEntriesForExe(exePath string) map[string]hookEventEntry {
 
 func codexHookEntriesForExe(exePath string) map[string]hookEventEntry {
 	cmd := FormatHookRunCommand(exePath, agenthooks.ProviderCodex)
+	asyncCmd := cmd + " --async"
 	return map[string]hookEventEntry{
-		"SessionStart":     {cmd: cmd},
-		"UserPromptSubmit": {cmd: cmd},
-		"PreToolUse":       {cmd: cmd},
-		"PostToolUse":      {cmd: cmd},
-		"Stop":             {cmd: cmd},
+		"SessionStart":     {cmd: cmd, nested: true, timeout: 5},
+		"UserPromptSubmit": {cmd: cmd, nested: true, timeout: 5},
+		"PreToolUse":       {cmd: cmd, nested: true, timeout: 5},
+		"PostToolUse":      {cmd: asyncCmd, nested: true, timeout: 10},
+		"PreCompact":       {cmd: asyncCmd, nested: true, timeout: 10},
+		"Stop":             {cmd: cmd, nested: true, timeout: 10},
+	}
+}
+
+var codexHookEventLabels = map[string]string{
+	"SessionStart":     "session_start",
+	"UserPromptSubmit": "user_prompt_submit",
+	"PreToolUse":       "pre_tool_use",
+	"PostToolUse":      "post_tool_use",
+	"PreCompact":       "pre_compact",
+	"Stop":             "stop",
+}
+
+func antigravityHookHandlerForExe(exePath string) map[string]any {
+	base := FormatHookRunCommand(exePath, agenthooks.ProviderAntigravity)
+	cmdEntry := func(event string, timeout int) map[string]any {
+		return map[string]any{
+			"type":    "command",
+			"command": base + " --event=" + event,
+			"timeout": timeout,
+		}
+	}
+	return map[string]any{
+		"enabled":      true,
+		"SessionStart": []map[string]any{cmdEntry("SessionStart", 5)},
+		"PreToolUse": []map[string]any{{
+			"matcher": "*",
+			"hooks":   []map[string]any{cmdEntry("PreToolUse", 5)},
+		}},
+		"PostToolUse": []map[string]any{{
+			"matcher": "*",
+			"hooks":   []map[string]any{cmdEntry("PostToolUse", 10)},
+		}},
+		"Stop": []map[string]any{cmdEntry("Stop", 10)},
 	}
 }
 
@@ -227,6 +262,8 @@ func ClientHasHooksWired(home, clientID string) bool {
 		return codexHooksEnabled(home)
 	case "gemini", "gemini-cli":
 		return geminiHooksEnabled(filepath.Join(home, ".gemini", "settings.json"))
+	case "antigravity", "agy":
+		return antigravityHooksEnabled(home)
 	case "copilot", "copilot-cli":
 		return fileContainsAnyHook(filepath.Join(home, ".copilot", "hooks.json"))
 	case "vscode", "vscode-copilot":

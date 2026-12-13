@@ -424,6 +424,10 @@ func geminiHooksEnabled(settingsPath string) bool {
 	return fileContainsAnyHook(settingsPath)
 }
 
+func antigravityHooksEnabled(home string) bool {
+	return fileContainsAnyHook(filepath.Join(resolveAntigravityDir(home), "hooks.json"))
+}
+
 func fileContainsAnyHook(p string) bool {
 	raw, err := os.ReadFile(p) //nolint:gosec // user hook config file
 	if err != nil {

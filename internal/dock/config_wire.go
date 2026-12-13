@@ -15,6 +15,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/speakeasy-api/agenthooks/install"
+
 	nektar "github.com/kryptokrates/nektar"
 )
 
@@ -116,7 +118,13 @@ func writeJSONIfChanged(cfgPath string, prevRaw []byte, root map[string]any, dry
 }
 
 func quoteHookCommand(exePath, subArgs string) string {
-	return fmt.Sprintf(`"%s" %s`, strings.ReplaceAll(exePath, `"`, `\"`), subArgs)
+	exe := strings.TrimSpace(exePath)
+	// Avoid wrapping space-free paths in quotes: Windows PowerShell (used by Codex CLI hooks)
+	// treats `"C:\path\nektar.exe" arg` as a string literal syntax error unless unquoted or prefixed with `&`.
+	if exe != "" && !strings.ContainsAny(exe, " \t\"'&|<>()%!;$`") {
+		return exe + " " + subArgs
+	}
+	return fmt.Sprintf(`"%s" %s`, strings.ReplaceAll(exe, `"`, `\"`), subArgs)
 }
 
 func formatStringArrayLiteral(items []string) string {
@@ -130,7 +138,8 @@ func formatStringArrayLiteral(items []string) string {
 type hookEventEntry struct {
 	matcher string
 	cmd     string
-	nested  bool // true = {matcher?, hooks: [{type:"command", command}]} (Claude/Gemini); false = {type:"command", command} (Cursor/Codex)
+	nested  bool // true = {matcher?, hooks: [{type:"command", command, timeout?}]} (Claude/Codex/Gemini); false = {type:"command", command} (Cursor)
+	timeout int  // optional timeout in seconds
 }
 
 func isNektarHookItem(item any) bool {
@@ -147,11 +156,15 @@ func isNektarHookItem(item any) bool {
 }
 
 func buildHookEventEntry(spec hookEventEntry) map[string]any {
+	cmdObj := map[string]any{"type": "command", "command": spec.cmd}
+	if spec.timeout > 0 {
+		cmdObj["timeout"] = spec.timeout
+	}
 	if !spec.nested {
-		return map[string]any{"type": "command", "command": spec.cmd}
+		return cmdObj
 	}
 	entry := map[string]any{
-		"hooks": []map[string]any{{"type": "command", "command": spec.cmd}},
+		"hooks": []map[string]any{cmdObj},
 	}
 	if spec.matcher != "" {
 		entry["matcher"] = spec.matcher
@@ -159,7 +172,7 @@ func buildHookEventEntry(spec hookEventEntry) map[string]any {
 	return entry
 }
 
-func updateHookEventList(hooks map[string]any, event string, spec hookEventEntry, uninstall bool) {
+func updateHookEventList(hooks map[string]any, event string, spec hookEventEntry, uninstall bool) int {
 	existing, _ := hooks[event].([]any)
 	var filtered []any
 	for _, item := range existing {
@@ -167,27 +180,30 @@ func updateHookEventList(hooks map[string]any, event string, spec hookEventEntry
 			filtered = append(filtered, item)
 		}
 	}
+	insertedIdx := -1
 	if !uninstall {
+		insertedIdx = len(filtered)
 		filtered = append(filtered, buildHookEventEntry(spec))
 	}
 	if len(filtered) > 0 {
 		hooks[event] = filtered
-		return
+		return insertedIdx
 	}
 	delete(hooks, event)
+	return -1
 }
 
 // mergeJSONHooks non-destructively merges or removes Nektar lifecycle hooks inside a JSON file's `hooks` map.
-func mergeJSONHooks(cfgPath string, desired map[string]hookEventEntry, setVersion, deleteIfEmpty, dry, uninstall bool) (bool, error) {
+func mergeJSONHooks(cfgPath string, desired map[string]hookEventEntry, setVersion, deleteIfEmpty, dry, uninstall bool) (bool, map[string]int, error) {
 	root := make(map[string]any)
 	raw, err := os.ReadFile(cfgPath) //nolint:gosec // user config file path
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
 		if jErr := json.Unmarshal(raw, &root); jErr != nil {
-			return false, jErr
+			return false, nil, jErr
 		}
 	} else if uninstall {
-		return false, nil
+		return false, nil, nil
 	}
 	hooks, _ := root["hooks"].(map[string]any)
 	if hooks == nil {
@@ -198,20 +214,30 @@ func mergeJSONHooks(cfgPath string, desired map[string]hookEventEntry, setVersio
 			root["version"] = 1
 		}
 	}
+	// Sweep legacy Nektar hooks from retired event keys (e.g. v0.1 afterAgentResponse) without touching user hooks.
+	for existingEvent := range hooks {
+		if _, keep := desired[existingEvent]; !keep {
+			updateHookEventList(hooks, existingEvent, hookEventEntry{}, true)
+		}
+	}
+	groupIndices := make(map[string]int, len(desired))
 	for event, spec := range desired {
-		updateHookEventList(hooks, event, spec, uninstall)
+		if idx := updateHookEventList(hooks, event, spec, uninstall); idx >= 0 {
+			groupIndices[event] = idx
+		}
 	}
 	setOrDeleteMapKey(root, "hooks", hooks)
 	if uninstall && deleteIfEmpty && isOnlyEmptyOrVersion(root) {
 		if dry {
-			return len(raw) > 0, nil
+			return len(raw) > 0, nil, nil
 		}
 		if fileExists(cfgPath) {
-			return true, os.Remove(cfgPath)
+			return true, nil, os.Remove(cfgPath)
 		}
-		return false, nil
+		return false, nil, nil
 	}
-	return writeJSONIfChanged(cfgPath, raw, root, dry)
+	changed, wErr := writeJSONIfChanged(cfgPath, raw, root, dry)
+	return changed, groupIndices, wErr
 }
 
 func isOnlyEmptyOrVersion(root map[string]any) bool {
@@ -226,19 +252,50 @@ func isOnlyEmptyOrVersion(root map[string]any) bool {
 }
 
 func wireClaudeHooks(settingsPath, exePath string, dry, uninstall bool) (bool, error) {
-	return mergeJSONHooks(settingsPath, claudeHookEntriesForExe(exePath), false, false, dry, uninstall)
+	changed, _, err := mergeJSONHooks(settingsPath, claudeHookEntriesForExe(exePath), false, false, dry, uninstall)
+	return changed, err
 }
 
 func wireCursorHooks(hooksPath, exePath string, dry, uninstall bool) (bool, error) {
-	return mergeJSONHooks(hooksPath, cursorHookEntriesForExe(exePath), true, true, dry, uninstall)
+	changed, _, err := mergeJSONHooks(hooksPath, cursorHookEntriesForExe(exePath), true, true, dry, uninstall)
+	return changed, err
 }
 
-func wireCodexHooks(hooksPath, exePath string, dry, uninstall bool) (bool, error) {
+func wireCodexHooks(hooksPath, exePath string, dry, uninstall bool) (bool, map[string]int, error) {
 	return mergeJSONHooks(hooksPath, codexHookEntriesForExe(exePath), false, true, dry, uninstall)
 }
 
 func wireGeminiHooks(settingsPath, exePath string, dry, uninstall bool) (bool, error) {
-	return mergeJSONHooks(settingsPath, geminiHookEntriesForExe(exePath), false, false, dry, uninstall)
+	changed, _, err := mergeJSONHooks(settingsPath, geminiHookEntriesForExe(exePath), false, false, dry, uninstall)
+	return changed, err
+}
+
+func wireAntigravityHooks(hooksPath, exePath string, dry, uninstall bool) (bool, error) {
+	root := make(map[string]any)
+	raw, err := os.ReadFile(hooksPath) //nolint:gosec // user config file path
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
+		if jErr := json.Unmarshal(raw, &root); jErr != nil {
+			return false, jErr
+		}
+	} else if uninstall {
+		return false, nil
+	}
+	if !uninstall {
+		root["nektar"] = antigravityHookHandlerForExe(exePath)
+		return writeJSONIfChanged(hooksPath, raw, root, dry)
+	}
+	delete(root, "nektar")
+	if len(root) > 0 {
+		return writeJSONIfChanged(hooksPath, raw, root, dry)
+	}
+	if dry {
+		return len(raw) > 0, nil
+	}
+	if !fileExists(hooksPath) {
+		return false, nil
+	}
+	return true, os.Remove(hooksPath)
 }
 
 // wireContinueYaml writes Continue's official v1 YAML schema into ~/.continue/mcpServers/nektar.yaml
@@ -299,10 +356,56 @@ func wireContinueYaml(cfgPath, legacyJSONPath, exePath string, enableMarket, dry
 }
 
 var (
-	reCodexMCPBlock    = regexp.MustCompile(`(?s)# BEGIN NEKTAR MCP.*?# END NEKTAR MCP\r?\n?`)
-	reCodexNotifyBlock = regexp.MustCompile(`(?s)# BEGIN NEKTAR NOTIFY.*?# END NEKTAR NOTIFY\r?\n?`)
-	reExistingNotify   = regexp.MustCompile(`(?m)^\s*notify\s*=`)
+	reCodexMCPBlock        = regexp.MustCompile(`(?s)# BEGIN NEKTAR MCP.*?# END NEKTAR MCP\r?\n?`)
+	reCodexNotifyBlock     = regexp.MustCompile(`(?s)# BEGIN NEKTAR NOTIFY.*?# END NEKTAR NOTIFY\r?\n?`)
+	reCodexHooksTrustBlock = regexp.MustCompile(`(?s)# BEGIN NEKTAR HOOKS TRUST.*?# END NEKTAR HOOKS TRUST\r?\n?`)
+	reExistingNotify       = regexp.MustCompile(`(?m)^\s*notify\s*=`)
 )
+
+func buildCodexHooksTrustBlock(hooksPath, exePath string, groupIndices map[string]int) string {
+	if len(groupIndices) == 0 {
+		return ""
+	}
+	dir := filepath.Dir(hooksPath)
+	if absDir, err := filepath.Abs(dir); err == nil {
+		dir = absDir
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	source := filepath.Join(dir, filepath.Base(hooksPath))
+	entries := codexHookEntriesForExe(exePath)
+	type trustRow struct {
+		key  string
+		hash string
+	}
+	rows := make([]trustRow, 0, len(entries))
+	for event, spec := range entries {
+		label, ok := codexHookEventLabels[event]
+		if !ok {
+			continue
+		}
+		idx, hasIdx := groupIndices[event]
+		if !hasIdx || idx < 0 {
+			idx = 0
+		}
+		rows = append(rows, trustRow{
+			key:  fmt.Sprintf("%s:%s:%d:0", source, label, idx),
+			hash: install.DefinitionHash(event, spec.matcher, spec.cmd, spec.timeout),
+		})
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].key < rows[j].key })
+	var sb strings.Builder
+	sb.WriteString("# BEGIN NEKTAR HOOKS TRUST\n")
+	for _, r := range rows {
+		fmt.Fprintf(&sb, "[hooks.state.%s]\ntrusted_hash = %s\n", strconv.Quote(r.key), strconv.Quote(r.hash))
+	}
+	sb.WriteString("# END NEKTAR HOOKS TRUST\n")
+	return sb.String()
+}
 
 // stripTomlTable removes any unmanaged TOML table `[tableName]` (and sub-tables `[tableName.*]`)
 // up to the next `[...]` header so re-docking never creates a fatal TOML duplicate key error.
@@ -328,39 +431,46 @@ func stripTomlTable(content, tableName string) string {
 	return strings.Join(out, "\n")
 }
 
-// wireCodexToml merges [mcp_servers.nektar] AND top-level `notify` receipt verification
-// into ~/.codex/config.toml while validating output with go-toml/v2.
-func wireCodexToml(cfgPath, exePath string, enableMarket, disableHooks, dry, uninstall bool) (bool, string, error) {
+// wireCodexToml merges [mcp_servers.nektar], pre-seeded [hooks.state] trust hashes, and top-level
+// `notify` receipt verification into ~/.codex/config.toml while validating output with go-toml/v2.
+func wireCodexToml(cfgPath, exePath, trustBlock string, opts Options) (bool, string, error) {
 	raw, _ := os.ReadFile(cfgPath) //nolint:gosec // user config file path
 	content := strings.TrimPrefix(string(raw), "\uFEFF")
 	cleaned := reCodexNotifyBlock.ReplaceAllString(content, "")
 	cleaned = reCodexMCPBlock.ReplaceAllString(cleaned, "")
+	cleaned = reCodexHooksTrustBlock.ReplaceAllString(cleaned, "")
 	cleaned = stripTomlTable(cleaned, "mcp_servers.nektar")
 	cleaned = strings.TrimLeft(cleaned, "\r\n")
 
-	next, notifyNote := buildCodexTomlContent(cleaned, exePath, enableMarket, disableHooks, uninstall)
+	next, notifyNote := buildCodexTomlContent(cleaned, exePath, trustBlock, opts)
 	if err := validateTOML(next); err != nil {
 		return false, "", fmt.Errorf("validate codex config.toml: %w", err)
 	}
 	if next == content {
 		return false, notifyNote, nil
 	}
-	if dry {
+	if opts.Dry {
 		return true, notifyNote, nil
 	}
 	return true, notifyNote, writeFileAtomic(cfgPath, []byte(next), 0o600)
 }
 
-func buildCodexTomlContent(cleaned, exePath string, enableMarket, disableHooks, uninstall bool) (string, string) {
-	if uninstall {
-		return cleaned, ""
+func buildCodexTomlContent(cleaned, exePath, trustBlock string, opts Options) (string, string) {
+	if opts.Uninstall {
+		if strings.TrimSpace(cleaned) == "" {
+			return "", ""
+		}
+		return strings.TrimRight(cleaned, "\r\n") + "\n", ""
 	}
 	quotedExe := strconv.Quote(exePath)
-	argsLit := formatStringArrayLiteral(mcpCommandArgsForClient(enableMarket, "codex"))
+	argsLit := formatStringArrayLiteral(mcpCommandArgsForClient(opts.EnableMarket, "codex"))
 	mcpBlock := fmt.Sprintf("# BEGIN NEKTAR MCP\n[mcp_servers.nektar]\ncommand = %s\nargs = %s\n# END NEKTAR MCP\n", quotedExe, argsLit)
+	if !opts.DisableHooks && trustBlock != "" {
+		mcpBlock += "\n" + trustBlock
+	}
 	notifyPrefix := ""
 	notifyNote := ""
-	if !disableHooks {
+	if !opts.DisableHooks {
 		notifyNote = "kept existing custom `notify` setting in config.toml"
 		if !reExistingNotify.MatchString(cleaned) {
 			notifyPrefix = fmt.Sprintf("# BEGIN NEKTAR NOTIFY\nnotify = [%s, \"hook\", \"verify-receipt\", \"--codex\"]\n# END NEKTAR NOTIFY\n", quotedExe)

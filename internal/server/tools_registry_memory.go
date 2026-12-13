@@ -8,15 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
-	"github.com/kryptokrates/nektar/internal/market"
-	"github.com/kryptokrates/nektar/internal/mdsync"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -101,26 +98,6 @@ type ConsistencyProofInput struct {
 	ToN   int64  `json:"toN"`
 }
 
-// WantToolInput is the canonical input schema shared by MCP, REST /v1/tools/want, and A2A.
-type WantToolInput struct {
-	Domains            []string `json:"domains,omitempty"`
-	Domain             string   `json:"domain,omitempty"`
-	Question           string   `json:"question,omitempty"`
-	Query              string   `json:"query,omitempty"`
-	OntologyID         string   `json:"ontologyId,omitempty"`
-	MaxSats            uint64   `json:"maxSats,omitempty"`
-	MinGrade           string   `json:"minGrade,omitempty"`
-	MaxSatsPer1kUnits  uint64   `json:"maxSatsPer1kUnits,omitempty"`
-	FreshnessClass     string   `json:"freshnessClass,omitempty"`
-	RequiredRights     string   `json:"requiredRights,omitempty"`
-	PricingMode        string   `json:"pricingMode,omitempty"`
-	TargetShard        string   `json:"targetShard,omitempty"`
-	StandingTTLSeconds int64    `json:"standingTtlSeconds,omitempty"`
-	RequireZK          bool     `json:"requireZk,omitempty"`
-	ZKOnChain          bool     `json:"zkOnChain,omitempty"`
-	ZKMinUnits         uint32   `json:"zkMinUnits,omitempty"`
-}
-
 // PackToolInput is the canonical input schema for exportPack and importPack.
 type PackToolInput struct {
 	Shard       string `json:"shard,omitempty"`
@@ -136,6 +113,19 @@ type AuthorizeToolInput struct {
 	Resource  policy.Resource  `json:"resource"`
 }
 
+func resolveNoteLevel(level int, public bool, borgGroup string, locked bool) int {
+	if locked {
+		return memory.LockedNoteLevel
+	}
+	if level > 0 {
+		return level
+	}
+	if public || borgGroup != "" {
+		return 0
+	}
+	return DefaultDockedAppClearance
+}
+
 // ExecRemember commits a provenance-signed memory fragment/file, preserving Hermes/Claude/REST aliases.
 func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*memory.RememberResult, error) {
 	var blob []byte
@@ -147,25 +137,6 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 		blob = dec
 	}
 	shard := firstNonEmpty(raw.Memory, raw.Shard, raw.Repo)
-	grant, docked := tb.dockedGrantFromCtx(ctx)
-	if docked && (shard == "" || shard == "default") && grant.DefaultSpace != "" {
-		shard = grant.DefaultSpace
-	}
-	if strings.TrimSpace(raw.CWD) != "" && (shard == "" || shard == "default") && tb != nil && tb.mem != nil {
-		shard = tb.mem.ResolveWorkspaceMemoryForCWD(raw.CWD)
-	}
-	if docked {
-		target := shard
-		if target == "" {
-			target = "default"
-		}
-		if !grant.CanWrite(target) {
-			return nil, spaceForbidden(grant, target, "write")
-		}
-		if strings.TrimSpace(raw.Source) == "" && grant.ClientID != "" {
-			raw.Source = "dock:" + grant.ClientID // provenance: which connected app wrote this note
-		}
-	}
 	txt := raw.Text
 	if txt == "" && raw.Data != "" {
 		txt = raw.Data // Hermes NektarMemoryProvider uses `data`
@@ -180,7 +151,7 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 		ChirpURL:      raw.ChirpURL,
 		CommitMessage: raw.CommitMessage,
 		Source:        raw.Source,
-		Level:         memory.ResolveUserNoteLevel(raw.Level, raw.Public, strings.TrimSpace(raw.BorgGroup), raw.Locked),
+		Level:         resolveNoteLevel(raw.Level, raw.Public, strings.TrimSpace(raw.BorgGroup), raw.Locked),
 		Class:         raw.Class,
 		Public:        raw.Public,
 		BorgGroup:     raw.BorgGroup,
@@ -207,7 +178,7 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 			return nil, errors.New("operator token required for autoAnchor")
 		}
 		if in.Level >= memory.LockedNoteLevel && !cc.IsOperator && int(cc.Principal.Level) < in.Level {
-			return nil, fmt.Errorf("ERR_LOCKED_NOT_GRANTED: this app may not write Locked notes (clearance L%d < L%d); unlock it for this app in the dashboard or run `nektar dock <app> --locked 1h`", cc.Principal.Level, in.Level)
+			return nil, fmt.Errorf("ERR_LOCKED_NOT_GRANTED: caller clearance L%d < L%d for Locked note writes", cc.Principal.Level, in.Level)
 		}
 	}
 	t0 := time.Now()
@@ -351,42 +322,6 @@ func (tb *Toolbox) ExecCatchUp(ctx context.Context, in memory.CatchUpInput) (*me
 	return tb.mem.CatchUp(ctx, in)
 }
 
-// ExecDeviceSync pulls all active 1-way LightBSV subscriptions (`self` and `subscription`) plus
-// pending `bbox` invites/deltas from active Hubs and pushes any writable delta for `memName`.
-func (tb *Toolbox) ExecDeviceSync(ctx context.Context, memName string) (map[string]any, error) {
-	if tb.broker == nil {
-		return map[string]any{"ok": false, "error": "broker unavailable (market/hub broker not started)"}, nil
-	}
-	pullRes, pErr := tb.broker.PullDeviceSyncNow(ctx)
-	out := map[string]any{
-		"ok":     pErr == nil,
-		"status": tb.broker.DeviceSyncStatus(),
-		"pull":   pullRes,
-	}
-	if pErr != nil {
-		out["pullError"] = pErr.Error()
-	}
-	if target := strings.TrimSpace(memName); target != "" {
-		tb.attachDeviceSyncPush(ctx, target, out)
-	}
-	return out, nil
-}
-
-func (tb *Toolbox) attachDeviceSyncPush(ctx context.Context, target string, out map[string]any) {
-	if pubRes, pubErr := tb.broker.PublishSubscriptionDelta(ctx, target); pubErr == nil && pubRes != nil {
-		out["subscriptionPush"] = pubRes
-	}
-	if !tb.broker.DeviceSyncEnabled() {
-		return
-	}
-	pushRes, err := tb.broker.PushDeviceSyncDelta(ctx, target)
-	if err != nil {
-		out["pushError"] = err.Error()
-		return
-	}
-	out["push"] = pushRes
-}
-
 // ExecForget shreds local plaintext/ciphertext of a fragment with Cedar authorization.
 func (tb *Toolbox) ExecForget(ctx context.Context, shard string, seq int64) (map[string]any, error) {
 	cc := CallerContextFor(ctx, policy.Principal{})
@@ -449,7 +384,6 @@ func (tb *Toolbox) callGroundedAnswerTool(ctx context.Context, rawArgs json.RawM
 	}
 	if len(in.Claims) == 0 {
 		var draft struct {
-			Question    string                  `json:"question,omitempty"`
 			DraftAnswer string                  `json:"draftAnswer,omitempty"`
 			Citations   []reasoning.FragmentRef `json:"citations,omitempty"`
 		}
@@ -459,8 +393,6 @@ func (tb *Toolbox) callGroundedAnswerTool(ctx context.Context, rawArgs json.RawM
 				Cites: draft.Citations,
 			}}
 			in.AllowUnanchoredDraft = true
-		} else if strings.TrimSpace(draft.Question) != "" {
-			return tb.RunPlaygroundLocal(ctx, draft.Question, "all", "")
 		}
 	}
 	return tb.ExecGroundedAnswer(ctx, in)
@@ -483,42 +415,6 @@ func (tb *Toolbox) callVerifyReceiptTool(ctx context.Context, rawArgs json.RawMe
 		return nil, err
 	}
 	return tb.ExecVerifyReceipt(ctx, in.Token)
-}
-
-// ExecWantTool normalizes domain/domains and question/query aliases before executing ExecWant.
-func (tb *Toolbox) ExecWantTool(ctx context.Context, in WantToolInput) (any, error) {
-	doms := in.Domains
-	if len(doms) == 0 && in.Domain != "" {
-		doms = []string{in.Domain}
-	}
-	q := in.Question
-	if q == "" {
-		q = in.Query
-	}
-	return tb.ExecWant(ctx, market.WantRequest{
-		Domains:            doms,
-		Question:           q,
-		OntologyID:         in.OntologyID,
-		MaxSats:            in.MaxSats,
-		MinGrade:           in.MinGrade,
-		MaxSatsPer1kUnits:  in.MaxSatsPer1kUnits,
-		FreshnessClass:     in.FreshnessClass,
-		RequiredRights:     in.RequiredRights,
-		PricingMode:        in.PricingMode,
-		TargetShard:        in.TargetShard,
-		StandingTTLSeconds: in.StandingTTLSeconds,
-		RequireZK:          in.RequireZK,
-		ZKOnChain:          in.ZKOnChain,
-		ZKMinUnits:         in.ZKMinUnits,
-	})
-}
-
-func (tb *Toolbox) callWantTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in WantToolInput
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecWantTool(ctx, in)
 }
 
 // ExecAnchor anchors all unanchored fragments in a shard (defaulting empty shard to "default").
@@ -653,77 +549,6 @@ func (tb *Toolbox) callAuthorizeTool(ctx context.Context, rawArgs json.RawMessag
 	return tb.ExecAuthorize(ctx, in)
 }
 
-func (tb *Toolbox) tryRecallMarketFallback(
-	ctx context.Context,
-	in memory.RecallInput,
-	shards []string,
-	items []memory.RecalledFragment,
-) ([]string, []memory.RecalledFragment, map[string]any) {
-	if tb.broker == nil {
-		return shards, items, nil
-	}
-	fbCtx, fbCancel := context.WithTimeout(ctx, 4*time.Second)
-	defer fbCancel()
-	fbRes, fbErr := tb.broker.QueryFallbackOnRecallMiss(fbCtx, market.FallbackRecallRequest{
-		Shard:       in.Shard,
-		Query:       in.Query,
-		MaxSats:     in.MaxFallbackSats,
-		Limit:       in.Limit,
-		ForceEnable: in.AllowMarketFallback,
-	})
-	if fbRes == nil || len(fbRes.Items) == 0 {
-		if fbErr != nil {
-			return shards, items, map[string]any{"used": false, "error": fbErr.Error()}
-		}
-		return shards, items, nil
-	}
-	recalledFB, _ := tb.mem.Recall(ctx, memory.RecallInput{
-		Shard:        fbRes.TargetShard,
-		Query:        in.Query,
-		Principal:    in.Principal,
-		DisallowBorg:         in.DisallowBorg,
-		AllowUnanchoredDraft: true,
-		Limit:                max(in.Limit, len(fbRes.Items)),
-	})
-	if len(recalledFB) > 0 {
-		items = recalledFB
-	} else {
-		items = fallbackItemsToRecalled(fbRes)
-	}
-	shards = append(shards, fbRes.TargetShard)
-	marketFallback := map[string]any{
-		"used":             true,
-		"sellerPub":        fbRes.SellerPub,
-		"sourceShard":      fbRes.Shard,
-		"targetShard":      fbRes.TargetShard,
-		"paidSats":         fbRes.PaidSats,
-		"paymentTxid":      fbRes.PaymentTxID,
-		"dealReceiptToken": fbRes.DealReceiptToken,
-		"spvVerifiedCount": fbRes.SPVVerifiedCount,
-	}
-	return shards, items, marketFallback
-}
-
-func fallbackItemsToRecalled(fbRes *market.PeerQueryResult) []memory.RecalledFragment {
-	out := make([]memory.RecalledFragment, 0, len(fbRes.Items))
-	for i, qit := range fbRes.Items {
-		var seq int64
-		if i < len(fbRes.StoredSeqs) {
-			seq = fbRes.StoredSeqs[i]
-		}
-		out = append(out, memory.RecalledFragment{
-			Shard:      fbRes.TargetShard,
-			Seq:        seq,
-			Text:       qit.Text,
-			HDP:        qit.HDP,
-			Leaf:       qit.Leaf,
-			AnchorTxID: qit.AnchorTxID,
-			Tainted:    true,
-		})
-	}
-	return out
-}
-
 // ExecRecall supports omitted shard (returning shards + items + fragments + count for Dashboard & agents).
 func (tb *Toolbox) ExecRecall(ctx context.Context, in memory.RecallInput) (map[string]any, error) {
 	t0 := time.Now()
@@ -747,22 +572,14 @@ func (tb *Toolbox) ExecRecall(ctx context.Context, in memory.RecallInput) (map[s
 	if shards == nil {
 		shards = []string{}
 	}
-	var marketFallback map[string]any
-	if len(items) == 0 && strings.TrimSpace(in.Query) != "" {
-		shards, items, marketFallback = tb.tryRecallMarketFallback(ctx, in, shards, items)
-	}
 	tb.recordRecallXRay(ctx, in, shards, items, time.Since(t0).Milliseconds())
-	resp := map[string]any{
+	return map[string]any{
 		"shards":    shards,
 		"items":     items,
 		"results":   items,
 		"fragments": items,
 		"count":     len(items),
-	}
-	if marketFallback != nil {
-		resp["marketFallback"] = marketFallback
-	}
-	return resp, nil
+	}, nil
 }
 
 func (tb *Toolbox) recordRecallXRay(
@@ -1092,86 +909,4 @@ func (tb *Toolbox) ExecConsistencyProof(ctx context.Context, in ConsistencyProof
 		out["checkpoint"] = headCP
 	}
 	return out, nil
-}
-
-// WatchWorkspaceInput configures the watchWorkspace MCP/REST tool for live Markdown plan sync.
-type WatchWorkspaceInput struct {
-	Dir     string `json:"dir,omitempty"`
-	Memory  string `json:"memory,omitempty"`
-	Unwatch bool   `json:"unwatch,omitempty"`
-	List    bool   `json:"list,omitempty"`
-}
-
-func (tb *Toolbox) stopMDWatcherForDir(absDir string) {
-	tb.mdWatchMu.Lock()
-	fn := tb.mdWatchers[absDir]
-	delete(tb.mdWatchers, absDir)
-	tb.mdWatchMu.Unlock()
-	if fn != nil {
-		_ = fn()
-	}
-}
-
-func (tb *Toolbox) startMDWatcherForDir(ctx context.Context, absDir, memName string) (*mdsync.SyncReport, error) {
-	tb.stopMDWatcherForDir(absDir)
-	tb.workflowMu.RLock()
-	dDir := tb.dataDir
-	tb.workflowMu.RUnlock()
-	eng, err := mdsync.NewEngine(mdsync.Config{
-		Memory:  tb.mem,
-		RootDir: absDir,
-		Repo:    strings.TrimSpace(memName),
-		DataDir: dDir,
-	})
-	if err != nil {
-		return nil, err
-	}
-	rep, err := eng.SyncAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stopFn, wErr := eng.StartWatcher(context.WithoutCancel(ctx), nil)
-	if wErr != nil {
-		return rep, wErr
-	}
-	tb.mdWatchMu.Lock()
-	if tb.mdWatchers == nil {
-		tb.mdWatchers = make(map[string]func() error)
-	}
-	tb.mdWatchers[absDir] = stopFn
-	tb.mdWatchMu.Unlock()
-	return rep, nil
-}
-
-// ExecWatchWorkspace syncs/watches, unregisters, or lists local Markdown workspaces via mdsync.
-func (tb *Toolbox) ExecWatchWorkspace(ctx context.Context, in WatchWorkspaceInput) (any, error) {
-	if cc := CallerContextFor(ctx, policy.Principal{}); cc.FromHTTP && !cc.IsOperator {
-		return nil, errors.New("operator token required for workspace watching")
-	}
-	if in.List {
-		tb.mdWatchMu.Lock()
-		dirs := make([]string, 0, len(tb.mdWatchers))
-		for d := range tb.mdWatchers {
-			dirs = append(dirs, d)
-		}
-		tb.mdWatchMu.Unlock()
-		return map[string]any{"ok": true, "repos": dirs}, nil
-	}
-	dir := strings.TrimSpace(in.Dir)
-	if dir == "" {
-		dir = "."
-	}
-	absDir, absErr := filepath.Abs(dir)
-	if absErr != nil {
-		return nil, absErr
-	}
-	if in.Unwatch {
-		tb.stopMDWatcherForDir(absDir)
-		return map[string]any{"ok": true, "unwatched": absDir}, nil
-	}
-	mdRep, mdErr := tb.startMDWatcherForDir(ctx, absDir, in.Memory)
-	if mdErr != nil {
-		return nil, mdErr
-	}
-	return map[string]any{"ok": true, "mdSync": mdRep}, nil
 }

@@ -3,8 +3,6 @@ package holistic_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
-	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -14,14 +12,12 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/lightwebinc/bcommon/wirewallet"
 
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/vector"
 )
 
 // mockDesktopWallet wraps a real in-process BRC-100 wirewallet.Serve server backed by a memory chain port.
@@ -51,101 +47,6 @@ func startMockBRC100Desktop(t *testing.T, ctx context.Context, shared *chain.Sha
 		ts.Close()
 	})
 	return &mockDesktopWallet{port: port, ts: ts}
-}
-
-// mockOllamaServer emulates loopback Ollama /api/tags, /api/pull, /api/embed, and /v1/embeddings.
-type mockOllamaServer struct {
-	ts         *httptest.Server
-	mu         sync.Mutex
-	pulled     []string
-	embedCalls int
-}
-
-func startMockOllama(t *testing.T) *mockOllamaServer {
-	t.Helper()
-	hashEmb := vector.NewHashEmbedder(64)
-	mo := &mockOllamaServer{}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/tags", func(w http.ResponseWriter, _ *http.Request) {
-		mo.mu.Lock()
-		models := []map[string]string{{"name": "all-minilm:latest"}}
-		for _, p := range mo.pulled {
-			models = append(models, map[string]string{"name": p + ":latest"})
-		}
-		mo.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"models": models})
-	})
-	mux.HandleFunc("POST /api/pull", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Name string `json:"name"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		mo.mu.Lock()
-		mo.pulled = append(mo.pulled, in.Name)
-		mo.mu.Unlock()
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		_, _ = fmt.Fprintln(w, `{"status":"pulling manifest"}`)
-		_, _ = fmt.Fprintln(w, `{"status":"downloading","completed":100,"total":100}`)
-		_, _ = fmt.Fprintln(w, `{"status":"success"}`)
-	})
-	handleEmbed := func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Model string `json:"model"`
-			Input any    `json:"input"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		var texts []string
-		switch v := in.Input.(type) {
-		case string:
-			texts = []string{v}
-		case []any:
-			for _, item := range v {
-				if s, ok := item.(string); ok {
-					texts = append(texts, s)
-				}
-			}
-		}
-		if len(texts) == 0 {
-			texts = []string{"empty"}
-		}
-		vecs, err := hashEmb.Embed(r.Context(), texts)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		mo.mu.Lock()
-		mo.embedCalls++
-		mo.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/api/embed") {
-			_ = json.NewEncoder(w).Encode(map[string]any{"model": in.Model, "embeddings": vecs})
-			return
-		}
-		data := make([]map[string]any, len(vecs))
-		for i, vec := range vecs {
-			data[i] = map[string]any{"index": i, "embedding": vec}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
-	}
-	mux.HandleFunc("POST /api/embed", handleEmbed)
-	mux.HandleFunc("POST /v1/embeddings", handleEmbed)
-
-	mo.ts = httptest.NewServer(mux)
-	t.Cleanup(func() {
-		mo.ts.CloseClientConnections()
-		mo.ts.Close()
-	})
-	return mo
-}
-
-func (m *mockOllamaServer) EmbedCallCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.embedCalls
 }
 
 // sseCollector subscribes to an SSE endpoint and buffers raw event frames cleanly for deterministic waits.

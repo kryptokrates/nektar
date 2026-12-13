@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -16,7 +15,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
@@ -30,48 +28,23 @@ type ToolSpec struct {
 
 // Toolbox is the single source of truth backing MCP stdio/HTTP and REST /v1/tools/{name}.
 type Toolbox struct {
-	mem             *memory.Service
-	mkt             *market.Engine
-	broker          *market.Broker
-	disc            *discovery.Service
-	hubNode         *hub.Node
-	watchdog        *autonomy.Watchdog
-	backupMgr       *backup.Manager
-	xray            *XRayTracker
-	activity        *dockActivityTracker
-	profile         string // "memory" (5 core tools default) | "agent" (8 tools with --enable-market) | "operator" (9 tools)
-	httpClient      *http.Client
-	dataDir         string
-	sessionAudit    *bstack.SessionAuditWriter
-	workflowMu      sync.RWMutex
-	workflowAliveFn func() bool
-	onAccessAudit   func(AccessAuditEntry)
-	mdWatchMu       sync.Mutex
-	mdWatchers      map[string]func() error
+	mem           *memory.Service
+	disc          *discovery.Service
+	hubNode       *hub.Node
+	watchdog      *autonomy.Watchdog
+	backupMgr     *backup.Manager
+	xray          *XRayTracker
+	profile       string // "memory" (5 core tools default) | "agent" (7 tools) | "operator" (8 tools)
+	httpClient    *http.Client
+	dataDir       string
+	sessionAudit  *bstack.SessionAuditWriter
+	mu            sync.RWMutex
+	onAccessAudit func(AccessAuditEntry)
 }
 
-// CloseMDWatchers stops all live mdsync filesystem watchers owned by this Toolbox.
-func (tb *Toolbox) CloseMDWatchers() {
-	if tb == nil {
-		return
-	}
-	tb.mdWatchMu.Lock()
-	stops := tb.mdWatchers
-	tb.mdWatchers = nil
-	tb.mdWatchMu.Unlock()
-	for _, fn := range stops {
-		if fn != nil {
-			_ = fn()
-		}
-	}
-}
-
-func NewToolbox(mem *memory.Service, mkt *market.Engine, broker *market.Broker, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
+func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
 	if profile == "" {
 		profile = "memory"
-	}
-	if disc == nil && broker != nil {
-		disc = broker.Discovery()
 	}
 	netName := ""
 	if mem != nil && mem.Chain() != nil {
@@ -79,12 +52,9 @@ func NewToolbox(mem *memory.Service, mkt *market.Engine, broker *market.Broker, 
 	}
 	return &Toolbox{
 		mem:        mem,
-		mkt:        mkt,
-		broker:     broker,
 		disc:       disc,
 		hubNode:    hubNode,
 		xray:       newXRayTracker(),
-		activity:   newDockActivityTracker(),
 		profile:    strings.ToLower(strings.TrimSpace(profile)),
 		httpClient: core.SafeHTTPClientForNetwork(netName, 15*time.Second),
 	}
@@ -94,133 +64,76 @@ func (tb *Toolbox) Profile() string { return tb.profile }
 
 // SetDataDir records the active profile dataDir on Toolbox.
 func (tb *Toolbox) SetDataDir(dir string) {
-	tb.workflowMu.Lock()
+	tb.mu.Lock()
 	tb.dataDir = dir
-	tb.workflowMu.Unlock()
+	tb.mu.Unlock()
 }
 
 // SetAccessAuditHook registers an App-level access audit sink for MCP/REST recall and grounding reads.
 func (tb *Toolbox) SetAccessAuditHook(fn func(AccessAuditEntry)) {
-	tb.workflowMu.Lock()
+	tb.mu.Lock()
 	tb.onAccessAudit = fn
-	tb.workflowMu.Unlock()
+	tb.mu.Unlock()
 }
 
 func (tb *Toolbox) emitAccessAudit(entry AccessAuditEntry) {
 	if tb == nil {
 		return
 	}
-	tb.workflowMu.RLock()
+	tb.mu.RLock()
 	fn := tb.onAccessAudit
-	tb.workflowMu.RUnlock()
+	tb.mu.RUnlock()
 	if fn != nil {
 		fn(entry)
 	}
 }
 
-func (tb *Toolbox) emitGroundedAudit(ctx context.Context, memoryName string, callerClearance *int, res *PlaygroundResult) {
-	if tb == nil || res == nil {
-		return
-	}
-	actor := firstNonEmpty(strings.TrimSpace(CallerLabelFromContext(ctx)), "MCP Agent")
-	callerClr := 100
-	if callerClearance != nil {
-		callerClr = *callerClearance
-	}
-	shard := firstNonEmpty(strings.TrimSpace(memoryName), "all")
-	var seq int64
-	reqClr := 0
-	if len(res.RecalledFragments) > 0 {
-		shard = res.RecalledFragments[0].Shard
-		seq = res.RecalledFragments[0].Seq
-		reqClr = res.RecalledFragments[0].Level
-	}
-	outcome := "allowed"
-	detail := fmt.Sprintf("%d fragment(s) grounded", len(res.RecalledFragments))
-	if res.HiddenByClearance > 0 && len(res.RecalledFragments) == 0 {
-		outcome = "blocked_clearance"
-		detail = fmt.Sprintf("%d fragment(s) hidden above L%d", res.HiddenByClearance, callerClr)
-	} else if res.BlockedUnanchored > 0 && len(res.RecalledFragments) == 0 {
-		outcome = "blocked_spv"
-		detail = fmt.Sprintf("%d unsealed draft(s) blocked", res.BlockedUnanchored)
-	}
-	tb.emitAccessAudit(AccessAuditEntry{
-		Actor:             actor,
-		Action:            "groundedAnswer",
-		Shard:             shard,
-		Seq:               seq,
-		CallerClearance:   callerClr,
-		RequiredClearance: reqClr,
-		Outcome:           outcome,
-		SPVVerified:       res.Grounded && res.BlockedUnanchored == 0,
-		Detail:            detail,
-	})
-}
-
 // SetSessionAudit attaches the verifiable LightBSV blogs SessionAuditWriter.
 func (tb *Toolbox) SetSessionAudit(w *bstack.SessionAuditWriter) {
-	tb.workflowMu.Lock()
+	tb.mu.Lock()
 	tb.sessionAudit = w
-	tb.workflowMu.Unlock()
-}
-
-// SetWorkflowLiveness registers a liveness probe for the embedded go-workflows runtime.
-func (tb *Toolbox) SetWorkflowLiveness(aliveFn func() bool) {
-	tb.workflowMu.Lock()
-	tb.workflowAliveFn = aliveFn
-	tb.workflowMu.Unlock()
+	tb.mu.Unlock()
 }
 
 // SetWatchdog attaches the autonomy clock-skew & spend-breaker Watchdog for doctor diagnostics.
 func (tb *Toolbox) SetWatchdog(w *autonomy.Watchdog) {
-	tb.workflowMu.Lock()
+	tb.mu.Lock()
 	tb.watchdog = w
-	tb.workflowMu.Unlock()
+	tb.mu.Unlock()
 }
 
 func (tb *Toolbox) currentWatchdog() *autonomy.Watchdog {
-	tb.workflowMu.RLock()
+	tb.mu.RLock()
 	w := tb.watchdog
-	tb.workflowMu.RUnlock()
-	if w == nil && tb.broker != nil {
-		return tb.broker.Watchdog()
-	}
+	tb.mu.RUnlock()
 	return w
 }
 
 // SetBackup attaches the encrypted backup manager for doctor diagnostics.
 func (tb *Toolbox) SetBackup(b *backup.Manager) {
-	tb.workflowMu.Lock()
+	tb.mu.Lock()
 	tb.backupMgr = b
-	tb.workflowMu.Unlock()
+	tb.mu.Unlock()
 }
 
 func (tb *Toolbox) currentBackup() *backup.Manager {
-	tb.workflowMu.RLock()
+	tb.mu.RLock()
 	b := tb.backupMgr
-	tb.workflowMu.RUnlock()
+	tb.mu.RUnlock()
 	return b
 }
 
-func (tb *Toolbox) isWorkflowAlive() bool {
-	tb.workflowMu.RLock()
-	fn := tb.workflowAliveFn
-	tb.workflowMu.RUnlock()
-	return fn == nil || fn()
-}
-
 // ListTools returns the canonical MECE catalog visible to the active MCP tool profile
-// (`memory` = 5 provable-memory tools default; `agent` = 8 tools with --enable-market; `operator` = 9 tools).
+// (`memory` = 5 provable-memory tools default; `agent` = 7 tools; `operator` = 8 tools).
 func (tb *Toolbox) ListTools() []ToolSpec {
 	all := []ToolSpec{
 		// Core 5-tool Provable Memory profile (default):
-		{Name: "recall", Profile: "memory", Description: "Search Memories using hybrid recall (BM25 + HNSW + graph), time-travel, or Knowledge DAG lineage."},
-		{Name: "remember", Profile: "memory", Description: "Save, update, supersede, or contradict a single provenance-signed fact or file in a Memory."},
+		{Name: "recall", Profile: "memory", Description: "Search Spaces using deterministic lexical recall (BM25 + graph), time-travel, or Knowledge DAG lineage."},
+		{Name: "remember", Profile: "memory", Description: "Save, update, supersede, or contradict a single provenance-signed fact or file in a Space."},
 		{Name: "groundedAnswer", Profile: "memory", Description: "Verify claims against recalled fragments (quote + Google Mangle Datalog), strip hallucinations, and emit a nektarr1.* receipt."},
 		{Name: "verify", Profile: "memory", Description: "Verify any Memory Receipt (nektarr1.*) or generate standalone .receipt.json / SPV / MMR / selective-disclosure proofs."},
-		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned Spaces, local ingest, Markdown sync, anchoring, shredding, and standard .zip/.md Space export/import."},
-		// Opt-in Market / Network / Node tools (enabled when --enable-market / profile=agent):
-		{Name: "market", Profile: "agent", Description: "Search Hubs, manually buy/sell scrubbed Capsules, inspect deals, and manage shard subscriptions."},
+		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned Spaces, anchoring, shredding, and archive export/import."},
+		// Extended Network / Node tools (`agent` & `operator` profiles):
 		{Name: "network", Profile: "agent", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
 		{Name: "node", Profile: "agent", Description: "Inspect active network profile, wallet balance, SpendGuard limits, funding/faucet, approvals, or run node health diagnostics."},
 		// Operator-only tool:
@@ -236,7 +149,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 		}
 		return out
 	case "agent":
-		out := make([]ToolSpec, 0, 8)
+		out := make([]ToolSpec, 0, 7)
 		for _, t := range all {
 			if t.Profile == "memory" || t.Profile == "agent" {
 				out = append(out, t)
@@ -252,25 +165,16 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 // to their minimum required profile ("memory" | "agent" | "operator") without inflating MCP tools/list.
 var legacyRestToolProfile = map[string]string{
 	// Memory-core shims (allowed under "memory", "agent", and "operator"):
-	"repo":           "memory",
-	"forget":         "memory",
-	"verifyReceipt":  "memory",
-	"importCapsule":  "memory",
-	"ingest":         "memory",
-	"fund":           "memory",
-	"doctor":         "memory",
-	"lineage":        "memory",
-	"catchUp":        "memory",
-	"watchWorkspace": "memory",
-	// Opt-in Market / Network shims (blocked under "memory" profile; allowed under "agent" and "operator"):
-	"searchMarket": "agent",
-	"buyCapsule":   "agent",
-	"sellCapsule":  "agent",
-	"want":         "agent",
-	"sell":         "agent",
-	"deals":        "agent",
-	"peers":        "agent",
-	"handle":       "agent",
+	"repo":          "memory",
+	"forget":        "memory",
+	"verifyReceipt": "memory",
+	"fund":          "memory",
+	"doctor":        "memory",
+	"lineage":       "memory",
+	"catchUp":       "memory",
+	// Network shims (blocked under "memory" profile; allowed under "agent" and "operator"):
+	"peers":  "agent",
+	"handle": "agent",
 	// Operator-only shims:
 	"anchor":             "operator",
 	"prove":              "operator",
@@ -283,7 +187,6 @@ var legacyRestToolProfile = map[string]string{
 }
 
 // IsAllowedTool reports whether tool name is permitted on REST /v1/tools/{name} under the active tool profile.
-// Enforces strict profile isolation: under "memory" (default), market/network tools and shims are blocked.
 func (tb *Toolbox) IsAllowedTool(name string) bool {
 	if strings.HasPrefix(name, "_app_") {
 		return true
@@ -319,45 +222,35 @@ func callTypedTool[In any, Out any](ctx context.Context, rawArgs json.RawMessage
 
 func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessage) (any, error) {
 	return map[string]func(context.Context, json.RawMessage) (any, error){
-		// Canonical MECE tools (5 memory + 3 opt-in agent + 1 operator):
+		// Canonical MECE tools (5 memory + 2 agent + 1 operator):
 		"recall":         tb.callRecallTool,
 		"remember":       tb.callRememberTool,
 		"groundedAnswer": tb.callGroundedAnswerTool,
 		"verify":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyMECE) },
 		"memory":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRepo) },
-		"market":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecMarketMECE) },
 		"network":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNetworkMECE) },
 		"node":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNodeMECE) },
 		"security":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSecurityMECE) },
 		// Backward-compatible REST /v1/tools/* shims (not exposed on MCP tools/list):
-		"repo":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRepo) },
-		"forget":         tb.callForgetTool,
-		"verifyReceipt":  tb.callVerifyReceiptTool,
-		"searchMarket":   func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSearchMarket) },
-		"buyCapsule":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBuyCapsule) },
-		"sellCapsule":    func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSellCapsule) },
-		"importCapsule":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecImportCapsule) },
-		"ingest":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecIngest) },
-		"want":           tb.callWantTool,
-		"sell":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSell) },
-		"deals":          func(ctx context.Context, _ json.RawMessage) (any, error) { return tb.ExecDeals(ctx), nil },
-		"fund":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecFund) },
-		"doctor":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecDoctorWithInput) },
-		"peers":          func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecPeersWithInput) },
-		"handle":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecHandle) },
-		"lineage":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecLineage) },
-		"catchUp":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCatchUp) },
-		"watchWorkspace": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecWatchWorkspace) },
-		"anchor":         tb.callAnchorTool,
-		"prove":          tb.callProveTool,
-		"borgGroup":      func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBorgGroupCtx) },
-		"exportPack":     tb.callExportPackTool,
-		"authorize":      tb.callAuthorizeTool,
-		"status":         func(ctx context.Context, _ json.RawMessage) (any, error) { return BuildStatus(ctx, tb.mem, tb.mkt), nil },
+		"repo":          func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRepo) },
+		"forget":        tb.callForgetTool,
+		"verifyReceipt": tb.callVerifyReceiptTool,
+		"fund":          func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecFund) },
+		"doctor":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecDoctorWithInput) },
+		"peers":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecPeersWithInput) },
+		"handle":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecHandle) },
+		"lineage":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecLineage) },
+		"catchUp":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCatchUp) },
+		"anchor":        tb.callAnchorTool,
+		"prove":         tb.callProveTool,
+		"borgGroup":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBorgGroupCtx) },
+		"exportPack":    tb.callExportPackTool,
+		"authorize":     tb.callAuthorizeTool,
+		"status":        func(ctx context.Context, _ json.RawMessage) (any, error) { return BuildStatus(ctx, tb.mem), nil },
 		"provisionClearance": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			return callTypedTool(ctx, raw, tb.ExecProvisionClearance)
 		},
-		"rotateLattice": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRotateLattice) },
+		"rotateLattice":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRotateLattice) },
 		"_app_network_profile": func(ctx context.Context, _ json.RawMessage) (any, error) { return tb.BuildNetworkProfile(ctx), nil },
 		"_app_switch_network":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSwitchNetwork) },
 		"_app_update_spendguard": func(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -388,28 +281,5 @@ func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	if !ok {
 		return nil, fmt.Errorf("unknown tool %q", name)
 	}
-	gctx, notice, gErr := tb.gateDockedCall(ctx, name, rawArgs)
-	if gErr != nil {
-		return nil, gErr
-	}
-	if notice != nil {
-		return notice, nil
-	}
-	ctx = gctx
-	out, err := fn(ctx, rawArgs)
-	if err == nil {
-		tb.logDockedAccess(ctx, name, out)
-	}
-	if err == nil && tb.mem != nil {
-		switch name {
-		case "market", "buyCapsule", "sellCapsule", "want", "sell":
-			if _, dErr := tb.mem.RecordDecision(ctx, memory.DecisionInput{
-				Action:     "market:" + name,
-				InputBytes: rawArgs,
-			}); dErr != nil {
-				log.Printf("nektar: warn: record decision market:%s: %v", name, dErr)
-			}
-		}
-	}
-	return out, err
+	return fn(ctx, rawArgs)
 }

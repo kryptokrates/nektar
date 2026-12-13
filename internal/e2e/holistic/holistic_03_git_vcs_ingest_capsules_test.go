@@ -5,8 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -205,26 +203,7 @@ func TestHolistic03_GitMemoryVCSFragmentEditsIngestAndCapsules(t *testing.T) {
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// 3. Structural Ingest (POST /v1/tools/ingest)!
-	ingestDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(ingestDir, "runbook.md"), []byte("# Incident Runbook\n\nAlways verify BSV Merkle SPV proofs before releasing funds.\n"), 0o600))
-
-	// Non-operator host-FS ingest must be blocked.
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ingest", map[string]any{
-		"source": ingestDir,
-		"repo":   "ingested-blocked",
-	}, nil, node.apiHeaders())
-	require.NotEqual(t, http.StatusOK, st, "non-operator HTTP ingest of host filesystem must fail: %s", string(raw))
-
-	var ingestRes map[string]any
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/ingest", map[string]any{
-		"source": ingestDir,
-		"repo":   "ingested-runbook",
-		"public": true,
-	}, &ingestRes, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	// 4. .nkt Capsule Export -> Inspect -> Import (Clean + Conflict Quarantine + Tampered Rejection)!
+	// 3. .nkt Capsule Export -> Inspect -> Import (Clean + Conflict Quarantine + Tampered Rejection)!
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/anchor", map[string]any{"shard": "engineering"}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 

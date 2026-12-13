@@ -19,14 +19,13 @@ import (
 	"github.com/kryptokrates/nektar/internal/testkit"
 )
 
-func TestHolistic08_SettingsBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
+func TestHolistic08_SettingsBackupTelemetryAndHubs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	fakeHome := isolateHomeEnv(t)
+	isolateHomeEnv(t)
 
 	shared := chain.NewSharedMemoryChain()
 	overlay := testkit.NewLightBSVOverlay(t, shared)
-	mockOllama := startMockOllama(t)
 
 	node := spawnHolisticNode(t, ctx, nodeOpts{
 		name:          "holistic-08-settings",
@@ -35,10 +34,8 @@ func TestHolistic08_SettingsBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
 		bboxOffice:    overlay.BboxOffice(),
 		apiToken:      "set-agent-tok",
 		operatorToken: "set-op-tok",
-		enableMarket:  true,
 		withBackup:    true,
 		withWatchdog:  true,
-		withWorkflows: true,
 		seedWelcome:   true,
 	})
 
@@ -102,51 +99,7 @@ func TestHolistic08_SettingsBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(restoredFrag.Data), "NKTBAK02")
 
-	// 3. Mock-Ollama Neural Embeddings (`/v1/embeddings/status`, `/pull`, `/config`, `/reindex`)!
-	var embStatus map[string]any
-	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/embeddings/status?probe=1", nil, &embStatus, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	// Reject non-allowlisted model & non-loopback Ollama pull URLs fail-closed!
-	st, _ = node.doJSON(t, ctx, http.MethodPost, "/v1/embeddings/pull", map[string]any{
-		"model":   "untrusted-evil-model",
-		"baseUrl": mockOllama.ts.URL,
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusBadRequest, st)
-
-	st, _ = node.doJSON(t, ctx, http.MethodPost, "/v1/embeddings/pull", map[string]any{
-		"model":   "all-minilm",
-		"baseUrl": "https://evil.example.com:11434",
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusBadRequest, st)
-
-	// Valid loopback pull against Mock Ollama!
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/embeddings/pull", map[string]any{
-		"model":   "all-minilm",
-		"baseUrl": mockOllama.ts.URL,
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, "embeddings/pull: %s", string(raw))
-
-	// Explicit POST /v1/embeddings/config + verify isolated <dataDir>/embed.json + synchronous reindex!
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/embeddings/config", map[string]any{
-		"provider": "ollama",
-		"baseUrl":  mockOllama.ts.URL,
-		"model":    "all-minilm",
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, "embeddings/config: %s", string(raw))
-	_, err = os.Stat(filepath.Join(node.dataDir, "embed.json"))
-	require.NoError(t, err, "isolated node must persist embed.json inside its own dataDir")
-	_, err = os.Stat(filepath.Join(fakeHome, ".nektar", "embed.json"))
-	require.True(t, os.IsNotExist(err), "isolated node must NOT pollute ~/.nektar/embed.json")
-
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/embeddings/reindex", map[string]any{
-		"wait":  true,
-		"prune": false,
-	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, "embeddings/reindex: %s", string(raw))
-	require.GreaterOrEqual(t, mockOllama.EmbedCallCount(), 1, "expected Mock Ollama /api/embed to be invoked during reindex")
-
-	// 4. TelemetryDashboard, Prometheus Metrics, Readiness, Hub Probe/Sync & Runtime Invocations!
+	// 3. TelemetryDashboard, Prometheus Metrics, Readiness & Hub Probe/Sync!
 	for _, ep := range []string{"/v1/health", "/healthz", "/readyz", "/v1/status", "/v1/telemetry", "/v1/metrics/summary"} {
 		st, _, raw = node.doRaw(t, ctx, http.MethodGet, ep, nil, node.opHeaders())
 		require.Equal(t, http.StatusOK, st, "GET %s: %s", ep, string(raw))
@@ -181,14 +134,6 @@ func TestHolistic08_SettingsBackupEmbeddingsTelemetryAndHubs(t *testing.T) {
 	}, &hubSyncResp, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.Equal(t, true, hubSyncResp["ok"])
-
-	// Runtime Invocation routes (/resume, /restart, DELETE): unknown invocation -> 404 on /resume, 422 on /restart!
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/runtime/invocations/missing-inv/resume", nil, nil, node.opHeaders())
-	require.Equal(t, http.StatusNotFound, st, "unknown invocation resume must return 404: %s", string(raw))
-	st, _ = node.doJSON(t, ctx, http.MethodPost, "/v1/runtime/invocations/missing-inv/restart", nil, nil, node.opHeaders())
-	require.Equal(t, http.StatusUnprocessableEntity, st)
-	st, _ = node.doJSON(t, ctx, http.MethodDelete, "/v1/runtime/invocations/missing-inv", nil, nil, node.opHeaders())
-	require.True(t, st == http.StatusBadRequest || st == http.StatusOK, "got %d", st)
 
 	var telSnap map[string]any
 	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/telemetry?refresh=1", nil, &telSnap, node.opHeaders())

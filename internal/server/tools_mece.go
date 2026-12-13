@@ -9,8 +9,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/ingest"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -86,27 +84,14 @@ type MCPClaim struct {
 }
 
 type MCPGroundedAnswerInput struct {
-	Claims               []MCPClaim              `json:"claims,omitempty" jsonschema:"Claims"`
-	Question             string                  `json:"question,omitempty" jsonschema:"Question"`
-	Scope                string                  `json:"scope,omitempty" jsonschema:"all|mine|bought"`
-	Memory               string                  `json:"memory,omitempty" jsonschema:"Memory"`
-	Memories             []string                `json:"memories,omitempty" jsonschema:"Topics"`
-	AsOfUnix             int64                   `json:"asOfUnix,omitempty" jsonschema:"Unix sec"`
-	Mode                 string                  `json:"mode,omitempty" jsonschema:"remove|flag"`
-	AutoAnchor           bool                    `json:"autoAnchor,omitempty" jsonschema:"Anchor"`
-	AllowUnanchoredDraft bool                    `json:"allowUnanchoredDraft,omitempty" jsonschema:"Allow drafts"`
-	RequireSettledSPV    bool                    `json:"requireSettledSPV,omitempty" jsonschema:"Mined SPV only"`
-	PrivateMode          bool                    `json:"privateMode,omitempty" jsonschema:"ZK private"`
-	IncludeBundle        bool                    `json:"includeBundle,omitempty" jsonschema:"Include bundle"`
-	PersistDerived       bool                    `json:"persistDerived,omitempty" jsonschema:"Save derived"`
-	DerivedMemory        string                  `json:"derivedMemory,omitempty" jsonschema:"Derived memory"`
-	CallerClearance      *int                    `json:"callerClearance,omitempty" jsonschema:"Max clearance"`
-	AllowUnanchored      *bool                   `json:"allowUnanchored,omitempty" jsonschema:"Allow drafts"`
-	ProofMode            string                  `json:"proofMode,omitempty" jsonschema:"exact|derivation|zk_private"`
-	PinnedSnapshot       *bool                   `json:"pinnedSnapshot,omitempty" jsonschema:"Pin snapshot"`
-	Style                string                  `json:"style,omitempty" jsonschema:"natural|exact"`
-	Format               string                  `json:"format,omitempty" jsonschema:"auto|exact|bullets|table|json"`
-	History              []PlaygroundHistoryTurn `json:"history,omitempty" jsonschema:"Prior turns"`
+	Claims               []MCPClaim `json:"claims,omitempty" jsonschema:"Claims"`
+	Mode                 string     `json:"mode,omitempty" jsonschema:"remove|flag"`
+	AutoAnchor           bool       `json:"autoAnchor,omitempty" jsonschema:"Anchor"`
+	AllowUnanchoredDraft bool       `json:"allowUnanchoredDraft,omitempty" jsonschema:"Allow drafts"`
+	RequireSettledSPV    bool       `json:"requireSettledSPV,omitempty" jsonschema:"Mined SPV only"`
+	IncludeBundle        bool       `json:"includeBundle,omitempty" jsonschema:"Include bundle"`
+	PersistDerived       bool       `json:"persistDerived,omitempty" jsonschema:"Save derived"`
+	DerivedMemory        string     `json:"derivedMemory,omitempty" jsonschema:"Derived memory"`
 }
 
 type MCPVerifyInput struct {
@@ -124,40 +109,21 @@ type MCPVerifyInput struct {
 }
 
 type MCPMemoryInput struct {
-	Action        string                `json:"action" jsonschema:"list|read|tree|log|show|diff|branch|merge|tag|rm|forget|anchor|export|import|ingest|watch|unwatch|sync"`
-	Memory        string                `json:"memory,omitempty" jsonschema:"Target Memory name"`
-	Branch        string                `json:"branch,omitempty" jsonschema:"Branch name (default main)"`
-	SourceBranch  string                `json:"sourceBranch,omitempty" jsonschema:"Source branch for merge"`
-	Path          string                `json:"path,omitempty" jsonschema:"File path inside Memory for read/rm"`
-	Commit        string                `json:"commit,omitempty" jsonschema:"Commit hash or ref for show/tree/tag"`
-	From          string                `json:"from,omitempty" jsonschema:"Base commit for diff"`
-	To            string                `json:"to,omitempty" jsonschema:"Head commit for diff"`
-	Tag           string                `json:"tag,omitempty" jsonschema:"Tag name"`
-	Message       string                `json:"message,omitempty" jsonschema:"Optional commit or tag message"`
-	Seq           int64                 `json:"seq,omitempty" jsonschema:"Fragment seq for forget"`
-	Source        string                `json:"source,omitempty" jsonschema:"Local file/folder/git dir/chirp URI for import/ingest/watch/unwatch"`
-	CapsuleBase64 string                `json:"capsuleBase64,omitempty" jsonschema:"Base64-encoded Space .zip archive for import"`
-	Strategy      string                `json:"strategy,omitempty" jsonschema:"Merge or import conflict strategy"`
-	DryRun        bool                  `json:"dryRun,omitempty" jsonschema:"Preview ingest without committing"`
-	Limit         int                   `json:"limit,omitempty" jsonschema:"Result limit for log"`
-	CreatorHandle string                `json:"creatorHandle,omitempty" jsonschema:"Optional creator handle@domain for import"`
-	ExtractedDocs []ingest.ExtractedDoc `json:"extractedDocs,omitempty" jsonschema:"Extracted rich documents for ingest"`
-}
-
-type MCPMarketInput struct {
-	Action      string   `json:"action" jsonschema:"search|buy|sell|deals|subscriptions|revokeSubscription"`
-	Query       string   `json:"query,omitempty" jsonschema:"Search query or buyer question"`
-	Memory      string   `json:"memory,omitempty" jsonschema:"Target Memory (buy) or source Memory (sell)"`
-	Text        string   `json:"text,omitempty" jsonschema:"Inline facts/runbook text to scrub, commit, anchor, and sell"`
-	File        string   `json:"file,omitempty" jsonschema:"Local file path to package and sell"`
-	Domains     []string `json:"domains,omitempty" jsonschema:"Market discovery domains"`
-	PriceSats   uint64   `json:"priceSats,omitempty" jsonschema:"Ask price in sats for sell"`
-	MaxSats     uint64   `json:"maxSats,omitempty" jsonschema:"Max bid in sats for buy"`
-	OrderID     string   `json:"orderId,omitempty" jsonschema:"Subscription ID for revokeSubscription"`
-	Seller      string   `json:"seller,omitempty" jsonschema:"Optional seller handle@domain or pubkey for buy"`
-	Description string   `json:"description,omitempty" jsonschema:"Offer summary shown to buyers"`
-	ExportPath  string   `json:"exportPath,omitempty" jsonschema:"Optional local path to export Space .zip archive on sell"`
-	Limit       int      `json:"limit,omitempty" jsonschema:"Max results for search"`
+	Action        string `json:"action" jsonschema:"list|read|tree|log|show|diff|verify|commit|rm|branch|merge|tag|forget|anchor|export|import"`
+	Memory        string `json:"memory,omitempty" jsonschema:"Target Memory name"`
+	Branch        string `json:"branch,omitempty" jsonschema:"Branch name (default main)"`
+	SourceBranch  string `json:"sourceBranch,omitempty" jsonschema:"Source branch for merge"`
+	Path          string `json:"path,omitempty" jsonschema:"File path inside Memory for read/rm"`
+	Commit        string `json:"commit,omitempty" jsonschema:"Commit hash or ref for show/tree/tag"`
+	From          string `json:"from,omitempty" jsonschema:"Base commit for diff"`
+	To            string `json:"to,omitempty" jsonschema:"Head commit for diff"`
+	Tag           string `json:"tag,omitempty" jsonschema:"Tag name"`
+	Message       string `json:"message,omitempty" jsonschema:"Optional commit or tag message"`
+	Seq           int64  `json:"seq,omitempty" jsonschema:"Fragment seq for forget"`
+	ChirpURL      string `json:"chirpUrl,omitempty" jsonschema:"Chirp URI for import"`
+	CapsuleBase64 string `json:"capsuleBase64,omitempty" jsonschema:"Base64-encoded Space .zip archive for import"`
+	Strategy      string `json:"strategy,omitempty" jsonschema:"Merge or import conflict strategy"`
+	Limit         int    `json:"limit,omitempty" jsonschema:"Result limit for log"`
 }
 
 type MCPNetworkInput struct {
@@ -291,41 +257,6 @@ func (tb *Toolbox) ExecRememberMECE(ctx context.Context, in MCPRememberInput) (a
 }
 
 func (tb *Toolbox) ExecGroundedAnswerMECE(ctx context.Context, in MCPGroundedAnswerInput) (any, error) {
-	if strings.EqualFold(strings.TrimSpace(in.ProofMode), "zk_private") {
-		in.PrivateMode = true
-	}
-	if len(in.Claims) == 0 && strings.TrimSpace(in.Question) != "" {
-		playRes, err := tb.RunPlaygroundLocalWithGates(ctx, in.Question, in.Scope, in.Memory, playgroundGateOpts{
-			callerClearance: in.CallerClearance,
-			allowUnanchored: in.AllowUnanchored,
-			style:           in.Style,
-			format:          in.Format,
-			memories:        in.Memories,
-			asOfUnix:        in.AsOfUnix,
-			history:         sanitizePlaygroundHistory(in.History),
-		})
-		if err != nil || playRes == nil {
-			return playRes, err
-		}
-		if pm := strings.TrimSpace(in.ProofMode); pm != "" {
-			playRes.ProofMode = pm
-		}
-		playRes.PinnedSnapshot = in.PinnedSnapshot
-		tb.emitGroundedAudit(ctx, in.Memory, in.CallerClearance, playRes)
-		if playRes.Grounded && playRes.ReceiptToken != "" && (in.PersistDerived || strings.TrimSpace(in.DerivedMemory) != "") {
-			targetMem := firstNonEmpty(strings.TrimSpace(in.DerivedMemory), strings.TrimSpace(in.Memory), "default")
-			remRes, rErr := tb.ExecRemember(ctx, RememberToolInput{
-				Memory:      targetMem,
-				FromReceipt: playRes.ReceiptToken,
-				AutoAnchor:  in.AutoAnchor,
-			})
-			if rErr != nil {
-				return nil, rErr
-			}
-			playRes.DerivedVertex = remRes
-		}
-		return playRes, nil
-	}
 	claims := make([]reasoning.Claim, 0, len(in.Claims))
 	for _, c := range in.Claims {
 		cites := make([]reasoning.FragmentRef, len(c.Cites))
@@ -636,85 +567,25 @@ func (tb *Toolbox) ExecMemoryMECE(ctx context.Context, in MCPMemoryInput) (any, 
 	switch action {
 	case "forget":
 		return tb.ExecForget(ctx, in.Memory, in.Seq)
-	case "sync":
-		return tb.ExecDeviceSync(ctx, in.Memory)
 	case "anchor":
 		return tb.ExecAnchor(ctx, in.Memory)
-	case "import":
-		return tb.ExecImportCapsule(ctx, ImportCapsuleInput{
-			Source:        in.Source,
-			CapsuleBase64: in.CapsuleBase64,
-			Memory:        in.Memory,
-			Branch:        in.Branch,
-			Strategy:      in.Strategy,
-			CreatorHandle: in.CreatorHandle,
-		})
-	case "ingest":
-		return tb.ExecIngest(ctx, IngestToolInput{
-			Source:        in.Source,
-			Repo:          in.Memory,
-			Branch:        in.Branch,
-			DryRun:        in.DryRun,
-			ExtractedDocs: in.ExtractedDocs,
-		})
-	case "watch":
-		return tb.ExecWatchWorkspace(ctx, WatchWorkspaceInput{Dir: in.Source, List: in.Source == ""})
-	case "unwatch":
-		return tb.ExecWatchWorkspace(ctx, WatchWorkspaceInput{Dir: in.Source, Unwatch: true})
 	default:
 		return tb.ExecRepo(ctx, RepoToolInput{
-			Action:       in.Action,
-			Memory:       in.Memory,
-			Branch:       in.Branch,
-			SourceBranch: in.SourceBranch,
-			Path:         in.Path,
-			Commit:       in.Commit,
-			From:         in.From,
-			To:           in.To,
-			Tag:          in.Tag,
-			Message:      in.Message,
-			Strategy:     in.Strategy,
-			Limit:        in.Limit,
+			Action:        in.Action,
+			Memory:        in.Memory,
+			Branch:        in.Branch,
+			SourceBranch:  in.SourceBranch,
+			Path:          in.Path,
+			Commit:        in.Commit,
+			From:          in.From,
+			To:            in.To,
+			Tag:           in.Tag,
+			Message:       in.Message,
+			ChirpURL:      in.ChirpURL,
+			CapsuleBase64: in.CapsuleBase64,
+			Strategy:      in.Strategy,
+			Limit:         in.Limit,
 		})
-	}
-}
-
-func (tb *Toolbox) ExecMarketMECE(ctx context.Context, in MCPMarketInput) (any, error) {
-	action := strings.ToLower(strings.TrimSpace(in.Action))
-	switch action {
-	case "", "search":
-		return tb.ExecSearchMarket(ctx, market.SearchMarketInput{
-			Query:   in.Query,
-			Domains: in.Domains,
-			Limit:   in.Limit,
-		})
-	case "buy":
-		return tb.ExecBuyCapsule(ctx, BuyCapsuleInput{
-			Question: in.Query,
-			Domains:  in.Domains,
-			MaxSats:  in.MaxSats,
-			Memory:   in.Memory,
-		})
-	case "sell":
-		return tb.ExecSellCapsule(ctx, SellCapsuleInput{
-			Text:        in.Text,
-			File:        in.File,
-			Memory:      in.Memory,
-			Domains:     in.Domains,
-			PriceSats:   in.PriceSats,
-			Description: in.Description,
-			ExportPath:  in.ExportPath,
-		})
-	case "deals":
-		return tb.ExecDeals(ctx), nil
-	case "subscriptions", "revokesubscription":
-		return tb.ExecMarketContract(ctx, MarketContractInput{
-			Action: in.Action,
-			Shard:  in.Memory,
-			SubID:  in.OrderID,
-		})
-	default:
-		return nil, fmt.Errorf("market: unknown action %q", in.Action)
 	}
 }
 

@@ -32,8 +32,7 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 		sharedChain:        shared,
 		apiToken:           "holistic-agent-token-01",
 		operatorToken:      "holistic-operator-token-01",
-		toolProfile:        "agent",
-		enableMarket:       true,
+		toolProfile:        "memory",
 		loopbackBRC100Auth: true,
 		seedWelcome:        true,
 	})

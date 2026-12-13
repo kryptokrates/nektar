@@ -56,11 +56,7 @@ type RepoToolInput struct {
 	Vault          bool              `json:"vault,omitempty"`
 	AutoAnchor     bool              `json:"autoAnchor,omitempty"`
 	Limit          int               `json:"limit,omitempty"`
-	IncludeFlagged bool              `json:"includeFlagged,omitempty"` // share: keep notes with personal data
-	WithTraces     bool              `json:"withTraces,omitempty"`     // share: also export verified ClassTrace transitions
-	Format         string            `json:"format,omitempty"`         // share: "zip" (default) | "md"
-	ArchiveBase64  string            `json:"archiveBase64,omitempty"`  // import: base64-encoded Open Memory Archive .zip
-	DryRun         bool              `json:"dryRun,omitempty"`         // share: preview only
+	ArchiveBase64  string            `json:"archiveBase64,omitempty"`
 }
 
 // ExecRepo executes every Git-native & SingularGrit Memory operation from one shared entry point.
@@ -109,31 +105,6 @@ func (tb *Toolbox) ExecRepo(ctx context.Context, in RepoToolInput) (any, error) 
 		return tb.execRepoTag(ctx, repo, in, cc, principalPtr)
 	case "export", "import":
 		return tb.execRepoCapsuleIO(ctx, strings.ToLower(strings.TrimSpace(in.Action)), repo, in, cc, principalPtr)
-	case "share", "pack":
-		// Space archives disclose private notes as plaintext: only the owner/operator may create one,
-		// never a docked AI app acting on its own.
-		if cc.FromHTTP && !cc.IsOperator {
-			return nil, errors.New("operator authorization required to export a Space archive")
-		}
-		res, raw, err := tb.mem.ExportPack(ctx, memory.PackInput{
-			Space: repo, Branch: in.Branch, Format: in.Format, Vault: in.Vault, IncludeFlagged: in.IncludeFlagged, WithTraces: in.WithTraces, DryRun: in.DryRun,
-		})
-		if err != nil {
-			return nil, err
-		}
-		out := map[string]any{"pack": res}
-		if len(raw) > 0 {
-			enc := base64.StdEncoding.EncodeToString(raw)
-			out["archiveBase64"] = enc
-			out["capsuleBase64"] = enc
-			if res.Format == "md" {
-				out["contentType"] = "text/markdown; charset=utf-8"
-			} else {
-				out["contentType"] = archiveZIPContentType
-			}
-			out["filename"] = res.Filename
-		}
-		return out, nil
 	case "prove":
 		return tb.execRepoProve(ctx, repo, in, cc)
 	case "rotate":
@@ -342,8 +313,9 @@ func (tb *Toolbox) execRepoCapsuleIO(ctx context.Context, action, repo string, i
 		return res, err
 	}
 	var raw []byte
-	if strings.TrimSpace(in.CapsuleBase64) != "" {
-		dec, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.CapsuleBase64))
+	b64 := firstNonEmpty(in.ArchiveBase64, in.CapsuleBase64)
+	if b64 != "" {
+		dec, err := base64.StdEncoding.DecodeString(b64)
 		if err != nil {
 			return nil, fmt.Errorf("invalid capsuleBase64: %w", err)
 		}

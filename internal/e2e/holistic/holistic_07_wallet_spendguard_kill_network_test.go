@@ -31,7 +31,6 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 		sharedChain:   shared,
 		apiToken:      "wal-agent-tok",
 		operatorToken: "wal-op-tok",
-		enableMarket:  true,
 		withWatchdog:  true,
 		warmFuelCount: 8,
 		warmFuelSats:  2000,
@@ -200,14 +199,14 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, "approval decision: %s", string(raw))
 
-	// Emergency KILL switch on -> verify reflected in /state -> autonomy reset -> KILL switch off!
+	// Emergency KILL switch on -> verify reflected in SpendGuard -> autonomy reset -> KILL switch off!
 	sse := openSSECollector(t, node.ts.URL, node.opHeaders())
 	_ = sse.waitForMatch(t, `"connected"`)
 
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/automation/kill", map[string]any{"enabled": true}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 	_ = sse.waitForMatch(t, "kill_switch")
-	require.True(t, node.mkt.Policy().KillSwitch)
+	require.True(t, node.port.SpendGuard().KillSwitchActive())
 
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/autonomy/reset", nil, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
@@ -215,7 +214,7 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/automation/kill", map[string]any{"enabled": false}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
-	require.False(t, node.mkt.Policy().KillSwitch)
+	require.False(t, node.port.SpendGuard().KillSwitchActive())
 
 	// Revoke created policy cleanly!
 	st, raw = node.doJSON(t, ctx, http.MethodDelete, "/v1/policies/"+polRec.PolicyID, nil, nil, node.opHeaders())

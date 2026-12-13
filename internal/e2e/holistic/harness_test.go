@@ -24,7 +24,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -115,10 +114,8 @@ type nodeOpts struct {
 	toolProfile        string
 	toolPrices         map[string]uint64
 	loopbackBRC100Auth bool
-	enableMarket       bool
 	withBackup         bool
 	withWatchdog       bool
-	withWorkflows      bool
 	warmFuelCount      int
 	warmFuelSats       uint64
 	spendGuardMaxDay   uint64
@@ -134,12 +131,9 @@ type holisticNode struct {
 	db            *store.DB
 	port          *chain.Port
 	mem           *memory.Service
-	mkt           *market.Engine
 	disc          *discovery.Service
-	broker        *market.Broker
 	watchdog      *autonomy.Watchdog
 	backupMgr     *backup.Manager
-	wfClient      *market.WorkflowClient
 	app           *server.App
 	ts            *httptest.Server
 	client        *http.Client
@@ -228,36 +222,14 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		_, _ = mem.EnsureWelcome(ctx)
 	}
 
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	disc := discovery.New(mem, opts.hubURLs, nil)
-	office := opts.bboxOffice
-	if office == "" {
-		office = bstack.NewBboxOffice("nektar")
-	}
-	broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{
-		Handle:         opts.name + "@nektar.test",
-		BboxOffice:     office,
-		CollectTimeout: 3500 * time.Millisecond,
-	})
-
-	var wfClient *market.WorkflowClient
-	var detachWF func()
-	if opts.withWorkflows {
-		wc, wErr := mkt.StartWorkflows(ctx, dir)
-		if wErr != nil {
-			_ = db.Close()
-			t.Fatalf("%s StartWorkflows: %v", opts.name, wErr)
-		}
-		wfClient = wc
-		broker.SetWorkflowClient(wc)
-	} else {
-		detachWF = market.AttachTestWorkflows(broker)
-	}
 
 	var wd *autonomy.Watchdog
 	if opts.withWatchdog {
 		wd = autonomy.NewWatchdog(autonomy.Config{})
-		broker.SetWatchdog(wd)
+		if sg := port.SpendGuard(); sg != nil {
+			sg.SetPreCheck(wd.AllowAutonomousSpend)
+		}
 	}
 
 	var bakMgr *backup.Manager
@@ -280,14 +252,10 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 
 	profile := opts.toolProfile
 	if profile == "" {
-		if opts.enableMarket {
-			profile = "agent"
-		} else {
-			profile = "memory"
-		}
+		profile = "memory"
 	}
 
-	app, err := server.NewApp(mem, mkt, server.Config{
+	app, err := server.NewApp(mem, server.Config{
 		ListenAddr:         "127.0.0.1:0",
 		PublicURL:          opts.publicURL,
 		DataDir:            dir,
@@ -296,19 +264,15 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		ToolProfile:        profile,
 		ToolPrices:         opts.toolPrices,
 		Discovery:          disc,
-		Broker:             broker,
 		Watchdog:           wd,
 		Backup:             bakMgr,
-		WorkflowClient:     wfClient,
 		LoopbackBRC100Auth: opts.loopbackBRC100Auth,
-		EnableMarket:       opts.enableMarket,
 	})
 	if err != nil {
 		_ = db.Close()
 		t.Fatalf("%s server.NewApp: %v", opts.name, err)
 	}
 	ts := httptest.NewServer(app.Handler())
-	broker.SetPublicURL(ts.URL)
 
 	tel := newFrictionTelemetry()
 	node := &holisticNode{
@@ -318,12 +282,9 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		db:        db,
 		port:      port,
 		mem:       mem,
-		mkt:       mkt,
 		disc:      disc,
-		broker:    broker,
 		watchdog:  wd,
 		backupMgr: bakMgr,
-		wfClient:  wfClient,
 		app:       app,
 		ts:        ts,
 		client:    &http.Client{Timeout: 15 * time.Second},
@@ -343,13 +304,9 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		ts.CloseClientConnections()
 		ts.Close()
 		app.Close()
-		broker.Stop()
 		drainCtx, drainCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		disc.Close(drainCtx)
 		drainCancel()
-		if detachWF != nil {
-			detachWF()
-		}
 		_ = mem.Close()
 		_ = port.Close()
 		_ = db.Close()

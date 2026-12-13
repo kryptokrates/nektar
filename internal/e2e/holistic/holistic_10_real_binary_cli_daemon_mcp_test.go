@@ -70,12 +70,11 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 		return string(out), err
 	}
 
-	// 1. Spawn real `nektar serve --network memory --enable-market` daemon process (disk WAL in temp dataDir -> real instance.lock + daemon.json)!
+	// 1. Spawn real `nektar serve --network memory` daemon process (disk WAL in temp dataDir -> real instance.lock + daemon.json)!
 	serveCtx, serveCancel := context.WithCancel(ctx)
 	serveCmd := exec.CommandContext(serveCtx, binPath,
 		"serve",
 		"--network", "memory",
-		"--enable-market",
 		"--listen", listenAddr,
 		"--data-dir", dataDir,
 	)
@@ -185,14 +184,10 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	stateBytes, _ := json.Marshal(fetchState())
 	require.Contains(t, string(stateBytes), "Customer #7742", "CLI remember must appear immediately in live Dashboard /state")
 
-	// CLI: recall & ask!
+	// CLI: recall!
 	out, err = runCLI(15*time.Second, append([]string{"recall", "Customer #7742"}, baseFlags...)...)
 	require.NoError(t, err, "nektar recall:\n%s", out)
 	require.Contains(t, out, "Customer #7742")
-
-	out, err = runCLI(15*time.Second, append([]string{"ask", "What refund was approved for Customer #7742?"}, baseFlags...)...)
-	require.NoError(t, err, "nektar ask:\n%s", out)
-	require.Contains(t, out, "nektarr1.")
 
 	// CLI: prove -o receipt.json + verify!
 	receiptDir := t.TempDir()
@@ -269,7 +264,7 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	require.True(t, ok, "stdio tools/list result missing: %+v", toolsRPC)
 	toolsSlice, ok := resMap["tools"].([]any)
 	require.True(t, ok)
-	require.Len(t, toolsSlice, 8, "stdio nektar mcp against --enable-market daemon must expose 8 tools")
+	require.Len(t, toolsSlice, 5, "stdio nektar mcp against default memory daemon must expose 5 tools")
 
 	remRPC := sendRPC(map[string]any{
 		"jsonrpc": "2.0",

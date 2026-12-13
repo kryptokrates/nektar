@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AlertTriangle, Ban, CheckCircle2, Code2, Plus, ShieldAlert, Trash2, UserCheck, Wallet } from '@lucide/svelte'
+  import { AlertTriangle, Ban, CheckCircle2, Code2, Plus, ShieldAlert, Trash2, UserCheck, Wallet } from '../lib/icons'
   import {
     assertLawBookFacts,
     commitLawBookRules,

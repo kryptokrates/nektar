@@ -12,7 +12,7 @@
     RefreshCw,
     ShieldAlert,
     Upload
-  } from '@lucide/svelte'
+  } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
     getLawBookContents,

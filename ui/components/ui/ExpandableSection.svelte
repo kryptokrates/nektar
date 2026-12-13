@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { Collapsible } from 'bits-ui'
-  import { ChevronDown } from '@lucide/svelte'
+  import { ChevronDown } from '../../lib/icons'
   import { cn } from '../../lib/cn'
 
   interface Props {

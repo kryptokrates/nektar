@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { Dialog } from 'bits-ui'
-  import { X } from '@lucide/svelte'
+  import { X } from '../../lib/icons'
   import { cn } from '../../lib/cn'
 
   interface Props {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { Accordion } from 'bits-ui'
-  import { ChevronDown, Code2 } from '@lucide/svelte'
+  import { ChevronDown, Code2 } from '../../lib/icons'
 
   interface Props {
     title?: string

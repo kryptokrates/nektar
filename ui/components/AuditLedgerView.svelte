@@ -9,7 +9,7 @@
     Search,
     ShieldCheck,
     XCircle
-  } from '@lucide/svelte'
+  } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
     anchorShard,

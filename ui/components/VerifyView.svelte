@@ -6,7 +6,7 @@
     FileCheck2,
     ShieldCheck,
     XCircle
-  } from '@lucide/svelte'
+  } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
     verifyAuditBundleHTTP,

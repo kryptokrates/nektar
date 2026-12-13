@@ -7,7 +7,7 @@
     Link2,
     Sparkles,
     Upload
-  } from '@lucide/svelte'
+  } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
     assertLawBookFacts,

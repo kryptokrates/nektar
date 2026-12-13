@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte'
   import { onMount } from 'svelte'
   import { Drawer, DrawerContent, DrawerHandle, DrawerOverlay } from '@abhivarde/svelte-drawer'
-  import { X } from '@lucide/svelte'
+  import { X } from '../../lib/icons'
   import { cn } from '../../lib/cn'
 
   interface Props {

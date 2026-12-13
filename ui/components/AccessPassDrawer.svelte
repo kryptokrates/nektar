@@ -10,7 +10,7 @@
     Plus,
     ShieldOff,
     UserCheck
-  } from '@lucide/svelte'
+  } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
     issueKeyRing,

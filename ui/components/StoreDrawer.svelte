@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CheckCircle2, Download, ShieldAlert, ShoppingBag, Upload } from '@lucide/svelte'
+  import { CheckCircle2, Download, ShieldAlert, ShoppingBag, Upload } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
     completeStoreOrder,

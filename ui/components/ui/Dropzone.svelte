@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { UploadCloud } from '@lucide/svelte'
+  import { UploadCloud } from '../../lib/icons'
   import { cn } from '../../lib/cn'
 
   interface Props {

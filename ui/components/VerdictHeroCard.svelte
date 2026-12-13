@@ -12,7 +12,7 @@
     Lock,
     ShieldAlert,
     XCircle
-  } from '@lucide/svelte'
+  } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import type { AdjudicateResponse } from '../lib/judgeApi'
   import { humanizeDerivation, humanizeVerdictHeadline } from '../lib/humanize'

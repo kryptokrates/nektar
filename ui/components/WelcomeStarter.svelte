@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRight, BookCheck, ClipboardCheck, ShieldCheck, ShoppingBag, Upload } from '@lucide/svelte'
+  import { ArrowRight, BookCheck, ClipboardCheck, ShieldCheck, ShoppingBag, Upload } from '../lib/icons'
   import { STARTER_TEMPLATES, type StarterTemplateSpec } from '../lib/starters'
 
   interface Props {

@@ -11,7 +11,7 @@
     ShieldCheck,
     ShoppingBag,
     Wallet
-  } from '@lucide/svelte'
+  } from '../../lib/icons'
   import type { StageLens, UtilitySheet } from '../../lib/types'
 
   interface QuickActionItem {

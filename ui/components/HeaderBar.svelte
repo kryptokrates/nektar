@@ -14,7 +14,7 @@
     Sun,
     Upload,
     Wallet
-  } from '@lucide/svelte'
+  } from '../lib/icons'
   import type { Brc100WalletState, StageLens, UtilitySheet } from '../lib/types'
   import type { ResolvedTheme, ThemePreference } from '../lib/theme'
   import { formatFiatApprox } from '../lib/friendlyUx'

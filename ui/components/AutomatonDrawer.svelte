@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CheckCircle2, Lock, Play, Plus, Square } from '@lucide/svelte'
+  import { CheckCircle2, Lock, Play, Plus, Square } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
     deployAutomaton,

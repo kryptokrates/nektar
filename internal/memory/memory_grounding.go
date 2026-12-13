@@ -49,11 +49,6 @@ type GroundedAnswerInput struct {
 // GroundedAnswerResult carries the grounded answer text and auditable receipt footer.
 type GroundedAnswerResult struct {
 	Answer           string                     `json:"answer"`
-	LinkedAnswer     string                     `json:"linkedAnswer,omitempty"`
-	RefLinkedAnswer  string                     `json:"refLinkedAnswer,omitempty"`
-	TraceText        string                     `json:"traceText,omitempty"`
-	Sources          []CitedSource              `json:"sources,omitempty"`
-	VerifiedSpans    []VerifiedSpan             `json:"verifiedSpans,omitempty"`
 	Ungrounded       bool                       `json:"ungrounded"`
 	ReceiptStatus    string                     `json:"receiptStatus,omitempty"`
 	UngroundedReason string                     `json:"ungroundedReason,omitempty"`
@@ -361,13 +356,13 @@ func (gf *groundingFetcher) commitRefForShard(shard string) (string, bool) {
 		if ref, ok := gf.atCommits[shard]; ok {
 			return strings.TrimSpace(ref), true
 		}
-		if IsOutputRuleShard(shard) || IsSystemShard(shard) {
+		if IsSystemShard(shard) {
 			return "", false
 		}
 		return "", true
 	}
 	if ref := strings.TrimSpace(gf.atCommit); ref != "" {
-		if IsOutputRuleShard(shard) || IsSystemShard(shard) {
+		if IsSystemShard(shard) {
 			return "", false
 		}
 		return ref, true
@@ -882,36 +877,24 @@ func (s *Service) GroundedAnswer(ctx context.Context, in GroundedAnswerInput) (*
 	verifyURL := formatVerifyURL(s.verifyBaseURL, tok)
 	footer := fmt.Sprintf("receipt: %s\nverify: %s", tok, verifyURL)
 
-	sources := s.buildCitedSources(ctx, rcp.FragmentRefs, gf.fetchedTexts, verifyURL, false, gf.supCache, nil)
-	spans := ComputeVerifiedSpans(answer, report.Kept, sources, false)
-	attachMatchedTextToSources(sources, spans)
-	linkedAnswer := BuildLinkedAnswerWithSources(answer, spans, sources, verifyURL)
-	refLinkedAnswer := BuildReferenceLinkedAnswer(answer, spans, sources, verifyURL)
-	traceText := BuildReasoningTraceText(report, sources, verifyURL, false)
-
 	derivedVertex, dErr := s.maybePersistGroundedDerivedVertex(ctx, in, rcp.FragmentRefs, tok, callerPub, principal)
 	if dErr != nil {
 		return nil, dErr
 	}
 
 	return &GroundedAnswerResult{
-		Answer:          answer,
-		LinkedAnswer:    linkedAnswer,
-		RefLinkedAnswer: refLinkedAnswer,
-		TraceText:       traceText,
-		Sources:         sources,
-		VerifiedSpans:   spans,
-		Ungrounded:      false,
-		ReceiptStatus:   "ok",
-		ReceiptHash:     rcpHash,
-		ReceiptToken:    tok,
-		VerifyURL:       verifyURL,
-		Footer:          footer,
-		Report:          report,
-		Receipt:         &rcp,
-		AnchorTxID:      anchorTxID,
-		TruthNote:       reasoning.TruthNote,
-		DerivedVertex:   derivedVertex,
+		Answer:        answer,
+		Ungrounded:    false,
+		ReceiptStatus: "ok",
+		ReceiptHash:   rcpHash,
+		ReceiptToken:  tok,
+		VerifyURL:     verifyURL,
+		Footer:        footer,
+		Report:        report,
+		Receipt:       &rcp,
+		AnchorTxID:    anchorTxID,
+		TruthNote:     reasoning.TruthNote,
+		DerivedVertex: derivedVertex,
 	}, nil
 }
 
@@ -921,7 +904,7 @@ func resolveDefaultDerivedMemory(explicit string, refs []reasoning.FragmentRef) 
 	}
 	target := ""
 	for _, ref := range refs {
-		if IsSystemShard(ref.Shard) || IsPrivilegedSchemaShard(ref.Shard) || IsOutputRuleShard(ref.Shard) {
+		if IsSystemShard(ref.Shard) || IsPrivilegedSchemaShard(ref.Shard) {
 			continue
 		}
 		if target == "" {
@@ -1004,10 +987,8 @@ type ReceiptVerification struct {
 	HistoricalMaxHeight   int64              `json:"historicalMaxHeight,omitempty"`
 	ZKVerified            bool               `json:"zkVerified,omitempty"`
 	ZKCircuitID           string             `json:"zkCircuitId,omitempty"`
-	ZKTier                string             `json:"zkTier,omitempty"`
-	Sources               []CitedSource      `json:"sources,omitempty"`
-	VerifiedSpans         []VerifiedSpan     `json:"verifiedSpans,omitempty"`
-	TruthNote             string             `json:"truthNote"`
+	ZKTier    string `json:"zkTier,omitempty"`
+	TruthNote string `json:"truthNote"`
 }
 
 type verifiedFactInfo struct {
@@ -1514,12 +1495,10 @@ func (s *Service) verifyReceiptCitationsAtHeight(
 		}
 		tallyCitationSPVOutcome(ref, vr, pErr, settledByRef, out)
 	}
-	verifyURL := formatVerifyURL(s.verifyBaseURL, out.ReceiptToken)
-	sources := s.buildCitedSources(ctx, rcp.FragmentRefs, plaintexts, verifyURL, false, supCache, settledByRef)
-	spans := ComputeVerifiedSpans(rcp.Answer, rcp.GroundedClaims, sources, false)
-	attachMatchedTextToSources(sources, spans)
-	out.Sources = sources
-	out.VerifiedSpans = spans
+	_ = formatVerifyURL(s.verifyBaseURL, out.ReceiptToken)
+	_ = plaintexts
+	_ = supCache
+	_ = settledByRef
 	return factPlaintextByRef
 }
 

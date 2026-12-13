@@ -61,11 +61,7 @@ type RememberInput struct {
 	ModelIDOverride         string            `json:"modelIdOverride,omitempty"` // optional declared extractor modelId (Honesty Rule)
 	SessionID               string            `json:"sessionId,omitempty"`       // optional active agent session ID
 	DerivedFromIDs          []string          `json:"derivedFromIds,omitempty"`  // optional upstream "<space>#<seq>" or Trace UUIDv7 IDs
-	AllowOperatorReclassify bool              `json:"-"`                         // operator-only reclassification across Shareable / My AI Apps / Only Me
-	cascadeDepth            int
-	cascadeOriginID   string
-	cascadeNetHop     int
-	cascadeVisited    []string
+	AllowOperatorReclassify bool              `json:"-"` // operator-only reclassification
 }
 
 // RememberResult summarizes a persisted, Git-committed, automaton-transitioned fragment.
@@ -92,9 +88,8 @@ type RememberResult struct {
 	BorgGroup           string                `json:"borgGroup,omitempty"`
 	BorgEpoch           int64                 `json:"borgEpoch,omitempty"`
 	Refines             []core.RefinementEdge `json:"refines,omitempty"`
-	PremiseStoreRoot    string                `json:"premiseStoreRoot,omitempty"`
-	CascadedDerivations []CascadeEvent        `json:"cascadedDerivations,omitempty"`
-	Dedup               bool                  `json:"dedup"`
+	PremiseStoreRoot string `json:"premiseStoreRoot,omitempty"`
+	Dedup            bool   `json:"dedup"`
 	AnchorTxID          string                `json:"anchorTxid,omitempty"`
 	ImpactedReceipts    []string              `json:"impactedReceipts,omitempty"`
 }
@@ -252,7 +247,6 @@ func (s *Service) expandRememberAORGInputs(ctx context.Context, in *RememberInpu
 		}
 	}
 	expandRememberClaimSpecs(in)
-	s.detectPremiseEdgesForRemember(ctx, in)
 
 	// When Supersedes targets a single sub-claim (TargetClaim != nil), emit a claim-scoped RefinementSupersedes
 	// edge and clear legacy whole-fragment Supersedes so sibling claims remain active in CurrentView.
@@ -831,16 +825,7 @@ func (s *Service) persistRememberTx(ctx context.Context, rtx *store.RepoTx, p re
 	}, nil
 }
 
-func persistRememberLocalEdgesTx(rtx *store.RepoTx, stored store.FragmentRecord, p rememberTxParams) error {
-	// Persist lightweight local recall graph edges strictly for non-encrypted, non-quarantined fragments.
-	if !p.isEncrypted && !p.in.QuarantineEdges && !IsSystemShard(stored.Shard) && len(p.data) > 0 {
-		localEdges := ExtractLocalMemoryEdges(stored.Shard, stored.Seq, stored.Path, stored.Class, string(p.data), p.prov.Refines, p.now)
-		if len(localEdges) > 0 {
-			if meErr := rtx.SaveMemoryEdges(localEdges); meErr != nil {
-				return meErr
-			}
-		}
-	}
+func persistRememberLocalEdgesTx(_ *store.RepoTx, _ store.FragmentRecord, _ rememberTxParams) error {
 	return nil
 }
 
@@ -892,15 +877,10 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 	}
 	var impacted []string
 	seenSup := make(map[string]bool)
-	isUserEdit := in.cascadeDepth == 0 && in.Source != "aorg-cascade"
 	if in.Supersedes > 0 {
 		seenSup[fmt.Sprintf("%s#%d", in.Shard, in.Supersedes)] = true
-		s.evictFragmentVector(in.Shard, in.Supersedes)
 		if imp, err := s.OnRevision(ctx, in.Shard, in.Supersedes); err == nil {
 			impacted = append(impacted, imp...)
-		}
-		if isUserEdit {
-			s.AckCascadeNoticesForDerived(ctx, in.Shard, in.Supersedes)
 		}
 		fireSup(in.Shard, in.Supersedes, "superseded")
 	}
@@ -913,14 +893,8 @@ func (s *Service) notifyRememberCommitAndSupersessions(
 			continue
 		}
 		seenSup[k] = true
-		if e.Kind == core.RefinementSupersedes {
-			s.evictFragmentVector(e.TargetShard, e.TargetSeq)
-		}
 		if imp, err := s.OnRevision(ctx, e.TargetShard, e.TargetSeq); err == nil {
 			impacted = append(impacted, imp...)
-		}
-		if isUserEdit {
-			s.AckCascadeNoticesForDerived(ctx, e.TargetShard, e.TargetSeq)
 		}
 		if e.Kind == core.RefinementSupersedes {
 			fireSup(e.TargetShard, e.TargetSeq, e.Reason)

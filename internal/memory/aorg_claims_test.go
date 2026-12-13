@@ -104,17 +104,22 @@ func TestGroundedAnswerPersistDerivedAndClaimGranularViewSound(t *testing.T) {
 
 	// 3. Verified GroundedAnswer citing vertrag#1#0 and policy#1#0 persists a 'derived' AORG vertex!
 	ga, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
-		Claims: []reasoning.Claim{{
-			Text: "Kunde #42 nutzt Tarif Enterprise mit 99.95% SLA und es gilt 15% Gutschrift.",
-			Cites: []reasoning.FragmentRef{
-				{Shard: "vertrag", Seq: epVertrag.Seq, Claim: reasoning.ClaimAt(0)},
-				{Shard: "policy", Seq: epPolicy.Seq, Claim: reasoning.ClaimAt(0)},
+		Claims: []reasoning.Claim{
+			{
+				Text:  "Kunde #42 nutzt Tarif Enterprise mit 99.95% SLA.",
+				Cites: []reasoning.FragmentRef{{Shard: "vertrag", Seq: epVertrag.Seq, Claim: reasoning.ClaimAt(0)}},
+				Quotes: []reasoning.QuoteCite{
+					{Quote: "Kunde #42 nutzt Tarif Enterprise mit 99.95% SLA", Shard: "vertrag", Seq: epVertrag.Seq, Claim: reasoning.ClaimAt(0)},
+				},
 			},
-			Quotes: []reasoning.QuoteCite{
-				{Quote: "Kunde #42 nutzt Tarif Enterprise mit 99.95% SLA", Shard: "vertrag", Seq: epVertrag.Seq, Claim: reasoning.ClaimAt(0)},
-				{Quote: "Unter 99.95% SLA gilt 15% Gutschrift", Shard: "policy", Seq: epPolicy.Seq, Claim: reasoning.ClaimAt(0)},
+			{
+				Text:  "Unter 99.95% SLA gilt 15% Gutschrift.",
+				Cites: []reasoning.FragmentRef{{Shard: "policy", Seq: epPolicy.Seq, Claim: reasoning.ClaimAt(0)}},
+				Quotes: []reasoning.QuoteCite{
+					{Quote: "Unter 99.95% SLA gilt 15% Gutschrift", Shard: "policy", Seq: epPolicy.Seq, Claim: reasoning.ClaimAt(0)},
+				},
 			},
-		}},
+		},
 		AutoAnchor:     true,
 		PersistDerived: true,
 		DerivedMemory:  "entscheidung",

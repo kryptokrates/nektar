@@ -354,3 +354,21 @@ func (s *Service) CommitSystemAuditRecordAtLevel(
 	}
 	return &stored, batch, nil
 }
+
+// ListUserShards returns all non-system Law Book / ledger shards present in SQLite.
+func (s *Service) ListUserShards() ([]string, error) {
+	if s == nil || s.db == nil {
+		return nil, nil
+	}
+	all, err := s.db.ListShards()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(all))
+	for _, sh := range all {
+		if !IsSystemShard(sh) {
+			out = append(out, sh)
+		}
+	}
+	return out, nil
+}

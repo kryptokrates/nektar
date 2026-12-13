@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -156,8 +155,8 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if trClean.Level != DefaultPrivateNoteLevel {
-		t.Fatalf("expected clean trace level %d, got %d", DefaultPrivateNoteLevel, trClean.Level)
+	if trClean.Level != 25 {
+		t.Fatalf("expected clean trace level 25, got %d", trClean.Level)
 	}
 
 	note, err := svc.Remember(ctx, RememberInput{
@@ -233,34 +232,7 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 		t.Fatal("VerifyAuditBundle accepted tampered CanonicalTransition inside ExecutionTraces!")
 	}
 
-	// 5. ExportPack excludes traces by default, includes clean L25 traces with WithTraces:true (never L80 secret traces!),
-	// and passes memrepo.VerifyCapsuleStream offline!
-	packDefault, rawDefault, err := svc.ExportPack(ctx, PackInput{Space: space})
-	if err != nil {
-		t.Fatalf("ExportPack default: %v", err)
-	}
-	if packDefault.IncludedTraces != 0 || packDefault.ExcludedTraces == 0 {
-		t.Fatalf("expected default ExportPack to omit traces, got %+v", packDefault)
-	}
-	if _, rep, vErr := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawDefault), memrepo.CapsuleVerifyOpts{MemoryMode: true}); vErr != nil || !rep.OK {
-		t.Fatalf("VerifyCapsuleStream (default pack) failed: err=%v rep=%+v", vErr, rep)
-	}
-
-	packTraces, rawTraces, err := svc.ExportPack(ctx, PackInput{Space: space, WithTraces: true})
-	if err != nil {
-		t.Fatalf("ExportPack --with-traces: %v", err)
-	}
-	if packTraces.IncludedTraces != 1 {
-		t.Fatalf("expected exactly 1 clean trace in ExportPack --with-traces (L80 secret trace excluded), got %+v", packTraces)
-	}
-	if bytes.Contains(rawTraces, []byte(fakeKey)) {
-		t.Fatal("secret leaked into ExportPack --with-traces!")
-	}
-	if _, rep, vErr := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawTraces), memrepo.CapsuleVerifyOpts{MemoryMode: true}); vErr != nil || !rep.OK {
-		t.Fatalf("VerifyCapsuleStream (--with-traces pack) failed: err=%v rep=%+v", vErr, rep)
-	}
-
-	// 6. CompactTraces(0, 0) prunes Zstd side-payloads while VerifyShardChain and AuditBundle remain 100% green!
+	// 5. CompactTraces(0, 0) prunes Zstd side-payloads while VerifyShardChain and AuditBundle remain 100% green!
 	deleted, freed, err := svc.CompactTraces(0, 0)
 	if err != nil || deleted < 2 || freed <= 0 {
 		t.Fatalf("CompactTraces expected deleted>=2 freed>0, got deleted=%d freed=%d err=%v", deleted, freed, err)

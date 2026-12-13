@@ -56,7 +56,6 @@ func verifyReceipt(text string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	nlpBefore := reasoning.NLPHeuristicCalls()
 	mangleBefore := reasoning.MangleFullCalls()
 	ver, err := verifycore.VerifyAuditBundle(ctx, &bundle, verifycore.AuditVerifyOptions{
 		OfflineStructural: true,
@@ -65,18 +64,10 @@ func verifyReceipt(text string) string {
 	if err != nil {
 		ver = &verifycore.AuditBundleVerification{Verdict: "red", Reason: err.Error()}
 	}
-	// The lite build omits the statistical POS/NER model and full Mangle/ANTLR Datalog engine.
-	// If this receipt's grounding or Datalog check needed either, discard the lite verdict entirely
-	// and ask the caller to re-run with the full build, so the browser never reports a verdict that
-	// could differ from `nektar verify`.
-	if reasoning.LiteNLPBuild && (reasoning.NLPHeuristicCalls() != nlpBefore || reasoning.MangleFullCalls() != mangleBefore) {
-		reason := "this receipt needs the full verifier (language-model grounding check)"
-		if reasoning.MangleFullCalls() != mangleBefore {
-			reason = "this receipt needs the full verifier (Mangle Datalog derivation check)"
-		}
+	if reasoning.LiteMangleBuild && reasoning.MangleFullCalls() != mangleBefore {
 		out.AuditBundleVerification = &verifycore.AuditBundleVerification{
 			Verdict: "pending",
-			Reason:  reason,
+			Reason:  "this receipt needs the full verifier (Mangle Datalog derivation check)",
 		}
 		out.NeedsFullVerifier = true
 		return encode(out, t0)
@@ -162,7 +153,7 @@ func main() {
 }
 
 func buildName() string {
-	if reasoning.LiteNLPBuild {
+	if reasoning.LiteMangleBuild {
 		return "lite"
 	}
 	return "full"

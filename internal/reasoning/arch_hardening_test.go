@@ -53,9 +53,14 @@ func TestQuoteBackedRequiresMeaningfulOverlap(t *testing.T) {
 			Text:   "The server password is hunter2",
 			Quotes: []QuoteCite{{Shard: "ops", Seq: 1, Quote: "BSV Chronicle upgrade activated cleanly"}},
 		},
-		// Genuine quote-backed synthesis sharing content tokens must pass.
+		// Fuzzy paraphrase synthesis without formal derivation must be rejected (zero guessing).
 		{
 			Text:   "BSV Chronicle upgrade activated at block 943816",
+			Quotes: []QuoteCite{{Shard: "ops", Seq: 1, Quote: "BSV Chronicle upgrade activated cleanly at block height 943816"}},
+		},
+		// Exact verbatim quote passes deterministically.
+		{
+			Text:   "BSV Chronicle upgrade activated cleanly at block height 943816",
 			Quotes: []QuoteCite{{Shard: "ops", Seq: 1, Quote: "BSV Chronicle upgrade activated cleanly at block height 943816"}},
 		},
 	}, fetch, "remove", nil)
@@ -68,8 +73,11 @@ func TestQuoteBackedRequiresMeaningfulOverlap(t *testing.T) {
 	if rep.Claims[1].Grounded {
 		t.Fatalf("expected unrelated claim text citing real quote to be rejected")
 	}
-	if !rep.Claims[2].Grounded || rep.Claims[2].Reason != "grounded:quote-backed" {
-		t.Fatalf("expected genuine quote-backed synthesis to pass, got %+v", rep.Claims[2])
+	if rep.Claims[2].Grounded {
+		t.Fatalf("expected fuzzy paraphrase synthesis without derivation to be rejected, got %+v", rep.Claims[2])
+	}
+	if !rep.Claims[3].Grounded || rep.Claims[3].Reason != "grounded:quote" {
+		t.Fatalf("expected exact verbatim quote to pass, got %+v", rep.Claims[3])
 	}
 }
 

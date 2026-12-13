@@ -237,15 +237,6 @@ func appendFragmentTx(tx *sql.Tx, rec FragmentRecord) (FragmentRecord, bool, err
 	if err := indexTraceEdgesExec(tx, rec); err != nil {
 		return FragmentRecord{}, false, err
 	}
-	if rec.RecordClass == "note" && !rec.Forgotten && (rec.Public || rec.Tainted) && rec.Level == 0 && rec.BorgGroup == "" && rec.LatticeEpoch == 0 && len(rec.Data) > 0 {
-		tags := ExtractIndexTags(rec.Class, rec.OntologyID, rec.Data)
-		if _, err := tx.ExecContext(context.Background(),
-			`INSERT INTO fragments_fts (shard, seq, title, tags, text) VALUES (?, ?, ?, ?, ?)`,
-			rec.Shard, rec.Seq, rec.Path, tags, string(rec.Data),
-		); err != nil {
-			return FragmentRecord{}, false, fmt.Errorf("store: index fragment fts: %w", err)
-		}
-	}
 	return rec, false, nil
 }
 

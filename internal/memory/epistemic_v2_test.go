@@ -138,7 +138,7 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 		}
 	}
 
-	// Explicit Public: true opt-out stores plaintext and indexes FTS5.
+	// Explicit Public: true opt-out stores plaintext and is deterministically recallable without cleartext FTS5.
 	pubRes, err := svc.Remember(ctx, RememberInput{
 		Shard:  "vault",
 		Text:   "public-searchable-announcement-abc123",
@@ -147,8 +147,8 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 	if err != nil || pubRes.Encrypted || !pubRes.Public {
 		t.Fatalf("Remember(Public:true): res=%+v err=%v", pubRes, err)
 	}
-	if hits, _ := svc.DB().SearchFTS("vault", "abc123", 10); len(hits) != 1 {
-		t.Fatalf("expected 1 FTS hit for Public fragment, got %d", len(hits))
+	if hits, rErr := svc.Recall(ctx, RecallInput{Shard: "vault", Query: "abc123", AllowUnanchoredDraft: true}); rErr != nil || len(hits) != 1 {
+		t.Fatalf("expected 1 deterministic Recall hit for Public fragment, got %d err=%v", len(hits), rErr)
 	}
 }
 

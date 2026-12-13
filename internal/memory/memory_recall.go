@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"math"
 	"os"
 	"strings"
@@ -20,7 +19,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/vector"
 )
 
 // RecallInput specifies a shard/repo recall query (omit Shard/Repo to search across all non-system repos).
@@ -439,21 +437,22 @@ func (s *Service) normalizeRecallDefaults(in *RecallInput) (policy.Principal, st
 // Recall returns active, Cedar-authorized, CLKA/Borg-decrypted fragments from shard/repo.
 // When AtCommit (or a non-main Branch) is specified, performs epistemic time-travel recall
 // against the exact immutable TreeObject at that commit/branch.
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
 func (s *Service) Recall(ctx context.Context, in RecallInput) ([]RecalledFragment, error) {
-	applyRecallScope(ctx, &in)
 	if target := strings.TrimSpace(firstNonEmptyStr(in.Shard, in.Memory, in.Repo)); target != "" {
 		if in.AllowShard != nil && !in.AllowShard(target) {
 			return nil, nil
 		}
-		if in.HidePaused && s.spaceStates()[target] != "" {
-			return nil, nil
-		}
 	}
-	items, err := s.recallUnscoped(ctx, in)
-	if err != nil || !in.HidePaused {
-		return items, err
-	}
-	return s.dropPausedNotes(items), nil
+	return s.recallUnscoped(ctx, in)
 }
 
 func (s *Service) recallUnscoped(ctx context.Context, in RecallInput) ([]RecalledFragment, error) {
@@ -889,7 +888,7 @@ func tokenizeBM25(s string) []string {
 	var cur strings.Builder
 	flush := func() {
 		if cur.Len() >= 2 {
-			out = append(out, vector.StemToken(cur.String()))
+			out = append(out, cur.String())
 		}
 		cur.Reset()
 	}
@@ -954,164 +953,105 @@ func scoreBM25Batch(query string, texts []string) []float64 {
 }
 
 func (s *Service) recallKeywordQuery(ctx context.Context, in RecallInput, qctx recallQueryCtx) []RecalledFragment {
-	ftsCoords := make(map[store.FragmentCoord]int, len(qctx.ftsRank))
-	topLexSeeds := make([]store.FragmentCoord, 0, 8)
-	for seq, rank := range qctx.ftsRank {
-		if !in.IncludeSuperseded && qctx.superseded[seq] > 0 {
+	var matched []authorizedRecallRecord
+	for i, r := range qctx.records {
+		if i&31 == 0 && ctx.Err() != nil {
+			break
+		}
+		if r.Forgotten || (!in.IncludeSuperseded && (qctx.superseded[r.Seq] > 0 || r.Class == "retraction")) {
 			continue
 		}
-		coord := store.FragmentCoord{Shard: in.Shard, Seq: seq}
-		ftsCoords[coord] = rank
-		if rank < 6 {
-			topLexSeeds = append(topLexSeeds, coord)
+		if !s.authorizeRecallRecord(qctx.polText, qctx.principal, qctx.action, r) {
+			s.logAccessEvent(ctx, qctx.action, r.Shard, r.Seq, qctx.principal, false)
+			continue
 		}
-	}
-
-	maxLvl := int(qctx.principal.Level)
-	var (
-		vecRanks map[store.FragmentCoord]int
-		vecSims  map[store.FragmentCoord]float64
-	)
-	if !in.DeterministicLexicalOnly {
-		vecRanks, vecSims = s.searchVectorCandidates(ctx, vecSearchOpts{
-			shard:        in.Shard,
-			query:        in.Query,
-			limit:        100,
-			allowPrivate: !qctx.openOpts.disallowPrivate && !qctx.openOpts.disallowBorg,
-			maxLevel:     maxLvl,
-		})
-	}
-	seedCoords := append([]store.FragmentCoord(nil), topLexSeeds...)
-	for c, r := range vecRanks {
-		if r < 4 {
-			seedCoords = append(seedCoords, c)
+		if !verifyStoredFragmentLeaf(r) {
+			continue
 		}
-	}
-	graphRanks := s.searchGraphCandidates(in.Shard, nil, in.Query, seedCoords, 100, maxLvl)
-
-	// On large shards (>128 records) where candidate indexes (HNSW, FTS5, Graph) already produced
-	// ranked candidates, evaluate ONLY indexed + cheap path/public-plaintext candidates first before
-	// paying per-record Mangle Policy + SPV + CLKA ECDH decryption across thousands of irrelevant rows.
-	// If the fast indexed pass yields zero authorized hits, fall back transparently to a full scan.
-	useFastCandidateFilter := len(qctx.records) > 128 && (len(ftsCoords) > 0 || len(vecRanks) > 0 || len(graphRanks) > 0)
-
-	var matched []authorizedRecallRecord
-	byCoord := make(map[store.FragmentCoord]authorizedRecallRecord)
-	scanPass := func(indexedOnly bool) {
-		for i, r := range qctx.records {
-			if i&31 == 0 && ctx.Err() != nil {
-				break
-			}
-			if r.Forgotten || (!in.IncludeSuperseded && (qctx.superseded[r.Seq] > 0 || r.Class == "retraction")) {
+		var preSPV *contracts.VerifyResult
+		if r.BatchN < 0 {
+			if !in.AllowUnanchoredDraft {
 				continue
 			}
-			coord := store.FragmentCoord{Shard: r.Shard, Seq: r.Seq}
-			_, ftsHit := ftsCoords[coord]
-			_, vecHit := vecRanks[coord]
-			_, graphHit := graphRanks[coord]
-			isPrivate := r.LatticeEpoch > 0 || r.BorgGroup != ""
-			if indexedOnly {
-				pathHit := strings.Contains(strings.ToLower(r.Path), qctx.qLower)
-				pubSubHit := !isPrivate && len(r.Data) > 0 && strings.Contains(strings.ToLower(string(r.Data)), qctx.qLower)
-				if !ftsHit && !vecHit && !graphHit && !pathHit && !pubSubHit {
-					continue
-				}
-			}
-			if !s.authorizeRecallRecord(qctx.polText, qctx.principal, qctx.action, r) {
-				s.logAccessEvent(ctx, qctx.action, r.Shard, r.Seq, qctx.principal, false)
+		} else {
+			var okSPV bool
+			preSPV, okSPV = s.verifyRecallRecordSPV(ctx, r, qctx.buildState)
+			if !okSPV {
 				continue
-			}
-			if !verifyStoredFragmentLeaf(r) {
-				continue
-			}
-
-			var preSPV *contracts.VerifyResult
-			if r.BatchN < 0 {
-				if !in.AllowUnanchoredDraft {
-					continue
-				}
-			} else {
-				// Paper §6 & §13 Verify-Before-Decrypt: anchored fragments MUST pass VerifyFragment SPV before decryption.
-				var okSPV bool
-				preSPV, okSPV = s.verifyRecallRecordSPV(ctx, r, qctx.buildState)
-				if !okSPV {
-					continue
-				}
-			}
-			plaintext, ok := s.openFragmentPlaintext(ctx, r, qctx.openOpts)
-			if !ok {
-				continue
-			}
-			rawText := string(plaintext)
-			matchText, keepFTS := s.projectQueryMatchText(r, plaintext, in.IncludeSuperseded, in.Query)
-			if ftsHit && !keepFTS {
-				ftsHit = false
-				delete(ftsCoords, coord)
-			}
-			subHit := strings.Contains(strings.ToLower(matchText), qctx.qLower) ||
-				strings.Contains(strings.ToLower(r.Path), qctx.qLower)
-			bm25Hit := !indexedOnly && !ftsHit && !subHit && !vecHit && !graphHit && !isPrivate && hasBM25TermOverlap(in.Query, matchText)
-			if ftsHit || subHit || vecHit || graphHit || isPrivate || bm25Hit {
-				ar := authorizedRecallRecord{rec: r, rawText: rawText, matchText: matchText, preSPV: preSPV}
-				matched = append(matched, ar)
-				byCoord[coord] = ar
 			}
 		}
-	}
-	if useFastCandidateFilter {
-		scanPass(true)
-	}
-	if len(matched) == 0 {
-		scanPass(false)
+		plaintext, ok := s.openFragmentPlaintext(ctx, r, qctx.openOpts)
+		if !ok {
+			continue
+		}
+		rawText := string(plaintext)
+		matchText, _ := s.projectQueryMatchText(r, plaintext, in.IncludeSuperseded, in.Query)
+		subHit := strings.Contains(strings.ToLower(matchText), qctx.qLower) ||
+			strings.Contains(strings.ToLower(r.Path), qctx.qLower)
+		if subHit || hasBM25TermOverlap(in.Query, matchText) {
+			matched = append(matched, authorizedRecallRecord{rec: r, rawText: rawText, matchText: matchText, preSPV: preSPV})
+		}
 	}
 	if len(matched) == 0 {
 		return nil
 	}
 
-	coords := make([]store.FragmentCoord, len(matched))
 	texts := make([]string, len(matched))
-	subHits := make(map[store.FragmentCoord]bool, len(matched))
 	for i, m := range matched {
-		c := store.FragmentCoord{Shard: m.rec.Shard, Seq: m.rec.Seq}
-		coords[i] = c
-		texts[i] = composeEmbeddingText(m.rec.Path, m.rec.Class, m.matchText)
-		if strings.Contains(strings.ToLower(m.matchText), qctx.qLower) ||
-			strings.Contains(strings.ToLower(m.rec.Path), qctx.qLower) {
-			subHits[c] = true
-		}
+		texts[i] = strings.TrimSpace(m.rec.Path + " " + m.rec.Class + " " + m.matchText)
 	}
 	bm25Scores := scoreBM25Batch(in.Query, texts)
-	bm25ByCoord := make(map[store.FragmentCoord]float64, len(coords))
-	for i, c := range coords {
-		if bm25Scores[i] > 0 {
-			bm25ByCoord[c] = bm25Scores[i]
-		}
+
+	type scoredMatch struct {
+		ar    authorizedRecallRecord
+		exact bool
+		score float64
 	}
-	lexRanks := buildLexicalRankMap(coords, bm25Scores, ftsCoords)
-	fused := fuseHybridRRF(rrfFusionInput{
-		coords:     coords,
-		lexRanks:   lexRanks,
-		bm25Scores: bm25ByCoord,
-		vecRanks:   vecRanks,
-		graphRanks: graphRanks,
-		subHits:    subHits,
-	})
-	if len(fused) == 0 {
+	scored := make([]scoredMatch, 0, len(matched))
+	for i, m := range matched {
+		exact := strings.Contains(strings.ToLower(m.matchText), qctx.qLower) ||
+			strings.Contains(strings.ToLower(m.rec.Path), qctx.qLower)
+		sc := bm25Scores[i]
+		if !exact && sc <= 0 {
+			continue
+		}
+		if exact {
+			sc += 1.0
+		}
+		scored = append(scored, scoredMatch{ar: m, exact: exact, score: sc})
+	}
+	if len(scored) == 0 {
 		return nil
 	}
-	if in.Limit > 0 && len(fused) > in.Limit {
-		fused = fused[:in.Limit]
+	for i := 1; i < len(scored); i++ {
+		for j := i; j > 0; j-- {
+			a, b := scored[j-1], scored[j]
+			less := false
+			if a.exact != b.exact {
+				less = b.exact
+			} else if a.score != b.score {
+				less = b.score > a.score
+			} else {
+				less = b.ar.rec.Seq > a.ar.rec.Seq
+			}
+			if !less {
+				break
+			}
+			scored[j-1], scored[j] = scored[j], scored[j-1]
+		}
+	}
+	if in.Limit > 0 && len(scored) > in.Limit {
+		scored = scored[:in.Limit]
 	}
 
 	noSPVState := *qctx.buildState
 	noSPVState.verifySPV = false
-	items := make([]RecalledFragment, 0, len(fused))
-	for _, f := range fused {
-		ar := byCoord[f.Coord]
+	items := make([]RecalledFragment, 0, len(scored))
+	for _, sm := range scored {
+		ar := sm.ar
 		it := s.buildRecalledFragment(ctx, ar.rec, ar.rawText, &noSPVState)
-		it.Score = f.Score
-		it.VectorScore = vecSims[f.Coord]
-		it.MatchMode = f.MatchMode
+		it.Score = sm.score
+		it.MatchMode = "keyword"
 		if ar.preSPV != nil {
 			it.SPV = ar.preSPV
 			if ar.preSPV.AnchorState != "" {
@@ -1153,14 +1093,8 @@ func (s *Service) recordConsumedDealFromFragment(rec store.FragmentRecord) {
 	if dealID == "" {
 		return
 	}
-	if recErr := s.db.RecordSessionConsumedDeal(store.SessionConsumedDeal{
-		DealID:    dealID,
-		Shard:     rec.Shard,
-		Seq:       rec.Seq,
-		SellerPub: sellerPub,
-	}); recErr != nil {
-		slog.Debug("memory: record session consumed deal failed", "deal", dealID, "err", recErr)
-	}
+	_ = dealID
+	_ = sellerPub
 }
 
 // Prove constructs a self-contained ProofBundle for (shard, seq) and runs full offline SPV verification.

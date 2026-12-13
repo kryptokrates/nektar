@@ -766,8 +766,7 @@ func (s *Service) ExportShareableSubscriptionCapsule(ctx context.Context, repo, 
 	}
 	capObj.Fragments = filtered
 	s.redactTaintedPeerBlobsInShareableCapsule(repo, capObj)
-	scan := scanOutboundCapsule(repo, capObj)
-	if err := scan.errIfSecrets(); err != nil {
+	if err := checkOutboundCapsuleSecrets(repo, capObj); err != nil {
 		return nil, nil, nil, err
 	}
 	var buf bytes.Buffer
@@ -790,7 +789,6 @@ func (s *Service) ExportShareableSubscriptionCapsule(ctx context.Context, repo, 
 		BlobCount:      len(capObj.Blobs),
 		AnchorCount:    len(capObj.Anchors),
 		SizeBytes:      len(encoded),
-		PIIFlagged:     scan.PIIFlagged,
 	}
 	return res, capObj, encoded, nil
 }
@@ -869,10 +867,8 @@ func (s *Service) ExportCapsuleAuthorized(ctx context.Context, repo, branch, sin
 	}
 	// Outbound (below-owner clearance) exports fail closed on readable hard secrets. Owner-level exports
 	// (self-sync to your own devices) are exempt — they never leave your custody boundary.
-	var scan packScanReport
 	if principal.Level < ownerPrincipal().Level {
-		scan = scanOutboundCapsule(repo, capObj)
-		if err := scan.errIfSecrets(); err != nil {
+		if err := checkOutboundCapsuleSecrets(repo, capObj); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -904,7 +900,6 @@ func (s *Service) ExportCapsuleAuthorized(ctx context.Context, repo, branch, sin
 		BlobCount:      len(capObj.Blobs),
 		AnchorCount:    len(capObj.Anchors),
 		SizeBytes:      len(encoded),
-		PIIFlagged:     scan.PIIFlagged,
 	}
 	return res, capObj, encoded, nil
 }
@@ -1352,14 +1347,6 @@ func persistCapsuleFragmentsAndCommitsTx(
 						return out, fmt.Errorf("memory: index imported fragment claims seq=%d: %w", storedF.Seq, cErr)
 					}
 				}
-				if !policy.ScanInboundKnowledge(string(f.Data)).Quarantined {
-					edges := ExtractLocalMemoryEdges(storedF.Shard, storedF.Seq, storedF.Path, storedF.Class, string(f.Data), nil, now)
-					if len(edges) > 0 {
-						if eErr := rtx.SaveMemoryEdges(edges); eErr != nil {
-							return out, fmt.Errorf("memory: index imported graph edges seq=%d: %w", storedF.Seq, eErr)
-						}
-					}
-				}
 			}
 		}
 	}
@@ -1684,15 +1671,8 @@ func (s *Service) importDecodedCapsule(ctx context.Context, req importCapsuleReq
 	if lastHead.CommitHash != "" && normStrategy != "quarantine" && quarantineBranch == "" {
 		s.recordMergedCapsuleCache(mergedCacheKey, mergeCommitHash)
 	}
-	if isForeignImport && fragStats.importedFrags > 0 && quarantineBranch == "" {
-		s.registerForeignCapsuleImportCascade(ctx, targetRepo, cap, fragStats.seqByOriginSeq, fragStats.seqByOriginHDP)
-	}
-
 	if fragStats.importedFrags > 0 || mergeCommitHash != "" {
 		s.notifyRemember(targetRepo)
-	}
-	if len(fragStats.importedSeqs) > 0 && quarantineBranch == "" {
-		s.embedImportedCapsuleFragments(ctx, targetRepo, fragStats.importedSeqs)
 	}
 
 	return &CapsuleImportResult{
@@ -1708,22 +1688,21 @@ func (s *Service) importDecodedCapsule(ctx context.Context, req importCapsuleReq
 	}, nil
 }
 
-// embedImportedCapsuleFragments immediately embeds small/medium imported capsules (<=32 fragments)
-// when an embedder is active so semantic recall works right after import, and wakes background backfill.
-func (s *Service) embedImportedCapsuleFragments(ctx context.Context, targetRepo string, importedSeqs []int64) {
-	if s.HybridEmbedder() != nil && len(importedSeqs) <= 32 {
-		for _, seq := range importedSeqs {
-			rec, gErr := s.db.GetFragment(targetRepo, seq)
-			if gErr != nil || rec.Forgotten || rec.BorgGroup != "" || rec.LatticeEpoch != 0 || len(rec.Data) == 0 {
-				continue
-			}
-			if policy.ScanInboundKnowledge(string(rec.Data)).Quarantined {
-				continue
-			}
-			s.indexFragmentEmbeddingBestEffort(ctx, rec, string(rec.Data))
+// checkOutboundCapsuleSecrets fails closed if any readable blob or fragment in an outbound Law Book
+// archive contains hard credentials/secrets.
+func checkOutboundCapsuleSecrets(repo string, capObj *memrepo.MemoryCapsule) error {
+	if capObj == nil {
+		return nil
+	}
+	for _, f := range capObj.Fragments {
+		if len(f.Data) == 0 || f.Forgotten {
+			continue
+		}
+		if res := policy.Scrub(string(f.Data)); res.Verdict == policy.ScrubBlocked {
+			return fmt.Errorf("memory: outbound %s#%d blocked by secret scrubber (%s)", repo, f.Seq, strings.Join(res.BlockedRules, ", "))
 		}
 	}
-	s.wakeEmbeddingBackfill()
+	return nil
 }
 
 func (s *Service) recordMergedCapsuleCache(key, mergeHash string) {

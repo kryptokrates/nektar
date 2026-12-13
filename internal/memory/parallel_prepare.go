@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"runtime"
-	"strings"
 
 	"github.com/sourcegraph/conc/pool"
 
@@ -50,20 +49,11 @@ func (s *Service) prepareRememberItem(ctx context.Context, in RememberInput) (*p
 	}, nil
 }
 
-func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRememberItem, out rememberTxOutcome, skipAnchor, skipEmbed bool) (*RememberResult, error) {
+func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRememberItem, out rememberTxOutcome, skipAnchor, _ bool) (*RememberResult, error) {
 	in := prep.in
 	var impacted []string
-	var cascaded []CascadeEvent
 	if !out.dedup {
-		if strings.TrimSpace(in.DerivedQuestion) != "" {
-			s.saveDerivedQuestionMeta(out.stored.Shard, out.stored.Seq, in.DerivedQuestion)
-		}
-		if !skipEmbed {
-			s.indexFragmentEmbeddingBestEffort(ctx, out.stored, string(prep.txParams.data))
-		}
 		impacted = s.notifyRememberCommitAndSupersessions(ctx, in, out.stored, prep.resolvedRefines, prep.txParams.now)
-		cascaded = s.cascadeSupersessions(ctx, in, out.stored, string(prep.txParams.data), prep.resolvedRefines, prep.txParams.now)
-		s.dispatchOutboundCascadeForSupersession(ctx, in, out.stored, string(prep.txParams.data), prep.resolvedRefines, prep.txParams.now)
 	}
 
 	anchorTxID, aErr := s.maybeAnchorOrNotifyRemember(ctx, in, out.dedup, skipAnchor)
@@ -72,33 +62,31 @@ func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *preparedRem
 	}
 
 	return &RememberResult{
-		Shard:               out.stored.Shard,
-		Branch:              prep.branch,
-		Path:                out.finalPath,
-		Seq:                 out.stored.Seq,
-		AORGKind:            core.ClassifyAORGKind(prep.resolvedRefines),
-		Claims:              attachShardSeqEvidenceRefs(out.stored.Shard, out.stored.Seq, prep.txParams.claims),
-		HDP:                 out.stored.HDP,
-		Leaf:                out.stored.Leaf,
-		MPERoot:             out.stored.MPERoot,
-		CommitHash:          out.commitHash,
-		TreeHash:            out.treeHash,
-		TransitionHash:      out.transitionHash,
-		DeltaPatchHash:      prep.deltaHash,
-		StateQ:              out.stateQHex,
-		ChirpURL:            out.stored.ChirpURL,
-		Encrypted:           out.stored.BorgGroup != "" || out.stored.LatticeEpoch > 0,
-		Public:              out.stored.Public,
-		Distilled:           out.stored.Distilled,
-		LatticeEpoch:        out.stored.LatticeEpoch,
-		BorgGroup:           out.stored.BorgGroup,
-		BorgEpoch:           out.stored.BorgEpoch,
-		Refines:             prep.resolvedRefines,
-		PremiseStoreRoot:    s.ComputePremiseStoreRoot(out.stored.Shard, prep.resolvedRefines),
-		CascadedDerivations: cascaded,
-		Dedup:               out.dedup,
-		AnchorTxID:          anchorTxID,
-		ImpactedReceipts:    impacted,
+		Shard:            out.stored.Shard,
+		Branch:           prep.branch,
+		Path:             out.finalPath,
+		Seq:              out.stored.Seq,
+		AORGKind:         core.ClassifyAORGKind(prep.resolvedRefines),
+		Claims:           attachShardSeqEvidenceRefs(out.stored.Shard, out.stored.Seq, prep.txParams.claims),
+		HDP:              out.stored.HDP,
+		Leaf:             out.stored.Leaf,
+		MPERoot:          out.stored.MPERoot,
+		CommitHash:       out.commitHash,
+		TreeHash:         out.treeHash,
+		TransitionHash:   out.transitionHash,
+		DeltaPatchHash:   prep.deltaHash,
+		StateQ:           out.stateQHex,
+		ChirpURL:         out.stored.ChirpURL,
+		Encrypted:        out.stored.BorgGroup != "" || out.stored.LatticeEpoch > 0,
+		Public:           out.stored.Public,
+		Distilled:        out.stored.Distilled,
+		LatticeEpoch:     out.stored.LatticeEpoch,
+		BorgGroup:        out.stored.BorgGroup,
+		BorgEpoch:        out.stored.BorgEpoch,
+		Refines:          prep.resolvedRefines,
+		Dedup:            out.dedup,
+		AnchorTxID:       anchorTxID,
+		ImpactedReceipts: impacted,
 	}, nil
 }
 
@@ -195,24 +183,16 @@ func (s *Service) commitOnePreparedShardGroup(ctx context.Context, sh string, gr
 
 	wantAnchor := false
 	wroteAny := false
-	embedTargets := make([]batchEmbedTarget, 0, len(group))
 	for i, g := range group {
 		wantAnchor = wantAnchor || g.prep.in.AutoAnchor
 		if !outcomes[i].dedup {
 			wroteAny = true
-			embedTargets = append(embedTargets, batchEmbedTarget{
-				rec:       outcomes[i].stored,
-				plainText: string(g.prep.txParams.data),
-			})
 		}
 		res, fErr := s.finalizeRememberOutcome(ctx, g.prep, outcomes[i], true, true)
 		if fErr != nil {
 			return fErr
 		}
 		results[g.idx] = res
-	}
-	if len(embedTargets) > 0 {
-		s.indexFragmentEmbeddingsBatchBestEffort(ctx, sh, embedTargets)
 	}
 	if !wantAnchor {
 		if wroteAny {

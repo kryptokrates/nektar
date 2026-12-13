@@ -133,12 +133,20 @@ func TestCommittedTriplesDLLiteOntologyAndProofCarryingInference(t *testing.T) {
 		t.Fatalf("expected disjointness conflict + deontic violation, got: %+v", cons)
 	}
 
-	// 6. Polarity-safe quote grounding rejects negated claims citing affirmative quotes!
-	if claimSupportedByQuotes("Alice is NOT authorized to export PHI.", []string{"alice is authorized to export phi"}) {
-		t.Fatal("expected polarity inversion to be rejected by claimSupportedByQuotes")
-	}
-	if !claimSupportedByQuotes("Alice is authorized to export PHI.", []string{"alice is authorized to export phi"}) {
-		t.Fatal("expected matching polarity quote to pass claimSupportedByQuotes")
+	// 6. Strict grounding rejects non-verbatim English paraphrases without formal Mangle derivation.
+	rep, gErr := GroundWithProofs(
+		[]Claim{{
+			Text:   "Alice is NOT authorized to export PHI.",
+			Quotes: []QuoteCite{{Quote: "alice is authorized to export phi", Shard: "s", Seq: 1}},
+		}},
+		func(_ FragmentRef) (bool, string, string) {
+			return true, "Alice is authorized to export PHI.", "hdp1"
+		},
+		"remove",
+		nil,
+	)
+	if gErr != nil || len(rep.Kept) != 0 {
+		t.Fatalf("expected non-verbatim negation claim to be rejected without derivation, got kept=%d err=%v", len(rep.Kept), gErr)
 	}
 
 	// 7. Stratified negation verification rejects forged negated premise when positive atom is entailed!

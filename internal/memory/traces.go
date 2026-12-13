@@ -28,6 +28,9 @@ const (
 	MaxTracePayloadRawBytes = 4 << 20
 	// MaxTraceDecompressedBytes caps Zstd decompression to prevent decompression-bomb DoS (16 MiB).
 	MaxTraceDecompressedBytes = 16 << 20
+	// RestrictedTierLevel is the CLKA tier threshold (L80) for restricted/secret records.
+	RestrictedTierLevel = 80
+	LockedNoteLevel     = RestrictedTierLevel
 )
 
 var (
@@ -257,7 +260,7 @@ func (s *Service) prepareNormalizedTraceParams(ctx context.Context, in *AppendTr
 	var p normalizedTraceParams
 	p.space = strings.TrimSpace(in.Space)
 	if p.space == "" {
-		p.space = PersonalSpace
+		p.space = "default"
 	}
 	if err := ValidateShardName(p.space, false); err != nil {
 		return p, err
@@ -287,7 +290,12 @@ func (s *Service) prepareNormalizedTraceParams(ctx context.Context, in *AppendTr
 	p.cleanSummary, summaryHadSecret = scrubTraceSummary(in.Summary)
 	p.payloadBytes, p.payloadDigest, payloadHadSecret = scrubTracePayloadBytes(in.PayloadBytes)
 	hasSecret := in.HasSecret || summaryHadSecret || payloadHadSecret
-	p.effLevel = ResolveUserNoteLevel(in.Level, in.Public, "", hasSecret)
+	p.effLevel = in.Level
+	if hasSecret && p.effLevel < 80 {
+		p.effLevel = 80
+	} else if !in.Public && p.effLevel == 0 {
+		p.effLevel = 25
+	}
 	if hasSecret {
 		in.Public = false
 	}

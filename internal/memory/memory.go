@@ -24,7 +24,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/vector"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -118,10 +117,8 @@ type Config struct {
 	PolicyDAGRules      []string // optional §14 Mangle Deductive Policy DAG rules (defaults to policy.DefaultPolicyDAGRules)
 	DatalogRules        []string
 	VerifyBaseURL       string // e.g. http://127.0.0.1:8080/v1/verify
-	ModelID             reasoning.ModelIdentity
-	Embedder            vector.Embedder // optional pluggable semantic embedder (defaults to vector.NewFromEnv(); nil degrades cleanly)
-	PinnedEmbedderModel string          // optional §2 pinned embedder model ID (refuses unpinned 60s hot-swap drift)
-	EventBus            *eventbus.Bus
+	ModelID        reasoning.ModelIdentity
+	EventBus       *eventbus.Bus
 }
 
 // OntologyCommitResult summarizes a batch of DL-Lite / OWL 2 RL / deontic axioms committed to __ontology__.
@@ -181,25 +178,10 @@ type Service struct {
 	auditMu               sync.RWMutex
 	auditStreamName       string
 	auditStream           *bstack.BlogsStreamProducer
-	auditPublish          func(ctx context.Context, topic string, beef []byte) error
-	cascadeMu             sync.Mutex
-	cascadeNoticeDispatch CascadeNoticeDispatcher
-	cascadeSubDispatch    CascadeSubDispatcher
-	vecMu                 sync.RWMutex
-	hybridEmbedder        vector.Embedder
-	pinnedEmbedModel      string
-	vecByShard            map[string]*shardVectorIndex
-	vecModelID            string
-	queryVecMu            sync.Mutex
-	queryVecCache         map[string]cachedQueryVec
-	queryVecSF            singleflight.Group
-	spvBatchCacheMu       sync.RWMutex
-	spvBatchCache         map[string]*cachedVerifiedRecallBatch
-	spvBatchSF            singleflight.Group
-	backfillMu            sync.Mutex
-	backfillState         EmbeddingBackfillStatus
-	backfillWake          chan struct{}
-	backfillDone          chan struct{}
+	auditPublish       func(ctx context.Context, topic string, beef []byte) error
+	spvBatchCacheMu    sync.RWMutex
+	spvBatchCache      map[string]*cachedVerifiedRecallBatch
+	spvBatchSF         singleflight.Group
 }
 
 func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (*policy.PolicyDAG, error) {
@@ -291,27 +273,21 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 	if bus == nil {
 		bus = eventbus.New()
 	}
-	emb := cfg.Embedder
-	if emb == nil {
-		emb = vector.NewFromEnv()
-	}
 	svc := &Service{
-		publicChirps:     pubChirps,
-		hybridEmbedder:   emb,
-		db:               db,
-		port:             port,
-		groups:           groups,
-		lattice:          latMgr,
-		objects:          objects,
-		policyText:       pol,
-		policyCommit:     pc,
-		policyDAG:        polDAG,
-		rules:            rules,
-		verifyBaseURL:    baseURL,
-		modelID:          mid,
-		bus:              bus,
-		revocationSMT:    hydrateRevocationSMT(db),
-		pinnedEmbedModel: strings.TrimSpace(cfg.PinnedEmbedderModel),
+		publicChirps:  pubChirps,
+		db:            db,
+		port:          port,
+		groups:        groups,
+		lattice:       latMgr,
+		objects:       objects,
+		policyText:    pol,
+		policyCommit:  pc,
+		policyDAG:     polDAG,
+		rules:         rules,
+		verifyBaseURL: baseURL,
+		modelID:       mid,
+		bus:           bus,
+		revocationSMT: hydrateRevocationSMT(db),
 	}
 	if err := svc.hydrateLawShards(context.Background(), pc, rules); err != nil {
 		return nil, fmt.Errorf("memory: hydrate law shards: %w", err)

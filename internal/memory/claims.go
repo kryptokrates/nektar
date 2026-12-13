@@ -52,10 +52,6 @@ func populateCompiledAssertions(claims []core.AtomicClaim) []core.AtomicClaim {
 			norm.Index = claims[i].Index
 			norm.AssertionHash = core.ComputeAssertionHash(norm)
 			claims[i].Assertion = &norm
-			continue
-		}
-		if compiled, ok := reasoning.CompileClaimAssertion(claims[i].Index, claims[i].Text); ok && compiled != nil {
-			claims[i].Assertion = compiled
 		}
 	}
 	return claims
@@ -166,10 +162,6 @@ func (s *Service) reconstructFragmentAtomicClaims(r store.FragmentRecord, plain 
 					if uErr := json.Unmarshal([]byte(row.AssertionJSON), &parsed); uErr == nil {
 						norm := core.NormalizeAssertion(parsed)
 						assertion = &norm
-					}
-				} else if strings.TrimSpace(txt) != "" {
-					if compiled, ok := reasoning.CompileClaimAssertion(row.ClaimIdx, txt); ok && compiled != nil {
-						assertion = compiled
 					}
 				}
 				if assertion != nil && assertion.EvidenceRef == "" && r.Shard != "" && r.Seq > 0 {

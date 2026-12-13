@@ -13,6 +13,9 @@ import (
 	"codeberg.org/TauCeti/mangle-go/parse"
 )
 
+// LiteMangleBuild is false when compiled with the full Google Mangle Datalog engine.
+const LiteMangleBuild = false
+
 func isGroundBaseTerm(t ast.BaseTerm) bool {
 	switch v := t.(type) {
 	case ast.Constant:

@@ -416,16 +416,10 @@ func (d *DB) migrate() error {
 		if err := migrateBatchMetaTx(tx); err != nil {
 			return err
 		}
-		if err := migrateHybridRecallTx(tx); err != nil {
-			return err
-		}
 		if err := migrateAORGTx(tx); err != nil {
 			return err
 		}
 		if err := migrateMarketTx(tx, userVer); err != nil {
-			return err
-		}
-		if err := migrateAccessTx(tx); err != nil {
 			return err
 		}
 		if err := migrateTracesTx(tx); err != nil {

@@ -521,17 +521,12 @@ func verifyAuditEvidenceClaimProofs(ev AuditFragmentEvidence) error { //nolint:g
 	return nil
 }
 
-func verifyAssertionMatchesDisclosedClaimText(a core.CanonicalAssertion, claimTextByIdx map[int]string) error {
-	cTxt := strings.TrimSpace(claimTextByIdx[a.Index])
-	if cTxt == "" {
+func verifyAssertionMatchesDisclosedClaimText(a core.CanonicalAssertion, _ map[int]string) error {
+	if strings.TrimSpace(a.AssertionHash) == "" {
 		return nil
 	}
-	compiled, okC := reasoning.CompileClaimAssertion(a.Index, cTxt)
-	if !okC || compiled == nil {
-		return nil
-	}
-	if !strings.EqualFold(compiled.AssertionHash, core.ComputeAssertionHash(a)) {
-		return fmt.Errorf("disclosed assertion %d diverges from committed claim text", a.Index)
+	if !strings.EqualFold(a.AssertionHash, core.ComputeAssertionHash(a)) {
+		return fmt.Errorf("disclosed assertion %d hash mismatch", a.Index)
 	}
 	return nil
 }

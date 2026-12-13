@@ -10,6 +10,9 @@ import (
 	"unicode"
 )
 
+// LiteMangleBuild is true when compiled with -tags nektar_lite (omitting full mangle-go).
+const LiteMangleBuild = true
+
 // LitePredicateSym mirrors mangle-go's ast.PredicateSym without linking ANTLR4/Zstd into verifycore.wasm.
 type LitePredicateSym struct {
 	Symbol string

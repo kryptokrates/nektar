@@ -137,7 +137,7 @@ func TestPhase5MuSig2QuorumBoundedLineageSignedInstanceDAGAndStrictGrounding(t *
 		t.Fatalf("expected cross-quote splice hallucination to be rejected ungrounded, got %+v err=%v", spliceGA, err)
 	}
 
-	// 2. Approximate quote-synthesis is capped at AMBER (never GREEN) and rejected in StrictFormalGrounding mode!
+	// 2. Approximate quote-synthesis without formal derivation is ALWAYS rejected (zero guessing invariant)!
 	synthGA, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
 		AutoAnchor: true,
 		Claims: []reasoning.Claim{{
@@ -146,26 +146,8 @@ func TestPhase5MuSig2QuorumBoundedLineageSignedInstanceDAGAndStrictGrounding(t *
 			Quotes: []reasoning.QuoteCite{{Shard: "ledger", Seq: q1.Seq, Quote: "Alice paid $500 to Bob"}},
 		}},
 	})
-	if err != nil || synthGA.Ungrounded || synthGA.Receipt == nil {
-		t.Fatalf("expected non-strict synthesis to emit receipt, got %+v err=%v", synthGA, err)
-	}
-	if synthGA.Receipt.GroundingTier != "quote-synthesis" {
-		t.Fatalf("expected GroundingTier=quote-synthesis, got %q", synthGA.Receipt.GroundingTier)
-	}
-	vrSynth, err := svc.VerifyReceipt(ctx, synthGA.ReceiptToken)
-	if err != nil || !vrSynth.OK || vrSynth.Verdict != "amber" {
-		t.Fatalf("expected quote-synthesis receipt to be capped at AMBER (§18), got %+v err=%v", vrSynth, err)
-	}
-	strictReject, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
-		StrictFormalGrounding: true,
-		Claims: []reasoning.Claim{{
-			Text:   "Alice paid $500 in the recent transfer.",
-			Cites:  []reasoning.FragmentRef{{Shard: "ledger", Seq: q1.Seq}},
-			Quotes: []reasoning.QuoteCite{{Shard: "ledger", Seq: q1.Seq, Quote: "Alice paid $500 to Bob"}},
-		}},
-	})
-	if err != nil || !strictReject.Ungrounded {
-		t.Fatalf("expected StrictFormalGrounding to reject non-verbatim synthesis, got %+v err=%v", strictReject, err)
+	if err != nil || !synthGA.Ungrounded || synthGA.Receipt != nil {
+		t.Fatalf("expected approximate quote-synthesis to be rejected ungrounded, got %+v err=%v", synthGA, err)
 	}
 
 	// 3. 3-of-3 BIP-327/BIP-340 MuSig2 Schnorr QuorumAttestation on strict verbatim Receipt + offline AuditBundle!

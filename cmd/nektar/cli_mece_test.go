@@ -48,7 +48,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		"status", "wallet",
 	}
 	wantExtended := []string{
-		"ask", "mem", "doctor", "market", "hub", "handle", "ops", "share", "trace",
+		"ask", "mem", "doctor", "market", "hub", "handle", "ops", "share", "trace", "wrap",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -99,6 +99,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"mem", "embed", "--help"},
 		{"share", "--help"},
 		{"trace", "--help"},
+		{"wrap", "--help"},
 		{"mem", "share", "--help"},
 		{"mem", "unlock", "--help"},
 		{"market", "--help"},

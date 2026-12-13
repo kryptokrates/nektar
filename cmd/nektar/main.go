@@ -57,6 +57,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"ask":      cmdAsk,
 	"share":    cmdShare,
 	"trace":    cmdTrace,
+	"wrap":     cmdWrap,
 	"prove":    cmdProve,
 	"verify":   cmdVerify,
 	"status":   cmdStatus,
@@ -72,10 +73,11 @@ var canonicalCLICommands = map[string]func([]string) error{
 // runtimeEntrypoints preserves machine-invoked protocol/infra entrypoints
 // (IDE stdio `nektar mcp`, IDE `nektar hook`, systemd/Docker `nektar service`, CI `nektar version`).
 var runtimeEntrypoints = map[string]func([]string) error{
-	"mcp":     cmdMCP,
-	"hook":    cmdHook,
-	"service": cmdService,
-	"version": cmdVersion,
+	"mcp":        cmdMCP,
+	"hook":       cmdHook,
+	"agenthooks": cmdAgentHooks,
+	"service":    cmdService,
+	"version":    cmdVersion,
 }
 
 func resolveCLICommand(name string) (func([]string) error, bool) {
@@ -180,6 +182,7 @@ Market, Hubs, Git VCS & Diagnostics:
   ask         Ask a question grounded in your Memories with underlined clickable terminal links (` + "`nektar ask --help`" + `)
   share       Share a Space as a Memory Pack (.nkt): preview, Locked notes and secrets never leave (` + "`nektar share --help`" + `)
   trace       Inspect hash-chained Execution Traces and Note lineage (` + "`nektar trace --help`" + `)
+  wrap        Run any CLI/script agent with workspace diff tracing & Nektar env (` + "`nektar wrap --help`" + `)
   mem         Git-style Memory VCS, branches, merge, diff, ingest, watch & embeddings (` + "`nektar mem --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   market      Opt-in Capsule market: search | buy | sell | policy (` + "`nektar market --help`" + `)

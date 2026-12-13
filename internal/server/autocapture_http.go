@@ -78,19 +78,18 @@ func (a *App) handleNoteAutoCapture(w http.ResponseWriter, r *http.Request) {
 			captureID = staged.ID
 		}
 		res, err := a.mem.Remember(r.Context(), memory.RememberInput{
-			Memory:         d.Space,
+			Shard:          d.Space,
 			Text:           d.Text,
 			Class:          d.Class,
-			Level:          d.Level,
-			Locked:         d.Locked,
+			Level:          memory.ResolveUserNoteLevel(d.Level, false, "", d.Locked),
 			Source:         "hook:" + cid,
 			SessionID:      req.SessionID,
 			DerivedFromIDs: derived,
 		})
 		if err == nil && res != nil {
 			if a.graceQueue != nil && captureID != "" {
-				a.graceQueue.BindNoteSeq(captureID, res.Fragment.Seq)
-				staged.NoteSeq = res.Fragment.Seq
+				a.graceQueue.BindNoteSeq(captureID, res.Seq)
+				staged.NoteSeq = res.Seq
 				entries = append(entries, staged)
 			}
 			saved++

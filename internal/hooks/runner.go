@@ -116,7 +116,7 @@ func (b *InProcessBackend) Prefetch(ctx context.Context, req PrefetchRequest) (*
 	if limit <= 0 {
 		limit = 5
 	}
-	p := policy.Principal{Type: "Agent", ID: "dock:" + req.ClientID, Level: memory.DefaultUserNoteLevel}
+	p := policy.Principal{Type: "Agent", ID: "dock:" + req.ClientID, Level: memory.DefaultPrivateNoteLevel}
 	var notes []PrefetchNote
 	seen := make(map[string]bool)
 	addItems := func(items []memory.RecalledFragment) {
@@ -197,18 +197,17 @@ func (b *InProcessBackend) SaveDirectives(ctx context.Context, clientID, session
 			captureID = ent.ID
 		}
 		res, err := b.Mem.Remember(ctx, memory.RememberInput{
-			Memory:         d.Space,
+			Shard:          d.Space,
 			Text:           d.Text,
 			Class:          d.Class,
-			Level:          d.Level,
-			Locked:         d.Locked,
+			Level:          memory.ResolveUserNoteLevel(d.Level, false, "", d.Locked),
 			Source:         "hook:" + clientID,
 			SessionID:      sessionID,
 			DerivedFromIDs: derived,
 		})
 		if err == nil && res != nil {
 			if b.Grace != nil && captureID != "" {
-				b.Grace.BindNoteSeq(captureID, res.Fragment.Seq)
+				b.Grace.BindNoteSeq(captureID, res.Seq)
 			}
 			saved++
 		}

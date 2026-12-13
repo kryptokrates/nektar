@@ -297,10 +297,13 @@ var receiptRe = regexp.MustCompile(`nektarr1\.[a-zA-Z0-9_-]{20,}`)
 //   - `nektar hook outcome [--client auto|claude|cursor]`: reports task outcome to reputation engine
 func cmdHook(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
-		fmt.Println("usage: nektar dock hook [session-start | pre-compact | prefetch | action | verify-receipt | outcome] [--client auto|claude|codex|cursor|gemini]")
+		fmt.Println("usage: nektar dock hook [run | notify | serve | session-start | pre-compact | prefetch | action | verify-receipt | outcome] [--provider=<id>]")
 		return nil
 	}
 	sub := args[0]
+	if sub == "run" || sub == "notify" || sub == "serve" {
+		return cmdAgentHooks(args)
+	}
 	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	clientFlag := fs.String("client", "auto", "Hook protocol client (auto|claude|codex|cursor|gemini)")

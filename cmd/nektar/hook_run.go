@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/speakeasy-api/agenthooks"
+
+	"github.com/kryptokrates/nektar/internal/hooks"
+)
+
+func extractDataDirAndNetFromHookArgs(args []string) (dataDir, netName string, cleanArgs []string) {
+	cleanArgs = make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case (a == "--data-dir" || a == "-data-dir") && i+1 < len(args):
+			dataDir = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--data-dir="):
+			dataDir = strings.TrimPrefix(a, "--data-dir=")
+		case strings.HasPrefix(a, "-data-dir="):
+			dataDir = strings.TrimPrefix(a, "-data-dir=")
+		case (a == "--network" || a == "-network") && i+1 < len(args):
+			netName = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--network="):
+			netName = strings.TrimPrefix(a, "--network=")
+		case strings.HasPrefix(a, "-network="):
+			netName = strings.TrimPrefix(a, "-network=")
+		default:
+			cleanArgs = append(cleanArgs, a)
+		}
+	}
+	return dataDir, netName, cleanArgs
+}
+
+func openHookBackend(ctx context.Context, dataDirFlag, netFlag string) (hooks.Backend, func()) {
+	if info, ok := detectDaemon(dataDirFlag, netFlag); ok && info != nil && info.URL != "" {
+		return hooks.NewDaemonHTTPBackend(info.URL, info.EffectiveOperatorToken(), info.DockToken), func() {}
+	}
+	dir := resolveMemoryDataDir(dataDirFlag, netFlag)
+	mem, cleanup, err := openMemoryNode(ctx, netFlag, dir)
+	if err != nil {
+		// Fail-open per Tier-1 contract: never block the user's coding agent if local storage is locked/unavailable.
+		return hooks.NewInProcessBackend(nil, nil), func() {}
+	}
+	return hooks.NewInProcessBackend(mem, nil), cleanup
+}
+
+// cmdAgentHooks executes Nektar's Tier-1 universal `agenthooks` runner (`run | notify | serve --provider=<id>`).
+func cmdAgentHooks(args []string) error {
+	if len(args) == 0 || isHelpArg(args[0]) {
+		fmt.Println("usage: nektar hook run|notify|serve [--provider=<id>] [--async]")
+		return nil
+	}
+	dataDir, netName, cleanArgs := extractDataDirAndNetFromHookArgs(args)
+	if slices.Contains(cleanArgs, "--async") {
+		// Let agenthooks.Main detach the child worker immediately before opening any local SQLite handle.
+		os.Args = append([]string{os.Args[0], "agenthooks"}, cleanArgs...)
+		agenthooks.Main(hooks.NewRunner(nil))
+		return nil
+	}
+	ctx := context.Background()
+	backend, cleanup := openHookBackend(ctx, dataDir, netName)
+	defer cleanup()
+
+	runner := hooks.NewRunner(backend)
+	code := runner.Run(ctx, cleanArgs, os.Stdin, os.Stdout, os.Stderr)
+	if code != 0 {
+		os.Exit(code)
+	}
+	return nil
+}

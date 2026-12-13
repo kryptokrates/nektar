@@ -100,8 +100,8 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	}
 
 	// 2. Verify PII/secret scrubbing detects credential leaks fail-closed, then export clean `.nkt` capsule.
-	if scrubRep := policy.Scrub("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"); scrubRep.Verdict != policy.ScrubBlocked {
-		t.Fatalf("expected policy.Scrub to block AWS secret leak fail-closed, got %+v", scrubRep)
+	if scrubRep := policy.Scrub("Billing uses sk_live_" + "51AbCdEfGhIjKlMnOpQrStUvWxYz for webhook validation"); scrubRep.Verdict != policy.ScrubBlocked {
+		t.Fatalf("expected policy.Scrub to block secret leak fail-closed, got %+v", scrubRep)
 	}
 
 	nktPath := filepath.Join(t.TempDir(), "runbooks.nkt")

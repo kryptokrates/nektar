@@ -99,8 +99,18 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	st, gaCallRes, raw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 4, "tools/call", map[string]any{
 		"name": "groundedAnswer",
 		"arguments": map[string]any{
-			"question": "Which Postgres version runs in production?",
-			"memory":   "playground-lab",
+			"claims": []map[string]any{{
+				"text": "Production Postgres runs version 16.4 on port 5432 with WAL archiving enabled.",
+				"cites": []map[string]any{{
+					"shard": "playground-lab",
+					"seq":   1,
+				}},
+				"quotes": []map[string]any{{
+					"shard": "playground-lab",
+					"seq":   1,
+					"quote": "Production Postgres runs version 16.4 on port 5432",
+				}},
+			}},
 		},
 	})
 	require.Equal(t, http.StatusOK, st, string(raw))

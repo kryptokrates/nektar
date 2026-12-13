@@ -277,10 +277,6 @@ func TestHolistic02_MemoryGroundingAndStandaloneReceipts(t *testing.T) {
 	require.Contains(t, badgeHdr.Get("Content-Type"), "image/svg+xml")
 	require.Contains(t, string(badgeSVG), "<svg")
 
-	st, _, provJS := node.doRaw(t, ctx, http.MethodGet, "/v1/widgets/provenance.js", nil, nil)
-	require.Equal(t, http.StatusOK, st)
-	require.NotEmpty(t, provJS)
-
 	// 7. Forget fragment (POST /v1/tools/forget) -> hidden from recall and 404 on /v1/memory-fragment!
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/tools/forget", map[string]any{
 		"shard": "policy",

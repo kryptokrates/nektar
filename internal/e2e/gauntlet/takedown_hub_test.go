@@ -96,6 +96,7 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		t.Helper()
 		off := bstack.OfferAd{
 			OfferID:   offerID,
+			WantID:    "standing",
 			Pub:       node.disc.AnnouncePubHex(),
 			Net:       "memory",
 			Domains:   []string{domain},

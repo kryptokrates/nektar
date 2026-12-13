@@ -95,6 +95,7 @@ func TestTestnetChaos03_MultiHubGASPReplayNATFailoverAndTakedown(t *testing.T) {
 
 	off := bstack.OfferAd{
 		OfferID:   "s03-" + randomHex(4),
+		WantID:    "standing",
 		Pub:       publisher.Disc.AnnouncePubHex(),
 		Net:       "testnet",
 		Domains:   []string{domain},

@@ -213,12 +213,12 @@ func TestHolistic03_GitMemoryVCSFragmentEditsIngestAndCapsules(t *testing.T) {
 
 	st, expHdrs, capBytes := node.doRaw(t, ctx, http.MethodGet, "/v1/memories/engineering/capsule?download=1", nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st)
-	require.Contains(t, expHdrs.Get("Content-Type"), "application/vnd.nektar.capsule+cbor")
+	require.Contains(t, expHdrs.Get("Content-Type"), "application/zip")
 	require.NotEmpty(t, capBytes)
 
 	// Inspect via binary stream & via JSON base64 on fresh importer node!
 	binHdr := importer.opHeaders()
-	binHdr.Set("Content-Type", "application/vnd.nektar.capsule+cbor")
+	binHdr.Set("Content-Type", "application/octet-stream")
 	st, _, raw = importer.doRaw(t, ctx, http.MethodPost, "/v1/capsules/inspect?repo=imported-eng", capBytes, binHdr)
 	require.Equal(t, http.StatusOK, st, string(raw))
 

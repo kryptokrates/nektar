@@ -47,7 +47,7 @@ jobs:
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" site/verify/wasm_exec.js
           node site/verify/verify.check.mjs site/verify/wasm_exec.js site/verify/verifycore.wasm site/verify/sample.receipt.json
           node site/verify/verify.check.mjs site/verify/wasm_exec.js site/verify/verifycore-full.wasm site/verify/sample.receipt.json
-          node site/verify/size-budget.mjs site/verify/verifycore.wasm site/verify/verifycore-full.wasm
+          node site/verify/size-budget.mjs --write-precompressed site/verify/verifycore.wasm site/verify/verifycore-full.wasm
 
       - name: verify CI & fetch reproducible static binary (nektar-linux-amd64.tar.gz)
         id: resolve

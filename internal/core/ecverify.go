@@ -408,6 +408,41 @@ func FastDeriveBRC29PrivKey(recipRoot *dsecp.PrivateKey, senderPubHex, prefix, s
 	return dsecp.NewPrivateKey(&derived), nil
 }
 
+// DeriveBRC42AnyoneChildPubKeyHex derives the 33-byte lowercase hex BRC-42 public key for
+// counterparty="anyone" (scalar 1, so ECDH(1, P) == P) and invoiceNumber without constructing
+// any raw PrivateKey object: P' = P + HMAC-SHA256(P_compressed33, invoiceNumber)*G.
+func DeriveBRC42AnyoneChildPubKeyHex(pubHex, invoiceNumber string) (string, error) {
+	basePub, shared33, err := ParseFastStrictPubKey(pubHex)
+	if err != nil {
+		return "", err
+	}
+	var tweakBytes [32]byte
+	mac := hmac.New(sha256.New, shared33[:])
+	mac.Write([]byte(invoiceNumber))
+	mac.Sum(tweakBytes[:0])
+
+	var tweak dsecp.ModNScalar
+	if overflow := tweak.SetBytes(&tweakBytes); overflow != 0 || tweak.IsZero() {
+		return "", errors.New("crypto: invalid BRC-42 tweak scalar")
+	}
+	var tweakJac, baseJac, sumJac dsecp.JacobianPoint
+	dsecp.ScalarBaseMultNonConst(&tweak, &tweakJac)
+	basePub.AsJacobian(&baseJac)
+	dsecp.AddNonConst(&tweakJac, &baseJac, &sumJac)
+	sumJac.ToAffine()
+	if (sumJac.X.IsZero() && sumJac.Y.IsZero()) || sumJac.Z.IsZero() {
+		return "", errors.New("crypto: derived BRC-42 public key at infinity")
+	}
+	var comp [33]byte
+	if sumJac.Y.IsOdd() {
+		comp[0] = 0x03
+	} else {
+		comp[0] = 0x02
+	}
+	sumJac.X.PutBytesUnchecked(comp[1:])
+	return hex.EncodeToString(comp[:]), nil
+}
+
 // P2PKHLockScript constructs the standard 25-byte P2PKH locking script: OP_DUP OP_HASH160 <20> <pkh> OP_EQUALVERIFY OP_CHECKSIG.
 func P2PKHLockScript(pkh20 []byte) []byte {
 	out := make([]byte, 25)

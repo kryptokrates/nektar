@@ -1,7 +1,8 @@
+//go:build !nektar_lite
+
 package reasoning
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -11,76 +12,7 @@ import (
 	"codeberg.org/TauCeti/mangle-go/analysis"
 	"codeberg.org/TauCeti/mangle-go/ast"
 	"codeberg.org/TauCeti/mangle-go/parse"
-	"github.com/lightwebinc/bcommon/cbor"
-
-	"github.com/kryptokrates/nektar/internal/core"
 )
-
-// AxiomKind names a supported DL-Lite / OWL 2 RL / deontic legislative axiom compiled to Mangle Datalog.
-type AxiomKind string
-
-const (
-	AxiomSubClassOf          AxiomKind = "subClassOf"          // Subject ⊑ Object
-	AxiomSubPropertyOf       AxiomKind = "subPropertyOf"       // Subject ⊑ Object (role hierarchy)
-	AxiomDomain              AxiomKind = "domain"              // dom(Subject) ⊑ Object
-	AxiomRange               AxiomKind = "range"               // ran(Subject) ⊑ Object
-	AxiomInverseOf           AxiomKind = "inverseOf"           // Subject ≡ Object^-
-	AxiomTransitiveProperty  AxiomKind = "transitiveProperty"  // Subject^+ ⊑ Subject
-	AxiomSymmetricProperty   AxiomKind = "symmetricProperty"   // owl:SymmetricProperty (prp-symp)
-	AxiomIrreflexiveProperty AxiomKind = "irreflexiveProperty" // owl:IrreflexiveProperty (prp-irp)
-	AxiomFunctionalProperty  AxiomKind = "functionalProperty"  // owl:FunctionalProperty (prp-fp)
-	AxiomPropertyChain       AxiomKind = "propertyChain"       // owl:propertyChainAxiom ("p1,p2" -> Object, prp-spo2)
-	AxiomSameAs              AxiomKind = "sameAs"              // owl:sameAs + congruence (eq-sym/trans/rep-*)
-	AxiomDifferentFrom       AxiomKind = "differentFrom"       // owl:differentFrom (eq-diff1)
-	AxiomDisjointWith        AxiomKind = "disjointWith"        // Subject ⊓ Object ⊑ ⊥ (cax-dw)
-	AxiomComplementOf        AxiomKind = "complementOf"        // owl:complementOf (cls-com)
-	AxiomDeonticObligation   AxiomKind = "obligation"          // Role Subject obligated to perform Object
-	AxiomDeonticProhibition  AxiomKind = "prohibition"         // Role Subject prohibited from performing Object
-	AxiomDeonticPermission   AxiomKind = "permission"          // Role Subject permitted to perform Object
-	AxiomMangleRule          AxiomKind = "mangleRule"          // Custom stratified Mangle clause in RuleText
-)
-
-// OntologyAxiom is an immutable, CBOR-hashed TBox rule committed into the __ontology__ shard (Paper §§7-8).
-type OntologyAxiom struct {
-	ID       string    `json:"id"`
-	Kind     AxiomKind `json:"kind"`
-	Subject  string    `json:"subject,omitempty"`
-	Object   string    `json:"object,omitempty"`
-	RuleText string    `json:"ruleText,omitempty"`
-	Level    int       `json:"level,omitempty"`
-	Hash     string    `json:"hash,omitempty"`
-}
-
-// ComputeAxiomHash computes the canonical RFC 8949 CBOR commitment hash for ax.
-func ComputeAxiomHash(ax OntologyAxiom) (string, error) {
-	if ax.Level < 0 || ax.Level > 100 {
-		return "", fmt.Errorf("ontology: axiom level %d out of [0, 100]", ax.Level)
-	}
-	m := cbor.Map{
-		{Key: uint64(0), Val: strings.TrimSpace(ax.ID)},
-		{Key: uint64(1), Val: string(ax.Kind)},
-		{Key: uint64(2), Val: strings.TrimSpace(ax.Subject)},
-		{Key: uint64(3), Val: strings.TrimSpace(ax.Object)},
-		{Key: uint64(4), Val: strings.TrimSpace(ax.RuleText)},
-	}
-	if ax.Level > 0 {
-		m = append(m, cbor.Pair{Key: uint64(5), Val: uint64(ax.Level)})
-	}
-	h, err := core.HashCBOR(core.TagOntologyV1, m)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h), nil
-}
-
-// ComputeRuleHash computes a canonical domain-separated hash over a single Mangle rule string.
-func ComputeRuleHash(ruleText string) string {
-	norm := strings.TrimSpace(ruleText)
-	if norm != "" && !strings.HasSuffix(norm, ".") {
-		norm += "."
-	}
-	return hex.EncodeToString(core.DSHA256(core.Concat(core.TagOntologyV1, []byte(norm))))
-}
 
 func compileAxiomRules(ax OntologyAxiom, sub, obj, id string) ([]string, error) {
 	switch ax.Kind {
@@ -369,14 +301,6 @@ func FinalizeAxiom(ax OntologyAxiom) (OntologyAxiom, []string, error) {
 		ax.ID = h[:16]
 	}
 	return ax, rules, nil
-}
-
-// ConsistencyReport summarizes DL-Lite disjointness conflicts and deontic violations derived
-// from committed ABox facts under committed TBox axioms.
-type ConsistencyReport struct {
-	Consistent        bool     `json:"consistent"`
-	Conflicts         []string `json:"conflicts,omitempty"`
-	DeonticViolations []string `json:"deonticViolations,omitempty"`
 }
 
 // CheckOntologyConsistency evaluates facts + rules and detects any ontology_conflict(...)

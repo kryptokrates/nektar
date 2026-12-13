@@ -346,12 +346,12 @@ func (b *Broker) deliverSealedBboxEnvelope(ctx context.Context, d sealedBboxDeli
 		return fallbackOrQueue(fmt.Errorf("market: no tm_bbox hub available for %s delivery", d.Box))
 	}
 	if !b.ensureLiveBboxPostageReady(ctx, d.UseWalletPostage, d.MintWallet) {
-		if flErr := b.tryDeliverBboxFastlane(ctx, d); flErr == nil {
+		flErr := b.tryDeliverBboxFastlane(ctx, d)
+		if flErr == nil {
 			observe("sent")
 			return nil
-		} else {
-			log.Printf("market: bbox fast-lane unavailable for %s -> %s (%v); queuing for block confirmation", d.Box, shortPub(d.RecipientPub), flErr)
 		}
+		log.Printf("market: bbox fast-lane unavailable for %s -> %s (%v); queuing for block confirmation", d.Box, shortPub(d.RecipientPub), flErr)
 		return fallbackOrQueue(ErrBboxTreeAwaitingBlock)
 	}
 	var (

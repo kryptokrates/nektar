@@ -1,3 +1,5 @@
+//go:build !nektar_lite
+
 package policy
 
 import "regexp"

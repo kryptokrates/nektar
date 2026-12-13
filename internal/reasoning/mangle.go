@@ -1,3 +1,5 @@
+//go:build !nektar_lite
+
 package reasoning
 
 import (
@@ -9,17 +11,6 @@ import (
 	"codeberg.org/TauCeti/mangle-go/engine"
 	"codeberg.org/TauCeti/mangle-go/factstore"
 	"codeberg.org/TauCeti/mangle-go/parse"
-)
-
-const (
-	// MaxMangleFacts caps input ground facts per evaluation to prevent DoS.
-	MaxMangleFacts = 4096
-	// MaxMangleRules caps trusted operator rules per evaluation.
-	MaxMangleRules = 512
-	// MaxMangleProgramBytes caps total Mangle source fed into EvalDatalog.
-	MaxMangleProgramBytes = 256 << 10
-	// MaxMangleDerivedFacts caps newly derived facts inside EvalProgram to prevent blowup DoS.
-	MaxMangleDerivedFacts = 16384
 )
 
 func isGroundBaseTerm(t ast.BaseTerm) bool {

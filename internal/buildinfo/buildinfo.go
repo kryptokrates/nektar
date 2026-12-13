@@ -13,13 +13,13 @@ import (
 // Linker-injectable build metadata (`-ldflags "-X github.com/kryptokrates/nektar/internal/buildinfo.Version=..."`).
 // Must remain `var` (never `const`) so the Go linker applies `-X` overrides on release builds.
 var (
-	Version = "0.1.0"
+	Version = "0.1.1"
 	Commit  = "dev"
 	Date    = "unknown"
 
 	// ReleasePubKeyHex holds the hex-encoded 32-byte Ed25519 public key used by `nektar upgrade`
 	// and offline release verification (`SHA256SUMS.ed25519`). Overrideable at link time.
-	ReleasePubKeyHex = "c82b6e3f810549d27a1c5e9b0f42d81693a74c51e0b82d637f94120a5d3e8b19"
+	ReleasePubKeyHex = "7864b0939e60fa6e2c960caa779a1b917dcc362931e00a8e292d1ac8f8aa1bb8"
 )
 
 const (

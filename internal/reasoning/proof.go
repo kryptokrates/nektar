@@ -1,3 +1,5 @@
+//go:build !nektar_lite
+
 package reasoning
 
 import (
@@ -10,44 +12,6 @@ import (
 	"codeberg.org/TauCeti/mangle-go/ast"
 	"codeberg.org/TauCeti/mangle-go/parse"
 )
-
-const MaxDerivationDepth = 32
-
-// CommittedFact links a ground Mangle atom back to the exact committed ABox fragment (Ref, HDP).
-type CommittedFact struct {
-	Atom string      `json:"atom"`
-	Ref  FragmentRef `json:"ref"`
-	HDP  string      `json:"hdp,omitempty"`
-}
-
-// CommittedRule links a stratified Mangle rule back to its committed TBox fragment in __ontology__.
-type CommittedRule struct {
-	RuleText string       `json:"ruleText"`
-	Ref      *FragmentRef `json:"ref,omitempty"`
-	RuleHash string       `json:"ruleHash"`
-	Level    int          `json:"level,omitempty"`
-}
-
-// DerivationNode is either a base committed ABox fact leaf (FactRef != nil)
-// or an intermediate derived step (Step != nil) or a stratified negation check (Negated == true).
-type DerivationNode struct {
-	Atom    string          `json:"atom"`
-	FactRef *FragmentRef    `json:"factRef,omitempty"`
-	FactHDP string          `json:"factHdp,omitempty"`
-	Negated bool            `json:"negated,omitempty"`
-	Step    *DerivationStep `json:"step,omitempty"`
-}
-
-// DerivationStep is an independently verifiable modus-ponens proof step:
-// substituting Bindings into RuleText yields DerivedAtom from verified Premises (Paper §8).
-type DerivationStep struct {
-	DerivedAtom string            `json:"derivedAtom"`
-	RuleRef     *FragmentRef      `json:"ruleRef,omitempty"`
-	RuleHash    string            `json:"ruleHash"`
-	RuleText    string            `json:"ruleText"`
-	Bindings    map[string]string `json:"bindings,omitempty"`
-	Premises    []DerivationNode  `json:"premises"`
-}
 
 type parsedCommittedRule struct {
 	meta   CommittedRule
@@ -324,15 +288,6 @@ func (ps *proofSearcher) matchAtomPremise(
 	}
 	return nil, nil, false
 }
-
-// FactVerifier confirms that ref holds a committed ABox fragment matching expectedHDP containing atom.
-type FactVerifier func(ref FragmentRef, expectedHDP string, atom string) error
-
-// RuleVerifier confirms that a TBox rule with (ref, ruleHash, ruleText) is committed in __ontology__.
-type RuleVerifier func(ref *FragmentRef, ruleHash string, ruleText string) error
-
-// NegationVerifier confirms under closed-world stratified evaluation that positiveAtom is NOT entailed.
-type NegationVerifier func(positiveAtom string) error
 
 // CheckNotEntailed evaluates facts + rules under Mangle stratified Datalog and returns an error if positiveAtom holds.
 func CheckNotEntailed(facts []string, rules []string, positiveAtom string) error {

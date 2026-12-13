@@ -1,15 +1,12 @@
 // Package artifactsig verifies Nektar domain-separated artifact signatures (BRC-100 / BRC-43
 // protocol [1, "nektar"], key "artifact", counterparty anyone) without importing the LightBSV
-// overlay stack. It is the single implementation used by internal/bstack (VerifyArtifactRaw) and the
+// overlay stack or go-sdk/wallet (which transitively links stretchr/testify, testing, yaml, and httptest).
+// It is the single implementation used by internal/bstack (VerifyArtifactRaw) and the
 // SQLite-free offline receipt verifier (internal/verifycore, including its js/wasm browser build).
 package artifactsig
 
 import (
-	"context"
 	"errors"
-	"sync"
-
-	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
 	"github.com/kryptokrates/nektar/internal/core"
 )
@@ -21,14 +18,9 @@ const (
 	KeyID = "artifact"
 	// Originator is the BRC-100 originator label used for verification calls.
 	Originator = "nektar"
+	// brc43InvoiceNumber is the canonical BRC-43 invoice number for [1, "nektar"] key "artifact".
+	brc43InvoiceNumber = "1-" + ProtocolName + "-" + KeyID
 )
-
-// Protocol is the BRC-43 protocol descriptor ([1, "nektar"]).
-var Protocol = sdkwallet.Protocol{SecurityLevel: sdkwallet.SecurityLevelEveryApp, Protocol: ProtocolName}
-
-var anyoneProtoWallet = sync.OnceValues(func() (*sdkwallet.ProtoWallet, error) {
-	return sdkwallet.NewProtoWallet(sdkwallet.ProtoWalletArgs{Type: sdkwallet.ProtoWalletArgsTypeAnyone})
-})
 
 // VerifyRaw verifies sigHex over DSHA256(tag || canonCBOR) by pubHex, accepting either a direct
 // identity-key signature or a BRC-42 derived artifact-key signature (counterparty anyone).
@@ -42,28 +34,12 @@ func VerifyRaw(pubHex, sigHex string, tag, canonCBOR []byte) error {
 	} else if errors.Is(err, core.ErrNonCanonicalPubKey) || errors.Is(err, core.ErrNonCanonicalDER) || errors.Is(err, core.ErrHighSSignature) {
 		return err
 	}
-	pub, _, err := core.ParseStrictCompressedPubKey(pubHex)
+	derivedPubHex, err := core.DeriveBRC42AnyoneChildPubKeyHex(pubHex, brc43InvoiceNumber)
 	if err != nil {
 		return err
 	}
-	sig, err := core.ParseStrictLowSDER(sigHex)
-	if err != nil {
-		return err
-	}
-	anyone, err := anyoneProtoWallet()
-	if err != nil {
-		return errors.New("bstack: artifact signature invalid")
-	}
-	vres, vErr := anyone.VerifySignature(context.Background(), sdkwallet.VerifySignatureArgs{
-		EncryptionArgs: sdkwallet.EncryptionArgs{
-			ProtocolID:   Protocol,
-			KeyID:        KeyID,
-			Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeOther, Counterparty: pub},
-		},
-		Data:      digest,
-		Signature: sig,
-	}, Originator)
-	if vErr != nil || vres == nil || !vres.Valid {
+	// BRC-100 VerifySignature hashes Data (here digest) once with SHA-256 before ECDSA Verify.
+	if err := core.FastVerifyStrictHex(derivedPubHex, sigHex, core.SHA256(digest)); err != nil {
 		return errors.New("bstack: artifact signature invalid")
 	}
 	return nil

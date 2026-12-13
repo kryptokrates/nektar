@@ -3,21 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="description" content="Private memory and verifiable execution traces across all your AI apps." />
-    <meta name="theme-color" content="#141110" />
+    <meta name="description" content="Plain-English rules, instant provable decisions, and offline proof verification." />
+    <meta name="theme-color" content="#f6f7f9" />
     <script>
       ;(function () {
         try {
           var p = localStorage.getItem('nektar.theme')
-          var r = p === 'light' || p === 'dark' ? p : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+          var r = p === 'dark' ? 'dark' : p === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : 'light'
           document.documentElement.dataset.theme = r
           document.documentElement.style.colorScheme = r
           var m = document.querySelector('meta[name="theme-color"]')
-          if (m) m.content = r === 'light' ? '#faf8f5' : '#141110'
+          if (m) m.content = r === 'dark' ? '#131110' : '#f6f7f9'
         } catch (e) {}
       })()
     </script>
-    <title>nektar · Provable AI Memory</title>
+    <title>nektar · Rulebook &amp; Decision Checker</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />

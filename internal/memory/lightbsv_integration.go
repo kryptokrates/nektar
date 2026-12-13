@@ -273,6 +273,7 @@ func (s *Service) RevokeBorgMemberAndRotateEpoch(ctx context.Context, groupID, s
 	if err != nil {
 		return 0, "", err
 	}
+	s.MarkAccessPassesRevokedByMember(sh, cleanMember, "")
 	return newEpoch, smtRoot, nil
 }
 

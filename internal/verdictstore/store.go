@@ -445,6 +445,7 @@ func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInpu
 	if orderID == "" {
 		return nil, errors.New("verdictstore: orderId is required")
 	}
+	isFiatCheckout := s.VerifyCheckoutToken(in.CheckoutToken, orderID)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -482,7 +483,7 @@ func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInpu
 	}
 
 	var buyTxID, buyBeefHex, settlementRef string
-	if s.VerifyCheckoutToken(in.CheckoutToken, orderID) {
+	if isFiatCheckout {
 		settlementRef = "checkout_token"
 	} else {
 		buyTxID, buyBeefHex, err = s.verifyEscrowAndBroadcastAtomicBuyLocked(ctx, &order, listing, in, rawKey)

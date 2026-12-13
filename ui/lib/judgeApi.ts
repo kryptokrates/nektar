@@ -10,13 +10,103 @@ export interface LawBookStateSummary {
 
 export interface CanonicalAssertionInput {
   id?: string
+  index?: number
   subject: string
   subjectType?: string
   predicate: string
   object: string
   objectType: string
-  polarity?: string
+  polarity?: 'affirmative' | 'negative' | string
+  deontic?: '' | 'obligation' | 'prohibition' | 'recommendation' | 'permission' | string
+  quantifier?: string
+  temporal?: string
+  validFromMs?: number
+  validToMs?: number
   evidenceRef?: string
+  assertionHash?: string
+}
+
+export interface LawBookFactItem {
+  seq: number
+  tier: number
+  domain: string
+  epoch: number
+  hdp: string
+  atoms?: string[]
+  assertions?: CanonicalAssertionInput[]
+  annotation?: string
+}
+
+export interface LawBookRuleItem {
+  seq: number
+  tier: number
+  domain: string
+  epoch: number
+  hdp: string
+  clauses: string[]
+}
+
+export interface PredicateSchemaItem {
+  predicate: string
+  subjectType: string
+  objectType: string
+}
+
+export interface DomainEdge {
+  parent: string
+  child: string
+}
+
+export interface LawBookAnchorItem {
+  n: number
+  size: number
+  rootHex: string
+  txid?: string
+  settled: boolean
+  blockHeight?: number
+  createdAt: number
+}
+
+export interface LawBookContents {
+  summary: LawBookStateSummary
+  facts: LawBookFactItem[]
+  rules: LawBookRuleItem[]
+  policyRules: string[]
+  schemas: PredicateSchemaItem[]
+  domains: DomainEdge[]
+  anchors: LawBookAnchorItem[]
+  signerHandle?: string
+}
+
+export interface LawBookImportResult {
+  ok: boolean
+  shard: string
+  importedFacts: number
+  importedRules: number
+  importedPolicy: number
+  issuerHandle?: string
+  issuerPubHex?: string
+  aboxRoot: string
+  rulesRoot: string
+}
+
+export interface AccessPassRecord {
+  id: string
+  label: string
+  shard: string
+  recipientHandle?: string
+  recipientPubHex?: string
+  tiers: number[]
+  domains: string[]
+  minEpoch: number
+  maxEpoch: number
+  clearanceRoot: string
+  issuedAt: number
+  expiresAtUnix?: number
+  status: 'active' | 'revoked'
+  revokedAt?: number
+  sealedEnvelopeHex?: string
+  keyRing?: Record<string, unknown>
 }
 
 export interface CompiledSpan {
@@ -29,15 +119,6 @@ export interface CompiledSpan {
   templateHash?: string
 }
 
-export interface OutputDAG {
-  nodes: Array<{ id: string; kind: string; atom: string; factRef?: string; ruleHash?: string; topoIndex: number }>
-  edges?: Array<{ fromId: string; toId: string }>
-  terminalNodeId: string
-  derivationDigest: string
-  signerPub?: string
-  signatureHex?: string
-}
-
 export interface CompiledOutput {
   mode: 'slot_compiled' | 'deterministic_fallback'
   fallbackReason?: string
@@ -45,7 +126,6 @@ export interface CompiledOutput {
   renderedText: string
   templateRegistryRoot: string
   outputDigest: string
-  outputDag?: OutputDAG
 }
 
 export interface DerivationNode {
@@ -81,11 +161,9 @@ export interface AdjudicationTransition {
   derivationDigest: string
   outputDigest: string
   postStateRoot: string
-  revocationSmtRoot?: string
-  derivedTier?: number
+  timestampMs: number
   anchorBatchN?: number
   anchorTxid?: string
-  timestampMs: number
   signerPub?: string
   signatureHex?: string
 }
@@ -95,6 +173,8 @@ export interface AdjudicateResponse {
   queryAtom: string
   shard: string
   atAnchor: number
+  derivedTier?: number
+  partiallyRedacted?: boolean
   proof?: DerivationStep
   derivationDigest: string
   transition: AdjudicationTransition
@@ -102,11 +182,11 @@ export interface AdjudicateResponse {
   rulesRoot: string
   policyRoot?: string
   clearanceRoot: string
+  policyProof?: Record<string, unknown>
+  authzReceipt?: Record<string, unknown>
+  causalityTrail?: string[]
   provenAssertions?: CanonicalAssertionInput[]
   compiledOutput?: CompiledOutput
-  derivedTier?: number
-  partiallyRedacted?: boolean
-  authzReceipt?: { decision: string; policyHash: string; issuerPub: string }
   receiptToken: string
   bundle?: Record<string, unknown>
   attestationOnly?: boolean
@@ -121,6 +201,7 @@ export interface LawBookListing {
   description?: string
   priceSats: number
   sellerPub: string
+  sellerHandle?: string
   publishedAt: number
   manifest: {
     format: string
@@ -129,7 +210,18 @@ export interface LawBookListing {
     ruleCount: number
     aboxRoot: string
     rulesRoot: string
+    issuerHandle?: string
   }
+}
+
+export interface StoreOrderRecord {
+  id: string
+  listingId: string
+  shard: string
+  buyerPub?: string
+  priceSats: number
+  status: string
+  escrowTxid?: string
 }
 
 export interface AutomatonRecord {
@@ -145,26 +237,56 @@ export interface AutomatonRecord {
   historyRootHex: string
   halted: boolean
   lockingScriptHex: string
-  deployTxid?: string
-  lastStepTxid?: string
-  haltTxid?: string
-  outpoint?: string
+  txid?: string
+  updatedAt?: number
 }
 
-export interface DomainEdge {
-  parent: string
-  child: string
-}
-
-export interface BfingerHandleStatus {
-  registered: boolean
-  fingerProof?: {
-    handle: string
-    identityPubHex: string
-    seq: number
-    carrierTxId: string
-    tokenTxId: string
+export interface VerifyResultPayload {
+  ok: boolean
+  verdict?: string
+  adjudicationVerdict?: string
+  queryAtom?: string
+  attestationOnly?: boolean
+  honestyNote?: string
+  partiallyRedacted?: boolean
+  reason?: string
+  error?: string
+  bundleHash?: string
+  receiptHash?: string
+  receiptToken?: string
+  network?: string
+  issuerPub?: string
+  signerHandle?: string
+  handleVerified?: boolean
+  signatureVerified?: boolean
+  truthNote?: string
+  adjudication?: AdjudicationTransition
+  compiledOutput?: CompiledOutput
+  independentReplay?: {
+    ok: boolean
+    queryAtom: string
+    verdict: string
+    entailed: boolean
+    proof?: DerivationStep
+    derivationDigest: string
   }
+  manifest?: {
+    shard: string
+    factCount: number
+    ruleCount: number
+    aboxRoot: string
+    rulesRoot: string
+    issuerHandle?: string
+    issuerPub?: string
+    createdAt?: number
+  }
+  shard?: string
+  vertexCount?: number
+  edgeCount?: number
+  headMmrRoot?: string
+  verification?: Record<string, unknown>
+  trustReport?: Record<string, unknown>
+  [key: string]: unknown
 }
 
 async function reqJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -185,6 +307,9 @@ async function reqJSON<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const getLawBookState = (shard: string) =>
   reqJSON<LawBookStateSummary>(`/v1/lawbook/${encodeURIComponent(shard)}/state`)
+
+export const getLawBookContents = (shard: string) =>
+  reqJSON<LawBookContents>(`/v1/lawbook/${encodeURIComponent(shard)}/contents`)
 
 export const assertLawBookFacts = (
   shard: string,
@@ -217,39 +342,16 @@ export const commitPolicyDAG = (name: string, rules: string[]) =>
     body: JSON.stringify({ name, rules })
   })
 
+export const importLawBookZip = (shard: string, zipBase64: string, expectedIssuerPub?: string) =>
+  reqJSON<LawBookImportResult>(`/v1/lawbook/${encodeURIComponent(shard)}/import`, {
+    method: 'POST',
+    body: JSON.stringify({ zipBase64, expectedIssuerPub: expectedIssuerPub || undefined })
+  })
+
 export const rotateLawBookEpoch = (shard: string) =>
   reqJSON<{ shard: string; epoch: number }>(`/v1/lawbook/${encodeURIComponent(shard)}/rotate-epoch`, {
     method: 'POST',
     body: '{}'
-  })
-
-export const issueKeyRing = (req: {
-  principalPubHex?: string
-  grants: Array<{
-    shard: string
-    minEpoch: number
-    maxEpoch: number
-    allowedTiers: number[]
-    allowedDomains: string[]
-  }>
-}) =>
-  reqJSON<Record<string, unknown>>(`/v1/clearances`, {
-    method: 'POST',
-    body: JSON.stringify(req)
-  })
-
-export const runAdjudicate = (payload: {
-  shard: string
-  queryAtom: string
-  prohibitionQueryAtom?: string
-  atAnchor?: number
-  maxDisclosedTier?: number
-  keyRing?: Record<string, unknown>
-  presentationPlan?: Record<string, unknown>
-}) =>
-  reqJSON<AdjudicateResponse>(`/v1/adjudicate`, {
-    method: 'POST',
-    body: JSON.stringify(payload)
   })
 
 export const getLawBookDomains = (shard: string) =>
@@ -264,37 +366,60 @@ export const setLawBookDomains = (shard: string, edges: DomainEdge[]) =>
     }
   )
 
-export const exportInstanceDAG = (shard: string, predicates: string[]) =>
-  reqJSON<Record<string, unknown>>(`/v1/lawbook/${encodeURIComponent(shard)}/instance`, {
-    method: 'POST',
-    body: JSON.stringify({ predicates })
-  })
+export const listAccessPasses = (shard?: string) =>
+  reqJSON<{ count: number; passes: AccessPassRecord[] }>(
+    shard ? `/v1/clearances?shard=${encodeURIComponent(shard)}` : '/v1/clearances'
+  )
 
-export const sealKeyRingHTTP = (
-  keyRing: Record<string, unknown>,
-  mode: 'bbox' | 'bsecret',
-  recipientPubHex?: string
-) =>
-  reqJSON<{ mode: string; envelopeHex: string }>(`/v1/clearances/seal`, {
-    method: 'POST',
-    body: JSON.stringify({ keyRing, mode, recipientPubHex: recipientPubHex || undefined })
-  })
-
-export const getBfingerHandle = () => reqJSON<BfingerHandleStatus>(`/v1/identity/bfinger`)
-
-export const publishBfingerHandle = (handle: string) =>
-  reqJSON<{ handle: string; identityPubHex: string; tokenTxId: string; carrierTxId: string }>(
-    `/v1/identity/bfinger`,
+export const issueKeyRing = (req: {
+  label?: string
+  recipientHandle?: string
+  expiresAtUnix?: number
+  sealForRecipient?: boolean
+  principalPubHex?: string
+  grants: Array<{
+    shard: string
+    minEpoch: number
+    maxEpoch: number
+    allowedTiers: number[]
+    allowedDomains: string[]
+  }>
+}) =>
+  reqJSON<Record<string, unknown> & { passId?: string; sealedEnvelopeHex?: string; clearanceRoot?: string }>(
+    `/v1/clearances`,
     {
       method: 'POST',
-      body: JSON.stringify({ handle })
+      body: JSON.stringify(req)
     }
   )
 
-export const verifyInstanceDAGHTTP = (bundle: Record<string, unknown>) =>
-  reqJSON<Record<string, unknown>>(`/v1/verify/instance`, {
+export const revokeAccessPass = (payload: { shard: string; passId?: string; memberPubHex?: string; groupId?: string }) =>
+  reqJSON<{ shard: string; newEpoch: number; revocationSmtRoot?: string; revoked?: boolean }>(
+    `/v1/clearances/revoke-rotate`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  )
+
+export const resolveBfingerHandle = (handle: string) =>
+  reqJSON<{ ok?: boolean; handle?: string; identityPub?: string; pubHex?: string; error?: string }>(
+    `/v1/identity/bfinger/resolve?handle=${encodeURIComponent(handle)}`
+  )
+
+export const runAdjudicate = (payload: {
+  shard: string
+  queryAtom: string
+  prohibitionQueryAtom?: string
+  atAnchor?: number
+  keyRing?: Record<string, unknown>
+  presentationPlan?: Record<string, unknown>
+  delegations?: Array<Record<string, unknown>>
+  maxDisclosedTier?: number
+}) =>
+  reqJSON<AdjudicateResponse>(`/v1/adjudicate`, {
     method: 'POST',
-    body: JSON.stringify({ bundle, offlineStructural: true, allowUnanchored: true })
+    body: JSON.stringify(payload)
   })
 
 export const listTransitions = (shard: string) =>
@@ -308,12 +433,18 @@ export const anchorShard = (shard: string) =>
     body: JSON.stringify({ shard })
   })
 
+export const listAutomatons = (shard?: string) =>
+  reqJSON<{ count: number; automatons: AutomatonRecord[] }>(
+    shard ? `/v1/automaton?shard=${encodeURIComponent(shard)}` : '/v1/automaton'
+  )
+
 export const deployAutomaton = (spec: {
   id: string
   shard: string
   initialState: string
   finalStates: string[]
   rules: Array<{ fromState: string; symbol: string; toState: string }>
+  localOnly?: boolean
 }) =>
   reqJSON<AutomatonRecord>(`/v1/automaton/deploy`, {
     method: 'POST',
@@ -332,29 +463,68 @@ export const haltAutomaton = (id: string) =>
     body: JSON.stringify({ id })
   })
 
-export const verifyAuditBundleHTTP = (bundle: Record<string, unknown>) =>
-  reqJSON<Record<string, unknown>>(`/v1/verify/bundle`, {
+export const verifyAuditBundleHTTP = (bundle: Record<string, unknown>, zipBase64?: string) =>
+  reqJSON<VerifyResultPayload>(`/v1/verify/bundle`, {
     method: 'POST',
-    body: JSON.stringify({ bundle, offlineStructural: true, allowUnanchored: true })
+    body: JSON.stringify({
+      bundle,
+      offlineStructural: true,
+      allowUnanchored: true,
+      zipBase64: zipBase64 || undefined
+    })
   })
 
 export const verifyReceiptTokenHTTP = (token: string) =>
-  reqJSON<Record<string, unknown>>(`/v1/verify`, {
+  reqJSON<VerifyResultPayload>(`/v1/verify`, {
     method: 'POST',
     body: JSON.stringify({ receipt: token })
   })
 
 export const verifyLawBookZipHTTP = (zipBase64: string, queryAtom?: string, expectedIssuerPub?: string) =>
-  reqJSON<Record<string, unknown>>(`/v1/verify/lawbook`, {
+  reqJSON<VerifyResultPayload>(`/v1/verify/lawbook`, {
     method: 'POST',
-    body: JSON.stringify({ zipBase64, queryAtom: queryAtom || undefined, expectedIssuerPub: expectedIssuerPub || undefined })
+    body: JSON.stringify({
+      zipBase64,
+      queryAtom: queryAtom || undefined,
+      expectedIssuerPub: expectedIssuerPub || undefined
+    })
   })
+
+export const verifyInstanceDAGHTTP = (dag: Record<string, unknown>) =>
+  reqJSON<VerifyResultPayload>(`/v1/verify/instance`, {
+    method: 'POST',
+    body: JSON.stringify(dag)
+  })
+
+export const getStoreConfig = () =>
+  reqJSON<{ enabled?: boolean; verdictPriceSats?: number }>(`/v1/store/config`)
 
 export const listStoreCatalog = () =>
   reqJSON<{ count: number; listings: LawBookListing[] }>(`/v1/store/catalog`)
 
-export const publishStoreLawBook = (shard: string, title: string, priceSats: number) =>
+export const publishStoreLawBook = (shard: string, title: string, priceSats: number, description?: string) =>
   reqJSON<LawBookListing>(`/v1/store/publish`, {
     method: 'POST',
-    body: JSON.stringify({ shard, title, priceSats })
+    body: JSON.stringify({ shard, title, priceSats, description: description || undefined })
   })
+
+export const createStoreOrder = (listingId: string) =>
+  reqJSON<StoreOrderRecord>(`/v1/store/orders`, {
+    method: 'POST',
+    body: JSON.stringify({ listingId })
+  })
+
+export const fundStoreOrder = (orderId: string) =>
+  reqJSON<StoreOrderRecord>(`/v1/store/orders/${encodeURIComponent(orderId)}/fund`, {
+    method: 'POST',
+    body: '{}'
+  })
+
+export const completeStoreOrder = (orderId: string) =>
+  reqJSON<{ order: StoreOrderRecord; verified: boolean; zipBase64: string }>(
+    `/v1/store/orders/${encodeURIComponent(orderId)}/complete`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ orderId })
+    }
+  )

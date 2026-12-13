@@ -5,6 +5,11 @@
     "moduleResolution": "bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "$lib/*": ["./lib/*"],
+      "$components/*": ["./components/*"]
+    },
     "allowJs": true,
     "checkJs": false,
     "resolveJsonModule": true,

@@ -1,26 +1,26 @@
-export type ThemePreference = 'system' | 'light' | 'dark'
+export type ThemePreference = 'light' | 'dark' | 'system'
 export type ResolvedTheme = 'light' | 'dark'
 
 const THEME_STORAGE_KEY = 'nektar.theme'
-const LIGHT_META_COLOR = '#faf8f5'
-const DARK_META_COLOR = '#141110'
+const LIGHT_META_COLOR = '#f6f7f9'
+const DARK_META_COLOR = '#131110'
 
 function getStoredThemePreference(): ThemePreference {
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY)
     if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
   } catch {}
-  return 'system'
+  return 'light'
 }
 
 export function resolveTheme(pref: ThemePreference): ResolvedTheme {
   if (pref === 'light' || pref === 'dark') return pref
   try {
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-      return 'light'
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark'
     }
   } catch {}
-  return 'dark'
+  return 'light'
 }
 
 export function applyTheme(pref: ThemePreference): ResolvedTheme {
@@ -32,7 +32,7 @@ export function applyTheme(pref: ThemePreference): ResolvedTheme {
   root.dataset.theme = resolved
   root.style.colorScheme = resolved
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-  if (meta) meta.content = resolved === 'light' ? LIGHT_META_COLOR : DARK_META_COLOR
+  if (meta) meta.content = resolved === 'dark' ? DARK_META_COLOR : LIGHT_META_COLOR
   return resolved
 }
 
@@ -44,7 +44,7 @@ export function initTheme(): { pref: ThemePreference; resolved: ResolvedTheme } 
 
 export function subscribeSystemTheme(onChange: () => void): () => void {
   if (typeof window === 'undefined' || !window.matchMedia) return () => {}
-  const mq = window.matchMedia('(prefers-color-scheme: light)')
+  const mq = window.matchMedia('(prefers-color-scheme: dark)')
   const handler = () => onChange()
   mq.addEventListener('change', handler)
   return () => mq.removeEventListener('change', handler)

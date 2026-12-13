@@ -326,6 +326,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	if s.HasAuditPublisher() {
 		_ = s.EnqueueAuditEvent(ctx, tr)
 	}
+	sealDom := resolveBundleSealDomain(f.kr, f.shard)
 	var sealedDerivs *lattice.SealedEnvelope
 	if redactDeriv && s.lattice != nil {
 		rawSteps, mErr := core.CanonicalJSON([]reasoning.DerivationStep{*f.finalStep})
@@ -337,7 +338,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		env, k, sErr := s.lattice.SealFragmentGGM(ctx, lattice.GGMSealInput{
 			Shard:     f.shard,
 			Level:     f.derivedTier,
-			Domain:    lattice.DefaultDomain,
+			Domain:    sealDom,
 			ContentID: cid,
 			Plaintext: rawSteps,
 		})
@@ -899,7 +900,9 @@ type adjBundleBuildInput struct {
 
 func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundleBuildInput) (*verifycore.AuditBundle, error) {
 	cites := make(map[string]verifycore.AuditFragmentEvidence)
+	ancestors := make(map[string]verifycore.AuditFragmentEvidence)
 	partiallyRedacted := in.sealedDerivs != nil
+	var queue []verifycore.AuditFragmentEvidence
 	for _, ref := range in.rcpt.FragmentRefs {
 		if ref.Seq <= 0 {
 			continue
@@ -912,6 +915,51 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 			partiallyRedacted = true
 		}
 		cites[fmt.Sprintf("%s#%d", ref.Shard, ref.Seq)] = ev
+		queue = append(queue, ev)
+	}
+	for depth := 0; len(queue) > 0 && depth < 32; depth++ {
+		var next []verifycore.AuditFragmentEvidence
+		for _, cur := range queue {
+			if len(cur.Provenance) == 0 {
+				continue
+			}
+			prov, pErr := core.ParseProvenance(cur.Provenance)
+			if pErr != nil {
+				continue
+			}
+			for _, edge := range prov.Refines {
+				if edge.Kind == core.RefinementSupersedes || edge.Kind == core.RefinementContradicts || edge.TargetSeq <= 0 {
+					continue
+				}
+				tShard := strings.TrimSpace(edge.TargetShard)
+				if tShard == "" {
+					tShard = cur.Shard
+				}
+				if IsSystemShard(tShard) {
+					continue
+				}
+				tKey := fmt.Sprintf("%s#%d", tShard, edge.TargetSeq)
+				if _, inCites := cites[tKey]; inCites {
+					continue
+				}
+				if _, inAnc := ancestors[tKey]; inAnc {
+					continue
+				}
+				ancEv, aErr := s.buildKeyRingCitationEvidence(ctx, reasoning.FragmentRef{Shard: tShard, Seq: edge.TargetSeq}, in.kr, in.manifests, in.maxDisclosedTier)
+				if aErr != nil {
+					return nil, aErr
+				}
+				if ancEv.RedactedPlaintext {
+					partiallyRedacted = true
+				}
+				ancestors[tKey] = ancEv
+				next = append(next, ancEv)
+			}
+		}
+		queue = next
+	}
+	if len(ancestors) == 0 {
+		ancestors = nil
 	}
 
 	var tierIncs []core.ABoxTierInclusionProof
@@ -920,11 +968,37 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 			tierIncs = append(tierIncs, *inc)
 		}
 	}
+	sealDom := resolveBundleSealDomain(in.kr, in.shard)
 	var tierRuleProofs []reasoning.TierRulesProof
+	var sealedTierRules map[int]*lattice.SealedEnvelope
 	for _, tier := range in.evalRes.RulesDAG.TierOrder {
 		if tp, err := in.evalRes.RulesDAG.ProveTierCompleteness(tier); err == nil && tp != nil {
-			if in.maxDisclosedTier != nil && tier > *in.maxDisclosedTier {
+			if in.maxDisclosedTier != nil && tier > *in.maxDisclosedTier && len(tp.Rules) > 0 {
+				if s.lattice != nil {
+					rawRules, mErr := core.CanonicalJSON(tp.Rules)
+					if mErr != nil {
+						return nil, mErr
+					}
+					var cid [32]byte
+					copy(cid[:], core.SHA256(rawRules))
+					env, k, sErr := s.lattice.SealFragmentGGM(ctx, lattice.GGMSealInput{
+						Shard:     in.shard,
+						Level:     tier,
+						Domain:    sealDom,
+						ContentID: cid,
+						Plaintext: rawRules,
+					})
+					core.Zero32Array(&k)
+					if sErr != nil {
+						return nil, fmt.Errorf("memory: seal tier %d rules: %w", tier, sErr)
+					}
+					if sealedTierRules == nil {
+						sealedTierRules = make(map[int]*lattice.SealedEnvelope)
+					}
+					sealedTierRules[tier] = env
+				}
 				tp.Rules = nil
+				partiallyRedacted = true
 			}
 			tierRuleProofs = append(tierRuleProofs, *tp)
 		}
@@ -946,7 +1020,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		polProofs["adjudicate"] = in.polProof
 	}
 	if dag := s.PolicyDAG(); dag != nil && in.polRoot != "" {
-		for k, ev := range cites {
+		addFragPolProof := func(k string, ev verifycore.AuditFragmentEvidence) {
 			res := policy.Resource{
 				Type:  "Fragment",
 				ID:    k,
@@ -957,6 +1031,12 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 			if pp, allowed, pErr := dag.EvaluateAndProveWithContext(polPrinc, "read", res, in.ctxAttrs); pErr == nil && allowed && pp != nil {
 				polProofs[k] = pp
 			}
+		}
+		for k, ev := range cites {
+			addFragPolProof(k, ev)
+		}
+		for k, ev := range ancestors {
+			addFragPolProof(k, ev)
 		}
 	}
 	if len(polProofs) == 0 {
@@ -1015,6 +1095,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		ReceiptToken:             in.rcptToken,
 		Receipt:                  in.rcpt,
 		Citations:                cites,
+		PremiseAncestors:         ancestors,
 		PolicyDAGRoot:            in.polRoot,
 		PolicyPrincipal:          polPrinc,
 		PolicyDAGProofs:          polProofs,
@@ -1041,6 +1122,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		DerivedTier:              in.derivedTier,
 		PartiallyRedacted:        partiallyRedacted,
 		SealedDerivations:        in.sealedDerivs,
+		SealedTierRules:          sealedTierRules,
 		CausalityTrail:           in.causalityTrail,
 		ProvenAssertions:         in.provenAssertions,
 		CompiledOutput:           in.compiled,
@@ -1061,6 +1143,30 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 	}
 	b.BundleHash = bh
 	return &b, nil
+}
+
+func resolveBundleSealDomain(kr *lattice.KeyRing, shard string) string {
+	if kr == nil {
+		return lattice.DefaultDomain
+	}
+	var first string
+	for _, g := range kr.Grants {
+		if g.Scope.Shard != shard {
+			continue
+		}
+		for _, d := range g.Scope.AllowedDomains {
+			if d == lattice.DefaultDomain {
+				return lattice.DefaultDomain
+			}
+			if first == "" && strings.TrimSpace(d) != "" {
+				first = strings.TrimSpace(d)
+			}
+		}
+	}
+	if first != "" {
+		return first
+	}
+	return lattice.DefaultDomain
 }
 
 func (s *Service) buildKeyRingCitationEvidence(

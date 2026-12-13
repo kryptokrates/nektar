@@ -110,6 +110,7 @@ type AuditBundle struct {
 	DerivedTier              int                                    `json:"derivedTier,omitempty"`
 	PartiallyRedacted        bool                                   `json:"partiallyRedacted,omitempty"`
 	SealedDerivations        *lattice.SealedEnvelope                `json:"sealedDerivations,omitempty"`
+	SealedTierRules          map[int]*lattice.SealedEnvelope        `json:"sealedTierRules,omitempty"`
 	CausalityTrail           []string                               `json:"causalityTrail,omitempty"`
 	ProvenAssertions         []core.CanonicalAssertion              `json:"provenAssertions,omitempty"`
 	CompiledOutput           *render.CompiledOutput                 `json:"compiledOutput,omitempty"`
@@ -1095,23 +1096,50 @@ func verifyAuditCitationsRulesAndClaims(
 		out.RulesVerified++
 	}
 
-	negSnapshotFacts, err := verifyAuditNegationSnapshotsOffline(ctx, bundle, opts)
+	workBundle := *bundle
+	if len(bundle.SealedTierRules) > 0 && len(bundle.TierRulesProofs) > 0 {
+		tps := append([]reasoning.TierRulesProof(nil), bundle.TierRulesProofs...)
+		for i := range tps {
+			env := bundle.SealedTierRules[tps[i].Commitment.Tier]
+			if len(tps[i].Rules) == 0 && tps[i].Commitment.RuleCount > 0 && env != nil {
+				if opts.DisclosureKeyRing == nil {
+					hasUndisclosedRedactedCitation = true
+					continue
+				}
+				plainRules, okOpen, oErr := lattice.OpenWithKeyRing(env, opts.DisclosureKeyRing, opts.DisclosureManifests)
+				if oErr != nil {
+					return fail(fmt.Sprintf("AuditBundle SealedTierRules[%d] OpenWithKeyRing failed: %v", tps[i].Commitment.Tier, oErr))
+				}
+				if !okOpen {
+					hasUndisclosedRedactedCitation = true
+					continue
+				}
+				var openedRules []string
+				if err := json.Unmarshal(plainRules, &openedRules); err != nil {
+					return fail("AuditBundle SealedTierRules malformed JSON")
+				}
+				tps[i].Rules = openedRules
+			}
+		}
+		workBundle.TierRulesProofs = tps
+	}
+	negSnapshotFacts, err := verifyAuditNegationSnapshotsOffline(ctx, &workBundle, opts)
 	if err != nil {
 		return fail(err.Error())
 	}
-	if err := verifyAuditABoxAndTierRulesOffline(bundle, out); err != nil {
+	if err := verifyAuditABoxAndTierRulesOffline(&workBundle, out); err != nil {
 		return fail(err.Error())
 	}
-	if err := verifyAuditAdjudicationAndRenderOffline(ctx, bundle, opts, out); err != nil {
+	if err := verifyAuditAdjudicationAndRenderOffline(ctx, &workBundle, opts, out); err != nil {
 		return fail(err.Error())
 	}
-	if err := injectVerifiedConsensusClockFacts(bundle, factsByRef); err != nil {
+	if err := injectVerifiedConsensusClockFacts(&workBundle, factsByRef); err != nil {
 		return fail(err.Error())
 	}
-	tierRuleHashes, tierCommittedRules := collectVerifiedTierRules(bundle)
+	tierRuleHashes, tierCommittedRules := collectVerifiedTierRules(&workBundle)
 	committedRules = append(committedRules, tierCommittedRules...)
-	negSnapshotFacts = append(negSnapshotFacts, collectVerifiedPartitionFacts(bundle)...)
-	derivRcp := bundle.Receipt
+	negSnapshotFacts = append(negSnapshotFacts, collectVerifiedPartitionFacts(&workBundle)...)
+	derivRcp := workBundle.Receipt
 	if bundle.SealedDerivations != nil && len(derivRcp.Derivations) == 0 {
 		if opts.DisclosureKeyRing == nil {
 			hasUndisclosedRedactedCitation = true
@@ -1134,11 +1162,16 @@ func verifyAuditCitationsRulesAndClaims(
 					}
 				}
 				derivRcp.Derivations = openedSteps
+				workBundle.Receipt = derivRcp
 			}
 		}
 	}
 	if hasUndisclosedRedactedCitation {
-		out.OK = true
+		if bundle.PartiallyRedacted && !out.PartiallyRedacted && out.DerivationsVerified > 0 {
+		out.AttestationOnly = false
+		out.HonestyNote = ""
+	}
+	out.OK = true
 		out.Verdict = VerdictPartiallyRedactedAttestation
 		out.PartiallyRedacted = true
 		out.AttestationOnly = true
@@ -1156,7 +1189,7 @@ func verifyAuditCitationsRulesAndClaims(
 	}); err != nil {
 		return fail(err.Error())
 	}
-	if err := verifyAdjudicationNegationCoverage(bundle); err != nil {
+	if err := verifyAdjudicationNegationCoverage(&workBundle); err != nil {
 		return fail(err.Error())
 	}
 	if len(bundle.Receipt.GroundedClaims) > 0 && len(bundle.Receipt.Derivations) == 0 {
@@ -1167,6 +1200,10 @@ func verifyAuditCitationsRulesAndClaims(
 		if err != nil || len(rep.Kept) != len(bundle.Receipt.GroundedClaims) {
 			return fail("AuditBundle claims failed offline strict re-grounding against SPV-verified citations")
 		}
+	}
+	if bundle.PartiallyRedacted && !out.PartiallyRedacted && out.DerivationsVerified > 0 {
+		out.AttestationOnly = false
+		out.HonestyNote = ""
 	}
 	out.OK = true
 	switch {
@@ -1222,6 +1259,13 @@ func verifyAuditTierRulesProofs(bundle *AuditBundle, out *AuditBundleVerificatio
 	}
 	for i := range bundle.TierRulesProofs {
 		tp := &bundle.TierRulesProofs[i]
+		if len(tp.Rules) == 0 && tp.Commitment.RuleCount > 0 && bundle.SealedTierRules != nil && bundle.SealedTierRules[tp.Commitment.Tier] != nil {
+			if err := reasoning.VerifyTierRulesCommitmentInclusion(tp, bundle.RulesRoot); err != nil {
+				return fmt.Errorf("AuditBundle redacted tier rules commitment %d (tier=%d) failed: %w", i, tp.Commitment.Tier, err)
+			}
+			out.TierRulesProofsVerified++
+			continue
+		}
 		if err := reasoning.VerifyTierRulesCompleteness(tp, bundle.RulesRoot); err != nil {
 			return fmt.Errorf("AuditBundle tier rules proof %d (tier=%d) failed: %w", i, tp.Commitment.Tier, err)
 		}

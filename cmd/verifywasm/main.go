@@ -175,12 +175,12 @@ func verifyInstanceDAGJSON(text string) string {
 		})
 		return string(b)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	ver, err := verifycore.VerifyInstanceDAGBundle(ctx, &bundle, verifycore.InstanceDAGVerifyOptions{
-		OfflineStructural: true,
-		AllowUnanchored:   true,
-	})
+	var err error
+	if strings.TrimSpace(bundle.IssuerSig) != "" {
+		err = verifycore.VerifyInstanceDAGSigned(&bundle)
+	} else {
+		err = verifycore.VerifyInstanceDAG(&bundle)
+	}
 	if err != nil {
 		b, _ := json.Marshal(map[string]any{
 			"ok": false, "reason": err.Error(), "build": buildName(),
@@ -189,8 +189,8 @@ func verifyInstanceDAGJSON(text string) string {
 		return string(b)
 	}
 	b, _ := json.Marshal(map[string]any{
-		"ok": ver.OK, "shard": ver.Shard, "verticesVerified": ver.VerticesVerified,
-		"edgesVerified": ver.EdgesVerified, "headMmrRoot": ver.HeadMMRRoot, "reason": ver.Reason,
+		"ok": true, "shard": bundle.Shard, "verticesVerified": len(bundle.Vertices),
+		"edgesVerified": len(bundle.Edges), "headMmrRoot": bundle.HeadMMRRoot,
 		"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
 	})
 	return string(b)

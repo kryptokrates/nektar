@@ -80,6 +80,7 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 			case p == "/v1/capsules/inspect" || p == "/v1/capsules/import" ||
 				p == "/v1/memories/inspect-capsule" || p == "/v1/memories/import" ||
 				p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
+				(strings.HasPrefix(p, "/v1/lawbook/") && strings.HasSuffix(p, "/import")) ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
 				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Space archive / CHIRP uploads
 			case (strings.HasPrefix(p, "/v1/repos/") || strings.HasPrefix(p, "/v1/memories/")) && strings.HasSuffix(p, "/commit"):

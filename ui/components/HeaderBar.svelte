@@ -1,241 +1,249 @@
 <script lang="ts">
+  import { DropdownMenu } from 'bits-ui'
+  import {
+    Activity,
+    Check,
+    ChevronDown,
+    MoreHorizontal,
+    Moon,
+    Plus,
+    Scale,
+    Search,
+    Settings,
+    ShoppingBag,
+    Sun,
+    Upload,
+    Wallet
+  } from '@lucide/svelte'
   import type { Brc100WalletState, StageLens, UtilitySheet } from '../lib/types'
-  import { fmtSats } from '../lib/format'
-  import type { ResolvedTheme } from '../lib/theme'
+  import type { ResolvedTheme, ThemePreference } from '../lib/theme'
+  import { formatFiatApprox } from '../lib/friendlyUx'
 
   interface Props {
     lens: StageLens
-    sheet: UtilitySheet
-    network?: string
+    activeLedger: string
+    knownLedgers: string[]
     showOfflineBanner?: boolean
     brc100?: Brc100WalletState
     theme: ResolvedTheme
-    onToggleTheme: () => void
+    themePref: ThemePreference
+    onChangeTheme: (pref: ThemePreference) => void
     onSelectLens: (next: StageLens) => void
+    onChangeLedger: (next: string) => void
+    onCreateLedger: () => void
+    onImportZip: () => void
+    onOpenCommand: () => void
     onToggleSheet: (next: UtilitySheet) => void
+    onOpenStore: () => void
   }
 
   let {
     lens,
-    sheet,
-    network = 'main',
+    activeLedger,
+    knownLedgers,
     showOfflineBanner = false,
     brc100,
     theme,
-    onToggleTheme,
+    themePref,
+    onChangeTheme,
     onSelectLens,
-    onToggleSheet
+    onChangeLedger,
+    onCreateLedger,
+    onImportZip,
+    onOpenCommand,
+    onToggleSheet,
+    onOpenStore
   }: Props = $props()
 
   const tabs: Array<{ id: StageLens; label: string }> = [
-    { id: 'lawbook', label: 'Law Book' },
-    { id: 'adjudicate', label: 'Adjudicate' },
-    { id: 'ledger', label: 'Audit Ledger' },
+    { id: 'lawbook', label: 'Rules' },
+    { id: 'adjudicate', label: 'Check' },
+    { id: 'ledger', label: 'History' },
     { id: 'verify', label: 'Verify' }
   ]
 
-  const readOnlySats = $derived(brc100?.readOnlySats ?? 0)
-  const walletConnected = $derived(Boolean(brc100?.connected))
+  function prettyRulebookName(slug: string): string {
+    if (!slug || slug === 'default') return 'Default Rulebook'
+    return slug
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join(' ')
+  }
+
+  const allRulebooks = $derived(Array.from(new Set([activeLedger, 'default', ...knownLedgers])))
+  const balanceHint = $derived(formatFiatApprox(brc100?.readOnlySats ?? 0))
 </script>
 
-<header class="hdr">
-  <div class="hdr-left">
-    <button class="brand" onclick={() => onSelectLens('lawbook')} title="Nektar Robot Judge">
-      <span class="brand-mark" aria-hidden="true">⚖</span>
-      <span class="brand-name">nektar</span>
-      <span class="brand-badge">ROBOT JUDGE</span>
-    </button>
-    {#if showOfflineBanner}
-      <span class="pill warn">offline</span>
-    {/if}
-  </div>
-
-  <nav class="nav" aria-label="Primary Console Navigation">
-    {#each tabs as tab}
+<header class="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--header-bg)] backdrop-blur-md">
+  <div class="mx-auto flex max-w-[960px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
+    <!-- Brand + Quiet Rulebook Switcher -->
+    <div class="flex items-center gap-3 min-w-0">
       <button
-        class="nav-tab"
-        class:active={lens === tab.id}
-        aria-current={lens === tab.id ? 'page' : undefined}
-        onclick={() => onSelectLens(tab.id)}
+        type="button"
+        onclick={() => onSelectLens('lawbook')}
+        class="inline-flex items-center gap-2 border-0 bg-transparent p-1 text-[var(--ink)] cursor-pointer rounded-lg hover:bg-[var(--surf2)] transition-colors duration-150"
       >
-        {tab.label}
+        <Scale size={20} class="text-[var(--amber)] shrink-0" />
+        <span class="text-[18px] font-bold tracking-tight">nektar</span>
       </button>
-    {/each}
-  </nav>
 
-  <div class="hdr-right">
-    <span class="net-pill" title="Active BSV Network">{network}</span>
-    <button
-      class="icon-btn"
-      class:active={lens === 'metrics'}
-      onclick={() => onSelectLens('metrics')}
-      title="Node Telemetry"
+      <span class="h-4 w-px bg-[var(--line2)] hidden sm:inline-block" aria-hidden="true"></span>
+
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          aria-label="Switch Rulebook"
+          class="inline-flex h-9 max-w-[200px] items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--surf)] px-3 text-[13px] font-medium text-[var(--ink2)] hover:bg-[var(--surf2)] hover:text-[var(--ink)] cursor-pointer transition-colors duration-150"
+        >
+          <span class="truncate">{prettyRulebookName(activeLedger)}</span>
+          <ChevronDown size={14} class="shrink-0 text-[var(--mut)]" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            sideOffset={6}
+            align="start"
+            class="z-50 min-w-[230px] rounded-xl border border-[var(--line2)] bg-[var(--popover-bg)] p-1.5 text-[var(--ink)] shadow-[var(--shadow-pop)]"
+          >
+            <div class="px-2.5 py-1.5 text-[13px] font-medium text-[var(--mut)]">Your Rulebooks</div>
+            {#each allRulebooks as rb}
+              <DropdownMenu.Item
+                onSelect={() => onChangeLedger(rb)}
+                class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+              >
+                <span class="truncate">{prettyRulebookName(rb)}</span>
+                {#if rb === activeLedger}
+                  <Check size={15} class="text-[var(--amber)] shrink-0" />
+                {/if}
+              </DropdownMenu.Item>
+            {/each}
+            <DropdownMenu.Separator class="my-1.5 h-px bg-[var(--line)]" />
+            <DropdownMenu.Item
+              onSelect={onCreateLedger}
+              class="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <Plus size={15} class="text-[var(--amber)]" />
+              <span>New Rulebook</span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              onSelect={onImportZip}
+              class="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <Upload size={15} class="text-[var(--mut)]" />
+              <span>Import .zip Rulebook</span>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+
+      {#if showOfflineBanner}
+        <span class="rounded-full bg-[var(--amber-soft)] border border-[var(--amber-line)] px-2.5 py-0.5 text-[13px] font-medium text-[var(--amber-ink)]">
+          Offline
+        </span>
+      {/if}
+    </div>
+
+    <!-- 4 Calm Primary Tabs -->
+    <nav
+      aria-label="Primary Navigation"
+      class="order-3 flex w-full items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--surf2)] p-1 sm:order-none sm:w-auto"
     >
-      Telemetry
-    </button>
-    <button
-      class="wallet-btn"
-      class:active={sheet === 'wallet'}
-      onclick={() => onToggleSheet('wallet')}
-      title="BSV Wallet & SpendGuard"
-    >
-      <span class="dot" class:on={walletConnected}></span>
-      {fmtSats(readOnlySats)}
-    </button>
-    <button class="icon-btn" onclick={onToggleTheme} title="Toggle Theme">
-      {theme === 'dark' ? '☀' : '☾'}
-    </button>
-    <button
-      class="icon-btn"
-      class:active={sheet === 'settings'}
-      onclick={() => onToggleSheet('settings')}
-      title="Node Settings & KILL Switch"
-    >
-      ⚙
-    </button>
+      {#each tabs as tab}
+        <button
+          type="button"
+          aria-current={lens === tab.id ? 'page' : undefined}
+          onclick={() => onSelectLens(tab.id)}
+          class="flex-1 sm:flex-initial rounded-lg px-3.5 py-1.5 text-[14px] font-medium cursor-pointer transition-colors duration-150 {lens === tab.id
+            ? 'bg-[var(--surf)] text-[var(--ink)] shadow-xs'
+            : 'bg-transparent text-[var(--mut)] hover:text-[var(--ink)]'}"
+        >
+          {tab.label}
+        </button>
+      {/each}
+    </nav>
+
+    <!-- Quiet Right Controls: Search (⌘K) + More Menu -->
+    <div class="flex items-center gap-1.5">
+      <button
+        type="button"
+        onclick={onOpenCommand}
+        aria-label="Quick search"
+        title="Quick jump (Ctrl+K)"
+        class="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surf)] px-2.5 text-[13px] text-[var(--mut)] hover:bg-[var(--surf2)] hover:text-[var(--ink)] cursor-pointer transition-colors duration-150"
+      >
+        <Search size={15} />
+        <span class="hidden md:inline">⌘K</span>
+      </button>
+
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          aria-label="More options"
+          class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surf)] text-[var(--mut)] hover:bg-[var(--surf2)] hover:text-[var(--ink)] cursor-pointer transition-colors duration-150"
+        >
+          <MoreHorizontal size={18} />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            sideOffset={6}
+            align="end"
+            class="z-50 min-w-[230px] rounded-xl border border-[var(--line2)] bg-[var(--popover-bg)] p-1.5 text-[var(--ink)] shadow-[var(--shadow-pop)]"
+          >
+            <DropdownMenu.Item
+              onSelect={onOpenStore}
+              class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <span class="flex items-center gap-2.5">
+                <ShoppingBag size={15} class="text-[var(--mut)]" />
+                <span>Rulebook Store</span>
+              </span>
+            </DropdownMenu.Item>
+
+            <DropdownMenu.Item
+              onSelect={() => onToggleSheet('wallet')}
+              class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <span class="flex items-center gap-2.5">
+                <Wallet size={15} class="text-[var(--mut)]" />
+                <span>Wallet &amp; Balance</span>
+              </span>
+              <span class="text-[13px] text-[var(--mut)] num">{balanceHint}</span>
+            </DropdownMenu.Item>
+
+            <DropdownMenu.Item
+              onSelect={() => onToggleSheet('settings')}
+              class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <Settings size={15} class="text-[var(--mut)]" />
+              <span>Settings &amp; Safety Stop</span>
+            </DropdownMenu.Item>
+
+            <DropdownMenu.Item
+              onSelect={() => onSelectLens('metrics')}
+              class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <Activity size={15} class="text-[var(--mut)]" />
+              <span>Node Telemetry</span>
+            </DropdownMenu.Item>
+
+            <DropdownMenu.Separator class="my-1.5 h-px bg-[var(--line)]" />
+
+            <DropdownMenu.Item
+              onSelect={() => onChangeTheme(theme === 'dark' ? 'light' : 'dark')}
+              class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <span class="flex items-center gap-2.5">
+                {#if theme === 'dark'}
+                  <Sun size={15} class="text-[var(--amber)]" />
+                  <span>Switch to Light Mode</span>
+                {:else}
+                  <Moon size={15} class="text-[var(--mut)]" />
+                  <span>Switch to Dark Mode</span>
+                {/if}
+              </span>
+              <span class="text-[13px] text-[var(--mut)] capitalize">{themePref}</span>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
   </div>
 </header>
-
-<style>
-  .hdr {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.65rem 1.25rem;
-    background: var(--header-bg);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--line);
-  }
-  .hdr-left,
-  .hdr-right {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    border: 0;
-    background: transparent;
-    color: var(--ink);
-    cursor: pointer;
-    padding: 0.2rem 0.4rem;
-    border-radius: 8px;
-  }
-  .brand-mark {
-    color: var(--amber);
-    font-size: 1.15rem;
-  }
-  .brand-name {
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    font-size: 1.05rem;
-  }
-  .brand-badge {
-    font-size: 0.62rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    padding: 0.14rem 0.42rem;
-    border-radius: 999px;
-    background: var(--amber-soft);
-    color: var(--amber-hi);
-    border: 1px solid var(--amber-line);
-  }
-  .nav {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    padding: 0.22rem;
-    border-radius: 10px;
-  }
-  .nav-tab {
-    border: 0;
-    background: transparent;
-    color: var(--mut);
-    font-size: 0.84rem;
-    font-weight: 600;
-    padding: 0.42rem 0.85rem;
-    border-radius: 7px;
-    cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
-  }
-  .nav-tab:hover {
-    color: var(--ink);
-    background: var(--hover);
-  }
-  .nav-tab.active {
-    background: var(--amber-soft-hi);
-    color: var(--amber-ink);
-  }
-  .net-pill,
-  .pill.warn {
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 0.22rem 0.5rem;
-    border-radius: 999px;
-    border: 1px solid var(--line2);
-    color: var(--mut);
-  }
-  .pill.warn {
-    color: var(--amber-hi);
-    border-color: var(--amber-line);
-    background: var(--amber-soft);
-  }
-  .wallet-btn,
-  .icon-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    border: 1px solid var(--line2);
-    background: var(--surf);
-    color: var(--ink2);
-    font-size: 0.78rem;
-    font-weight: 600;
-    padding: 0.35rem 0.65rem;
-    border-radius: 8px;
-    cursor: pointer;
-  }
-  .wallet-btn:hover,
-  .icon-btn:hover,
-  .wallet-btn.active,
-  .icon-btn.active {
-    border-color: var(--amber-line);
-    color: var(--ink);
-    background: var(--surf2);
-  }
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--mut2);
-  }
-  .dot.on {
-    background: var(--ok);
-  }
-  @media (max-width: 820px) {
-    .hdr {
-      flex-wrap: wrap;
-      padding: 0.6rem 0.75rem;
-    }
-    .nav {
-      order: 3;
-      width: 100%;
-      justify-content: space-between;
-    }
-    .nav-tab {
-      flex: 1;
-      text-align: center;
-      padding: 0.42rem 0.4rem;
-      font-size: 0.78rem;
-    }
-  }
-</style>

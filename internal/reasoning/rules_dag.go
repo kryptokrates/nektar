@@ -335,6 +335,33 @@ func VerifyTierRulesCompleteness(proof *TierRulesProof, expectedTopRootHex strin
 	return nil
 }
 
+// VerifyTierRulesCommitmentInclusion verifies that a redacted higher-tier `TierRulesCommitment`
+// (`Tier`, `RuleCount`, `TierRootHex`) belongs to `expectedTopRootHex` without disclosing the plaintext rules.
+func VerifyTierRulesCommitmentInclusion(proof *TierRulesProof, expectedTopRootHex string) error {
+	if proof == nil || proof.Proof == nil {
+		return errors.New("rulesdag: nil TierRulesProof")
+	}
+	topRoot, err := hex.DecodeString(strings.TrimSpace(expectedTopRootHex))
+	if err != nil || len(topRoot) != 32 {
+		return errors.New("rulesdag: invalid expected RulesRoot")
+	}
+	if proof.TierCount <= 0 || proof.Index < 0 || proof.Index >= proof.TierCount {
+		return errors.New("rulesdag: invalid tier index bounds")
+	}
+	tierRoot, err := hex.DecodeString(strings.TrimSpace(proof.Commitment.TierRootHex))
+	if err != nil || len(tierRoot) != 32 {
+		return errors.New("rulesdag: invalid TierRootHex")
+	}
+	if len(proof.Proof.Siblings) != core.HeightForLeafCount(proof.TierCount) {
+		return errors.New("rulesdag: invalid top-tree Merkle proof height")
+	}
+	topLeaf := computeRulesDAGTopLeaf(proof.Index, proof.Commitment.Tier, proof.Commitment.RuleCount, tierRoot)
+	if !core.VerifyProof(topLeaf, proof.Proof, topRoot) {
+		return errors.New("rulesdag: top-tree inclusion proof failed")
+	}
+	return nil
+}
+
 type ruleClauseEntry struct {
 	tier   int
 	clause ast.Clause

@@ -202,12 +202,9 @@
         <div><strong>State:</strong> <code>{automaton.currentLabel}</code> · <strong>Steps:</strong> {automaton.stepCount} · <strong>Halted:</strong> {automaton.halted ? 'YES ✓' : 'NO'}</div>
         <div><strong>DeltaRoot:</strong> <code>{shortHash(automaton.deltaRootHex)}</code> · <strong>FinalRoot:</strong> <code>{shortHash(automaton.finalRootHex)}</code> · <strong>HistoryRoot:</strong> <code>{shortHash(automaton.historyRootHex)}</code></div>
         <div><strong>LockingScript:</strong> <code>{shortHash(automaton.lockingScriptHex)}</code> ({automaton.lockingScriptHex.length / 2} bytes)</div>
-        {#if automaton.deployTxid}
+        {#if automaton.txid}
           <div>
-            <strong>L1 Deploy TxID:</strong> <code>{shortHash(automaton.deployTxid)}</code>
-            {#if automaton.lastStepTxid} · <strong>Step TxID:</strong> <code>{shortHash(automaton.lastStepTxid)}</code>{/if}
-            {#if automaton.haltTxid} · <strong>Halt TxID:</strong> <code>{shortHash(automaton.haltTxid)}</code>{/if}
-            {#if automaton.outpoint} · <strong>UTXO:</strong> <code>{automaton.outpoint}</code>{/if}
+            <strong>L1 Covenant TxID:</strong> <code>{shortHash(automaton.txid)}</code> · <strong>UTXO:</strong> <code>{shortHash(automaton.txid)}:{automaton.vout ?? 0}</code>
           </div>
         {/if}
       </div>

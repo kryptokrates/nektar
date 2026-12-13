@@ -181,7 +181,51 @@ func (s *Service) DeployAutomaton(ctx context.Context, in DeployAutomatonInput) 
 	if err := s.db.SetJSON("automaton:"+id, rec); err != nil {
 		return nil, err
 	}
+	s.recordAutomatonID(id)
 	return rec, nil
+}
+
+const automatonIndexKey = "automaton_ids:v1"
+
+func (s *Service) recordAutomatonID(id string) {
+	if s == nil || s.db == nil || id == "" {
+		return
+	}
+	var ids []string
+	_, _ = s.db.GetJSON(automatonIndexKey, &ids)
+	for _, existing := range ids {
+		if existing == id {
+			return
+		}
+	}
+	ids = append(ids, id)
+	_ = s.db.SetJSON(automatonIndexKey, ids)
+}
+
+// ListAutomatons returns persisted L1 NektarAutomaton covenants (optionally filtered by shard), newest first.
+func (s *Service) ListAutomatons(shard string) ([]AutomatonRecord, error) {
+	if s == nil || s.db == nil {
+		return []AutomatonRecord{}, nil
+	}
+	var ids []string
+	if ok, err := s.db.GetJSON(automatonIndexKey, &ids); err != nil {
+		return nil, err
+	} else if !ok {
+		return []AutomatonRecord{}, nil
+	}
+	sh := strings.TrimSpace(shard)
+	out := make([]AutomatonRecord, 0, len(ids))
+	for i := len(ids) - 1; i >= 0; i-- {
+		rec, err := s.GetAutomaton(ids[i])
+		if err != nil || rec == nil {
+			continue
+		}
+		if sh != "" && rec.Shard != "" && rec.Shard != sh {
+			continue
+		}
+		out = append(out, *rec)
+	}
+	return out, nil
 }
 
 // GetAutomaton loads a persisted L1 NektarAutomaton covenant record by ID.

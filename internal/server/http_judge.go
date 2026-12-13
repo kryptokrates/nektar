@@ -19,11 +19,13 @@ import (
 )
 
 func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
-	// Law Book CRUD + Export + Epoch Rotation
+	// Law Book CRUD + Export + Import + Epoch Rotation
 	mux.Handle("GET /v1/lawbook/{shard}/state", a.withAuth(http.HandlerFunc(a.handleLawBookState)))
+	mux.Handle("GET /v1/lawbook/{shard}/contents", a.withAuth(http.HandlerFunc(a.handleLawBookContents)))
 	mux.Handle("POST /v1/lawbook/{shard}/facts", a.withAuth(http.HandlerFunc(a.handleLawBookAssertFact)))
 	mux.Handle("POST /v1/lawbook/{shard}/rules", a.withAuth(http.HandlerFunc(a.handleLawBookCommitRules)))
 	mux.Handle("GET /v1/lawbook/{shard}/export", a.withAuth(http.HandlerFunc(a.handleLawBookExportZip)))
+	mux.Handle("POST /v1/lawbook/{shard}/import", a.withAuth(http.HandlerFunc(a.handleLawBookImportZip)))
 	mux.Handle("POST /v1/lawbook/{shard}/rotate-epoch", a.withAuth(http.HandlerFunc(a.handleLawBookRotateEpoch)))
 	mux.Handle("GET /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookGetDomains)))
 	mux.Handle("POST /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookSetDomains)))
@@ -32,12 +34,13 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 
 	// PolicyDAG v2 & GGM KeyRing Issuance + bbox/bsecret/borg Vaulting & Identity bfinger
 	mux.Handle("POST /v1/policies/dag", a.withAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
+	mux.Handle("GET /v1/clearances", a.withAuth(http.HandlerFunc(a.handleListAccessPasses)))
 	mux.Handle("POST /v1/clearances", a.withAuth(http.HandlerFunc(a.handleIssueKeyRing)))
 	mux.Handle("POST /v1/clearances/seal", a.withAuth(http.HandlerFunc(a.handleSealKeyRing)))
 	mux.Handle("POST /v1/clearances/open", a.withAuth(http.HandlerFunc(a.handleOpenKeyRing)))
 	mux.Handle("POST /v1/clearances/revoke-rotate", a.withOperatorAuth(http.HandlerFunc(a.handleRevokeBorgAndRotateEpoch)))
-	mux.Handle("POST /v1/identity/bfinger", a.withOperatorAuth(http.HandlerFunc(a.handlePublishBfingerHandle)))
-	mux.Handle("GET /v1/identity/bfinger", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
+	mux.Handle("POST /v1/identity/bfinger/proof", a.withOperatorAuth(http.HandlerFunc(a.handlePublishBfingerHandle)))
+	mux.Handle("GET /v1/identity/bfinger/proof", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
 	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
 
 	// Deterministic Adjudication (wrapped with optional BRC-105 / enterprise checkout metering!)
@@ -55,6 +58,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/anchor", a.withOperatorAuth(http.HandlerFunc(a.handleAnchorShard)))
 
 	// Decoupled L1 NektarAutomaton Covenant Adapter
+	mux.Handle("GET /v1/automaton", a.withAuth(http.HandlerFunc(a.handleAutomatonList)))
 	mux.Handle("POST /v1/automaton/deploy", a.withAuth(http.HandlerFunc(a.handleAutomatonDeploy)))
 	mux.Handle("POST /v1/automaton/step", a.withAuth(http.HandlerFunc(a.handleAutomatonStep)))
 	mux.Handle("POST /v1/automaton/halt", a.withAuth(http.HandlerFunc(a.handleAutomatonHalt)))
@@ -81,6 +85,32 @@ func (a *App) handleLawBookState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (a *App) handleLawBookContents(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	contents, err := a.mem.GetLawBookContents(r.Context(), shard)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, contents)
+}
+
+func (a *App) handleLawBookImportZip(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	zipBytes, _, expectedPub, err := decodeLawBookVerifyBody(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := a.mem.ImportLawBookZip(r.Context(), shard, zipBytes, expectedPub)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	a.BroadcastDashboardEvent("lawbook_imported")
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (a *App) handleLawBookAssertFact(w http.ResponseWriter, r *http.Request) {
@@ -247,18 +277,78 @@ func (a *App) handleCommitPolicyDAG(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *App) handleListAccessPasses(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.URL.Query().Get("shard"))
+	passes, err := a.mem.ListAccessPasses(shard)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(passes), "passes": passes})
+}
+
 func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
-	var req lattice.KeyRingRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var in struct {
+		lattice.KeyRingRequest
+		Label            string `json:"label,omitempty"`
+		RecipientHandle  string `json:"recipientHandle,omitempty"`
+		ExpiresAtUnix    int64  `json:"expiresAtUnix,omitempty"`
+		SealForRecipient bool   `json:"sealForRecipient,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	kr, err := a.mem.IssueKeyRing(r.Context(), req)
+	kr, err := a.mem.IssueKeyRing(r.Context(), in.KeyRingRequest)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, kr)
+	sealedHex := ""
+	if in.SealForRecipient && strings.TrimSpace(in.PrincipalPubHex) != "" {
+		if env, sErr := a.mem.SealKeyRingForRecipient(r.Context(), kr, in.PrincipalPubHex); sErr == nil && len(env) > 0 {
+			sealedHex = hex.EncodeToString(env)
+		}
+	}
+	passID := ""
+	if len(in.Grants) > 0 {
+		g := in.Grants[0]
+		lbl := strings.TrimSpace(in.Label)
+		if lbl == "" {
+			if strings.TrimSpace(in.RecipientHandle) != "" {
+				lbl = strings.TrimSpace(in.RecipientHandle) + " Pass"
+			} else {
+				lbl = "Access Pass"
+			}
+		}
+		if saved, sErr := a.mem.SaveAccessPass(memory.AccessPassRecord{
+			Label:             lbl,
+			Shard:             g.Shard,
+			RecipientHandle:   strings.TrimSpace(in.RecipientHandle),
+			RecipientPubHex:   strings.TrimSpace(in.PrincipalPubHex),
+			Tiers:             g.AllowedTiers,
+			Domains:           g.AllowedDomains,
+			MinEpoch:          g.MinEpoch,
+			MaxEpoch:          g.MaxEpoch,
+			ClearanceRoot:     kr.ClearanceRoot,
+			IssuedAt:          kr.Scope.IssuedAt,
+			ExpiresAtUnix:     in.ExpiresAtUnix,
+			Status:            "active",
+			SealedEnvelopeHex: sealedHex,
+			KeyRing:           kr,
+		}); sErr == nil && saved != nil {
+			passID = saved.ID
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		*lattice.KeyRing
+		PassID            string `json:"passId,omitempty"`
+		SealedEnvelopeHex string `json:"sealedEnvelopeHex,omitempty"`
+	}{
+		KeyRing:           kr,
+		PassID:            passID,
+		SealedEnvelopeHex: sealedHex,
+	})
 }
 
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +431,16 @@ func (a *App) handleAutomatonHalt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rec)
+}
+
+func (a *App) handleAutomatonList(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.URL.Query().Get("shard"))
+	items, err := a.mem.ListAutomatons(shard)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "automatons": items})
 }
 
 func (a *App) handleAutomatonGet(w http.ResponseWriter, r *http.Request) {
@@ -536,15 +636,29 @@ func (a *App) handleRevokeBorgAndRotateEpoch(w http.ResponseWriter, r *http.Requ
 		GroupID      string `json:"groupId,omitempty"`
 		Shard        string `json:"shard"`
 		MemberPubHex string `json:"memberPubHex"`
+		PassID       string `json:"passId,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.MemberPubHex) == "" && strings.TrimSpace(in.PassID) != "" {
+		newEpoch, err := a.mem.RotateLatticeEpoch(in.Shard)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		a.mem.MarkAccessPassesRevokedByMember(in.Shard, "", in.PassID)
+		writeJSON(w, http.StatusOK, map[string]any{"shard": in.Shard, "newEpoch": newEpoch, "passId": in.PassID, "revoked": true})
 		return
 	}
 	newEpoch, smtRoot, err := a.mem.RevokeBorgMemberAndRotateEpoch(r.Context(), in.GroupID, in.Shard, in.MemberPubHex)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if strings.TrimSpace(in.PassID) != "" {
+		a.mem.MarkAccessPassesRevokedByMember(in.Shard, in.MemberPubHex, in.PassID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shard": in.Shard, "newEpoch": newEpoch, "revocationSmtRoot": smtRoot})
 }

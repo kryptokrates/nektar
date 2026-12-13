@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
@@ -495,8 +497,30 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 	defer releaseVerify()
 	a.verifyViews.Add(1)
 
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "verdict": "red", "error": "read .receipt.json body: " + err.Error()})
+		return
+	}
+	var env struct {
+		Bundle            *memory.AuditBundle `json:"bundle"`
+		OfflineStructural *bool               `json:"offlineStructural"`
+		AllowUnanchored   *bool               `json:"allowUnanchored"`
+		ZipBase64         string              `json:"zipBase64"`
+	}
 	var bundle memory.AuditBundle
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&bundle); err != nil {
+	var reqOffline, reqAllowUnanchored bool
+	var pairedZipBase64 string
+	if json.Unmarshal(rawBody, &env) == nil && env.Bundle != nil {
+		bundle = *env.Bundle
+		if env.OfflineStructural != nil {
+			reqOffline = *env.OfflineStructural
+		}
+		if env.AllowUnanchored != nil {
+			reqAllowUnanchored = *env.AllowUnanchored
+		}
+		pairedZipBase64 = strings.TrimSpace(env.ZipBase64)
+	} else if err := json.Unmarshal(rawBody, &bundle); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "verdict": "red", "error": "invalid .receipt.json payload: " + err.Error()})
 		return
 	}
@@ -514,8 +538,8 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 	}
 	ver, err := memory.VerifyAuditBundle(r.Context(), &bundle, memory.AuditVerifyOptions{
 		Tracker:           tracker,
-		OfflineStructural: memoryMode,
-		AllowUnanchored:   memoryMode,
+		OfflineStructural: memoryMode || reqOffline,
+		AllowUnanchored:   memoryMode || reqAllowUnanchored,
 		ExpectedNetwork:   netName,
 		ResolveHandlePub:  resolveHandlePub,
 	})
@@ -526,14 +550,36 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 	if ver != nil && a.checkAuditBundleDenyList(w, &bundle, ver.ReceiptHash) {
 		return
 	}
+	var pairedReplay *verifycore.LawBookReplayResult
+	if pairedZipBase64 != "" && bundle.Adjudication != nil && strings.TrimSpace(bundle.Adjudication.QueryAtom) != "" {
+		if zipRaw, zErr := base64.StdEncoding.DecodeString(pairedZipBase64); zErr == nil && len(zipRaw) > 0 {
+			if rr, rErr := verifycore.ReplayQueryAgainstLawBookZip(zipRaw, bundle.Adjudication.QueryAtom, bundle.Receipt.IssuerPub); rErr == nil {
+				pairedReplay = rr
+			}
+		}
+	}
 	citations := buildAuditBundleCitationViews(&bundle)
 	effNet := bundle.Receipt.Network
 	if effNet == "" {
 		effNet = bundle.Network
 	}
+	adjVerdict := ""
+	adjQuery := ""
+	if bundle.Adjudication != nil {
+		adjVerdict = string(bundle.Adjudication.Verdict)
+		adjQuery = bundle.Adjudication.QueryAtom
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                       ver.OK,
 		"verdict":                  ver.Verdict,
+		"adjudicationVerdict":      adjVerdict,
+		"queryAtom":                adjQuery,
+		"attestationOnly":          bundle.AttestationOnly,
+		"honestyNote":              bundle.HonestyNote,
+		"partiallyRedacted":        bundle.PartiallyRedacted,
+		"adjudication":             bundle.Adjudication,
+		"compiledOutput":           bundle.CompiledOutput,
+		"independentReplay":        pairedReplay,
 		"reason":                   ver.Reason,
 		"bundleHash":               ver.BundleHash,
 		"receiptHash":              ver.ReceiptHash,

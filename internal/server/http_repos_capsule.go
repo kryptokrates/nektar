@@ -82,6 +82,7 @@ func (a *App) handleRepoExportCapsule(w http.ResponseWriter, r *http.Request) {
 	branch := strings.TrimSpace(r.URL.Query().Get("branch"))
 	since := strings.TrimSpace(r.URL.Query().Get("since"))
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	_ = format
 	cc := CallerContextFor(r.Context(), policy.Principal{})
 	vaultMode := r.URL.Query().Get("vault") == "1" || strings.EqualFold(r.URL.Query().Get("vault"), "true")
 	if vaultMode && !cc.IsOperator {
@@ -93,9 +94,9 @@ func (a *App) handleRepoExportCapsule(w http.ResponseWriter, r *http.Request) {
 		shareP = cc.Principal
 	}
 	accept := strings.ToLower(strings.TrimSpace(r.Header.Get("Accept")))
-	if r.URL.Query().Get("download") == "1" || strings.Contains(accept, archiveZIPContentType) || strings.Contains(accept, capsuleContentType) || format == "md" {
+	if r.URL.Query().Get("download") == "1" || strings.Contains(accept, archiveZIPContentType) || strings.Contains(accept, capsuleContentType) {
 		a.serveRepoArchiveDownload(w, r, repoDownloadSpec{
-			repo: repo, branch: branch, since: since, format: format,
+			repo: repo, branch: branch, since: since,
 			vaultMode: vaultMode, shareP: shareP, cc: cc,
 		})
 		return
@@ -121,7 +122,6 @@ type repoDownloadSpec struct {
 	repo      string
 	branch    string
 	since     string
-	format    string
 	vaultMode bool
 	shareP    policy.Principal
 	cc        CallerContext
@@ -129,18 +129,6 @@ type repoDownloadSpec struct {
 
 func (a *App) serveRepoArchiveDownload(w http.ResponseWriter, r *http.Request, spec repoDownloadSpec) {
 	safeRepo := strings.ReplaceAll(spec.repo, "/", "-")
-	if spec.format == "md" {
-		_, rawMD, err := a.mem.ExportPack(r.Context(), memory.PackInput{Space: spec.repo, Branch: spec.branch, Format: "md"})
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.md"`, safeRepo))
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(rawMD)
-		return
-	}
 	selfContained := r.URL.Query().Get("selfContained") != "0"
 	ext := ".zip"
 	if spec.vaultMode {

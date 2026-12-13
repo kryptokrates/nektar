@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/dock"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -137,20 +136,6 @@ func (tb *Toolbox) BuildNetworkProfile(ctx context.Context) map[string]any {
 		auditRootHex = hex.EncodeToString(r[:])
 		auditCount = c
 	}
-	var semanticSummary map[string]any
-	if tb.mem != nil {
-		est := tb.mem.EmbeddingStatus(ctx)
-		semanticSummary = map[string]any{
-			"active":      est.Active,
-			"mode":        est.Mode,
-			"model":       est.Model,
-			"provider":    est.Provider,
-			"privateSafe": est.PrivateSafe,
-			"coveragePct": est.CoveragePct,
-			"embedded":    est.EmbeddedFragments,
-			"eligible":    est.EligibleFragments,
-		}
-	}
 	return map[string]any{
 		"ok":            true,
 		"network":       curNet,
@@ -162,7 +147,6 @@ func (tb *Toolbox) BuildNetworkProfile(ctx context.Context) map[string]any {
 		"explorerUrl":   spec.WoCBaseURL,
 		"activeProfile": activeProf.Network,
 		"spendGuard":    sgMap,
-		"semantic":      semanticSummary,
 		"sessionAudit": map[string]any{
 			"rootHex": auditRootHex,
 			"events":  auditCount,
@@ -214,7 +198,7 @@ func (tb *Toolbox) ExecSwitchNetwork(ctx context.Context, in SwitchNetworkInput)
 		daemonLive, startErr = autoStartSiblingDaemon(ctx, raw, spec.DefaultHTTPPort)
 	}
 	if !isolated {
-		targetURL = redockOnNetworkSwitch(targetDir, targetURL)
+		targetURL = refreshActiveDaemonOnNetworkSwitch(targetDir, targetURL)
 	}
 	if tb.sessionAudit != nil {
 		_, _ = tb.sessionAudit.AppendEvent("network_switch", map[string]any{
@@ -262,31 +246,13 @@ func autoStartSiblingDaemon(ctx context.Context, raw string, defaultPort int) (b
 	return probeLocalSiblingHealth(defaultPort, raw), startErr
 }
 
-func redockOnNetworkSwitch(targetDir, targetURL string) string {
-	exePath, eErr := os.Executable()
-	if eErr != nil || exePath == "" {
-		return targetURL
-	}
-	home, _ := os.UserHomeDir()
-	tok, _, _, _ := ResolveOrGenerateTokens(targetDir, EnvAPIToken(), os.Getenv("NEKTAR_OPERATOR_TOKEN"), false)
+func refreshActiveDaemonOnNetworkSwitch(targetDir, targetURL string) string {
 	if info, ok := DetectLiveDaemon(targetDir); ok && info != nil {
 		if info.URL != "" {
 			targetURL = info.URL
 		}
-		if info.AuthToken != "" {
-			tok = info.AuthToken
-		}
 		_ = WriteActiveDaemonPointer("", targetDir, *info)
 	}
-	mktEnv := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_ENABLE_MARKET")))
-	enableMkt := mktEnv != "0" && mktEnv != "false" && mktEnv != "no" && mktEnv != "off"
-	_ = dock.Apply(dock.Options{
-		Home:         home,
-		ExePath:      exePath,
-		LiveURL:      targetURL,
-		Token:        tok,
-		EnableMarket: enableMkt,
-	}, []string{"auto"})
 	return targetURL
 }
 

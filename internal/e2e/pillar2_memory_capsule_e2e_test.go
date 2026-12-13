@@ -11,8 +11,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/testkit"
@@ -44,8 +44,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 			t.Fatal(err)
 		}
 		disc := discovery.New(mem, []string{ov.URL()}, nil)
-		mkt := market.NewEngine(mem, market.DefaultPolicy())
-		app, err := server.NewApp(mem, mkt, server.Config{
+		app, err := server.NewApp(mem, server.Config{
 			OperatorToken: name + "-op",
 			Discovery:     disc,
 		})
@@ -60,9 +59,9 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 		}
 	}
 
-	sellerMem, sellerApp, cleanSeller := openNode("seller")
+	sellerMem, _, cleanSeller := openNode("seller")
 	defer cleanSeller()
-	buyerMem, buyerApp, cleanBuyer := openNode("buyer")
+	buyerMem, _, cleanBuyer := openNode("buyer")
 	defer cleanBuyer()
 
 	// 1. Git-native DAG operations on Seller: commit on main -> branch -> edit -> diff -> merge -> anchor!
@@ -100,22 +99,21 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 		t.Fatalf("AnchorShard failed: res=%+v err=%v", anchorRes, err)
 	}
 
-	// 2. Verify PII/secret scrubbing blocks leaks on `sellCapsule`, then export clean `.nkt` capsule.
-	if _, leakErr := sellerApp.Toolbox().ExecSellCapsule(ctx, server.SellCapsuleInput{
-		Text:    "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-		Domains: []string{"ops"},
-	}); leakErr == nil {
-		t.Fatal("expected sellCapsule to block secret leak fail-closed")
+	// 2. Verify PII/secret scrubbing detects credential leaks fail-closed, then export clean `.nkt` capsule.
+	if scrubRep := policy.Scrub("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"); scrubRep.Verdict != policy.ScrubBlocked {
+		t.Fatalf("expected policy.Scrub to block AWS secret leak fail-closed, got %+v", scrubRep)
 	}
 
 	nktPath := filepath.Join(t.TempDir(), "runbooks.nkt")
-	if _, _, capRaw, err := sellerMem.ExportCapsule(ctx, "runbooks", "main", ""); err != nil {
+	_, _, capRaw, err := sellerMem.ExportCapsule(ctx, "runbooks", "main", "")
+	if err != nil {
 		t.Fatalf("ExportCapsule: %v", err)
-	} else if err := os.WriteFile(nktPath, capRaw, 0o600); err != nil {
+	}
+	if err := os.WriteFile(nktPath, capRaw, 0o600); err != nil {
 		t.Fatalf("WriteFile(%s): %v", nktPath, err)
 	}
 
-	// 3. Buyer has a conflicting edit on `deploy.md` in `runbooks`; `importCapsule` MUST NOT clobber `main`
+	// 3. Buyer has a conflicting edit on `deploy.md` in `runbooks`; `ImportCapsule` MUST NOT clobber `main`
 	// and MUST quarantine safely on `fork/<tag>` while reporting MergeConflicts!
 	if _, err := buyerMem.Remember(ctx, memory.RememberInput{
 		Shard:  "runbooks",
@@ -125,17 +123,12 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("buyer Remember conflict: %v", err)
 	}
-	impRaw, err := buyerApp.Toolbox().ExecImportCapsule(ctx, server.ImportCapsuleInput{
-		Source: nktPath,
-		Repo:   "runbooks",
-	})
+	impRes, err := buyerMem.ImportCapsule(ctx, capRaw, "", "runbooks", "main", true)
 	if err != nil {
-		t.Fatalf("ExecImportCapsule conflict should quarantine cleanly, got err=%v", err)
+		t.Fatalf("ImportCapsule conflict should quarantine cleanly, got err=%v", err)
 	}
-	impMap, _ := impRaw.(map[string]any)
-	impRes, _ := impMap["imported"].(*memory.CapsuleImportResult)
 	if impRes == nil || len(impRes.MergeConflicts) == 0 || !strings.HasPrefix(impRes.QuarantineBranch, "fork/") {
-		t.Fatalf("expected quarantine fork/* branch with MergeConflicts, got %+v", impMap["imported"])
+		t.Fatalf("expected quarantine fork/* branch with MergeConflicts, got %+v", impRes)
 	}
 
 	// Verify Buyer's `main` still holds Buyer's local text uncorrupted, while `fork/*` holds Seller's SPV step!

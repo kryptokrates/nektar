@@ -24,9 +24,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/extract"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -36,28 +34,24 @@ import (
 //go:embed all:ui_dist
 var uiDistFS embed.FS
 
-// Config configures the unified v0.1 HTTP / MCP / A2A / L0-Proxy / Dashboard / Hub / Workflows server.
+// Config configures the unified HTTP / MCP / Dashboard / Hub server.
 type Config struct {
-	ListenAddr        string
-	PublicURL         string
-	DataDir           string            // explicit runtime data directory (injected from CLI/config)
-	APIToken            string            // optional HTTP/agent bearer token (Level 0: Shareable / Market)
-	DockToken           string            // optional local docked-app bearer token (Level 25: My AI Apps; Level 80 when Vault unlocked)
-	OperatorToken       string            // optional higher-privilege operator token (Level 100: approvals/policies/hosts/Only Me)
+	ListenAddr          string
+	PublicURL           string
+	DataDir             string            // explicit runtime data directory (injected from CLI/config)
+	APIToken            string            // optional HTTP/agent bearer token (Level 0: Shareable)
+	DockToken           string            // optional local client bearer token (Level 25: Private)
+	OperatorToken       string            // optional higher-privilege operator token (Level 100: approvals/policies/hosts/Locked)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
-	ToolProfile         string            // memory | agent | operator (default memory; agent when EnableMarket)
+	ToolProfile         string            // memory | agent | operator (default memory)
 	ToolPrices          map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
 	Hub                 *hub.Node         // optional co-process LightBSV overlay host (served on bare OverlayOrigin)
 	OverlayOrigin       string            // bare origin of co-process or domain overlay host (e.g. http://127.0.0.1:18421 or https://overlay.example.com)
 	Discovery           *discovery.Service
-	Broker              *market.Broker
-	Watchdog            *autonomy.Watchdog     // optional SNTP clock-skew & spend anomaly safety watchdog
-	Backup              *backup.Manager        // optional scheduled encrypted state backup manager
-	WorkflowClient      *market.WorkflowClient // active embedded go-workflows durable execution client
-	WorkflowAdminURL    string
-	LoopbackBRC100Auth  bool // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
-	EnableMarket        bool // opt-in flag to enable manual Capsule market/hub tools (disabled by default)
+	Watchdog            *autonomy.Watchdog // optional consensus clock-skew & spend anomaly safety watchdog
+	Backup              *backup.Manager    // optional scheduled encrypted state backup manager
+	LoopbackBRC100Auth  bool               // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
 	DenyList            *policy.DenyList
 	HTTPClient          *http.Client
 }
@@ -83,44 +77,30 @@ type stateCacheKey struct {
 	baseURL    string
 	busSeq     int64
 	dashGen    int64
-	hasWF      bool
 	isOperator bool
 }
 
-// App bundles all Nektar v0.1 HTTP interfaces into one net/http Handler.
+// App bundles all Nektar HTTP interfaces into one net/http Handler.
 type App struct {
-	mem            *memory.Service
-	mkt            *market.Engine
-	broker         *market.Broker
-	disc           *discovery.Service
-	watchdog       *autonomy.Watchdog
-	backupMgr      *backup.Manager
-	toolbox        *Toolbox
-	graceQueue     *extract.GraceQueue
-	mcpSrv         *mcp.Server
-	mcpMu          sync.Mutex
-	clientMCPSrvs  map[string]*mcp.Server
-	priorMCPSrvs   []*mcp.Server
-	cfg            Config
+	mem        *memory.Service
+	disc       *discovery.Service
+	watchdog   *autonomy.Watchdog
+	backupMgr  *backup.Manager
+	toolbox    *Toolbox
+	mcpSrv     *mcp.Server
+	cfg        Config
 	startedAt  time.Time
 	httpClient *http.Client
 	denyList   *policy.DenyList
-	sponsor        *sponsorBreaker
-	handler        http.Handler
+	sponsor    *sponsorBreaker
+	handler    http.Handler
 
 	evMu   sync.Mutex
 	evSubs map[chan []byte]struct{}
 
-	feedMu       sync.Mutex
-	feedSubs     map[string]map[chan shardFeedFrame]struct{}
-	feedSubCount int
-	feedTicketMu sync.Mutex
-	feedTickets  map[string]feedStreamTicket
-
 	rcpVerdictCache *ttlCache[string, cachedReceiptVerdict]
 	stateSF         singleflight.Group
 	stateCache      *ttlCache[stateCacheKey, map[string]any]
-	claimableCache  *ttlCache[string, []ClaimableMatch]
 
 	metricsSF    singleflight.Group
 	metricsCache *ttlCache[string, []byte]
@@ -167,9 +147,6 @@ type App struct {
 	bgWG      sync.WaitGroup
 	closed    bool
 
-	workflowMu      sync.RWMutex
-	workflowAliveFn func() bool
-
 	auth104      *auth104.Server
 	payMu        sync.Mutex
 	payeeClaims  *payee.Claims
@@ -194,16 +171,12 @@ func (a *App) attachMemoryEventBridge(mem *memory.Service) {
 	if mem == nil {
 		return
 	}
-	mem.SetOnSupersede(func(ev memory.SupersessionEvent) {
-		a.BroadcastShardFeedEvent(ev.Shard, "fragment_superseded", ev)
-	})
 	bus := mem.EventBus()
 	if bus == nil {
 		return
 	}
 	sub := bus.Subscribe([]string{
 		"shard:*",
-		"deal:*",
 		"hub:*",
 		"fabric:*",
 		"chain:*",
@@ -225,9 +198,6 @@ func (a *App) attachMemoryEventBridge(mem *memory.Service) {
 				if kind == "" {
 					kind = "memory_updated"
 				}
-				if ev.Topic == "shard:"+memory.PersonalSpace {
-					a.invalidateClientMCPServers()
-				}
 				if kind == "chain_reorg" || ev.Topic == "chain:reorg" {
 					a.rcpVerdictCache.Clear()
 					a.stateCache.Clear()
@@ -246,13 +216,10 @@ func (a *App) attachMemoryEventBridge(mem *memory.Service) {
 }
 
 // NewApp wires MCP Streamable HTTP, Unified Tools API, REST API, BRC-105/402 payment claims,
-// Svelte 5 Dashboard (/state + /events + /pair), Hub, and Workflows.
-func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
+// Dashboard (/state + /events + /pair), and Hub.
+func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 	hc := resolveAppHTTPClient(mem, cfg)
 	disc := cfg.Discovery
-	if disc == nil && cfg.Broker != nil {
-		disc = cfg.Broker.Discovery()
-	}
 	if disc == nil {
 		disc = discovery.New(mem, nil, nil)
 	}
@@ -260,18 +227,15 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	sessionAudit := bstack.NewSessionAuditWriter("session")
 	toolProfile := strings.TrimSpace(cfg.ToolProfile)
 	if toolProfile == "" {
-		if cfg.EnableMarket {
-			toolProfile = "agent"
-		} else {
-			toolProfile = "memory"
-		}
+		toolProfile = "memory"
 	}
-	tb := NewToolbox(mem, mkt, cfg.Broker, disc, cfg.Hub, toolProfile)
+	tb := NewToolbox(mem, disc, cfg.Hub, toolProfile)
 	tb.SetDataDir(cfg.DataDir)
 	HardenDataDirSecretACLs(cfg.DataDir)
 	tb.SetSessionAudit(sessionAudit)
 	if mem != nil && mem.Chain() != nil && mem.Chain().SpendGuard() != nil {
 		restoreSpendGuardLimitsFromKV(mem)
+		restoreKillSwitchFromKV(mem)
 		mem.Chain().SpendGuard().SetAuditHook(func(ev core.SpendAuditEvent) {
 			_, _ = sessionAudit.AppendEvent("spendguard", map[string]any{
 				"op":           ev.Op,
@@ -285,9 +249,6 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 		})
 	}
 	wd := cfg.Watchdog
-	if wd == nil && cfg.Broker != nil {
-		wd = cfg.Broker.Watchdog()
-	}
 	if wd != nil {
 		tb.SetWatchdog(wd)
 	}
@@ -302,39 +263,25 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 		dl = policy.NewDenyListFromEnv(cfg.DataDir)
 	}
 	tel := telemetry.NewCollector(appNetworkName(mem))
-	if cfg.Broker != nil {
-		cfg.Broker.SetTelemetry(tel)
-	}
 	if cfg.Hub != nil {
 		cfg.Hub.SetTelemetry(tel)
 	}
-	graceQ := extract.NewGraceQueue(extract.AutoCaptureUndoGraceWindow)
-	if mem != nil {
-		mem.SetAnchorHoldCheck(graceQ.IsNoteHeldFromAnchor)
-	}
 	app := &App{
-		mem:        mem,
-		mkt:        mkt,
-		broker:     cfg.Broker,
-		disc:       disc,
-		watchdog:   wd,
-		backupMgr:  cfg.Backup,
-		toolbox:    tb,
-		graceQueue: graceQ,
-		mcpSrv:     NewMCPServerWithToolbox(tb),
-		clientMCPSrvs: make(map[string]*mcp.Server),
-		cfg:        cfg,
-		startedAt:  time.Now(),
-		httpClient: hc,
-		denyList:   dl,
+		mem:             mem,
+		disc:            disc,
+		watchdog:        wd,
+		backupMgr:       cfg.Backup,
+		toolbox:         tb,
+		mcpSrv:          NewMCPServerWithToolbox(tb),
+		cfg:             cfg,
+		startedAt:       time.Now(),
+		httpClient:      hc,
+		denyList:        dl,
 		sponsor:         newSponsorBreaker(),
 		tel:             tel,
 		evSubs:          make(map[chan []byte]struct{}),
-		feedSubs:        make(map[string]map[chan shardFeedFrame]struct{}),
-		feedTickets:     make(map[string]feedStreamTicket),
 		rcpVerdictCache: newTTLCache[string, cachedReceiptVerdict](512),
 		stateCache:      newTTLCache[stateCacheKey, map[string]any](8),
-		claimableCache:  newTTLCache[string, []ClaimableMatch](16),
 		metricsCache:    newTTLCache[string, []byte](4),
 		pairCodes:       make(map[string]pairTicket),
 		sessions:        make(map[string]browserSession),
@@ -365,17 +312,6 @@ func NewApp(mem *memory.Service, mkt *market.Engine, cfg Config) (*App, error) {
 	if tb != nil {
 		tb.SetAccessAuditHook(app.recordAccessAudit)
 	}
-	if tb != nil && tb.activity != nil {
-		tb.activity.SetOnActivity(func(_ string, _ bool) {
-			app.BroadcastDashboardEvent("dock_activity")
-		})
-	}
-	if cfg.Broker != nil {
-		cfg.Broker.OnMarketTape(func(event string, ev market.MarketTapeEvent) {
-			evCopy := ev
-			app.BroadcastDashboardPayload(event, &evCopy)
-		})
-	}
 	app.loadOAuthState()
 	app.attachMemoryEventBridge(mem)
 	app.handler = app.buildMux()
@@ -386,82 +322,20 @@ func (a *App) Handler() http.Handler { return a.handler }
 func (a *App) MCP() *mcp.Server      { return a.mcpSrv }
 func (a *App) Toolbox() *Toolbox     { return a.toolbox }
 
-// MCPForRequest resolves (and tracks) a client-tailored *mcp.Server so Streamable HTTP `/mcp`
-// handshakes deliver Hook-Aware Tier-2 InitializeResult.Instructions while receiving live tool-list updates.
-func (a *App) MCPForRequest(r *http.Request) *mcp.Server {
+// MCPForRequest resolves the live *mcp.Server for Streamable HTTP `/mcp` requests.
+func (a *App) MCPForRequest(_ *http.Request) *mcp.Server {
 	if a == nil {
 		return nil
 	}
-	var cid string
-	if r != nil {
-		if auth, ok := CallerAuthFromContext(r.Context()); ok && auth.DockClientID != "" {
-			cid = normalizeDockClientID(auth.DockClientID)
-		}
-		if cid == "" {
-			cid = normalizeDockClientID(r.Header.Get("X-Nektar-Client"))
-		}
-	}
-	if cid == "" {
-		return a.mcpSrv
-	}
-	a.mcpMu.Lock()
-	if existing, ok := a.clientMCPSrvs[cid]; ok && existing != nil {
-		a.mcpMu.Unlock()
-		return existing
-	}
-	a.mcpMu.Unlock()
-
-	srv := NewMCPServerForClient(a.toolbox, cid)
-	a.mcpMu.Lock()
-	if a.clientMCPSrvs == nil {
-		a.clientMCPSrvs = make(map[string]*mcp.Server)
-	}
-	if existing, ok := a.clientMCPSrvs[cid]; ok && existing != nil {
-		a.mcpMu.Unlock()
-		return existing
-	}
-	a.clientMCPSrvs[cid] = srv
-	a.mcpMu.Unlock()
-	return srv
+	return a.mcpSrv
 }
 
-func (a *App) invalidateClientMCPServers() {
-	if a == nil {
-		return
-	}
-	a.mcpMu.Lock()
-	for _, srv := range a.clientMCPSrvs {
-		a.priorMCPSrvs = append(a.priorMCPSrvs, srv)
-	}
-	if len(a.priorMCPSrvs) > 32 {
-		a.priorMCPSrvs = a.priorMCPSrvs[len(a.priorMCPSrvs)-32:]
-	}
-	clear(a.clientMCPSrvs)
-	a.mcpMu.Unlock()
-}
-
-// NotifyMCPToolsListChanged broadcasts `notifications/tools/list_changed` across the default and
-// client-scoped MCP servers whenever a DockGrant or Paused state changes in the daemon.
+// NotifyMCPToolsListChanged broadcasts `notifications/tools/list_changed` across connected MCP sessions.
 func (a *App) NotifyMCPToolsListChanged() {
 	if a == nil || a.toolbox == nil {
 		return
 	}
 	NotifyMCPServerToolsChanged(a.mcpSrv, a.toolbox)
-	a.mcpMu.Lock()
-	srvs := make([]*mcp.Server, 0, len(a.clientMCPSrvs)+len(a.priorMCPSrvs))
-	srvs = append(srvs, a.priorMCPSrvs...)
-	for _, srv := range a.clientMCPSrvs {
-		srvs = append(srvs, srv)
-		a.priorMCPSrvs = append(a.priorMCPSrvs, srv)
-	}
-	if len(a.priorMCPSrvs) > 32 {
-		a.priorMCPSrvs = a.priorMCPSrvs[len(a.priorMCPSrvs)-32:]
-	}
-	clear(a.clientMCPSrvs)
-	a.mcpMu.Unlock()
-	for _, srv := range srvs {
-		NotifyMCPServerToolsChanged(srv, a.toolbox)
-	}
 }
 
 // Close wakes and disconnects active Dashboard SSE streams and drains tracked background goroutines.
@@ -472,9 +346,6 @@ func (a *App) Close() {
 		a.bgMu.Unlock()
 		if a.bgCancel != nil {
 			a.bgCancel()
-		}
-		if a.toolbox != nil {
-			a.toolbox.CloseMDWatchers()
 		}
 		if a.stopCh != nil {
 			close(a.stopCh)
@@ -501,58 +372,13 @@ func (a *App) goBackground(fn func(ctx context.Context)) {
 	}()
 }
 
-// SetWorkflowClient attaches the active WorkflowClient and Admin URL after Broker/HTTP initialization.
-func (a *App) SetWorkflowClient(wc *market.WorkflowClient, adminURL string) {
-	a.workflowMu.Lock()
-	a.cfg.WorkflowClient = wc
-	if adminURL != "" {
-		a.cfg.WorkflowAdminURL = adminURL
-	}
-	a.workflowMu.Unlock()
-}
-
-// SetWorkflowLiveness registers a liveness probe for the embedded go-workflows runtime.
-func (a *App) SetWorkflowLiveness(aliveFn func() bool) {
-	a.workflowMu.Lock()
-	a.workflowAliveFn = aliveFn
-	a.workflowMu.Unlock()
-	if a.toolbox != nil {
-		a.toolbox.SetWorkflowLiveness(aliveFn)
-	}
-}
-
-func (a *App) workflowClient() *market.WorkflowClient {
-	a.workflowMu.RLock()
-	defer a.workflowMu.RUnlock()
-	return a.cfg.WorkflowClient
-}
-
-func (a *App) workflowAdminURL() string {
-	a.workflowMu.RLock()
-	defer a.workflowMu.RUnlock()
-	return a.cfg.WorkflowAdminURL
-}
-
-func (a *App) isWorkflowAlive() bool {
-	a.workflowMu.RLock()
-	fn := a.workflowAliveFn
-	a.workflowMu.RUnlock()
-	return fn == nil || fn()
-}
-
 type dashboardSSEFrame struct {
-	Event string                  `json:"event"`
-	Ts    int64                   `json:"ts"`
-	Tape  *market.MarketTapeEvent `json:"tape,omitempty"`
+	Event string `json:"event"`
+	Ts    int64  `json:"ts"`
 }
 
 // BroadcastDashboardEvent wakes connected Svelte Dashboard SSE subscribers immediately.
 func (a *App) BroadcastDashboardEvent(kind string) {
-	a.BroadcastDashboardPayload(kind, nil)
-}
-
-// BroadcastDashboardPayload pushes a typed live SSE frame (with optional market tape event) to dashboard subscribers.
-func (a *App) BroadcastDashboardPayload(kind string, tape *market.MarketTapeEvent) {
 	a.dashGen.Add(1)
 	a.evMu.Lock()
 	if len(a.evSubs) == 0 {
@@ -563,7 +389,6 @@ func (a *App) BroadcastDashboardPayload(kind string, tape *market.MarketTapeEven
 	raw, err := json.Marshal(dashboardSSEFrame{
 		Event: kind,
 		Ts:    time.Now().UnixMilli(),
-		Tape:  tape,
 	})
 	if err != nil {
 		return
@@ -578,24 +403,14 @@ func (a *App) BroadcastDashboardPayload(kind string, tape *market.MarketTapeEven
 	a.evMu.Unlock()
 }
 
-// MarketEnabled reports whether opt-in market features are active on this server (false by default).
-func (a *App) MarketEnabled() bool {
-	return a != nil && a.cfg.EnableMarket
-}
-
 // BuildStatus computes the live node status payload shared by MCP, REST, and CLI.
-func BuildStatus(ctx context.Context, mem *memory.Service, mkt *market.Engine) map[string]any {
+func BuildStatus(ctx context.Context, mem *memory.Service) map[string]any {
 	shards, _ := mem.ListUserShards() //nolint:contextcheck // memory.Service.ListUserShards has no context parameter
 	addr, _ := mem.Chain().FundAddress()
 	h, _ := mem.Chain().HeightCached(ctx)
-	deals, _ := mem.DB().ListDeals(50) //nolint:contextcheck // store.DB.ListDeals has no context parameter
-	var engDeals []market.DealState
-	if mkt != nil {
-		engDeals = mkt.ListDeals() //nolint:contextcheck // market.Engine.ListDeals has no ctx
-	}
 	spentToday, maxDay, maxFee, txCount := mem.Chain().SpendGuard().Stats()
 	return map[string]any{
-		"version":     "0.1.0",
+		"version":     "0.2.0",
 		"runtime":     "go-single-binary",
 		"network":     mem.Chain().Network(),
 		"height":      h,
@@ -603,6 +418,7 @@ func BuildStatus(ctx context.Context, mem *memory.Service, mkt *market.Engine) m
 		"fundAddress": addr,
 		"balanceSats": mem.Chain().BalanceSats(), //nolint:contextcheck // chain.Port.BalanceSats has no context parameter
 		"utxos":       mem.Chain().UTXOCount(),   //nolint:contextcheck // chain.Port.UTXOCount has no context parameter
+		"killSwitch":  killSwitchActive(mem),
 		"spendGuard": map[string]any{
 			"spentToday": spentToday,
 			"maxPerDay":  maxDay,
@@ -612,8 +428,6 @@ func BuildStatus(ctx context.Context, mem *memory.Service, mkt *market.Engine) m
 		"policyHash": mem.PolicyCommit().Hash, //nolint:contextcheck // memory.Service.PolicyCommit has no context parameter
 		"shards":     shards,
 		"contracts":  contracts.ListArtifacts(),
-		"deals":      deals,
-		"liveDeals":  engDeals,
 		"truthNote":  reasoning.TruthNote,
 	}
 }

@@ -317,7 +317,6 @@ func isUnderTempDir(dataDir string) bool {
 type bridgeClientHeaders struct {
 	name    string
 	version string
-	mcpApps bool
 }
 
 func inspectBridgeInitializeLine(line string, hdr *bridgeClientHeaders) {
@@ -331,10 +330,6 @@ func inspectBridgeInitializeLine(line string, hdr *bridgeClientHeaders) {
 				Name    string `json:"name"`
 				Version string `json:"version"`
 			} `json:"clientInfo"`
-			Capabilities struct {
-				Extensions   map[string]any `json:"extensions"`
-				Experimental map[string]any `json:"experimental"`
-			} `json:"capabilities"`
 		} `json:"params"`
 	}
 	if json.Unmarshal([]byte(line), &env) != nil || env.Method != "initialize" {
@@ -344,9 +339,6 @@ func inspectBridgeInitializeLine(line string, hdr *bridgeClientHeaders) {
 		hdr.name = n
 		hdr.version = strings.TrimSpace(env.Params.ClientInfo.Version)
 	}
-	_, extOK := env.Params.Capabilities.Extensions["io.modelcontextprotocol/ui"]
-	_, expOK := env.Params.Capabilities.Experimental["io.modelcontextprotocol/ui"]
-	hdr.mcpApps = extOK || expOK
 }
 
 func postBridgeLine(ctx context.Context, hc *http.Client, endpoint, bearerToken, line string, hdr bridgeClientHeaders) (*http.Response, error) {
@@ -364,9 +356,6 @@ func postBridgeLine(ctx context.Context, hc *http.Client, endpoint, bearerToken,
 	}
 	if hdr.version != "" {
 		req.Header.Set("X-Nektar-Client-Version", hdr.version)
-	}
-	if hdr.mcpApps {
-		req.Header.Set("X-Nektar-MCP-Apps", "1")
 	}
 	return hc.Do(req)
 }

@@ -319,7 +319,6 @@ func (a *App) handleFragmentEdit(w http.ResponseWriter, r *http.Request) {
 		"seq":                 res.Seq,
 		"commitHash":          res.CommitHash,
 		"branch":              activeBranch,
-		"cascadedDerivations": res.CascadedDerivations,
 	})
 }
 
@@ -454,7 +453,6 @@ func (a *App) handleFragmentRestore(w http.ResponseWriter, r *http.Request) {
 		"seq":                 res.Seq,
 		"commitHash":          res.CommitHash,
 		"branch":              activeBranch,
-		"cascadedDerivations": res.CascadedDerivations,
 	})
 }
 

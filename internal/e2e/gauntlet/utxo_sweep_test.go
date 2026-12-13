@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -71,7 +69,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 	_, err = seller.mem.Chain().Engine().FuelKeeper().WarmFuel(ctx, 8, 1_500)
 	require.NoError(t, err)
 
-	// Publish an OfferAd on Seller so Seller ALSO holds live `nk\x02` PushDrop carrier postage slots!
+	// Warm live `nk\x02` PushDrop carrier postage slots + anchor a memory on Seller!
 	_, err = seller.mem.Remember(ctx, memory.RememberInput{
 		Shard:      "gauntlet/capsule",
 		Text:       "Mainnet UTXO consolidation and 100% cash-out verification capsule.",
@@ -79,13 +77,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	_, err = seller.broker.ArmSell(ctx, market.SellInput{
-		Shard:     "gauntlet/capsule",
-		Domains:   []string{"ops"},
-		PriceSats: 250,
-		AllowRaw:  true,
-	})
-	require.NoError(t, err)
+	require.NoError(t, seller.disc.CarrierTree(nil).WarmStock(ctx))
 
 	// 1. Mint 205 fragmented BRC-29 micropayments (150 sats each, >= DustConsolidateTrigger=200) into Seller!
 	sellerPub := seller.mem.Chain().IdentityPubHex()
@@ -132,22 +124,24 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 	initialPreSweepSats := balAfterCons.SpendableSats
 
 	// 3. Dry-Run Preview MUST match Live 100% Cash-Out Sweep to the single satoshi (and leave 0 sats behind)!
-	dryRes, err := market.ExecuteSafeWalletSweep(ctx, seller.mem.Chain(), seller.disc, seller.broker, market.SweepOffboardRequest{
-		Target:          coldAddr,
+	dryRes, err := seller.mem.Chain().Sweep(ctx, nwallet.SweepArgs{
+		ToAddress:       coldAddr,
 		IncludeCarriers: true,
 		DryRun:          true,
 		MaxPerTx:        50,
+		OverrideGuard:   true,
 	})
 	require.NoError(t, err)
 	require.True(t, dryRes.DryRun)
 	require.Greater(t, dryRes.SweptSats, uint64(0))
 	require.Equal(t, initialPreSweepSats, seller.mem.Chain().BalanceSats(), "dry-run must mutate 0 wallet state")
 
-	liveRes, err := market.ExecuteSafeWalletSweep(ctx, seller.mem.Chain(), seller.disc, seller.broker, market.SweepOffboardRequest{
-		Target:          coldAddr,
+	liveRes, err := seller.mem.Chain().Sweep(ctx, nwallet.SweepArgs{
+		ToAddress:       coldAddr,
 		IncludeCarriers: true,
 		DryRun:          false,
 		MaxPerTx:        50,
+		OverrideGuard:   true,
 	})
 	require.NoError(t, err)
 	require.False(t, liveRes.DryRun)
@@ -155,8 +149,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 	require.Equal(t, dryRes.TotalFeeSats, liveRes.TotalFeeSats)
 
 	// Exact single-satoshi conservation proof:
-	//   - All 1-sat carrier slots (bfinger + nk\x02 market postage slots) are intentionally skipped because
-	//     RevokeCarriers=false avoids paying net-negative miner fees on 1-sat slots.
+	//   - All 1-sat carrier slots are intentionally skipped because RevokeCarriers=false avoids paying net-negative miner fees.
 	//   - Every regular spendable satoshi is swept cleanly: BalanceSats == 0 and
 	//     TargetPayout == InitialPreSweepSats - ExactMinerFees.
 	require.Equal(t, dryRes.SkippedDustSats, liveRes.SkippedDustSats)
@@ -174,8 +167,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 	require.Equal(t, liveRes.SweptSats, coldTarget.mem.Chain().BalanceSats(),
 		"external destination wallet must hold exact SweptSats")
 
-	// 4. Verify `<handle>@domain` BRC-29 sweep with mandatory `tm_bbox` `wallet_remit` delivery!
-	// Register `alice@<hubHTTPBare>` via BRC-169 well-known handle registry + bfinger AnnounceSelf.
+	// 4. Verify `<handle>@domain` BRC-29 sweep resolution and exact BRC-29 internalization!
 	hubHTTPBare := strings.TrimPrefix(strings.TrimPrefix(hubHost.ts.URL, "http://"), "https://")
 	handleRecipient := openGauntletNode(t, ctx, gauntletNodeOpts{
 		name:       "alice@" + hubHTTPBare,
@@ -204,7 +196,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 		payer.mem.Chain().IdentityPubHex(), "seed", nil)
 	require.NoError(t, err)
 
-	// Register `alice@<hubHTTPBare>` on BRC-169 resolver + bfinger via AnnounceSelf!
+	// Register `alice@<hubHTTPBare>` on BRC-169 resolver + bfinger!
 	_, err = hubHost.disc.RegisterHandleRecord(discovery.RegisteredHandle{
 		Handle:         "alice",
 		Domain:         hubHTTPBare,
@@ -212,12 +204,14 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 		Messagebox:     office,
 	})
 	require.NoError(t, err)
-	_, err = handleRecipient.broker.AnnounceSelf(ctx)
+	_, err = handleRecipient.disc.PublishFingerProfileCtx(ctx, map[string]string{
+		"handle":     "alice@" + hubHTTPBare,
+		"messagebox": office,
+	})
 	require.NoError(t, err)
-	handleRecipient.broker.EnsureLivePostageSlots(ctx, 4)
 	recipBalBefore := handleRecipient.mem.Chain().BalanceSats()
 
-	// Sweep a fresh wallet (`offboarder`) directly to `alice@<hubHTTPBare>`!
+	// Sweep a fresh wallet (`offboarder`) directly to resolved `alice@<hubHTTPBare>` BRC-29 pubkey!
 	offboarder := openGauntletNode(t, ctx, gauntletNodeOpts{
 		name:       "offboarder",
 		shared:     shared,
@@ -225,16 +219,28 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 		bboxOffice: office,
 		withHTTP:   true,
 	})
-	hSweepRes, err := market.ExecuteSafeWalletSweep(ctx, offboarder.mem.Chain(), offboarder.disc, offboarder.broker, market.SweepOffboardRequest{
-		Target: "alice@" + hubHTTPBare,
+	resolvedPeer, err := offboarder.disc.ResolveAgentCtx(ctx, "alice@"+hubHTTPBare)
+	require.NoError(t, err)
+	require.Equal(t, handleRecipient.mem.Chain().IdentityPubHex(), resolvedPeer.Pub)
+
+	hSweepRes, err := offboarder.mem.Chain().Sweep(ctx, nwallet.SweepArgs{
+		ToIdentityKey: resolvedPeer.Pub,
+		OverrideGuard: true,
 	})
 	require.NoError(t, err)
 	require.Equal(t, uint64(0), offboarder.mem.Chain().BalanceSats())
 	require.Greater(t, hSweepRes.SweptSats, uint64(0))
+	require.Equal(t, len(hSweepRes.BEEFs), len(hSweepRes.Remittances))
 
-	// Drain bbox inbox on handleRecipient and verify exact BRC-29 internalization!
-	require.Eventually(t, func() bool {
-		handleRecipient.broker.DrainBboxInboxNow(ctx)
-		return handleRecipient.mem.Chain().BalanceSats() == recipBalBefore+hSweepRes.SweptSats
-	}, 20*time.Second, 50*time.Millisecond, "recipient handle must internalize exact BRC-29 swept satoshis via bbox")
+	// Internalize swept BRC-29 remittances on handleRecipient and verify exact satoshi conservation!
+	for i, rem := range hSweepRes.Remittances {
+		_, iErr := handleRecipient.mem.Chain().InternalizeBRC29(
+			ctx, hSweepRes.BEEFs[i], rem.OutputIndex,
+			rem.DerivationPrefix, rem.DerivationSuffix, rem.SenderIdentityKey,
+			"sweep-remit", []string{"sweep"},
+		)
+		require.NoError(t, iErr)
+	}
+	require.Equal(t, recipBalBefore+hSweepRes.SweptSats, handleRecipient.mem.Chain().BalanceSats(),
+		"recipient handle must internalize exact BRC-29 swept satoshis")
 }

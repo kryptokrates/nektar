@@ -45,67 +45,6 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 		}
 		return jsonResourceResult(req.Params.URI, map[string]any{"memories": repos, "repos": repos, "count": len(repos)}), nil
 	})
-
-	appResourceMeta := mcp.Meta{
-		"ui": map[string]any{
-			"prefersBorder": false,
-			"csp": map[string]any{
-				"connectDomains":  []string{},
-				"resourceDomains": []string{},
-			},
-		},
-	}
-
-	srv.AddResource(&mcp.Resource{
-		URI:         MCPAppGroundedAnswerURI,
-		Name:        "Nektar Grounded Answer View (MCP App)",
-		Description: "Interactive SEP-1865 MCP App rendering grounded answers with highlighted memory phrases, hoverable correlated-memory cards, and receipt verification actions.",
-		MIMEType:    MCPAppMIMEType,
-		Meta:        appResourceMeta,
-	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return &mcp.ReadResourceResult{
-			Contents: []*mcp.ResourceContents{{
-				URI:      req.Params.URI,
-				MIMEType: MCPAppMIMEType,
-				Text:     buildMCPAppGroundedAnswerHTML(),
-				Meta:     appResourceMeta,
-			}},
-		}, nil
-	})
-
-	srv.AddResource(&mcp.Resource{
-		URI:         MCPAppWalletSwitchboardURI,
-		Name:        "Nektar Wallet Switchboard (MCP App)",
-		Description: "Interactive SEP-1865 MCP App with 1-click Amber Testnet (:18430) <-> Emerald Mainnet (:18420) toggle, live sats & pre-split fuel UTXO pool, QR code, SpendGuard sliders, and 1-click Testnet faucet.",
-		MIMEType:    MCPAppMIMEType,
-		Meta:        appResourceMeta,
-	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return &mcp.ReadResourceResult{
-			Contents: []*mcp.ResourceContents{{
-				URI:      req.Params.URI,
-				MIMEType: MCPAppMIMEType,
-				Text:     buildMCPAppWalletSwitchboardHTML(tb.MintUIApprovalCapabilityToken()),
-				Meta:     appResourceMeta,
-			}},
-		}, nil
-	})
-
-	srv.AddResource(&mcp.Resource{
-		URI:         MCPAppMarketExplorerURI,
-		Name:        "Nektar Market Explorer (MCP App)",
-		Description: "Interactive SEP-1865 MCP App for Capsule & Pay-Per-Call WASM Box discovery, atomic multi-payee basis-point split preview, and 1-click Box test execution.",
-		MIMEType:    MCPAppMIMEType,
-		Meta:        appResourceMeta,
-	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return &mcp.ReadResourceResult{
-			Contents: []*mcp.ResourceContents{{
-				URI:      req.Params.URI,
-				MIMEType: MCPAppMIMEType,
-				Text:     buildMCPAppMarketExplorerHTML(),
-				Meta:     appResourceMeta,
-			}},
-		}, nil
-	})
 }
 
 func jsonResourceResult(uri string, payload any) *mcp.ReadResourceResult {

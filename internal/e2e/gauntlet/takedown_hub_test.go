@@ -9,16 +9,15 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/bsv-blockchain/go-sdk/overlay/lookup"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/store"
 )
 
 // TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection executes Scenario 5 of the Mainnet Chaos Gauntlet:
@@ -93,12 +92,30 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		withHTTP: true,
 	})
 
-	_, err = market.ApprovePolicyPreset(sellerGood.mem.DB(), sellerGood.eng.Policy(), "seller", nil, "gauntlet")
-	require.NoError(t, err)
-	_, err = market.ApprovePolicyPreset(sellerBad.mem.DB(), sellerBad.eng.Policy(), "seller", nil, "gauntlet")
-	require.NoError(t, err)
+	publishAd := func(node *gauntletNode, offerID, shard, domain, leaf string) {
+		t.Helper()
+		off := bstack.OfferAd{
+			OfferID:   offerID,
+			Pub:       node.disc.AnnouncePubHex(),
+			Net:       "memory",
+			Domains:   []string{domain},
+			PriceSats: 120,
+			Shard:     shard,
+			Leaf:      leaf,
+			Revision:  1,
+			Exp:       time.Now().Add(time.Hour).UnixMilli(),
+		}
+		sig, sErr := bstack.SignArtifactWithSigner(node.disc.AnnounceKey(), off)
+		require.NoError(t, sErr)
+		payload, pErr := bstack.NewOfferPayload(bstack.SignedOffer{Offer: off, Sig: sig})
+		require.NoError(t, pErr)
+		topics := bstack.TopicsForMarketAd("memory", []string{domain}, "")
+		submitted, bErr := node.disc.BuildAndSubmitMarketAd(ctx, node.disc.AnnounceKey(), payload, []string{hub1.hubTS.URL}, topics)
+		require.NoError(t, bErr)
+		require.Greater(t, submitted, 0)
+	}
 
-	_, err = sellerGood.mem.Remember(ctx, memory.RememberInput{
+	goodRem, err := sellerGood.mem.Remember(ctx, memory.RememberInput{
 		Shard:      "good/capsule",
 		Text:       "Clean verifiable European energy grid research capsule.",
 		Source:     "gauntlet",
@@ -107,19 +124,12 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	require.NoError(t, sellerGood.mem.DB().SaveSellListing(store.SellListing{
-		Shard:     "good/capsule",
-		PriceSats: 120,
-		Domains:   []string{"science"},
-		AllowRaw:  true,
-		Active:    true,
-	}))
-	sellerGood.broker.SyncCatalogOffer(ctx, "good/capsule")
+	publishAd(sellerGood, "off-good-1", "good/capsule", "science", goodRem.Leaf)
 	goodEvs := lookupHubOffersByDomain(t, ctx, hub1, "science")
 	require.NotEmpty(t, goodEvs)
 	goodCount := len(goodEvs)
 
-	_, err = sellerBad.mem.Remember(ctx, memory.RememberInput{
+	badRem, err := sellerBad.mem.Remember(ctx, memory.RememberInput{
 		Shard:      "illegal/capsule",
 		Text:       "Compromised abusive payload subject to EU DSA takedown notice.",
 		Source:     "gauntlet",
@@ -128,14 +138,7 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	require.NoError(t, sellerBad.mem.DB().SaveSellListing(store.SellListing{
-		Shard:     "illegal/capsule",
-		PriceSats: 120,
-		Domains:   []string{"contraband"},
-		AllowRaw:  true,
-		Active:    true,
-	}))
-	sellerBad.broker.SyncCatalogOffer(ctx, "illegal/capsule")
+	publishAd(sellerBad, "off-bad-1", "illegal/capsule", "contraband", badRem.Leaf)
 	badEvs := lookupHubOffersByDomain(t, ctx, hub1, "contraband")
 	require.NotEmpty(t, badEvs)
 	badTxIDs := make([]string, 0, len(badEvs))

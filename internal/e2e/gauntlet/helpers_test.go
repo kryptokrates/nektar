@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -29,9 +27,7 @@ type gauntletNode struct {
 	name    string
 	dataDir string
 	mem     *memory.Service
-	eng     *market.Engine
 	disc    *discovery.Service
-	broker  *market.Broker
 	app     *server.App
 	ts      *httptest.Server
 	hubNode *hub.Node
@@ -123,49 +119,31 @@ func openGauntletNode(t *testing.T, ctx context.Context, opts gauntletNodeOpts) 
 		hubURLs = []string{hubTS.URL}
 	}
 
-	eng := market.NewEngine(mem, market.DefaultPolicy())
-	t.Cleanup(func() { _ = eng.CloseWorkflows() })
-
 	disc := discovery.New(mem, hubURLs, nil)
-	br := market.NewBroker(mem, eng, disc, market.BrokerConfig{
-		Handle:         opts.name,
-		IsHub:          opts.withHub,
-		BboxOffice:     bboxOffice,
-		CollectTimeout: 2 * time.Second,
-		GraceTimeout:   50 * time.Millisecond,
-	})
-	t.Cleanup(market.AttachTestWorkflows(br))
-	t.Cleanup(func() { br.Stop() })
-
 	gn := &gauntletNode{
 		name:    opts.name,
 		dataDir: dir,
 		mem:     mem,
-		eng:     eng,
 		disc:    disc,
-		broker:  br,
 		hubNode: hubNode,
 		hubTS:   hubTS,
 	}
 	if opts.withHTTP {
-		var pubURL, overlayOrigin string
+		var overlayOrigin string
 		if hubTS != nil {
 			overlayOrigin = hubTS.URL
 		}
-		app, err := server.NewApp(mem, eng, server.Config{
+		app, err := server.NewApp(mem, server.Config{
 			DataDir:       dir,
 			APIToken:      opts.apiToken,
 			OperatorToken: opts.operatorToken,
 			OverlayOrigin: overlayOrigin,
 			Hub:           hubNode,
 			Discovery:     disc,
-			Broker:        br,
 			DenyList:      opts.denyList,
 		})
 		require.NoError(t, err)
 		ts := httptest.NewServer(app.Handler())
-		pubURL = ts.URL
-		br.SetPublicURL(pubURL)
 		t.Cleanup(func() {
 			ts.CloseClientConnections()
 			ts.Close()
@@ -174,5 +152,6 @@ func openGauntletNode(t *testing.T, ctx context.Context, opts gauntletNodeOpts) 
 		gn.app = app
 		gn.ts = ts
 	}
+	_ = bboxOffice
 	return gn
 }

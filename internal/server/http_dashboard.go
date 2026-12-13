@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -41,13 +40,12 @@ func (a *App) BuildDashboardState(ctx context.Context, baseURL string) map[strin
 		baseURL:    baseURL,
 		busSeq:     busSeq,
 		dashGen:    a.dashGen.Load(),
-		hasWF:      a.workflowClient() != nil,
 		isOperator: isOp,
 	}
 	if cached, ok := a.stateCache.Get(sKey); ok {
 		return cached
 	}
-	sfKey := fmt.Sprintf("%s|%d|%d|%t|%t", sKey.baseURL, sKey.busSeq, sKey.dashGen, sKey.hasWF, sKey.isOperator)
+	sfKey := fmt.Sprintf("%s|%d|%d|%t", sKey.baseURL, sKey.busSeq, sKey.dashGen, sKey.isOperator)
 	val, _, _ := a.stateSF.Do(sfKey, func() (any, error) { //nolint:contextcheck // singleflight shares state snapshot across concurrent callers
 		if cached, ok := a.stateCache.Get(sKey); ok {
 			return cached, nil
@@ -72,29 +70,19 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 	if dErr != nil {
 		draftRecs = max(0, totalRecs-anchoredRecs)
 	}
-	rcps, _ := a.mem.DB().ListReceipts(50)             //nolint:contextcheck // store.DB has no context parameter
-	deals, _ := a.mem.DB().ListDeals(100)              //nolint:contextcheck // store.DB has no context parameter
-	listings, _ := a.mem.DB().ListSellListings()       //nolint:contextcheck // store.DB has no context parameter
-	policies, _ := a.mem.DB().ListOperatorPolicies()   //nolint:contextcheck // store.DB has no context parameter
+	rcps, _ := a.mem.DB().ListReceipts(50)               //nolint:contextcheck // store.DB has no context parameter
+	policies, _ := a.mem.DB().ListOperatorPolicies()     //nolint:contextcheck // store.DB has no context parameter
 	pendingApprs, _ := a.mem.DB().ListPendingApprovals() //nolint:contextcheck // store.DB has no context parameter
 
-	rcpSec := a.buildDashboardReceipts(ctx, rcps, deals, cutoff24h, anchoredRecs)
+	rcpSec := a.buildDashboardReceipts(ctx, rcps, cutoff24h, anchoredRecs)
 	polSec := a.buildDashboardPolicies(policies)
-	netSec := a.buildDashboardMarketAndNet(ctx, listings)
-	autoSec := a.buildDashboardAutomation(ctx, deals, listings, pendingApprs)
+	netSec := a.buildDashboardNet()
+	autoSec := a.buildDashboardAutomation(pendingApprs)
 	treasury, bal := a.buildDashboardTreasury(ctx, rcpSec, polSec)
 
 	repos, _ := a.mem.ListRepos(ctx)
 	if repos == nil {
 		repos = []memory.RepoSummary{}
-	}
-	var adminURL any
-	if u := a.workflowAdminURL(); u != "" {
-		adminURL = u
-	}
-	var pushURL any
-	if a.broker != nil && a.broker.PublicURL() != "" {
-		pushURL = a.broker.PublicURL()
 	}
 	coverage := 0.0
 	if totalRecs > 0 {
@@ -102,15 +90,13 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 	}
 
 	out := map[string]any{
-		"network":       a.mem.Chain().Network(),
-		"marketEnabled": a.MarketEnabled(),
-		"model":         "nektar/v0.1-go",
-		"pub":           shortStr(a.mem.Chain().IdentityPubHex(), 20),
-		"identity":      a.buildBfingerIdentityState(),
-		"uptimeSec":     int64(time.Since(a.startedAt).Seconds()),
-		"hub":           a.buildDashboardHubState(cutoff24h), //nolint:contextcheck // hub.Store has no context parameter
+		"network":   a.mem.Chain().Network(),
+		"model":     "nektar/v0.2-go",
+		"pub":       shortStr(a.mem.Chain().IdentityPubHex(), 20),
+		"identity":  a.buildBfingerIdentityState(),
+		"uptimeSec": int64(time.Since(a.startedAt).Seconds()),
+		"hub":       a.buildDashboardHubState(cutoff24h), //nolint:contextcheck // hub.Store has no context parameter
 		"loop": buildDashboardLoop(dashboardLoopInput{
-			marketEnabled:   a.MarketEnabled(),
 			totalRecs:       totalRecs,
 			anchoredRecs:    anchoredRecs,
 			rcpCount:        len(rcps),
@@ -135,21 +121,17 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 			"coverage": coverage,
 			"prover":   "SPV + Rúnar + Mangle",
 		},
-		"repos":        repos,
-		"feed":         a.buildDashboardFeedForCaller(ctx, isOp, repos),
-		"cascadeInbox": a.buildDashboardCascadeInbox(ctx, isOp),
-		"autonomy":     a.buildDashboardAutonomy(),
-		"market":       netSec.marketRows,
-		"marketTape":   autoSec.marketTape,
+		"repos":    repos,
+		"feed":     a.buildDashboardFeedForCaller(ctx, isOp, repos),
+		"autonomy": a.buildDashboardAutonomy(),
 		"net": map[string]any{
 			"hosts": netSec.hostRows, "seeds": discovery.DefaultSeedHosts(a.mem.Chain().Network()),
-			"slots": map[string]int{"peers": len(netSec.peers), "bounties": len(netSec.unmatchedWants), "listings": len(listings)},
-			"boot": "lightbsv-v1", "push": pushURL, "peers": netSec.peers, "bounties": []any{},
-			"liquidity": netSec.liquidity, "unmatchedWants": netSec.unmatchedWants, "withholdings": netSec.withholdings,
+			"slots": map[string]int{"peers": len(netSec.peers)},
+			"boot":  "lightbsv-v1", "peers": netSec.peers,
+			"withholdings": netSec.withholdings,
 		},
 		"automation": map[string]any{
-			"pending": autoSec.pendingRows, "standingOrders": autoSec.standingOrders, "ops": autoSec.ops, "deals": autoSec.dealFeed,
-			"rt": map[string]any{"executor": autoSec.rtExecutor, "adminUrl": adminURL, "pending": autoSec.rtPending, "nextAt": autoSec.rtNextAt, "journal": autoSec.rtJournal},
+			"pending": autoSec.pendingRows,
 		},
 		"share":         map[string]any{"enabled": true, "url": baseURL + "/card"},
 		"keyLifecycle":  a.buildKeyLifecycleState(),
@@ -160,28 +142,9 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 			"policies": polSec.policyRows,
 			"hosts":    map[string]any{"env": netSec.envHosts, "added": netSec.addedHosts, "blocked": netSec.blockedHosts},
 		},
+		"anchorPolicy": a.getAnchorPolicy(),
+		"hubs":         a.buildDashboardHubSnapshot(netSec),
 	}
-	a.attachRetentionHooks(ctx, out, netSec.unmatchedWants, listings)
-	claimableList, _ := out["claimable"].([]ClaimableMatch)
-	hubsSnap := a.buildDashboardHubSnapshot(netSec)
-	netOffers := a.buildNetworkOffers(ctx, netSec.peers, hubsSnap)
-	activeCedar := a.buildActiveCedarPolicy(policies)
-	spentToday, _ := a.mem.DB().DailySpend("market_daily_spend") //nolint:contextcheck // store.DB has no ctx
-	out["anchorPolicy"] = a.getAnchorPolicy()
-	out["hubs"] = hubsSnap
-	out["networkOffers"] = netOffers
-	out["marketBook"] = a.buildDashboardMarketBook(marketBookBuildInput{
-		ActivePolicy:   activeCedar,
-		Listings:       listings,
-		NetOffers:      netOffers,
-		Claimable:      claimableList,
-		Wants:          netSec.unmatchedWants,
-		Deals:          deals,
-		Hubs:           hubsSnap,
-		MutedSellers:   a.mem.DB().MutedSellers(), //nolint:contextcheck // store.DB has no ctx
-		TotalNotebooks: len(repos),
-		SpentToday:     spentToday,
-	})
 	return out
 }
 
@@ -190,8 +153,12 @@ func (a *App) buildDashboardTreasury(ctx context.Context, rcpSec dashboardReceip
 	balBreakdown, _ := a.mem.Chain().Balance(ctx)
 	bal := balBreakdown.SpendableSats
 	feeRate := a.mem.Chain().FeeRateSatPerKB(ctx)
-	dailySpent, _ := a.mem.DB().DailySpend("market_daily_spend") //nolint:contextcheck // store.DB.DailySpend has no context parameter
-	spent := max(rcpSec.spent, dailySpent)
+	var spent uint64
+	if sg := a.mem.Chain().SpendGuard(); sg != nil {
+		spent, _, _, _ = sg.Stats()
+	}
+	spent = max(rcpSec.spent, spent)
+	dailySpent := spent
 
 	custody := "embedded"
 	if a.mem.Chain().WalletMode() == "client" {
@@ -250,7 +217,6 @@ func (a *App) buildDashboardTreasury(ctx context.Context, rcpSec dashboardReceip
 }
 
 type dashboardLoopInput struct {
-	marketEnabled   bool
 	totalRecs       int
 	anchoredRecs    int
 	rcpCount        int
@@ -260,30 +226,18 @@ type dashboardLoopInput struct {
 }
 
 func buildDashboardLoop(in dashboardLoopInput) map[string]any {
-	var steps []map[string]any
 	nextStep := "verify"
-	if !in.marketEnabled {
-		steps = []map[string]any{
-			{"name": "remember", "done": in.totalRecs > 0},
-			{"name": "anchor", "done": in.anchoredRecs > 0},
-			{"name": "prove", "done": in.rcpCount > 0},
-			{"name": "verify", "done": in.rcpCount > 0 && in.anchoredRecs > 0},
-		}
-	} else {
-		nextStep = "trade & earn"
-		steps = []map[string]any{
-			{"name": "memory seeded", "done": in.totalRecs > 0},
-			{"name": "receipt issued", "done": in.rcpCount > 0},
-			{"name": "wallet funded", "done": in.bal > 0},
-			{"name": "policy approved", "done": in.hasActivePolicy},
-			{"name": "network joined", "done": in.activeHostCount > 0},
-		}
+	steps := []map[string]any{
+		{"name": "remember", "done": in.totalRecs > 0},
+		{"name": "anchor", "done": in.anchoredRecs > 0},
+		{"name": "prove", "done": in.rcpCount > 0},
+		{"name": "verify", "done": in.rcpCount > 0 && in.anchoredRecs > 0},
 	}
 	doneCount := 0
 	for _, st := range steps {
 		if st["done"].(bool) {
 			doneCount++
-		} else if nextStep == "verify" || nextStep == "trade & earn" {
+		} else if nextStep == "verify" {
 			nextStep = st["name"].(string)
 		}
 	}
@@ -310,18 +264,13 @@ func (a *App) buildDashboardHubState(_ int64) map[string]any {
 }
 
 // buildDashboardAutonomy exposes live Watchdog (consensus BSV PoW MTP clock-skew + circuit breaker),
-// operator kill switch, BRC-42 encrypted backups, and Grade S subscription supervision status.
+// operator kill switch (SpendGuard + KV), and BRC-42 encrypted backups status.
 func (a *App) buildDashboardAutonomy() map[string]any {
-	out := map[string]any{}
-	if a.mkt != nil && a.mkt.Policy() != nil {
-		kill, _, _, _, _, _, _ := a.mkt.Policy().Snapshot() //nolint:contextcheck // spendpolicy.Policy.Snapshot has no context parameter
-		out["killSwitch"] = kill
+	out := map[string]any{
+		"killSwitch": killSwitchActive(a.mem),
 	}
 	if a.watchdog != nil {
 		out["watchdog"] = a.watchdog.Status()
-	}
-	if a.broker != nil && a.broker.Subscriptions() != nil {
-		out["subscriptions"] = a.broker.Subscriptions().Status()
 	}
 	if a.backupMgr != nil {
 		out["backup"] = a.backupMgr.Status()
@@ -354,8 +303,6 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 			}
 		}
 	}
-	boughtMap := buildBoughtProvenanceMap(a.mem.DB())
-	pausedSet, _ := a.mem.DB().PausedNotes()
 	commitMetaByShard := make(map[string]map[string]memrepo.CommitObject, 8)
 	feedRows := make([]map[string]any, 0, len(frags))
 	for _, f := range frags {
@@ -382,7 +329,6 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 		if len(branches) == 0 {
 			branches = []string{"main"}
 		}
-		origin, purch := fragmentOriginAndPurchase(f.Shard, "", boughtMap)
 		cMeta, hasCM := commitMetaByShard[f.Shard]
 		if !hasCM {
 			cMeta = a.loadCommitMetaMap(ctx, f.Shard)
@@ -425,11 +371,10 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 			"commitHash":     f.CommitHash,
 			"activeBranch":   activeBranch,
 			"branches":       branches,
-			"origin":         origin,
+			"origin":         "mine",
 			"source":         prov.Source,
 			"sessionId":      f.SessionID,
 			"derivedFromIds": f.DerivedFromIDs,
-			"paused":         pausedSet[fmt.Sprintf("%s#%d", f.Shard, f.Seq)],
 			"revisions":      revs,
 			"aorgKind":       aorgKind,
 			"keyEpoch":       keyEpoch,
@@ -440,9 +385,6 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 		}
 		if len(refines) > 0 {
 			row["refines"] = refines
-		}
-		if purch != nil {
-			row["purchase"] = purch
 		}
 		feedRows = append(feedRows, row)
 	}
@@ -664,7 +606,7 @@ func (a *App) handleDashboardBacklinks(w http.ResponseWriter, r *http.Request) {
 		if f.Forgotten || (f.Shard == shard && (seq == 0 || f.Seq == seq)) {
 			continue
 		}
-		if isInternalSkillShard(f.Shard, "") {
+		if memory.IsSystemShard(f.Shard) {
 			continue
 		}
 		txt := a.dashboardFeedText(ctx, isOp, !isOp && f.Level > 0, f)
@@ -790,89 +732,4 @@ func (a *App) handleDashboardSSE(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
-}
-
-func (a *App) buildDashboardCascadeInbox(ctx context.Context, isOp bool) []memory.CascadeEvent {
-	if !isOp || a == nil || a.mem == nil {
-		return []memory.CascadeEvent{}
-	}
-	inbox, err := a.mem.ListCascadeInbox(ctx)
-	if err != nil || inbox == nil {
-		return []memory.CascadeEvent{}
-	}
-	return inbox
-}
-
-func (a *App) handleAckCascadeInbox(w http.ResponseWriter, r *http.Request) {
-	cc := CallerContextFor(r.Context(), policy.Principal{})
-	if cc.FromHTTP && !cc.IsOperator {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authorization required to acknowledge cascade inbox"})
-		return
-	}
-	var body struct {
-		IDs    []string `json:"ids,omitempty"`
-		AckAll bool     `json:"ackAll,omitempty"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil && err != io.EOF {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	rcpHash, count, err := a.mem.AckCascadeInbox(r.Context(), body.IDs, body.AckAll || len(body.IDs) == 0)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.BroadcastDashboardEvent("cascade_ack")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          true,
-		"receiptHash": rcpHash,
-		"acked":       count,
-	})
-}
-
-func (a *App) handleListCascadeSubscribers(w http.ResponseWriter, r *http.Request) {
-	repo := strings.TrimSpace(r.PathValue("repo"))
-	subs := a.mem.ListCascadeSubscribers(repo)
-	if subs == nil {
-		subs = []memory.CascadeSubscriber{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          true,
-		"memory":      repo,
-		"subscribers": subs,
-	})
-}
-
-func (a *App) handleRegisterCascadeSubscriber(w http.ResponseWriter, r *http.Request) {
-	repo := strings.TrimSpace(r.PathValue("repo"))
-	var body struct {
-		RecipientPub  string   `json:"recipientPub"`
-		BboxOffice    string   `json:"bboxOffice,omitempty"`
-		RelayHosts    []string `json:"relayHosts,omitempty"`
-		AllowTextSync *bool    `json:"allowTextSync,omitempty"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	allowSync := true
-	if body.AllowTextSync != nil {
-		allowSync = *body.AllowTextSync
-	}
-	saved, err := a.mem.RegisterCascadeSubscriber(memory.CascadeSubscriber{
-		Shard:         repo,
-		RecipientPub:  body.RecipientPub,
-		BboxOffice:    body.BboxOffice,
-		RelayHosts:    body.RelayHosts,
-		AllowTextSync: allowSync,
-		Source:        "operator",
-	})
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"subscriber": saved,
-	})
 }

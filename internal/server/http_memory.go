@@ -17,7 +17,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/buildinfo"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -31,9 +30,6 @@ func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		if cName := strings.TrimSpace(r.Header.Get("X-Nektar-Client")); cName != "" && a.toolbox != nil && a.toolbox.activity != nil {
-			a.toolbox.activity.Record(cName, strings.TrimSpace(r.Header.Get("X-Nektar-Client-Version")), name)
-		}
 		res, err := a.toolbox.Call(r.Context(), name, raw)
 		if err != nil {
 			status := http.StatusBadRequest
@@ -46,7 +42,7 @@ func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
 		if name == "recall" || name == "groundedAnswer" {
 			a.recordTTFV()
 		}
-		if name == "remember" || name == "groundedAnswer" || name == "want" || name == "sell" || name == "anchor" {
+		if name == "remember" || name == "groundedAnswer" || name == "anchor" {
 			a.BroadcastDashboardEvent("tool:" + name)
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -56,21 +52,14 @@ func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) buildPublicCardSummary() map[string]any {
 	receipts, _ := a.mem.DB().ListReceipts(1000)
-	deals, _ := a.mem.DB().ListDeals(500)
-	var earned uint64
-	for _, d := range deals {
-		if d.Role == "seller" && d.Status == "settled" && d.PaymentTxID != "" {
-			earned += d.PriceSats
-		}
-	}
 	return map[string]any{
 		"version":         buildinfo.CleanVersion(),
 		"protocolVersion": buildinfo.APIProtocolVersion,
 		"identityPub":     a.mem.Chain().IdentityPubHex(),
-		"network":      a.mem.Chain().Network(),
-		"receiptCount": len(receipts),
-		"earnedSats":   earned,
-		"truthNote":    reasoning.TruthNote,
+		"network":         a.mem.Chain().Network(),
+		"receiptCount":    len(receipts),
+		"earnedSats":      uint64(0),
+		"truthNote":       reasoning.TruthNote,
 	}
 }
 
@@ -232,111 +221,6 @@ func (a *App) handleCatchUp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (a *App) handleDeviceSyncStatus(w http.ResponseWriter, _ *http.Request) {
-	if a.toolbox == nil || a.toolbox.broker == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": false, "available": false})
-		return
-	}
-	writeJSON(w, http.StatusOK, a.toolbox.broker.DeviceSyncStatus())
-}
-
-type deviceSyncHTTPReq struct {
-	Action      string `json:"action"` // enable | disable | status | now | push | pull | share | join | revoke | flush_anchor
-	Memory      string `json:"memory,omitempty"`
-	Enabled     *bool  `json:"enabled,omitempty"`
-	Peer        string `json:"peer,omitempty"`
-	Mutual      bool   `json:"mutual,omitempty"`
-	PriceSats   uint64 `json:"priceSats,omitempty"`
-	DurationSec int64  `json:"durationSec,omitempty"`
-	BlogsStream string `json:"blogsStream,omitempty"`
-	BorgHall    string `json:"borgHall,omitempty"`
-	Invite      string `json:"invite,omitempty"`
-}
-
-func (a *App) resolveSyncPeerPub(raw string) string {
-	peerPub := strings.TrimSpace(raw)
-	if len(peerPub) != 66 && a.disc != nil {
-		if p, ok := a.disc.ResolveHandle(peerPub); ok && p.Pub != "" {
-			return p.Pub
-		}
-	}
-	return peerPub
-}
-
-func (a *App) handleDeviceSync(w http.ResponseWriter, r *http.Request) {
-	if a.toolbox == nil || a.toolbox.broker == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "device sync broker unavailable"})
-		return
-	}
-	var in deviceSyncHTTPReq
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<18)).Decode(&in); err != nil && err != io.EOF {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if in.Enabled != nil {
-		if err := a.toolbox.broker.SetDeviceSyncEnabled(*in.Enabled); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-	}
-	res, status, err := a.execDeviceSyncAction(r.Context(), in)
-	if err != nil {
-		writeJSON(w, status, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) execDeviceSyncAction(ctx context.Context, in deviceSyncHTTPReq) (any, int, error) {
-	switch strings.ToLower(strings.TrimSpace(in.Action)) {
-	case "enable":
-		if err := a.toolbox.broker.SetDeviceSyncEnabled(true); err != nil {
-			return nil, http.StatusInternalServerError, err
-		}
-		return a.toolbox.broker.DeviceSyncStatus(), http.StatusOK, nil
-	case "disable":
-		if err := a.toolbox.broker.SetDeviceSyncEnabled(false); err != nil {
-			return nil, http.StatusInternalServerError, err
-		}
-		return a.toolbox.broker.DeviceSyncStatus(), http.StatusOK, nil
-	case "status":
-		return a.toolbox.broker.DeviceSyncStatus(), http.StatusOK, nil
-	case "push":
-		if res, err := a.toolbox.broker.PublishSubscriptionDelta(ctx, in.Memory); err == nil {
-			return res, http.StatusOK, nil
-		}
-		res, err := a.toolbox.broker.PushDeviceSyncDelta(ctx, in.Memory)
-		return res, http.StatusBadRequest, err
-	case "share":
-		res, err := a.toolbox.broker.ShareMemorySubscription(ctx, market.UnifiedSubShareInput{
-			Memory:      in.Memory,
-			PeerPub:     a.resolveSyncPeerPub(in.Peer),
-			Mutual:      in.Mutual,
-			PriceSats:   in.PriceSats,
-			DurationSec: in.DurationSec,
-			BlogsStream: in.BlogsStream,
-			BorgHall:    in.BorgHall,
-			SendBbox:    true,
-		})
-		return res, http.StatusBadRequest, err
-	case "join":
-		sub, err := a.toolbox.broker.JoinMemorySubscription(ctx, market.UnifiedSubJoinInput{
-			InviteToken: in.Invite,
-			LocalMemory: in.Memory,
-		})
-		return map[string]any{"ok": true, "subscription": sub}, http.StatusBadRequest, err
-	case "revoke":
-		res, err := a.toolbox.broker.RevokeSubscriptionPeer(ctx, in.Memory, a.resolveSyncPeerPub(in.Peer))
-		return res, http.StatusBadRequest, err
-	case "flush_anchor":
-		res, err := a.toolbox.broker.FlushSubscriptionIntervalAnchor(ctx, in.BlogsStream)
-		return res, http.StatusBadRequest, err
-	default:
-		res, err := a.toolbox.ExecDeviceSync(ctx, in.Memory)
-		return res, http.StatusBadRequest, err
-	}
-}
-
 func (a *App) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	var in memory.GroundedAnswerInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&in); err != nil {
@@ -486,17 +370,27 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		for _, src := range ver.Sources {
-			for _, pair := range [][2]string{
-				{policy.DenyKindTxID, src.AnchorTxID},
-				{policy.DenyKindSHA256, src.Leaf},
-				{policy.DenyKindSHA256, src.CommitHash},
-				{policy.DenyKindPubKey, src.AuthorPub},
-			} {
-				if pair[1] != "" {
-					if reason, blocked := a.denyList.Check(pair[0], pair[1]); blocked {
-						a.denyList.WriteHTTP451(w, reason)
-						return
+		if ver.Receipt != nil && a.mem != nil && a.mem.DB() != nil {
+			for _, ref := range ver.Receipt.FragmentRefs {
+				f, fErr := a.mem.DB().GetFragment(ref.Shard, ref.Seq) //nolint:contextcheck // store.DB has no ctx
+				if fErr != nil {
+					continue
+				}
+				var prov core.Provenance
+				if len(f.Provenance) > 0 {
+					_ = json.Unmarshal(f.Provenance, &prov)
+				}
+				for _, pair := range [][2]string{
+					{policy.DenyKindTxID, f.AnchorTxID},
+					{policy.DenyKindSHA256, f.Leaf},
+					{policy.DenyKindSHA256, f.CommitHash},
+					{policy.DenyKindPubKey, prov.AuthorPub},
+				} {
+					if pair[1] != "" {
+						if reason, blocked := a.denyList.Check(pair[0], pair[1]); blocked {
+							a.denyList.WriteHTTP451(w, reason)
+							return
+						}
 					}
 				}
 			}
@@ -510,8 +404,6 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		redacted.GroundedClaims = nil
 		verCp := *ver
 		verCp.Receipt = &redacted
-		verCp.Sources = nil
-		verCp.VerifiedSpans = nil
 		ver = &verCp
 	}
 	if strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json") {

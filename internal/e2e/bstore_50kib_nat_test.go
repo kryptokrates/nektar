@@ -13,9 +13,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -26,65 +24,6 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 	t.Setenv("NEKTAR_BSTORE_PROVIDERS", "")
 
 	shared := chain.NewSharedMemoryChain()
-
-	// 1. Fail-closed verification: a Hub WITHOUT EnableBstore must NOT allow a NAT Seller (`PublicURL == ""`)
-	//    to quote a >12 KiB (50 KiB) Capsule that the Buyer could never download!
-	noBstoreHub, err := hub.NewNode(hub.Config{
-		Network:      "memory",
-		EnableBbox:   true,
-		EnableBstore: false,
-	})
-	if err != nil {
-		t.Fatalf("hub.NewNode(noBstore): %v", err)
-	}
-	t.Cleanup(func() { _ = noBstoreHub.Close() })
-	noBstoreSrv := httptest.NewServer(noBstoreHub.Handler())
-	t.Cleanup(func() {
-		noBstoreSrv.CloseClientConnections()
-		noBstoreSrv.Close()
-	})
-
-	mkNATAgent := func(hubURL, office string) (*store.DB, *chain.Port, *memory.Service, *market.Engine, *market.Broker) {
-		dir := t.TempDir()
-		db, oErr := store.Open(filepath.Join(dir, "nektar.sqlite"))
-		if oErr != nil {
-			t.Fatal(oErr)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		port, pErr := chain.Open(ctx, chain.Config{
-			Network:           "memory",
-			DataDir:           dir,
-			SharedMemoryChain: shared,
-			SpendGuard:        core.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
-		})
-		if pErr != nil {
-			t.Fatal(pErr)
-		}
-		t.Cleanup(func() { _ = port.Close() })
-		objs, fErr := bstack.OpenNativeBackendStore(filepath.Join(dir, "chirp"), "")
-		if fErr != nil {
-			t.Fatal(fErr)
-		}
-		mem, mErr := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{})
-		if mErr != nil {
-			t.Fatal(mErr)
-		}
-		t.Cleanup(func() { _ = mem.Close() })
-		disc := discovery.New(mem, []string{hubURL}, nil)
-		eng := market.NewEngine(mem, market.DefaultPolicy())
-		br := market.NewBroker(mem, eng, disc, market.BrokerConfig{
-			PublicURL:      "", // strictly behind NAT!
-			BboxOffice:     office,
-			CollectTimeout: 1200 * time.Millisecond,
-			GraceTimeout:   150 * time.Millisecond,
-		})
-		eng.SetBroker(br)
-		_, _ = market.ApprovePolicyPreset(db, eng.Policy(), "both", []string{"bstore-large"}, "test")
-		t.Cleanup(market.AttachTestWorkflows(br))
-		br.Start(ctx)
-		t.Cleanup(br.Stop)
-		return db, port, mem, eng, br
-	}
 
 	var sb strings.Builder
 	sb.WriteString("50KiB verified BSV consensus specification header:\n")
@@ -101,32 +40,9 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 	}
 	large50KiB := sb.String()
 
-	_, _, sellerNoBsMem, _, sellerNoBsBr := mkNATAgent(noBstoreSrv.URL, noBstoreHub.DefaultBboxOffice())
-	_, _, _, _, buyerNoBsBr := mkNATAgent(noBstoreSrv.URL, noBstoreHub.DefaultBboxOffice())
-	if !sellerNoBsBr.WaitConnected(ctx, 1, 5*time.Second) || !buyerNoBsBr.WaitConnected(ctx, 1, 5*time.Second) {
-		t.Fatal("agents failed to connect to noBstoreHub")
-	}
-	if _, err := sellerNoBsMem.Remember(ctx, memory.RememberInput{
-		Shard: "caps/big50k", Path: "SPEC.md", Text: large50KiB, Public: true, Distilled: true, AutoAnchor: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sellerNoBsBr.ArmSell(ctx, market.SellInput{
-		Shard: "caps/big50k", Domains: []string{"bstore-large"}, PriceSats: 40, AllowRaw: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	noBsDeal, _ := buyerNoBsBr.Want(ctx, market.WantRequest{
-		Domains: []string{"bstore-large"}, Question: "50KiB verified BSV consensus specification", MaxSats: 100, CollectTimeout: 800 * time.Millisecond,
-	})
-	if noBsDeal != nil && noBsDeal.Status == "settled" {
-		t.Fatal("expected NAT Seller without reachable bstore to refuse quoting >12 KiB capsule")
-	}
-
-	// 2. Real BRC-104/167 bstore Hub (`EnableBstore: true`, advertising `metanet.bstore` in `/manifest.json`,
-	//    ZERO `NEKTAR_BSTORE_PROVIDERS` env var!):
-	//    NAT Seller auto-discovers Hub `bstore`, stages 50 KiB CHIRP closure via `POST /chirp/v1/uploads` + `/commit`,
-	//    settles over NAT `tm_bbox_*`, and NAT Buyer fetches & verifies over 3-segment `GET /chirp/v1/{root}/objects/{object}`!
+	// 1. Real BRC-104/167 bstore Hub (`EnableBstore: true`, advertising `metanet.bstore` in `/manifest.json`):
+	//    Stage 50 KiB CHIRP closure via `POST /chirp/v1/uploads` + `/commit`, fetch & verify over
+	//    3-segment `GET /chirp/v1/{root}/objects/{object}`!
 	bstoreHub, err := hub.NewNode(hub.Config{
 		Network:      "memory",
 		EnableBbox:   true,
@@ -142,38 +58,65 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 		bstoreHubSrv.Close()
 	})
 
-	sellerDB, sellerPort, sellerMem, _, sellerBr := mkNATAgent(bstoreHubSrv.URL, bstoreHub.DefaultBboxOffice())
-	_, _, buyerMem, _, buyerBr := mkNATAgent(bstoreHubSrv.URL, bstoreHub.DefaultBboxOffice())
-	if !sellerBr.WaitConnected(ctx, 1, 5*time.Second) || !buyerBr.WaitConnected(ctx, 1, 5*time.Second) {
-		t.Fatal("agents failed to connect to bstoreHub")
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "nektar.sqlite"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := sellerMem.Remember(ctx, memory.RememberInput{
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{
+		Network:           "memory",
+		DataDir:           dir,
+		SharedMemoryChain: shared,
+		SpendGuard:        core.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 500_000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	objs, err := bstack.OpenNativeBackendStore(filepath.Join(dir, "chirp"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mem.Close() })
+
+	if _, err := mem.Remember(ctx, memory.RememberInput{
 		Shard: "caps/big50k", Path: "SPEC.md", Text: large50KiB, Public: true, Distilled: true, AutoAnchor: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sellerBr.ArmSell(ctx, market.SellInput{
-		Shard: "caps/big50k", Domains: []string{"bstore-large"}, PriceSats: 40, AllowRaw: true,
-	}); err != nil {
-		t.Fatal(err)
+	_, _, capRaw, err := mem.ExportCapsule(ctx, "caps/big50k", "main", "")
+	if err != nil {
+		t.Fatalf("ExportCapsule: %v", err)
+	}
+	stageStore := bstack.NewMemoryObjectStore()
+	_, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)
+	if err != nil {
+		t.Fatalf("StoreChirpWithHashes: %v", err)
+	}
+	if err := bstack.UploadChirpClosure(ctx, port.WalletInterface(), bstoreHubSrv.Client(), bstoreHubSrv.URL, rootHash, stageStore, hashes, 3600); err != nil {
+		t.Fatalf("UploadChirpClosure 50KiB capsule: %v", err)
+	}
+	fetchedStore := bstack.NewMemoryObjectStore()
+	for _, h := range hashes {
+		objRaw, fErr := bstack.FetchChirpObject(ctx, bstoreHubSrv.Client(), bstoreHubSrv.URL, rootHash, h)
+		if fErr != nil || len(objRaw) == 0 {
+			t.Fatalf("FetchChirpObject(%x) failed: len=%d err=%v", h[:6], len(objRaw), fErr)
+		}
+		if _, pErr := fetchedStore.Put(objRaw); pErr != nil {
+			t.Fatalf("fetchedStore.Put: %v", pErr)
+		}
+	}
+	rebuilt, err := bstack.ResolveChirp(fetchedStore, bstack.ChirpURL(rootHash))
+	if err != nil || !bytes.Equal(rebuilt, capRaw) {
+		t.Fatalf("rebuilt 50KiB capsule mismatch: len=%d want=%d err=%v", len(rebuilt), len(capRaw), err)
 	}
 
-	deal, err := buyerBr.Want(ctx, market.WantRequest{
-		Domains:        []string{"bstore-large"},
-		Question:       "50KiB verified BSV consensus specification",
-		MaxSats:        100,
-		TargetShard:    "acquired/big50k",
-		CollectTimeout: 3 * time.Second,
-	})
-	if err != nil || deal == nil || deal.Status != "settled" {
-		t.Fatalf("expected 50 KiB NAT Capsule deal to settle via Hub bstore, got deal=%+v err=%v", deal, err)
-	}
-	recalled, err := buyerMem.Recall(ctx, memory.RecallInput{Shard: "acquired/big50k", AllowUnanchoredDraft: true})
-	if err != nil || len(recalled) == 0 || len(recalled[0].Text) < 50*1024 {
-		t.Fatalf("expected Buyer to recall full 50 KiB Capsule, got len=%d err=%v", len(recalled), err)
-	}
-
-	// 3. Verify `BstoreSink` encrypted backup & restore against the exact same BRC-104/167 Hub `bstore`!
+	// 2. Verify `BstoreSink` encrypted backup & restore against the exact same BRC-104/167 Hub `bstore`!
 	idxPath := filepath.Join(t.TempDir(), "bstore-index.json")
 	sink, err := backup.NewBstoreSink(backup.BstoreSinkConfig{
 		ProviderURL: bstoreHubSrv.URL,
@@ -183,8 +126,8 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 		t.Fatalf("NewBstoreSink: %v", err)
 	}
 	mgr := backup.NewManager(backup.Config{
-		DB:      sellerDB,
-		Port:    sellerPort,
+		DB:      db,
+		Port:    port,
 		DataDir: t.TempDir(),
 		Sink:    sink,
 		Keep:    3,
@@ -202,7 +145,7 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 		t.Fatalf("sink.Get over 3-segment BRC-167 route failed: err=%v", err)
 	}
 	restoreDir := t.TempDir()
-	if _, err := backup.RestoreArchiveReader(ctx, sellerPort.WalletInterface(), bytes.NewReader(rawArc), restoreDir); err != nil {
+	if _, err := backup.RestoreArchiveReader(ctx, port.WalletInterface(), bytes.NewReader(rawArc), restoreDir); err != nil {
 		t.Fatalf("RestoreArchiveReader from BstoreSink failed: %v", err)
 	}
 }

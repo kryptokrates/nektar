@@ -518,7 +518,7 @@ func (a *App) buildReceiptTrustReport(ver *memory.ReceiptVerification, asOfBlock
 		ClearanceRequired:        tally.maxLevel,
 		ClearanceSatisfied:       !clearanceFailed,
 		EnvelopeScheme:           tally.scheme,
-		PremiseAncestorsVerified: len(ver.Sources),
+		PremiseAncestorsVerified: ver.CitationsChecked,
 		ProofMode:                proofMode,
 		AutomatonVerified:        ver.OK,
 		AutomatonState:           autoState,

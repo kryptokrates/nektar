@@ -33,32 +33,8 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/market"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
-
-func resolvePaywallZeroConfLimits(chainMax, chainAgg uint64, chainAnc int, pol *market.Policy) (uint64, uint64, int) {
-	if pol == nil {
-		return chainMax, chainAgg, chainAnc
-	}
-	zeroConfMax, zeroConfAgg, maxAnc := chainMax, chainAgg, chainAnc
-	pMax, pAgg, pAnc := pol.ZeroConfLimits()
-	if pol.ActivePolicyHash != "" {
-		zeroConfMax = pMax
-		zeroConfAgg = pAgg
-	} else {
-		if pMax > 0 || zeroConfMax == 0 {
-			zeroConfMax = pMax
-		}
-		if pAgg > 0 || zeroConfAgg == 0 {
-			zeroConfAgg = pAgg
-		}
-	}
-	if pAnc > 0 {
-		maxAnc = pAnc
-	}
-	return zeroConfMax, zeroConfAgg, maxAnc
-}
 
 const (
 	maxPendingPairCodes  = 256
@@ -296,10 +272,10 @@ func (a *App) withAuth(next http.Handler) http.Handler {
 		isOp := a.isOperatorToken(tok)
 		cAuth := CallerAuth{Authenticated: true, IsOperator: isOp}
 		if !isOp {
-			if dockCID, bound, ok := a.matchDockToken(tok); ok {
+			if dockCID, _, ok := a.matchDockToken(tok); ok {
 				cAuth.IsDockedApp = true
 				cAuth.DockClientID = dockCID
-				cAuth.ClearanceLevel = a.resolveAuthenticatedDockClearance(dockCID, bound)
+				cAuth.ClearanceLevel = DefaultDockedAppClearance
 			}
 		}
 		ctx := attachAgentContext(WithCallerAuth(r.Context(), cAuth), r)
@@ -810,16 +786,9 @@ func (a *App) releasePaymentClaimLogged(txid, reason string) {
 }
 
 func (a *App) buildAcceptancePolicy() (acceptance.Policy, int) {
-	var pol *market.Policy
-	if a.mkt != nil {
-		pol = a.mkt.Policy()
-	}
-	zeroConfMax, zeroConfAgg, maxAnc := resolvePaywallZeroConfLimits(
-		a.mem.Chain().ZeroConfMaxSats(),
-		a.mem.Chain().ZeroConfMaxAggregateSats(),
-		a.mem.Chain().MaxUnconfirmedAncestors(),
-		pol,
-	)
+	zeroConfMax := a.mem.Chain().ZeroConfMaxSats()
+	zeroConfAgg := a.mem.Chain().ZeroConfMaxAggregateSats()
+	maxAnc := a.mem.Chain().MaxUnconfirmedAncestors()
 	if zeroConfAgg == 0 && zeroConfMax > 0 {
 		zeroConfAgg = max(zeroConfMax*1024, 10_000_000)
 	}

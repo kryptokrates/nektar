@@ -53,8 +53,6 @@ type DecisionChainEntry struct {
 func (a *App) registerGovernanceRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/governance", a.withAuth(http.HandlerFunc(a.handleGetGovernance)))
 	mux.Handle("POST /v1/governance", a.withOperatorAuth(http.HandlerFunc(a.handlePostGovernance)))
-	mux.Handle("POST /v1/market/listings", a.withOperatorAuth(http.HandlerFunc(a.handleUpsertSellListing)))
-	mux.Handle("POST /v1/market/listings/{shard}/suggest-preview", a.withAuth(http.HandlerFunc(a.handleSuggestListingPreview)))
 }
 
 func computeGovernanceHash(cfg GovernanceRuntimeConfig) string {
@@ -261,48 +259,4 @@ func (a *App) listDecisionChain(limit int) []DecisionChainEntry {
 		return list[:limit]
 	}
 	return list
-}
-
-func (a *App) handleUpsertSellListing(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Shard          string   `json:"shard"`
-		Memory         string   `json:"memory"`
-		PriceSats      uint64   `json:"priceSats"`
-		QueryPriceSats uint64   `json:"queryPriceSats"`
-		UsageRights    string   `json:"usageRights"`
-		FreshnessClass string   `json:"freshnessClass"`
-		Domains        []string `json:"domains"`
-		Description    string   `json:"description"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	target := firstNonEmpty(strings.TrimSpace(in.Shard), strings.TrimSpace(in.Memory))
-	if target == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "shard is required"})
-		return
-	}
-	price := in.PriceSats
-	if price == 0 {
-		price = 120
-	}
-	res, err := a.toolbox.ExecSell(r.Context(), SellToolInput{
-		Shard:          target,
-		Domains:        in.Domains,
-		PriceSats:      price,
-		QueryPriceSats: in.QueryPriceSats,
-		FreshnessClass: in.FreshnessClass,
-		UsageRights:    in.UsageRights,
-		Description:    in.Description,
-	})
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	a.BroadcastDashboardEvent("listing_updated")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"listing": res,
-	})
 }

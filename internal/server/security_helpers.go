@@ -288,7 +288,7 @@ func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) b
 		return true
 	}
 	p := r.URL.Path
-	if p == "/v1/market/purchase" || p == "/v1/faucet" || p == "/v1/postage/sponsor" {
+	if p == "/v1/faucet" || p == "/v1/postage/sponsor" {
 		return true
 	}
 	sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))

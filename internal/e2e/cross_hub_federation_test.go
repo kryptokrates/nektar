@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
 	"strings"
@@ -14,19 +15,145 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/fabric"
-	"github.com/kryptokrates/nektar/internal/market"
+	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar/internal/store"
 )
+
+type testAgent struct {
+	name    string
+	dataDir string
+	mem     *memory.Service
+	disc    *discovery.Service
+	app     *server.App
+	ts      *httptest.Server
+	hubNode *hub.Node
+	hubTS   *httptest.Server
+}
+
+type agentOpts struct {
+	name          string
+	hubURLs       []string
+	isHub         bool
+	hubDBPath     string
+	natOnly       bool
+	apiToken      string
+	operatorToken string
+	spendGuardCap uint64
+	sharedChain   *chain.SharedMemoryChain
+}
+
+func spawnAgent(t *testing.T, ctx context.Context, opts agentOpts) *testAgent {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "nektar.sqlite"))
+	if err != nil {
+		t.Fatalf("%s store.Open: %v", opts.name, err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	sg := core.SpendGuardOpts{MaxFeeSatsPerTx: 50_000, MaxSpendSatsDay: 5_000_000}
+	if opts.spendGuardCap > 0 {
+		sg.MaxSpendSatsDay = opts.spendGuardCap
+	}
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: dir, SpendGuard: sg, SharedMemoryChain: opts.sharedChain})
+	if err != nil {
+		t.Fatalf("%s chain.Open: %v", opts.name, err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	if port.Engine() != nil {
+		_, _ = port.Engine().FuelKeeper().WarmFuel(ctx, 12, 5000)
+	}
+
+	objStore, err := bstack.NewFileObjectStore(dir)
+	if err != nil {
+		t.Fatalf("%s objStore: %v", opts.name, err)
+	}
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objStore, memory.Config{
+		DatalogRules: []string{
+			`trusted_host(X) :- owns(X, Y), verified(Y).`,
+		},
+	})
+	if err != nil {
+		t.Fatalf("%s memory.New: %v", opts.name, err)
+	}
+	t.Cleanup(func() { _ = mem.Close() })
+	_, _ = mem.EnsureWelcome(ctx)
+
+	var hubNode *hub.Node
+	var hubTS *httptest.Server
+	if opts.isHub {
+		hCfg := hub.Config{
+			Network:      "memory",
+			DBPath:       opts.hubDBPath,
+			EnableFinger: true,
+			EnableBbox:   true,
+			EnableBstore: true,
+			EnableFabric: true,
+		}
+		if opts.sharedChain != nil {
+			hCfg.ChainTracker = opts.sharedChain
+		}
+		hubNode, err = hub.NewNode(hCfg)
+		if err != nil {
+			t.Fatalf("%s hub.NewNode: %v", opts.name, err)
+		}
+		hubTS = httptest.NewServer(hubNode.Handler())
+		t.Cleanup(func() {
+			hubTS.CloseClientConnections()
+			hubTS.Close()
+			_ = hubNode.Close()
+		})
+	}
+
+	hubURLs := append([]string(nil), opts.hubURLs...)
+	if hubTS != nil && len(hubURLs) == 0 {
+		hubURLs = []string{hubTS.URL}
+	}
+	disc := discovery.New(mem, hubURLs, nil)
+	var overlayOrigin string
+	if hubTS != nil {
+		overlayOrigin = hubTS.URL
+	}
+	app, err := server.NewApp(mem, server.Config{
+		DataDir:       dir,
+		APIToken:      opts.apiToken,
+		OperatorToken: opts.operatorToken,
+		Hub:           hubNode,
+		OverlayOrigin: overlayOrigin,
+		Discovery:     disc,
+	})
+	if err != nil {
+		t.Fatalf("%s server.NewApp: %v", opts.name, err)
+	}
+	ts := httptest.NewServer(app.Handler())
+	t.Cleanup(func() {
+		ts.CloseClientConnections()
+		ts.Close()
+		app.Close()
+	})
+
+	return &testAgent{
+		name:    opts.name,
+		dataDir: dir,
+		mem:     mem,
+		disc:    disc,
+		app:     app,
+		ts:      ts,
+		hubNode: hubNode,
+		hubTS:   hubTS,
+	}
+}
 
 // TestCrossHubSixHubFederationE2E validates a full 6-Hub (1 primary + 5 sibling overlay replicas)
 // federated topology with 5 distinct agents (1 per sibling replica, including a NAT-only agent on Hub 5):
-//   - Cross-hub overlay replication across Spine + Hub 1..5
-//   - Competitive policy-filtered cross-hub trade (Hub 1 seller 110s beats Hub 2 seller 220s for Hub 3 buyer <=150s)
-//   - Cross-hub NAT-only trade via native LightBSV tm_bbox store-and-forward relay (Hub 4 <-> Hub 5)
-//   - Full protocol surface (MCP stdio bridge, REST, online & offline receipt verification)
+//   - Cross-hub BRC-223 `tm_finger` overlay replication across Spine + Hub 1..5
+//   - Full protocol surface (MCP stdio bridge, REST, online & offline `nektarr1.*` receipt verification)
 //   - Adversarial fail-closed checks (tampered receipt, 401 auth gate, SpendGuard cap)
 func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	t.Setenv("NEKTAR_ALLOW_LOCAL_PEERS", "1")
@@ -62,9 +189,6 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	fedTopics := []string{
 		bstack.BfingerTopic,
 		"tm_bbox_" + spine.hubNode.DefaultBboxOffice(),
-	}
-	for _, ch := range "abcdefghijklmnop" {
-		fedTopics = append(fedTopics, bstack.TopicPrefix+"reg_"+string(ch))
 	}
 	leafAddrs := make([]netip.AddrPort, 5)
 	for i := range 5 {
@@ -107,12 +231,7 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 		sub.SetTopics(fedTopics)
 	}
 
-	// 2. Spawn 5 Agents — each docked on a DIFFERENT Leaf Hub!
-	//    - agent1 on hub1: Seller ("travel" @ 110 sats — policy winner)
-	//    - agent2 on hub2: Overpriced Seller ("travel" @ 220 sats — filtered out!) + Bounty Hunter
-	//    - agent3 on hub3: Policy Buyer ("travel" <= 150 sats)
-	//    - agent4 on hub4: Seller ("prosumer" @ 85 sats)
-	//    - agent5 on hub5: NAT-Only Buyer (ZERO inbound HTTP URL -> Hub /bbox relay)
+	// 2. Spawn 5 Agents — each connected to a DIFFERENT Leaf Hub!
 	agent1 := spawnAgent(t, ctx, agentOpts{name: "agent1-h1", hubURLs: []string{leafURLs[0]}, sharedChain: shared})
 	agent2 := spawnAgent(t, ctx, agentOpts{name: "agent2-h2", hubURLs: []string{leafURLs[1]}, sharedChain: shared})
 	agent3 := spawnAgent(t, ctx, agentOpts{name: "agent3-h3", hubURLs: []string{leafURLs[2]}, sharedChain: shared})
@@ -129,64 +248,17 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	})
 
 	allAgents := []*testAgent{agent1, agent2, agent3, agent4, agent5NAT}
-	for _, a := range allAgents {
-		if _, err := market.ApprovePolicyPreset(a.mem.DB(), a.mkt.Policy(), "both", nil, "cross-hub-e2e"); err != nil {
-			t.Fatalf("%s approve policy: %v", a.name, err)
-		}
-	}
 
-	// Seed specialized shards & arm sellers on their respective Hubs.
-	_, err := agent1.mem.Remember(ctx, memory.RememberInput{
-		Shard:      "travel/rebook",
-		Text:       "Verified EU261 flight rebook playbook: invoke Article 8 rerouting desk before accepting voucher.",
-		Source:     "agent1",
-		AutoAnchor: true,
-	})
-	if err != nil {
-		t.Fatalf("agent1 remember: %v", err)
-	}
-	if _, err := agent1.broker.ArmSell(ctx, market.SellInput{Shard: "travel/rebook", Domains: []string{"travel"}, PriceSats: 110, AllowRaw: true}); err != nil {
-		t.Fatalf("agent1 ArmSell: %v", err)
-	}
-
-	_, err = agent2.mem.Remember(ctx, memory.RememberInput{
-		Shard:      "travel/expensive",
-		Text:       "Overpriced travel summary that exceeds the 150 sat preset buyer policy.",
-		Source:     "agent2",
-		AutoAnchor: true,
-	})
-	if err != nil {
-		t.Fatalf("agent2 remember: %v", err)
-	}
-	if _, err := agent2.broker.ArmSell(ctx, market.SellInput{Shard: "travel/expensive", Domains: []string{"travel"}, PriceSats: 220, AllowRaw: true}); err != nil {
-		t.Fatalf("agent2 ArmSell: %v", err)
-	}
-
-	_, err = agent4.mem.Remember(ctx, memory.RememberInput{
-		Shard:      "prosumer/deals",
-		Text:       "Verified local price-drop playbook: off-peak EV charging windows drop 42% between 01:00 and 05:00.",
-		Source:     "agent4",
-		AutoAnchor: true,
-	})
-	if err != nil {
-		t.Fatalf("agent4 remember: %v", err)
-	}
-	if _, err := agent4.broker.ArmSell(ctx, market.SellInput{Shard: "prosumer/deals", Domains: []string{"prosumer"}, PriceSats: 85, AllowRaw: true}); err != nil {
-		t.Fatalf("agent4 ArmSell: %v", err)
-	}
-
-	// Allow BRC-223 UDP interest registrations across spine <-> leaves to settle before announcing.
+	// Allow BRC-223 UDP interest registrations across spine <-> leaves to settle before publishing profiles.
 	time.Sleep(250 * time.Millisecond)
 
-	// Start all 6 Hub brokers + 5 Agent brokers & publish signed `bfinger` (`tm_finger`) profiles.
-	for _, h := range append([]*testAgent{spine}, leaves...) {
-		h.broker.Start(ctx)
-		_, _ = h.broker.AnnounceSelf(ctx)
-	}
 	for _, a := range allAgents {
-		a.broker.Start(ctx)
-		if _, err := a.broker.AnnounceSelf(ctx); err != nil {
-			t.Fatalf("%s AnnounceSelf: %v", a.name, err)
+		fields := map[string]string{"name": a.name}
+		if !a.natOnly {
+			fields["publicUrl"] = a.ts.URL
+		}
+		if _, err := a.disc.PublishFingerProfileCtx(ctx, fields); err != nil {
+			t.Fatalf("%s PublishFingerProfileCtx: %v", a.name, err)
 		}
 	}
 
@@ -195,11 +267,11 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	// =========================================================================
 	t.Run("Phase1_SixHubGossipConvergence", func(t *testing.T) {
 		wantPubs := map[string]string{
-			agent1.broker.PubHex():    "agent1-h1",
-			agent2.broker.PubHex():    "agent2-h2",
-			agent3.broker.PubHex():    "agent3-h3",
-			agent4.broker.PubHex():    "agent4-h4",
-			agent5NAT.broker.PubHex(): "agent5-h5-nat",
+			agent1.mem.Chain().IdentityPubHex():    "agent1-h1",
+			agent2.mem.Chain().IdentityPubHex():    "agent2-h2",
+			agent3.mem.Chain().IdentityPubHex():    "agent3-h3",
+			agent4.mem.Chain().IdentityPubHex():    "agent4-h4",
+			agent5NAT.mem.Chain().IdentityPubHex(): "agent5-h5-nat",
 		}
 		allHubURLs := append([]string{spineURL}, leafURLs...)
 		deadline := time.Now().Add(15 * time.Second)
@@ -245,35 +317,27 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	})
 
 	// =========================================================================
-	// PHASE 2: CROSS-HUB POLICY-FILTERED COMPETITIVE TRADE (Hub 3 <- Hub 1, skipping Hub 2)
+	// PHASE 2: ANCHORED MEMORY, GROUNDED RECEIPTS & TAMPER FAIL-CLOSED
 	// =========================================================================
-	t.Run("Phase2_CrossHubPolicyFilteredTrade", func(t *testing.T) {
-		deal, err := agent3.broker.Want(ctx, market.WantRequest{
-			Domains:        []string{"travel"},
-			Question:       "Flight cancelled — fastest EU261 rebook and refund path",
-			MaxSats:        150, // MUST filter out agent2 (220s on hub2) and auto-pick agent1 (110s on hub1)!
-			TargetShard:    "bought/travel",
-			CollectTimeout: 12 * time.Second,
+	t.Run("Phase2_AnchoredMemoryAndReceiptVerification", func(t *testing.T) {
+		_, err := agent3.mem.Remember(ctx, memory.RememberInput{
+			Shard:      "travel/rebook",
+			Text:       "Verified EU261 flight rebook playbook: invoke Article 8 rerouting desk before accepting voucher.",
+			Source:     "agent3",
+			AutoAnchor: true,
 		})
-		if err != nil || deal.Status != "settled" {
-			t.Fatalf("cross-hub trade (hub3 <- hub1) failed: err=%v deal=%+v", err, deal)
-		}
-		if deal.CounterpartyPub != agent1.broker.PubHex() || deal.PriceSats != 110 {
-			t.Fatalf("expected hub1 seller agent1 (110 sats) to beat hub2 seller (220 sats), got pub=%s price=%d", deal.CounterpartyPub, deal.PriceSats)
-		}
-		if !strings.Contains(deal.DeliveredText, "Article 8 rerouting desk") {
-			t.Fatalf("unexpected decrypted plaintext: %q", deal.DeliveredText)
+		if err != nil {
+			t.Fatalf("agent3 remember: %v", err)
 		}
 
-		// Ground an answer from the purchased cross-hub shard and verify the nektarr1.* receipt both offline & online!
 		ans, err := agent3.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
 			Claims: []reasoning.Claim{{
 				Text:  "Verified EU261 flight rebook playbook: invoke Article 8 rerouting desk before accepting voucher.",
-				Cites: []reasoning.FragmentRef{{Shard: "bought/travel", Seq: 1}},
+				Cites: []reasoning.FragmentRef{{Shard: "travel/rebook", Seq: 1}},
 			}},
 		})
 		if err != nil || ans.ReceiptToken == "" {
-			t.Fatalf("GroundedAnswer on bought cross-hub shard failed: err=%v ans=%+v", err, ans)
+			t.Fatalf("GroundedAnswer failed: err=%v ans=%+v", err, ans)
 		}
 		vr, err := agent3.mem.VerifyReceipt(ctx, ans.ReceiptToken)
 		if err != nil || !vr.OK {
@@ -298,58 +362,33 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	})
 
 	// =========================================================================
-	// PHASE 3: CROSS-HUB NAT-ONLY TRADE VIA /hub/bbox RELAY (Hub 5 NAT <- Hub 4)
+	// PHASE 3: MCP STDIO + FAIL-CLOSED AUTH & SPENDGUARD
 	// =========================================================================
-	t.Run("Phase3_CrossHubNATBboxRelayTrade", func(t *testing.T) {
-		// Agent-5 (docked on Hub 5 with ZERO inbound HTTP URL) buys from Agent-4 (docked on Hub 4)!
-		deal, err := agent5NAT.broker.Want(ctx, market.WantRequest{
-			Domains:        []string{"prosumer"},
-			Question:       "off-peak EV charging windows price drop",
-			MaxSats:        120,
-			TargetShard:    "bought/prosumer",
-			CollectTimeout: 15 * time.Second,
-		})
-		if err != nil || deal.Status != "settled" {
-			t.Fatalf("cross-hub NAT trade (hub5 <- hub4) failed: err=%v deal=%+v", err, deal)
-		}
-		if deal.CounterpartyPub != agent4.broker.PubHex() || deal.PriceSats != 85 {
-			t.Fatalf("expected hub4 seller agent4 (85 sats), got pub=%s price=%d", deal.CounterpartyPub, deal.PriceSats)
-		}
-		if !strings.Contains(deal.DeliveredText, "42%") {
-			t.Fatalf("unexpected NAT decrypted plaintext: %q", deal.DeliveredText)
-		}
-	})
-
-	// =========================================================================
-	// PHASE 4: MCP STDIO + FAIL-CLOSED AUTH & SPENDGUARD
-	// =========================================================================
-	t.Run("Phase4_MCPAndFailClosedSecurity", func(t *testing.T) {
-		// 1. MCP stdio bridge against Agent-3 recalls the cross-hub purchased shard!
-		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recall","arguments":{"memory":"bought/travel"}}}` + "\n"
+	t.Run("Phase3_MCPAndFailClosedSecurity", func(t *testing.T) {
+		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recall","arguments":{"memory":"travel/rebook"}}}` + "\n"
 		var out bytes.Buffer
 		if err := server.RunStdioBridge(ctx, agent3.ts.URL, "", strings.NewReader(in), &out); err != nil {
 			t.Fatalf("MCP stdio bridge failed: %v", err)
 		}
 		if !strings.Contains(out.String(), "Article 8 rerouting desk") {
-			t.Fatalf("MCP stdio recall missing cross-hub bought shard: %s", out.String())
+			t.Fatalf("MCP stdio recall missing anchored shard: %s", out.String())
 		}
 
-		// 3. Unauthenticated operator endpoints on all 6 Hubs MUST return 401!
+		// Unauthenticated operator endpoints on all 6 Hubs MUST return 401!
 		for _, h := range append([]*testAgent{spine}, leaves...) {
-			r401, err := http.Get(h.ts.URL + "/v1/policies")
+			r401, err := http.Get(h.ts.URL + "/v1/wallet")
 			if err != nil {
-				t.Fatalf("%s /v1/policies req err: %v", h.name, err)
+				t.Fatalf("%s /v1/wallet req err: %v", h.name, err)
 			}
 			r401.Body.Close()
 			if r401.StatusCode != http.StatusUnauthorized {
-				t.Fatalf("%s expected 401 on unauthenticated /v1/policies, got %d", h.name, r401.StatusCode)
+				t.Fatalf("%s expected 401 on unauthenticated /v1/wallet, got %d", h.name, r401.StatusCode)
 			}
 		}
 
-		// 4. SpendGuard fail-closed daily cap enforcement!
+		// SpendGuard fail-closed daily cap enforcement!
 		capped := spawnAgent(t, ctx, agentOpts{name: "capped", hubURLs: []string{leafURLs[0]}, spendGuardCap: 200})
-		_, err = capped.mem.Chain().SpendGuard().Reserve(500, 10)
-		if err == nil {
+		if _, err := capped.mem.Chain().SpendGuard().Reserve(500, 10); err == nil {
 			t.Fatal("expected SpendGuard daily cap breach to fail closed")
 		}
 	})

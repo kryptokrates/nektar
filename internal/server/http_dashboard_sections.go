@@ -4,12 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -26,18 +25,16 @@ type dashboardReceiptsSection struct {
 func (a *App) buildDashboardReceipts(
 	ctx context.Context,
 	rcps []store.ReceiptRecord,
-	deals []store.DealRecord,
 	cutoff24h int64,
 	anchoredRecs int,
 ) dashboardReceiptsSection {
 	sec := dashboardReceiptsSection{
-		amounts: make([]uint64, 0, len(rcps)+len(deals)),
+		amounts: make([]uint64, 0, len(rcps)),
 		list:    make([]map[string]any, 0, len(rcps)),
 	}
 	for idx, r := range rcps {
 		sec.list = append(sec.list, a.buildDashboardReceiptRow(ctx, idx, r, cutoff24h, anchoredRecs, &sec))
 	}
-	accumulateSettledDealTotals(deals, cutoff24h, &sec)
 	return sec
 }
 
@@ -103,26 +100,6 @@ func (a *App) buildDashboardReceiptRow(
 		"verdict":  verdict,
 	}
 	return row
-}
-
-func accumulateSettledDealTotals(deals []store.DealRecord, cutoff24h int64, sec *dashboardReceiptsSection) {
-	for _, d := range deals {
-		if d.Status != "settled" || d.PriceSats == 0 {
-			continue
-		}
-		if d.Role == "seller" && d.PaymentTxID != "" {
-			sec.earned += d.PriceSats
-			if d.UpdatedAt >= cutoff24h {
-				sec.earned24h += d.PriceSats
-			}
-			sec.amounts = append(sec.amounts, d.PriceSats)
-		} else if d.Role == "buyer" {
-			sec.spent += d.PriceSats
-			if d.UpdatedAt >= cutoff24h {
-				sec.spent24h += d.PriceSats
-			}
-		}
-	}
 }
 
 func (a *App) cachedVerifyReceiptVerdict(ctx context.Context, tok string, hasAnchor bool, anchoredRecs int) string {
@@ -192,8 +169,6 @@ func (a *App) buildDashboardPolicies(policies []store.OperatorPolicyRecord) dash
 }
 
 type dashboardNetSection struct {
-	marketRows     []map[string]any
-	unmatchedWants []store.UnmatchedWantRecord
 	withholdings   []discovery.WithholdingWarning
 	envHosts       []string
 	addedHosts     []string
@@ -201,65 +176,15 @@ type dashboardNetSection struct {
 	activeHostURLs []string
 	hostRows       []map[string]any
 	peers          []discovery.PeerInfo
-	liquidity      map[string]any
 }
 
-func (a *App) buildDashboardListingRow(_ context.Context, l store.SellListing) map[string]any {
-	frags, _ := a.mem.DB().ListFragments(l.Shard)          //nolint:contextcheck // store.DB has no context parameter
-	works, shardEarned, _ := a.mem.DB().SellerShardStats(l.Shard) //nolint:contextcheck // store.DB has no context parameter
-	enabled := l.EnabledModes()
-	modeStrs := make([]string, 0, len(enabled))
-	offerParts := make([]string, 0, len(enabled))
-	for _, m := range enabled {
-		modeStrs = append(modeStrs, m)
-		switch m {
-		case "spot":
-			offerParts = append(offerParts, fmt.Sprintf("%d sats", l.PriceSats))
-		case "per_query":
-			offerParts = append(offerParts, fmt.Sprintf("%d/q", l.QueryPriceSats))
-		case "subscription":
-			offerParts = append(offerParts, fmt.Sprintf("%d/sub", l.SubscriptionPriceSats))
-		}
-	}
-	offerSummary := strings.Join(offerParts, " · ")
-	if offerSummary == "" {
-		offerSummary = fmt.Sprintf("%d sats", l.PriceSats)
-	}
-	rights := firstNonEmpty(strings.TrimSpace(l.UsageRights), "inference_only")
-	return map[string]any{
-		"shard":                 l.Shard,
-		"domains":               l.Domains,
-		"records":               len(frags),
-		"works":                 works,
-		"earned":                shardEarned,
-		"active":                l.Active,
-		"offers":                offerSummary,
-		"modes":                 modeStrs,
-		"priceSats":             l.PriceSats,
-		"queryPriceSats":        l.QueryPriceSats,
-		"subscriptionPriceSats": l.SubscriptionPriceSats,
-		"freshnessClass":        l.FreshnessClass,
-		"usageRights":           rights,
-		"description":           l.Description,
-		"previewSample":         l.PreviewSample,
-	}
-}
-
-func (a *App) buildDashboardMarketAndNet(ctx context.Context, listings []store.SellListing) dashboardNetSection {
-	marketRows := make([]map[string]any, 0, len(listings))
-	for _, l := range listings {
-		marketRows = append(marketRows, a.buildDashboardListingRow(ctx, l))
-	}
-	unmatchedWants, _ := a.mem.DB().ListUnmatchedWants(20) //nolint:contextcheck // store.DB has no context parameter
-	if unmatchedWants == nil {
-		unmatchedWants = []store.UnmatchedWantRecord{}
-	}
+func (a *App) buildDashboardNet() dashboardNetSection {
 	withholdings := a.disc.Withholdings()
 	if withholdings == nil {
 		withholdings = []discovery.WithholdingWarning{}
 	}
 
-	envHosts, addedHosts, blockedHosts := a.disc.HostLists() //nolint:contextcheck // discovery.HostLists has no context parameter
+	envHosts, addedHosts, blockedHosts := a.disc.HostLists()
 	if envHosts == nil {
 		envHosts = []string{}
 	}
@@ -273,12 +198,12 @@ func (a *App) buildDashboardMarketAndNet(ctx context.Context, listings []store.S
 	for _, u := range addedHosts {
 		addedSet[u] = true
 	}
-	persistedHosts, _ := a.mem.DB().ListHosts() //nolint:contextcheck // store.DB.ListHosts has no context parameter
+	persistedHosts, _ := a.mem.DB().ListHosts()
 	hostState := make(map[string]string, len(persistedHosts))
 	for _, h := range persistedHosts {
 		hostState[h.URL] = h.State
 	}
-	activeHostURLs := a.disc.ActiveHosts() //nolint:contextcheck // discovery.ActiveHosts has no context parameter
+	activeHostURLs := a.disc.ActiveHosts()
 	hostRows := make([]map[string]any, 0, len(activeHostURLs))
 	for _, u := range activeHostURLs {
 		st := hostState[u]
@@ -295,13 +220,7 @@ func (a *App) buildDashboardMarketAndNet(ctx context.Context, listings []store.S
 	if peers == nil {
 		peers = []discovery.PeerInfo{}
 	}
-	var liquidity map[string]any
-	if a.broker != nil {
-		liquidity = a.broker.LiquidityMetrics() //nolint:contextcheck // market.Broker.LiquidityMetrics has no context parameter
-	}
 	return dashboardNetSection{
-		marketRows:     marketRows,
-		unmatchedWants: unmatchedWants,
 		withholdings:   withholdings,
 		envHosts:       envHosts,
 		addedHosts:     addedHosts,
@@ -309,28 +228,51 @@ func (a *App) buildDashboardMarketAndNet(ctx context.Context, listings []store.S
 		activeHostURLs: activeHostURLs,
 		hostRows:       hostRows,
 		peers:          peers,
-		liquidity:      liquidity,
 	}
 }
 
-type dashboardAutomationSection struct {
-	pendingRows    []map[string]any
-	standingOrders []any
-	dealFeed       []map[string]any
-	marketTape     []market.MarketTapeEvent
-	ops            []map[string]any
-	rtExecutor     string
-	rtPending      []map[string]any
-	rtJournal      []map[string]any
-	rtNextAt       any
+func hostShortName(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err == nil && u.Host != "" {
+		return u.Host
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rawURL), "https://"), "http://")
 }
 
-func (a *App) buildDashboardAutomation(
-	ctx context.Context,
-	deals []store.DealRecord,
-	listings []store.SellListing,
-	pendingApprs []store.ApprovalRecord,
-) dashboardAutomationSection {
+func (a *App) buildDashboardHubSnapshot(netSec dashboardNetSection) []discovery.HubCatalogEntry {
+	out := make([]discovery.HubCatalogEntry, 0, len(netSec.hostRows))
+	seen := make(map[string]bool, len(netSec.hostRows))
+	for _, row := range netSec.hostRows {
+		u, _ := row["url"].(string)
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		st, _ := row["state"].(string)
+		src := "seed"
+		if saved, _ := row["saved"].(bool); saved {
+			src = "joined"
+		}
+		out = append(out, discovery.HubCatalogEntry{
+			URL:        u,
+			Name:       hostShortName(u),
+			Source:     src,
+			Connected:  st != "down",
+			Reachable:  st != "down",
+			LatencyMs:  0,
+			Network:    a.mem.Chain().Network(),
+			FeePreset:  "termsroute",
+			PeersCount: len(netSec.peers),
+		})
+	}
+	return out
+}
+
+type dashboardAutomationSection struct {
+	pendingRows []map[string]any
+}
+
+func (a *App) buildDashboardAutomation(pendingApprs []store.ApprovalRecord) dashboardAutomationSection {
 	pendingRows := make([]map[string]any, 0, len(pendingApprs))
 	for _, p := range pendingApprs {
 		pendingRows = append(pendingRows, map[string]any{
@@ -342,179 +284,5 @@ func (a *App) buildDashboardAutomation(
 			"expiresAt":    time.Unix(p.ExpiresAt, 0).UTC().Format(time.RFC3339),
 		})
 	}
-	dealFeed := buildDashboardDealFeed(deals)
-	marketTape := a.buildDashboardMarketTape(deals)
-	rtExecutor, rtPending, rtJournal, rtNextAt := a.queryDashboardWorkflowTelemetry(ctx)
-
-	ops := []map[string]any{}
-	if a.broker != nil {
-		ops = append(ops,
-			map[string]any{"role": "broker", "kind": "overlay-lookup-feed", "state": "running"},
-			map[string]any{"role": "broker", "kind": "nat-bbox-relay", "state": "running"},
-		)
-		if len(listings) > 0 {
-			ops = append(ops, map[string]any{"role": "seller", "kind": fmt.Sprintf("auto-quote (%d shard)", len(listings)), "state": "running"})
-		}
-	}
-
-	return dashboardAutomationSection{
-		pendingRows:    pendingRows,
-		standingOrders: []any{},
-		dealFeed:       dealFeed,
-		marketTape:     marketTape,
-		ops:            ops,
-		rtExecutor:     rtExecutor,
-		rtPending:      rtPending,
-		rtJournal:      rtJournal,
-		rtNextAt:       rtNextAt,
-	}
-}
-
-func buildDashboardDealFeed(deals []store.DealRecord) []map[string]any {
-	dealFeed := make([]map[string]any, 0, min(len(deals), 24))
-	for i, d := range deals {
-		if i >= 24 {
-			break
-		}
-		cause := d.Error
-		if cause == "" {
-			cause = fmt.Sprintf("%s · %d sats", d.Role, d.PriceSats)
-		}
-		entry := map[string]any{
-			"op":            d.DealID,
-			"at":            d.UpdatedAt * 1000,
-			"to":            d.Status,
-			"cause":         cause,
-			"role":          d.Role,
-			"priceSats":     d.PriceSats,
-			"shard":         d.Shard,
-			"paymentTxid":   d.PaymentTxID,
-			"deliveredText": shortStr(d.DeliveredText, 180),
-		}
-		dealFeed = append(dealFeed, entry)
-	}
-	return dealFeed
-}
-
-func (a *App) buildDashboardMarketTape(deals []store.DealRecord) []market.MarketTapeEvent {
-	tapeSeen := make(map[string]bool)
-	marketTape := make([]market.MarketTapeEvent, 0, 60)
-	if a.broker != nil {
-		for _, ev := range a.broker.RecentMarketEvents(48) {
-			if ev.ID != "" && tapeSeen[ev.ID] {
-				continue
-			}
-			if ev.ID != "" {
-				tapeSeen[ev.ID] = true
-			}
-			marketTape = append(marketTape, ev)
-		}
-	}
-	for i, d := range deals {
-		if i >= 32 {
-			break
-		}
-		if d.DealID != "" && tapeSeen[d.DealID] {
-			continue
-		}
-		if d.DealID != "" {
-			tapeSeen[d.DealID] = true
-		}
-		marketTape = append(marketTape, dealToTapeEvent(d))
-	}
-	sort.SliceStable(marketTape, func(i, j int) bool {
-		return marketTape[i].At > marketTape[j].At
-	})
-	if len(marketTape) > 60 {
-		marketTape = marketTape[:60]
-	}
-	return marketTape
-}
-
-func dealToTapeEvent(d store.DealRecord) market.MarketTapeEvent {
-	side := "buy"
-	if d.Role == "seller" {
-		side = "sell"
-	}
-	var doms []string
-	if d.Shard != "" {
-		doms = []string{d.Shard}
-	}
-	summary := shortStr(strings.TrimSpace(d.DeliveredText), 140)
-	if summary == "" {
-		summary = d.Error
-	}
-	if summary == "" && d.Shard != "" {
-		summary = "#" + d.Shard
-	}
-	return market.MarketTapeEvent{
-		ID:      d.DealID,
-		Kind:    "deal",
-		Side:    side,
-		Domains: doms,
-		Summary: summary,
-		Sats:    d.PriceSats,
-		Shard:   d.Shard,
-		Status:  d.Status,
-		IsSelf:  true,
-		At:      d.UpdatedAt * 1000,
-	}
-}
-
-func isActiveWorkflowStatus(stLower string) bool {
-	switch stLower {
-	case "pending", "scheduled", "running", "suspended", "backing-off", "paused", "ready":
-		return true
-	default:
-		return false
-	}
-}
-
-func (a *App) queryDashboardWorkflowTelemetry(ctx context.Context) (rtExecutor string, rtPending, rtJournal []map[string]any, rtNextAt any) {
-	rtExecutor = "unattached"
-	rtPending = make([]map[string]any, 0)
-	rtJournal = make([]map[string]any, 0)
-	rc := a.workflowClient()
-	if rc == nil {
-		return rtExecutor, rtPending, rtJournal, nil
-	}
-	invs, qErr := rc.QueryInvocations(ctx, 25)
-	if qErr != nil {
-		return "workflows-unavailable", rtPending, rtJournal, nil
-	}
-	rtExecutor = "go-workflows"
-	var earliestNext int64
-	for _, inv := range invs {
-		if isActiveWorkflowStatus(strings.ToLower(inv.Status)) {
-			nextAt := inv.NextRetryAt
-			if nextAt == 0 {
-				nextAt = inv.ModifiedAt
-			}
-			if nextAt > 0 && (earliestNext == 0 || nextAt < earliestNext) {
-				earliestNext = nextAt
-			}
-			rtPending = append(rtPending, map[string]any{
-				"kind":        inv.Target,
-				"operationId": inv.ID,
-				"status":      inv.Status,
-				"attempts":    inv.RetryCount,
-				"nextAt":      nextAt,
-				"lastError":   inv.LastFailureErr,
-			})
-		}
-		cause := inv.LastFailureErr
-		if cause == "" {
-			cause = inv.ID
-		}
-		rtJournal = append(rtJournal, map[string]any{
-			"op":    inv.Target,
-			"at":    inv.ModifiedAt,
-			"to":    inv.Status,
-			"cause": cause,
-		})
-	}
-	if earliestNext > 0 {
-		rtNextAt = earliestNext
-	}
-	return rtExecutor, rtPending, rtJournal, rtNextAt
+	return dashboardAutomationSection{pendingRows: pendingRows}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
@@ -107,34 +108,87 @@ func safeJSONForScript(v any) string {
 	return s
 }
 
-func renderDottedAnswerHTML(answer string, spans []memory.VerifiedSpan) string {
+type verifySourceRow struct {
+	Index          int    `json:"index"`
+	Shard          string `json:"shard"`
+	Seq            int64  `json:"seq"`
+	Label          string `json:"label"`
+	Snippet        string `json:"snippet,omitempty"`
+	MatchedText    string `json:"matchedText,omitempty"`
+	HDP            string `json:"hdp,omitempty"`
+	Leaf           string `json:"leaf,omitempty"`
+	Level          int    `json:"level"`
+	Class          string `json:"class,omitempty"`
+	TransitionHash string `json:"transitionHash,omitempty"`
+	Author         string `json:"author,omitempty"`
+	AuthorVerified bool   `json:"authorVerified,omitempty"`
+	SupersededBy   int64  `json:"supersededBy,omitempty"`
+	HistoryCount   int    `json:"historyCount,omitempty"`
+}
+
+func (a *App) collectVerifySourceRows(r *http.Request, ver *memory.ReceiptVerification, canEdit bool) []verifySourceRow {
+	if ver == nil || ver.Receipt == nil || len(ver.Receipt.FragmentRefs) == 0 {
+		return nil
+	}
+	rows := make([]verifySourceRow, 0, len(ver.Receipt.FragmentRefs))
+	for i, ref := range ver.Receipt.FragmentRefs {
+		row := verifySourceRow{
+			Index: i + 1,
+			Shard: ref.Shard,
+			Seq:   ref.Seq,
+			Label: fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
+		}
+		if a.mem != nil && a.mem.DB() != nil {
+			if f, err := a.mem.DB().GetFragment(ref.Shard, ref.Seq); err == nil {
+				row.HDP = f.HDP
+				row.Leaf = f.Leaf
+				row.Level = f.Level
+				row.Class = f.Class
+				row.TransitionHash = f.TransitionHash
+				if f.Path != "" {
+					row.Label = fmt.Sprintf("%s · %s", f.Shard, f.Path)
+				}
+				var prov core.Provenance
+				if len(f.Provenance) > 0 {
+					_ = json.Unmarshal(f.Provenance, &prov)
+				}
+				if src := strings.TrimSpace(prov.Source); src != "" {
+					if _, after, ok := strings.Cut(src, ":"); ok && strings.Contains(after, "@") {
+						row.Author = strings.TrimSpace(after)
+						row.AuthorVerified = true
+					} else if strings.Contains(src, "@") {
+						row.Author = src
+						row.AuthorVerified = true
+					}
+				}
+				if row.Author == "" && a.disc != nil && prov.AuthorPub != "" {
+					if h := strings.TrimSpace(a.disc.HandleForPub(prov.AuthorPub)); h != "" {
+						row.Author = h
+						row.AuthorVerified = true
+					}
+				}
+				if canEdit || f.Level == 0 {
+					if f.LatticeEpoch > 0 {
+						if plain, ok := a.mem.OpenLocalFragmentPreview(r.Context(), f); ok {
+							row.Snippet = plain
+						}
+					} else if f.BorgGroup == "" {
+						row.Snippet = string(f.Data)
+					}
+				}
+				row.HistoryCount = len(a.collectSupersessionChain(f))
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func renderVerifyAnswerHTML(answer string) string {
 	if answer == "" {
 		return ""
 	}
-	if len(spans) == 0 {
-		return `<span class="ai-glue">` + html.EscapeString(answer) + `</span>`
-	}
-	var sb strings.Builder
-	pos := 0
-	for _, sp := range spans {
-		if sp.Start < pos || sp.End > len(answer) {
-			continue
-		}
-		if sp.Start > pos {
-			sb.WriteString(`<span class="ai-glue">`)
-			sb.WriteString(html.EscapeString(answer[pos:sp.Start]))
-			sb.WriteString(`</span>`)
-		}
-		fmt.Fprintf(&sb, `<a class="v-word" href="#cite-%d" data-cite="%d" data-word="%s">%s</a>`,
-			sp.SourceIndex, sp.SourceIndex, html.EscapeString(answer[sp.Start:sp.End]), html.EscapeString(answer[sp.Start:sp.End]))
-		pos = sp.End
-	}
-	if pos < len(answer) {
-		sb.WriteString(`<span class="ai-glue">`)
-		sb.WriteString(html.EscapeString(answer[pos:]))
-		sb.WriteString(`</span>`)
-	}
-	return sb.String()
+	return `<span class="ai-glue">` + html.EscapeString(answer) + `</span>`
 }
 
 func highlightMatchedHTML(snippet, match string) string {
@@ -219,7 +273,7 @@ func renderDerivationTreeHTML(step *reasoning.DerivationStep, depth int) string 
 	return sb.String()
 }
 
-func (a *App) renderPaperProofDrawerHTML(r *http.Request, ver *memory.ReceiptVerification, badgeURL string) string {
+func (a *App) renderPaperProofDrawerHTML(_ *http.Request, ver *memory.ReceiptVerification, sources []verifySourceRow, badgeURL string) string {
 	var sb strings.Builder
 	sb.WriteString(`<dl class="kv">`)
 	addKV := func(k, vHTML string) {
@@ -295,9 +349,6 @@ func (a *App) renderPaperProofDrawerHTML(r *http.Request, ver *memory.ReceiptVer
 			addKV("BSV Settlement", fmt.Sprintf(`<span class="mono">%d sats · tx %s</span>`, rcp.Payment.AmountSats, html.EscapeString(shortHex16(rcp.Payment.TxID))))
 		}
 	}
-	embedURL := strings.TrimRight(requestBaseURL(r), "/") + "/v1/widgets/provenance.js"
-	bookmarklet := fmt.Sprintf("javascript:(function(){var s=document.createElement('script');s.src='%s';document.head.appendChild(s);})();", embedURL)
-	addKV("Universal Embed", fmt.Sprintf(`<code>&lt;script src="%s" defer&gt;&lt;/script&gt;</code> · <a href="%s" title="Drag to bookmarks bar to enable dotted provenance on any site">Drag Bookmarklet ↗</a>`, html.EscapeString(embedURL), html.EscapeString(bookmarklet)))
 	addKV("Quick Links", fmt.Sprintf(`<a href="/card">Agent Card ↗</a> · <a href="%s">SVG Badge ↗</a> · <a href="/verify">Offline Verifier ↗</a>`, html.EscapeString(badgeURL)))
 	sb.WriteString(`</dl>`)
 
@@ -309,10 +360,10 @@ func (a *App) renderPaperProofDrawerHTML(r *http.Request, ver *memory.ReceiptVer
 		sb.WriteString(`</ul></div>`)
 	}
 
-	if len(ver.Sources) > 0 {
+	if len(sources) > 0 {
 		sb.WriteString(`<div style="margin-top:.75rem"><div class="mut" style="font-size:.78rem"><strong>Merkle Automaton Fragment Commitments (arXiv:2506.13246):</strong></div>`)
 		sb.WriteString(`<table class="frag-tbl"><thead><tr><th>Fragment</th><th>Clearance</th><th>HDP / Leaf</th><th>Transition</th><th>SPV Proof</th></tr></thead><tbody>`)
-		for _, src := range ver.Sources {
+		for _, src := range sources {
 			cls := src.Class
 			if cls == "" {
 				cls = "note"
@@ -371,8 +422,9 @@ func (a *App) renderVerifyInspectorHTML(w http.ResponseWriter, r *http.Request, 
 		verdictLabel = "Unverified"
 	}
 
+	sources := a.collectVerifySourceRows(r, ver, canEdit)
 	var sourcesHTML strings.Builder
-	for _, src := range ver.Sources {
+	for _, src := range sources {
 		histLabel := "History"
 		if src.HistoryCount > 1 {
 			histLabel = fmt.Sprintf("History (%d)", src.HistoryCount)
@@ -406,9 +458,9 @@ func (a *App) renderVerifyInspectorHTML(w http.ResponseWriter, r *http.Request, 
 				</div>
 			</div>`, src.Index, src.Index, html.EscapeString(src.Snippet), src.Index, src.Index, src.Index, html.EscapeString(src.Shard), src.Seq)
 		}
-		memHref := memory.FormatMemoryURL("", src.Shard, src.Seq, ver.ReceiptToken, src.Index, "")
+		memHref := fmt.Sprintf("/m/%s/%d", url.PathEscape(src.Shard), src.Seq)
 		openMemLink := ""
-		if canEdit && memHref != "" {
+		if canEdit && src.Shard != "" && src.Seq > 0 {
 			openMemLink = fmt.Sprintf(
 				`<a class="btn-link accent" href="%s">Open in Memory →</a><button type="button" class="btn-link js-copy-link" data-idx="%d" data-href="%s">Copy link</button>`,
 				html.EscapeString(memHref), src.Index, html.EscapeString(memHref),
@@ -439,12 +491,12 @@ func (a *App) renderVerifyInspectorHTML(w http.ResponseWriter, r *http.Request, 
 			src.Index,
 		)
 	}
-	if len(ver.Sources) == 0 {
+	if len(sources) == 0 {
 		sourcesHTML.WriteString(`<div class="mut" style="padding:1rem 0;font-size:.88rem">No plaintext source snippets available for this receipt (private or ZK-redacted).</div>`)
 	}
 
 	bootstrapJSON := safeJSONForScript(map[string]any{
-		"sources": ver.Sources,
+		"sources": sources,
 		"canEdit": canEdit,
 	})
 	dashLink := ""
@@ -502,10 +554,10 @@ func (a *App) renderVerifyInspectorHTML(w http.ResponseWriter, r *http.Request, 
 		nektarBrandSVG,
 		html.EscapeString(verdict), html.EscapeString(verdictLabel), zkPill, dashLink,
 		banners.String(),
-		renderDottedAnswerHTML(answer, ver.VerifiedSpans),
-		len(ver.Sources),
+		renderVerifyAnswerHTML(answer),
+		len(sources),
 		sourcesHTML.String(),
-		a.renderPaperProofDrawerHTML(r, ver, badgeURL),
+		a.renderPaperProofDrawerHTML(r, ver, sources, badgeURL),
 		html.EscapeString(ver.TruthNote),
 		bootstrapJSON,
 		verifyInspectorJS,

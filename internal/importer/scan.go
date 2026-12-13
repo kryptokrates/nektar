@@ -26,12 +26,14 @@ var (
 	reClaudeProjTrim = regexp.MustCompile(`^[-_]+|[-_]+$`)
 )
 
-func readRootFileBounded(root *os.Root, relPath string, maxBytes int64) (string, bool) {
+const maxScannedRuleFileBytes = 512 << 10
+
+func readRootFileBounded(root *os.Root, relPath string) (string, bool) {
 	f, err := root.Open(relPath)
 	if err != nil {
 		return "", false
 	}
-	raw, rErr := io.ReadAll(io.LimitReader(f, maxBytes))
+	raw, rErr := io.ReadAll(io.LimitReader(f, maxScannedRuleFileBytes))
 	_ = f.Close()
 	if rErr != nil || len(strings.TrimSpace(string(raw))) == 0 {
 		return "", false
@@ -75,7 +77,7 @@ func scanClaudeHomeDir(homeDir string) ([]CandidateNote, []string) {
 
 	var notes []CandidateNote
 	var sources []string
-	if body, ok := readRootFileBounded(root, "CLAUDE.md", 512<<10); ok {
+	if body, ok := readRootFileBounded(root, "CLAUDE.md"); ok {
 		notes = append(notes, ParseMarkdownRuleFile("CLAUDE.md", body, memory.PersonalSpace, "scan:~/.claude/CLAUDE.md", false)...)
 		sources = append(sources, "~/.claude/CLAUDE.md")
 	}
@@ -85,7 +87,7 @@ func scanClaudeHomeDir(homeDir string) ([]CandidateNote, []string) {
 			continue
 		}
 		rel := filepath.Join("rules", ent.Name())
-		if body, ok := readRootFileBounded(root, rel, 512<<10); ok {
+		if body, ok := readRootFileBounded(root, rel); ok {
 			notes = append(notes, ParseMarkdownRuleFile(rel, body, memory.PersonalSpace, "scan:~/.claude/rules/"+ent.Name(), false)...)
 			sources = append(sources, "~/.claude/rules/"+ent.Name())
 		}
@@ -103,7 +105,7 @@ func scanClaudeHomeDir(homeDir string) ([]CandidateNote, []string) {
 				continue
 			}
 			rel := filepath.Join("projects", pEnt.Name(), "memory", mEnt.Name())
-			if body, ok := readRootFileBounded(root, rel, 512<<10); ok {
+			if body, ok := readRootFileBounded(root, rel); ok {
 				src := "~/.claude/projects/" + pEnt.Name() + "/memory/" + mEnt.Name()
 				notes = append(notes, ParseMarkdownRuleFile(mEnt.Name(), body, projSpace, "scan:"+src, false)...)
 				sources = append(sources, src)
@@ -172,7 +174,7 @@ func scanWorkspaceDir(workspaceDir string, maxDepth int) ([]CandidateNote, []str
 		if !matched {
 			return nil
 		}
-		if body, ok := readRootFileBounded(root, rel, 512<<10); ok {
+		if body, ok := readRootFileBounded(root, rel); ok {
 			notes = append(notes, ParseMarkdownRuleFile(relSlash, body, projSpace, "scan:"+relSlash, forceLocked)...)
 			sources = append(sources, relSlash)
 		}

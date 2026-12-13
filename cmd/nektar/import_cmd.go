@@ -30,37 +30,48 @@ func isCapsuleImportSource(src, fromFlag string) bool {
 	return strings.Contains(f, "@") && !strings.HasSuffix(s, ".zip")
 }
 
-func runLegacyCapsuleImport(src, targetMem, branch, strategy, creator string, joinHub bool, dataDir, netName string) error {
-	if info, ok := detectDaemon(dataDir, netName); ok {
+type legacyCapsuleImportSpec struct {
+	src       string
+	targetMem string
+	branch    string
+	strategy  string
+	creator   string
+	joinHub   bool
+	dataDir   string
+	netName   string
+}
+
+func runLegacyCapsuleImport(spec legacyCapsuleImportSpec) error {
+	if info, ok := detectDaemon(spec.dataDir, spec.netName); ok {
 		out, err := callLiveTool(info, "importCapsule", map[string]any{
-			"source":         src,
-			"memory":         targetMem,
-			"repo":           targetMem,
-			"branch":         strings.TrimSpace(branch),
-			"strategy":       strings.TrimSpace(strategy),
-			"creatorHandle":  strings.TrimSpace(creator),
-			"joinCreatorHub": joinHub,
+			"source":         spec.src,
+			"memory":         spec.targetMem,
+			"repo":           spec.targetMem,
+			"branch":         strings.TrimSpace(spec.branch),
+			"strategy":       strings.TrimSpace(spec.strategy),
+			"creatorHandle":  strings.TrimSpace(spec.creator),
+			"joinCreatorHub": spec.joinHub,
 		})
 		if err != nil {
 			return err
 		}
 		return printJSON(out)
 	}
-	dir := resolveMemoryDataDir(dataDir, netName)
+	dir := resolveMemoryDataDir(spec.dataDir, spec.netName)
 	ctx := context.Background()
-	rt, err := openRuntime(ctx, netName, dir, DefaultLocalPort)
+	rt, err := openRuntime(ctx, spec.netName, dir, DefaultLocalPort)
 	if err != nil {
 		return err
 	}
 	defer rt.closeFn()
 	tb := server.NewToolbox(rt.mem, rt.mkt, nil, rt.disc, nil, "operator")
 	out, err := tb.ExecImportCapsule(ctx, server.ImportCapsuleInput{
-		Source:         src,
-		Memory:         targetMem,
-		Branch:         strings.TrimSpace(branch),
-		Strategy:       strings.TrimSpace(strategy),
-		CreatorHandle:  strings.TrimSpace(creator),
-		JoinCreatorHub: &joinHub,
+		Source:         spec.src,
+		Memory:         spec.targetMem,
+		Branch:         strings.TrimSpace(spec.branch),
+		Strategy:       strings.TrimSpace(spec.strategy),
+		CreatorHandle:  strings.TrimSpace(spec.creator),
+		JoinCreatorHub: &spec.joinHub,
 	})
 	if err != nil {
 		return err
@@ -122,6 +133,27 @@ type rescueImportSpec struct {
 	netName      string
 }
 
+func openRescueImportMemory(ctx context.Context, spec rescueImportSpec) (*memory.Service, func(), error) {
+	dir := resolveMemoryDataDir(spec.dataDir, spec.netName)
+	if !spec.dryRun {
+		return openMemoryNode(ctx, spec.netName, dir)
+	}
+	if dir == "" {
+		return nil, func() {}, nil
+	}
+	if m, cl, err := openMemoryNode(ctx, spec.netName, dir); err == nil {
+		return m, cl, nil
+	}
+	return nil, func() {}, nil
+}
+
+func readRescueTextInput(srcPath string) ([]byte, error) {
+	if srcPath != "" && srcPath != "-" {
+		return os.ReadFile(srcPath) //nolint:gosec // G304: user-specified CLI import file
+	}
+	return io.ReadAll(io.LimitReader(os.Stdin, 4<<20))
+}
+
 func executeRescueImport(spec rescueImportSpec) error {
 	var (
 		fmtKind importer.Format
@@ -131,25 +163,22 @@ func executeRescueImport(spec rescueImportSpec) error {
 	)
 	switch {
 	case spec.scan:
+		if info, ok := detectDaemon(spec.dataDir, spec.netName); ok {
+			if out, cErr := callLiveAPI(info, http.MethodPost, "/v1/import/scan", map[string]any{
+				"workspaceDir": spec.workspaceDir, "space": spec.targetSpace, "dryRun": spec.dryRun,
+			}); cErr == nil {
+				return printJSON(out)
+			}
+		}
 		fmtKind = importer.FormatScan
-		notes, sources, err = importer.ScanLocalAgentConfigs(importer.ScanOptions{
-			WorkspaceDir: spec.workspaceDir,
-		})
+		notes, sources, err = importer.ScanLocalAgentConfigs(importer.ScanOptions{WorkspaceDir: spec.workspaceDir})
 	case strings.EqualFold(spec.fromFlag, "text"):
 		fmtKind = importer.FormatText
-		var raw []byte
-		if spec.srcPath != "" && spec.srcPath != "-" {
-			raw, err = os.ReadFile(spec.srcPath) //nolint:gosec // G304: user-specified CLI import file
-		} else {
-			raw, err = io.ReadAll(io.LimitReader(os.Stdin, 4<<20))
+		raw, rErr := readRescueTextInput(spec.srcPath)
+		if rErr != nil {
+			return rErr
 		}
-		if err != nil {
-			return err
-		}
-		sp := spec.targetSpace
-		if sp == "" {
-			sp = memory.PersonalSpace
-		}
+		sp := firstNonEmptyCLI(spec.targetSpace, memory.PersonalSpace)
 		notes = importer.ParsePlainTextNotes(string(raw), sp)
 		sources = []string{"text"}
 	default:
@@ -158,15 +187,12 @@ func executeRescueImport(spec rescueImportSpec) error {
 			return rErr
 		}
 		if info, ok := detectDaemon(spec.dataDir, spec.netName); ok && !spec.dryRun {
-			out, cErr := callLiveAPI(info, http.MethodPost, "/v1/import", map[string]any{
-				"format":       spec.fromFlag,
-				"space":        spec.targetSpace,
-				"zipBase64":    base64.StdEncoding.EncodeToString(rawZIP),
-				"includeChats": spec.includeChats,
-				"dryRun":       spec.dryRun,
-			})
-			if cErr == nil {
-				return printJSONOrSummary(out, spec.asJSON)
+			if out, cErr := callLiveAPI(info, http.MethodPost, "/v1/import", map[string]any{
+				"format": spec.fromFlag, "space": spec.targetSpace,
+				"zipBase64": base64.StdEncoding.EncodeToString(rawZIP),
+				"includeChats": spec.includeChats, "dryRun": spec.dryRun,
+			}); cErr == nil {
+				return printJSON(out)
 			}
 		}
 		fmtKind, notes, sources, err = parseZIPRescueCandidates(rawZIP, spec.fromFlag, spec.includeChats)
@@ -179,31 +205,10 @@ func executeRescueImport(spec rescueImportSpec) error {
 			notes[i].Space = spec.targetSpace
 		}
 	}
-
-	if info, ok := detectDaemon(spec.dataDir, spec.netName); ok && spec.scan {
-		out, cErr := callLiveAPI(info, http.MethodPost, "/v1/import/scan", map[string]any{
-			"workspaceDir": spec.workspaceDir,
-			"space":        spec.targetSpace,
-			"dryRun":       spec.dryRun,
-		})
-		if cErr == nil {
-			return printJSONOrSummary(out, spec.asJSON)
-		}
-	}
-
 	ctx := context.Background()
-	var mem *memory.Service
-	cleanup := func() {}
-	if !spec.dryRun {
-		dir := resolveMemoryDataDir(spec.dataDir, spec.netName)
-		mem, cleanup, err = openMemoryNode(ctx, spec.netName, dir)
-		if err != nil {
-			return err
-		}
-	} else if dir := resolveMemoryDataDir(spec.dataDir, spec.netName); dir != "" {
-		if m, cl, oErr := openMemoryNode(ctx, spec.netName, dir); oErr == nil {
-			mem, cleanup = m, cl
-		}
+	mem, cleanup, err := openRescueImportMemory(ctx, spec)
+	if err != nil {
+		return err
 	}
 	defer cleanup()
 
@@ -212,13 +217,6 @@ func executeRescueImport(spec rescueImportSpec) error {
 		return err
 	}
 	return printImportReport(rep, spec.asJSON)
-}
-
-func printJSONOrSummary(raw any, asJSON bool) error {
-	if asJSON {
-		return printJSON(raw)
-	}
-	return printJSON(raw)
 }
 
 // cmdImport implements `nektar import` (and `nektar mem import`):
@@ -254,7 +252,10 @@ func cmdImport(args []string) error {
 	targetSpace := firstNonEmptyCLI(*memFlag, *repo)
 
 	if isCapsuleImportSource(src, *fromFlag) {
-		return runLegacyCapsuleImport(src, targetSpace, *branch, *strategy, *fromFlag, *joinHub, *dataDir, *netName)
+		return runLegacyCapsuleImport(legacyCapsuleImportSpec{
+			src: src, targetMem: targetSpace, branch: *branch, strategy: *strategy,
+			creator: *fromFlag, joinHub: *joinHub, dataDir: *dataDir, netName: *netName,
+		})
 	}
 	if !*scan && !strings.EqualFold(strings.TrimSpace(*fromFlag), "text") && src == "" {
 		return errors.New("usage: nektar import [--scan | <export.zip> | <pack.nkt> | --from text] [--space <name>] [--dry]")

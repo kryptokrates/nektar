@@ -347,6 +347,16 @@ func anchorHubNotarizeBatch(ctx context.Context, port *chain.Port, seq uint64, i
 		HeaderTimeUnix: hdrTime,
 		AnchorBEEF:     beef,
 	}
+	return buildHubNotarizeResponses(items, leaves, shardID, link, auth)
+}
+
+func buildHubNotarizeResponses(
+	items []*pendingNotarizeItem,
+	leaves [][]byte,
+	shardID string,
+	link contracts.AnchorLink,
+	auth *contracts.AnchorAuthorship,
+) ([]NotarizeRootResponse, error) {
 	out := make([]NotarizeRootResponse, len(items))
 	for i, it := range items {
 		mp, pErr := core.ComputeMerkleProof(leaves, i)
@@ -361,7 +371,7 @@ func anchorHubNotarizeBatch(ctx context.Context, port *chain.Port, seq uint64, i
 		out[i] = NotarizeRootResponse{
 			OK:      true,
 			HubLeaf: it.hubLeafHex,
-			TxID:    txid,
+			TxID:    link.TxID,
 			HubProof: contracts.ProofBundle{
 				Version:    1,
 				Shard:      shardID,
@@ -372,7 +382,7 @@ func anchorHubNotarizeBatch(ctx context.Context, port *chain.Port, seq uint64, i
 				Path:       pathHex,
 				Anchor:     link,
 				ChainTail:  []contracts.AnchorLink{link},
-				AnchorBEEF: beef,
+				AnchorBEEF: link.AnchorBEEF,
 			},
 			HubAuthorship: &cpAuth,
 		}

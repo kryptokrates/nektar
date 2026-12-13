@@ -63,6 +63,28 @@ func deriveScopeTag(relPath string) string {
 	return "scope:" + dir
 }
 
+func splitMarkdownSectionsByOffsets(body string, offsets []int) []string {
+	if len(offsets) == 0 {
+		return []string{body}
+	}
+	var sections []string
+	if offsets[0] > 0 {
+		if pre := strings.TrimSpace(body[:offsets[0]]); pre != "" {
+			sections = append(sections, pre)
+		}
+	}
+	for i, start := range offsets {
+		end := len(body)
+		if i+1 < len(offsets) {
+			end = offsets[i+1]
+		}
+		if sec := strings.TrimSpace(body[start:end]); sec != "" {
+			sections = append(sections, sec)
+		}
+	}
+	return sections
+}
+
 // ParseMarkdownRuleFile splits an `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `MEMORY.md`, or `.cursor/rules/*.mdc`
 // file into self-contained CommonMark heading sections, upgrading `[!LOCK]` / `[!ONLY-ME]` sections and
 // `CLAUDE.local.md` files to Locked L80 and attaching `scope:<subdir>` tags for nested monorepo directories.
@@ -80,26 +102,7 @@ func ParseMarkdownRuleFile(relPath, rawContent, targetSpace, sourceLabel string,
 		}
 	}
 
-	offsets := collectHeadingOffsets(body)
-	var sections []string
-	if len(offsets) == 0 {
-		sections = []string{body}
-	} else {
-		if offsets[0] > 0 {
-			if pre := strings.TrimSpace(body[:offsets[0]]); pre != "" {
-				sections = append(sections, pre)
-			}
-		}
-		for i, start := range offsets {
-			end := len(body)
-			if i+1 < len(offsets) {
-				end = offsets[i+1]
-			}
-			if sec := strings.TrimSpace(body[start:end]); sec != "" {
-				sections = append(sections, sec)
-			}
-		}
-	}
+	sections := splitMarkdownSectionsByOffsets(body, collectHeadingOffsets(body))
 
 	out := make([]CandidateNote, 0, len(sections))
 	for _, sec := range sections {

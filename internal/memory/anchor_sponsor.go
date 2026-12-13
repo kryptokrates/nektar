@@ -286,6 +286,29 @@ func (s *Service) verifyCompositeProofLocal(ctx context.Context, cnp *verifycore
 	return st, err
 }
 
+func (s *Service) verifySponsoredTargetForRecall(
+	ctx context.Context,
+	rec store.FragmentRecord,
+	pathHex []string,
+	target *store.BatchAnchor,
+	env *SponsoredBatchEnvelope,
+) (*contracts.ProofBundle, *contracts.VerifyResult) {
+	cnp := buildCompositeProofFromSponsoredTarget(rec, pathHex, target, env)
+	cpProof := env.HubProof
+	aState, vErr := s.verifyCompositeProofLocal(ctx, cnp)
+	if vErr != nil {
+		return &cpProof, &contracts.VerifyResult{OK: false, AnchorState: "invalid", Reason: vErr.Error()}
+	}
+	return &cpProof, &contracts.VerifyResult{
+		OK:               aState == "mined",
+		Settled:          aState == "mined",
+		AncestryVerified: true,
+		AnchorState:      aState,
+		HeaderTimeUnix:   env.HubProof.Anchor.HeaderTimeUnix,
+		Reason:           map[bool]string{true: "", false: "Unsettled"}[aState == "mined"],
+	}
+}
+
 func buildCompositeProofFromSponsoredTarget(rec store.FragmentRecord, pathHex []string, target *store.BatchAnchor, env *SponsoredBatchEnvelope) *verifycore.CompositeNotarizationProof {
 	return &verifycore.CompositeNotarizationProof{
 		Version:         1,

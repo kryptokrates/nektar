@@ -57,6 +57,7 @@ type RepoToolInput struct {
 	AutoAnchor     bool              `json:"autoAnchor,omitempty"`
 	Limit          int               `json:"limit,omitempty"`
 	IncludeFlagged bool              `json:"includeFlagged,omitempty"` // share: keep notes with personal data
+	WithTraces     bool              `json:"withTraces,omitempty"`     // share: also export verified ClassTrace transitions
 	DryRun         bool              `json:"dryRun,omitempty"`         // share: preview only
 }
 
@@ -113,7 +114,7 @@ func (tb *Toolbox) ExecRepo(ctx context.Context, in RepoToolInput) (any, error) 
 			return nil, errors.New("operator authorization required to share a Space as a Memory Pack")
 		}
 		res, raw, err := tb.mem.ExportPack(ctx, memory.PackInput{
-			Space: repo, Branch: in.Branch, IncludeFlagged: in.IncludeFlagged, DryRun: in.DryRun,
+			Space: repo, Branch: in.Branch, IncludeFlagged: in.IncludeFlagged, WithTraces: in.WithTraces, DryRun: in.DryRun,
 		})
 		if err != nil {
 			return nil, err

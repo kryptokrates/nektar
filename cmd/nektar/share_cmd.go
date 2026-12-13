@@ -24,6 +24,7 @@ func cmdShare(args []string) error {
 	memFlag := fs.String("memory", "", "Space to share (alias: --space)")
 	outFile := fs.String("o", "", "output .nkt file (default <space>.nkt)")
 	includeFlagged := fs.Bool("include-flagged", false, "also include notes where personal data (emails, phone numbers, IBANs, paths) was detected")
+	withTraces := fs.Bool("with-traces", false, "also include verified non-Locked Execution Traces alongside Notes")
 	yes := fs.Bool("yes", false, "write the Pack without asking")
 	dry := fs.Bool("dry", false, "only show what would be shared")
 	asJSON := fs.Bool("json", false, "machine-readable output")
@@ -38,10 +39,10 @@ func cmdShare(args []string) error {
 		space = strings.TrimSpace(pos[0])
 	}
 	if space == "" {
-		return errors.New("usage: nektar share <space> [-o file.nkt] [--include-flagged] [--dry] [--yes]")
+		return errors.New("usage: nektar share <space> [-o file.nkt] [--with-traces] [--include-flagged] [--dry] [--yes]")
 	}
 
-	preview, _, err := buildPack(*dataDir, *netName, space, *includeFlagged, true)
+	preview, _, err := buildPack(*dataDir, *netName, space, *includeFlagged, *withTraces, true)
 	if err != nil {
 		return err
 	}
@@ -51,14 +52,14 @@ func cmdShare(args []string) error {
 	if !*asJSON {
 		printPackPreview(preview)
 	}
-	if *dry || len(preview.Included) == 0 {
+	if *dry || (len(preview.Included) == 0 && preview.IncludedTraces == 0) {
 		return nil
 	}
 	if !*yes && !confirmShare() {
 		fmt.Println("Nothing was written.")
 		return nil
 	}
-	res, raw, err := buildPack(*dataDir, *netName, space, *includeFlagged, false)
+	res, raw, err := buildPack(*dataDir, *netName, space, *includeFlagged, *withTraces, false)
 	if err != nil {
 		return err
 	}
@@ -78,9 +79,9 @@ func cmdShare(args []string) error {
 	return nil
 }
 
-func buildPack(dataDir, netName, space string, includeFlagged, dry bool) (*memory.PackResult, []byte, error) {
+func buildPack(dataDir, netName, space string, includeFlagged, withTraces, dry bool) (*memory.PackResult, []byte, error) {
 	if info, ok := detectDaemon(dataDir, netName); ok {
-		return buildPackLive(info, space, includeFlagged, dry)
+		return buildPackLive(info, space, includeFlagged, withTraces, dry)
 	}
 	ctx := context.Background()
 	dir := resolveMemoryDataDir(dataDir, netName)
@@ -89,12 +90,12 @@ func buildPack(dataDir, netName, space string, includeFlagged, dry bool) (*memor
 		return nil, nil, err
 	}
 	defer cleanup()
-	return mem.ExportPack(ctx, memory.PackInput{Space: space, IncludeFlagged: includeFlagged, DryRun: dry})
+	return mem.ExportPack(ctx, memory.PackInput{Space: space, IncludeFlagged: includeFlagged, WithTraces: withTraces, DryRun: dry})
 }
 
-func buildPackLive(info *server.DaemonInfo, space string, includeFlagged, dry bool) (*memory.PackResult, []byte, error) {
+func buildPackLive(info *server.DaemonInfo, space string, includeFlagged, withTraces, dry bool) (*memory.PackResult, []byte, error) {
 	out, err := callLiveTool(info, "memory", map[string]any{
-		"action": "share", "memory": space, "includeFlagged": includeFlagged, "dryRun": dry,
+		"action": "share", "memory": space, "includeFlagged": includeFlagged, "withTraces": withTraces, "dryRun": dry,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -126,6 +127,11 @@ func printPackPreview(p *memory.PackResult) {
 			break
 		}
 		fmt.Printf("      #%d %s\n", n.Seq, n.Snippet)
+	}
+	if p.IncludedTraces > 0 {
+		fmt.Printf("  ✓ %d verified execution trace(s) will be included (--with-traces)\n", p.IncludedTraces)
+	} else if p.ExcludedTraces > 0 {
+		fmt.Printf("  • %d execution trace(s) omitted by default (pass --with-traces to include)\n", p.ExcludedTraces)
 	}
 	if p.ExcludedLocked > 0 {
 		fmt.Printf("  🔒 %d Locked note(s) stay on this computer (never shared)\n", p.ExcludedLocked)

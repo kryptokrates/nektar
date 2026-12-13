@@ -279,6 +279,7 @@ func (a *App) handleWellKnownNektar(w http.ResponseWriter, _ *http.Request) {
 func (a *App) registerMemoryRESTRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/remember", a.withAuth(a.withPaywall("remember", http.HandlerFunc(a.handleRemember))))
 	mux.Handle("POST /v1/recall", a.withAuth(a.withPaywall("recall", http.HandlerFunc(a.handleRecall))))
+	a.registerTraceRoutes(mux)
 	mux.Handle("POST /v1/catch-up", a.withAuth(http.HandlerFunc(a.handleCatchUp)))
 	mux.Handle("GET /v1/sync/status", a.withAuth(http.HandlerFunc(a.handleDeviceSyncStatus)))
 	mux.Handle("POST /v1/sync", a.withOperatorAuth(http.HandlerFunc(a.handleDeviceSync)))

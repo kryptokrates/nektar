@@ -56,6 +56,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"recall":   cmdRecall,
 	"ask":      cmdAsk,
 	"share":    cmdShare,
+	"trace":    cmdTrace,
 	"prove":    cmdProve,
 	"verify":   cmdVerify,
 	"status":   cmdStatus,
@@ -178,6 +179,7 @@ func printUsageAll() {
 Market, Hubs, Git VCS & Diagnostics:
   ask         Ask a question grounded in your Memories with underlined clickable terminal links (` + "`nektar ask --help`" + `)
   share       Share a Space as a Memory Pack (.nkt): preview, Locked notes and secrets never leave (` + "`nektar share --help`" + `)
+  trace       Inspect hash-chained Execution Traces and Note lineage (` + "`nektar trace --help`" + `)
   mem         Git-style Memory VCS, branches, merge, diff, ingest, watch & embeddings (` + "`nektar mem --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   market      Opt-in Capsule market: search | buy | sell | policy (` + "`nektar market --help`" + `)

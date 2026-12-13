@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// PersonalSpace is the canonical Space name for durable cross-project user preferences and identity facts.
+const PersonalSpace = "personal"
+
 // ProjectSpacePrefix namespaces automatically created per-repository Spaces ("project/<slug>").
 const ProjectSpacePrefix = "project/"
 

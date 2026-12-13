@@ -181,9 +181,11 @@ func cmdOps(args []string) error {
 		return cmdVersion(rest)
 	case "upgrade":
 		return cmdUpgrade(rest)
+	case "compact-traces":
+		return cmdOpsCompactTraces(rest)
 	default:
 		printOpsUsage()
-		return fmt.Errorf("unknown ops subcommand %q (expected backup|sync|service|seed|version|upgrade)", sub)
+		return fmt.Errorf("unknown ops subcommand %q (expected backup|sync|service|seed|version|upgrade|compact-traces)", sub)
 	}
 }
 
@@ -195,6 +197,7 @@ Subcommands:
   nektar ops sync      Zero-plaintext cross-machine personal sync (enable|disable|status|now)
   nektar ops service   Cross-platform OS daemon supervision (install|start|stop|restart|status|uninstall)
   nektar ops seed      Seed demo or starter Memory fixtures
-  nektar ops version   Print build version
-  nektar ops upgrade   Check for and apply signed binary updates`)
+  nektar ops version         Print build version
+  nektar ops upgrade         Check for and apply signed binary updates
+  nektar ops compact-traces  Prune old compressed trace side-payloads while keeping hash chains intact`)
 }

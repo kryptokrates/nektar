@@ -17,7 +17,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -129,8 +128,8 @@ func scrubTraceSummary(raw string) (clean string, sawSecret bool) {
 	if sr.Verdict == policy.ScrubBlocked || len(sr.BlockedRules) > 0 {
 		sawSecret = true
 		trimmed = "[REDACTED-SECRET]"
-	} else if sr.ScrubbedText != "" {
-		trimmed = sr.ScrubbedText
+	} else if sr.SanitizedText != "" {
+		trimmed = sr.SanitizedText
 	}
 	if len(trimmed) > core.MaxTraceSummaryBytes {
 		trimmed = trimmed[:core.MaxTraceSummaryBytes]
@@ -189,8 +188,8 @@ func (s *Service) AppendTrace(ctx context.Context, in AppendTraceInput) (*Append
 			if sr.Verdict == policy.ScrubBlocked || len(sr.BlockedRules) > 0 {
 				hasSecret = true
 			}
-			if sr.ScrubbedText != "" && sr.Verdict == policy.ScrubRedacted {
-				payloadBytes = []byte(sr.ScrubbedText)
+			if sr.SanitizedText != "" && sr.Verdict == policy.ScrubRedacted {
+				payloadBytes = []byte(sr.SanitizedText)
 			}
 		}
 		pSum := sha256.Sum256(payloadBytes)
@@ -245,7 +244,7 @@ func (s *Service) AppendTrace(ctx context.Context, in AppendTraceInput) (*Append
 		if dErr != nil {
 			return store.FragmentRecord{}, nil, dErr
 		}
-		sigDER, sErr := s.port.Signer().Sign(sigDigest)
+		sigDER, sErr := s.port.SignDigest(ctx, sigDigest)
 		if sErr != nil {
 			return store.FragmentRecord{}, nil, fmt.Errorf("memory: sign CanonicalTransition: %w", sErr)
 		}
@@ -263,7 +262,7 @@ func (s *Service) AppendTrace(ctx context.Context, in AppendTraceInput) (*Append
 			ModelID:   "nektar-trace/v1",
 			SignerPub: signerPub,
 		}
-		provSig, pErr := s.port.Signer().Sign(core.ProvenanceDigest(canonCBOR, prov))
+		provSig, pErr := s.port.SignDigest(ctx, core.ProvenanceDigest(canonCBOR, prov))
 		if pErr != nil {
 			return store.FragmentRecord{}, nil, fmt.Errorf("memory: sign trace provenance: %w", pErr)
 		}
@@ -360,11 +359,14 @@ func (s *Service) AppendTrace(ctx context.Context, in AppendTraceInput) (*Append
 		return nil, err
 	}
 
-	if !dedup && s.bus != nil {
-		s.bus.Publish(eventbus.TopicShardDirty, eventbus.ShardDirtyPayload{
-			Shard: space,
-			Seq:   stored.Seq,
-		})
+	if !dedup {
+		if bus := s.EventBus(); bus != nil && !IsSystemShard(space) {
+			bus.Publish("shard:"+space, "fragment_committed", map[string]any{
+				"shard": space,
+				"seq":   stored.Seq,
+				"class": "trace",
+			})
+		}
 	}
 	return &AppendTraceResult{
 		Space:          space,

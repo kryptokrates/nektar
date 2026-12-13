@@ -135,69 +135,8 @@ func (s *Service) GetLawBookContents(ctx context.Context, shard string) (*LawBoo
 		return nil, err
 	}
 
-	facts := make([]LawBookFactItem, 0, len(factRecs))
-	schemas := make([]PredicateSchemaItem, 0)
-	seenSchema := make(map[string]bool)
-
-	for _, rec := range factRecs {
-		plain, ok, oErr := openSealedLawBookRecordChecked(rec, kr, manifests, s.IsKeyValidAt)
-		if oErr != nil || !ok {
-			continue
-		}
-		var payload LawBookFactPayload
-		var atoms []string
-		var assertions []core.CanonicalAssertion
-		var annotation string
-		if json.Unmarshal(plain, &payload) == nil && (len(payload.Atoms) > 0 || len(payload.Assertions) > 0 || payload.Annotation != "") {
-			atoms = payload.Atoms
-			assertions = payload.Assertions
-			annotation = payload.Annotation
-		} else {
-			atoms = extractStrictGroundAtomsFromPayload(plain)
-		}
-		if len(atoms) == 0 && len(assertions) == 0 {
-			continue
-		}
-		facts = append(facts, LawBookFactItem{
-			Seq:        rec.Seq,
-			Tier:       rec.Tier,
-			Domain:     rec.Domain,
-			Epoch:      rec.Epoch,
-			HDP:        rec.HDP,
-			Atoms:      atoms,
-			Assertions: assertions,
-			Annotation: annotation,
-		})
-		for _, rawAtom := range atoms {
-			if sc, okSc := parsePredicateSchemaItem(rawAtom); okSc {
-				k := sc.Predicate + "|" + sc.SubjectType + "|" + sc.ObjectType
-				if !seenSchema[k] {
-					seenSchema[k] = true
-					schemas = append(schemas, sc)
-				}
-			}
-		}
-	}
-
-	rules := make([]LawBookRuleItem, 0, len(ruleRecs))
-	for _, rec := range ruleRecs {
-		plain, ok, oErr := openSealedLawBookRecordChecked(rec, kr, manifests, s.IsKeyValidAt)
-		if oErr != nil || !ok {
-			continue
-		}
-		clauses := splitNonEmptyRuleClauses(string(plain))
-		if len(clauses) == 0 {
-			continue
-		}
-		rules = append(rules, LawBookRuleItem{
-			Seq:     rec.Seq,
-			Tier:    rec.Tier,
-			Domain:  rec.Domain,
-			Epoch:   rec.Epoch,
-			HDP:     rec.HDP,
-			Clauses: clauses,
-		})
-	}
+	facts, schemas := s.decodeLawBookFactItems(factRecs, kr, manifests)
+	rules := s.decodeLawBookRuleItems(ruleRecs, kr, manifests)
 
 	policyRules := []string{}
 	if dag := s.PolicyDAG(); dag != nil {
@@ -241,6 +180,81 @@ func (s *Service) GetLawBookContents(ctx context.Context, shard string) (*LawBoo
 		Anchors:      anchors,
 		SignerHandle: signerHandle,
 	}, nil
+}
+
+func (s *Service) decodeLawBookFactItems(
+	factRecs []SealedLawBookRecord,
+	kr *lattice.KeyRing,
+	manifests map[string]*lattice.Manifest,
+) ([]LawBookFactItem, []PredicateSchemaItem) {
+	facts := make([]LawBookFactItem, 0, len(factRecs))
+	schemas := make([]PredicateSchemaItem, 0)
+	seenSchema := make(map[string]bool)
+	for _, rec := range factRecs {
+		plain, ok, oErr := openSealedLawBookRecordChecked(rec, kr, manifests, s.IsKeyValidAt)
+		if oErr != nil || !ok {
+			continue
+		}
+		atoms, assertions, annotation := parseLawBookFactBytes(plain)
+		if len(atoms) == 0 && len(assertions) == 0 {
+			continue
+		}
+		facts = append(facts, LawBookFactItem{
+			Seq:        rec.Seq,
+			Tier:       rec.Tier,
+			Domain:     rec.Domain,
+			Epoch:      rec.Epoch,
+			HDP:        rec.HDP,
+			Atoms:      atoms,
+			Assertions: assertions,
+			Annotation: annotation,
+		})
+		for _, rawAtom := range atoms {
+			if sc, okSc := parsePredicateSchemaItem(rawAtom); okSc {
+				k := sc.Predicate + "|" + sc.SubjectType + "|" + sc.ObjectType
+				if !seenSchema[k] {
+					seenSchema[k] = true
+					schemas = append(schemas, sc)
+				}
+			}
+		}
+	}
+	return facts, schemas
+}
+
+func parseLawBookFactBytes(plain []byte) ([]string, []core.CanonicalAssertion, string) {
+	var payload LawBookFactPayload
+	if json.Unmarshal(plain, &payload) == nil && (len(payload.Atoms) > 0 || len(payload.Assertions) > 0 || payload.Annotation != "") {
+		return payload.Atoms, payload.Assertions, payload.Annotation
+	}
+	return extractStrictGroundAtomsFromPayload(plain), nil, ""
+}
+
+func (s *Service) decodeLawBookRuleItems(
+	ruleRecs []SealedLawBookRecord,
+	kr *lattice.KeyRing,
+	manifests map[string]*lattice.Manifest,
+) []LawBookRuleItem {
+	rules := make([]LawBookRuleItem, 0, len(ruleRecs))
+	for _, rec := range ruleRecs {
+		plain, ok, oErr := openSealedLawBookRecordChecked(rec, kr, manifests, s.IsKeyValidAt)
+		if oErr != nil || !ok {
+			continue
+		}
+		clauses := splitNonEmptyRuleClauses(string(plain))
+		if len(clauses) == 0 {
+			continue
+		}
+		rules = append(rules, LawBookRuleItem{
+			Seq:     rec.Seq,
+			Tier:    rec.Tier,
+			Domain:  rec.Domain,
+			Epoch:   rec.Epoch,
+			HDP:     rec.HDP,
+			Clauses: clauses,
+		})
+	}
+	return rules
 }
 
 func parsePredicateSchemaItem(raw string) (PredicateSchemaItem, bool) {

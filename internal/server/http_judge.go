@@ -287,14 +287,53 @@ func (a *App) handleListAccessPasses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(passes), "passes": passes})
 }
 
-func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		lattice.KeyRingRequest
-		Label            string `json:"label,omitempty"`
-		RecipientHandle  string `json:"recipientHandle,omitempty"`
-		ExpiresAtUnix    int64  `json:"expiresAtUnix,omitempty"`
-		SealForRecipient bool   `json:"sealForRecipient,omitempty"`
+func resolveAccessPassLabel(label, recipientHandle string) string {
+	if lbl := strings.TrimSpace(label); lbl != "" {
+		return lbl
 	}
+	if h := strings.TrimSpace(recipientHandle); h != "" {
+		return h + " Pass"
+	}
+	return "Access Pass"
+}
+
+type issueKeyRingHTTPRequest struct {
+	lattice.KeyRingRequest
+	Label            string `json:"label,omitempty"`
+	RecipientHandle  string `json:"recipientHandle,omitempty"`
+	ExpiresAtUnix    int64  `json:"expiresAtUnix,omitempty"`
+	SealForRecipient bool   `json:"sealForRecipient,omitempty"`
+}
+
+func (a *App) maybePersistIssuedAccessPass(kr *lattice.KeyRing, in issueKeyRingHTTPRequest, sealedHex string) string {
+	if len(in.Grants) == 0 {
+		return ""
+	}
+	g := in.Grants[0]
+	saved, err := a.mem.SaveAccessPass(memory.AccessPassRecord{
+		Label:             resolveAccessPassLabel(in.Label, in.RecipientHandle),
+		Shard:             g.Shard,
+		RecipientHandle:   strings.TrimSpace(in.RecipientHandle),
+		RecipientPubHex:   strings.TrimSpace(in.PrincipalPubHex),
+		Tiers:             g.AllowedTiers,
+		Domains:           g.AllowedDomains,
+		MinEpoch:          g.MinEpoch,
+		MaxEpoch:          g.MaxEpoch,
+		ClearanceRoot:     kr.ClearanceRoot,
+		IssuedAt:          kr.Scope.IssuedAt,
+		ExpiresAtUnix:     in.ExpiresAtUnix,
+		Status:            "active",
+		SealedEnvelopeHex: sealedHex,
+		KeyRing:           kr,
+	})
+	if err != nil || saved == nil {
+		return ""
+	}
+	return saved.ID
+}
+
+func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
+	var in issueKeyRingHTTPRequest
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -310,36 +349,7 @@ func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
 			sealedHex = hex.EncodeToString(env)
 		}
 	}
-	passID := ""
-	if len(in.Grants) > 0 {
-		g := in.Grants[0]
-		lbl := strings.TrimSpace(in.Label)
-		if lbl == "" {
-			if strings.TrimSpace(in.RecipientHandle) != "" {
-				lbl = strings.TrimSpace(in.RecipientHandle) + " Pass"
-			} else {
-				lbl = "Access Pass"
-			}
-		}
-		if saved, sErr := a.mem.SaveAccessPass(memory.AccessPassRecord{
-			Label:             lbl,
-			Shard:             g.Shard,
-			RecipientHandle:   strings.TrimSpace(in.RecipientHandle),
-			RecipientPubHex:   strings.TrimSpace(in.PrincipalPubHex),
-			Tiers:             g.AllowedTiers,
-			Domains:           g.AllowedDomains,
-			MinEpoch:          g.MinEpoch,
-			MaxEpoch:          g.MaxEpoch,
-			ClearanceRoot:     kr.ClearanceRoot,
-			IssuedAt:          kr.Scope.IssuedAt,
-			ExpiresAtUnix:     in.ExpiresAtUnix,
-			Status:            "active",
-			SealedEnvelopeHex: sealedHex,
-			KeyRing:           kr,
-		}); sErr == nil && saved != nil {
-			passID = saved.ID
-		}
-	}
+	passID := a.maybePersistIssuedAccessPass(kr, in, sealedHex)
 	writeJSON(w, http.StatusOK, struct {
 		*lattice.KeyRing
 		PassID            string `json:"passId,omitempty"`

@@ -1096,32 +1096,12 @@ func verifyAuditCitationsRulesAndClaims(
 		out.RulesVerified++
 	}
 
-	workBundle := *bundle
-	if len(bundle.SealedTierRules) > 0 && len(bundle.TierRulesProofs) > 0 {
-		tps := append([]reasoning.TierRulesProof(nil), bundle.TierRulesProofs...)
-		for i := range tps {
-			env := bundle.SealedTierRules[tps[i].Commitment.Tier]
-			if len(tps[i].Rules) == 0 && tps[i].Commitment.RuleCount > 0 && env != nil {
-				if opts.DisclosureKeyRing == nil {
-					hasUndisclosedRedactedCitation = true
-					continue
-				}
-				plainRules, okOpen, oErr := lattice.OpenWithKeyRing(env, opts.DisclosureKeyRing, opts.DisclosureManifests)
-				if oErr != nil {
-					return fail(fmt.Sprintf("AuditBundle SealedTierRules[%d] OpenWithKeyRing failed: %v", tps[i].Commitment.Tier, oErr))
-				}
-				if !okOpen {
-					hasUndisclosedRedactedCitation = true
-					continue
-				}
-				var openedRules []string
-				if err := json.Unmarshal(plainRules, &openedRules); err != nil {
-					return fail("AuditBundle SealedTierRules malformed JSON")
-				}
-				tps[i].Rules = openedRules
-			}
-		}
-		workBundle.TierRulesProofs = tps
+	workBundle, redactedRulesRemain, unlockErr := unlockAuditSealedTierRules(bundle, opts)
+	if unlockErr != nil {
+		return fail(unlockErr.Error())
+	}
+	if redactedRulesRemain {
+		hasUndisclosedRedactedCitation = true
 	}
 	negSnapshotFacts, err := verifyAuditNegationSnapshotsOffline(ctx, &workBundle, opts)
 	if err != nil {
@@ -1248,6 +1228,40 @@ func resolveAuditABoxTierRoot(aboxRoot string, verified map[int]string, tier int
 		return "", fmt.Errorf("AuditBundle missing tier inclusion proof for ABox tier %d under ABoxRoot", tier)
 	}
 	return tr, nil
+}
+
+func unlockAuditSealedTierRules(bundle *AuditBundle, opts AuditVerifyOptions) (AuditBundle, bool, error) {
+	workBundle := *bundle
+	if len(bundle.SealedTierRules) == 0 || len(bundle.TierRulesProofs) == 0 {
+		return workBundle, false, nil
+	}
+	tps := append([]reasoning.TierRulesProof(nil), bundle.TierRulesProofs...)
+	redactedRemain := false
+	for i := range tps {
+		env := bundle.SealedTierRules[tps[i].Commitment.Tier]
+		if len(tps[i].Rules) > 0 || tps[i].Commitment.RuleCount == 0 || env == nil {
+			continue
+		}
+		if opts.DisclosureKeyRing == nil {
+			redactedRemain = true
+			continue
+		}
+		plainRules, okOpen, oErr := lattice.OpenWithKeyRing(env, opts.DisclosureKeyRing, opts.DisclosureManifests)
+		if oErr != nil {
+			return workBundle, false, fmt.Errorf("AuditBundle SealedTierRules[%d] OpenWithKeyRing failed: %w", tps[i].Commitment.Tier, oErr)
+		}
+		if !okOpen {
+			redactedRemain = true
+			continue
+		}
+		var openedRules []string
+		if err := json.Unmarshal(plainRules, &openedRules); err != nil {
+			return workBundle, false, errors.New("AuditBundle SealedTierRules malformed JSON")
+		}
+		tps[i].Rules = openedRules
+	}
+	workBundle.TierRulesProofs = tps
+	return workBundle, redactedRemain, nil
 }
 
 func verifyAuditTierRulesProofs(bundle *AuditBundle, out *AuditBundleVerification) error {

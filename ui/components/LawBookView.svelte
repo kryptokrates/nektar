@@ -1,175 +1,179 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { DropdownMenu } from 'bits-ui'
   import {
-    assertLawBookFacts,
-    commitLawBookRules,
-    commitPolicyDAG,
-    exportInstanceDAG,
-    getBfingerHandle,
-    getLawBookDomains,
-    getLawBookState,
-    issueKeyRing,
-    listStoreCatalog,
-    publishBfingerHandle,
-    publishStoreLawBook,
+    ArrowRight,
+    CheckCircle2,
+    Code2,
+    Download,
+    KeyRound,
+    Lock,
+    MoreHorizontal,
+    Plus,
+    RefreshCw,
+    ShieldAlert,
+    Upload
+  } from '@lucide/svelte'
+  import { toast } from 'svelte-sonner'
+  import {
+    getLawBookContents,
+    importLawBookZip,
     rotateLawBookEpoch,
-    sealKeyRingHTTP,
-    setLawBookDomains,
-    type BfingerHandleStatus,
-    type LawBookListing,
-    type LawBookStateSummary
+    type AccessPassRecord,
+    type LawBookContents
   } from '../lib/judgeApi'
+  import {
+    humanizeFactRecord,
+    humanizeRuleClause,
+    type HumanFactView,
+    type HumanRuleView
+  } from '../lib/humanize'
+  import type { StarterTemplateSpec } from '../lib/starters'
   import { shortHash } from '../lib/format'
+  import Button from './ui/Button.svelte'
+  import SideDrawer from './ui/SideDrawer.svelte'
+  import XRayAccordion from './ui/XRayAccordion.svelte'
+  import WelcomeStarter from './WelcomeStarter.svelte'
+  import AddItemModal from './AddItemModal.svelte'
+  import AccessPassDrawer from './AccessPassDrawer.svelte'
 
   interface Props {
     ledger: string
     knownLedgers: string[]
+    openAddTrigger?: number
+    openPassesTrigger?: number
     onChangeLedger: (next: string) => void
-    onToast: (msg: string, tone?: 'ok' | 'err') => void
+    onGoToCheck: (pass?: AccessPassRecord) => void
+    onOpenStore: () => void
+    onCreateLedger: () => void
   }
 
-  let { ledger, knownLedgers, onChangeLedger, onToast }: Props = $props()
+  let {
+    ledger,
+    knownLedgers,
+    openAddTrigger = 0,
+    openPassesTrigger = 0,
+    onChangeLedger,
+    onGoToCheck,
+    onOpenStore,
+    onCreateLedger
+  }: Props = $props()
 
-  let lbState = $state<LawBookStateSummary | null>(null)
+  let contents = $state<LawBookContents | null>(null)
+  let loading = $state(true)
   let busy = $state(false)
-  let newLedgerName = $state('')
+  let justSeededPrompt = $state<string | null>(null)
 
-  // Ground Atom vs Typed CanonicalAssertion editor
-  let factMode = $state<'atom' | 'assertion'>('atom')
-  let factTier = $state(25)
-  let factDomain = $state('default')
-  let atomsText = $state(`entity_role("agent-1", "trader")\nasserted_fact("tx_limit:eur", 5000, 1)`)
-  let factAnnotation = $state('')
-  let factAnchor = $state(false)
+  let addModalOpen = $state(false)
+  let addModalTab = $state<'fact' | 'rule'>('fact')
+  let passesOpen = $state(false)
+  let xrayOpen = $state(false)
 
-  // Typed CanonicalAssertion fields
-  let aId = $state('A042')
-  let aSubj = $state('Alice')
-  let aSubjType = $state('person')
-  let aPred = $state('favourite_phone')
-  let aObj = $state('iPhone 17')
-  let aObjType = $state('smartphone')
-  let aEvRef = $state('E042')
-
-  // Rules & PolicyDAG editor
-  let ruleKind = $state<'rules' | 'policy'>('rules')
-  let ruleTier = $state(25)
-  let ruleDomain = $state('default')
-  let rulesText = $state(
-    `can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).`
-  )
-  let lastError = $state('')
-
-  // GGM KeyRing Issuer
-  let krPrincipal = $state('')
-  let krMinEpoch = $state(1)
-  let krMaxEpoch = $state(1)
-  let krTiers = $state('0,25')
-  let krDomains = $state('default')
-  let issuedKeyRingJSON = $state('')
-
-  // Lean Formal Store & LightBSV Identity / Domain DAG / InstanceDAG
-  let catalog = $state<LawBookListing[]>([])
-  let storeTitle = $state('')
-  let storePrice = $state(500)
-  let domainEdgesSpec = $state('finance -> finance/payroll\nfinance -> finance/treasury')
-  let instancePreds = $state('can_spend,entity_role')
-  let instanceDAGOut = $state('')
-  let sealedEnvelopeHex = $state('')
-  let bfingerStatus = $state<BfingerHandleStatus | null>(null)
-  let bfingerHandleInput = $state('judge@nektar.run')
+  let selectedFact = $state<HumanFactView | null>(null)
+  let selectedRule = $state<HumanRuleView | null>(null)
+  let showSystemFacts = $state(false)
+  let importInput: HTMLInputElement | null = $state(null)
 
   async function refresh() {
+    loading = true
     try {
-      lbState = await getLawBookState(ledger)
-      const cat = await listStoreCatalog()
-      catalog = cat.listings ?? []
-      bfingerStatus = await getBfingerHandle().catch(() => null)
-      const doms = await getLawBookDomains(ledger).catch(() => ({ edges: [] }))
-      if (doms.edges && doms.edges.length > 0) {
-        domainEdgesSpec = doms.edges.map((e) => `${e.parent} -> ${e.child}`).join('\n')
-      }
+      contents = await getLawBookContents(ledger)
     } catch (e) {
-      onToast(String(e), 'err')
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      loading = false
     }
   }
 
   $effect(() => {
     void ledger
+    justSeededPrompt = null
     void refresh()
   })
 
-  onMount(() => {
-    void refresh()
+  let lastAddTrigger = 0
+  $effect(() => {
+    if (openAddTrigger > lastAddTrigger) {
+      lastAddTrigger = openAddTrigger
+      addModalTab = 'fact'
+      addModalOpen = true
+    }
   })
 
-  async function submitFact() {
-    busy = true
-    lastError = ''
-    try {
-      if (factMode === 'atom') {
-        const atoms = atomsText
-          .split('\n')
-          .map((l) => l.trim())
-          .filter(Boolean)
-        await assertLawBookFacts(ledger, {
-          tier: factTier,
-          domain: factDomain,
-          atoms,
-          annotation: factAnnotation,
-          anchor: factAnchor
-        })
-      } else {
-        await assertLawBookFacts(ledger, {
-          tier: factTier,
-          domain: factDomain,
-          assertions: [
-            {
-              id: aId,
-              subject: aSubj,
-              subjectType: aSubjType,
-              predicate: aPred,
-              object: aObj,
-              objectType: aObjType,
-              polarity: 'affirmative',
-              evidenceRef: aEvRef
-            }
-          ],
-          annotation: factAnnotation,
-          anchor: factAnchor
-        })
+  let lastPassesTrigger = 0
+  $effect(() => {
+    if (openPassesTrigger > lastPassesTrigger) {
+      lastPassesTrigger = openPassesTrigger
+      passesOpen = true
+    }
+  })
+
+  const humanRules = $derived.by(() => {
+    const out: HumanRuleView[] = []
+    for (let i = 0; i < (contents?.policyRules ?? []).length; i++) {
+      out.push(humanizeRuleClause(contents!.policyRules[i], { isPolicy: true, tier: 0, index: i }))
+    }
+    for (const r of contents?.rules ?? []) {
+      for (let i = 0; i < r.clauses.length; i++) {
+        out.push(humanizeRuleClause(r.clauses[i], { tier: r.tier, domain: r.domain, seq: r.seq, index: i }))
       }
-      onToast(`Committed strict formal facts to ${ledger} (L${factTier})`, 'ok')
+    }
+    return out
+  })
+
+  const allHumanFacts = $derived.by(() =>
+    (contents?.facts ?? []).flatMap((f) => humanizeFactRecord(f))
+  )
+
+  const primaryFacts = $derived(
+    allHumanFacts.filter((f) => showSystemFacts || (f.category !== 'request' && f.category !== 'schema'))
+  )
+  const hiddenCount = $derived(allHumanFacts.length - primaryFacts.length)
+
+  const isEmpty = $derived(
+    !loading && contents !== null && allHumanFacts.length === 0 && humanRules.length === 0
+  )
+
+  const sealedCount = $derived((contents?.anchors ?? []).length)
+
+  function prettyName(slug: string): string {
+    if (!slug || slug === 'default') return 'Default Rulebook'
+    return slug
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join(' ')
+  }
+
+  async function handleSeedTemplate(tpl: StarterTemplateSpec) {
+    busy = true
+    try {
+      await tpl.seed(ledger)
+      toast.success(`${tpl.title} is ready`)
+      justSeededPrompt = tpl.sampleCheckLabel
       await refresh()
     } catch (e) {
-      lastError = e instanceof Error ? e.message : String(e)
-      onToast(lastError, 'err')
+      toast.error(e instanceof Error ? e.message : String(e))
     } finally {
       busy = false
     }
   }
 
-  async function submitRules() {
+  async function handleImportFile(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0]
+    if (!file) return
     busy = true
-    lastError = ''
     try {
-      const rules = rulesText
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean)
-      if (ruleKind === 'policy') {
-        const res = await commitPolicyDAG('default', rules)
-        onToast(`Committed v2 PolicyDAG (${res.ruleCount} rules · ${shortHash(res.policyRoot)})`, 'ok')
-      } else {
-        await commitLawBookRules(ledger, { tier: ruleTier, domain: ruleDomain, rules })
-        onToast(`Committed ${rules.length} stratified rule(s) to ${ledger} (L${ruleTier})`, 'ok')
-      }
+      const buf = new Uint8Array(await file.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i])
+      const res = await importLawBookZip(ledger, btoa(bin))
+      toast.success(`Imported ${res.importedFacts} facts and ${res.importedRules} rules`)
       await refresh()
-    } catch (e) {
-      lastError = e instanceof Error ? e.message : String(e)
-      onToast(lastError, 'err')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
     } finally {
       busy = false
+      ;(e.currentTarget as HTMLInputElement).value = ''
     }
   }
 
@@ -177,589 +181,392 @@
     busy = true
     try {
       const res = await rotateLawBookEpoch(ledger)
-      onToast(`Rotated ${ledger} GGM lattice to epoch ${res.epoch}`, 'ok')
+      toast.success(`Access window rotated to version ${res.epoch}`)
       await refresh()
     } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
+      toast.error(e instanceof Error ? e.message : String(e))
     } finally {
       busy = false
     }
-  }
-
-  async function handleIssueKeyRing() {
-    busy = true
-    try {
-      const allowedTiers = krTiers
-        .split(',')
-        .map((v) => Number.parseInt(v.trim(), 10))
-        .filter((n) => !Number.isNaN(n))
-      const allowedDomains = krDomains
-        .split(',')
-        .map((v) => v.trim())
-        .filter(Boolean)
-      const kr = await issueKeyRing({
-        principalPubHex: krPrincipal.trim() || undefined,
-        grants: [
-          {
-            shard: ledger,
-            minEpoch: krMinEpoch,
-            maxEpoch: krMaxEpoch,
-            allowedTiers,
-            allowedDomains
-          }
-        ]
-      })
-      issuedKeyRingJSON = JSON.stringify(kr, null, 2)
-      onToast(`Issued signed GGM KeyRing (${shortHash(String(kr.clearanceRoot || ''))})`, 'ok')
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
-
-  async function handlePublishLawBook() {
-    busy = true
-    try {
-      const listing = await publishStoreLawBook(ledger, storeTitle || `Law Book — ${ledger}`, storePrice)
-      onToast(`Published signed Law Book (${listing.priceSats} sats · DisclosureSale)`, 'ok')
-      await refresh()
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
-
-  async function handleSaveDomains() {
-    busy = true
-    try {
-      const edges = domainEdgesSpec
-        .split('\n')
-        .map((line) => line.split('->').map((s) => s.trim()))
-        .filter((p) => p.length === 2 && p[0] && p[1])
-        .map(([parent, child]) => ({ parent, child }))
-      await setLawBookDomains(ledger, edges)
-      onToast(`Committed ${edges.length} GGM Domain DAG edge(s) on ${ledger}`, 'ok')
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
-
-  async function handleExportInstanceDAG() {
-    busy = true
-    try {
-      const preds = instancePreds
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-      const bundle = await exportInstanceDAG(ledger, preds)
-      instanceDAGOut = JSON.stringify(bundle, null, 2)
-      onToast(`Exported portable InstanceDAG (${preds.length || 'all'} predicate filter)`, 'ok')
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
-
-  async function handleSealKeyRing(mode: 'bbox' | 'bsecret') {
-    if (!issuedKeyRingJSON) return
-    busy = true
-    try {
-      const parsed = JSON.parse(issuedKeyRingJSON) as Record<string, unknown>
-      const res = await sealKeyRingHTTP(parsed, mode, krPrincipal.trim() || undefined)
-      sealedEnvelopeHex = res.envelopeHex
-      onToast(`Sealed GGM KeyRing via LightBSV ${res.mode}`, 'ok')
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
-
-  async function handleRegisterBfinger() {
-    busy = true
-    try {
-      const fp = await publishBfingerHandle(bfingerHandleInput.trim())
-      onToast(`Minted SPV bfinger handle ${fp.handle} (${shortHash(fp.tokenTxId)})`, 'ok')
-      await refresh()
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
-
-  function switchToNewLedger() {
-    const clean = newLedgerName.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
-    if (!clean) return
-    onChangeLedger(clean)
-    newLedgerName = ''
   }
 </script>
 
-<section class="page">
-  <div class="top-bar">
-    <div class="ledger-picker">
-      <label class="lbl" for="lb-select">Law Book Ledger</label>
-      <select
-        id="lb-select"
-        value={ledger}
-        onchange={(e) => onChangeLedger((e.currentTarget as HTMLSelectElement).value)}
-      >
-        {#each Array.from(new Set([ledger, 'default', ...knownLedgers])) as sh}
-          <option value={sh}>{sh}</option>
-        {/each}
-      </select>
-      <input
-        class="sm-input"
-        placeholder="new ledger..."
-        bind:value={newLedgerName}
-        onkeydown={(e) => e.key === 'Enter' && switchToNewLedger()}
-      />
-      <button class="btn-sec" onclick={switchToNewLedger}>Open</button>
+<input
+  bind:this={importInput}
+  type="file"
+  accept=".zip"
+  class="hidden"
+  onchange={handleImportFile}
+/>
+
+<div class="page-column">
+  {#if isEmpty}
+    <WelcomeStarter
+      {ledger}
+      {busy}
+      onSeedTemplate={handleSeedTemplate}
+      onImportZip={() => importInput?.click()}
+      {onOpenStore}
+      onAddManual={() => {
+        addModalTab = 'fact'
+        addModalOpen = true
+      }}
+    />
+  {:else}
+    <!-- Calm Page Header (1 primary CTA) -->
+    <div class="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-[var(--line)]">
+      <div>
+        <h1 class="m-0 text-[24px] font-bold tracking-tight text-[var(--ink)]">
+          {prettyName(ledger)}
+        </h1>
+        <p class="mt-1 mb-0 text-[14px] text-[var(--mut)]">
+          {humanRules.length} {humanRules.length === 1 ? 'rule' : 'rules'} · {allHumanFacts.length} {allHumanFacts.length === 1 ? 'fact' : 'facts'}
+          {#if sealedCount > 0}
+            · Sealed on Bitcoin ✓
+          {/if}
+          {#if contents?.signerHandle}
+            · {contents.signerHandle} ✓
+          {/if}
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <Button variant="secondary" size="sm" onclick={() => (passesOpen = true)}>
+          <KeyRound size={15} />
+          <span>Access Passes</span>
+        </Button>
+
+        <Button
+          variant="primary"
+          size="sm"
+          onclick={() => {
+            addModalTab = 'fact'
+            addModalOpen = true
+          }}
+        >
+          <Plus size={16} />
+          <span>Add</span>
+        </Button>
+
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            aria-label="Rulebook actions"
+            class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--line2)] bg-[var(--surf)] text-[var(--mut)] hover:bg-[var(--surf2)] hover:text-[var(--ink)] cursor-pointer transition-colors duration-150"
+          >
+            <MoreHorizontal size={17} />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              sideOffset={6}
+              align="end"
+              class="z-50 min-w-[230px] rounded-xl border border-[var(--line2)] bg-[var(--popover-bg)] p-1.5 text-[var(--ink)] shadow-[var(--shadow-pop)]"
+            >
+              <DropdownMenu.Item
+                onSelect={() => {
+                  window.location.href = `/v1/lawbook/${encodeURIComponent(ledger)}/export`
+                }}
+                class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+              >
+                <Download size={15} class="text-[var(--mut)]" />
+                <span>Download Signed .zip</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => importInput?.click()}
+                class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+              >
+                <Upload size={15} class="text-[var(--mut)]" />
+                <span>Import .zip Rulebook</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={onCreateLedger}
+                class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+              >
+                <Plus size={15} class="text-[var(--mut)]" />
+                <span>Create New Rulebook</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator class="my-1.5 h-px bg-[var(--line)]" />
+              <DropdownMenu.Item
+                onSelect={() => (xrayOpen = true)}
+                class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+              >
+                <Code2 size={15} class="text-[var(--mut)]" />
+                <span>Technical Summary</span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </div>
     </div>
 
-    <div class="actions">
-      {#if bfingerStatus?.registered && bfingerStatus.fingerProof}
-        <span class="bf-badge" title={`Token Tx: ${bfingerStatus.fingerProof.tokenTxId}`}>
-          bfinger ✓ {bfingerStatus.fingerProof.handle}
-        </span>
-      {/if}
-      <button class="btn-sec" disabled={busy} onclick={handleRotateEpoch}>Rotate GGM Epoch</button>
-      <a class="btn-pri" href={`/v1/lawbook/${encodeURIComponent(ledger)}/export`} download>
-        Export Signed .zip
-      </a>
-    </div>
-  </div>
+    <!-- Instant Try-Your-First-Check Callout right after seeding -->
+    {#if justSeededPrompt}
+      <div class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--ok-line)] bg-[var(--ok-soft)] px-5 py-4">
+        <div class="flex items-center gap-3">
+          <CheckCircle2 size={20} class="text-[var(--ok)] shrink-0" />
+          <div>
+            <p class="m-0 text-[15px] font-semibold text-[var(--ok-ink)]">Your Rulebook is ready</p>
+            <p class="m-0 text-[13px] text-[var(--ok-ink)]/85">{justSeededPrompt}</p>
+          </div>
+        </div>
+        <Button variant="primary" size="sm" onclick={() => onGoToCheck()}>
+          <span>Try Your First Check</span>
+          <ArrowRight size={15} />
+        </Button>
+      </div>
+    {/if}
 
-  {#if lbState}
-    <div class="roots-grid">
-      <div class="root-card">
-        <span class="k">ABoxRoot (Per-Tier)</span>
-        <code class="v">{shortHash(lbState.aboxRoot)}</code>
-        <span class="sub">{lbState.factCount} ground atom(s)</span>
+    <div class="mt-8 space-y-10">
+      <!-- Section 1: Rules & Safety Locks -->
+      <section class="space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="m-0 text-[20px] font-semibold tracking-tight text-[var(--ink)]">
+            Rules &amp; Safety Locks
+          </h2>
+          <button
+            type="button"
+            onclick={() => {
+              addModalTab = 'rule'
+              addModalOpen = true
+            }}
+            class="border-0 bg-transparent text-[14px] font-medium text-[var(--amber)] hover:underline cursor-pointer"
+          >
+            + Add rule
+          </button>
+        </div>
+
+        {#if humanRules.length === 0}
+          <div class="rounded-2xl border border-dashed border-[var(--line2)] bg-[var(--surf)] px-6 py-8 text-center">
+            <p class="m-0 text-[15px] text-[var(--mut)]">
+              No rules yet. Add a simple IF / THEN rule to tell the Judge what to allow or block.
+            </p>
+          </div>
+        {:else}
+          <div class="space-y-3">
+            {#each humanRules as rule (rule.id)}
+              <button
+                type="button"
+                onclick={() => (selectedRule = rule)}
+                class="flex w-full items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surf)] px-5 py-4 text-left shadow-[var(--shadow-card)] hover:border-[var(--line2)] hover:bg-[var(--surf2)]/40 cursor-pointer transition-colors duration-150"
+              >
+                <div class="flex items-start gap-3.5 min-w-0">
+                  <div
+                    class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl {rule.kind === 'safety'
+                      ? 'bg-[var(--bad-soft)] text-[var(--bad)]'
+                      : 'bg-[var(--amber-soft)] text-[var(--amber)]'}"
+                  >
+                    {#if rule.kind === 'safety'}
+                      <ShieldAlert size={18} />
+                    {:else}
+                      <CheckCircle2 size={18} />
+                    {/if}
+                  </div>
+                  <div class="min-w-0">
+                    <p class="m-0 text-[15px] font-semibold text-[var(--ink)] leading-snug">
+                      {rule.title}
+                    </p>
+                    <p class="mt-1 mb-0 text-[13px] text-[var(--mut)]">{rule.summary}</p>
+                  </div>
+                </div>
+                <ArrowRight size={16} class="shrink-0 text-[var(--mut2)]" />
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </section>
+
+      <!-- Section 2: Facts -->
+      <section class="space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="m-0 text-[20px] font-semibold tracking-tight text-[var(--ink)]">Facts</h2>
+          <button
+            type="button"
+            onclick={() => {
+              addModalTab = 'fact'
+              addModalOpen = true
+            }}
+            class="border-0 bg-transparent text-[14px] font-medium text-[var(--amber)] hover:underline cursor-pointer"
+          >
+            + Add fact
+          </button>
+        </div>
+
+        {#if primaryFacts.length === 0 && hiddenCount === 0}
+          <div class="rounded-2xl border border-dashed border-[var(--line2)] bg-[var(--surf)] px-6 py-8 text-center">
+            <p class="m-0 text-[15px] text-[var(--mut)]">
+              No facts recorded yet. Add spending limits, roles, or verified facts.
+            </p>
+          </div>
+        {:else}
+          <div class="space-y-3">
+            {#each primaryFacts as fact (fact.id)}
+              <button
+                type="button"
+                onclick={() => (selectedFact = fact)}
+                class="flex w-full items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surf)] px-5 py-4 text-left shadow-[var(--shadow-card)] hover:border-[var(--line2)] hover:bg-[var(--surf2)]/40 cursor-pointer transition-colors duration-150"
+              >
+                <div class="flex items-start gap-3.5 min-w-0">
+                  <div
+                    class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl {fact.category === 'block'
+                      ? 'bg-[var(--bad-soft)] text-[var(--bad)]'
+                      : fact.privacyLabel === 'Confidential'
+                        ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                        : 'bg-[var(--surf2)] text-[var(--ink2)]'}"
+                  >
+                    {#if fact.category === 'block'}
+                      <ShieldAlert size={18} />
+                    {:else if fact.privacyLabel === 'Confidential'}
+                      <Lock size={17} />
+                    {:else}
+                      <CheckCircle2 size={17} class="text-[var(--ok)]" />
+                    {/if}
+                  </div>
+                  <div class="min-w-0">
+                    <p class="m-0 text-[15px] font-semibold text-[var(--ink)] leading-snug">
+                      {fact.title}
+                    </p>
+                    <p class="mt-1 mb-0 text-[13px] text-[var(--mut)]">{fact.subtitle}</p>
+                  </div>
+                </div>
+                <ArrowRight size={16} class="shrink-0 text-[var(--mut2)]" />
+              </button>
+            {/each}
+          </div>
+
+          {#if hiddenCount > 0 || showSystemFacts}
+            <button
+              type="button"
+              onclick={() => (showSystemFacts = !showSystemFacts)}
+              class="border-0 bg-transparent text-[13px] font-medium text-[var(--mut)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              {showSystemFacts
+                ? 'Hide logged checks & type guards'
+                : `Show ${hiddenCount} background check log(s) & type guard(s)`}
+            </button>
+          {/if}
+        {/if}
+      </section>
+    </div>
+  {/if}
+</div>
+
+<!-- Add Fact / Rule Modal -->
+<AddItemModal
+  bind:open={addModalOpen}
+  onOpenChange={(v) => (addModalOpen = v)}
+  {ledger}
+  {contents}
+  initialTab={addModalTab}
+  onSaved={(msg) => {
+    toast.success(msg)
+    void refresh()
+  }}
+/>
+
+<!-- Access Pass Wallet Drawer -->
+<AccessPassDrawer
+  bind:open={passesOpen}
+  onOpenChange={(v) => (passesOpen = v)}
+  {ledger}
+  currentEpoch={contents?.summary.currentEpoch ?? 1}
+  domains={contents?.domains ?? []}
+  onDomainsUpdated={() => void refresh()}
+  onTestPassInCheck={(pass) => onGoToCheck(pass)}
+/>
+
+<!-- Layer 2/3 Fact Detail Drawer -->
+<SideDrawer
+  open={Boolean(selectedFact)}
+  onOpenChange={(v) => !v && (selectedFact = null)}
+  title="Fact Details"
+  description="Saved permanently in your Rulebook"
+>
+  {#if selectedFact}
+    <div class="space-y-5">
+      <div class="rounded-2xl border border-[var(--line)] bg-[var(--surf2)]/50 p-5">
+        <p class="m-0 text-[17px] font-semibold text-[var(--ink)]">{selectedFact.title}</p>
+        <p class="mt-2 mb-0 text-[14px] text-[var(--mut)]">{selectedFact.subtitle}</p>
       </div>
-      <div class="root-card">
-        <span class="k">RulesRoot (Ψ)</span>
-        <code class="v">{shortHash(lbState.rulesRoot)}</code>
-        <span class="sub">{lbState.ruleCount} stratified clause(s)</span>
+
+      <dl class="grid grid-cols-2 gap-4 text-[14px]">
+        <div>
+          <dt class="text-[13px] text-[var(--mut)]">Privacy level</dt>
+          <dd class="m-0 mt-0.5 font-medium text-[var(--ink)]">{selectedFact.privacyLabel}</dd>
+        </div>
+        <div>
+          <dt class="text-[13px] text-[var(--mut)]">Folder</dt>
+          <dd class="m-0 mt-0.5 font-medium text-[var(--ink)]">{selectedFact.folderLabel}</dd>
+        </div>
+        {#if selectedFact.evidenceRef}
+          <div>
+            <dt class="text-[13px] text-[var(--mut)]">Source</dt>
+            <dd class="m-0 mt-0.5 font-medium text-[var(--ink)]">{selectedFact.evidenceRef}</dd>
+          </div>
+        {/if}
+        {#if selectedFact.validRangeLabel}
+          <div>
+            <dt class="text-[13px] text-[var(--mut)]">Valid dates</dt>
+            <dd class="m-0 mt-0.5 font-medium text-[var(--ink)]">{selectedFact.validRangeLabel}</dd>
+          </div>
+        {/if}
+      </dl>
+
+      <XRayAccordion title="Technical proof details" subtitle="Mangle atom & hash">
+        <div class="space-y-2 text-[13px] text-[var(--mut)] mono">
+          <div>Record #{selectedFact.seq} · Tier L{selectedFact.tier} · Epoch {selectedFact.epoch}</div>
+          <div>Commitment: {shortHash(selectedFact.hdp)}</div>
+          <pre class="m-0 mt-2 overflow-x-auto rounded-lg bg-[var(--code-bg)] p-3 text-[var(--code-ink)]">{selectedFact.rawAtoms.join('\n')}</pre>
+        </div>
+      </XRayAccordion>
+    </div>
+  {/if}
+</SideDrawer>
+
+<!-- Layer 2/3 Rule Detail Drawer -->
+<SideDrawer
+  open={Boolean(selectedRule)}
+  onOpenChange={(v) => !v && (selectedRule = null)}
+  title={selectedRule?.kind === 'safety' ? 'Safety Lock Details' : 'Rule Details'}
+  description="Evaluated automatically on every check"
+>
+  {#if selectedRule}
+    <div class="space-y-5">
+      <div class="rounded-2xl border border-[var(--line)] bg-[var(--surf2)]/50 p-5">
+        <p class="m-0 text-[17px] font-semibold text-[var(--ink)]">{selectedRule.title}</p>
+        <p class="mt-2 mb-0 text-[14px] text-[var(--mut)]">{selectedRule.summary}</p>
       </div>
-      <div class="root-card">
-        <span class="k">PolicyRoot (π)</span>
-        <code class="v">{shortHash(lbState.policyRoot || '')}</code>
-        <span class="sub">v2 Forbid-Complete DAG</span>
+
+      <XRayAccordion title="Raw formal logic" subtitle="Mangle clause">
+        <pre class="m-0 overflow-x-auto rounded-lg bg-[var(--code-bg)] p-3 text-[13px] text-[var(--code-ink)] mono whitespace-pre-wrap">{selectedRule.rawClause}</pre>
+      </XRayAccordion>
+    </div>
+  {/if}
+</SideDrawer>
+
+<!-- Layer 3 Rulebook Technical Summary Drawer -->
+<SideDrawer
+  bind:open={xrayOpen}
+  onOpenChange={(v) => (xrayOpen = v)}
+  title="Technical Summary"
+  description="Cryptographic commitments for auditors and engineers"
+>
+  {#if contents}
+    <div class="space-y-4">
+      <div class="rounded-xl border border-[var(--line)] bg-[var(--code-bg)] p-4 space-y-2 text-[13px] text-[var(--code-ink)] mono">
+        <div>Rulebook: {contents.summary.shard}</div>
+        <div>ABoxRoot: {contents.summary.aboxRoot}</div>
+        <div>RulesRoot (Ψ): {contents.summary.rulesRoot}</div>
+        <div>PolicyRoot (π): {contents.summary.policyRoot || '(none)'}</div>
+        <div>GGM Epoch: {contents.summary.currentEpoch || 1}</div>
+        <div>Proof Model: Selective Disclosure (zero ZK-SNARKs)</div>
       </div>
-      <div class="root-card">
-        <span class="k">CLKA GGM Epoch</span>
-        <code class="v">Epoch {lbState.currentEpoch || 1}</code>
-        <span class="sub">Selective Disclosure (No ZK)</span>
+
+      <div class="pt-2 flex items-center justify-between gap-3">
+        <span class="text-[13px] text-[var(--mut)]">Rotate encryption epoch for future writes:</span>
+        <Button variant="secondary" size="sm" disabled={busy} onclick={handleRotateEpoch}>
+          <RefreshCw size={14} />
+          <span>Rotate Epoch</span>
+        </Button>
       </div>
     </div>
   {/if}
-
-  {#if lastError}
-    <div class="err-box" role="alert">
-      <strong>Consistency / Formal Gate Rejected Commit:</strong> {lastError}
-    </div>
-  {/if}
-
-  <div class="two-col">
-    <div class="panel">
-      <div class="panel-hdr">
-        <h2>Commit Ground Facts / Typed Assertions</h2>
-        <div class="seg">
-          <button class:active={factMode === 'atom'} onclick={() => (factMode = 'atom')}>Mangle Atoms</button>
-          <button class:active={factMode === 'assertion'} onclick={() => (factMode = 'assertion')}>
-            Typed Assertion
-          </button>
-        </div>
-      </div>
-
-      <div class="row3">
-        <label class="fld">
-          <span>Clearance Tier</span>
-          <select bind:value={factTier}>
-            <option value={0}>L0 (Public / Prohibitions)</option>
-            <option value={25}>L25 (Standard)</option>
-            <option value={80}>L80 (Restricted)</option>
-          </select>
-        </label>
-        <label class="fld">
-          <span>CLKA Domain</span>
-          <input bind:value={factDomain} placeholder="default" />
-        </label>
-        <label class="fld chk">
-          <input type="checkbox" bind:checked={factAnchor} />
-          <span>Anchor on BSV</span>
-        </label>
-      </div>
-
-      {#if factMode === 'atom'}
-        <label class="fld">
-          <span>Strict Ground Mangle Atoms (one per line — prose is rejected)</span>
-          <textarea rows="5" class="mono" bind:value={atomsText}></textarea>
-        </label>
-      {:else}
-        <div class="row3">
-          <label class="fld"><span>ID</span><input bind:value={aId} /></label>
-          <label class="fld"><span>Subject</span><input bind:value={aSubj} /></label>
-          <label class="fld"><span>SubjectType</span><input bind:value={aSubjType} /></label>
-        </div>
-        <div class="row3">
-          <label class="fld"><span>Predicate</span><input bind:value={aPred} /></label>
-          <label class="fld"><span>Object</span><input bind:value={aObj} /></label>
-          <label class="fld"><span>ObjectType</span><input bind:value={aObjType} /></label>
-        </div>
-        <label class="fld"><span>EvidenceRef</span><input bind:value={aEvRef} /></label>
-      {/if}
-
-      <label class="fld">
-        <span>Non-Executable Display Annotation (optional — never fed to Mangle)</span>
-        <input bind:value={factAnnotation} placeholder="Human audit note only..." />
-      </label>
-
-      <button class="btn-pri" disabled={busy} onclick={submitFact}>
-        Commit to Locked Law Book
-      </button>
-    </div>
-
-    <div class="panel">
-      <div class="panel-hdr">
-        <h2>Commit Stratified Horn Clauses / PolicyDAG</h2>
-        <div class="seg">
-          <button class:active={ruleKind === 'rules'} onclick={() => (ruleKind = 'rules')}>Horn Rules</button>
-          <button class:active={ruleKind === 'policy'} onclick={() => (ruleKind = 'policy')}>PolicyDAG v2</button>
-        </div>
-      </div>
-
-      {#if ruleKind === 'rules'}
-        <div class="row2">
-          <label class="fld">
-            <span>Rule Tier</span>
-            <select bind:value={ruleTier}>
-              <option value={0}>L0 (Safety / Prohibitions)</option>
-              <option value={25}>L25 (Standard)</option>
-              <option value={80}>L80 (Restricted)</option>
-            </select>
-          </label>
-          <label class="fld">
-            <span>CLKA Domain</span>
-            <input bind:value={ruleDomain} placeholder="default" />
-          </label>
-        </div>
-      {/if}
-
-      <label class="fld">
-        <span>Mangle Clauses (validated with analysis.Stratify + L0 monotonicity)</span>
-        <textarea rows="6" class="mono" bind:value={rulesText}></textarea>
-      </label>
-
-      <button class="btn-pri" disabled={busy} onclick={submitRules}>
-        {ruleKind === 'policy' ? 'Commit v2 PolicyDAG' : 'Commit Stratified Rules'}
-      </button>
-    </div>
-  </div>
-
-  <div class="two-col">
-    <div class="panel">
-      <div class="panel-hdr">
-        <h2>Issue Signed GGM Binary-HKDF KeyRing</h2>
-      </div>
-      <div class="row3">
-        <label class="fld"><span>MinEpoch</span><input type="number" min="1" bind:value={krMinEpoch} /></label>
-        <label class="fld"><span>MaxEpoch</span><input type="number" min="1" bind:value={krMaxEpoch} /></label>
-        <label class="fld"><span>Tiers (CSV)</span><input bind:value={krTiers} /></label>
-      </div>
-      <div class="row2">
-        <label class="fld"><span>Domains (CSV)</span><input bind:value={krDomains} /></label>
-        <label class="fld"><span>Principal PubKey (optional)</span><input bind:value={krPrincipal} /></label>
-      </div>
-      <button class="btn-sec" disabled={busy} onclick={handleIssueKeyRing}>Issue KeyRing</button>
-      {#if issuedKeyRingJSON}
-        <div class="row2">
-          <button class="btn-sec" disabled={busy} onclick={() => handleSealKeyRing('bbox')}>
-            Seal via bbox (BRC-218 ECDH)
-          </button>
-          <button class="btn-sec" disabled={busy} onclick={() => handleSealKeyRing('bsecret')}>
-            Self-Vault via bsecret (ses\x01)
-          </button>
-        </div>
-        <textarea rows="4" class="mono out-box" readonly value={issuedKeyRingJSON}></textarea>
-      {/if}
-      {#if sealedEnvelopeHex}
-        <textarea rows="2" class="mono out-box" readonly value={sealedEnvelopeHex}></textarea>
-      {/if}
-    </div>
-
-    <div class="panel">
-      <div class="panel-hdr">
-        <h2>Formal Law Book Store (DisclosureSale + BRC-369)</h2>
-      </div>
-      <div class="row2">
-        <label class="fld"><span>Listing Title</span><input bind:value={storeTitle} placeholder={`Law Book — ${ledger}`} /></label>
-        <label class="fld"><span>Price (sats)</span><input type="number" min="1" bind:value={storePrice} /></label>
-      </div>
-      <button class="btn-sec" disabled={busy} onclick={handlePublishLawBook}>
-        Publish Signed .zip Listing
-      </button>
-      {#if catalog.length > 0}
-        <ul class="cat-list">
-          {#each catalog as item}
-            <li>
-              <strong>{item.title}</strong>
-              <span class="meta">{item.shard} · {item.priceSats} sats · ABox {shortHash(item.manifest.aboxRoot)}</span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
-  </div>
-
-  <div class="two-col">
-    <div class="panel">
-      <div class="panel-hdr">
-        <h2>CLKA GGM Domain Dominance DAG &amp; LightBSV <code>bfinger</code> Identity</h2>
-      </div>
-      <label class="fld">
-        <span>Domain Dominance Edges (<code>parent -&gt; child</code>, one per line)</span>
-        <textarea rows="3" class="mono" bind:value={domainEdgesSpec}></textarea>
-      </label>
-      <button class="btn-sec" disabled={busy} onclick={handleSaveDomains}>Commit GGM Domain DAG</button>
-      <div class="row2">
-        <label class="fld">
-          <span>LightBSV <code>bfinger</code> Handle (<code>bf\x01</code> SPV state token)</span>
-          <input bind:value={bfingerHandleInput} placeholder="judge@nektar.run" />
-        </label>
-        <div class="fld chk">
-          <button class="btn-sec" disabled={busy} onclick={handleRegisterBfinger}>Mint SPV Handle</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="panel-hdr">
-        <h2>Portable Predicate-Filtered <code>InstanceDAG</code> (§17)</h2>
-      </div>
-      <label class="fld">
-        <span>Predicate Filter (CSV — exports Merkle + MMR SPV subgraph without unrelated shards)</span>
-        <input class="mono" bind:value={instancePreds} placeholder="can_spend,entity_role" />
-      </label>
-      <button class="btn-sec" disabled={busy} onclick={handleExportInstanceDAG}>Export InstanceDAG Bundle</button>
-      {#if instanceDAGOut}
-        <textarea rows="4" class="mono out-box" readonly value={instanceDAGOut}></textarea>
-      {/if}
-    </div>
-  </div>
-</section>
-
-<style>
-  .page {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    max-width: 1220px;
-    margin: 0 auto;
-    padding: 1.25rem;
-  }
-  .top-bar {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .ledger-picker,
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-  .lbl {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--mut);
-  }
-  .bf-badge {
-    font-size: 0.74rem;
-    font-weight: 700;
-    padding: 0.3rem 0.6rem;
-    border-radius: 999px;
-    background: var(--ok-soft);
-    color: var(--ok-ink);
-    border: 1px solid var(--ok-line);
-  }
-  .roots-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    gap: 0.75rem;
-  }
-  .root-card {
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 0.8rem 0.95rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-  .root-card .k {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--mut);
-  }
-  .root-card .v {
-    font-size: 0.92rem;
-    color: var(--amber-hi);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .root-card .sub {
-    font-size: 0.75rem;
-    color: var(--mut2);
-  }
-  .err-box {
-    background: var(--bad-soft);
-    border: 1px solid var(--bad-line);
-    color: var(--bad-ink);
-    padding: 0.75rem 1rem;
-    border-radius: 10px;
-    font-size: 0.85rem;
-  }
-  .two-col {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-    gap: 1rem;
-  }
-  .panel {
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 1rem 1.1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-  .panel-hdr {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  h2 {
-    margin: 0;
-    font-size: 0.95rem;
-    color: var(--ink);
-  }
-  .seg {
-    display: inline-flex;
-    background: var(--bg-deep);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 2px;
-  }
-  .seg button {
-    border: 0;
-    background: transparent;
-    color: var(--mut);
-    font-size: 0.75rem;
-    font-weight: 600;
-    padding: 0.25rem 0.6rem;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-  .seg button.active {
-    background: var(--amber-soft-hi);
-    color: var(--amber-ink);
-  }
-  .row2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.6rem;
-  }
-  .row3 {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.6rem;
-  }
-  .fld {
-    display: flex;
-    flex-direction: column;
-    gap: 0.28rem;
-    font-size: 0.76rem;
-    color: var(--mut);
-  }
-  .fld.chk {
-    flex-direction: row;
-    align-items: center;
-    padding-top: 1.2rem;
-  }
-  input,
-  select,
-  textarea {
-    background: var(--code-bg);
-    color: var(--ink);
-    border: 1px solid var(--line2);
-    border-radius: 8px;
-    padding: 0.45rem 0.6rem;
-    font-size: 0.84rem;
-  }
-  .sm-input {
-    width: 130px;
-  }
-  .mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.8rem;
-  }
-  .btn-pri,
-  .btn-sec {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    text-decoration: none;
-    border-radius: 8px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    padding: 0.48rem 0.9rem;
-    cursor: pointer;
-  }
-  .btn-pri {
-    border: 1px solid var(--amber-line);
-    background: var(--amber);
-    color: var(--on-amber);
-  }
-  .btn-sec {
-    border: 1px solid var(--line2);
-    background: var(--surf2);
-    color: var(--ink2);
-  }
-  .out-box {
-    margin-top: 0.25rem;
-  }
-  .cat-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-  .cat-list li {
-    display: flex;
-    flex-direction: column;
-    padding: 0.5rem 0.65rem;
-    background: var(--bg-deep);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    font-size: 0.8rem;
-  }
-  .cat-list .meta {
-    color: var(--mut);
-    font-size: 0.72rem;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-</style>
+</SideDrawer>

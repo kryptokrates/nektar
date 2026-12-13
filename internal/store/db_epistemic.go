@@ -59,6 +59,20 @@ CREATE TABLE IF NOT EXISTS lattice_states (
 	epoch      INTEGER NOT NULL DEFAULT 1,
 	edges_json BLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS adjudication_transitions (
+	shard               TEXT NOT NULL,
+	seq                 INTEGER NOT NULL,
+	id                  TEXT NOT NULL,
+	post_state_root     TEXT NOT NULL,
+	revocation_smt_root TEXT NOT NULL DEFAULT '',
+	anchor_batch_n      INTEGER NOT NULL DEFAULT -1,
+	anchor_txid         TEXT NOT NULL DEFAULT '',
+	body_json           BLOB NOT NULL,
+	created_at          INTEGER NOT NULL,
+	PRIMARY KEY (shard, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_adj_transitions_unanchored ON adjudication_transitions(shard, anchor_batch_n);
 `
 	if _, err := tx.ExecContext(context.Background(), ddl); err != nil {
 		return fmt.Errorf("store: migrate epistemic tables: %w", err)
@@ -257,5 +271,136 @@ func (d *DB) SaveLatticeState(st LatticeShardState) error {
 		return err
 	}
 	_, err = d.sql.ExecContext(context.Background(), `INSERT OR REPLACE INTO lattice_states (shard, epoch, edges_json) VALUES (?, ?, ?)`, st.Shard, st.Epoch, raw)
+	return err
+}
+
+// AdjudicationTransitionRow represents one persisted v2 AdjudicationTransition row in SQLite.
+type AdjudicationTransitionRow struct {
+	Shard             string
+	Seq               uint64
+	ID                string
+	PostStateRoot     string
+	RevocationSMTRoot string
+	AnchorBatchN      int64
+	AnchorTxID        string
+	BodyJSON          []byte
+	CreatedAt         int64
+}
+
+// AppendAdjudicationTransition atomically computes (nextSeq, prevPostStateRoot) under the DB write lock
+// and inserts the finalized transition row into `adjudication_transitions`.
+func (d *DB) AppendAdjudicationTransition(
+	shard string,
+	build func(nextSeq uint64, prevPostStateRoot string) (AdjudicationTransitionRow, error),
+) (AdjudicationTransitionRow, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	tx, err := d.sql.BeginTx(context.Background(), nil)
+	if err != nil {
+		return AdjudicationTransitionRow{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var prevSeq int64
+	var prevPost string
+	qErr := tx.QueryRowContext(context.Background(),
+		`SELECT seq, post_state_root FROM adjudication_transitions WHERE shard = ? ORDER BY seq DESC LIMIT 1`,
+		shard,
+	).Scan(&prevSeq, &prevPost)
+	if qErr != nil && !errors.Is(qErr, sql.ErrNoRows) {
+		return AdjudicationTransitionRow{}, qErr
+	}
+	nextSeq := uint64(prevSeq + 1) // #nosec G115 -- strictly positive monotonic seq
+	row, err := build(nextSeq, prevPost)
+	if err != nil {
+		return AdjudicationTransitionRow{}, err
+	}
+	if _, err := tx.ExecContext(context.Background(), `
+		INSERT INTO adjudication_transitions (shard, seq, id, post_state_root, revocation_smt_root, anchor_batch_n, anchor_txid, body_json, created_at)
+		VALUES (?, ?, ?, ?, ?, -1, '', ?, ?)`,
+		shard, int64(row.Seq), row.ID, row.PostStateRoot, row.RevocationSMTRoot, row.BodyJSON, row.CreatedAt, // #nosec G115 -- bounded seq
+	); err != nil {
+		return AdjudicationTransitionRow{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return AdjudicationTransitionRow{}, err
+	}
+	return row, nil
+}
+
+// ListAdjudicationTransitionRows returns all persisted adjudication_transitions rows for shard in ascending seq order.
+func (d *DB) ListAdjudicationTransitionRows(shard string) ([]AdjudicationTransitionRow, error) {
+	rdb, release := d.rdb()
+	defer release()
+	rows, err := rdb.QueryContext(context.Background(), `
+		SELECT shard, seq, id, post_state_root, revocation_smt_root, anchor_batch_n, anchor_txid, body_json, created_at
+		FROM adjudication_transitions WHERE shard = ? ORDER BY seq ASC`, shard)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdjudicationTransitionRow
+	for rows.Next() {
+		var r AdjudicationTransitionRow
+		var seq64 int64
+		if err := rows.Scan(&r.Shard, &seq64, &r.ID, &r.PostStateRoot, &r.RevocationSMTRoot, &r.AnchorBatchN, &r.AnchorTxID, &r.BodyJSON, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.Seq = uint64(max(seq64, 0))
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// LatestAdjudicationPostStateRoot returns the latest PostStateRoot (and seq) in adjudication_transitions for shard.
+func (d *DB) LatestAdjudicationPostStateRoot(shard string) (postRoot string, seq uint64, err error) {
+	rdb, release := d.rdb()
+	defer release()
+	var seq64 int64
+	qErr := rdb.QueryRowContext(context.Background(), `
+		SELECT seq, post_state_root FROM adjudication_transitions WHERE shard = ? ORDER BY seq DESC LIMIT 1`, shard).
+		Scan(&seq64, &postRoot)
+	if errors.Is(qErr, sql.ErrNoRows) {
+		return "", 0, nil
+	}
+	if qErr != nil {
+		return "", 0, qErr
+	}
+	return postRoot, uint64(max(seq64, 0)), nil
+}
+
+// LatestUnanchoredAdjudicationTransition returns the latest unanchored adjudication_transitions row for shard.
+func (d *DB) LatestUnanchoredAdjudicationTransition(shard string) (AdjudicationTransitionRow, bool, error) {
+	rdb, release := d.rdb()
+	defer release()
+	var r AdjudicationTransitionRow
+	var seq64 int64
+	err := rdb.QueryRowContext(context.Background(), `
+		SELECT shard, seq, id, post_state_root, revocation_smt_root, anchor_batch_n, anchor_txid, body_json, created_at
+		FROM adjudication_transitions WHERE shard = ? AND anchor_batch_n < 0 ORDER BY seq DESC LIMIT 1`, shard).
+		Scan(&r.Shard, &seq64, &r.ID, &r.PostStateRoot, &r.RevocationSMTRoot, &r.AnchorBatchN, &r.AnchorTxID, &r.BodyJSON, &r.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AdjudicationTransitionRow{}, false, nil
+	}
+	if err != nil {
+		return AdjudicationTransitionRow{}, false, err
+	}
+	r.Seq = uint64(max(seq64, 0))
+	return r, true, nil
+}
+
+// MarkAdjudicationTransitionsAnchored stamps (batchN, txid) onto all unanchored adjudication_transitions up to maxSeq.
+func (d *DB) MarkAdjudicationTransitionsAnchored(shard string, maxSeq uint64, batchN int64, txid string) error {
+	if maxSeq == 0 || batchN < 0 {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.sql.ExecContext(context.Background(), `
+		UPDATE adjudication_transitions
+		SET anchor_batch_n = ?, anchor_txid = ?
+		WHERE shard = ? AND seq <= ? AND anchor_batch_n < 0`,
+		batchN, txid, shard, int64(maxSeq), // #nosec G115 -- bounded monotonic seq
+	)
 	return err
 }

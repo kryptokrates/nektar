@@ -102,8 +102,15 @@ func normalizeHornRuleClause(raw string) (string, parse.SourceUnit, error) {
 	if err != nil {
 		return "", parse.SourceUnit{}, fmt.Errorf("rulesdag: parse rule %q: %w", rt, err)
 	}
+	if err := ValidateDeterministicMangleUnit(u); err != nil {
+		return "", parse.SourceUnit{}, fmt.Errorf("rulesdag: %w", err)
+	}
+	if len(u.Clauses) == 0 && len(u.Decls) > 0 {
+		// Allow explicit standalone `Decl p(...) bound [...].` declarations in TieredRulesDAG.
+		return rt, u, nil
+	}
 	if len(u.Clauses) != 1 {
-		return "", parse.SourceUnit{}, fmt.Errorf("rulesdag: rule %q must contain exactly 1 clause", rt)
+		return "", parse.SourceUnit{}, fmt.Errorf("rulesdag: rule %q must contain 1 clause (or Decl)", rt)
 	}
 	if len(u.Clauses[0].Premises) == 0 {
 		return "", parse.SourceUnit{}, fmt.Errorf("rulesdag: bare EDB fact %q forbidden inside RulesDAG", rt)
@@ -326,4 +333,242 @@ func VerifyTierRulesCompleteness(proof *TierRulesProof, expectedTopRootHex strin
 		return errors.New("rulesdag: top-tree inclusion proof failed")
 	}
 	return nil
+}
+
+type ruleClauseEntry struct {
+	tier   int
+	clause ast.Clause
+}
+
+func (d *TieredRulesDAG) collectAllClausesWithBuiltins() (map[string][]ruleClauseEntry, map[string]bool) {
+	byHead := make(map[string][]ruleClauseEntry)
+	idbPreds := make(map[string]bool)
+	addRuleStr := func(tier int, rt string) {
+		s := strings.TrimSpace(rt)
+		if s == "" {
+			return
+		}
+		if !strings.HasSuffix(s, ".") {
+			s += "."
+		}
+		u, err := parse.Unit(strings.NewReader(s + "\n"))
+		if err != nil {
+			return
+		}
+		for _, cl := range u.Clauses {
+			if len(cl.Premises) == 0 {
+				continue
+			}
+			hs := cl.Head.Predicate.Symbol
+			idbPreds[hs] = true
+			byHead[hs] = append(byHead[hs], ruleClauseEntry{tier: tier, clause: cl})
+		}
+	}
+	for _, br := range BuiltinLawBookRules() {
+		addRuleStr(0, br)
+	}
+	if d != nil {
+		for _, tier := range d.TierOrder {
+			for _, rt := range d.RulesByTier[tier] {
+				addRuleStr(tier, rt)
+			}
+		}
+	}
+	return byHead, idbPreds
+}
+
+// IsIDBPredicate reports whether `pred` is defined by any rule head in TieredRulesDAG or BuiltinLawBookRules.
+func (d *TieredRulesDAG) IsIDBPredicate(pred string) bool {
+	_, idb := d.collectAllClausesWithBuiltins()
+	return idb[strings.TrimSpace(pred)]
+}
+
+// TransitiveEDBDependenciesWithPrefix computes the sound, minimal set of EDB predicate slices/partitions
+// and defining rule tiers needed to evaluate `pred(groundArgs...)` offline without omitting any upstream fact.
+// Whenever the leading argument(s) of a dependent EDB predicate are bound by constants or propagated from
+// `groundArgs`, it returns `BoundPrefix` so callers emit O(k + log M) zero-leakage ABoxPrefixSliceProofs
+// instead of full-table PredicatePartitionProofs.
+func (d *TieredRulesDAG) TransitiveEDBDependenciesWithPrefix(pred string, groundArgs []string) ([]CoveredPredRef, []int) {
+	p := strings.TrimSpace(pred)
+	if p == "" || strings.HasPrefix(p, ":") {
+		return nil, nil
+	}
+	byHead, idbPreds := d.collectAllClausesWithBuiltins()
+	if !idbPreds[p] {
+		var bp []string
+		if len(groundArgs) > 0 && strings.TrimSpace(groundArgs[0]) != "" {
+			bp = []string{strings.TrimSpace(groundArgs[0])}
+		}
+		return []CoveredPredRef{{Predicate: p, BoundPrefix: bp}}, nil
+	}
+
+	type visitKey struct {
+		pred string
+		args string
+	}
+	visited := make(map[visitKey]bool)
+	tierSet := make(map[int]bool)
+	// Map EDB pred -> either unbound (true) or set of bound arg0 strings.
+	unboundEDB := make(map[string]bool)
+	boundEDB := make(map[string]map[string]bool)
+
+	recordEDB := func(edbPred, boundArg0 string) {
+		if edbPred == "" || strings.HasPrefix(edbPred, ":") {
+			return
+		}
+		if unboundEDB[edbPred] {
+			return
+		}
+		if boundArg0 == "" {
+			unboundEDB[edbPred] = true
+			delete(boundEDB, edbPred)
+			return
+		}
+		m := boundEDB[edbPred]
+		if m == nil {
+			m = make(map[string]bool)
+			boundEDB[edbPred] = m
+		}
+		m[boundArg0] = true
+		if len(m) > 16 {
+			// Cap distinct prefix fanout; collapse to single partition proof if >16 distinct prefixes.
+			unboundEDB[edbPred] = true
+			delete(boundEDB, edbPred)
+		}
+	}
+
+	var walk func(curPred string, curArgs []string)
+	walk = func(curPred string, curArgs []string) {
+		vk := visitKey{pred: curPred, args: strings.Join(curArgs, "\x00")}
+		if visited[vk] {
+			return
+		}
+		visited[vk] = true
+
+		for _, entry := range byHead[curPred] {
+			if entry.tier > 0 || (d != nil && len(d.RulesByTier[0]) > 0) {
+				if d != nil {
+					if _, ok := d.RulesByTier[entry.tier]; ok {
+						tierSet[entry.tier] = true
+					}
+				}
+			}
+			cl := entry.clause
+			varMap := make(map[string]string)
+			impossible := false
+			for i := 0; i < len(cl.Head.Args) && i < len(curArgs); i++ {
+				if curArgs[i] == "" {
+					continue
+				}
+				switch ha := cl.Head.Args[i].(type) {
+				case ast.Variable:
+					if ha.Symbol != "_" {
+						if prev, exists := varMap[ha.Symbol]; exists && prev != curArgs[i] {
+							impossible = true
+						}
+						varMap[ha.Symbol] = curArgs[i]
+					}
+				case ast.Constant:
+					if ha.String() != curArgs[i] {
+						impossible = true
+					}
+				}
+			}
+			if impossible {
+				continue
+			}
+			// Propagate simple variable equalities X = Const or X = Y in premises.
+			for _, pr := range cl.Premises {
+				eq, ok := pr.(ast.Eq)
+				if !ok {
+					continue
+				}
+				lv, lVar := eq.Left.(ast.Variable)
+				rv, rVar := eq.Right.(ast.Variable)
+				lc, lCon := eq.Left.(ast.Constant)
+				rc, rCon := eq.Right.(ast.Constant)
+				switch {
+				case lVar && rCon && lv.Symbol != "_":
+					varMap[lv.Symbol] = rc.String()
+				case rVar && lCon && rv.Symbol != "_":
+					varMap[rv.Symbol] = lc.String()
+				case lVar && rVar:
+					if v, okV := varMap[lv.Symbol]; okV && rv.Symbol != "_" {
+						varMap[rv.Symbol] = v
+					} else if v2, okV2 := varMap[rv.Symbol]; okV2 && lv.Symbol != "_" {
+						varMap[lv.Symbol] = v2
+					}
+				}
+			}
+			resolveArg := func(bt ast.BaseTerm) string {
+				switch v := bt.(type) {
+				case ast.Constant:
+					return v.String()
+				case ast.Variable:
+					return varMap[v.Symbol]
+				default:
+					return ""
+				}
+			}
+			processBodyAtom := func(a ast.Atom) {
+				sym := a.Predicate.Symbol
+				if sym == "" || strings.HasPrefix(sym, ":") {
+					return
+				}
+				subArgs := make([]string, len(a.Args))
+				for i, arg := range a.Args {
+					subArgs[i] = resolveArg(arg)
+				}
+				if idbPreds[sym] {
+					walk(sym, subArgs)
+					return
+				}
+				arg0 := ""
+				if len(subArgs) > 0 {
+					arg0 = subArgs[0]
+				}
+				recordEDB(sym, arg0)
+			}
+			for _, pr := range cl.Premises {
+				switch pt := pr.(type) {
+				case ast.Atom:
+					processBodyAtom(pt)
+				case ast.NegAtom:
+					processBodyAtom(pt.Atom)
+				}
+			}
+		}
+	}
+
+	walk(p, groundArgs)
+
+	var outRefs []CoveredPredRef
+	edbNames := make([]string, 0, len(unboundEDB)+len(boundEDB))
+	for k := range unboundEDB {
+		edbNames = append(edbNames, k)
+	}
+	for k := range boundEDB {
+		edbNames = append(edbNames, k)
+	}
+	sort.Strings(edbNames)
+	for _, name := range edbNames {
+		if unboundEDB[name] {
+			outRefs = append(outRefs, CoveredPredRef{Predicate: name})
+			continue
+		}
+		arg0s := make([]string, 0, len(boundEDB[name]))
+		for a0 := range boundEDB[name] {
+			arg0s = append(arg0s, a0)
+		}
+		sort.Strings(arg0s)
+		for _, a0 := range arg0s {
+			outRefs = append(outRefs, CoveredPredRef{Predicate: name, BoundPrefix: []string{a0}})
+		}
+	}
+	tiers := make([]int, 0, len(tierSet))
+	for t := range tierSet {
+		tiers = append(tiers, t)
+	}
+	sort.Ints(tiers)
+	return outRefs, tiers
 }

@@ -46,24 +46,21 @@ func ParseGroundFact(raw string) (ast.Atom, bool) {
 	if err != nil {
 		return ast.Atom{}, false
 	}
-	// Ensure every argument is recursively ground (no top-level or nested ApplyFn variables).
+	// Ensure every argument is recursively ground and passes deterministic consensus checks (no float64 / fn:time:now).
 	for _, arg := range atom.Args {
 		if !isGroundBaseTerm(arg) {
 			return ast.Atom{}, false
 		}
 	}
+	if err := ValidateDeterministicMangleAtom(atom); err != nil {
+		return ast.Atom{}, false
+	}
 	return atom, true
 }
 
-// EvalDatalog runs Google Mangle (mangle-go) semi-naive stratified evaluation over
-// ground facts and rules in deterministic order, returning all derived fact strings.
-func EvalDatalog(programSource string) (map[string]bool, error) {
-	if len(programSource) > MaxMangleProgramBytes {
-		return nil, fmt.Errorf("mangle: program size %d exceeds max %d bytes", len(programSource), MaxMangleProgramBytes)
-	}
-	unit, err := parse.Unit(strings.NewReader(programSource))
-	if err != nil {
-		return nil, fmt.Errorf("mangle: parse: %w", err)
+func evalParsedMangleUnit(unit parse.SourceUnit) (map[string]bool, error) {
+	if err := ValidateDeterministicMangleUnit(unit); err != nil {
+		return nil, err
 	}
 	ensurePremisePredDecls(&unit)
 	info, err := analysis.AnalyzeOneUnit(unit, nil)
@@ -85,7 +82,7 @@ func EvalDatalog(programSource string) (map[string]bool, error) {
 	}
 	fs := factstore.NewMultiIndexedInMemoryStore()
 	for _, cl := range unit.Clauses {
-		if len(cl.Premises) == 0 {
+		if len(cl.Premises) == 0 && cl.Transform == nil {
 			fs.Add(cl.Head)
 		}
 	}
@@ -98,6 +95,19 @@ func EvalDatalog(programSource string) (map[string]bool, error) {
 		return nil
 	})
 	return out, nil
+}
+
+// EvalDatalog runs Google Mangle (mangle-go) semi-naive stratified evaluation over
+// ground facts and rules in deterministic order, returning all derived fact strings.
+func EvalDatalog(programSource string) (map[string]bool, error) {
+	if len(programSource) > MaxMangleProgramBytes {
+		return nil, fmt.Errorf("mangle: program size %d exceeds max %d bytes", len(programSource), MaxMangleProgramBytes)
+	}
+	unit, err := parse.Unit(strings.NewReader(programSource))
+	if err != nil {
+		return nil, fmt.Errorf("mangle: parse: %w", err)
+	}
+	return evalParsedMangleUnit(unit)
 }
 
 // Entails checks whether facts + rules entail goalLiteral under Mangle stratified Datalog.

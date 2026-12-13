@@ -11,6 +11,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -23,6 +24,10 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/lawbook/{shard}/rules", a.withAuth(http.HandlerFunc(a.handleLawBookCommitRules)))
 	mux.Handle("GET /v1/lawbook/{shard}/export", a.withAuth(http.HandlerFunc(a.handleLawBookExportZip)))
 	mux.Handle("POST /v1/lawbook/{shard}/rotate-epoch", a.withAuth(http.HandlerFunc(a.handleLawBookRotateEpoch)))
+	mux.Handle("GET /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookGetDomains)))
+	mux.Handle("POST /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookSetDomains)))
+	mux.Handle("POST /v1/lawbook/{shard}/counterparty", a.withAuth(http.HandlerFunc(a.handleLawBookSetCounterparty)))
+	mux.Handle("POST /v1/lawbook/{shard}/instance", a.withAuth(http.HandlerFunc(a.handleLawBookInstanceDAG)))
 
 	// PolicyDAG v2 & GGM KeyRing Issuance
 	mux.Handle("POST /v1/policies/dag", a.withAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
@@ -50,6 +55,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 
 	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / zero-auth verify)
 	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)
+	mux.HandleFunc("POST /v1/verify/instance", a.handleVerifyInstanceDAG)
 
 	// Lean Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105)
 	mux.HandleFunc("GET /v1/store/config", a.handleVerdictStoreConfig)
@@ -126,6 +132,92 @@ func (a *App) handleLawBookRotateEpoch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shard": shard, "epoch": ep})
+}
+
+func (a *App) handleLawBookGetDomains(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	edges := a.mem.DomainHierarchy(shard)
+	writeJSON(w, http.StatusOK, map[string]any{"shard": shard, "edges": edges})
+}
+
+func (a *App) handleLawBookSetDomains(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	var req struct {
+		Edges []lattice.DomainEdge `json:"edges"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := a.mem.SetDomainHierarchy(shard, req.Edges); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "shard": shard, "edges": a.mem.DomainHierarchy(shard)})
+}
+
+func (a *App) handleLawBookSetCounterparty(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	var req struct {
+		CounterpartyPubHex string `json:"counterpartyPubHex"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := a.mem.SetCounterpartyPub(shard, req.CounterpartyPubHex); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "shard": shard, "counterpartyPubHex": strings.ToLower(strings.TrimSpace(req.CounterpartyPubHex))})
+}
+
+func (a *App) handleLawBookInstanceDAG(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	var req struct {
+		Predicates  []string         `json:"predicates,omitempty"`
+		ClassFilter string           `json:"classFilter,omitempty"`
+		ContextTag  string           `json:"contextTag,omitempty"`
+		KeyRing     *lattice.KeyRing `json:"keyRing,omitempty"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	dag, err := a.mem.InstanceDAGWithOptions(r.Context(), shard, memory.InstanceDAGOptions{
+		Predicates:  req.Predicates,
+		ClassFilter: req.ClassFilter,
+		ContextTag:  req.ContextTag,
+		KeyRing:     req.KeyRing,
+	}, CallerContextFor(r.Context(), policy.Principal{}).Principal)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dag)
+}
+
+func (a *App) handleVerifyInstanceDAG(w http.ResponseWriter, r *http.Request) {
+	var b verifycore.InstanceDAGBundle
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := verifycore.VerifyInstanceDAGSigned(&b); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "verdict": "red", "reason": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"verdict":     "green",
+		"shard":       b.Shard,
+		"headMmrRoot": b.HeadMMRRoot,
+		"vertexCount": len(b.Vertices),
+		"edgeCount":   len(b.Edges),
+		"issuerPub":   b.IssuerPub,
+	})
 }
 
 func (a *App) handleCommitPolicyDAG(w http.ResponseWriter, r *http.Request) {

@@ -1,27 +1,44 @@
 package verifycore
 
 import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/lightwebinc/shard-common/pow"
 )
 
 // UnprovableAttestationHonestyNote explicitly discloses that a partial UNPROVABLE receipt
 // is an operator-signed non-derivation attestation rather than an independently replayable proof
 // unless paired with a full signed `.zip` Law Book snapshot.
-const UnprovableAttestationHonestyNote = "Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)."
+const (
+	UnprovableAttestationHonestyNote        = "Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)."
+	VerdictPartiallyRedactedAttestation     = "PARTIALLY_REDACTED_ATTESTATION"
+	PartiallyRedactedAttestationHonestyNote = "Signed selective-disclosure attestation: citations above MaxDisclosedTier carry SPV-verified Merkle commitments and CLKA SealedEnvelopes (supply a higher-tier KeyRing for full trustless derivation replay)."
+)
 
-func verifyAuditAdjudicationAndRenderOffline(bundle *AuditBundle, out *AuditBundleVerification) error {
+func verifyAuditAdjudicationAndRenderOffline(ctx context.Context, bundle *AuditBundle, opts AuditVerifyOptions, out *AuditBundleVerification) error {
 	if bundle == nil {
 		return nil
 	}
+	if bundle.AuthzReceipt != nil {
+		if err := policy.VerifyDecisionReceipt(*bundle.AuthzReceipt); err != nil {
+			return fmt.Errorf("AuditBundle AuthzReceipt (azr\\x01) verification failed: %w", err)
+		}
+		out.AuthzReceiptVerified = true
+	}
 	if bundle.Adjudication != nil {
-		if err := verifyAuditAdjudicationTransition(bundle, out); err != nil {
+		if err := verifyAuditAdjudicationTransition(ctx, bundle, opts, out); err != nil {
 			return err
 		}
 	}
@@ -29,12 +46,88 @@ func verifyAuditAdjudicationAndRenderOffline(bundle *AuditBundle, out *AuditBund
 		if err := render.VerifyCompiledOutput(*bundle.CompiledOutput, bundle.ProvenAssertions, nil); err != nil {
 			return fmt.Errorf("AuditBundle CompiledOutput verification failed: %w", err)
 		}
+		if bundle.CompiledOutput.OutputDAG != nil && len(bundle.Receipt.Derivations) > 0 {
+			if err := render.VerifyOutputDAG(bundle.CompiledOutput.OutputDAG, &bundle.Receipt.Derivations[0], bundle.CompiledOutput.OutputDigest); err != nil {
+				return fmt.Errorf("AuditBundle OutputDAG (§18) verification failed: %w", err)
+			}
+		}
 		out.CompiledOutputVerified = true
 	}
 	return nil
 }
 
-func verifyAuditAdjudicationTransition(bundle *AuditBundle, out *AuditBundleVerification) error {
+func injectVerifiedConsensusClockFacts(bundle *AuditBundle, factsByRef map[reasoning.FragmentRef]verifiedFactInfo) error {
+	if bundle == nil {
+		return nil
+	}
+	if hdrHex := strings.TrimSpace(bundle.ConsensusHeaderHex); hdrHex != "" {
+		raw80, err := hex.DecodeString(hdrHex)
+		if err != nil || len(raw80) != 80 {
+			return errors.New("AuditBundle consensusHeaderHex must be an 80-byte (160-hex) BSV block header")
+		}
+		if !pow.CheckHeader(raw80, nil) {
+			return errors.New("AuditBundle consensusHeaderHex failed 80-byte BSV Proof-of-Work check")
+		}
+		hdrUnix := int64(binary.LittleEndian.Uint32(raw80[68:72]))
+		if bundle.ConsensusTimeMS > 0 && bundle.ConsensusTimeMS != hdrUnix*1000 {
+			return fmt.Errorf("AuditBundle consensusTimeMs %d mismatches verified BSV block header time %d", bundle.ConsensusTimeMS, hdrUnix*1000)
+		}
+	}
+	if bundle.ConsensusTimeMS <= 0 && bundle.ConsensusHeight <= 0 {
+		return nil
+	}
+	shard := "default"
+	if bundle.Adjudication != nil && strings.TrimSpace(bundle.Adjudication.Shard) != "" {
+		shard = strings.TrimSpace(bundle.Adjudication.Shard)
+	}
+	var lines []string
+	if bundle.ConsensusTimeMS > 0 {
+		lines = append(lines, fmt.Sprintf("consensus_clock_ms(%d)", bundle.ConsensusTimeMS))
+	}
+	if bundle.ConsensusHeight > 0 {
+		lines = append(lines, fmt.Sprintf("consensus_tip_height(%d)", bundle.ConsensusHeight))
+	}
+	factsByRef[reasoning.FragmentRef{Shard: shard, Seq: 0}] = verifiedFactInfo{
+		text: strings.Join(lines, "\n"),
+	}
+	return nil
+}
+
+func verifyAuditAdjudicationAnchorBinding(ctx context.Context, bundle *AuditBundle, opts AuditVerifyOptions) error {
+	if bundle.AdjudicationAnchorMeta == nil && len(bundle.AdjudicationAnchorBEEF) == 0 {
+		return nil
+	}
+	if bundle.AdjudicationAnchorMeta == nil || len(bundle.AdjudicationAnchorBEEF) == 0 {
+		return errors.New("AuditBundle incomplete adjudication anchor binding (requires both adjudicationAnchorMeta and adjudicationAnchorBeef)")
+	}
+	meta := bundle.AdjudicationAnchorMeta
+	if !strings.EqualFold(meta.HeadStepStateQ, bundle.Adjudication.PostStateRoot) {
+		return fmt.Errorf("AuditBundle AdjudicationAnchorMeta.HeadStepStateQ %s != PostStateRoot %s", meta.HeadStepStateQ, bundle.Adjudication.PostStateRoot)
+	}
+	gotMetaHash, okM := core.RecomputeBatchMetaHashMust(meta)
+	prevQ, _ := hex.DecodeString(meta.PrevStateQ)
+	rootR, _ := hex.DecodeString(meta.RootHex)
+	mmrR, _ := hex.DecodeString(meta.MmrRoot)
+	wantQ, _ := hex.DecodeString(meta.StateHash)
+	if !okM || len(rootR) != 32 || len(wantQ) != 32 || !core.EqualBytes(core.ChainStateQ(prevQ, rootR, gotMetaHash, mmrR), wantQ) {
+		return errors.New("AuditBundle AdjudicationAnchorMeta failed NektarAnchor.StateHash chain recomputation")
+	}
+	minDepth := opts.MinDepth
+	if minDepth <= 0 {
+		minDepth = 1
+	}
+	st, vr := contracts.VerifyAnchorTxBEEF(ctx, bundle.AdjudicationAnchorBEEF, opts.Tracker, !opts.OfflineStructural, minDepth)
+	validBroadcast := !opts.RequireMined && vr.Reason == "Unsettled" && vr.AncestryVerified
+	if st == nil || (!vr.OK && !validBroadcast) {
+		return fmt.Errorf("AuditBundle adjudication NektarAnchor SPV failed: %s", vr.Reason)
+	}
+	if !strings.EqualFold(core.ToHex(st.StateHash), meta.StateHash) || !strings.EqualFold(core.ToHex(st.R), meta.RootHex) {
+		return errors.New("AuditBundle AdjudicationAnchorMeta mismatches on-chain NektarAnchor StateHash/Root")
+	}
+	return nil
+}
+
+func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle, opts AuditVerifyOptions, out *AuditBundleVerification) error {
 	adj := bundle.Adjudication
 	if err := core.VerifyAdjudicationTransition(*adj, bundle.Receipt.IssuerPub); err != nil {
 		return fmt.Errorf("AuditBundle AdjudicationTransition invalid: %w", err)
@@ -66,8 +159,16 @@ func verifyAuditAdjudicationTransition(bundle *AuditBundle, out *AuditBundleVeri
 			return errors.New("AuditBundle AdjudicationChain tip mismatches AdjudicationTransition.PostStateRoot")
 		}
 	}
+	if err := verifyAuditAdjudicationAnchorBinding(ctx, bundle, opts); err != nil {
+		return err
+	}
 	out.AdjudicationVerdict = string(adj.Verdict)
 	out.AdjudicationVerified = true
+	if adj.DerivedTier > 0 {
+		out.DerivedTier = adj.DerivedTier
+	} else if bundle.DerivedTier > 0 {
+		out.DerivedTier = bundle.DerivedTier
+	}
 	if bundle.AttestationOnly || adj.Verdict == core.VerdictUnprovable {
 		out.AttestationOnly = true
 		if strings.TrimSpace(bundle.HonestyNote) != "" {
@@ -103,11 +204,27 @@ func collectVerifiedPartitionFacts(bundle *AuditBundle) []string {
 	if bundle == nil {
 		return nil
 	}
+	seen := make(map[string]bool)
 	var out []string
+	for _, sp := range bundle.ABoxPrefixSliceProofs {
+		for _, op := range sp.Entries {
+			if a, ok := reasoning.ParseGroundFact(op.Entry.Atom); ok {
+				s := a.String()
+				if !seen[s] {
+					seen[s] = true
+					out = append(out, s)
+				}
+			}
+		}
+	}
 	for _, pp := range bundle.PredicatePartitionProofs {
 		for _, e := range pp.Entries {
 			if a, ok := reasoning.ParseGroundFact(e.Atom); ok {
-				out = append(out, a.String())
+				s := a.String()
+				if !seen[s] {
+					seen[s] = true
+					out = append(out, s)
+				}
 			}
 		}
 	}
@@ -181,55 +298,320 @@ func extractAtomsFromVerifiedFactText(text string) []string {
 }
 
 // verifyAdjudicationNegationCoverage guarantees that whenever an Adjudication AuditBundle's
-// derivation tree relies on any negated premise (!p(...) or !has_newer_revision(...)), the bundle
-// MUST supply cryptographic per-tier ABox proofs (non-membership, no-newer-epoch, or complete
-// predicate-partition proofs) bound to ABoxRoot so omitted EDB facts can NEVER forge a PROVEN receipt.
+// derivation tree relies on any negated premise (!p(...) / !has_newer_revision(...)) OR any
+// `|> do fn:group_by(...)` aggregation step, the bundle supplies exact per-tier cryptographic
+// ABox coverage (non-membership, no-newer-epoch, prefix-slice, or predicate-partition) across
+// ALL unlocked tiers committed under ABoxRoot plus complete TierRulesProofs for IDB dependencies,
+// AND verifies that re-evaluating every aggregation over the verified slice yields the exact step output.
 func verifyAdjudicationNegationCoverage(bundle *AuditBundle) error {
 	if bundle == nil || bundle.Adjudication == nil || len(bundle.Receipt.Derivations) == 0 {
 		return nil
 	}
 	var negAtoms []string
+	var aggSteps []*reasoning.DerivationStep
 	for i := range bundle.Receipt.Derivations {
-		collectNegatedAtomsFromStep(&bundle.Receipt.Derivations[i], &negAtoms)
+		collectNegatedAndAggSteps(&bundle.Receipt.Derivations[i], &negAtoms, &aggSteps)
 	}
-	if len(negAtoms) == 0 {
+	if len(negAtoms) == 0 && len(aggSteps) == 0 {
 		return nil
 	}
-	if bundle.ABoxRoot == "" {
-		return errors.New("AuditBundle derivation uses negation without ABoxRoot cryptographic non-membership commitment")
+	if strings.TrimSpace(bundle.ABoxRoot) == "" {
+		return errors.New("AuditBundle derivation uses negation or aggregation without ABoxRoot commitment")
 	}
-	hasEpochProof := len(bundle.ABoxNoNewerEpochProofs) > 0
-	hasNonMem := len(bundle.ABoxNonMembershipProofs) > 0
-	hasPartition := len(bundle.PredicatePartitionProofs) > 0
+	unlockedTiers, err := verifyCompleteABoxTierSet(bundle)
+	if err != nil {
+		return err
+	}
+	rulesDAG, verifiedRuleTiers, err := buildVerifiedBundleRulesDAG(bundle)
+	if err != nil {
+		return err
+	}
+
+	idx := indexBundleABoxCoverage(bundle)
+
 	for _, neg := range negAtoms {
-		atom, ok := reasoning.ParseGroundFact(neg)
-		if !ok {
-			continue
+		if err := verifySingleNegatedAtomCoverage(neg, unlockedTiers, rulesDAG, verifiedRuleTiers, idx); err != nil {
+			return err
 		}
-		if atom.Predicate.Symbol == "has_newer_revision" {
-			if !hasEpochProof && !hasPartition {
-				return fmt.Errorf("AuditBundle missing ABoxNoNewerEpochProof for negated premise !%s", neg)
-			}
-			continue
-		}
-		if !hasNonMem && !hasPartition {
-			return fmt.Errorf("AuditBundle missing ABoxNonMembershipProof or PredicatePartitionProof for negated premise !%s", neg)
+	}
+	if len(aggSteps) > 0 {
+		if err := verifyBundleAggregationCompleteness(bundle, aggSteps, unlockedTiers, rulesDAG, verifiedRuleTiers, idx); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func collectNegatedAtomsFromStep(step *reasoning.DerivationStep, out *[]string) {
+type bundleABoxCoverageIndex struct {
+	nonMemByTierKey map[int][][]byte
+	epochByTierPred map[int]map[string]bool
+	sliceByTierPred map[int]map[string][][]string
+	partByTierPred  map[int]map[string]bool
+}
+
+func indexBundleABoxCoverage(bundle *AuditBundle) bundleABoxCoverageIndex {
+	idx := bundleABoxCoverageIndex{
+		nonMemByTierKey: make(map[int][][]byte),
+		epochByTierPred: make(map[int]map[string]bool),
+		sliceByTierPred: make(map[int]map[string][][]string),
+		partByTierPred:  make(map[int]map[string]bool),
+	}
+	for _, nm := range bundle.ABoxNonMembershipProofs {
+		t := nm.TierCommitment.Tier
+		idx.nonMemByTierKey[t] = append(idx.nonMemByTierKey[t], nm.TargetOrderKey)
+	}
+	for _, ep := range bundle.ABoxNoNewerEpochProofs {
+		t := ep.TierCommitment.Tier
+		if idx.epochByTierPred[t] == nil {
+			idx.epochByTierPred[t] = make(map[string]bool)
+		}
+		idx.epochByTierPred[t][fmt.Sprintf("%s\x00%s\x00%d", ep.Predicate, ep.Key, ep.Epoch)] = true
+	}
+	for _, sp := range bundle.ABoxPrefixSliceProofs {
+		if idx.sliceByTierPred[sp.Tier] == nil {
+			idx.sliceByTierPred[sp.Tier] = make(map[string][][]string)
+		}
+		fullPref := append([]string{sp.BoundArg0}, sp.SubPrefixArgs...)
+		idx.sliceByTierPred[sp.Tier][sp.Predicate] = append(idx.sliceByTierPred[sp.Tier][sp.Predicate], fullPref)
+	}
+	for _, pp := range bundle.PredicatePartitionProofs {
+		t := pp.TierCommitment.Tier
+		if idx.partByTierPred[t] == nil {
+			idx.partByTierPred[t] = make(map[string]bool)
+		}
+		idx.partByTierPred[t][pp.Predicate] = true
+	}
+	return idx
+}
+
+func verifyCompleteABoxTierSet(bundle *AuditBundle) ([]int, error) {
+	if len(bundle.ABoxTierInclusions) == 0 {
+		// Allow empty unlocked ABox only if ABoxRoot is the canonical 32-zero root.
+		if bundle.ABoxRoot == strings.Repeat("0", 64) {
+			return nil, nil
+		}
+		return nil, errors.New("AuditBundle missing ABoxTierInclusions required for complete tier negation/aggregation coverage")
+	}
+	wantCount := bundle.ABoxTierInclusions[0].TierCount
+	seenIdx := make(map[int]bool, len(bundle.ABoxTierInclusions))
+	tiers := make([]int, 0, len(bundle.ABoxTierInclusions))
+	for _, inc := range bundle.ABoxTierInclusions {
+		if inc.TierCount != wantCount {
+			return nil, errors.New("AuditBundle inconsistent ABoxTierInclusion.TierCount")
+		}
+		if seenIdx[inc.Index] {
+			return nil, errors.New("AuditBundle duplicate ABoxTierInclusion index")
+		}
+		seenIdx[inc.Index] = true
+		tiers = append(tiers, inc.Commitment.Tier)
+	}
+	if len(seenIdx) != wantCount {
+		return nil, fmt.Errorf("AuditBundle omitted ABox tier inclusion proof (got %d of %d committed tiers)", len(seenIdx), wantCount)
+	}
+	return tiers, nil
+}
+
+func buildVerifiedBundleRulesDAG(bundle *AuditBundle) (*reasoning.TieredRulesDAG, map[int]bool, error) {
+	byTier := make(map[int][]string, len(bundle.TierRulesProofs))
+	verifiedTiers := make(map[int]bool, len(bundle.TierRulesProofs))
+	for _, tp := range bundle.TierRulesProofs {
+		byTier[tp.Commitment.Tier] = append([]string(nil), tp.Rules...)
+		verifiedTiers[tp.Commitment.Tier] = true
+	}
+	dag, err := reasoning.CompileTieredRulesDAG(byTier)
+	if err != nil {
+		return nil, nil, fmt.Errorf("AuditBundle compile verified TierRulesProofs: %w", err)
+	}
+	return dag, verifiedTiers, nil
+}
+
+func tierCoversPredicateRef(tier int, ref reasoning.CoveredPredRef, idx bundleABoxCoverageIndex) bool {
+	if idx.partByTierPred[tier][ref.Predicate] {
+		return true
+	}
+	if len(ref.BoundPrefix) == 0 {
+		return false
+	}
+	for _, spPref := range idx.sliceByTierPred[tier][ref.Predicate] {
+		if len(spPref) > len(ref.BoundPrefix) {
+			continue
+		}
+		match := true
+		for i := range spPref {
+			if spPref[i] != ref.BoundPrefix[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+func tierHasExactNonMembership(tier int, wantOrderKey []byte, pred string, args []string, idx bundleABoxCoverageIndex) bool {
+	for _, k := range idx.nonMemByTierKey[tier] {
+		if bytes.Equal(k, wantOrderKey) {
+			return true
+		}
+	}
+	var bp []string
+	if len(args) > 0 {
+		bp = []string{args[0]}
+	}
+	return tierCoversPredicateRef(tier, reasoning.CoveredPredRef{Predicate: pred, BoundPrefix: bp}, idx)
+}
+
+func verifySingleNegatedAtomCoverage(
+	neg string,
+	unlockedTiers []int,
+	rulesDAG *reasoning.TieredRulesDAG,
+	verifiedRuleTiers map[int]bool,
+	idx bundleABoxCoverageIndex,
+) error {
+	atom, ok := reasoning.ParseGroundFact(neg)
+	if !ok {
+		return fmt.Errorf("AuditBundle invalid negated atom %q", neg)
+	}
+	pred := atom.Predicate.Symbol
+	args := make([]string, len(atom.Args))
+	for i, a := range atom.Args {
+		args[i] = a.String()
+	}
+	if pred == "has_newer_revision" && len(args) == 2 {
+		key := strings.Trim(args[0], `"`)
+		allCovered := true
+		for _, tier := range unlockedTiers {
+			k1 := fmt.Sprintf("asserted_fact\x00%s\x00%s", key, args[1])
+			k2 := fmt.Sprintf("retracted_key\x00%s\x00%s", key, args[1])
+			hasEpoch := idx.epochByTierPred[tier][k1] && idx.epochByTierPred[tier][k2]
+			hasPart := idx.partByTierPred[tier]["asserted_fact"] && idx.partByTierPred[tier]["retracted_key"]
+			if !hasEpoch && !hasPart {
+				allCovered = false
+				break
+			}
+		}
+		if !allCovered {
+			return fmt.Errorf("AuditBundle incomplete per-tier epoch-revision proofs for !%s", neg)
+		}
+		return nil
+	}
+
+	if rulesDAG == nil || !rulesDAG.IsIDBPredicate(pred) {
+		wantKey := core.BuildABoxOrderKey(pred, args...)
+		for _, tier := range unlockedTiers {
+			if !tierHasExactNonMembership(tier, wantKey, pred, args, idx) {
+				return fmt.Errorf("AuditBundle missing tier %d non-membership/slice/partition proof for EDB negation !%s", tier, neg)
+			}
+		}
+		return nil
+	}
+
+	deps, reqRuleTiers := rulesDAG.TransitiveEDBDependenciesWithPrefix(pred, args)
+	for _, rt := range reqRuleTiers {
+		if !verifiedRuleTiers[rt] {
+			return fmt.Errorf("AuditBundle missing TierRulesProof for tier %d required by IDB negation !%s", rt, neg)
+		}
+	}
+	for _, dep := range deps {
+		for _, tier := range unlockedTiers {
+			if !tierCoversPredicateRef(tier, dep, idx) {
+				return fmt.Errorf("AuditBundle missing tier %d ABox slice/partition coverage for upstream EDB predicate %q required by IDB negation !%s", tier, dep.Predicate, neg)
+			}
+		}
+	}
+	return nil
+}
+
+func verifyBundleAggregationCompleteness(
+	bundle *AuditBundle,
+	aggSteps []*reasoning.DerivationStep,
+	unlockedTiers []int,
+	rulesDAG *reasoning.TieredRulesDAG,
+	verifiedRuleTiers map[int]bool,
+	idx bundleABoxCoverageIndex,
+) error {
+	// Collect all cryptographically verified facts & rules in the bundle to confirm zero matching group rows were omitted.
+	allFacts := collectVerifiedPartitionFacts(bundle)
+	for _, ev := range bundle.Citations {
+		if !ev.RedactedPlaintext && len(ev.Data) > 0 {
+			allFacts = append(allFacts, extractAtomsFromVerifiedFactText(string(ev.Data))...)
+		}
+	}
+	_, committedRules := collectVerifiedTierRules(bundle)
+	allRules := append([]string(nil), reasoning.BuiltinLawBookRules()...)
+	for _, cr := range committedRules {
+		allRules = append(allRules, cr.RuleText)
+	}
+
+	for _, step := range aggSteps {
+		if step.Aggregation == nil || len(step.Aggregation.CoveredPreds) == 0 {
+			return fmt.Errorf("AuditBundle aggregation step %q missing CoveredPreds completeness specification", step.DerivedAtom)
+		}
+		for _, cp := range step.Aggregation.CoveredPreds {
+			var edbRefs []reasoning.CoveredPredRef
+			if rulesDAG != nil && rulesDAG.IsIDBPredicate(cp.Predicate) {
+				var rTiers []int
+				edbRefs, rTiers = rulesDAG.TransitiveEDBDependenciesWithPrefix(cp.Predicate, cp.BoundPrefix)
+				for _, rt := range rTiers {
+					if !verifiedRuleTiers[rt] {
+						return fmt.Errorf("AuditBundle missing TierRulesProof for tier %d required by aggregation %q", rt, step.DerivedAtom)
+					}
+				}
+			} else {
+				edbRefs = []reasoning.CoveredPredRef{cp}
+			}
+			for _, dep := range edbRefs {
+				for _, tier := range unlockedTiers {
+					if !tierCoversPredicateRef(tier, dep, idx) {
+						return fmt.Errorf("AuditBundle missing tier %d ABox slice/partition coverage for predicate %q in aggregation %q (row-omission attack blocked)", tier, dep.Predicate, step.DerivedAtom)
+					}
+				}
+			}
+		}
+		evalRules := append([]string(nil), allRules...)
+		evalRules = append(evalRules, step.RuleText)
+		okEntailed, err := reasoning.Entails(allFacts, evalRules, step.DerivedAtom)
+		if err != nil {
+			return fmt.Errorf("AuditBundle aggregation replay failed for %q: %w", step.DerivedAtom, err)
+		}
+		if !okEntailed {
+			return fmt.Errorf("AuditBundle aggregation completeness failed for %q (omitted group rows changed aggregate result)", step.DerivedAtom)
+		}
+	}
+	return nil
+}
+
+func collectNegatedAndAggSteps(
+	step *reasoning.DerivationStep,
+	negOut *[]string,
+	aggOut *[]*reasoning.DerivationStep,
+) {
 	if step == nil {
 		return
+	}
+	if step.Aggregation != nil {
+		*aggOut = append(*aggOut, step)
+		for _, row := range step.Aggregation.SortedBodyRows {
+			for i := range row.Premises {
+				rp := &row.Premises[i]
+				if rp.Negated {
+					*negOut = append(*negOut, rp.Atom)
+				}
+				if rp.Step != nil {
+					collectNegatedAndAggSteps(rp.Step, negOut, aggOut)
+				}
+			}
+		}
 	}
 	for i := range step.Premises {
 		p := &step.Premises[i]
 		if p.Negated {
-			*out = append(*out, p.Atom)
+			*negOut = append(*negOut, p.Atom)
 		}
 		if p.Step != nil {
-			collectNegatedAtomsFromStep(p.Step, out)
+			collectNegatedAndAggSteps(p.Step, negOut, aggOut)
 		}
 	}
 }

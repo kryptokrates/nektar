@@ -130,7 +130,7 @@ func computeABoxPredMapLeaf(tier, idx int, pred string, partRoot []byte, count i
 	))
 }
 
-func computeABoxTierRoot(tier int, orderedRoot []byte, orderedCount int, predMapRoot []byte, predMapCount int) []byte {
+func computeABoxTierRootV1(tier int, orderedRoot []byte, orderedCount int, predMapRoot []byte, predMapCount int) []byte {
 	return DSHA256(Concat(
 		TagABoxTierV1,
 		U32LE(uint32(tier)),
@@ -139,6 +139,61 @@ func computeABoxTierRoot(tier int, orderedRoot []byte, orderedCount int, predMap
 		padRoot32(predMapRoot),
 		U32LE(uint32(predMapCount)),
 	))
+}
+
+func computeABoxTierRoot(tier int, orderedRoot []byte, orderedCount int, predMapRoot []byte, predMapCount int, entityMapRoot []byte, entityMapCount int) []byte {
+	return DSHA256(Concat(
+		TagABoxTierV2,
+		U32LE(uint32(tier)),
+		padRoot32(orderedRoot),
+		U32LE(uint32(orderedCount)),
+		padRoot32(predMapRoot),
+		U32LE(uint32(predMapCount)),
+		padRoot32(entityMapRoot),
+		U32LE(uint32(entityMapCount)),
+	))
+}
+
+// ComputeABoxEntityKeyHash computes the 32-byte domain-separated digest for `(predicate, arg0)`
+// so adjacent non-membership openings in EntityMapRoot leak zero neighboring entity identifiers.
+func ComputeABoxEntityKeyHash(predicate, arg0 string) []byte {
+	return SHA256(Concat(
+		TagABoxEntityKeyV1,
+		Field([]byte(strings.TrimSpace(predicate))),
+		Field([]byte(strings.TrimSpace(arg0))),
+	))
+}
+
+func computeABoxEntityMapLeaf(tier, idx int, keyHash32, subRoot []byte, count int) []byte {
+	return DSHA256(Concat(
+		TagABoxEntityMapV1,
+		U32LE(uint32(tier)),
+		U32LE(uint32(idx)),
+		padRoot32(keyHash32),
+		padRoot32(subRoot),
+		U32LE(uint32(count)),
+	))
+}
+
+// ExtractABoxOrderKeyArg0 extracts `(predicate, arg0)` from a canonical `pred || 0x00 || arg0 [|| 0x00 ...]` OrderKey.
+func ExtractABoxOrderKeyArg0(orderKey []byte) (string, string, bool) {
+	sep0 := bytes.IndexByte(orderKey, 0x00)
+	if sep0 <= 0 || sep0+1 >= len(orderKey) {
+		return "", "", false
+	}
+	pred := string(orderKey[:sep0])
+	rest := orderKey[sep0+1:]
+	sep1 := bytes.IndexByte(rest, 0x00)
+	var arg0 string
+	if sep1 < 0 {
+		arg0 = string(rest)
+	} else {
+		arg0 = string(rest[:sep1])
+	}
+	if arg0 == "" {
+		return "", "", false
+	}
+	return pred, arg0, true
 }
 
 func computeABoxTopLeaf(idx, tier int, tierRoot []byte) []byte {
@@ -167,14 +222,45 @@ type ABoxLeafOpening struct {
 	Proof    *MerkleProof `json:"proof"`
 }
 
-// ABoxTierCommitment commits the two per-tier Merkle roots (ordered ABox + predicate map) into TierRoot.
+// ABoxTierCommitment commits the three per-tier Merkle roots (ordered ABox, predicate map, and hashed entity map) into TierRoot.
 type ABoxTierCommitment struct {
 	Tier             int    `json:"tier"`
 	OrderedRootHex   string `json:"orderedRootHex"`
 	OrderedCount     int    `json:"orderedCount"`
 	PredMapRootHex   string `json:"predMapRootHex"`
 	PredMapCount     int    `json:"predMapCount"`
+	EntityMapRootHex string `json:"entityMapRootHex,omitempty"`
+	EntityMapCount   int    `json:"entityMapCount,omitempty"`
 	TierRootHex      string `json:"tierRootHex"`
+}
+
+// ABoxEntityMapEntry commits the sorted Merkle subtree of all facts sharing (Predicate, BoundArg0) at Tier.
+type ABoxEntityMapEntry struct {
+	Index         int          `json:"index"`
+	EntityKeyHash string       `json:"entityKeyHash"`
+	EntitySubRoot string       `json:"entitySubRoot"`
+	EntityCount   int          `json:"entityCount"`
+	LeafHex       string       `json:"leafHex"`
+	Proof         *MerkleProof `json:"proof"`
+}
+
+// ABoxPrefixSliceProof proves 100% completeness of all ground atoms matching (Predicate, BoundArg0, SubPrefixArgs...)
+// at Tier in O(k + log M) size with zero cross-entity plaintext or neighbor-ID leakage.
+type ABoxPrefixSliceProof struct {
+	Tier          int                    `json:"tier"`
+	Predicate     string                 `json:"predicate"`
+	BoundArg0     string                 `json:"boundArg0"`
+	SubPrefixArgs []string               `json:"subPrefixArgs,omitempty"`
+	TierProof     ABoxTierInclusionProof `json:"tierProof"`
+	EntityAbsent  bool                   `json:"entityAbsent,omitempty"`
+	LeftEntity    *ABoxEntityMapEntry    `json:"leftEntity,omitempty"`
+	RightEntity   *ABoxEntityMapEntry    `json:"rightEntity,omitempty"`
+	EntityOpening *ABoxEntityMapEntry    `json:"entityOpening,omitempty"`
+	StartIdx      int                    `json:"startIdx"`
+	EndIdx        int                    `json:"endIdx"`
+	LeftBoundary  *ABoxLeafOpening       `json:"leftBoundary,omitempty"`
+	Entries       []ABoxLeafOpening      `json:"entries,omitempty"`
+	RightBoundary *ABoxLeafOpening       `json:"rightBoundary,omitempty"`
 }
 
 // ABoxTierInclusionProof proves a per-tier commitment belongs to the shard's top-level ABoxRoot
@@ -243,16 +329,29 @@ type predPartitionData struct {
 	partRoot  []byte
 }
 
-// TierABoxIndex is an immutable per-tier ordered Merkle ABox index + per-predicate partition map.
+type entitySliceData struct {
+	keyHash       []byte
+	keyHashHex    string
+	predicate     string
+	arg0          string
+	entries       []ABoxEntry
+	subTreeLeaves [][]byte
+	subRoot       []byte
+}
+
+// TierABoxIndex is an immutable per-tier ordered Merkle ABox index + per-predicate partition map + hashed entity-slice map.
 type TierABoxIndex struct {
-	Tier           int
-	Entries        []ABoxEntry
-	OrderedLeaves  [][]byte
-	OrderedRoot    []byte
-	PredPartitions []predPartitionData
-	PredMapLeaves  [][]byte
-	PredMapRoot    []byte
-	TierRoot       []byte
+	Tier            int
+	Entries         []ABoxEntry
+	OrderedLeaves   [][]byte
+	OrderedRoot     []byte
+	PredPartitions  []predPartitionData
+	PredMapLeaves   [][]byte
+	PredMapRoot     []byte
+	EntitySlices    []entitySliceData
+	EntityMapLeaves [][]byte
+	EntityMapRoot   []byte
+	TierRoot        []byte
 }
 
 // BuildTierABoxIndex builds a canonical per-tier ordered Merkle ABox index and predicate-partition tree.
@@ -334,28 +433,98 @@ func BuildTierABoxIndex(tier int, entries []ABoxEntry) (*TierABoxIndex, error) {
 		predMapRoot = pmTree.Root
 	}
 
-	tierRoot := computeABoxTierRoot(tier, orderedRoot, len(sorted), predMapRoot, len(partitions))
+	entitySlices, entityMapLeaves, entityMapRoot, err := buildTierEntityMap(tier, sorted)
+	if err != nil {
+		return nil, err
+	}
+
+	tierRoot := computeABoxTierRoot(tier, orderedRoot, len(sorted), predMapRoot, len(partitions), entityMapRoot, len(entitySlices))
 	return &TierABoxIndex{
-		Tier:           tier,
-		Entries:        sorted,
-		OrderedLeaves:  orderedLeaves,
-		OrderedRoot:    orderedRoot,
-		PredPartitions: partitions,
-		PredMapLeaves:  predMapLeaves,
-		PredMapRoot:    predMapRoot,
-		TierRoot:       tierRoot,
+		Tier:            tier,
+		Entries:         sorted,
+		OrderedLeaves:   orderedLeaves,
+		OrderedRoot:     orderedRoot,
+		PredPartitions:  partitions,
+		PredMapLeaves:   predMapLeaves,
+		PredMapRoot:     predMapRoot,
+		EntitySlices:    entitySlices,
+		EntityMapLeaves: entityMapLeaves,
+		EntityMapRoot:   entityMapRoot,
+		TierRoot:        tierRoot,
 	}, nil
+}
+
+func buildTierEntityMap(tier int, sorted []ABoxEntry) ([]entitySliceData, [][]byte, []byte, error) {
+	type entityBucket struct {
+		pred    string
+		arg0    string
+		keyHash []byte
+		entries []ABoxEntry
+	}
+	buckets := make(map[string]*entityBucket)
+	for _, e := range sorted {
+		pred, arg0, ok := ExtractABoxOrderKeyArg0(e.OrderKey)
+		if !ok {
+			continue
+		}
+		kh := ComputeABoxEntityKeyHash(pred, arg0)
+		khHex := ToHex(kh)
+		b, exists := buckets[khHex]
+		if !exists {
+			b = &entityBucket{pred: pred, arg0: arg0, keyHash: kh}
+			buckets[khHex] = b
+		}
+		b.entries = append(b.entries, e)
+	}
+	slicesList := make([]entitySliceData, 0, len(buckets))
+	for khHex, b := range buckets {
+		slicesList = append(slicesList, entitySliceData{
+			keyHash:    b.keyHash,
+			keyHashHex: khHex,
+			predicate:  b.pred,
+			arg0:       b.arg0,
+			entries:    b.entries,
+		})
+	}
+	sort.Slice(slicesList, func(i, j int) bool {
+		return bytes.Compare(slicesList[i].keyHash, slicesList[j].keyHash) < 0
+	})
+	entityMapLeaves := make([][]byte, 0, len(slicesList))
+	entityMapRoot := zeroRoot32()
+	for i := range slicesList {
+		sd := &slicesList[i]
+		sd.subTreeLeaves = make([][]byte, len(sd.entries))
+		for j, se := range sd.entries {
+			sd.subTreeLeaves[j] = computeABoxOrderedLeaf(tier, j, se)
+		}
+		sTree, err := BuildTree(sd.subTreeLeaves)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("abox: build entity slice (%s) tier=%d: %w", sd.predicate, tier, err)
+		}
+		sd.subRoot = sTree.Root
+		entityMapLeaves = append(entityMapLeaves, computeABoxEntityMapLeaf(tier, i, sd.keyHash, sd.subRoot, len(sd.entries)))
+	}
+	if len(entityMapLeaves) > 0 {
+		emTree, err := BuildTree(entityMapLeaves)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("abox: build entity map tier=%d: %w", tier, err)
+		}
+		entityMapRoot = emTree.Root
+	}
+	return slicesList, entityMapLeaves, entityMapRoot, nil
 }
 
 // Commitment returns the public commitment header for this tier.
 func (t *TierABoxIndex) Commitment() ABoxTierCommitment {
 	return ABoxTierCommitment{
-		Tier:           t.Tier,
-		OrderedRootHex: ToHex(t.OrderedRoot),
-		OrderedCount:   len(t.Entries),
-		PredMapRootHex: ToHex(t.PredMapRoot),
-		PredMapCount:   len(t.PredPartitions),
-		TierRootHex:    ToHex(t.TierRoot),
+		Tier:             t.Tier,
+		OrderedRootHex:   ToHex(t.OrderedRoot),
+		OrderedCount:     len(t.Entries),
+		PredMapRootHex:   ToHex(t.PredMapRoot),
+		PredMapCount:     len(t.PredPartitions),
+		EntityMapRootHex: ToHex(t.EntityMapRoot),
+		EntityMapCount:   len(t.EntitySlices),
+		TierRootHex:      ToHex(t.TierRoot),
 	}
 }
 
@@ -605,27 +774,42 @@ func (s *ShardABoxIndex) ProveTierInclusion(tier int) (*ABoxTierInclusionProof, 
 	}, nil
 }
 
-func verifyTierCommitmentHeader(tc ABoxTierCommitment, expectedTierRootHex string) ([]byte, []byte, error) {
+func verifyTierCommitmentHeader(tc ABoxTierCommitment, expectedTierRootHex string) ([]byte, []byte, []byte, error) {
 	ordRoot, err := hex.DecodeString(strings.TrimSpace(tc.OrderedRootHex))
 	if err != nil || len(ordRoot) != 32 {
-		return nil, nil, errors.New("abox: invalid orderedRootHex")
+		return nil, nil, nil, errors.New("abox: invalid orderedRootHex")
 	}
 	pmRoot, err := hex.DecodeString(strings.TrimSpace(tc.PredMapRootHex))
 	if err != nil || len(pmRoot) != 32 {
-		return nil, nil, errors.New("abox: invalid predMapRootHex")
+		return nil, nil, nil, errors.New("abox: invalid predMapRootHex")
 	}
-	if tc.Tier < 0 || tc.OrderedCount < 0 || tc.PredMapCount < 0 {
-		return nil, nil, errors.New("abox: negative tier commitment count")
+	if tc.Tier < 0 || tc.OrderedCount < 0 || tc.PredMapCount < 0 || tc.EntityMapCount < 0 {
+		return nil, nil, nil, errors.New("abox: negative tier commitment count")
 	}
-	recomputed := computeABoxTierRoot(tc.Tier, ordRoot, tc.OrderedCount, pmRoot, tc.PredMapCount)
+	var emRoot []byte
+	var recomputed []byte
+	if strings.TrimSpace(tc.EntityMapRootHex) == "" && tc.EntityMapCount == 0 {
+		// Backward compatibility for v1 tier commitments without EntityMapRootHex.
+		emRoot = zeroRoot32()
+		recomputed = computeABoxTierRootV1(tc.Tier, ordRoot, tc.OrderedCount, pmRoot, tc.PredMapCount)
+		if !strings.EqualFold(ToHex(recomputed), strings.TrimSpace(tc.TierRootHex)) {
+			recomputed = computeABoxTierRoot(tc.Tier, ordRoot, tc.OrderedCount, pmRoot, tc.PredMapCount, emRoot, 0)
+		}
+	} else {
+		emRoot, err = hex.DecodeString(strings.TrimSpace(tc.EntityMapRootHex))
+		if err != nil || len(emRoot) != 32 {
+			return nil, nil, nil, errors.New("abox: invalid entityMapRootHex")
+		}
+		recomputed = computeABoxTierRoot(tc.Tier, ordRoot, tc.OrderedCount, pmRoot, tc.PredMapCount, emRoot, tc.EntityMapCount)
+	}
 	recompHex := ToHex(recomputed)
 	if !strings.EqualFold(recompHex, strings.TrimSpace(tc.TierRootHex)) {
-		return nil, nil, errors.New("abox: tier commitment root mismatch")
+		return nil, nil, nil, errors.New("abox: tier commitment root mismatch")
 	}
 	if strings.TrimSpace(expectedTierRootHex) != "" && !strings.EqualFold(recompHex, strings.TrimSpace(expectedTierRootHex)) {
-		return nil, nil, fmt.Errorf("abox: tier root %s != expected %s", recompHex, expectedTierRootHex)
+		return nil, nil, nil, fmt.Errorf("abox: tier root %s != expected %s", recompHex, expectedTierRootHex)
 	}
-	return ordRoot, pmRoot, nil
+	return ordRoot, pmRoot, emRoot, nil
 }
 
 func verifyOrderedLeafOpening(op *ABoxLeafOpening, tier, count int, ordRoot []byte) error {
@@ -684,7 +868,7 @@ func VerifyABoxTierInclusion(proof *ABoxTierInclusionProof, expectedTopRootHex s
 	if proof.TierCount <= 0 || proof.Index < 0 || proof.Index >= proof.TierCount {
 		return errors.New("abox: invalid tier inclusion bounds")
 	}
-	if _, _, err := verifyTierCommitmentHeader(proof.Commitment, ""); err != nil {
+	if _, _, _, err := verifyTierCommitmentHeader(proof.Commitment, ""); err != nil {
 		return err
 	}
 	if len(proof.Proof.Siblings) != HeightForLeafCount(proof.TierCount) {
@@ -703,7 +887,7 @@ func VerifyABoxMembershipProof(proof *ABoxMembershipProof, expectedTierRootHex s
 	if proof == nil {
 		return errors.New("abox: nil membership proof")
 	}
-	ordRoot, _, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
+	ordRoot, _, _, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
 	if err != nil {
 		return err
 	}
@@ -756,7 +940,7 @@ func VerifyABoxNonMembershipProof(proof *ABoxNonMembershipProof, expectedTierRoo
 	if proof == nil || len(proof.TargetOrderKey) == 0 {
 		return errors.New("abox: invalid non-membership proof")
 	}
-	ordRoot, _, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
+	ordRoot, _, _, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
 	if err != nil {
 		return err
 	}
@@ -778,7 +962,7 @@ func VerifyNoNewerEpochProof(proof *ABoxNoNewerEpochProof, expectedTierRootHex s
 	if proof == nil || strings.TrimSpace(proof.Predicate) == "" || strings.TrimSpace(proof.Key) == "" {
 		return errors.New("abox: invalid no-newer-epoch proof")
 	}
-	ordRoot, _, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
+	ordRoot, _, _, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
 	if err != nil {
 		return err
 	}
@@ -818,7 +1002,7 @@ func VerifyPredicatePartitionProof(proof *PredicatePartitionProof, expectedTierR
 	if proof == nil || strings.TrimSpace(proof.Predicate) == "" {
 		return errors.New("abox: invalid predicate partition proof")
 	}
-	_, pmRoot, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
+	_, pmRoot, _, err := verifyTierCommitmentHeader(proof.TierCommitment, expectedTierRootHex)
 	if err != nil {
 		return err
 	}

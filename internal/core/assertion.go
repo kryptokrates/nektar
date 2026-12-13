@@ -168,7 +168,10 @@ func ComputeAssertionHash(a CanonicalAssertion) string {
 
 // ToMangleAtoms materializes a CanonicalAssertion into deterministic ground Mangle Datalog atoms:
 //   - assertion(ID, Subject, SubjectType, Predicate, Object, ObjectType, Polarity, ValidFromMS, ValidToMS)
-//   - <predicate>(Subject, Object) when Predicate is a valid lowercase Mangle identifier and Polarity=="affirmative"
+//   - <predicate>(Subject, Object) when Predicate is a valid lowercase Mangle identifier, Polarity=="affirmative",
+//     and ValidFromMS==0 && ValidToMS==0 (timed assertions derive <predicate>/2 via active_assertion/4 against consensus_time!)
+//   - negated_assertion(Predicate, Subject, Object) when Polarity=="negative"
+//   - assertion_deontic(ID, Deontic) when Deontic is set ("obligation" | "prohibition" | "permission")
 //   - assertion_qualifier(ID, Key, Value) for each canonical qualifier
 func (a CanonicalAssertion) ToMangleAtoms() []string {
 	norm := NormalizeAssertion(a)
@@ -183,8 +186,14 @@ func (a CanonicalAssertion) ToMangleAtoms() []string {
 		fmt.Sprintf("assertion(%q, %q, %q, %q, %q, %q, %q, %d, %d)",
 			norm.ID, norm.Subject, subjType, norm.Predicate, norm.Object, norm.ObjectType, norm.Polarity, norm.ValidFromMS, norm.ValidToMS),
 	}
-	if norm.Polarity == "affirmative" && isValidMangleIdent(norm.Predicate) {
+	if norm.Polarity == "affirmative" && norm.ValidFromMS == 0 && norm.ValidToMS == 0 && isValidMangleIdent(norm.Predicate) {
 		atoms = append(atoms, fmt.Sprintf("%s(%q, %q)", norm.Predicate, norm.Subject, norm.Object))
+	}
+	if norm.Polarity == "negative" {
+		atoms = append(atoms, fmt.Sprintf("negated_assertion(%q, %q, %q)", norm.Predicate, norm.Subject, norm.Object))
+	}
+	if norm.Deontic != "" {
+		atoms = append(atoms, fmt.Sprintf("assertion_deontic(%q, %q)", norm.ID, norm.Deontic))
 	}
 	for _, q := range norm.Qualifiers {
 		atoms = append(atoms, fmt.Sprintf("assertion_qualifier(%q, %q, %q)", norm.ID, q.Key, q.Value))

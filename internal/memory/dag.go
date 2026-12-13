@@ -9,6 +9,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // LineageNode describes one fragment node in a cryptographic Knowledge DAG.
@@ -33,21 +34,8 @@ type LineageNode struct {
 	Refines        []core.RefinementEdge `json:"refines,omitempty"`
 }
 
-// LineageGraphEdge is one verified directed refinement edge in a LineageReport.
-type LineageGraphEdge struct {
-	FromShard       string              `json:"fromShard"`
-	FromSeq         int64               `json:"fromSeq"`
-	SourceClaim     *int                `json:"sourceClaim,omitempty"`
-	ToShard         string              `json:"toShard"`
-	ToSeq           int64               `json:"toSeq"`
-	TargetClaim     *int                `json:"targetClaim,omitempty"`
-	TargetClaimHash string              `json:"targetClaimHash,omitempty"`
-	Kind            core.RefinementKind `json:"kind"`
-	Reason          string              `json:"reason,omitempty"`
-	TargetHDP       string              `json:"targetHdp"`
-	TargetLeaf      string              `json:"targetLeaf,omitempty"`
-	Verified        bool                `json:"verified"`
-}
+// LineageGraphEdge aliases verifycore.InstanceLineageEdge so LineageReport and InstanceDAGBundle share one schema.
+type LineageGraphEdge = verifycore.InstanceLineageEdge
 
 // LineageReport returns the verified ancestor & descendant refinement DAG for a fragment.
 type LineageReport struct {

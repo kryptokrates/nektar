@@ -56,6 +56,7 @@ type CompiledOutput struct {
 	RenderedText         string         `json:"renderedText"`
 	TemplateRegistryRoot string         `json:"templateRegistryRoot"`
 	OutputDigest         string         `json:"outputDigest"`
+	OutputDAG            *OutputDAG     `json:"outputDag,omitempty"`
 }
 
 // CompilePresentation deterministically compiles an optional untrusted LLM PresentationPlan against
@@ -143,7 +144,7 @@ func compileOneBlock(
 		}
 		tmplID := strings.TrimSpace(blk.TemplateID)
 		if tmplID == "" {
-			def, okDef := registry.DefaultForPredicate(a.Predicate)
+			def, okDef := registry.DefaultForAssertion(a)
 			if !okDef {
 				return CompiledSpan{}, false, fmt.Errorf("no approved template for predicate %q", a.Predicate)
 			}
@@ -184,7 +185,7 @@ func RenderDeterministic(
 		if err := ValidateAssertionTemporalWindow(a, consensusTimeMS); err != nil {
 			continue
 		}
-		spec, ok := registry.DefaultForPredicate(a.Predicate)
+		spec, ok := registry.DefaultForAssertion(a)
 		if !ok {
 			continue
 		}
@@ -224,6 +225,12 @@ func finalizeCompiledOutput(mode, fallbackReason string, spans []CompiledSpan, r
 // ComputeCompiledOutputDigest computes the canonical 32-byte digest of a CompiledOutput.
 func ComputeCompiledOutputDigest(out CompiledOutput) string {
 	out.OutputDigest = ""
+	if out.OutputDAG != nil {
+		dagCopy := *out.OutputDAG
+		dagCopy.SignerPub = ""
+		dagCopy.SignatureHex = ""
+		out.OutputDAG = &dagCopy
+	}
 	raw, err := core.CanonicalJSON(out)
 	if err != nil {
 		return ""
@@ -281,6 +288,11 @@ func VerifyCompiledOutput(out CompiledOutput, provenAssertions []core.CanonicalA
 	}
 	if out.RenderedText != strings.Join(lines, "\n") {
 		return errors.New("render: renderedText mismatches span concatenation")
+	}
+	if out.OutputDAG != nil {
+		if err := VerifyOutputDAG(out.OutputDAG, nil, out.OutputDigest); err != nil {
+			return err
+		}
 	}
 	return nil
 }

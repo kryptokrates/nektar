@@ -8,8 +8,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bsv-blockchain/go-sdk/script"
+	"github.com/bsv-blockchain/go-sdk/transaction"
+	"github.com/lightwebinc/bcommon/guard"
+
+	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
+	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
 // AutomatonRuleSpec defines one human-readable deterministic transition delta(FromState, Symbol) = ToState
@@ -27,6 +33,7 @@ type DeployAutomatonInput struct {
 	InitialState string              `json:"initialState"`
 	FinalStates  []string            `json:"finalStates"`
 	Rules        []AutomatonRuleSpec `json:"rules"`
+	LocalOnly    bool                `json:"localOnly,omitempty"` // skip L1 BSV broadcast only when explicitly requested
 }
 
 // StepAutomatonInput feeds a cryptographically verified Robot Judge verdict into an active Automaton.
@@ -51,6 +58,9 @@ type AutomatonRecord struct {
 	HistoryRootHex   string                  `json:"historyRootHex"`
 	Halted           bool                    `json:"halted"`
 	LockingScriptHex string                  `json:"lockingScriptHex"`
+	TxID             string                  `json:"txid,omitempty"`
+	Vout             uint32                  `json:"vout"`
+	BeefHex          string                  `json:"beefHex,omitempty"`
 	Steps            []AutomatonStepSnapshot `json:"steps,omitempty"`
 	UpdatedAt        int64                   `json:"updatedAt"`
 }
@@ -69,6 +79,8 @@ type AutomatonStepSnapshot struct {
 	DeltaDirsHex     string `json:"deltaDirsHex"`
 	NextStateQHex    string `json:"nextStateQHex"`
 	NextHistoryHex   string `json:"nextHistoryHex"`
+	TxID             string `json:"txid,omitempty"`
+	BeefHex          string `json:"beefHex,omitempty"`
 	Timestamp        int64  `json:"timestamp"`
 }
 
@@ -96,11 +108,7 @@ func (s *Service) DeployAutomaton(ctx context.Context, in DeployAutomatonInput) 
 	if err != nil {
 		return nil, err
 	}
-	signPub, err := s.port.SigningPubKey(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("memory: resolve automaton owner pubkey: %w", err)
-	}
-	ownerPKH := core.Hash160(signPub.Compressed())
+	ownerPKH := s.resolveAnchorOwnerPKH(ctx)
 	initQ := HashAutomatonStateLabel(in.InitialState)
 	initHist := core.Zero32Bytes()
 
@@ -118,6 +126,39 @@ func (s *Service) DeployAutomaton(ctx context.Context, in DeployAutomatonInput) 
 		return nil, fmt.Errorf("memory: build NektarAutomaton locking script: %w", err)
 	}
 
+	var txid, beefHex string
+	if !in.LocalOnly && s.port != nil {
+		spec := &nwallet.OutputTagSpec{
+			Basket: nwallet.BasketAnchors,
+			Tags:   []string{"automaton", "id:" + id},
+			CustomInstructions: fmt.Sprintf(`{"v":1,"kind":"automaton","id":%q,"step":0,"stateQ":%q}`,
+				id, hex.EncodeToString(state.StateQ)),
+		}
+		tx, beef, fee, spend, fErr := s.port.BuildFundedTxWithBasket(
+			ctx,
+			[]*transaction.TransactionOutput{chain.AnchorOutput(lockScript)},
+			"Deploy NektarAutomaton "+id,
+			[]string{"nektar", "automaton", "deploy"},
+			spec,
+		)
+		if fErr != nil {
+			if !isInsufficientFundsAnchorErr(fErr) {
+				return nil, fmt.Errorf("memory: fund NektarAutomaton deploy %q: %w", id, fErr)
+			}
+		} else {
+			txid, err = s.port.Broadcast(ctx, tx, fee, spend)
+			if err != nil {
+				return nil, fmt.Errorf("memory: broadcast NektarAutomaton deploy %q: %w", id, err)
+			}
+			settledBeef, _, _, bErr := s.finalizeAnchorBEEF(ctx, txid, beef, tx)
+			if bErr == nil && len(settledBeef) > 0 {
+				beefHex = hex.EncodeToString(settledBeef)
+			} else if len(beef) > 0 {
+				beefHex = hex.EncodeToString(beef)
+			}
+		}
+	}
+
 	rec := &AutomatonRecord{
 		ID:               id,
 		Shard:            strings.TrimSpace(in.Shard),
@@ -132,6 +173,9 @@ func (s *Service) DeployAutomaton(ctx context.Context, in DeployAutomatonInput) 
 		HistoryRootHex:   hex.EncodeToString(state.HistoryRoot),
 		Halted:           false,
 		LockingScriptHex: hex.EncodeToString(lockScript.Bytes()),
+		TxID:             txid,
+		Vout:             0,
+		BeefHex:          beefHex,
 		UpdatedAt:        time.Now().Unix(),
 	}
 	if err := s.db.SetJSON("automaton:"+id, rec); err != nil {
@@ -227,6 +271,54 @@ func (s *Service) StepAutomatonWithVerdict(ctx context.Context, in StepAutomaton
 		return nil, fmt.Errorf("memory: rebuild NektarAutomaton locking script: %w", err)
 	}
 
+	var stepTxID, stepBeefHex string
+	if rec.TxID != "" && s.port != nil {
+		prevTx, prevBeef, pErr := s.resolveAutomatonUTXO(rec)
+		if pErr != nil {
+			return nil, pErr
+		}
+		spec := &nwallet.OutputTagSpec{
+			Basket: nwallet.BasketAnchors,
+			Tags:   []string{"automaton", "id:" + rec.ID, fmt.Sprintf("step:%d", nextState.StepCount)},
+			CustomInstructions: fmt.Sprintf(`{"v":1,"kind":"automaton","id":%q,"step":%d,"stateQ":%q}`,
+				rec.ID, nextState.StepCount, hex.EncodeToString(nextQ)),
+		}
+		cRes, cErr := s.port.BuildCovenantSpendTx(ctx, chain.CovenantSpendRequest{
+			InputTx:               prevTx,
+			InputBEEF:             prevBeef,
+			InputVout:             rec.Vout,
+			Outputs:               []*transaction.TransactionOutput{chain.AnchorOutput(lockScript)},
+			UnlockingScriptLength: 2000,
+			FuelFromWallet:        true,
+			Description:           fmt.Sprintf("Step NektarAutomaton %s #%d", rec.ID, nextState.StepCount),
+			Labels:                []string{"nektar", "automaton", "step"},
+			OutputSpec:            spec,
+			BuildUnlock: func(spendTx *transaction.Transaction, changePKH []byte, changeSats uint64) (*script.Script, error) {
+				return contracts.BuildAutomatonStepUnlock(
+					ctx, spendTx, 0, prevTx.Outputs[rec.Vout],
+					symDigest, nextQ, outHash, path256, dirs8,
+					changePKH, changeSats, s.port.SignCovenantSighash,
+				)
+			},
+		})
+		if cErr != nil {
+			return nil, fmt.Errorf("memory: NektarAutomaton.Step L1 build (%s): %w", rec.ID, cErr)
+		}
+		stepTxID, err = s.port.Broadcast(ctx, cRes.Tx, cRes.FeeSats, cRes.SpendSats)
+		if err != nil {
+			return nil, fmt.Errorf("memory: NektarAutomaton.Step L1 broadcast (%s): %w", rec.ID, err)
+		}
+		settledBeef, _, _, bErr := s.finalizeAnchorBEEF(ctx, stepTxID, cRes.BEEF, cRes.Tx)
+		if bErr == nil && len(settledBeef) > 0 {
+			stepBeefHex = hex.EncodeToString(settledBeef)
+		} else if len(cRes.BEEF) > 0 {
+			stepBeefHex = hex.EncodeToString(cRes.BEEF)
+		}
+		rec.TxID = stepTxID
+		rec.Vout = 0
+		rec.BeefHex = stepBeefHex
+	}
+
 	rec.CurrentLabel = rule.ToState
 	rec.StateQHex = hex.EncodeToString(nextQ)
 	rec.StepCount = nextState.StepCount
@@ -246,6 +338,8 @@ func (s *Service) StepAutomatonWithVerdict(ctx context.Context, in StepAutomaton
 		DeltaDirsHex:     hex.EncodeToString(dirs8),
 		NextStateQHex:    rec.StateQHex,
 		NextHistoryHex:   rec.HistoryRootHex,
+		TxID:             stepTxID,
+		BeefHex:          stepBeefHex,
 		Timestamp:        rec.UpdatedAt,
 	})
 	if err := s.db.SetJSON("automaton:"+rec.ID, rec); err != nil {
@@ -254,8 +348,8 @@ func (s *Service) StepAutomatonWithVerdict(ctx context.Context, in StepAutomaton
 	return rec, nil
 }
 
-// HaltAutomaton proves the current StateQ belongs to FinalRoot (accepting set F) and seals Halted=true.
-func (s *Service) HaltAutomaton(_ context.Context, id string) (*AutomatonRecord, error) {
+// HaltAutomaton proves the current StateQ belongs to FinalRoot (accepting set F) and seals Halted=true on BSV L1.
+func (s *Service) HaltAutomaton(ctx context.Context, id string) (*AutomatonRecord, error) {
 	rec, err := s.GetAutomaton(id)
 	if err != nil {
 		return nil, err
@@ -277,7 +371,8 @@ func (s *Service) HaltAutomaton(_ context.Context, id string) (*AutomatonRecord,
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := finalTree.Prove(finalIdx); err != nil {
+	finalPath, finalDirs, err := finalTree.Prove(finalIdx)
+	if err != nil {
 		return nil, err
 	}
 	ownerPKH, _ := hex.DecodeString(rec.OwnerPKHHex)
@@ -296,6 +391,49 @@ func (s *Service) HaltAutomaton(_ context.Context, id string) (*AutomatonRecord,
 	if err != nil {
 		return nil, err
 	}
+	if rec.TxID != "" && s.port != nil {
+		prevTx, prevBeef, pErr := s.resolveAutomatonUTXO(rec)
+		if pErr != nil {
+			return nil, pErr
+		}
+		spec := &nwallet.OutputTagSpec{
+			Basket:             nwallet.BasketAnchors,
+			Tags:               []string{"automaton", "id:" + rec.ID, "halted"},
+			CustomInstructions: fmt.Sprintf(`{"v":1,"kind":"automaton","id":%q,"halted":true}`, rec.ID),
+		}
+		cRes, cErr := s.port.BuildCovenantSpendTx(ctx, chain.CovenantSpendRequest{
+			InputTx:               prevTx,
+			InputBEEF:             prevBeef,
+			InputVout:             rec.Vout,
+			Outputs:               []*transaction.TransactionOutput{chain.AnchorOutput(lockScript)},
+			UnlockingScriptLength: 1800,
+			FuelFromWallet:        true,
+			Description:           "Halt NektarAutomaton " + rec.ID,
+			Labels:                []string{"nektar", "automaton", "halt"},
+			OutputSpec:            spec,
+			BuildUnlock: func(spendTx *transaction.Transaction, changePKH []byte, changeSats uint64) (*script.Script, error) {
+				return contracts.BuildAutomatonHaltUnlock(
+					ctx, spendTx, 0, prevTx.Outputs[rec.Vout],
+					finalPath, finalDirs,
+					changePKH, changeSats, s.port.SignCovenantSighash,
+				)
+			},
+		})
+		if cErr != nil {
+			return nil, fmt.Errorf("memory: NektarAutomaton.Halt L1 build (%s): %w", rec.ID, cErr)
+		}
+		haltTxID, bErr := s.port.Broadcast(ctx, cRes.Tx, cRes.FeeSats, cRes.SpendSats)
+		if bErr != nil {
+			return nil, fmt.Errorf("memory: NektarAutomaton.Halt L1 broadcast (%s): %w", rec.ID, bErr)
+		}
+		rec.TxID = haltTxID
+		rec.Vout = 0
+		if settledBeef, _, _, fErr := s.finalizeAnchorBEEF(ctx, haltTxID, cRes.BEEF, cRes.Tx); fErr == nil && len(settledBeef) > 0 {
+			rec.BeefHex = hex.EncodeToString(settledBeef)
+		} else if len(cRes.BEEF) > 0 {
+			rec.BeefHex = hex.EncodeToString(cRes.BEEF)
+		}
+	}
 	rec.Halted = true
 	rec.LockingScriptHex = hex.EncodeToString(lockScript.Bytes())
 	rec.UpdatedAt = time.Now().Unix()
@@ -303,6 +441,26 @@ func (s *Service) HaltAutomaton(_ context.Context, id string) (*AutomatonRecord,
 		return nil, err
 	}
 	return rec, nil
+}
+
+func (s *Service) resolveAutomatonUTXO(rec *AutomatonRecord) (*transaction.Transaction, []byte, error) {
+	var rawBeef []byte
+	if rec.BeefHex != "" {
+		rawBeef, _ = hex.DecodeString(rec.BeefHex)
+		if len(rawBeef) > 0 {
+			if _, parsed, _, err := guard.ParseBEEF(rawBeef, guard.DefaultBound); err == nil && parsed != nil {
+				if int(rec.Vout) < len(parsed.Outputs) && parsed.Outputs[rec.Vout] != nil {
+					return parsed, rawBeef, nil
+				}
+			}
+		}
+	}
+	if s.port != nil && rec.TxID != "" {
+		if tx := s.port.Tx(rec.TxID); tx != nil && int(rec.Vout) < len(tx.Outputs) {
+			return tx, rawBeef, nil
+		}
+	}
+	return nil, nil, fmt.Errorf("memory: prior NektarAutomaton L1 UTXO %s:%d unavailable", rec.TxID, rec.Vout)
 }
 
 func buildAutomatonTrees(rules []AutomatonRuleSpec, finalStates []string) (*contracts.AutomatonMerkle8, *contracts.AutomatonMerkle8, error) {

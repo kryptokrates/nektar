@@ -17,14 +17,16 @@ import (
 )
 
 const (
-	kvRevocationSMTEntries = "revocation_smt_entries_v1"
-	kvRevocationMeta       = "revocation_meta_v1"
+	kvRevocationSMTEntries  = "revocation_smt_entries_v1"
+	kvRevocationMeta        = "revocation_meta_v1"
+	kvRevocationSMTSnapBase = "revocation_smt_snap_v1:"
 )
 
 type revocationMetaEntry struct {
-	Reason    string `json:"reason"`
-	Timestamp int64  `json:"timestamp"`
-	RotatedAt int64  `json:"rotatedAt,omitempty"`
+	Reason          string `json:"reason"`
+	Timestamp       int64  `json:"timestamp"`
+	RotatedAt       int64  `json:"rotatedAt,omitempty"`
+	CompromisedFrom int64  `json:"compromisedFrom,omitempty"` // 0 = retroactive full compromise; >0 = compromised starting at this unix second
 }
 
 // RevocationKeyDigest maps an arbitrary public key or credential identifier hex/string
@@ -97,10 +99,21 @@ func (s *Service) ProveKeyRevocation(keyID string) (*core.SMTProof, string) {
 // RevokeKey records keyID as cryptographically revoked in the 256-bit Sparse Merkle Tree (§19),
 // persists the updated SMT map, and appends a signed revocation vertex to __revocations__.
 func (s *Service) RevokeKey(ctx context.Context, keyID string, reason string) (string, error) {
-	return s.revokeKeyAt(ctx, keyID, reason, time.Now().Unix(), 0)
+	return s.revokeKeyAt(ctx, keyID, reason, time.Now().Unix(), 0, 0)
 }
 
-func (s *Service) revokeKeyAt(ctx context.Context, keyID, reason string, now, rotatedAt int64) (string, error) {
+// RevokeKeyCompromisedFrom revokes keyID starting at compromisedFromUnix (0 = full retroactive compromise;
+// >0 = signatures prior to compromisedFromUnix remain historically valid under pinned prior RevocationSMTRoot).
+func (s *Service) RevokeKeyCompromisedFrom(ctx context.Context, keyID, reason string, compromisedFromUnix int64) (string, error) {
+	return s.revokeKeyAt(ctx, keyID, reason, time.Now().Unix(), 0, compromisedFromUnix)
+}
+
+type revocationSnapshotState struct {
+	Entries map[string]string              `json:"entries"`
+	Meta    map[string]revocationMetaEntry `json:"meta"`
+}
+
+func (s *Service) revokeKeyAt(ctx context.Context, keyID, reason string, now, rotatedAt, compromisedFrom int64) (string, error) {
 	clean := strings.ToLower(strings.TrimSpace(keyID))
 	if clean == "" {
 		return "", errors.New("memory: keyID is required for RevokeKey")
@@ -124,14 +137,25 @@ func (s *Service) revokeKeyAt(ctx context.Context, keyID, reason string, now, ro
 	}
 	saved[hex.EncodeToString(kd[:])] = hex.EncodeToString(val[:])
 	pErr := s.db.SetJSON(kvRevocationSMTEntries, saved)
+	var metaMap map[string]revocationMetaEntry
 	if pErr == nil {
-		var metaMap map[string]revocationMetaEntry
 		_, _ = s.db.GetJSON(kvRevocationMeta, &metaMap)
 		if metaMap == nil {
 			metaMap = make(map[string]revocationMetaEntry)
 		}
-		metaMap[clean] = revocationMetaEntry{Reason: reason, Timestamp: now, RotatedAt: rotatedAt}
+		metaMap[clean] = revocationMetaEntry{
+			Reason:          reason,
+			Timestamp:       now,
+			RotatedAt:       rotatedAt,
+			CompromisedFrom: compromisedFrom,
+		}
 		pErr = s.db.SetJSON(kvRevocationMeta, metaMap)
+	}
+	if pErr == nil {
+		pErr = s.db.SetJSON(kvRevocationSMTSnapBase+strings.ToLower(newRoot), revocationSnapshotState{
+			Entries: saved,
+			Meta:    metaMap,
+		})
 	}
 	s.revMu.Unlock()
 	if pErr != nil {
@@ -170,10 +194,16 @@ func (s *Service) isRevokedKeyAllowedHistorical(cleanKey string, signedAtUnix in
 		return false
 	}
 	entry, hasMeta := metaMap[cleanKey]
-	if !hasMeta || entry.RotatedAt <= 0 || !strings.HasPrefix(entry.Reason, "rotated-epoch-") {
+	if !hasMeta {
 		return false
 	}
-	return signedAtUnix <= entry.RotatedAt
+	if entry.RotatedAt > 0 && strings.HasPrefix(entry.Reason, "rotated-epoch-") {
+		return signedAtUnix <= entry.RotatedAt
+	}
+	if entry.CompromisedFrom > 0 {
+		return signedAtUnix < entry.CompromisedFrom
+	}
+	return false
 }
 
 func (s *Service) isIncomingKeyWithinHorizon(cleanKey string, signedAtUnix int64) bool {
@@ -206,9 +236,43 @@ func (s *Service) isIncomingKeyWithinHorizon(cleanKey string, signedAtUnix int64
 }
 
 func (s *Service) IsKeyValidAt(keyID string, signedAtUnix int64) bool {
+	return s.IsKeyValidAtUnderRoot(keyID, signedAtUnix, "")
+}
+
+// IsKeyValidAtUnderRoot checks whether keyID was valid at signedAtUnix against a historical pinned
+// RevocationSMTRoot (when non-empty and known locally), enabling 10-year deterministic `atAnchor` replay
+// even after subsequent key rotations!
+func (s *Service) IsKeyValidAtUnderRoot(keyID string, signedAtUnix int64, pinnedSMTRoot string) bool {
 	clean := strings.ToLower(strings.TrimSpace(keyID))
 	if s == nil || clean == "" {
 		return false
+	}
+	pin := strings.ToLower(strings.TrimSpace(pinnedSMTRoot))
+	if pin != "" && s.db != nil {
+		if strings.EqualFold(pin, core.DefaultEmptySMTRootHex()) {
+			return s.isIncomingKeyWithinHorizon(clean, signedAtUnix)
+		}
+		var snap revocationSnapshotState
+		s.revMu.RLock()
+		okSnap, _ := s.db.GetJSON(kvRevocationSMTSnapBase+pin, &snap)
+		s.revMu.RUnlock()
+		if okSnap {
+			kd := RevocationKeyDigest(clean)
+			if _, revoked := snap.Entries[hex.EncodeToString(kd[:])]; revoked {
+				entry, hasMeta := snap.Meta[clean]
+				if !hasMeta {
+					return false
+				}
+				if entry.RotatedAt > 0 && strings.HasPrefix(entry.Reason, "rotated-epoch-") {
+					if signedAtUnix > entry.RotatedAt {
+						return false
+					}
+				} else if entry.CompromisedFrom <= 0 || signedAtUnix >= entry.CompromisedFrom {
+					return false
+				}
+			}
+			return s.isIncomingKeyWithinHorizon(clean, signedAtUnix)
+		}
 	}
 	if s.IsKeyRevoked(clean) && !s.isRevokedKeyAllowedHistorical(clean, signedAtUnix) {
 		return false
@@ -235,7 +299,7 @@ func (s *Service) AppendRotationCert(ctx context.Context, genesisPubHex string, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.revokeKeyAt(ctx, cert.PrevPubHex, fmt.Sprintf("rotated-epoch-%d", cert.Epoch), time.Now().Unix(), cert.Timestamp); err != nil {
+	if _, err := s.revokeKeyAt(ctx, cert.PrevPubHex, fmt.Sprintf("rotated-epoch-%d", cert.Epoch), time.Now().Unix(), cert.Timestamp, 0); err != nil {
 		return nil, err
 	}
 	if autoAnchor {
@@ -313,4 +377,43 @@ func (s *Service) RotationCertChainWithSeqs(genesisPubHex string) ([]contracts.R
 		}
 	}
 	return out, seqs, nil
+}
+
+// ResolveGenesisForSigner discovers whether activePubHex is the tip of an __identity__ RotationCert chain
+// and returns (genesisPubHex, chain, __identity__ fragment seqs). If unrotated, returns ("", nil, nil).
+func (s *Service) ResolveGenesisForSigner(activePubHex string) (string, []contracts.RotationCert, []int64) {
+	clean := strings.ToLower(strings.TrimSpace(activePubHex))
+	if s == nil || s.db == nil || clean == "" {
+		return "", nil, nil
+	}
+	frags, err := s.db.ListFragments(IdentityShard)
+	if err != nil {
+		return "", nil, nil
+	}
+	var genesisCandidates []string
+	seen := make(map[string]bool)
+	for _, f := range frags {
+		if f.Forgotten || len(f.Data) == 0 {
+			continue
+		}
+		var rec struct {
+			Kind          string                 `json:"kind"`
+			GenesisPubHex string                 `json:"genesisPubHex"`
+			Cert          contracts.RotationCert `json:"cert"`
+		}
+		if json.Unmarshal(f.Data, &rec) == nil && rec.Kind == "rotation_cert" && rec.GenesisPubHex != "" {
+			g := strings.ToLower(strings.TrimSpace(rec.GenesisPubHex))
+			if !seen[g] {
+				seen[g] = true
+				genesisCandidates = append(genesisCandidates, g)
+			}
+		}
+	}
+	for _, gen := range genesisCandidates {
+		chain, seqs, cErr := s.RotationCertChainWithSeqs(gen)
+		if cErr == nil && len(chain) > 0 && strings.EqualFold(chain[len(chain)-1].NewPubHex, clean) {
+			return gen, chain, seqs
+		}
+	}
+	return "", nil, nil
 }

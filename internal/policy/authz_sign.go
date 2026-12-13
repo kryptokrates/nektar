@@ -3,7 +3,6 @@
 package policy
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -76,41 +75,5 @@ func SignDecisionReceipt(ctx context.Context, w sdkwallet.Interface, originator 
 	dr.IssuerPub = hex.EncodeToString(byBytes)
 	dr.AuthzRecordHex = hex.EncodeToString(signed.Record)
 	dr.Signature = hex.EncodeToString(signed.Signature)
-	return nil
-}
-
-// VerifyDecisionReceipt cryptographically verifies the embedded LightBSV `bcommon/authz.Signed`
-// receipt (`azr\x01` + BRC-43 `[1, "authz decision"]` signature) and checks exact structured field binding.
-func VerifyDecisionReceipt(dr DecisionReceipt) error {
-	if dr.IssuerPub == "" || dr.Signature == "" || dr.AuthzRecordHex == "" {
-		return errors.New("policy: unsigned authz decision receipt")
-	}
-	_, wantBy, err := core.ParseStrictCompressedPubKey(dr.IssuerPub)
-	if err != nil {
-		return fmt.Errorf("policy: invalid issuerPub: %w", err)
-	}
-	recBytes, err := hex.DecodeString(dr.AuthzRecordHex)
-	if err != nil {
-		return fmt.Errorf("policy: invalid authzRecordHex: %w", err)
-	}
-	sigBytes, err := hex.DecodeString(dr.Signature)
-	if err != nil {
-		return fmt.Errorf("policy: invalid signature hex: %w", err)
-	}
-	signed := &authz.Signed{Record: recBytes, Signature: sigBytes}
-	verified, err := signed.Verify()
-	if err != nil {
-		return fmt.Errorf("policy: authz receipt verification failed: %w", err)
-	}
-	if !bytes.Equal(verified.By, wantBy) {
-		return errors.New("policy: authz receipt signer mismatch")
-	}
-	if verified.Allow != (dr.Decision == "Allow") {
-		return errors.New("policy: authz receipt allow mismatch")
-	}
-	wantCommit := sha256.Sum256(DecisionReceiptDigest(dr))
-	if len(verified.Policies) != 1 || verified.Policies[0] != wantCommit {
-		return errors.New("policy: authz receipt commitment mismatch")
-	}
 	return nil
 }

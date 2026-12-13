@@ -17,7 +17,7 @@ func ExtractStoredAxiomRules(data []byte) []string {
 		RuleHash      string   `json:"ruleHash"`
 	}
 	if json.Unmarshal(data, &ax) != nil {
-		return nil
+		return splitPlainMangleClauses(string(data))
 	}
 	switch {
 	case len(ax.CompiledRules) > 0:
@@ -29,6 +29,20 @@ func ExtractStoredAxiomRules(data []byte) []string {
 	default:
 		return nil
 	}
+}
+
+func splitPlainMangleClauses(text string) []string {
+	var out []string
+	for line := range strings.SplitSeq(text, "\n") {
+		s := strings.TrimSpace(line)
+		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "%") {
+			continue
+		}
+		if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{0: {s}}); err == nil {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // ExtractRuleHashesFromData returns the set of rule hashes committed by a rule fragment's payload.
@@ -47,7 +61,12 @@ func ExtractRuleHashesFromData(rr reasoning.FragmentRef, data []byte) (map[strin
 		RuleText      string   `json:"ruleText"`
 	}
 	if json.Unmarshal(data, &ax) != nil {
-		return nil, fmt.Sprintf("corrupt ontology rule fragment %s#%d", rr.Shard, rr.Seq)
+		plain := splitPlainMangleClauses(string(data))
+		if len(plain) == 0 {
+			return nil, fmt.Sprintf("corrupt ontology rule fragment %s#%d", rr.Shard, rr.Seq)
+		}
+		addAll(plain)
+		return hset, ""
 	}
 	addAll(ax.CompiledRules)
 	addAll([]string{ax.CompiledRule, ax.RuleText})

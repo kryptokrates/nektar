@@ -29,6 +29,9 @@ func EntailsWithProof(facts []CommittedFact, rules []CommittedRule, goalLiteral 
 	if err != nil {
 		return nil, false, fmt.Errorf("mangle: invalid goal %q: %w", goalLiteral, err)
 	}
+	if err := ValidateDeterministicMangleAtom(goalAtom); err != nil {
+		return nil, false, err
+	}
 
 	baseByAtom, factStrings := collectBaseFacts(facts)
 	parsedRules, ruleStrings, err := parseCommittedRules(rules)
@@ -117,12 +120,15 @@ func parseCommittedRules(rules []CommittedRule) ([]parsedCommittedRule, []string
 		if pErr != nil {
 			return nil, nil, fmt.Errorf("mangle: parse rule %q: %w", rt, pErr)
 		}
+		if dErr := ValidateDeterministicMangleUnit(u); dErr != nil {
+			return nil, nil, dErr
+		}
 		rh := cr.RuleHash
 		if rh == "" {
 			rh = ComputeRuleHash(rt)
 		}
 		for _, cl := range u.Clauses {
-			if len(cl.Premises) == 0 && !isGroundAtomHead(cl.Head) {
+			if len(cl.Premises) == 0 && cl.Transform == nil && !isGroundAtomHead(cl.Head) {
 				continue
 			}
 			meta := cr
@@ -136,16 +142,11 @@ func parseCommittedRules(rules []CommittedRule) ([]parsedCommittedRule, []string
 }
 
 func evalFactsAndRules(factStrings, ruleStrings []string) (map[string]bool, error) {
-	var src strings.Builder
-	for _, f := range factStrings {
-		src.WriteString(f)
-		src.WriteString(".\n")
+	unit, err := AssembleCanonicalMangleUnit(factStrings, ruleStrings)
+	if err != nil {
+		return nil, err
 	}
-	for _, r := range ruleStrings {
-		src.WriteString(r)
-		src.WriteByte('\n')
-	}
-	return EvalDatalog(src.String())
+	return evalParsedMangleUnit(unit)
 }
 
 func indexDerivedAtomsByPred(derivedMap map[string]bool) map[string][]ast.Atom {
@@ -192,36 +193,85 @@ func (ps *proofSearcher) prove(target ast.Atom, visiting map[string]bool, depth 
 	visiting[ts] = true
 	defer delete(visiting, ts)
 
+	// Prefer non-recursive rules before self-recursive rules so transitive relations (same_as, subClassOf)
+	// always find minimal-depth proofs first instead of burning recursion depth.
+	candRules := make([]parsedCommittedRule, 0, 4)
 	for _, pr := range ps.parsedRules {
-		if pr.clause.Head.Predicate.Symbol != target.Predicate.Symbol || pr.clause.Head.Predicate.Arity != target.Predicate.Arity {
+		if pr.clause.Head.Predicate.Symbol == target.Predicate.Symbol && pr.clause.Head.Predicate.Arity == target.Predicate.Arity {
+			candRules = append(candRules, pr)
+		}
+	}
+	sort.SliceStable(candRules, func(i, j int) bool {
+		return !clauseIsSelfRecursive(candRules[i].clause) && clauseIsSelfRecursive(candRules[j].clause)
+	})
+
+	for _, pr := range candRules {
+		if pr.clause.Transform != nil {
+			var tNode *DerivationNode
+			var tOK bool
+			if isDoAggregationTransform(pr.clause.Transform) {
+				tNode, tOK = ps.proveDoAggregationRule(pr, target, visiting, depth)
+			} else {
+				tNode, tOK = ps.proveLetTransformRule(pr, target, visiting, depth)
+			}
+			if tOK && tNode != nil {
+				ps.memo[ts] = tNode
+				return tNode, true
+			}
 			continue
 		}
+
 		initBindings := make(map[string]ast.BaseTerm)
-		if !unifyAtom(pr.clause.Head, target, initBindings) {
+		hasFnHead := headHasApplyFn(pr.clause.Head)
+		if hasFnHead {
+			if !unifyAtomNonFnArgs(pr.clause.Head, target, initBindings) {
+				continue
+			}
+		} else if !unifyAtom(pr.clause.Head, target, initBindings) {
 			continue
 		}
+
 		orderedPremises := orderPremisesForProofSearch(pr.clause.Premises)
-		premises, finalEnv, ok := ps.matchPremises(orderedPremises, 0, initBindings, nil, visiting, depth)
-		if !ok {
-			continue
+		var matches []premiseMatchResult
+		if hasFnHead {
+			ps.matchAllPremises(orderedPremises, 0, initBindings, nil, visiting, depth, &matches)
+		} else if prems, fEnv, ok := ps.matchPremises(orderedPremises, 0, initBindings, nil, visiting, depth); ok {
+			matches = []premiseMatchResult{{nodes: prems, env: fEnv}}
 		}
-		strBindings := make(map[string]string, len(finalEnv))
-		for k, v := range finalEnv {
-			strBindings[k] = v.String()
+
+		for _, m := range matches {
+			instHead, okH := substituteAtom(pr.clause.Head, m.env)
+			if !okH || instHead.String() != ts {
+				continue
+			}
+			strBindings := make(map[string]string, len(m.env))
+			for k, v := range m.env {
+				strBindings[k] = v.String()
+			}
+			step := &DerivationStep{
+				DerivedAtom: ts,
+				RuleRef:     pr.meta.Ref,
+				RuleHash:    pr.meta.RuleHash,
+				RuleText:    pr.meta.RuleText,
+				Bindings:    strBindings,
+				Premises:    m.nodes,
+			}
+			node := &DerivationNode{Atom: ts, Step: step}
+			ps.memo[ts] = node
+			return node, true
 		}
-		step := &DerivationStep{
-			DerivedAtom: ts,
-			RuleRef:     pr.meta.Ref,
-			RuleHash:    pr.meta.RuleHash,
-			RuleText:    pr.meta.RuleText,
-			Bindings:    strBindings,
-			Premises:    premises,
-		}
-		node := &DerivationNode{Atom: ts, Step: step}
-		ps.memo[ts] = node
-		return node, true
 	}
 	return nil, false
+}
+
+func clauseIsSelfRecursive(cl ast.Clause) bool {
+	hSym := cl.Head.Predicate.Symbol
+	for _, pr := range cl.Premises {
+		if a, ok := pr.(ast.Atom); ok && a.Predicate.Symbol == hSym {
+			return true
+		}
+	}
+	return false
 }
 
 func (ps *proofSearcher) matchPremises(
@@ -245,23 +295,8 @@ func (ps *proofSearcher) matchPremises(
 		}
 		return ps.matchPremises(premises, idx+1, env, append(acc, DerivationNode{Atom: inst.String(), Negated: true}), visiting, depth)
 	case ast.Eq:
-		nextEnv := cloneEnv(env)
-		l, lok := substituteBaseTerm(p.Left, nextEnv)
-		r, rok := substituteBaseTerm(p.Right, nextEnv)
-		switch {
-		case lok && rok:
-			if l.String() != r.String() {
-				return nil, nil, false
-			}
-		case lok && !rok:
-			if !unifyTerm(p.Right, l, nextEnv) {
-				return nil, nil, false
-			}
-		case !lok && rok:
-			if !unifyTerm(p.Left, r, nextEnv) {
-				return nil, nil, false
-			}
-		default:
+		nextEnv, ok := applyEqPremise(p, env)
+		if !ok {
 			return nil, nil, false
 		}
 		return ps.matchPremises(premises, idx+1, nextEnv, acc, visiting, depth)
@@ -286,16 +321,17 @@ func (ps *proofSearcher) matchAtomPremise(
 	depth int,
 ) ([]DerivationNode, map[string]ast.BaseTerm, bool) {
 	p := premises[idx].(ast.Atom)
-	if isBuiltinComparison(p.Predicate) {
-		inst, ok := substituteAtom(p, env)
+	if isDeterministicBuiltinPred(p.Predicate) {
+		nextEnvs, ok := decideBuiltinPremise(p, env)
 		if !ok {
 			return nil, nil, false
 		}
-		holds, valid := evalBuiltinComparison(inst)
-		if !valid || !holds {
-			return nil, nil, false
+		for _, ne := range nextEnvs {
+			if nodes, finalEnv, okM := ps.matchPremises(premises, idx+1, ne, acc, visiting, depth); okM {
+				return nodes, finalEnv, true
+			}
 		}
-		return ps.matchPremises(premises, idx+1, env, acc, visiting, depth)
+		return nil, nil, false
 	}
 	for _, cand := range ps.derivedByPred[predKey(p.Predicate)] {
 		nextEnv := cloneEnv(env)
@@ -364,6 +400,21 @@ func collectPositiveStepAtoms(step *DerivationStep, out map[string]bool) {
 			collectPositiveStepAtoms(p.Step, out)
 		}
 	}
+	if step.Aggregation != nil {
+		for _, row := range step.Aggregation.SortedBodyRows {
+			for _, p := range row.Premises {
+				if p.Negated {
+					continue
+				}
+				if p.FactRef != nil && p.Atom != "" {
+					out[p.Atom] = true
+				}
+				if p.Step != nil {
+					collectPositiveStepAtoms(p.Step, out)
+				}
+			}
+		}
+	}
 }
 
 // VerifyDerivationProof independently verifies a DerivationStep proof tree offline:
@@ -403,6 +454,19 @@ func verifyDerivationStep(step *DerivationStep, factVer FactVerifier, ruleVer Ru
 	cl, err := verifyAndParseStepRule(step, ruleVer)
 	if err != nil {
 		return err
+	}
+	if cl.Transform != nil {
+		if isDoAggregationTransform(cl.Transform) {
+			return verifyDoAggregationStep(step, cl, factVer, ruleVer, negVer, depth)
+		}
+		env, bErr := parseGroundBindings(step.Bindings)
+		if bErr != nil {
+			return bErr
+		}
+		return verifyLetTransformStep(step, cl, env, factVer, ruleVer, negVer, depth)
+	}
+	if step.Aggregation != nil {
+		return errors.New("proof: unexpected AggregationProof on clause without do-transform")
 	}
 	env, err := parseGroundBindings(step.Bindings)
 	if err != nil {
@@ -460,6 +524,9 @@ func verifyAndParseStepRule(step *DerivationStep, ruleVer RuleVerifier) (ast.Cla
 	if err != nil || len(unit.Clauses) != 1 {
 		return ast.Clause{}, fmt.Errorf("proof: invalid single rule clause %q", step.RuleText)
 	}
+	if dErr := ValidateDeterministicMangleUnit(unit); dErr != nil {
+		return ast.Clause{}, dErr
+	}
 	return normalizeClauseWildcards(unit.Clauses[0]), nil
 }
 
@@ -469,6 +536,9 @@ func parseGroundBindings(bindings map[string]string) (map[string]ast.BaseTerm, e
 		bt, pErr := parse.BaseTerm(v)
 		if pErr != nil || !isGroundBaseTerm(bt) {
 			return nil, fmt.Errorf("proof: invalid ground binding %s=%q", k, v)
+		}
+		if dErr := ValidateDeterministicMangleBaseTerm(bt); dErr != nil {
+			return nil, dErr
 		}
 		env[k] = bt
 	}
@@ -530,10 +600,9 @@ func verifyAtomPremise(
 	if !ok {
 		return fmt.Errorf("proof: unbound variable in premise %s", p.String())
 	}
-	if isBuiltinComparison(p.Predicate) {
-		holds, valid := evalBuiltinComparison(instP)
-		if !valid || !holds {
-			return fmt.Errorf("proof: built-in comparison %s failed", instP.String())
+	if isDeterministicBuiltinPred(p.Predicate) {
+		if _, okD := decideBuiltinPremise(instP, env); !okD {
+			return fmt.Errorf("proof: built-in predicate %s failed", instP.String())
 		}
 		return nil
 	}
@@ -625,6 +694,9 @@ func substituteAtom(a ast.Atom, env map[string]ast.BaseTerm) (ast.Atom, bool) {
 func substituteBaseTerm(t ast.BaseTerm, env map[string]ast.BaseTerm) (ast.BaseTerm, bool) {
 	switch v := t.(type) {
 	case ast.Constant:
+		if err := ValidateDeterministicMangleBaseTerm(v); err != nil {
+			return nil, false
+		}
 		return v, true
 	case ast.Variable:
 		b, ok := env[v.Symbol]
@@ -638,90 +710,16 @@ func substituteBaseTerm(t ast.BaseTerm, env map[string]ast.BaseTerm) (ast.BaseTe
 			}
 			args[i] = sub
 		}
-		return ast.ApplyFn{Function: v.Function, Args: args}, true
+		return evalGroundApplyFn(ast.ApplyFn{Function: v.Function, Args: args})
 	default:
 		return nil, false
-	}
-}
-
-func isBuiltinComparison(pred ast.PredicateSym) bool {
-	if pred.Arity != 2 {
-		return false
-	}
-	switch pred.Symbol {
-	case ":lt", ":le", ":gt", ":ge":
-		return true
-	default:
-		return false
-	}
-}
-
-func evalBuiltinComparison(atom ast.Atom) (bool, bool) {
-	if !isBuiltinComparison(atom.Predicate) || len(atom.Args) != 2 {
-		return false, false
-	}
-	lc, lok := atom.Args[0].(ast.Constant)
-	rc, rok := atom.Args[1].(ast.Constant)
-	if !lok || !rok {
-		return false, false
-	}
-	if ln, lErr := lc.NumberValue(); lErr == nil {
-		if rn, rErr := rc.NumberValue(); rErr == nil {
-			return compareInt64(atom.Predicate.Symbol, ln, rn), true
-		}
-	}
-	if lf, lErr := lc.Float64Value(); lErr == nil {
-		if rf, rErr := rc.Float64Value(); rErr == nil {
-			return compareFloat64(atom.Predicate.Symbol, lf, rf), true
-		}
-	}
-	if lt, lErr := lc.TimeValue(); lErr == nil {
-		if rt, rErr := rc.TimeValue(); rErr == nil {
-			return compareInt64(atom.Predicate.Symbol, lt, rt), true
-		}
-	}
-	if ld, lErr := lc.DurationValue(); lErr == nil {
-		if rd, rErr := rc.DurationValue(); rErr == nil {
-			return compareInt64(atom.Predicate.Symbol, ld, rd), true
-		}
-	}
-	return false, false
-}
-
-func compareInt64(op string, l, r int64) bool {
-	switch op {
-	case ":lt":
-		return l < r
-	case ":le":
-		return l <= r
-	case ":gt":
-		return l > r
-	case ":ge":
-		return l >= r
-	default:
-		return false
-	}
-}
-
-func compareFloat64(op string, l, r float64) bool {
-	switch op {
-	case ":lt":
-		return l < r
-	case ":le":
-		return l <= r
-	case ":gt":
-		return l > r
-	case ":ge":
-		return l >= r
-	default:
-		return false
 	}
 }
 
 func premiseOrderBucket(t ast.Term) int {
 	switch p := t.(type) {
 	case ast.Atom:
-		if isBuiltinComparison(p.Predicate) {
+		if isDeterministicBuiltinPred(p.Predicate) {
 			return 2
 		}
 		return 0

@@ -336,6 +336,7 @@ func tryEntailClaim(literal string, verifiedFrags []fetchedFrag, rules []Committ
 func IsReservedSystemPredicate(symbol string) bool {
 	switch strings.ToLower(strings.TrimSpace(symbol)) {
 	case "consensus_time", "consensus_height", "consensus_time_unix", "consensus_block_height",
+		"consensus_clock_ms", "consensus_tip_height",
 		"fact_at", "holds_always_until", "holds_within", "sla_satisfied", "sla_violated",
 		"permitted", "prohibited", "obligated", "deontic_violation", "ontology_conflict", "trust_score":
 		return true
@@ -574,13 +575,18 @@ func ParseReceiptToken(tok string) (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func delegationDigestV2(delegator, decision, answer string) []byte {
+// DelegationDigestV2 computes the domain-separated 32-byte digest signed by a sub-agent delegator (§16).
+func DelegationDigestV2(delegator, decision, answer string) []byte {
 	return core.DSHA256(core.Concat(
 		core.TagDelegationV2,
 		core.Field([]byte(delegator)),
 		core.Field([]byte(decision)),
 		core.Field([]byte(answer)),
 	))
+}
+
+func delegationDigestV2(delegator, decision, answer string) []byte {
+	return DelegationDigestV2(delegator, decision, answer)
 }
 
 // VerifyDelegations checks every delegation signature on a receipt using strict compressed pubkey and low-S DER rules.

@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,9 +13,8 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
-
-var tagInstanceDAGSigV1 = []byte("nektar:instancedag-sig:v1")
 
 // InstanceDAGOptions configures predicate, class, and context projection for G(I, Psi) (§17).
 type InstanceDAGOptions struct {
@@ -26,52 +24,15 @@ type InstanceDAGOptions struct {
 	KeyRing     *lattice.KeyRing
 }
 
-// InstanceDAGVertex is one predicate-selected vertex in an anchored InstanceDAG (§17)
-// together with its Merkle batch inclusion proof and MMR batch-accumulator inclusion proof.
-type InstanceDAGVertex struct {
-	Shard          string                  `json:"shard"`
-	Seq            int64                   `json:"seq"`
-	AORGKind       core.AORGKind           `json:"aorgKind,omitempty"`
-	HDP            string                  `json:"hdp"`
-	Leaf           string                  `json:"leaf"`
-	BatchN         int64                   `json:"batchN"`
-	BatchSize      int                     `json:"batchSize"`
-	BatchRoot      string                  `json:"batchRoot"`
-	AnchorTxID     string                  `json:"anchorTxid"`
-	MatchedAtoms   []string                `json:"matchedAtoms,omitempty"`
-	Refines        []core.RefinementEdge   `json:"refines,omitempty"`
-	BatchProof     *core.MerkleProof       `json:"batchProof"`
-	BatchMMRProof  *core.MMRInclusionProof `json:"batchMmrProof,omitempty"`
-}
+// InstanceDAGVertex aliases verifycore.InstanceDAGVertex so CLI, server, and verifycore.wasm share one schema.
+type InstanceDAGVertex = verifycore.InstanceDAGVertex
 
-// InstanceDAGBundle is a self-contained, predicate-filtered, cryptographically signed AORG subgraph G(I, Psi) (§17)
-// verifiable offline against HeadMMRRoot and IssuerPub without access to unselected private fragments.
-type InstanceDAGBundle struct {
-	Shard        string              `json:"shard"`
-	Predicates   []string            `json:"predicates,omitempty"`
-	ClassFilter  string              `json:"classFilter,omitempty"`
-	ContextTag   string              `json:"contextTag,omitempty"`
-	ScopedRules  []string            `json:"scopedRules,omitempty"`
-	HeadMMRRoot  string              `json:"headMmrRoot"`
-	BatchCount   int                 `json:"batchCount"`
-	Timestamp    int64               `json:"timestamp,omitempty"`
-	BundleDigest string              `json:"bundleDigest,omitempty"`
-	IssuerPub    string              `json:"issuerPub,omitempty"`
-	IssuerSig    string              `json:"issuerSig,omitempty"`
-	Vertices     []InstanceDAGVertex `json:"vertices"`
-	Edges        []LineageGraphEdge  `json:"edges,omitempty"`
-}
+// InstanceDAGBundle aliases verifycore.InstanceDAGBundle (§17).
+type InstanceDAGBundle = verifycore.InstanceDAGBundle
 
 // ComputeInstanceDAGDigest computes H(G'_{A'} || Psi || tau) over the canonical unsigned InstanceDAGBundle (§17).
 func ComputeInstanceDAGDigest(b InstanceDAGBundle) ([]byte, error) {
-	b.BundleDigest = ""
-	b.IssuerPub = ""
-	b.IssuerSig = ""
-	raw, err := core.CanonicalJSON(b)
-	if err != nil {
-		return nil, err
-	}
-	return core.DSHA256(core.Concat(tagInstanceDAGSigV1, raw)), nil
+	return verifycore.ComputeInstanceDAGDigest(b)
 }
 
 // InstanceDAG extracts the anchored, Cedar-authorized, predicate-filtered AORG subgraph G(I, Psi) (§17)
@@ -178,7 +139,7 @@ func (s *Service) InstanceDAGWithOptions(
 		Predicates:  normPreds,
 		ClassFilter: strings.TrimSpace(opts.ClassFilter),
 		ContextTag:  strings.TrimSpace(opts.ContextTag),
-		ScopedRules: s.collectScopedInstanceRules(predFilter),
+		ScopedRules: s.collectScopedInstanceRules(ctx, shard, records, predFilter, openPlaintextOpts{principal: principal, callerPub: s.port.IdentityPubHex(), keyRing: opts.KeyRing}),
 		HeadMMRRoot: headMMRHex,
 		BatchCount:  len(anchors),
 		Timestamp:   time.Now().Unix(),
@@ -213,23 +174,44 @@ func (s *Service) signInstanceDAGBundle(ctx context.Context, out *InstanceDAGBun
 	return nil
 }
 
-func (s *Service) collectScopedInstanceRules(predFilter map[string]bool) []string {
-	rules := s.CommittedRules()
-	if len(rules) == 0 {
+func (s *Service) collectScopedInstanceRules(
+	ctx context.Context,
+	shard string,
+	records []store.FragmentRecord,
+	predFilter map[string]bool,
+	openOpts openPlaintextOpts,
+) []string {
+	var rawRules []string
+	for _, cr := range s.CommittedRules() {
+		if rt := strings.TrimSpace(cr.RuleText); rt != "" {
+			rawRules = append(rawRules, rt)
+		}
+	}
+	for _, r := range records {
+		if r.Forgotten || !strings.EqualFold(strings.TrimSpace(r.Class), ClassLawBookRule) {
+			continue
+		}
+		if pt, ok := s.openFragmentPlaintext(ctx, r, openOpts); ok {
+			rawRules = append(rawRules, splitNonEmptyRuleClauses(string(pt))...)
+		}
+	}
+	if len(rawRules) == 0 {
 		return nil
 	}
+	seen := make(map[string]bool, len(rawRules))
 	var out []string
-	for _, cr := range rules {
-		rt := strings.TrimSpace(cr.RuleText)
-		if rt == "" {
+	for _, rt := range rawRules {
+		if seen[rt] {
 			continue
 		}
 		if len(predFilter) == 0 {
+			seen[rt] = true
 			out = append(out, rt)
 			continue
 		}
 		for p := range predFilter {
 			if strings.Contains(rt, p+"(") {
+				seen[rt] = true
 				out = append(out, rt)
 				break
 			}
@@ -329,6 +311,9 @@ func extractMatchingInstanceAtoms(text string, predFilter map[string]bool) []str
 			seen[str] = true
 			out = append(out, str)
 		}
+	}
+	for _, a := range extractStrictGroundAtomsFromPayload([]byte(text)) {
+		checkAtomStr(a)
 	}
 	for line := range strings.SplitSeq(text, "\n") {
 		if atom, okA := reasoning.ParseGroundFact(line); okA {
@@ -500,91 +485,17 @@ func (s *Service) buildInstanceDAGVertex(
 	}, vEdges, nil
 }
 
-// VerifyInstanceDAG cryptographically verifies offline that every vertex in bundle belongs to its
-// anchored batch Merkle root (with CVE-2012-2459 height bound) and that every batch root belongs
-// to bundle.HeadMMRRoot (§17).
+// VerifyInstanceDAG delegates to verifycore.VerifyInstanceDAG (§17).
 func VerifyInstanceDAG(bundle *InstanceDAGBundle) error {
-	if bundle == nil {
-		return errors.New("memory: nil InstanceDAGBundle")
-	}
-	if len(bundle.Vertices) == 0 {
-		return nil
-	}
-	headMMRBytes, err := hex.DecodeString(strings.TrimSpace(bundle.HeadMMRRoot))
-	if err != nil || len(headMMRBytes) != 32 {
-		return errors.New("memory: invalid 32-byte InstanceDAGBundle.HeadMMRRoot")
-	}
-	leafBySeq := make(map[int64]string, len(bundle.Vertices))
-	for i, v := range bundle.Vertices {
-		leafBytes, lErr := hex.DecodeString(strings.TrimSpace(v.Leaf))
-		if lErr != nil || len(leafBytes) != 32 {
-			return fmt.Errorf("memory: vertex %d invalid 32-byte leaf", i)
-		}
-		rootBytes, rErr := hex.DecodeString(strings.TrimSpace(v.BatchRoot))
-		if rErr != nil || len(rootBytes) != 32 {
-			return fmt.Errorf("memory: vertex %d invalid 32-byte batchRoot", i)
-		}
-		if v.BatchProof == nil || v.BatchSize <= 0 || v.BatchProof.Index < 0 || v.BatchProof.Index >= v.BatchSize {
-			return fmt.Errorf("memory: vertex %d invalid batchProof/batchSize", i)
-		}
-		if len(v.BatchProof.Siblings) != core.HeightForLeafCount(v.BatchSize) {
-			return fmt.Errorf("memory: vertex %d sibling depth %d != expected height %d", i, len(v.BatchProof.Siblings), core.HeightForLeafCount(v.BatchSize))
-		}
-		if !core.VerifyProof(leafBytes, v.BatchProof, rootBytes) {
-			return fmt.Errorf("memory: vertex %d (%s#%d) Merkle inclusion proof failed", i, v.Shard, v.Seq)
-		}
-		if v.BatchMMRProof == nil {
-			return fmt.Errorf("memory: vertex %d missing batchMmrProof", i)
-		}
-		if err := core.VerifyMMRInclusion(rootBytes, v.BatchMMRProof, headMMRBytes); err != nil {
-			return fmt.Errorf("memory: vertex %d (%s#%d) MMR inclusion proof failed: %w", i, v.Shard, v.Seq, err)
-		}
-		leafBySeq[v.Seq] = strings.ToLower(v.Leaf)
-	}
-	for _, e := range bundle.Edges {
-		if wantLeaf, ok := leafBySeq[e.ToSeq]; ok && e.TargetLeaf != "" && !strings.EqualFold(wantLeaf, e.TargetLeaf) {
-			return fmt.Errorf("memory: edge %d->%d targetLeaf mismatch", e.FromSeq, e.ToSeq)
-		}
-	}
-	if bundle.IssuerPub != "" || bundle.IssuerSig != "" {
-		return VerifyInstanceDAGSignature(bundle)
-	}
-	return nil
+	return verifycore.VerifyInstanceDAG(bundle)
 }
 
-// VerifyInstanceDAGSigned verifies both Merkle/MMR proofs and a required agent signature sigma_{A'} on bundle (§17).
+// VerifyInstanceDAGSigned delegates to verifycore.VerifyInstanceDAGSigned (§17).
 func VerifyInstanceDAGSigned(bundle *InstanceDAGBundle) error {
-	if bundle == nil {
-		return errors.New("memory: nil InstanceDAGBundle")
-	}
-	if bundle.IssuerPub == "" || bundle.IssuerSig == "" {
-		return errors.New("memory: InstanceDAGBundle missing required agent signature")
-	}
-	return VerifyInstanceDAG(bundle)
+	return verifycore.VerifyInstanceDAGSigned(bundle)
 }
 
-// VerifyInstanceDAGSignature verifies sigma_{A'} = Sign_{sk_{A'}}(H(G'_{A'} || Psi || tau)) on bundle (§17).
+// VerifyInstanceDAGSignature delegates to verifycore.VerifyInstanceDAGSignature (§17).
 func VerifyInstanceDAGSignature(bundle *InstanceDAGBundle) error {
-	if bundle == nil {
-		return errors.New("memory: nil InstanceDAGBundle")
-	}
-	pub, _, err := core.ParseStrictCompressedPubKey(bundle.IssuerPub)
-	if err != nil {
-		return fmt.Errorf("memory: invalid InstanceDAG issuerPub: %w", err)
-	}
-	sig, err := core.ParseStrictLowSDER(bundle.IssuerSig)
-	if err != nil {
-		return fmt.Errorf("memory: invalid InstanceDAG issuerSig: %w", err)
-	}
-	dig, err := ComputeInstanceDAGDigest(*bundle)
-	if err != nil {
-		return err
-	}
-	if bundle.BundleDigest != "" && !strings.EqualFold(core.ToHex(dig), bundle.BundleDigest) {
-		return errors.New("memory: InstanceDAG bundleDigest mismatch")
-	}
-	if !sig.Verify(dig, pub) {
-		return errors.New("memory: InstanceDAG signature verification failed")
-	}
-	return nil
+	return verifycore.VerifyInstanceDAGSignature(bundle)
 }

@@ -183,6 +183,9 @@ func (s *Service) openFragmentPlaintext(ctx context.Context, r store.FragmentRec
 		plaintext = opened
 	default:
 		plaintext = r.Data
+		if len(plaintext) == 0 && r.Public && r.Level == 0 {
+			plaintext = r.Ciphertext
+		}
 	}
 
 	if len(r.Provenance) == 0 || !core.VerifyHDP(plaintext, r.Provenance, hdpBytes) {

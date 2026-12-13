@@ -711,10 +711,18 @@ func cmdVerify(args []string) error {
 	if isAuditBundleFileOnDisk(target) {
 		return verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON)
 	}
+	// 0c. Signed §17 InstanceDAGBundle JSON file on disk (zero daemon / zero SQLite required!)
+	if isInstanceDAGFileOnDisk(target) {
+		return verifyInstanceDAGFileCLI(target)
+	}
 
 	// 1. Grounding receipt token (nektarr1.* or explicit -token)
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
 		return verifyReceiptCLI(target, *dataDir, *netName)
+	}
+	// 1b. Signed Law Book .zip archive (nektar-lawbook-archive/v2)
+	if isLawBookZipOnDisk(target) {
+		return verifyLawBookZipFileCLI(target)
 	}
 	// 2. Portable Space .zip archive (Open Memory Archive v2)
 	if strings.HasSuffix(strings.ToLower(target), ".zip") || isCapsuleFileOnDisk(target) {
@@ -741,6 +749,67 @@ func cmdVerify(args []string) error {
 		return err
 	}
 	return printJSON(rep)
+}
+
+func isInstanceDAGFileOnDisk(p string) bool {
+	if p == "" || !strings.HasSuffix(strings.ToLower(p), ".json") {
+		return false
+	}
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
+	if err != nil {
+		return false
+	}
+	var probe struct {
+		HeadMMRRoot string          `json:"headMmrRoot"`
+		Vertices    json.RawMessage `json:"vertices"`
+	}
+	return json.Unmarshal(raw, &probe) == nil && probe.HeadMMRRoot != "" && len(probe.Vertices) > 0
+}
+
+func verifyInstanceDAGFileCLI(p string) error {
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
+	if err != nil {
+		return err
+	}
+	var b verifycore.InstanceDAGBundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return err
+	}
+	if err := verifycore.VerifyInstanceDAGSigned(&b); err != nil {
+		return err
+	}
+	return printJSON(map[string]any{
+		"ok":          true,
+		"verdict":     "green",
+		"shard":       b.Shard,
+		"headMmrRoot": b.HeadMMRRoot,
+		"vertexCount": len(b.Vertices),
+		"edgeCount":   len(b.Edges),
+		"issuerPub":   b.IssuerPub,
+	})
+}
+
+func isLawBookZipOnDisk(p string) bool {
+	if p == "" {
+		return false
+	}
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
+	if err != nil {
+		return false
+	}
+	return verifycore.IsLawBookZip(raw)
+}
+
+func verifyLawBookZipFileCLI(p string) error {
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
+	if err != nil {
+		return err
+	}
+	res, err := verifycore.VerifyLawBookZip(raw, "")
+	if err != nil {
+		return err
+	}
+	return printJSON(res)
 }
 
 func isCapsuleFileOnDisk(p string) bool {
@@ -772,7 +841,10 @@ func verifyReceiptCLI(tok, dataDir, netName string) error {
 }
 
 func verifyReceiptViaLiveDaemon(info *server.DaemonInfo, tok, dataDir, netName string) error {
-	out, err := callLiveTool(info, "verifyReceipt", map[string]any{"token": tok})
+	out, err := callLiveTool(info, "verify", map[string]any{"action": "token", "token": tok})
+	if err != nil {
+		out, err = callLiveTool(info, "verifyReceipt", map[string]any{"token": tok})
+	}
 	used := info
 	explicitScope := strings.TrimSpace(dataDir) != "" || strings.TrimSpace(netName) != ""
 	allLive := detectAllLiveDaemons()
@@ -794,7 +866,11 @@ func verifyReceiptOnSiblingDaemons(allLive []*server.DaemonInfo, skipURL, tok st
 		if alt == nil || strings.EqualFold(strings.TrimRight(alt.URL, "/"), normSkip) {
 			continue
 		}
-		if altOut, altErr := callLiveTool(alt, "verifyReceipt", map[string]any{"token": tok}); altErr == nil && verifyResultOK(altOut) {
+		altOut, altErr := callLiveTool(alt, "verify", map[string]any{"action": "token", "token": tok})
+		if altErr != nil {
+			altOut, altErr = callLiveTool(alt, "verifyReceipt", map[string]any{"token": tok})
+		}
+		if altErr == nil && verifyResultOK(altOut) {
 			return altOut, alt, true
 		}
 	}

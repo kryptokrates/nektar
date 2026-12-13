@@ -10,11 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -30,26 +32,32 @@ type AdjudicateInput struct {
 	PolicyResource       *policy.Resource         `json:"policyResource,omitempty"`
 	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty"`
 	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty"`
+	Delegations          []reasoning.Delegation   `json:"delegations,omitempty"`
 	ConsensusTimeMS      int64                    `json:"consensusTimeMs,omitempty"`
+	MaxDisclosedTier     *int                     `json:"maxDisclosedTier,omitempty"`
 	ExportBundle         *bool                    `json:"exportBundle,omitempty"`
 	Anchor               bool                     `json:"anchor,omitempty"`
 }
 
 // AdjudicateResult is the deterministic output of the Robot Judge: strictly PROVEN, DENIED, or UNPROVABLE.
 type AdjudicateResult struct {
-	Verdict          core.AdjudicationVerdict    `json:"verdict"`
-	QueryAtom        string                      `json:"queryAtom"`
-	Shard            string                      `json:"shard"`
-	AtAnchor         int64                       `json:"atAnchor"`
-	Proof            *reasoning.DerivationStep   `json:"proof,omitempty"`
-	DerivationDigest string                      `json:"derivationDigest"`
-	Transition       core.AdjudicationTransition `json:"transition"`
-	ABoxRoot         string                      `json:"aboxRoot"`
-	RulesRoot        string                      `json:"rulesRoot"`
-	PolicyRoot       string                      `json:"policyRoot,omitempty"`
-	ClearanceRoot    string                      `json:"clearanceRoot"`
-	PolicyProof      *policy.PolicyDAGProof      `json:"policyProof,omitempty"`
-	ProvenAssertions []core.CanonicalAssertion   `json:"provenAssertions,omitempty"`
+	Verdict           core.AdjudicationVerdict    `json:"verdict"`
+	QueryAtom         string                      `json:"queryAtom"`
+	Shard             string                      `json:"shard"`
+	AtAnchor          int64                       `json:"atAnchor"`
+	DerivedTier       int                         `json:"derivedTier"`
+	PartiallyRedacted bool                        `json:"partiallyRedacted,omitempty"`
+	Proof             *reasoning.DerivationStep   `json:"proof,omitempty"`
+	DerivationDigest  string                      `json:"derivationDigest"`
+	Transition        core.AdjudicationTransition `json:"transition"`
+	ABoxRoot          string                      `json:"aboxRoot"`
+	RulesRoot         string                      `json:"rulesRoot"`
+	PolicyRoot        string                      `json:"policyRoot,omitempty"`
+	ClearanceRoot     string                      `json:"clearanceRoot"`
+	PolicyProof       *policy.PolicyDAGProof      `json:"policyProof,omitempty"`
+	AuthzReceipt      *policy.DecisionReceipt     `json:"authzReceipt,omitempty"`
+	CausalityTrail    []string                    `json:"causalityTrail,omitempty"`
+	ProvenAssertions  []core.CanonicalAssertion   `json:"provenAssertions,omitempty"`
 	CompiledOutput   *render.CompiledOutput      `json:"compiledOutput,omitempty"`
 	ReceiptToken     string                      `json:"receiptToken"`
 	Receipt          reasoning.Receipt           `json:"receipt"`
@@ -64,6 +72,21 @@ func (s *Service) ListAdjudicationTransitions(shard string) ([]core.Adjudication
 	sh := strings.TrimSpace(shard)
 	if sh == "" {
 		sh = "default"
+	}
+	rows, err := s.db.ListAdjudicationTransitionRows(sh)
+	if err == nil && len(rows) > 0 {
+		out := make([]core.AdjudicationTransition, 0, len(rows))
+		for _, r := range rows {
+			var tr core.AdjudicationTransition
+			if json.Unmarshal(r.BodyJSON, &tr) == nil {
+				if r.AnchorBatchN >= 0 {
+					tr.AnchorBatchN = r.AnchorBatchN
+					tr.AnchorTxID = r.AnchorTxID
+				}
+				out = append(out, tr)
+			}
+		}
+		return out, nil
 	}
 	var chain []core.AdjudicationTransition
 	if ok, err := s.db.GetJSON("adjudication_chain:"+sh, &chain); err != nil {
@@ -100,7 +123,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 	if err != nil {
 		return nil, err
 	}
-	atAnchor, maxSeq, err := s.resolveAdjudicationAnchorWindow(shard, in.AtAnchor)
+	atAnchor, maxSeq, pinnedSMTRoot, err := s.resolveAdjudicationAnchorWindow(shard, in.AtAnchor)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +132,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 	if err != nil {
 		return nil, err
 	}
-	// Inject canonical built-in schema + monotonic revision rules at L0 so every Law Book supports active_fact/3.
+	// Inject canonical built-in schema + monotonic revision + bi-temporal/deontic rules at L0.
 	evalRuleRecs := append([]SealedLawBookRecord{{
 		Shard:     shard,
 		Seq:       0,
@@ -119,88 +142,135 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		Plaintext: []byte(strings.Join(reasoning.BuiltinLawBookRules(), "\n")),
 	}}, ruleRecs...)
 
-	extraPubFacts := s.collectConsensusTimeFacts(shard, in.ConsensusTimeMS)
+	clk := s.resolveAdjudicationConsensusClock(shard, atAnchor, in.ConsensusTimeMS)
+	nowUnix := time.Now().Unix()
+	if atAnchor >= 0 && clk.timeMS > 0 {
+		nowUnix = clk.timeMS / 1000
+	}
+	validSignerFn := func(pubHex string, signedAtUnix int64) bool {
+		return s.IsKeyValidAtUnderRoot(pubHex, signedAtUnix, pinnedSMTRoot)
+	}
 
-	// Step A: Optional PolicyDAG gate check (with full v2 ForbidRulesRoot + ContextAttrs).
-	polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(in)
+	// Step A: Always-on PolicyDAG gate check (with full v2 ForbidRulesRoot + ContextAttrs).
+	polPrinc, polAction, polRes, polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(in, shard, kr)
 	if err != nil {
 		return nil, err
 	}
 
-	// Step B: Pure keyless evaluation for QueryAtom (zero master key / zero Service reference!).
-	evalRes, err := EvaluateLawBookWithKeyRing(KeylessEvalInput{
+	baseEvalIn := KeylessEvalInput{
 		Shard:                shard,
 		KeyRing:              kr,
 		ExpectedIssuerPubHex: issuerPubHex,
+		NowUnix:              nowUnix,
+		ValidSignerAt:        validSignerFn,
 		Manifests:            manifests,
 		FactRecords:          factRecs,
 		RuleRecords:          evalRuleRecs,
-		ExtraPublicFacts:     extraPubFacts,
+		ExtraPublicFacts:     clk.facts,
 		QueryAtom:            normQuery,
-	})
+	}
+
+	// Step B: Pure keyless evaluation for QueryAtom (zero master key / zero Service reference!).
+	evalRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)
 	if err != nil {
 		return nil, err
 	}
 
-	// Step C: Formal prohibition check (either PolicyDAG forbid OR explicit ProhibitionQueryAtom).
+	// Step C: Formal prohibition check (PolicyDAG forbid, citation PolicyDAG read denial, or explicit ProhibitionQueryAtom).
 	verdict, finalStep, derivDigest, err := determineAdjudicationVerdict(
 		polDenied,
 		in.ProhibitionQueryAtom,
 		evalRes,
-		KeylessEvalInput{
-			Shard:                shard,
-			KeyRing:              kr,
-			ExpectedIssuerPubHex: issuerPubHex,
-			Manifests:            manifests,
-			FactRecords:          factRecs,
-			RuleRecords:          evalRuleRecs,
-			ExtraPublicFacts:     extraPubFacts,
-		},
+		baseEvalIn,
 	)
 	if err != nil {
 		return nil, err
 	}
+	if verdict == core.VerdictProven {
+		if citeDenied := s.checkCitedFragmentsPolicyDenied(shard, finalStep, polPrinc, in.ContextAttrs); citeDenied {
+			verdict = core.VerdictDenied
+			finalStep = nil
+			derivDigest = strings.Repeat("0", 64)
+			polDenied = true
+			polProof = nil
+		}
+	}
+	derivedTier := computeAdjudicationDerivedTier(factRecs, evalRuleRecs, finalStep)
+	authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
+	s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != core.VerdictDenied)
 
 	return s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
-		in:           in,
-		shard:        shard,
-		normQuery:    normQuery,
-		atAnchor:     atAnchor,
-		issuerPubHex: issuerPubHex,
-		kr:           kr,
-		manifests:    manifests,
-		factRecs:     factRecs,
-		evalRes:      evalRes,
-		verdict:      verdict,
-		finalStep:    finalStep,
-		derivDigest:  derivDigest,
-		polProof:     polProof,
-		polRoot:      polRoot,
+		in:            in,
+		shard:         shard,
+		normQuery:     normQuery,
+		atAnchor:      atAnchor,
+		pinnedSMTRoot: pinnedSMTRoot,
+		clk:           clk,
+		issuerPubHex:  issuerPubHex,
+		kr:            kr,
+		manifests:     manifests,
+		factRecs:      factRecs,
+		evalRes:       evalRes,
+		verdict:       verdict,
+		derivedTier:   derivedTier,
+		finalStep:     finalStep,
+		derivDigest:   derivDigest,
+		polPrinc:      polPrinc,
+		polProof:      polProof,
+		polRoot:       polRoot,
+		authzRcpt:     authzRcpt,
 	})
 }
 
+type adjConsensusClock struct {
+	timeMS    int64
+	height    int64
+	headerHex string
+	facts     []string
+}
+
 type adjFinalizeInput struct {
-	in           AdjudicateInput
-	shard        string
-	normQuery    string
-	atAnchor     int64
-	issuerPubHex string
-	kr           *lattice.KeyRing
-	manifests    map[string]*lattice.Manifest
-	factRecs     []SealedLawBookRecord
-	evalRes      *KeylessEvalResult
-	verdict      core.AdjudicationVerdict
-	finalStep    *reasoning.DerivationStep
-	derivDigest  string
-	polProof     *policy.PolicyDAGProof
-	polRoot      string
+	in            AdjudicateInput
+	shard         string
+	normQuery     string
+	atAnchor      int64
+	pinnedSMTRoot string
+	clk           adjConsensusClock
+	issuerPubHex  string
+	kr            *lattice.KeyRing
+	manifests     map[string]*lattice.Manifest
+	factRecs      []SealedLawBookRecord
+	evalRes       *KeylessEvalResult
+	verdict       core.AdjudicationVerdict
+	derivedTier   int
+	finalStep     *reasoning.DerivationStep
+	derivDigest   string
+	polPrinc      policy.Principal
+	polProof      *policy.PolicyDAGProof
+	polRoot       string
+	authzRcpt     *policy.DecisionReceipt
 }
 
 func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeInput) (*AdjudicateResult, error) {
-	provenAssertions := collectUnlockedProvenAssertions(f.factRecs, f.kr, f.manifests, f.finalStep)
+	provenAssertions := collectUnlockedProvenAssertions(f.factRecs, f.kr, f.manifests, f.finalStep, f.in.MaxDisclosedTier)
+	redactDeriv := f.in.MaxDisclosedTier != nil && f.derivedTier > *f.in.MaxDisclosedTier && f.finalStep != nil
+	if f.verdict == core.VerdictProven && len(provenAssertions) == 0 && f.finalStep != nil && f.in.PresentationPlan != nil && !redactDeriv {
+		if lifted, okLift := render.GroundAtomToAssertion(f.finalStep.DerivedAtom, f.shard); okLift {
+			provenAssertions = []core.CanonicalAssertion{lifted}
+		}
+	}
 	var compiled *render.CompiledOutput
-	if f.verdict == core.VerdictProven && len(provenAssertions) > 0 {
-		out := render.CompilePresentation(provenAssertions, f.in.PresentationPlan, nil, f.in.ConsensusTimeMS)
+	if f.verdict == core.VerdictProven && len(provenAssertions) > 0 && !redactDeriv {
+		out := render.CompilePresentation(provenAssertions, f.in.PresentationPlan, nil, f.clk.timeMS)
+		if f.finalStep != nil {
+			if outDAG, dErr := render.BuildOutputDAG(f.finalStep, f.derivDigest); dErr == nil && outDAG != nil {
+				out.OutputDAG = outDAG
+				out.OutputDigest = render.ComputeCompiledOutputDigest(out)
+				_ = render.SignOutputDAG(out.OutputDAG, out.OutputDigest, f.issuerPubHex, func(digest32 []byte) ([]byte, error) {
+					return s.port.SignDigest(ctx, digest32)
+				})
+			}
+		}
 		compiled = &out
 	}
 
@@ -209,35 +279,86 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		return nil, err
 	}
 	outputDigest := computeAdjudicationOutputDigest(f.verdict, f.normQuery, f.derivDigest, compiled)
+	revSMTRoot := f.pinnedSMTRoot
+	if revSMTRoot == "" {
+		revSMTRoot = s.RevocationSMTRoot()
+	}
 	tr, chainSnapshot, err := s.appendAdjudicationTransition(ctx, f.shard, core.AdjudicationTransition{
-		Shard:            f.shard,
-		QueryAtom:        f.normQuery,
-		AtAnchor:         f.atAnchor,
-		InputDigest:      inputDigest,
-		ABoxRoot:         f.evalRes.ABoxIndex.TopRootHex(),
-		RulesRoot:        f.evalRes.RulesDAG.RootHex(),
-		PolicyRoot:       f.polRoot,
-		ClearanceRoot:    f.kr.ClearanceRoot,
-		Verdict:          f.verdict,
-		DerivationDigest: f.derivDigest,
-		OutputDigest:     outputDigest,
-		TimestampMS:      time.Now().UnixMilli(),
+		Shard:             f.shard,
+		QueryAtom:         f.normQuery,
+		AtAnchor:          f.atAnchor,
+		InputDigest:       inputDigest,
+		ABoxRoot:          f.evalRes.ABoxIndex.TopRootHex(),
+		RulesRoot:         f.evalRes.RulesDAG.RootHex(),
+		PolicyRoot:        f.polRoot,
+		ClearanceRoot:     f.kr.ClearanceRoot,
+		RevocationSMTRoot: revSMTRoot,
+		DerivedTier:       f.derivedTier,
+		Verdict:           f.verdict,
+		DerivationDigest:  f.derivDigest,
+		OutputDigest:      outputDigest,
+		TimestampMS:       time.Now().UnixMilli(),
 	}, f.issuerPubHex)
 	if err != nil {
 		return nil, err
+	}
+
+	var anchoredMeta *core.BatchAnchorMeta
+	var anchoredBEEF []byte
+	if f.in.Anchor {
+		if batch, aErr := s.AnchorShard(ctx, f.shard); aErr == nil && batch != nil {
+			tr.AnchorBatchN = batch.N
+			tr.AnchorTxID = batch.TxID
+			if len(chainSnapshot) > 0 {
+				chainSnapshot[len(chainSnapshot)-1] = tr
+			}
+			var meta core.BatchAnchorMeta
+			if json.Unmarshal(batch.BatchMetaJSON, &meta) == nil && len(batch.Beef) > 0 {
+				anchoredMeta = &meta
+				anchoredBEEF = batch.Beef
+				if f.clk.headerHex == "" && meta.BlockHeaderHex != "" {
+					f.clk.headerHex = meta.BlockHeaderHex
+				}
+			}
+		}
+	}
+
+	var sealedDerivs *lattice.SealedEnvelope
+	if redactDeriv && s.lattice != nil {
+		rawSteps, mErr := core.CanonicalJSON([]reasoning.DerivationStep{*f.finalStep})
+		if mErr != nil {
+			return nil, mErr
+		}
+		var cid [32]byte
+		copy(cid[:], core.SHA256(rawSteps))
+		env, k, sErr := s.lattice.SealFragmentGGM(ctx, lattice.GGMSealInput{
+			Shard:     f.shard,
+			Level:     f.derivedTier,
+			Domain:    lattice.DefaultDomain,
+			ContentID: cid,
+			Plaintext: rawSteps,
+		})
+		core.Zero32Array(&k)
+		if sErr != nil {
+			return nil, fmt.Errorf("memory: seal higher-tier derivation tree: %w", sErr)
+		}
+		sealedDerivs = env
 	}
 
 	rcpt, rcptToken, err := s.buildSignedAdjudicationReceipt(ctx, adjReceiptSpec{
 		queryAtom:    f.normQuery,
 		verdict:      f.verdict,
 		step:         f.finalStep,
+		redactDeriv:  redactDeriv,
 		rulesRoot:    f.evalRes.RulesDAG.RootHex(),
 		polRoot:      f.polRoot,
 		issuerPubHex: f.issuerPubHex,
+		delegations:  f.in.Delegations,
 	})
 	if err != nil {
 		return nil, err
 	}
+	causalityTrail := s.buildAdjudicationCausalityTrail(f.shard, f.finalStep, f.in.Delegations, tr)
 	wantBundle := f.in.ExportBundle == nil || *f.in.ExportBundle
 	var bundle *verifycore.AuditBundle
 	if wantBundle {
@@ -250,9 +371,17 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 			finalStep:        f.finalStep,
 			transition:       tr,
 			chain:            chainSnapshot,
+			anchoredMeta:     anchoredMeta,
+			anchoredBEEF:     anchoredBEEF,
+			clk:              f.clk,
 			polProof:         f.polProof,
-			polPrincipal:     f.in.PolicyPrincipal,
+			polPrincipal:     &f.polPrinc,
 			polRoot:          f.polRoot,
+			authzRcpt:        f.authzRcpt,
+			derivedTier:      f.derivedTier,
+			maxDisclosedTier: f.in.MaxDisclosedTier,
+			sealedDerivs:     sealedDerivs,
+			causalityTrail:   causalityTrail,
 			ctxAttrs:         f.in.ContextAttrs,
 			provenAssertions: provenAssertions,
 			compiled:         compiled,
@@ -264,32 +393,43 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		}
 	}
 
-	attestOnly := f.verdict == core.VerdictUnprovable
+	partiallyRedacted := bundle != nil && bundle.PartiallyRedacted
+	attestOnly := f.verdict == core.VerdictUnprovable || partiallyRedacted
 	honesty := ""
-	if attestOnly {
+	if f.verdict == core.VerdictUnprovable {
 		honesty = verifycore.UnprovableAttestationHonestyNote
+	} else if partiallyRedacted {
+		honesty = verifycore.PartiallyRedactedAttestationHonestyNote
+	}
+	var visibleStep *reasoning.DerivationStep
+	if !redactDeriv {
+		visibleStep = f.finalStep
 	}
 	return &AdjudicateResult{
-		Verdict:          f.verdict,
-		QueryAtom:        f.normQuery,
-		Shard:            f.shard,
-		AtAnchor:         f.atAnchor,
-		Proof:            f.finalStep,
-		DerivationDigest: f.derivDigest,
-		Transition:       tr,
-		ABoxRoot:         f.evalRes.ABoxIndex.TopRootHex(),
-		RulesRoot:        f.evalRes.RulesDAG.RootHex(),
-		PolicyRoot:       f.polRoot,
-		ClearanceRoot:    f.kr.ClearanceRoot,
-		PolicyProof:      f.polProof,
-		ProvenAssertions: provenAssertions,
-		CompiledOutput:   compiled,
-		ReceiptToken:     rcptToken,
-		Receipt:          rcpt,
-		Bundle:           bundle,
-		AttestationOnly:  attestOnly,
-		HonestyNote:      honesty,
-		TruthNote:        reasoning.TruthNote,
+		Verdict:           f.verdict,
+		QueryAtom:         f.normQuery,
+		Shard:             f.shard,
+		AtAnchor:          f.atAnchor,
+		DerivedTier:       f.derivedTier,
+		PartiallyRedacted: partiallyRedacted,
+		Proof:             visibleStep,
+		DerivationDigest:  f.derivDigest,
+		Transition:        tr,
+		ABoxRoot:          f.evalRes.ABoxIndex.TopRootHex(),
+		RulesRoot:         f.evalRes.RulesDAG.RootHex(),
+		PolicyRoot:        f.polRoot,
+		ClearanceRoot:     f.kr.ClearanceRoot,
+		PolicyProof:       f.polProof,
+		AuthzReceipt:      f.authzRcpt,
+		CausalityTrail:    causalityTrail,
+		ProvenAssertions:  provenAssertions,
+		CompiledOutput:    compiled,
+		ReceiptToken:      rcptToken,
+		Receipt:           rcpt,
+		Bundle:            bundle,
+		AttestationOnly:   attestOnly,
+		HonestyNote:       honesty,
+		TruthNote:         reasoning.TruthNote,
 	}, nil
 }
 
@@ -309,17 +449,24 @@ func (s *Service) resolveAdjudicationKeyRing(ctx context.Context, shard string, 
 	return kr, issuerPubHex, nil
 }
 
-func (s *Service) resolveAdjudicationAnchorWindow(shard string, atAnchor *int64) (int64, int64, error) {
+func (s *Service) resolveAdjudicationAnchorWindow(shard string, atAnchor *int64) (int64, int64, string, error) {
 	if atAnchor == nil || *atAnchor < 0 {
-		return -1, 0, nil
+		return -1, 0, "", nil
 	}
 	anc, err := s.db.GetAnchor(shard, *atAnchor)
 	if err != nil {
-		return 0, 0, fmt.Errorf("memory: historical anchor %s#%d not found: %w", shard, *atAnchor, err)
+		return 0, 0, "", fmt.Errorf("memory: historical anchor %s#%d not found: %w", shard, *atAnchor, err)
+	}
+	var pinnedSMT string
+	if len(anc.BatchMetaJSON) > 0 {
+		var meta store.BatchAnchorMeta
+		if json.Unmarshal(anc.BatchMetaJSON, &meta) == nil {
+			pinnedSMT = meta.RevocationSMTRoot
+		}
 	}
 	recs, err := s.db.ListFragments(shard)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
 	}
 	var maxSeq int64
 	for _, r := range recs {
@@ -327,29 +474,62 @@ func (s *Service) resolveAdjudicationAnchorWindow(shard string, atAnchor *int64)
 			maxSeq = r.Seq
 		}
 	}
-	return anc.N, maxSeq, nil
+	return anc.N, maxSeq, pinnedSMT, nil
 }
 
-func (s *Service) collectConsensusTimeFacts(shard string, explicitMS int64) []string {
-	tsMS := explicitMS
-	var height int64
+// resolveAdjudicationConsensusClock derives Paper §12 consensus_time / consensus_height strictly from
+// SPV-settled BSV block headers (`HeaderTimeUnix * 1000`, enforcing `MedianTimePast * 1000` as a monotonic floor)
+// when anchored batches exist, falling back to explicitMS only for unanchored draft evaluations.
+func (s *Service) resolveAdjudicationConsensusClock(shard string, atAnchor int64, explicitMS int64) adjConsensusClock {
+	var tsMS, height int64
+	var hdrHex string
 	if anchors, err := s.db.ListAnchors(shard); err == nil && len(anchors) > 0 {
-		last := anchors[len(anchors)-1]
-		if last.BlockHeight > 0 {
-			height = last.BlockHeight
+		var mtpFloorSec int64
+		for _, a := range anchors {
+			if atAnchor >= 0 && a.N > atAnchor {
+				break
+			}
+			if a.BlockHeight > 0 {
+				height = a.BlockHeight
+			}
+			if len(a.BatchMetaJSON) > 0 {
+				var meta store.BatchAnchorMeta
+				if json.Unmarshal(a.BatchMetaJSON, &meta) == nil {
+					if meta.MedianTimePast > mtpFloorSec {
+						mtpFloorSec = meta.MedianTimePast
+					}
+					if meta.HeaderTimeUnix > 0 {
+						sec := max(meta.HeaderTimeUnix, mtpFloorSec)
+						tsMS = sec * 1000
+						if meta.BlockHeaderHex != "" && sec == meta.HeaderTimeUnix {
+							hdrHex = meta.BlockHeaderHex
+						} else {
+							hdrHex = ""
+						}
+					}
+				}
+			}
+			if tsMS <= 0 && a.CreatedAt > 0 {
+				tsMS = a.CreatedAt * 1000
+			}
 		}
-		if tsMS <= 0 && last.CreatedAt > 0 {
-			tsMS = last.CreatedAt * 1000
-		}
+	}
+	if explicitMS > 0 && hdrHex == "" {
+		tsMS = explicitMS
 	}
 	var out []string
 	if tsMS > 0 {
-		out = append(out, fmt.Sprintf("consensus_time(%d)", tsMS))
+		out = append(out, fmt.Sprintf("consensus_clock_ms(%d)", tsMS))
 	}
 	if height > 0 {
-		out = append(out, fmt.Sprintf("consensus_height(%d)", height))
+		out = append(out, fmt.Sprintf("consensus_tip_height(%d)", height))
 	}
-	return out
+	return adjConsensusClock{
+		timeMS:    tsMS,
+		height:    height,
+		headerHex: hdrHex,
+		facts:     out,
+	}
 }
 
 func principalFromKeyRing(kr *lattice.KeyRing, shard string) policy.Principal {
@@ -377,20 +557,168 @@ func principalFromKeyRing(kr *lattice.KeyRing, shard string) policy.Principal {
 	}
 }
 
-func (s *Service) evaluateAdjudicationPolicy(in AdjudicateInput) (denied bool, proof *policy.PolicyDAGProof, polRoot string, err error) {
+func (s *Service) evaluateAdjudicationPolicy(
+	in AdjudicateInput,
+	shard string,
+	kr *lattice.KeyRing,
+) (princ policy.Principal, action string, res policy.Resource, denied bool, proof *policy.PolicyDAGProof, polRoot string, err error) {
+	if in.PolicyPrincipal != nil {
+		princ = *in.PolicyPrincipal
+	} else {
+		princ = principalFromKeyRing(kr, shard)
+	}
+	action = strings.TrimSpace(in.PolicyAction)
+	if in.PolicyResource != nil {
+		res = *in.PolicyResource
+	} else {
+		res = policy.Resource{
+			Type:  "Fragment",
+			ID:    shard,
+			Level: 0,
+			Shard: shard,
+			Class: "lawbook",
+		}
+	}
 	dag := s.PolicyDAG()
 	if dag == nil {
-		return false, nil, strings.Repeat("0", 64), nil
+		if action == "" {
+			action = "read"
+		}
+		return princ, action, res, false, nil, strings.Repeat("0", 64), nil
 	}
 	polRoot = dag.RootHex()
-	if strings.TrimSpace(in.PolicyAction) == "" || in.PolicyPrincipal == nil || in.PolicyResource == nil {
-		return false, nil, polRoot, nil
+	explicitGate := action != "" || in.PolicyPrincipal != nil || in.PolicyResource != nil
+	if action == "" {
+		action = "read"
 	}
-	pProof, allowed, err := dag.EvaluateAndProveWithContext(*in.PolicyPrincipal, in.PolicyAction, *in.PolicyResource, in.ContextAttrs)
+	if !explicitGate && !dag.HasActionRule(action) {
+		return princ, action, res, false, nil, polRoot, nil
+	}
+	pProof, allowed, err := dag.EvaluateAndProveWithContext(princ, action, res, in.ContextAttrs)
 	if err != nil {
-		return false, nil, polRoot, err
+		return princ, action, res, false, nil, polRoot, err
 	}
-	return !allowed, pProof, polRoot, nil
+	return princ, action, res, !allowed, pProof, polRoot, nil
+}
+
+func (s *Service) checkCitedFragmentsPolicyDenied(
+	shard string,
+	step *reasoning.DerivationStep,
+	princ policy.Principal,
+	ctxAttrs map[string]string,
+) bool {
+	dag := s.PolicyDAG()
+	if dag == nil || step == nil || !dag.HasActionRule("read") {
+		return false
+	}
+	for _, ref := range collectCitedFactRefsFromStep(step) {
+		if ref.Seq <= 0 {
+			continue
+		}
+		rec, err := s.db.GetFragment(ref.Shard, ref.Seq)
+		if err != nil {
+			continue
+		}
+		res := policy.Resource{
+			Type:  "Fragment",
+			ID:    fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
+			Level: int64(rec.Level),
+			Shard: rec.Shard,
+			Class: rec.Class,
+		}
+		if _, allowed, pErr := dag.EvaluateAndProveWithContext(princ, "read", res, ctxAttrs); pErr == nil && !allowed {
+			return true
+		}
+	}
+	_ = shard
+	return false
+}
+
+func computeAdjudicationDerivedTier(
+	factRecs []SealedLawBookRecord,
+	ruleRecs []SealedLawBookRecord,
+	step *reasoning.DerivationStep,
+) int {
+	if step == nil {
+		return 0
+	}
+	factTierBySeq := make(map[int64]int, len(factRecs))
+	for _, r := range factRecs {
+		factTierBySeq[r.Seq] = r.Tier
+	}
+	ruleTierBySeq := make(map[int64]int, len(ruleRecs))
+	for _, r := range ruleRecs {
+		ruleTierBySeq[r.Seq] = r.Tier
+	}
+	maxTier := 0
+	var walk func(st *reasoning.DerivationStep)
+	walk = func(st *reasoning.DerivationStep) {
+		if st == nil {
+			return
+		}
+		if st.RuleRef != nil && st.RuleRef.Seq > 0 {
+			if t := ruleTierBySeq[st.RuleRef.Seq]; t > maxTier {
+				maxTier = t
+			}
+		}
+		if st.Aggregation != nil {
+			for _, row := range st.Aggregation.SortedBodyRows {
+				for i := range row.Premises {
+					rp := &row.Premises[i]
+					if rp.FactRef != nil && rp.FactRef.Seq > 0 {
+						if t := factTierBySeq[rp.FactRef.Seq]; t > maxTier {
+							maxTier = t
+						}
+					}
+					if rp.Step != nil {
+						walk(rp.Step)
+					}
+				}
+			}
+		}
+		for i := range st.Premises {
+			p := &st.Premises[i]
+			if p.FactRef != nil && p.FactRef.Seq > 0 {
+				if t := factTierBySeq[p.FactRef.Seq]; t > maxTier {
+					maxTier = t
+				}
+			}
+			if p.Step != nil {
+				walk(p.Step)
+			}
+		}
+	}
+	walk(step)
+	return maxTier
+}
+
+func (s *Service) buildAdjudicationCausalityTrail(
+	shard string,
+	step *reasoning.DerivationStep,
+	delegations []reasoning.Delegation,
+	tr core.AdjudicationTransition,
+) []string {
+	var trail []string
+	for _, d := range delegations {
+		trail = append(trail, fmt.Sprintf("delegation:%s:%s", d.Delegator, d.Decision))
+	}
+	if step != nil {
+		for _, ref := range collectCitedFactRefsFromStep(step) {
+			if ref.Seq <= 0 {
+				continue
+			}
+			for _, e := range s.loadFragmentRefines(ref.Shard, ref.Seq) {
+				tSh := e.TargetShard
+				if tSh == "" {
+					tSh = ref.Shard
+				}
+				trail = append(trail, fmt.Sprintf("refines:%s#%d->%s#%d(%s)", ref.Shard, ref.Seq, tSh, e.TargetSeq, e.Kind))
+			}
+			trail = append(trail, fmt.Sprintf("premise:%s#%d", ref.Shard, ref.Seq))
+		}
+	}
+	trail = append(trail, fmt.Sprintf("transition:%s#%d:%s", shard, tr.Seq, tr.PostStateRoot))
+	return trail
 }
 
 func determineAdjudicationVerdict(
@@ -446,44 +774,66 @@ func (s *Service) appendAdjudicationTransition(
 	unlock := s.lockShard(shard)
 	defer unlock()
 
-	var chain []core.AdjudicationTransition
-	_, _ = s.db.GetJSON("adjudication_chain:"+shard, &chain)
-	if len(chain) == 0 {
-		tr.Seq = 1
-		tr.PreStateRoot = strings.Repeat("0", 64)
-	} else {
-		prev := chain[len(chain)-1]
-		tr.Seq = prev.Seq + 1
-		tr.PreStateRoot = prev.PostStateRoot
-	}
-	fin, err := core.FinalizeAdjudicationTransition(tr, issuerPubHex, func(digest32 []byte) ([]byte, error) {
-		return s.port.SignDigest(ctx, digest32)
+	var finalized core.AdjudicationTransition
+	_, err := s.db.AppendAdjudicationTransition(shard, func(nextSeq uint64, prevPostStateRoot string) (store.AdjudicationTransitionRow, error) {
+		cand := tr
+		cand.Seq = nextSeq
+		if nextSeq == 1 || strings.TrimSpace(prevPostStateRoot) == "" {
+			cand.PreStateRoot = strings.Repeat("0", 64)
+		} else {
+			cand.PreStateRoot = prevPostStateRoot
+		}
+		fin, fErr := core.FinalizeAdjudicationTransition(cand, issuerPubHex, func(digest32 []byte) ([]byte, error) {
+			return s.port.SignDigest(ctx, digest32)
+		})
+		if fErr != nil {
+			return store.AdjudicationTransitionRow{}, fErr
+		}
+		rawJSON, mErr := json.Marshal(fin)
+		if mErr != nil {
+			return store.AdjudicationTransitionRow{}, mErr
+		}
+		finalized = fin
+		return store.AdjudicationTransitionRow{
+			Shard:             shard,
+			Seq:               fin.Seq,
+			ID:                fin.ID,
+			PostStateRoot:     fin.PostStateRoot,
+			RevocationSMTRoot: fin.RevocationSMTRoot,
+			BodyJSON:          rawJSON,
+			CreatedAt:         fin.TimestampMS / 1000,
+		}, nil
 	})
+	if err != nil {
+		return core.AdjudicationTransition{}, nil, fmt.Errorf("memory: persist adjudication transition: %w", err)
+	}
+	chain, err := s.ListAdjudicationTransitions(shard)
 	if err != nil {
 		return core.AdjudicationTransition{}, nil, err
 	}
-	chain = append(chain, fin)
-	if err := s.db.SetJSON("adjudication_chain:"+shard, chain); err != nil {
-		return core.AdjudicationTransition{}, nil, fmt.Errorf("memory: persist adjudication chain: %w", err)
-	}
-	return fin, append([]core.AdjudicationTransition(nil), chain...), nil
+	_ = s.db.SetJSON("adjudication_chain:"+shard, chain)
+	return finalized, chain, nil
 }
 
 type adjReceiptSpec struct {
 	queryAtom    string
 	verdict      core.AdjudicationVerdict
 	step         *reasoning.DerivationStep
+	redactDeriv  bool
 	rulesRoot    string
 	polRoot      string
 	issuerPubHex string
+	delegations  []reasoning.Delegation
 }
 
 func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjReceiptSpec) (reasoning.Receipt, string, error) {
 	var derivs []reasoning.DerivationStep
 	var cites []reasoning.FragmentRef
 	if spec.step != nil {
-		derivs = []reasoning.DerivationStep{*spec.step}
 		cites = collectCitedFactRefsFromStep(spec.step)
+		if !spec.redactDeriv {
+			derivs = []reasoning.DerivationStep{*spec.step}
+		}
 	}
 	checkRes := "verified"
 	if spec.verdict == core.VerdictUnprovable {
@@ -498,6 +848,7 @@ func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjRe
 		PolicyCommitHash:   spec.polRoot,
 		OntologyCommitHash: spec.rulesRoot,
 		Derivations:        derivs,
+		Delegations:        spec.delegations,
 		IssuerPub:          spec.issuerPubHex,
 		TruthNote:          reasoning.TruthNote,
 	}
@@ -509,20 +860,7 @@ func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjRe
 	if spec.verdict == core.VerdictProven || (spec.verdict == core.VerdictDenied && spec.step != nil) {
 		rcpt.GroundingTier = "formal"
 	}
-	signDig, err := reasoning.ReceiptSignDigest(rcpt)
-	if err != nil {
-		return reasoning.Receipt{}, "", err
-	}
-	sig, err := s.port.SignDigest(ctx, signDig)
-	if err != nil {
-		return reasoning.Receipt{}, "", fmt.Errorf("memory: sign adjudication receipt: %w", err)
-	}
-	rcpt.IssuerSig = hex.EncodeToString(sig)
-	h, err := reasoning.ReceiptHash(rcpt)
-	if err != nil {
-		return reasoning.Receipt{}, "", err
-	}
-	tok, err := reasoning.ReceiptToken(h)
+	_, tok, _, err := s.signAndCommitReceipt(ctx, &rcpt, cites, false, nil)
 	if err != nil {
 		return reasoning.Receipt{}, "", err
 	}
@@ -538,9 +876,17 @@ type adjBundleBuildInput struct {
 	finalStep        *reasoning.DerivationStep
 	transition       core.AdjudicationTransition
 	chain            []core.AdjudicationTransition
+	anchoredMeta     *core.BatchAnchorMeta
+	anchoredBEEF     []byte
+	clk              adjConsensusClock
 	polProof         *policy.PolicyDAGProof
 	polPrincipal     *policy.Principal
 	polRoot          string
+	authzRcpt        *policy.DecisionReceipt
+	derivedTier      int
+	maxDisclosedTier *int
+	sealedDerivs     *lattice.SealedEnvelope
+	causalityTrail   []string
 	ctxAttrs         map[string]string
 	provenAssertions []core.CanonicalAssertion
 	compiled         *render.CompiledOutput
@@ -550,13 +896,17 @@ type adjBundleBuildInput struct {
 
 func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundleBuildInput) (*verifycore.AuditBundle, error) {
 	cites := make(map[string]verifycore.AuditFragmentEvidence)
+	partiallyRedacted := in.sealedDerivs != nil
 	for _, ref := range in.rcpt.FragmentRefs {
 		if ref.Seq <= 0 {
 			continue
 		}
-		ev, err := s.buildKeyRingCitationEvidence(ctx, ref, in.kr, in.manifests)
+		ev, err := s.buildKeyRingCitationEvidence(ctx, ref, in.kr, in.manifests, in.maxDisclosedTier)
 		if err != nil {
 			return nil, err
+		}
+		if ev.RedactedPlaintext {
+			partiallyRedacted = true
 		}
 		cites[fmt.Sprintf("%s#%d", ref.Shard, ref.Seq)] = ev
 	}
@@ -570,10 +920,17 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 	var tierRuleProofs []reasoning.TierRulesProof
 	for _, tier := range in.evalRes.RulesDAG.TierOrder {
 		if tp, err := in.evalRes.RulesDAG.ProveTierCompleteness(tier); err == nil && tp != nil {
+			if in.maxDisclosedTier != nil && tier > *in.maxDisclosedTier {
+				tp.Rules = nil
+			}
 			tierRuleProofs = append(tierRuleProofs, *tp)
 		}
 	}
-	nonMem, noNewer, partitions := buildNegationABoxProofs(in.finalStep, in.evalRes.ABoxIndex)
+	nonMem, noNewer, prefixSlices, partitions := buildNegationAndAggregationABoxProofs(
+		in.finalStep,
+		in.evalRes.ABoxIndex,
+		in.evalRes.RulesDAG,
+	)
 
 	var polPrinc policy.Principal
 	if in.polPrincipal != nil {
@@ -602,15 +959,52 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 	if len(polProofs) == 0 {
 		polProofs = nil
 	}
-	attestOnly := in.verdict == core.VerdictUnprovable
+	attestOnly := in.verdict == core.VerdictUnprovable || partiallyRedacted
 	honesty := ""
-	if attestOnly {
+	if in.verdict == core.VerdictUnprovable {
 		honesty = verifycore.UnprovableAttestationHonestyNote
+	} else if partiallyRedacted {
+		honesty = verifycore.PartiallyRedactedAttestationHonestyNote
 	}
 
+	hasAnchoredEvidence := len(in.anchoredBEEF) > 0
+	for _, ev := range cites {
+		if !ev.UnanchoredDraft {
+			hasAnchoredEvidence = true
+			break
+		}
+	}
+	var genPub string
+	var rotChain []contracts.RotationCert
+	var rotProofs []*contracts.ProofBundle
+	if g, chain, seqs := s.ResolveGenesisForSigner(in.rcpt.IssuerPub); g != "" && len(chain) > 0 {
+		genPub = g
+		rotChain = chain
+		if hasAnchoredEvidence {
+			_, _ = s.AnchorShard(ctx, IdentityShard)
+		}
+		for _, idSeq := range seqs {
+			if idFrag, fErr := s.db.GetFragment(IdentityShard, idSeq); fErr == nil && idFrag.BatchN >= 0 {
+				if pb, vr, _, pErr := s.proveWithMemo(ctx, IdentityShard, idSeq, ownerPrincipal(), nil); pErr == nil && pb != nil && vr != nil && (vr.OK || vr.Reason == "Unsettled") {
+					rotProofs = append(rotProofs, pb)
+				}
+			}
+		}
+	}
 	var revProofs []verifycore.AuditRevocationProof
 	if strings.TrimSpace(in.rcpt.IssuerPub) != "" {
-		revProofs = append(revProofs, s.buildAuditNonRevocationProof(in.rcpt.IssuerPub, in.shard))
+		revProof := s.buildAuditNonRevocationProof(in.rcpt.IssuerPub, in.shard, ReceiptsShard, RevocationsShard)
+		if hasAnchoredEvidence && len(revProof.AnchorBEEF) == 0 {
+			if _, aErr := s.AnchorShard(ctx, RevocationsShard); aErr == nil {
+				revProof = s.buildAuditNonRevocationProof(in.rcpt.IssuerPub, in.shard, ReceiptsShard, RevocationsShard)
+			}
+			if len(revProof.AnchorBEEF) == 0 {
+				if _, aErr := s.AnchorShard(ctx, ReceiptsShard); aErr == nil {
+					revProof = s.buildAuditNonRevocationProof(in.rcpt.IssuerPub, in.shard, ReceiptsShard, RevocationsShard)
+				}
+			}
+		}
+		revProofs = append(revProofs, revProof)
 	}
 
 	b := verifycore.AuditBundle{
@@ -621,16 +1015,30 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		PolicyDAGRoot:            in.polRoot,
 		PolicyPrincipal:          polPrinc,
 		PolicyDAGProofs:          polProofs,
+		AuthzReceipt:             in.authzRcpt,
+		GenesisIssuerPub:         genPub,
+		RotationChain:            rotChain,
+		RotationProofs:           rotProofs,
 		RevocationProofs:         revProofs,
 		ABoxRoot:                 in.evalRes.ABoxIndex.TopRootHex(),
 		ABoxTierInclusions:       tierIncs,
 		ABoxNonMembershipProofs:  nonMem,
 		ABoxNoNewerEpochProofs:   noNewer,
+		ABoxPrefixSliceProofs:    prefixSlices,
 		PredicatePartitionProofs: partitions,
 		RulesRoot:                in.evalRes.RulesDAG.RootHex(),
 		TierRulesProofs:          tierRuleProofs,
 		Adjudication:             &in.transition,
 		AdjudicationChain:        in.chain,
+		AdjudicationAnchorMeta:   in.anchoredMeta,
+		AdjudicationAnchorBEEF:   in.anchoredBEEF,
+		ConsensusTimeMS:          in.clk.timeMS,
+		ConsensusHeight:          in.clk.height,
+		ConsensusHeaderHex:       in.clk.headerHex,
+		DerivedTier:              in.derivedTier,
+		PartiallyRedacted:        partiallyRedacted,
+		SealedDerivations:        in.sealedDerivs,
+		CausalityTrail:           in.causalityTrail,
 		ProvenAssertions:         in.provenAssertions,
 		CompiledOutput:           in.compiled,
 		AttestationOnly:          attestOnly,
@@ -650,6 +1058,7 @@ func (s *Service) buildKeyRingCitationEvidence(
 	ref reasoning.FragmentRef,
 	kr *lattice.KeyRing,
 	manifests map[string]*lattice.Manifest,
+	maxDisclosedTier *int,
 ) (verifycore.AuditFragmentEvidence, error) {
 	rec, err := s.db.GetFragment(ref.Shard, ref.Seq)
 	if err != nil {
@@ -679,6 +1088,12 @@ func (s *Service) buildKeyRingCitationEvidence(
 		CommitHash:       rec.CommitHash,
 		TransitionHash:   rec.TransitionHash,
 	}
+	if maxDisclosedTier != nil && rec.Level > *maxDisclosedTier && sealed.Envelope != nil {
+		ev.RedactedPlaintext = true
+		ev.SealedEnvelope = sealed.Envelope
+		ev.Data = nil
+		ev.AcceptedAtoms = nil
+	}
 	if rec.BatchN >= 0 {
 		pb, sponsoredCNP, spvErr := s.resolveAuditFragmentSPVProofs(ctx, rec, ownerPrincipal(), false, false)
 		if spvErr == nil && (pb != nil || sponsoredCNP != nil) {
@@ -693,10 +1108,14 @@ func (s *Service) buildKeyRingCitationEvidence(
 }
 
 type negProofCollector struct {
-	nonMem   []core.ABoxNonMembershipProof
-	noNewer  []core.ABoxNoNewerEpochProof
-	parts    []core.PredicatePartitionProof
-	seenPart map[string]bool
+	abox      *core.ShardABoxIndex
+	nonMem    []core.ABoxNonMembershipProof
+	noNewer   []core.ABoxNoNewerEpochProof
+	slices    []core.ABoxPrefixSliceProof
+	parts     []core.PredicatePartitionProof
+	seenNonM  map[string]bool
+	seenSlice map[string]bool
+	seenPart  map[string]bool
 }
 
 func (c *negProofCollector) addEpochRangeProofs(tIdx *core.TierABoxIndex, args []string) bool {
@@ -717,63 +1136,144 @@ func (c *negProofCollector) addEpochRangeProofs(tIdx *core.TierABoxIndex, args [
 	return true
 }
 
-func (c *negProofCollector) addForTier(tier int, tIdx *core.TierABoxIndex, pred string, args []string) {
-	if pred == "has_newer_revision" && c.addEpochRangeProofs(tIdx, args) {
+func (c *negProofCollector) addCoveredRef(ref reasoning.CoveredPredRef) {
+	if ref.Predicate == "" || strings.HasPrefix(ref.Predicate, ":") {
 		return
 	}
-	orderKey := core.BuildABoxOrderKey(pred, args...)
-	if nm, err := tIdx.ProveNonMembership(orderKey); err == nil && nm != nil {
-		c.nonMem = append(c.nonMem, *nm)
+	if len(ref.BoundPrefix) > 0 && strings.TrimSpace(ref.BoundPrefix[0]) != "" {
+		arg0 := strings.TrimSpace(ref.BoundPrefix[0])
+		subArgs := ref.BoundPrefix[1:]
+		sk := ref.Predicate + "\x00" + strings.Join(ref.BoundPrefix, "\x00")
+		if c.seenSlice[sk] {
+			return
+		}
+		c.seenSlice[sk] = true
+		if spList, err := c.abox.ProveAllTiersPrefixSlice(ref.Predicate, arg0, subArgs...); err == nil {
+			c.slices = append(c.slices, spList...)
+		}
+		return
 	}
-	pk := fmt.Sprintf("%d:%s", tier, pred)
-	if !c.seenPart[pk] {
+	for _, tier := range c.abox.TierOrder {
+		pk := fmt.Sprintf("%d:%s", tier, ref.Predicate)
+		if c.seenPart[pk] {
+			continue
+		}
 		c.seenPart[pk] = true
-		if pp, err := tIdx.ProvePredicatePartition(pred); err == nil && pp != nil {
+		if pp, err := c.abox.Tiers[tier].ProvePredicatePartition(ref.Predicate); err == nil && pp != nil {
 			c.parts = append(c.parts, *pp)
 		}
 	}
 }
 
-func buildNegationABoxProofs(
-	step *reasoning.DerivationStep,
-	abox *core.ShardABoxIndex,
-) ([]core.ABoxNonMembershipProof, []core.ABoxNoNewerEpochProof, []core.PredicatePartitionProof) {
-	if step == nil || abox == nil {
-		return nil, nil, nil
+func (c *negProofCollector) addNegatedAtom(atomStr string, rulesDAG *reasoning.TieredRulesDAG) {
+	atom, ok := reasoning.ParseGroundFact(atomStr)
+	if !ok {
+		return
 	}
-	var negAtoms []string
-	collectNegatedAtomsStep(step, &negAtoms)
-	if len(negAtoms) == 0 {
-		return nil, nil, nil
+	pred := atom.Predicate.Symbol
+	args := make([]string, len(atom.Args))
+	for i, a := range atom.Args {
+		args[i] = a.String()
 	}
-	col := &negProofCollector{seenPart: make(map[string]bool)}
-	for _, neg := range negAtoms {
-		atom, ok := reasoning.ParseGroundFact(neg)
-		if !ok {
-			continue
+	if pred == "has_newer_revision" {
+		okAll := true
+		for _, tier := range c.abox.TierOrder {
+			if !c.addEpochRangeProofs(c.abox.Tiers[tier], args) {
+				okAll = false
+			}
 		}
-		args := make([]string, len(atom.Args))
-		for i, a := range atom.Args {
-			args[i] = a.String()
-		}
-		for _, tier := range abox.TierOrder {
-			col.addForTier(tier, abox.Tiers[tier], atom.Predicate.Symbol, args)
+		if okAll {
+			return
 		}
 	}
-	return col.nonMem, col.noNewer, col.parts
+	// Pure ground EDB non-membership: exact single-key non-membership across all unlocked tiers.
+	if rulesDAG == nil || !rulesDAG.IsIDBPredicate(pred) {
+		orderKey := core.BuildABoxOrderKey(pred, args...)
+		nk := string(orderKey)
+		if !c.seenNonM[nk] {
+			c.seenNonM[nk] = true
+			for _, tier := range c.abox.TierOrder {
+				if nm, err := c.abox.Tiers[tier].ProveNonMembership(orderKey); err == nil && nm != nil {
+					c.nonMem = append(c.nonMem, *nm)
+				}
+			}
+		}
+		return
+	}
+	// Multi-stratum IDB negation: attach bounded zero-leakage ABoxPrefixSliceProofs (or PredicatePartitionProofs
+	// when leading arg0 is unbound) for the complete transitive EDB dependency cone!
+	deps, _ := rulesDAG.TransitiveEDBDependenciesWithPrefix(pred, args)
+	for _, dep := range deps {
+		c.addCoveredRef(dep)
+	}
 }
 
-func collectNegatedAtomsStep(step *reasoning.DerivationStep, out *[]string) {
+func buildNegationAndAggregationABoxProofs(
+	step *reasoning.DerivationStep,
+	abox *core.ShardABoxIndex,
+	rulesDAG *reasoning.TieredRulesDAG,
+) ([]core.ABoxNonMembershipProof, []core.ABoxNoNewerEpochProof, []core.ABoxPrefixSliceProof, []core.PredicatePartitionProof) {
+	if step == nil || abox == nil {
+		return nil, nil, nil, nil
+	}
+	var negAtoms []string
+	var aggRefs []reasoning.CoveredPredRef
+	collectNegatedAndAggFromStep(step, &negAtoms, &aggRefs, rulesDAG)
+	if len(negAtoms) == 0 && len(aggRefs) == 0 {
+		return nil, nil, nil, nil
+	}
+	col := &negProofCollector{
+		abox:      abox,
+		seenNonM:  make(map[string]bool),
+		seenSlice: make(map[string]bool),
+		seenPart:  make(map[string]bool),
+	}
+	for _, neg := range negAtoms {
+		col.addNegatedAtom(neg, rulesDAG)
+	}
+	for _, ar := range aggRefs {
+		col.addCoveredRef(ar)
+	}
+	return col.nonMem, col.noNewer, col.slices, col.parts
+}
+
+func collectNegatedAndAggFromStep(
+	step *reasoning.DerivationStep,
+	negOut *[]string,
+	aggOut *[]reasoning.CoveredPredRef,
+	rulesDAG *reasoning.TieredRulesDAG,
+) {
 	if step == nil {
 		return
+	}
+	if step.Aggregation != nil {
+		for _, cp := range step.Aggregation.CoveredPreds {
+			if rulesDAG != nil && rulesDAG.IsIDBPredicate(cp.Predicate) {
+				deps, _ := rulesDAG.TransitiveEDBDependenciesWithPrefix(cp.Predicate, cp.BoundPrefix)
+				*aggOut = append(*aggOut, deps...)
+			} else {
+				*aggOut = append(*aggOut, cp)
+			}
+		}
+		for _, row := range step.Aggregation.SortedBodyRows {
+			for i := range row.Premises {
+				rp := &row.Premises[i]
+				if rp.Negated {
+					*negOut = append(*negOut, rp.Atom)
+				}
+				if rp.Step != nil {
+					collectNegatedAndAggFromStep(rp.Step, negOut, aggOut, rulesDAG)
+				}
+			}
+		}
 	}
 	for i := range step.Premises {
 		p := &step.Premises[i]
 		if p.Negated {
-			*out = append(*out, p.Atom)
+			*negOut = append(*negOut, p.Atom)
 		}
 		if p.Step != nil {
-			collectNegatedAtomsStep(p.Step, out)
+			collectNegatedAndAggFromStep(p.Step, negOut, aggOut, rulesDAG)
 		}
 	}
 }
@@ -785,6 +1285,23 @@ func collectCitedFactRefsFromStep(step *reasoning.DerivationStep) []reasoning.Fr
 	walk = func(st *reasoning.DerivationStep) {
 		if st == nil {
 			return
+		}
+		if st.Aggregation != nil {
+			for _, row := range st.Aggregation.SortedBodyRows {
+				for i := range row.Premises {
+					rp := &row.Premises[i]
+					if rp.FactRef != nil && rp.FactRef.Seq > 0 {
+						k := fmt.Sprintf("%s#%d", rp.FactRef.Shard, rp.FactRef.Seq)
+						if !seen[k] {
+							seen[k] = true
+							out = append(out, *rp.FactRef)
+						}
+					}
+					if rp.Step != nil {
+						walk(rp.Step)
+					}
+				}
+			}
 		}
 		for i := range st.Premises {
 			p := &st.Premises[i]
@@ -815,6 +1332,7 @@ func collectUnlockedProvenAssertions(
 	kr *lattice.KeyRing,
 	manifests map[string]*lattice.Manifest,
 	step *reasoning.DerivationStep,
+	maxDisclosedTier *int,
 ) []core.CanonicalAssertion {
 	if step == nil {
 		return nil
@@ -826,6 +1344,9 @@ func collectUnlockedProvenAssertions(
 	var out []core.CanonicalAssertion
 	for _, rec := range factRecs {
 		if !citedSeqs[rec.Seq] {
+			continue
+		}
+		if maxDisclosedTier != nil && rec.Tier > *maxDisclosedTier {
 			continue
 		}
 		plain, ok, err := openSealedLawBookRecord(rec, kr, manifests)

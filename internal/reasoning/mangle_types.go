@@ -13,15 +13,15 @@ import (
 
 const (
 	// MaxMangleFacts caps input ground facts per evaluation to prevent DoS.
-	MaxMangleFacts = 4096
+	MaxMangleFacts = 16384
 	// MaxMangleRules caps trusted operator rules per evaluation.
 	MaxMangleRules = 512
 	// MaxMangleProgramBytes caps total Mangle source fed into EvalDatalog.
-	MaxMangleProgramBytes = 256 << 10
+	MaxMangleProgramBytes = 512 << 10
 	// MaxMangleDerivedFacts caps newly derived facts inside EvalProgram to prevent blowup DoS.
-	MaxMangleDerivedFacts = 16384
+	MaxMangleDerivedFacts = 32768
 	// MaxDerivationDepth caps recursive proof-tree height.
-	MaxDerivationDepth = 32
+	MaxDerivationDepth = 128
 )
 
 var mangleFullCalls atomic.Uint64
@@ -62,7 +62,30 @@ type DerivationNode struct {
 	Step    *DerivationStep `json:"step,omitempty"`
 }
 
-// DerivationStep is an independently verifiable modus-ponens proof step:
+// CoveredPredRef identifies an EDB predicate (and optional bound leading arguments) whose
+// completeness must be proven via ABoxPrefixSliceProof (when BoundPrefix is non-empty) or
+// PredicatePartitionProof (when BoundPrefix is empty) for sound offline |> or !IDB verification.
+type CoveredPredRef struct {
+	Predicate   string   `json:"predicate"`
+	BoundPrefix []string `json:"boundPrefix,omitempty"`
+}
+
+// AggregationRow records one canonically sorted body witness row feeding a `|> do fn:group_by(...)` group.
+type AggregationRow struct {
+	Bindings map[string]string `json:"bindings"`
+	Premises []DerivationNode  `json:"premises"`
+}
+
+// AggregationProof binds a Mangle `|> do fn:group_by(...)` aggregation step to its canonically sorted,
+// completeness-proven input witness rows so neither forged outputs nor omitted group rows can verify offline.
+type AggregationProof struct {
+	TransformText  string            `json:"transformText"`
+	GroupKeyVals   map[string]string `json:"groupKeyVals,omitempty"`
+	SortedBodyRows []AggregationRow  `json:"sortedBodyRows"`
+	CoveredPreds   []CoveredPredRef  `json:"coveredPreds,omitempty"`
+}
+
+// DerivationStep is an independently verifiable modus-ponens (or Mangle transform/aggregation) proof step:
 // substituting Bindings into RuleText yields DerivedAtom from verified Premises (Paper §8).
 type DerivationStep struct {
 	DerivedAtom string            `json:"derivedAtom"`
@@ -71,6 +94,7 @@ type DerivationStep struct {
 	RuleText    string            `json:"ruleText"`
 	Bindings    map[string]string `json:"bindings,omitempty"`
 	Premises    []DerivationNode  `json:"premises"`
+	Aggregation *AggregationProof `json:"aggregation,omitempty"`
 }
 
 // FactVerifier confirms that ref holds a committed ABox fragment matching expectedHDP containing atom.

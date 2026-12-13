@@ -13,6 +13,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
@@ -171,6 +172,8 @@ func cmdClearance(args []string) error {
 	maxEp := fs.Uint64("max-epoch", 1, "Maximum GGM epoch bound (inclusive)")
 	tiersStr := fs.String("tiers", "0,25", "Comma-separated allowed clearance tiers")
 	domainsStr := fs.String("domains", "default", "Comma-separated allowed CLKA domains")
+	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child domain DAG edges to configure on ledger (e.g. finance>finance/eu)")
+	counterpartyPub := fs.String("counterparty", "", "Optional 2-party ECDH counterparty compressed secp256k1 pubkey hex")
 	outPath := fs.String("o", "", "Optional output file path for signed KeyRing JSON")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
@@ -187,14 +190,33 @@ func cmdClearance(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
+	if strings.TrimSpace(*setDomainsStr) != "" {
+		var edges []lattice.DomainEdge
+		for _, spec := range parseStrCSV(*setDomainsStr) {
+			p, c, ok := strings.Cut(spec, ">")
+			if !ok || strings.TrimSpace(p) == "" || strings.TrimSpace(c) == "" {
+				return fmt.Errorf("invalid domain edge %q (expected Parent>Child)", spec)
+			}
+			edges = append(edges, lattice.DomainEdge{Parent: strings.TrimSpace(p), Child: strings.TrimSpace(c)})
+		}
+		if err := rt.mem.SetDomainHierarchy(*ledger, edges); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(*counterpartyPub) != "" {
+		if err := rt.mem.SetCounterpartyPub(*ledger, *counterpartyPub); err != nil {
+			return err
+		}
+	}
 	kr, err := rt.mem.IssueKeyRing(ctx, lattice.KeyRingRequest{
 		PrincipalPubHex: *principal,
 		Grants: []lattice.KeyRingGrantRequest{{
-			Shard:          *ledger,
-			MinEpoch:       *minEp,
-			MaxEpoch:       *maxEp,
-			AllowedTiers:   tiers,
-			AllowedDomains: parseStrCSV(*domainsStr),
+			Shard:           *ledger,
+			MinEpoch:        *minEp,
+			MaxEpoch:        *maxEp,
+			AllowedTiers:    tiers,
+			AllowedDomains:  parseStrCSV(*domainsStr),
+			CounterpartyPub: strings.TrimSpace(*counterpartyPub),
 		}},
 	})
 	if err != nil {
@@ -220,6 +242,8 @@ func cmdAdjudicate(args []string) error {
 	prohib := fs.String("prohibition", "", "Optional formal prohibition query atom (emits DENIED proof if entailed)")
 	keyringPath := fs.String("keyring", "", "Optional path to signed GGM KeyRing JSON file")
 	atAnchor := fs.Int64("at-anchor", -1, "Optional historical anchor batch N (>=0) for deterministic time-travel replay")
+	maxDisclosed := fs.Int("max-disclosed-tier", -1, "Optional maximum tier disclosed in plaintext; higher tiers embed CLKA SealedEnvelopes")
+	anchorNow := fs.Bool("anchor", false, "Anchor transition PostStateRoot immediately on BSV NektarAnchor")
 	outReceipt := fs.String("o", "", "Optional output path for standalone offline .receipt.json AuditBundle")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
@@ -246,6 +270,11 @@ func cmdAdjudicate(args []string) error {
 		v := *atAnchor
 		anchorPtr = &v
 	}
+	var maxDiscPtr *int
+	if *maxDisclosed >= 0 {
+		v := *maxDisclosed
+		maxDiscPtr = &v
+	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
@@ -258,6 +287,8 @@ func cmdAdjudicate(args []string) error {
 		ProhibitionQueryAtom: *prohib,
 		KeyRing:              kr,
 		AtAnchor:             anchorPtr,
+		MaxDisclosedTier:     maxDiscPtr,
+		Anchor:               *anchorNow,
 	})
 	if err != nil {
 		return err
@@ -361,13 +392,14 @@ func runLedgerVerifyZip(target, queryAtom, expectedPub string) error {
 
 func cmdLedger(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar ledger <state|transitions|export-zip|verify-zip|rotate-epoch|anchor> [flags]")
+		fmt.Println("Usage: nektar ledger <state|transitions|instance|export-zip|verify-zip|rotate-epoch|anchor> [flags]")
 		return nil
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("ledger "+sub, flag.ContinueOnError)
 	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
-	outPath := fs.String("o", "", "Output path for export-zip")
+	predsStr := fs.String("predicates", "", "Optional comma-separated predicate filter for ledger instance")
+	outPath := fs.String("o", "", "Output path for export-zip or instance")
 	zipPath := fs.String("zip", "", "Path to signed .zip Law Book for offline verify-zip")
 	queryAtom := fs.String("query", "", "Optional query atom for offline verify-zip replay")
 	expectedPub := fs.String("issuer-pub", "", "Optional expected issuer compressed pubkey hex")
@@ -415,6 +447,23 @@ func cmdLedger(args []string) error {
 			return err
 		}
 		return printPrettyJSON(b)
+	case "instance":
+		dag, err := rt.mem.InstanceDAGWithOptions(ctx, *ledger, memory.InstanceDAGOptions{
+			Predicates: parseStrCSV(*predsStr),
+		}, policy.Principal{})
+		if err != nil {
+			return err
+		}
+		if dest := strings.TrimSpace(*outPath); dest != "" {
+			raw, mErr := json.MarshalIndent(dag, "", "  ")
+			if mErr != nil {
+				return mErr
+			}
+			if wErr := os.WriteFile(filepath.Clean(dest), raw, 0o600); wErr != nil { // #nosec G304,G703 -- explicit operator CLI output path
+				return wErr
+			}
+		}
+		return printPrettyJSON(dag)
 	case "export-zip":
 		zipBytes, man, err := rt.mem.ExportLawBookZip(ctx, *ledger, nil)
 		if err != nil {

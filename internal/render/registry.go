@@ -80,6 +80,26 @@ func DefaultRegistry() *Registry {
 			Predicate: "payout_approved",
 			Pattern:   `Payout for {{.Subject}} is approved up to {{.Object}}.{{if .EvidenceRef}} [{{.EvidenceRef}}]{{end}}`,
 		},
+		{
+			ID:        "en.negated.v1",
+			Predicate: "*",
+			Pattern:   `[NOT] {{.Subject}} — {{.Predicate}}: {{.Object}}{{if .EvidenceRef}} [{{.EvidenceRef}}]{{end}}`,
+		},
+		{
+			ID:        "en.obligation.v1",
+			Predicate: "*",
+			Pattern:   `[OBLIGATION] {{.Subject}} — {{.Predicate}}: {{.Object}}{{if .EvidenceRef}} [{{.EvidenceRef}}]{{end}}`,
+		},
+		{
+			ID:        "en.prohibition.v1",
+			Predicate: "*",
+			Pattern:   `[PROHIBITION] {{.Subject}} — {{.Predicate}}: {{.Object}}{{if .EvidenceRef}} [{{.EvidenceRef}}]{{end}}`,
+		},
+		{
+			ID:        "en.permission.v1",
+			Predicate: "*",
+			Pattern:   `[PERMISSION] {{.Subject}} — {{.Predicate}}: {{.Object}}{{if .EvidenceRef}} [{{.EvidenceRef}}]{{end}}`,
+		},
 	}
 	reg, err := NewRegistry(specs)
 	if err != nil {
@@ -138,7 +158,19 @@ func expandDeterministicPattern(pattern string, a core.CanonicalAssertion) strin
 		"{{.ObjectType}}", a.ObjectType,
 		"{{.EvidenceRef}}", a.EvidenceRef,
 	)
-	return replacer.Replace(cur)
+	rendered := replacer.Replace(cur)
+	if len(a.Qualifiers) > 0 {
+		qParts := make([]string, 0, len(a.Qualifiers))
+		for _, q := range a.Qualifiers {
+			if strings.TrimSpace(q.Key) != "" {
+				qParts = append(qParts, q.Key+"="+q.Value)
+			}
+		}
+		if len(qParts) > 0 {
+			rendered += " (" + strings.Join(qParts, ", ") + ")"
+		}
+	}
+	return rendered
 }
 
 // NewRegistry validates and hash-commits a deterministic set of predicate rendering templates.
@@ -224,11 +256,66 @@ func (r *Registry) DefaultForPredicate(predicate string) (TemplateSpec, bool) {
 	return TemplateSpec{}, false
 }
 
-// Execute renders one verified CanonicalAssertion strictly through templateID.
+// DefaultForAssertion selects the modality-preserving template for `a` (never collapsing negative polarity
+// or deontic prohibitions/obligations/permissions into plain affirmative prose).
+func (r *Registry) DefaultForAssertion(a core.CanonicalAssertion) (TemplateSpec, bool) {
+	if r == nil {
+		return TemplateSpec{}, false
+	}
+	if strings.EqualFold(strings.TrimSpace(a.Polarity), "negative") {
+		if sp, ok := r.byID["en.negated.v1"]; ok {
+			return sp, true
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Deontic)) {
+	case "obligation":
+		if sp, ok := r.byID["en.obligation.v1"]; ok {
+			return sp, true
+		}
+	case "prohibition":
+		if sp, ok := r.byID["en.prohibition.v1"]; ok {
+			return sp, true
+		}
+	case "permission":
+		if sp, ok := r.byID["en.permission.v1"]; ok {
+			return sp, true
+		}
+	}
+	return r.DefaultForPredicate(a.Predicate)
+}
+
+// Execute renders one verified CanonicalAssertion strictly through templateID, rejecting any template
+// that would invert negative Polarity or strip Deontic modality (§18 semantic fidelity).
 func (r *Registry) Execute(templateID string, a core.CanonicalAssertion) (string, TemplateSpec, error) {
 	spec, ok := r.Lookup(templateID, a.Predicate)
 	if !ok {
 		return "", TemplateSpec{}, fmt.Errorf("render: template %q not permitted for predicate %q", templateID, a.Predicate)
+	}
+	isNeg := strings.EqualFold(strings.TrimSpace(a.Polarity), "negative")
+	if isNeg && spec.ID != "en.negated.v1" && !strings.Contains(spec.Pattern, "[NOT]") {
+		return "", TemplateSpec{}, fmt.Errorf("render: affirmative template %q forbidden on negative-polarity assertion %q", templateID, a.ID)
+	}
+	if !isNeg && spec.ID == "en.negated.v1" {
+		return "", TemplateSpec{}, fmt.Errorf("render: negated template %q forbidden on affirmative assertion %q", templateID, a.ID)
+	}
+	deontic := strings.ToLower(strings.TrimSpace(a.Deontic))
+	switch deontic {
+	case "obligation":
+		if spec.ID != "en.obligation.v1" && !strings.Contains(spec.Pattern, "[OBLIGATION]") {
+			return "", TemplateSpec{}, fmt.Errorf("render: template %q strips obligation modality on assertion %q", templateID, a.ID)
+		}
+	case "prohibition":
+		if spec.ID != "en.prohibition.v1" && !strings.Contains(spec.Pattern, "[PROHIBITION]") {
+			return "", TemplateSpec{}, fmt.Errorf("render: template %q strips prohibition modality on assertion %q", templateID, a.ID)
+		}
+	case "permission":
+		if spec.ID != "en.permission.v1" && !strings.Contains(spec.Pattern, "[PERMISSION]") {
+			return "", TemplateSpec{}, fmt.Errorf("render: template %q strips permission modality on assertion %q", templateID, a.ID)
+		}
+	case "":
+		if spec.ID == "en.obligation.v1" || spec.ID == "en.prohibition.v1" || spec.ID == "en.permission.v1" {
+			return "", TemplateSpec{}, fmt.Errorf("render: deontic template %q forbidden on non-deontic assertion %q", templateID, a.ID)
+		}
 	}
 	return expandDeterministicPattern(spec.Pattern, a), spec, nil
 }

@@ -64,6 +64,46 @@ func derivationStepToCBOR(d DerivationStep) cbor.Map {
 		}
 		dm = append(dm, cbor.Pair{Key: uint64(6), Val: ps})
 	}
+	if d.Aggregation != nil {
+		rows := make([]cbor.Value, len(d.Aggregation.SortedBodyRows))
+		for i, r := range d.Aggregation.SortedBodyRows {
+			rps := make([]cbor.Value, len(r.Premises))
+			for j, rp := range r.Premises {
+				rpm := cbor.Map{{Key: uint64(1), Val: rp.Atom}}
+				if rp.FactRef != nil {
+					rpm = append(rpm, cbor.Pair{Key: uint64(2), Val: fragmentRefToCBOR(*rp.FactRef)})
+				}
+				if rp.FactHDP != "" {
+					rpm = append(rpm, cbor.Pair{Key: uint64(3), Val: rp.FactHDP})
+				}
+				if rp.Negated {
+					rpm = append(rpm, cbor.Pair{Key: uint64(4), Val: true})
+				}
+				if rp.Step != nil {
+					rpm = append(rpm, cbor.Pair{Key: uint64(5), Val: derivationStepToCBOR(*rp.Step)})
+				}
+				rps[j] = rpm
+			}
+			rows[i] = cbor.Map{
+				{Key: uint64(1), Val: core.CBORStringMapVal(r.Bindings)},
+				{Key: uint64(2), Val: rps},
+			}
+		}
+		covs := make([]cbor.Value, len(d.Aggregation.CoveredPreds))
+		for i, cp := range d.Aggregation.CoveredPreds {
+			covs[i] = cbor.Map{
+				{Key: uint64(1), Val: cp.Predicate},
+				{Key: uint64(2), Val: core.CBORStringsVal(cp.BoundPrefix)},
+			}
+		}
+		am := cbor.Map{
+			{Key: uint64(1), Val: d.Aggregation.TransformText},
+			{Key: uint64(2), Val: core.CBORStringMapVal(d.Aggregation.GroupKeyVals)},
+			{Key: uint64(3), Val: rows},
+			{Key: uint64(4), Val: covs},
+		}
+		dm = append(dm, cbor.Pair{Key: uint64(7), Val: am})
+	}
 	return dm
 }
 

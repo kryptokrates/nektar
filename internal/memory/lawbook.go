@@ -10,6 +10,7 @@ import (
 
 	"codeberg.org/TauCeti/mangle-go/parse"
 
+	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -29,22 +30,35 @@ type LawBookFactPayload struct {
 // AssertFactInput submits strict ground Mangle atoms and/or typed CanonicalAssertions into a Law Book.
 // Raw unstructured prose is rejected deterministically; display notes belong in Annotation only.
 type AssertFactInput struct {
-	Shard      string                    `json:"shard"`
-	Domain     string                    `json:"domain,omitempty"`
-	Tier       int                       `json:"tier,omitempty"`
-	Atoms      []string                  `json:"atoms,omitempty"`
-	Assertions []core.CanonicalAssertion `json:"assertions,omitempty"`
-	Annotation string                    `json:"annotation,omitempty"`
-	Anchor     bool                      `json:"anchor,omitempty"`
+	Shard           string                    `json:"shard"`
+	Domain          string                    `json:"domain,omitempty"`
+	Tier            int                       `json:"tier,omitempty"`
+	Path            string                    `json:"path,omitempty"`
+	Atoms           []string                  `json:"atoms,omitempty"`
+	Assertions      []core.CanonicalAssertion `json:"assertions,omitempty"`
+	Annotation      string                    `json:"annotation,omitempty"`
+	Refines         []core.RefinementEdge     `json:"refines,omitempty"`
+	CodePins        []core.CodePinRef         `json:"codePins,omitempty"`
+	Anchor          bool                      `json:"anchor,omitempty"`
+	KeyRing         *lattice.KeyRing          `json:"keyRing,omitempty"`
+	PolicyPrincipal *policy.Principal         `json:"policyPrincipal,omitempty"`
+	ContextAttrs    map[string]string         `json:"contextAttrs,omitempty"`
 }
 
-// CommitRulesInput submits stratified Horn clauses into a tier-partitioned Law Book.
+// CommitRulesInput submits stratified Horn clauses (and/or DL-Lite OntologyAxioms) into a tier-partitioned Law Book.
 type CommitRulesInput struct {
-	Shard  string   `json:"shard"`
-	Domain string   `json:"domain,omitempty"`
-	Tier   int      `json:"tier,omitempty"`
-	Rules  []string `json:"rules"`
-	Anchor bool     `json:"anchor,omitempty"`
+	Shard           string                    `json:"shard"`
+	Domain          string                    `json:"domain,omitempty"`
+	Tier            int                       `json:"tier,omitempty"`
+	Path            string                    `json:"path,omitempty"`
+	Rules           []string                  `json:"rules,omitempty"`
+	Axioms          []reasoning.OntologyAxiom `json:"axioms,omitempty"`
+	Refines         []core.RefinementEdge     `json:"refines,omitempty"`
+	CodePins        []core.CodePinRef         `json:"codePins,omitempty"`
+	Anchor          bool                      `json:"anchor,omitempty"`
+	KeyRing         *lattice.KeyRing          `json:"keyRing,omitempty"`
+	PolicyPrincipal *policy.Principal         `json:"policyPrincipal,omitempty"`
+	ContextAttrs    map[string]string         `json:"contextAttrs,omitempty"`
 }
 
 // CommitPolicyInput submits a Merkle-committed PolicyDAG ruleset.
@@ -66,21 +80,89 @@ type LawBookStateSummary struct {
 
 // LawBookCommitResult reports an atomically validated, GGM-sealed, Git-committed Law Book mutation.
 type LawBookCommitResult struct {
-	Shard          string   `json:"shard"`
-	Seq            int64    `json:"seq"`
-	Tier           int      `json:"tier"`
-	Domain         string   `json:"domain"`
-	Epoch          uint64   `json:"epoch"`
-	Atoms          []string `json:"atoms,omitempty"`
-	Rules          []string `json:"rules,omitempty"`
-	HDP            string   `json:"hdp"`
-	Leaf           string   `json:"leaf"`
-	CommitHash     string   `json:"commitHash,omitempty"`
-	TransitionHash string   `json:"transitionHash,omitempty"`
-	StateQ         string   `json:"stateQ,omitempty"`
-	ABoxRoot       string   `json:"aboxRoot"`
-	RulesRoot      string   `json:"rulesRoot"`
-	AnchorTxID     string   `json:"anchorTxid,omitempty"`
+	Shard          string                  `json:"shard"`
+	Seq            int64                   `json:"seq"`
+	Path           string                  `json:"path,omitempty"`
+	AORGKind       core.AORGKind           `json:"aorgKind,omitempty"`
+	Tier           int                     `json:"tier"`
+	Domain         string                  `json:"domain"`
+	Epoch          uint64                  `json:"epoch"`
+	Atoms          []string                `json:"atoms,omitempty"`
+	Rules          []string                `json:"rules,omitempty"`
+	HDP            string                  `json:"hdp"`
+	Leaf           string                  `json:"leaf"`
+	CommitHash     string                  `json:"commitHash,omitempty"`
+	TransitionHash string                  `json:"transitionHash,omitempty"`
+	DeltaPatchHash string                  `json:"deltaPatchHash,omitempty"`
+	StateQ         string                  `json:"stateQ,omitempty"`
+	ABoxRoot       string                  `json:"aboxRoot"`
+	RulesRoot      string                  `json:"rulesRoot"`
+	AnchorTxID     string                  `json:"anchorTxid,omitempty"`
+	AuthzReceipt   *policy.DecisionReceipt `json:"authzReceipt,omitempty"`
+}
+
+func (s *Service) authorizeLawBookWrite(
+	ctx context.Context,
+	shard, class string,
+	tier int,
+	kr *lattice.KeyRing,
+	explicitPrinc *policy.Principal,
+	ctxAttrs map[string]string,
+) (policy.Principal, *policy.DecisionReceipt, error) {
+	var princ policy.Principal
+	switch {
+	case explicitPrinc != nil:
+		princ = *explicitPrinc
+	case kr != nil:
+		princ = principalFromKeyRing(kr, shard)
+	default:
+		princ = ownerPrincipal()
+	}
+	res := policy.Resource{
+		Type:  "Fragment",
+		ID:    shard,
+		Level: int64(tier),
+		Shard: shard,
+		Class: class,
+	}
+	dag := s.PolicyDAG()
+	allowed := true
+	if dag != nil && dag.HasActionRule("write") {
+		var err error
+		_, allowed, err = dag.EvaluateAndProveWithContext(princ, "write", res, ctxAttrs)
+		if err != nil {
+			return princ, nil, err
+		}
+	}
+	dr := s.mintSignedAuthzDecisionReceipt(ctx, princ, "write", res, allowed)
+	if !allowed {
+		s.logAccessEvent(ctx, "lawbook_write", shard, 0, princ, false)
+		return princ, dr, fmt.Errorf("memory: PolicyDAG denied write on %s (tier=%d, principal=%s)", shard, tier, princ.ID)
+	}
+	return princ, dr, nil
+}
+
+func (s *Service) mintSignedAuthzDecisionReceipt(
+	ctx context.Context,
+	principal policy.Principal,
+	action string,
+	resource policy.Resource,
+	allow bool,
+) *policy.DecisionReceipt {
+	var pc *policy.PolicyCommitment
+	if c := s.PolicyCommit(); c != nil {
+		pc = c
+	} else if dag := s.PolicyDAG(); dag != nil {
+		pc = &policy.PolicyCommitment{Name: "active", Hash: dag.RootHex()}
+	}
+	dr := policy.MakeReceipt(principal, action, resource, pc, allow)
+	if s.port != nil && s.port.WalletInterface() != nil {
+		if err := policy.SignDecisionReceipt(ctx, s.port.WalletInterface(), chain.Originator, &dr); err != nil {
+			return nil
+		}
+		return &dr
+	}
+	return nil
 }
 
 // AssertFact validates strict ground atoms / typed CanonicalAssertions, enforces L0 prohibition
@@ -88,6 +170,10 @@ type LawBookCommitResult struct {
 // shard write lock (zero TOCTOU), seals under SchemeV4GGM, and commits atomically to SQLite + Git.
 func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookCommitResult, error) {
 	shard, dom, err := normalizeLawBookTarget(in.Shard, in.Domain, in.Tier)
+	if err != nil {
+		return nil, err
+	}
+	princ, authzRcpt, err := s.authorizeLawBookWrite(ctx, shard, ClassLawBookFact, in.Tier, in.KeyRing, in.PolicyPrincipal, in.ContextAttrs)
 	if err != nil {
 		return nil, err
 	}
@@ -121,9 +207,13 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 		})
 	}
 
+	targetPath := strings.TrimSpace(in.Path)
+	if targetPath == "" {
+		targetPath = fmt.Sprintf("facts/tier_%d_%s.json", in.Tier, core.ToHex(core.SHA256(payloadBytes))[:12])
+	}
 	remIn := RememberInput{
 		Shard:         shard,
-		Path:          fmt.Sprintf("facts/tier_%d_%s.json", in.Tier, core.ToHex(core.SHA256(payloadBytes))[:12]),
+		Path:          targetPath,
 		MediaType:     "application/json",
 		Text:          string(payloadBytes),
 		Source:        "lawbook",
@@ -132,6 +222,8 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 		Domain:        dom,
 		UseGGM:        true,
 		Claims:        claimSpecs,
+		Refines:       in.Refines,
+		CodePins:      in.CodePins,
 		CommitMessage: fmt.Sprintf("lawbook: assert %d ground atom(s) at L%d", len(atoms), in.Tier),
 	}
 
@@ -145,9 +237,12 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 			anchorTxID = batch.TxID
 		}
 	}
+	s.logAccessEvent(ctx, "assert_fact", shard, res.Seq, princ, true)
 	return &LawBookCommitResult{
 		Shard:          shard,
 		Seq:            res.Seq,
+		Path:           res.Path,
+		AORGKind:       res.AORGKind,
 		Tier:           in.Tier,
 		Domain:         dom,
 		Epoch:          res.LatticeEpoch,
@@ -156,10 +251,12 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 		Leaf:           res.Leaf,
 		CommitHash:     res.CommitHash,
 		TransitionHash: res.TransitionHash,
+		DeltaPatchHash: res.DeltaPatchHash,
 		StateQ:         res.StateQ,
 		ABoxRoot:       state.ABoxRoot,
 		RulesRoot:      state.RulesRoot,
 		AnchorTxID:     anchorTxID,
+		AuthzReceipt:   authzRcpt,
 	}, nil
 }
 
@@ -171,7 +268,19 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 	if err != nil {
 		return nil, err
 	}
-	normRules, err := validateLawBookRuleInputs(in.Rules)
+	princ, authzRcpt, err := s.authorizeLawBookWrite(ctx, shard, ClassLawBookRule, in.Tier, in.KeyRing, in.PolicyPrincipal, in.ContextAttrs)
+	if err != nil {
+		return nil, err
+	}
+	rawRules := append([]string(nil), in.Rules...)
+	for _, ax := range in.Axioms {
+		compiled, aErr := reasoning.CompileAxiom(ax)
+		if aErr != nil {
+			return nil, fmt.Errorf("memory: compile DL-Lite ontology axiom: %w", aErr)
+		}
+		rawRules = append(rawRules, compiled...)
+	}
+	normRules, err := validateLawBookRuleInputs(rawRules)
 	if err != nil {
 		return nil, err
 	}
@@ -180,9 +289,13 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 	}
 
 	body := strings.Join(normRules, "\n") + "\n"
+	targetPath := strings.TrimSpace(in.Path)
+	if targetPath == "" {
+		targetPath = fmt.Sprintf("rules/tier_%d_%s.mg", in.Tier, core.ToHex(core.SHA256([]byte(body)))[:12])
+	}
 	remIn := RememberInput{
 		Shard:         shard,
-		Path:          fmt.Sprintf("rules/tier_%d_%s.mg", in.Tier, core.ToHex(core.SHA256([]byte(body)))[:12]),
+		Path:          targetPath,
 		MediaType:     "text/x-mangle",
 		Text:          body,
 		Source:        "lawbook",
@@ -190,6 +303,8 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 		Class:         ClassLawBookRule,
 		Domain:        dom,
 		UseGGM:        true,
+		Refines:       in.Refines,
+		CodePins:      in.CodePins,
 		CommitMessage: fmt.Sprintf("lawbook: commit %d rule(s) at L%d", len(normRules), in.Tier),
 	}
 
@@ -203,9 +318,12 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 			anchorTxID = batch.TxID
 		}
 	}
+	s.logAccessEvent(ctx, "commit_rules", shard, res.Seq, princ, true)
 	return &LawBookCommitResult{
 		Shard:          shard,
 		Seq:            res.Seq,
+		Path:           res.Path,
+		AORGKind:       res.AORGKind,
 		Tier:           in.Tier,
 		Domain:         dom,
 		Epoch:          res.LatticeEpoch,
@@ -214,10 +332,12 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 		Leaf:           res.Leaf,
 		CommitHash:     res.CommitHash,
 		TransitionHash: res.TransitionHash,
+		DeltaPatchHash: res.DeltaPatchHash,
 		StateQ:         res.StateQ,
 		ABoxRoot:       state.ABoxRoot,
 		RulesRoot:      state.RulesRoot,
 		AnchorTxID:     anchorTxID,
+		AuthzReceipt:   authzRcpt,
 	}, nil
 }
 
@@ -279,11 +399,11 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 	if err != nil {
 		return nil, nil, err
 	}
-	uf, err := unlockLawBookFacts(factRecs, kr, manifests)
+	uf, err := unlockLawBookFactsWithSignerGate(factRecs, kr, manifests, s.IsKeyValidAt)
 	if err != nil {
 		return nil, nil, err
 	}
-	rulesByTier, _, _, err := unlockLawBookRules(ruleRecs, kr, manifests)
+	rulesByTier, _, _, err := unlockLawBookRulesWithSignerGate(ruleRecs, kr, manifests, s.IsKeyValidAt)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -295,13 +415,22 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 	if err != nil {
 		return nil, nil, err
 	}
+	issuerPubHex := hex.EncodeToString(signPub.Compressed())
+	genPub, rotChain, _ := s.ResolveGenesisForSigner(issuerPubHex)
+	var revProofs []verifycore.AuditRevocationProof
+	if issuerPubHex != "" {
+		revProofs = append(revProofs, s.buildAuditNonRevocationProof(issuerPubHex, sh, RevocationsShard))
+	}
 	return verifycore.ExportLawBookZip(verifycore.LawBookZipInput{
-		Shard:         sh,
-		ClearanceRoot: kr.ClearanceRoot,
-		FactsByTier:   uf.byTier,
-		RulesByTier:   rulesByTier,
-		PolicyRules:   polRules,
-		IssuerPubHex:  hex.EncodeToString(signPub.Compressed()),
+		Shard:            sh,
+		ClearanceRoot:    kr.ClearanceRoot,
+		FactsByTier:      uf.byTier,
+		RulesByTier:      rulesByTier,
+		PolicyRules:      polRules,
+		IssuerPubHex:     issuerPubHex,
+		GenesisIssuerPub: genPub,
+		RotationChain:    rotChain,
+		RevocationProofs: revProofs,
 		SignDigest: func(digest32 []byte) ([]byte, error) {
 			return s.port.SignDigest(ctx, digest32)
 		},
@@ -365,7 +494,8 @@ func validateLawBookFactInputs(rawAtoms []string, rawAssertions []core.Canonical
 func validateLawBookRuleInputs(rawRules []string) ([]string, error) {
 	var norm []string
 	for _, raw := range rawRules {
-		s := strings.TrimSpace(raw)
+		// Collapse multi-line Decl/Clause formatting to a single canonical line so .zip & storage line-splitters stay lossless.
+		s := strings.Join(strings.Fields(strings.TrimSpace(raw)), " ")
 		if s == "" {
 			continue
 		}
@@ -373,13 +503,16 @@ func validateLawBookRuleInputs(rawRules []string) ([]string, error) {
 			s += "."
 		}
 		u, err := parse.Unit(strings.NewReader(s + "\n"))
-		if err != nil || len(u.Clauses) == 0 {
-			return nil, fmt.Errorf("memory: invalid Mangle Horn clause %q: %w", raw, err)
+		if err != nil || (len(u.Clauses) == 0 && len(u.Decls) == 0) {
+			return nil, fmt.Errorf("memory: invalid Mangle Horn clause or Decl %q: %w", raw, err)
+		}
+		if dErr := reasoning.ValidateDeterministicMangleUnit(u); dErr != nil {
+			return nil, fmt.Errorf("memory: %w", dErr)
 		}
 		norm = append(norm, s)
 	}
 	if len(norm) == 0 {
-		return nil, errors.New("memory: CommitRules requires at least one valid Mangle Horn clause")
+		return nil, errors.New("memory: CommitRules requires at least one valid Mangle Horn clause or Decl")
 	}
 	// Verify stratification right away before taking shard lock.
 	if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{0: norm}); err != nil {

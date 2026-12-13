@@ -20,8 +20,9 @@ import (
 // Rules for shard S live under class "lawbook_rule" inside shard S (sealed under SchemeV4GGM at their exact tier)
 // so each tier's rules share the exact same GGM epoch/domain/tier isolation as its facts.
 const (
-	ClassLawBookFact = "lawbook_fact"
-	ClassLawBookRule = "lawbook_rule"
+	ClassLawBookFact            = "lawbook_fact"
+	ClassLawBookRule            = "lawbook_rule"
+	ClassAdjudicationCheckpoint = "adjudication_checkpoint"
 )
 
 // SealedLawBookRecord is a raw storage record (ciphertext envelope + commitment metadata) passed into
@@ -45,6 +46,8 @@ type KeylessEvalInput struct {
 	Shard                string
 	KeyRing              *lattice.KeyRing
 	ExpectedIssuerPubHex string
+	NowUnix              int64
+	ValidSignerAt        func(signerPubHex string, signedAtUnix int64) bool
 	Manifests            map[string]*lattice.Manifest
 	FactRecords          []SealedLawBookRecord
 	RuleRecords          []SealedLawBookRecord
@@ -68,6 +71,82 @@ type KeylessEvalResult struct {
 	DecryptedRulesByTier map[int][]string            `json:"-"`
 	MatchedFactSeqs      []int64                     `json:"matchedFactSeqs,omitempty"`
 	MatchedRuleSeqs      []int64                     `json:"matchedRuleSeqs,omitempty"`
+}
+
+// SetDomainHierarchy sets and validates the acyclic domain dominance DAG (Parent -> Child) for shard.
+func (s *Service) SetDomainHierarchy(shard string, edges []lattice.DomainEdge) error {
+	if s == nil || s.lattice == nil {
+		return errors.New("memory: lattice manager unavailable")
+	}
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	if err := ValidateShardName(sh, false); err != nil {
+		return err
+	}
+	return s.lattice.SetDomainHierarchy(sh, edges)
+}
+
+// DomainHierarchy returns the configured domain dominance edges for shard.
+func (s *Service) DomainHierarchy(shard string) []lattice.DomainEdge {
+	if s == nil || s.lattice == nil {
+		return nil
+	}
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	return s.lattice.DomainHierarchy(sh)
+}
+
+// SetCounterpartyPub configures the external 2-party BRC-42 ECDH counterparty public key for shard.
+func (s *Service) SetCounterpartyPub(shard, counterpartyPubHex string) error {
+	if s == nil || s.lattice == nil {
+		return errors.New("memory: lattice manager unavailable")
+	}
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	if err := ValidateShardName(sh, false); err != nil {
+		return err
+	}
+	return s.lattice.SetCounterpartyPub(sh, counterpartyPubHex)
+}
+
+// BuildGGMManifests builds GGM v4 domain-DAG manifests for shard across all active fragment epochs
+// (including CurrentEpoch), keyed by both `shard` (current epoch) and `lattice.ManifestEpochKey(shard, ep)`.
+func (s *Service) BuildGGMManifests(ctx context.Context, shard string) (map[string]*lattice.Manifest, error) {
+	manifests := make(map[string]*lattice.Manifest)
+	if s == nil || s.lattice == nil {
+		return manifests, nil
+	}
+	curEp := s.lattice.CurrentEpoch(shard)
+	if curEp == 0 {
+		curEp = 1
+	}
+	epochs := map[uint64]bool{curEp: true}
+	if records, err := s.db.ListFragments(shard); err == nil {
+		for _, r := range records {
+			if r.LatticeEpoch > 0 {
+				epochs[r.LatticeEpoch] = true
+			}
+		}
+	}
+	for ep := range epochs {
+		man, err := s.lattice.BuildManifestGGM(ctx, shard, ep)
+		if err != nil {
+			return nil, err
+		}
+		if man != nil {
+			manifests[lattice.ManifestEpochKey(shard, ep)] = man
+			if ep == curEp {
+				manifests[shard] = man
+			}
+		}
+	}
+	return manifests, nil
 }
 
 // RotateLatticeEpoch advances a shard's CLKA/GGM epoch by 1 so subsequent commits seal under
@@ -129,7 +208,11 @@ func (s *Service) IssueOwnerKeyRing(
 		tiers = []int{0, 25, 50, 80, 100}
 	}
 	if len(domains) == 0 {
-		domains = []string{lattice.DefaultDomain}
+		if s.lattice != nil {
+			domains = s.lattice.ShardDomains(shard)
+		} else {
+			domains = []string{lattice.DefaultDomain}
+		}
 	}
 	pubHex := ""
 	if s.port != nil {
@@ -161,11 +244,9 @@ func (s *Service) LoadEncryptedLawBookRecords(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	manifests = make(map[string]*lattice.Manifest)
-	if s.lattice != nil {
-		if man, mErr := s.lattice.BuildManifest(ctx, shard, s.lattice.CurrentEpoch(shard)); mErr == nil && man != nil {
-			manifests[shard] = man
-		}
+	manifests, err = s.BuildGGMManifests(ctx, shard)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	for _, r := range records {
 		if r.Forgotten || (maxSeq > 0 && r.Seq > maxSeq) {
@@ -185,6 +266,9 @@ func (s *Service) LoadEncryptedLawBookRecords(
 }
 
 func fragmentRecordToSealedLawBook(r store.FragmentRecord) (SealedLawBookRecord, bool) {
+	if strings.EqualFold(strings.TrimSpace(r.RecordClass), string(core.RecordClassTrace)) || strings.EqualFold(strings.TrimSpace(r.Class), ClassAdjudicationCheckpoint) {
+		return SealedLawBookRecord{}, false
+	}
 	rec := SealedLawBookRecord{
 		Shard:      r.Shard,
 		Seq:        r.Seq,
@@ -231,15 +315,18 @@ func EvaluateLawBookWithKeyRing(in KeylessEvalInput) (*KeylessEvalResult, error)
 	if in.KeyRing == nil {
 		return nil, errors.New("memory: keyless evaluation requires a non-nil KeyRing")
 	}
-	if err := lattice.VerifyKeyRingSignature(in.KeyRing, in.ExpectedIssuerPubHex); err != nil {
+	if err := lattice.VerifyKeyRingSignatureAt(in.KeyRing, in.ExpectedIssuerPubHex, in.NowUnix); err != nil {
 		return nil, fmt.Errorf("memory: invalid KeyRing: %w", err)
+	}
+	if in.ValidSignerAt != nil && !in.ValidSignerAt(in.KeyRing.IssuerPubHex, in.KeyRing.Scope.IssuedAt) {
+		return nil, fmt.Errorf("memory: KeyRing issuer %s is revoked or outside §19 key-validity horizon", in.KeyRing.IssuerPubHex)
 	}
 	qAtom, okQuery := reasoning.ParseGroundFact(in.QueryAtom)
 	if !okQuery {
 		return nil, fmt.Errorf("memory: invalid formal query atom %q", in.QueryAtom)
 	}
 
-	uf, err := unlockLawBookFacts(in.FactRecords, in.KeyRing, in.Manifests)
+	uf, err := unlockLawBookFactsWithSignerGate(in.FactRecords, in.KeyRing, in.Manifests, in.ValidSignerAt)
 	if err != nil {
 		return nil, err
 	}
@@ -265,9 +352,23 @@ func EvaluateLawBookWithKeyRing(in KeylessEvalInput) (*KeylessEvalResult, error)
 		})
 	}
 
-	rulesByTier, committedRules, ruleSeqs, err := unlockLawBookRules(in.RuleRecords, in.KeyRing, in.Manifests)
+	rulesByTier, committedRules, ruleSeqs, err := unlockLawBookRulesWithSignerGate(in.RuleRecords, in.KeyRing, in.Manifests, in.ValidSignerAt)
 	if err != nil {
 		return nil, err
+	}
+	var allFactAtoms []string
+	for _, list := range factsByTier {
+		allFactAtoms = append(allFactAtoms, list...)
+	}
+	for _, bridgeRule := range reasoning.BuiltinTemporalBridgeRulesForFacts(allFactAtoms) {
+		rulesByTier[0] = append(rulesByTier[0], bridgeRule)
+		ref := reasoning.FragmentRef{Shard: in.Shard, Seq: 0}
+		committedRules = append(committedRules, reasoning.CommittedRule{
+			RuleText: bridgeRule,
+			Ref:      &ref,
+			RuleHash: reasoning.ComputeRuleHash(bridgeRule),
+			Level:    0,
+		})
 	}
 
 	// Build canonical per-tier ABox index and TieredRulesDAG strictly over unlocked tiers.
@@ -314,6 +415,21 @@ func EvaluateLawBookWithKeyRing(in KeylessEvalInput) (*KeylessEvalResult, error)
 }
 
 func openSealedLawBookRecord(rec SealedLawBookRecord, kr *lattice.KeyRing, manifests map[string]*lattice.Manifest) ([]byte, bool, error) {
+	return openSealedLawBookRecordChecked(rec, kr, manifests, nil)
+}
+
+func openSealedLawBookRecordChecked(
+	rec SealedLawBookRecord,
+	kr *lattice.KeyRing,
+	manifests map[string]*lattice.Manifest,
+	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
+) ([]byte, bool, error) {
+	if validSignerAt != nil && len(rec.Provenance) > 0 {
+		prov, pErr := core.ParseProvenance(rec.Provenance)
+		if pErr != nil || !validSignerAt(prov.SignerPub, prov.Time) {
+			return nil, false, nil
+		}
+	}
 	var plain []byte
 	switch {
 	case rec.Envelope != nil:
@@ -351,13 +467,22 @@ func unlockLawBookFacts(
 	kr *lattice.KeyRing,
 	manifests map[string]*lattice.Manifest,
 ) (*unlockedLawBookFacts, error) {
+	return unlockLawBookFactsWithSignerGate(records, kr, manifests, nil)
+}
+
+func unlockLawBookFactsWithSignerGate(
+	records []SealedLawBookRecord,
+	kr *lattice.KeyRing,
+	manifests map[string]*lattice.Manifest,
+	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
+) (*unlockedLawBookFacts, error) {
 	out := &unlockedLawBookFacts{
 		byTier:        make(map[int][]string),
 		entriesByTier: make(map[int][]core.ABoxEntry),
 	}
 
 	for _, rec := range records {
-		plain, ok, err := openSealedLawBookRecord(rec, kr, manifests)
+		plain, ok, err := openSealedLawBookRecordChecked(rec, kr, manifests, validSignerAt)
 		if err != nil {
 			return nil, err
 		}
@@ -387,12 +512,21 @@ func unlockLawBookRules(
 	kr *lattice.KeyRing,
 	manifests map[string]*lattice.Manifest,
 ) (map[int][]string, []reasoning.CommittedRule, []int64, error) {
+	return unlockLawBookRulesWithSignerGate(records, kr, manifests, nil)
+}
+
+func unlockLawBookRulesWithSignerGate(
+	records []SealedLawBookRecord,
+	kr *lattice.KeyRing,
+	manifests map[string]*lattice.Manifest,
+	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
+) (map[int][]string, []reasoning.CommittedRule, []int64, error) {
 	rulesByTier := make(map[int][]string)
 	var committed []reasoning.CommittedRule
 	var seqs []int64
 
 	for _, rec := range records {
-		plain, ok, err := openSealedLawBookRecord(rec, kr, manifests)
+		plain, ok, err := openSealedLawBookRecordChecked(rec, kr, manifests, validSignerAt)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -420,8 +554,9 @@ func unlockLawBookRules(
 
 func extractJSONGroundAtoms(plain []byte) []string {
 	var env struct {
-		Atoms     []string                 `json:"atoms"`
-		Assertion *core.CanonicalAssertion `json:"assertion"`
+		Atoms      []string                  `json:"atoms"`
+		Assertion  *core.CanonicalAssertion  `json:"assertion"`
+		Assertions []core.CanonicalAssertion `json:"assertions"`
 	}
 	if err := json.Unmarshal(plain, &env); err != nil {
 		return nil
@@ -439,6 +574,13 @@ func extractJSONGroundAtoms(plain []byte) []string {
 			}
 		}
 	}
+	for _, ass := range env.Assertions {
+		for _, a := range assertionToMangleFacts(ass) {
+			if parsed, ok := reasoning.ParseGroundFact(a); ok {
+				out = append(out, parsed.String())
+			}
+		}
+	}
 	return out
 }
 
@@ -450,7 +592,7 @@ func extractStrictGroundAtomsFromPayload(plain []byte) []string {
 	if trimmed == "" {
 		return nil
 	}
-	if strings.HasPrefix(trimmed, "{") {
+	if strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
 		if out := extractJSONGroundAtoms(plain); len(out) > 0 {
 			return out
 		}
@@ -460,6 +602,12 @@ func extractStrictGroundAtomsFromPayload(plain []byte) []string {
 		s := strings.TrimSpace(line)
 		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "%") {
 			continue
+		}
+		if strings.HasPrefix(s, "{") {
+			if parsed := extractJSONGroundAtoms([]byte(s)); len(parsed) > 0 {
+				out = append(out, parsed...)
+				continue
+			}
 		}
 		if parsed, ok := reasoning.ParseGroundFact(s); ok {
 			out = append(out, parsed.String())

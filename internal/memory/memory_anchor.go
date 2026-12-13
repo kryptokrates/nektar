@@ -288,10 +288,18 @@ func (s *Service) buildAnchorBatchMetaStruct(shard string, prevStateQ, mmrRoot [
 		ontologyHex = oh
 		ontologyHashBytes = decodeHex32(ontologyHex)
 	}
-	if trRow, qErr := s.db.GetLatestTransition(shard); qErr == nil && trRow.NextQ != "" {
-		if b := decodeHex32(trRow.NextQ); b != nil && !core.EqualBytes(b, core.Zero32Bytes()) {
-			stepQHex = trRow.NextQ
+	if adjQ, _, adjErr := s.db.LatestAdjudicationPostStateRoot(shard); adjErr == nil && adjQ != "" {
+		if b := decodeHex32(adjQ); b != nil && !core.EqualBytes(b, core.Zero32Bytes()) {
+			stepQHex = adjQ
 			stepQBytes = b
+		}
+	}
+	if len(stepQBytes) == 0 {
+		if trRow, qErr := s.db.GetLatestTransition(shard); qErr == nil && trRow.NextQ != "" {
+			if b := decodeHex32(trRow.NextQ); b != nil && !core.EqualBytes(b, core.Zero32Bytes()) {
+				stepQHex = trRow.NextQ
+				stepQBytes = b
+			}
 		}
 	}
 	if idAnchors, iErr := s.db.ListAnchorSummaries(IdentityShard); iErr == nil && len(idAnchors) > 0 {
@@ -442,6 +450,57 @@ func (s *Service) filterAnchorableFragments(shard string, unanchored []store.Fra
 	return ready
 }
 
+func (s *Service) ensureAdjudicationCheckpointFragmentLocked(ctx context.Context, shard string) error {
+	unanchoredAdj, hasAdj, err := s.db.LatestUnanchoredAdjudicationTransition(shard)
+	if err != nil || !hasAdj {
+		return err
+	}
+	var tr core.AdjudicationTransition
+	if err := json.Unmarshal(unanchoredAdj.BodyJSON, &tr); err != nil {
+		return err
+	}
+	postQBytes := decodeHex32(tr.PostStateRoot)
+	if len(postQBytes) != 32 {
+		return fmt.Errorf("memory: invalid adjudication PostStateRoot %q", tr.PostStateRoot)
+	}
+	now := time.Now().Unix()
+	authorPub := strings.ToLower(strings.TrimSpace(s.commitAuthorPubHex(ctx)))
+	prov := core.Provenance{
+		Source:      "adjudication",
+		Time:        now,
+		ModelID:     "nektar-robot-judge/mangle-go",
+		SignerPub:   authorPub,
+		SignerEpoch: s.SignerEpochForPub(authorPub),
+	}
+	if s.port != nil {
+		if sig, sErr := s.port.SignDigest(ctx, core.ProvenanceDigest(unanchoredAdj.BodyJSON, prov)); sErr == nil {
+			prov.Signature = sig
+		}
+	}
+	hdp := core.ComputeHDPV2(unanchoredAdj.BodyJSON, prov)
+	contentSHA := core.SHA256(unanchoredAdj.BodyJSON)
+	leaf := core.ComputeTraceLeafEnvelope(hdp, contentSHA, postQBytes)
+	return s.db.RunRepoTx(func(rt *store.RepoTx) error {
+		_, _, aErr := rt.AppendFragment(store.FragmentRecord{
+			Shard:          shard,
+			RecordClass:    string(core.RecordClassTrace),
+			Level:          0,
+			Class:          ClassAdjudicationCheckpoint,
+			Public:         true,
+			HDP:            core.ToHex(hdp),
+			Leaf:           core.ToHex(leaf),
+			MPERoot:        core.ToHex(core.Zero32Bytes()),
+			ContentSHA256:  core.ToHex(contentSHA),
+			TransitionHash: tr.PostStateRoot,
+			Ciphertext:     unanchoredAdj.BodyJSON,
+			Data:           unanchoredAdj.BodyJSON,
+			Provenance:     core.SerializeProvenance(prov),
+			CreatedAt:      now,
+		})
+		return aErr
+	})
+}
+
 // AnchorShard commits all unanchored fragments in shard into a real NektarAnchor BSV transaction,
 // enforcing Merkle Automaton StateHash (Q_n) chaining and O(log N) MmrRoot accumulation on-chain,
 // serialized per-shard with durable pre-broadcast pending_anchors persistence, guarded by SpendGuard.
@@ -450,8 +509,17 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 	defer unlock()
 
 	unanchored, err := s.db.ListUnanchored(shard)
-	if err != nil || len(unanchored) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if len(unanchored) == 0 {
+		if cErr := s.ensureAdjudicationCheckpointFragmentLocked(ctx, shard); cErr != nil {
+			return nil, cErr
+		}
+		unanchored, err = s.db.ListUnanchored(shard)
+		if err != nil || len(unanchored) == 0 {
+			return nil, err
+		}
 	}
 	unanchored = s.filterAnchorableFragments(shard, unanchored)
 	if len(unanchored) == 0 {
@@ -576,6 +644,9 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 	}
 	if err := s.db.RecordBatchAnchor(batch, seqs); err != nil {
 		return nil, err
+	}
+	if _, maxAdjSeq, aErr := s.db.LatestAdjudicationPostStateRoot(shard); aErr == nil && maxAdjSeq > 0 {
+		_ = s.db.MarkAdjudicationTransitionsAnchored(shard, maxAdjSeq, batch.N, batch.TxID)
 	}
 	s.recordAnchorTag(ctx, shard, batch)
 	s.invalidateProjectionCache()

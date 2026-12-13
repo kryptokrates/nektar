@@ -9,23 +9,59 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 )
 
-const maxTransitionBytes = 160
+const (
+	maxTransitionBytes   = 160
+	maxHeadingTokenCount = 5
+)
 
-// forbiddenTransitionWords blocks negations, epistemic reversals, hedges, and sentiment inversions
-// so an untrusted external LLM cannot inject "However, Alice actually hates this:" before a verified slot.
-var forbiddenTransitionWords = map[string]bool{
-	"not": true, "no": true, "never": true, "none": true, "neither": true, "nor": true,
-	"without": true, "except": true, "unless": true, "however": true, "but": true,
-	"although": true, "though": true, "despite": true, "contrary": true, "instead": true,
-	"actually": true, "false": true, "wrong": true, "untrue": true, "denied": true,
-	"reject": true, "rejected": true, "forbidden": true, "illegal": true, "invalid": true,
-	"hate": true, "hates": true, "dislike": true, "dislikes": true, "fake": true,
-	"unverified": true, "revoked": true, "expired": true, "cancelled": true, "canceled": true,
+// allowedDiscourseConnectors is the closed, finite grammar of non-evidential discourse glue
+// permitted in ModeSlotCompiled (optional trailing ':' or '.'). Any arbitrary natural-language
+// clause outside this grammar (even if digit-free, e.g. "Alice transferred ownership to Bob")
+// is deterministically rejected so zero unverified factual claims can ever enter slot_compiled output.
+var allowedDiscourseConnectors = map[string]bool{
+	"based on the verified record":      true,
+	"from the committed law book":       true,
+	"according to the verified record":  true,
+	"verified premises":                 true,
+	"verified facts":                    true,
+	"verified record":                   true,
+	"applicable facts":                  true,
+	"applicable rules":                  true,
+	"derived conclusion":                true,
+	"formal verdict":                    true,
+	"in addition":                       true,
+	"furthermore":                       true,
+	"moreover":                          true,
+	"specifically":                      true,
+	"therefore":                         true,
+	"consequently":                      true,
+	"accordingly":                       true,
+	"summary":                           true,
+	"conclusion":                        true,
+	"details":                           true,
+	"evidence":                          true,
+	"findings":                          true,
+	"finding":                           true,
+	"section":                           true,
 }
 
-// ValidateTransitionText enforces the strict no-new-claims guard on untrusted LLM discourse glue.
-// Allowed: short, neutral headings/connectors (<=160 bytes, zero digits/numbers, zero negations/reversals,
-// zero control characters, zero bracketed citation spoofing like `[E999]`).
+// allowedStructuralHeadingWords is the finite vocabulary of neutral structural nouns/adjectives
+// permitted in 1..5 word section headings (e.g. "Device Preference", "Compliance Finding").
+var allowedStructuralHeadingWords = map[string]bool{
+	"device": true, "preference": true, "preferences": true, "verified": true, "record": true,
+	"records": true, "fact": true, "facts": true, "law": true, "book": true, "policy": true,
+	"policies": true, "compliance": true, "adjudication": true, "verdict": true, "output": true,
+	"finding": true, "findings": true, "assessment": true, "authorization": true, "clearance": true,
+	"financial": true, "limit": true, "limits": true, "role": true, "roles": true, "escrow": true,
+	"settlement": true, "audit": true, "summary": true, "section": true, "conclusion": true,
+	"details": true, "evidence": true, "obligation": true, "obligations": true, "prohibition": true,
+	"prohibitions": true, "permission": true, "permissions": true, "temporal": true, "status": true,
+	"report": true, "decision": true, "rule": true, "rules": true, "governance": true,
+	"risk": true, "profile": true, "identity": true, "scope": true, "overview": true, "and": true, "of": true,
+}
+
+// ValidateTransitionText enforces the closed finite discourse-connector & structural-heading grammar
+// on untrusted LLM discourse glue (zero digits, zero brackets, zero negations, zero open-ended prose claims).
 func ValidateTransitionText(text string) error {
 	clean := strings.TrimSpace(text)
 	if clean == "" {
@@ -45,9 +81,17 @@ func ValidateTransitionText(text string) error {
 			return errors.New("render: transition contains control character")
 		}
 	}
-	for _, tok := range splitWordsLower(clean) {
-		if forbiddenTransitionWords[tok] || strings.HasSuffix(tok, "n't") {
-			return fmt.Errorf("render: transition contains forbidden negation/reversal token %q", tok)
+	normPhrase := strings.ToLower(strings.TrimSpace(strings.TrimRight(clean, ":.")))
+	if allowedDiscourseConnectors[normPhrase] {
+		return nil
+	}
+	words := splitWordsLower(clean)
+	if len(words) == 0 || len(words) > maxHeadingTokenCount {
+		return fmt.Errorf("render: transition %q rejected by closed discourse-connector grammar", clean)
+	}
+	for _, w := range words {
+		if !allowedStructuralHeadingWords[w] {
+			return fmt.Errorf("render: transition token %q outside closed discourse/heading vocabulary", w)
 		}
 	}
 	return nil

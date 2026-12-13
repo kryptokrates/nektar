@@ -12,6 +12,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -23,20 +24,27 @@ type MCPAssertFactInput struct {
 	Ledger     string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Tier       int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0=public/prohibitions, 25=standard, 80=restricted)"`
 	Domain     string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: default)"`
+	Path       string                    `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
 	Atoms      []string                  `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms (raw prose is rejected)"`
 	Assertions []core.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions validated against predicate_schema/3"`
 	Annotation string                    `json:"annotation,omitempty" jsonschema:"Non-executable human display note (never fed to Mangle)"`
+	Refines    []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement/premise edges"`
+	CodePins   []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 	Anchor     bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV NektarAnchor"`
 }
 
 type MCPCommitRuleInput struct {
-	Ledger string   `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
-	Kind   string   `json:"kind,omitempty" jsonschema:"rules (default: tier-sealed Horn clauses) | policy (v2 PolicyDAG)"`
-	Tier   int      `json:"tier,omitempty" jsonschema:"CLKA clearance tier for Horn clauses (0..100)"`
-	Domain string   `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: default)"`
-	Name   string   `json:"name,omitempty" jsonschema:"Optional PolicyDAG name when kind=policy"`
-	Rules  []string `json:"rules" jsonschema:"Stratified Mangle Horn clauses or PolicyDAG permit/forbid rules"`
-	Anchor bool     `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV"`
+	Ledger   string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
+	Kind     string                    `json:"kind,omitempty" jsonschema:"rules (default: tier-sealed Horn clauses) | policy (v2 PolicyDAG)"`
+	Tier     int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier for Horn clauses (0..100)"`
+	Domain   string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: default)"`
+	Path     string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
+	Name     string                    `json:"name,omitempty" jsonschema:"Optional PolicyDAG name when kind=policy"`
+	Rules    []string                  `json:"rules,omitempty" jsonschema:"Stratified Mangle Horn clauses or PolicyDAG permit/forbid rules"`
+	Axioms   []reasoning.OntologyAxiom `json:"axioms,omitempty" jsonschema:"Optional DL-Lite ontology axioms compiled deterministically into Horn clauses"`
+	Refines  []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement edges"`
+	CodePins []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
+	Anchor   bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV"`
 }
 
 type MCPAdjudicateInput struct {
@@ -50,23 +58,30 @@ type MCPAdjudicateInput struct {
 	PolicyResource       *policy.Resource         `json:"policyResource,omitempty" jsonschema:"Optional PolicyDAG resource"`
 	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty" jsonschema:"Optional PolicyDAG context attributes"`
 	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty" jsonschema:"Optional untrusted LLM PresentationPlan compiled safely via internal/render"`
+	Delegations          []reasoning.Delegation   `json:"delegations,omitempty" jsonschema:"Optional §16 multi-agent signed Delegation records"`
 	ConsensusTimeMS      int64                    `json:"consensusTimeMs,omitempty" jsonschema:"Optional consensus timestamp in unix ms"`
+	MaxDisclosedTier     *int                     `json:"maxDisclosedTier,omitempty" jsonschema:"Optional disclosure tier ceiling; higher-tier citations embed CLKA SealedEnvelopes"`
 }
 
 type MCPLedgerInput struct {
-	Action      string                       `json:"action" jsonschema:"state|transitions|anchor|export_zip|issue_keyring|rotate_epoch|automaton_deploy|automaton_step|automaton_halt|automaton_get"`
-	Ledger      string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
-	KeyRingReq  *lattice.KeyRingRequest      `json:"keyRingRequest,omitempty" jsonschema:"For action=issue_keyring"`
-	KeyRing     json.RawMessage              `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip"`
-	AutomatonID string                       `json:"automatonId,omitempty" jsonschema:"For automaton_* actions"`
-	DeploySpec  *memory.DeployAutomatonInput `json:"deploySpec,omitempty" jsonschema:"For action=automaton_deploy"`
-	StepSpec    *memory.StepAutomatonInput   `json:"stepSpec,omitempty" jsonschema:"For action=automaton_step"`
+	Action             string                       `json:"action" jsonschema:"state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get"`
+	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
+	Predicates         []string                     `json:"predicates,omitempty" jsonschema:"Optional predicate filter for action=instance_dag"`
+	KeyRingReq         *lattice.KeyRingRequest      `json:"keyRingRequest,omitempty" jsonschema:"For action=issue_keyring"`
+	KeyRing            json.RawMessage              `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
+	DomainEdges        []lattice.DomainEdge         `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
+	CounterpartyPubHex string                       `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
+	AutomatonID        string                       `json:"automatonId,omitempty" jsonschema:"For automaton_* actions"`
+	DeploySpec         *memory.DeployAutomatonInput `json:"deploySpec,omitempty" jsonschema:"For action=automaton_deploy"`
+	StepSpec           *memory.StepAutomatonInput   `json:"stepSpec,omitempty" jsonschema:"For action=automaton_step"`
 }
 
 type MCPVerifyJudgeInput struct {
-	Action               string          `json:"action,omitempty" jsonschema:"bundle|token|lawbook (default: auto-detect)"`
+	Action               string          `json:"action,omitempty" jsonschema:"bundle|token|lawbook|instance_dag (default: auto-detect)"`
 	Token                string          `json:"token,omitempty" jsonschema:"nektarr1.* receipt token"`
 	Bundle               json.RawMessage `json:"bundle,omitempty" jsonschema:"Standalone .receipt.json AuditBundle JSON object"`
+	InstanceDAG          json.RawMessage `json:"instanceDag,omitempty" jsonschema:"Signed §17 InstanceDAGBundle JSON object"`
+	DisclosureKeyRing    json.RawMessage `json:"disclosureKeyRing,omitempty" jsonschema:"Optional higher-tier GGM KeyRing JSON to decrypt redacted SealedEnvelopes offline"`
 	LawBookZipBase64     string          `json:"lawBookZipBase64,omitempty" jsonschema:"Base64-encoded signed .zip Law Book archive"`
 	QueryAtom            string          `json:"queryAtom,omitempty" jsonschema:"Optional query atom for independent offline .zip Law Book replay"`
 	ExpectedIssuerPubHex string          `json:"expectedIssuerPubHex,omitempty" jsonschema:"Optional pinned issuer pubkey hex"`
@@ -92,9 +107,12 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 		Shard:      in.Ledger,
 		Tier:       in.Tier,
 		Domain:     in.Domain,
+		Path:       in.Path,
 		Atoms:      in.Atoms,
 		Assertions: in.Assertions,
 		Annotation: in.Annotation,
+		Refines:    in.Refines,
+		CodePins:   in.CodePins,
 		Anchor:     in.Anchor,
 	})
 }
@@ -116,11 +134,15 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 		}, nil
 	}
 	return tb.mem.CommitRules(ctx, memory.CommitRulesInput{
-		Shard:  in.Ledger,
-		Tier:   in.Tier,
-		Domain: in.Domain,
-		Rules:  in.Rules,
-		Anchor: in.Anchor,
+		Shard:    in.Ledger,
+		Tier:     in.Tier,
+		Domain:   in.Domain,
+		Path:     in.Path,
+		Rules:    in.Rules,
+		Axioms:   in.Axioms,
+		Refines:  in.Refines,
+		CodePins: in.CodePins,
+		Anchor:   in.Anchor,
 	})
 }
 
@@ -151,7 +173,9 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		PolicyResource:       in.PolicyResource,
 		ContextAttrs:         in.ContextAttrs,
 		PresentationPlan:     in.PresentationPlan,
+		Delegations:          in.Delegations,
 		ConsensusTimeMS:      in.ConsensusTimeMS,
+		MaxDisclosedTier:     in.MaxDisclosedTier,
 	})
 }
 
@@ -161,6 +185,8 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		switch {
 		case strings.TrimSpace(in.LawBookZipBase64) != "":
 			act = "lawbook"
+		case len(in.InstanceDAG) > 0 && string(in.InstanceDAG) != "null":
+			act = "instance_dag"
 		case len(in.Bundle) > 0 && string(in.Bundle) != "null":
 			act = "bundle"
 		default:
@@ -168,6 +194,18 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		}
 	}
 	switch act {
+	case "instance_dag":
+		if len(in.InstanceDAG) == 0 || string(in.InstanceDAG) == "null" {
+			return nil, errors.New("verify action=instance_dag requires instanceDag")
+		}
+		var b verifycore.InstanceDAGBundle
+		if err := json.Unmarshal(in.InstanceDAG, &b); err != nil {
+			return nil, fmt.Errorf("invalid InstanceDAGBundle JSON: %w", err)
+		}
+		if err := verifycore.VerifyInstanceDAGSigned(&b); err != nil {
+			return map[string]any{"ok": false, "verdict": "red", "reason": err.Error()}, nil
+		}
+		return map[string]any{"ok": true, "verdict": "green", "shard": b.Shard, "headMmrRoot": b.HeadMMRRoot, "vertexCount": len(b.Vertices)}, nil
 	case "lawbook":
 		zipBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.LawBookZipBase64))
 		if err != nil {
@@ -185,9 +223,19 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		if err := json.Unmarshal(in.Bundle, &b); err != nil {
 			return nil, fmt.Errorf("invalid AuditBundle JSON: %w", err)
 		}
+		dkr, err := decodeOptionalKeyRing(in.DisclosureKeyRing)
+		if err != nil {
+			return nil, err
+		}
+		var dman map[string]*lattice.Manifest
+		if dkr != nil && b.Adjudication != nil && b.Adjudication.Shard != "" {
+			dman, _ = tb.mem.BuildGGMManifests(ctx, b.Adjudication.Shard)
+		}
 		return verifycore.VerifyAuditBundle(ctx, &b, verifycore.AuditVerifyOptions{
-			OfflineStructural: in.OfflineStructural,
-			AllowUnanchored:   in.AllowUnanchored,
+			OfflineStructural:   in.OfflineStructural,
+			AllowUnanchored:     in.AllowUnanchored,
+			DisclosureKeyRing:   dkr,
+			DisclosureManifests: dman,
 		})
 	case "token":
 		if strings.TrimSpace(in.Token) == "" {
@@ -230,6 +278,15 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			"zipBase64":     base64.StdEncoding.EncodeToString(zipBytes),
 			"archiveBytes":  len(zipBytes),
 		}, nil
+	case "instance_dag":
+		kr, err := decodeOptionalKeyRing(in.KeyRing)
+		if err != nil {
+			return nil, err
+		}
+		return tb.mem.InstanceDAGWithOptions(ctx, sh, memory.InstanceDAGOptions{
+			Predicates: in.Predicates,
+			KeyRing:    kr,
+		}, policy.Principal{})
 	case "issue_keyring":
 		if in.KeyRingReq == nil {
 			return nil, errors.New("ledger action=issue_keyring requires keyRingRequest")
@@ -241,6 +298,18 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			return nil, err
 		}
 		return map[string]any{"ledger": sh, "epoch": ep}, nil
+	case "get_domains":
+		return map[string]any{"ledger": sh, "edges": tb.mem.DomainHierarchy(sh)}, nil
+	case "set_domains":
+		if err := tb.mem.SetDomainHierarchy(sh, in.DomainEdges); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "ledger": sh, "edges": tb.mem.DomainHierarchy(sh)}, nil
+	case "set_counterparty":
+		if err := tb.mem.SetCounterpartyPub(sh, in.CounterpartyPubHex); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "ledger": sh, "counterpartyPubHex": strings.ToLower(strings.TrimSpace(in.CounterpartyPubHex))}, nil
 	case "automaton_deploy":
 		if in.DeploySpec == nil {
 			return nil, errors.New("ledger action=automaton_deploy requires deploySpec")

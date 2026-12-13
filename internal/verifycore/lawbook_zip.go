@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -49,26 +50,33 @@ type LawBookArchiveManifest struct {
 	TruthNote       string `json:"truthNote"`
 }
 
-// LawBookArchiveProof binds the manifest digest via ECDSA and includes per-tier ABox & RulesDAG commitments.
+// LawBookArchiveProof binds the manifest digest via ECDSA and includes per-tier ABox & RulesDAG commitments
+// plus optional §19 key-rotation chain & non-revocation SMT proofs.
 type LawBookArchiveProof struct {
-	ManifestDigest       string                        `json:"manifestDigest"`
-	IssuerPub            string                        `json:"issuerPub,omitempty"`
-	IssuerSig            string                        `json:"issuerSig,omitempty"`
-	ABoxTierCommitments  []core.ABoxTierCommitment     `json:"aboxTierCommitments,omitempty"`
+	ManifestDigest       string                          `json:"manifestDigest"`
+	IssuerPub            string                          `json:"issuerPub,omitempty"`
+	IssuerSig            string                          `json:"issuerSig,omitempty"`
+	GenesisIssuerPub     string                          `json:"genesisIssuerPub,omitempty"`
+	RotationChain        []contracts.RotationCert        `json:"rotationChain,omitempty"`
+	RevocationProofs     []AuditRevocationProof          `json:"revocationProofs,omitempty"`
+	ABoxTierCommitments  []core.ABoxTierCommitment       `json:"aboxTierCommitments,omitempty"`
 	TierRulesCommitments []reasoning.TierRulesCommitment `json:"tierRulesCommitments,omitempty"`
 }
 
 // LawBookZipInput holds plain ground Mangle atoms, stratified Horn clauses, and PolicyDAG rules
 // to package into a deterministic, human-readable, offline-verifiable `.zip` Law Book archive.
 type LawBookZipInput struct {
-	Shard         string
-	ExportedAt    int64
-	ClearanceRoot string
-	FactsByTier   map[int][]string
-	RulesByTier   map[int][]string
-	PolicyRules   []string
-	IssuerPubHex  string
-	SignDigest    func(digest32 []byte) ([]byte, error)
+	Shard            string
+	ExportedAt       int64
+	ClearanceRoot    string
+	FactsByTier      map[int][]string
+	RulesByTier      map[int][]string
+	PolicyRules      []string
+	IssuerPubHex     string
+	GenesisIssuerPub string
+	RotationChain    []contracts.RotationCert
+	RevocationProofs []AuditRevocationProof
+	SignDigest       func(digest32 []byte) ([]byte, error)
 }
 
 // LawBookZipVerifyResult reports offline verification of a `.zip` Law Book archive.
@@ -284,6 +292,9 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 	proof := LawBookArchiveProof{
 		ManifestDigest:       hex.EncodeToString(digest),
 		IssuerPub:            manifest.IssuerPub,
+		GenesisIssuerPub:     strings.ToLower(strings.TrimSpace(in.GenesisIssuerPub)),
+		RotationChain:        in.RotationChain,
+		RevocationProofs:     in.RevocationProofs,
 		ABoxTierCommitments:  aboxTierCommits,
 		TierRulesCommitments: tierRuleCommits,
 	}
@@ -566,6 +577,25 @@ func verifyLawBookPolicyRoot(manifest LawBookArchiveManifest, polRules []string)
 	return nil
 }
 
+// IsLawBookZip reports whether zipBytes is a standard Nektar Law Book `.zip` archive (`nektar-lawbook-archive/v2`).
+func IsLawBookZip(zipBytes []byte) bool {
+	files, err := readLawBookZipEntries(zipBytes)
+	if err != nil {
+		return false
+	}
+	manBytes, ok := files[".nektar/manifest.json"]
+	if !ok {
+		return false
+	}
+	var hdr struct {
+		Format string `json:"format"`
+	}
+	if json.Unmarshal(manBytes, &hdr) != nil {
+		return false
+	}
+	return hdr.Format == LawBookArchiveFormat || hdr.Format == "nektar-lawbook/v1"
+}
+
 func verifyLawBookManifestSignature(manifest LawBookArchiveManifest, proof LawBookArchiveProof, expectedIssuerPubHex string) (bool, error) {
 	digest, err := ComputeLawBookManifestDigest(manifest)
 	if err != nil {
@@ -576,16 +606,39 @@ func verifyLawBookManifestSignature(manifest LawBookArchiveManifest, proof LawBo
 		return false, errors.New("lawbook_zip: manifestDigest mismatch in .nektar/proof.json")
 	}
 	pubHex := strings.TrimSpace(manifest.IssuerPub)
+	if pubHex == "" || strings.TrimSpace(proof.IssuerSig) == "" {
+		return false, errors.New("lawbook_zip: signed Law Book requires non-empty issuerPub and issuerSig")
+	}
+	if len(proof.RotationChain) > 0 {
+		genPub := strings.TrimSpace(proof.GenesisIssuerPub)
+		if genPub == "" {
+			return false, errors.New("lawbook_zip: rotationChain present without genesisIssuerPub")
+		}
+		activePub, rErr := contracts.VerifyRotationCertChain(genPub, proof.RotationChain)
+		if rErr != nil {
+			return false, fmt.Errorf("lawbook_zip: rotationChain invalid: %w", rErr)
+		}
+		if !strings.EqualFold(activePub, pubHex) {
+			return false, fmt.Errorf("lawbook_zip: active rotated key %s mismatches manifest issuerPub %s", activePub, pubHex)
+		}
+	}
 	if strings.TrimSpace(expectedIssuerPubHex) != "" {
-		if !strings.EqualFold(pubHex, strings.TrimSpace(expectedIssuerPubHex)) {
+		want := strings.TrimSpace(expectedIssuerPubHex)
+		if !strings.EqualFold(pubHex, want) && !strings.EqualFold(strings.TrimSpace(proof.GenesisIssuerPub), want) {
 			return false, errors.New("lawbook_zip: issuer pubkey mismatch")
 		}
 	}
-	if strings.TrimSpace(proof.IssuerSig) == "" {
-		if strings.TrimSpace(expectedIssuerPubHex) != "" {
-			return false, errors.New("lawbook_zip: expected signed archive but issuerSig is empty")
+	for _, rp := range proof.RevocationProofs {
+		if rp.SMTProof == nil || rp.SMTProof.Included {
+			return false, fmt.Errorf("lawbook_zip: signer %s is revoked or missing SMT non-revocation proof", rp.KeyID)
 		}
-		return false, nil
+		kd := RevocationKeyDigest(rp.KeyID)
+		if !strings.EqualFold(rp.SMTProof.KeyHex, hex.EncodeToString(kd[:])) {
+			return false, fmt.Errorf("lawbook_zip: SMT proof key mismatch for %s", rp.KeyID)
+		}
+		if err := core.VerifySMTProof(rp.SMTProof, strings.TrimSpace(rp.SMTRootHex)); err != nil {
+			return false, fmt.Errorf("lawbook_zip: invalid SMT non-revocation proof for %s: %w", rp.KeyID, err)
+		}
 	}
 	sigBytes, err := hex.DecodeString(strings.TrimSpace(proof.IssuerSig))
 	if err != nil {
@@ -611,10 +664,12 @@ func ReplayQueryAgainstLawBookZip(zipBytes []byte, queryAtom, expectedIssuerPubH
 	}
 
 	var facts []reasoning.CommittedFact
+	var plainFactAtoms []string
 	var seq int64
 	for _, tier := range ver.ABoxIndex.TierOrder {
 		for _, f := range ver.FactsByTier[tier] {
 			seq++
+			plainFactAtoms = append(plainFactAtoms, f)
 			facts = append(facts, reasoning.CommittedFact{
 				Atom: f,
 				Ref:  reasoning.FragmentRef{Shard: ver.Manifest.Shard, Seq: seq},
@@ -623,6 +678,9 @@ func ReplayQueryAgainstLawBookZip(zipBytes []byte, queryAtom, expectedIssuerPubH
 	}
 	var rules []reasoning.CommittedRule
 	for _, r := range reasoning.BuiltinLawBookRules() {
+		rules = append(rules, reasoning.CommittedRule{RuleText: r, RuleHash: reasoning.ComputeRuleHash(r)})
+	}
+	for _, r := range reasoning.BuiltinTemporalBridgeRulesForFacts(plainFactAtoms) {
 		rules = append(rules, reasoning.CommittedRule{RuleText: r, RuleHash: reasoning.ComputeRuleHash(r)})
 	}
 	for _, tier := range ver.RulesDAG.TierOrder {

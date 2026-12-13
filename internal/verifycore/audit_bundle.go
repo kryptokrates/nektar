@@ -12,6 +12,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/artifactsig"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -39,6 +40,7 @@ type AuditFragmentEvidence struct {
 	AcceptedAtoms       []string                       `json:"acceptedAtoms,omitempty"`
 	UnanchoredDraft     bool                           `json:"unanchoredDraft,omitempty"`
 	RedactedPlaintext   bool                           `json:"redactedPlaintext,omitempty"`
+	SealedEnvelope      *lattice.SealedEnvelope        `json:"sealedEnvelope,omitempty"`
 	ClaimProof          *core.SelectiveDisclosureProof `json:"claimProof,omitempty"`
 	DisclosedOpenings   []DisclosedClaimOpening        `json:"disclosedOpenings,omitempty"`
 	DisclosedAssertions []DisclosedAssertionOpening    `json:"disclosedAssertions,omitempty"`
@@ -80,6 +82,7 @@ type AuditBundle struct {
 	PolicyDAGRoot     string                             `json:"policyDagRoot,omitempty"`
 	PolicyPrincipal   policy.Principal                   `json:"policyPrincipal,omitempty"`
 	PolicyDAGProofs   map[string]*policy.PolicyDAGProof  `json:"policyDagProofs,omitempty"`
+	AuthzReceipt      *policy.DecisionReceipt            `json:"authzReceipt,omitempty"`
 	GenesisIssuerPub  string                             `json:"genesisIssuerPub,omitempty"`
 	RotationChain     []contracts.RotationCert           `json:"rotationChain,omitempty"`
 	RotationProofs    []*contracts.ProofBundle           `json:"rotationProofs,omitempty"`
@@ -92,11 +95,21 @@ type AuditBundle struct {
 	ABoxTierInclusions       []core.ABoxTierInclusionProof          `json:"aboxTierInclusions,omitempty"`
 	ABoxNonMembershipProofs  []core.ABoxNonMembershipProof          `json:"aboxNonMembershipProofs,omitempty"`
 	ABoxNoNewerEpochProofs   []core.ABoxNoNewerEpochProof           `json:"aboxNoNewerEpochProofs,omitempty"`
+	ABoxPrefixSliceProofs    []core.ABoxPrefixSliceProof            `json:"aboxPrefixSliceProofs,omitempty"`
 	PredicatePartitionProofs []core.PredicatePartitionProof         `json:"predicatePartitionProofs,omitempty"`
 	RulesRoot                string                                 `json:"rulesRoot,omitempty"`
 	TierRulesProofs          []reasoning.TierRulesProof             `json:"tierRulesProofs,omitempty"`
 	Adjudication             *core.AdjudicationTransition           `json:"adjudication,omitempty"`
 	AdjudicationChain        []core.AdjudicationTransition          `json:"adjudicationChain,omitempty"`
+	AdjudicationAnchorMeta   *core.BatchAnchorMeta                  `json:"adjudicationAnchorMeta,omitempty"`
+	AdjudicationAnchorBEEF   []byte                                 `json:"adjudicationAnchorBeef,omitempty"`
+	ConsensusTimeMS          int64                                  `json:"consensusTimeMs,omitempty"`
+	ConsensusHeight          int64                                  `json:"consensusHeight,omitempty"`
+	ConsensusHeaderHex       string                                 `json:"consensusHeaderHex,omitempty"`
+	DerivedTier              int                                    `json:"derivedTier,omitempty"`
+	PartiallyRedacted        bool                                   `json:"partiallyRedacted,omitempty"`
+	SealedDerivations        *lattice.SealedEnvelope                `json:"sealedDerivations,omitempty"`
+	CausalityTrail           []string                               `json:"causalityTrail,omitempty"`
 	ProvenAssertions         []core.CanonicalAssertion              `json:"provenAssertions,omitempty"`
 	CompiledOutput           *render.CompiledOutput                 `json:"compiledOutput,omitempty"`
 	AttestationOnly          bool                                   `json:"attestationOnly,omitempty"`
@@ -114,6 +127,8 @@ type AuditVerifyOptions struct {
 	ExpectedNetwork      string                                                   // optional active BSV network ("main" | "testnet") enforced fail-closed
 	TrustedPolicyDAGRoot string                                                   // optional pinned PolicyDAG root required by the external verifier
 	ExpectedGenesisPub   string                                                   // optional pinned genesis issuer pubkey hex (verified via RotationChain -> Receipt.IssuerPub)
+	DisclosureKeyRing    *lattice.KeyRing                                         // optional higher-tier GGM KeyRing to decrypt redacted SealedEnvelopes for trustless replay
+	DisclosureManifests  map[string]*lattice.Manifest                             // optional GGM domain-DAG manifests accompanying DisclosureKeyRing
 	ResolveHandlePub     func(ctx context.Context, handle string) (string, error) // optional bfinger/BRC-169 handle -> pubkey resolver; mismatches fail closed
 }
 
@@ -147,6 +162,9 @@ type AuditBundleVerification struct {
 	RotationVerified         bool   `json:"rotationVerified,omitempty"`
 	AdjudicationVerdict      string `json:"adjudicationVerdict,omitempty"`
 	AdjudicationVerified     bool   `json:"adjudicationVerified,omitempty"`
+	AuthzReceiptVerified     bool   `json:"authzReceiptVerified,omitempty"`
+	DerivedTier              int    `json:"derivedTier,omitempty"`
+	PartiallyRedacted        bool   `json:"partiallyRedacted,omitempty"`
 	CompiledOutputVerified   bool   `json:"compiledOutputVerified,omitempty"`
 	AttestationOnly          bool   `json:"attestationOnly,omitempty"`
 	HonestyNote              string `json:"honestyNote,omitempty"`
@@ -283,9 +301,20 @@ func reconstructDisclosedOpeningsText(ev AuditFragmentEvidence) string {
 	return strings.Join(parts, "\n")
 }
 
+func isAllowedSealedRedactedCitation(ev AuditFragmentEvidence) bool {
+	if ev.SealedEnvelope == nil || len(ev.Data) > 0 || strings.TrimSpace(ev.CiphertextSHA256) == "" {
+		return false
+	}
+	ctBytes, err := hex.DecodeString(strings.TrimSpace(ev.SealedEnvelope.Ciphertext))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(core.ToHex(core.ComputeEH(ctBytes)), strings.TrimSpace(ev.CiphertextSHA256))
+}
+
 func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedactedPlaintext bool) (string, error) {
 	if ev.RedactedPlaintext {
-		if !allowRedactedPlaintext && !isAllowedOnlyMeRedactedCitation(ev) {
+		if !allowRedactedPlaintext && !isAllowedOnlyMeRedactedCitation(ev) && !isAllowedSealedRedactedCitation(ev) {
 			return "", fmt.Errorf("fragment %s#%d redactedPlaintext is forbidden on direct citations/rules", ev.Shard, ev.Seq)
 		}
 		if strings.TrimSpace(ev.CiphertextSHA256) == "" || len(ev.Data) > 0 {
@@ -416,8 +445,26 @@ func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragment
 		}
 	}
 	txt := string(ev.Data)
-	if ev.RedactedPlaintext && len(ev.Data) == 0 && len(ev.DisclosedOpenings) > 0 {
-		txt = reconstructDisclosedOpeningsText(ev)
+	if ev.RedactedPlaintext && len(ev.Data) == 0 {
+		if ev.SealedEnvelope != nil && opts.DisclosureKeyRing != nil {
+			if err := lattice.VerifyKeyRingSignature(opts.DisclosureKeyRing, ""); err != nil {
+				return "", "", fmt.Errorf("fragment %s#%d invalid DisclosureKeyRing: %w", ev.Shard, ev.Seq, err)
+			}
+			plain, okOpen, oErr := lattice.OpenWithKeyRing(ev.SealedEnvelope, opts.DisclosureKeyRing, opts.DisclosureManifests)
+			if oErr != nil {
+				return "", "", fmt.Errorf("fragment %s#%d OpenWithKeyRing failed: %w", ev.Shard, ev.Seq, oErr)
+			}
+			if okOpen {
+				hdpBytes, _ := hex.DecodeString(strings.TrimSpace(ev.HDP))
+				if len(ev.Provenance) == 0 || !core.VerifyHDP(plain, ev.Provenance, hdpBytes) {
+					return "", "", fmt.Errorf("fragment %s#%d unlocked SealedEnvelope HDP mismatch", ev.Shard, ev.Seq)
+				}
+				txt = string(plain)
+			}
+		}
+		if txt == "" && len(ev.DisclosedOpenings) > 0 {
+			txt = reconstructDisclosedOpeningsText(ev)
+		}
 	}
 	if len(ev.AcceptedAtoms) > 0 {
 		txt = strings.TrimRight(txt, "\n") + "\n" + strings.Join(ev.AcceptedAtoms, "\n")
@@ -762,7 +809,7 @@ func bundleHasAnchoredEvidence(bundle *AuditBundle) bool {
 	if bundle == nil {
 		return false
 	}
-	if bundle.ReceiptProof != nil || len(bundle.RotationProofs) > 0 {
+	if bundle.ReceiptProof != nil || len(bundle.RotationProofs) > 0 || len(bundle.AdjudicationAnchorBEEF) > 0 {
 		return true
 	}
 	if bundle.PolicyFragment != nil && !bundle.PolicyFragment.UnanchoredDraft {
@@ -955,6 +1002,7 @@ func verifyAuditCitationsRulesAndClaims(
 	}
 	factsByRef := make(map[reasoning.FragmentRef]verifiedFactInfo, len(bundle.Citations))
 	verifiedEvByKey := make(map[string]verifiedFactInfo, len(bundle.Citations))
+	hasUndisclosedRedactedCitation := false
 	for _, ref := range bundle.Receipt.FragmentRefs {
 		key := refKeyStr(ref)
 		ev, ok := bundle.Citations[key]
@@ -966,6 +1014,9 @@ func verifyAuditCitationsRulesAndClaims(
 			txt, anchorState, err := verifyAuditFragmentEvidence(ctx, ev, opts)
 			if err != nil {
 				return fail(err.Error())
+			}
+			if ev.RedactedPlaintext && strings.TrimSpace(txt) == "" {
+				hasUndisclosedRedactedCitation = true
 			}
 			switch anchorState {
 			case "mined":
@@ -1038,14 +1089,51 @@ func verifyAuditCitationsRulesAndClaims(
 	if err := verifyAuditABoxAndTierRulesOffline(bundle, out); err != nil {
 		return fail(err.Error())
 	}
-	if err := verifyAuditAdjudicationAndRenderOffline(bundle, out); err != nil {
+	if err := verifyAuditAdjudicationAndRenderOffline(ctx, bundle, opts, out); err != nil {
+		return fail(err.Error())
+	}
+	if err := injectVerifiedConsensusClockFacts(bundle, factsByRef); err != nil {
 		return fail(err.Error())
 	}
 	tierRuleHashes, tierCommittedRules := collectVerifiedTierRules(bundle)
 	committedRules = append(committedRules, tierCommittedRules...)
 	negSnapshotFacts = append(negSnapshotFacts, collectVerifiedPartitionFacts(bundle)...)
+	derivRcp := bundle.Receipt
+	if bundle.SealedDerivations != nil && len(derivRcp.Derivations) == 0 {
+		if opts.DisclosureKeyRing == nil {
+			hasUndisclosedRedactedCitation = true
+		} else {
+			plainDeriv, okOpen, oErr := lattice.OpenWithKeyRing(bundle.SealedDerivations, opts.DisclosureKeyRing, opts.DisclosureManifests)
+			if oErr != nil {
+				return fail(fmt.Sprintf("AuditBundle SealedDerivations OpenWithKeyRing failed: %v", oErr))
+			}
+			if !okOpen {
+				hasUndisclosedRedactedCitation = true
+			} else {
+				var openedSteps []reasoning.DerivationStep
+				if err := json.Unmarshal(plainDeriv, &openedSteps); err != nil || len(openedSteps) == 0 {
+					return fail("AuditBundle SealedDerivations malformed JSON")
+				}
+				if bundle.Adjudication != nil {
+					gotDig, dErr := reasoning.ComputeDerivationDigest(&openedSteps[0])
+					if dErr != nil || !strings.EqualFold(gotDig, bundle.Adjudication.DerivationDigest) {
+						return fail("AuditBundle unlocked SealedDerivations digest mismatches AdjudicationTransition.DerivationDigest")
+					}
+				}
+				derivRcp.Derivations = openedSteps
+			}
+		}
+	}
+	if hasUndisclosedRedactedCitation {
+		out.OK = true
+		out.Verdict = VerdictPartiallyRedactedAttestation
+		out.PartiallyRedacted = true
+		out.AttestationOnly = true
+		out.HonestyNote = PartiallyRedactedAttestationHonestyNote
+		return out, nil
+	}
 	if err := verifyAuditDerivationsOffline(auditDerivCtx{
-		rcp:                    &bundle.Receipt,
+		rcp:                    &derivRcp,
 		factsByRef:             factsByRef,
 		ruleHashesByRef:        ruleHashesByRef,
 		verifiedTierRuleHashes: tierRuleHashes,
@@ -1158,6 +1246,16 @@ func verifyAuditABoxAndTierRulesOffline(bundle *AuditBundle, out *AuditBundleVer
 		}
 		if err := core.VerifyNoNewerEpochProof(p, tr); err != nil {
 			return fmt.Errorf("AuditBundle ABox no-newer-epoch proof %d failed: %w", i, err)
+		}
+		out.ABoxProofsVerified++
+	}
+	for i := range bundle.ABoxPrefixSliceProofs {
+		p := &bundle.ABoxPrefixSliceProofs[i]
+		if _, tErr := resolveAuditABoxTierRoot(bundle.ABoxRoot, verifiedTierRoots, p.Tier, p.TierProof.Commitment.TierRootHex); tErr != nil {
+			return tErr
+		}
+		if err := core.VerifyABoxPrefixSliceProof(p, bundle.ABoxRoot); err != nil {
+			return fmt.Errorf("AuditBundle ABox prefix-slice proof %d (%s) failed: %w", i, p.Predicate, err)
 		}
 		out.ABoxProofsVerified++
 	}

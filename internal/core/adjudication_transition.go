@@ -28,25 +28,29 @@ func ValidAdjudicationVerdict(v AdjudicationVerdict) bool {
 //   q_i = DSHA256(TagAdjudicationV2 || q_{i-1} || sigma_i || ABoxRoot || Psi || pi || K || H(Pi_i) || out_i || verdict)
 // and is ECDSA-signed by the Robot Judge node key and bound to NektarAnchor.StateHash.
 type AdjudicationTransition struct {
-	Version          uint64              `json:"v"`
-	ID               string              `json:"id"`                       // RFC 9562 UUIDv7
-	Shard            string              `json:"shard"`                    // Law Book shard
-	Seq              uint64              `json:"seq"`                      // strictly monotonic 1..N per shard
-	QueryAtom        string              `json:"queryAtom"`                // canonical ground Mangle query
-	AtAnchor         int64               `json:"atAnchor,omitempty"`       // -1 or 0 = latest; >=0 historical anchor N
-	PreStateRoot     string              `json:"preStateRoot"`             // 64-hex q_{i-1} (64 zeros at Seq=1)
-	InputDigest      string              `json:"inputDigest"`              // 64-hex sigma_i = H(query || atAnchor || ctxAttrs)
-	ABoxRoot         string              `json:"aboxRoot"`                 // 64-hex per-tier ABoxIndex top root
-	RulesRoot        string              `json:"rulesRoot"`                // 64-hex Psi = TieredRulesDAG top root
-	PolicyRoot       string              `json:"policyRoot"`               // 64-hex pi = PolicyDAG v2 root
-	ClearanceRoot    string              `json:"clearanceRoot"`            // 64-hex K = KeyRing scope root
-	Verdict          AdjudicationVerdict `json:"verdict"`                  // PROVEN | DENIED | UNPROVABLE
-	DerivationDigest string              `json:"derivationDigest"`         // 64-hex H(Pi_i) (64 zeros iff UNPROVABLE)
-	OutputDigest     string              `json:"outputDigest"`             // 64-hex H(verdictPayload)
-	PostStateRoot    string              `json:"postStateRoot"`            // 64-hex deterministic q_i
-	TimestampMS      int64               `json:"timestampMs"`              // unix epoch milliseconds
-	SignerPub        string              `json:"signerPub,omitempty"`      // 33-byte compressed secp256k1 pubkey hex
-	SignatureHex     string              `json:"signatureHex,omitempty"`   // low-S DER ECDSA signature over UnsignedDigest
+	Version           uint64              `json:"v"`
+	ID                string              `json:"id"`                          // RFC 9562 UUIDv7
+	Shard             string              `json:"shard"`                       // Law Book shard
+	Seq               uint64              `json:"seq"`                         // strictly monotonic 1..N per shard
+	QueryAtom         string              `json:"queryAtom"`                   // canonical ground Mangle query
+	AtAnchor          int64               `json:"atAnchor,omitempty"`          // -1 or 0 = latest; >=0 historical anchor N
+	PreStateRoot      string              `json:"preStateRoot"`                // 64-hex q_{i-1} (64 zeros at Seq=1)
+	InputDigest       string              `json:"inputDigest"`                 // 64-hex sigma_i = H(query || atAnchor || ctxAttrs)
+	ABoxRoot          string              `json:"aboxRoot"`                    // 64-hex per-tier ABoxIndex top root
+	RulesRoot         string              `json:"rulesRoot"`                   // 64-hex Psi = TieredRulesDAG top root
+	PolicyRoot        string              `json:"policyRoot"`                  // 64-hex pi = PolicyDAG v2 root
+	ClearanceRoot     string              `json:"clearanceRoot"`               // 64-hex K = KeyRing scope root
+	RevocationSMTRoot string              `json:"revocationSmtRoot,omitempty"` // 64-hex §19 SMT root pinned at transition time
+	DerivedTier       int                 `json:"derivedTier,omitempty"`       // max(cited fact tiers, fired rule tiers)
+	Verdict           AdjudicationVerdict `json:"verdict"`                     // PROVEN | DENIED | UNPROVABLE
+	DerivationDigest  string              `json:"derivationDigest"`            // 64-hex H(Pi_i) (64 zeros iff UNPROVABLE)
+	OutputDigest      string              `json:"outputDigest"`                // 64-hex H(verdictPayload)
+	PostStateRoot     string              `json:"postStateRoot"`               // 64-hex deterministic q_i
+	TimestampMS       int64               `json:"timestampMs"`                 // unix epoch milliseconds
+	SignerPub         string              `json:"signerPub,omitempty"`         // 33-byte compressed secp256k1 pubkey hex
+	SignatureHex      string              `json:"signatureHex,omitempty"`      // low-S DER ECDSA signature over UnsignedDigest
+	AnchorBatchN      int64               `json:"anchorBatchN,omitempty"`      // post-anchor BSV batch N (>=0 when anchored)
+	AnchorTxID        string              `json:"anchorTxid,omitempty"`        // post-anchor BSV NektarAnchor txid
 }
 
 // ComputeAdjudicationInputDigest computes deterministic sigma_i = DSHA256("nektar:adj-input:v2" || query || atAnchor || ctxAttrs).
@@ -83,7 +87,7 @@ func ComputeAdjudicationPostStateRoot(t AdjudicationTransition) (string, error) 
 		{"derivationDigest", t.DerivationDigest},
 		{"outputDigest", t.OutputDigest},
 	}
-	parts := make([][]byte, 0, len(fields)+3)
+	parts := make([][]byte, 0, len(fields)+5)
 	parts = append(parts, TagAdjudicationV2, Field([]byte(strings.TrimSpace(t.Shard))), U64LE(t.Seq))
 	for _, f := range fields {
 		if err := validateHex32Lower(f.name, f.val); err != nil {
@@ -93,10 +97,21 @@ func ComputeAdjudicationPostStateRoot(t AdjudicationTransition) (string, error) 
 		parts = append(parts, raw)
 	}
 	parts = append(parts, Field([]byte(t.Verdict)))
+	if revRoot := strings.TrimSpace(t.RevocationSMTRoot); revRoot != "" {
+		if err := validateHex32Lower("revocationSmtRoot", revRoot); err != nil {
+			return "", err
+		}
+		rawRev, _ := hex.DecodeString(revRoot)
+		parts = append(parts, rawRev)
+	}
+	if t.DerivedTier > 0 {
+		parts = append(parts, U32LE(uint32(t.DerivedTier))) // #nosec G115 -- tier bounded [0..100]
+	}
 	return ToHex(DSHA256(Concat(parts...))), nil
 }
 
-// EncodeUnsignedAdjudicationCBOR produces canonical RFC 8949 CBOR bytes over all fields except SignatureHex.
+// EncodeUnsignedAdjudicationCBOR produces canonical RFC 8949 CBOR bytes over all fields except SignatureHex
+// and post-anchor pointers (AnchorBatchN, AnchorTxID).
 func EncodeUnsignedAdjudicationCBOR(t AdjudicationTransition) ([]byte, error) {
 	ts := uint64(max(t.TimestampMS, 0))
 	m := cbor.Map{
@@ -118,6 +133,12 @@ func EncodeUnsignedAdjudicationCBOR(t AdjudicationTransition) ([]byte, error) {
 		{Key: uint64(15), Val: t.PostStateRoot},
 		{Key: uint64(16), Val: ts},
 		{Key: uint64(17), Val: strings.ToLower(strings.TrimSpace(t.SignerPub))},
+	}
+	if revRoot := strings.ToLower(strings.TrimSpace(t.RevocationSMTRoot)); revRoot != "" {
+		m = append(m, cbor.Map{{Key: uint64(18), Val: revRoot}}...)
+	}
+	if t.DerivedTier > 0 {
+		m = append(m, cbor.Map{{Key: uint64(19), Val: uint64(t.DerivedTier)}}...)
 	}
 	return cbor.Encode(m)
 }

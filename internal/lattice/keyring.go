@@ -362,8 +362,14 @@ func (m *Manager) IssueKeyRing(
 	return kr, nil
 }
 
-// VerifyKeyRingSignature verifies ClearanceRoot consistency, grant-scope parity, and optional ECDSA signature.
+// VerifyKeyRingSignature verifies ClearanceRoot consistency, grant-scope parity, and mandatory ECDSA signature.
 func VerifyKeyRingSignature(kr *KeyRing, expectedIssuerPubHex string) error {
+	return VerifyKeyRingSignatureAt(kr, expectedIssuerPubHex, 0)
+}
+
+// VerifyKeyRingSignatureAt verifies ClearanceRoot consistency, grant-scope parity, mandatory non-empty ECDSA signature,
+// and (when nowUnix > 0 and ExpiresAt > 0) temporal validity `nowUnix <= ExpiresAt`.
+func VerifyKeyRingSignatureAt(kr *KeyRing, expectedIssuerPubHex string, nowUnix int64) error {
 	if kr == nil {
 		return errors.New("lattice: nil KeyRing")
 	}
@@ -377,15 +383,18 @@ func VerifyKeyRingSignature(kr *KeyRing, expectedIssuerPubHex string) error {
 	if len(kr.Grants) != len(kr.Scope.Grants) {
 		return errors.New("lattice: KeyRing grants length mismatches scope")
 	}
+	if nowUnix > 0 && kr.Scope.ExpiresAt > 0 && nowUnix > kr.Scope.ExpiresAt {
+		return fmt.Errorf("lattice: KeyRing expired at %d (now %d)", kr.Scope.ExpiresAt, nowUnix)
+	}
+	if strings.TrimSpace(kr.IssuerPubHex) == "" || strings.TrimSpace(kr.SignatureHex) == "" {
+		return errors.New("lattice: KeyRing requires non-empty issuerPubHex and ECDSA signatureHex")
+	}
 	if strings.TrimSpace(expectedIssuerPubHex) != "" {
 		if !strings.EqualFold(strings.TrimSpace(kr.IssuerPubHex), strings.TrimSpace(expectedIssuerPubHex)) {
 			return errors.New("lattice: KeyRing issuer pubkey mismatch")
 		}
 	}
-	if strings.TrimSpace(kr.SignatureHex) != "" {
-		return verifyKeyRingECDSA(wantRoot, kr.IssuerPubHex, kr.SignatureHex)
-	}
-	return nil
+	return verifyKeyRingECDSA(wantRoot, kr.IssuerPubHex, kr.SignatureHex)
 }
 
 func verifyKeyRingECDSA(wantRoot, issuerPubHex, sigHex string) error {
@@ -459,6 +468,131 @@ func OpenWithKeyRing(env *SealedEnvelope, kr *KeyRing, manifests map[string]*Man
 	return nil, false, nil
 }
 
+// ManifestEpochKey returns the canonical map key for a shard's epoch-specific GGM Manifest (`"shard@epoch"`).
+func ManifestEpochKey(shard string, epoch uint64) string {
+	return fmt.Sprintf("%s@%d", strings.TrimSpace(shard), epoch)
+}
+
+// DomainHierarchy returns a copy of the configured domain dominance edges for shard.
+func (m *Manager) DomainHierarchy(shard string) []DomainEdge {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	st := m.states[strings.TrimSpace(shard)]
+	if st == nil || len(st.DomainEdges) == 0 {
+		return nil
+	}
+	return append([]DomainEdge(nil), st.DomainEdges...)
+}
+
+// ShardDomains returns all configured domains for shard (always including DefaultDomain).
+func (m *Manager) ShardDomains(shard string) []string {
+	domSet := map[string]bool{DefaultDomain: true}
+	if m != nil {
+		m.mu.RLock()
+		if st := m.states[strings.TrimSpace(shard)]; st != nil {
+			for _, e := range st.DomainEdges {
+				domSet[normDomain(e.Parent)] = true
+				domSet[normDomain(e.Child)] = true
+			}
+		}
+		m.mu.RUnlock()
+	}
+	out := make([]string, 0, len(domSet))
+	for d := range domSet {
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// BuildManifestGGM constructs the canonical CBOR-hashed Manifest for (shard, epoch) with EdgeTokens
+// sealed under CLKA v4 GGM binary-HKDF domain epoch keys (so parent grants in a KeyRing cleanly unwrap
+// child domains in OpenWithKeyRing without ErrManifestTampered).
+func (m *Manager) BuildManifestGGM(ctx context.Context, shard string, epoch uint64) (*Manifest, error) {
+	return m.BuildManifestGGMWithCP(ctx, shard, epoch, m.resolveActiveCounterparty(ctx, shard))
+}
+
+// BuildManifestGGMWithCP constructs a GGM v4 Manifest under an explicit 2-party ECDH counterparty pubkey.
+func (m *Manager) BuildManifestGGMWithCP(ctx context.Context, shard string, epoch uint64, cp string) (*Manifest, error) {
+	m.mu.RLock()
+	st := m.states[shard]
+	var edges []DomainEdge
+	if st != nil {
+		edges = append([]DomainEdge(nil), st.DomainEdges...)
+		if epoch == 0 {
+			epoch = st.Epoch
+		}
+	}
+	m.mu.RUnlock()
+	if epoch == 0 {
+		epoch = 1
+	}
+	shardMaster, err := m.resolveGGMShardMaster(ctx, shard, cp)
+	if err != nil {
+		return nil, err
+	}
+	defer core.Zero32Array(&shardMaster)
+
+	domSet := map[string]bool{DefaultDomain: true}
+	for _, e := range edges {
+		domSet[normDomain(e.Parent)] = true
+		domSet[normDomain(e.Child)] = true
+	}
+	domains := make([]string, 0, len(domSet))
+	for d := range domSet {
+		domains = append(domains, d)
+	}
+	sort.Strings(domains)
+
+	toks := make([]EdgeToken, 0, len(edges))
+	for _, e := range edges {
+		pMaster, pErr := DeriveGGMShardDomainMaster(shardMaster, shard, e.Parent)
+		if pErr != nil {
+			return nil, pErr
+		}
+		pk, pErr := DeriveGGMEpochKey(pMaster, shard, epoch)
+		core.Zero32Array(&pMaster)
+		if pErr != nil {
+			return nil, pErr
+		}
+		cMaster, cErr := DeriveGGMShardDomainMaster(shardMaster, shard, e.Child)
+		if cErr != nil {
+			core.Zero32Array(&pk)
+			return nil, cErr
+		}
+		ck, cErr := DeriveGGMEpochKey(cMaster, shard, epoch)
+		core.Zero32Array(&cMaster)
+		if cErr != nil {
+			core.Zero32Array(&pk)
+			return nil, cErr
+		}
+		tok, tErr := sealEdgeToken(shard, epoch, e.Parent, e.Child, pk, ck)
+		core.Zero32Array(&pk)
+		core.Zero32Array(&ck)
+		if tErr != nil {
+			return nil, tErr
+		}
+		toks = append(toks, tok)
+	}
+	man := &Manifest{
+		Version:  1,
+		Shard:    shard,
+		Epoch:    epoch,
+		MaxLevel: MaxLevel,
+		Domains:  domains,
+		Edges:    toks,
+	}
+	h, err := ComputeManifestHash(*man)
+	if err != nil {
+		return nil, err
+	}
+	man.ManifestHash = h
+	return man, nil
+}
+
 func resolveKeyRingDomainKey(
 	gr *ClearanceGrant,
 	shard string,
@@ -469,10 +603,15 @@ func resolveKeyRingDomainKey(
 	if cover, ok := gr.DomainEpochSeeds[wantDomain]; ok && len(cover) > 0 {
 		return DeriveFromGGMCover(cover, shard, epoch)
 	}
-	// Optional downward DAG edge-token traversal using epoch-derived domain keys from this KeyRing only.
+	// Downward DAG edge-token traversal using GGM v4 epoch-derived domain keys from this KeyRing only.
 	var man *Manifest
 	if manifests != nil {
-		man = manifests[shard]
+		man = manifests[ManifestEpochKey(shard, epoch)]
+		if man == nil {
+			if fallback := manifests[shard]; fallback != nil && (fallback.Epoch == 0 || fallback.Epoch == epoch) {
+				man = fallback
+			}
+		}
 	}
 	if man == nil || len(man.Edges) == 0 {
 		return [32]byte{}, false, nil

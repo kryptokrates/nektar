@@ -119,6 +119,15 @@ func collectDerivationRuleRefs(step *reasoning.DerivationStep, seen map[reasonin
 			*out = append(*out, *step.RuleRef)
 		}
 	}
+	if step.Aggregation != nil {
+		for _, row := range step.Aggregation.SortedBodyRows {
+			for i := range row.Premises {
+				if row.Premises[i].Step != nil {
+					collectDerivationRuleRefs(row.Premises[i].Step, seen, out)
+				}
+			}
+		}
+	}
 	for _, p := range step.Premises {
 		if p.Step != nil {
 			collectDerivationRuleRefs(p.Step, seen, out)
@@ -1199,6 +1208,18 @@ func (s *Service) verifyReceiptOntologyRules(
 	heightCache := make(map[string]map[int64]int64)
 	allRulesMined := len(allRuleRefs) > 0
 	for _, rr := range allRuleRefs {
+		if rr.Seq == 0 {
+			hset := make(map[string]bool)
+			for _, rt := range reasoning.BuiltinLawBookRules() {
+				hset[reasoning.ComputeRuleHash(rt)] = true
+			}
+			activeFacts := s.collectActiveABoxFactsForShards(ctx, rcp.FragmentRefs, maxBlockHeight, principal)
+			for _, rt := range reasoning.BuiltinTemporalBridgeRulesForFacts(activeFacts) {
+				hset[reasoning.ComputeRuleHash(rt)] = true
+			}
+			ruleHashesByRef[rr] = hset
+			continue
+		}
 		rf, rErr := s.db.GetFragment(rr.Shard, rr.Seq)
 		if rErr != nil || rf.Forgotten || !verifyStoredFragmentLeaf(rf) || !s.isVisibleAtRequestedHeight(rf, maxBlockHeight, heightCache) {
 			out.Verdict = "red"
@@ -1508,6 +1529,13 @@ func (s *Service) verifyDerivationFactAtom(
 	expectedHDP string,
 	atom string,
 ) error {
+	wantAtom, okA := reasoning.ParseGroundFact(atom)
+	if !okA {
+		return fmt.Errorf("invalid ground atom %q", atom)
+	}
+	if ref.Seq == 0 && (wantAtom.Predicate.Symbol == "consensus_clock_ms" || wantAtom.Predicate.Symbol == "consensus_tip_height" || wantAtom.Predicate.Symbol == "consensus_time" || wantAtom.Predicate.Symbol == "consensus_height") {
+		return nil
+	}
 	info, ok := factPlaintextByRef[ref]
 	if !ok {
 		return fmt.Errorf("cited fact %s#%d not verified", ref.Shard, ref.Seq)
@@ -1515,9 +1543,10 @@ func (s *Service) verifyDerivationFactAtom(
 	if expectedHDP != "" && !strings.EqualFold(info.hdp, expectedHDP) {
 		return fmt.Errorf("fact %s#%d HDP mismatch", ref.Shard, ref.Seq)
 	}
-	wantAtom, okA := reasoning.ParseGroundFact(atom)
-	if !okA {
-		return fmt.Errorf("invalid ground atom %q", atom)
+	for _, extracted := range extractStrictGroundAtomsFromPayload([]byte(info.text)) {
+		if extracted == wantAtom.String() {
+			return nil
+		}
 	}
 	for line := range strings.SplitSeq(info.text, "\n") {
 		if parsed, okL := reasoning.ParseGroundFact(line); okL && parsed.String() == wantAtom.String() {
@@ -1528,6 +1557,9 @@ func (s *Service) verifyDerivationFactAtom(
 }
 
 func appendTextABoxAtoms(dst []string, txt string) []string {
+	if extracted := extractStrictGroundAtomsFromPayload([]byte(txt)); len(extracted) > 0 {
+		return append(dst, extracted...)
+	}
 	for line := range strings.SplitSeq(txt, "\n") {
 		if atom, okA := reasoning.ParseGroundFact(line); okA {
 			dst = append(dst, atom.String())

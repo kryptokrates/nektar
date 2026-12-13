@@ -418,3 +418,124 @@ func BuildAutomatonHaltTx(ctx context.Context, p AutomatonHaltParams) (*transact
 	}
 	return tx, &nextState, nil
 }
+
+// BuildAutomatonStepUnlock builds the unlocking script for inputIdx of spendTx spending a NektarAutomaton
+// UTXO via Step(), compatible with chain.Port.BuildCovenantSpendTx (multi-input wallet-fueled L1 broadcast).
+func BuildAutomatonStepUnlock(
+	ctx context.Context,
+	spendTx *transaction.Transaction,
+	inputIdx uint32,
+	prevOut *transaction.TransactionOutput,
+	symDigest, nextQ, outHash, deltaPath, deltaDirs, changePKH []byte,
+	changeSats uint64,
+	signer CovenantSighashSigner,
+) (*script.Script, error) {
+	if spendTx == nil || prevOut == nil || prevOut.LockingScript == nil {
+		return nil, errors.New("contracts: nil spendTx or prevOut for AutomatonStep")
+	}
+	prevScript := []byte(*prevOut.LockingScript)
+	prevState, err := DecodeNektarAutomaton(prevScript)
+	if err != nil {
+		return nil, err
+	}
+	art, err := LoadFullArtifact("NektarAutomaton")
+	if err != nil {
+		return nil, err
+	}
+	codePart, err := BuildCodePart(art, nil)
+	if err != nil {
+		return nil, err
+	}
+	codeSepIdx := ResolveMethodCodeSepOffset(art, prevScript, 0)
+	preimage, err := ComputeOpPushTxPreimage(spendTx, int(inputIdx), prevScript, prevOut.Satoshis, codeSepIdx, sighash.AllForkID)
+	if err != nil {
+		return nil, err
+	}
+	sigWithFlag, pubCompressed, err := signer(ctx, prevState.OwnerPKH, core.DSHA256(preimage))
+	if err != nil {
+		return nil, err
+	}
+	cPKH := make([]byte, 20)
+	if changeSats > 0 && len(changePKH) == 20 {
+		cPKH = changePKH
+	}
+	unlock, err := BuildMethodUnlockingScript(art, "step", codePart, []any{
+		sigWithFlag,
+		pubCompressed,
+		symDigest,
+		nextQ,
+		outHash,
+		deltaPath,
+		deltaDirs,
+		cPKH,
+		changeSats,
+		preimage,
+	})
+	if err != nil {
+		return nil, err
+	}
+	spendTx.Inputs[inputIdx].UnlockingScript = unlock
+	if err := VerifyInputScriptChronicleCtx(ctx, spendTx, int(inputIdx), prevOut); err != nil {
+		return nil, fmt.Errorf("contracts: NektarAutomaton.Step failed Chronicle VM gate: %w", err)
+	}
+	return unlock, nil
+}
+
+// BuildAutomatonHaltUnlock builds the unlocking script for inputIdx of spendTx spending a NektarAutomaton
+// UTXO via Halt(), compatible with chain.Port.BuildCovenantSpendTx (multi-input wallet-fueled L1 broadcast).
+func BuildAutomatonHaltUnlock(
+	ctx context.Context,
+	spendTx *transaction.Transaction,
+	inputIdx uint32,
+	prevOut *transaction.TransactionOutput,
+	finalPath, finalDirs, changePKH []byte,
+	changeSats uint64,
+	signer CovenantSighashSigner,
+) (*script.Script, error) {
+	if spendTx == nil || prevOut == nil || prevOut.LockingScript == nil {
+		return nil, errors.New("contracts: nil spendTx or prevOut for AutomatonHalt")
+	}
+	prevScript := []byte(*prevOut.LockingScript)
+	prevState, err := DecodeNektarAutomaton(prevScript)
+	if err != nil {
+		return nil, err
+	}
+	art, err := LoadFullArtifact("NektarAutomaton")
+	if err != nil {
+		return nil, err
+	}
+	codePart, err := BuildCodePart(art, nil)
+	if err != nil {
+		return nil, err
+	}
+	codeSepIdx := ResolveMethodCodeSepOffset(art, prevScript, 1)
+	preimage, err := ComputeOpPushTxPreimage(spendTx, int(inputIdx), prevScript, prevOut.Satoshis, codeSepIdx, sighash.AllForkID)
+	if err != nil {
+		return nil, err
+	}
+	sigWithFlag, pubCompressed, err := signer(ctx, prevState.OwnerPKH, core.DSHA256(preimage))
+	if err != nil {
+		return nil, err
+	}
+	cPKH := make([]byte, 20)
+	if changeSats > 0 && len(changePKH) == 20 {
+		cPKH = changePKH
+	}
+	unlock, err := BuildMethodUnlockingScript(art, "halt", codePart, []any{
+		sigWithFlag,
+		pubCompressed,
+		finalPath,
+		finalDirs,
+		cPKH,
+		changeSats,
+		preimage,
+	})
+	if err != nil {
+		return nil, err
+	}
+	spendTx.Inputs[inputIdx].UnlockingScript = unlock
+	if err := VerifyInputScriptChronicleCtx(ctx, spendTx, int(inputIdx), prevOut); err != nil {
+		return nil, fmt.Errorf("contracts: NektarAutomaton.Halt failed Chronicle VM gate: %w", err)
+	}
+	return unlock, nil
+}

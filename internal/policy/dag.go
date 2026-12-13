@@ -109,6 +109,24 @@ func (d *PolicyDAG) RootHex() string {
 	return d.rootHex
 }
 
+// HasActionRule reports whether d contains at least one permit rule referencing action (or an unbound action variable).
+func (d *PolicyDAG) HasActionRule(action string) bool {
+	if d == nil {
+		return false
+	}
+	needle := fmt.Sprintf("%q", action)
+	for _, r := range d.rules {
+		head, _, hasBody := strings.Cut(r, ":-")
+		if !strings.HasPrefix(strings.TrimSpace(head), "permit(") {
+			continue
+		}
+		if strings.Contains(head, needle) || !strings.Contains(head, `"`) || (hasBody && strings.Contains(r, needle)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Rules returns a defensive copy of the canonical sorted Mangle rules in d.
 func (d *PolicyDAG) Rules() []string {
 	if d == nil {

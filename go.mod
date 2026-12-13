@@ -4,13 +4,10 @@ go 1.27.5
 
 require (
 	codeberg.org/TauCeti/mangle-go v0.7.0
-	github.com/baum-ai/goredact v0.5.0
 	github.com/bsv-blockchain/go-overlay-services v1.3.10
 	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
-	github.com/fsnotify/fsnotify v1.10.1
-	github.com/gofrs/flock v0.13.2
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
@@ -31,22 +28,15 @@ require (
 	github.com/lightwebinc/shard-common v0.29.0
 	github.com/lightwebinc/teranode-bridge v0.13.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/natefinch/atomic v1.0.1
-	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/common v0.73.0
 	github.com/sergi/go-diff v1.4.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/sony/gobreaker/v2 v2.4.0
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8
-	github.com/speakeasy-api/agenthooks v0.7.7
 	github.com/stretchr/testify v1.12.1
-	github.com/thejerf/suture/v4 v4.0.6
 	github.com/transparency-dev/merkle v0.0.2
-	github.com/tsawler/prose/v3 v3.0.0-beta2
 	github.com/tyler-smith/go-bip39 v1.1.0
-	github.com/yuin/goldmark v1.8.7
-	github.com/yuin/goldmark-meta v1.1.0
 	go.uber.org/goleak v1.3.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/mod v0.43.0
@@ -102,10 +92,7 @@ require (
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
-	gonum.org/v1/gonum v0.16.0 // indirect
 	google.golang.org/protobuf v1.37.0-rc.1 // indirect
-	gopkg.in/neurosnap/sentences.v1 v1.0.7 // indirect
-	gopkg.in/yaml.v2 v2.4.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect

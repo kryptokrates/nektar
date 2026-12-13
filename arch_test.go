@@ -208,8 +208,9 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 					t.Errorf("%s: forbidden removed dependency %q (violates Robot Judge purity boundary)", relPath, p)
 				}
 			}
-			// Glass Wall invariant: formal logic, policy, and lattice packages must never make network HTTP calls.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "lattice" || pkg == "render") && p == "net/http" {
+			// Glass Wall invariant: formal logic, policy, lattice, and render packages must never make outbound HTTP calls.
+			// Only policy/denylist.go may import net/http solely to format RFC 7725 HTTP 451 responses.
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "lattice" || pkg == "render") && p == "net/http" && relPath != "internal/policy/denylist.go" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal core internal/%s", relPath, pkg)
 			}
 		}

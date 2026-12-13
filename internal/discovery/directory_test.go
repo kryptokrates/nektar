@@ -82,7 +82,7 @@ func TestRemoteChirpClosureViaBRC167BstoreProvider(t *testing.T) {
 	if err != nil || imported != 1 {
 		t.Fatalf("SeedFromNetwork over BRC-167 bstore provider failed: imported=%d err=%v", imported, err)
 	}
-	_, recalled, err := buyerMem.RecallAllShards(ctx, memory.RecallInput{Query: "Teranode", AllowUnanchoredDraft: true})
+	recalled, err := buyerMem.Recall(ctx, memory.RecallInput{Shard: "ops", Query: "Teranode", AllowUnanchoredDraft: true})
 	if err != nil || len(recalled) != 1 {
 		t.Fatalf("buyer recall after remote CHIRP seed failed: recalled=%+v err=%v", recalled, err)
 	}

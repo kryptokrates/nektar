@@ -20,40 +20,30 @@ var packageLayer = map[string]int{
 	"core":      0,
 	"eventbus":  0,
 	"store":     0,
-	"dock":      0,
 	"telemetry": 0,
 
 	// Layer 1: domain primitives, cryptography, policy, reasoning, wallet custody.
 	"artifactsig": 1,
 	"autonomy":    1,
-	"contracts": 1,
-	"policy":    1,
-	"reasoning": 1,
-	"lattice":   1,
-	"wallet":    1,
-	"bstack":    1,
-	"fabric":    1,
-	"vector":    1,
+	"contracts":   1,
+	"policy":      1,
+	"reasoning":   1,
+	"lattice":     1,
+	"wallet":      1,
+	"bstack":      1,
+	"fabric":      1,
 
-	// Layer 2: chain, storage repositories, backup, shared testkit, offline receipt verifier, directive extractor.
+	// Layer 2: chain, storage repositories, backup, shared testkit, offline receipt verifier.
 	"chain":      2,
 	"backup":     2,
 	"memrepo":    2,
 	"testkit":    2,
 	"verifycore": 2,
-	"extract":    2,
 
 	// Layer 3: core domain services and network planes.
 	"memory":    3,
 	"discovery": 3,
 	"hub":       3,
-
-	// Layer 4: manual Capsule market orchestration, document ingestion, markdown sync, hooks & rescue importer.
-	"market":   4,
-	"ingest":   4,
-	"mdsync":   4,
-	"hooks":    4,
-	"importer": 4,
 
 	// Layer 5: HTTP / MCP / dashboard transport.
 	"server": 5,
@@ -171,11 +161,9 @@ func TestArchKeyCustodyBoundary(t *testing.T) {
 }
 
 func TestArchNoUnexpectedExecInServer(t *testing.T) {
-	// Only explicit self-binary MCP probes and sibling daemon startup may invoke os/exec inside internal/server.
+	// Only sibling daemon startup may invoke os/exec inside internal/server.
 	allowedExecFiles := map[string]bool{
-		"internal/server/dock_activity.go": true,
-		"internal/server/dock_verify.go":   true,
-		"internal/server/http_network.go":  true,
+		"internal/server/http_network.go": true,
 	}
 	walkProdGoFiles(t, []string{"internal/server"}, func(relPath string, f *ast.File) {
 		if allowedExecFiles[relPath] {
@@ -197,14 +185,32 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 		"github.com/google/go-sev-guest",
 		"github.com/odvcencio/gotreesitter",
 		"github.com/knights-analytics/hugot",
+		// Robot Judge Glass Wall purity bans (v0.4): zero neural NLP, scraping, IDE docking, or vector search.
+		"github.com/tsawler/prose",
+		"github.com/speakeasy-api/agenthooks",
+		"github.com/baum-ai/goredact",
+		"github.com/yuin/goldmark",
+		"github.com/kryptokrates/nektar/internal/vector",
+		"github.com/kryptokrates/nektar/internal/extract",
+		"github.com/kryptokrates/nektar/internal/importer",
+		"github.com/kryptokrates/nektar/internal/ingest",
+		"github.com/kryptokrates/nektar/internal/mdsync",
+		"github.com/kryptokrates/nektar/internal/hooks",
+		"github.com/kryptokrates/nektar/internal/dock",
+		"github.com/kryptokrates/nektar/internal/market",
 	}
 	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
+		pkg := internalPkgName(relPath)
 		for _, imp := range f.Imports {
 			p := strings.Trim(imp.Path.Value, `"`)
 			for _, bad := range forbiddenImports {
 				if p == bad || strings.HasPrefix(p, bad+"/") {
-					t.Errorf("%s: forbidden removed dependency %q (violates simplification boundary)", relPath, p)
+					t.Errorf("%s: forbidden removed dependency %q (violates Robot Judge purity boundary)", relPath, p)
 				}
+			}
+			// Glass Wall invariant: formal logic, policy, and lattice packages must never make network HTTP calls.
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "lattice" || pkg == "render") && p == "net/http" {
+				t.Errorf("%s: forbidden net/http import inside deterministic formal core internal/%s", relPath, pkg)
 			}
 		}
 		ast.Inspect(f, func(n ast.Node) bool {

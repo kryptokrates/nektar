@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/buildinfo"
-	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -56,21 +55,12 @@ func verifyReceipt(text string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	mangleBefore := reasoning.MangleFullCalls()
 	ver, err := verifycore.VerifyAuditBundle(ctx, &bundle, verifycore.AuditVerifyOptions{
 		OfflineStructural: true,
 		AllowUnanchored:   true,
 	})
 	if err != nil {
 		ver = &verifycore.AuditBundleVerification{Verdict: "red", Reason: err.Error()}
-	}
-	if reasoning.LiteMangleBuild && reasoning.MangleFullCalls() != mangleBefore {
-		out.AuditBundleVerification = &verifycore.AuditBundleVerification{
-			Verdict: "pending",
-			Reason:  "this receipt needs the full verifier (Mangle Datalog derivation check)",
-		}
-		out.NeedsFullVerifier = true
-		return encode(out, t0)
 	}
 	out.AuditBundleVerification = ver
 	out.Answer = bundle.Receipt.Answer
@@ -153,8 +143,5 @@ func main() {
 }
 
 func buildName() string {
-	if reasoning.LiteMangleBuild {
-		return "lite"
-	}
-	return "full"
+	return "canonical-mangle"
 }

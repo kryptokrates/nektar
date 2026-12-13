@@ -8,9 +8,9 @@ import (
 )
 
 // TestVerifycoreWASMImportFence keeps the browser verifier (GOOS=js) free of heavyweight or
-// custody-bearing packages. verifycore must never link SQLite, the store/memory/wallet/chain/server
-// layers, the MCP SDK, agenthooks, goredact, or wazero. In the default nektar_lite build, it also
-// bans Mangle/ANTLR4, klauspost/compress (Zstd), go-sdk/wallet, and stretchr/testify.
+// custody-bearing packages. verifycore runs the single canonical Google Mangle engine
+// (codeberg.org/TauCeti/mangle-go) across CLI, server, and browser while banning SQLite,
+// store/memory/wallet/chain/server, MCP SDK, prose NLP, agenthooks, goredact, Zstd, and wazero.
 func TestVerifycoreWASMImportFence(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns `go list`; run without -short")
@@ -28,8 +28,8 @@ func TestVerifycoreWASMImportFence(t *testing.T) {
 		"github.com/kryptokrates/nektar/internal/wallet",
 		"github.com/kryptokrates/nektar/internal/chain",
 		"github.com/kryptokrates/nektar/internal/server",
-		"github.com/kryptokrates/nektar/internal/hooks",
 		"github.com/modelcontextprotocol/go-sdk",
+		"github.com/tsawler/prose",
 		"github.com/speakeasy-api/agenthooks",
 		"github.com/baum-ai/goredact",
 		"github.com/tetratelabs/wazero",
@@ -49,12 +49,8 @@ func TestVerifycoreWASMImportFence(t *testing.T) {
 		t.Fatalf("go list -tags nektar_lite (js/wasm) failed: %v\n%s", err, liteOut)
 	}
 	forbiddenLite := append(append([]string(nil), forbidden...),
-		"codeberg.org/TauCeti/mangle-go",
-		"github.com/antlr4-go/antlr",
-		"github.com/klauspost/compress",
 		"github.com/bsv-blockchain/go-sdk/wallet",
 		"github.com/stretchr/testify",
-		"go.yaml.in/yaml",
 		"net/http/httptest",
 	)
 	for _, dep := range strings.Fields(string(liteOut)) {

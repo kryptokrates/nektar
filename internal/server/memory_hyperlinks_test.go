@@ -74,8 +74,8 @@ func TestMemoryHyperlinksSPARoutesHydrationAndBacklinks(t *testing.T) {
 		t.Fatalf("Forget: %v", err)
 	}
 
-	// 1. SPA deep-link paths serve index.html cleanly; /metrics stays Prometheus text/plain; unknown /v1/ paths still 404.
-	for _, sp := range []string{"/m/refund-policy/1", "/m/bought/mainnet-v1/1", "/verify/nektarr1.abc", "/playground", "/market", "/telemetry"} {
+	// 1. SPA deep-link paths serve index.html cleanly; /playground is removed (404); /metrics stays Prometheus text/plain; unknown /v1/ paths still 404.
+	for _, sp := range []string{"/m/refund-policy/1", "/m/bought/mainnet-v1/1", "/verify/nektarr1.abc", "/spaces", "/apps", "/welcome", "/market", "/telemetry"} {
 		resp, gErr := http.Get(ts.URL + sp)
 		if gErr != nil {
 			t.Fatalf("GET %s: %v", sp, gErr)
@@ -85,6 +85,14 @@ func TestMemoryHyperlinksSPARoutesHydrationAndBacklinks(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `<div id="app">`) {
 			t.Fatalf("GET %s expected 200 SPA index.html, got status=%d len=%d", sp, resp.StatusCode, len(body))
 		}
+	}
+	pgResp, err := http.Get(ts.URL + "/playground")
+	if err != nil {
+		t.Fatalf("GET /playground: %v", err)
+	}
+	pgResp.Body.Close()
+	if pgResp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected removed /playground route to return 404, got %d", pgResp.StatusCode)
 	}
 	promResp, err := http.Get(ts.URL + "/metrics")
 	if err != nil {

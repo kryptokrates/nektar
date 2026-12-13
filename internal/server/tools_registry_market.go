@@ -105,19 +105,37 @@ func (tb *Toolbox) prepareShardForStoreListing(ctx context.Context, shard string
 				targetBranch = cm.Branch
 			}
 		}
+		var keepDerived []core.RefinementEdge
+		for _, e := range f.Refines {
+			if e.Kind != core.RefinementDerivedFrom {
+				continue
+			}
+			tSh := e.TargetShard
+			if tSh == "" {
+				tSh = sh
+			}
+			if e.TargetSeq > 0 && tb.mem.DB() != nil {
+				if parent, gErr := tb.mem.DB().GetFragment(tSh, e.TargetSeq); gErr == nil && !parent.Forgotten && parent.Level > 0 { //nolint:contextcheck // store read has no ctx
+					return fmt.Errorf("cannot publish %q: note #%d derives from Private/Locked source note %s#%d", sh, f.Seq, tSh, e.TargetSeq)
+				}
+			}
+			keepDerived = append(keepDerived, e)
+		}
 		if _, rErr := tb.mem.Remember(ctx, memory.RememberInput{
-			Shard:         sh,
-			Branch:        targetBranch,
-			Path:          f.Path,
-			Text:          f.Text,
-			Class:         f.Class,
-			Modality:      f.Modality,
-			Refines:       f.Refines,
-			Supersedes:    f.Seq,
-			Source:        "store:publish",
-			CommitMessage: "Publish note to Store",
-			Public:        true,
-			Distilled:     true,
+			Shard:                   sh,
+			Branch:                  targetBranch,
+			Path:                    f.Path,
+			Text:                    f.Text,
+			Level:                   0,
+			Class:                   f.Class,
+			Modality:                f.Modality,
+			Refines:                 keepDerived,
+			Supersedes:              f.Seq,
+			Source:                  "store:publish",
+			CommitMessage:           "Publish note to Store",
+			Public:                  true,
+			Distilled:               true,
+			AllowOperatorReclassify: true,
 		}); rErr != nil {
 			return rErr
 		}

@@ -1247,7 +1247,7 @@
   .sheet-bg {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    z-index: 75;
     background: var(--backdrop);
     backdrop-filter: blur(2px);
   }
@@ -1257,7 +1257,7 @@
     right: 0;
     bottom: 0;
     width: min(440px, 100vw);
-    z-index: 61;
+    z-index: 76;
     background: var(--bg);
     border-left: 1px solid var(--line2);
     display: flex;

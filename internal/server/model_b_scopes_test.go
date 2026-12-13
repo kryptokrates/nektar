@@ -135,14 +135,21 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 		t.Fatalf("APIToken L0 leaked Only Me (L80) note: %s", out)
 	}
 
-	// 3. Store guardrail: listing `ai-mem` (all L25 My AI Apps notes) on Store MUST fail with clear guidance,
-	//    while `pub-mem` (L0 Shareable) is eligible!
-	if _, sErr := app.toolbox.ExecSell(ctx, SellToolInput{Shard: aiAppsNote.Shard, Domains: []string{"ops"}, PriceSats: 25}); sErr == nil || !strings.Contains(sErr.Error(), "Shareable") {
-		t.Fatalf("expected Store listing on My AI Apps memory to fail with Shareable guidance, got err=%v", sErr)
+	// 3. Store guardrail:
+	//    - listing `vault-mem` (all L80 Locked notes) on Store MUST fail closed with Locked guidance
+	//    - non-operator HTTP caller cannot publish `ai-mem` (L25 Private)
+	//    - authorized operator publishing `ai-mem` (L25 Private) or `pub-mem` (L0) succeeds after fail-closed scrub!
+	if _, sErr := app.toolbox.ExecSell(ctx, SellToolInput{Shard: onlyMeNote.Shard, Domains: []string{"ops"}, PriceSats: 25}); sErr == nil || !strings.Contains(sErr.Error(), "Locked") {
+		t.Fatalf("expected Store listing on Locked Space to fail with Locked guidance, got err=%v", sErr)
+	}
+	nonOpCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsDockedApp: true, DockClientID: "cursor", ClearanceLevel: DefaultDockedAppClearance})
+	if _, sErr := app.toolbox.ExecSell(nonOpCtx, SellToolInput{Shard: aiAppsNote.Shard, Domains: []string{"ops"}, PriceSats: 25}); sErr == nil {
+		t.Fatal("expected non-operator Store listing on Private Space to fail closed")
 	}
 	if _, sErr := app.toolbox.ExecSell(ctx, SellToolInput{Shard: shareableNote.Shard, Domains: []string{"ops"}, PriceSats: 25}); sErr != nil {
-		t.Fatalf("expected Store listing on Shareable memory to succeed, got err=%v", sErr)
+		t.Fatalf("expected Store listing on L0 Space to succeed, got err=%v", sErr)
 	}
+	// Note: keep ai-mem at L25 for step 4's docked-app L25 recall check before promoting it.
 
 	// 4. Docked AI apps (HMAC-bound nktd1.<client>.* tokens = Level 25 by default) read Shareable (L0) + My AI Apps (L25),
 	//    and are BLOCKED from Only Me (L80) by default!

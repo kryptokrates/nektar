@@ -351,7 +351,6 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
         .toBe(1)
       const offer45 = buyerPage.locator('.pack-card', { hasText: /chaos db ha/i }).first()
       await expect(offer45).toContainText('45 sats')
-      await offer45.click()
 
       // =========================================================================
       // ACT IV — Browser 2 (Buyer): Disconnect/Reconnect Wallet, Save Limits,
@@ -368,7 +367,8 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       await walletSheet.locator('.close-btn').click()
       await expect(walletSheet).toHaveCount(0)
 
-      // Disconnected wallet gate is enforced on offer inspector
+      // Open offer inspector -> disconnected wallet gate is enforced -> click Connect inside drawer
+      await offer45.click()
       await expect(buyerPage.getByTestId('inspector-brc100-gate')).toBeVisible()
       await buyerPage.getByTestId('inspector-brc100-gate').getByRole('button', { name: /Connect (wallet|BSV Desktop)/i }).click()
 

@@ -309,6 +309,7 @@ func (a *App) registerMarketAndAutonomyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/market/feeds/{shard}/ticket", a.handleMarketFeedTicket)
 	mux.HandleFunc("GET /v1/market/feeds/{shard}", a.handleMarketFeedSSE)
 	mux.Handle("POST /v1/market/acquire", a.withOperatorAuth(http.HandlerFunc(a.handleMarketAcquire)))
+	mux.Handle("POST /v1/market/deals/{dealId}/rate", a.withOperatorAuth(http.HandlerFunc(a.handleMarketRateDeal)))
 	mux.Handle("POST /v1/market/free-preview", a.withAuth(http.HandlerFunc(a.handleMarketFreePreview)))
 	mux.Handle("POST /v1/market/probe-query", a.withOperatorAuth(http.HandlerFunc(a.handleMarketProbeQuery)))
 	mux.Handle("GET /v1/identity/bfinger", a.withAuth(http.HandlerFunc(a.handleIdentityBfingerGet)))

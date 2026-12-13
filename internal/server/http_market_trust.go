@@ -384,6 +384,46 @@ func enrichAcquireAuditFromDeal(db *store.DB, dealID string, out map[string]any)
 	out["previewText"] = preview
 }
 
+func (a *App) handleMarketRateDeal(w http.ResponseWriter, r *http.Request) {
+	if a.mem == nil || a.mem.DB() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "memory store unavailable"})
+		return
+	}
+	dealID := strings.TrimSpace(r.PathValue("dealId"))
+	if dealID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "dealId is required"})
+		return
+	}
+	var in struct {
+		Outcome string `json:"outcome"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	outcome := strings.ToLower(strings.TrimSpace(in.Outcome))
+	switch outcome {
+	case "useful", "positive", "ok":
+		outcome = "useful"
+	case "misleading", "negative", "bad":
+		outcome = "misleading"
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "outcome must be 'useful' or 'misleading'"})
+		return
+	}
+	rec, err := a.mem.DB().GetDeal(dealID) //nolint:contextcheck // store.DB has no ctx
+	if err != nil || rec.DealID == "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "deal not found"})
+		return
+	}
+	if err := a.mem.DB().SetKV("deal_rating:"+dealID, outcome); err != nil { //nolint:contextcheck // store.DB has no ctx
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	a.BroadcastDashboardEvent("deal_rated")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dealId": dealID, "outcome": outcome})
+}
+
 func (a *App) triggerAsyncAnnounce() {
 	if a.broker == nil {
 		return

@@ -18,6 +18,31 @@ func (a *App) registerTraceRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/traces/compact", a.withOperatorAuth(http.HandlerFunc(a.handleTraceCompact)))
 }
 
+func (a *App) checkDockedTraceGrant(r *http.Request, in *memory.AppendTraceInput) string {
+	auth, ok := CallerAuthFromContext(r.Context())
+	if !ok || !auth.IsDockedApp || auth.IsOperator {
+		return ""
+	}
+	if strings.TrimSpace(in.Client) == "" {
+		in.Client = "dock:" + auth.DockClientID
+	}
+	if a.toolbox == nil {
+		return ""
+	}
+	grant := a.toolbox.DockGrantFor(auth.DockClientID)
+	if grant.Paused {
+		return "client is paused in Nektar"
+	}
+	space := strings.TrimSpace(in.Space)
+	if space == "" {
+		space = memory.PersonalSpace
+	}
+	if !grant.CanWrite(space) {
+		return "client grant does not allow writing traces to Space " + space
+	}
+	return ""
+}
+
 func (a *App) handleTraceAppend(w http.ResponseWriter, r *http.Request) {
 	if a == nil || a.mem == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "memory service unavailable"})
@@ -28,26 +53,9 @@ func (a *App) handleTraceAppend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	cc := callerFromContext(r.Context())
-	if cc.BridgeClient != "" {
-		if strings.TrimSpace(in.Client) == "" {
-			in.Client = "dock:" + cc.BridgeClient
-		}
-		if a.toolbox != nil {
-			grant := a.toolbox.EffectiveDockGrant(cc.BridgeClient)
-			if grant.Paused {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "client is paused in Nektar"})
-				return
-			}
-			space := strings.TrimSpace(in.Space)
-			if space == "" {
-				space = memory.PersonalSpace
-			}
-			if !grant.AllowsSpace(space) {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "client grant does not allow writing traces to Space " + space})
-				return
-			}
-		}
+	if forbidReason := a.checkDockedTraceGrant(r, &in); forbidReason != "" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": forbidReason})
+		return
 	}
 	res, err := a.mem.AppendTrace(r.Context(), in)
 	if err != nil {

@@ -43,6 +43,10 @@ var memSubcommands = map[string]func([]string) error{
 	"unseal":      cmdUnseal,
 	"unlock":      cmdUnseal, // user-facing name: put Locked text back into a .md file
 	"share":       cmdShare,  // Memory Pack (.nkt) with preview, secret/PII exclusion
+	"pause":       cmdSpaceState("pause"),
+	"resume":      cmdSpaceState("resume"),
+	"archive":     cmdSpaceState("archive"),
+	"access-log":  cmdAccessLog,
 	"embed":       cmdEmbed,
 }
 
@@ -84,6 +88,8 @@ Capsules, Ingest & Sync:
   nektar mem share <space>        Share a Space as a Memory Pack (.nkt) with preview (--dry, --include-flagged, --yes)
   nektar mem watch|unwatch        Sync local Markdown (.md) plans; > [!LOCK] blocks become Locked notes (--dry to preview)
   nektar mem unlock <file.md>     Put Locked text back into a Markdown file (alias: unseal)
+  nektar mem pause|resume|archive Control AI-app visibility of a Space or single note (-seq N)
+  nektar mem access-log [space]   Show which AI app read or wrote which notes
   nektar mem embed                Configure local neural semantic embeddings (status|setup|set|reindex|test)`)
 }
 

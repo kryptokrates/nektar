@@ -156,29 +156,54 @@ func (d *DB) AppendTraceTransitionAtomic(
 	unlockSession := acquireTraceSessionMutex(d.path, shard, sessionID)
 	defer unlockSession()
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	conn, err := d.sql.Conn(ctx)
-	if err != nil {
-		return FragmentRecord{}, false, fmt.Errorf("store: acquire writer conn: %w", err)
-	}
-	defer func() { _ = conn.Close() }()
-
-	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
-		return FragmentRecord{}, false, fmt.Errorf("store: begin immediate trace tx: %w", err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+	for attempt := 0; attempt < 8; attempt++ {
+		rdb, release := d.rdb()
+		prevTraceHash, prevTraceCount, rErr := readSessionTraceTipExec(ctx, rdb, shard, sessionID)
+		release()
+		if rErr != nil {
+			return FragmentRecord{}, false, rErr
 		}
-	}()
+		rec, payloadRow, bErr := buildFn(prevTraceHash, prevTraceCount+1)
+		if bErr != nil {
+			return FragmentRecord{}, false, bErr
+		}
+		rec.Shard = shard
+		rec.RecordClass = core.RecordClassTrace
+		rec.SessionID = sessionID
+		rec.PrevTraceHash = prevTraceHash
 
+		stored, dedup, retryTip, cErr := d.commitBuiltTraceImmediate(ctx, traceCommitSpec{
+			shard:         shard,
+			sessionID:     sessionID,
+			wantPrevHash:  prevTraceHash,
+			wantPrevCount: prevTraceCount,
+			rec:           rec,
+			payloadRow:    payloadRow,
+		})
+		if cErr != nil {
+			return FragmentRecord{}, false, cErr
+		}
+		if !retryTip {
+			return stored, dedup, nil
+		}
+	}
+	return FragmentRecord{}, false, errors.New("store: trace tip contention limit exceeded")
+}
+
+type traceCommitSpec struct {
+	shard         string
+	sessionID     string
+	wantPrevHash  string
+	wantPrevCount uint64
+	rec           FragmentRecord
+	payloadRow    *TracePayloadRow
+}
+
+func readSessionTraceTipExec(ctx context.Context, eq sqlExecQuerier, shard, sessionID string) (string, uint64, error) {
 	prevTraceHash := strings.Repeat("0", 64)
 	var prevTraceCount uint64
 	var tipTransHash string
-	tipErr := conn.QueryRowContext(ctx, `
+	tipErr := eq.QueryRowContext(ctx, `
 		SELECT COALESCE(transition_hash, '')
 		FROM fragments
 		WHERE shard = ? AND session_id = ? AND record_class = 'trace'
@@ -187,44 +212,69 @@ func (d *DB) AppendTraceTransitionAtomic(
 	).Scan(&tipTransHash)
 	if tipErr == nil && len(strings.TrimSpace(tipTransHash)) == 64 {
 		prevTraceHash = strings.ToLower(strings.TrimSpace(tipTransHash))
-		if cErr := conn.QueryRowContext(ctx, `
+		if cErr := eq.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM fragments
 			WHERE shard = ? AND session_id = ? AND record_class = 'trace'`,
 			shard, sessionID,
 		).Scan(&prevTraceCount); cErr != nil {
-			return FragmentRecord{}, false, fmt.Errorf("store: count session traces: %w", cErr)
+			return "", 0, fmt.Errorf("store: count session traces: %w", cErr)
 		}
 	} else if tipErr != nil && !errors.Is(tipErr, sql.ErrNoRows) {
-		return FragmentRecord{}, false, fmt.Errorf("store: read session trace tip: %w", tipErr)
+		return "", 0, fmt.Errorf("store: read session trace tip: %w", tipErr)
 	}
-	nextSessionSeq := prevTraceCount + 1
+	return prevTraceHash, prevTraceCount, nil
+}
 
-	rec, payloadRow, err := buildFn(prevTraceHash, nextSessionSeq)
+func (d *DB) commitBuiltTraceImmediate(
+	ctx context.Context,
+	spec traceCommitSpec,
+) (stored FragmentRecord, dedup bool, retryTip bool, err error) {
+	rec := spec.rec
+	payloadRow := spec.payloadRow
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	conn, err := d.sql.Conn(ctx)
 	if err != nil {
-		return FragmentRecord{}, false, err
+		return FragmentRecord{}, false, false, fmt.Errorf("store: acquire writer conn: %w", err)
 	}
-	rec.Shard = shard
-	rec.RecordClass = core.RecordClassTrace
-	rec.SessionID = sessionID
-	rec.PrevTraceHash = prevTraceHash
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return FragmentRecord{}, false, false, fmt.Errorf("store: begin immediate trace tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+		}
+	}()
+
+	curPrevHash, curPrevCount, err := readSessionTraceTipExec(ctx, conn, spec.shard, spec.sessionID)
+	if err != nil {
+		return FragmentRecord{}, false, false, err
+	}
+	if curPrevHash != spec.wantPrevHash || curPrevCount != spec.wantPrevCount {
+		return FragmentRecord{}, false, true, nil
+	}
 
 	existing, dErr := scanFragment(conn.QueryRowContext(ctx, `SELECT `+fragmentSelectCols+` FROM fragments WHERE shard = ? AND hdp = ?`, rec.Shard, rec.HDP))
 	if dErr == nil {
-		return existing, true, nil
+		return existing, true, false, nil
 	}
 	if !errors.Is(dErr, sql.ErrNoRows) {
-		return FragmentRecord{}, false, dErr
+		return FragmentRecord{}, false, false, dErr
 	}
 
 	var nextSeq int64
 	if err := conn.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) + 1 FROM fragments WHERE shard = ?`, rec.Shard).Scan(&nextSeq); err != nil {
-		return FragmentRecord{}, false, err
+		return FragmentRecord{}, false, false, err
 	}
 	rec.Seq = nextSeq
 	var prevLeaf, prevChain string
 	if nextSeq > 1 {
 		if err := conn.QueryRowContext(ctx, `SELECT leaf, COALESCE(chain_hash, '') FROM fragments WHERE shard = ? AND seq = ?`, rec.Shard, nextSeq-1).Scan(&prevLeaf, &prevChain); err != nil {
-			return FragmentRecord{}, false, fmt.Errorf("store: read predecessor %s#%d: %w", rec.Shard, nextSeq-1, err)
+			return FragmentRecord{}, false, false, fmt.Errorf("store: read predecessor %s#%d: %w", rec.Shard, nextSeq-1, err)
 		}
 	}
 	rec.PrevLeaf = prevLeaf
@@ -259,10 +309,10 @@ func (d *DB) AppendTraceTransitionAtomic(
 		boolToInt(rec.Distilled), rec.OntologyID, rec.TriplesJSON,
 		rec.RecordClass, rec.SessionID, rec.TraceID, rec.PrevTraceHash, derivedJSON,
 	); err != nil {
-		return FragmentRecord{}, false, err
+		return FragmentRecord{}, false, false, err
 	}
 	if err := indexTraceEdgesExec(conn, rec); err != nil {
-		return FragmentRecord{}, false, err
+		return FragmentRecord{}, false, false, err
 	}
 	if payloadRow != nil {
 		created := payloadRow.CreatedUnix
@@ -274,14 +324,14 @@ func (d *DB) AppendTraceTransitionAtomic(
 			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			rec.Shard, rec.Seq, payloadRow.PayloadZstd, payloadRow.KeyedMeta, payloadRow.RawBytes, payloadRow.PayloadSHA, created,
 		); err != nil {
-			return FragmentRecord{}, false, fmt.Errorf("store: insert trace_payloads: %w", err)
+			return FragmentRecord{}, false, false, fmt.Errorf("store: insert trace_payloads: %w", err)
 		}
 	}
 	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
-		return FragmentRecord{}, false, fmt.Errorf("store: commit immediate trace tx: %w", err)
+		return FragmentRecord{}, false, false, fmt.Errorf("store: commit immediate trace tx: %w", err)
 	}
 	committed = true
-	return rec, false, nil
+	return rec, false, false, nil
 }
 
 // GetTracePayload loads the compressed/encrypted side-payload for (shard, seq), if still retained.

@@ -95,14 +95,15 @@ func VerifyCompositeNotarizationProof(ctx context.Context, cnp *CompositeNotariz
 	if err != nil {
 		return "", fmt.Errorf("sponsored proof hub anchor: %w", err)
 	}
-	if cnp.HubAuthorship != nil {
-		ev := AuditFragmentEvidence{
-			Proof:      &cnp.HubProof,
-			Authorship: cnp.HubAuthorship,
-		}
-		if err := verifyAuditEvidenceAuthorship(ev); err != nil {
-			return "", fmt.Errorf("sponsored proof hub authorship: %w", err)
-		}
+	if cnp.HubAuthorship == nil {
+		return "", errors.New("sponsored proof: missing hubAuthorship signature (§4)")
+	}
+	ev := AuditFragmentEvidence{
+		Proof:      &cnp.HubProof,
+		Authorship: cnp.HubAuthorship,
+	}
+	if err := verifyAuditEvidenceAuthorship(ev); err != nil {
+		return "", fmt.Errorf("sponsored proof hub authorship: %w", err)
 	}
 	return anchorState, nil
 }
@@ -133,7 +134,7 @@ func verifyAuditExecutionTracesOffline(
 			return fmt.Errorf("execution trace chain %q invalid: %w", sessionKey, err)
 		}
 		for i, h := range hashes {
-			if len(bundle.TraceEvidence) > 0 && !verifiedTraceHashes[strings.ToLower(h)] {
+			if !verifiedTraceHashes[strings.ToLower(h)] {
 				return fmt.Errorf("execution trace %q step %d (%s) missing verified SPV/draft TraceEvidence", sessionKey, i, steps[i].ID)
 			}
 		}

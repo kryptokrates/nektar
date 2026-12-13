@@ -241,6 +241,50 @@ func EncodeCanonicalTransitionCBOR(ct CanonicalTransition) ([]byte, error) {
 
 var canonicalTransitionKnownKeys = KnownKeyRange(0, 17)
 
+func decodeOptionalCanonicalTransitionFields(m map[uint64]cbor.Value, ct *CanonicalTransition) error {
+	var err error
+	if _, ok := m[12]; ok {
+		if ct.ToolName, err = CBORText(m, 12); err != nil {
+			return err
+		}
+	}
+	if _, ok := m[13]; ok {
+		if ct.PayloadDigest, err = CBORText(m, 13); err != nil {
+			return err
+		}
+	}
+	if rawArr, ok := m[14]; ok {
+		arr, okA := rawArr.([]cbor.Value)
+		if !okA {
+			return errors.New("trace: derivedFromIds must be CBOR array")
+		}
+		ct.DerivedFromIDs = make([]string, len(arr))
+		for i, item := range arr {
+			s, okS := item.(string)
+			if !okS || strings.TrimSpace(s) == "" {
+				return errors.New("trace: derivedFromIds entries must be non-empty strings")
+			}
+			ct.DerivedFromIDs[i] = s
+		}
+	}
+	if _, ok := m[15]; ok {
+		if ct.Summary, err = CBORText(m, 15); err != nil {
+			return err
+		}
+	}
+	if _, ok := m[16]; ok {
+		if ct.SignerPub, err = CBORText(m, 16); err != nil {
+			return err
+		}
+	}
+	if _, ok := m[17]; ok {
+		if ct.SignatureHex, err = CBORText(m, 17); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DecodeCanonicalTransitionCBOR strictly decodes and structurally validates a canonical CBOR CanonicalTransition.
 func DecodeCanonicalTransitionCBOR(raw []byte) (CanonicalTransition, error) {
 	v, err := DecodeCBOR(raw)
@@ -255,11 +299,9 @@ func DecodeCanonicalTransitionCBOR(raw []byte) (CanonicalTransition, error) {
 		return CanonicalTransition{}, errors.New("trace: unexpected unknown keys in CanonicalTransition CBOR")
 	}
 	var ct CanonicalTransition
-	ver, err := CBORUint(m, 0)
-	if err != nil {
+	if ct.Version, err = CBORUint(m, 0); err != nil {
 		return CanonicalTransition{}, err
 	}
-	ct.Version = ver
 	if ct.Class, err = CBORText(m, 1); err != nil {
 		return CanonicalTransition{}, err
 	}
@@ -297,44 +339,8 @@ func DecodeCanonicalTransitionCBOR(raw []byte) (CanonicalTransition, error) {
 		return CanonicalTransition{}, err
 	}
 	ct.TimestampMS = int64(tsU) //nolint:gosec // bounded unix ms timestamp
-	if _, ok := m[12]; ok {
-		if ct.ToolName, err = CBORText(m, 12); err != nil {
-			return CanonicalTransition{}, err
-		}
-	}
-	if _, ok := m[13]; ok {
-		if ct.PayloadDigest, err = CBORText(m, 13); err != nil {
-			return CanonicalTransition{}, err
-		}
-	}
-	if rawArr, ok := m[14]; ok {
-		arr, okA := rawArr.([]cbor.Value)
-		if !okA {
-			return CanonicalTransition{}, errors.New("trace: derivedFromIds must be CBOR array")
-		}
-		ct.DerivedFromIDs = make([]string, len(arr))
-		for i, item := range arr {
-			s, okS := item.(string)
-			if !okS || strings.TrimSpace(s) == "" {
-				return CanonicalTransition{}, errors.New("trace: derivedFromIds entries must be non-empty strings")
-			}
-			ct.DerivedFromIDs[i] = s
-		}
-	}
-	if _, ok := m[15]; ok {
-		if ct.Summary, err = CBORText(m, 15); err != nil {
-			return CanonicalTransition{}, err
-		}
-	}
-	if _, ok := m[16]; ok {
-		if ct.SignerPub, err = CBORText(m, 16); err != nil {
-			return CanonicalTransition{}, err
-		}
-	}
-	if _, ok := m[17]; ok {
-		if ct.SignatureHex, err = CBORText(m, 17); err != nil {
-			return CanonicalTransition{}, err
-		}
+	if err := decodeOptionalCanonicalTransitionFields(m, &ct); err != nil {
+		return CanonicalTransition{}, err
 	}
 	if err := ct.ValidateStructural(); err != nil {
 		return CanonicalTransition{}, err

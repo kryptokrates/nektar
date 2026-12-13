@@ -96,6 +96,13 @@ func verifyStoredFragmentLeaf(r store.FragmentRecord) bool {
 			transBytes = tb
 		}
 	}
+	if strings.EqualFold(strings.TrimSpace(r.RecordClass), string(core.RecordClassTrace)) {
+		if len(transBytes) != 32 {
+			return false
+		}
+		want := core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.SHA256(r.Ciphertext), transBytes))
+		return strings.EqualFold(want, r.Leaf)
+	}
 	want := core.ToHex(core.ComputeLeaf(core.Fragment{
 		HDP:            hdpBytes,
 		Ciphertext:     r.Ciphertext,

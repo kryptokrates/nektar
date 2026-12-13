@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
@@ -569,10 +568,6 @@ func SignArtifactRaw(priv *ec.PrivateKey, tag, canonCBOR []byte) (string, error)
 }
 
 const ArtifactKeyID = "artifact"
-
-var anyoneProtoWallet = sync.OnceValues(func() (*sdkwallet.ProtoWallet, error) {
-	return sdkwallet.NewProtoWallet(sdkwallet.ProtoWalletArgs{Type: sdkwallet.ProtoWalletArgsTypeAnyone})
-})
 
 // BRC100SignatureCreator is the minimal BRC-100 signature subset satisfied by both sdkwallet.Interface and *sdkwallet.ProtoWallet.
 type BRC100SignatureCreator interface {

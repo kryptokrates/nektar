@@ -13,7 +13,48 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/server"
 )
+
+type traceQueryArgs struct {
+	space       string
+	noteSeq     int64
+	sessionID   string
+	showPayload bool
+	limit       int
+	asJSON      bool
+}
+
+func queryLiveDaemonTraces(info *server.DaemonInfo, qArgs traceQueryArgs) error {
+	q := url.Values{}
+	if qArgs.space != "" {
+		q.Set("space", qArgs.space)
+	}
+	if qArgs.noteSeq > 0 {
+		q.Set("note", strconv.FormatInt(qArgs.noteSeq, 10))
+	}
+	if s := strings.TrimSpace(qArgs.sessionID); s != "" {
+		q.Set("session", s)
+	}
+	if qArgs.showPayload {
+		q.Set("payload", "1")
+	}
+	q.Set("limit", strconv.Itoa(qArgs.limit))
+	out, err := callLiveAPI(info, http.MethodGet, "/v1/traces?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	if qArgs.asJSON {
+		return printJSON(out)
+	}
+	raw, _ := json.Marshal(out)
+	var parsed struct {
+		Traces []memory.TraceView `json:"traces"`
+	}
+	_ = json.Unmarshal(raw, &parsed)
+	printTraceTimeline(qArgs.space, qArgs.noteSeq, qArgs.sessionID, parsed.Traces, qArgs.showPayload)
+	return nil
+}
 
 // cmdTrace implements `nektar trace`: inspect hash-chained Execution Traces (`ClassTrace`)
 // for a Space, an agent session (`--session <id>`), or a Note's `WITH RECURSIVE` lineage (`--note <seq>`).
@@ -40,34 +81,14 @@ func cmdTrace(args []string) error {
 	}
 
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		q := url.Values{}
-		if space != "" {
-			q.Set("space", space)
-		}
-		if *noteSeq > 0 {
-			q.Set("note", strconv.FormatInt(*noteSeq, 10))
-		}
-		if strings.TrimSpace(*sessionID) != "" {
-			q.Set("session", strings.TrimSpace(*sessionID))
-		}
-		if *showPayload {
-			q.Set("payload", "1")
-		}
-		q.Set("limit", strconv.Itoa(*limit))
-		out, err := callLiveAPI(info, http.MethodGet, "/v1/traces?"+q.Encode(), nil)
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			return printJSON(out)
-		}
-		raw, _ := json.Marshal(out)
-		var parsed struct {
-			Traces []memory.TraceView `json:"traces"`
-		}
-		_ = json.Unmarshal(raw, &parsed)
-		printTraceTimeline(space, *noteSeq, *sessionID, parsed.Traces, *showPayload)
-		return nil
+		return queryLiveDaemonTraces(info, traceQueryArgs{
+			space:       space,
+			noteSeq:     *noteSeq,
+			sessionID:   *sessionID,
+			showPayload: *showPayload,
+			limit:       *limit,
+			asJSON:      *asJSON,
+		})
 	}
 
 	ctx := context.Background()

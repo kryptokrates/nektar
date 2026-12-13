@@ -489,6 +489,36 @@ func verifyCapsuleAnchors(
 	return nil
 }
 
+func verifyCapsuleTraceCommitment(f store.FragmentRecord, hdpBytes []byte, rep *CapsuleVerifyReport) (string, bool) {
+	transBytes, tErr := hex.DecodeString(strings.TrimSpace(f.TransitionHash))
+	if tErr != nil || len(transBytes) != 32 {
+		rep.OK = false
+		rep.Reason = fmt.Sprintf("trace fragment seq=%d missing 32-byte transitionHash", f.Seq)
+		return "", false
+	}
+	if len(f.Data) > 0 {
+		ct, dErr := core.DecodeCanonicalTransitionCBOR(f.Data)
+		if dErr != nil || core.VerifyCanonicalTransition(ct) != nil {
+			rep.OK = false
+			rep.Reason = fmt.Sprintf("trace fragment seq=%d invalid CanonicalTransition", f.Seq)
+			return "", false
+		}
+		_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
+		if hErr != nil || !core.EqualBytes(gotTH, transBytes) {
+			rep.OK = false
+			rep.Reason = fmt.Sprintf("trace fragment seq=%d transitionHash mismatch", f.Seq)
+			return "", false
+		}
+	}
+	wantLeaf := core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.ComputeEH(f.Ciphertext), transBytes))
+	if !strings.EqualFold(f.Leaf, wantLeaf) {
+		rep.OK = false
+		rep.Reason = fmt.Sprintf("trace fragment seq=%d 0x02 leaf commitment mismatch", f.Seq)
+		return "", false
+	}
+	return wantLeaf, true
+}
+
 func verifyFragmentCommitment(f store.FragmentRecord, rep *CapsuleVerifyReport) (string, bool) {
 	hdpBytes, hErr := hex.DecodeString(strings.TrimSpace(f.HDP))
 	if hErr != nil || len(hdpBytes) != 32 {
@@ -513,33 +543,7 @@ func verifyFragmentCommitment(f store.FragmentRecord, rep *CapsuleVerifyReport) 
 		return "", false
 	}
 	if core.NormalizeRecordClass(f.RecordClass) == core.RecordClassTrace {
-		transBytes, tErr := hex.DecodeString(strings.TrimSpace(f.TransitionHash))
-		if tErr != nil || len(transBytes) != 32 {
-			rep.OK = false
-			rep.Reason = fmt.Sprintf("trace fragment seq=%d missing 32-byte transitionHash", f.Seq)
-			return "", false
-		}
-		if len(f.Data) > 0 {
-			ct, dErr := core.DecodeCanonicalTransitionCBOR(f.Data)
-			if dErr != nil || core.VerifyCanonicalTransition(ct) != nil {
-				rep.OK = false
-				rep.Reason = fmt.Sprintf("trace fragment seq=%d invalid CanonicalTransition", f.Seq)
-				return "", false
-			}
-			_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
-			if hErr != nil || !core.EqualBytes(gotTH, transBytes) {
-				rep.OK = false
-				rep.Reason = fmt.Sprintf("trace fragment seq=%d transitionHash mismatch", f.Seq)
-				return "", false
-			}
-		}
-		wantLeaf := core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.ComputeEH(f.Ciphertext), transBytes))
-		if !strings.EqualFold(f.Leaf, wantLeaf) {
-			rep.OK = false
-			rep.Reason = fmt.Sprintf("trace fragment seq=%d 0x02 leaf commitment mismatch", f.Seq)
-			return "", false
-		}
-		return wantLeaf, true
+		return verifyCapsuleTraceCommitment(f, hdpBytes, rep)
 	}
 	mpeBytes, mErr := hex.DecodeString(strings.TrimSpace(f.MPERoot))
 	if mErr != nil || len(mpeBytes) != 32 {

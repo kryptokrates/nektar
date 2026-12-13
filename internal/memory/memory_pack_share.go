@@ -184,8 +184,9 @@ func classifyPackTrace(f *store.FragmentRecord, includeFlagged bool, res *PackRe
 		res.ExcludedTraces++
 		return false
 	}
-	if ct.Summary != "" {
-		sr := policy.Scrub(ct.Summary)
+	traceText := strings.TrimSpace(strings.Join(append([]string{ct.Summary, ct.ToolName, ct.Client}, ct.DerivedFromIDs...), "\n"))
+	if traceText != "" {
+		sr := policy.Scrub(traceText)
 		if sr.Verdict == policy.ScrubBlocked || len(sr.BlockedRules) > 0 {
 			res.ExcludedTraces++
 			return false

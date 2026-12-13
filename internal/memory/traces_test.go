@@ -195,8 +195,6 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 
 	// 4. GroundedAnswer -> ExportAuditBundle -> standalone VerifyAuditBundle verifies 0x02 trace chain!
 	ga, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
-		Question: "What refund was approved for Customer #4821?",
-		Draft:    "Customer #4821 approved for $500 refund under policy v2.3",
 		Claims: []reasoning.Claim{{
 			Text:  "Customer #4821 approved for $500 refund under policy v2.3",
 			Cites: []reasoning.FragmentRef{{Shard: space, Seq: note.Seq}},
@@ -244,7 +242,7 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 	if packDefault.IncludedTraces != 0 || packDefault.ExcludedTraces == 0 {
 		t.Fatalf("expected default ExportPack to omit traces, got %+v", packDefault)
 	}
-	if rep, vErr := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawDefault), memrepo.CapsuleVerifyOpts{MemoryMode: true}); vErr != nil || !rep.OK {
+	if _, rep, vErr := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawDefault), memrepo.CapsuleVerifyOpts{MemoryMode: true}); vErr != nil || !rep.OK {
 		t.Fatalf("VerifyCapsuleStream (default pack) failed: err=%v rep=%+v", vErr, rep)
 	}
 
@@ -258,7 +256,7 @@ func TestDualClassTracesProofBundlePackAndCompaction(t *testing.T) {
 	if bytes.Contains(rawTraces, []byte(fakeKey)) {
 		t.Fatal("secret leaked into ExportPack --with-traces!")
 	}
-	if rep, vErr := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawTraces), memrepo.CapsuleVerifyOpts{MemoryMode: true}); vErr != nil || !rep.OK {
+	if _, rep, vErr := memrepo.VerifyCapsuleStream(ctx, bytes.NewReader(rawTraces), memrepo.CapsuleVerifyOpts{MemoryMode: true}); vErr != nil || !rep.OK {
 		t.Fatalf("VerifyCapsuleStream (--with-traces pack) failed: err=%v rep=%+v", vErr, rep)
 	}
 

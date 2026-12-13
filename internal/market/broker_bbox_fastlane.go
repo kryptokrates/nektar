@@ -85,7 +85,7 @@ func (b *Broker) postBboxFastlaneToHost(
 		}
 	}
 	endpoint := hostURL + "/v1/bbox/fastlane"
-	sendOnce := func(powSol string) (*http.Response, []byte, error) {
+	sendOnce := func(powSol string) (int, string, []byte, error) {
 		payload := map[string]any{
 			"office":     office,
 			"envCborB64": envB64,
@@ -102,42 +102,53 @@ func (b *Broker) postBboxFastlaneToHost(
 			http.MethodPost, endpoint, headers, body,
 		)
 		if err != nil || resp == nil {
-			return nil, nil, err
+			return 0, "", nil, err
 		}
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 		_ = resp.Body.Close()
-		return resp, raw, nil
+		return resp.StatusCode, strings.TrimSpace(resp.Header.Get("X-Nektar-PoW-Challenge")), raw, nil
 	}
 
-	resp, raw, err := sendOnce("")
+	statusCode, powHdr, raw, err := sendOnce("")
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		chal := strings.TrimSpace(resp.Header.Get("X-Nektar-PoW-Challenge"))
-		if chal == "" {
-			var cObj struct {
-				PoWChallenge string `json:"powChallenge"`
-			}
-			if json.Unmarshal(raw, &cObj) == nil {
-				chal = strings.TrimSpace(cObj.PoWChallenge)
-			}
-		}
-		if chal != "" {
-			sol, pErr := core.SolvePoW(chal)
-			if pErr != nil {
-				return fmt.Errorf("market: solve fast-lane PoW: %w", pErr)
-			}
-			resp, raw, err = sendOnce(sol)
-			if err != nil {
-				return err
-			}
+	if statusCode == http.StatusTooManyRequests {
+		statusCode, raw, err = retryFastlaneWithPoW(powHdr, raw, sendOnce)
+		if err != nil {
+			return err
 		}
 	}
-	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("market: bbox fast-lane %s HTTP %d: %s", hostURL, resp.StatusCode, strings.TrimSpace(string(raw)))
+	if statusCode != http.StatusCreated && statusCode != http.StatusOK {
+		return fmt.Errorf("market: bbox fast-lane %s HTTP %d: %s", hostURL, statusCode, strings.TrimSpace(string(raw)))
 	}
 	return nil
+}
+
+func retryFastlaneWithPoW(powHdr string, raw []byte, sendOnce func(string) (int, string, []byte, error)) (int, []byte, error) {
+	chal := extractFastlanePoWChallenge(powHdr, raw)
+	if chal == "" {
+		return http.StatusTooManyRequests, raw, nil
+	}
+	sol, err := core.SolvePoW(chal)
+	if err != nil {
+		return 0, nil, fmt.Errorf("market: solve fast-lane PoW: %w", err)
+	}
+	code, _, outRaw, sErr := sendOnce(sol)
+	return code, outRaw, sErr
+}
+
+func extractFastlanePoWChallenge(powHdr string, raw []byte) string {
+	if powHdr != "" {
+		return powHdr
+	}
+	var cObj struct {
+		PoWChallenge string `json:"powChallenge"`
+	}
+	if json.Unmarshal(raw, &cObj) == nil {
+		return strings.TrimSpace(cObj.PoWChallenge)
+	}
+	return ""
 }
 
 func (b *Broker) drainBboxFastlaneHosts(ctx context.Context, hosts []string, syncDirect bool) bool {

@@ -81,22 +81,6 @@ func ResolveDockedClientClearanceFromDB(mem *memory.Service, rawClient string) i
 	return dockGrantFromStores(grants, cfg, rawClient).Clearance(time.Now())
 }
 
-func evalDockVaultClearance(cfg DockVaultAccess, rawClient string) int {
-	if cfg.AllowAll {
-		return VaultUnlockedClearance
-	}
-	if len(cfg.Clients) == 0 {
-		return DefaultDockedAppClearance
-	}
-	if cid := normalizeDockClientID(rawClient); cid != "" && cfg.Clients[cid] {
-		return VaultUnlockedClearance
-	}
-	if clean := strings.ToLower(strings.TrimSpace(rawClient)); clean != "" && cfg.Clients[clean] {
-		return VaultUnlockedClearance
-	}
-	return DefaultDockedAppClearance
-}
-
 func (a *App) resolveAuthenticatedDockClearance(dockClientID string, hmacBound bool) int {
 	if a == nil || a.toolbox == nil {
 		return DefaultDockedAppClearance

@@ -39,6 +39,28 @@ type ShardChainReport struct {
 //     and framed v2 HDP verification on non-forgotten plaintext fragments (plus plaintext-injection detection on CLKA rows),
 //  4. Canonical CBOR Merkle Automaton transition chain continuity (prev_q -> next_q),
 //  5. Strict NektarAnchor singleton UTXO spend lineage (tx_{n-1}:0 -> tx_n:0), R' chaining, StateHash (Q_n), and MMR root continuity.
+func verifyChainTraceLeaf(f store.FragmentRecord, hdpBytes []byte) (string, bool) {
+	transBytes, tErr := hex.DecodeString(strings.TrimSpace(f.TransitionHash))
+	if tErr != nil || len(transBytes) != 32 {
+		return fmt.Sprintf("missing 32-byte trace transitionHash at seq %d", f.Seq), false
+	}
+	if len(f.Data) > 0 {
+		ct, dErr := core.DecodeCanonicalTransitionCBOR(f.Data)
+		if dErr != nil || core.VerifyCanonicalTransition(ct) != nil {
+			return fmt.Sprintf("invalid CanonicalTransition at seq %d", f.Seq), false
+		}
+		_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
+		if hErr != nil || !core.EqualBytes(gotTH, transBytes) {
+			return fmt.Sprintf("trace transitionHash tamper detected at seq %d", f.Seq), false
+		}
+	}
+	recomputedLeaf := core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.ComputeEH(f.Ciphertext), transBytes))
+	if recomputedLeaf != f.Leaf {
+		return fmt.Sprintf("trace 0x02 leaf hash tamper detected at seq %d", f.Seq), false
+	}
+	return "", true
+}
+
 func (s *Service) VerifyShardChain(shard string) (*ShardChainReport, error) {
 	return s.VerifyShardChainAuthorized(shard, ownerPrincipal())
 }
@@ -57,25 +79,7 @@ func verifyFragmentLeafCommitment(f store.FragmentRecord) (string, bool) {
 		}
 	}
 	if core.NormalizeRecordClass(f.RecordClass) == core.RecordClassTrace {
-		transBytes, tErr := hex.DecodeString(strings.TrimSpace(f.TransitionHash))
-		if tErr != nil || len(transBytes) != 32 {
-			return fmt.Sprintf("missing 32-byte trace transitionHash at seq %d", f.Seq), false
-		}
-		if len(f.Data) > 0 {
-			ct, dErr := core.DecodeCanonicalTransitionCBOR(f.Data)
-			if dErr != nil || core.VerifyCanonicalTransition(ct) != nil {
-				return fmt.Sprintf("invalid CanonicalTransition at seq %d", f.Seq), false
-			}
-			_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
-			if hErr != nil || !core.EqualBytes(gotTH, transBytes) {
-				return fmt.Sprintf("trace transitionHash tamper detected at seq %d", f.Seq), false
-			}
-		}
-		recomputedLeaf := core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.ComputeEH(f.Ciphertext), transBytes))
-		if recomputedLeaf != f.Leaf {
-			return fmt.Sprintf("trace 0x02 leaf hash tamper detected at seq %d", f.Seq), false
-		}
-		return "", true
+		return verifyChainTraceLeaf(f, hdpBytes)
 	}
 	mpeBytes, mErr := hex.DecodeString(strings.TrimSpace(f.MPERoot))
 	if mErr != nil || len(mpeBytes) != 32 {

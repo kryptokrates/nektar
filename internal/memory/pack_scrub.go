@@ -46,7 +46,8 @@ func scanOutboundCapsule(repo string, capObj *memrepo.MemoryCapsule) packScanRep
 				rep.Blocked = append(rep.Blocked, fmt.Sprintf("%s (corrupt-trace-cbor)", ref))
 				continue
 			}
-			classifyScrub(policy.Scrub(ct.Summary+"\n"+ct.ToolName), ref, &rep)
+			traceText := strings.Join(append([]string{ct.Summary, ct.ToolName, ct.Client}, ct.DerivedFromIDs...), "\n")
+			classifyScrub(policy.Scrub(traceText), ref, &rep)
 			continue
 		}
 		if !utf8.Valid(f.Data) {

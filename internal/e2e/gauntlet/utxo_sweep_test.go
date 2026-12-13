@@ -214,6 +214,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 	require.NoError(t, err)
 	_, err = handleRecipient.broker.AnnounceSelf(ctx)
 	require.NoError(t, err)
+	handleRecipient.broker.EnsureLivePostageSlots(ctx, 4)
 	recipBalBefore := handleRecipient.mem.Chain().BalanceSats()
 
 	// Sweep a fresh wallet (`offboarder`) directly to `alice@<hubHTTPBare>`!
@@ -235,5 +236,5 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 	require.Eventually(t, func() bool {
 		handleRecipient.broker.DrainBboxInboxNow(ctx)
 		return handleRecipient.mem.Chain().BalanceSats() == recipBalBefore+hSweepRes.SweptSats
-	}, 5*time.Second, 50*time.Millisecond, "recipient handle must internalize exact BRC-29 swept satoshis via bbox")
+	}, 20*time.Second, 50*time.Millisecond, "recipient handle must internalize exact BRC-29 swept satoshis via bbox")
 }

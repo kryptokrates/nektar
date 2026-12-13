@@ -290,24 +290,7 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 		ehBytes = decodedEH
 	}
 	if core.NormalizeRecordClass(ev.RecordClass) == core.RecordClassTrace {
-		transB, tErr := hex.DecodeString(strings.TrimSpace(ev.TransitionHash))
-		if tErr != nil || len(transB) != 32 {
-			return "", fmt.Errorf("trace %s#%d missing 32-byte TransitionHash", ev.Shard, ev.Seq)
-		}
-		if !ev.RedactedPlaintext {
-			ct, dErr := core.DecodeCanonicalTransitionCBOR(ev.Data)
-			if dErr != nil {
-				return "", fmt.Errorf("trace %s#%d invalid CanonicalTransition CBOR: %w", ev.Shard, ev.Seq, dErr)
-			}
-			if vErr := core.VerifyCanonicalTransition(ct); vErr != nil {
-				return "", fmt.Errorf("trace %s#%d %w", ev.Shard, ev.Seq, vErr)
-			}
-			_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
-			if hErr != nil || !core.EqualBytes(gotTH, transB) {
-				return "", fmt.Errorf("trace %s#%d TransitionHash mismatch", ev.Shard, ev.Seq)
-			}
-		}
-		return core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, ehBytes, transB)), nil
+		return recomputeAuditTraceLeaf(ev, hdpBytes, ehBytes)
 	}
 	mpeBytes, err := hex.DecodeString(strings.TrimSpace(ev.MPERoot))
 	if err != nil || len(mpeBytes) != 32 {
@@ -331,6 +314,27 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 		pad32Zero(commitB),
 		pad32Zero(transB),
 	))), nil
+}
+
+func recomputeAuditTraceLeaf(ev AuditFragmentEvidence, hdpBytes, ehBytes []byte) (string, error) {
+	transB, tErr := hex.DecodeString(strings.TrimSpace(ev.TransitionHash))
+	if tErr != nil || len(transB) != 32 {
+		return "", fmt.Errorf("trace %s#%d missing 32-byte TransitionHash", ev.Shard, ev.Seq)
+	}
+	if !ev.RedactedPlaintext {
+		ct, dErr := core.DecodeCanonicalTransitionCBOR(ev.Data)
+		if dErr != nil {
+			return "", fmt.Errorf("trace %s#%d invalid CanonicalTransition CBOR: %w", ev.Shard, ev.Seq, dErr)
+		}
+		if vErr := core.VerifyCanonicalTransition(ct); vErr != nil {
+			return "", fmt.Errorf("trace %s#%d %w", ev.Shard, ev.Seq, vErr)
+		}
+		_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
+		if hErr != nil || !core.EqualBytes(gotTH, transB) {
+			return "", fmt.Errorf("trace %s#%d TransitionHash mismatch", ev.Shard, ev.Seq)
+		}
+	}
+	return core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, ehBytes, transB)), nil
 }
 
 func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragmentEvidence, opts AuditVerifyOptions, allowRedactedPlaintext bool) (string, string, error) {
@@ -375,7 +379,11 @@ func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragment
 			}
 		} else {
 			if len(ev.Provenance) > 0 {
-				if prov, pErr := core.ParseProvenance(ev.Provenance); pErr == nil && prov.SignerPub != "" && !strings.EqualFold(prov.SignerPub, ev.SponsoredProof.SubmitterPub) {
+				prov, pErr := core.ParseProvenance(ev.Provenance)
+				if pErr != nil || strings.TrimSpace(prov.SignerPub) == "" {
+					return "", "", fmt.Errorf("fragment %s#%d malformed provenance on sponsored proof", ev.Shard, ev.Seq)
+				}
+				if !strings.EqualFold(prov.SignerPub, ev.SponsoredProof.SubmitterPub) {
 					return "", "", fmt.Errorf("fragment %s#%d sponsored submitterPub mismatches provenance signerPub", ev.Shard, ev.Seq)
 				}
 			}

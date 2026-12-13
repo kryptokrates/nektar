@@ -12,8 +12,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-var tagJointPolicyCommitV1 = []byte("nektar:policy-joint:v1")
-
 // ComputeJointPolicyHash returns the canonical policy commitment hash (§14).
 // When policyHash and dagRootHex are identical (unified PolicyDAG) or one is empty,
 // the single 64-hex PolicyDAG Merkle root is returned directly.

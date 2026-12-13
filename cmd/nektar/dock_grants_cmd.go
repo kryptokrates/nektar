@@ -99,7 +99,7 @@ func applyGrant(dataDir, netName, client string, u server.DockGrantUpdate, reset
 
 func describeGrant(v server.DockGrantView) string {
 	access := "all Spaces"
-	if !(len(v.AllowRW) == 1 && v.AllowRW[0] == "*") {
+	if len(v.AllowRW) != 1 || v.AllowRW[0] != "*" {
 		access = "read+write: " + strings.Join(v.AllowRW, ", ")
 		if len(v.AllowRW) == 0 {
 			access = "read+write: none"
@@ -197,7 +197,7 @@ func grantColumns(v server.DockGrantView, ok bool) (access, locked, paused strin
 		return "all", "-", "-"
 	}
 	access = "all"
-	if !(len(v.AllowRW) == 1 && v.AllowRW[0] == "*") {
+	if len(v.AllowRW) != 1 || v.AllowRW[0] != "*" {
 		access = strings.Join(v.AllowRW, ",")
 		if access == "" {
 			access = "none"

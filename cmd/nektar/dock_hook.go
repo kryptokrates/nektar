@@ -25,16 +25,20 @@ import (
 // Subcommands: `nektar dock hook ...` and `nektar dock mcp ...`.
 func cmdDock(args []string) error {
 	if len(args) > 0 {
-		switch strings.ToLower(strings.TrimSpace(args[0])) {
+		sub := strings.ToLower(strings.TrimSpace(args[0]))
+		switch sub {
 		case "hook":
 			return cmdHook(args[1:])
 		case "mcp":
 			return cmdMCP(args[1:])
 		case "status":
 			return cmdDockStatus(args[1:])
+		case "pause", "resume", "reset", "revoke":
+			return cmdDockGrantSub(sub, args[1:])
 		}
 	}
 	fs := flag.NewFlagSet("dock", flag.ContinueOnError)
+	gf := registerGrantFlags(fs)
 	target := fs.String("client", "auto", "Target client(s): auto|claude|claude-desktop|antigravity|openai|cursor|windsurf|vscode|zed|cline|roo-code|continue|opencode|gemini|goose|codex|hermes|openclaw|copilot|openbot|open-webui|postman|proxy")
 	dry := fs.Bool("dry", false, "Preview changes without writing files")
 	dryRun := fs.Bool("dry-run", false, "Alias for -dry")
@@ -122,6 +126,21 @@ func cmdDock(args []string) error {
 		}
 	} else {
 		targets = []string{strings.ToLower(strings.TrimSpace(*target))}
+	}
+
+	if gf.set() {
+		for _, tName := range targets {
+			if tName == "" || tName == "auto" {
+				return fmt.Errorf("specify a target app when updating permissions (e.g. `nektar dock cursor --allow project/api`)")
+			}
+			v, gErr := applyGrant(*dataDir, *netName, tName, gf.update(), false)
+			if gErr != nil {
+				return gErr
+			}
+			if !*asJSON {
+				fmt.Printf("✓ %s permissions updated — %s\n", v.ClientID, describeGrant(v))
+			}
+		}
 	}
 
 	results := dock.Apply(dockOpts, targets)
@@ -466,10 +485,11 @@ func cmdDockStatus(args []string) error {
 			ExpectMarket: envMarketEnabled(),
 		})
 	}
+	grants := fetchGrantViews(*dataDir, *netName)
 	if *asJSON {
-		return printJSON(map[string]any{"clients": clients})
+		return printJSON(map[string]any{"clients": clients, "grants": grants})
 	}
-	fmt.Printf("%-18s %-14s %-16s %s\n", "CLIENT", "HEALTH", "LAST ACTIVE", "ISSUES / NOTES")
+	fmt.Printf("%-18s %-14s %-16s %-16s %-10s %-8s %s\n", "CLIENT", "HEALTH", "LAST ACTIVE", "SPACES", "LOCKED", "PAUSED", "ISSUES / NOTES")
 	for _, c := range clients {
 		if !c.Detected && !c.Docked && c.Health != "skill_only" {
 			continue
@@ -496,7 +516,9 @@ func cmdDockStatus(args []string) error {
 		case c.HooksEnabled != nil:
 			note = "MCP only"
 		}
-		fmt.Printf("%-18s %-14s %-16s %s\n", c.Label, formatClientHealthLabel(c), last, note)
+		gv, hasGV := grants[c.ID]
+		accCol, lockCol, pauseCol := grantColumns(gv, hasGV)
+		fmt.Printf("%-18s %-14s %-16s %-16s %-10s %-8s %s\n", c.Label, formatClientHealthLabel(c), last, accCol, lockCol, pauseCol, note)
 	}
 	return nil
 }

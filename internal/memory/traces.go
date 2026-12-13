@@ -140,6 +140,265 @@ func scrubTraceSummary(raw string) (clean string, sawSecret bool) {
 	return trimmed, sawSecret
 }
 
+func scrubTracePayloadBytes(raw []byte) (clean []byte, digest string, sawSecret bool) {
+	if len(raw) == 0 {
+		return nil, "", false
+	}
+	clean = raw
+	if utf8.Valid(raw) {
+		sr := policy.Scrub(string(raw))
+		if sr.Verdict == policy.ScrubBlocked || len(sr.BlockedRules) > 0 {
+			sawSecret = true
+		}
+		if sr.SanitizedText != "" && sr.Verdict == policy.ScrubRedacted {
+			clean = []byte(sr.SanitizedText)
+		}
+	}
+	pSum := sha256.Sum256(clean)
+	return clean, hex.EncodeToString(pSum[:]), sawSecret
+}
+
+func (s *Service) sealTraceRecordBytes(ctx context.Context, rec *store.FragmentRecord, eventKind core.TraceEventKind, hdpBytes, canonCBOR []byte, useCLKA bool) error {
+	if !useCLKA {
+		rec.Data = canonCBOR
+		sum := sha256.Sum256(canonCBOR)
+		rec.ContentSHA256 = hex.EncodeToString(sum[:])
+		return nil
+	}
+	var contentID [32]byte
+	copy(contentID[:], hdpBytes)
+	// Disjoint CLKA v3 HKDF subkey: ContextTag "trace:<event>" is cryptographically isolated from Notes ("fragment:<class>").
+	sctx := s.buildLatticeSealContext(rec.Shard, "trace:"+string(eventKind), rec.CreatedAt)
+	env, ck, lErr := s.lattice.SealFragmentWithContext(ctx, rec.Shard, rec.Level, "trace", sctx, contentID, canonCBOR)
+	core.Zero32Array(&ck)
+	if lErr != nil {
+		return fmt.Errorf("memory: lattice seal trace: %w", lErr)
+	}
+	metaBytes, mErr := json.Marshal(env)
+	if mErr != nil {
+		return mErr
+	}
+	ctBytes, cErr := hex.DecodeString(env.Ciphertext)
+	if cErr != nil {
+		return cErr
+	}
+	rec.Ciphertext = ctBytes
+	rec.KeyedMeta = metaBytes
+	rec.LatticeEpoch = env.Epoch
+	rec.ContentSHA256 = s.computePrivateContentDigest(ctx, rec.Shard, env.Epoch, rec.Level, canonCBOR)
+	return nil
+}
+
+type tracePayloadBuildInput struct {
+	space         string
+	effLevel      int
+	eventKind     core.TraceEventKind
+	payloadBytes  []byte
+	payloadDigest string
+	nowUnix       int64
+	useCLKA       bool
+}
+
+func (s *Service) buildTracePayloadRow(ctx context.Context, p tracePayloadBuildInput) (*store.TracePayloadRow, error) {
+	if len(p.payloadBytes) == 0 {
+		return nil, nil
+	}
+	enc, zErr := getTraceZstdEncoder()
+	if zErr != nil {
+		return nil, fmt.Errorf("memory: zstd init: %w", zErr)
+	}
+	zstdBytes := enc.EncodeAll(p.payloadBytes, make([]byte, 0, len(p.payloadBytes)/2+64))
+	pRow := &store.TracePayloadRow{
+		Shard:       p.space,
+		RawBytes:    int64(len(p.payloadBytes)),
+		PayloadSHA:  p.payloadDigest,
+		CreatedUnix: p.nowUnix,
+	}
+	if !p.useCLKA {
+		pRow.PayloadZstd = zstdBytes
+		return pRow, nil
+	}
+	var pID [32]byte
+	pHashBytes, _ := hex.DecodeString(p.payloadDigest)
+	copy(pID[:], pHashBytes)
+	pCtx := s.buildLatticeSealContext(p.space, "trace_payload:"+string(p.eventKind), p.nowUnix)
+	pEnv, pCK, plErr := s.lattice.SealFragmentWithContext(ctx, p.space, p.effLevel, "trace", pCtx, pID, zstdBytes)
+	core.Zero32Array(&pCK)
+	if plErr != nil {
+		return nil, fmt.Errorf("memory: lattice seal trace payload: %w", plErr)
+	}
+	pMeta, pmErr := json.Marshal(pEnv)
+	if pmErr != nil {
+		return nil, pmErr
+	}
+	pRow.KeyedMeta = pMeta
+	return pRow, nil
+}
+
+type normalizedTraceParams struct {
+	space         string
+	sessionID     string
+	clientID      string
+	traceUUID     string
+	signerPub     string
+	signerEpoch   uint64
+	inDigest      string
+	outDigest     string
+	payloadDigest string
+	payloadBytes  []byte
+	cleanSummary  string
+	effLevel      int
+	tsMS          int64
+	nowUnix       int64
+	useCLKA       bool
+}
+
+func (s *Service) prepareNormalizedTraceParams(ctx context.Context, in *AppendTraceInput) (normalizedTraceParams, error) {
+	var p normalizedTraceParams
+	p.space = strings.TrimSpace(in.Space)
+	if p.space == "" {
+		p.space = PersonalSpace
+	}
+	if err := ValidateShardName(p.space, false); err != nil {
+		return p, err
+	}
+	p.sessionID = strings.TrimSpace(in.SessionID)
+	if p.sessionID == "" {
+		return p, errors.New("memory: trace sessionId is required")
+	}
+	p.clientID = strings.TrimSpace(in.Client)
+	if p.clientID == "" {
+		p.clientID = "nektar"
+	}
+	if !core.ValidTraceEventKind(in.EventKind) {
+		return p, fmt.Errorf("memory: invalid trace eventKind %q", in.EventKind)
+	}
+	if len(in.PayloadBytes) > MaxTracePayloadRawBytes {
+		return p, fmt.Errorf("memory: trace payload (%d bytes) exceeds %d byte limit", len(in.PayloadBytes), MaxTracePayloadRawBytes)
+	}
+	var err error
+	if p.inDigest, err = resolveDigestOrSHA256(in.InputDigest, in.InputBytes); err != nil {
+		return p, err
+	}
+	if p.outDigest, err = resolveDigestOrSHA256(in.OutputDigest, in.OutputBytes); err != nil {
+		return p, err
+	}
+	var summaryHadSecret, payloadHadSecret bool
+	p.cleanSummary, summaryHadSecret = scrubTraceSummary(in.Summary)
+	p.payloadBytes, p.payloadDigest, payloadHadSecret = scrubTracePayloadBytes(in.PayloadBytes)
+	hasSecret := in.HasSecret || summaryHadSecret || payloadHadSecret
+	p.effLevel = ResolveUserNoteLevel(in.Level, in.Public, "", hasSecret)
+	if hasSecret {
+		in.Public = false
+	}
+	p.useCLKA = !in.Public && s.lattice != nil
+	p.tsMS = in.TimestampMS
+	if p.tsMS <= 0 {
+		p.tsMS = time.Now().UnixMilli()
+	}
+	p.nowUnix = max(p.tsMS/1000, 1)
+	if p.traceUUID, err = core.NewTraceUUIDv7(); err != nil {
+		return p, err
+	}
+	p.signerPub, p.signerEpoch = s.activeSignerIdentity(ctx)
+	p.signerPub = strings.ToLower(strings.TrimSpace(p.signerPub))
+	if p.signerPub == "" {
+		return p, errors.New("memory: signing public key unavailable for trace")
+	}
+	return p, nil
+}
+
+func (s *Service) signAndBuildTraceRecord(
+	ctx context.Context,
+	in AppendTraceInput,
+	tp normalizedTraceParams,
+	prevTraceHash string,
+	nextSessionSeq uint64,
+) (store.FragmentRecord, *store.TracePayloadRow, string, error) {
+	ct := core.CanonicalTransition{
+		Version:        1,
+		Class:          core.RecordClassTrace,
+		ID:             tp.traceUUID,
+		Space:          tp.space,
+		SessionID:      tp.sessionID,
+		SessionSeq:     nextSessionSeq,
+		Client:         tp.clientID,
+		EventKind:      in.EventKind,
+		ToolName:       strings.TrimSpace(in.ToolName),
+		PrevTraceHash:  prevTraceHash,
+		InputDigest:    tp.inDigest,
+		OutputDigest:   tp.outDigest,
+		PayloadDigest:  tp.payloadDigest,
+		DerivedFromIDs: append([]string(nil), in.DerivedFromIDs...),
+		Summary:        tp.cleanSummary,
+		TimestampMS:    tp.tsMS,
+		SignerPub:      tp.signerPub,
+	}
+	sigDigest, dErr := core.UnsignedCanonicalTransitionDigest(ct)
+	if dErr != nil {
+		return store.FragmentRecord{}, nil, "", dErr
+	}
+	sigDER, sErr := s.port.SignDigest(ctx, sigDigest)
+	if sErr != nil {
+		return store.FragmentRecord{}, nil, "", fmt.Errorf("memory: sign CanonicalTransition: %w", sErr)
+	}
+	ct.SignatureHex = hex.EncodeToString(sigDER)
+
+	canonCBOR, transHashBytes, hErr := core.ComputeCanonicalTransitionHash(ct)
+	if hErr != nil {
+		return store.FragmentRecord{}, nil, "", hErr
+	}
+	transHashHex := core.ToHex(transHashBytes)
+
+	prov := core.Provenance{
+		Source:      tp.clientID,
+		Time:        tp.nowUnix,
+		ModelID:     "nektar-trace/v1",
+		SignerPub:   tp.signerPub,
+		SignerEpoch: tp.signerEpoch,
+	}
+	provSig, pErr := s.port.SignDigest(ctx, core.ProvenanceDigest(canonCBOR, prov))
+	if pErr != nil {
+		return store.FragmentRecord{}, nil, "", fmt.Errorf("memory: sign trace provenance: %w", pErr)
+	}
+	prov.Signature = provSig
+	hdpBytes := core.ComputeHDPV2(canonCBOR, prov)
+
+	rec := store.FragmentRecord{
+		Shard:          tp.space,
+		HDP:            core.ToHex(hdpBytes),
+		Provenance:     core.SerializeProvenance(prov),
+		Level:          tp.effLevel,
+		Class:          "trace",
+		Public:         in.Public,
+		CreatedAt:      tp.nowUnix,
+		TransitionHash: transHashHex,
+		RecordClass:    core.RecordClassTrace,
+		SessionID:      tp.sessionID,
+		TraceID:        tp.traceUUID,
+		PrevTraceHash:  prevTraceHash,
+		DerivedFromIDs: append([]string(nil), in.DerivedFromIDs...),
+	}
+	if err := s.sealTraceRecordBytes(ctx, &rec, in.EventKind, hdpBytes, canonCBOR, tp.useCLKA); err != nil {
+		return store.FragmentRecord{}, nil, "", err
+	}
+	rec.Leaf = core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.ComputeEH(rec.Ciphertext), transHashBytes))
+
+	pRow, pRowErr := s.buildTracePayloadRow(ctx, tracePayloadBuildInput{
+		space:         tp.space,
+		effLevel:      tp.effLevel,
+		eventKind:     in.EventKind,
+		payloadBytes:  tp.payloadBytes,
+		payloadDigest: tp.payloadDigest,
+		nowUnix:       tp.nowUnix,
+		useCLKA:       tp.useCLKA,
+	})
+	if pRowErr != nil {
+		return store.FragmentRecord{}, nil, "", pRowErr
+	}
+	return rec, pRow, transHashHex, nil
+}
+
 // AppendTrace atomically serializes, signs, CLKA-seals (with disjoint "trace:<event>" HKDF context),
 // and persists a 0x02-domain-separated ClassTrace transition inside the Space's SQLite `BEGIN IMMEDIATE`
 // session queue so parallel PostToolUse hook bursts never fork PrevTraceHash.
@@ -147,210 +406,21 @@ func (s *Service) AppendTrace(ctx context.Context, in AppendTraceInput) (*Append
 	if s == nil || s.db == nil || s.port == nil {
 		return nil, errors.New("memory: service unavailable")
 	}
-	space := strings.TrimSpace(in.Space)
-	if space == "" {
-		space = PersonalSpace
-	}
-	if err := ValidateShardName(space, false); err != nil {
-		return nil, err
-	}
-	sessionID := strings.TrimSpace(in.SessionID)
-	if sessionID == "" {
-		return nil, errors.New("memory: trace sessionId is required")
-	}
-	clientID := strings.TrimSpace(in.Client)
-	if clientID == "" {
-		clientID = "nektar"
-	}
-	if !core.ValidTraceEventKind(in.EventKind) {
-		return nil, fmt.Errorf("memory: invalid trace eventKind %q", in.EventKind)
-	}
-	if len(in.PayloadBytes) > MaxTracePayloadRawBytes {
-		return nil, fmt.Errorf("memory: trace payload (%d bytes) exceeds %d byte limit", len(in.PayloadBytes), MaxTracePayloadRawBytes)
-	}
-
-	inDigest, err := resolveDigestOrSHA256(in.InputDigest, in.InputBytes)
+	tp, err := s.prepareNormalizedTraceParams(ctx, &in)
 	if err != nil {
 		return nil, err
 	}
-	outDigest, err := resolveDigestOrSHA256(in.OutputDigest, in.OutputBytes)
-	if err != nil {
-		return nil, err
-	}
-
-	cleanSummary, summaryHadSecret := scrubTraceSummary(in.Summary)
-	hasSecret := in.HasSecret || summaryHadSecret
-	payloadBytes := in.PayloadBytes
-	var payloadDigest string
-	if len(payloadBytes) > 0 {
-		if utf8.Valid(payloadBytes) {
-			sr := policy.Scrub(string(payloadBytes))
-			if sr.Verdict == policy.ScrubBlocked || len(sr.BlockedRules) > 0 {
-				hasSecret = true
-			}
-			if sr.SanitizedText != "" && sr.Verdict == policy.ScrubRedacted {
-				payloadBytes = []byte(sr.SanitizedText)
-			}
-		}
-		pSum := sha256.Sum256(payloadBytes)
-		payloadDigest = hex.EncodeToString(pSum[:])
-	}
-
-	effLevel := ResolveUserNoteLevel(in.Level, in.Public, "", hasSecret)
-	if hasSecret {
-		in.Public = false
-	}
-	useCLKA := !in.Public && s.lattice != nil
-	tsMS := in.TimestampMS
-	if tsMS <= 0 {
-		tsMS = time.Now().UnixMilli()
-	}
-	nowUnix := tsMS / 1000
-	if nowUnix <= 0 {
-		nowUnix = time.Now().Unix()
-	}
-
-	traceUUID, err := core.NewTraceUUIDv7()
-	if err != nil {
-		return nil, err
-	}
-	signerPub := strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
 
 	var builtSessionSeq uint64
 	var builtTransHash string
 	var payloadStored bool
 
-	stored, dedup, err := s.db.AppendTraceTransitionAtomic(ctx, space, sessionID, func(prevTraceHash string, nextSessionSeq uint64) (store.FragmentRecord, *store.TracePayloadRow, error) {
-		ct := core.CanonicalTransition{
-			Version:        1,
-			Class:          core.RecordClassTrace,
-			ID:             traceUUID,
-			Space:          space,
-			SessionID:      sessionID,
-			SessionSeq:     nextSessionSeq,
-			Client:         clientID,
-			EventKind:      in.EventKind,
-			ToolName:       strings.TrimSpace(in.ToolName),
-			PrevTraceHash:  prevTraceHash,
-			InputDigest:    inDigest,
-			OutputDigest:   outDigest,
-			PayloadDigest:  payloadDigest,
-			DerivedFromIDs: append([]string(nil), in.DerivedFromIDs...),
-			Summary:        cleanSummary,
-			TimestampMS:    tsMS,
-			SignerPub:      signerPub,
+	stored, dedup, err := s.db.AppendTraceTransitionAtomic(ctx, tp.space, tp.sessionID, func(prevTraceHash string, nextSessionSeq uint64) (store.FragmentRecord, *store.TracePayloadRow, error) {
+		rec, pRow, transHashHex, bErr := s.signAndBuildTraceRecord(ctx, in, tp, prevTraceHash, nextSessionSeq)
+		if bErr != nil {
+			return store.FragmentRecord{}, nil, bErr
 		}
-		sigDigest, dErr := core.UnsignedCanonicalTransitionDigest(ct)
-		if dErr != nil {
-			return store.FragmentRecord{}, nil, dErr
-		}
-		sigDER, sErr := s.port.SignDigest(ctx, sigDigest)
-		if sErr != nil {
-			return store.FragmentRecord{}, nil, fmt.Errorf("memory: sign CanonicalTransition: %w", sErr)
-		}
-		ct.SignatureHex = hex.EncodeToString(sigDER)
-
-		canonCBOR, transHashBytes, hErr := core.ComputeCanonicalTransitionHash(ct)
-		if hErr != nil {
-			return store.FragmentRecord{}, nil, hErr
-		}
-		transHashHex := core.ToHex(transHashBytes)
-
-		prov := core.Provenance{
-			Source:    clientID,
-			Time:      nowUnix,
-			ModelID:   "nektar-trace/v1",
-			SignerPub: signerPub,
-		}
-		provSig, pErr := s.port.SignDigest(ctx, core.ProvenanceDigest(canonCBOR, prov))
-		if pErr != nil {
-			return store.FragmentRecord{}, nil, fmt.Errorf("memory: sign trace provenance: %w", pErr)
-		}
-		prov.Signature = provSig
-		provBytes := core.SerializeProvenance(prov)
-		hdpBytes := core.ComputeHDPV2(canonCBOR, prov)
-		hdpHex := core.ToHex(hdpBytes)
-
-		rec := store.FragmentRecord{
-			Shard:          space,
-			HDP:            hdpHex,
-			Provenance:     provBytes,
-			Level:          effLevel,
-			Class:          "trace",
-			Public:         in.Public,
-			CreatedAt:      nowUnix,
-			TransitionHash: transHashHex,
-			RecordClass:    core.RecordClassTrace,
-			SessionID:      sessionID,
-			TraceID:        traceUUID,
-			PrevTraceHash:  prevTraceHash,
-			DerivedFromIDs: append([]string(nil), in.DerivedFromIDs...),
-		}
-
-		if useCLKA {
-			var contentID [32]byte
-			copy(contentID[:], hdpBytes)
-			// Disjoint CLKA v3 HKDF subkey: ContextTag "trace:<event>" is cryptographically isolated from Notes ("fragment:<class>").
-			sctx := s.buildLatticeSealContext(space, "trace:"+string(in.EventKind), nowUnix)
-			env, ck, lErr := s.lattice.SealFragmentWithContext(ctx, space, effLevel, "trace", sctx, contentID, canonCBOR)
-			core.Zero32Array(&ck)
-			if lErr != nil {
-				return store.FragmentRecord{}, nil, fmt.Errorf("memory: lattice seal trace: %w", lErr)
-			}
-			metaBytes, mErr := json.Marshal(env)
-			if mErr != nil {
-				return store.FragmentRecord{}, nil, mErr
-			}
-			ctBytes, cErr := hex.DecodeString(env.Ciphertext)
-			if cErr != nil {
-				return store.FragmentRecord{}, nil, cErr
-			}
-			rec.Ciphertext = ctBytes
-			rec.KeyedMeta = metaBytes
-			rec.LatticeEpoch = env.Epoch
-			rec.ContentSHA256 = s.computePrivateContentDigest(ctx, space, env.Epoch, effLevel, canonCBOR)
-		} else {
-			rec.Data = canonCBOR
-			sum := sha256.Sum256(canonCBOR)
-			rec.ContentSHA256 = hex.EncodeToString(sum[:])
-		}
-
-		rec.Leaf = core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.ComputeEH(rec.Ciphertext), transHashBytes))
-
-		var pRow *store.TracePayloadRow
-		if len(payloadBytes) > 0 {
-			enc, zErr := getTraceZstdEncoder()
-			if zErr != nil {
-				return store.FragmentRecord{}, nil, fmt.Errorf("memory: zstd init: %w", zErr)
-			}
-			zstdBytes := enc.EncodeAll(payloadBytes, make([]byte, 0, len(payloadBytes)/2+64))
-			pRow = &store.TracePayloadRow{
-				Shard:       space,
-				RawBytes:    int64(len(payloadBytes)),
-				PayloadSHA:  payloadDigest,
-				CreatedUnix: nowUnix,
-			}
-			if useCLKA {
-				var pID [32]byte
-				pHashBytes, _ := hex.DecodeString(payloadDigest)
-				copy(pID[:], pHashBytes)
-				pCtx := s.buildLatticeSealContext(space, "trace_payload:"+string(in.EventKind), nowUnix)
-				pEnv, pCK, plErr := s.lattice.SealFragmentWithContext(ctx, space, effLevel, "trace", pCtx, pID, zstdBytes)
-				core.Zero32Array(&pCK)
-				if plErr != nil {
-					return store.FragmentRecord{}, nil, fmt.Errorf("memory: lattice seal trace payload: %w", plErr)
-				}
-				pMeta, pmErr := json.Marshal(pEnv)
-				if pmErr != nil {
-					return store.FragmentRecord{}, nil, pmErr
-				}
-				pRow.KeyedMeta = pMeta
-			} else {
-				pRow.PayloadZstd = zstdBytes
-			}
-			payloadStored = true
-		}
-
+		payloadStored = pRow != nil
 		builtSessionSeq = nextSessionSeq
 		builtTransHash = transHashHex
 		return rec, pRow, nil
@@ -359,17 +429,17 @@ func (s *Service) AppendTrace(ctx context.Context, in AppendTraceInput) (*Append
 		return nil, err
 	}
 
-	if !dedup {
-		if bus := s.EventBus(); bus != nil && !IsSystemShard(space) {
-			bus.Publish("shard:"+space, "fragment_committed", map[string]any{
-				"shard": space,
+	if !dedup && !IsSystemShard(tp.space) {
+		if bus := s.EventBus(); bus != nil {
+			bus.Publish("shard:"+tp.space, "fragment_committed", map[string]any{
+				"shard": tp.space,
 				"seq":   stored.Seq,
 				"class": "trace",
 			})
 		}
 	}
 	return &AppendTraceResult{
-		Space:          space,
+		Space:          tp.space,
 		Seq:            stored.Seq,
 		TraceID:        stored.TraceID,
 		SessionID:      stored.SessionID,
@@ -395,6 +465,32 @@ func decodeTraceForPack(raw []byte) (core.CanonicalTransition, error) {
 	return ct, nil
 }
 
+func (s *Service) unsealTraceRecord(ctx context.Context, r store.FragmentRecord, principal policy.Principal) ([]byte, error) {
+	if len(r.KeyedMeta) == 0 {
+		return nil, fmt.Errorf("memory: trace %s#%d missing keyedMeta", r.Shard, r.Seq)
+	}
+	var env lattice.SealedEnvelope
+	if jErr := json.Unmarshal(r.KeyedMeta, &env); jErr != nil {
+		return nil, fmt.Errorf("memory: trace %s#%d unmarshal keyedMeta: %w", r.Shard, r.Seq, jErr)
+	}
+	opened, oErr := s.openLatticeEnvelope(ctx, &env, openPlaintextOpts{
+		principal:    principal,
+		callerPub:    s.port.IdentityPubHex(),
+		disallowBorg: true,
+	})
+	if oErr != nil {
+		return nil, fmt.Errorf("memory: unseal trace %s#%d lattice envelope: %w", r.Shard, r.Seq, oErr)
+	}
+	hdpBytes, hErr := hex.DecodeString(strings.TrimSpace(r.HDP))
+	if hErr != nil || len(hdpBytes) != 32 || !core.VerifyHDP(opened, r.Provenance, hdpBytes) {
+		return nil, fmt.Errorf("memory: trace %s#%d HDP/provenance verification failed", r.Shard, r.Seq)
+	}
+	if prov, pErr := core.ParseProvenance(r.Provenance); pErr != nil || !s.IsKeyValidAt(prov.SignerPub, prov.Time) {
+		return nil, fmt.Errorf("memory: trace %s#%d signer key invalid at timestamp", r.Shard, r.Seq)
+	}
+	return opened, nil
+}
+
 // OpenTraceTransition decrypts (if CLKA-sealed) and verifies a stored ClassTrace FragmentRecord.
 func (s *Service) OpenTraceTransition(ctx context.Context, r store.FragmentRecord, principal policy.Principal) (core.CanonicalTransition, error) {
 	if core.NormalizeRecordClass(r.RecordClass) != core.RecordClassTrace {
@@ -408,24 +504,13 @@ func (s *Service) OpenTraceTransition(ctx context.Context, r store.FragmentRecor
 	}
 	raw := r.Data
 	if len(raw) == 0 && r.LatticeEpoch > 0 {
-		opened, ok := s.openFragmentPlaintext(ctx, r, openPlaintextOpts{
-			principal:    principal,
-			callerPub:    s.port.IdentityPubHex(),
-			disallowBorg: true,
-		})
-		if !ok {
-			return core.CanonicalTransition{}, fmt.Errorf("memory: failed to unseal trace %s#%d", r.Shard, r.Seq)
+		opened, err := s.unsealTraceRecord(ctx, r, principal)
+		if err != nil {
+			return core.CanonicalTransition{}, err
 		}
 		raw = opened
 	}
-	ct, err := core.DecodeCanonicalTransitionCBOR(raw)
-	if err != nil {
-		return core.CanonicalTransition{}, err
-	}
-	if err := core.VerifyCanonicalTransition(ct); err != nil {
-		return core.CanonicalTransition{}, err
-	}
-	return ct, nil
+	return decodeTraceForPack(raw)
 }
 
 // OpenTracePayload decrypts and Zstd-decompresses the optional side-payload for (shard, seq),
@@ -486,6 +571,28 @@ func (s *Service) OpenTracePayload(ctx context.Context, shard string, seq int64,
 	return raw, true, nil
 }
 
+func (s *Service) attachTraceViewPayload(ctx context.Context, r store.FragmentRecord, includePayloads bool, principal policy.Principal, tv *TraceView) error {
+	if tv.Transition.PayloadDigest == "" {
+		return nil
+	}
+	if !includePayloads {
+		if _, found, _ := s.db.GetTracePayload(r.Shard, r.Seq); !found {
+			tv.PayloadPruned = true
+		}
+		return nil
+	}
+	pBytes, found, pErr := s.OpenTracePayload(ctx, r.Shard, r.Seq, r.Level, principal)
+	if pErr != nil {
+		return pErr
+	}
+	if found {
+		tv.Payload = string(pBytes)
+	} else {
+		tv.PayloadPruned = true
+	}
+	return nil
+}
+
 func (s *Service) hydrateTraceViews(ctx context.Context, recs []store.FragmentRecord, includePayloads bool, principal policy.Principal) ([]TraceView, error) {
 	if principal.ID == "" {
 		principal = ownerPrincipal()
@@ -506,20 +613,8 @@ func (s *Service) hydrateTraceViews(ctx context.Context, recs []store.FragmentRe
 			AnchorTxID: r.AnchorTxID,
 			Transition: ct,
 		}
-		if ct.PayloadDigest != "" {
-			if includePayloads {
-				pBytes, found, pErr := s.OpenTracePayload(ctx, r.Shard, r.Seq, r.Level, principal)
-				if pErr != nil {
-					return nil, pErr
-				}
-				if found {
-					tv.Payload = string(pBytes)
-				} else {
-					tv.PayloadPruned = true
-				}
-			} else if _, found, _ := s.db.GetTracePayload(r.Shard, r.Seq); !found {
-				tv.PayloadPruned = true
-			}
+		if err := s.attachTraceViewPayload(ctx, r, includePayloads, principal, &tv); err != nil {
+			return nil, err
 		}
 		out = append(out, tv)
 	}
@@ -580,71 +675,93 @@ func (s *Service) CompactTraces(olderThan time.Duration, maxMB int64) (deletedRo
 	return s.db.CompactTracePayloads(cutoff, maxBytes)
 }
 
+type auditTraceAccumulator struct {
+	principal       policy.Principal
+	allowUnanchored bool
+	seenTraceKeys   map[string]bool
+	traceEv         map[string]AuditFragmentEvidence
+}
+
+func (s *Service) collectCleanAuditSessionSteps(
+	ctx context.Context,
+	space, sessID string,
+	acc *auditTraceAccumulator,
+) ([]core.CanonicalTransition, error) {
+	sessRecs, sErr := s.db.ListSessionTraces(space, sessID, 256)
+	if sErr != nil {
+		return nil, sErr
+	}
+	if len(sessRecs) == 0 {
+		return nil, nil
+	}
+	for _, sr := range sessRecs {
+		if sr.Level >= LockedNoteLevel {
+			return nil, nil // never disclose Locked L80+ sessions in a shareable receipt bundle
+		}
+	}
+	steps := make([]core.CanonicalTransition, 0, len(sessRecs))
+	for _, sr := range sessRecs {
+		evKey := fmt.Sprintf("%s#%d", sr.Shard, sr.Seq)
+		if !acc.seenTraceKeys[evKey] {
+			ev, eErr := s.buildAuditFragmentEvidence(ctx, reasoning.FragmentRef{Shard: sr.Shard, Seq: sr.Seq}, acc.principal, acc.allowUnanchored)
+			if eErr != nil {
+				return nil, eErr
+			}
+			ev.RecordClass = core.RecordClassTrace
+			acc.seenTraceKeys[evKey] = true
+			acc.traceEv[evKey] = ev
+		}
+		ct, oErr := s.OpenTraceTransition(ctx, sr, acc.principal)
+		if oErr != nil {
+			return nil, oErr
+		}
+		steps = append(steps, ct)
+	}
+	return steps, nil
+}
+
 // populateAuditExecutionTraces automatically bundles linked non-Locked CanonicalTransition chains
 // and their 0x02 SPV proofs into AuditBundle whenever cited Notes carry DerivedFromIDs lineage.
 func (s *Service) populateAuditExecutionTraces(ctx context.Context, bundle *AuditBundle, principal policy.Principal, allowUnanchored bool) error {
 	if s == nil || s.db == nil || bundle == nil {
 		return nil
 	}
-	seenTraceKeys := make(map[string]bool)
+	acc := &auditTraceAccumulator{
+		principal:       principal,
+		allowUnanchored: allowUnanchored,
+		seenTraceKeys:   make(map[string]bool),
+		traceEv:         make(map[string]AuditFragmentEvidence),
+	}
 	bySession := make(map[string][]core.CanonicalTransition)
-	traceEv := make(map[string]AuditFragmentEvidence)
+	sessionsToLoad := make(map[string]string)
 
 	for _, citeRef := range bundle.Receipt.FragmentRefs {
 		if IsSystemShard(citeRef.Shard) {
 			continue
 		}
 		lineageRecs, err := s.db.GetNoteLineage(citeRef.Shard, citeRef.Seq, 32)
-		if err != nil || len(lineageRecs) == 0 {
+		if err != nil {
 			continue
 		}
-		// Group contiguous session spans so PrevTraceHash continuity verifies cleanly offline.
-		sessionsToLoad := make(map[string]string) // space+"\x00"+sessionID -> space
 		for _, lr := range lineageRecs {
-			if lr.Level >= LockedNoteLevel {
-				continue // never disclose Locked L80+ traces in a shareable receipt bundle
-			}
-			if lr.SessionID != "" {
+			if lr.Level < LockedNoteLevel && lr.SessionID != "" {
 				sessionsToLoad[lr.Shard+"\x00"+lr.SessionID] = lr.Shard
 			}
 		}
-		for sk, sp := range sessionsToLoad {
-			sessID := strings.SplitN(sk, "\x00", 2)[1]
-			sessRecs, sErr := s.db.ListSessionTraces(sp, sessID, 256)
-			if sErr != nil || len(sessRecs) == 0 {
-				continue
-			}
-			var steps []core.CanonicalTransition
-			chainClean := true
-			for _, sr := range sessRecs {
-				if sr.Level >= LockedNoteLevel {
-					chainClean = false
-					break
-				}
-				evKey := fmt.Sprintf("%s#%d", sr.Shard, sr.Seq)
-				if !seenTraceKeys[evKey] {
-					ev, eErr := s.buildAuditFragmentEvidence(ctx, reasoning.FragmentRef{Shard: sr.Shard, Seq: sr.Seq}, principal, allowUnanchored)
-					if eErr != nil {
-						return eErr
-					}
-					ev.RecordClass = core.RecordClassTrace
-					seenTraceKeys[evKey] = true
-					traceEv[evKey] = ev
-				}
-				ct, oErr := s.OpenTraceTransition(ctx, sr, principal)
-				if oErr != nil {
-					return oErr
-				}
-				steps = append(steps, ct)
-			}
-			if chainClean && len(steps) > 0 {
-				bySession[sp+":"+sessID] = steps
-			}
+	}
+	for sk, sp := range sessionsToLoad {
+		sessID := strings.SplitN(sk, "\x00", 2)[1]
+		steps, err := s.collectCleanAuditSessionSteps(ctx, sp, sessID, acc)
+		if err != nil {
+			return err
+		}
+		if len(steps) > 0 {
+			bySession[sp+":"+sessID] = steps
 		}
 	}
 	if len(bySession) > 0 {
 		bundle.ExecutionTraces = bySession
-		bundle.TraceEvidence = traceEv
+		bundle.TraceEvidence = acc.traceEv
 	}
 	return nil
 }

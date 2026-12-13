@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 )
 
-func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) contracts.ProofBundle {
+func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) (contracts.ProofBundle, *contracts.AnchorAuthorship) {
 	t.Helper()
 	priv, err := dsecp.GeneratePrivateKey()
 	if err != nil {
@@ -48,6 +48,7 @@ func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) cont
 		Rp:        rp,
 		StateHash: stateQ,
 		MmrRoot:   mmrRoot,
+		Metanet:   true,
 	}
 	lockScript, err := contracts.EncodeAnchorLockingScript(st)
 	if err != nil {
@@ -57,11 +58,25 @@ func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) cont
 	_ = tx.AddInputFrom("1111111111111111111111111111111111111111111111111111111111111111", 0, "76a914000000000000000000000000000000000000000088ac", 1000, nil)
 	tx.Inputs[0].UnlockingScript = &script.Script{}
 	tx.AddOutput(&transaction.TransactionOutput{Satoshis: 1, LockingScript: lockScript})
+	txHash := tx.TxID()
+	isTxid := true
+	siblingHash := *txHash
+	tx.MerklePath = &transaction.MerklePath{
+		BlockHeight: 900000,
+		Path: [][]*transaction.PathElement{{{
+			Offset: 0,
+			Hash:   txHash,
+			Txid:   &isTxid,
+		}, {
+			Offset: 1,
+			Hash:   &siblingHash,
+		}}},
+	}
 	beefBytes, err := tx.AtomicBEEF(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	txid := tx.TxID().String()
+	txid := txHash.String()
 	pathHex := make([]string, len(mp.Siblings))
 	for i, s := range mp.Siblings {
 		pathHex[i] = core.ToHex(s)
@@ -77,6 +92,21 @@ func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) cont
 		MmrRoot:     core.ToHex(mmrRoot),
 		AnchorBEEF:  beefBytes,
 	}
+	auth, err := contracts.SignBatchAuthorship(contracts.BatchAuthorshipSpec{
+		TxID:          txid,
+		Method:        "genesis",
+		Shard:         shardID,
+		N:             0,
+		TimestampUnix: 1700000000,
+		RHex:          core.ToHex(tree.Root),
+		RpHex:         core.ToHex(rp),
+		StateHashHex:  core.ToHex(stateQ),
+	}, pubHex, func(digest []byte) ([]byte, error) {
+		return core.FastSignWithPriv(priv, digest)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return contracts.ProofBundle{
 		Version:    1,
 		Shard:      shardID,
@@ -88,7 +118,7 @@ func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) cont
 		Anchor:     link,
 		ChainTail:  []contracts.AnchorLink{link},
 		AnchorBEEF: beefBytes,
-	}
+	}, auth
 }
 
 func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
@@ -132,7 +162,7 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherLeaf := core.DSHA256([]byte("other-user-hub-leaf"))
-	hubPB := buildTestHubProofBundle(t, [][]byte{otherLeaf, hubLeaf0}, 1)
+	hubPB, hubAuth := buildTestHubProofBundle(t, [][]byte{otherLeaf, hubLeaf0}, 1)
 
 	cnp := &CompositeNotarizationProof{
 		Version:         1,
@@ -144,6 +174,7 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 		SpaceBatchSig:   hex.EncodeToString(sigBytes),
 		SubmitterPub:    submitterPub,
 		HubProof:        hubPB,
+		HubAuthorship:   hubAuth,
 	}
 
 	state, err := VerifyCompositeNotarizationProof(context.Background(), cnp, AuditVerifyOptions{OfflineStructural: true})
@@ -161,10 +192,45 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 	}
 
 	// Attack 2 (0x03 domain confusion): substitute raw SpaceMerkleRoot directly into HubProof.Leaf without 0x03 tag.
-	rawRootHubPB := buildTestHubProofBundle(t, [][]byte{otherLeaf, spaceTree.Root}, 1)
+	rawRootHubPB, rawRootHubAuth := buildTestHubProofBundle(t, [][]byte{otherLeaf, spaceTree.Root}, 1)
 	confuseAttack := *cnp
 	confuseAttack.HubProof = rawRootHubPB
+	confuseAttack.HubAuthorship = rawRootHubAuth
 	if _, err := VerifyCompositeNotarizationProof(context.Background(), &confuseAttack, AuditVerifyOptions{OfflineStructural: true}); err == nil || !strings.Contains(err.Error(), "0x03") {
 		t.Fatalf("expected 0x03 Hub leaf domain-separation check to reject raw root substitution, got %v", err)
+	}
+
+	// Attack 3 (crypto-audit catch): omitting HubAuthorship MUST fail closed.
+	noAuthAttack := *cnp
+	noAuthAttack.HubAuthorship = nil
+	if _, err := VerifyCompositeNotarizationProof(context.Background(), &noAuthAttack, AuditVerifyOptions{OfflineStructural: true}); err == nil || !strings.Contains(err.Error(), "hubAuthorship") {
+		t.Fatalf("expected missing HubAuthorship to fail closed, got %v", err)
+	}
+
+	// Attack 4 (crypto-audit catch): ExecutionTraces without matching TraceEvidence MUST fail closed.
+	uuid0, _ := core.NewTraceUUIDv7()
+	fakeStep := core.CanonicalTransition{
+		Version:       1,
+		Class:         core.RecordClassTrace,
+		ID:            uuid0,
+		Space:         "personal",
+		SessionID:     "sess-1",
+		SessionSeq:    1,
+		Client:        "dock:claude-code",
+		EventKind:     core.TraceEventPostTool,
+		PrevTraceHash: strings.Repeat("0", 64),
+		InputDigest:   strings.Repeat("a", 64),
+		OutputDigest:  strings.Repeat("b", 64),
+		TimestampMS:   1700000000000,
+		SignerPub:     submitterPub,
+	}
+	uDig, _ := core.UnsignedCanonicalTransitionDigest(fakeStep)
+	uSig, _ := core.FastSignWithPriv(submitterPriv, uDig)
+	fakeStep.SignatureHex = hex.EncodeToString(uSig)
+	var outVer AuditBundleVerification
+	if err := verifyAuditExecutionTracesOffline(context.Background(), &AuditBundle{
+		ExecutionTraces: map[string][]core.CanonicalTransition{"personal:sess-1": {fakeStep}},
+	}, AuditVerifyOptions{OfflineStructural: true}, &outVer); err == nil || !strings.Contains(err.Error(), "TraceEvidence") {
+		t.Fatalf("expected ExecutionTraces without TraceEvidence to fail closed, got %v", err)
 	}
 }

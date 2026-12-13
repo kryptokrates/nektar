@@ -75,6 +75,7 @@ func initEmbeddedHub(rt *runtimeBundle, opts serveOptions) (*hub.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	hubNode.SetSponsoredNotarizerPort(rt.mem.Chain(), 20*time.Second)
 	ensureHubDefaultSellerPolicy(rt)
 	return hubNode, nil
 }

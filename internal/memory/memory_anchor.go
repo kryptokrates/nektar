@@ -40,8 +40,9 @@ func (s *Service) resolveAnchorOwnerPKH(ctx context.Context) []byte {
 }
 
 func (s *Service) buildAnchorTx(ctx context.Context, anchors []store.BatchAnchor, params anchorTxParams) (*builtAnchorTx, error) {
-	if len(anchors) > 0 {
-		return s.buildAppendAnchorTx(ctx, anchors[len(anchors)-1], params)
+	localAnchors := filterNonSponsoredLocalAnchors(anchors)
+	if len(localAnchors) > 0 {
+		return s.buildAppendAnchorTx(ctx, localAnchors[len(localAnchors)-1], params)
 	}
 	return s.buildGenesisAnchorTx(ctx, params)
 }
@@ -480,8 +481,17 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 		return recBatch, pErr
 	}
 
-	// Persist pending_anchors intent BEFORE building/broadcasting so a crash after broadcast is recoverable!
 	now := time.Now().Unix()
+	sponsorSpec := sponsorBatchIn{
+		shard: shard, shardID: shardID, nextN: step.nextN, nowUnix: now,
+		leaves: leaves, seqs: seqs, root: root, rp: step.rp,
+		nextStateQ: nextStateQ, mmrRoot: step.mmrRoot, baseMetaStruct: batchMetaStruct,
+	}
+	if s.shouldSponsorZeroWalletSpace(shard) {
+		return s.anchorShardViaSponsorRelay(ctx, sponsorSpec)
+	}
+
+	// Persist pending_anchors intent BEFORE building/broadcasting so a crash after broadcast is recoverable!
 	batchMetaJSON, err := s.finalizeSignedBatchMetaJSON(ctx, batchMetaStruct, batchAuthSignInput{
 		shard: shard, shardID: shardID, nextN: step.nextN, nowUnix: now, batchSize: len(leaves),
 		root: root, rp: step.rp, nextStateQ: nextStateQ,
@@ -519,6 +529,11 @@ func (s *Service) AnchorShard(ctx context.Context, shard string) (retBatch *stor
 	}
 	built, err := s.buildAnchorTx(ctx, anchors, params)
 	if err != nil {
+		if !IsSystemShard(shard) && isInsufficientFundsAnchorErr(err) {
+			if u, _ := s.activeSponsorRelay(); u != "" {
+				return s.anchorShardViaSponsorRelay(ctx, sponsorSpec)
+			}
+		}
 		if errors.Is(err, nwallet.ErrBroadcastUnknown) {
 			cleanupPending = false
 		}

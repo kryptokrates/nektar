@@ -14,6 +14,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // ExportAuditOptions configures ExportAuditBundleWithOpts.
@@ -90,13 +91,34 @@ func (s *Service) proveFragmentForAuditBundle(ctx context.Context, ref reasoning
 	return pb, nil
 }
 
+func (s *Service) resolveAuditFragmentSPVProofs(
+	ctx context.Context,
+	f store.FragmentRecord,
+	principal policy.Principal,
+	unanchored, allowUnanchored bool,
+) (*contracts.ProofBundle, *verifycore.CompositeNotarizationProof, error) {
+	if !unanchored {
+		if cnp, ok := s.buildSponsoredCompositeProofForFragment(f); ok {
+			if _, vErr := s.verifyCompositeProofLocal(ctx, cnp); vErr != nil {
+				return nil, nil, fmt.Errorf("memory: sponsored SPV proof failed for %s#%d: %w", f.Shard, f.Seq, vErr)
+			}
+			return nil, cnp, nil
+		}
+	}
+	pb, err := s.proveFragmentForAuditBundle(ctx, reasoning.FragmentRef{Shard: f.Shard, Seq: f.Seq}, principal, unanchored, allowUnanchored)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pb, nil, nil
+}
+
 func (s *Service) buildAuditFragmentEvidence(ctx context.Context, ref reasoning.FragmentRef, principal policy.Principal, allowUnanchored bool) (AuditFragmentEvidence, error) {
 	f, err := s.db.GetFragment(ref.Shard, ref.Seq)
 	if err != nil || f.Forgotten {
 		return AuditFragmentEvidence{}, fmt.Errorf("memory: fragment %s#%d missing or forgotten", ref.Shard, ref.Seq)
 	}
 	unanchored := f.BatchN < 0
-	pb, err := s.proveFragmentForAuditBundle(ctx, ref, principal, unanchored, allowUnanchored)
+	pb, sponsoredCNP, err := s.resolveAuditFragmentSPVProofs(ctx, f, principal, unanchored, allowUnanchored)
 	if err != nil {
 		return AuditFragmentEvidence{}, err
 	}
@@ -134,6 +156,7 @@ func (s *Service) buildAuditFragmentEvidence(ctx context.Context, ref reasoning.
 		AcceptedAtoms:    s.collectAcceptedFragmentAtoms(ref.Shard, ref.Seq, plain),
 		UnanchoredDraft:  unanchored,
 		Proof:            pb,
+		SponsoredProof:   sponsoredCNP,
 		Authorship:       s.resolveFragmentAuthorship(f.Shard, f.BatchN, pb),
 	}, nil
 }
@@ -473,7 +496,7 @@ func (s *Service) buildAuditAncestorEvidence(ctx context.Context, shard string, 
 		return AuditFragmentEvidence{}, fmt.Errorf("memory: premise ancestor %s#%d missing or forgotten", shard, seq)
 	}
 	unanchored := f.BatchN < 0
-	pb, err := s.proveFragmentForAuditBundle(ctx, reasoning.FragmentRef{Shard: shard, Seq: seq}, principal, unanchored, allowUnanchored)
+	pb, sponsoredCNP, err := s.resolveAuditFragmentSPVProofs(ctx, f, principal, unanchored, allowUnanchored)
 	if err != nil {
 		return AuditFragmentEvidence{}, err
 	}
@@ -498,6 +521,7 @@ func (s *Service) buildAuditAncestorEvidence(ctx context.Context, shard string, 
 		Provenance:       f.Provenance,
 		UnanchoredDraft:  unanchored,
 		Proof:            pb,
+		SponsoredProof:   sponsoredCNP,
 		Authorship:       s.resolveFragmentAuthorship(f.Shard, f.BatchN, pb),
 	}
 	if isPrivate {

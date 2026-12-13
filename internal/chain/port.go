@@ -78,6 +78,9 @@ type Config struct {
 	// ForceDiskWalletStore forces wallet.sqlite onto disk WAL even when Network == "memory"
 	// so local HFT simulations exercise real disk SQLite WAL locks and FuelKeeper 0-conf depth guards.
 	ForceDiskWalletStore bool
+	// ZeroInitialBalance skips auto-seeding testchain coins on Network == "memory" so 0-sat cold-start
+	// and Zero-Wallet Sponsored Notarization flows can be tested against a shared consensus chain.
+	ZeroInitialBalance bool
 }
 
 // SharedMemoryChain wraps a bcommon/testchain.Chain with a shared mutex so multiple
@@ -310,7 +313,7 @@ func Open(ctx context.Context, cfg Config) (*Port, error) {
 	}
 
 	// 3. Seed mature test coins when running in memory mode.
-	if p.testChain != nil && p.engine != nil {
+	if p.testChain != nil && p.engine != nil && !cfg.ZeroInitialBalance {
 		if err := p.seedTestChainCoins(ctx); err != nil {
 			_ = p.engine.CloseContext(ctx)
 			return nil, fmt.Errorf("chain: seed testchain: %w", err)
@@ -318,6 +321,14 @@ func Open(ctx context.Context, cfg Config) (*Port, error) {
 	}
 
 	return p, nil
+}
+
+// FundTestChainCoins seeds mature testchain coins into a memory-network Port (e.g. testing 0-sat -> funded upgrade).
+func (p *Port) FundTestChainCoins(ctx context.Context) error {
+	if p == nil || p.testChain == nil || p.engine == nil {
+		return errors.New("chain: FundTestChainCoins requires embedded memory-network port")
+	}
+	return p.seedTestChainCoins(ctx)
 }
 
 // StartBackground starts the FuelKeeper, Monitor, and WitnessedTracker active tip/reorg poller.

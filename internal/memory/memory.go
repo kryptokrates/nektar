@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -172,6 +173,9 @@ type Service struct {
 	onSupersede           func(ev SupersessionEvent)
 	anchorHoldMu          sync.RWMutex
 	anchorHoldFn          func(space string, seq int64) bool
+	sponsorMu             sync.RWMutex
+	sponsorNotarizeURL    string
+	sponsorHTTP           *http.Client
 	revMu                 sync.RWMutex
 	revocationSMT         *core.SparseMerkleTree
 	auditMu               sync.RWMutex

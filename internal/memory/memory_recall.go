@@ -1258,6 +1258,22 @@ func (s *Service) proveWithMemo(ctx context.Context, shard string, seq int64, pr
 	if target == nil {
 		return nil, nil, memo, fmt.Errorf("memory: missing anchor batch %d for shard %q", rec.BatchN, shard)
 	}
+	if env, sponsored := decodeSponsoredBatchEnvelope(target.BatchMetaJSON); sponsored {
+		cnp := buildCompositeProofFromSponsoredTarget(rec, pathHex, target, env)
+		aState, vErr := s.verifyCompositeProofLocal(ctx, cnp)
+		if vErr != nil {
+			return &env.HubProof, &contracts.VerifyResult{OK: false, AnchorState: "invalid", Reason: vErr.Error()}, memo, nil
+		}
+		cpProof := env.HubProof
+		return &cpProof, &contracts.VerifyResult{
+			OK:               aState == "mined",
+			Settled:          aState == "mined",
+			AncestryVerified: true,
+			AnchorState:      aState,
+			TxID:             env.HubProof.Anchor.TxID,
+			Reason:           map[bool]string{true: "", false: "Unsettled"}[aState == "mined"],
+		}, memo, nil
+	}
 	var targetMetaHex string
 	if mh, ok := store.RecomputeBatchMetaHash(target.BatchMetaJSON); ok {
 		targetMetaHex = core.ToHex(mh)

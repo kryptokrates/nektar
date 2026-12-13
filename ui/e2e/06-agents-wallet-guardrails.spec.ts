@@ -33,7 +33,7 @@ test.describe('06 · Apps Tab Controls, Test Connection, Wallet Guardrails & Acc
     await walletSheet.getByRole('button', { name: /Technical details/i }).click()
     await expect(walletSheet).toContainText('Broadcast cap')
 
-    const maxDealIn = walletSheet.locator('label', { hasText: 'Max per purchase' }).locator('input')
+    const maxDealIn = walletSheet.locator('label', { hasText: /Max per pack|Max per purchase/i }).locator('input')
     const maxDayIn = walletSheet.locator('label', { hasText: 'Max per day' }).locator('input')
     await maxDealIn.fill('450')
     await maxDayIn.fill('4500')

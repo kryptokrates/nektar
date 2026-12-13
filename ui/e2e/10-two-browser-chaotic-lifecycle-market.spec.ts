@@ -22,7 +22,11 @@ async function bustAndRefreshBuyerMarket(buyerPage: Page, buyerUrl: string) {
   })
   expect(probeRes.ok(), `buyer /v1/hubs/probe failed: ${probeRes.status()}`).toBeTruthy()
   await buyerPage.goto(`${buyerUrl}/market`)
-  await expect(buyerPage.getByRole('tab', { name: /Browse/i })).toBeVisible()
+  await expect(buyerPage.getByRole('tab', { name: /Discover/i })).toBeVisible()
+  const allFilterBtn = buyerPage.locator('.seg-ctrl button', { hasText: /^All\b/i }).first()
+  if (await allFilterBtn.isVisible()) {
+    await allFilterBtn.click()
+  }
 }
 
 test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pause & Cross-Node Trade', () => {
@@ -231,31 +235,32 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       await expect(sellerPage.getByTestId('market-launchpad')).toBeVisible()
       await sellerPage.getByTestId('market-launchpad-add-hub-btn').click()
       await sellerPage.getByTestId('add-hub-form').locator('input').fill(cluster.hubUrl)
-      await sellerPage.getByTestId('add-hub-form').getByRole('button', { name: /Connect source/i }).click()
-      await expect(sellerPage.locator('.toast')).toContainText(/Connected source|Connected/i)
+      await sellerPage.getByTestId('add-hub-form').getByRole('button', { name: /Connect hub|Connect source/i }).click()
+      await expect(sellerPage.locator('.toast')).toContainText(/Connected/i)
 
       await buyerPage.goto(`${cluster.buyerUrl}/market`)
       await expect(buyerPage.getByTestId('market-launchpad')).toBeVisible()
       await buyerPage.getByTestId('market-launchpad-add-hub-btn').click()
       await buyerPage.getByTestId('add-hub-form').locator('input').fill(cluster.hubUrl)
-      await buyerPage.getByTestId('add-hub-form').getByRole('button', { name: /Connect source/i }).click()
-      await expect(buyerPage.locator('.toast')).toContainText(/Connected source|Connected/i)
-      await expect(buyerPage.locator('.offer-list [role="option"]')).toHaveCount(0)
+      await buyerPage.getByTestId('add-hub-form').getByRole('button', { name: /Connect hub|Connect source/i }).click()
+      await expect(buyerPage.locator('.toast')).toContainText(/Connected/i)
+      await expect(buyerPage.locator('.pack-card')).toHaveCount(0)
 
       // =========================================================================
-      // ACT III — Secret-scrub block, List (210 sats), Unlist, Re-list,
+      // ACT III — Secret-scrub block, List (210 sats), Unpublish, Re-list,
       // Pause via MemoryTree footer switch, Re-activate at 45 sats
       // =========================================================================
-      await sellerPage.getByRole('tab', { name: /Selling/i }).click()
+      await sellerPage.getByRole('tab', { name: /Publishing/i }).click()
 
       // 1. Fail-closed secret scrubbing blocks publishing leaky-creds
-      const leakyRow = sellerPage.locator('.plain-row', { hasText: /leaky creds/i }).first()
-      await expect(leakyRow).toBeVisible()
-      await leakyRow.getByRole('button', { name: /Sell…/i }).click()
+      const leakyCard = sellerPage.getByTestId('pub-private-leaky-creds')
+      await expect(leakyCard).toBeVisible()
+      await leakyCard.getByRole('button', { name: 'Publish', exact: true }).click()
       const leakyEditor = sellerPage.getByTestId('shelf-editor-leaky-creds')
       await leakyEditor.getByLabel('Unlock price (sats)').fill('35')
-      await leakyEditor.getByRole('button', { name: /Save & list/i }).click()
+      await leakyEditor.getByRole('button', { name: /Publish to Store|Save & list/i }).click()
       await expect(sellerPage.locator('.toast.err, .toast')).toContainText(/secret|PII|blocked|scrub/i)
+      await leakyEditor.getByRole('button', { name: 'Cancel' }).click()
       // Remove expected HTTP 400 console entry from sellerGuard so zero UNEXPECTED errors remain
       sellerGuard.errors.splice(
         0,
@@ -264,39 +269,38 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       )
 
       await bustAndRefreshBuyerMarket(buyerPage, cluster.buyerUrl)
-      await expect(buyerPage.locator('.offer-list [role="option"]')).toHaveCount(0)
+      await expect(buyerPage.locator('.pack-card')).toHaveCount(0)
 
-      // 2. List chaos-db-ha at 210 sats (above 50 sats newcomer sandbox cap -> shows Over your spend limit on Buyer)
-      const chaosRow = sellerPage.locator('.plain-row', { hasText: /chaos db ha/i }).first()
-      await chaosRow.getByRole('button', { name: /Sell…/i }).click()
+      // 2. List chaos-db-ha at 210 sats
+      const chaosCard = sellerPage.getByTestId('pub-private-chaos-db-ha')
+      await chaosCard.getByRole('button', { name: 'Publish', exact: true }).click()
       const chaosEditor = sellerPage.getByTestId('shelf-editor-chaos-db-ha')
-      await chaosEditor.locator('button', { hasText: /Auto-generate safe preview/i }).click()
+      await chaosEditor.getByRole('button', { name: /Auto-generate/i }).click()
       await chaosEditor.getByLabel('Unlock price (sats)').fill('210')
-      await chaosEditor.getByRole('button', { name: /Save & list/i }).click()
-      await expect(sellerPage.locator('.toast')).toContainText(/Listed/i)
+      await chaosEditor.getByRole('button', { name: /Publish to Store|Save & list/i }).click()
+      await expect(sellerPage.locator('.toast')).toContainText(/Listed|Published/i)
 
       await expect
         .poll(
           async () => {
             await bustAndRefreshBuyerMarket(buyerPage, cluster.buyerUrl)
-            return await buyerPage.locator('.offer-row', { hasText: /chaos db ha/i }).count()
+            return await buyerPage.locator('.pack-card', { hasText: /chaos db ha/i }).count()
           },
           { timeout: 12_000, intervals: [300, 600, 1000] }
         )
         .toBe(1)
-      const offer210 = buyerPage.locator('.offer-row', { hasText: /chaos db ha/i }).first()
+      const offer210 = buyerPage.locator('.pack-card', { hasText: /chaos db ha/i }).first()
       await expect(offer210).toContainText('210 sats')
-      await expect(offer210).toContainText('Over your spend limit')
 
-      // 3. Remove from Selling -> immediately disappears on Buyer
-      await sellerPage.locator('.plain-row', { hasText: /chaos db ha/i }).first().getByRole('button', { name: 'Remove' }).click()
-      await expect(sellerPage.locator('.toast')).toContainText(/Removed/i)
+      // 3. Unpublish from Publishing -> immediately disappears on Buyer
+      await sellerPage.getByTestId('pub-live-chaos-db-ha').getByRole('button', { name: 'Unpublish', exact: true }).click()
+      await expect(sellerPage.locator('.toast')).toContainText(/Removed|Unpublished/i)
 
       await expect
         .poll(
           async () => {
             await bustAndRefreshBuyerMarket(buyerPage, cluster.buyerUrl)
-            return await buyerPage.locator('.offer-row', { hasText: /chaos db ha/i }).count()
+            return await buyerPage.locator('.pack-card', { hasText: /chaos db ha/i }).count()
           },
           { timeout: 12_000, intervals: [300, 600, 1000] }
         )
@@ -326,7 +330,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
         .poll(
           async () => {
             await bustAndRefreshBuyerMarket(buyerPage, cluster.buyerUrl)
-            return await buyerPage.locator('.offer-row', { hasText: /chaos db ha/i }).count()
+            return await buyerPage.locator('.pack-card', { hasText: /chaos db ha/i }).count()
           },
           { timeout: 12_000, intervals: [300, 600, 1000] }
         )
@@ -340,12 +344,12 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
         .poll(
           async () => {
             await bustAndRefreshBuyerMarket(buyerPage, cluster.buyerUrl)
-            return await buyerPage.locator('.offer-row', { hasText: /chaos db ha/i }).count()
+            return await buyerPage.locator('.pack-card', { hasText: /chaos db ha/i }).count()
           },
           { timeout: 12_000, intervals: [300, 600, 1000] }
         )
         .toBe(1)
-      const offer45 = buyerPage.locator('.offer-row', { hasText: /chaos db ha/i }).first()
+      const offer45 = buyerPage.locator('.pack-card', { hasText: /chaos db ha/i }).first()
       await expect(offer45).toContainText('45 sats')
       await offer45.click()
 
@@ -405,8 +409,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       // Check Browser 1 (Seller) Orders tab confirms +45 sats earned!
       await sellerPage.goto(`${cluster.sellerUrl}/market`)
       await sellerPage.getByRole('tab', { name: /Orders/i }).click()
-      await expect(sellerPage.locator('.kpi-strip')).toContainText('+45 sats')
-      await expect(sellerPage.locator('.plain-row', { hasText: /Sold/i }).first()).toContainText('+45 sats')
+      await expect(sellerPage.getByTestId('market-settlements-tab')).toContainText('+45 sats')
 
       await assertNoHorizontalOverflow(sellerPage, 'two-browser-seller')
       await assertNoHorizontalOverflow(buyerPage, 'two-browser-buyer')

@@ -37,6 +37,7 @@ test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App,
     }
 
     // 3. Seed an Execution Trace with unified diff + a session-linked Note and inspect Activity & Traces + Lineage drawer
+    const diffText = '--- a/db/migrate.go\n+++ b/db/migrate.go\n@@ -10,1 +10,1 @@\n-const timeout = 5\n+const timeout = 30'
     const traceRes = await request.post('/v1/traces', {
       headers: { 'Content-Type': 'application/json', 'X-Nektar-CSRF': '1' },
       data: {
@@ -46,12 +47,12 @@ test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App,
         eventKind: 'post_tool',
         toolName: 'Edit',
         summary: 'Updated db/migrate.go lock timeout to 30s',
-        payload: '--- a/db/migrate.go\n+++ b/db/migrate.go\n@@ -10,1 +10,1 @@\n-const timeout = 5\n+const timeout = 30'
+        payloadBytes: Buffer.from(diffText, 'utf8').toString('base64')
       }
     })
     expect(traceRes.ok()).toBeTruthy()
-    const traceBody = (await traceRes.json()) as { transition?: { id?: string } }
-    const traceId = traceBody.transition?.id ?? ''
+    const traceBody = (await traceRes.json()) as { traceId?: string }
+    const traceId = traceBody.traceId ?? ''
     expect(traceId).toBeTruthy()
 
     const linkedNoteRes = await request.post('/v1/remember', {

@@ -2383,16 +2383,22 @@
 
 <style>
   .exchange {
+    max-width: 1180px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 1.15rem 1.4rem 3.5rem;
     display: flex;
     flex-direction: column;
     min-height: calc(100dvh - 88px);
     background: transparent;
+    overflow-x: clip;
   }
   .ex-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
+    flex-wrap: wrap;
     padding: 0.25rem 0 0.65rem;
     border-bottom: 1px solid var(--line);
     flex-shrink: 0;
@@ -2401,6 +2407,13 @@
     display: flex;
     align-items: center;
     gap: 0.25rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ex-tabs::-webkit-scrollbar {
+    display: none;
   }
   .ex-tabs button {
     background: none;

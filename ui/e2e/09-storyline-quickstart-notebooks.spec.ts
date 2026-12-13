@@ -59,12 +59,12 @@ test.describe('09 · Zero-Terminal /welcome Onboarding, Spaces Sidebar & Prose-F
     await expect(page.getByTestId('tamper-demo-banner')).toBeVisible()
     await page.getByTestId('tamper-demo-banner').getByRole('button', { name: /Undo fake edit/i }).click()
 
-    // 5. Store zero-hub Launchpad switches cleanly to Selling
+    // 5. Store zero-hub Launchpad switches cleanly to Publishing
     await page.goto('/market')
     const launchpad = page.getByTestId('market-launchpad')
     await expect(launchpad).toBeVisible()
     await page.getByTestId('market-launchpad-my-packs-btn').click()
-    await expect(page.getByRole('tab', { name: /Selling/i })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab', { name: /Publishing/i })).toHaveAttribute('aria-selected', 'true')
 
     await page.goto('/')
     await assertNoHorizontalOverflow(page, 'storyline-desktop')

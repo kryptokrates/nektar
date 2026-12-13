@@ -359,12 +359,12 @@
             }}
           >
             <span class="rec-main">
-              <strong>{r.answer ? r.answer.slice(0, 84) : r.shards.map(prettyMemoryName).join(', ') || 'Grounded proof'}</strong>
+              <strong>{r.answer ? r.answer.slice(0, 84) : (r.shards ?? []).map(prettyMemoryName).join(', ') || 'Grounded proof'}</strong>
               {#if r.answer && r.answer.length > 84}<span>…</span>{/if}
             </span>
             <span class="rec-meta mut num">
-              {#if r.shards?.length}
-                <span>{r.shards.map(prettyMemoryName).join(', ')}</span>
+              {#if (r.shards ?? []).length > 0}
+                <span>{(r.shards ?? []).map(prettyMemoryName).join(', ')}</span>
                 <span aria-hidden="true">·</span>
               {/if}
               <span>{r.anchored ? '✓ Notarized' : 'Local'}</span>

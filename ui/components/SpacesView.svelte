@@ -167,6 +167,25 @@
     }
   })
 
+  function hydrateFactIfNeeded(shard: string, seq: number) {
+    const inFeed = (s.feed ?? []).find((f) => f.shard === shard && f.seq === seq)
+    if (inFeed) {
+      hydratedFact = inFeed
+      return
+    }
+    void fetch(`/v1/memory-fragment?shard=${encodeURIComponent(shard)}&seq=${seq}`)
+      .then(async (r) => {
+        const j = (await r.json().catch(() => null)) as { entry?: FeedFragment; error?: string } | null
+        if (!r.ok || !j?.entry) {
+          threadStack = []
+          onToast(j?.error ?? 'Memory fragment not found', true)
+          return
+        }
+        hydratedFact = j.entry
+      })
+      .catch(() => {})
+  }
+
   // Hydrate deep-linked note (`/m/<shard>/<seq>`)
   let lastDeepNonce = -1
   $effect(() => {
@@ -177,35 +196,20 @@
       return
     }
     if (memoryDeepLink.shard && memoryDeepLink.seq) {
-      const target: Exclude<ThreadNode, null> = {
-        kind: 'fact',
-        shard: memoryDeepLink.shard,
-        seq: memoryDeepLink.seq
-      }
-      threadStack = [target]
-      const inFeed = (s.feed ?? []).find(
-        (f) => f.shard === memoryDeepLink.shard && f.seq === memoryDeepLink.seq
-      )
-      if (!inFeed) {
-        void fetch(
-          `/v1/memory-fragment?shard=${encodeURIComponent(memoryDeepLink.shard)}&seq=${memoryDeepLink.seq}`
-        )
-          .then(async (r) => {
-            const j = (await r.json().catch(() => null)) as { entry?: FeedFragment; error?: string } | null
-            if (!r.ok || !j?.entry) {
-              threadStack = []
-              onToast(j?.error ?? 'Memory fragment not found', true)
-              return
-            }
-            hydratedFact = j.entry
-          })
-          .catch(() => {})
-      }
+      threadStack = [
+        {
+          kind: 'fact',
+          shard: memoryDeepLink.shard,
+          seq: memoryDeepLink.seq
+        }
+      ]
+      hydrateFactIfNeeded(memoryDeepLink.shard, memoryDeepLink.seq)
     }
   })
 
   // Server-backed search when query or space is active so notes beyond top-60 stay reachable
   $effect(() => {
+    void s.feed
     const q = searchQuery.trim()
     const sp = activeSpace.trim()
     if (searchTimer) clearTimeout(searchTimer)
@@ -224,7 +228,7 @@
           if (j?.entries) searchedFeed = j.entries
         })
         .catch(() => {})
-    }, 140)
+    }, 100)
   })
 
   const notebooks = $derived(buildNotebooks(s))
@@ -860,6 +864,7 @@
                       e.preventDefault()
                       if (seg.seq) {
                         threadStack = [{ kind: 'fact', shard: seg.shard, seq: seg.seq }]
+                        hydrateFactIfNeeded(seg.shard, seg.seq)
                         onNavigateUrl(buildMemoryHref({ shard: seg.shard, seq: seg.seq }))
                       } else {
                         onSelectSpace(seg.shard)
@@ -1013,6 +1018,7 @@
         onOpenMemory={(shard, seq) => {
           if (seq) {
             threadStack = [...threadStack, { kind: 'fact', shard, seq }]
+            hydrateFactIfNeeded(shard, seq)
             onNavigateUrl(buildMemoryHref({ shard, seq }))
           } else {
             onSelectSpace(shard)

@@ -3,7 +3,6 @@ package hub
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -229,13 +228,6 @@ func (s *hubSponsoredNotarizer) flushAsync() {
 	}
 }
 
-func deriveHubNotarizeShardID(ownerPKH []byte, seq uint64, root []byte) string {
-	var seqBuf [8]byte
-	binary.BigEndian.PutUint64(seqBuf[:], seq)
-	h20 := core.Hash160(core.Concat([]byte("nektar:hub:notarize-shard:v1"), ownerPKH, seqBuf[:], root))
-	return hex.EncodeToString(h20)
-}
-
 func finalizeHubAnchorBEEF(ctx context.Context, port *chain.Port, txid string, beef []byte, tx *transaction.Transaction) ([]byte, string, int64, error) {
 	var hdrHex string
 	var hdrTime int64
@@ -276,15 +268,15 @@ func anchorHubNotarizeBatch(ctx context.Context, port *chain.Port, seq uint64, i
 		return nil, err
 	}
 	ownerPubBytes := port.Signer().IdentityKey().Compressed()
-	ownerPubHex := strings.ToLower(hex.EncodeToString(ownerPubBytes))
 	if signPub, sErr := port.SigningPubKey(ctx); sErr == nil && signPub != nil {
-		ownerPubHex = strings.ToLower(hex.EncodeToString(signPub.Compressed()))
+		ownerPubBytes = signPub.Compressed()
 	}
+	ownerPubHex := strings.ToLower(hex.EncodeToString(ownerPubBytes))
 	ownerPKH := core.Hash160(ownerPubBytes)
 	if fpkh, fErr := port.FundPKH(ctx); fErr == nil && len(fpkh) == 20 {
 		ownerPKH = fpkh
 	}
-	shardID := deriveHubNotarizeShardID(ownerPKH, seq, tree.Root)
+	shardID := core.ShardIDFromPubkey(ownerPubBytes)
 	rp := core.ChainRp(core.Zero32Bytes(), tree.Root, uint64(len(leaves)))
 	mmr, _ := core.NewMMR(nil)
 	_, _ = mmr.Append(tree.Root)

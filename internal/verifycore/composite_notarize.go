@@ -1,8 +1,10 @@
 package verifycore
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -141,5 +143,67 @@ func verifyAuditExecutionTracesOffline(
 		out.ExecutionTracesVerified += len(steps)
 	}
 	return nil
+}
+
+type sponsoredRevocationEnvelope struct {
+	ShardID        string                      `json:"shardId"`
+	BatchN         uint64                      `json:"batchN"`
+	SpaceBatchSize uint64                      `json:"spaceBatchSize"`
+	SpaceBatchSig  string                      `json:"spaceBatchSig"`
+	SubmitterPub   string                      `json:"submitterPub"`
+	HubProof       contracts.ProofBundle       `json:"hubProof"`
+	HubAuthorship  *contracts.AnchorAuthorship `json:"hubAuthorship"`
+}
+
+func verifySponsoredRevocationAnchorBinding(ctx context.Context, rp AuditRevocationProof, opts AuditVerifyOptions) (bool, string) {
+	var env sponsoredRevocationEnvelope
+	if err := json.Unmarshal(rp.AnchorBatchMeta.SponsoredEnvelope, &env); err != nil || env.SpaceBatchSize == 0 {
+		return false, "revocation proof carries malformed sponsoredEnvelope"
+	}
+	meta := rp.AnchorBatchMeta
+	if meta.AuthorPubHex == "" || meta.AuthorSigHex == "" || !strings.EqualFold(meta.AuthorPubHex, env.SubmitterPub) {
+		return false, "revocation proof sponsoredEnvelope submitterPub mismatches BatchAnchorMeta author"
+	}
+	method := "batch"
+	if env.BatchN == 0 {
+		method = "genesis"
+	}
+	if err := contracts.VerifyAnchorAuthorship(contracts.AnchorAuthorship{
+		Method:        method,
+		Shard:         env.ShardID,
+		N:             env.BatchN,
+		TimestampUnix: meta.AuthorTimeUnix,
+		OwnerPubHex:   meta.AuthorPubHex,
+		SigDERHex:     meta.AuthorSigHex,
+		RHex:          rp.AnchorBatchR,
+		RpHex:         meta.RpHex,
+		StateHashHex:  rp.AnchorStateQ,
+	}); err != nil {
+		return false, fmt.Sprintf("revocation proof BatchAnchorMeta authorship failed: %v", err)
+	}
+	batchDigest, err := core.SponsoredSpaceBatchDigest(strings.ToLower(strings.TrimSpace(rp.AnchorBatchR)), env.SpaceBatchSize)
+	if err != nil {
+		return false, err.Error()
+	}
+	if err := core.FastVerifyStrictHex(env.SubmitterPub, env.SpaceBatchSig, batchDigest); err != nil {
+		return false, fmt.Sprintf("revocation proof spaceBatchSig invalid: %v", err)
+	}
+	hubLeafBytes, err := core.ComputeHubNotarizeLeaf(rp.AnchorBatchR, env.SubmitterPub)
+	if err != nil || !strings.EqualFold(core.ToHex(hubLeafBytes), strings.TrimSpace(env.HubProof.Leaf)) {
+		return false, "revocation proof 0x03 Hub leaf mismatch"
+	}
+	if !bytes.Equal(rp.AnchorBEEF, env.HubProof.AnchorBEEF) {
+		return false, "revocation proof AnchorBEEF mismatches sponsored HubProof"
+	}
+	if _, err := verifyAuditSPVBundle(ctx, &env.HubProof, opts); err != nil {
+		return false, fmt.Sprintf("revocation sponsored hub SPV failed: %v", err)
+	}
+	if env.HubAuthorship == nil {
+		return false, "revocation sponsored hub missing hubAuthorship"
+	}
+	if err := verifyAuditEvidenceAuthorship(AuditFragmentEvidence{Proof: &env.HubProof, Authorship: env.HubAuthorship}); err != nil {
+		return false, fmt.Sprintf("revocation sponsored hub authorship failed: %v", err)
+	}
+	return true, ""
 }
 

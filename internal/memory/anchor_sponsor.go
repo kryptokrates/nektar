@@ -22,6 +22,8 @@ import (
 // SponsoredBatchEnvelope is persisted inside BatchAnchorMeta.SponsoredEnvelope whenever a 0-sat Space batch
 // is notarized on BSV through a Zero-Wallet Sponsored Notarization Hub (`POST /v1/notarize/root`).
 type SponsoredBatchEnvelope struct {
+	ShardID        string                      `json:"shardId,omitempty"`
+	BatchN         uint64                      `json:"batchN"`
 	SpaceBatchSize uint64                      `json:"spaceBatchSize"`
 	SpaceBatchSig  string                      `json:"spaceBatchSig"`
 	SubmitterPub   string                      `json:"submitterPub"`
@@ -224,6 +226,8 @@ func (s *Service) anchorShardViaSponsorRelay(ctx context.Context, in sponsorBatc
 	}
 
 	envRaw, err := json.Marshal(SponsoredBatchEnvelope{
+		ShardID:        in.shardID,
+		BatchN:         uint64(max(in.nextN, int64(0))), //nolint:gosec // clamped >= 0
 		SpaceBatchSize: batchSize,
 		SpaceBatchSig:  sigHex,
 		SubmitterPub:   submitterPub,

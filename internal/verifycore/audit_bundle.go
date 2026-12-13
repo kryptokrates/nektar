@@ -785,6 +785,9 @@ func verifyAuditRevocationAnchorBinding(ctx context.Context, rp AuditRevocationP
 	if !okM || len(rootR) != 32 || len(wantQ) != 32 || !core.EqualBytes(core.ChainStateQ(prevQ, rootR, gotMeta, mmrR), wantQ) {
 		return false, "anchored RevocationSMTRoot failed NektarAnchor.StateHash binding check"
 	}
+	if len(rp.AnchorBatchMeta.SponsoredEnvelope) > 0 {
+		return verifySponsoredRevocationAnchorBinding(ctx, rp, opts)
+	}
 	minDepth := opts.MinDepth
 	if minDepth <= 0 {
 		minDepth = 1

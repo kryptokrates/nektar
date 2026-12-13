@@ -217,11 +217,31 @@ func (s *Service) IssueOwnerKeyRing(
 		tiers = []int{0, 25, 50, 80, 100}
 	}
 	if len(domains) == 0 {
+		domSet := map[string]bool{lattice.DefaultDomain: true}
 		if s.lattice != nil {
-			domains = s.lattice.ShardDomains(shard)
-		} else {
-			domains = []string{lattice.DefaultDomain}
+			for _, d := range s.lattice.ShardDomains(shard) {
+				if clean := strings.TrimSpace(d); clean != "" {
+					domSet[clean] = true
+				}
+			}
 		}
+		if s.db != nil {
+			if recs, lErr := s.db.ListFragments(shard); lErr == nil {
+				for _, r := range recs {
+					if r.Forgotten {
+						continue
+					}
+					if env, ok := unmarshalSealedLatticeEnvelope(r.KeyedMeta); ok && strings.TrimSpace(env.Domain) != "" {
+						domSet[strings.TrimSpace(env.Domain)] = true
+					}
+				}
+			}
+		}
+		domains = make([]string, 0, len(domSet))
+		for d := range domSet {
+			domains = append(domains, d)
+		}
+		sort.Strings(domains)
 	}
 	pubHex := ""
 	if s.port != nil {

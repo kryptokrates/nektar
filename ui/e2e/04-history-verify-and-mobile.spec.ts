@@ -31,11 +31,11 @@ test('displays grouped History with time-travel replay, verifies authentic vs ta
   await page.getByRole('button', { name: /Approved: €4,500 spend for agent-1/i }).first().click()
   await expect(page.getByRole('heading', { name: 'Decision Receipt' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Re-run at this exact date' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close drawer' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close drawer' }).click()
 
   await page.getByRole('button', { name: 'On-Chain Locks' }).click()
   await expect(page.getByRole('heading', { name: 'On-Chain Locks' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close drawer' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close drawer' }).click()
 
   // Mobile 390x844 responsive check (zero horizontal overflow across all 4 tabs)
   await page.setViewportSize({ width: 390, height: 844 })

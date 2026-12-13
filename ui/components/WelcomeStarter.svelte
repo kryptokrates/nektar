@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowRight, BookCheck, ClipboardCheck, ShieldCheck, ShoppingBag, Upload } from '../lib/icons'
+  import { ArrowRight, BookCheck, ClipboardCheck, Plus, ShieldCheck, ShoppingBag, Upload } from '../lib/icons'
   import { STARTER_TEMPLATES, type StarterTemplateSpec } from '../lib/starters'
 
   interface Props {
@@ -61,9 +61,10 @@
       type="button"
       disabled={busy}
       onclick={onAddManual}
-      class="border-0 bg-transparent text-[var(--ink2)] font-medium hover:text-[var(--ink)] underline underline-offset-4 cursor-pointer"
+      class="inline-flex items-center gap-1.5 border-0 bg-transparent text-[var(--mut)] hover:text-[var(--ink)] cursor-pointer"
     >
-      Start from scratch
+      <Plus size={15} />
+      <span>Start from scratch</span>
     </button>
     <button
       type="button"

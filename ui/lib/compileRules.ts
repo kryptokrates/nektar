@@ -210,7 +210,7 @@ function hashString(s: string): number {
  * and L0 `PolicyDAG` Hard Stops).
  */
 export function compileVisualRule(draft: RuleBuilderDraft): CompiledRuleOutput {
-  const domain = (draft.domain || 'default').trim() || 'default'
+  const domain = (draft.domain || 'general').trim() || 'general'
 
   // Hard Stop routes directly to L0 PolicyDAG
   if (draft.outcome === 'hard_stop') {

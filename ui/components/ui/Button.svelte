@@ -21,7 +21,7 @@
 
   const variantClasses: Record<NonNullable<Props['variant']>, string> = {
     primary:
-      'bg-[var(--amber)] text-[var(--on-amber)] border border-transparent hover:bg-[var(--amber-hi)] shadow-xs',
+      'bg-[var(--amber)] text-[var(--on-amber)] border border-transparent hover:bg-[var(--amber-hi)] shadow-xs disabled:bg-[var(--surf2)] disabled:text-[var(--mut)] disabled:border-[var(--line2)] disabled:opacity-100 disabled:shadow-none',
     secondary:
       'bg-[var(--surf)] text-[var(--ink)] border border-[var(--line2)] hover:bg-[var(--surf2)]',
     ghost:

@@ -69,7 +69,7 @@
 
   // Shared Fact Options (collapsed)
   let factPrivacy = $state<'public' | 'team' | 'confidential'>('team')
-  let factDomain = $state('default')
+  let factDomain = $state('general')
   let factAnchor = $state(false)
   let rawFactMode = $state(false)
   let rawAtomsText = $state('')
@@ -79,7 +79,7 @@
   let ruleOutcome = $state<'allow_spend' | 'allow_approval' | 'hard_stop' | 'custom_allow'>('allow_spend')
   let ruleCustomAction = $state('')
   let rulePrivacy = $state<'public' | 'team' | 'confidential'>('team')
-  let ruleDomain = $state('default')
+  let ruleDomain = $state('general')
   let conditions = $state<RuleConditionDraft[]>([
     { id: 'c1', field: 'role', operator: 'equals', value: 'trader' },
     { id: 'c2', field: 'amount_le_limit', operator: 'at_most', value: '5000', currency: 'eur' },
@@ -98,7 +98,7 @@
   const entities = $derived(extractEntitiesFromContents(contents))
   const schemas = $derived(contents?.schemas ?? [])
   const knownDomains = $derived.by(() => {
-    const s = new Set<string>(['default'])
+    const s = new Set<string>(['general'])
     for (const e of contents?.domains ?? []) {
       if (e.parent) s.add(e.parent)
       if (e.child) s.add(e.child)
@@ -563,7 +563,7 @@
               class="h-10 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[14px] text-[var(--ink)]"
             >
               {#each knownDomains as d}
-                <option value={d}>{d === 'default' ? 'General' : d}</option>
+                <option value={d}>{d === 'general' || d === 'default' ? 'General' : d}</option>
               {/each}
             </select>
           </label>
@@ -815,7 +815,7 @@
               class="h-10 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[14px] text-[var(--ink)]"
             >
               {#each knownDomains as d}
-                <option value={d}>{d === 'default' ? 'General' : d}</option>
+                <option value={d}>{d === 'general' || d === 'default' ? 'General' : d}</option>
               {/each}
             </select>
           </label>

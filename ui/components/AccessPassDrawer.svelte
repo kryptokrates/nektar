@@ -61,7 +61,7 @@
   let allowPublic = $state(true)
   let allowTeam = $state(true)
   let allowConfidential = $state(false)
-  let selectedDomains = $state<string[]>(['default'])
+  let selectedDomains = $state<string[]>(['general'])
   let durationPreset = $state<'today' | '30d' | '1y' | 'custom'>('30d')
   let customEndEpoch = $state(1)
 
@@ -71,7 +71,7 @@
   let newChildFolder = $state('finance/europe')
 
   const allFolders = $derived.by(() => {
-    const set = new Set<string>(['default'])
+    const set = new Set<string>(['general'])
     for (const e of domains ?? []) {
       if (e.parent) set.add(e.parent)
       if (e.child) set.add(e.child)
@@ -125,7 +125,7 @@
   function toggleFolder(folder: string) {
     if (selectedDomains.includes(folder)) {
       const next = selectedDomains.filter((d) => d !== folder)
-      selectedDomains = next.length > 0 ? next : ['default']
+      selectedDomains = next.length > 0 ? next : ['general']
     } else {
       selectedDomains = [...selectedDomains, folder]
     }
@@ -186,7 +186,7 @@
             minEpoch: minEp,
             maxEpoch: maxEp,
             allowedTiers: tiers,
-            allowedDomains: selectedDomains.length > 0 ? selectedDomains : ['default']
+            allowedDomains: selectedDomains.length > 0 ? selectedDomains : ['general']
           }
         ]
       })

@@ -19,7 +19,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
     async seed(shard: string) {
       await assertLawBookFacts(shard, {
         tier: 25,
-        domain: 'default',
+        domain: 'general',
         atoms: [
           'entity_role("agent-1", "trader")',
           'asserted_fact("tx_limit:eur", 5000, 1)',
@@ -29,7 +29,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
       })
       await commitLawBookRules(shard, {
         tier: 25,
-        domain: 'default',
+        domain: 'general',
         rules: [
           'can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).'
         ]
@@ -45,7 +45,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
     async seed(shard: string) {
       await assertLawBookFacts(shard, {
         tier: 25,
-        domain: 'default',
+        domain: 'general',
         atoms: [
           'entity_role("alice", "approver")',
           'request_tx("alice", 3000)'
@@ -54,7 +54,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
       })
       await commitLawBookRules(shard, {
         tier: 25,
-        domain: 'default',
+        domain: 'general',
         rules: [
           'can_approve(A, Amt) :- request_tx(A, Amt), entity_role(A, "approver"), :le(Amt, 5000), !revoked(A).'
         ]
@@ -70,7 +70,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
     async seed(shard: string) {
       await assertLawBookFacts(shard, {
         tier: 25,
-        domain: 'default',
+        domain: 'general',
         atoms: [
           'predicate_schema("favourite_phone", "person", "smartphone")',
           'predicate_schema("favourite_car", "person", "vehicle")',

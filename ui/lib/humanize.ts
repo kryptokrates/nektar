@@ -50,7 +50,7 @@ export function privacyLabelForTier(tier: number): 'Public' | 'Team' | 'Confiden
 
 export function folderLabelForDomain(domain?: string): string {
   const clean = (domain || '').trim()
-  if (!clean || clean === 'default') return 'General'
+  if (!clean || clean === 'default' || clean === 'general') return 'General'
   return clean
     .split(/[/_-]+/)
     .filter(Boolean)
@@ -209,6 +209,30 @@ export function humanizeAtom(rawAtom: string): {
       title: `${args[0]} spent ${formatCurrencyAmount(args[2])} (${args[1]})`,
       subtitle: 'Recorded spend event',
       category: 'fact'
+    }
+  }
+
+  if (pred === 'has_newer_revision' && args.length >= 2) {
+    const key = args[0]
+    const label = key.startsWith('tx_limit:')
+      ? `the ${key.slice('tx_limit:'.length).toUpperCase()} spending limit`
+      : prettyPredicate(key.replace(/:/g, ' '))
+    return {
+      title: `${label} has a newer version`,
+      subtitle: 'Version check',
+      category: 'fact'
+    }
+  }
+
+  if (pred === 'retracted_key' && args.length >= 1) {
+    const key = args[0]
+    const label = key.startsWith('tx_limit:')
+      ? `the ${key.slice('tx_limit:'.length).toUpperCase()} spending limit`
+      : prettyPredicate(key.replace(/:/g, ' '))
+    return {
+      title: `${label} was removed`,
+      subtitle: 'Removal check',
+      category: 'block'
     }
   }
 
@@ -534,8 +558,12 @@ export function humanizeDerivation(step?: DerivationStep | null): HumanWhyStep[]
         if (seen.has(key)) continue
         seen.add(key)
         const h = humanizeAtom(p.atom)
+        const negText = h.title
+          .replace(' is blocked', ' is NOT blocked')
+          .replace(' has a newer version', ' is the latest version')
+          .replace(' was removed', ' is still active')
         rows.push({
-          label: `Checked: ${h.title.replace(' is blocked', ' is NOT blocked')}`,
+          label: `Checked: ${negText}`,
           detail: 'Verified absent from the Rulebook',
           kind: 'check_absent',
           rawAtom: `!${p.atom}`

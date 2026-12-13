@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import {
     CalendarClock,
     CheckCircle2,
@@ -87,18 +88,24 @@
     void refreshContext()
   })
 
-  // Seed default field values whenever the active question card changes
+  // Seed default field values whenever the active question card changes (untracked read prevents $effect loops)
+  let hydratedCardId = ''
   $effect(() => {
     const card = activeCard
     if (!card) return
-    if (selectedCardId !== card.id) {
-      selectedCardId = card.id
+    const currentVals = untrack(() => fieldValues)
+    const missingAny = card.fields.some((f) => currentVals[f.key] === undefined)
+    if (hydratedCardId !== card.id || missingAny) {
+      hydratedCardId = card.id
+      const next: Record<string, string> = {}
+      for (const f of card.fields) {
+        next[f.key] = currentVals[f.key] ?? f.defaultValue
+      }
+      fieldValues = next
+      if (untrack(() => selectedCardId) !== card.id) {
+        selectedCardId = card.id
+      }
     }
-    const next: Record<string, string> = {}
-    for (const f of card.fields) {
-      next[f.key] = fieldValues[f.key] ?? f.defaultValue
-    }
-    fieldValues = next
   })
 
   // Apply deep-linked pass / time-travel replay from History or Access Passes drawer
@@ -153,7 +160,7 @@
         if (reqFact && !hasExactFact(reqFact)) {
           await assertLawBookFacts(ledger, {
             tier: 25,
-            domain: 'default',
+            domain: 'general',
             atoms: [reqFact],
             annotation: 'Auto-logged decision check request'
           })

@@ -25,10 +25,10 @@
   <Collapsible.Trigger
     class="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surf2)] rounded-xl cursor-pointer transition-colors duration-150"
   >
-    <span class="flex items-center gap-2.5 min-w-0">
-      <span class="truncate">{label}</span>
+    <span class="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2.5 min-w-0">
+      <span class="leading-snug">{label}</span>
       {#if hint}
-        <span class="text-[13px] font-normal text-[var(--mut)] truncate">{hint}</span>
+        <span class="text-[13px] font-normal text-[var(--mut)] leading-snug">{hint}</span>
       {/if}
     </span>
     <ChevronDown

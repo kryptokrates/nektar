@@ -7,7 +7,6 @@
     MoreHorizontal,
     Moon,
     Plus,
-    Scale,
     Search,
     Settings,
     ShoppingBag,
@@ -84,7 +83,13 @@
         onclick={() => onSelectLens('lawbook')}
         class="inline-flex items-center gap-2 border-0 bg-transparent p-1 text-[var(--ink)] cursor-pointer rounded-lg hover:bg-[var(--surf2)] transition-colors duration-150"
       >
-        <Scale size={20} class="text-[var(--amber)] shrink-0" />
+        <img
+          src="/logo.svg"
+          alt=""
+          width="28"
+          height="28"
+          class="h-7 w-7 rounded-lg shrink-0"
+        />
         <span class="text-[18px] font-bold tracking-tight">nektar</span>
       </button>
 

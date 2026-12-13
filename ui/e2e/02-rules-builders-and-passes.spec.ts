@@ -41,7 +41,7 @@ test('creates typed facts with schema mismatch guidance, IF/THEN rules, and revo
   await page.getByLabel('Pass name').fill('Auditor Preview Pass')
   await page.getByRole('button', { name: '30 Days' }).click()
   await page.getByRole('button', { name: 'Create Sealed Pass' }).click()
-  await expect(page.getByText('Auditor Preview Pass')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Auditor Preview Pass' })).toBeVisible()
   await expect(page.getByText('Active', { exact: true })).toBeVisible()
 
   // Revoke pass via ... menu + ConfirmDialog

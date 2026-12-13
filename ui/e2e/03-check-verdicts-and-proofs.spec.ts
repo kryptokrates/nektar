@@ -26,7 +26,7 @@ test('runs guided Check for Approved, Not Enough Proof, Blocked, Why steps, and 
   await page.getByRole('button', { name: 'View Proof Tree' }).click()
   await expect(page.getByRole('heading', { name: 'Visual Proof Tree' })).toBeVisible()
   await expect(page.locator('.svelte-flow')).toBeVisible()
-  await page.getByRole('button', { name: 'Close drawer' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close drawer' }).click()
 
   // 2. Not Enough Proof (€9,000 > €5,000) — hard epistemic silence
   await page.getByLabel('Amount').fill('9000')

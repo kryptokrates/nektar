@@ -23,7 +23,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/autonomy"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -87,9 +86,7 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 		FundSats:       12_000,
 		HubURLs:        []string{localHub.URL},
 		BboxOffice:     localHub.Node.DefaultBboxOffice(),
-		WithBroker:     true,
 		WithHTTP:       true,
-		EnableMarket:   true,
 		ToolProfile:    "operator",
 		APIToken:       "l10-api-tok",
 		OperatorToken:  "l10-op-tok",
@@ -98,21 +95,6 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 		HubNode:        localHub.Node,
 		Watchdog:       wd,
 	})
-	// Approve cold-signed market policy so Doctor policy check is green!
-	gateNode.Eng.Policy().SetPinnedOperatorPub(coldPubHex)
-	if _, pErr := market.ApprovePolicyPresetSigned(ctx, gateNode.DB, gateNode.Eng.Policy(), "both", []string{"load10-gate"}, "cold-op", nil, coldPubHex, func(_ context.Context, d []byte) ([]byte, error) {
-		sig, sErr := coldPriv.Sign(d)
-		if sErr != nil {
-			return nil, sErr
-		}
-		return sig.Serialize(), nil
-	}); pErr != nil {
-		t.Fatalf("gateNode ApprovePolicyPresetSigned: %v", pErr)
-	}
-	gateNode.Broker.Start(ctx)
-	if !gateNode.Broker.WaitConnected(ctx, 1, 15*time.Second) {
-		t.Fatal("gateNode failed to connect to Hub")
-	}
 	// Verify all prior suites cleaned up cleanly without leaking goroutines, and baseline steady-state node+Hub count.
 	if gBefore > 100 {
 		t.Fatalf("PRIOR-SUITE GOROUTINE LEAK DETECTED: baseline=%d (> 100)", gBefore)

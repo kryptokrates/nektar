@@ -24,12 +24,12 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	sighash "github.com/bsv-blockchain/go-sdk/transaction/sighash"
 
+	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/fabric"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
@@ -85,55 +85,66 @@ func TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants(t *testing.T) {
 	office := hubSpine.Node.DefaultBboxOffice()
 	hubURLs := []string{hubLeafA.URL, hubLeafB.URL, hubSpine.URL, liveProxy.URL()}
 
-	seller := h.OpenLoadNode(t, ctx, LoadNodeOpts{
-		Name: "l08-fed-seller", FundSats: 8_000, HubURLs: hubURLs,
-		BboxOffice: office, WithHTTP: true, WithBroker: true, EnableMarket: true, ZeroConfMax: 5_000,
+	publisher := h.OpenLoadNode(t, ctx, LoadNodeOpts{
+		Name: "l08-fed-publisher", FundSats: 8_000, HubURLs: hubURLs,
+		BboxOffice: office, WithHTTP: true, ZeroConfMax: 5_000,
 	})
-	seller.Broker.SetPublicURL(seller.TS.URL)
-	buyer := h.OpenLoadNode(t, ctx, LoadNodeOpts{
-		Name: "l08-fed-buyer", FundSats: 8_000, HubURLs: hubURLs,
-		BboxOffice: office, WithHTTP: true, WithBroker: true, EnableMarket: true, ZeroConfMax: 5_000,
-	})
-	buyer.Broker.SetPublicURL(buyer.TS.URL)
-	_, _ = market.ApprovePolicyPreset(seller.DB, seller.Eng.Policy(), "seller", []string{domain}, "l08")
-	_, _ = market.ApprovePolicyPreset(buyer.DB, buyer.Eng.Policy(), "buyer", []string{domain}, "l08")
-	seller.Broker.Start(ctx)
-	buyer.Broker.Start(ctx)
-	if !seller.Broker.WaitConnected(ctx, 2, 15*time.Second) || !buyer.Broker.WaitConnected(ctx, 2, 15*time.Second) {
-		t.Fatal("Load 08 NAT agents failed to connect to multi-Hub federation")
-	}
 
-	remRes, err := seller.Mem.Remember(ctx, memory.RememberInput{
+	remRes, err := publisher.Mem.Remember(ctx, memory.RememberInput{
 		Shard: "fed-gasp", Path: "gasp/failover.md",
-		Text:   "3-Hub BRC-88 GASP failover settles NAT deals despite Leaf A blackout and 429 storms.",
+		Text:   "3-Hub BRC-88 GASP failover preserves anchored state despite Leaf A blackout and 429 storms.",
 		Public: true, Distilled: true, AutoAnchor: true,
 	})
 	if err != nil {
-		t.Fatalf("seller Remember: %v", err)
+		t.Fatalf("publisher Remember: %v", err)
 	}
-	if _, err := seller.Broker.ArmSell(ctx, market.SellInput{
-		Shard: "fed-gasp", Domains: []string{domain}, PriceSats: 120, AllowRaw: true,
-	}); err != nil {
-		t.Fatalf("seller ArmSell: %v", err)
+
+	off := bstack.OfferAd{
+		OfferID:   "l08-" + randHex(4),
+		Pub:       publisher.Disc.AnnouncePubHex(),
+		Net:       "testnet",
+		Domains:   []string{domain},
+		PriceSats: 120,
+		Shard:     "fed-gasp",
+		Leaf:      remRes.Leaf,
+		Revision:  1,
+		Exp:       time.Now().Add(time.Hour).UnixMilli(),
+	}
+	sig, err := bstack.SignArtifactWithSigner(publisher.Disc.AnnounceKey(), off)
+	if err != nil {
+		t.Fatalf("SignArtifactWithSigner: %v", err)
+	}
+	payload, err := bstack.NewOfferPayload(bstack.SignedOffer{Offer: off, Sig: sig})
+	if err != nil {
+		t.Fatalf("NewOfferPayload: %v", err)
+	}
+	topics := bstack.TopicsForMarketAd("testnet", []string{domain}, "")
+	if submitted, sErr := publisher.Disc.BuildAndSubmitMarketAd(ctx, publisher.Disc.AnnounceKey(), payload, []string{hubSpine.URL, hubLeafB.URL}, topics); sErr != nil || submitted == 0 {
+		t.Fatalf("BuildAndSubmitMarketAd failed: submitted=%d err=%v", submitted, sErr)
 	}
 
 	// Hard-blackout Leaf A & 429-storm liveProxy mid-flight -> MUST fail over cleanly to Spine/Leaf B!
 	hubLeafA.Proxy.SetBlackout(true)
 	liveProxy.Set429EveryN(2)
 
-	failoverRec := NewLatencyRecorder("multihub_blackout_failover_trade")
+	failoverRec := NewLatencyRecorder("multihub_blackout_failover_lookup")
 	fs := time.Now()
-	deal, err := buyer.Broker.Want(ctx, market.WantRequest{
-		Domains:        []string{domain},
-		Question:       "3-Hub BRC-88 GASP failover settles NAT deals",
-		MaxSats:        250,
-		CollectTimeout: 8 * time.Second,
-	})
-	failoverRec.Record(time.Since(fs), err)
-	if err != nil || deal == nil || deal.Status != "settled" {
-		t.Fatalf("3-Hub blackout failover trade failed: deal=%+v err=%v", deal, err)
+	lResp, err := hc.Post(hubLeafB.URL+"/lookup", "application/json",
+		strings.NewReader(fmt.Sprintf(`{"service":"ls_nektar","query":{"kind":"offer","domain":%q,"limit":5}}`, domain)))
+	var lBody string
+	if err == nil && lResp != nil {
+		raw, _ := io.ReadAll(lResp.Body)
+		_ = lResp.Body.Close()
+		lBody = string(raw)
+		if lResp.StatusCode != http.StatusOK || !strings.Contains(lBody, off.OfferID) {
+			err = fmt.Errorf("HTTP %d body=%s", lResp.StatusCode, lBody)
+		}
 	}
-	h.TrackMinedWatch(MinedWatchItem{Label: "load08-failover-deal", Kind: "deal", TxID: deal.PaymentTxID})
+	failoverRec.Record(time.Since(fs), err)
+	if err != nil {
+		t.Fatalf("3-Hub blackout failover lookup failed: %v", err)
+	}
+	h.TrackMinedWatch(MinedWatchItem{Label: "load08-failover-anchor", Kind: "anchor", TxID: remRes.AnchorTxID, Shard: "fed-gasp", Seq: remRes.Seq, NodeDir: publisher.DataDir})
 
 	// Bring Leaf A back online, tombstone remRes.AnchorTxID on Leaf B, run GASP SyncFromPeer, verify anti-resurrection!
 	hubLeafA.Proxy.ResetFaults()
@@ -155,7 +166,7 @@ func TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants(t *testing.T) {
 
 	// 3. Real Live Testnet3 L1 Covenant Spends: NektarAutomaton + NektarRelayBounty (+ HTTP 402 gate)!
 	covRec := NewLatencyRecorder("live_testnet_covenant_spends")
-	autTxID, rbTxID := runLiveTestnetAutomatonAndRelayBounty(t, ctx, h, seller, covRec)
+	autTxID, rbTxID := runLiveTestnetAutomatonAndRelayBounty(t, ctx, h, publisher, covRec)
 	h.TrackMinedWatch(MinedWatchItem{Label: "load08-automaton-step1", Kind: "covenant", TxID: autTxID})
 	h.TrackMinedWatch(MinedWatchItem{Label: "load08-relaybounty-claim", Kind: "covenant", TxID: rbTxID})
 
@@ -170,8 +181,8 @@ func TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants(t *testing.T) {
 		Detail:         fmt.Sprintf("blackout failover=%.0fms, fabric=%d/1000 delivered (5/5 slow gaps caught), Automaton=%s RelayBounty=%s", mFail.P95Ms, fabricDelivered, autTxID[:12], rbTxID[:12]),
 		GoroutineDelta: runtime.NumGoroutine() - gBefore,
 		HeapAllocMB:    currentHeapMB(),
-		PeakWALBytes:   walFileSize(seller.DataDir),
-		TxIDs:          []string{deal.PaymentTxID, autTxID, rbTxID},
+		PeakWALBytes:   walFileSize(publisher.DataDir),
+		TxIDs:          []string{remRes.AnchorTxID, autTxID, rbTxID},
 		Metrics:        []OpMetric{mFail, mFab, mCov},
 	})
 	t.Logf("[Load 08] PASS: 3-Hub failover=%.0fms | fabric=%d/1000 | Automaton=%s | RelayBounty=%s",

@@ -63,7 +63,7 @@ func TestPerClientHMACDockTokenBlocksOnlyMeSpoofingAcrossHTTPAndMCP(t *testing.T
 	const operatorTok = "operator-secret-fedcba9876543210"
 	const apiTok = "api-level0-secret-1111222233334444"
 
-	app, err := NewApp(mem, nil, Config{
+	app, err := NewApp(mem, Config{
 		DataDir:       dir,
 		APIToken:      apiTok,
 		DockToken:     masterDockTok,
@@ -74,19 +74,10 @@ func TestPerClientHMACDockTokenBlocksOnlyMeSpoofingAcrossHTTPAndMCP(t *testing.T
 	}
 	defer app.Close()
 
-	// Unlock Only Me (Level 80) ONLY for "claude" — leaving "cursor" locked at Level 25.
-	if err := app.toolbox.SaveDockVaultAccess(DockVaultAccess{
-		AllowAll: false,
-		Clients:  map[string]bool{"claude": true},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
 	cursorTok := core.DeriveClientDockToken(masterDockTok, "cursor")
-	claudeTok := core.DeriveClientDockToken(masterDockTok, "claude")
 
 	callHTTP := func(token, spoofHeader, spoofUA string) string {
 		t.Helper()
@@ -131,10 +122,10 @@ func TestPerClientHMACDockTokenBlocksOnlyMeSpoofingAcrossHTTPAndMCP(t *testing.T
 		t.Fatalf("SECURITY BREACH: unbound legacy dock-token escalated via X-Nektar-Client header:\n%s", legacyOut)
 	}
 
-	// 3. Claude's genuine HMAC-bound token recalls BOTH Level 25 and Level 80 Only Me notes!
-	claudeOut := callHTTP(claudeTok, "", "")
-	if !strings.Contains(claudeOut, "$29") || !strings.Contains(claudeOut, "68%") {
-		t.Fatalf("expected unlocked claude token to recall both L25 and L80 notes, got:\n%s", claudeOut)
+	// 3. Operator token recalls BOTH Level 25 and Level 80 Only Me notes!
+	opOut := callHTTP(operatorTok, "", "")
+	if !strings.Contains(opOut, "$29") || !strings.Contains(opOut, "68%") {
+		t.Fatalf("expected operator token to recall both L25 and L80 notes, got:\n%s", opOut)
 	}
 
 	// 4. Verify Streamable HTTP /mcp ClientInfo.Name spoofing ("claude") with cursor's HMAC token is ALSO blocked!

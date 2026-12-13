@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
@@ -304,24 +305,6 @@ func (tb *Toolbox) callRecallTool(ctx context.Context, rawArgs json.RawMessage) 
 	return tb.ExecRecall(ctx, in)
 }
 
-// ExecCatchUp returns chronological verified state changes since a caller's cursor/compaction,
-// enforcing HMAC-authenticated per-client L25/L80 Only Me clearance.
-func (tb *Toolbox) ExecCatchUp(ctx context.Context, in memory.CatchUpInput) (*memory.CatchUpResult, error) {
-	cc := CallerContextFor(ctx, in.Principal)
-	if cc.FromHTTP {
-		in.Principal = cc.Principal
-		in.CallerPub = ""
-	}
-	if strings.TrimSpace(in.ClientID) == "" {
-		if auth, ok := CallerAuthFromContext(ctx); ok && strings.TrimSpace(auth.DockClientID) != "" {
-			in.ClientID = auth.DockClientID
-		} else if lbl := CallerLabelFromContext(ctx); lbl != "" && lbl != "local" {
-			in.ClientID = lbl
-		}
-	}
-	return tb.mem.CatchUp(ctx, in)
-}
-
 // ExecForget shreds local plaintext/ciphertext of a fragment with Cedar authorization.
 func (tb *Toolbox) ExecForget(ctx context.Context, shard string, seq int64) (map[string]any, error) {
 	cc := CallerContextFor(ctx, policy.Principal{})
@@ -562,7 +545,7 @@ func (tb *Toolbox) ExecRecall(ctx context.Context, in memory.RecallInput) (map[s
 	// recallable (honestly marked broadcast/unanchored until mined), while any SPV tamper fails closed.
 	in.VerifySPV = true
 	in.AllowUnanchoredDraft = true
-	shards, items, err := tb.mem.RecallAllShards(ctx, in)
+	shards, items, err := tb.recallAcrossSpaces(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -580,6 +563,51 @@ func (tb *Toolbox) ExecRecall(ctx context.Context, in memory.RecallInput) (map[s
 		"fragments": items,
 		"count":     len(items),
 	}, nil
+}
+
+func (tb *Toolbox) recallAcrossSpaces(ctx context.Context, in memory.RecallInput) ([]string, []memory.RecalledFragment, error) {
+	if target := strings.TrimSpace(firstNonEmpty(in.Shard, in.Memory, in.Repo)); target != "" {
+		in.Shard = target
+		in.Memory = target
+		in.Repo = ""
+		items, err := tb.mem.Recall(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []string{target}, items, nil
+	}
+	shards, err := tb.mem.ListUserShards()
+	if err != nil {
+		return nil, nil, err
+	}
+	var all []memory.RecalledFragment
+	for _, sh := range shards {
+		if in.AllowShard != nil && !in.AllowShard(sh) {
+			continue
+		}
+		sub := in
+		sub.Shard = sh
+		sub.Memory = sh
+		sub.Repo = ""
+		items, rErr := tb.mem.Recall(ctx, sub)
+		if rErr != nil {
+			continue
+		}
+		all = append(all, items...)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Score != all[j].Score {
+			return all[i].Score > all[j].Score
+		}
+		if all[i].CreatedAt != all[j].CreatedAt {
+			return all[i].CreatedAt > all[j].CreatedAt
+		}
+		return all[i].Seq > all[j].Seq
+	})
+	if in.Limit > 0 && len(all) > in.Limit {
+		all = all[:in.Limit]
+	}
+	return shards, all, nil
 }
 
 func (tb *Toolbox) recordRecallXRay(

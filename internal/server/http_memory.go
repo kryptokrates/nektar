@@ -207,20 +207,6 @@ func (a *App) handleRecall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (a *App) handleCatchUp(w http.ResponseWriter, r *http.Request) {
-	var in memory.CatchUpInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil && err != io.EOF {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	res, err := a.toolbox.ExecCatchUp(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
 func (a *App) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	var in memory.GroundedAnswerInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&in); err != nil {
@@ -384,7 +370,7 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 					{policy.DenyKindTxID, f.AnchorTxID},
 					{policy.DenyKindSHA256, f.Leaf},
 					{policy.DenyKindSHA256, f.CommitHash},
-					{policy.DenyKindPubKey, prov.AuthorPub},
+					{policy.DenyKindPubKey, prov.SignerPub},
 				} {
 					if pair[1] != "" {
 						if reason, blocked := a.denyList.Check(pair[0], pair[1]); blocked {

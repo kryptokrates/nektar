@@ -29,8 +29,8 @@ func TestExecRememberDefaultsPrivateAndGatesLocked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("docked remember: %v", err)
 	}
-	if got := levelOf(t, res); got != memory.DefaultPrivateNoteLevel {
-		t.Fatalf("default remember level = %d, want %d (private)", got, memory.DefaultPrivateNoteLevel)
+	if got := levelOf(t, res); got != DefaultDockedAppClearance {
+		t.Fatalf("default remember level = %d, want %d (private)", got, DefaultDockedAppClearance)
 	}
 	if !res.Encrypted {
 		t.Fatal("default remember must be encrypted at rest")

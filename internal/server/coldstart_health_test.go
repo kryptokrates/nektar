@@ -13,12 +13,12 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-func TestColdStartHealthEndpointAndEmbeddedAdapters(t *testing.T) {
+func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -45,43 +45,44 @@ func TestColdStartHealthEndpointAndEmbeddedAdapters(t *testing.T) {
 		defer hubNode.Close()
 	}
 	disc := discovery.New(mem, nil, nil)
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{IsHub: true, Hub: hubNode})
-	app, err := NewApp(mem, mkt, Config{Hub: hubNode, Discovery: disc, Broker: broker})
+	app, err := NewApp(mem, Config{Hub: hubNode, Discovery: disc})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// 1. Embedded OpenClaw bundle MUST serve 200 OK directly from binary (Hermes connects via pure MCP).
-	bResp, err := http.Get(ts.URL + "/v1/adapters/bundle/openclaw")
-	if err != nil || bResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/adapters/bundle/openclaw failed: resp=%v err=%v", bResp, err)
-	}
-	var body struct {
-		Files []struct{ Path string } `json:"files"`
-	}
-	_ = json.NewDecoder(bResp.Body).Decode(&body)
-	bResp.Body.Close()
-	if len(body.Files) < 3 {
-		t.Fatalf("expected >=3 embedded files for openclaw, got %d", len(body.Files))
-	}
-
-	// 3. POST /v1/dock/probe returns a REAL verified nektarr1.* receipt on welcome shard!
-	pResp, err := http.Post(ts.URL+"/v1/dock/probe", "application/json", strings.NewReader(`{}`))
-	if err != nil || pResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/dock/probe failed: resp=%v err=%v", pResp, err)
-	}
-	var pr map[string]any
-	_ = json.NewDecoder(pResp.Body).Decode(&pr)
-	pResp.Body.Close()
-	tok, _ := pr["receiptToken"].(string)
-	if !strings.HasPrefix(tok, "nektarr1.") || pr["verified"] != true {
-		t.Fatalf("expected live verified nektarr1.* receipt from /v1/dock/probe, got %+v", pr)
+	// 1. Health & readiness endpoints return 200 OK.
+	for _, ep := range []string{"/v1/health", "/healthz", "/readyz"} {
+		hResp, err := http.Get(ts.URL + ep)
+		if err != nil || hResp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s failed: resp=%v err=%v", ep, hResp, err)
+		}
+		var hr map[string]any
+		_ = json.NewDecoder(hResp.Body).Decode(&hr)
+		hResp.Body.Close()
+		if hr["ok"] != true {
+			t.Fatalf("GET %s expected ok=true, got %+v", ep, hr)
+		}
 	}
 
-	// 4. GET /v1/verify/{tok} HTML includes 25-second onboarding CTA!
+	// 2. GroundedAnswer on welcome shard produces a live verified nektarr1.* receipt.
+	frags, err := mem.Recall(ctx, memory.RecallInput{Shard: "welcome", AllowUnanchoredDraft: true})
+	if err != nil || len(frags) == 0 {
+		t.Fatalf("recall welcome: err=%v count=%d", err, len(frags))
+	}
+	ga, err := mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+		Claims: []reasoning.Claim{{
+			Text:  frags[0].Text,
+			Cites: []reasoning.FragmentRef{{Shard: "welcome", Seq: frags[0].Seq}},
+		}},
+	})
+	if err != nil || !strings.HasPrefix(ga.ReceiptToken, "nektarr1.") {
+		t.Fatalf("expected live nektarr1.* receipt, got err=%v ga=%+v", err, ga)
+	}
+	tok := ga.ReceiptToken
+
+	// 3. GET /v1/verify/{tok} HTML includes onboarding CTA.
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/verify/"+tok, nil)
 	req.Header.Set("Accept", "text/html")
 	vResp, err := http.DefaultClient.Do(req)

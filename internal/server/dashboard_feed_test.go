@@ -11,7 +11,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -31,8 +30,7 @@ func TestDashboardFeedDecryptsLocalCLKAForOperatorOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, nil)
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "agent-tok",
 		OperatorToken: "op-tok",
 		ToolProfile:   "memory",
@@ -103,8 +101,7 @@ func TestDashboardFeedEndpointFiltersShardAndCommitHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, nil)
-	app, err := NewApp(mem, mkt, Config{ToolProfile: "memory"})
+	app, err := NewApp(mem, Config{ToolProfile: "memory"})
 	if err != nil {
 		t.Fatal(err)
 	}

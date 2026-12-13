@@ -17,7 +17,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -51,8 +50,7 @@ func TestMetricsAlertsParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,8 +97,7 @@ func TestToolAuthBoundaries(t *testing.T) {
 	if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "mixed", Text: "classified level 5 secret", Level: 5}); err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "agent-tok-1234567890",
 		OperatorToken: "op-tok-1234567890",
 		ToolProfile:   "operator",
@@ -183,8 +180,7 @@ func TestDashboardStateFeedEnrichment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,8 +212,7 @@ func TestPolicyProfileDefaultsConfidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,9 +294,8 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	explicitDataDir := t.TempDir()
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		ListenAddr:    "127.0.0.1:18420",
 		PublicURL:     "https://node.example.com",
 		DataDir:       explicitDataDir,
@@ -400,7 +394,7 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 	}
 
 	// 5. #7.13: agent profile MUST include read-only `peers` tool!
-	agentTB := NewToolbox(mem, mkt, nil, nil, nil, "agent")
+	agentTB := NewToolbox(mem, nil, nil, "agent")
 	if !agentTB.IsAllowedTool("peers") {
 		t.Fatal("#7.13 REGRESSION: peers tool missing from agent profile Toolbox")
 	}
@@ -433,7 +427,7 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 	hubNode, err := hub.NewNode(hub.Config{Network: "memory"})
 	if err == nil && hubNode != nil {
 		defer hubNode.Close()
-		hubApp, err := NewApp(mem, mkt, Config{Hub: hubNode, PublicURL: "http://127.0.0.1:18420"})
+		hubApp, err := NewApp(mem, Config{Hub: hubNode, PublicURL: "http://127.0.0.1:18420"})
 		if err != nil {
 			t.Fatal(err)
 		}

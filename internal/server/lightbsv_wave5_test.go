@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"bufio"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,13 +10,12 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-func TestWave5MetricsAuthZeroPollDashboardAndShardFeedSSE(t *testing.T) {
+func TestWave5MetricsAuthAndZeroPollDashboardSSE(t *testing.T) {
 	ctx := t.Context()
 
 	dir := t.TempDir()
@@ -35,13 +33,10 @@ func TestWave5MetricsAuthZeroPollDashboardAndShardFeedSSE(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	t.Cleanup(func() { _ = mkt.CloseWorkflows() })
 
-	app, err := server.NewApp(mem, mkt, server.Config{
+	app, err := server.NewApp(mem, server.Config{
 		APIToken:      "agent-secret-tok",
 		OperatorToken: "op-secret-tok",
-		EnableMarket:  true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,136 +114,5 @@ func TestWave5MetricsAuthZeroPollDashboardAndShardFeedSSE(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for EventBus-driven /events dashboard SSE frame")
-	}
-
-	// 3. PERF-4 + RCA-1: Grade S Shard Feed SSE (/v1/market/feeds/{shard}) wakes via EventBus in <400ms (zero 2s pollTicker)
-	// and blocks secret-bearing fragments via EvaluateSellableFragment!
-	if err := db.SaveSellListing(store.SellListing{
-		Shard:                   "live-ops",
-		Domains:                 []string{"ops"},
-		PriceSats:               50,
-		SubscriptionPriceSats:   100,
-		SubscriptionDurationSec: 3600,
-		AllowRaw:                true,
-		Active:                  true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	buyerDir := t.TempDir()
-	buyerDB, err := store.Open(buyerDir + "/nektar.sqlite")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = buyerDB.Close() })
-	buyerPort, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: buyerDir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = buyerPort.Close() })
-	buyerMem, err := memory.New(buyerDB, buyerPort, nil, nil, memory.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	buyerEng := market.NewEngine(buyerMem, market.DefaultPolicy())
-	t.Cleanup(func() { _ = buyerEng.CloseWorkflows() })
-	nowUnix := time.Now().Unix()
-	if err := db.CreateShardSubscription(store.ShardSubscription{
-		SubID:       "sub-wave5",
-		Shard:       "live-ops",
-		BuyerPub:    buyerPort.IdentityPubHex(),
-		SellerPub:   mkt.SalePubHex(),
-		PricingMode: "subscription",
-		PriceSats:   100,
-		PaymentTxID: strings.Repeat("a", 64),
-		UsageRights: "inference_only",
-		StartedAt:   nowUnix,
-		ExpiresAt:   nowUnix + 600,
-		LastSeq:     1,
-		Active:      true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	ticket, err := buyerEng.AcquireFeedStreamTicket(ctx, ts.URL+"/v1/market/feeds/live-ops", "live-ops", "sub-wave5", mkt.SalePubHex(), ts.Client())
-	if err != nil {
-		t.Fatalf("AcquireFeedStreamTicket: %v", err)
-	}
-	feedReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/market/feeds/live-ops?sinceSeq=1", nil)
-	feedReq.Header.Set("Authorization", "Bearer "+ticket)
-
-	feedResp, err := http.DefaultClient.Do(feedReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer feedResp.Body.Close()
-	if feedResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/market/feeds/live-ops status=%d", feedResp.StatusCode)
-	}
-
-	type sseFrame struct {
-		event string
-		data  string
-	}
-	feedCh := make(chan sseFrame, 8)
-	go func() {
-		sc := bufio.NewScanner(feedResp.Body)
-		var evName string
-		for sc.Scan() {
-			line := sc.Text()
-			if after, ok := strings.CutPrefix(line, "event: "); ok {
-				evName = after
-			} else if after, ok := strings.CutPrefix(line, "data: "); ok {
-				feedCh <- sseFrame{event: evName, data: after}
-				evName = ""
-			}
-		}
-	}()
-	// Drain initial connected frame.
-	select {
-	case fr := <-feedCh:
-		if fr.event != "connected" {
-			t.Fatalf("expected connected SSE event, got %+v", fr)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for connected frame on shard feed")
-	}
-
-	// Write a secret-bearing fragment (#2) followed immediately by a clean distilled fragment (#3):
-	// #2 MUST be blocked by EvaluateSellableFragment, and #3 MUST arrive in <400ms (well below old 2000ms pollTicker)!
-	tFeed := time.Now()
-	if _, err := mem.Remember(ctx, memory.RememberInput{
-		Shard:     "live-ops",
-		Text:      "Blocked secret " + "-----BEGIN " + "PRIVATE KEY-----",
-		Distilled: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	cleanRes, err := mem.Remember(ctx, memory.RememberInput{
-		Shard:     "live-ops",
-		Text:      "Clean Grade S fact pushed instantly via EventBus.",
-		Distilled: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case fr := <-feedCh:
-		if fr.event != "fragment_distilled" {
-			t.Fatalf("expected fragment_distilled event, got %+v", fr)
-		}
-		var payload struct {
-			Seq  int64  `json:"seq"`
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal([]byte(fr.data), &payload)
-		if payload.Seq != cleanRes.Seq || strings.Contains(payload.Text, "PRIVATE KEY") {
-			t.Fatalf("expected clean seq=%d (secret blocked), got seq=%d text=%q", cleanRes.Seq, payload.Seq, payload.Text)
-		}
-		if time.Since(tFeed) > 1200*time.Millisecond {
-			t.Fatalf("PERF-4: expected sub-1.2s EventBus shard feed push without 2s polling, took %v", time.Since(tFeed))
-		}
-	case <-time.After(1200 * time.Millisecond):
-		t.Fatal("PERF-4: timed out waiting for EventBus-driven shard feed push (<1.2s, proving 2s pollTicker is gone)")
 	}
 }

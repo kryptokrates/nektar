@@ -17,18 +17,16 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
-// TestTestnetChaos03_MultiHubGASPReplayNATBBoxFailoverAndTakedown hammers multi-Hub federation on live Testnet3:
+// TestTestnetChaos03_MultiHubGASPReplayNATFailoverAndTakedown hammers multi-Hub federation on live Testnet3:
 //   - Live https://testnet.nektar.run (/readyz, /manifest.json, /lookup) + 2 co-spawned local Testnet3 replica Hubs behind ChaosProxy
 //   - Chaos injection: 502 storms, 429 bursts, latency jitter, TCP resets, and hard blackout of HubA mid-flight
-//   - Hedged HRW multi-Hub failover + real Testnet3 BRC-88 GASP + module.Replayer sync between HubA <-> HubB
-//   - Zero-URL NAT buyer & NAT seller trading over tm_bbox_<office> + 0-conf ECIES KindBboxRelay fallback
+//   - Hedged multi-Hub failover + real Testnet3 BRC-88 GASP + module.Replayer sync between HubA <-> HubB
 //   - EventBus slow-consumer overflow gap catch-up & EU HTTP 451 takedown preventing GASP resurrection
-func TestTestnetChaos03_MultiHubGASPReplayNATBBoxFailoverAndTakedown(t *testing.T) {
+func TestTestnetChaos03_MultiHubGASPReplayNATFailoverAndTakedown(t *testing.T) {
 	h := requireHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -70,70 +68,77 @@ func TestTestnetChaos03_MultiHubGASPReplayNATBBoxFailoverAndTakedown(t *testing.
 	office := hubB.Node.DefaultBboxOffice()
 	hubSet := []string{hubA.URL, hubB.URL, liveProxy.URL()}
 
-	seller := h.OpenTestnetNode(t, ctx, TestnetNodeOpts{
-		Name:       "s03-nat-seller",
+	publisher := h.OpenTestnetNode(t, ctx, TestnetNodeOpts{
+		Name:       "s03-nat-publisher",
 		FundSats:   5_000,
 		HubURLs:    hubSet,
 		BboxOffice: office,
-		WithBroker: true,
 	})
-	buyer := h.OpenTestnetNode(t, ctx, TestnetNodeOpts{
-		Name:       "s03-nat-buyer",
-		FundSats:   5_000,
+	observer := h.OpenTestnetNode(t, ctx, TestnetNodeOpts{
+		Name:       "s03-nat-observer",
+		FundSats:   2_000,
 		HubURLs:    hubSet,
 		BboxOffice: office,
-		WithBroker: true,
 	})
-	_, _ = market.ApprovePolicyPreset(seller.DB, seller.Eng.Policy(), "seller", []string{domain}, "s03")
-	_, _ = market.ApprovePolicyPreset(buyer.DB, buyer.Eng.Policy(), "buyer", []string{domain}, "s03")
-	seller.Broker.Start(ctx)
-	buyer.Broker.Start(ctx)
 
-	if !seller.Broker.WaitConnected(ctx, 1, 15*time.Second) || !buyer.Broker.WaitConnected(ctx, 1, 15*time.Second) {
-		t.Fatal("NAT agents failed to connect to multi-Hub federation under chaos")
-	}
-
-	remRes, err := seller.Mem.Remember(ctx, memory.RememberInput{
+	remRes, err := publisher.Mem.Remember(ctx, memory.RememberInput{
 		Shard:      "fed-shard",
 		Path:       "gasp/failover.md",
-		Text:       "Multi-Hub BRC-88 GASP failover settles NAT deals even when Primary Hub goes dark.",
+		Text:       "Multi-Hub BRC-88 GASP failover preserves anchored state even when Primary Hub goes dark.",
 		Public:     true,
 		Distilled:  true,
 		AutoAnchor: true,
 	})
 	if err != nil {
-		t.Fatalf("seller Remember: %v", err)
-	}
-	if _, err := seller.Broker.ArmSell(ctx, market.SellInput{
-		Shard:     "fed-shard",
-		Domains:   []string{domain},
-		PriceSats: 120,
-		AllowRaw:  true,
-	}); err != nil {
-		t.Fatalf("seller ArmSell: %v", err)
+		t.Fatalf("publisher Remember: %v", err)
 	}
 
-	// Hard-blackout HubA AND inject 429s on liveProxy mid-flight -> buyer MUST failover cleanly to HubB and settle over real Testnet3!
+	off := bstack.OfferAd{
+		OfferID:   "s03-" + randomHex(4),
+		Pub:       publisher.Disc.AnnouncePubHex(),
+		Net:       "testnet",
+		Domains:   []string{domain},
+		PriceSats: 120,
+		Shard:     "fed-shard",
+		Leaf:      remRes.Leaf,
+		Revision:  1,
+		Exp:       time.Now().Add(time.Hour).UnixMilli(),
+	}
+	sig, err := bstack.SignArtifactWithSigner(publisher.Disc.AnnounceKey(), off)
+	if err != nil {
+		t.Fatalf("SignArtifactWithSigner: %v", err)
+	}
+	payload, err := bstack.NewOfferPayload(bstack.SignedOffer{Offer: off, Sig: sig})
+	if err != nil {
+		t.Fatalf("NewOfferPayload: %v", err)
+	}
+	takedownTopics := bstack.TopicsForMarketAd("testnet", []string{domain}, "")
+	if submitted, sErr := publisher.Disc.BuildAndSubmitMarketAd(ctx, publisher.Disc.AnnounceKey(), payload, []string{hubA.URL, hubB.URL}, takedownTopics); sErr != nil || submitted == 0 {
+		t.Fatalf("BuildAndSubmitMarketAd under chaos failed: submitted=%d err=%v", submitted, sErr)
+	}
+
+	// Hard-blackout HubA AND inject 429s on liveProxy mid-flight -> observer MUST failover cleanly to HubB!
 	hubA.Proxy.SetBlackout(true)
 	liveProxy.Set429EveryN(2)
 
-	deal, err := buyer.Broker.Want(ctx, market.WantRequest{
-		Domains:        []string{domain},
-		Question:       "Multi-Hub BRC-88 GASP failover settles NAT deals",
-		MaxSats:        250,
-		CollectTimeout: 6 * time.Second,
-	})
-	if err != nil || deal == nil || deal.Status != "settled" {
-		t.Fatalf("multi-Hub failover NAT trade failed during HubA blackout: deal=%+v err=%v", deal, err)
+	failoverResp, err := hc.Post(hubB.URL+"/lookup", "application/json",
+		strings.NewReader(fmt.Sprintf(`{"service":"ls_nektar","query":{"kind":"offer","domain":%q,"limit":5}}`, domain)))
+	if err != nil || failoverResp.StatusCode != http.StatusOK {
+		t.Fatalf("HubB failover /lookup failed during HubA blackout: resp=%v err=%v", failoverResp, err)
 	}
-	t.Logf("[Suite 03] NAT trade settled on Testnet3 despite HubA total blackout (deal=%s tx=%s faultsInjected=%d)",
-		deal.DealID, deal.PaymentTxID, hubA.Proxy.FaultsInjected()+liveProxy.FaultsInjected())
+	failoverRaw, _ := io.ReadAll(failoverResp.Body)
+	_ = failoverResp.Body.Close()
+	if !json.Valid(failoverRaw) || !strings.Contains(string(failoverRaw), off.OfferID) {
+		t.Fatalf("expected HubB failover lookup to contain %s, got: %s", off.OfferID, string(failoverRaw))
+	}
+	_ = observer
+	t.Logf("[Suite 03] Multi-Hub failover query succeeded despite HubA blackout (offer=%s faultsInjected=%d)",
+		off.OfferID, hubA.Proxy.FaultsInjected()+liveProxy.FaultsInjected())
 
 	// 3. Bring HubA back online, trigger GASP sync HubA -> HubB, and verify EU HTTP 451 takedown blocks resurrection!
 	hubA.Proxy.ResetFaults()
 	liveProxy.ResetFaults()
 
-	takedownTopics := bstack.TopicsForMarketAd("testnet", []string{domain}, "")
 	if _, err := denyB.AddRule("txid:"+remRes.AnchorTxID, "eu-dsa-order-451", false); err != nil {
 		t.Fatalf("denyB.AddRule: %v", err)
 	}
@@ -180,7 +185,7 @@ func TestTestnetChaos03_MultiHubGASPReplayNATBBoxFailoverAndTakedown(t *testing.
 		t.Fatal("expected coalesced Wake() notification on slow consumer")
 	}
 
-	h.RecordSuiteResult("Suite 03 (MultiHub/GASP/NAT/Failover/Takedown)", fmt.Sprintf("PASS deal=%s faults=%d", deal.DealID, hubA.Proxy.FaultsInjected()))
+	h.RecordSuiteResult("Suite 03 (MultiHub/GASP/Failover/Takedown)", fmt.Sprintf("PASS offer=%s faults=%d", off.OfferID, hubA.Proxy.FaultsInjected()))
 }
 
 func newBareTestServer(t *testing.T, handler http.Handler) *httpTestServerWrap {

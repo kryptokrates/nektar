@@ -54,13 +54,11 @@ func TestTestnetChaos10_RealMinedSPVGateSoakMetricsAndMainnetReadiness(t *testin
 		FundSats:      4_000,
 		HubURLs:       []string{localHub.URL},
 		BboxOffice:    localHub.Node.DefaultBboxOffice(),
-		WithBroker:    true,
 		WithHTTP:      true,
 		APIToken:      "s10-api-tok",
 		OperatorToken: "s10-op-tok",
 		HubNode:       localHub.Node,
 	})
-	soakNode.Broker.Start(ctx)
 
 	runtime.GC()
 	goroutinesBefore := runtime.NumGoroutine()

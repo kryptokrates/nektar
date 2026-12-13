@@ -397,8 +397,8 @@ func exerciseLoad09CustodyWatchdogAndFuzz(t *testing.T, ctx context.Context, h *
 	}
 
 	// Emergency KILL switch!
-	node.Eng.Policy().SetKillSwitch(true)
-	if err := node.Eng.Policy().CanSpend(node.Eng.SalePubHex(), 10); err == nil {
+	node.Port.SpendGuard().EngageKillSwitch()
+	if err := node.Port.SpendGuard().Check(0, 10); err == nil {
 		t.Fatal("KILL SWITCH VIOLATION: allowed spend after KILL switch armed")
 	}
 

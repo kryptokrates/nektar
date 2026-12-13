@@ -74,7 +74,6 @@ type telemetryMetricsPayload struct {
 type telemetrySnapshotResponse struct {
 	CollectedAt   int64                   `json:"collectedAt"`
 	Network       string                  `json:"network"`
-	MarketEnabled bool                    `json:"marketEnabled"`
 	UptimeSeconds int64                   `json:"uptimeSeconds"`
 	Metrics       telemetryMetricsPayload `json:"metrics"`
 	Hubs          []hubTelemetryEntry     `json:"hubs"`
@@ -153,7 +152,6 @@ func (a *App) buildTelemetrySnapshot(ctx context.Context, forceProbe bool) telem
 	return telemetrySnapshotResponse{
 		CollectedAt:   now,
 		Network:       netName,
-		MarketEnabled: a.MarketEnabled(),
 		UptimeSeconds: max(int64(time.Since(a.startedAt).Seconds()), 0),
 		Metrics:       m,
 		Hubs:          hubs,
@@ -179,10 +177,6 @@ func (a *App) collectTelemetryMetricsAndArc(ctx context.Context) (telemetryMetri
 
 	spSt := a.SponsorStatusSnapshot()
 	m.SponsorReserveFloorSats = spSt.ReserveFloorSats
-
-	if a.workflowClient() != nil && a.isWorkflowAlive() {
-		m.WorkflowsAttached = 1
-	}
 
 	if a.cfg.Hub != nil {
 		_, lagSec, syncErrs, _ := a.cfg.Hub.GASPSyncMetrics()

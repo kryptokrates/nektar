@@ -18,7 +18,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -39,7 +38,6 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	hubNode, err := hub.NewNode(hub.Config{Network: "memory"})
 	if err != nil && !errors.Is(err, hub.ErrHubRequiresUnix) {
 		t.Fatal(err)
@@ -66,7 +64,7 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "agent-secret-tok",
 		OperatorToken: "op-secret-tok",
 		ToolProfile:   "agent",
@@ -197,8 +195,8 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	}
 	stResp.Body.Close()
 
-	// 5. OpenAPI, Adapters, authenticated Prometheus /v1/metrics (ARCH-F9) & SVG /v1/badge/{token}!
-	for _, ep := range []string{"/v1/openapi.json", "/v1/adapters/manifest", "/v1/metrics"} {
+	// 5. Root manifest, authenticated Prometheus /v1/metrics (ARCH-F9) & SVG /v1/widgets/badge/{token}!
+	for _, ep := range []string{"/manifest.json", "/v1/metrics"} {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+ep, nil)
 		if ep == "/v1/metrics" {
 			req.Header.Set("Authorization", "Bearer "+tokOut.AccessToken)

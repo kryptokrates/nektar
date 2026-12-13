@@ -41,12 +41,10 @@ import (
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/vector"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
@@ -565,16 +563,14 @@ func (h *TestnetHarness) RecordSuiteResult(suite, detail string) {
 }
 
 // TestnetNode bundles a full real Testnet3 Nektar node (SQLite WAL, embedded wallet,
-// Memory, Market Engine, Discovery, Broker, and optional HTTP App / Hub).
+// Memory, Discovery, and optional HTTP App / Hub).
 type TestnetNode struct {
 	Name    string
 	DataDir string
 	DB      *store.DB
 	Port    *chain.Port
 	Mem     *memory.Service
-	Eng     *market.Engine
 	Disc    *discovery.Service
-	Broker  *market.Broker
 	App     *server.App
 	TS      *httptest.Server
 	Bus     *eventbus.Bus
@@ -587,11 +583,9 @@ type TestnetNodeOpts struct {
 	HubURLs         []string
 	BboxOffice      string
 	WithHTTP        bool
-	WithBroker      bool
 	APIToken        string
 	OperatorToken   string
 	SpendGuard      core.SpendGuardOpts
-	Embedder        vector.Embedder
 	HubNode         *hub.Node
 	OverlayOrigin   string
 	ZeroConfMax     uint64
@@ -642,17 +636,12 @@ func (h *TestnetHarness) OpenTestnetNode(t *testing.T, ctx context.Context, opts
 		t.Fatalf("OpenNativeBackendStore(%s): %v", opts.Name, err)
 	}
 	bus := eventbus.New()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{
-		Embedder: opts.Embedder,
-	})
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{})
 	if err != nil {
 		t.Fatalf("memory.New(%s): %v", opts.Name, err)
 	}
 	mem.SetEventBus(bus)
 	t.Cleanup(func() { _ = mem.Close() })
-
-	eng := market.NewEngine(mem, market.DefaultPolicy())
-	t.Cleanup(func() { _ = eng.CloseWorkflows() })
 
 	var disc *discovery.Service
 	if len(opts.HubURLs) > 0 {
@@ -665,38 +654,18 @@ func (h *TestnetHarness) OpenTestnetNode(t *testing.T, ctx context.Context, opts
 		DB:      db,
 		Port:    port,
 		Mem:     mem,
-		Eng:     eng,
 		Disc:    disc,
 		Bus:     bus,
 	}
 
-	if opts.WithBroker {
-		office := opts.BboxOffice
-		if office == "" {
-			office = bstack.NewBboxOffice("nektar")
-		}
-		br := market.NewBroker(mem, eng, disc, market.BrokerConfig{
-			Handle:         opts.Name,
-			BboxOffice:     office,
-			CollectTimeout: 4 * time.Second,
-			GraceTimeout:   150 * time.Millisecond,
-		})
-		eng.SetBroker(br)
-		t.Cleanup(market.AttachTestWorkflows(br))
-		t.Cleanup(br.Stop)
-		node.Broker = br
-	}
-
 	if opts.WithHTTP {
-		app, aErr := server.NewApp(mem, eng, server.Config{
+		app, aErr := server.NewApp(mem, server.Config{
 			DataDir:       dir,
 			APIToken:      opts.APIToken,
 			OperatorToken: opts.OperatorToken,
 			OverlayOrigin: opts.OverlayOrigin,
 			Hub:           opts.HubNode,
 			Discovery:     disc,
-			Broker:        node.Broker,
-			EnableMarket:  true,
 		})
 		if aErr != nil {
 			t.Fatalf("server.NewApp(%s): %v", opts.Name, aErr)
@@ -1005,22 +974,4 @@ func getMineWaitBudget() time.Duration {
 		}
 	}
 	return defaultMineWait
-}
-
-func probeLiveLocalOllamaBGEM3(ctx context.Context) vector.Embedder {
-	emb, err := vector.NewOpenAICompatEmbedder(vector.OpenAICompatConfig{
-		Provider: "ollama",
-		BaseURL:  "http://127.0.0.1:11434",
-		Model:    "bge-m3",
-	})
-	if err != nil {
-		return nil
-	}
-	pCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	vecs, err := emb.Embed(pCtx, []string{"probe"})
-	if err != nil || len(vecs) == 0 || len(vecs[0]) == 0 {
-		return nil
-	}
-	return emb
 }

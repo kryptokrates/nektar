@@ -14,7 +14,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -35,8 +34,7 @@ func newGitMCPTestApp(t *testing.T) (*App, *memory.Service, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

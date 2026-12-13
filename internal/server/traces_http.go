@@ -16,33 +16,16 @@ func (a *App) registerTraceRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/traces", a.withAuth(http.HandlerFunc(a.handleTraceAppend)))
 	mux.Handle("GET /v1/traces", a.withOperatorAuth(http.HandlerFunc(a.handleTraceQuery)))
 	mux.Handle("POST /v1/traces/compact", a.withOperatorAuth(http.HandlerFunc(a.handleTraceCompact)))
-	a.registerAutoCaptureUndoRoutes(mux)
-	a.registerRescueImportRoutes(mux)
 }
 
-func (a *App) checkDockedTraceGrant(r *http.Request, in *memory.AppendTraceInput) string {
+func populateTraceClientLabel(r *http.Request, in *memory.AppendTraceInput) {
 	auth, ok := CallerAuthFromContext(r.Context())
 	if !ok || !auth.IsDockedApp || auth.IsOperator {
-		return ""
+		return
 	}
 	if strings.TrimSpace(in.Client) == "" {
 		in.Client = "dock:" + auth.DockClientID
 	}
-	if a.toolbox == nil {
-		return ""
-	}
-	grant := a.toolbox.DockGrantFor(auth.DockClientID)
-	if grant.Paused {
-		return "client is paused in Nektar"
-	}
-	space := strings.TrimSpace(in.Space)
-	if space == "" {
-		space = memory.PersonalSpace
-	}
-	if !grant.CanWrite(space) {
-		return "client grant does not allow writing traces to Space " + space
-	}
-	return ""
 }
 
 func (a *App) handleTraceAppend(w http.ResponseWriter, r *http.Request) {
@@ -55,27 +38,11 @@ func (a *App) handleTraceAppend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if forbidReason := a.checkDockedTraceGrant(r, &in); forbidReason != "" {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": forbidReason})
-		return
-	}
+	populateTraceClientLabel(r, &in)
 	res, err := a.mem.AppendTrace(r.Context(), in)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
-	}
-	if a.toolbox != nil && a.toolbox.activity != nil {
-		cid := strings.TrimSpace(strings.TrimPrefix(in.Client, "dock:"))
-		if cid == "" {
-			cid = strings.TrimSpace(r.Header.Get("X-Nektar-Client"))
-		}
-		if cid != "" {
-			toolLabel := "hook:" + strings.TrimSpace(string(in.EventKind))
-			if toolLabel == "hook:" {
-				toolLabel = "hook:trace"
-			}
-			a.toolbox.activity.Record(cid, strings.TrimSpace(r.Header.Get("X-Nektar-Client-Version")), toolLabel)
-		}
 	}
 	a.BroadcastDashboardEvent("trace")
 	writeJSON(w, http.StatusOK, res)
@@ -109,7 +76,7 @@ func (a *App) handleTraceQuery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if space == "" {
-			space = memory.PersonalSpace
+			space = "default"
 		}
 		traces, err = a.mem.InspectNoteLineage(r.Context(), space, noteSeq, withPayload, owner)
 	case sessionID != "":

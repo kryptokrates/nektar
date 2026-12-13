@@ -13,7 +13,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -35,8 +34,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	disc := discovery.New(mem, nil, nil)
-	mkt := market.NewEngine(mem, nil)
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "agent-tok",
 		OperatorToken: "op-tok",
 		ToolProfile:   "agent",
@@ -98,17 +96,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 		t.Fatalf("POST /v1/identity/bfinger empty status=%d want=400", rec.Code)
 	}
 
-	// 4. POST /v1/market/free-preview validates offerId & returns 404 for unknown offer.
-	req = httptest.NewRequest(http.MethodPost, "/v1/market/free-preview", strings.NewReader(`{"offerId":"missing-offer","question":"hi"}`))
-	req.Header.Set("Authorization", "Bearer agent-tok")
-	req.Header.Set("Content-Type", "application/json")
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("POST /v1/market/free-preview unknown offer status=%d want=404 body=%s", rec.Code, rec.Body.String())
-	}
-
-	// 5. GET /v1/identity/bfinger/resolve enforces expectedPub fail-closed (409 Conflict on mismatch).
+	// 4. GET /v1/identity/bfinger/resolve enforces expectedPub fail-closed (409 Conflict on mismatch).
 	selfPub := port.IdentityPubHex()
 	wrongPub := "02" + strings.Repeat("55", 32)
 	disc.UpsertPeer(discovery.PeerInfo{

@@ -79,9 +79,6 @@ func (tb *Toolbox) ExecHandle(ctx context.Context, in HandleToolInput) (any, err
 			return nil, errors.New("server: handle is required for action=claim")
 		}
 		office := strings.TrimSpace(in.Messagebox)
-		if office == "" && tb.broker != nil {
-			office = tb.broker.PrimaryBboxOffice()
-		}
 		return tb.disc.ClaimHandleCtx(ctx, in.Handle, discovery.ClaimHandleOptions{
 			Domain:       in.Domain,
 			RegisterURL:  in.RegisterURL,

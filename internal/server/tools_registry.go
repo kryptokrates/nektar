@@ -171,7 +171,6 @@ var legacyRestToolProfile = map[string]string{
 	"fund":          "memory",
 	"doctor":        "memory",
 	"lineage":       "memory",
-	"catchUp":       "memory",
 	// Network shims (blocked under "memory" profile; allowed under "agent" and "operator"):
 	"peers":  "agent",
 	"handle": "agent",
@@ -240,7 +239,6 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		"peers":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecPeersWithInput) },
 		"handle":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecHandle) },
 		"lineage":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecLineage) },
-		"catchUp":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecCatchUp) },
 		"anchor":        tb.callAnchorTool,
 		"prove":         tb.callProveTool,
 		"borgGroup":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBorgGroupCtx) },

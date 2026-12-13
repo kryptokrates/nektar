@@ -17,7 +17,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -53,12 +52,11 @@ func newTestAuthApp(t *testing.T, cfg Config) (*App, *chain.Port) {
 		t.Fatal(err)
 	}
 	disc := discovery.New(mem, nil, nil)
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	cfg.Discovery = disc
 	if cfg.ToolProfile == "" {
 		cfg.ToolProfile = "agent"
 	}
-	app, err := NewApp(mem, mkt, cfg)
+	app, err := NewApp(mem, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

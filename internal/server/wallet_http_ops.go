@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/market"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
@@ -203,20 +202,25 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, res)
 		return
 	}
-	target := strings.TrimSpace(in.To)
-	if target == "" {
-		target = strings.TrimSpace(in.ToAddress)
+	toAddr, toID := resolveSendTarget(in.To, in.ToAddress, in.ToIdentityKey)
+	if toID == "" && strings.Contains(toAddr, "@") && a.disc != nil {
+		peer, rErr := a.disc.ResolveAgentCtx(r.Context(), toAddr)
+		if rErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "resolve handle " + toAddr + ": " + rErr.Error()})
+			return
+		}
+		toID = peer.Pub
+		toAddr = ""
 	}
-	if target == "" {
-		target = strings.TrimSpace(in.ToIdentityKey)
-	}
-	res, err := market.ExecuteSafeWalletSweep(r.Context(), a.mem.Chain(), a.disc, a.broker, market.SweepOffboardRequest{
-		Target:          target,
+	res, err := a.mem.Chain().Sweep(r.Context(), nwallet.SweepArgs{
+		ToAddress:       toAddr,
+		ToIdentityKey:   toID,
+		WireURL:         in.WireURL,
+		MaxPerTx:        in.MaxPerTx,
+		OverrideGuard:   true,
 		IncludeCarriers: in.IncludeCarriers,
 		RevokeCarriers:  in.RevokeCarriers,
 		DryRun:          in.DryRun,
-		MaxPerTx:        in.MaxPerTx,
-		ForcePaymail:    in.Paymail,
 	})
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -258,13 +262,6 @@ func (a *App) handleWalletFuel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "fuel fan-out requires embedded wallet mode"})
 		return
 	}
-	// Warm nk\x02 & bb\x02 carrier postage trees BEFORE FuelKeeper splits unconfirmed deposits so
-	// 0-conf-funded nodes never exceed MaxUnminedFundingTreeDepth (3) on live Overlay Hubs.
-	postageWarmed := false
-	if (in.WarmPostage == nil || *in.WarmPostage) && a.broker != nil {
-		a.broker.WarmPostageTrees(r.Context())
-		postageWarmed = true
-	}
 	minted, err := eng.FuelKeeper().WarmFuel(r.Context(), in.Target, in.Sats)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -277,13 +274,12 @@ func (a *App) handleWalletFuel(w http.ResponseWriter, r *http.Request) {
 	}
 	a.BroadcastDashboardEvent("wallet_fuel")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"minted":        minted,
-		"fuelSats":      actualDenom,
-		"fuelCount":     bal.FuelCount,
-		"utxos":         bal.SpendableCount,
-		"postageWarmed": postageWarmed,
-		"detail":        fmt.Sprintf("minted %d fuel UTXO(s) of %d sats", minted, actualDenom),
+		"ok":        true,
+		"minted":    minted,
+		"fuelSats":  actualDenom,
+		"fuelCount": bal.FuelCount,
+		"utxos":     bal.SpendableCount,
+		"detail":    fmt.Sprintf("minted %d fuel UTXO(s) of %d sats", minted, actualDenom),
 	})
 }
 

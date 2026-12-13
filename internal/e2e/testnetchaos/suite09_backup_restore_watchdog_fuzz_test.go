@@ -236,12 +236,12 @@ func exerciseWatchdogAndKillSwitch(t *testing.T, ctx context.Context, node *Test
 		t.Fatalf("expected +90s forward jump to trip watchdog, got %v", err)
 	}
 
-	// SpendPolicy emergency KILL switch!
-	node.Eng.Policy().SetKillSwitch(true)
-	if err := node.Eng.Policy().CanSpend(node.Eng.SalePubHex(), 10); err == nil {
+	// SpendGuard emergency KILL switch!
+	node.Port.SpendGuard().EngageKillSwitch()
+	if err := node.Port.SpendGuard().Check(0, 10); err == nil {
 		t.Fatal("KILL SWITCH VIOLATION: allowed spend check after KILL switch armed!")
 	}
-	t.Logf("[Suite 09] Consensus Watchdog (MTP lag + forward jump + hysteresis) & SpendPolicy KILL switch verified")
+	t.Logf("[Suite 09] Consensus Watchdog (MTP lag + forward jump + hysteresis) & SpendGuard KILL switch verified")
 }
 
 func exerciseWireParserAndSSRFFuzz(t *testing.T, ctx context.Context) {

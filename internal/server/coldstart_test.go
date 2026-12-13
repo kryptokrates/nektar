@@ -15,7 +15,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/testkit"
@@ -49,15 +48,12 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 		defer hubNode.Close()
 	}
 	disc := discovery.New(mem, nil, nil)
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{IsHub: true})
 
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "http-secret-1",
 		OperatorToken: "op-secret-2",
 		Hub:           hubNode,
 		Discovery:     disc,
-		Broker:        broker,
 		ToolProfile:   "agent",
 	})
 	if err != nil {
@@ -104,7 +100,7 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	var state map[string]any
 	_ = json.NewDecoder(stResp.Body).Decode(&state)
 	stResp.Body.Close()
-	for _, k := range []string{"network", "pub", "loop", "treasury", "receipts", "memory", "market", "net", "automation", "share", "settings"} {
+	for _, k := range []string{"network", "pub", "loop", "treasury", "receipts", "memory", "net", "automation", "share", "settings"} {
 		if _, ok := state[k]; !ok {
 			t.Fatalf("GET /state missing expected Svelte key %q", k)
 		}
@@ -204,8 +200,8 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 		t.Fatalf("RunStdioBridge failed: %v", err)
 	}
 	outStr := stdout.String()
-	if !strings.Contains(outStr, `"name":"market"`) || !strings.Contains(outStr, `"name":"node"`) {
-		t.Fatalf("expected MCP bridge tools/list to include MECE market & node, got:\n%s", outStr)
+	if !strings.Contains(outStr, `"name":"memory"`) || !strings.Contains(outStr, `"name":"node"`) {
+		t.Fatalf("expected MCP bridge tools/list to include MECE memory & node, got:\n%s", outStr)
 	}
 	if !strings.Contains(outStr, "welcome") {
 		t.Fatalf("expected MCP bridge recall {} to return welcome shard, got:\n%s", outStr)

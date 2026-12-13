@@ -8,6 +8,7 @@ import (
 
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
+	"github.com/kryptokrates/nektar/internal/core"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
@@ -288,4 +289,33 @@ func (a *App) handleWalletActions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"total": res.TotalActions, "actions": res.Actions})
+}
+
+func (a *App) handleWalletQR(w http.ResponseWriter, r *http.Request) {
+	addr, err := a.mem.Chain().FundAddress()
+	if err != nil || strings.TrimSpace(addr) == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "wallet funding address unavailable"})
+		return
+	}
+	payload := "bitcoin:" + addr
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("mode")), "raw") {
+		payload = addr
+	}
+	svg, err := core.RenderQRSVG(payload)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "json") {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"address": addr,
+			"payload": payload,
+			"svg":     svg,
+		})
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(svg))
 }

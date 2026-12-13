@@ -3,6 +3,7 @@
 package testnetchaos_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -12,14 +13,13 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 )
 
 // TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg hammers every LightBSV module on Testnet3:
-//   - Real Testnet3 bstore provider staging & fetching a >50 KiB CHIRP capsule closure over NAT (`tm_bbox_*`)
+//   - Real Testnet3 bstore provider staging & fetching a >50 KiB CHIRP capsule closure
 //   - bfinger handle profile carrier + `knownkeys` TOFU pinning + handle key-swap impersonation rejection
-//   - bweb verifiable site publish + `/v1/check` verification
+//   - bweb verifiable site publish + `/manifest.json` verification
 //   - blogs anchored audit log stream (`AppendAuditEvent`)
 //   - bsecret Vault + BorgGroup BRC-369 epoch rotation proving revoked member is locked out of epoch-2 secrets
 func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testing.T) {
@@ -31,14 +31,12 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 	// 1. Spawn local Testnet3 Hub with full LightBSV stack (bstore, bbox, bfinger, blogs, borg, bsecret, bdns, bweb).
 	localHub := h.SpawnLocalTestnetHub(t, nil, nil)
 	office := localHub.Node.DefaultBboxOffice()
-	domain := "tbstore7-" + randomHex(3)
 
 	seller := h.OpenTestnetNode(t, ctx, TestnetNodeOpts{
 		Name:       "s07-bstore-seller",
 		FundSats:   3_000,
 		HubURLs:    []string{localHub.URL},
 		BboxOffice: office,
-		WithBroker: true,
 		WithHTTP:   true,
 		HubNode:    localHub.Node,
 	})
@@ -47,18 +45,10 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 		FundSats:   3_000,
 		HubURLs:    []string{localHub.URL},
 		BboxOffice: office,
-		WithBroker: true,
 		WithHTTP:   true,
 	})
-	_, _ = market.ApprovePolicyPreset(seller.DB, seller.Eng.Policy(), "seller", []string{domain}, "s07")
-	_, _ = market.ApprovePolicyPreset(buyer.DB, buyer.Eng.Policy(), "buyer", []string{domain}, "s07")
-	seller.Broker.Start(ctx)
-	buyer.Broker.Start(ctx)
-	if !seller.Broker.WaitConnected(ctx, 1, 10*time.Second) || !buyer.Broker.WaitConnected(ctx, 1, 10*time.Second) {
-		t.Fatal("Suite 07 NAT nodes failed to connect to local Testnet Hub")
-	}
 
-	// 2. Real >50 KiB NAT Capsule staged via Hub bstore (`POST /chirp/v1/uploads` -> `GET /chirp/v1/{root}/objects/{obj}`)!
+	// 2. Real >50 KiB Capsule staged via Hub bstore (`POST /chirp/v1/uploads` -> `GET /chirp/v1/{root}/objects/{obj}`)!
 	large52KiB := generateDeterministic52KiBText()
 	if _, err := seller.Mem.Remember(ctx, memory.RememberInput{
 		Shard:      "s07-big52k",
@@ -70,24 +60,36 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 	}); err != nil {
 		t.Fatalf("seller Remember 52KiB: %v", err)
 	}
-	if _, err := seller.Broker.ArmSell(ctx, market.SellInput{
-		Shard:     "s07-big52k",
-		Domains:   []string{domain},
-		PriceSats: 110,
-		AllowRaw:  true,
-	}); err != nil {
-		t.Fatalf("seller ArmSell 52KiB: %v", err)
+	_, _, capRaw, err := seller.Mem.ExportCapsule(ctx, "s07-big52k", "main", "")
+	if err != nil {
+		t.Fatalf("ExportCapsule 52KiB: %v", err)
 	}
-	deal, err := buyer.Broker.Want(ctx, market.WantRequest{
-		Domains:        []string{domain},
-		Question:       "52KiB Testnet3 bstore CHIRP closure specification",
-		MaxSats:        200,
-		CollectTimeout: 6 * time.Second,
-	})
-	if err != nil || deal == nil || deal.Status != "settled" {
-		t.Fatalf("52KiB bstore NAT deal failed on Testnet3: deal=%+v err=%v", deal, err)
+	stageStore := bstack.NewMemoryObjectStore()
+	_, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)
+	if err != nil {
+		t.Fatalf("StoreChirpWithHashes: %v", err)
 	}
-	t.Logf("[Suite 07] Settled >50 KiB NAT capsule over Hub bstore CHIRP on Testnet3 (deal=%s tx=%s)", deal.DealID, deal.PaymentTxID)
+	if err := bstack.UploadChirpClosure(ctx, seller.Port.WalletInterface(), seller.TS.Client(), localHub.URL, rootHash, stageStore, hashes, 3600); err != nil {
+		t.Fatalf("UploadChirpClosure 52KiB: %v", err)
+	}
+	fetchedStore := bstack.NewMemoryObjectStore()
+	for _, objH := range hashes {
+		objRaw, fErr := bstack.FetchChirpObject(ctx, buyer.TS.Client(), localHub.URL, rootHash, objH)
+		if fErr != nil || len(objRaw) == 0 {
+			t.Fatalf("FetchChirpObject(%x) failed: len=%d err=%v", objH[:6], len(objRaw), fErr)
+		}
+		if _, pErr := fetchedStore.Put(objRaw); pErr != nil {
+			t.Fatalf("fetchedStore.Put: %v", pErr)
+		}
+	}
+	rebuilt, err := bstack.ResolveChirp(fetchedStore, bstack.ChirpURL(rootHash))
+	if err != nil || !bytes.Equal(rebuilt, capRaw) {
+		t.Fatalf("rebuilt 52KiB capsule mismatch: len=%d want=%d err=%v", len(rebuilt), len(capRaw), err)
+	}
+	if _, err := buyer.Mem.ImportCapsule(ctx, rebuilt, "", "s07-big52k-imported", "main", true); err != nil {
+		t.Fatalf("buyer ImportCapsule 52KiB: %v", err)
+	}
+	t.Logf("[Suite 07] Staged & fetched >50 KiB capsule over Hub bstore CHIRP on Testnet3 (root=%x objects=%d)", rootHash[:6], len(hashes))
 
 	// 3. bfinger Handle TOFU Pinning + Key-Swap Front-Run Impersonation Rejection!
 	handleAcct := "alice-" + randomHex(3) + "@testnet.nektar.run"
@@ -106,9 +108,9 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 
 	// 4. blogs Anchored Audit Stream (`AppendAuditEvent`) + bweb `/v1/check` loopback verification!
 	batchRes, anchorRes, err := seller.Mem.AppendAuditEvent(ctx, map[string]any{
-		"event":  "suite07_audit_checkpoint",
-		"dealId": deal.DealID,
-		"net":    "testnet",
+		"event":    "suite07_audit_checkpoint",
+		"chirpURL": bstack.ChirpURL(rootHash),
+		"net":      "testnet",
 	}, true)
 	if err != nil {
 		t.Logf("[Suite 07] AppendAuditEvent returned: %v (non-fatal if blogs stream disabled)", err)
@@ -152,7 +154,7 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 	}
 	t.Logf("[Suite 07] BorgGroup BRC-369 rotated epoch 1->%d: owner retained access, revoked member locked out", newEpoch)
 
-	h.RecordSuiteResult("Suite 07 (bstore 52KiB / bfinger TOFU / blogs / bweb / borg)", "PASS deal="+deal.DealID)
+	h.RecordSuiteResult("Suite 07 (bstore 52KiB / bfinger TOFU / blogs / bweb / borg)", "PASS chirp="+bstack.ChirpURL(rootHash)[:20])
 }
 
 func generateDeterministic52KiBText() string {

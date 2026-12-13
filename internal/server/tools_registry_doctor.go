@@ -12,7 +12,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/backup"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
@@ -104,19 +103,14 @@ func doctorDesktopCheck(walletMode string, desktopProbe nwallet.DesktopProbeStat
 	}
 }
 
-func (tb *Toolbox) doctorWorkflowsCheck() (DoctorCheck, bool) {
-	workflowsAttached := tb.broker != nil && tb.broker.WorkflowClient() != nil && tb.broker.WorkflowClient().IsRunning() && tb.isWorkflowAlive()
-	switch {
-	case tb.mem.Chain().Network() == "memory":
-		return DoctorCheck{Name: "workflows", Status: "green", Detail: "memory network — embedded go-workflows SQLite execution active"}, workflowsAttached
-	case workflowsAttached:
-		return DoctorCheck{Name: "workflows", Status: "green", Detail: "embedded pure-Go go-workflows SQLite WAL active (zero sidecar)"}, workflowsAttached
-	default:
-		return DoctorCheck{Name: "workflows", Status: "amber", Detail: "embedded go-workflows worker not started yet"}, workflowsAttached
-	}
-}
-
 func (tb *Toolbox) doctorPolicyCheck() (DoctorCheck, string) {
+	if killSwitchActive(tb.mem) {
+		return DoctorCheck{
+			Name:   "policy",
+			Status: "red",
+			Detail: "SpendGuard emergency kill switch is engaged (all outgoing broadcasts halted)",
+		}, "Disengage kill switch via POST /v1/automation/kill when ready to resume broadcasts"
+	}
 	policies, _ := tb.mem.DB().ListOperatorPolicies() //nolint:contextcheck // store.DB has no ctx
 	activePols := 0
 	for _, p := range policies {
@@ -124,19 +118,10 @@ func (tb *Toolbox) doctorPolicyCheck() (DoctorCheck, string) {
 			activePols++
 		}
 	}
-	switch {
-	case tb.mkt != nil && tb.mkt.Policy().TamperedPoliciesCount() > 0:
-		return DoctorCheck{
-			Name:   "policy",
-			Status: "red",
-			Detail: fmt.Sprintf("%d active operator policy row(s) rejected for hash/signature tamper (fail-closed)", tb.mkt.Policy().TamperedPoliciesCount()),
-		}, ""
-	case activePols > 0:
-		return DoctorCheck{Name: "policy", Status: "green", Detail: fmt.Sprintf("%d active operator market policy(ies)", activePols)}, ""
-	default:
-		return DoctorCheck{Name: "policy", Status: "amber", Detail: "no market policy approved yet (trades will pause for approval)"},
-			"Run `nektar market policy approve --preset both` to enable autonomous buying & selling"
+	if activePols > 0 {
+		return DoctorCheck{Name: "policy", Status: "green", Detail: fmt.Sprintf("%d active operator policy(ies)", activePols)}, ""
 	}
+	return DoctorCheck{Name: "policy", Status: "green", Detail: "SpendGuard default caps active"}, ""
 }
 
 func (tb *Toolbox) doctorNetworkChecks() ([]DoctorCheck, []string, []discovery.WithholdingWarning) {
@@ -153,15 +138,6 @@ func (tb *Toolbox) doctorNetworkChecks() ([]DoctorCheck, []string, []discovery.W
 	} else {
 		checks = append(checks, DoctorCheck{Name: "network", Status: "amber", Detail: "single-player mode (no hub hosts configured)"})
 		nextSteps = append(nextSteps, "Start a local Hub (`nektar hub up`) or join a Hub (`nektar hub join <domain>`)")
-	}
-	if tb.broker != nil {
-		liq := tb.broker.LiquidityMetrics() //nolint:contextcheck // LiquidityMetrics has no ctx
-		checks = append(checks, DoctorCheck{
-			Name:   "market_stream",
-			Status: "green",
-			Detail: fmt.Sprintf("sseLive=%v/%v sseWakes=%v pollWakes=%v bboxWakes=%v",
-				liq["sseLiveHosts"], liq["activeHosts"], liq["sseWakes"], liq["pollWakes"], liq["bboxWakes"]),
-		})
 	}
 	var withholdings []discovery.WithholdingWarning
 	if tb.disc != nil {
@@ -198,7 +174,7 @@ func (tb *Toolbox) doctorShardIntegrityCheck() (DoctorCheck, bool) {
 	}, true
 }
 
-func (tb *Toolbox) doctorIntegrityAndBooksChecks() []DoctorCheck {
+func (tb *Toolbox) doctorIntegrityChecks() []DoctorCheck {
 	var checks []DoctorCheck
 	if chk, ok := tb.doctorShardIntegrityCheck(); ok {
 		checks = append(checks, chk)
@@ -211,60 +187,10 @@ func (tb *Toolbox) doctorIntegrityAndBooksChecks() []DoctorCheck {
 		checks = append(checks, DoctorCheck{
 			Name:   "obligations",
 			Status: st,
-			Detail: fmt.Sprintf("open=%d overdue=%d surviving commercial obligations", openOb, overdueOb),
+			Detail: fmt.Sprintf("open=%d overdue=%d surviving obligations", openOb, overdueOb),
 		})
 	}
-	if bookRep, bErr := market.ReconcileBooks(tb.mem.DB(), tb.mem.Chain().SpendGuard(), time.Now()); bErr == nil { //nolint:contextcheck // ReconcileBooks has no ctx
-		st := "green"
-		detail := fmt.Sprintf("buyerDeals=%d (%d sats) sellerDeals=%d (%d sats) bilateralReceipts=%d",
-			bookRep.SettledBuyerDeals, bookRep.SettledBuyerSats, bookRep.SettledSellerDeals, bookRep.SettledSellerSats, bookRep.BilateralReceipts)
-		if !bookRep.OK {
-			st = "amber"
-			if bookRep.InvalidReceipts > 0 {
-				st = "red"
-			}
-			detail += fmt.Sprintf(" anomalies=%d (%s)", len(bookRep.Anomalies), bookRep.Anomalies[0])
-		}
-		checks = append(checks, DoctorCheck{Name: "book_reconciliation", Status: st, Detail: detail})
-	}
 	return checks
-}
-
-func (tb *Toolbox) doctorSemanticCheck(ctx context.Context) (DoctorCheck, string) {
-	if tb.mem == nil {
-		return DoctorCheck{
-			Name:   "semantic_embeddings",
-			Status: "green",
-			Detail: "deterministic SQLite FTS5 + Okapi BM25 + Mangle Datalog recall active",
-		}, ""
-	}
-	st := tb.mem.EmbeddingStatus(ctx)
-	if st.Active {
-		if st.CircuitState == "open" {
-			return DoctorCheck{
-				Name:   "semantic_embeddings",
-				Status: "amber",
-				Detail: fmt.Sprintf("neural embedder %s (%s) circuit open (degraded to BM25+Graph): %s", st.Model, st.Provider, st.LastError),
-			}, "Check that your local Ollama/LM Studio server is running or run `nektar mem embed status`"
-		}
-		privacy := "public-only"
-		if st.PrivateSafe {
-			privacy = "local private-safe (VE AES-GCM)"
-		} else if st.AllowRemotePrivate {
-			privacy = "remote + private opted-in"
-		}
-		return DoctorCheck{
-			Name:   "semantic_embeddings",
-			Status: "green",
-			Detail: fmt.Sprintf("%s active via %s (%s · %d/%d fragments %d%% · HNSW + BM25 + Graph RRF)",
-				st.Model, st.Provider, privacy, st.EmbeddedFragments, st.EligibleFragments, st.CoveragePct),
-		}, ""
-	}
-	return DoctorCheck{
-		Name:   "semantic_embeddings",
-		Status: "green",
-		Detail: "SQLite FTS5 + Okapi BM25 + Graph RRF active (no neural embedding model attached)",
-	}, "Optional: run `nektar mem embed setup` to enable multilingual bge-m3 semantic recall"
 }
 
 type doctorMemorySummary struct {
@@ -273,9 +199,9 @@ type doctorMemorySummary struct {
 	anchored int
 }
 
-func (tb *Toolbox) doctorMemoryAndSemanticChecks(ctx context.Context) (doctorMemorySummary, []DoctorCheck, []string) {
-	shards, _ := tb.mem.ListUserShards()                //nolint:contextcheck // ListUserShards has no ctx
-	total, anchored, _ := tb.mem.DB().CountFragments()  //nolint:contextcheck // store.DB has no ctx
+func (tb *Toolbox) doctorMemoryChecks() (doctorMemorySummary, []DoctorCheck, []string) {
+	shards, _ := tb.mem.ListUserShards()               //nolint:contextcheck // ListUserShards has no ctx
+	total, anchored, _ := tb.mem.DB().CountFragments() //nolint:contextcheck // store.DB has no ctx
 	var checks []DoctorCheck
 	var steps []string
 	if total > 0 {
@@ -283,11 +209,6 @@ func (tb *Toolbox) doctorMemoryAndSemanticChecks(ctx context.Context) (doctorMem
 	} else {
 		checks = append(checks, DoctorCheck{Name: "memory", Status: "amber", Detail: "no user fragments yet"})
 		steps = append(steps, "Run `nektar mem commit --memory notes --text \"...\"`")
-	}
-	semChk, semStep := tb.doctorSemanticCheck(ctx)
-	checks = append(checks, semChk)
-	if semStep != "" {
-		steps = append(steps, semStep)
 	}
 	return doctorMemorySummary{shards: shards, total: total, anchored: anchored}, checks, steps
 }
@@ -320,14 +241,6 @@ func (tb *Toolbox) doctorRuntimeAndBackupChecks() ([]DoctorCheck, []string) {
 			brkStatus = "amber"
 		}
 		checks = append(checks, DoctorCheck{Name: "autonomy_watchdog", Status: brkStatus, Detail: brkDetail})
-	}
-	if tb.broker != nil && tb.broker.Subscriptions() != nil {
-		sst := tb.broker.Subscriptions().Status()
-		checks = append(checks, DoctorCheck{
-			Name:   "grade_s_subscriptions",
-			Status: "green",
-			Detail: fmt.Sprintf("running=%v active=%d events=%d slashes=%d", sst.Running, sst.ActiveCount, sst.EventsTotal, sst.SlashesTotal),
-		})
 	}
 	if bm := tb.currentBackup(); bm != nil {
 		bst := bm.Status()
@@ -637,7 +550,7 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		}
 	}
 
-	memSum, memChecks, memSteps := tb.doctorMemoryAndSemanticChecks(ctx)
+	memSum, memChecks, memSteps := tb.doctorMemoryChecks() //nolint:contextcheck // calls non-ctx memory/store helpers
 	shards, total, anchored := memSum.shards, memSum.total, memSum.anchored
 	checks = append(checks, memChecks...)
 	nextSteps = append(nextSteps, memSteps...)
@@ -677,18 +590,15 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	checks = append(checks, dChk)
 	addStep(dStep)
 
-	wfChk, workflowsAttached := tb.doctorWorkflowsCheck()
-	checks = append(checks, wfChk)
-
 	pChk, pStep := tb.doctorPolicyCheck() //nolint:contextcheck // calls non-ctx store.DB helper
 	checks = append(checks, pChk)
 	addStep(pStep)
 
-	netChecks, netSteps, withholdings := tb.doctorNetworkChecks() //nolint:contextcheck // calls non-ctx discovery/broker helpers
+	netChecks, netSteps, withholdings := tb.doctorNetworkChecks() //nolint:contextcheck // calls non-ctx discovery helpers
 	checks = append(checks, netChecks...)
 	nextSteps = append(nextSteps, netSteps...)
 
-	checks = append(checks, tb.doctorIntegrityAndBooksChecks()...) //nolint:contextcheck // calls non-ctx memory/store/market helpers
+	checks = append(checks, tb.doctorIntegrityChecks()...) //nolint:contextcheck // calls non-ctx memory/store helpers
 
 	rtChecks, rtSteps := tb.doctorRuntimeAndBackupChecks()
 	checks = append(checks, rtChecks...)
@@ -722,7 +632,7 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		"network":              tb.mem.Chain().Network(),
 		"walletMode":           walletMode,
 		"desktopWallet":        desktopProbe,
-		"workflowsAttached":    workflowsAttached,
+		"workflowsAttached":    false,
 		"shardNames":           shards,
 		"records":              total,
 		"anchoredRecords":      anchored,
@@ -773,9 +683,6 @@ func (tb *Toolbox) ExecPeersWithInput(ctx context.Context, in PeersToolInput) (m
 		}
 		joinedURL = u
 		joinedDiscovered = disc
-		if tb.broker != nil {
-			_, _ = tb.broker.AnnounceSelf(ctx)
-		}
 		in.Refresh = true
 	}
 	if strings.TrimSpace(in.LeaveHub) != "" {

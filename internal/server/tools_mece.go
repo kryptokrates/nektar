@@ -171,14 +171,6 @@ type MCPSecurityInput struct {
 // --- MECE Executors ---
 
 func (tb *Toolbox) ExecRecallMECE(ctx context.Context, in MCPRecallInput) (any, error) {
-	if in.CatchUp || strings.TrimSpace(in.SinceCommit) != "" {
-		return tb.ExecCatchUp(ctx, memory.CatchUpInput{
-			Memory:      in.Memory,
-			SessionID:   in.SessionID,
-			SinceCommit: in.SinceCommit,
-			Limit:       in.Limit,
-		})
-	}
 	if in.LineageSeq > 0 {
 		memName := strings.TrimSpace(in.Memory)
 		if memName == "" {
@@ -444,7 +436,7 @@ func (tb *Toolbox) ExecProveBundle(ctx context.Context, in MCPVerifyInput) (*mem
 		return nil, errors.New("prove: provide a query, a nektarr1.* receipt token, or both -memory <name> and -seq <n>")
 	}
 
-	_, items, err := tb.mem.RecallAllShards(ctx, memory.RecallInput{
+	_, items, err := tb.recallAcrossSpaces(ctx, memory.RecallInput{
 		Memory:               memFilter,
 		Shard:                memFilter,
 		Query:                target,

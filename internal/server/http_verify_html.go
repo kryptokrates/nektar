@@ -161,8 +161,8 @@ func (a *App) collectVerifySourceRows(r *http.Request, ver *memory.ReceiptVerifi
 						row.AuthorVerified = true
 					}
 				}
-				if row.Author == "" && a.disc != nil && prov.AuthorPub != "" {
-					if h := strings.TrimSpace(a.disc.HandleForPub(prov.AuthorPub)); h != "" {
+				if row.Author == "" && a.disc != nil && prov.SignerPub != "" {
+					if h := strings.TrimSpace(a.disc.HandleForPub(prov.SignerPub)); h != "" {
 						row.Author = h
 						row.AuthorVerified = true
 					}
@@ -861,20 +861,6 @@ code{color:var(--amber);font-family:'JetBrains Mono',ui-monospace,monospace;font
   const input = document.getElementById('tok');
   const out = document.getElementById('out');
   function esc(s){ const d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }
-  function renderDotted(ans, spans){
-    if (!spans || !spans.length) return esc(ans);
-    spans = spans.slice().sort((a,b)=>a.start-b.start);
-    let html='', pos=0;
-    for (const sp of spans){
-      if (sp.start < pos || sp.end > ans.length) continue;
-      if (sp.start > pos) html += '<span class="glue">' + esc(ans.slice(pos, sp.start)) + '</span>';
-      const ci = sp.sourceIndex || '';
-      html += '<span class="vword" data-cite="' + esc(ci) + '">' + esc(ans.slice(sp.start, sp.end)) + '</span>';
-      pos = sp.end;
-    }
-    if (pos < ans.length) html += '<span class="glue">' + esc(ans.slice(pos)) + '</span>';
-    return html;
-  }
   function parseHashTokenAndCite(){
     const qCite = new URLSearchParams(window.location.search).get('cite');
     let raw = window.location.hash && window.location.hash.length > 1 ? decodeURIComponent(window.location.hash.slice(1)) : '';
@@ -925,26 +911,10 @@ code{color:var(--amber);font-family:'JetBrains Mono',ui-monospace,monospace;font
       }
       const lbl = v === 'green' ? 'Verified · Anchored' : (v === 'amber' ? 'Verified · Local' : 'Unverified');
       const ans = data.receipt && data.receipt.answer ? data.receipt.answer : '';
-      const hasSpans = Array.isArray(data.verifiedSpans) && data.verifiedSpans.length > 0;
-      const srcs = Array.isArray(data.sources) ? data.sources : [];
-      let srcHtml = '';
-      if (srcs.length) {
-        srcHtml = '<div class="src-list">' + srcs.map(s => {
-          const idx = s.index || '';
-          const tag = s.settled ? 'anchored' : (s.anchorTxid ? 'broadcast' : 'signed');
-          return '<div class="src-card" id="cite-' + esc(idx) + '"><div class="src-hd"><span>[' + esc(idx) + '] ' + esc(s.shard + '#' + s.seq) + (s.label ? ' · ' + esc(s.label) : '') + '</span><span>' + esc(tag) + '</span></div>' + (s.snippet ? '<p class="src-snip">' + esc(s.snippet) + '</p>' : '') + '</div>';
-        }).join('') + '</div>';
-      }
-      out.innerHTML = (hasSpans ? '<label class="xray"><input type="checkbox" id="xr"> Dim AI phrasing</label>' : '') +
-        '<span class="st ' + v + '"><span class="dot"></span>' + esc(lbl) + '</span>' +
-        (ans ? '<p class="ans" id="ans">' + renderDotted(ans, data.verifiedSpans) + '</p>' : '') +
-        srcHtml +
+      out.innerHTML = '<span class="st ' + v + '"><span class="dot"></span>' + esc(lbl) + '</span>' +
+        (ans ? '<p class="ans" id="ans">' + esc(ans) + '</p>' : '') +
         '<p class="meta">' + esc(data.citationsChecked || 0) + ' citations checked · ' + esc(data.citationsMined || 0) + ' anchored' + (data.reason ? ' · ' + esc(data.reason) : '') + '</p>' +
         '<p class="meta">' + esc(data.truthNote || 'Proofs establish recorded, unaltered, and derivable, never objective truth.') + '</p>';
-      const xr = document.getElementById('xr');
-      const ansEl = document.getElementById('ans');
-      if (xr && ansEl) xr.addEventListener('change', () => ansEl.classList.toggle('dim', xr.checked));
-      out.querySelectorAll('.vword[data-cite]').forEach(el => el.addEventListener('click', () => focusCite(el.dataset.cite)));
       if (initialCite) focusCite(initialCite);
     } catch (e) {
       out.innerHTML = '<span class="st red"><span class="dot"></span>Verification error</span><p class="meta">' + esc(e.message || e) + '</p>';

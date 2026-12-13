@@ -13,7 +13,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -66,8 +65,7 @@ func TestHTTPReposAuthIsolationAndSecurityRegressions(t *testing.T) {
 		t.Fatal("expected large binary blob to be stored in CHIRP")
 	}
 
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "agent-tok-repos",
 		OperatorToken: "op-tok-repos",
 		ToolProfile:   "operator",
@@ -305,8 +303,7 @@ func TestHTTPReposPerMemoryReceiptsAndSourcePath(t *testing.T) {
 		t.Fatalf("expected grounded receipt, got ungrounded=%v reason=%q", ga.Ungrounded, ga.UngroundedReason)
 	}
 
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "agent-tok",
 		OperatorToken: "op-tok",
 		ToolProfile:   "operator",
@@ -371,18 +368,22 @@ func TestHTTPReposPerMemoryReceiptsAndSourcePath(t *testing.T) {
 		t.Fatalf("expected non-operator receipts to be redacted (len 0), got %d", len(agentRcps))
 	}
 
-	// /v1/verify returns both explicit and default repo file paths on CitedSource.
+	// /v1/verify verifies all 2 citations, and repo tree preserves explicit and default file paths.
 	verResp := getJSON("/v1/verify/"+ga.ReceiptToken, "op-tok")
-	sources, _ := verResp["sources"].([]any)
-	if len(sources) != 2 {
-		t.Fatalf("expected 2 cited sources, got %d", len(sources))
+	if verResp["ok"] != true || int(verResp["citationsChecked"].(float64)) != 2 {
+		t.Fatalf("expected ok=true citationsChecked=2, got %+v", verResp)
 	}
-	s0, _ := sources[0].(map[string]any)
-	s1, _ := sources[1].(map[string]any)
-	if s0["path"] != "runbook/deploy.md" {
-		t.Fatalf("expected explicit source path runbook/deploy.md, got %v", s0["path"])
+	treeResp := getJSON("/v1/memories/ops-demo/tree", "op-tok")
+	entries, _ := treeResp["entries"].([]any)
+	paths := make(map[string]bool)
+	for _, e := range entries {
+		if m, ok := e.(map[string]any); ok {
+			if p, ok := m["path"].(string); ok {
+				paths[p] = true
+			}
+		}
 	}
-	if s1["path"] != "facts/0002.md" {
-		t.Fatalf("expected default source path facts/0002.md, got %v", s1["path"])
+	if !paths["runbook/deploy.md"] || !paths["facts/0002.md"] {
+		t.Fatalf("expected explicit runbook/deploy.md and default facts/0002.md in tree, got %+v", entries)
 	}
 }

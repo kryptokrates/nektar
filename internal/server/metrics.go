@@ -77,27 +77,23 @@ func (a *App) recordTTFV() {
 }
 
 func (a *App) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	workflowsAlive := a.workflowClient() != nil && a.isWorkflowAlive()
-	wantWorkflowLine := "nektar_workflows_attached 0\n"
-	if workflowsAlive {
-		wantWorkflowLine = "nektar_workflows_attached 1\n"
-	}
-	if cached, ok := a.metricsCache.Get(wantWorkflowLine); ok && len(cached) > 0 {
+	const cacheKey = "metrics"
+	if cached, ok := a.metricsCache.Get(cacheKey); ok && len(cached) > 0 {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(cached)
 		return
 	}
 
-	val, _, _ := a.metricsSF.Do(wantWorkflowLine, func() (any, error) { //nolint:contextcheck // singleflight callback uses WithoutCancel(r.Context())
-		if cached, ok := a.metricsCache.Get(wantWorkflowLine); ok && len(cached) > 0 {
+	val, _, _ := a.metricsSF.Do(cacheKey, func() (any, error) { //nolint:contextcheck // singleflight callback uses WithoutCancel(r.Context())
+		if cached, ok := a.metricsCache.Get(cacheKey); ok && len(cached) > 0 {
 			return cached, nil
 		}
 
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
 		built := a.buildMetricsPayload(ctx)
-		a.metricsCache.Set(wantWorkflowLine, built, metricsCacheTTL)
+		a.metricsCache.Set(cacheKey, built, metricsCacheTTL)
 		return built, nil
 	})
 	payload, _ := val.([]byte)
@@ -129,8 +125,7 @@ func (a *App) buildMetricsPayload(ctx context.Context) []byte {
 	a.writeWalletMetrics(ctx, &b) //nolint:contextcheck // store.DB.CountObligations has no context parameter
 	a.writeAutonomyMetrics(&b)
 	a.writeOperationalReadinessMetrics(&b)
-	a.writeBrokerMetrics(&b) //nolint:contextcheck // market.Broker.LiquidityMetrics has no context parameter
-	a.writeHubMetrics(&b)    //nolint:contextcheck // hub.Store methods have no context parameter
+	a.writeHubMetrics(&b) //nolint:contextcheck // hub.Store methods have no context parameter
 	return []byte(b.String())
 }
 
@@ -152,20 +147,12 @@ func (a *App) syncTelemetrySnapshot(ctx context.Context) {
 	if a.disc != nil {
 		a.tel.SetPostageDepth("market", a.disc.MarketPostageDepth())
 	}
-	if a.broker != nil {
-		for tree, depth := range a.broker.PostageDepths() {
-			a.tel.SetPostageDepth(tree, depth)
-		}
-	}
 
 	activeSubs := 0
 	if a.cfg.Hub != nil {
 		_, lagSec, _, _ := a.cfg.Hub.GASPSyncMetrics()
 		a.tel.SetGASPSyncLag(lagSec)
 		activeSubs += a.cfg.Hub.SSESubscriberCount()
-	}
-	if a.broker != nil && a.broker.Subscriptions() != nil {
-		activeSubs += a.broker.Subscriptions().Status().ActiveCount
 	}
 	a.tel.SetHubActiveSubscriptions(activeSubs)
 }
@@ -233,12 +220,7 @@ func (a *App) writeOperationalReadinessMetrics(b *strings.Builder) {
 	writePromGauge(b, "nektar_disk_free_bytes", "Free filesystem bytes on the Nektar data directory mount.", diskFreeBytes)
 	writePromGauge(b, "nektar_disk_free_ratio", "Fraction of free filesystem capacity (0.0..1.0) on the data mount.", diskFreeRatio)
 
-	// 5. Feed & Hub SSE subscribers + Dual-Hub GASP sync lag
-	a.feedMu.Lock()
-	feedSubs := a.feedSubCount
-	a.feedMu.Unlock()
-	writePromGauge(b, "nektar_feed_sse_subscribers", "Connected market shard feed SSE subscribers.", float64(feedSubs))
-
+	// 5. Hub SSE subscribers + Dual-Hub GASP sync lag
 	var gaspLastUnix, gaspLagSec, gaspErrs, hubSSESubs float64
 	if a.cfg.Hub != nil {
 		lastSync, lagSec, syncErrs, _ := a.cfg.Hub.GASPSyncMetrics()
@@ -317,9 +299,6 @@ func (a *App) writeWalletMetrics(ctx context.Context, b *strings.Builder) {
 }
 
 func (a *App) writeAutonomyMetrics(b *strings.Builder) {
-	if a.mkt != nil {
-		writePromGauge(b, "nektar_policy_tampered_total", "Active operator policy rows rejected for hash or signature tamper.", float64(a.mkt.Policy().TamperedPoliciesCount()))
-	}
 	if a.watchdog != nil {
 		wst := a.watchdog.Status()
 		paused := 0.0
@@ -329,13 +308,7 @@ func (a *App) writeAutonomyMetrics(b *strings.Builder) {
 		writePromGauge(b, "nektar_autonomy_clock_offset_ms", "Median SNTP clock offset in milliseconds.", float64(wst.ClockOffsetMs))
 		writePromGauge(b, "nektar_autonomy_spend_paused", "1 if Watchdog has paused autonomous spending, 0 otherwise.", paused)
 		writePromGauge(b, "nektar_autonomy_slash_events_window", "Dead-feed slashing events recorded in the active breaker window.", float64(wst.SlashEventsWindow))
-		writePromGauge(b, "nektar_autonomy_isolated_peers", "Number of per_query peer sellers currently isolated by circuit breaker.", float64(len(wst.IsolatedPeers)))
-	}
-	if a.broker != nil && a.broker.Subscriptions() != nil {
-		sst := a.broker.Subscriptions().Status()
-		writePromGauge(b, "nektar_subscriptions_active", "Active supervised Grade S buyer subscriptions.", float64(sst.ActiveCount))
-		writePromCounter(b, "nektar_subscriptions_events_total", "Total Grade S subscription SSE events applied locally.", float64(sst.EventsTotal))
-		writePromCounter(b, "nektar_subscriptions_slashes_total", "Total Grade S dead-feed slashing attestations emitted.", float64(sst.SlashesTotal))
+		writePromGauge(b, "nektar_autonomy_isolated_peers", "Number of peers currently isolated by circuit breaker.", float64(len(wst.IsolatedPeers)))
 	}
 	if a.backupMgr != nil {
 		bst := a.backupMgr.Status()
@@ -343,11 +316,7 @@ func (a *App) writeAutonomyMetrics(b *strings.Builder) {
 		writePromGauge(b, "nektar_backup_size_bytes", "Byte size of the last encrypted backup archive.", float64(bst.LastSizeBytes))
 		writePromCounter(b, "nektar_backup_total", "Total completed encrypted state backups.", float64(bst.TotalBackups))
 	}
-	workflowsUp := 0.0
-	if a.workflowClient() != nil && a.isWorkflowAlive() {
-		workflowsUp = 1.0
-	}
-	writePromGauge(b, "nektar_workflows_attached", "1 if embedded go-workflows durable execution plane is attached, 0 otherwise.", workflowsUp)
+	writePromGauge(b, "nektar_workflows_attached", "1 if durable workflow plane is attached, 0 otherwise.", 0)
 
 	a.evMu.Lock()
 	sseClients := len(a.evSubs)
@@ -357,17 +326,6 @@ func (a *App) writeAutonomyMetrics(b *strings.Builder) {
 		_, auditEvents := a.sessionAudit.SnapshotRoot()
 		writePromCounter(b, "nektar_session_audit_events_total", "Total structured session audit events committed to the LightBSV blogs Merkle buffer.", float64(auditEvents))
 	}
-}
-
-func (a *App) writeBrokerMetrics(b *strings.Builder) {
-	if a.broker == nil {
-		return
-	}
-	liq := a.broker.LiquidityMetrics()
-	writePromGauge(b, "nektar_liquidity_fill_rate", "Fraction of buyer wants that settled.", metricFloat(liq, "fillRate"))
-	writePromGauge(b, "nektar_liquidity_zero_rate", "Fraction of buyer wants receiving zero offers.", metricFloat(liq, "zeroRate"))
-	writePromGauge(b, "nektar_liquidity_hub_supply_share", "Share of settled deals filled by Hub supply.", metricFloat(liq, "hubSupplyShare"))
-	writePromGauge(b, "nektar_liquidity_active_peers", "Verified peers announced on the directory lane.", metricFloat(liq, "activePeers"))
 }
 
 func (a *App) writeHubMetrics(b *strings.Builder) {

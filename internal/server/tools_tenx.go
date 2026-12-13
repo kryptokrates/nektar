@@ -11,11 +11,10 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-// DecideApprovalInput resolves a pending market policy approval or toggles the SpendGuard KILL switch.
+// DecideApprovalInput resolves a pending policy approval or toggles the SpendGuard KILL switch.
 type DecideApprovalInput struct {
 	ApprovalID    string `json:"approvalId,omitempty"`
 	Approve       bool   `json:"approve"`
@@ -57,18 +56,7 @@ func (tb *Toolbox) verifyUIOrOperatorAuth(ctx context.Context, uiCapToken string
 	return tb.verifyUIApprovalAuth(ctx, uiCapToken)
 }
 
-// ExecSearchMarket performs a zero-spend read-only ranked search across active Hubs for Capsules.
-func (tb *Toolbox) ExecSearchMarket(ctx context.Context, in market.SearchMarketInput) (*market.SearchMarketResult, error) {
-	if tb.broker != nil {
-		return tb.broker.SearchAndRankMarket(ctx, in)
-	}
-	return &market.SearchMarketResult{
-		Query:                   in.Query,
-		UntrustedMetadataNotice: market.UntrustedMarketMetadataNotice,
-	}, nil
-}
-
-// ExecWalletStatus returns a read-only agent-profile wallet + fuel pool + SpendPolicy + pending approval count snapshot.
+// ExecWalletStatus returns a read-only agent-profile wallet + fuel pool + SpendGuard + pending approval count snapshot.
 func (tb *Toolbox) ExecWalletStatus(ctx context.Context) map[string]any {
 	prof := tb.BuildNetworkProfile(ctx)
 	pendingCount := 0
@@ -77,16 +65,12 @@ func (tb *Toolbox) ExecWalletStatus(ctx context.Context) map[string]any {
 			pendingCount = len(list)
 		}
 	}
-	killSwitch := false
-	if tb.mkt != nil {
-		killSwitch = tb.mkt.Policy().KillSwitch
-	}
 	prof["pendingApprovalsCount"] = pendingCount
-	prof["killSwitch"] = killSwitch
+	prof["killSwitch"] = killSwitchActive(tb.mem)
 	return prof
 }
 
-// ExecListApprovals lists pending SpendPolicy ApprovalRecords for `ui://nektar/wallet-switchboard`.
+// ExecListApprovals lists pending ApprovalRecords and SpendGuard limits.
 func (tb *Toolbox) ExecListApprovals(_ context.Context) (map[string]any, error) {
 	var pending []store.ApprovalRecord
 	if tb.mem != nil && tb.mem.DB() != nil {
@@ -97,33 +81,29 @@ func (tb *Toolbox) ExecListApprovals(_ context.Context) (map[string]any, error) 
 	if pending == nil {
 		pending = []store.ApprovalRecord{}
 	}
-	killSwitch := false
 	var maxDeal, maxDay uint64
-	if tb.mkt != nil {
-		p := tb.mkt.Policy()
-		killSwitch = p.KillSwitch
-		maxDeal = p.MaxSatsPerDeal
-		maxDay = p.MaxSatsPerDay
+	if tb.mem != nil && tb.mem.Chain() != nil && tb.mem.Chain().SpendGuard() != nil {
+		_, maxDay, maxDeal, _ = tb.mem.Chain().SpendGuard().Stats()
 	}
 	return map[string]any{
 		"approvals":      pending,
-		"killSwitch":     killSwitch,
+		"killSwitch":     killSwitchActive(tb.mem),
 		"maxPerDealSats": maxDeal,
 		"maxPerDaySats":  maxDay,
 	}, nil
 }
 
-// ExecDecideApproval approves/denies a pending SpendPolicy approval or toggles the KILL switch,
-// strictly requiring operator auth OR the UI-only capability token embedded in `ui://nektar/wallet-switchboard`.
-func (tb *Toolbox) ExecDecideApproval(ctx context.Context, in DecideApprovalInput) (map[string]any, error) {
-	if err := tb.verifyUIApprovalAuth(ctx, in.UICapToken); err != nil {
+// ExecDecideApproval approves/denies a pending approval or toggles the SpendGuard KILL switch,
+// strictly requiring the UI capability token.
+func (tb *Toolbox) ExecDecideApproval(_ context.Context, in DecideApprovalInput) (map[string]any, error) {
+	if err := tb.verifyUIApprovalAuth(context.Background(), in.UICapToken); err != nil {
 		return nil, err
 	}
 	if in.SetKillSwitch != nil {
-		if tb.mkt == nil {
-			return nil, errors.New("spend policy unavailable")
+		if tb.mem == nil || tb.mem.Chain() == nil || tb.mem.Chain().SpendGuard() == nil {
+			return nil, errors.New("spend guard unavailable")
 		}
-		tb.mkt.Policy().SetKillSwitch(*in.SetKillSwitch)
+		setKillSwitchState(tb.mem, *in.SetKillSwitch)
 		if tb.sessionAudit != nil {
 			_, _ = tb.sessionAudit.AppendEvent("spendpolicy_kill_switch", map[string]any{"killed": *in.SetKillSwitch})
 		}
@@ -133,16 +113,11 @@ func (tb *Toolbox) ExecDecideApproval(ctx context.Context, in DecideApprovalInpu
 	if id == "" {
 		return nil, errors.New("approvalId is required")
 	}
-	if tb.broker != nil {
-		if _, _, err := tb.broker.ApproveAndExecute(ctx, id, in.Approve); err != nil {
-			return nil, err
-		}
-	} else if tb.mem != nil && tb.mem.DB() != nil {
-		if _, err := tb.mem.DB().DecideApproval(id, in.Approve); err != nil {
-			return nil, err
-		}
-	} else {
+	if tb.mem == nil || tb.mem.DB() == nil {
 		return nil, errors.New("approval store unavailable")
+	}
+	if _, err := tb.mem.DB().DecideApproval(id, in.Approve); err != nil {
+		return nil, err
 	}
 	if tb.sessionAudit != nil {
 		_, _ = tb.sessionAudit.AppendEvent("spendpolicy_approval_decided", map[string]any{

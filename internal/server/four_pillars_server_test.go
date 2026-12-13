@@ -14,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -39,7 +38,6 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory.New: %v", err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	disc := discovery.New(mem, nil, nil)
 	hNode, err := hub.NewNode(hub.Config{
 		Network:       "memory",
@@ -65,11 +63,11 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 		disc = discovery.New(mem, overlayHosts, nil)
 	}
 
-	app, err := NewApp(mem, mkt, Config{
-		APIToken:         "agent-tok",
-		OperatorToken:    "op-tok",
-		Hub:              hNode,
-		Discovery: disc,
+	app, err := NewApp(mem, Config{
+		APIToken:      "agent-tok",
+		OperatorToken: "op-tok",
+		Hub:           hNode,
+		Discovery:     disc,
 	})
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)

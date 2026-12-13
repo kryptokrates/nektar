@@ -48,12 +48,10 @@ import (
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/vector"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
@@ -648,9 +646,7 @@ type LoadNode struct {
 	DB      *store.DB
 	Port    *chain.Port
 	Mem     *memory.Service
-	Eng     *market.Engine
 	Disc    *discovery.Service
-	Broker  *market.Broker
 	App     *server.App
 	TS      *httptest.Server
 	Bus     *eventbus.Bus
@@ -665,8 +661,6 @@ type LoadNodeOpts struct {
 	HubURLs        []string
 	BboxOffice     string
 	WithHTTP       bool
-	WithBroker     bool
-	EnableMarket   bool
 	ToolProfile    string
 	APIToken       string
 	DockToken      string
@@ -676,7 +670,6 @@ type LoadNodeOpts struct {
 	BackupDir      string
 	Watchdog       *autonomy.Watchdog
 	SpendGuard     core.SpendGuardOpts
-	Embedder       vector.Embedder
 	HubNode        *hub.Node
 	OverlayOrigin  string
 	ZeroConfMax    uint64
@@ -735,17 +728,12 @@ func (h *LoadHarness) OpenLoadNode(t *testing.T, ctx context.Context, opts LoadN
 		t.Fatalf("OpenNativeBackendStore(%s): %v", opts.Name, err)
 	}
 	bus := eventbus.New()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{
-		Embedder: opts.Embedder,
-	})
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{})
 	if err != nil {
 		t.Fatalf("memory.New(%s): %v", opts.Name, err)
 	}
 	mem.SetEventBus(bus)
 	t.Cleanup(func() { _ = mem.Close() })
-
-	eng := market.NewEngine(mem, market.DefaultPolicy())
-	t.Cleanup(func() { _ = eng.CloseWorkflows() })
 
 	var disc *discovery.Service
 	if len(opts.HubURLs) > 0 {
@@ -757,26 +745,8 @@ func (h *LoadHarness) OpenLoadNode(t *testing.T, ctx context.Context, opts LoadN
 		DB:      db,
 		Port:    port,
 		Mem:     mem,
-		Eng:     eng,
 		Disc:    disc,
 		Bus:     bus,
-	}
-
-	if opts.WithBroker {
-		office := opts.BboxOffice
-		if office == "" {
-			office = bstack.NewBboxOffice("nektar")
-		}
-		br := market.NewBroker(mem, eng, disc, market.BrokerConfig{
-			Handle:         opts.Name,
-			BboxOffice:     office,
-			CollectTimeout: 5 * time.Second,
-			GraceTimeout:   150 * time.Millisecond,
-		})
-		eng.SetBroker(br)
-		t.Cleanup(market.AttachTestWorkflows(br))
-		t.Cleanup(br.Stop)
-		node.Broker = br
 	}
 
 	bakMgr := opts.BackupMgr
@@ -790,11 +760,7 @@ func (h *LoadHarness) OpenLoadNode(t *testing.T, ctx context.Context, opts LoadN
 	}
 
 	if opts.WithHTTP {
-		var wfCli *market.WorkflowClient
-		if node.Broker != nil {
-			wfCli = node.Broker.WorkflowClient()
-		}
-		app, aErr := server.NewApp(mem, eng, server.Config{
+		app, aErr := server.NewApp(mem, server.Config{
 			DataDir:        dir,
 			APIToken:       opts.APIToken,
 			DockToken:      opts.DockToken,
@@ -804,11 +770,8 @@ func (h *LoadHarness) OpenLoadNode(t *testing.T, ctx context.Context, opts LoadN
 			OverlayOrigin:  opts.OverlayOrigin,
 			Hub:            opts.HubNode,
 			Discovery:      disc,
-			Broker:         node.Broker,
-			WorkflowClient: wfCli,
 			Backup:         bakMgr,
 			Watchdog:       opts.Watchdog,
-			EnableMarket:   opts.EnableMarket || opts.WithBroker,
 		})
 		if aErr != nil {
 			t.Fatalf("server.NewApp(%s): %v", opts.Name, aErr)
@@ -1118,23 +1081,6 @@ func getLoadMineWaitBudget() time.Duration {
 		}
 	}
 	return defaultMineWait
-}
-
-func probeLocalOllamaBGEM3(ctx context.Context) vector.Embedder {
-	emb, err := vector.NewOpenAICompatEmbedder(vector.OpenAICompatConfig{
-		Provider: "ollama",
-		BaseURL:  "http://127.0.0.1:11434",
-		Model:    "bge-m3",
-	})
-	if err != nil {
-		return nil
-	}
-	pCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if vecs, eErr := emb.Embed(pCtx, []string{"probe"}); eErr != nil || len(vecs) == 0 || len(vecs[0]) == 0 {
-		return nil
-	}
-	return emb
 }
 
 func writeTestFile(t *testing.T, root, rel, content string) string {

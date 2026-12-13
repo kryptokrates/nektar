@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
+  import { Toaster, toast } from 'svelte-sonner'
   import type { StageLens, State, UtilitySheet } from './lib/types'
+  import type { AccessPassRecord } from './lib/judgeApi'
+  import { importLawBookZip } from './lib/judgeApi'
   import { buildLensHref, parseAppRoute } from './lib/router'
   import {
     fetchAuthMode,
@@ -26,6 +29,11 @@
   import SettingsSheet from './components/SettingsSheet.svelte'
   import WalletSheet from './components/WalletSheet.svelte'
   import TelemetryDashboard from './components/TelemetryDashboard.svelte'
+  import StoreDrawer from './components/StoreDrawer.svelte'
+  import SideDrawer from './components/ui/SideDrawer.svelte'
+  import ModalDialog from './components/ui/ModalDialog.svelte'
+  import Button from './components/ui/Button.svelte'
+  import CommandPalette from './components/ui/CommandPalette.svelte'
 
   const initialTheme = initTheme()
   let themePref = $state<ThemePreference>(initialTheme.pref)
@@ -36,10 +44,6 @@
     resolvedTheme = applyTheme(next)
   }
 
-  function toggleTheme() {
-    setThemePref(resolvedTheme === 'dark' ? 'light' : 'dark')
-  }
-
   let s = $state<State | null>(null)
   let needsAuth = $state(false)
   let authMode = $state<AuthModeInfo | null>(null)
@@ -48,8 +52,19 @@
   let lens = $state<StageLens>('lawbook')
   let activeLedger = $state('default')
   let sheet = $state<UtilitySheet>('none')
+  let storeOpen = $state(false)
+  let commandOpen = $state(false)
+  let newRulebookOpen = $state(false)
+  let newRulebookInput = $state('')
+
+  let openAddTrigger = $state(0)
+  let openPassesTrigger = $state(0)
   let verifyToken = $state('')
   let verifyBundleJSON = $state('')
+  let replayQueryAtom = $state('')
+  let replayAtAnchor = $state<number | undefined>(undefined)
+  let checkPass = $state<AccessPassRecord | null>(null)
+  let globalImportInput: HTMLInputElement | null = $state(null)
 
   let opModalMode = $state<'none' | 'token' | 'confirm'>('none')
   let opModalTitle = $state('')
@@ -64,17 +79,6 @@
     return new Promise<boolean>((resolve) => {
       confirmResolve = resolve
     })
-  }
-
-  let toast = $state<{ msg: string; tone: 'ok' | 'err' } | null>(null)
-  let toastTimer: ReturnType<typeof setTimeout> | null = null
-
-  function showToast(msg: string, tone: 'ok' | 'err' = 'ok') {
-    toast = { msg, tone }
-    if (toastTimer) clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => {
-      toast = null
-    }, 4500)
   }
 
   function navigateLens(next: StageLens, push = true) {
@@ -128,11 +132,51 @@
     }
   }
 
+  function handleGlobalKeydown(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault()
+      commandOpen = !commandOpen
+    }
+  }
+
+  async function handleGlobalImportZip(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0]
+    if (!file) return
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i])
+      const res = await importLawBookZip(activeLedger, btoa(bin))
+      toast.success(`Imported ${res.importedFacts} facts and ${res.importedRules} rules`)
+      activeLedger = res.shard
+      navigateLens('lawbook')
+      await loadState()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      ;(e.currentTarget as HTMLInputElement).value = ''
+    }
+  }
+
+  function createRulebook() {
+    const clean = newRulebookInput
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+    if (!clean) return
+    activeLedger = clean
+    newRulebookInput = ''
+    newRulebookOpen = false
+    navigateLens('lawbook')
+    toast.success(`Switched to "${clean}"`)
+  }
+
   let unsubSysTheme: (() => void) | null = null
 
   onMount(() => {
     registerOperatorPrompter((reason) => {
-      opModalTitle = 'Operator Authorization Required'
+      opModalTitle = 'Authorization Required'
       opModalReason = reason
       opModalMode = 'token'
       return new Promise<string | null>((resolve) => {
@@ -144,6 +188,7 @@
       if (themePref === 'system') resolvedTheme = applyTheme('system')
     })
     window.addEventListener('popstate', applyLocationRoute)
+    window.addEventListener('keydown', handleGlobalKeydown)
     void (async () => {
       authMode = await fetchAuthMode()
       if (authMode?.authRequired && authMode.loopbackBrc100) {
@@ -157,8 +202,8 @@
     unsubSysTheme?.()
     if (typeof window !== 'undefined') {
       window.removeEventListener('popstate', applyLocationRoute)
+      window.removeEventListener('keydown', handleGlobalKeydown)
     }
-    if (toastTimer) clearTimeout(toastTimer)
   })
 
   const knownLedgers = $derived.by(() => {
@@ -168,8 +213,18 @@
 </script>
 
 <svelte:head>
-  <title>nektar — Robot Judge Console</title>
+  <title>nektar · Rulebook &amp; Decision Checker</title>
 </svelte:head>
+
+<Toaster position="bottom-right" theme={resolvedTheme} richColors />
+
+<input
+  bind:this={globalImportInput}
+  type="file"
+  accept=".zip"
+  class="hidden"
+  onchange={handleGlobalImportZip}
+/>
 
 {#if needsAuth}
   <AuthGate
@@ -180,84 +235,147 @@
     }}
   />
 {:else}
-  <div class="shell">
+  <div class="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col">
     <HeaderBar
       {lens}
-      {sheet}
-      network={s?.network || 'main'}
+      {activeLedger}
+      {knownLedgers}
       {showOfflineBanner}
       brc100={s?.treasury?.brc100}
       theme={resolvedTheme}
-      onToggleTheme={toggleTheme}
+      {themePref}
+      onChangeTheme={setThemePref}
       onSelectLens={(next) => navigateLens(next)}
+      onChangeLedger={(next) => {
+        activeLedger = next
+        replayQueryAtom = ''
+        replayAtAnchor = undefined
+      }}
+      onCreateLedger={() => (newRulebookOpen = true)}
+      onImportZip={() => globalImportInput?.click()}
+      onOpenCommand={() => (commandOpen = true)}
       onToggleSheet={toggleSheet}
+      onOpenStore={() => (storeOpen = true)}
     />
 
-    <main class="stage">
+    <main class="flex-1">
       {#if lens === 'lawbook'}
         <LawBookView
           ledger={activeLedger}
           {knownLedgers}
+          {openAddTrigger}
+          {openPassesTrigger}
           onChangeLedger={(next) => (activeLedger = next)}
-          onToast={showToast}
+          onGoToCheck={(pass) => {
+            checkPass = pass ?? null
+            replayQueryAtom = ''
+            replayAtAnchor = undefined
+            navigateLens('adjudicate')
+          }}
+          onOpenStore={() => (storeOpen = true)}
+          onCreateLedger={() => (newRulebookOpen = true)}
         />
       {:else if lens === 'adjudicate'}
         <AdjudicateView
           ledger={activeLedger}
+          initialQueryAtom={replayQueryAtom}
+          initialAtAnchor={replayAtAnchor}
+          initialPass={checkPass}
           onSendToVerify={(bundleJSON) => {
             verifyBundleJSON = bundleJSON
             navigateLens('verify')
           }}
-          onToast={showToast}
         />
       {:else if lens === 'ledger'}
-        <AuditLedgerView ledger={activeLedger} onToast={showToast} />
+        <AuditLedgerView
+          ledger={activeLedger}
+          onReplayAtDate={(queryAtom, atAnchor) => {
+            replayQueryAtom = queryAtom
+            replayAtAnchor = atAnchor
+            navigateLens('adjudicate')
+          }}
+        />
       {:else if lens === 'verify'}
-        <VerifyView initialToken={verifyToken} initialBundleJSON={verifyBundleJSON} onToast={showToast} />
+        <VerifyView initialToken={verifyToken} initialBundleJSON={verifyBundleJSON} />
       {:else if lens === 'metrics'}
         <TelemetryDashboard
           onRefresh={loadState}
-          onToast={(msg, isErr) => showToast(msg, isErr ? 'err' : 'ok')}
+          onToast={(msg, isErr) => (isErr ? toast.error(msg) : toast.success(msg))}
         />
       {/if}
     </main>
 
-    {#if sheet === 'wallet' && s}
-      <div class="sheet-wrap">
-        <div class="sheet-bar">
-          <strong>BSV Wallet &amp; SpendGuard</strong>
-          <button class="sheet-x" onclick={() => (sheet = 'none')}>✕</button>
-        </div>
+    <!-- Command Palette (⌘K) -->
+    <CommandPalette
+      bind:open={commandOpen}
+      onOpenChange={(v) => (commandOpen = v)}
+      onNavigate={(next) => navigateLens(next)}
+      onOpenSheet={(next) => (sheet = next)}
+      onOpenAdd={() => {
+        navigateLens('lawbook')
+        openAddTrigger += 1
+      }}
+      onOpenPasses={() => {
+        navigateLens('lawbook')
+        openPassesTrigger += 1
+      }}
+      onOpenStore={() => (storeOpen = true)}
+    />
+
+    <!-- Rulebook Store Drawer -->
+    <StoreDrawer
+      bind:open={storeOpen}
+      onOpenChange={(v) => (storeOpen = v)}
+      {activeLedger}
+      onImportedRulebook={(sh) => {
+        activeLedger = sh
+        navigateLens('lawbook')
+        void loadState()
+      }}
+    />
+
+    <!-- Wallet Slide-Over Drawer -->
+    <SideDrawer
+      open={sheet === 'wallet' && Boolean(s)}
+      onOpenChange={(v) => !v && (sheet = 'none')}
+      title="Wallet & Balance"
+      description="Funds and automatic spend limits"
+    >
+      {#if s}
         <WalletSheet
           {s}
           marketEnabled={false}
-          developerMode={true}
-          showFiatHints={false}
+          developerMode={false}
+          showFiatHints={true}
           onRefresh={loadState}
-          onToast={(msg, isErr) => showToast(msg, isErr ? 'err' : 'ok')}
+          onToast={(msg, isErr) => (isErr ? toast.error(msg) : toast.success(msg))}
           onConfirm={requestConfirm}
           onOpenSettings={() => (sheet = 'settings')}
         />
-      </div>
-    {:else if sheet === 'settings' && s}
-      <div class="sheet-wrap">
-        <div class="sheet-bar">
-          <strong>Node Settings &amp; Safety Controls</strong>
-          <button class="sheet-x" onclick={() => (sheet = 'none')}>✕</button>
-        </div>
+      {/if}
+    </SideDrawer>
+
+    <!-- Settings Slide-Over Drawer -->
+    <SideDrawer
+      open={sheet === 'settings' && Boolean(s)}
+      onOpenChange={(v) => !v && (sheet = 'none')}
+      title="Settings & Safety Stop"
+      description="Appearance, backups, and emergency stop controls"
+    >
+      {#if s}
         <SettingsSheet
           {s}
           live={!showOfflineBanner}
           pulse={null}
           marketEnabled={false}
           complianceMode={true}
-          developerMode={true}
-          showFiatHints={false}
+          developerMode={false}
+          showFiatHints={true}
           {themePref}
           {resolvedTheme}
           onChangeTheme={setThemePref}
           onRefresh={loadState}
-          onToast={(msg, isErr) => showToast(msg, isErr ? 'err' : 'ok')}
+          onToast={(msg, isErr) => (isErr ? toast.error(msg) : toast.success(msg))}
           onConfirm={requestConfirm}
           onOpenMetrics={() => {
             sheet = 'none'
@@ -265,8 +383,35 @@
           }}
           onOpenWallet={() => (sheet = 'wallet')}
         />
+      {/if}
+    </SideDrawer>
+
+    <!-- Create New Rulebook Modal -->
+    <ModalDialog
+      bind:open={newRulebookOpen}
+      onOpenChange={(v) => (newRulebookOpen = v)}
+      title="New Rulebook"
+      description="Organize a separate set of rules and facts (for example: finance, hr, or ops)."
+      maxWidthClass="max-w-[440px]"
+    >
+      <div class="space-y-4">
+        <label class="flex flex-col gap-1.5">
+          <span class="text-[13px] font-medium text-[var(--mut)]">Rulebook name</span>
+          <input
+            bind:value={newRulebookInput}
+            placeholder="company-spending"
+            onkeydown={(e) => e.key === 'Enter' && createRulebook()}
+            class="h-11 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3.5 text-[15px] text-[var(--ink)]"
+          />
+        </label>
+        <div class="flex justify-end gap-2.5">
+          <Button variant="secondary" size="sm" onclick={() => (newRulebookOpen = false)}>Cancel</Button>
+          <Button variant="primary" size="sm" disabled={!newRulebookInput.trim()} onclick={createRulebook}>
+            Create Rulebook
+          </Button>
+        </div>
       </div>
-    {/if}
+    </ModalDialog>
 
     <OperatorModal
       mode={opModalMode}
@@ -283,71 +428,5 @@
         confirmResolve = null
       }}
     />
-
-    {#if toast}
-      <div class="toast" class:err={toast.tone === 'err'} role="status">
-        {toast.msg}
-      </div>
-    {/if}
   </div>
 {/if}
-
-<style>
-  .shell {
-    min-height: 100vh;
-    background: var(--bg);
-    color: var(--ink);
-    display: flex;
-    flex-direction: column;
-  }
-  .stage {
-    flex: 1;
-  }
-  .sheet-wrap {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(520px, 100vw);
-    z-index: 60;
-    background: var(--bg);
-    border-left: 1px solid var(--line2);
-    box-shadow: var(--shadow-sheet);
-    overflow-y: auto;
-    padding: 0.75rem 1rem 2rem;
-  }
-  .sheet-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 0.65rem;
-    margin-bottom: 0.75rem;
-    border-bottom: 1px solid var(--line);
-  }
-  .sheet-x {
-    border: 1px solid var(--line2);
-    background: var(--surf);
-    color: var(--ink);
-    border-radius: 6px;
-    padding: 0.25rem 0.55rem;
-    cursor: pointer;
-  }
-  .toast {
-    position: fixed;
-    right: 1.25rem;
-    bottom: 1.25rem;
-    z-index: 90;
-    background: var(--surf2);
-    color: var(--ink);
-    border: 1px solid var(--ok-line);
-    padding: 0.65rem 1rem;
-    border-radius: 10px;
-    font-size: 0.84rem;
-    box-shadow: var(--shadow-toast);
-    max-width: 460px;
-  }
-  .toast.err {
-    border-color: var(--bad-line);
-    color: var(--bad-ink);
-  }
-</style>

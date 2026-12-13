@@ -1,315 +1,387 @@
 <script lang="ts">
   import {
+    AlertTriangle,
+    CheckCircle2,
+    FileArchive,
+    FileCheck2,
+    ShieldCheck,
+    XCircle
+  } from '@lucide/svelte'
+  import { toast } from 'svelte-sonner'
+  import {
     verifyAuditBundleHTTP,
     verifyInstanceDAGHTTP,
     verifyLawBookZipHTTP,
-    verifyReceiptTokenHTTP
+    verifyReceiptTokenHTTP,
+    type VerifyResultPayload
   } from '../lib/judgeApi'
+  import { formatDateShort, formatTimeShort, humanizeQuery, humanizeVerifyError } from '../lib/humanize'
+  import { shortHash } from '../lib/format'
+  import Button from './ui/Button.svelte'
+  import Dropzone from './ui/Dropzone.svelte'
+  import XRayAccordion from './ui/XRayAccordion.svelte'
 
   interface Props {
     initialToken?: string
     initialBundleJSON?: string
-    onToast: (msg: string, tone?: 'ok' | 'err') => void
   }
 
-  let { initialToken = '', initialBundleJSON = '', onToast }: Props = $props()
+  let { initialToken = '', initialBundleJSON = '' }: Props = $props()
 
-  let mode = $state<'bundle' | 'lawbook' | 'instance' | 'token'>('bundle')
-  let bundleText = $state('')
-  let instanceText = $state('')
-  let tokenText = $state('')
-  let zipBase64 = $state('')
-  let zipFileName = $state('')
-  let replayQuery = $state('')
-  let expectedPub = $state('')
+  let pasteInput = $state('')
+  let loadedReceipt = $state<{ name: string; json: Record<string, unknown> } | null>(null)
+  let loadedZip = $state<{ name: string; base64: string } | null>(null)
+  let zipReplayQuery = $state('')
+
   let busy = $state(false)
-  let output = $state<Record<string, unknown> | null>(null)
-  let errMsg = $state('')
+  let result = $state<VerifyResultPayload | null>(null)
+  let resultKind = $state<'receipt' | 'lawbook' | 'instance' | 'token' | null>(null)
+  let errorSummary = $state('')
 
-  $effect(() => {
-    if (initialBundleJSON) {
-      bundleText = initialBundleJSON
-      mode = 'bundle'
-    }
-  })
-
-  $effect(() => {
-    if (initialToken) {
-      tokenText = initialToken
-      mode = 'token'
-    }
-  })
-
-  async function onPickFile(e: Event) {
-    const file = (e.currentTarget as HTMLInputElement).files?.[0]
-    if (!file) return
-    if (file.name.endsWith('.zip')) {
-      mode = 'lawbook'
-      zipFileName = file.name
-      const buf = new Uint8Array(await file.arrayBuffer())
-      let bin = ''
-      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i])
-      zipBase64 = btoa(bin)
-      onToast(`Loaded Law Book archive ${file.name} (${buf.length} bytes)`, 'ok')
-    } else {
-      mode = 'bundle'
-      bundleText = await file.text()
-      onToast(`Loaded ${file.name}`, 'ok')
-    }
+  function bytesToBase64(buf: Uint8Array): string {
+    let bin = ''
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i])
+    return btoa(bin)
   }
 
-  async function runVerify() {
+  async function verifyBundleAndOptionalZip(bundle: Record<string, unknown>, zipBase64?: string) {
     busy = true
-    errMsg = ''
-    output = null
+    errorSummary = ''
     try {
-      if (mode === 'bundle') {
-        const parsed = JSON.parse(bundleText) as Record<string, unknown>
-        output = await verifyAuditBundleHTTP(parsed)
-      } else if (mode === 'lawbook') {
-        if (!zipBase64) throw new Error('Select a signed .zip Law Book archive first')
-        output = await verifyLawBookZipHTTP(zipBase64, replayQuery.trim(), expectedPub.trim())
-      } else if (mode === 'instance') {
-        const parsed = JSON.parse(instanceText) as Record<string, unknown>
-        output = await verifyInstanceDAGHTTP(parsed)
-      } else {
-        output = await verifyReceiptTokenHTTP(tokenText.trim())
-      }
-      const ok = Boolean(output?.ok)
-      onToast(ok ? 'Cryptographic verification PASSED' : 'Verification FAILED', ok ? 'ok' : 'err')
+      resultKind = 'receipt'
+      result = await verifyAuditBundleHTTP(bundle, zipBase64)
     } catch (e) {
-      errMsg = e instanceof Error ? e.message : String(e)
-      onToast(errMsg, 'err')
+      result = { ok: false, verdict: 'red', reason: e instanceof Error ? e.message : String(e) }
+      errorSummary = humanizeVerifyError(result.reason)
     } finally {
       busy = false
     }
   }
+
+  async function verifyToken(token: string) {
+    const clean = token.trim()
+    if (!clean) return
+    busy = true
+    errorSummary = ''
+    try {
+      if (clean.startsWith('{')) {
+        const parsed = JSON.parse(clean) as Record<string, unknown>
+        if ('headMmrRoot' in parsed && 'vertices' in parsed) {
+          resultKind = 'instance'
+          result = await verifyInstanceDAGHTTP(parsed)
+        } else {
+          loadedReceipt = { name: 'Pasted receipt', json: parsed }
+          await verifyBundleAndOptionalZip(parsed, loadedZip?.base64)
+        }
+      } else {
+        resultKind = 'token'
+        result = await verifyReceiptTokenHTTP(clean)
+      }
+    } catch (e) {
+      result = { ok: false, verdict: 'red', reason: e instanceof Error ? e.message : String(e) }
+      errorSummary = humanizeVerifyError(result.reason)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function verifyZip(zipBase64: string, queryAtom = '') {
+    busy = true
+    errorSummary = ''
+    try {
+      resultKind = 'lawbook'
+      result = await verifyLawBookZipHTTP(zipBase64, queryAtom.trim())
+    } catch (e) {
+      result = { ok: false, verdict: 'red', reason: e instanceof Error ? e.message : String(e) }
+      errorSummary = humanizeVerifyError(result.reason)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function handleDroppedFiles(files: File[]) {
+    errorSummary = ''
+    let newReceipt = loadedReceipt
+    let newZip = loadedZip
+    let instanceDag: Record<string, unknown> | null = null
+
+    for (const file of files) {
+      const lower = file.name.toLowerCase()
+      if (lower.endsWith('.zip')) {
+        const buf = new Uint8Array(await file.arrayBuffer())
+        newZip = { name: file.name, base64: bytesToBase64(buf) }
+      } else {
+        try {
+          const text = (await file.text()).trim()
+          if (text.startsWith('nektarr1.')) {
+            pasteInput = text
+            await verifyToken(text)
+            return
+          }
+          const parsed = JSON.parse(text) as Record<string, unknown>
+          if ('headMmrRoot' in parsed && 'vertices' in parsed) {
+            instanceDag = parsed
+          } else {
+            newReceipt = { name: file.name, json: parsed }
+          }
+        } catch {
+          result = { ok: false, verdict: 'red', reason: 'invalid json file' }
+          errorSummary = humanizeVerifyError('invalid json')
+          return
+        }
+      }
+    }
+
+    loadedReceipt = newReceipt
+    loadedZip = newZip
+
+    if (instanceDag) {
+      busy = true
+      try {
+        resultKind = 'instance'
+        result = await verifyInstanceDAGHTTP(instanceDag)
+      } catch (e) {
+        result = { ok: false, verdict: 'red', reason: e instanceof Error ? e.message : String(e) }
+        errorSummary = humanizeVerifyError(result.reason)
+      } finally {
+        busy = false
+      }
+      return
+    }
+
+    if (newReceipt) {
+      await verifyBundleAndOptionalZip(newReceipt.json, newZip?.base64)
+      return
+    }
+    if (newZip) {
+      await verifyZip(newZip.base64, zipReplayQuery)
+    }
+  }
+
+  let handledInitBundle = ''
+  $effect(() => {
+    if (initialBundleJSON && initialBundleJSON !== handledInitBundle) {
+      handledInitBundle = initialBundleJSON
+      try {
+        const parsed = JSON.parse(initialBundleJSON) as Record<string, unknown>
+        loadedReceipt = { name: 'Current check proof', json: parsed }
+        void verifyBundleAndOptionalZip(parsed, loadedZip?.base64)
+      } catch {}
+    }
+  })
+
+  let handledInitToken = ''
+  $effect(() => {
+    if (initialToken && initialToken !== handledInitToken) {
+      handledInitToken = initialToken
+      pasteInput = initialToken
+      void verifyToken(initialToken)
+    }
+  })
+
+  const stampState = $derived.by(() => {
+    if (!result) return null
+    const ok = Boolean(result.ok)
+    if (!ok) {
+      return {
+        tone: 'bad' as const,
+        headline: 'Tampered or Invalid',
+        summary: errorSummary || humanizeVerifyError(String(result.reason || result.error || ''))
+      }
+    }
+    if (result.attestationOnly && !result.independentReplay?.ok) {
+      return {
+        tone: 'warn' as const,
+        headline: 'Signed Attestation Verified',
+        summary: 'Signature is authentic. Drop the full Rulebook .zip file too if you want to replay this non-derivation independently.'
+      }
+    }
+    if (result.verdict === 'amber') {
+      return {
+        tone: 'ok' as const,
+        headline: '100% Authentic (Local Signed Proof)',
+        summary: 'Signature and logic proof check out offline. Waiting to be sealed on Bitcoin.'
+      }
+    }
+    return {
+      tone: 'ok' as const,
+      headline: '100% Authentic',
+      summary: result.independentReplay?.ok
+        ? `Receipt and full Rulebook replay both verified (${result.independentReplay.verdict}).`
+        : 'All signatures, rules, and cryptographic checks passed locally.'
+    }
+  })
+
+  const fourChecks = $derived.by(() => {
+    if (!result || !result.ok) return []
+    const author =
+      result.signerHandle ||
+      result.manifest?.issuerHandle ||
+      (result.issuerPub ? `key ${shortHash(result.issuerPub)}` : 'verified issuer key')
+    const anchored =
+      result.verdict === 'green' ||
+      Boolean(result.adjudication?.anchorTxid)
+    const ts = result.adjudication?.timestampMs || (result.manifest?.createdAt ? result.manifest.createdAt * 1000 : 0)
+    const timeNote = ts ? `${formatDateShort(ts)} at ${formatTimeShort(ts)}` : 'Verified'
+    return [
+      { ok: true, text: `Signature matches ${author}` },
+      { ok: true, text: 'Math proof checks out offline' },
+      {
+        ok: anchored,
+        text: anchored
+          ? `Sealed on Bitcoin (${timeNote})`
+          : `Signed locally (${timeNote} · not yet sealed on Bitcoin)`
+      },
+      {
+        ok: !result.attestationOnly || Boolean(result.independentReplay?.ok),
+        text:
+          result.attestationOnly && !result.independentReplay?.ok
+            ? 'Signed attestation only · add Rulebook .zip to independently confirm no rule was hidden'
+            : 'No rules or blocks were hidden'
+      }
+    ]
+  })
 </script>
 
-<section class="page">
-  <div class="panel">
-    <div class="hdr-row">
-      <h2>Zero-Trust Cryptographic Verifier (Canonical <code>mangle-go</code>)</h2>
-      <div class="seg">
-        <button class:active={mode === 'bundle'} onclick={() => (mode = 'bundle')}>.receipt.json</button>
-        <button class:active={mode === 'lawbook'} onclick={() => (mode = 'lawbook')}>Law Book .zip</button>
-        <button class:active={mode === 'instance'} onclick={() => (mode = 'instance')}>InstanceDAG .json</button>
-        <button class:active={mode === 'token'} onclick={() => (mode = 'token')}>nektarr1.* Token</button>
-      </div>
-    </div>
-
-    <p class="hint">
-      Verifies cryptographic selective disclosure proofs, per-tier ABox negation &amp; epoch-range proofs,
-      v2 PolicyDAG forbid-completeness, Output Compiler spans, and independent <code>UNPROVABLE</code> Law Book <code>.zip</code> replay.
+<div class="page-column space-y-7">
+  <div>
+    <h1 class="m-0 text-[24px] font-bold tracking-tight text-[var(--ink)]">Verify a Proof</h1>
+    <p class="mt-1 mb-0 text-[15px] text-[var(--mut)]">
+      Drop any proof file or Rulebook archive to confirm it has never been altered.
     </p>
+  </div>
 
-    <div class="file-row">
-      <input type="file" accept=".json,.zip" onchange={onPickFile} />
-      {#if zipFileName}
-        <span class="fn">{zipFileName}</span>
+  <!-- Full-Canvas Dropzone -->
+  <Dropzone {busy} onFiles={handleDroppedFiles} />
+
+  <!-- Loaded file pills -->
+  {#if loadedReceipt || loadedZip}
+    <div class="flex flex-wrap items-center gap-2.5 text-[13px]">
+      {#if loadedReceipt}
+        <span class="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 py-1.5 text-[var(--ink)]">
+          <FileCheck2 size={15} class="text-[var(--ok)]" />
+          <span>{loadedReceipt.name}</span>
+        </span>
       {/if}
+      {#if loadedZip}
+        <span class="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 py-1.5 text-[var(--ink)]">
+          <FileArchive size={15} class="text-[var(--amber)]" />
+          <span>{loadedZip.name}</span>
+        </span>
+      {/if}
+      <button
+        type="button"
+        onclick={() => {
+          loadedReceipt = null
+          loadedZip = null
+          result = null
+          errorSummary = ''
+        }}
+        class="border-0 bg-transparent text-[13px] text-[var(--mut)] hover:text-[var(--ink)] cursor-pointer"
+      >
+        Clear files
+      </button>
     </div>
+  {/if}
 
-    {#if mode === 'bundle'}
-      <textarea rows="8" class="mono" bind:value={bundleText} placeholder="Paste standalone .receipt.json AuditBundle..."></textarea>
-    {:else if mode === 'lawbook'}
-      <div class="row2">
-        <label class="fld">
-          <span>Replay Query Atom (optional — independently verifies PROVEN or UNPROVABLE offline!)</span>
-          <input class="mono" bind:value={replayQuery} placeholder='can_spend("agent-1", "eur", 9000)' />
-        </label>
-        <label class="fld">
-          <span>Expected Issuer PubKey Hex (optional pin)</span>
-          <input class="mono" bind:value={expectedPub} placeholder="02..." />
-        </label>
+  <!-- Single Clean Paste Input -->
+  <div class="flex flex-col gap-3 sm:flex-row">
+    <input
+      bind:value={pasteInput}
+      placeholder="Or paste a nektarr1... verification code here"
+      onkeydown={(e) => e.key === 'Enter' && verifyToken(pasteInput)}
+      class="h-12 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-4 text-[15px] text-[var(--ink)] placeholder:text-[var(--mut2)]"
+    />
+    <Button variant="primary" size="lg" disabled={busy || !pasteInput.trim()} onclick={() => verifyToken(pasteInput)}>
+      <ShieldCheck size={18} />
+      <span>Check Code</span>
+    </Button>
+  </div>
+
+  <!-- Optional Offline Question Replay when a .zip Rulebook is loaded -->
+  {#if loadedZip && resultKind === 'lawbook'}
+    <div class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-5 space-y-3">
+      <p class="m-0 text-[15px] font-semibold text-[var(--ink)]">
+        Replay a specific question against this Rulebook offline
+      </p>
+      <div class="flex flex-col gap-2.5 sm:flex-row">
+        <input
+          bind:value={zipReplayQuery}
+          placeholder='e.g. can_spend("agent-1", "eur", 4500)'
+          class="h-10 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--surf2)]/40 px-3.5 text-[14px] text-[var(--ink)] mono"
+        />
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={busy || !zipReplayQuery.trim()}
+          onclick={() => loadedZip && verifyZip(loadedZip.base64, zipReplayQuery)}
+        >
+          Replay Offline
+        </Button>
       </div>
-    {:else if mode === 'instance'}
-      <textarea rows="8" class="mono" bind:value={instanceText} placeholder="Paste portable InstanceDAG JSON bundle (§17)..."></textarea>
-    {:else}
-      <input class="mono" bind:value={tokenText} placeholder="nektarr1..." />
-    {/if}
+    </div>
+  {/if}
 
-    <button class="btn-pri" disabled={busy} onclick={runVerify}>
-      {busy ? 'Verifying...' : 'Verify Proof Artifact'}
-    </button>
-
-    {#if errMsg}
-      <div class="err-box">{errMsg}</div>
-    {/if}
-
-    {#if output}
-      <div class="res-box" class:ok={Boolean(output.ok)} class:bad={!Boolean(output.ok)}>
-        <div class="res-head">
-          <strong>{output.ok ? 'VERIFIED ✓' : 'REJECTED ✗'}</strong>
-          {#if output.adjudicationVerdict || output.verdict}
-            <span class="badge">{String(output.adjudicationVerdict || output.verdict)}</span>
-          {/if}
-          {#if output.handleVerified}
-            <span class="badge">bfinger SPV ✓ {String(output.signerHandle || '')}</span>
-          {/if}
-          {#if output.authzReceiptVerified}
-            <span class="badge">azr\x01 Authz ✓</span>
-          {/if}
-          {#if output.compiledOutputVerified}
-            <span class="badge">§18 OutputDAG ✓</span>
-          {/if}
-          {#if output.partiallyRedacted}
-            <span class="badge warn">PARTIALLY_REDACTED_ATTESTATION</span>
-          {:else if output.attestationOnly}
-            <span class="badge warn">ATTESTATION ONLY — PAIR WITH .ZIP FOR REPLAY</span>
+  <!-- Instant Green / Red / Amber Stamp Result -->
+  {#if result && stampState}
+    <section
+      aria-live="polite"
+      class="rounded-2xl border p-7 shadow-[var(--shadow-card)] space-y-5 {stampState.tone === 'ok'
+        ? 'border-[var(--ok-line)] bg-[var(--ok-soft)]'
+        : stampState.tone === 'warn'
+          ? 'border-[var(--amber-line)] bg-[var(--amber-soft)]'
+          : 'border-[var(--bad-line)] bg-[var(--bad-soft)]'}"
+    >
+      <div class="flex items-start gap-4">
+        <div
+          class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl {stampState.tone === 'ok'
+            ? 'bg-[var(--ok)] text-white'
+            : stampState.tone === 'warn'
+              ? 'bg-[var(--amber)] text-white'
+              : 'bg-[var(--bad)] text-white'}"
+        >
+          {#if stampState.tone === 'ok'}
+            <CheckCircle2 size={26} />
+          {:else if stampState.tone === 'warn'}
+            <AlertTriangle size={24} />
+          {:else}
+            <XCircle size={26} />
           {/if}
         </div>
-        <pre class="mono">{JSON.stringify(output, null, 2)}</pre>
+        <div>
+          <h2 class="m-0 text-[24px] font-bold tracking-tight text-[var(--ink)]">
+            {stampState.headline}
+          </h2>
+          <p class="mt-1.5 mb-0 text-[15px] text-[var(--ink2)]">{stampState.summary}</p>
+          {#if result.queryAtom}
+            <p class="mt-2 mb-0 text-[14px] font-medium text-[var(--ink)]">
+              Checked question: {humanizeQuery(String(result.queryAtom))}
+              {#if result.adjudicationVerdict}
+                ({result.adjudicationVerdict === 'PROVEN' ? 'Approved' : result.adjudicationVerdict === 'DENIED' ? 'Blocked' : 'Not Enough Proof'})
+              {/if}
+            </p>
+          {/if}
+        </div>
       </div>
-    {/if}
-  </div>
-</section>
 
-<style>
-  .page {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    max-width: 1220px;
-    margin: 0 auto;
-    padding: 1.25rem;
-  }
-  .panel {
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 1rem 1.15rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-  .hdr-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-  }
-  h2 {
-    margin: 0;
-    font-size: 0.96rem;
-    color: var(--ink);
-  }
-  .hint {
-    margin: 0;
-    font-size: 0.82rem;
-    color: var(--mut);
-  }
-  .seg {
-    display: inline-flex;
-    background: var(--bg-deep);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 2px;
-  }
-  .seg button {
-    border: 0;
-    background: transparent;
-    color: var(--mut);
-    font-size: 0.76rem;
-    font-weight: 600;
-    padding: 0.3rem 0.65rem;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-  .seg button.active {
-    background: var(--amber-soft-hi);
-    color: var(--amber-ink);
-  }
-  .file-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .fn {
-    font-size: 0.8rem;
-    color: var(--amber-hi);
-  }
-  .row2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.65rem;
-  }
-  .fld {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-size: 0.76rem;
-    color: var(--mut);
-  }
-  input,
-  textarea {
-    background: var(--code-bg);
-    color: var(--ink);
-    border: 1px solid var(--line2);
-    border-radius: 8px;
-    padding: 0.45rem 0.6rem;
-    font-size: 0.84rem;
-  }
-  .mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.8rem;
-  }
-  .btn-pri {
-    align-self: flex-start;
-    border: 1px solid var(--amber-line);
-    background: var(--amber);
-    color: var(--on-amber);
-    border-radius: 8px;
-    font-size: 0.83rem;
-    font-weight: 700;
-    padding: 0.5rem 1rem;
-    cursor: pointer;
-  }
-  .err-box {
-    background: var(--bad-soft);
-    border: 1px solid var(--bad-line);
-    color: var(--bad-ink);
-    padding: 0.65rem 0.9rem;
-    border-radius: 8px;
-    font-size: 0.83rem;
-  }
-  .res-box {
-    border-radius: 10px;
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--line2);
-    background: var(--code-bg);
-  }
-  .res-box.ok {
-    border-color: var(--ok-line);
-  }
-  .res-box.bad {
-    border-color: var(--bad-line);
-  }
-  .res-head {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin-bottom: 0.5rem;
-    flex-wrap: wrap;
-  }
-  .badge {
-    font-size: 0.7rem;
-    font-weight: 700;
-    padding: 0.16rem 0.5rem;
-    border-radius: 999px;
-    background: var(--surf2);
-    color: var(--ink);
-  }
-  .badge.warn {
-    background: var(--amber-soft);
-    color: var(--amber-ink);
-  }
-  pre {
-    margin: 0;
-    max-height: 360px;
-    overflow: auto;
-    color: var(--code-ink);
-    white-space: pre-wrap;
-  }
-</style>
+      {#if fourChecks.length > 0}
+        <ul class="m-0 list-none space-y-2.5 rounded-xl border border-[var(--line)] bg-[var(--surf)]/85 p-4">
+          {#each fourChecks as item}
+            <li class="flex items-center gap-2.5 text-[15px] text-[var(--ink)]">
+              {#if item.ok}
+                <CheckCircle2 size={17} class="shrink-0 text-[var(--ok)]" />
+              {:else}
+                <AlertTriangle size={17} class="shrink-0 text-[var(--amber)]" />
+              {/if}
+              <span>{item.text}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <XRayAccordion title="Inspect full cryptographic bundle" subtitle="Raw verification report">
+      <pre class="m-0 max-h-[360px] overflow-auto rounded-xl bg-[var(--code-bg)] p-3.5 text-[13px] text-[var(--code-ink)] mono whitespace-pre-wrap">{JSON.stringify(result, null, 2)}</pre>
+    </XRayAccordion>
+  {/if}
+</div>

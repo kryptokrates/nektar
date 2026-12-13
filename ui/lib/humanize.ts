@@ -287,7 +287,7 @@ export function humanizeFactRecord(item: LawBookFactItem): HumanFactView[] {
     for (let i = 0; i < item.assertions.length; i++) {
       const a = item.assertions[i]
       const validRangeLabel = formatValidityWindow(a)
-      const parts = [privacyLabel]
+      const parts: string[] = [privacyLabel]
       if (folderLabel !== 'General') parts.push(folderLabel)
       if (a.evidenceRef) parts.push(`Source ${a.evidenceRef}`)
       if (validRangeLabel) parts.push(validRangeLabel)

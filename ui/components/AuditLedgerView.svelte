@@ -1,40 +1,57 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import {
+    ArrowRight,
+    CheckCircle2,
+    Clock,
+    HelpCircle,
+    Lock,
+    RotateCcw,
+    Search,
+    ShieldCheck,
+    XCircle
+  } from '@lucide/svelte'
+  import { toast } from 'svelte-sonner'
   import {
     anchorShard,
-    deployAutomaton,
-    haltAutomaton,
+    getLawBookContents,
     listTransitions,
-    stepAutomaton,
-    type AdjudicationTransition,
-    type AutomatonRecord
+    type AdjudicationTransition
   } from '../lib/judgeApi'
+  import {
+    dayGroupLabel,
+    formatDateShort,
+    formatTimeShort,
+    humanizeQuery,
+    humanizeVerdictHeadline
+  } from '../lib/humanize'
   import { shortHash } from '../lib/format'
+  import Button from './ui/Button.svelte'
+  import SideDrawer from './ui/SideDrawer.svelte'
+  import XRayAccordion from './ui/XRayAccordion.svelte'
+  import AutomatonDrawer from './AutomatonDrawer.svelte'
 
   interface Props {
     ledger: string
-    onToast: (msg: string, tone?: 'ok' | 'err') => void
+    onReplayAtDate: (queryAtom: string, atAnchor?: number) => void
   }
 
-  let { ledger, onToast }: Props = $props()
+  let { ledger, onReplayAtDate }: Props = $props()
 
   let transitions = $state<AdjudicationTransition[]>([])
+  let signerHandle = $state('')
   let busy = $state(false)
-
-  // Decoupled L1 NektarAutomaton covenant workbench
-  let autoId = $state('escrow-1')
-  let initState = $state('PENDING')
-  let finalStates = $state('RELEASED,BLOCKED')
-  let rulesSpec = $state('PENDING | PROVEN:can_spend | RELEASED\nPENDING | DENIED:can_spend | BLOCKED')
-  let stepSymbol = $state('PROVEN:can_spend')
-  let automaton = $state<AutomatonRecord | null>(null)
+  let filterVerdict = $state<'ALL' | 'PROVEN' | 'DENIED' | 'UNPROVABLE'>('ALL')
+  let searchQuery = $state('')
+  let selected = $state<AdjudicationTransition | null>(null)
+  let locksOpen = $state(false)
 
   async function refresh() {
     try {
-      const res = await listTransitions(ledger)
+      const [res, contents] = await Promise.all([listTransitions(ledger), getLawBookContents(ledger)])
       transitions = res.transitions ?? []
+      signerHandle = contents.signerHandle || ''
     } catch (e) {
-      onToast(String(e), 'err')
+      toast.error(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -43,332 +60,216 @@
     void refresh()
   })
 
-  onMount(() => {
-    void refresh()
-  })
-
-  async function handleAnchor() {
+  async function handleSealOnBitcoin() {
     busy = true
     try {
-      const res = await anchorShard(ledger)
-      onToast(`Anchored ${ledger} on BSV (${shortHash(String(res.txid || ''))})`, 'ok')
+      await anchorShard(ledger)
+      toast.success('Latest decisions sealed on Bitcoin')
       await refresh()
     } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
+      toast.error(e instanceof Error ? e.message : String(e))
     } finally {
       busy = false
     }
   }
 
-  async function handleDeployAutomaton() {
-    busy = true
-    try {
-      const parsedRules = rulesSpec
-        .split('\n')
-        .map((line) => line.split('|').map((s) => s.trim()))
-        .filter((parts) => parts.length === 3)
-        .map(([fromState, symbol, toState]) => ({ fromState, symbol, toState }))
-      automaton = await deployAutomaton({
-        id: autoId.trim(),
-        shard: ledger,
-        initialState: initState.trim(),
-        finalStates: finalStates
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        rules: parsedRules
-      })
-      onToast(`Deployed L1 NektarAutomaton "${automaton.id}" (${automaton.currentLabel})`, 'ok')
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
+  const filtered = $derived.by(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return [...transitions].reverse().filter((tr) => {
+      if (filterVerdict !== 'ALL' && tr.verdict !== filterVerdict) return false
+      if (!q) return true
+      const text = `${humanizeQuery(tr.queryAtom)} ${tr.queryAtom} ${tr.verdict}`.toLowerCase()
+      return text.includes(q)
+    })
+  })
 
-  async function handleStepWithLatest() {
-    if (!automaton) return
-    const latest = [...transitions].reverse().find((t) => t.verdict === 'PROVEN' || t.verdict === 'DENIED')
-    if (!latest) {
-      onToast('Run an Adjudicate PROVEN or DENIED verdict first', 'err')
-      return
+  const grouped = $derived.by(() => {
+    const groups: Array<{ label: 'Today' | 'Yesterday' | 'Earlier'; items: AdjudicationTransition[] }> = [
+      { label: 'Today', items: [] },
+      { label: 'Yesterday', items: [] },
+      { label: 'Earlier', items: [] }
+    ]
+    for (const tr of filtered) {
+      const g = dayGroupLabel(tr.timestampMs)
+      groups.find((x) => x.label === g)?.items.push(tr)
     }
-    busy = true
-    try {
-      automaton = await stepAutomaton(automaton.id, stepSymbol.trim(), latest)
-      onToast(`Stepped covenant -> ${automaton.currentLabel} (step #${automaton.stepCount})`, 'ok')
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
-
-  async function handleHalt() {
-    if (!automaton) return
-    busy = true
-    try {
-      automaton = await haltAutomaton(automaton.id)
-      onToast(`Halted covenant in accepting state ${automaton.currentLabel}`, 'ok')
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : String(e), 'err')
-    } finally {
-      busy = false
-    }
-  }
+    return groups.filter((g) => g.items.length > 0)
+  })
 </script>
 
-<section class="page">
-  <div class="panel">
-    <div class="hdr-row">
-      <div>
-        <h2>Unified v2 AdjudicationTransition Ledger — <code>{ledger}</code></h2>
-        <p class="hint">
-          Cryptographically chained transitions <code>q_&#123;i-1&#125; → q_i</code> binding InputDigest (σ), ABoxRoot, RulesRoot (Ψ), PolicyRoot (π), ClearanceRoot (K), and DerivationDigest H(Π).
+<div class="page-column space-y-7">
+  <!-- Calm Top Bar -->
+  <div class="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-[var(--line)]">
+    <div>
+      <h1 class="m-0 text-[24px] font-bold tracking-tight text-[var(--ink)]">Decision History</h1>
+      <p class="mt-1 mb-0 text-[14px] text-[var(--mut)]">
+        Every check is permanently logged and tamper-evident. Click any item to inspect or rewind.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <Button variant="secondary" size="sm" onclick={() => (locksOpen = true)}>
+        <Lock size={15} />
+        <span>On-Chain Locks</span>
+      </Button>
+      <Button variant="primary" size="sm" disabled={busy} onclick={handleSealOnBitcoin}>
+        <ShieldCheck size={15} />
+        <span>{busy ? 'Sealing...' : 'Seal on Bitcoin'}</span>
+      </Button>
+    </div>
+  </div>
+
+  <!-- Search + Segmented Verdict Filter -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="relative flex-1 min-w-[220px] max-w-[360px]">
+      <Search size={16} class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--mut)]" />
+      <input
+        bind:value={searchQuery}
+        placeholder="Search decisions..."
+        class="h-10 w-full rounded-xl border border-[var(--line2)] bg-[var(--surf)] pl-10 pr-3.5 text-[14px] text-[var(--ink)] placeholder:text-[var(--mut2)]"
+      />
+    </div>
+
+    <div class="inline-flex rounded-xl border border-[var(--line)] bg-[var(--surf2)] p-1">
+      {#each [['ALL', 'All'], ['PROVEN', 'Approved'], ['DENIED', 'Blocked'], ['UNPROVABLE', 'Not Enough Proof']] as [val, lbl]}
+        <button
+          type="button"
+          onclick={() => (filterVerdict = val as typeof filterVerdict)}
+          class="rounded-lg px-3 py-1.5 text-[13px] font-medium cursor-pointer transition-colors duration-150 {filterVerdict === val
+            ? 'bg-[var(--surf)] text-[var(--ink)] shadow-xs'
+            : 'bg-transparent text-[var(--mut)] hover:text-[var(--ink)]'}"
+        >
+          {lbl}
+        </button>
+      {/each}
+    </div>
+  </div>
+
+  <!-- Grouped 2-Line Feed -->
+  {#if grouped.length === 0}
+    <div class="rounded-2xl border border-dashed border-[var(--line2)] bg-[var(--surf)] px-6 py-12 text-center">
+      <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surf2)] text-[var(--mut)]">
+        <Clock size={22} />
+      </div>
+      <p class="m-0 text-[16px] font-semibold text-[var(--ink)]">No decisions recorded yet</p>
+      <p class="mt-1.5 mb-0 text-[15px] text-[var(--mut)]">
+        Run a question on the Check tab to see your tamper-proof decision timeline here.
+      </p>
+    </div>
+  {:else}
+    <div class="space-y-8">
+      {#each grouped as grp}
+        <section class="space-y-3">
+          <h2 class="m-0 text-[14px] font-semibold text-[var(--mut)]">{grp.label}</h2>
+          <div class="space-y-2.5">
+            {#each grp.items as tr (tr.id)}
+              {@const h = humanizeVerdictHeadline(tr.verdict, tr.queryAtom)}
+              <button
+                type="button"
+                onclick={() => (selected = tr)}
+                class="flex w-full items-center justify-between gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surf)] px-5 py-4 text-left shadow-[var(--shadow-card)] hover:border-[var(--line2)] hover:bg-[var(--surf2)]/40 cursor-pointer transition-colors duration-150"
+              >
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <div
+                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl {h.tone === 'ok'
+                      ? 'bg-[var(--ok-soft)] text-[var(--ok)]'
+                      : h.tone === 'bad'
+                        ? 'bg-[var(--bad-soft)] text-[var(--bad)]'
+                        : 'bg-[var(--neutral-soft)] text-[var(--mut)]'}"
+                  >
+                    {#if h.tone === 'ok'}
+                      <CheckCircle2 size={20} />
+                    {:else if h.tone === 'bad'}
+                      <XCircle size={20} />
+                    {:else}
+                      <HelpCircle size={20} />
+                    {/if}
+                  </div>
+                  <div class="min-w-0">
+                    <p class="m-0 text-[15px] font-semibold text-[var(--ink)] truncate">{h.headline}</p>
+                    <p class="mt-0.5 mb-0 text-[13px] text-[var(--mut)] truncate">
+                      {formatTimeShort(tr.timestampMs)}
+                      · {tr.anchorTxid ? 'Sealed on Bitcoin ✓' : 'Logged locally'}
+                      {#if signerHandle}
+                        · Signed by {signerHandle}
+                      {/if}
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight size={16} class="shrink-0 text-[var(--mut2)]" />
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<!-- Decision Receipt Slide-Over Drawer -->
+<SideDrawer
+  open={Boolean(selected)}
+  onOpenChange={(v) => !v && (selected = null)}
+  title="Decision Receipt"
+  description={selected ? `${formatDateShort(selected.timestampMs)} at ${formatTimeShort(selected.timestampMs)}` : ''}
+>
+  {#if selected}
+    {@const h = humanizeVerdictHeadline(selected.verdict, selected.queryAtom)}
+    <div class="space-y-6">
+      <div
+        class="rounded-2xl border p-5 {h.tone === 'ok'
+          ? 'border-[var(--ok-line)] bg-[var(--ok-soft)]'
+          : h.tone === 'bad'
+            ? 'border-[var(--bad-line)] bg-[var(--bad-soft)]'
+            : 'border-[var(--neutral-line)] bg-[var(--neutral-soft)]'}"
+      >
+        <div class="text-[13px] font-bold uppercase text-[var(--ink2)]">{h.badge}</div>
+        <p class="mt-1 mb-0 text-[18px] font-bold text-[var(--ink)]">{h.headline}</p>
+        <p class="mt-1.5 mb-0 text-[13px] text-[var(--ink2)]">
+          {selected.anchorTxid ? 'Sealed on Bitcoin ✓' : 'Signed and chained locally'}
+          {#if signerHandle} · Signed by {signerHandle} ✓{/if}
         </p>
       </div>
-      <div class="btns">
-        <button class="btn-sec" onclick={refresh}>Refresh</button>
-        <button class="btn-pri" disabled={busy} onclick={handleAnchor}>Anchor Ledger on BSV</button>
+
+      <div class="flex flex-wrap gap-2.5">
+        <Button
+          variant="primary"
+          size="sm"
+          onclick={() => {
+            const tr = selected
+            selected = null
+            if (tr) onReplayAtDate(tr.queryAtom, tr.anchorBatchN || tr.atAnchor)
+          }}
+        >
+          <RotateCcw size={15} />
+          <span>Re-run at this exact date</span>
+        </Button>
       </div>
+
+      <XRayAccordion title="Technical proof details" subtitle="Cryptographic chain & Bitcoin anchor">
+        <div class="space-y-1.5 text-[13px] text-[var(--code-ink)] mono break-all">
+          <div>Transition #{selected.seq} ({selected.id})</div>
+          <div>Query: {selected.queryAtom}</div>
+          <div>PreStateRoot: {shortHash(selected.preStateRoot)}</div>
+          <div>PostStateRoot: {shortHash(selected.postStateRoot)}</div>
+          <div>DerivationDigest: {shortHash(selected.derivationDigest)}</div>
+          <div>ABoxRoot: {shortHash(selected.aboxRoot)}</div>
+          <div>RulesRoot (Ψ): {shortHash(selected.rulesRoot)}</div>
+          <div>PolicyRoot (π): {shortHash(selected.policyRoot)}</div>
+          <div>ClearanceRoot (K): {shortHash(selected.clearanceRoot)}</div>
+          {#if selected.anchorTxid}
+            <div>Bitcoin TxID: {selected.anchorTxid}</div>
+          {/if}
+        </div>
+      </XRayAccordion>
     </div>
+  {/if}
+</SideDrawer>
 
-    {#if transitions.length === 0}
-      <p class="empty">No adjudications recorded yet on ledger <code>{ledger}</code>. Run a query on the Adjudicate tab.</p>
-    {:else}
-      <div class="tr-list">
-        {#each [...transitions].reverse() as tr}
-          <article class="tr-card">
-            <div class="tr-top">
-              <span class="seq">#{tr.seq}</span>
-              <span
-                class="v-pill"
-                class:proven={tr.verdict === 'PROVEN'}
-                class:denied={tr.verdict === 'DENIED'}
-                class:unprovable={tr.verdict === 'UNPROVABLE'}
-              >
-                {tr.verdict}
-              </span>
-              <code class="q">{tr.queryAtom}</code>
-              <span class="ts">{new Date(tr.timestampMs).toLocaleString()}</span>
-            </div>
-            <div class="tr-roots">
-              <span>q_prev <code>{shortHash(tr.preStateRoot)}</code> → q_post <code>{shortHash(tr.postStateRoot)}</code></span>
-              <span>H(Π) <code>{shortHash(tr.derivationDigest)}</code></span>
-              <span>ABox <code>{shortHash(tr.aboxRoot)}</code></span>
-              <span>Ψ <code>{shortHash(tr.rulesRoot)}</code></span>
-              <span>K <code>{shortHash(tr.clearanceRoot)}</code></span>
-              {#if tr.revocationSmtRoot}
-                <span>SMT <code>{shortHash(tr.revocationSmtRoot)}</code></span>
-              {/if}
-              {#if tr.derivedTier !== undefined}
-                <span>Tier <code>L{tr.derivedTier}</code></span>
-              {/if}
-              {#if tr.anchorTxid}
-                <span>BSV Anchor <code>{shortHash(tr.anchorTxid)}</code></span>
-              {/if}
-            </div>
-          </article>
-        {/each}
-      </div>
-    {/if}
-  </div>
-
-  <div class="panel">
-    <h2>Decoupled L1 Rúnar <code>NektarAutomaton</code> Covenant Adapter</h2>
-    <p class="hint">
-      Bitcoin Script enforces finite δ(q_&#123;i-1&#125;, σ_i) = q_i; signed Robot Judge verdicts supply authenticated input symbol σ_i.
-    </p>
-    <div class="row3">
-      <label class="fld"><span>Covenant ID</span><input bind:value={autoId} /></label>
-      <label class="fld"><span>Initial State</span><input bind:value={initState} /></label>
-      <label class="fld"><span>Final Accepting States (CSV)</span><input bind:value={finalStates} /></label>
-    </div>
-    <label class="fld">
-      <span>Delta Rules (FromState | Symbol | ToState)</span>
-      <textarea rows="3" class="mono" bind:value={rulesSpec}></textarea>
-    </label>
-    <div class="row-step">
-      <button class="btn-pri" disabled={busy} onclick={handleDeployAutomaton}>Deploy Covenant</button>
-      <input class="mono" bind:value={stepSymbol} placeholder="PROVEN:can_spend" />
-      <button class="btn-sec" disabled={busy || !automaton} onclick={handleStepWithLatest}>
-        Step with Latest Verdict
-      </button>
-      <button class="btn-sec" disabled={busy || !automaton} onclick={handleHalt}>Halt Accepting State</button>
-    </div>
-
-    {#if automaton}
-      <div class="auto-box">
-        <div><strong>State:</strong> <code>{automaton.currentLabel}</code> · <strong>Steps:</strong> {automaton.stepCount} · <strong>Halted:</strong> {automaton.halted ? 'YES ✓' : 'NO'}</div>
-        <div><strong>DeltaRoot:</strong> <code>{shortHash(automaton.deltaRootHex)}</code> · <strong>FinalRoot:</strong> <code>{shortHash(automaton.finalRootHex)}</code> · <strong>HistoryRoot:</strong> <code>{shortHash(automaton.historyRootHex)}</code></div>
-        <div><strong>LockingScript:</strong> <code>{shortHash(automaton.lockingScriptHex)}</code> ({automaton.lockingScriptHex.length / 2} bytes)</div>
-        {#if automaton.txid}
-          <div>
-            <strong>L1 Covenant TxID:</strong> <code>{shortHash(automaton.txid)}</code> · <strong>UTXO:</strong> <code>{shortHash(automaton.txid)}:{automaton.vout ?? 0}</code>
-          </div>
-        {/if}
-      </div>
-    {/if}
-  </div>
-</section>
-
-<style>
-  .page {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    max-width: 1220px;
-    margin: 0 auto;
-    padding: 1.25rem;
-  }
-  .panel {
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 1rem 1.15rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-  .hdr-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 1rem;
-    flex-wrap: wrap;
-  }
-  .btns {
-    display: flex;
-    gap: 0.5rem;
-  }
-  h2 {
-    margin: 0;
-    font-size: 0.96rem;
-    color: var(--ink);
-  }
-  .hint,
-  .empty {
-    margin: 0.25rem 0 0;
-    font-size: 0.82rem;
-    color: var(--mut);
-  }
-  .tr-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-  }
-  .tr-card {
-    background: var(--bg-deep);
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    padding: 0.65rem 0.85rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .tr-top {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-  }
-  .seq {
-    font-size: 0.76rem;
-    color: var(--mut);
-    font-weight: 700;
-  }
-  .v-pill {
-    font-size: 0.7rem;
-    font-weight: 800;
-    padding: 0.16rem 0.5rem;
-    border-radius: 999px;
-  }
-  .v-pill.proven {
-    background: var(--ok-soft);
-    color: var(--ok-ink);
-  }
-  .v-pill.denied {
-    background: var(--bad-soft);
-    color: var(--bad-ink);
-  }
-  .v-pill.unprovable {
-    background: var(--amber-soft);
-    color: var(--amber-ink);
-  }
-  .q {
-    font-size: 0.86rem;
-    color: var(--ink);
-  }
-  .ts {
-    margin-left: auto;
-    font-size: 0.74rem;
-    color: var(--mut2);
-  }
-  .tr-roots {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.85rem;
-    font-size: 0.74rem;
-    color: var(--mut);
-  }
-  .row3 {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.6rem;
-  }
-  .row-step {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: center;
-  }
-  .fld {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-size: 0.76rem;
-    color: var(--mut);
-  }
-  input,
-  textarea {
-    background: var(--code-bg);
-    color: var(--ink);
-    border: 1px solid var(--line2);
-    border-radius: 8px;
-    padding: 0.45rem 0.6rem;
-    font-size: 0.84rem;
-  }
-  .mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.8rem;
-  }
-  .btn-pri,
-  .btn-sec {
-    border-radius: 8px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    padding: 0.48rem 0.9rem;
-    cursor: pointer;
-  }
-  .btn-pri {
-    border: 1px solid var(--amber-line);
-    background: var(--amber);
-    color: var(--on-amber);
-  }
-  .btn-sec {
-    border: 1px solid var(--line2);
-    background: var(--surf2);
-    color: var(--ink2);
-  }
-  .auto-box {
-    background: var(--code-bg);
-    border: 1px solid var(--line2);
-    border-radius: 8px;
-    padding: 0.7rem 0.9rem;
-    font-size: 0.8rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-    color: var(--ink2);
-  }
-</style>
+<!-- On-Chain Locks Drawer -->
+<AutomatonDrawer
+  bind:open={locksOpen}
+  onOpenChange={(v) => (locksOpen = v)}
+  {ledger}
+  {transitions}
+/>

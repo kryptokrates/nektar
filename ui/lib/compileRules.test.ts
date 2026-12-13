@@ -1,0 +1,77 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  checkSentenceSchemaMismatch,
+  compileBlockAgentFact,
+  compileSpendingLimitFact,
+  compileTypedSentenceFact,
+  compileVisualRule
+} from './compileRules.ts'
+
+describe('compileRules visual builders', () => {
+  it('warns gently when object type mismatches predicate_schema and suggests correct relationship', () => {
+    const schemas = [
+      { predicate: 'favourite_phone', subjectType: 'person', objectType: 'smartphone' },
+      { predicate: 'favourite_car', subjectType: 'person', objectType: 'vehicle' }
+    ]
+    const warn = checkSentenceSchemaMismatch('favourite_car', 'person', 'iPhone 17', '', schemas)
+    assert.ok(warn)
+    assert.equal(warn.suggestedPredicate, 'favourite_phone')
+    assert.match(warn.message, /smartphone, not a vehicle/)
+
+    const ok = checkSentenceSchemaMismatch('favourite_phone', 'person', 'iPhone 17', '', schemas)
+    assert.equal(ok, null)
+  })
+
+  it('compiles spending limits, L0 blocks, and typed sentences into valid payloads', () => {
+    const lim = compileSpendingLimitFact('eur', 5000, 2)
+    assert.equal(lim.atoms[0], 'asserted_fact("tx_limit:eur", 5000, 2)')
+
+    const blk = compileBlockAgentFact('agent-9')
+    assert.equal(blk.tier, 0)
+    assert.equal(blk.atoms[0], 'revoked("agent-9")')
+
+    const sent = compileTypedSentenceFact({
+      subject: 'Alice',
+      subjectType: 'person',
+      predicate: 'favourite phone',
+      object: 'iPhone 17',
+      evidenceRef: 'E042'
+    })
+    assert.equal(sent.assertions[0].predicate, 'favourite_phone')
+    assert.equal(sent.assertions[0].objectType, 'smartphone')
+    assert.equal(sent.assertions[0].evidenceRef, 'E042')
+  })
+
+  it('compiles IF/THEN blocks including fn:sum aggregation and L0 PolicyDAG hard stops', () => {
+    const cap = compileVisualRule({
+      kind: 'custom_if_then',
+      actionName: 'payout',
+      outcome: 'custom_allow',
+      customActionLabel: 'release payout',
+      tier: 25,
+      domain: 'finance',
+      conditions: [
+        { id: '1', field: 'total_spent_le', operator: 'at_most', value: '5000' },
+        { id: '2', field: 'not_blocked', operator: 'not_in', value: 'blocked' }
+      ]
+    })
+    assert.equal(cap.target, 'rules')
+    assert.equal(cap.clauses.length, 2)
+    assert.match(cap.clauses[0], /do fn:group_by\(A\), let Total = fn:sum\(EvAmt\)/)
+    assert.match(cap.clauses[1], /can_release_payout\(A, Amt\)/)
+    assert.match(cap.clauses[1], /!revoked\(A\)/)
+
+    const stop = compileVisualRule({
+      kind: 'hard_stop',
+      actionName: 'block',
+      outcome: 'hard_stop',
+      tier: 0,
+      domain: 'default',
+      conditions: [{ id: '1', field: 'is_blocked', operator: 'in', value: 'blocked' }]
+    })
+    assert.equal(stop.target, 'policy')
+    assert.equal(stop.tier, 0)
+    assert.match(stop.clauses[0], /^forbid\(P, A, R\) :-/)
+  })
+})

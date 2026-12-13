@@ -52,9 +52,9 @@
     { id: 'nav-check', label: 'Check a Decision', hint: 'Check', group: 'navigate', onRun: () => onNavigate('adjudicate') },
     { id: 'nav-history', label: 'View Decision History', hint: 'History', group: 'navigate', onRun: () => onNavigate('ledger') },
     { id: 'nav-verify', label: 'Verify a Proof File', hint: 'Verify', group: 'navigate', onRun: () => onNavigate('verify') },
-    { id: 'act-add', label: 'Add a Fact or Rule', hint: 'Sentence builder', group: 'actions', onRun: onOpenAdd },
-    { id: 'act-passes', label: 'Manage Access Passes', hint: 'Share folders safely', group: 'actions', onRun: onOpenPasses },
-    { id: 'act-store', label: 'Browse Rulebook Store', hint: 'Verified templates', group: 'actions', onRun: onOpenStore },
+    { id: 'act-add', label: 'Add a Fact or Rule', hint: 'Sentence builder', group: 'actions', onRun: () => onOpenAdd() },
+    { id: 'act-passes', label: 'Manage Access Passes', hint: 'Share folders safely', group: 'actions', onRun: () => onOpenPasses() },
+    { id: 'act-store', label: 'Browse Rulebook Store', hint: 'Verified templates', group: 'actions', onRun: () => onOpenStore() },
     { id: 'tool-wallet', label: 'Wallet & Balance', hint: 'Funds & limits', group: 'tools', onRun: () => onOpenSheet('wallet') },
     { id: 'tool-settings', label: 'Settings & Safety Stop', hint: 'Preferences', group: 'tools', onRun: () => onOpenSheet('settings') }
   ]

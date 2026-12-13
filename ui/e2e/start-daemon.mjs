@@ -32,7 +32,6 @@ const child = spawn(
     'serve',
     '--network', 'memory',
     '--ephemeral',
-    '--enable-market',
     '--listen', listenAddr,
     '--data-dir', dataDir
   ],

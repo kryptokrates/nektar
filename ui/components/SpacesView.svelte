@@ -481,8 +481,13 @@
     if (proving) return
     proving = true
     try {
-      let res = await proveReceiptBundle({ memory: f.shard, seq: f.seq })
-      if (!res.ok) {
+      const needsUnanchored = !f.settled && !f.anchorTxid
+      let res = await proveReceiptBundle({
+        memory: f.shard,
+        seq: f.seq,
+        ...(needsUnanchored ? { allowUnanchored: true } : {})
+      })
+      if (!res.ok && !needsUnanchored) {
         res = await proveReceiptBundle({ memory: f.shard, seq: f.seq, allowUnanchored: true })
       }
       if (!res.ok || !res.bundle) {

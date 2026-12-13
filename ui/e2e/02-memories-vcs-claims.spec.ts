@@ -88,7 +88,7 @@ test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App,
     await linkedCard.getByTestId('note-history-btn').click()
     const inspector = page.getByTestId('note-inspector-pane')
     await expect(inspector).toBeVisible()
-    await inspector.getByRole('button', { name: /^Edit$/i }).first().click()
+    await inspector.getByRole('button', { name: /^Edit( note)?$/i }).first().click()
     const editBox = inspector.locator('#mem-edit-text')
     await expect(editBox).toBeVisible()
     await editBox.fill('Confirmed db/migrate.go enforces the 30s lock timeout across all shards.')

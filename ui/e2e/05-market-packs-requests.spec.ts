@@ -39,7 +39,7 @@ test.describe('05 · Market Discover, Publishing, Hub Validation & Orders', () =
 
     const editor = page.getByTestId('shelf-editor-deploy-checklist')
     await expect(editor).toBeVisible()
-    await editor.getByRole('button', { name: /Auto-generate/i }).click()
+    await editor.locator('button', { hasText: /Auto-generate/i }).click()
     await editor.getByLabel('Unlock price (sats)').fill('250')
     await editor.getByRole('button', { name: /Publish to Store/i }).click()
     await expect(page.locator('.toast')).toContainText(/Listed|Published/i)

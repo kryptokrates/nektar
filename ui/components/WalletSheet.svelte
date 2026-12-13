@@ -286,7 +286,7 @@
       {/if}
     {:else}
       <p class="mut sm">
-        Reading notes, testing AI, checking proofs, and trying Store samples are free. Connect BSV Desktop when you want to lock notes permanently or unlock full packs.
+        Reading notes, checking proofs, and trying Store samples are free. Connect BSV Desktop when you want to lock notes permanently or unlock full packs.
       </p>
     {/if}
 

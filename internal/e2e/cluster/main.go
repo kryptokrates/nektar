@@ -211,6 +211,7 @@ func startClusterNode(
 		PublicURL:      baseURL,
 		DataDir:        nodeDir,
 		ToolProfile:    "agent",
+		EnableMarket:   true,
 		Discovery:      disc,
 		Broker:         broker,
 		WorkflowClient: wfClient,

@@ -164,7 +164,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       await sellerPage.getByRole('button', { name: 'Create branch' }).click()
       await expect(sellerPage.getByLabel('Switch branch')).toHaveValue('hotfix-quorum')
 
-      await sellerPage.getByRole('button', { name: /^Edit$/i }).first().click()
+      await sellerPage.getByRole('button', { name: /^Edit( note)?$/i }).first().click()
       await sellerPage
         .locator('#mem-edit-text')
         .fill('Chaos HA v2: enforce 15s synchronous fence timeout with quorum witness.')
@@ -176,7 +176,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       await v2Card.getByTestId('note-history-btn').click()
       await expect(sellerPage.getByTestId('memory-body')).toContainText('Chaos HA v2:')
 
-      await sellerPage.getByRole('button', { name: /^Edit$/i }).first().click()
+      await sellerPage.getByRole('button', { name: /^Edit( note)?$/i }).first().click()
       await sellerPage
         .locator('#mem-edit-text')
         .fill('Chaos HA v3 final: enforce 15s synchronous fence timeout with 2-of-3 quorum witness before VIP cutover.')
@@ -275,7 +275,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       const chaosCard = sellerPage.getByTestId('pub-private-chaos-db-ha')
       await chaosCard.getByRole('button', { name: 'Publish', exact: true }).click()
       const chaosEditor = sellerPage.getByTestId('shelf-editor-chaos-db-ha')
-      await chaosEditor.getByRole('button', { name: /Auto-generate/i }).click()
+      await chaosEditor.locator('button', { hasText: /Auto-generate/i }).click()
       await chaosEditor.getByLabel('Unlock price (sats)').fill('210')
       await chaosEditor.getByRole('button', { name: /Publish to Store|Save & list/i }).click()
       await expect(sellerPage.locator('.toast')).toContainText(/Listed|Published/i)
@@ -314,7 +314,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       await expect(sellerPage.getByTestId('memory-body')).toContainText('2-of-3 quorum witness')
       const mktFooter = sellerPage.getByTestId('memory-market-footer')
       await expect(mktFooter).toBeVisible()
-      await mktFooter.getByRole('button', { name: /Sell in Store|Edit price/i }).click()
+      await mktFooter.getByRole('button', { name: /^(Sell( in Store)?|Edit price)$/i }).click()
       await mktFooter.getByLabel('Price (sats)').fill('45')
       await mktFooter.getByLabel('Reuse rights').selectOption('distill_resellable')
       await mktFooter.getByRole('button', { name: /Lock & list in Store|Save price/i }).click()
@@ -370,7 +370,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
 
       // Disconnected wallet gate is enforced on offer inspector
       await expect(buyerPage.getByTestId('inspector-brc100-gate')).toBeVisible()
-      await buyerPage.getByTestId('inspector-brc100-gate').getByRole('button', { name: 'Connect wallet' }).click()
+      await buyerPage.getByTestId('inspector-brc100-gate').getByRole('button', { name: /Connect (wallet|BSV Desktop)/i }).click()
 
       const reconnectSheet = buyerPage.locator('.sheet')
       await expect(reconnectSheet).toBeVisible()
@@ -382,7 +382,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       await reconnectSheet.locator('.close-btn').click()
 
       // Execute real cross-node atomic buy!
-      const unlockBtn = buyerPage.getByRole('button', { name: /Unlock knowledge pack \(45 sats\)/i })
+      const unlockBtn = buyerPage.getByRole('button', { name: /Unlock (knowledge )?pack[ ·(]+45 sats/i })
       await expect(unlockBtn).toBeVisible()
       await unlockBtn.click()
 
@@ -395,7 +395,7 @@ test.describe('10 · Two-Browser Chaotic Memory Lifecycle, Publish/Unpublish/Pau
       await expect(unlockedCard.getByRole('button', { name: /Helpful ✓/i })).toBeVisible()
 
       // Jump to bought Space & verify v3 prose + .bought-strip + cryptographic proof in Verify tab
-      await unlockedCard.getByRole('button', { name: /Open in Notes/i }).click()
+      await unlockedCard.getByRole('button', { name: /Open in (Spaces|Notes)/i }).click()
       const boughtCard = buyerPage.getByTestId('note-card').filter({ hasText: '2-of-3 quorum witness' }).first()
       await expect(boughtCard).toBeVisible()
       await boughtCard.getByTestId('note-history-btn').click()

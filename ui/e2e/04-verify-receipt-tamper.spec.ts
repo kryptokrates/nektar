@@ -28,25 +28,25 @@ test.describe('04 · Verify Tab, .receipt.json Bundle, Tamper Rejection & Invali
     await verifyIn.fill(receiptToken)
     await page.getByRole('button', { name: /^Check proof$/i }).click()
     await expect(page.locator('.ok-title')).toContainText(/Verified|Saved locally/i)
-    await expect(page.getByRole('button', { name: 'Download proof' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^(Download proof|Proof)$/i })).toBeEnabled()
 
     // 2. "Simulate a fake edit" MUST fail verification (verdict red) & show visual diff
     await page.getByRole('button', { name: /Simulate a fake edit/i }).click()
     await expect(page.locator('.ok-bar.bad')).toBeVisible()
     await expect(page.locator('.ok-title')).toContainText(/Tampering detected/i)
     await expect(page.getByTestId('tamper-demo-banner')).toContainText(/Before:.*Fake edit:/i)
-    await expect(page.getByRole('button', { name: 'Download proof' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: /^(Download proof|Proof)$/i })).toBeDisabled()
 
     // 3. Undo fake edit returns to valid verdict
     await page.getByRole('button', { name: /Undo fake edit/i }).first().click()
     await expect(page.locator('.ok-title')).toContainText(/Verified|Saved locally/i)
-    await expect(page.getByRole('button', { name: 'Download proof' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^(Download proof|Proof)$/i })).toBeEnabled()
 
     // 4. Invalid proof code reports "Invalid proof code" honestly
     await verifyIn.fill('nektarr1.badtoken')
     await page.getByRole('button', { name: /^Check proof$/i }).click()
     await expect(page.locator('.ok-title')).toContainText(/Invalid proof code/i)
-    await expect(page.getByRole('button', { name: 'Download proof' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: /^(Download proof|Proof)$/i })).toBeDisabled()
     guard.errors.splice(
       0,
       guard.errors.length,

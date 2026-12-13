@@ -6,3 +6,9 @@ import App from './App.svelte'
 initTheme()
 installCSRFHeaderInterceptor()
 mount(App, { target: document.getElementById('app')! })
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}

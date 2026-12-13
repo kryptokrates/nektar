@@ -6,6 +6,7 @@
     <title>Verify Receipt · nektar</title>
     <meta name="description" content="Check a Nektar .receipt.json in your browser with the same verifier code as the nektar CLI. Nothing is uploaded." />
     <meta name="theme-color" content="#161312" />
+    <link rel="manifest" href="../manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="../logo.svg?v=2" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -333,6 +334,12 @@
           tamperBtn.hidden = true;
         } else if (new URLSearchParams(location.search).get('sample') === '1') {
           $('sample-btn').click();
+        }
+
+        if ('serviceWorker' in navigator) {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('../sw.js').catch(() => {});
+          });
         }
       })();
     </script>

@@ -601,6 +601,26 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 		}
 		http.FileServer(http.FS(uiSub)).ServeHTTP(w, r)
 	}
+	serveSW := func(w http.ResponseWriter, r *http.Request) {
+		uiSub, err := fs.Sub(uiDistFS, "ui_dist")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := fs.ReadFile(uiSub, "sw.js")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Service-Worker-Allowed", "/")
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(data)
+		}
+	}
+	mux.HandleFunc("GET /sw.js", serveSW)
 	mux.HandleFunc("GET /assets/", serveUI)
 	mux.HandleFunc("HEAD /assets/", serveUI)
 	mux.HandleFunc("GET /{$}", serveUI)

@@ -7,11 +7,11 @@
     "url": "https://github.com/kryptokrates/nektar",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/kryptokrates/nektar:0.1.0",
+      "identifier": "ghcr.io/kryptokrates/nektar:0.2.0",
       "packageArguments": [
         {
           "type": "positional",

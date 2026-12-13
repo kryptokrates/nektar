@@ -52,6 +52,43 @@ func TestBuildServiceConfigMainnetDefaultAndArgs(t *testing.T) {
 	}
 }
 
+func TestBuildServiceConfigStripsLegacyZKEnvAndBuildsWindowsUserTask(t *testing.T) {
+	t.Setenv("NEKTAR_ZK_SRS_PATH", "/tmp/legacy-srs")
+	t.Setenv("NEKTAR_SPONSOR_NOTARIZE_URL", "https://nektar.run/hub/v1/notarize/root")
+
+	cfg, err := buildServiceConfig(serviceInstallOpts{
+		Name:         "nektar",
+		Network:      "main",
+		DataDir:      `C:\Users\Jane Doe\.nektar\main`,
+		ListenAddr:   "127.0.0.1:18420",
+		EnableMarket: true,
+		Executable:   `C:\Users\Jane Doe\AppData\Local\nektar\nektar.exe`,
+	})
+	if err != nil {
+		t.Fatalf("buildServiceConfig: %v", err)
+	}
+	if _, leaked := cfg.EnvVars["NEKTAR_ZK_SRS_PATH"]; leaked {
+		t.Fatalf("retired NEKTAR_ZK_SRS_PATH must not be forwarded into service EnvVars: %+v", cfg.EnvVars)
+	}
+	if cfg.EnvVars["NEKTAR_ENABLE_MARKET"] != "1" {
+		t.Fatalf("expected NEKTAR_ENABLE_MARKET=1 in service EnvVars, got %+v", cfg.EnvVars)
+	}
+	if cfg.EnvVars["NEKTAR_SPONSOR_NOTARIZE_URL"] != "https://nektar.run/hub/v1/notarize/root" {
+		t.Fatalf("expected NEKTAR_SPONSOR_NOTARIZE_URL passthrough, got %+v", cfg.EnvVars)
+	}
+
+	taskArgs := buildWindowsUserTaskCreateArgs(cfg)
+	joinedTask := strings.Join(taskArgs, " ")
+	for _, want := range []string{"/Create", "/F", "/SC ONLOGON", "/RL LIMITED", "/TN Nektar", "service autostart", "--enable-market"} {
+		if !strings.Contains(joinedTask, want) {
+			t.Fatalf("expected %q in schtasks args %q", want, joinedTask)
+		}
+	}
+	if got := windowsUserTaskName("canary/node 1"); got != "Nektar-canary-node-1" {
+		t.Fatalf("unexpected sanitized Windows task name: %q", got)
+	}
+}
+
 func TestServiceProgramStartStopLifecycle(t *testing.T) {
 	var started atomic.Bool
 	var stopped atomic.Bool

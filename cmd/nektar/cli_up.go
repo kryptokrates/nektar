@@ -472,14 +472,15 @@ func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonO
 		}
 	}
 	p, startedBySvc, iErr := installNektarService(serviceInstallOpts{
-		Name:       "nektar",
-		Network:    opts.Network,
-		Confirm:    opts.Confirm,
-		DataDir:    targetDir,
-		ListenAddr: opts.Listen,
-		WalletMode: opts.WalletMode,
-		WithHub:    opts.WithHub,
-		Executable: exePath,
+		Name:         "nektar",
+		Network:      opts.Network,
+		Confirm:      opts.Confirm,
+		DataDir:      targetDir,
+		ListenAddr:   opts.Listen,
+		WalletMode:   opts.WalletMode,
+		WithHub:      opts.WithHub,
+		EnableMarket: opts.EnableMarket,
+		Executable:   exePath,
 	})
 	if iErr != nil {
 		return nil, "", iErr.Error()

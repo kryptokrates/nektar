@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Nektar per-user Windows MSI installer (WiX Toolset v4 — zero UAC / zero Administrator required).
+  Build:
+    wix build -d Version=0.2.0 -d BinDir=dist packaging/windows/nektar.wxs -o nektar-windows-amd64.msi
+-->
+<?ifndef Version ?>
+  <?define Version = "0.2.0" ?>
+<?endif?>
+<?ifndef BinDir ?>
+  <?define BinDir = "dist" ?>
+<?endif?>
+
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Nektar"
+    Manufacturer="Nektar Project"
+    Version="$(var.Version)"
+    UpgradeCode="9C8E4B52-6F14-4C9E-A3E7-82B1907D42E1"
+    Scope="perUser"
+    Language="1033"
+    Compressed="yes">
+
+    <SummaryInformation
+      Description="Nektar — Private memory and verifiable execution traces across AI apps"
+      Manufacturer="Nektar Project" />
+
+    <MajorUpgrade
+      DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+      Schedule="afterInstallInitialize" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="nektar" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Nektar" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="NektarComponents" Directory="INSTALLFOLDER">
+      <Component Id="NektarExecutable" Guid="3D7A5E18-4B2C-4E81-91F6-6A4E92D31C05">
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\Nektar"
+          Name="InstallDir"
+          Type="string"
+          Value="[INSTALLFOLDER]"
+          KeyPath="yes" />
+        <File Id="NektarExe" Source="$(var.BinDir)\nektar.exe" Checksum="yes" />
+        <Environment
+          Id="NektarUserPath"
+          Name="PATH"
+          Value="[INSTALLFOLDER]"
+          Permanent="no"
+          Part="last"
+          Action="set"
+          System="no" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="NektarStartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="7B1F94C2-58A0-4B19-83E4-2D90A1C65F12">
+      <Shortcut
+        Id="StartNektarShortcut"
+        Name="Nektar"
+        Description="Start Nektar background daemon, wire AI apps, and open the local dashboard"
+        Target="[INSTALLFOLDER]nektar.exe"
+        Arguments="up --install-service"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="CleanApplicationProgramsFolder" On="uninstall" />
+      <RegistryValue
+        Root="HKCU"
+        Key="Software\Nektar"
+        Name="StartMenuInstalled"
+        Type="integer"
+        Value="1"
+        KeyPath="yes" />
+    </Component>
+
+    <Feature Id="MainFeature" Title="Nektar" Level="1">
+      <ComponentGroupRef Id="NektarComponents" />
+      <ComponentRef Id="NektarStartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

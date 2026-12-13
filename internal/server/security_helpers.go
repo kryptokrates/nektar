@@ -330,7 +330,7 @@ func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) b
 // HSTS is emitted when the request arrives over HTTPS (direct TLS, trusted X-Forwarded-Proto,
 // or configured https:// PublicURL).
 func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
-	const defaultCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+	const defaultCSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")

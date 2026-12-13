@@ -1,7 +1,7 @@
 {
   "name": "Nektar",
   "short_name": "Nektar",
-  "description": "Verifiable, encrypted agent memory and AI knowledge market anchored on BSV.",
+  "description": "Private memory and verifiable execution traces across all your AI apps, anchored on BSV.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#161413",
@@ -47,10 +47,6 @@
       {
         "basket": "nektar anchors",
         "description": "Track live Rúnar NektarAnchor memory anchor singletons"
-      },
-      {
-        "basket": "nektar vaults",
-        "description": "Track funded NektarAgentVault and NektarCheckpointBond covenants"
       },
       {
         "basket": "nektar escrows",

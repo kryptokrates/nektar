@@ -94,6 +94,23 @@ func TestMemoryHyperlinksSPARoutesHydrationAndBacklinks(t *testing.T) {
 	if pgResp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected removed /playground route to return 404, got %d", pgResp.StatusCode)
 	}
+	pwaManifestResp, err := http.Get(ts.URL + "/manifest.webmanifest")
+	if err != nil {
+		t.Fatalf("GET /manifest.webmanifest: %v", err)
+	}
+	pwaManifestResp.Body.Close()
+	if pwaManifestResp.StatusCode != http.StatusOK || !strings.Contains(pwaManifestResp.Header.Get("Content-Type"), "application/manifest+json") {
+		t.Fatalf("expected 200 application/manifest+json for /manifest.webmanifest, got status=%d ct=%q", pwaManifestResp.StatusCode, pwaManifestResp.Header.Get("Content-Type"))
+	}
+	swResp, err := http.Get(ts.URL + "/sw.js")
+	if err != nil {
+		t.Fatalf("GET /sw.js: %v", err)
+	}
+	swBody, _ := io.ReadAll(swResp.Body)
+	swResp.Body.Close()
+	if swResp.StatusCode != http.StatusOK || !strings.Contains(swResp.Header.Get("Content-Type"), "application/javascript") || !strings.Contains(string(swBody), "nektar-shell") {
+		t.Fatalf("expected 200 application/javascript for /sw.js, got status=%d ct=%q", swResp.StatusCode, swResp.Header.Get("Content-Type"))
+	}
 	promResp, err := http.Get(ts.URL + "/metrics")
 	if err != nil {
 		t.Fatalf("GET /metrics: %v", err)

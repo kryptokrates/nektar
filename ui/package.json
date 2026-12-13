@@ -1,7 +1,7 @@
 {
   "name": "nektar-dashboard-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Nektar local workspace for provable AI Memories, Capsules, Hubs, and Receipts.",
   "type": "module",
   "scripts": {
@@ -14,7 +14,8 @@
   },
   "knip": {
     "entry": [
-      "lib/*.test.ts"
+      "lib/*.test.ts",
+      "public/sw.js"
     ],
     "ignoreBinaries": [
       "go"

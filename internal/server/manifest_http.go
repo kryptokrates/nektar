@@ -57,6 +57,7 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 		}
 	}
 	mux.HandleFunc("GET /app.webmanifest", serveAsset("manifest.json", "application/manifest+json; charset=utf-8"))
+	mux.HandleFunc("GET /manifest.webmanifest", serveAsset("manifest.json", "application/manifest+json; charset=utf-8"))
 	if a.cfg.Hub != nil || strings.TrimSpace(a.cfg.OverlayOrigin) != "" || strings.TrimSpace(os.Getenv("NEKTAR_OVERLAY_ORIGIN")) != "" {
 		mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("format") == "pwa" {

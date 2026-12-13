@@ -116,7 +116,8 @@ Supported `--client` targets (21 clients): `auto`, `claude`, `claude-desktop`, `
 | `prove` | `nektar prove <query-or-nektarr1-token> [-memory M -seq N] [-o receipt.json] [--allow-unanchored]` — Export standalone `.receipt.json` `AuditBundle`. |
 | `verify` | `nektar verify <receipt.json \| nektarr1.* \| file.nkt> [-network NET] [--offline-structural] [--json]` — Standalone zero-SQLite proof verification. |
 | `status` / `wallet` | `nektar status [--json]` / `nektar wallet <status\|address --qr\|sync\|fund\|send\|sweep\|recovery\|network>` — Node diagnostics & BRC-100 custody. |
-| `ask` / `hook` / `mem` / `doctor` / `ops` | Extended terminal Q&A, lifecycle hook runner, Git Space VCS + `> [!LOCK]` plan sync + `compact-traces`, pre-flight health, `NKTBAK02` backups, and per-user OS service supervision (`nektar help --all`). |
+| `ask` / `hook` / `mem` / `doctor` / `ops` | `nektar mem <list\|commit\|log\|diff\|tree\|branch\|merge\|watch>` + terminal Q&A, lifecycle hook runner, pre-flight health, `NKTBAK02` backups, and per-user OS service supervision (`nektar help --all`). |
+| `market` / `hub` / `handle` *(opt-in `--enable-market`)* | `nektar market search`, `nektar market buy`, `nektar market sell`, `nektar hub up`, `nektar hub join`, and `nektar handle claim\|resolve` — Opt-in manual `.nkt` Pack trading, zero-Docker LightBSV Overlay Hubs, and SPV handles. |
 
 ---
 

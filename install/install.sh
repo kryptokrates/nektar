@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# nektar v0.1 zero-Docker native installer (macOS & Linux):
+# nektar v0.2 zero-Docker native installer (macOS & Linux):
 #   curl -fsSL https://nektar.run/install.sh | sh
 #   curl -fsSL https://nektar.run/install.sh | sh -s -- --testnet
 #   curl -fsSL https://nektar.run/install.sh | sh -s -- --no-up
@@ -115,7 +115,7 @@ esac
 
 mkdir -p "$BIN_DIR"
 
-printf '\n== nektar v0.1 install (native single static Go binary — zero Docker, zero Node.js) ==\n'
+printf '\n== nektar v0.2 install (native single static Go binary — zero Docker, zero Node.js) ==\n'
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"
 arch="$(uname -m)"
 case "${os}-${arch}" in
@@ -174,7 +174,7 @@ ver_line="$("$BIN_DIR/nektar" version 2>/dev/null | head -n 1 || true)"
 if [ -n "$ver_line" ]; then
   printf '✓ installed native %s → %s/nektar\n' "$ver_line" "$BIN_DIR"
 else
-  printf '✓ installed native nektar v0.1 → %s/nektar\n' "$BIN_DIR"
+  printf '✓ installed native nektar v0.2 → %s/nektar\n' "$BIN_DIR"
 fi
 
 persist_path() {

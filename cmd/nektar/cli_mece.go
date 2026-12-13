@@ -41,6 +41,8 @@ var memSubcommands = map[string]func([]string) error{
 	"watch":       cmdWatch,
 	"unwatch":     cmdUnwatch,
 	"unseal":      cmdUnseal,
+	"unlock":      cmdUnseal, // user-facing name: put Locked text back into a .md file
+	"share":       cmdShare,  // Memory Pack (.nkt) with preview, secret/PII exclusion
 	"embed":       cmdEmbed,
 }
 
@@ -79,7 +81,9 @@ Version Control (Git-style):
 Capsules, Ingest & Sync:
   nektar mem export|import        Export or SPV-verify + 3-way merge a .nkt Capsule
   nektar mem ingest               Ingest local folder, vault, or file (--dry-run)
-  nektar mem watch|unwatch        Sync local Markdown (.md) plans & Only Me secrets into a Memory
+  nektar mem share <space>        Share a Space as a Memory Pack (.nkt) with preview (--dry, --include-flagged, --yes)
+  nektar mem watch|unwatch        Sync local Markdown (.md) plans; > [!LOCK] blocks become Locked notes (--dry to preview)
+  nektar mem unlock <file.md>     Put Locked text back into a Markdown file (alias: unseal)
   nektar mem embed                Configure local neural semantic embeddings (status|setup|set|reindex|test)`)
 }
 

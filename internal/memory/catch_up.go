@@ -237,11 +237,6 @@ func (s *Service) collectCatchUpDeltaCommits(headHash string, stopSet map[string
 	return out
 }
 
-// ResolveWorkspaceMemoryForCWD returns the default memory name for a working directory.
-func (s *Service) ResolveWorkspaceMemoryForCWD(_ string) string {
-	return "default"
-}
-
 // CatchUp returns topological commit-DAG deltas committed after the caller's Git CommitHash
 // (`SinceCommit` or session watermark) while strictly enforcing Cedar + CLKA (L0/L25/L80) clearance.
 func (s *Service) CatchUp(ctx context.Context, in CatchUpInput) (*CatchUpResult, error) {

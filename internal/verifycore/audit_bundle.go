@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
-	"github.com/kryptokrates/nektar/internal/bstack"
+	"github.com/kryptokrates/nektar/internal/artifactsig"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -655,7 +655,7 @@ func verifyAuditSignerHandle(ctx context.Context, bundle *AuditBundle, rcpHash s
 			return false, "incomplete signerIdentityPub/signerIdentitySig binding"
 		}
 		payload := auditIdentityBindPayload(bundle.Receipt.IssuerPub, rcpHash, handle)
-		if err := bstack.VerifyArtifactRaw(idPub, idSig, tagAuditIdentityBindV1, payload); err != nil {
+		if err := artifactsig.VerifyRaw(idPub, idSig, tagAuditIdentityBindV1, payload); err != nil {
 			return false, fmt.Sprintf("signerIdentitySig invalid for %s: %v", idPub, err)
 		}
 		out.SignerIdentityPub = idPub

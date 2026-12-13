@@ -85,7 +85,14 @@ func NewEngine(cfg Config) (*Engine, error) {
 	}
 	repo := strings.TrimSpace(cfg.Repo)
 	if repo == "" {
-		repo = DeriveProjectMemoryName(absRoot)
+		// Same Space as hooks and `remember` from this folder: project/<slug> (or a legacy folder-named Space).
+		if projRoot := memory.FindProjectRoot(absRoot); projRoot != "" {
+			repo = cfg.Memory.ResolveWorkspaceMemoryForCWD(absRoot)
+		} else if sp := memory.ResolveProjectSpace(absRoot, cfg.Memory.UserShardExists); sp != "" {
+			repo = sp
+		} else {
+			repo = DeriveProjectMemoryName(absRoot)
+		}
 	}
 	if err := memory.ValidateShardName(repo, false); err != nil {
 		return nil, err

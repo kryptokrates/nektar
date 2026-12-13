@@ -17,6 +17,7 @@ import (
 	"github.com/lightwebinc/bcommon/cbor"
 	"github.com/lightwebinc/bcommon/record"
 
+	"github.com/kryptokrates/nektar/internal/artifactsig"
 	"github.com/kryptokrates/nektar/internal/core"
 )
 
@@ -173,11 +174,11 @@ type OfferAd struct {
 	Exp             int64           `json:"exp"`
 	PayloadFormat   string          `json:"payloadFormat,omitempty"` // "nkt" for self-verifying .nkt capsule delivery
 	// RFC-003 non-critical odd extension keys (101..113): Gear 1 & Gear 2 Zero-Knowledge Blind-Purchase proofs.
-	ZKScheme         string      `json:"zkScheme,omitempty"`         // "plonk-bn254-v1" | "groth16-bn254-v1"
-	ZKProofCBOR      []byte      `json:"zkProofCbor,omitempty"`      // canonical CBOR zk.ProofEnvelope (<= 2 KiB)
-	CiphertextMode   string      `json:"ciphertextMode,omitempty"`   // "brc369" | "poseidon2-aead-v1" | "poseidon2-chunk-v1"
-	VerdictOutpoint  string      `json:"verdictOutpoint,omitempty"`  // Gear 2 ClaimVerdict "<txid>:<vout>"
-	VerdictBEEF      []byte      `json:"verdictBeef,omitempty"`      // Gear 2 ClaimVerdict BEEF bytes
+	ZKScheme         string            `json:"zkScheme,omitempty"`         // "plonk-bn254-v1" | "groth16-bn254-v1"
+	ZKProofCBOR      []byte            `json:"zkProofCbor,omitempty"`      // canonical CBOR zk.ProofEnvelope (<= 2 KiB)
+	CiphertextMode   string            `json:"ciphertextMode,omitempty"`   // "brc369" | "poseidon2-aead-v1" | "poseidon2-chunk-v1"
+	VerdictOutpoint  string            `json:"verdictOutpoint,omitempty"`  // Gear 2 ClaimVerdict "<txid>:<vout>"
+	VerdictBEEF      []byte            `json:"verdictBeef,omitempty"`      // Gear 2 ClaimVerdict BEEF bytes
 	ZKAnchorMetaJSON string            `json:"zkAnchorMetaJson,omitempty"` // JSON store.BatchAnchorZKMeta for pre-pay VerifyAnchorMetaV2
 	ZKNonce          string            `json:"zkNonce,omitempty"`          // 16-byte hex anti-replay offer nonce bound into OfferBindHash
 	RoyaltySplits    []core.PayeeShare `json:"royaltySplits,omitempty"`    // optional multi-payee basis-point splits settled atomically in 1 BRC-29 tx
@@ -186,32 +187,32 @@ type OfferAd struct {
 
 // PackRef advertises a content-addressed CHIRP shard pack (or ontology/bridge repo) in a signed AnnounceAd.
 type PackRef struct {
-	Shard                 string      `json:"shard"`
-	Domains               []string    `json:"domains,omitempty"`
-	ChirpURL              string      `json:"chirpUrl"`
-	RootHex               string      `json:"rootHex,omitempty"`
-	OntologyID            string      `json:"ontologyId,omitempty"`
-	TargetOntologyID      string      `json:"targetOntologyId,omitempty"` // populated for cross-ontology Bridge Shards
-	Count                 int         `json:"count,omitempty"`
-	Grade                 string      `json:"grade,omitempty"`                 // NMU-1 highest provable grade in shard
-	UnitCount             uint32      `json:"unitCount,omitempty"`             // NMU-1 verified units per pack/average
-	PricingMode           string      `json:"pricingMode,omitempty"`           // primary pricing mode (spot | per_query | subscription)
-	EnabledModes          []string    `json:"enabledModes,omitempty"`          // independent enabled modes for multi-mode listings
-	PriceSats             uint64      `json:"priceSats,omitempty"`             // spot ask in sats
-	SatsPer1kUnits        uint64      `json:"satsPer1kUnits,omitempty"`        // normalized spot unit price (milli-sats/triple)
-	QueryPriceSats        uint64      `json:"queryPriceSats,omitempty"`        // per_query metered recall ask (BRC-105 402)
-	SubscriptionPriceSats uint64      `json:"subscriptionPriceSats,omitempty"` // subscription feed ask
-	SubscriptionSec       int64       `json:"subscriptionSec,omitempty"`       // subscription window duration in seconds
-	FreshnessClass        string      `json:"freshnessClass,omitempty"`
-	UsageRights           string      `json:"usageRights,omitempty"`
-	QueryEndpoint         string      `json:"queryEndpoint,omitempty"` // POST /v1/market/query URL
-	FeedEndpoint          string      `json:"feedEndpoint,omitempty"`  // GET /v1/market/feeds/{shard} SSE URL
+	Shard                 string   `json:"shard"`
+	Domains               []string `json:"domains,omitempty"`
+	ChirpURL              string   `json:"chirpUrl"`
+	RootHex               string   `json:"rootHex,omitempty"`
+	OntologyID            string   `json:"ontologyId,omitempty"`
+	TargetOntologyID      string   `json:"targetOntologyId,omitempty"` // populated for cross-ontology Bridge Shards
+	Count                 int      `json:"count,omitempty"`
+	Grade                 string   `json:"grade,omitempty"`                 // NMU-1 highest provable grade in shard
+	UnitCount             uint32   `json:"unitCount,omitempty"`             // NMU-1 verified units per pack/average
+	PricingMode           string   `json:"pricingMode,omitempty"`           // primary pricing mode (spot | per_query | subscription)
+	EnabledModes          []string `json:"enabledModes,omitempty"`          // independent enabled modes for multi-mode listings
+	PriceSats             uint64   `json:"priceSats,omitempty"`             // spot ask in sats
+	SatsPer1kUnits        uint64   `json:"satsPer1kUnits,omitempty"`        // normalized spot unit price (milli-sats/triple)
+	QueryPriceSats        uint64   `json:"queryPriceSats,omitempty"`        // per_query metered recall ask (BRC-105 402)
+	SubscriptionPriceSats uint64   `json:"subscriptionPriceSats,omitempty"` // subscription feed ask
+	SubscriptionSec       int64    `json:"subscriptionSec,omitempty"`       // subscription window duration in seconds
+	FreshnessClass        string   `json:"freshnessClass,omitempty"`
+	UsageRights           string   `json:"usageRights,omitempty"`
+	QueryEndpoint         string   `json:"queryEndpoint,omitempty"` // POST /v1/market/query URL
+	FeedEndpoint          string   `json:"feedEndpoint,omitempty"`  // GET /v1/market/feeds/{shard} SSE URL
 	// Non-critical odd CBOR extension keys (101..109): Pay-Per-Call Buyer-TEE WASM Skill discovery.
-	SkillName      string      `json:"skillName,omitempty"`
-	SkillVersion   string      `json:"skillVersion,omitempty"`
-	WasmSHA256     string      `json:"wasmSha256,omitempty"`
-	CallPriceSats  uint64      `json:"callPriceSats,omitempty"`
-	SkillUnsealURL string      `json:"skillUnsealUrl,omitempty"`
+	SkillName      string `json:"skillName,omitempty"`
+	SkillVersion   string `json:"skillVersion,omitempty"`
+	WasmSHA256     string `json:"wasmSha256,omitempty"`
+	CallPriceSats  uint64 `json:"callPriceSats,omitempty"`
+	SkillUnsealURL string `json:"skillUnsealUrl,omitempty"`
 	// Non-critical odd CBOR extension keys (111..115): Blind-trade trust metadata (scrubbed description, safe preview, bond).
 	Description   string      `json:"description,omitempty"`
 	PreviewSample string      `json:"previewSample,omitempty"`
@@ -229,15 +230,15 @@ type SignedAttestation struct {
 
 // AttestationAd wraps a signed canonical CBOR `nektarrep1.*` token for overlay broadcast & ls_nektar lookup.
 type AttestationAd struct {
-	AttestHash      string      `json:"attestHash"`
-	Role            string      `json:"role"` // buyer_rates_seller | seller_rates_buyer
-	Pub             string      `json:"pub"`  // issuer compressed pubkey (33-byte hex)
-	SubjectPub      string      `json:"subjectPub"`
-	Net             string      `json:"net"`
-	Domains         []string    `json:"domains,omitempty"`
-	OntologyID      string      `json:"ontologyId,omitempty"`
-	DealID          string      `json:"dealId"`
-	DealReceiptHash string      `json:"dealReceiptHash"`
+	AttestHash        string      `json:"attestHash"`
+	Role              string      `json:"role"` // buyer_rates_seller | seller_rates_buyer
+	Pub               string      `json:"pub"`  // issuer compressed pubkey (33-byte hex)
+	SubjectPub        string      `json:"subjectPub"`
+	Net               string      `json:"net"`
+	Domains           []string    `json:"domains,omitempty"`
+	OntologyID        string      `json:"ontologyId,omitempty"`
+	DealID            string      `json:"dealId"`
+	DealReceiptHash   string      `json:"dealReceiptHash"`
 	Token             string      `json:"token"` // nektarrep2.<base64url>
 	CompositeBP       int64       `json:"compositeBp"`
 	Exp               int64       `json:"exp"`                         // unix ms
@@ -623,40 +624,7 @@ func SignArtifactWithWallet(ctx context.Context, w BRC100SignatureCreator, artif
 // checking root-key ECDSA first (for persisted .nkt capsules & ads) and BRC-43 CounterpartyAnyone
 // ([1, "nektar"], key "artifact") derived from pubHex for BRC-100 client wallets.
 func VerifyArtifactRaw(pubHex, sigHex string, tag, canonCBOR []byte) error {
-	if len(tag) == 0 || len(canonCBOR) == 0 {
-		return errors.New("bstack: domain tag and canonical CBOR required")
-	}
-	digest := core.DSHA256(core.Concat(tag, canonCBOR))
-	if err := core.FastVerifyStrictHex(pubHex, sigHex, digest); err == nil {
-		return nil
-	} else if errors.Is(err, core.ErrNonCanonicalPubKey) || errors.Is(err, core.ErrNonCanonicalDER) || errors.Is(err, core.ErrHighSSignature) {
-		return err
-	}
-	pub, _, err := core.ParseStrictCompressedPubKey(pubHex)
-	if err != nil {
-		return err
-	}
-	sig, err := core.ParseStrictLowSDER(sigHex)
-	if err != nil {
-		return err
-	}
-	anyone, err := anyoneProtoWallet()
-	if err != nil {
-		return errors.New("bstack: artifact signature invalid")
-	}
-	vres, vErr := anyone.VerifySignature(context.Background(), sdkwallet.VerifySignatureArgs{
-		EncryptionArgs: sdkwallet.EncryptionArgs{
-			ProtocolID:   Protocol,
-			KeyID:        ArtifactKeyID,
-			Counterparty: sdkwallet.Counterparty{Type: sdkwallet.CounterpartyTypeOther, Counterparty: pub},
-		},
-		Data:      digest,
-		Signature: sig,
-	}, Originator)
-	if vErr != nil || vres == nil || !vres.Valid {
-		return errors.New("bstack: artifact signature invalid")
-	}
-	return nil
+	return artifactsig.VerifyRaw(pubHex, sigHex, tag, canonCBOR)
 }
 
 // SignArtifact canonically signs any registered SignedCBORArtifact under its explicit domain-separation tag.

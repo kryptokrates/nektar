@@ -51,11 +51,11 @@ func (tb *Toolbox) SaveDockVaultAccess(cfg DockVaultAccess) error {
 	return tb.mem.DB().SetJSON(dockVaultAccessKVKey, cfg)
 }
 
-// ResolveDockedClientClearance returns DefaultDockedAppClearance (25 = "My AI Apps") by default,
-// or VaultUnlockedClearance (80 = "Only Me") if the operator unlocked Vault access globally or for rawClient.
+// ResolveDockedClientClearance returns the app's current clearance from its DockGrant: L25 by default,
+// L80 while a (time-limited or permanent) Locked unlock is active. Legacy "Allow Only Me" unlocks are
+// honored as permanent Locked grants.
 func (tb *Toolbox) ResolveDockedClientClearance(rawClient string) int {
-	cfg := tb.LoadDockVaultAccess()
-	return evalDockVaultClearance(cfg, rawClient)
+	return tb.DockGrantFor(rawClient).Clearance(time.Now())
 }
 
 // ResolveUnboundDockClearance returns the clearance for a legacy unbound dock-token (without an HMAC
@@ -73,10 +73,12 @@ func (tb *Toolbox) ResolveUnboundDockClearance() int {
 // (used by offline `nektar hook` invocations when no live daemon is running).
 func ResolveDockedClientClearanceFromDB(mem *memory.Service, rawClient string) int {
 	var cfg DockVaultAccess
+	grants := map[string]DockGrant{}
 	if mem != nil && mem.DB() != nil {
 		_, _ = mem.DB().GetJSON(dockVaultAccessKVKey, &cfg)
+		_, _ = mem.DB().GetJSON(dockGrantsKVKey, &grants)
 	}
-	return evalDockVaultClearance(cfg, rawClient)
+	return dockGrantFromStores(grants, cfg, rawClient).Clearance(time.Now())
 }
 
 func evalDockVaultClearance(cfg DockVaultAccess, rawClient string) int {
@@ -116,6 +118,7 @@ func (a *App) registerDockAndLaunchRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/dock/detect", a.withAuth(http.HandlerFunc(a.handleDockDetect)))
 	mux.Handle("POST /v1/dock/apply", a.withOperatorAuth(http.HandlerFunc(a.handleDockApply)))
 	mux.Handle("POST /v1/dock/access", a.withOperatorAuth(http.HandlerFunc(a.handleDockAccess)))
+	a.registerDockGrantRoutes(mux)
 	mux.Handle("POST /v1/dock/probe", a.withAuth(http.HandlerFunc(a.handleDockProbe)))
 	mux.Handle("POST /v1/dock/verify", a.withAuth(http.HandlerFunc(a.handleDockVerify)))
 	mux.Handle("GET /v1/hubs", a.withAuth(http.HandlerFunc(a.handleHubsDirectory)))
@@ -287,6 +290,17 @@ func (a *App) handleDockAccess(w http.ResponseWriter, r *http.Request) {
 			cfg.Clients[cid] = true
 		} else {
 			delete(cfg.Clients, cid)
+		}
+		// Keep the DockGrant in sync: the dashboard "Allow Locked" toggle is a permanent Locked unlock.
+		g := a.toolbox.DockGrantFor(cid)
+		if *in.AllowVault {
+			g.LockedUntil = LockedForever
+		} else {
+			g.LockedUntil = 0
+		}
+		if err := a.toolbox.SaveDockGrant(g); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
 		}
 	}
 	if err := a.toolbox.SaveDockVaultAccess(cfg); err != nil {

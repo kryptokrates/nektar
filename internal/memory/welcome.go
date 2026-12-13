@@ -64,6 +64,10 @@ func (s *Service) ListUserShards() ([]string, error) {
 // RecallAllShards recalls across every readable non-system shard when RecallInput.Shard is omitted,
 // returning ONLY shard names visible to the caller's Principal (never leaking private shard names).
 func (s *Service) RecallAllShards(ctx context.Context, in RecallInput) ([]string, []RecalledFragment, error) {
+	return s.recallAllShardsFiltered(ctx, in)
+}
+
+func (s *Service) recallAllShardsCore(ctx context.Context, in RecallInput) ([]string, []RecalledFragment, error) {
 	if strings.TrimSpace(in.Shard) == "" {
 		if m := strings.TrimSpace(in.Memory); m != "" {
 			in.Shard = m
@@ -90,10 +94,10 @@ func (s *Service) RecallAllShards(ctx context.Context, in RecallInput) ([]string
 	if !in.IncludeCode {
 		excludePrefixes = append(append([]string(nil), excludePrefixes...), "code-")
 	}
-	if len(excludePrefixes) > 0 {
+	if len(excludePrefixes) > 0 || len(in.excludeExact) > 0 {
 		filtered := make([]string, 0, len(shards))
 		for _, sh := range shards {
-			if !hasExcludedShardPrefix(sh, excludePrefixes) {
+			if !hasExcludedShardPrefix(sh, excludePrefixes) && !in.excludeExact[sh] {
 				filtered = append(filtered, sh)
 			}
 		}

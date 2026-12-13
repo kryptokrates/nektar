@@ -143,28 +143,30 @@
         const restoreBtn = $('restore-btn');
 
         let originalJson = '';
-        let worker = null;
+        const workers = {};
         let seq = 0;
         const pending = new Map();
 
-        // Lazily boot the js/wasm verifier in a Web Worker (prefetched on dragenter / idle).
-        function getWorker() {
-          if (worker) return worker;
-          worker = new Worker('./verify.worker.js');
-          worker.onmessage = (e) => {
+        // Lazily boot the js/wasm verifier in a Web Worker (lite build prefetched on dragenter / idle;
+        // the full build with the language model is only fetched when a receipt needs it).
+        function getWorker(build) {
+          if (workers[build]) return workers[build];
+          const w = new Worker(build === 'full' ? './verify.worker.js?build=full' : './verify.worker.js');
+          w.onmessage = (e) => {
             const { id, result, error } = e.data || {};
             const p = pending.get(id);
             if (!p) return;
             pending.delete(id);
             error ? p.reject(new Error(error)) : p.resolve(result);
           };
-          return worker;
+          workers[build] = w;
+          return w;
         }
-        function call(msg) {
+        function call(msg, build = 'lite') {
           const id = ++seq;
           return new Promise((resolve, reject) => {
             pending.set(id, { resolve, reject });
-            getWorker().postMessage({ id, ...msg });
+            getWorker(build).postMessage({ id, ...msg });
           });
         }
         const warm = () => { call({ warm: true }).catch(() => {}); };
@@ -213,7 +215,7 @@
           } else {
             setStatus('ok', 'Unchanged since it was saved');
           }
-          resMeta.textContent = (r.elapsedMs ?? 0) + ' ms · checked in your browser';
+          resMeta.textContent = (r.elapsedMs ?? 0) + ' ms · checked in your browser' + (r.build === 'full' ? ' (full verifier)' : '');
           resAnswer.textContent = ok ? (r.answer || '') : (r.reason || 'Verification failed.');
 
           if (ok) {
@@ -263,7 +265,12 @@
           setStatus('warn', 'Checking…');
           resMeta.textContent = 'Loading verifier…';
           try {
-            const r = await call({ text: raw });
+            let r = await call({ text: raw });
+            if (r && r.needsFullVerifier) {
+              setStatus('warn', 'Checking with the full verifier…');
+              resMeta.textContent = 'This receipt needs the language-model check · loading full verifier…';
+              r = await call({ text: raw }, 'full');
+            }
             render(r, raw);
           } catch (err) {
             setStatus('bad', 'Verifier failed to load');

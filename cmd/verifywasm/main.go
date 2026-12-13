@@ -24,18 +24,21 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 type verifyResult struct {
 	*verifycore.AuditBundleVerification
-	Mode            string `json:"mode"`
-	HeadersVerified bool   `json:"headersVerified"`
-	HeadersNote     string `json:"headersNote"`
-	ElapsedMs       int64  `json:"elapsedMs"`
-	ParseError      string `json:"parseError,omitempty"`
-	Answer          string `json:"answer,omitempty"`
-	Sources         []any  `json:"sources,omitempty"`
+	Mode              string `json:"mode"`
+	HeadersVerified   bool   `json:"headersVerified"`
+	HeadersNote       string `json:"headersNote"`
+	ElapsedMs         int64  `json:"elapsedMs"`
+	ParseError        string `json:"parseError,omitempty"`
+	Answer            string `json:"answer,omitempty"`
+	Sources           []any  `json:"sources,omitempty"`
+	NeedsFullVerifier bool   `json:"needsFullVerifier,omitempty"`
+	Build             string `json:"build"`
 }
 
 const headersNote = "Structural check: bundle hash, signatures, Merkle inclusion and grounding verified in your browser. " +
@@ -43,7 +46,7 @@ const headersNote = "Structural check: bundle hash, signatures, Merkle inclusion
 
 func verifyReceipt(text string) string {
 	t0 := time.Now()
-	out := verifyResult{Mode: "structural", HeadersNote: headersNote}
+	out := verifyResult{Mode: "structural", HeadersNote: headersNote, Build: buildName()}
 	var bundle verifycore.AuditBundle
 	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &bundle); err != nil {
 		out.AuditBundleVerification = &verifycore.AuditBundleVerification{Verdict: "red", Reason: "not a valid .receipt.json AuditBundle"}
@@ -52,12 +55,24 @@ func verifyReceipt(text string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	nlpBefore := reasoning.NLPHeuristicCalls()
 	ver, err := verifycore.VerifyAuditBundle(ctx, &bundle, verifycore.AuditVerifyOptions{
 		OfflineStructural: true,
 		AllowUnanchored:   true,
 	})
 	if err != nil {
 		ver = &verifycore.AuditBundleVerification{Verdict: "red", Reason: err.Error()}
+	}
+	// The lite build omits the statistical POS/NER model. If this receipt's grounding check needed it,
+	// discard the lite verdict entirely and ask the caller to re-run with the full build, so the
+	// browser never reports a verdict that could differ from `nektar verify`.
+	if reasoning.LiteNLPBuild && reasoning.NLPHeuristicCalls() != nlpBefore {
+		out.AuditBundleVerification = &verifycore.AuditBundleVerification{
+			Verdict: "pending",
+			Reason:  "this receipt needs the full verifier (language-model grounding check)",
+		}
+		out.NeedsFullVerifier = true
+		return encode(out, t0)
 	}
 	out.AuditBundleVerification = ver
 	out.Answer = bundle.Receipt.Answer
@@ -88,8 +103,15 @@ func main() {
 		return verifyReceipt(args[0].String())
 	}))
 	js.Global().Set("nektarVerifierInfo", js.FuncOf(func(js.Value, []js.Value) any {
-		b, _ := json.Marshal(map[string]string{"version": buildinfo.CleanVersion(), "mode": "structural"})
+		b, _ := json.Marshal(map[string]string{"version": buildinfo.CleanVersion(), "mode": "structural", "build": buildName()})
 		return string(b)
 	}))
 	select {}
+}
+
+func buildName() string {
+	if reasoning.LiteNLPBuild {
+		return "lite"
+	}
+	return "full"
 }

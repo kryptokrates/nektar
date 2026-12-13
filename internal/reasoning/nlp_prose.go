@@ -1,24 +1,20 @@
+//go:build !nektar_lite
+
 package reasoning
 
 import (
 	"strings"
 	"sync"
-	"unicode"
 
 	prose "github.com/tsawler/prose/v3"
 )
 
+// LiteNLPBuild reports whether this binary was built without the embedded prose POS/NER model.
+const LiteNLPBuild = false
+
 var (
 	proseModelOnce sync.Once
 	proseModelInst *prose.Model
-
-	proseFunctionWords = map[string]bool{
-		"am": true, "auch": true, "auf": true, "bei": true, "das": true, "dem": true,
-		"den": true, "der": true, "des": true, "die": true, "ein": true, "eine": true,
-		"einem": true, "einen": true, "einer": true, "es": true, "für": true, "im": true,
-		"ist": true, "mit": true, "oder": true, "sind": true, "über": true, "und": true,
-		"unter": true, "von": true, "wer": true, "wie": true, "wo": true, "zu": true,
-	}
 )
 
 // sharedProseModel loads the embedded tsawler/prose/v3 POS+NER perceptron model exactly once
@@ -39,28 +35,11 @@ func sharedProseModel() *prose.Model {
 	return proseModelInst
 }
 
-// TaggedWord captures one normalized token with its grammatical role from tsawler/prose/v3.
-type TaggedWord struct {
-	Raw            string
-	Norm           string
-	Tag            string
-	IsConcreteNoun bool
-	IsProperNoun   bool
-	IsModifier     bool
-}
-
-// SalientTokens summarizes the grammatical nouns, named entities, and modifiers extracted by prose/v3.
-type SalientTokens struct {
-	ConcreteNouns []string     // NN, NNS, NNP, NNPS, FW, CD, and NER entity tokens
-	ProperNouns   []string     // NNP, NNPS, and NER entity tokens
-	Modifiers     []string     // JJ, JJR, JJS, RB, RBR, RBS
-	Words         []TaggedWord // ordered words with POS/NER annotations
-}
-
 // ExtractSalientEntities runs pure-Go POS tagging and 16-class NER via tsawler/prose/v3
 // to separate concrete subject/object nouns and named entities from generic modifiers
 // without relying on hand-maintained modifier wordlists.
 func ExtractSalientEntities(text string) SalientTokens {
+	nlpHeuristicCalls.Add(1)
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return SalientTokens{}
@@ -133,36 +112,6 @@ func ExtractSalientEntities(text string) SalientTokens {
 			seenMod[norm] = true
 			out.Modifiers = append(out.Modifiers, norm)
 		}
-	}
-	return out
-}
-
-func normalizeTaggedToken(raw string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_' {
-			b.WriteRune(r)
-		}
-	}
-	s := strings.Trim(b.String(), "._-")
-	return s
-}
-
-func fallbackSalientTokens(text string) SalientTokens {
-	var out SalientTokens
-	seen := make(map[string]bool)
-	for _, tok := range contentTokens(text) {
-		if seen[tok] {
-			continue
-		}
-		seen[tok] = true
-		out.ConcreteNouns = append(out.ConcreteNouns, tok)
-		out.Words = append(out.Words, TaggedWord{
-			Raw:            tok,
-			Norm:           tok,
-			Tag:            "NN",
-			IsConcreteNoun: true,
-		})
 	}
 	return out
 }

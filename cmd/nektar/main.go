@@ -55,6 +55,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"remember": cmdRemember,
 	"recall":   cmdRecall,
 	"ask":      cmdAsk,
+	"share":    cmdShare,
 	"prove":    cmdProve,
 	"verify":   cmdVerify,
 	"status":   cmdStatus,
@@ -122,7 +123,7 @@ func main() {
 		os.Exit(0)
 	}
 	cmd := os.Args[1]
-	args := os.Args[2:]
+	args := normalizeSpaceFlags(os.Args[2:])
 	if cmd == "-h" || cmd == "--help" || cmd == "--help-all" || cmd == "help" {
 		os.Exit(runHelpCommand(cmd, args))
 	}
@@ -176,6 +177,7 @@ func printUsageAll() {
 	fmt.Println(`
 Market, Hubs, Git VCS & Diagnostics:
   ask         Ask a question grounded in your Memories with underlined clickable terminal links (` + "`nektar ask --help`" + `)
+  share       Share a Space as a Memory Pack (.nkt): preview, Locked notes and secrets never leave (` + "`nektar share --help`" + `)
   mem         Git-style Memory VCS, branches, merge, diff, ingest, watch & embeddings (` + "`nektar mem --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   market      Opt-in Capsule market: search | buy | sell | policy (` + "`nektar market --help`" + `)

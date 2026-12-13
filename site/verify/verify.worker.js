@@ -1,17 +1,23 @@
 /* Nektar receipt verifier worker.
  * Runs internal/verifycore (the same Go code as `nektar verify`) compiled to js/wasm off the main thread.
  * Protocol: postMessage({id, text}) -> postMessage({id, result}) | postMessage({id, error}).
+ *
+ * Two builds: `verify.worker.js` loads the lite build (no language model, ~6 MB gz). If a receipt's
+ * grounding check needs the language model, the lite build returns needsFullVerifier=true instead of a
+ * verdict and the page re-runs it in `verify.worker.js?build=full` (verifycore-full.wasm).
  */
 /* global Go, nektarVerifyReceipt */
 importScripts('./wasm_exec.js');
 
+const BUILD = new URLSearchParams(self.location.search).get('build') === 'full' ? 'full' : 'lite';
+const WASM_URL = BUILD === 'full' ? './verifycore-full.wasm' : './verifycore.wasm';
 let ready = null;
 
 function boot() {
   if (ready) return ready;
   ready = (async () => {
     const go = new Go();
-    const url = './verifycore.wasm';
+    const url = WASM_URL;
     let instance;
     if (WebAssembly.instantiateStreaming) {
       try {

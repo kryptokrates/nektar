@@ -388,7 +388,18 @@ func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessag
 	if !ok {
 		return nil, fmt.Errorf("unknown tool %q", name)
 	}
+	gctx, notice, gErr := tb.gateDockedCall(ctx, name, rawArgs)
+	if gErr != nil {
+		return nil, gErr
+	}
+	if notice != nil {
+		return notice, nil
+	}
+	ctx = gctx
 	out, err := fn(ctx, rawArgs)
+	if err == nil {
+		tb.logDockedAccess(ctx, name, out)
+	}
 	if err == nil && tb.mem != nil {
 		switch name {
 		case "market", "buyCapsule", "sellCapsule", "want", "sell":

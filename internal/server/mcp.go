@@ -205,10 +205,20 @@ func addMCPToolWithMeta[In any](srv *mcp.Server, tb *Toolbox, name, desc string,
 		Meta:        meta,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		ctx = recordMCPToolClientActivity(ctx, tb, req, name)
+		rawIn, _ := json.Marshal(in)
+		gctx, notice, gErr := tb.gateDockedCall(ctx, name, rawIn)
+		if gErr != nil {
+			return nil, nil, gErr
+		}
+		if notice != nil {
+			return jsonToolResult(notice)
+		}
+		ctx = gctx
 		res, err := fn(ctx, in)
 		if err != nil {
 			return nil, nil, err
 		}
+		tb.logDockedAccess(ctx, name, res)
 		return jsonToolResult(attachMCPDisplayMeta(ctx, req, name, res))
 	})
 }

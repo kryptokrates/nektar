@@ -56,6 +56,8 @@ type RepoToolInput struct {
 	Vault          bool              `json:"vault,omitempty"`
 	AutoAnchor     bool              `json:"autoAnchor,omitempty"`
 	Limit          int               `json:"limit,omitempty"`
+	IncludeFlagged bool              `json:"includeFlagged,omitempty"` // share: keep notes with personal data
+	DryRun         bool              `json:"dryRun,omitempty"`         // share: preview only
 }
 
 // ExecRepo executes every Git-native & SingularGrit Memory operation from one shared entry point.
@@ -104,6 +106,23 @@ func (tb *Toolbox) ExecRepo(ctx context.Context, in RepoToolInput) (any, error) 
 		return tb.execRepoTag(ctx, repo, in, cc, principalPtr)
 	case "export", "import":
 		return tb.execRepoCapsuleIO(ctx, strings.ToLower(strings.TrimSpace(in.Action)), repo, in, cc, principalPtr)
+	case "share", "pack":
+		// Memory Packs disclose private notes as plaintext: only the owner/operator may create one,
+		// never a docked AI app acting on its own.
+		if cc.FromHTTP && !cc.IsOperator {
+			return nil, errors.New("operator authorization required to share a Space as a Memory Pack")
+		}
+		res, raw, err := tb.mem.ExportPack(ctx, memory.PackInput{
+			Space: repo, Branch: in.Branch, IncludeFlagged: in.IncludeFlagged, DryRun: in.DryRun,
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"pack": res}
+		if len(raw) > 0 {
+			out["capsuleBase64"] = base64.StdEncoding.EncodeToString(raw)
+		}
+		return out, nil
 	case "prove":
 		return tb.execRepoProve(ctx, repo, in, cc)
 	case "rotate":

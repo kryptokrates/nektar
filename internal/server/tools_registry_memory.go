@@ -147,8 +147,24 @@ func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*me
 		blob = dec
 	}
 	shard := firstNonEmpty(raw.Memory, raw.Shard, raw.Repo)
+	grant, docked := tb.dockedGrantFromCtx(ctx)
+	if docked && (shard == "" || shard == "default") && grant.DefaultSpace != "" {
+		shard = grant.DefaultSpace
+	}
 	if strings.TrimSpace(raw.CWD) != "" && (shard == "" || shard == "default") && tb != nil && tb.mem != nil {
 		shard = tb.mem.ResolveWorkspaceMemoryForCWD(raw.CWD)
+	}
+	if docked {
+		target := shard
+		if target == "" {
+			target = "default"
+		}
+		if !grant.CanWrite(target) {
+			return nil, spaceForbidden(grant, target, "write")
+		}
+		if strings.TrimSpace(raw.Source) == "" && grant.ClientID != "" {
+			raw.Source = "dock:" + grant.ClientID // provenance: which connected app wrote this note
+		}
 	}
 	txt := raw.Text
 	if txt == "" && raw.Data != "" {

@@ -21,11 +21,24 @@ func cmdWatch(args []string) error {
 	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
 	jsonOut := fs.Bool("json", false, "output JSON")
 	listOnly := fs.Bool("list", false, "list currently watched repositories")
-	memName := fs.String("memory", "", "target Memory name for .md plan sync & Only Me vault siphon (default derived from folder)")
+	memName := fs.String("memory", "", "target Space (Memory) name for .md plan sync & Locked notes (default derived from folder)")
 	follow := fs.Bool("follow", false, "keep watching .md planning files continuously until interrupted")
+	dry := fs.Bool("dry", false, "preview which > [!LOCK] blocks would be moved off disk into Locked notes, without changing any file")
 	dataDir := fs.String("data-dir", "", "data directory override")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+
+	if *dry {
+		target := "."
+		if fs.NArg() > 0 && strings.TrimSpace(fs.Arg(0)) != "" {
+			target = fs.Arg(0)
+		}
+		abs, err := filepath.Abs(target)
+		if err != nil {
+			return err
+		}
+		return printLockPreview(abs, *jsonOut)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -144,7 +157,7 @@ func cmdUnseal(args []string) error {
 		return err
 	}
 	if len(posArgs) == 0 || strings.TrimSpace(posArgs[0]) == "" {
-		return errors.New("usage: nektar mem unseal <file.md> [-journal <vault-journal.nktvault>] [-data-dir <dir>]")
+		return errors.New("usage: nektar mem unlock <file.md> [-journal <vault-journal.nktvault>] [-data-dir <dir>]  (puts Locked text back into the file; alias: unseal)")
 	}
 	target := strings.TrimSpace(posArgs[0])
 	absTarget, err := filepath.Abs(target)

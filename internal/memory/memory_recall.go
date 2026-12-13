@@ -40,6 +40,9 @@ type RecallInput struct {
 	DisallowBorg         bool               `json:"-"` // internal: when true, Borg-encrypted fragments are skipped
 	DisallowPrivate      bool               `json:"-"` // internal: when true, CLKA-encrypted fragments are skipped
 	ExcludeShardPrefixes []string           `json:"-"` // internal: skip matching shard prefixes before scanning in RecallAllShards
+	AllowShard           func(string) bool  `json:"-"` // internal: per-caller Space filter (DockGrant); nil allows all
+	HidePaused           bool               `json:"-"` // internal: hide paused/archived Spaces and paused notes (AI-app callers)
+	excludeExact         map[string]bool    // internal: exact Space names removed by recallAllShardsFiltered
 	IncludeCode          bool               `json:"includeCode,omitempty"`
 	IncludeSuperseded    bool               `json:"includeSuperseded,omitempty"`
 	VerifySPV                bool               `json:"verifySpv,omitempty"`
@@ -437,6 +440,23 @@ func (s *Service) normalizeRecallDefaults(in *RecallInput) (policy.Principal, st
 // When AtCommit (or a non-main Branch) is specified, performs epistemic time-travel recall
 // against the exact immutable TreeObject at that commit/branch.
 func (s *Service) Recall(ctx context.Context, in RecallInput) ([]RecalledFragment, error) {
+	applyRecallScope(ctx, &in)
+	if target := strings.TrimSpace(firstNonEmptyStr(in.Shard, in.Memory, in.Repo)); target != "" {
+		if in.AllowShard != nil && !in.AllowShard(target) {
+			return nil, nil
+		}
+		if in.HidePaused && s.spaceStates()[target] != "" {
+			return nil, nil
+		}
+	}
+	items, err := s.recallUnscoped(ctx, in)
+	if err != nil || !in.HidePaused {
+		return items, err
+	}
+	return s.dropPausedNotes(items), nil
+}
+
+func (s *Service) recallUnscoped(ctx context.Context, in RecallInput) ([]RecalledFragment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

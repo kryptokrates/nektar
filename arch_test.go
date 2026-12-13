@@ -24,7 +24,8 @@ var packageLayer = map[string]int{
 	"telemetry": 0,
 
 	// Layer 1: domain primitives, cryptography, policy, reasoning, wallet custody.
-	"autonomy":  1,
+	"artifactsig": 1,
+	"autonomy":    1,
 	"contracts": 1,
 	"policy":    1,
 	"reasoning": 1,

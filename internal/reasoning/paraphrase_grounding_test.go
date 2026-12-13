@@ -3,6 +3,9 @@ package reasoning
 import "testing"
 
 func TestParaphraseGroundingAcceptsFaithfulParaphrasesAndRejectsHallucinations(t *testing.T) {
+	if LiteNLPBuild {
+		t.Skip("lite build omits the POS/NER model by design; paraphrase verdicts are deferred to the full build")
+	}
 	frags := map[FragmentRef]string{
 		{Shard: "sports", Seq: 1}:     "messi is the best soccer worldwide",
 		{Shard: "refund", Seq: 1}:     "Customer #4821 approved for $500 refund under enterprise SLA policy v2.3.",

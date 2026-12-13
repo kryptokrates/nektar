@@ -15,13 +15,15 @@ import (
 )
 
 var (
-	reOnlyMeAlertHeader = regexp.MustCompile(`(?i)^\[\!ONLY[-_]ME\]\s*`)
+	// `> [!LOCK]` is the user-facing marker ("lock this"); `> [!ONLY-ME]` / `[!ONLY_ME]` remain permanent
+	// aliases. The siphoned on-disk stub is `> [!LOCKED]` ("this is locked"), which never matches here.
+	reOnlyMeAlertHeader = regexp.MustCompile(`(?i)^\[\!(?:ONLY[-_]ME|LOCK)\]\s*`)
 	reLockedAlertHeader = regexp.MustCompile(`(?i)^\[\!LOCKED\]\s*`)
-	reLockedRefToken    = regexp.MustCompile("`([a-zA-Z0-9._-]+)#([0-9]+)`")
+	reLockedRefToken    = regexp.MustCompile("`([a-zA-Z0-9._/-]+)#([0-9]+)`")
 	reLockedEHToken     = regexp.MustCompile("`eh:([0-9a-fA-F]{8,64})`")
 	reSlugNonAlnum      = regexp.MustCompile(`[^a-z0-9]+`)
-	reHTMLOnlyMeOpen    = regexp.MustCompile(`(?i)<!--\s*nektar:only[-_]me\s*-->`)
-	reHTMLOnlyMeClose   = regexp.MustCompile(`(?i)<!--\s*/nektar:only[-_]me\s*-->`)
+	reHTMLOnlyMeOpen    = regexp.MustCompile(`(?i)<!--\s*nektar:(?:only[-_]me|lock)\s*-->`)
+	reHTMLOnlyMeClose   = regexp.MustCompile(`(?i)<!--\s*/nektar:(?:only[-_]me|lock)\s*-->`)
 )
 
 // OnlyMeBlock represents one sensitive `[!ONLY-ME]` (or `<!-- nektar:only-me -->`) block located via CommonMark AST.
@@ -139,12 +141,12 @@ func isOnlyMeFrontmatter(m map[string]any) bool {
 	for _, k := range []string{"scope", "visibility", "access", "clearance"} {
 		if v, ok := m[k]; ok {
 			s := strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
-			if s == "only-me" || s == "only_me" || s == "onlyme" || s == "vault" || s == "80" {
+			if s == "only-me" || s == "only_me" || s == "onlyme" || s == "vault" || s == "80" || s == "locked" || s == "lock" {
 				return true
 			}
 		}
 	}
-	for _, k := range []string{"only_me", "only-me", "onlyMe"} {
+	for _, k := range []string{"only_me", "only-me", "onlyMe", "locked"} {
 		if v, ok := m[k]; ok && strings.EqualFold(strings.TrimSpace(fmt.Sprint(v)), "true") {
 			return true
 		}

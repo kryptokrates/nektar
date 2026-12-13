@@ -150,7 +150,9 @@ func (a *App) collectVerifySourceRows(r *http.Request, ver *memory.ReceiptVerifi
 				}
 				var prov core.Provenance
 				if len(f.Provenance) > 0 {
-					_ = json.Unmarshal(f.Provenance, &prov)
+					if parsed, pErr := core.ParseProvenance(f.Provenance); pErr == nil {
+						prov = parsed
+					}
 				}
 				if src := strings.TrimSpace(prov.Source); src != "" {
 					if _, after, ok := strings.Cut(src, ":"); ok && strings.Contains(after, "@") {

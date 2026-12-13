@@ -34,7 +34,7 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "welcome", Text: "Welcome to Nektar provable memory.", Public: true}); err != nil {
+	if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "welcome", Text: "Welcome to Nektar provable memory.", Public: true, AutoAnchor: true}); err != nil {
 		t.Fatal(err)
 	}
 	hubNode, err := hub.NewNode(hub.Config{Network: "memory"})

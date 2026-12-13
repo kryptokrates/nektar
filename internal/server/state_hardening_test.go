@@ -62,7 +62,7 @@ func TestAutomationKillSwitchEndpoint(t *testing.T) {
 	defer ts.Close()
 
 	// Engage kill switch via POST /v1/automation/kill.
-	resp, err := http.Post(ts.URL+"/v1/automation/kill", "application/json", bytes.NewReader([]byte(`{"killed":true}`)))
+	resp, err := http.Post(ts.URL+"/v1/automation/kill", "application/json", bytes.NewReader([]byte(`{"enabled":true}`)))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("POST /v1/automation/kill failed: err=%v resp=%+v", err, resp)
 	}

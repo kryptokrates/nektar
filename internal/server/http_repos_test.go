@@ -374,7 +374,8 @@ func TestHTTPReposPerMemoryReceiptsAndSourcePath(t *testing.T) {
 		t.Fatalf("expected ok=true citationsChecked=2, got %+v", verResp)
 	}
 	treeResp := getJSON("/v1/memories/ops-demo/tree", "op-tok")
-	entries, _ := treeResp["entries"].([]any)
+	treeObj, _ := treeResp["tree"].(map[string]any)
+	entries, _ := treeObj["entries"].([]any)
 	paths := make(map[string]bool)
 	for _, e := range entries {
 		if m, ok := e.(map[string]any); ok {

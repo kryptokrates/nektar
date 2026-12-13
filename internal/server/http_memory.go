@@ -364,7 +364,9 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 				}
 				var prov core.Provenance
 				if len(f.Provenance) > 0 {
-					_ = json.Unmarshal(f.Provenance, &prov)
+					if parsed, pErr := core.ParseProvenance(f.Provenance); pErr == nil {
+						prov = parsed
+					}
 				}
 				for _, pair := range [][2]string{
 					{policy.DenyKindTxID, f.AnchorTxID},

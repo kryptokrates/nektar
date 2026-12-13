@@ -70,6 +70,7 @@ type AuditBundle struct {
 	BundleHash        string                             `json:"bundleHash"`
 	SignerHandle      string                             `json:"signerHandle,omitempty"`
 	FingerTxID        string                             `json:"fingerTxId,omitempty"`
+	FingerProof       *core.BfingerHandleProof           `json:"fingerProof,omitempty"`
 	SignerIdentityPub string                             `json:"signerIdentityPub,omitempty"`
 	SignerIdentitySig string                             `json:"signerIdentitySig,omitempty"`
 	ReceiptToken      string                             `json:"receiptToken"`
@@ -779,10 +780,26 @@ func verifyAuditSignerHandle(ctx context.Context, bundle *AuditBundle, rcpHash s
 		}
 		out.SignerIdentityPub = idPub
 	}
+	if handle == "" && bundle.FingerProof != nil {
+		handle = strings.TrimSpace(bundle.FingerProof.Handle)
+	}
 	if handle == "" {
 		return true, ""
 	}
 	out.SignerHandle = handle
+	wantPub := idPub
+	if wantPub == "" {
+		wantPub = strings.ToLower(strings.TrimSpace(bundle.Receipt.IssuerPub))
+	}
+	if bundle.FingerProof != nil {
+		if !strings.EqualFold(strings.TrimSpace(bundle.FingerProof.Handle), handle) {
+			return false, fmt.Sprintf("signerHandle %q mismatches embedded fingerProof handle %q", handle, bundle.FingerProof.Handle)
+		}
+		if err := VerifyBfingerHandleProof(ctx, bundle.FingerProof, wantPub, opts.Tracker, !opts.OfflineStructural && opts.RequireMined); err != nil {
+			return false, fmt.Sprintf("embedded bfinger handle proof invalid: %v", err)
+		}
+		out.HandleVerified = true
+	}
 	if opts.ResolveHandlePub == nil {
 		return true, ""
 	}
@@ -793,10 +810,6 @@ func verifyAuditSignerHandle(ctx context.Context, bundle *AuditBundle, rcpHash s
 	resolvedPub = strings.ToLower(strings.TrimSpace(resolvedPub))
 	if resolvedPub == "" {
 		return true, ""
-	}
-	wantPub := idPub
-	if wantPub == "" {
-		wantPub = strings.ToLower(strings.TrimSpace(bundle.Receipt.IssuerPub))
 	}
 	if !strings.EqualFold(resolvedPub, wantPub) {
 		return false, fmt.Sprintf("signerHandle %q resolves to identity key %s, not signer identity %s", handle, resolvedPub, wantPub)

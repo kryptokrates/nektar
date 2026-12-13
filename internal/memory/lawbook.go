@@ -10,6 +10,7 @@ import (
 
 	"codeberg.org/TauCeti/mangle-go/parse"
 
+	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
@@ -421,16 +422,32 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 	if issuerPubHex != "" {
 		revProofs = append(revProofs, s.buildAuditNonRevocationProof(issuerPubHex, sh, RevocationsShard))
 	}
+	fp := s.SignerFingerProof()
+	var handleStr, idPubHex string
+	var signBind func(tag, payload []byte) (string, error)
+	if fp != nil {
+		handleStr = fp.Handle
+	}
+	if s.port != nil && s.port.WalletInterface() != nil {
+		idPubHex = strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
+		signBind = func(tag, payload []byte) (string, error) {
+			return bstack.SignArtifactRawWithWallet(ctx, s.port.WalletInterface(), tag, payload)
+		}
+	}
 	return verifycore.ExportLawBookZip(verifycore.LawBookZipInput{
-		Shard:            sh,
-		ClearanceRoot:    kr.ClearanceRoot,
-		FactsByTier:      uf.byTier,
-		RulesByTier:      rulesByTier,
-		PolicyRules:      polRules,
-		IssuerPubHex:     issuerPubHex,
-		GenesisIssuerPub: genPub,
-		RotationChain:    rotChain,
-		RevocationProofs: revProofs,
+		Shard:             sh,
+		ClearanceRoot:     kr.ClearanceRoot,
+		FactsByTier:       uf.byTier,
+		RulesByTier:       rulesByTier,
+		PolicyRules:       polRules,
+		IssuerPubHex:      issuerPubHex,
+		IssuerHandle:      handleStr,
+		FingerProof:       fp,
+		SignerIdentityPub: idPubHex,
+		SignIdentityBind:  signBind,
+		GenesisIssuerPub:  genPub,
+		RotationChain:     rotChain,
+		RevocationProofs:  revProofs,
 		SignDigest: func(digest32 []byte) ([]byte, error) {
 			return s.port.SignDigest(ctx, digest32)
 		},

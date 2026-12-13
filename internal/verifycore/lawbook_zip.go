@@ -3,6 +3,7 @@ package verifycore
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/artifactsig"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -47,15 +49,19 @@ type LawBookArchiveManifest struct {
 	PolicyRoot      string `json:"policyRoot,omitempty"`
 	ClearanceRoot   string `json:"clearanceRoot,omitempty"`
 	IssuerPub       string `json:"issuerPub,omitempty"`
+	IssuerHandle    string `json:"issuerHandle,omitempty"`
 	TruthNote       string `json:"truthNote"`
 }
 
 // LawBookArchiveProof binds the manifest digest via ECDSA and includes per-tier ABox & RulesDAG commitments
-// plus optional §19 key-rotation chain & non-revocation SMT proofs.
+// plus optional §19 key-rotation chain, non-revocation SMT proofs, & offline bfinger handle SPV proof.
 type LawBookArchiveProof struct {
 	ManifestDigest       string                          `json:"manifestDigest"`
 	IssuerPub            string                          `json:"issuerPub,omitempty"`
 	IssuerSig            string                          `json:"issuerSig,omitempty"`
+	SignerIdentityPub    string                          `json:"signerIdentityPub,omitempty"`
+	SignerIdentitySig    string                          `json:"signerIdentitySig,omitempty"`
+	FingerProof          *core.BfingerHandleProof        `json:"fingerProof,omitempty"`
 	GenesisIssuerPub     string                          `json:"genesisIssuerPub,omitempty"`
 	RotationChain        []contracts.RotationCert        `json:"rotationChain,omitempty"`
 	RevocationProofs     []AuditRevocationProof          `json:"revocationProofs,omitempty"`
@@ -72,8 +78,12 @@ type LawBookZipInput struct {
 	FactsByTier      map[int][]string
 	RulesByTier      map[int][]string
 	PolicyRules      []string
-	IssuerPubHex     string
-	GenesisIssuerPub string
+	IssuerPubHex      string
+	IssuerHandle      string
+	FingerProof       *core.BfingerHandleProof
+	SignerIdentityPub string
+	SignIdentityBind  func(tag, payload []byte) (string, error)
+	GenesisIssuerPub  string
 	RotationChain    []contracts.RotationCert
 	RevocationProofs []AuditRevocationProof
 	SignDigest       func(digest32 []byte) ([]byte, error)
@@ -83,6 +93,7 @@ type LawBookZipInput struct {
 type LawBookZipVerifyResult struct {
 	OK                bool                   `json:"ok"`
 	SignatureVerified bool                   `json:"signatureVerified"`
+	HandleVerified    bool                   `json:"handleVerified,omitempty"`
 	Manifest          LawBookArchiveManifest `json:"manifest"`
 	FactsByTier       map[int][]string       `json:"factsByTier"`
 	RulesByTier       map[int][]string       `json:"rulesByTier"`
@@ -283,7 +294,11 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 		PolicyRoot:      polRoot,
 		ClearanceRoot:   strings.ToLower(strings.TrimSpace(in.ClearanceRoot)),
 		IssuerPub:       strings.ToLower(strings.TrimSpace(in.IssuerPubHex)),
+		IssuerHandle:    strings.TrimSpace(in.IssuerHandle),
 		TruthNote:       lawBookTruthNote,
+	}
+	if manifest.IssuerHandle == "" && in.FingerProof != nil {
+		manifest.IssuerHandle = strings.TrimSpace(in.FingerProof.Handle)
 	}
 	digest, err := ComputeLawBookManifestDigest(manifest)
 	if err != nil {
@@ -292,6 +307,7 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 	proof := LawBookArchiveProof{
 		ManifestDigest:       hex.EncodeToString(digest),
 		IssuerPub:            manifest.IssuerPub,
+		FingerProof:          in.FingerProof,
 		GenesisIssuerPub:     strings.ToLower(strings.TrimSpace(in.GenesisIssuerPub)),
 		RotationChain:        in.RotationChain,
 		RevocationProofs:     in.RevocationProofs,
@@ -304,6 +320,14 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 			return nil, nil, fmt.Errorf("lawbook_zip: sign manifest: %w", sErr)
 		}
 		proof.IssuerSig = hex.EncodeToString(sig)
+	}
+	if in.SignIdentityBind != nil && strings.TrimSpace(in.SignerIdentityPub) != "" {
+		idPub := strings.ToLower(strings.TrimSpace(in.SignerIdentityPub))
+		payload := auditIdentityBindPayload(manifest.IssuerPub, proof.ManifestDigest, manifest.IssuerHandle)
+		if idSig, bErr := in.SignIdentityBind(tagAuditIdentityBindV1, payload); bErr == nil && idSig != "" {
+			proof.SignerIdentityPub = idPub
+			proof.SignerIdentitySig = idSig
+		}
 	}
 
 	zipBytes, err := encodeLawBookZipBytes(manifest, proof, normFacts, normRules, polRules)
@@ -548,9 +572,31 @@ func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZip
 	if err != nil {
 		return nil, err
 	}
+	handleVerified := false
+	wantFingerPub := manifest.IssuerPub
+	if proof.SignerIdentityPub != "" || proof.SignerIdentitySig != "" {
+		if proof.SignerIdentityPub == "" || proof.SignerIdentitySig == "" {
+			return nil, errors.New("lawbook_zip: incomplete signerIdentityPub/signerIdentitySig binding")
+		}
+		payload := auditIdentityBindPayload(manifest.IssuerPub, proof.ManifestDigest, manifest.IssuerHandle)
+		if err := artifactsig.VerifyRaw(proof.SignerIdentityPub, proof.SignerIdentitySig, tagAuditIdentityBindV1, payload); err != nil {
+			return nil, fmt.Errorf("lawbook_zip: signerIdentitySig invalid: %w", err)
+		}
+		wantFingerPub = strings.ToLower(strings.TrimSpace(proof.SignerIdentityPub))
+	}
+	if proof.FingerProof != nil {
+		if manifest.IssuerHandle != "" && !strings.EqualFold(manifest.IssuerHandle, proof.FingerProof.Handle) {
+			return nil, fmt.Errorf("lawbook_zip: issuerHandle %q mismatches proof.fingerProof %q", manifest.IssuerHandle, proof.FingerProof.Handle)
+		}
+		if err := VerifyBfingerHandleProof(context.Background(), proof.FingerProof, wantFingerPub, nil, false); err != nil {
+			return nil, fmt.Errorf("lawbook_zip: embedded bfinger handle proof invalid: %w", err)
+		}
+		handleVerified = true
+	}
 	return &LawBookZipVerifyResult{
 		OK:                true,
 		SignatureVerified: sigVerified,
+		HandleVerified:    handleVerified,
 		Manifest:          manifest,
 		FactsByTier:       normFacts,
 		RulesByTier:       normRules,

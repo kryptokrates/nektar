@@ -29,6 +29,15 @@ export interface CompiledSpan {
   templateHash?: string
 }
 
+export interface OutputDAG {
+  nodes: Array<{ id: string; kind: string; atom: string; factRef?: string; ruleHash?: string; topoIndex: number }>
+  edges?: Array<{ fromId: string; toId: string }>
+  terminalNodeId: string
+  derivationDigest: string
+  signerPub?: string
+  signatureHex?: string
+}
+
 export interface CompiledOutput {
   mode: 'slot_compiled' | 'deterministic_fallback'
   fallbackReason?: string
@@ -36,6 +45,7 @@ export interface CompiledOutput {
   renderedText: string
   templateRegistryRoot: string
   outputDigest: string
+  outputDag?: OutputDAG
 }
 
 export interface DerivationNode {
@@ -71,6 +81,10 @@ export interface AdjudicationTransition {
   derivationDigest: string
   outputDigest: string
   postStateRoot: string
+  revocationSmtRoot?: string
+  derivedTier?: number
+  anchorBatchN?: number
+  anchorTxid?: string
   timestampMs: number
   signerPub?: string
   signatureHex?: string
@@ -90,6 +104,9 @@ export interface AdjudicateResponse {
   clearanceRoot: string
   provenAssertions?: CanonicalAssertionInput[]
   compiledOutput?: CompiledOutput
+  derivedTier?: number
+  partiallyRedacted?: boolean
+  authzReceipt?: { decision: string; policyHash: string; issuerPub: string }
   receiptToken: string
   bundle?: Record<string, unknown>
   attestationOnly?: boolean
@@ -128,6 +145,26 @@ export interface AutomatonRecord {
   historyRootHex: string
   halted: boolean
   lockingScriptHex: string
+  deployTxid?: string
+  lastStepTxid?: string
+  haltTxid?: string
+  outpoint?: string
+}
+
+export interface DomainEdge {
+  parent: string
+  child: string
+}
+
+export interface BfingerHandleStatus {
+  registered: boolean
+  fingerProof?: {
+    handle: string
+    identityPubHex: string
+    seq: number
+    carrierTxId: string
+    tokenTxId: string
+  }
 }
 
 async function reqJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -206,12 +243,58 @@ export const runAdjudicate = (payload: {
   queryAtom: string
   prohibitionQueryAtom?: string
   atAnchor?: number
+  maxDisclosedTier?: number
   keyRing?: Record<string, unknown>
   presentationPlan?: Record<string, unknown>
 }) =>
   reqJSON<AdjudicateResponse>(`/v1/adjudicate`, {
     method: 'POST',
     body: JSON.stringify(payload)
+  })
+
+export const getLawBookDomains = (shard: string) =>
+  reqJSON<{ shard: string; edges: DomainEdge[] }>(`/v1/lawbook/${encodeURIComponent(shard)}/domains`)
+
+export const setLawBookDomains = (shard: string, edges: DomainEdge[]) =>
+  reqJSON<{ ok: boolean; shard: string; edges: DomainEdge[] }>(
+    `/v1/lawbook/${encodeURIComponent(shard)}/domains`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ edges })
+    }
+  )
+
+export const exportInstanceDAG = (shard: string, predicates: string[]) =>
+  reqJSON<Record<string, unknown>>(`/v1/lawbook/${encodeURIComponent(shard)}/instance`, {
+    method: 'POST',
+    body: JSON.stringify({ predicates })
+  })
+
+export const sealKeyRingHTTP = (
+  keyRing: Record<string, unknown>,
+  mode: 'bbox' | 'bsecret',
+  recipientPubHex?: string
+) =>
+  reqJSON<{ mode: string; envelopeHex: string }>(`/v1/clearances/seal`, {
+    method: 'POST',
+    body: JSON.stringify({ keyRing, mode, recipientPubHex: recipientPubHex || undefined })
+  })
+
+export const getBfingerHandle = () => reqJSON<BfingerHandleStatus>(`/v1/identity/bfinger`)
+
+export const publishBfingerHandle = (handle: string) =>
+  reqJSON<{ handle: string; identityPubHex: string; tokenTxId: string; carrierTxId: string }>(
+    `/v1/identity/bfinger`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ handle })
+    }
+  )
+
+export const verifyInstanceDAGHTTP = (bundle: Record<string, unknown>) =>
+  reqJSON<Record<string, unknown>>(`/v1/verify/instance`, {
+    method: 'POST',
+    body: JSON.stringify({ bundle, offlineStructural: true, allowUnanchored: true })
   })
 
 export const listTransitions = (shard: string) =>

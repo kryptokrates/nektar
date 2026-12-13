@@ -43,11 +43,13 @@ type ClearanceGrant struct {
 // KeyRing is a multi-shard, epoch-interval-bounded cryptographic capability bundle.
 // Evaluating with OpenWithKeyRing requires ZERO Manager/RootProvider reference: access control is pure HKDF math.
 type KeyRing struct {
-	Scope         KeyRingScope     `json:"scope"`
-	Grants        []ClearanceGrant `json:"grants"`
-	ClearanceRoot string           `json:"clearanceRoot"` // 64-hex DSHA256(TagClearanceKeyRingV1 || CanonJSON(Scope))
-	IssuerPubHex  string           `json:"issuerPubHex,omitempty"`
-	SignatureHex  string           `json:"signatureHex,omitempty"`
+	Scope             KeyRingScope             `json:"scope"`
+	Grants            []ClearanceGrant         `json:"grants"`
+	ClearanceRoot     string                   `json:"clearanceRoot"` // 64-hex DSHA256(TagClearanceKeyRingV1 || CanonJSON(Scope))
+	IssuerPubHex      string                   `json:"issuerPubHex,omitempty"`
+	IssuerHandle      string                   `json:"issuerHandle,omitempty"`
+	IssuerFingerProof *core.BfingerHandleProof `json:"issuerFingerProof,omitempty"`
+	SignatureHex      string                   `json:"signatureHex,omitempty"`
 }
 
 // KeyRingGrantRequest requests GGM subtree key material for one shard inside Manager.IssueKeyRing.

@@ -180,6 +180,18 @@ func TopicMatchesPayload(expectedNet, expectedTopic string, p MarketPayload) boo
 			return false
 		}
 		return FeedTopic(expectedNet, sf.Feed.Pub, sf.Feed.Shard) == expectedTopic
+	case KindLawBookRelease:
+		sr, err := DecodeLawBookReleasePayload(p.Body)
+		if err != nil {
+			return false
+		}
+		return topicMatchesAd(expectedNet, expectedTopic, []string{sr.Release.Shard}, sr.Release.RulesRoot)
+	case KindAdjudicationHead:
+		sh, err := DecodeAdjudicationHeadPayload(p.Body)
+		if err != nil {
+			return false
+		}
+		return topicMatchesAd(expectedNet, expectedTopic, []string{sh.Head.Shard}, sh.Head.RulesRoot)
 	default:
 		return false
 	}
@@ -200,6 +212,10 @@ func ValidateMarketPayload(p MarketPayload, expectedNet, expectedTopic string, n
 		return validateRetirementPayload(p.Body, expectedNet, expectedTopic, nowMs, maxExp)
 	case KindFeedUpdate:
 		return validateFeedUpdatePayload(p.Body, expectedNet, expectedTopic, nowMs, maxExp)
+	case KindLawBookRelease:
+		return validateLawBookReleasePayload(p.Body, expectedNet, expectedTopic, nowMs, maxExp)
+	case KindAdjudicationHead:
+		return validateAdjudicationHeadPayload(p.Body, expectedNet, expectedTopic, nowMs, maxExp)
 	default:
 		return fmt.Errorf("unsupported market kind %q", p.Kind)
 	}
@@ -468,6 +484,18 @@ func ExtractPayloadIdentity(p MarketPayload) ([]byte, error) {
 			return nil, fmt.Errorf("invalid feed_update CBOR: %w", err)
 		}
 		pubHex = sf.Feed.Pub
+	case KindLawBookRelease:
+		sr, err := DecodeLawBookReleasePayload(p.Body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid lawbook_release CBOR: %w", err)
+		}
+		pubHex = sr.Release.Pub
+	case KindAdjudicationHead:
+		sh, err := DecodeAdjudicationHeadPayload(p.Body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid adjudication_head CBOR: %w", err)
+		}
+		pubHex = sh.Head.Pub
 	default:
 		return nil, fmt.Errorf("unsupported market kind %q", p.Kind)
 	}

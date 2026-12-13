@@ -160,7 +160,7 @@ func OpenSealedKeyRing(
 	if err := json.Unmarshal(pt, &kr); err != nil {
 		return nil, err
 	}
-	if err := VerifyKeyRingSignature(&kr, senderPubHex); err != nil {
+	if err := VerifyKeyRingSignature(&kr, ""); err != nil {
 		return nil, err
 	}
 	return &kr, nil
@@ -210,6 +210,23 @@ func SealKeyRingBsecret(
 // OpenKeyRingBsecret opens a `ses\x01` `bsecret`-vaulted GGM KeyRing under the group's epoch key.
 func OpenKeyRingBsecret(rec *bstack.BsecretRecord, epochSymKey [32]byte) (*KeyRing, error) {
 	pl, err := bstack.OpenBsecretAsMember(rec, nil, epochSymKey)
+	if err != nil {
+		return nil, err
+	}
+	defer core.ZeroBytes(pl.Value)
+	var kr KeyRing
+	if err := json.Unmarshal(pl.Value, &kr); err != nil {
+		return nil, err
+	}
+	if err := VerifyKeyRingSignature(&kr, ""); err != nil {
+		return nil, err
+	}
+	return &kr, nil
+}
+
+// OpenKeyRingBsecretAsOwner opens a `ses\x01` `bsecret`-vaulted GGM KeyRing via the owner's BRC-100 `[2, "bsecret self"]` wrap.
+func OpenKeyRingBsecretAsOwner(ctx context.Context, ownerWallet sdkwallet.Interface, rec *bstack.BsecretRecord) (*KeyRing, error) {
+	pl, err := bstack.OpenBsecretAsOwner(ctx, ownerWallet, rec, nil)
 	if err != nil {
 		return nil, err
 	}

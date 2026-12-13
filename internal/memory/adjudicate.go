@@ -323,6 +323,9 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		}
 	}
 
+	if s.HasAuditPublisher() {
+		_ = s.EnqueueAuditEvent(ctx, tr)
+	}
 	var sealedDerivs *lattice.SealedEnvelope
 	if redactDeriv && s.lattice != nil {
 		rawSteps, mErr := core.CanonicalJSON([]reasoning.DerivationStep{*f.finalStep})
@@ -1045,6 +1048,13 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		HonestyNote:              honesty,
 		TruthNote:                reasoning.TruthNote,
 	}
+	if fp := s.SignerFingerProof(); fp != nil {
+		cp := *fp
+		b.FingerProof = &cp
+		b.SignerHandle = fp.Handle
+		b.FingerTxID = fp.TokenTxID
+	}
+	s.signAuditIdentityBinding(ctx, &b, &in.rcpt)
 	bh, err := verifycore.ComputeAuditBundleHash(b)
 	if err != nil {
 		return nil, err

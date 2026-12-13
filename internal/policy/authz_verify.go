@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 
-	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/lightwebinc/bcommon/record"
 
 	"github.com/kryptokrates/nektar/internal/core"
@@ -33,7 +32,7 @@ func VerifyDecisionReceipt(dr DecisionReceipt) error {
 	if dr.IssuerPub == "" || dr.Signature == "" || dr.AuthzRecordHex == "" {
 		return errors.New("policy: unsigned authz decision receipt")
 	}
-	byPub, wantBy, err := core.ParseStrictCompressedPubKey(dr.IssuerPub)
+	_, wantBy, err := core.ParseFastStrictPubKey(dr.IssuerPub)
 	if err != nil {
 		return fmt.Errorf("policy: invalid issuerPub: %w", err)
 	}
@@ -50,7 +49,7 @@ func VerifyDecisionReceipt(dr DecisionReceipt) error {
 		return fmt.Errorf("policy: authz receipt CBOR decode failed: %w", err)
 	}
 	gotBy, err := fields.BytesN(authzRKBy, 33)
-	if err != nil || !bytes.Equal(gotBy, wantBy) {
+	if err != nil || !bytes.Equal(gotBy, wantBy[:]) {
 		return errors.New("policy: authz receipt signer mismatch")
 	}
 	gotAllow, err := fields.Bool(authzRKAllow)
@@ -65,13 +64,12 @@ func VerifyDecisionReceipt(dr DecisionReceipt) error {
 	if len(policies) != 1 || policies[0] != wantCommit {
 		return errors.New("policy: authz receipt commitment mismatch")
 	}
-	anyonePriv, _ := ec.PrivateKeyFromBytes([]byte{1})
-	derivedPub, err := byPub.DeriveChild(anyonePriv, authzInvoiceReceipt)
+	derivedPubHex, err := core.DeriveBRC42AnyoneChildPubKeyHex(dr.IssuerPub, authzInvoiceReceipt)
 	if err != nil {
 		return fmt.Errorf("policy: derive BRC-43 authz verification key: %w", err)
 	}
 	digest := sha256.Sum256(recBytes)
-	if err := core.FastVerifyStrictBytes(hex.EncodeToString(derivedPub.Compressed()), sigBytes, digest[:]); err != nil {
+	if err := core.FastVerifyStrictBytes(derivedPubHex, sigBytes, digest[:]); err != nil {
 		return fmt.Errorf("policy: authz receipt ECDSA verification failed: %w", err)
 	}
 	return nil

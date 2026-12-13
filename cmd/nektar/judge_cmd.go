@@ -484,7 +484,7 @@ func cmdLedger(args []string) error {
 
 func cmdStore(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar store <catalog|publish|order|complete> [flags]")
+		fmt.Println("Usage: nektar store <catalog|publish|order|fund|complete> [flags]")
 		return nil
 	}
 	sub := args[0]
@@ -495,7 +495,9 @@ func cmdStore(args []string) error {
 	listingID := fs.String("listing", "", "Listing ID")
 	buyerPub := fs.String("buyer-pub", "", "Buyer compressed pubkey hex")
 	orderID := fs.String("order", "", "Order ID")
-	settlementRef := fs.String("txid", "", "64-hex BSV settlement txid")
+	escrowBeef := fs.String("escrow-beef", "", "Hex AtomicBEEF of funded DisclosureSale escrow tx")
+	escrowVout := fs.Uint("escrow-vout", 0, "Output index of DisclosureSale escrow UTXO")
+	settlementRef := fs.String("txid", "", "64-hex BSV settlement txid (for locally funded escrow)")
 	checkoutTok := fs.String("checkout-token", "", "Verified enterprise checkout token")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
@@ -537,15 +539,25 @@ func cmdStore(args []string) error {
 			return err
 		}
 		return printPrettyJSON(o)
+	case "fund":
+		o, err := vs.FundOrderEscrow(ctx, *orderID)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(o)
 	case "complete":
 		u, err := vs.CompleteOrderAndUnlock(ctx, verdictstore.CompleteOrderInput{
-			OrderID: *orderID, SettlementRef: *settlementRef, CheckoutToken: *checkoutTok,
+			OrderID:       *orderID,
+			EscrowBeefHex: *escrowBeef,
+			EscrowVout:    uint32(*escrowVout), // #nosec G115
+			SettlementRef: *settlementRef,
+			CheckoutToken: *checkoutTok,
 		})
 		if err != nil {
 			return err
 		}
-		return printPrettyJSON(map[string]any{"order": u.Order, "verified": u.Verified, "zipBytes": len(u.ZipBytes)})
+		return printPrettyJSON(map[string]any{"order": u.Order, "buyTxId": u.BuyTxID, "verified": u.Verified, "zipBytes": len(u.ZipBytes)})
 	default:
-		return fmt.Errorf("unknown store subcommand %q (expected catalog|publish|order|complete)", sub)
+		return fmt.Errorf("unknown store subcommand %q (expected catalog|publish|order|fund|complete)", sub)
 	}
 }

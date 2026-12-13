@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,9 +30,15 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/lawbook/{shard}/counterparty", a.withAuth(http.HandlerFunc(a.handleLawBookSetCounterparty)))
 	mux.Handle("POST /v1/lawbook/{shard}/instance", a.withAuth(http.HandlerFunc(a.handleLawBookInstanceDAG)))
 
-	// PolicyDAG v2 & GGM KeyRing Issuance
+	// PolicyDAG v2 & GGM KeyRing Issuance + bbox/bsecret/borg Vaulting & Identity bfinger
 	mux.Handle("POST /v1/policies/dag", a.withAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
 	mux.Handle("POST /v1/clearances", a.withAuth(http.HandlerFunc(a.handleIssueKeyRing)))
+	mux.Handle("POST /v1/clearances/seal", a.withAuth(http.HandlerFunc(a.handleSealKeyRing)))
+	mux.Handle("POST /v1/clearances/open", a.withAuth(http.HandlerFunc(a.handleOpenKeyRing)))
+	mux.Handle("POST /v1/clearances/revoke-rotate", a.withOperatorAuth(http.HandlerFunc(a.handleRevokeBorgAndRotateEpoch)))
+	mux.Handle("POST /v1/identity/bfinger", a.withOperatorAuth(http.HandlerFunc(a.handlePublishBfingerHandle)))
+	mux.Handle("GET /v1/identity/bfinger", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
+	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
 
 	// Deterministic Adjudication (wrapped with optional BRC-105 / enterprise checkout metering!)
 	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
@@ -62,6 +69,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/store/catalog", a.handleVerdictStoreCatalog)
 	mux.Handle("POST /v1/store/publish", a.withAuth(http.HandlerFunc(a.handleVerdictStorePublish)))
 	mux.Handle("POST /v1/store/orders", a.withAuth(http.HandlerFunc(a.handleVerdictStoreCreateOrder)))
+	mux.Handle("POST /v1/store/orders/{id}/fund", a.withAuth(http.HandlerFunc(a.handleVerdictStoreFundOrder)))
 	mux.Handle("POST /v1/store/orders/{id}/complete", a.withAuth(http.HandlerFunc(a.handleVerdictStoreCompleteOrder)))
 }
 
@@ -452,6 +460,136 @@ func (a *App) handleVerdictStoreCreateOrder(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, order)
+}
+
+func (a *App) handleVerdictStoreFundOrder(w http.ResponseWriter, r *http.Request) {
+	if a.verdictStore == nil {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
+		return
+	}
+	orderID := strings.TrimSpace(r.PathValue("id"))
+	order, err := a.verdictStore.FundOrderEscrow(r.Context(), orderID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, order)
+}
+
+func (a *App) handleSealKeyRing(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		KeyRing         *lattice.KeyRing `json:"keyRing"`
+		RecipientPubHex string           `json:"recipientPubHex,omitempty"`
+		Mode            string           `json:"mode,omitempty"` // "bbox" (default) | "bsecret"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
+	if mode == "bsecret" || (mode == "" && strings.TrimSpace(in.RecipientPubHex) == "") {
+		rec, err := a.mem.VaultKeyRingBsecret(r.Context(), in.KeyRing)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"mode": "bsecret", "envelopeHex": hex.EncodeToString(rec)})
+		return
+	}
+	env, err := a.mem.SealKeyRingForRecipient(r.Context(), in.KeyRing, in.RecipientPubHex)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mode": "bbox", "envelopeHex": hex.EncodeToString(env)})
+}
+
+func (a *App) handleOpenKeyRing(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		EnvelopeHex string `json:"envelopeHex"`
+		Mode        string `json:"mode,omitempty"` // "bbox" (default) | "bsecret"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	raw, err := hex.DecodeString(strings.TrimSpace(in.EnvelopeHex))
+	if err != nil || len(raw) == 0 {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid envelopeHex"))
+		return
+	}
+	var kr *lattice.KeyRing
+	if strings.EqualFold(strings.TrimSpace(in.Mode), "bsecret") {
+		kr, err = a.mem.RestoreKeyRingBsecret(r.Context(), raw)
+	} else {
+		kr, err = a.mem.OpenSealedKeyRing(r.Context(), raw)
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keyRing": kr})
+}
+
+func (a *App) handleRevokeBorgAndRotateEpoch(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		GroupID      string `json:"groupId,omitempty"`
+		Shard        string `json:"shard"`
+		MemberPubHex string `json:"memberPubHex"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	newEpoch, smtRoot, err := a.mem.RevokeBorgMemberAndRotateEpoch(r.Context(), in.GroupID, in.Shard, in.MemberPubHex)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"shard": in.Shard, "newEpoch": newEpoch, "revocationSmtRoot": smtRoot})
+}
+
+func (a *App) handlePublishBfingerHandle(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Handle string `json:"handle"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	fp, err := a.mem.PublishBfingerHandle(r.Context(), in.Handle)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, fp)
+}
+
+func (a *App) handleGetBfingerHandle(w http.ResponseWriter, _ *http.Request) {
+	fp := a.mem.SignerFingerProof()
+	if fp == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"registered": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"registered": true, "fingerProof": fp})
+}
+
+func (a *App) handleLawBookPublishOverlay(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	var in struct {
+		PriceSats uint64 `json:"priceSats,omitempty"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	rel, topic, beef, err := a.mem.PublishLawBookReleaseCarrier(r.Context(), shard, in.PriceSats)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"release": rel,
+		"topic":   topic,
+		"beefHex": hex.EncodeToString(beef),
+	})
 }
 
 func (a *App) handleVerdictStoreCompleteOrder(w http.ResponseWriter, r *http.Request) {

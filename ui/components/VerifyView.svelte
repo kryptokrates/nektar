@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     verifyAuditBundleHTTP,
+    verifyInstanceDAGHTTP,
     verifyLawBookZipHTTP,
     verifyReceiptTokenHTTP
   } from '../lib/judgeApi'
@@ -13,8 +14,9 @@
 
   let { initialToken = '', initialBundleJSON = '', onToast }: Props = $props()
 
-  let mode = $state<'bundle' | 'lawbook' | 'token'>('bundle')
+  let mode = $state<'bundle' | 'lawbook' | 'instance' | 'token'>('bundle')
   let bundleText = $state('')
+  let instanceText = $state('')
   let tokenText = $state('')
   let zipBase64 = $state('')
   let zipFileName = $state('')
@@ -67,6 +69,9 @@
       } else if (mode === 'lawbook') {
         if (!zipBase64) throw new Error('Select a signed .zip Law Book archive first')
         output = await verifyLawBookZipHTTP(zipBase64, replayQuery.trim(), expectedPub.trim())
+      } else if (mode === 'instance') {
+        const parsed = JSON.parse(instanceText) as Record<string, unknown>
+        output = await verifyInstanceDAGHTTP(parsed)
       } else {
         output = await verifyReceiptTokenHTTP(tokenText.trim())
       }
@@ -88,6 +93,7 @@
       <div class="seg">
         <button class:active={mode === 'bundle'} onclick={() => (mode = 'bundle')}>.receipt.json</button>
         <button class:active={mode === 'lawbook'} onclick={() => (mode = 'lawbook')}>Law Book .zip</button>
+        <button class:active={mode === 'instance'} onclick={() => (mode = 'instance')}>InstanceDAG .json</button>
         <button class:active={mode === 'token'} onclick={() => (mode = 'token')}>nektarr1.* Token</button>
       </div>
     </div>
@@ -117,6 +123,8 @@
           <input class="mono" bind:value={expectedPub} placeholder="02..." />
         </label>
       </div>
+    {:else if mode === 'instance'}
+      <textarea rows="8" class="mono" bind:value={instanceText} placeholder="Paste portable InstanceDAG JSON bundle (§17)..."></textarea>
     {:else}
       <input class="mono" bind:value={tokenText} placeholder="nektarr1..." />
     {/if}
@@ -136,7 +144,18 @@
           {#if output.adjudicationVerdict || output.verdict}
             <span class="badge">{String(output.adjudicationVerdict || output.verdict)}</span>
           {/if}
-          {#if output.attestationOnly}
+          {#if output.handleVerified}
+            <span class="badge">bfinger SPV ✓ {String(output.signerHandle || '')}</span>
+          {/if}
+          {#if output.authzReceiptVerified}
+            <span class="badge">azr\x01 Authz ✓</span>
+          {/if}
+          {#if output.compiledOutputVerified}
+            <span class="badge">§18 OutputDAG ✓</span>
+          {/if}
+          {#if output.partiallyRedacted}
+            <span class="badge warn">PARTIALLY_REDACTED_ATTESTATION</span>
+          {:else if output.attestationOnly}
             <span class="badge warn">ATTESTATION ONLY — PAIR WITH .ZIP FOR REPLAY</span>
           {/if}
         </div>

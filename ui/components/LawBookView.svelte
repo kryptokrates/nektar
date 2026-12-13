@@ -4,11 +4,18 @@
     assertLawBookFacts,
     commitLawBookRules,
     commitPolicyDAG,
+    exportInstanceDAG,
+    getBfingerHandle,
+    getLawBookDomains,
     getLawBookState,
     issueKeyRing,
     listStoreCatalog,
+    publishBfingerHandle,
     publishStoreLawBook,
     rotateLawBookEpoch,
+    sealKeyRingHTTP,
+    setLawBookDomains,
+    type BfingerHandleStatus,
     type LawBookListing,
     type LawBookStateSummary
   } from '../lib/judgeApi'
@@ -61,16 +68,27 @@
   let krDomains = $state('default')
   let issuedKeyRingJSON = $state('')
 
-  // Lean Formal Store
+  // Lean Formal Store & LightBSV Identity / Domain DAG / InstanceDAG
   let catalog = $state<LawBookListing[]>([])
   let storeTitle = $state('')
   let storePrice = $state(500)
+  let domainEdgesSpec = $state('finance -> finance/payroll\nfinance -> finance/treasury')
+  let instancePreds = $state('can_spend,entity_role')
+  let instanceDAGOut = $state('')
+  let sealedEnvelopeHex = $state('')
+  let bfingerStatus = $state<BfingerHandleStatus | null>(null)
+  let bfingerHandleInput = $state('judge@nektar.run')
 
   async function refresh() {
     try {
       lbState = await getLawBookState(ledger)
       const cat = await listStoreCatalog()
       catalog = cat.listings ?? []
+      bfingerStatus = await getBfingerHandle().catch(() => null)
+      const doms = await getLawBookDomains(ledger).catch(() => ({ edges: [] }))
+      if (doms.edges && doms.edges.length > 0) {
+        domainEdgesSpec = doms.edges.map((e) => `${e.parent} -> ${e.child}`).join('\n')
+      }
     } catch (e) {
       onToast(String(e), 'err')
     }
@@ -213,6 +231,68 @@
     }
   }
 
+  async function handleSaveDomains() {
+    busy = true
+    try {
+      const edges = domainEdgesSpec
+        .split('\n')
+        .map((line) => line.split('->').map((s) => s.trim()))
+        .filter((p) => p.length === 2 && p[0] && p[1])
+        .map(([parent, child]) => ({ parent, child }))
+      await setLawBookDomains(ledger, edges)
+      onToast(`Committed ${edges.length} GGM Domain DAG edge(s) on ${ledger}`, 'ok')
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : String(e), 'err')
+    } finally {
+      busy = false
+    }
+  }
+
+  async function handleExportInstanceDAG() {
+    busy = true
+    try {
+      const preds = instancePreds
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      const bundle = await exportInstanceDAG(ledger, preds)
+      instanceDAGOut = JSON.stringify(bundle, null, 2)
+      onToast(`Exported portable InstanceDAG (${preds.length || 'all'} predicate filter)`, 'ok')
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : String(e), 'err')
+    } finally {
+      busy = false
+    }
+  }
+
+  async function handleSealKeyRing(mode: 'bbox' | 'bsecret') {
+    if (!issuedKeyRingJSON) return
+    busy = true
+    try {
+      const parsed = JSON.parse(issuedKeyRingJSON) as Record<string, unknown>
+      const res = await sealKeyRingHTTP(parsed, mode, krPrincipal.trim() || undefined)
+      sealedEnvelopeHex = res.envelopeHex
+      onToast(`Sealed GGM KeyRing via LightBSV ${res.mode}`, 'ok')
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : String(e), 'err')
+    } finally {
+      busy = false
+    }
+  }
+
+  async function handleRegisterBfinger() {
+    busy = true
+    try {
+      const fp = await publishBfingerHandle(bfingerHandleInput.trim())
+      onToast(`Minted SPV bfinger handle ${fp.handle} (${shortHash(fp.tokenTxId)})`, 'ok')
+      await refresh()
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : String(e), 'err')
+    } finally {
+      busy = false
+    }
+  }
+
   function switchToNewLedger() {
     const clean = newLedgerName.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
     if (!clean) return
@@ -244,6 +324,11 @@
     </div>
 
     <div class="actions">
+      {#if bfingerStatus?.registered && bfingerStatus.fingerProof}
+        <span class="bf-badge" title={`Token Tx: ${bfingerStatus.fingerProof.tokenTxId}`}>
+          bfinger ✓ {bfingerStatus.fingerProof.handle}
+        </span>
+      {/if}
       <button class="btn-sec" disabled={busy} onclick={handleRotateEpoch}>Rotate GGM Epoch</button>
       <a class="btn-pri" href={`/v1/lawbook/${encodeURIComponent(ledger)}/export`} download>
         Export Signed .zip
@@ -395,7 +480,18 @@
       </div>
       <button class="btn-sec" disabled={busy} onclick={handleIssueKeyRing}>Issue KeyRing</button>
       {#if issuedKeyRingJSON}
-        <textarea rows="5" class="mono out-box" readonly value={issuedKeyRingJSON}></textarea>
+        <div class="row2">
+          <button class="btn-sec" disabled={busy} onclick={() => handleSealKeyRing('bbox')}>
+            Seal via bbox (BRC-218 ECDH)
+          </button>
+          <button class="btn-sec" disabled={busy} onclick={() => handleSealKeyRing('bsecret')}>
+            Self-Vault via bsecret (ses\x01)
+          </button>
+        </div>
+        <textarea rows="4" class="mono out-box" readonly value={issuedKeyRingJSON}></textarea>
+      {/if}
+      {#if sealedEnvelopeHex}
+        <textarea rows="2" class="mono out-box" readonly value={sealedEnvelopeHex}></textarea>
       {/if}
     </div>
 
@@ -419,6 +515,42 @@
             </li>
           {/each}
         </ul>
+      {/if}
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-hdr">
+        <h2>CLKA GGM Domain Dominance DAG &amp; LightBSV <code>bfinger</code> Identity</h2>
+      </div>
+      <label class="fld">
+        <span>Domain Dominance Edges (<code>parent -&gt; child</code>, one per line)</span>
+        <textarea rows="3" class="mono" bind:value={domainEdgesSpec}></textarea>
+      </label>
+      <button class="btn-sec" disabled={busy} onclick={handleSaveDomains}>Commit GGM Domain DAG</button>
+      <div class="row2">
+        <label class="fld">
+          <span>LightBSV <code>bfinger</code> Handle (<code>bf\x01</code> SPV state token)</span>
+          <input bind:value={bfingerHandleInput} placeholder="judge@nektar.run" />
+        </label>
+        <div class="fld chk">
+          <button class="btn-sec" disabled={busy} onclick={handleRegisterBfinger}>Mint SPV Handle</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-hdr">
+        <h2>Portable Predicate-Filtered <code>InstanceDAG</code> (§17)</h2>
+      </div>
+      <label class="fld">
+        <span>Predicate Filter (CSV — exports Merkle + MMR SPV subgraph without unrelated shards)</span>
+        <input class="mono" bind:value={instancePreds} placeholder="can_spend,entity_role" />
+      </label>
+      <button class="btn-sec" disabled={busy} onclick={handleExportInstanceDAG}>Export InstanceDAG Bundle</button>
+      {#if instanceDAGOut}
+        <textarea rows="4" class="mono out-box" readonly value={instanceDAGOut}></textarea>
       {/if}
     </div>
   </div>
@@ -451,6 +583,15 @@
     font-size: 0.78rem;
     font-weight: 600;
     color: var(--mut);
+  }
+  .bf-badge {
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 0.3rem 0.6rem;
+    border-radius: 999px;
+    background: var(--ok-soft);
+    color: var(--ok-ink);
+    border: 1px solid var(--ok-line);
   }
   .roots-grid {
     display: grid;

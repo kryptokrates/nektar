@@ -157,8 +157,40 @@ func verifyLawBookBase64(b64, queryAtom, expectedPub string) string {
 		return string(b)
 	}
 	b, _ := json.Marshal(map[string]any{
-		"ok": ver.OK, "signatureVerified": ver.SignatureVerified, "manifest": ver.Manifest,
+		"ok": ver.OK, "signatureVerified": ver.SignatureVerified, "handleVerified": ver.HandleVerified,
+		"manifest": ver.Manifest,
 		"factsByTier": ver.FactsByTier, "rulesByTier": ver.RulesByTier, "policyRules": ver.PolicyRules,
+		"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
+	})
+	return string(b)
+}
+
+func verifyInstanceDAGJSON(text string) string {
+	t0 := time.Now()
+	var bundle verifycore.InstanceDAGBundle
+	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &bundle); err != nil {
+		b, _ := json.Marshal(map[string]any{
+			"ok": false, "reason": "not a valid InstanceDAG JSON bundle", "parseError": err.Error(),
+			"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
+		})
+		return string(b)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ver, err := verifycore.VerifyInstanceDAGBundle(ctx, &bundle, verifycore.InstanceDAGVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   true,
+	})
+	if err != nil {
+		b, _ := json.Marshal(map[string]any{
+			"ok": false, "reason": err.Error(), "build": buildName(),
+			"elapsedMs": time.Since(t0).Milliseconds(),
+		})
+		return string(b)
+	}
+	b, _ := json.Marshal(map[string]any{
+		"ok": ver.OK, "shard": ver.Shard, "verticesVerified": ver.VerticesVerified,
+		"edgesVerified": ver.EdgesVerified, "headMmrRoot": ver.HeadMMRRoot, "reason": ver.Reason,
 		"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
 	})
 	return string(b)
@@ -189,6 +221,12 @@ func main() {
 			pub = args[2].String()
 		}
 		return verifyLawBookBase64(args[0].String(), q, pub)
+	}))
+	js.Global().Set("nektarVerifyInstanceDAG", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || args[0].Type() != js.TypeString {
+			return `{"ok":false,"reason":"expected InstanceDAG JSON string"}`
+		}
+		return verifyInstanceDAGJSON(args[0].String())
 	}))
 	js.Global().Set("nektarVerifierInfo", js.FuncOf(func(js.Value, []js.Value) any {
 		b, _ := json.Marshal(map[string]string{"version": buildinfo.CleanVersion(), "mode": "structural", "build": buildName()})

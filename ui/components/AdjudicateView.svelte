@@ -13,6 +13,7 @@
   let queryAtom = $state(`can_spend("agent-1", "eur", 4500)`)
   let prohibitionQuery = $state('')
   let atAnchorStr = $state('')
+  let maxDisclosedTierStr = $state('')
   let keyRingText = $state('')
   let planText = $state('')
   let busy = $state(false)
@@ -32,11 +33,15 @@
         presentationPlan = JSON.parse(planText) as Record<string, unknown>
       }
       const atAnchor = atAnchorStr.trim() !== '' ? Number.parseInt(atAnchorStr.trim(), 10) : undefined
+      const maxDisclosedTier =
+        maxDisclosedTierStr.trim() !== '' ? Number.parseInt(maxDisclosedTierStr.trim(), 10) : undefined
       result = await runAdjudicate({
         shard: ledger,
         queryAtom: queryAtom.trim(),
         prohibitionQueryAtom: prohibitionQuery.trim() || undefined,
         atAnchor: atAnchor !== undefined && !Number.isNaN(atAnchor) ? atAnchor : undefined,
+        maxDisclosedTier:
+          maxDisclosedTier !== undefined && !Number.isNaN(maxDisclosedTier) ? maxDisclosedTier : undefined,
         keyRing,
         presentationPlan
       })
@@ -113,6 +118,10 @@
         <input type="number" min="0" bind:value={atAnchorStr} placeholder="latest" />
       </label>
       <label class="fld">
+        <span>MaxDisclosedTier (optional → seals higher-tier premises)</span>
+        <input type="number" min="0" max="100" bind:value={maxDisclosedTierStr} placeholder="unrestricted" />
+      </label>
+      <label class="fld">
         <span>Caller Signed GGM KeyRing JSON (optional)</span>
         <textarea rows="2" class="mono" bind:value={keyRingText} placeholder="Leave blank for operator KeyRing..."></textarea>
       </label>
@@ -149,11 +158,20 @@
       <div class="v-head">
         <span class="v-tag">{result.verdict}</span>
         <code class="v-query">{result.queryAtom}</code>
+        {#if result.partiallyRedacted}
+          <span class="mode-pill fallback">PARTIALLY_REDACTED_ATTESTATION</span>
+        {/if}
+        {#if result.authzReceipt}
+          <span class="mode-pill">azr\x01 {result.authzReceipt.decision} ✓</span>
+        {/if}
       </div>
       <div class="v-meta">
         <span>PostStateRoot q_i: <code>{shortHash(result.transition.postStateRoot)}</code></span>
         <span>DerivationDigest H(Π): <code>{shortHash(result.derivationDigest)}</code></span>
         <span>ClearanceRoot K: <code>{shortHash(result.clearanceRoot)}</code></span>
+        {#if result.derivedTier !== undefined}
+          <span>DerivedTier: <code>L{result.derivedTier}</code></span>
+        {/if}
       </div>
       {#if result.attestationOnly}
         <div class="honesty-callout">
@@ -193,6 +211,15 @@
             {/if}
           {/each}
         </div>
+        {#if result.compiledOutput.outputDag}
+          <div class="v-meta">
+            <span>§18 OutputDAG: <code>{result.compiledOutput.outputDag.nodes.length}</code> node(s) · <code>{result.compiledOutput.outputDag.edges?.length ?? 0}</code> topological edge(s)</span>
+            <span>Terminal: <code>{result.compiledOutput.outputDag.terminalNodeId}</code></span>
+            {#if result.compiledOutput.outputDag.signatureHex}
+              <span>Terminal ECDSA σ_i: <code>{shortHash(result.compiledOutput.outputDag.signatureHex)}</code> ✓</span>
+            {/if}
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -247,7 +274,7 @@
   }
   .row3 {
     display: grid;
-    grid-template-columns: 180px 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
     gap: 0.65rem;
   }
   .fld {

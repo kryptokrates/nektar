@@ -1,10 +1,13 @@
 package verdictstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,6 +16,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bsv-blockchain/go-sdk/script"
+	"github.com/bsv-blockchain/go-sdk/transaction"
+	"github.com/lightwebinc/bcommon/guard"
+
+	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
@@ -23,7 +31,12 @@ import (
 const (
 	defaultMaxFeeSats = 500
 	defaultOfferTTL   = 24 * time.Hour
+	kvUsedBRC105TxIDs = "verdictstore:used_brc105_txids"
 )
+
+// ErrEscrowUnverified is returned whenever CompleteOrderAndUnlock is called without a verified
+// L1 DisclosureSale escrow BEEF UTXO or a constant-time enterprise HMAC checkoutToken.
+var ErrEscrowUnverified = errors.New("ERR_ESCROW_UNVERIFIED: verified L1 DisclosureSale escrow BEEF or enterprise checkoutToken is required")
 
 // Config configures the lean Robot Judge Formal Law Book & Paid Verdict Store.
 type Config struct {
@@ -82,16 +95,19 @@ type PublishLawBookInput struct {
 
 // LawBookListing is a public catalog entry committing a BRC-369 sealed `.zip` Law Book and signed DisclosureSale offer.
 type LawBookListing struct {
-	ID          string                            `json:"id"`
-	Shard       string                            `json:"shard"`
-	Title       string                            `json:"title"`
-	Description string                            `json:"description,omitempty"`
-	PriceSats   uint64                            `json:"priceSats"`
-	SellerPub   string                            `json:"sellerPub"`
-	Manifest    verifycore.LawBookArchiveManifest `json:"manifest"`
-	LeafHex     string                            `json:"leafHex"`
-	Offer       contracts.KeyedSaleOffer          `json:"offer"`
-	PublishedAt int64                             `json:"publishedAt"`
+	ID                string                            `json:"id"`
+	Shard             string                            `json:"shard"`
+	Title             string                            `json:"title"`
+	Description       string                            `json:"description,omitempty"`
+	PriceSats         uint64                            `json:"priceSats"`
+	SellerPub         string                            `json:"sellerPub"`
+	SellerHandle      string                            `json:"sellerHandle,omitempty"`
+	SellerFingerProof *core.BfingerHandleProof          `json:"sellerFingerProof,omitempty"`
+	BstoreHashHex     string                            `json:"bstoreHashHex,omitempty"`
+	Manifest          verifycore.LawBookArchiveManifest `json:"manifest"`
+	LeafHex           string                            `json:"leafHex"`
+	Offer             contracts.KeyedSaleOffer          `json:"offer"`
+	PublishedAt       int64                             `json:"publishedAt"`
 }
 
 // CreateOrderInput creates a buyer escrow order backed by a real Rúnar DisclosureSale locking script.
@@ -111,24 +127,34 @@ type LawBookOrder struct {
 	RequiredEscrowSats uint64 `json:"requiredEscrowSats"`
 	EscrowScriptHex    string `json:"escrowScriptHex"`
 	KeyCommitment      string `json:"keyCommitment"`
-	Status             string `json:"status"` // "escrow_pending" | "completed"
+	EscrowTxID         string `json:"escrowTxId,omitempty"`
+	EscrowVout         uint32 `json:"escrowVout,omitempty"`
+	EscrowBeefHex      string `json:"escrowBeefHex,omitempty"`
+	BuyTxID            string `json:"buyTxId,omitempty"`
+	BuyBeefHex         string `json:"buyBeefHex,omitempty"`
+	Status             string `json:"status"` // "escrow_pending" | "escrow_funded" | "completed"
 	SettlementRef      string `json:"settlementRef,omitempty"`
 	CreatedAt          int64  `json:"createdAt"`
 	CompletedAt        int64  `json:"completedAt,omitempty"`
 }
 
-// CompleteOrderInput settles an order (via BSV/BRC-29 txid or enterprise checkout token) and reveals the BRC-369 key.
+// CompleteOrderInput settles an order (via SPV-verified L1 DisclosureSale escrow BEEF or enterprise checkout token)
+// and atomically reveals the BRC-369 content key on BSV L1 via `DisclosureSale.Buy`.
 type CompleteOrderInput struct {
 	OrderID       string `json:"orderId"`
+	EscrowBeefHex string `json:"escrowBeefHex,omitempty"`
+	EscrowVout    uint32 `json:"escrowVout,omitempty"`
 	SettlementRef string `json:"settlementRef,omitempty"`
 	CheckoutToken string `json:"checkoutToken,omitempty"`
 }
 
 // LawBookUnlockResult returns the decrypted, cryptographically verified `.zip` Law Book archive.
 type LawBookUnlockResult struct {
-	Order          LawBookOrder                      `json:"order"`
-	ReleasedKeyHex string                            `json:"releasedKeyHex"`
-	ZipBytes       []byte                            `json:"zipBytes"`
+	Order          LawBookOrder                       `json:"order"`
+	ReleasedKeyHex string                             `json:"releasedKeyHex"`
+	BuyTxID        string                             `json:"buyTxId,omitempty"`
+	BuyBeefHex     string                             `json:"buyBeefHex,omitempty"`
+	ZipBytes       []byte                             `json:"zipBytes"`
 	Verified       *verifycore.LawBookZipVerifyResult `json:"verified"`
 }
 
@@ -185,6 +211,13 @@ func (s *Store) PublishLawBook(ctx context.Context, in PublishLawBookInput) (*La
 	defer core.Zero32Array(&contentKey)
 	offer.ClearContentKey()
 
+	bstoreHash := ""
+	if ctBytes, cErr := hex.DecodeString(offer.CiphertextHex); cErr == nil && len(ctBytes) > 0 {
+		if h, sErr := s.mem.StoreArtifactInBstore(ctBytes); sErr == nil {
+			bstoreHash = h
+		}
+	}
+
 	id, err := core.NewTraceUUIDv7()
 	if err != nil {
 		return nil, err
@@ -193,17 +226,25 @@ func (s *Store) PublishLawBook(ctx context.Context, in PublishLawBookInput) (*La
 	if title == "" {
 		title = fmt.Sprintf("Law Book — %s", shard)
 	}
+	var sellerHandle string
+	fp := s.mem.SignerFingerProof()
+	if fp != nil {
+		sellerHandle = fp.Handle
+	}
 	listing := LawBookListing{
-		ID:          id,
-		Shard:       shard,
-		Title:       title,
-		Description: strings.TrimSpace(in.Description),
-		PriceSats:   in.PriceSats,
-		SellerPub:   sellerPubHex,
-		Manifest:    *man,
-		LeafHex:     leafHex,
-		Offer:       *offer,
-		PublishedAt: now,
+		ID:                id,
+		Shard:             shard,
+		Title:             title,
+		Description:       strings.TrimSpace(in.Description),
+		PriceSats:         in.PriceSats,
+		SellerPub:         sellerPubHex,
+		SellerHandle:      sellerHandle,
+		SellerFingerProof: fp,
+		BstoreHashHex:     bstoreHash,
+		Manifest:          *man,
+		LeafHex:           leafHex,
+		Offer:             *offer,
+		PublishedAt:       now,
 	}
 
 	s.mu.Lock()
@@ -241,6 +282,29 @@ func (s *Store) GetListing(id string) (*LawBookListing, error) {
 	return nil, fmt.Errorf("verdictstore: listing %q not found", id)
 }
 
+func buildDisclosureSaleParams(listing *LawBookListing, buyerPubHex string) (contracts.DisclosureSaleParams, []byte, error) {
+	_, buyerPubBytes, err := core.ParseStrictCompressedPubKey(strings.TrimSpace(buyerPubHex))
+	if err != nil {
+		return contracts.DisclosureSaleParams{}, nil, fmt.Errorf("verdictstore: invalid buyerPubHex: %w", err)
+	}
+	sellerPKH, err := hex.DecodeString(listing.Offer.Config.SellerPKH)
+	if err != nil {
+		return contracts.DisclosureSaleParams{}, nil, err
+	}
+	hWrapped, err := hex.DecodeString(listing.Offer.Config.HWrapped)
+	if err != nil {
+		return contracts.DisclosureSaleParams{}, nil, err
+	}
+	return contracts.DisclosureSaleParams{
+		SellerPKH:    sellerPKH,
+		Price:        listing.Offer.Config.Price,
+		HWrapped:     hWrapped,
+		RefundAfter:  listing.Offer.Config.RefundAfter,
+		MaxFee:       listing.Offer.Config.MaxFee,
+		DepositorPKH: core.Hash160(buyerPubBytes),
+	}, buyerPubBytes, nil
+}
+
 // CreateOrder verifies the seller's signed DisclosureSale offer and encodes the exact L1 Rúnar
 // DisclosureSale escrow locking script binding (SellerPKH, Price, hWrapped, RefundAfter, MaxFee, BuyerPKH).
 func (s *Store) CreateOrder(_ context.Context, in CreateOrderInput) (*LawBookOrder, error) {
@@ -251,25 +315,9 @@ func (s *Store) CreateOrder(_ context.Context, in CreateOrderInput) (*LawBookOrd
 	if err := contracts.VerifySaleOffer(&listing.Offer, "", listing.LeafHex); err != nil {
 		return nil, fmt.Errorf("verdictstore: offer signature/commitment invalid: %w", err)
 	}
-	_, buyerPubBytes, err := core.ParseStrictCompressedPubKey(strings.TrimSpace(in.BuyerPubHex))
-	if err != nil {
-		return nil, fmt.Errorf("verdictstore: invalid buyerPubHex: %w", err)
-	}
-	sellerPKH, err := hex.DecodeString(listing.Offer.Config.SellerPKH)
+	params, buyerPubBytes, err := buildDisclosureSaleParams(listing, in.BuyerPubHex)
 	if err != nil {
 		return nil, err
-	}
-	hWrapped, err := hex.DecodeString(listing.Offer.Config.HWrapped)
-	if err != nil {
-		return nil, err
-	}
-	params := contracts.DisclosureSaleParams{
-		SellerPKH:    sellerPKH,
-		Price:        listing.Offer.Config.Price,
-		HWrapped:     hWrapped,
-		RefundAfter:  listing.Offer.Config.RefundAfter,
-		MaxFee:       listing.Offer.Config.MaxFee,
-		DepositorPKH: core.Hash160(buyerPubBytes),
 	}
 	escrowScript, err := contracts.EncodeDisclosureSaleLockingScript(params)
 	if err != nil {
@@ -303,16 +351,99 @@ func (s *Store) CreateOrder(_ context.Context, in CreateOrderInput) (*LawBookOrd
 	return &order, nil
 }
 
-// CompleteOrderAndUnlock validates payment settlement (on-chain txid/BRC-29 reference OR verified
-// HMAC enterprise checkout token), releases the BRC-369 content key, decrypts the `.zip` via
-// contracts.ClaimKeyedSale, and runs full offline verifycore.VerifyLawBookZip before returning!
-func (s *Store) CompleteOrderAndUnlock(_ context.Context, in CompleteOrderInput) (*LawBookUnlockResult, error) {
+// FundOrderEscrow funds a real SpendGuard-checked L1 Rúnar DisclosureSale escrow UTXO for `orderID`
+// using the local node's wallet (convenience wrapper over `FundOrderEscrowWithChain`).
+func (s *Store) FundOrderEscrow(ctx context.Context, orderID string) (*LawBookOrder, error) {
+	return s.FundOrderEscrowWithChain(ctx, s.mem.Chain(), orderID)
+}
+
+// FundOrderEscrowWithChain builds, SpendGuard-checks, and broadcasts a real L1 BSV transaction locking
+// `order.RequiredEscrowSats` into `order.EscrowScriptHex` using `buyerChain`.
+func (s *Store) FundOrderEscrowWithChain(ctx context.Context, buyerChain *chain.Port, orderID string) (*LawBookOrder, error) {
+	if buyerChain == nil {
+		return nil, errors.New("verdictstore: buyerChain is required to fund DisclosureSale escrow")
+	}
+	cleanID := strings.TrimSpace(orderID)
+	s.mu.RLock()
+	orders := s.loadOrdersLocked()
+	idx := -1
+	for i := range orders {
+		if orders[i].OrderID == cleanID {
+			idx = i
+			break
+		}
+	}
+	var order LawBookOrder
+	if idx >= 0 {
+		order = orders[idx]
+	}
+	s.mu.RUnlock()
+	if idx < 0 {
+		return nil, fmt.Errorf("verdictstore: order %q not found", cleanID)
+	}
+	rawLock, err := hex.DecodeString(order.EscrowScriptHex)
+	if err != nil || len(rawLock) == 0 {
+		return nil, errors.New("verdictstore: invalid order escrowScriptHex")
+	}
+	lockScript := script.Script(rawLock)
+	tx, beef, feeSats, spendSats, err := buyerChain.BuildFundedTxWithMeta(
+		ctx,
+		[]*transaction.TransactionOutput{{Satoshis: order.RequiredEscrowSats, LockingScript: &lockScript}},
+		fmt.Sprintf("nektar DisclosureSale escrow %s", order.OrderID),
+		[]string{"verdictstore", "escrow"},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("verdictstore: build escrow funding tx: %w", err)
+	}
+	txid, err := buyerChain.Broadcast(ctx, tx, feeSats, spendSats)
+	if err != nil {
+		return nil, fmt.Errorf("verdictstore: broadcast escrow funding tx: %w", err)
+	}
+	if tx.MerklePath != nil || len(beef) == 0 {
+		if freshBeef, bErr := chain.SafeAtomicBEEF(tx); bErr == nil && len(freshBeef) > 0 {
+			beef = freshBeef
+		}
+	}
+	matchedVout := uint32(0)
+	foundOut := false
+	for vi, out := range tx.Outputs {
+		if out != nil && out.LockingScript != nil && bytes.Equal(*out.LockingScript, rawLock) && out.Satoshis >= order.RequiredEscrowSats {
+			matchedVout = uint32(vi) // #nosec G115 -- bounded by tx.Outputs length
+			foundOut = true
+			break
+		}
+	}
+	if !foundOut {
+		return nil, errors.New("verdictstore: broadcast escrow tx missing expected DisclosureSale output")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	orders = s.loadOrdersLocked()
+	for i := range orders {
+		if orders[i].OrderID == cleanID {
+			orders[i].EscrowTxID = txid
+			orders[i].EscrowVout = matchedVout
+			orders[i].EscrowBeefHex = hex.EncodeToString(beef)
+			orders[i].Status = "escrow_funded"
+			if err := s.mem.DB().SetJSON("verdictstore:orders", orders); err != nil {
+				return nil, err
+			}
+			cp := orders[i]
+			return &cp, nil
+		}
+	}
+	return nil, fmt.Errorf("verdictstore: order %q disappeared during escrow funding", cleanID)
+}
+
+// CompleteOrderAndUnlock validates payment settlement strictly via SPV-verified L1 DisclosureSale escrow BEEF
+// (executing and broadcasting the real atomic Chronicle-VM-verified `DisclosureSale.Buy` key-reveal transaction!)
+// OR a constant-time HMAC enterprise checkout token, decrypts the `.zip` via `contracts.ClaimKeyedSale`,
+// and runs full offline `verifycore.VerifyLawBookZip` before returning.
+func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInput) (*LawBookUnlockResult, error) {
 	orderID := strings.TrimSpace(in.OrderID)
 	if orderID == "" {
 		return nil, errors.New("verdictstore: orderId is required")
-	}
-	if err := s.verifyOrderPayment(orderID, in.SettlementRef, in.CheckoutToken); err != nil {
-		return nil, err
 	}
 
 	s.mu.Lock()
@@ -349,6 +480,18 @@ func (s *Store) CompleteOrderAndUnlock(_ context.Context, in CompleteOrderInput)
 	if err != nil {
 		return nil, err
 	}
+
+	var buyTxID, buyBeefHex, settlementRef string
+	if s.VerifyCheckoutToken(in.CheckoutToken, orderID) {
+		settlementRef = "checkout_token"
+	} else {
+		buyTxID, buyBeefHex, err = s.verifyEscrowAndBroadcastAtomicBuyLocked(ctx, &order, listing, in, rawKey)
+		if err != nil {
+			return nil, err
+		}
+		settlementRef = buyTxID
+	}
+
 	zipBytes, err := contracts.ClaimKeyedSale(&listing.Offer, rawKey)
 	if err != nil {
 		return nil, fmt.Errorf("verdictstore: BRC-369 ClaimKeyedSale failed: %w", err)
@@ -363,10 +506,9 @@ func (s *Store) CompleteOrderAndUnlock(_ context.Context, in CompleteOrderInput)
 	}
 
 	order.Status = "completed"
-	order.SettlementRef = strings.TrimSpace(in.SettlementRef)
-	if order.SettlementRef == "" {
-		order.SettlementRef = "checkout_token"
-	}
+	order.BuyTxID = buyTxID
+	order.BuyBeefHex = buyBeefHex
+	order.SettlementRef = settlementRef
 	order.CompletedAt = time.Now().Unix()
 	orders[idx] = order
 	if err := s.mem.DB().SetJSON("verdictstore:orders", orders); err != nil {
@@ -375,9 +517,76 @@ func (s *Store) CompleteOrderAndUnlock(_ context.Context, in CompleteOrderInput)
 	return &LawBookUnlockResult{
 		Order:          order,
 		ReleasedKeyHex: sec["keyHex"],
+		BuyTxID:        buyTxID,
+		BuyBeefHex:     buyBeefHex,
 		ZipBytes:       zipBytes,
 		Verified:       verified,
 	}, nil
+}
+
+func (s *Store) verifyEscrowAndBroadcastAtomicBuyLocked(
+	ctx context.Context,
+	order *LawBookOrder,
+	listing *LawBookListing,
+	in CompleteOrderInput,
+	rawKey []byte,
+) (buyTxID, buyBeefHex string, err error) {
+	escrowBeefHex := strings.TrimSpace(in.EscrowBeefHex)
+	escrowVout := in.EscrowVout
+	if escrowBeefHex == "" && order.EscrowBeefHex != "" {
+		ref := strings.TrimSpace(in.SettlementRef)
+		if ref == "" || strings.EqualFold(ref, order.EscrowTxID) {
+			escrowBeefHex = order.EscrowBeefHex
+			escrowVout = order.EscrowVout
+		}
+	}
+	if escrowBeefHex == "" {
+		return "", "", ErrEscrowUnverified
+	}
+	rawBeef, err := hex.DecodeString(escrowBeefHex)
+	if err != nil || len(rawBeef) == 0 {
+		return "", "", fmt.Errorf("%w: invalid escrowBeefHex", ErrEscrowUnverified)
+	}
+	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
+		ExpectedAmountSats:       order.RequiredEscrowSats,
+		AllowZeroConf:            true,
+		ZeroConfMaxSats:          max(order.RequiredEscrowSats, 100_000_000),
+		ZeroConfMaxAggregateSats: max(order.RequiredEscrowSats*16, 1_000_000_000),
+		MaxUnconfirmedAncestors:  chain.DefaultMaxUnconfirmedAncestors,
+	})
+	if err != nil || pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
+		return "", "", fmt.Errorf("%w: SPV verification failed: %v", ErrEscrowUnverified, err)
+	}
+	wantScript, err := hex.DecodeString(order.EscrowScriptHex)
+	if err != nil || int(escrowVout) >= len(pv.Tx.Outputs) || pv.Tx.Outputs[escrowVout] == nil || pv.Tx.Outputs[escrowVout].LockingScript == nil {
+		return "", "", fmt.Errorf("%w: escrow vout %d missing", ErrEscrowUnverified, escrowVout)
+	}
+	escOut := pv.Tx.Outputs[escrowVout]
+	if !bytes.Equal(*escOut.LockingScript, wantScript) || escOut.Satoshis < order.RequiredEscrowSats {
+		return "", "", fmt.Errorf("%w: output script or satoshis (%d < %d) mismatch DisclosureSale escrow",
+			ErrEscrowUnverified, escOut.Satoshis, order.RequiredEscrowSats)
+	}
+	params, _, err := buildDisclosureSaleParams(listing, order.BuyerPubHex)
+	if err != nil {
+		return "", "", err
+	}
+	minerFee := min(params.MaxFee, uint64(300))
+	buyTx, err := contracts.BuildDisclosureSaleBuyTx(pv.Tx, escrowVout, params, rawKey, minerFee)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: build atomic DisclosureSale.Buy tx: %v", ErrEscrowUnverified, err)
+	}
+	txid, err := s.mem.Chain().Broadcast(ctx, buyTx, minerFee, 0)
+	if err != nil {
+		return "", "", fmt.Errorf("verdictstore: broadcast atomic DisclosureSale.Buy tx: %w", err)
+	}
+	buyBeef, err := chain.SafeAtomicBEEF(buyTx)
+	if err != nil {
+		return "", "", fmt.Errorf("verdictstore: encode DisclosureSale.Buy AtomicBEEF: %w", err)
+	}
+	order.EscrowTxID = pv.TxID
+	order.EscrowVout = escrowVout
+	order.EscrowBeefHex = escrowBeefHex
+	return txid, hex.EncodeToString(buyBeef), nil
 }
 
 // ComputeCheckoutToken computes a deterministic HMAC-SHA256 enterprise checkout token binding `subject`
@@ -401,21 +610,131 @@ func (s *Store) VerifyCheckoutToken(token, subject string) bool {
 	return hmac.Equal([]byte(strings.ToLower(strings.TrimSpace(token))), []byte(want))
 }
 
-func (s *Store) verifyOrderPayment(orderID, settlementRef, checkoutToken string) error {
-	if s.VerifyCheckoutToken(checkoutToken, orderID) {
-		return nil
+type brc105PaymentEnvelope struct {
+	DerivationPrefix string `json:"derivationPrefix,omitempty"`
+	DerivationSuffix string `json:"derivationSuffix,omitempty"`
+	Transaction      string `json:"transaction,omitempty"` // base64 AtomicBEEF
+	BeefHex          string `json:"beefHex,omitempty"`     // optional hex AtomicBEEF
+}
+
+// BuildBRC105PaymentHeader builds, SpendGuard-checks, and broadcasts a real funded AtomicBEEF BSV
+// payment transaction paying `sats` to `sellerPubHex`'s P2PKH locking script and returns the JSON
+// `x-bsv-payment` header value accepted by `MeteredAdjudicateMiddleware`.
+func BuildBRC105PaymentHeader(ctx context.Context, buyerChain *chain.Port, sellerPubHex string, sats uint64) (string, error) {
+	if buyerChain == nil {
+		return "", errors.New("verdictstore: buyerChain is required")
 	}
-	ref := strings.TrimSpace(settlementRef)
-	if len(ref) == 64 {
-		if _, err := hex.DecodeString(ref); err == nil {
-			return nil
+	if sats == 0 {
+		return "", errors.New("verdictstore: sats must be > 0")
+	}
+	_, sellerBytes, err := core.ParseStrictCompressedPubKey(strings.TrimSpace(sellerPubHex))
+	if err != nil {
+		return "", fmt.Errorf("verdictstore: invalid sellerPubHex: %w", err)
+	}
+	lockBytes := core.P2PKHLockScript(core.Hash160(sellerBytes))
+	lockScript := script.Script(lockBytes)
+	tx, beef, feeSats, spendSats, err := buyerChain.BuildFundedTxWithMeta(
+		ctx,
+		[]*transaction.TransactionOutput{{Satoshis: sats, LockingScript: &lockScript}},
+		fmt.Sprintf("nektar BRC-105 verdict payment (%d sats)", sats),
+		[]string{"brc105", "adjudicate"},
+	)
+	if err != nil {
+		return "", err
+	}
+	if _, err := buyerChain.Broadcast(ctx, tx, feeSats, spendSats); err != nil {
+		return "", err
+	}
+	if tx.MerklePath != nil || len(beef) == 0 {
+		if fresh, bErr := chain.SafeAtomicBEEF(tx); bErr == nil && len(fresh) > 0 {
+			beef = fresh
 		}
 	}
-	return errors.New("verdictstore: valid 64-hex settlementRef (BSV txid) or enterprise checkoutToken is required")
+	rawJSON, err := json.Marshal(brc105PaymentEnvelope{
+		DerivationPrefix: base64.StdEncoding.EncodeToString([]byte("nektar-verdict-v1")),
+		DerivationSuffix: base64.StdEncoding.EncodeToString([]byte(tx.TxID().String()[:16])),
+		Transaction:      base64.StdEncoding.EncodeToString(beef),
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(rawJSON), nil
+}
+
+func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string, requiredSats uint64) (uint64, error) {
+	if len(rawHeader) == 0 || len(rawHeader) > 256<<10 {
+		return 0, errors.New("verdictstore: missing or oversized x-bsv-payment header")
+	}
+	var env brc105PaymentEnvelope
+	if err := json.Unmarshal([]byte(rawHeader), &env); err != nil {
+		return 0, fmt.Errorf("verdictstore: malformed x-bsv-payment JSON: %w", err)
+	}
+	var rawBeef []byte
+	var err error
+	switch {
+	case strings.TrimSpace(env.Transaction) != "":
+		rawBeef, err = base64.StdEncoding.DecodeString(strings.TrimSpace(env.Transaction))
+		if err != nil || len(rawBeef) == 0 {
+			return 0, errors.New("verdictstore: invalid base64 AtomicBEEF in x-bsv-payment.transaction")
+		}
+	case strings.TrimSpace(env.BeefHex) != "":
+		rawBeef, err = hex.DecodeString(strings.TrimSpace(env.BeefHex))
+		if err != nil || len(rawBeef) == 0 {
+			return 0, errors.New("verdictstore: invalid hex AtomicBEEF in x-bsv-payment.beefHex")
+		}
+	default:
+		return 0, errors.New("verdictstore: x-bsv-payment missing AtomicBEEF transaction")
+	}
+	if _, _, _, pErr := guard.ParseBEEF(rawBeef, guard.DefaultBound); pErr != nil {
+		return 0, fmt.Errorf("verdictstore: invalid AtomicBEEF: %w", pErr)
+	}
+	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
+		ExpectedAmountSats:       requiredSats,
+		AllowZeroConf:            true,
+		ZeroConfMaxSats:          max(requiredSats, 10_000_000),
+		ZeroConfMaxAggregateSats: max(requiredSats*128, 100_000_000),
+		MaxUnconfirmedAncestors:  chain.DefaultMaxUnconfirmedAncestors,
+		TrackOnZeroConf:          true,
+	})
+	if err != nil || pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
+		return 0, fmt.Errorf("verdictstore: BRC-105 payment SPV verification failed: %v", err)
+	}
+	sellerPub, err := s.mem.Chain().SigningPubKey(ctx)
+	if err != nil || sellerPub == nil {
+		return 0, errors.New("verdictstore: seller signing pubkey unavailable")
+	}
+	wantScript := core.P2PKHLockScript(core.Hash160(sellerPub.Compressed()))
+	var paidSats uint64
+	for _, out := range pv.Tx.Outputs {
+		if out != nil && out.LockingScript != nil && bytes.Equal(*out.LockingScript, wantScript) && out.Satoshis >= requiredSats {
+			paidSats = out.Satoshis
+			break
+		}
+	}
+	if paidSats < requiredSats {
+		return 0, fmt.Errorf("verdictstore: BRC-105 payment outputs do not pay >= %d sats to judge P2PKH", requiredSats)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var used map[string]int64
+	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxIDs, &used)
+	if used == nil {
+		used = make(map[string]int64)
+	}
+	if _, replay := used[pv.TxID]; replay {
+		return 0, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
+	}
+	used[pv.TxID] = time.Now().Unix()
+	if err := s.mem.DB().SetJSON(kvUsedBRC105TxIDs, used); err != nil {
+		return 0, err
+	}
+	return paidSats, nil
 }
 
 // MeteredAdjudicateMiddleware enforces BRC-105 HTTP 402 pay-per-verdict metering when VerdictPriceSats > 0.
-// Accepts either a valid `x-bsv-payment` header (BRC-105) or a verified `X-Nektar-Checkout-Token` header.
+// Accepts ONLY a cryptographically SPV-verified `x-bsv-payment` AtomicBEEF header (BRC-105) or a constant-time
+// HMAC `X-Nektar-Checkout-Token` header.
 func (s *Store) MeteredAdjudicateMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
@@ -429,15 +748,18 @@ func (s *Store) MeteredAdjudicateMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.TrimSpace(r.Header.Get("x-bsv-payment")) != "" {
-			w.Header().Set("x-bsv-payment-satoshis-paid", strconv.FormatUint(price, 10))
-			next.ServeHTTP(w, r)
-			return
+		if payHdr := strings.TrimSpace(r.Header.Get("x-bsv-payment")); payHdr != "" {
+			paidSats, err := s.verifyBRC105PaymentHeader(r.Context(), payHdr, price)
+			if err == nil {
+				w.Header().Set("x-bsv-payment-satoshis-paid", strconv.FormatUint(paidSats, 10))
+				next.ServeHTTP(w, r)
+				return
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("x-bsv-payment-version", "1.0")
 		w.Header().Set("x-bsv-payment-satoshis-required", strconv.FormatUint(price, 10))
-		w.Header().Set("x-bsv-payment-derivation-prefix", "nektar-verdict-v1")
+		w.Header().Set("x-bsv-payment-derivation-prefix", base64.StdEncoding.EncodeToString([]byte("nektar-verdict-v1")))
 		if pub, err := s.mem.Chain().SigningPubKey(r.Context()); err == nil && pub != nil {
 			w.Header().Set("x-bsv-payment-payee", hex.EncodeToString(pub.Compressed()))
 		}

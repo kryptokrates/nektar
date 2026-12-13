@@ -210,7 +210,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 		t.Fatalf("expected verified purchased Law Book matching seller pubkey, got %+v", compOut.Verified)
 	}
 
-	// Metered BRC-105 POST /v1/adjudicate: HTTP 402 unpaid -> HTTP 200 paid!
+	// Metered BRC-105 POST /v1/adjudicate: HTTP 402 unpaid -> HTTP 402 fake stub -> HTTP 200 real SPV AtomicBEEF!
 	adjBody, _ := json.Marshal(map[string]any{"shard": "catalog", "queryAtom": `favourite_phone("Alice", "iPhone 17")`})
 	resp402, err := ts.Client().Post(ts.URL+"/v1/adjudicate", "application/json", bytes.NewReader(adjBody))
 	if err != nil {
@@ -220,15 +220,31 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	if resp402.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("expected HTTP 402 on unpaid /v1/adjudicate, got %d", resp402.StatusCode)
 	}
+	reqFake, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(adjBody))
+	reqFake.Header.Set("Content-Type", "application/json")
+	reqFake.Header.Set("x-bsv-payment", `{"derivationPrefix":"nektar-verdict-v1","transaction":"feedface"}`)
+	respFake, err := ts.Client().Do(reqFake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respFake.Body.Close()
+	if respFake.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf("SECURITY FAILURE: fake BRC-105 transaction stub accepted with %d", respFake.StatusCode)
+	}
+
+	payHdr, err := verdictstore.BuildBRC105PaymentHeader(ctx, svc.Chain(), pubHex, 50)
+	if err != nil {
+		t.Fatalf("BuildBRC105PaymentHeader: %v", err)
+	}
 	req200, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(adjBody))
 	req200.Header.Set("Content-Type", "application/json")
-	req200.Header.Set("x-bsv-payment", `{"derivationPrefix":"nektar-verdict-v1","transaction":"feedface"}`)
+	req200.Header.Set("x-bsv-payment", payHdr)
 	resp200, err := ts.Client().Do(req200)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp200.Body.Close()
 	if resp200.StatusCode != http.StatusOK {
-		t.Fatalf("expected HTTP 200 on BRC-105 paid /v1/adjudicate, got %d", resp200.StatusCode)
+		t.Fatalf("expected HTTP 200 on real SPV BRC-105 paid /v1/adjudicate, got %d", resp200.StatusCode)
 	}
 }

@@ -704,6 +704,30 @@ func populateIndexedRecord(rec *indexedRecord, p MarketPayload) error {
 		return populateAttestationRecord(rec, p.Body)
 	case KindFeedUpdate:
 		return populateFeedUpdateRecord(rec, p.Body)
+	case KindLawBookRelease:
+		sr, err := DecodeLawBookReleasePayload(p.Body)
+		if err != nil {
+			return err
+		}
+		rec.pub = sr.Release.Pub
+		rec.domains = []string{strings.ToLower(strings.TrimSpace(sr.Release.Shard))}
+		if rRoot := strings.ToLower(strings.TrimSpace(sr.Release.RulesRoot)); rRoot != "" {
+			rec.ontologyIDs = []string{rRoot}
+		}
+		rec.exp = sr.Release.Exp
+		return nil
+	case KindAdjudicationHead:
+		sh, err := DecodeAdjudicationHeadPayload(p.Body)
+		if err != nil {
+			return err
+		}
+		rec.pub = sh.Head.Pub
+		rec.domains = []string{strings.ToLower(strings.TrimSpace(sh.Head.Shard))}
+		if rRoot := strings.ToLower(strings.TrimSpace(sh.Head.RulesRoot)); rRoot != "" {
+			rec.ontologyIDs = []string{rRoot}
+		}
+		rec.exp = sh.Head.Exp
+		return nil
 	default:
 		return nil
 	}

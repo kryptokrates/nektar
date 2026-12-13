@@ -179,7 +179,16 @@ func (s *Service) IssueKeyRing(ctx context.Context, req lattice.KeyRingRequest) 
 		}
 		return hex.EncodeToString(sig), pubHex, nil
 	}
-	return s.lattice.IssueKeyRing(ctx, req, signer)
+	kr, err := s.lattice.IssueKeyRing(ctx, req, signer)
+	if err != nil {
+		return nil, err
+	}
+	if fp := s.SignerFingerProof(); fp != nil {
+		kr.IssuerHandle = fp.Handle
+		cp := *fp
+		kr.IssuerFingerProof = &cp
+	}
+	return kr, nil
 }
 
 // IssueOwnerKeyRing issues an explicit signed KeyRing for local operator evaluation spanning

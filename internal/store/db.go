@@ -52,8 +52,13 @@ type FragmentRecord struct {
 	TransitionHash string `json:"transitionHash,omitempty"`
 	BlobHash       string `json:"blobHash,omitempty"`
 	Distilled      bool   `json:"distilled,omitempty"`
-	OntologyID     string `json:"ontologyId,omitempty"`
-	TriplesJSON    []byte `json:"triplesJson,omitempty"`
+	OntologyID     string   `json:"ontologyId,omitempty"`
+	TriplesJSON    []byte   `json:"triplesJson,omitempty"`
+	RecordClass    string   `json:"recordClass,omitempty"`    // "note" (default) | "trace" (0x02)
+	SessionID      string   `json:"sessionId,omitempty"`      // agent session identifier for ClassTrace / session-linked ClassNote
+	TraceID        string   `json:"traceId,omitempty"`        // RFC 9562 UUIDv7 for ClassTrace
+	PrevTraceHash  string   `json:"prevTraceHash,omitempty"`  // 64-hex predecessor TransitionHash within (Shard, SessionID)
+	DerivedFromIDs []string `json:"derivedFromIds,omitempty"` // upstream "<space>#<seq>" or Trace UUIDv7 IDs
 }
 
 // BatchAnchor tracks one closed & anchored batch for a shard.
@@ -300,10 +305,15 @@ CREATE TABLE IF NOT EXISTS fragments (
 	mpe_root       TEXT NOT NULL DEFAULT '',
 	commit_hash    TEXT NOT NULL DEFAULT '',
 	blob_hash      TEXT NOT NULL DEFAULT '',
-	distilled      INTEGER NOT NULL DEFAULT 0,
-	ontology_id    TEXT NOT NULL DEFAULT '',
-	triples_json   BLOB,
-	created_at     INTEGER NOT NULL,
+	distilled        INTEGER NOT NULL DEFAULT 0,
+	ontology_id      TEXT NOT NULL DEFAULT '',
+	triples_json     BLOB,
+	record_class     TEXT NOT NULL DEFAULT 'note',
+	session_id       TEXT NOT NULL DEFAULT '',
+	trace_id         TEXT NOT NULL DEFAULT '',
+	prev_trace_hash  TEXT NOT NULL DEFAULT '',
+	derived_from_json BLOB,
+	created_at       INTEGER NOT NULL,
 	PRIMARY KEY (shard, seq),
 	UNIQUE (shard, hdp)
 );
@@ -368,7 +378,7 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 `
 
-const latestStoreUserVersion = 18
+const latestStoreUserVersion = 19
 
 func (d *DB) migrate() error {
 	ctx := context.Background()
@@ -418,6 +428,9 @@ func (d *DB) migrate() error {
 		if err := migrateAccessTx(tx); err != nil {
 			return err
 		}
+		if err := migrateTracesTx(tx); err != nil {
+			return err
+		}
 		return migrateSubscriptionsTx(tx)
 	})
 }
@@ -443,6 +456,11 @@ func ensureCoreColumnsTx(tx *sql.Tx) error {
 		{"fragments", "mpe_root", "TEXT NOT NULL DEFAULT ''"},
 		{"fragments", "commit_hash", "TEXT NOT NULL DEFAULT ''"},
 		{"fragments", "blob_hash", "TEXT NOT NULL DEFAULT ''"},
+		{"fragments", "record_class", "TEXT NOT NULL DEFAULT 'note'"},
+		{"fragments", "session_id", "TEXT NOT NULL DEFAULT ''"},
+		{"fragments", "trace_id", "TEXT NOT NULL DEFAULT ''"},
+		{"fragments", "prev_trace_hash", "TEXT NOT NULL DEFAULT ''"},
+		{"fragments", "derived_from_json", "BLOB"},
 		{"anchors", "beef", "BLOB"},
 		{"anchors", "settled", "INTEGER NOT NULL DEFAULT 0"},
 		{"anchors", "block_height", "INTEGER NOT NULL DEFAULT 0"},

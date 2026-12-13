@@ -56,6 +56,27 @@ func verifyFragmentLeafCommitment(f store.FragmentRecord) (string, bool) {
 			return fmt.Sprintf("plaintext/provenance HDP tamper detected at seq %d", f.Seq), false
 		}
 	}
+	if core.NormalizeRecordClass(f.RecordClass) == core.RecordClassTrace {
+		transBytes, tErr := hex.DecodeString(strings.TrimSpace(f.TransitionHash))
+		if tErr != nil || len(transBytes) != 32 {
+			return fmt.Sprintf("missing 32-byte trace transitionHash at seq %d", f.Seq), false
+		}
+		if len(f.Data) > 0 {
+			ct, dErr := core.DecodeCanonicalTransitionCBOR(f.Data)
+			if dErr != nil || core.VerifyCanonicalTransition(ct) != nil {
+				return fmt.Sprintf("invalid CanonicalTransition at seq %d", f.Seq), false
+			}
+			_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
+			if hErr != nil || !core.EqualBytes(gotTH, transBytes) {
+				return fmt.Sprintf("trace transitionHash tamper detected at seq %d", f.Seq), false
+			}
+		}
+		recomputedLeaf := core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, core.ComputeEH(f.Ciphertext), transBytes))
+		if recomputedLeaf != f.Leaf {
+			return fmt.Sprintf("trace 0x02 leaf hash tamper detected at seq %d", f.Seq), false
+		}
+		return "", true
+	}
 	mpeBytes, mErr := hex.DecodeString(strings.TrimSpace(f.MPERoot))
 	if mErr != nil || len(mpeBytes) != 32 {
 		return fmt.Sprintf("missing 32-byte L1 MPE root at seq %d", f.Seq), false

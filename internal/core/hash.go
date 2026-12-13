@@ -14,8 +14,14 @@ import (
 // Convention: all Nektar protocol commitments and signatures use DSHA256;
 // single SHA256 is reserved strictly for BRC-167 CHIRP chunk addressing and raw contentSha256 digests.
 var (
-	TagLeaf               = []byte("nektar:leaf:v1")
-	TagLogicalLeaf        = []byte("nektar:leaf:logical:v1")
+	TagLeaf                  = []byte("nektar:leaf:v1")
+	TagLeafNoteV2            = []byte("nektar:leaf:note:v2\x01")
+	TagLeafTraceV2           = []byte("nektar:leaf:trace:v2\x02")
+	TagHubNotarizeLeafV1     = []byte("nektar:hub-notarize:leaf:v1\x03")
+	TagSponsoredSpaceBatchV1 = []byte("nektar:sponsored-space-batch:v1")
+	TagTraceTransitionV1     = []byte("nektar:trace-transition:v1")
+	TagTraceSigV1            = []byte("nektar:trace-sig:v1")
+	TagLogicalLeaf           = []byte("nektar:leaf:logical:v1")
 	TagAnchorAuthV1       = []byte("nektar:anchor:auth:v1")
 	TagSuperBatchV1       = []byte("nektar:super-batch:v1")
 	TagRFC9162Checkpoint  = []byte("nektar:rfc9162:checkpoint:v1")

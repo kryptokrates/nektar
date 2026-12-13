@@ -202,6 +202,15 @@ func appendFragmentTx(tx *sql.Tx, rec FragmentRecord) (FragmentRecord, bool, err
 	if rec.Class == "" {
 		rec.Class = "general"
 	}
+	if strings.EqualFold(strings.TrimSpace(rec.RecordClass), "trace") {
+		rec.RecordClass = "trace"
+	} else {
+		rec.RecordClass = "note"
+	}
+	var derivedJSON []byte
+	if len(rec.DerivedFromIDs) > 0 {
+		derivedJSON, _ = json.Marshal(rec.DerivedFromIDs)
+	}
 	storeData, storeCiphertext, storeKeyedMeta := dedupBlobPayloadTx(tx, rec)
 	_, err = tx.ExecContext(context.Background(), `
 		INSERT INTO fragments (
@@ -209,13 +218,15 @@ func appendFragmentTx(tx *sql.Tx, rec FragmentRecord) (FragmentRecord, bool, err
 			level, class, borg_group, borg_epoch, lattice_epoch, public_flag, batch_n, leaf_index,
 			anchor_txid, supersedes, forgotten, tainted, created_at,
 			path, media_type, chirp_url, content_sha256, mpe_root, commit_hash, transition_hash, blob_hash,
-			distilled, ontology_id, triples_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			distilled, ontology_id, triples_json,
+			record_class, session_id, trace_id, prev_trace_hash, derived_from_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rec.Shard, rec.Seq, rec.HDP, rec.Leaf, rec.PrevLeaf, rec.ChainHash, storeData, storeCiphertext, storeKeyedMeta, rec.Provenance,
 		rec.Level, rec.Class, rec.BorgGroup, rec.BorgEpoch, rec.LatticeEpoch, boolToInt(rec.Public), rec.BatchN, rec.LeafIndex,
 		rec.AnchorTxID, rec.Supersedes, boolToInt(rec.Forgotten), boolToInt(rec.Tainted), rec.CreatedAt,
 		rec.Path, rec.MediaType, rec.ChirpURL, rec.ContentSHA256, rec.MPERoot, rec.CommitHash, rec.TransitionHash, rec.BlobHash,
 		boolToInt(rec.Distilled), rec.OntologyID, rec.TriplesJSON,
+		rec.RecordClass, rec.SessionID, rec.TraceID, rec.PrevTraceHash, derivedJSON,
 	)
 	if err != nil {
 		return FragmentRecord{}, false, err
@@ -223,7 +234,10 @@ func appendFragmentTx(tx *sql.Tx, rec FragmentRecord) (FragmentRecord, bool, err
 	if err := indexFragmentAORGEdgesTx(tx, rec); err != nil {
 		return FragmentRecord{}, false, err
 	}
-	if !rec.Forgotten && (rec.Public || rec.Tainted) && rec.Level == 0 && rec.BorgGroup == "" && rec.LatticeEpoch == 0 && len(rec.Data) > 0 {
+	if err := indexTraceEdgesExec(tx, rec); err != nil {
+		return FragmentRecord{}, false, err
+	}
+	if rec.RecordClass == "note" && !rec.Forgotten && (rec.Public || rec.Tainted) && rec.Level == 0 && rec.BorgGroup == "" && rec.LatticeEpoch == 0 && len(rec.Data) > 0 {
 		tags := ExtractIndexTags(rec.Class, rec.OntologyID, rec.Data)
 		if _, err := tx.ExecContext(context.Background(),
 			`INSERT INTO fragments_fts (shard, seq, title, tags, text) VALUES (?, ?, ?, ?, ?)`,
@@ -384,7 +398,8 @@ const fragmentSelectCols = `shard, seq, hdp, leaf, COALESCE(prev_leaf, ''), COAL
 		       anchor_txid, supersedes, forgotten, tainted, created_at,
 		       COALESCE(path, ''), COALESCE(media_type, ''), COALESCE(chirp_url, ''),
 		       COALESCE(content_sha256, ''), COALESCE(mpe_root, ''), COALESCE(commit_hash, ''), COALESCE(transition_hash, ''), COALESCE(blob_hash, ''),
-		       COALESCE(distilled, 0), COALESCE(ontology_id, ''), triples_json`
+		       COALESCE(distilled, 0), COALESCE(ontology_id, ''), triples_json,
+		       COALESCE(record_class, 'note'), COALESCE(session_id, ''), COALESCE(trace_id, ''), COALESCE(prev_trace_hash, ''), derived_from_json`
 
 // GetFragment fetches a single fragment by (shard, seq).
 func (d *DB) GetFragment(shard string, seq int64) (FragmentRecord, error) {
@@ -498,7 +513,7 @@ func (d *DB) ListRecentFragments(limit int) ([]FragmentRecord, error) {
 	defer release()
 	rows, err := rdb.QueryContext(context.Background(), `SELECT `+fragmentSelectCols+` FROM fragments
 		WHERE shard NOT IN ('__receipts__', '__deals__', '__policies__', '__ontology__', '__identity__', '__access__', '__decisions__', '__revocations__')
-		  AND shard NOT LIKE 'code-%' AND shard NOT LIKE 'repo-%' AND forgotten = 0
+		  AND shard NOT LIKE 'code-%' AND shard NOT LIKE 'repo-%' AND forgotten = 0 AND COALESCE(record_class, 'note') = 'note'
 		ORDER BY created_at DESC, seq DESC
 		LIMIT ?`, limit)
 	if err != nil {
@@ -530,7 +545,7 @@ func (d *DB) ListRecentShardFragments(shard string, limit int) ([]FragmentRecord
 	rdb, release := d.rdb()
 	defer release()
 	rows, err := rdb.QueryContext(context.Background(), `SELECT `+fragmentSelectCols+` FROM fragments
-		WHERE shard = ? AND forgotten = 0
+		WHERE shard = ? AND forgotten = 0 AND COALESCE(record_class, 'note') = 'note'
 		ORDER BY created_at DESC, seq DESC
 		LIMIT ?`, shard, limit)
 	if err != nil {
@@ -576,14 +591,14 @@ func (d *DB) SearchFragmentsMeta(shard, query string, limit int) ([]FragmentReco
 	)
 	if shard != "" {
 		rows, err = rdb.QueryContext(context.Background(), `SELECT `+fragmentSelectCols+` FROM fragments
-			WHERE shard = ? AND forgotten = 0
+			WHERE shard = ? AND forgotten = 0 AND COALESCE(record_class, 'note') = 'note'
 			  AND (lower(commit_hash) LIKE ? OR lower(anchor_txid) LIKE ? OR lower(hdp) LIKE ? OR lower(path) LIKE ? OR CAST(seq AS TEXT) = ?)
 			ORDER BY created_at DESC, seq DESC
 			LIMIT ?`, shard, like, like, like, like, seqStr, limit)
 	} else {
 		rows, err = rdb.QueryContext(context.Background(), `SELECT `+fragmentSelectCols+` FROM fragments
 			WHERE shard NOT IN ('__receipts__', '__deals__', '__policies__', '__ontology__', '__identity__', '__access__', '__decisions__', '__revocations__')
-			  AND shard NOT LIKE 'code-%' AND shard NOT LIKE 'repo-%' AND forgotten = 0
+			  AND shard NOT LIKE 'code-%' AND shard NOT LIKE 'repo-%' AND forgotten = 0 AND COALESCE(record_class, 'note') = 'note'
 			  AND (lower(commit_hash) LIKE ? OR lower(anchor_txid) LIKE ? OR lower(hdp) LIKE ? OR lower(path) LIKE ? OR lower(shard) LIKE ? OR CAST(seq AS TEXT) = ?)
 			ORDER BY created_at DESC, seq DESC
 			LIMIT ?`, like, like, like, like, like, seqStr, limit)
@@ -722,16 +737,21 @@ func (d *DB) CountShardFragments(shard string) (int, error) {
 func scanFragment(s scanner) (FragmentRecord, error) {
 	var r FragmentRecord
 	var forgotten, tainted, pubFlag, distilled int
+	var derivedJSON []byte
 	err := s.Scan(
 		&r.Shard, &r.Seq, &r.HDP, &r.Leaf, &r.PrevLeaf, &r.ChainHash, &r.Data, &r.Ciphertext, &r.KeyedMeta, &r.Provenance,
 		&r.Level, &r.Class, &r.BorgGroup, &r.BorgEpoch, &r.LatticeEpoch, &pubFlag, &r.BatchN, &r.LeafIndex,
 		&r.AnchorTxID, &r.Supersedes, &forgotten, &tainted, &r.CreatedAt,
 		&r.Path, &r.MediaType, &r.ChirpURL, &r.ContentSHA256, &r.MPERoot, &r.CommitHash, &r.TransitionHash, &r.BlobHash,
 		&distilled, &r.OntologyID, &r.TriplesJSON,
+		&r.RecordClass, &r.SessionID, &r.TraceID, &r.PrevTraceHash, &derivedJSON,
 	)
 	r.Public = pubFlag != 0
 	r.Forgotten = forgotten != 0
 	r.Tainted = tainted != 0
 	r.Distilled = distilled != 0
+	if len(derivedJSON) > 0 {
+		_ = json.Unmarshal(derivedJSON, &r.DerivedFromIDs)
+	}
 	return r, err
 }

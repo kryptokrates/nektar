@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
@@ -35,10 +36,22 @@ func scanOutboundCapsule(repo string, capObj *memrepo.MemoryCapsule) packScanRep
 	}
 	for i := range capObj.Fragments {
 		f := &capObj.Fragments[i]
-		if f.Forgotten || len(f.Data) == 0 || !utf8.Valid(f.Data) {
+		if f.Forgotten || len(f.Data) == 0 {
 			continue
 		}
 		ref := fmt.Sprintf("%s#%d", repo, f.Seq)
+		if core.NormalizeRecordClass(f.RecordClass) == core.RecordClassTrace {
+			ct, err := core.DecodeCanonicalTransitionCBOR(f.Data)
+			if err != nil {
+				rep.Blocked = append(rep.Blocked, fmt.Sprintf("%s (corrupt-trace-cbor)", ref))
+				continue
+			}
+			classifyScrub(policy.Scrub(ct.Summary+"\n"+ct.ToolName), ref, &rep)
+			continue
+		}
+		if !utf8.Valid(f.Data) {
+			continue
+		}
 		classifyScrub(policy.Scrub(string(f.Data)), ref, &rep)
 	}
 	for _, b := range capObj.Blobs {

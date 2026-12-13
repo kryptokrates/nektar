@@ -59,6 +59,8 @@ type RememberInput struct {
 	TreeFileBytes     []byte                  `json:"-"`                           // optional full-file bytes for 1:1 Git TreeObject on multi-chunk files
 	TreeFileMediaType string                  `json:"-"`                           // optional mediaType override for TreeFileBytes
 	ModelIDOverride         string            `json:"modelIdOverride,omitempty"` // optional declared extractor modelId (Honesty Rule)
+	SessionID               string            `json:"sessionId,omitempty"`       // optional active agent session ID
+	DerivedFromIDs          []string          `json:"derivedFromIds,omitempty"`  // optional upstream "<space>#<seq>" or Trace UUIDv7 IDs
 	AllowOperatorReclassify bool              `json:"-"`                         // operator-only reclassification across Shareable / My AI Apps / Only Me
 	cascadeDepth            int
 	cascadeOriginID   string
@@ -1330,6 +1332,18 @@ func (s *Service) buildRememberTxParams(ctx context.Context, in RememberInput, b
 	}
 	rec.MPERoot = mpe.RootHex
 	rec.Distilled = in.Distilled
+	rec.RecordClass = core.RecordClassNote
+	rec.SessionID = strings.TrimSpace(in.SessionID)
+	if len(in.DerivedFromIDs) > 0 {
+		rec.DerivedFromIDs = append([]string(nil), in.DerivedFromIDs...)
+	} else if rec.SessionID != "" && s.db != nil {
+		if sessTraces, tErr := s.db.ListSessionTraces(in.Shard, rec.SessionID, 8); tErr == nil && len(sessTraces) > 0 {
+			tip := sessTraces[len(sessTraces)-1]
+			if tip.TraceID != "" {
+				rec.DerivedFromIDs = []string{tip.TraceID}
+			}
+		}
+	}
 	if in.Extra != nil && strings.TrimSpace(in.Extra["ontologyId"]) != "" {
 		rec.OntologyID = strings.ToLower(strings.TrimSpace(in.Extra["ontologyId"]))
 	}

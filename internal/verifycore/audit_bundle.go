@@ -22,6 +22,7 @@ import (
 type AuditFragmentEvidence struct {
 	Shard               string                         `json:"shard"`
 	Seq                 int64                          `json:"seq"`
+	RecordClass         string                         `json:"recordClass,omitempty"` // "note" (default) | "trace" (0x02)
 	Level               int                            `json:"level,omitempty"`
 	Class               string                         `json:"class,omitempty"`
 	Distilled           bool                           `json:"distilled,omitempty"`
@@ -41,6 +42,7 @@ type AuditFragmentEvidence struct {
 	DisclosedOpenings   []DisclosedClaimOpening        `json:"disclosedOpenings,omitempty"`
 	DisclosedAssertions []DisclosedAssertionOpening    `json:"disclosedAssertions,omitempty"`
 	Proof               *contracts.ProofBundle         `json:"proof,omitempty"`
+	SponsoredProof      *CompositeNotarizationProof    `json:"sponsoredProof,omitempty"`
 	Authorship          *contracts.AnchorAuthorship    `json:"authorship,omitempty"`
 }
 
@@ -81,9 +83,11 @@ type AuditBundle struct {
 	RotationChain     []contracts.RotationCert           `json:"rotationChain,omitempty"`
 	RotationProofs    []*contracts.ProofBundle           `json:"rotationProofs,omitempty"`
 	RevocationProofs  []AuditRevocationProof             `json:"revocationProofs,omitempty"`
-	ShardTransitions  map[string][]core.TransitionRecord `json:"shardTransitions,omitempty"`
-	NegationSnapshots map[string][]AuditNegationBatch    `json:"negationSnapshots,omitempty"`
-	TruthNote         string                             `json:"truthNote"`
+	ShardTransitions  map[string][]core.TransitionRecord    `json:"shardTransitions,omitempty"`
+	ExecutionTraces   map[string][]core.CanonicalTransition `json:"executionTraces,omitempty"`
+	TraceEvidence     map[string]AuditFragmentEvidence      `json:"traceEvidence,omitempty"`
+	NegationSnapshots map[string][]AuditNegationBatch       `json:"negationSnapshots,omitempty"`
+	TruthNote         string                                `json:"truthNote"`
 }
 
 // AuditVerifyOptions configures standalone offline VerifyAuditBundle (§16).
@@ -122,6 +126,8 @@ type AuditBundleVerification struct {
 	ClaimProofsVerified      int    `json:"claimProofsVerified,omitempty"`
 	AssertionProofsVerified  int    `json:"assertionProofsVerified,omitempty"`
 	TransitionsVerified      int    `json:"transitionsVerified,omitempty"`
+	ExecutionTracesVerified  int    `json:"executionTracesVerified,omitempty"`
+	SponsoredProofsVerified  int    `json:"sponsoredProofsVerified,omitempty"`
 	RotationVerified         bool   `json:"rotationVerified,omitempty"`
 	TruthNote                string `json:"truthNote"`
 }
@@ -275,6 +281,34 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 	if !ev.RedactedPlaintext && (len(ev.Provenance) == 0 || !core.VerifyHDP(ev.Data, ev.Provenance, hdpBytes)) {
 		return "", fmt.Errorf("fragment %s#%d plaintext/provenance HDP verification failed", ev.Shard, ev.Seq)
 	}
+	ehBytes := core.ComputeEH(nil)
+	if ctHex := strings.TrimSpace(ev.CiphertextSHA256); ctHex != "" {
+		decodedEH, ehErr := hex.DecodeString(ctHex)
+		if ehErr != nil || len(decodedEH) != 32 {
+			return "", fmt.Errorf("fragment %s#%d invalid 32-byte CiphertextSHA256", ev.Shard, ev.Seq)
+		}
+		ehBytes = decodedEH
+	}
+	if core.NormalizeRecordClass(ev.RecordClass) == core.RecordClassTrace {
+		transB, tErr := hex.DecodeString(strings.TrimSpace(ev.TransitionHash))
+		if tErr != nil || len(transB) != 32 {
+			return "", fmt.Errorf("trace %s#%d missing 32-byte TransitionHash", ev.Shard, ev.Seq)
+		}
+		if !ev.RedactedPlaintext {
+			ct, dErr := core.DecodeCanonicalTransitionCBOR(ev.Data)
+			if dErr != nil {
+				return "", fmt.Errorf("trace %s#%d invalid CanonicalTransition CBOR: %w", ev.Shard, ev.Seq, dErr)
+			}
+			if vErr := core.VerifyCanonicalTransition(ct); vErr != nil {
+				return "", fmt.Errorf("trace %s#%d %w", ev.Shard, ev.Seq, vErr)
+			}
+			_, gotTH, hErr := core.ComputeCanonicalTransitionHash(ct)
+			if hErr != nil || !core.EqualBytes(gotTH, transB) {
+				return "", fmt.Errorf("trace %s#%d TransitionHash mismatch", ev.Shard, ev.Seq)
+			}
+		}
+		return core.ToHex(core.ComputeTraceLeafEnvelope(hdpBytes, ehBytes, transB)), nil
+	}
 	mpeBytes, err := hex.DecodeString(strings.TrimSpace(ev.MPERoot))
 	if err != nil || len(mpeBytes) != 32 {
 		return "", fmt.Errorf("fragment %s#%d invalid 32-byte MPERoot", ev.Shard, ev.Seq)
@@ -285,16 +319,8 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 	if !ev.RedactedPlaintext && len(contentB) == 32 && !core.EqualBytes(core.SHA256(ev.Data), contentB) {
 		return "", fmt.Errorf("fragment %s#%d decrypted data SHA-256 mismatches ContentSHA256", ev.Shard, ev.Seq)
 	}
-	ehBytes := core.ComputeEH(nil)
-	if ctHex := strings.TrimSpace(ev.CiphertextSHA256); ctHex != "" {
-		decodedEH, ehErr := hex.DecodeString(ctHex)
-		if ehErr != nil || len(decodedEH) != 32 {
-			return "", fmt.Errorf("fragment %s#%d invalid 32-byte CiphertextSHA256", ev.Shard, ev.Seq)
-		}
-		if !ev.RedactedPlaintext && len(ev.Provenance) == 0 && len(contentB) != 32 {
-			return "", fmt.Errorf("fragment %s#%d encrypted citation missing signed provenance/contentSha256", ev.Shard, ev.Seq)
-		}
-		ehBytes = decodedEH
+	if strings.TrimSpace(ev.CiphertextSHA256) != "" && !ev.RedactedPlaintext && len(ev.Provenance) == 0 && len(contentB) != 32 {
+		return "", fmt.Errorf("fragment %s#%d encrypted citation missing signed provenance/contentSha256", ev.Shard, ev.Seq)
 	}
 	return core.ToHex(core.SHA256(core.Concat(
 		core.TagLeaf,
@@ -309,8 +335,17 @@ func recomputeAuditEvidenceLeafWithPolicy(ev AuditFragmentEvidence, allowRedacte
 
 func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragmentEvidence, opts AuditVerifyOptions, allowRedactedPlaintext bool) (string, string, error) {
 	if !ev.UnanchoredDraft {
-		if ev.Proof == nil || !strings.EqualFold(ev.Leaf, ev.Proof.Leaf) {
-			return "", "", fmt.Errorf("fragment %s#%d leaf does not match SPV ProofBundle leaf", ev.Shard, ev.Seq)
+		switch {
+		case ev.Proof != nil:
+			if !strings.EqualFold(ev.Leaf, ev.Proof.Leaf) {
+				return "", "", fmt.Errorf("fragment %s#%d leaf does not match SPV ProofBundle leaf", ev.Shard, ev.Seq)
+			}
+		case ev.SponsoredProof != nil:
+			if !strings.EqualFold(ev.Leaf, ev.SponsoredProof.SpaceLeaf) {
+				return "", "", fmt.Errorf("fragment %s#%d leaf does not match SponsoredProof spaceLeaf", ev.Shard, ev.Seq)
+			}
+		default:
+			return "", "", fmt.Errorf("fragment %s#%d missing SPV ProofBundle and SponsoredProof", ev.Shard, ev.Seq)
 		}
 	} else if !opts.AllowUnanchored {
 		return "", "", fmt.Errorf("fragment %s#%d is unanchored (pass --offline-structural to accept signed draft)", ev.Shard, ev.Seq)
@@ -329,13 +364,26 @@ func verifyAuditFragmentEvidenceWithPolicy(ctx context.Context, ev AuditFragment
 	}
 	anchorState := "draft"
 	if !ev.UnanchoredDraft {
-		var spvErr error
-		anchorState, spvErr = verifyAuditSPVBundle(ctx, ev.Proof, opts)
-		if spvErr != nil {
-			return "", "", fmt.Errorf("fragment %s#%d %w", ev.Shard, ev.Seq, spvErr)
-		}
-		if err := verifyAuditEvidenceAuthorship(ev); err != nil {
-			return "", "", fmt.Errorf("fragment %s#%d %w", ev.Shard, ev.Seq, err)
+		if ev.Proof != nil {
+			var spvErr error
+			anchorState, spvErr = verifyAuditSPVBundle(ctx, ev.Proof, opts)
+			if spvErr != nil {
+				return "", "", fmt.Errorf("fragment %s#%d %w", ev.Shard, ev.Seq, spvErr)
+			}
+			if err := verifyAuditEvidenceAuthorship(ev); err != nil {
+				return "", "", fmt.Errorf("fragment %s#%d %w", ev.Shard, ev.Seq, err)
+			}
+		} else {
+			if len(ev.Provenance) > 0 {
+				if prov, pErr := core.ParseProvenance(ev.Provenance); pErr == nil && prov.SignerPub != "" && !strings.EqualFold(prov.SignerPub, ev.SponsoredProof.SubmitterPub) {
+					return "", "", fmt.Errorf("fragment %s#%d sponsored submitterPub mismatches provenance signerPub", ev.Shard, ev.Seq)
+				}
+			}
+			var spvErr error
+			anchorState, spvErr = VerifyCompositeNotarizationProof(ctx, ev.SponsoredProof, opts)
+			if spvErr != nil {
+				return "", "", fmt.Errorf("fragment %s#%d %w", ev.Shard, ev.Seq, spvErr)
+			}
 		}
 	}
 	txt := string(ev.Data)
@@ -923,6 +971,14 @@ func verifyAuditCitationsRulesAndClaims(
 	}
 	if err := verifyAuditShardTransitionsOffline(bundle, out); err != nil {
 		return fail(err.Error())
+	}
+	if err := verifyAuditExecutionTracesOffline(ctx, bundle, opts, out); err != nil {
+		return fail(err.Error())
+	}
+	for _, ev := range bundle.Citations {
+		if ev.SponsoredProof != nil && !ev.UnanchoredDraft {
+			out.SponsoredProofsVerified++
+		}
 	}
 
 	ruleHashesByRef := make(map[reasoning.FragmentRef]map[string]bool, len(bundle.Rules))

@@ -118,6 +118,7 @@ func (s *Service) buildAuditFragmentEvidence(ctx context.Context, ref reasoning.
 	return AuditFragmentEvidence{
 		Shard:            f.Shard,
 		Seq:              f.Seq,
+		RecordClass:      core.NormalizeRecordClass(f.RecordClass),
 		Level:            f.Level,
 		Class:            f.Class,
 		Distilled:        f.Distilled,
@@ -322,6 +323,9 @@ func (s *Service) ExportAuditBundleWithOpts(ctx context.Context, tokenOrHash str
 	}
 	bundle.RevocationProofs = append(bundle.RevocationProofs, revProof)
 	s.populateAuditShardTransitions(&bundle)
+	if err := s.populateAuditExecutionTraces(ctx, &bundle, principal, opts.AllowUnanchored); err != nil {
+		return nil, err
+	}
 	if err := s.populateAuditNegationSnapshots(ctx, &bundle, principal, opts); err != nil {
 		return nil, err
 	}

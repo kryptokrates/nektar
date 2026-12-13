@@ -589,6 +589,25 @@ func (cw *StreamCapsuleWriter) WriteFragmentMeta(f store.FragmentRecord, blobHas
 		// Encrypted fragments carry ciphertext needed for ComputeLeaf H(E) if not reconstructible from KeyedMeta.
 		m = append(m, cbor.Pair{Key: uint64(33), Val: f.Ciphertext})
 	}
+	if rc := core.NormalizeRecordClass(f.RecordClass); rc == core.RecordClassTrace {
+		m = append(m, cbor.Pair{Key: uint64(35), Val: rc})
+	}
+	if f.SessionID != "" {
+		m = append(m, cbor.Pair{Key: uint64(37), Val: f.SessionID})
+	}
+	if f.TraceID != "" {
+		m = append(m, cbor.Pair{Key: uint64(39), Val: f.TraceID})
+	}
+	if f.PrevTraceHash != "" {
+		m = append(m, cbor.Pair{Key: uint64(41), Val: f.PrevTraceHash})
+	}
+	if len(f.DerivedFromIDs) > 0 {
+		dvals := make([]cbor.Value, len(f.DerivedFromIDs))
+		for i, id := range f.DerivedFromIDs {
+			dvals[i] = id
+		}
+		m = append(m, cbor.Pair{Key: uint64(43), Val: dvals})
+	}
 	return cw.writeRecord(capRecFragmentMeta, m)
 }
 
@@ -1246,7 +1265,13 @@ var (
 		k[103] = struct{}{}
 		return k
 	}()
-	capFragmentMetaKnownKeys = core.KnownKeyRange(0, 34)
+	capFragmentMetaKnownKeys = func() map[uint64]struct{} {
+		k := core.KnownKeyRange(0, 34)
+		for _, odd := range []uint64{35, 37, 39, 41, 43} {
+			k[odd] = struct{}{}
+		}
+		return k
+	}()
 	capBatchProofKnownKeys   = core.KnownKeyRange(0, 2)
 	capTrailerKnownKeys      = core.KnownKeyRange(0, 4)
 )
@@ -1701,6 +1726,30 @@ func decodeFragmentExtendedFields(m map[uint64]cbor.Value, f *store.FragmentReco
 	}
 	if f.KeyedMeta, err = core.CBORBytes(m, 34); err != nil {
 		return err
+	}
+	if f.RecordClass, err = core.CBORText(m, 35); err != nil {
+		return err
+	}
+	if f.SessionID, err = core.CBORText(m, 37); err != nil {
+		return err
+	}
+	if f.TraceID, err = core.CBORText(m, 39); err != nil {
+		return err
+	}
+	if f.PrevTraceHash, err = core.CBORText(m, 41); err != nil {
+		return err
+	}
+	if rawArr, ok := m[43]; ok {
+		arr, okA := rawArr.([]cbor.Value)
+		if !okA {
+			return errors.New("memrepo: derivedFromIds must be CBOR array")
+		}
+		f.DerivedFromIDs = make([]string, 0, len(arr))
+		for _, item := range arr {
+			if s, okS := item.(string); okS && strings.TrimSpace(s) != "" {
+				f.DerivedFromIDs = append(f.DerivedFromIDs, s)
+			}
+		}
 	}
 	return nil
 }

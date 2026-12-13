@@ -19,6 +19,8 @@ type PackInput struct {
 	// IncludeFlagged keeps notes where the scrubber detected personal data (emails, phone numbers,
 	// IBANs, local paths, private IPs). Default false: flagged notes are excluded, never rewritten.
 	IncludeFlagged bool
+	// WithTraces includes non-Locked ClassTrace execution transitions alongside Notes. Default false.
+	WithTraces bool
 	// DryRun computes the preview without encoding or storing the Pack.
 	DryRun bool
 }
@@ -35,6 +37,8 @@ type PackNote struct {
 type PackResult struct {
 	Space           string     `json:"space"`
 	Included        []PackNote `json:"included"`
+	IncludedTraces  int        `json:"includedTraces,omitempty"`
+	ExcludedTraces  int        `json:"excludedTraces,omitempty"`
 	ExcludedLocked  int        `json:"excludedLocked"`
 	ExcludedSecrets []PackNote `json:"excludedSecrets,omitempty"`
 	ExcludedPII     []PackNote `json:"excludedPii,omitempty"`
@@ -81,9 +85,23 @@ func (s *Service) ExportPack(ctx context.Context, in PackInput) (*PackResult, []
 			kept = append(kept, f)
 			continue
 		}
+		isTrace := strings.EqualFold(strings.TrimSpace(f.RecordClass), "trace")
+		if isTrace && !in.WithTraces {
+			res.ExcludedTraces++
+			continue
+		}
 		treePath := fragmentTreePath(f.Path, f.Seq)
 		if !s.preparePackFragment(ctx, &f, openOpts) {
-			excludedPaths[treePath] = true
+			if !isTrace {
+				excludedPaths[treePath] = true
+			}
+			continue
+		}
+		if isTrace {
+			if !classifyPackTrace(&f, in.IncludeFlagged, res) {
+				continue
+			}
+			kept = append(kept, f)
 			continue
 		}
 		if !classifyPackNote(&f, in.IncludeFlagged, res) {
@@ -157,6 +175,27 @@ func classifyPackNote(f *store.FragmentRecord, includeFlagged bool, res *PackRes
 	}
 	note.Reason = ""
 	res.Included = append(res.Included, note)
+	return true
+}
+
+func classifyPackTrace(f *store.FragmentRecord, includeFlagged bool, res *PackResult) bool {
+	ct, err := decodeTraceForPack(f.Data)
+	if err != nil {
+		res.ExcludedTraces++
+		return false
+	}
+	if ct.Summary != "" {
+		sr := policy.Scrub(ct.Summary)
+		if sr.Verdict == policy.ScrubBlocked || len(sr.BlockedRules) > 0 {
+			res.ExcludedTraces++
+			return false
+		}
+		if (sr.Verdict == policy.ScrubRedacted || len(sr.Redactions) > 0) && !includeFlagged {
+			res.ExcludedTraces++
+			return false
+		}
+	}
+	res.IncludedTraces++
 	return true
 }
 

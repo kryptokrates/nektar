@@ -319,6 +319,7 @@ const indexableFragmentFilterSQL = `
 	forgotten = 0
 	AND substr(shard, 1, 2) != '__'
 	AND substr(shard, 1, 4) != 'sys/'
+	AND COALESCE(record_class, 'note') = 'note'
 	AND LOWER(COALESCE(class, '')) != 'retraction'
 	AND NOT (
 		COALESCE(path, '') = ''
@@ -329,6 +330,7 @@ const indexableFragmentJoinFilterSQL = `
 	f.forgotten = 0
 	AND substr(f.shard, 1, 2) != '__'
 	AND substr(f.shard, 1, 4) != 'sys/'
+	AND COALESCE(f.record_class, 'note') = 'note'
 	AND LOWER(COALESCE(f.class, '')) != 'retraction'
 	AND NOT (
 		COALESCE(f.path, '') = ''

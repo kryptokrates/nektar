@@ -468,9 +468,16 @@ func (s *Service) recallUnscoped(ctx context.Context, in RecallInput) ([]Recalle
 		return s.recallAtCommit(ctx, in)
 	}
 
-	records, err := s.db.ListFragments(in.Shard)
+	rawRecords, err := s.db.ListFragments(in.Shard)
 	if err != nil {
 		return nil, err
+	}
+	records := make([]store.FragmentRecord, 0, len(rawRecords))
+	for _, r := range rawRecords {
+		if core.NormalizeRecordClass(r.RecordClass) == core.RecordClassTrace {
+			continue
+		}
+		records = append(records, r)
 	}
 	superseded := s.CollectSupersededSeqs(in.Shard)
 

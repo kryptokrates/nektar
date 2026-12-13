@@ -802,7 +802,8 @@ export function readPinnedHomeLens(): StageLens | null {
   if (typeof window === 'undefined') return null
   try {
     const v = window.localStorage.getItem(HOME_LENS_KEY)
-    if (v === 'memories' || v === 'market' || v === 'playground' || v === 'verify') return v
+    if (v === 'memories' || v === 'spaces') return 'spaces'
+    if (v === 'apps' || v === 'market' || v === 'verify') return v
     return null
   } catch {
     return null

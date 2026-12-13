@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/memrepo"
@@ -354,9 +355,17 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 		}
 	}
 	boughtMap := buildBoughtProvenanceMap(a.mem.DB())
+	pausedSet, _ := a.mem.DB().PausedNotes()
 	commitMetaByShard := make(map[string]map[string]memrepo.CommitObject, 8)
 	feedRows := make([]map[string]any, 0, len(frags))
 	for _, f := range frags {
+		if f.RecordClass == core.RecordClassTrace {
+			continue
+		}
+		var prov core.Provenance
+		if len(f.Provenance) > 0 {
+			_ = json.Unmarshal(f.Provenance, &prov)
+		}
 		encrypted := f.BorgGroup != "" || f.LatticeEpoch > 0
 		restricted := !isOperator && (f.Level > 0 || strings.HasPrefix(f.Shard, "repo-") || strings.HasPrefix(f.Shard, "code-"))
 		rawPlain, hasPlain := a.dashboardReadablePlaintext(ctx, isOperator, restricted, f)
@@ -417,6 +426,10 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 			"activeBranch":   activeBranch,
 			"branches":       branches,
 			"origin":         origin,
+			"source":         prov.Source,
+			"sessionId":      f.SessionID,
+			"derivedFromIds": f.DerivedFromIDs,
+			"paused":         pausedSet[fmt.Sprintf("%s#%d", f.Shard, f.Seq)],
 			"revisions":      revs,
 			"aorgKind":       aorgKind,
 			"keyEpoch":       keyEpoch,

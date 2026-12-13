@@ -222,6 +222,7 @@ func (a *App) handleNotePause(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	a.BroadcastDashboardEvent("note_pause_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "space": in.Space, "seq": in.Seq, "paused": in.Paused})
 }
 

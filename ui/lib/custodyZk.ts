@@ -19,57 +19,6 @@ export interface Brc100WalletState {
   identityMismatchReason?: string
 }
 
-interface Gear1PlonkStatus {
-  scheme: 'BN254 PLONK' | string
-  experimental?: boolean
-  enabled?: boolean
-  srsMode: 'dev' | 'universal-production' | string
-  srsSha256: string
-  circuits: string[]
-  mainnetAllowed: boolean
-  auditStatus: 'unaudited' | 'audited' | string
-}
-
-interface Gear2Groth16Status {
-  scheme: 'BN254 Groth16 (5-input)' | string
-  experimental?: boolean
-  enabled?: boolean
-  vkMode: 'dev' | 'ceremony-production' | string
-  ceremonyContributors: number
-  requiredContributors: number
-  covenantName: 'NektarGrothClaim' | string
-  mainnetAllowed: boolean
-  auditStatus: 'unaudited' | 'audited' | string
-}
-
-export interface ZkReadinessState {
-  network: 'testnet' | 'main' | string
-  experimental?: boolean
-  enabled?: boolean
-  externalAuditCompleted: boolean
-  requireAuditedProductionZk: boolean
-  gear1Plonk: Gear1PlonkStatus
-  gear2Groth16: Gear2Groth16Status
-}
-
-export interface ZkAttestationResult {
-  zkTier: 'gear1_plonk' | 'gear2_groth16'
-  experimental?: boolean
-  zkScheme: string
-  zkCircuitId: string
-  zkProofCommit: string
-  keysetMode: 'dev' | 'production-ceremony' | string
-  auditStatus: 'unaudited' | 'audited' | string
-  ceremonyContributors?: number
-  requiredContributors?: number
-  covenantName?: string
-  zkAttested: true
-  mainnetEligible: boolean
-  policyAllowed: boolean
-  trustQualifier: string
-  policyNote: string
-}
-
 export interface Brc100GateCheck {
   allowed: boolean
   code?: 'BRC100_DISCONNECTED' | 'BRC100_NETWORK_MISMATCH' | 'BRC100_IDENTITY_MISMATCH'
@@ -95,7 +44,7 @@ export function canSignWithBrc100(
     return {
       allowed: false,
       code: 'BRC100_DISCONNECTED',
-      reason: 'BRC-100 Wallet required to sign — connect to approve transactions.'
+      reason: 'BRC-100 Wallet required to sign. Connect to approve transactions.'
     }
   }
   if (brc100.identityMismatch) {
@@ -104,7 +53,7 @@ export function canSignWithBrc100(
       code: 'BRC100_IDENTITY_MISMATCH',
       reason:
         brc100.identityMismatchReason ||
-        'BSV Desktop identity key does not match this workspace — switch profile to sign.'
+        'BSV Desktop identity key does not match this workspace. Switch profile to sign.'
     }
   }
   const activeNorm = normalizeNet(activeNetwork)

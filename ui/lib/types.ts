@@ -69,13 +69,6 @@ export type PolicySortPreference = 'policy_fit' | 'best_price' | 'domain_first'
 
 export type PiiScrubMode = 'redact' | 'block'
 
-type CedarDecision = {
-  decision: 'ALLOW' | 'DENY'
-  reasons: string[]
-  violatedRules: string[]
-  policyHash: string
-}
-
 type ActivePolicySummary = {
   policyId: string
   policyHash: string
@@ -88,7 +81,6 @@ type ActivePolicySummary = {
   piiScrubMode: PiiScrubMode
   requireAnchored: boolean
   killSwitch: boolean
-  cedarDsl: string
 }
 
 type OfferReputationSummary = {
@@ -323,7 +315,7 @@ type KeyLifecycleState = {
 }
 
 export type MemoryModality = 'fact' | 'hypothesis' | 'obligation'
-export type ProofMode = 'exact' | 'derivation' | 'formal_derivation' | 'zk_private'
+type ProofMode = 'exact' | 'derivation' | 'formal_derivation'
 
 export type DecisionChainEntry = {
   id: string
@@ -400,6 +392,10 @@ export type FeedFragment = {
   commitHash?: string
   activeBranch?: string
   branches?: string[]
+  source?: string
+  sessionId?: string
+  derivedFromIds?: string[]
+  paused?: boolean
   origin?: 'authored' | 'bought'
   purchase?: PurchaseProvenance
   revisions?: FragmentRevision[]
@@ -582,10 +578,6 @@ export type Receipt = {
   answer?: string
   anchored?: boolean
   verdict?: 'green' | 'amber' | 'red'
-  zkAttested?: boolean
-  zkCircuitId?: string
-  zkTier?: string
-  zkProofCommit?: string
 }
 
 type Host = {
@@ -620,8 +612,6 @@ export type DealFeedEntry = {
   shard?: string
   paymentTxid?: string
   deliveredText?: string
-  zkScheme?: string
-  zkTier?: 'gear1_plonk' | 'gear2_groth16' | string
   verdictOutpoint?: string
   ciphertextMode?: string
   matchAudit?: {
@@ -984,7 +974,7 @@ type WithholdingWarning = {
   missingPub: string
 }
 
-export type XRayEvent = {
+type XRayEvent = {
   id: string
   at: number
   agent: string
@@ -1093,13 +1083,6 @@ export type State = {
   }
   receipts: { count: number; earned: number; earned24h: number; amounts: number[]; list: Receipt[] }
   memory: { shards: number; repos?: number; records: number; anchored: number; unproven: number; coverage: number; prover: string }
-  zk?: import('./custodyZk').ZkReadinessState & {
-    srsProvenance?: string
-    srsSynthetic?: boolean
-    groth16Production?: boolean
-    compiledCircuits?: string[]
-    cacheDir?: string
-  }
   repos?: RepoSummary[]
   watchedRepos?: WatchedRepoInfo[]
   xray?: XRayEvent[]
@@ -1195,9 +1178,103 @@ export type DockClient = {
   note?: string
 }
 
-export type PlaygroundTab = 'chat' | 'docks' | 'wire' | 'tools'
+export type DockGrantView = {
+  clientId: string
+  allowRw?: string[]
+  allowRo?: string[]
+  defaultSpace?: string
+  lockedUntil?: number
+  paused?: boolean
+  hooksWired?: boolean
+  guardSecrets?: boolean
+  clearance?: number
+  lockedActive?: boolean
+  lockedExpires?: string
+  hooksWiredActive?: boolean
+  stored?: boolean
+}
 
-export type DockVerifyLayer = {
+type CanonicalTransitionView = {
+  v: number
+  class: string
+  id: string
+  space: string
+  sessionId: string
+  sessionSeq: number
+  client: string
+  eventKind: string
+  toolName?: string
+  prevTraceHash: string
+  inputDigest: string
+  outputDigest: string
+  derivedFromIds?: string[]
+  summary?: string
+  timestampMs: number
+}
+
+export type TraceView = {
+  seq: number
+  leaf: string
+  level: number
+  anchorTxid?: string
+  transition: CanonicalTransitionView
+  payload?: string
+  payloadPruned?: boolean
+}
+
+export type PendingUndoEntry = {
+  id: string
+  sessionId: string
+  noteSeq?: number
+  capturedAt: string
+  expiresAt: string
+  directive: {
+    text: string
+    space: string
+    kind: string
+    class: string
+    level: number
+    locked?: boolean
+  }
+}
+
+type ImportCandidatePreview = {
+  space: string
+  text: string
+  class: string
+  level: number
+  locked?: boolean
+  source: string
+}
+
+export type RescueImportReport = {
+  format: string
+  dryRun?: boolean
+  totalCandidates: number
+  importedCount: number
+  skippedDedupCount: number
+  lockedCount: number
+  bySpace: Record<string, number>
+  sources?: string[]
+  preview?: ImportCandidatePreview[]
+}
+
+export type PackSharePreview = {
+  space: string
+  included?: Array<{ seq: number; text: string; class?: string }>
+  includedTraces?: number
+  excludedTraces?: number
+  excludedLocked?: number
+  excludedSecrets?: Array<{ seq: number; text?: string }>
+  excludedPii?: Array<{ seq: number; text?: string }>
+  includedPii?: Array<{ seq: number; text?: string }>
+  sizeBytes?: number
+  headCommit?: string
+  dryRun?: boolean
+  truthNote?: string
+}
+
+type DockVerifyLayer = {
   name: 'config' | 'transport' | 'hooks' | 'live' | string
   status: 'pass' | 'warn' | 'fail' | 'waiting' | 'na' | string
   durationMs?: number
@@ -1225,7 +1302,7 @@ export type DockVerifyClientReport = {
   calls?: number
 }
 
-export type DockHookRunResult = {
+type DockHookRunResult = {
   ok: boolean
   skipped?: boolean
   client: string
@@ -1267,7 +1344,7 @@ export type HubCatalogEntry = {
   error?: string
 }
 
-export type VerifiedSpan = {
+type VerifiedSpan = {
   start: number
   end: number
   sourceIndex: number
@@ -1300,106 +1377,11 @@ export type CitedSource = {
   createdAt?: number
 }
 
-export type PlaygroundToolTrace = {
-  tool: string
-  ms: number
-  detail: string
-}
-
-export type PlaygroundRecalledFragment = {
-  shard: string
-  seq: number
-  text: string
-  origin?: 'authored' | 'bought'
-  purchase?: PurchaseProvenance
-  settled: boolean
-  branch?: string
-  rev?: number
-  level?: number
-  aorgKind?: AORGKind
-  matchMode?: string
-  vectorScore?: number
-}
-
-type PlaygroundOutputFormat = 'auto' | 'prose' | 'exact' | 'bullets' | 'table' | 'json'
-
-export type PlaygroundPresentation = {
-  kind: 'deterministic' | 'constrained_paraphrase' | string
-  format: PlaygroundOutputFormat | string
-  text: string
-  linkedText?: string
-  refLinkedText?: string
-  verifiedSpans?: VerifiedSpan[]
-  modelLabel?: string
-  honestyNote: string
-  outputRuleRef?: string
-  lockedByRule?: boolean
-}
-
-export type PlaygroundResolvedCommit = {
-  memory: string
-  branch?: string
-  commitHash: string
-  shortHash: string
-  seq: number
-  timestamp: number
-  anchorTxid?: string
-}
-
-export type PlaygroundTurn = {
-  id: string
-  question: string
-  createdAt: number
-  clientId: string
-  clientLabel: string
-  clientProtocol: string
-  mode: 'local' | 'live-llm'
-  modelLabel: string
-  scope: 'all' | 'mine' | 'bought'
-  selectedMemories?: string[]
-  asOfUnix?: number
-  resolvedCommits?: PlaygroundResolvedCommit[]
-  callerClearance?: number
-  allowUnanchored?: boolean
-  hiddenByClearance?: number
-  blockedUnanchored?: number
-  proofMode?: ProofMode
-  pinnedSnapshot?: boolean
-  automatonSteps?: import('./governance').AutomatonStep[]
-  derivationSteps?: import('./governance').DerivationStepView[]
-  mcpApp?: {
-    resourceUri: string
-    mimeType: string
-    toolName: string
-  }
-  grounded: boolean
-  verdict: 'green' | 'amber' | 'red' | 'ungrounded' | string
-  answer: string
-  provenAnswer?: string
-  provenVerifiedSpans?: VerifiedSpan[]
-  presentation?: PlaygroundPresentation
-  appliedOutputRule?: CitedSource
-  linkedAnswer?: string
-  refLinkedAnswer?: string
-  footer?: string
-  receiptToken?: string
-  verifyUrl?: string
-  verifiedSpans?: VerifiedSpan[]
-  sources?: CitedSource[]
-  citationsChecked?: number
-  citationsMined?: number
-  truthNote?: string
-  derivedVertex?: { shard: string; seq: number; aorgKind?: AORGKind }
-  recalledFragments?: PlaygroundRecalledFragment[]
-  toolTrace?: PlaygroundToolTrace[]
-  error?: string
-}
-
 export type { Brc100Provider, Brc100WalletState } from './custodyZk'
 
 export type VerifyReceiptPayload = {
   ok?: boolean
-  kind?: 'memory' | 'box' | string
+  kind?: 'memory' | string
   verdict?: 'green' | 'amber' | 'red' | string
   reason?: string
   error?: string
@@ -1409,24 +1391,17 @@ export type VerifyReceiptPayload = {
   citationsMined?: number
   claimProofsVerified?: boolean | number
   premiseAncestorsVerified?: number
+  executionTracesVerified?: number
+  sponsoredProofsVerified?: number
+  executionTraces?: Record<string, CanonicalTransitionView[]>
   trustReport?: TrustReportSummary
   verifiedSpans?: VerifiedSpan[]
   sources?: CitedSource[]
-  zkAttestation?: import('./custodyZk').ZkAttestationResult | null
   receipt?: {
     answer?: string
     token?: string
     verifyUrl?: string
     modelId?: { provider?: string; release?: string }
-    // Box receipt fields
-    box?: string
-    skill?: string
-    version?: string
-    commitHash?: string
-    executionMode?: string
-    inputSha256?: string
-    outputSha256?: string
-    output?: string
     paymentTxId?: string
     paidSats?: number
     sellerPub?: string
@@ -1499,16 +1474,16 @@ export type TelemetrySnapshot = {
   arcEndpoints: ArcEndpointStatus[]
 }
 
-export type StageLens = 'playground' | 'memories' | 'market' | 'verify' | 'metrics'
+export type StageLens = 'spaces' | 'apps' | 'verify' | 'market' | 'metrics'
 
-export type UtilitySheet = 'none' | 'apps' | 'wallet' | 'settings'
+export type UtilitySheet = 'none' | 'wallet' | 'settings'
 
 export type ThreadNode =
   | { kind: 'fact'; shard: string; seq: number }
   | { kind: 'proof'; key: string; token?: string }
   | null
 
-export type MemoryDeepLinkAction = 'edit' | 'diff' | 'test'
+export type MemoryDeepLinkAction = 'edit' | 'diff'
 
 export type MemoryDeepLink = {
   shard: string

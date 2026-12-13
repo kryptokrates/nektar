@@ -604,8 +604,10 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("HEAD /assets/", serveUI)
 	mux.HandleFunc("GET /{$}", serveUI)
 	mux.HandleFunc("GET /index.html", serveUI)
+	mux.HandleFunc("GET /spaces", serveUI)
+	mux.HandleFunc("GET /apps", serveUI)
+	mux.HandleFunc("GET /welcome", serveUI)
 	mux.HandleFunc("GET /memories", serveUI)
-	mux.HandleFunc("GET /playground", serveUI)
 	mux.HandleFunc("GET /market", serveUI)
 	mux.HandleFunc("GET /telemetry", serveUI)
 	mux.HandleFunc("GET /m", serveUI)
@@ -614,7 +616,7 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 }
 
 func isDashboardSPARoute(p string) bool {
-	if p == "/" || p == "/memories" || p == "/playground" || p == "/market" || p == "/telemetry" || p == "/m" {
+	if p == "/" || p == "/spaces" || p == "/apps" || p == "/welcome" || p == "/memories" || p == "/market" || p == "/telemetry" || p == "/m" {
 		return true
 	}
 	return strings.HasPrefix(p, "/m/") || strings.HasPrefix(p, "/verify/")

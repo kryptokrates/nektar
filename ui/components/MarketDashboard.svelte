@@ -234,8 +234,7 @@
       sortPreference: 'policy_fit' as const,
       piiScrubMode: 'redact' as const,
       requireAnchored: true,
-      killSwitch: false,
-      cedarDsl: ''
+      killSwitch: false
     }
   )
 
@@ -246,12 +245,9 @@
       quorumRequired: 1,
       quorumTotal: 1,
       quorumCoSigners: [],
-      recursiveZkRoot: 'zkroot:genesis',
-      privateZkDefault: false,
       pinnedSnapshotRoot: 'snap:894127',
       pinnedEmbedderId: 'local-fts5+neural',
       deterministicRetrieval: true,
-      strictGroundedProxy: false,
       combinedPolicyHash: 'dag:default'
     }
   )
@@ -1209,22 +1205,12 @@
               <span class="mono num xs mut">-{fmtSatsLabel(recentBuy.priceSats)}</span>
             </div>
             <div class="stb-acts">
-              {#if onTestUnlockedPack}
-                <button
-                  type="button"
-                  class="btn-pri xs-btn"
-                  data-testid="settled-test-ai-btn"
-                  onclick={() => onTestUnlockedPack?.(recentBuy!.shard)}
-                >
-                  Ask in Test AI →
-                </button>
-              {/if}
               <button
                 type="button"
                 class="hdr-btn"
                 onclick={() => onOpenMemory(recentBuy!.shard, recentBuy!.seq)}
               >
-                Open note
+                Open in Spaces
               </button>
               <button
                 type="button"
@@ -1654,7 +1640,6 @@
             onProbed={(id, res) => (probedByOfferId = { ...probedByOfferId, [id]: res })}
             onRateDeal={rateDeal}
             {onOpenMemory}
-            onTestInPlayground={onTestUnlockedPack}
             watched={watchedIds.has(inspectedOffer.id)}
             onToggleWatch={() => handleToggleWatch(inspectedOffer)}
             {onInspectReceipt}
@@ -2092,7 +2077,7 @@
                 placeholder="Short summary buyers see before unlocking…"
                 bind:value={editPreviewSample}
               ></textarea>
-              <span class="xs mut2">Personal info is scrubbed automatically · Only Me notes stay private</span>
+              <span class="xs mut2">Personal info is scrubbed automatically · Locked notes never leave your device</span>
             </label>
 
             {#if shelfMoreOpen}
@@ -3551,12 +3536,6 @@
     font-size: 13px;
     color: var(--ink);
     resize: vertical;
-  }
-  .pr-right {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    flex-shrink: 0;
   }
   .se-field {
     display: flex;

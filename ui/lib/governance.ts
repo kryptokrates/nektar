@@ -1,9 +1,31 @@
-import { evaluateCedarPolicy, type CedarEvaluationContext, type CedarPolicyConfig } from './cedar.ts'
-import type { CitedSource, FeedFragment, MemoryModality } from './types.ts'
+import type { CitedSource, FeedFragment, MemoryModality, PiiScrubMode, PolicySortPreference } from './types.ts'
 
 export type JurisdictionId = 'global' | 'eu_gdpr' | 'ch_finma' | 'us_soc2'
 
 export type BuilderPresetId = 'standard' | 'secret_safe' | 'strict_audit'
+
+export interface SpendPolicyConfig {
+  policyId?: string
+  policyHash?: string
+  roles: string[]
+  domains: string[]
+  maxPerDeal: number
+  maxPerDay: number
+  zeroConfMax: number
+  sortPreference: PolicySortPreference
+  piiScrubMode: PiiScrubMode
+  requireAnchored: boolean
+  killSwitch: boolean
+}
+
+interface SpendEvaluationContext {
+  action: 'buy_capsule' | 'sell_capsule' | 'probe_offer' | string
+  priceSats: number
+  spentToday: number
+  domain: string
+  sealed?: boolean
+  sellerTrusted?: boolean
+}
 
 export interface BuilderSafetyPreset {
   id: BuilderPresetId
@@ -12,7 +34,6 @@ export interface BuilderSafetyPreset {
   piiScrubMode: 'redact' | 'block'
   requireAnchored: boolean
   deterministicRetrieval: boolean
-  strictGroundedProxy: boolean
   maxPerDeal: number
   maxPerDay: number
   enableComplianceMode: boolean
@@ -26,31 +47,28 @@ export const BUILDER_PRESETS: readonly BuilderSafetyPreset[] = [
     piiScrubMode: 'redact',
     requireAnchored: false,
     deterministicRetrieval: true,
-    strictGroundedProxy: false,
     maxPerDeal: 250,
     maxPerDay: 5000,
     enableComplianceMode: false
   },
   {
     id: 'secret_safe',
-    label: 'Secret-Safe',
-    summary: 'Hard-blocks API keys and PII from leaving your node, requires sealed packs, and pins retrieval.',
+    label: 'Secret-safe',
+    summary: 'Hard-blocks API keys and PII from leaving your device, requires notarized packs, and pins retrieval.',
     piiScrubMode: 'block',
     requireAnchored: true,
     deterministicRetrieval: true,
-    strictGroundedProxy: true,
     maxPerDeal: 250,
     maxPerDay: 2500,
     enableComplianceMode: false
   },
   {
     id: 'strict_audit',
-    label: 'Strict Audit',
-    summary: 'Enables compliance packs, strict grounded proxy, sealed-only rules, and full crypto inspector.',
+    label: 'Strict audit',
+    summary: 'Enables compliance packs, notarized-only rules, and full cryptographic proof inspection.',
     piiScrubMode: 'block',
     requireAnchored: true,
     deterministicRetrieval: true,
-    strictGroundedProxy: true,
     maxPerDeal: 250,
     maxPerDay: 2500,
     enableComplianceMode: true
@@ -64,11 +82,10 @@ export function getBuilderPreset(id: BuilderPresetId): BuilderSafetyPreset {
 export function detectBuilderPreset(opts: {
   piiScrubMode: 'redact' | 'block'
   requireAnchored: boolean
-  strictGroundedProxy: boolean
   complianceMode: boolean
 }): BuilderPresetId {
   if (opts.complianceMode) return 'strict_audit'
-  if (opts.piiScrubMode === 'block' && opts.requireAnchored && opts.strictGroundedProxy) return 'secret_safe'
+  if (opts.piiScrubMode === 'block' && opts.requireAnchored) return 'secret_safe'
   return 'standard'
 }
 
@@ -106,7 +123,7 @@ export const JURISDICTION_PACKS: readonly JurisdictionRulePack[] = [
     id: 'global',
     label: 'Global Baseline',
     region: 'Default',
-    summary: 'Standard Cedar caps, signed provenance, and SPV checks',
+    summary: 'Standard spend caps, signed provenance, and SPV checks',
     requireSettledSpv: false,
     minKeyEpoch: 1,
     requireQuorum: false,
@@ -116,7 +133,7 @@ export const JURISDICTION_PACKS: readonly JurisdictionRulePack[] = [
     id: 'eu_gdpr',
     label: 'EU-GDPR',
     region: 'European Union',
-    summary: 'Strict PII scrubbing, non-destructive retract + GDPR shred audit, max Internal export',
+    summary: 'Strict PII scrubbing, non-destructive retract and GDPR shred audit',
     requireSettledSpv: true,
     minKeyEpoch: 2,
     requireQuorum: false,
@@ -158,26 +175,23 @@ export interface GovernanceRuntimeConfig {
   quorumRequired: number
   quorumTotal: number
   quorumCoSigners: string[]
-  recursiveZkRoot: string
-  privateZkDefault: boolean
   pinnedSnapshotRoot: string
   pinnedEmbedderId: string
   deterministicRetrieval: boolean
-  strictGroundedProxy: boolean
   combinedPolicyHash: string
 }
 
-export interface GovernanceGateContext extends CedarEvaluationContext {
+export interface GovernanceGateContext extends SpendEvaluationContext {
+  sellerBlocked?: boolean
   offerJurisdiction?: JurisdictionId
   offerClearance?: number
   offerKeyEpoch?: number
   offerQuorumSigned?: boolean
-  usePrivateZk?: boolean
 }
 
 export interface GovernanceGateDecision {
   decision: 'ALLOW' | 'DENY'
-  cedarOk: boolean
+  spendPolicyOk: boolean
   policyDagOk: boolean
   jurisdictionOk: boolean
   combinedHash: string
@@ -191,13 +205,12 @@ export function getJurisdictionPack(id: string): JurisdictionRulePack {
 }
 
 export function computeCombinedPolicyHash(
-  cedarHash: string,
+  policyHash: string,
   jurisdictions: JurisdictionId[],
   deprecationDays: number,
   quorumRequired: number
 ): string {
-  const input = `${cedarHash || 'cedar-default'}|${[...jurisdictions].sort().join(',')}|d=${deprecationDays}|q=${quorumRequired}`
-  // Deterministic 16-hex-char fingerprint suitable for browser & server without crypto dependency
+  const input = `${policyHash || 'policy-default'}|${[...jurisdictions].sort().join(',')}|d=${deprecationDays}|q=${quorumRequired}`
   let h1 = 0x811c9dc5
   let h2 = 0x9e3779b9
   for (let i = 0; i < input.length; i += 1) {
@@ -210,29 +223,64 @@ export function computeCombinedPolicyHash(
   return `dag:${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
 }
 
+function evaluateSpendPolicy(cfg: SpendPolicyConfig, ctx: SpendEvaluationContext) {
+  const reasons: string[] = []
+  const violatedRules: string[] = []
+  if ((ctx as GovernanceGateContext).sellerBlocked) {
+    violatedRules.push('seller-blocked')
+    reasons.push('Seller is blocked')
+  }
+  if (cfg.killSwitch) {
+    violatedRules.push('kill-switch')
+    reasons.push('Emergency spend kill switch is active')
+  }
+  if (ctx.priceSats > cfg.maxPerDeal) {
+    violatedRules.push('max-per-deal')
+    reasons.push(`Price ${ctx.priceSats} sats exceeds per-deal cap ${cfg.maxPerDeal} sats`)
+  }
+  if (ctx.spentToday + ctx.priceSats > cfg.maxPerDay) {
+    violatedRules.push('max-per-day')
+    reasons.push(`Daily spend would exceed ${cfg.maxPerDay} sats cap`)
+  }
+  if (cfg.requireAnchored && ctx.sealed === false) {
+    violatedRules.push('require-anchored')
+    reasons.push('Spend policy requires notarized packs')
+  }
+  if (cfg.domains.length > 0 && ctx.domain && !cfg.domains.some((d) => d.toLowerCase() === ctx.domain.toLowerCase())) {
+    violatedRules.push('domain-scope')
+    reasons.push(`Domain "${ctx.domain}" is outside allowed topics`)
+  }
+  return {
+    decision: violatedRules.length === 0 ? ('ALLOW' as const) : ('DENY' as const),
+    reasons,
+    violatedRules,
+    policyHash: cfg.policyHash ?? ''
+  }
+}
+
 export function detectPolicyConflicts(
-  cedar: CedarPolicyConfig,
+  spend: SpendPolicyConfig,
   gov: Pick<GovernanceRuntimeConfig, 'activeJurisdictions' | 'deprecationHorizonDays' | 'quorumRequired' | 'quorumTotal'>
 ): PolicyDagConflict[] {
   const conflicts: PolicyDagConflict[] = []
   const packs = gov.activeJurisdictions.map(getJurisdictionPack)
 
   const strictSpvPack = packs.find((p) => p.requireSettledSpv)
-  if (strictSpvPack && !cedar.requireAnchored) {
+  if (strictSpvPack && !spend.requireAnchored) {
     conflicts.push({
       id: `conflict-spv-${strictSpvPack.id}`,
       ruleA: `${strictSpvPack.label} (Settled SPV mandatory)`,
-      ruleB: 'Cedar (Allow unsealed offers)',
+      ruleB: 'Spend policy (Allow unnotarized offers)',
       severity: 'error',
-      message: `${strictSpvPack.label} forbids unsealed offers while Cedar requireAnchored is disabled.`
+      message: `${strictSpvPack.label} forbids unnotarized offers while requireAnchored is disabled.`
     })
   }
 
-  if (packs.some((p) => p.id === 'eu_gdpr') && cedar.piiScrubMode !== 'block') {
+  if (packs.some((p) => p.id === 'eu_gdpr') && spend.piiScrubMode !== 'block') {
     conflicts.push({
       id: 'conflict-gdpr-pii',
       ruleA: 'EU-GDPR (Strict PII isolation)',
-      ruleB: `Cedar PII mode (${cedar.piiScrubMode})`,
+      ruleB: `PII scrub mode (${spend.piiScrubMode})`,
       severity: 'warn',
       message: 'EU-GDPR recommends strict block mode for PII scrubbing instead of auto-redact.'
     })
@@ -262,12 +310,12 @@ export function detectPolicyConflicts(
 }
 
 export function evaluateGovernanceGate(
-  cedar: CedarPolicyConfig,
+  spend: SpendPolicyConfig,
   gov: GovernanceRuntimeConfig,
   ctx: GovernanceGateContext
 ): GovernanceGateDecision {
-  const cedarDec = evaluateCedarPolicy(cedar, ctx)
-  const conflicts = detectPolicyConflicts(cedar, gov)
+  const spendDec = evaluateSpendPolicy(spend, ctx)
+  const conflicts = detectPolicyConflicts(spend, gov)
   const dagReasons: string[] = []
   const dagViolated: string[] = []
   const jurReasons: string[] = []
@@ -305,21 +353,21 @@ export function evaluateGovernanceGate(
   }
 
   const combinedHash = computeCombinedPolicyHash(
-    cedarDec.policyHash || cedar.policyHash || '',
+    spendDec.policyHash || spend.policyHash || '',
     gov.activeJurisdictions,
     gov.deprecationHorizonDays,
     gov.quorumRequired
   )
 
-  const cedarOk = cedarDec.decision === 'ALLOW'
+  const spendPolicyOk = spendDec.decision === 'ALLOW'
   const policyDagOk = dagViolated.length === 0
   const jurisdictionOk = jurViolated.length === 0
-  const reasons = [...cedarDec.reasons, ...dagReasons, ...jurReasons]
-  const violatedRules = Array.from(new Set([...cedarDec.violatedRules, ...dagViolated, ...jurViolated]))
+  const reasons = [...spendDec.reasons, ...dagReasons, ...jurReasons]
+  const violatedRules = Array.from(new Set([...spendDec.violatedRules, ...dagViolated, ...jurViolated]))
 
   return {
-    decision: cedarOk && policyDagOk && jurisdictionOk ? 'ALLOW' : 'DENY',
-    cedarOk,
+    decision: spendPolicyOk && policyDagOk && jurisdictionOk ? 'ALLOW' : 'DENY',
+    spendPolicyOk,
     policyDagOk,
     jurisdictionOk,
     combinedHash,
@@ -351,10 +399,6 @@ function extractQuantities(text: string): string[] {
   return (text || '').match(/(\$?\d+(?:\.\d+)?\s*(?:s|sec|seconds|m|min|minutes|h|hours|d|days|mb|gb|%|sats)?|20\d\d-q[1-4])/gi) ?? []
 }
 
-/**
- * Deterministic TBox/OWL-2-RL pre-commit consistency check against active memories.
- * Flags direct numeric/schedule contradictions or explicit negation conflicts before commit.
- */
 export function detectOntologyConflict(
   candidateText: string,
   existingFragments: Array<{ shard: string; seq: number; text: string; retracted?: boolean }>
@@ -425,15 +469,11 @@ export function buildAutomatonTrace(opts: {
   clearanceLabel: string
   spvStrict: boolean
   citationsCount: number
-  proofMode?: 'exact' | 'derivation' | 'zk_private'
+  proofMode?: 'exact' | 'derivation'
   blockHeight?: number
 }): AutomatonStep[] {
   const proofDesc =
-    opts.proofMode === 'zk_private'
-      ? 'Private ZK circuit · clearance hidden'
-      : opts.proofMode === 'derivation'
-        ? 'Mangle OWL 2 RL derivation'
-        : 'Exact canonical citation check'
+    opts.proofMode === 'derivation' ? 'Mangle OWL 2 RL derivation' : 'Exact canonical citation check'
 
   return [
     {
@@ -452,7 +492,7 @@ export function buildAutomatonTrace(opts: {
       state: 'q2_policy',
       label: 'q₂ Policy',
       status: 'done',
-      detail: 'Cedar ∧ PolicyDAG ∧ Clearance'
+      detail: 'PolicyDAG and clearance verified'
     },
     {
       state: 'q3_derive',
@@ -525,10 +565,6 @@ export function modalityLabel(modality?: MemoryModality): string {
   return 'Fact'
 }
 
-/**
- * Pure Time-Travel projection: returns fragments visible as of a given block height.
- * Fragments retracted AFTER `atBlock` still appear active at `atBlock`.
- */
 export function projectFragmentsAtBlock(
   fragments: FeedFragment[],
   atBlock: number | null

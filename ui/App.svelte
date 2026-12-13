@@ -5,9 +5,9 @@
   import type {
     CascadeInboxItem,
     DockClient,
+    DockGrantView,
     MarketTapeEvent,
     MemoryDeepLink,
-    PlaygroundTab,
     PulseSignal,
     StageLens,
     State,
@@ -15,7 +15,15 @@
   } from './lib/types'
   import { fmtSatsLabel, readDeveloperMode, writeDeveloperMode } from './lib/copy'
   import { buildLensHref, buildMemoryHref, parseAppRoute } from './lib/router'
-  import { fetchAuthMode, operatorFetch, postJSON, registerOperatorPrompter, unlockLoopbackBrc100, type AuthModeInfo } from './lib/api'
+  import {
+    fetchAuthMode,
+    operatorFetch,
+    operatorJSON,
+    postJSON,
+    registerOperatorPrompter,
+    unlockLoopbackBrc100,
+    type AuthModeInfo
+  } from './lib/api'
   import {
     applyTheme,
     initTheme,
@@ -25,20 +33,60 @@
     type ThemePreference
   } from './lib/theme'
   import './lib/appTheme.css'
-  import { buildAppCommands, createAppEventSource, decideApprovalAction, forgetMemoryAction, type ToastUndoAction } from './lib/appActions'
+  import {
+    buildAppCommands,
+    createAppEventSource,
+    decideApprovalAction,
+    forgetMemoryAction,
+    isDockLiveState,
+    type ToastUndoAction
+  } from './lib/appActions'
+  import { buildNotebooks } from './lib/graph'
   import { prettyMemoryName } from './lib/format'
   import { readComplianceMode, writeComplianceMode } from './lib/governance'
-  import { isDockLiveState } from './lib/playground'
   import { readPinnedHomeLens, writeLastLens, writePinnedHomeLens } from './lib/storePulse'
   import { readShowFiatHints, writeShowFiatHints } from './lib/friendlyUx'
+  import AppsView from './components/AppsView.svelte'
   import AuthGate from './components/AuthGate.svelte'
-  import HeaderBar from './components/HeaderBar.svelte'
-  import Workspace from './components/Workspace.svelte'
-  import AppsSheet from './components/AppsSheet.svelte'
-  import WalletSheet from './components/WalletSheet.svelte'
-  import SettingsSheet from './components/SettingsSheet.svelte'
   import CommandPalette from './components/CommandPalette.svelte'
+  import HeaderBar from './components/HeaderBar.svelte'
   import OperatorModal from './components/OperatorModal.svelte'
+  import SettingsSheet from './components/SettingsSheet.svelte'
+  import SpacesView from './components/SpacesView.svelte'
+  import VerifyView from './components/VerifyView.svelte'
+  import WelcomeView from './components/WelcomeView.svelte'
+
+  const EXTENSIONS_STORAGE_KEY = 'nektar.extensions'
+  const WELCOME_DONE_KEY = 'nektar.welcome.done'
+
+  function readExtensionsPref(): boolean | null {
+    try {
+      const v = localStorage.getItem(EXTENSIONS_STORAGE_KEY)
+      if (v === '1') return true
+      if (v === '0') return false
+    } catch {}
+    return null
+  }
+
+  function writeExtensionsPref(next: boolean) {
+    try {
+      localStorage.setItem(EXTENSIONS_STORAGE_KEY, next ? '1' : '0')
+    } catch {}
+  }
+
+  function markWelcomeDone() {
+    try {
+      localStorage.setItem(WELCOME_DONE_KEY, '1')
+    } catch {}
+  }
+
+  function isWelcomeDone(): boolean {
+    try {
+      return localStorage.getItem(WELCOME_DONE_KEY) === '1'
+    } catch {
+      return true
+    }
+  }
 
   const initialTheme = initTheme()
   let themePref = $state<ThemePreference>(initialTheme.pref)
@@ -47,6 +95,18 @@
   let developerMode = $state<boolean>(readDeveloperMode())
   let pinnedHomeLens = $state<StageLens | null>(readPinnedHomeLens())
   let showFiatHints = $state<boolean>(readShowFiatHints())
+  let localExtensionsPref = $state<boolean | null>(readExtensionsPref())
+
+  function setExtensionsEnabled(next: boolean) {
+    localExtensionsPref = next
+    writeExtensionsPref(next)
+    if (!next && lens === 'market') {
+      navigateLens('spaces')
+    }
+    if (!next && sheet === 'wallet') {
+      sheet = 'none'
+    }
+  }
 
   function setShowFiatHints(next: boolean) {
     showFiatHints = next
@@ -74,6 +134,7 @@
 
   let s = $state<State | null>(null)
   let dockedApps = $state<DockClient[]>([])
+  let dockGrants = $state<Record<string, DockGrantView>>({})
   let needsAuth = $state(false)
   let authMode = $state<AuthModeInfo | null>(null)
   let authInitErr = $state('')
@@ -81,24 +142,24 @@
   let live = $state(false)
   let showOfflineBanner = $state(false)
   let offlineTimer: ReturnType<typeof setTimeout> | null = null
-  let lens = $state<StageLens>('memories')
-  let playgroundTab = $state<PlaygroundTab>('chat')
-  let playgroundTabSeq = $state(0)
-  let playgroundMemory = $state('')
-  let playgroundClientId = $state('')
-  let playgroundClientSeq = $state(0)
-  let playgroundInitialQuestion = $state('')
+
+  let lens = $state<StageLens>('spaces')
+  let showWelcome = $state(false)
+  let activeSpace = $state('')
+  let previewClientId = $state('')
+  let marketHighlightShard = $state('')
   let focusCaptureSeq = $state(0)
   let memoryDeepLink = $state<MemoryDeepLink | null>(null)
   let deepLinkNonce = 0
   let sheet = $state<UtilitySheet>('none')
-  let notebookFilter = $state('')
   let hashVerifyToken = $state('')
   let paletteOpen = $state(false)
   let incomingCapsule = $state<File | null>(null)
   let incomingReceiptFile = $state<File | null>(null)
   let incomingFiles = $state<File[]>([])
   let dragDepth = $state(0)
+  let anchoringMarket = $state(false)
+
   let toast = $state<{ id: number; msg: string; isErr: boolean; undo?: ToastUndoAction; durationMs: number } | null>(null)
   let toastSeq = 0
   let toastPaused = $state(false)
@@ -113,14 +174,13 @@
   let pulseSeq = 0
   let loadDebounce: ReturnType<typeof setTimeout> | null = null
 
-  // Cadence timer for Memories Seal Heartbeat (only ticks when Auto mode is active and drafts exist)
   let countdownSec = $state(20)
   let countdownTimer: ReturnType<typeof setInterval> | null = null
 
   function emitPulse(event: string, tape?: MarketTapeEvent) {
     pulseSeq += 1
     pulse = { seq: pulseSeq, event, ts: Date.now(), tape }
-    if (event === 'remember' || event === 'repo_import') {
+    if (event === 'remember' || event === 'repo_import' || event === 'import') {
       countdownSec = s?.anchorPolicy?.cadenceSec ?? 20
     }
   }
@@ -205,6 +265,21 @@
     } catch {}
   }
 
+  async function loadGrants() {
+    try {
+      const res = await operatorJSON<{ grants?: Record<string, DockGrantView> }>(
+        'GET',
+        '/v1/dock/grants',
+        undefined,
+        'Load connected app permissions'
+      )
+      if (res?.ok && res.data.grants) {
+        dockGrants = res.data.grants
+      }
+    } catch {}
+  }
+
+  let checkedFirstRunWelcome = false
   async function load() {
     try {
       let r = await fetch('/state')
@@ -238,6 +313,19 @@
       prevEarnedSats = nextEarned
       s = nextState
       document.title = 'nektar'
+
+      if (!checkedFirstRunWelcome && typeof window !== 'undefined') {
+        checkedFirstRunWelcome = true
+        const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
+        const emptyNode =
+          (nextState.memory?.records ?? 0) === 0 &&
+          (nextState.feed ?? []).length === 0 &&
+          nextState.network !== 'memory'
+        if (cleanPath === '/' && emptyNode && !isWelcomeDone()) {
+          showWelcome = true
+          pushAppUrl('/welcome', true)
+        }
+      }
     } catch (e) {
       showToast(String(e), true)
     }
@@ -265,14 +353,14 @@
 
   function navigateLens(next: StageLens, replace = false) {
     sheet = 'none'
+    showWelcome = false
     lens = next
     writeLastLens(next)
-    if (next !== 'memories') {
+    if (next !== 'spaces') {
       memoryDeepLink = null
     }
     pushAppUrl(
       buildLensHref(next, {
-        playgroundTab: next === 'playground' ? playgroundTab : undefined,
         verifyToken: next === 'verify' && hashVerifyToken ? hashVerifyToken : undefined
       }),
       replace
@@ -283,23 +371,21 @@
     const next: StageLens | null = pinnedHomeLens === 'market' ? null : 'market'
     pinnedHomeLens = next
     writePinnedHomeLens(next)
-    showToast(next === 'market' ? 'Store pinned as your home tab' : 'Default home reset to Notes')
-  }
-
-  function testUnlockedPack(shard: string) {
-    sheet = 'none'
-    playgroundTab = 'chat'
-    playgroundTabSeq += 1
-    playgroundMemory = shard
-    navigateLens('playground')
+    showToast(next === 'market' ? 'Store pinned as your home tab' : 'Default home reset to Spaces')
   }
 
   function syncFromLocation() {
     if (typeof window === 'undefined') return
     const route = parseAppRoute(window.location.pathname, window.location.search, window.location.hash)
     sheet = 'none'
+    if (route.kind === 'welcome') {
+      showWelcome = true
+      lens = 'spaces'
+      return
+    }
+    showWelcome = false
     if (route.kind === 'memory') {
-      lens = 'memories'
+      lens = 'spaces'
       memoryDeepLink = {
         shard: route.shard,
         seq: route.seq,
@@ -312,25 +398,24 @@
         toRev: route.toRev,
         nonce: ++deepLinkNonce
       }
-      if (!route.seq) notebookFilter = route.shard
+      if (!route.seq) activeSpace = route.shard
       return
     }
     memoryDeepLink = null
+    if (route.kind === 'apps') {
+      lens = 'apps'
+      return
+    }
     if (route.kind === 'verify') {
       lens = 'verify'
       if (route.token) hashVerifyToken = route.token
       return
     }
-    if (route.kind === 'playground') {
-      lens = 'playground'
-      playgroundMemory = route.memory ?? ''
-      if (route.tab) {
-        playgroundTab = route.tab
-        playgroundTabSeq += 1
-      }
-      return
-    }
     if (route.kind === 'market') {
+      if (localExtensionsPref === false) {
+        localExtensionsPref = true
+      }
+      marketHighlightShard = route.shard ?? ''
       lens = 'market'
       return
     }
@@ -339,11 +424,11 @@
       return
     }
     const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/'
-    if (cleanPath === '/' && pinnedHomeLens === 'market') {
+    if (cleanPath === '/' && pinnedHomeLens === 'market' && extensionsEnabled) {
       lens = 'market'
       return
     }
-    lens = 'memories'
+    lens = 'spaces'
   }
 
   async function resumeSpendGuard() {
@@ -384,6 +469,7 @@
     const list = Array.from(e.dataTransfer?.files ?? [])
     if (list.length === 0) return
     e.preventDefault()
+    showWelcome = false
     const rcp = list.find((f) => {
       const low = f.name.toLowerCase()
       return low.endsWith('.receipt.json') || (low.includes('receipt') && low.endsWith('.json'))
@@ -393,13 +479,20 @@
       incomingReceiptFile = rcp
       return
     }
-    lens = 'memories'
     const nkt = list.find((f) => f.name.toLowerCase().endsWith('.nkt'))
-    if (nkt) incomingCapsule = nkt
-    else incomingFiles = list
+    if (nkt) {
+      lens = 'verify'
+      incomingCapsule = nkt
+      return
+    }
+    lens = 'spaces'
+    incomingFiles = list
   }
 
-  const marketEnabled = $derived(s?.marketEnabled !== false)
+  const marketEnabled = $derived(Boolean(s?.marketEnabled))
+  const extensionsEnabled = $derived(
+    localExtensionsPref !== null ? localExtensionsPref : Boolean(s?.marketEnabled)
+  )
   const undockedCount = $derived(dockedApps.filter((c) => c.detected && !c.docked).length)
   const pendingApprovals = $derived(s?.automation?.pending ?? [])
   const cascadeInbox = $derived(s?.cascadeInbox ?? [])
@@ -411,7 +504,8 @@
     const fromRev = item.prevRev || 1
     const toRev = item.newRev || 2
     sheet = 'none'
-    lens = 'memories'
+    showWelcome = false
+    lens = 'spaces'
     memoryDeepLink = {
       shard: item.derivedShard,
       seq: targetSeq,
@@ -467,6 +561,7 @@
       cascadeBusy = false
     }
   }
+
   const killSwitchOn = $derived(Boolean(s?.autonomy?.killSwitch))
   const watchdogPaused = $derived(Boolean(s?.autonomy?.watchdog?.spendPaused))
   const totalEntries = $derived(Math.max(s?.memory?.records ?? 0, (s?.feed ?? []).length))
@@ -474,12 +569,8 @@
   const autoAnchor = $derived((s?.anchorPolicy?.mode ?? 'auto') === 'auto')
   const cadenceSec = $derived(s?.anchorPolicy?.cadenceSec ?? 20)
 
-  // Keep the Store tab accessible by default even in memory-only mode.
-
-  const brc100Ready = $derived(Boolean(s?.treasury?.brc100?.connected && s?.treasury?.brc100?.networkMatched))
-
   $effect(() => {
-    if (queuedCount > 0 && autoAnchor && brc100Ready) {
+    if (queuedCount > 0 && autoAnchor) {
       if (!countdownTimer) {
         countdownSec = cadenceSec
         countdownTimer = setInterval(() => {
@@ -505,24 +596,20 @@
 
   function openNewNote() {
     sheet = 'none'
-    navigateLens('memories')
+    navigateLens('spaces')
     focusCaptureSeq += 1
   }
 
-  function openTestAsClient(clientId: string, initialQ = '') {
+  function previewAsClientInSpaces(clientId: string) {
     sheet = 'none'
-    playgroundTab = 'chat'
-    playgroundTabSeq += 1
-    playgroundClientId = clientId
-    playgroundInitialQuestion = initialQ
-    playgroundClientSeq += 1
-    navigateLens('playground')
+    previewClientId = clientId
+    navigateLens('spaces')
   }
 
   async function quickSaveNote(text: string) {
     const clean = text.trim()
     if (!clean) return
-    const target = notebookFilter || 'default'
+    const target = activeSpace || 'personal'
     const r = await postJSON<{ ok?: boolean; shard?: string; error?: string }>('/v1/remember', {
       text: clean,
       shard: target,
@@ -533,21 +620,28 @@
       return
     }
     showToast(`Saved to ${prettyMemoryName(r.data.shard ?? target)}`)
-    navigateLens('memories')
+    navigateLens('spaces')
     await load()
   }
 
-  async function lockDraftsNow() {
-    const r = await postJSON<{ ok?: boolean; code?: string; message?: string; error?: string }>('/v1/tools/anchor', {})
-    if (!r.ok) {
-      if (r.data.code === 'BRC100_REQUIRED') {
-        sheet = 'wallet'
+  async function lockDraftsNow(shard?: string) {
+    anchoringMarket = true
+    try {
+      const r = await postJSON<{ ok?: boolean; code?: string; message?: string; error?: string }>('/v1/tools/anchor', {
+        ...(shard ? { shard } : {})
+      })
+      if (!r.ok) {
+        if (r.data.code === 'BRC100_REQUIRED' && extensionsEnabled) {
+          sheet = 'wallet'
+        }
+        showToast(r.data.error ?? 'Could not notarize drafts', true)
+        return
       }
-      showToast(r.data.error ?? 'Could not lock drafts', true)
-      return
+      showToast(r.data.message ?? 'Drafts notarized')
+      await load()
+    } finally {
+      anchoringMarket = false
     }
-    showToast(r.data.message ?? 'Drafts locked')
-    await load()
   }
 
   const commands = $derived(
@@ -555,7 +649,7 @@
       s,
       dockedApps,
       queuedCount,
-      marketEnabled,
+      marketEnabled: extensionsEnabled,
       resolvedTheme,
       developerMode,
       selectLens: (l) => {
@@ -565,12 +659,14 @@
       openSheet: (sh) => (sheet = sh),
       selectNotebook: (repo) => {
         sheet = 'none'
-        lens = 'memories'
-        notebookFilter = repo
+        showWelcome = false
+        lens = 'spaces'
+        activeSpace = repo
+        pushAppUrl(`/m/${encodeURIComponent(repo)}`)
       },
       setTheme: setThemePref,
       onNewNote: openNewNote,
-      onAskClient: (clientId) => openTestAsClient(clientId),
+      onAskClient: (clientId) => previewAsClientInSpaces(clientId),
       onLockDrafts: () => void lockDraftsNow(),
       onToggleDeveloperMode: () => setDeveloperMode(!developerMode)
     })
@@ -597,7 +693,10 @@
       },
       onPulse: emitPulse,
       onScheduleLoad: scheduleLoad,
-      onDockEvent: () => void loadDock()
+      onDockEvent: () => {
+        void loadDock()
+        void loadGrants()
+      }
     })
   }
 
@@ -611,10 +710,37 @@
   }
 
   const liveAgentCount = $derived(dockedApps.filter((c) => isDockLiveState(c)).length)
+  const knownSpaceNames = $derived(
+    s ? Array.from(new Set(['personal', ...buildNotebooks(s).map((n) => n.id)])) : ['personal']
+  )
 
   const sheetTitle = $derived(
-    sheet === 'apps' ? 'Connected AI apps' : sheet === 'wallet' ? 'Your Wallet' : sheet === 'settings' ? 'Settings' : ''
+    sheet === 'wallet' ? 'Your Wallet' : sheet === 'settings' ? 'Settings' : ''
   )
+
+  function openSourceInSpaces(shard: string, seq?: number) {
+    sheet = 'none'
+    showWelcome = false
+    lens = 'spaces'
+    if (seq) {
+      memoryDeepLink = {
+        shard,
+        seq,
+        nonce: ++deepLinkNonce
+      }
+      pushAppUrl(buildMemoryHref({ shard, seq }))
+    } else {
+      activeSpace = shard
+      pushAppUrl(`/m/${encodeURIComponent(shard)}`)
+    }
+  }
+
+  function openVerifyForToken(token: string) {
+    sheet = 'none'
+    showWelcome = false
+    hashVerifyToken = token
+    navigateLens('verify')
+  }
 
   onMount(() => {
     registerOperatorPrompter(promptOperator)
@@ -632,6 +758,7 @@
       if (document.visibilityState === 'visible' && !needsAuth) {
         scheduleLoad()
         void loadDock()
+        void loadGrants()
       }
     }
     const onFocus = () => {
@@ -646,6 +773,7 @@
       if (!needsAuth) {
         connectEvents()
         void loadDock()
+        void loadGrants()
       }
     })()
     return () => {
@@ -677,6 +805,7 @@
       authInitErr = ''
       void load()
       void loadDock()
+      void loadGrants()
       connectEvents()
     }}
   />
@@ -687,7 +816,7 @@
     <HeaderBar
       {lens}
       {sheet}
-      {marketEnabled}
+      {extensionsEnabled}
       {showOfflineBanner}
       {developerMode}
       {showFiatHints}
@@ -702,7 +831,7 @@
       onOpenPalette={() => (paletteOpen = true)}
     />
 
-    {#if (marketEnabled && killSwitchOn) || watchdogPaused}
+    {#if extensionsEnabled && ((marketEnabled && killSwitchOn) || watchdogPaused)}
       <div class="strip bad" role="alert">
         <div class="strip-inner">
           <span>{marketEnabled && killSwitchOn ? 'All spending is paused.' : (s.autonomy?.watchdog?.pausedReason || 'Spending pause active.')}</span>
@@ -713,7 +842,7 @@
       </div>
     {/if}
 
-    {#if marketEnabled && pendingApprovals.length > 0}
+    {#if extensionsEnabled && marketEnabled && pendingApprovals.length > 0}
       <div class="strip amber" role="status">
         <div class="strip-inner">
           <span>
@@ -744,7 +873,7 @@
               <strong>Linked note needs review:</strong>
               <span>“{topCascade.summary}”</span>
               {#if topCascade.reason}
-                <span class="cascade-delta">— {topCascade.reason}</span>
+                <span class="cascade-delta">· {topCascade.reason}</span>
               {/if}
             {/if}
             {#if cascadeInbox.length > 1}
@@ -770,7 +899,7 @@
               class="strip-dismiss"
               disabled={cascadeBusy}
               aria-label="Dismiss update notification"
-              title="Acknowledge (LightBSV bbox receipt)"
+              title="Acknowledge update"
               onclick={() => void ackCascadeNotice([topCascade.id])}
             >
               ✕
@@ -781,63 +910,106 @@
     {/if}
 
     <main>
-      <Workspace
-        {s}
-        {dockedApps}
-        {pulse}
-        {lens}
-        {playgroundTab}
-        {playgroundTabSeq}
-        {playgroundMemory}
-        {playgroundClientId}
-        {playgroundClientSeq}
-        {playgroundInitialQuestion}
-        {focusCaptureSeq}
-        {memoryDeepLink}
-        {marketEnabled}
-        {complianceMode}
-        {developerMode}
-        theme={resolvedTheme}
-        {notebookFilter}
-        {queuedCount}
-        {countdownSec}
-        initialVerifyToken={hashVerifyToken}
-        {incomingFiles}
-        {incomingCapsule}
-        {incomingReceiptFile}
-        onClearVerifyToken={() => (hashVerifyToken = '')}
-        onClearMemoryDeepLink={() => (memoryDeepLink = null)}
-        onClearIncoming={() => {
-          incomingFiles = []
-          incomingCapsule = null
-          incomingReceiptFile = null
-        }}
-        onNotebookFilterChange={(nb) => (notebookFilter = nb)}
-        onSelectLens={(l) => navigateLens(l)}
-        onNavigateUrl={(href, replace) => pushAppUrl(href, replace)}
-        onPlaygroundTabChange={(tab) => {
-          playgroundTab = tab
-          pushAppUrl(buildLensHref('playground', { playgroundTab: tab }))
-        }}
-        onPlaygroundMemoryChange={(sh) => {
-          playgroundMemory = sh
-          pushAppUrl(
-            sh ? `/playground?tab=chat&memory=${encodeURIComponent(sh)}` : buildLensHref('playground', { playgroundTab }),
-            true
-          )
-        }}
-        isStorePinnedHome={pinnedHomeLens === 'market'}
-        onTogglePinStoreHome={togglePinStoreHome}
-        {showFiatHints}
-        onTestUnlockedPack={testUnlockedPack}
-        onOpenAppsSheet={() => (sheet = 'apps')}
-        onOpenWalletSheet={() => (sheet = 'wallet')}
-        onOpenSettingsSheet={() => (sheet = 'settings')}
-        onRefreshDock={loadDock}
-        onForgetFact={(sh, seq) => void forgetMemoryAction(sh, seq, actionDeps)}
-        onRefresh={load}
-        onToast={showToast}
-      />
+      {#if showWelcome}
+        <WelcomeView
+          {dockedApps}
+          onRefreshDock={loadDock}
+          onRefresh={load}
+          onFinish={() => {
+            markWelcomeDone()
+            showWelcome = false
+            navigateLens('spaces')
+          }}
+          onToast={showToast}
+        />
+      {:else if lens === 'apps'}
+        <AppsView
+          {dockedApps}
+          grants={dockGrants}
+          spaces={knownSpaceNames}
+          feed={s.feed ?? []}
+          {developerMode}
+          onRefreshDock={loadDock}
+          onGrantsChanged={loadGrants}
+          onPreviewInSpaces={previewAsClientInSpaces}
+          onOpenVerifyToken={openVerifyForToken}
+          onToast={showToast}
+        />
+      {:else if lens === 'verify'}
+        <VerifyView
+          {s}
+          {developerMode}
+          initialVerifyToken={hashVerifyToken}
+          {incomingReceiptFile}
+          incomingCapsuleFile={incomingCapsule}
+          onClearVerifyToken={() => (hashVerifyToken = '')}
+          onClearIncoming={() => {
+            incomingReceiptFile = null
+            incomingCapsule = null
+          }}
+          onOpenSource={openSourceInSpaces}
+          onRefresh={load}
+          onToast={showToast}
+        />
+      {:else if lens === 'market' && extensionsEnabled}
+        {#await import('./components/MarketDashboard.svelte')}
+          <div class="lazy-stage">Loading Memory Pack Store…</div>
+        {:then { default: MarketDashboard }}
+          <MarketDashboard
+            {s}
+            {pulse}
+            anchoring={anchoringMarket}
+            {complianceMode}
+            {developerMode}
+            highlightShard={marketHighlightShard}
+            isStorePinnedHome={pinnedHomeLens === 'market'}
+            onTogglePinStoreHome={togglePinStoreHome}
+            {showFiatHints}
+            onAnchorShard={(sh) => lockDraftsNow(sh)}
+            onOpenMemory={openSourceInSpaces}
+            onTestUnlockedPack={(sh) => openSourceInSpaces(sh)}
+            onInspectReceipt={openVerifyForToken}
+            onOpenPolicySettings={() => (sheet = 'settings')}
+            onOpenWalletSheet={() => (sheet = 'wallet')}
+            onRefresh={load}
+            onToast={showToast}
+          />
+        {/await}
+      {:else if lens === 'metrics'}
+        {#await import('./components/TelemetryDashboard.svelte')}
+          <div class="lazy-stage">Loading node metrics…</div>
+        {:then { default: TelemetryDashboard }}
+          <TelemetryDashboard
+            onRefresh={load}
+            onToast={showToast}
+          />
+        {/await}
+      {:else}
+        <SpacesView
+          {s}
+          {dockedApps}
+          grants={dockGrants}
+          {pulse}
+          {activeSpace}
+          {previewClientId}
+          {focusCaptureSeq}
+          {memoryDeepLink}
+          {incomingFiles}
+          {developerMode}
+          marketEnabled={extensionsEnabled && marketEnabled}
+          {queuedCount}
+          {countdownSec}
+          onSelectSpace={(sp) => (activeSpace = sp)}
+          onPreviewClientChange={(cid) => (previewClientId = cid)}
+          onClearMemoryDeepLink={() => (memoryDeepLink = null)}
+          onClearIncomingFiles={() => (incomingFiles = [])}
+          onNavigateUrl={pushAppUrl}
+          onOpenVerifyToken={openVerifyForToken}
+          onForgetFact={(sh, seq) => void forgetMemoryAction(sh, seq, actionDeps)}
+          onRefresh={load}
+          onToast={showToast}
+        />
+      {/if}
     </main>
   </div>
 
@@ -856,40 +1028,30 @@
         <button type="button" class="close-btn" onclick={() => (sheet = 'none')} aria-label="Close">✕</button>
       </header>
       <div class="sheet-content">
-        {#if sheet === 'apps'}
-          <AppsSheet
-            {marketEnabled}
-            {developerMode}
-            feed={s.feed}
-            onDockChanged={() => void loadDock()}
-            onTestAsClient={(clientId) => openTestAsClient(clientId)}
-            onOpenPlaygroundDocks={() => {
-              sheet = 'none'
-              playgroundTab = 'docks'
-              playgroundTabSeq += 1
-              lens = 'playground'
-              pushAppUrl(buildLensHref('playground', { playgroundTab: 'docks' }))
-            }}
-            onToast={showToast}
-          />
-        {:else if sheet === 'wallet'}
-          <WalletSheet
-            {s}
-            {marketEnabled}
-            {developerMode}
-            {showFiatHints}
-            onChangeShowFiatHints={setShowFiatHints}
-            onRefresh={load}
-            onToast={showToast}
-            onConfirm={askConfirm}
-            onOpenSettings={() => (sheet = 'settings')}
-          />
+        {#if sheet === 'wallet' && extensionsEnabled}
+          {#await import('./components/WalletSheet.svelte')}
+            <p class="mut">Loading Wallet…</p>
+          {:then { default: WalletSheet }}
+            <WalletSheet
+              {s}
+              {marketEnabled}
+              {developerMode}
+              {showFiatHints}
+              onChangeShowFiatHints={setShowFiatHints}
+              onRefresh={load}
+              onToast={showToast}
+              onConfirm={askConfirm}
+              onOpenSettings={() => (sheet = 'settings')}
+            />
+          {/await}
         {:else if sheet === 'settings'}
           <SettingsSheet
             {s}
             {live}
             {pulse}
             {marketEnabled}
+            {extensionsEnabled}
+            onChangeExtensionsEnabled={setExtensionsEnabled}
             {complianceMode}
             onChangeComplianceMode={setComplianceMode}
             {developerMode}
@@ -906,9 +1068,9 @@
             onConfirm={askConfirm}
             onOpenMetrics={() => {
               sheet = 'none'
-              lens = 'metrics'
+              navigateLens('metrics')
             }}
-            onOpenWallet={() => (sheet = 'wallet')}
+            onOpenWallet={extensionsEnabled ? () => (sheet = 'wallet') : undefined}
           />
         {/if}
       </div>
@@ -917,7 +1079,7 @@
 
   {#if dragDepth > 0}
     <div class="drop-cover" transition:fade={crispFade(130)} aria-hidden="true">
-      <div class="drop-pill">Drop a proof file to verify, or files to remember</div>
+      <div class="drop-pill">Drop a .receipt.json or .nkt pack to verify, or a .zip archive to import</div>
     </div>
   {/if}
 
@@ -926,7 +1088,10 @@
     {commands}
     defaultAiLabel={defaultAiClient?.label || defaultAiClient?.id || 'your AI'}
     onQuickSaveNote={(text) => void quickSaveNote(text)}
-    onQuickAskAi={(text) => openTestAsClient(defaultAiClient?.id ?? '', text)}
+    onQuickAskAi={() => {
+      if (defaultAiClient) previewAsClientInSpaces(defaultAiClient.id)
+      else navigateLens('apps')
+    }}
     onClose={() => (paletteOpen = false)}
   />
   <OperatorModal
@@ -981,11 +1146,16 @@
 {/if}
 
 <style>
-  .boot {
+  .boot,
+  .lazy-stage {
     display: grid;
     place-items: center;
-    min-height: 100vh;
+    min-height: 50vh;
     color: var(--mut);
+    font-size: var(--text-body);
+  }
+  .boot {
+    min-height: 100vh;
   }
   .app {
     min-height: 100vh;
@@ -1023,7 +1193,7 @@
     color: var(--amber-ink);
   }
   .cascade-more {
-    font-size: var(--text-xs, 12px);
+    font-size: 12px;
     opacity: 0.8;
   }
   .strip-dismiss {
@@ -1198,6 +1368,9 @@
   }
   .toast-progress.paused {
     animation-play-state: paused;
+  }
+  .mut {
+    color: var(--mut);
   }
   @keyframes toast-drain {
     from {

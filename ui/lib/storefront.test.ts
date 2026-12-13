@@ -35,7 +35,7 @@ function makeOffer(overrides: Partial<NetworkOffer>): NetworkOffer {
 function makeGate(decision: 'ALLOW' | 'DENY', reasons: string[] = []): GovernanceGateDecision {
   return {
     decision,
-    cedarOk: decision === 'ALLOW',
+    spendPolicyOk: decision === 'ALLOW',
     policyDagOk: decision === 'ALLOW',
     jurisdictionOk: decision === 'ALLOW',
     combinedHash: 'dag:test',

@@ -45,7 +45,6 @@
     onOpenProof: (r: Receipt) => void
     onOpenMemory?: (shard: string, seq?: number, opts?: { receipt?: string; cite?: number }) => void
     onInspectReceipt?: (token: string) => void
-    onTestInPlayground?: (shard: string) => void
     onDismissDeepLink?: () => void
     onOpenShelf: (shard: string) => void
     onForgetFact: (shard: string, seq: number) => void
@@ -67,7 +66,6 @@
     onOpenProof,
     onOpenMemory,
     onInspectReceipt,
-    onTestInPlayground,
     onDismissDeepLink,
     onOpenShelf,
     onForgetFact,
@@ -1109,18 +1107,6 @@
             </div>
           {/if}
         </div>
-
-        {#if onTestInPlayground}
-          <button
-            type="button"
-            class="tool-btn"
-            data-testid="memory-test-playground-btn"
-            title="Ask a question about this notebook in Test AI"
-            onclick={() => onTestInPlayground?.(fact.shard)}
-          >
-            Test AI
-          </button>
-        {/if}
       {:else}
         <div class="link-menu-wrap">
           <button
@@ -1138,19 +1124,6 @@
           </button>
           {#if moreMenuOpen}
             <div class="link-pop" role="menu" data-testid="memory-more-menu">
-              {#if onTestInPlayground}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onclick={() => {
-                    moreMenuOpen = false
-                    onTestInPlayground?.(fact.shard)
-                  }}
-                >
-                  <span>Ask AI about this</span>
-                  <span class="amber xs">→</span>
-                </button>
-              {/if}
               <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void copyMemoryLink('url') }}>
                 <span>Copy link to note</span>
               </button>
@@ -1239,7 +1212,7 @@
             {/if}
           </div>
           <p class="xs mut m0">
-            Shares <span class="amber">Shareable</span> notes only — <em>My AI Apps</em> &amp; <em>Only Me</em> stay on your devices.
+            Shares <span class="amber">Private</span> notes in this Space · <em>Locked</em> notes and secrets never leave your device.
           </p>
         </div>
         <div class="sc-head-acts">
@@ -1360,7 +1333,7 @@
     </section>
   {/if}
 
-  <!-- Citation Context Banner (shown when landed via ?receipt=nektarr1...&cite=N or Verify/Playground click) -->
+  <!-- Citation Context Banner (shown when landed via ?receipt=nektarr1...&cite=N or Verify click) -->
   {#if deepLink?.receipt}
     {@const cVerdict = citeReceipt?.verdict || (isSealed ? 'green' : 'amber')}
     <div class="cite-banner" role="region" aria-label="Citation context" data-testid="citation-context-banner">

@@ -53,7 +53,6 @@
   let popPos = $state<{ x: number; y: number; below: boolean; sourceIndex: number; kind?: string } | null>(null)
 
   const activeData = $derived(overrideData ?? data)
-  const isBox = $derived(activeData.kind === 'box' || (token || activeData.receiptToken || '').startsWith('nektarx1.'))
   const effectiveToken = $derived(token || activeData.receiptToken || activeData.receipt?.token || '')
   const effectiveUrl = $derived(
     effectiveToken ? `/verify#${encodeURIComponent(effectiveToken)}` : verifyUrl || activeData.receipt?.verifyUrl || ''
@@ -72,12 +71,10 @@
   })
 
   const trust = $derived(activeData.trustReport ?? null)
-  const trustChecks = $derived(!isBox ? evaluateFourPointTrust(activeData) : [])
+  const trustChecks = $derived(evaluateFourPointTrust(activeData))
   const passedChecksCount = $derived(trustChecks.filter((c) => c.status === 'pass').length)
 
   const proofTypeLabel = $derived.by(() => {
-    if (isBox) return 'Online tool run'
-    if (trust?.zkClearanceHidden || trust?.proofMode === 'zk_private') return 'Private proof'
     if (trust?.proofMode === 'formal_derivation' || trust?.proofMode === 'derivation') return 'Built from saved notes'
     return 'Exact quote'
   })
@@ -93,7 +90,7 @@
 
   async function selectAsOfBlock(nextBlock: number | null) {
     asOfBlock = nextBlock
-    if (!effectiveToken || isBox) return
+    if (!effectiveToken) return
     if (nextBlock === null) {
       overrideData = null
       return
@@ -119,44 +116,26 @@
     Boolean((activeData.citationsMined ?? 0) > 0 || (activeData.sources ?? []).some((s) => Boolean(s.anchorTxid)))
   )
 
-  const zkAtt = $derived(activeData.zkAttestation ?? null)
-  const zkTone = $derived<'ok' | 'amber' | 'bad'>(
-    !zkAtt ? 'amber' : !zkAtt.policyAllowed ? 'bad' : zkAtt.mainnetEligible ? 'ok' : 'amber'
-  )
-  const zkTierLabel = $derived(
-    !zkAtt
-      ? ''
-      : zkAtt.zkTier === 'gear2_groth16'
-        ? 'Gear 2 · BN254 Groth16 (Experimental)'
-        : 'Gear 1 · BN254 PLONK (Experimental)'
-  )
-
   const isInvalidToken = $derived(
     Boolean(activeData.reason && /invalid receipt|encoding|malformed|decode/i.test(activeData.reason))
   )
 
   const okHeadline = $derived(
-    isBox
-      ? activeData.verdict === 'green'
-        ? 'Verified'
-        : 'Verification failed'
-      : isInvalidToken
-        ? 'Invalid proof'
-        : trust?.keyStatus === 'revoked'
-          ? 'Key revoked'
-          : trust?.clearanceSatisfied === false
-            ? 'Private note blocked'
-            : zkAtt && !zkAtt.policyAllowed
-              ? 'Blocked by safety rule'
-              : activeData.verdict === 'green'
-                ? trust?.verifiedAsOfBlock
-                  ? `Verified · Block #${trust.verifiedAsOfBlock.toLocaleString()}`
-                  : 'Verified'
-                : activeData.verdict === 'amber'
-                  ? hasBroadcastAnchor
-                    ? 'Confirming on BSV'
-                    : 'Not locked yet'
-                  : 'Tampered · Rejected'
+    isInvalidToken
+      ? 'Invalid proof code'
+      : trust?.keyStatus === 'revoked'
+        ? 'Key revoked'
+        : trust?.clearanceSatisfied === false
+          ? 'Locked note withheld'
+          : activeData.verdict === 'green'
+            ? trust?.verifiedAsOfBlock
+              ? `Verified · Block #${trust.verifiedAsOfBlock.toLocaleString()}`
+              : 'Verified'
+            : activeData.verdict === 'amber'
+              ? hasBroadcastAnchor
+                ? 'Confirming on BSV'
+                : 'Saved locally'
+              : 'Tampering detected'
   )
 
   type Segment = { verified: boolean; text: string; sourceIndex?: number; kind?: string }
@@ -195,6 +174,13 @@
   })
 
   const sources = $derived<CitedSource[]>(activeData.sources ?? [])
+  const verifiedTraceSteps = $derived.by(() => {
+    const map = activeData.executionTraces ?? {}
+    const flat = Object.values(map).flat()
+    return flat
+      .slice()
+      .sort((a, b) => (a.timestampMs || 0) - (b.timestampMs || 0) || (a.sessionSeq || 0) - (b.sessionSeq || 0))
+  })
   const chainNodes = $derived(
     buildProofChainNodes(activeData, {
       network,
@@ -258,7 +244,7 @@
   }
 
   async function exportBundle() {
-    if (!effectiveToken || isBox || exporting) return
+    if (!effectiveToken || exporting) return
     exporting = true
     try {
       let res = await proveReceiptBundle({ token: effectiveToken })
@@ -269,7 +255,7 @@
         onToast?.(res.error ?? 'Could not export proof file', true)
         return
       }
-      const fname = downloadReceiptBundle(res.bundle, `proof-${shortSha(effectiveToken.replace(/^nektar[rx]1\./, ''))}`)
+      const fname = downloadReceiptBundle(res.bundle, `proof-${shortSha(effectiveToken.replace(/^nektarr1\./, ''))}`)
       onToast?.(`Downloaded ${fname}`)
     } finally {
       exporting = false
@@ -277,7 +263,7 @@
   }
 
   async function saveAsDerivedKnowledge() {
-    if (!effectiveToken || isBox || savingDerived) return
+    if (!effectiveToken || savingDerived) return
     savingDerived = true
     try {
       const r = await postJSON<{ ok?: boolean; shard?: string; seq?: number; error?: string }>(
@@ -349,17 +335,10 @@
                 {passedChecksCount}/{trustChecks.length} OK
               </span>
             {/if}
-            {#if trust?.zkClearanceHidden || trust?.proofMode === 'zk_private'}
-              <span class="ok-pill ok">Private</span>
-            {/if}
           </div>
-          {#if issuedTimeLabel || (isBox && activeData.receipt?.paidSats)}
+          {#if issuedTimeLabel}
             <span class="ok-sub mut xs" data-testid="receipt-proof-mode">
-              {#if !isBox && issuedTimeLabel}
-                {issuedTimeLabel}
-              {:else if isBox && activeData.receipt?.paidSats}
-                <span title={SATS_TOOLTIP}>{fmtSatsLabel(activeData.receipt.paidSats)}</span>
-              {/if}
+              {issuedTimeLabel}
             </span>
           {/if}
         </div>
@@ -385,7 +364,7 @@
           </button>
         {/if}
 
-        {#if effectiveToken && !isBox && activeData.ok !== false && activeData.verdict !== 'red'}
+        {#if effectiveToken && activeData.ok !== false && activeData.verdict !== 'red'}
           {#if savedDerived}
             <button
               type="button"
@@ -416,7 +395,7 @@
           {/if}
         {/if}
 
-        {#if effectiveToken && !isBox}
+        {#if effectiveToken}
           <button
             type="button"
             class="act-pri"
@@ -483,17 +462,7 @@
   {/key}
 
   <!-- Hero Answer (Pure Focus, Zero Clutter) -->
-  {#if isBox}
-    <div class="box-out-wrap">
-      <div class="box-title">
-        <strong>{activeData.receipt?.box || activeData.receipt?.skill || 'Online tool'}</strong>
-        {#if developerMode && activeData.receipt?.version}<span class="mut">v{activeData.receipt.version}</span>{/if}
-      </div>
-      {#if activeData.receipt?.output}
-        <pre class="box-out mono">{activeData.receipt.output}</pre>
-      {/if}
-    </div>
-  {:else if activeData.receipt?.answer}
+  {#if activeData.receipt?.answer}
     <div class="answer-stage" bind:this={stageEl}>
       <p class="answer-hero" class:xray-on={xray}>
         {#each segments as seg, idx (idx)}
@@ -551,7 +520,7 @@
 
   <!-- Structured GitHub-Style Provenance Chain Back to Bitcoin Genesis -->
   <section class="chain-sec" aria-label="Proof chain to Bitcoin Genesis" data-testid="proof-genesis-chain">
-    <div class="chain-graph">
+    <div class="chain-graph" role="list">
       {#each chainNodes as node, idx (node.id)}
         {@const isFirst = idx === 0}
         {@const isLast = idx === chainNodes.length - 1}
@@ -560,6 +529,7 @@
           class="cg-row"
           class:clickable={isSourceRow}
           class:glow={Boolean(node.source && activeCite === node.source.index)}
+          role="listitem"
           data-node-kind={node.kind}
           onmouseenter={() => {
             if (node.source) hoveredCite = node.source.index
@@ -747,6 +717,32 @@
     </div>
   </section>
 
+  {#if verifiedTraceSteps.length > 0}
+    <section class="trace-proof-sec" aria-label="Verified execution trace chain" data-testid="receipt-trace-chain">
+      <div class="tp-hd">
+        <strong>Verified execution trace chain</strong>
+        <span class="xs mut mono">{verifiedTraceSteps.length} {verifiedTraceSteps.length === 1 ? 'transition' : 'transitions'}</span>
+      </div>
+      <div class="tp-list">
+        {#each verifiedTraceSteps as step (step.id)}
+          <div class="tp-row" data-testid="receipt-trace-row">
+            <div class="tp-main">
+              <span class="tp-kind">{step.toolName ? `${step.eventKind} · ${step.toolName}` : step.eventKind}</span>
+              {#if step.summary}
+                <span class="tp-sum mut">{step.summary}</span>
+              {/if}
+            </div>
+            <div class="tp-meta xs mono mut">
+              <span>{step.client.replace(/^dock:/, '')}</span>
+              <span aria-hidden="true">·</span>
+              <span title={`PrevTraceHash: ${step.prevTraceHash}`}>prev {shortHash(step.prevTraceHash, 6, 4)}</span>
+            </div>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
   <!-- Quiet Footer + Expandable Metadata Drawer -->
   <div class="x-foot">
     <p class="honesty">
@@ -774,7 +770,7 @@
   <!-- Expandable Full Metadata & Technical Proof Drawer -->
   {#if showProof}
     <div class="verify-details-panel" transition:slide={accordionSlide(200)} data-testid="verify-details-panel">
-      {#if effectiveToken && !isBox && historicalCheckBlocks.length > 0}
+      {#if effectiveToken && historicalCheckBlocks.length > 0}
         <div class="vd-asof">
           <span class="xs mut">Re-check at earlier block</span>
           <label class="asof-wrap">
@@ -821,31 +817,6 @@
         </section>
       {/if}
 
-      {#if zkAtt}
-        <section class="zk-block {zkTone}" aria-label="Zero-Knowledge Proof attestation" data-testid="receipt-zk-attestation">
-          <div class="zk-top">
-            <span class="zk-left">
-              <span class="zk-kicker">Experimental ZK proof</span>
-              <span class="mut2" aria-hidden="true">·</span>
-              <span class="zk-tier mono">{zkTierLabel}</span>
-            </span>
-            <span class="zk-qual mono num {zkTone}">
-              {zkAtt.policyAllowed ? zkAtt.trustQualifier : `Blocked · ${zkAtt.trustQualifier}`}
-            </span>
-          </div>
-          <div class="zk-meta mono xs num">
-            <span>Circuit <strong class="ink2">{zkAtt.zkCircuitId}</strong></span>
-            {#if zkAtt.covenantName}
-              <span class="mut2">·</span>
-              <span>Covenant <strong class="ink2">{zkAtt.covenantName}</strong></span>
-            {/if}
-            <span class="mut2">·</span>
-            <span title={zkAtt.zkProofCommit}>Commit <strong class="ink2">{shortHash(zkAtt.zkProofCommit, 10, 6)}</strong></span>
-          </div>
-          <p class="zk-note">{zkAtt.policyNote}</p>
-        </section>
-      {/if}
-
       <dl class="tech-kv mono">
         {#if uniqueAnchorTxs.length > 0}
           <dt>Anchor TX</dt>
@@ -875,6 +846,14 @@
           <dt>Citations</dt>
           <dd>{activeData.citationsChecked} checked · {activeData.citationsMined ?? 0} sealed</dd>
         {/if}
+        {#if activeData.executionTracesVerified}
+          <dt>Traces</dt>
+          <dd>{activeData.executionTracesVerified} verified in Merkle chain</dd>
+        {/if}
+        {#if activeData.sponsoredProofsVerified}
+          <dt>Notarized</dt>
+          <dd>{activeData.sponsoredProofsVerified} sponsored composite proof{activeData.sponsoredProofsVerified === 1 ? '' : 's'}</dd>
+        {/if}
         {#if trust}
           <dt>RFC 9162</dt>
           <dd>Checkpoint #{trust.rfc9162LogSize} · {trust.rfc9162Verified ? 'consistency verified' : 'failed'}</dd>
@@ -894,11 +873,9 @@
           {/if}
           <dt>Key epoch</dt>
           <dd>Epoch #{trust.keyEpoch} · {trust.keyStatus}{trust.quorumLabel ? ` · ${trust.quorumLabel}` : ''}</dd>
-          <dt>Clearance</dt>
+          <dt>Access</dt>
           <dd>
-            {trust.zkClearanceHidden
-              ? 'Hidden via Zero-Knowledge proof · satisfied'
-              : `${clearanceTierForLevel(trust.clearanceRequired).label} (L${trust.clearanceRequired}) · ${trust.clearanceSatisfied ? 'respected' : 'blocked'}`}
+            {clearanceTierForLevel(trust.clearanceRequired).label} (L{trust.clearanceRequired}) · {trust.clearanceSatisfied ? 'respected' : 'blocked'}
           </dd>
           {#if trust.automatonState}
             <dt>Automaton</dt>
@@ -914,22 +891,6 @@
             <dt>Lineage</dt>
             <dd>{trust.premiseAncestorsVerified} source {trust.premiseAncestorsVerified === 1 ? 'ancestor' : 'ancestors'} verified</dd>
           {/if}
-        {/if}
-        {#if zkAtt}
-          <dt>ZK Scheme</dt>
-          <dd>{zkAtt.zkScheme} · {zkAtt.zkCircuitId}</dd>
-          <dt>ZK Commit</dt>
-          <dd>{shortHash(zkAtt.zkProofCommit, 16, 10)}</dd>
-          <dt>ZK Audit</dt>
-          <dd>{zkAtt.trustQualifier}</dd>
-        {/if}
-        {#if activeData.receipt?.inputSha256}
-          <dt>Input hash</dt>
-          <dd>{shortHash(activeData.receipt.inputSha256, 14, 8)}</dd>
-        {/if}
-        {#if activeData.receipt?.outputSha256}
-          <dt>Output hash</dt>
-          <dd>{shortHash(activeData.receipt.outputSha256, 14, 8)}</dd>
         {/if}
         {#if activeData.receipt?.paymentTxId}
           {@const payHref = buildWocTxUrl(activeData.receipt.paymentTxId, network)}
@@ -1672,58 +1633,55 @@
   .exp-link:hover {
     text-decoration: underline;
   }
-  .zk-block {
+  .trace-proof-sec {
     display: flex;
     flex-direction: column;
-    gap: 0.36rem;
-    padding: 0.72rem 0.2rem;
+    gap: 0.45rem;
+    padding-top: 0.75rem;
     border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
   }
-  .zk-block.bad {
-    border-top-color: var(--bad-line);
-    border-bottom-color: var(--bad-line);
-  }
-  .zk-top {
+  .tp-hd {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.45rem 0.75rem;
-    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: var(--text-sm);
   }
-  .zk-left {
-    display: inline-flex;
+  .tp-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .tp-row {
+    display: flex;
     align-items: baseline;
-    gap: 0.4rem;
+    justify-content: space-between;
+    gap: 0.65rem;
     flex-wrap: wrap;
+    padding: 0.42rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: var(--text-sm);
   }
-  .zk-kicker {
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: var(--mut);
+  .tp-row:last-child {
+    border-bottom: 0;
   }
-  .zk-tier {
-    font-size: 12px;
+  .tp-main {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .tp-kind {
     font-weight: 600;
     color: var(--ink);
   }
-  .zk-qual {
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-  .zk-meta {
-    display: flex;
-    align-items: center;
-    gap: 0.42rem;
-    flex-wrap: wrap;
-    color: var(--mut);
-  }
-  .zk-note {
-    margin: 0;
+  .tp-sum {
     font-size: 12.5px;
-    line-height: 1.48;
-    color: var(--ink2);
+  }
+  .tp-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
   }
   .xs { font-size: 11.5px; }
   .sm { font-size: var(--text-sm); }

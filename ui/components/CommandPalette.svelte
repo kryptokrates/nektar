@@ -48,8 +48,8 @@
       instant.push({
         id: 'instant-ask-ai',
         group: 'Instant action',
-        label: `Ask ${defaultAiLabel}: “${preview}”`,
-        hint: 'Test AI',
+        label: `Open ${defaultAiLabel}: “${preview}”`,
+        hint: 'Apps',
         run: () => onQuickAskAi(raw)
       })
     }

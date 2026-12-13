@@ -8,7 +8,7 @@
   interface Props {
     lens: StageLens
     sheet: UtilitySheet
-    marketEnabled: boolean
+    extensionsEnabled: boolean
     showOfflineBanner?: boolean
     developerMode?: boolean
     showFiatHints?: boolean
@@ -27,7 +27,7 @@
   let {
     lens,
     sheet,
-    marketEnabled,
+    extensionsEnabled,
     showOfflineBanner = false,
     developerMode = false,
     showFiatHints = true,
@@ -59,15 +59,17 @@
     return 'Wallet not connected · Open wallet'
   })
 
-  const tabs: Array<{ id: StageLens; label: string }> = [
-    { id: 'memories', label: 'Notes' },
-    { id: 'playground', label: 'Test AI' },
-    { id: 'verify', label: 'Check Proof' },
-    { id: 'market', label: 'Store' }
-  ]
-  $effect(() => {
-    void marketEnabled
-  })
+  const tabs = $derived<Array<{ id: StageLens; label: string; count?: string; pending?: boolean }>>([
+    { id: 'spaces', label: 'Spaces' },
+    {
+      id: 'apps',
+      label: 'Apps',
+      count: liveAgentCount > 0 ? String(liveAgentCount) : undockedCount > 0 ? `+${undockedCount}` : undefined,
+      pending: liveAgentCount === 0 && undockedCount > 0
+    },
+    { id: 'verify', label: 'Verify' },
+    ...(extensionsEnabled ? [{ id: 'market' as StageLens, label: 'Store' }] : [])
+  ])
 
   let navEl = $state<HTMLElement | null>(null)
   let indicator = $state<{ left: number; width: number; ready: boolean; animated: boolean }>({
@@ -109,9 +111,10 @@
   }
 
   $effect(() => {
-    // Re-measure whenever active tab or tab list changes
     void lens
     void tabs.length
+    void liveAgentCount
+    void undockedCount
     if (!navEl) return
     measureIndicator(true)
   })
@@ -126,7 +129,7 @@
 
 <header class="hdr">
   <div class="hdr-inner">
-    <button type="button" class="brand" onclick={() => onSelectLens('memories')} aria-label="Nektar">
+    <button type="button" class="brand" onclick={() => onSelectLens('spaces')} aria-label="Nektar">
       <svg viewBox="0 0 400 400" width="24" height="24" class="logo" aria-hidden="true">
         <rect width="400" height="400" fill="#221e1d" rx="88" />
         <path
@@ -153,9 +156,13 @@
           class:active
           class:fallback-line={!indicator.ready}
           aria-current={active ? 'page' : undefined}
+          data-testid={`nav-tab-${tab.id}`}
           onclick={() => onSelectLens(tab.id)}
         >
-          {tab.label}
+          <span>{tab.label}</span>
+          {#if tab.count}
+            <span class="tab-count" class:pending={tab.pending}>{tab.count}</span>
+          {/if}
         </button>
       {/each}
       {#if indicator.ready}
@@ -170,48 +177,32 @@
     </nav>
 
     <div class="utils">
-      <button
-        type="button"
-        class="agents-btn"
-        class:on={sheet === 'apps'}
-        onclick={() => onToggleSheet(sheet === 'apps' ? 'none' : 'apps')}
-        aria-label="Connected AI apps"
-        title={undockedCount > 0 ? `Connected AI apps (${undockedCount} ready to connect)` : 'Connected AI apps'}
-        data-testid="header-agents-btn"
-      >
-        <span class="ag-dot" class:live={liveAgentCount > 0} class:pending={liveAgentCount === 0 && undockedCount > 0} aria-hidden="true"></span>
-        <span>AI Apps</span>
-        {#if liveAgentCount > 0}
-          <span class="ag-count">{liveAgentCount}</span>
-        {:else if undockedCount > 0}
-          <span class="ag-count pending">+{undockedCount}</span>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        class="util-pill"
-        class:on={sheet === 'wallet'}
-        class:connected={walletConnected && networkMatched}
-        class:mismatch={walletConnected && !networkMatched}
-        class:busy={brcBusy}
-        disabled={brcBusy}
-        onclick={() => onToggleSheet(sheet === 'wallet' ? 'none' : 'wallet')}
-        aria-pressed={sheet === 'wallet'}
-        aria-label={brcTitle}
-        title={brcTitle}
-        data-testid="header-wallet-btn"
-      >
-        <span class="w-dot" class:ok={walletConnected && networkMatched} class:bad={walletConnected && !networkMatched} aria-hidden="true"></span>
-        {#if walletConnected && networkMatched}
-          <span class="mono num w-bal" data-testid="header-wallet-balance">{fmtSats(readOnlySats)}s</span>
-          {#if balanceBumpSats > 0}
-            <span class="w-bump mono num" data-testid="header-wallet-bump">+{fmtSats(balanceBumpSats)}</span>
+      {#if extensionsEnabled}
+        <button
+          type="button"
+          class="util-pill"
+          class:on={sheet === 'wallet'}
+          class:connected={walletConnected && networkMatched}
+          class:mismatch={walletConnected && !networkMatched}
+          class:busy={brcBusy}
+          disabled={brcBusy}
+          onclick={() => onToggleSheet(sheet === 'wallet' ? 'none' : 'wallet')}
+          aria-pressed={sheet === 'wallet'}
+          aria-label={brcTitle}
+          title={brcTitle}
+          data-testid="header-wallet-btn"
+        >
+          <span class="w-dot" class:ok={walletConnected && networkMatched} class:bad={walletConnected && !networkMatched} aria-hidden="true"></span>
+          {#if walletConnected && networkMatched}
+            <span class="mono num w-bal" data-testid="header-wallet-balance">{fmtSats(readOnlySats)}s</span>
+            {#if balanceBumpSats > 0}
+              <span class="w-bump mono num" data-testid="header-wallet-bump">+{fmtSats(balanceBumpSats)}</span>
+            {/if}
+          {:else}
+            <span>Wallet</span>
           {/if}
-        {:else}
-          <span>Wallet</span>
-        {/if}
-      </button>
+        </button>
+      {/if}
 
       <button
         type="button"
@@ -267,7 +258,7 @@
           type="button"
           class="ico-btn"
           class:on={lens === 'metrics'}
-          onclick={() => onSelectLens(lens === 'metrics' ? 'memories' : 'metrics')}
+          onclick={() => onSelectLens(lens === 'metrics' ? 'spaces' : 'metrics')}
           aria-pressed={lens === 'metrics'}
           aria-label="Metrics & telemetry"
           title="Metrics & telemetry"
@@ -304,7 +295,7 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.52rem;
     background: none;
     border: 0;
     padding: 0.2rem 0;
@@ -322,18 +313,15 @@
     flex-shrink: 0;
   }
   .wordmark {
-    font-size: 17px;
+    font-size: 18px;
     font-weight: 700;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.035em;
   }
   .offline-label {
-    font-size: 11px;
+    font-size: 13px;
     color: var(--amber);
     font-weight: 500;
-    padding: 0.12rem 0.48rem;
-    border-radius: 999px;
-    background: var(--amber-soft);
-    border: 1px solid var(--amber-line);
+    margin-left: 0.35rem;
   }
 
   .primary-nav {
@@ -341,7 +329,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
+    gap: 0.45rem;
     min-width: 0;
   }
 
@@ -349,8 +337,9 @@
     position: relative;
     display: inline-flex;
     align-items: center;
+    gap: 0.38rem;
     height: 56px;
-    padding: 0 0.9rem;
+    padding: 0 0.95rem;
     background: none;
     border: 0;
     color: var(--mut);
@@ -368,6 +357,15 @@
   .nav-tab.active {
     color: var(--ink);
     font-weight: 600;
+  }
+  .tab-count {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ok);
+    font-variant-numeric: tabular-nums;
+  }
+  .tab-count.pending {
+    color: var(--amber);
   }
   .nav-tab.active.fallback-line::after {
     content: '';
@@ -446,53 +444,6 @@
     background: var(--bad);
     border-color: var(--bad);
   }
-  .agents-btn {
-    height: 32px;
-    padding: 0 0.62rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    background: var(--surf);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    color: var(--ink2);
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
-  }
-  .agents-btn:hover {
-    border-color: var(--line2);
-    color: var(--ink);
-  }
-  .agents-btn.on {
-    border-color: var(--amber);
-    color: var(--amber);
-  }
-  .ag-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--mut2);
-    flex-shrink: 0;
-  }
-  .ag-dot.live {
-    background: var(--ok);
-  }
-  .ag-dot.pending {
-    background: var(--amber);
-  }
-  .ag-count {
-    font-size: 12px;
-    color: var(--ok);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .ag-count.pending {
-    color: var(--amber);
-  }
   .ico-btn {
     position: relative;
     width: 34px;
@@ -524,7 +475,7 @@
     border: 1px solid var(--line);
     border-radius: 6px;
     color: var(--mut2);
-    font-size: 12px;
+    font-size: 13px;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
@@ -535,17 +486,14 @@
     border-color: var(--line2);
   }
   .w-bal {
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--ink);
   }
   .w-bump {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--ok);
-    background: var(--ok-soft);
-    border-radius: 999px;
-    padding: 0.04rem 0.35rem;
     margin-left: 0.1rem;
     animation: wallet-bump-pop 280ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -594,8 +542,8 @@
     }
     .nav-tab {
       height: 42px;
-      padding: 0 0.52rem;
-      font-size: 13.5px;
+      padding: 0 0.65rem;
+      font-size: 14px;
     }
     .utils {
       justify-self: end;
@@ -606,21 +554,18 @@
   }
   @media (max-width: 520px) {
     .hdr-inner {
-      padding: 0 0.65rem;
+      padding: 0 0.75rem;
     }
     .utils {
       gap: 0.2rem;
     }
     .util-pill {
       padding: 0 0.45rem;
-      font-size: 12px;
+      font-size: 13px;
     }
     .ico-btn {
-      width: 29px;
-      height: 29px;
-    }
-    .util-lbl {
-      display: none;
+      width: 30px;
+      height: 30px;
     }
   }
 </style>

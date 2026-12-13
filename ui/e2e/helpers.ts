@@ -80,23 +80,36 @@ export async function seedMemory(
 
 export async function seedGroundedReceipt(
   request: APIRequestContext,
-  question: string,
-  notebook?: string
+  claimText: string,
+  space = 'personal',
+  seq = 1
 ): Promise<{ receiptToken: string; answer: string }> {
-  const res = await request.post('/v1/playground/ask', {
+  const feedRes = await request.get(`/v1/feed?memory=${encodeURIComponent(space)}&limit=10`)
+  let citeSeq = seq
+  let citeText = claimText
+  if (feedRes.ok()) {
+    const j = (await feedRes.json()) as { entries?: Array<{ seq: number; text: string }> }
+    if (j.entries && j.entries.length > 0) {
+      citeSeq = j.entries[0].seq
+      citeText = j.entries[0].text
+    }
+  }
+  const res = await request.post('/v1/answer', {
     headers: { 'Content-Type': 'application/json', 'X-Nektar-CSRF': '1' },
     data: {
-      question,
-      mode: 'local',
-      scope: 'all',
-      ...(notebook ? { notebook } : {})
+      allowUnanchoredDraft: true,
+      claims: [
+        {
+          text: citeText,
+          cites: [{ shard: space, seq: citeSeq }]
+        }
+      ]
     }
   })
   expect(res.ok(), `seedGroundedReceipt failed: ${res.status()}`).toBeTruthy()
-  const body = (await res.json()) as { grounded?: boolean; receiptToken?: string; answer?: string }
-  expect(body.grounded).toBe(true)
+  const body = (await res.json()) as { receiptToken?: string; answer?: string }
   expect(body.receiptToken).toMatch(/^nektarr1\./)
-  return { receiptToken: body.receiptToken!, answer: body.answer || '' }
+  return { receiptToken: body.receiptToken!, answer: body.answer || citeText }
 }
 
 export async function callMcpTool(

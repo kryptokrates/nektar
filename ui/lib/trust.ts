@@ -1,6 +1,6 @@
 import type { FragmentClaim, VerifyReceiptPayload } from './types'
 
-export type ClearanceTierId = 'public' | 'internal' | 'restricted'
+type ClearanceTierId = 'private' | 'locked'
 
 export interface ClearanceTier {
   id: ClearanceTierId
@@ -13,36 +13,26 @@ export interface ClearanceTier {
 
 export const CLEARANCE_TIERS: readonly ClearanceTier[] = [
   {
-    id: 'public',
-    label: 'Shareable',
-    level: 0,
-    minLevel: 0,
-    maxLevel: 19,
-    description: 'Readable by your AI apps and shared with this Memory’s 1-way subscribers or Store buyers'
-  },
-  {
-    id: 'internal',
-    label: 'My AI Apps',
+    id: 'private',
+    label: 'Private',
     level: 25,
-    minLevel: 20,
-    maxLevel: 49,
-    description: 'Readable by your connected AI apps on your devices · never shared with external subscribers or Store'
+    minLevel: 0,
+    maxLevel: 79,
+    description: 'Encrypted at rest and readable by your connected AI apps · never shared externally unless you export a Memory Pack'
   },
   {
-    id: 'restricted',
-    label: 'Only Me',
+    id: 'locked',
+    label: 'Locked',
     level: 80,
-    minLevel: 50,
+    minLevel: 80,
     maxLevel: 100,
-    description: 'Personal vault · hidden from Store, subscribers, and AI apps unless unlocked in AI Apps'
+    description: 'Hidden from connected AI apps and excluded from Memory Packs unless you unlock for an app for a limited time'
   }
 ] as const
 
 export function clearanceTierForLevel(level?: number): ClearanceTier {
-  const n = typeof level === 'number' && Number.isFinite(level) ? Math.max(0, Math.min(100, Math.round(level))) : 0
-  for (const tier of CLEARANCE_TIERS) {
-    if (n >= tier.minLevel && n <= tier.maxLevel) return tier
-  }
+  const n = typeof level === 'number' && Number.isFinite(level) ? Math.max(0, Math.min(100, Math.round(level))) : 25
+  if (n >= 80) return CLEARANCE_TIERS[1]
   return CLEARANCE_TIERS[0]
 }
 
@@ -211,7 +201,7 @@ export function evaluateFourPointTrust(payload: VerifyReceiptPayload): TrustChec
     totalSources > 0
       ? `All cited notes are still current${asOfTag} (${totalSources} ${totalSources === 1 ? 'note' : 'notes'}).`
       : 'No matching saved notes found.'
-  if (totalSources === 0 && payload.kind !== 'box') {
+  if (totalSources === 0) {
     claimsStatus = 'fail'
   } else if (contradicted > 0 && !trust?.verifiedAsOfBlock) {
     claimsStatus = 'warn'
@@ -228,19 +218,13 @@ export function evaluateFourPointTrust(payload: VerifyReceiptPayload): TrustChec
   let clearanceStatus: TrustCheckStatus = 'pass'
   const reqTier = clearanceTierForLevel(trust?.clearanceRequired ?? 0)
   const invalidEncoding = Boolean(isRed && payload.reason && /invalid receipt|encoding|malformed|decode/i.test(payload.reason))
-  let clearanceSummary =
-    trust?.proofMode === 'zk_private' || trust?.zkClearanceHidden
-      ? 'Private proof verified without revealing your permission level.'
-      : `All cited notes respect ${reqTier.label} access rules.`
+  let clearanceSummary = `All cited notes respect ${reqTier.label} access rules.`
   if (invalidEncoding) {
     clearanceStatus = 'fail'
     clearanceSummary = 'Proof could not be read; privacy check skipped.'
   } else if (trust?.clearanceSatisfied === false) {
     clearanceStatus = 'fail'
     clearanceSummary = `Blocked: requires ${reqTier.label} access.`
-  } else if (payload.zkAttestation && !payload.zkAttestation.policyAllowed) {
-    clearanceStatus = 'fail'
-    clearanceSummary = payload.zkAttestation.policyNote || 'Blocked by your safety rules.'
   }
 
   return [

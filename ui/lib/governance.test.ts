@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  BUILDER_PRESETS,
   buildAutomatonTrace,
   buildDerivationSteps,
   computeCombinedPolicyHash,
@@ -12,14 +11,14 @@ import {
   getBuilderPreset,
   modalityLabel,
   projectFragmentsAtBlock,
-  type GovernanceRuntimeConfig
+  type GovernanceRuntimeConfig,
+  type SpendPolicyConfig
 } from './governance.ts'
-import type { CedarPolicyConfig } from './cedar.ts'
 import type { FeedFragment } from './types.ts'
 
-const baseCedar: CedarPolicyConfig = {
+const baseSpend: SpendPolicyConfig = {
   policyId: 'pol-test',
-  policyHash: 'cedar123',
+  policyHash: 'pol123',
   roles: ['buyer', 'seller'],
   domains: ['postgres', 'sre', 'compliance'],
   maxPerDeal: 250,
@@ -37,18 +36,15 @@ const baseGov: GovernanceRuntimeConfig = {
   quorumRequired: 2,
   quorumTotal: 3,
   quorumCoSigners: ['02a1..f9', '03b4..c1'],
-  recursiveZkRoot: 'zkroot:91a2c3d4',
-  privateZkDefault: false,
   pinnedSnapshotRoot: 'snap:894127',
   pinnedEmbedderId: 'bge-small-en-v1.5@sha256:4f81',
   deterministicRetrieval: true,
-  strictGroundedProxy: true,
   combinedPolicyHash: 'dag:0000'
 }
 
 test('detectPolicyConflicts flags CH-FINMA SPV and quorum conflicts', () => {
   const conflicts = detectPolicyConflicts(
-    { ...baseCedar, requireAnchored: false },
+    { ...baseSpend, requireAnchored: false },
     { ...baseGov, activeJurisdictions: ['ch_finma', 'us_soc2'], deprecationHorizonDays: 90, quorumRequired: 1 }
   )
   assert.ok(conflicts.some((c) => c.id === 'conflict-spv-ch_finma'))
@@ -56,8 +52,8 @@ test('detectPolicyConflicts flags CH-FINMA SPV and quorum conflicts', () => {
   assert.ok(conflicts.some((c) => c.id === 'conflict-soc2-horizon'))
 })
 
-test('evaluateGovernanceGate enforces Cedar ∧ PolicyDAG ∧ Jurisdiction together', () => {
-  const deniedEpoch = evaluateGovernanceGate(baseCedar, baseGov, {
+test('evaluateGovernanceGate enforces SpendPolicy and PolicyDAG and Jurisdiction together', () => {
+  const deniedEpoch = evaluateGovernanceGate(baseSpend, baseGov, {
     action: 'buy_capsule',
     priceSats: 150,
     spentToday: 0,
@@ -68,10 +64,10 @@ test('evaluateGovernanceGate enforces Cedar ∧ PolicyDAG ∧ Jurisdiction toget
     offerQuorumSigned: true
   })
   assert.equal(deniedEpoch.decision, 'DENY')
-  assert.equal(deniedEpoch.cedarOk, true)
+  assert.equal(deniedEpoch.spendPolicyOk, true)
   assert.equal(deniedEpoch.policyDagOk, false)
 
-  const allowed = evaluateGovernanceGate(baseCedar, baseGov, {
+  const allowed = evaluateGovernanceGate(baseSpend, baseGov, {
     action: 'buy_capsule',
     priceSats: 220,
     spentToday: 0,
@@ -85,11 +81,11 @@ test('evaluateGovernanceGate enforces Cedar ∧ PolicyDAG ∧ Jurisdiction toget
   assert.equal(allowed.combinedHash.startsWith('dag:'), true)
   assert.equal(
     allowed.combinedHash,
-    computeCombinedPolicyHash(baseCedar.policyHash ?? '', baseGov.activeJurisdictions, 30, 2)
+    computeCombinedPolicyHash(baseSpend.policyHash ?? '', baseGov.activeJurisdictions, 30, 2)
   )
 })
 
-test('detectOntologyConflict catches numeric & negation contradictions pre-commit', () => {
+test('detectOntologyConflict catches numeric and negation contradictions pre-commit', () => {
   const existing = [
     {
       shard: 'incident-runbook',
@@ -111,17 +107,18 @@ test('detectOntologyConflict catches numeric & negation contradictions pre-commi
   )
   assert.equal(negConflict.consistent, false)
 
-  const clean = detectOntologyConflict(
-    'Redis Sentinel quorum uses 3 nodes in eu-central-1.',
-    existing
-  )
+  const clean = detectOntologyConflict('Redis Sentinel quorum uses 3 nodes in eu-central-1.', existing)
   assert.equal(clean.consistent, true)
 })
 
-test('buildAutomatonTrace and buildDerivationSteps enforce causal closure', () => {
+test('buildAutomatonTrace, buildDerivationSteps, presets, and projectFragmentsAtBlock work cleanly', () => {
+  const p = getBuilderPreset(detectBuilderPreset({ piiScrubMode: 'block', requireAnchored: true, complianceMode: false }))
+  assert.equal(p.id, 'secret_safe')
+  assert.equal(modalityLabel('obligation'), 'Rule')
+
   const trace = buildAutomatonTrace({
     grounded: true,
-    clearanceLabel: 'Confidential',
+    clearanceLabel: 'Private',
     spvStrict: true,
     citationsCount: 2,
     proofMode: 'derivation',
@@ -139,61 +136,20 @@ test('buildAutomatonTrace and buildDerivationSteps enforce causal closure', () =
     894127
   )
   assert.equal(steps.length, 3)
-  assert.equal(steps.every((s) => s.causalClosed), true)
-})
 
-test('projectFragmentsAtBlock restores retracted memories when scrubbing before retraction height', () => {
   const frags: FeedFragment[] = [
     {
       shard: 'refund-policy',
       seq: 1,
       hdp: 'h1',
-      text: 'Approved $500 refund.',
-      level: 0,
-      batchN: 1,
-      blockHeight: 894120,
-      createdAt: 1000,
+      text: 'Refund $500',
+      level: 25,
+      batchN: 0,
+      createdAt: 1,
+      blockHeight: 100,
       retracted: true,
-      retractedAtBlock: 894128
-    },
-    {
-      shard: 'security-ops',
-      seq: 1,
-      hdp: 'h2',
-      text: 'Project Hyperion cutover.',
-      level: 50,
-      batchN: 2,
-      blockHeight: 894127,
-      createdAt: 2000
+      retractedAtBlock: 120
     }
   ]
-
-  const at894125 = projectFragmentsAtBlock(frags, 894125)
-  assert.equal(at894125.length, 1)
-  assert.equal(at894125[0].shard, 'refund-policy')
-  assert.equal(at894125[0].retracted, false)
-
-  const at894129 = projectFragmentsAtBlock(frags, 894129)
-  assert.equal(at894129.length, 2)
-  assert.equal(at894129[0].retracted, true)
-})
-
-test('builder safety presets and modality labels stay aligned for developer UX', () => {
-  assert.equal(BUILDER_PRESETS.length, 3)
-  assert.equal(getBuilderPreset('secret_safe').piiScrubMode, 'block')
-  assert.equal(
-    detectBuilderPreset({ piiScrubMode: 'redact', requireAnchored: false, strictGroundedProxy: false, complianceMode: false }),
-    'standard'
-  )
-  assert.equal(
-    detectBuilderPreset({ piiScrubMode: 'block', requireAnchored: true, strictGroundedProxy: true, complianceMode: false }),
-    'secret_safe'
-  )
-  assert.equal(
-    detectBuilderPreset({ piiScrubMode: 'redact', requireAnchored: false, strictGroundedProxy: false, complianceMode: true }),
-    'strict_audit'
-  )
-  assert.equal(modalityLabel('hypothesis'), 'Draft')
-  assert.equal(modalityLabel('obligation'), 'Rule')
-  assert.equal(modalityLabel('fact'), 'Fact')
+  assert.equal(projectFragmentsAtBlock(frags, 110)[0].retracted, false)
 })

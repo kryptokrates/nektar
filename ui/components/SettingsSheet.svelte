@@ -8,8 +8,7 @@
     PulseSignal,
     State
   } from '../lib/types'
-  import type { CedarPolicyConfig } from '../lib/cedar'
-  import { fmtSatsLabel, SATS_TOOLTIP } from '../lib/copy'
+  import { SATS_TOOLTIP } from '../lib/copy'
   import { formatFiatApprox } from '../lib/friendlyUx'
   import { operatorFetch, operatorJSON, postJSON, switchNetworkProfile } from '../lib/api'
   import { agoUnix, fmtBytes, prettyMemoryName, shortHash, shortHost } from '../lib/format'
@@ -24,7 +23,8 @@
     detectPolicyConflicts,
     getBuilderPreset,
     type BuilderPresetId,
-    type JurisdictionId
+    type JurisdictionId,
+    type SpendPolicyConfig
   } from '../lib/governance'
 
   interface Props {
@@ -32,6 +32,8 @@
     live: boolean
     pulse: PulseSignal | null
     marketEnabled: boolean
+    extensionsEnabled?: boolean
+    onChangeExtensionsEnabled?: (next: boolean) => void
     complianceMode?: boolean
     onChangeComplianceMode?: (next: boolean) => void
     developerMode?: boolean
@@ -55,6 +57,8 @@
     live,
     pulse,
     marketEnabled,
+    extensionsEnabled = false,
+    onChangeExtensionsEnabled,
     complianceMode = false,
     onChangeComplianceMode,
     developerMode = false,
@@ -88,7 +92,7 @@
   let showDev = $state(false)
   let showRaw = $state(false)
 
-  // Builder guardrails & Cedar policy draft state
+  // Builder guardrails & PolicyDAG draft state
   let roleBuyer = $state(true)
   let roleSeller = $state(true)
   let maxPerDeal = $state('250')
@@ -127,7 +131,6 @@
     detectBuilderPreset({
       piiScrubMode,
       requireAnchored,
-      strictGroundedProxy: false,
       complianceMode
     })
   )
@@ -203,7 +206,7 @@
       .map((d) => d.trim().toLowerCase())
       .filter(Boolean)
   )
-  const draftCedarConfig = $derived<CedarPolicyConfig>({
+  const draftSpendConfig = $derived<SpendPolicyConfig>({
     policyId: activePolicy?.policyId ?? 'pol-default-both',
     policyHash: activePolicy?.policyHash,
     roles: draftRoles,
@@ -214,30 +217,29 @@
     sortPreference,
     piiScrubMode,
     requireAnchored,
-    killSwitch,
-    activeJurisdictions
+    killSwitch
   })
   const livePolicyDagRules = $derived.by(() => {
     const lines = [
       `# Committed PolicyDAG (Mangle Datalog · Paper §14)`,
-      `spend_cap_per_deal(${draftCedarConfig.maxPerDeal}).`,
-      `spend_cap_per_day(${draftCedarConfig.maxPerDay}).`,
-      `zero_conf_cap(${draftCedarConfig.zeroConfMax}).`,
-      `pii_scrub_mode("${draftCedarConfig.piiScrubMode}").`,
-      `require_anchored(${draftCedarConfig.requireAnchored ? 'true' : 'false'}).`,
-      `kill_switch(${draftCedarConfig.killSwitch ? 'true' : 'false'}).`,
+      `spend_cap_per_deal(${draftSpendConfig.maxPerDeal}).`,
+      `spend_cap_per_day(${draftSpendConfig.maxPerDay}).`,
+      `zero_conf_cap(${draftSpendConfig.zeroConfMax}).`,
+      `pii_scrub_mode("${draftSpendConfig.piiScrubMode}").`,
+      `require_anchored(${draftSpendConfig.requireAnchored ? 'true' : 'false'}).`,
+      `kill_switch(${draftSpendConfig.killSwitch ? 'true' : 'false'}).`,
       `quorum_threshold(${quorumRequired}, ${quorumTotal}).`,
       `key_horizon_days(${deprecationHorizonDays}).`
     ]
-    for (const r of draftCedarConfig.roles) lines.push(`role_enabled("${r}").`)
+    for (const r of draftSpendConfig.roles) lines.push(`role_enabled("${r}").`)
     for (const j of activeJurisdictions) lines.push(`jurisdiction_pack("${j}").`)
     lines.push(
-      `allow_buy(Offer, Price) :- role_enabled("buyer"), kill_switch(false), Price <= ${draftCedarConfig.maxPerDeal}.`
+      `allow_buy(Offer, Price) :- role_enabled("buyer"), kill_switch(false), Price <= ${draftSpendConfig.maxPerDeal}.`
     )
     return lines.join('\n')
   })
   const policyConflicts = $derived(
-    detectPolicyConflicts(draftCedarConfig, {
+    detectPolicyConflicts(draftSpendConfig, {
       activeJurisdictions,
       deprecationHorizonDays,
       quorumRequired,
@@ -254,15 +256,15 @@
   )
   const policyDirty = $derived(
     !activePolicy ||
-      activePolicy.maxPerDeal !== draftCedarConfig.maxPerDeal ||
-      activePolicy.maxPerDay !== draftCedarConfig.maxPerDay ||
-      (activePolicy.zeroConfMax ?? 1000) !== draftCedarConfig.zeroConfMax ||
-      activePolicy.sortPreference !== draftCedarConfig.sortPreference ||
-      activePolicy.piiScrubMode !== draftCedarConfig.piiScrubMode ||
-      activePolicy.requireAnchored !== draftCedarConfig.requireAnchored ||
-      activePolicy.killSwitch !== draftCedarConfig.killSwitch ||
-      (activePolicy.roles ?? []).join(',') !== draftCedarConfig.roles.join(',') ||
-      (activePolicy.domains ?? []).join(',') !== draftCedarConfig.domains.join(',')
+      activePolicy.maxPerDeal !== draftSpendConfig.maxPerDeal ||
+      activePolicy.maxPerDay !== draftSpendConfig.maxPerDay ||
+      (activePolicy.zeroConfMax ?? 1000) !== draftSpendConfig.zeroConfMax ||
+      activePolicy.sortPreference !== draftSpendConfig.sortPreference ||
+      activePolicy.piiScrubMode !== draftSpendConfig.piiScrubMode ||
+      activePolicy.requireAnchored !== draftSpendConfig.requireAnchored ||
+      activePolicy.killSwitch !== draftSpendConfig.killSwitch ||
+      (activePolicy.roles ?? []).join(',') !== draftSpendConfig.roles.join(',') ||
+      (activePolicy.domains ?? []).join(',') !== draftSpendConfig.domains.join(',')
   )
 
   async function saveGovernancePatch(patch: Record<string, unknown>, okMsg: string) {
@@ -319,27 +321,27 @@
     if (activeJurisdictions.includes('us_soc2')) {
       requireAnchored = true
     }
-    onToast('Adjusted PolicyDAG draft to resolve conflicts — click Save rules')
+    onToast('Adjusted PolicyDAG draft to resolve conflicts · click Save rules')
   }
 
   async function savePolicyRules(e?: Event) {
     e?.preventDefault()
     if (policyBusy) return
     const body: Record<string, unknown> = {
-      roles: draftCedarConfig.roles,
-      domains: draftCedarConfig.domains,
-      maxPerDeal: draftCedarConfig.maxPerDeal,
-      maxPerDay: draftCedarConfig.maxPerDay,
-      zeroConfMax: draftCedarConfig.zeroConfMax,
-      sortPreference: draftCedarConfig.sortPreference,
-      piiScrubMode: draftCedarConfig.piiScrubMode,
-      requireAnchored: draftCedarConfig.requireAnchored,
-      killSwitch: draftCedarConfig.killSwitch
+      roles: draftSpendConfig.roles,
+      domains: draftSpendConfig.domains,
+      maxPerDeal: draftSpendConfig.maxPerDeal,
+      maxPerDay: draftSpendConfig.maxPerDay,
+      zeroConfMax: draftSpendConfig.zeroConfMax,
+      sortPreference: draftSpendConfig.sortPreference,
+      piiScrubMode: draftSpendConfig.piiScrubMode,
+      requireAnchored: draftSpendConfig.requireAnchored,
+      killSwitch: draftSpendConfig.killSwitch
     }
-    if (isMain) {
+    if (isMain && extensionsEnabled) {
       const ok = await onConfirm(
         'Save Mainnet spending rules',
-        `Update Mainnet limits to ${draftCedarConfig.maxPerDeal} sats/purchase and ${draftCedarConfig.maxPerDay} sats/day?`
+        `Update Mainnet limits to ${draftSpendConfig.maxPerDeal} sats/purchase and ${draftSpendConfig.maxPerDay} sats/day?`
       )
       if (!ok) return
     }
@@ -611,7 +613,7 @@
   <!-- Card 1: Appearance & Home -->
   <div class="sec" data-testid="settings-card-appearance">
     <div class="row-hd">
-      <div class="cedar-title">
+      <div class="pol-title">
         <strong>Appearance &amp; home</strong>
         <span class="xs mut">
           {themePref === 'system' ? `Following system (${resolvedTheme})` : themePref === 'light' ? 'Light theme' : 'Dark theme'}
@@ -639,7 +641,7 @@
       </div>
     </div>
 
-    {#if marketEnabled && onTogglePinStoreHome}
+    {#if extensionsEnabled && marketEnabled && onTogglePinStoreHome}
       <div class="row-hd">
         <span class="xs mut">Default starting tab</span>
         <div class="seg" role="group" aria-label="Default starting tab">
@@ -649,7 +651,7 @@
             onclick={() => {
               if (isStorePinnedHome) onTogglePinStoreHome?.()
             }}
-          >Notes</button>
+          >Spaces</button>
           <button
             type="button"
             class:on={isStorePinnedHome}
@@ -661,7 +663,7 @@
       </div>
     {/if}
 
-    {#if onChangeShowFiatHints}
+    {#if extensionsEnabled && onChangeShowFiatHints}
       <label class="chk">
         <input
           type="checkbox"
@@ -674,44 +676,46 @@
     {/if}
   </div>
 
-  <!-- Card 2: Spending Safety & Privacy -->
-  <form class="sec cedar-sec" onsubmit={savePolicyRules} data-testid="governance-policy-section">
-    <div class="cedar-group">
-      <div class="row-hd">
-        <div class="cedar-title">
-          <strong>Spending safety</strong>
-          <span class="xs mut">Keep AI pack unlocks comfortably inside your budget</span>
+  <!-- Card 2: Privacy & Notarization (+ Optional Spending Safety when Extensions enabled) -->
+  <form class="sec pol-sec" onsubmit={savePolicyRules} data-testid="governance-policy-section">
+    {#if extensionsEnabled}
+      <div class="pol-group">
+        <div class="row-hd">
+          <div class="pol-title">
+            <strong>Spending safety</strong>
+            <span class="xs mut">Keep Memory Pack unlocks comfortably inside your budget</span>
+          </div>
+          {#if policyConflicts.length > 0}
+            <span class="xs bad">{policyConflicts.length} {policyConflicts.length === 1 ? 'alert' : 'alerts'}</span>
+          {/if}
         </div>
-        {#if policyConflicts.length > 0}
-          <span class="xs bad">{policyConflicts.length} {policyConflicts.length === 1 ? 'alert' : 'alerts'}</span>
-        {/if}
-      </div>
 
-      <div class="cap-grid-2">
-        <label class="fld">
-          <span class="xs mut" title={SATS_TOOLTIP}>
-            Max per pack {showFiatHints ? `(${formatFiatApprox(parseInt(maxPerDeal, 10) || 0)})` : '(sats)'}
-          </span>
-          <input type="number" min="1" class="in num" bind:value={maxPerDeal} aria-label="Max per purchase (sats)" />
+        <div class="cap-grid-2">
+          <label class="fld">
+            <span class="xs mut" title={SATS_TOOLTIP}>
+              Max per pack {showFiatHints ? `(${formatFiatApprox(parseInt(maxPerDeal, 10) || 0)})` : '(sats)'}
+            </span>
+            <input type="number" min="1" class="in num" bind:value={maxPerDeal} aria-label="Max per purchase (sats)" />
+          </label>
+          <label class="fld">
+            <span class="xs mut" title={SATS_TOOLTIP}>
+              Max per day {showFiatHints ? `(${formatFiatApprox(parseInt(maxPerDay, 10) || 0)})` : '(sats)'}
+            </span>
+            <input type="number" min="1" class="in num" bind:value={maxPerDay} aria-label="Max per day (sats)" />
+          </label>
+        </div>
+
+        <label class="chk" class:danger-chk={killSwitch}>
+          <input type="checkbox" bind:checked={killSwitch} />
+          <span class="sm">Pause all spending (emergency stop)</span>
         </label>
-        <label class="fld">
-          <span class="xs mut" title={SATS_TOOLTIP}>
-            Max per day {showFiatHints ? `(${formatFiatApprox(parseInt(maxPerDay, 10) || 0)})` : '(sats)'}
-          </span>
-          <input type="number" min="1" class="in num" bind:value={maxPerDay} aria-label="Max per day (sats)" />
-        </label>
       </div>
+    {/if}
 
-      <label class="chk" class:danger-chk={killSwitch}>
-        <input type="checkbox" bind:checked={killSwitch} />
-        <span class="sm">Pause all spending (emergency stop)</span>
-      </label>
-    </div>
-
-    <div class="cedar-group">
-      <div class="cedar-title">
-        <strong>Privacy &amp; locking</strong>
-        <span class="xs mut">Keep personal details private and choose when notes lock</span>
+    <div class="pol-group">
+      <div class="pol-title">
+        <strong>Privacy &amp; notarization</strong>
+        <span class="xs mut">Scrub personal info before sharing and notarize new drafts automatically</span>
       </div>
 
       <div class="row-hd">
@@ -732,7 +736,7 @@
 
       <label class="chk">
         <input type="checkbox" bind:checked={requireAnchored} />
-        <span class="sm">Only let AI use locked notes</span>
+        <span class="sm">Only let AI cite notarized notes</span>
       </label>
 
       <label class="chk">
@@ -742,11 +746,11 @@
           disabled={anchorPolicyBusy}
           onchange={(e) => void toggleAutoLock(e.currentTarget.checked)}
         />
-        <span class="sm">Auto-lock new drafts every {cadenceSec} seconds</span>
+        <span class="sm">Auto-notarize new drafts every {cadenceSec} seconds</span>
       </label>
     </div>
 
-    <div class="row-hd cedar-foot">
+    <div class="row-hd pol-foot">
       <span class="xs" class:amber={policyDirty} class:mut={!policyDirty}>
         {policyDirty ? 'Unsaved changes' : 'Active across all connected AI apps'}
       </span>
@@ -756,48 +760,68 @@
     </div>
   </form>
 
-  <!-- Card 3: Sync, Wallet Mode & Developer Toggle -->
-  <div class="sec" data-testid="settings-device-sync">
-    <div class="row-hd">
-      <div class="cedar-title">
-        <strong>Sync &amp; wallet mode</strong>
-        <span class="xs mut">
-          {syncLoaded
-            ? syncEnabled
-              ? `Device sync active${syncStreamsCount > 0 ? ` (${syncStreamsCount} ${syncStreamsCount === 1 ? 'stream' : 'streams'})` : ''}`
-              : 'Device sync paused'
-            : 'Checking device sync…'}
-          · {isMain ? 'Real money mode' : 'Practice mode'}
-          {#if !live} · Reconnecting{/if}
-        </span>
-      </div>
-      <div class="row-actions">
-        <button type="button" class="btn-ghost" disabled={syncBusy} onclick={() => void toggleDeviceSync()}>
-          {syncEnabled ? 'Pause' : 'Enable'}
-        </button>
-        <button type="button" class="btn-ghost" disabled={syncBusy || !syncEnabled} onclick={() => void runDeviceSyncNow()}>
-          {syncBusy ? 'Syncing…' : 'Sync now'}
-        </button>
-      </div>
+  <!-- Card 3: Extensions & Developer Mode -->
+  <div class="sec" data-testid="settings-extensions-section">
+    <div class="pol-title">
+      <strong>Extensions</strong>
+      <span class="xs mut">Optional Store, Wallet, and technical inspection tools</span>
     </div>
 
-    <div class="row-hd">
-      <div class="net-row">
-        {#if isMain}
-          <button type="button" class="btn-ghost" disabled={switchBusy} onclick={() => void switchNet('test')}>
-            Switch to Practice mode
+    {#if onChangeExtensionsEnabled}
+      <label class="chk">
+        <input
+          type="checkbox"
+          checked={extensionsEnabled}
+          data-testid="settings-toggle-extensions"
+          onchange={(e) => onChangeExtensionsEnabled?.(e.currentTarget.checked)}
+        />
+        <span class="sm"><strong>Enable Memory Pack Store &amp; Wallet</strong></span>
+      </label>
+      <span class="xs mut">Reveals the Store tab and Wallet controls for trading `.nkt` Memory Packs.</span>
+    {/if}
+
+    {#if extensionsEnabled}
+      <div class="row-hd" data-testid="settings-device-sync">
+        <div class="pol-title">
+          <strong>Sync &amp; network profile</strong>
+          <span class="xs mut">
+            {syncLoaded
+              ? syncEnabled
+                ? `Device sync active${syncStreamsCount > 0 ? ` (${syncStreamsCount} ${syncStreamsCount === 1 ? 'stream' : 'streams'})` : ''}`
+                : 'Device sync paused'
+              : 'Checking device sync…'}
+            · {isMain ? 'Mainnet' : 'Testnet'}
+            {#if !live} · Reconnecting{/if}
+          </span>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn-ghost" disabled={syncBusy} onclick={() => void toggleDeviceSync()}>
+            {syncEnabled ? 'Pause' : 'Enable'}
           </button>
-        {:else}
-          <button type="button" class="btn-ghost" disabled={switchBusy} onclick={() => void switchNet('main')}>
-            Switch to Real money mode
+          <button type="button" class="btn-ghost" disabled={syncBusy || !syncEnabled} onclick={() => void runDeviceSyncNow()}>
+            {syncBusy ? 'Syncing…' : 'Sync now'}
           </button>
+        </div>
+      </div>
+
+      <div class="row-hd">
+        <div class="net-row">
+          {#if isMain}
+            <button type="button" class="btn-ghost" disabled={switchBusy} onclick={() => void switchNet('test')}>
+              Switch to Testnet
+            </button>
+          {:else}
+            <button type="button" class="btn-ghost" disabled={switchBusy} onclick={() => void switchNet('main')}>
+              Switch to Mainnet
+            </button>
+          {/if}
+        </div>
+        {#if onOpenWallet}
+          <button type="button" class="link-acc" onclick={onOpenWallet}>Open Wallet →</button>
         {/if}
       </div>
-      {#if onOpenWallet}
-        <button type="button" class="link-acc" onclick={onOpenWallet}>Open Wallet →</button>
-      {/if}
-    </div>
-    {#if switchMsg}<span class="amber sm">{switchMsg}</span>{/if}
+      {#if switchMsg}<span class="amber sm">{switchMsg}</span>{/if}
+    {/if}
 
     <div class="dev-toggle-box">
       <label class="chk">
@@ -822,9 +846,9 @@
       data-testid="advanced-compliance-toggle"
       onclick={() => (showAdvanced = !showAdvanced)}
     >
-      <div class="cedar-title">
+      <div class="pol-title">
         <strong>Advanced &amp; Audit Log</strong>
-        <span class="xs mut">Activity history, store sources, backups, compliance &amp; keys</span>
+        <span class="xs mut">Activity history, backups, PolicyDAG rules &amp; signing keys</span>
       </div>
       <span class="xs mut adv-caret">{showAdvanced ? 'Hide ▾' : 'Show ▸'}</span>
     </button>
@@ -832,7 +856,7 @@
     {#if showAdvanced}
       <div class="adv-stack" transition:slide={accordionSlide(190)} data-testid="advanced-compliance-panel">
         <!-- Activity Audit Log -->
-        <div class="cedar-group" data-testid="access-audit-section">
+        <div class="pol-group" data-testid="access-audit-section">
           <div class="row-hd">
             <span class="grp-lbl">Recent AI access log</span>
             <span class="xs mono mut num">{accessAudit.length} events</span>
@@ -882,7 +906,7 @@
         </div>
 
         <!-- Builder Presets & Extra Budget Controls -->
-        <div class="cedar-group" data-testid="builder-safety-presets">
+        <div class="pol-group" data-testid="builder-safety-presets">
           <div class="row-hd">
             <span class="grp-lbl">Safety preset</span>
             <div class="seg" role="group" aria-label="Agent safety preset">
@@ -915,8 +939,8 @@
           </div>
         </div>
 
-        {#if marketEnabled}
-          <div class="cedar-group">
+        {#if marketEnabled && extensionsEnabled}
+          <div class="pol-group">
             <div class="row-hd">
               <span class="grp-lbl">Store sources ({hubs.filter((h) => h.connected).length})</span>
               {#if onOpenMetrics}
@@ -950,7 +974,7 @@
           </div>
         {/if}
 
-        <div class="cedar-group" data-testid="encrypted-backup-section">
+        <div class="pol-group" data-testid="encrypted-backup-section">
           <div class="row-hd">
             <span class="grp-lbl">Backups &amp; local search</span>
             <div class="row-actions">
@@ -997,12 +1021,12 @@
             {#if s.autonomy?.backup?.configured}
               {s.autonomy.backup.totalBackups} encrypted backups{s.autonomy.backup.lastSizeBytes ? ` (${fmtBytes(s.autonomy.backup.lastSizeBytes)})` : ''}{s.autonomy.backup.lastBackupAt ? ` · ${agoUnix(s.autonomy.backup.lastBackupAt)}` : ''}{backupTargetPath ? ` · ${backupTargetPath}` : ''}
             {:else}
-              Automatic BRC-42 encrypted backups off — enable above to protect your notes &amp; state.
+              Automatic BRC-42 encrypted backups off · enable above to protect your notes &amp; state.
             {/if}
           </p>
         </div>
 
-        <div class="cedar-group">
+        <div class="pol-group">
           <label class="chk">
             <input
               type="checkbox"
@@ -1010,7 +1034,7 @@
               data-testid="toggle-compliance-mode"
               onchange={(e) => onChangeComplianceMode?.(e.currentTarget.checked)}
             />
-            <span class="sm">Show compliance &amp; jurisdiction badges across Store and Notes</span>
+            <span class="sm">Show compliance &amp; jurisdiction details across Spaces and Store</span>
           </label>
           <label class="chk">
             <input
@@ -1030,7 +1054,7 @@
           </label>
         </div>
 
-        <div class="cedar-group" data-testid="jurisdiction-packs-group">
+        <div class="pol-group" data-testid="jurisdiction-packs-group">
           <div class="row-hd">
             <span class="grp-lbl">Compliance rule packs (PolicyDAG)</span>
             <code class="mono xs hash-tag" title={liveCombinedPolicyHash} data-testid="combined-policy-hash">
@@ -1079,16 +1103,16 @@
           {/if}
         </div>
 
-        <div class="cedar-dsl-box">
+        <div class="pol-dsl-box">
           <div class="row-hd">
             <span class="grp-lbl">Active PolicyDAG rules (Mangle)</span>
             <button type="button" class="link-acc xs" onclick={() => void copyPolicyDagRules()}>Copy rules</button>
           </div>
-          <pre class="cedar-code mono" data-testid="policydag-rules-preview">{livePolicyDagRules}</pre>
+          <pre class="pol-code mono" data-testid="policydag-rules-preview">{livePolicyDagRules}</pre>
         </div>
 
         {#if keyLifecycle}
-          <div class="cedar-group" data-testid="key-lifecycle-section">
+          <div class="pol-group" data-testid="key-lifecycle-section">
             <div class="row-hd">
               <span class="grp-lbl">Signing key lifecycle</span>
               <span class="xs mono ok">Epoch #{keyLifecycle.activeEpoch} · Active</span>
@@ -1161,7 +1185,7 @@
           </div>
         {/if}
 
-        <div class="cedar-group">
+        <div class="pol-group">
           <button type="button" class="fold-btn" onclick={() => (showDev = !showDev)}>
             {showDev ? 'Hide node identity & JSON ▾' : 'Node identity & raw state JSON ▸'}
           </button>
@@ -1352,10 +1376,10 @@
     color: var(--amber);
   }
 
-  .cedar-sec {
+  .pol-sec {
     gap: 0.78rem;
   }
-  .cedar-title {
+  .pol-title {
     display: flex;
     flex-direction: column;
     gap: 0.12rem;
@@ -1367,7 +1391,7 @@
     border: 1px solid var(--line);
     color: var(--ink2);
   }
-  .cedar-group {
+  .pol-group {
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
@@ -1377,11 +1401,9 @@
     border-radius: 8px;
   }
   .grp-lbl {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--mut);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink2);
   }
   .chk-row {
     display: flex;
@@ -1429,12 +1451,12 @@
   .danger-chk {
     color: var(--bad);
   }
-  .cedar-dsl-box {
+  .pol-dsl-box {
     display: flex;
     flex-direction: column;
     gap: 0.38rem;
   }
-  .cedar-code {
+  .pol-code {
     margin: 0;
     padding: 0.72rem 0.8rem;
     max-height: 240px;
@@ -1448,7 +1470,7 @@
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .cedar-foot {
+  .pol-foot {
     padding-top: 0.15rem;
   }
   .jur-grid {

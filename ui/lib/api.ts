@@ -143,41 +143,6 @@ export async function postJSON<T = Record<string, unknown>>(
   return { ok: res.ok, status: res.status, data }
 }
 
-/**
- * Calls Nektar's Streamable HTTP MCP endpoint (`/mcp`), accepting either direct JSON
- * or SSE (`data: {...}`) responses emitted by the official Go MCP SDK.
- */
-export async function mcpJsonRpc<T = Record<string, unknown>>(
-  method: string,
-  params: Record<string, unknown> = {},
-  id: string | number = `ui-${Date.now()}`
-): Promise<{ ok: boolean; status: number; data: { result?: T; error?: { code?: number; message?: string } } }> {
-  const res = await fetch('/mcp', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      'X-Nektar-CSRF': '1'
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id, method, params })
-  })
-  const raw = (await res.text().catch(() => '')).trim()
-  let jsonText = raw
-  if (raw.startsWith('event:') || raw.startsWith('data:') || raw.includes('\ndata:')) {
-    for (const line of raw.split('\n')) {
-      const trimmed = line.trim()
-      if (trimmed.startsWith('data:')) {
-        jsonText = trimmed.slice(5).trim()
-      }
-    }
-  }
-  let data: { result?: T; error?: { code?: number; message?: string } } = {}
-  try {
-    if (jsonText) data = JSON.parse(jsonText) as typeof data
-  } catch {}
-  return { ok: res.ok, status: res.status, data }
-}
-
 export async function switchNetworkProfile(network: 'main' | 'test') {
   return operatorJSON<{
     ok: boolean

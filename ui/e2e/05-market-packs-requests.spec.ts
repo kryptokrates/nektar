@@ -50,7 +50,7 @@ test.describe('05 · Market Browse, My Packs, Hub Validation & Requests', () => 
 
     // 4. Spending limits link opens Settings drawer
     await page.locator('main').getByRole('button', { name: /Spending limits/i }).first().click()
-    await expect(page.locator('.sheet')).toContainText('Spending limits')
+    await expect(page.locator('.sheet')).toContainText(/Spending safety|Spending limits/i)
     await page.locator('.sheet .close-btn').click()
 
     // 5. Selling: Sell -> preserves Anyone (0) access -> Auto-generate safe preview -> Save & list -> Edit -> Remove

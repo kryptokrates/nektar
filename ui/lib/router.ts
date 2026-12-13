@@ -1,4 +1,4 @@
-import type { MemoryDeepLinkAction, PlaygroundTab, StageLens } from './types.ts'
+import type { MemoryDeepLinkAction, StageLens } from './types.ts'
 
 export type AppRoute =
   | {
@@ -13,11 +13,12 @@ export type AppRoute =
       fromRev?: number
       toRev?: number
     }
+  | { kind: 'apps' }
   | { kind: 'verify'; token?: string }
-  | { kind: 'playground'; tab?: PlaygroundTab; memory?: string }
   | { kind: 'market'; shard?: string }
   | { kind: 'metrics' }
-  | { kind: 'memories' }
+  | { kind: 'spaces' }
+  | { kind: 'welcome' }
 
 export type MemoryHrefOptions = {
   origin?: string
@@ -36,8 +37,7 @@ export type MemoryTextSegment =
   | { kind: 'text'; text: string }
   | { kind: 'link'; text: string; shard: string; seq?: number }
 
-const VALID_PG_TABS = new Set<PlaygroundTab>(['chat', 'docks', 'wire', 'tools'])
-const VALID_ACTIONS = new Set<MemoryDeepLinkAction>(['edit', 'diff', 'test'])
+const VALID_ACTIONS = new Set<MemoryDeepLinkAction>(['edit', 'diff'])
 
 function decodeSegment(seg: string): string {
   try {
@@ -65,22 +65,30 @@ function parsePositiveInt(raw: string | null): number | undefined {
 }
 
 /**
- * Parses browser location (`pathname`, `search`, `hash`) into a typed Nektar SPA route.
- * Preserves full backwards compatibility with legacy `#nektarr1.<token>` / `#nektarx1.<token>` hashes.
+ * Parses browser location (`pathname`, `search`, `hash`) into a typed Nektar SPA route
+ * across the 3-tab control plane (`Spaces · Apps · Verify`) plus `/welcome` and opt-in `/market`.
  */
 export function parseAppRoute(pathname: string, search = '', hash = ''): AppRoute {
   const cleanHash = decodeSegment((hash || '').replace(/^#/, '').trim())
-  if (cleanHash.startsWith('nektarr1.') || cleanHash.startsWith('nektarx1.')) {
+  if (cleanHash.startsWith('nektarr1.')) {
     return { kind: 'verify', token: cleanHash }
   }
 
   const p = (pathname || '/').replace(/\/+$/, '') || '/'
   const qs = new URLSearchParams(search || '')
 
+  if (p === '/welcome') {
+    return { kind: 'welcome' }
+  }
+
+  if (p === '/apps') {
+    return { kind: 'apps' }
+  }
+
   if (p === '/m' || p.startsWith('/m/')) {
     const rest = p.slice(2).replace(/^\/+/, '')
     const parts = rest ? rest.split('/').filter(Boolean).map(decodeSegment) : []
-    if (parts.length === 0) return { kind: 'memories' }
+    if (parts.length === 0) return { kind: 'spaces' }
 
     let shard = ''
     let seq: number | undefined
@@ -105,10 +113,6 @@ export function parseAppRoute(pathname: string, search = '', hash = ''): AppRout
     const fromRev = parsePositiveInt(qs.get('from'))
     const toRev = parsePositiveInt(qs.get('to'))
 
-    if (action === 'test') {
-      return { kind: 'playground', tab: 'chat', memory: shard }
-    }
-
     return {
       kind: 'memory',
       shard,
@@ -128,13 +132,6 @@ export function parseAppRoute(pathname: string, search = '', hash = ''): AppRout
     return { kind: 'verify', token: tok || undefined }
   }
 
-  if (p === '/playground') {
-    const rawTab = (qs.get('tab') || '').trim().toLowerCase() as PlaygroundTab
-    const tab = VALID_PG_TABS.has(rawTab) ? rawTab : undefined
-    const memory = (qs.get('memory') || '').trim() || undefined
-    return { kind: 'playground', tab, memory }
-  }
-
   if (p === '/market') {
     const shard = (qs.get('shard') || '').trim() || undefined
     return { kind: 'market', shard }
@@ -144,12 +141,9 @@ export function parseAppRoute(pathname: string, search = '', hash = ''): AppRout
     return { kind: 'metrics' }
   }
 
-  return { kind: 'memories' }
+  return { kind: 'spaces' }
 }
 
-/**
- * Builds a canonical Nektar Memory Hyperlink (`/m/<shard>/<seq>` + optional query params).
- */
 export function buildMemoryHref(opts: MemoryHrefOptions): string {
   const escShard = escapeShardPath(opts.shard)
   if (!escShard) return '/'
@@ -170,12 +164,8 @@ export function buildMemoryHref(opts: MemoryHrefOptions): string {
   return q ? `${path}?${q}` : path
 }
 
-export function buildLensHref(lens: StageLens, extra?: { playgroundTab?: PlaygroundTab; verifyToken?: string }): string {
-  if (lens === 'playground') {
-    return extra?.playgroundTab && extra.playgroundTab !== 'chat'
-      ? `/playground?tab=${encodeURIComponent(extra.playgroundTab)}`
-      : '/playground'
-  }
+export function buildLensHref(lens: StageLens, extra?: { verifyToken?: string }): string {
+  if (lens === 'apps') return '/apps'
   if (lens === 'verify') {
     return extra?.verifyToken ? `/verify/${encodeURIComponent(extra.verifyToken)}` : '/verify'
   }
@@ -187,10 +177,6 @@ export function buildLensHref(lens: StageLens, extra?: { playgroundTab?: Playgro
 const WIKI_AND_LINK_RE =
   /\[\[([a-zA-Z0-9._/-]+)(?:#(\d+))?(?:\|([^\]]+))?\]\]|(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?(\/m\/([a-zA-Z0-9._/%-]+?)(?:\/(\d+))?)(?=[)\s.,;!?]|$)/g
 
-/**
- * Parses wiki-style memory references (`[[shard#seq]]`, `[[shard#seq|label]]`, `[[shard]]`)
- * and inline `/m/<shard>/<seq>` hyperlinks into safe structured segments (never rendered via {@html}).
- */
 export function parseWikiMemoryLinks(text: string): MemoryTextSegment[] {
   if (!text) return []
   const out: MemoryTextSegment[] = []
@@ -224,9 +210,6 @@ export function parseWikiMemoryLinks(text: string): MemoryTextSegment[] {
   return out
 }
 
-/**
- * Splits a plain text segment so the first case-insensitive match of `quote` can be highlighted in `<mark>`.
- */
 export function splitHighlightedSegments(
   text: string,
   quote?: string

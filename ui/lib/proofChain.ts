@@ -48,7 +48,6 @@ export function buildProofChainNodes(
   opts?: { network?: string; passedChecks?: number; totalChecks?: number }
 ): ProofChainNode[] {
   const network = opts?.network
-  const isBox = data.kind === 'box' || (data.receiptToken || data.receipt?.token || '').startsWith('nektarx1.')
   const verdictTone: ProofChainTone =
     data.verdict === 'green' ? 'ok' : data.verdict === 'amber' ? 'amber' : 'bad'
 
@@ -73,18 +72,14 @@ export function buildProofChainNodes(
     id: 'head',
     kind: 'answer',
     tone: verdictTone,
-    title: isBox
-      ? verdictTone === 'ok'
-        ? 'Tool output verified'
-        : 'Tool verification failed'
-      : verdictTone === 'ok'
+    title:
+      verdictTone === 'ok'
         ? 'Answer verified'
         : verdictTone === 'amber'
           ? 'Saved locally'
           : 'Tampering detected',
-    subtitle: isBox
-      ? data.receipt?.box || data.receipt?.skill || 'WASM Box'
-      : factualSources.length > 0
+    subtitle:
+      factualSources.length > 0
         ? `Grounded in ${factualSources.length} ${factualSources.length === 1 ? 'note' : 'notes'}`
         : undefined,
     txid: payTx,

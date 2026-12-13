@@ -7,12 +7,12 @@ import {
   splitIntoAtomicClaims
 } from './trust.ts'
 
-test('clearanceTierForLevel maps numeric levels to human tiers', () => {
-  assert.equal(clearanceTierForLevel(0).id, 'public')
-  assert.equal(clearanceTierForLevel(15).id, 'public')
-  assert.equal(clearanceTierForLevel(25).id, 'internal')
-  assert.equal(clearanceTierForLevel(50).id, 'restricted')
-  assert.equal(clearanceTierForLevel(85).id, 'restricted')
+test('clearanceTierForLevel maps numeric levels to 2-state Private and Locked tiers', () => {
+  assert.equal(clearanceTierForLevel(0).id, 'private')
+  assert.equal(clearanceTierForLevel(25).id, 'private')
+  assert.equal(clearanceTierForLevel(79).id, 'private')
+  assert.equal(clearanceTierForLevel(80).id, 'locked')
+  assert.equal(clearanceTierForLevel(100).id, 'locked')
 })
 
 test('splitIntoAtomicClaims splits multi-sentence text without breaking decimals or versions', () => {
@@ -37,7 +37,7 @@ test('projectActiveClaimsText omits superseded and contradicted claims', () => {
   assert.equal(out, 'Drain PgBouncer for 15s.')
 })
 
-test('evaluateFourPointTrust produces clear 4-point verdicts for sealed, superseded, and revoked proofs', () => {
+test('evaluateFourPointTrust produces clear 4-point verdicts for notarized, superseded, and revoked proofs', () => {
   const sealed = evaluateFourPointTrust({
     ok: true,
     verdict: 'green',
@@ -58,7 +58,7 @@ test('evaluateFourPointTrust produces clear 4-point verdicts for sealed, superse
   assert.equal(sealed.length, 4)
   assert.ok(sealed.every((c) => c.status === 'pass'))
   assert.match(sealed[0].summary, /entry #12/)
-  assert.match(sealed[3].summary, /My AI Apps access rules/)
+  assert.match(sealed[3].summary, /Private access rules/)
 
   const staleAndRevoked = evaluateFourPointTrust({
     ok: false,
@@ -72,7 +72,7 @@ test('evaluateFourPointTrust produces clear 4-point verdicts for sealed, superse
       activeClaimsCount: 0,
       supersededClaimsCount: 1,
       contradictedClaimsCount: 1,
-      clearanceRequired: 50,
+      clearanceRequired: 80,
       clearanceSatisfied: false
     }
   })

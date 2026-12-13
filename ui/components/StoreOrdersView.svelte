@@ -1088,7 +1088,6 @@
   }
 
   .ink { color: var(--ink); }
-  .ink2 { color: var(--ink2); }
   .ok { color: var(--ok); }
   .amber { color: var(--amber); }
   .mut { color: var(--mut); }

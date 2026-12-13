@@ -32,7 +32,6 @@
     onProbed?: (offerId: string, res: OfferProbeResult) => void
     onRateDeal?: (dealId: string, outcome: 'useful' | 'misleading') => void
     onOpenMemory?: (shard: string, seq?: number) => void
-    onTestInPlayground?: (shard: string) => void
     onInspectReceipt?: (token: string) => void
     watched?: boolean
     onToggleWatch?: () => void
@@ -63,7 +62,6 @@
     onProbed,
     onRateDeal,
     onOpenMemory,
-    onTestInPlayground,
     onInspectReceipt,
     watched = false,
     onToggleWatch,
@@ -435,8 +433,8 @@
           <div class="gate-grid mono xs">
             <div class="gate-item">
               <span class="mut">SpendGuard</span>
-              <strong class:ok={gateDecision.cedarOk} class:bad={!gateDecision.cedarOk}>
-                {gateDecision.cedarOk ? 'Pass' : 'Deny'}
+              <strong class:ok={gateDecision.spendPolicyOk} class:bad={!gateDecision.spendPolicyOk}>
+                {gateDecision.spendPolicyOk ? 'Pass' : 'Deny'}
               </strong>
             </div>
             <div class="gate-item">
@@ -508,19 +506,9 @@
           {#if developerMode && unlockedBuy.paymentTxid} · <span class="mono">{shortSha(unlockedBuy.paymentTxid)}</span>{/if}
         </div>
         <div class="it-foot">
-          {#if onTestInPlayground}
-            <button
-              type="button"
-              class="btn-pri sm-btn"
-              data-testid="inspector-test-unlocked-btn"
-              onclick={() => onTestInPlayground?.(unlockedBuy.shard)}
-            >
-              Ask in Test AI →
-            </button>
-          {/if}
           {#if onOpenMemory}
             <button type="button" class="row-act" onclick={() => onOpenMemory(unlockedBuy.shard, unlockedBuy.seq)}>
-              Open in Notes
+              Open in Spaces
             </button>
           {/if}
           {#if unlockedBuy.receiptToken && onInspectReceipt}
@@ -552,7 +540,7 @@
         </button>
       </div>
     {:else if needsOverride || outOfPolicy}
-      <div class="it-foot" role="alert" data-testid="inspector-cedar-gate">
+      <div class="it-foot" role="alert" data-testid="inspector-policy-gate">
         <button
           type="button"
           class="btn-danger flex-1"
@@ -918,10 +906,6 @@
   }
   .full-btn {
     width: 100%;
-  }
-  .sm-btn {
-    padding: 0.4rem 0.75rem;
-    font-size: 12px;
   }
   .row-act {
     background: var(--surf);

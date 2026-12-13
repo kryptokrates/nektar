@@ -44,7 +44,7 @@
   const selectedProvider: Exclude<Brc100Provider, null | 'Embedded BRC-100'> = 'BSV Desktop'
   let showTech = $state(false)
 
-  // Safety guardrail presets (synced from active Cedar policy)
+  // Safety guardrail presets (synced from active spend policy)
   let profile = $state<'secure' | 'standard' | 'easy'>('standard')
   let maxPerDeal = $state('250')
   let maxPerDay = $state('20000')

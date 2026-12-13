@@ -2,7 +2,13 @@ import type { DockClient, MarketTapeEvent, StageLens, State, UtilitySheet } from
 import type { ResolvedTheme, ThemePreference } from './theme'
 import { operatorFetch, postJSON } from './api'
 import { prettyMemoryName } from './format'
-import { isDockLiveState } from './playground'
+
+export function isDockLiveState(c: Pick<DockClient, 'health' | 'lastSeenAt' | 'calls'>): boolean {
+  if (c.health === 'verified') return true
+  if ((c.calls ?? 0) > 0) return true
+  if (c.lastSeenAt && c.lastSeenAt > 0 && Date.now() - c.lastSeenAt < 24 * 3600 * 1000) return true
+  return false
+}
 
 export function createAppEventSource(handlers: {
   onLiveChange: (live: boolean) => void
@@ -139,36 +145,36 @@ export function buildAppCommands(ctx: {
 
   const quickActions: AppCommandItem[] = [
     ...(ctx.onNewNote
-      ? [{ id: 'act-new-note', group: 'Quick actions', label: 'Write a new note', hint: 'Notes', run: () => ctx.onNewNote?.() }]
+      ? [{ id: 'act-new-note', group: 'Quick actions', label: 'Write a new note', hint: 'Spaces', run: () => ctx.onNewNote?.() }]
       : []),
     ...(queued > 0 && ctx.onLockDrafts
       ? [
           {
             id: 'act-lock-drafts',
             group: 'Quick actions',
-            label: `Lock ${queued} ${queued === 1 ? 'draft' : 'drafts'} now`,
-            hint: 'Lock',
+            label: `Notarize ${queued} ${queued === 1 ? 'draft' : 'drafts'} now`,
+            hint: 'Notarize',
             run: () => ctx.onLockDrafts?.()
           }
         ]
       : []),
-    { id: 'l-playground', group: 'Quick actions', label: 'Ask your notes in Test AI', hint: 'Test AI', run: () => ctx.selectLens('playground') },
-    { id: 'l-verify', group: 'Quick actions', label: 'Check a proof code or file', hint: 'Check Proof', run: () => ctx.selectLens('verify') }
+    { id: 'l-apps', group: 'Quick actions', label: 'Connect or inspect AI apps', hint: 'Apps', run: () => ctx.selectLens('apps') },
+    { id: 'l-verify', group: 'Quick actions', label: 'Verify a receipt or Memory Pack', hint: 'Verify', run: () => ctx.selectLens('verify') }
   ]
 
   const aiActions: AppCommandItem[] = connectedAis.map((app) => ({
-    id: `ask:${app.id}`,
-    group: 'Ask a connected AI',
-    label: `Ask ${app.label || app.id}…`,
-    hint: isDockLiveState(app) ? 'Live' : 'Connected',
-    run: () => (ctx.onAskClient ? ctx.onAskClient(app.id) : ctx.selectLens('playground'))
+    id: `app:${app.id}`,
+    group: 'Connected AI apps',
+    label: `${app.label || app.id}`,
+    hint: isDockLiveState(app) ? 'Active' : 'Connected',
+    run: () => (ctx.onAskClient ? ctx.onAskClient(app.id) : ctx.selectLens('apps'))
   }))
 
   const notebookItems: AppCommandItem[] = (s?.repos ?? []).slice(0, 10).map((r) => {
     const count = r.fragmentCount || r.commitCount
     return {
       id: `nb:${r.repo}`,
-      group: 'Notebooks',
+      group: 'Spaces',
       label: prettyMemoryName(r.repo),
       hint: `${count} ${count === 1 ? 'note' : 'notes'}`,
       run: () => ctx.selectNotebook(r.repo)
@@ -176,13 +182,15 @@ export function buildAppCommands(ctx: {
   })
 
   const navAndSettings: AppCommandItem[] = [
-    { id: 'l-memories', group: 'Navigate & settings', label: 'Notes · All saved rules & history', hint: 'View', run: () => ctx.selectLens('memories') },
+    { id: 'l-spaces', group: 'Navigate & settings', label: 'Spaces · Notes and execution traces', hint: 'Tab', run: () => ctx.selectLens('spaces') },
+    { id: 'l-apps-nav', group: 'Navigate & settings', label: 'Apps · Connect and control AI access', hint: 'Tab', run: () => ctx.selectLens('apps') },
     ...(marketEnabled
-      ? [{ id: 'l-market', group: 'Navigate & settings', label: 'Store · Browse knowledge packs', hint: 'View', run: () => ctx.selectLens('market') }]
+      ? [
+          { id: 'l-market', group: 'Navigate & settings', label: 'Store · Browse Memory Packs', hint: 'Extension', run: () => ctx.selectLens('market') },
+          { id: 'sh-wallet', group: 'Navigate & settings', label: 'Wallet & spending limits', hint: 'Extension', run: () => ctx.openSheet('wallet') }
+        ]
       : []),
-    { id: 'sh-apps', group: 'Navigate & settings', label: 'Connected AI apps & privacy', hint: 'Panel', run: () => ctx.openSheet('apps') },
-    { id: 'sh-wallet', group: 'Navigate & settings', label: 'Wallet & spending limits', hint: 'Panel', run: () => ctx.openSheet('wallet') },
-    { id: 'sh-settings', group: 'Navigate & settings', label: 'Settings & privacy rules', hint: 'Panel', run: () => ctx.openSheet('settings') },
+    { id: 'sh-settings', group: 'Navigate & settings', label: 'Settings & extensions', hint: 'Panel', run: () => ctx.openSheet('settings') },
     {
       id: 'theme-toggle',
       group: 'Navigate & settings',

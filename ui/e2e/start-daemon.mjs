@@ -42,6 +42,7 @@ const child = spawn(
     env: {
       ...process.env,
       NEKTAR_ISOLATED_DAEMON: '1',
+      NEKTAR_INSECURE_LOOPBACK: '1',
       NEKTAR_NO_AUTO_WATCH: '1',
       NEKTAR_BACKUP_DIR: backupDir
     }

@@ -40,8 +40,8 @@ export interface CleanFactDisplay {
 }
 
 /**
- * Returns true for internal WASM Box / skill binary manifests stored in the `skills` shard.
- * Those live strictly once under Market -> Tools, never duplicated into human Memories.
+ * Returns true for internal skill/binary manifests stored in the `skills` namespace,
+ * keeping human Space feeds focused on real Notes.
  */
 export function isInternalToolRecord(f: FeedFragment): boolean {
   const sh = (f.shard ?? '').toLowerCase()

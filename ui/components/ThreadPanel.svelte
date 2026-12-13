@@ -32,7 +32,6 @@
     onOpenShelf: (shard: string) => void
     onOpenMemory: (shard: string, seq?: number, opts?: { receipt?: string; cite?: number }) => void
     onInspectReceipt: (token: string) => void
-    onTestInPlayground: (shard: string) => void
     onDismissDeepLink?: () => void
     onProveFact: (f: FeedFragment) => Promise<void>
     onAnchorShard: (shard: string) => Promise<void>
@@ -58,7 +57,6 @@
     onOpenShelf,
     onOpenMemory,
     onInspectReceipt,
-    onTestInPlayground,
     onDismissDeepLink,
     onProveFact,
     onAnchorShard,
@@ -128,7 +126,6 @@
       onOpenProof={openProofFromTree}
       {onOpenMemory}
       {onInspectReceipt}
-      {onTestInPlayground}
       {onDismissDeepLink}
       {onOpenShelf}
       {onForgetFact}

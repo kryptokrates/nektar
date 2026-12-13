@@ -1,92 +1,110 @@
 import { expect, test } from '@playwright/test'
 import { assertNoHorizontalOverflow, attachPageGuard } from './helpers'
 
-test.describe('02 · Memories Capture, VCS, Claims, Link Dropdown & Retraction', () => {
-  test('captures memories with Kind/Visibility, detects conflicts, edits/diffs/branches, anchors, keeps Link dropdown inside viewport, and retracts cleanly', async ({
-    page
+test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App, Import & Share Pack', () => {
+  test('saves Private and Locked notes, simulates Preview as App withholding Locked notes, renders hash-chained Execution Traces & Lineage diffs, edits via VCS inspector, and previews .nkt Share Pack', async ({
+    page,
+    request
   }) => {
     const guard = attachPageGuard(page)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
 
-    // 1. Expand capture options & verify Note type + Who can read this
-    await page.getByTestId('remember-options-toggle').click()
-    await expect(page.getByTestId('remember-options-drawer')).toBeVisible()
-    await page.getByTestId('remember-modality-select').selectOption('obligation')
-    await page.getByTestId('remember-clearance-select').selectOption('25')
-
-    // Save Note #1
-    const captureBox = page.locator('#remember-input')
+    // 1. Save a Private note (L25) and a Locked note (L80) in Spaces
+    const captureBox = page.locator('#note-capture-input')
     await captureBox.fill('Postgres migrations must run inside a single transaction with 30s lock timeout.')
-    await page.getByRole('button', { name: /^Save$/i }).first().click()
-    await expect(page.getByTestId('memory-body')).toContainText('30s lock timeout')
+    await page.getByTestId('save-note-btn').click()
+    await expect(page.getByTestId('notes-feed')).toContainText('30s lock timeout')
 
-    // Save Note #2 referencing Note #1
-    await page.getByTestId('remember-modality-select').selectOption('fact')
-    await page.getByTestId('remember-clearance-select').selectOption('0')
-    await captureBox.fill('Before deploying schema changes, check [[default#1]] and verify zero-downtime rollout.')
-    await page.getByRole('button', { name: /^Save$/i }).first().click()
-    await expect(page.getByTestId('memory-body')).toContainText('zero-downtime rollout')
+    // Toggle composer privacy to Locked and save a secret/sensitive note
+    await page.getByTestId('composer-privacy-toggle').getByRole('button', { name: 'Locked', exact: true }).click()
+    await captureBox.fill('Staging database admin jump host port is 2222.')
+    await page.getByTestId('save-note-btn').click()
+    await expect(page.getByTestId('notes-feed')).toContainText('jump host port is 2222')
 
-    // 2. Pre-commit conflict warning triggers on contradicting timeout
-    await captureBox.fill('Postgres lock timeout is 90s for schema migrations.')
-    await expect(page.getByTestId('precommit-conflict-warn')).toBeVisible()
-    await captureBox.fill('')
-
-    // 3. Navigate back to Note #1, open History & versions via More menu, and test Link dropdown bounding box
-    await page.goto('/m/default/1')
-    await expect(page.getByTestId('memory-body')).toContainText('30s lock timeout')
-    await page.getByTestId('memory-more-menu-btn').click()
-    await page.getByTestId('memory-more-menu').getByRole('menuitem', { name: /History & versions/i }).click()
-    await page.getByTestId('copy-memory-link-btn').click()
-    const linkMenu = page.getByTestId('copy-memory-link-menu')
-    await expect(linkMenu).toBeVisible()
-    const menuBox = await linkMenu.boundingBox()
-    expect(menuBox, 'copy-memory-link-menu bounding box missing').not.toBeNull()
-    expect(menuBox!.x, `Link dropdown clipped left edge: x=${menuBox!.x}`).toBeGreaterThanOrEqual(0)
-    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(1440)
-    await page.getByTestId('copy-memory-link-btn').click()
-
-    // 4. Edit -> creates v2 revision & Diff works
-    await page.getByRole('button', { name: /^Edit$/i }).first().click()
-    const editBox = page.locator('#mem-edit-text')
-    await expect(editBox).toBeVisible()
-    await editBox.fill('Postgres migrations must run inside a single transaction with 30s lock timeout. Always snapshot first.')
-    await page.getByRole('button', { name: 'Save version' }).click()
-    await expect(page.getByTestId('memory-body')).toContainText('Replaced')
-    await page.goto('/m/default/3')
-    await expect(page.getByTestId('memory-body')).toContainText('Always snapshot first.')
-
-    // 5. Branch creation (when branches UI open)
-    const branchBtn = page.getByRole('button', { name: /\+ Branch/i }).first()
-    if (await branchBtn.isVisible()) {
-      await branchBtn.click()
-      const branchInput = page.locator('input[placeholder*="branch"], input[aria-label*="Branch"]').first()
-      if (await branchInput.isVisible()) {
-        await branchInput.fill('e2e-branch')
-        await page.getByRole('button', { name: /Create/i }).first().click()
+    // 2. "Preview as: [App]" simulates zero-LLM clearance and withholds the Locked note
+    const previewSelect = page.getByTestId('preview-as-app-select')
+    const optionCount = await previewSelect.locator('option').count()
+    if (optionCount > 1) {
+      const firstAppVal = await previewSelect.locator('option').nth(1).getAttribute('value')
+      if (firstAppVal) {
+        await previewSelect.selectOption(firstAppVal)
+        await expect(page.getByTestId('preview-as-app-banner')).toContainText(/Locked note.*withheld/i)
+        await expect(page.getByTestId('notes-feed')).not.toContainText('jump host port is 2222')
+        await expect(page.getByTestId('notes-feed')).toContainText('30s lock timeout')
+        await previewSelect.selectOption('')
       }
     }
 
-    // 6. Lock now flips status to Locked
-    const lockBtn = page.getByRole('button', { name: /Lock now/i }).first()
-    if (await lockBtn.isVisible()) {
-      await lockBtn.click()
-      await expect(page.locator('.toast')).toContainText(/Locked/i)
-    }
+    // 3. Seed an Execution Trace with unified diff + a session-linked Note and inspect Activity & Traces + Lineage drawer
+    const traceRes = await request.post('/v1/traces', {
+      headers: { 'Content-Type': 'application/json', 'X-Nektar-CSRF': '1' },
+      data: {
+        space: 'personal',
+        sessionId: 'sess-e2e-trace-1',
+        client: 'dock:claude-code',
+        eventKind: 'post_tool',
+        toolName: 'Edit',
+        summary: 'Updated db/migrate.go lock timeout to 30s',
+        payload: '--- a/db/migrate.go\n+++ b/db/migrate.go\n@@ -10,1 +10,1 @@\n-const timeout = 5\n+const timeout = 30'
+      }
+    })
+    expect(traceRes.ok()).toBeTruthy()
+    const traceBody = (await traceRes.json()) as { transition?: { id?: string } }
+    const traceId = traceBody.transition?.id ?? ''
+    expect(traceId).toBeTruthy()
 
-    // 7. Retract Note #2 -> toast must NOT contain literal "#latest"
-    await page.goto('/m/default/2')
-    await expect(page.getByTestId('memory-body')).toContainText('zero-downtime rollout')
-    const outdatedBtn = page.getByRole('button', { name: /Mark outdated/i }).first()
-    if (await outdatedBtn.isVisible()) {
-      await outdatedBtn.click()
-      const toast = page.locator('.toast')
-      await expect(toast).toBeVisible()
-      await expect(toast).not.toContainText('#latest')
-    }
+    const linkedNoteRes = await request.post('/v1/remember', {
+      headers: { 'Content-Type': 'application/json', 'X-Nektar-CSRF': '1' },
+      data: {
+        shard: 'personal',
+        text: 'Confirmed db/migrate.go enforces the 30s lock timeout.',
+        sessionId: 'sess-e2e-trace-1',
+        derivedFromIds: [traceId]
+      }
+    })
+    expect(linkedNoteRes.ok()).toBeTruthy()
+    await page.reload()
 
-    await assertNoHorizontalOverflow(page, 'memories-desktop')
+    // Switch to Activity & Traces view and inspect unified diff
+    await page.getByTestId('spaces-mode-toggle').getByRole('button', { name: /Activity & Traces/i }).click()
+    await expect(page.getByTestId('space-trace-timeline')).toContainText('Updated db/migrate.go lock timeout to 30s')
+    await page.getByTestId('trace-payload-toggle').first().click()
+    await expect(page.getByTestId('trace-payload-view')).toContainText('+const timeout = 30')
+
+    // Switch back to Notes and expand the note's Lineage drawer
+    await page.getByTestId('spaces-mode-toggle').getByRole('button', { name: 'Notes', exact: true }).click()
+    const linkedCard = page.getByTestId('note-card').filter({ hasText: 'Confirmed db/migrate.go' }).first()
+    await linkedCard.getByTestId('note-lineage-toggle').click()
+    await expect(linkedCard.getByTestId('note-lineage-drawer')).toContainText('Updated db/migrate.go lock timeout to 30s')
+
+    // 4. Pause & Resume note visibility
+    await linkedCard.getByTestId('note-pause-btn').click()
+    await expect(linkedCard).toContainText('Paused')
+    await linkedCard.getByTestId('note-pause-btn').click()
+
+    // 5. Open History & edit inspector -> create v2 revision cleanly
+    await linkedCard.getByTestId('note-history-btn').click()
+    const inspector = page.getByTestId('note-inspector-pane')
+    await expect(inspector).toBeVisible()
+    await inspector.getByRole('button', { name: /^Edit$/i }).first().click()
+    const editBox = inspector.locator('#mem-edit-text')
+    await expect(editBox).toBeVisible()
+    await editBox.fill('Confirmed db/migrate.go enforces the 30s lock timeout across all shards.')
+    await inspector.getByRole('button', { name: 'Save version' }).click()
+    await expect(inspector.getByTestId('memory-body')).toContainText('Replaced')
+    await inspector.getByRole('button', { name: 'Close inspector' }).click()
+
+    // 6. Share Pack modal previews included notes + optional execution traces while withholding Locked notes
+    await page.getByTestId('spaces-open-share-btn').click()
+    const shareModal = page.getByTestId('share-pack-modal')
+    await expect(shareModal).toBeVisible()
+    await expect(shareModal.getByTestId('share-pack-preview')).toContainText(/Locked withheld/i)
+    await shareModal.getByTestId('share-pack-with-traces').check()
+    await expect(shareModal.getByTestId('share-pack-preview')).toContainText(/trace.*included/i)
+    await shareModal.getByRole('button', { name: 'Close' }).click()
+
+    await assertNoHorizontalOverflow(page, 'spaces-desktop')
     guard.assertClean()
   })
 })

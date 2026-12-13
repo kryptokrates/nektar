@@ -409,7 +409,7 @@ func (tb *Toolbox) ExecSellCapsule(ctx context.Context, in SellCapsuleInput) (an
 	var anchorTxID string
 	var redactedCount int
 	if strings.TrimSpace(txt) == "" && repo != "" {
-		if err := tb.checkShardHasShareableNotes(ctx, repo); err != nil {
+		if err := tb.prepareShardForStoreListing(ctx, repo, allowHostFS); err != nil {
 			return nil, err
 		}
 	}

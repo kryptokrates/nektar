@@ -553,6 +553,9 @@ func (b *Broker) SyncCatalogOffer(ctx context.Context, shard string) {
 	var doms []string
 	if listing != nil && len(listing.Domains) > 0 {
 		doms = append([]string(nil), listing.Domains...)
+		if len(doms) > bstack.MaxDomains {
+			doms = doms[:bstack.MaxDomains]
+		}
 	} else {
 		doms = []string{"general"}
 	}

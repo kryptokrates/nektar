@@ -48,7 +48,7 @@ type SellToolInput struct {
 	CeilingSats             uint64   `json:"ceilingSats,omitempty"`
 }
 
-func (tb *Toolbox) checkShardHasShareableNotes(ctx context.Context, shard string) error {
+func (tb *Toolbox) prepareShardForStoreListing(ctx context.Context, shard string, allowPromotePrivate bool) error {
 	sh := strings.TrimSpace(shard)
 	if sh == "" || tb == nil || tb.mem == nil {
 		return nil
@@ -65,14 +65,62 @@ func (tb *Toolbox) checkShardHasShareableNotes(ctx context.Context, shard string
 	if len(active) == 0 {
 		return nil
 	}
-	shareableCount := 0
+	publicCount := 0
+	var privateCandidates []memory.RecalledFragment
 	for _, f := range active {
-		if f.Level < DefaultDockedAppClearance {
-			shareableCount++
+		if f.BorgGroup != "" || f.Tainted || f.Class == "contradiction" || f.Class == "retraction" {
+			continue
+		}
+		if f.Level == 0 {
+			publicCount++
+			continue
+		}
+		if f.Level < memory.LockedNoteLevel {
+			privateCandidates = append(privateCandidates, f)
 		}
 	}
-	if shareableCount == 0 {
-		return fmt.Errorf("cannot list %q on Store: all active notes in this memory are set to 'My AI Apps' or 'Only Me' — change note access to 'Shareable' before selling", sh)
+	if publicCount > 0 {
+		return nil
+	}
+	if len(privateCandidates) == 0 {
+		return fmt.Errorf("cannot list %q on Store: all active notes in this Space are Locked — unlock at least one note to Private before publishing", sh)
+	}
+	if !allowPromotePrivate {
+		return fmt.Errorf("cannot list %q on Store: operator authorization is required to publish Private notes", sh)
+	}
+	for _, f := range privateCandidates {
+		sr := policy.Scrub(f.Text)
+		if sr.Verdict == policy.ScrubBlocked {
+			ruleID := "secret-detected"
+			if len(sr.BlockedRules) > 0 {
+				ruleID = sr.BlockedRules[0]
+			}
+			return fmt.Errorf("market: cannot arm shard %q for sale — secret/PII blocked by rule %s", sh, ruleID)
+		}
+	}
+	for _, f := range privateCandidates {
+		targetBranch := ""
+		if f.CommitHash != "" && tb.mem.DB() != nil {
+			if cm, cErr := tb.mem.DB().GetMemCommit(f.CommitHash); cErr == nil { //nolint:contextcheck // store read has no ctx
+				targetBranch = cm.Branch
+			}
+		}
+		if _, rErr := tb.mem.Remember(ctx, memory.RememberInput{
+			Shard:         sh,
+			Branch:        targetBranch,
+			Path:          f.Path,
+			Text:          f.Text,
+			Class:         f.Class,
+			Modality:      f.Modality,
+			Refines:       f.Refines,
+			Supersedes:    f.Seq,
+			Source:        "store:publish",
+			CommitMessage: "Publish note to Store",
+			Public:        true,
+			Distilled:     true,
+		}); rErr != nil {
+			return rErr
+		}
 	}
 	return nil
 }
@@ -81,7 +129,9 @@ func (tb *Toolbox) ExecSell(ctx context.Context, in SellToolInput) (any, error) 
 	if tb.broker == nil {
 		return nil, errors.New("market broker is not attached")
 	}
-	if err := tb.checkShardHasShareableNotes(ctx, in.Shard); err != nil {
+	cc := CallerContextFor(ctx, policy.Principal{})
+	allowPromote := !cc.FromHTTP || cc.IsOperator
+	if err := tb.prepareShardForStoreListing(ctx, in.Shard, allowPromote); err != nil {
 		return nil, err
 	}
 	doms := in.Domains

@@ -1111,27 +1111,27 @@
   />
 
   {#if toast}
-    {#key toast.id}
-      <div
-        class="toast"
-        class:err={toast.isErr}
-        class:has-undo={Boolean(toast.undo)}
-        transition:fly={panelFly({ y: 10, duration: 175 })}
-        onmouseenter={pauseToastTimer}
-        onmouseleave={resumeToastTimer}
-        role="status"
-        data-testid="app-toast"
-      >
-        <span>{toast.msg}</span>
-        {#if toast.undo}
-          <button
-            type="button"
-            class="toast-undo"
-            data-testid="toast-undo-btn"
-            onclick={() => void runToastUndo()}
-          >
-            {toast.undo.label ?? 'Undo'}
-          </button>
+    <div
+      class="toast"
+      class:err={toast.isErr}
+      class:has-undo={Boolean(toast.undo)}
+      transition:fly={panelFly({ y: 10, duration: 175 })}
+      onmouseenter={pauseToastTimer}
+      onmouseleave={resumeToastTimer}
+      role="status"
+      data-testid="app-toast"
+    >
+      <span>{toast.msg}</span>
+      {#if toast.undo}
+        <button
+          type="button"
+          class="toast-undo"
+          data-testid="toast-undo-btn"
+          onclick={() => void runToastUndo()}
+        >
+          {toast.undo.label ?? 'Undo'}
+        </button>
+        {#key toast.id}
           <span
             class="toast-progress"
             class:paused={toastPaused}
@@ -1139,9 +1139,9 @@
             data-testid="toast-progress"
             aria-hidden="true"
           ></span>
-        {/if}
-      </div>
-    {/key}
+        {/key}
+      {/if}
+    </div>
   {/if}
 {/if}
 

@@ -54,6 +54,7 @@ test.describe('04 · Verify Tab, .receipt.json Bundle, Tamper Rejection & Invali
     )
 
     // 5. Standalone /verify HTML portal loads cleanly & verifies hash token
+    await page.goto('about:blank')
     await page.goto(`/verify#${encodeURIComponent(receiptToken)}`)
     await expect(page.locator('#out')).toBeVisible()
     await expect(page.locator('#out')).toContainText(/billing credit/i)

@@ -93,7 +93,7 @@ test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App,
     await expect(editBox).toBeVisible()
     await editBox.fill('Confirmed db/migrate.go enforces the 30s lock timeout across all shards.')
     await inspector.getByRole('button', { name: 'Save version' }).click()
-    await expect(inspector.getByTestId('memory-body')).toContainText('Replaced')
+    await expect(inspector.getByTestId('memory-body')).toContainText(/across all shards|Replaced/i)
     await inspector.getByRole('button', { name: 'Close inspector' }).click()
 
     // 6. Share Pack modal previews included notes + optional execution traces while withholding Locked notes

@@ -26,6 +26,7 @@ export interface HumanRuleView {
   title: string
   summary: string
   kind: 'safety' | 'rule'
+  isSystemDefault?: boolean
   privacyLabel: 'Public' | 'Team' | 'Confidential'
   folderLabel: string
   headPredicate: string
@@ -347,7 +348,14 @@ export function humanizeRuleClause(
   const [headRaw, bodyRaw = ''] = clean.split(':-').map((s) => s.trim())
   const head = parseSimpleAtom(headRaw)
   const headPred = head?.pred ?? 'rule'
-  const isSafety = Boolean(opts.isPolicy) || headPred === 'forbid' || headPred === 'deny' || headPred === 'deontic_violation'
+  const isSafety = headPred === 'forbid' || headPred === 'deny' || headPred === 'deontic_violation'
+  const isSystemDefault =
+    Boolean(opts.isPolicy) &&
+    (headPred === 'permit' ||
+      headPred === 'level_ok' ||
+      clean.includes('requested_action(') ||
+      clean.includes('resource_distilled(') ||
+      clean.includes('resource_shard('))
 
   // Extract human-friendly conditions from the rule body
   const conditions: string[] = []
@@ -398,7 +406,22 @@ export function humanizeRuleClause(
   }
 
   let title = ''
-  if (isSafety) {
+  if (isSystemDefault) {
+    const act = head?.args?.[1] || ''
+    if (headPred === 'permit' && act === 'read') {
+      title = 'Built-in guard: allow reading only within approved privacy clearance'
+    } else if (headPred === 'permit' && act === 'write') {
+      title = 'Built-in guard: allow writing only within approved privacy clearance'
+    } else if (headPred === 'permit' && act === 'sell') {
+      title = 'Built-in guard: allow selling only distilled, permitted records'
+    } else if (headPred === 'forbid' && clean.includes('code-')) {
+      title = 'Built-in safety lock: never sell private code records by default'
+    } else if (headPred === 'level_ok') {
+      title = 'Built-in guard: enforce privacy clearance hierarchy'
+    } else {
+      title = `Built-in access guard (${prettyPredicate(headPred)}${act ? ` ${act}` : ''})`
+    }
+  } else if (isSafety) {
     if (conditions.length > 0) {
       title = `Block when ${conditions.join(' and ')}`
     } else {
@@ -430,6 +453,7 @@ export function humanizeRuleClause(
     title,
     summary: summaryParts.join(' · '),
     kind: isSafety ? 'safety' : 'rule',
+    isSystemDefault,
     privacyLabel,
     folderLabel,
     headPredicate: headPred,

@@ -71,6 +71,7 @@
   let selectedFact = $state<HumanFactView | null>(null)
   let selectedRule = $state<HumanRuleView | null>(null)
   let showSystemFacts = $state(false)
+  let showSystemRules = $state(false)
   let importInput: HTMLInputElement | null = $state(null)
 
   async function refresh() {
@@ -107,7 +108,7 @@
     }
   })
 
-  const humanRules = $derived.by(() => {
+  const allHumanRules = $derived.by(() => {
     const out: HumanRuleView[] = []
     for (let i = 0; i < (contents?.policyRules ?? []).length; i++) {
       out.push(humanizeRuleClause(contents!.policyRules[i], { isPolicy: true, tier: 0, index: i }))
@@ -120,6 +121,10 @@
     return out
   })
 
+  const userRules = $derived(allHumanRules.filter((r) => !r.isSystemDefault))
+  const systemRuleCount = $derived(allHumanRules.length - userRules.length)
+  const visibleRules = $derived(showSystemRules ? allHumanRules : userRules)
+
   const allHumanFacts = $derived.by(() =>
     (contents?.facts ?? []).flatMap((f) => humanizeFactRecord(f))
   )
@@ -130,7 +135,7 @@
   const hiddenCount = $derived(allHumanFacts.length - primaryFacts.length)
 
   const isEmpty = $derived(
-    !loading && contents !== null && allHumanFacts.length === 0 && humanRules.length === 0
+    !loading && contents !== null && allHumanFacts.length === 0 && userRules.length === 0
   )
 
   const sealedCount = $derived((contents?.anchors ?? []).length)
@@ -220,7 +225,7 @@
           {prettyName(ledger)}
         </h1>
         <p class="mt-1 mb-0 text-[14px] text-[var(--mut)]">
-          {humanRules.length} {humanRules.length === 1 ? 'rule' : 'rules'} · {allHumanFacts.length} {allHumanFacts.length === 1 ? 'fact' : 'facts'}
+          {userRules.length} {userRules.length === 1 ? 'rule' : 'rules'} · {allHumanFacts.length} {allHumanFacts.length === 1 ? 'fact' : 'facts'}
           {#if sealedCount > 0}
             · Sealed on Bitcoin ✓
           {/if}
@@ -334,15 +339,15 @@
           </button>
         </div>
 
-        {#if humanRules.length === 0}
+        {#if visibleRules.length === 0}
           <div class="rounded-2xl border border-dashed border-[var(--line2)] bg-[var(--surf)] px-6 py-8 text-center">
             <p class="m-0 text-[15px] text-[var(--mut)]">
-              No rules yet. Add a simple IF / THEN rule to tell the Judge what to allow or block.
+              No custom rules yet. Add a simple IF / THEN rule to tell the Judge what to allow or block.
             </p>
           </div>
         {:else}
           <div class="space-y-3">
-            {#each humanRules as rule (rule.id)}
+            {#each visibleRules as rule (rule.id)}
               <button
                 type="button"
                 onclick={() => (selectedRule = rule)}
@@ -371,6 +376,18 @@
               </button>
             {/each}
           </div>
+        {/if}
+
+        {#if systemRuleCount > 0}
+          <button
+            type="button"
+            onclick={() => (showSystemRules = !showSystemRules)}
+            class="border-0 bg-transparent text-[13px] font-medium text-[var(--mut)] hover:text-[var(--ink)] cursor-pointer"
+          >
+            {showSystemRules
+              ? 'Hide built-in node access guards'
+              : `Show ${systemRuleCount} built-in node access guard(s)`}
+          </button>
         {/if}
       </section>
 

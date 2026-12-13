@@ -100,6 +100,7 @@ type App struct {
 	mcpSrv         *mcp.Server
 	mcpMu          sync.Mutex
 	clientMCPSrvs  map[string]*mcp.Server
+	priorMCPSrvs   []*mcp.Server
 	cfg            Config
 	startedAt  time.Time
 	httpClient *http.Client
@@ -429,6 +430,12 @@ func (a *App) invalidateClientMCPServers() {
 		return
 	}
 	a.mcpMu.Lock()
+	for _, srv := range a.clientMCPSrvs {
+		a.priorMCPSrvs = append(a.priorMCPSrvs, srv)
+	}
+	if len(a.priorMCPSrvs) > 32 {
+		a.priorMCPSrvs = a.priorMCPSrvs[len(a.priorMCPSrvs)-32:]
+	}
 	clear(a.clientMCPSrvs)
 	a.mcpMu.Unlock()
 }
@@ -441,9 +448,14 @@ func (a *App) NotifyMCPToolsListChanged() {
 	}
 	NotifyMCPServerToolsChanged(a.mcpSrv, a.toolbox)
 	a.mcpMu.Lock()
-	srvs := make([]*mcp.Server, 0, len(a.clientMCPSrvs))
+	srvs := make([]*mcp.Server, 0, len(a.clientMCPSrvs)+len(a.priorMCPSrvs))
+	srvs = append(srvs, a.priorMCPSrvs...)
 	for _, srv := range a.clientMCPSrvs {
 		srvs = append(srvs, srv)
+		a.priorMCPSrvs = append(a.priorMCPSrvs, srv)
+	}
+	if len(a.priorMCPSrvs) > 32 {
+		a.priorMCPSrvs = a.priorMCPSrvs[len(a.priorMCPSrvs)-32:]
 	}
 	clear(a.clientMCPSrvs)
 	a.mcpMu.Unlock()

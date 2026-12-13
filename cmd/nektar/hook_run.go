@@ -10,6 +10,7 @@ import (
 	"github.com/speakeasy-api/agenthooks"
 
 	"github.com/kryptokrates/nektar/internal/hooks"
+	"github.com/kryptokrates/nektar/internal/server"
 )
 
 func extractDataDirAndNetFromHookArgs(args []string) (dataDir, netName string, cleanArgs []string) {
@@ -38,9 +39,32 @@ func extractDataDirAndNetFromHookArgs(args []string) (dataDir, netName string, c
 	return dataDir, netName, cleanArgs
 }
 
+func resolveOperatorTokenForInfo(info *server.DaemonInfo) string {
+	if opTok := strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_TOKEN")); opTok != "" {
+		return opTok
+	}
+	if info == nil || info.DataDir == "" {
+		return ""
+	}
+	root, err := os.OpenRoot(info.DataDir)
+	if err != nil {
+		return ""
+	}
+	rawOp, rErr := root.ReadFile("operator-token")
+	_ = root.Close()
+	if rErr != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(rawOp))
+}
+
 func openHookBackend(ctx context.Context, dataDirFlag, netFlag string) (hooks.Backend, func()) {
 	if info, ok := detectDaemon(dataDirFlag, netFlag); ok && info != nil && info.URL != "" {
-		return hooks.NewDaemonHTTPBackend(info.URL, info.EffectiveOperatorToken(), info.DockToken), func() {}
+		dockTok := info.DockToken
+		if dockTok == "" {
+			dockTok = info.EffectiveDockToken()
+		}
+		return hooks.NewDaemonHTTPBackend(info.URL, resolveOperatorTokenForInfo(info), dockTok), func() {}
 	}
 	dir := resolveMemoryDataDir(dataDirFlag, netFlag)
 	mem, cleanup, err := openMemoryNode(ctx, netFlag, dir)
@@ -66,10 +90,9 @@ func cmdAgentHooks(args []string) error {
 	}
 	ctx := context.Background()
 	backend, cleanup := openHookBackend(ctx, dataDir, netName)
-	defer cleanup()
-
 	runner := hooks.NewRunner(backend)
 	code := runner.Run(ctx, cleanArgs, os.Stdin, os.Stdout, os.Stderr)
+	cleanup()
 	if code != 0 {
 		os.Exit(code)
 	}

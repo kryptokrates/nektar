@@ -455,19 +455,8 @@ func resolveEventClientAndSession(ev *agenthooks.Event) (clientID, sessionID, cw
 	return clientID, sessionID, cwd
 }
 
-// NewRunner constructs Nektar's Tier-1 universal agenthooks.Runner across all 10 coding-agent providers.
-func NewRunner(b Backend) *agenthooks.Runner {
-	r := agenthooks.New(
-		agenthooks.WithoutMCPResolution(),
-		agenthooks.WithoutMCPListFallback(),
-		agenthooks.WithPolicy(agenthooks.Policy{
-			Fail:        agenthooks.FailOpen,
-			Unsupported: agenthooks.Degrade,
-			AskFallback: agenthooks.FallbackNoDecision,
-		}),
-	)
-
-	r.OnSessionStart(func(ctx context.Context, e *agenthooks.SessionStartEvent) (agenthooks.SessionStartDecision, error) {
+func makeSessionStartHandler(b Backend) func(context.Context, *agenthooks.SessionStartEvent) (agenthooks.SessionStartDecision, error) {
+	return func(ctx context.Context, e *agenthooks.SessionStartEvent) (agenthooks.SessionStartDecision, error) {
 		if b == nil || e.Backfilled {
 			return agenthooks.ContinueSession(), nil
 		}
@@ -494,9 +483,11 @@ func NewRunner(b Backend) *agenthooks.Runner {
 			return agenthooks.ContinueSession().WithContext(injected), nil
 		}
 		return agenthooks.ContinueSession(), nil
-	})
+	}
+}
 
-	r.OnPromptSubmitted(func(ctx context.Context, e *agenthooks.PromptEvent) (agenthooks.PromptDecision, error) {
+func makePromptSubmittedHandler(b Backend) func(context.Context, *agenthooks.PromptEvent) (agenthooks.PromptDecision, error) {
+	return func(ctx context.Context, e *agenthooks.PromptEvent) (agenthooks.PromptDecision, error) {
 		if b == nil || e.Backfilled {
 			return agenthooks.AcceptPrompt(), nil
 		}
@@ -516,7 +507,7 @@ func NewRunner(b Backend) *agenthooks.Runner {
 			return agenthooks.AcceptPrompt(), nil
 		}
 		injected := FormatInjectedContext(resp.Notes)
-		var citedRefs []string
+		citedRefs := make([]string, 0, len(resp.Notes))
 		for _, n := range resp.Notes {
 			citedRefs = append(citedRefs, fmt.Sprintf("%s#%d", n.Space, n.Seq))
 		}
@@ -535,9 +526,11 @@ func NewRunner(b Backend) *agenthooks.Runner {
 			return agenthooks.AcceptPrompt().WithContext(injected), nil
 		}
 		return agenthooks.AcceptPrompt(), nil
-	})
+	}
+}
 
-	r.OnToolPre(func(ctx context.Context, e *agenthooks.ToolPreEvent) (agenthooks.ToolPreDecision, error) {
+func makeToolPreHandler(b Backend) func(context.Context, *agenthooks.ToolPreEvent) (agenthooks.ToolPreDecision, error) {
+	return func(ctx context.Context, e *agenthooks.ToolPreEvent) (agenthooks.ToolPreDecision, error) {
 		if b == nil || e.Backfilled {
 			return agenthooks.NoDecision(), nil
 		}
@@ -556,13 +549,14 @@ func NewRunner(b Backend) *agenthooks.Runner {
 			return agenthooks.Deny(reason), nil
 		}
 		return agenthooks.NoDecision(), nil
-	})
+	}
+}
 
-	handleToolDone := func(ctx context.Context, e *agenthooks.ToolPostEvent) (agenthooks.ToolPostDecision, error) {
+func makeToolDoneHandler(b Backend) func(context.Context, *agenthooks.ToolPostEvent) (agenthooks.ToolPostDecision, error) {
+	return func(ctx context.Context, e *agenthooks.ToolPostEvent) (agenthooks.ToolPostDecision, error) {
 		if b == nil || e.Backfilled {
 			return agenthooks.Observed(), nil
 		}
-		// Skip Nektar's own read-only recall/verify MCP tool calls so traces capture real work without recursion noise.
 		if e.Tool.MCP != nil && strings.EqualFold(e.Tool.MCP.Server, "nektar") && e.Tool.MCP.Tool == "recall" {
 			return agenthooks.Observed(), nil
 		}
@@ -590,10 +584,10 @@ func NewRunner(b Backend) *agenthooks.Runner {
 		})
 		return agenthooks.Observed(), nil
 	}
-	r.OnToolPost(handleToolDone)
-	r.OnToolError(handleToolDone)
+}
 
-	r.OnCompactPre(func(ctx context.Context, e *agenthooks.CompactEvent) error {
+func makeCompactPreHandler(b Backend) func(context.Context, *agenthooks.CompactEvent) error {
+	return func(ctx context.Context, e *agenthooks.CompactEvent) error {
 		if b == nil || e.Backfilled {
 			return nil
 		}
@@ -614,9 +608,11 @@ func NewRunner(b Backend) *agenthooks.Runner {
 			Summary:     "PreCompact checkpoint (" + firstNonEmptyStr(e.Trigger, "auto") + ")",
 		})
 		return nil
-	})
+	}
+}
 
-	r.OnStop(func(ctx context.Context, e *agenthooks.StopEvent) (agenthooks.StopDecision, error) {
+func makeStopHandler(b Backend) func(context.Context, *agenthooks.StopEvent) (agenthooks.StopDecision, error) {
+	return func(ctx context.Context, e *agenthooks.StopEvent) (agenthooks.StopDecision, error) {
 		if b == nil || e.Backfilled {
 			return agenthooks.Finish(), nil
 		}
@@ -633,8 +629,28 @@ func NewRunner(b Backend) *agenthooks.Runner {
 			}
 		}
 		return agenthooks.Finish(), nil
-	})
+	}
+}
 
+// NewRunner constructs Nektar's Tier-1 universal agenthooks.Runner across all 10 coding-agent providers.
+func NewRunner(b Backend) *agenthooks.Runner {
+	r := agenthooks.New(
+		agenthooks.WithoutMCPResolution(),
+		agenthooks.WithoutMCPListFallback(),
+		agenthooks.WithPolicy(agenthooks.Policy{
+			Fail:        agenthooks.FailOpen,
+			Unsupported: agenthooks.Degrade,
+			AskFallback: agenthooks.FallbackNoDecision,
+		}),
+	)
+	r.OnSessionStart(makeSessionStartHandler(b))
+	r.OnPromptSubmitted(makePromptSubmittedHandler(b))
+	r.OnToolPre(makeToolPreHandler(b))
+	toolDone := makeToolDoneHandler(b)
+	r.OnToolPost(toolDone)
+	r.OnToolError(toolDone)
+	r.OnCompactPre(makeCompactPreHandler(b))
+	r.OnStop(makeStopHandler(b))
 	return r
 }
 

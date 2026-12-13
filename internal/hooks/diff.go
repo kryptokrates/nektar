@@ -213,6 +213,27 @@ var skipSnapshotDirs = map[string]bool{
 	"build": true, ".next": true, ".svelte-kit": true, "target": true,
 }
 
+func recordSnapshotFile(root *os.Root, absRepo, p string, d fs.DirEntry, maxFileBytes int64, out map[string]string) {
+	info, iErr := d.Info()
+	if iErr != nil || info.Size() > maxFileBytes {
+		return
+	}
+	rel, rErr := filepath.Rel(absRepo, p)
+	if rErr != nil || strings.HasPrefix(rel, "..") {
+		return
+	}
+	f, oErr := root.Open(rel)
+	if oErr != nil {
+		return
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(f, maxFileBytes))
+	_ = f.Close()
+	if readErr != nil || bytes.IndexByte(raw, 0) >= 0 || !utf8.Valid(raw) {
+		return
+	}
+	out[filepath.ToSlash(rel)] = string(raw)
+}
+
 // SnapshotWorkspaceTextFiles captures bounded UTF-8 text files under repoDir via os.OpenRoot
 // so `nektar wrap -- <cmd>` can compute a verified workspace diff transition on exit.
 func SnapshotWorkspaceTextFiles(repoDir string, maxFiles int, maxFileBytes int64) map[string]string {
@@ -234,36 +255,17 @@ func SnapshotWorkspaceTextFiles(repoDir string, maxFiles int, maxFileBytes int64
 	defer func() { _ = root.Close() }()
 
 	_ = filepath.WalkDir(absRepo, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if skipSnapshotDirs[d.Name()] {
-				return filepath.SkipDir
+		if walkErr == nil {
+			if d.IsDir() {
+				if skipSnapshotDirs[d.Name()] {
+					return filepath.SkipDir
+				}
+				return nil
 			}
-			return nil
+			if len(out) < maxFiles && d.Type()&os.ModeSymlink == 0 {
+				recordSnapshotFile(root, absRepo, p, d, maxFileBytes, out)
+			}
 		}
-		if len(out) >= maxFiles || d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
-		info, iErr := d.Info()
-		if iErr != nil || info.Size() > maxFileBytes {
-			return nil
-		}
-		rel, rErr := filepath.Rel(absRepo, p)
-		if rErr != nil || strings.HasPrefix(rel, "..") {
-			return nil
-		}
-		f, oErr := root.Open(rel)
-		if oErr != nil {
-			return nil
-		}
-		raw, readErr := io.ReadAll(io.LimitReader(f, maxFileBytes))
-		_ = f.Close()
-		if readErr != nil || bytes.IndexByte(raw, 0) >= 0 || !utf8.Valid(raw) {
-			return nil
-		}
-		out[filepath.ToSlash(rel)] = string(raw)
 		return nil
 	})
 	return out

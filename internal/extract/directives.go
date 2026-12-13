@@ -131,12 +131,16 @@ func isLogOrStackLine(s string) bool {
 	return reLogTimestamp.MatchString(s) || reLogLevel.MatchString(s) || reStackLine.MatchString(s)
 }
 
-func classifyCandidateLine(line, projectSpace string) (text, space string, kind DirectiveKind, class string, ok bool) {
-	if strings.Contains(line, "?") {
-		return "", "", "", "", false
-	}
-	if len(line) < 10 || len(line) > 600 {
-		return "", "", "", "", false
+type classifiedCandidate struct {
+	text  string
+	space string
+	kind  DirectiveKind
+	class string
+}
+
+func classifyCandidateLine(line, projectSpace string) (classifiedCandidate, bool) {
+	if strings.Contains(line, "?") || len(line) < 10 || len(line) > 600 {
+		return classifiedCandidate{}, false
 	}
 	proj := strings.TrimSpace(projectSpace)
 	if proj == "" {
@@ -146,25 +150,25 @@ func classifyCandidateLine(line, projectSpace string) (text, space string, kind 
 	if m := reExplicitSave.FindStringSubmatch(line); len(m) == 2 {
 		body := strings.TrimSpace(m[1])
 		if len(body) < 6 || strings.Contains(body, "?") {
-			return "", "", "", "", false
+			return classifiedCandidate{}, false
 		}
 		target := proj
 		if reIdentity.MatchString(body) && !reRepoSpecific.MatchString(body) {
 			target = PersonalSpace
 		}
-		return body, target, KindExplicitRemember, "general", true
+		return classifiedCandidate{text: body, space: target, kind: KindExplicitRemember, class: "general"}, true
 	}
 	if reQuestionLead.MatchString(line) {
-		return "", "", "", "", false
+		return classifiedCandidate{}, false
 	}
 	if m := reDecision.FindStringSubmatch(line); len(m) == 2 {
 		body := strings.TrimSpace(m[1])
 		if len(body) >= 8 {
-			return "DECISION: " + body, proj, KindDecision, "decision", true
+			return classifiedCandidate{text: "DECISION: " + body, space: proj, kind: KindDecision, class: "decision"}, true
 		}
 	}
 	if reWeDecided.MatchString(line) {
-		return line, proj, KindDecision, "decision", true
+		return classifiedCandidate{text: line, space: proj, kind: KindDecision, class: "decision"}, true
 	}
 	if m := reImperative.FindStringSubmatch(line); len(m) == 2 {
 		body := strings.TrimSpace(m[1])
@@ -172,15 +176,15 @@ func classifyCandidateLine(line, projectSpace string) (text, space string, kind 
 		if proj != PersonalSpace && reRepoSpecific.MatchString(body) {
 			target = proj
 		}
-		return body, target, KindImperative, "preference", true
+		return classifiedCandidate{text: body, space: target, kind: KindImperative, class: "preference"}, true
 	}
 	if reIdentity.MatchString(line) {
-		return line, PersonalSpace, KindIdentityFact, "identity", true
+		return classifiedCandidate{text: line, space: PersonalSpace, kind: KindIdentityFact, class: "identity"}, true
 	}
 	if reProjectFact.MatchString(line) {
-		return line, proj, KindIdentityFact, "architecture", true
+		return classifiedCandidate{text: line, space: proj, kind: KindIdentityFact, class: "architecture"}, true
 	}
-	return "", "", "", "", false
+	return classifiedCandidate{}, false
 }
 
 // ExtractDirectives deterministically extracts up to MaxAutoDirectivesPerSession deduplicated human
@@ -203,27 +207,27 @@ func ExtractDirectivesWithSeen(rawText, defaultProjectSpace string, seen map[str
 		if len(out) >= maxItems {
 			break
 		}
-		txt, space, kind, class, ok := classifyCandidateLine(line, defaultProjectSpace)
+		cand, ok := classifyCandidateLine(line, defaultProjectSpace)
 		if !ok {
 			continue
 		}
-		dk := CanonicalDedupKey(space, txt)
+		dk := CanonicalDedupKey(cand.space, cand.text)
 		if seen[dk] {
 			continue
 		}
 		seen[dk] = true
 
-		sr := policy.Scrub(txt)
+		sr := policy.Scrub(cand.text)
 		hasSecret := sr.Verdict == policy.ScrubBlocked || len(sr.BlockedRules) > 0
 		lvl := PrivateLevel
 		if hasSecret {
 			lvl = LockedLevel
 		}
 		out = append(out, ExtractedDirective{
-			Text:      txt,
-			Space:     space,
-			Kind:      kind,
-			Class:     class,
+			Text:      cand.text,
+			Space:     cand.space,
+			Kind:      cand.kind,
+			Class:     cand.class,
 			Level:     lvl,
 			Locked:    hasSecret,
 			HasSecret: hasSecret,

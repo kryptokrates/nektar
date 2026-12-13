@@ -104,8 +104,8 @@ func cmdWrap(args []string) error {
 		env = append(env, "NEKTAR_MCP_URL="+strings.TrimRight(info.URL, "/")+"/mcp")
 	}
 
-	// #nosec G204 -- `nektar wrap -- <cmd>` intentionally executes the user-specified command.
-	child := exec.Command(cmdPart[0], cmdPart[1:]...)
+	ctx := context.Background()
+	child := exec.CommandContext(ctx, cmdPart[0], cmdPart[1:]...) //nolint:gosec // G204/G702: `nektar wrap -- <cmd>` intentionally executes the user-specified command
 	child.Stdin = os.Stdin
 	child.Stdout = os.Stdout
 	child.Stderr = os.Stderr
@@ -114,17 +114,15 @@ func cmdWrap(args []string) error {
 	exitCode := 0
 	if runErr != nil {
 		var exitErr *exec.ExitError
-		if errors.As(runErr, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
+		if !errors.As(runErr, &exitErr) {
 			return runErr
 		}
+		exitCode = exitErr.ExitCode()
 	}
 
 	after := hooks.SnapshotWorkspaceTextFiles(cwd, 400, 128<<10)
 	changedFiles, rawDiff := hooks.DiffWorkspaceSnapshots(before, after)
 
-	ctx := context.Background()
 	cmdLine := strings.Join(cmdPart, " ")
 	cleanCmd, cmdSecret, _ := hooks.RedactAndClassifyBytes(ctx, []byte(cmdLine))
 	cleanDiff, diffSecret, _ := hooks.RedactAndClassifyBytes(ctx, rawDiff)

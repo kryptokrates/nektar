@@ -20,7 +20,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -39,9 +38,9 @@ func syncBuildVersion() {
 	Version = buildinfo.CleanVersion()
 }
 
-// defaultCLICommands defines the 10 core Provable Agent Memory commands shown in `nektar --help`.
+// defaultCLICommands defines the 9 core Provable Agent Memory commands shown in `nektar --help`.
 var defaultCLICommands = []string{
-	"serve", "up", "down", "dock",
+	"serve", "up", "down",
 	"remember", "recall", "prove", "verify",
 	"status", "wallet",
 }
@@ -51,34 +50,26 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"serve":    cmdServe,
 	"up":       cmdUp,
 	"down":     cmdStop,
-	"dock":     cmdDock,
 	"remember": cmdRemember,
 	"recall":   cmdRecall,
-	"ask":      cmdAsk,
-	"import":   cmdImport,
-	"share":    cmdShare,
 	"trace":    cmdTrace,
-	"wrap":     cmdWrap,
 	"prove":    cmdProve,
 	"verify":   cmdVerify,
 	"status":   cmdStatus,
 	"wallet":   cmdWallet,
 	"mem":      cmdMem,
 	"doctor":   cmdDoctor,
-	"market":   cmdMarket,
 	"hub":      cmdHub,
 	"handle":   cmdHandle,
 	"ops":      cmdOps,
 }
 
 // runtimeEntrypoints preserves machine-invoked protocol/infra entrypoints
-// (IDE stdio `nektar mcp`, IDE `nektar hook`, systemd/Docker `nektar service`, CI `nektar version`).
+// (stdio `nektar mcp`, systemd/Docker `nektar service`, CI `nektar version`).
 var runtimeEntrypoints = map[string]func([]string) error{
-	"mcp":        cmdMCP,
-	"hook":       cmdHook,
-	"agenthooks": cmdAgentHooks,
-	"service":    cmdService,
-	"version":    cmdVersion,
+	"mcp":     cmdMCP,
+	"service": cmdService,
+	"version": cmdVersion,
 }
 
 func resolveCLICommand(name string) (func([]string) error, bool) {
@@ -111,11 +102,7 @@ func runHelpCommand(cmd string, args []string) int {
 			return 0
 		}
 	}
-	if envMarketEnabled() {
-		printUsageAll()
-	} else {
-		printUsage()
-	}
+	printUsage()
 	return 0
 }
 
@@ -127,7 +114,7 @@ func main() {
 		os.Exit(0)
 	}
 	cmd := os.Args[1]
-	args := normalizeSpaceFlags(os.Args[2:])
+	args := os.Args[2:]
 	if cmd == "-h" || cmd == "--help" || cmd == "--help-all" || cmd == "help" {
 		os.Exit(runHelpCommand(cmd, args))
 	}
@@ -153,19 +140,18 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`nektar v0.1 — Provable memory & offline-verifiable receipts for AI agents
+	fmt.Println(`nektar v0.2 — Provable memory & offline-verifiable receipts for AI agents
 
 Usage: nektar <command> [flags]
 
-Server & AI Integration:
+Server & Daemon:
   serve       Run Nektar MCP & HTTP server in foreground (127.0.0.1:18420 mainnet | :18430 testnet)
-  up          Start background Nektar daemon & auto-dock AI apps (follows BSV Wallet or Mainnet; --testnet | --offline)
+  up          Start background Nektar daemon (follows BSV Wallet or Mainnet; --testnet | --offline)
   down        Stop running background Nektar daemon (--uninstall-service)
-  dock        Connect AI apps & MCP clients (Claude, Cursor, Codex, VS Code, OpenAI…)
 
 Provable Memory Loop (remember -> anchor -> prove -> verify):
   remember    Store a signed memory fact or file (auto-batched to BSV)
-  recall      Search memories with hybrid BM25 + semantic + time-travel recall
+  recall      Search memories with BM25 + graph + time-travel recall
   prove       Generate a standalone third-party receipt file (.receipt.json) for a query or token
   verify      Verify a .receipt.json proof, Space .zip archive, or nektarr1.* token offline
 
@@ -173,37 +159,24 @@ Node & Funding:
   status      Show live node identity, network, wallet balance & anchored Memories
   wallet      BRC-100 wallet & network profile: status | address | fund | sync | sweep | network
 
-Run 'nektar <command> --help' for options, or 'nektar help --all' for Git VCS (mem), market & hub commands.`)
+Run 'nektar <command> --help' for options, or 'nektar help --all' for Git VCS (mem) & hub commands.`)
 }
 
 func printUsageAll() {
 	printUsage()
 	fmt.Println(`
-Market, Hubs, Git VCS & Diagnostics:
-  ask         Ask a question grounded in your Memories with underlined clickable terminal links (` + "`nektar ask --help`" + `)
-  import      Import local Claude/AGENTS.md configs (--scan), Space .zip archives, or ChatGPT/Claude ZIP exports (` + "`nektar import --help`" + `)
-  share       Export a Space as a standard .zip archive (Markdown + proofs) or flat .md (` + "`nektar share --help`" + `)
+Hubs, Git VCS, Traces & Diagnostics:
   trace       Inspect hash-chained Execution Traces and Note lineage (` + "`nektar trace --help`" + `)
-  wrap        Run any CLI/script agent with workspace diff tracing & Nektar env (` + "`nektar wrap --help`" + `)
-  mem         Git-style Memory VCS, branches, merge, diff, ingest, watch & embeddings (` + "`nektar mem --help`" + `)
+  mem         Git-style Memory VCS, branches, merge, diff & export (` + "`nektar mem --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
-  market      Opt-in Capsule market: search | buy | sell | policy (` + "`nektar market --help`" + `)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status
   handle      Human identity (<name>@nektar.run): claim | show | resolve | rotate
-  ops         Maintenance: backup | sync | service | seed | version | upgrade`)
+  ops         Maintenance: backup | service | seed | version | upgrade | compact-traces`)
 }
 
-func envMarketEnabled() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_ENABLE_MARKET")))
-	return v == "1" || v == "true" || v == "yes" || v == "on"
-}
-
-func resolveDefaultToolProfile(enableMarket bool) string {
+func resolveDefaultToolProfile() string {
 	if p := strings.TrimSpace(os.Getenv("NEKTAR_TOOL_PROFILE")); p != "" {
 		return p
-	}
-	if enableMarket {
-		return "agent"
 	}
 	return "memory"
 }
@@ -339,7 +312,6 @@ func detectAllLiveDaemons() []*server.DaemonInfo {
 
 type runtimeBundle struct {
 	mem     *memory.Service
-	mkt     *market.Engine
 	disc    *discovery.Service
 	dataDir string
 	closeFn func()
@@ -498,18 +470,17 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 		releaseLock()
 		return nil, err
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())             //nolint:contextcheck // market.NewEngine has no context parameter
-	if err := wireRuntimeMarket(db, mkt, dir); err != nil { //nolint:contextcheck // helper calls non-ctx store/market init
-		_ = mem.Close()  //nolint:contextcheck // memory.Service.Close has no context parameter
-		_ = port.Close() //nolint:contextcheck // chain.Port.Close has no context parameter
-		_ = db.Close()   //nolint:contextcheck // store.DB.Close has no context parameter
-		releaseLock()
-		return nil, err
+	if sg := mem.Chain().SpendGuard(); sg != nil && killActive(dir) {
+		sg.EngageKillSwitch()
 	}
 	disc := discovery.New(mem, parseCSVEnv("NEKTAR_MARKET_HOSTS"), nil) //nolint:contextcheck // discovery.New has no context parameter
+	if sg := mem.Chain().SpendGuard(); sg != nil {
+		disc.SetHubFeePolicy(func(_ string, sats uint64) error {
+			return sg.Check(0, sats)
+		}, nil)
+	}
 	return &runtimeBundle{
 		mem:     mem,
-		mkt:     mkt,
 		disc:    disc,
 		dataDir: dir,
 		closeFn: func() { //nolint:contextcheck // Close methods have no context parameter
@@ -519,19 +490,6 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 			releaseLock()
 		},
 	}, nil
-}
-
-func wireRuntimeMarket(db *store.DB, mkt *market.Engine, dir string) error {
-	if pinnedOp := strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")); pinnedOp != "" {
-		mkt.Policy().SetPinnedOperatorPub(pinnedOp)
-	}
-	if err := market.SyncPolicyFromDB(db, mkt.Policy()); err != nil {
-		return fmt.Errorf("sync operator policies from db: %w", err)
-	}
-	if killActive(dir) {
-		mkt.Policy().SetKillSwitch(true)
-	}
-	return nil
 }
 
 func killActive(dataDir string) bool {

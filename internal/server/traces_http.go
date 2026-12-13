@@ -17,6 +17,7 @@ func (a *App) registerTraceRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/traces", a.withOperatorAuth(http.HandlerFunc(a.handleTraceQuery)))
 	mux.Handle("POST /v1/traces/compact", a.withOperatorAuth(http.HandlerFunc(a.handleTraceCompact)))
 	a.registerAutoCaptureUndoRoutes(mux)
+	a.registerRescueImportRoutes(mux)
 }
 
 func (a *App) checkDockedTraceGrant(r *http.Request, in *memory.AppendTraceInput) string {

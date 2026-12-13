@@ -237,6 +237,7 @@ type Node struct {
 	peerPusher          *peerPushHub
 	relayMgr            *hubRelayManager
 	bboxFastlane        *hubBboxFastlane
+	notarizer           *hubSponsoredNotarizer
 	httpClient          *http.Client
 	metricsToken        string
 	startedAt           time.Time

@@ -55,6 +55,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"remember": cmdRemember,
 	"recall":   cmdRecall,
 	"ask":      cmdAsk,
+	"import":   cmdImport,
 	"share":    cmdShare,
 	"trace":    cmdTrace,
 	"wrap":     cmdWrap,
@@ -180,6 +181,7 @@ func printUsageAll() {
 	fmt.Println(`
 Market, Hubs, Git VCS & Diagnostics:
   ask         Ask a question grounded in your Memories with underlined clickable terminal links (` + "`nektar ask --help`" + `)
+  import      Import local Claude/AGENTS.md configs (--scan), ChatGPT/Claude ZIP exports, or .nkt Packs (` + "`nektar import --help`" + `)
   share       Share a Space as a Memory Pack (.nkt): preview, Locked notes and secrets never leave (` + "`nektar share --help`" + `)
   trace       Inspect hash-chained Execution Traces and Note lineage (` + "`nektar trace --help`" + `)
   wrap        Run any CLI/script agent with workspace diff tracing & Nektar env (` + "`nektar wrap --help`" + `)

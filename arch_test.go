@@ -28,6 +28,7 @@ var packageLayer = map[string]int{
 	"contracts":   1,
 	"policy":      1,
 	"reasoning":   1,
+	"render":      1,
 	"lattice":     1,
 	"wallet":      1,
 	"bstack":      1,
@@ -44,6 +45,9 @@ var packageLayer = map[string]int{
 	"memory":    3,
 	"discovery": 3,
 	"hub":       3,
+
+	// Layer 4: Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105).
+	"verdictstore": 4,
 
 	// Layer 5: HTTP / MCP / dashboard transport.
 	"server": 5,

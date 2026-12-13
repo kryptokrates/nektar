@@ -14,6 +14,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/lightwebinc/bcommon/guard"
 )
 
@@ -86,8 +87,21 @@ type AuditBundle struct {
 	ShardTransitions  map[string][]core.TransitionRecord    `json:"shardTransitions,omitempty"`
 	ExecutionTraces   map[string][]core.CanonicalTransition `json:"executionTraces,omitempty"`
 	TraceEvidence     map[string]AuditFragmentEvidence      `json:"traceEvidence,omitempty"`
-	NegationSnapshots map[string][]AuditNegationBatch       `json:"negationSnapshots,omitempty"`
-	TruthNote         string                                `json:"truthNote"`
+	NegationSnapshots        map[string][]AuditNegationBatch        `json:"negationSnapshots,omitempty"`
+	ABoxRoot                 string                                 `json:"aboxRoot,omitempty"`
+	ABoxTierInclusions       []core.ABoxTierInclusionProof          `json:"aboxTierInclusions,omitempty"`
+	ABoxNonMembershipProofs  []core.ABoxNonMembershipProof          `json:"aboxNonMembershipProofs,omitempty"`
+	ABoxNoNewerEpochProofs   []core.ABoxNoNewerEpochProof           `json:"aboxNoNewerEpochProofs,omitempty"`
+	PredicatePartitionProofs []core.PredicatePartitionProof         `json:"predicatePartitionProofs,omitempty"`
+	RulesRoot                string                                 `json:"rulesRoot,omitempty"`
+	TierRulesProofs          []reasoning.TierRulesProof             `json:"tierRulesProofs,omitempty"`
+	Adjudication             *core.AdjudicationTransition           `json:"adjudication,omitempty"`
+	AdjudicationChain        []core.AdjudicationTransition          `json:"adjudicationChain,omitempty"`
+	ProvenAssertions         []core.CanonicalAssertion              `json:"provenAssertions,omitempty"`
+	CompiledOutput           *render.CompiledOutput                 `json:"compiledOutput,omitempty"`
+	AttestationOnly          bool                                   `json:"attestationOnly,omitempty"`
+	HonestyNote              string                                 `json:"honestyNote,omitempty"`
+	TruthNote                string                                 `json:"truthNote"`
 }
 
 // AuditVerifyOptions configures standalone offline VerifyAuditBundle (§16).
@@ -120,6 +134,8 @@ type AuditBundleVerification struct {
 	CitationsDraft           int    `json:"citationsDraft,omitempty"`
 	RulesVerified            int    `json:"rulesVerified"`
 	DerivationsVerified      int    `json:"derivationsVerified"`
+	ABoxProofsVerified       int    `json:"aboxProofsVerified,omitempty"`
+	TierRulesProofsVerified  int    `json:"tierRulesProofsVerified,omitempty"`
 	PolicyDAGVerified        int    `json:"policyDagVerified"`
 	RevocationsVerified      int    `json:"revocationsVerified"`
 	PremiseAncestorsVerified int    `json:"premiseAncestorsVerified,omitempty"`
@@ -129,6 +145,11 @@ type AuditBundleVerification struct {
 	ExecutionTracesVerified  int    `json:"executionTracesVerified,omitempty"`
 	SponsoredProofsVerified  int    `json:"sponsoredProofsVerified,omitempty"`
 	RotationVerified         bool   `json:"rotationVerified,omitempty"`
+	AdjudicationVerdict      string `json:"adjudicationVerdict,omitempty"`
+	AdjudicationVerified     bool   `json:"adjudicationVerified,omitempty"`
+	CompiledOutputVerified   bool   `json:"compiledOutputVerified,omitempty"`
+	AttestationOnly          bool   `json:"attestationOnly,omitempty"`
+	HonestyNote              string `json:"honestyNote,omitempty"`
 	TruthNote                string `json:"truthNote"`
 }
 
@@ -1014,16 +1035,36 @@ func verifyAuditCitationsRulesAndClaims(
 	if err != nil {
 		return fail(err.Error())
 	}
-	if err := verifyAuditDerivationsOffline(&bundle.Receipt, factsByRef, ruleHashesByRef, committedRules, negSnapshotFacts, out); err != nil {
+	if err := verifyAuditABoxAndTierRulesOffline(bundle, out); err != nil {
 		return fail(err.Error())
 	}
-	if len(bundle.Receipt.GroundedClaims) > 0 {
+	if err := verifyAuditAdjudicationAndRenderOffline(bundle, out); err != nil {
+		return fail(err.Error())
+	}
+	tierRuleHashes, tierCommittedRules := collectVerifiedTierRules(bundle)
+	committedRules = append(committedRules, tierCommittedRules...)
+	negSnapshotFacts = append(negSnapshotFacts, collectVerifiedPartitionFacts(bundle)...)
+	if err := verifyAuditDerivationsOffline(auditDerivCtx{
+		rcp:                    &bundle.Receipt,
+		factsByRef:             factsByRef,
+		ruleHashesByRef:        ruleHashesByRef,
+		verifiedTierRuleHashes: tierRuleHashes,
+		committedRules:         committedRules,
+		extraNegFacts:          negSnapshotFacts,
+		out:                    out,
+	}); err != nil {
+		return fail(err.Error())
+	}
+	if err := verifyAdjudicationNegationCoverage(bundle); err != nil {
+		return fail(err.Error())
+	}
+	if len(bundle.Receipt.GroundedClaims) > 0 && len(bundle.Receipt.Derivations) == 0 {
 		rep, err := reasoning.GroundWithProofs(bundle.Receipt.GroundedClaims, func(ref reasoning.FragmentRef) (bool, string, string) {
 			info, ok := factsByRef[ref]
 			return ok, info.text, info.hdp
-		}, "remove", committedRules)
+		}, "strict", committedRules)
 		if err != nil || len(rep.Kept) != len(bundle.Receipt.GroundedClaims) {
-			return fail("AuditBundle claims failed offline re-grounding against SPV-verified citations")
+			return fail("AuditBundle claims failed offline strict re-grounding against SPV-verified citations")
 		}
 	}
 	out.OK = true
@@ -1044,15 +1085,119 @@ func verifyAuditCitationsRulesAndClaims(
 	return out, nil
 }
 
+func verifyAuditABoxTierInclusions(bundle *AuditBundle, out *AuditBundleVerification) (map[int]string, error) {
+	verified := make(map[int]string, len(bundle.ABoxTierInclusions))
+	if strings.TrimSpace(bundle.ABoxRoot) == "" {
+		return verified, nil
+	}
+	for i := range bundle.ABoxTierInclusions {
+		inc := &bundle.ABoxTierInclusions[i]
+		if err := core.VerifyABoxTierInclusion(inc, bundle.ABoxRoot); err != nil {
+			return nil, fmt.Errorf("AuditBundle ABox tier %d inclusion failed: %w", inc.Commitment.Tier, err)
+		}
+		verified[inc.Commitment.Tier] = inc.Commitment.TierRootHex
+		out.ABoxProofsVerified++
+	}
+	return verified, nil
+}
+
+func resolveAuditABoxTierRoot(aboxRoot string, verified map[int]string, tier int, fallback string) (string, error) {
+	if strings.TrimSpace(aboxRoot) == "" {
+		return fallback, nil
+	}
+	tr, ok := verified[tier]
+	if !ok {
+		return "", fmt.Errorf("AuditBundle missing tier inclusion proof for ABox tier %d under ABoxRoot", tier)
+	}
+	return tr, nil
+}
+
+func verifyAuditTierRulesProofs(bundle *AuditBundle, out *AuditBundleVerification) error {
+	if len(bundle.TierRulesProofs) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(bundle.RulesRoot) == "" {
+		return errors.New("AuditBundle carries TierRulesProofs without RulesRoot")
+	}
+	for i := range bundle.TierRulesProofs {
+		tp := &bundle.TierRulesProofs[i]
+		if err := reasoning.VerifyTierRulesCompleteness(tp, bundle.RulesRoot); err != nil {
+			return fmt.Errorf("AuditBundle tier rules proof %d (tier=%d) failed: %w", i, tp.Commitment.Tier, err)
+		}
+		out.TierRulesProofsVerified++
+	}
+	return nil
+}
+
+// verifyAuditABoxAndTierRulesOffline verifies per-tier ordered ABox non-membership / epoch-range /
+// predicate-partition proofs against ABoxRoot and per-tier RulesDAG completeness proofs against RulesRoot.
+func verifyAuditABoxAndTierRulesOffline(bundle *AuditBundle, out *AuditBundleVerification) error {
+	if bundle == nil {
+		return nil
+	}
+	verifiedTierRoots, err := verifyAuditABoxTierInclusions(bundle, out)
+	if err != nil {
+		return err
+	}
+	for i := range bundle.ABoxNonMembershipProofs {
+		p := &bundle.ABoxNonMembershipProofs[i]
+		tr, tErr := resolveAuditABoxTierRoot(bundle.ABoxRoot, verifiedTierRoots, p.TierCommitment.Tier, p.TierCommitment.TierRootHex)
+		if tErr != nil {
+			return tErr
+		}
+		if err := core.VerifyABoxNonMembershipProof(p, tr); err != nil {
+			return fmt.Errorf("AuditBundle ABox non-membership proof %d failed: %w", i, err)
+		}
+		out.ABoxProofsVerified++
+	}
+	for i := range bundle.ABoxNoNewerEpochProofs {
+		p := &bundle.ABoxNoNewerEpochProofs[i]
+		tr, tErr := resolveAuditABoxTierRoot(bundle.ABoxRoot, verifiedTierRoots, p.TierCommitment.Tier, p.TierCommitment.TierRootHex)
+		if tErr != nil {
+			return tErr
+		}
+		if err := core.VerifyNoNewerEpochProof(p, tr); err != nil {
+			return fmt.Errorf("AuditBundle ABox no-newer-epoch proof %d failed: %w", i, err)
+		}
+		out.ABoxProofsVerified++
+	}
+	for i := range bundle.PredicatePartitionProofs {
+		p := &bundle.PredicatePartitionProofs[i]
+		tr, tErr := resolveAuditABoxTierRoot(bundle.ABoxRoot, verifiedTierRoots, p.TierCommitment.Tier, p.TierCommitment.TierRootHex)
+		if tErr != nil {
+			return tErr
+		}
+		if err := core.VerifyPredicatePartitionProof(p, tr); err != nil {
+			return fmt.Errorf("AuditBundle predicate partition proof %d (%s) failed: %w", i, p.Predicate, err)
+		}
+		out.ABoxProofsVerified++
+	}
+	return verifyAuditTierRulesProofs(bundle, out)
+}
+
+type auditDerivCtx struct {
+	rcp                    *reasoning.Receipt
+	factsByRef             map[reasoning.FragmentRef]verifiedFactInfo
+	ruleHashesByRef        map[reasoning.FragmentRef]map[string]bool
+	verifiedTierRuleHashes map[string]bool
+	committedRules         []reasoning.CommittedRule
+	extraNegFacts          []string
+	out                    *AuditBundleVerification
+}
+
 //nolint:gocognit // moved verbatim from internal/memory (crypto verifier; complexity predates the move - refactor separately under crypto-audit)
-func verifyAuditDerivationsOffline(
-	rcp *reasoning.Receipt,
-	factsByRef map[reasoning.FragmentRef]verifiedFactInfo,
-	ruleHashesByRef map[reasoning.FragmentRef]map[string]bool,
-	committedRules []reasoning.CommittedRule,
-	extraNegFacts []string,
-	out *AuditBundleVerification,
-) error {
+func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
+	rcp := dctx.rcp
+	factsByRef := dctx.factsByRef
+	ruleHashesByRef := dctx.ruleHashesByRef
+	verifiedTierRuleHashes := dctx.verifiedTierRuleHashes
+	committedRules := dctx.committedRules
+	extraNegFacts := dctx.extraNegFacts
+	out := dctx.out
+	builtinRuleHashes := make(map[string]bool)
+	for _, br := range reasoning.BuiltinLawBookRules() {
+		builtinRuleHashes[reasoning.ComputeRuleHash(br)] = true
+	}
 	factVer := func(ref reasoning.FragmentRef, expectedHDP string, atom string) error {
 		info, ok := factsByRef[ref]
 		if !ok {
@@ -1065,14 +1210,17 @@ func verifyAuditDerivationsOffline(
 		if !okA {
 			return fmt.Errorf("invalid ground atom %q", atom)
 		}
-		for line := range strings.SplitSeq(info.text, "\n") {
-			if parsed, okL := reasoning.ParseGroundFact(line); okL && parsed.String() == wantAtom.String() {
+		for _, candidate := range extractAtomsFromVerifiedFactText(info.text) {
+			if candidate == wantAtom.String() {
 				return nil
 			}
 		}
 		return fmt.Errorf("atom %s not found in %s#%d", wantAtom.String(), ref.Shard, ref.Seq)
 	}
 	ruleVer := func(ref *reasoning.FragmentRef, ruleHash string, _ string) error {
+		if builtinRuleHashes[ruleHash] || verifiedTierRuleHashes[ruleHash] {
+			return nil
+		}
 		if ref == nil {
 			return errors.New("uncommitted rule (missing ruleRef)")
 		}
@@ -1083,17 +1231,10 @@ func verifyAuditDerivationsOffline(
 	}
 	var allFacts, allRules []string
 	for _, info := range factsByRef {
-		for line := range strings.SplitSeq(info.text, "\n") {
-			if a, okA := reasoning.ParseGroundFact(line); okA {
-				allFacts = append(allFacts, a.String())
-			} else if tr, okT := reasoning.ParseNTripleLine(line); okT {
-				if atoms, aErr := tr.ToMangleAtoms(); aErr == nil {
-					allFacts = append(allFacts, atoms...)
-				}
-			}
-		}
+		allFacts = append(allFacts, extractAtomsFromVerifiedFactText(info.text)...)
 	}
 	allFacts = append(allFacts, extraNegFacts...)
+	allRules = append(allRules, reasoning.BuiltinLawBookRules()...)
 	for _, cr := range committedRules {
 		allRules = append(allRules, cr.RuleText)
 	}
@@ -1250,6 +1391,11 @@ func verifyAuditNegationSnapshotsOffline(
 	opts AuditVerifyOptions,
 ) ([]string, error) {
 	if bundle == nil || !ReceiptUsesNegation(&bundle.Receipt) {
+		return nil, nil
+	}
+	// When the bundle carries cryptographic per-tier ABox negation/partition proofs bound to ABoxRoot,
+	// negation completeness is verified directly against ABoxRoot (zero legacy prose snapshot required).
+	if bundle.ABoxRoot != "" && (len(bundle.ABoxNonMembershipProofs) > 0 || len(bundle.ABoxNoNewerEpochProofs) > 0 || len(bundle.PredicatePartitionProofs) > 0) {
 		return nil, nil
 	}
 	shards := CitedUserShardsForReceipt(&bundle.Receipt)

@@ -1,274 +1,98 @@
 <script lang="ts">
   import type { Brc100WalletState, StageLens, UtilitySheet } from '../lib/types'
-  import { fmtSatsLabel } from '../lib/copy'
-  import { formatFiatApprox } from '../lib/friendlyUx'
   import { fmtSats } from '../lib/format'
   import type { ResolvedTheme } from '../lib/theme'
 
   interface Props {
     lens: StageLens
     sheet: UtilitySheet
-    extensionsEnabled: boolean
+    network?: string
     showOfflineBanner?: boolean
-    developerMode?: boolean
-    showFiatHints?: boolean
-    balanceBumpSats?: number
-    liveAgentCount?: number
-    undockedCount: number
     brc100?: Brc100WalletState
-    brcBusy?: boolean
     theme: ResolvedTheme
     onToggleTheme: () => void
     onSelectLens: (next: StageLens) => void
     onToggleSheet: (next: UtilitySheet) => void
-    onOpenPalette: () => void
   }
 
   let {
     lens,
     sheet,
-    extensionsEnabled,
+    network = 'main',
     showOfflineBanner = false,
-    developerMode = false,
-    showFiatHints = true,
-    balanceBumpSats = 0,
-    liveAgentCount = 0,
-    undockedCount,
     brc100,
-    brcBusy = false,
     theme,
     onToggleTheme,
     onSelectLens,
-    onToggleSheet,
-    onOpenPalette
+    onToggleSheet
   }: Props = $props()
 
-  const walletConnected = $derived(Boolean(brc100?.connected))
-  const networkMatched = $derived(Boolean(brc100?.connected && brc100?.networkMatched))
+  const tabs: Array<{ id: StageLens; label: string }> = [
+    { id: 'lawbook', label: 'Law Book' },
+    { id: 'adjudicate', label: 'Adjudicate' },
+    { id: 'ledger', label: 'Audit Ledger' },
+    { id: 'verify', label: 'Verify' }
+  ]
+
   const readOnlySats = $derived(brc100?.readOnlySats ?? 0)
-  const bfingerHandle = $derived(brc100?.bfingerHandle ?? null)
-  const brcTitle = $derived.by(() => {
-    if (walletConnected && networkMatched) {
-      const idPart = bfingerHandle ? `${bfingerHandle} · ` : ''
-      const fiatPart = showFiatHints ? ` (${formatFiatApprox(readOnlySats)})` : ''
-      return `${idPart}Wallet connected · ${fmtSatsLabel(readOnlySats)}${fiatPart} · Open wallet`
-    }
-    if (walletConnected) {
-      return 'Wallet mode mismatch · Open wallet'
-    }
-    return 'Wallet not connected · Open wallet'
-  })
-
-  const tabs = $derived<Array<{ id: StageLens; label: string; count?: string; pending?: boolean }>>([
-    { id: 'spaces', label: 'Spaces' },
-    {
-      id: 'apps',
-      label: 'Apps',
-      count: liveAgentCount > 0 ? String(liveAgentCount) : undockedCount > 0 ? `+${undockedCount}` : undefined,
-      pending: liveAgentCount === 0 && undockedCount > 0
-    },
-    { id: 'verify', label: 'Verify' },
-    ...(extensionsEnabled ? [{ id: 'market' as StageLens, label: 'Store' }] : [])
-  ])
-
-  let navEl = $state<HTMLElement | null>(null)
-  let indicator = $state<{ left: number; width: number; ready: boolean; animated: boolean }>({
-    left: 0,
-    width: 0,
-    ready: false,
-    animated: false
-  })
-  let hasMeasured = false
-  let lastLeft = -1
-  let lastWidth = -1
-
-  function measureIndicator(allowAnimate: boolean) {
-    if (!navEl) return
-    const activeBtn = navEl.querySelector<HTMLButtonElement>('.nav-tab.active')
-    if (!activeBtn) {
-      if (hasMeasured) {
-        hasMeasured = false
-        lastLeft = -1
-        lastWidth = -1
-        indicator = { left: 0, width: 0, ready: false, animated: false }
-      }
-      return
-    }
-    const inset = activeBtn.offsetWidth > 48 ? 13 : 6
-    const nextLeft = Math.round(activeBtn.offsetLeft + inset)
-    const nextWidth = Math.max(14, Math.round(activeBtn.offsetWidth - inset * 2))
-    const shouldAnimate = allowAnimate && hasMeasured
-    if (hasMeasured && nextLeft === lastLeft && nextWidth === lastWidth) return
-    hasMeasured = true
-    lastLeft = nextLeft
-    lastWidth = nextWidth
-    indicator = {
-      left: nextLeft,
-      width: nextWidth,
-      ready: true,
-      animated: shouldAnimate
-    }
-  }
-
-  $effect(() => {
-    void lens
-    void tabs.length
-    void liveAgentCount
-    void undockedCount
-    if (!navEl) return
-    measureIndicator(true)
-  })
-
-  $effect(() => {
-    if (!navEl || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => measureIndicator(false))
-    ro.observe(navEl)
-    return () => ro.disconnect()
-  })
+  const walletConnected = $derived(Boolean(brc100?.connected))
 </script>
 
 <header class="hdr">
-  <div class="hdr-inner">
-    <button type="button" class="brand" onclick={() => onSelectLens('spaces')} aria-label="Nektar">
-      <svg viewBox="0 0 400 400" width="24" height="24" class="logo" aria-hidden="true">
-        <rect width="400" height="400" fill="#221e1d" rx="88" />
-        <path
-          fill="#f7991b"
-          d="M 195 55 C 178 55 164 63 157 80 C 153 100 149 112 143 124 C 136 139 115 158 93 186 C 80 206 73 226 72 250 C 71 277 79 306 98 329 C 117 352 150 372 190 377 C 232 380 255 356 259 322 C 261 296 274 273 296 251 C 310 234 318 210 318 186 C 318 158 312 137 302 120 C 292 102 276 84 260 74 C 245 64 218 55 195 55 Z"
-        />
-        <circle cx="307" cy="78" r="38" fill="#f7991b" />
-        <ellipse cx="163" cy="190" rx="20" ry="21" fill="#221e1d" />
-        <ellipse cx="231" cy="190" rx="20" ry="21" fill="#221e1d" />
-        <path d="M 150 265.5 C 161 279 176 287 196 288 C 216 287 230 278 243 265" fill="none" stroke="#221e1d" stroke-width="24" stroke-linecap="round" />
-      </svg>
-      <span class="wordmark">nektar</span>
-      {#if showOfflineBanner}
-        <span class="offline-label" title="Local notes still save normally while offline">Working offline · notes save locally</span>
-      {/if}
+  <div class="hdr-left">
+    <button class="brand" onclick={() => onSelectLens('lawbook')} title="Nektar Robot Judge">
+      <span class="brand-mark" aria-hidden="true">⚖</span>
+      <span class="brand-name">nektar</span>
+      <span class="brand-badge">ROBOT JUDGE</span>
     </button>
+    {#if showOfflineBanner}
+      <span class="pill warn">offline</span>
+    {/if}
+  </div>
 
-    <nav class="primary-nav" bind:this={navEl} aria-label="Workspace">
-      {#each tabs as tab (tab.id)}
-        {@const active = lens === tab.id}
-        <button
-          type="button"
-          class="nav-tab"
-          class:active
-          class:fallback-line={!indicator.ready}
-          aria-current={active ? 'page' : undefined}
-          data-testid={`nav-tab-${tab.id}`}
-          onclick={() => onSelectLens(tab.id)}
-        >
-          <span>{tab.label}</span>
-          {#if tab.count}
-            <span class="tab-count" class:pending={tab.pending}>{tab.count}</span>
-          {/if}
-        </button>
-      {/each}
-      {#if indicator.ready}
-        <span
-          class="nav-indicator"
-          class:animated={indicator.animated}
-          data-testid="nav-indicator"
-          style={`transform: translateX(${indicator.left}px); width: ${indicator.width}px;`}
-          aria-hidden="true"
-        ></span>
-      {/if}
-    </nav>
-
-    <div class="utils">
-      {#if extensionsEnabled}
-        <button
-          type="button"
-          class="util-pill"
-          class:on={sheet === 'wallet'}
-          class:connected={walletConnected && networkMatched}
-          class:mismatch={walletConnected && !networkMatched}
-          class:busy={brcBusy}
-          disabled={brcBusy}
-          onclick={() => onToggleSheet(sheet === 'wallet' ? 'none' : 'wallet')}
-          aria-pressed={sheet === 'wallet'}
-          aria-label={brcTitle}
-          title={brcTitle}
-          data-testid="header-wallet-btn"
-        >
-          <span class="w-dot" class:ok={walletConnected && networkMatched} class:bad={walletConnected && !networkMatched} aria-hidden="true"></span>
-          {#if walletConnected && networkMatched}
-            <span class="mono num w-bal" data-testid="header-wallet-balance">{fmtSats(readOnlySats)}s</span>
-            {#if balanceBumpSats > 0}
-              <span class="w-bump mono num" data-testid="header-wallet-bump">+{fmtSats(balanceBumpSats)}</span>
-            {/if}
-          {:else}
-            <span>Wallet</span>
-          {/if}
-        </button>
-      {/if}
-
+  <nav class="nav" aria-label="Primary Console Navigation">
+    {#each tabs as tab}
       <button
-        type="button"
-        class="ico-btn"
-        class:on={sheet === 'settings'}
-        onclick={() => onToggleSheet(sheet === 'settings' ? 'none' : 'settings')}
-        aria-pressed={sheet === 'settings'}
-        aria-label="Settings"
-        title="Settings"
-        data-testid="header-settings-btn"
+        class="nav-tab"
+        class:active={lens === tab.id}
+        aria-current={lens === tab.id ? 'page' : undefined}
+        onclick={() => onSelectLens(tab.id)}
       >
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-          <path d="M4 6.5h4M12 6.5h8M4 12h10M18 12h2M4 17.5h6M14 17.5h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-          <circle cx="10" cy="6.5" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
-          <circle cx="16" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
-          <circle cx="12" cy="17.5" r="2" fill="none" stroke="currentColor" stroke-width="1.7" />
-        </svg>
+        {tab.label}
       </button>
+    {/each}
+  </nav>
 
-      <button
-        type="button"
-        class="ico-btn"
-        onclick={onToggleTheme}
-        aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        data-testid="header-theme-btn"
-      >
-        {#if theme === 'dark'}
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
-            <path d="M12 2.5v2.2M12 19.3v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.5 12h2.2M19.3 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-          </svg>
-        {:else}
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-            <path d="M20.2 14.4A8.3 8.3 0 0 1 9.6 3.8a8.5 8.5 0 1 0 10.6 10.6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
-          </svg>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        class="kbd-btn mono"
-        onclick={onOpenPalette}
-        aria-label="Quick search and actions"
-        title="Quick search & actions (⌘K / Ctrl+K)"
-        data-testid="header-palette-btn"
-      >
-        ⌘K
-      </button>
-
-      {#if developerMode}
-        <button
-          type="button"
-          class="ico-btn"
-          class:on={lens === 'metrics'}
-          onclick={() => onSelectLens(lens === 'metrics' ? 'spaces' : 'metrics')}
-          aria-pressed={lens === 'metrics'}
-          aria-label="Metrics & telemetry"
-          title="Metrics & telemetry"
-        >
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-            <path d="M5.5 19v-5.5M12 19V5M18.5 19v-9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-          </svg>
-        </button>
-      {/if}
-    </div>
+  <div class="hdr-right">
+    <span class="net-pill" title="Active BSV Network">{network}</span>
+    <button
+      class="icon-btn"
+      class:active={lens === 'metrics'}
+      onclick={() => onSelectLens('metrics')}
+      title="Node Telemetry"
+    >
+      Telemetry
+    </button>
+    <button
+      class="wallet-btn"
+      class:active={sheet === 'wallet'}
+      onclick={() => onToggleSheet('wallet')}
+      title="BSV Wallet & SpendGuard"
+    >
+      <span class="dot" class:on={walletConnected}></span>
+      {fmtSats(readOnlySats)}
+    </button>
+    <button class="icon-btn" onclick={onToggleTheme} title="Toggle Theme">
+      {theme === 'dark' ? '☀' : '☾'}
+    </button>
+    <button
+      class="icon-btn"
+      class:active={sheet === 'settings'}
+      onclick={() => onToggleSheet('settings')}
+      title="Node Settings & KILL Switch"
+    >
+      ⚙
+    </button>
   </div>
 </header>
 
@@ -277,295 +101,141 @@
     position: sticky;
     top: 0;
     z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.65rem 1.25rem;
     background: var(--header-bg);
     backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--line);
   }
-  .hdr-inner {
-    max-width: 1180px;
-    margin: 0 auto;
-    height: 56px;
-    padding: 0 1.4rem;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+  .hdr-left,
+  .hdr-right {
+    display: flex;
     align-items: center;
-    gap: 1.25rem;
+    gap: 0.55rem;
   }
-
   .brand {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 0.52rem;
-    background: none;
+    gap: 0.5rem;
     border: 0;
-    padding: 0.2rem 0;
+    background: transparent;
     color: var(--ink);
     cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: opacity 140ms var(--ease);
+    padding: 0.2rem 0.4rem;
+    border-radius: 8px;
   }
-  .brand:hover {
-    opacity: 0.85;
+  .brand-mark {
+    color: var(--amber);
+    font-size: 1.15rem;
   }
-  .logo {
-    border-radius: 6px;
-    flex-shrink: 0;
-  }
-  .wordmark {
-    font-size: 18px;
+  .brand-name {
     font-weight: 700;
-    letter-spacing: -0.035em;
+    letter-spacing: -0.02em;
+    font-size: 1.05rem;
   }
-  .offline-label {
-    font-size: 13px;
-    color: var(--amber);
-    font-weight: 500;
-    margin-left: 0.35rem;
+  .brand-badge {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 0.14rem 0.42rem;
+    border-radius: 999px;
+    background: var(--amber-soft);
+    color: var(--amber-hi);
+    border: 1px solid var(--amber-line);
   }
-
-  .primary-nav {
-    position: relative;
+  .nav {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.45rem;
-    min-width: 0;
-  }
-
-  .nav-tab {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.38rem;
-    height: 56px;
-    padding: 0 0.95rem;
-    background: none;
-    border: 0;
-    color: var(--mut);
-    font-size: var(--text-body);
-    font-weight: 500;
-    letter-spacing: -0.01em;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: color 150ms var(--ease);
-  }
-  .nav-tab:hover {
-    color: var(--ink2);
-  }
-  .nav-tab.active {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .tab-count {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ok);
-    font-variant-numeric: tabular-nums;
-  }
-  .tab-count.pending {
-    color: var(--amber);
-  }
-  .nav-tab.active.fallback-line::after {
-    content: '';
-    position: absolute;
-    left: 0.85rem;
-    right: 0.85rem;
-    bottom: 0;
-    height: 2px;
-    background: var(--amber);
-    border-radius: 2px 2px 0 0;
-  }
-  .nav-indicator {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 2px;
-    background: var(--amber);
-    border-radius: 2px 2px 0 0;
-    pointer-events: none;
-    will-change: transform, width;
-  }
-  .nav-indicator.animated {
-    transition:
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      width 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .utils {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex-shrink: 0;
-  }
-
-  .util-pill {
-    height: 32px;
-    padding: 0 0.65rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.38rem;
+    gap: 0.25rem;
     background: var(--surf);
     border: 1px solid var(--line);
-    border-radius: 8px;
-    color: var(--ink2);
-    font-size: 13px;
-    font-weight: 500;
+    padding: 0.22rem;
+    border-radius: 10px;
+  }
+  .nav-tab {
+    border: 0;
+    background: transparent;
+    color: var(--mut);
+    font-size: 0.84rem;
+    font-weight: 600;
+    padding: 0.42rem 0.85rem;
+    border-radius: 7px;
     cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+    transition: background 120ms ease, color 120ms ease;
   }
-  .util-pill:hover {
-    border-color: var(--line2);
+  .nav-tab:hover {
     color: var(--ink);
+    background: var(--hover);
   }
-  .util-pill.on {
-    border-color: var(--amber);
-    color: var(--amber);
+  .nav-tab.active {
+    background: var(--amber-soft-hi);
+    color: var(--amber-ink);
   }
-  .util-pill:disabled {
-    cursor: wait;
-    opacity: 0.55;
+  .net-pill,
+  .pill.warn {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0.22rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--line2);
+    color: var(--mut);
   }
-  .w-dot {
+  .pill.warn {
+    color: var(--amber-hi);
+    border-color: var(--amber-line);
+    background: var(--amber-soft);
+  }
+  .wallet-btn,
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: 1px solid var(--line2);
+    background: var(--surf);
+    color: var(--ink2);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.35rem 0.65rem;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .wallet-btn:hover,
+  .icon-btn:hover,
+  .wallet-btn.active,
+  .icon-btn.active {
+    border-color: var(--amber-line);
+    color: var(--ink);
+    background: var(--surf2);
+  }
+  .dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    border: 1.5px solid var(--mut2);
-    flex-shrink: 0;
+    background: var(--mut2);
   }
-  .w-dot.ok {
+  .dot.on {
     background: var(--ok);
-    border-color: var(--ok);
   }
-  .w-dot.bad {
-    background: var(--bad);
-    border-color: var(--bad);
-  }
-  .ico-btn {
-    position: relative;
-    width: 34px;
-    height: 34px;
-    display: grid;
-    place-items: center;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    color: var(--mut);
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
-  }
-  .ico-btn:hover {
-    background: var(--surf);
-    color: var(--ink);
-  }
-  .ico-btn.on {
-    background: var(--surf);
-    border-color: var(--line2);
-    color: var(--amber);
-  }
-  .kbd-btn {
-    height: 28px;
-    padding: 0 0.48rem;
-    margin-left: 0.25rem;
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--mut2);
-    font-size: 13px;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: color 140ms var(--ease), border-color 140ms var(--ease);
-  }
-  .kbd-btn:hover {
-    color: var(--ink);
-    border-color: var(--line2);
-  }
-  .w-bal {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .w-bump {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--ok);
-    margin-left: 0.1rem;
-    animation: wallet-bump-pop 280ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  @keyframes wallet-bump-pop {
-    0% {
-      opacity: 0;
-      transform: translateY(3px) scale(0.86);
+  @media (max-width: 820px) {
+    .hdr {
+      flex-wrap: wrap;
+      padding: 0.6rem 0.75rem;
     }
-    70% {
-      opacity: 1;
-      transform: translateY(-1px) scale(1.06);
-    }
-    100% {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .nav-indicator.animated {
-      transition: none;
-    }
-    .w-bump {
-      animation: none;
-    }
-  }
-
-  @media (max-width: 720px) {
-    .hdr-inner {
-      height: auto;
-      grid-template-columns: auto auto;
-      grid-template-rows: 48px 42px;
-      gap: 0;
-      padding: 0 1rem;
-    }
-    .primary-nav {
-      grid-column: 1 / -1;
-      grid-row: 2;
-      justify-content: flex-start;
-      gap: 0.15rem;
-      border-top: 1px solid var(--line);
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    .primary-nav::-webkit-scrollbar {
-      display: none;
+    .nav {
+      order: 3;
+      width: 100%;
+      justify-content: space-between;
     }
     .nav-tab {
-      height: 42px;
-      padding: 0 0.65rem;
-      font-size: 14px;
-    }
-    .utils {
-      justify-self: end;
-    }
-    .kbd-btn {
-      display: none;
-    }
-  }
-  @media (max-width: 520px) {
-    .hdr-inner {
-      padding: 0 0.75rem;
-    }
-    .utils {
-      gap: 0.2rem;
-    }
-    .util-pill {
-      padding: 0 0.45rem;
-      font-size: 13px;
-    }
-    .ico-btn {
-      width: 30px;
-      height: 30px;
+      flex: 1;
+      text-align: center;
+      padding: 0.42rem 0.4rem;
+      font-size: 0.78rem;
     }
   }
 </style>

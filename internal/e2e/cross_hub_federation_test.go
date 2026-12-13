@@ -366,13 +366,13 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	// PHASE 3: MCP STDIO + FAIL-CLOSED AUTH & SPENDGUARD
 	// =========================================================================
 	t.Run("Phase3_MCPAndFailClosedSecurity", func(t *testing.T) {
-		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recall","arguments":{"memory":"travel/rebook"}}}` + "\n"
+		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ledger","arguments":{"action":"state","ledger":"travel/rebook"}}}` + "\n"
 		var out bytes.Buffer
 		if err := server.RunStdioBridge(ctx, agent3.ts.URL, "", strings.NewReader(in), &out); err != nil {
 			t.Fatalf("MCP stdio bridge failed: %v", err)
 		}
-		if !strings.Contains(out.String(), "Article 8 rerouting desk") {
-			t.Fatalf("MCP stdio recall missing anchored shard: %s", out.String())
+		if !strings.Contains(out.String(), "travel/rebook") {
+			t.Fatalf("MCP stdio ledger state missing anchored shard: %s", out.String())
 		}
 
 		// Unauthenticated operator endpoints on all 6 Hubs MUST return 401!

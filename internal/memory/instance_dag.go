@@ -10,6 +10,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -22,6 +23,7 @@ type InstanceDAGOptions struct {
 	Predicates  []string
 	ClassFilter string
 	ContextTag  string
+	KeyRing     *lattice.KeyRing
 }
 
 // InstanceDAGVertex is one predicate-selected vertex in an anchored InstanceDAG (§17)
@@ -267,7 +269,7 @@ func (s *Service) selectInstanceDAGSeqs(
 	ctxTag := strings.TrimSpace(opts.ContextTag)
 	selected := make(map[int64]bool)
 	atomsBySeq := make(map[int64][]string)
-	openOpts := openPlaintextOpts{principal: principal, callerPub: s.port.IdentityPubHex()}
+	openOpts := openPlaintextOpts{principal: principal, callerPub: s.port.IdentityPubHex(), keyRing: opts.KeyRing}
 	spvState := &recallBuildState{
 		verifySPV: true,
 		spvMemos:  make(map[recallBatchKey]*contracts.AnchorBatchMemo),

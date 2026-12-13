@@ -316,8 +316,8 @@ func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) b
 	if isJSONMutationPath(p) && r.ContentLength != 0 {
 		ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
 		allowBinary := p == "/v1/capsules/import" || p == "/v1/capsules/inspect" ||
-			p == "/v1/memories/import" || p == "/v1/memories/inspect-capsule"
-		isBinary := allowBinary && (strings.HasPrefix(ct, "application/octet-stream") || strings.HasPrefix(ct, capsuleContentType))
+			p == "/v1/memories/import" || p == "/v1/memories/inspect-capsule" || p == "/v1/verify/lawbook"
+		isBinary := allowBinary && (strings.HasPrefix(ct, "application/octet-stream") || strings.HasPrefix(ct, "application/zip") || strings.HasPrefix(ct, capsuleContentType))
 		if ct != "" && !strings.HasPrefix(ct, "application/json") && !isBinary {
 			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
 			return false

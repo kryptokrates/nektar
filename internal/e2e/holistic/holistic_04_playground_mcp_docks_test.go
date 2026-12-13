@@ -19,7 +19,7 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	defer cancel()
 	isolateHomeEnv(t)
 
-	// 1. Extended "agent" profile (7 tools: memory + network + node).
+	// 1. Legacy compat "agent" profile (7 tools: memory compat + network + node).
 	agentNode := spawnHolisticNode(t, ctx, nodeOpts{
 		name:          "holistic-04-agent",
 		apiToken:      "pg-agent-tok",
@@ -28,14 +28,14 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 		seedWelcome:   true,
 	})
 
-	// 2. Default "memory" profile (5 core tools).
+	// 2. Default "judge" profile (5 core Glass Wall tools).
 	memOnlyNode := spawnHolisticNode(t, ctx, nodeOpts{
-		name:          "holistic-04-memonly",
+		name:          "holistic-04-judge",
 		operatorToken: "memonly-op-tok",
-		toolProfile:   "memory",
+		toolProfile:   "judge",
 	})
 
-	// 3. "operator" profile (8 tools including security).
+	// 3. "operator" profile (9 Robot Judge tools: 5 judge + store + network + node + security).
 	opNode := spawnHolisticNode(t, ctx, nodeOpts{
 		name:          "holistic-04-operator",
 		operatorToken: "op-prof-tok",
@@ -77,70 +77,70 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	}
 
 	checkMCPProfile(agentNode, 7, "network")
-	checkMCPProfile(memOnlyNode, 5, "memory")
-	checkMCPProfile(opNode, 8, "security")
+	checkMCPProfile(memOnlyNode, 5, "adjudicate")
+	checkMCPProfile(opNode, 9, "security")
 
-	// --- MCP tools/call (remember -> groundedAnswer) + Resources & Prompts ---
-	st, callRes, raw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 3, "tools/call", map[string]any{
-		"name": "remember",
+	// --- MCP tools/call (assert_fact -> commit_rule -> adjudicate) + Resources & Prompts ---
+	st, callRes, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 3, "tools/call", map[string]any{
+		"name": "assert_fact",
 		"arguments": map[string]any{
-			"memory": "playground-lab",
-			"text":   "Production Postgres runs version 16.4 on port 5432 with WAL archiving enabled.",
-			"public": true,
+			"ledger": "playground-lab",
+			"atoms":  []string{`db_version("postgres", 16)`, `wal_archiving("postgres", "enabled")`},
 		},
 	})
 	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Nil(t, callRes["error"], "MCP remember failed: %s", string(raw))
+	require.Nil(t, callRes["error"], "MCP assert_fact failed: %s", string(raw))
 
-	// Anchor so grounded answer has a settled proof.
-	st, raw = agentNode.doJSON(t, ctx, http.MethodPost, "/v1/tools/anchor", map[string]any{"shard": "playground-lab"}, nil, agentNode.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-
-	st, gaCallRes, raw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 4, "tools/call", map[string]any{
-		"name": "groundedAnswer",
+	st, ruleRes, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 31, "tools/call", map[string]any{
+		"name": "commit_rule",
 		"arguments": map[string]any{
-			"claims": []map[string]any{{
-				"text": "Production Postgres runs version 16.4 on port 5432 with WAL archiving enabled.",
-				"cites": []map[string]any{{
-					"shard": "playground-lab",
-					"seq":   1,
-				}},
-				"quotes": []map[string]any{{
-					"shard": "playground-lab",
-					"seq":   1,
-					"quote": "Production Postgres runs version 16.4 on port 5432",
-				}},
-			}},
+			"ledger": "playground-lab",
+			"rules":  []string{`prod_ready(DB) :- db_version(DB, 16), wal_archiving(DB, "enabled").`},
 		},
 	})
 	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Nil(t, gaCallRes["error"], "MCP groundedAnswer failed: %s", string(raw))
+	require.Nil(t, ruleRes["error"], "MCP commit_rule failed: %s", string(raw))
+
+	// Anchor so adjudication has a settled BSV proof.
+	st, raw = opNode.doJSON(t, ctx, http.MethodPost, "/v1/anchor", map[string]any{"shard": "playground-lab"}, nil, opNode.opHeaders())
+	require.Equal(t, http.StatusOK, st, string(raw))
+
+	st, gaCallRes, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 4, "tools/call", map[string]any{
+		"name": "adjudicate",
+		"arguments": map[string]any{
+			"ledger":    "playground-lab",
+			"queryAtom": `prod_ready("postgres")`,
+		},
+	})
+	require.Equal(t, http.StatusOK, st, string(raw))
+	require.Nil(t, gaCallRes["error"], "MCP adjudicate failed: %s", string(raw))
+	require.Contains(t, string(raw), "PROVEN")
 	require.Contains(t, string(raw), "nektarr1.")
 
 	// Static MCP Resources.
-	st, resList, raw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 5, "resources/list", map[string]any{})
+	st, resList, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 5, "resources/list", map[string]any{})
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.NotNil(t, resList["result"])
 
 	for _, uri := range []string{"nektar://welcome", "nektar://memories"} {
-		st, readRes, rRaw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 6, "resources/read", map[string]any{"uri": uri})
+		st, readRes, rRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 6, "resources/read", map[string]any{"uri": uri})
 		require.Equal(t, http.StatusOK, st, "resources/read %s: %s", uri, string(rRaw))
 		require.Nil(t, readRes["error"], "resources/read %s error: %s", uri, string(rRaw))
 	}
 
 	// Resource templates (`nektar://memory/{m}/tree`, `/log`).
 	for _, tmplURI := range []string{"nektar://memory/playground-lab/tree", "nektar://memory/playground-lab/log"} {
-		st, readRes, rRaw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 7, "resources/read", map[string]any{"uri": tmplURI})
+		st, readRes, rRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 7, "resources/read", map[string]any{"uri": tmplURI})
 		require.Equal(t, http.StatusOK, st, "template %s: %s", tmplURI, string(rRaw))
 		require.Nil(t, readRes["error"], "template %s error: %s", tmplURI, string(rRaw))
 	}
 
 	// MCP Workflow Prompts (`prompts/list` + `prompts/get`).
-	st, pList, raw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 8, "prompts/list", map[string]any{})
+	st, pList, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 8, "prompts/list", map[string]any{})
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.NotNil(t, pList["result"])
 	for _, pName := range []string{"grounded_brief", "fork_and_investigate", "audit_provenance"} {
-		st, pGet, pRaw := agentNode.mcpCall(t, ctx, agentNode.opHeaders(), 9, "prompts/get", map[string]any{
+		st, pGet, pRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 9, "prompts/get", map[string]any{
 			"name":      pName,
 			"arguments": map[string]any{"topic": "postgres", "memory": "playground-lab", "receipt": "nektarr1.sample"},
 		})
@@ -148,26 +148,23 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 		require.Nil(t, pGet["error"], "prompts/get %s error: %s", pName, string(pRaw))
 	}
 
-	// --- Full MECE MCP Coverage (memory, network, node, security) ---
+	// --- Full MECE MCP Coverage (ledger, store, network, node, security) ---
 	meceCalls := []struct {
 		node *holisticNode
 		name string
 		args map[string]any
 	}{
-		{agentNode, "memory", map[string]any{"action": "list"}},
-		{agentNode, "memory", map[string]any{"action": "show", "memory": "playground-lab"}},
-		{agentNode, "memory", map[string]any{"action": "tree", "memory": "playground-lab"}},
-		{agentNode, "memory", map[string]any{"action": "log", "memory": "playground-lab"}},
-		{agentNode, "memory", map[string]any{"action": "commit", "memory": "playground-lab", "path": "notes/mcp.md", "text": "Committed via MECE memory tool."}},
-		{agentNode, "memory", map[string]any{"action": "read", "memory": "playground-lab", "path": "notes/mcp.md"}},
-		{agentNode, "memory", map[string]any{"action": "branch", "memory": "playground-lab", "branch": "mcp-feat"}},
-		{agentNode, "memory", map[string]any{"action": "tag", "memory": "playground-lab", "tag": "mcp-v1"}},
-		{agentNode, "memory", map[string]any{"action": "verify", "memory": "playground-lab"}},
-		{agentNode, "network", map[string]any{"action": "peers"}},
-		{agentNode, "network", map[string]any{"action": "handleShow"}},
-		{agentNode, "node", map[string]any{"action": "status"}},
-		{agentNode, "node", map[string]any{"action": "doctor"}},
-		{agentNode, "node", map[string]any{"action": "approvals"}},
+		{opNode, "ledger", map[string]any{"action": "list"}},
+		{opNode, "ledger", map[string]any{"action": "state", "ledger": "playground-lab"}},
+		{opNode, "ledger", map[string]any{"action": "transitions", "ledger": "playground-lab"}},
+		{opNode, "ledger", map[string]any{"action": "log", "ledger": "playground-lab"}},
+		{opNode, "ledger", map[string]any{"action": "export_zip", "ledger": "playground-lab"}},
+		{opNode, "store", map[string]any{"action": "catalog"}},
+		{opNode, "network", map[string]any{"action": "peers"}},
+		{opNode, "network", map[string]any{"action": "handleShow"}},
+		{opNode, "node", map[string]any{"action": "status"}},
+		{opNode, "node", map[string]any{"action": "doctor"}},
+		{opNode, "node", map[string]any{"action": "approvals"}},
 		{opNode, "security", map[string]any{"action": "borg", "op": "create", "groupId": "grp-mcp", "pubHex": opNode.port.IdentityPubHex()}},
 		{opNode, "security", map[string]any{"action": "clearance", "memory": "sec-mem", "maxLevel": 2, "pubHex": opNode.port.IdentityPubHex()}},
 	}
@@ -183,19 +180,19 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	// --- In-Process Daemon Discovery & Stdio MCP Bridge (`mcp_bridge.go`) ---
 	bridgeDir := t.TempDir()
 	require.NoError(t, server.WriteDaemonInfo(bridgeDir, server.DaemonInfo{
-		URL:       agentNode.ts.URL,
+		URL:       opNode.ts.URL,
 		DataDir:   bridgeDir,
 		Network:   "memory",
 		PID:       os.Getpid(),
-		AuthToken: agentNode.opToken,
+		AuthToken: opNode.opToken,
 	}))
 	detected, ok := server.DetectLiveDaemon(bridgeDir)
 	require.True(t, ok)
-	require.Equal(t, agentNode.ts.URL, detected.URL)
+	require.Equal(t, opNode.ts.URL, detected.URL)
 
 	inBuf := bytes.NewBufferString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"inproc-bridge\",\"version\":\"1.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}\n")
 	var outBuf bytes.Buffer
-	require.NoError(t, server.RunStdioBridge(ctx, agentNode.ts.URL, agentNode.opToken, inBuf, &outBuf))
-	require.Contains(t, outBuf.String(), `"groundedAnswer"`)
+	require.NoError(t, server.RunStdioBridge(ctx, opNode.ts.URL, opNode.opToken, inBuf, &outBuf))
+	require.Contains(t, outBuf.String(), `"adjudicate"`)
 	server.RemoveDaemonInfo(bridgeDir)
 }

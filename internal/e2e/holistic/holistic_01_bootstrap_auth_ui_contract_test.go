@@ -262,7 +262,7 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	require.True(t, st == http.StatusRequestEntityTooLarge || st == http.StatusBadRequest, "oversize >8MiB body must be rejected, got %d", st)
 
 	// 7. Embedded Svelte 5 SPA routes & static assets.
-	for _, spaRoute := range []string{"/", "/spaces", "/apps", "/welcome", "/memories", "/telemetry", "/m/welcome/1", "/verify/nektarr1.sample"} {
+	for _, spaRoute := range []string{"/", "/lawbook", "/adjudicate", "/ledger", "/telemetry", "/verify/nektarr1.sample"} {
 		st, h, body := node.doRaw(t, ctx, http.MethodGet, spaRoute, nil, nil)
 		require.Equal(t, http.StatusOK, st, "SPA route %s failed", spaRoute)
 		require.Contains(t, strings.ToLower(h.Get("Content-Type")), "text/html")
@@ -292,15 +292,8 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	var deadEndpoints []string
 	var methodNotAllowedCount int
 	for _, ref := range uiEndpoints {
-		// Skip SSE streams (would hang on GET), partial template prefixes, and legacy R0-removed subsystem routes pending UI rebuild.
-		if ref.Path == "/events" || strings.Contains(ref.Path, "/:") ||
-			strings.HasPrefix(ref.Path, "/v1/dock/") ||
-			strings.HasPrefix(ref.Path, "/v1/embeddings/") ||
-			ref.Path == "/v1/import" || strings.HasPrefix(ref.Path, "/v1/import/") ||
-			strings.HasPrefix(ref.Path, "/v1/inbox/cascade") ||
-			strings.HasPrefix(ref.Path, "/v1/market/") ||
-			strings.HasPrefix(ref.Path, "/v1/notes/") ||
-			ref.Path == "/v1/sync" || strings.HasPrefix(ref.Path, "/v1/sync/") {
+		// Skip SSE streams (would hang on GET) and partial template prefixes.
+		if ref.Path == "/events" || strings.Contains(ref.Path, "/:") {
 			continue
 		}
 		st, hdrs, _ := node.doRaw(t, ctx, http.MethodGet, ref.Path, nil, node.opHeaders())

@@ -1073,7 +1073,7 @@ export type State = {
     defaultUtxos?: number
     walletMode?: string
     custody?: 'brc100-readonly' | 'bsv-desktop' | 'embedded' | string
-    brc100?: import('./custodyZk').Brc100WalletState
+    brc100?: Brc100WalletState
     baskets?: AssetBasketSummary[]
     basketItems?: number
     basketLockedSats?: number
@@ -1377,7 +1377,28 @@ export type CitedSource = {
   createdAt?: number
 }
 
-export type { Brc100Provider, Brc100WalletState } from './custodyZk'
+export type Brc100Provider = 'bsv-desktop' | 'metanet-desktop' | 'custom' | string
+
+export interface Brc100WalletState {
+  connected: boolean
+  provider?: Brc100Provider
+  endpoint?: string
+  network?: string
+  walletNetwork?: string
+  networkMatched?: boolean
+  custodyMode?: string
+  identityKey?: string
+  identityPubKey?: string
+  identityPinned?: boolean
+  identityMismatch?: boolean
+  identityMismatchReason?: string
+  bfingerHandle?: string | null
+  readOnlySats?: number
+  confirmedSats?: number
+  utxoCount?: number
+  lastCheckedAt?: number
+  error?: string
+}
 
 export type VerifyReceiptPayload = {
   ok?: boolean
@@ -1474,7 +1495,7 @@ export type TelemetrySnapshot = {
   arcEndpoints: ArcEndpointStatus[]
 }
 
-export type StageLens = 'spaces' | 'apps' | 'verify' | 'market' | 'metrics'
+export type StageLens = 'lawbook' | 'adjudicate' | 'ledger' | 'verify' | 'metrics'
 
 export type UtilitySheet = 'none' | 'wallet' | 'settings'
 

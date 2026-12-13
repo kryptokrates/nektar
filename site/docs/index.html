@@ -267,17 +267,17 @@
                 example: 'nektar dock --client auto --dry\nnektar dock status\nnektar dock --project'
               },
               {
-                name: 'wrap',
+                name: 'adjudicate',
                 roles: ['ai', 'operator'],
                 roleText: 'Core default',
-                keywords: 'wrap cli agent aider python script trace execution context',
-                sig: 'nektar wrap [space] [--client ID] [--session ID] -- <command> [args...]',
-                desc: 'Universal Tier-3 CLI wrapper: injects active Space notes into NEKTAR_CONTEXT / NEKTAR_MCP_URL and records hash-chained 0x02 Execution Traces (command + git diff) with pre-commit goredact secret scrubbing.',
+                keywords: 'adjudicate mangle datalog robot judge proof proven denied unprovable keyring receipt',
+                sig: 'nektar adjudicate -shard S -query \'pred(...)\' [-prohibit \'forbid(...)\'] [-at-anchor N] [-keyring kr.json] [-out verdict.receipt.json]',
+                desc: 'Evaluate a formal Mangle Datalog query deterministically inside the keyless CLKA v3 KeyRing boundary, emitting strictly PROVEN, DENIED, or UNPROVABLE plus a signed v2 AdjudicationTransition and offline .receipt.json bundle.',
                 flags: [
-                  ['[space]', 'Target Space to prefetch and record execution traces into (defaults to project/<repo> or default)'],
-                  ['--client <id> / --session <uuid>', 'Optional client label or explicit trace session ID']
+                  ['-shard <name> / -query <atom>', 'Target Law Book shard and ground Mangle query atom to adjudicate'],
+                  ['-prohibit <atom> / -at-anchor <N> / -keyring <file>', 'Optional prohibition atom, historical block-anchor checkpoint, or signed CLKA v3 GGM KeyRing JSON']
                 ],
-                example: 'nektar wrap project/nektar -- python agent.py'
+                example: 'nektar adjudicate -shard finance -query \'can_spend("agent-1", "eur", 4500)\' -out verdict.receipt.json'
               },
               {
                 name: 'status',
@@ -419,7 +419,7 @@
                   ['forget <seq>  /  rm <path>  /  anchor', 'Crypto-shred a fragment with epoch rotation, remove a path from HEAD, or trigger immediate BSV anchoring'],
                   ['export [-memory M] [-since anchor/0] -out f.zip  /  import <file.zip>', 'Export full/delta snapshots or offline-SPV-verify & 3-way merge Space .zip archives'],
                   ['ingest <file|dir> [--dry-run]  /  watch|unwatch <dir-or-md>  /  unseal <file.md>', 'Chunk local files/Obsidian vaults (~400-word sections), live-sync .md plans & siphon > [!LOCK] blocks into CLKA v3 Level 80, or unseal back to disk'],
-                  ['embed <status|setup|set|reindex|test> [--model bge-m3]', 'Configure optional private local neural recall (Ollama / LM Studio / llama.cpp)']
+                  ['assert / rule / policy / clearance / automaton / store', 'Robot Judge formal Law Book commits, v2 PolicyDAG, GGM KeyRings, L1 NektarAutomaton covenants, and DisclosureSale + BRC-105 Formal Store']
                 ],
                 example: 'nektar mem watch ./PLAN.md\nnektar mem export -memory default -out audit-snapshot.zip'
               }

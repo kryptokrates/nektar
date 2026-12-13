@@ -271,11 +271,11 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 		"id":      3,
 		"method":  "tools/call",
 		"params": map[string]any{
-			"name":      "remember",
-			"arguments": map[string]any{"memory": "stdio-bridge", "text": "Fact written over real nektar mcp stdio bridge."},
+			"name":      "assert_fact",
+			"arguments": map[string]any{"ledger": "stdio-bridge", "atoms": []string{`bridge_fact("stdio", "ok")`}},
 		},
 	})
-	require.Nil(t, remRPC["error"], "stdio MCP remember failed: %+v", remRPC)
+	require.Nil(t, remRPC["error"], "stdio MCP assert_fact failed: %+v", remRPC)
 
 	_ = stdin.Close()
 	_ = mcpCmd.Wait()

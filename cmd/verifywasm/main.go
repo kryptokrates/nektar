@@ -122,6 +122,48 @@ func verifyArchiveBase64(b64 string) string {
 	return string(b)
 }
 
+func verifyLawBookBase64(b64, queryAtom, expectedPub string) string {
+	t0 := time.Now()
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		b, _ := json.Marshal(map[string]any{
+			"ok": false, "reason": "invalid base64 Law Book zip", "build": buildName(),
+			"elapsedMs": time.Since(t0).Milliseconds(),
+		})
+		return string(b)
+	}
+	if strings.TrimSpace(queryAtom) != "" {
+		rep, err := verifycore.ReplayQueryAgainstLawBookZip(raw, queryAtom, expectedPub)
+		if err != nil {
+			b, _ := json.Marshal(map[string]any{
+				"ok": false, "verdict": "ERROR", "reason": err.Error(), "build": buildName(),
+				"elapsedMs": time.Since(t0).Milliseconds(),
+			})
+			return string(b)
+		}
+		b, _ := json.Marshal(map[string]any{
+			"ok": rep.OK, "verdict": rep.Verdict, "entailed": rep.Entailed, "queryAtom": rep.QueryAtom,
+			"derivationDigest": rep.DerivationDigest, "proof": rep.Proof, "manifest": rep.Manifest,
+			"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
+		})
+		return string(b)
+	}
+	ver, err := verifycore.VerifyLawBookZip(raw, expectedPub)
+	if err != nil {
+		b, _ := json.Marshal(map[string]any{
+			"ok": false, "reason": err.Error(), "build": buildName(),
+			"elapsedMs": time.Since(t0).Milliseconds(),
+		})
+		return string(b)
+	}
+	b, _ := json.Marshal(map[string]any{
+		"ok": ver.OK, "signatureVerified": ver.SignatureVerified, "manifest": ver.Manifest,
+		"factsByTier": ver.FactsByTier, "rulesByTier": ver.RulesByTier, "policyRules": ver.PolicyRules,
+		"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
+	})
+	return string(b)
+}
+
 func main() {
 	js.Global().Set("nektarVerifyReceipt", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) == 0 || args[0].Type() != js.TypeString {
@@ -134,6 +176,19 @@ func main() {
 			return `{"ok":false,"verdict":"red","reason":"expected base64 .zip archive string"}`
 		}
 		return verifyArchiveBase64(args[0].String())
+	}))
+	js.Global().Set("nektarVerifyLawBook", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || args[0].Type() != js.TypeString {
+			return `{"ok":false,"reason":"expected base64 .zip Law Book string"}`
+		}
+		q, pub := "", ""
+		if len(args) > 1 && args[1].Type() == js.TypeString {
+			q = args[1].String()
+		}
+		if len(args) > 2 && args[2].Type() == js.TypeString {
+			pub = args[2].String()
+		}
+		return verifyLawBookBase64(args[0].String(), q, pub)
 	}))
 	js.Global().Set("nektarVerifierInfo", js.FuncOf(func(js.Value, []js.Value) any {
 		b, _ := json.Marshal(map[string]string{"version": buildinfo.CleanVersion(), "mode": "structural", "build": buildName()})

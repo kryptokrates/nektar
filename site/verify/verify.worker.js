@@ -1,53 +1,56 @@
-/* Nektar receipt verifier worker.
- * Runs internal/verifycore (the same Go code as `nektar verify`) compiled to js/wasm off the main thread.
- * Protocol: postMessage({id, text}) -> postMessage({id, result}) | postMessage({id, error}).
- *
- * Two builds: `verify.worker.js` loads the lite build (no language model, ~6 MB gz). If a receipt's
- * grounding check needs the language model, the lite build returns needsFullVerifier=true instead of a
- * verdict and the page re-runs it in `verify.worker.js?build=full` (verifycore-full.wasm).
+/* Nektar v0.4 Robot Judge offline verifier worker.
+ * Runs internal/verifycore (the exact same canonical Google Mangle Go engine as `nektar verify`)
+ * compiled to js/wasm off the main thread. Zero dual-engine fallback — one single canonical engine.
+ * Protocol:
+ *   postMessage({id, text})                         -> nektarVerifyReceipt(text)
+ *   postMessage({id, lawBookBase64, queryAtom})     -> nektarVerifyLawBook(lawBookBase64, queryAtom)
+ *   postMessage({id, archiveBase64})                -> nektarVerifyArchive(archiveBase64)
  */
-/* global Go, nektarVerifyReceipt, nektarVerifyArchive */
+/* global Go, nektarVerifyReceipt, nektarVerifyArchive, nektarVerifyLawBook */
 importScripts('./wasm_exec.js');
 
-const BUILD = new URLSearchParams(self.location.search).get('build') === 'full' ? 'full' : 'lite';
-const WASM_URL = BUILD === 'full' ? './verifycore-full.wasm' : './verifycore.wasm';
+const WASM_URL = './verifycore.wasm';
 let ready = null;
 
 function boot() {
   if (ready) return ready;
   ready = (async () => {
     const go = new Go();
-    const url = WASM_URL;
     let instance;
     if (WebAssembly.instantiateStreaming) {
       try {
-        ({ instance } = await WebAssembly.instantiateStreaming(fetch(url), go.importObject));
+        ({ instance } = await WebAssembly.instantiateStreaming(fetch(WASM_URL), go.importObject));
       } catch (_) {
         instance = null;
       }
     }
     if (!instance) {
-      const bytes = await (await fetch(url)).arrayBuffer();
+      const bytes = await (await fetch(WASM_URL)).arrayBuffer();
       ({ instance } = await WebAssembly.instantiate(bytes, go.importObject));
     }
-    go.run(instance); // registers nektarVerifyReceipt; Go main blocks forever on select{}
+    go.run(instance); // registers nektarVerifyReceipt, nektarVerifyLawBook, nektarVerifyArchive
     return true;
   })();
   return ready;
 }
 
 self.onmessage = async (e) => {
-  const { id, text, archiveBase64, warm } = e.data || {};
+  const { id, text, archiveBase64, lawBookBase64, queryAtom, warm } = e.data || {};
   try {
     await boot();
     if (warm) {
       self.postMessage({ id, warmed: true });
       return;
     }
-    const result = archiveBase64
-      ? JSON.parse(nektarVerifyArchive(String(archiveBase64)))
-      : JSON.parse(nektarVerifyReceipt(String(text || '')));
-    self.postMessage({ id, result });
+    let raw;
+    if (lawBookBase64 && typeof nektarVerifyLawBook === 'function') {
+      raw = nektarVerifyLawBook(String(lawBookBase64), String(queryAtom || ''));
+    } else if (archiveBase64) {
+      raw = nektarVerifyArchive(String(archiveBase64));
+    } else {
+      raw = nektarVerifyReceipt(String(text || ''));
+    }
+    self.postMessage({ id, result: JSON.parse(raw) });
   } catch (err) {
     self.postMessage({ id, error: String((err && err.message) || err) });
   }

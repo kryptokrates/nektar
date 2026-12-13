@@ -17,6 +17,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 // ToolSpec describes one unified tool exposed across MCP, POST /v1/tools/{name}, and GET /v1/tools.
@@ -31,10 +32,11 @@ type Toolbox struct {
 	mem           *memory.Service
 	disc          *discovery.Service
 	hubNode       *hub.Node
+	verdictStore  *verdictstore.Store
 	watchdog      *autonomy.Watchdog
 	backupMgr     *backup.Manager
 	xray          *XRayTracker
-	profile       string // "memory" (5 core tools default) | "agent" (7 tools) | "operator" (8 tools)
+	profile       string // "judge" (5 Glass Wall tools default) | "memory" | "agent" | "operator"
 	httpClient    *http.Client
 	dataDir       string
 	sessionAudit  *bstack.SessionAuditWriter
@@ -44,7 +46,7 @@ type Toolbox struct {
 
 func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
 	if profile == "" {
-		profile = "memory"
+		profile = "judge"
 	}
 	netName := ""
 	if mem != nil && mem.Chain() != nil {
@@ -61,6 +63,13 @@ func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node,
 }
 
 func (tb *Toolbox) Profile() string { return tb.profile }
+
+// SetVerdictStore attaches the lean Formal Law Book & Paid Verdict Store to Toolbox.
+func (tb *Toolbox) SetVerdictStore(vs *verdictstore.Store) {
+	tb.mu.Lock()
+	tb.verdictStore = vs
+	tb.mu.Unlock()
+}
 
 // SetDataDir records the active profile dataDir on Toolbox.
 func (tb *Toolbox) SetDataDir(dir string) {
@@ -124,40 +133,42 @@ func (tb *Toolbox) currentBackup() *backup.Manager {
 }
 
 // ListTools returns the canonical MECE catalog visible to the active MCP tool profile
-// (`memory` = 5 provable-memory tools default; `agent` = 7 tools; `operator` = 8 tools).
+// (`judge` = 5 Glass Wall Robot Judge tools default; `memory` = 5 legacy tools; `agent` = 7; `operator` = 9).
 func (tb *Toolbox) ListTools() []ToolSpec {
-	all := []ToolSpec{
-		// Core 5-tool Provable Memory profile (default):
-		{Name: "recall", Profile: "memory", Description: "Search Spaces using deterministic lexical recall (BM25 + graph), time-travel, or Knowledge DAG lineage."},
-		{Name: "remember", Profile: "memory", Description: "Save, update, supersede, or contradict a single provenance-signed fact or file in a Space."},
-		{Name: "groundedAnswer", Profile: "memory", Description: "Verify claims against recalled fragments (quote + Google Mangle Datalog), strip hallucinations, and emit a nektarr1.* receipt."},
-		{Name: "verify", Profile: "memory", Description: "Verify any Memory Receipt (nektarr1.*) or generate standalone .receipt.json / SPV / MMR / selective-disclosure proofs."},
-		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned Spaces, anchoring, shredding, and archive export/import."},
-		// Extended Network / Node tools (`agent` & `operator` profiles):
+	judgeCore := []ToolSpec{
+		{Name: "assert_fact", Profile: "judge", Description: "Commit strict ground Mangle atoms or typed CanonicalAssertions with transactional schema/consistency gates."},
+		{Name: "commit_rule", Profile: "judge", Description: "Commit stratified Horn clauses or v2 PolicyDAG rules with conflict and monotonicity checks."},
+		{Name: "adjudicate", Profile: "judge", Description: "Run pure keyless CLKA/GGM Robot Judge adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
+		{Name: "verify", Profile: "judge", Description: "Verify .receipt.json AuditBundles, nektarr1.* tokens, or signed .zip Law Book archives offline."},
+		{Name: "ledger", Profile: "judge", Description: "Inspect Law Book roots, AdjudicationTransition chains, GGM KeyRings, .zip export, and L1 NektarAutomaton covenants."},
+	}
+	legacyMem := []ToolSpec{
+		{Name: "recall", Profile: "memory", Description: "Search ledgers using deterministic lexical recall, time-travel, or Knowledge DAG lineage."},
+		{Name: "remember", Profile: "memory", Description: "Save, update, supersede, or contradict a provenance-signed record."},
+		{Name: "groundedAnswer", Profile: "memory", Description: "Verify claims against recalled fragments (exact + Google Mangle Datalog) and issue a signed nektarr1.* receipt."},
+		{Name: "verify", Profile: "memory", Description: "Verify any receipt (nektarr1.*) or generate standalone .receipt.json / SPV / MMR / selective-disclosure proofs."},
+		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned ledgers, anchoring, shredding, and archive export/import."},
+	}
+	extended := []ToolSpec{
 		{Name: "network", Profile: "agent", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
 		{Name: "node", Profile: "agent", Description: "Inspect active network profile, wallet balance, SpendGuard limits, funding/faucet, approvals, or run node health diagnostics."},
-		// Operator-only tool:
-		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and policy authorization."},
+	}
+	opOnly := []ToolSpec{
+		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and PolicyDAG authorization."},
+		{Name: "store", Profile: "operator", Description: "Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369 + BRC-105)."},
 	}
 	switch tb.profile {
+	case "judge":
+		return judgeCore
 	case "memory":
-		out := make([]ToolSpec, 0, 5)
-		for _, t := range all {
-			if t.Profile == "memory" {
-				out = append(out, t)
-			}
-		}
-		return out
+		return legacyMem
 	case "agent":
-		out := make([]ToolSpec, 0, 7)
-		for _, t := range all {
-			if t.Profile == "memory" || t.Profile == "agent" {
-				out = append(out, t)
-			}
-		}
+		return append(append([]ToolSpec(nil), legacyMem...), extended...)
+	default: // "operator"
+		out := append([]ToolSpec(nil), judgeCore...)
+		out = append(out, extended...)
+		out = append(out, opOnly...)
 		return out
-	default:
-		return all
 	}
 }
 
@@ -221,7 +232,13 @@ func callTypedTool[In any, Out any](ctx context.Context, rawArgs json.RawMessage
 
 func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessage) (any, error) {
 	return map[string]func(context.Context, json.RawMessage) (any, error){
-		// Canonical MECE tools (5 memory + 2 agent + 1 operator):
+		// 5 Glass Wall Robot Judge Governor tools (`judge` default profile) + `store`:
+		"assert_fact": tb.callAssertFactTool,
+		"commit_rule": tb.callCommitRuleTool,
+		"adjudicate":  tb.callAdjudicateTool,
+		"ledger":      tb.callLedgerTool,
+		"store":       tb.callStoreTool,
+		// Legacy MECE tools + shared verify/network/node/security:
 		"recall":         tb.callRecallTool,
 		"remember":       tb.callRememberTool,
 		"groundedAnswer": tb.callGroundedAnswerTool,

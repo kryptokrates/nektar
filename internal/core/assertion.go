@@ -32,6 +32,7 @@ type AssertionQualifier struct {
 // CanonicalAssertion commits a structured proposition (Subject, Predicate, Object, ObjectType,
 // Polarity, Deontic, Quantifier, Temporal, Qualifiers) inside fragment K_i's MPE tree under "assert/<04d>".
 type CanonicalAssertion struct {
+	ID            string               `json:"id,omitempty"`
 	Index         int                  `json:"index"`
 	Subject       string               `json:"subject"`
 	SubjectType   string               `json:"subjectType,omitempty"`
@@ -42,6 +43,8 @@ type CanonicalAssertion struct {
 	Deontic       string               `json:"deontic,omitempty"`    // "" | "obligation" | "prohibition" | "recommendation" | "permission"
 	Quantifier    string               `json:"quantifier,omitempty"` // "" | "universal" | "partial" | "exact"
 	Temporal      string               `json:"temporal,omitempty"`
+	ValidFromMS   int64                `json:"validFromMs,omitempty"`
+	ValidToMS     int64                `json:"validToMs,omitempty"`
 	Qualifiers    []AssertionQualifier `json:"qualifiers,omitempty"`
 	EvidenceRef   string               `json:"evidenceRef,omitempty"`
 	AssertionHash string               `json:"assertionHash"`
@@ -87,6 +90,7 @@ func CanonicalizeQualifiers(qs []AssertionQualifier) []AssertionQualifier {
 
 // NormalizeAssertion returns a canonically normalized copy of a with its AssertionHash populated.
 func NormalizeAssertion(a CanonicalAssertion) CanonicalAssertion {
+	a.ID = strings.TrimSpace(a.ID)
 	a.Subject = normalizeClaimWhitespace(a.Subject)
 	a.SubjectType = strings.ToLower(normalizeClaimWhitespace(a.SubjectType))
 	a.Predicate = strings.ToLower(normalizeClaimWhitespace(a.Predicate))
@@ -106,6 +110,9 @@ func NormalizeAssertion(a CanonicalAssertion) CanonicalAssertion {
 	a.Qualifiers = CanonicalizeQualifiers(a.Qualifiers)
 	a.EvidenceRef = strings.TrimSpace(a.EvidenceRef)
 	a.AssertionHash = ComputeAssertionHash(a)
+	if a.ID == "" {
+		a.ID = "A" + a.AssertionHash[:12]
+	}
 	return a
 }
 
@@ -151,7 +158,55 @@ func ComputeAssertionHash(a CanonicalAssertion) string {
 			Field([]byte(strings.ToLower(q.Value))),
 		)
 	}
+	if a.ValidFromMS > 0 || a.ValidToMS > 0 {
+		vf := uint64(max(a.ValidFromMS, 0))
+		vt := uint64(max(a.ValidToMS, 0))
+		parts = append(parts, U64LE(vf), U64LE(vt))
+	}
 	return ToHex(DSHA256(Concat(parts...)))
+}
+
+// ToMangleAtoms materializes a CanonicalAssertion into deterministic ground Mangle Datalog atoms:
+//   - assertion(ID, Subject, SubjectType, Predicate, Object, ObjectType, Polarity, ValidFromMS, ValidToMS)
+//   - <predicate>(Subject, Object) when Predicate is a valid lowercase Mangle identifier and Polarity=="affirmative"
+//   - assertion_qualifier(ID, Key, Value) for each canonical qualifier
+func (a CanonicalAssertion) ToMangleAtoms() []string {
+	norm := NormalizeAssertion(a)
+	if norm.Subject == "" || norm.Predicate == "" || norm.Object == "" {
+		return nil
+	}
+	subjType := norm.SubjectType
+	if subjType == "" {
+		subjType = "entity"
+	}
+	atoms := []string{
+		fmt.Sprintf("assertion(%q, %q, %q, %q, %q, %q, %q, %d, %d)",
+			norm.ID, norm.Subject, subjType, norm.Predicate, norm.Object, norm.ObjectType, norm.Polarity, norm.ValidFromMS, norm.ValidToMS),
+	}
+	if norm.Polarity == "affirmative" && isValidMangleIdent(norm.Predicate) {
+		atoms = append(atoms, fmt.Sprintf("%s(%q, %q)", norm.Predicate, norm.Subject, norm.Object))
+	}
+	for _, q := range norm.Qualifiers {
+		atoms = append(atoms, fmt.Sprintf("assertion_qualifier(%q, %q, %q)", norm.ID, q.Key, q.Value))
+	}
+	return atoms
+}
+
+func isValidMangleIdent(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	if s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func computePrivateAssertionCommitment(blindingToken [32]byte, index int, assertionHashHex string) string {

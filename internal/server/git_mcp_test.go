@@ -34,7 +34,7 @@ func newGitMCPTestApp(t *testing.T) (*App, *memory.Service, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := NewApp(mem, Config{})
+	app, err := NewApp(mem, Config{ToolProfile: "memory"})
 	if err != nil {
 		t.Fatal(err)
 	}

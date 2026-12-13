@@ -373,6 +373,8 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		AllowedAgentPubKeys: parseCSVEnv("NEKTAR_ALLOWED_AGENT_PUBKEYS"),
 		ToolProfile:         resolveDefaultToolProfile(),
 		ToolPrices:          parseToolPricesEnv(os.Getenv("NEKTAR_TOOL_PRICES")),
+		VerdictPriceSats:    envUint64("NEKTAR_VERDICT_PRICE_SATS", 0),
+		CheckoutHMACSecret:  strings.TrimSpace(os.Getenv("NEKTAR_CHECKOUT_HMAC_SECRET")),
 		Hub:                 st.hubNode,
 		OverlayOrigin:       overlayOrigin,
 		Discovery:           st.rt.disc,

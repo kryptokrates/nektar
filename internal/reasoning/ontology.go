@@ -160,6 +160,11 @@ func writeBuiltinOntologyDecls(b *strings.Builder) {
 	b.WriteString("Decl modal_triple(K, Q, S, P, O).\n")
 	b.WriteString("Decl same_as(X, Y).\n")
 	b.WriteString("Decl different_from(X, Y).\n")
+	b.WriteString("Decl assertion(ID, Subj, SubjType, Pred, Obj, ObjType, Pol, ValidFrom, ValidTo).\n")
+	b.WriteString("Decl assertion_qualifier(ID, Key, Val).\n")
+	b.WriteString("Decl predicate_schema(Pred, SubjType, ObjType).\n")
+	b.WriteString("Decl asserted_fact(Key, Val, Epoch).\n")
+	b.WriteString("Decl retracted_key(Key, Epoch).\n")
 }
 
 // CompileAxiom compiles one DL-Lite / OWL 2 RL / deontic OntologyAxiom into deterministic,
@@ -341,10 +346,13 @@ func CheckOntologyConsistency(facts []string, rules []string) (*ConsistencyRepor
 	}
 	rep := &ConsistencyReport{Consistent: true}
 	for atomStr := range derived {
-		if strings.HasPrefix(atomStr, "ontology_conflict(") {
+		switch {
+		case strings.HasPrefix(atomStr, "ontology_conflict("),
+			strings.HasPrefix(atomStr, "schema_violation("),
+			strings.HasPrefix(atomStr, "policy_conflict("):
 			rep.Conflicts = append(rep.Conflicts, atomStr)
 			rep.Consistent = false
-		} else if strings.HasPrefix(atomStr, "deontic_violation(") {
+		case strings.HasPrefix(atomStr, "deontic_violation("):
 			rep.DeonticViolations = append(rep.DeonticViolations, atomStr)
 			rep.Consistent = false
 		}

@@ -38,30 +38,38 @@ func syncBuildVersion() {
 	Version = buildinfo.CleanVersion()
 }
 
-// defaultCLICommands defines the 9 core Provable Agent Memory commands shown in `nektar --help`.
+// defaultCLICommands defines the core Robot Judge commands shown in `nektar --help`.
 var defaultCLICommands = []string{
 	"serve", "up", "down",
-	"remember", "recall", "prove", "verify",
+	"assert", "rule", "policy", "clearance", "adjudicate", "verify", "ledger",
 	"status", "wallet",
 }
 
 // canonicalCLICommands registers all user-callable top-level CLI commands (core + extended).
 var canonicalCLICommands = map[string]func([]string) error{
-	"serve":    cmdServe,
-	"up":       cmdUp,
-	"down":     cmdStop,
-	"remember": cmdRemember,
-	"recall":   cmdRecall,
-	"trace":    cmdTrace,
-	"prove":    cmdProve,
-	"verify":   cmdVerify,
-	"status":   cmdStatus,
-	"wallet":   cmdWallet,
-	"mem":      cmdMem,
-	"doctor":   cmdDoctor,
-	"hub":      cmdHub,
-	"handle":   cmdHandle,
-	"ops":      cmdOps,
+	"serve":      cmdServe,
+	"up":         cmdUp,
+	"down":       cmdStop,
+	"assert":     cmdAssert,
+	"rule":       cmdRule,
+	"policy":     cmdPolicy,
+	"clearance":  cmdClearance,
+	"adjudicate": cmdAdjudicate,
+	"verify":     cmdVerify,
+	"ledger":     cmdLedger,
+	"status":     cmdStatus,
+	"wallet":     cmdWallet,
+	"automaton":  cmdAutomaton,
+	"store":      cmdStore,
+	"remember":   cmdRemember,
+	"recall":     cmdRecall,
+	"prove":      cmdProve,
+	"trace":      cmdTrace,
+	"mem":        cmdMem,
+	"doctor":     cmdDoctor,
+	"hub":        cmdHub,
+	"handle":     cmdHandle,
+	"ops":        cmdOps,
 }
 
 // runtimeEntrypoints preserves machine-invoked protocol/infra entrypoints
@@ -140,34 +148,42 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`nektar v0.2 — Provable memory & offline-verifiable receipts for AI agents
+	fmt.Println(`nektar v0.4 — Robot Judge & Proof-Carrying Datalog Merkle Automaton on BSV
 
 Usage: nektar <command> [flags]
 
 Server & Daemon:
-  serve       Run Nektar MCP & HTTP server in foreground (127.0.0.1:18420 mainnet | :18430 testnet)
+  serve       Run Nektar Glass Wall MCP & HTTP server (127.0.0.1:18420 mainnet | :18430 testnet)
   up          Start background Nektar daemon (follows BSV Wallet or Mainnet; --testnet | --offline)
   down        Stop running background Nektar daemon (--uninstall-service)
 
-Provable Memory Loop (remember -> anchor -> prove -> verify):
-  remember    Store a signed memory fact or file (auto-batched to BSV)
-  recall      Search memories with BM25 + graph + time-travel recall
-  prove       Generate a standalone third-party receipt file (.receipt.json) for a query or token
-  verify      Verify a .receipt.json proof, Space .zip archive, or nektarr1.* token offline
+Robot Judge Law Book & Adjudication Loop (assert -> rule -> adjudicate -> verify):
+  assert      Commit strict ground Mangle atoms into a GGM-encrypted Law Book (rejects prose)
+  rule        Commit stratified Mangle Horn clauses into a per-tier RulesDAG
+  policy      Commit a Merkle-committed v2 PolicyDAG with forbid-completeness & conflict sweep
+  clearance   Issue a signed multi-shard, epoch-bounded GGM binary-HKDF KeyRing
+  adjudicate  Run pure keyless adjudication emitting PROVEN, DENIED, or UNPROVABLE + .receipt.json
+  verify      Verify a .receipt.json AuditBundle, .zip Law Book, or nektarr1.* token offline
+  ledger      Inspect Law Book roots, AdjudicationTransition chain, export/verify .zip, or anchor
 
 Node & Funding:
-  status      Show live node identity, network, wallet balance & anchored Memories
+  status      Show live node identity, network, wallet balance & anchored Law Books
   wallet      BRC-100 wallet & network profile: status | address | fund | sync | sweep | network
 
-Run 'nektar <command> --help' for options, or 'nektar help --all' for Git VCS (mem) & hub commands.`)
+Run 'nektar <command> --help' for options, or 'nektar help --all' for automaton, store, VCS & hub commands.`)
 }
 
 func printUsageAll() {
 	printUsage()
 	fmt.Println(`
-Hubs, Git VCS, Traces & Diagnostics:
-  trace       Inspect hash-chained Execution Traces and Note lineage (` + "`nektar trace --help`" + `)
-  mem         Git-style Memory VCS, branches, merge, diff & export (` + "`nektar mem --help`" + `)
+Covenants, Formal Store, Legacy VCS & Infrastructure:
+  automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
+  store       Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369): catalog | publish | order | complete
+  remember    Low-level signed fragment commit into a shard
+  recall      Low-level deterministic shard fragment lookup
+  prove       Generate a standalone third-party .receipt.json bundle for a fragment or token
+  trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)
+  mem         Git-style shard VCS, branches, merge, diff & export (` + "`nektar mem --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status
   handle      Human identity (<name>@nektar.run): claim | show | resolve | rotate
@@ -178,7 +194,7 @@ func resolveDefaultToolProfile() string {
 	if p := strings.TrimSpace(os.Getenv("NEKTAR_TOOL_PROFILE")); p != "" {
 		return p
 	}
-	return "memory"
+	return "judge"
 }
 
 func envOr(key, fallback string) string {

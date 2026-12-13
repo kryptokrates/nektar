@@ -40,15 +40,15 @@ func captureOutput(t *testing.T, fn func()) string {
 }
 
 func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
-	// 1. Default `nektar --help` surface MUST be the 9 core commands,
+	// 1. Default `nektar --help` surface MUST be the 12 core Robot Judge commands,
 	// while `nektar help --all` exposes the full extended command catalog.
 	wantDefault := []string{
 		"serve", "up", "down",
-		"remember", "recall", "prove", "verify",
+		"assert", "rule", "policy", "clearance", "adjudicate", "verify", "ledger",
 		"status", "wallet",
 	}
 	wantExtended := []string{
-		"trace", "mem", "doctor", "hub", "handle", "ops",
+		"automaton", "store", "remember", "recall", "prove", "trace", "mem", "doctor", "hub", "handle", "ops",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -90,6 +90,14 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"serve", "--help"},
 		{"up", "--help"},
 		{"down", "--help"},
+		{"assert", "--help"},
+		{"rule", "--help"},
+		{"policy", "--help"},
+		{"clearance", "--help"},
+		{"adjudicate", "--help"},
+		{"ledger", "--help"},
+		{"automaton", "--help"},
+		{"store", "--help"},
 		{"remember", "--help"},
 		{"recall", "--help"},
 		{"prove", "--help"},

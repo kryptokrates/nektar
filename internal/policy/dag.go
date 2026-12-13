@@ -36,23 +36,61 @@ type PolicyRuleInclusion struct {
 	Proof     *core.MerkleProof `json:"proof"`
 }
 
-// PolicyDAGProof is a self-contained, Merkle-committed deductive authorization proof (§14).
+// PolicyDAGProof is a self-contained, zero-omission Merkle-committed deductive authorization proof (§14).
+// Committing both AllRulesRoot and ForbidRulesRoot (+ exact counts) into RootHex prevents a malicious
+// prover from omitting any forbid/negated-stratum clause when verifying !forbid(...) offline.
 type PolicyDAGProof struct {
-	RootHex    string                         `json:"rootHex"`
-	GoalAtom   string                         `json:"goalAtom"`
-	Derivation *reasoning.DerivationStep      `json:"derivation"`
-	Rules      map[string]PolicyRuleInclusion `json:"rules"`
+	RootHex            string                         `json:"rootHex"`
+	AllRulesRootHex    string                         `json:"allRulesRootHex"`
+	AllRulesCount      int                            `json:"allRulesCount"`
+	ForbidRulesRootHex string                         `json:"forbidRulesRootHex"`
+	ForbidRulesCount   int                            `json:"forbidRulesCount"`
+	ContextAttrs       map[string]string              `json:"contextAttrs,omitempty"`
+	GoalAtom           string                         `json:"goalAtom"`
+	Derivation         *reasoning.DerivationStep      `json:"derivation"`
+	Rules              map[string]PolicyRuleInclusion `json:"rules"`
+	ForbidRules        []PolicyRuleInclusion          `json:"forbidRules,omitempty"`
 }
 
 // PolicyDAG is an immutable, Merkle-committed Mangle Horn-clause policy graph (§14).
 type PolicyDAG struct {
-	rules          []string
-	committedRules []reasoning.CommittedRule
-	inclusions     map[string]PolicyRuleInclusion
-	rootBytes      []byte
-	rootHex        string
+	rules            []string
+	committedRules   []reasoning.CommittedRule
+	inclusions       map[string]PolicyRuleInclusion
+	allRulesRoot     []byte
+	allRulesRootHex  string
+	forbidRules      []PolicyRuleInclusion
+	forbidRoot       []byte
+	forbidRootHex    string
+	rootBytes        []byte
+	rootHex          string
 
 	cache *lru.Cache[string, bool]
+}
+
+func safeU32Count(n int) uint32 {
+	if n <= 0 {
+		return 0
+	}
+	return uint32(min(n, 1<<31-1))
+}
+
+func computePolicyDAGTopRoot(allRoot []byte, allCount int, forbidRoot []byte, forbidCount int) []byte {
+	ar := allRoot
+	if len(ar) != 32 {
+		ar = make([]byte, 32)
+	}
+	fr := forbidRoot
+	if len(fr) != 32 {
+		fr = make([]byte, 32)
+	}
+	return core.DSHA256(core.Concat(
+		core.TagPolicyDAGRootV2,
+		ar,
+		core.U32LE(safeU32Count(allCount)),
+		fr,
+		core.U32LE(safeU32Count(forbidCount)),
+	))
 }
 
 func computePolicyRuleLeaf(index int, ruleHash string) []byte {
@@ -228,16 +266,30 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 		}
 	}
 	collect(step)
+	var ctxCopy map[string]string
+	if len(ctxAttrs) > 0 {
+		ctxCopy = make(map[string]string, len(ctxAttrs))
+		for k, v := range ctxAttrs {
+			ctxCopy[k] = v
+		}
+	}
+	forbidCopy := append([]PolicyRuleInclusion(nil), d.forbidRules...)
 	return &PolicyDAGProof{
-		RootHex:    d.rootHex,
-		GoalAtom:   goal,
-		Derivation: step,
-		Rules:      usedRules,
+		RootHex:            d.rootHex,
+		AllRulesRootHex:    d.allRulesRootHex,
+		AllRulesCount:      len(d.rules),
+		ForbidRulesRootHex: d.forbidRootHex,
+		ForbidRulesCount:   len(d.forbidRules),
+		ContextAttrs:       ctxCopy,
+		GoalAtom:           goal,
+		Derivation:         step,
+		Rules:              usedRules,
+		ForbidRules:        forbidCopy,
 	}, true, nil
 }
 
 // VerifyPolicyDAGProof cryptographically verifies offline that proof derives permit(principal, action, resource)
-// exclusively from rules committed under expectedRootHex (§14).
+// exclusively from rules committed under expectedRootHex (§14), with zero forbid-stratum omission and full ctxAttrs binding.
 func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, principal Principal, action string, resource Resource) error {
 	if proof == nil || proof.Derivation == nil {
 		return errors.New("policy: missing PolicyDAGProof or derivation")
@@ -249,7 +301,29 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 	if err != nil || len(rootBytes) != 32 {
 		return errors.New("policy: invalid 32-byte expected PolicyDAG root")
 	}
-	facts, wantGoal := buildPolicyRequestFacts(principal, action, resource)
+	allRootBytes, err := hex.DecodeString(strings.TrimSpace(proof.AllRulesRootHex))
+	if err != nil || len(allRootBytes) != 32 || proof.AllRulesCount <= 0 {
+		return errors.New("policy: invalid AllRulesRoot commitment in PolicyDAGProof")
+	}
+	forbidRootBytes, err := hex.DecodeString(strings.TrimSpace(proof.ForbidRulesRootHex))
+	if err != nil || len(forbidRootBytes) != 32 || proof.ForbidRulesCount < 0 {
+		return errors.New("policy: invalid ForbidRulesRoot commitment in PolicyDAGProof")
+	}
+	recomputedTop := computePolicyDAGTopRoot(allRootBytes, proof.AllRulesCount, forbidRootBytes, proof.ForbidRulesCount)
+	if !strings.EqualFold(core.ToHex(recomputedTop), strings.TrimSpace(expectedRootHex)) {
+		return errors.New("policy: PolicyDAGProof top root does not match committed (AllRulesRoot, ForbidRulesRoot)")
+	}
+	if len(proof.ForbidRules) != proof.ForbidRulesCount {
+		return fmt.Errorf("policy: forbid stratum omission detected (got %d forbid rules, committed %d)", len(proof.ForbidRules), proof.ForbidRulesCount)
+	}
+	if proof.ForbidRulesCount == 0 {
+		zero := make([]byte, 32)
+		if !strings.EqualFold(proof.ForbidRulesRootHex, core.ToHex(zero)) {
+			return errors.New("policy: non-zero ForbidRulesRoot for zero forbid rules")
+		}
+	}
+
+	facts, wantGoal := buildPolicyRequestFactsWithContext(principal, action, resource, proof.ContextAttrs)
 	wantAtom, okG := reasoning.ParseGroundFact(wantGoal)
 	if !okG || proof.Derivation.DerivedAtom != wantAtom.String() {
 		return fmt.Errorf("policy: PolicyDAGProof goal %q != expected %q", proof.Derivation.DerivedAtom, wantGoal)
@@ -263,11 +337,28 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 			return fmt.Errorf("policy: rule hash mismatch for %q", inc.RuleText)
 		}
 		leaf := computePolicyRuleLeaf(inc.Index, inc.RuleHash)
-		if inc.Proof == nil || inc.BatchSize <= 0 || len(inc.Proof.Siblings) != core.HeightForLeafCount(inc.BatchSize) {
+		if inc.Proof == nil || inc.BatchSize != proof.AllRulesCount || len(inc.Proof.Siblings) != core.HeightForLeafCount(inc.BatchSize) {
 			return fmt.Errorf("policy: invalid Merkle proof shape for rule %s", rh)
 		}
-		if !core.VerifyProof(leaf, inc.Proof, rootBytes) {
+		if !core.VerifyProof(leaf, inc.Proof, allRootBytes) {
 			return fmt.Errorf("policy: Merkle inclusion proof failed for rule %s", rh)
+		}
+	}
+	seenForbidIdx := make(map[int]bool, proof.ForbidRulesCount)
+	for _, inc := range proof.ForbidRules {
+		if inc.Index < 0 || inc.Index >= proof.ForbidRulesCount || seenForbidIdx[inc.Index] {
+			return fmt.Errorf("policy: duplicate or out-of-range forbid rule index %d", inc.Index)
+		}
+		seenForbidIdx[inc.Index] = true
+		if reasoning.ComputeRuleHash(inc.RuleText) != inc.RuleHash {
+			return fmt.Errorf("policy: forbid rule hash mismatch for %q", inc.RuleText)
+		}
+		leaf := computePolicyRuleLeaf(inc.Index, inc.RuleHash)
+		if inc.Proof == nil || inc.BatchSize != proof.ForbidRulesCount || len(inc.Proof.Siblings) != core.HeightForLeafCount(inc.BatchSize) {
+			return fmt.Errorf("policy: invalid Merkle proof shape for forbid rule %s", inc.RuleHash)
+		}
+		if !core.VerifyProof(leaf, inc.Proof, forbidRootBytes) {
+			return fmt.Errorf("policy: Merkle inclusion proof failed for forbid rule %s", inc.RuleHash)
 		}
 	}
 	factVer := func(ref reasoning.FragmentRef, expectedHDP string, atom string) error {
@@ -291,9 +382,19 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 		}
 		return nil
 	}
+	ruleDedup := make(map[string]bool, len(proof.Rules)+len(proof.ForbidRules))
 	var allRuleStrs []string
 	for _, inc := range proof.Rules {
-		allRuleStrs = append(allRuleStrs, inc.RuleText)
+		if !ruleDedup[inc.RuleHash] {
+			ruleDedup[inc.RuleHash] = true
+			allRuleStrs = append(allRuleStrs, inc.RuleText)
+		}
+	}
+	for _, inc := range proof.ForbidRules {
+		if !ruleDedup[inc.RuleHash] {
+			ruleDedup[inc.RuleHash] = true
+			allRuleStrs = append(allRuleStrs, inc.RuleText)
+		}
 	}
 	var allFactStrs []string
 	for _, cf := range facts {

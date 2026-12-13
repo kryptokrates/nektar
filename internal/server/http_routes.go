@@ -39,7 +39,8 @@ func (a *App) buildMux() http.Handler {
 	a.registerDiscoveryAndToolRoutes(mux)
 	a.registerNetworkRoutes(mux)
 
-	// 4. Memory, Grounding, Ontology, CLKA Lattice, Bsecret Vault, BRC-167 CHIRP & Receipts REST API.
+	// 4. Robot Judge Glass Wall, Law Book, Adjudicate, Render, Automaton, VerdictStore & Memory REST API.
+	a.registerRobotJudgeRoutes(mux)
 	a.registerMemoryRESTRoutes(mux)
 	a.registerSecurityTrustRoutes(mux)
 	a.registerGovernanceRoutes(mux)
@@ -78,7 +79,7 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 			switch {
 			case p == "/v1/capsules/inspect" || p == "/v1/capsules/import" ||
 				p == "/v1/memories/inspect-capsule" || p == "/v1/memories/import" ||
-				p == "/v1/verify/archive" ||
+				p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
 				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Space archive / CHIRP uploads
 			case (strings.HasPrefix(p, "/v1/repos/") || strings.HasPrefix(p, "/v1/memories/")) && strings.HasSuffix(p, "/commit"):
@@ -458,6 +459,9 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("HEAD /assets/", serveUI)
 	mux.HandleFunc("GET /{$}", serveUI)
 	mux.HandleFunc("GET /index.html", serveUI)
+	mux.HandleFunc("GET /lawbook", serveUI)
+	mux.HandleFunc("GET /adjudicate", serveUI)
+	mux.HandleFunc("GET /ledger", serveUI)
 	mux.HandleFunc("GET /spaces", serveUI)
 	mux.HandleFunc("GET /apps", serveUI)
 	mux.HandleFunc("GET /welcome", serveUI)
@@ -469,7 +473,7 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 }
 
 func isDashboardSPARoute(p string) bool {
-	if p == "/" || p == "/spaces" || p == "/apps" || p == "/welcome" || p == "/memories" || p == "/telemetry" || p == "/m" {
+	if p == "/" || p == "/lawbook" || p == "/adjudicate" || p == "/ledger" || p == "/spaces" || p == "/apps" || p == "/welcome" || p == "/memories" || p == "/telemetry" || p == "/m" {
 		return true
 	}
 	return strings.HasPrefix(p, "/m/") || strings.HasPrefix(p, "/verify/")

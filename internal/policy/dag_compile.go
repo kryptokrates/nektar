@@ -159,15 +159,121 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 			Proof:     mp,
 		}
 	}
+	forbidRules, forbidRoot, err := buildForbidStratumInclusions(normRules)
+	if err != nil {
+		return nil, err
+	}
+	topRoot := computePolicyDAGTopRoot(tree.Root, len(normRules), forbidRoot, len(forbidRules))
 	c, _ := lru.New[string, bool](4096)
 	return &PolicyDAG{
-		rules:          normRules,
-		committedRules: committed,
-		inclusions:     inclusions,
-		rootBytes:      tree.Root,
-		rootHex:        core.ToHex(tree.Root),
-		cache:          c,
+		rules:           normRules,
+		committedRules:  committed,
+		inclusions:      inclusions,
+		allRulesRoot:    tree.Root,
+		allRulesRootHex: core.ToHex(tree.Root),
+		forbidRules:     forbidRules,
+		forbidRoot:      forbidRoot,
+		forbidRootHex:   core.ToHex(forbidRoot),
+		rootBytes:       topRoot,
+		rootHex:         core.ToHex(topRoot),
+		cache:           c,
 	}, nil
+}
+
+type parsedDAGRule struct {
+	text   string
+	clause ast.Clause
+}
+
+func collectNegStratumRuleTexts(normRules []string) []string {
+	parsed := make([]parsedDAGRule, 0, len(normRules))
+	negPreds := map[string]bool{"forbid": true, "policy_conflict": true}
+	for _, rt := range normRules {
+		u, err := parse.Unit(strings.NewReader(rt + "\n"))
+		if err != nil || len(u.Clauses) != 1 {
+			continue
+		}
+		cl := u.Clauses[0]
+		parsed = append(parsed, parsedDAGRule{text: rt, clause: cl})
+		for _, pr := range cl.Premises {
+			if na, ok := pr.(ast.NegAtom); ok {
+				negPreds[na.Atom.Predicate.Symbol] = true
+			}
+		}
+	}
+	expandNegStratumPreds(parsed, negPreds)
+	var out []string
+	for _, pr := range parsed {
+		if negPreds[pr.clause.Head.Predicate.Symbol] {
+			out = append(out, pr.text)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func expandNegStratumPreds(parsed []parsedDAGRule, negPreds map[string]bool) {
+	for changed := true; changed; {
+		changed = false
+		for _, pr := range parsed {
+			if !negPreds[pr.clause.Head.Predicate.Symbol] {
+				continue
+			}
+			for _, prem := range pr.clause.Premises {
+				sym := premisePredSym(prem)
+				if sym != "" && !negPreds[sym] {
+					negPreds[sym] = true
+					changed = true
+				}
+			}
+		}
+	}
+}
+
+func premisePredSym(prem ast.Term) string {
+	switch v := prem.(type) {
+	case ast.Atom:
+		return v.Predicate.Symbol
+	case ast.NegAtom:
+		return v.Atom.Predicate.Symbol
+	default:
+		return ""
+	}
+}
+
+// buildForbidStratumInclusions computes the transitive closure of all rules deriving `forbid`,
+// `policy_conflict`, or any predicate referenced under negation (`!p(...)`) in the PolicyDAG,
+// committing them into a dedicated ForbidRulesRoot so no prover can ever omit a negative-stratum clause.
+func buildForbidStratumInclusions(normRules []string) ([]PolicyRuleInclusion, []byte, error) {
+	forbidTexts := collectNegStratumRuleTexts(normRules)
+	if len(forbidTexts) == 0 {
+		return nil, make([]byte, 32), nil
+	}
+	leaves := make([][]byte, len(forbidTexts))
+	for i, rt := range forbidTexts {
+		leaves[i] = computePolicyRuleLeaf(i, reasoning.ComputeRuleHash(rt))
+	}
+	tree, err := core.BuildTree(leaves)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]PolicyRuleInclusion, len(forbidTexts))
+	for i, rt := range forbidTexts {
+		mp, pErr := core.ComputeMerkleProof(leaves, i)
+		if pErr != nil {
+			return nil, nil, pErr
+		}
+		rh := reasoning.ComputeRuleHash(rt)
+		out[i] = PolicyRuleInclusion{
+			Index:     i,
+			BatchSize: len(forbidTexts),
+			RuleText:  rt,
+			RuleHash:  rh,
+			LeafHex:   core.ToHex(leaves[i]),
+			Proof:     mp,
+		}
+	}
+	return out, tree.Root, nil
 }
 
 // ProvePolicyDAGLevelIsolation structurally verifies that every clause deriving `permit` for read/disclose

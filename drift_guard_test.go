@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// TestNoLegacyTerminologyDrift enforces Phase P7 positioning and documentation hygiene:
-// retired dependencies, deleted ZK/proxy subsystems, and obsolete 3-tier UI labels must
-// never reappear across user-facing docs, skills, plugins, site pages, or UI source files.
+// TestNoLegacyTerminologyDrift enforces Robot Judge v0.4 positioning and documentation hygiene:
+// retired dependencies, deleted consumer/neural/ZK/proxy subsystems, and obsolete UI labels must
+// never reappear across user-facing docs, site pages, or UI source files.
 func TestNoLegacyTerminologyDrift(t *testing.T) {
 	banned := []string{
 		"Cedar",
@@ -31,6 +31,14 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"PLONK",
 		"L0 LLM Proxy",
 		"NKTCAP1",
+		"agenthooks",
+		"goredact",
+		"prose/v3",
+		"bge-m3",
+		"gemma3:4b",
+		"Silo Harvester",
+		"mangle_lite",
+		"dag_lite",
 	}
 	bannedPatterns := []*regexp.Regexp{
 		regexp.MustCompile(`\.nkt\b`),
@@ -47,10 +55,6 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"docs",
 		"ui",
 		"site",
-		"skills",
-		".cursor-plugin",
-		".claude-plugin",
-		"integrations",
 		"packaging",
 		"internal/server/app_assets",
 	}

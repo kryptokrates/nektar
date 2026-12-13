@@ -50,11 +50,11 @@
     <main class="verify-stage">
       <div>
         <h1 style="margin: 0 0 8px; font-size: clamp(1.75rem, 3.6vw, 2.35rem); letter-spacing: -0.035em;">
-          Check a <span style="color: var(--amber)">.receipt.json</span> or Space <span style="color: var(--amber)">.zip</span> in your browser
+          Verify a <span style="color: var(--amber)">.receipt.json</span> or Law Book <span style="color: var(--amber)">.zip</span> offline
         </h1>
         <p style="margin: 0; color: var(--mut); max-width: 64ch;">
-          Drop a receipt made with <code>nektar prove</code> or a Space archive made with <code>nektar share</code>. Your browser runs the same verifier code as
-          <code>nektar verify</code> offline, so you can see whether any note or claim was changed after it was saved.
+          Drop a verdict receipt made with <code>nektar adjudicate</code> or a signed Law Book snapshot made with <code>nektar ledger export</code>.
+          Your browser runs the exact same canonical Google Mangle &amp; SPV engine as <code>nektar verify</code> — 100% offline.
           Nothing is uploaded anywhere.
         </p>
       </div>
@@ -64,7 +64,7 @@
         <textarea
           id="bundle-input"
           class="verify-textarea mono"
-          placeholder="Drop a .receipt.json proof or a Space .zip archive here, paste receipt JSON, or load the sample below…"
+          placeholder="Drop a .receipt.json verdict proof or a signed Law Book .zip archive here, paste receipt JSON, or load the sample below…"
         ></textarea>
         <input type="file" id="file-picker" accept=".json,.zip,application/json,application/zip" hidden />
         <div class="verify-btn-row">
@@ -148,11 +148,10 @@
         let seq = 0;
         const pending = new Map();
 
-        // Lazily boot the js/wasm verifier in a Web Worker (lite build prefetched on dragenter / idle;
-        // the full build with the language model is only fetched when a receipt needs it).
-        function getWorker(build) {
-          if (workers[build]) return workers[build];
-          const w = new Worker(build === 'full' ? './verify.worker.js?build=full' : './verify.worker.js');
+        // Lazily boot the single canonical js/wasm verifier in a Web Worker.
+        function getWorker() {
+          if (workers.main) return workers.main;
+          const w = new Worker('./verify.worker.js');
           w.onmessage = (e) => {
             const { id, result, error } = e.data || {};
             const p = pending.get(id);
@@ -160,14 +159,14 @@
             pending.delete(id);
             error ? p.reject(new Error(error)) : p.resolve(result);
           };
-          workers[build] = w;
+          workers.main = w;
           return w;
         }
-        function call(msg, build = 'lite') {
+        function call(msg) {
           const id = ++seq;
           return new Promise((resolve, reject) => {
             pending.set(id, { resolve, reject });
-            getWorker(build).postMessage({ id, ...msg });
+            getWorker().postMessage({ id, ...msg });
           });
         }
         const warm = () => { call({ warm: true }).catch(() => {}); };
@@ -266,12 +265,7 @@
           setStatus('warn', 'Checking…');
           resMeta.textContent = 'Loading verifier…';
           try {
-            let r = await call({ text: raw });
-            if (r && r.needsFullVerifier) {
-              setStatus('warn', 'Checking with the full verifier…');
-              resMeta.textContent = 'This receipt needs the language-model check · loading full verifier…';
-              r = await call({ text: raw }, 'full');
-            }
+            const r = await call({ text: raw });
             render(r, raw);
           } catch (err) {
             setStatus('bad', 'Verifier failed to load');
@@ -347,11 +341,14 @@
 
         async function verifyFile(f) {
           if (f.name.toLowerCase().endsWith('.zip')) {
-            setStatus('warn', 'Checking Space .zip archive…');
-            resMeta.textContent = 'Running offline WASM verifier…';
+            setStatus('warn', 'Checking signed Law Book .zip…');
+            resMeta.textContent = 'Running canonical mangle-go WASM verifier…';
             try {
               const b64 = bytesToBase64(await f.arrayBuffer());
-              const r = await call({ archiveBase64: b64 });
+              let r = await call({ lawBookBase64: b64, queryAtom: '' });
+              if (!r || (!r.ok && String(r.reason || '').includes('format'))) {
+                r = await call({ archiveBase64: b64 });
+              }
               renderArchive(r, f.name);
             } catch (err) {
               setStatus('bad', 'Verifier failed to load');

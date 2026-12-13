@@ -123,10 +123,16 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 		t.Fatalf("expected compact MECE MCP tools/list JSON (<= 18KB), got %d bytes", len(rawJSON))
 	}
 
-	// 2. Operator profile MUST expose exactly 8 MECE tools (7 agent + security).
+	// 2. Default `judge` profile MUST expose strictly the 5 Glass Wall Robot Judge Governor tools.
+	tbJudge := newMECETestToolbox(t, "")
+	if got := len(tbJudge.ListTools()); got != 5 {
+		t.Fatalf("expected exactly 5 Glass Wall judge tools, got %d", got)
+	}
+
+	// 2b. Operator profile MUST expose exactly 9 MECE tools (5 judge + 2 network/node + security + store).
 	tbOp := newMECETestToolbox(t, "operator")
-	if got := len(tbOp.ListTools()); got != 8 {
-		t.Fatalf("expected exactly 8 MECE operator tools, got %d", got)
+	if got := len(tbOp.ListTools()); got != 9 {
+		t.Fatalf("expected exactly 9 MECE operator tools, got %d", got)
 	}
 
 	// 3. POST /v1/verify/bundle verifies a standalone .receipt.json AuditBundle and rejects tampered bundles.

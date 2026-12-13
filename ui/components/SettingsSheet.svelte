@@ -85,9 +85,6 @@
   let hubs = $state<HubCatalogEntry[]>([])
   let addHubUrl = $state('')
   let hubBusy = $state('')
-  let embedModel = $state('')
-  let embedPct = $state(0)
-  let embedActive = $state(false)
   let showAdvanced = $state(false)
   let showDev = $state(false)
   let showRaw = $state(false)
@@ -109,12 +106,6 @@
   let govBusy = $state(false)
   let lastSyncedPolicyHash = $state('')
   let lastSyncedGovKey = $state('')
-
-  // Multi-device & peer sync status
-  let syncEnabled = $state<boolean>(true)
-  let syncStreamsCount = $state<number>(0)
-  let syncBusy = $state<boolean>(false)
-  let syncLoaded = $state<boolean>(false)
 
   // Advanced compliance, key horizon, quorum & deterministic retrieval state
   let activeJurisdictions = $state<JurisdictionId[]>(['global'])
@@ -386,61 +377,6 @@
     onToast('PolicyDAG rules copied')
   }
 
-  async function refreshDeviceSync() {
-    try {
-      const res = await operatorJSON<{ enabled?: boolean; subscriptions?: Array<{ active?: boolean }> }>(
-        'GET',
-        '/v1/sync/status',
-        undefined,
-        'Load sync status'
-      )
-      if (res?.ok && res.data) {
-        syncEnabled = res.data.enabled !== false
-        syncStreamsCount = (res.data.subscriptions ?? []).filter((x) => x.active !== false).length
-        syncLoaded = true
-      }
-    } catch {}
-  }
-
-  async function toggleDeviceSync() {
-    if (syncBusy) return
-    syncBusy = true
-    try {
-      const nextAction = syncEnabled ? 'disable' : 'enable'
-      const res = await operatorJSON<{ ok?: boolean; status?: { enabled?: boolean; subscriptions?: Array<{ active?: boolean }> }; error?: string }>(
-        'POST',
-        '/v1/sync',
-        { action: nextAction },
-        nextAction === 'enable' ? 'Enable device sync' : 'Pause device sync'
-      )
-      if (!res?.ok) {
-        onToast(res?.data?.error ?? 'Could not update sync setting', true)
-        return
-      }
-      syncEnabled = res.data.status?.enabled ?? !syncEnabled
-      syncStreamsCount = (res.data.status?.subscriptions ?? []).filter((x) => x.active !== false).length
-      onToast(syncEnabled ? 'Device sync enabled' : 'Device sync paused')
-    } finally {
-      syncBusy = false
-    }
-  }
-
-  async function runDeviceSyncNow() {
-    if (syncBusy) return
-    syncBusy = true
-    try {
-      const res = await operatorJSON<{ ok?: boolean; error?: string }>('POST', '/v1/sync', { action: 'now' }, 'Sync across devices')
-      if (!res?.ok) {
-        onToast(res?.data?.error ?? 'Sync failed', true)
-        return
-      }
-      await refreshDeviceSync()
-      onToast('Synced notes across devices')
-    } finally {
-      syncBusy = false
-    }
-  }
-
   async function rotateSigningKey() {
     if (keyBusy) return
     keyBusy = true
@@ -488,15 +424,6 @@
   }
 
   async function loadExtras() {
-    try {
-      const er = await fetch('/v1/embeddings/status')
-      if (er.ok) {
-        const j = (await er.json()) as { active?: boolean; model?: string; coveragePct?: number }
-        embedActive = Boolean(j.active)
-        embedModel = j.model || ''
-        embedPct = j.coveragePct ?? 0
-      }
-    } catch {}
     if (marketEnabled) {
       try {
         const hr = await fetch('/v1/hubs')
@@ -506,7 +433,6 @@
         }
       } catch {}
     }
-    await refreshDeviceSync()
   }
 
   onMount(() => {
@@ -781,26 +707,13 @@
     {/if}
 
     {#if extensionsEnabled}
-      <div class="row-hd" data-testid="settings-device-sync">
+      <div class="row-hd">
         <div class="pol-title">
-          <strong>Sync &amp; network profile</strong>
+          <strong>Network profile</strong>
           <span class="xs mut">
-            {syncLoaded
-              ? syncEnabled
-                ? `Device sync active${syncStreamsCount > 0 ? ` (${syncStreamsCount} ${syncStreamsCount === 1 ? 'stream' : 'streams'})` : ''}`
-                : 'Device sync paused'
-              : 'Checking device sync…'}
-            · {isMain ? 'Mainnet' : 'Testnet'}
+            {isMain ? 'BSV Mainnet' : 'BSV Testnet'}
             {#if !live} · Reconnecting{/if}
           </span>
-        </div>
-        <div class="row-actions">
-          <button type="button" class="btn-ghost" disabled={syncBusy} onclick={() => void toggleDeviceSync()}>
-            {syncEnabled ? 'Pause' : 'Enable'}
-          </button>
-          <button type="button" class="btn-ghost" disabled={syncBusy || !syncEnabled} onclick={() => void runDeviceSyncNow()}>
-            {syncBusy ? 'Syncing…' : 'Sync now'}
-          </button>
         </div>
       </div>
 
@@ -1016,7 +929,7 @@
             </form>
           {/if}
           <p class="mut xs">
-            {embedActive ? `Search index: ${embedModel} (${embedPct}% indexed)` : 'Fast local search active.'}
+            Deterministic Mangle Datalog engine active.
             {' · '}
             {#if s.autonomy?.backup?.configured}
               {s.autonomy.backup.totalBackups} encrypted backups{s.autonomy.backup.lastSizeBytes ? ` (${fmtBytes(s.autonomy.backup.lastSizeBytes)})` : ''}{s.autonomy.backup.lastBackupAt ? ` · ${agoUnix(s.autonomy.backup.lastBackupAt)}` : ''}{backupTargetPath ? ` · ${backupTargetPath}` : ''}

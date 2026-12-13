@@ -29,6 +29,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/telemetry"
+	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 //go:embed all:ui_dist
@@ -44,8 +45,10 @@ type Config struct {
 	OperatorToken       string            // optional higher-privilege operator token (Level 100: approvals/policies/hosts/Locked)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
-	ToolProfile         string            // memory | agent | operator (default memory)
+	ToolProfile         string            // judge (default 5-tool Glass Wall) | memory | agent | operator
 	ToolPrices          map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
+	VerdictPriceSats    uint64            // optional BRC-105 pay-per-verdict price on POST /v1/adjudicate
+	CheckoutHMACSecret  string            // optional enterprise fiat checkout HMAC secret for /v1/clearances & /v1/store
 	Hub                 *hub.Node         // optional co-process LightBSV overlay host (served on bare OverlayOrigin)
 	OverlayOrigin       string            // bare origin of co-process or domain overlay host (e.g. http://127.0.0.1:18421 or https://overlay.example.com)
 	Discovery           *discovery.Service
@@ -82,9 +85,10 @@ type stateCacheKey struct {
 
 // App bundles all Nektar HTTP interfaces into one net/http Handler.
 type App struct {
-	mem        *memory.Service
-	disc       *discovery.Service
-	watchdog   *autonomy.Watchdog
+	mem          *memory.Service
+	disc         *discovery.Service
+	verdictStore *verdictstore.Store
+	watchdog     *autonomy.Watchdog
 	backupMgr  *backup.Manager
 	toolbox    *Toolbox
 	mcpSrv     *mcp.Server
@@ -227,9 +231,19 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 	sessionAudit := bstack.NewSessionAuditWriter("session")
 	toolProfile := strings.TrimSpace(cfg.ToolProfile)
 	if toolProfile == "" {
-		toolProfile = "memory"
+		toolProfile = "judge"
 	}
 	tb := NewToolbox(mem, disc, cfg.Hub, toolProfile)
+	var vs *verdictstore.Store
+	if mem != nil {
+		if created, vsErr := verdictstore.New(mem, verdictstore.Config{
+			VerdictPriceSats:   cfg.VerdictPriceSats,
+			CheckoutHMACSecret: cfg.CheckoutHMACSecret,
+		}); vsErr == nil {
+			vs = created
+			tb.SetVerdictStore(vs)
+		}
+	}
 	tb.SetDataDir(cfg.DataDir)
 	HardenDataDirSecretACLs(cfg.DataDir)
 	tb.SetSessionAudit(sessionAudit)
@@ -269,6 +283,7 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 	app := &App{
 		mem:             mem,
 		disc:            disc,
+		verdictStore:    vs,
 		watchdog:        wd,
 		backupMgr:       cfg.Backup,
 		toolbox:         tb,

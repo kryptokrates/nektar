@@ -1,5 +1,3 @@
-//go:build !nektar_lite
-
 package policy
 
 import (
@@ -7,6 +5,9 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"codeberg.org/TauCeti/mangle-go/ast"
+	"codeberg.org/TauCeti/mangle-go/parse"
 
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -69,7 +70,93 @@ func DetectPolicyConflicts(dag *PolicyDAG) ([]string, error) {
 	return conflicts, nil
 }
 
+type policyProbeSets struct {
+	shards        map[string]bool
+	classes       map[string]bool
+	jurisdictions map[string]bool
+	ctx           map[string][2]string
+}
+
+func atomStringArg(a ast.Atom, idx int) (string, bool) {
+	if idx >= len(a.Args) {
+		return "", false
+	}
+	c, ok := a.Args[idx].(ast.Constant)
+	if !ok {
+		return "", false
+	}
+	s, err := c.StringValue()
+	return s, err == nil && strings.TrimSpace(s) != ""
+}
+
+func (ps *policyProbeSets) inspectAtom(a ast.Atom) {
+	switch a.Predicate.Symbol {
+	case "resource_shard":
+		if s, ok := atomStringArg(a, 1); ok {
+			ps.shards[s] = true
+		}
+	case "resource_class":
+		if s, ok := atomStringArg(a, 1); ok {
+			ps.classes[s] = true
+		}
+	case "active_jurisdiction":
+		if s, ok := atomStringArg(a, 0); ok {
+			ps.jurisdictions[s] = true
+		}
+	case "context_attr":
+		k, okK := atomStringArg(a, 0)
+		v, okV := atomStringArg(a, 1)
+		if okK && okV {
+			ps.ctx[k+"\x00"+v] = [2]string{k, v}
+		}
+	}
+}
+
+func sortedMapKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func collectPolicyProbeDomains(rules []string) (shards, classes, jurisdictions []string, ctxPairs [][2]string) {
+	ps := &policyProbeSets{
+		shards:        map[string]bool{"default": true},
+		classes:       map[string]bool{"fact": true},
+		jurisdictions: map[string]bool{},
+		ctx:           map[string][2]string{},
+	}
+	for _, rt := range rules {
+		u, err := parse.Unit(strings.NewReader(rt + "\n"))
+		if err != nil {
+			continue
+		}
+		for _, cl := range u.Clauses {
+			for _, pr := range cl.Premises {
+				switch v := pr.(type) {
+				case ast.Atom:
+					ps.inspectAtom(v)
+				case ast.NegAtom:
+					ps.inspectAtom(v.Atom)
+				}
+			}
+		}
+	}
+	ctxKeys := make([]string, 0, len(ps.ctx))
+	for k := range ps.ctx {
+		ctxKeys = append(ctxKeys, k)
+	}
+	sort.Strings(ctxKeys)
+	for _, k := range ctxKeys {
+		ctxPairs = append(ctxPairs, ps.ctx[k])
+	}
+	return sortedMapKeys(ps.shards), sortedMapKeys(ps.classes), sortedMapKeys(ps.jurisdictions), ctxPairs
+}
+
 func detectDAGPermitForbidOverlap(dag *PolicyDAG) ([]string, error) {
+	shards, classes, jurisdictions, ctxPairs := collectPolicyProbeDomains(dag.Rules())
 	var b strings.Builder
 	b.WriteString("Decl requested_action(P, A, R).\n")
 	b.WriteString("Decl principal_type(P, T).\n")
@@ -85,22 +172,36 @@ func detectDAGPermitForbidOverlap(dag *PolicyDAG) ([]string, error) {
 	b.WriteString("Decl forbid(P, A, R).\n")
 
 	actions := []string{"read", "write", "disclose", "sell", "rotate", "revoke"}
-	for _, act := range actions {
-		fmt.Fprintf(&b, "requested_action(\"probe_agent\", %q, \"probe_res\").\n", act)
-		// Inject synthetic forbid to verify no permit rule bypasses !forbid(P, A, R) monotonic safety!
-		fmt.Fprintf(&b, "forbid(\"forbid_probe\", %q, \"probe_res\").\n", act)
-		fmt.Fprintf(&b, "requested_action(\"forbid_probe\", %q, \"probe_res\").\n", act)
+	resIdx := 0
+	for _, sh := range shards {
+		for _, cl := range classes {
+			resID := fmt.Sprintf("probe_res_%d", resIdx)
+			resIdx++
+			fmt.Fprintf(&b, "resource_type(%q, \"Fragment\").\n", resID)
+			fmt.Fprintf(&b, "resource_level(%q, \"0\").\n", resID)
+			fmt.Fprintf(&b, "resource_shard(%q, %q).\n", resID, sh)
+			fmt.Fprintf(&b, "resource_class(%q, %q).\n", resID, cl)
+			fmt.Fprintf(&b, "resource_distilled(%q, \"true\").\n", resID)
+			for _, p := range []string{"probe_agent", "forbid_probe"} {
+				fmt.Fprintf(&b, "level_ok(%q, %q).\n", p, resID)
+			}
+			for _, act := range actions {
+				fmt.Fprintf(&b, "requested_action(\"probe_agent\", %q, %q).\n", act, resID)
+				fmt.Fprintf(&b, "forbid(\"forbid_probe\", %q, %q).\n", act, resID)
+				fmt.Fprintf(&b, "requested_action(\"forbid_probe\", %q, %q).\n", act, resID)
+			}
+		}
 	}
 	for _, p := range []string{"probe_agent", "forbid_probe"} {
 		fmt.Fprintf(&b, "principal_type(%q, \"Agent\").\n", p)
 		fmt.Fprintf(&b, "principal_level(%q, \"100\").\n", p)
-		fmt.Fprintf(&b, "level_ok(%q, \"probe_res\").\n", p)
 	}
-	b.WriteString("resource_type(\"probe_res\", \"Fragment\").\n")
-	b.WriteString("resource_level(\"probe_res\", \"0\").\n")
-	b.WriteString("resource_shard(\"probe_res\", \"default\").\n")
-	b.WriteString("resource_class(\"probe_res\", \"fact\").\n")
-	b.WriteString("resource_distilled(\"probe_res\", \"true\").\n")
+	for _, j := range jurisdictions {
+		fmt.Fprintf(&b, "active_jurisdiction(%q).\n", j)
+	}
+	for _, kv := range ctxPairs {
+		fmt.Fprintf(&b, "context_attr(%q, %q).\n", kv[0], kv[1])
+	}
 
 	for _, r := range dag.Rules() {
 		b.WriteString(r)

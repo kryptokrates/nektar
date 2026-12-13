@@ -65,6 +65,7 @@ func TestPerClientHMACDockTokenBlocksOnlyMeSpoofingAcrossHTTPAndMCP(t *testing.T
 
 	app, err := NewApp(mem, Config{
 		DataDir:       dir,
+		ToolProfile:   "memory",
 		APIToken:      apiTok,
 		DockToken:     masterDockTok,
 		OperatorToken: operatorTok,

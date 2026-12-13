@@ -89,12 +89,28 @@ type openPlaintextOpts struct {
 	principal       policy.Principal
 	callerPub       string
 	clearance       *lattice.Clearance
+	keyRing         *lattice.KeyRing
 	disallowBorg    bool
 	disallowPrivate bool
 }
 
 func (s *Service) openLatticeEnvelope(ctx context.Context, env *lattice.SealedEnvelope, opts openPlaintextOpts) ([]byte, error) {
 	switch {
+	case opts.keyRing != nil:
+		var manifests map[string]*lattice.Manifest
+		if s.lattice != nil {
+			if man, err := s.lattice.BuildManifest(ctx, env.Shard, env.Epoch); err == nil && man != nil {
+				manifests = map[string]*lattice.Manifest{env.Shard: man}
+			}
+		}
+		plain, ok, err := lattice.OpenWithKeyRing(env, opts.keyRing, manifests)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, lattice.ErrUpwardTraversal
+		}
+		return plain, nil
 	case opts.clearance != nil:
 		var man *lattice.Manifest
 		if s.lattice != nil {
@@ -102,6 +118,12 @@ func (s *Service) openLatticeEnvelope(ctx context.Context, env *lattice.SealedEn
 		}
 		return lattice.OpenWithClearance(env, opts.clearance, man)
 	case s.lattice != nil:
+		if env.Scheme == lattice.SchemeV4GGM {
+			if !isOperatorPrincipal(opts.principal) && int64(env.Level) > opts.principal.Level {
+				return nil, fmt.Errorf("%w: principal level %d < fragment level %d", lattice.ErrUpwardTraversal, opts.principal.Level, env.Level)
+			}
+			return s.lattice.OpenFragmentGGMForOwner(ctx, env)
+		}
 		return s.lattice.OpenFragmentForPrincipal(ctx, env, int(opts.principal.Level))
 	default:
 		return nil, fmt.Errorf("memory: lattice manager unavailable")

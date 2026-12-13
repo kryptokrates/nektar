@@ -1,0 +1,417 @@
+package server
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/verdictstore"
+	"github.com/kryptokrates/nektar/internal/verifycore"
+)
+
+func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
+	// Law Book CRUD + Export + Epoch Rotation
+	mux.Handle("GET /v1/lawbook/{shard}/state", a.withAuth(http.HandlerFunc(a.handleLawBookState)))
+	mux.Handle("POST /v1/lawbook/{shard}/facts", a.withAuth(http.HandlerFunc(a.handleLawBookAssertFact)))
+	mux.Handle("POST /v1/lawbook/{shard}/rules", a.withAuth(http.HandlerFunc(a.handleLawBookCommitRules)))
+	mux.Handle("GET /v1/lawbook/{shard}/export", a.withAuth(http.HandlerFunc(a.handleLawBookExportZip)))
+	mux.Handle("POST /v1/lawbook/{shard}/rotate-epoch", a.withAuth(http.HandlerFunc(a.handleLawBookRotateEpoch)))
+
+	// PolicyDAG v2 & GGM KeyRing Issuance
+	mux.Handle("POST /v1/policies/dag", a.withAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
+	mux.Handle("POST /v1/clearances", a.withAuth(http.HandlerFunc(a.handleIssueKeyRing)))
+
+	// Deterministic Adjudication (wrapped with optional BRC-105 / enterprise checkout metering!)
+	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
+	if a.verdictStore != nil {
+		adjHandler = a.verdictStore.MeteredAdjudicateMiddleware(adjHandler)
+	}
+	mux.Handle("POST /v1/adjudicate", a.withAuth(adjHandler))
+
+	// Output-as-a-Compiler standalone Glass Wall renderer
+	mux.Handle("POST /v1/render", a.withAuth(http.HandlerFunc(a.handleRenderCompile)))
+
+	// Unified v2 AdjudicationTransition Audit Ledger & Explicit BSV Anchor
+	mux.Handle("GET /v1/ledger/{shard}/transitions", a.withAuth(http.HandlerFunc(a.handleLedgerTransitions)))
+	mux.Handle("POST /v1/anchor", a.withOperatorAuth(http.HandlerFunc(a.handleAnchorShard)))
+
+	// Decoupled L1 NektarAutomaton Covenant Adapter
+	mux.Handle("POST /v1/automaton/deploy", a.withAuth(http.HandlerFunc(a.handleAutomatonDeploy)))
+	mux.Handle("POST /v1/automaton/step", a.withAuth(http.HandlerFunc(a.handleAutomatonStep)))
+	mux.Handle("POST /v1/automaton/halt", a.withAuth(http.HandlerFunc(a.handleAutomatonHalt)))
+	mux.Handle("GET /v1/automaton/{id}", a.withAuth(http.HandlerFunc(a.handleAutomatonGet)))
+
+	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / zero-auth verify)
+	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)
+
+	// Lean Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105)
+	mux.HandleFunc("GET /v1/store/config", a.handleVerdictStoreConfig)
+	mux.HandleFunc("GET /v1/store/catalog", a.handleVerdictStoreCatalog)
+	mux.Handle("POST /v1/store/publish", a.withAuth(http.HandlerFunc(a.handleVerdictStorePublish)))
+	mux.Handle("POST /v1/store/orders", a.withAuth(http.HandlerFunc(a.handleVerdictStoreCreateOrder)))
+	mux.Handle("POST /v1/store/orders/{id}/complete", a.withAuth(http.HandlerFunc(a.handleVerdictStoreCompleteOrder)))
+}
+
+func (a *App) handleLawBookState(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	st, err := a.mem.GetLawBookState(shard)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (a *App) handleLawBookAssertFact(w http.ResponseWriter, r *http.Request) {
+	var in memory.AssertFactInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if sh := strings.TrimSpace(r.PathValue("shard")); sh != "" {
+		in.Shard = sh
+	}
+	res, err := a.mem.AssertFact(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleLawBookCommitRules(w http.ResponseWriter, r *http.Request) {
+	var in memory.CommitRulesInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if sh := strings.TrimSpace(r.PathValue("shard")); sh != "" {
+		in.Shard = sh
+	}
+	res, err := a.mem.CommitRules(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleLawBookExportZip(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	zipBytes, man, err := a.mem.ExportLawBookZip(r.Context(), shard, nil)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="nektar-lawbook-%s.zip"`, man.Shard))
+	w.Header().Set("X-Nektar-ABox-Root", man.ABoxRoot)
+	w.Header().Set("X-Nektar-Rules-Root", man.RulesRoot)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(zipBytes)
+}
+
+func (a *App) handleLawBookRotateEpoch(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	ep, err := a.mem.RotateLatticeEpoch(shard)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"shard": shard, "epoch": ep})
+}
+
+func (a *App) handleCommitPolicyDAG(w http.ResponseWriter, r *http.Request) {
+	var in memory.CommitPolicyInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	dag, err := a.mem.CommitPolicy(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"policyRoot": dag.RootHex(),
+		"ruleCount":  len(dag.Rules()),
+		"rules":      dag.Rules(),
+	})
+}
+
+func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
+	var req lattice.KeyRingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	kr, err := a.mem.IssueKeyRing(r.Context(), req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, kr)
+}
+
+func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
+	var in memory.AdjudicateInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := a.mem.Adjudicate(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleRenderCompile(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ProvenAssertions []core.CanonicalAssertion `json:"provenAssertions"`
+		Plan             *render.PresentationPlan  `json:"plan,omitempty"`
+		ConsensusTimeMS  int64                     `json:"consensusTimeMs,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	out := render.CompilePresentation(req.ProvenAssertions, req.Plan, nil, req.ConsensusTimeMS)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *App) handleLedgerTransitions(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	trs, err := a.mem.ListAdjudicationTransitions(shard)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"shard": shard, "count": len(trs), "transitions": trs})
+}
+
+func (a *App) handleAutomatonDeploy(w http.ResponseWriter, r *http.Request) {
+	var in memory.DeployAutomatonInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	rec, err := a.mem.DeployAutomaton(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (a *App) handleAutomatonStep(w http.ResponseWriter, r *http.Request) {
+	var in memory.StepAutomatonInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	rec, err := a.mem.StepAutomatonWithVerdict(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (a *App) handleAutomatonHalt(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	rec, err := a.mem.HaltAutomaton(r.Context(), req.ID)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (a *App) handleAutomatonGet(w http.ResponseWriter, r *http.Request) {
+	rec, err := a.mem.GetAutomaton(strings.TrimSpace(r.PathValue("id")))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func decodeLawBookVerifyBody(r *http.Request) (zipBytes []byte, queryAtom, expectedPub string, err error) {
+	queryAtom = strings.TrimSpace(r.URL.Query().Get("queryAtom"))
+	expectedPub = strings.TrimSpace(r.URL.Query().Get("expectedIssuerPub"))
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if !strings.Contains(ct, "application/json") {
+		raw, rErr := io.ReadAll(r.Body)
+		return raw, queryAtom, expectedPub, rErr
+	}
+	var req struct {
+		ZipBase64         string `json:"zipBase64"`
+		QueryAtom         string `json:"queryAtom,omitempty"`
+		ExpectedIssuerPub string `json:"expectedIssuerPub,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		return nil, "", "", err
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.ZipBase64))
+	if err != nil {
+		return nil, "", "", fmt.Errorf("invalid zipBase64: %w", err)
+	}
+	if req.QueryAtom != "" {
+		queryAtom = req.QueryAtom
+	}
+	if req.ExpectedIssuerPub != "" {
+		expectedPub = req.ExpectedIssuerPub
+	}
+	return raw, queryAtom, expectedPub, nil
+}
+
+func (a *App) handleVerifyLawBookZip(w http.ResponseWriter, r *http.Request) {
+	zipBytes, queryAtom, expectedPub, err := decodeLawBookVerifyBody(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+
+	if queryAtom != "" {
+		res, err := verifycore.ReplayQueryAgainstLawBookZip(zipBytes, queryAtom, expectedPub)
+		if err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+	res, err := verifycore.VerifyLawBookZip(zipBytes, expectedPub)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleVerdictStoreConfig(w http.ResponseWriter, _ *http.Request) {
+	if a.verdictStore == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, a.verdictStore.ConfigSnapshot())
+}
+
+func (a *App) handleVerdictStoreCatalog(w http.ResponseWriter, _ *http.Request) {
+	if a.verdictStore == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"count": 0, "listings": []any{}})
+		return
+	}
+	items, err := a.verdictStore.ListCatalog()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "listings": items})
+}
+
+func (a *App) handleVerdictStorePublish(w http.ResponseWriter, r *http.Request) {
+	if a.verdictStore == nil {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
+		return
+	}
+	var in verdictstore.PublishLawBookInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	listing, err := a.verdictStore.PublishLawBook(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, listing)
+}
+
+func (a *App) handleVerdictStoreCreateOrder(w http.ResponseWriter, r *http.Request) {
+	if a.verdictStore == nil {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
+		return
+	}
+	var in verdictstore.CreateOrderInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	order, err := a.verdictStore.CreateOrder(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, order)
+}
+
+func (a *App) handleVerdictStoreCompleteOrder(w http.ResponseWriter, r *http.Request) {
+	if a.verdictStore == nil {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
+		return
+	}
+	var in verdictstore.CompleteOrderInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if id := strings.TrimSpace(r.PathValue("id")); id != "" {
+		in.OrderID = id
+	}
+	res, err := a.verdictStore.CompleteOrderAndUnlock(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusPaymentRequired, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"order":          res.Order,
+		"releasedKeyHex": res.ReleasedKeyHex,
+		"verified":       res.Verified,
+		"zipBase64":      base64.StdEncoding.EncodeToString(res.ZipBytes),
+	})
+}
+
+func (a *App) handleAnchorShard(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Shard string `json:"shard"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	shard := strings.TrimSpace(in.Shard)
+	if shard == "" {
+		shard = "default"
+	}
+	batch, err := a.mem.AnchorShard(r.Context(), shard)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, batch)
+}
+
+func writeErr(w http.ResponseWriter, code int, err error) {
+	msg := "request failed"
+	if err != nil {
+		msg = err.Error()
+	}
+	writeJSON(w, code, map[string]any{"error": msg})
+}

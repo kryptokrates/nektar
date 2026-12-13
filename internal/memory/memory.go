@@ -641,16 +641,37 @@ func (s *Service) SetPolicy(name, text string) (*policy.PolicyCommitment, error)
 	return pc, nil
 }
 
-// AddRules appends Mangle Datalog rules, commits each rule as an immutable fragment in __ontology__,
-// and persists rules to SQLite. Fails closed on any error so RAM and disk never diverge.
+// AddRules validates stratification and TBox consistency, appends Mangle Datalog rules, commits each
+// rule as an immutable fragment in __ontology__, and persists rules to SQLite.
+// Fails closed on any syntax, stratification, or TBox satisfiability error so RAM and disk never diverge.
 func (s *Service) AddRules(rules ...string) error {
 	ctx := context.Background()
-	var added []reasoning.CommittedRule
+	var cleaned []string
 	for _, r := range rules {
-		trimmed := strings.TrimSpace(r)
-		if trimmed == "" {
-			continue
+		if trimmed := strings.TrimSpace(r); trimmed != "" {
+			cleaned = append(cleaned, trimmed)
 		}
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	s.mu.RLock()
+	cumulative := make([]string, 0, len(s.rules)+len(cleaned))
+	cumulative = append(cumulative, s.rules...)
+	s.mu.RUnlock()
+	cumulative = append(cumulative, cleaned...)
+
+	if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{0: cumulative}); err != nil {
+		return fmt.Errorf("memory: rule stratification/syntax validation failed: %w", err)
+	}
+	if rep, err := reasoning.CheckOntologyConsistency(nil, cumulative); err != nil {
+		return fmt.Errorf("memory: rule consistency check failed: %w", err)
+	} else if rep != nil && !rep.Consistent {
+		return fmt.Errorf("memory: inconsistent rules rejected: %s", strings.Join(rep.Conflicts, "; "))
+	}
+
+	var added []reasoning.CommittedRule
+	for _, trimmed := range cleaned {
 		rh := reasoning.ComputeRuleHash(trimmed)
 		stored, _, err := s.CommitSystemAuditRecord(ctx, OntologyShard, "mangle-rule", map[string]any{
 			"kind":          string(reasoning.AxiomMangleRule),

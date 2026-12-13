@@ -32,7 +32,7 @@ By default, `nektar serve` and `nektar up` follow your running BSV Desktop walle
 - Exposes the 5-tool `"memory"` MCP profile (`remember`, `recall`, `groundedAnswer`, `verify`, `memory`), REST API, and Dashboard (`127.0.0.1:18420` on Mainnet in `~/.nektar/main`; `127.0.0.1:18430` on Testnet in `~/.nektar/test`).
 - Runs a standalone 20-second debounced batch-anchor flusher (`NEKTAR_ANCHOR_CADENCE_SEC=20`) with no background market broker or external peer activity.
 - Local Memories, recall, and signed drafts work free at **0 sats**. On `--testnet` 0-sat cold start, requests SPV-verified starter fuel from `NEKTAR_SPONSOR_URL` (`https://testnet.nektar.run/v1/faucet`), falling back cleanly to signed local memories if offline.
-- Pass `--enable-market` (`NEKTAR_ENABLE_MARKET=1`) to enable manual `.nkt` Capsule trading, LightBSV Hub discovery, and the 8-tool `"agent"` MCP profile (`+ market`, `network`, `node`).
+- Pass `--enable-market` (`NEKTAR_ENABLE_MARKET=1`) to enable manual Space archive trading, LightBSV Hub discovery, and the 8-tool `"agent"` MCP profile (`+ market`, `network`, `node`).
 
 ```sh
 # Foreground daemon (systemd / Docker / local terminal):

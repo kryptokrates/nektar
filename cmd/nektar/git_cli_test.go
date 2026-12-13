@@ -262,7 +262,7 @@ func runGitCLIMatrix(t *testing.T, dir string, isLiveDaemon bool) {
 		// Multi-anchor NektarAnchor.Append() requires a persistent chain tracker across commands (live daemon or real testnet/main).
 		run("anchor(1)", cmdAnchor)
 	}
-	capPath := filepath.Join(t.TempDir(), "ops-full.nkt")
+	capPath := filepath.Join(t.TempDir(), "ops-full.zip")
 	run("export(full)", cmdExport, "-out", capPath)
 	rawCap, err := os.ReadFile(capPath)
 	if err != nil || len(rawCap) == 0 {
@@ -283,14 +283,14 @@ func runGitCLIMatrix(t *testing.T, dir string, isLiveDaemon bool) {
 	if err != nil {
 		t.Fatalf("EncodeCapsule(tampered): %v", err)
 	}
-	badCapPath := filepath.Join(t.TempDir(), "ops-tampered.nkt")
+	badCapPath := filepath.Join(t.TempDir(), "ops-tampered.zip")
 	if err := os.WriteFile(badCapPath, badRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = runExpectErr("verify(capsule-tampered)", cmdVerify, badCapPath)
 
 	// Incremental delta capsule export (`-since anchor/0`).
-	deltaCapPath := filepath.Join(t.TempDir(), "ops-delta.nkt")
+	deltaCapPath := filepath.Join(t.TempDir(), "ops-delta.zip")
 	run("export(since)", cmdExport, "-since", "anchor/0", "-out", deltaCapPath)
 	if st, err := os.Stat(deltaCapPath); err != nil || st.Size() == 0 {
 		t.Fatalf("incremental -since export failed: err=%v", err)

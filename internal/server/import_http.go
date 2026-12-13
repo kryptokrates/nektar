@@ -11,6 +11,8 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/importer"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 type httpScanImportRequest struct {
@@ -99,6 +101,68 @@ func parseHTTPZIPImport(req httpImportRequest) (importer.Format, []importer.Cand
 	return fmtKind, notes, srcs, pErr
 }
 
+func (a *App) previewNektarArchiveZIPImport(w http.ResponseWriter, r *http.Request, rawZIP []byte, req httpImportRequest) {
+	opts := verifycore.ArchiveVerifyOptions{
+		OfflineStructural: a.mem.Chain().Network() == "memory",
+	}
+	if !opts.OfflineStructural {
+		opts.Tracker = a.mem.Chain().Tracker()
+	}
+	ver, err := verifycore.VerifySpaceArchive(r.Context(), rawZIP, opts)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if !ver.OK && !ver.EncryptedVault {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "archive verification failed: " + ver.Reason})
+		return
+	}
+	sp := strings.TrimSpace(req.Space)
+	if sp == "" {
+		sp = ver.Space
+	}
+	if sp == "" {
+		sp = memory.PersonalSpace
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"format":              importer.FormatNektarZIP,
+		"dryRun":              true,
+		"totalCandidates":     ver.NotesVerified,
+		"importedCount":       ver.NotesVerified,
+		"skippedDedupCount":   0,
+		"lockedCount":         0,
+		"bySpace":             map[string]int{sp: ver.NotesVerified},
+		"sources":             []string{sp + ".zip"},
+		"archiveVerification": ver,
+	})
+}
+
+func (a *App) handleNektarArchiveZIPImport(w http.ResponseWriter, r *http.Request, rawZIP []byte, req httpImportRequest) {
+	if req.DryRun {
+		a.previewNektarArchiveZIPImport(w, r, rawZIP, req)
+		return
+	}
+	cc := CallerContextFor(r.Context(), policy.Principal{})
+	p := cc.Principal
+	res, err := a.mem.ImportCapsuleAuthorized(r.Context(), rawZIP, "", strings.TrimSpace(req.Space), "", true, &p)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	a.BroadcastDashboardEvent("repo_import")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"format":            importer.FormatNektarZIP,
+		"dryRun":            false,
+		"totalCandidates":   res.ImportedFrags,
+		"importedCount":     res.ImportedFrags,
+		"skippedDedupCount": 0,
+		"lockedCount":       0,
+		"bySpace":           map[string]int{res.Repo: res.ImportedFrags},
+		"repo":              res.Repo,
+		"verification":      res.Verification,
+	})
+}
+
 func (a *App) handleRescueImport(w http.ResponseWriter, r *http.Request) {
 	if a == nil || a.mem == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "memory service unavailable"})
@@ -116,6 +180,15 @@ func (a *App) handleRescueImport(w http.ResponseWriter, r *http.Request) {
 		err     error
 	)
 	if strings.TrimSpace(req.ZIPBase64) != "" {
+		rawZIP, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(req.ZIPBase64))
+		if decErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid zipBase64: " + decErr.Error()})
+			return
+		}
+		if verifycore.IsNektarArchiveZIP(rawZIP) {
+			a.handleNektarArchiveZIPImport(w, r, rawZIP, req)
+			return
+		}
 		fmtKind, notes, sources, err = parseHTTPZIPImport(req)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

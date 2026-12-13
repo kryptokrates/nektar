@@ -106,7 +106,7 @@ nektar verify -network main canary.receipt.json --json
 # Confirm ok == true, verdict == "green", and spvVerified == true.
 ```
 
-### Step C — Optional Small-Sats `.nkt` Memory Pack Trade (`--enable-market`)
+### Step C — Optional Small-Sats Space Archive Trade (`--enable-market`)
 
 On **Node B (Seller)** running `nektar serve --enable-market`:
 

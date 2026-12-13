@@ -580,8 +580,8 @@ func cmdWant(args []string) error {
 func cmdSell(args []string) error {
 	fs := flag.NewFlagSet("sell", flag.ExitOnError)
 	textFlag := fs.String("text", "", "Inline capsule text to PII-scrub, commit, anchor, and list in 1 step")
-	fileFlag := fs.String("file", "", "Optional .md/.txt/.nkt file to scrub, commit/import, anchor, and list in 1 step")
-	exportFlag := fs.String("export", "", "Optional output path to write a shareable .nkt capsule file")
+	fileFlag := fs.String("file", "", "Optional .md/.txt/.zip file to scrub, commit/import, anchor, and list in 1 step")
+	exportFlag := fs.String("export", "", "Optional output path to write a shareable Space .zip archive")
 	memFlag := fs.String("memory", "", "Local memory to sell (defaults to active HEAD memory)")
 	shard := fs.String("shard", "", "Alias for -memory")
 	domains := fs.String("domains", "ops", "Comma-separated market domains")

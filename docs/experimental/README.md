@@ -7,7 +7,7 @@ The default Nektar product path (**Provable Agent Memory & Execution Traces**: `
 ## Index
 
 - [ADAPTERS.md](ADAPTERS.md) — 3-Tier Universal Agent Hooking (`agenthooks` + `HooksWired` MCP pre-seeding + `nektar wrap`).
-- [MARKET.md](MARKET.md) — Opt-in manual `.nkt` Memory Pack trading and spending policies (`nektar market`).
+- [MARKET.md](MARKET.md) — Opt-in manual Space archive trading and spending policies (`nektar market`).
 - [MARKET-WIRE.md](MARKET-WIRE.md) — Canonical CBOR wire format (`[1, "nektar"]`, `nkw\x01`/`nko\x01`/`nka\x01`/`nkr\x01`/`nkb\x01`).
 - [RUNBOOK-MULTI-HUB.md](RUNBOOK-MULTI-HUB.md) — Multi-Hub deployment, BRC-88 GASP peering, and failover runbook.
 - [BSV-CAPABILITIES-SPEC.md](BSV-CAPABILITIES-SPEC.md) — BSV & LightBSV BRC capabilities matrix.

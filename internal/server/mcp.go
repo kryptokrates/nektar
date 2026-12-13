@@ -46,9 +46,9 @@ func BuildDynamicMCPInstructions(tb *Toolbox, clientID string) string {
 
 func defaultProfileMCPInstructions(tb *Toolbox) string {
 	if tb != nil && tb.Profile() != "memory" {
-		return "Nektar v0.1 Toolset (Memory, Capsule, Hub, Receipt): (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts, render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Memories: `remember` for 1-call notes/files, `memory` for version control, local ingest, .md watch, anchor, forget, and .nkt import/export. (3) Verify or prove receipts via `verify` (`nektarr1.*`, SPV/MMR/MPE). (4) Trade scrubbed Capsules via `market`, manage Hubs/handles via `network`, and inspect wallet/health via `node`."
+		return "Nektar v0.2 Toolset (Memory, Space Archive, Hub, Receipt): (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts, render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Spaces: `remember` for 1-call notes/files, `memory` for version control, local ingest, .md watch, anchor, forget, and standard .zip/.md import/export. (3) Verify or prove receipts via `verify` (`nektarr1.*`, `.receipt.json`, Space `.zip`). (4) Trade scrubbed Space archives via `market`, manage Hubs/handles via `network`, and inspect wallet/health via `node`."
 	}
-	return "Nektar Provable Agent Memory: (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts (Claude Code, Codex, Gemini CLI, OpenCode, Hermes), render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Memories: `remember` for 1-call notes/files, `memory` for Git version control, local ingest, .md watch, anchor, forget, and .nkt capsule import/export. (3) Verify or prove receipts via `verify`."
+	return "Nektar Provable Agent Memory: (1) Factual grounding: call `recall` first, route factual claims through `groundedAnswer`, and preserve the `receipt: nektarr1.*` + `verify:` footer verbatim (proofs show recorded + unaltered + derivable, never objective truth). On CLI / non-SEP-1865 hosts (Claude Code, Codex, Gemini CLI, OpenCode, Hermes), render `refLinkedAnswer` (or `linkedAnswer`) verbatim so verified phrases appear as underlined clickable links; never link unverified phrasing. (2) Write/manage Spaces: `remember` for 1-call notes/files, `memory` for Git version control, local ingest, .md watch, anchor, forget, and standard .zip/.md Space import/export. (3) Verify or prove receipts via `verify`."
 }
 
 func buildMCPOnlyClientInstructions(tb *Toolbox, grant DockGrant) string {
@@ -184,7 +184,7 @@ func registerMCPMemoryTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPVerifyInput) (any, error) { return tb.ExecVerifyMECE(ctx, in) })
 
 	addMCPTool(srv, tb, "memory",
-		"Manage Git-versioned Memories, local ingestion, Markdown workspace sync, anchoring, shredding, and .nkt Capsule export/import (`action: list|read|tree|log|show|diff|branch|merge|tag|rm|forget|anchor|export|import|ingest|watch|unwatch|sync`).",
+		"Manage Git-versioned Spaces, local ingestion, Markdown workspace sync, anchoring, shredding, and standard .zip/.md export/import (`action: list|read|tree|log|show|diff|verify|commit|rm|forget|anchor|share|export|import|ingest|watch|unwatch|sync`).",
 		func(ctx context.Context, in MCPMemoryInput) (any, error) { return tb.ExecMemoryMECE(ctx, in) })
 }
 
@@ -311,11 +311,34 @@ func attachMCPDisplayMeta(ctx context.Context, req *mcp.CallToolRequest, name st
 	return m
 }
 
+func boolPtr(v bool) *bool { return &v }
+
+func mcpToolAnnotations(name string) *mcp.ToolAnnotations {
+	switch name {
+	case "recall", "groundedAnswer", "verify":
+		return &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(false),
+		}
+	case "remember":
+		return &mcp.ToolAnnotations{
+			ReadOnlyHint:    false,
+			DestructiveHint: boolPtr(false),
+			OpenWorldHint:   boolPtr(false),
+		}
+	default:
+		return nil
+	}
+}
+
 func addMCPToolWithMeta[In any](srv *mcp.Server, tb *Toolbox, name, desc string, meta mcp.Meta, fn func(context.Context, In) (any, error)) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        name,
 		Description: desc,
 		Meta:        meta,
+		Annotations: mcpToolAnnotations(name),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		ctx = recordMCPToolClientActivity(ctx, tb, req, name)
 		rawIn, _ := json.Marshal(in)

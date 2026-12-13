@@ -479,10 +479,9 @@
       incomingReceiptFile = rcp
       return
     }
-    const nkt = list.find((f) => f.name.toLowerCase().endsWith('.nkt'))
-    if (nkt) {
-      lens = 'verify'
-      incomingCapsule = nkt
+    const zipFile = list.find((f) => f.name.toLowerCase().endsWith('.zip'))
+    if (zipFile && lens === 'verify') {
+      incomingCapsule = zipFile
       return
     }
     lens = 'spaces'
@@ -1079,7 +1078,7 @@
 
   {#if dragDepth > 0}
     <div class="drop-cover" transition:fade={crispFade(130)} aria-hidden="true">
-      <div class="drop-pill">Drop a .receipt.json or .nkt pack to verify, or a .zip archive to import</div>
+      <div class="drop-pill">Drop a .receipt.json proof to verify, or a .zip archive to verify or import</div>
     </div>
   {/if}
 

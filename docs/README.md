@@ -15,4 +15,4 @@
 
 ## Opt-In Capsule Market, Hubs & Protocol Specs
 
-- [experimental/README.md](experimental/README.md) — Opt-in manual `.nkt` Capsule trading (`--enable-market` / `NEKTAR_ENABLE_MARKET=1`), LightBSV Overlay Hubs, multi-Hub runbooks, protocol RFCs, and TLA+ formal models.
+- [experimental/README.md](experimental/README.md) — Opt-in manual Space archive trading (`--enable-market` / `NEKTAR_ENABLE_MARKET=1`), LightBSV Overlay Hubs, multi-Hub runbooks, protocol RFCs, and TLA+ formal models.

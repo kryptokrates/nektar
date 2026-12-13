@@ -53,7 +53,7 @@ Every AI tool locks your preferences, project decisions, and session history ins
 
 | Capability | Markdown / Plain Git | Cloud Memory / Vector SaaS | **Nektar** |
 |---|---|---|---|
-| **Portability across AI apps** | Manual copy-paste per tool | Vendor lock-in | **1-command `nektar dock` across 21 AI apps + `.nkt` Memory Packs** |
+| **Portability across AI apps** | Manual copy-paste per tool | Vendor lock-in | **1-command `nektar dock` across 21 AI apps + standard `.zip` / `.md` Space exports** |
 | **Execution trace lineage** | Lost when terminal closes | Opaque server logs | **Hash-chained `0x02` `CanonicalTransition` steps linked to Notes** |
 | **Tamper detection** | History can be edited or rebased | Operator controls DB rows | **1-byte change breaks Merkle + Bitcoin (BSV) SPV proof** |
 | **Offline third-party audit** | No | Requires trusting vendor API | **Standalone ~2 KB `.receipt.json` (zero daemon, zero SQLite)** |
@@ -100,8 +100,8 @@ nektar import --scan
 nektar import ~/Downloads/chatgpt-export.zip --space personal
 nektar import ~/Downloads/claude-export.zip --space personal
 
-# Package any Space into a portable, offline-verifiable .nkt Memory Pack (Locked notes never leave)
-nektar share project/nektar -o nektar-context.nkt
+# Package any Space into a standard, offline-verifiable .zip Space archive (Markdown + .nektar/proof.json; Locked notes never leave)
+nektar share project/nektar -o nektar-context.zip
 nektar share project/nektar --with-traces --dry-run
 ```
 
@@ -152,7 +152,7 @@ nektar dock --project # Write repo-scoped .mcp.json + skills + Cursor rules
 ### 2-State Privacy: `Private` vs `Locked` (`> [!LOCK]`)
 
 - **`Private` (Default — CLKA `Level 25`):** Encrypted at rest; readable by your connected local AI apps according to per-app `Spaces` read/write grants (`Apps` tab).
-- **`Locked` (`> [!LOCK]` — CLKA `Level 80`):** Withheld from all AI apps, excluded from `.nkt` Memory Packs (`nektar share`), and automatically assigned whenever `goredact` detects credentials in an execution trace or `nektar mem watch` siphons a `> [!LOCK]` block off disk. Unlockable per app with a time-boxed lease (`15m`, `1h`, or until revoked).
+- **`Locked` (`> [!LOCK]` — CLKA `Level 80`):** Withheld from all AI apps, excluded from `.zip` / `.md` Space exports (`nektar share`), and automatically assigned whenever `goredact` detects credentials in an execution trace or `nektar mem watch` siphons a `> [!LOCK]` block off disk. Unlockable per app with a time-boxed lease (`15m`, `1h`, or until revoked).
 
 ---
 
@@ -195,13 +195,13 @@ flowchart LR
 | `nektar up` / `down` | Start (detached background daemon + auto-dock) or stop Nektar (`--install-service` for login autostart). |
 | `nektar serve` | Run the foreground daemon, 5-tool Memory MCP server, and 3-tab dashboard (`:18420`). |
 | `nektar dock` | Wire Nektar + lifecycle hooks into 21 AI apps (`dock status`, `dock --project`). |
-| `nektar import <src>` | Zero-LLM import from `--scan`, ChatGPT/Claude `.zip`, `.nkt` Packs, or Markdown folders. |
-| `nektar share <space>` | Export a secret-scrubbed, offline-verifiable `.nkt` Memory Pack (`--with-traces`, `--dry-run`). |
+| `nektar import <src>` | Zero-LLM import from `--scan`, Space `.zip` archives, ChatGPT/Claude `.zip`, or Markdown files. |
+| `nektar share <space>` | Export a secret-scrubbed, offline-verifiable Space `.zip` archive (Markdown + `.nektar/proof.json`) or flat `.md` (`--format zip\|md`, `--with-traces`, `--dry`). |
 | `nektar wrap <space> -- <cmd>` | Run any CLI command or agent script with injected Space context and `0x02` execution trace capture. |
 | `nektar remember <text>` | Save an encrypted, provenance-signed Note into a Space. |
 | `nektar recall <query>` | Hybrid SQLite FTS5 BM25 + Google Mangle + Knowledge DAG + optional local HNSW recall. |
 | `nektar prove <query>` | Export a standalone offline-verifiable `.receipt.json` (`AuditBundle`) proof. |
-| `nektar verify <file\|token>` | Verify a `.receipt.json` proof, `nektarr1.*` token, or `.nkt` Pack offline (zero daemon). |
+| `nektar verify <file\|token>` | Verify a `.receipt.json` proof, Space `.zip` archive, or `nektarr1.*` token offline (zero daemon). |
 | `nektar status` / `wallet` | Inspect node health, notarization status, SpendGuard limits, and BRC-100 wallet custody. |
 
 <details>
@@ -214,7 +214,7 @@ flowchart LR
 - `nektar ops <backup|sync|service|seed|version|upgrade>` — Streamed `NKTBAK02` encrypted WAL-safe backups, per-user OS login service supervision, and signed binary upgrades.
 - **Opt-In Memory Pack Store, LightBSV Hubs & Handles (`--enable-market` or `Settings → Extensions`):**
   - Hidden in default mode so local memory stays 100% invisible and satoshi-free.
-  - Enable via `nektar serve --enable-market` (`NEKTAR_ENABLE_MARKET=1`) or `Settings → Extensions` to unlock the 8-tool `"agent"` MCP profile (`+ market`, `network`, `node`), manual atomic BRC-29 + BRC-369 `.nkt` Pack trading (`nektar market`), bare-origin LightBSV Overlay Hubs (`nektar hub`), and SPV-verified `bfinger` handles (`nektar handle`).
+  - Enable via `nektar serve --enable-market` (`NEKTAR_ENABLE_MARKET=1`) or `Settings → Extensions` to unlock the 8-tool `"agent"` MCP profile (`+ market`, `network`, `node`), manual atomic BRC-29 + BRC-369 Space archive trading (`nektar market`), bare-origin LightBSV Overlay Hubs (`nektar hub`), and SPV-verified `bfinger` handles (`nektar handle`).
 
 </details>
 

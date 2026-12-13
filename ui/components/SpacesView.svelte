@@ -641,7 +641,7 @@
         data-testid="spaces-open-share-btn"
         onclick={() => (shareOpen = true)}
       >
-        Share Pack (.nkt)…
+        Export Space (.zip)…
       </button>
     </div>
   </aside>

@@ -12,16 +12,20 @@ import (
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-// PackInput configures ExportPack (`nektar share <space>`, dashboard "Share Pack").
+// PackInput configures ExportPack (`nektar share <space>`, dashboard "Export Space").
 type PackInput struct {
 	Space  string
 	Branch string
+	// Format selects the portable output format: "zip" (default Open Memory Archive) or "md" (flat Markdown).
+	Format string
+	// Vault wraps the exported .zip in a BRC-42 + AES-256-GCM encrypted vault envelope for this device.
+	Vault bool
 	// IncludeFlagged keeps notes where the scrubber detected personal data (emails, phone numbers,
 	// IBANs, local paths, private IPs). Default false: flagged notes are excluded, never rewritten.
 	IncludeFlagged bool
 	// WithTraces includes non-Locked ClassTrace execution transitions alongside Notes. Default false.
 	WithTraces bool
-	// DryRun computes the preview without encoding or storing the Pack.
+	// DryRun computes the preview without encoding or storing the Archive.
 	DryRun bool
 }
 
@@ -33,9 +37,11 @@ type PackNote struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
-// PackResult is the preview (and, unless DryRun, the encoded Pack) for one Space.
+// PackResult is the preview (and, unless DryRun, the encoded Space Archive) for one Space.
 type PackResult struct {
 	Space           string     `json:"space"`
+	Format          string     `json:"format,omitempty"`   // "zip" | "md"
+	Filename        string     `json:"filename,omitempty"` // suggested download filename (e.g. "personal.zip")
 	Included        []PackNote `json:"included"`
 	IncludedTraces  int        `json:"includedTraces,omitempty"`
 	ExcludedTraces  int        `json:"excludedTraces,omitempty"`
@@ -72,7 +78,21 @@ func (s *Service) ExportPack(ctx context.Context, in PackInput) (*PackResult, []
 	if err != nil {
 		return nil, nil, err
 	}
-	res := &PackResult{Space: space, HeadCommit: capObj.HeadCommit, DryRun: in.DryRun, TruthNote: packTruthNote}
+	fmtKind := strings.ToLower(strings.TrimSpace(in.Format))
+	if fmtKind == "" {
+		fmtKind = "zip"
+	}
+	if fmtKind != "zip" && fmtKind != "md" {
+		return nil, nil, fmt.Errorf("unsupported export format %q (expected zip or md)", fmtKind)
+	}
+	safeName := strings.ReplaceAll(space, "/", "-")
+	filename := safeName + ".zip"
+	if fmtKind == "md" {
+		filename = safeName + ".md"
+	} else if in.Vault {
+		filename = safeName + "-vault.zip"
+	}
+	res := &PackResult{Space: space, Format: fmtKind, Filename: filename, HeadCommit: capObj.HeadCommit, DryRun: in.DryRun, TruthNote: packTruthNote}
 	res.ExcludedLocked = s.countLockedNotes(space)
 
 	openOpts := openPlaintextOpts{principal: p, disallowBorg: true}
@@ -121,16 +141,29 @@ func (s *Service) ExportPack(ctx context.Context, in PackInput) (*PackResult, []
 	if in.DryRun {
 		return res, nil, nil
 	}
+	if fmtKind == "md" {
+		raw, mErr := memrepo.WriteFlatMarkdown(capObj, s.objects)
+		if mErr != nil {
+			return nil, nil, mErr
+		}
+		res.SizeBytes = len(raw)
+		return res, raw, nil
+	}
 	var buf bytes.Buffer
-	encOpts := s.capsuleEncodeOpts(ctx, &CapsuleExportOpts{SelfContained: true, SignExport: true, Principal: &p, DisallowBorg: true})
-	if err := memrepo.WriteCapsuleStream(&buf, capObj, encOpts); err != nil {
+	exportCfg := &CapsuleExportOpts{SelfContained: true, SignExport: true, Principal: &p, DisallowBorg: true}
+	if in.Vault {
+		exportCfg.WrapDEK = s.SelfWrapCapsuleDEK(ctx)
+		exportCfg.RecipientPubHex = s.Chain().IdentityPubHex()
+	}
+	encOpts := s.capsuleEncodeOpts(ctx, exportCfg)
+	if err := memrepo.WriteSpaceArchive(&buf, capObj, encOpts); err != nil {
 		return nil, nil, err
 	}
 	res.SizeBytes = buf.Len()
 	return res, buf.Bytes(), nil
 }
 
-const packTruthNote = "A Memory Pack proves these notes were recorded and not changed since. It does not prove they are true."
+const packTruthNote = "This Space archive proves these notes were recorded and not changed since. It does not prove they are true."
 
 // preparePackFragment decides whether a note may enter a Pack at all and, for private notes, unseals
 // its plaintext (preserving Ciphertext/HDP/Leaf/Provenance byte-for-byte). Returns false to exclude.

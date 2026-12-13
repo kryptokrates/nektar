@@ -167,7 +167,7 @@ Provable Memory Loop (remember -> anchor -> prove -> verify):
   remember    Store a signed memory fact or file (auto-batched to BSV)
   recall      Search memories with hybrid BM25 + semantic + time-travel recall
   prove       Generate a standalone third-party receipt file (.receipt.json) for a query or token
-  verify      Verify a .receipt.json file, nektarr1.* token, or .nkt capsule offline
+  verify      Verify a .receipt.json proof, Space .zip archive, or nektarr1.* token offline
 
 Node & Funding:
   status      Show live node identity, network, wallet balance & anchored Memories
@@ -181,8 +181,8 @@ func printUsageAll() {
 	fmt.Println(`
 Market, Hubs, Git VCS & Diagnostics:
   ask         Ask a question grounded in your Memories with underlined clickable terminal links (` + "`nektar ask --help`" + `)
-  import      Import local Claude/AGENTS.md configs (--scan), ChatGPT/Claude ZIP exports, or .nkt Packs (` + "`nektar import --help`" + `)
-  share       Share a Space as a Memory Pack (.nkt): preview, Locked notes and secrets never leave (` + "`nektar share --help`" + `)
+  import      Import local Claude/AGENTS.md configs (--scan), Space .zip archives, or ChatGPT/Claude ZIP exports (` + "`nektar import --help`" + `)
+  share       Export a Space as a standard .zip archive (Markdown + proofs) or flat .md (` + "`nektar share --help`" + `)
   trace       Inspect hash-chained Execution Traces and Note lineage (` + "`nektar trace --help`" + `)
   wrap        Run any CLI/script agent with workspace diff tracing & Nektar env (` + "`nektar wrap --help`" + `)
   mem         Git-style Memory VCS, branches, merge, diff, ingest, watch & embeddings (` + "`nektar mem --help`" + `)

@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -209,7 +208,7 @@ func TestCapsuleAEADOuterEnvelope(t *testing.T) {
 	_, rep, err := VerifyCapsuleStream(ctx, bytes.NewReader(raw), CapsuleVerifyOpts{
 		MemoryMode: true,
 		UnwrapDEK: func(hdr CapsuleEnvelopeHeader) ([]byte, error) {
-			if hdr.Cipher != "AES-256-GCM" || hdr.Compression != "zstd" {
+			if hdr.Cipher != "AES-256-GCM" || hdr.Compression != "zip-deflate" {
 				return nil, errors.New("unexpected header metadata")
 			}
 			return xorWrap(hdr.WrappedDEK), nil
@@ -291,16 +290,15 @@ func TestBlobLevelAndClassCommittedInHash(t *testing.T) {
 }
 
 func TestReadCapsuleStreamWrapsMaxBytesError(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte("NKTCAP1\x001234")))
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte("PK\x03\x041234567890")))
 	w := httptest.NewRecorder()
 	limited := http.MaxBytesReader(w, req.Body, 4)
 	_, err := ReadCapsuleStream(limited, CapsuleVerifyOpts{})
 	if _, ok := errors.AsType[*http.MaxBytesError](err); !ok {
-		t.Fatalf("expected *http.MaxBytesError wrapped from ReadCapsuleStream header read, got %v", err)
+		t.Fatalf("expected *http.MaxBytesError wrapped from ReadCapsuleStream read, got %v", err)
 	}
-	_, eofErr := ReadCapsuleStream(bytes.NewReader([]byte("NKT")), CapsuleVerifyOpts{})
-	if !errors.Is(eofErr, io.ErrUnexpectedEOF) {
-		t.Fatalf("expected io.ErrUnexpectedEOF wrapped from short header read, got %v", eofErr)
+	if _, badErr := ReadCapsuleStream(bytes.NewReader([]byte("not-a-zip")), CapsuleVerifyOpts{}); badErr == nil {
+		t.Fatal("expected error decoding truncated non-ZIP stream")
 	}
 }
 
@@ -310,8 +308,8 @@ func FuzzVerifyCapsuleStream(f *testing.F) {
 	if raw, err := EncodeCapsule(cap); err == nil {
 		f.Add(raw)
 	}
-	f.Add([]byte(CapsuleMagicHeader))
-	f.Add([]byte(CapsuleMagicHeader + "\x00\x28\xb5\x2f\xfd"))
+	f.Add([]byte("PK\x03\x04"))
+	f.Add([]byte("not-a-zip"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		_, _, _ = VerifyCapsuleStream(context.Background(), bytes.NewReader(data), CapsuleVerifyOpts{

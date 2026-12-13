@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"syscall/js"
@@ -101,12 +102,57 @@ func encode(out verifyResult, t0 time.Time) string {
 	return string(b)
 }
 
+type archiveVerifyResult struct {
+	*verifycore.ArchiveVerifyReport
+	Mode            string `json:"mode"`
+	HeadersVerified bool   `json:"headersVerified"`
+	HeadersNote     string `json:"headersNote"`
+	ElapsedMs       int64  `json:"elapsedMs"`
+	Build           string `json:"build"`
+}
+
+const archiveHeadersNote = "Structural check: ZIP manifest SHA-256 digests, exporter signature, note/trace commitments, and Merkle/BEEF structure verified in your browser. " +
+	"Block headers were not checked here; run `nektar verify space.zip` for full SPV against independent header sources."
+
+func verifyArchiveBase64(b64 string) string {
+	t0 := time.Now()
+	out := archiveVerifyResult{Mode: "structural", HeadersNote: archiveHeadersNote, Build: buildName()}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		out.ArchiveVerifyReport = &verifycore.ArchiveVerifyReport{Verdict: "red", Reason: "invalid base64 archive payload"}
+		out.ElapsedMs = time.Since(t0).Milliseconds()
+		b, _ := json.Marshal(out)
+		return string(b)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	rep, err := verifycore.VerifySpaceArchive(ctx, raw, verifycore.ArchiveVerifyOptions{
+		OfflineStructural: true,
+	})
+	if err != nil {
+		rep = &verifycore.ArchiveVerifyReport{Verdict: "red", Reason: err.Error()}
+	}
+	out.ArchiveVerifyReport = rep
+	out.ElapsedMs = time.Since(t0).Milliseconds()
+	b, mErr := json.Marshal(out)
+	if mErr != nil {
+		return `{"ok":false,"verdict":"red","reason":"internal encode error"}`
+	}
+	return string(b)
+}
+
 func main() {
 	js.Global().Set("nektarVerifyReceipt", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) == 0 || args[0].Type() != js.TypeString {
 			return `{"ok":false,"verdict":"red","reason":"expected receipt JSON string"}`
 		}
 		return verifyReceipt(args[0].String())
+	}))
+	js.Global().Set("nektarVerifyArchive", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || args[0].Type() != js.TypeString {
+			return `{"ok":false,"verdict":"red","reason":"expected base64 .zip archive string"}`
+		}
+		return verifyArchiveBase64(args[0].String())
 	}))
 	js.Global().Set("nektarVerifierInfo", js.FuncOf(func(js.Value, []js.Value) any {
 		b, _ := json.Marshal(map[string]string{"version": buildinfo.CleanVersion(), "mode": "structural", "build": buildName()})

@@ -25,10 +25,10 @@ Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar v0.2
 | `internal/discovery` | 3-tier LightBSV agent/hub discovery (`bfinger`, BRC-180 `/manifest.json`, `nektar://pub/...`), TOFU handle pinning, quorum withholding detection |
 | `internal/policy` | Paper §14 Mangle `PolicyDAG` authorizer & structural level-isolation verifier, Aho-Corasick + Gitleaks PII/secret scrubber, signed decision receipts |
 | `internal/reasoning` | Native Google Mangle (`mangle-go`) stratified Datalog, claim grounding, bi-temporal AORG, `nektarr1.*` receipts, §16 delegations |
-| `internal/memrepo` | Git-compatible content-addressed Memory Repo objects, `go-git/v5` projection/diff/diff3 merge, `.nkt` capsule codec & offline SPV verifier |
+| `internal/memrepo` | Git-compatible content-addressed Memory Repo objects, `go-git/v5` projection/diff/diff3 merge, standard Open Memory Archive `.zip`/`.md` codec & offline SPV verifier |
 | `internal/mdsync` | Markdown plan file synchronization and `Locked` (`> [!LOCK]`) secret siphoning into CLKA `Level 80` encrypted memories |
 | `internal/memory` | Unified `NektarMemory` domain service (`Remember`, `Forget`, `AnchorShard`, `Recall`, `Prove`, `GroundedAnswer`, `VerifyReceipt`, Memory Repo CRUD) |
-| `internal/market` | Opt-in manual `.nkt` Capsule trading (`--enable-market`), deterministic offer ranking, operator spending policy, atomic BRC-29 + BRC-369 disclosures over single-SQLite WAL |
+| `internal/market` | Opt-in manual Space archive trading (`--enable-market`), deterministic offer ranking, operator spending policy, atomic BRC-29 + BRC-369 disclosures over single-SQLite WAL |
 | `internal/hub` | Embedded LightBSV Go Overlay Hub (`go-overlay-services`, `bfinger`, `bbox`, `blogs`, `borg`, `bsecret`, `bstore`, SSE `/events`, GASP sync) |
 | `internal/server` | Official `modelcontextprotocol/go-sdk` stdio + HTTP `/mcp` (5-tool `memory` default; 8-tool `agent` with `--enable-market`), REST API, BRC-105/402 paywall, embedded Svelte 5 dashboard |
 

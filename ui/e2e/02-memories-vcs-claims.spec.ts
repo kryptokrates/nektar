@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { assertNoHorizontalOverflow, attachPageGuard } from './helpers'
 
-test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App, Import & Share Pack', () => {
-  test('saves Private and Locked notes, simulates Preview as App withholding Locked notes, renders hash-chained Execution Traces & Lineage diffs, edits via VCS inspector, and previews .nkt Share Pack', async ({
+test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App, Import & Space Export', () => {
+  test('saves Private and Locked notes, simulates Preview as App withholding Locked notes, renders hash-chained Execution Traces & Lineage diffs, edits via VCS inspector, and previews .zip/.md Space Export', async ({
     page,
     request
   }) => {
@@ -96,13 +96,17 @@ test.describe('02 · Spaces Dual-Class Notes & Execution Traces, Preview as App,
     await expect(inspector.getByTestId('memory-body')).toContainText(/across all shards|Replaced/i)
     await inspector.getByRole('button', { name: 'Close inspector' }).click()
 
-    // 6. Share Pack modal previews included notes + optional execution traces while withholding Locked notes
+    // 6. Export Space modal previews included notes + optional execution traces (.zip / .md) while withholding Locked notes
     await page.getByTestId('spaces-open-share-btn').click()
     const shareModal = page.getByTestId('share-pack-modal')
     await expect(shareModal).toBeVisible()
     await expect(shareModal.getByTestId('share-pack-preview')).toContainText(/Locked withheld/i)
     await shareModal.getByTestId('share-pack-with-traces').check()
     await expect(shareModal.getByTestId('share-pack-preview')).toContainText(/trace.*included/i)
+    await shareModal.getByTestId('share-format-md').click()
+    await expect(shareModal.getByTestId('share-pack-download-btn')).toContainText('Download .md')
+    await shareModal.getByTestId('share-format-zip').click()
+    await expect(shareModal.getByTestId('share-pack-download-btn')).toContainText('Download .zip')
     await shareModal.getByRole('button', { name: 'Close' }).click()
 
     await assertNoHorizontalOverflow(page, 'spaces-desktop')

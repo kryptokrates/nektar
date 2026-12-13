@@ -82,9 +82,9 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 			switch {
 			case p == "/v1/capsules/inspect" || p == "/v1/capsules/import" ||
 				p == "/v1/memories/inspect-capsule" || p == "/v1/memories/import" ||
-				p == "/v1/import" ||
+				p == "/v1/verify/archive" || p == "/v1/import" ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
-				maxBytes = 68 << 20 // 68 MiB for 64 MiB .nkt capsule / CHIRP uploads
+				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Space archive / CHIRP uploads
 			case (strings.HasPrefix(p, "/v1/repos/") || strings.HasPrefix(p, "/v1/memories/")) && strings.HasSuffix(p, "/commit"):
 				maxBytes = 12 << 20 // matches handleRepoCommit 12 MiB JSON+base64 ceiling
 			}
@@ -293,6 +293,8 @@ func (a *App) registerMemoryRESTRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/verify", a.withBRC104Optional(http.HandlerFunc(a.handleVerifyReceipt)))
 	mux.HandleFunc("POST /v1/verify/bundle", a.handleVerifyAuditBundle)
 	mux.HandleFunc("OPTIONS /v1/verify/bundle", a.handleVerifyAuditBundle)
+	mux.HandleFunc("POST /v1/verify/archive", a.handleVerifySpaceArchive)
+	mux.HandleFunc("OPTIONS /v1/verify/archive", a.handleVerifySpaceArchive)
 	mux.Handle("GET /v1/verify/{token}", a.withBRC104Optional(http.HandlerFunc(a.handleVerifyReceipt)))
 	mux.HandleFunc("OPTIONS /v1/verify/{token}", a.handleVerifyReceipt)
 	mux.HandleFunc("GET /v1/widgets/provenance.js", a.handleProvenanceEmbedJS)

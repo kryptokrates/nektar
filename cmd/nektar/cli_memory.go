@@ -21,6 +21,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 type repeatableStringFlag []string
@@ -623,14 +624,14 @@ func looksLikeLocalArtifactPath(p string) bool {
 	}
 	lower := strings.ToLower(p)
 	return strings.HasSuffix(lower, ".json") ||
-		strings.HasSuffix(lower, ".nkt") ||
+		strings.HasSuffix(lower, ".zip") ||
 		strings.ContainsAny(p, `/\`)
 }
 
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: nektar verify <receipt.json | nektarr1.* | file.nkt> [flags]\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: nektar verify <receipt.json | space.zip | nektarr1.*> [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	token := fs.String("token", "", "Receipt token (nektarr1.... or nektardr2....)")
@@ -638,7 +639,7 @@ func cmdVerify(args []string) error {
 	exportBundle := fs.String("export-bundle", "", "Export a self-contained §16 AuditBundle JSON file for -token")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")
 	netName := fs.String("network", "", "Network for SPV verification (testnet|main|memory)")
-	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on .nkt capsules / bundles")
+	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON output")
 	pos, err := parseMemoryArgs(fs, args)
@@ -685,9 +686,9 @@ func cmdVerify(args []string) error {
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
 		return verifyReceiptCLI(target, *dataDir, *netName)
 	}
-	// 3. Portable .nkt Memory Capsule file
-	if strings.HasSuffix(strings.ToLower(target), ".nkt") || isCapsuleFileOnDisk(target) {
-		return verifyCapsuleFileCLI(target, *netName, *offlineStructural)
+	// 3. Portable Space .zip archive (Open Memory Archive v2)
+	if strings.HasSuffix(strings.ToLower(target), ".zip") || isCapsuleFileOnDisk(target) {
+		return verifyCapsuleFileCLI(target, *netName, *offlineStructural, *asJSON)
 	}
 	// 4. Local Memory chain & Merkle Automaton verification (defaults to active HEAD memory)
 	dir := resolveMemoryDataDir(*dataDir, *netName)
@@ -716,14 +717,11 @@ func isCapsuleFileOnDisk(p string) bool {
 	if p == "" {
 		return false
 	}
-	f, err := os.Open(p)
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
 	if err != nil {
 		return false
 	}
-	defer f.Close()
-	var magic [8]byte
-	n, _ := f.Read(magic[:])
-	return n == len(memrepo.CapsuleMagicHeader) && string(magic[:]) == memrepo.CapsuleMagicHeader
+	return verifycore.IsNektarArchiveZIP(raw)
 }
 
 func verifyReceiptCLI(tok, dataDir, netName string) error {
@@ -809,16 +807,12 @@ func verifyResultOK(raw any) bool {
 	return v
 }
 
-func verifyCapsuleFileCLI(filePath, netFlag string, offlineStructural bool) error {
+func verifyCapsuleFileCLI(filePath, netFlag string, offlineStructural, asJSON bool) error {
 	netName := strings.TrimSpace(netFlag)
 	if netName == "" {
 		netName = envOr("NEKTAR_NETWORK", "main")
 	}
-	raw, err := os.ReadFile(filePath)
-	if err != nil {
-		return err
-	}
-	capObj, err := memrepo.DecodeCapsule(raw)
+	raw, err := os.ReadFile(filePath) //nolint:gosec // G304: user-specified CLI archive path
 	if err != nil {
 		return err
 	}
@@ -828,16 +822,55 @@ func verifyCapsuleFileCLI(filePath, netFlag string, offlineStructural bool) erro
 	if err != nil {
 		return err
 	}
-	rep, err := memrepo.VerifyCapsule(ctx, capObj, nil, tracker, memoryMode)
+	rep, err := verifycore.VerifySpaceArchive(ctx, raw, verifycore.ArchiveVerifyOptions{
+		Tracker:           tracker,
+		OfflineStructural: offlineStructural || memoryMode,
+		ExpectedNetwork:   strings.TrimSpace(netFlag),
+	})
 	if err != nil {
 		return err
 	}
-	if err := printJSON(rep); err != nil {
+	if rep.OK && !rep.EncryptedVault {
+		_, dagRep, dErr := memrepo.VerifyCapsuleStream(ctx, strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
+			Tracker:              tracker,
+			MemoryMode:           offlineStructural || memoryMode,
+			AllowMissingExternal: true,
+		})
+		if dErr != nil {
+			rep.OK = false
+			rep.Verdict = "red"
+			rep.Reason = dErr.Error()
+		} else if dagRep != nil && !dagRep.OK {
+			rep.OK = false
+			rep.Verdict = "red"
+			rep.Reason = dagRep.Reason
+		}
+	}
+	if err := printArchiveVerifyCLI(filePath, rep, asJSON); err != nil {
 		return err
 	}
 	if !rep.OK {
-		return fmt.Errorf("capsule verification failed: %s", rep.Reason)
+		return fmt.Errorf("archive verification failed: %s", rep.Reason)
 	}
+	return nil
+}
+
+func printArchiveVerifyCLI(filePath string, rep *verifycore.ArchiveVerifyReport, asJSON bool) error {
+	if asJSON {
+		return printJSON(rep)
+	}
+	badge := "✓ VERIFIED"
+	if !rep.OK {
+		badge = "✗ INVALID / TAMPERED"
+	} else if rep.Verdict == "amber" {
+		badge = "⚠ SIGNED (unanchored)"
+	}
+	fmt.Printf("%s  %s (%s · %d note(s), %d trace(s), %d anchor(s))\n",
+		badge, filePath, rep.Space, rep.NotesVerified, rep.TracesVerified, rep.AnchorsVerified)
+	if rep.Reason != "" {
+		fmt.Printf("  %s\n", rep.Reason)
+	}
+	fmt.Printf("  %s\n", rep.TruthNote)
 	return nil
 }
 

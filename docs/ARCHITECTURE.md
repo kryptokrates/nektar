@@ -29,7 +29,7 @@ flowchart TB
     MEM["Dual-Class Spaces (0x01 Notes + 0x02 Traces) · Verify-Before-Decrypt · ExportPack · AuditBundle · Sponsored Notarization Hub"]
   end
   subgraph L2["Layer 2 — Chain Port, Git Memory Repos & Backup (internal/chain, internal/memrepo, internal/backup)"]
-    CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · .nkt Memory Packs · NKTBAK02"]
+    CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · Standard .zip Space Archives · NKTBAK02"]
   end
   subgraph L1["Layer 1 — Covenants, PolicyDAG, Reasoning, CLKA v3 & Wallet (internal/contracts, internal/policy, internal/reasoning, internal/lattice, internal/wallet, internal/bstack, internal/fabric)"]
     COV["4 Rúnar Covenants (NektarAnchor, NektarAutomaton, NektarRelayBounty, DisclosureSale)"]
@@ -86,7 +86,7 @@ sequenceDiagram
 
 - **`NektarAnchor` (Singleton Space Head UTXO):** Enforces `n + 1` sequence monotonicity, Metanet `R' = SHA256(TagRPrime || prevR' || R || size)`, `StateHash` ($Q_n$), and `MmrRoot` across single-spend UTXO succession (`Append`) and ownership handover (`Rotate`), keeping `shardId = Hash160(genesisOwner)` immutable.
 - **`NektarAutomaton` (On-Chain Merkle DFA, Paper §3):** Enforces deterministic transitions `(fromQ, eventHash, toQ) ∈ δ` via depth-8 double-SHA-256 Merkle inclusion proofs against `deltaRoot` and terminal halting `q ∈ F` against `finalRoot`.
-- **`NektarRelayBounty` & `DisclosureSale`:** Trustless multi-hop LightBSV Hub relay bounty payouts and buyer-funded hash-preimage atomic `.nkt` Pack disclosures (`SHA256(wrapped) == HWrapped`, `fee <= maxFee`, timelocked `Refund`).
+- **`NektarRelayBounty` & `DisclosureSale`:** Trustless multi-hop LightBSV Hub relay bounty payouts and buyer-funded hash-preimage atomic Space archive disclosures (`SHA256(wrapped) == HWrapped`, `fee <= maxFee`, timelocked `Refund`).
 
 ## 6. Identity Rotation, 256-Bit SMT Revocation, Trace Compaction & Verification
 

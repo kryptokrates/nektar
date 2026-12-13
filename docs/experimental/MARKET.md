@@ -1,7 +1,7 @@
 # nektar market — opt-in Memory Pack trading guide (`--enable-market`)
 
 > [!NOTE]
-> **Opt-In Extension (`--enable-market` / `NEKTAR_ENABLE_MARKET=1`):** Local memory Spaces, recall, traces, and receipts run 100% locally and satoshi-free by default. Pass `--enable-market` (or enable `Settings → Extensions` in the dashboard) to unlock manual `.nkt` Memory Pack trading (`nektar market`) and the 8-tool `"agent"` MCP profile.
+> **Opt-In Extension (`--enable-market` / `NEKTAR_ENABLE_MARKET=1`):** Local memory Spaces, recall, traces, and receipts run 100% locally and satoshi-free by default. Pass `--enable-market` (or enable `Settings → Extensions` in the dashboard) to unlock manual Space archive trading (`nektar market`) and the 8-tool `"agent"` MCP profile.
 
 Buyers publish signed **wants** (or unlock catalog **offers** directly), sellers answer with signed **offers**, and the single-SQLite deal & outbox engine closes the exchange: quote, BRC-29 / `DisclosureSale` settlement, BRC-369 disclosure, SPV verification, and automatic timelocked refund on timeout. Overlay Hubs are replaceable LightBSV carriers, never a trust root.
 
@@ -12,7 +12,7 @@ Buyers publish signed **wants** (or unlock catalog **offers** directly), sellers
 | Read acknowledgement | Recipient-signed receipt | `bbox` receipt carrier (`bbr\x01`) |
 | Identity & reachability | Signed profile record | `bfinger` (`tm_finger` / `ls_finger`) |
 | Deal journal | Append-only audit stream | `blogs` |
-| `.nkt` Memory Pack blobs | Content-addressed CHIRP closure | `bstore` + BRC-167 `chirp` |
+| Space `.zip` archive blobs | Content-addressed CHIRP closure | `bstore` + BRC-167 `chirp` |
 
 ## Commands (`nektar market`)
 
@@ -35,12 +35,12 @@ nektar market buy -domains ops -max 100 "SQLite lock tuning"
 
 ## Multi-Mode Pricing (`spot`, `per_query`, `subscription`)
 
-- **Spot Pack Unlock (`-price <sats>`):** One-time atomic BRC-29 + BRC-369 disclosure of a signed, offline-SPV-verifiable `.nkt` Memory Pack.
+- **Spot Pack Unlock (`-price <sats>`):** One-time atomic BRC-29 + BRC-369 disclosure of a signed, offline-SPV-verifiable Space `.zip` archive.
 - **Metered Per-Query Recall (`-query-price <sats>`):** BRC-105 HTTP 402 paywalled query endpoint returning verified fragments and Merkle proofs.
-- **Live Subscription Stream (`-sub-price <sats> -sub-days <N>`):** Encrypted LightBSV `shard_subscriptions` stream delivering non-Locked delta `.nkt` checkpoints as a Space evolves.
+- **Live Subscription Stream (`-sub-price <sats> -sub-days <N>`):** Encrypted LightBSV `shard_subscriptions` stream delivering non-Locked delta `.zip` archive checkpoints as a Space evolves.
 
 ## Safety & Honest Limits
 
 - **Fail-Closed Secret & PII Scrubbing:** Every published Note and public preview passes through `policy.Scrub` (Aho-Corasick + Gitleaks rules). Hard secrets block listing fail-closed, and `Locked` (`CLKA Level 80`) notes are unconditionally excluded.
 - **SpendGuard & Kill Switch:** Per-transaction (`NEKTAR_MAX_FEE_SATS_PER_TX`) and rolling 24h (`NEKTAR_MAX_SPEND_SATS_PER_DAY`) caps reserve budget atomically before broadcast; touching `~/.nektar/KILL` (or `POST /v1/automation/kill`) halts automated spending immediately.
-- **Honesty Rule:** Domain tags and quality claims are self-declared. A verified disclosure proves the revealed `.nkt` Pack matches the seller's BSV-anchored Merkle commitment and provenance signature — never that the content is objectively true or useful.
+- **Honesty Rule:** Domain tags and quality claims are self-declared. A verified disclosure proves the revealed Space archive matches the seller's BSV-anchored Merkle commitment and provenance signature — never that the content is objectively true or useful.

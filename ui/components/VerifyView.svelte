@@ -4,20 +4,34 @@
   import { agoUnix, prettyMemoryName, shortHash } from '../lib/format'
   import ReceiptXRay from './ReceiptXRay.svelte'
 
-  interface CapsuleVerifySummary {
-    repo: string
-    branch: string
+  interface VerifiedArchiveNote {
+    seq: number
+    path?: string
+    archivePath?: string
+    snippet?: string
+    text?: string
+    anchored?: boolean
+    blockHeight?: number
+  }
+
+  interface ArchiveVerifySummary {
+    ok: boolean
+    verdict: 'green' | 'amber' | 'red'
+    format?: string
+    space?: string
+    branch?: string
     headCommit?: string
-    localExists?: boolean
-    verification: {
-      ok: boolean
-      commitsVerified: number
-      treesVerified: number
-      blobsVerified: number
-      anchorsVerified: number
-      settledAnchors: number
-      reason?: string
-    }
+    manifestSigned?: boolean
+    encryptedVault?: boolean
+    filesVerified?: number
+    notesVerified?: number
+    tracesVerified?: number
+    anchorsVerified?: number
+    settledAnchors?: number
+    notes?: VerifiedArchiveNote[]
+    reason?: string
+    truthNote?: string
+    error?: string
   }
 
   interface Props {
@@ -52,7 +66,7 @@
   let activeToken = $state('')
   let tamperOriginal = $state<VerifyReceiptPayload | null>(null)
   let tamperSummary = $state<{ before: string; after: string } | null>(null)
-  let capsuleSummary = $state<{ summary: CapsuleVerifySummary; base64: string; fileName: string } | null>(null)
+  let capsuleSummary = $state<{ summary: ArchiveVerifySummary; base64: string; fileName: string } | null>(null)
   let importingCapsule = $state(false)
 
   function arrayBufferToBase64(buf: ArrayBuffer): string {
@@ -114,7 +128,7 @@
   async function inspectFile(file: File) {
     if (busy) return
     const low = file.name.toLowerCase()
-    if (low.endsWith('.nkt')) {
+    if (low.endsWith('.zip')) {
       busy = true
       tamperOriginal = null
       tamperSummary = null
@@ -122,14 +136,9 @@
       try {
         const buf = await file.arrayBuffer()
         const b64 = arrayBufferToBase64(buf)
-        const res = await operatorJSON<CapsuleVerifySummary>(
-          'POST',
-          '/v1/capsules/inspect',
-          { capsuleBase64: b64 },
-          'Verify .nkt Memory Pack'
-        )
-        if (!res || !res.ok) {
-          onToast(res?.data?.error ?? 'Could not verify .nkt Memory Pack', true)
+        const res = await postJSON<ArchiveVerifySummary>('/v1/verify/archive', { archiveBase64: b64 })
+        if (!res.ok) {
+          onToast(res.data?.error ?? 'Could not verify Space .zip archive', true)
           return
         }
         capsuleSummary = { summary: res.data, base64: b64, fileName: file.name }
@@ -151,14 +160,14 @@
       const res = await operatorJSON<{ ok?: boolean; repo?: string; error?: string }>(
         'POST',
         '/v1/capsules/import',
-        { capsuleBase64: capsuleSummary.base64 },
-        'Import verified Memory Pack'
+        { archiveBase64: capsuleSummary.base64 },
+        'Import verified Space archive'
       )
       if (!res || !res.ok) {
-        onToast(res?.data?.error ?? 'Could not import Memory Pack', true)
+        onToast(res?.data?.error ?? 'Could not import Space archive', true)
         return
       }
-      onToast(`Imported ${prettyMemoryName(res.data.repo || capsuleSummary.summary.repo)} into Spaces`)
+      onToast(`Imported ${prettyMemoryName(res.data.repo || capsuleSummary.summary.space || 'Space')} into Spaces`)
       await onRefresh()
     } finally {
       importingCapsule = false
@@ -240,9 +249,9 @@
 
 <section class="verify-stage" data-testid="verify-view">
   <header class="v-hd">
-    <h1>Verify receipt or Memory Pack</h1>
+    <h1>Verify receipt or Space archive</h1>
     <p class="mut">
-      Drop a standalone <code class="mono">.receipt.json</code> proof, a <code class="mono">.nkt</code> Memory Pack, or paste a <code class="mono">nektarr1.*</code> code to check integrity and BSV notarization.
+      Drop a standalone <code class="mono">.receipt.json</code> proof, a verified Space <code class="mono">.zip</code> archive, or paste a <code class="mono">nektarr1.*</code> code to check integrity and BSV notarization.
     </p>
   </header>
 
@@ -265,7 +274,7 @@
       <label class="file-btn">
         <input
           type="file"
-          accept=".json,.nkt,application/json"
+          accept=".json,.zip,application/json,application/zip"
           onchange={(e) => {
             const f = e.currentTarget.files?.[0]
             if (f) void inspectFile(f)
@@ -281,34 +290,50 @@
   </form>
 
   {#if capsuleSummary}
-    {@const rep = capsuleSummary.summary.verification}
-    <div class="cap-verdict" class:ok={rep.ok} class:bad={!rep.ok} data-testid="capsule-verify-card">
+    {@const rep = capsuleSummary.summary}
+    <div class="cap-verdict" class:ok={rep.ok} class:bad={!rep.ok && !rep.encryptedVault} data-testid="capsule-verify-card">
       <div class="cv-top">
         <div>
           <h2>
-            {rep.ok ? 'Verified Memory Pack' : 'Tampered or invalid Memory Pack'} · {prettyMemoryName(capsuleSummary.summary.repo)}
+            {#if rep.encryptedVault}
+              Encrypted Space Backup · {capsuleSummary.fileName}
+            {:else if rep.ok}
+              Verified Space Archive · {prettyMemoryName(rep.space || capsuleSummary.fileName)}
+            {:else}
+              Tampered or invalid archive · {capsuleSummary.fileName}
+            {/if}
           </h2>
           <p class="mut num">
-            {rep.commitsVerified} commits · {rep.treesVerified} trees · {rep.blobsVerified} notes · {rep.anchorsVerified} anchors checked
-            {#if capsuleSummary.summary.headCommit}
-              · head <code class="mono">{shortHash(capsuleSummary.summary.headCommit, 8, 6)}</code>
+            {rep.notesVerified ?? 0} notes · {rep.tracesVerified ?? 0} traces · {rep.filesVerified ?? 0} files · {rep.anchorsVerified ?? 0} anchors checked
+            {#if rep.headCommit}
+              · head <code class="mono">{shortHash(rep.headCommit, 8, 6)}</code>
             {/if}
           </p>
           {#if rep.reason}
-            <p class="bad">{rep.reason}</p>
+            <p class={rep.ok ? 'mut' : 'bad'}>{rep.reason}</p>
           {/if}
         </div>
-        {#if rep.ok}
+        {#if rep.ok || rep.encryptedVault}
           <button
             type="button"
             class="btn-pri"
             disabled={importingCapsule}
             onclick={() => void importVerifiedCapsule()}
           >
-            {importingCapsule ? 'Importing…' : 'Import into Spaces'}
+            {importingCapsule ? 'Importing…' : rep.encryptedVault ? 'Unlock & Import' : 'Import into Spaces'}
           </button>
         {/if}
       </div>
+      {#if (rep.notes ?? []).length > 0}
+        <div class="cv-notes">
+          {#each (rep.notes ?? []).slice(0, 6) as note (note.seq)}
+            <div class="cv-note">
+              <span class="mono mut">{note.archivePath || note.path || `#${note.seq}`}</span>
+              <span>{note.snippet || note.text}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -483,6 +508,21 @@
   .cv-top p {
     margin: 0;
     font-size: var(--text-sm);
+  }
+  .cv-notes {
+    margin-top: 0.85rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .cv-note {
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+    font-size: var(--text-sm);
+    color: var(--ink2);
   }
   .tamper-row {
     display: flex;

@@ -78,25 +78,30 @@
     busy = true
     errMsg = ''
     try {
-      const buf = await selectedFile.arrayBuffer()
-      const b64 = bytesToBase64(new Uint8Array(buf))
-      if (selectedFile.name.toLowerCase().endsWith('.nkt')) {
-        const res = await operatorJSON<{ ok?: boolean; repo?: string; error?: string }>(
+      const low = selectedFile.name.toLowerCase()
+      if (low.endsWith('.md') || low.endsWith('.txt')) {
+        const text = await selectedFile.text()
+        const sp = targetSpace || defaultSpace || 'personal'
+        const res = await operatorJSON<RescueImportReport>(
           'POST',
-          '/v1/capsules/import',
-          { capsuleBase64: b64, ...(targetSpace ? { targetMemory: targetSpace } : {}) },
-          'Import Memory Pack'
+          '/v1/import',
+          { format: 'text', space: sp, text, dryRun },
+          dryRun ? 'Preview Markdown import' : 'Import Markdown into Nektar'
         )
         if (!res || !res.ok) {
-          errMsg = res?.data?.error ?? 'Could not import .nkt Memory Pack'
+          errMsg = res?.data?.error ?? 'Could not parse Markdown file'
           return
         }
-        onToast(`Imported Memory Pack into ${prettyMemoryName(res.data.repo || targetSpace || 'personal')}`)
-        await onImported()
-        onClose()
+        preview = res.data
+        if (!dryRun) {
+          onToast(`Imported ${res.data.importedCount} ${res.data.importedCount === 1 ? 'note' : 'notes'}`)
+          await onImported()
+          onClose()
+        }
         return
       }
-
+      const buf = await selectedFile.arrayBuffer()
+      const b64 = bytesToBase64(new Uint8Array(buf))
       const res = await operatorJSON<RescueImportReport>(
         'POST',
         '/v1/import',
@@ -200,7 +205,7 @@
             errMsg = ''
           }}
         >
-          ChatGPT, Claude ZIP or .nkt
+          Import .zip or .md
         </button>
         <button
           type="button"
@@ -248,13 +253,13 @@
           <label class="drop-zone">
             <input
               type="file"
-              accept=".zip,.nkt,application/zip"
+              accept=".zip,.md,.txt,application/zip,text/markdown,text/plain"
               onchange={(e) => {
                 const f = e.currentTarget.files?.[0] ?? null
                 selectedFile = f
                 preview = null
                 errMsg = ''
-                if (f && f.name.toLowerCase().endsWith('.zip')) {
+                if (f) {
                   void runArchiveImport(true)
                 }
               }}
@@ -263,8 +268,8 @@
               <strong>{selectedFile.name}</strong>
               <span class="mut">{Math.max(1, Math.round(selectedFile.size / 1024)).toLocaleString()} KB selected</span>
             {:else}
-              <strong>Choose a ChatGPT export .zip, Claude export .zip, or .nkt Memory Pack</strong>
-              <span class="mut">Processed 100% locally on your machine</span>
+              <strong>Choose a Space .zip archive, ChatGPT/Claude .zip, or .md file</strong>
+              <span class="mut">Verified and imported 100% locally on your machine</span>
             {/if}
           </label>
 

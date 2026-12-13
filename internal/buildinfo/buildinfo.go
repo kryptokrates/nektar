@@ -31,9 +31,9 @@ const (
 	MarketWireVersion       = 1
 	MinSupportedWireVersion = 1
 
-	// CapsuleFormatVersion is the `.nkt` capsule stream format version (`NKTCAP1\n`).
-	CapsuleFormatVersion       = 1
-	MinSupportedCapsuleVersion = 1
+	// CapsuleFormatVersion is the Open Memory Archive `.zip` format version (`nektar-archive/v2`).
+	CapsuleFormatVersion       = 2
+	MinSupportedCapsuleVersion = 2
 )
 
 var (

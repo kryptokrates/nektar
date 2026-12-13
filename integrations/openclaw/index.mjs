@@ -274,7 +274,7 @@ export const NEKTAR_OPENCLAW_TOOL_DEFS = [
   {
     name: 'nektar_sell_capsule',
     remoteName: 'sellCapsule',
-    description: '1-call capsule publish & sell: scrubs PII/secrets fail-closed, commits & anchors to Memory Repo, arms seller listing, broadcasts OfferAd on Hubs, and optionally exports a portable .nkt file.',
+    description: '1-call Space publish & sell: scrubs PII/secrets fail-closed, commits & anchors to Space, arms seller listing, broadcasts OfferAd on Hubs, and optionally exports a standard .zip Space archive.',
     parameters: {
       type: 'object',
       properties: {
@@ -283,18 +283,18 @@ export const NEKTAR_OPENCLAW_TOOL_DEFS = [
         domains: { type: 'array', items: { type: 'string' }, description: 'Topic domains (e.g. ops, debugging, mcp, api-quirks, bsv).' },
         priceSats: { type: 'integer', description: 'Spot price in satoshis (default: 50).' },
         description: { type: 'string', description: 'Short public preview summary.' },
-        exportPath: { type: 'string', description: 'Optional path to export a portable .nkt capsule.' }
+        exportPath: { type: 'string', description: 'Optional path to export a standard .zip Space archive.' }
       }
     }
   },
   {
     name: 'nektar_import_capsule',
     remoteName: 'importCapsule',
-    description: '1-call SPV-verified import of a portable .nkt capsule from a local file path, https:// URL, or chirp:// URI.',
+    description: '1-call SPV-verified import of a standard Space .zip archive from a local file path, https:// URL, or chirp:// URI.',
     parameters: {
       type: 'object',
       properties: {
-        source: { type: 'string', description: 'Local .nkt path, https:// URL, or chirp:// URI.' },
+        source: { type: 'string', description: 'Local .zip archive path, https:// URL, or chirp:// URI.' },
         repo: { type: 'string', description: 'Optional target local Memory Repo name.' }
       },
       required: ['source']

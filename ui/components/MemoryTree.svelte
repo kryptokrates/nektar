@@ -946,20 +946,22 @@
     }
   }
 
-  async function exportCapsule() {
-    const url = `/v1/memories/${encodeURIComponent(fact.shard)}/capsule?branch=${encodeURIComponent(activeBranch)}&download=1`
-    const r = await operatorFetch('GET', url, undefined, `Export ${fact.shard}.nkt`)
+  async function exportCapsule(fmt: 'zip' | 'md' = 'zip') {
+    const ext = fmt === 'md' ? 'md' : 'zip'
+    const url = `/v1/memories/${encodeURIComponent(fact.shard)}/capsule?branch=${encodeURIComponent(activeBranch)}&format=${ext}&download=1`
+    const r = await operatorFetch('GET', url, undefined, `Export ${fact.shard}.${ext}`)
     if (!r || !r.ok) {
       onToast('Export failed', true)
       return
     }
     const blob = await r.blob()
+    const safeName = fact.shard.replace(/[^a-zA-Z0-9._-]+/g, '-')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `${fact.shard}.nkt`
+    a.download = `${safeName}.${ext}`
     a.click()
     URL.revokeObjectURL(a.href)
-    onToast(`Exported ${fact.shard}.nkt`)
+    onToast(`Exported ${safeName}.${ext}`)
   }
 
   function explorerUrl(txid?: string): string {
@@ -1150,8 +1152,11 @@
                   <span>{isListedLive ? 'Edit Store price' : 'Sell in Store'}</span>
                 </button>
               {/if}
-              <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void exportCapsule() }}>
-                <span>Export knowledge pack</span>
+              <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void exportCapsule('zip') }}>
+                <span>Export Space (.zip)</span>
+              </button>
+              <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void exportCapsule('md') }}>
+                <span>Export Markdown (.md)</span>
               </button>
               {#if !fact.retracted}
                 <button type="button" role="menuitem" onclick={() => { moreMenuOpen = false; void retractMemory() }}>
@@ -2058,7 +2063,7 @@
         {:else}
           <div class="sb-top">
             <span class="mut sm num">{repoEntries.length} files · {repoCommits.length} commits</span>
-            <button type="button" class="text-act accent" onclick={() => void exportCapsule()}>Export .nkt</button>
+            <button type="button" class="text-act accent" onclick={() => void exportCapsule('zip')}>Export .zip</button>
           </div>
           {#each repoEntries.slice(0, 8) as entry (entry.path)}
             <button type="button" class="file-row" onclick={() => (activeFilePath = entry.path)}>

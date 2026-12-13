@@ -246,8 +246,8 @@ func TestSectionGranularityVaultSiphonCapsulesProofsAndCrashRecovery(t *testing.
 	if err != nil {
 		t.Fatalf("ExportVaultCapsule: %v", err)
 	}
-	if len(vaultNKT) < 10 || vaultNKT[len(memrepo.CapsuleMagicHeader)] != memrepo.CapsuleModeAEAD {
-		t.Fatalf("expected CapsuleModeAEAD (0x01) header byte on --vault capsule")
+	if !bytes.HasPrefix(vaultNKT, []byte("PK\x03\x04")) || !memrepo.IsArchiveBytes(vaultNKT) {
+		t.Fatalf("expected standard encrypted vault .zip archive on --vault export")
 	}
 	if bytes.Contains(vaultNKT, []byte("gross margin floor is 68%")) || bytes.Contains(vaultNKT, []byte("19 million USD")) {
 		t.Fatal("outer AEAD --vault capsule exposed raw plaintext bytes")

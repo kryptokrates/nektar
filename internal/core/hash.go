@@ -61,6 +61,8 @@ var (
 	TagDealReceiptV2      = []byte("nektar:deal-receipt:v2")
 	TagCapsuleTrailerV1   = []byte("nektar:capsule:trailer:v1")
 	TagCapsuleAEADV1      = []byte("nektar:capsule:aead:v1")
+	TagArchiveManifestV2  = []byte("nektar:archive:manifest:v2")
+	TagArchiveVaultV2     = []byte("nektar:archive:vault:v2")
 	TagLatticeDown        = []byte("nektar:lattice:down:v1")
 	TagProvV2             = []byte("nektar:prov:v2")
 	TagProvSig            = []byte("nektar:provsig:v1")

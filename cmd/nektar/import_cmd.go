@@ -16,15 +16,21 @@ import (
 	"github.com/kryptokrates/nektar/internal/importer"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-func isCapsuleImportSource(src, fromFlag string) bool {
+func isArchiveImportSource(src, fromFlag string) bool {
 	s := strings.ToLower(strings.TrimSpace(src))
 	if s == "" {
 		return false
 	}
-	if strings.HasSuffix(s, ".nkt") || strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "chirp://") {
+	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "chirp://") {
 		return true
+	}
+	if strings.HasSuffix(s, ".zip") {
+		if raw, err := os.ReadFile(src); err == nil && verifycore.IsNektarArchiveZIP(raw) { //nolint:gosec // G304: user-specified CLI archive path
+			return true
+		}
 	}
 	f := strings.ToLower(strings.TrimSpace(fromFlag))
 	return strings.Contains(f, "@") && !strings.HasSuffix(s, ".zip")
@@ -221,22 +227,22 @@ func executeRescueImport(spec rescueImportSpec) error {
 
 // cmdImport implements `nektar import` (and `nektar mem import`):
 //   - `nektar import --scan [--dry]`
-//   - `nektar import <claude-or-chatgpt-export.zip> [--include-chats] [--dry]`
+//   - `nektar import <space.zip | claude-export.zip | chatgpt-export.zip> [--include-chats] [--dry]`
 //   - `nektar import --from text [--space personal] [file|-]`
-//   - `nektar import <pack.nkt | https://... | chirp://...>` (backwards-compatible Memory Pack / Capsule import).
+//   - `nektar import <https://... | chirp://...>` (remote verified Space archive import).
 func cmdImport(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	scan := fs.Bool("scan", false, "Scan local ~/.claude, AGENTS.md, CLAUDE.md, CLAUDE.local.md & .cursor/rules/*.mdc")
 	dryRun := fs.Bool("dry", false, "Preview extracted notes and deduplication counts without committing")
 	includeChats := fs.Bool("include-chats", false, "Also scan Claude conversations.json (skipped by default for <200ms imports)")
-	source := fs.String("source", "", "Path to .zip export, .nkt Memory Pack, text file, https:// URL, or chirp:// URI")
+	source := fs.String("source", "", "Path to .zip archive (Nektar Space, ChatGPT, or Claude), Markdown/text file, https:// URL, or chirp:// URI")
 	memFlag := fs.String("memory", "", "Optional target Space override (alias: --space)")
 	repo := fs.String("repo", "", "Alias for -memory")
 	wsDir := fs.String("dir", "", "Workspace directory to scan for --scan (defaults to cwd)")
-	branch := fs.String("branch", "", "Optional target branch for .nkt Capsule imports")
-	strategy := fs.String("strategy", "", "3-way merge strategy for .nkt imports: auto | ours | theirs | quarantine")
-	fromFlag := fs.String("from", "", "Source format (claude|chatgpt|text) or creator handle (<handle>@domain) for .nkt")
-	joinHub := fs.Bool("join-hub", false, "Automatically join creator Hub on .nkt import")
+	branch := fs.String("branch", "", "Optional target branch for Space archive imports")
+	strategy := fs.String("strategy", "", "3-way merge strategy for Space archive imports: auto | ours | theirs | quarantine")
+	fromFlag := fs.String("from", "", "Source format (claude|chatgpt|text) or creator handle (<handle>@domain)")
+	joinHub := fs.Bool("join-hub", false, "Automatically join creator Hub on archive import")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	netName := fs.String("network", "", "Network override (testnet|main|memory)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
@@ -251,14 +257,17 @@ func cmdImport(args []string) error {
 	}
 	targetSpace := firstNonEmptyCLI(*memFlag, *repo)
 
-	if isCapsuleImportSource(src, *fromFlag) {
+	if isArchiveImportSource(src, *fromFlag) {
 		return runLegacyCapsuleImport(legacyCapsuleImportSpec{
 			src: src, targetMem: targetSpace, branch: *branch, strategy: *strategy,
 			creator: *fromFlag, joinHub: *joinHub, dataDir: *dataDir, netName: *netName,
 		})
 	}
 	if !*scan && !strings.EqualFold(strings.TrimSpace(*fromFlag), "text") && src == "" {
-		return errors.New("usage: nektar import [--scan | <export.zip> | <pack.nkt> | --from text] [--space <name>] [--dry]")
+		return errors.New("usage: nektar import [--scan | <archive.zip> | --from text] [--space <name>] [--dry]")
+	}
+	if !*scan && strings.TrimSpace(*fromFlag) == "" && strings.HasSuffix(strings.ToLower(src), ".md") {
+		*fromFlag = "text"
 	}
 	return executeRescueImport(rescueImportSpec{
 		scan:         *scan,

@@ -74,7 +74,7 @@ All Nektar wire records **MUST** use strict **RFC 8949 §4.2.1 Core Deterministi
 
 ### 3.1 Unknown-Key & Extension Parity Rule (CHIRP / RFC 9413)
 
-For every uint-keyed CBOR map in Nektar (outer record, signed envelopes, `WantAd`, `OfferAd`, `AttestationAd`, `RetirementAd`, `.nkt` capsule records, `BlobObject`, `TreeObject`, `CommitObject`, `TransitionRecord`, `RefinementEdge`, `PurchaseRequest`, `PurchaseResponse`, `DealWAL`):
+For every uint-keyed CBOR map in Nektar (outer record, signed envelopes, `WantAd`, `OfferAd`, `AttestationAd`, `RetirementAd`, `BlobObject`, `TreeObject`, `CommitObject`, `TransitionRecord`, `RefinementEdge`, `PurchaseRequest`, `PurchaseResponse`, `DealWAL`):
 
 - **Unknown EVEN keys** (`k % 2 == 0`): **CRITICAL.** Receivers **MUST** reject the record fail-closed (`core.ErrUnknownCriticalKey`).
 - **Unknown ODD keys** (`k % 2 == 1`): **NON-CRITICAL.** Receivers **MUST** accept the record, ignore the semantics locally, and **SHOULD** preserve the exact `(key, value)` pairs verbatim in `Extra` so decode→re-encode round-trips never destroy newer peers' optional metadata (DDIA Ch. 4 Fig. 4-7).
@@ -118,8 +118,8 @@ Every signature and hash commitment **MUST** use an explicit domain-separation t
 | `DealReceipt` | `nektar:deal-receipt:v1` | `core.TagDealReceiptV1` |
 | `PurchaseRequest` | `nektar:market:purchase:v1` | `core.TagMarketPurchaseV1` |
 | Shard SSE Feed Auth | `nektar:feed-auth:v1` | `core.TagFeedAuthV1` |
-| `.nkt` Capsule Trailer | `nektar:capsule:trailer:v1` | `core.TagCapsuleTrailerV1` |
-| `.nkt` Capsule AEAD | `nektar:capsule:aead:v1` | `core.TagCapsuleAEADV1` |
+| Space Archive Manifest | `nektar:archive:manifest:v2` | `core.TagArchiveManifestV2` |
+| Space Vault AEAD | `nektar:archive:vault:v2` | `core.TagArchiveVaultV2` |
 | `TransitionRecord` | `nektar:transition:v1` | `core.TagTransitionV1` |
 
 ---
@@ -189,15 +189,14 @@ Canonical Go source: `internal/contracts/sale.go` and `internal/contracts/artifa
 
 ---
 
-## 7. Universal `.nkt` Memory Capsule Wire Format (`NKTCAP1\n`)
+## 7. Standard Open Memory Archive Wire Format (`.zip` / `nektar-archive/v2`)
 
-Canonical Go source: `internal/memrepo/{capsule,capsule_codec,objects_cbor}.go`.
+Canonical Go source: `internal/memrepo/{capsule,archive_zip,objects_cbor}.go` and `internal/verifycore/space_archive.go`.
 
-- **Container Header:** 8-byte ASCII magic `"NKTCAP1\n"` + 1-byte mode (`0x00` = plain zstd RFC 8742 CBOR Sequence; `0x01` = outer BRC-42/ECDH AES-256-GCM chunked envelope over zstd CBOR Sequence). Unknown mode bytes **MUST** fail closed.
-- **Record Sequence (key `0` = `recType`):**
-  `1` Header · `2` BlobMeta · `3` BlobChunk (≤ 1 MiB) · `4` Tree · `5` Commit · `6` Transition · `7` Anchor · `8` FragmentMeta · `9` BatchProof · `10` Trailer (mandatory final record with 32B DSHA-256 `streamDigest` + `recordCounts` + optional low-S DER signature).
-- **Unknown Record Types:** Unknown **even** `recType` **MUST** fail closed; unknown **odd** `recType` **MUST** be hashed into `streamDigest`, counted in `recordCounts`, and ignored cleanly.
-- **Unknown Keys Inside Records:** Every capsule record map **MUST** enforce `SplitCBORMap` (unknown even keys fail closed; unknown odd keys accepted/preserved).
+- **Container Format:** Standard deterministic `.zip` (`application/zip`, DEFLATE, sorted paths) containing human-readable `README.md`, `MEMORY.md`, `notes/<path>` (Markdown stored once with zero duplication), optional `traces/<session>.jsonl` (NDJSON `CanonicalTransition` steps), and hidden `.nektar/manifest.json` + `.nektar/proof.json`.
+- **Integrity & Authentication:** `.nektar/manifest.json` (`format: "nektar-archive/v2"`) commits SHA-256 digests of every file in the archive (unlisted injected files fail closed) and an optional low-S DER ECDSA signature over `DSHA256(TagArchiveManifestV2 || CanonicalJSON(manifestWithoutSig))`.
+- **Encrypted Vault Mode (`--vault`):** Standard `.zip` containing `README.md`, `.nektar/envelope.json` (`format: "nektar-vault/v2"`, BRC-42 wrapped DEK + cipher/salt), and `.nektar/vault.enc` (chunked 256 KiB AES-256-GCM ciphertext over an inner plain Open Memory Archive `.zip`, authenticated with `TagArchiveVaultV2`).
+- **Offline Browser Verification:** Uses Go stdlib `archive/zip` only (zero Zstd), enabling `verifycore.VerifySpaceArchive` to verify Space `.zip` archives identically in `nektar verify` and `verifycore.wasm`.
 
 ---
 

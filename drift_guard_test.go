@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -29,6 +30,10 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"Groth16",
 		"PLONK",
 		"L0 LLM Proxy",
+		"NKTCAP1",
+	}
+	bannedPatterns := []*regexp.Regexp{
+		regexp.MustCompile(`\.nkt\b`),
 	}
 
 	rootFiles := []string{
@@ -82,6 +87,16 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 				for idx, line := range strings.Split(content, "\n") {
 					if strings.Contains(line, term) {
 						t.Errorf("%s:%d contains retired/banned term %q: %s", norm, idx+1, term, strings.TrimSpace(line))
+						break
+					}
+				}
+			}
+		}
+		for _, re := range bannedPatterns {
+			if re.MatchString(content) {
+				for idx, line := range strings.Split(content, "\n") {
+					if re.MatchString(line) {
+						t.Errorf("%s:%d contains retired/banned pattern %q: %s", norm, idx+1, re.String(), strings.TrimSpace(line))
 						break
 					}
 				}

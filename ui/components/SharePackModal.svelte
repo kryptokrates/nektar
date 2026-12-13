@@ -16,6 +16,7 @@
   let { open, spaces = [], initialSpace = 'personal', onClose, onToast }: Props = $props()
 
   let selectedSpace = $state('personal')
+  let exportFormat = $state<'zip' | 'md'>('zip')
   let withTraces = $state(false)
   let preview = $state<PackSharePreview | null>(null)
   let previewBusy = $state(false)
@@ -41,11 +42,12 @@
       const r = await postJSON<{ pack?: PackSharePreview; error?: string }>('/v1/tools/memory', {
         action: 'share',
         memory: selectedSpace,
-        withTraces,
+        format: exportFormat,
+        withTraces: exportFormat === 'zip' && withTraces,
         dryRun: true
       })
       if (!r.ok || !r.data.pack) {
-        errMsg = r.data.error ?? 'Could not preview Memory Pack'
+        errMsg = r.data.error ?? 'Could not preview Space export'
         preview = null
         return
       }
@@ -60,25 +62,33 @@
     exportBusy = true
     errMsg = ''
     try {
-      const r = await postJSON<{ pack?: PackSharePreview; capsuleBase64?: string; error?: string }>(
-        '/v1/tools/memory',
-        {
-          action: 'share',
-          memory: selectedSpace,
-          withTraces,
-          dryRun: false
-        }
-      )
-      if (!r.ok || !r.data.capsuleBase64) {
-        errMsg = r.data.error ?? 'Could not export .nkt Memory Pack'
+      const r = await postJSON<{
+        pack?: PackSharePreview
+        archiveBase64?: string
+        capsuleBase64?: string
+        contentType?: string
+        filename?: string
+        error?: string
+      }>('/v1/tools/memory', {
+        action: 'share',
+        memory: selectedSpace,
+        format: exportFormat,
+        withTraces: exportFormat === 'zip' && withTraces,
+        dryRun: false
+      })
+      const b64 = r.data.archiveBase64 ?? r.data.capsuleBase64
+      if (!r.ok || !b64) {
+        errMsg = r.data.error ?? 'Could not export Space archive'
         return
       }
-      const raw = atob(r.data.capsuleBase64)
+      const raw = atob(b64)
       const bytes = new Uint8Array(raw.length)
       for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i)
-      const blob = new Blob([bytes], { type: 'application/octet-stream' })
+      const mime =
+        r.data.contentType ?? (exportFormat === 'md' ? 'text/markdown; charset=utf-8' : 'application/zip')
+      const blob = new Blob([bytes], { type: mime })
       const safeName = selectedSpace.replace(/[^a-zA-Z0-9._-]+/g, '-') || 'space'
-      const filename = `${safeName}.nkt`
+      const filename = r.data.filename ?? `${safeName}.${exportFormat}`
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -108,8 +118,10 @@
     >
       <header class="m-hd">
         <div>
-          <h2 id="share-pack-title">Export portable Memory Pack (.nkt)</h2>
-          <p class="mut">Take a cryptographically verifiable Space snapshot anywhere offline. Locked notes and secrets never leave.</p>
+          <h2 id="share-pack-title">Export Space</h2>
+          <p class="mut">
+            Standard Markdown notes with hidden offline proofs. Opens in Obsidian, VS Code, Claude, or any ZIP viewer. Locked notes and secrets never leave.
+          </p>
         </div>
         <button type="button" class="close-btn" onclick={onClose} aria-label="Close">✕</button>
       </header>
@@ -128,15 +140,46 @@
         </select>
       </label>
 
-      <label class="chk">
-        <input
-          type="checkbox"
-          bind:checked={withTraces}
-          data-testid="share-pack-with-traces"
-          onchange={() => void refreshPreview()}
-        />
-        <span>Include execution traces (hash-chained agent steps and diffs)</span>
-      </label>
+      <div class="fmt-row" role="radiogroup" aria-label="Export format">
+        <button
+          type="button"
+          class="fmt-pill"
+          class:on={exportFormat === 'zip'}
+          data-testid="share-format-zip"
+          onclick={() => {
+            exportFormat = 'zip'
+            void refreshPreview()
+          }}
+        >
+          <strong>.zip Archive</strong>
+          <span>Markdown + offline proofs</span>
+        </button>
+        <button
+          type="button"
+          class="fmt-pill"
+          class:on={exportFormat === 'md'}
+          data-testid="share-format-md"
+          onclick={() => {
+            exportFormat = 'md'
+            void refreshPreview()
+          }}
+        >
+          <strong>.md Markdown</strong>
+          <span>Plain text for any editor or AI</span>
+        </button>
+      </div>
+
+      {#if exportFormat === 'zip'}
+        <label class="chk">
+          <input
+            type="checkbox"
+            bind:checked={withTraces}
+            data-testid="share-pack-with-traces"
+            onchange={() => void refreshPreview()}
+          />
+          <span>Include execution traces (<code class="mono">traces/*.jsonl</code>)</span>
+        </label>
+      {/if}
 
       {#if previewBusy}
         <p class="mut sm">Inspecting Space contents…</p>
@@ -147,7 +190,7 @@
           <div class="pv-line">
             <strong>{(preview.included ?? []).length}</strong>
             <span>{(preview.included ?? []).length === 1 ? 'note' : 'notes'} included</span>
-            {#if withTraces && (preview.includedTraces ?? 0) > 0}
+            {#if exportFormat === 'zip' && withTraces && (preview.includedTraces ?? 0) > 0}
               <span aria-hidden="true">·</span>
               <strong>{preview.includedTraces}</strong>
               <span>{preview.includedTraces === 1 ? 'trace' : 'traces'} included</span>
@@ -184,7 +227,7 @@
           data-testid="share-pack-download-btn"
           onclick={() => void downloadPack()}
         >
-          {exportBusy ? 'Packaging…' : 'Download .nkt pack'}
+          {exportBusy ? 'Exporting…' : exportFormat === 'md' ? 'Download .md' : 'Download .zip'}
         </button>
       </div>
     </div>
@@ -256,6 +299,36 @@
     padding: 0.5rem 0.7rem;
     font: inherit;
     font-size: var(--text-body);
+  }
+  .fmt-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55rem;
+  }
+  .fmt-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.14rem;
+    padding: 0.58rem 0.72rem;
+    border-radius: 8px;
+    border: 1px solid var(--line2);
+    background: var(--surf);
+    color: var(--ink);
+    cursor: pointer;
+    text-align: left;
+  }
+  .fmt-pill strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .fmt-pill span {
+    font-size: 12px;
+    color: var(--mut);
+  }
+  .fmt-pill.on {
+    border-color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 9%, var(--surf));
   }
   .chk {
     display: inline-flex;

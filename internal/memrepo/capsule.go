@@ -13,33 +13,16 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 const (
-	// CapsuleMagicHeader identifies a binary .nkt Memory Capsule container (NKTCAP1\n + mode byte + zstd CBOR sequence).
-	CapsuleMagicHeader = "NKTCAP1\n"
-	// CapsuleFormatVersion identifies the canonical capsule schema version.
-	CapsuleFormatVersion = "nektar-capsule-v1"
-	// MaxCapsuleDecodedBytes bounds convenience in-memory decoded capsule payloads (256 MiB,
-	// accommodating 1M+ token compressed capsules whose decoded CBOR stream exceeds 64 MiB);
-	// streaming callers via VerifyCapsuleStream / NewCapsuleWriter have O(1) chunk memory.
+	// CapsuleFormatVersion identifies the canonical Open Memory Archive schema version.
+	CapsuleFormatVersion = verifycore.ArchiveFormatV2
+	// MaxCapsuleDecodedBytes bounds in-memory decoded Space archive payloads (256 MiB).
 	MaxCapsuleDecodedBytes = 256 << 20
-	// CapsuleBlobChunkSize is the maximum binary chunk size emitted per TypeBlobChunk record (1 MiB).
+	// CapsuleBlobChunkSize is the maximum binary chunk size (1 MiB).
 	CapsuleBlobChunkSize = 1 << 20
-	// MaxCapsuleRecordBytes caps any single CBOR sequence record (16 MiB).
-	MaxCapsuleRecordBytes = 16 << 20
-
-	// CapsuleModePlainZstd indicates an unencrypted zstd stream of RFC 8742 CBOR Sequence records.
-	CapsuleModePlainZstd byte = 0x00
-	// CapsuleModeAEAD indicates an outer BRC-42/ECDH AES-256-GCM chunked envelope wrapping the zstd CBOR Sequence.
-	CapsuleModeAEAD byte = 0x01
-
-	// Non-critical odd CBOR extension keys on CapsuleHeader (RFC-003: older readers preserve/skip cleanly).
-	HeaderExtHasActiveSkill uint64 = 105
-	HeaderExtSkillTier      uint64 = 107
-	HeaderExtWasmSHA256     uint64 = 109
-	HeaderExtOriginAttest   uint64 = 111
-	HeaderExtNetwork        uint64 = 113
 )
 
 // CapsuleEnvelopeHeader is the authenticated plaintext CBOR header (AAD) of an encrypted (mode 0x01) .nkt capsule.
@@ -175,9 +158,14 @@ type CapsuleVerifyReport struct {
 	Reason               string                 `json:"reason,omitempty"`
 }
 
-// IsCapsuleBytes reports whether raw starts with the NKTCAP1 binary framing magic.
+// IsArchiveBytes reports whether raw is a standard Open Memory Archive (.zip) or vault .zip.
+func IsArchiveBytes(raw []byte) bool {
+	return verifycore.IsNektarArchiveZIP(raw)
+}
+
+// IsCapsuleBytes reports whether raw is a Nektar Open Memory Archive (.zip).
 func IsCapsuleBytes(raw []byte) bool {
-	return bytes.HasPrefix(raw, []byte(CapsuleMagicHeader))
+	return IsArchiveBytes(raw)
 }
 
 // EncodeCapsule serializes cap as a zstd-compressed RFC 8742 CBOR Sequence with NKTCAP1 framing.

@@ -67,7 +67,7 @@
 
         <h1>Commands &amp; Handbook</h1>
         <p class="intro">
-          Every CLI command, MCP tool, and local HTTP route in the single zero-CGO <code>nektar</code> binary — designed around a minimal, auditable default surface: <strong>Spaces &amp; Execution Traces</strong>, <strong>5 default <code>memory</code> MCP tools</strong>, 3-tier universal agent hooking across 21 AI apps, CommonMark <code>.md</code> plan sync with <code>&gt; [!LOCK]</code> secret siphoning, zero-LLM <code>nektar import</code>, and standalone <code>.receipt.json</code> proofs. Manual <code>.nkt</code> Memory Pack trading and LightBSV Discovery Hubs are strictly opt-in via <code>--enable-market</code> (<code>NEKTAR_ENABLE_MARKET=1</code>).
+          Every CLI command, MCP tool, and local HTTP route in the single zero-CGO <code>nektar</code> binary — designed around a minimal, auditable default surface: <strong>Spaces &amp; Execution Traces</strong>, <strong>5 default <code>memory</code> MCP tools</strong>, 3-tier universal agent hooking across 21 AI apps, CommonMark <code>.md</code> plan sync with <code>&gt; [!LOCK]</code> secret siphoning, zero-LLM <code>nektar import</code>, standard <code>.zip</code> / <code>.md</code> Space exports, and standalone <code>.receipt.json</code> proofs. Manual Space archive trading and LightBSV Discovery Hubs are strictly opt-in via <code>--enable-market</code> (<code>NEKTAR_ENABLE_MARKET=1</code>).
         </p>
 
         <div class="callout">
@@ -129,7 +129,7 @@
             <span class="docs-sec-role">:18420 Mainnet · :18430 Testnet</span>
           </div>
           <p>
-            Every route exposed by the local daemon is published at <code>GET /v1/openapi.json</code>. Write routes enforce browser origin / CSRF checks and hard body limits (8 MiB for JSON &amp; <code>.receipt.json</code> uploads on <code>POST /v1/verify/bundle</code>; 68 MiB for binary <code>.nkt</code> Capsules on <code>/v1/capsules/*</code>). Authentication supports mutual BRC-104 (<code>POST /.well-known/auth</code>), local BRC-100 session unlock, OAuth 2.1, or <code>Authorization: Bearer &lt;token&gt;</code> from <code>&lt;data-dir&gt;/http-token</code> (enforced automatically on Mainnet, non-loopback binds, and containers).
+            Every route exposed by the local daemon is published at <code>GET /v1/openapi.json</code>. Write routes enforce browser origin / CSRF checks and hard body limits (8 MiB for JSON &amp; <code>.receipt.json</code> uploads on <code>POST /v1/verify/bundle</code>; 68 MiB for standard <code>.zip</code> Space archives on <code>/v1/verify/archive</code>, <code>/v1/import</code>, and <code>/v1/capsules/*</code>). Authentication supports mutual BRC-104 (<code>POST /.well-known/auth</code>), local BRC-100 session unlock, OAuth 2.1, or <code>Authorization: Bearer &lt;token&gt;</code> from <code>&lt;data-dir&gt;/http-token</code> (enforced automatically on Mainnet, non-loopback binds, and containers).
           </p>
           <table class="docs-table">
             <thead>
@@ -214,7 +214,7 @@
                   ['--listen <host:port>', 'HTTP / MCP / Dashboard listen address (defaults to 127.0.0.1:18420 on Mainnet, :18430 on Testnet)'],
                   ['--network <main|testnet|regtest|memory> [--testnet | --mainnet]', 'Override network (otherwise follows a running BSV Desktop wallet or defaults to Mainnet; memory runs 100% offline)'],
                   ['--wallet <embedded|client|auto> [--wallet-wire-url URL]', 'Built-in SQLite BRC-100 wallet (default) or BSV Desktop / Metanet Desktop signer on http://127.0.0.1:3321'],
-                  ['--enable-market (default false)', 'Opt into manual .nkt Capsule Market, LightBSV Hub discovery, and the 8-tool agent MCP profile (or set NEKTAR_ENABLE_MARKET=1)'],
+                  ['--enable-market (default false)', 'Opt into manual Space archive Market, LightBSV Hub discovery, and the 8-tool agent MCP profile (or set NEKTAR_ENABLE_MARKET=1)'],
                   ['--ephemeral / --hub [--hub-listen ADDR] / --hosts CSV / --public-url URL', 'In-memory SQLite mode, optional co-process bare-origin Overlay Host, custom Hub origins, or direct peer base URL']
                 ],
                 example: 'nektar serve\nnektar serve --testnet\nnektar serve --enable-market'
@@ -299,19 +299,19 @@
             title: 'Spaces, Import, Share & Execution Traces (Default)',
             icon: ICONS.memory,
             roleLabel: 'remember → anchor → prove → verify',
-            intro: 'Record CLKA v3 encrypted Notes & hash-chained Execution Traces, rescue existing AI histories with zero LLM calls, sync .md plan files with > [!LOCK] secret siphoning, export portable .nkt Memory Packs, and verify standalone .receipt.json proofs with zero SQLite.',
+            intro: 'Record CLKA v3 encrypted Notes & hash-chained Execution Traces, rescue existing AI histories with zero LLM calls, sync .md plan files with > [!LOCK] secret siphoning, export standard .zip / .md Space archives, and verify standalone .receipt.json & .zip proofs with zero SQLite.',
             commands: [
               {
                 name: 'import',
                 roles: ['ai', 'operator'],
                 roleText: 'Core default',
-                keywords: 'import scan chatgpt claude zip conversations.json cursorrules claude.md agents.md obsidian nkt pack zero-llm',
-                sig: 'nektar import <--scan | file.zip | conversations.json | file.nkt | path> [--space S] [--dry-run] [--json]',
-                desc: 'Deterministic zero-LLM rescue importer: auto-scans local AI instruction files (CLAUDE.md, AGENTS.md, .cursorrules, .windsurfrules, Codex, Memory MCP JSONL) or imports ChatGPT/Claude .zip exports, .nkt Memory Packs, and Obsidian Markdown folders into local Spaces.',
+                keywords: 'import scan chatgpt claude zip conversations.json cursorrules claude.md agents.md obsidian archive pack zero-llm',
+                sig: 'nektar import <--scan | file.zip | file.md | --from text> [--space S] [--dry] [--json]',
+                desc: 'Deterministic zero-LLM importer: auto-scans local AI instruction files (CLAUDE.md, AGENTS.md, .cursor/rules/*.mdc), imports verified Nektar Space .zip archives (full SPV + 3-way merge), or rescues ChatGPT/Claude .zip exports and Markdown files into local Spaces.',
                 flags: [
                   ['--scan', 'Scan installed AI tool instruction and memory files on this machine without sending a single byte to an LLM'],
-                  ['<file.zip | file.nkt | dir>', 'Import a ChatGPT/Claude export archive, an offline-SPV-verified .nkt Memory Pack, or a Markdown folder'],
-                  ['--space <name> / --dry-run / --json', 'Target Space name, preview items & secret flags without writing, or emit JSON']
+                  ['<file.zip | file.md>', 'Import a verified Nektar Space .zip archive, ChatGPT/Claude .zip export, or Markdown file'],
+                  ['--space <name> / --dry / --json', 'Target Space name, preview items & secret flags without writing, or emit JSON']
                 ],
                 example: 'nektar import --scan\nnektar import ~/Downloads/chatgpt-export.zip --space personal'
               },
@@ -319,15 +319,16 @@
                 name: 'share',
                 roles: ['ai', 'operator'],
                 roleText: 'Core default',
-                keywords: 'share export memory pack nkt scrub traces dry-run',
-                sig: 'nektar share <space> [-o pack.nkt] [--with-traces] [--include-flagged] [--dry-run] [--json]',
-                desc: 'Package a Space into a portable, offline-verifiable .nkt Memory Pack. Locked (Level 80) notes and hard secrets never leave your machine; personal data (emails, phones, IPs) is flagged and excluded by default.',
+                keywords: 'share export space archive zip markdown md scrub traces dry',
+                sig: 'nektar share <space> [-o space.zip] [--format zip|md] [--vault] [--with-traces] [--include-flagged] [--dry] [--json]',
+                desc: 'Export a Space as a standard double-clickable .zip archive (plain notes/*.md + traces/*.jsonl + hidden .nektar/proof.json) or flat .md Markdown. Locked (Level 80) notes and hard secrets never leave your machine.',
                 flags: [
-                  ['<space> [-o <file.nkt>]', 'Source Space and output .nkt Memory Pack path'],
-                  ['--with-traces', 'Include non-Locked 0x02 Execution Traces alongside Notes (default false)'],
-                  ['--dry-run / --include-flagged / --json', 'Preview included vs withheld counts without writing, opt in to personal-data notes, or emit JSON']
+                  ['<space> [-o <file.zip>]', 'Source Space and output .zip archive (or .md with --format md)'],
+                  ['--format zip|md', 'Choose standard .zip Open Memory Archive (default) or flat .md Markdown'],
+                  ['--with-traces', 'Include non-Locked 0x02 Execution Traces (traces/*.jsonl) alongside Notes (default false)'],
+                  ['--dry / --include-flagged / --json', 'Preview included vs withheld counts without writing, opt in to personal-data notes, or emit JSON']
                 ],
-                example: 'nektar share project/nektar -o nektar-context.nkt\nnektar share project/nektar --with-traces --dry-run'
+                example: 'nektar share project/nektar -o nektar-context.zip\nnektar share project/nektar --format md -o nektar-context.md\nnektar share project/nektar --with-traces --dry'
               },
               {
                 name: 'remember',
@@ -378,12 +379,12 @@
                 roles: ['ai', 'operator'],
                 roleText: 'Core default',
                 keywords: 'spv proof receipt.json nektarr1 auditbundle merkle offline capsule network offline-structural policy-dag-root',
-                sig: 'nektar verify <receipt.json | nektarr1.* | file.nkt> [-network testnet|main|memory] [--offline-structural] [--json]',
-                desc: 'Verify a standalone .receipt.json AuditBundle, nektarr1.* receipt token, or .nkt Capsule offline. Verifying receipt.json opens zero SQLite databases and requires no running daemon.',
+                sig: 'nektar verify <receipt.json | space.zip | nektarr1.*> [-network testnet|main|memory] [--offline-structural] [--json]',
+                desc: 'Verify a standalone .receipt.json AuditBundle, Space .zip archive, or nektarr1.* receipt token offline. Verifying receipt.json or space.zip opens zero SQLite databases and requires no running daemon.',
                 flags: [
-                  ['<receipt.json> / -bundle FILE', 'Auto-detected standalone §16 AuditBundle JSON — runs pure offline SPV + signature + grounding + PolicyDAG checks'],
+                  ['<receipt.json | space.zip> / -bundle FILE', 'Auto-detected standalone AuditBundle JSON or Open Memory Archive .zip — runs pure offline SPV + signature + integrity checks'],
                   ['-network <testnet|main|memory>', 'Pin the expected BSV network for strict production audits (e.g. nektar verify -network main receipt.json)'],
-                  ['--offline-structural', 'Verify signed unanchored draft bundles or .nkt Capsules without witnessed PoW headers'],
+                  ['--offline-structural', 'Verify signed unanchored draft bundles or Space .zip archives without witnessed PoW headers'],
                   ['-token <nektarr1.*> / -export-bundle FILE', 'Verify a compact receipt token or export a standalone AuditBundle for it'],
                   ['-policy-dag-root <64-hex> / --json', 'Pin an expected Mangle PolicyDAG Merkle root or emit structured verification JSON for CI']
                 ],
@@ -410,17 +411,17 @@
                 roleText: 'Git VCS & MD Sync (help --all)',
                 keywords: 'git branch merge diff tag export import ingest watch unwatch mdsync locked secrets embed checkout forget rm compact-traces',
                 sig: 'nektar mem <list|switch|commit|recall|anchor|forget|rm|log|show|diff|tree|checkout|branch|merge|tag|export|import|ingest|watch|unwatch|unseal|embed|compact-traces>',
-                desc: 'Git-compatible Space VCS, local folder/Obsidian ingestion, CommonMark .md plan synchronization with > [!LOCK] secret siphoning off disk into CLKA v3 Level 80, Zstd execution trace compaction, GDPR-style crypto-shredding, .nkt Pack export/import, and optional local embeddings.',
+                desc: 'Git-compatible Space VCS, local folder/Obsidian ingestion, CommonMark .md plan synchronization with > [!LOCK] secret siphoning off disk into CLKA v3 Level 80, Zstd execution trace compaction, GDPR-style crypto-shredding, standard .zip/.md Space export/import, and optional local embeddings.',
                 flags: [
                   ['list | switch <memory> [branch] [-c]', 'List Memories, branches, commits, and anchor/<N> tags, or switch/create branches'],
                   ['commit|remember [-m MSG] [-text TXT | -file F] [-path P] [-anchor]', 'Commit text or local files into the active Memory DAG'],
                   ['log | show | diff | tree | checkout | branch | merge | tag', 'Inspect signed commit history, diff revisions, materialize a workspace, or 3-way merge branches'],
                   ['forget <seq>  /  rm <path>  /  anchor', 'Crypto-shred a fragment with epoch rotation, remove a path from HEAD, or trigger immediate BSV anchoring'],
-                  ['export [-memory M] [-since anchor/0] -out f.nkt  /  import <file.nkt>', 'Export full/delta snapshots or offline-SPV-verify & 3-way merge .nkt Capsules'],
+                  ['export [-memory M] [-since anchor/0] -out f.zip  /  import <file.zip>', 'Export full/delta snapshots or offline-SPV-verify & 3-way merge Space .zip archives'],
                   ['ingest <file|dir> [--dry-run]  /  watch|unwatch <dir-or-md>  /  unseal <file.md>', 'Chunk local files/Obsidian vaults (~400-word sections), live-sync .md plans & siphon > [!LOCK] blocks into CLKA v3 Level 80, or unseal back to disk'],
                   ['embed <status|setup|set|reindex|test> [--model bge-m3]', 'Configure optional private local neural recall (Ollama / LM Studio / llama.cpp)']
                 ],
-                example: 'nektar mem watch ./PLAN.md\nnektar mem export -memory default -out audit-snapshot.nkt'
+                example: 'nektar mem watch ./PLAN.md\nnektar mem export -memory default -out audit-snapshot.zip'
               }
             ]
           },
@@ -468,7 +469,7 @@
             title: 'Opt-In Capsule Market & Handles',
             icon: ICONS.market,
             roleLabel: 'Opt-in (--enable-market)',
-            intro: 'Off by default so local memory stays quiet and zero-network. Pass --enable-market (or NEKTAR_ENABLE_MARKET=1) to trade PII-scrubbed .nkt Capsules manually over BRC-29 + BRC-369 and claim SPV-verified handles.',
+            intro: 'Off by default so local memory stays quiet and zero-network. Pass --enable-market (or NEKTAR_ENABLE_MARKET=1) to trade PII-scrubbed Space archives manually over BRC-29 + BRC-369 and claim SPV-verified handles.',
             commands: [
               {
                 name: 'market',
@@ -476,10 +477,10 @@
                 roleText: 'Opt-in trading',
                 keywords: 'brc-29 brc-369 atomicbeef capsule offerad pii scrub policy disclosure sale enable-market',
                 sig: 'nektar market <search|buy|want|sell|policy> [flags]',
-                desc: 'Preview Hub offers at 0 sats, manually buy or sell fail-closed PII-scrubbed .nkt Capsules atomically via BRC-29 + BRC-369 (and the Rúnar DisclosureSale escrow), and manage operator spending policies & the ~/.nektar/KILL switch.',
+                desc: 'Preview Hub offers at 0 sats, manually buy or sell fail-closed PII-scrubbed Space archives atomically via BRC-29 + BRC-369 (and the Rúnar DisclosureSale escrow), and manage operator spending policies & the ~/.nektar/KILL switch.',
                 flags: [
                   ['search [query] [-domains CSV] [-max N] [-limit N]', 'Preview ranked Hub offers at 0 sats without spending'],
-                  ['buy [question] [-domains ops] [-max 100] [-timeout 5m] [-from handle@domain]', 'Manually settle, SPV-verify, and 3-way merge a .nkt Capsule'],
+                  ['buy [question] [-domains ops] [-max 100] [-timeout 5m] [-from handle@domain]', 'Manually settle, SPV-verify, and 3-way merge a Space archive'],
                   ['want [-domains ops] [-question Q] [-max 200]', 'Low-level market buy query over LightBSV Discovery Hubs'],
                   ['sell [-memory M] [-text TXT | -file F] [-domains ops] [-price 50] [-query-price N] [-sub-price N -sub-days 30]', 'Run fail-closed secret/PII scrubbing, anchor, and publish a spot, per-query, or subscription OfferAd'],
                   ['policy <approve --preset buyer|seller|both | list | revoke ID>', 'Approve or revoke operator spending caps (enforced alongside SpendGuard & ~/.nektar/KILL)']
@@ -547,11 +548,11 @@
           ['remember', 'Commit, update, supersede, or contradict a provenance-signed fact or file (CLKA v3 encrypted by default; supports path, branch, claims, refines, fromReceipt, borgGroup, public, and autoAnchor).'],
           ['groundedAnswer', 'Check structured claims against cited fragments via quote + Google Mangle Datalog grounding, strip hallucinations, and mint a signed nektarr1.* Receipt + verifyUrl.'],
           ['verify', 'Verify nektarr1.* receipts, SPV anchor chains, compact/MMR consistency proofs, selective-disclosure fields/claims, or export standalone .receipt.json AuditBundles (action: receipt|prove|spv|compact|consistency|fields|claims).'],
-          ['memory', 'Git-native Memory, Markdown plan sync & .nkt Capsule lifecycle: list, read, tree, log, show, diff, branch, merge, tag, rm, forget, anchor, export, import, ingest, watch, unwatch, sync.']
+          ['memory', 'Git-native Space, Markdown plan sync & standard .zip/.md archive lifecycle: list, read, tree, log, show, diff, branch, merge, tag, rm, forget, anchor, share, export, import, ingest, watch, unwatch, sync.']
         ];
 
         const MCP_AGENT = [
-          ['market', 'Search Hub offers at 0 sats, manually buy/sell PII-scrubbed .nkt Capsules, inspect deals, and manage LightBSV shard subscriptions.'],
+          ['market', 'Search Hub offers at 0 sats, manually buy/sell PII-scrubbed Space archives, inspect deals, and manage LightBSV shard subscriptions.'],
           ['network', 'Discover peers & BRC-180 Hubs, join/leave Hubs, and claim/show/resolve <name>@nektar.run bfinger handles.'],
           ['node', 'Inspect active network profile, wallet balance, SpendGuard caps, funding/faucet status, approvals, and node health diagnostics.']
         ];
@@ -568,9 +569,9 @@
           ['GET /v1/sync/status, POST /v1/sync', 'Zero-plaintext cross-machine personal Memory sync status and manual trigger'],
           ['POST /v1/verify/bundle, GET /verify, GET|POST /v1/verify, GET /v1/verify/{token}', 'Standalone .receipt.json AuditBundle verification (zero SQLite, up to 8 MiB), drag-and-drop /verify UI, and compact token verifier'],
           ['GET /v1/traces, GET /v1/traces/sessions, GET /v1/traces/{id}, POST /v1/traces, POST /v1/traces/compact', 'Browse hash-chained 0x02 Execution Traces and unified diffs, append hook transitions, or compact Zstd trace side-payloads'],
-          ['GET /v1/import/scan, POST /v1/import, POST /v1/share, POST /v1/notarize/root', 'Zero-LLM rescue scan/import, .nkt Memory Pack export preview/download, and 0-sat BRC-104 32-byte root Sponsored Notarization'],
-          ['GET /v1/memories/{repo}[/tree|/log|/diff|/tags|/capsule], POST /v1/memories/{repo}/{commit|branches|merge|tags|checkout|prove-fields|rotate}, PUT|DELETE /v1/memories/{repo}/file, POST /v1/memories/unseal', 'Browse, commit, branch, merge, diff, unseal Locked (> [!LOCK]) blocks, and export Git-versioned Spaces as offline-verifiable .nkt Memory Packs'],
-          ['POST /v1/capsules/inspect, POST /v1/capsules/import', 'Offline SPV verification and 3-way merge for .nkt Capsules (up to 68 MiB)'],
+          ['GET /v1/import/scan, POST /v1/import, POST /v1/verify/archive, POST /v1/notarize/root', 'Unified .zip/.md importer, offline Space .zip archive verification, and 0-sat BRC-104 32-byte root Sponsored Notarization'],
+          ['GET /v1/memories/{repo}[/tree|/log|/diff|/tags|/capsule], POST /v1/memories/{repo}/{commit|branches|merge|tags|checkout|prove-fields|rotate}, PUT|DELETE /v1/memories/{repo}/file, POST /v1/memories/unseal', 'Browse, commit, branch, merge, diff, unseal Locked (> [!LOCK]) blocks, and export Git-versioned Spaces as standard .zip archives or flat .md'],
+          ['POST /v1/capsules/inspect, POST /v1/capsules/import', 'Offline SPV verification and 3-way merge for Space .zip archives (up to 68 MiB)'],
           ['GET|PUT /v1/secrets/{vault}/{name...}, GET /v1/vault/{mount}/data/{name...}', 'Encrypted LightBSV bsecret vaults and KV v2 secret reads'],
           ['GET /v1/embeddings/status, POST /v1/embeddings/{config|pull|reindex}', 'Configure optional private local semantic recall (Ollama / LM Studio / llama.cpp)'],
           ['GET /state, GET /events, GET /v1/telemetry, GET /v1/metrics', 'Dashboard state snapshot, zero-poll EventBus SSE stream, Hub/Alert telemetry, and Prometheus scrape endpoint'],

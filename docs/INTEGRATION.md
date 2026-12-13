@@ -102,8 +102,8 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 | `recall` | `memory` + `agent` | Hybrid SQLite FTS5 BM25 + Google Mangle + optional local HNSW recall (`query`, optional `memory`, `atCommit`). |
 | `groundedAnswer` | `memory` + `agent` | Verify structured claims (`[{text, cites, quotes}]`) against cited fragments, strip unsupported claims, and mint a signed `nektarr1.*` receipt + `verifyUrl` + `footer`. |
 | `verify` | `memory` + `agent` | Verify `nektarr1.*` receipts, SPV anchor chains, or export a standalone `.receipt.json` `AuditBundle` (`action: "prove"`). |
-| `memory` | `memory` + `agent` | Git-native Memory & `.nkt` Capsule management (`list`, `read`, `tree`, `log`, `diff`, `branch`, `merge`, `forget`, `anchor`, `export`, `import`, `ingest`, `watch`). |
-| `market` | `agent` (opt-in) | Search Hub offers at 0 sats and manually buy/sell PII-scrubbed `.nkt` Capsules. |
+| `memory` | `memory` + `agent` | Git-native Space & standard `.zip`/`.md` archive management (`list`, `read`, `tree`, `log`, `diff`, `branch`, `merge`, `forget`, `anchor`, `share`, `export`, `import`, `ingest`, `watch`). |
+| `market` | `agent` (opt-in) | Search Hub offers at 0 sats and manually buy/sell PII-scrubbed Space archives. |
 | `network` | `agent` (opt-in) | Discover/join LightBSV Hubs and claim/resolve `<handle>@nektar.run` identities. |
 | `node` | `agent` (opt-in) | Inspect active network, wallet balance, SpendGuard caps, funding/faucet, and diagnostics. |
 

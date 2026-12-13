@@ -50,11 +50,11 @@
     <main class="verify-stage">
       <div>
         <h1 style="margin: 0 0 8px; font-size: clamp(1.75rem, 3.6vw, 2.35rem); letter-spacing: -0.035em;">
-          Check a <span style="color: var(--amber)">.receipt.json</span> in your browser
+          Check a <span style="color: var(--amber)">.receipt.json</span> or Space <span style="color: var(--amber)">.zip</span> in your browser
         </h1>
         <p style="margin: 0; color: var(--mut); max-width: 64ch;">
-          Drop a receipt made with <code>nektar prove</code>. Your browser runs the same verifier code as the
-          <code>nektar verify</code> command, so you can see whether the record was changed after it was saved.
+          Drop a receipt made with <code>nektar prove</code> or a Space archive made with <code>nektar share</code>. Your browser runs the same verifier code as
+          <code>nektar verify</code> offline, so you can see whether any note or claim was changed after it was saved.
           Nothing is uploaded anywhere.
         </p>
       </div>
@@ -64,13 +64,13 @@
         <textarea
           id="bundle-input"
           class="verify-textarea mono"
-          placeholder="Drop a .receipt.json file here, paste its contents, or load the sample below…"
+          placeholder="Drop a .receipt.json proof or a Space .zip archive here, paste receipt JSON, or load the sample below…"
         ></textarea>
-        <input type="file" id="file-picker" accept=".json,application/json" hidden />
+        <input type="file" id="file-picker" accept=".json,.zip,application/json,application/zip" hidden />
         <div class="verify-btn-row">
           <button type="button" class="copy-btn" id="verify-btn">Check receipt</button>
           <button type="button" class="btn-outline" id="sample-btn">Load sample receipt</button>
-          <button type="button" class="btn-outline" id="open-file-btn">Open .receipt.json</button>
+          <button type="button" class="btn-outline" id="open-file-btn">Open .receipt.json or .zip</button>
         </div>
       </section>
 
@@ -290,10 +290,82 @@
           const txt = await (await fetch('./sample.receipt.json', { cache: 'no-cache' })).text();
           await loadText(txt);
         });
+        function bytesToBase64(buf) {
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+          }
+          return btoa(bin);
+        }
+
+        function renderArchive(r, fileName) {
+          resChecks.innerHTML = '';
+          resSources.innerHTML = '';
+          resTechList.innerHTML = '';
+          const ok = r.ok === true;
+          if (!ok && r.encryptedVault) {
+            setStatus('warn', 'Encrypted Space backup');
+          } else if (!ok) {
+            setStatus('bad', 'Changed or invalid archive');
+          } else if (r.verdict === 'amber') {
+            setStatus('warn', 'Signed and unchanged · not yet anchored');
+          } else {
+            setStatus('ok', 'Verified Space Archive · unchanged since saved');
+          }
+          resMeta.textContent = (r.elapsedMs ?? 0) + ' ms · checked in your browser';
+          resAnswer.textContent = (r.space ? r.space + ' (' + fileName + ')' : fileName) + (r.reason ? ' — ' + r.reason : '');
+          if (ok) {
+            addCheck(true, (r.filesVerified || 0) + ' file(s) match manifest SHA-256', 'Every Markdown note and proof file matches its signed digest.');
+            if (r.manifestSigned) addCheck(true, 'Archive signature valid', 'Signed by key ' + String(r.signerPub || '').slice(0, 16) + '…');
+            addCheck(true, (r.notesVerified || 0) + ' note(s) verified', (r.tracesVerified || 0) + ' execution trace(s) · ' + (r.anchorsVerified || 0) + ' BSV anchor(s).');
+          } else {
+            addCheck(false, r.encryptedVault ? 'Encrypted vault' : 'Check failed', r.reason || 'verification failed');
+          }
+          for (const n of r.notes || []) {
+            const box = document.createElement('div');
+            box.className = 'v-source';
+            const meta = document.createElement('small');
+            meta.textContent = (n.archivePath || n.path || ('note #' + n.seq)) + (n.anchored ? ' · anchored' : ' · draft');
+            const body = document.createElement('div');
+            body.textContent = n.text || n.snippet || '';
+            box.append(meta, body);
+            resSources.appendChild(box);
+          }
+          resNote.hidden = !ok;
+          resNote.textContent = r.headersNote || '';
+          addTech('Format', r.format);
+          addTech('Space', r.space);
+          addTech('Branch', r.branch);
+          addTech('Head commit', r.headCommit);
+          addTech('Signer', r.signerPub);
+          addTech('Honesty note', r.truthNote);
+          tamperBtn.hidden = true;
+          restoreBtn.hidden = true;
+        }
+
+        async function verifyFile(f) {
+          if (f.name.toLowerCase().endsWith('.zip')) {
+            setStatus('warn', 'Checking Space .zip archive…');
+            resMeta.textContent = 'Running offline WASM verifier…';
+            try {
+              const b64 = bytesToBase64(await f.arrayBuffer());
+              const r = await call({ archiveBase64: b64 });
+              renderArchive(r, f.name);
+            } catch (err) {
+              setStatus('bad', 'Verifier failed to load');
+              resAnswer.textContent = String(err.message || err) + ' — run `nektar verify ' + f.name + '` locally.';
+            }
+            return;
+          }
+          await loadText(await f.text());
+        }
+
         $('open-file-btn').addEventListener('click', () => filePicker.click());
         filePicker.addEventListener('change', async (e) => {
           const f = e.target.files && e.target.files[0];
-          if (f) await loadText(await f.text());
+          if (f) await verifyFile(f);
         });
         dropEl.addEventListener('dragover', (e) => { e.preventDefault(); dropEl.classList.add('drag'); });
         dropEl.addEventListener('dragleave', () => dropEl.classList.remove('drag'));
@@ -301,7 +373,7 @@
           e.preventDefault();
           dropEl.classList.remove('drag');
           const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-          if (f) await loadText(await f.text());
+          if (f) await verifyFile(f);
         });
 
         // Change exactly one character inside the cited answer to demonstrate tamper detection.

@@ -42,7 +42,7 @@
         },
         {
           "name": "NEKTAR_ENABLE_MARKET",
-          "description": "Set to 1 to opt into manual .nkt Capsule trading and the 8-tool agent MCP profile",
+          "description": "Set to 1 to opt into manual Space archive trading and the 8-tool agent MCP profile",
           "isRequired": false,
           "default": "0"
         },

@@ -777,7 +777,7 @@
         />
         <span class="sm"><strong>Enable Memory Pack Store &amp; Wallet</strong></span>
       </label>
-      <span class="xs mut">Reveals the Store tab and Wallet controls for trading `.nkt` Memory Packs.</span>
+      <span class="xs mut">Reveals the Store tab and Wallet controls for trading verified Space archives.</span>
     {/if}
 
     {#if extensionsEnabled}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/extract"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 func safeZIPBaseName(entryName string) (string, bool) {
@@ -45,6 +46,7 @@ func SniffZIPFormat(zr *zip.Reader) (Format, error) {
 	if zr == nil {
 		return "", errors.New("importer: nil zip reader")
 	}
+	hasNektarMarker := false
 	hasClaudeMarker := false
 	hasConversations := false
 	for _, zf := range zr.File {
@@ -52,13 +54,19 @@ func SniffZIPFormat(zr *zip.Reader) (Format, error) {
 		if !ok {
 			return "", fmt.Errorf("importer: unsafe zip path %q rejected", zf.Name)
 		}
+		norm := path.Clean(strings.ReplaceAll(strings.TrimSpace(zf.Name), "\\", "/"))
 		lower := strings.ToLower(base)
 		switch {
+		case norm == verifycore.ArchiveManifestPath || norm == verifycore.ArchiveVaultEnvelopePath:
+			hasNektarMarker = true
 		case lower == "memories.json" || lower == "projects.json":
 			hasClaudeMarker = true
 		case lower == "conversations.json" || (strings.HasPrefix(lower, "conversations-") && strings.HasSuffix(lower, ".json")):
 			hasConversations = true
 		}
+	}
+	if hasNektarMarker {
+		return FormatNektarZIP, nil
 	}
 	if hasClaudeMarker {
 		return FormatClaudeZIP, nil
@@ -66,7 +74,7 @@ func SniffZIPFormat(zr *zip.Reader) (Format, error) {
 	if hasConversations {
 		return FormatChatGPTZIP, nil
 	}
-	return "", errors.New("importer: unrecognized ZIP export (expected Claude memories.json/projects.json or ChatGPT conversations*.json)")
+	return "", errors.New("importer: unrecognized ZIP export (expected a Nektar Space .zip, Claude memories.json/projects.json, or ChatGPT conversations*.json)")
 }
 
 type claudeMemoryRecord struct {

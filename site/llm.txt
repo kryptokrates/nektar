@@ -1,10 +1,10 @@
 # Nektar v0.2 — Complete Agent & Operator Technical Manual (llm.txt)
 
-> **One static zero-CGO Go 1.27 binary (`nektar`)** for **Private Memory & Verifiable Execution Traces** (`remember → anchor → prove → verify`): prove to customers and auditors what your AI agent knew, ran, and cited at time *T* using CLKA v3 encrypted Git-versioned **Spaces** (`0x01` Notes + `0x02` hash-chained Execution Traces), 3-tier universal agent hooking across 21 AI apps, zero-LLM `nektar import`, CommonMark `.md` plan sync with `> [!LOCK]` secret siphoning, automatic 20-second Bitcoin (BSV) Merkle batch notarization (direct `NektarAnchor` or 0-sat BRC-104 Sponsored Notarization), and standalone `.receipt.json` proofs (`AuditBundle` + `nektarr1.*`) verifiable offline with zero SQLite database, zero server, and zero trust in the operator. Memory-first by default (5 MCP tools, calm 3-tab `Spaces · Apps · Verify` UI, zero background peer/market traffic); pass `--enable-market` or `NEKTAR_ENABLE_MARKET=1` to opt into manual `.nkt` **Memory Packs** trading, LightBSV **Hubs**, and the 8-tool `"agent"` MCP profile.
+> **One static zero-CGO Go 1.27 binary (`nektar`)** for **Private Memory & Verifiable Execution Traces** (`remember → anchor → prove → verify`): prove to customers and auditors what your AI agent knew, ran, and cited at time *T* using CLKA v3 encrypted Git-versioned **Spaces** (`0x01` Notes + `0x02` hash-chained Execution Traces), 3-tier universal agent hooking across 21 AI apps, zero-LLM `nektar import`, CommonMark `.md` plan sync with `> [!LOCK]` secret siphoning, automatic 20-second Bitcoin (BSV) Merkle batch notarization (direct `NektarAnchor` or 0-sat BRC-104 Sponsored Notarization), and standalone `.receipt.json` proofs (`AuditBundle` + `nektarr1.*`) plus standard `.zip` Space Archives (`notes/*.md` + `.nektar/proof.json`) verifiable offline with zero SQLite database, zero server, and zero trust in the operator. Memory-first by default (5 MCP tools, calm 3-tab `Spaces · Apps · Verify` UI, zero background peer/market traffic); pass `--enable-market` or `NEKTAR_ENABLE_MARKET=1` to opt into manual Space archive trading, LightBSV **Hubs**, and the 8-tool `"agent"` MCP profile.
 
 - Website: https://nektar.run/
 - Interactive Command, MCP & REST Reference: https://nektar.run/docs/
-- Standalone `.receipt.json`, `.nkt` & `#nektarr1.*` Offline WASM Browser Verifier: https://nektar.run/verify
+- Standalone `.receipt.json`, Space `.zip` & `#nektarr1.*` Offline WASM Browser Verifier: https://nektar.run/verify
 - Short Index: https://nektar.run/llms.txt
 - Mirror of this Full Manual: https://nektar.run/llms-full.txt
 - Source Repository (MIT): https://github.com/kryptokrates/nektar
@@ -18,14 +18,14 @@ Always say **Space** or **Memory** (never "shard") in user-facing text.
 1. **Space / Memory:** A local, encrypted-by-default (`clka-brc369-v3` AES-256-GCM), Git-compatible knowledge workspace stored in pure-Go SQLite (`modernc.org/sqlite`, WAL + FTS5 Okapi BM25 + optional local HNSW neural vectors) with `CommitObject`/`TreeObject`/`BlobObject` DAG lineage, Dual-Class Merkle leaves (`0x01` `ClassNote` + `0x02` `ClassTrace`), and BSV Merkle batch anchors (`anchor/<N>`).
 2. **2-State Privacy (`Private` vs `Locked`):**
    - **`Private` (`CLKA Level 25`, default):** Encrypted at rest and readable by connected local AI apps permitted by per-app `DockGrant` Space patterns (`Apps` tab).
-   - **`Locked` (`CLKA Level 80`, `> [!LOCK]`):** Withheld from all AI apps by default (unless granted a time-boxed per-app lease), never exported in `.nkt` Memory Packs or Store listings, and automatically assigned when `goredact` detects credentials in an execution trace or `nektar mem watch` siphons a `> [!LOCK]` block off disk.
+   - **`Locked` (`CLKA Level 80`, `> [!LOCK]`):** Withheld from all AI apps by default (unless granted a time-boxed per-app lease), never exported in `.zip` / `.md` Space archives or Store listings, and automatically assigned when `goredact` detects credentials in an execution trace or `nektar mem watch` siphons a `> [!LOCK]` block off disk.
 3. **Execution Trace (`0x02` `ClassTrace`):** An RFC 8949 canonical CBOR `CanonicalTransition` step (`Input → Transition → Justified Output`, hash-chained per session via `PrevTraceHash`) recorded by Tier-1 lifecycle hooks or `nektar wrap`, with pre-commit `goredact` secret scrubbing and compressed Zstd + CLKA v3 payloads in `trace_payloads`.
 4. **Receipt (`receipt.json` / `nektarr1.*`):** Cryptographic proof of origin, integrity, grounding, trace lineage, and Bitcoin block-time notarization:
    - **Standalone Proof Bundle (`.receipt.json` / `AuditBundle`):** Produced by `nektar prove` and verified by `nektar verify receipt.json` (or `POST /v1/verify/bundle` / `nektar.run/verify` WASM) with **zero SQLite database and zero running daemon**. Works for direct `NektarAnchor` batches and 0-sat `0x03` Hub Sponsored Notarizations.
    - **Compact Memory Receipt (`nektarr1.<token>`):** Returned inline by MCP `groundedAnswer` verifying that every kept claim is quote-backed or Google Mangle Datalog entailed from cited fragments.
-5. **Memory Pack / Capsule (`.nkt`):** A portable, offline-verifiable CHIRP snapshot of a Space (`nektar share`, `nektar import`, `nektar mem export|import`), or tradable manually when `--enable-market` is enabled.
+5. **Space Archive (`.zip` / `.md`):** A standard, double-clickable Open Memory Archive `.zip` (`notes/*.md`, optional `traces/*.jsonl`, `README.md`, `MEMORY.md`, and hidden `.nektar/manifest.json` + `.nektar/proof.json`) or flat `.md` (`nektar share`, `nektar import`, `nektar verify`, or tradable manually when `--enable-market` is enabled).
 6. **Dock (`nektar dock`):** Non-clobbering 1-command 3-tier wiring across **21 AI apps & SDKs** (10 native lifecycle-hook agents via `agenthooks`, `HooksWired`-aware MCP `InitializeResult.Instructions` pre-seeding for all 21 MCP clients, and `nektar wrap` for arbitrary CLI commands).
-7. **Opt-In Memory Pack Store & LightBSV Hubs (`--enable-market`):** Off by default. Pass `--enable-market` (`NEKTAR_ENABLE_MARKET=1`) or toggle `Settings → Extensions` to unlock manual atomic `.nkt` Pack trading (`nektar market`), LightBSV Discovery Hubs (`nektar hub`), human-readable `bfinger` handles (`nektar handle`), and the **8-tool `"agent"` MCP profile**.
+7. **Opt-In Memory Pack Store & LightBSV Hubs (`--enable-market`):** Off by default. Pass `--enable-market` (`NEKTAR_ENABLE_MARKET=1`) or toggle `Settings → Extensions` to unlock manual atomic Space archive trading (`nektar market`), LightBSV Discovery Hubs (`nektar hub`), human-readable `bfinger` handles (`nektar handle`), and the **8-tool `"agent"` MCP profile**.
 
 ### Mandatory Honesty Rule (Never Violate)
 > **Proofs establish `recorded + unaltered + derivable` — NEVER that a memory's content is objectively true in the real world.**
@@ -55,7 +55,7 @@ nektar serve
 # Rescue existing AI memories & chat exports (100% deterministic, zero LLM calls):
 nektar import --scan
 nektar import ~/Downloads/chatgpt-export.zip --space personal
-nektar share project/nektar -o nektar-context.nkt
+nektar share project/nektar -o nektar-context.zip
 ```
 
 ### 2.2 Record, Prove & Verify Standalone `.receipt.json`
@@ -108,16 +108,16 @@ Supported `--client` targets (21 clients): `auto`, `claude`, `claude-desktop`, `
 | `serve` | `nektar serve [--listen ADDR] [--network NET] [--testnet] [--enable-market]` — Foreground daemon (`:18420` Mainnet / `:18430` Testnet) with 20s auto-batch notarization, 3-tab UI, and 5-tool Memory MCP. |
 | `up` / `down` | `nektar up [--testnet] [--offline] [--install-service] [--enable-market] [--json]` / `nektar down` — Detached background daemon + auto-dock + live receipt check. |
 | `dock` | `nektar dock [client \| status \| mcp] [--project] [--native-slot] [--no-hooks] [--dry] [--uninstall]` — Wire 21 AI clients & Tier-1 lifecycle hooks. |
-| `import` | `nektar import <--scan \| file.zip \| file.nkt \| dir> [--space S] [--dry-run] [--json]` — Deterministic zero-LLM rescue importer. |
-| `share` | `nektar share <space> [-o pack.nkt] [--with-traces] [--include-flagged] [--dry-run]` — Export secret-scrubbed, offline-verifiable `.nkt` Memory Packs. |
+| `import` | `nektar import <--scan \| file.zip \| file.md> [--space S] [--dry] [--json]` — Unified zero-LLM importer for Space `.zip` archives, ChatGPT/Claude `.zip`, and local Markdown. |
+| `share` | `nektar share <space> [-o space.zip] [--format zip\|md] [--vault] [--with-traces] [--include-flagged] [--dry]` — Export secret-scrubbed, offline-verifiable Space `.zip` archives or flat `.md`. |
 | `wrap` | `nektar wrap [space] -- <cmd> [args...]` — Run any CLI command with injected Space context and `0x02` execution trace capture. |
 | `remember` | `nektar remember '<text>' [-memory M] [-branch B] [-path P] [-public] [-anchor]` — Commit a signed CLKA v3 Note. |
 | `recall` | `nektar recall [query] [-memory M] [-branch B] [-at anchor/0] [-spv=true]` — Hybrid BM25 + Mangle + DAG + optional local neural recall. |
 | `prove` | `nektar prove <query-or-nektarr1-token> [-memory M -seq N] [-o receipt.json] [--allow-unanchored]` — Export standalone `.receipt.json` `AuditBundle`. |
-| `verify` | `nektar verify <receipt.json \| nektarr1.* \| file.nkt> [-network NET] [--offline-structural] [--json]` — Standalone zero-SQLite proof verification. |
+| `verify` | `nektar verify <receipt.json \| space.zip \| nektarr1.*> [-network NET] [--offline-structural] [--json]` — Standalone zero-SQLite proof verification. |
 | `status` / `wallet` | `nektar status [--json]` / `nektar wallet <status\|address --qr\|sync\|fund\|send\|sweep\|recovery\|network>` — Node diagnostics & BRC-100 custody. |
 | `ask` / `hook` / `mem` / `doctor` / `ops` | `nektar mem <list\|commit\|log\|diff\|tree\|branch\|merge\|watch>` + terminal Q&A, lifecycle hook runner, pre-flight health, `NKTBAK02` backups, and per-user OS service supervision (`nektar help --all`). |
-| `market` / `hub` / `handle` *(opt-in `--enable-market`)* | `nektar market search`, `nektar market buy`, `nektar market sell`, `nektar hub up`, `nektar hub join`, and `nektar handle claim\|resolve` — Opt-in manual `.nkt` Pack trading, zero-Docker LightBSV Overlay Hubs, and SPV handles. |
+| `market` / `hub` / `handle` *(opt-in `--enable-market`)* | `nektar market search`, `nektar market buy`, `nektar market sell`, `nektar hub up`, `nektar hub join`, and `nektar handle claim\|resolve` — Opt-in manual Space archive trading, zero-Docker LightBSV Overlay Hubs, and SPV handles. |
 
 ---
 
@@ -128,10 +128,10 @@ Supported `--client` targets (21 clients): `auto`, `claude`, `claude-desktop`, `
 2. **`remember`** — Commit, update, supersede, or contradict a provenance-signed Note or file (`memory`, `text`, `claims`, `fromReceipt`, `refines`, `path`, `branch`, `commitMessage`, `public`, `autoAnchor`, `supersedes`, `contradicts`, `borgGroup`).
 3. **`groundedAnswer`** — Verify structured claims (`[{text, cites, quotes}]`) against cited fragments, strip unsupported statements, and mint a signed `nektarr1.*` receipt + `verifyUrl` + `footer`.
 4. **`verify`** — Verify `nektarr1.*` receipts, SPV/MMR proofs, selective-disclosure fields/claims, or export standalone `.receipt.json` `AuditBundle` proofs (`action: "receipt"|"prove"|"spv"|"compact"|"consistency"|"fields"|"claims"`).
-5. **`memory`** — Git-compatible Space, Markdown sync & `.nkt` Pack lifecycle (`action`: `list|read|tree|log|show|diff|branch|merge|tag|rm|forget|anchor|export|import|ingest|watch|unwatch|sync`).
+5. **`memory`** — Git-compatible Space, Markdown sync & standard `.zip`/`.md` archive lifecycle (`action`: `list|read|tree|log|show|diff|branch|merge|tag|rm|forget|anchor|share|export|import|ingest|watch|unwatch|sync`).
 
 ### 5.2 Opt-In Agent Profile (+3 Tools When `--enable-market` / `NEKTAR_ENABLE_MARKET=1`)
-6. **`market`** — Search Hub offers at 0 sats, manually buy/sell PII-scrubbed `.nkt` Packs, inspect deals, and manage LightBSV shard subscriptions.
+6. **`market`** — Search Hub offers at 0 sats, manually buy/sell PII-scrubbed Space archives, inspect deals, and manage LightBSV shard subscriptions.
 7. **`network`** — Hub discovery (`peers|joinHub|leaveHub`) and `<handle>@nektar.run` `bfinger` handles.
 8. **`node`** — Node status, wallet funding, SpendGuard caps, approvals, and diagnostics.
 
@@ -143,7 +143,7 @@ Supported `--client` targets (21 clients): `auto`, `claude`, `claude-desktop`, `
 - `POST /mcp`, `GET /.well-known/nektar`, `POST /.well-known/auth` (BRC-104 mutual auth)
 - `GET /v1/dock/detect`, `POST /v1/dock/{apply,probe}`, `GET|POST /v1/dock/grants`, `POST /v1/notes/{pause,undo}` — 21-client docking, per-app Space grants & time-boxed `Locked` leases, and note pause/undo controls
 - `GET /v1/traces`, `GET /v1/traces/sessions`, `GET /v1/traces/{id}`, `POST /v1/traces`, `POST /v1/traces/compact` — Hash-chained `0x02` Execution Traces, unified diffs, and Zstd payload compaction
-- `GET /v1/import/scan`, `POST /v1/import`, `POST /v1/share`, `POST /v1/notarize/root` — Zero-LLM rescue importer, `.nkt` Memory Pack export, and 0-sat BRC-104 Sponsored Notarization
+- `GET /v1/import/scan`, `POST /v1/import`, `POST /v1/verify/archive`, `POST /v1/notarize/root` — Unified `.zip`/`.md` importer, offline Space `.zip` verifier, and 0-sat BRC-104 Sponsored Notarization
 - `POST /v1/remember`, `POST /v1/recall`, `POST /v1/catch-up`, `POST /v1/answer`, `GET /v1/lineage/{shard}/{seq}`
 - `POST /v1/verify/bundle`, `GET /verify`, `GET|POST /v1/verify`, `GET /v1/verify/{token}` — Standalone `.receipt.json` verification and browser verifier
 - `GET|PUT|POST /v1/memories/{repo}[/tree|/diff|/file|/capsule]`, `POST /v1/capsules/{inspect,import}`
@@ -158,7 +158,7 @@ Supported `--client` targets (21 clients): `auto`, `claude`, `claude-desktop`, `
 | Variable | Default | Role |
 |---|---|---|
 | `NEKTAR_NETWORK` | `main` *(or follows running BSV Wallet)* | `main` (`:18420`), `testnet` (`:18430`), `regtest`, or `memory` |
-| `NEKTAR_ENABLE_MARKET` | `0` *(opt-in)* | Set `1` (or pass `--enable-market`) for manual `.nkt` Pack Store, Hub discovery & 8-tool `agent` MCP profile |
+| `NEKTAR_ENABLE_MARKET` | `0` *(opt-in)* | Set `1` (or pass `--enable-market`) for manual Space archive Store, Hub discovery & 8-tool `agent` MCP profile |
 | `NEKTAR_TOOL_PROFILE` | `memory` (`agent` when `NEKTAR_ENABLE_MARKET=1`) | MCP `tools/list` surface: `memory` (5, default), `agent` (8), or `operator` (9/10) |
 | `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-Space batch notarization interval (seconds) |
 | `NEKTAR_SPONSOR_NOTARIZE_URL` | `https://overlay.nektar.run` (`https://testnet.nektar.run` on `testnet`) | 0-sat BRC-104 Sponsored Notarization Hub origin (`off` to disable) |

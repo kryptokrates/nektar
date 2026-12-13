@@ -542,7 +542,7 @@ func cmdExport(args []string) error {
 	memFlag := fs.String("memory", "", "target memory (defaults to active HEAD memory)")
 	branch := fs.String("branch", "", "branch name")
 	since := fs.String("since", "", "export incremental delta after commit/tag (e.g. anchor/0)")
-	outFile := fs.String("out", "", "optional .nkt file path")
+	outFile := fs.String("out", "", "optional .zip archive path")
 	outShort := fs.String("o", "", "alias for -out")
 	vaultFlag := fs.Bool("vault", false, "export BRC-42 AEAD-encrypted personal vault capsule (includes Only Me Level 80 notes)")
 	dataDir := fs.String("data-dir", "", "data directory override")

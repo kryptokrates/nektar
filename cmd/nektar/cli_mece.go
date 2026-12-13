@@ -42,7 +42,7 @@ var memSubcommands = map[string]func([]string) error{
 	"unwatch":     cmdUnwatch,
 	"unseal":      cmdUnseal,
 	"unlock":      cmdUnseal, // user-facing name: put Locked text back into a .md file
-	"share":       cmdShare,  // Memory Pack (.nkt) with preview, secret/PII exclusion
+	"share":       cmdShare,  // Export Space (.zip archive or .md) with preview, secret/PII exclusion
 	"pause":       cmdSpaceState("pause"),
 	"resume":      cmdSpaceState("resume"),
 	"archive":     cmdSpaceState("archive"),
@@ -83,9 +83,9 @@ Version Control (Git-style):
   nektar mem branch|merge|tag     Create branches, 3-way merge, or signed immutable tags
 
 Capsules, Ingest & Sync:
-  nektar mem export|import        Export or SPV-verify + 3-way merge a .nkt Capsule
+  nektar mem export|import        Export or SPV-verify + 3-way merge a standard Space .zip archive
   nektar mem ingest               Ingest local folder, vault, or file (--dry-run)
-  nektar mem share <space>        Share a Space as a Memory Pack (.nkt) with preview (--dry, --include-flagged, --yes)
+  nektar mem share <space>        Export a Space as a standard .zip archive or .md Markdown (--format zip|md, --dry, --yes)
   nektar mem watch|unwatch        Sync local Markdown (.md) plans; > [!LOCK] blocks become Locked notes (--dry to preview)
   nektar mem unlock <file.md>     Put Locked text back into a Markdown file (alias: unseal)
   nektar mem pause|resume|archive Control AI-app visibility of a Space or single note (-seq N)
@@ -93,7 +93,7 @@ Capsules, Ingest & Sync:
   nektar mem embed                Configure local neural semantic embeddings (status|setup|set|reindex|test)`)
 }
 
-// cmdMarket consolidates opt-in manual .nkt Capsule trading and spending policies.
+// cmdMarket consolidates opt-in manual Space archive trading and spending policies.
 func cmdMarket(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
 		printMarketUsage()
@@ -119,13 +119,13 @@ func cmdMarket(args []string) error {
 }
 
 func printMarketUsage() {
-	fmt.Println(`nektar market — Opt-In Manual .nkt Capsule Market & Spending Policies
+	fmt.Println(`nektar market — Opt-In Manual Space Pack Market & Spending Policies
 
 Subcommands:
   nektar market search [query]    Preview ranked Hub offers at 0 sats (-domains, -max, -limit)
-  nektar market buy [question]    Buy a verified .nkt Capsule atomically
+  nektar market buy [question]    Buy a verified Space archive atomically
   nektar market want              Low-level market buy query (-domains, -question, -max)
-  nektar market sell              Scrub, anchor, and list a verified .nkt Capsule (-memory, -text, -file, -price)
+  nektar market sell              Scrub, anchor, and list a verified Space (-memory, -text, -file, -price)
   nektar market policy            Manage operator spending policies (approve|list|revoke)`)
 }
 

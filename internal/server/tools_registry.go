@@ -218,7 +218,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 		{Name: "remember", Profile: "memory", Description: "Save, update, supersede, or contradict a single provenance-signed fact or file in a Memory."},
 		{Name: "groundedAnswer", Profile: "memory", Description: "Verify claims against recalled fragments (quote + Google Mangle Datalog), strip hallucinations, and emit a nektarr1.* receipt."},
 		{Name: "verify", Profile: "memory", Description: "Verify any Memory Receipt (nektarr1.*) or generate standalone .receipt.json / SPV / MMR / selective-disclosure proofs."},
-		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned Memories, local ingest, Markdown sync, anchoring, shredding, and .nkt Capsule export/import."},
+		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned Spaces, local ingest, Markdown sync, anchoring, shredding, and standard .zip/.md Space export/import."},
 		// Opt-in Market / Network / Node tools (enabled when --enable-market / profile=agent):
 		{Name: "market", Profile: "agent", Description: "Search Hubs, manually buy/sell scrubbed Capsules, inspect deals, and manage shard subscriptions."},
 		{Name: "network", Profile: "agent", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},

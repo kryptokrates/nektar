@@ -6,7 +6,7 @@
  * grounding check needs the language model, the lite build returns needsFullVerifier=true instead of a
  * verdict and the page re-runs it in `verify.worker.js?build=full` (verifycore-full.wasm).
  */
-/* global Go, nektarVerifyReceipt */
+/* global Go, nektarVerifyReceipt, nektarVerifyArchive */
 importScripts('./wasm_exec.js');
 
 const BUILD = new URLSearchParams(self.location.search).get('build') === 'full' ? 'full' : 'lite';
@@ -37,14 +37,16 @@ function boot() {
 }
 
 self.onmessage = async (e) => {
-  const { id, text, warm } = e.data || {};
+  const { id, text, archiveBase64, warm } = e.data || {};
   try {
     await boot();
     if (warm) {
       self.postMessage({ id, warmed: true });
       return;
     }
-    const result = JSON.parse(nektarVerifyReceipt(String(text || '')));
+    const result = archiveBase64
+      ? JSON.parse(nektarVerifyArchive(String(archiveBase64)))
+      : JSON.parse(nektarVerifyReceipt(String(text || '')));
     self.postMessage({ id, result });
   } catch (err) {
     self.postMessage({ id, error: String((err && err.message) || err) });

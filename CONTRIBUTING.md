@@ -19,7 +19,7 @@ Bug fixes, AI client hooking improvements, LightBSV overlay-hub work, Rúnar cov
 ## Areas Where Contributions Matter Most
 
 - 3-tier universal agent hooking, pre-commit secret redaction, and zero-LLM importers (`internal/hooks`, `internal/dock`, `internal/importer`)
-- Dual-Class Spaces (`0x01` Notes + `0x02` Execution Traces), Git/CHIRP `.nkt` Memory Packs, and Google Mangle `PolicyDAG` grounding (`internal/memory`, `internal/memrepo`, `internal/reasoning`, `internal/policy`)
+- Dual-Class Spaces (`0x01` Notes + `0x02` Execution Traces), Open Memory Archive `.zip` / `.md` exports, and Google Mangle `PolicyDAG` grounding (`internal/memory`, `internal/memrepo`, `internal/reasoning`, `internal/policy`)
 - Embedded LightBSV Overlay Hub & 0-sat BRC-104 Sponsored Notarization (`internal/hub`, BRC-223 topics, `ls_nektar`, GASP sync)
 - Opt-in atomic BRC-29 + BRC-369 Memory Pack Store & single-SQLite durable deal/outbox engine (`internal/market`)
 - Rúnar Bitcoin Script covenants & offline SPV verification (`contracts/`, `internal/contracts`, `internal/verifycore`)

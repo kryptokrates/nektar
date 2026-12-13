@@ -21,6 +21,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 var capsuleSlugRe = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -57,7 +58,7 @@ type SellCapsuleInput struct {
 	UsageRights    string   `json:"usageRights,omitempty" jsonschema:"Optional NMU-1 usage rights (inference_only|distill_resellable)"`
 	FreshnessClass string   `json:"freshnessClass,omitempty" jsonschema:"Optional NMU-1 freshness class (ephemeral|versioned|evergreen)"`
 	Active         *bool    `json:"active,omitempty" jsonschema:"Optional listing active flag (default true)"`
-	ExportPath     string   `json:"exportPath,omitempty" jsonschema:"Optional local file path to export a shareable .nkt Capsule"`
+	ExportPath     string   `json:"exportPath,omitempty" jsonschema:"Optional local file path to export a shareable Space .zip archive"`
 }
 
 // ImportCapsuleInput drives the 1-call `importCapsule` verb across MCP, REST, A2A, and CLI (`nektar import`).
@@ -284,10 +285,10 @@ func (tb *Toolbox) loadSellCapsuleFile(
 	if rErr != nil {
 		return "", "", "", fmt.Errorf("sellCapsule: read %s: %w", fileArg, rErr)
 	}
-	if strings.HasSuffix(strings.ToLower(fileArg), ".nkt") {
+	if verifycore.IsNektarArchiveZIP(rawBytes) {
 		impRes, iErr := tb.mem.ImportCapsuleAuthorized(ctx, rawBytes, "", repo, "", true, principalPtr)
 		if iErr != nil {
-			return "", "", "", fmt.Errorf("sellCapsule: import .nkt %s: %w", fileArg, iErr)
+			return "", "", "", fmt.Errorf("sellCapsule: import Space archive %s: %w", fileArg, iErr)
 		}
 		if repo == "" {
 			repo = impRes.Repo
@@ -526,7 +527,7 @@ func (tb *Toolbox) readCapsuleImportSource(ctx context.Context, in ImportCapsule
 		}
 		return body, "", "", nil
 	default:
-		return nil, "", "", errors.New("importCapsule: provide `source` (.nkt file path, https:// URL, or chirp:// URI) or `capsuleBase64`")
+		return nil, "", "", errors.New("importCapsule: provide `source` (Space .zip archive path, https:// URL, or chirp:// URI) or `capsuleBase64`")
 	}
 }
 

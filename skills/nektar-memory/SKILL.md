@@ -4,7 +4,7 @@ description: >
   Use nektar provable, encrypted, Git-versioned agent memory and execution traces
   anchored on BSV. Recall saved Space Notes, route factual answers through
   groundedAnswer with checkable nektarr1.* receipt footers, export standalone
-  offline-verifiable .receipt.json bundles or .nkt Memory Packs, or trade Packs
+  offline-verifiable .receipt.json bundles or standard Space .zip archives, or trade Packs
   when market mode is enabled.
 ---
 
@@ -18,7 +18,7 @@ Shared lock-free across Claude Code, Claude Desktop, Codex CLI, Hermes Agent, Cu
 - **Default `"memory"` profile (5 tools — enabled by default):**
   - Core memory tools: `remember`, `recall`, `groundedAnswer`, `verify`, `memory`
 - **Opt-in `"agent"` profile (8 tools — `--enable-market` or `NEKTAR_ENABLE_MARKET=1`):**
-  - Adds manual `.nkt` Memory Pack trading and Hub tools: `market`, `network`, `node`
+  - Adds manual Space archive trading and Hub tools: `market`, `network`, `node`
 - **Operator profile (`NEKTAR_TOOL_PROFILE=operator`):** adds `security` (and `publishSite` when configured).
 - **2-state visibility:** Notes default to **`Private`** (`CLKA Level 25`, readable by connected local AI apps per `DockGrant`). **`Locked`** (`CLKA Level 80`, `> [!LOCK]`) notes and secret-redacted traces are withheld unless the operator grants a time-boxed per-app lease.
 

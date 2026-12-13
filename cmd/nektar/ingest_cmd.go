@@ -35,7 +35,7 @@ func cmdIngest(args []string) error {
 	domainsFlag := fs.String("domains", "ops", "Comma-separated market domains when -sell is set")
 	priceFlag := fs.Uint64("price", 50, "Ask price in satoshis when -sell is set")
 	descFlag := fs.String("desc", "", "Optional market listing description when -sell is set")
-	exportFlag := fs.String("export", "", "Optional .nkt capsule export path")
+	exportFlag := fs.String("export", "", "Optional Space .zip archive export path")
 	includeRaw := fs.Bool("include-raw", false, "Include raw binary bytes in public/-sell capsules (default false)")
 	dryRun := fs.Bool("dry-run", false, "Preview scanned files, chunk counts, and pending rich files without writing")
 	anchorFlag := fs.Bool("anchor", false, "Batch-anchor committed fragments onto BSV immediately")
@@ -54,7 +54,7 @@ func cmdIngest(args []string) error {
 		source = strings.TrimSpace(posArgs[0])
 	}
 	if source == "" {
-		return errors.New("usage: nektar mem ingest <file|folder|https://url> [--dry-run] [-memory <name>] [--sell -domains ops -price 50 -export ./out.nkt]")
+		return errors.New("usage: nektar mem ingest <file|folder|https://url> [--dry-run] [-memory <name>] [--sell -domains ops -price 50 -export ./out.zip]")
 	}
 	repo := firstNonEmptyCLI(*memFlag, *repoFlag, *shardFlag)
 	domList := parseCSVList(*domainsFlag)

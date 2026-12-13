@@ -136,7 +136,7 @@ type MCPMemoryInput struct {
 	Message       string                `json:"message,omitempty" jsonschema:"Optional commit or tag message"`
 	Seq           int64                 `json:"seq,omitempty" jsonschema:"Fragment seq for forget"`
 	Source        string                `json:"source,omitempty" jsonschema:"Local file/folder/git dir/chirp URI for import/ingest/watch/unwatch"`
-	CapsuleBase64 string                `json:"capsuleBase64,omitempty" jsonschema:"Base64-encoded .nkt Capsule for import"`
+	CapsuleBase64 string                `json:"capsuleBase64,omitempty" jsonschema:"Base64-encoded Space .zip archive for import"`
 	Strategy      string                `json:"strategy,omitempty" jsonschema:"Merge or import conflict strategy"`
 	DryRun        bool                  `json:"dryRun,omitempty" jsonschema:"Preview ingest without committing"`
 	Limit         int                   `json:"limit,omitempty" jsonschema:"Result limit for log"`
@@ -156,7 +156,7 @@ type MCPMarketInput struct {
 	OrderID     string   `json:"orderId,omitempty" jsonschema:"Subscription ID for revokeSubscription"`
 	Seller      string   `json:"seller,omitempty" jsonschema:"Optional seller handle@domain or pubkey for buy"`
 	Description string   `json:"description,omitempty" jsonschema:"Offer summary shown to buyers"`
-	ExportPath  string   `json:"exportPath,omitempty" jsonschema:"Optional local path to export .nkt Capsule on sell"`
+	ExportPath  string   `json:"exportPath,omitempty" jsonschema:"Optional local path to export Space .zip archive on sell"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"Max results for search"`
 }
 

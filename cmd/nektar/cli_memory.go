@@ -123,7 +123,7 @@ func cmdRemember(args []string) error {
 	if *publicFlag {
 		fmt.Fprintln(os.Stderr, "warning: -public is deprecated and will be removed — notes are private by default; share explicitly with `nektar mem export`.")
 	}
-	noteLevel := memory.ResolveUserNoteLevel(0, *publicFlag, strings.TrimSpace(*group), *lockedFlag)
+	noteLevel := resolveCLINoteLevel(0, *publicFlag, strings.TrimSpace(*group), *lockedFlag)
 	dir := resolveMemoryDataDir(*dataDir, *netName)
 	targetMem := resolveActiveMemory(dir, firstNonEmptyCLI(*memFlag, *shardAlias, *repoAlias))
 	targetBr := resolveActiveBranch(dir, *branch)
@@ -459,13 +459,55 @@ func cmdCommit(args []string) error {
 		CommitMessage: strings.TrimSpace(*msg),
 		BorgGroup:     *group,
 		Public:        *publicFlag,
-		Level:         memory.ResolveUserNoteLevel(0, *publicFlag, strings.TrimSpace(*group), false),
+		Level:         resolveCLINoteLevel(0, *publicFlag, strings.TrimSpace(*group), false),
 		AutoAnchor:    *anchor,
 	})
 	if err != nil {
 		return err
 	}
 	return printJSON(res)
+}
+
+func resolveCLINoteLevel(level int, public bool, borgGroup string, locked bool) int {
+	if locked {
+		return memory.LockedNoteLevel
+	}
+	if level > 0 {
+		return level
+	}
+	if public || borgGroup != "" {
+		return 0
+	}
+	return server.DefaultDockedAppClearance
+}
+
+func recallAcrossSpacesCLI(ctx context.Context, mem *memory.Service, in memory.RecallInput) ([]string, []memory.RecalledFragment, error) {
+	if target := firstNonEmptyCLI(in.Shard, in.Memory, in.Repo); target != "" {
+		in.Shard = target
+		in.Memory = target
+		in.Repo = ""
+		items, err := mem.Recall(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []string{target}, items, nil
+	}
+	shards, err := mem.ListUserShards()
+	if err != nil {
+		return nil, nil, err
+	}
+	var all []memory.RecalledFragment
+	for _, sh := range shards {
+		sub := in
+		sub.Shard = sh
+		sub.Memory = sh
+		items, rErr := mem.Recall(ctx, sub)
+		if rErr != nil {
+			continue
+		}
+		all = append(all, items...)
+	}
+	return shards, all, nil
 }
 
 func firstNonEmptyCLI(vals ...string) string {
@@ -525,11 +567,10 @@ func cmdRecall(args []string) error {
 	}
 	defer rt.closeFn()
 
-	_, _ = rt.mem.EnsureWelcome(ctx)
-	shards, items, err := rt.mem.RecallAllShards(ctx, memory.RecallInput{
-		Memory:    targetMem,
-		Shard:     targetMem,
-		Branch:    strings.TrimSpace(*branch),
+	shards, items, err := recallAcrossSpacesCLI(ctx, rt.mem, memory.RecallInput{
+		Memory:               targetMem,
+		Shard:                targetMem,
+		Branch:               strings.TrimSpace(*branch),
 		AtCommit:             strings.TrimSpace(*atRef),
 		Query:                q,
 		VerifySPV:            *spv,

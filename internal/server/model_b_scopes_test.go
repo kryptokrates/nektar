@@ -15,7 +15,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -41,9 +40,7 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = mem.Close() })
 
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	disc := discovery.New(mem, nil, nil)
-	broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{})
 
 	const (
 		apiTok  = "ext-viewer-token-level0-12345"
@@ -51,13 +48,12 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 		opTok   = "operator-master-token-l100-abcde"
 	)
 
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		DataDir:       dir,
 		APIToken:      apiTok,
 		DockToken:     dockTok,
 		OperatorToken: opTok,
 		Discovery:     disc,
-		Broker:        broker,
 	})
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)
@@ -71,22 +67,20 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 	//    - Shareable (L0)
 	//    - My AI Apps (L25)
 	//    - Only Me (L80)
-	shareableNote, err := mem.Remember(ctx, memory.RememberInput{
+	if _, err := mem.Remember(ctx, memory.RememberInput{
 		Shard:      "pub-mem",
 		Text:       "SHAREABLE_FACT_ALPHA: Public SDK release is v1.4.2.",
 		Level:      0,
 		AutoAnchor: true,
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatalf("Remember Shareable: %v", err)
 	}
-	aiAppsNote, err := mem.Remember(ctx, memory.RememberInput{
+	if _, err := mem.Remember(ctx, memory.RememberInput{
 		Shard:      "ai-mem",
 		Text:       "MY_AI_APPS_FACT_BETA: Staging Postgres runs on port 5439.",
 		Level:      25,
 		AutoAnchor: true,
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatalf("Remember My AI Apps: %v", err)
 	}
 	onlyMeNote, err := mem.Remember(ctx, memory.RememberInput{
@@ -135,37 +129,26 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 		t.Fatalf("APIToken L0 leaked Only Me (L80) note: %s", out)
 	}
 
-	// 3. Store guardrail:
-	//    - listing `vault-mem` (all L80 Locked notes) on Store MUST fail closed with Locked guidance
-	//    - non-operator HTTP caller cannot publish `ai-mem` (L25 Private)
-	//    - authorized operator publishing `ai-mem` (L25 Private) or `pub-mem` (L0) succeeds after fail-closed scrub!
-	if _, sErr := app.toolbox.ExecSell(ctx, SellToolInput{Shard: onlyMeNote.Shard, Domains: []string{"ops"}, PriceSats: 25}); sErr == nil || !strings.Contains(sErr.Error(), "Locked") {
-		t.Fatalf("expected Store listing on Locked Space to fail with Locked guidance, got err=%v", sErr)
-	}
-	nonOpCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsDockedApp: true, DockClientID: "cursor", ClearanceLevel: DefaultDockedAppClearance})
-	if _, sErr := app.toolbox.ExecSell(nonOpCtx, SellToolInput{Shard: aiAppsNote.Shard, Domains: []string{"ops"}, PriceSats: 25}); sErr == nil {
-		t.Fatal("expected non-operator Store listing on Private Space to fail closed")
-	}
-	if _, sErr := app.toolbox.ExecSell(ctx, SellToolInput{Shard: shareableNote.Shard, Domains: []string{"ops"}, PriceSats: 25}); sErr != nil {
-		t.Fatalf("expected Store listing on L0 Space to succeed, got err=%v", sErr)
-	}
-	// Note: keep ai-mem at L25 for step 4's docked-app L25 recall check before promoting it.
-
-	// 4. Docked AI apps (HMAC-bound nktd1.<client>.* tokens = Level 25 by default) read Shareable (L0) + My AI Apps (L25),
-	//    and are BLOCKED from Only Me (L80) by default!
+	// 3. Docked AI apps (HMAC-bound nktd1.<client>.* tokens = Level 25) read Shareable (L0) + My AI Apps (L25),
+	//    and are BLOCKED from Only Me (L80); Operator token reads all three scopes!
 	claudeTok := core.DeriveClientDockToken(dockTok, "claude-code")
 	cursorTok := core.DeriveClientDockToken(dockTok, "cursor")
 	if out := callRecall(claudeTok, "claude-code", "MY_AI_APPS_FACT_BETA"); !strings.Contains(out, "MY_AI_APPS_FACT_BETA") {
 		t.Fatalf("expected docked Claude (L25) to read My AI Apps note, got: %s", out)
 	}
 	if out := callRecall(claudeTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
-		t.Fatalf("docked Claude read Only Me vault note BEFORE operator unlock: %s", out)
+		t.Fatalf("docked Claude leaked Only Me vault note: %s", out)
+	}
+	if out := callRecall(cursorTok, "cursor", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
+		t.Fatalf("docked Cursor leaked Only Me vault note: %s", out)
+	}
+	if out := callRecall(dockTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
+		t.Fatalf("unbound master dock token leaked Only Me vault note: %s", out)
+	}
+	if out := callRecall(opTok, "", "ONLY_ME_VAULT_GAMMA"); !strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
+		t.Fatalf("expected operator token to read Only Me vault note, got: %s", out)
 	}
 
-	// 5. Operator unlocks Only Me vault ONLY for `claude` (`POST /v1/dock/access`):
-	//    - HMAC-bound `claude-code` token now reads `ONLY_ME_VAULT_GAMMA`
-	//    - HMAC-bound `cursor` token (not unlocked!) remains blocked from `ONLY_ME_VAULT_GAMMA`!
-	//    - Unbound raw master dockTok with spoofed header MUST also remain blocked!
 	doOpPost := func(path string, payload map[string]any) (int, string) {
 		t.Helper()
 		b, _ := json.Marshal(payload)
@@ -182,20 +165,7 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 		return resp.StatusCode, string(raw)
 	}
 
-	if code, raw := doOpPost("/v1/dock/access", map[string]any{"client": "claude", "allowVault": true}); code != http.StatusOK {
-		t.Fatalf("POST /v1/dock/access failed: code=%d body=%s", code, raw)
-	}
-	if out := callRecall(claudeTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); !strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
-		t.Fatalf("expected vault-unlocked Claude to read Only Me note, got: %s", out)
-	}
-	if out := callRecall(cursorTok, "cursor", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
-		t.Fatalf("non-unlocked Cursor leaked Only Me vault note: %s", out)
-	}
-	if out := callRecall(dockTok, "claude-code", "ONLY_ME_VAULT_GAMMA"); strings.Contains(out, "ONLY_ME_VAULT_GAMMA") {
-		t.Fatalf("unbound master dock token with spoofed header leaked Only Me vault note: %s", out)
-	}
-
-	// 6. Derived note from Only Me cannot be downgraded below Only Me, whereas the root Only Me note
+	// 4. Derived note from Only Me cannot be downgraded below Only Me, whereas the root Only Me note
 	//    CAN be reclassified by the operator down to My AI Apps (L25)!
 	derivedVault, err := mem.Remember(ctx, memory.RememberInput{
 		Shard: "vault-derived",

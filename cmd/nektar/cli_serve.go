@@ -470,9 +470,6 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 		}
 	}
 
-	if _, err := rt.mem.EnsureWelcome(ctx); err != nil {
-		log.Printf("welcome seed warning: %v", err)
-	}
 	rt.mem.Chain().StartBackground(ctx)
 
 	var postBootWG sync.WaitGroup

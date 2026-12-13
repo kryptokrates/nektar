@@ -3,18 +3,16 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-func TestSEP1865NonceGuardedSpendApprovalAndMarketSearch(t *testing.T) {
+func TestNonceGuardedSpendApprovalAndKillSwitch(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -31,14 +29,14 @@ func TestSEP1865NonceGuardedSpendApprovalAndMarketSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mem.Close()
-	eng := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, eng, Config{DataDir: t.TempDir(), OperatorToken: "op-tok", APIToken: "ag-tok"})
+	app, err := NewApp(mem, Config{DataDir: t.TempDir(), OperatorToken: "op-tok", APIToken: "ag-tok"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer app.Close()
 	tb := app.Toolbox()
 
-	// 1. Seed a pending SpendPolicy ApprovalRecord.
+	// 1. Seed a pending ApprovalRecord.
 	if err := db.SaveApproval(store.ApprovalRecord{
 		ID:           "appr-10x-1",
 		DealID:       "deal-10x-1",
@@ -51,7 +49,7 @@ func TestSEP1865NonceGuardedSpendApprovalAndMarketSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. Prompt-injected LLM calling _app_decide_approval without UI_CAP_TOKEN or operator context MUST fail closed!
+	// 2. Calling _app_decide_approval without UI_CAP_TOKEN MUST fail closed!
 	if _, err := tb.ExecDecideApproval(ctx, DecideApprovalInput{
 		ApprovalID: "appr-10x-1",
 		Approve:    true,
@@ -59,42 +57,38 @@ func TestSEP1865NonceGuardedSpendApprovalAndMarketSearch(t *testing.T) {
 		t.Fatal("expected unauthenticated _app_decide_approval to be rejected")
 	}
 
-	// 3. Valid capability token embedded exclusively inside ui://nektar/wallet-switchboard succeeds in 1 click!
+	// 3. Valid capability token approves pending approval cleanly!
 	capTok := tb.MintUIApprovalCapabilityToken()
-	html := buildMCPAppWalletSwitchboardHTML(capTok)
-	if !strings.Contains(html, capTok) || !strings.Contains(html, "Pending SpendPolicy Approvals") {
-		t.Fatal("wallet-switchboard HTML missing embedded capability token or pending approvals panel")
-	}
 	res, err := tb.ExecDecideApproval(ctx, DecideApprovalInput{
 		ApprovalID: "appr-10x-1",
 		Approve:    true,
 		UICapToken: capTok,
 	})
 	if err != nil || res["ok"] != true {
-		t.Fatalf("expected nonce-authenticated 1-click approval to succeed, got res=%+v err=%v", res, err)
+		t.Fatalf("expected capability-token approval to succeed, got res=%+v err=%v", res, err)
 	}
 	pending, err := db.ListPendingApprovals()
 	if err != nil || len(pending) != 0 {
-		t.Fatalf("expected 0 pending approvals after 1-click approve, got %d err=%v", len(pending), err)
+		t.Fatalf("expected 0 pending approvals after approve, got %d err=%v", len(pending), err)
 	}
 
-	// 4. Zero-spend searchMarket and walletStatus work cleanly under agent profile.
-	mktRes, err := tb.ExecSearchMarket(ctx, market.SearchMarketInput{Query: "sol-audit", Limit: 5})
-	if err != nil || mktRes == nil {
-		t.Fatalf("ExecSearchMarket: %v", err)
+	// 4. Capability token toggles SpendGuard kill switch & reflects in ExecWalletStatus + ExecListApprovals.
+	engaged := true
+	if _, err := tb.ExecDecideApproval(ctx, DecideApprovalInput{
+		SetKillSwitch: &engaged,
+		UICapToken:    capTok,
+	}); err != nil {
+		t.Fatalf("SetKillSwitch(true): %v", err)
 	}
 	ws := tb.ExecWalletStatus(ctx)
+	if ws["killSwitch"] != true {
+		t.Fatalf("expected ExecWalletStatus killSwitch=true, got %+v", ws)
+	}
 	if _, err := json.Marshal(ws); err != nil {
 		t.Fatalf("ExecWalletStatus JSON: %v", err)
 	}
-
-	// 5. Market Explorer & Grounded Answer MCP Apps contain expected interactive sections.
-	mktHTML := buildMCPAppMarketExplorerHTML()
-	if !strings.Contains(mktHTML, "callTool('market'") || !strings.Contains(mktHTML, "Ranked Capsule Offers") {
-		t.Fatal("market-explorer HTML missing MECE market call / Ranked Capsule Offers UI")
-	}
-	groundedHTML := buildMCPAppGroundedAnswerHTML()
-	if !strings.Contains(groundedHTML, "CORRELATED MEMORY") || !strings.Contains(groundedHTML, "ui/notifications/tool-result") {
-		t.Fatal("grounded-answer HTML missing SEP-1865 correlated memory attribution UI")
+	apprSnap, err := tb.ExecListApprovals(ctx)
+	if err != nil || apprSnap["killSwitch"] != true {
+		t.Fatalf("expected ExecListApprovals killSwitch=true, got %+v err=%v", apprSnap, err)
 	}
 }

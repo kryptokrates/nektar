@@ -28,6 +28,7 @@ import (
 type testAgent struct {
 	name    string
 	dataDir string
+	natOnly bool
 	mem     *memory.Service
 	disc    *discovery.Service
 	app     *server.App
@@ -83,7 +84,6 @@ func spawnAgent(t *testing.T, ctx context.Context, opts agentOpts) *testAgent {
 		t.Fatalf("%s memory.New: %v", opts.name, err)
 	}
 	t.Cleanup(func() { _ = mem.Close() })
-	_, _ = mem.EnsureWelcome(ctx)
 
 	var hubNode *hub.Node
 	var hubTS *httptest.Server
@@ -141,6 +141,7 @@ func spawnAgent(t *testing.T, ctx context.Context, opts agentOpts) *testAgent {
 	return &testAgent{
 		name:    opts.name,
 		dataDir: dir,
+		natOnly: opts.natOnly,
 		mem:     mem,
 		disc:    disc,
 		app:     app,

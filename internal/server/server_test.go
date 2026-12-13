@@ -14,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -35,7 +34,6 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	hubNode, err := hub.NewNode(hub.Config{Network: "regtest", EnableFinger: true})
 	if err != nil && !errors.Is(err, hub.ErrHubRequiresUnix) {
 		t.Fatal(err)
@@ -44,7 +42,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 		defer func() { _ = hubNode.Close() }()
 	}
 
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		ToolPrices: map[string]uint64{"groundedAnswer": 100},
 		Hub:        hubNode,
 	})
@@ -130,14 +128,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 		t.Fatalf("expected green receipt verdict, got %+v", ver)
 	}
 
-	// 5. Embedded go-workflows runs in-process.
-	wc, err := mkt.StartWorkflows(ctx, t.TempDir())
-	if err != nil || wc == nil || !wc.IsRunning() {
-		t.Fatalf("StartWorkflows failed: %v", err)
-	}
-	defer func() { _ = mkt.CloseWorkflows() }()
-
-	// 9. New Wallet REST API: GET /v1/wallet, /v1/wallet/utxos, /v1/wallet/actions, POST /v1/wallet/fuel, /v1/wallet/send, /v1/wallet/sweep!
+	// 5. Wallet REST API: GET /v1/wallet, /v1/wallet/utxos, /v1/wallet/actions, POST /v1/wallet/fuel, /v1/wallet/send, /v1/wallet/sweep!
 	wResp, err := http.Get(ts.URL + "/v1/wallet")
 	if err != nil || wResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /v1/wallet failed: %+v %v", wResp, err)

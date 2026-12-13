@@ -94,7 +94,7 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 		t.Fatalf("ExportCapsule: %v", err)
 	}
 	stageStore := bstack.NewMemoryObjectStore()
-	_, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)
+	chirpURL, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)
 	if err != nil {
 		t.Fatalf("StoreChirpWithHashes: %v", err)
 	}
@@ -107,11 +107,11 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 		if fErr != nil || len(objRaw) == 0 {
 			t.Fatalf("FetchChirpObject(%x) failed: len=%d err=%v", h[:6], len(objRaw), fErr)
 		}
-		if _, pErr := fetchedStore.Put(objRaw); pErr != nil {
-			t.Fatalf("fetchedStore.Put: %v", pErr)
+		if pErr := fetchedStore.PutObject(h, objRaw); pErr != nil {
+			t.Fatalf("fetchedStore.PutObject: %v", pErr)
 		}
 	}
-	rebuilt, err := bstack.ResolveChirp(fetchedStore, bstack.ChirpURL(rootHash))
+	rebuilt, err := bstack.ResolveChirp(fetchedStore, chirpURL)
 	if err != nil || !bytes.Equal(rebuilt, capRaw) {
 		t.Fatalf("rebuilt 50KiB capsule mismatch: len=%d want=%d err=%v", len(rebuilt), len(capRaw), err)
 	}

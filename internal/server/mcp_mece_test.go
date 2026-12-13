@@ -14,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -36,8 +35,7 @@ func newMECETestToolbox(t *testing.T, profile string) *Toolbox {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	return NewToolbox(mem, mkt, nil, nil, nil, profile)
+	return NewToolbox(mem, nil, nil, profile)
 }
 
 func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
@@ -87,7 +85,7 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 		}
 	}
 
-	// 1. Agent profile MUST expose exactly 8 MECE tools (5 memory + market, network, node), zero _app_* leakage, and compact schema JSON.
+	// 1. Agent profile MUST expose exactly 7 MECE tools (5 memory + network, node), zero _app_* leakage, and compact schema JSON.
 	tbAgent := newMECETestToolbox(t, "agent")
 	srvAgent := NewMCPServerWithToolbox(tbAgent)
 	t1, t2 := mcp.NewInMemoryTransports()
@@ -105,12 +103,12 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(res.Tools) != 8 {
+	if len(res.Tools) != 7 {
 		names := make([]string, 0, len(res.Tools))
 		for _, tl := range res.Tools {
 			names = append(names, tl.Name)
 		}
-		t.Fatalf("expected exactly 8 MECE agent MCP tools, got %d: %v", len(res.Tools), names)
+		t.Fatalf("expected exactly 7 MECE agent MCP tools, got %d: %v", len(res.Tools), names)
 	}
 	for _, tl := range res.Tools {
 		if strings.HasPrefix(tl.Name, "_app_") {
@@ -125,10 +123,10 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 		t.Fatalf("expected compact MECE MCP tools/list JSON (<= 18KB), got %d bytes", len(rawJSON))
 	}
 
-	// 2. Operator profile MUST expose exactly 9 MECE tools (8 agent + security).
+	// 2. Operator profile MUST expose exactly 8 MECE tools (7 agent + security).
 	tbOp := newMECETestToolbox(t, "operator")
-	if got := len(tbOp.ListTools()); got != 9 {
-		t.Fatalf("expected exactly 9 MECE operator tools, got %d", got)
+	if got := len(tbOp.ListTools()); got != 8 {
+		t.Fatalf("expected exactly 8 MECE operator tools, got %d", got)
 	}
 
 	// 3. POST /v1/verify/bundle verifies a standalone .receipt.json AuditBundle and rejects tampered bundles.
@@ -166,7 +164,7 @@ func TestMCPMECESurfaceAndTokenBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportAuditBundle: %v", err)
 	}
-	app, err := NewApp(tbMem.mem, tbMem.mkt, Config{ToolProfile: "memory"})
+	app, err := NewApp(tbMem.mem, Config{ToolProfile: "memory"})
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)
 	}
@@ -222,7 +220,7 @@ func TestAppMutationToolsRequireOperatorOrUICapToken(t *testing.T) {
 	}
 }
 
-func TestOpenAPIRoutesResolveOnMuxAndSecurityGuards(t *testing.T) {
+func TestSecurityCSRFAndLargeCapsuleGuards(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -238,40 +236,14 @@ func TestOpenAPIRoutesResolveOnMuxAndSecurityGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := app.Handler()
 
-	// 1. Every path + method documented in /v1/openapi.json MUST resolve on mux (never 405 Method Not Allowed).
-	spec := buildOpenAPISpec("http://127.0.0.1:18430")
-	paths, _ := spec["paths"].(map[string]any)
-	for rawPath, rawOps := range paths {
-		if strings.HasPrefix(rawPath, "/v1/repos/") || strings.HasPrefix(rawPath, "/v1/skills/") {
-			t.Fatalf("OpenAPI must not advertise removed legacy route %q", rawPath)
-		}
-		testPath := strings.NewReplacer(
-			"{repo}", "demo",
-			"{token}", "nektarr1.test",
-			"{name}", "node",
-			"{id}", "test-id",
-		).Replace(rawPath)
-		ops, _ := rawOps.(map[string]any)
-		for method := range ops {
-			req := httptest.NewRequest(strings.ToUpper(method), testPath, strings.NewReader(`{}`))
-			req.Header.Set("Content-Type", "application/json")
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-			if rec.Code == http.StatusMethodNotAllowed {
-				t.Fatalf("OpenAPI route %s %s returned 405 Method Not Allowed (body=%s)", strings.ToUpper(method), testPath, rec.Body.String())
-			}
-		}
-	}
-
-	// 2. Default-on JSON CSRF check rejects text/plain across previously uncovered /v1/* prefixes.
-	for _, p := range []string{"/v1/memories/demo/commit", "/v1/embeddings/config", "/v1/boxes/unseal", "/v1/network/switch"} {
+	// 1. Default-on JSON CSRF check rejects text/plain across /v1/* mutation endpoints.
+	for _, p := range []string{"/v1/memories/demo/commit", "/v1/network/switch", "/v1/recall", "/v1/remember"} {
 		req := httptest.NewRequest(http.MethodPost, p, strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "text/plain")
 		rec := httptest.NewRecorder()
@@ -281,7 +253,7 @@ func TestOpenAPIRoutesResolveOnMuxAndSecurityGuards(t *testing.T) {
 		}
 	}
 
-	// 3. Large >8 MiB capsule upload MUST NOT be rejected with 413 Request Entity Too Large on /v1/capsules/inspect.
+	// 2. Large >8 MiB capsule upload MUST NOT be rejected with 413 Request Entity Too Large on /v1/capsules/inspect.
 	bigPayload := bytes.Repeat([]byte("a"), 9<<20)
 	reqBig := httptest.NewRequest(http.MethodPost, "/v1/capsules/inspect", bytes.NewReader(bigPayload))
 	reqBig.Header.Set("Content-Type", "application/octet-stream")
@@ -292,11 +264,11 @@ func TestOpenAPIRoutesResolveOnMuxAndSecurityGuards(t *testing.T) {
 	}
 }
 
-func TestPlaygroundAndProxyClaimGranularWiring(t *testing.T) {
+func TestClaimGranularWiringAuditAndGovernance(t *testing.T) {
 	ctx := context.Background()
 	tb := newMECETestToolbox(t, "memory")
 
-	// Multi-claim fragment with claim 1 superseded: Playground/ask question-mode MUST ground active claim 0 cleanly!
+	// Multi-claim fragment with claim 1 superseded: groundedAnswer citing active claim 0 persists a derived AORG vertex cleanly!
 	ep, err := tb.mem.Remember(ctx, memory.RememberInput{
 		Shard:      "sla",
 		Text:       "Enterprise plan guarantees 99.95% uptime SLA. Technical contact is Old Bob.",
@@ -316,25 +288,33 @@ func TestPlaygroundAndProxyClaimGranularWiring(t *testing.T) {
 	}
 
 	rawGA, err := tb.ExecGroundedAnswerMECE(ctx, MCPGroundedAnswerInput{
-		Question:       "What uptime SLA does Enterprise guarantee?",
-		Memory:         "sla",
+		Claims: []MCPClaim{{
+			Text:  "Enterprise plan guarantees 99.95% uptime SLA.",
+			Cites: []MCPCite{{Shard: "sla", Seq: ep.Seq, Claim: core.IntPtr(0)}},
+			Quotes: []MCPQuoteCite{{
+				Quote: "Enterprise plan guarantees 99.95% uptime SLA.",
+				Shard: "sla",
+				Seq:   ep.Seq,
+				Claim: core.IntPtr(0),
+			}},
+		}},
 		PersistDerived: true,
 		DerivedMemory:  "sla-answers",
 		AutoAnchor:     true,
 	})
 	if err != nil {
-		t.Fatalf("ExecGroundedAnswerMECE question mode: %v", err)
+		t.Fatalf("ExecGroundedAnswerMECE claim mode: %v", err)
 	}
-	playRes, ok := rawGA.(*PlaygroundResult)
-	if !ok || !playRes.Grounded || playRes.DerivedVertex == nil {
-		t.Fatalf("expected grounded PlaygroundResult with DerivedVertex, got %+v", rawGA)
+	gaRes, ok := rawGA.(*memory.GroundedAnswerResult)
+	if !ok || gaRes.Ungrounded || gaRes.DerivedVertex == nil {
+		t.Fatalf("expected grounded GroundedAnswerResult with DerivedVertex, got %+v", rawGA)
 	}
-	if strings.Contains(playRes.Answer, "Old Bob") || !strings.Contains(playRes.Answer, "99.95% uptime") {
-		t.Fatalf("expected active-only grounded answer without superseded sibling claim, got %q", playRes.Answer)
+	if strings.Contains(gaRes.Answer, "Old Bob") || !strings.Contains(gaRes.Answer, "99.95% uptime") {
+		t.Fatalf("expected active-only grounded answer without superseded sibling claim, got %q", gaRes.Answer)
 	}
 
 	// Dashboard HTTP feed/fragment & POST /v1/verify/bundle surface AORG kind, atomic claims, and MPE claim proof stats.
-	app, err := NewApp(tb.mem, market.NewEngine(tb.mem, market.DefaultPolicy()), Config{})
+	app, err := NewApp(tb.mem, Config{})
 	if err != nil {
 		t.Fatalf("NewApp: %v", err)
 	}
@@ -458,16 +438,5 @@ func TestPlaygroundAndProxyClaimGranularWiring(t *testing.T) {
 	h.ServeHTTP(hypRec, hypReq)
 	if hypRec.Code != http.StatusOK {
 		t.Fatalf("POST /v1/remember with string modality status=%d body=%s", hypRec.Code, hypRec.Body.String())
-	}
-
-	// applyPlaygroundGates MUST treat 0-conf broadcast anchors as locked (pass allowUnanchored=false), blocking only unanchored drafts.
-	allowDraftsFalse := false
-	kept, gRes := applyPlaygroundGates([]memory.RecalledFragment{
-		{Shard: "default", Seq: 1, AnchorState: "mined"},
-		{Shard: "default", Seq: 2, AnchorState: "broadcast"},
-		{Shard: "default", Seq: 3, AnchorState: "unanchored"},
-	}, playgroundGateOpts{allowUnanchored: &allowDraftsFalse})
-	if len(kept) != 2 || gRes.blockedUnanchored != 1 {
-		t.Fatalf("expected mined+broadcast to pass locked-only gate and 1 unanchored blocked, got kept=%d blocked=%d", len(kept), gRes.blockedUnanchored)
 	}
 }

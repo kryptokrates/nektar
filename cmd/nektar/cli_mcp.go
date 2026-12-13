@@ -99,25 +99,18 @@ func cmdMCP(args []string) error {
 	} else if nRec > 0 {
 		log.Printf("mcp: reconciled %d pending anchor(s)", nRec)
 	}
-	if _, wErr := rt.mem.EnsureWelcome(ctx); wErr != nil {
-		log.Printf("mcp: EnsureWelcome warning: %v", wErr)
-	}
 	rt.mem.Chain().StartBackground(ctx)
 	stopRefresher := startAnchorProofRefresher(ctx, rt.mem)
 	defer stopRefresher()
 
 	tb := server.NewToolbox(rt.mem, rt.disc, nil, resolveDefaultToolProfile())
 	srv := server.NewMCPServerForClient(tb, normClient)
-	clearance := tb.ResolveUnboundDockClearance()
-	if normClient != "" {
-		clearance = tb.ResolveDockedClientClearance(normClient)
-	}
 	mcpCtx := server.WithCallerAuth(ctx, server.CallerAuth{
 		Authenticated:  true,
 		IsOperator:     false,
 		IsDockedApp:    true,
 		DockClientID:   normClient,
-		ClearanceLevel: clearance,
+		ClearanceLevel: server.DefaultDockedAppClearance,
 	})
 	return srv.Run(mcpCtx, &mcp.StdioTransport{})
 }

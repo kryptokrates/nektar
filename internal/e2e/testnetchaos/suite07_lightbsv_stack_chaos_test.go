@@ -65,7 +65,7 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 		t.Fatalf("ExportCapsule 52KiB: %v", err)
 	}
 	stageStore := bstack.NewMemoryObjectStore()
-	_, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)
+	chirpURL, rootHash, hashes, err := bstack.StoreChirpWithHashes(stageStore, capRaw)
 	if err != nil {
 		t.Fatalf("StoreChirpWithHashes: %v", err)
 	}
@@ -78,11 +78,11 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 		if fErr != nil || len(objRaw) == 0 {
 			t.Fatalf("FetchChirpObject(%x) failed: len=%d err=%v", objH[:6], len(objRaw), fErr)
 		}
-		if _, pErr := fetchedStore.Put(objRaw); pErr != nil {
-			t.Fatalf("fetchedStore.Put: %v", pErr)
+		if pErr := fetchedStore.PutObject(objH, objRaw); pErr != nil {
+			t.Fatalf("fetchedStore.PutObject: %v", pErr)
 		}
 	}
-	rebuilt, err := bstack.ResolveChirp(fetchedStore, bstack.ChirpURL(rootHash))
+	rebuilt, err := bstack.ResolveChirp(fetchedStore, chirpURL)
 	if err != nil || !bytes.Equal(rebuilt, capRaw) {
 		t.Fatalf("rebuilt 52KiB capsule mismatch: len=%d want=%d err=%v", len(rebuilt), len(capRaw), err)
 	}
@@ -109,7 +109,7 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 	// 4. blogs Anchored Audit Stream (`AppendAuditEvent`) + bweb `/v1/check` loopback verification!
 	batchRes, anchorRes, err := seller.Mem.AppendAuditEvent(ctx, map[string]any{
 		"event":    "suite07_audit_checkpoint",
-		"chirpURL": bstack.ChirpURL(rootHash),
+		"chirpURL": chirpURL,
 		"net":      "testnet",
 	}, true)
 	if err != nil {
@@ -154,7 +154,7 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 	}
 	t.Logf("[Suite 07] BorgGroup BRC-369 rotated epoch 1->%d: owner retained access, revoked member locked out", newEpoch)
 
-	h.RecordSuiteResult("Suite 07 (bstore 52KiB / bfinger TOFU / blogs / bweb / borg)", "PASS chirp="+bstack.ChirpURL(rootHash)[:20])
+	h.RecordSuiteResult("Suite 07 (bstore 52KiB / bfinger TOFU / blogs / bweb / borg)", "PASS chirp="+chirpURL[:min(20, len(chirpURL))])
 }
 
 func generateDeterministic52KiBText() string {

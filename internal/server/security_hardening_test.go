@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -33,8 +31,7 @@ func TestHardeningOAuthOperatorBoundaryAndMCPBatchPaywall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:   "nkt_admin_secret_123",
 		ToolPrices: map[string]uint64{"groundedAnswer": 100},
 	})
@@ -99,8 +96,7 @@ func TestSecurityHeadersMiddleware(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{PublicURL: "https://nektar.run"})
+	app, err := NewApp(mem, Config{PublicURL: "https://nektar.run"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +135,7 @@ func TestRealtimeDashboardBridgeAndStateCacheInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +153,7 @@ func TestRealtimeDashboardBridgeAndStateCacheInvalidation(t *testing.T) {
 	}
 
 	// 2. Engage kill switch + BroadcastDashboardEvent within the 200ms cache TTL -> must invalidate cache immediately!
-	mkt.Policy().SetKillSwitch(true)
+	setKillSwitchState(mem, true)
 	app.BroadcastDashboardEvent("kill_switch")
 	st2 := app.BuildDashboardState(ctx, "http://127.0.0.1:18420")
 	aut2, _ := st2["autonomy"].(map[string]any)
@@ -204,8 +199,7 @@ func TestXRayHandoffsAndClaimPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,32 +231,5 @@ func TestXRayHandoffsAndClaimPreview(t *testing.T) {
 	ho, ok := handoffs["ops-playbook"]
 	if !ok || ho.WrittenBy != "Claude Code" || len(ho.RecalledBy) != 1 || ho.RecalledBy[0] != "Cursor" {
 		t.Fatalf("expected Claude Code -> Cursor handoff on ops-playbook, got %+v", ho)
-	}
-
-	// 2. Verify /v1/market/claim-preview redacts PII and blocks secrets!
-	prevReq := httptest.NewRequest(http.MethodPost, "/v1/market/claim-preview", strings.NewReader(`{"text":"Contact alice@example.com for Hetzner Caddy config"}`))
-	prevReq.RemoteAddr = "127.0.0.1:54321"
-	prevRec := httptest.NewRecorder()
-	app.Handler().ServeHTTP(prevRec, prevReq)
-	if prevRec.Code != http.StatusOK {
-		t.Fatalf("claim-preview failed (%d): %s", prevRec.Code, prevRec.Body.String())
-	}
-	var sp scrubPreviewResult
-	if err := json.Unmarshal(prevRec.Body.Bytes(), &sp); err != nil {
-		t.Fatal(err)
-	}
-	if sp.Verdict != "redacted" || strings.Contains(sp.SanitizedText, "alice@example.com") {
-		t.Fatalf("expected PII redaction in claim-preview, got %+v", sp)
-	}
-
-	// 3. Verify buildDashboardClaimable matches local memory against live unmatched wants with PII-scrubbed preview!
-	matches := app.buildDashboardClaimable(ctx, []store.UnmatchedWantRecord{
-		{WantID: "b-1", Domain: "devops", Query: "Caddy Hetzner TLS reverse proxy", MaxSats: 250},
-	}, nil)
-	if len(matches) != 1 || matches[0].MatchShard != "ops-playbook" || matches[0].RewardSats != 250 {
-		t.Fatalf("expected claimable match on ops-playbook, got %+v", matches)
-	}
-	if strings.Contains(matches[0].ScrubbedPreview, "alice@example.com") {
-		t.Fatalf("expected scrubbed preview to strip email PII, got %q", matches[0].ScrubbedPreview)
 	}
 }

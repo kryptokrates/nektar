@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/memory"
 )
 
 type canaryHubResult struct {
@@ -196,11 +197,10 @@ func probeCanaryHub(ctx context.Context, client *http.Client, base string, probe
 	return res
 }
 
-// cmdSeed commits the official Day-1 starter Capsules (0-5 sats) and Mode-2 hosted WASM Boxes
-// (including the 0-sat free trial `hello-schema-validator`) onto the local node.
+// cmdSeed commits a starter welcome Memory note onto the local node.
 func cmdSeed(args []string) error {
 	fs := flag.NewFlagSet("seed", flag.ContinueOnError)
-	autoAnchor := fs.Bool("anchor", false, "Anchor seeded starter Memories on-chain immediately")
+	autoAnchor := fs.Bool("anchor", false, "Anchor seeded starter Memory on-chain immediately")
 	netFlag := fs.String("network", "", "Network override")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
@@ -215,16 +215,26 @@ func cmdSeed(args []string) error {
 	}
 	defer rt.closeFn()
 
-	res, err := rt.mem.SeedDay1Pack(ctx, *autoAnchor)
+	rem, err := rt.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "welcome",
+		Path:       "README.md",
+		Text:       "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",
+		Source:     "nektar-seed",
+		Public:     true,
+		Distilled:  true,
+		AutoAnchor: *autoAnchor,
+	})
 	if err != nil {
 		return err
 	}
+	out := map[string]any{
+		"seededMemories": []string{rem.Shard},
+		"seq":            rem.Seq,
+		"anchorTxid":     rem.AnchorTxID,
+	}
 	if *asJSON {
-		return printJSON(res)
+		return printJSON(out)
 	}
-	fmt.Printf("Seeded %d Day-1 Memories\n", len(res.SeededMemories))
-	for _, m := range res.SeededMemories {
-		fmt.Printf("  memory: %s\n", m)
-	}
+	fmt.Printf("Seeded 1 starter Memory\n  memory: %s (seq=%d)\n", rem.Shard, rem.Seq)
 	return nil
 }

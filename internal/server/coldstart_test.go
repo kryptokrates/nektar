@@ -35,9 +35,14 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seeded, err := mem.EnsureWelcome(ctx)
-	if err != nil || !seeded {
-		t.Fatalf("EnsureWelcome expected seeded=true, got %v err=%v", seeded, err)
+	for _, txt := range []string{
+		"Welcome to Nektar provable memory.",
+		"Nektar anchors Git-versioned Spaces on BSV.",
+		"Every grounded answer carries a verifiable nektarr1 receipt.",
+	} {
+		if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "welcome", Text: txt, Public: true}); err != nil {
+			t.Fatalf("seed welcome: %v", err)
+		}
 	}
 	_, _ = mem.AnchorShard(ctx, "welcome")
 	hubNode, err := hub.NewNode(hub.Config{Network: "memory", EnableFinger: true})

@@ -219,7 +219,14 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		t.Fatalf("%s memory.New: %v", opts.name, err)
 	}
 	if opts.seedWelcome {
-		_, _ = mem.EnsureWelcome(ctx)
+		_, _ = mem.Remember(ctx, memory.RememberInput{
+			Shard:     "welcome",
+			Path:      "README.md",
+			Text:      "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",
+			Source:    "nektar-init",
+			Public:    true,
+			Distilled: true,
+		})
 	}
 
 	disc := discovery.New(mem, opts.hubURLs, nil)

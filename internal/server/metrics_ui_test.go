@@ -12,7 +12,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -66,9 +65,8 @@ func TestMetricsSummaryAndHubTokenScrape(t *testing.T) {
 		t.Fatalf("memory.New: %v", err)
 	}
 	defer func() { _ = mem.Close() }()
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	disc := discovery.New(mem, []string{mockHub.URL}, nil)
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		Discovery: disc,
 	})
 	if err != nil {

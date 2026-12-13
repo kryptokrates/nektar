@@ -13,7 +13,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -35,9 +34,7 @@ func newServerHardeningFixture(t *testing.T) (*App, *store.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	disc := discovery.New(mem, nil, nil)
-	broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{})
 	hubNode, err := hub.NewNode(hub.Config{Network: "memory", DBPath: ":memory:"})
 	if err != nil && !errors.Is(err, hub.ErrHubRequiresUnix) {
 		t.Fatal(err)
@@ -46,11 +43,10 @@ func newServerHardeningFixture(t *testing.T) (*App, *store.DB) {
 		t.Cleanup(func() { _ = hubNode.Close() })
 	}
 
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		ToolPrices: map[string]uint64{"recall": 100},
 		Hub:        hubNode,
 		Discovery:  disc,
-		Broker:     broker,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -58,31 +54,30 @@ func newServerHardeningFixture(t *testing.T) (*App, *store.DB) {
 	return app, db
 }
 
-// TestWorkflowExecutorHonestTelemetry covers honest workflow runtime telemetry on GET /state.
-func TestWorkflowExecutorHonestTelemetry(t *testing.T) {
+// TestAutomationKillSwitchEndpoint verifies POST /v1/automation/kill toggles SpendGuard and reflects in GET /state.
+func TestAutomationKillSwitchEndpoint(t *testing.T) {
 	app, _ := newServerHardeningFixture(t)
+	defer app.Close()
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// Without WorkflowClient, /state reports executor="unattached".
-	resp, err := http.Get(ts.URL + "/state")
+	// Engage kill switch via POST /v1/automation/kill.
+	resp, err := http.Post(ts.URL+"/v1/automation/kill", "application/json", bytes.NewReader([]byte(`{"killed":true}`)))
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /state failed: err=%v resp=%+v", err, resp)
+		t.Fatalf("POST /v1/automation/kill failed: err=%v resp=%+v", err, resp)
+	}
+	resp.Body.Close()
+
+	stResp, err := http.Get(ts.URL + "/state")
+	if err != nil || stResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /state failed: err=%v resp=%+v", err, stResp)
 	}
 	var st map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&st)
-	resp.Body.Close()
-	rt := st["automation"].(map[string]any)["rt"].(map[string]any)
-	if rt["executor"] != "unattached" {
-		t.Fatalf("expected honest executor=unattached when WorkflowClient is nil, got %v", rt["executor"])
-	}
-
-	// With stopped WorkflowClient, /state reports executor="workflows-unavailable"!
-	app.cfg.WorkflowClient = market.NewWorkflowClient(nil, nil)
-	st2 := app.BuildDashboardState(context.Background(), ts.URL)
-	rt2 := st2["automation"].(map[string]any)["rt"].(map[string]any)
-	if rt2["executor"] != "workflows-unavailable" {
-		t.Fatalf("expected honest executor=workflows-unavailable on stopped runtime, got %v", rt2["executor"])
+	_ = json.NewDecoder(stResp.Body).Decode(&st)
+	stResp.Body.Close()
+	aut, _ := st["autonomy"].(map[string]any)
+	if aut["killSwitch"] != true {
+		t.Fatalf("expected autonomy.killSwitch=true after kill toggle, got %+v", aut)
 	}
 }
 
@@ -139,16 +134,34 @@ func TestFaucetIgnoresSpoofedXForwardedForByDefault(t *testing.T) {
 	}
 }
 
-// TestKillSwitchPersistsAcrossRestart covers F16.
+// TestKillSwitchPersistsAcrossRestart covers F16: SpendGuard kill switch + SQLite KV "kill_switch" survives restart.
 func TestKillSwitchPersistsAcrossRestart(t *testing.T) {
-	dbPath := t.TempDir() + "/ks.sqlite"
+	ctx := context.Background()
+	dir := t.TempDir()
+	dbPath := dir + "/ks.sqlite"
+
 	db1, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p1 := market.DefaultPolicy()
-	p1.AttachDB(db1)
-	p1.SetKillSwitch(true)
+	port1, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem1, err := memory.New(db1, port1, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app1, err := NewApp(mem1, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setKillSwitchState(mem1, true)
+	if !killSwitchActive(mem1) || !port1.SpendGuard().KillSwitchActive() {
+		t.Fatal("expected kill switch to be engaged on SpendGuard")
+	}
+	app1.Close()
+	_ = port1.Close()
 	_ = db1.Close()
 
 	db2, err := store.Open(dbPath)
@@ -156,10 +169,21 @@ func TestKillSwitchPersistsAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db2.Close()
-	p2 := market.DefaultPolicy()
-	p2.AttachDB(db2)
-	kill, _, _, _, _, _, _ := p2.Snapshot()
-	if !kill {
-		t.Fatal("expected persisted market_kill_switch to remain engaged after restart")
+	port2, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer port2.Close()
+	mem2, err := memory.New(db2, port2, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app2, err := NewApp(mem2, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app2.Close()
+	if !killSwitchActive(mem2) || !port2.SpendGuard().KillSwitchActive() {
+		t.Fatal("expected persisted kill_switch KV to re-engage SpendGuard after restart")
 	}
 }

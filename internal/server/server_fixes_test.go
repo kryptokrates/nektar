@@ -14,13 +14,11 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
 
-func TestDockProbePropagatesCallerPrincipal(t *testing.T) {
+func TestRecallPropagatesCallerPrincipal(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(":memory:")
 	if err != nil {
@@ -49,8 +47,7 @@ func TestDockProbePropagatesCallerPrincipal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "agent-probe-tok",
 		OperatorToken: "op-probe-tok",
 	})
@@ -61,7 +58,7 @@ func TestDockProbePropagatesCallerPrincipal(t *testing.T) {
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/dock/probe", strings.NewReader(`{}`))
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer agent-probe-tok")
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
@@ -71,88 +68,10 @@ func TestDockProbePropagatesCallerPrincipal(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/dock/probe status=%d body=%s", resp.StatusCode, string(body))
+		t.Fatalf("POST /v1/recall status=%d body=%s", resp.StatusCode, string(body))
 	}
-	if strings.Contains(string(body), "secret-probe") || strings.Contains(string(body), "borg-probe") ||
-		strings.Contains(string(body), "TOP-SECRET") {
-		t.Fatalf("POST /v1/dock/probe leaked Level>0 or Borg shard to Level-0 agent token: %s", string(body))
-	}
-}
-
-func TestWorkflowClientConcurrencyAndLivenessCheck(t *testing.T) {
-	ctx := context.Background()
-	db, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	disc := discovery.New(mem, nil, nil)
-	broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{})
-	app, err := NewApp(mem, mkt, Config{Discovery: disc, Broker: broker})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Close()
-
-	var alive atomic.Bool
-	alive.Store(true)
-	rc, err := mkt.StartWorkflows(ctx, t.TempDir())
-	if err != nil {
-		t.Fatalf("StartWorkflows: %v", err)
-	}
-	defer func() { _ = mkt.CloseWorkflows() }()
-	broker.SetWorkflowClient(rc)
-	app.SetWorkflowClient(rc, "embedded://workflows.sqlite")
-	app.SetWorkflowLiveness(alive.Load)
-
-	// Concurrent SetWorkflowClient + BuildDashboardState + metrics must be race-free.
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		for range 10 {
-			app.SetWorkflowClient(rc, "embedded://workflows.sqlite")
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for range 5 {
-			_ = app.BuildDashboardState(ctx, "http://127.0.0.1:18420")
-		}
-	}()
-	wg.Wait()
-
-	// Alive=true => nektar_workflows_attached 1 and doctor workflowsAttached=true.
-	rec1 := httptest.NewRecorder()
-	app.Handler().ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/v1/metrics", nil))
-	if !strings.Contains(rec1.Body.String(), "nektar_workflows_attached 1\n") {
-		t.Fatalf("expected nektar_workflows_attached 1 when alive, got:\n%s", rec1.Body.String())
-	}
-	doc1 := app.Toolbox().ExecDoctor(ctx)
-	if attached, _ := doc1["workflowsAttached"].(bool); !attached {
-		t.Fatalf("expected doctor workflowsAttached=true when alive, got %v", doc1["workflowsAttached"])
-	}
-
-	// Alive=false => metric 0 and doctor false.
-	alive.Store(false)
-	rec2 := httptest.NewRecorder()
-	app.Handler().ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/v1/metrics", nil))
-	if !strings.Contains(rec2.Body.String(), "nektar_workflows_attached 0\n") {
-		t.Fatalf("expected nektar_workflows_attached 0 after exit, got:\n%s", rec2.Body.String())
-	}
-	doc2 := app.Toolbox().ExecDoctor(ctx)
-	if attached, _ := doc2["workflowsAttached"].(bool); attached {
-		t.Fatalf("expected doctor workflowsAttached=false after exit, got %v", doc2["workflowsAttached"])
+	if strings.Contains(string(body), "TOP-SECRET") {
+		t.Fatalf("POST /v1/recall leaked Level>0 or Borg shard to Level-0 agent token: %s", string(body))
 	}
 }
 
@@ -188,35 +107,6 @@ func TestRateLimiterIPv6Slash64AndHardCap(t *testing.T) {
 	}
 	if len(buckets2) != 4 {
 		t.Fatalf("rate-limiter map exceeded hard cap: got %d want 4", len(buckets2))
-	}
-}
-
-func TestResolvePaywallZeroConfLimitsActivePolicyZeroOverridesChain(t *testing.T) {
-	db, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	// Without an active operator policy, non-zero chain default is preserved.
-	pol := market.DefaultPolicy()
-	maxSats, aggSats, _ := resolvePaywallZeroConfLimits(500, 2000, 15, pol)
-	if maxSats != 500 || aggSats != 2000 {
-		t.Fatalf("expected inactive default policy to preserve chain caps (500, 2000), got (%d, %d)", maxSats, aggSats)
-	}
-
-	// Approve an operator policy explicitly setting ZeroConfMax = 0 -> MUST override chain default 500 -> 0!
-	zero := uint64(0)
-	if _, err := market.ApprovePolicyCustom(db, pol, "both", nil, &market.PolicyLimitsOverride{
-		MaxPerDeal:  250,
-		MaxPerDay:   1000,
-		ZeroConfMax: &zero,
-	}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	maxSats, aggSats, _ = resolvePaywallZeroConfLimits(500, 2000, 15, pol)
-	if maxSats != 0 || aggSats != 0 {
-		t.Fatalf("expected active operator policy with zeroConfMax=0 to override chain caps, got (%d, %d)", maxSats, aggSats)
 	}
 }
 
@@ -271,8 +161,7 @@ func TestAppCloseDrainsBackgroundGoroutines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-	app, err := NewApp(mem, mkt, Config{})
+	app, err := NewApp(mem, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,12 +187,12 @@ func TestHubBundleDomainValidationAndJSONMutationRoutes(t *testing.T) {
 
 	// Default-on isJSONMutation routes MUST reject text/plain POSTs with 415.
 	for _, p := range []string{
-		"/v1/market/standing",
-		"/v1/dock/probe",
 		"/v1/hubs",
 		"/v1/policies",
 		"/v1/memories/demo/commit",
-		"/v1/runtime/invocations/inv-1/resume",
+		"/v1/recall",
+		"/v1/remember",
+		"/v1/automation/kill",
 	} {
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+p, strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "text/plain")

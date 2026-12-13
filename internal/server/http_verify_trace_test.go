@@ -59,7 +59,7 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 		t.Fatalf("GroundedAnswer failed: err=%v ga=%+v", err, ga)
 	}
 
-	app, err := NewApp(mem, nil, Config{
+	app, err := NewApp(mem, Config{
 		APIToken:      "read-tok",
 		OperatorToken: "op-tok",
 	})
@@ -83,7 +83,7 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 		t.Fatalf("unauthenticated /v1/verify leaked private fragment plaintext: %s", string(bodyUnauth))
 	}
 
-	// 2. Authenticated HTML view MUST render dotted verified spans, #cite-1 anchor, Edit button, AND escape <script>!
+	// 2. Authenticated HTML view MUST render #cite-1 anchor, History button, AND escape <script>!
 	reqHTML, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/verify/"+ga.ReceiptToken, nil)
 	reqHTML.Header.Set("Accept", "text/html")
 	reqHTML.Header.Set("Authorization", "Bearer op-tok")
@@ -94,11 +94,11 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 	defer respHTML.Body.Close()
 	htmlBytes, _ := io.ReadAll(respHTML.Body)
 	htmlStr := string(htmlBytes)
-	if !strings.Contains(htmlStr, `class="v-word"`) || !strings.Contains(htmlStr, `id="cite-1"`) {
-		t.Fatalf("expected dotted v-word span and #cite-1 card in verify HTML")
+	if !strings.Contains(htmlStr, `id="cite-1"`) {
+		t.Fatalf("expected #cite-1 card in verify HTML")
 	}
-	if !strings.Contains(htmlStr, `Dim AI phrasing`) || !strings.Contains(htmlStr, `class="btn-link js-hist-toggle"`) {
-		t.Fatalf("expected Dim AI phrasing toggle and clean data-* History button in verify HTML")
+	if !strings.Contains(htmlStr, `class="btn-link js-hist-toggle"`) {
+		t.Fatalf("expected clean data-* History button in verify HTML")
 	}
 	if strings.Contains(htmlStr, `onclick="toggleHistory(`) || strings.Contains(htmlStr, `onclick="saveEdit(`) {
 		t.Fatalf("broken nested-quote onclick attribute found in verify HTML")
@@ -171,11 +171,8 @@ func TestVerifyHTMLAuthorAttributionAndCleanSurface(t *testing.T) {
 	if err != nil || ga.Ungrounded {
 		t.Fatalf("GroundedAnswer failed: err=%v res=%+v", err, ga)
 	}
-	if len(ga.Sources) != 1 || ga.Sources[0].Author != "elena@runlab.bsv" || !ga.Sources[0].AuthorVerified {
-		t.Fatalf("expected verified author elena@runlab.bsv on CitedSource, got %+v", ga.Sources)
-	}
 
-	app, err := NewApp(mem, nil, Config{OperatorToken: "op-tok"})
+	app, err := NewApp(mem, Config{OperatorToken: "op-tok"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -75,14 +75,26 @@ func cmdInit(args []string) error {
 		_ = persistActiveNetworkProfile(rt.mem.Chain().Network(), confirm)
 	}
 
-	if _, wErr := rt.mem.EnsureWelcome(ctx); wErr != nil {
-		return fmt.Errorf("seed welcome memory: %w", wErr)
+	// Ensure at least one welcome fragment exists so offline receipt self-verification works immediately.
+	recalled, rErr := rt.mem.Recall(ctx, memory.RecallInput{Shard: "welcome", Limit: 1, AllowUnanchoredDraft: true})
+	if rErr != nil || len(recalled) == 0 {
+		if _, wErr := rt.mem.Remember(ctx, memory.RememberInput{
+			Shard:     "welcome",
+			Path:      "README.md",
+			Text:      "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",
+			Source:    "nektar-init",
+			Public:    true,
+			Distilled: true,
+		}); wErr != nil {
+			return fmt.Errorf("seed welcome memory: %w", wErr)
+		}
+		recalled, rErr = rt.mem.Recall(ctx, memory.RecallInput{Shard: "welcome", Limit: 1, AllowUnanchoredDraft: true})
 	}
 
 	// Offline local nektarr1.* receipt self-verification (<10ms).
 	receiptToken := ""
 	receiptOK := false
-	if recalled, rErr := rt.mem.Recall(ctx, memory.RecallInput{Shard: "welcome", Limit: 1, AllowUnanchoredDraft: true}); rErr == nil && len(recalled) > 0 {
+	if rErr == nil && len(recalled) > 0 {
 		first := recalled[0]
 		if ga, gErr := rt.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
 			Claims: []reasoning.Claim{{

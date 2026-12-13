@@ -11,7 +11,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/store"
@@ -33,8 +32,6 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
-
 	// Seed a Level-0 public fragment, a Level-10 secret fragment, and a Borg-encrypted fragment.
 	rPub, err := mem.Remember(ctx, memory.RememberInput{
 		Shard: "public-shard", Text: "public level zero fact about BSV", Level: 0, AutoAnchor: true,
@@ -66,7 +63,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app, err := NewApp(mem, mkt, Config{
+	app, err := NewApp(mem, Config{
 		ListenAddr:    "127.0.0.1:18420",
 		APIToken:      "agent-api-secret",
 		OperatorToken: "operator-root-secret",

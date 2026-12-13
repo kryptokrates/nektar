@@ -18,7 +18,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/store"
 )
@@ -52,11 +51,8 @@ func TestObservabilityMetricsFormatCountersAndIsolation(t *testing.T) {
 	}
 	defer func() { _ = hNode.Close() }()
 
-	mkt := market.NewEngine(mem, market.DefaultPolicy())
 	disc := discovery.New(mem, nil, nil)
-	broker := market.NewBroker(mem, mkt, disc, market.BrokerConfig{Hub: hNode})
-	app, err := NewApp(mem, mkt, Config{
-		Broker:    broker,
+	app, err := NewApp(mem, Config{
 		Discovery: disc,
 		Hub:       hNode,
 	})
@@ -66,12 +62,12 @@ func TestObservabilityMetricsFormatCountersAndIsolation(t *testing.T) {
 	defer app.Close()
 
 	// Simulate BBox relay call, SPV verification, GASP peer error, and reputation update through shared telemetry.
-	broker.Telemetry().ObserveBBoxRelay(35*time.Millisecond, "ok")
-	broker.Telemetry().ObserveBBoxRelay(120*time.Millisecond, "fallback")
+	app.Telemetry().ObserveBBoxRelay(35*time.Millisecond, "ok")
+	app.Telemetry().ObserveBBoxRelay(120*time.Millisecond, "fallback")
 	hNode.Telemetry().IncSPVVerification("valid")
 	hNode.Telemetry().IncSPVVerification("invalid")
 	hNode.Telemetry().IncGASPPeerError("overlay2.nektar.run")
-	broker.Telemetry().IncReputationUpdate()
+	app.Telemetry().IncReputationUpdate()
 
 	// 1. Direct loopback scrape on server GET /metrics succeeds and parses cleanly via Prometheus expfmt.
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18430/metrics", nil)

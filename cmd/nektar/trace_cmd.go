@@ -77,7 +77,7 @@ func cmdTrace(args []string) error {
 		space = strings.TrimSpace(pos[0])
 	}
 	if *noteSeq > 0 && space == "" {
-		space = memory.PersonalSpace
+		space = resolveActiveMemory(resolveMemoryDataDir(*dataDir, *netName), "")
 	}
 
 	if info, ok := detectDaemon(*dataDir, *netName); ok {

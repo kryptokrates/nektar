@@ -131,7 +131,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 	noteRes, err := userMem.Remember(ctx, memory.RememberInput{
 		Shard:          space,
 		Text:           "Apollo daemon listens on loopback port 18420 by default.",
-		Level:          memory.DefaultPrivateNoteLevel,
+		Level:          25,
 		SessionID:      "sess-zero-sat",
 		DerivedFromIDs: []string{trRes.TraceID},
 	})
@@ -181,7 +181,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 	if _, err := userMem.Remember(ctx, memory.RememberInput{
 		Shard: space,
 		Text:  "Funded follow-up note anchored directly on BSV.",
-		Level: memory.DefaultPrivateNoteLevel,
+		Level: 25,
 	}); err != nil {
 		t.Fatal(err)
 	}

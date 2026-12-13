@@ -1,16 +1,16 @@
 # Nektar
 
-> Provable memory for AI agents: one static zero-CGO Go binary (`nektar`) implementing the `remember → anchor → prove → verify` loop — Git-versioned CLKA v3 encrypted Memories, CommonMark `.md` plan sync with `> [!ONLY-ME]` secret siphoning, automatic 20-second Bitcoin (BSV) Merkle batch anchors (`NektarAnchor`), and standalone `.receipt.json` proofs (`AuditBundle` + `nektarr1.*`) verifiable offline with zero database or trust in the operator. Memory-first by default (5 MCP tools); pass `--enable-market` (`NEKTAR_ENABLE_MARKET=1`) to opt into manual `.nkt` Capsule trading, LightBSV Discovery Hubs, and the 8-tool `"agent"` MCP profile.
+> Private memory and verifiable execution traces across all your AI apps: one static zero-CGO Go binary (`nektar`) implementing the `remember → anchor → prove → verify` loop — Git-versioned CLKA v3 encrypted Spaces (`0x01` Notes + `0x02` hash-chained Execution Traces), 3-tier universal agent hooking across 21 AI apps, zero-LLM `nektar import`, CommonMark `.md` plan sync with `> [!LOCK]` secret siphoning, automatic 20-second Bitcoin (BSV) Merkle batch notarization (direct `NektarAnchor` or 0-sat BRC-104 Sponsored Notarization), and standalone `.receipt.json` proofs (`AuditBundle` + `nektarr1.*`) verifiable offline with zero database or trust in the operator. Memory-first by default (5 MCP tools, calm 3-tab `Spaces · Apps · Verify` UI); pass `--enable-market` (`NEKTAR_ENABLE_MARKET=1`) to opt into manual `.nkt` Memory Pack trading, LightBSV Discovery Hubs, and the 8-tool `"agent"` MCP profile.
 
 ## Core Pages
 
-- [Home](https://nektar.run/): 1-line install and quickstart for agent builders & operators (`Connect AI agents` vs `Prove & audit`; follows your running BSV Desktop wallet or defaults to Mainnet `:18420`, `--testnet` for sandbox `:18430`).
-- [Commands & Handbook](https://nektar.run/docs/): Interactive reference covering the 10 core CLI commands (`serve`, `up`, `down`, `dock`, `remember`, `recall`, `prove`, `verify`, `status`, `wallet`) plus `ask`, `mem`, `doctor`, `ops`, `market`, `hub`, and `handle`, the **5 default `"memory"` MCP tools** (plus the opt-in 8-tool `"agent"` and 9-tool `"operator"` profiles), and local HTTP REST + `POST /v1/verify/bundle` APIs.
-- [Receipt Verifier](https://nektar.run/verify): Drag-and-drop `.receipt.json` bundle verifier and zero-leakage `#nektarr1.*` browser verifier.
-- [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Full technical reference for autonomous AI agents (install, default 5-tool memory MCP surface & opt-in `--enable-market` 8-tool profile, 21-client docking + native plugins/`.mcpb`/`--project`, Markdown plan sync & `> [!ONLY-ME]` secret siphoning, `nektar prove` + standalone `nektar verify receipt.json`, BSV Wallet integration, cross-device sync & backups, opt-in Capsule Market/Hubs, and environment variables).
+- [Home](https://nektar.run/): 1-line install and quickstart (`Spaces · Apps · Verify` on Mainnet `:18420`, `--testnet` for sandbox `:18430`).
+- [Commands & Handbook](https://nektar.run/docs/): Interactive reference covering the core CLI commands (`serve`, `up`, `down`, `dock`, `import`, `share`, `wrap`, `remember`, `recall`, `prove`, `verify`, `status`, `wallet`) plus `ask`, `hook`, `mem`, `doctor`, `ops`, `market`, `hub`, and `handle`, the **5 default `"memory"` MCP tools** (plus opt-in 8-tool `"agent"` and 9-tool `"operator"` profiles), and local HTTP REST + `POST /v1/verify/bundle` APIs.
+- [Receipt Verifier](https://nektar.run/verify): Client-side offline WASM `.receipt.json` / `.nkt` drag-and-drop verifier (`2.06 MiB` Brotli) and zero-leakage `#nektarr1.*` browser verifier.
+- [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Full technical reference for autonomous AI agents (install, Dual-Class Spaces & Execution Traces, 3-tier universal hooking across 21 AI apps, zero-LLM `nektar import`, `nektar share` `.nkt` Memory Packs, Markdown plan sync & `> [!LOCK]` secret siphoning, `nektar prove` + standalone `nektar verify receipt.json`, 0-sat Sponsored Notarization & BSV Wallet integration, backups, opt-in Memory Pack Store/Hubs, and environment variables).
 - [Full LLM Manual Mirror (llms-full.txt)](https://nektar.run/llms-full.txt): Byte-identical mirror of `llm.txt` at the standard `llms-full.txt` path.
 
-## Public Discovery Hubs
+## Public Discovery & Sponsored Notarization Hubs
 
 - Mainnet Hub EU: https://overlay.nektar.run
 - Mainnet Hub US: https://overlay2.nektar.run

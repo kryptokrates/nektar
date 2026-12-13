@@ -1,8 +1,6 @@
-# Codex CLI — receipts + auto-check (v0.1 Pure-Go)
+# Codex CLI — Spaces, Execution Traces & Receipts (v0.2 Pure-Go)
 
-Same outcome as the Claude Code integration, different mechanics — Codex has
-`mcp_servers` (tool surface) and `notify` (turn-complete hook) instead of
-hooks that can block. Zero Node.js required.
+One command wires Codex CLI to Nektar (`[mcp_servers.nektar]`, native `~/.codex/hooks.json` lifecycle hooks, `notify` receipt verification, and `SKILL.md`). Zero Node.js required.
 
 ## Setup
 

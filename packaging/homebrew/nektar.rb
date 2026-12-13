@@ -1,7 +1,7 @@
 class Nektar < Formula
-  desc "Verifiable, encrypted AI agent memory & knowledge market anchored on BSV (v0.1 Pure-Go)"
+  desc "Private memory & verifiable execution traces across AI apps, anchored on BSV (Pure-Go)"
   homepage "https://nektar.run"
-  version "0.1.0"
+  version "0.2.0"
   license "MIT"
 
   # NOTE: Before publishing a release to a Homebrew tap, populate the sha256
@@ -35,9 +35,9 @@ class Nektar < Formula
   def caveats
     <<~EOS
       Quickstart (zero Docker, starts in <50ms on http://127.0.0.1:18420):
-        nektar serve         # start daemon + Svelte Dashboard + MCP + L0 LLM Proxy
-        nektar dock          # auto-wire Claude Code, Cursor, VS Code, Hermes, OpenClaw, Codex
-        nektar open          # open Dashboard with 1-click pairing
+        nektar serve         # start daemon + 3-tab Svelte Dashboard + 5-tool Memory MCP
+        nektar dock          # auto-wire Claude Code, Cursor, VS Code, Windsurf, OpenClaw, Codex
+        nektar import --scan # rescue existing CLAUDE.md, AGENTS.md & Cursor rules with zero LLM calls
         nektar hub up --auto-ip  # promote to a public HTTPS Hub Node
     EOS
   end

@@ -1,6 +1,6 @@
 # Developer guide (DOC-002)
 
-Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar v0.1. See also [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [OPERATIONS.md](OPERATIONS.md), and [ENVIRONMENT.md](ENVIRONMENT.md).
+Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar v0.2. See also [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [OPERATIONS.md](OPERATIONS.md), and [ENVIRONMENT.md](ENVIRONMENT.md).
 
 ## Hard rules
 
@@ -8,7 +8,7 @@ Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar v0.1
 2. **Short timeouts.** Keep unit tests fast and deterministic; use in-memory SQLite and `memory` chain network for unit/integration suites.
 3. **Errors are never swallowed in tests.** Negative tests assert specific error reasons.
 4. **Production and tests use the same code path.** No mock-only bypasses of SPV, Mangle `PolicyDAG`, or SpendGuard invariants.
-5. **Every new cryptographic structure** needs negative tests and an entry in [PROOFS.md](PROOFS.md) and [experimental/CLAIMS.md](experimental/CLAIMS.md).
+5. **Every new cryptographic structure** needs negative tests and an entry in [PROOFS.md](PROOFS.md).
 6. **Keep Go dependencies tidy.** Run `go mod tidy -diff`, `go vet ./...`, `golangci-lint run ./...`, and `go test -race ./...`.
 
 ## Package map
@@ -26,7 +26,7 @@ Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar v0.1
 | `internal/policy` | Paper §14 Mangle `PolicyDAG` authorizer & structural level-isolation verifier, Aho-Corasick + Gitleaks PII/secret scrubber, signed decision receipts |
 | `internal/reasoning` | Native Google Mangle (`mangle-go`) stratified Datalog, claim grounding, bi-temporal AORG, `nektarr1.*` receipts, §16 delegations |
 | `internal/memrepo` | Git-compatible content-addressed Memory Repo objects, `go-git/v5` projection/diff/diff3 merge, `.nkt` capsule codec & offline SPV verifier |
-| `internal/mdsync` | Markdown plan file synchronization and `Only Me` secret siphoning into private encrypted memories |
+| `internal/mdsync` | Markdown plan file synchronization and `Locked` (`> [!LOCK]`) secret siphoning into CLKA `Level 80` encrypted memories |
 | `internal/memory` | Unified `NektarMemory` domain service (`Remember`, `Forget`, `AnchorShard`, `Recall`, `Prove`, `GroundedAnswer`, `VerifyReceipt`, Memory Repo CRUD) |
 | `internal/market` | Opt-in manual `.nkt` Capsule trading (`--enable-market`), deterministic offer ranking, operator spending policy, atomic BRC-29 + BRC-369 disclosures over single-SQLite WAL |
 | `internal/hub` | Embedded LightBSV Go Overlay Hub (`go-overlay-services`, `bfinger`, `bbox`, `blogs`, `borg`, `bsecret`, `bstore`, SSE `/events`, GASP sync) |

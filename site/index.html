@@ -38,7 +38,7 @@
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
         "description": "Provable, encrypted, Git-versioned agent memory anchored on BSV with standalone offline-verifiable .receipt.json bundles and 1-command docking across 21 AI apps.",
-        "softwareVersion": "0.1",
+        "softwareVersion": "0.2",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
       }
@@ -74,7 +74,7 @@
     <nav class="chapter-rail" aria-label="Story chapters">
       <button type="button" class="chapter-dot on" data-jump="ch-0"><span class="lbl">Overview</span><span class="pip"></span></button>
       <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">1-Byte Proof</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Only Me Vault</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Locked Vault</span><span class="pip"></span></button>
       <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">21 AI Apps</span><span class="pip"></span></button>
       <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Verify Offline</span><span class="pip"></span></button>
     </nav>
@@ -162,11 +162,11 @@
         </div>
       </section>
 
-      <!-- CHAPTER 2: Only Me Secret Siphon + 3D CLKA v3 Vault -->
+      <!-- CHAPTER 2: Locked Secret Siphon + 3D CLKA v3 Vault -->
       <section class="chapter chapter-right" id="ch-2" data-chapter="2">
         <div class="chapter-panel" data-panel="2">
           <h2>Secrets vanish off disk.</h2>
-          <p><code>&gt; [!ONLY-ME]</code> blocks siphon out of <code>.md</code> plans into CLKA v3 <code>Level 80</code> before any agent can <code>cat</code> them.</p>
+          <p><code>&gt; [!LOCK]</code> blocks siphon out of <code>.md</code> plans into CLKA v3 <code>Level 80</code> before any agent can <code>cat</code> them.</p>
 
           <div class="seg" role="tablist" aria-label="Clearance level">
             <button type="button" id="vault-l0" class="on">Untrusted AI (L0)</button>
@@ -280,7 +280,7 @@ nektar verify receipt.json</pre>
         tampered: false,
         tamperLerp: 0,
         leafPulse: 0,
-        // Chapter 2: Only Me Vault state
+        // Chapter 2: Locked Vault state
         vaultUnlocked: false,
         vaultOpenLerp: 0,
         vaultUserOverride: false,
@@ -535,7 +535,7 @@ nektar verify receipt.json</pre>
       });
 
       /* ========================
-       * Chapter 2: Only Me Vault Toggle (auto-previews gently + user clickable)
+       * Chapter 2: Locked Vault Toggle (auto-previews gently + user clickable)
        * ======================== */
       const vaultL0 = document.getElementById('vault-l0');
       const vaultL80 = document.getElementById('vault-l80');
@@ -548,7 +548,7 @@ nektar verify receipt.json</pre>
         vaultL80.classList.toggle('on', open);
         if (open) {
           vaultPreview.className = 'mini-out mono ok';
-          vaultPreview.textContent = '[L80 DECRYPTED]\nVAULT_SECRET=demo_only_me_token_4821';
+          vaultPreview.textContent = '[L80 DECRYPTED]\nVAULT_SECRET=demo_locked_token_4821';
         } else {
           vaultPreview.className = 'mini-out mono amber';
           vaultPreview.textContent = '<!-- nektar:sealed level=80 clka=v3\n     sha256=8198001a9971b88d... -->';
@@ -687,7 +687,7 @@ nektar verify receipt.json</pre>
         }
       }
 
-      // Pose 2 (Only Me Vault): Merkle Tree stays rooted in Block #894,124; 3 secret crystals lock inside CLKA v3 Vault above top leaves
+      // Pose 2 (Locked Vault): Merkle Tree stays rooted in Block #894,124; 3 secret crystals lock inside CLKA v3 Vault above top leaves
       for (let i = 0; i < SHARD_COUNT; i++) {
         if (i < MERKLE_COORDS.length) {
           POSES[2].push([MERKLE_COORDS[i][0] * 0.92, MERKLE_COORDS[i][1] - 0.12, MERKLE_COORDS[i][2] * 0.85]);
@@ -1076,12 +1076,12 @@ nektar verify receipt.json</pre>
           // Chapter influence weights
           const w0 = Math.max(0, 1 - s);               // Hero: Live Blockchain + Memory Ingestion
           const w1 = Math.max(0, 1 - Math.abs(s - 1)); // Merkle Proof Animation inside Block #894,124
-          const w2 = Math.max(0, 1 - Math.abs(s - 2)); // Only Me Vault
+          const w2 = Math.max(0, 1 - Math.abs(s - 2)); // Locked Vault
           const w3 = Math.max(0, 1 - Math.abs(s - 3)); // 21 AI Apps
           const w4 = Math.max(0, 1 - Math.abs(s - 4)); // Ending: Verified Blockchain + SPV Wave
           const wChain = Math.max(w0, w4);
 
-          // Gently auto-toggle Only Me Vault while viewer is looking at Chapter 2 (unless user clicked)
+          // Gently auto-toggle Locked Vault while viewer is looking at Chapter 2 (unless user clicked)
           if (!reducedMotion && w2 > 0.65 && !sceneState.vaultUserOverride) {
             vaultAutoMs += dt * 1000;
             if (vaultAutoMs > 3600) {

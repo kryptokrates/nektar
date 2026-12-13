@@ -1,23 +1,21 @@
-# nektar for OpenClaw (Native `plugins.slots.memory` Plugin)
+# nektar for OpenClaw (MCP + Optional Native `plugins.slots.memory` Plugin)
 
-Dock `nektar` directly into OpenClaw's exclusive memory plugin slot — giving
-every OpenClaw agent automatic pre-turn verified recall (`before_prompt_build`),
-post-turn receipt verification (`agent_end`), and native memory/market tools.
+Connect OpenClaw to Nektar for pre-turn Space recall (`before_prompt_build`), hash-chained `0x02` execution trace capture, post-turn `nektarr1.*` receipt verification (`agent_end`), and the 5-tool `"memory"` MCP surface.
 
 ## Zero-Config Setup
 
 ```bash
-# 1. Start local nektar (zero env vars — defaults to persistent testnet + seeded welcome shard on :18420)
+# 1. Start local nektar (follows BSV Desktop wallet or defaults to Mainnet :18420; pass --testnet for :18430)
 nektar serve
 
-# 2. One-command auto-dock (copies plugin + merges ~/.openclaw/openclaw.json)
+# 2. Conflict-free auto-dock (wires mcp.servers.nektar + SKILL.md without clobbering existing memory slot plugins)
 nektar dock openclaw
 
-# Or install manually via OpenClaw CLI:
-openclaw plugins install ./integrations/openclaw
+# Or opt into OpenClaw's exclusive plugins.slots.memory slot:
+nektar dock openclaw --native-slot
 ```
 
-## Example `~/.openclaw/openclaw.json`
+## Example `~/.openclaw/openclaw.json` (`--native-slot`)
 
 ```json
 {
@@ -44,4 +42,4 @@ openclaw plugins install ./integrations/openclaw
 }
 ```
 
-Verify with `openclaw plugins list` and `openclaw doctor`.
+Verify with `nektar dock status`, `openclaw plugins list`, and `openclaw doctor`.

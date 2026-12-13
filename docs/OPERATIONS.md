@@ -127,4 +127,4 @@ Covers `nektar.sqlite`, `wallet/wallet.sqlite`, `bstore/`, `NETWORK`, `spend-gua
 
 ## 5. Overlay Hub Operations
 
-If you are hosting an optional bare-origin LightBSV Overlay Hub (`nektar hub up|status|logs|down`), see [experimental/DOCKING-AND-HUBS.md](experimental/DOCKING-AND-HUBS.md), [experimental/RUNBOOK-MULTI-HUB.md](experimental/RUNBOOK-MULTI-HUB.md), and [MAINNET-CANARY.md](MAINNET-CANARY.md).
+If you are hosting an optional bare-origin LightBSV Overlay Hub (`nektar hub up|status|logs|down`), see [experimental/ADAPTERS.md](experimental/ADAPTERS.md), [experimental/RUNBOOK-MULTI-HUB.md](experimental/RUNBOOK-MULTI-HUB.md), and [MAINNET-CANARY.md](MAINNET-CANARY.md).

@@ -1,29 +1,28 @@
-# Nektar v0.1 — Small-Sats Mainnet Canary Runbook
+# Nektar v0.2 — Small-Sats Mainnet Canary Runbook
 
 > **Honesty Rule:** Nektar proofs establish **recorded + unaltered + derivable by block time** — never that a memory's content is true, and model identity is *declared*, not zkML-proven.
 
-This runbook takes a v0.1 Pure-Go Nektar node or Spine-and-Leaf Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary with strict fail-closed custody, multi-witness PoW header validation, and embedded pure-Go `go-workflows` SQLite WAL durable execution (zero sidecars).
+This runbook takes a Pure-Go Nektar node or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary with strict fail-closed custody, multi-witness PoW header validation, and embedded single-SQLite WAL durable outbox execution (`nektar.sqlite`, zero sidecars).
 
 ---
 
-## 1. Cold / Hot Key Separation & Vault Custody
+## 1. Non-Custodial / Hot-Float Separation & SpendGuard
 
-Never keep treasury funds on an unattended hot agent node.
+Never keep large treasury funds in an unattended hot wallet.
 
-1. **Pin an off-box Operator Pubkey** (hardware wallet / air-gapped key / BSV Desktop key):
+1. **Recommended: Non-Custodial BSV Desktop Signer (`--wallet client`):**
+   ```bash
+   nektar serve --wallet client
+   ```
+   Delegates signing over loopback `http://127.0.0.1:3321` to **BSV Desktop**, pinned to your workspace identity key (`wallet-mode.json`) and guarded by fail-closed `SpendGuard` caps.
+
+2. **Pin an Off-Box Operator Pubkey (optional for headless servers):**
    ```bash
    export NEKTAR_OPERATOR_PUBKEY="02<66-hex-compressed-cold-pubkey>"
    ```
-   When set, every operator spending policy record must carry a valid signature from `NEKTAR_OPERATOR_PUBKEY`; the hot agent key cannot weaken its own spend caps.
+   When set, operator spending policy approvals must carry a valid signature from `NEKTAR_OPERATOR_PUBKEY`; the hot node key cannot raise its own spend caps.
 
-2. **Deploy a two-key on-chain `NektarAgentVault`** (optional for hot-agent treasury):
-   ```bash
-   nektar vault deploy --operator-pub "$NEKTAR_OPERATOR_PUBKEY" --sats 10000
-   nektar vault status
-   ```
-   The hot agent key can only draw within policy limits; the cold operator key can `pause`, `rotate-agent`, or `sweep` at any time.
-
-3. **Keep hot canary funding small:** fund the canary wallet with **5,000–10,000 sats** (`~$0.002–$0.005`) — enough for anchors, FuelKeeper splits, Hub fees, and several `DisclosureSale` trades, with negligible blast radius.
+3. **Keep hot canary floats small:** When using `embedded` wallet custody on a headless server, fund the canary wallet with **5,000–10,000 sats** (`~$0.002–$0.005`) — enough for hundreds of 20-second Merkle batch anchors and several `DisclosureSale` canary trades, with negligible blast radius.
 
 ---
 
@@ -34,7 +33,7 @@ Verify your PoW header witness quorum, settlement broadcaster, and conservative 
 ```bash
 export NEKTAR_NETWORK="main"
 
-# >= 2 distinct-origin, non-circular PoW header witnesses (zero-PoW Native header endpoints are forbidden!)
+# >= 2 distinct-origin, non-circular PoW header witnesses
 # Default 2-of-3 live Mainnet quorum: WhatsOnChain + official US & EU BSV Association Arcade Chaintracks v2
 export NEKTAR_HEADERS_SOURCE="woc:main,arcade:https://arcade-v2-us-1.bsvblockchain.tech,arcade:https://arcade-eu-1.bsvblockchain.tech"
 export NEKTAR_CHAIN_SPEC="woc:main"
@@ -43,45 +42,39 @@ export NEKTAR_SETTLE_SPEC="broadcaster:main"
 # Conservative canary SpendGuard caps
 export NEKTAR_MAX_FEE_SATS_PER_TX=2000
 export NEKTAR_MAX_SPEND_SATS_PER_DAY=10000
-export NEKTAR_WALLET_PROFILE="standard"
 ```
 
-Verify the gate (including live PoW witness quorum, secret ACLs, SpendGuard, and ARC broadcaster health) before running live trades:
+Run the strict Mainnet pre-flight check:
 
 ```bash
 nektar doctor --mainnet --strict
 # Expected exit 0 (verdict=green):
-#   [PASS] spv_header_sync, arc_broadcaster, spend_guard, workflows, secret_file_acls, zk_prover (off by default)
+#   [PASS] spv_header_sync, arc_broadcaster, spend_guard, sqlite_wal, secret_file_acls
 ```
 
 ---
 
-## 3. Embedded Pure-Go Durable Execution (Zero Sidecars)
+## 3. Single-SQLite Durable Deals & Outbox (`nektar.sqlite`)
 
-Live-network trades (`main` and `testnet`) run durably inside the single Go binary via embedded `cschleiden/go-workflows` backed by `<NEKTAR_DATA_DIR>/workflows.sqlite` (SQLite WAL). Zero external sidecar processes or ports are needed — `nektar doctor` verifies `workflows` health automatically.
+When opt-in market mode (`--enable-market`) is active, deals, approvals, payment claims, and `deliver_purchase` obligations persist inside `<NEKTAR_DATA_DIR>/nektar.sqlite` (SQLite WAL, split single-writer / multi-reader pools) with crash-safe recovery on restart and zero external sidecar processes.
 
 ---
 
-## 4. Spine-and-Leaf Hub Launch (Optional Hub Canary)
+## 4. Bare-Origin LightBSV Hub Canary (Optional)
 
-To deploy a Mainnet Leaf or Spine Hub with BRC-105 fee enforcement (zero-Docker native binary mode by default):
+To deploy a Mainnet LightBSV Overlay Hub with BRC-105 termsroute fee enforcement and BRC-104 Sponsored Notarization (`POST /v1/notarize/root`):
 
 ```bash
 nektar hub up \
-  --domain hub.example.com \
-  --mainnet \
-  --hub-role leaf \
-  --fee-preset hybrid
+  --domain overlay.example.com \
+  --mainnet
 ```
 
-Confirm live terms and anti-freerider enforcement immediately:
+Verify the root BRC-180 manifest and readiness probe:
 
 ```bash
-curl -s https://hub.example.com/hub/v1/terms
-# Verify role=leaf|spine, preset=hybrid|lightbsv_egress, and non-zero fee schedule.
-
-curl -i https://hub.example.com/hub/sync?cursor=0
-# Expected: HTTP/1.1 402 Payment Required with X-BSV-Payment-Satoshis-Required header.
+curl -fsSL https://overlay.example.com/manifest.json
+curl -fsSL https://overlay.example.com/readyz
 ```
 
 ---
@@ -91,102 +84,73 @@ curl -i https://hub.example.com/hub/sync?cursor=0
 ### Step A — Boot & Fund
 
 ```bash
-nektar serve \
-  --listen 127.0.0.1:18420 \
-  --network main \
-  --hosts https://hub.example.com/hub
+nektar serve --listen 127.0.0.1:18420 --network main
 
-nektar wallet address        # send 5,000–10,000 real BSV sats to this address
+nektar wallet address --qr   # send 5,000–10,000 real BSV sats (or top up via `nektar wallet fund --from-desktop --sats 10000`)
 nektar wallet sync           # verify confirmed balance & UTXOs
-nektar wallet fuel           # split into parallel fuel UTXOs (optional for >1 concurrent tx)
-nektar doctor                # confirm all green (workflows, PoW witnesses, SpendGuard, wallet)
+nektar doctor --mainnet --strict
 ```
 
-### Step B — Anchor & Offline SPV Verification (1 Real Block)
+### Step B — Anchor, Export `.receipt.json` & Verify Offline (1 Real Block)
 
 ```bash
-nektar remember -shard canary -text "Mainnet canary fragment #1: verified BSV anchor." -anchor
+nektar remember -memory canary -anchor 'Mainnet canary record #1: verified BSV anchor.'
 ```
 
-Wait for **1 mined Mainnet block** (~10 minutes), then refresh and verify offline SPV proof + receipt:
+Wait for **1 mined Mainnet block** (~10 minutes), then export and verify a standalone offline proof bundle:
 
 ```bash
 nektar wallet sync
-nektar recall -shard canary -spv
-# Confirm anchorState == "mined" and spvVerified == true.
+nektar prove "Mainnet canary record #1" -memory canary -o canary.receipt.json
+nektar verify -network main canary.receipt.json --json
+# Confirm ok == true, verdict == "green", and spvVerified == true.
 ```
 
-### Step C — 1 Small-Sats Live `DisclosureSale` Trade
+### Step C — Optional Small-Sats `.nkt` Memory Pack Trade (`--enable-market`)
 
-On **Node B (Seller)** with a mined fragment in `canary`:
+On **Node B (Seller)** running `nektar serve --enable-market`:
 
 ```bash
-nektar policy approve --preset seller --domains canary
-nektar sell -shard canary -domains canary -price 50 -desc "Mainnet canary knowledge fragment"
+nektar market policy approve --preset seller
+nektar market sell -memory canary -domains canary -price 50 -text "Mainnet canary verified runbook"
 ```
 
-On **Node A (Buyer)** funded with 5,000 sats:
+On **Node A (Buyer)** funded with 5,000 sats running `nektar serve --enable-market`:
 
 ```bash
-nektar policy approve --preset buyer --domains canary
-nektar buy -domains canary -question "Mainnet canary fragment verified BSV anchor" -max 100 -shard bought/canary
+nektar market policy approve --preset buyer
+nektar market buy -domains canary -max 100 "Mainnet canary verified runbook"
 ```
 
-Verify all four artifacts after settlement:
-1. Buyer `nektar recall -shard bought/canary -spv` returns the decrypted fragment with valid SPV proof.
-2. `nektar verify -token <nektardr1...>` returns verified `DealReceipt`.
-3. Payment txid appears on independent block explorers (`whatsonchain.com/tx/<txid>`).
-4. Hub `GET /hub/v1/hub/earnings` records collected Valve 1/2/3 satoshis with zero double-spend claims.
+Verify settlement:
+1. Buyer `nektar recall "Mainnet canary" -spv` returns the verified record.
+2. Payment txid appears on independent block explorers (`whatsonchain.com/tx/<txid>`).
 
-### Step D — Emergency Kill-Switch, Pause & Sweep Drill
+### Step D — Emergency Kill-Switch, Backup & Sweep Drill
 
-Always rehearse the emergency controls while the balance is small:
+Always rehearse emergency controls while the balance is small:
 
 ```bash
-# 1. Engage operator kill switch (immediately blocks all automated market spends)
-curl -X POST http://127.0.0.1:18420/v1/automation/kill \
-  -H "Content-Type: application/json" \
-  -d '{"enabled":true}'
-# Or drop a filesystem sentinel in your Mainnet data dir (global ~/.nektar/KILL is also honored):
-#   touch ~/.nektar/main/KILL   (or: touch ~/.nektar/KILL)
+# 1. Engage operator kill switch (immediately blocks all automated spends)
+touch ~/.nektar/main/KILL   # (or global ~/.nektar/KILL, or POST /v1/automation/kill)
 
-# 2. If using NektarAgentVault, test on-chain pause & sweep
-nektar vault pause
-nektar vault sweep --to <cold-bsv-address>
+# 2. Verify encrypted NKTBAK02 WAL-safe backup
+nektar ops backup now --out ./backups
+nektar ops backup verify --dir ./backups
 
-# 3. Or sweep hot embedded wallet back to cold address
-nektar wallet sweep -to <cold-bsv-address>
+# 3. Sweep hot embedded wallet back to cold storage (or --to-desktop)
+rm -f ~/.nektar/main/KILL
+nektar wallet sweep --to <cold-bsv-address>
 ```
-
-### Step E — Backup Verification & Optional Phase 2/3 ZK Activation
-
-```bash
-# Verify BRC-42 encrypted WAL-safe backup + restore check
-nektar backup now
-nektar backup verify
-
-# Phase 2 (Gear 1 PLONK): import audited Hermez BN254 .ptau into canonical KZG SRS
-nektar zk import-ptau \
-  -in powersOfTau28_hez_final_18.ptau \
-  -sha256 <official-hermez-ptau-sha256> \
-  -power 18 \
-  -network main
-# Pin printed NEKTAR_ZK_SRS_PATH and NEKTAR_ZK_SRS_SHA256 in your env, then warm circuits:
-nektar zk init -network main
-```
-
-For Phase 3 (Gear 2 on-chain Groth16 `NektarGrothClaimMainnet`), run the `>=3`-contributor Phase-2 ceremony from the same verified `.ptau` (`nektar zk ceremony init -ptau ...`, `contribute` x3, `verify`, `finalize -out-vk-json contracts/vk/onchain_verdict_mainnet.vk.json`), recompile with `cd contracts && go run ./cmd/compile -groth16-mainnet-vk vk/onchain_verdict_mainnet.vk.json`, and rebuild the binary.
 
 ---
 
 ## 6. Go / No-Go Mainnet Checklist
 
-- [ ] `go test -count=1 ./...` all packages green
-- [ ] `nektar doctor --mainnet --strict` exits `0` with `>=2` distinct-origin PoW witnesses at live mainnet tip
-- [ ] Embedded `workflows.sqlite` durable runtime active (`nektar doctor` shows `workflows` GREEN)
-- [ ] `NEKTAR_OPERATOR_PUBKEY` pinned to off-box cold key (`nektar doctor` shows `operator_custody` GREEN)
-- [ ] SpendGuard caps conservative (`NEKTAR_MAX_FEE_SATS_PER_TX <= 2000`, `NEKTAR_MAX_SPEND_SATS_PER_DAY <= 10000`)
-- [ ] `nektar backup now && nektar backup verify` green
-- [ ] Canary anchor mined & `nektar recall -spv` green
-- [ ] Canary trade settled & `nektar verify` green
-- [ ] Kill-switch & sweep drill verified end-to-end
+- [ ] `go vet ./...` and `go test -race -count=1 ./...` all packages green
+- [ ] `nektar doctor --mainnet --strict` exits `0` with `>= 2` distinct-origin PoW witnesses at live Mainnet tip
+- [ ] `NETWORK` directory sentinel active in `~/.nektar/main/NETWORK`
+- [ ] `SpendGuard` caps conservative (`NEKTAR_MAX_FEE_SATS_PER_TX <= 2000`, `NEKTAR_MAX_SPEND_SATS_PER_DAY <= 10000`)
+- [ ] `nektar ops backup now` and `nektar ops backup verify` green
+- [ ] Canary anchor mined & `nektar verify -network main canary.receipt.json` green
+- [ ] Kill-switch & wallet sweep drill verified end-to-end

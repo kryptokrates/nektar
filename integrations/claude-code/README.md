@@ -1,6 +1,6 @@
-# Nektar + Claude Code (v0.1 Pure-Go)
+# Nektar + Claude Code (v0.2 Pure-Go)
 
-One command wires Claude Code to Nektar (MCP stdio auto-bridged to your running daemon + portable `SessionStart`/`UserPromptSubmit`/`Stop` hooks + `SKILL.md`):
+One command wires Claude Code to Nektar (MCP stdio auto-bridged to your running daemon + native `SessionStart`/`UserPromptSubmit`/`PostToolUse`/`Stop` lifecycle hooks with pre-commit `goredact` secret scrubbing + `SKILL.md`):
 
 ```sh
 nektar serve &

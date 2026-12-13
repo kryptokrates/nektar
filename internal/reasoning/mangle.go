@@ -70,6 +70,19 @@ func EvalDatalog(programSource string) (map[string]bool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mangle: analyze: %w", err)
 	}
+	edbPreds := make(map[ast.PredicateSym]struct{}, len(info.Decls))
+	for k := range info.Decls {
+		if _, isIDB := info.IdbPredicates[k]; !isIDB {
+			edbPreds[k] = struct{}{}
+		}
+	}
+	if _, _, sErr := analysis.Stratify(analysis.Program{
+		EdbPredicates: edbPreds,
+		IdbPredicates: info.IdbPredicates,
+		Rules:         info.Rules,
+	}); sErr != nil {
+		return nil, fmt.Errorf("mangle: unstratified program: %w", sErr)
+	}
 	fs := factstore.NewMultiIndexedInMemoryStore()
 	for _, cl := range unit.Clauses {
 		if len(cl.Premises) == 0 {

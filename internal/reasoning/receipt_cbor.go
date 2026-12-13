@@ -67,6 +67,26 @@ func derivationStepToCBOR(d DerivationStep) cbor.Map {
 	return dm
 }
 
+// EncodeDerivationCBOR deterministically encodes a DerivationStep proof tree into canonical RFC 8949 CBOR.
+func EncodeDerivationCBOR(step *DerivationStep) ([]byte, error) {
+	if step == nil {
+		return nil, nil
+	}
+	return cbor.Encode(derivationStepToCBOR(*step))
+}
+
+// ComputeDerivationDigest computes the canonical 64-hex domain-separated DSHA256 digest H(Pi) of step.
+func ComputeDerivationDigest(step *DerivationStep) (string, error) {
+	if step == nil {
+		return core.ToHex(make([]byte, 32)), nil
+	}
+	raw, err := EncodeDerivationCBOR(step)
+	if err != nil {
+		return "", err
+	}
+	return core.ToHex(core.DSHA256(core.Concat(core.TagDerivationV1, raw))), nil
+}
+
 func quoteCiteToCBOR(q QuoteCite) cbor.Map {
 	m := cbor.Map{
 		{Key: uint64(1), Val: q.Quote},

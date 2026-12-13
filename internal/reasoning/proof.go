@@ -128,7 +128,7 @@ func parseCommittedRules(rules []CommittedRule) ([]parsedCommittedRule, []string
 			meta := cr
 			meta.RuleText = rt
 			meta.RuleHash = rh
-			parsedRules = append(parsedRules, parsedCommittedRule{meta: meta, clause: cl})
+			parsedRules = append(parsedRules, parsedCommittedRule{meta: meta, clause: normalizeClauseWildcards(cl)})
 		}
 		ruleStrings = append(ruleStrings, rt)
 	}
@@ -200,7 +200,8 @@ func (ps *proofSearcher) prove(target ast.Atom, visiting map[string]bool, depth 
 		if !unifyAtom(pr.clause.Head, target, initBindings) {
 			continue
 		}
-		premises, finalEnv, ok := ps.matchPremises(pr.clause.Premises, 0, initBindings, nil, visiting, depth)
+		orderedPremises := orderPremisesForProofSearch(pr.clause.Premises)
+		premises, finalEnv, ok := ps.matchPremises(orderedPremises, 0, initBindings, nil, visiting, depth)
 		if !ok {
 			continue
 		}
@@ -244,12 +245,26 @@ func (ps *proofSearcher) matchPremises(
 		}
 		return ps.matchPremises(premises, idx+1, env, append(acc, DerivationNode{Atom: inst.String(), Negated: true}), visiting, depth)
 	case ast.Eq:
-		l, lok := substituteBaseTerm(p.Left, env)
-		r, rok := substituteBaseTerm(p.Right, env)
-		if !lok || !rok || l.String() != r.String() {
+		nextEnv := cloneEnv(env)
+		l, lok := substituteBaseTerm(p.Left, nextEnv)
+		r, rok := substituteBaseTerm(p.Right, nextEnv)
+		switch {
+		case lok && rok:
+			if l.String() != r.String() {
+				return nil, nil, false
+			}
+		case lok && !rok:
+			if !unifyTerm(p.Right, l, nextEnv) {
+				return nil, nil, false
+			}
+		case !lok && rok:
+			if !unifyTerm(p.Left, r, nextEnv) {
+				return nil, nil, false
+			}
+		default:
 			return nil, nil, false
 		}
-		return ps.matchPremises(premises, idx+1, env, acc, visiting, depth)
+		return ps.matchPremises(premises, idx+1, nextEnv, acc, visiting, depth)
 	case ast.Ineq:
 		l, lok := substituteBaseTerm(p.Left, env)
 		r, rok := substituteBaseTerm(p.Right, env)
@@ -271,6 +286,17 @@ func (ps *proofSearcher) matchAtomPremise(
 	depth int,
 ) ([]DerivationNode, map[string]ast.BaseTerm, bool) {
 	p := premises[idx].(ast.Atom)
+	if isBuiltinComparison(p.Predicate) {
+		inst, ok := substituteAtom(p, env)
+		if !ok {
+			return nil, nil, false
+		}
+		holds, valid := evalBuiltinComparison(inst)
+		if !valid || !holds {
+			return nil, nil, false
+		}
+		return ps.matchPremises(premises, idx+1, env, acc, visiting, depth)
+	}
 	for _, cand := range ps.derivedByPred[predKey(p.Predicate)] {
 		nextEnv := cloneEnv(env)
 		if !unifyAtom(p, cand, nextEnv) {
@@ -434,7 +460,7 @@ func verifyAndParseStepRule(step *DerivationStep, ruleVer RuleVerifier) (ast.Cla
 	if err != nil || len(unit.Clauses) != 1 {
 		return ast.Clause{}, fmt.Errorf("proof: invalid single rule clause %q", step.RuleText)
 	}
-	return unit.Clauses[0], nil
+	return normalizeClauseWildcards(unit.Clauses[0]), nil
 }
 
 func parseGroundBindings(bindings map[string]string) (map[string]ast.BaseTerm, error) {
@@ -503,6 +529,13 @@ func verifyAtomPremise(
 	instP, ok := substituteAtom(p, env)
 	if !ok {
 		return fmt.Errorf("proof: unbound variable in premise %s", p.String())
+	}
+	if isBuiltinComparison(p.Predicate) {
+		holds, valid := evalBuiltinComparison(instP)
+		if !valid || !holds {
+			return fmt.Errorf("proof: built-in comparison %s failed", instP.String())
+		}
+		return nil
 	}
 	node, exists := premByAtom[instP.String()]
 	if !exists || node.Negated {
@@ -609,4 +642,159 @@ func substituteBaseTerm(t ast.BaseTerm, env map[string]ast.BaseTerm) (ast.BaseTe
 	default:
 		return nil, false
 	}
+}
+
+func isBuiltinComparison(pred ast.PredicateSym) bool {
+	if pred.Arity != 2 {
+		return false
+	}
+	switch pred.Symbol {
+	case ":lt", ":le", ":gt", ":ge":
+		return true
+	default:
+		return false
+	}
+}
+
+func evalBuiltinComparison(atom ast.Atom) (bool, bool) {
+	if !isBuiltinComparison(atom.Predicate) || len(atom.Args) != 2 {
+		return false, false
+	}
+	lc, lok := atom.Args[0].(ast.Constant)
+	rc, rok := atom.Args[1].(ast.Constant)
+	if !lok || !rok {
+		return false, false
+	}
+	if ln, lErr := lc.NumberValue(); lErr == nil {
+		if rn, rErr := rc.NumberValue(); rErr == nil {
+			return compareInt64(atom.Predicate.Symbol, ln, rn), true
+		}
+	}
+	if lf, lErr := lc.Float64Value(); lErr == nil {
+		if rf, rErr := rc.Float64Value(); rErr == nil {
+			return compareFloat64(atom.Predicate.Symbol, lf, rf), true
+		}
+	}
+	if lt, lErr := lc.TimeValue(); lErr == nil {
+		if rt, rErr := rc.TimeValue(); rErr == nil {
+			return compareInt64(atom.Predicate.Symbol, lt, rt), true
+		}
+	}
+	if ld, lErr := lc.DurationValue(); lErr == nil {
+		if rd, rErr := rc.DurationValue(); rErr == nil {
+			return compareInt64(atom.Predicate.Symbol, ld, rd), true
+		}
+	}
+	return false, false
+}
+
+func compareInt64(op string, l, r int64) bool {
+	switch op {
+	case ":lt":
+		return l < r
+	case ":le":
+		return l <= r
+	case ":gt":
+		return l > r
+	case ":ge":
+		return l >= r
+	default:
+		return false
+	}
+}
+
+func compareFloat64(op string, l, r float64) bool {
+	switch op {
+	case ":lt":
+		return l < r
+	case ":le":
+		return l <= r
+	case ":gt":
+		return l > r
+	case ":ge":
+		return l >= r
+	default:
+		return false
+	}
+}
+
+func premiseOrderBucket(t ast.Term) int {
+	switch p := t.(type) {
+	case ast.Atom:
+		if isBuiltinComparison(p.Predicate) {
+			return 2
+		}
+		return 0
+	case ast.Eq:
+		return 1
+	case ast.Ineq:
+		return 3
+	case ast.NegAtom:
+		return 4
+	default:
+		return 5
+	}
+}
+
+func orderPremisesForProofSearch(premises []ast.Term) []ast.Term {
+	if len(premises) <= 1 {
+		return premises
+	}
+	out := make([]ast.Term, len(premises))
+	copy(out, premises)
+	sort.SliceStable(out, func(i, j int) bool {
+		return premiseOrderBucket(out[i]) < premiseOrderBucket(out[j])
+	})
+	return out
+}
+
+func normalizeClauseWildcards(cl ast.Clause) ast.Clause {
+	nextID := 0
+	var rewriteTerm func(t ast.BaseTerm) ast.BaseTerm
+	rewriteTerm = func(t ast.BaseTerm) ast.BaseTerm {
+		switch v := t.(type) {
+		case ast.Variable:
+			if v.Symbol == "_" {
+				sym := fmt.Sprintf("__w%d", nextID)
+				nextID++
+				return ast.Variable{Symbol: sym}
+			}
+			return v
+		case ast.ApplyFn:
+			args := make([]ast.BaseTerm, len(v.Args))
+			for i, a := range v.Args {
+				args[i] = rewriteTerm(a)
+			}
+			return ast.ApplyFn{Function: v.Function, Args: args}
+		default:
+			return t
+		}
+	}
+	rewriteAtom := func(a ast.Atom) ast.Atom {
+		args := make([]ast.BaseTerm, len(a.Args))
+		for i, arg := range a.Args {
+			args[i] = rewriteTerm(arg)
+		}
+		return ast.Atom{Predicate: a.Predicate, Args: args}
+	}
+	out := cl
+	out.Head = rewriteAtom(cl.Head)
+	if len(cl.Premises) > 0 {
+		out.Premises = make([]ast.Term, len(cl.Premises))
+		for i, pr := range cl.Premises {
+			switch p := pr.(type) {
+			case ast.Atom:
+				out.Premises[i] = rewriteAtom(p)
+			case ast.NegAtom:
+				out.Premises[i] = ast.NegAtom{Atom: rewriteAtom(p.Atom)}
+			case ast.Eq:
+				out.Premises[i] = ast.Eq{Left: rewriteTerm(p.Left), Right: rewriteTerm(p.Right)}
+			case ast.Ineq:
+				out.Premises[i] = ast.Ineq{Left: rewriteTerm(p.Left), Right: rewriteTerm(p.Right)}
+			default:
+				out.Premises[i] = pr
+			}
+		}
+	}
+	return out
 }

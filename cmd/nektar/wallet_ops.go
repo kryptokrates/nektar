@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/market"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
@@ -174,21 +173,20 @@ func walletSend(args []string) error {
 
 func walletSweep(args []string) error {
 	fs := flag.NewFlagSet("wallet sweep", flag.ExitOnError)
-	to := fs.String("to", "", "Destination P2PKH address, <handle>@domain, Paymail, or 66-hex BRC-100 pubkey")
+	to := fs.String("to", "", "Destination P2PKH address, <handle>@domain, or 66-hex BRC-100 pubkey")
 	toDesktop := fs.Bool("to-desktop", false, "Sweep 100% of funds directly into local BSV Desktop via BRC-29")
 	wireURL := fs.String("wire-url", envOr("NEKTAR_WALLET_WIRE_URL", nwallet.DefaultDesktopWireURL), "Local BRC-100 wallet wire URL")
 	dryRun := fs.Bool("dry-run", false, "Preview exact chunk count, miner fees, net payout, and locked covenants without broadcasting")
 	includeCarriers := fs.Bool("include-carriers", false, "Also sweep net-positive (>20 sat) carrier funding slots")
 	revokeCarriers := fs.Bool("revoke-carriers", false, "Emergency kill-switch: also spend 1-sat PushDrop carrier funding slots")
 	maxPerTx := fs.Int("max-per-tx", nwallet.DefaultSweepChunkInputs, "Maximum inputs per sweep transaction chunk")
-	paymail := fs.Bool("paymail", false, "Force BSValias Paymail resolution for <alias>@<domain>")
 	_ = fs.String("confirm", "", "Deprecated no-op flag")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
 
 	if !*toDesktop && strings.TrimSpace(*to) == "" {
-		return errors.New("usage: nektar wallet sweep --to <address|handle@domain|paymail> [--dry-run] [--revoke-carriers] | --to-desktop")
+		return errors.New("usage: nektar wallet sweep --to <address|handle@domain|pubkey> [--dry-run] [--revoke-carriers] | --to-desktop")
 	}
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
 		out, err := callLiveWallet(info, http.MethodPost, "/v1/wallet/sweep", map[string]any{
@@ -199,7 +197,6 @@ func walletSweep(args []string) error {
 			"includeCarriers": *includeCarriers,
 			"revokeCarriers":  *revokeCarriers,
 			"maxPerTx":        *maxPerTx,
-			"paymail":         *paymail,
 		})
 		if err != nil {
 			return err
@@ -222,15 +219,26 @@ func walletSweep(args []string) error {
 		}
 		return printJSON(res)
 	}
-	brk := market.NewBroker(rt.mem, rt.mkt, rt.disc, market.BrokerConfig{})
-	res, err := market.ExecuteSafeWalletSweep(ctx, rt.mem.Chain(), rt.disc, brk, market.SweepOffboardRequest{
-		Target:          strings.TrimSpace(*to),
+	sa := nwallet.SweepArgs{
 		IncludeCarriers: *includeCarriers,
 		RevokeCarriers:  *revokeCarriers,
 		DryRun:          *dryRun,
 		MaxPerTx:        *maxPerTx,
-		ForcePaymail:    *paymail,
-	})
+		OverrideGuard:   true,
+	}
+	t := strings.TrimSpace(*to)
+	if strings.Contains(t, "@") && rt.disc != nil {
+		peer, rErr := rt.disc.ResolveAgentCtx(ctx, t)
+		if rErr != nil {
+			return fmt.Errorf("resolve handle %q: %w", t, rErr)
+		}
+		sa.ToIdentityKey = peer.Pub
+	} else if len(t) == 66 && (strings.HasPrefix(t, "02") || strings.HasPrefix(t, "03")) {
+		sa.ToIdentityKey = t
+	} else {
+		sa.ToAddress = t
+	}
+	res, err := rt.mem.Chain().Sweep(ctx, sa)
 	if err != nil {
 		return err
 	}

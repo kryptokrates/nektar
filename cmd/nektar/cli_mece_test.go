@@ -40,15 +40,15 @@ func captureOutput(t *testing.T, fn func()) string {
 }
 
 func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
-	// 1. Default `nektar --help` surface MUST be the 10 core commands,
+	// 1. Default `nektar --help` surface MUST be the 9 core commands,
 	// while `nektar help --all` exposes the full extended command catalog.
 	wantDefault := []string{
-		"serve", "up", "down", "dock",
+		"serve", "up", "down",
 		"remember", "recall", "prove", "verify",
 		"status", "wallet",
 	}
 	wantExtended := []string{
-		"ask", "import", "mem", "doctor", "market", "hub", "handle", "ops", "share", "trace", "wrap",
+		"trace", "mem", "doctor", "hub", "handle", "ops",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -69,7 +69,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 			t.Fatalf("default command %q missing from printUsage():\n%s", cmd, usage)
 		}
 	}
-	for _, ext := range []string{"market", "hub", "handle"} {
+	for _, ext := range []string{"hub", "handle", "ops"} {
 		if strings.Contains(usage, "\n  "+ext+" ") {
 			t.Fatalf("extended command %q must be hidden from default printUsage():\n%s", ext, usage)
 		}
@@ -96,16 +96,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"status", "--help"},
 		{"doctor", "--help"},
 		{"mem", "--help"},
-		{"mem", "embed", "--help"},
-		{"import", "--help"},
-		{"share", "--help"},
 		{"trace", "--help"},
-		{"wrap", "--help"},
-		{"mem", "share", "--help"},
-		{"mem", "unlock", "--help"},
-		{"market", "--help"},
-		{"market", "policy", "--help"},
-		{"market", "search", "--help"},
 		{"hub", "--help"},
 		{"hub", "moderate", "--help"},
 		{"hub", "bstore-provider", "--help"},
@@ -113,8 +104,6 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"verify", "--help"},
 		{"wallet", "--help"},
 		{"handle", "--help"},
-		{"dock", "--help"},
-		{"dock", "hook", "--help"},
 		{"ops", "--help"},
 		{"ops", "backup", "--help"},
 		{"ops", "service", "--help"},
@@ -139,15 +128,18 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		}
 	}
 
-	// 3. Machine-invoked runtime entrypoints remain resolvable; deleted legacy interactive aliases must NOT resolve.
-	for _, rtCmd := range []string{"mcp", "hook", "serve", "service", "version"} {
+	// 3. Machine-invoked runtime entrypoints remain resolvable; deleted legacy commands must NOT resolve.
+	for _, rtCmd := range []string{"mcp", "serve", "service", "version"} {
 		if _, ok := resolveCLICommand(rtCmd); !ok {
 			t.Errorf("expected runtime entrypoint %q to resolve", rtCmd)
 		}
 	}
-	for _, removed := range []string{"init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet"} {
+	for _, removed := range []string{
+		"init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet",
+		"dock", "hook", "agenthooks", "wrap", "ask", "import", "share", "market",
+	} {
 		if _, ok := resolveCLICommand(removed); ok {
-			t.Errorf("expected deleted legacy alias %q to not resolve", removed)
+			t.Errorf("expected deleted command %q to not resolve", removed)
 		}
 	}
 }

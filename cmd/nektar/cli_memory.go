@@ -17,7 +17,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/chain"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -525,7 +524,6 @@ func cmdRecall(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	attachOfflineCLIEmbedder(rt)
 
 	_, _ = rt.mem.EnsureWelcome(ctx)
 	shards, items, err := rt.mem.RecallAllShards(ctx, memory.RecallInput{
@@ -634,7 +632,7 @@ func cmdVerify(args []string) error {
 		fmt.Fprintf(fs.Output(), "Usage: nektar verify <receipt.json | space.zip | nektarr1.*> [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
-	token := fs.String("token", "", "Receipt token (nektarr1.... or nektardr2....)")
+	token := fs.String("token", "", "Receipt token (nektarr1....)")
 	bundlePath := fs.String("bundle", "", "Verify a standalone offline §16 AuditBundle JSON file (zero SQLite required)")
 	exportBundle := fs.String("export-bundle", "", "Export a self-contained §16 AuditBundle JSON file for -token")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")
@@ -673,24 +671,15 @@ func cmdVerify(args []string) error {
 		return verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON)
 	}
 
-	// 1. Deal receipt token (nektardr2.*)
-	if strings.HasPrefix(target, market.DealReceiptTokenPrefix) {
-		rcp, dErr := market.DecodeDealReceiptToken(target)
-		if dErr != nil {
-			return dErr
-		}
-		vr := market.VerifyDealReceiptForNetwork(*rcp, *netName, false)
-		return printJSON(map[string]any{"verification": vr, "receipt": rcp})
-	}
-	// 2. Grounding receipt token (nektarr1.* or explicit -token)
+	// 1. Grounding receipt token (nektarr1.* or explicit -token)
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
 		return verifyReceiptCLI(target, *dataDir, *netName)
 	}
-	// 3. Portable Space .zip archive (Open Memory Archive v2)
+	// 2. Portable Space .zip archive (Open Memory Archive v2)
 	if strings.HasSuffix(strings.ToLower(target), ".zip") || isCapsuleFileOnDisk(target) {
 		return verifyCapsuleFileCLI(target, *netName, *offlineStructural, *asJSON)
 	}
-	// 4. Local Memory chain & Merkle Automaton verification (defaults to active HEAD memory)
+	// 3. Local Memory chain & Merkle Automaton verification (defaults to active HEAD memory)
 	dir := resolveMemoryDataDir(*dataDir, *netName)
 	memName := resolveActiveMemory(dir, target)
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
@@ -904,8 +893,7 @@ func resolveProveBundleCLI(dataDir, netName string, reqInput server.MCPVerifyInp
 		return nil, oErr
 	}
 	defer rt.closeFn()
-	attachOfflineCLIEmbedder(rt)
-	tb := server.NewToolbox(rt.mem, rt.mkt, nil, rt.disc, nil, "memory")
+	tb := server.NewToolbox(rt.mem, rt.disc, nil, "memory")
 	return tb.ExecProveBundle(ctx, reqInput)
 }
 
@@ -1170,7 +1158,7 @@ func cmdStatus(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	st := server.BuildStatus(ctx, rt.mem, rt.mkt)
+	st := server.BuildStatus(ctx, rt.mem)
 	if *asJSON {
 		return printJSON(st)
 	}

@@ -131,7 +131,7 @@ func TestProveCLIOfflineAndViaLiveMemoryModeDaemon(t *testing.T) {
 		defer rt.closeFn()
 
 		const apiTok = "test-api-tok-prove"
-		app, err := server.NewApp(rt.mem, rt.mkt, server.Config{
+		app, err := server.NewApp(rt.mem, server.Config{
 			DataDir:     dir,
 			APIToken:    apiTok,
 			ToolProfile: "memory",

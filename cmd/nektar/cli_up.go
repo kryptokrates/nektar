@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/dock"
 	"github.com/kryptokrates/nektar/internal/server"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
@@ -61,7 +60,6 @@ type backgroundDaemonOpts struct {
 	Listen        string
 	DataDir       string
 	WithHub       bool
-	EnableMarket  bool
 	Quiet         bool
 }
 
@@ -87,9 +85,6 @@ func buildServeArgs(opts backgroundDaemonOpts) []string {
 	}
 	if opts.WithHub {
 		args = append(args, "--hub")
-	}
-	if opts.EnableMarket {
-		args = append(args, "--enable-market")
 	}
 	return args
 }
@@ -204,8 +199,6 @@ func readTailText(path string, maxBytes int) string {
 type upFlags struct {
 	opts       backgroundDaemonOpts
 	handle     string
-	dockTarget string
-	noDock     bool
 	noOpen     bool
 	openOnly   bool
 	offline    bool
@@ -244,13 +237,10 @@ func parseUpFlags(args []string) (upFlags, error) {
 	listenAddr := fs.String("listen", "", "HTTP listen address override (default 127.0.0.1:18420 main | 127.0.0.1:18430 testnet)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	withHub := fs.Bool("hub", false, "Also start bare-origin LightBSV Overlay Hub on :18421")
-	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable opt-in Capsule market, Hub discovery, and 8-tool MCP profile (disabled by default)")
 	handleFlag := fs.String("handle", "", "Optional LightBSV handle to claim (e.g. alice -> alice@nektar.run)")
-	dockTarget := fs.String("dock", "auto", "Clients to dock (auto or comma-separated IDs: claude,codex,hermes,openclaw,antigravity,openai,cursor,vscode)")
-	noDock := fs.Bool("no-dock", false, "Skip auto-docking AI clients")
 	noOpen := fs.Bool("no-open", false, "Do not auto-open the Dashboard in your browser")
 	openOnly := fs.Bool("open", false, "Open the Dashboard for an already-running daemon (starts one if stopped)")
-	offline := fs.Bool("offline", false, "Initialize offline workspace + AI dock + local receipt check without starting a daemon")
+	offline := fs.Bool("offline", false, "Initialize offline workspace + local receipt check without starting a daemon")
 	foreground := fs.Bool("foreground", false, "Run the Nektar daemon in the foreground instead of detaching")
 	installSvc := fs.Bool("install-service", false, "Install supervised OS service (launchd / systemd --user / Windows Service)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
@@ -271,12 +261,9 @@ func parseUpFlags(args []string) (upFlags, error) {
 			Listen:        *listenAddr,
 			DataDir:       *dataDir,
 			WithHub:       *withHub,
-			EnableMarket:  *enableMarket || *withHub,
 			Quiet:         *asJSON,
 		},
 		handle:     strings.TrimSpace(*handleFlag),
-		dockTarget: *dockTarget,
-		noDock:     *noDock,
 		noOpen:     *noOpen,
 		openOnly:   *openOnly,
 		offline:    *offline,
@@ -372,19 +359,7 @@ func cmdUp(args []string) error {
 		_ = persistActiveNetworkProfile(info.Network, cfg.opts.Confirm)
 	}
 
-	home, _ := os.UserHomeDir()
-	dockResults := applyUpDock(home, exePath, info, cfg.dockTarget, cfg.noDock, cfg.opts.EnableMarket)
-
-	var probe map[string]any
-	if out, pErr := callLiveAPI(info, http.MethodPost, "/v1/dock/probe", map[string]any{}); pErr == nil {
-		probe, _ = out.(map[string]any)
-	}
-
 	fundAddr, activeWalletMode, balanceSats := fetchLiveWalletSummary(info)
-	tradingPosture := "memory_only"
-	if cfg.opts.EnableMarket {
-		tradingPosture = ensureZeroConfigTradingPolicy(info, activeWalletMode, balanceSats)
-	}
 	if cfg.handle != "" {
 		maybeClaimHandleOnUp(cfg.handle, cfg.opts.DataDir, info.Network)
 	}
@@ -404,20 +379,17 @@ func cmdUp(args []string) error {
 	elapsedMs := time.Since(t0).Milliseconds()
 	if cfg.asJSON {
 		return printJSON(map[string]any{
-			"ok":             true,
-			"elapsedMs":      elapsedMs,
-			"daemon":         map[string]any{"pid": info.PID, "url": info.URL, "network": info.Network, "dataDir": info.DataDir, "version": info.Version},
-			"dashboard":      cleanDashURL,
-			"runtime":        runtimeDesc,
-			"tradingPosture": tradingPosture,
-			"fundAddress":    fundAddr,
-			"balanceSats":    balanceSats,
-			"walletMode":     activeWalletMode,
-			"desktop":        desktopProbe,
-			"dock":           dockResults,
-			"probe":          probe,
-			"servicePath":    svcPath,
-			"serviceErr":     svcErr,
+			"ok":          true,
+			"elapsedMs":   elapsedMs,
+			"daemon":      map[string]any{"pid": info.PID, "url": info.URL, "network": info.Network, "dataDir": info.DataDir, "version": info.Version},
+			"dashboard":   cleanDashURL,
+			"runtime":     runtimeDesc,
+			"fundAddress": fundAddr,
+			"balanceSats": balanceSats,
+			"walletMode":  activeWalletMode,
+			"desktop":     desktopProbe,
+			"servicePath": svcPath,
+			"serviceErr":  svcErr,
 		})
 	}
 
@@ -426,17 +398,12 @@ func cmdUp(args []string) error {
 		elapsedMs:        elapsedMs,
 		dashURL:          cardDashURL,
 		runtimeDesc:      runtimeDesc,
-		tradingPosture:   tradingPosture,
 		fundAddr:         fundAddr,
 		activeWalletMode: activeWalletMode,
 		balanceSats:      balanceSats,
 		desktopProbe:     desktopProbe,
 		svcPath:          svcPath,
 		svcErr:           svcErr,
-		home:             home,
-		noDock:           cfg.noDock,
-		dockResults:      dockResults,
-		probe:            probe,
 	})
 	if !cfg.noOpen && os.Getenv("CI") == "" && os.Getenv("NO_BROWSER") == "" && os.Getenv("SSH_CONNECTION") == "" {
 		_ = openBrowserURL(browserDashURL)
@@ -449,17 +416,12 @@ type upSummaryView struct {
 	elapsedMs        int64
 	dashURL          string
 	runtimeDesc      string
-	tradingPosture   string
 	fundAddr         string
 	activeWalletMode string
 	balanceSats      uint64
 	desktopProbe     nwallet.DesktopProbeStatus
 	svcPath          string
 	svcErr           string
-	home             string
-	noDock           bool
-	dockResults      []dock.ApplyResult
-	probe            map[string]any
 }
 
 func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonOpts) (*server.DaemonInfo, string, string) {
@@ -472,15 +434,14 @@ func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonO
 		}
 	}
 	p, startedBySvc, iErr := installNektarService(serviceInstallOpts{
-		Name:         "nektar",
-		Network:      opts.Network,
-		Confirm:      opts.Confirm,
-		DataDir:      targetDir,
-		ListenAddr:   opts.Listen,
-		WalletMode:   opts.WalletMode,
-		WithHub:      opts.WithHub,
-		EnableMarket: opts.EnableMarket,
-		Executable:   exePath,
+		Name:       "nektar",
+		Network:    opts.Network,
+		Confirm:    opts.Confirm,
+		DataDir:    targetDir,
+		ListenAddr: opts.Listen,
+		WalletMode: opts.WalletMode,
+		WithHub:    opts.WithHub,
+		Executable: exePath,
 	})
 	if iErr != nil {
 		return nil, "", iErr.Error()
@@ -496,25 +457,6 @@ func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonO
 		time.Sleep(100 * time.Millisecond)
 	}
 	return nil, p, ""
-}
-
-func applyUpDock(home, exePath string, info *server.DaemonInfo, dockTarget string, noDock, enableMarket bool) []dock.ApplyResult {
-	if noDock {
-		return nil
-	}
-	var targets []string
-	for part := range strings.SplitSeq(dockTarget, ",") {
-		if p := strings.TrimSpace(part); p != "" {
-			targets = append(targets, p)
-		}
-	}
-	return dock.Apply(dock.Options{
-		Home:         home,
-		ExePath:      exePath,
-		LiveURL:      info.URL,
-		Token:        info.EffectiveDockToken(),
-		EnableMarket: enableMarket,
-	}, targets)
 }
 
 func fetchLiveWalletSummary(info *server.DaemonInfo) (fundAddr, walletMode string, balanceSats uint64) {
@@ -566,7 +508,6 @@ func printUpSummaryCard(v upSummaryView) {
 	fmt.Fprintf(&card, "│ Dashboard : %s\n", v.dashURL)
 	fmt.Fprintf(&card, "│ Daemon    : %s  (background · logs: %s)\n", v.info.URL, filepath.Join(v.info.DataDir, "daemon.log"))
 	fmt.Fprintf(&card, "│ Runtime   : %s\n", v.runtimeDesc)
-	fmt.Fprintf(&card, "│ Trading   : %s\n", v.tradingPosture)
 	if v.fundAddr != "" {
 		custodyTag := "embedded BRC-100"
 		if v.activeWalletMode == "client" {
@@ -588,12 +529,6 @@ func printUpSummaryCard(v upSummaryView) {
 	}
 	card.WriteString("╰─\n")
 	fmt.Print(formatConsoleText(card.String()))
-
-	if !v.noDock {
-		fmt.Println("\nDocked AI Apps:")
-		printDockResults(v.dockResults, v.home, false, false)
-	}
-	printDockProbe(v.probe)
 
 	if (v.info.Network == "main" || v.info.Network == "testnet") && v.activeWalletMode != "client" && v.balanceSats == 0 && v.fundAddr != "" {
 		fmt.Println("\nOptional funding (local Memories, AI recall & Receipts already work free at 0 sats):")
@@ -624,103 +559,8 @@ func printUpSummaryCard(v upSummaryView) {
 	}
 
 	fmt.Println("\nNext:")
-	fmt.Println("  1. Restart any GUI/IDE app marked `restart app` above, then check live connections with `nektar dock status`.")
-	fmt.Println(`  2. Ask it: "Remember that our API listens on port 8080, then recall it with a verifiable receipt." (works free at 0 sats)`)
-	fmt.Println(formatConsoleText("  3. Team repo setup: `nektar dock --project` · Dashboard: `nektar up --open` · Stop: `nektar down`"))
-}
-
-func inspectActivePolicies(info *server.DaemonInfo) (hasActive, hasBuyer, hasSeller bool) {
-	out, err := callLiveAPI(info, http.MethodGet, "/v1/policies", nil)
-	if err != nil {
-		return false, false, false
-	}
-	var list []any
-	switch v := out.(type) {
-	case map[string]any:
-		list, _ = v["policies"].([]any)
-	case []any:
-		list = v
-	}
-	for _, item := range list {
-		pm, _ := item.(map[string]any)
-		active, _ := pm["active"].(bool)
-		if !active {
-			continue
-		}
-		hasActive = true
-		if roles, ok := pm["roles"].([]any); ok {
-			for _, rv := range roles {
-				r := strings.ToLower(strings.TrimSpace(fmt.Sprint(rv)))
-				if r == "both" || r == "buyer" {
-					hasBuyer = true
-				}
-				if r == "both" || r == "seller" {
-					hasSeller = true
-				}
-			}
-		}
-		if rawRole, exists := pm["role"]; exists && rawRole != nil {
-			role := strings.ToLower(strings.TrimSpace(fmt.Sprint(rawRole)))
-			if role == "both" || role == "buyer" {
-				hasBuyer = true
-			}
-			if role == "both" || role == "seller" {
-				hasSeller = true
-			}
-		}
-	}
-	return hasActive, hasBuyer, hasSeller
-}
-
-func describeActivePolicy(info *server.DaemonInfo, hasBuyer, hasSeller bool, walletMode string, balanceSats uint64) string {
-	if info.Network == "main" && hasSeller && !hasBuyer && (walletMode == "client" || balanceSats > 0) {
-		if _, err := callLiveAPI(info, http.MethodPost, "/v1/policies", map[string]any{
-			"profile": "standard",
-			"preset":  "both",
-		}); err == nil {
-			return "ready (Mainnet bounded buyer + seller policy armed)"
-		}
-	}
-	if hasBuyer && hasSeller {
-		return "ready (buyer + seller policy active)"
-	}
-	if hasSeller {
-		return "seller ready (0-risk earning active · fund wallet to unlock buying)"
-	}
-	return "buyer policy active"
-}
-
-func ensureZeroConfigTradingPolicy(info *server.DaemonInfo, walletMode string, balanceSats uint64) string {
-	if info == nil {
-		return "uninitialized"
-	}
-	if hasActive, hasBuyer, hasSeller := inspectActivePolicies(info); hasActive {
-		return describeActivePolicy(info, hasBuyer, hasSeller, walletMode, balanceSats)
-	}
-
-	if info.Network != "main" {
-		if _, err := callLiveAPI(info, http.MethodPost, "/v1/policies", map[string]any{
-			"profile": "easy",
-			"preset":  "both",
-		}); err == nil {
-			return "ready (Testnet sandbox buyer + seller policy auto-armed)"
-		}
-		return "manual approval (`nektar market policy approve --preset both`)"
-	}
-	preset := "seller"
-	if walletMode == "client" || balanceSats > 0 {
-		preset = "both"
-	}
-	if _, err := callLiveAPI(info, http.MethodPost, "/v1/policies", map[string]any{
-		"profile": "standard",
-		"preset":  preset,
-	}); err == nil {
-		if preset == "both" {
-			return "ready (Mainnet bounded buyer + seller policy auto-armed)"
-		}
-		return "seller ready (Mainnet seller auto-armed · fund QR below to unlock buying)"
-	}
-	return "manual approval (`nektar market policy approve --preset seller`)"
+	fmt.Println(`  1. Store & prove: ` + "`nektar remember \"...\"`" + ` -> ` + "`nektar prove \"...\" -o receipt.json`" + ` -> ` + "`nektar verify receipt.json`")
+	fmt.Println(formatConsoleText("  2. Dashboard: `nektar up --open` · Status: `nektar status` · Stop: `nektar down`"))
 }
 
 // cmdStop gracefully terminates the running background Nektar daemon and optionally removes login autostart.

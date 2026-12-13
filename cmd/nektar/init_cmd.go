@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/dock"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -19,19 +17,14 @@ import (
 // cmdInit executes <3s zero-daemon cold-start initialization:
 //  1. Resolves isolated profile directory (~/.nektar/test vs ~/.nektar/main) and writes <dataDir>/NETWORK sentinel
 //  2. Initializes SQLite WAL Memory store + embedded BRC-100 wallet + welcome Memory
-//  3. Arms bounded trading policy (Testnet easy buyer+seller; Mainnet 0-risk seller)
-//  4. Auto-docks installed AI clients to the profile's deterministic loopback port (:18430 test / :18420 main)
-//  5. Verifies a live local nektarr1.* receipt offline in <10ms
+//  3. Verifies a live local nektarr1.* receipt offline in <10ms
 func cmdInit(args []string) error {
 	t0 := time.Now()
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	getNet := registerNetworkFlags(fs, "")
 	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
-	dockTarget := fs.String("dock", "auto", "AI clients to dock (auto or comma-separated IDs)")
-	noDock := fs.Bool("no-dock", false, "Skip auto-docking AI clients")
 	_ = fs.Bool("no-open", false, "No-op compatibility flag (offline init never opens a browser)")
-	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable Capsule market & 10-tool MCP profile (enabled by default)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -51,12 +44,6 @@ func cmdInit(args []string) error {
 		if shouldPersistActiveProfile(*dataDirFlag, info.Network) {
 			_ = persistActiveNetworkProfile(info.Network, confirm)
 		}
-		exePath, _ := os.Executable()
-		if exePath == "" {
-			exePath = "nektar"
-		}
-		home, _ := os.UserHomeDir()
-		dockRes := applyUpDock(home, exePath, info, *dockTarget, *noDock, *enableMarket)
 		fundAddr, walletMode, balSats := fetchLiveWalletSummary(info)
 		out := map[string]any{
 			"ok":          true,
@@ -68,7 +55,6 @@ func cmdInit(args []string) error {
 			"walletMode":  walletMode,
 			"fundAddress": fundAddr,
 			"balanceSats": balSats,
-			"dock":        dockRes,
 		}
 		if *asJSON {
 			return printJSON(out)
@@ -93,12 +79,6 @@ func cmdInit(args []string) error {
 		return fmt.Errorf("seed welcome memory: %w", wErr)
 	}
 
-	// Auto-arm bounded policy when market mode is enabled (default).
-	policyStatus := "memory_only"
-	if *enableMarket {
-		policyStatus = maybeArmDefaultMarketPolicy(rt)
-	}
-
 	// Offline local nektarr1.* receipt self-verification (<10ms).
 	receiptToken := ""
 	receiptOK := false
@@ -120,28 +100,7 @@ func cmdInit(args []string) error {
 	}
 
 	liveURL := core.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
-	apiTok, _, _, _ := server.ResolveOrGenerateTokens(rt.dataDir, server.EnvAPIToken(), os.Getenv("NEKTAR_OPERATOR_TOKEN"), false)
-	var dockRes []dock.ApplyResult
-	if !*noDock {
-		exePath, _ := os.Executable()
-		if exePath == "" {
-			exePath = "nektar"
-		}
-		home, _ := os.UserHomeDir()
-		var targets []string
-		for part := range strings.SplitSeq(*dockTarget, ",") {
-			if p := strings.TrimSpace(part); p != "" {
-				targets = append(targets, p)
-			}
-		}
-		dockRes = dock.Apply(dock.Options{
-			Home:         home,
-			ExePath:      exePath,
-			LiveURL:      liveURL,
-			Token:        apiTok,
-			EnableMarket: *enableMarket,
-		}, targets)
-	}
+	_, _, _, _ = server.ResolveOrGenerateTokens(rt.dataDir, server.EnvAPIToken(), os.Getenv("NEKTAR_OPERATOR_TOKEN"), false)
 
 	fundAddr, _ := rt.mem.Chain().FundAddress()
 	balSats := rt.mem.Chain().BalanceSats()
@@ -158,10 +117,8 @@ func cmdInit(args []string) error {
 			"fundAddress":   fundAddr,
 			"balanceSats":   balSats,
 			"walletMode":    rt.mem.Chain().WalletMode(),
-			"policy":        policyStatus,
 			"receiptOk":     receiptOK,
 			"receiptSample": truncateStr(receiptToken, 48),
-			"dock":          dockRes,
 		})
 	}
 
@@ -169,22 +126,19 @@ func cmdInit(args []string) error {
 	fmt.Printf("  DataDir  : %s (NETWORK sentinel locked)\n", rt.dataDir)
 	fmt.Printf("  Endpoint : %s\n", liveURL)
 	fmt.Printf("  Wallet   : %s (%d sats · %s)\n", fundAddr, balSats, rt.mem.Chain().WalletMode())
-	fmt.Printf("  Semantic : %s\n", quickSemanticSummaryLine())
 	fmt.Printf("  Receipt  : verified=%v\n", receiptOK)
 	fmt.Printf("  Start    : `nektar up --network %s`\n", rt.mem.Chain().Network())
 	return nil
 }
 
 // cmdSwitchNetwork atomically toggles ~/.nektar/active-profile.json between BSV Mainnet (:18420, ~/.nektar/main)
-// and BSV Testnet (:18430, ~/.nektar/test), re-docks installed AI apps to the target network's deterministic port,
-// and optionally starts/attaches the target profile's background daemon (--start).
+// and BSV Testnet (:18430, ~/.nektar/test), and optionally starts/attaches the target profile's background daemon (--start).
 func cmdSwitchNetwork(args []string) error {
 	fs := flag.NewFlagSet("switch-network", flag.ContinueOnError)
 	getNet := registerNetworkFlags(fs, "")
 	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	startDaemon := fs.Bool("start", false, "Ensure the target network's background daemon is started immediately")
 	noStart := fs.Bool("no-start", false, "Only switch active-profile.json without auto-starting the target daemon")
-	noDock := fs.Bool("no-dock", false, "Do not update docked AI client URLs")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	posArgs, err := parseInterspersedFlags(fs, args)
 	if err != nil {
@@ -227,50 +181,27 @@ func cmdSwitchNetwork(args []string) error {
 
 	spec := core.SpecForNetwork(targetNet)
 	targetURL := core.DefaultDaemonURLForNetwork(targetNet)
-	tok, _, _, _ := server.ResolveOrGenerateTokens(targetDir, server.EnvAPIToken(), os.Getenv("NEKTAR_OPERATOR_TOKEN"), false)
+	_, _, _, _ = server.ResolveOrGenerateTokens(targetDir, server.EnvAPIToken(), os.Getenv("NEKTAR_OPERATOR_TOKEN"), false)
 
 	var daemonInfo *server.DaemonInfo
 	if info, ok := server.DetectLiveDaemon(targetDir); ok && info != nil {
 		daemonInfo = info
 		targetURL = info.URL
-		if info.AuthToken != "" {
-			tok = info.AuthToken
-		}
 		_ = server.WriteActiveDaemonPointer("", targetDir, *info)
 	} else if shouldStart {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		info, sErr := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
-			Network:      targetNet,
-			Confirm:      confirm,
-			DataDir:      targetDir,
-			EnableMarket: envMarketEnabled(),
-			Quiet:        *asJSON,
+			Network: targetNet,
+			Confirm: confirm,
+			DataDir: targetDir,
+			Quiet:   *asJSON,
 		})
 		if sErr != nil {
 			return sErr
 		}
 		daemonInfo = info
 		targetURL = info.URL
-		if info.AuthToken != "" {
-			tok = info.AuthToken
-		}
-	}
-
-	var dockRes []dock.ApplyResult
-	if !*noDock {
-		exePath, _ := os.Executable()
-		if exePath == "" {
-			exePath = "nektar"
-		}
-		home, _ := os.UserHomeDir()
-		dockRes = dock.Apply(dock.Options{
-			Home:         home,
-			ExePath:      exePath,
-			LiveURL:      targetURL,
-			Token:        tok,
-			EnableMarket: envMarketEnabled(),
-		}, []string{"auto"})
 	}
 
 	if *asJSON {
@@ -282,7 +213,6 @@ func cmdSwitchNetwork(args []string) error {
 			"dataDir":     targetDir,
 			"daemonLive":  daemonInfo != nil,
 			"daemon":      daemonInfo,
-			"dock":        dockRes,
 			"profilePath": core.NektarBaseDir() + "/" + core.ActiveProfileFileName,
 		})
 	}
@@ -302,35 +232,6 @@ func cmdSwitchNetwork(args []string) error {
 		fmt.Printf("  Daemon  : stopped (run `nektar up --network %s` or pass `--start`)\n", targetNet)
 	}
 	return nil
-}
-
-func maybeArmDefaultMarketPolicy(rt *runtimeBundle) string {
-	pols, err := rt.mem.DB().ListOperatorPolicies()
-	if err != nil {
-		return "already_armed"
-	}
-	for _, p := range pols {
-		if p.Active {
-			return "already_armed"
-		}
-	}
-	profName, role := "easy", "both"
-	if rt.mem.Chain().Mainnet() {
-		profName, role = "standard", "seller"
-	}
-	prof, ok := market.PolicyProfileDefaults(profName)
-	if !ok {
-		return "already_armed"
-	}
-	zc := prof.ZeroConfMax
-	if _, aErr := market.ApprovePolicyCustom(rt.mem.DB(), rt.mkt.Policy(), role, nil, &market.PolicyLimitsOverride{
-		MaxPerDeal:  prof.MaxPerDeal,
-		MaxPerDay:   prof.MaxPerDay,
-		ZeroConfMax: &zc,
-	}, "init-"+profName); aErr == nil {
-		return fmt.Sprintf("armed:%s:%s", profName, role)
-	}
-	return "already_armed"
 }
 
 func truncateStr(s string, max int) string {

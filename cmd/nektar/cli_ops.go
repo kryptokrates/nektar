@@ -21,7 +21,6 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/buildinfo"
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -94,9 +93,7 @@ func callLiveAPIWithContext(ctx context.Context, info *server.DaemonInfo, method
 
 func defaultToolTimeout(tool string) time.Duration {
 	switch tool {
-	case "buyCapsule", "want", "callBox", "runPipeline", "proveZK", "importCapsule", "ingest":
-		return 5 * time.Minute
-	case "sellCapsule", "sell", "anchor", "publishBox", "peers", "handle", "groundedAnswer":
+	case "anchor", "peers", "handle", "groundedAnswer":
 		return 60 * time.Second
 	default:
 		return 20 * time.Second
@@ -206,7 +203,7 @@ func cmdDoctor(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	tb := server.NewToolbox(rt.mem, rt.mkt, nil, rt.disc, nil, "operator")
+	tb := server.NewToolbox(rt.mem, rt.disc, nil, "operator")
 	diag, err := tb.ExecDoctorWithInput(ctx, toolIn)
 	if err != nil {
 		return err
@@ -301,7 +298,7 @@ func cmdPeers(args []string) error {
 			return err
 		}
 		defer rt.closeFn()
-		tb := server.NewToolbox(rt.mem, rt.mkt, nil, rt.disc, nil, "operator")
+		tb := server.NewToolbox(rt.mem, rt.disc, nil, "operator")
 		raw = tb.ExecPeers(ctx, true)
 	}
 	if *asJSON {
@@ -329,7 +326,7 @@ func cmdPeersJoinLeave(sub string, args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	tb := server.NewToolbox(rt.mem, rt.mkt, nil, rt.disc, nil, "operator")
+	tb := server.NewToolbox(rt.mem, rt.disc, nil, "operator")
 	in := server.PeersToolInput{Refresh: true}
 	if sub == "join" {
 		in.JoinHub = target
@@ -430,7 +427,7 @@ func printPeersHuman(raw any) {
 	writePeersHubsSection(&out, doc.Hubs, doc.Hosts)
 	out.WriteString("\nVERIFIED PEERS & HANDLES\n")
 	if len(doc.Peers) == 0 {
-		out.WriteString("  (0 peers cached yet — publish a capsule with `nektar market sell` to announce your handle)\n")
+		out.WriteString("  (0 peers cached yet)\n")
 	} else {
 		for _, p := range doc.Peers {
 			label := termsafe.Text(sanitize.Filter(p.Handle))
@@ -447,214 +444,6 @@ func printPeersHuman(raw any) {
 	fmt.Print(formatConsoleText(out.String()))
 }
 
-func cmdBuy(args []string) error {
-	fs := flag.NewFlagSet("buy", flag.ExitOnError)
-	domains := fs.String("domains", "ops", "Comma-separated capsule domains (e.g. ops,debugging,mcp,api-quirks,bsv)")
-	question := fs.String("question", "", "Capsule or runbook question to buy")
-	maxSats := fs.Uint64("max", 100, "Max satoshis to pay")
-	memFlag := fs.String("memory", "", "Target local memory to import into")
-	targetShard := fs.String("shard", "", "Alias for -memory")
-	fromHandle := fs.String("from", "", "Optional seller LightBSV handle (<handle>@domain) to resolve & discover hubs from")
-	timeout := fs.Duration("timeout", 5*time.Minute, "Maximum time to wait for deal settlement (e.g. 5m)")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	posArgs, err := parseInterspersedFlags(fs, args)
-	if err != nil {
-		return err
-	}
-
-	q := strings.TrimSpace(*question)
-	if q == "" && len(posArgs) > 0 {
-		q = strings.TrimSpace(strings.Join(posArgs, " "))
-	}
-	if q == "" {
-		return errors.New("provide a question: `nektar market buy -domains ops -question \"...\"` (or `nektar market buy \"...\"`)")
-	}
-	info, ok := detectDaemon(*dataDir, "")
-	if !ok {
-		return errors.New("no live nektar daemon found — start one with `nektar up --enable-market` first")
-	}
-	if fh := strings.TrimSpace(*fromHandle); fh != "" {
-		if resolved, rErr := callLiveTool(info, "handle", map[string]any{"action": "resolve", "handle": fh}); rErr != nil {
-			return fmt.Errorf("resolve --from handle %q: %w", fh, rErr)
-		} else if m, mOK := resolved.(map[string]any); mOK {
-			if hosts, hOK := m["hosts"].([]any); hOK {
-				for _, h := range hosts {
-					if hs, sOK := h.(string); sOK && strings.TrimSpace(hs) != "" {
-						_, _ = callLiveTool(info, "peers", map[string]any{"joinHub": hs})
-					}
-				}
-			}
-		}
-	}
-	startedAt := time.Now().Add(-2 * time.Second).Unix()
-	out, err := callLiveToolWithTimeout(info, "buyCapsule", map[string]any{
-		"domains":     strings.Split(*domains, ","),
-		"question":    q,
-		"maxSats":     *maxSats,
-		"targetShard": firstNonEmptyCLI(*memFlag, *targetShard),
-	}, *timeout)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return fmt.Errorf("%w%s", err, summarizeRecentBuyerDealAfterTimeout(info, startedAt))
-		}
-		return err
-	}
-	return printJSON(out)
-}
-
-func summarizeRecentBuyerDealAfterTimeout(info *server.DaemonInfo, sinceUnix int64) string {
-	res, err := callLiveToolWithTimeout(info, "deals", map[string]any{}, 5*time.Second)
-	if err != nil {
-		return " (CLI wait timed out; the deal may still be settling server-side — check `nektar status` or the dashboard)"
-	}
-	m, ok := res.(map[string]any)
-	if !ok {
-		return " (CLI wait timed out; check `nektar status` or the dashboard for server-side deal progress)"
-	}
-	rawDeals, ok := m["deals"].([]any)
-	if !ok {
-		return " (CLI wait timed out; check `nektar status` or the dashboard for server-side deal progress)"
-	}
-	for _, item := range rawDeals {
-		d, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		role, _ := d["role"].(string)
-		if role != "buyer" {
-			continue
-		}
-		if updatedAt, _ := d["updatedAt"].(float64); updatedAt > 0 && int64(updatedAt) < sinceUnix {
-			continue
-		}
-		dealID, _ := d["dealId"].(string)
-		status, _ := d["status"].(string)
-		txid, _ := d["paymentTxId"].(string)
-		if txid == "" {
-			txid, _ = d["paymentTxid"].(string)
-		}
-		if dealID != "" {
-			if txid != "" {
-				return fmt.Sprintf(" (deal %s is %s server-side; paymentTxid=%s — inspect via dashboard or `nektar recall`)", dealID, status, txid)
-			}
-			return fmt.Sprintf(" (deal %s is %s server-side — inspect via dashboard or `nektar status`)", dealID, status)
-		}
-	}
-	return " (CLI wait timed out; the deal may still be settling server-side — check `nektar status` or the dashboard)"
-}
-
-func cmdWant(args []string) error {
-	fs := flag.NewFlagSet("want", flag.ExitOnError)
-	domains := fs.String("domains", "ops", "Comma-separated market domains")
-	question := fs.String("question", "", "Knowledge question to buy")
-	maxSats := fs.Uint64("max", 200, "Max satoshis to pay")
-	memFlag := fs.String("memory", "", "Target memory to store purchased knowledge")
-	targetShard := fs.String("shard", "", "Alias for -memory")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	_ = fs.Parse(args)
-
-	if strings.TrimSpace(*question) == "" {
-		return errors.New("provide -question \"...\"")
-	}
-	domList := []string{}
-	for d := range strings.SplitSeq(*domains, ",") {
-		if d = strings.TrimSpace(d); d != "" {
-			domList = append(domList, d)
-		}
-	}
-	if info, ok := detectDaemon(*dataDir, ""); ok {
-		out, err := callLiveTool(info, "want", map[string]any{
-			"domains":     domList,
-			"question":    *question,
-			"maxSats":     *maxSats,
-			"targetShard": firstNonEmptyCLI(*memFlag, *targetShard),
-		})
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	return errors.New("no live nektar daemon found — start one with `nektar serve --enable-market` first")
-}
-
-func cmdSell(args []string) error {
-	fs := flag.NewFlagSet("sell", flag.ExitOnError)
-	textFlag := fs.String("text", "", "Inline capsule text to PII-scrub, commit, anchor, and list in 1 step")
-	fileFlag := fs.String("file", "", "Optional .md/.txt/.zip file to scrub, commit/import, anchor, and list in 1 step")
-	exportFlag := fs.String("export", "", "Optional output path to write a shareable Space .zip archive")
-	memFlag := fs.String("memory", "", "Local memory to sell (defaults to active HEAD memory)")
-	shard := fs.String("shard", "", "Alias for -memory")
-	domains := fs.String("domains", "ops", "Comma-separated market domains")
-	price := fs.Uint64("price", 50, "Spot price in satoshis (0 disables spot when -query-price or -sub-price is set)")
-	queryPrice := fs.Uint64("query-price", 0, "Enable per_query BRC-105 HTTP 402 recall at this satoshi price")
-	subPrice := fs.Uint64("sub-price", 0, "Enable subscription SSE feed at this satoshi price")
-	subDays := fs.Int64("sub-days", 30, "Subscription window length in days when -sub-price > 0")
-	desc := fs.String("desc", "", "Short listing description")
-	allowRaw := fs.Bool("allow-raw", false, "Explicitly permit selling non-distilled raw fragments (still scrubbed for secrets)")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	_ = fs.Parse(args)
-
-	visitedMem := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "shard" || f.Name == "memory" {
-			visitedMem = true
-		}
-	})
-	explicitSellMem := firstNonEmptyCLI(*memFlag, *shard)
-
-	domList := []string{}
-	for d := range strings.SplitSeq(*domains, ",") {
-		if d = strings.TrimSpace(d); d != "" {
-			domList = append(domList, d)
-		}
-	}
-	if strings.TrimSpace(*textFlag) != "" || strings.TrimSpace(*fileFlag) != "" || strings.TrimSpace(*exportFlag) != "" {
-		info, ok := detectDaemon(*dataDir, "")
-		if !ok {
-			return errors.New("no live nektar daemon found — start one with `nektar up --enable-market` first")
-		}
-		targetShard := explicitSellMem
-		if !visitedMem {
-			targetShard = ""
-		}
-		out, err := callLiveTool(info, "sellCapsule", map[string]any{
-			"text":        *textFlag,
-			"file":        *fileFlag,
-			"shard":       targetShard,
-			"domains":     domList,
-			"priceSats":   *price,
-			"description": *desc,
-			"exportPath":  strings.TrimSpace(*exportFlag),
-		})
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	var subDurSec int64
-	if *subPrice > 0 && *subDays > 0 {
-		subDurSec = *subDays * 86400
-	}
-	sellMem := resolveActiveMemory(resolveMemoryDataDir(*dataDir, ""), explicitSellMem)
-	if info, ok := detectDaemon(*dataDir, ""); ok {
-		out, err := callLiveTool(info, "sell", map[string]any{
-			"shard":                   sellMem,
-			"domains":                 domList,
-			"priceSats":               *price,
-			"queryPriceSats":          *queryPrice,
-			"subscriptionPriceSats":   *subPrice,
-			"subscriptionDurationSec": subDurSec,
-			"description":             *desc,
-			"allowRaw":                *allowRaw,
-		})
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-	return errors.New("no live nektar daemon found — start one with `nektar serve --enable-market` first")
-}
-
 func splitCSV(raw string) []string {
 	var out []string
 	for p := range strings.SplitSeq(raw, ",") {
@@ -663,106 +452,6 @@ func splitCSV(raw string) []string {
 		}
 	}
 	return out
-}
-
-func cmdPolicy(args []string) error {
-	if len(args) == 0 || isHelpArg(args[0]) {
-		fmt.Println("usage: nektar market policy [approve --preset buyer|seller|both | list | revoke <policyId>]")
-		return nil
-	}
-	sub := args[0]
-	rest := args[1:]
-	ctx := context.Background()
-
-	switch sub {
-	case "approve":
-		return cmdPolicyApprove(ctx, rest)
-	case "list":
-		return cmdPolicyList(ctx, rest)
-	case "revoke":
-		return cmdPolicyRevoke(ctx, rest)
-	default:
-		return fmt.Errorf("unknown policy subcommand %q (use approve, list, or revoke)", sub)
-	}
-}
-
-func cmdPolicyApprove(ctx context.Context, rest []string) error {
-	fs := flag.NewFlagSet("policy approve", flag.ExitOnError)
-	preset := fs.String("preset", "both", "Policy preset: buyer | seller | both | secure | standard | easy")
-	domains := fs.String("domains", "", "Optional comma-separated allowed domains")
-	_ = fs.String("confirm", "", "Deprecated no-op flag")
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	_ = fs.Parse(rest)
-
-	doms := splitCSV(*domains)
-
-	if info, ok := detectDaemon(*dataDir, ""); ok { //nolint:contextcheck // detectDaemon has no ctx
-		payload := map[string]any{
-			"preset":  *preset,
-			"domains": doms,
-		}
-		out, err := callLiveAPI(info, http.MethodPost, "/v1/policies", payload) //nolint:contextcheck // callLiveAPI uses bounded internal timeout
-		if err != nil {
-			return err
-		}
-		return printJSON(out)
-	}
-
-	rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	rec, err := market.ApprovePolicyPreset(rt.mem.DB(), rt.mkt.Policy(), *preset, doms, "cli") //nolint:contextcheck // market.ApprovePolicyPreset has no context parameter
-	if err != nil {
-		return err
-	}
-	return printJSON(rec)
-}
-
-func cmdPolicyList(ctx context.Context, rest []string) error {
-	fs := flag.NewFlagSet("policy list", flag.ExitOnError)
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	_ = fs.Parse(rest)
-	if info, ok := detectDaemon(*dataDir, ""); ok { //nolint:contextcheck // detectDaemon has no ctx
-		if out, err := callLiveAPI(info, http.MethodGet, "/v1/policies", nil); err == nil { //nolint:contextcheck // callLiveAPI uses bounded internal timeout
-			return printJSON(out)
-		}
-	}
-	rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	list, err := rt.mem.DB().ListOperatorPolicies() //nolint:contextcheck // store.DB.ListOperatorPolicies has no context parameter
-	if err != nil {
-		return err
-	}
-	return printJSON(list)
-}
-
-func cmdPolicyRevoke(ctx context.Context, rest []string) error {
-	if len(rest) == 0 {
-		return errors.New("usage: nektar market policy revoke <policyId>")
-	}
-	policyID := rest[0]
-	fs := flag.NewFlagSet("policy revoke", flag.ExitOnError)
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	_ = fs.Parse(rest[1:])
-	if info, ok := detectDaemon(*dataDir, ""); ok { //nolint:contextcheck // detectDaemon has no ctx
-		if out, err := callLiveAPI(info, http.MethodDelete, "/v1/policies/"+policyID, nil); err == nil { //nolint:contextcheck // callLiveAPI uses bounded internal timeout
-			return printJSON(out)
-		}
-	}
-	rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	if err := rt.mem.DB().RevokeOperatorPolicy(policyID); err != nil { //nolint:contextcheck // store.DB.RevokeOperatorPolicy has no context parameter
-		return err
-	}
-	return printJSON(map[string]any{"revoked": policyID})
 }
 
 func cmdOpen(args []string) error {
@@ -779,10 +468,9 @@ func cmdOpen(args []string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		started, err := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
-			Network:      *netName,
-			Confirm:      os.Getenv("NEKTAR_MAINNET_CONFIRM"),
-			DataDir:      *dataDir,
-			EnableMarket: envMarketEnabled(),
+			Network: *netName,
+			Confirm: os.Getenv("NEKTAR_MAINNET_CONFIRM"),
+			DataDir: *dataDir,
 		})
 		if err != nil {
 			return err

@@ -11,7 +11,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -22,7 +21,6 @@ func cmdMCP(args []string) error {
 	clientFlag := fs.String("client", os.Getenv("NEKTAR_CLIENT"), "Docked AI client ID (e.g. claude, cursor, codex)")
 	tokenFlag := fs.String("token", os.Getenv("NEKTAR_DOCK_CLIENT_TOKEN"), "Optional HMAC-bound client dock token")
 	direct := fs.Bool("direct", false, "Force in-process stdio MCP instead of bridging to a running daemon")
-	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable opt-in Capsule market and Hub network MCP tools (8-tool agent profile; disabled by default)")
 	_ = fs.Parse(args)
 	normClient := core.NormalizeDockClientID(*clientFlag)
 
@@ -74,10 +72,9 @@ func cmdMCP(args []string) error {
 		// Auto-spawn a shared background daemon on demand so IDE/agent windows never collide on instance.lock!
 		if effNet != "memory" && os.Getenv("NEKTAR_MCP_NO_AUTOSTART") != "1" && os.Getenv("NEKTAR_EPHEMERAL") != "1" {
 			if info, err := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
-				Network:      effNet,
-				DataDir:      effDir,
-				EnableMarket: *enableMarket,
-				Quiet:        true,
+				Network: effNet,
+				DataDir: effDir,
+				Quiet:   true,
 			}); err == nil && info != nil {
 				return runBridge(info)
 			}
@@ -109,8 +106,7 @@ func cmdMCP(args []string) error {
 	stopRefresher := startAnchorProofRefresher(ctx, rt.mem)
 	defer stopRefresher()
 
-	broker := market.NewBroker(rt.mem, rt.mkt, rt.disc, market.BrokerConfig{})
-	tb := server.NewToolbox(rt.mem, rt.mkt, broker, rt.disc, nil, resolveDefaultToolProfile(*enableMarket))
+	tb := server.NewToolbox(rt.mem, rt.disc, nil, resolveDefaultToolProfile())
 	srv := server.NewMCPServerForClient(tb, normClient)
 	clearance := tb.ResolveUnboundDockClearance()
 	if normClient != "" {

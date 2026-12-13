@@ -23,8 +23,8 @@ func TestLocalDirtyAnchorFlusherBatchesWithoutWorkflowClient(t *testing.T) {
 	}
 	defer rt.closeFn()
 
-	// Attach with wfClient == nil (default Memory mode when --enable-market is off).
-	stopHooks := attachWorkflowClient(ctx, rt, nil, nil, nil, nil)
+	// Attach local debounced anchor flusher.
+	stopHooks := attachLocalAnchorFlusher(ctx, rt)
 	defer stopHooks()
 
 	// Write two unanchored fragments into "audit-ops" -> both should be batched into 1 anchor tx automatically.

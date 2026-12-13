@@ -19,36 +19,9 @@ import (
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/eventbus"
 	"github.com/kryptokrates/nektar/internal/hub"
-	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/server"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
-
-func ensureHubDefaultSellerPolicy(rt *runtimeBundle) {
-	if rt.mem.DB() == nil || rt.mkt == nil || rt.mkt.Policy() == nil {
-		return
-	}
-	if pols, pErr := rt.mem.DB().ListOperatorPolicies(); pErr == nil {
-		for _, p := range pols {
-			if p.Active {
-				return
-			}
-		}
-	}
-	prof, ok := market.PolicyProfileDefaults("standard")
-	if !ok {
-		return
-	}
-	zc := prof.ZeroConfMax
-	if _, pErr := market.ApprovePolicyCustom(rt.mem.DB(), rt.mkt.Policy(), "seller", nil, &market.PolicyLimitsOverride{
-		MaxPerDeal:  prof.MaxPerDeal,
-		MaxPerDay:   prof.MaxPerDay,
-		ZeroConfMax: &zc,
-	}, "hub-seller"); pErr != nil {
-		log.Printf("hub default seller policy warning: %v", pErr)
-	}
-}
 
 func initEmbeddedHub(rt *runtimeBundle, opts serveOptions) (*hub.Node, error) {
 	hostDir := ""
@@ -76,7 +49,6 @@ func initEmbeddedHub(rt *runtimeBundle, opts serveOptions) (*hub.Node, error) {
 		return nil, err
 	}
 	hubNode.SetSponsoredNotarizerPort(rt.mem.Chain(), 20*time.Second)
-	ensureHubDefaultSellerPolicy(rt)
 	return hubNode, nil
 }
 
@@ -88,8 +60,12 @@ func wireEmbeddedHub(ctx context.Context, rt *runtimeBundle, hubNode *hub.Node, 
 		hubNode.SetHandleResolver(rt.disc.WellKnownHandleHandler("", hubNode.DefaultBboxOffice()))
 		hubNode.SetHandleRegistrar(rt.disc.WellKnownHandleRegisterHandler("", hubNode.DefaultBboxOffice(), hubNode.BRC104Caller))
 	}
-	if rt.disc != nil && rt.mkt != nil && rt.mkt.Policy() != nil {
-		rt.disc.SetHubFeePolicy(rt.mkt.Policy().CanPayHubFee, rt.mkt.Policy().RecordHubFeeSpend)
+	if rt.disc != nil && rt.mem != nil && rt.mem.Chain() != nil {
+		if sg := rt.mem.Chain().SpendGuard(); sg != nil {
+			rt.disc.SetHubFeePolicy(func(_ string, sats uint64) error {
+				return sg.Check(0, sats)
+			}, nil)
+		}
 	}
 
 	listenAddr := strings.TrimSpace(hubListen)
@@ -126,8 +102,8 @@ func wireEmbeddedHub(ctx context.Context, rt *runtimeBundle, hubNode *hub.Node, 
 	return localOrigin, cleanup, nil
 }
 
-// wireChainCallbacks wires Monitor verified-BUMP OnTxMined & WitnessedTracker OnReorg callbacks across memory, market broker, and hub.
-func wireChainCallbacks(ctx context.Context, rt *runtimeBundle, broker *market.Broker, hubNode *hub.Node) {
+// wireChainCallbacks wires Monitor verified-BUMP OnTxMined & WitnessedTracker OnReorg callbacks across memory and hub.
+func wireChainCallbacks(ctx context.Context, rt *runtimeBundle, hubNode *hub.Node) {
 	rt.mem.Chain().OnTxMined(func(txid string, height uint32, mp *transaction.MerklePath) {
 		mCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -135,8 +111,6 @@ func wireChainCallbacks(ctx context.Context, rt *runtimeBundle, broker *market.B
 		if rt.disc != nil {
 			rt.disc.CarrierTree(nil).OnTxMined(txid, height, mp)
 		}
-		broker.OnPaymentTxMined(mCtx, txid, height, mp)
-		broker.OnTipAdvanced(mCtx, height)
 		if bus := rt.mem.EventBus(); bus != nil {
 			bus.Publish("chain:tx_mined", "tx_mined", txid)
 		}
@@ -150,7 +124,6 @@ func wireChainCallbacks(ctx context.Context, rt *runtimeBundle, broker *market.B
 		if rt.disc != nil {
 			rt.disc.CarrierTree(nil).HandleReorg(forkHeight)
 		}
-		broker.HandleReorg(rCtx, forkHeight)
 		if hubNode != nil {
 			if rErr := hubNode.HandleReorg(rCtx, forkHeight); rErr != nil {
 				log.Printf("serve: hub HandleReorg height=%d: %v", forkHeight, rErr)
@@ -275,35 +248,6 @@ func pauseAutoAnchorToManual(rt *runtimeBundle, cadenceSec int64, reason string)
 	log.Printf("memory auto-anchor paused (switched to manual after BRC-100 wallet denial: %s); click 'Seal now' when ready to sign", reason)
 }
 
-func runDirtyAnchorFlusher(hCtx context.Context, rt *runtimeBundle, wfClient *market.WorkflowClient, q *dirtyShardQueue, anchorCadenceSec int64) {
-	seedDirtyUnanchoredShards(hCtx, rt, q)
-	tickDur := 5 * time.Second
-	if anchorCadenceSec > 0 && anchorCadenceSec < 5 {
-		tickDur = time.Duration(anchorCadenceSec) * time.Second
-	}
-	cadenceTick := time.NewTicker(tickDur)
-	defer cadenceTick.Stop()
-	for {
-		select {
-		case <-hCtx.Done():
-			return
-		case <-q.wake:
-			select {
-			case <-hCtx.Done():
-				return
-			case <-time.After(250 * time.Millisecond):
-			}
-			if isAutoAnchorMode(rt) {
-				flushDirtyAnchorBatch(hCtx, rt, wfClient, q, anchorCadenceSec)
-			}
-		case <-cadenceTick.C:
-			if isAutoAnchorMode(rt) {
-				flushDirtyAnchorBatch(hCtx, rt, wfClient, q, anchorCadenceSec)
-			}
-		}
-	}
-}
-
 func isAutoAnchorableShard(shard string) bool {
 	sh := strings.TrimSpace(shard)
 	if sh == "" || sh == memory.AccessLogShard || sh == memory.DecisionsShard {
@@ -327,31 +271,6 @@ func seedDirtyUnanchoredShards(hCtx context.Context, rt *runtimeBundle, q *dirty
 		}
 		if un, uErr := rt.mem.DB().ListUnanchored(sh); uErr == nil && len(un) > 0 {
 			q.mark(sh)
-		}
-	}
-}
-
-func flushDirtyAnchorBatch(hCtx context.Context, rt *runtimeBundle, wfClient *market.WorkflowClient, q *dirtyShardQueue, anchorCadenceSec int64) {
-	isClientWallet := rt != nil && rt.mem != nil && rt.mem.Chain() != nil && rt.mem.Chain().WalletMode() == "client"
-	for _, sh := range q.drain() {
-		if hCtx.Err() != nil {
-			return
-		}
-		pCtx, cancel := context.WithTimeout(hCtx, 15*time.Second)
-		_, err := wfClient.TriggerAnchorCadence(pCtx, sh, anchorCadenceSec)
-		st, _ := wfClient.GetAnchorCadenceStatus(pCtx, sh)
-		cancel()
-		if err != nil {
-			if isClientWallet && nwallet.IsDesktopPromptRejected(err) {
-				pauseAutoAnchorToManual(rt, anchorCadenceSec, err.Error())
-				return
-			}
-			q.requeueWithBackoff(sh)
-			continue
-		}
-		q.clearBackoff(sh)
-		if st != nil && st.NextSlot > 0 {
-			q.requeue(sh)
 		}
 	}
 }
@@ -501,22 +420,7 @@ func runLocalDirtyAnchorFlusher(hCtx context.Context, rt *runtimeBundle, q *dirt
 	}
 }
 
-func attachWorkflowClient(
-	ctx context.Context,
-	rt *runtimeBundle,
-	broker *market.Broker,
-	app *server.App,
-	wfClient *market.WorkflowClient,
-	wfAliveFn func() bool,
-) func() {
-	if wfClient != nil {
-		broker.SetWorkflowClient(wfClient)
-		app.SetWorkflowClient(wfClient, "embedded://workflows.sqlite")
-		if wfAliveFn != nil {
-			app.SetWorkflowLiveness(wfAliveFn)
-		}
-	}
-
+func attachLocalAnchorFlusher(ctx context.Context, rt *runtimeBundle) func() {
 	hookCtx, cancelHooks := context.WithCancel(ctx)
 	var hookMu sync.Mutex
 	var hookClosed bool
@@ -542,15 +446,9 @@ func attachWorkflowClient(
 			dirtyQ.mark(shard)
 		}
 	})
-	if wfClient != nil {
-		spawnHook(func(hCtx context.Context) {
-			runDirtyAnchorFlusher(hCtx, rt, wfClient, dirtyQ, anchorCadenceSec)
-		})
-	} else {
-		spawnHook(func(hCtx context.Context) {
-			runLocalDirtyAnchorFlusher(hCtx, rt, dirtyQ, anchorCadenceSec)
-		})
-	}
+	spawnHook(func(hCtx context.Context) {
+		runLocalDirtyAnchorFlusher(hCtx, rt, dirtyQ, anchorCadenceSec)
+	})
 	return func() {
 		hookMu.Lock()
 		hookClosed = true
@@ -560,33 +458,13 @@ func attachWorkflowClient(
 	}
 }
 
-func runPostBootDiscovery(ctx context.Context, rt *runtimeBundle, broker *market.Broker) {
+func runPostBootDiscovery(ctx context.Context, rt *runtimeBundle) {
 	if rt.disc != nil && rt.mem != nil && rt.mem.Chain() != nil && rt.mem.Chain().Network() != "memory" && rt.mem.Chain().BalanceSats() > 1000 {
 		wCtx, wCancel := context.WithTimeout(ctx, 20*time.Second)
 		if wErr := rt.disc.CarrierTree(nil).WarmStock(wCtx); wErr != nil {
 			log.Printf("discovery carrier tree warm warning: %v", wErr)
 		}
 		wCancel()
-	}
-	if _, aErr := broker.AnnounceSelf(ctx); aErr != nil {
-		log.Printf("broker announce self warning: %v", aErr)
-	}
-	rawSeed := strings.TrimSpace(os.Getenv("NEKTAR_SEED_DOMAINS"))
-	var seedDoms []string
-	switch {
-	case strings.EqualFold(rawSeed, "off"), strings.EqualFold(rawSeed, "none"), rawSeed == "0":
-		seedDoms = nil
-	case rawSeed != "":
-		seedDoms = parseCSVEnv("NEKTAR_SEED_DOMAINS")
-	case rt.mem.Chain().Network() == "testnet", rt.mem.Chain().Network() == "main":
-		seedDoms = []string{"ops", "bsv", "agents"}
-	}
-	if len(seedDoms) > 0 && rt.disc != nil && len(rt.disc.ActiveHosts()) > 0 {
-		seedCtx, seedCancel := context.WithTimeout(ctx, 15*time.Second)
-		defer seedCancel()
-		if n, sErr := rt.disc.SeedFromNetwork(seedCtx, seedDoms); sErr == nil && n > 0 {
-			log.Printf("seeded %d verified fragment(s) from network CHIRP packs (%s)", n, strings.Join(seedDoms, ","))
-		}
 	}
 	if bus := rt.mem.EventBus(); bus != nil {
 		bus.Publish("system:discovery", "hosts_updated", nil)
@@ -640,7 +518,6 @@ func startAnchorProofRefresher(ctx context.Context, mem *memory.Service) func() 
 func startPeriodicReconciliationFloor(
 	ctx context.Context,
 	rt *runtimeBundle,
-	isTxSettled func(txid string) bool,
 ) func() {
 	if rt == nil || rt.mem == nil || rt.mem.Chain() == nil || rt.mem.Chain().Network() == "memory" {
 		return func() {}
@@ -662,9 +539,9 @@ func startPeriodicReconciliationFloor(
 			case <-rCtx.Done():
 				return
 			case <-evCh:
-				runReconciliationFloorTick(rCtx, rt, isTxSettled)
+				runReconciliationFloorTick(rCtx, rt)
 			case <-floor.C:
-				runReconciliationFloorTick(rCtx, rt, isTxSettled)
+				runReconciliationFloorTick(rCtx, rt)
 			}
 		}
 	})
@@ -674,18 +551,12 @@ func startPeriodicReconciliationFloor(
 	}
 }
 
-func runReconciliationFloorTick(rCtx context.Context, rt *runtimeBundle, isTxSettled func(string) bool) {
+func runReconciliationFloorTick(rCtx context.Context, rt *runtimeBundle) {
 	changed := false
 	if nRec, rErr := rt.mem.ReconcilePendingAnchors(rCtx); rErr != nil && rCtx.Err() == nil {
 		log.Printf("reconcile floor: pending anchors warning: %v", rErr)
 	} else if nRec > 0 {
 		log.Printf("reconcile floor: recovered %d pending anchor(s)", nRec)
-		changed = true
-	}
-	if rep, oErr := market.ReconcileObligations(rCtx, rt.mem.DB(), isTxSettled, time.Now().Unix()); oErr != nil && rCtx.Err() == nil {
-		log.Printf("reconcile floor: obligations warning: %v", oErr)
-	} else if rep.Fulfilled > 0 || rep.MarkedOverdue > 0 || rep.RefundsBroadcast > 0 || rep.RefundsSettled > 0 {
-		log.Printf("reconcile floor: obligations fulfilled=%d overdue=%d refundsBroadcast=%d refundsSettled=%d", rep.Fulfilled, rep.MarkedOverdue, rep.RefundsBroadcast, rep.RefundsSettled)
 		changed = true
 	}
 	if changed {

@@ -20,18 +20,17 @@ import (
 )
 
 type serviceInstallOpts struct {
-	Name         string
-	Network      string
-	Confirm      string
-	DataDir      string
-	ListenAddr   string
-	WalletMode   string
-	PublicURL    string
-	Hosts        string
-	WithHub      bool
-	EnableMarket bool
-	SystemWide   bool
-	Executable   string
+	Name       string
+	Network    string
+	Confirm    string
+	DataDir    string
+	ListenAddr string
+	WalletMode string
+	PublicURL  string
+	Hosts      string
+	WithHub    bool
+	SystemWide bool
+	Executable string
 }
 
 type nektarServiceProgram struct {
@@ -114,7 +113,7 @@ func buildServiceConfig(opts serviceInstallOpts) (*service.Config, error) {
 	}
 
 	args := buildServiceRunArgs(netName, dataDir, listen, opts)
-	envVars := buildServiceEnvVars(netName, dataDir, opts.EnableMarket)
+	envVars := buildServiceEnvVars(netName, dataDir)
 
 	svcOpts := service.KeyValue{
 		"Restart":   "on-failure",
@@ -169,24 +168,17 @@ func buildServiceRunArgs(netName, dataDir, listen string, opts serviceInstallOpt
 	if opts.WithHub {
 		args = append(args, "--hub")
 	}
-	if opts.EnableMarket {
-		args = append(args, "--enable-market")
-	}
 	return args
 }
 
-func buildServiceEnvVars(netName, dataDir string, enableMarket bool) map[string]string {
+func buildServiceEnvVars(netName, dataDir string) map[string]string {
 	envVars := map[string]string{
 		"NEKTAR_NETWORK":  netName,
 		"NEKTAR_DATA_DIR": dataDir,
 	}
-	if enableMarket {
-		envVars["NEKTAR_ENABLE_MARKET"] = "1"
-	}
 	for _, passthrough := range []string{
 		"NEKTAR_WALLET",
 		"NEKTAR_WALLET_WIRE_URL",
-		"NEKTAR_ENABLE_MARKET",
 		"NEKTAR_TOOL_PROFILE",
 		"NEKTAR_SPONSOR_NOTARIZE_URL",
 		"NEKTAR_BACKUP_DIR",
@@ -561,14 +553,13 @@ func cmdServiceAutostart(subArgs []string) error {
 		_ = os.Setenv("NEKTAR_MARKET_HOSTS", h)
 	}
 	_, err = ensureBackgroundDaemon(context.Background(), backgroundDaemonOpts{
-		Network:      opts.Network,
-		Confirm:      opts.Confirm,
-		WalletMode:   opts.WalletMode,
-		Listen:       opts.ListenAddr,
-		DataDir:      opts.DataDir,
-		WithHub:      opts.WithHub,
-		EnableMarket: opts.EnableMarket,
-		Quiet:        true,
+		Network:    opts.Network,
+		Confirm:    opts.Confirm,
+		WalletMode: opts.WalletMode,
+		Listen:     opts.ListenAddr,
+		DataDir:    opts.DataDir,
+		WithHub:    opts.WithHub,
+		Quiet:      true,
 	})
 	return err
 }
@@ -584,23 +575,21 @@ func parseServiceFlags(action string, subArgs []string) (serviceInstallOpts, err
 	publicURLFlag := fs.String("public-url", os.Getenv("NEKTAR_PUBLIC_URL"), "Publicly reachable HTTP base URL")
 	hostsFlag := fs.String("hosts", os.Getenv("NEKTAR_MARKET_HOSTS"), "Comma-separated market hub URLs")
 	withHub := fs.Bool("hub", os.Getenv("NEKTAR_EMBED_HUB") == "1", "Mount embedded overlay hub")
-	enableMarket := fs.Bool("enable-market", envMarketEnabled(), "Enable opt-in Capsule market and 8-tool MCP profile")
 	systemWide := fs.Bool("system", false, "Install as a system-wide service instead of user-level service")
 	if err := fs.Parse(subArgs); err != nil {
 		return serviceInstallOpts{}, err
 	}
 	return serviceInstallOpts{
-		Name:         *nameFlag,
-		Network:      *netFlag,
-		Confirm:      *confirmFlag,
-		DataDir:      *dataDirFlag,
-		ListenAddr:   *listenFlag,
-		WalletMode:   *walletFlag,
-		PublicURL:    *publicURLFlag,
-		Hosts:        *hostsFlag,
-		WithHub:      *withHub,
-		EnableMarket: *enableMarket,
-		SystemWide:   *systemWide,
+		Name:       *nameFlag,
+		Network:    *netFlag,
+		Confirm:    *confirmFlag,
+		DataDir:    *dataDirFlag,
+		ListenAddr: *listenFlag,
+		WalletMode: *walletFlag,
+		PublicURL:  *publicURLFlag,
+		Hosts:      *hostsFlag,
+		WithHub:    *withHub,
+		SystemWide: *systemWide,
 	}, nil
 }
 
@@ -664,7 +653,7 @@ func printServiceUsage() {
 	fmt.Println(`nektar service — Cross-platform per-user OS login autostart (launchd / systemd --user / Windows Scheduled Task)
 
 Usage:
-  nektar service install   [--name nektar] [--network main|testnet] [--data-dir <dir>] [--listen 127.0.0.1:18420] [--wallet embedded|client] [--hub] [--enable-market] [--system]
+  nektar service install   [--name nektar] [--network main|testnet] [--data-dir <dir>] [--listen 127.0.0.1:18420] [--wallet embedded|client] [--hub] [--system]
   nektar service start     [--name nektar] [--system]
   nektar service stop      [--name nektar] [--system]
   nektar service restart   [--name nektar] [--system]

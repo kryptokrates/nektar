@@ -42,21 +42,6 @@ func TestCmdCheckMainnetEnforcesNonCircularHeaderIndependence(t *testing.T) {
 	}
 }
 
-func TestHookVerifyReceiptFailsClosedOnVerificationError(t *testing.T) {
-	// Feed a nektarr1.* token with an unwritable/nonexistent data-dir and --codex so errors must fail closed (#38).
-	tmpDir := t.TempDir()
-	// Make data-dir point to a regular file so openRuntime fails deterministically!
-	blockingFile := tmpDir + "/not-a-dir"
-	if err := os.WriteFile(blockingFile, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fakeTok := "nektarr1." + strings.Repeat("a", 40)
-	err := cmdHook([]string{"verify-receipt", "--codex", "-data-dir", blockingFile, fakeTok})
-	if err == nil {
-		t.Fatal("expected nektar hook verify-receipt to fail closed when runtime/verification fails (not exit 0)")
-	}
-}
-
 func TestStandaloneVerifyReceiptJSONAndPositionalRemember(t *testing.T) {
 	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
 	authorDir := t.TempDir()

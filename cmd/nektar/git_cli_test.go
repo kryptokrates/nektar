@@ -295,13 +295,6 @@ func runGitCLIMatrix(t *testing.T, dir string, isLiveDaemon bool) {
 	if st, err := os.Stat(deltaCapPath); err != nil || st.Size() == 0 {
 		t.Fatalf("incremental -since export failed: err=%v", err)
 	}
-
-	// Import full capsule into a new memory "ops-copy", then verify it has `notes/log.md` and `policy.md`!
-	run("import(ops-copy)", cmdImport, capPath, "-memory", "ops-copy")
-	copyTree := run("tree(ops-copy)", cmdTree, "ops-copy")
-	if !strings.Contains(copyTree, "notes/log.md") || !strings.Contains(copyTree, "policy.md") {
-		t.Fatalf("imported memory `ops-copy` missing expected files:\n%s", copyTree)
-	}
 }
 
 func TestGitStyleMemoryCLIEndToEnd(t *testing.T) {
@@ -319,7 +312,7 @@ func TestGitStyleMemoryCLIEndToEnd(t *testing.T) {
 	for _, wantSub := range []string{
 		"list", "switch", "commit", "remember", "log", "show", "diff",
 		"tree", "rm", "forget", "branch", "merge", "tag",
-		"checkout", "export", "import", "recall", "anchor",
+		"checkout", "export", "recall", "anchor",
 	} {
 		if !strings.Contains(memHelp, wantSub) {
 			t.Fatalf("missing Git memory subcommand %q in printMemUsage()", wantSub)
@@ -342,7 +335,7 @@ func TestGitStyleMemoryCLILiveDaemonParity(t *testing.T) {
 
 	const apiTok = "test-api-tok-git-cli"
 	const opTok = "test-op-tok-git-cli"
-	app, err := server.NewApp(rt.mem, rt.mkt, server.Config{
+	app, err := server.NewApp(rt.mem, server.Config{
 		DataDir:       dir,
 		APIToken:      apiTok,
 		OperatorToken: opTok,

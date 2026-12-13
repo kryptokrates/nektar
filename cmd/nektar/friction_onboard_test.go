@@ -96,24 +96,6 @@ func TestCmdDoctorAndStatusDoNotCreateDBOnUninitializedDir(t *testing.T) {
 	}
 }
 
-func TestFormatHookMemoryBulletsCompactFormat(t *testing.T) {
-	out := formatHookMemoryBullets("nektar prefetch", map[string]any{
-		"items": []map[string]any{
-			{"shard": "welcome", "seq": 1, "text": "Nektar stores verifiable memory."},
-			{"shard": "ops", "seq": 4, "text": "API runs on port 8080."},
-		},
-	})
-	if !strings.Contains(out, "- [welcome:1] Nektar stores verifiable memory.") {
-		t.Fatalf("missing formatted welcome bullet: %q", out)
-	}
-	if !strings.Contains(out, "- [ops:4] API runs on port 8080.") {
-		t.Fatalf("missing formatted ops bullet: %q", out)
-	}
-	if strings.Contains(out, `{"items"`) {
-		t.Fatalf("hook output must not dump raw JSON blob: %q", out)
-	}
-}
-
 // TestOnboardingInstallAndDocsFrictionRatchets guards against regressions on F-01, F-02, F-07, and F-12.
 func TestOnboardingInstallAndDocsFrictionRatchets(t *testing.T) {
 	root := filepath.Join("..", "..")

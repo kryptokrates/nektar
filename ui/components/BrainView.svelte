@@ -3,10 +3,8 @@
   import { DropdownMenu } from 'bits-ui'
   import { toast } from 'svelte-sonner'
   import {
-    Activity,
     BookOpen,
     CheckCircle2,
-    Code2,
     Copy,
     Download,
     KeyRound,
@@ -20,8 +18,6 @@
   } from '../lib/icons'
   import {
     companionApi,
-    type CompanionAccessLog,
-    type CompanionClient,
     type CompanionDoorsResponse,
     type CompanionNote,
     type CompanionSpace,
@@ -32,7 +28,6 @@
   import SideDrawer from './ui/SideDrawer.svelte'
   import XRayAccordion from './ui/XRayAccordion.svelte'
   import EscalationQueueBanner from './EscalationQueueBanner.svelte'
-  import BrainAppsDrawer from './BrainAppsDrawer.svelte'
   import BrainSecretsDrawer from './BrainSecretsDrawer.svelte'
 
   interface Props {
@@ -70,13 +65,9 @@
   let handoffSeq = $state(0)
   let hasHandoffNote = $state(false)
 
-  let clients = $state<CompanionClient[]>([])
-  let accessLogs = $state<CompanionAccessLog[]>([])
-  let busyClient = $state<string | null>(null)
   let doorsData = $state<CompanionDoorsResponse | null>(null)
 
   // Calm SideDrawers (matches LawBookView & AuditLedgerView rhythm)
-  let appsDrawerOpen = $state(false)
   let secretsDrawerOpen = $state(false)
   let addNoteDrawerOpen = $state(false)
   let selectedNote = $state<CompanionNote | null>(null)
@@ -107,14 +98,8 @@
 
   async function loadConnectedData() {
     try {
-      const [spRes, clRes, logRes] = await Promise.all([
-        companionApi.listSpaces(),
-        companionApi.dockClients(),
-        companionApi.accessLog(30)
-      ])
+      const spRes = await companionApi.listSpaces()
       spaces = spRes.spaces ?? []
-      clients = clRes.clients ?? []
-      accessLogs = logRes.entries ?? []
       if (!selectedSpace && spaces.length > 0) {
         selectedSpace = spaces[0].repo
       }
@@ -233,24 +218,6 @@
     }
   }
 
-  async function toggleClient(c: CompanionClient) {
-    busyClient = c.id
-    try {
-      const res = await companionApi.dockApply({ clients: [c.id], uninstall: c.docked })
-      const first = res.results?.[0]
-      if (first?.error) {
-        toast.error(`${c.label}: ${first.error}`)
-      } else {
-        toast.success(`${c.label} ${c.docked ? 'disconnected' : 'connected'}`)
-      }
-      await loadConnectedData()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      busyClient = null
-    }
-  }
-
   async function handleImportDoors(envText: string): Promise<boolean> {
     busy = true
     try {
@@ -325,7 +292,6 @@
     }
   })
 
-  const connectedClientsCount = $derived(clients.filter((c) => c.docked).length)
   const doorCount = $derived(Object.keys(doorsData?.hall?.doors ?? {}).length)
   const gitRemoteSnippet = $derived(
     `git remote add nektar nektar://${selectedSpace || 'my-brain'}\ngit push nektar main`
@@ -347,25 +313,15 @@
       <h1 class="m-0 text-[24px] font-bold tracking-tight text-[var(--ink)]">Memory</h1>
       <p class="mt-1 mb-0 text-[14px] text-[var(--mut)]">
         {#if status?.connected}
-          {spaces.length} {spaces.length === 1 ? 'space' : 'spaces'} · {notes.length} {notes.length === 1 ? 'note' : 'notes'} · Connected (v{status.version ?? '0.3.4'}) ✓
+          {spaces.length} {spaces.length === 1 ? 'space' : 'spaces'} · {notes.length} {notes.length === 1 ? 'note' : 'notes'} · Hermes Memory (v{status.version ?? '0.1.0'}) ✓
         {:else}
-          Encrypted, Git-versioned Markdown notes for your AI agents.
+          Encrypted, Git-versioned Markdown notes for Hermes.
         {/if}
       </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2.5">
       {#if status?.connected}
-        <Button variant="secondary" size="sm" onclick={() => (appsDrawerOpen = true)}>
-          <Activity size={15} />
-          <span>Apps</span>
-          {#if connectedClientsCount > 0}
-            <span class="rounded-full bg-[var(--surf2)] px-1.5 py-0.2 text-[11px] font-semibold text-[var(--ink2)] num">
-              {connectedClientsCount}
-            </span>
-          {/if}
-        </Button>
-
         <Button variant="secondary" size="sm" onclick={() => (secretsDrawerOpen = true)}>
           <KeyRound size={15} />
           <span>Secrets</span>
@@ -448,7 +404,7 @@
       <div class="space-y-1">
         <p class="m-0 text-[16px] font-semibold text-[var(--ink)]">Start your local Memory companion</p>
         <p class="mx-auto max-w-[46ch] m-0 text-[14px] text-[var(--mut)]">
-          Run <code class="font-mono">nektar-memory</code> locally to browse Markdown notes, connect Hermes or Claude, and manage sealed secrets right here.
+          Run <code class="font-mono">nektar-memory</code> locally to browse Hermes Markdown notes and manage sealed secrets right here.
         </p>
       </div>
       <div class="mx-auto flex max-w-[420px] items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--surf2)] px-3.5 py-2">
@@ -666,16 +622,6 @@
     </div>
   </form>
 </SideDrawer>
-
-<!-- SideDrawer: Connected AI Apps -->
-<BrainAppsDrawer
-  bind:open={appsDrawerOpen}
-  onOpenChange={(o) => (appsDrawerOpen = o)}
-  {clients}
-  {accessLogs}
-  {busyClient}
-  onToggleClient={toggleClient}
-/>
 
 <!-- SideDrawer: Secret Doors & Devices -->
 <BrainSecretsDrawer

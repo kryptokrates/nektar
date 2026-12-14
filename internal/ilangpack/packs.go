@@ -94,6 +94,18 @@ var canonicalPackOrder = []packDescriptor{
 		requireQuorum:        false,
 		maxExternalClearance: 50,
 	},
+	{
+		id:                   "community_md_pool",
+		file:                 "packs/community_md_pool.ilang",
+		label:                "Community MD Pool (Anti-Poisoning)",
+		region:               "Bitcoin Community Pool",
+		jurisdiction:         "COMMUNITY_MD_POOL",
+		summary:              "Anti-poisoning guardrails for micropayment-scored .md knowledge pools: requires settled SPV & multi-payer quorum, caps pool clearance at <= L25, and blocks writes to soul/ or handoff/CURRENT.md.",
+		requireSettledSPV:    true,
+		minKeyEpoch:          1,
+		requireQuorum:        true,
+		maxExternalClearance: 25,
+	},
 }
 
 // CompileAndValidate lowers an iLang v5.0 source document into Mangle atoms, Law Book rules, and PolicyDAG clauses,
@@ -146,7 +158,7 @@ func CompileAndValidate(src string, opts ilangcore.CompileOptions) (*ilangcore.C
 	return unit, nil
 }
 
-// ListPacks compiles and returns all 4 canonical embedded .ilang compliance modules.
+// ListPacks compiles and returns all canonical embedded .ilang compliance & safety modules.
 func ListPacks() ([]PackSpec, error) {
 	out := make([]PackSpec, 0, len(canonicalPackOrder))
 	for _, desc := range canonicalPackOrder {
@@ -159,7 +171,7 @@ func ListPacks() ([]PackSpec, error) {
 	return out, nil
 }
 
-// GetPack returns a single compiled canonical .ilang compliance pack by ID (e.g. "soul_baseline", "eu_gdpr", "ch_finma", "us_soc2").
+// GetPack returns a single compiled canonical .ilang compliance pack by ID (e.g. "soul_baseline", "eu_gdpr", "ch_finma", "us_soc2", "community_md_pool").
 func GetPack(id string) (*PackSpec, error) {
 	normID := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", "_"))
 	for _, desc := range canonicalPackOrder {
@@ -167,7 +179,7 @@ func GetPack(id string) (*PackSpec, error) {
 			return loadPackDescriptor(desc)
 		}
 	}
-	return nil, fmt.Errorf("ilangpack: unknown compliance pack %q (expected soul_baseline, eu_gdpr, ch_finma, or us_soc2)", id)
+	return nil, fmt.Errorf("ilangpack: unknown compliance pack %q (expected soul_baseline, eu_gdpr, ch_finma, us_soc2, or community_md_pool)", id)
 }
 
 func loadPackDescriptor(desc packDescriptor) (*PackSpec, error) {

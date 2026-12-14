@@ -189,7 +189,7 @@ go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .
 
 | Guide | What it covers |
 |---|---|
-| [examples/gate-60s](examples/gate-60s/README.md) &middot; [examples/vault-1000sat](examples/vault-1000sat/README.md) &middot; [examples/proofgated-api](examples/proofgated-api) | 60-second runnable demos for tool blocking, 2-of-2 spend vaults, and proof-gated HTTP APIs. |
+| [examples/gate-60s](examples/gate-60s/README.md) &middot; [examples/vault-1000sat](examples/vault-1000sat/README.md) &middot; [examples/proofgated-api](examples/proofgated-api) &middot; [examples/community-md-pool](examples/community-md-pool/README.md) | 60-second runnable demos for tool blocking, 2-of-2 spend vaults, proof-gated HTTP APIs, and an anti-poisoning community `.md` knowledge pool with micropayment reputation. |
 | [nektar.run/docs](https://nektar.run/docs) &middot; [nektar.run/verify](https://nektar.run/verify) &middot; [nektar.run/llm.txt](https://nektar.run/llm.txt) | Plain-English web docs, offline browser verifier, and complete agent manual. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) &middot; [docs/PROOFS.md](docs/PROOFS.md) &middot; [docs/OPERATIONS.md](docs/OPERATIONS.md) | Deep-dive architecture, cryptographic proofs, and production operations. |
 | [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) &middot; [SECURITY.md](SECURITY.md) | Threat model, key custody boundaries, and security reporting. |

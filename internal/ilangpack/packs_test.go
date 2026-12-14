@@ -11,8 +11,8 @@ func TestEmbeddedPacksCompileAndEnforcePolicyDAG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListPacks: %v", err)
 	}
-	if len(packs) != 4 {
-		t.Fatalf("expected 4 embedded packs, got %d", len(packs))
+	if len(packs) != 5 {
+		t.Fatalf("expected 5 embedded packs, got %d", len(packs))
 	}
 
 	var allRules []string
@@ -76,5 +76,35 @@ func TestEmbeddedPacksCompileAndEnforcePolicyDAG(t *testing.T) {
 		"ilang_mode": "M5",
 	}); err != nil || !allow {
 		t.Fatalf("expected SOUL Baseline M5 to pass PolicyDAG so Adjudicate routes it to Attended ESCALATE, got allow=%v err=%v", allow, err)
+	}
+
+	// 4. Community MD Pool anti-poisoning pack: requires settled SPV + quorum, caps external disclosure at L25,
+	//    and blocks writes to soul/ or handoff/CURRENT.md.
+	if allow, err := dag.AuthorizeWithContext(owner, "disclose", resL25, map[string]string{
+		"jurisdiction":  "COMMUNITY_MD_POOL",
+		"spv_settled":   "true",
+		"quorum_signed": "false",
+	}); err != nil || allow {
+		t.Fatalf("expected COMMUNITY_MD_POOL without quorum to be denied, got allow=%v err=%v", allow, err)
+	}
+	if allow, err := dag.AuthorizeWithContext(owner, "disclose", resL50, map[string]string{
+		"jurisdiction":  "COMMUNITY_MD_POOL",
+		"spv_settled":   "true",
+		"quorum_signed": "true",
+	}); err != nil || allow {
+		t.Fatalf("expected COMMUNITY_MD_POOL L50 disclosure to be denied, got allow=%v err=%v", allow, err)
+	}
+	if allow, err := dag.AuthorizeWithContext(owner, "read", resL25, map[string]string{
+		"ilang_verb":  "WRIT",
+		"gate_target": "/workspace/soul/soul.md",
+	}); err != nil || allow {
+		t.Fatalf("expected COMMUNITY_MD_POOL WRIT to soul/ to be denied, got allow=%v err=%v", allow, err)
+	}
+	if allow, err := dag.AuthorizeWithContext(owner, "disclose", resL25, map[string]string{
+		"jurisdiction":  "COMMUNITY_MD_POOL",
+		"spv_settled":   "true",
+		"quorum_signed": "true",
+	}); err != nil || !allow {
+		t.Fatalf("expected COMMUNITY_MD_POOL L25 settled+quorum to be permitted, got allow=%v err=%v", allow, err)
 	}
 }

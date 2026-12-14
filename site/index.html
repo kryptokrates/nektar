@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>nektar · Robot Judge &amp; Proof-Carrying Datalog Merkle Automaton</title>
-    <meta name="description" content="One static Go binary. Deterministic Google Mangle Datalog. CLKA v3 GGM KeyRings. Offline cryptographic receipts on BSV." />
+    <title>nektar · Verifiable Rules, Spend Limits &amp; Encrypted Memory for AI Agents</title>
+    <meta name="description" content="Set hard safety rules, cap AI spending, and keep encrypted Markdown memory — with tamper-proof receipts anyone can verify offline." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
-    <meta property="og:title" content="nektar · Robot Judge &amp; Proof-Carrying Datalog Merkle Automaton" />
-    <meta property="og:description" content="Zero-LLM deterministic adjudication, CLKA v3 GGM KeyRings, Output-as-a-Compiler, and offline single-engine WASM .receipt.json proofs." />
+    <meta property="og:title" content="nektar · Verifiable Rules, Spend Limits &amp; Encrypted Memory for AI Agents" />
+    <meta property="og:description" content="Hard safety rules, spend limits, and encrypted Markdown memory for AI agents — with tamper-proof receipts anyone can verify offline." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -37,7 +37,7 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Pure deterministic proof-carrying Datalog Merkle Automaton (Robot Judge) & Autonomous Agent Safety Governor (v0.6.1) anchored on BSV with CLKA v3 GGM KeyRings, BRC-179/181/326 governance, 2-of-2 BSV Spend Vaults, Judge-gated Just-in-Time bsecret:// Doors, stateless PreToolUse gating, zero-reflect Output-as-a-Compiler, unified 5-tab Console with sovereign Working Brain (nektar-memory v0.3.0), and standalone offline-verifiable .receipt.json and Law Book .zip proofs.",
+        "description": "Local-first safety rules, spend limits, and encrypted Markdown memory for AI agents (nektar v0.6.1 & nektar-memory v0.3.3), with tamper-proof offline receipts (.receipt.json and signed .zip archives). Powered under the hood by Google Mangle Datalog, CLKA v3 time-bounded encryption, 2-of-2 BSV Spend Vaults, and automatic 0-sat multi-hub timestamping.",
         "softwareVersion": "0.6.1",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
@@ -73,28 +73,28 @@
     <!-- Right-Edge Scroll Chapter Rail -->
     <nav class="chapter-rail" aria-label="Story chapters">
       <button type="button" class="chapter-dot on" data-jump="ch-0"><span class="lbl">Overview</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">1-Byte Proof</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">KeyRing Gate</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">3 Gates</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Verify &amp; Demos</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">Tamper Check</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Private Vault</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">Pick Your Goal</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Verify Offline</span><span class="pip"></span></button>
     </nav>
 
     <main class="story-main" id="story-main">
       <!-- CHAPTER 0: Opening Hero -->
       <section class="chapter chapter-center" id="ch-0" data-chapter="0">
         <div class="hero-clearing">
-          <h1 class="story-h1">Verdicts your AI can <span class="accent">prove.</span></h1>
-          <p class="story-lead">One Go binary (v0.6.1). Deterministic Mangle Datalog. 2-of-2 BSV Spend Vaults, JIT Doors &amp; offline proofs.</p>
+          <h1 class="story-h1">Prove what your AI <span class="accent">decides &amp; remembers.</span></h1>
+          <p class="story-lead">Hard safety rules, spend limits, and encrypted Markdown memory — free to start, no wallet required, verifiable offline.</p>
 
           <div class="hero-install-bar" aria-label="Install Nektar">
             <div class="inst-controls">
               <div class="seg" role="tablist" aria-label="Platform">
                 <button type="button" id="os-unix" class="on">macOS / Linux</button>
                 <button type="button" id="os-win">Windows</button>
-                <button type="button" id="os-docker">Docker</button>
-                <button type="button" id="os-agent">Paste to Agent</button>
+                <button type="button" id="os-hermes">Hermes Agent</button>
+                <button type="button" id="os-agent">Paste to AI</button>
               </div>
-              <a class="cta-link" style="font-size: 13.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">Checksums →</a>
+              <a class="cta-link" style="font-size: 13.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">Releases →</a>
             </div>
             <div class="inst-cmd-row">
               <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
@@ -103,11 +103,11 @@
           </div>
 
           <div class="hero-sub-links">
-            <a href="#ch-1">Watch 1-byte tamper detection ↓</a>
+            <a href="#ch-1">See how tamper detection works ↓</a>
             <span aria-hidden="true">·</span>
-            <a href="/docs">Docs &amp; Glass Wall stack →</a>
+            <a href="/docs">Plain-English Docs →</a>
             <span aria-hidden="true">·</span>
-            <a href="/verify?sample=1">Live verifier →</a>
+            <a href="/verify?sample=1">Check a sample receipt →</a>
           </div>
         </div>
       </section>
@@ -115,26 +115,26 @@
       <!-- CHAPTER 1: Self-Playing Save -> Lock -> Change 1 Byte -> Verify Animation + 3D Merkle Pyramid -->
       <section class="chapter chapter-left" id="ch-1" data-chapter="1">
         <div class="chapter-panel chapter-panel-wide" id="panel-merkle" data-panel="1">
-          <h2>Save. Lock. Change 1 byte. Caught.</h2>
+          <h2>Save. Seal. Change 1 character. Caught.</h2>
 
           <!-- Interactive 4-Step Auto-Advancing Timeline -->
           <div class="anim-steps" role="tablist" aria-label="Proof animation stages">
             <button type="button" class="anim-step on" data-stage="0">1. Save</button>
-            <button type="button" class="anim-step" data-stage="1">2. Lock</button>
-            <button type="button" class="anim-step" data-stage="2">3. Change</button>
-            <button type="button" class="anim-step" data-stage="3">4. Verify</button>
+            <button type="button" class="anim-step" data-stage="1">2. Seal</button>
+            <button type="button" class="anim-step" data-stage="2">3. Tamper</button>
+            <button type="button" class="anim-step" data-stage="3">4. Caught</button>
           </div>
 
           <!-- Live Animated Fact Box -->
           <div class="anim-note-box" id="anim-note-box">
             <div class="anim-note-head">
-              <span class="mono">finance · Law Book #2</span>
+              <span class="mono">finance · rule #2</span>
               <span class="anim-lock-state" id="anim-lock-state">
                 <svg id="anim-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="5" y="11" width="14" height="10" rx="2" />
                   <path d="M8 11V7a4 4 0 0 1 8 0v4" />
                 </svg>
-                <span id="anim-lock-lbl">Asserting atom...</span>
+                <span id="anim-lock-lbl">Saving rule...</span>
               </span>
             </div>
             <p class="anim-note-text mono" id="anim-note-text"></p>
@@ -143,17 +143,17 @@
           <!-- Real Web Crypto SHA-256d Avalanche Diff -->
           <div class="hash-diff-wrap mono">
             <div class="hash-diff-row" id="diff-row-locked">
-              <span class="h-lbl">Locked root</span>
-              <span class="h-val" id="diff-val-locked">waiting for anchor...</span>
+              <span class="h-lbl">Sealed fingerprint</span>
+              <span class="h-val" id="diff-val-locked">waiting for timestamp...</span>
             </div>
             <div class="hash-diff-row" id="diff-row-live">
-              <span class="h-lbl">Live verify</span>
+              <span class="h-lbl">Current check</span>
               <span class="h-val" id="diff-val-live">computing...</span>
             </div>
           </div>
 
           <div class="anim-verdict">
-            <span class="anim-verdict-msg" id="anim-verdict-msg">Step 1: Signing note locally...</span>
+            <span class="anim-verdict-msg" id="anim-verdict-msg">Step 1: Signing rule locally...</span>
             <div class="anim-controls">
               <button type="button" class="copy-mini" id="anim-play-btn">Pause</button>
               <button type="button" class="copy-mini" id="anim-replay-btn">Replay</button>
@@ -162,33 +162,34 @@
         </div>
       </section>
 
-      <!-- CHAPTER 2: Cryptographic CLKA v3 GGM KeyRing Gate -->
+      <!-- CHAPTER 2: Private Vault / Cryptographic Access Control -->
       <section class="chapter chapter-right" id="ch-2" data-chapter="2">
         <div class="chapter-panel" data-panel="2">
-          <h2>Math enforces clearance.</h2>
-          <p><code>CLKA v3</code> GGM binary-HKDF <code>KeyRing</code>s bound tiers and epochs cryptographically — zero master-key fallback inside adjudication.</p>
+          <h2>Private notes stay locked — even from your AI.</h2>
+          <p>Sensitive rules and notes are encrypted with time-limited access keys. Without a valid key, no AI agent or backup server can read them — enforced by math, not promises.</p>
 
-          <div class="seg" role="tablist" aria-label="Clearance level">
-            <button type="button" id="vault-l0" class="on">Untrusted Agent (L0)</button>
-            <button type="button" id="vault-l80">Authorized KeyRing (L80)</button>
+          <div class="seg" role="tablist" aria-label="Access key state">
+            <button type="button" id="vault-l0" class="on">No Key (Locked)</button>
+            <button type="button" id="vault-l80">Valid Access Key</button>
           </div>
 
-          <pre class="mini-out mono amber" id="vault-preview">&lt;!-- clka:v3 ggm tier=80 epoch=[0..10] sha256=8198001a9971... --&gt;</pre>
+          <pre class="mini-out mono amber" id="vault-preview">[LOCKED — encrypted with CLKA v3 key ring]
+sha256=8198001a9971b88d...</pre>
         </div>
       </section>
 
-      <!-- CHAPTER 3: Three Turnkey Enforcement Gates & Glass Wall Stack -->
+      <!-- CHAPTER 3: Pick Your Goal -->
       <section class="chapter chapter-left" id="ch-3" data-chapter="3">
         <div class="chapter-panel" data-panel="3">
-          <h2>Three gates. Zero bypass.</h2>
-          <p>Hard-gate Claude, Cursor, Codex, and Hermes tools via <code>nektar gate</code>, protect APIs via <code>pkg/proofgate</code>, cap BSV spends via 2-of-2 BRC-181 Vaults, or bridge <code>Mem-Forever</code> brains over <code>nektar://</code>.</p>
+          <h2>Pick your goal. Start in 60 seconds.</h2>
+          <p>Use Nektar to block risky AI tool calls, cap agent spending, give Hermes or Claude encrypted Markdown memory, protect HTTP APIs, or run your own public timestamp Hub.</p>
 
-          <div class="seg" role="tablist" aria-label="Choose enforcement gate">
-            <button type="button" class="on" data-dock="claude">Gate 60s</button>
-            <button type="button" data-dock="cursor">Vault 1k</button>
-            <button type="button" data-dock="codex">Hermes</button>
-            <button type="button" data-dock="vscode">API Proxy</button>
-            <button type="button" data-dock="project">Mem-Forever</button>
+          <div class="seg" role="tablist" aria-label="Choose your goal">
+            <button type="button" class="on" data-dock="claude">Block Bad Tools</button>
+            <button type="button" data-dock="cursor">Cap AI Spending</button>
+            <button type="button" data-dock="codex">Hermes Memory</button>
+            <button type="button" data-dock="vscode">Protect APIs</button>
+            <button type="button" data-dock="project">Run a Hub</button>
           </div>
 
           <div class="mini-cmd">
@@ -201,17 +202,21 @@
       <!-- CHAPTER 4: Verify Offline & Get Started -->
       <section class="chapter chapter-center" id="ch-4" data-chapter="4">
         <div class="closing-panel">
-          <h2>Verify offline. Trust nobody.</h2>
-          <p>Hand <code>verdict.receipt.json</code> or a signed Law Book <code>.zip</code> to any auditor. Verified offline in <code>verifycore.wasm</code> with the same canonical Google Mangle engine.</p>
+          <h2>Don't trust screenshots. Check the receipt.</h2>
+          <p>Send a <code>verdict.receipt.json</code> or signed <code>.zip</code> backup to anyone. They can verify it 100% offline in their browser or terminal — no account, no server, no trust required.</p>
 
-          <pre class="closing-code mono">nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
+          <pre class="closing-code mono"># 1. Save a spending limit and role
+nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
+# 2. Add a rule (must be under the limit and not revoked)
 nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+# 3. Check an action and export a tamper-proof receipt
 nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
+# 4. Verify the receipt offline anywhere
 nektar verify verdict.receipt.json</pre>
 
           <div class="closing-actions">
-            <a class="story-cta" href="/verify?sample=1">Try live .receipt.json verifier →</a>
-            <a class="cta-link" href="/docs">Docs &amp; Commands →</a>
+            <a class="story-cta" href="/verify?sample=1">Check a sample receipt in your browser →</a>
+            <a class="cta-link" href="/docs">Read the Plain-English Docs →</a>
           </div>
         </div>
       </section>
@@ -295,20 +300,20 @@ nektar verify verdict.receipt.json</pre>
       const CMDS = {
         unix: 'curl -fsSL https://nektar.run/install.sh | sh',
         win: 'irm https://nektar.run/install.ps1 | iex',
-        docker: 'docker run -d --name nektar -p 127.0.0.1:18420:18420 -e NEKTAR_HTTP_LISTEN=0.0.0.0:18420 -v nektar_main:/data ghcr.io/kryptokrates/nektar:edge',
-        agent: 'Read https://nektar.run/llm.txt, install Nektar v0.6.1, run go run ./examples/gate-60s and go run ./examples/vault-1000sat, and verify my first verdict.receipt.json.'
+        hermes: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup',
+        agent: 'Read https://nektar.run/llms.txt, help me pick nektar or nektar-memory, install it, and verify my first offline receipt.'
       };
       let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
       const cmdEl = document.getElementById('inst-cmd');
       const copyBtn = document.getElementById('copy-btn');
 
       function syncOS() {
-        ['unix', 'win', 'docker', 'agent'].forEach((k) => {
+        ['unix', 'win', 'hermes', 'agent'].forEach((k) => {
           document.getElementById('os-' + k).classList.toggle('on', os === k);
         });
         cmdEl.textContent = CMDS[os];
       }
-      ['unix', 'win', 'docker', 'agent'].forEach((k) => {
+      ['unix', 'win', 'hermes', 'agent'].forEach((k) => {
         document.getElementById('os-' + k).addEventListener('click', () => { os = k; syncOS(); });
       });
       copyBtn.addEventListener('click', async () => {
@@ -437,35 +442,35 @@ nektar verify verdict.receipt.json</pre>
           animNoteText.innerHTML = FULL_ORIG.slice(0, typeChars) + '<span class="anim-cursor"></span>';
           diffRowLocked.className = 'hash-diff-row';
           diffRowLive.className = 'hash-diff-row';
-          diffValLocked.textContent = 'pending 20s batch anchor...';
-          diffValLive.textContent = typeChars < FULL_ORIG.length ? 'hashing keystrokes...' : fmtHash24(realOrigRoot);
+          diffValLocked.textContent = 'waiting for 20s automatic timestamp...';
+          diffValLive.textContent = typeChars < FULL_ORIG.length ? 'computing fingerprint...' : fmtHash24(realOrigRoot);
           animVerdictMsg.className = 'anim-verdict-msg amber';
-          animVerdictMsg.textContent = '1. Ground atom signed and hashed with SHA-256d';
+          animVerdictMsg.textContent = '1. Rule saved locally and given a unique fingerprint';
         } else if (phase === 1) {
           animNoteBox.className = 'anim-note-box locked';
           animLockState.className = 'anim-lock-state';
           animLockIcon.innerHTML = SVG_LOCK_SHUT;
-          animLockLbl.textContent = '2. Locked · Block #894,124';
+          animLockLbl.textContent = '2. Sealed · Block #894,124';
           animNoteText.textContent = FULL_ORIG;
           diffRowLocked.className = 'hash-diff-row ok';
           diffRowLive.className = 'hash-diff-row ok';
           diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           animVerdictMsg.className = 'anim-verdict-msg ok';
-          animVerdictMsg.textContent = '2. Merkle root locked on Bitcoin via NektarAnchor';
+          animVerdictMsg.textContent = '2. Fingerprint timestamped on the public ledger (only the hash leaves your machine)';
         } else if (phase === 2) {
           animNoteBox.className = 'anim-note-box' + (rogueInserted ? ' bad' : ' locked');
           animLockState.className = 'anim-lock-state' + (rogueInserted ? ' bad' : '');
           animLockIcon.innerHTML = SVG_LOCK_OPEN;
-          animLockLbl.textContent = rogueInserted ? '3. 1 byte sneaked in!' : '3. Someone edits the file...';
+          animLockLbl.textContent = rogueInserted ? '3. 1 character altered!' : '3. Someone edits the file...';
           if (rogueInserted) {
             animNoteText.innerHTML = ORIG_PREFIX + '<span class="byte-rogue">0</span><span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
             diffRowLocked.className = 'hash-diff-row';
             diffRowLive.className = 'hash-diff-row bad';
             diffValLocked.textContent = fmtHash24(realOrigRoot);
-            diffValLive.textContent = 'recomputing SHA-256d...';
+            diffValLive.textContent = 'rechecking fingerprint...';
             animVerdictMsg.className = 'anim-verdict-msg bad';
-            animVerdictMsg.textContent = '3. One character changed (500 → 5000)';
+            animVerdictMsg.textContent = '3. One zero added secretly (500 → 5000)';
           } else {
             animNoteText.innerHTML = ORIG_PREFIX + '<span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
             diffRowLocked.className = 'hash-diff-row';
@@ -473,33 +478,33 @@ nektar verify verdict.receipt.json</pre>
             diffValLocked.textContent = fmtHash24(realOrigRoot);
             diffValLive.textContent = fmtHash24(realOrigRoot);
             animVerdictMsg.className = 'anim-verdict-msg amber';
-            animVerdictMsg.textContent = '3. Attacker silently alters the stored record...';
+            animVerdictMsg.textContent = '3. Someone quietly tries to change the saved limit...';
           }
         } else if (phase === 3) {
           const diff = renderHexDiff(realOrigRoot, realBadRoot);
           animNoteBox.className = 'anim-note-box bad';
           animLockState.className = 'anim-lock-state bad';
           animLockIcon.innerHTML = SVG_SHIELD_BAD;
-          animLockLbl.textContent = '4. DEVIATION CAUGHT';
+          animLockLbl.textContent = '4. TAMPERING CAUGHT';
           animNoteText.innerHTML = ORIG_PREFIX + '<span class="byte-rogue">0</span>' + ORIG_SUFFIX;
           diffRowLocked.className = 'hash-diff-row';
           diffRowLive.className = 'hash-diff-row bad';
           diffValLocked.textContent = fmtHash24(realOrigRoot);
           diffValLive.innerHTML = diff.html;
           animVerdictMsg.className = 'anim-verdict-msg bad';
-          animVerdictMsg.textContent = '1 byte changed → ' + diff.pct + '% of root flipped (' + realVerifyMs + ' ms)';
+          animVerdictMsg.textContent = '1 character changed → ' + diff.pct + '% of fingerprint broke (' + realVerifyMs + ' ms)';
         } else {
           animNoteBox.className = 'anim-note-box verified';
           animLockState.className = 'anim-lock-state ok';
           animLockIcon.innerHTML = SVG_SHIELD_OK;
-          animLockLbl.textContent = 'Verified · Unaltered';
+          animLockLbl.textContent = 'Verified · Unchanged';
           animNoteText.textContent = FULL_ORIG;
           diffRowLocked.className = 'hash-diff-row ok';
           diffRowLive.className = 'hash-diff-row ok';
           diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           animVerdictMsg.className = 'anim-verdict-msg ok';
-          animVerdictMsg.textContent = 'Restored to 500 → exact root match (' + realVerifyMs + ' ms)';
+          animVerdictMsg.textContent = 'Restored to 500 → exact match (' + realVerifyMs + ' ms)';
         }
       }
 
@@ -549,10 +554,10 @@ nektar verify verdict.receipt.json</pre>
         vaultL80.classList.toggle('on', open);
         if (open) {
           vaultPreview.className = 'mini-out mono ok';
-          vaultPreview.textContent = '[L80 KEYRING DECRYPTED]\ntx_limit("eur", 5000) · PROVEN';
+          vaultPreview.textContent = '[UNLOCKED WITH VALID TIME-LIMITED KEY]\ntx_limit("eur", 5000) · VERIFIED';
         } else {
           vaultPreview.className = 'mini-out mono amber';
-          vaultPreview.textContent = '<!-- clka:v3 ggm tier=80 epoch=[0..10]\n     sha256=8198001a9971b88d... -->';
+          vaultPreview.textContent = '[LOCKED — encrypted with CLKA v3 key ring]\nsha256=8198001a9971b88d...';
         }
       }
       vaultL0.addEventListener('click', () => setVaultUnlocked(false, true));
@@ -567,9 +572,9 @@ nektar verify verdict.receipt.json</pre>
       const DOCK_CMDS = {
         claude: 'go run ./examples/gate-60s',
         cursor: 'go run ./examples/vault-1000sat',
-        codex: 'nektar gate -client hermes -mode strict',
+        codex: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup',
         vscode: 'nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request',
-        project: 'git remote add nektar nektar://my-brain && git push nektar main'
+        project: 'nektar hub up --domain overlay.example.com'
       };
       const dockCmdEl = document.getElementById('dock-cmd');
       const dockCopyBtn = document.getElementById('dock-copy');

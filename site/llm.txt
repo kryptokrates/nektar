@@ -1,145 +1,205 @@
-# Nektar v0.6.1 — Robot Judge, Enforcement Gates & Sovereign Working Brain Manual (llm.txt)
+# Nektar Complete Agent & Operator Manual (v0.6.1 / nektar-memory v0.3.3 / nektar-core v0.2.4)
 
-> **3-Layer Glass Wall Protocol Stack** grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246) and the pure-Go **LightBSV** stack:
-> 1. **Inside the Glass Wall (`nektar v0.6.1` on `:18420`):** Zero-CGO, zero-LLM, zero-vector deterministic proof-carrying Google Mangle (`codeberg.org/TauCeti/mangle-go`) Datalog Merkle Automaton (`assert → rule → adjudicate → verify`), serving the **unified 5-tab Svelte 5 Console** (`Rules · Check · History · Verify · Brain`), 3 turnkey enforcement gates (`pkg/proofgate`, 2-of-2 BSV Spend Vaults with BRC-181/BRC-326 + attended `ESCALATE`, stateless `nektar gate`), and the zero-trusted-boolean Just-in-Time `bsecret://` Door Gate (`POST /v1/doors/adjudicate`).
-> 2. **Outside the Glass Wall (`nektar-memory v0.3.0` headless on `:18422` + `nektar-hermes v0.6.1`):** Sovereign `Mem-Forever` compatible Git Markdown brain with cryptographic BRC-100 provenance (`by:owner_confirmed` + ECDSA `sig:<hex>`), immutable Owner `::BOUNDARY{}` guardrails, monotonic `handoff_seq` anti-replay ratchets, import quarantine, 1-command `doors harvest` (`{{DOOR}}` → `bsecret://`), Dual-Remote `pre-push-check` (blocking `PUBLIC` GitHub/Gitee repos and scanning `log/**`), zero-hook `git-remote-nektar` (`nektar://`), 100% offline SHA-256-pinned MIT iLang (`f_v5`), and Hermes `NektarMemoryProvider`.
-> 3. **Zero-Trust Offline Verifier (`verifycore.wasm` — `5.30 MiB` Brotli):** One single canonical `mangle-go` engine compiled identically into CLI, server, and browser WASM verifying `.receipt.json` `AuditBundle`s and signed Law Book `.zip` (`nektar-lawbook/v1`) snapshots 100% offline.
-
-- Website: https://nektar.run/
-- Interactive Docs, CLI, MCP & REST Reference: https://nektar.run/docs
-- Standalone `.receipt.json` & Signed Law Book `.zip` Offline WASM Verifier: https://nektar.run/verify
-- Short Index: https://nektar.run/llms.txt
-- Mirror of this Full Manual: https://nektar.run/llms-full.txt
-- Privacy & Terms: https://nektar.run/privacy · https://nektar.run/terms
-- Source Repository (MIT): https://github.com/kryptokrates/nektar
+> Read this first: Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`):
+> 1. **`nektar-memory` (v0.3.3)** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, Claude, Cursor, Codex, Gemini).
+> 2. **`nektar` (v0.6.1)** — Deterministic Rule Engine ("Robot Judge"), tool blocker, 2-of-2 spend vaults, offline receipt verifier, and Hub server.
+>
+> Everything works locally and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
 
 ---
 
-## 1. Core Vocabulary & Mandatory Honesty Rule
+## 1. Plain-English Overview & Honesty Rule
 
-1. **Law Book (Shard):** A local, Git-versioned (`memrepo`), CLKA v3 encrypted, BSV-anchored formal knowledge base holding strictly typed ground assertions (`CanonicalAssertion` + Mangle ground atoms), per-tier ordered big-endian Merkle `ABoxIndex` (`ABoxIndexRoot` supporting adjacent-leaf non-membership and `ABoxPrefixSliceProof` completeness), stratified Horn clauses (`TieredRulesDAG` → `RulesRoot` $\Psi$), and deductive authorization rules (`PolicyDAG` v2 → `PolicyRoot` $\pi$). Raw prose and IEEE-754 floats are rejected at write time.
-2. **CLKA v3 GGM `KeyRing`:** Signed multi-shard, multi-epoch capability bundle (`lattice`) using depth-64 GGM binary-HKDF interval trees rooted per `(shard, tier)` and `(shard, domain)` — mathematically bounding `[MinEpoch, MaxEpoch]` with $O(\log(\Delta E))$ seeds. `EvaluateLawBookWithKeyRing` holds **zero** master-key/wallet reference; L0 prohibition monotonicity prevents higher tiers from silently bypassing lower-tier `forbid`/`revoked` rules.
-3. **Three Turnkey Enforcement Gates + Zero-Trusted-Boolean JIT Door Gate:**
-   - **Gate 1 (`pkg/proofgate` & `nektar gate proxy`):** HTTP middleware / reverse proxy verifying `X-Nektar-Proof: nektarp1.*` headers bound to `req_method`, `req_uri`, and `req_body_sha256` with `Transition.ID` replay protection.
-   - **Gate 2 (`nektar vault` 2-of-2 BSV Spend Vaults):** Co-signs agent spends only when Mangle `can_spend_sats(...)` and signed **BRC-181** policies (`per_tx_cap`, rolling windows, `rate_limit`, `dest_allowlist`, attended `ESCALATE` with normative Check-1 re-entry) pass, enforcing single external P2PKH output, `maxFeeSats`, dust floor, and `0x41` `AllForkID` sighash. Emits **BRC-326** failure envelopes (`policy-blocked`, `permission-denied`, `uncertain-delivery` with safe chain reconciliation).
-   - **Gate 3 (`nektar gate`):** Stateless fail-closed `PreToolUse` hook across Claude Code, Cursor, Codex, Gemini CLI, and Hermes (`nektar-hermes v0.6.1`) with symlink resolution, edit-alias normalization, `~/.config/nektar/` self-protection fence, and tighten-only `ilang_mode` (`f_v5`).
-   - **JIT Door Gate (`POST /v1/doors/adjudicate`):** `nektar-memory` sends raw `::PROGRESS{...}` + `DoorName` + `DoorKind` + `DoorScope` + `RequestedScope` + `RevocationSMTRoot` (zero pre-computed booleans). The Robot Judge verifies against its server-pinned `OwnerPubHex`, clamps `effectiveTop = Top || IsTopDoorKind(DoorKind)`, verifies ECDSA + monotonic `handoff_seq >= min_seq`, checks L0 `!forbid_door` / `!revoked_device`, auto-unlocks standing non-top doors **only** on fresh Owner-signed `next:@DOOR` + `scope:`, and routes Crown-Jewel Top Doors or prompt-injected/unsigned/replayed `next:` into Attended `ESCALATE` (with `RevocationSMTRoot` drift check and 5-minute single-use grants).
-4. **Sovereign Working Brain (`nektar-memory v0.3.0` + `nektar-hermes v0.6.1`):**
-   - **Cryptographic Provenance (`by:`) & Immutable `::BOUNDARY{}`:** `by:owner_confirmed` requires valid BRC-100 ECDSA `sig:<hex>`. Agents cannot delete or weaken Owner `::BOUNDARY{}` rules (retirable only via signed Owner tombstone `::DECIDE{@OWNER}{what:retire ...|sig:...}`). Enforces `::EXCLUDE{}` refutations, 3-day `conf:confirmed → conf:tentative` decay, `--overlay` block-ID merges, `handoff-close` anti-replay floor advances, and `brain import` quarantine (`memory/imports/<source>-<date>.md`, zero writes to `soul/soul.md`).
-   - **Secret Harvest & Dual-Remote Push Guard:** `doors harvest` seals accidental keys from `memory/`, `soul/` (skipping `evidence.md`), and `handoff/` into `bsecret://` and replaces them with `{{DOOR_NAME}}`. `brain pre-push-check` blocks pushes to `PUBLIC` GitHub/Gitee repos and scans every non-`nektar://` pushed blob (including `log/**`) via `CheckPushSecretSafety`.
-   - **Hermes `NektarMemoryProvider`:** Crash-recovery leftover save before pull, SHA-256 delta-only `prefetch`, Owner-Only verbatim `sync_turn` (zero assistant prose + `{{UNHARVESTED ...}}` masking), `on_pre_compress` verbatim `::PROGRESS` survival, and Subagent/Cron Read-Only Fence.
-5. **Output-as-a-Compiler (`internal/render`) & Receipts:**
-   - External LLMs may only propose a JSON `PresentationPlan` citing verified `assertionId`s; zero-reflect Go compiles slots from hash-committed templates and falls back deterministically on any violation.
-   - `.receipt.json` (`AuditBundle`), `nektarr1.*` / `nektarp1.*`, and signed Law Book `.zip` (`nektar-lawbook/v1`) verify 100% offline in `nektar verify` and `nektar.run/verify` (`5.30 MiB` Brotli).
-
-### Mandatory Honesty Rule (Never Violate)
-> - **Selective Disclosure, NOT Zero-Knowledge SNARKs:** Proofs reveal cited committed atoms, adjacent-leaf non-membership proofs, and `ABoxPrefixSliceProof` bounds — Nektar does not use ZK-SNARKs (`gnark` is banned by `arch_test.go`).
-> - **Epistemic Boundary:** Proofs establish **recorded + unaltered + derivable from the locked Law Book** — never that a committed axiom is objectively true in the real world.
-> - **Partial `UNPROVABLE` & Redacted Receipts:** Partial `UNPROVABLE` receipts are signed operator non-derivation attestations; independent third-party replay of `UNPROVABLE` requires a full signed Law Book `.zip` snapshot (`nektar-lawbook/v1`). Higher-tier redacted bundles verified without the decrypting `KeyRing` are classified as `PARTIALLY_REDACTED_ATTESTATION`.
-> - Never omit `TruthNote` and never fabricate a `receipt: nektarr1.*` footer.
+- **No LLM inside the trust boundary:** `nektar` evaluates rules with pure deterministic logic (Google Mangle Datalog). Every check returns one of exactly three outcomes:
+  - `PROVEN` — Allowed/derived from your saved facts and rules, with a standalone `.receipt.json` proof.
+  - `DENIED` — Blocked by an explicit prohibition rule (`forbid` / `revoked`).
+  - `UNPROVABLE` — Cannot be proven from the saved facts (hard silence, zero guessing).
+- **Mandatory Honesty Rule:**
+  - Always state clearly: a Nektar receipt proves a record was **saved, unaltered, and follows the written rules** — never that a premise is objectively true in the real world.
+  - Nektar uses **cryptographic selective disclosure** (revealing cited records + Merkle proofs), **not** ZK-SNARKs.
+  - Never invent a `receipt: nektarr1.*` footer. Only emit one returned verbatim by `adjudicate` or `groundedAnswer`.
+  - A short `UNPROVABLE` receipt is a signed operator attestation; independent third-party replay of `UNPROVABLE` requires a full signed `.zip` snapshot (`nektar ledger export`).
 
 ---
 
-## 2. Quickstart & 60-Second Live Demos
+## 2. Agent Task Playbooks ("If the user wants X -> run Y")
 
+### Playbook A — Give Hermes Agent encrypted, tamper-proof Markdown memory
 ```sh
-# Install (macOS / Linux)
-curl -fsSL https://nektar.run/install.sh | sh
+hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup
+```
+- What happens automatically:
+  - Downloads the SHA-256-verified `nektar-memory v0.3.3` binary for the user's OS/arch.
+  - Stores Markdown notes locally in Git, searches in ~10 ms (FTS5), masks accidental secrets, preserves active `::PROGRESS` blocks across context resets, and enforces a read-only fence for subagents/cron (`NEKTAR_SUBAGENT=1`).
+  - Timestamps 32-byte roots for free with automatic 2-hub Mainnet failover (`overlay.nektar.run` -> `overlay2.nektar.run`).
+- To keep private paragraphs hidden from AI tools and untrusted clones, wrap them in a Markdown lock block:
+  ```markdown
+  > [!LOCK]
+  > Private note or sensitive detail that stays encrypted at rest.
+  ```
 
-# Start Robot Judge (:18420, unified 5-tab Console: Rules · Check · History · Verify · Brain)
-nektar serve
-# Optional: start headless Working Brain companion (:18422, surfaced automatically inside :18420/brain)
-nektar-memory serve -addr 127.0.0.1:18422 -judge-url http://127.0.0.1:18420
+### Playbook B — Give Claude Code, Cursor, Codex, or Gemini encrypted memory
+```sh
+# 1. Start the local memory companion (default http://127.0.0.1:18422)
+nektar-memory serve
 
-# Run all 3 turnkey 60-second demos (zero wallet required on memory network)
-go run ./examples/gate-60s
-go run ./examples/vault-1000sat
-go run ./examples/proofgated-api
+# 2. Connect MCP + lifecycle hooks to local AI apps in one command
+nektar-memory dock status
+nektar-memory dock apply -clients claude,cursor,codex
 
-# 1. Commit strictly typed ground facts & stratified Mangle rule
-nektar assert -shard finance -atom 'agent_role("agent-1", "trader")' -atom 'tx_limit("eur", 5000)'
-nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
-
-# 2. Adjudicate deterministically & verify offline
-nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
-nektar verify verdict.receipt.json
-
-# 3. Working Brain: harvest plaintext secrets into bsecret://, sign handoff with BRC-100, and unlock JIT door
-nektar-memory doors harvest -dir ./my-brain
-nektar-memory brain sign-handoff -space my-brain -scope deploy,db
-nektar-memory doors unlock -space my-brain -name PROD_DB -scope db
+# 3. Optional: sync encrypted notes over private nektar:// Git remotes (no GitHub required)
+nektar-memory remote-install
+git remote add nektar nektar://my-brain
+git push nektar main
 ```
 
+### Playbook C — Sweep accidental API keys out of Markdown notes & guard Git pushes
+```sh
+# Move accidental secrets from memory/, soul/, handoff/ into encrypted Secret Doors ({{DOOR_NAME}})
+nektar-memory doors harvest -dir ./my-brain
+
+# Sign active task instructions so prompt injection cannot fake permissions
+nektar-memory brain sign-handoff -space my-brain -scope deploy,db
+
+# Block accidental pushes to public GitHub/Gitee repos and scan for leaked secrets
+nektar-memory brain install-push-guard -dir ./my-brain
+```
+
+### Playbook D — Set hard AI safety rules & create an offline-verifiable receipt
+```sh
+# Install nektar v0.6.1
+curl -fsSL https://nektar.run/install.sh | sh     # macOS / Linux
+# irm https://nektar.run/install.ps1 | iex         # Windows PowerShell
+
+# 1. Save structured facts (prose and ambiguous floats are rejected)
+nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
+
+# 2. Add a deterministic allow/deny rule
+nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+
+# 3. Check an action and export a standalone receipt
+nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
+
+# 4. Verify offline in CLI or at https://nektar.run/verify (nothing is uploaded)
+nektar verify verdict.receipt.json
+
+# 5. Export a full readable signed .zip snapshot for independent offline audit
+nektar ledger export -shard finance -out finance-lawbook.zip
+nektar verify finance-lawbook.zip -query 'can_spend("agent-1", "eur", 9000)'
+```
+
+### Playbook E — Block dangerous AI tool calls, cap spending, or protect an HTTP API
+```sh
+# 60-second tool-blocker demo (blocks unsafe shell/file tool calls before execution)
+go run ./examples/gate-60s
+nektar gate -client hermes -mode strict
+
+# 60-second 2-of-2 Spend Vault demo (caps agent spending + human ESCALATE for exceptions)
+go run ./examples/vault-1000sat
+nektar vault escalations
+nektar vault decide -id <ESCALATION_ID> -decision approve|deny
+
+# Put Nektar in front of any HTTP API so requests must carry a valid proof header
+nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request
+```
+
+### Playbook F — Optional self-funding (Direct Timestamps, Spend Vaults, or Hubs)
+You do NOT need a funded wallet to start (free 0-sat Hub timestamping works out of the box). When you want direct on-chain transactions:
+```sh
+nektar wallet address --qr   # Send a small amount (e.g. 5,000-20,000 sats) from any BSV wallet
+nektar wallet sync           # Sync confirmed balance
+nektar wallet status         # Verify spendable balance and daily SpendGuard limits
+```
+Note: Sending directly to `nektar wallet address` + `nektar wallet sync` is the primary reliable path across all platforms. Optional local BSV Desktop integration (`--wallet client` on `http://127.0.0.1:3321`) is also supported.
+
 ---
 
-## 3. CLI Reference (`nektar v0.6.1` & `nektar-memory v0.3.0`)
+## 3. Hub Operator Guide (Run Your Own Nektar Hub)
 
-### Robot Judge (`nektar`)
+A Nektar Hub timestamps 32-byte fingerprints (optional 0-sat sponsorship), relays encrypted backups/Git syncs, and resolves `name@domain` handles without ever seeing plaintext private notes.
 
-| Command | Usage & Purpose |
-|---|---|
-| `serve` / `up` / `down` | Start foreground/background Robot Judge daemon (`:18420` Mainnet / `:18430` Testnet) serving the unified 5-tab Console (`Rules · Check · History · Verify · Brain`), 5-tool Judge MCP, `/v1/companion/*` Brain proxy, and 20s auto-batch notarization. |
-| `assert` | `nektar assert -shard S -atom '...' [-tier 0\|25\|80] [-domain D] [-anchor]` — Commit strictly typed ground atoms or `CanonicalAssertion`s (rejects prose, floats, and inconsistent writes). |
-| `rule` | `nektar rule -shard S -rule '...' [-tier 0\|25\|80]` — Commit stratified Horn clauses into `TieredRulesDAG` (`analysis.Stratify` + L0 prohibition monotonicity). |
-| `policy` | `nektar policy -name P -rule '...'` — Commit v2 Merkleized `PolicyDAG` authorization rules with complete `forbid` stratum & conflict sweep. |
-| `clearance` | `nektar clearance -shard S -min-epoch 0 -max-epoch 10 -tiers 0,25 -domains finance -out kr.json` — Issue signed CLKA v3 GGM binary-HKDF `KeyRing`. |
-| `adjudicate` | `nektar adjudicate -shard S -query 'p(...)' [-prohibit 'forbid(...)'] [-at-anchor N] [-keyring kr.json] [-out verdict.receipt.json]` — Run keyless adjudication (`PROVEN`/`DENIED`/`UNPROVABLE`). |
-| `gate` | `nektar gate [-client auto\|claude\|cursor\|codex\|gemini\|hermes] [-mode strict\|guardrail] [-credential ~/.config/nektar/creds/default.cred.json]` & `nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request` — Stateless fail-closed `PreToolUse` hook and proof-gated HTTP reverse proxy. |
-| `vault` | `nektar vault <create\|list\|policy sign-attach\|cosign\|escalations\|decide\|reconcile\|freeze\|unfreeze>` — Manage 2-of-2 BSV Spend Vaults, signed BRC-181 limits, attended Spend & Top-Door `ESCALATE` approvals, and BRC-326 uncertain-delivery reconciliation. |
-| `automaton` | `nektar automaton <deploy\|step\|halt\|get>` — Drive L1 Rúnar `NektarAutomaton` covenants from signed adjudication transitions. |
-| `verify` | `nektar verify <verdict.receipt.json \| lawbook.zip \| nektarr1.* \| nektarp1.*> [-query '...'] [-network NET] [--offline-structural] [--json]` — Standalone zero-SQLite offline verification. |
-| `ledger` | `nektar ledger <list\|state\|transitions\|anchor\|rotate-epoch\|export\|log\|show\|diff\|branch\|merge\|tag>` — Git-native Law Book VCS & BSV anchoring. |
-| `store` | `nektar store <catalog\|publish\|order\|complete>` — Formal Law Book & Paid Verdict Store (`DisclosureSale` + `BRC-105`). |
-| `status` / `doctor` / `wallet` / `hub` / `handle` / `ops` | Health diagnostics, BRC-179 manifest pinning (`ops manifest verify`), embedded BRC-100 wallet / BSV Desktop `:3321` custody, `SpendGuard`, bare-origin LightBSV Hubs, `bfinger` handles, and `NKTBAK02` backups. |
+### Single-command Linux VM setup
+```sh
+nektar hub up --domain overlay.example.com
+nektar wallet address
+nektar wallet sync
+nektar doctor --mainnet --hub
+```
 
-### Sovereign Working Brain (`nektar-memory`)
-
-| Command | Usage & Purpose |
-|---|---|
-| `serve` / `up` / `mcp` | Headless HTTP + 6-tool Streamable HTTP/stdio MCP daemon on `:18422` (`:18432` on `--testnet`), bound to `:18420` via `-judge-url`. |
-| `brain` | `nektar-memory brain <init\|check\|boot\|handoff [-overlay]\|sign-handoff\|handoff-close\|import\|remote-check\|pre-push-check\|install-push-guard\|export-git\|import-git>` — BRC-100 signed provenance, immutable `::BOUNDARY{}`, anti-replay `handoff_seq` burn, external import quarantine, and Dual-Remote public-repo / `log/**` secret guards. |
-| `doors` | `nektar-memory doors <harvest\|add\|unlock\|otp issue\|verify\|import\|import-dir\|status\|enroll-device\|revoke-device>` — `bsecret://` + `borg` + 256-bit SMT vaults, `{{DOOR}}` secret harvesting, Judge-gated Just-in-Time `next:`/`scope:` unlocks, Top-Door `ESCALATE`, and single-use `nktotp1.*` OTPs. |
-| `remote-install` | Install `git-remote-nektar` helpers so `git push / clone nektar://<space>` works even with `core.hooksPath=engine/no-hooks`. |
-| `ilang` | `nektar-memory ilang <verify\|validate\|lookup\|fv5>` — 100% offline SHA-256-pinned MIT iLang v5.0 canon & deterministic 11-dim `f_v5(V)` evaluator (`M1..M8`). |
-| `dock` / `hook` / `remember` / `recall` / `ground` / `repo` | 1-click MCP + lifecycle hook wiring (`PreCompact` verbatim `::PROGRESS` preservation + subagent read-only fence), FTS5 recall, grounded answers, and Space VCS. |
+### Production IaC (Hetzner & GCP)
+Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exact architecture running `https://overlay.nektar.run` and `https://overlay2.nektar.run`):
+- `NEKTAR_MAX_SPEND_PER_DAY=25000` — Hard daily satoshi ceiling protecting the sponsor wallet from spam or runaway loops.
+- `NEKTAR_OPERATOR_PUBKEY=<hex>` — Off-box cold operator public key so a compromised host cannot raise its own spend limits.
+- `NEKTAR_BACKUP_DIR=/var/lib/nektar/backups/...` — Automatic encrypted SQLite backups.
+- `nektar-hub-watchdog.timer` — 15-minute systemd timer monitoring `/v1/health`, spendable balance, and disk space.
+- `NEKTAR_SPONSOR_RELAYS` — Clients accept a comma-separated list of Hubs for automatic failover.
 
 ---
 
-## 4. MCP Tools Across the Glass Wall
+## 4. Complete CLI, MCP, REST & Environment Reference
 
-- **Robot Judge (`nektar`, 5 default `"judge"` tools):** `assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger` *(+ `network`, `node`, `security` when `NEKTAR_TOOL_PROFILE=operator`)*.
-- **Working Brain (`nektar-memory`, 6 `"brain"` tools):** `remember`, `recall`, `groundedAnswer`, `verify`, `memory`, `ilang`.
+### Local Ports & Profiles
+- `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--network memory` (100% offline).
+- `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Browser visits to `:18422/` redirect cleanly to `http://127.0.0.1:18420/brain`.
+
+### MCP Tools — Rule Engine (`nektar`, `:18420/mcp` or stdio)
+Default `"judge"` profile (5 tools):
+1. `assert_fact` — Save typed ground facts into a Rule Book (rejects prose and floats).
+2. `commit_rule` — Add stratified allow/deny rules (enforces L0 prohibition monotonicity).
+3. `adjudicate` — Deterministically evaluate a query (`PROVEN`, `DENIED`, `UNPROVABLE`) + signed `nektarr1.*` receipt.
+4. `verify` — Offline verification of `.receipt.json`, `nektarr1.*` / `nektarp1.*` tokens, or signed `.zip` archives.
+5. `ledger` — Inspect Rule Book state, Git history, decision transitions, anchoring, epoch rotation, or export signed `.zip`.
+
+Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
+6. `network` — Manage connected Hubs and `bfinger` handles.
+7. `node` — Inspect network profile, wallet balance, SpendGuard caps, capability manifest, and health.
+8. `security` — Manage `PolicyDAG` rules, time-limited `KeyRing`s, revocations, and epoch rotations.
+
+### MCP Tools — AI Memory Companion (`nektar-memory`, `:18422/mcp` or `nektar-memory mcp`)
+1. `remember` — Save Markdown notes or structured blocks into Git-versioned Spaces (auto-encrypts `> [!LOCK]`, protects owner boundaries).
+2. `recall` — Fast local FTS5 + lexical search (~10 ms) respecting locked vaults.
+3. `groundedAnswer` — Citation-grounded answer carrying a verifiable `nektarr1.*` receipt and honest TruthNote.
+4. `verify` — Offline verification of note receipts or signed memory `.zip` archives.
+5. `memory` — Inspect Spaces, Git history, branches, merges, timestamps, and ~400-token session boot summaries.
+6. `ilang` — 100% offline SHA-256-pinned MIT iLang v5.0 lookup, validator, and `f_v5` evaluator.
+
+### Core HTTP REST Endpoints (`:18420` & `:18422`)
+- `GET /.well-known/nektar`, `/v1/health`, `/healthz`, `/readyz`, `/v1/openapi.json`
+- `POST /mcp`, `POST /.well-known/auth`, `GET /events`, `GET /v1/metrics`
+- `GET /v1/lawbook/{shard}/state`, `POST /v1/lawbook/{shard}/{facts|rules|rotate-epoch}`, `GET /v1/lawbook/{shard}/export`
+- `POST /v1/policies/dag`, `POST /v1/clearances`, `POST /v1/adjudicate`, `POST /v1/render`
+- `GET|POST /v1/vaults`, `POST /v1/vaults/{id}/{policy/sign-attach|cosign|reconcile/{seq}}`
+- `POST /v1/doors/adjudicate`, `POST /v1/doors/handoff-seq/advance`
+- `GET /v1/escalations`, `POST /v1/escalations/{id}/decide`
+- `GET /v1/companion/status`, `/v1/companion/memory/*` (proxy `:18420` -> `:18422`)
+- `POST /v1/verify/{bundle|lawbook}`, `POST /v1/verify`, `GET /v1/verify/{token}`
+- `GET /v1/ledger/{shard}/transitions`, `POST /v1/anchor`, `POST /v1/notarize/root`
+- `GET|POST /v1/store/*`, `GET|POST /v1/wallet/*`, `POST /v1/automation/kill`
+
+### Key Environment Variables
+- `NEKTAR_NETWORK` (`main`|`testnet`|`regtest`|`memory`) & `NEKTAR_DATA_DIR`
+- `NEKTAR_WALLET` (`embedded`|`client`|`auto`) & `NEKTAR_TOOL_PROFILE` (`judge`|`operator`)
+- `NEKTAR_MEMORY_URL` (default `http://127.0.0.1:18422` on Mainnet)
+- `NEKTAR_ANCHOR_CADENCE_SEC` (default `20`) & `NEKTAR_SPONSOR_RELAYS` (comma-separated failover Hubs)
+- `NEKTAR_MAX_SPEND_PER_DAY`, `NEKTAR_OPERATOR_PUBKEY`, `NEKTAR_BACKUP_DIR`, `NEKTAR_UNATTENDED=1`, `NEKTAR_SUBAGENT=1`
 
 ---
 
-## 5. Unified HTTP REST, Door Gate & Companion API
+## 5. Technical Architecture & Protocol Glossary (Auditors & Developers)
 
-- `GET /.well-known/nektar` (BRC-179 manifest pin), `GET /v1/health`, `GET /healthz`, `GET /readyz`, `GET /v1/openapi.json`, `POST /mcp`, `GET /events` (SSE), `GET /v1/metrics`
-- `GET /v1/lawbook/{shard}/state`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules`, `GET /v1/lawbook/{shard}/export`, `POST /v1/lawbook/{shard}/rotate-epoch`
-- `POST /v1/policies/dag`, `POST /v1/clearances`, `POST /v1/adjudicate` (optional `BRC-105` 402 metering), `POST /v1/render`, `GET /v1/ledger/{shard}/transitions`, `POST /v1/anchor`
-- `GET|POST /v1/vaults`, `POST /v1/vaults/{id}/policy/sign-attach`, `POST /v1/vaults/{id}/cosign`, `POST /v1/vaults/{id}/reconcile/{seq}`
-- `POST /v1/doors/adjudicate`, `POST /v1/doors/handoff-seq/advance` (Zero-Trusted-Boolean Just-in-Time Door Gate & anti-replay floor)
-- `GET /v1/escalations`, `POST /v1/escalations/{id}/decide` (Unified Attended `ESCALATE` queue for BRC-181 Spend Vaults & Crown-Jewel/unsigned Doors)
-- `GET /v1/companion/status`, `/v1/companion/memory/*` (Authenticated Console proxy to headless `nektar-memory` `:18422`: `/v1/brain/{boot,handoff-review,sign-handoff,handoff-close}`, `/v1/doors/{space}/{harvest,add,unlock,import,enroll,revoke}`, `/v1/ilang/*`)
-- `POST /v1/automaton/{deploy,step,halt}`, `GET /v1/automaton/{id}`
-- `POST /v1/verify/bundle`, `POST /v1/verify/lawbook`, `POST /v1/verify`, `GET /v1/verify/{token}`, `GET /verify`
-- `GET /v1/store/{config,catalog}`, `POST /v1/store/{publish,orders}`, `POST /v1/store/orders/{id}/complete`
-- `POST /v1/notarize/root` (0-sat BRC-104 Sponsored Notarization), `GET|POST /v1/wallet/*`, `POST /v1/auth/brc100`, `POST /v1/automation/kill`
+### Repository Map (Zero-CGO Pure Go)
+- **`github.com/kryptokrates/nektar-core` (`v0.2.4`):** Shared pure-Go verifiable substrate (`eventbus`, `core`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
+- **`github.com/kryptokrates/nektar-memory` (`v0.3.3`):** Universal encrypted Markdown memory daemon, CLI, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
+- **`github.com/kryptokrates/nektar` (`v0.6.1`):** Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/memory`, `internal/verdictstore`, `internal/server`), 5-tab Svelte 5 Console, `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
 
----
-
-## 6. Key Environment Variables
-
-| Variable | Default | Role |
-|---|---|---|
-| `NEKTAR_NETWORK` | `main` *(or follows running BSV Wallet)* | `main` (`:18420`), `testnet` (`:18430`), `regtest`, or `memory` |
-| `NEKTAR_MEMORY_URL` | `http://127.0.0.1:18422` (`:18432` on `testnet`) | Headless `nektar-memory` companion URL proxied into the unified Console `Brain` tab |
-| `NEKTAR_TOOL_PROFILE` | `judge` | MCP & BRC-179 surface: `strict-readonly`, `judge` (5 tools, default), or `operator` |
-| `NEKTAR_UNATTENDED` | `0` (attended Console default) | Set `1` on headless servers to degrade BRC-181 Spend & Top-Door `ESCALATE` holds strictly to `DENIED` |
-| `NEKTAR_SUBAGENT` | `0` | Set `1` inside subagent/cron workers to enforce the Working Brain Read-Only Fence |
-| `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-Law-Book batch notarization interval (seconds) |
-| `NEKTAR_SPONSOR_NOTARIZE_URL` | `https://overlay.nektar.run` (`https://testnet.nektar.run` on `testnet`) | 0-sat BRC-104 Sponsored Notarization Hub origin (`off` to disable) |
-| `NEKTAR_DATA_DIR` | `~/.nektar/main` (`~/.nektar/test` on `testnet`) | SQLite WAL, BRC-100 `wallet/`, Law Book Git objects, and auth tokens |
-| `NEKTAR_WALLET` | `embedded` | `embedded` SQLite wallet or `client` (BSV Desktop on `127.0.0.1:3321`) |
-| `NEKTAR_HTTP_TOKEN` / `NEKTAR_OPERATOR_TOKEN` | *(auto on non-loopback)* | Bearer tokens protecting HTTP/MCP and operator admin routes |
-| `NEKTAR_MAX_FEE_SATS_PER_TX` / `NEKTAR_MAX_SPEND_SATS_PER_DAY` | `2000` / `25000` (main) · `10000` / `100000` (test) | Fail-closed `SpendGuard` per-tx fee and rolling 24h spend caps |
+### Plain-English to Protocol Mapping
+- **Rule Book** -> `Law Book` (`internal/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
+- **Tamper-proof receipt** -> Standalone `.receipt.json` (`AuditBundle`), compact `nektarr1.*` CBOR receipt, `nektarp1.*` HTTP proof header, `AdjudicationTransition` v2, `PolicyDAGProof` v2, `ABoxPrefixSliceProof`, and AtomicBEEF/BUMP SPV proofs.
+- **Private lock / Access key** -> `CLKA v3` depth-64 binary-HKDF GGM `KeyRing` bounding `[MinEpoch, MaxEpoch]`, tiers, and domains with `O(log ΔE)` subtree seeds; `EvaluateLawBookWithKeyRing` holds zero master-key reference.
+- **Tool blocker & API proxy** -> `nektar gate` stateless fail-closed `PreToolUse` hook (symlink resolution, edit normalization, credential fencing, `f_v5` tightening) and `pkg/proofgate` HTTP middleware (`req_method`, `req_uri`, `req_body_sha256`, replay-guarded `Transition.ID`).
+- **Spend Vault** -> 2-of-2 BSV Spend Vault enforcing Mangle `can_spend_sats(...)`, signed `BRC-181` (`brc-181/agent-policy/1`) bounds, single external P2PKH output + `maxFeeSats` + dust floor + `0x41` sighash, Attended `ESCALATE`, and `BRC-326` uncertain-delivery reconciliation.
+- **Secret Door** -> Ciphertext-only `bsecret://` vaults + `borg` device halls with 256-bit `RevocationSMTRoot`, governed by zero-trusted-boolean Judge `POST /v1/doors/adjudicate` + `BRC-100` owner-signed `::PROGRESS` + monotonic `handoff_seq`.
+- **Free timestamping** -> 0-sat `BRC-104` Sponsored Notarization (`POST /v1/notarize/root`, 32-byte root only) with automatic multi-hub failover and post-mining BUMP settlement upgrade (`UpgradeHubProofBEEF`).
+- **Offline checker** -> Single canonical `mangle-go` + SPV engine in `internal/verifycore`, compiled identically into CLI, server, and `site/verify/verifycore.wasm` (5.30 MiB Brotli, zero SQLite).
+- **Safe output compiler** -> `internal/render` zero-reflect Output-as-a-Compiler with hash-committed templates and strict negation/numeric injection guards.
+- **On-chain covenants & optional store** -> Rúnar Bitcoin Script covenants (`NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`), `BRC-179` build-pinned capability manifests, `BRC-369` + `BRC-105` HTTP 402 Formal Store, `NKTBAK02` AES-256-GCM backups, and RFC 6962 L80 `blogs`.

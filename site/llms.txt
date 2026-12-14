@@ -1,19 +1,36 @@
-# Nektar
+# Nektar — Verifiable Rules, Spend Limits & Encrypted Memory for AI Agents
 
-> Pure, zero-LLM, zero-vector, deterministic, proof-carrying Datalog Merkle Automaton ("Robot Judge") & Sovereign Working Brain Stack (`v0.6.1` + `nektar-memory v0.3.0` + `nektar-hermes v0.6.1`) grounded in `arXiv:2506.13246` and the pure-Go LightBSV stack: one static zero-CGO Go 1.27 binary (`nektar`) implementing the `assert → rule → adjudicate → verify` loop — Git-versioned CLKA v3 GGM binary-HKDF encrypted Law Books, per-tier ordered Merkle ABox (`ABoxPrefixSliceProof`) & `TieredRulesDAG`, v2 `PolicyDAG` with complete `forbid` verification, zero-reflect Output-as-a-Compiler (`internal/render`), BRC-179 build-pinned capability manifests, BRC-181 signed autonomous spend policies with attended `ESCALATE` Check-1 re-entry, BRC-326 structured failure presentation, 3 turnkey enforcement gates (`pkg/proofgate`, 2-of-2 BSV Spend Vaults, stateless `nektar gate`), zero-trusted-boolean Just-in-Time `bsecret://` Door Gate (`POST /v1/doors/adjudicate`), unified 5-tab Svelte 5 Console (`Rules · Check · History · Verify · Brain`), and standalone `.receipt.json` + signed Law Book `.zip` (`nektar-lawbook/v1`) proofs verified offline by one single canonical Google Mangle engine across CLI, server, and `verifycore.wasm` (`5.30 MiB` Brotli). Pairs across the Glass Wall (RFC-007) with headless `nektar-memory v0.3.0` (`:18422`: cryptographic BRC-100 provenance, immutable `::BOUNDARY{}`, `doors harvest`, Dual-Remote `pre-push-check`, zero-hook `git-remote-nektar` `nektar://`, and 100% offline MIT iLang).
+> Nektar gives AI agents local-first encrypted Markdown memory, hard safety rules & spending limits outside the LLM, and tamper-proof receipts anyone can verify offline. Free to start with zero wallet setup (automatic 0-sat timestamping with 2-hub Mainnet failover).
 
-## Core Pages (Clean URIs)
+## Pick the Right Tool in 10 Seconds
 
-- [Home](https://nektar.run/): 1-line install, 60-second demos (`examples/gate-60s`, `examples/vault-1000sat`, `examples/proofgated-api`), and unified 5-tab Console (`Rules · Check · History · Verify · Brain` on Mainnet `:18420`, `--testnet` for `:18430`).
-- [Docs & Command Reference](https://nektar.run/docs): Full reference covering the 3-Layer Glass Wall stack (`nektar v0.6.1` + `nektar-memory v0.3.0` + `nektar-hermes v0.6.1`), all CLI subcommands, the **5 `"judge"` + 6 `"brain"` MCP tools**, and unified HTTP REST & Door Gate APIs.
-- [Offline WASM Verifier](https://nektar.run/verify): Single-engine canonical `mangle-go` browser WASM verifier (`5.30 MiB` Brotli, frozen import graph) checking `.receipt.json` verdicts and signed Law Book `.zip` snapshots 100% offline.
-- [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Full technical reference for autonomous AI agents and compliance operators.
-- [Full LLM Manual Mirror (llms-full.txt)](https://nektar.run/llms-full.txt): Byte-identical mirror of `llm.txt` at the standard `llms-full.txt` path.
-- [Privacy](https://nektar.run/privacy) · [Terms](https://nektar.run/terms)
+- **Want encrypted Markdown memory for Hermes, Claude, Cursor, or Codex?**
+  Use **`nektar-memory` (v0.3.3)** — https://github.com/kryptokrates/nektar-memory
+  - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup`
+  - Fast local ~10 ms search, `> [!LOCK]` encrypted private blocks, Secret Doors (`bsecret://`), private Git sync (`nektar://`), automatic 0-sat timestamping.
+- **Want hard AI safety rules, tool blockers, 2-of-2 spend limits, or offline verdict receipts?**
+  Use **`nektar` (v0.6.1)** — https://github.com/kryptokrates/nektar
+  - macOS / Linux: `curl -fsSL https://nektar.run/install.sh | sh`
+  - Windows: `irm https://nektar.run/install.ps1 | iex`
+  - Runs locally on `http://127.0.0.1:18420` (5-tab dashboard + 5-tool MCP server).
+- **Want to host your own timestamp & sync Hub for a team or the public?**
+  Use `nektar hub up --domain overlay.example.com` or the OpenTofu IaC templates in `deploy/iac/{hetzner,gcp}` of https://github.com/kryptokrates/nektar.
+- **Building in Go on the shared verifiable storage/wallet/crypto layer?**
+  Use **`nektar-core` (v0.2.4)** — https://github.com/kryptokrates/nektar-core
 
-## Public Discovery & Sponsored Notarization Hubs
+## Live Mainnet Infrastructure (Free 0-Sat Failover)
 
-- Mainnet Hub EU: https://overlay.nektar.run
-- Mainnet Hub US: https://overlay2.nektar.run
-- Testnet Starter Fuel & Hub EU (`--testnet`): https://testnet.nektar.run
-- Testnet Hub US (`--testnet`): https://testnet2.nektar.run
+- Primary Hub (Hetzner): https://overlay.nektar.run
+- Secondary Hub (GCP): https://overlay2.nektar.run
+- Only a 32-byte Merkle fingerprint leaves your machine; your notes and rules stay local.
+
+## Documentation & Verification Links
+
+- [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Plain-English playbooks, full CLI/MCP/REST reference, Hub Operator guide, and technical glossary
+- [Full Mirror (llms-full.txt)](https://nektar.run/llms-full.txt): Byte-identical mirror of `llm.txt`
+- [Plain-English Web Docs](https://nektar.run/docs): Searchable (`Ctrl+K`) command cards with collapsible technical details and glossary
+- [Offline Browser Verifier](https://nektar.run/verify): Drop any `.receipt.json` or signed `.zip` archive to verify 100% locally in your browser (nothing is uploaded)
+
+## Honesty Rule
+
+A Nektar receipt proves a record was **saved, not altered afterward, and follows the written rules** — never that a claim is objectively true in the real world. Nektar uses cryptographic selective disclosure, not ZK-SNARKs.

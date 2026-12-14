@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Verify Receipt · nektar</title>
-    <meta name="description" content="Check a Nektar .receipt.json in your browser with the same verifier code as the nektar CLI. Nothing is uploaded." />
+    <title>Verify a Receipt or Archive Offline · nektar</title>
+    <meta name="description" content="Drop a Nektar .receipt.json or signed .zip backup to check it 100% offline in your browser. Nothing is uploaded." />
     <meta name="theme-color" content="#161312" />
     <link rel="canonical" href="https://nektar.run/verify" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -51,12 +51,11 @@
     <main class="verify-stage">
       <div>
         <h1 style="margin: 0 0 8px; font-size: clamp(1.75rem, 3.6vw, 2.35rem); letter-spacing: -0.035em;">
-          Verify a <span style="color: var(--amber)">.receipt.json</span> or Law Book <span style="color: var(--amber)">.zip</span> offline
+          Check a <span style="color: var(--amber)">receipt</span> or <span style="color: var(--amber)">.zip archive</span> offline
         </h1>
-        <p style="margin: 0; color: var(--mut); max-width: 64ch;">
-          Drop a verdict receipt made with <code>nektar adjudicate</code> or a signed Law Book snapshot made with <code>nektar ledger export</code>.
-          Your browser runs the exact same canonical Google Mangle &amp; SPV engine as <code>nektar verify</code> — 100% offline.
-          Nothing is uploaded anywhere.
+        <p style="margin: 0; color: var(--mut); max-width: 66ch;">
+          Drop a <code>.receipt.json</code> decision proof from <code>nektar adjudicate</code> or a signed <code>.zip</code> backup from <code>nektar</code> or <code>nektar-memory</code>.
+          Your browser runs the exact same verifier as the CLI — 100% locally. Nothing is ever uploaded.
         </p>
       </div>
 
@@ -65,13 +64,13 @@
         <textarea
           id="bundle-input"
           class="verify-textarea mono"
-          placeholder="Drop a .receipt.json verdict proof or a signed Law Book .zip archive here, paste receipt JSON, or load the sample below…"
+          placeholder="Drop a .receipt.json file or a signed .zip backup here, paste receipt JSON, or click 'Load sample receipt' below…"
         ></textarea>
         <input type="file" id="file-picker" accept=".json,.zip,application/json,application/zip" hidden />
         <div class="verify-btn-row">
-          <button type="button" class="copy-btn" id="verify-btn">Check receipt</button>
+          <button type="button" class="copy-btn" id="verify-btn">Check now</button>
           <button type="button" class="btn-outline" id="sample-btn">Load sample receipt</button>
-          <button type="button" class="btn-outline" id="open-file-btn">Open .receipt.json or .zip</button>
+          <button type="button" class="btn-outline" id="open-file-btn">Choose .receipt.json or .zip</button>
         </div>
       </section>
 
@@ -342,8 +341,8 @@
 
         async function verifyFile(f) {
           if (f.name.toLowerCase().endsWith('.zip')) {
-            setStatus('warn', 'Checking signed Law Book .zip…');
-            resMeta.textContent = 'Running canonical mangle-go WASM verifier…';
+            setStatus('warn', 'Checking signed .zip archive…');
+            resMeta.textContent = 'Running offline browser verifier…';
             try {
               const b64 = bytesToBase64(await f.arrayBuffer());
               let r = await call({ lawBookBase64: b64, queryAtom: '' });
@@ -400,7 +399,7 @@
           setStatus('warn', 'Receipt fingerprint');
           resAnswer.textContent = hash;
           resChecks.innerHTML = '';
-          addCheck(true, 'This link carries only a fingerprint', 'To check it, ask the sender for the matching .receipt.json (made with `nektar prove`) and drop it above, or open the link in your local Nektar dashboard.');
+          addCheck(true, 'This link carries only a short fingerprint', 'To verify it offline, ask the sender for the matching .receipt.json (from `nektar adjudicate`) or signed .zip archive and drop it above.');
           tamperBtn.hidden = true;
         } else if (new URLSearchParams(location.search).get('sample') === '1') {
           $('sample-btn').click();

@@ -25,6 +25,7 @@
   import AdjudicateView from './components/AdjudicateView.svelte'
   import AuditLedgerView from './components/AuditLedgerView.svelte'
   import VerifyView from './components/VerifyView.svelte'
+  import BrainView from './components/BrainView.svelte'
   import OperatorModal from './components/OperatorModal.svelte'
   import SettingsSheet from './components/SettingsSheet.svelte'
   import WalletSheet from './components/WalletSheet.svelte'
@@ -105,6 +106,10 @@
     if (r.kind === 'verify') {
       lens = 'verify'
       if (r.token) verifyToken = r.token
+      return
+    }
+    if (r.kind === 'brain') {
+      lens = 'brain'
       return
     }
     if (r.kind === 'metrics') {
@@ -344,6 +349,8 @@
         />
       {:else if lens === 'verify'}
         <VerifyView initialToken={verifyToken} initialBundleJSON={verifyBundleJSON} />
+      {:else if lens === 'brain'}
+        <BrainView {liveTick} onConfirm={requestConfirm} />
       {:else if lens === 'metrics'}
         <TelemetryDashboard
           onRefresh={loadState}

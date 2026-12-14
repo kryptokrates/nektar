@@ -1,25 +1,23 @@
 #!/usr/bin/env sh
-# nektar v0.2 zero-Docker native installer (macOS & Linux):
+# nektar v0.6.0 zero-Docker native installer (macOS & Linux):
 #   curl -fsSL https://nektar.run/install.sh | sh
 #   curl -fsSL https://nektar.run/install.sh | sh -s -- --testnet
+#   curl -fsSL https://nektar.run/install.sh | sh -s -- --with-memory
 #   curl -fsSL https://nektar.run/install.sh | sh -s -- --no-up
 set -eu
 
 BIN_DIR="${NEKTAR_BIN_DIR:-$HOME/.local/bin}"
 DO_UP=1
-EXPLICIT_UP=0
-DO_DOCK=0
-DO_EMBED=0
+WITH_MEMORY=0
 TARGET_NET=""
 WALLET_MODE="${NEKTAR_WALLET:-}"
 INSTALL_SERVICE=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --up|--start) DO_UP=1; EXPLICIT_UP=1 ;;
+    --up|--start) DO_UP=1 ;;
     --no-up|--binary-only) DO_UP=0 ;;
-    --dock) DO_DOCK=1 ;;
-    --embed) DO_EMBED=1 ;;
+    --with-memory) WITH_MEMORY=1 ;;
     --native) ;;
     --mainnet|--main) TARGET_NET="main" ;;
     --testnet|--test) TARGET_NET="testnet" ;;
@@ -37,23 +35,18 @@ while [ "$#" -gt 0 ]; do
       ;;
     --install-service) INSTALL_SERVICE=1 ;;
     -h|--help)
-      printf 'Usage: install.sh [--no-up] [--embed] [--testnet] [--install-service] [--dock]\n'
-      printf '  default:           downloads the single static Go binary (~27 MB), starts nektar up (Mainnet / BSV Wallet), auto-docks AI apps & verifies a Receipt\n'
+      printf 'Usage: install.sh [--no-up] [--with-memory] [--testnet] [--mainnet] [--install-service]\n'
+      printf '  default:           downloads static Go binary (nektar v0.6.0) and starts nektar up (Mainnet :18420)\n'
+      printf '  --with-memory:     also install nektar-memory companion and git-remote-nektar helpers\n'
       printf '  --no-up:           install the binary only without starting the daemon\n'
-      printf '  --embed:           also pull & activate local private-safe multilingual bge-m3 embeddings (via Ollama)\n'
       printf '  --testnet:         boot on BSV Testnet (:18430, isolated ~/.nektar/test)\n'
       printf '  --mainnet:         explicitly boot on BSV Mainnet (:18420, isolated ~/.nektar/main)\n'
       printf '  --install-service: also install login autostart service (launchd / systemd --user)\n'
-      printf '  --dock:            auto-detect & wire AI apps without starting the daemon\n'
       exit 0
       ;;
   esac
   shift
 done
-
-if [ "$DO_DOCK" = "1" ] && [ "$EXPLICIT_UP" = "0" ]; then
-  DO_UP=0
-fi
 
 # Detect Windows POSIX shells (Git Bash / MSYS2 / MINGW / Cygwin) and delegate cleanly to the native Windows installer.
 case "$(uname -s)" in
@@ -174,7 +167,7 @@ ver_line="$("$BIN_DIR/nektar" version 2>/dev/null | head -n 1 || true)"
 if [ -n "$ver_line" ]; then
   printf '✓ installed native %s → %s/nektar\n' "$ver_line" "$BIN_DIR"
 else
-  printf '✓ installed native nektar v0.2 → %s/nektar\n' "$BIN_DIR"
+  printf '✓ installed native nektar v0.6.0 → %s/nektar\n' "$BIN_DIR"
 fi
 
 persist_path() {
@@ -209,6 +202,17 @@ case ":${PATH}:" in
     ;;
 esac
 
+if [ "$WITH_MEMORY" = "1" ]; then
+  mem_arc="nektar-memory-${OS_NAME}-${ARCH_NAME}.tar.gz"
+  mem_url="https://github.com/kryptokrates/nektar-memory/releases/latest/download/${mem_arc}"
+  if curl -fsSL "$mem_url" -o "$tmp/$mem_arc" 2>/dev/null; then
+    tar -xzf "$tmp/$mem_arc" -C "$tmp" nektar-memory
+    install -m 755 "$tmp/nektar-memory" "$BIN_DIR/nektar-memory"
+    "$BIN_DIR/nektar-memory" remote-install >/dev/null 2>&1 || true
+    printf '✓ installed companion nektar-memory + git-remote-nektar → %s\n' "$BIN_DIR"
+  fi
+fi
+
 if [ "$DO_UP" = "1" ]; then
   set -- up
   if [ -n "$TARGET_NET" ]; then
@@ -221,17 +225,11 @@ if [ "$DO_UP" = "1" ]; then
     set -- "$@" --install-service
   fi
   "$BIN_DIR/nektar" "$@"
-  if [ "$DO_EMBED" = "1" ]; then
-    "$BIN_DIR/nektar" mem embed setup || true
-  fi
-elif [ "$DO_EMBED" = "1" ]; then
-  "$BIN_DIR/nektar" mem embed setup
-elif [ "$DO_DOCK" = "1" ]; then
-  "$BIN_DIR/nektar" dock auto
 else
   printf '\nNext:\n'
-  printf '  nektar up            # start daemon (follows BSV Wallet or Mainnet :18420), auto-dock AI apps & open Dashboard\n'
-  printf '  nektar up --testnet  # start BSV Testnet daemon (:18430, isolated ~/.nektar/test)\n\n'
+  printf '  nektar up            # start Robot Judge daemon & unified Console (Mainnet :18420)\n'
+  printf '  nektar up --testnet  # start BSV Testnet daemon (:18430, isolated ~/.nektar/test)\n'
+  printf '  nektar ops manifest verify -profile judge\n\n'
 fi
 
 if [ "$PATH_UPDATED" = "1" ]; then

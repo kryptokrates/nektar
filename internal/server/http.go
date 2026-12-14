@@ -21,6 +21,7 @@ import (
 	"github.com/kryptokrates/nektar-core/autonomy"
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
@@ -456,7 +457,7 @@ func BuildStatus(ctx context.Context, mem *memory.Service) map[string]any {
 	h, _ := mem.Chain().HeightCached(ctx)
 	spentToday, maxDay, maxFee, txCount := mem.Chain().SpendGuard().Stats()
 	return map[string]any{
-		"version":     "0.2.0",
+		"version":     buildinfo.CleanVersion(),
 		"runtime":     "go-single-binary",
 		"network":     mem.Chain().Network(),
 		"height":      h,

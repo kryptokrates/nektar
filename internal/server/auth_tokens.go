@@ -299,9 +299,9 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		b.WriteString("│ Auth      : auto-generated Bearer token saved in <data-dir>/http-token (or run 'nektar up --open')\n")
 	}
 	if opts.ContainerMode {
-		fmt.Fprintf(&b, "│ Dock Apps : nektar dock   (or connect MCP at %s/mcp)\n", base)
+		fmt.Fprintf(&b, "│ Judge MCP : %s/mcp  (5-tool judge profile · unified Console at %s)\n", base, base)
 	} else {
-		b.WriteString("│ Dock Apps : nektar dock   (auto-wires Claude, Cursor, Hermes, OpenClaw, Codex…)\n")
+		fmt.Fprintf(&b, "│ Judge MCP : %s/mcp  (Console: %s · PreToolUse gate: nektar gate -client auto)\n", base, base)
 	}
 	b.WriteString("╰─\n")
 	if opts.Network == "main" && opts.WalletMode != "client" && opts.BalanceSats == 0 && opts.FeeAddress != "" && !opts.ContainerMode {

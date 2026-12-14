@@ -57,7 +57,7 @@ type telemetryMetricsPayload struct {
 	WalletUTXOs             int     `json:"walletUtxos"`
 	SpendGuardSpentSats     uint64  `json:"spendGuardSpentSats"`
 	SpendGuardDailyCapSats  uint64  `json:"spendGuardDailyCapSats"`
-	WorkflowsAttached       int     `json:"workflowsAttached"`
+	BRC181UncertainCount    int     `json:"brc181UncertainCount"`
 	HubGaspLagSeconds       int64   `json:"hubGaspLagSeconds"`
 	HubGaspErrorsTotal      int64   `json:"hubGaspErrorsTotal"`
 	SPVTipAgeSeconds        int64   `json:"spvTipAgeSeconds"`
@@ -162,6 +162,9 @@ func (a *App) buildTelemetrySnapshot(ctx context.Context, forceProbe bool) telem
 func (a *App) collectTelemetryMetricsAndArc(ctx context.Context) (telemetryMetricsPayload, []arcEndpointTelemetry) {
 	var m telemetryMetricsPayload
 
+	if a.mem != nil {
+		m.BRC181UncertainCount = a.mem.UncertainBRC181ReservationCount()
+	}
 	if a.mem != nil && a.mem.DB() != nil {
 		total, anchored, _ := a.mem.DB().CountFragments()
 		m.MemoriesTotal = total

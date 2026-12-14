@@ -26,7 +26,7 @@ function makeNominalSnapshot(): TelemetrySnapshot {
       walletUtxos: 6,
       spendGuardSpentSats: 400,
       spendGuardDailyCapSats: 50000,
-      workflowsAttached: 1,
+      brc181UncertainCount: 0,
       hubGaspLagSeconds: 18,
       hubGaspErrorsTotal: 0,
       spvTipAgeSeconds: 120,
@@ -134,12 +134,12 @@ test('filterHubTelemetry filters by connection status and provider/topic search 
   assert.equal(filterHubTelemetry(snap.hubs, { query: 'tm_nektar_anchors', status: 'all' }).length, 1)
 })
 
-test('evaluateAlertRules does not fire NektarWorkflowsDetached in memory-only mode', () => {
+test('evaluateAlertRules fires NektarBRC181UncertainBroadcast when uncertain broadcast reservations exist', () => {
   const snap = makeNominalSnapshot()
-  snap.marketEnabled = false
-  snap.metrics.workflowsAttached = 0
+  snap.metrics.brc181UncertainCount = 1
   const rules = evaluateAlertRules(snap)
-  assert.equal(rules.filter((r) => r.status === 'firing').length, 0)
+  const firingNames = rules.filter((r) => r.status === 'firing').map((r) => r.name)
+  assert.ok(firingNames.includes('NektarBRC181UncertainBroadcast'))
 })
 
 test('filterPrometheusLines and formatters work cleanly', () => {

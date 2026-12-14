@@ -1,6 +1,6 @@
 // nektar PWA Service Worker — caches immutable dashboard shell & verifier assets
 // while bypassing all live daemon API, SSE, MCP, and auth endpoints.
-const CACHE_NAME = 'nektar-shell-v0.2.0'
+const CACHE_NAME = 'nektar-shell-v0.6.0'
 const PRECACHE_URLS = [
   '/manifest.webmanifest',
   '/logo.svg',

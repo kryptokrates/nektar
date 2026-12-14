@@ -515,9 +515,9 @@
                 <dd class:amber={snapshot.metrics.walletUtxos < 2}>{snapshot.metrics.walletUtxos}</dd>
               </div>
               <div>
-                <dt>Workflows plane</dt>
-                <dd class:ok={snapshot.metrics.workflowsAttached === 1} class:bad={snapshot.metrics.workflowsAttached === 0}>
-                  {snapshot.metrics.workflowsAttached === 1 ? 'Attached' : 'Detached'}
+                <dt>Uncertain broadcasts</dt>
+                <dd class:ok={(snapshot.metrics.brc181UncertainCount ?? 0) === 0} class:bad={(snapshot.metrics.brc181UncertainCount ?? 0) > 0}>
+                  {snapshot.metrics.brc181UncertainCount ?? 0}
                 </dd>
               </div>
             </dl>

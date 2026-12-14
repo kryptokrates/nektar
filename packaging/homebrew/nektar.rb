@@ -1,7 +1,7 @@
 class Nektar < Formula
-  desc "Private memory & verifiable execution traces across AI apps, anchored on BSV (Pure-Go)"
+  desc "Deterministic Proof-Carrying Datalog Merkle Automaton (Robot Judge) & Agent Safety Governor on BSV (Pure-Go)"
   homepage "https://nektar.run"
-  version "0.2.0"
+  version "0.6.0"
   license "MIT"
 
   # NOTE: Before publishing a release to a Homebrew tap, populate the sha256
@@ -35,10 +35,10 @@ class Nektar < Formula
   def caveats
     <<~EOS
       Quickstart (zero Docker, starts in <50ms on http://127.0.0.1:18420):
-        nektar serve         # start daemon + 3-tab Svelte Dashboard + 5-tool Memory MCP
-        nektar dock          # auto-wire Claude Code, Cursor, VS Code, Windsurf, OpenClaw, Codex
-        nektar import --scan # rescue existing CLAUDE.md, AGENTS.md & Cursor rules with zero LLM calls
-        nektar hub up --auto-ip  # promote to a public HTTPS Hub Node
+        nektar serve                                # start Robot Judge + unified 5-tab Console + 5-tool MCP
+        nektar ops manifest verify -profile judge   # verify BRC-179 build-pinned capabilities
+        nektar gate -client auto -mode strict       # fail-closed PreToolUse agent safety guardrail
+        nektar hub up --domain overlay.example.com  # optional bare-origin LightBSV Overlay Hub
     EOS
   end
 

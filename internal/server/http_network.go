@@ -231,7 +231,7 @@ func autoStartSiblingDaemon(ctx context.Context, raw string, defaultPort int) (b
 	if eErr != nil || exePath == "" {
 		return false, ""
 	}
-	upArgs := []string{"up", "--network", raw, "--no-open", "--no-dock", "--json"}
+	upArgs := []string{"up", "--network", raw, "--no-open", "--json"}
 	sCtx, sCancel := context.WithTimeout(ctx, 20*time.Second)
 	defer sCancel()
 	cmd := exec.CommandContext(sCtx, exePath, upArgs...)

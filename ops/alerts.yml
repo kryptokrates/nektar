@@ -37,11 +37,11 @@ groups:
         for: 5m
         labels: { severity: warning }
         annotations: { summary: 'SpendGuard daily satoshi budget is >90% consumed' }
-      - alert: NektarWorkflowsDetached
-        expr: nektar_workflows_attached == 0
+      - alert: NektarBRC181UncertainBroadcast
+        expr: nektar_brc181_uncertain_reservations > 0
         for: 5m
         labels: { severity: critical }
-        annotations: { summary: 'Embedded go-workflows durable execution plane is detached — live market trades will refuse to execute' }
+        annotations: { summary: 'One or more 2-of-2 Spend Vault broadcasts have uncertain chain outcome — reconcile before retrying' }
       - alert: NektarRestartLoop
         expr: resets(nektar_uptime_seconds[15m]) >= 2
         for: 1m

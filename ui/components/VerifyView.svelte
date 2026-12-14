@@ -15,6 +15,7 @@
     verifyReceiptTokenHTTP,
     type VerifyResultPayload
   } from '../lib/judgeApi'
+  import { companionApi } from '../lib/companionApi'
   import { formatDateShort, formatTimeShort, humanizeQuery, humanizeVerifyError } from '../lib/humanize'
   import { shortHash } from '../lib/format'
   import Button from './ui/Button.svelte'
@@ -30,7 +31,7 @@
 
   let pasteInput = $state('')
   let loadedReceipt = $state<{ name: string; json: Record<string, unknown> } | null>(null)
-  let loadedZip = $state<{ name: string; base64: string } | null>(null)
+  let loadedZip = $state<{ name: string; base64: string; bytes?: Uint8Array } | null>(null)
   let zipReplayQuery = $state('')
 
   let busy = $state(false)
@@ -73,6 +74,11 @@
           loadedReceipt = { name: 'Pasted receipt', json: parsed }
           await verifyBundleAndOptionalZip(parsed, loadedZip?.base64)
         }
+      } else if (clean.includes('\n') && !clean.startsWith('nektarr1.') && !clean.startsWith('nektarp1.')) {
+        // Multi-line Markdown with embedded nektarr1.* receipt callouts -> verify via companion if connected.
+        resultKind = 'token'
+        const mdRes = await companionApi.verifyMarkdown(clean)
+        result = { ok: mdRes.ok, verdict: mdRes.verdict, reason: mdRes.reason, truthNote: mdRes.truthNote }
       } else {
         resultKind = 'token'
         result = await verifyReceiptTokenHTTP(clean)
@@ -85,13 +91,24 @@
     }
   }
 
-  async function verifyZip(zipBase64: string, queryAtom = '') {
+  async function verifyZip(zipBase64: string, queryAtom = '', rawBytes?: Uint8Array) {
     busy = true
     errorSummary = ''
     try {
       resultKind = 'lawbook'
       result = await verifyLawBookZipHTTP(zipBase64, queryAtom.trim())
     } catch (e) {
+      // If not a Law Book zip (nektar-lawbook/v1), fall back cleanly to Open Memory Archive zip via companion.
+      if (rawBytes && !queryAtom.trim()) {
+        try {
+          const arcRes = await companionApi.verifyArchive(rawBytes)
+          resultKind = 'lawbook'
+          result = { ok: arcRes.ok, verdict: arcRes.verdict, reason: arcRes.reason, truthNote: arcRes.truthNote }
+          return
+        } catch {
+          // fall through to primary error
+        }
+      }
       result = { ok: false, verdict: 'red', reason: e instanceof Error ? e.message : String(e) }
       errorSummary = humanizeVerifyError(result.reason)
     } finally {
@@ -109,7 +126,7 @@
       const lower = file.name.toLowerCase()
       if (lower.endsWith('.zip')) {
         const buf = new Uint8Array(await file.arrayBuffer())
-        newZip = { name: file.name, base64: bytesToBase64(buf) }
+        newZip = { name: file.name, base64: bytesToBase64(buf), bytes: buf }
       } else {
         try {
           const text = (await file.text()).trim()
@@ -154,7 +171,7 @@
       return
     }
     if (newZip) {
-      await verifyZip(newZip.base64, zipReplayQuery)
+      await verifyZip(newZip.base64, zipReplayQuery, newZip.bytes)
     }
   }
 

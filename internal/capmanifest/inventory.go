@@ -45,15 +45,18 @@ const (
 
 	// Opt-in BRC-181 isolated autonomous BRC-100 createAction surface (`nektar.agent-wallet.*`).
 	CapAgentWalletCreateAction = "nektar.agent-wallet.create_action"
+
+	// Unified Console same-origin loopback companion proxy (`nektar.companion-http.*`).
+	CapCompanionProxy = "nektar.companion-http.proxy"
 )
 
 // Build-pinned BRC-179 SHA-256 fingerprints for Nektar's canonical exposure profiles.
 // Updating any capability's ID, tier, or enabled state changes these fingerprints and
 // intentionally breaks CI until reviewed and explicitly re-pinned.
 const (
-	PinnedFingerprintStrictReadOnly = "db1d3168a8765724a28a5e65af5f4568748902365f949ed3f0b0b85eb61e57c4"
-	PinnedFingerprintJudge          = "e413e15fa8730c64a93b46b2216b1bed164cb80dd71c57c3faa826549a50ecb8"
-	PinnedFingerprintOperator       = "98d17227458b848a0ab0d55f7be45b8cd5c928b850fa767ef5f1834f891ddda1"
+	PinnedFingerprintStrictReadOnly = "992f866529c8807ea5e12aabc56f138624ba2015a08b103ddac6966929f45db1"
+	PinnedFingerprintJudge          = "f56a6408d7c684463a37134b135a827fefed6840486d55d3bf8a534cf8ff082b"
+	PinnedFingerprintOperator       = "5da0461f4be549382f6b1f07b729e77dfea9a75f68d58efe48ffb6b54887ed47"
 )
 
 func boolRef(v bool) *bool { return &v }
@@ -98,6 +101,9 @@ func BaseNektarCapabilities() []Capability {
 
 		// Opt-in BRC-181 isolated agent BRC-100 headless createAction surface (default-off SPEND tier)
 		{ID: CapAgentWalletCreateAction, Product: "nektar", Surface: "agent-wallet", Method: "create_action", Tier: TierSpend, Description: "Headless BRC-100 createAction bounded by an isolated BRC-181 signed PolicyRecord.", GroundedIn: "internal/memory/autonomous_spend.go"},
+
+		// Unified Console loopback companion proxy to headless nektar-memory
+		{ID: CapCompanionProxy, Product: "nektar", Surface: "companion-http", Method: "proxy", Tier: TierOps, Description: "Same-origin operator-authenticated loopback proxy from the unified Console to headless nektar-memory.", GroundedIn: "internal/server/http_companion_proxy.go"},
 	}
 }
 
@@ -159,7 +165,7 @@ func MCPToolCapability(toolName string) string {
 //   - "judge" (default 5-tool Glass Wall + Gate 2 vault operator overlay)
 //   - "operator" (full operator overlay including network/node/security/store/agent-wallet)
 func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
-	base, err := NewManifest("0.5.5", "Nektar Robot Judge BRC-179 capability manifest", BaseNektarCapabilities())
+	base, err := NewManifest("0.6.0", "Nektar Robot Judge BRC-179 capability manifest", BaseNektarCapabilities())
 	if err != nil {
 		return nil, "", err
 	}
@@ -196,6 +202,7 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 			CapVaultPolicyUnfreeze:   boolRef(true),
 			CapVaultReconcile:        boolRef(true),
 			CapEscalationDecide:      boolRef(true),
+			CapCompanionProxy:        boolRef(true),
 		})
 		if err != nil {
 			return nil, "", err
@@ -224,6 +231,7 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 			CapVaultReconcile:          boolRef(true),
 			CapEscalationDecide:        boolRef(true),
 			CapAgentWalletCreateAction: boolRef(true),
+			CapCompanionProxy:          boolRef(true),
 		})
 		if err != nil {
 			return nil, "", err

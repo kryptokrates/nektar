@@ -1,4 +1,4 @@
-name: Nightly Fuzz, Stateful Property & e2-micro Soak
+name: Nightly Fuzz, Property & e2-micro Soak
 
 on:
   schedule:
@@ -10,41 +10,34 @@ permissions:
 
 jobs:
   stateful-rapid-and-fuzz:
-    name: Rapid State Machines & Wire Fuzzers
+    name: Formal Reasoning, Policy & ProofGate Fuzzers
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - name: Run rapid.StateMachine property tests (500 checks each)
+      - name: Run formal reasoning, PolicyDAG, BRC-179/181 & proofgate hardening tests
         run: |
-          go test -race -v -run "TestRapidStateMachine" -rapid.checks=500 \
-            ./internal/core ./internal/wallet ./internal/memrepo
+          go test -race -v ./internal/reasoning ./internal/policy ./internal/spendpolicy ./internal/capmanifest ./internal/verifycore ./pkg/proofgate
 
       - name: Run native Go fuzzers (15s each)
         run: |
-          go test -fuzz=FuzzCBORSeqReaderAndSplitMap -fuzztime=15s ./internal/core
-          go test -fuzz=FuzzDecodeTransitionCBOR -fuzztime=15s ./internal/core
-          go test -fuzz=FuzzVerifyMarketCarrierBEEF -fuzztime=15s ./internal/bstack
-          go test -fuzz=FuzzCheckBRC87TopicAndHall -fuzztime=15s ./internal/bstack
-          go test -fuzz=FuzzDeltaPatchBijection -fuzztime=15s ./internal/memrepo
-          go test -fuzz=FuzzDecodeDAGObjectsCBOR -fuzztime=15s ./internal/memrepo
-          go test -fuzz=FuzzReadEncryptedCapsuleStream -fuzztime=15s ./internal/memrepo
           go test -fuzz=FuzzParseGroundFactNoRuleInjection -fuzztime=15s ./internal/reasoning
           go test -fuzz=FuzzEvalDatalogAndStratification -fuzztime=15s ./internal/reasoning
-          go test -fuzz=FuzzScrub -fuzztime=15s ./internal/policy
-          go test -fuzz=FuzzDecodeNektarAnchor -fuzztime=15s ./internal/contracts
-          go test -fuzz=FuzzVerifySaleOfferV2V3 -fuzztime=15s ./internal/contracts
 
   soak-e2-micro:
     name: Accelerated e2-micro Soak (NEKTAR_LOW_MEM=1)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
         with:
           go-version-file: go.mod
           cache: true

@@ -316,7 +316,11 @@ func (a *App) writeAutonomyMetrics(b *strings.Builder) {
 		writePromGauge(b, "nektar_backup_size_bytes", "Byte size of the last encrypted backup archive.", float64(bst.LastSizeBytes))
 		writePromCounter(b, "nektar_backup_total", "Total completed encrypted state backups.", float64(bst.TotalBackups))
 	}
-	writePromGauge(b, "nektar_workflows_attached", "1 if durable workflow plane is attached, 0 otherwise.", 0)
+	var uncertainRes int
+	if a.mem != nil {
+		uncertainRes = a.mem.UncertainBRC181ReservationCount()
+	}
+	writePromGauge(b, "nektar_brc181_uncertain_reservations", "Count of 2-of-2 Spend Vault reservations with uncertain broadcast outcome.", float64(uncertainRes))
 
 	a.evMu.Lock()
 	sseClients := len(a.evSubs)

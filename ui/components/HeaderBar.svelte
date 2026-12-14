@@ -63,7 +63,8 @@
     { id: 'lawbook', label: 'Rules' },
     { id: 'adjudicate', label: 'Check' },
     { id: 'ledger', label: 'History' },
-    { id: 'verify', label: 'Verify' }
+    { id: 'verify', label: 'Verify' },
+    { id: 'brain', label: 'Brain' }
   ]
 
   function prettyRulebookName(slug: string): string {

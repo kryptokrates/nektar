@@ -20,7 +20,7 @@ import (
 
 const embeddedHubComposeYAML = `services:
   nektar-hub:
-    image: ghcr.io/kryptokrates/nektar:v0.1.2
+    image: ghcr.io/kryptokrates/nektar-hub:v0.6.0
     restart: unless-stopped
     env_file:
       - .env

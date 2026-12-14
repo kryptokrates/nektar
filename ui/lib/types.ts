@@ -1490,7 +1490,7 @@ export type TelemetrySnapshot = {
     walletUtxos: number
     spendGuardSpentSats: number
     spendGuardDailyCapSats: number
-    workflowsAttached: number
+    brc181UncertainCount?: number
     hubGaspLagSeconds: number
     hubGaspErrorsTotal: number
     spvTipAgeSeconds: number
@@ -1507,7 +1507,7 @@ export type TelemetrySnapshot = {
   arcEndpoints: ArcEndpointStatus[]
 }
 
-export type StageLens = 'lawbook' | 'adjudicate' | 'ledger' | 'verify' | 'metrics'
+export type StageLens = 'lawbook' | 'adjudicate' | 'ledger' | 'verify' | 'brain' | 'metrics'
 
 export type UtilitySheet = 'none' | 'wallet' | 'settings'
 

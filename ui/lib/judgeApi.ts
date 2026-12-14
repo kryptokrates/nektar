@@ -674,7 +674,7 @@ export const verifyAuditBundleHTTP = (bundle: Record<string, unknown>, zipBase64
 export const verifyReceiptTokenHTTP = (token: string) =>
   reqJSON<VerifyResultPayload>(`/v1/verify`, {
     method: 'POST',
-    body: JSON.stringify({ receipt: token })
+    body: JSON.stringify({ token })
   })
 
 export const verifyLawBookZipHTTP = (zipBase64: string, queryAtom?: string, expectedIssuerPub?: string) =>

@@ -125,14 +125,14 @@ export function evaluateAlertRules(snap: TelemetrySnapshot): EvaluatedAlertRule[
       category: 'wallet'
     },
     {
-      name: 'NektarWorkflowsDetached',
+      name: 'NektarBRC181UncertainBroadcast',
       severity: 'critical',
-      status: snap.marketEnabled && m.workflowsAttached === 0 ? 'firing' : 'ok',
-      expr: 'nektar_workflows_attached == 0',
+      status: (m.brc181UncertainCount ?? 0) > 0 ? 'firing' : 'ok',
+      expr: 'nektar_brc181_uncertain_reservations > 0',
       forWindow: '5m',
-      currentValue: !snap.marketEnabled ? 'memory-mode' : m.workflowsAttached === 1 ? 'attached' : 'detached',
-      thresholdLabel: 'attached (1)',
-      summary: 'Durable execution plane is detached — live market trades will refuse to execute.',
+      currentValue: `${m.brc181UncertainCount ?? 0} uncertain`,
+      thresholdLabel: '0 uncertain',
+      summary: 'One or more 2-of-2 Spend Vault broadcasts have uncertain chain outcome — reconcile before retrying.',
       category: 'runtime'
     },
     {

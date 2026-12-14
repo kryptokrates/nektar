@@ -292,7 +292,10 @@ func (a *App) checkBrowserMutationCSRF(w http.ResponseWriter, r *http.Request) b
 		return true
 	}
 	p := r.URL.Path
-	if p == "/v1/faucet" || p == "/v1/postage/sponsor" {
+	// Public read-only / zero-state-mutation endpoints (intentionally CORS-enabled for offline verifiers & faucets).
+	if p == "/v1/faucet" || p == "/v1/postage/sponsor" ||
+		p == "/v1/verify" || p == "/v1/verify/bundle" || p == "/v1/verify/archive" ||
+		p == "/v1/verify/lawbook" || p == "/v1/verify/instance" {
 		return true
 	}
 	sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))

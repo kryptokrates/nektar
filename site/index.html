@@ -37,8 +37,8 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Pure deterministic proof-carrying Datalog Merkle Automaton (Robot Judge) anchored on BSV with CLKA v3 GGM KeyRings, zero-reflect Output-as-a-Compiler, and standalone offline-verifiable .receipt.json and Law Book .zip proofs.",
-        "softwareVersion": "0.4",
+        "description": "Pure deterministic proof-carrying Datalog Merkle Automaton (Robot Judge) & Autonomous Agent Safety Governor (v0.5.5) anchored on BSV with CLKA v3 GGM KeyRings, BRC-179/181/326 governance, 2-of-2 BSV Spend Vaults, stateless PreToolUse gating, zero-reflect Output-as-a-Compiler, and standalone offline-verifiable .receipt.json and Law Book .zip proofs.",
+        "softwareVersion": "0.5.5",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
       }
@@ -74,9 +74,9 @@
     <nav class="chapter-rail" aria-label="Story chapters">
       <button type="button" class="chapter-dot on" data-jump="ch-0"><span class="lbl">Overview</span><span class="pip"></span></button>
       <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">1-Byte Proof</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Locked Vault</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">21 AI Apps</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Verify Offline</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">KeyRing Gate</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">3 Gates</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Verify &amp; Demos</span><span class="pip"></span></button>
     </nav>
 
     <main class="story-main" id="story-main">
@@ -84,7 +84,7 @@
       <section class="chapter chapter-center" id="ch-0" data-chapter="0">
         <div class="hero-clearing">
           <h1 class="story-h1">Verdicts your AI can <span class="accent">prove.</span></h1>
-          <p class="story-lead">One Go binary. Deterministic Mangle Datalog. Proofs sealed on the BSV blockchain.</p>
+          <p class="story-lead">One Go binary (v0.5.5). Deterministic Mangle Datalog. 2-of-2 BSV Spend Vaults &amp; offline proofs.</p>
 
           <div class="hero-install-bar" aria-label="Install Nektar">
             <div class="inst-controls">
@@ -125,16 +125,16 @@
             <button type="button" class="anim-step" data-stage="3">4. Verify</button>
           </div>
 
-          <!-- Live Animated Note Box -->
+          <!-- Live Animated Fact Box -->
           <div class="anim-note-box" id="anim-note-box">
             <div class="anim-note-head">
-              <span class="mono">refund-policy #2</span>
+              <span class="mono">finance · Law Book #2</span>
               <span class="anim-lock-state" id="anim-lock-state">
                 <svg id="anim-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="5" y="11" width="14" height="10" rx="2" />
                   <path d="M8 11V7a4 4 0 0 1 8 0v4" />
                 </svg>
-                <span id="anim-lock-lbl">Saving note...</span>
+                <span id="anim-lock-lbl">Asserting atom...</span>
               </span>
             </div>
             <p class="anim-note-text mono" id="anim-note-text"></p>
@@ -162,37 +162,37 @@
         </div>
       </section>
 
-      <!-- CHAPTER 2: Locked Secret Siphon + 3D CLKA v3 Vault -->
+      <!-- CHAPTER 2: Cryptographic CLKA v3 GGM KeyRing Gate -->
       <section class="chapter chapter-right" id="ch-2" data-chapter="2">
         <div class="chapter-panel" data-panel="2">
-          <h2>Secrets vanish off disk.</h2>
-          <p><code>&gt; [!LOCK]</code> blocks siphon out of <code>.md</code> plans into CLKA v3 <code>Level 80</code> before any agent can <code>cat</code> them.</p>
+          <h2>Math enforces clearance.</h2>
+          <p><code>CLKA v3</code> GGM binary-HKDF <code>KeyRing</code>s bound tiers and epochs cryptographically — zero master-key fallback inside adjudication.</p>
 
           <div class="seg" role="tablist" aria-label="Clearance level">
-            <button type="button" id="vault-l0" class="on">Untrusted AI (L0)</button>
-            <button type="button" id="vault-l80">Unlocked Agent (L80)</button>
+            <button type="button" id="vault-l0" class="on">Untrusted Agent (L0)</button>
+            <button type="button" id="vault-l80">Authorized KeyRing (L80)</button>
           </div>
 
-          <pre class="mini-out mono amber" id="vault-preview">&lt;!-- nektar:sealed level=80 clka=v3 sha256=8198001a9971... --&gt;</pre>
+          <pre class="mini-out mono amber" id="vault-preview">&lt;!-- clka:v3 ggm tier=80 epoch=[0..10] sha256=8198001a9971... --&gt;</pre>
         </div>
       </section>
 
-      <!-- CHAPTER 3: 21 AI Apps Constellation -->
+      <!-- CHAPTER 3: Three Turnkey Enforcement Gates & Glass Wall Stack -->
       <section class="chapter chapter-left" id="ch-3" data-chapter="3">
         <div class="chapter-panel" data-panel="3">
-          <h2>One brain across 21 AI apps.</h2>
-          <p><code>nektar dock</code> connects Claude, Cursor, Codex, and VS Code into 5 local MCP tools with zero overwrite.</p>
+          <h2>Three gates. Zero bypass.</h2>
+          <p>Hard-gate Claude, Cursor, Codex, and Hermes tools via <code>nektar gate</code>, protect APIs via <code>pkg/proofgate</code>, cap BSV spends via 2-of-2 BRC-181 Vaults, or bridge <code>Mem-Forever</code> brains over <code>nektar://</code>.</p>
 
-          <div class="seg" role="tablist" aria-label="Choose AI client">
-            <button type="button" class="on" data-dock="claude">Claude</button>
-            <button type="button" data-dock="cursor">Cursor</button>
-            <button type="button" data-dock="codex">Codex</button>
-            <button type="button" data-dock="vscode">VS Code</button>
-            <button type="button" data-dock="project">Repo</button>
+          <div class="seg" role="tablist" aria-label="Choose enforcement gate">
+            <button type="button" class="on" data-dock="claude">Gate 60s</button>
+            <button type="button" data-dock="cursor">Vault 1k</button>
+            <button type="button" data-dock="codex">Hermes</button>
+            <button type="button" data-dock="vscode">API Proxy</button>
+            <button type="button" data-dock="project">Mem-Forever</button>
           </div>
 
           <div class="mini-cmd">
-            <code id="dock-cmd">nektar dock claude</code>
+            <code id="dock-cmd">go run ./examples/gate-60s</code>
             <button type="button" class="copy-mini" id="dock-copy">Copy</button>
           </div>
         </div>
@@ -202,11 +202,12 @@
       <section class="chapter chapter-center" id="ch-4" data-chapter="4">
         <div class="closing-panel">
           <h2>Verify offline. Trust nobody.</h2>
-          <p>Hand <code>receipt.json</code> to any auditor. Every memory root is sealed in the Bitcoin blockchain — verified offline in milliseconds.</p>
+          <p>Hand <code>verdict.receipt.json</code> or a signed Law Book <code>.zip</code> to any auditor. Verified offline in <code>verifycore.wasm</code> with the same canonical Google Mangle engine.</p>
 
-          <pre class="closing-code mono">nektar remember 'Customer #4821 approved for $500 refund'
-nektar prove "Customer #4821" -o receipt.json
-nektar verify receipt.json</pre>
+          <pre class="closing-code mono">nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
+nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
+nektar verify verdict.receipt.json</pre>
 
           <div class="closing-actions">
             <a class="story-cta" href="./verify/index.html?sample=1">Try live .receipt.json verifier →</a>
@@ -295,7 +296,7 @@ nektar verify receipt.json</pre>
         unix: 'curl -fsSL https://nektar.run/install.sh | sh',
         win: 'irm https://nektar.run/install.ps1 | iex',
         docker: 'docker run -d --name nektar -p 127.0.0.1:18420:18420 -e NEKTAR_HTTP_LISTEN=0.0.0.0:18420 -v nektar_main:/data ghcr.io/kryptokrates/nektar:edge',
-        agent: 'Read https://nektar.run/llm.txt, install Nektar with nektar up, dock my AI tools, and verify my first Memory Receipt.'
+        agent: 'Read https://nektar.run/llm.txt, install Nektar v0.5.5, run go run ./examples/gate-60s and go run ./examples/vault-1000sat, and verify my first verdict.receipt.json.'
       };
       let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
       const cmdEl = document.getElementById('inst-cmd');
@@ -321,8 +322,8 @@ nektar verify receipt.json</pre>
       /* ========================
        * Chapter 1: Self-Playing Save -> Lock -> Change 1 Byte -> Verify Animation
        * ======================== */
-      const ORIG_PREFIX = 'Customer #4821 approved for $500';
-      const ORIG_SUFFIX = ' refund';
+      const ORIG_PREFIX = 'tx_limit("eur", 500';
+      const ORIG_SUFFIX = ')';
       const FULL_ORIG = ORIG_PREFIX + ORIG_SUFFIX;
       const FULL_TAMPERED = ORIG_PREFIX + '0' + ORIG_SUFFIX;
 
@@ -383,9 +384,9 @@ nektar verify receipt.json</pre>
       async function prepareRealHashes() {
         const t0 = performance.now();
         realSibHex = await dsha256('nektar:sibling:runbook#1');
-        const origLeaf = await dsha256('nektar:v1:refund-policy#2:' + FULL_ORIG);
+        const origLeaf = await dsha256('nektar:v2:finance#2:' + FULL_ORIG);
         realOrigRoot = await dsha256(origLeaf + ':' + realSibHex);
-        const badLeaf = await dsha256('nektar:v1:refund-policy#2:' + FULL_TAMPERED);
+        const badLeaf = await dsha256('nektar:v2:finance#2:' + FULL_TAMPERED);
         realBadRoot = await dsha256(badLeaf + ':' + realSibHex);
         realVerifyMs = Math.max(0.03, (performance.now() - t0) / 4).toFixed(2);
       }
@@ -439,7 +440,7 @@ nektar verify receipt.json</pre>
           diffValLocked.textContent = 'pending 20s batch anchor...';
           diffValLive.textContent = typeChars < FULL_ORIG.length ? 'hashing keystrokes...' : fmtHash24(realOrigRoot);
           animVerdictMsg.className = 'anim-verdict-msg amber';
-          animVerdictMsg.textContent = '1. Note signed and hashed with SHA-256d';
+          animVerdictMsg.textContent = '1. Ground atom signed and hashed with SHA-256d';
         } else if (phase === 1) {
           animNoteBox.className = 'anim-note-box locked';
           animLockState.className = 'anim-lock-state';
@@ -464,7 +465,7 @@ nektar verify receipt.json</pre>
             diffValLocked.textContent = fmtHash24(realOrigRoot);
             diffValLive.textContent = 'recomputing SHA-256d...';
             animVerdictMsg.className = 'anim-verdict-msg bad';
-            animVerdictMsg.textContent = '3. One character changed ($500 → $5000)';
+            animVerdictMsg.textContent = '3. One character changed (500 → 5000)';
           } else {
             animNoteText.innerHTML = ORIG_PREFIX + '<span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
             diffRowLocked.className = 'hash-diff-row';
@@ -498,7 +499,7 @@ nektar verify receipt.json</pre>
           diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           animVerdictMsg.className = 'anim-verdict-msg ok';
-          animVerdictMsg.textContent = 'Restored to $500 → exact root match (' + realVerifyMs + ' ms)';
+          animVerdictMsg.textContent = 'Restored to 500 → exact root match (' + realVerifyMs + ' ms)';
         }
       }
 
@@ -548,10 +549,10 @@ nektar verify receipt.json</pre>
         vaultL80.classList.toggle('on', open);
         if (open) {
           vaultPreview.className = 'mini-out mono ok';
-          vaultPreview.textContent = '[L80 DECRYPTED]\nVAULT_SECRET=demo_locked_token_4821';
+          vaultPreview.textContent = '[L80 KEYRING DECRYPTED]\ntx_limit("eur", 5000) · PROVEN';
         } else {
           vaultPreview.className = 'mini-out mono amber';
-          vaultPreview.textContent = '<!-- nektar:sealed level=80 clka=v3\n     sha256=8198001a9971b88d... -->';
+          vaultPreview.textContent = '<!-- clka:v3 ggm tier=80 epoch=[0..10]\n     sha256=8198001a9971b88d... -->';
         }
       }
       vaultL0.addEventListener('click', () => setVaultUnlocked(false, true));
@@ -561,14 +562,14 @@ nektar verify receipt.json</pre>
       let vaultAutoMs = 0;
 
       /* ========================
-       * Chapter 3: 21 AI Apps Dock Switcher
+       * Chapter 3: 3 Enforcement Gates & Glass Wall Switcher
        * ======================== */
       const DOCK_CMDS = {
-        claude: 'nektar dock claude',
-        cursor: 'nektar dock cursor',
-        codex: 'nektar dock codex',
-        vscode: 'nektar dock vscode',
-        project: 'nektar dock --project'
+        claude: 'go run ./examples/gate-60s',
+        cursor: 'go run ./examples/vault-1000sat',
+        codex: 'nektar gate -client hermes -mode strict',
+        vscode: 'nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request',
+        project: 'git remote add nektar nektar://my-brain && git push nektar main'
       };
       const dockCmdEl = document.getElementById('dock-cmd');
       const dockCopyBtn = document.getElementById('dock-copy');
@@ -583,7 +584,7 @@ nektar verify receipt.json</pre>
       dockCopyBtn.addEventListener('click', async () => {
         await navigator.clipboard.writeText(dockCmdEl.textContent || '').catch(() => {});
         dockCopyBtn.textContent = 'Copied ✓';
-        showToast('Dock command copied');
+        showToast('Command copied');
         setTimeout(() => (dockCopyBtn.textContent = 'Copy'), 1400);
       });
 

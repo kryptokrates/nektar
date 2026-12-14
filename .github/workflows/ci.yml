@@ -86,10 +86,10 @@ jobs:
             echo "ERROR: restatedev/sdk-go or cschleiden/go-workflows reference found — Nektar uses pure-Go single-SQLite execution"
             exit 1
           fi
-          # 4. Verify outbound HTTP in discovery, hub, market, and backup uses SSRF-safe core.SafeHTTPClient* (never http.DefaultClient).
-          bad_http="$(grep -rn 'http\.DefaultClient' internal/discovery/ internal/hub/ internal/market/ internal/backup/ --include='*.go' --exclude='*_test.go' || true)"
+          # 4. Verify outbound HTTP in network-facing packages uses explicit/SSRF-safe clients (never http.DefaultClient).
+          bad_http="$(grep -rn 'http\.DefaultClient' internal/ pkg/ --include='*.go' --exclude='*_test.go' || true)"
           if [ -n "$bad_http" ]; then
-            echo "ERROR: http.DefaultClient found in network-facing package (use core.SafeHTTPClientForNetwork):"
+            echo "ERROR: http.DefaultClient found in production package (use core.SafeHTTPClientForNetwork):"
             echo "$bad_http"
             exit 1
           fi
@@ -107,28 +107,31 @@ jobs:
         run: go test -race -timeout 10m -v ./internal/e2e/gauntlet/...
       - name: static cross-compile smoke (CGO_ENABLED=0)
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/kryptokrates/nektar/internal/buildinfo.Version=0.1.0-ci -X github.com/kryptokrates/nektar/internal/buildinfo.Commit=ci" -o /tmp/nektar-linux ./cmd/nektar
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/kryptokrates/nektar-core/buildinfo.Version=0.5.5-ci -X github.com/kryptokrates/nektar-core/buildinfo.Commit=ci" -o /tmp/nektar-linux ./cmd/nektar
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /tmp/nektar-darwin ./cmd/nektar
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /tmp/nektar-win.exe ./cmd/nektar
-          /tmp/nektar-linux version | grep -q '0.1.0-ci'
-          # Smoke-test the default Provable Agent Memory loop on the compiled static binary:
-          # remember -> prove -> standalone zero-SQLite verify receipt.json.
+          /tmp/nektar-linux version | grep -q '0.5.5-ci'
+          # Verify BRC-179 build-pinned capability manifests across all 3 profiles.
+          /tmp/nektar-linux ops manifest verify -profile strict-readonly
+          /tmp/nektar-linux ops manifest verify -profile judge
+          /tmp/nektar-linux ops manifest verify -profile operator
+          # Smoke-test the v0.5.5 Robot Judge loop on the compiled static binary:
+          # assert -> rule -> adjudicate -> standalone zero-SQLite verify verdict.receipt.json.
           smoke_dir="$(mktemp -d)"
           trap 'rm -rf "$smoke_dir"' EXIT
-          /tmp/nektar-linux --help | grep -q 'Provable Memory Loop'
-          /tmp/nektar-linux remember "Customer #4821 approved for \$500 refund under policy v2.3" -network memory -data-dir "$smoke_dir"
-          /tmp/nektar-linux prove "Customer #4821" -o "$smoke_dir/receipt.json" -network memory -data-dir "$smoke_dir"
-          /tmp/nektar-linux verify "$smoke_dir/receipt.json" | grep -q 'VERIFIED'
-          # Browser verifier: compile internal/verifycore to js/wasm (lite default + full fallback) and check
-          # both against the receipt produced above plus the committed site sample (1-character edits must fail).
+          /tmp/nektar-linux assert -network memory -data-dir "$smoke_dir" -shard finance -atom 'agent_role("agent-1", "trader")' -atom 'tx_limit("eur", 5000)'
+          /tmp/nektar-linux rule -network memory -data-dir "$smoke_dir" -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+          /tmp/nektar-linux adjudicate -network memory -data-dir "$smoke_dir" -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out "$smoke_dir/verdict.receipt.json"
+          /tmp/nektar-linux verify "$smoke_dir/verdict.receipt.json" --offline-structural | grep -qiE 'GREEN|VERIFIED|PROVEN'
+          # Browser verifier: compile single canonical mangle-go internal/verifycore to js/wasm (-tags nektar_lite + full)
+          # and check both against the fresh Robot Judge verdict + committed site sample (1-char edits must fail).
           GOOS=js GOARCH=wasm go build -trimpath -tags nektar_lite -ldflags="-s -w" -o /tmp/verifycore.wasm ./cmd/verifywasm
           GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o /tmp/verifycore-full.wasm ./cmd/verifywasm
           wasm_exec="$(go env GOROOT)/lib/wasm/wasm_exec.js"
-          node site/verify/verify.check.mjs "$wasm_exec" /tmp/verifycore.wasm "$smoke_dir/receipt.json" site/verify/sample.receipt.json
-          node site/verify/verify.check.mjs "$wasm_exec" /tmp/verifycore-full.wasm "$smoke_dir/receipt.json" site/verify/sample.receipt.json
+          node site/verify/verify.check.mjs "$wasm_exec" /tmp/verifycore.wasm "$smoke_dir/verdict.receipt.json" site/verify/sample.receipt.json
+          node site/verify/verify.check.mjs "$wasm_exec" /tmp/verifycore-full.wasm "$smoke_dir/verdict.receipt.json" site/verify/sample.receipt.json
           # Hard size limit (fails the build with a ::error tooltip explaining what to do).
           node site/verify/size-budget.mjs /tmp/verifycore.wasm /tmp/verifycore-full.wasm
-          go test -tags nektar_lite ./internal/reasoning/ -run TestNLPHeuristicCounterCoversGroundingPath
           size_bytes="$(stat -c%s /tmp/nektar-linux)"
           max_bytes=$((120 * 1024 * 1024))
           size_mib="$(awk "BEGIN { printf \"%.2f\", $size_bytes / 1048576 }")"
@@ -156,26 +159,19 @@ jobs:
         working-directory: contracts
         run: |
           CGO_ENABLED=0 go test -v ./...
-          CGO_ENABLED=0 go run ./cmd/compile
-      - name: Verify compiled artifacts match committed copies
-        run: git diff --exit-code internal/contracts/artifacts/
-      - name: Crypto hardening & ASM invariant tests
+          CGO_ENABLED=0 go run ./cmd/compile -out /tmp/nektar-contracts-ci
+      - name: Formal reasoning, PolicyDAG, BRC-179/181 & proofgate hardening tests
         run: |
-          go test -v ./internal/core -run 'TestWycheproof|TestHDPV2|TestCanonicalJSON|TestMerkleHardening'
-          go test -v ./internal/contracts -run 'TestCovenantASMInvariants|TestOfferDigestV2'
-          go test -v ./internal/bstack -run 'TestBboxNativeBRC169AndAADFraming|TestArtifactDomain|TestBorgGroup'
-          go test -v ./internal/reasoning -run 'TestDelegationAndReceiptHardening'
-          go test -v ./internal/policy -run 'TestDecisionReceiptSigning'
-          go test -v ./internal/memory -run 'TestHardeningEncryptedLeaf|TestShardPackRejects'
+          go test -v ./internal/reasoning -run 'TestDelegationAndReceiptHardening|TestR1|TestR2|TestR3|TestP1'
+          go test -v ./internal/policy -run 'TestDecisionReceiptSigning|TestR1PolicyDAG|TestR1DetectPolicyConflicts'
+          go test -v ./internal/capmanifest -run 'TestBRC179|TestBuiltinNektarManifestPins'
+          go test -v ./internal/spendpolicy -run 'TestBRC181'
+          go test -v ./internal/verifycore -run 'TestCompositeNotarization|TestVerifycoreWASMImportFence|TestR3LawBookZip'
+          go test -v ./pkg/proofgate
       - name: Fuzz smoke (3s each)
         run: |
-          go test ./internal/core -run=^$ -fuzz=FuzzParseProvenance -fuzztime=3s
-          go test ./internal/bstack -run=^$ -fuzz=FuzzOpenNativeBboxContent -fuzztime=3s
-          go test ./internal/bstack -run=^$ -fuzz=FuzzDecodeNkt1Payload -fuzztime=3s
-          go test ./internal/contracts -run=^$ -fuzz=FuzzVerifyFragment -fuzztime=3s
-          go test ./internal/memrepo -run=^$ -fuzz=FuzzVerifyCapsuleStream -fuzztime=3s
-          go test ./internal/market -run=^$ -fuzz=FuzzDecodeDealReceiptToken -fuzztime=3s
-          go test ./internal/policy -run=^$ -fuzz=FuzzScrub -fuzztime=3s
+          go test ./internal/reasoning -run=^$ -fuzz=FuzzParseGroundFactNoRuleInjection -fuzztime=3s
+          go test ./internal/reasoning -run=^$ -fuzz=FuzzEvalDatalogAndStratification -fuzztime=3s
       - name: Static crypto pre-scanner & unit tests
         run: |
           node --test .agents/skills/crypto-audit/scripts/crypto-scan.test.mjs

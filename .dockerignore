@@ -8,7 +8,10 @@
 .state.json
 .nektar*
 artifacts
-contracts
+contracts/*
+!contracts/internal
+contracts/internal/*
+!contracts/internal/treesitterstub
 infra
 videos
 site
@@ -27,9 +30,6 @@ node_modules
 *.wav
 *.md
 !README.md
-!skills/nektar-memory/SKILL.md
-!integrations/hermes/README.md
-!integrations/openclaw/README.md
 .vscode
 .idea
 *.log

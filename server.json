@@ -1,17 +1,17 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.kryptokrates/nektar",
-  "title": "nektar — Provable Agent Memory",
-  "description": "Provable, encrypted, Git-versioned agent memory anchored on BSV with checkable nektarr1.* receipts, offline .receipt.json bundles, and opt-in Capsule trading.",
+  "title": "nektar — Robot Judge & Agent Safety Governor",
+  "description": "Pure deterministic proof-carrying Google Mangle Datalog Merkle Automaton anchored on BSV with CLKA v3 GGM KeyRings, BRC-179/181/326 2-of-2 Spend Vaults, stateless PreToolUse gating, and offline .receipt.json bundles.",
   "repository": {
     "url": "https://github.com/kryptokrates/nektar",
     "source": "github"
   },
-  "version": "0.2.0",
+  "version": "0.6.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/kryptokrates/nektar:0.2.0",
+      "identifier": "ghcr.io/kryptokrates/nektar:0.6.0",
       "packageArguments": [
         {
           "type": "positional",
@@ -24,32 +24,33 @@
       "environmentVariables": [
         {
           "name": "NEKTAR_NETWORK",
-          "description": "BSV network: main (default, follows running BSV Desktop), testnet (zero-config starter fuel), memory, or regtest",
+          "description": "BSV network: main (default, :18420), testnet (:18430), memory (100% offline), or regtest",
           "isRequired": false,
           "default": "main"
         },
         {
           "name": "NEKTAR_TOOL_PROFILE",
-          "description": "Exposed MCP tool profile: memory (5 core tools, default), agent (8 tools with opt-in market), or operator (9/10 tools)",
+          "description": "BRC-179 pinned MCP tool profile: strict-readonly, judge (5 default tools), or operator",
           "isRequired": false,
-          "default": "memory"
+          "default": "judge"
         },
         {
           "name": "NEKTAR_WALLET",
-          "description": "Key custody mode: embedded (pure-LightBSV SQLite default) or client (explicit opt-in BSV Desktop wirewallet)",
+          "description": "Key custody mode: embedded (pure-LightBSV SQLite default) or client (BSV Desktop wirewallet)",
           "isRequired": false,
           "default": "embedded"
         },
         {
-          "name": "NEKTAR_ENABLE_MARKET",
-          "description": "Set to 1 to opt into manual Space archive trading and the 8-tool agent MCP profile",
+          "name": "NEKTAR_UNATTENDED",
+          "description": "Set to 1 on headless servers to force BRC-181 ESCALATE referrals strictly to REJECT",
           "isRequired": false,
           "default": "0"
         },
         {
-          "name": "NEKTAR_MARKET_HOSTS",
-          "description": "Optional comma-separated LightBSV Hub URLs (defaults to nektar.run/hub)",
-          "isRequired": false
+          "name": "NEKTAR_SPONSOR_NOTARIZE_URL",
+          "description": "LightBSV Hub origin for 0-sat BRC-104 Sponsored Notarization (default https://overlay.nektar.run)",
+          "isRequired": false,
+          "default": "https://overlay.nektar.run"
         }
       ]
     }

@@ -1,19 +1,19 @@
-# nektar v0.2 zero-Docker native Windows installer (pure 7-bit ASCII for Windows PowerShell 5.1 & PowerShell 7):
+# nektar v0.6.0 zero-Docker native Windows installer (pure 7-bit ASCII for Windows PowerShell 5.1 & PowerShell 7):
 #   irm https://nektar.run/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://nektar.run/install.ps1))) -Testnet
+#   & ([scriptblock]::Create((irm https://nektar.run/install.ps1))) -WithMemory
 #   & ([scriptblock]::Create((irm https://nektar.run/install.ps1))) -NoUp
 param(
   [switch]$Up,
   [switch]$NoUp,
   [switch]$BinaryOnly,
-  [switch]$Embed,
+  [switch]$WithMemory,
   [switch]$Mainnet,
   [switch]$Testnet,
   [Alias('MainnetConfirm')]
   [string]$Confirm = '',
   [string]$Wallet = '',
   [switch]$InstallService,
-  [switch]$Dock,
   [switch]$Native
 )
 
@@ -22,7 +22,7 @@ $InstallDir = if ($env:NEKTAR_BIN_DIR) { $env:NEKTAR_BIN_DIR } else { Join-Path 
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-Write-Output "`n== nektar v0.2 install (native single static Go binary -- zero Docker, zero Node.js) =="
+Write-Output "`n== nektar v0.6.0 install (native single static Go binary -- zero Docker, zero Node.js) =="
 $zip = Join-Path $env:TEMP 'nektar-windows-amd64.zip'
 $sums = Join-Path $env:TEMP 'nektar-SHA256SUMS'
 $baseDl = 'https://github.com/kryptokrates/nektar/releases/latest/download'
@@ -112,7 +112,19 @@ if (($env:Path -split ';' | Where-Object { $_ -ieq $InstallDir }).Count -eq 0) {
   $env:Path = "$env:Path;$InstallDir"
 }
 
-$shouldUp = (-not $NoUp) -and (-not $BinaryOnly) -and ((-not $Dock) -or $Up)
+if ($WithMemory) {
+  $memZip = Join-Path $env:TEMP 'nektar-memory-windows-amd64.zip'
+  try {
+    Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/kryptokrates/nektar-memory/releases/latest/download/nektar-memory-windows-amd64.zip' -OutFile $memZip
+    Expand-Archive -Force -Path $memZip -DestinationPath $InstallDir
+    & (Join-Path $InstallDir 'nektar-memory.exe') remote-install | Out-Null
+    Write-Output "[OK] installed companion nektar-memory.exe + git-remote-nektar.exe -> $InstallDir"
+  } catch {
+    Write-Output "[WARN] optional nektar-memory download skipped: $($_.Exception.Message)"
+  }
+}
+
+$shouldUp = (-not $NoUp) -and (-not $BinaryOnly)
 
 if ($shouldUp) {
   $upArgs = @('up')
@@ -128,17 +140,11 @@ if ($shouldUp) {
     $upArgs += '--install-service'
   }
   & $exe @upArgs
-  if ($Embed) {
-    & $exe mem embed setup
-  }
-} elseif ($Embed) {
-  & $exe mem embed setup
-} elseif ($Dock) {
-  & $exe dock auto
 } else {
   Write-Output "`nNext:"
-  Write-Output "  nektar up            # start daemon (follows BSV Wallet or Mainnet :18420), auto-dock AI apps & open Dashboard"
-  Write-Output "  nektar up --testnet  # start BSV Testnet daemon (:18430, isolated ~/.nektar/test)`n"
+  Write-Output "  nektar up            # start Robot Judge daemon & unified Console (Mainnet :18420)"
+  Write-Output "  nektar up --testnet  # start BSV Testnet daemon (:18430, isolated ~/.nektar/test)"
+  Write-Output "  nektar ops manifest verify -profile judge`n"
 }
 
 Write-Output "`nInstallation complete."

@@ -1,7 +1,7 @@
 {
   "name": "nektar-robot-judge-ui",
   "private": true,
-  "version": "0.5.5",
+  "version": "0.6.0",
   "description": "Nektar v0.5.5 Robot Judge — Deterministic Proof-Carrying Datalog Merkle Automaton Console.",
   "type": "module",
   "scripts": {

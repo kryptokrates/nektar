@@ -77,10 +77,10 @@ func (a *App) defaultGovernanceConfig() GovernanceRuntimeConfig {
 		QuorumRequired:         1,
 		QuorumTotal:            1,
 		QuorumCoSigners:        []string{},
-		RecursiveZKRoot:        "zk:local-off",
+		RecursiveZKRoot:        "selective-disclosure-only",
 		PrivateZKDefault:       false,
 		PinnedSnapshotRoot:     "head",
-		PinnedEmbedderID:       "local-fts5+neural",
+		PinnedEmbedderID:       "none-deterministic-datalog",
 		DeterministicRetrieval: true,
 		StrictGroundedProxy:    true,
 	}

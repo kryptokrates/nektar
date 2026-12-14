@@ -56,8 +56,8 @@ variable "nektar_version" {
 
 variable "admin_ssh_cidrs" {
   type        = list(string)
-  default     = ["0.0.0.0/0"]
-  description = "Allowed IPv4 CIDRs for SSH administration + GitHub Actions deploy runner"
+  default     = []
+  description = "Explicit IPv4 CIDRs allowed for SSH administration (never default to 0.0.0.0/0)"
 }
 
 variable "metrics_allowed_cidrs" {

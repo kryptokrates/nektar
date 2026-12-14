@@ -29,10 +29,10 @@ import (
 const DefaultLocalPort = "18420"
 
 // Version mirrors buildinfo.Version (and remains a `var` so legacy `-ldflags "-X main.Version=..."` also works).
-var Version = "0.1.0"
+var Version = "dev"
 
 func syncBuildVersion() {
-	if Version != "" && Version != "0.1.0" && buildinfo.Version == "0.1.0" {
+	if Version != "" && Version != "dev" && Version != "0.1.0" && buildinfo.Version == "0.6.0" {
 		buildinfo.Version = Version
 	}
 	Version = buildinfo.CleanVersion()
@@ -156,8 +156,8 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`nektar v0.4 — Robot Judge & Proof-Carrying Datalog Merkle Automaton on BSV
-
+	fmt.Printf("nektar v%s — Robot Judge & Proof-Carrying Datalog Merkle Automaton on BSV\n", buildinfo.CleanVersion())
+	fmt.Println(`
 Usage: nektar <command> [flags]
 
 Server & Daemon:

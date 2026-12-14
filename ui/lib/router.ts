@@ -5,6 +5,7 @@ export type AppRoute =
   | { kind: 'adjudicate'; shard?: string }
   | { kind: 'ledger'; shard?: string }
   | { kind: 'verify'; token?: string }
+  | { kind: 'brain'; sub?: string }
   | { kind: 'metrics' }
 
 function decodeSegment(seg: string): string {
@@ -16,8 +17,8 @@ function decodeSegment(seg: string): string {
 }
 
 /**
- * Parses browser location (`pathname`, `search`, `hash`) into a typed Nektar v0.4 Robot Judge route
- * across the 4-tab control plane (`Law Book · Adjudicate · Audit Ledger · Verify`) plus `/metrics`.
+ * Parses browser location (`pathname`, `search`, `hash`) into a typed Nektar v0.6.0 unified route
+ * across the 5-tab control plane (`Rules · Check · History · Verify · Brain`) plus `/telemetry`.
  */
 export function parseAppRoute(pathname: string, search = '', hash = ''): AppRoute {
   const cleanHash = decodeSegment((hash || '').replace(/^#/, '').trim())
@@ -31,7 +32,11 @@ export function parseAppRoute(pathname: string, search = '', hash = ''): AppRout
 
   if (p === '/adjudicate') return { kind: 'adjudicate', shard }
   if (p === '/ledger') return { kind: 'ledger', shard }
-  if (p === '/metrics') return { kind: 'metrics' }
+  if (p === '/telemetry' || p === '/metrics') return { kind: 'metrics' }
+  if (p === '/brain' || p.startsWith('/brain/')) {
+    const sub = p.startsWith('/brain/') ? decodeSegment(p.slice('/brain/'.length)) : undefined
+    return { kind: 'brain', sub }
+  }
   if (p === '/verify' || p.startsWith('/verify/')) {
     const rest = p.startsWith('/verify/') ? decodeSegment(p.slice('/verify/'.length)) : ''
     const token = rest.startsWith('nektarr1.') ? rest : (qs.get('token') || '').trim() || undefined
@@ -51,7 +56,9 @@ export function buildLensHref(lens: StageLens, shard?: string): string {
       return `/ledger${q}`
     case 'verify':
       return '/verify'
+    case 'brain':
+      return '/brain'
     case 'metrics':
-      return '/metrics'
+      return '/telemetry'
   }
 }

@@ -52,16 +52,17 @@ func (a *App) buildMux() http.Handler {
 	a.registerSecurityTrustRoutes(mux)
 	a.registerGovernanceRoutes(mux)
 	a.registerSecretVaultRoutes(mux)
-	mux.HandleFunc("GET /verify", a.handleFragmentVerifyPortal)
-	mux.HandleFunc("HEAD /verify", a.handleFragmentVerifyPortal)
+	mux.HandleFunc("GET /verify/legacy", a.handleFragmentVerifyPortal)
+	mux.HandleFunc("HEAD /verify/legacy", a.handleFragmentVerifyPortal)
 	if a.mem != nil && a.mem.Objects() != nil {
 		mux.HandleFunc("/chirp/v1/", bstack.ServeChirpObjectsHandler(a.mem.Objects(), a.mem.IsPublicChirp))
 	}
 	a.registerRepoRoutes(mux)
 	a.registerWalletRoutes(mux)
 
-	// 5. Hub, Policy, and Autonomy routes.
+	// 5. Hub, Policy, Autonomy, and Unified Console Companion Proxy routes.
 	a.registerHubPolicyAndAutonomyRoutes(mux)
+	a.registerCompanionProxyRoutes(mux)
 
 	// 6. MCP OAuth 2.1 & Prometheus Metrics.
 	a.registerOAuthRoutes(mux)
@@ -78,7 +79,7 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 		p := r.URL.Path
 		// Only explicit long-lived SSE / MCP routes clear the server-level ReadTimeout
 		// (never clear ReadTimeout based on an untrusted Accept: text/event-stream header on ordinary routes).
-		if p == "/events" || p == "/mcp" {
+		if p == "/events" || p == "/mcp" || p == "/v1/companion/memory/events" {
 			_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 		}
 		if r.Body != nil && r.Body != http.NoBody {
@@ -87,6 +88,7 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 			case p == "/v1/capsules/inspect" || p == "/v1/capsules/import" ||
 				p == "/v1/memories/inspect-capsule" || p == "/v1/memories/import" ||
 				p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
+				p == "/v1/companion/memory/verify/archive" ||
 				(strings.HasPrefix(p, "/v1/lawbook/") && strings.HasSuffix(p, "/import")) ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
 				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Space archive / CHIRP uploads
@@ -201,6 +203,15 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 				})
 				return
 			}
+		} else if netName == "main" || netName == "testnet" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"ok":        false,
+				"status":    "starting",
+				"reason":    "spv_headers_not_synced",
+				"network":   netName,
+				"tipHeight": 0,
+			})
+			return
 		}
 	}
 	var arcHealthy, arcOpen int
@@ -505,14 +516,18 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /welcome", serveUI)
 	mux.HandleFunc("GET /memories", serveUI)
 	mux.HandleFunc("GET /telemetry", serveUI)
+	mux.HandleFunc("GET /brain", serveUI)
+	mux.HandleFunc("GET /brain/", serveUI)
 	mux.HandleFunc("GET /m", serveUI)
 	mux.HandleFunc("GET /m/", serveUI)
+	mux.HandleFunc("GET /verify", serveUI)
+	mux.HandleFunc("HEAD /verify", serveUI)
 	mux.HandleFunc("GET /verify/", serveUI)
 }
 
 func isDashboardSPARoute(p string) bool {
-	if p == "/" || p == "/lawbook" || p == "/adjudicate" || p == "/ledger" || p == "/spaces" || p == "/apps" || p == "/welcome" || p == "/memories" || p == "/telemetry" || p == "/m" {
+	if p == "/" || p == "/lawbook" || p == "/adjudicate" || p == "/ledger" || p == "/verify" || p == "/brain" || p == "/spaces" || p == "/apps" || p == "/welcome" || p == "/memories" || p == "/telemetry" || p == "/m" {
 		return true
 	}
-	return strings.HasPrefix(p, "/m/") || strings.HasPrefix(p, "/verify/")
+	return strings.HasPrefix(p, "/m/") || strings.HasPrefix(p, "/verify/") || strings.HasPrefix(p, "/brain/")
 }

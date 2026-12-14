@@ -23,26 +23,26 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	// Law Book CRUD + Export + Import + Epoch Rotation
 	mux.Handle("GET /v1/lawbook/{shard}/state", a.withAuth(http.HandlerFunc(a.handleLawBookState)))
 	mux.Handle("GET /v1/lawbook/{shard}/contents", a.withAuth(http.HandlerFunc(a.handleLawBookContents)))
-	mux.Handle("POST /v1/lawbook/{shard}/facts", a.withAuth(http.HandlerFunc(a.handleLawBookAssertFact)))
-	mux.Handle("POST /v1/lawbook/{shard}/rules", a.withAuth(http.HandlerFunc(a.handleLawBookCommitRules)))
+	mux.Handle("POST /v1/lawbook/{shard}/facts", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookAssertFact)))
+	mux.Handle("POST /v1/lawbook/{shard}/rules", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookCommitRules)))
 	mux.Handle("GET /v1/lawbook/{shard}/export", a.withAuth(http.HandlerFunc(a.handleLawBookExportZip)))
-	mux.Handle("POST /v1/lawbook/{shard}/import", a.withAuth(http.HandlerFunc(a.handleLawBookImportZip)))
-	mux.Handle("POST /v1/lawbook/{shard}/rotate-epoch", a.withAuth(http.HandlerFunc(a.handleLawBookRotateEpoch)))
+	mux.Handle("POST /v1/lawbook/{shard}/import", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookImportZip)))
+	mux.Handle("POST /v1/lawbook/{shard}/rotate-epoch", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookRotateEpoch)))
 	mux.Handle("GET /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookGetDomains)))
-	mux.Handle("POST /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookSetDomains)))
-	mux.Handle("POST /v1/lawbook/{shard}/counterparty", a.withAuth(http.HandlerFunc(a.handleLawBookSetCounterparty)))
+	mux.Handle("POST /v1/lawbook/{shard}/domains", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSetDomains)))
+	mux.Handle("POST /v1/lawbook/{shard}/counterparty", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSetCounterparty)))
 	mux.Handle("POST /v1/lawbook/{shard}/instance", a.withCapabilityAuth(http.HandlerFunc(a.handleLawBookInstanceDAG)))
 
 	// PolicyDAG v2 & GGM KeyRing Issuance + bbox/bsecret/borg Vaulting & Identity bfinger
-	mux.Handle("POST /v1/policies/dag", a.withAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
+	mux.Handle("POST /v1/policies/dag", a.withOperatorAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
 	mux.Handle("GET /v1/clearances", a.withAuth(http.HandlerFunc(a.handleListAccessPasses)))
-	mux.Handle("POST /v1/clearances", a.withAuth(http.HandlerFunc(a.handleIssueKeyRing)))
-	mux.Handle("POST /v1/clearances/seal", a.withAuth(http.HandlerFunc(a.handleSealKeyRing)))
-	mux.Handle("POST /v1/clearances/open", a.withAuth(http.HandlerFunc(a.handleOpenKeyRing)))
+	mux.Handle("POST /v1/clearances", a.withOperatorAuth(http.HandlerFunc(a.handleIssueKeyRing)))
+	mux.Handle("POST /v1/clearances/seal", a.withOperatorAuth(http.HandlerFunc(a.handleSealKeyRing)))
+	mux.Handle("POST /v1/clearances/open", a.withOperatorAuth(http.HandlerFunc(a.handleOpenKeyRing)))
 	mux.Handle("POST /v1/clearances/revoke-rotate", a.withOperatorAuth(http.HandlerFunc(a.handleRevokeBorgAndRotateEpoch)))
 	mux.Handle("POST /v1/identity/bfinger/proof", a.withOperatorAuth(http.HandlerFunc(a.handlePublishBfingerHandle)))
 	mux.Handle("GET /v1/identity/bfinger/proof", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
-	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
+	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
 
 	// Deterministic Adjudication (zero-directory BRC-104 capability auth + optional BRC-105 metering)
 	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
@@ -60,23 +60,25 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 
 	// Decoupled L1 NektarAutomaton Covenant Adapter & 2-of-2 Policy-Cosigned Spend Vaults
 	mux.Handle("GET /v1/automaton", a.withAuth(http.HandlerFunc(a.handleAutomatonList)))
-	mux.Handle("POST /v1/automaton/deploy", a.withAuth(http.HandlerFunc(a.handleAutomatonDeploy)))
-	mux.Handle("POST /v1/automaton/step", a.withAuth(http.HandlerFunc(a.handleAutomatonStep)))
-	mux.Handle("POST /v1/automaton/halt", a.withAuth(http.HandlerFunc(a.handleAutomatonHalt)))
+	mux.Handle("POST /v1/automaton/deploy", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonDeploy)))
+	mux.Handle("POST /v1/automaton/step", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonStep)))
+	mux.Handle("POST /v1/automaton/halt", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonHalt)))
 	mux.Handle("GET /v1/automaton/{id}", a.withAuth(http.HandlerFunc(a.handleAutomatonGet)))
 	a.registerSpendVaultRoutes(mux)
 
-	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / zero-auth verify)
+	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
 	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)
+	mux.HandleFunc("OPTIONS /v1/verify/lawbook", a.handleVerifyLawBookZip)
 	mux.HandleFunc("POST /v1/verify/instance", a.handleVerifyInstanceDAG)
+	mux.HandleFunc("OPTIONS /v1/verify/instance", a.handleVerifyInstanceDAG)
 
 	// Lean Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105)
 	mux.HandleFunc("GET /v1/store/config", a.handleVerdictStoreConfig)
 	mux.HandleFunc("GET /v1/store/catalog", a.handleVerdictStoreCatalog)
-	mux.Handle("POST /v1/store/publish", a.withAuth(http.HandlerFunc(a.handleVerdictStorePublish)))
-	mux.Handle("POST /v1/store/orders", a.withAuth(http.HandlerFunc(a.handleVerdictStoreCreateOrder)))
-	mux.Handle("POST /v1/store/orders/{id}/fund", a.withAuth(http.HandlerFunc(a.handleVerdictStoreFundOrder)))
-	mux.Handle("POST /v1/store/orders/{id}/complete", a.withAuth(http.HandlerFunc(a.handleVerdictStoreCompleteOrder)))
+	mux.Handle("POST /v1/store/publish", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStorePublish)))
+	mux.Handle("POST /v1/store/orders", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreCreateOrder)))
+	mux.Handle("POST /v1/store/orders/{id}/fund", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreFundOrder)))
+	mux.Handle("POST /v1/store/orders/{id}/complete", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreCompleteOrder)))
 }
 
 func (a *App) handleLawBookState(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +248,24 @@ func (a *App) handleLawBookInstanceDAG(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleVerifyInstanceDAG(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !a.allowVerifyIP(r) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+		return
+	}
+	releaseVerify, ok := a.acquireVerifySlot(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "verification capacity busy; retry shortly"})
+		return
+	}
+	defer releaseVerify()
+
 	var b verifycore.InstanceDAGBundle
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -532,6 +552,24 @@ func decodeLawBookVerifyBody(r *http.Request) (zipBytes []byte, queryAtom, expec
 }
 
 func (a *App) handleVerifyLawBookZip(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !a.allowVerifyIP(r) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+		return
+	}
+	releaseVerify, ok := a.acquireVerifySlot(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "verification capacity busy; retry shortly"})
+		return
+	}
+	defer releaseVerify()
+
 	zipBytes, queryAtom, expectedPub, err := decodeLawBookVerifyBody(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

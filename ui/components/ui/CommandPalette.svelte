@@ -55,6 +55,7 @@
     { id: 'nav-check', label: 'Check a Decision', hint: 'Check', group: 'navigate', onRun: () => onNavigate('adjudicate') },
     { id: 'nav-history', label: 'View Decision History', hint: 'History', group: 'navigate', onRun: () => onNavigate('ledger') },
     { id: 'nav-verify', label: 'Verify a Proof File', hint: 'Verify', group: 'navigate', onRun: () => onNavigate('verify') },
+    { id: 'nav-brain', label: 'Open Working Brain', hint: 'Spaces · Agents · Doors', group: 'navigate', onRun: () => onNavigate('brain') },
     { id: 'act-add', label: 'Add a Fact or Rule', hint: 'Sentence builder', group: 'actions', onRun: () => onOpenAdd() },
     { id: 'act-passes', label: 'Manage Access Passes', hint: 'Share folders safely', group: 'actions', onRun: () => onOpenPasses() },
     { id: 'act-vaults', label: 'Manage Spend Vaults & Limits', hint: '2-of-2 caps & freeze', group: 'actions', onRun: () => onOpenVaults() },

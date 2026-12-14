@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
@@ -91,7 +92,7 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 
 	out := map[string]any{
 		"network":   a.mem.Chain().Network(),
-		"model":     "nektar/v0.2-go",
+		"model":     "nektar/v" + buildinfo.CleanVersion() + "-go",
 		"pub":       shortStr(a.mem.Chain().IdentityPubHex(), 20),
 		"identity":  a.buildBfingerIdentityState(),
 		"uptimeSec": int64(time.Since(a.startedAt).Seconds()),

@@ -2,9 +2,9 @@
   "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.4.schema.json",
   "manifest_version": "0.4",
   "name": "nektar",
-  "display_name": "Nektar — Provable Agent Memory",
+  "display_name": "Nektar — Robot Judge & Agent Safety Governor",
   "version": "{{VERSION}}",
-  "description": "Encrypted, Git-versioned agent memory anchored on BSV with checkable nektarr1.* receipts and offline .receipt.json bundles.",
+  "description": "Deterministic proof-carrying Google Mangle Datalog Merkle Automaton anchored on BSV with CLKA v3 GGM KeyRings, BRC-179/181/326 spend governance, and offline .receipt.json bundles.",
   "author": {
     "name": "kryptokrates",
     "url": "https://github.com/kryptokrates/nektar"
@@ -24,24 +24,24 @@
   },
   "tools": [
     {
-      "name": "remember",
-      "description": "Save encrypted, Git-versioned memory fragments anchored on BSV."
+      "name": "assert_fact",
+      "description": "Commit strictly typed ground atoms or CanonicalAssertions into an encrypted Git-DAG Law Book."
     },
     {
-      "name": "recall",
-      "description": "Recall verified fragments across memories or historical anchor commits."
+      "name": "commit_rule",
+      "description": "Commit stratified Mangle Horn clauses or v2 PolicyDAG rules with L0 prohibition monotonicity."
     },
     {
-      "name": "groundedAnswer",
-      "description": "Emit a claim-checked answer with a verifiable nektarr1.* receipt footer."
+      "name": "adjudicate",
+      "description": "Evaluate a formal query deterministically (PROVEN, DENIED, or UNPROVABLE) and emit a signed nektarr1.* receipt."
     },
     {
       "name": "verify",
-      "description": "Verify receipts or export standalone offline-verifiable .receipt.json bundles."
+      "description": "Verify .receipt.json AuditBundles, nektarr1.*/nektarp1.* tokens, or signed Law Book .zip snapshots offline."
     },
     {
-      "name": "memory",
-      "description": "Manage Git-versioned memories (list, log, diff, branch, merge, anchor, ingest)."
+      "name": "ledger",
+      "description": "Inspect Law Book Git history, AdjudicationTransition chains, BSV anchors, or export signed Law Book .zip snapshots."
     }
   ],
   "compatibility": {

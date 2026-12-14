@@ -1,0 +1,15 @@
+name: nektar
+version: 0.6.0
+manifest_version: 2
+description: "Nektar Robot Judge & Agent Safety Governor for Hermes Agent — synchronous fail-closed pre_tool_call policy gate, Google Mangle formal adjudication, 2-of-2 BSV Spend Vaults (BRC-179/BRC-181/BRC-326), and offline SPV receipts. Composes cleanly with the nektar-memory MemoryProvider plugin."
+author: kryptokrates
+license: MIT
+homepage: https://github.com/kryptokrates/nektar
+requires_hermes: ">=0.23.0"
+tags: [safety, policy, bsv, spend-vault, datalog, mangle, receipts, governance]
+provides_hooks:
+  - pre_tool_call
+external_dependencies:
+  - name: nektar
+    install: "https://github.com/kryptokrates/nektar/releases"
+    check: "nektar version"

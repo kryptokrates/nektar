@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Build (and optionally sign & notarize) a zero-terminal macOS .pkg installer for Nektar.
 # Usage:
-#   VERSION=0.2.0 BIN_PATH=dist/nektar OUT_PKG=nektar-macos.pkg ./packaging/macos/build-pkg.sh
+#   VERSION=0.1.0 BIN_PATH=dist/nektar OUT_PKG=nektar-macos.pkg ./packaging/macos/build-pkg.sh
 set -euo pipefail
 
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-0.1.0}"
 BIN_PATH="${BIN_PATH:-dist/nektar}"
 OUT_PKG="${OUT_PKG:-nektar-${VERSION}-macos.pkg}"
 IDENTIFIER="run.nektar.cli"

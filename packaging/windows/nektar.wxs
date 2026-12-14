@@ -2,10 +2,10 @@
 <!--
   Nektar per-user Windows MSI installer (WiX Toolset v4 — zero UAC / zero Administrator required).
   Build:
-    wix build -d Version=0.2.0 -d BinDir=dist packaging/windows/nektar.wxs -o nektar-windows-amd64.msi
+    wix build -d Version=0.1.0 -d BinDir=dist packaging/windows/nektar.wxs -o nektar-windows-amd64.msi
 -->
 <?ifndef Version ?>
-  <?define Version = "0.2.0" ?>
+  <?define Version = "0.1.0" ?>
 <?endif?>
 <?ifndef BinDir ?>
   <?define BinDir = "dist" ?>

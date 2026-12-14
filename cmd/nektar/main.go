@@ -32,8 +32,11 @@ const DefaultLocalPort = "18420"
 var Version = "dev"
 
 func syncBuildVersion() {
-	if Version != "" && Version != "dev" && Version != "0.1.0" && buildinfo.Version == "0.6.0" {
+	if Version != "" && Version != "dev" && (buildinfo.Version == "" || buildinfo.Version == "0.1.0" || buildinfo.Version == "0.6.0") {
 		buildinfo.Version = Version
+	}
+	if buildinfo.Version == "0.6.0" {
+		buildinfo.Version = "0.1.0"
 	}
 	Version = buildinfo.CleanVersion()
 }

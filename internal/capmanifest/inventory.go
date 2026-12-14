@@ -173,7 +173,7 @@ func MCPToolCapability(toolName string) string {
 //   - "judge" (default 5-tool Glass Wall + Gate 2 vault operator overlay)
 //   - "operator" (full operator overlay including network/node/security/store/agent-wallet)
 func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
-	base, err := NewManifest("0.6.0", "Nektar Robot Judge BRC-179 capability manifest", BaseNektarCapabilities())
+	base, err := NewManifest("0.1.0", "Nektar Robot Judge BRC-179 capability manifest", BaseNektarCapabilities())
 	if err != nil {
 		return nil, "", err
 	}

@@ -1,8 +1,8 @@
-# Nektar v0.6.0 — Small-Sats Mainnet Canary Runbook
+# Nektar — Small-Sats Mainnet Canary Runbook
 
 > **Honesty Rule:** Nektar proves inclusion, derivation, non-membership, and BSV anchoring via **cryptographic selective disclosure** (`gnark` is banned by `arch_test.go`). Proofs establish **recorded + unaltered + derivable from the locked Law Book** — never that an external axiom is objectively true in the real world.
 
-This runbook takes a pure-Go Nektar v0.6.0 Robot Judge node, 2-of-2 Spend Vault, optional headless `nektar-memory` companion, or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary.
+This runbook takes a pure-Go Nektar Robot Judge node, 2-of-2 Spend Vault, optional headless `nektar-memory` companion, or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary.
 
 ---
 
@@ -40,7 +40,7 @@ nektar doctor --mainnet --strict
 
 ---
 
-## 3. Bare-Origin LightBSV Hub Canary (`v0.6.0`)
+## 3. Bare-Origin LightBSV Hub Canary
 
 ```bash
 nektar hub up --domain overlay.example.com --mainnet
@@ -50,7 +50,7 @@ curl -fsSL https://overlay.example.com/readyz
 nektar hub canary --hubs https://overlay.nektar.run,https://overlay2.nektar.run --probes 3 --json
 ```
 
-Verify that `POST /v1/notarize/root` (0-sat BRC-104 Sponsored Notarization) and `/chirp/v1/uploads` (BRC-178 CHIRP object uploads) are live on upgraded `v0.6.0` Hubs.
+Verify that `POST /v1/notarize/root` (0-sat BRC-104 Sponsored Notarization) and `/chirp/v1/uploads` (BRC-178 CHIRP object uploads) are live on upgraded Hubs.
 
 ---
 

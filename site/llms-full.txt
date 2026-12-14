@@ -1,8 +1,8 @@
-# Nektar Complete Agent & Operator Manual (v0.6.1 / nektar-memory v0.3.4 / nektar-core v0.2.5)
+# Nektar Complete Agent & Operator Manual
 
-> Read this first: Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`):
-> 1. **`nektar-memory` (v0.3.4)** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, Claude, Cursor, Codex, Gemini).
-> 2. **`nektar` (v0.6.1)** — Deterministic Rule Engine ("Robot Judge"), tool blocker, 2-of-2 spend vaults, offline receipt verifier, and Hub server.
+> Read this first: Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`) — always use the latest official release (see `CHANGELOG.md` in each repository for release history):
+> 1. **`nektar-memory`** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, Claude, Cursor, Codex, Gemini).
+> 2. **`nektar`** — Deterministic Rule Engine ("Robot Judge"), tool blocker, 2-of-2 spend vaults, offline receipt verifier, and Hub server.
 >
 > Everything works locally and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
 
@@ -29,7 +29,7 @@
 hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory
 ```
 - What happens automatically:
-  - Downloads the SHA-256-verified `nektar-memory v0.3.4` binary for the user's OS/arch.
+  - Downloads the SHA-256-verified latest `nektar-memory` binary for the user's OS/arch.
   - Stores Markdown notes locally in Git, searches in ~10 ms (FTS5), masks accidental secrets, preserves active `::PROGRESS` blocks across context resets, and enforces a read-only fence for subagents/cron (`NEKTAR_SUBAGENT=1`).
   - Timestamps 32-byte roots for free with automatic 2-hub Mainnet failover (`overlay.nektar.run` -> `overlay2.nektar.run`).
 - To keep private paragraphs hidden from AI tools and untrusted clones, wrap them in a Markdown lock block:
@@ -67,7 +67,7 @@ nektar-memory brain install-push-guard -dir ./my-brain
 
 ### Playbook D — Set hard AI safety rules & create an offline-verifiable receipt
 ```sh
-# Install nektar v0.6.1
+# Install the latest nektar release
 curl -fsSL https://nektar.run/install.sh | sh     # macOS / Linux
 # irm https://nektar.run/install.ps1 | iex         # Windows PowerShell
 
@@ -190,9 +190,9 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 ## 5. Technical Architecture & Protocol Glossary (Auditors & Developers)
 
 ### Repository Map (Zero-CGO Pure Go)
-- **`github.com/kryptokrates/nektar-core` (`v0.2.5`):** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
-- **`github.com/kryptokrates/nektar-memory` (`v0.3.4`):** Universal encrypted Markdown memory daemon, CLI, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
-- **`github.com/kryptokrates/nektar` (`v0.6.1`):** Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/memory`, `internal/verdictstore`, `internal/server`), 5-tab Svelte 5 Console, `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
+- **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
+- **`github.com/kryptokrates/nektar-memory`:** Universal encrypted Markdown memory daemon, CLI, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
+- **`github.com/kryptokrates/nektar`:** Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/memory`, `internal/verdictstore`, `internal/server`), 5-tab Svelte 5 Console, `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
 
 ### Plain-English to Protocol Mapping
 - **Rule Book** -> `Law Book` (`internal/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).

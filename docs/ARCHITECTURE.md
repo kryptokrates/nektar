@@ -1,10 +1,10 @@
-# nektar v0.5.1 architecture ("Robot Judge" — 100% Non-ZK `arXiv:2506.13246v1` + Mangle + LightBSV)
+# nektar architecture ("Robot Judge" — 100% Non-ZK `arXiv:2506.13246v1` + Mangle + LightBSV)
 
-Nektar v0.5.1 is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nektar` with zero external sidecars) deterministic, proof-carrying Datalog Merkle Automaton achieving **100% non-ZK coverage of [`arXiv:2506.13246v1`](https://arxiv.org/html/2506.13246v1)** (§§1–12, §§14–20, Appendices A–E; intentionally excluding §13 ZK-SNARKs) in full combination with **Google Mangle (`codeberg.org/TauCeti/mangle-go`)** and the pure-Go **LightBSV** stack. Cryptographic selective-disclosure boundaries are documented in [PROOFS.md](PROOFS.md).
+Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nektar` with zero external sidecars) deterministic, proof-carrying Datalog Merkle Automaton achieving **100% non-ZK coverage of [`arXiv:2506.13246v1`](https://arxiv.org/html/2506.13246v1)** (§§1–12, §§14–20, Appendices A–E; intentionally excluding §13 ZK-SNARKs) in full combination with **Google Mangle (`codeberg.org/TauCeti/mangle-go`)** and the pure-Go **LightBSV** stack. Cryptographic selective-disclosure boundaries are documented in [PROOFS.md](PROOFS.md).
 
 ## 1. Formal `arXiv:2506.13246v1`, Google Mangle & LightBSV Mapping
 
-| Paper Section / Primitive | Pure-Go v0.5.1 Implementation |
+| Paper Section / Primitive | Pure-Go Implementation |
 |---|---|
 | **§3 Merkle Automaton (`q_{i-1}, σ_i, Π_i → q_i`)** | Unified v2 `AdjudicationTransition` (`internal/core/adjudication_transition.go`, `0x02` Merkle leaf, persisted in SQLite `adjudication_transitions`) committing `(PreStateRoot, InputDigest, ABoxRoot, RulesRoot, PolicyRoot, ClearanceRoot, RevocationSMTRoot, DerivedTier, Verdict, DerivationDigest, OutputDigest, PostStateRoot)` into `BatchAnchorMeta.HeadStepStateQ → NektarAnchor.StateHash`, plus real SpendGuard-checked L1 Rúnar `NektarAutomaton` broadcasts (`Deploy`, `Step`, `Halt`). |
 | **§§6–7 Two-Party ECDH + GGM Privilege Lattice & Domain DAG** | `internal/lattice` (`ggm_epoch.go`, `keyring.go`, `clearance_transport.go`): depth-64 GGM binary-HKDF interval trees rooted per `(shard, tier)` and `(shard, domain)` + GGM-sealed `BuildManifestGGM` Domain Dominance DAG edge tokens, LightBSV `bbox` (`box\x01`) / `bsecret` (`ses\x01`) KeyRing vaulting, `borg` revocation-triggered epoch rotation, and honest `MaxDisclosedTier` (`PARTIALLY_REDACTED_ATTESTATION` + `SealedDerivations` keyless L80 replay). |

@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# nektar v0.6.0 zero-Docker native installer (macOS & Linux):
+# nektar zero-Docker native installer (macOS & Linux):
 #   curl -fsSL https://nektar.run/install.sh | sh
 #   curl -fsSL https://nektar.run/install.sh | sh -s -- --testnet
 #   curl -fsSL https://nektar.run/install.sh | sh -s -- --with-memory
@@ -36,7 +36,7 @@ while [ "$#" -gt 0 ]; do
     --install-service) INSTALL_SERVICE=1 ;;
     -h|--help)
       printf 'Usage: install.sh [--no-up] [--with-memory] [--testnet] [--mainnet] [--install-service]\n'
-      printf '  default:           downloads static Go binary (nektar v0.6.0) and starts nektar up (Mainnet :18420)\n'
+      printf '  default:           downloads latest static Go binary (nektar) and starts nektar up (Mainnet :18420)\n'
       printf '  --with-memory:     also install nektar-memory companion and git-remote-nektar helpers\n'
       printf '  --no-up:           install the binary only without starting the daemon\n'
       printf '  --testnet:         boot on BSV Testnet (:18430, isolated ~/.nektar/test)\n'
@@ -108,7 +108,7 @@ esac
 
 mkdir -p "$BIN_DIR"
 
-printf '\n== nektar v0.2 install (native single static Go binary — zero Docker, zero Node.js) ==\n'
+printf '\n== nektar install (native single static Go binary — zero Docker, zero Node.js) ==\n'
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"
 arch="$(uname -m)"
 case "${os}-${arch}" in
@@ -167,7 +167,7 @@ ver_line="$("$BIN_DIR/nektar" version 2>/dev/null | head -n 1 || true)"
 if [ -n "$ver_line" ]; then
   printf '✓ installed native %s → %s/nektar\n' "$ver_line" "$BIN_DIR"
 else
-  printf '✓ installed native nektar v0.6.0 → %s/nektar\n' "$BIN_DIR"
+  printf '✓ installed native nektar → %s/nektar\n' "$BIN_DIR"
 fi
 
 persist_path() {

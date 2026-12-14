@@ -1,4 +1,4 @@
-# nektar v0.4 — Robot Judge & Agent Safety Governor instructions
+# nektar — Robot Judge & Agent Safety Governor instructions
 
 **Pure, Deterministic, Proof-Carrying Datalog Merkle Automaton** (`assert → rule → adjudicate → verify`) grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246) and compiled as a single zero-CGO Go 1.27 binary (`cmd/nektar`) on the LightBSV stack — zero LLM calls, zero embeddings, zero probabilistic guessing inside the trust boundary.
 
@@ -41,7 +41,7 @@ When an external agent operates across the Glass Wall:
   ```
 - **Network & Wallet:** Defaults to Mainnet (`~/.nektar/main`, `127.0.0.1:18420`; `--testnet` uses `~/.nektar/test`, `:18430`). Runs a 20s debounced batch-anchor flusher (`NEKTAR_ANCHOR_CADENCE_SEC=20`) using direct Rúnar `NektarAnchor` when funded or 0-sat BRC-104 Sponsored Notarization when unfunded.
 
-## 3. Project Architecture & Build Commands (v0.4 Pure-Go Core)
+## 3. Project Architecture & Build Commands (Pure-Go Core)
 
 - **Build single binary:** `CGO_ENABLED=0 go build -o nektar ./cmd/nektar`
 - **Vet & test all packages:** `go vet ./...` and `go test -race ./...`

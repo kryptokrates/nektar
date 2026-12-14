@@ -1,7 +1,7 @@
 class Nektar < Formula
   desc "Deterministic Proof-Carrying Datalog Merkle Automaton (Robot Judge) & Agent Safety Governor on BSV (Pure-Go)"
   homepage "https://nektar.run"
-  version "0.6.0"
+  version "0.1.0"
   license "MIT"
 
   # NOTE: Before publishing a release to a Homebrew tap, populate the sha256

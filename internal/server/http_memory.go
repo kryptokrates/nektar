@@ -78,12 +78,12 @@ func (a *App) handlePublicCard(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Nektar Agent Card</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Nektar">
-<meta property="og:title" content="Nektar v0.6.0 — Robot Judge &amp; Agent Safety Governor">
+<meta property="og:title" content="Nektar — Robot Judge &amp; Agent Safety Governor">
 <meta property="og:description" content="%v checkable receipts · %v sats on BSV %s — Deterministic Mangle Datalog verdicts &amp; offline SPV proofs.">
 <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@nektardotrun">
-<meta name="twitter:title" content="Nektar v0.6.0 — Robot Judge &amp; Agent Safety Governor">
+<meta name="twitter:title" content="Nektar — Robot Judge &amp; Agent Safety Governor">
 <meta name="twitter:description" content="%v checkable receipts · %v sats on BSV %s — Deterministic Mangle Datalog verdicts &amp; offline SPV proofs.">
 <meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3">
 <script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script>

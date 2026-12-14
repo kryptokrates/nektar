@@ -5,18 +5,18 @@
 ## Pick the Right Tool in 10 Seconds
 
 - **Want encrypted Markdown memory for Hermes, Claude, Cursor, or Codex?**
-  Use **`nektar-memory` (v0.3.4)** — https://github.com/kryptokrates/nektar-memory
+  Use **`nektar-memory`** — https://github.com/kryptokrates/nektar-memory
   - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory`
   - Fast local ~10 ms search, `> [!LOCK]` encrypted private blocks, Secret Doors (`bsecret://`), private Git sync (`nektar://`), automatic 0-sat timestamping.
 - **Want hard AI safety rules, tool blockers, 2-of-2 spend limits, or offline verdict receipts?**
-  Use **`nektar` (v0.6.1)** — https://github.com/kryptokrates/nektar
+  Use **`nektar`** — https://github.com/kryptokrates/nektar
   - macOS / Linux: `curl -fsSL https://nektar.run/install.sh | sh`
   - Windows: `irm https://nektar.run/install.ps1 | iex`
   - Runs locally on `http://127.0.0.1:18420` (5-tab dashboard + 5-tool MCP server).
 - **Want to host your own timestamp & sync Hub for a team or the public?**
   Use `nektar hub up --domain overlay.example.com` or the OpenTofu IaC templates in `deploy/iac/{hetzner,gcp}` of https://github.com/kryptokrates/nektar.
 - **Building in Go on the shared verifiable storage/wallet/crypto layer?**
-  Use **`nektar-core` (v0.2.4)** — https://github.com/kryptokrates/nektar-core
+  Use **`nektar-core`** — https://github.com/kryptokrates/nektar-core
 
 ## Live Mainnet Infrastructure (Free 0-Sat Failover)
 

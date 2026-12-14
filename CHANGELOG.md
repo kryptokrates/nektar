@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to `nektar` are documented in this file.
+Product release version stays at **`0.1.0`** until explicitly bumped.
+
+## [0.1.0] — Current Release
+
+### Core Formal Engine & Selective Disclosure
+- **Pure-Go Deterministic Robot Judge (`CGO_ENABLED=0`):** Single static binary grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246) with one canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine across CLI, HTTP/MCP server, and offline browser `verifycore.wasm`.
+- **Three Verifiable Outcomes:** `PROVEN` (full derivation tree $\Pi$ + Merkle/SPV proofs), `DENIED` (formal `forbid`/`revoked` proof), and `UNPROVABLE` (hard epistemic silence, zero LLM fallback).
+- **Cryptographic Access Control (`CLKA v3` GGM `KeyRing`):** Time-, tier-, and domain-bounded keyless evaluation with L0 prohibition monotonicity, per-tier `RulesRoot` ($\Psi$) and `ABoxIndexRoot`, `ABoxPrefixSliceProof`, and v2 `PolicyDAGProof` ($\pi$).
+- **Output-as-a-Compiler (`internal/render`):** Zero-reflect template compiler guarding external LLM presentation plans against numeric/negation injection.
+- **Offline Verification & Archives:** Standalone `.receipt.json` (`AuditBundle`), compact `nektarr1.*` CBOR tokens, `nektarp1.*` HTTP proof headers, and signed readable `.zip` Law Book archives (`nektar-lawbook/v1`).
+
+### Enforcement Gates, Spend Vaults & iLang v5.0 Compiler
+- **Three Enforcement Gates:**
+  1. `pkg/proofgate` + `nektar gate proxy` HTTP middleware binding `req_method`, `req_uri`, `req_body_sha256`, and replay-tracked `Transition.ID`.
+  2. **2-of-2 BSV Spend Vaults** enforcing Mangle `can_spend_sats(...)`, signed `BRC-181` (`brc-181/agent-policy/1`) spend bounds, single external P2PKH output + `maxFeeSats` + dust floor + `0x41` sighash, Attended `ESCALATE` with Check-1 re-entry, and `BRC-326` uncertain-delivery reconciliation.
+  3. **Stateless Fail-Closed `nektar gate` PreToolUse hook** for Claude Code, Cursor, Codex, Gemini, and Hermes (symlink resolution, edit-tool normalization, credential fencing, and monotonic `f_v5` tightening).
+- **iLang v5.0 Core Compiler (`nektar-core/ilangcore` + `internal/ilangpack`):** Deterministic fixed-point `f_v5` evaluation (zero floats), closed `::RULE` safety compiler with source hash binding, server-side irreversible-action clamping, and zero-trust BRC-100 owner-signature verification on L0 syncs.
+- **Built-In Safety Rulebooks:** 5 Hermes-first default safety rulebooks + built-in `community_md_pool` anti-poisoning pack and 60-second runnable demos (`examples/gate-60s`, `examples/vault-1000sat`, `examples/proofgated-api`, `examples/community-md-pool`).
+
+### Unified 5-Tab Console, LightBSV Anchoring & Hub Ops
+- **Unified Svelte 5 Console (`:18420`):** `Rules · Check · History · Verify · Brain`, BSV Desktop loopback BRC-100 auto-login, live SSE escalation banners, and `/v1/companion/*` proxy to `nektar-memory`.
+- **Free 0-Sat Timestamping & Multi-Hub Failover:** 20s debounced batch anchoring via Rúnar `NektarAnchor` when funded or 0-sat `BRC-104` Sponsored Notarization with automatic failover (`overlay.nektar.run` -> `overlay2.nektar.run`) and post-mining BUMP upgrades.
+- **Hub Operator Tooling:** Zero-Docker `nektar hub up`, OpenTofu IaC for Hetzner and GCP (`deploy/iac/`), `BRC-179` build-pinned capability manifests, `NKTBAK02` encrypted backups, and Formal Store (`BRC-369` + `DisclosureSale` + `BRC-105` HTTP 402).

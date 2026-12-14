@@ -1,4 +1,4 @@
-# Operations Guide — Nektar v0.6.0 (Pure-Go)
+# Operations Guide — Nektar (Pure-Go)
 
 > **Honesty Rule:** Proofs establish **recorded, unaltered, and derivable from the locked Law Book** — never that an external axiom is objectively true in the real world. Selective disclosure only (`gnark` is banned by `arch_test.go`).
 

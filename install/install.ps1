@@ -1,4 +1,4 @@
-# nektar v0.6.0 zero-Docker native Windows installer (pure 7-bit ASCII for Windows PowerShell 5.1 & PowerShell 7):
+# nektar zero-Docker native Windows installer (pure 7-bit ASCII for Windows PowerShell 5.1 & PowerShell 7):
 #   irm https://nektar.run/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://nektar.run/install.ps1))) -Testnet
 #   & ([scriptblock]::Create((irm https://nektar.run/install.ps1))) -WithMemory
@@ -22,7 +22,7 @@ $InstallDir = if ($env:NEKTAR_BIN_DIR) { $env:NEKTAR_BIN_DIR } else { Join-Path 
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-Write-Output "`n== nektar v0.6.0 install (native single static Go binary -- zero Docker, zero Node.js) =="
+Write-Output "`n== nektar install (native single static Go binary -- zero Docker, zero Node.js) =="
 $zip = Join-Path $env:TEMP 'nektar-windows-amd64.zip'
 $sums = Join-Path $env:TEMP 'nektar-SHA256SUMS'
 $baseDl = 'https://github.com/kryptokrates/nektar/releases/latest/download'

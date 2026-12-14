@@ -1,7 +1,7 @@
 # What each proof proves — and what it does not (DOC-003)
 
 > [!NOTE]
-> **Pure-Go v0.5.1 implementation (100% non-ZK `arXiv:2506.13246v1` + Mangle + LightBSV)**: All cryptographic verifiers, 4 minimal Rúnar covenants (`NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`), CLKA v3/v4 GGM encryption, Google Mangle `PolicyDAG` + proof-emitting fixed-point Datalog engine, and §18 Output DAG compiler live in pure zero-CGO Go (`internal/*`, `contracts/src/*.runar.go`) — see [AGENTS.md](../AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Zero-Knowledge SNARKs (§13) are intentionally omitted in favor of cryptographic selective disclosure (`gnark` is banned by `arch_test.go`).
+> **Pure-Go implementation (100% non-ZK `arXiv:2506.13246v1` + Mangle + LightBSV)**: All cryptographic verifiers, 4 minimal Rúnar covenants (`NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`), CLKA v3/v4 GGM encryption, Google Mangle `PolicyDAG` + proof-emitting fixed-point Datalog engine, and §18 Output DAG compiler live in pure zero-CGO Go (`internal/*`, `contracts/src/*.runar.go`) — see [AGENTS.md](../AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Zero-Knowledge SNARKs (§13) are intentionally omitted in favor of cryptographic selective disclosure (`gnark` is banned by `arch_test.go`).
 
 **Ground rule (Honesty Rule).** No proof in Nektar establishes that a statement is _true_. Proofs establish **inclusion**, **non-membership / prefix-slice completeness**, **integrity**, **ordering**, **authorization**, **key-binding**, **deterministic derivation**, and **existence by a consensus block time**. A lie written correctly is preserved, proven as recorded, and stays a lie.
 

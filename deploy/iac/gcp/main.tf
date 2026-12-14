@@ -78,6 +78,12 @@ variable "ssh_user" {
   default = "nektarops"
 }
 
+variable "operator_pubkey" {
+  type        = string
+  default     = ""
+  description = "Optional off-box cold 66-hex compressed secp256k1 NEKTAR_OPERATOR_PUBKEY for Mainnet spend-policy enforcement"
+}
+
 variable "ssh_public_key" {
   type        = string
   description = "Operator Ed25519 SSH public key"
@@ -161,32 +167,45 @@ locals {
   gcp_services = [
     {
       name             = "nektar-overlay2"
-      description      = "Nektar Mainnet Zero-Key Replica Overlay Hub (overlay2.nektar.run)"
-      exec_start       = "/usr/local/bin/nektar hub run -listen 127.0.0.1:18432 -network main -data-dir /var/lib/nektar/overlay2"
-      data_subdir      = "overlay2"
+      description      = "Nektar Mainnet Secondary Spine & Sponsored Notarization Hub (overlay2.nektar.run)"
+      exec_start       = "/usr/local/bin/nektar serve -listen 127.0.0.1:18430 -hub -hub-listen 127.0.0.1:18432 -network main -data-dir /var/lib/nektar/overlay2-spine"
+      data_subdir      = "overlay2-spine"
       env_file         = "/etc/nektar/overlay2.env"
       require_env_file = true # Fail-closed: starts once operator writes /etc/nektar/overlay2.env (0600) with OVERLAY_METRICS_TOKEN
       memory_max       = "2G"
       env = {
-        NEKTAR_NETWORK                = "main"
-        NEKTAR_OVERLAY_ORIGIN         = "https://overlay2.nektar.run"
-        OVERLAY_GASP_PEERS            = "https://overlay.nektar.run"
-        BBOX_OFFICES                  = "nektar_cjfgyopwmq,nektar_lkzvmbwrnv"
-        OVERLAY_GASP_INTERVAL_SECONDS = "300"
-        OVERLAY_STORE_INDEX           = "pebble:///var/lib/nektar/overlay2/overlay/pebble"
-        OVERLAY_STORE_CACHE_MB        = "128"
-        NEKTAR_HUB_TRANSPORT          = "unicast"
-        NEKTAR_HUB_ROLE               = "spine"
-        NEKTAR_HEADERS_SOURCE         = "woc:main,arcade:https://arcade-v2-us-1.bsvblockchain.tech,arcade:https://arcade-eu-1.bsvblockchain.tech"
-        NEKTAR_SETTLE_SPEC            = "broadcaster:main"
-        NEKTAR_DENY_FILE              = "/var/lib/nektar/overlay2/denylist.json"
-        NEKTAR_TAKEDOWN_POLICY_URL    = "https://nektar.run/legal/takedown"
-        NEKTAR_ABUSE_CONTACT          = "abuse@nektar.run"
-        OVERLAY_SUBMIT_RATE_LIMIT     = "10"
-        OVERLAY_SUBMIT_BURST          = "30"
-        OVERLAY_LOOKUP_RATE_LIMIT     = "40"
-        OVERLAY_LOOKUP_BURST          = "80"
-        GOMEMLIMIT                    = "1600MiB"
+        NEKTAR_NETWORK                    = "main"
+        NEKTAR_DATA_DIR                   = "/var/lib/nektar/overlay2-spine"
+        NEKTAR_BACKUP_DIR                 = "/var/lib/nektar/backups/overlay2"
+        NEKTAR_BACKUP_INTERVAL            = "6h"
+        NEKTAR_BACKUP_KEEP                = "14"
+        NEKTAR_EMBED_HUB                  = "1"
+        NEKTAR_TRUST_PROXY                = "1"
+        NEKTAR_OVERLAY_ORIGIN             = "https://overlay2.nektar.run"
+        OVERLAY_GASP_PEERS                = "https://overlay.nektar.run"
+        BBOX_OFFICES                      = "nektar_cjfgyopwmq,nektar_lkzvmbwrnv"
+        OVERLAY_GASP_INTERVAL_SECONDS     = "300"
+        OVERLAY_STORE_INDEX               = "pebble:///var/lib/nektar/overlay2-spine/hub_host/overlay/pebble"
+        OVERLAY_STORE_CACHE_MB            = "128"
+        NEKTAR_HUB_TRANSPORT              = "unicast"
+        NEKTAR_HUB_ROLE                   = "spine"
+        NEKTAR_HEADERS_SOURCE             = "woc:main,arcade:https://arcade-v2-us-1.bsvblockchain.tech,arcade:https://arcade-eu-1.bsvblockchain.tech"
+        NEKTAR_SETTLE_SPEC                = "broadcaster:main"
+        NEKTAR_DENY_FILE                  = "/var/lib/nektar/overlay2/denylist.json"
+        NEKTAR_TAKEDOWN_POLICY_URL        = "https://nektar.run/legal/takedown"
+        NEKTAR_ABUSE_CONTACT              = "abuse@nektar.run"
+        NEKTAR_SPONSOR_ENABLED            = "0"
+        NEKTAR_SPONSOR_RESERVE_FLOOR_SATS = "250000"
+        NEKTAR_MAX_FEE_PER_TX             = "2000"
+        NEKTAR_MAX_SPEND_PER_DAY          = "25000"
+        NEKTAR_FAUCET_DAILY_CAP           = "0"
+        NEKTAR_MAX_MTP_DRIFT_MIN          = "120"
+        NEKTAR_OPERATOR_PUBKEY            = var.operator_pubkey
+        OVERLAY_SUBMIT_RATE_LIMIT         = "10"
+        OVERLAY_SUBMIT_BURST              = "30"
+        OVERLAY_LOOKUP_RATE_LIMIT         = "40"
+        OVERLAY_LOOKUP_BURST              = "80"
+        GOMEMLIMIT                        = "1600MiB"
       }
     },
     {
@@ -266,6 +285,7 @@ resource "google_compute_instance" "overlay2" {
       data_device           = "/dev/disk/by-id/google-nektar-data"
       caddyfile_b64         = base64encode(local.caddyfile_rendered)
       overlay_metrics_token = var.overlay_metrics_token
+      overlay_origin        = "https://overlay2.nektar.run"
       services              = local.gcp_services
     })
   }

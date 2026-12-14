@@ -68,6 +68,12 @@ variable "overlay_metrics_token" {
   default     = ""
 }
 
+variable "operator_pubkey" {
+  type        = string
+  default     = ""
+  description = "Optional off-box cold 66-hex compressed secp256k1 NEKTAR_OPERATOR_PUBKEY for Mainnet spend-policy enforcement"
+}
+
 variable "ssh_public_key" {
   type        = string
   description = "Operator Ed25519 SSH public key"
@@ -187,6 +193,7 @@ locals {
         NEKTAR_MAX_SPEND_PER_DAY          = "25000"
         NEKTAR_FAUCET_DAILY_CAP           = "0"
         NEKTAR_MAX_MTP_DRIFT_MIN          = "120"
+        NEKTAR_OPERATOR_PUBKEY            = var.operator_pubkey
         GOMEMLIMIT                        = "1600MiB"
       }
     },
@@ -239,6 +246,7 @@ resource "hcloud_server" "spine" {
     data_device           = hcloud_volume.nektar_data.linux_device
     caddyfile_b64         = base64encode(local.caddyfile_rendered)
     overlay_metrics_token = var.overlay_metrics_token
+    overlay_origin        = "https://overlay.nektar.run"
     services              = local.hetzner_services
   })
 

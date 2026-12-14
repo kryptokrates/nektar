@@ -76,6 +76,90 @@ write_files:
       mv -f /usr/local/bin/nektar.new /usr/local/bin/nektar
       /usr/local/bin/nektar version
 
+  - path: /usr/local/sbin/nektar-hub-watchdog
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      DRY_RUN=0
+      [ "$${1:-}" = "--dry-run" ] && DRY_RUN=1
+      [ -f /etc/nektar/alert.env ] && source /etc/nektar/alert.env
+      HOST_LABEL="$${NEKTAR_OVERLAY_ORIGIN:-$$(hostname)}"
+      MIN_BAL="$${WATCHDOG_MIN_BALANCE_SATS:-5000}"
+      MIN_UTXOS="$${WATCHDOG_MIN_UTXOS:-2}"
+      CAP_PCT="$${WATCHDOG_DAILY_CAP_PCT:-85}"
+      MIN_DISK="$${WATCHDOG_MIN_DISK_PCT:-15}"
+      COOLDOWN="$${WATCHDOG_COOLDOWN_SEC:-14400}"
+      STATE_DIR="/var/lib/nektar/.watchdog-state"
+      mkdir -p "$STATE_DIR"
+      send_alert() {
+        local key="$1" msg="$2"
+        logger -p user.warning -t nektar-watchdog "[$HOST_LABEL] $key: $msg"
+        echo "ALERT [$HOST_LABEL] $key: $msg"
+        [ "$DRY_RUN" = "1" ] && return 0
+        local url="$${NEKTAR_ALERT_WEBHOOK_URL:-}"
+        [ -z "$url" ] && return 0
+        local stamp_file="$STATE_DIR/$${key}.last" now last
+        now=$$(date +%s)
+        if [ -f "$stamp_file" ]; then
+          last=$$(cat "$stamp_file" 2>/dev/null || echo 0)
+          [ $$((now - last)) -lt "$COOLDOWN" ] && return 0
+        fi
+        if curl -fsS -m 10 -X POST -H "Content-Type: text/plain" -d "[$HOST_LABEL] $key: $msg" "$url" >/dev/null 2>&1; then
+          echo "$now" > "$stamp_file"
+        fi
+      }
+      METRICS="$$(curl -fsS -m 5 http://127.0.0.1:18430/metrics 2>/dev/null || true)"
+      READYZ="$$(curl -fsS -m 5 http://127.0.0.1:18432/readyz 2>/dev/null || true)"
+      ISSUES=0
+      if [ -z "$METRICS" ]; then
+        send_alert "metrics_down" "loopback :18430/metrics unreachable"
+        ISSUES=$$((ISSUES + 1))
+      else
+        BAL=$$(awk '/^nektar_fee_balance_sats /{printf "%.0f", $$2}' <<<"$METRICS"); BAL="$${BAL:-0}"
+        UTXOS=$$(awk '/^nektar_wallet_utxos /{printf "%.0f", $$2}' <<<"$METRICS"); UTXOS="$${UTXOS:-0}"
+        SPENT=$$(awk '/^nektar_spend_guard_spent_sats /{printf "%.0f", $$2}' <<<"$METRICS"); SPENT="$${SPENT:-0}"
+        CAP=$$(awk '/^nektar_spend_guard_daily_cap_sats /{printf "%.0f", $$2}' <<<"$METRICS"); CAP="$${CAP:-0}"
+        [ "$BAL" -lt "$MIN_BAL" ] && send_alert "balance_low" "wallet balance $${BAL} sats < $${MIN_BAL}" && ISSUES=$$((ISSUES + 1))
+        [ "$UTXOS" -lt "$MIN_UTXOS" ] && send_alert "utxos_low" "spendable UTXOs $${UTXOS} < $${MIN_UTXOS}" && ISSUES=$$((ISSUES + 1))
+        [ "$CAP" -gt 0 ] && [ $$((SPENT * 100 / CAP)) -ge "$CAP_PCT" ] && send_alert "daily_cap_high" "SpendGuard $${SPENT}/$${CAP} sats" && ISSUES=$$((ISSUES + 1))
+      fi
+      if [ -z "$READYZ" ] || ! grep -q '"status":"ready"' <<<"$READYZ"; then
+        send_alert "hub_not_ready" "loopback :18432/readyz not ready"
+        ISSUES=$$((ISSUES + 1))
+      fi
+      DISK_USED=$$(df -P /var/lib/nektar | awk 'NR==2{gsub(/%/,"",$$5); print $$5}')
+      DISK_FREE=$$((100 - $${DISK_USED:-0}))
+      [ "$DISK_FREE" -lt "$MIN_DISK" ] && send_alert "disk_low" "free disk $${DISK_FREE}% < $${MIN_DISK}%" && ISSUES=$$((ISSUES + 1))
+      [ "$ISSUES" -eq 0 ] && echo "OK [$HOST_LABEL] bal=$${BAL:-?} utxos=$${UTXOS:-?} spent=$${SPENT:-?}/$${CAP:-?} disk_free=$${DISK_FREE}% readyz=ready"
+
+  - path: /etc/systemd/system/nektar-hub-watchdog.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Nektar Hub Sponsor Wallet & Health Watchdog
+      After=network-online.target
+
+      [Service]
+      Type=oneshot
+      Environment="NEKTAR_OVERLAY_ORIGIN=${overlay_origin}"
+      ExecStart=/usr/local/sbin/nektar-hub-watchdog
+
+  - path: /etc/systemd/system/nektar-hub-watchdog.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Run Nektar Hub Watchdog every 15 minutes
+
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=15min
+      RandomizedDelaySec=30s
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+
 %{ for svc in services ~}
   - path: /etc/systemd/system/${svc.name}.service
     permissions: '0644'
@@ -169,6 +253,7 @@ runcmd:
   # 4. Install SHA-256-verified static `nektar` binary and enable systemd units
   - /usr/local/sbin/nektar-install-binary "${nektar_version}" || true
   - systemctl daemon-reload
+  - systemctl enable --now nektar-hub-watchdog.timer || true
 %{ for svc in services ~}
   - systemctl enable --now ${svc.name}.service || true
 %{ endfor ~}

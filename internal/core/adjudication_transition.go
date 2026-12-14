@@ -40,6 +40,7 @@ type AdjudicationTransition struct {
 	RulesRoot         string              `json:"rulesRoot"`                   // 64-hex Psi = TieredRulesDAG top root
 	PolicyRoot        string              `json:"policyRoot"`                  // 64-hex pi = PolicyDAG v2 root
 	ClearanceRoot     string              `json:"clearanceRoot"`               // 64-hex K = KeyRing scope root
+	ActorPubHex       string              `json:"actorPubHex,omitempty"`       // 33-byte compressed pubkey of delegated agent (committed inside ClearanceRoot K)
 	RevocationSMTRoot string              `json:"revocationSmtRoot,omitempty"` // 64-hex §19 SMT root pinned at transition time
 	DerivedTier       int                 `json:"derivedTier,omitempty"`       // max(cited fact tiers, fired rule tiers)
 	Verdict           AdjudicationVerdict `json:"verdict"`                     // PROVEN | DENIED | UNPROVABLE
@@ -54,7 +55,12 @@ type AdjudicationTransition struct {
 }
 
 // ComputeAdjudicationInputDigest computes deterministic sigma_i = DSHA256("nektar:adj-input:v2" || query || atAnchor || ctxAttrs).
+// Nil and empty map[string]string{} normalize identically to nil ("null") so empty-context fixtures
+// and JSON round-trips hash deterministically.
 func ComputeAdjudicationInputDigest(queryAtom string, atAnchor int64, ctxAttrs map[string]string) (string, error) {
+	if len(ctxAttrs) == 0 {
+		ctxAttrs = nil
+	}
 	ctxRaw, err := CanonicalJSON(ctxAttrs)
 	if err != nil {
 		return "", err

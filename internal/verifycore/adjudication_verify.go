@@ -127,10 +127,26 @@ func verifyAuditAdjudicationAnchorBinding(ctx context.Context, bundle *AuditBund
 	return nil
 }
 
+func verifyAuditContextAttrsInputDigest(bundle *AuditBundle, adj *core.AdjudicationTransition) error {
+	// Always recompute InputDigest over bundle.ContextAttrs (never skip on empty ContextAttrs or
+	// presence of PolicyDAGProofs, so an attacker cannot strip signed ContextAttrs post-signing).
+	wantInDigest, err := core.ComputeAdjudicationInputDigest(adj.QueryAtom, adj.AtAnchor, bundle.ContextAttrs)
+	if err != nil {
+		return fmt.Errorf("AuditBundle compute inputDigest: %w", err)
+	}
+	if !strings.EqualFold(wantInDigest, adj.InputDigest) {
+		return fmt.Errorf("AuditBundle ContextAttrs mismatch signed AdjudicationTransition.InputDigest (%s != %s)", adj.InputDigest, wantInDigest)
+	}
+	return nil
+}
+
 func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle, opts AuditVerifyOptions, out *AuditBundleVerification) error {
 	adj := bundle.Adjudication
 	if err := core.VerifyAdjudicationTransition(*adj, bundle.Receipt.IssuerPub); err != nil {
 		return fmt.Errorf("AuditBundle AdjudicationTransition invalid: %w", err)
+	}
+	if err := verifyAuditContextAttrsInputDigest(bundle, adj); err != nil {
+		return err
 	}
 	if bundle.ABoxRoot != "" && !strings.EqualFold(adj.ABoxRoot, bundle.ABoxRoot) {
 		return errors.New("AuditBundle AdjudicationTransition.ABoxRoot mismatches bundle ABoxRoot")

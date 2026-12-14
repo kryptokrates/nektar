@@ -14,8 +14,12 @@ import (
 	"strings"
 	"time"
 
+	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
+	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
+
 	"github.com/kryptokrates/nektar/internal/buildinfo"
 	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar/internal/lattice"
 )
 
 // DaemonInfo is written atomically to <dataDir>/daemon.json while `nektar serve` is running,
@@ -371,7 +375,8 @@ func writeBridgeHTTPResponse(out io.Writer, reqID json.RawMessage, hasID bool, s
 		}
 		return
 	}
-	if strings.Contains(ct, "text/event-stream") {
+	trimmed := bytes.TrimSpace(body)
+	if strings.Contains(ct, "text/event-stream") || bytes.HasPrefix(trimmed, []byte("event:")) || bytes.HasPrefix(trimmed, []byte("data:")) {
 		for ln := range strings.SplitSeq(string(body), "\n") {
 			if after, ok := strings.CutPrefix(ln, "data: "); ok {
 				payload := strings.TrimSpace(after)
@@ -382,7 +387,6 @@ func writeBridgeHTTPResponse(out io.Writer, reqID json.RawMessage, hasID bool, s
 		}
 		return
 	}
-	trimmed := bytes.TrimSpace(body)
 	if !isValidJSONRPCFrame(trimmed) {
 		if hasID {
 			writeJSONRPCBridgeError(out, reqID, -32000, "non-JSON-RPC response from nektar daemon: "+summarizeBridgeHTTPError(status, trimmed))
@@ -437,6 +441,65 @@ func RunStdioBridgeForNetwork(ctx context.Context, daemonURL, bearerToken, expec
 	}, in, out)
 }
 
+func injectBridgeDefaultKeyRing(line string, kr *lattice.KeyRing) string {
+	if kr == nil || !strings.Contains(line, `"tools/call"`) {
+		return line
+	}
+	var msg map[string]any
+	if err := json.Unmarshal([]byte(line), &msg); err != nil {
+		return line
+	}
+	method, _ := msg["method"].(string)
+	if method != "tools/call" {
+		return line
+	}
+	params, ok := msg["params"].(map[string]any)
+	if !ok {
+		return line
+	}
+	name, _ := params["name"].(string)
+	if name != "adjudicate" && name != "ledger" {
+		return line
+	}
+	args, ok := params["arguments"].(map[string]any)
+	if !ok {
+		args = map[string]any{}
+		params["arguments"] = args
+	}
+	if name == "ledger" {
+		act, _ := args["action"].(string)
+		if !strings.EqualFold(strings.TrimSpace(act), "instance_dag") {
+			return line
+		}
+	}
+	if existing, has := args["keyRing"]; has && existing != nil {
+		return line
+	}
+	args["keyRing"] = kr
+	updated, err := json.Marshal(msg)
+	if err != nil {
+		return line
+	}
+	return string(updated)
+}
+
+type bridgePostClient struct {
+	hc *http.Client
+	af *authhttp.AuthFetch
+}
+
+func (c bridgePostClient) post(ctx context.Context, endpoint, bearerToken, line string, hdr bridgeClientHeaders) (*http.Response, error) {
+	if c.af != nil {
+		// BRC-104 authhttp strictly signs allowlisted headers (Content-Type, X-BSV-*).
+		return c.af.Fetch(ctx, endpoint, &authhttp.SimplifiedFetchRequestOptions{
+			Method:  http.MethodPost,
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    []byte(line),
+		})
+	}
+	return postBridgeLine(ctx, c.hc, endpoint, bearerToken, line, hdr)
+}
+
 // StdioBridgeOptions configures RunStdioBridgeWithOptions.
 type StdioBridgeOptions struct {
 	DaemonURL       string
@@ -446,6 +509,14 @@ type StdioBridgeOptions struct {
 	// Docked clients MUST set this so the HMAC-bound per-client dock token (L25/L80 clearance)
 	// is re-derived from the new DaemonInfo instead of silently downgrading to the L0 API token.
 	ResolveToken func(*DaemonInfo) string
+	// BRC104Wallet enables zero-directory BRC-103/104 mutual ephemeral ECDH authentication
+	// using the agent's own self-custodied identity wallet (zero static bearer tokens).
+	BRC104Wallet sdkwallet.Interface
+	// DefaultKeyRing automatically attaches the agent's holder-bound KeyRing to `adjudicate`
+	// and `ledger(instance_dag)` MCP tool calls when omitted by the LLM caller.
+	DefaultKeyRing *lattice.KeyRing
+	// AllowRemote permits connecting to non-loopback HTTPS Judge endpoints when BRC104Wallet is set.
+	AllowRemote bool
 }
 
 // reconnectBearerToken picks the bearer token for a re-discovered daemon.
@@ -490,10 +561,16 @@ func rebindBridgeDaemon(hc *http.Client, expectedNetwork string) (*DaemonInfo, e
 func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in io.Reader, out io.Writer) error {
 	daemonURL, bearerToken, expectedNetwork := opts.DaemonURL, opts.BearerToken, opts.ExpectedNetwork
 	if !core.IsLoopbackEndpointURL(daemonURL) {
-		return fmt.Errorf("mcp bridge: refusing non-loopback daemon URL %q", daemonURL)
+		if !opts.AllowRemote || opts.BRC104Wallet == nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(daemonURL)), "https://") {
+			return fmt.Errorf("mcp bridge: refusing non-loopback daemon URL %q (remote requires https:// + BRC-104 credential)", daemonURL)
+		}
 	}
 	endpoint := strings.TrimRight(daemonURL, "/") + "/mcp"
 	hc := &http.Client{Timeout: 60 * time.Second}
+	var af *authhttp.AuthFetch
+	if opts.BRC104Wallet != nil {
+		af = authhttp.New(opts.BRC104Wallet, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
+	}
 	if err := verifyDaemonNetworkMatch(hc, daemonURL, expectedNetwork); err != nil {
 		return err
 	}
@@ -513,14 +590,16 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 		}
 		inspectBridgeInitializeLine(line, &clientHdr)
 		reqID, hasID := extractJSONRPCID([]byte(line))
+		wireLine := injectBridgeDefaultKeyRing(line, opts.DefaultKeyRing)
+		bc := bridgePostClient{hc: hc, af: af}
 
-		resp, err := postBridgeLine(ctx, hc, endpoint, bearerToken, line, clientHdr)
-		if err != nil {
+		resp, err := bc.post(ctx, endpoint, bearerToken, wireLine, clientHdr)
+		if err != nil && af == nil {
 			info, rbErr := rebindBridgeDaemon(hc, expectedNetwork)
 			if info != nil {
 				endpoint = strings.TrimRight(info.URL, "/") + "/mcp"
 				bearerToken = reconnectBearerToken(info, opts.ResolveToken, bearerToken)
-				resp, err = postBridgeLine(ctx, hc, endpoint, bearerToken, line, clientHdr)
+				resp, err = bc.post(ctx, endpoint, bearerToken, wireLine, clientHdr)
 			} else if errors.Is(rbErr, errBridgeNetworkMismatch) {
 				if hasID {
 					writeJSONRPCBridgeError(out, reqID, -32000, rbErr.Error())

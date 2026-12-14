@@ -102,6 +102,7 @@ type AuditBundle struct {
 	TierRulesProofs          []reasoning.TierRulesProof             `json:"tierRulesProofs,omitempty"`
 	Adjudication             *core.AdjudicationTransition           `json:"adjudication,omitempty"`
 	AdjudicationChain        []core.AdjudicationTransition          `json:"adjudicationChain,omitempty"`
+	ContextAttrs             map[string]string                      `json:"contextAttrs,omitempty"`
 	AdjudicationAnchorMeta   *core.BatchAnchorMeta                  `json:"adjudicationAnchorMeta,omitempty"`
 	AdjudicationAnchorBEEF   []byte                                 `json:"adjudicationAnchorBeef,omitempty"`
 	ConsensusTimeMS          int64                                  `json:"consensusTimeMs,omitempty"`

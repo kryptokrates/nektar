@@ -336,6 +336,26 @@ func unmarshalSealedLatticeEnvelope(meta []byte) (*lattice.SealedEnvelope, bool)
 	return &env, true
 }
 
+func verifyKeyRingRevocationStatus(kr *lattice.KeyRing, nowUnix int64, validSignerAt func(string, int64) bool) error {
+	if validSignerAt == nil {
+		return nil
+	}
+	if !validSignerAt(kr.IssuerPubHex, kr.Scope.IssuedAt) {
+		return fmt.Errorf("memory: KeyRing issuer %s is revoked or outside §19 key-validity horizon", kr.IssuerPubHex)
+	}
+	if holder := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex)); holder != "" && !strings.EqualFold(holder, kr.IssuerPubHex) {
+		if !validSignerAt(holder, nowUnix) {
+			return fmt.Errorf("%w: holder %s", ErrCredentialRevoked, holder)
+		}
+	}
+	if cr := strings.ToLower(strings.TrimSpace(kr.ClearanceRoot)); cr != "" {
+		if !validSignerAt("clearance:"+cr, nowUnix) {
+			return fmt.Errorf("%w: clearance %s", ErrCredentialRevoked, cr)
+		}
+	}
+	return nil
+}
+
 // EvaluateLawBookWithKeyRing is the PURE KEYLESS Robot Judge evaluation boundary.
 // It holds ZERO wallet keys, ZERO *lattice.Manager, and ZERO master-key fallbacks.
 // Both ground facts AND tier-sealed Horn clauses are unlocked strictly via GGM binary-HKDF
@@ -347,8 +367,8 @@ func EvaluateLawBookWithKeyRing(in KeylessEvalInput) (*KeylessEvalResult, error)
 	if err := lattice.VerifyKeyRingSignatureAt(in.KeyRing, in.ExpectedIssuerPubHex, in.NowUnix); err != nil {
 		return nil, fmt.Errorf("memory: invalid KeyRing: %w", err)
 	}
-	if in.ValidSignerAt != nil && !in.ValidSignerAt(in.KeyRing.IssuerPubHex, in.KeyRing.Scope.IssuedAt) {
-		return nil, fmt.Errorf("memory: KeyRing issuer %s is revoked or outside §19 key-validity horizon", in.KeyRing.IssuerPubHex)
+	if err := verifyKeyRingRevocationStatus(in.KeyRing, in.NowUnix, in.ValidSignerAt); err != nil {
+		return nil, err
 	}
 	qAtom, okQuery := reasoning.ParseGroundFact(in.QueryAtom)
 	if !okQuery {

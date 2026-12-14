@@ -212,6 +212,7 @@
         prohibitionQueryAtom,
         atAnchor,
         keyRing: chosenPass?.keyRing,
+        simulatePassId: chosenPass && !chosenPass.keyRing ? chosenPass.id : undefined,
         maxDisclosedTier,
         presentationPlan,
         delegations: partnerProofs.length > 0 ? partnerProofs.map((p) => p.delegation) : undefined

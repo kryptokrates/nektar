@@ -82,9 +82,10 @@ type LawBookImportResult struct {
 	RulesRoot       string `json:"rulesRoot"`
 }
 
-// AccessPassRecord stores owner-issued GGM KeyRing metadata in local SQLite KV so the console
-// can render wallet-style Access Pass cards, simulate restricted checks, and 1-click revoke.
-// It contains zero raw private keys.
+// AccessPassRecord stores non-custodial public metadata of an owner-issued GGM KeyRing
+// in local SQLite KV so the console can audit active mandates, simulate restricted checks
+// on demand as operator, and 1-click revoke. Under Verification Without Custody, it stores
+// ZERO private keys and ZERO secret GGM decryption seeds (`TierEpochSeeds` / `DomainEpochSeeds`).
 type AccessPassRecord struct {
 	ID                string           `json:"id"`
 	Label             string           `json:"label"`
@@ -101,7 +102,7 @@ type AccessPassRecord struct {
 	Status            string           `json:"status"` // "active" | "revoked"
 	RevokedAt         int64            `json:"revokedAt,omitempty"`
 	SealedEnvelopeHex string           `json:"sealedEnvelopeHex,omitempty"`
-	KeyRing           *lattice.KeyRing `json:"keyRing,omitempty"`
+	KeyRing           *lattice.KeyRing `json:"keyRing,omitempty"` // omitted at rest ("Verification Without Custody")
 }
 
 const accessPassStoreKey = "access_passes:v1"
@@ -380,11 +381,14 @@ func (s *Service) ImportLawBookZip(ctx context.Context, targetShard string, zipB
 	}, nil
 }
 
-// SaveAccessPass persists one issued Access Pass metadata record in local SQLite KV.
+// SaveAccessPass persists one issued Access Pass public metadata record in local SQLite KV.
+// Secret GGM KeyRing seeds are stripped before persistence ("Verification Without Custody"):
+// the recipient carries their own portable credential while the issuer retains only public audit state.
 func (s *Service) SaveAccessPass(rec AccessPassRecord) (*AccessPassRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("memory: database unavailable")
 	}
+	rec.KeyRing = nil
 	if strings.TrimSpace(rec.ID) == "" {
 		seed := fmt.Sprintf("%s|%s|%d", rec.Shard, rec.ClearanceRoot, time.Now().UnixNano())
 		rec.ID = "pass_" + hex.EncodeToString(core.SHA256([]byte(seed)))[:12]
@@ -407,7 +411,60 @@ func (s *Service) SaveAccessPass(rec AccessPassRecord) (*AccessPassRecord, error
 	return &rec, nil
 }
 
-// ListAccessPasses returns saved Access Passes (optionally filtered by shard), newest first.
+// GetAccessPass returns a saved AccessPassRecord by passID (and optional shard).
+func (s *Service) GetAccessPass(shard, passID string) (*AccessPassRecord, bool) {
+	if s == nil || s.db == nil || strings.TrimSpace(passID) == "" {
+		return nil, false
+	}
+	var all []AccessPassRecord
+	if ok, err := s.db.GetJSON(accessPassStoreKey, &all); err != nil || !ok {
+		return nil, false
+	}
+	sh := strings.TrimSpace(shard)
+	pid := strings.TrimSpace(passID)
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i].ID != pid {
+			continue
+		}
+		if sh != "" && all[i].Shard != sh {
+			continue
+		}
+		cp := all[i]
+		cp.KeyRing = nil
+		return &cp, true
+	}
+	return nil, false
+}
+
+// DerivePreviewKeyRingForPass derives an ephemeral in-memory GGM KeyRing matching a saved
+// AccessPassRecord's public scope so an authenticated local operator can simulate what that
+// pass can see without the server storing secret GGM seeds at rest.
+func (s *Service) DerivePreviewKeyRingForPass(ctx context.Context, shard, passID string) (*lattice.KeyRing, error) {
+	pass, ok := s.GetAccessPass(shard, passID)
+	if !ok {
+		return nil, fmt.Errorf("memory: access pass %q not found", passID)
+	}
+	if pass.Status == "revoked" {
+		return nil, fmt.Errorf("%w: pass %s", ErrCredentialRevoked, pass.ID)
+	}
+	if pass.ExpiresAtUnix > 0 && time.Now().Unix() > pass.ExpiresAtUnix {
+		return nil, fmt.Errorf("%w: pass %s expired", ErrCredentialRevoked, pass.ID)
+	}
+	return s.IssueKeyRing(ctx, lattice.KeyRingRequest{
+		PrincipalPubHex: pass.RecipientPubHex,
+		ExpiresAt:       pass.ExpiresAtUnix,
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          pass.Shard,
+			MinEpoch:       pass.MinEpoch,
+			MaxEpoch:       pass.MaxEpoch,
+			AllowedTiers:   pass.Tiers,
+			AllowedDomains: pass.Domains,
+		}},
+	})
+}
+
+// ListAccessPasses returns saved Access Passes (optionally filtered by shard), newest first,
+// guaranteeing secret GGM KeyRing fields are omitted ("Verification Without Custody").
 func (s *Service) ListAccessPasses(shard string) ([]AccessPassRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, nil
@@ -424,7 +481,9 @@ func (s *Service) ListAccessPasses(shard string) ([]AccessPassRecord, error) {
 		if sh != "" && all[i].Shard != sh {
 			continue
 		}
-		out = append(out, all[i])
+		rec := all[i]
+		rec.KeyRing = nil
+		out = append(out, rec)
 	}
 	return out, nil
 }

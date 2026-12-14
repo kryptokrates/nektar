@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -14,18 +16,51 @@ import (
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
+func runMCPBridgeWithCredential(ctx context.Context, credPath, identityPath, serverURL, dataDir, netName string) error {
+	bundle, pw, err := loadAgentCredential(ctx, credPath, identityPath)
+	if err != nil {
+		return err
+	}
+	targetURL := strings.TrimSpace(serverURL)
+	if targetURL == "" {
+		targetURL = strings.TrimSpace(bundle.ServerURL)
+	}
+	if targetURL == "" {
+		if info, ok := detectDaemon(dataDir, netName); ok && info != nil {
+			targetURL = info.URL
+		}
+	}
+	if targetURL == "" {
+		return errors.New("mcp -credential requires -server <url>, serverUrl in bundle, or a running local daemon")
+	}
+	return server.RunStdioBridgeWithOptions(ctx, server.StdioBridgeOptions{
+		DaemonURL:       targetURL,
+		ExpectedNetwork: netName,
+		BRC104Wallet:    pw,
+		DefaultKeyRing:  bundle.KeyRing,
+		AllowRemote:     true,
+	}, os.Stdin, os.Stdout)
+}
+
 func cmdMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
 	netName := fs.String("network", "", "Network override")
 	dataDir := fs.String("data-dir", "", "Data directory override")
-	clientFlag := fs.String("client", os.Getenv("NEKTAR_CLIENT"), "Docked AI client ID (e.g. claude, cursor, codex)")
-	tokenFlag := fs.String("token", os.Getenv("NEKTAR_DOCK_CLIENT_TOKEN"), "Optional HMAC-bound client dock token")
+	clientFlag := fs.String("client", os.Getenv("NEKTAR_CLIENT"), "Optional MCP client label")
+	tokenFlag := fs.String("token", os.Getenv("NEKTAR_DOCK_CLIENT_TOKEN"), "Optional bearer token override")
+	credFlag := fs.String("credential", os.Getenv("NEKTAR_CREDENTIAL"), "Self-custodied agent .cred.json for zero-directory BRC-104 MCP auth")
+	identityFlag := fs.String("identity", os.Getenv("NEKTAR_AGENT_IDENTITY"), "Optional agent.identity.json override when using -credential")
+	serverFlag := fs.String("server", os.Getenv("NEKTAR_SERVER_URL"), "Target Judge server URL when using -credential")
 	direct := fs.Bool("direct", false, "Force in-process stdio MCP instead of bridging to a running daemon")
 	_ = fs.Parse(args)
 	normClient := core.NormalizeDockClientID(*clientFlag)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if strings.TrimSpace(*credFlag) != "" {
+		return runMCPBridgeWithCredential(ctx, *credFlag, *identityFlag, *serverFlag, *dataDir, *netName)
+	}
 
 	effNet := *netName
 	effDir := *dataDir

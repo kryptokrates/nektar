@@ -51,7 +51,7 @@ type MCPAdjudicateInput struct {
 	Ledger               string                   `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	QueryAtom            string                   `json:"queryAtom" jsonschema:"Strict ground Mangle query atom to prove or refute"`
 	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty" jsonschema:"Optional formal prohibition query atom producing DENIED proof"`
-	KeyRing              json.RawMessage          `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
+	KeyRing              map[string]any           `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
 	AtAnchor             *int64                   `json:"atAnchor,omitempty" jsonschema:"Optional historical anchor batch N for deterministic time-travel replay"`
 	PolicyPrincipal      *policy.Principal        `json:"policyPrincipal,omitempty" jsonschema:"Optional PolicyDAG principal"`
 	PolicyAction         string                   `json:"policyAction,omitempty" jsonschema:"Optional PolicyDAG action"`
@@ -68,7 +68,7 @@ type MCPLedgerInput struct {
 	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Predicates         []string                     `json:"predicates,omitempty" jsonschema:"Optional predicate filter for action=instance_dag"`
 	KeyRingReq         *lattice.KeyRingRequest      `json:"keyRingRequest,omitempty" jsonschema:"For action=issue_keyring"`
-	KeyRing            json.RawMessage              `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
+	KeyRing            map[string]any               `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
 	DomainEdges        []lattice.DomainEdge         `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
 	CounterpartyPubHex string                       `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
 	AutomatonID        string                       `json:"automatonId,omitempty" jsonschema:"For automaton_* actions"`
@@ -102,7 +102,21 @@ type MCPStoreInput struct {
 	CheckoutToken string `json:"checkoutToken,omitempty" jsonschema:"Verified enterprise fiat checkout token"`
 }
 
+func isDelegatedBRC104Agent(auth CallerAuth) bool {
+	return auth.IsCapabilityBearer || (!auth.IsOperator && auth.CallerPubHex != "")
+}
+
+func requireOperatorForJudgeTool(ctx context.Context, toolName string) error {
+	if auth, ok := CallerAuthFromContext(ctx); ok && isDelegatedBRC104Agent(auth) {
+		return fmt.Errorf("ERR_OPERATOR_REQUIRED: %s requires operator authentication", toolName)
+	}
+	return nil
+}
+
 func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (any, error) {
+	if err := requireOperatorForJudgeTool(ctx, "assert_fact"); err != nil {
+		return nil, err
+	}
 	return tb.mem.AssertFact(ctx, memory.AssertFactInput{
 		Shard:      in.Ledger,
 		Tier:       in.Tier,
@@ -118,6 +132,9 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 }
 
 func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (any, error) {
+	if err := requireOperatorForJudgeTool(ctx, "commit_rule"); err != nil {
+		return nil, err
+	}
 	if strings.EqualFold(strings.TrimSpace(in.Kind), "policy") {
 		dag, err := tb.mem.CommitPolicy(ctx, memory.CommitPolicyInput{
 			Name:  in.Name,
@@ -157,12 +174,23 @@ func decodeOptionalKeyRing(raw json.RawMessage) (*lattice.KeyRing, error) {
 	return &kr, nil
 }
 
+func decodeOptionalKeyRingMap(raw map[string]any) (*lattice.KeyRing, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("encode keyRing object: %w", err)
+	}
+	return decodeOptionalKeyRing(b)
+}
+
 func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (any, error) {
-	kr, err := decodeOptionalKeyRing(in.KeyRing)
+	kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 	if err != nil {
 		return nil, err
 	}
-	return tb.mem.Adjudicate(ctx, memory.AdjudicateInput{
+	adjIn := memory.AdjudicateInput{
 		Shard:                in.Ledger,
 		QueryAtom:            in.QueryAtom,
 		ProhibitionQueryAtom: in.ProhibitionQueryAtom,
@@ -176,7 +204,12 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		Delegations:          in.Delegations,
 		ConsensusTimeMS:      in.ConsensusTimeMS,
 		MaxDisclosedTier:     in.MaxDisclosedTier,
-	})
+	}
+	if auth, ok := CallerAuthFromContext(ctx); ok && isDelegatedBRC104Agent(auth) {
+		adjIn.RequireExplicitKeyRing = true
+		adjIn.AuthenticatedCallerPubHex = auth.CallerPubHex
+	}
+	return tb.mem.Adjudicate(ctx, adjIn)
 }
 
 func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) (any, error) {
@@ -253,6 +286,22 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	if sh == "" {
 		sh = "default"
 	}
+	if auth, ok := CallerAuthFromContext(ctx); ok && isDelegatedBRC104Agent(auth) {
+		if act != "instance_dag" {
+			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: ledger action=%q requires operator authentication", act)
+		}
+		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
+		if err != nil {
+			return nil, err
+		}
+		if err := tb.mem.VerifyActiveKeyRingForCaller(ctx, kr, auth.CallerPubHex); err != nil {
+			return nil, err
+		}
+		return tb.mem.InstanceDAGWithOptions(ctx, sh, memory.InstanceDAGOptions{
+			Predicates: in.Predicates,
+			KeyRing:    kr,
+		}, CallerContextFor(ctx, policy.Principal{}).Principal)
+	}
 	switch act {
 	case "", "state":
 		return tb.mem.GetLawBookState(sh)
@@ -265,7 +314,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	case "anchor":
 		return tb.mem.AnchorShard(ctx, sh)
 	case "export_zip":
-		kr, err := decodeOptionalKeyRing(in.KeyRing)
+		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 		if err != nil {
 			return nil, err
 		}
@@ -279,7 +328,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			"archiveBytes":  len(zipBytes),
 		}, nil
 	case "instance_dag":
-		kr, err := decodeOptionalKeyRing(in.KeyRing)
+		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 		if err != nil {
 			return nil, err
 		}
@@ -330,6 +379,9 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 }
 
 func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error) {
+	if err := requireOperatorForJudgeTool(ctx, "store"); err != nil {
+		return nil, err
+	}
 	if tb.verdictStore == nil {
 		return nil, errors.New("verdictstore is not initialized")
 	}

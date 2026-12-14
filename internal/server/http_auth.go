@@ -99,16 +99,16 @@ func (a *App) brc104CallerAuth(ctx context.Context) (CallerAuth, bool) {
 		return CallerAuth{}, false
 	}
 	if opPub := strings.TrimSpace(a.cfg.OperatorPubKey); opPub != "" && strings.EqualFold(pub, opPub) {
-		return CallerAuth{Authenticated: true, IsOperator: true}, true
+		return CallerAuth{Authenticated: true, IsOperator: true, CallerPubHex: pub}, true
 	}
 	if a.mem != nil && a.mem.Chain() != nil {
 		if selfPub := strings.TrimSpace(a.mem.Chain().IdentityPubHex()); selfPub != "" && strings.EqualFold(pub, selfPub) {
-			return CallerAuth{Authenticated: true, IsOperator: true}, true
+			return CallerAuth{Authenticated: true, IsOperator: true, CallerPubHex: pub}, true
 		}
 	}
 	for _, allowed := range a.cfg.AllowedAgentPubKeys {
 		if s := strings.TrimSpace(allowed); s != "" && strings.EqualFold(pub, s) {
-			return CallerAuth{Authenticated: true, IsOperator: false}, true
+			return CallerAuth{Authenticated: true, IsOperator: false, CallerPubHex: pub}, true
 		}
 	}
 	return CallerAuth{}, false
@@ -283,6 +283,39 @@ func (a *App) withAuth(next http.Handler) http.Handler {
 			ctx = WithCallerLabel(ctx, cAuth.DockClientID)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
+	}))
+}
+
+// withCapabilityAuth implements zero-directory BRC-104 capability admission ("Capability, Not Accounts")
+// for routes whose authorization is enforced mathematically via a holder-bound signed KeyRing
+// (`POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/instance`, and `/mcp`).
+//   - Known operator / allowlisted BRC-104 peer -> retains existing CallerAuth (with CallerPubHex)
+//   - Any other BRC-104 peer proving live ECDH possession of `who.Hex` -> admitted with
+//     `IsOperator: false, IsCapabilityBearer: true, CallerPubHex: who.Hex` (no directory needed!)
+//   - Non-BRC-104 requests -> fall back identically to `withAuth`.
+func (a *App) withCapabilityAuth(next http.Handler) http.Handler {
+	fallback := a.withAuth(next)
+	return a.withBRC104Optional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if brcAuth, ok := a.brc104CallerAuth(r.Context()); ok {
+			ctx := attachAgentContext(WithCallerAuth(r.Context(), brcAuth), r)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+		if who := brc104CallerFrom(r.Context()); who != nil {
+			if pub := strings.ToLower(strings.TrimSpace(who.Hex)); pub != "" {
+				cAuth := CallerAuth{
+					Authenticated:      true,
+					IsOperator:         false,
+					CallerPubHex:       pub,
+					IsCapabilityBearer: true,
+				}
+				ctx := attachAgentContext(WithCallerAuth(r.Context(), cAuth), r)
+				ctx = WithCallerLabel(ctx, "brc104:"+pub[:min(12, len(pub))])
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+		}
+		fallback.ServeHTTP(w, r)
 	}))
 }
 

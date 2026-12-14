@@ -3,6 +3,7 @@
   import {
     CheckCircle2,
     Copy,
+    Download,
     FolderTree,
     KeyRound,
     MoreHorizontal,
@@ -52,6 +53,16 @@
   let busy = $state(false)
   let creating = $state(false)
   let revokeTarget = $state<AccessPassRecord | null>(null)
+  let issuedCredential = $state<{
+    label: string
+    shard: string
+    passId?: string
+    principalPubHex: string
+    issuerPubHex: string
+    clearanceRoot: string
+    sealedEnvelopeHex?: string
+    keyRing?: Record<string, unknown>
+  } | null>(null)
 
   // Create Pass 3-step form
   let passLabel = $state('Finance Analyst Pass')
@@ -174,12 +185,13 @@
           ? Math.max(minEp, customEndEpoch)
           : Math.max(currentEpoch || 1, 1)
 
-      await issueKeyRing({
+      const cleanPub = resolvedPubHex.trim().toLowerCase()
+      const res = await issueKeyRing({
         label: passLabel.trim() || 'Access Pass',
         recipientHandle: recipientHandle.trim() || undefined,
-        principalPubHex: resolvedPubHex || undefined,
+        principalPubHex: cleanPub || undefined,
         expiresAtUnix: expiresAtUnix || undefined,
-        sealForRecipient: Boolean(resolvedPubHex),
+        sealForRecipient: Boolean(cleanPub),
         grants: [
           {
             shard: ledger,
@@ -190,7 +202,20 @@
           }
         ]
       })
-      toast.success(`Created "${passLabel.trim() || 'Access Pass'}"`)
+      const krObj: Record<string, unknown> = { ...res }
+      delete krObj.passId
+      delete krObj.sealedEnvelopeHex
+      issuedCredential = {
+        label: passLabel.trim() || 'Access Pass',
+        shard: ledger,
+        passId: res.passId,
+        principalPubHex: cleanPub || res.scope?.principalPubHex || '',
+        issuerPubHex: res.issuerPubHex || '',
+        clearanceRoot: res.clearanceRoot || '',
+        sealedEnvelopeHex: res.sealedEnvelopeHex || undefined,
+        keyRing: res.sealedEnvelopeHex ? undefined : krObj
+      }
+      toast.success(`Issued non-custodial pass "${passLabel.trim() || 'Access Pass'}"`)
       creating = false
       await refreshPasses()
     } catch (e) {
@@ -228,6 +253,30 @@
     }
   }
 
+  function downloadPortableCredential() {
+    if (!issuedCredential) return
+    const bundle = {
+      version: 1,
+      serverUrl: typeof window !== 'undefined' ? window.location.origin : '',
+      shard: issuedCredential.shard,
+      issuerPubHex: issuedCredential.issuerPubHex,
+      principalPubHex: issuedCredential.principalPubHex,
+      clearanceRoot: issuedCredential.clearanceRoot,
+      ...(issuedCredential.sealedEnvelopeHex
+        ? { sealedEnvelopeHex: issuedCredential.sealedEnvelopeHex }
+        : { keyRing: issuedCredential.keyRing })
+    }
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const slug = issuedCredential.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent'
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${slug}.cred.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success(`Downloaded ${slug}.cred.json`)
+  }
+
   function formatPassLevels(tiers: number[]): string {
     const labels = Array.from(new Set(tiers.map(privacyLabelForTier)))
     return labels.join(' + ')
@@ -244,13 +293,65 @@
     {#if !creating}
       <div class="flex items-center justify-between gap-3">
         <p class="m-0 text-[14px] text-[var(--mut)]">
-          {passes.filter((p) => p.status === 'active').length} active pass(es)
+          {passes.filter((p) => p.status === 'active').length} active pass(es) · Non-custodial
         </p>
-        <Button variant="primary" size="sm" onclick={() => (creating = true)}>
+        <Button
+          variant="primary"
+          size="sm"
+          onclick={() => {
+            issuedCredential = null
+            creating = true
+          }}
+        >
           <Plus size={15} />
           <span>Create Pass</span>
         </Button>
       </div>
+
+      {#if issuedCredential}
+        <div class="rounded-2xl border border-[var(--ok-line)] bg-[var(--ok-soft)] p-4 space-y-3">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="m-0 text-[14px] font-semibold text-[var(--ok-ink)]">
+                Portable Credential Ready — Hand Off to Agent
+              </p>
+              <p class="mt-1 mb-0 text-[13px] text-[var(--ink2)]">
+                Verification without custody: this server stored only public scope &amp; revocation state (zero decryption seeds).
+              </p>
+            </div>
+            <button
+              type="button"
+              onclick={() => (issuedCredential = null)}
+              class="border-0 bg-transparent text-[12px] font-medium text-[var(--mut)] hover:text-[var(--ink)] cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <Button variant="primary" size="sm" onclick={downloadPortableCredential}>
+              <Download size={14} />
+              <span>Download .cred.json</span>
+            </Button>
+            {#if issuedCredential.sealedEnvelopeHex}
+              <Button
+                variant="secondary"
+                size="sm"
+                onclick={() => copyText(issuedCredential?.sealedEnvelopeHex || '', 'ECDH-sealed envelope')}
+              >
+                <Copy size={14} />
+                <span>Copy Sealed Envelope</span>
+              </Button>
+            {/if}
+          </div>
+          <p class="m-0 text-[12px] text-[var(--mut)] mono break-all">
+            {#if issuedCredential.sealedEnvelopeHex}
+              Agent unseals with its own key: nektar clearance import-sealed -identity agent.identity.json -in pass.cred.json -o agent.cred.json
+            {:else}
+              ClearanceRoot: {shortHash(issuedCredential.clearanceRoot)}
+            {/if}
+          </p>
+        </div>
+      {/if}
 
       {#if passes.length === 0}
         <div class="rounded-2xl border border-dashed border-[var(--line2)] bg-[var(--surf2)]/40 p-8 text-center">
@@ -289,8 +390,10 @@
                   <p class="mt-0.5 mb-0 text-[13px] text-[var(--mut2)]">
                     {#if pass.recipientHandle}
                       For {pass.recipientHandle} ✓ ·
+                    {:else if pass.recipientPubHex}
+                      Holder {shortHash(pass.recipientPubHex)} ·
                     {:else}
-                      Local team pass ·
+                      Operator simulation pass ·
                     {/if}
                     {pass.expiresAtUnix ? `Valid until ${formatDateShort(pass.expiresAtUnix)}` : `Issued ${formatDateShort(pass.issuedAt)}`}
                   </p>
@@ -391,6 +494,19 @@
               <span>Lookup</span>
             </Button>
           </div>
+          <label class="flex flex-col gap-1.5">
+            <span class="text-[13px] font-medium text-[var(--mut)]">
+              Agent public key (66-hex compressed secp256k1, recommended)
+            </span>
+            <input
+              bind:value={resolvedPubHex}
+              placeholder="02... (from `nektar clearance keygen`)"
+              class="h-10 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3.5 text-[13px] mono text-[var(--ink)]"
+            />
+            <span class="text-[12px] text-[var(--mut2)]">
+              Holder-bound: the pass is ECDH-sealed to this key and authenticates over BRC-104 with zero server directory.
+            </span>
+          </label>
           {#if resolveNote}
             <p class="m-0 text-[13px] text-[var(--mut)]">{resolveNote}</p>
           {/if}

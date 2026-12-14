@@ -165,6 +165,14 @@ func cmdPolicy(args []string) error {
 }
 
 func cmdClearance(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "keygen":
+			return cmdClearanceKeygen(args[1:])
+		case "import-sealed":
+			return cmdClearanceImportSealed(args[1:])
+		}
+	}
 	fs := flag.NewFlagSet("clearance", flag.ContinueOnError)
 	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
 	principal := fs.String("principal", "", "Recipient compressed secp256k1 pubkey hex")
@@ -174,7 +182,7 @@ func cmdClearance(args []string) error {
 	domainsStr := fs.String("domains", "default", "Comma-separated allowed CLKA domains")
 	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child domain DAG edges to configure on ledger (e.g. finance>finance/eu)")
 	counterpartyPub := fs.String("counterparty", "", "Optional 2-party ECDH counterparty compressed secp256k1 pubkey hex")
-	outPath := fs.String("o", "", "Optional output file path for signed KeyRing JSON")
+	outPath := fs.String("o", "", "Optional output file path for signed KeyRing JSON (subcommands: keygen | import-sealed)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
@@ -241,6 +249,9 @@ func cmdAdjudicate(args []string) error {
 	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
 	prohib := fs.String("prohibition", "", "Optional formal prohibition query atom (emits DENIED proof if entailed)")
 	keyringPath := fs.String("keyring", "", "Optional path to signed GGM KeyRing JSON file")
+	credPath := fs.String("credential", "", "Optional self-custodied agent .cred.json (authenticates over BRC-104 with holder-bound KeyRing)")
+	identityPath := fs.String("identity", "", "Optional override path to agent.identity.json when using -credential")
+	serverURL := fs.String("server", "", "Judge server URL for BRC-104 -credential adjudication")
 	atAnchor := fs.Int64("at-anchor", -1, "Optional historical anchor batch N (>=0) for deterministic time-travel replay")
 	maxDisclosed := fs.Int("max-disclosed-tier", -1, "Optional maximum tier disclosed in plaintext; higher tiers embed CLKA SealedEnvelopes")
 	anchorNow := fs.Bool("anchor", false, "Anchor transition PostStateRoot immediately on BSV NektarAnchor")
@@ -252,6 +263,30 @@ func cmdAdjudicate(args []string) error {
 	}
 	if fs.NArg() < 1 {
 		return errors.New("usage: nektar adjudicate [flags] '<query_atom>'")
+	}
+	var anchorPtr *int64
+	if *atAnchor >= 0 {
+		v := *atAnchor
+		anchorPtr = &v
+	}
+	var maxDiscPtr *int
+	if *maxDisclosed >= 0 {
+		v := *maxDisclosed
+		maxDiscPtr = &v
+	}
+	ctx := context.Background()
+	if strings.TrimSpace(*credPath) != "" {
+		return runRemoteAdjudicateWithCredential(ctx, remoteAdjudicateOpts{
+			CredPath:         *credPath,
+			IdentityOverride: *identityPath,
+			ServerOverride:   *serverURL,
+			Ledger:           *ledger,
+			QueryAtom:        fs.Arg(0),
+			Prohibition:      *prohib,
+			AtAnchor:         anchorPtr,
+			MaxDisclosed:     maxDiscPtr,
+			OutReceipt:       *outReceipt,
+		})
 	}
 	var kr *lattice.KeyRing
 	if strings.TrimSpace(*keyringPath) != "" {
@@ -265,17 +300,6 @@ func cmdAdjudicate(args []string) error {
 		}
 		kr = &loaded
 	}
-	var anchorPtr *int64
-	if *atAnchor >= 0 {
-		v := *atAnchor
-		anchorPtr = &v
-	}
-	var maxDiscPtr *int
-	if *maxDisclosed >= 0 {
-		v := *maxDisclosed
-		maxDiscPtr = &v
-	}
-	ctx := context.Background()
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err

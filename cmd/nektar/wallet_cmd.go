@@ -56,6 +56,8 @@ func cmdWallet(args []string) error {
 		return walletFuel(rest)
 	case "recovery":
 		return walletRecovery(rest)
+	case "vault":
+		return walletVault(rest)
 	case "network", "switch-network":
 		return cmdSwitchNetwork(rest)
 	default:
@@ -81,6 +83,7 @@ Subcommands:
   nektar wallet consolidate [--below 10000] [--max 100]          Merge fragmented small UTXOs into clean reserve outputs
   nektar wallet fuel [--target 64] [--sats 2000]                 Pre-warm exact-denomination fuel UTXOs for high-load bursts
   nektar wallet recovery split|combine [--threshold 2 --shares 3] Shamir GF(256) k-of-n root seed threshold recovery
+  nektar wallet vault create|list|spend                           Non-custodial 2-of-2 policy-cosigned BSV Spend Vaults
   nektar wallet network <main|test>                              Switch active BSV network profile (main :18420 <-> test :18430)`)
 }
 

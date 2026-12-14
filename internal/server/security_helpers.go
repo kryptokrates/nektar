@@ -24,11 +24,13 @@ type callerAuthKey struct{}
 
 // CallerAuth carries server-verified caller privilege derived strictly from authentication middleware.
 type CallerAuth struct {
-	Authenticated  bool
-	IsOperator     bool
-	IsDockedApp    bool
-	DockClientID   string
-	ClearanceLevel int
+	Authenticated      bool
+	IsOperator         bool
+	IsDockedApp        bool
+	DockClientID       string
+	ClearanceLevel     int
+	CallerPubHex       string // Verified BRC-104 peer compressed secp256k1 pubkey hex (live ECDH proof-of-possession)
+	IsCapabilityBearer bool   // True when admitted via zero-directory BRC-104 capability auth
 }
 
 // WithCallerAuth attaches server-verified caller privilege to ctx.
@@ -82,7 +84,9 @@ func CallerContextFor(ctx context.Context, fallback policy.Principal) CallerCont
 	}
 	lvl := int64(max(0, auth.ClearanceLevel))
 	id := "agent"
-	if auth.IsDockedApp {
+	if auth.CallerPubHex != "" {
+		id = "brc104:" + strings.ToLower(strings.TrimSpace(auth.CallerPubHex))
+	} else if auth.IsDockedApp {
 		id = "docked-app"
 		if auth.DockClientID != "" {
 			id = "dock:" + auth.DockClientID

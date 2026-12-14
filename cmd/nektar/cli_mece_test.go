@@ -44,7 +44,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	// while `nektar help --all` exposes the full extended command catalog.
 	wantDefault := []string{
 		"serve", "up", "down",
-		"assert", "rule", "policy", "clearance", "adjudicate", "verify", "ledger",
+		"assert", "rule", "policy", "clearance", "adjudicate", "gate", "verify", "ledger",
 		"status", "wallet",
 	}
 	wantExtended := []string{
@@ -94,7 +94,12 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"rule", "--help"},
 		{"policy", "--help"},
 		{"clearance", "--help"},
+		{"clearance", "keygen", "--help"},
+		{"clearance", "import-sealed", "--help"},
 		{"adjudicate", "--help"},
+		{"gate", "--help"},
+		{"gate", "snippet", "--help"},
+		{"gate", "proxy", "--help"},
 		{"ledger", "--help"},
 		{"automaton", "--help"},
 		{"store", "--help"},
@@ -111,6 +116,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"hub", "payee", "--help"},
 		{"verify", "--help"},
 		{"wallet", "--help"},
+		{"wallet", "vault", "--help"},
 		{"handle", "--help"},
 		{"ops", "--help"},
 		{"ops", "backup", "--help"},

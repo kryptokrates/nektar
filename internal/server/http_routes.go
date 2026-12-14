@@ -20,13 +20,20 @@ import (
 func (a *App) buildMux() http.Handler {
 	mux := http.NewServeMux()
 
-	// 1. Official MCP Streamable HTTP transport (/mcp) with auth & BRC-105 paywall.
+	// 1. Official MCP Streamable HTTP transport (/mcp) with zero-directory BRC-104 capability auth & BRC-105 paywall.
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return a.MCPForRequest(r)
 	}, &mcp.StreamableHTTPOptions{
 		Stateless: true,
 	})
-	mux.Handle("/mcp", a.withAuth(a.withMCPPaywall(mcpHandler)))
+	brc104MCPAccept := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// BRC-104 authhttp forbids custom Accept headers; supply MCP Streamable HTTP's default Accept on BRC-104 calls.
+		if r.Method == http.MethodPost && brc104CallerFrom(r.Context()) != nil && strings.TrimSpace(r.Header.Get("Accept")) == "" {
+			r.Header.Set("Accept", "application/json, text/event-stream")
+		}
+		mcpHandler.ServeHTTP(w, r)
+	})
+	mux.Handle("/mcp", a.withCapabilityAuth(a.withMCPPaywall(brc104MCPAccept)))
 
 	// 2. Auth session (supports BRC-104 mutual auth, local BRC-100 wallet unlock, or bearer login) & pairing.
 	mux.HandleFunc("GET /v1/auth/mode", a.handleAuthMode)

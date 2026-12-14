@@ -146,7 +146,7 @@ func TestArchKeyCustodyBoundary(t *testing.T) {
 		"PrivKeyFromBytes":   true,
 		"GeneratePrivateKey": true,
 	}
-	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
+	walkProdGoFiles(t, []string{"internal", "cmd", "pkg", "examples"}, func(relPath string, f *ast.File) {
 		if pkg := internalPkgName(relPath); allowedPrivateKeyPkgs[pkg] {
 			return
 		}
@@ -203,7 +203,7 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 		"github.com/kryptokrates/nektar/internal/dock",
 		"github.com/kryptokrates/nektar/internal/market",
 	}
-	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
+	walkProdGoFiles(t, []string{"internal", "cmd", "pkg", "examples"}, func(relPath string, f *ast.File) {
 		pkg := internalPkgName(relPath)
 		for _, imp := range f.Imports {
 			p := strings.Trim(imp.Path.Value, `"`)
@@ -248,7 +248,7 @@ func TestArchGuardedBEEFParsing(t *testing.T) {
 		"NewTransactionFromBEEFHex": true,
 		"NewMerklePathFromBinary":   true,
 	}
-	walkProdGoFiles(t, []string{"internal", "cmd", "module"}, func(relPath string, f *ast.File) {
+	walkProdGoFiles(t, []string{"internal", "cmd", "module", "pkg", "examples"}, func(relPath string, f *ast.File) {
 		if internalPkgName(relPath) == "testkit" {
 			return
 		}

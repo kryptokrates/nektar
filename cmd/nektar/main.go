@@ -41,7 +41,7 @@ func syncBuildVersion() {
 // defaultCLICommands defines the core Robot Judge commands shown in `nektar --help`.
 var defaultCLICommands = []string{
 	"serve", "up", "down",
-	"assert", "rule", "policy", "clearance", "adjudicate", "verify", "ledger",
+	"assert", "rule", "policy", "clearance", "adjudicate", "gate", "verify", "ledger",
 	"status", "wallet",
 }
 
@@ -55,6 +55,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"policy":     cmdPolicy,
 	"clearance":  cmdClearance,
 	"adjudicate": cmdAdjudicate,
+	"gate":       cmdGate,
 	"verify":     cmdVerify,
 	"ledger":     cmdLedger,
 	"status":     cmdStatus,
@@ -142,6 +143,13 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)
 		}
+		var exitErr cliExitError
+		if errors.As(err, &exitErr) {
+			if !exitErr.Silent && exitErr.Msg != "" {
+				fmt.Fprintf(os.Stderr, "nektar %s: %s\n", cmd, exitErr.Msg)
+			}
+			os.Exit(exitErr.Code)
+		}
 		fmt.Fprintf(os.Stderr, "nektar %s: %v\n", cmd, err)
 		os.Exit(1)
 	}
@@ -163,6 +171,7 @@ Robot Judge Law Book & Adjudication Loop (assert -> rule -> adjudicate -> verify
   policy      Commit a Merkle-committed v2 PolicyDAG with forbid-completeness & conflict sweep
   clearance   Issue a signed multi-shard, epoch-bounded GGM binary-HKDF KeyRing
   adjudicate  Run pure keyless adjudication emitting PROVEN, DENIED, or UNPROVABLE + .receipt.json
+  gate        Stateless PreToolUse gate, hook snippets, and offline proof-gated HTTP reverse proxy
   verify      Verify a .receipt.json AuditBundle, .zip Law Book, or nektarr1.* token offline
   ledger      Inspect Law Book roots, AdjudicationTransition chain, export/verify .zip, or anchor
 

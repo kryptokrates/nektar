@@ -78,7 +78,7 @@
     return [...transitions].reverse().filter((tr) => {
       if (filterVerdict !== 'ALL' && tr.verdict !== filterVerdict) return false
       if (!q) return true
-      const text = `${humanizeQuery(tr.queryAtom)} ${tr.queryAtom} ${tr.verdict}`.toLowerCase()
+      const text = `${humanizeQuery(tr.queryAtom)} ${tr.queryAtom} ${tr.verdict} ${tr.actorPubHex ?? ''} ${tr.clearanceRoot}`.toLowerCase()
       return text.includes(q)
     })
   })
@@ -125,7 +125,7 @@
       <Search size={16} class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--mut)]" />
       <input
         bind:value={searchQuery}
-        placeholder="Search decisions..."
+        placeholder="Search decisions, actor key, or mandate..."
         class="h-10 w-full rounded-xl border border-[var(--line2)] bg-[var(--surf)] pl-10 pr-3.5 text-[14px] text-[var(--ink)] placeholder:text-[var(--mut2)]"
       />
     </div>
@@ -190,6 +190,9 @@
                     <p class="mt-0.5 mb-0 text-[13px] text-[var(--mut)] truncate">
                       {formatTimeShort(tr.timestampMs)}
                       · {tr.anchorTxid ? 'Sealed on Bitcoin ✓' : 'Logged locally'}
+                      {#if tr.actorPubHex && tr.actorPubHex !== tr.signerPub}
+                        · Agent {shortHash(tr.actorPubHex)}
+                      {/if}
                       {#if signerHandle}
                         · Signed by {signerHandle}
                       {/if}
@@ -257,6 +260,12 @@
           <div>RulesRoot (Ψ): {shortHash(selected.rulesRoot)}</div>
           <div>PolicyRoot (π): {shortHash(selected.policyRoot)}</div>
           <div>ClearanceRoot (K): {shortHash(selected.clearanceRoot)}</div>
+          {#if selected.actorPubHex}
+            <div>Actor Identity (P_agent): {selected.actorPubHex}</div>
+          {/if}
+          {#if selected.signerPub}
+            <div>Judge Issuer (P_issuer): {selected.signerPub}</div>
+          {/if}
           {#if selected.anchorTxid}
             <div>Bitcoin TxID: {selected.anchorTxid}</div>
           {/if}

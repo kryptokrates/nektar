@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -20,23 +21,33 @@ import (
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
+// Sentinel errors for self-sovereign capability-credential enforcement ("Capability, Not Accounts").
+var (
+	ErrCredentialRequired = errors.New("ERR_CREDENTIAL_REQUIRED: non-operator adjudication requires an explicit signed KeyRing credential")
+	ErrHolderMismatch     = errors.New("ERR_HOLDER_MISMATCH: BRC-104 caller identity does not match KeyRing.Scope.PrincipalPubHex")
+	ErrCredentialRevoked  = errors.New("ERR_CREDENTIAL_REVOKED: agent identity or Access Pass has been revoked")
+)
+
 // AdjudicateInput specifies a formal, zero-LLM Robot Judge adjudication request.
 type AdjudicateInput struct {
-	Shard                string                   `json:"shard"`
-	QueryAtom            string                   `json:"queryAtom"`
-	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty"`
-	KeyRing              *lattice.KeyRing         `json:"keyRing,omitempty"`
-	AtAnchor             *int64                   `json:"atAnchor,omitempty"`
-	PolicyPrincipal      *policy.Principal        `json:"policyPrincipal,omitempty"`
-	PolicyAction         string                   `json:"policyAction,omitempty"`
-	PolicyResource       *policy.Resource         `json:"policyResource,omitempty"`
-	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty"`
-	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty"`
-	Delegations          []reasoning.Delegation   `json:"delegations,omitempty"`
-	ConsensusTimeMS      int64                    `json:"consensusTimeMs,omitempty"`
-	MaxDisclosedTier     *int                     `json:"maxDisclosedTier,omitempty"`
-	ExportBundle         *bool                    `json:"exportBundle,omitempty"`
-	Anchor               bool                     `json:"anchor,omitempty"`
+	Shard                     string                   `json:"shard"`
+	QueryAtom                 string                   `json:"queryAtom"`
+	ProhibitionQueryAtom      string                   `json:"prohibitionQueryAtom,omitempty"`
+	KeyRing                   *lattice.KeyRing         `json:"keyRing,omitempty"`
+	SimulatePassID            string                   `json:"simulatePassId,omitempty"`
+	AtAnchor                  *int64                   `json:"atAnchor,omitempty"`
+	PolicyPrincipal           *policy.Principal        `json:"policyPrincipal,omitempty"`
+	PolicyAction              string                   `json:"policyAction,omitempty"`
+	PolicyResource            *policy.Resource         `json:"policyResource,omitempty"`
+	ContextAttrs              map[string]string        `json:"contextAttrs,omitempty"`
+	PresentationPlan          *render.PresentationPlan `json:"presentationPlan,omitempty"`
+	Delegations               []reasoning.Delegation   `json:"delegations,omitempty"`
+	ConsensusTimeMS           int64                    `json:"consensusTimeMs,omitempty"`
+	MaxDisclosedTier          *int                     `json:"maxDisclosedTier,omitempty"`
+	ExportBundle              *bool                    `json:"exportBundle,omitempty"`
+	Anchor                    bool                     `json:"anchor,omitempty"`
+	RequireExplicitKeyRing    bool                     `json:"-"` // server-enforced for non-operator callers
+	AuthenticatedCallerPubHex string                   `json:"-"` // server-verified BRC-104 peer pubkey for holder-of-key binding
 }
 
 // AdjudicateResult is the deterministic output of the Robot Judge: strictly PROVEN, DENIED, or UNPROVABLE.
@@ -60,6 +71,8 @@ type AdjudicateResult struct {
 	ProvenAssertions  []core.CanonicalAssertion   `json:"provenAssertions,omitempty"`
 	CompiledOutput   *render.CompiledOutput      `json:"compiledOutput,omitempty"`
 	ReceiptToken     string                      `json:"receiptToken"`
+	ProofToken       string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
+	ProofTokenError  string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
 	Receipt          reasoning.Receipt           `json:"receipt"`
 	Bundle           *verifycore.AuditBundle     `json:"bundle,omitempty"`
 	AttestationOnly  bool                        `json:"attestationOnly,omitempty"`
@@ -119,7 +132,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 	}
 	normQuery := qAtom.String()
 
-	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, in.KeyRing)
+	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, in)
 	if err != nil {
 		return nil, err
 	}
@@ -283,6 +296,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	if revSMTRoot == "" {
 		revSMTRoot = s.RevocationSMTRoot()
 	}
+	actorPub := strings.ToLower(strings.TrimSpace(f.kr.Scope.PrincipalPubHex))
 	tr, chainSnapshot, err := s.appendAdjudicationTransition(ctx, f.shard, core.AdjudicationTransition{
 		Shard:             f.shard,
 		QueryAtom:         f.normQuery,
@@ -292,6 +306,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		RulesRoot:         f.evalRes.RulesDAG.RootHex(),
 		PolicyRoot:        f.polRoot,
 		ClearanceRoot:     f.kr.ClearanceRoot,
+		ActorPubHex:       actorPub,
 		RevocationSMTRoot: revSMTRoot,
 		DerivedTier:       f.derivedTier,
 		Verdict:           f.verdict,
@@ -409,6 +424,15 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	if !redactDeriv {
 		visibleStep = f.finalStep
 	}
+	proofToken := ""
+	proofTokenErr := ""
+	if bundle != nil && f.verdict == core.VerdictProven && !partiallyRedacted {
+		if pt, ptErr := verifycore.EncodeProofHeaderToken(bundle); ptErr == nil {
+			proofToken = pt
+		} else {
+			proofTokenErr = ptErr.Error()
+		}
+	}
 	return &AdjudicateResult{
 		Verdict:           f.verdict,
 		QueryAtom:         f.normQuery,
@@ -429,6 +453,8 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		ProvenAssertions:  provenAssertions,
 		CompiledOutput:    compiled,
 		ReceiptToken:      rcptToken,
+		ProofToken:        proofToken,
+		ProofTokenError:   proofTokenErr,
 		Receipt:           rcpt,
 		Bundle:            bundle,
 		AttestationOnly:   attestOnly,
@@ -437,14 +463,72 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	}, nil
 }
 
-func (s *Service) resolveAdjudicationKeyRing(ctx context.Context, shard string, provided *lattice.KeyRing) (*lattice.KeyRing, string, error) {
+// VerifyActiveKeyRingForCaller cryptographically verifies that `kr` is signed by this node's
+// issuer key, is unexpired, matches `authenticatedCallerPub` when non-empty (holder-of-key),
+// and has not been revoked (neither issuer, holder pubkey, nor clearance root) in the §19 SMT.
+func (s *Service) VerifyActiveKeyRingForCaller(ctx context.Context, kr *lattice.KeyRing, authenticatedCallerPub string) error {
+	if kr == nil {
+		return ErrCredentialRequired
+	}
+	signPub, err := s.port.SigningPubKey(ctx)
+	if err != nil {
+		return fmt.Errorf("memory: signing pubkey unavailable: %w", err)
+	}
+	issuerPubHex := hex.EncodeToString(signPub.Compressed())
+	nowUnix := time.Now().Unix()
+	if err := lattice.VerifyKeyRingSignatureAt(kr, issuerPubHex, nowUnix); err != nil {
+		return fmt.Errorf("memory: invalid KeyRing: %w", err)
+	}
+	if callerPub := strings.ToLower(strings.TrimSpace(authenticatedCallerPub)); callerPub != "" {
+		holderPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
+		if holderPub == "" || !strings.EqualFold(holderPub, callerPub) {
+			return fmt.Errorf("%w (caller=%s, credential=%s)", ErrHolderMismatch, callerPub, holderPub)
+		}
+	}
+	if !s.IsKeyValidAt(kr.IssuerPubHex, kr.Scope.IssuedAt) {
+		return fmt.Errorf("%w: issuer %s", ErrCredentialRevoked, kr.IssuerPubHex)
+	}
+	if holder := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex)); holder != "" && !strings.EqualFold(holder, kr.IssuerPubHex) {
+		if !s.IsKeyValidAt(holder, nowUnix) {
+			return fmt.Errorf("%w: holder %s", ErrCredentialRevoked, holder)
+		}
+	}
+	if cr := strings.ToLower(strings.TrimSpace(kr.ClearanceRoot)); cr != "" {
+		if !s.IsKeyValidAt("clearance:"+cr, nowUnix) {
+			return fmt.Errorf("%w: clearance %s", ErrCredentialRevoked, cr)
+		}
+	}
+	return nil
+}
+
+func (s *Service) resolveAdjudicationKeyRing(ctx context.Context, shard string, in AdjudicateInput) (*lattice.KeyRing, string, error) {
 	signPub, err := s.port.SigningPubKey(ctx)
 	if err != nil {
 		return nil, "", fmt.Errorf("memory: signing pubkey unavailable: %w", err)
 	}
 	issuerPubHex := hex.EncodeToString(signPub.Compressed())
+	provided := in.KeyRing
+	if in.RequireExplicitKeyRing {
+		if provided == nil {
+			return nil, "", ErrCredentialRequired
+		}
+		if callerPub := strings.ToLower(strings.TrimSpace(in.AuthenticatedCallerPubHex)); callerPub != "" {
+			holderPub := strings.ToLower(strings.TrimSpace(provided.Scope.PrincipalPubHex))
+			if holderPub == "" || !strings.EqualFold(holderPub, callerPub) {
+				return nil, "", fmt.Errorf("%w (caller=%s, credential=%s)", ErrHolderMismatch, callerPub, holderPub)
+			}
+		}
+		return provided, issuerPubHex, nil
+	}
 	if provided != nil {
 		return provided, issuerPubHex, nil
+	}
+	if passID := strings.TrimSpace(in.SimulatePassID); passID != "" {
+		simKR, simErr := s.DerivePreviewKeyRingForPass(ctx, shard, passID)
+		if simErr != nil {
+			return nil, "", simErr
+		}
+		return simKR, issuerPubHex, nil
 	}
 	kr, err := s.IssueOwnerKeyRing(ctx, shard, 1, s.lattice.CurrentEpoch(shard), nil, nil)
 	if err != nil {
@@ -1114,6 +1198,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		TierRulesProofs:          tierRuleProofs,
 		Adjudication:             &in.transition,
 		AdjudicationChain:        in.chain,
+		ContextAttrs:             in.ctxAttrs,
 		AdjudicationAnchorMeta:   in.anchoredMeta,
 		AdjudicationAnchorBEEF:   in.anchoredBEEF,
 		ConsensusTimeMS:          in.clk.timeMS,

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,7 +31,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookGetDomains)))
 	mux.Handle("POST /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookSetDomains)))
 	mux.Handle("POST /v1/lawbook/{shard}/counterparty", a.withAuth(http.HandlerFunc(a.handleLawBookSetCounterparty)))
-	mux.Handle("POST /v1/lawbook/{shard}/instance", a.withAuth(http.HandlerFunc(a.handleLawBookInstanceDAG)))
+	mux.Handle("POST /v1/lawbook/{shard}/instance", a.withCapabilityAuth(http.HandlerFunc(a.handleLawBookInstanceDAG)))
 
 	// PolicyDAG v2 & GGM KeyRing Issuance + bbox/bsecret/borg Vaulting & Identity bfinger
 	mux.Handle("POST /v1/policies/dag", a.withAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
@@ -43,12 +44,12 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/identity/bfinger/proof", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
 	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
 
-	// Deterministic Adjudication (wrapped with optional BRC-105 / enterprise checkout metering!)
+	// Deterministic Adjudication (zero-directory BRC-104 capability auth + optional BRC-105 metering)
 	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
 	if a.verdictStore != nil {
 		adjHandler = a.verdictStore.MeteredAdjudicateMiddleware(adjHandler)
 	}
-	mux.Handle("POST /v1/adjudicate", a.withAuth(adjHandler))
+	mux.Handle("POST /v1/adjudicate", a.withCapabilityAuth(adjHandler))
 
 	// Output-as-a-Compiler standalone Glass Wall renderer
 	mux.Handle("POST /v1/render", a.withAuth(http.HandlerFunc(a.handleRenderCompile)))
@@ -57,12 +58,13 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/ledger/{shard}/transitions", a.withAuth(http.HandlerFunc(a.handleLedgerTransitions)))
 	mux.Handle("POST /v1/anchor", a.withOperatorAuth(http.HandlerFunc(a.handleAnchorShard)))
 
-	// Decoupled L1 NektarAutomaton Covenant Adapter
+	// Decoupled L1 NektarAutomaton Covenant Adapter & 2-of-2 Policy-Cosigned Spend Vaults
 	mux.Handle("GET /v1/automaton", a.withAuth(http.HandlerFunc(a.handleAutomatonList)))
 	mux.Handle("POST /v1/automaton/deploy", a.withAuth(http.HandlerFunc(a.handleAutomatonDeploy)))
 	mux.Handle("POST /v1/automaton/step", a.withAuth(http.HandlerFunc(a.handleAutomatonStep)))
 	mux.Handle("POST /v1/automaton/halt", a.withAuth(http.HandlerFunc(a.handleAutomatonHalt)))
 	mux.Handle("GET /v1/automaton/{id}", a.withAuth(http.HandlerFunc(a.handleAutomatonGet)))
+	a.registerSpendVaultRoutes(mux)
 
 	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / zero-auth verify)
 	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)
@@ -224,6 +226,12 @@ func (a *App) handleLawBookInstanceDAG(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.IsOperator {
+		if err := a.mem.VerifyActiveKeyRingForCaller(r.Context(), req.KeyRing, auth.CallerPubHex); err != nil {
+			writeCapabilityAuthErr(w, err)
+			return
+		}
+	}
 	dag, err := a.mem.InstanceDAGWithOptions(r.Context(), shard, memory.InstanceDAGOptions{
 		Predicates:  req.Predicates,
 		ClassFilter: req.ClassFilter,
@@ -324,7 +332,7 @@ func (a *App) maybePersistIssuedAccessPass(kr *lattice.KeyRing, in issueKeyRingH
 		ExpiresAtUnix:     in.ExpiresAtUnix,
 		Status:            "active",
 		SealedEnvelopeHex: sealedHex,
-		KeyRing:           kr,
+		KeyRing:           nil, // Verification Without Custody: never persist secret GGM seeds on server
 	})
 	if err != nil || saved == nil {
 		return ""
@@ -361,15 +369,47 @@ func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func writeCapabilityAuthErr(w http.ResponseWriter, err error) {
+	code := ""
+	switch {
+	case errors.Is(err, memory.ErrCredentialRequired):
+		code = "ERR_CREDENTIAL_REQUIRED"
+	case errors.Is(err, memory.ErrHolderMismatch):
+		code = "ERR_HOLDER_MISMATCH"
+	case errors.Is(err, memory.ErrCredentialRevoked):
+		code = "ERR_CREDENTIAL_REVOKED"
+	}
+	if code != "" {
+		writeJSON(w, http.StatusForbidden, map[string]string{
+			"error": err.Error(),
+			"code":  code,
+		})
+		return
+	}
+	writeErr(w, http.StatusBadRequest, err)
+}
+
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 	var in memory.AdjudicateInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.IsOperator {
+		if in.Anchor {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "operator authentication required to trigger L1 anchoring",
+				"code":  "ERR_OPERATOR_REQUIRED",
+			})
+			return
+		}
+		in.SimulatePassID = ""
+		in.RequireExplicitKeyRing = true
+		in.AuthenticatedCallerPubHex = auth.CallerPubHex
+	}
 	res, err := a.mem.Adjudicate(r.Context(), in)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeCapabilityAuthErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -641,6 +681,35 @@ func (a *App) handleOpenKeyRing(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"keyRing": kr})
 }
 
+func (a *App) revokePassByClearanceOnly(w http.ResponseWriter, r *http.Request, shard, passID, clearanceRoot string) {
+	if strings.TrimSpace(passID) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("memberPubHex (distinct from node issuer key) or passId is required"))
+		return
+	}
+	var smtRoot string
+	if clearanceRoot != "" {
+		var rErr error
+		smtRoot, rErr = a.mem.RevokeKey(r.Context(), "clearance:"+clearanceRoot, "access_pass_revoked")
+		if rErr != nil {
+			writeErr(w, http.StatusBadRequest, rErr)
+			return
+		}
+	}
+	newEpoch, err := a.mem.RotateLatticeEpoch(shard)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	a.mem.MarkAccessPassesRevokedByMember(shard, "", passID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"shard":             shard,
+		"newEpoch":          newEpoch,
+		"passId":            passID,
+		"revocationSmtRoot": smtRoot,
+		"revoked":           true,
+	})
+}
+
 func (a *App) handleRevokeBorgAndRotateEpoch(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		GroupID      string `json:"groupId,omitempty"`
@@ -652,23 +721,36 @@ func (a *App) handleRevokeBorgAndRotateEpoch(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if strings.TrimSpace(in.MemberPubHex) == "" && strings.TrimSpace(in.PassID) != "" {
-		newEpoch, err := a.mem.RotateLatticeEpoch(in.Shard)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
+	var passClearanceRoot string
+	if strings.TrimSpace(in.PassID) != "" {
+		if pRec, ok := a.mem.GetAccessPass(in.Shard, in.PassID); ok && pRec != nil {
+			passClearanceRoot = strings.ToLower(strings.TrimSpace(pRec.ClearanceRoot))
+			if strings.TrimSpace(in.MemberPubHex) == "" && strings.TrimSpace(pRec.RecipientPubHex) != "" {
+				in.MemberPubHex = pRec.RecipientPubHex
+			}
 		}
-		a.mem.MarkAccessPassesRevokedByMember(in.Shard, "", in.PassID)
-		writeJSON(w, http.StatusOK, map[string]any{"shard": in.Shard, "newEpoch": newEpoch, "passId": in.PassID, "revoked": true})
+	}
+	selfPub := ""
+	if a.mem != nil && a.mem.Chain() != nil {
+		selfPub = strings.ToLower(strings.TrimSpace(a.mem.Chain().IdentityPubHex()))
+	}
+	cleanMember := strings.ToLower(strings.TrimSpace(in.MemberPubHex))
+	if cleanMember == "" || (selfPub != "" && strings.EqualFold(cleanMember, selfPub)) {
+		a.revokePassByClearanceOnly(w, r, in.Shard, in.PassID, passClearanceRoot)
 		return
 	}
-	newEpoch, smtRoot, err := a.mem.RevokeBorgMemberAndRotateEpoch(r.Context(), in.GroupID, in.Shard, in.MemberPubHex)
+	newEpoch, smtRoot, err := a.mem.RevokeBorgMemberAndRotateEpoch(r.Context(), in.GroupID, in.Shard, cleanMember)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if passClearanceRoot != "" {
+		if nextRoot, rErr := a.mem.RevokeKey(r.Context(), "clearance:"+passClearanceRoot, "access_pass_revoked"); rErr == nil && nextRoot != "" {
+			smtRoot = nextRoot
+		}
+	}
 	if strings.TrimSpace(in.PassID) != "" {
-		a.mem.MarkAccessPassesRevokedByMember(in.Shard, in.MemberPubHex, in.PassID)
+		a.mem.MarkAccessPassesRevokedByMember(in.Shard, cleanMember, in.PassID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shard": in.Shard, "newEpoch": newEpoch, "revocationSmtRoot": smtRoot})
 }

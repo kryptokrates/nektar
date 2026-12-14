@@ -182,6 +182,8 @@ type Service struct {
 	spvBatchCacheMu    sync.RWMutex
 	spvBatchCache      map[string]*cachedVerifiedRecallBatch
 	spvBatchSF         singleflight.Group
+	vaultMu            sync.Mutex
+	vaultLocks         map[string]*sync.Mutex
 }
 
 func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (*policy.PolicyDAG, error) {

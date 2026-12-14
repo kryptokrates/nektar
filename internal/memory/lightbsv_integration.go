@@ -16,6 +16,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/chainhash"
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/lightwebinc/bcommon/carrier"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
@@ -195,17 +196,44 @@ func (s *Service) SealKeyRingForRecipient(ctx context.Context, kr *lattice.KeyRi
 	})
 }
 
+// OpenSealedKeyRingWithWallet decrypts a `bbox` KeyRing wire envelope (produced by
+// `Service.SealKeyRingForRecipient`) or bare `boxrec` payload using any caller-owned BRC-100
+// `sdkwallet.Interface` — enabling self-sovereign agents to unseal their credentials offline
+// without touching the issuer's server.
+func OpenSealedKeyRingWithWallet(
+	ctx context.Context,
+	recipientWallet sdkwallet.Interface,
+	recipientPubHex, fallbackSenderPubHex string,
+	boxEnv []byte,
+) (*lattice.KeyRing, error) {
+	if recipientWallet == nil {
+		return nil, errors.New("memory: BRC-100 wallet required to unseal KeyRing")
+	}
+	recip := strings.ToLower(strings.TrimSpace(recipientPubHex))
+	var wire bboxKeyRingWireEnvelope
+	if json.Unmarshal(boxEnv, &wire) == nil && len(wire.Sealed) > 0 && strings.TrimSpace(wire.SenderPubHex) != "" {
+		if wire.RecipientPubHex != "" && recip != "" && !strings.EqualFold(wire.RecipientPubHex, recip) {
+			return nil, fmt.Errorf("%w: sealed envelope recipient %s != wallet %s", ErrHolderMismatch, wire.RecipientPubHex, recip)
+		}
+		if recip == "" {
+			recip = strings.ToLower(strings.TrimSpace(wire.RecipientPubHex))
+		}
+		return lattice.OpenSealedKeyRing(ctx, recipientWallet, wire.SenderPubHex, recip, wire.Sealed)
+	}
+	sender := strings.ToLower(strings.TrimSpace(fallbackSenderPubHex))
+	if sender == "" {
+		return nil, errors.New("memory: sealed KeyRing missing senderPubHex")
+	}
+	return lattice.OpenSealedKeyRing(ctx, recipientWallet, sender, recip, json.RawMessage(boxEnv))
+}
+
 // OpenSealedKeyRing decrypts a `bbox` BRC-218 `box\x01` sealed KeyRing envelope using this node's BRC-100 wallet.
 func (s *Service) OpenSealedKeyRing(ctx context.Context, boxEnv []byte) (*lattice.KeyRing, error) {
 	if s == nil || s.port == nil || s.port.WalletInterface() == nil {
 		return nil, errors.New("memory: BRC-100 wallet required for bbox KeyRing decryption")
 	}
-	var wire bboxKeyRingWireEnvelope
-	if err := json.Unmarshal(boxEnv, &wire); err != nil {
-		return nil, fmt.Errorf("memory: decode bbox KeyRing envelope: %w", err)
-	}
 	recipPub := strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
-	return lattice.OpenSealedKeyRing(ctx, s.port.WalletInterface(), wire.SenderPubHex, recipPub, wire.Sealed)
+	return OpenSealedKeyRingWithWallet(ctx, s.port.WalletInterface(), recipPub, "", boxEnv)
 }
 
 // VaultKeyRingBsecret seals a GGM KeyRing into an owner-only LightBSV `bsecret` `ses\x01` self-vault record.

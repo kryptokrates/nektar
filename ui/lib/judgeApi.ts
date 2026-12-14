@@ -157,6 +157,7 @@ export interface AdjudicationTransition {
   rulesRoot: string
   policyRoot: string
   clearanceRoot: string
+  actorPubHex?: string
   verdict: 'PROVEN' | 'DENIED' | 'UNPROVABLE'
   derivationDigest: string
   outputDigest: string
@@ -385,7 +386,15 @@ export const issueKeyRing = (req: {
     allowedDomains: string[]
   }>
 }) =>
-  reqJSON<Record<string, unknown> & { passId?: string; sealedEnvelopeHex?: string; clearanceRoot?: string }>(
+  reqJSON<
+    Record<string, unknown> & {
+      passId?: string
+      sealedEnvelopeHex?: string
+      clearanceRoot?: string
+      issuerPubHex?: string
+      scope?: { principalPubHex?: string }
+    }
+  >(
     `/v1/clearances`,
     {
       method: 'POST',
@@ -413,6 +422,7 @@ export const runAdjudicate = (payload: {
   prohibitionQueryAtom?: string
   atAnchor?: number
   keyRing?: Record<string, unknown>
+  simulatePassId?: string
   presentationPlan?: Record<string, unknown>
   delegations?: Array<Record<string, unknown>>
   maxDisclosedTier?: number

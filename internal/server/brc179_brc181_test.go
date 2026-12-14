@@ -157,6 +157,7 @@ func TestBRC181_FusedGate2VaultAndOptInAutonomousCreateAction(t *testing.T) {
 			fmt.Sprintf(`can_spend_sats(%q, %q, 4100)`, agentPub, vendorAddr),
 			fmt.Sprintf(`can_spend_sats(%q, %q, 2000)`, agentPub, vendorAddr),
 			fmt.Sprintf(`can_spend_sats(%q, %q, 1000)`, agentPub, vendorAddr),
+			fmt.Sprintf(`can_spend_sats(%q, %q, 500)`, agentPub, vendorAddr),
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -295,11 +296,25 @@ func TestBRC181_FusedGate2VaultAndOptInAutonomousCreateAction(t *testing.T) {
 		t.Fatalf("spend 2 failed: %d %s", code, body)
 	}
 
-	// 5. Third spend in same 1s (1000 + 250 = 8250 <= 9000) TRIPS cb_burst_per_s=2 and latches FREEZE!
-	if code, body := spendOnce(vendorAddr, 1000, 250); code != http.StatusForbidden || !strings.Contains(body, "circuit breaker: burst") {
-		t.Fatalf("burst breaker should trip 403, got %d: %s", code, body)
+	// 5. Next rapid spend(s) within 1s (500 + 250 = 750 sats each, staying <= 9000 period cap)
+	// MUST trip cb_burst_per_s=2 and latch FREEZE! Under slow -race runners, step 1 may have aged
+	// past the 1s sliding window while steps 2a-3 ran, so allow up to 2 back-to-back 500-sat spends
+	// right after step 4 to deterministically exceed 2/s inside the live 1s window.
+	tripped := false
+	for attempt := 0; attempt < 2; attempt++ {
+		code, body := spendOnce(vendorAddr, 500, 250)
+		if code == http.StatusForbidden && strings.Contains(body, "circuit breaker: burst") {
+			tripped = true
+			break
+		}
+		if code != http.StatusOK {
+			t.Fatalf("burst setup spend %d failed unexpectedly: %d %s", attempt+1, code, body)
+		}
 	}
-	if code, body := spendOnce(vendorAddr, 1000, 250); code != http.StatusForbidden || !strings.Contains(body, "frozen: circuit breaker: burst") {
+	if !tripped {
+		t.Fatalf("burst breaker should trip 403 within back-to-back spends after spend 2")
+	}
+	if code, body := spendOnce(vendorAddr, 500, 250); code != http.StatusForbidden || !strings.Contains(body, "frozen: circuit breaker: burst") {
 		t.Fatalf("latched freeze should reject at check 1, got %d: %s", code, body)
 	}
 

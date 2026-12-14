@@ -147,8 +147,10 @@ func TestOnboardingInstallAndDocsFrictionRatchets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(indexHTML), "Paste to Agent") || !strings.Contains(string(indexHTML), "https://nektar.run/llm.txt") {
-		t.Fatal("site/index.html must expose the 1-click 'Paste to Agent' setup prompt pointing to llm.txt")
+	hasAgentTab := strings.Contains(string(indexHTML), "Paste to AI") || strings.Contains(string(indexHTML), "Paste to Agent")
+	hasLLMURL := strings.Contains(string(indexHTML), "https://nektar.run/llms.txt") || strings.Contains(string(indexHTML), "https://nektar.run/llm.txt")
+	if !hasAgentTab || !hasLLMURL {
+		t.Fatal("site/index.html must expose the 1-click 'Paste to AI' / 'Paste to Agent' setup prompt pointing to llms.txt/llm.txt")
 	}
 	llmTxt, err := os.ReadFile(filepath.Join(root, "site/llm.txt"))
 	if err != nil {

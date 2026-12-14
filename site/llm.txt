@@ -141,7 +141,7 @@ Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exa
 ## 4. Complete CLI, MCP, REST & Environment Reference
 
 ### Local Ports & Profiles
-- `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--network memory` (100% offline).
+- `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--network memory` (100% offline). Optional commercial Law Book / paid verdict CLI: `nektar store catalog|publish|order|complete`.
 - `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Browser visits to `:18422/` redirect cleanly to `http://127.0.0.1:18420/brain`.
 
 ### MCP Tools — Rule Engine (`nektar`, `:18420/mcp` or stdio)
@@ -190,7 +190,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 ## 5. Technical Architecture & Protocol Glossary (Auditors & Developers)
 
 ### Repository Map (Zero-CGO Pure Go)
-- **`github.com/kryptokrates/nektar-core` (`v0.2.4`):** Shared pure-Go verifiable substrate (`eventbus`, `core`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
+- **`github.com/kryptokrates/nektar-core` (`v0.2.5`):** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
 - **`github.com/kryptokrates/nektar-memory` (`v0.3.4`):** Universal encrypted Markdown memory daemon, CLI, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
 - **`github.com/kryptokrates/nektar` (`v0.6.1`):** Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/memory`, `internal/verdictstore`, `internal/server`), 5-tab Svelte 5 Console, `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
 

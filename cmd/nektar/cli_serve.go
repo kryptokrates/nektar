@@ -414,6 +414,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		}
 	}
 	defer registerServeDaemonInfo(st.rt, actualPort, actualURL, st.apiTok, st.dockTok)()
+	defer startMemoryCompanionAuto(ctx, st.opts, st.rt.mem.Chain().Network(), actualURL, st.apiTok)()
 
 	if st.opts.withHub {
 		st.postBootWG.Go(func() {

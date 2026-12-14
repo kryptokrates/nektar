@@ -8,7 +8,7 @@ set -eu
 
 BIN_DIR="${NEKTAR_BIN_DIR:-$HOME/.local/bin}"
 DO_UP=1
-WITH_MEMORY=0
+WITH_MEMORY=1
 TARGET_NET=""
 WALLET_MODE="${NEKTAR_WALLET:-}"
 INSTALL_SERVICE=0
@@ -18,6 +18,7 @@ while [ "$#" -gt 0 ]; do
     --up|--start) DO_UP=1 ;;
     --no-up|--binary-only) DO_UP=0 ;;
     --with-memory) WITH_MEMORY=1 ;;
+    --no-memory) WITH_MEMORY=0 ;;
     --native) ;;
     --mainnet|--main) TARGET_NET="main" ;;
     --testnet|--test) TARGET_NET="testnet" ;;
@@ -35,9 +36,9 @@ while [ "$#" -gt 0 ]; do
       ;;
     --install-service) INSTALL_SERVICE=1 ;;
     -h|--help)
-      printf 'Usage: install.sh [--no-up] [--with-memory] [--testnet] [--mainnet] [--install-service]\n'
-      printf '  default:           downloads latest static Go binary (nektar) and starts nektar up (Mainnet :18420)\n'
-      printf '  --with-memory:     also install nektar-memory companion and git-remote-nektar helpers\n'
+      printf 'Usage: install.sh [--no-up] [--no-memory] [--testnet] [--mainnet] [--install-service]\n'
+      printf '  default:           downloads latest static Go binaries (nektar + nektar-memory) and starts nektar up (Mainnet :18420 + :18422)\n'
+      printf '  --no-memory:       skip installing the nektar-memory companion and git-remote-nektar helpers\n'
       printf '  --no-up:           install the binary only without starting the daemon\n'
       printf '  --testnet:         boot on BSV Testnet (:18430, isolated ~/.nektar/test)\n'
       printf '  --mainnet:         explicitly boot on BSV Mainnet (:18420, isolated ~/.nektar/main)\n'
@@ -203,13 +204,21 @@ case ":${PATH}:" in
 esac
 
 if [ "$WITH_MEMORY" = "1" ]; then
-  mem_arc="nektar-memory-${OS_NAME}-${ARCH_NAME}.tar.gz"
-  mem_url="https://github.com/kryptokrates/nektar-memory/releases/latest/download/${mem_arc}"
-  if curl -fsSL "$mem_url" -o "$tmp/$mem_arc" 2>/dev/null; then
-    tar -xzf "$tmp/$mem_arc" -C "$tmp" nektar-memory
-    install -m 755 "$tmp/nektar-memory" "$BIN_DIR/nektar-memory"
-    "$BIN_DIR/nektar-memory" remote-install >/dev/null 2>&1 || true
-    printf '✓ installed companion nektar-memory + git-remote-nektar → %s\n' "$BIN_DIR"
+  case "${os}-${arch}" in
+    linux-x86_64|linux-amd64) mem_arc="nektar-memory-linux-amd64.tar.gz" ;;
+    linux-aarch64|linux-arm64) mem_arc="nektar-memory-linux-arm64.tar.gz" ;;
+    darwin-arm64|darwin-aarch64) mem_arc="nektar-memory-darwin-arm64.tar.gz" ;;
+    darwin-x86_64|darwin-amd64) mem_arc="nektar-memory-darwin-amd64.tar.gz" ;;
+    *) mem_arc="" ;;
+  esac
+  if [ -n "$mem_arc" ]; then
+    mem_url="https://github.com/kryptokrates/nektar-memory/releases/latest/download/${mem_arc}"
+    if curl -fsSL "$mem_url" -o "$tmp/$mem_arc" 2>/dev/null; then
+      tar -xzf "$tmp/$mem_arc" -C "$tmp" nektar-memory
+      install -m 755 "$tmp/nektar-memory" "$BIN_DIR/nektar-memory"
+      "$BIN_DIR/nektar-memory" remote-install >/dev/null 2>&1 || true
+      printf '✓ installed companion nektar-memory + git-remote-nektar → %s\n' "$BIN_DIR"
+    fi
   fi
 fi
 

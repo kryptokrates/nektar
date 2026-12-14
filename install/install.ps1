@@ -8,6 +8,7 @@ param(
   [switch]$NoUp,
   [switch]$BinaryOnly,
   [switch]$WithMemory,
+  [switch]$NoMemory,
   [switch]$Mainnet,
   [switch]$Testnet,
   [Alias('MainnetConfirm')]
@@ -112,7 +113,7 @@ if (($env:Path -split ';' | Where-Object { $_ -ieq $InstallDir }).Count -eq 0) {
   $env:Path = "$env:Path;$InstallDir"
 }
 
-if ($WithMemory) {
+if (-not $NoMemory) {
   $memZip = Join-Path $env:TEMP 'nektar-memory-windows-amd64.zip'
   try {
     Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/kryptokrates/nektar-memory/releases/latest/download/nektar-memory-windows-amd64.zip' -OutFile $memZip

@@ -33,8 +33,9 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/lawbook/{shard}/counterparty", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSetCounterparty)))
 	mux.Handle("POST /v1/lawbook/{shard}/instance", a.withCapabilityAuth(http.HandlerFunc(a.handleLawBookInstanceDAG)))
 
-	// PolicyDAG v2 & GGM KeyRing Issuance + bbox/bsecret/borg Vaulting & Identity bfinger
+	// PolicyDAG v2, iLang v5.0 Core Compiler/Packs & GGM KeyRing Issuance + bbox/bsecret/borg Vaulting & Identity bfinger
 	mux.Handle("POST /v1/policies/dag", a.withOperatorAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
+	a.registerILangCoreRoutes(mux)
 	mux.Handle("GET /v1/clearances", a.withAuth(http.HandlerFunc(a.handleListAccessPasses)))
 	mux.Handle("POST /v1/clearances", a.withOperatorAuth(http.HandlerFunc(a.handleIssueKeyRing)))
 	mux.Handle("POST /v1/clearances/seal", a.withOperatorAuth(http.HandlerFunc(a.handleSealKeyRing)))

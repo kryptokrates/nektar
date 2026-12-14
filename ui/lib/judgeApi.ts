@@ -503,6 +503,7 @@ export const assertLawBookFacts = (
     domain?: string
     atoms?: string[]
     assertions?: CanonicalAssertionInput[]
+    ilangSource?: string
     annotation?: string
     anchor?: boolean
   }
@@ -514,7 +515,7 @@ export const assertLawBookFacts = (
 
 export const commitLawBookRules = (
   shard: string,
-  payload: { tier: number; domain?: string; rules: string[]; anchor?: boolean }
+  payload: { tier: number; domain?: string; rules?: string[]; ilangSource?: string; anchor?: boolean }
 ) =>
   reqJSON<Record<string, unknown>>(`/v1/lawbook/${encodeURIComponent(shard)}/rules`, {
     method: 'POST',
@@ -524,13 +525,14 @@ export const commitLawBookRules = (
 export const commitPolicyDAG = (
   name: string,
   rules: string[],
-  opts?: { merge?: boolean; removeRules?: string[] }
+  opts?: { merge?: boolean; removeRules?: string[]; ilangSource?: string }
 ) =>
   reqJSON<{ ok: boolean; policyRoot: string; ruleCount: number; rules?: string[] }>(`/v1/policies/dag`, {
     method: 'POST',
     body: JSON.stringify({
       name,
       rules,
+      ilangSource: opts?.ilangSource,
       merge: opts?.merge,
       removeRules: opts?.removeRules
     })
@@ -614,6 +616,8 @@ export const runAdjudicate = (payload: {
   keyRing?: Record<string, unknown>
   simulatePassId?: string
   contextAttrs?: Record<string, string>
+  ilangJudgeBlock?: string
+  ilangVectorBps?: Record<string, number>
   presentationPlan?: Record<string, unknown>
   delegations?: Array<Record<string, unknown>>
   maxDisclosedTier?: number
@@ -820,3 +824,76 @@ export const decideEscalation = (id: string, approve: boolean, note?: string) =>
 
 export const getCapabilityManifest = () =>
   reqJSON<CapabilityManifestDoc>('/v1/capabilities/manifest')
+
+export interface ILangCompiledUnit {
+  sourceSha256: string
+  assertions?: CanonicalAssertionInput[]
+  groundAtomsL0?: string[]
+  groundAtomsTiered?: string[]
+  lawBookRulesL0?: string[]
+  lawBookRulesTier?: string[]
+  policyDagRules?: string[]
+  warnings?: string[]
+  blockCount: number
+}
+
+export interface ILangFV5Verdict {
+  mode: string
+  step: string
+  decidingDim?: string
+  reason: string
+  actionScoreBps: number
+  restrictive: boolean
+  tightenClass: string
+}
+
+export interface ILangCompileResponse {
+  ok: boolean
+  compiled?: ILangCompiledUnit
+  allGroundAtoms?: string[]
+  allLawBookRules?: string[]
+  fv5Verdict?: ILangFV5Verdict
+  fv5Forged?: boolean
+  contextAttrs?: Record<string, string>
+}
+
+export interface ILangPackSpec {
+  id: string
+  label: string
+  region: string
+  jurisdiction?: string
+  summary: string
+  requireSettledSpv: boolean
+  minKeyEpoch: number
+  requireQuorum: boolean
+  maxExternalClearance: number
+  ilangSource: string
+  sourceSha256: string
+  policyDagRules: string[]
+  lawBookRulesL0?: string[]
+  installed?: boolean
+}
+
+export const compileILang = (payload: {
+  shard?: string
+  tier?: number
+  ilangSource: string
+  judgeBlock?: string
+  vectorBps?: Record<string, number>
+}) =>
+  reqJSON<ILangCompileResponse>('/v1/ilang/compile', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+
+export const listILangPacks = () =>
+  reqJSON<{ ok: boolean; policyRoot: string; packs: ILangPackSpec[] }>('/v1/ilang/packs')
+
+export const applyILangPack = (packId: string, shard?: string) =>
+  reqJSON<{ ok: boolean; pack: ILangPackSpec; policyRoot: string; ruleCount: number; rules: string[] }>(
+    `/v1/ilang/packs/${encodeURIComponent(packId)}/apply`,
+    {
+      method: 'POST',
+      body: JSON.stringify(shard ? { shard } : {})
+    }
+  )

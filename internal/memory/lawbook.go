@@ -14,21 +14,26 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // LawBookFactPayload is the canonical JSON payload stored inside a GGM-encrypted Law Book fact record.
 // Annotation is strictly non-executable display metadata and is NEVER fed into Mangle evaluation.
 type LawBookFactPayload struct {
-	Atoms      []string                  `json:"atoms,omitempty"`
-	Assertions []core.CanonicalAssertion `json:"assertions,omitempty"`
-	Annotation string                    `json:"annotation,omitempty"`
+	Atoms                []string                  `json:"atoms,omitempty"`
+	Assertions           []core.CanonicalAssertion `json:"assertions,omitempty"`
+	Annotation           string                    `json:"annotation,omitempty"`
+	ILangSource          string                    `json:"ilangSource,omitempty"`
+	ILangSourceSHA256    string                    `json:"ilangSourceSha256,omitempty"`
+	ILangCompilerVersion string                    `json:"ilangCompilerVersion,omitempty"`
+	ILangCompiledMGSHA   string                    `json:"ilangCompiledMgSha256,omitempty"`
 }
 
-// AssertFactInput submits strict ground Mangle atoms and/or typed CanonicalAssertions into a Law Book.
+// AssertFactInput submits strict ground Mangle atoms, typed CanonicalAssertions, and/or canonical iLang v5.0
+// declarations (::FACT, ::STATE, ::DECIDE) into a Law Book.
 // Raw unstructured prose is rejected deterministically; display notes belong in Annotation only.
 type AssertFactInput struct {
 	Shard           string                    `json:"shard"`
@@ -37,6 +42,7 @@ type AssertFactInput struct {
 	Path            string                    `json:"path,omitempty"`
 	Atoms           []string                  `json:"atoms,omitempty"`
 	Assertions      []core.CanonicalAssertion `json:"assertions,omitempty"`
+	ILangSource     string                    `json:"ilangSource,omitempty"`
 	Annotation      string                    `json:"annotation,omitempty"`
 	Refines         []core.RefinementEdge     `json:"refines,omitempty"`
 	CodePins        []core.CodePinRef         `json:"codePins,omitempty"`
@@ -46,7 +52,8 @@ type AssertFactInput struct {
 	ContextAttrs    map[string]string         `json:"contextAttrs,omitempty"`
 }
 
-// CommitRulesInput submits stratified Horn clauses (and/or DL-Lite OntologyAxioms) into a tier-partitioned Law Book.
+// CommitRulesInput submits stratified Horn clauses, DL-Lite OntologyAxioms, and/or canonical iLang v5.0
+// rule/boundary modules (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...] => [...]) into a tier-partitioned Law Book.
 type CommitRulesInput struct {
 	Shard           string                    `json:"shard"`
 	Domain          string                    `json:"domain,omitempty"`
@@ -54,6 +61,7 @@ type CommitRulesInput struct {
 	Path            string                    `json:"path,omitempty"`
 	Rules           []string                  `json:"rules,omitempty"`
 	Axioms          []reasoning.OntologyAxiom `json:"axioms,omitempty"`
+	ILangSource     string                    `json:"ilangSource,omitempty"`
 	Refines         []core.RefinementEdge     `json:"refines,omitempty"`
 	CodePins        []core.CodePinRef         `json:"codePins,omitempty"`
 	Anchor          bool                      `json:"anchor,omitempty"`
@@ -62,12 +70,13 @@ type CommitRulesInput struct {
 	ContextAttrs    map[string]string         `json:"contextAttrs,omitempty"`
 }
 
-// CommitPolicyInput submits a Merkle-committed PolicyDAG ruleset.
+// CommitPolicyInput submits a Merkle-committed PolicyDAG ruleset (or canonical iLang ::BOUNDARY / ::POLICY source).
 // When Merge is true, Rules are merged into the active PolicyDAG (starting from DefaultPolicyDAGRules
 // if none is loaded) and any matching RemoveRules are pruned before level-isolation and conflict checks.
 type CommitPolicyInput struct {
 	Name        string   `json:"name,omitempty"`
 	Rules       []string `json:"rules,omitempty"`
+	ILangSource string   `json:"ilangSource,omitempty"`
 	Merge       bool     `json:"merge,omitempty"`
 	RemoveRules []string `json:"removeRules,omitempty"`
 }
@@ -102,8 +111,12 @@ type LawBookCommitResult struct {
 	StateQ         string                  `json:"stateQ,omitempty"`
 	ABoxRoot       string                  `json:"aboxRoot"`
 	RulesRoot      string                  `json:"rulesRoot"`
-	AnchorTxID     string                  `json:"anchorTxid,omitempty"`
-	AuthzReceipt   *policy.DecisionReceipt `json:"authzReceipt,omitempty"`
+	AnchorTxID           string                  `json:"anchorTxid,omitempty"`
+	ILangSourceSHA256    string                  `json:"ilangSourceSha256,omitempty"`
+	ILangCompilerVersion string                  `json:"ilangCompilerVersion,omitempty"`
+	ILangCompiledMGSHA   string                  `json:"ilangCompiledMgSha256,omitempty"`
+	PolicyRoot           string                  `json:"policyRoot,omitempty"`
+	AuthzReceipt         *policy.DecisionReceipt `json:"authzReceipt,omitempty"`
 }
 
 func (s *Service) authorizeLawBookWrite(
@@ -182,6 +195,56 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 	if err != nil {
 		return nil, err
 	}
+	ilangSHA := ""
+	ilangCompVer := ""
+	ilangMGSHA := ""
+	if strings.TrimSpace(in.ILangSource) != "" {
+		unit, cErr := s.CompileILangForShard(shard, in.ILangSource, in.Tier)
+		if cErr != nil {
+			return nil, fmt.Errorf("memory: compile iLang facts: %w", cErr)
+		}
+		ilangSHA = unit.SourceSHA256
+		ilangCompVer = unit.CompilerVersion
+		ilangMGSHA = unit.CompiledMGSHA256
+		s.recordShardILangBinding(shard, in.Path, in.ILangSource, unit)
+		in.Assertions = append(in.Assertions, unit.Assertions...)
+		in.Atoms = append(in.Atoms, unit.GroundAtomsTiered...)
+		if len(unit.GroundAtomsL0) > 0 {
+			if in.Tier == 0 {
+				in.Atoms = append(in.Atoms, unit.GroundAtomsL0...)
+			} else if len(in.Atoms) == 0 && len(in.Assertions) == 0 {
+				in.Tier = 0
+				in.Atoms = append(in.Atoms, unit.GroundAtomsL0...)
+			} else {
+				if _, l0Err := s.AssertFact(ctx, AssertFactInput{
+					Shard:           shard,
+					Domain:          dom,
+					Tier:            0,
+					Atoms:           unit.GroundAtomsL0,
+					KeyRing:         in.KeyRing,
+					PolicyPrincipal: in.PolicyPrincipal,
+					ContextAttrs:    in.ContextAttrs,
+				}); l0Err != nil {
+					return nil, l0Err
+				}
+			}
+		}
+		if len(unit.PolicyDAGRules) > 0 {
+			if _, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Name: "default", Merge: true, Rules: unit.PolicyDAGRules}); pErr != nil {
+				return nil, pErr
+			}
+		}
+		if len(unit.LawBookRulesL0) > 0 {
+			if _, rErr := s.CommitRules(ctx, CommitRulesInput{Shard: shard, Domain: dom, Tier: 0, Rules: unit.LawBookRulesL0}); rErr != nil {
+				return nil, rErr
+			}
+		}
+		if len(unit.LawBookRulesTier) > 0 {
+			if _, rErr := s.CommitRules(ctx, CommitRulesInput{Shard: shard, Domain: dom, Tier: in.Tier, Rules: unit.LawBookRulesTier}); rErr != nil {
+				return nil, rErr
+			}
+		}
+	}
 	atoms, assertions, err := validateLawBookFactInputs(in.Atoms, in.Assertions)
 	if err != nil {
 		return nil, err
@@ -191,9 +254,13 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 	}
 
 	payload := LawBookFactPayload{
-		Atoms:      atoms,
-		Assertions: assertions,
-		Annotation: strings.TrimSpace(in.Annotation),
+		Atoms:                atoms,
+		Assertions:           assertions,
+		Annotation:           strings.TrimSpace(in.Annotation),
+		ILangSource:          strings.TrimSpace(in.ILangSource),
+		ILangSourceSHA256:    ilangSHA,
+		ILangCompilerVersion: ilangCompVer,
+		ILangCompiledMGSHA:   ilangMGSHA,
 	}
 	payloadBytes, err := core.CanonicalJSON(payload)
 	if err != nil {
@@ -251,17 +318,20 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 		Tier:           in.Tier,
 		Domain:         dom,
 		Epoch:          res.LatticeEpoch,
-		Atoms:          atoms,
-		HDP:            res.HDP,
-		Leaf:           res.Leaf,
-		CommitHash:     res.CommitHash,
-		TransitionHash: res.TransitionHash,
-		DeltaPatchHash: res.DeltaPatchHash,
-		StateQ:         res.StateQ,
-		ABoxRoot:       state.ABoxRoot,
-		RulesRoot:      state.RulesRoot,
-		AnchorTxID:     anchorTxID,
-		AuthzReceipt:   authzRcpt,
+		Atoms:             atoms,
+		HDP:               res.HDP,
+		Leaf:              res.Leaf,
+		CommitHash:        res.CommitHash,
+		TransitionHash:    res.TransitionHash,
+		DeltaPatchHash:    res.DeltaPatchHash,
+		StateQ:            res.StateQ,
+		ABoxRoot:          state.ABoxRoot,
+		RulesRoot:            state.RulesRoot,
+		AnchorTxID:           anchorTxID,
+		ILangSourceSHA256:    ilangSHA,
+		ILangCompilerVersion: ilangCompVer,
+		ILangCompiledMGSHA:   ilangMGSHA,
+		AuthzReceipt:         authzRcpt,
 	}, nil
 }
 
@@ -284,6 +354,88 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 			return nil, fmt.Errorf("memory: compile DL-Lite ontology axiom: %w", aErr)
 		}
 		rawRules = append(rawRules, compiled...)
+	}
+	ilangSHA := ""
+	ilangCompVer := ""
+	ilangMGSHA := ""
+	polRoot := ""
+	if strings.TrimSpace(in.ILangSource) != "" {
+		unit, cErr := s.CompileILangForShard(shard, in.ILangSource, in.Tier)
+		if cErr != nil {
+			return nil, fmt.Errorf("memory: compile iLang rules: %w", cErr)
+		}
+		ilangSHA = unit.SourceSHA256
+		ilangCompVer = unit.CompilerVersion
+		ilangMGSHA = unit.CompiledMGSHA256
+		s.recordShardILangBinding(shard, in.Path, in.ILangSource, unit)
+		if len(unit.PolicyDAGRules) > 0 {
+			dag, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Name: "default", Merge: true, Rules: unit.PolicyDAGRules})
+			if pErr != nil {
+				return nil, pErr
+			}
+			if dag != nil {
+				polRoot = dag.RootHex()
+			}
+		}
+		if len(unit.Assertions) > 0 || len(unit.GroundAtomsTiered) > 0 || len(unit.GroundAtomsL0) > 0 {
+			if _, fErr := s.AssertFact(ctx, AssertFactInput{
+				Shard:           shard,
+				Domain:          dom,
+				Tier:            in.Tier,
+				Assertions:      unit.Assertions,
+				Atoms:           append(append([]string(nil), unit.GroundAtomsTiered...), unit.GroundAtomsL0...),
+				KeyRing:         in.KeyRing,
+				PolicyPrincipal: in.PolicyPrincipal,
+				ContextAttrs:    in.ContextAttrs,
+			}); fErr != nil {
+				return nil, fErr
+			}
+		}
+		if len(unit.LawBookRulesL0) > 0 {
+			if in.Tier == 0 || (len(rawRules) == 0 && len(unit.LawBookRulesTier) == 0) {
+				in.Tier = 0
+				rawRules = append(rawRules, unit.LawBookRulesL0...)
+			} else {
+				if _, l0Err := s.CommitRules(ctx, CommitRulesInput{
+					Shard:           shard,
+					Domain:          dom,
+					Tier:            0,
+					Rules:           unit.LawBookRulesL0,
+					KeyRing:         in.KeyRing,
+					PolicyPrincipal: in.PolicyPrincipal,
+					ContextAttrs:    in.ContextAttrs,
+				}); l0Err != nil {
+					return nil, l0Err
+				}
+			}
+		}
+		rawRules = append(rawRules, unit.LawBookRulesTier...)
+
+		// If the .ilang source compiled solely into PolicyDAG / fact outputs without TieredRulesDAG clauses, return cleanly.
+		if len(rawRules) == 0 && (len(unit.PolicyDAGRules) > 0 || len(unit.Assertions) > 0 || len(unit.GroundAtomsTiered) > 0 || len(unit.GroundAtomsL0) > 0) {
+			st, _ := s.GetLawBookState(shard)
+			aboxRoot, rulesRoot := "", ""
+			var ep uint64
+			if st != nil {
+				aboxRoot = st.ABoxRoot
+				rulesRoot = st.RulesRoot
+				ep = st.CurrentEpoch
+			}
+			return &LawBookCommitResult{
+				Shard:                shard,
+				Tier:                 0,
+				Domain:               dom,
+				Epoch:                ep,
+				Rules:                unit.PolicyDAGRules,
+				ABoxRoot:             aboxRoot,
+				RulesRoot:            rulesRoot,
+				PolicyRoot:           polRoot,
+				ILangSourceSHA256:    ilangSHA,
+				ILangCompilerVersion: ilangCompVer,
+				ILangCompiledMGSHA:   ilangMGSHA,
+				AuthzReceipt:         authzRcpt,
+			}, nil
+		}
 	}
 	normRules, err := validateLawBookRuleInputs(rawRules)
 	if err != nil {
@@ -332,17 +484,21 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 		Tier:           in.Tier,
 		Domain:         dom,
 		Epoch:          res.LatticeEpoch,
-		Rules:          normRules,
-		HDP:            res.HDP,
-		Leaf:           res.Leaf,
-		CommitHash:     res.CommitHash,
-		TransitionHash: res.TransitionHash,
-		DeltaPatchHash: res.DeltaPatchHash,
-		StateQ:         res.StateQ,
-		ABoxRoot:       state.ABoxRoot,
-		RulesRoot:      state.RulesRoot,
-		AnchorTxID:     anchorTxID,
-		AuthzReceipt:   authzRcpt,
+		Rules:             normRules,
+		HDP:               res.HDP,
+		Leaf:              res.Leaf,
+		CommitHash:        res.CommitHash,
+		TransitionHash:    res.TransitionHash,
+		DeltaPatchHash:    res.DeltaPatchHash,
+		StateQ:            res.StateQ,
+		ABoxRoot:          state.ABoxRoot,
+		RulesRoot:            state.RulesRoot,
+		PolicyRoot:           polRoot,
+		AnchorTxID:           anchorTxID,
+		ILangSourceSHA256:    ilangSHA,
+		ILangCompilerVersion: ilangCompVer,
+		ILangCompiledMGSHA:   ilangMGSHA,
+		AuthzReceipt:         authzRcpt,
 	}, nil
 }
 
@@ -356,6 +512,13 @@ func normalizePolicyRuleKey(raw string) string {
 
 // CommitPolicy compiles, level-isolation checks, conflict-sweeps, and commits a v2 PolicyDAG.
 func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy.PolicyDAG, error) {
+	if strings.TrimSpace(in.ILangSource) != "" {
+		unit, cErr := s.CompileILangForShard("default", in.ILangSource, 0)
+		if cErr != nil {
+			return nil, fmt.Errorf("memory: compile iLang policy: %w", cErr)
+		}
+		in.Rules = append(in.Rules, unit.PolicyDAGRules...)
+	}
 	if !in.Merge && len(in.Rules) == 0 {
 		return nil, errors.New("memory: policy requires at least one Mangle rule")
 	}
@@ -479,6 +642,7 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 		FactsByTier:       uf.byTier,
 		RulesByTier:       rulesByTier,
 		PolicyRules:       polRules,
+		ILangBindings:     s.loadShardILangBindings(sh),
 		IssuerPubHex:      issuerPubHex,
 		IssuerHandle:      handleStr,
 		FingerProof:       fp,

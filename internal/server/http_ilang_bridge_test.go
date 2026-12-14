@@ -12,6 +12,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/memory"
 )
@@ -105,14 +106,17 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 		t.Fatalf("expected merged PolicyDAG containing default permits + iLang forbid, got %+v", polResp)
 	}
 
-	// 1. M8 (restrictive) MUST fail closed with DENIED at Layer A.
+	m8Block := ilangcore.SynthesizeRestrictiveAbortJudgeBlock("M8", "survival_hard_stop")
+	m1Block := ilangcore.FormatJudgeBlockFixed(map[string]int64{
+		"int": 9500, "cap": 9500, "csq": 9500, "rel": 9500, "cer": 9500,
+		"aut": 9500, "rev": 9500, "evd": 9500, "sov": 9500, "ine": 9500, "ext": 9500,
+	}, 9500, "routine_trader_spend")
+
+	// 1. M8 ::JUDGE{v5.0} block MUST fail closed with DENIED at Layer A.
 	code, raw = postJSON("/v1/adjudicate", memory.AdjudicateInput{
-		Shard:     "finance",
-		QueryAtom: `can_spend("agent-1", "eur", 4500)`,
-		ContextAttrs: map[string]string{
-			"ilang_mode":        "M8",
-			"ilang_restrictive": "true",
-		},
+		Shard:           "finance",
+		QueryAtom:       `can_spend("agent-1", "eur", 4500)`,
+		ILangJudgeBlock: m8Block,
 	})
 	if code != http.StatusOK {
 		t.Fatalf("adjudicate M8 HTTP %d: %s", code, raw)
@@ -127,30 +131,24 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 		t.Fatalf("expected M8 restrictive context to return DENIED, got %q (%s)", adjResp.Verdict, raw)
 	}
 
-	// 2. M1 (non-restrictive) allows derivable query (PROVEN), but NEVER weakens an underivable query (UNPROVABLE).
+	// 2. Valid M1/M2 ::JUDGE{v5.0} block allows derivable query (PROVEN), and NEVER weakens an underivable query (UNPROVABLE).
 	code, raw = postJSON("/v1/adjudicate", memory.AdjudicateInput{
-		Shard:     "finance",
-		QueryAtom: `can_spend("agent-1", "eur", 4500)`,
-		ContextAttrs: map[string]string{
-			"ilang_mode":        "M1",
-			"ilang_restrictive": "false",
-		},
+		Shard:           "finance",
+		QueryAtom:       `can_spend("agent-1", "eur", 4500)`,
+		ILangJudgeBlock: m1Block,
 	})
 	if code != http.StatusOK {
 		t.Fatalf("adjudicate M1 HTTP %d: %s", code, raw)
 	}
 	_ = json.Unmarshal(raw, &adjResp)
 	if adjResp.Verdict != "PROVEN" {
-		t.Fatalf("expected M1 valid query to return PROVEN, got %q", adjResp.Verdict)
+		t.Fatalf("expected valid ::JUDGE query to return PROVEN, got %q", adjResp.Verdict)
 	}
 
 	code, raw = postJSON("/v1/adjudicate", memory.AdjudicateInput{
-		Shard:     "finance",
-		QueryAtom: `can_spend("agent-1", "eur", 999999)`,
-		ContextAttrs: map[string]string{
-			"ilang_mode":        "M1",
-			"ilang_restrictive": "false",
-		},
+		Shard:           "finance",
+		QueryAtom:       `can_spend("agent-1", "eur", 999999)`,
+		ILangJudgeBlock: m1Block,
 	})
 	if code != http.StatusOK {
 		t.Fatalf("adjudicate M1 over-limit HTTP %d: %s", code, raw)

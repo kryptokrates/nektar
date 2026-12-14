@@ -4,6 +4,8 @@
     assertLawBookFacts,
     commitLawBookRules,
     commitPolicyDAG,
+    compileILang,
+    type ILangCompileResponse,
     type LawBookContents
   } from '../lib/judgeApi'
   import {
@@ -28,7 +30,7 @@
     onOpenChange: (open: boolean) => void
     ledger: string
     contents: LawBookContents | null
-    initialTab?: 'fact' | 'rule'
+    initialTab?: 'fact' | 'rule' | 'ilang'
     onSaved: (message: string) => void
   }
 
@@ -41,7 +43,7 @@
     onSaved
   }: Props = $props()
 
-  let tab = $state<'fact' | 'rule'>('fact')
+  let tab = $state<'fact' | 'rule' | 'ilang'>('fact')
   let busy = $state(false)
   let errorMsg = $state('')
 
@@ -87,6 +89,61 @@
   ])
   let rawRuleOverride = $state('')
   let useRawRule = $state(false)
+
+  // --- ILANG v5.0 COMPILER STATE ---
+  const ILANG_TEMPLATES: Record<'boundary' | 'pay_chain' | 'facts' | 'exclude', string> = {
+    boundary: `::ILANG::v5.0\n::BOUNDARY{id:NO_DOTENV|verb:WRIT|target_contains:.env|never:overwrite dotenv secrets}`,
+    pay_chain: `::ILANG::v5.0\n[PAY:@DEST|role="trader",max_sats=10000,!revoked] => [ALLOW]`,
+    facts: `::ILANG::v5.0\n::FACT{subject:agent-1|predicate:entity_role|object:trader|type:role}\n::FACT{key:tx_limit:eur|value:5000|epoch:1}`,
+    exclude: `::ILANG::v5.0\n::EXCLUDE{@agent_1}{pred:entity_role|val:trader|conflicts_with:entity_role:auditor}`
+  }
+  let ilangSource = $state(ILANG_TEMPLATES.boundary)
+  let ilangPrivacy = $state<'public' | 'team' | 'confidential'>('team')
+  let ilangPreview = $state<ILangCompileResponse | null>(null)
+  let ilangPreviewBusy = $state(false)
+
+  async function runILangPreview() {
+    if (!ilangSource.trim()) {
+      ilangPreview = null
+      return
+    }
+    ilangPreviewBusy = true
+    errorMsg = ''
+    try {
+      ilangPreview = await compileILang({
+        shard: ledger,
+        tier: tierForPrivacy(ilangPrivacy),
+        ilangSource
+      })
+    } catch (e) {
+      ilangPreview = null
+      errorMsg = e instanceof Error ? e.message : String(e)
+    } finally {
+      ilangPreviewBusy = false
+    }
+  }
+
+  async function saveILangUnit() {
+    if (!ilangSource.trim()) {
+      errorMsg = 'Paste or choose an iLang v5.0 declaration block first.'
+      return
+    }
+    busy = true
+    errorMsg = ''
+    try {
+      await commitLawBookRules(ledger, {
+        tier: tierForPrivacy(ilangPrivacy),
+        domain: ruleDomain,
+        ilangSource
+      })
+      onSaved('Compiled iLang v5.0 into canonical Mangle & committed to Rulebook')
+      onOpenChange(false)
+    } catch (e) {
+      errorMsg = e instanceof Error ? e.message : String(e)
+    } finally {
+      busy = false
+    }
+  }
 
   $effect(() => {
     if (open) {
@@ -335,10 +392,12 @@
 <ModalDialog
   bind:open
   {onOpenChange}
-  title={tab === 'fact' ? 'Add a Fact' : 'Add a Rule'}
+  title={tab === 'fact' ? 'Add a Fact' : tab === 'rule' ? 'Add a Rule' : 'Compile iLang v5.0'}
   description={tab === 'fact'
     ? 'Record what is true in plain English. No code needed.'
-    : 'Define what is allowed or blocked using simple IF / THEN blocks.'}
+    : tab === 'rule'
+      ? 'Define what is allowed or blocked using simple IF / THEN blocks.'
+      : 'Author canonical iLang v5.0 blocks (::FACT, ::BOUNDARY, ::EXCLUDE, ::RULE, [VERB:...]) compiled ahead-of-time into Mangle.'}
   maxWidthClass="max-w-[660px]"
 >
   <!-- Mode Segmented Switch -->
@@ -366,6 +425,19 @@
         : 'bg-transparent text-[var(--mut)] hover:text-[var(--ink)]'}"
     >
       Add a Rule
+    </button>
+    <button
+      type="button"
+      onclick={() => {
+        tab = 'ilang'
+        errorMsg = ''
+        void runILangPreview()
+      }}
+      class="flex-1 rounded-lg py-2 text-[15px] font-semibold cursor-pointer transition-colors duration-150 {tab === 'ilang'
+        ? 'bg-[var(--surf)] text-[var(--ink)] shadow-xs'
+        : 'bg-transparent text-[var(--mut)] hover:text-[var(--ink)]'}"
+    >
+      iLang v5.0
     </button>
   </div>
 
@@ -663,7 +735,7 @@
         {busy ? 'Saving...' : 'Save Fact'}
       </Button>
     </div>
-  {:else}
+  {:else if tab === 'rule'}
     <!-- RULE BUILDER (Apple Shortcuts Style IF / THEN) -->
     <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4 mb-6">
       <button
@@ -893,6 +965,122 @@
       <Button variant="secondary" onclick={() => onOpenChange(false)}>Cancel</Button>
       <Button variant="primary" disabled={busy} onclick={saveRule}>
         {busy ? 'Saving...' : ruleOutcome === 'hard_stop' ? 'Save Safety Lock' : 'Save Rule'}
+      </Button>
+    </div>
+  {:else}
+    <!-- iLang v5.0 Deterministic Mangle Compiler Tab -->
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[12.5px] font-medium text-[var(--mut)]">Templates:</span>
+        <button
+          type="button"
+          onclick={() => {
+            ilangSource = ILANG_TEMPLATES.boundary
+            void runILangPreview()
+          }}
+          class="rounded-lg border border-[var(--line2)] bg-[var(--surf2)] px-2.5 py-1 text-[12px] font-mono text-[var(--ink)] cursor-pointer hover:border-[var(--amber)]"
+        >
+          ::BOUNDARY (L0)
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            ilangSource = ILANG_TEMPLATES.pay_chain
+            void runILangPreview()
+          }}
+          class="rounded-lg border border-[var(--line2)] bg-[var(--surf2)] px-2.5 py-1 text-[12px] font-mono text-[var(--ink)] cursor-pointer hover:border-[var(--amber)]"
+        >
+          [PAY:@DEST] Chain
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            ilangSource = ILANG_TEMPLATES.facts
+            void runILangPreview()
+          }}
+          class="rounded-lg border border-[var(--line2)] bg-[var(--surf2)] px-2.5 py-1 text-[12px] font-mono text-[var(--ink)] cursor-pointer hover:border-[var(--amber)]"
+        >
+          ::FACT
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            ilangSource = ILANG_TEMPLATES.exclude
+            void runILangPreview()
+          }}
+          class="rounded-lg border border-[var(--line2)] bg-[var(--surf2)] px-2.5 py-1 text-[12px] font-mono text-[var(--ink)] cursor-pointer hover:border-[var(--amber)]"
+        >
+          ::EXCLUDE (L0)
+        </button>
+      </div>
+
+      <label class="flex flex-col gap-1.5">
+        <span class="text-[13px] font-medium text-[var(--ink2)]">Canonical iLang v5.0 Source</span>
+        <textarea
+          rows="5"
+          bind:value={ilangSource}
+          class="w-full rounded-xl border border-[var(--line2)] bg-[var(--code-bg)] p-3 text-[13px] text-[var(--code-ink)] mono"
+        ></textarea>
+      </label>
+
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <label class="flex items-center gap-2 text-[13px] text-[var(--mut)]">
+          <span>Default tier (non-prohibitions):</span>
+          <select
+            bind:value={ilangPrivacy}
+            class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[13px] text-[var(--ink)]"
+          >
+            <option value="public">Public (L0)</option>
+            <option value="team">Team (L25)</option>
+            <option value="confidential">Confidential (L80)</option>
+          </select>
+        </label>
+        <Button variant="secondary" size="sm" disabled={ilangPreviewBusy} onclick={runILangPreview}>
+          <Code2 size={14} />
+          <span>{ilangPreviewBusy ? 'Compiling...' : 'Preview Mangle Output'}</span>
+        </Button>
+      </div>
+
+      {#if ilangPreview?.compiled}
+        <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/60 p-3.5 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <span class="font-semibold text-[var(--ink)]">
+              Verified Mangle Bytecode ({ilangPreview.compiled.blockCount} iLang block{ilangPreview.compiled.blockCount === 1 ? '' : 's'})
+            </span>
+            <span class="font-mono text-[var(--mut)]">sha256:{ilangPreview.compiled.sourceSha256.slice(0, 12)}</span>
+          </div>
+          {#if (ilangPreview.compiled.policyDagRules?.length ?? 0) > 0}
+            <div>
+              <div class="text-[11.5px] font-semibold uppercase tracking-wide text-[var(--amber-ink)] mb-1">
+                L0 PolicyDAG Clauses ({ilangPreview.compiled.policyDagRules?.length})
+              </div>
+              <pre class="m-0 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--code-bg)] p-2.5 text-[12px] text-[var(--code-ink)] mono">{ilangPreview.compiled.policyDagRules?.join('\n')}</pre>
+            </div>
+          {/if}
+          {#if (ilangPreview.allLawBookRules?.length ?? 0) > 0}
+            <div>
+              <div class="text-[11.5px] font-semibold uppercase tracking-wide text-[var(--ink2)] mb-1">
+                Stratified Law Book Horn Clauses ({ilangPreview.allLawBookRules?.length})
+              </div>
+              <pre class="m-0 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--code-bg)] p-2.5 text-[12px] text-[var(--code-ink)] mono">{ilangPreview.allLawBookRules?.join('\n')}</pre>
+            </div>
+          {/if}
+          {#if (ilangPreview.allGroundAtoms?.length ?? 0) > 0}
+            <div>
+              <div class="text-[11.5px] font-semibold uppercase tracking-wide text-[var(--ok-ink)] mb-1">
+                Typed Ground Atoms ({ilangPreview.allGroundAtoms?.length})
+              </div>
+              <pre class="m-0 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--code-bg)] p-2.5 text-[12px] text-[var(--code-ink)] mono">{ilangPreview.allGroundAtoms?.join('\n')}</pre>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    <div class="mt-6 flex items-center justify-end gap-3">
+      <Button variant="secondary" onclick={() => onOpenChange(false)}>Cancel</Button>
+      <Button variant="primary" disabled={busy} onclick={saveILangUnit}>
+        {busy ? 'Compiling & Saving...' : 'Compile & Commit to Rulebook'}
       </Button>
     </div>
   {/if}

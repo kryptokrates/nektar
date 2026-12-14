@@ -35,22 +35,34 @@ const (
 
 var tagLawBookZipV2 = []byte("nektar:lawbook-zip:v2")
 
+// LawBookILangBinding binds an authored `.ilang` source file's SHA-256, exact CompilerVersion, and
+// compiled `.mg` bytecode SHA-256 inside the ECDSA-signed `.zip` Law Book manifest so auditors can
+// verify Compile(source.ilang, compilerVersion) == compiled.mg bit-for-bit offline.
+type LawBookILangBinding struct {
+	Path             string `json:"path"`
+	SourceSHA256     string `json:"sourceSha256"`
+	CompilerVersion  string `json:"compilerVersion"`
+	CompiledMGSHA256 string `json:"compiledMgSha256"`
+	Source           string `json:"-"` // exported as raw file inside the .zip archive under Path
+}
+
 // LawBookArchiveManifest summarizes a standard `.zip` Law Book snapshot.
 type LawBookArchiveManifest struct {
-	Format          string `json:"format"`
-	Shard           string `json:"shard"`
-	ExportedAt      int64  `json:"exportedAt"`
-	Tiers           []int  `json:"tiers"`
-	FactCount       int    `json:"factCount"`
-	RuleCount       int    `json:"ruleCount"`
-	PolicyRuleCount int    `json:"policyRuleCount"`
-	ABoxRoot        string `json:"aboxRoot"`
-	RulesRoot       string `json:"rulesRoot"`
-	PolicyRoot      string `json:"policyRoot,omitempty"`
-	ClearanceRoot   string `json:"clearanceRoot,omitempty"`
-	IssuerPub       string `json:"issuerPub,omitempty"`
-	IssuerHandle    string `json:"issuerHandle,omitempty"`
-	TruthNote       string `json:"truthNote"`
+	Format          string                `json:"format"`
+	Shard           string                `json:"shard"`
+	ExportedAt      int64                 `json:"exportedAt"`
+	Tiers           []int                 `json:"tiers"`
+	FactCount       int                   `json:"factCount"`
+	RuleCount       int                   `json:"ruleCount"`
+	PolicyRuleCount int                   `json:"policyRuleCount"`
+	ABoxRoot        string                `json:"aboxRoot"`
+	RulesRoot       string                `json:"rulesRoot"`
+	PolicyRoot      string                `json:"policyRoot,omitempty"`
+	ClearanceRoot   string                `json:"clearanceRoot,omitempty"`
+	ILangBindings   []LawBookILangBinding `json:"ilangBindings,omitempty"`
+	IssuerPub       string                `json:"issuerPub,omitempty"`
+	IssuerHandle    string                `json:"issuerHandle,omitempty"`
+	TruthNote       string                `json:"truthNote"`
 }
 
 // LawBookArchiveProof binds the manifest digest via ECDSA and includes per-tier ABox & RulesDAG commitments
@@ -75,9 +87,10 @@ type LawBookZipInput struct {
 	Shard            string
 	ExportedAt       int64
 	ClearanceRoot    string
-	FactsByTier      map[int][]string
-	RulesByTier      map[int][]string
-	PolicyRules      []string
+	FactsByTier       map[int][]string
+	RulesByTier       map[int][]string
+	PolicyRules       []string
+	ILangBindings     []LawBookILangBinding
 	IssuerPubHex      string
 	IssuerHandle      string
 	FingerProof       *core.BfingerHandleProof
@@ -281,6 +294,20 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 	if exportedAt == 0 {
 		exportedAt = time.Now().Unix()
 	}
+	var ilangBindings []LawBookILangBinding
+	for idx, b := range in.ILangBindings {
+		if strings.TrimSpace(b.SourceSHA256) == "" || strings.TrimSpace(b.CompilerVersion) == "" {
+			continue
+		}
+		p := strings.TrimPrefix(strings.TrimSpace(b.Path), "/")
+		if p == "" || !strings.HasPrefix(p, "ilang/") {
+			p = fmt.Sprintf("ilang/module_%03d_%s.ilang", idx+1, b.SourceSHA256[:min(12, len(b.SourceSHA256))])
+		}
+		b.Path = p
+		ilangBindings = append(ilangBindings, b)
+	}
+	sort.Slice(ilangBindings, func(i, j int) bool { return ilangBindings[i].Path < ilangBindings[j].Path })
+
 	manifest := LawBookArchiveManifest{
 		Format:          LawBookArchiveFormat,
 		Shard:           shard,
@@ -293,6 +320,7 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 		RulesRoot:       rulesDAG.RootHex(),
 		PolicyRoot:      polRoot,
 		ClearanceRoot:   strings.ToLower(strings.TrimSpace(in.ClearanceRoot)),
+		ILangBindings:   ilangBindings,
 		IssuerPub:       strings.ToLower(strings.TrimSpace(in.IssuerPubHex)),
 		IssuerHandle:    strings.TrimSpace(in.IssuerHandle),
 		TruthNote:       lawBookTruthNote,
@@ -330,7 +358,7 @@ func ExportLawBookZip(in LawBookZipInput) ([]byte, *LawBookArchiveManifest, erro
 		}
 	}
 
-	zipBytes, err := encodeLawBookZipBytes(manifest, proof, normFacts, normRules, polRules)
+	zipBytes, err := encodeLawBookZipBytes(manifest, proof, normFacts, normRules, polRules, ilangBindings)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -343,6 +371,7 @@ func encodeLawBookZipBytes(
 	factsByTier map[int][]string,
 	rulesByTier map[int][]string,
 	polRules []string,
+	ilangBindings []LawBookILangBinding,
 ) ([]byte, error) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -409,6 +438,15 @@ func encodeLawBookZipBytes(
 		}
 		if err := writeEntry("policies/policy_dag.mg", []byte(sb.String())); err != nil {
 			return nil, err
+		}
+	}
+
+	for _, b := range ilangBindings {
+		if b.Source != "" {
+			normSrc := strings.ReplaceAll(strings.TrimPrefix(b.Source, "\xef\xbb\xbf"), "\r\n", "\n")
+			if err := writeEntry(b.Path, []byte(normSrc)); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -514,6 +552,19 @@ func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZip
 	}
 	if manifest.Format != LawBookArchiveFormat {
 		return nil, fmt.Errorf("lawbook_zip: unsupported format %q", manifest.Format)
+	}
+	for _, ib := range manifest.ILangBindings {
+		if strings.TrimSpace(ib.CompilerVersion) == "" || strings.TrimSpace(ib.SourceSHA256) == "" {
+			return nil, fmt.Errorf("lawbook_zip: incomplete iLang binding metadata for %q", ib.Path)
+		}
+		rawILang, exists := files[ib.Path]
+		if !exists {
+			return nil, fmt.Errorf("lawbook_zip: missing committed .ilang source file %q", ib.Path)
+		}
+		gotSHA := core.ToHex(core.SHA256(rawILang))
+		if !strings.EqualFold(gotSHA, ib.SourceSHA256) {
+			return nil, fmt.Errorf("lawbook_zip: .ilang source %q SHA-256 mismatch (got %s != manifest %s)", ib.Path, gotSHA, ib.SourceSHA256)
+		}
 	}
 	var proof LawBookArchiveProof
 	if err := json.Unmarshal(proofBytes, &proof); err != nil {

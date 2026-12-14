@@ -14,11 +14,12 @@ import (
 
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -40,6 +41,8 @@ type AdjudicateInput struct {
 	PolicyAction              string                   `json:"policyAction,omitempty"`
 	PolicyResource            *policy.Resource         `json:"policyResource,omitempty"`
 	ContextAttrs              map[string]string        `json:"contextAttrs,omitempty"`
+	ILangJudgeBlock           string                   `json:"ilangJudgeBlock,omitempty"`
+	ILangVectorBPS            map[string]int64         `json:"ilangVectorBps,omitempty"`
 	PresentationPlan          *render.PresentationPlan `json:"presentationPlan,omitempty"`
 	Delegations               []reasoning.Delegation   `json:"delegations,omitempty"`
 	ConsensusTimeMS           int64                    `json:"consensusTimeMs,omitempty"`
@@ -48,6 +51,8 @@ type AdjudicateInput struct {
 	Anchor                    bool                     `json:"anchor,omitempty"`
 	RequireExplicitKeyRing    bool                     `json:"-"` // server-enforced for non-operator callers
 	AuthenticatedCallerPubHex string                   `json:"-"` // server-verified BRC-104 peer pubkey for holder-of-key binding
+	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
+	approvedEscalationID      string                   `json:"-"` // internal server-only escalation audit tag (never deserialized from JSON)
 }
 
 // AdjudicateResult is the deterministic output of the Robot Judge: strictly PROVEN, DENIED, or UNPROVABLE.
@@ -69,7 +74,12 @@ type AdjudicateResult struct {
 	AuthzReceipt      *policy.DecisionReceipt     `json:"authzReceipt,omitempty"`
 	CausalityTrail    []string                    `json:"causalityTrail,omitempty"`
 	ProvenAssertions  []core.CanonicalAssertion   `json:"provenAssertions,omitempty"`
-	CompiledOutput   *render.CompiledOutput      `json:"compiledOutput,omitempty"`
+	CompiledOutput    *render.CompiledOutput      `json:"compiledOutput,omitempty"`
+	ILangVerdict      *ilangcore.FV5Verdict       `json:"ilangVerdict,omitempty"`
+	ILangForged       bool                        `json:"ilangForged,omitempty"`
+	ILangEscalated    bool                        `json:"ilangEscalated,omitempty"`
+	EscalationID      string                      `json:"escalationId,omitempty"`
+	Failure           *core.FailurePresentation   `json:"failure,omitempty"`
 	ReceiptToken     string                      `json:"receiptToken"`
 	ProofToken       string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
 	ProofTokenError  string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
@@ -131,6 +141,36 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		return nil, fmt.Errorf("memory: adjudicate requires a strict ground Mangle query atom (got %q)", in.QueryAtom)
 	}
 	normQuery := qAtom.String()
+
+	// Step 0: Zero-trust server-side fixed-point iLang v5.0 f_v5(V) recomputation (Trap 1):
+	//  - Strips ALL bare caller-supplied ContextAttrs["ilang_*"] keys unconditionally.
+	//  - Clamps irreversible action dimensions (PAY, DEL, EXEC, AUTH, Top Doors) server-side BEFORE EvalFV5Fixed.
+	var ilangVerdict *ilangcore.FV5Verdict
+	var ilangForged bool
+	clampCtx := ilangcore.ActionClampContext{
+		PolicyAction:   in.PolicyAction,
+		QueryPredicate: qAtom.Predicate.Symbol,
+	}
+	if len(in.ContextAttrs) > 0 {
+		clampCtx.Verb = in.ContextAttrs["ilang_verb"]
+		clampCtx.ToolClass = in.ContextAttrs["gate_tool_class"]
+		clampCtx.Target = in.ContextAttrs["gate_target"]
+		clampCtx.DoorKind = in.ContextAttrs["door_kind"]
+		clampCtx.TopDoor = strings.EqualFold(in.ContextAttrs["top_door"], "true")
+	}
+	in.ContextAttrs, ilangVerdict, ilangForged = ilangcore.AttachZeroTrustJudgeAttrsWithAction(
+		in.ContextAttrs, in.ILangJudgeBlock, in.ILangVectorBPS, clampCtx,
+	)
+	if in.approvedEscalationID != "" {
+		if in.ContextAttrs == nil {
+			in.ContextAttrs = make(map[string]string, 1)
+		}
+		in.ContextAttrs["ilang_operator_approved"] = in.approvedEscalationID
+	}
+	effectiveILangMode := ""
+	if len(in.ContextAttrs) > 0 {
+		effectiveILangMode = ilangcore.NormalizeMode(in.ContextAttrs["ilang_mode"])
+	}
 
 	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, in)
 	if err != nil {
@@ -208,11 +248,76 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 			polProof = nil
 		}
 	}
+
+	// Step D: Native iLang v5.0 mode enforcement (Decision 1 Option A):
+	//  - M7 / M8 (or forged ::JUDGE clamped to M8) -> immediate L0 DENIED (never escalates).
+	//  - M3 / M5 / M6 when Mangle otherwise derived PROVEN -> Attended ESCALATE hold queue
+	//    (degrading fail-closed to DENIED when NEKTAR_UNATTENDED=1), unless an approved single-use waiver matches.
+	var ilangEscalated bool
+	var ilangEscID string
+	var ilangFailure *core.FailurePresentation
+	if ilangcore.RequiresHardStop(effectiveILangMode) {
+		verdict = core.VerdictDenied
+		finalStep = nil
+		derivDigest = strings.Repeat("0", 64)
+		polDenied = true
+		polProof = nil
+		reason := fmt.Sprintf("iLang v5.0 mode %s enforced immediate L0 Hard Stop.", effectiveILangMode)
+		if ilangForged {
+			reason = "Forged or mismatched iLang ::JUDGE{v5.0} block detected — clamped fail-closed to M8 Hard Stop."
+		}
+		fail := core.NewPolicyBlockedFailure("ERR_ILANG_HARD_STOP", "ilang-fv5-l0", "Blocked by iLang Survival Gate ("+effectiveILangMode+")", reason)
+		ilangFailure = &fail
+	} else if verdict == core.VerdictProven && !in.skipILangEscalationHold && ilangcore.RequiresAttendedEscalation(effectiveILangMode) {
+		actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
+		effSMTRoot := pinnedSMTRoot
+		if effSMTRoot == "" {
+			effSMTRoot = s.RevocationSMTRoot()
+		}
+		rulesRootHex := evalRes.RulesDAG.RootHex()
+		if _, approved := s.consumeApprovedILangJudgeGrant(shard, actorPub, normQuery, polRoot, rulesRootHex, effSMTRoot, nowUnix); !approved {
+			verdict = core.VerdictDenied
+			finalStep = nil
+			derivDigest = strings.Repeat("0", 64)
+			polDenied = true
+			polProof = nil
+			reason := fmt.Sprintf("iLang v5.0 mode %s requires human confirmation before issuing a PROVEN receipt.", effectiveILangMode)
+			if ilangVerdict != nil && ilangVerdict.Reason != "" {
+				reason = fmt.Sprintf("iLang %s (%s): human confirmation required before issuing a PROVEN receipt.", effectiveILangMode, ilangVerdict.Reason)
+			}
+			if s.unattendedMode {
+				fail := core.NewPolicyBlockedFailure("ERR_ILANG_UNATTENDED_DENIED", "ilang-fv5-escalate", "Blocked — Unattended Mode Rejects "+effectiveILangMode, reason)
+				ilangFailure = &fail
+			} else {
+				escRec, escErr := s.holdOrReuseILangJudgeEscalation(ilangJudgeEscalationPayload{
+					Shard:                shard,
+					QueryAtom:            normQuery,
+					ProhibitionQueryAtom: in.ProhibitionQueryAtom,
+					ActorPubHex:          actorPub,
+					ClearanceRoot:        kr.ClearanceRoot,
+					RulesRoot:            rulesRootHex,
+					PolicyRoot:           polRoot,
+					RevocationSMTRoot:    effSMTRoot,
+					Mode:                 effectiveILangMode,
+					Reason:               reason,
+					ContextAttrs:         in.ContextAttrs,
+				})
+				fail := core.NewPolicyBlockedFailure("ERR_ILANG_ESCALATE_HOLD", "ilang-fv5-escalate", "Held for Operator Confirmation ("+effectiveILangMode+")", reason)
+				if escErr == nil && escRec != nil {
+					ilangEscalated = true
+					ilangEscID = escRec.ID
+					fail.EscalationID = escRec.ID
+				}
+				ilangFailure = &fail
+			}
+		}
+	}
+
 	derivedTier := computeAdjudicationDerivedTier(factRecs, evalRuleRecs, finalStep)
 	authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
 	s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != core.VerdictDenied)
 
-	return s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
+	res, err := s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
 		in:            in,
 		shard:         shard,
 		normQuery:     normQuery,
@@ -233,6 +338,15 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		polRoot:       polRoot,
 		authzRcpt:     authzRcpt,
 	})
+	if err != nil {
+		return nil, err
+	}
+	res.ILangVerdict = ilangVerdict
+	res.ILangForged = ilangForged
+	res.ILangEscalated = ilangEscalated
+	res.EscalationID = ilangEscID
+	res.Failure = ilangFailure
+	return res, nil
 }
 
 type adjConsensusClock struct {

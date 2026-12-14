@@ -22,9 +22,12 @@
     type CompanionStatus
   } from '../lib/companionApi'
   import {
+    applyILangPack,
     commitPolicyDAG,
     getLawBookContents,
+    listILangPacks,
     listSpendVaults,
+    type ILangPackSpec,
     type SpendVaultRecord
   } from '../lib/judgeApi'
   import {
@@ -63,6 +66,7 @@
   let busy = $state(false)
   let policyRules = $state<string[]>([])
   let vaults = $state<SpendVaultRecord[]>([])
+  let compliancePacks = $state<ILangPackSpec[]>([])
 
   // RequireJudgeGate (nektar-memory fail-closed Layer-A gate)
   let gateShardInput = $state('governance')
@@ -153,12 +157,14 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
 
   async function refreshLayerAState() {
     try {
-      const [lb, vRes] = await Promise.all([
+      const [lb, vRes, pRes] = await Promise.all([
         getLawBookContents(ledger),
-        listSpendVaults().catch(() => ({ count: 0, vaults: [] as SpendVaultRecord[] }))
+        listSpendVaults().catch(() => ({ count: 0, vaults: [] as SpendVaultRecord[] })),
+        listILangPacks().catch(() => ({ ok: false, policyRoot: '', packs: [] as ILangPackSpec[] }))
       ])
       policyRules = lb.policyRules ?? []
       vaults = vRes.vaults ?? []
+      compliancePacks = pRes.packs ?? []
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e))
     }
@@ -204,8 +210,27 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
   async function installStarterBoundaries() {
     busy = true
     try {
-      await commitPolicyDAG('default', ILANG_STARTER_BOUNDARY_RULES, { merge: true })
-      toast.success('Installed starter iLang & tool safety boundaries at L0 PolicyDAG')
+      await applyILangPack('soul_baseline', ledger)
+      toast.success('Compiled & installed SOUL Baseline .ilang pack at L0 PolicyDAG')
+      await refreshLayerAState()
+    } catch {
+      try {
+        await commitPolicyDAG('default', ILANG_STARTER_BOUNDARY_RULES, { merge: true })
+        toast.success('Installed starter iLang & tool safety boundaries at L0 PolicyDAG')
+        await refreshLayerAState()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err))
+      }
+    } finally {
+      busy = false
+    }
+  }
+
+  async function installCompliancePack(pack: ILangPackSpec) {
+    busy = true
+    try {
+      const res = await applyILangPack(pack.id, ledger)
+      toast.success(`Installed ${pack.label} .ilang pack (${res.pack.policyDagRules.length} L0 PolicyDAG clauses)`)
       await refreshLayerAState()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
@@ -542,6 +567,42 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
         </div>
       </div>
     </div>
+
+    {#if compliancePacks.length > 0}
+      <div class="pt-3 border-t border-[var(--line)] space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[13px] font-semibold text-[var(--ink)]">
+            Canonical <code class="font-mono">.ilang</code> Compliance &amp; Safety Packs (Compiled by <code class="font-mono">nektar-core/ilangcore</code>)
+          </span>
+          <span class="text-[12px] text-[var(--mut)]">Zero JS policy simulation — compiled into Mangle PolicyDAG</span>
+        </div>
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {#each compliancePacks as pack (pack.id)}
+            <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 p-3 flex flex-col justify-between gap-2.5">
+              <div class="space-y-1">
+                <div class="flex items-center justify-between gap-1.5">
+                  <span class="text-[13px] font-semibold text-[var(--ink)]">{pack.label}</span>
+                  {#if pack.installed}
+                    <span class="rounded-full bg-[var(--ok-soft)] border border-[var(--ok-line)] px-2 py-0.5 text-[11px] font-medium text-[var(--ok-ink)]">
+                      Active
+                    </span>
+                  {/if}
+                </div>
+                <p class="m-0 text-[11.5px] text-[var(--mut)] leading-snug">{pack.summary}</p>
+              </div>
+              <Button
+                variant={pack.installed ? 'secondary' : 'primary'}
+                size="sm"
+                disabled={busy}
+                onclick={() => installCompliancePack(pack)}
+              >
+                <span>{pack.installed ? 'Re-verify Pack' : `Apply ${pack.label}`}</span>
+              </Button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </section>
 
   <!-- 2. ::BOUNDARY Dual-Layer Compiler (Layer A L0 PolicyDAG + Layer B soul/BOUNDARIES.md) -->

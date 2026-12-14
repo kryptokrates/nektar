@@ -26,9 +26,10 @@ type MCPAssertFactInput struct {
 	Tier       int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0=public/prohibitions, 25=standard, 80=restricted)"`
 	Domain     string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: default)"`
 	Path       string                    `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
-	Atoms      []string                  `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms (raw prose is rejected)"`
-	Assertions []core.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions validated against predicate_schema/3"`
-	Annotation string                    `json:"annotation,omitempty" jsonschema:"Non-executable human display note (never fed to Mangle)"`
+	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms (raw prose is rejected)"`
+	Assertions  []core.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions validated against predicate_schema/3"`
+	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Optional canonical iLang v5.0 source (::FACT, ::STATE, ::DECIDE) compiled deterministically into Mangle"`
+	Annotation  string                    `json:"annotation,omitempty" jsonschema:"Non-executable human display note (never fed to Mangle)"`
 	Refines    []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement/premise edges"`
 	CodePins   []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 	Anchor     bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV NektarAnchor"`
@@ -41,8 +42,10 @@ type MCPCommitRuleInput struct {
 	Domain   string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: default)"`
 	Path     string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
 	Name     string                    `json:"name,omitempty" jsonschema:"Optional PolicyDAG name when kind=policy"`
-	Rules    []string                  `json:"rules,omitempty" jsonschema:"Stratified Mangle Horn clauses or PolicyDAG permit/forbid rules"`
-	Axioms   []reasoning.OntologyAxiom `json:"axioms,omitempty" jsonschema:"Optional DL-Lite ontology axioms compiled deterministically into Horn clauses"`
+	Rules       []string                  `json:"rules,omitempty" jsonschema:"Stratified Mangle Horn clauses or PolicyDAG permit/forbid rules"`
+	Axioms      []reasoning.OntologyAxiom `json:"axioms,omitempty" jsonschema:"Optional DL-Lite ontology axioms compiled deterministically into Horn clauses"`
+	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Optional canonical iLang v5.0 rules/boundaries (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...] => [...]) compiled into Mangle"`
+	Merge       bool                      `json:"merge,omitempty" jsonschema:"When kind=policy, merge into active PolicyDAG instead of replacing"`
 	Refines  []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement edges"`
 	CodePins []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
 	Anchor   bool                      `json:"anchor,omitempty" jsonschema:"Anchor immediately on BSV"`
@@ -58,6 +61,8 @@ type MCPAdjudicateInput struct {
 	PolicyAction         string                   `json:"policyAction,omitempty" jsonschema:"Optional PolicyDAG action"`
 	PolicyResource       *policy.Resource         `json:"policyResource,omitempty" jsonschema:"Optional PolicyDAG resource"`
 	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty" jsonschema:"Optional PolicyDAG context attributes"`
+	ILangJudgeBlock      string                   `json:"ilangJudgeBlock,omitempty" jsonschema:"Optional 4-line ::JUDGE{v5.0} block recomputed server-side via zero-float EvalFV5Fixed"`
+	ILangVectorBPS       map[string]int64         `json:"ilangVectorBps,omitempty" jsonschema:"Optional 11-dim iLang v5.0 vector in integer basis points (0..10000)"`
 	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty" jsonschema:"Optional untrusted LLM PresentationPlan compiled safely via internal/render"`
 	Delegations          []reasoning.Delegation   `json:"delegations,omitempty" jsonschema:"Optional §16 multi-agent signed Delegation records"`
 	ConsensusTimeMS      int64                    `json:"consensusTimeMs,omitempty" jsonschema:"Optional consensus timestamp in unix ms"`
@@ -119,16 +124,17 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 		return nil, err
 	}
 	return tb.mem.AssertFact(ctx, memory.AssertFactInput{
-		Shard:      in.Ledger,
-		Tier:       in.Tier,
-		Domain:     in.Domain,
-		Path:       in.Path,
-		Atoms:      in.Atoms,
-		Assertions: in.Assertions,
-		Annotation: in.Annotation,
-		Refines:    in.Refines,
-		CodePins:   in.CodePins,
-		Anchor:     in.Anchor,
+		Shard:       in.Ledger,
+		Tier:        in.Tier,
+		Domain:      in.Domain,
+		Path:        in.Path,
+		Atoms:       in.Atoms,
+		Assertions:  in.Assertions,
+		ILangSource: in.ILangSource,
+		Annotation:  in.Annotation,
+		Refines:     in.Refines,
+		CodePins:    in.CodePins,
+		Anchor:      in.Anchor,
 	})
 }
 
@@ -138,8 +144,10 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 	}
 	if strings.EqualFold(strings.TrimSpace(in.Kind), "policy") {
 		dag, err := tb.mem.CommitPolicy(ctx, memory.CommitPolicyInput{
-			Name:  in.Name,
-			Rules: in.Rules,
+			Name:        in.Name,
+			Rules:       in.Rules,
+			ILangSource: in.ILangSource,
+			Merge:       in.Merge,
 		})
 		if err != nil {
 			return nil, err
@@ -152,15 +160,16 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 		}, nil
 	}
 	return tb.mem.CommitRules(ctx, memory.CommitRulesInput{
-		Shard:    in.Ledger,
-		Tier:     in.Tier,
-		Domain:   in.Domain,
-		Path:     in.Path,
-		Rules:    in.Rules,
-		Axioms:   in.Axioms,
-		Refines:  in.Refines,
-		CodePins: in.CodePins,
-		Anchor:   in.Anchor,
+		Shard:       in.Ledger,
+		Tier:        in.Tier,
+		Domain:      in.Domain,
+		Path:        in.Path,
+		Rules:       in.Rules,
+		Axioms:      in.Axioms,
+		ILangSource: in.ILangSource,
+		Refines:     in.Refines,
+		CodePins:    in.CodePins,
+		Anchor:      in.Anchor,
 	})
 }
 
@@ -201,6 +210,8 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		PolicyAction:         in.PolicyAction,
 		PolicyResource:       in.PolicyResource,
 		ContextAttrs:         in.ContextAttrs,
+		ILangJudgeBlock:      in.ILangJudgeBlock,
+		ILangVectorBPS:       in.ILangVectorBPS,
 		PresentationPlan:     in.PresentationPlan,
 		Delegations:          in.Delegations,
 		ConsensusTimeMS:      in.ConsensusTimeMS,

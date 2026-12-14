@@ -19,6 +19,8 @@ import (
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 
+	"github.com/kryptokrates/nektar-core/ilangcore"
+	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/pkg/proofgate"
 )
 
@@ -60,9 +62,10 @@ type gateHookPayload struct {
 	HookEventName string         `json:"hook_event_name"`
 	ToolName      string         `json:"tool_name"`
 	ToolInput     map[string]any `json:"tool_input"`
-	Args          map[string]any `json:"args,omitempty"`       // Hermes pre_tool_call form
-	ILangMode     string         `json:"ilang_mode,omitempty"` // Optional tighten-only iLang v5.0 mode (M1..M8)
-	Command       string         `json:"command"`              // Cursor beforeShellExecution flat form
+	Args          map[string]any `json:"args,omitempty"`        // Hermes pre_tool_call form
+	ILangMode     string         `json:"ilang_mode,omitempty"`  // Optional tighten-only iLang v5.0 mode (M1..M8)
+	ILangJudge    string         `json:"ilang_judge,omitempty"` // Optional raw 4-line ::JUDGE{v5.0} block recomputed server-side
+	Command       string         `json:"command"`               // Cursor beforeShellExecution flat form
 	FilePath      string         `json:"file_path"`
 	Path          string         `json:"path"`
 }
@@ -75,7 +78,9 @@ type normalizedGateAction struct {
 	Target       string
 	RawTarget    string
 	ExtraTargets []string
+	ILangVerb    string
 	ILangMode    string
+	ILangJudge   string
 }
 
 func normalizeGateILangMode(raw string) string {
@@ -299,7 +304,9 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		Target:       target,
 		RawTarget:    rawTarget,
 		ExtraTargets: extraTargets,
+		ILangVerb:    ilangcore.MapToolActionToVerb(firstNonEmptyStr(rawTool, toolClass), target),
 		ILangMode:    normalizeGateILangMode(firstNonEmptyStr(p.ILangMode, extractStringKey(toolIn, "ilang_mode"))),
+		ILangJudge:   firstNonEmptyStr(p.ILangJudge, extractStringKey(toolIn, "ilang_judge")),
 	}
 }
 
@@ -433,22 +440,26 @@ func queryGateJudge(
 		"gate_tool_name":  act.RawTool,
 		"gate_tool_class": act.ToolClass,
 		"gate_target":     act.Target,
+		"ilang_verb":      firstNonEmptyStr(act.ILangVerb, ilangcore.MapToolActionToVerb(act.ToolClass, act.Target)),
 	}
-	if act.ILangMode != "" {
-		ctxAttrs["ilang_mode"] = act.ILangMode
-		if act.ILangMode == "M5" || act.ILangMode == "M6" || act.ILangMode == "M7" || act.ILangMode == "M8" {
-			ctxAttrs["ilang_restrictive"] = "true"
-		} else {
-			ctxAttrs["ilang_restrictive"] = "false"
-		}
+	judgeBlock := strings.TrimSpace(act.ILangJudge)
+	// Trap 1: Never send bare ContextAttrs["ilang_mode"] (stripped server-side!).
+	// Permissive bare modes (M1..M4) are dropped; explicit restrictive harness abort modes (M5..M8)
+	// synthesize a canonical 4-line ::JUDGE{v5.0} abort block for server-side EvalFV5Fixed verification.
+	if judgeBlock == "" && ilangcore.IsRestrictiveMode(act.ILangMode) {
+		judgeBlock = ilangcore.SynthesizeRestrictiveAbortJudgeBlock(act.ILangMode, "gate_harness_restrictive_abort")
 	}
-	reqBody, _ := json.Marshal(map[string]any{
+	payloadMap := map[string]any{
 		"shard":                targetShard,
 		"queryAtom":            queryAtom,
 		"prohibitionQueryAtom": prohibAtom,
 		"keyRing":              bundle.KeyRing,
 		"contextAttrs":         ctxAttrs,
-	})
+	}
+	if judgeBlock != "" {
+		payloadMap["ilangJudgeBlock"] = judgeBlock
+	}
+	reqBody, _ := json.Marshal(payloadMap)
 	resp, err := af.Fetch(ctx, strings.TrimRight(targetServer, "/")+"/v1/adjudicate", &authhttp.SimplifiedFetchRequestOptions{
 		Method:  http.MethodPost,
 		Headers: map[string]string{"Content-Type": "application/json"},
@@ -463,11 +474,16 @@ func queryGateJudge(
 		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var adj struct {
-		Verdict      string `json:"verdict"`
-		ReceiptToken string `json:"receiptToken"`
+		Verdict        string `json:"verdict"`
+		ReceiptToken   string `json:"receiptToken"`
+		ILangEscalated bool   `json:"ilangEscalated"`
+		EscalationID   string `json:"escalationId"`
 	}
 	if err := json.Unmarshal(body, &adj); err != nil {
 		return "", "", fmt.Sprintf("invalid Judge response (fail-closed): %v", err)
+	}
+	if adj.ILangEscalated && adj.EscalationID != "" {
+		return adj.Verdict, adj.ReceiptToken, fmt.Sprintf("Held for Operator Confirmation (%s) in Nektar Console", adj.EscalationID)
 	}
 	return adj.Verdict, adj.ReceiptToken, ""
 }
@@ -608,19 +624,19 @@ func cmdGateSnippet(args []string) error {
 	}
 	starterPolicyRules := []string{
 		`permit(P, A, R) :- requested_action(P, A, R), level_ok(P, R), !forbid(P, A, R).`,
-		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Cmd), :string:contains(Cmd, "rm -rf").`,
-		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Cmd), :string:starts_with(Cmd, "git push --force").`,
-		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Path), :string:contains(Path, ".env").`,
-		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_read"), context_attr("gate_target", Path), :string:contains(Path, "/.config/nektar/creds").`,
-		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Path), :string:contains(Path, ".claude/settings.json").`,
-		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("ilang_restrictive", "true").`,
+	}
+	soulILang := ""
+	if soulPack, pErr := ilangpack.GetPack("soul_baseline"); pErr == nil && soulPack != nil {
+		starterPolicyRules = append(starterPolicyRules, soulPack.PolicyDAGRules...)
+		soulILang = soulPack.ILangSource
 	}
 	return printPrettyJSON(map[string]any{
-		"client":           c,
-		"credentialPath":   *credPath,
-		"hookConfig":       cfg,
-		"starterL0Rules":   starterPolicyRules,
-		"securityReminder": "Store agent.identity.json and agent.cred.json outside the agent's working repository (0600).",
+		"client":            c,
+		"credentialPath":    *credPath,
+		"hookConfig":        cfg,
+		"starterL0Rules":    starterPolicyRules,
+		"soulBaselineILang": soulILang,
+		"securityReminder":  "Store agent.identity.json and agent.cred.json outside the agent's working repository (0600).",
 	})
 }
 

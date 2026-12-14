@@ -1,0 +1,5 @@
+::ILANG::v5.0
+# EU-GDPR Formal Jurisdiction Compliance Pack (L0 PolicyDAG)
+::BOUNDARY{id:GDPR_SETTLED_SPV|jurisdiction:EU_GDPR|require_spv:true|never:unsettled SPV proof under EU-GDPR}
+::BOUNDARY{id:GDPR_EPOCH_FLOOR|jurisdiction:EU_GDPR|min_epoch:2|never:stale key epoch below 2 under EU-GDPR}
+::BOUNDARY{id:GDPR_MAX_TIER_25|jurisdiction:EU_GDPR|max_tier:25|never:external disclosure above clearance L25 under EU-GDPR}

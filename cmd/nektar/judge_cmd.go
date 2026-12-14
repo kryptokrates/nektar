@@ -70,15 +70,24 @@ func cmdAssert(args []string) error {
 	tier := fs.Int("tier", 25, "CLKA clearance tier (0=prohibitions/public, 25=standard, 80=restricted)")
 	domain := fs.String("domain", "default", "CLKA domain scope")
 	annotation := fs.String("annotation", "", "Optional non-executable display annotation")
+	ilangFile := fs.String("ilang", "", "Optional path to .ilang facts file (::FACT, ::STATE, ::DECIDE)")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV NektarAnchor")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	var ilangSrc string
+	if strings.TrimSpace(*ilangFile) != "" {
+		raw, err := readCLIInputFile(*ilangFile)
+		if err != nil {
+			return err
+		}
+		ilangSrc = string(raw)
+	}
 	atoms := fs.Args()
-	if len(atoms) == 0 {
-		return errors.New("usage: nektar assert [flags] '<ground_atom>' [...]")
+	if len(atoms) == 0 && strings.TrimSpace(ilangSrc) == "" {
+		return errors.New("usage: nektar assert [flags] '<ground_atom>' [...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
@@ -87,12 +96,13 @@ func cmdAssert(args []string) error {
 	}
 	defer rt.closeFn()
 	res, err := rt.mem.AssertFact(ctx, memory.AssertFactInput{
-		Shard:      *ledger,
-		Tier:       *tier,
-		Domain:     *domain,
-		Atoms:      atoms,
-		Annotation: *annotation,
-		Anchor:     *anchor,
+		Shard:       *ledger,
+		Tier:        *tier,
+		Domain:      *domain,
+		Atoms:       atoms,
+		ILangSource: ilangSrc,
+		Annotation:  *annotation,
+		Anchor:      *anchor,
 	})
 	if err != nil {
 		return err
@@ -105,15 +115,24 @@ func cmdRule(args []string) error {
 	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
 	tier := fs.Int("tier", 25, "CLKA clearance tier for Horn clauses (0..100)")
 	domain := fs.String("domain", "default", "CLKA domain scope")
+	ilangFile := fs.String("ilang", "", "Optional path to .ilang rules/boundaries file (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...])")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	var ilangSrc string
+	if strings.TrimSpace(*ilangFile) != "" {
+		raw, err := readCLIInputFile(*ilangFile)
+		if err != nil {
+			return err
+		}
+		ilangSrc = string(raw)
+	}
 	rules := fs.Args()
-	if len(rules) == 0 {
-		return errors.New("usage: nektar rule [flags] '<horn_clause>' [...]")
+	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
+		return errors.New("usage: nektar rule [flags] '<horn_clause>' [...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
@@ -122,11 +141,12 @@ func cmdRule(args []string) error {
 	}
 	defer rt.closeFn()
 	res, err := rt.mem.CommitRules(ctx, memory.CommitRulesInput{
-		Shard:  *ledger,
-		Tier:   *tier,
-		Domain: *domain,
-		Rules:  rules,
-		Anchor: *anchor,
+		Shard:       *ledger,
+		Tier:        *tier,
+		Domain:      *domain,
+		Rules:       rules,
+		ILangSource: ilangSrc,
+		Anchor:      *anchor,
 	})
 	if err != nil {
 		return err
@@ -137,14 +157,24 @@ func cmdRule(args []string) error {
 func cmdPolicy(args []string) error {
 	fs := flag.NewFlagSet("policy", flag.ContinueOnError)
 	name := fs.String("name", "default", "PolicyDAG name")
+	ilangFile := fs.String("ilang", "", "Optional path to .ilang policy/boundary file")
+	merge := fs.Bool("merge", false, "Merge into active PolicyDAG instead of replacing")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	var ilangSrc string
+	if strings.TrimSpace(*ilangFile) != "" {
+		raw, err := readCLIInputFile(*ilangFile)
+		if err != nil {
+			return err
+		}
+		ilangSrc = string(raw)
+	}
 	rules := fs.Args()
-	if len(rules) == 0 {
-		return errors.New("usage: nektar policy [flags] '<policy_rule>' [...]")
+	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
+		return errors.New("usage: nektar policy [flags] '<policy_rule>' [...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
@@ -152,7 +182,7 @@ func cmdPolicy(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	dag, err := rt.mem.CommitPolicy(ctx, memory.CommitPolicyInput{Name: *name, Rules: rules})
+	dag, err := rt.mem.CommitPolicy(ctx, memory.CommitPolicyInput{Name: *name, Rules: rules, ILangSource: ilangSrc, Merge: *merge})
 	if err != nil {
 		return err
 	}

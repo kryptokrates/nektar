@@ -242,6 +242,8 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 		detail := "An operator explicitly declined this escalated spend request. No funds were moved and it will not retry automatically."
 		if rec.Kind == "door_unlock" {
 			detail = "An operator explicitly declined this escalated door unlock request. The secret remained sealed in bsecret://."
+		} else if rec.Kind == "ilang_judge" {
+			detail = "An operator explicitly declined this escalated iLang judgment referral. No PROVEN receipt was issued."
 		}
 		fail := core.NewPermissionDeniedFailure(
 			"ERR_OPERATOR_DECLINED",
@@ -263,6 +265,9 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 
 	if rec.Kind == "door_unlock" {
 		return s.reenterDoorUnlockEscalation(ctx, rec, finalize), nil
+	}
+	if rec.Kind == "ilang_judge" {
+		return s.reenterILangJudgeEscalation(ctx, rec, finalize), nil
 	}
 
 	// Drift guard #1: verify the active BRC-181 policy digest has NOT changed since the request was held.

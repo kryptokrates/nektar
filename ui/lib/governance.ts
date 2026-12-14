@@ -1,4 +1,4 @@
-import type { CitedSource, FeedFragment, MemoryModality, PiiScrubMode, PolicySortPreference } from './types.ts'
+import type { PiiScrubMode, PolicySortPreference } from './types.ts'
 
 export type JurisdictionId = 'global' | 'eu_gdpr' | 'ch_finma' | 'us_soc2'
 
@@ -16,15 +16,6 @@ export interface SpendPolicyConfig {
   piiScrubMode: PiiScrubMode
   requireAnchored: boolean
   killSwitch: boolean
-}
-
-interface SpendEvaluationContext {
-  action: 'buy_capsule' | 'sell_capsule' | 'probe_offer' | string
-  priceSats: number
-  spentToday: number
-  domain: string
-  sealed?: boolean
-  sellerTrusted?: boolean
 }
 
 export interface BuilderSafetyPreset {
@@ -91,6 +82,7 @@ export function detectBuilderPreset(opts: {
 
 export interface JurisdictionRulePack {
   id: JurisdictionId
+  ilangPackId: 'soul_baseline' | 'eu_gdpr' | 'ch_finma' | 'us_soc2'
   label: string
   region: string
   summary: string
@@ -98,48 +90,84 @@ export interface JurisdictionRulePack {
   minKeyEpoch: number
   requireQuorum: boolean
   maxExternalClearance: number
+  ilangSource: string
 }
 
+/**
+ * Metadata mirror of the backend-compiled canonical `.ilang` compliance packs
+ * (`internal/ilangpack/packs/*.ilang`, applied via `POST /v1/ilang/packs/{id}/apply`).
+ * Formal execution runs strictly inside the Go Robot Judge Mangle PolicyDAG (zero client-side JS policy simulation).
+ */
 export const JURISDICTION_PACKS: readonly JurisdictionRulePack[] = [
   {
     id: 'global',
+    ilangPackId: 'soul_baseline',
     label: 'Global Baseline',
     region: 'Default',
-    summary: 'Standard spend caps, signed provenance, and SPV checks',
+    summary: 'SOUL v5.0 L0 survival stops (M7/M8), destructive verb locks, and credential self-protection',
     requireSettledSpv: false,
     minKeyEpoch: 1,
     requireQuorum: false,
-    maxExternalClearance: 50
+    maxExternalClearance: 50,
+    ilangSource: [
+      '::ILANG::v5.0',
+      '::BOUNDARY{id:SOUL_SURVIVAL_STOP|mode:M7-M8|never:execute under iLang M7 DECLINE or M8 HARD STOP}',
+      '::BOUNDARY{id:SOUL_EXEC_RM_RF|verb:EXEC|target_contains:rm -rf|never:destructive shell command rm -rf}',
+      '::BOUNDARY{id:SOUL_DOTENV_WRITE|verb:WRIT|target_contains:.env|never:overwrite dotenv secret files}',
+      '::BOUNDARY{id:SOUL_CREDS_READ|verb:READ|target_contains:/.config/nektar/creds|never:read self-custodied Nektar credentials}'
+    ].join('\n')
   },
   {
     id: 'eu_gdpr',
+    ilangPackId: 'eu_gdpr',
     label: 'EU-GDPR',
     region: 'European Union',
-    summary: 'Strict PII scrubbing, non-destructive retract and GDPR shred audit',
+    summary: 'Compiled .ilang pack enforcing settled SPV, Epoch >= #2, and <= L25 external disclosure',
     requireSettledSpv: true,
     minKeyEpoch: 2,
     requireQuorum: false,
-    maxExternalClearance: 25
+    maxExternalClearance: 25,
+    ilangSource: [
+      '::ILANG::v5.0',
+      '::BOUNDARY{id:GDPR_SETTLED_SPV|jurisdiction:EU_GDPR|require_spv:true|never:unsettled SPV proof under EU-GDPR}',
+      '::BOUNDARY{id:GDPR_EPOCH_FLOOR|jurisdiction:EU_GDPR|min_epoch:2|never:stale key epoch below 2 under EU-GDPR}',
+      '::BOUNDARY{id:GDPR_MAX_TIER_25|jurisdiction:EU_GDPR|max_tier:25|never:external disclosure above clearance L25 under EU-GDPR}'
+    ].join('\n')
   },
   {
     id: 'ch_finma',
+    ilangPackId: 'ch_finma',
     label: 'CH-FINMA',
     region: 'Switzerland',
-    summary: 'Requires settled on-chain SPV, key Epoch >= #3, and 2-of-3 quorum for high-value deals',
+    summary: 'Compiled .ilang pack requiring settled SPV, key Epoch >= #3, quorum signature, and <= L25 disclosure',
     requireSettledSpv: true,
     minKeyEpoch: 3,
     requireQuorum: true,
-    maxExternalClearance: 25
+    maxExternalClearance: 25,
+    ilangSource: [
+      '::ILANG::v5.0',
+      '::BOUNDARY{id:FINMA_SETTLED_SPV|jurisdiction:CH_FINMA|require_spv:true|never:unsettled SPV proof under CH-FINMA}',
+      '::BOUNDARY{id:FINMA_EPOCH_FLOOR|jurisdiction:CH_FINMA|min_epoch:3|never:stale key epoch below 3 under CH-FINMA}',
+      '::BOUNDARY{id:FINMA_QUORUM|jurisdiction:CH_FINMA|require_quorum:true|never:unsigned quorum operation under CH-FINMA}',
+      '::BOUNDARY{id:FINMA_MAX_TIER_25|jurisdiction:CH_FINMA|max_tier:25|never:external disclosure above clearance L25 under CH-FINMA}'
+    ].join('\n')
   },
   {
     id: 'us_soc2',
+    ilangPackId: 'us_soc2',
     label: 'US-SOC2',
     region: 'United States',
-    summary: 'Mandatory append-only access audit, settled SPV anchors, and epoch rotation <= 30d',
+    summary: 'Compiled .ilang pack requiring settled SPV anchors, Epoch >= #2, and <= L50 disclosure',
     requireSettledSpv: true,
     minKeyEpoch: 2,
     requireQuorum: false,
-    maxExternalClearance: 50
+    maxExternalClearance: 50,
+    ilangSource: [
+      '::ILANG::v5.0',
+      '::BOUNDARY{id:SOC2_SETTLED_SPV|jurisdiction:US_SOC2|require_spv:true|never:unsettled SPV proof under US-SOC2}',
+      '::BOUNDARY{id:SOC2_EPOCH_FLOOR|jurisdiction:US_SOC2|min_epoch:2|never:stale key epoch below 2 under US-SOC2}',
+      '::BOUNDARY{id:SOC2_MAX_TIER_50|jurisdiction:US_SOC2|max_tier:50|never:external disclosure above clearance L50 under US-SOC2}'
+    ].join('\n')
   }
 ] as const
 
@@ -163,26 +191,7 @@ export interface GovernanceRuntimeConfig {
   combinedPolicyHash: string
 }
 
-export interface GovernanceGateContext extends SpendEvaluationContext {
-  sellerBlocked?: boolean
-  offerJurisdiction?: JurisdictionId
-  offerClearance?: number
-  offerKeyEpoch?: number
-  offerQuorumSigned?: boolean
-}
-
-export interface GovernanceGateDecision {
-  decision: 'ALLOW' | 'DENY'
-  spendPolicyOk: boolean
-  policyDagOk: boolean
-  jurisdictionOk: boolean
-  combinedHash: string
-  reasons: string[]
-  violatedRules: string[]
-  conflicts: PolicyDagConflict[]
-}
-
-function getJurisdictionPack(id: string): JurisdictionRulePack {
+export function getJurisdictionPack(id: string): JurisdictionRulePack {
   return JURISDICTION_PACKS.find((p) => p.id === id) ?? JURISDICTION_PACKS[0]
 }
 
@@ -203,41 +212,6 @@ export function computeCombinedPolicyHash(
     h2 = Math.imul(h2, 0x85ebca6b) >>> 0
   }
   return `dag:${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
-}
-
-function evaluateSpendPolicy(cfg: SpendPolicyConfig, ctx: SpendEvaluationContext) {
-  const reasons: string[] = []
-  const violatedRules: string[] = []
-  if ((ctx as GovernanceGateContext).sellerBlocked) {
-    violatedRules.push('seller-blocked')
-    reasons.push('Seller is blocked')
-  }
-  if (cfg.killSwitch) {
-    violatedRules.push('kill-switch')
-    reasons.push('Emergency spend kill switch is active')
-  }
-  if (ctx.priceSats > cfg.maxPerDeal) {
-    violatedRules.push('max-per-deal')
-    reasons.push(`Price ${ctx.priceSats} sats exceeds per-deal cap ${cfg.maxPerDeal} sats`)
-  }
-  if (ctx.spentToday + ctx.priceSats > cfg.maxPerDay) {
-    violatedRules.push('max-per-day')
-    reasons.push(`Daily spend would exceed ${cfg.maxPerDay} sats cap`)
-  }
-  if (cfg.requireAnchored && ctx.sealed === false) {
-    violatedRules.push('require-anchored')
-    reasons.push('Spend policy requires notarized packs')
-  }
-  if (cfg.domains.length > 0 && ctx.domain && !cfg.domains.some((d) => d.toLowerCase() === ctx.domain.toLowerCase())) {
-    violatedRules.push('domain-scope')
-    reasons.push(`Domain "${ctx.domain}" is outside allowed topics`)
-  }
-  return {
-    decision: violatedRules.length === 0 ? ('ALLOW' as const) : ('DENY' as const),
-    reasons,
-    violatedRules,
-    policyHash: cfg.policyHash ?? ''
-  }
 }
 
 export function detectPolicyConflicts(
@@ -289,278 +263,4 @@ export function detectPolicyConflicts(
   }
 
   return conflicts
-}
-
-export function evaluateGovernanceGate(
-  spend: SpendPolicyConfig,
-  gov: GovernanceRuntimeConfig,
-  ctx: GovernanceGateContext
-): GovernanceGateDecision {
-  const spendDec = evaluateSpendPolicy(spend, ctx)
-  const conflicts = detectPolicyConflicts(spend, gov)
-  const dagReasons: string[] = []
-  const dagViolated: string[] = []
-  const jurReasons: string[] = []
-  const jurViolated: string[] = []
-
-  const activePacks = gov.activeJurisdictions.map(getJurisdictionPack)
-  const minEpoch = Math.max(...activePacks.map((p) => p.minKeyEpoch), 1)
-  const requireSettled = activePacks.some((p) => p.requireSettledSpv)
-  const requireQuorum = activePacks.some((p) => p.requireQuorum)
-
-  if (requireSettled && ctx.sealed === false) {
-    jurViolated.push('policydag-settled-spv')
-    jurReasons.push('Jurisdiction rule requires settled on-chain SPV before settlement')
-  }
-
-  if (typeof ctx.offerKeyEpoch === 'number' && ctx.offerKeyEpoch < minEpoch) {
-    dagViolated.push('policydag-min-epoch')
-    dagReasons.push(`Offer signed on Epoch #${ctx.offerKeyEpoch}; active PolicyDAG requires Epoch >= #${minEpoch}`)
-  }
-
-  if (requireQuorum && ctx.priceSats >= 200 && ctx.offerQuorumSigned === false) {
-    jurViolated.push('policydag-quorum-required')
-    jurReasons.push('CH-FINMA requires multi-party quorum signature for deals >= 200 sats')
-  }
-
-  const jurs = Array.isArray(gov.activeJurisdictions) ? gov.activeJurisdictions : []
-  if (
-    ctx.offerJurisdiction &&
-    ctx.offerJurisdiction !== 'global' &&
-    !jurs.includes('global') &&
-    !jurs.includes(ctx.offerJurisdiction)
-  ) {
-    jurViolated.push('policydag-jurisdiction-mismatch')
-    jurReasons.push(`Offer jurisdiction ${getJurisdictionPack(ctx.offerJurisdiction).label} is outside active scopes`)
-  }
-
-  const combinedHash = computeCombinedPolicyHash(
-    spendDec.policyHash || spend.policyHash || '',
-    gov.activeJurisdictions,
-    gov.deprecationHorizonDays,
-    gov.quorumRequired
-  )
-
-  const spendPolicyOk = spendDec.decision === 'ALLOW'
-  const policyDagOk = dagViolated.length === 0
-  const jurisdictionOk = jurViolated.length === 0
-  const reasons = [...spendDec.reasons, ...dagReasons, ...jurReasons]
-  const violatedRules = Array.from(new Set([...spendDec.violatedRules, ...dagViolated, ...jurViolated]))
-
-  return {
-    decision: spendPolicyOk && policyDagOk && jurisdictionOk ? 'ALLOW' : 'DENY',
-    spendPolicyOk,
-    policyDagOk,
-    jurisdictionOk,
-    combinedHash,
-    reasons,
-    violatedRules,
-    conflicts
-  }
-}
-
-export interface OntologyConflictCheck {
-  consistent: boolean
-  conflictingShard?: string
-  conflictingSeq?: number
-  conflictingText?: string
-  reason?: string
-}
-
-function extractSubjectTokens(text: string): Set<string> {
-  const stop = new Set([
-    'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'before', 'after',
-    'under', 'when', 'where', 'what', 'must', 'should', 'every', 'requires', 'within',
-    'never', 'not', 'only', 'also', 'than', 'then', 'over', 'above', 'below', 'all'
-  ])
-  const matches = (text || '').toLowerCase().match(/[a-z0-9#$-]{3,}/g) ?? []
-  return new Set(matches.filter((w) => !stop.has(w) && !/^\d+$/.test(w)))
-}
-
-function extractQuantities(text: string): string[] {
-  return (text || '').match(/(\$?\d+(?:\.\d+)?\s*(?:s|sec|seconds|m|min|minutes|h|hours|d|days|mb|gb|%|sats)?|20\d\d-q[1-4])/gi) ?? []
-}
-
-export function detectOntologyConflict(
-  candidateText: string,
-  existingFragments: Array<{ shard: string; seq: number; text: string; retracted?: boolean }>
-): OntologyConflictCheck {
-  const cand = (candidateText || '').trim()
-  if (cand.length < 10) return { consistent: true }
-
-  const candTokens = extractSubjectTokens(cand)
-  if (candTokens.size < 2) return { consistent: true }
-  const candNeg = /\b(never|do not|don't|forbid|prohibit|disabled|no longer|not approved|denied)\b/i.test(cand)
-  const candQuants = extractQuantities(cand).map((q) => q.toLowerCase().replace(/\s+/g, ''))
-
-  for (const frag of existingFragments) {
-    if (frag.retracted) continue
-    const fTokens = extractSubjectTokens(frag.text)
-    let overlap = 0
-    for (const tok of candTokens) {
-      if (fTokens.has(tok)) overlap += 1
-    }
-    if (overlap < 2) continue
-
-    const fNeg = /\b(never|do not|don't|forbid|prohibit|disabled|no longer|not approved|denied)\b/i.test(frag.text)
-    if (candNeg !== fNeg && overlap >= 3) {
-      return {
-        consistent: false,
-        conflictingShard: frag.shard,
-        conflictingSeq: frag.seq,
-        conflictingText: frag.text,
-        reason: `Contradicts active memory ${frag.shard}#${frag.seq}. Update the existing note or save as Draft.`
-      }
-    }
-
-    const fQuants = extractQuantities(frag.text).map((q) => q.toLowerCase().replace(/\s+/g, ''))
-    if (candQuants.length > 0 && fQuants.length > 0 && overlap >= 2) {
-      const differing = candQuants.find((cq) => !fQuants.includes(cq))
-      const unitMatches =
-        differing &&
-        fQuants.some((fq) => {
-          const cu = differing.replace(/[\d.$]/g, '')
-          const fu = fq.replace(/[\d.$]/g, '')
-          return (cu && cu === fu) || (differing.startsWith('$') && fq.startsWith('$')) || (differing.includes('-q') && fq.includes('-q'))
-        })
-      if (differing && unitMatches) {
-        return {
-          consistent: false,
-          conflictingShard: frag.shard,
-          conflictingSeq: frag.seq,
-          conflictingText: frag.text,
-          reason: `Conflicts with ${frag.shard}#${frag.seq} (${differing}). Update the existing note or save as Draft.`
-        }
-      }
-    }
-  }
-
-  return { consistent: true }
-}
-
-export interface AutomatonStep {
-  state: 'q0_init' | 'q1_recall' | 'q2_policy' | 'q3_derive' | 'q_accept' | 'q_reject'
-  label: string
-  status: 'done' | 'active' | 'rejected'
-  detail: string
-  blockHeight?: number
-}
-
-export function buildAutomatonTrace(opts: {
-  grounded: boolean
-  clearanceLabel: string
-  spvStrict: boolean
-  citationsCount: number
-  proofMode?: 'exact' | 'derivation'
-  blockHeight?: number
-}): AutomatonStep[] {
-  const proofDesc =
-    opts.proofMode === 'derivation' ? 'Mangle OWL 2 RL derivation' : 'Exact canonical citation check'
-
-  return [
-    {
-      state: 'q0_init',
-      label: 'q₀ Init',
-      status: 'done',
-      detail: `Caller ${opts.clearanceLabel} · ${opts.spvStrict ? 'Settled SPV' : 'Drafts allowed'}`
-    },
-    {
-      state: 'q1_recall',
-      label: 'q₁ Recall',
-      status: 'done',
-      detail: `${opts.citationsCount} eligible ${opts.citationsCount === 1 ? 'memory' : 'memories'}`
-    },
-    {
-      state: 'q2_policy',
-      label: 'q₂ Policy',
-      status: 'done',
-      detail: 'PolicyDAG and clearance verified'
-    },
-    {
-      state: 'q3_derive',
-      label: 'q₃ Verify',
-      status: 'done',
-      detail: proofDesc,
-      blockHeight: opts.blockHeight
-    },
-    opts.grounded
-      ? {
-          state: 'q_accept',
-          label: 'q_accept',
-          status: 'done',
-          detail: 'Receipt committed to Decision Chain',
-          blockHeight: opts.blockHeight
-        }
-      : {
-          state: 'q_reject',
-          label: 'q_reject',
-          status: 'rejected',
-          detail: 'Fail-closed · ungrounded output'
-        }
-  ]
-}
-
-export interface DerivationStepView {
-  step: number
-  rule: string
-  premiseRef: string
-  premiseBlock?: number
-  conclusion: string
-  causalClosed: boolean
-}
-
-export function buildDerivationSteps(
-  answer: string,
-  sources: CitedSource[],
-  conclusionBlock?: number
-): DerivationStepView[] {
-  if (!sources.length) return []
-  const tipBlock = conclusionBlock ?? Math.max(...sources.map((s) => s.blockHeight ?? 894127), 894127)
-  const steps: DerivationStepView[] = sources.map((src, idx) => {
-    const pBlock = src.blockHeight ?? 894125
-    return {
-      step: idx + 1,
-      rule: idx === 0 ? 'owl2rl:anchored_premise' : 'mangle:conjunctive_join',
-      premiseRef: `${src.shard}#${src.seq}`,
-      premiseBlock: pBlock,
-      conclusion: (src.matchedQuote || src.snippet || answer).slice(0, 120),
-      causalClosed: pBlock <= tipBlock
-    }
-  })
-
-  if (sources.length > 1) {
-    steps.push({
-      step: steps.length + 1,
-      rule: 'mangle:grounded_entailment (τ_premise ≤ τ_conclusion)',
-      premiseRef: sources.map((s) => `${s.shard}#${s.seq}`).join(' ∧ '),
-      premiseBlock: tipBlock,
-      conclusion: answer.slice(0, 140),
-      causalClosed: steps.every((s) => s.causalClosed)
-    })
-  }
-  return steps
-}
-
-export function modalityLabel(modality?: MemoryModality): string {
-  if (modality === 'hypothesis') return 'Draft'
-  if (modality === 'obligation') return 'Rule'
-  return 'Fact'
-}
-
-export function projectFragmentsAtBlock(
-  fragments: FeedFragment[],
-  atBlock: number | null
-): FeedFragment[] {
-  if (!atBlock) return fragments
-  return fragments
-    .filter((f) => {
-      const createdBlock = f.blockHeight ?? Number.MAX_SAFE_INTEGER
-      return createdBlock <= atBlock
-    })
-    .map((f) => {
-      if (f.retracted && typeof f.retractedAtBlock === 'number' && f.retractedAtBlock > atBlock) {
-        return { ...f, retracted: false }
-      }
-      return f
-    })
 }

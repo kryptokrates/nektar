@@ -1,0 +1,6 @@
+::ILANG::v5.0
+# CH-FINMA Formal Jurisdiction Compliance Pack (L0 PolicyDAG)
+::BOUNDARY{id:FINMA_SETTLED_SPV|jurisdiction:CH_FINMA|require_spv:true|never:unsettled SPV proof under CH-FINMA}
+::BOUNDARY{id:FINMA_EPOCH_FLOOR|jurisdiction:CH_FINMA|min_epoch:3|never:stale key epoch below 3 under CH-FINMA}
+::BOUNDARY{id:FINMA_QUORUM|jurisdiction:CH_FINMA|require_quorum:true|never:unsigned quorum operation under CH-FINMA}
+::BOUNDARY{id:FINMA_MAX_TIER_25|jurisdiction:CH_FINMA|max_tier:25|never:external disclosure above clearance L25 under CH-FINMA}

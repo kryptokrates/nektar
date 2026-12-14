@@ -59,8 +59,18 @@
     return esc.kind === 'door_unlock'
   }
 
+  function isILangEscalation(esc: EscalationRecord): boolean {
+    return esc.kind === 'ilang_judge'
+  }
+
   function triggerHeadline(esc: EscalationRecord): string {
     switch (esc.escalationKind) {
+      case 'ilang_m3':
+        return 'iLang M3 · Per-Item Confirmation Required'
+      case 'ilang_m5':
+        return 'iLang M5 · Insufficient Evidence / Ask Human'
+      case 'ilang_m6':
+        return 'iLang M6 · Outside Agent Authority / Defer'
       case 'top_door':
         return 'Crown-Jewel Top Door'
       case 'top_door_and_unsigned_handoff':
@@ -79,9 +89,16 @@
   }
 
   const hasDoorItems = $derived(pending.some((e) => e.kind === 'door_unlock'))
-  const hasSpendItems = $derived(pending.some((e) => e.kind !== 'door_unlock'))
+  const hasILangItems = $derived(pending.some((e) => e.kind === 'ilang_judge'))
+  const hasSpendItems = $derived(pending.some((e) => e.kind !== 'door_unlock' && e.kind !== 'ilang_judge'))
   const queueNoun = $derived(
-    hasDoorItems && hasSpendItems ? 'Approval' : hasDoorItems ? 'Door Unlock' : 'Spend'
+    [hasDoorItems, hasILangItems, hasSpendItems].filter(Boolean).length > 1
+      ? 'Approval'
+      : hasILangItems
+        ? 'iLang Judgment'
+        : hasDoorItems
+          ? 'Door Unlock'
+          : 'Spend'
   )
 
   function minutesRemaining(expiresAt: number): string {
@@ -104,6 +121,12 @@
             txid
           }
           toast.success('Door unlock approved after revocation & Rulebook re-check')
+        } else if (isILangEscalation(esc)) {
+          outcomeSuccess = {
+            title: `Approved single-use iLang referral for ${esc.destSummary}`,
+            txid
+          }
+          toast.success('iLang referral approved after PolicyDAG & Rulebook Check-1 re-check')
         } else {
           outcomeSuccess = {
             title: `Approved and executed ${fmtSatsLabel(esc.amountSats)} spend`,
@@ -114,7 +137,13 @@
       } else if (res.failure) {
         outcomeFailure = res.failure
         if (res.failure.class === 'permission-denied') {
-          toast.info(isDoorEscalation(esc) ? 'Door unlock request declined' : 'Spend request declined')
+          toast.info(
+            isDoorEscalation(esc)
+              ? 'Door unlock request declined'
+              : isILangEscalation(esc)
+                ? 'iLang referral declined'
+                : 'Spend request declined'
+          )
         } else if (res.failure.class === 'uncertain-delivery') {
           toast.warning('Broadcast outcome unknown — check transaction before retrying')
         } else {
@@ -181,7 +210,9 @@
                 Approval Needed · {pending.length} Held {queueNoun} {pending.length === 1 ? 'Request' : 'Requests'}
               </div>
               <p class="mt-0.5 mb-0 text-[14px] text-[var(--ink2)]">
-                {#if hasDoorItems && !hasSpendItems}
+                {#if hasILangItems && !hasDoorItems && !hasSpendItems}
+                  Held without issuing a <code class="font-mono">PROVEN</code> receipt. Approving re-checks <code class="font-mono">PolicyDAG</code>, <code class="font-mono">RulesRoot</code>, and <code class="font-mono">RevocationSMTRoot</code> before granting a single-use approval.
+                {:else if hasDoorItems && !hasSpendItems}
                   Held without decrypting <code class="font-mono">bsecret://</code> secrets. Approving re-checks device <code class="font-mono">RevocationSMTRoot</code> and L0 Rulebook prohibitions before issuing a 5-minute single-use grant.
                 {:else}
                   Held without signing or moving funds. Approving re-checks all spending limits, freeze status, and Rulebook rules from the start before broadcast.
@@ -206,7 +237,11 @@
                 <div class="min-w-0 space-y-1">
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="text-[15px] font-semibold text-[var(--ink)]">
-                      {isDoorEscalation(esc) ? `Unlock ${esc.destSummary}` : fmtSatsLabel(esc.amountSats)}
+                      {isDoorEscalation(esc)
+                        ? `Unlock ${esc.destSummary}`
+                        : isILangEscalation(esc)
+                          ? `Adjudicate ${esc.destSummary}`
+                          : fmtSatsLabel(esc.amountSats)}
                     </span>
                     <span class="rounded-full border border-[var(--amber-line)] bg-[var(--amber-soft)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--amber-ink)]">
                       {triggerHeadline(esc)}
@@ -215,6 +250,12 @@
                   {#if isDoorEscalation(esc)}
                     <p class="m-0 text-[13px] text-[var(--mut)] break-words">
                       {#if esc.vaultId}Vault <strong>{esc.vaultId}</strong> · {/if}Device <span class="mono">{shortHash(esc.originToken, 8, 6)}</span>
+                      {#if esc.escalationReason} · {esc.escalationReason}{/if}
+                    </p>
+                  {:else if isILangEscalation(esc)}
+                    <p class="m-0 text-[13px] text-[var(--mut)] break-words">
+                      Rulebook <strong>{esc.shard || 'default'}</strong>
+                      {#if esc.originToken} · Actor <span class="mono">{shortHash(esc.originToken, 8, 6)}</span>{/if}
                       {#if esc.escalationReason} · {esc.escalationReason}{/if}
                     </p>
                   {:else}

@@ -1,0 +1,5 @@
+::ILANG::v5.0
+# US-SOC2 Formal Jurisdiction Compliance Pack (L0 PolicyDAG)
+::BOUNDARY{id:SOC2_SETTLED_SPV|jurisdiction:US_SOC2|require_spv:true|never:unsettled SPV proof under US-SOC2}
+::BOUNDARY{id:SOC2_EPOCH_FLOOR|jurisdiction:US_SOC2|min_epoch:2|never:stale key epoch below 2 under US-SOC2}
+::BOUNDARY{id:SOC2_MAX_TIER_50|jurisdiction:US_SOC2|max_tier:50|never:external disclosure above clearance L50 under US-SOC2}

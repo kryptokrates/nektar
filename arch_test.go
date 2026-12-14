@@ -20,7 +20,8 @@ var packageLayer = map[string]int{
 	// Layer 0: foundational Robot Judge capability manifest.
 	"capmanifest": 0,
 
-	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, spend policy.
+	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, spend policy, iLang compiler packs.
+	"ilangpack":   1,
 	"policy":      1,
 	"reasoning":   1,
 	"render":      1,
@@ -184,8 +185,8 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 					t.Errorf("%s: forbidden dependency %q (violates Robot Judge purity boundary)", relPath, p)
 				}
 			}
-			// Glass Wall invariant: formal logic, policy, render, capmanifest, spendpolicy, and offline verifycore packages must never make outbound HTTP calls.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "spendpolicy") && p == "net/http" {
+			// Glass Wall invariant: formal logic, policy, render, capmanifest, spendpolicy, ilangpack, and offline verifycore packages must never make outbound HTTP calls.
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "spendpolicy" || pkg == "ilangpack") && p == "net/http" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal/offline core internal/%s", relPath, pkg)
 			}
 			if pkg == "verifycore" && (p == "github.com/lightwebinc/bdns" || strings.HasPrefix(p, "github.com/lightwebinc/bdns/")) {

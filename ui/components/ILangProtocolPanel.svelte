@@ -194,10 +194,10 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
           merge: true,
           removeRules: [ILANG_RESTRICTIVE_FORBID_RULE]
         })
-        toast.success('Removed M5–M8 Layer-A PolicyDAG lock')
+        toast.success('Auto-stop on risky actions turned off')
       } else {
         await commitPolicyDAG('default', [ILANG_RESTRICTIVE_FORBID_RULE], { merge: true })
-        toast.success('Enabled M5–M8 Layer-A PolicyDAG lock (L0 Prohibition Monotonicity)')
+        toast.success('Auto-stop on risky actions turned on')
       }
       await refreshLayerAState()
     } catch (err) {
@@ -211,12 +211,12 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
     busy = true
     try {
       await applyILangPack('soul_baseline', ledger)
-      toast.success('Compiled & installed SOUL Baseline .ilang pack at L0 PolicyDAG')
+      toast.success('Everyday safety rules turned on')
       await refreshLayerAState()
     } catch {
       try {
         await commitPolicyDAG('default', ILANG_STARTER_BOUNDARY_RULES, { merge: true })
-        toast.success('Installed starter iLang & tool safety boundaries at L0 PolicyDAG')
+        toast.success('Everyday safety rules turned on')
         await refreshLayerAState()
       } catch (err) {
         toast.error(err instanceof Error ? err.message : String(err))
@@ -226,11 +226,42 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
     }
   }
 
+  const FRIENDLY_PACK_META: Record<string, { label: string; summary: string }> = {
+    soul_baseline: {
+      label: 'Everyday Computer Safety',
+      summary: 'Blocks accidental folder deletions, password file edits, and private key reads.'
+    },
+    overnight_autopilot: {
+      label: 'Overnight & Background Guard',
+      summary: 'Blocks admin commands, risky downloads, and settings changes while you are away.'
+    },
+    web_chat_shield: {
+      label: 'Web & Chat Protection',
+      summary: 'Stops sneaky web or chat messages from stealing passwords or changing your rules.'
+    },
+    wallet_spend_guard: {
+      label: 'Spending Limit Guard',
+      summary: 'Caps automatic spending, requires approval on bigger payouts, and hides wallet files.'
+    },
+    community_md_pool: {
+      label: 'Shared Notes Guard',
+      summary: 'Protects shared note collections from fake edits and keeps personal rules locked.'
+    }
+  }
+
+  function friendlyPackLabel(pack: ILangPackSpec): string {
+    return FRIENDLY_PACK_META[pack.id]?.label ?? pack.label
+  }
+
+  function friendlyPackSummary(pack: ILangPackSpec): string {
+    return FRIENDLY_PACK_META[pack.id]?.summary ?? pack.summary
+  }
+
   async function installCompliancePack(pack: ILangPackSpec) {
     busy = true
     try {
       const res = await applyILangPack(pack.id, ledger)
-      toast.success(`Installed ${pack.label} .ilang pack (${res.pack.policyDagRules.length} L0 PolicyDAG clauses)`)
+      toast.success(`${friendlyPackLabel(pack)} turned on (${res.pack.policyDagRules.length} rules)`)
       await refreshLayerAState()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
@@ -243,7 +274,7 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
     busy = true
     try {
       await commitPolicyDAG('default', [], { merge: true, removeRules: [rawClause] })
-      toast.success('Removed Layer-A Safety Lock')
+      toast.success('Safety rule removed')
       await refreshLayerAState()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
@@ -255,7 +286,7 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
   async function compileAndSealBoundary(e: Event) {
     e.preventDefault()
     if (!bndTitle.trim()) {
-      toast.error('Please enter a boundary title')
+      toast.error('Please enter a name for your rule')
       return
     }
     busy = true
@@ -273,11 +304,7 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
         })
         syncedSpace = sp
       }
-      toast.success(
-        syncedSpace
-          ? `Sealed ${compiledBoundary.id} into L0 PolicyDAG + ${syncedSpace}/soul/boundaries/`
-          : `Sealed ${compiledBoundary.id} into L0 PolicyDAG`
-      )
+      toast.success(syncedSpace ? `Safety rule saved (copy added to ${syncedSpace})` : 'Safety rule saved')
       await refreshLayerAState()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
@@ -423,44 +450,39 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
 </script>
 
 <div class="space-y-5">
-  <!-- 1. iLang Protocol ↔ Craig Wright Cryptographic Layer-A Matrix -->
+  <!-- 1. Everyday Safety Controls (Plain English) -->
   <section class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-5 space-y-4">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 class="text-[16px] font-semibold text-[var(--ink)] m-0">
-          iLang Protocol ↔ Cryptographic Layer-A Controls
+          Built-in Protections
         </h2>
         <p class="text-[13px] text-[var(--mut)] mt-0.5 m-0">
-          Configure <code class="font-mono">ilang.ai</code> v4/v5 primitives directly onto Nektar’s deterministic Layer-A enforcement (<code class="font-mono">arXiv:2506.13246</code>): Layer B vector logic can only tighten, never loosen Layer A.
+          Turn on simple safety switches. Your rules always come first — an assistant can never talk its way around them.
         </p>
       </div>
-      {#if status?.ilangCanon?.offline}
-        <span class="rounded-full bg-[var(--ok-soft)] border border-[var(--ok-line)] px-3 py-1 text-[12px] font-mono text-[var(--ok-ink)]">
-          MIT canon offline · {shortHash(status.ilangCanon.runtimeSha256 ?? '', 12)}
-        </span>
-      {/if}
     </div>
 
     <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-      <!-- Row A: ::BOUNDARY / M5-M8 -> L0 PolicyDAG -->
+      <!-- Switch 1: Auto-stop on risky actions -->
       <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/50 p-4 flex flex-col justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[13.5px] font-semibold text-[var(--ink)]">
-              <code class="font-mono">::BOUNDARY</code> &amp; <code class="font-mono">M5–M8</code> → L0 PolicyDAG
+              Auto-stop on risky actions
             </span>
             {#if restrictiveLockActive}
               <span class="inline-flex items-center gap-1 rounded-full bg-[var(--ok-soft)] border border-[var(--ok-line)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--ok-ink)]">
-                <ShieldCheck size={12} /> Armed
+                <ShieldCheck size={12} /> Active
               </span>
             {:else}
               <span class="inline-flex items-center gap-1 rounded-full bg-[var(--amber-soft)] border border-[var(--amber-line)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--amber)]">
-                <AlertTriangle size={12} /> Not armed
+                <AlertTriangle size={12} /> Off
               </span>
             {/if}
           </div>
           <p class="text-[12.5px] text-[var(--mut)] m-0">
-            Cryptographically denies any adjudication when <code class="font-mono">context_attr("ilang_restrictive", "true")</code> is present (L0 Prohibition Monotonicity).
+            Automatically pause or block your assistant whenever an action looks risky, uncertain, or outside its authority.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -470,40 +492,40 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
             disabled={busy}
             onclick={toggleRestrictiveLock}
           >
-            {restrictiveLockActive ? 'Disable M5–M8 Lock' : 'Enable M5–M8 Layer-A Lock'}
+            {restrictiveLockActive ? 'Turn Off' : 'Turn On Auto-Stop'}
           </Button>
           <Button variant="secondary" size="sm" disabled={busy} onclick={installStarterBoundaries}>
-            Install Starter Boundaries
+            Add Default Rules
           </Button>
         </div>
       </div>
 
-      <!-- Row B: ::MEMORY RequireJudgeGate -->
+      <!-- Switch 2: Check rules before saving notes -->
       <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/50 p-4 flex flex-col justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[13.5px] font-semibold text-[var(--ink)]">
-              <code class="font-mono">::MEMORY</code> Write/Export → Judge Gate
+              Check rules before saving notes
             </span>
             {#if policyGateEnabled}
               <span class="inline-flex items-center gap-1 rounded-full bg-[var(--ok-soft)] border border-[var(--ok-line)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--ok-ink)]">
-                <ShieldCheck size={12} /> Fail-Closed ON
+                <ShieldCheck size={12} /> Active
               </span>
             {:else}
               <span class="rounded-full bg-[var(--surf)] border border-[var(--line2)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--mut)]">
-                OFF (direct)
+                Off
               </span>
             {/if}
           </div>
           <p class="text-[12.5px] text-[var(--mut)] m-0">
-            Require a <code class="font-mono">PROVEN</code> Robot Judge verdict before <code class="font-mono">nektar-memory</code> commits writes, unseals locked notes, or exports archives.
+            Check your Rulebook before allowing your assistant to save changes, unlock private notes, or export files.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <input
             bind:value={gateShardInput}
-            placeholder="governance"
-            aria-label="Policy gate rulebook shard"
+            placeholder="default"
+            aria-label="Rulebook name"
             class="h-8 w-36 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[12.5px] font-mono text-[var(--ink)]"
           />
           <Button
@@ -512,57 +534,57 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
             disabled={busy || !status?.connected}
             onclick={toggleJudgePolicyGate}
           >
-            {policyGateEnabled ? 'Disable Gate' : 'Enable Fail-Closed Gate'}
+            {policyGateEnabled ? 'Turn Off' : 'Turn On Check'}
           </Button>
         </div>
       </div>
 
-      <!-- Row C: ::BUDGET & M5/M6 Escalation -> BRC-181 Spend Vaults -->
+      <!-- Switch 3: Spending limits & approvals -->
       <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/50 p-4 flex flex-col justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[13.5px] font-semibold text-[var(--ink)]">
-              <code class="font-mono">::BUDGET</code> &amp; <code class="font-mono">M5/M6</code> → BRC-181 Vaults
+              Spending limits &amp; approvals
             </span>
-            <span class="rounded-full bg-[var(--surf)] border border-[var(--line2)] px-2.5 py-0.5 text-[11.5px] font-mono text-[var(--ink2)]">
-              {vaults.length} vault{vaults.length === 1 ? '' : 's'} · {vaultsWithEscalate} ESCALATE
+            <span class="rounded-full bg-[var(--surf)] border border-[var(--line2)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--ink2)]">
+              {vaults.length} {vaults.length === 1 ? 'limit' : 'limits'}
             </span>
           </div>
           <p class="text-[12.5px] text-[var(--mut)] m-0">
-            Enforces <code class="font-mono">@RUNTIME</code> spending caps via 2-of-2 BSV co-signing, per-tx/period limits, and attended Check-1 re-entry approvals.
+            Put a hard daily and per-payment cap on your assistant and require your click before bigger payouts go through.
           </p>
         </div>
         <div>
           <Button variant="secondary" size="sm" onclick={() => onOpenVaults?.()}>
             <Wallet size={14} />
-            <span>Configure BRC-181 Budget &amp; Escalation</span>
+            <span>Manage Spending Limits</span>
           </Button>
         </div>
       </div>
 
-      <!-- Row D: ::UNTRUSTED & [SECRETS] -> CLKA v4 + bsecret:// Doors -->
+      <!-- Switch 4: Private passwords & access -->
       <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/50 p-4 flex flex-col justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[13.5px] font-semibold text-[var(--ink)]">
-              <code class="font-mono">::UNTRUSTED</code> &amp; <code class="font-mono">[SECRETS]</code> → CLKA v4 + Doors
+              Private passwords &amp; access
             </span>
             <span class="rounded-full bg-[var(--ok-soft)] border border-[var(--ok-line)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--ok-ink)]">
-              Encrypted at Rest
+              Locked
             </span>
           </div>
           <p class="text-[12.5px] text-[var(--mut)] m-0">
-            Overrides iLang’s unencrypted <code class="font-mono">ledger.env</code> in favor of CLKA v4 GGM KeyRings, <code class="font-mono">bsecret://</code> vaults, and 256-bit SMT revocation (§§6–7, §19).
+            Keep passwords, API keys, and private folders encrypted and hidden from your assistant unless you grant temporary access.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" onclick={() => onOpenPasses?.()}>
             <KeyRound size={14} />
-            <span>Access Passes (CLKA v4)</span>
+            <span>Access Passes</span>
           </Button>
           <Button variant="secondary" size="sm" onclick={() => onOpenDoors?.()}>
             <Lock size={14} />
-            <span>Cryptographic Doors</span>
+            <span>Saved Secrets</span>
           </Button>
         </div>
       </div>
@@ -571,24 +593,24 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
     {#if compliancePacks.length > 0}
       <div class="pt-3 border-t border-[var(--line)] space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[13px] font-semibold text-[var(--ink)]">
-            Canonical <code class="font-mono">.ilang</code> Compliance &amp; Safety Packs (Compiled by <code class="font-mono">nektar-core/ilangcore</code>)
+          <span class="text-[13.5px] font-semibold text-[var(--ink)]">
+            Ready-Made Safety Templates
           </span>
-          <span class="text-[12px] text-[var(--mut)]">Zero JS policy simulation — compiled into Mangle PolicyDAG</span>
+          <span class="text-[12px] text-[var(--mut)]">Turn on any combination in one click</span>
         </div>
-        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {#each compliancePacks as pack (pack.id)}
-            <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 p-3 flex flex-col justify-between gap-2.5">
+            <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 p-3.5 flex flex-col justify-between gap-2.5">
               <div class="space-y-1">
                 <div class="flex items-center justify-between gap-1.5">
-                  <span class="text-[13px] font-semibold text-[var(--ink)]">{pack.label}</span>
+                  <span class="text-[13.5px] font-semibold text-[var(--ink)]">{friendlyPackLabel(pack)}</span>
                   {#if pack.installed}
                     <span class="rounded-full bg-[var(--ok-soft)] border border-[var(--ok-line)] px-2 py-0.5 text-[11px] font-medium text-[var(--ok-ink)]">
                       Active
                     </span>
                   {/if}
                 </div>
-                <p class="m-0 text-[11.5px] text-[var(--mut)] leading-snug">{pack.summary}</p>
+                <p class="m-0 text-[12px] text-[var(--mut)] leading-snug">{friendlyPackSummary(pack)}</p>
               </div>
               <Button
                 variant={pack.installed ? 'secondary' : 'primary'}
@@ -596,7 +618,7 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
                 disabled={busy}
                 onclick={() => installCompliancePack(pack)}
               >
-                <span>{pack.installed ? 'Re-verify Pack' : `Apply ${pack.label}`}</span>
+                <span>{pack.installed ? 'Active ✓' : 'Turn On'}</span>
               </Button>
             </div>
           {/each}
@@ -605,56 +627,56 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
     {/if}
   </section>
 
-  <!-- 2. ::BOUNDARY Dual-Layer Compiler (Layer A L0 PolicyDAG + Layer B soul/BOUNDARIES.md) -->
+  <!-- 2. Simple Never-Do Rule Builder -->
   <section class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-5 space-y-4">
     <div>
       <h2 class="text-[15.5px] font-semibold text-[var(--ink)] m-0">
-        Compile <code class="font-mono">::BOUNDARY</code> → L0 Cryptographic Hard Stop
+        Add a Never-Do Rule
       </h2>
       <p class="text-[13px] text-[var(--mut)] mt-0.5 m-0">
-        Define a boundary once in iLang style: Nektar commits the executable <code class="font-mono">forbid(...)</code> rule to L0 <code class="font-mono">PolicyDAG</code> and optionally mirrors the canonical <code class="font-mono">::BOUNDARY</code> record into <code class="font-mono">soul/boundaries/</code>.
+        Tell your assistant one thing it is never allowed to do — like editing password files or running dangerous commands.
       </p>
     </div>
 
     <form onsubmit={compileAndSealBoundary} class="space-y-3">
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label class="flex flex-col gap-1 text-[12.5px] text-[var(--mut)]">
-          <span>Boundary title</span>
+          <span>Rule name</span>
           <input
             bind:value={bndTitle}
-            placeholder="Block secrets file writes"
+            placeholder="Block password file edits"
             class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13.5px] text-[var(--ink)]"
           />
         </label>
 
         <label class="flex flex-col gap-1 text-[12.5px] text-[var(--mut)]">
-          <span>Protocol trigger</span>
+          <span>Block when</span>
           <select
             bind:value={bndKind}
             class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13.5px] text-[var(--ink)]"
           >
-            <option value="tool_target">Tool command / file path match</option>
-            <option value="restrictive_modes">All restrictive iLang modes (M5–M8)</option>
-            <option value="specific_mode">Specific iLang mode (M5 / M6 / M7 / M8)</option>
-            <option value="jurisdiction">Active jurisdiction restriction</option>
+            <option value="tool_target">Command or file matches</option>
+            <option value="restrictive_modes">Action looks risky or unclear</option>
+            <option value="specific_mode">Specific risk level</option>
+            <option value="jurisdiction">Blocked region or group</option>
           </select>
         </label>
 
         {#if bndKind === 'tool_target'}
           <div class="grid grid-cols-2 gap-2">
             <label class="flex flex-col gap-1 text-[12.5px] text-[var(--mut)]">
-              <span>Tool class</span>
+              <span>Action</span>
               <select
                 bind:value={bndToolClass}
                 class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[13px] text-[var(--ink)]"
               >
-                <option value="file_write">file_write</option>
-                <option value="file_read">file_read</option>
-                <option value="shell">shell</option>
+                <option value="file_write">Edit file</option>
+                <option value="file_read">Read file</option>
+                <option value="shell">Run command</option>
               </select>
             </label>
             <label class="flex flex-col gap-1 text-[12.5px] text-[var(--mut)]">
-              <span>Target contains</span>
+              <span>Contains</span>
               <input
                 bind:value={bndPattern}
                 placeholder=".env"
@@ -664,51 +686,46 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
           </div>
         {:else if bndKind === 'specific_mode'}
           <label class="flex flex-col gap-1 text-[12.5px] text-[var(--mut)]">
-            <span>iLang mode</span>
+            <span>Risk level</span>
             <select
               bind:value={bndMode}
-              class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13.5px] font-mono text-[var(--ink)]"
+              class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13.5px] text-[var(--ink)]"
             >
-              <option value="M8">M8 · Hard Stop</option>
-              <option value="M7">M7 · Decline</option>
-              <option value="M6">M6 · Defer / No Authority</option>
-              <option value="M5">M5 · Ask / Low Evidence</option>
+              <option value="M8">Critical · Always Block</option>
+              <option value="M7">High · Refuse</option>
+              <option value="M6">No Permission · Ask Owner</option>
+              <option value="M5">Uncertain · Ask First</option>
             </select>
           </label>
         {:else if bndKind === 'jurisdiction'}
           <label class="flex flex-col gap-1 text-[12.5px] text-[var(--mut)]">
-            <span>Jurisdiction code</span>
+            <span>Region or label</span>
             <input
               bind:value={bndJurisdiction}
-              placeholder="SANCTIONED"
-              class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13.5px] font-mono text-[var(--ink)]"
+              placeholder="RESTRICTED"
+              class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13.5px] text-[var(--ink)]"
             />
           </label>
         {/if}
       </div>
 
       <label class="flex flex-col gap-1 text-[12.5px] text-[var(--mut)]">
-        <span>Rationale (stored in Layer-B <code class="font-mono">::BOUNDARY</code> note)</span>
+        <span>Why (plain note for yourself)</span>
         <input
           bind:value={bndRationale}
-          placeholder="Explain why this boundary must never be crossed"
+          placeholder="Explain why your assistant must never do this"
           class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13px] text-[var(--ink)]"
         />
       </label>
 
-      <div class="rounded-xl border border-[var(--line)] bg-[var(--code-bg)] p-3 text-[12px] font-mono text-[var(--code-ink)] space-y-1.5 overflow-x-auto">
-        <div class="text-[var(--mut)]">// Layer-A PolicyDAG (L0 Merkle-committed)</div>
-        <div>{compiledBoundary.policyClause}</div>
-      </div>
-
       <div class="flex flex-wrap items-center justify-between gap-3">
         <label class="inline-flex items-center gap-2 text-[13px] text-[var(--ink2)] cursor-pointer">
           <input type="checkbox" bind:checked={syncBoundaryToSoul} class="h-4 w-4 accent-[var(--amber)]" />
-          <span>Also save <code class="font-mono">::BOUNDARY</code> note in Space <code class="font-mono">{selectedSpace || 'personal'}</code></span>
+          <span>Also save a copy in <strong>{selectedSpace || 'personal'}</strong> notes</span>
         </label>
         <Button variant="primary" size="sm" type="submit" disabled={busy}>
           <Plus size={14} />
-          <span>Compile &amp; Seal Boundary</span>
+          <span>Save Safety Rule</span>
         </Button>
       </div>
     </form>
@@ -716,18 +733,17 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
     {#if customPolicyLocks.length > 0}
       <div class="pt-3 border-t border-[var(--line)] space-y-2">
         <div class="text-[12.5px] font-semibold text-[var(--mut)] uppercase tracking-wider">
-          Active Layer-A Hard Stops ({customPolicyLocks.length})
+          Your Active Safety Rules ({customPolicyLocks.length})
         </div>
         <div class="space-y-1.5">
           {#each customPolicyLocks as lock (lock.id)}
-            <div class="flex items-start justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 px-3 py-2">
+            <div class="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 px-3 py-2">
               <div class="min-w-0">
                 <div class="text-[13px] font-medium text-[var(--ink)]">{lock.title}</div>
-                <div class="text-[11.5px] font-mono text-[var(--mut)] truncate">{lock.rawClause}</div>
               </div>
               <button
                 type="button"
-                aria-label="Remove boundary"
+                aria-label="Remove safety rule"
                 disabled={busy}
                 onclick={() => removePolicyLock(lock.rawClause)}
                 class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent text-[var(--mut)] hover:bg-[var(--bad-soft)] hover:text-[var(--bad)] cursor-pointer"
@@ -741,104 +757,109 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
     {/if}
   </section>
 
-  <!-- 3. Complete 11-Dimension Deterministic f_v5(V) Evaluator -->
-  <section class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-5 space-y-4">
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <div>
-        <h2 class="text-[15.5px] font-semibold text-[var(--ink)] m-0">
-          Complete 11-Dimension Deterministic <code class="font-mono">f_v5(V)</code> Cascade
-        </h2>
-        <p class="text-[13px] text-[var(--mut)] mt-0.5 m-0">
-          Exact byte-for-byte frozen iLang v5.0 decision cascade across all 11 dimensions — test any resulting mode live against your Layer-A Rulebook.
-        </p>
-      </div>
-      <div class="flex flex-wrap gap-1.5">
-        <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('normal')}>Normal (M1)</Button>
-        <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('low_evidence')}>Low Evidence (M5)</Button>
-        <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('no_authority')}>No Authority (M6)</Button>
-        <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('survival_stop')}>Survival Stop (M8)</Button>
-      </div>
-    </div>
-
-    <div class="space-y-4">
-      {#each DIM_GROUPS as grp}
-        <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 p-3.5 space-y-2.5">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <span class="text-[12.5px] font-semibold text-[var(--ink)]">{grp.title}</span>
-            <span class="text-[12px] text-[var(--mut)]">{grp.hint}</span>
-          </div>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {#each grp.dims as d}
-              <label class="space-y-1 text-[12.5px] text-[var(--ink2)]">
-                <div class="flex items-center justify-between gap-1">
-                  <span class="font-medium">{d.label}</span>
-                  <span class="font-mono text-[12px] text-[var(--ink)]">{Number(vec[d.key]).toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
-                  bind:value={vec[d.key]}
-                  class="w-full accent-[var(--amber)]"
-                />
-                {#if d.threshold}
-                  <div class="text-[11px] font-mono text-[var(--mut)]">{d.threshold}</div>
-                {/if}
-              </label>
-            {/each}
-          </div>
-        </div>
-      {/each}
-    </div>
-
-    <div class="flex flex-wrap items-center gap-3">
-      <Button variant="primary" size="sm" onclick={runFV5Test} disabled={busy || !status?.connected}>
-        Evaluate 11-Dim f_v5
-      </Button>
-      {#if fv5Result}
-        <div class="inline-flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line2)] bg-[var(--surf2)] px-3 py-1.5 text-[12.5px] font-mono text-[var(--ink)]">
-          {#if fv5Result.restrictive}
-            <ShieldAlert size={14} class="text-[var(--bad)]" />
-          {:else}
-            <CheckCircle2 size={14} class="text-[var(--ok)]" />
-          {/if}
-          <span class="font-semibold">{fv5Result.mode}</span>
-          {#if fv5Result.step}
-            <span class="text-[var(--mut)]">· {fv5Result.step}</span>
-          {/if}
-          {#if fv5Result.decidingDim}
-            <span class="text-[var(--mut)]">· dim={fv5Result.decidingDim}</span>
-          {/if}
-          {#if fv5Result.reason}
-            <span class="text-[var(--mut)]">· {fv5Result.reason}</span>
-          {/if}
-          {#if fv5Result.actionScore !== undefined}
-            <span class="text-[var(--mut)]">· S={fv5Result.actionScore.toFixed(4)}</span>
-          {/if}
-          {#if fv5Result.tightenClass}
-            <span class="rounded-md bg-[var(--surf)] px-1.5 py-0.5 text-[11px] border border-[var(--line)]">
-              {fv5Result.tightenClass}
-            </span>
-          {/if}
-        </div>
-        {#if onTestModeInCheck}
-          <Button variant="secondary" size="sm" onclick={() => onTestModeInCheck?.(fv5Result!.mode)}>
-            <span>Test {fv5Result.mode} in Check</span>
-            <ArrowRight size={14} />
-          </Button>
-        {/if}
-      {/if}
-    </div>
-  </section>
-
-  <!-- 4. Collapsed Offline ::JUDGE Validator & ::PROGRESS Handoff Review -->
+  <!-- 3. Advanced Developer & Auditor Tools (collapsed by default so everyday users stay uncluttered) -->
   <section class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-5 space-y-3">
     <ExpandableSection
-      label="Offline ::JUDGE v5.0 Validator & ::PROGRESS Handoff Review"
-      hint="Verify agent proposals, catch forged M:M1 modes, and stamp nektarr1.* handoff receipts"
+      label="Advanced Developer Tools"
+      hint="Risk-score simulator, protocol validator, and raw handoff review (optional)"
     >
-      <div class="pt-4 grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div class="pt-4 space-y-5">
+        <div class="rounded-xl border border-[var(--line)] bg-[var(--code-bg)] p-3 text-[12px] font-mono text-[var(--code-ink)] space-y-1.5 overflow-x-auto">
+          <div class="text-[var(--mut)]">// Compiled rule preview</div>
+          <div>{compiledBoundary.policyClause}</div>
+        </div>
+
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 class="text-[14.5px] font-semibold text-[var(--ink)] m-0">
+                11-Dimension Risk Simulator (<code class="font-mono">f_v5</code>)
+              </h3>
+              <p class="text-[12.5px] text-[var(--mut)] mt-0.5 m-0">
+                Test deterministic risk scoring across all 11 dimensions against your active Rulebook.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('normal')}>Normal (M1)</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('low_evidence')}>Low Evidence (M5)</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('no_authority')}>No Authority (M6)</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onclick={() => applyPreset('survival_stop')}>Hard Stop (M8)</Button>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            {#each DIM_GROUPS as grp}
+              <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 p-3.5 space-y-2.5">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <span class="text-[12.5px] font-semibold text-[var(--ink)]">{grp.title}</span>
+                  <span class="text-[12px] text-[var(--mut)]">{grp.hint}</span>
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {#each grp.dims as d}
+                    <label class="space-y-1 text-[12.5px] text-[var(--ink2)]">
+                      <div class="flex items-center justify-between gap-1">
+                        <span class="font-medium">{d.label}</span>
+                        <span class="font-mono text-[12px] text-[var(--ink)]">{Number(vec[d.key]).toFixed(2)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.01"
+                        bind:value={vec[d.key]}
+                        class="w-full accent-[var(--amber)]"
+                      />
+                      {#if d.threshold}
+                        <div class="text-[11px] font-mono text-[var(--mut)]">{d.threshold}</div>
+                      {/if}
+                    </label>
+                  {/each}
+                </div>
+              </div>
+            {/each}
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <Button variant="primary" size="sm" onclick={runFV5Test} disabled={busy || !status?.connected}>
+              Run Risk Simulation
+            </Button>
+            {#if fv5Result}
+              <div class="inline-flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line2)] bg-[var(--surf2)] px-3 py-1.5 text-[12.5px] font-mono text-[var(--ink)]">
+                {#if fv5Result.restrictive}
+                  <ShieldAlert size={14} class="text-[var(--bad)]" />
+                {:else}
+                  <CheckCircle2 size={14} class="text-[var(--ok)]" />
+                {/if}
+                <span class="font-semibold">{fv5Result.mode}</span>
+                {#if fv5Result.step}
+                  <span class="text-[var(--mut)]">· {fv5Result.step}</span>
+                {/if}
+                {#if fv5Result.decidingDim}
+                  <span class="text-[var(--mut)]">· dim={fv5Result.decidingDim}</span>
+                {/if}
+                {#if fv5Result.reason}
+                  <span class="text-[var(--mut)]">· {fv5Result.reason}</span>
+                {/if}
+                {#if fv5Result.actionScore !== undefined}
+                  <span class="text-[var(--mut)]">· S={fv5Result.actionScore.toFixed(4)}</span>
+                {/if}
+                {#if fv5Result.tightenClass}
+                  <span class="rounded-md bg-[var(--surf)] px-1.5 py-0.5 text-[11px] border border-[var(--line)]">
+                    {fv5Result.tightenClass}
+                  </span>
+                {/if}
+              </div>
+              {#if onTestModeInCheck}
+                <Button variant="secondary" size="sm" onclick={() => onTestModeInCheck?.(fv5Result!.mode)}>
+                  <span>Test {fv5Result.mode} in Check</span>
+                  <ArrowRight size={14} />
+                </Button>
+              {/if}
+            {/if}
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-[var(--line)] grid grid-cols-1 gap-5 lg:grid-cols-2">
         <!-- Validator -->
         <div class="space-y-3">
           <div class="flex items-center justify-between gap-2">
@@ -957,6 +978,7 @@ R:Agent attempted to declare M1 despite sov=0.12 (< 0.15 survival hard stop!).`
             </div>
           {/if}
         </div>
+      </div>
       </div>
     </ExpandableSection>
   </section>

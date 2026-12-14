@@ -20,18 +20,18 @@ test('renders Step 0 Welcome Screen, seeds AI Spending Guard in 1 click, and kee
     expect(bodyText).not.toContain(banned)
   }
 
-  // Step 0 Welcome Starter Cards
+  // Step 0 Welcome Starter Cards (5 plain-English safety rulebooks)
   await expect(page.getByRole('heading', { name: 'Start your first Rulebook' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /AI Spending Guard/i })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Approval Checklist/i })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Verified Facts Book/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Everyday Computer Safety/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Overnight & Background Guard/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Web & Chat Protection/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Spending Limit Guard/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Shared Notes Guard/i })).toBeVisible()
 
-  // 1-click seed AI Spending Guard
-  await page.getByRole('button', { name: /AI Spending Guard/i }).click()
+  // 1-click seed Spending Limit Guard
+  await page.getByRole('button', { name: /Spending Limit Guard/i }).click()
   await expect(page.getByText('Your Rulebook is ready')).toBeVisible()
   await expect(page.getByText(/Allow spending when/i)).toBeVisible()
-  await expect(page.getByText(/Spending limit for EUR is €5,000/i)).toBeVisible()
-  await expect(page.getByText(/agent-1 has role Trader/i)).toBeVisible()
 
   // Command Palette (Ctrl+K)
   await page.keyboard.press('Control+k')

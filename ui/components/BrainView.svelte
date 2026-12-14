@@ -417,8 +417,8 @@
                 onSelect={() => (protocolDrawerOpen = true)}
                 class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
               >
-                <Code2 size={15} class="text-[var(--mut)]" />
-                <span>Protocol &amp; Safety Packs</span>
+                <ShieldCheck size={15} class="text-[var(--mut)]" />
+                <span>Safety Settings</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 onSelect={() => void refreshStatusAndData()}
@@ -690,12 +690,12 @@
   onRevokeDevice={revokeDevice}
 />
 
-<!-- SideDrawer: Protocol & Safety Packs (tucked cleanly out of main canvas) -->
+<!-- SideDrawer: Safety Settings (plain English; advanced tools collapsed inside) -->
 <SideDrawer
   bind:open={protocolDrawerOpen}
   onOpenChange={(o) => (protocolDrawerOpen = o)}
-  title="Protocol & Safety Packs"
-  description="Apply Hermes safety packs, toggle the Robot Judge write gate, or test offline iLang blocks."
+  title="Safety Settings"
+  description="Turn on built-in protections, set spending caps, or add custom never-do rules."
   widthClass="max-w-[760px]"
 >
   <ILangProtocolPanel

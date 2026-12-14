@@ -66,25 +66,25 @@
   function triggerHeadline(esc: EscalationRecord): string {
     switch (esc.escalationKind) {
       case 'ilang_m3':
-        return 'iLang M3 · Per-Item Confirmation Required'
+        return 'Needs your confirmation'
       case 'ilang_m5':
-        return 'iLang M5 · Insufficient Evidence / Ask Human'
+        return 'Assistant is unsure — please review'
       case 'ilang_m6':
-        return 'iLang M6 · Outside Agent Authority / Defer'
+        return 'Needs owner permission'
       case 'top_door':
-        return 'Crown-Jewel Top Door'
+        return 'Sensitive password requested'
       case 'top_door_and_unsigned_handoff':
-        return 'Crown-Jewel Top Door + Unconfirmed Handoff'
+        return 'Sensitive password + unverified task update'
       case 'unsigned_handoff_door':
-        return 'Unconfirmed Handoff — Agent edited next:'
+        return 'Unverified task change requested secret access'
       case 'replayed_handoff_door':
-        return 'Stale Handoff Replay Hold'
+        return 'Expired task approval — please re-confirm'
       case 'over_per_tx_and_off_allowlist':
-        return 'Over single-transaction limit AND new destination'
+        return 'Over single-payment limit AND new recipient'
       case 'off_allowlist':
-        return 'New destination not on allowlist'
+        return 'New recipient not on approved list'
       default:
-        return 'Over single-transaction limit'
+        return 'Over single-payment limit'
     }
   }
 
@@ -95,10 +95,10 @@
     [hasDoorItems, hasILangItems, hasSpendItems].filter(Boolean).length > 1
       ? 'Approval'
       : hasILangItems
-        ? 'iLang Judgment'
+        ? 'Action'
         : hasDoorItems
-          ? 'Door Unlock'
-          : 'Spend'
+          ? 'Secret Access'
+          : 'Payment'
   )
 
   function minutesRemaining(expiresAt: number): string {
@@ -211,11 +211,11 @@
               </div>
               <p class="mt-0.5 mb-0 text-[14px] text-[var(--ink2)]">
                 {#if hasILangItems && !hasDoorItems && !hasSpendItems}
-                  Held without issuing a <code class="font-mono">PROVEN</code> receipt. Approving re-checks <code class="font-mono">PolicyDAG</code>, <code class="font-mono">RulesRoot</code>, and <code class="font-mono">RevocationSMTRoot</code> before granting a single-use approval.
+                  Paused until you decide. Approving re-checks all your active safety rules before allowing this one-time action.
                 {:else if hasDoorItems && !hasSpendItems}
-                  Held without decrypting <code class="font-mono">bsecret://</code> secrets. Approving re-checks device <code class="font-mono">RevocationSMTRoot</code> and L0 Rulebook prohibitions before issuing a 5-minute single-use grant.
+                  Paused with your secrets still locked. Approving re-checks your rules before granting 5-minute single-use access.
                 {:else}
-                  Held without signing or moving funds. Approving re-checks all spending limits, freeze status, and Rulebook rules from the start before broadcast.
+                  Paused without moving any money. Approving re-checks your spending limits and safety rules before sending.
                 {/if}
               </p>
             </div>

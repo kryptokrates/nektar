@@ -136,7 +136,7 @@
         domain: ruleDomain,
         ilangSource
       })
-      onSaved('Compiled iLang v5.0 into canonical Mangle & committed to Rulebook')
+      onSaved('Rules saved to Rulebook')
       onOpenChange(false)
     } catch (e) {
       errorMsg = e instanceof Error ? e.message : String(e)
@@ -371,7 +371,7 @@
 
       if (compiledRulePreview.target === 'policy' && !useRawRule) {
         await commitPolicyDAG('default', clauses, { merge: true })
-        onSaved('Safety Lock saved and active at L0 PolicyDAG')
+        onSaved('Safety rule saved and active')
       } else {
         await commitLawBookRules(ledger, {
           tier: compiledRulePreview.tier,
@@ -392,12 +392,12 @@
 <ModalDialog
   bind:open
   {onOpenChange}
-  title={tab === 'fact' ? 'Add a Fact' : tab === 'rule' ? 'Add a Rule' : 'Compile iLang v5.0'}
+  title={tab === 'fact' ? 'Add a Fact' : tab === 'rule' ? 'Add a Rule' : 'Advanced Script'}
   description={tab === 'fact'
     ? 'Record what is true in plain English. No code needed.'
     : tab === 'rule'
       ? 'Define what is allowed or blocked using simple IF / THEN blocks.'
-      : 'Author canonical iLang v5.0 blocks (::FACT, ::BOUNDARY, ::EXCLUDE, ::RULE, [VERB:...]) compiled ahead-of-time into Mangle.'}
+      : 'Paste structured safety rules to save in bulk (optional).'}
   maxWidthClass="max-w-[660px]"
 >
   <!-- Mode Segmented Switch -->
@@ -437,7 +437,7 @@
         ? 'bg-[var(--surf)] text-[var(--ink)] shadow-xs'
         : 'bg-transparent text-[var(--mut)] hover:text-[var(--ink)]'}"
     >
-      iLang v5.0
+      Advanced Script
     </button>
   </div>
 
@@ -813,8 +813,8 @@
             <option value="total_spent_le">Total spent so far is at most</option>
             <option value="not_blocked">Not on the blocked list</option>
             <option value="is_blocked">Is on the blocked list</option>
-            <option value="ilang_restrictive">iLang mode is restrictive (M5–M8)</option>
-            <option value="ilang_mode">iLang mode is</option>
+            <option value="ilang_restrictive">Action looks risky or unclear</option>
+            <option value="ilang_mode">Risk level is</option>
             <option value="gate_tool_target">Tool command / path contains</option>
             <option value="jurisdiction">Jurisdiction is</option>
           </select>

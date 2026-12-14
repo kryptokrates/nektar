@@ -119,9 +119,9 @@ jobs:
           # assert -> rule -> adjudicate -> standalone zero-SQLite verify verdict.receipt.json.
           smoke_dir="$(mktemp -d)"
           trap 'rm -rf "$smoke_dir"' EXIT
-          /tmp/nektar-linux assert -network memory -data-dir "$smoke_dir" -shard finance -atom 'agent_role("agent-1", "trader")' -atom 'tx_limit("eur", 5000)'
-          /tmp/nektar-linux rule -network memory -data-dir "$smoke_dir" -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
-          /tmp/nektar-linux adjudicate -network memory -data-dir "$smoke_dir" -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out "$smoke_dir/verdict.receipt.json"
+          /tmp/nektar-linux assert -network memory -data-dir "$smoke_dir" -ledger finance 'agent_role("agent-1", "trader")' 'tx_limit("eur", 5000)' 'spend_request("agent-1", "eur", 4500)'
+          /tmp/nektar-linux rule -network memory -data-dir "$smoke_dir" -ledger finance 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+          /tmp/nektar-linux adjudicate -network memory -data-dir "$smoke_dir" -ledger finance -o "$smoke_dir/verdict.receipt.json" 'can_spend("agent-1", "eur", 4500)'
           /tmp/nektar-linux verify "$smoke_dir/verdict.receipt.json" --offline-structural | grep -qiE 'GREEN|VERIFIED|PROVEN'
           # Browser verifier: compile single canonical mangle-go internal/verifycore to js/wasm (-tags nektar_lite + full)
           # and check both against the fresh Robot Judge verdict + committed site sample (1-char edits must fail).

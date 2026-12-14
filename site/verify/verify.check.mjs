@@ -3,13 +3,14 @@
 // Asserts: every real receipt verifies (ok=true), a 1-character edit fails, and junk input fails.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 
 const [, , wasmExecPath, wasmPath, ...receipts] = process.argv;
 if (!wasmExecPath || !wasmPath || receipts.length === 0) {
   console.error('usage: node verify.check.mjs <wasm_exec.js> <verifycore.wasm> <receipt.json>...');
   process.exit(2);
 }
-createRequire(import.meta.url)(wasmExecPath);
+createRequire(import.meta.url)(resolve(wasmExecPath));
 const go = new globalThis.Go();
 const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), go.importObject);
 go.run(instance);

@@ -141,10 +141,6 @@ func quoteMangleStr(s string) string {
 	return strconv.Quote(s)
 }
 
-func buildPolicyRequestFacts(principal Principal, action string, resource Resource) ([]reasoning.CommittedFact, string) {
-	return buildPolicyRequestFactsWithContext(principal, action, resource, nil)
-}
-
 func buildPolicyRequestFactsWithContext(
 	principal Principal,
 	action string,

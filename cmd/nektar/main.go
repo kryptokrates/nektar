@@ -258,10 +258,6 @@ func registerNetworkFlags(fs *flag.FlagSet, defaultNet string) func() string {
 	}
 }
 
-func defaultDataDir() string {
-	return defaultDataDirForNetwork("")
-}
-
 // defaultDataDirForNetwork isolates every BSV network into its own subdirectory under ~/.nektar/
 // (~/.nektar/main, ~/.nektar/test, ~/.nektar/regtest).
 func defaultDataDirForNetwork(network string) string {

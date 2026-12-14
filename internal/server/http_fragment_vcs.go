@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -452,19 +451,4 @@ func (a *App) handleFragmentRestore(w http.ResponseWriter, r *http.Request) {
 		"commitHash":          res.CommitHash,
 		"branch":              activeBranch,
 	})
-}
-
-func sortedUniqueStrings(in []string) []string {
-	seen := make(map[string]bool, len(in))
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		clean := strings.TrimSpace(s)
-		if clean == "" || seen[clean] {
-			continue
-		}
-		seen[clean] = true
-		out = append(out, clean)
-	}
-	sort.Strings(out)
-	return out
 }

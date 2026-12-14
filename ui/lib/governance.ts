@@ -89,24 +89,6 @@ export function detectBuilderPreset(opts: {
   return 'standard'
 }
 
-const COMPLIANCE_MODE_KEY = 'nektar.complianceMode'
-
-export function readComplianceMode(): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    return window.localStorage.getItem(COMPLIANCE_MODE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-export function writeComplianceMode(enabled: boolean): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(COMPLIANCE_MODE_KEY, enabled ? '1' : '0')
-  } catch {}
-}
-
 export interface JurisdictionRulePack {
   id: JurisdictionId
   label: string
@@ -200,7 +182,7 @@ export interface GovernanceGateDecision {
   conflicts: PolicyDagConflict[]
 }
 
-export function getJurisdictionPack(id: string): JurisdictionRulePack {
+function getJurisdictionPack(id: string): JurisdictionRulePack {
   return JURISDICTION_PACKS.find((p) => p.id === id) ?? JURISDICTION_PACKS[0]
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -749,9 +750,13 @@ func (s *Service) finalizeVaultCosignBroadcast(
 	}
 	var policySpentTotal int64
 	if policyRes != nil {
-		_ = policyRes.Commit(txid)
+		if cErr := policyRes.Commit(txid); cErr != nil {
+			log.Printf("nektar: warn: commit BRC-181 vault spend reservation seq=%d txid=%s: %v", policyRes.Seq, txid, cErr)
+		}
 		if policyAllowance != nil {
-			_ = policyAllowance.ReconcileReservation(policyRes.Seq, true)
+			if rErr := policyAllowance.ReconcileReservation(policyRes.Seq, true); rErr != nil {
+				log.Printf("nektar: warn: reconcile BRC-181 vault spend reservation seq=%d: %v", policyRes.Seq, rErr)
+			}
 			policySpentTotal = policyAllowance.Snapshot(0).SpentTotal
 		}
 	}

@@ -11,7 +11,7 @@ export interface ClearanceTier {
   description: string
 }
 
-export const CLEARANCE_TIERS: readonly ClearanceTier[] = [
+const CLEARANCE_TIERS: readonly ClearanceTier[] = [
   {
     id: 'private',
     label: 'Private',

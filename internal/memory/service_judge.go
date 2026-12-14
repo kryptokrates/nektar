@@ -195,10 +195,10 @@ type openPlaintextOpts struct {
 	disallowPrivate bool
 }
 
-func (s *Service) lockShard(shard string) func() { return s.Service.LockShard(shard) }
+func (s *Service) lockShard(shard string) func() { return s.LockShard(shard) }
 
 func (s *Service) openFragmentPlaintext(ctx context.Context, r store.FragmentRecord, opts openPlaintextOpts) ([]byte, bool) {
-	return s.Service.OpenFragmentPlaintext(ctx, r, memengine.OpenPlaintextOpts{
+	return s.OpenFragmentPlaintext(ctx, r, memengine.OpenPlaintextOpts{
 		Principal:       opts.principal,
 		CallerPub:       opts.callerPub,
 		Clearance:       opts.clearance,
@@ -209,7 +209,7 @@ func (s *Service) openFragmentPlaintext(ctx context.Context, r store.FragmentRec
 }
 
 func (s *Service) loadAndCheckReceiptEnvelope(tokenOrHash string) (*store.ReceiptRecord, *reasoning.Receipt, *ReceiptVerification) {
-	return s.Service.LoadAndCheckReceiptEnvelope(tokenOrHash)
+	return s.LoadAndCheckReceiptEnvelope(tokenOrHash)
 }
 
 func collectDerivationRuleRefs(step *reasoning.DerivationStep, seen map[reasoning.FragmentRef]bool, out *[]reasoning.FragmentRef) {
@@ -217,59 +217,55 @@ func collectDerivationRuleRefs(step *reasoning.DerivationStep, seen map[reasonin
 }
 
 func (s *Service) loadFragmentRefines(shard string, seq int64) []core.RefinementEdge {
-	return s.Service.LoadFragmentRefines(shard, seq)
+	return s.LoadFragmentRefines(shard, seq)
 }
 
 func (s *Service) authorizeRecallRecord(polText string, principal policy.Principal, action string, r store.FragmentRecord) bool {
-	return s.Service.AuthorizeRecallRecord(polText, principal, action, r)
-}
-
-func (s *Service) verifyRecallRecordSPV(ctx context.Context, r store.FragmentRecord, allowUnanchored bool) bool {
-	return s.Service.VerifyRecallRecordSPV(ctx, r, allowUnanchored)
+	return s.AuthorizeRecallRecord(polText, principal, action, r)
 }
 
 func (s *Service) proveWithMemo(ctx context.Context, shard string, seq int64, principal policy.Principal, memo *contracts.AnchorBatchMemo) (*contracts.ProofBundle, *contracts.VerifyResult, *contracts.AnchorBatchMemo, error) {
-	return s.Service.ProveWithMemo(ctx, shard, seq, principal, memo)
+	return s.ProveWithMemo(ctx, shard, seq, principal, memo)
 }
 
 func (s *Service) buildSponsoredCompositeProofForFragment(rec store.FragmentRecord) (*verifycore.CompositeNotarizationProof, bool) {
-	return s.Service.BuildSponsoredCompositeProofForFragment(rec)
+	return s.BuildSponsoredCompositeProofForFragment(rec)
 }
 
 func (s *Service) verifyCompositeProofLocal(ctx context.Context, cnp *verifycore.CompositeNotarizationProof) (string, error) {
-	return s.Service.VerifyCompositeProofLocal(ctx, cnp)
+	return s.VerifyCompositeProofLocal(ctx, cnp)
 }
 
 func (s *Service) resolveFragmentConsensusTime(shard string, batchN int64) (int64, int64) {
-	return s.Service.ResolveFragmentConsensusTime(shard, batchN)
+	return s.ResolveFragmentConsensusTime(shard, batchN)
 }
 
 func (s *Service) resolveAnchorOwnerPKH(ctx context.Context) []byte {
-	return s.Service.ResolveAnchorOwnerPKH(ctx)
+	return s.ResolveAnchorOwnerPKH(ctx)
 }
 
 func (s *Service) finalizeAnchorBEEF(ctx context.Context, txid string, beef []byte, tx *transaction.Transaction) ([]byte, bool, int64, error) {
-	return s.Service.FinalizeAnchorBEEF(ctx, txid, beef, tx)
+	return s.FinalizeAnchorBEEF(ctx, txid, beef, tx)
 }
 
 func (s *Service) signAndCommitReceipt(ctx context.Context, rcp *reasoning.Receipt, refs []reasoning.FragmentRef, autoAnchor bool, quorumSign func(signDigest []byte) (*core.QuorumAttestation, error)) (string, string, string, error) {
-	return s.Service.SignAndCommitReceipt(ctx, rcp, refs, autoAnchor, quorumSign)
+	return s.SignAndCommitReceipt(ctx, rcp, refs, autoAnchor, quorumSign)
 }
 
 func (s *Service) logAccessEvent(ctx context.Context, op, shard string, seq int64, principal policy.Principal, allowed bool) {
-	s.Service.LogAccessEvent(ctx, op, shard, seq, principal, allowed)
+	s.LogAccessEvent(ctx, op, shard, seq, principal, allowed)
 }
 
 func (s *Service) prepareRememberItem(ctx context.Context, in RememberInput) (*memengine.PreparedRemember, error) {
-	return s.Service.PrepareRememberItem(ctx, in)
+	return s.PrepareRememberItem(ctx, in)
 }
 
 func (s *Service) persistRememberTx(ctx context.Context, rtx *store.RepoTx, prep *memengine.PreparedRemember) (memengine.RememberTxOutcome, error) {
-	return s.Service.PersistRememberTx(ctx, rtx, prep)
+	return s.PersistRememberTx(ctx, rtx, prep)
 }
 
 func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *memengine.PreparedRemember, out memengine.RememberTxOutcome, skipAnchor, _ bool) (*RememberResult, error) {
-	return s.Service.FinalizeRememberOutcome(ctx, prep, out, skipAnchor)
+	return s.FinalizeRememberOutcome(ctx, prep, out, skipAnchor)
 }
 
 // --- PolicyDAG, Ontology & Law Shard Management (Robot Judge domain) ---
@@ -357,7 +353,7 @@ func (s *Service) hydratePolicyShard(ctx context.Context, pc *policy.PolicyCommi
 				ref := &reasoning.FragmentRef{Shard: PoliciesShard, Seq: f.Seq}
 				s.policyRef = ref
 				s.policyDAGRef = ref
-				s.Service.SetPolicyMetadata(pc.Text, pc, ref)
+				s.SetPolicyMetadata(pc.Text, pc, ref)
 				return nil
 			}
 		}
@@ -377,7 +373,7 @@ func (s *Service) hydratePolicyShard(ctx context.Context, pc *policy.PolicyCommi
 		ref := &reasoning.FragmentRef{Shard: PoliciesShard, Seq: stored.Seq}
 		s.policyRef = ref
 		s.policyDAGRef = ref
-		s.Service.SetPolicyMetadata(pc.Text, pc, ref)
+		s.SetPolicyMetadata(pc.Text, pc, ref)
 	}
 	return nil
 }
@@ -494,7 +490,7 @@ func (s *Service) syncRulesFromCommittedLocked() {
 	} else {
 		s.ontologyHead = core.ToHex(core.SHA256(headBuf))
 	}
-	s.Service.SetOntologyMetadata(s.committedRules, s.ontologyHead)
+	s.SetOntologyMetadata(s.committedRules, s.ontologyHead)
 }
 
 // SetPolicy updates the active Mangle Deductive PolicyDAG atomically from newline-delimited Horn clauses.
@@ -774,7 +770,7 @@ func (s *Service) setPolicyDAGNamed(name string, rules []string) (*policy.Policy
 		s.policyDAGRef = ref
 	}
 	s.mu.Unlock()
-	s.Service.SetPolicyMetadata(canonical, pc, ref)
+	s.SetPolicyMetadata(canonical, pc, ref)
 	return dag, pc, nil
 }
 

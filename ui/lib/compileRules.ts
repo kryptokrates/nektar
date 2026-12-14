@@ -37,7 +37,7 @@ export interface SchemaMismatchWarning {
   expectedObjectType?: string
 }
 
-export function sanitizeIdent(raw: string, fallback = 'item'): string {
+function sanitizeIdent(raw: string, fallback = 'item'): string {
   const clean = (raw || '')
     .trim()
     .toLowerCase()
@@ -55,7 +55,7 @@ export function quoteMangleString(raw: string): string {
  * Infers a friendly object type from a typed value so the Sentence Builder can warn users
  * in plain English before submitting an incompatible predicate/object pair.
  */
-export function inferFriendlyValueType(value: string): string | null {
+function inferFriendlyValueType(value: string): string | null {
   const v = (value || '').trim().toLowerCase()
   if (!v) return null
   if (/(iphone|pixel|galaxy|samsung|android|phone|smartphone)/.test(v)) return 'smartphone'

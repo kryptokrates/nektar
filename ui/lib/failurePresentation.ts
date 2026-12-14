@@ -1,6 +1,6 @@
 export const BRC326_SCHEMA = 'brc-326/failure/v1' as const
 
-export type FailureClass =
+type FailureClass =
   | 'insufficient-funds'
   | 'locked'
   | 'permission-denied'
@@ -10,8 +10,8 @@ export type FailureClass =
   | 'uncertain-delivery'
   | 'unavailable'
 
-export type FailureFault = 'none' | 'user' | 'application' | 'wallet' | 'network'
-export type FailureRetry = 'safe' | 'unsafe' | 'check-first'
+type FailureFault = 'none' | 'user' | 'application' | 'wallet' | 'network'
+type FailureRetry = 'safe' | 'unsafe' | 'check-first'
 
 export interface FailurePresentation {
   schema: string
@@ -44,7 +44,7 @@ export class ApiFailureError extends Error {
   }
 }
 
-export function isFailurePresentation(v: unknown): v is FailurePresentation {
+function isFailurePresentation(v: unknown): v is FailurePresentation {
   if (!v || typeof v !== 'object') return false
   const obj = v as Record<string, unknown>
   return (

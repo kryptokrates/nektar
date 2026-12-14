@@ -13,7 +13,7 @@ function getStoredThemePreference(): ThemePreference {
   return 'light'
 }
 
-export function resolveTheme(pref: ThemePreference): ResolvedTheme {
+function resolveTheme(pref: ThemePreference): ResolvedTheme {
   if (pref === 'light' || pref === 'dark') return pref
   try {
     if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {

@@ -61,7 +61,7 @@ export interface CompanionClient {
   oneClick: boolean
 }
 
-export interface CompanionDoorEntry {
+interface CompanionDoorEntry {
   name: string
   vault: string
   uri: string
@@ -70,7 +70,7 @@ export interface CompanionDoorEntry {
   updatedAt: number
 }
 
-export interface CompanionDeviceRecord {
+interface CompanionDeviceRecord {
   pubHex: string
   label?: string
   active: boolean

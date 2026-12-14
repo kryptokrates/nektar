@@ -2,7 +2,7 @@ import type { LawBookContents } from './judgeApi.ts'
 import { parseSimpleAtom, prettyPredicate } from './humanize.ts'
 import { quoteMangleString } from './compileRules.ts'
 
-export interface QuestionFieldSpec {
+interface QuestionFieldSpec {
   key: string
   label: string
   type: 'text' | 'number' | 'select'

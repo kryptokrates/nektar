@@ -240,11 +240,10 @@ func dripLocalTestnetFaucetBEEF(ctx context.Context, mem *memory.Service, recipi
 	if err != nil {
 		return "", "", 0, err
 	}
-	beef, err := tx.AtomicBEEF(false)
-	if err != nil {
-		return txid, "", dripSats, nil
+	if beef, bErr := tx.AtomicBEEF(false); bErr == nil {
+		return txid, hex.EncodeToString(beef), dripSats, nil
 	}
-	return txid, hex.EncodeToString(beef), dripSats, nil
+	return txid, "", dripSats, nil
 }
 
 func (tb *Toolbox) requestFaucet(ctx context.Context, address, hubURL string) (string, uint64, error) {

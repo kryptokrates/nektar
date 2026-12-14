@@ -1,9 +1,9 @@
-export type DiffLine = {
+type DiffLine = {
   op: ' ' | '+' | '-'
   text: string
 }
 
-export type CascadeInboxItem = {
+type CascadeInboxItem = {
   id: string
   box: 'cascade' | string
   status: 'updated' | 'needs_review' | string
@@ -26,7 +26,7 @@ export type CascadeInboxItem = {
   createdAt: number
 }
 
-export type FragmentRevision = {
+type FragmentRevision = {
   rev: number
   branch?: string
   commitHash: string
@@ -96,7 +96,7 @@ type OfferReputationSummary = {
   newcomerSandbox: boolean
 }
 
-export type MarketQuoteEntry = {
+type MarketQuoteEntry = {
   id: string
   side: 'ask' | 'bid' | 'my_ask'
   priceSats: number
@@ -168,7 +168,7 @@ type MarketBook = {
   }
 }
 
-export type OfferProbeResult = {
+type OfferProbeResult = {
   paidSats: number
   paymentTxid?: string
   spvVerifiedCount: number
@@ -182,7 +182,7 @@ export type OfferProbeResult = {
   }
 }
 
-export type RecentBuyAudit = {
+type RecentBuyAudit = {
   offerId?: string
   title: string
   shard: string
@@ -199,7 +199,7 @@ export type RecentBuyAudit = {
   ratedOutcome?: 'useful' | 'misleading'
 }
 
-export type NetworkOffer = {
+type NetworkOffer = {
   id: string
   shard?: string
   title: string
@@ -317,7 +317,7 @@ type KeyLifecycleState = {
 export type MemoryModality = 'fact' | 'hypothesis' | 'obligation'
 type ProofMode = 'exact' | 'derivation' | 'formal_derivation'
 
-export type DecisionChainEntry = {
+type DecisionChainEntry = {
   id: string
   at: number
   kind: 'ground' | 'market_buy' | 'box_call' | 'policy' | 'retract' | 'key_event'
@@ -401,7 +401,7 @@ export type FeedFragment = {
   revisions?: FragmentRevision[]
 }
 
-export type RepoAnchorSummary = {
+type RepoAnchorSummary = {
   n: number
   size: number
   txid: string
@@ -523,7 +523,7 @@ type RepoParentRef = {
   repoGenesis?: string
 }
 
-export type RepoCommit = {
+type RepoCommit = {
   v: number
   commitHash: string
   repo: string
@@ -543,7 +543,7 @@ export type RepoCommit = {
   fragmentLeaf?: string
 }
 
-export type RepoTreeEntry = {
+type RepoTreeEntry = {
   mode: string
   path: string
   blobHash: string
@@ -554,7 +554,7 @@ export type RepoTreeEntry = {
   encrypted?: boolean
 }
 
-export type RepoBlob = {
+type RepoBlob = {
   blobHash: string
   path: string
   mediaType: string
@@ -567,7 +567,7 @@ export type RepoBlob = {
   borgEpoch?: number
 }
 
-export type Receipt = {
+type Receipt = {
   seq: number
   tool: string
   sats: number | null
@@ -602,7 +602,7 @@ type AutomationOp = {
   lastError?: string
 }
 
-export type DealFeedEntry = {
+type DealFeedEntry = {
   op: string
   at: number
   to: string
@@ -624,7 +624,7 @@ export type DealFeedEntry = {
   }
 }
 
-export type MarketTapeEvent = {
+type MarketTapeEvent = {
   id: string
   kind: 'want' | 'offer' | 'deal' | string
   side: 'buy' | 'sell' | 'clear' | string
@@ -994,7 +994,7 @@ type ShardHandoff = {
   tokensSaved: number
 }
 
-export type ClaimableMatch = {
+type ClaimableMatch = {
   id: string
   kind: 'bounty' | 'want' | string
   bountyId?: string
@@ -1166,7 +1166,7 @@ export type SpendSafetySummary = {
 
 type DockClientHealth = 'verified' | 'configured' | 'skill_only' | 'needs_repair' | 'disabled' | 'ready' | 'not_detected'
 
-export type DockClient = {
+type DockClient = {
   id: string
   label: string
   tier: string
@@ -1190,7 +1190,7 @@ export type DockClient = {
   note?: string
 }
 
-export type DockGrantView = {
+type DockGrantView = {
   clientId: string
   allowRw?: string[]
   allowRo?: string[]
@@ -1224,7 +1224,7 @@ type CanonicalTransitionView = {
   timestampMs: number
 }
 
-export type TraceView = {
+type TraceView = {
   seq: number
   leaf: string
   level: number
@@ -1234,7 +1234,7 @@ export type TraceView = {
   payloadPruned?: boolean
 }
 
-export type PendingUndoEntry = {
+type PendingUndoEntry = {
   id: string
   sessionId: string
   noteSeq?: number
@@ -1259,7 +1259,7 @@ type ImportCandidatePreview = {
   source: string
 }
 
-export type RescueImportReport = {
+type RescueImportReport = {
   format: string
   dryRun?: boolean
   totalCandidates: number
@@ -1271,7 +1271,7 @@ export type RescueImportReport = {
   preview?: ImportCandidatePreview[]
 }
 
-export type PackSharePreview = {
+type PackSharePreview = {
   space: string
   included?: Array<{ seq: number; text: string; class?: string }>
   includedTraces?: number
@@ -1294,7 +1294,7 @@ type DockVerifyLayer = {
   output?: string
 }
 
-export type DockVerifyClientReport = {
+type DockVerifyClientReport = {
   clientId: string
   label: string
   tierLabel: string
@@ -1511,14 +1511,14 @@ export type StageLens = 'lawbook' | 'adjudicate' | 'ledger' | 'verify' | 'brain'
 
 export type UtilitySheet = 'none' | 'wallet' | 'settings'
 
-export type ThreadNode =
+type ThreadNode =
   | { kind: 'fact'; shard: string; seq: number }
   | { kind: 'proof'; key: string; token?: string }
   | null
 
-export type MemoryDeepLinkAction = 'edit' | 'diff'
+type MemoryDeepLinkAction = 'edit' | 'diff'
 
-export type MemoryDeepLink = {
+type MemoryDeepLink = {
   shard: string
   seq?: number
   rev?: string
@@ -1531,7 +1531,7 @@ export type MemoryDeepLink = {
   nonce: number
 }
 
-export type MemoryBacklink = {
+type MemoryBacklink = {
   shard: string
   seq: number
   snippet: string

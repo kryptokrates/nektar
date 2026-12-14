@@ -17,7 +17,7 @@ go.run(instance);
 const verify = (text) => JSON.parse(globalThis.nektarVerifyReceipt(text));
 let failed = 0;
 const expect = (cond, msg) => {
-  console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`);
+  process.stdout.write(`${cond ? 'ok  ' : 'FAIL'} ${msg}\n`);
   if (!cond) failed++;
 };
 
@@ -33,5 +33,5 @@ for (const path of receipts) {
 }
 const junk = verify('{"hello":1}');
 expect(junk.ok !== true, 'junk JSON is rejected');
-console.log(failed ? `${failed} check(s) failed` : 'all wasm verifier checks passed');
+process.stdout.write(`${failed ? `${failed} check(s) failed` : 'all wasm verifier checks passed'}\n`);
 process.exit(failed ? 1 : 0);

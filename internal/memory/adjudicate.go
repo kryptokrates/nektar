@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -1147,7 +1148,9 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		genPub = g
 		rotChain = chain
 		if hasAnchoredEvidence {
-			_, _ = s.AnchorShard(ctx, IdentityShard)
+			if _, aErr := s.AnchorShard(ctx, IdentityShard); aErr != nil {
+				log.Printf("nektar: warn: best-effort anchor %s before receipt bundle: %v", IdentityShard, aErr)
+			}
 		}
 		for _, idSeq := range seqs {
 			if idFrag, fErr := s.db.GetFragment(IdentityShard, idSeq); fErr == nil && idFrag.BatchN >= 0 {

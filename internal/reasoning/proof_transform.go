@@ -132,7 +132,7 @@ func decideBuiltinPremise(p ast.Atom, env map[string]ast.BaseTerm) ([]map[string
 			allBound := true
 			for _, fv := range freeVars {
 				val := nextUF.Get(fv)
-				if val == nil || !isGroundBaseTerm(val) {
+				if !isGroundBaseTerm(val) {
 					allBound = false
 					break
 				}

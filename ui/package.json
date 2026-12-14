@@ -2,7 +2,7 @@
   "name": "nektar-robot-judge-ui",
   "private": true,
   "version": "0.6.0",
-  "description": "Nektar v0.5.5 Robot Judge — Deterministic Proof-Carrying Datalog Merkle Automaton Console.",
+  "description": "Nektar v0.6.0 Robot Judge & Unified Brain Console — Deterministic Proof-Carrying Datalog Merkle Automaton.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,9 +16,6 @@
     "entry": [
       "lib/*.test.ts",
       "public/sw.js"
-    ],
-    "ignoreBinaries": [
-      "go"
     ]
   },
   "devDependencies": {

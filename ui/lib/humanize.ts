@@ -58,7 +58,7 @@ export function folderLabelForDomain(domain?: string): string {
     .join(' / ')
 }
 
-export function formatCurrencyAmount(amount: string | number, currency?: string): string {
+function formatCurrencyAmount(amount: string | number, currency?: string): string {
   const num = typeof amount === 'number' ? amount : Number(amount)
   const formatted = Number.isFinite(num) ? num.toLocaleString('en-US') : String(amount)
   const cur = (currency || '').trim().toUpperCase()
@@ -286,7 +286,7 @@ function formatValidityWindow(a: CanonicalAssertionInput): string | undefined {
   return undefined
 }
 
-export function humanizeAssertion(a: CanonicalAssertionInput): string {
+function humanizeAssertion(a: CanonicalAssertionInput): string {
   const rel = prettyPredicate(a.predicate)
   const neg = a.polarity === 'negative'
   const deonticPrefix =

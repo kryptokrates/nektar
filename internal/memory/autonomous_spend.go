@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -425,8 +426,12 @@ func (s *Service) executeAutonomousPolicyActionWithWaivers(
 			ReservationSeq: res.Seq,
 		}, uncErr
 	}
-	_ = res.Commit(txid)
-	_ = al.ReconcileReservation(res.Seq, true)
+	if cErr := res.Commit(txid); cErr != nil {
+		log.Printf("nektar: warn: commit BRC-181 autonomous reservation seq=%d txid=%s: %v", res.Seq, txid, cErr)
+	}
+	if rErr := al.ReconcileReservation(res.Seq, true); rErr != nil {
+		log.Printf("nektar: warn: reconcile BRC-181 autonomous reservation seq=%d: %v", res.Seq, rErr)
+	}
 	return &AutonomousActionResult{
 		Verdict:    spendpolicy.VerdictAllowAuto,
 		Reason:     "within policy",

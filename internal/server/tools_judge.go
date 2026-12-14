@@ -236,8 +236,12 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		if err := json.Unmarshal(in.InstanceDAG, &b); err != nil {
 			return nil, fmt.Errorf("invalid InstanceDAGBundle JSON: %w", err)
 		}
-		if err := verifycore.VerifyInstanceDAGSigned(&b); err != nil {
-			return map[string]any{"ok": false, "verdict": "red", "reason": err.Error()}, nil
+		verifyReason := ""
+		if vErr := verifycore.VerifyInstanceDAGSigned(&b); vErr != nil {
+			verifyReason = vErr.Error()
+		}
+		if verifyReason != "" {
+			return map[string]any{"ok": false, "verdict": "red", "reason": verifyReason}, nil
 		}
 		return map[string]any{"ok": true, "verdict": "green", "shard": b.Shard, "headMmrRoot": b.HeadMMRRoot, "vertexCount": len(b.Vertices)}, nil
 	case "lawbook":

@@ -555,8 +555,11 @@ func (s *Store) verifyEscrowAndBroadcastAtomicBuyLocked(
 		ZeroConfMaxAggregateSats: max(order.RequiredEscrowSats*16, 1_000_000_000),
 		MaxUnconfirmedAncestors:  chain.DefaultMaxUnconfirmedAncestors,
 	})
-	if err != nil || pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
-		return "", "", fmt.Errorf("%w: SPV verification failed: %v", ErrEscrowUnverified, err)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: SPV verification failed: %w", ErrEscrowUnverified, err)
+	}
+	if pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
+		return "", "", fmt.Errorf("%w: SPV verification failed: transaction not settled or zero-conf eligible", ErrEscrowUnverified)
 	}
 	wantScript, err := hex.DecodeString(order.EscrowScriptHex)
 	if err != nil || int(escrowVout) >= len(pv.Tx.Outputs) || pv.Tx.Outputs[escrowVout] == nil || pv.Tx.Outputs[escrowVout].LockingScript == nil {
@@ -574,7 +577,7 @@ func (s *Store) verifyEscrowAndBroadcastAtomicBuyLocked(
 	minerFee := min(params.MaxFee, uint64(300))
 	buyTx, err := contracts.BuildDisclosureSaleBuyTx(pv.Tx, escrowVout, params, rawKey, minerFee)
 	if err != nil {
-		return "", "", fmt.Errorf("%w: build atomic DisclosureSale.Buy tx: %v", ErrEscrowUnverified, err)
+		return "", "", fmt.Errorf("%w: build atomic DisclosureSale.Buy tx: %w", ErrEscrowUnverified, err)
 	}
 	txid, err := s.mem.Chain().Broadcast(ctx, buyTx, minerFee, 0)
 	if err != nil {
@@ -697,8 +700,11 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		MaxUnconfirmedAncestors:  chain.DefaultMaxUnconfirmedAncestors,
 		TrackOnZeroConf:          true,
 	})
-	if err != nil || pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
-		return 0, fmt.Errorf("verdictstore: BRC-105 payment SPV verification failed: %v", err)
+	if err != nil {
+		return 0, fmt.Errorf("verdictstore: BRC-105 payment SPV verification failed: %w", err)
+	}
+	if pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
+		return 0, errors.New("verdictstore: BRC-105 payment SPV verification failed: transaction not settled or zero-conf eligible")
 	}
 	sellerPub, err := s.mem.Chain().SigningPubKey(ctx)
 	if err != nil || sellerPub == nil {

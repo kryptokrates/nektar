@@ -74,14 +74,14 @@ for (const [kind, path] of [['lite', litePath], ['full', fullPath]]) {
     failed = true;
     const msg = `${line}\n\n${HELP[kind].join('\n')}`;
     if (isCI) {
-      console.log(`::error file=site/verify/size-budget.mjs,title=Browser verifier too large (${kind})::${esc(msg)}`);
+      process.stdout.write(`::error file=site/verify/size-budget.mjs,title=Browser verifier too large (${kind})::${esc(msg)}\n`);
     }
     console.error(`FAIL ${msg}\n`);
   } else {
     if (isCI && (gz > budget.gz * 0.95 || br > budget.br * 0.95)) {
-      console.log(`::warning file=site/verify/size-budget.mjs,title=Browser verifier near limit (${kind})::${esc(line)}`);
+      process.stdout.write(`::warning file=site/verify/size-budget.mjs,title=Browser verifier near limit (${kind})::${esc(line)}\n`);
     }
-    console.log(`ok   ${line}`);
+    process.stdout.write(`ok   ${line}\n`);
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
     const { appendFileSync } = await import('node:fs');

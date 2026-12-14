@@ -22,7 +22,6 @@ export interface NotebookSuggestion {
   reason: string
 }
 
-const SHOW_FIAT_KEY = 'nektar_show_fiat_hints_v1'
 const DEFAULT_USD_PER_BSV = 50
 
 const STOP_WORDS = new Set([
@@ -68,24 +67,6 @@ export function formatSatsWithFiat(sats: number, showFiat: boolean, usdPerBsv = 
   const base = `${fmtSats(sats)} sats`
   if (!showFiat) return base
   return `${base} · ${formatFiatApprox(sats, usdPerBsv)}`
-}
-
-export function readShowFiatHints(): boolean {
-  if (typeof window === 'undefined') return true
-  try {
-    const raw = window.localStorage.getItem(SHOW_FIAT_KEY)
-    if (raw === '0') return false
-    return true
-  } catch {
-    return true
-  }
-}
-
-export function writeShowFiatHints(enabled: boolean): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(SHOW_FIAT_KEY, enabled ? '1' : '0')
-  } catch {}
 }
 
 /**

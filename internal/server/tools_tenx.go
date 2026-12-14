@@ -95,8 +95,8 @@ func (tb *Toolbox) ExecListApprovals(_ context.Context) (map[string]any, error) 
 
 // ExecDecideApproval approves/denies a pending approval or toggles the SpendGuard KILL switch,
 // strictly requiring the UI capability token.
-func (tb *Toolbox) ExecDecideApproval(_ context.Context, in DecideApprovalInput) (map[string]any, error) {
-	if err := tb.verifyUIApprovalAuth(context.Background(), in.UICapToken); err != nil {
+func (tb *Toolbox) ExecDecideApproval(ctx context.Context, in DecideApprovalInput) (map[string]any, error) {
+	if err := tb.verifyUIApprovalAuth(ctx, in.UICapToken); err != nil {
 		return nil, err
 	}
 	if in.SetKillSwitch != nil {

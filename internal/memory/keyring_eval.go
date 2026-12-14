@@ -473,8 +473,11 @@ func openSealedLawBookRecordChecked(
 	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
 ) ([]byte, bool, error) {
 	if validSignerAt != nil && len(rec.Provenance) > 0 {
-		prov, pErr := core.ParseProvenance(rec.Provenance)
-		if pErr != nil || !validSignerAt(prov.SignerPub, prov.Time) {
+		validSigner := false
+		if prov, pErr := core.ParseProvenance(rec.Provenance); pErr == nil && validSignerAt(prov.SignerPub, prov.Time) {
+			validSigner = true
+		}
+		if !validSigner {
 			return nil, false, nil
 		}
 	}
@@ -508,14 +511,6 @@ type unlockedLawBookFacts struct {
 	committed     []reasoning.CommittedFact
 	entriesByTier map[int][]core.ABoxEntry
 	seqs          []int64
-}
-
-func unlockLawBookFacts(
-	records []SealedLawBookRecord,
-	kr *lattice.KeyRing,
-	manifests map[string]*lattice.Manifest,
-) (*unlockedLawBookFacts, error) {
-	return unlockLawBookFactsWithSignerGate(records, kr, manifests, nil)
 }
 
 func unlockLawBookFactsWithSignerGate(
@@ -553,14 +548,6 @@ func unlockLawBookFactsWithSignerGate(
 		}
 	}
 	return out, nil
-}
-
-func unlockLawBookRules(
-	records []SealedLawBookRecord,
-	kr *lattice.KeyRing,
-	manifests map[string]*lattice.Manifest,
-) (map[int][]string, []reasoning.CommittedRule, []int64, error) {
-	return unlockLawBookRulesWithSignerGate(records, kr, manifests, nil)
 }
 
 func unlockLawBookRulesWithSignerGate(

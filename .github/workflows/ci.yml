@@ -107,10 +107,10 @@ jobs:
         run: go test -race -timeout 10m -v ./internal/e2e/gauntlet/...
       - name: static cross-compile smoke (CGO_ENABLED=0)
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/kryptokrates/nektar-core/buildinfo.Version=0.5.5-ci -X github.com/kryptokrates/nektar-core/buildinfo.Commit=ci" -o /tmp/nektar-linux ./cmd/nektar
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/kryptokrates/nektar-core/buildinfo.Version=0.6.0-ci -X github.com/kryptokrates/nektar-core/buildinfo.Commit=ci" -o /tmp/nektar-linux ./cmd/nektar
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /tmp/nektar-darwin ./cmd/nektar
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /tmp/nektar-win.exe ./cmd/nektar
-          /tmp/nektar-linux version | grep -q '0.5.5-ci'
+          /tmp/nektar-linux version | grep -q '0.6.0-ci'
           # Verify BRC-179 build-pinned capability manifests across all 3 profiles.
           /tmp/nektar-linux ops manifest verify -profile strict-readonly
           /tmp/nektar-linux ops manifest verify -profile judge

@@ -27,16 +27,6 @@ export function shortHash(h: string, head = 10, tail = 6): string {
   return `${h.slice(0, head)}…${h.slice(-tail)}`
 }
 
-export function shortSha(h?: string): string {
-  return h ? h.slice(0, 8) : ''
-}
-
-export function firstLine(s?: string, max = 140): string {
-  if (!s) return ''
-  const line = s.replace(/\s+/g, ' ').trim()
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
-}
-
 export function prettyMemoryName(name: string): string {
   if (!name) return 'Untitled'
   return name
@@ -45,27 +35,6 @@ export function prettyMemoryName(name: string): string {
     .replace(/^imported\//, '')
     .replace(/[-_]+/g, ' ')
     .trim()
-}
-
-export function decodeInline(b64?: string): string {
-  if (!b64) return ''
-  try {
-    const bin = atob(b64)
-    const bytes = new Uint8Array(bin.length)
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    return new TextDecoder().decode(bytes)
-  } catch {
-    return b64
-  }
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let bin = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(bin)
 }
 
 function agoSec(sec: number): string {

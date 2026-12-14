@@ -4,7 +4,7 @@ import {
   type FailurePresentation
 } from './failurePresentation'
 
-export interface LawBookStateSummary {
+interface LawBookStateSummary {
   shard: string
   aboxRoot: string
   rulesRoot: string
@@ -43,7 +43,7 @@ export interface LawBookFactItem {
   annotation?: string
 }
 
-export interface LawBookRuleItem {
+interface LawBookRuleItem {
   seq: number
   tier: number
   domain: string
@@ -63,7 +63,7 @@ export interface DomainEdge {
   child: string
 }
 
-export interface LawBookAnchorItem {
+interface LawBookAnchorItem {
   n: number
   size: number
   rootHex: string
@@ -115,7 +115,7 @@ export interface AccessPassRecord {
   keyRing?: Record<string, unknown>
 }
 
-export interface CompiledSpan {
+interface CompiledSpan {
   kind: 'verified_fact' | 'transition'
   text: string
   assertionId?: string
@@ -125,7 +125,7 @@ export interface CompiledSpan {
   templateHash?: string
 }
 
-export interface CompiledOutput {
+interface CompiledOutput {
   mode: 'slot_compiled' | 'deterministic_fallback'
   fallbackReason?: string
   spans: CompiledSpan[]
@@ -134,7 +134,7 @@ export interface CompiledOutput {
   outputDigest: string
 }
 
-export interface DerivationNode {
+interface DerivationNode {
   atom: string
   factRef?: { shard: string; seq: number }
   factHdp?: string
@@ -354,7 +354,7 @@ export interface AllowanceSnapshot {
   uncertainReservations?: HeldReservation[]
 }
 
-export interface PendingAutomatonStep {
+interface PendingAutomatonStep {
   automatonId: string
   symbol: string
   spendTxid: string
@@ -474,7 +474,7 @@ export interface VaultReconcileResult {
   failure?: FailurePresentation
 }
 
-export interface CapabilityManifestEntry {
+interface CapabilityManifestEntry {
   id: string
   product: string
   surface: string
@@ -492,9 +492,6 @@ export interface CapabilityManifestDoc {
   fingerprint: string
   capabilities: CapabilityManifestEntry[]
 }
-
-export const getLawBookState = (shard: string) =>
-  reqJSON<LawBookStateSummary>(`/v1/lawbook/${encodeURIComponent(shard)}/state`)
 
 export const getLawBookContents = (shard: string) =>
   reqJSON<LawBookContents>(`/v1/lawbook/${encodeURIComponent(shard)}/contents`)
@@ -541,9 +538,6 @@ export const rotateLawBookEpoch = (shard: string) =>
     method: 'POST',
     body: '{}'
   })
-
-export const getLawBookDomains = (shard: string) =>
-  reqJSON<{ shard: string; edges: DomainEdge[] }>(`/v1/lawbook/${encodeURIComponent(shard)}/domains`)
 
 export const setLawBookDomains = (shard: string, edges: DomainEdge[]) =>
   reqJSON<{ ok: boolean; shard: string; edges: DomainEdge[] }>(
@@ -692,9 +686,6 @@ export const verifyInstanceDAGHTTP = (dag: Record<string, unknown>) =>
     method: 'POST',
     body: JSON.stringify(dag)
   })
-
-export const getStoreConfig = () =>
-  reqJSON<{ enabled?: boolean; verdictPriceSats?: number }>(`/v1/store/config`)
 
 export const listStoreCatalog = () =>
   reqJSON<{ count: number; listings: LawBookListing[] }>(`/v1/store/catalog`)

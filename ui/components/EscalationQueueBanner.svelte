@@ -55,8 +55,20 @@
     void refresh()
   })
 
+  function isDoorEscalation(esc: EscalationRecord): boolean {
+    return esc.kind === 'door_unlock'
+  }
+
   function triggerHeadline(esc: EscalationRecord): string {
     switch (esc.escalationKind) {
+      case 'top_door':
+        return 'Crown-Jewel Top Door'
+      case 'top_door_and_unsigned_handoff':
+        return 'Crown-Jewel Top Door + Unconfirmed Handoff'
+      case 'unsigned_handoff_door':
+        return 'Unconfirmed Handoff — Agent edited next:'
+      case 'replayed_handoff_door':
+        return 'Stale Handoff Replay Hold'
       case 'over_per_tx_and_off_allowlist':
         return 'Over single-transaction limit AND new destination'
       case 'off_allowlist':
@@ -65,6 +77,12 @@
         return 'Over single-transaction limit'
     }
   }
+
+  const hasDoorItems = $derived(pending.some((e) => e.kind === 'door_unlock'))
+  const hasSpendItems = $derived(pending.some((e) => e.kind !== 'door_unlock'))
+  const queueNoun = $derived(
+    hasDoorItems && hasSpendItems ? 'Approval' : hasDoorItems ? 'Door Unlock' : 'Spend'
+  )
 
   function minutesRemaining(expiresAt: number): string {
     const leftSec = Math.max(0, expiresAt - Math.floor(Date.now() / 1000))
@@ -80,15 +98,23 @@
       const res = await decideEscalation(esc.id, approve)
       if (res.status === 'approved_executed') {
         const txid = res.vaultResult?.txid || res.autonomousResult?.txid || res.escalation.resultTxid
-        outcomeSuccess = {
-          title: `Approved and executed ${fmtSatsLabel(esc.amountSats)} spend`,
-          txid
+        if (isDoorEscalation(esc)) {
+          outcomeSuccess = {
+            title: `Approved single-use unlock for ${esc.destSummary}`,
+            txid
+          }
+          toast.success('Door unlock approved after revocation & Rulebook re-check')
+        } else {
+          outcomeSuccess = {
+            title: `Approved and executed ${fmtSatsLabel(esc.amountSats)} spend`,
+            txid
+          }
+          toast.success('Spend approved after full limit re-check')
         }
-        toast.success('Spend approved after full limit re-check')
       } else if (res.failure) {
         outcomeFailure = res.failure
         if (res.failure.class === 'permission-denied') {
-          toast.info('Spend request declined')
+          toast.info(isDoorEscalation(esc) ? 'Door unlock request declined' : 'Spend request declined')
         } else if (res.failure.class === 'uncertain-delivery') {
           toast.warning('Broadcast outcome unknown — check transaction before retrying')
         } else {
@@ -115,7 +141,9 @@
           <div class="min-w-0">
             <p class="m-0 text-[14px] font-semibold text-[var(--ok-ink)]">{outcomeSuccess.title}</p>
             {#if outcomeSuccess.txid}
-              <p class="m-0 text-[12.5px] text-[var(--ok-ink)]/85 mono truncate">TxID: {shortHash(outcomeSuccess.txid, 12, 10)}</p>
+              <p class="m-0 text-[12.5px] text-[var(--ok-ink)]/85 mono truncate">
+                {outcomeSuccess.txid.startsWith('nektarr1.') ? 'Receipt' : 'TxID'}: {shortHash(outcomeSuccess.txid, 14, 10)}
+              </p>
             {/if}
           </div>
         </div>
@@ -150,10 +178,14 @@
             </div>
             <div>
               <div class="text-[12px] font-bold uppercase tracking-wide text-[var(--amber-ink)]">
-                Approval Needed · {pending.length} Held Spend {pending.length === 1 ? 'Request' : 'Requests'}
+                Approval Needed · {pending.length} Held {queueNoun} {pending.length === 1 ? 'Request' : 'Requests'}
               </div>
               <p class="mt-0.5 mb-0 text-[14px] text-[var(--ink2)]">
-                Held without signing or moving funds. Approving re-checks all spending limits, freeze status, and Rulebook rules from the start before broadcast.
+                {#if hasDoorItems && !hasSpendItems}
+                  Held without decrypting <code class="font-mono">bsecret://</code> secrets. Approving re-checks device <code class="font-mono">RevocationSMTRoot</code> and L0 Rulebook prohibitions before issuing a 5-minute single-use grant.
+                {:else}
+                  Held without signing or moving funds. Approving re-checks all spending limits, freeze status, and Rulebook rules from the start before broadcast.
+                {/if}
               </p>
             </div>
           </div>
@@ -174,18 +206,25 @@
                 <div class="min-w-0 space-y-1">
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="text-[15px] font-semibold text-[var(--ink)]">
-                      {fmtSatsLabel(esc.amountSats)}
+                      {isDoorEscalation(esc) ? `Unlock ${esc.destSummary}` : fmtSatsLabel(esc.amountSats)}
                     </span>
                     <span class="rounded-full border border-[var(--amber-line)] bg-[var(--amber-soft)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--amber-ink)]">
                       {triggerHeadline(esc)}
                     </span>
                   </div>
-                  <p class="m-0 text-[13px] text-[var(--mut)] break-all">
-                    To <span class="font-medium text-[var(--ink2)] mono">{esc.destSummary}</span>
-                    {#if esc.vaultId} · Vault <strong>{esc.vaultId}</strong>{/if}
-                    · Agent <span class="mono">{shortHash(esc.originToken, 8, 6)}</span>
-                    · Fee {fmtSatsLabel(esc.feeSats)}
-                  </p>
+                  {#if isDoorEscalation(esc)}
+                    <p class="m-0 text-[13px] text-[var(--mut)] break-words">
+                      {#if esc.vaultId}Vault <strong>{esc.vaultId}</strong> · {/if}Device <span class="mono">{shortHash(esc.originToken, 8, 6)}</span>
+                      {#if esc.escalationReason} · {esc.escalationReason}{/if}
+                    </p>
+                  {:else}
+                    <p class="m-0 text-[13px] text-[var(--mut)] break-all">
+                      To <span class="font-medium text-[var(--ink2)] mono">{esc.destSummary}</span>
+                      {#if esc.vaultId} · Vault <strong>{esc.vaultId}</strong>{/if}
+                      · Agent <span class="mono">{shortHash(esc.originToken, 8, 6)}</span>
+                      · Fee {fmtSatsLabel(esc.feeSats)}
+                    </p>
+                  {/if}
                 </div>
 
                 <span class="inline-flex items-center gap-1 text-[12px] text-[var(--mut)] shrink-0">

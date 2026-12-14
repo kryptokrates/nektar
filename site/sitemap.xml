@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://nektar.run/</loc></url>
-  <url><loc>https://nektar.run/docs/</loc></url>
+  <url><loc>https://nektar.run/docs</loc></url>
   <url><loc>https://nektar.run/verify</loc></url>
-  <url><loc>https://nektar.run/privacy.html</loc></url>
-  <url><loc>https://nektar.run/terms.html</loc></url>
+  <url><loc>https://nektar.run/privacy</loc></url>
+  <url><loc>https://nektar.run/terms</loc></url>
 </urlset>

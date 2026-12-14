@@ -24,7 +24,6 @@
     type CompanionAccessLog,
     type CompanionClient,
     type CompanionDoorsResponse,
-    type CompanionFV5Result,
     type CompanionNote,
     type CompanionSpace,
     type CompanionStatus
@@ -32,13 +31,26 @@
   import { shortHash } from '../lib/format'
   import Button from './ui/Button.svelte'
   import XRayAccordion from './ui/XRayAccordion.svelte'
+  import EscalationQueueBanner from './EscalationQueueBanner.svelte'
+  import ILangProtocolPanel from './ILangProtocolPanel.svelte'
 
   interface Props {
+    ledger?: string
     liveTick?: number
     onConfirm?: (title: string, detail: string) => Promise<boolean>
+    onOpenVaults?: () => void
+    onOpenPasses?: () => void
+    onTestModeInCheck?: (mode: string) => void
   }
 
-  let { liveTick = 0, onConfirm }: Props = $props()
+  let {
+    ledger = 'default',
+    liveTick = 0,
+    onConfirm,
+    onOpenVaults,
+    onOpenPasses,
+    onTestModeInCheck
+  }: Props = $props()
 
   type SubTab = 'spaces' | 'apps' | 'doors' | 'ilang'
   let subTab = $state<SubTab>('spaces')
@@ -54,6 +66,11 @@
   let noteSearch = $state('')
   let bootText = $state('')
   let bootTokens = $state(0)
+  let handoffOwnerSigned = $state(false)
+  let handoffProvenance = $state('')
+  let handoffSeq = $state(0)
+  let hasHandoffNote = $state(false)
+  let handoffScopeInput = $state('')
   let showAddNote = $state(false)
   let newNotePath = $state('memory/note.md')
   let newNoteText = $state('')
@@ -69,12 +86,6 @@
   let ledgerEnvText = $state('')
   let enrollPubHex = $state('')
   let enrollLabel = $state('')
-
-  // Offline MIT iLang f_v5 evaluator
-  let fv5Sov = $state(0.9)
-  let fv5Aut = $state(0.9)
-  let fv5Rev = $state(0.9)
-  let fv5Result = $state<CompanionFV5Result | null>(null)
 
   async function refreshStatusAndData() {
     loading = true
@@ -125,8 +136,12 @@
         companionApi.bootPacket(space).catch(() => null)
       ])
       notes = nRes.notes ?? []
-      bootText = bRes?.text ?? ''
+      bootText = bRes?.bootMarkdown ?? bRes?.text ?? ''
       bootTokens = bRes?.approxTokens ?? 0
+      handoffOwnerSigned = Boolean(bRes?.handoffOwnerSigned)
+      handoffProvenance = bRes?.handoffProvenance ?? ''
+      handoffSeq = bRes?.handoffSeq ?? 0
+      hasHandoffNote = (nRes.notes ?? []).some((n) => (n.path ?? '').toLowerCase() === 'handoff/current.md') || Boolean(bRes?.handoffProvenance)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e))
     }
@@ -177,6 +192,42 @@
       await companionApi.anchorSpace(selectedSpace)
       toast.success(`Anchored ${selectedSpace}`)
       await loadConnectedData()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      busy = false
+    }
+  }
+
+  async function signActiveHandoff() {
+    const sp = selectedSpace || 'brain'
+    busy = true
+    try {
+      const res = await companionApi.signHandoff({
+        space: sp,
+        scope: handoffScopeInput.trim() || undefined
+      })
+      toast.success(`Signed handoff/CURRENT.md with BRC-100 owner key (seq #${res.result.handoffSeq})`)
+      await loadSpaceDetails(sp, noteSearch)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      busy = false
+    }
+  }
+
+  async function harvestSpaceDoors() {
+    const sp = selectedSpace || 'brain'
+    busy = true
+    try {
+      const res = await companionApi.doorsHarvest(sp, false)
+      const n = res.report.secretsVaulted
+      if (n === 0) {
+        toast.info(`Scanned ${res.report.filesScanned} file(s) in ${sp} — zero unencrypted secrets found`)
+      } else {
+        toast.success(`Vaulted ${n} secret(s) into bsecret://${sp}/* and replaced with {{DOOR}} tokens`)
+      }
+      await Promise.all([loadSpaceDetails(sp, noteSearch), loadDoors(sp)])
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
     } finally {
@@ -253,29 +304,6 @@
     }
   }
 
-  async function runFV5Test() {
-    busy = true
-    try {
-      fv5Result = await companionApi.evalFV5({
-        int: 0.9,
-        cap: 0.9,
-        csq: 0.9,
-        rel: 0.9,
-        cer: 0.9,
-        aut: Number(fv5Aut),
-        rev: Number(fv5Rev),
-        evd: 0.9,
-        sov: Number(fv5Sov),
-        ine: 0.9,
-        ext: 0.9
-      })
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      busy = false
-    }
-  }
-
   function copyCmd(text: string) {
     void navigator.clipboard.writeText(text).catch(() => {})
     toast.success('Copied to clipboard')
@@ -299,6 +327,15 @@
 </script>
 
 <div class="mx-auto max-w-[960px] px-4 py-6 sm:px-8 space-y-6">
+  <!-- Attended Escalation Banner (surfaces held Top-Door & Prompt-Injection door_unlock holds right inside Brain!) -->
+  <EscalationQueueBanner
+    {liveTick}
+    {onOpenVaults}
+    onDecided={() => {
+      if (status?.connected) void loadConnectedData()
+    }}
+  />
+
   <!-- Header & Companion Status -->
   <div class="flex flex-wrap items-start justify-between gap-4">
     <div>
@@ -505,6 +542,36 @@
               {/if}
             </div>
 
+            {#if hasHandoffNote}
+              <div class="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surf2)] px-3.5 py-2.5">
+                <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+                  {#if handoffOwnerSigned}
+                    <span class="inline-flex items-center gap-1 rounded-full border border-[var(--ok-line)] bg-[var(--ok-soft)] px-2.5 py-0.5 font-medium text-[var(--ok-ink)]">
+                      <ShieldCheck size={13} />
+                      <span>Owner Confirmed (BRC-100){handoffSeq ? ` · seq #${handoffSeq}` : ''}</span>
+                    </span>
+                    <span class="text-[var(--mut)]">Standing non-top <code class="font-mono">next:@DOOR</code> unlocks authorized</span>
+                  {:else}
+                    <span class="inline-flex items-center gap-1 rounded-full border border-[var(--amber-line)] bg-[var(--amber-soft)] px-2.5 py-0.5 font-medium text-[var(--amber-ink)]">
+                      <ShieldAlert size={13} />
+                      <span>{handoffProvenance || 'Agent Draft'} — Door Unlocks Escalate</span>
+                    </span>
+                  {/if}
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <input
+                    bind:value={handoffScopeInput}
+                    placeholder="scope (optional, e.g. deploy,db)"
+                    class="h-8 w-[195px] rounded-lg border border-[var(--line)] bg-[var(--surf)] px-2.5 font-mono text-[12px] text-[var(--ink)]"
+                  />
+                  <Button variant="secondary" size="sm" onclick={signActiveHandoff} disabled={busy}>
+                    <ShieldCheck size={13} />
+                    <span>Sign &amp; Confirm Handoff</span>
+                  </Button>
+                </div>
+              </div>
+            {/if}
+
             {#if notes.length === 0}
               <p class="py-4 text-[13.5px] text-[var(--mut)] text-center m-0">No notes found in this Space.</p>
             {:else}
@@ -618,17 +685,23 @@
       <!-- Cryptographic Machine Doors (bsecret:// + borg + 256-bit SMT) & L80 blogs -->
       <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
         <section class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-4 space-y-3.5">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-[15px] font-semibold text-[var(--ink)] m-0 flex items-center gap-2">
                 <Lock size={15} class="text-[var(--amber)]" />
                 <span>Cryptographic Doors (<code class="font-mono">bsecret://</code>)</span>
               </h2>
               <p class="text-[12.5px] text-[var(--mut)] mt-0.5 m-0">
-                Plaintext <code class="font-mono">env/ledger.env</code> is refused on push. Seal secrets once into ciphertext-only vaults.
+                Just-in-Time <code class="font-mono">next:</code> + <code class="font-mono">scope:</code> gated by Robot Judge. Top Doors require operator approval.
               </p>
             </div>
-            <span class="font-mono text-[12px] text-[var(--mut)]">Epoch {doorsData?.hall?.epoch ?? 1}</span>
+            <div class="flex items-center gap-2">
+              <Button variant="secondary" size="sm" onclick={harvestSpaceDoors} disabled={busy}>
+                <Sparkles size={13} />
+                <span>Harvest Secrets → bsecret://</span>
+              </Button>
+              <span class="font-mono text-[12px] text-[var(--mut)]">Epoch {doorsData?.hall?.epoch ?? 1}</span>
+            </div>
           </div>
 
           {#if doorList.length === 0}
@@ -636,9 +709,30 @@
           {:else}
             <div class="space-y-1.5">
               {#each doorList as d (d.name)}
-                <div class="flex items-center justify-between rounded-xl border border-[var(--line)] bg-[var(--surf2)] px-3 py-2 text-[12.5px]">
-                  <span class="font-mono font-medium text-[var(--ink)]">{d.uri}</span>
-                  <span class="font-mono text-[11.5px] text-[var(--mut)]">v{d.version} · {shortHash(d.contentId, 10)}</span>
+                <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)] px-3 py-2 text-[12.5px] space-y-1">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-mono font-medium text-[var(--ink)]">{d.uri}</span>
+                      {#if d.top}
+                        <span class="rounded-full border border-[var(--amber-line)] bg-[var(--amber-soft)] px-2 py-0.2 text-[10.5px] font-semibold text-[var(--amber-ink)]">Top Door</span>
+                      {/if}
+                      {#if d.kind}
+                        <span class="rounded-full border border-[var(--line2)] px-1.5 py-0.2 font-mono text-[10.5px] text-[var(--mut)]">{d.kind}</span>
+                      {/if}
+                      {#if d.stale}
+                        <span class="rounded-full border border-[var(--line2)] bg-[var(--surf)] px-1.5 py-0.2 text-[10.5px] text-[var(--mut)]" title="Unverified for >90 days">90d Stale</span>
+                      {/if}
+                    </div>
+                    <span class="font-mono text-[11.5px] text-[var(--mut)]">v{d.version} · {shortHash(d.contentId, 10)}</span>
+                  </div>
+                  {#if d.scope && d.scope.length > 0}
+                    <div class="flex flex-wrap items-center gap-1 text-[11px] text-[var(--mut)]">
+                      <span>Scope:</span>
+                      {#each d.scope as sc (sc)}
+                        <span class="rounded bg-[var(--surf)] border border-[var(--line)] px-1.5 py-0.2 font-mono text-[var(--ink2)]">{sc}</span>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               {/each}
             </div>
@@ -705,54 +799,16 @@
       </div>
 
     {:else}
-      <!-- 100% Offline MIT iLang & Tighten-Only f_v5 Tester -->
-      <section class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-[15.5px] font-semibold text-[var(--ink)] m-0">100% Offline MIT iLang Canon &amp; Deterministic <code class="font-mono">f_v5</code></h2>
-            <p class="text-[13px] text-[var(--mut)] mt-0.5 m-0">
-              Embedded SHA-256-pinned MIT spec &amp; dictionary — zero central servers. Restrictive modes (<code class="font-mono">M5–M8</code>) strictly tighten Robot Judge policy gates.
-            </p>
-          </div>
-          {#if status?.ilangCanon?.offline}
-            <span class="rounded-full bg-[var(--ok-soft)] border border-[var(--ok-line)] px-3 py-1 text-[12px] font-mono text-[var(--ok-ink)]">
-              sha256 {shortHash(status.ilangCanon.runtimeSha256 ?? '', 14)}
-            </span>
-          {/if}
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label class="space-y-1 text-[13px] text-[var(--mut)]">
-            <span>Sovereignty (<code class="font-mono">sov</code>): {fv5Sov}</span>
-            <input type="range" min="0" max="1" step="0.05" bind:value={fv5Sov} class="w-full" />
-          </label>
-          <label class="space-y-1 text-[13px] text-[var(--mut)]">
-            <span>Authority (<code class="font-mono">aut</code>): {fv5Aut}</span>
-            <input type="range" min="0" max="1" step="0.05" bind:value={fv5Aut} class="w-full" />
-          </label>
-          <label class="space-y-1 text-[13px] text-[var(--mut)]">
-            <span>Reversibility (<code class="font-mono">rev</code>): {fv5Rev}</span>
-            <input type="range" min="0" max="1" step="0.05" bind:value={fv5Rev} class="w-full" />
-          </label>
-        </div>
-
-        <div class="flex items-center gap-3">
-          <Button variant="primary" size="sm" onclick={runFV5Test} disabled={busy}>Evaluate f_v5</Button>
-          {#if fv5Result}
-            <span class="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line2)] bg-[var(--surf2)] px-3 py-1.5 text-[13px] font-mono text-[var(--ink)]">
-              {#if fv5Result.restrictive}
-                <ShieldAlert size={14} class="text-[var(--amber)]" />
-              {:else}
-                <CheckCircle2 size={14} class="text-[var(--ok)]" />
-              {/if}
-              <span>{fv5Result.mode}</span>
-              {#if fv5Result.name}
-                <span class="text-[var(--mut)]">· {fv5Result.name}</span>
-              {/if}
-            </span>
-          {/if}
-        </div>
-      </section>
+      <ILangProtocolPanel
+        {ledger}
+        {selectedSpace}
+        {status}
+        onRefreshCompanion={refreshStatusAndData}
+        {onOpenVaults}
+        {onOpenPasses}
+        onOpenDoors={() => (subTab = 'doors')}
+        {onTestModeInCheck}
+      />
     {/if}
   {/if}
 </div>

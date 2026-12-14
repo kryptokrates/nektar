@@ -73,6 +73,14 @@ describe('humanize bidirectional Mangle-to-English translator', () => {
     })
     assert.equal(safety.kind, 'safety')
     assert.match(safety.title, /Block when/)
+
+    const ilangLock = humanizeRuleClause(
+      'forbid(P, A, R) :- requested_action(P, A, R), context_attr("ilang_restrictive", "true").',
+      { isPolicy: true }
+    )
+    assert.equal(ilangLock.kind, 'safety')
+    assert.equal(ilangLock.isSystemDefault, false)
+    assert.match(ilangLock.title, /iLang judgment mode is restrictive \(M5–M8\)/)
   })
 
   it('emits premise-before-conclusion causal steps for derivation trees', () => {

@@ -163,6 +163,7 @@ jobs:
 
             # 1. Sync static site/ + installers -> /var/www/nektar
             mkdir -p /var/www/nektar
+            rm -f /var/www/nektar/privacy.html /var/www/nektar/terms.html
             cp -r "$WORK/site/." /var/www/nektar/
             echo "Synced site/ + installers -> /var/www/nektar"
 

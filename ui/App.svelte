@@ -68,6 +68,7 @@
   let replayQueryAtom = $state('')
   let replayAtAnchor = $state<number | undefined>(undefined)
   let checkPass = $state<AccessPassRecord | null>(null)
+  let checkILangMode = $state('')
   let globalImportInput: HTMLInputElement | null = $state(null)
 
   let opModalMode = $state<'none' | 'token' | 'confirm'>('none')
@@ -294,6 +295,7 @@
         activeLedger = next
         replayQueryAtom = ''
         replayAtAnchor = undefined
+        checkILangMode = ''
       }}
       onCreateLedger={() => (newRulebookOpen = true)}
       onImportZip={() => globalImportInput?.click()}
@@ -327,6 +329,7 @@
           initialQueryAtom={replayQueryAtom}
           initialAtAnchor={replayAtAnchor}
           initialPass={checkPass}
+          initialILangMode={checkILangMode}
           onRefreshState={loadState}
           onOpenVaults={() => (vaultsOpen = true)}
           onSendToVerify={(bundleJSON) => {
@@ -350,7 +353,20 @@
       {:else if lens === 'verify'}
         <VerifyView initialToken={verifyToken} initialBundleJSON={verifyBundleJSON} />
       {:else if lens === 'brain'}
-        <BrainView {liveTick} onConfirm={requestConfirm} />
+        <BrainView
+          ledger={activeLedger}
+          {liveTick}
+          onConfirm={requestConfirm}
+          onOpenVaults={() => (vaultsOpen = true)}
+          onOpenPasses={() => {
+            navigateLens('lawbook')
+            openPassesTrigger += 1
+          }}
+          onTestModeInCheck={(mode) => {
+            checkILangMode = mode
+            navigateLens('adjudicate')
+          }}
+        />
       {:else if lens === 'metrics'}
         <TelemetryDashboard
           onRefresh={loadState}

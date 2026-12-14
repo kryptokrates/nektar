@@ -1,11 +1,11 @@
 // nektar.run offline verifier Service Worker — caches static shell & verifycore.wasm(.br)
 // so .receipt.json verification works offline in the browser after initial visit.
-const CACHE_NAME = 'nektar-site-v0.2.0'
+const CACHE_NAME = 'nektar-site-v0.6.1'
 const PRECACHE_URLS = [
   '/manifest.webmanifest',
   '/logo.svg',
   '/site.css',
-  '/verify/index.html',
+  '/verify',
   '/verify/verify.worker.js',
   '/verify/wasm_exec.js',
   '/verify/sample.receipt.json'
@@ -78,7 +78,7 @@ self.addEventListener('fetch', (event) => {
           return res
         })
         .catch(async () => {
-          const cached = (await caches.match(req)) || (await caches.match('/verify/index.html'))
+          const cached = (await caches.match(req)) || (await caches.match('/verify'))
           return cached || Response.error()
         })
     )

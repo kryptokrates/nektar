@@ -297,6 +297,7 @@ func (a *App) handleCommitPolicyDAG(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	a.BroadcastDashboardEvent("policy_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"policyRoot": dag.RootHex(),

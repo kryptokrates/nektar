@@ -521,10 +521,19 @@ export const commitLawBookRules = (
     body: JSON.stringify(payload)
   })
 
-export const commitPolicyDAG = (name: string, rules: string[]) =>
-  reqJSON<{ ok: boolean; policyRoot: string; ruleCount: number }>(`/v1/policies/dag`, {
+export const commitPolicyDAG = (
+  name: string,
+  rules: string[],
+  opts?: { merge?: boolean; removeRules?: string[] }
+) =>
+  reqJSON<{ ok: boolean; policyRoot: string; ruleCount: number; rules?: string[] }>(`/v1/policies/dag`, {
     method: 'POST',
-    body: JSON.stringify({ name, rules })
+    body: JSON.stringify({
+      name,
+      rules,
+      merge: opts?.merge,
+      removeRules: opts?.removeRules
+    })
   })
 
 export const importLawBookZip = (shard: string, zipBase64: string, expectedIssuerPub?: string) =>
@@ -604,6 +613,7 @@ export const runAdjudicate = (payload: {
   atAnchor?: number
   keyRing?: Record<string, unknown>
   simulatePassId?: string
+  contextAttrs?: Record<string, string>
   presentationPlan?: Record<string, unknown>
   delegations?: Array<Record<string, unknown>>
   maxDisclosedTier?: number

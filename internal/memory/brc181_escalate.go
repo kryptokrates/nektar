@@ -238,10 +238,15 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 	}
 
 	if !approve {
+		title := "Declined by Operator"
+		detail := "An operator explicitly declined this escalated spend request. No funds were moved and it will not retry automatically."
+		if rec.Kind == "door_unlock" {
+			detail = "An operator explicitly declined this escalated door unlock request. The secret remained sealed in bsecret://."
+		}
 		fail := core.NewPermissionDeniedFailure(
 			"ERR_OPERATOR_DECLINED",
-			"Declined by Operator",
-			"An operator explicitly declined this escalated spend request. No funds were moved and it will not retry automatically.",
+			title,
+			detail,
 		)
 		fail.EscalationID = rec.ID
 		fail.VaultID = rec.VaultID
@@ -251,9 +256,13 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 	// Verify integrity of stored request payload before Check-1 re-entry.
 	sum := sha256.Sum256(rec.RequestJSON)
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), rec.RequestSHA256) {
-		fail := core.NewInvalidRequestFailure("ERR_ESCALATION_INTEGRITY", "Held Request Integrity Mismatch", "The held spend payload failed integrity validation and was discarded.")
+		fail := core.NewInvalidRequestFailure("ERR_ESCALATION_INTEGRITY", "Held Request Integrity Mismatch", "The held payload failed integrity validation and was discarded.")
 		fail.EscalationID = rec.ID
 		return finalize("approved_rejected_on_reentry", "", "held payload sha256 mismatch", &fail, nil, nil), nil
+	}
+
+	if rec.Kind == "door_unlock" {
+		return s.reenterDoorUnlockEscalation(ctx, rec, finalize), nil
 	}
 
 	// Drift guard #1: verify the active BRC-181 policy digest has NOT changed since the request was held.

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import {
   checkSentenceSchemaMismatch,
   compileBlockAgentFact,
+  compileILangBoundary,
   compileSpendingLimitFact,
   compileTypedSentenceFact,
-  compileVisualRule
+  compileVisualRule,
+  ILANG_RESTRICTIVE_FORBID_RULE
 } from './compileRules.ts'
 
 describe('compileRules visual builders', () => {
@@ -68,10 +70,21 @@ describe('compileRules visual builders', () => {
       outcome: 'hard_stop',
       tier: 0,
       domain: 'default',
-      conditions: [{ id: '1', field: 'is_blocked', operator: 'in', value: 'blocked' }]
+      conditions: [{ id: '1', field: 'ilang_restrictive', operator: 'equals', value: 'true' }]
     })
     assert.equal(stop.target, 'policy')
     assert.equal(stop.tier, 0)
-    assert.match(stop.clauses[0], /^forbid\(P, A, R\) :-/)
+    assert.equal(stop.clauses[0], ILANG_RESTRICTIVE_FORBID_RULE)
+
+    const bnd = compileILangBoundary({
+      title: 'Protect Secrets',
+      kind: 'tool_target',
+      toolClass: 'file_write',
+      targetPattern: '.env',
+      rationale: 'Never allow agents to edit environment files'
+    })
+    assert.match(bnd.policyClause, /^forbid\(P, A, R\) :- requested_action\(P, A, R\), context_attr\("gate_tool_class", "file_write"\)/)
+    assert.match(bnd.policyClause, /:string:contains\(Target, "\.env"\)/)
+    assert.match(bnd.ilangMarkdown, /^::BOUNDARY\{id:BND-PROTECT_SECRETS, authority:@RUNTIME, layer:A, enforce:M8/)
   })
 })

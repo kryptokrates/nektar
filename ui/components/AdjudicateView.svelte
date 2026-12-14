@@ -6,6 +6,7 @@
     Code2,
     KeyRound,
     Link2,
+    ShieldAlert,
     Sparkles,
     Upload
   } from '../lib/icons'
@@ -36,6 +37,7 @@
     initialQueryAtom?: string
     initialAtAnchor?: number
     initialPass?: AccessPassRecord | null
+    initialILangMode?: string
     onRefreshState?: () => void
     onOpenVaults?: () => void
     onSendToVerify: (bundleJSON: string) => void
@@ -47,6 +49,7 @@
     initialQueryAtom = '',
     initialAtAnchor,
     initialPass = null,
+    initialILangMode = '',
     onRefreshState,
     onOpenVaults,
     onSendToVerify
@@ -60,6 +63,7 @@
   // Quiet inline context controls
   let selectedPassId = $state('owner')
   let selectedAnchor = $state<string>('latest')
+  let selectedILangMode = $state<string>('')
   let partnerProofs = $state<Array<{ label: string; delegation: Record<string, unknown> }>>([])
   let partnerModalOpen = $state(false)
   let partnerProofText = $state('')
@@ -122,6 +126,12 @@
   $effect(() => {
     if (initialPass) {
       selectedPassId = initialPass.id
+    }
+  })
+
+  $effect(() => {
+    if (initialILangMode) {
+      selectedILangMode = initialILangMode
     }
   })
 
@@ -217,6 +227,14 @@
       const maxDisclosedTier =
         chosenPass && chosenPass.tiers.length > 0 ? Math.max(...chosenPass.tiers) : undefined
 
+      const isRestrictiveILang = ['M5', 'M6', 'M7', 'M8'].includes(selectedILangMode)
+      const contextAttrs = selectedILangMode
+        ? {
+            ilang_mode: selectedILangMode,
+            ilang_restrictive: isRestrictiveILang ? 'true' : 'false'
+          }
+        : undefined
+
       result = await runAdjudicate({
         shard: ledger,
         queryAtom,
@@ -224,6 +242,7 @@
         atAnchor,
         keyRing: chosenPass?.keyRing,
         simulatePassId: chosenPass && !chosenPass.keyRing ? chosenPass.id : undefined,
+        contextAttrs,
         maxDisclosedTier,
         presentationPlan,
         delegations: partnerProofs.length > 0 ? partnerProofs.map((p) => p.delegation) : undefined
@@ -390,6 +409,28 @@
               Checkpoint #{a.n} ({formatDateShort(a.createdAt)})
             </option>
           {/each}
+        </select>
+      </label>
+
+      <label
+        class="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 {['M5', 'M6', 'M7', 'M8'].includes(selectedILangMode)
+          ? 'border-[var(--bad-line)] bg-[var(--bad-soft)] text-[var(--bad-ink)]'
+          : 'border-[var(--line)] bg-[var(--surf2)]/60 text-[var(--ink2)]'}"
+      >
+        <ShieldAlert size={14} class="shrink-0 opacity-80" />
+        <span class="opacity-80">iLang:</span>
+        <select
+          aria-label="iLang judgment mode"
+          bind:value={selectedILangMode}
+          class="border-0 bg-transparent text-[13px] font-semibold cursor-pointer focus:outline-none"
+        >
+          <option value="">None</option>
+          <option value="M1">M1 · Act</option>
+          <option value="M3">M3 · Confirm</option>
+          <option value="M5">M5 · Ask (Restrictive)</option>
+          <option value="M6">M6 · Defer (Restrictive)</option>
+          <option value="M7">M7 · Decline (Restrictive)</option>
+          <option value="M8">M8 · Hard Stop (Restrictive)</option>
         </select>
       </label>
 

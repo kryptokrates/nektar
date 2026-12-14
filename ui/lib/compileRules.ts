@@ -4,12 +4,97 @@ import { prettyPredicate } from './humanize.ts'
 export type FactQuickPickKind = 'spending_limit' | 'assign_role' | 'block_agent' | 'typed_sentence'
 export type RuleQuickPickKind = 'spending_cap' | 'approval_rule' | 'hard_stop' | 'custom_if_then'
 
+/** Canonical L0 PolicyDAG hard stop coupling iLang restrictive modes (M5–M8) to cryptographic Layer A. */
+export const ILANG_RESTRICTIVE_FORBID_RULE =
+  'forbid(P, A, R) :- requested_action(P, A, R), context_attr("ilang_restrictive", "true").'
+
+/** Starter L0 PolicyDAG boundaries matching `nektar gate init` (iLang M5–M8 + destructive/secret tool stops). */
+export const ILANG_STARTER_BOUNDARY_RULES: string[] = [
+  ILANG_RESTRICTIVE_FORBID_RULE,
+  'forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Cmd), :string:contains(Cmd, "rm -rf").',
+  'forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Cmd), :string:starts_with(Cmd, "git push --force").',
+  'forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Path), :string:contains(Path, ".env").',
+  'forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_read"), context_attr("gate_target", Path), :string:contains(Path, "/.config/nektar/creds").'
+]
+
 export interface RuleConditionDraft {
   id: string
-  field: 'role' | 'amount_le_limit' | 'amount_le_fixed' | 'total_spent_le' | 'not_blocked' | 'is_blocked'
+  field:
+    | 'role'
+    | 'amount_le_limit'
+    | 'amount_le_fixed'
+    | 'total_spent_le'
+    | 'not_blocked'
+    | 'is_blocked'
+    | 'ilang_restrictive'
+    | 'ilang_mode'
+    | 'gate_tool_target'
+    | 'jurisdiction'
   operator: 'equals' | 'at_most' | 'not_in' | 'in'
   value: string
   currency?: string
+  toolClass?: 'shell' | 'file_write' | 'file_read'
+}
+
+export interface ILangBoundaryDraft {
+  title: string
+  kind: 'restrictive_modes' | 'specific_mode' | 'tool_target' | 'jurisdiction'
+  mode?: 'M5' | 'M6' | 'M7' | 'M8'
+  toolClass?: 'shell' | 'file_write' | 'file_read'
+  targetPattern?: string
+  jurisdiction?: string
+  rationale?: string
+}
+
+export interface CompiledILangBoundary {
+  id: string
+  policyClause: string
+  ilangMarkdown: string
+  summary: string
+}
+
+/**
+ * Compiles an iLang v5 `::BOUNDARY` definition atomically into BOTH:
+ * 1. An executable Layer-A L0 `PolicyDAG` `forbid(P, A, R)` clause (cryptographically enforced by Nektar).
+ * 2. A canonical iLang v5 `::BOUNDARY{...}` Markdown record for `soul/BOUNDARIES.md` (Mem-Forever Space).
+ */
+export function compileILangBoundary(draft: ILangBoundaryDraft): CompiledILangBoundary {
+  const cleanTitle = (draft.title || 'Hard Boundary').trim()
+  const slug = sanitizeIdent(cleanTitle, 'boundary').toUpperCase()
+  const id = `BND-${slug.slice(0, 18)}`
+  const note = (draft.rationale || cleanTitle).trim().replace(/"/g, "'")
+
+  let policyClause = ILANG_RESTRICTIVE_FORBID_RULE
+  let scopeTag = 'mode:M5-M8'
+  let summary = 'Hard Stop whenever iLang judgment mode is restrictive (M5–M8).'
+
+  if (draft.kind === 'specific_mode') {
+    const m = (draft.mode || 'M8').toUpperCase()
+    policyClause = `forbid(P, A, R) :- requested_action(P, A, R), context_attr("ilang_mode", ${quoteMangleString(m)}).`
+    scopeTag = `mode:${m}`
+    summary = `Hard Stop whenever iLang mode is ${m}.`
+  } else if (draft.kind === 'tool_target') {
+    const tc = draft.toolClass || 'shell'
+    const pat = (draft.targetPattern || '.env').trim()
+    policyClause = `forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", ${quoteMangleString(tc)}), context_attr("gate_target", Target), :string:contains(Target, ${quoteMangleString(pat)}).`
+    scopeTag = `tool:${tc}|match:${pat}`
+    summary = `Hard Stop on ${tc} calls targeting "${pat}".`
+  } else if (draft.kind === 'jurisdiction') {
+    const jur = (draft.jurisdiction || 'SANCTIONED').trim().toUpperCase()
+    policyClause = `forbid(P, A, R) :- requested_action(P, A, R), active_jurisdiction(${quoteMangleString(jur)}).`
+    scopeTag = `jurisdiction:${jur}`
+    summary = `Hard Stop whenever active jurisdiction is ${jur}.`
+  }
+
+  const ilangMarkdown = [
+    `::BOUNDARY{id:${id}, authority:@RUNTIME, layer:A, enforce:M8, scope:"${scopeTag}"}`,
+    `# ${cleanTitle}`,
+    `- Rationale: ${note}`,
+    `- Layer-A PolicyDAG: \`${policyClause}\``,
+    `- Guarantee: Cryptographically enforced at L0 (Prohibition Monotonicity — Layer B cannot override Layer A).`
+  ].join('\n')
+
+  return { id, policyClause, ilangMarkdown, summary }
 }
 
 export interface RuleBuilderDraft {
@@ -212,28 +297,47 @@ function hashString(s: string): number {
 export function compileVisualRule(draft: RuleBuilderDraft): CompiledRuleOutput {
   const domain = (draft.domain || 'general').trim() || 'general'
 
-  // Hard Stop routes directly to L0 PolicyDAG
+  // Hard Stop routes directly to L0 PolicyDAG using real PolicyDAG EDB predicates
+  // (`requested_action`, `context_attr`, `active_jurisdiction`, `principal_type`, `resource_level`).
   if (draft.outcome === 'hard_stop') {
     const conds: string[] = []
     const humanParts: string[] = []
     for (const c of draft.conditions) {
-      if (c.field === 'is_blocked') {
-        conds.push('revoked(P)')
-        humanParts.push('person is on the blocked list')
+      if (c.field === 'ilang_restrictive') {
+        conds.push('context_attr("ilang_restrictive", "true")')
+        humanParts.push('iLang judgment mode is restrictive (M5–M8)')
+      } else if (c.field === 'ilang_mode') {
+        const m = (c.value || 'M8').trim().toUpperCase()
+        conds.push(`context_attr("ilang_mode", ${quoteMangleString(m)})`)
+        humanParts.push(`iLang mode is ${m}`)
+      } else if (c.field === 'gate_tool_target' && c.value.trim()) {
+        const tc = c.toolClass || 'shell'
+        const pat = c.value.trim()
+        conds.push(
+          `context_attr("gate_tool_class", ${quoteMangleString(tc)}), context_attr("gate_target", Target), :string:contains(Target, ${quoteMangleString(pat)})`
+        )
+        humanParts.push(`${tc} target contains "${pat}"`)
+      } else if (c.field === 'jurisdiction' && c.value.trim()) {
+        const jur = c.value.trim().toUpperCase()
+        conds.push(`active_jurisdiction(${quoteMangleString(jur)})`)
+        humanParts.push(`jurisdiction is ${jur}`)
+      } else if (c.field === 'is_blocked') {
+        conds.push('context_attr("actor_revoked", "true")')
+        humanParts.push('actor is flagged revoked')
       } else if (c.field === 'role' && c.value.trim()) {
-        conds.push(`role(P, ${quoteMangleString(c.value.trim().toLowerCase())})`)
-        humanParts.push(`role is ${c.value.trim()}`)
+        conds.push(`principal_type(P, ${quoteMangleString(c.value.trim())})`)
+        humanParts.push(`principal type is ${c.value.trim()}`)
       } else if (c.field === 'amount_le_fixed' && Number(c.value) > 0) {
         const cap = Math.round(Number(c.value))
-        conds.push(`level(R, L), :gt(L, ${cap})`)
-        humanParts.push(`level is over ${cap}`)
+        conds.push(`resource_level(R, ${quoteMangleString(String(cap))})`)
+        humanParts.push(`resource clearance level is ${cap}`)
       }
     }
     if (conds.length === 0) {
-      conds.push('revoked(P)')
-      humanParts.push('person is blocked')
+      conds.push('context_attr("ilang_restrictive", "true")')
+      humanParts.push('iLang judgment mode is restrictive (M5–M8)')
     }
-    const clause = `forbid(P, A, R) :- principal(P), action(A), resource(R), ${conds.join(', ')}.`
+    const clause = `forbid(P, A, R) :- requested_action(P, A, R), ${conds.join(', ')}.`
     return {
       target: 'policy',
       tier: 0,

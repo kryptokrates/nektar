@@ -48,15 +48,19 @@ const (
 
 	// Unified Console same-origin loopback companion proxy (`nektar.companion-http.*`).
 	CapCompanionProxy = "nektar.companion-http.proxy"
+
+	// Glass Wall Just-in-Time Door Gate & Anti-Replay Floor HTTP surface (`nektar.door-http.*`).
+	CapDoorAdjudicate        = "nektar.door-http.adjudicate"
+	CapDoorHandoffSeqAdvance = "nektar.door-http.handoff_seq_advance"
 )
 
 // Build-pinned BRC-179 SHA-256 fingerprints for Nektar's canonical exposure profiles.
 // Updating any capability's ID, tier, or enabled state changes these fingerprints and
 // intentionally breaks CI until reviewed and explicitly re-pinned.
 const (
-	PinnedFingerprintStrictReadOnly = "992f866529c8807ea5e12aabc56f138624ba2015a08b103ddac6966929f45db1"
-	PinnedFingerprintJudge          = "f56a6408d7c684463a37134b135a827fefed6840486d55d3bf8a534cf8ff082b"
-	PinnedFingerprintOperator       = "5da0461f4be549382f6b1f07b729e77dfea9a75f68d58efe48ffb6b54887ed47"
+	PinnedFingerprintStrictReadOnly = "7244ab33b6cb00cdcdfca815c7f30526c6665d265fd3e2a70f5350d75f9db795"
+	PinnedFingerprintJudge          = "305c32f6d0e2a02c06751c1ffd0c5fff84659129b9ef671a2f5c586e6037b803"
+	PinnedFingerprintOperator       = "b47dedfae1399438c5a0496d554f0cada9ffb56bc412f25d9ae2688708e756d1"
 )
 
 func boolRef(v bool) *bool { return &v }
@@ -104,6 +108,10 @@ func BaseNektarCapabilities() []Capability {
 
 		// Unified Console loopback companion proxy to headless nektar-memory
 		{ID: CapCompanionProxy, Product: "nektar", Surface: "companion-http", Method: "proxy", Tier: TierOps, Description: "Same-origin operator-authenticated loopback proxy from the unified Console to headless nektar-memory.", GroundedIn: "internal/server/http_companion_proxy.go"},
+
+		// Glass Wall Just-in-Time Door Gate & Anti-Replay Floor HTTP surface
+		{ID: CapDoorAdjudicate, Product: "nektar", Surface: "door-http", Method: "adjudicate", Tier: TierIdentity, Description: "Zero-trusted-boolean Mangle + BRC-100 signed ::PROGRESS + Top-Door ESCALATE adjudication for bsecret:// doors.", GroundedIn: "internal/server/http_doors_gate.go"},
+		{ID: CapDoorHandoffSeqAdvance, Product: "nektar", Surface: "door-http", Method: "handoff_seq_advance", Tier: TierOps, Description: "Monotonically advance the Judge's handoff_seq anti-replay floor and pin the Space owner provenance key.", GroundedIn: "internal/server/http_doors_gate.go"},
 	}
 }
 
@@ -203,6 +211,8 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 			CapVaultReconcile:        boolRef(true),
 			CapEscalationDecide:      boolRef(true),
 			CapCompanionProxy:        boolRef(true),
+			CapDoorAdjudicate:        boolRef(true),
+			CapDoorHandoffSeqAdvance: boolRef(true),
 		})
 		if err != nil {
 			return nil, "", err
@@ -232,6 +242,8 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 			CapEscalationDecide:        boolRef(true),
 			CapAgentWalletCreateAction: boolRef(true),
 			CapCompanionProxy:          boolRef(true),
+			CapDoorAdjudicate:          boolRef(true),
+			CapDoorHandoffSeqAdvance:   boolRef(true),
 		})
 		if err != nil {
 			return nil, "", err

@@ -11,6 +11,12 @@ export interface CompanionStatus {
     configured?: boolean
     connected?: boolean
     baseUrl?: string
+    version?: string
+    identityPub?: string
+    network?: string
+    policyGate?: boolean
+    policyShard?: string
+    error?: string
   }
   ilangCanon?: {
     schema?: string
@@ -61,12 +67,20 @@ export interface CompanionClient {
   oneClick: boolean
 }
 
-interface CompanionDoorEntry {
+export interface CompanionDoorEntry {
   name: string
   vault: string
   uri: string
   version: number
   contentId: string
+  door?: string
+  kind?: string
+  scope?: string[]
+  top?: boolean
+  grantMode?: string
+  stale?: boolean
+  lastVerifiedAt?: number
+  why?: string
   updatedAt: number
 }
 
@@ -108,9 +122,66 @@ export interface CompanionAccessLog {
 
 export interface CompanionFV5Result {
   mode: string
+  step?: string
+  decidingDim?: string
   name?: string
   reason?: string
+  actionScore?: number
   restrictive?: boolean
+  tightenClass?: 'allow_normal' | 'confirm' | 'escalate' | 'stop' | string
+}
+
+export interface CompanionILangValidationIssue {
+  line?: number
+  severity: 'error' | 'warning' | string
+  code: string
+  message: string
+}
+
+export interface CompanionILangJudgeBlock {
+  version: string
+  vector: Record<string, number>
+  mode: string
+  computedMode: string
+  confidence?: number
+  reason?: string
+  modeMatch: boolean
+}
+
+export interface CompanionILangProgressEntry {
+  phase?: string
+  status?: string
+  done?: string[]
+  next?: string[]
+  blockers?: string[]
+  raw?: string
+}
+
+export interface CompanionILangValidationResult {
+  ok: boolean
+  strict: boolean
+  canonSha256: string
+  errors: number
+  warnings: number
+  judgeBlocks?: CompanionILangJudgeBlock[]
+  progress?: CompanionILangProgressEntry[]
+  issues?: CompanionILangValidationIssue[]
+}
+
+export interface CompanionHandoffReviewResult {
+  space: string
+  branch: string
+  committed: boolean
+  seq?: number
+  commitHash?: string
+  receiptToken?: string
+  receiptCallout?: string
+  review: {
+    status: 'clean' | 'for_owner' | 'rejected' | string
+    reasons?: string[]
+    droppedSections?: string[]
+    validation?: CompanionILangValidationResult
+  }
 }
 
 async function companionJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -163,9 +234,47 @@ export const companionApi = {
       body: JSON.stringify({ dir, space, branch })
     }),
   bootPacket: (space: string) =>
-    companionJSON<{ space: string; byteCount: number; approxTokens: number; text: string }>(
-      `/v1/companion/memory/brain/boot?space=${encodeURIComponent(space)}`
-    ),
+    companionJSON<{
+      space: string
+      bytes?: number
+      byteCount?: number
+      approxTokens: number
+      bootMarkdown?: string
+      text?: string
+      includedPaths?: string[]
+      withheldLocked?: number
+      handoffProvenance?: string
+      handoffOwnerSigned?: boolean
+      handoffSeq?: number
+      handoffSeqFloor?: number
+      ownerPubHex?: string
+    }>(`/v1/companion/memory/brain/boot?space=${encodeURIComponent(space)}`),
+  signHandoff: (payload: { space: string; branch?: string; scope?: string; autoAnchor?: boolean }) =>
+    companionJSON<{
+      ok: boolean
+      result: {
+        space: string
+        ownerPubHex: string
+        handoffSeq: number
+        expiresAt: string
+        receiptToken?: string
+      }
+    }>('/v1/companion/memory/brain/sign-handoff', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  closeHandoff: (payload: { space: string; branch?: string; slug?: string; nextTask?: string }) =>
+    companionJSON<{
+      ok: boolean
+      result: {
+        space: string
+        archivedPath: string
+        newFloorSeq: number
+      }
+    }>('/v1/companion/memory/brain/handoff-close', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   dockClients: () => companionJSON<{ clients: CompanionClient[] }>('/v1/companion/memory/dock/clients'),
   dockApply: (payload: { clients?: string[]; projectDir?: string; uninstall?: boolean }) =>
     companionJSON<{ results: Array<{ client: string; label: string; error?: string; requiresRestart?: boolean }> }>(
@@ -180,6 +289,21 @@ export const companionApi = {
       `/v1/companion/memory/doors/${encodeURIComponent(space)}/import`,
       { method: 'POST', body: JSON.stringify({ ledgerEnv }) }
     ),
+  doorsHarvest: (space: string, dryRun = false) =>
+    companionJSON<{
+      ok: boolean
+      report: {
+        vault: string
+        dryRun: boolean
+        filesScanned: number
+        filesModified: number
+        secretsVaulted: number
+        findings?: Array<{ path: string; doorName: string; kind: string; top: boolean; placeholder: string }>
+      }
+    }>(`/v1/companion/memory/doors/${encodeURIComponent(space)}/harvest`, {
+      method: 'POST',
+      body: JSON.stringify({ dryRun })
+    }),
   doorsEnroll: (space: string, pubHex: string, label: string) =>
     companionJSON<CompanionDoorsResponse>(`/v1/companion/memory/doors/${encodeURIComponent(space)}/enroll`, {
       method: 'POST',
@@ -194,6 +318,32 @@ export const companionApi = {
     companionJSON<CompanionFV5Result>('/v1/companion/memory/ilang/fv5', {
       method: 'POST',
       body: JSON.stringify({ vector })
+    }),
+  validateILang: (text: string, strict = false) =>
+    companionJSON<CompanionILangValidationResult>('/v1/companion/memory/ilang/validate', {
+      method: 'POST',
+      body: JSON.stringify({ text, strict })
+    }),
+  reviewHandoff: (payload: {
+    space: string
+    branch?: string
+    candidate: string
+    acceptForOwner?: boolean
+    autoAnchor?: boolean
+  }) =>
+    companionJSON<CompanionHandoffReviewResult>('/v1/companion/memory/brain/handoff-review', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  setJudgePolicyGate: (enabled: boolean, policyShard?: string) =>
+    companionJSON<{
+      ok: boolean
+      policyGate: boolean
+      policyShard: string
+      judge?: CompanionStatus['judge']
+    }>('/v1/companion/memory/judge/policy-gate', {
+      method: 'POST',
+      body: JSON.stringify({ enabled, policyShard: policyShard?.trim() || undefined })
     }),
   verifyArchive: async (buf: Uint8Array) => {
     const resp = await fetch('/v1/companion/memory/verify/archive', {

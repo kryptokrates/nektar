@@ -19,16 +19,16 @@
     <meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3" />
     <link rel="canonical" href="https://nektar.run/" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="./logo.svg?v=2" />
+    <link rel="icon" type="image/svg+xml" href="/logo.svg?v=2" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <link rel="alternate" type="text/plain" href="./llms.txt" title="llms.txt Documentation Index" />
-    <link rel="alternate" type="text/plain" href="./llm.txt" title="Complete Agent & Operator Manual (llm.txt)" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt Documentation Index" />
+    <link rel="alternate" type="text/plain" href="/llm.txt" title="Complete Agent & Operator Manual (llm.txt)" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./site.css?v=6" />
-    <link rel="stylesheet" href="./story.css?v=3" />
+    <link rel="stylesheet" href="/site.css?v=8" />
+    <link rel="stylesheet" href="/story.css?v=3" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -37,8 +37,8 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Pure deterministic proof-carrying Datalog Merkle Automaton (Robot Judge) & Autonomous Agent Safety Governor (v0.5.5) anchored on BSV with CLKA v3 GGM KeyRings, BRC-179/181/326 governance, 2-of-2 BSV Spend Vaults, stateless PreToolUse gating, zero-reflect Output-as-a-Compiler, and standalone offline-verifiable .receipt.json and Law Book .zip proofs.",
-        "softwareVersion": "0.5.5",
+        "description": "Pure deterministic proof-carrying Datalog Merkle Automaton (Robot Judge) & Autonomous Agent Safety Governor (v0.6.1) anchored on BSV with CLKA v3 GGM KeyRings, BRC-179/181/326 governance, 2-of-2 BSV Spend Vaults, Judge-gated Just-in-Time bsecret:// Doors, stateless PreToolUse gating, zero-reflect Output-as-a-Compiler, unified 5-tab Console with sovereign Working Brain (nektar-memory v0.3.0), and standalone offline-verifiable .receipt.json and Law Book .zip proofs.",
+        "softwareVersion": "0.6.1",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
       }
@@ -51,21 +51,21 @@
 
     <header class="site-header" id="site-header">
       <div class="header-inner">
-        <a class="brand" href="./index.html">
-          <img src="./logo.svg?v=2" alt="" />
+        <a class="brand" href="/">
+          <img src="/logo.svg?v=2" alt="" />
           <span>nektar</span>
         </a>
         <nav class="top-nav" aria-label="Primary">
-          <a href="./docs/index.html">Commands</a>
-          <a href="./verify/index.html">Verify</a>
+          <a href="/docs">Docs</a>
+          <a href="/verify">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
           <a class="nav-cta" href="#ch-0">Install</a>
         </nav>
         <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
       <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
-        <a href="./docs/index.html">Commands &amp; Docs</a>
-        <a href="./verify/index.html">Verify a Receipt</a>
+        <a href="/docs">Docs &amp; Commands</a>
+        <a href="/verify">Verify a Receipt</a>
         <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
       </nav>
     </header>
@@ -84,7 +84,7 @@
       <section class="chapter chapter-center" id="ch-0" data-chapter="0">
         <div class="hero-clearing">
           <h1 class="story-h1">Verdicts your AI can <span class="accent">prove.</span></h1>
-          <p class="story-lead">One Go binary (v0.5.5). Deterministic Mangle Datalog. 2-of-2 BSV Spend Vaults &amp; offline proofs.</p>
+          <p class="story-lead">One Go binary (v0.6.1). Deterministic Mangle Datalog. 2-of-2 BSV Spend Vaults, JIT Doors &amp; offline proofs.</p>
 
           <div class="hero-install-bar" aria-label="Install Nektar">
             <div class="inst-controls">
@@ -105,9 +105,9 @@
           <div class="hero-sub-links">
             <a href="#ch-1">Watch 1-byte tamper detection ↓</a>
             <span aria-hidden="true">·</span>
-            <a href="./docs/index.html">Commands &amp; 5 MCP tools →</a>
+            <a href="/docs">Docs &amp; Glass Wall stack →</a>
             <span aria-hidden="true">·</span>
-            <a href="./verify/index.html?sample=1">Live verifier →</a>
+            <a href="/verify?sample=1">Live verifier →</a>
           </div>
         </div>
       </section>
@@ -210,8 +210,8 @@ nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out
 nektar verify verdict.receipt.json</pre>
 
           <div class="closing-actions">
-            <a class="story-cta" href="./verify/index.html?sample=1">Try live .receipt.json verifier →</a>
-            <a class="cta-link" href="./docs/index.html">Commands &amp; Docs →</a>
+            <a class="story-cta" href="/verify?sample=1">Try live .receipt.json verifier →</a>
+            <a class="cta-link" href="/docs">Docs &amp; Commands →</a>
           </div>
         </div>
       </section>
@@ -221,12 +221,12 @@ nektar verify verdict.receipt.json</pre>
       <div class="footer-inner">
         <span>Proofs establish recorded, unaltered, and derivable. Never objective truth.</span>
         <div class="footer-links">
-          <a href="./docs/index.html">Commands</a>
-          <a href="./verify/index.html">Verify</a>
+          <a href="/docs">Docs</a>
+          <a href="/verify">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
-          <a href="./llms.txt">llms.txt</a>
-          <a href="./privacy.html">Privacy</a>
-          <a href="./terms.html">Terms</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
         </div>
       </div>
     </footer>
@@ -296,7 +296,7 @@ nektar verify verdict.receipt.json</pre>
         unix: 'curl -fsSL https://nektar.run/install.sh | sh',
         win: 'irm https://nektar.run/install.ps1 | iex',
         docker: 'docker run -d --name nektar -p 127.0.0.1:18420:18420 -e NEKTAR_HTTP_LISTEN=0.0.0.0:18420 -v nektar_main:/data ghcr.io/kryptokrates/nektar:edge',
-        agent: 'Read https://nektar.run/llm.txt, install Nektar v0.5.5, run go run ./examples/gate-60s and go run ./examples/vault-1000sat, and verify my first verdict.receipt.json.'
+        agent: 'Read https://nektar.run/llm.txt, install Nektar v0.6.1, run go run ./examples/gate-60s and go run ./examples/vault-1000sat, and verify my first verdict.receipt.json.'
       };
       let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
       const cmdEl = document.getElementById('inst-cmd');

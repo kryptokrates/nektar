@@ -76,6 +76,9 @@ func (a *App) registerSpendVaultRoutes(mux *http.ServeMux) {
 	// Opt-in BRC-181 isolated autonomous agent BRC-100 createAction routes (default-off SPEND tier in judge/readonly).
 	mux.Handle("POST /v1/agent-wallet/policy", a.withCapabilityGate(capmanifest.CapVaultPolicyAttach, a.withOperatorAuth(http.HandlerFunc(a.handleAgentWalletPolicyRegister))))
 	mux.Handle("POST /v1/agent-wallet/create-action", a.withCapabilityGate(capmanifest.CapAgentWalletCreateAction, a.withBRC104Optional(http.HandlerFunc(a.handleAgentWalletCreateAction))))
+
+	// Glass Wall Just-in-Time Door Gate & Anti-Replay Floor routes.
+	a.registerDoorGateRoutes(mux)
 }
 
 func (a *App) handleVaultCreate(w http.ResponseWriter, r *http.Request) {

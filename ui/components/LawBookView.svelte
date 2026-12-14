@@ -15,6 +15,7 @@
   } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
+    commitPolicyDAG,
     getLawBookContents,
     importLawBookZip,
     rotateLawBookEpoch,
@@ -179,6 +180,20 @@
     } finally {
       busy = false
       ;(e.currentTarget as HTMLInputElement).value = ''
+    }
+  }
+
+  async function handleRemovePolicyLock(rawClause: string) {
+    busy = true
+    try {
+      await commitPolicyDAG('default', [], { merge: true, removeRules: [rawClause] })
+      toast.success('Safety Lock removed from L0 PolicyDAG')
+      selectedRule = null
+      await refresh()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      busy = false
     }
   }
 
@@ -555,6 +570,19 @@
       <XRayAccordion title="Raw formal logic" subtitle="Mangle clause">
         <pre class="m-0 overflow-x-auto rounded-lg bg-[var(--code-bg)] p-3 text-[13px] text-[var(--code-ink)] mono whitespace-pre-wrap">{selectedRule.rawClause}</pre>
       </XRayAccordion>
+
+      {#if selectedRule.kind === 'safety' && !selectedRule.isSystemDefault && selectedRule.id.startsWith('rule-pol-')}
+        <div class="pt-2 border-t border-[var(--line)] flex justify-end">
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={busy}
+            onclick={() => selectedRule && handleRemovePolicyLock(selectedRule.rawClause)}
+          >
+            Remove Safety Lock
+          </Button>
+        </div>
+      {/if}
     </div>
   {/if}
 </SideDrawer>

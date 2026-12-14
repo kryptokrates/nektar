@@ -373,13 +373,10 @@ export function humanizeRuleClause(
   const head = parseSimpleAtom(headRaw)
   const headPred = head?.pred ?? 'rule'
   const isSafety = headPred === 'forbid' || headPred === 'deny' || headPred === 'deontic_violation'
+  const isBuiltInDefaultForbid = headPred === 'forbid' && clean.includes('code-')
   const isSystemDefault =
     Boolean(opts.isPolicy) &&
-    (headPred === 'permit' ||
-      headPred === 'level_ok' ||
-      clean.includes('requested_action(') ||
-      clean.includes('resource_distilled(') ||
-      clean.includes('resource_shard('))
+    (headPred === 'permit' || headPred === 'level_ok' || isBuiltInDefaultForbid)
 
   // Extract human-friendly conditions from the rule body
   const conditions: string[] = []
@@ -414,6 +411,31 @@ export function humanizeRuleClause(
     conditions.push('amount is within the allowed limit')
   }
 
+  if (/context_attr\("ilang_restrictive",\s*"true"\)/.test(body)) {
+    conditions.push('iLang judgment mode is restrictive (M5–M8)')
+  }
+  const ilangModeMatch = /context_attr\("ilang_mode",\s*"(M[1-8])"\)/.exec(body)
+  if (ilangModeMatch) {
+    conditions.push(`iLang mode is ${ilangModeMatch[1]}`)
+  }
+  const toolClassMatch = /context_attr\("gate_tool_class",\s*"([^"]+)"\)/.exec(body)
+  const targetContainsMatch = /:string:(?:contains|starts_with)\([^,]+,\s*"([^"]+)"\)/.exec(body)
+  if (toolClassMatch && targetContainsMatch) {
+    conditions.push(`${toolClassMatch[1]} target matches "${targetContainsMatch[1]}"`)
+  } else if (toolClassMatch) {
+    conditions.push(`tool class is "${toolClassMatch[1]}"`)
+  }
+  const jurMatch = /active_jurisdiction\("([^"]+)"\)/.exec(body)
+  if (jurMatch) {
+    conditions.push(`jurisdiction is ${jurMatch[1]}`)
+  }
+  if (/context_attr\("actor_revoked",\s*"true"\)/.test(body)) {
+    conditions.push('actor is flagged revoked')
+  }
+  const princTypeMatch = /principal_type\([^,]+,\s*"([^"]+)"\)/.exec(body)
+  if (princTypeMatch) {
+    conditions.push(`principal type is ${princTypeMatch[1]}`)
+  }
   if (/!revoked\(/.test(body)) {
     conditions.push('not on the blocked list')
   } else if (/revoked\(/.test(body)) {

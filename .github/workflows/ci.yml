@@ -260,6 +260,10 @@ jobs:
             echo "ERROR: site/llm.txt and site/llms-full.txt differ — mirror with: cp site/llm.txt site/llms-full.txt"
             exit 1
           fi
+          if git grep -n -E '(href="[^"#?]*\.html|<loc>https://nektar\.run/[^<]*\.html)' -- site/; then
+            echo "ERROR: .html extension found in site/ links or sitemap — use clean URIs (/docs, /verify, /privacy, /terms)"
+            exit 1
+          fi
           if git grep -n -E '(SOVEREIGN-INTERNET|nektar-article|JOIN-AGENT|JOIN-TESTNET|JOIN-MAINNET|COLD-START|MANUAL-CLAUDE|MANUAL-CODEX|MANUAL-HERMES|PAPER-COMPLIANCE|DEMO\.md|RESEARCH\.md|memories\.html|capsules\.html|boxes\.html|operate\.html|dock\.html)' -- README.md AGENTS.md docs/ site/; then
             echo "ERROR: stale reference to deleted doc or removed HTML route found"
             exit 1

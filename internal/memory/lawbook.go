@@ -63,9 +63,13 @@ type CommitRulesInput struct {
 }
 
 // CommitPolicyInput submits a Merkle-committed PolicyDAG ruleset.
+// When Merge is true, Rules are merged into the active PolicyDAG (starting from DefaultPolicyDAGRules
+// if none is loaded) and any matching RemoveRules are pruned before level-isolation and conflict checks.
 type CommitPolicyInput struct {
-	Name  string   `json:"name,omitempty"`
-	Rules []string `json:"rules"`
+	Name        string   `json:"name,omitempty"`
+	Rules       []string `json:"rules,omitempty"`
+	Merge       bool     `json:"merge,omitempty"`
+	RemoveRules []string `json:"removeRules,omitempty"`
 }
 
 // LawBookStateSummary records the latest canonical per-shard ABoxRoot & RulesRoot commitments.
@@ -342,16 +346,51 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 	}, nil
 }
 
+func normalizePolicyRuleKey(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t != "" && !strings.HasSuffix(t, ".") {
+		t += "."
+	}
+	return t
+}
+
 // CommitPolicy compiles, level-isolation checks, conflict-sweeps, and commits a v2 PolicyDAG.
 func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy.PolicyDAG, error) {
-	if len(in.Rules) == 0 {
+	if !in.Merge && len(in.Rules) == 0 {
 		return nil, errors.New("memory: policy requires at least one Mangle rule")
+	}
+	if in.Merge && len(in.Rules) == 0 && len(in.RemoveRules) == 0 {
+		return nil, errors.New("memory: merge policy requires at least one rule to add or remove")
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		name = "default"
 	}
-	dag, _, err := s.setPolicyDAGNamed(name, in.Rules)
+	rules := in.Rules
+	if in.Merge {
+		var base []string
+		if cur := s.PolicyDAG(); cur != nil && len(cur.Rules()) > 0 {
+			base = cur.Rules()
+		} else {
+			base = append([]string(nil), policy.DefaultPolicyDAGRules...)
+		}
+		removeSet := make(map[string]bool, len(in.RemoveRules))
+		for _, rr := range in.RemoveRules {
+			if k := normalizePolicyRuleKey(rr); k != "" {
+				removeSet[k] = true
+			}
+		}
+		merged := make([]string, 0, len(base)+len(in.Rules))
+		for _, r := range base {
+			if removeSet[normalizePolicyRuleKey(r)] {
+				continue
+			}
+			merged = append(merged, r)
+		}
+		merged = append(merged, in.Rules...)
+		rules = merged
+	}
+	dag, _, err := s.setPolicyDAGNamed(name, rules)
 	return dag, err
 }
 

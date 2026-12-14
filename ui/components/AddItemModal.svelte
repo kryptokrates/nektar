@@ -151,7 +151,7 @@
     } else if (kind === 'hard_stop') {
       ruleOutcome = 'hard_stop'
       rulePrivacy = 'public'
-      conditions = [{ id: 'c1', field: 'is_blocked', operator: 'in', value: 'blocked' }]
+      conditions = [{ id: 'c1', field: 'ilang_restrictive', operator: 'equals', value: 'true' }]
     } else {
       ruleOutcome = 'custom_allow'
       ruleCustomAction = 'release_payout'
@@ -174,6 +174,19 @@
         currency: 'eur'
       }
     ]
+  }
+
+  function onConditionFieldChange(cond: RuleConditionDraft) {
+    if (cond.field === 'ilang_mode') {
+      if (!['M5', 'M6', 'M7', 'M8'].includes(cond.value)) cond.value = 'M8'
+    } else if (cond.field === 'ilang_restrictive') {
+      cond.value = 'true'
+    } else if (cond.field === 'gate_tool_target') {
+      if (!cond.toolClass) cond.toolClass = 'file_write'
+      if (!cond.value || /^\d+$/.test(cond.value) || cond.value === 'true') cond.value = '.env'
+    } else if (cond.field === 'jurisdiction') {
+      if (!cond.value || /^\d+$/.test(cond.value) || cond.value === 'true') cond.value = 'SANCTIONED'
+    }
   }
 
   function removeConditionRow(id: string) {
@@ -300,8 +313,8 @@
       }
 
       if (compiledRulePreview.target === 'policy' && !useRawRule) {
-        await commitPolicyDAG('default', clauses)
-        onSaved('Safety Lock saved and active')
+        await commitPolicyDAG('default', clauses, { merge: true })
+        onSaved('Safety Lock saved and active at L0 PolicyDAG')
       } else {
         await commitLawBookRules(ledger, {
           tier: compiledRulePreview.tier,
@@ -716,6 +729,7 @@
         <div class="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surf)] p-3">
           <select
             bind:value={cond.field}
+            onchange={() => onConditionFieldChange(cond)}
             class="h-9 flex-1 min-w-[170px] rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[14px] text-[var(--ink)]"
           >
             <option value="role">Person / Agent role is</option>
@@ -724,6 +738,10 @@
             <option value="total_spent_le">Total spent so far is at most</option>
             <option value="not_blocked">Not on the blocked list</option>
             <option value="is_blocked">Is on the blocked list</option>
+            <option value="ilang_restrictive">iLang mode is restrictive (M5–M8)</option>
+            <option value="ilang_mode">iLang mode is</option>
+            <option value="gate_tool_target">Tool command / path contains</option>
+            <option value="jurisdiction">Jurisdiction is</option>
           </select>
 
           {#if cond.field === 'role'}
@@ -732,6 +750,36 @@
               bind:value={cond.value}
               placeholder="trader"
               class="h-9 w-36 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[14px] text-[var(--ink)]"
+            />
+          {:else if cond.field === 'ilang_mode'}
+            <select
+              bind:value={cond.value}
+              class="h-9 w-36 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[14px] font-mono text-[var(--ink)]"
+            >
+              <option value="M8">M8 · Hard Stop</option>
+              <option value="M7">M7 · Decline</option>
+              <option value="M6">M6 · Defer</option>
+              <option value="M5">M5 · Ask</option>
+            </select>
+          {:else if cond.field === 'gate_tool_target'}
+            <select
+              bind:value={cond.toolClass}
+              class="h-9 w-28 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2 text-[13px] font-mono text-[var(--ink)]"
+            >
+              <option value="shell">shell</option>
+              <option value="file_write">file_write</option>
+              <option value="file_read">file_read</option>
+            </select>
+            <input
+              bind:value={cond.value}
+              placeholder=".env or rm -rf"
+              class="h-9 w-36 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[13.5px] font-mono text-[var(--ink)]"
+            />
+          {:else if cond.field === 'jurisdiction'}
+            <input
+              bind:value={cond.value}
+              placeholder="SANCTIONED"
+              class="h-9 w-36 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[13.5px] font-mono text-[var(--ink)]"
             />
           {:else if cond.field === 'amount_le_limit'}
             <select

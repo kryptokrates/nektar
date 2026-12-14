@@ -56,6 +56,23 @@ nektar.run {
 		reverse_proxy 127.0.0.1:18430
 	}
 
+	# Clean URI canonicalization: strip /index.html and .html extensions (permanent redirect, preserving query strings)
+	@index_with_q {
+		path_regexp idxq ^(?:/(.+))?/index\.html$
+		expression `{query} != ""`
+	}
+	redir @index_with_q /{re.idxq.1}?{query} permanent
+	@index_no_q path_regexp idx ^(?:/(.+))?/index\.html$
+	redir @index_no_q /{re.idx.1} permanent
+
+	@html_with_q {
+		path_regexp hq ^/(.+)\.html$
+		expression `{query} != ""`
+	}
+	redir @html_with_q /{re.hq.1}?{query} permanent
+	@html_no_q path_regexp h ^/(.+)\.html$
+	redir @html_no_q /{re.h.1} permanent
+
 	# Canonical installer endpoints served directly from /var/www/nektar (synced by deploy.yml)
 	@installers path /install.sh /install.ps1
 	handle @installers {
@@ -64,9 +81,13 @@ nektar.run {
 		header Cache-Control "no-cache"
 		file_server
 	}
-	@verify_static path /verify/ /verify/index.html /verify/*.js /verify/*.wasm /verify/*.json
-	handle @verify_static {
+	@verify_wasm_ui {
+		path /verify /verify/ /verify/*.js /verify/*.wasm /verify/*.json
+		not query token=*
+	}
+	handle @verify_wasm_ui {
 		root * /var/www/nektar
+		try_files {path} {path}/index.html
 		encode zstd gzip
 		file_server {
 			precompressed br gzip
@@ -99,6 +120,7 @@ nektar.run {
 	}
 	handle {
 		root * /var/www/nektar
+		try_files {path} {path}/index.html
 		encode zstd gzip
 		header Cache-Control "no-cache"
 		file_server

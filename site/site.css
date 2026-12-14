@@ -1037,8 +1037,7 @@ pre,
 }
 
 .role-filter {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
   gap: 2px;
   background: var(--bg-deep);
   border: 1px solid var(--line);
@@ -1048,11 +1047,13 @@ pre,
 }
 
 .role-filter button {
+  flex: 1 1 0;
+  text-align: center;
   background: transparent;
   border: 0;
   color: var(--mut);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   padding: 5px 2px;
   border-radius: 6px;

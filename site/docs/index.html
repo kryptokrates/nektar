@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Docs &amp; Plain-English Guide · nektar v0.6.1</title>
-    <meta name="description" content="Plain-English guide and command reference for nektar v0.6.1 (AI safety rules, spend limits &amp; offline receipts), nektar-memory v0.3.3 (encrypted Markdown memory for Hermes, Claude &amp; Cursor), and running your own Nektar Hub." />
+    <meta name="description" content="Plain-English guide and command reference for nektar v0.6.1 (AI safety rules, spend limits &amp; offline receipts), nektar-memory v0.3.4 (encrypted Markdown memory for Hermes, Claude &amp; Cursor), and running your own Nektar Hub." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
@@ -175,7 +175,7 @@
         <!-- 3 Plain-English Goal Cards -->
         <div class="arch-grid" aria-label="Pick what you want to do">
           <div class="arch-card">
-            <span class="arch-kicker">1 · AI Memory (nektar-memory v0.3.3)</span>
+            <span class="arch-kicker">1 · AI Memory (nektar-memory v0.3.4)</span>
             <h3>Encrypted Markdown Memory</h3>
             <p>
               Give Hermes, Claude, Cursor, or Codex a fast local Git memory folder. Mark secrets with <code>&gt; [!LOCK]</code> so they stay encrypted, search notes in ~10 ms, and sync privately without GitHub.
@@ -203,7 +203,7 @@
         <div class="callout">
           <div class="callout-title">60-Second Quickstart — Pick Your Path</div>
           <ol class="callout-steps">
-            <li><span class="callout-num">1.</span><span><strong>For Hermes Agent memory (1 command):</strong> Run <code>hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable &amp;&amp; hermes memory setup</code>. Your notes are saved locally, searchable immediately, and timestamped for free.</span></li>
+            <li><span class="callout-num">1.</span><span><strong>For Hermes Agent memory (1 command):</strong> Run <code>hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable &amp;&amp; hermes memory setup nektar-memory</code>. Your notes are saved locally, searchable immediately, and timestamped for free.</span></li>
             <li><span class="callout-num">2.</span><span><strong>For AI safety rules &amp; receipts:</strong> Install <code>nektar</code>, save a limit with <code>nektar assert</code>, add a rule with <code>nektar rule</code>, check an action with <code>nektar adjudicate -out verdict.receipt.json</code>, and verify it offline with <code>nektar verify verdict.receipt.json</code>.</span></li>
             <li><span class="callout-num">3.</span><span><strong>For turnkey tool &amp; spend demos:</strong> Run <code>go run ./examples/gate-60s</code> (blocks risky AI tool calls), <code>go run ./examples/vault-1000sat</code> (caps agent spending), or <code>go run ./examples/proofgated-api</code> (protects an HTTP API).</span></li>
             <li><span class="callout-num">4.</span><span><strong>For offline checks:</strong> Open <a href="/verify?sample=1" style="color:var(--amber)">nektar.run/verify</a> and drop any <code>.receipt.json</code> or signed <code>.zip</code> archive. Nothing is uploaded — verification runs 100% inside your browser.</span></li>
@@ -360,7 +360,7 @@ nektar doctor --mainnet --hub</pre>
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <span>nektar v0.6.1 · nektar-memory v0.3.3 · verifiable AI rules &amp; encrypted memory</span>
+        <span>nektar v0.6.1 · nektar-memory v0.3.4 · verifiable AI rules &amp; encrypted memory</span>
         <div class="footer-links">
           <a href="/">Home</a>
           <a href="/verify">Verify</a>
@@ -458,12 +458,12 @@ nektar doctor --mainnet --hub</pre>
                 roleText: 'AI Memory (:18422)',
                 keywords: 'nektar-memory serve up headless companion brain mcp judge-url 18422 failover sponsored',
                 sig: 'nektar-memory serve [-addr 127.0.0.1:18422] [-judge-url http://127.0.0.1:18420] [--testnet]',
-                desc: 'Starts the lightweight encrypted Markdown memory server (v0.3.3) for Hermes, Claude, Cursor, and Codex. Timestamps notes automatically for free with 2-hub failover, and opens in the main dashboard at http://127.0.0.1:18420/brain.',
+                desc: 'Starts the lightweight encrypted Markdown memory server (v0.3.4) for Hermes, Claude, Cursor, and Codex. Timestamps notes automatically for free with 2-hub failover, and opens in the main dashboard at http://127.0.0.1:18420/brain.',
                 flags: [
                   ['-addr <host:port>', 'Local listen address (default 127.0.0.1:18422 on Mainnet, :18432 on --testnet)'],
                   ['-judge-url <URL>', 'Optional connection to your local nektar Rule Engine (:18420) for strict secret-door checks']
                 ],
-                tech: 'Headless Working Brain companion (nektar-memory v0.3.3 on nektar-core v0.2.4): 6-tool Brain MCP (/mcp), FTS5 search, Git-versioned Spaces, automatic 0-sat multi-hub failover (overlay.nektar.run -> overlay2.nektar.run), BUMP settlement upgrades, offline MIT iLang, and bsecret:// Door APIs.',
+                tech: 'Headless Working Brain companion (nektar-memory v0.3.4 on nektar-core v0.2.4): 6-tool Brain MCP (/mcp), FTS5 search, Git-versioned Spaces, automatic 0-sat multi-hub failover (overlay.nektar.run -> overlay2.nektar.run), BUMP settlement upgrades, offline MIT iLang, and bsecret:// Door APIs.',
                 example: 'nektar-memory serve -addr 127.0.0.1:18422 -judge-url http://127.0.0.1:18420'
               }
             ]
@@ -650,7 +650,7 @@ nektar doctor --mainnet --hub</pre>
             id: 'brain',
             title: 'Encrypted AI Memory, Hermes & Secret Doors',
             icon: ICONS.brain,
-            roleLabel: 'nektar-memory v0.3.3 · Hermes · Claude · Cursor',
+            roleLabel: 'nektar-memory v0.3.4 · Hermes · Claude · Cursor',
             intro: 'Keep your AI agent\'s working memory in clean, Git-versioned Markdown files on your own machine. Lock private paragraphs with > [!LOCK], pull accidental API keys out of notes into encrypted Secret Doors, and sync privately without GitHub.',
             commands: [
               {
@@ -660,15 +660,15 @@ nektar doctor --mainnet --hub</pre>
                 roles: ['brain', 'operator'],
                 roleText: '1-line Hermes & IDE setup',
                 keywords: 'dock hook precompact progress survival hermes memoryprovider sync_turn owner-only subagent read-only fence claude cursor codex',
-                sig: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup\nnektar-memory dock <status|apply> [-clients claude,cursor,codex,gemini]',
+                sig: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory\nnektar-memory dock <status|apply> [-clients claude,cursor,codex,gemini]',
                 desc: 'Connects encrypted Nektar memory directly to Hermes Agent (1-line plugin install), Claude Code, Cursor, Codex, or Gemini. Preserves active task handoffs across context resets and keeps background subagents read-only.',
                 flags: [
-                  ['hermes plugins install ... && hermes memory setup', 'Installs the official Hermes MemoryProvider plugin (v0.3.3) with automatic 2-hub 0-sat failover'],
+                  ['hermes plugins install ... && hermes memory setup nektar-memory', 'Installs the official Hermes MemoryProvider plugin (v0.3.4) with automatic 2-hub 0-sat failover'],
                   ['dock status / dock apply [-clients CSV] [--uninstall]', 'One-command MCP and lifecycle hook setup for Claude, Cursor, Codex, and Gemini'],
                   ['NEKTAR_SUBAGENT=1', 'Puts subagents and scheduled cron jobs into strict read-only mode']
                 ],
                 tech: 'Hermes plugin pins SHA-256 checksums for all 5 static release binaries, wires crash-safe sync_turn with Owner-only verbatim capture and {{UNHARVESTED}} secret masking, SHA-256 delta prefetch, on_pre_compress ::PROGRESS survival, and optional nektar gate -client hermes enforcement.',
-                example: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup\nnektar-memory dock apply -clients claude,cursor,codex'
+                example: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory\nnektar-memory dock apply -clients claude,cursor,codex'
               },
               {
                 id: 'brain-cmd',

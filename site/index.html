@@ -37,7 +37,7 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Local-first safety rules, spend limits, and encrypted Markdown memory for AI agents (nektar v0.6.1 & nektar-memory v0.3.3), with tamper-proof offline receipts (.receipt.json and signed .zip archives). Powered under the hood by Google Mangle Datalog, CLKA v3 time-bounded encryption, 2-of-2 BSV Spend Vaults, and automatic 0-sat multi-hub timestamping.",
+        "description": "Local-first safety rules, spend limits, and encrypted Markdown memory for AI agents (nektar v0.6.1 & nektar-memory v0.3.4), with tamper-proof offline receipts (.receipt.json and signed .zip archives). Powered under the hood by Google Mangle Datalog, CLKA v3 time-bounded encryption, 2-of-2 BSV Spend Vaults, and automatic 0-sat multi-hub timestamping.",
         "softwareVersion": "0.6.1",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
@@ -300,7 +300,7 @@ nektar verify verdict.receipt.json</pre>
       const CMDS = {
         unix: 'curl -fsSL https://nektar.run/install.sh | sh',
         win: 'irm https://nektar.run/install.ps1 | iex',
-        hermes: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup',
+        hermes: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory',
         agent: 'Read https://nektar.run/llms.txt, help me pick nektar or nektar-memory, install it, and verify my first offline receipt.'
       };
       let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
@@ -572,7 +572,7 @@ nektar verify verdict.receipt.json</pre>
       const DOCK_CMDS = {
         claude: 'go run ./examples/gate-60s',
         cursor: 'go run ./examples/vault-1000sat',
-        codex: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup',
+        codex: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory',
         vscode: 'nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request',
         project: 'nektar hub up --domain overlay.example.com'
       };

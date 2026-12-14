@@ -5,8 +5,8 @@
 `nektar` (`v0.6.1`) is a single, local-first Go binary that sits outside your AI model. It lets you write clear allow/deny rules, block risky tool calls before they run, cap AI spending in 2-of-2 approval vaults, and export standalone `.receipt.json` proofs anyone can verify offline — with **zero LLM calls** inside the rule engine and **zero wallet setup** required to start.
 
 > **Looking for encrypted Markdown memory for Hermes, Claude, Cursor, or Codex?**
-> Use the companion **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory)** (`v0.3.3`) — install for Hermes in one line:
-> `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup`
+> Use the companion **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory)** (`v0.3.4`) — install for Hermes in one line:
+> `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory`
 
 <p align="center">
   <a href="https://nektar.run"><strong>nektar.run</strong></a> &middot;
@@ -165,7 +165,7 @@ For production deployments, use the ready-made OpenTofu templates in [`deploy/ia
 
 ### 3-Repo Pure-Go Stack (Zero CGO)
 - **[`nektar-core`](https://github.com/kryptokrates/nektar-core) (`v0.2.4`):** Shared pure-Go verifiable substrate (`store`, `wallet`, `lattice`, `memrepo`, `contracts`, `chain`, `archive`, `hub`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
-- **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory) (`v0.3.3`):** Universal encrypted Markdown memory daemon, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin.
+- **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory) (`v0.3.4`):** Universal encrypted Markdown memory daemon, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin.
 - **`nektar` (`v0.6.1`, this repo):** Formal Robot Judge grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246), using one canonical Google Mangle engine (`codeberg.org/TauCeti/mangle-go`) compiled identically into CLI, server, and `site/verify/verifycore.wasm` (5.30 MiB Brotli, zero SQLite).
 
 ### Key Subsystems

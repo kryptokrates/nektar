@@ -5,8 +5,8 @@
 ## Pick the Right Tool in 10 Seconds
 
 - **Want encrypted Markdown memory for Hermes, Claude, Cursor, or Codex?**
-  Use **`nektar-memory` (v0.3.3)** — https://github.com/kryptokrates/nektar-memory
-  - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup`
+  Use **`nektar-memory` (v0.3.4)** — https://github.com/kryptokrates/nektar-memory
+  - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory`
   - Fast local ~10 ms search, `> [!LOCK]` encrypted private blocks, Secret Doors (`bsecret://`), private Git sync (`nektar://`), automatic 0-sat timestamping.
 - **Want hard AI safety rules, tool blockers, 2-of-2 spend limits, or offline verdict receipts?**
   Use **`nektar` (v0.6.1)** — https://github.com/kryptokrates/nektar

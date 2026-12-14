@@ -1,4 +1,4 @@
-# Nektar Complete Agent & Operator Manual (v0.6.1 / nektar-memory v0.3.4 / nektar-core v0.2.4)
+# Nektar Complete Agent & Operator Manual (v0.6.1 / nektar-memory v0.3.4 / nektar-core v0.2.5)
 
 > Read this first: Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`):
 > 1. **`nektar-memory` (v0.3.4)** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, Claude, Cursor, Codex, Gemini).
@@ -81,6 +81,8 @@ nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"
 nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 
 # 4. Verify offline in CLI or at https://nektar.run/verify (nothing is uploaded)
+# Always verify the standalone .receipt.json file in isolated --data-dir workspaces
+# (amber = cryptographically valid unanchored draft; pass -anchor or wait for the 20s Hub batch for green SPV).
 nektar verify verdict.receipt.json
 
 # 5. Export a full readable signed .zip snapshot for independent offline audit

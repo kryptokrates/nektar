@@ -26,13 +26,9 @@
   import AuditLedgerView from './components/AuditLedgerView.svelte'
   import VerifyView from './components/VerifyView.svelte'
   import BrainView from './components/BrainView.svelte'
-  import OperatorModal from './components/OperatorModal.svelte'
-  import SettingsSheet from './components/SettingsSheet.svelte'
-  import WalletSheet from './components/WalletSheet.svelte'
   import TelemetryDashboard from './components/TelemetryDashboard.svelte'
-  import StoreDrawer from './components/StoreDrawer.svelte'
-  import SpendVaultsDrawer from './components/SpendVaultsDrawer.svelte'
-  import SideDrawer from './components/ui/SideDrawer.svelte'
+  import OperatorModal from './components/OperatorModal.svelte'
+  import UnifiedSettingsDrawer, { type SettingsTab } from './components/UnifiedSettingsDrawer.svelte'
   import ModalDialog from './components/ui/ModalDialog.svelte'
   import Button from './components/ui/Button.svelte'
   import CommandPalette from './components/ui/CommandPalette.svelte'
@@ -53,9 +49,8 @@
 
   let lens = $state<StageLens>('lawbook')
   let activeLedger = $state('default')
-  let sheet = $state<UtilitySheet>('none')
-  let storeOpen = $state(false)
-  let vaultsOpen = $state(false)
+  let settingsOpen = $state(false)
+  let settingsTab = $state<SettingsTab>('general')
   let liveTick = $state(0)
   let commandOpen = $state(false)
   let newRulebookOpen = $state(false)
@@ -88,7 +83,7 @@
 
   function navigateLens(next: StageLens, push = true) {
     lens = next
-    sheet = 'none'
+    settingsOpen = false
     if (push && typeof window !== 'undefined') {
       const href = buildLensHref(next, activeLedger)
       if (window.location.pathname + window.location.search !== href) {
@@ -97,8 +92,22 @@
     }
   }
 
+  function openSettings(tab: SettingsTab = 'general') {
+    settingsTab = tab
+    settingsOpen = true
+  }
+
   function toggleSheet(next: UtilitySheet) {
-    sheet = sheet === next ? 'none' : next
+    if (next === 'none') {
+      settingsOpen = false
+      return
+    }
+    const target: SettingsTab = next === 'wallet' ? 'wallet' : 'general'
+    if (settingsOpen && settingsTab === target) {
+      settingsOpen = false
+    } else {
+      openSettings(target)
+    }
   }
 
   function applyLocationRoute() {
@@ -301,8 +310,9 @@
       onImportZip={() => globalImportInput?.click()}
       onOpenCommand={() => (commandOpen = true)}
       onToggleSheet={toggleSheet}
-      onOpenStore={() => (storeOpen = true)}
-      onOpenVaults={() => (vaultsOpen = true)}
+      onOpenSafety={() => openSettings('safety')}
+      onOpenStore={() => openSettings('store')}
+      onOpenVaults={() => openSettings('spending')}
     />
 
     <main class="flex-1">
@@ -319,7 +329,7 @@
             replayAtAnchor = undefined
             navigateLens('adjudicate')
           }}
-          onOpenStore={() => (storeOpen = true)}
+          onOpenStore={() => openSettings('store')}
           onCreateLedger={() => (newRulebookOpen = true)}
         />
       {:else if lens === 'adjudicate'}
@@ -331,7 +341,7 @@
           initialPass={checkPass}
           initialILangMode={checkILangMode}
           onRefreshState={loadState}
-          onOpenVaults={() => (vaultsOpen = true)}
+          onOpenVaults={() => openSettings('spending')}
           onSendToVerify={(bundleJSON) => {
             verifyBundleJSON = bundleJSON
             navigateLens('verify')
@@ -343,7 +353,7 @@
           {liveTick}
           spendSafety={s?.spendSafety}
           onRefreshState={loadState}
-          onOpenVaults={() => (vaultsOpen = true)}
+          onOpenVaults={() => openSettings('spending')}
           onReplayAtDate={(queryAtom, atAnchor) => {
             replayQueryAtom = queryAtom
             replayAtAnchor = atAnchor
@@ -357,7 +367,8 @@
           ledger={activeLedger}
           {liveTick}
           onConfirm={requestConfirm}
-          onOpenVaults={() => (vaultsOpen = true)}
+          onOpenVaults={() => openSettings('spending')}
+          onOpenSafety={() => openSettings('safety')}
           onOpenPasses={() => {
             navigateLens('lawbook')
             openPassesTrigger += 1
@@ -380,7 +391,7 @@
       bind:open={commandOpen}
       onOpenChange={(v) => (commandOpen = v)}
       onNavigate={(next) => navigateLens(next)}
-      onOpenSheet={(next) => (sheet = next)}
+      onOpenSheet={(next) => toggleSheet(next)}
       onOpenAdd={() => {
         navigateLens('lawbook')
         openAddTrigger += 1
@@ -389,89 +400,46 @@
         navigateLens('lawbook')
         openPassesTrigger += 1
       }}
-      onOpenStore={() => (storeOpen = true)}
-      onOpenVaults={() => (vaultsOpen = true)}
+      onOpenStore={() => openSettings('store')}
+      onOpenVaults={() => openSettings('spending')}
     />
 
-    <!-- Spend Vaults & Limits Drawer -->
-    <SpendVaultsDrawer
-      bind:open={vaultsOpen}
-      onOpenChange={(v) => (vaultsOpen = v)}
-      ledger={activeLedger}
-      {liveTick}
-      onUpdated={() => {
-        liveTick += 1
-        void loadState()
-      }}
-    />
-
-    <!-- Rulebook Store Drawer -->
-    <StoreDrawer
-      bind:open={storeOpen}
-      onOpenChange={(v) => (storeOpen = v)}
+    <!-- Single Unified Settings Sidebar (General · Safety · Wallet · Spending · Store) -->
+    <UnifiedSettingsDrawer
+      bind:open={settingsOpen}
+      bind:tab={settingsTab}
+      onOpenChange={(v) => (settingsOpen = v)}
+      onChangeTab={(next) => (settingsTab = next)}
+      {s}
+      live={!showOfflineBanner}
       {activeLedger}
+      {liveTick}
+      {themePref}
+      {resolvedTheme}
+      onChangeTheme={setThemePref}
+      onRefresh={loadState}
+      onToast={(msg, isErr) => (isErr ? toast.error(msg) : toast.success(msg))}
+      onConfirm={requestConfirm}
+      onOpenMetrics={() => navigateLens('metrics')}
+      onOpenPasses={() => {
+        navigateLens('lawbook')
+        openPassesTrigger += 1
+      }}
+      onOpenBrain={() => navigateLens('brain')}
+      onTestModeInCheck={(mode) => {
+        checkILangMode = mode
+        navigateLens('adjudicate')
+      }}
       onImportedRulebook={(sh) => {
         activeLedger = sh
         navigateLens('lawbook')
         void loadState()
       }}
+      onUpdatedVaults={() => {
+        liveTick += 1
+        void loadState()
+      }}
     />
-
-    <!-- Wallet Slide-Over Drawer -->
-    <SideDrawer
-      open={sheet === 'wallet' && Boolean(s)}
-      onOpenChange={(v) => !v && (sheet = 'none')}
-      title="Wallet & Balance"
-      description="Funds and automatic spend limits"
-    >
-      {#if s}
-        <WalletSheet
-          {s}
-          marketEnabled={false}
-          developerMode={false}
-          showFiatHints={true}
-          onRefresh={loadState}
-          onToast={(msg, isErr) => (isErr ? toast.error(msg) : toast.success(msg))}
-          onConfirm={requestConfirm}
-          onOpenSettings={() => (sheet = 'settings')}
-          onOpenVaults={() => {
-            sheet = 'none'
-            vaultsOpen = true
-          }}
-        />
-      {/if}
-    </SideDrawer>
-
-    <!-- Settings Slide-Over Drawer -->
-    <SideDrawer
-      open={sheet === 'settings' && Boolean(s)}
-      onOpenChange={(v) => !v && (sheet = 'none')}
-      title="Settings & Safety Stop"
-      description="Appearance, backups, and emergency stop controls"
-    >
-      {#if s}
-        <SettingsSheet
-          {s}
-          live={!showOfflineBanner}
-          pulse={null}
-          marketEnabled={false}
-          complianceMode={true}
-          developerMode={false}
-          showFiatHints={true}
-          {themePref}
-          {resolvedTheme}
-          onChangeTheme={setThemePref}
-          onRefresh={loadState}
-          onToast={(msg, isErr) => (isErr ? toast.error(msg) : toast.success(msg))}
-          onConfirm={requestConfirm}
-          onOpenMetrics={() => {
-            sheet = 'none'
-            navigateLens('metrics')
-          }}
-          onOpenWallet={() => (sheet = 'wallet')}
-        />
-      {/if}
-    </SideDrawer>
 
     <!-- Create New Rulebook Modal -->
     <ModalDialog

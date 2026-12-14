@@ -34,13 +34,13 @@
   import EscalationQueueBanner from './EscalationQueueBanner.svelte'
   import BrainAppsDrawer from './BrainAppsDrawer.svelte'
   import BrainSecretsDrawer from './BrainSecretsDrawer.svelte'
-  import ILangProtocolPanel from './ILangProtocolPanel.svelte'
 
   interface Props {
     ledger?: string
     liveTick?: number
     onConfirm?: (title: string, detail: string) => Promise<boolean>
     onOpenVaults?: () => void
+    onOpenSafety?: () => void
     onOpenPasses?: () => void
     onTestModeInCheck?: (mode: string) => void
   }
@@ -50,6 +50,7 @@
     liveTick = 0,
     onConfirm,
     onOpenVaults,
+    onOpenSafety,
     onOpenPasses,
     onTestModeInCheck
   }: Props = $props()
@@ -78,7 +79,6 @@
   let appsDrawerOpen = $state(false)
   let secretsDrawerOpen = $state(false)
   let addNoteDrawerOpen = $state(false)
-  let protocolDrawerOpen = $state(false)
   let selectedNote = $state<CompanionNote | null>(null)
 
   // New note composer state
@@ -414,7 +414,7 @@
                 <DropdownMenu.Separator class="my-1.5 h-px bg-[var(--line)]" />
               {/if}
               <DropdownMenu.Item
-                onSelect={() => (protocolDrawerOpen = true)}
+                onSelect={() => onOpenSafety?.()}
                 class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
               >
                 <ShieldCheck size={15} class="text-[var(--mut)]" />
@@ -689,26 +689,3 @@
   onEnrollDevice={handleEnrollDevice}
   onRevokeDevice={revokeDevice}
 />
-
-<!-- SideDrawer: Safety Settings (plain English; advanced tools collapsed inside) -->
-<SideDrawer
-  bind:open={protocolDrawerOpen}
-  onOpenChange={(o) => (protocolDrawerOpen = o)}
-  title="Safety Settings"
-  description="Turn on built-in protections, set spending caps, or add custom never-do rules."
-  widthClass="max-w-[760px]"
->
-  <ILangProtocolPanel
-    {ledger}
-    {selectedSpace}
-    {status}
-    onRefreshCompanion={refreshStatusAndData}
-    {onOpenVaults}
-    {onOpenPasses}
-    onOpenDoors={() => {
-      protocolDrawerOpen = false
-      secretsDrawerOpen = true
-    }}
-    {onTestModeInCheck}
-  />
-</SideDrawer>

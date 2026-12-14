@@ -10,6 +10,7 @@
     Plus,
     Search,
     Settings,
+    ShieldCheck,
     ShoppingBag,
     Sun,
     Upload,
@@ -35,6 +36,7 @@
     onImportZip: () => void
     onOpenCommand: () => void
     onToggleSheet: (next: UtilitySheet) => void
+    onOpenSafety?: () => void
     onOpenStore: () => void
     onOpenVaults: () => void
   }
@@ -55,6 +57,7 @@
     onImportZip,
     onOpenCommand,
     onToggleSheet,
+    onOpenSafety,
     onOpenStore,
     onOpenVaults
   }: Props = $props()
@@ -210,12 +213,48 @@
             class="z-50 min-w-[240px] rounded-xl border border-[var(--line2)] bg-[var(--popover-bg)] p-1.5 text-[var(--ink)] shadow-[var(--shadow-pop)]"
           >
             <DropdownMenu.Item
+              onSelect={() => onToggleSheet('settings')}
+              class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] font-medium text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <span class="flex items-center gap-2.5">
+                <Settings size={15} class="text-[var(--amber)]" />
+                <span>Settings</span>
+              </span>
+              {#if vaultAlertCount > 0}
+                <span class="rounded-full bg-[var(--amber-soft)] border border-[var(--amber-line)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--amber-ink)] num">
+                  {vaultAlertCount}
+                </span>
+              {/if}
+            </DropdownMenu.Item>
+
+            <DropdownMenu.Separator class="my-1.5 h-px bg-[var(--line)]" />
+
+            <DropdownMenu.Item
+              onSelect={() => onOpenSafety?.()}
+              class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <ShieldCheck size={15} class="text-[var(--mut)]" />
+              <span>Safety Rules</span>
+            </DropdownMenu.Item>
+
+            <DropdownMenu.Item
+              onSelect={() => onToggleSheet('wallet')}
+              class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <span class="flex items-center gap-2.5">
+                <Wallet size={15} class="text-[var(--mut)]" />
+                <span>Wallet &amp; Balance</span>
+              </span>
+              <span class="text-[13px] text-[var(--mut)] num">{balanceHint}</span>
+            </DropdownMenu.Item>
+
+            <DropdownMenu.Item
               onSelect={onOpenVaults}
               class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
             >
               <span class="flex items-center gap-2.5">
                 <Lock size={15} class="text-[var(--mut)]" />
-                <span>Spend Vaults &amp; Limits</span>
+                <span>Spending Limits</span>
               </span>
               {#if vaultAlertCount > 0}
                 <span class="rounded-full bg-[var(--amber-soft)] border border-[var(--amber-line)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--amber-ink)] num">
@@ -237,30 +276,11 @@
             </DropdownMenu.Item>
 
             <DropdownMenu.Item
-              onSelect={() => onToggleSheet('wallet')}
-              class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
-            >
-              <span class="flex items-center gap-2.5">
-                <Wallet size={15} class="text-[var(--mut)]" />
-                <span>Wallet &amp; Balance</span>
-              </span>
-              <span class="text-[13px] text-[var(--mut)] num">{balanceHint}</span>
-            </DropdownMenu.Item>
-
-            <DropdownMenu.Item
-              onSelect={() => onToggleSheet('settings')}
-              class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
-            >
-              <Settings size={15} class="text-[var(--mut)]" />
-              <span>Settings &amp; Safety Stop</span>
-            </DropdownMenu.Item>
-
-            <DropdownMenu.Item
               onSelect={() => onSelectLens('metrics')}
               class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
             >
               <Activity size={15} class="text-[var(--mut)]" />
-              <span>Node Telemetry</span>
+              <span>System Status</span>
             </DropdownMenu.Item>
 
             <DropdownMenu.Separator class="my-1.5 h-px bg-[var(--line)]" />

@@ -42,6 +42,7 @@
     onOpenChange: (open: boolean) => void
     ledger: string
     liveTick?: number
+    embedded?: boolean
     onUpdated?: () => void
   }
 
@@ -50,6 +51,7 @@
     onOpenChange,
     ledger,
     liveTick = 0,
+    embedded = false,
     onUpdated
   }: Props = $props()
 
@@ -297,12 +299,7 @@
   }
 </script>
 
-<SideDrawer
-  bind:open
-  {onOpenChange}
-  title="Spend Vaults & Limits"
-  description="Co-signed 2-of-2 vaults protected by your Rulebook and signed spending caps."
->
+{#snippet vaultBody()}
   <div class="space-y-5">
     {#if activeFailure}
       <FailureBanner
@@ -650,7 +647,20 @@
       </div>
     {/if}
   </div>
-</SideDrawer>
+{/snippet}
+
+{#if embedded}
+  {@render vaultBody()}
+{:else}
+  <SideDrawer
+    bind:open
+    {onOpenChange}
+    title="Spending Limits"
+    description="Set spending caps and approvals protected by your Rulebook."
+  >
+    {@render vaultBody()}
+  </SideDrawer>
+{/if}
 
 <ConfirmDialog
   open={Boolean(unfreezeTarget)}

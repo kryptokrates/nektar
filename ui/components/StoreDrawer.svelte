@@ -20,10 +20,17 @@
     open: boolean
     onOpenChange: (open: boolean) => void
     activeLedger: string
+    embedded?: boolean
     onImportedRulebook: (shard: string) => void
   }
 
-  let { open = $bindable(), onOpenChange, activeLedger, onImportedRulebook }: Props = $props()
+  let {
+    open = $bindable(),
+    onOpenChange,
+    activeLedger,
+    embedded = false,
+    onImportedRulebook
+  }: Props = $props()
 
   let catalog = $state<LawBookListing[]>([])
   let loading = $state(false)
@@ -114,12 +121,7 @@
   }
 </script>
 
-<SideDrawer
-  bind:open
-  {onOpenChange}
-  title="Rulebook Store"
-  description="Verified Rulebooks checked automatically before you pay."
->
+{#snippet storeBody()}
   <div class="space-y-6">
     {#if unlockStage}
       <div class="rounded-2xl border border-[var(--amber-line)] bg-[var(--amber-soft)] px-4 py-3.5 text-[14px] font-medium text-[var(--amber-ink)]">
@@ -230,4 +232,17 @@
       </div>
     </ExpandableSection>
   </div>
-</SideDrawer>
+{/snippet}
+
+{#if embedded}
+  {@render storeBody()}
+{:else}
+  <SideDrawer
+    bind:open
+    {onOpenChange}
+    title="Rulebook Store"
+    description="Verified Rulebooks checked automatically before you pay."
+  >
+    {@render storeBody()}
+  </SideDrawer>
+{/if}

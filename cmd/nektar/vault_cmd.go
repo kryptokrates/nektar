@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -9,24 +10,32 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
+	"github.com/bsv-blockchain/go-sdk/script"
 
+	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/wallet"
 )
 
 func walletVault(args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println(`nektar wallet vault — Non-custodial 2-of-2 policy-cosigned BSV Spend Vaults
+		fmt.Println(`nektar wallet vault — Non-custodial 2-of-2 policy-cosigned BSV Spend Vaults & BRC-181 Policies
 
 Subcommands:
-  nektar wallet vault create -id <id> -ledger <shard> -agent-pub <66hex> -sats <n> [-automaton <id>] [-max-fee <n>]
-  nektar wallet vault list [-ledger <shard>]
-  nektar wallet vault spend -credential <agent.cred.json> -vault <id> -to <bsvAddr> -sats <n> [-fee <n>] [-server <url>]`)
+  nektar wallet vault create        -id <id> -ledger <shard> -agent-pub <66hex> -sats <n> [-automaton <id>] [-max-fee <n>]
+  nektar wallet vault list          [-ledger <shard>]
+  nektar wallet vault spend         -credential <agent.cred.json> -vault <id> -to <bsvAddr> -sats <n> [-fee <n>] [-server <url>]
+  nektar wallet vault policy-sign   -origin <agentPubHex> -account <id> -per-tx <n> -period <n> -total <n> -max-fee <n> -allow <addr|p2pkh:|script:,...> [-o policy.json]
+  nektar wallet vault policy-attach -vault <id> -policy <policy.json>
+  nektar wallet vault freeze        -vault <id> [-reason <text>]
+  nektar wallet vault unfreeze      -vault <id>`)
 		return nil
 	}
 	switch args[0] {
@@ -36,8 +45,16 @@ Subcommands:
 		return walletVaultList(args[1:])
 	case "spend":
 		return walletVaultSpend(args[1:])
+	case "policy-sign":
+		return walletVaultPolicySign(args[1:])
+	case "policy-attach":
+		return walletVaultPolicyAttach(args[1:])
+	case "freeze":
+		return walletVaultFreeze(args[1:], true)
+	case "unfreeze":
+		return walletVaultFreeze(args[1:], false)
 	default:
-		return fmt.Errorf("unknown wallet vault subcommand %q (expected create|list|spend)", args[0])
+		return fmt.Errorf("unknown wallet vault subcommand %q (expected create|list|spend|policy-sign|policy-attach|freeze|unfreeze)", args[0])
 	}
 }
 
@@ -193,4 +210,169 @@ func walletVaultSpend(args []string) error {
 		return err
 	}
 	return printPrettyJSON(parsed)
+}
+
+func parseCLIAllowDestination(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(s, "p2pkh:") || strings.HasPrefix(s, "script:") {
+		if err := spendpolicy.ValidateCanonicalDestString(s); err != nil {
+			return "", err
+		}
+		return s, nil
+	}
+	addr, err := script.NewAddressFromString(s)
+	if err != nil || addr == nil || len(addr.PublicKeyHash) != 20 {
+		return "", fmt.Errorf("destination %q must be a BSV P2PKH address, p2pkh:<40hex>, or script:<64hex>", s)
+	}
+	lock, err := contracts.P2PKHLockingScript(addr.PublicKeyHash)
+	if err != nil {
+		return "", err
+	}
+	dest, _, err := spendpolicy.CanonicalDestination(lock.Bytes())
+	return dest, err
+}
+
+func walletVaultPolicySign(args []string) error {
+	fs := flag.NewFlagSet("wallet vault policy-sign", flag.ContinueOnError)
+	origin := fs.String("origin", "", "Pinned agent identity pubkey hex (origin_token)")
+	accountID := fs.Int64("account", 1, "Isolated BRC-181 account_id (>= 0)")
+	perTx := fs.Int64("per-tx", 5000, "Per-transaction payout cap in satoshis")
+	periodCap := fs.Int64("period", 25000, "Rolling-period cap (payout+fee) in satoshis")
+	periodWin := fs.Int64("period-window", 3600, "Rolling period width in seconds (>= 1)")
+	totalBudget := fs.Int64("total", 100000, "Lifetime hard-stop budget (payout+fee) in satoshis")
+	maxFee := fs.Int64("max-fee", 500, "Maximum miner fee per tx in satoshis")
+	rateLimit := fs.Int64("rate-limit", 60, "Max actions per rate window")
+	rateWin := fs.Int64("rate-window", 60, "Rate window width in seconds (>= 1)")
+	burst := fs.Int64("burst", 3, "Burst circuit breaker (max actions/sec; 0 disables)")
+	allowCSV := fs.String("allow", "", "Comma-separated allowlisted destinations (BSV address, p2pkh:..., or script:...)")
+	purpose := fs.String("purpose", "nektar vault autonomous spend policy", "Human-readable audit purpose")
+	outFile := fs.String("o", "", "Optional output file path for signed BRC-181 envelope JSON")
+	dataDir := fs.String("data-dir", "", "Override data directory")
+	getNet := registerNetworkFlags(fs, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*origin) == "" {
+		return errors.New("usage: nektar wallet vault policy-sign -origin <agentPubHex> -allow <addr,...> [caps]")
+	}
+	var allow []string
+	for _, item := range strings.Split(*allowCSV, ",") {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		dest, err := parseCLIAllowDestination(item)
+		if err != nil {
+			return err
+		}
+		allow = append(allow, dest)
+	}
+	var nonceBytes [8]byte
+	if _, err := rand.Read(nonceBytes[:]); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	env, err := rt.mem.SignBRC181Policy(ctx, spendpolicy.PolicyRecord{
+		Type:          spendpolicy.PolicyType,
+		OriginToken:   strings.ToLower(strings.TrimSpace(*origin)),
+		AccountID:     *accountID,
+		IssuedAt:      time.Now().Unix(),
+		Nonce:         hex.EncodeToString(nonceBytes[:]),
+		PerTxCap:      *perTx,
+		PeriodCap:     *periodCap,
+		MaxFee:        *maxFee,
+		PeriodWindowS: *periodWin,
+		TotalBudget:   *totalBudget,
+		DestAllowlist: allow,
+		RateLimit:     *rateLimit,
+		RateWindowS:   *rateWin,
+		Purpose:       *purpose,
+		CBBurstPerS:   *burst,
+	})
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(*outFile) != "" {
+		raw, err := json.MarshalIndent(env, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Clean(*outFile), raw, 0o600); err != nil { // #nosec G703 -- explicit CLI output path
+			return err
+		}
+	}
+	return printPrettyJSON(env)
+}
+
+func walletVaultPolicyAttach(args []string) error {
+	fs := flag.NewFlagSet("wallet vault policy-attach", flag.ContinueOnError)
+	vaultID := fs.String("vault", "", "Target vault ID")
+	policyFile := fs.String("policy", "", "Path to signed BRC-181 PolicyRecord JSON file")
+	dataDir := fs.String("data-dir", "", "Override data directory")
+	getNet := registerNetworkFlags(fs, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*vaultID) == "" || strings.TrimSpace(*policyFile) == "" {
+		return errors.New("usage: nektar wallet vault policy-attach -vault <id> -policy <policy.json>")
+	}
+	raw, err := os.ReadFile(filepath.Clean(*policyFile)) // #nosec G304,G703 -- explicit CLI policy path
+	if err != nil {
+		return err
+	}
+	env, err := spendpolicy.ParseSignedEnvelopeJSON(raw)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	rec, err := rt.mem.AttachVaultSpendPolicy(ctx, *vaultID, env)
+	if err != nil {
+		return err
+	}
+	return printPrettyJSON(rec)
+}
+
+func walletVaultFreeze(args []string, freeze bool) error {
+	name := "wallet vault freeze"
+	if !freeze {
+		name = "wallet vault unfreeze"
+	}
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	vaultID := fs.String("vault", "", "Target vault ID")
+	reason := fs.String("reason", "operator emergency freeze", "Freeze reason")
+	dataDir := fs.String("data-dir", "", "Override data directory")
+	getNet := registerNetworkFlags(fs, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*vaultID) == "" {
+		return fmt.Errorf("usage: nektar %s -vault <id>", name)
+	}
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	if freeze {
+		snap, err := rt.mem.FreezeVaultSpendPolicy(ctx, *vaultID, *reason)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(snap)
+	}
+	snap, err := rt.mem.UnfreezeVaultSpendPolicy(ctx, *vaultID)
+	if err != nil {
+		return err
+	}
+	return printPrettyJSON(snap)
 }

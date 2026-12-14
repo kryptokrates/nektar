@@ -91,9 +91,11 @@ func cmdOps(args []string) error {
 		return cmdUpgrade(rest)
 	case "compact-traces":
 		return cmdOpsCompactTraces(rest)
+	case "manifest":
+		return cmdOpsManifest(rest)
 	default:
 		printOpsUsage()
-		return fmt.Errorf("unknown ops subcommand %q (expected backup|service|seed|version|upgrade|compact-traces)", sub)
+		return fmt.Errorf("unknown ops subcommand %q (expected backup|service|seed|version|upgrade|compact-traces|manifest)", sub)
 	}
 }
 
@@ -106,5 +108,6 @@ Subcommands:
   nektar ops seed            Seed demo or starter Memory fixtures
   nektar ops version         Print build version
   nektar ops upgrade         Check for and apply signed binary updates
-  nektar ops compact-traces  Prune old compressed trace side-payloads while keeping hash chains intact`)
+  nektar ops compact-traces  Prune old compressed trace side-payloads while keeping hash chains intact
+  nektar ops manifest        BRC-179 capability manifest inspection & build-pin check (show|verify|diff)`)
 }

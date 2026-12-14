@@ -20,6 +20,11 @@ var (
 	// ReleasePubKeyHex holds the hex-encoded 32-byte Ed25519 public key used by `nektar upgrade`
 	// and offline release verification (`SHA256SUMS.ed25519`). Overrideable at link time.
 	ReleasePubKeyHex = "7864b0939e60fa6e2c960caa779a1b917dcc362931e00a8e292d1ac8f8aa1bb8"
+
+	// BRC-179 build-pinned SHA-256 capability manifest fingerprints (linker-injectable on release builds).
+	PinnedCapabilityManifestStrictReadOnly = "3513e3268a2a582609bdca5b5ab7bd623278f94c83a189dd5feb61b3b17e2f13"
+	PinnedCapabilityManifestJudge          = "8b3cc90813942ab13ae5e1652c347f578ce2cd7d4a013726d99c2c65809ac464"
+	PinnedCapabilityManifestOperator       = "7961475f72b5f59a9658011c5ba4036ff97fe51af06e39a5e65490f4d0bd43a5"
 )
 
 const (
@@ -61,9 +66,12 @@ func Summary() map[string]any {
 		"arch":                runtime.GOARCH,
 		"protocolVersion":     APIProtocolVersion,
 		"minSupportedVersion": MinSupportedAPIVersion,
-		"wireVersion":         MarketWireVersion,
-		"minWireVersion":      MinSupportedWireVersion,
-		"capsuleVersion":      CapsuleFormatVersion,
+		"wireVersion":                   MarketWireVersion,
+		"minWireVersion":                MinSupportedWireVersion,
+		"capsuleVersion":                CapsuleFormatVersion,
+		"capabilityManifestPinJudge":    PinnedCapabilityManifestJudge,
+		"capabilityManifestPinReadOnly": PinnedCapabilityManifestStrictReadOnly,
+		"capabilityManifestPinOperator": PinnedCapabilityManifestOperator,
 	}
 }
 

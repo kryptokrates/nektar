@@ -17,17 +17,19 @@ import (
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	nwallet "github.com/kryptokrates/nektar/internal/wallet"
 )
 
 // Sentinel errors for 2-of-2 / Covenant Spend Vault enforcement (Gate 2).
 var (
-	ErrVaultSpendNotProven    = errors.New("ERR_SPEND_NOT_PROVEN: Robot Judge did not derive PROVEN for vault spend")
-	ErrVaultTxTopology        = errors.New("ERR_VAULT_TX_TOPOLOGY: vault spend must have 1 vault input, 1 external P2PKH output, and at most 1 vault change output")
-	ErrVaultExcessiveFee      = errors.New("ERR_VAULT_EXCESSIVE_FEE: implied miner fee exceeds vault maxFeeSats ceiling")
-	ErrVaultDustChange        = errors.New("ERR_VAULT_DUST_CHANGE: non-zero vault change output is below 546-sat dust threshold")
-	ErrVaultAlreadySpent      = errors.New("ERR_VAULT_ALREADY_SPENT: vault UTXO is already spent or has zero balance")
-	ErrVaultPartialSigInvalid = errors.New("ERR_VAULT_PARTIAL_SIG: invalid agent partial signature over vault input")
+	ErrVaultSpendNotProven      = errors.New("ERR_SPEND_NOT_PROVEN: Robot Judge did not derive PROVEN for vault spend")
+	ErrVaultSpendPolicyRejected = errors.New("ERR_BRC181_POLICY_REJECTED: BRC-181 spend policy rejected vault spend")
+	ErrVaultTxTopology          = errors.New("ERR_VAULT_TX_TOPOLOGY: vault spend must have 1 vault input, 1 external P2PKH output, and at most 1 vault change output")
+	ErrVaultExcessiveFee        = errors.New("ERR_VAULT_EXCESSIVE_FEE: implied miner fee exceeds vault maxFeeSats ceiling")
+	ErrVaultDustChange          = errors.New("ERR_VAULT_DUST_CHANGE: non-zero vault change output is below 546-sat dust threshold")
+	ErrVaultAlreadySpent        = errors.New("ERR_VAULT_ALREADY_SPENT: vault UTXO is already spent or has zero balance")
+	ErrVaultPartialSigInvalid   = errors.New("ERR_VAULT_PARTIAL_SIG: invalid agent partial signature over vault input")
 )
 
 const (
@@ -67,25 +69,29 @@ type SpendVaultRecord struct {
 	TxID                 string `json:"txid,omitempty"`
 	Vout                 uint32 `json:"vout"`
 	BeefHex              string `json:"beefHex,omitempty"`
-	Spent                 bool                   `json:"spent"`
-	SpendCount            uint64                 `json:"spendCount"`
-	PendingAutomatonSteps []PendingAutomatonStep `json:"pendingAutomatonSteps,omitempty"`
-	UpdatedAt             int64                  `json:"updatedAt"`
+	Spent                 bool                              `json:"spent"`
+	SpendCount            uint64                            `json:"spendCount"`
+	PendingAutomatonSteps []PendingAutomatonStep            `json:"pendingAutomatonSteps,omitempty"`
+	SpendPolicyAccountID  int64                             `json:"spendPolicyAccountId,omitempty"`
+	SpendPolicyDigestHex  string                            `json:"spendPolicyDigestHex,omitempty"`
+	SpendPolicyEnvelope   *spendpolicy.SignedPolicyEnvelope `json:"spendPolicyEnvelope,omitempty"`
+	UpdatedAt             int64                             `json:"updatedAt"`
 }
 
 // CreateSpendVaultInput creates and optionally funds a 2-of-2 policy-cosigned BSV spend vault.
 type CreateSpendVaultInput struct {
-	ID                   string `json:"id"`
-	Shard                string `json:"shard"`
-	AgentPubHex          string `json:"agentPubHex"`
-	DepositSats          uint64 `json:"depositSats,omitempty"`
-	DepositBEEFHex       string `json:"depositBeefHex,omitempty"` // optional external funding BEEF
-	DepositVout          uint32 `json:"depositVout,omitempty"`
-	Predicate            string `json:"predicate,omitempty"`            // default: "can_spend_sats"
-	ProhibitionPredicate string `json:"prohibitionPredicate,omitempty"` // default: "forbid_spend_sats"
-	MaxFeeSats           uint64 `json:"maxFeeSats,omitempty"`
-	AutomatonID          string `json:"automatonId,omitempty"`
-	AutomatonSymbol      string `json:"automatonSymbol,omitempty"`
+	ID                   string                            `json:"id"`
+	Shard                string                            `json:"shard"`
+	AgentPubHex          string                            `json:"agentPubHex"`
+	DepositSats          uint64                            `json:"depositSats,omitempty"`
+	DepositBEEFHex       string                            `json:"depositBeefHex,omitempty"` // optional external funding BEEF
+	DepositVout          uint32                            `json:"depositVout,omitempty"`
+	Predicate            string                            `json:"predicate,omitempty"`            // default: "can_spend_sats"
+	ProhibitionPredicate string                            `json:"prohibitionPredicate,omitempty"` // default: "forbid_spend_sats"
+	MaxFeeSats           uint64                            `json:"maxFeeSats,omitempty"`
+	AutomatonID          string                            `json:"automatonId,omitempty"`
+	AutomatonSymbol      string                            `json:"automatonSymbol,omitempty"`
+	SpendPolicyEnvelope  *spendpolicy.SignedPolicyEnvelope `json:"spendPolicyEnvelope,omitempty"` // optional signed BRC-181 PolicyRecord
 }
 
 // VaultSpendProposal contains a deterministic unsigned 1-input vault spend tx + BIP-143 sighash
@@ -125,6 +131,9 @@ type CosignVaultSpendResult struct {
 	AutomatonStepTxID    string            `json:"automatonStepTxid,omitempty"`
 	AutomatonStepPending bool              `json:"automatonStepPending,omitempty"`
 	AutomatonStepError   string            `json:"automatonStepError,omitempty"`
+	PolicyVerdict        string            `json:"policyVerdict,omitempty"`
+	PolicyReason         string            `json:"policyReason,omitempty"`
+	PolicySpentTotal     int64             `json:"policySpentTotal,omitempty"`
 	Adjudication         *AdjudicateResult `json:"adjudication"`
 }
 
@@ -219,6 +228,13 @@ func (s *Service) CreateSpendVault(ctx context.Context, in CreateSpendVaultInput
 		return nil, err
 	}
 	s.recordSpendVaultID(id)
+	if in.SpendPolicyEnvelope != nil {
+		updated, pErr := s.AttachVaultSpendPolicy(ctx, id, in.SpendPolicyEnvelope)
+		if pErr != nil {
+			return nil, pErr
+		}
+		rec = updated
+	}
 	return rec, nil
 }
 
@@ -429,12 +445,14 @@ func (s *Service) PrepareVaultSpendProposal(vaultID, destAddress string, amountS
 }
 
 type parsedVaultSpendTx struct {
-	tx           *transaction.Transaction
-	destAddress  string
-	externalSats uint64
-	changeSats   uint64
-	changeVout   int
-	impliedFee   uint64
+	tx             *transaction.Transaction
+	destAddress    string
+	canonicalDest  string
+	externalScript []byte
+	externalSats   uint64
+	changeSats     uint64
+	changeVout     int
+	impliedFee     uint64
 }
 
 func (s *Service) parseAndValidateVaultSpendTx(vault *SpendVaultRecord, unsignedTxHex string) (*parsedVaultSpendTx, error) {
@@ -458,12 +476,14 @@ func (s *Service) parseAndValidateVaultSpendTx(vault *SpendVaultRecord, unsigned
 	}
 	isMainnet := s.vaultIsMainnet()
 	var (
-		extCount     int
-		changeCount  int
-		destAddr     string
-		externalSats uint64
-		changeSats   uint64
-		changeVout   = -1
+		extCount       int
+		changeCount    int
+		destAddr       string
+		canonicalDest  string
+		externalScript []byte
+		externalSats   uint64
+		changeSats     uint64
+		changeVout     = -1
 	)
 	for i, out := range tx.Outputs {
 		if out == nil || out.LockingScript == nil {
@@ -480,18 +500,26 @@ func (s *Service) parseAndValidateVaultSpendTx(vault *SpendVaultRecord, unsigned
 			continue
 		}
 		addr, okP2PKH := contracts.ExtractStandardP2PKHAddress(out.LockingScript, isMainnet)
+		cDest, isData, cErr := spendpolicy.CanonicalDestination(out.LockingScript.Bytes())
 		if !okP2PKH {
-			return nil, fmt.Errorf("%w: output %d is neither byte-exact vault change nor standard P2PKH", ErrVaultTxTopology, i)
+			// Non-P2PKH outputs are ONLY admitted when a signed BRC-181 PolicyRecord is attached
+			// (where BRC-181's `script:` canonical allowlist + OP_RETURN 0-sat rule governs them).
+			if vault.SpendPolicyEnvelope == nil || cErr != nil || isData {
+				return nil, fmt.Errorf("%w: output %d is neither byte-exact vault change nor standard P2PKH", ErrVaultTxTopology, i)
+			}
+			addr = cDest
 		}
 		if out.Satoshis == 0 {
-			return nil, fmt.Errorf("%w: external P2PKH output %d has 0 satoshis", ErrVaultTxTopology, i)
+			return nil, fmt.Errorf("%w: external output %d has 0 satoshis", ErrVaultTxTopology, i)
 		}
 		extCount++
 		destAddr = addr
+		canonicalDest = cDest
+		externalScript = append([]byte(nil), out.LockingScript.Bytes()...)
 		externalSats = out.Satoshis
 	}
 	if extCount != 1 || changeCount > 1 {
-		return nil, fmt.Errorf("%w: require exactly 1 external P2PKH output and <=1 vault change (got ext=%d change=%d)",
+		return nil, fmt.Errorf("%w: require exactly 1 external output and <=1 vault change (got ext=%d change=%d)",
 			ErrVaultTxTopology, extCount, changeCount)
 	}
 	if externalSats+changeSats > vault.BalanceSats {
@@ -508,12 +536,14 @@ func (s *Service) parseAndValidateVaultSpendTx(vault *SpendVaultRecord, unsigned
 		return nil, fmt.Errorf("%w: implied miner fee %d sats exceeds maxFeeSats %d", ErrVaultExcessiveFee, impliedFee, maxFee)
 	}
 	return &parsedVaultSpendTx{
-		tx:           tx,
-		destAddress:  destAddr,
-		externalSats: externalSats,
-		changeSats:   changeSats,
-		changeVout:   changeVout,
-		impliedFee:   impliedFee,
+		tx:             tx,
+		destAddress:    destAddr,
+		canonicalDest:  canonicalDest,
+		externalScript: externalScript,
+		externalSats:   externalSats,
+		changeSats:     changeSats,
+		changeVout:     changeVout,
+		impliedFee:     impliedFee,
 	}, nil
 }
 
@@ -568,7 +598,30 @@ func (s *Service) CosignVaultSpend(ctx context.Context, in CosignVaultSpendInput
 		return nil, fmt.Errorf("%w: %w", ErrVaultPartialSigInvalid, err)
 	}
 
-	// 4. Deterministic Robot Judge adjudication over the exact wire-extracted spend tuple!
+	// 4. Optional signed BRC-181 multi-axis spend policy check + atomic reservation BEFORE Mangle!
+	var (
+		policyAllowance *spendpolicy.AgentAllowance
+		policyRes       *spendpolicy.Reservation
+	)
+	if vault.SpendPolicyEnvelope != nil {
+		al, res, pErr := s.checkAndReserveVaultBRC181(ctx, vault, parsed)
+		if pErr != nil {
+			return &CosignVaultSpendResult{
+				VaultID:           vault.ID,
+				DestAddress:       parsed.destAddress,
+				ExternalSpendSats: parsed.externalSats,
+				ChangeSats:        parsed.changeSats,
+				FeeSats:           parsed.impliedFee,
+				RemainingSats:     vault.BalanceSats,
+				PolicyVerdict:     string(spendpolicy.VerdictReject),
+				PolicyReason:      pErr.Error(),
+			}, pErr
+		}
+		policyAllowance = al
+		policyRes = res
+	}
+
+	// 5. Deterministic Robot Judge adjudication (BRC-181 §5.4 tighten-only formal check)!
 	queryAtom := fmt.Sprintf(`%s(%q, %q, %d)`, vault.Predicate, vault.AgentPubHex, parsed.destAddress, parsed.externalSats)
 	prohibAtom := fmt.Sprintf(`%s(%q, %q, %d)`, vault.ProhibitionPredicate, vault.AgentPubHex, parsed.destAddress, parsed.externalSats)
 	adjRes, err := s.Adjudicate(ctx, AdjudicateInput{
@@ -579,17 +632,24 @@ func (s *Service) CosignVaultSpend(ctx context.Context, in CosignVaultSpendInput
 		RequireExplicitKeyRing:    in.RequireExplicitKeyRing,
 		AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
 		ContextAttrs: map[string]string{
-			"vault_id":      vault.ID,
-			"vault_txid":    vault.TxID,
-			"dest_address":  parsed.destAddress,
-			"external_sats": fmt.Sprintf("%d", parsed.externalSats),
-			"implied_fee":   fmt.Sprintf("%d", parsed.impliedFee),
+			"vault_id":       vault.ID,
+			"vault_txid":     vault.TxID,
+			"dest_address":   parsed.destAddress,
+			"canonical_dest": parsed.canonicalDest,
+			"external_sats":  fmt.Sprintf("%d", parsed.externalSats),
+			"implied_fee":    fmt.Sprintf("%d", parsed.impliedFee),
 		},
 	})
 	if err != nil {
+		if policyRes != nil {
+			_ = policyRes.Rollback("adjudicate error")
+		}
 		return nil, err
 	}
 	if adjRes.Verdict != core.VerdictProven {
+		if policyRes != nil {
+			_ = policyRes.Rollback("mangle verdict not PROVEN")
+		}
 		return &CosignVaultSpendResult{
 			VaultID:           vault.ID,
 			DestAddress:       parsed.destAddress,
@@ -600,7 +660,7 @@ func (s *Service) CosignVaultSpend(ctx context.Context, in CosignVaultSpendInput
 			Adjudication:      adjRes,
 		}, fmt.Errorf("%w: verdict=%s for %s", ErrVaultSpendNotProven, adjRes.Verdict, queryAtom)
 	}
-	return s.finalizeVaultCosignBroadcast(ctx, vault, parsed, prevOut, agentSigBytes, adjRes)
+	return s.finalizeVaultCosignBroadcast(ctx, vault, parsed, prevOut, agentSigBytes, adjRes, policyAllowance, policyRes)
 }
 
 func (s *Service) finalizeVaultCosignBroadcast(
@@ -610,27 +670,60 @@ func (s *Service) finalizeVaultCosignBroadcast(
 	prevOut *transaction.TransactionOutput,
 	agentSigBytes []byte,
 	adjRes *AdjudicateResult,
+	policyAllowance *spendpolicy.AgentAllowance,
+	policyRes *spendpolicy.Reservation,
 ) (*CosignVaultSpendResult, error) {
 	sh32, err := contracts.CalcVaultInputSighash(parsed.tx, 0, prevOut)
 	if err != nil {
+		if policyRes != nil {
+			_ = policyRes.Rollback("sighash error")
+		}
 		return nil, err
 	}
 	judgePubBytes, _ := hex.DecodeString(vault.JudgePubHex)
 	judgeSig, _, err := s.port.SignCovenantSighash(ctx, core.Hash160(judgePubBytes), sh32)
 	if err != nil {
+		if policyRes != nil {
+			_ = policyRes.Rollback("judge co-sign error")
+		}
 		return nil, fmt.Errorf("memory: judge vault co-sign failed: %w", err)
 	}
 	unlockScript, err := contracts.Build2of2VaultUnlockingScript(agentSigBytes, judgeSig)
 	if err != nil {
+		if policyRes != nil {
+			_ = policyRes.Rollback("unlock script build error")
+		}
 		return nil, err
 	}
 	parsed.tx.Inputs[0].UnlockingScript = unlockScript
 	if err := contracts.VerifyInputScriptChronicleCtx(ctx, parsed.tx, 0, prevOut); err != nil {
+		if policyRes != nil {
+			_ = policyRes.Rollback("chronicle vm verification failed")
+		}
 		return nil, fmt.Errorf("memory: 2-of-2 vault spend rejected by Chronicle Script VM: %w", err)
+	}
+	// BRC-181 §7: last-safe-point freeze re-check immediately before broadcast!
+	if policyAllowance != nil {
+		if frozen, fReason := policyAllowance.CheckFrozen(); frozen {
+			_ = policyRes.Rollback("frozen pre-broadcast")
+			return nil, fmt.Errorf("%w: frozen: %s", ErrVaultSpendPolicyRejected, fReason)
+		}
 	}
 	txid, err := s.port.Broadcast(ctx, parsed.tx, parsed.impliedFee, parsed.externalSats)
 	if err != nil {
+		if policyRes != nil {
+			// BRC-181 §7: broadcast failure is ambiguous -> fail CLOSED (hold debit & reservation)!
+			return nil, policyRes.MarkBroadcastUncertain(err)
+		}
 		return nil, fmt.Errorf("memory: broadcast co-signed vault spend: %w", err)
+	}
+	var policySpentTotal int64
+	if policyRes != nil {
+		_ = policyRes.Commit(txid)
+		if policyAllowance != nil {
+			_ = policyAllowance.ReconcileReservation(policyRes.Seq, true)
+			policySpentTotal = policyAllowance.Snapshot(0).SpentTotal
+		}
 	}
 	beefHex := parsed.tx.Hex()
 	if atomicBeef, bErr := parsed.tx.AtomicBEEF(false); bErr == nil && len(atomicBeef) > 0 {
@@ -680,6 +773,12 @@ func (s *Service) finalizeVaultCosignBroadcast(
 		_ = s.db.SetJSON("spend_vault:"+vault.ID, vault)
 	}
 
+	policyVerdict := ""
+	policyReason := ""
+	if policyRes != nil {
+		policyVerdict = string(spendpolicy.VerdictAllowAuto)
+		policyReason = "within policy"
+	}
 	return &CosignVaultSpendResult{
 		VaultID:              vault.ID,
 		TxID:                 txid,
@@ -692,6 +791,9 @@ func (s *Service) finalizeVaultCosignBroadcast(
 		AutomatonStepTxID:    autoStepTxID,
 		AutomatonStepPending: autoPending,
 		AutomatonStepError:   autoErrStr,
+		PolicyVerdict:        policyVerdict,
+		PolicyReason:         policyReason,
+		PolicySpentTotal:     policySpentTotal,
 		Adjudication:         adjRes,
 	}, nil
 }

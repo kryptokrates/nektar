@@ -7,6 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -42,6 +43,8 @@ func NewMCPServerForClient(tb *Toolbox, clientID string) *mcp.Server {
 		prof = tb.Profile()
 	}
 	switch prof {
+	case "strict-readonly", "readonly", "verify-only":
+		registerMCPReadOnlyJudgeTools(srv, tb)
 	case "judge":
 		registerMCPJudgeTools(srv, tb)
 	case "memory":
@@ -69,6 +72,21 @@ func NotifyMCPServerToolsChanged(srv *mcp.Server, tb *Toolbox) {
 		return
 	}
 	registerMCPJudgeTools(srv, tb)
+}
+
+func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
+	// Pure BRC-179 READ/VERIFY default-on surface (zero OPS/CRYPTO/SPEND/ADMIN tools exposed).
+	addMCPTool(srv, tb, "adjudicate",
+		"Run pure keyless CLKA/GGM Robot Judge adjudication for a formal ground query atom. Returns strictly PROVEN, DENIED, or UNPROVABLE.",
+		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
+
+	addMCPTool(srv, tb, "verify",
+		"Verify a standalone .receipt.json AuditBundle, nektarr1.* token, or signed .zip Law Book archive offline.",
+		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
+
+	addMCPTool(srv, tb, "ledger",
+		"Read-only Law Book state, transition audit ledger, .zip export, and InstanceDAG export (mutating actions withheld by BRC-179 manifest).",
+		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 
 //nolint:dupl // distinct 5-tool Glass Wall Robot Judge profile vs legacy 5-tool memory profile
@@ -174,12 +192,18 @@ func mcpToolAnnotations(name string) *mcp.ToolAnnotations {
 	}
 }
 
-func addMCPTool[In any](srv *mcp.Server, _ *Toolbox, name, desc string, fn func(context.Context, In) (any, error)) {
+func addMCPTool[In any](srv *mcp.Server, tb *Toolbox, name, desc string, fn func(context.Context, In) (any, error)) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        name,
 		Description: desc,
 		Annotations: mcpToolAnnotations(name),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		// BRC-179 §11: enforce build-pinned capability gate BEFORE any auth or tool work.
+		if tb != nil {
+			if err := tb.EnforceCapability(capmanifest.MCPToolCapability(name)); err != nil {
+				return nil, nil, err
+			}
+		}
 		ctx = attachMCPClientLabel(ctx, req)
 		res, err := fn(ctx, in)
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/autonomy"
 	"github.com/kryptokrates/nektar/internal/backup"
 	"github.com/kryptokrates/nektar/internal/bstack"
+	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/hub"
@@ -36,7 +37,8 @@ type Toolbox struct {
 	watchdog      *autonomy.Watchdog
 	backupMgr     *backup.Manager
 	xray          *XRayTracker
-	profile       string // "judge" (5 Glass Wall tools default) | "memory" | "agent" | "operator"
+	profile       string // "judge" (5 Glass Wall tools default) | "strict-readonly" | "memory" | "agent" | "operator"
+	capEnforcer   *capmanifest.Enforcer
 	httpClient    *http.Client
 	dataDir       string
 	sessionAudit  *bstack.SessionAuditWriter
@@ -52,17 +54,53 @@ func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node,
 	if mem != nil && mem.Chain() != nil {
 		netName = mem.Chain().Network()
 	}
+	prof := strings.ToLower(strings.TrimSpace(profile))
+	var capEnf *capmanifest.Enforcer
+	if m, pin, mErr := capmanifest.BuiltinManifestForProfile(prof); mErr == nil {
+		capEnf, _ = capmanifest.NewEnforcer(m, pin)
+	}
 	return &Toolbox{
-		mem:        mem,
-		disc:       disc,
-		hubNode:    hubNode,
-		xray:       newXRayTracker(),
-		profile:    strings.ToLower(strings.TrimSpace(profile)),
-		httpClient: core.SafeHTTPClientForNetwork(netName, 15*time.Second),
+		mem:         mem,
+		disc:        disc,
+		hubNode:     hubNode,
+		xray:        newXRayTracker(),
+		profile:     prof,
+		capEnforcer: capEnf,
+		httpClient:  core.SafeHTTPClientForNetwork(netName, 15*time.Second),
 	}
 }
 
 func (tb *Toolbox) Profile() string { return tb.profile }
+
+// CapabilityEnforcer returns the active build-pinned BRC-179 enforcer.
+func (tb *Toolbox) CapabilityEnforcer() *capmanifest.Enforcer {
+	if tb == nil {
+		return nil
+	}
+	tb.mu.RLock()
+	e := tb.capEnforcer
+	tb.mu.RUnlock()
+	return e
+}
+
+// SetCapabilityEnforcer attaches an explicitly verified BRC-179 enforcer to Toolbox.
+func (tb *Toolbox) SetCapabilityEnforcer(e *capmanifest.Enforcer) {
+	if tb == nil {
+		return
+	}
+	tb.mu.Lock()
+	tb.capEnforcer = e
+	tb.mu.Unlock()
+}
+
+// EnforceCapability runs the fail-closed BRC-179 §11 capability gate BEFORE caller auth or work.
+func (tb *Toolbox) EnforceCapability(capID string) error {
+	enf := tb.CapabilityEnforcer()
+	if enf == nil {
+		return fmt.Errorf("%w: %s: capability enforcer not initialized (fail-closed)", capmanifest.ErrCapabilityDenied, capID)
+	}
+	return enf.Enforce(capID)
+}
 
 // SetVerdictStore attaches the lean Formal Law Book & Paid Verdict Store to Toolbox.
 func (tb *Toolbox) SetVerdictStore(vs *verdictstore.Store) {
@@ -285,6 +323,15 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 
 // Call executes any tool by name from raw JSON args (used identically by HTTP /v1/tools/{name} and CLI).
 func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessage) (any, error) {
+	// BRC-179 §11: enforce declared MCP tool capabilities BEFORE caller auth or work!
+	if enf := tb.CapabilityEnforcer(); enf != nil && enf.Manifest() != nil {
+		capID := capmanifest.MCPToolCapability(name)
+		if _, declared := enf.Manifest().Lookup(capID); declared {
+			if err := enf.Enforce(capID); err != nil {
+				return nil, fmt.Errorf("%w: %w", errToolForbidden, err)
+			}
+		}
+	}
 	cc := CallerContextFor(ctx, policy.Principal{})
 	if !tb.IsAllowedTool(name) && !cc.IsOperator {
 		return nil, fmt.Errorf("%w: tool %q is disabled under profile %q (set NEKTAR_TOOL_PROFILE=operator to enable)", errToolForbidden, name, tb.profile)

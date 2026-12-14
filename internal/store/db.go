@@ -378,7 +378,7 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 `
 
-const latestStoreUserVersion = 19
+const latestStoreUserVersion = 20
 
 func (d *DB) migrate() error {
 	ctx := context.Background()
@@ -425,7 +425,10 @@ func (d *DB) migrate() error {
 		if err := migrateTracesTx(tx); err != nil {
 			return err
 		}
-		return migrateSubscriptionsTx(tx)
+		if err := migrateSubscriptionsTx(tx); err != nil {
+			return err
+		}
+		return migrateBRC181Tx(tx)
 	})
 }
 

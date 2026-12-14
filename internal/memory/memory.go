@@ -23,6 +23,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar/internal/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
@@ -182,8 +183,11 @@ type Service struct {
 	spvBatchCacheMu    sync.RWMutex
 	spvBatchCache      map[string]*cachedVerifiedRecallBatch
 	spvBatchSF         singleflight.Group
-	vaultMu            sync.Mutex
-	vaultLocks         map[string]*sync.Mutex
+	vaultMu          sync.Mutex
+	vaultLocks       map[string]*sync.Mutex
+	brc181Mu         sync.Mutex
+	brc181Allowances map[string]*spendpolicy.AgentAllowance
+	brc181Tokens     *spendpolicy.TokenRegistry
 }
 
 func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) (*policy.PolicyDAG, error) {

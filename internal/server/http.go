@@ -21,6 +21,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/autonomy"
 	"github.com/kryptokrates/nektar/internal/backup"
 	"github.com/kryptokrates/nektar/internal/bstack"
+	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/contracts"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
@@ -45,8 +46,10 @@ type Config struct {
 	OperatorToken       string            // optional higher-privilege operator token (Level 100: approvals/policies/hosts/Locked)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
-	ToolProfile         string            // judge (default 5-tool Glass Wall) | memory | agent | operator
-	ToolPrices          map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
+	ToolProfile            string                // judge (default 5-tool Glass Wall) | strict-readonly | memory | agent | operator
+	CapabilityEnforcer     *capmanifest.Enforcer // optional explicit build-pinned BRC-179 enforcer
+	CapabilityManifestFile string                // optional on-disk BRC-179 manifest checked strictly against build pin
+	ToolPrices             map[string]uint64     // optional BRC-105/402 satoshi price per route/tool name
 	VerdictPriceSats    uint64            // optional BRC-105 pay-per-verdict price on POST /v1/adjudicate
 	CheckoutHMACSecret  string            // optional enterprise fiat checkout HMAC secret for /v1/clearances & /v1/store
 	Hub                 *hub.Node         // optional co-process LightBSV overlay host (served on bare OverlayOrigin)
@@ -234,6 +237,34 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 		toolProfile = "judge"
 	}
 	tb := NewToolbox(mem, disc, cfg.Hub, toolProfile)
+	if cfg.CapabilityEnforcer != nil {
+		tb.SetCapabilityEnforcer(cfg.CapabilityEnforcer)
+	} else if mfPath := strings.TrimSpace(cfg.CapabilityManifestFile); mfPath != "" {
+		rawMF, rErr := os.ReadFile(mfPath) // #nosec G304 -- explicit operator config path checked against build pin
+		if rErr != nil {
+			bgCancel()
+			return nil, rErr
+		}
+		parsedMF, pErr := capmanifest.ParseManifestJSON(rawMF)
+		if pErr != nil {
+			bgCancel()
+			return nil, pErr
+		}
+		_, wantPin, bErr := capmanifest.BuiltinManifestForProfile(toolProfile)
+		if bErr != nil {
+			bgCancel()
+			return nil, bErr
+		}
+		enf, eErr := capmanifest.NewEnforcer(parsedMF, wantPin)
+		if eErr != nil {
+			bgCancel()
+			return nil, eErr
+		}
+		tb.SetCapabilityEnforcer(enf)
+	} else if tb.CapabilityEnforcer() == nil {
+		bgCancel()
+		return nil, capmanifest.ErrManifestPinMismatch
+	}
 	var vs *verdictstore.Store
 	if mem != nil {
 		if created, vsErr := verdictstore.New(mem, verdictstore.Config{

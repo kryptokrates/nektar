@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
@@ -282,6 +283,11 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 
 func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, error) {
 	act := strings.ToLower(strings.TrimSpace(in.Action))
+	// BRC-179 §11: enforce per-action ledger capability BEFORE auth or execution (so e.g.
+	// `anchor` / `automaton_deploy` / `issue_keyring` are blocked fail-closed under strict-readonly).
+	if err := tb.EnforceCapability(capmanifest.LedgerActionCapability(act)); err != nil {
+		return nil, err
+	}
 	sh := strings.TrimSpace(in.Ledger)
 	if sh == "" {
 		sh = "default"

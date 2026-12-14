@@ -123,20 +123,26 @@ func (a *App) withProtocolVersionGuard(next http.Handler) http.Handler {
 func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 	a.registerAppManifestRoutes(mux)
 	healthHandler := func(w http.ResponseWriter, _ *http.Request) {
+		capFP := ""
+		if a.toolbox != nil && a.toolbox.CapabilityEnforcer() != nil {
+			capFP = a.toolbox.CapabilityEnforcer().Fingerprint()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":                  true,
-			"status":              "ok",
-			"version":             buildinfo.CleanVersion(),
-			"commit":              buildinfo.Commit,
-			"protocolVersion":     buildinfo.APIProtocolVersion,
-			"minSupportedVersion": buildinfo.MinSupportedAPIVersion,
-			"wireVersion":         buildinfo.MarketWireVersion,
-			"network":             a.mem.Chain().Network(),
+			"ok":                            true,
+			"status":                        "ok",
+			"version":                       buildinfo.CleanVersion(),
+			"commit":                        buildinfo.Commit,
+			"protocolVersion":               buildinfo.APIProtocolVersion,
+			"minSupportedVersion":           buildinfo.MinSupportedAPIVersion,
+			"wireVersion":                   buildinfo.MarketWireVersion,
+			"network":                       a.mem.Chain().Network(),
+			"capabilityManifestFingerprint": capFP,
 		})
 	}
 	mux.HandleFunc("GET /v1/health", healthHandler)
 	mux.HandleFunc("GET /healthz", healthHandler)
 	mux.HandleFunc("GET /readyz", a.handleReadyz)
+	mux.HandleFunc("GET /v1/capabilities/manifest", a.handleCapabilitiesManifest)
 	mux.Handle("GET /v1/status", a.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		st := BuildStatus(r.Context(), a.mem)
 		writeJSON(w, http.StatusOK, st)
@@ -212,16 +218,17 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 	a.evMu.Unlock()
 
 	resp := map[string]any{
-		"ok":              true,
-		"status":          "ready",
-		"version":         buildinfo.CleanVersion(),
-		"network":         netName,
-		"tipHeight":       tipHeight,
-		"spvHeaderAgeSec": tipAgeSec,
-		"arcHealthy":      arcHealthy,
-		"arcOpenBreakers": arcOpen,
-		"sseClients":      sseClients,
-		"sponsor":         a.SponsorStatusSnapshot(),
+		"ok":                      true,
+		"status":                  "ready",
+		"version":                 buildinfo.CleanVersion(),
+		"network":                 netName,
+		"tipHeight":               tipHeight,
+		"spvHeaderAgeSec":         tipAgeSec,
+		"arcHealthy":              arcHealthy,
+		"arcOpenBreakers":         arcOpen,
+		"sseClients":              sseClients,
+		"sponsor":                 a.SponsorStatusSnapshot(),
+		"brc181StaleReservations": a.mem.StaleBRC181ReservationCount(5 * time.Minute),
 	}
 	if a.cfg.Hub != nil {
 		lastSync, lagSec, syncErrs, peerCnt := a.cfg.Hub.GASPSyncMetrics()
@@ -241,19 +248,40 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (a *App) handleCapabilitiesManifest(w http.ResponseWriter, _ *http.Request) {
+	if a.toolbox == nil || a.toolbox.CapabilityEnforcer() == nil || a.toolbox.CapabilityEnforcer().Manifest() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "capability manifest enforcer unavailable"})
+		return
+	}
+	raw, err := a.toolbox.CapabilityEnforcer().Manifest().MarshalJSONDocument()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
+}
+
 func (a *App) handleWellKnownNektar(w http.ResponseWriter, _ *http.Request) {
+	capFP := ""
+	if a.toolbox != nil && a.toolbox.CapabilityEnforcer() != nil {
+		capFP = a.toolbox.CapabilityEnforcer().Fingerprint()
+	}
 	resp := map[string]any{
-		"version":             buildinfo.CleanVersion(),
-		"commit":              buildinfo.Commit,
-		"protocolVersion":     buildinfo.APIProtocolVersion,
-		"minSupportedVersion": buildinfo.MinSupportedAPIVersion,
-		"wireVersion":         buildinfo.MarketWireVersion,
-		"identityPub":         a.mem.Chain().IdentityPubHex(),
-		"network":             a.mem.Chain().Network(),
-		"packBase":            "/v1/pack/",
-		"verifyBase":          "/v1/verify/",
-		"mcp":                 "/mcp",
-		"hosts":               a.disc.ActiveHosts(), //nolint:contextcheck // discovery.ActiveHosts has no context parameter
+		"version":                       buildinfo.CleanVersion(),
+		"commit":                        buildinfo.Commit,
+		"protocolVersion":               buildinfo.APIProtocolVersion,
+		"minSupportedVersion":           buildinfo.MinSupportedAPIVersion,
+		"wireVersion":                   buildinfo.MarketWireVersion,
+		"identityPub":                   a.mem.Chain().IdentityPubHex(),
+		"network":                       a.mem.Chain().Network(),
+		"packBase":                      "/v1/pack/",
+		"verifyBase":                    "/v1/verify/",
+		"mcp":                           "/mcp",
+		"capabilityManifest":            "/v1/capabilities/manifest",
+		"capabilityManifestFingerprint": capFP,
+		"hosts":                         a.disc.ActiveHosts(), //nolint:contextcheck // discovery.ActiveHosts has no context parameter
 	}
 	if pubURL := strings.TrimRight(strings.TrimSpace(a.cfg.PublicURL), "/"); pubURL != "" && !isLoopbackURL(pubURL) {
 		resp["publicUrl"] = pubURL

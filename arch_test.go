@@ -16,11 +16,12 @@ const moduleInternalPrefix = "github.com/kryptokrates/nektar/internal/"
 // A package in layer L may only import internal/* packages in layers <= L.
 var packageLayer = map[string]int{
 	// Layer 0: foundational leaf packages (core must have zero internal/* imports).
-	"buildinfo": 0,
-	"core":      0,
-	"eventbus":  0,
-	"store":     0,
-	"telemetry": 0,
+	"buildinfo":   0,
+	"capmanifest": 0,
+	"core":        0,
+	"eventbus":    0,
+	"store":       0,
+	"telemetry":   0,
 
 	// Layer 1: domain primitives, cryptography, policy, reasoning, wallet custody.
 	"artifactsig": 1,
@@ -30,6 +31,7 @@ var packageLayer = map[string]int{
 	"reasoning":   1,
 	"render":      1,
 	"lattice":     1,
+	"spendpolicy": 1,
 	"wallet":      1,
 	"bstack":      1,
 	"fabric":      1,
@@ -212,9 +214,9 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 					t.Errorf("%s: forbidden removed dependency %q (violates Robot Judge purity boundary)", relPath, p)
 				}
 			}
-			// Glass Wall invariant: formal logic, policy, lattice, render, and offline verifycore packages must never make outbound HTTP calls.
+			// Glass Wall invariant: formal logic, policy, lattice, render, capmanifest, spendpolicy, and offline verifycore packages must never make outbound HTTP calls.
 			// Only policy/denylist.go may import net/http solely to format RFC 7725 HTTP 451 responses.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "lattice" || pkg == "render" || pkg == "verifycore") && p == "net/http" && relPath != "internal/policy/denylist.go" {
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "lattice" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "spendpolicy") && p == "net/http" && relPath != "internal/policy/denylist.go" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal/offline core internal/%s", relPath, pkg)
 			}
 			// Offline WASM invariant: verifycore must never import live bdns/bfinger network resolvers.

@@ -41,17 +41,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/backup"
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/backup"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/market"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/store"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 type phaseResult struct {

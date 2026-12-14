@@ -3,7 +3,7 @@ package memory
 import (
 	"context"
 
-	"github.com/kryptokrates/nektar/internal/contracts"
+	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )

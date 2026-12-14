@@ -5,6 +5,7 @@
     CheckCircle2,
     Clock,
     KeyRound,
+    Lock,
     Plus,
     Search,
     Settings,
@@ -30,6 +31,7 @@
     onOpenAdd: () => void
     onOpenPasses: () => void
     onOpenStore: () => void
+    onOpenVaults: () => void
   }
 
   let {
@@ -39,7 +41,8 @@
     onOpenSheet,
     onOpenAdd,
     onOpenPasses,
-    onOpenStore
+    onOpenStore,
+    onOpenVaults
   }: Props = $props()
 
   function runAndClose(fn: () => void) {
@@ -54,6 +57,7 @@
     { id: 'nav-verify', label: 'Verify a Proof File', hint: 'Verify', group: 'navigate', onRun: () => onNavigate('verify') },
     { id: 'act-add', label: 'Add a Fact or Rule', hint: 'Sentence builder', group: 'actions', onRun: () => onOpenAdd() },
     { id: 'act-passes', label: 'Manage Access Passes', hint: 'Share folders safely', group: 'actions', onRun: () => onOpenPasses() },
+    { id: 'act-vaults', label: 'Manage Spend Vaults & Limits', hint: '2-of-2 caps & freeze', group: 'actions', onRun: () => onOpenVaults() },
     { id: 'act-store', label: 'Browse Rulebook Store', hint: 'Verified templates', group: 'actions', onRun: () => onOpenStore() },
     { id: 'tool-wallet', label: 'Wallet & Balance', hint: 'Funds & limits', group: 'tools', onRun: () => onOpenSheet('wallet') },
     { id: 'tool-settings', label: 'Settings & Safety Stop', hint: 'Preferences', group: 'tools', onRun: () => onOpenSheet('settings') }
@@ -131,6 +135,8 @@
                       <Plus size={16} class="text-[var(--amber)]" />
                     {:else if item.id === 'act-passes'}
                       <KeyRound size={16} class="text-[var(--mut)]" />
+                    {:else if item.id === 'act-vaults'}
+                      <Lock size={16} class="text-[var(--amber)]" />
                     {:else}
                       <ShoppingBag size={16} class="text-[var(--mut)]" />
                     {/if}

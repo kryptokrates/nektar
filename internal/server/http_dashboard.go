@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/memrepo"
+	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 const (
@@ -144,8 +144,58 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 		},
 		"anchorPolicy": a.getAnchorPolicy(),
 		"hubs":         a.buildDashboardHubSnapshot(netSec),
+		"spendSafety":  a.buildDashboardSpendSafety(ctx),
 	}
 	return out
+}
+
+func (a *App) buildDashboardSpendSafety(ctx context.Context) map[string]any {
+	vaults, _ := a.mem.ListSpendVaults("")
+	frozenCount := 0
+	for _, v := range vaults {
+		if v.SpendPolicyEnvelope != nil {
+			if snap, err := a.mem.GetVaultSpendPolicyStatus(ctx, v.ID, 5*time.Minute); err == nil && snap != nil && snap.Frozen {
+				frozenCount++
+			}
+		}
+	}
+	capProfile, capFP, capTotal, capEnabled := a.capabilitySummaryStats()
+	return map[string]any{
+		"vaultCount":            len(vaults),
+		"frozenCount":           frozenCount,
+		"uncertainCount":        a.mem.UncertainBRC181ReservationCount(),
+		"pendingEscalations":    a.mem.PendingBRC181EscalationCount(),
+		"capabilityProfile":     capProfile,
+		"capabilityFingerprint": capFP,
+		"capabilityCount":       capTotal,
+		"enabledCount":          capEnabled,
+	}
+}
+
+func (a *App) capabilitySummaryStats() (profile, fp string, total, enabled int) {
+	profile = "judge"
+	if a.toolbox == nil {
+		return profile, "", 0, 0
+	}
+	if p := strings.TrimSpace(a.toolbox.Profile()); p != "" {
+		profile = p
+	}
+	enf := a.toolbox.CapabilityEnforcer()
+	if enf == nil {
+		return profile, "", 0, 0
+	}
+	fp = enf.Fingerprint()
+	m := enf.Manifest()
+	if m == nil {
+		return profile, fp, 0, 0
+	}
+	total = len(m.Capabilities)
+	for _, c := range m.Capabilities {
+		if c.EffectiveEnabled() {
+			enabled++
+		}
+	}
+	return profile, fp, total, enabled
 }
 
 func (a *App) buildDashboardTreasury(ctx context.Context, rcpSec dashboardReceiptsSection, polSec dashboardPoliciesSection) (map[string]any, uint64) {

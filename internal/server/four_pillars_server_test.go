@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/testkit"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/testkit"
 )
 
 func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
@@ -38,7 +38,7 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory.New: %v", err)
 	}
-	disc := discovery.New(mem, nil, nil)
+	disc := discovery.New(mem.Base(), nil, nil)
 	hNode, err := hub.NewNode(hub.Config{
 		Network:       "memory",
 		DBPath:        ":memory:",
@@ -60,7 +60,7 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	} else {
 		ov := testkit.NewLightBSVOverlay(t, port.Tracker())
 		overlayHosts = []string{ov.URL()}
-		disc = discovery.New(mem, overlayHosts, nil)
+		disc = discovery.New(mem.Base(), overlayHosts, nil)
 	}
 
 	app, err := NewApp(mem, Config{

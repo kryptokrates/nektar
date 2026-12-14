@@ -11,20 +11,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/contracts"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // Sentinel errors for self-sovereign capability-credential enforcement ("Capability, Not Accounts").
 var (
 	ErrCredentialRequired = errors.New("ERR_CREDENTIAL_REQUIRED: non-operator adjudication requires an explicit signed KeyRing credential")
-	ErrHolderMismatch     = errors.New("ERR_HOLDER_MISMATCH: BRC-104 caller identity does not match KeyRing.Scope.PrincipalPubHex")
 	ErrCredentialRevoked  = errors.New("ERR_CREDENTIAL_REVOKED: agent identity or Access Pass has been revoked")
 )
 

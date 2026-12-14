@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar/internal/memory"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func TestLocalDirtyAnchorFlusherBatchesWithoutWorkflowClient(t *testing.T) {

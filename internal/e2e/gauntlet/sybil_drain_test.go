@@ -21,10 +21,10 @@ import (
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 type sybilFFTransport struct {

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 

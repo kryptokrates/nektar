@@ -20,12 +20,12 @@ import (
 	"github.com/lightwebinc/bcommon/mint"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/store"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 // TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade executes Scenario 4 of the Mainnet Chaos Gauntlet:

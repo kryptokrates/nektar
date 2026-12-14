@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 type dashboardReceiptsSection struct {

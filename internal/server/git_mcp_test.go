@@ -12,10 +12,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func newGitMCPTestApp(t *testing.T) (*App, *memory.Service, *httptest.Server) {

@@ -22,8 +22,8 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )

@@ -1,7 +1,7 @@
 package verifycore
 
 import (
-	"github.com/kryptokrates/nektar/internal/contracts"
+	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 

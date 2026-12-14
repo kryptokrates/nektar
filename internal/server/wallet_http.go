@@ -8,8 +8,8 @@ import (
 
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
-	"github.com/kryptokrates/nektar/internal/core"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/core"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func (a *App) registerWalletRoutes(mux *http.ServeMux) {

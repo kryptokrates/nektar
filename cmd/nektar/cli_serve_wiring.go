@@ -16,11 +16,11 @@ import (
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/eventbus"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/eventbus"
+	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func initEmbeddedHub(rt *runtimeBundle, opts serveOptions) (*hub.Node, error) {

@@ -11,7 +11,7 @@ import (
 	"github.com/lightwebinc/bcommon/cbor"
 	"gopkg.in/yaml.v3"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 // OntologyEntity declares one canonical entity & alias list for O(n) Aho-Corasick candidate blocking.

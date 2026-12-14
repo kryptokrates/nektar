@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 )
 

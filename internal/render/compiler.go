@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 const (

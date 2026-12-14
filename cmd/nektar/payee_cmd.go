@@ -16,7 +16,7 @@ import (
 	"github.com/lightwebinc/bcommon/payeecmd"
 	"github.com/lightwebinc/bcommon/purse"
 
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 type bwalletPayeeAdapter struct {

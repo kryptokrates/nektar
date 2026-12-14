@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/discovery"
 )
 
 func (a *App) buildBfingerIdentityState() map[string]any {

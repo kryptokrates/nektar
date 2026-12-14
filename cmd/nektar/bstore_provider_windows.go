@@ -5,7 +5,7 @@ package main
 import (
 	"context"
 
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/hub"
 )
 
 func initBstoreProviderData(_ string) (string, error) {

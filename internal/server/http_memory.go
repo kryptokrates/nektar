@@ -15,9 +15,9 @@ import (
 
 	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"

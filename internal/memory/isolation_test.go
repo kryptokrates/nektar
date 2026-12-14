@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/memrepo"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/memrepo"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestShardValidationAndPackVerificationHardening(t *testing.T) {
@@ -132,7 +132,9 @@ func TestShardValidationAndPackVerificationHardening(t *testing.T) {
 	if rawEpochs == "" || rawEpochs[0] == '[' || !json.Valid([]byte(rawEpochs)) {
 		t.Fatalf("expected borg_groups.epochs_json to be encrypted JSON envelope at rest, got: %s", rawEpochs)
 	}
-	var sealedCheck sealedEpochsBlob
+	var sealedCheck struct {
+		EncHex string `json:"encHex"`
+	}
 	if err := json.Unmarshal([]byte(rawEpochs), &sealedCheck); err != nil || sealedCheck.EncHex == "" {
 		t.Fatalf("expected sealed encHex envelope in borg_groups.epochs_json, got: %s", rawEpochs)
 	}

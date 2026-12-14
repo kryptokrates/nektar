@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar-core/buildinfo"
 )
 
 func TestSignsumsRoundTripsThroughBuildinfoVerifier(t *testing.T) {

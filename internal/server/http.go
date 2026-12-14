@@ -18,18 +18,18 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/kryptokrates/nektar/internal/autonomy"
-	"github.com/kryptokrates/nektar/internal/backup"
-	"github.com/kryptokrates/nektar/internal/bstack"
+	"github.com/kryptokrates/nektar-core/autonomy"
+	"github.com/kryptokrates/nektar-core/backup"
+	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
-	"github.com/kryptokrates/nektar/internal/contracts"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/telemetry"
+	"github.com/kryptokrates/nektar-core/telemetry"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
@@ -228,7 +228,7 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 	hc := resolveAppHTTPClient(mem, cfg)
 	disc := cfg.Discovery
 	if disc == nil {
-		disc = discovery.New(mem, nil, nil)
+		disc = discovery.New(mem.Base(), nil, nil)
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	sessionAudit := bstack.NewSessionAuditWriter("session")

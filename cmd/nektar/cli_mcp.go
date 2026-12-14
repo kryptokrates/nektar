@@ -12,7 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 

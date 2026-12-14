@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 // TestAORGFormalInvariantsBoundedModelCheck exhaustively verifies the AORG.tla formal invariants

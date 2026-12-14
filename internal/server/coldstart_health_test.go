@@ -9,13 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
@@ -46,7 +46,7 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 	} else {
 		defer hubNode.Close()
 	}
-	disc := discovery.New(mem, nil, nil)
+	disc := discovery.New(mem.Base(), nil, nil)
 	app, err := NewApp(mem, Config{Hub: hubNode, Discovery: disc})
 	if err != nil {
 		t.Fatal(err)

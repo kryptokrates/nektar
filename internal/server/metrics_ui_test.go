@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestMetricsSummaryAndHubTokenScrape(t *testing.T) {
@@ -65,7 +65,7 @@ func TestMetricsSummaryAndHubTokenScrape(t *testing.T) {
 		t.Fatalf("memory.New: %v", err)
 	}
 	defer func() { _ = mem.Close() }()
-	disc := discovery.New(mem, []string{mockHub.URL}, nil)
+	disc := discovery.New(mem.Base(), []string{mockHub.URL}, nil)
 	app, err := NewApp(mem, Config{
 		Discovery: disc,
 	})

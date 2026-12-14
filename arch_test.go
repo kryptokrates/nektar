@@ -12,41 +12,23 @@ import (
 
 const moduleInternalPrefix = "github.com/kryptokrates/nektar/internal/"
 
-// packageLayer defines Nektar's directed architectural layering for internal/* packages.
-// A package in layer L may only import internal/* packages in layers <= L.
+// packageLayer defines Nektar's directed architectural layering for Robot Judge internal/* packages.
+// Foundational verifiable storage, crypto, wallet, chain, memrepo, lattice, and hub packages live in nektar-core.
 var packageLayer = map[string]int{
-	// Layer 0: foundational leaf packages (core must have zero internal/* imports).
-	"buildinfo":   0,
+	// Layer 0: foundational Robot Judge capability manifest.
 	"capmanifest": 0,
-	"core":        0,
-	"eventbus":    0,
-	"store":       0,
-	"telemetry":   0,
 
-	// Layer 1: domain primitives, cryptography, policy, reasoning, wallet custody.
-	"artifactsig": 1,
-	"autonomy":    1,
-	"contracts":   1,
+	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, spend policy.
 	"policy":      1,
 	"reasoning":   1,
 	"render":      1,
-	"lattice":     1,
 	"spendpolicy": 1,
-	"wallet":      1,
-	"bstack":      1,
-	"fabric":      1,
 
-	// Layer 2: chain, storage repositories, backup, shared testkit, offline receipt verifier.
-	"chain":      2,
-	"backup":     2,
-	"memrepo":    2,
-	"testkit":    2,
+	// Layer 2: offline single-engine Robot Judge receipt & Law Book verifier (compiled to verifycore.wasm).
 	"verifycore": 2,
 
-	// Layer 3: core domain services and network planes.
-	"memory":    3,
-	"discovery": 3,
-	"hub":       3,
+	// Layer 3: Robot Judge domain service wrapping nektar-core/memengine.
+	"memory": 3,
 
 	// Layer 4: Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105).
 	"verdictstore": 4,
@@ -56,13 +38,6 @@ var packageLayer = map[string]int{
 
 	// Layer 6: end-to-end integration tests.
 	"e2e": 6,
-}
-
-var allowedPrivateKeyPkgs = map[string]bool{
-	"core":      true,
-	"wallet":    true,
-	"bstack":    true,
-	"contracts": true,
 }
 
 func walkProdGoFiles(t *testing.T, roots []string, fn func(relPath string, f *ast.File)) {
@@ -123,10 +98,6 @@ func TestArchLayerBoundaries(t *testing.T) {
 			if dstPkg == srcPkg {
 				continue
 			}
-			if srcPkg == "core" {
-				t.Errorf("%s: foundational leaf internal/core must not import internal/%s", relPath, dstPkg)
-				continue
-			}
 			dstLayer, known := packageLayer[dstPkg]
 			if !known {
 				t.Errorf("%s: imports unregistered internal/%s", relPath, dstPkg)
@@ -142,16 +113,13 @@ func TestArchLayerBoundaries(t *testing.T) {
 
 func TestArchKeyCustodyBoundary(t *testing.T) {
 	forbiddenKeySel := map[string]bool{
-		"PrivateKey":         true,
+		"PrivateKey":          true,
 		"PrivateKeyFromBytes": true,
-		"NewPrivateKey":      true,
-		"PrivKeyFromBytes":   true,
-		"GeneratePrivateKey": true,
+		"NewPrivateKey":       true,
+		"PrivKeyFromBytes":    true,
+		"GeneratePrivateKey":  true,
 	}
 	walkProdGoFiles(t, []string{"internal", "cmd", "pkg", "examples"}, func(relPath string, f *ast.File) {
-		if pkg := internalPkgName(relPath); allowedPrivateKeyPkgs[pkg] {
-			return
-		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
@@ -159,7 +127,7 @@ func TestArchKeyCustodyBoundary(t *testing.T) {
 			}
 			id, ok := sel.X.(*ast.Ident)
 			if ok && (id.Name == "ec" || id.Name == "dsecp") && forbiddenKeySel[sel.Sel.Name] {
-				t.Errorf("%s: raw %s.%s reference outside allowed key-custody packages", relPath, id.Name, sel.Sel.Name)
+				t.Errorf("%s: raw %s.%s reference outside nektar-core key-custody packages", relPath, id.Name, sel.Sel.Name)
 			}
 			return true
 		})
@@ -167,7 +135,6 @@ func TestArchKeyCustodyBoundary(t *testing.T) {
 }
 
 func TestArchNoUnexpectedExecInServer(t *testing.T) {
-	// Only sibling daemon startup may invoke os/exec inside internal/server.
 	allowedExecFiles := map[string]bool{
 		"internal/server/http_network.go": true,
 	}
@@ -191,11 +158,12 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 		"github.com/google/go-sev-guest",
 		"github.com/odvcencio/gotreesitter",
 		"github.com/knights-analytics/hugot",
-		// Robot Judge Glass Wall purity bans (v0.4): zero neural NLP, scraping, IDE docking, or vector search.
+		// Robot Judge Glass Wall purity bans (v0.4+): zero neural NLP, scraping, Markdown sync, IDE docking, or vector search.
 		"github.com/tsawler/prose",
 		"github.com/speakeasy-api/agenthooks",
 		"github.com/baum-ai/goredact",
 		"github.com/yuin/goldmark",
+		"github.com/kryptokrates/nektar-memory",
 		"github.com/kryptokrates/nektar/internal/vector",
 		"github.com/kryptokrates/nektar/internal/extract",
 		"github.com/kryptokrates/nektar/internal/importer",
@@ -211,15 +179,13 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 			p := strings.Trim(imp.Path.Value, `"`)
 			for _, bad := range forbiddenImports {
 				if p == bad || strings.HasPrefix(p, bad+"/") {
-					t.Errorf("%s: forbidden removed dependency %q (violates Robot Judge purity boundary)", relPath, p)
+					t.Errorf("%s: forbidden dependency %q (violates Robot Judge purity boundary)", relPath, p)
 				}
 			}
-			// Glass Wall invariant: formal logic, policy, lattice, render, capmanifest, spendpolicy, and offline verifycore packages must never make outbound HTTP calls.
-			// Only policy/denylist.go may import net/http solely to format RFC 7725 HTTP 451 responses.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "lattice" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "spendpolicy") && p == "net/http" && relPath != "internal/policy/denylist.go" {
+			// Glass Wall invariant: formal logic, policy, render, capmanifest, spendpolicy, and offline verifycore packages must never make outbound HTTP calls.
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "spendpolicy") && p == "net/http" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal/offline core internal/%s", relPath, pkg)
 			}
-			// Offline WASM invariant: verifycore must never import live bdns/bfinger network resolvers.
 			if pkg == "verifycore" && (p == "github.com/lightwebinc/bdns" || strings.HasPrefix(p, "github.com/lightwebinc/bdns/")) {
 				t.Errorf("%s: forbidden live bdns import inside strictly offline internal/verifycore", relPath)
 			}
@@ -238,9 +204,6 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 	})
 }
 
-// TestArchGuardedBEEFParsing enforces 1BSV Paper 008 §3 (Gate G1): every production wire BEEF parser
-// must route through github.com/lightwebinc/bcommon/guard.ParseBEEF so malicious Merkle paths cannot
-// trigger unbounded allocations / OOM process kills.
 func TestArchGuardedBEEFParsing(t *testing.T) {
 	forbidden := map[string]bool{
 		"ParseBeef":                 true,
@@ -250,10 +213,7 @@ func TestArchGuardedBEEFParsing(t *testing.T) {
 		"NewTransactionFromBEEFHex": true,
 		"NewMerklePathFromBinary":   true,
 	}
-	walkProdGoFiles(t, []string{"internal", "cmd", "module", "pkg", "examples"}, func(relPath string, f *ast.File) {
-		if internalPkgName(relPath) == "testkit" {
-			return
-		}
+	walkProdGoFiles(t, []string{"internal", "cmd", "pkg", "examples"}, func(relPath string, f *ast.File) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {

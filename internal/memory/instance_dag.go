@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/contracts"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -252,10 +252,7 @@ func (s *Service) selectInstanceDAGSeqs(
 	selected := make(map[int64]bool)
 	atomsBySeq := make(map[int64][]string)
 	openOpts := openPlaintextOpts{principal: principal, callerPub: s.port.IdentityPubHex(), keyRing: opts.KeyRing}
-	spvState := &recallBuildState{
-		verifySPV: true,
-		spvMemos:  make(map[recallBatchKey]*contracts.AnchorBatchMemo),
-	}
+	spvMemos := make(map[int64]*contracts.AnchorBatchMemo)
 	for _, r := range records {
 		if r.Forgotten || r.BatchN < 0 || sup[r.Seq] > 0 {
 			continue
@@ -274,7 +271,11 @@ func (s *Service) selectInstanceDAGSeqs(
 			continue
 		}
 		// Paper §6 & §13 Verify-Before-Decrypt: anchored InstanceDAG vertices MUST pass SPV before opening plaintext.
-		if _, okSPV := s.verifyRecallRecordSPV(ctx, r, spvState); !okSPV {
+		_, vr, nextMemo, pErr := s.proveWithMemo(ctx, r.Shard, r.Seq, ownerPrincipal(), spvMemos[r.BatchN])
+		if nextMemo != nil {
+			spvMemos[r.BatchN] = nextMemo
+		}
+		if pErr != nil || vr == nil || !vr.OK || !vr.Settled {
 			continue
 		}
 		pt, ok := s.openFragmentPlaintext(ctx, r, openOpts)

@@ -11,6 +11,7 @@
   import { SATS_TOOLTIP } from '../lib/copy'
   import { formatFiatApprox } from '../lib/friendlyUx'
   import { operatorFetch, operatorJSON, postJSON, switchNetworkProfile } from '../lib/api'
+  import { getCapabilityManifest, type CapabilityManifestDoc } from '../lib/judgeApi'
   import { agoUnix, fmtBytes, prettyMemoryName, shortHash, shortHost } from '../lib/format'
   import { accordionSlide } from '../lib/motion'
   import type { ResolvedTheme, ThemePreference } from '../lib/theme'
@@ -88,6 +89,52 @@
   let showAdvanced = $state(false)
   let showDev = $state(false)
   let showRaw = $state(false)
+  let showManifest = $state(false)
+  let manifestDoc = $state<CapabilityManifestDoc | null>(null)
+  let manifestLoading = $state(false)
+
+  async function toggleManifestInspect() {
+    showManifest = !showManifest
+    if (showManifest && !manifestDoc && !manifestLoading) {
+      manifestLoading = true
+      try {
+        manifestDoc = await getCapabilityManifest()
+      } catch {
+        onToast('Could not load capability manifest', true)
+      } finally {
+        manifestLoading = false
+      }
+    }
+  }
+
+  async function copyManifestJSON() {
+    if (!manifestDoc) return
+    await navigator.clipboard.writeText(JSON.stringify(manifestDoc, null, 2)).catch(() => {})
+    onToast('Capability manifest JSON copied')
+  }
+
+  function prettyProfileLabel(profile?: string): string {
+    switch ((profile || 'judge').toLowerCase()) {
+      case 'strict-readonly':
+      case 'readonly':
+        return 'Strict Read-Only'
+      case 'operator':
+        return 'Full Operator'
+      default:
+        return 'Judge (Default)'
+    }
+  }
+
+  const manifestGroups = $derived.by(() => {
+    const order = ['READ', 'VERIFY', 'OPS', 'CRYPTO', 'IDENTITY', 'NETWORK', 'SPEND', 'ADMIN']
+    const byTier = new Map<string, CapabilityManifestDoc['capabilities']>()
+    for (const c of manifestDoc?.capabilities ?? []) {
+      const list = byTier.get(c.tier) ?? []
+      list.push(c)
+      byTier.set(c.tier, list)
+    }
+    return order.filter((t) => byTier.has(t)).map((tier) => ({ tier, items: byTier.get(tier) ?? [] }))
+  })
 
   // Builder guardrails & PolicyDAG draft state
   let roleBuyer = $state(true)
@@ -602,6 +649,68 @@
     {/if}
   </div>
 
+  <!-- Card 1b: Allowed Node Capabilities (BRC-179 Pinned Exposure Profile) -->
+  <div class="sec" data-testid="settings-capabilities-card">
+    <div class="row-hd">
+      <div class="pol-title">
+        <strong>Allowed Node Capabilities</strong>
+        <span class="xs mut">
+          {prettyProfileLabel(s.spendSafety?.capabilityProfile)}
+          {#if (s.spendSafety?.capabilityCount ?? 0) > 0}
+            · {s.spendSafety?.enabledCount ?? 0} of {s.spendSafety?.capabilityCount ?? 0} actions enabled
+          {/if}
+        </span>
+      </div>
+      <span class="xs ok" data-testid="capability-pin-badge">Pinned &amp; Verified ✓</span>
+    </div>
+    <span class="xs mut">
+      Every exposed tool and vault action is checked against this build’s signed exposure profile before authentication runs. Private key export is permanently absent.
+    </span>
+    <div class="row-hd">
+      <button
+        type="button"
+        class="link-acc"
+        data-testid="toggle-manifest-inspect"
+        onclick={() => void toggleManifestInspect()}
+      >
+        {showManifest ? 'Hide Capability Manifest ▾' : 'Inspect Capability Manifest ▸'}
+      </button>
+      {#if s.spendSafety?.capabilityFingerprint}
+        <code class="xs mut mono">{shortHash(s.spendSafety.capabilityFingerprint, 10, 8)}</code>
+      {/if}
+    </div>
+
+    {#if showManifest}
+      <div class="pol-group" data-testid="brc179-manifest-xray">
+        {#if manifestLoading}
+          <span class="xs mut">Loading signed capability manifest…</span>
+        {:else if manifestDoc}
+          <div class="row-hd">
+            <span class="xs mono mut">{manifestDoc.schema} · v{manifestDoc.manifest_version}</span>
+            <button type="button" class="link-acc" onclick={() => void copyManifestJSON()}>Copy JSON</button>
+          </div>
+          <div class="xs mono mut" style="word-break: break-all;">
+            SHA-256 Pin: {manifestDoc.fingerprint}
+          </div>
+          <div class="hl-list audit-scroll" style="max-height: 220px;">
+            {#each manifestGroups as grp (grp.tier)}
+              <div class="xs mut" style="padding: 6px 0 2px; font-weight: 600;">{grp.tier}</div>
+              {#each grp.items as cap (cap.id)}
+                {@const enabled = cap.allow !== null ? cap.allow : cap.tier === 'READ' || cap.tier === 'VERIFY'}
+                <div class="hl-row" style="justify-content: space-between; gap: 8px;">
+                  <span class="xs mono ink2" style="word-break: break-all;">{cap.id}</span>
+                  <span class="xs mono" class:ok={enabled} class:mut={!enabled}>
+                    {enabled ? 'enabled' : 'off'}
+                  </span>
+                </div>
+              {/each}
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+
   <!-- Card 2: Privacy & Notarization (+ Optional Spending Safety when Extensions enabled) -->
   <form class="sec pol-sec" onsubmit={savePolicyRules} data-testid="governance-policy-section">
     {#if extensionsEnabled}
@@ -609,7 +718,7 @@
         <div class="row-hd">
           <div class="pol-title">
             <strong>Spending safety</strong>
-            <span class="xs mut">Keep Memory Pack unlocks comfortably inside your budget</span>
+            <span class="xs mut">Keep automated rulebook actions comfortably inside your budget</span>
           </div>
           {#if policyConflicts.length > 0}
             <span class="xs bad">{policyConflicts.length} {policyConflicts.length === 1 ? 'alert' : 'alerts'}</span>
@@ -701,9 +810,9 @@
           data-testid="settings-toggle-extensions"
           onchange={(e) => onChangeExtensionsEnabled?.(e.currentTarget.checked)}
         />
-        <span class="sm"><strong>Enable Memory Pack Store &amp; Wallet</strong></span>
+        <span class="sm"><strong>Enable Rulebook Store &amp; Wallet</strong></span>
       </label>
-      <span class="xs mut">Reveals the Store tab and Wallet controls for trading verified Space archives.</span>
+      <span class="xs mut">Reveals additional Store and Wallet controls for signed Rulebook archives.</span>
     {/if}
 
     {#if extensionsEnabled}

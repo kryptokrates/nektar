@@ -15,7 +15,7 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 const (
@@ -536,4 +536,159 @@ func TestBRC181RestartDurabilitySupersessionDelegationAndTokens(t *testing.T) {
 		t.Fatal("revoked token still resolved!")
 	}
 	_ = time.Second
+}
+
+func TestBRC181_EscalationCombinedChecksCheck1ReEntryAndUncertainTxID(t *testing.T) {
+	issuerPub, signFn := testSignWithScalar424242(t)
+	dbPath := filepath.Join(t.TempDir(), "esc.sqlite")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	allowP2PKH := "76a914" + strings.Repeat("11", 20) + "88ac"
+	offP2PKH := "76a914" + strings.Repeat("22", 20) + "88ac"
+
+	// 1. Policy with escalate_over_per_tx=true AND escalate_off_allowlist=false:
+	// hitting BOTH Check 4 and Check 5 must REJECT immediately at Check 5 (never waste operator review!).
+	polOnlyPerTx := spendpolicy.PolicyRecord{
+		Type:                 spendpolicy.PolicyType,
+		OriginToken:          "bot-esc-1",
+		AccountID:            21,
+		Issuer:               issuerPub,
+		IssuedAt:             1700000100,
+		Nonce:                "00000000000000aa",
+		PerTxCap:             1000,
+		PeriodCap:            2500,
+		MaxFee:               300,
+		PeriodWindowS:        3600,
+		TotalBudget:          3000,
+		DestAllowlist:        []string{"p2pkh:" + strings.Repeat("11", 20)},
+		RateLimit:            10,
+		RateWindowS:          60,
+		Purpose:              "esc-test-1",
+		EscalateOverPerTx:    true,
+		EscalateOffAllowlist: false,
+	}
+	env1, err := spendpolicy.SignPolicyPayload(polOnlyPerTx, signFn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	al1, err := spendpolicy.OpenAllowance(env1, spendpolicy.AllowanceOptions{
+		Store:               db,
+		PinnedIssuerPubHex:  issuerPub,
+		AccountID:           21,
+		HasAttendedEscalate: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vDoomed := al1.CheckAndReserve(spendpolicy.ActionRequest{
+		Origin:  "bot-esc-1",
+		Outputs: []spendpolicy.ActionOutput{{Satoshis: i64(1500), LockingScript: offP2PKH}},
+	}, nil)
+	if vDoomed.Kind != spendpolicy.VerdictReject || !strings.HasPrefix(vDoomed.Reason, "off-allowlist") {
+		t.Fatalf("expected immediate Check 5 REJECT when escalate_off_allowlist=false, got %+v", vDoomed)
+	}
+
+	// 2. Policy with BOTH escalate_over_per_tx=true AND escalate_off_allowlist=true:
+	// hitting both yields ONE combined VerdictEscalate (zero reservation / zero debit).
+	polBoth := polOnlyPerTx
+	polBoth.OriginToken = "bot-esc-2"
+	polBoth.AccountID = 22
+	polBoth.Nonce = "00000000000000bb"
+	polBoth.EscalateOffAllowlist = true
+	env2, err := spendpolicy.SignPolicyPayload(polBoth, signFn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	al2, err := spendpolicy.OpenAllowance(env2, spendpolicy.AllowanceOptions{
+		Store:               db,
+		PinnedIssuerPubHex:  issuerPub,
+		AccountID:           22,
+		HasAttendedEscalate: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vBoth := al2.CheckAndReserve(spendpolicy.ActionRequest{
+		Origin:  "bot-esc-2",
+		Outputs: []spendpolicy.ActionOutput{{Satoshis: i64(1500), LockingScript: offP2PKH}},
+	}, nil)
+	if vBoth.Kind != spendpolicy.VerdictEscalate || vBoth.EscalationKind != spendpolicy.EscalateBoth {
+		t.Fatalf("expected combined EscalateBoth verdict, got %+v", vBoth)
+	}
+	if vBoth.Reservation != nil || al2.Snapshot(0).SpentTotal != 0 {
+		t.Fatalf("ESCALATE must not reserve or debit funds")
+	}
+
+	// 3. Re-entry with ONLY AllowOverPerTx still hits Check 5 (approving one bound cannot bypass another!).
+	vPartialWaiver := al2.CheckAndReserve(spendpolicy.ActionRequest{
+		Origin:  "bot-esc-2",
+		Outputs: []spendpolicy.ActionOutput{{Satoshis: i64(1500), LockingScript: offP2PKH}},
+		Waivers: &spendpolicy.EscalationWaivers{ApprovalID: "esc-1", AllowOverPerTx: true},
+	}, nil)
+	if vPartialWaiver.Kind != spendpolicy.VerdictEscalate || vPartialWaiver.EscalationKind != spendpolicy.EscalateOffAllowlist {
+		t.Fatalf("single waiver must not bypass Check 5, got %+v", vPartialWaiver)
+	}
+
+	// 4. Re-entry while FROZEN fails Check 1 even with both waivers!
+	if err := al2.Freeze("operator kill"); err != nil {
+		t.Fatal(err)
+	}
+	vFrozen := al2.CheckAndReserve(spendpolicy.ActionRequest{
+		Origin:  "bot-esc-2",
+		Outputs: []spendpolicy.ActionOutput{{Satoshis: i64(1500), LockingScript: offP2PKH}},
+		Waivers: &spendpolicy.EscalationWaivers{ApprovalID: "esc-1", AllowOverPerTx: true, AllowOffAllowlist: true},
+	}, nil)
+	if vFrozen.Kind != spendpolicy.VerdictReject || !strings.HasPrefix(vFrozen.Reason, "frozen:") {
+		t.Fatalf("Check 1 freeze must override waivers, got %+v", vFrozen)
+	}
+	if err := al2.Unfreeze(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. Re-entry exceeding period_cap (2600 > 2500) STILL fails Check 7!
+	vPeriod := al2.CheckAndReserve(spendpolicy.ActionRequest{
+		Origin:  "bot-esc-2",
+		Outputs: []spendpolicy.ActionOutput{{Satoshis: i64(2600), LockingScript: allowP2PKH}},
+		Waivers: &spendpolicy.EscalationWaivers{ApprovalID: "esc-2", AllowOverPerTx: true},
+	}, nil)
+	if vPeriod.Kind != spendpolicy.VerdictReject || vPeriod.Reason != "over period cap" {
+		t.Fatalf("Check 7 period cap must still reject on Check-1 re-entry, got %+v", vPeriod)
+	}
+
+	// 6. Valid Check-1 re-entry with both waivers passes, checks §5.3 fee, debits atomically, and persists uncertain txid!
+	vOK := al2.CheckAndReserve(spendpolicy.ActionRequest{
+		Origin:  "bot-esc-2",
+		Outputs: []spendpolicy.ActionOutput{{Satoshis: i64(1500), LockingScript: offP2PKH}},
+		Waivers: &spendpolicy.EscalationWaivers{ApprovalID: "esc-3", AllowOverPerTx: true, AllowOffAllowlist: true},
+	}, func(map[string]bool) (*spendpolicy.BuildTxResult, error) {
+		return &spendpolicy.BuildTxResult{
+			ReservedCoins: []string{"vault:0"},
+			TracksFee:     true,
+			FeeKnown:      true,
+			FeeSats:       250,
+		}, nil
+	})
+	if vOK.Kind != spendpolicy.VerdictAllowAuto || vOK.Reservation == nil {
+		t.Fatalf("expected Check-1 re-entry ALLOW_AUTO, got %+v", vOK)
+	}
+	if al2.Snapshot(0).SpentTotal != 1750 {
+		t.Fatalf("expected atomic debit 1750, got %d", al2.Snapshot(0).SpentTotal)
+	}
+	wantTxID := strings.Repeat("ab", 32)
+	if err := vOK.Reservation.MarkBroadcastUncertainTx(spendpolicy.UncertainTxMeta{
+		TxID:        wantTxID,
+		DestAddress: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+		ChangeVout:  1,
+		ChangeSats:  3250,
+	}, errors.New("arc timeout")); !errors.Is(err, spendpolicy.ErrBroadcastUncertain) {
+		t.Fatalf("expected ErrBroadcastUncertain, got %v", err)
+	}
+	snap := al2.Snapshot(0)
+	if len(snap.UncertainReservations) != 1 || snap.UncertainReservations[0].TxID != wantTxID || snap.UncertainReservations[0].ChangeSats != 3250 {
+		t.Fatalf("expected persisted uncertain reservation with txid=%s, got %+v", wantTxID, snap.UncertainReservations)
+	}
 }

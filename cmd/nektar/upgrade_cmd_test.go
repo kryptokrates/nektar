@@ -19,7 +19,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar-core/buildinfo"
 )
 
 func buildTestReleaseArchive(t *testing.T, goos string, binPayload []byte) ([]byte, string) {

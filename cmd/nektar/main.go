@@ -15,15 +15,15 @@ import (
 
 	"github.com/lightwebinc/overlay-bridge/pkg/secpverify"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/buildinfo"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 const DefaultLocalPort = "18420"
@@ -498,7 +498,7 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 	if sg := mem.Chain().SpendGuard(); sg != nil && killActive(dir) {
 		sg.EngageKillSwitch()
 	}
-	disc := discovery.New(mem, parseCSVEnv("NEKTAR_MARKET_HOSTS"), nil) //nolint:contextcheck // discovery.New has no context parameter
+	disc := discovery.New(mem.Base(), parseCSVEnv("NEKTAR_MARKET_HOSTS"), nil) //nolint:contextcheck // discovery.New has no context parameter
 	if sg := mem.Chain().SpendGuard(); sg != nil {
 		disc.SetHubFeePolicy(func(_ string, sats uint64) error {
 			return sg.Check(0, sats)

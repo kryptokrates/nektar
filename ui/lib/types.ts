@@ -1150,6 +1150,18 @@ export type State = {
     policies: PolicyRow[]
     hosts: { env: string[]; added: string[]; blocked: string[] }
   }
+  spendSafety?: SpendSafetySummary
+}
+
+export type SpendSafetySummary = {
+  vaultCount: number
+  frozenCount: number
+  uncertainCount: number
+  pendingEscalations: number
+  capabilityProfile: string
+  capabilityFingerprint: string
+  capabilityCount: number
+  enabledCount: number
 }
 
 type DockClientHealth = 'verified' | 'configured' | 'skill_only' | 'needs_repair' | 'disabled' | 'ready' | 'not_detected'

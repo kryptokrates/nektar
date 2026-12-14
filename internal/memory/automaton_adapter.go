@@ -12,10 +12,10 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/bcommon/guard"
 
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/contracts"
-	"github.com/kryptokrates/nektar/internal/core"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/core"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 // AutomatonRuleSpec defines one human-readable deterministic transition delta(FromState, Symbol) = ToState

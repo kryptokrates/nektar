@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
@@ -57,8 +57,8 @@ func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
 		t.Fatalf("expected anchored CLKA Forget to shred Data/KeyedMeta while preserving Ciphertext for ComputeLeaf: data=%d km=%d ct=%d",
 			len(afterRow.Data), len(afterRow.KeyedMeta), len(afterRow.Ciphertext))
 	}
-	if reason, ok := verifyFragmentLeafCommitment(afterRow); !ok {
-		t.Fatalf("anchored ComputeLeaf broke after Forget: %s", reason)
+	if !verifyStoredFragmentLeaf(afterRow) {
+		t.Fatalf("anchored ComputeLeaf broke after Forget")
 	}
 	repChain, err := svc.VerifyShardChain("sec-ops")
 	if err != nil || !repChain.OK {

@@ -57,23 +57,16 @@ When an external agent operates across the Glass Wall:
 
 ### Package Map (Layered & Enforced by `arch_test.go`)
 
-- `internal/eventbus` — cursor-numbered non-blocking in-process pub/sub driving zero-poll SSE & worker wakeups
-- `internal/core` — canonical hashing (`DSHA256`, `Hash160`), Dual-Class leaves (`0x01`/`0x02`/`0x03`), `CanonicalAssertion`, per-tier ordered Merkle `ABoxIndex` (`ABoxIndexRoot` + adjacent-leaf non-membership proofs), unified v2 `AdjudicationTransition`, SSRF-safe HTTP clients, and fail-closed `SpendGuard`
-- `internal/store` — pure-Go SQLite (`modernc.org/sqlite`, zero CGO, split WAL pools) for facts, transitions, anchors, receipts, approvals, and KV state
+Shared verifiable primitives (storage, BRC-100 wallet, CLKA v3 lattice, Git-DAG `memrepo`, Rúnar contracts, LightBSV stack, offline SPV archive codecs, and base `memengine`) live in the sibling pure-Go module **`github.com/kryptokrates/nektar-core`** (`../nektar-core`, linked via `../go.work`) and are shared without duplication with the optional **`nektar-memory`** universal Markdown memory companion (`../nektar-memory`, default `:18422`). This repository (`nektar`) holds the formal Robot Judge, Mangle reasoning/policy/verification engines, Output-as-a-Compiler renderer, Formal Store, and 4-tab Svelte 5 Console:
+
+- `github.com/kryptokrates/nektar-core/{eventbus,core,store,lattice,wallet,contracts,chain,memrepo,bstack,fabric,discovery,module,hub,backup,autonomy,guard,receipt,archive,memengine}` — shared zero-CGO pure-Go verifiable substrate (sole raw private-key custody in `nektar-core/wallet`)
 - `internal/reasoning` — **single canonical Google Mangle engine** (`codeberg.org/TauCeti/mangle-go`), proof-emitting fixed-point search (`EntailsWithProof`, `:lt/:le/:gt/:ge`), `TieredRulesDAG` (`RulesRoot` $\Psi$), L0 prohibition monotonicity, `predicate_schema/3`, monotonic epoch revision (`active_fact/3`, `retracted_key/2`), consensus time, and `nektarr1.*` CBOR receipts (zero `net/http`)
-- `internal/policy` — v2 Merkle-committed Google Mangle `PolicyDAG` ($\pi$) with complete `forbid` stratum + `ContextAttrs` verification, multi-dimensional `DetectPolicyConflicts`, LightBSV `bcommon/authz` (`azr\x01`), and PII/secret scrubber (zero `net/http`)
-- `internal/lattice` — CLKA v3 (`clka-brc369-v3`) 2-party ECDH, depth-64 GGM binary-HKDF epoch interval trees, signed multi-shard `KeyRing` (`ClearanceRoot` $\mathcal{K}$), and pure keyless `OpenWithKeyRing` (zero `net/http`)
+- `internal/policy` — v2 Merkle-committed Google Mangle `PolicyDAG` ($\pi$) with complete `forbid` stratum + `ContextAttrs` verification, multi-dimensional `DetectPolicyConflicts`, re-exporting `nektar-core/guard` (zero `net/http`)
 - `internal/render` — zero-reflect deterministic **Output-as-a-Compiler** template registry, strict transition/negation guard, and fail-safe renderer (zero `net/http`, zero LLM imports)
-- `internal/wallet` — embedded pure-LightBSV BRC-100 SQLite wallet engine — sole raw private-key custody boundary
-- `internal/contracts` — `//go:embed` Rúnar covenant artifacts (`NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`), offline SPV `VerifyFragment`, and BRC-369 `keyed` paid disclosure
 - `internal/verifycore` — pure-Go offline SPV, `AdjudicationTransition`, `DerivationStep`, `PolicyDAGProof`, `ABoxIndex` non-membership, `CompiledOutput`, and signed `.zip` Law Book (`nektar-lawbook/v1`) verifier compiled identically into CLI, server, and `verifycore.wasm`
-- `internal/chain` — single `Port` over `internal/wallet` or `wirewallet` (`127.0.0.1:3321`) + dual-witness PoW headers + `SpendGuard` + `NETWORK` sentinel isolation
-- `internal/memrepo` — Git-compatible content-addressed Law Book DAG (`CommitObject`, `TreeObject`, `BlobObject`), pure-Go `go-git/v5` diff/diff3 merge, and offline SPV bundle codecs
-- `internal/bstack`, `internal/fabric`, `internal/discovery`, `module/`, `internal/hub` — LightBSV overlay host, BRC-223 fabric, BRC-104 Sponsored Notarization batcher, BRC-88 GASP repair, `blogs`/`bsecret`/`borg`/`bfinger`
-- `internal/memory` — Robot Judge domain service (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`, decoupled L1 `NektarAutomaton` adapter, `AnchorShard`, `ApplySponsoredNotarization`)
+- `internal/memory` — Robot Judge domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`, decoupled L1 `NektarAutomaton` adapter)
 - `internal/verdictstore` — lean Formal Law Book & Paid Verdict Store (`DisclosureSale` fair exchange, `BRC-105` HTTP 402 pay-per-verdict middleware, constant-time HMAC enterprise fiat checkout)
 - `internal/server` — Glass Wall 5-tool `"judge"` MCP (`stdio` + `/mcp`), REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/render`, `/v1/automaton/*`, `/v1/verify/*`, `/v1/store/*`), and embedded 4-tab Svelte 5 Console (`Law Book · Adjudicate · Audit Ledger · Verify`)
-- `internal/backup`, `internal/autonomy` — streamed `NKTBAK02` AES-256-GCM backups & PoW clock-drift/spend-anomaly watchdog
 - `internal/e2e` — Flagship Robot Judge E2E Suites 1–4 & holistic integration tests
 - `cmd/nektar`, `cmd/verifywasm` — single zero-CGO CLI and canonical single-engine browser WASM verifier
 

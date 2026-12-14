@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/testkit"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/testkit"
 )
 
 // TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine holistically tests Pillar 2:
@@ -43,7 +43,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		disc := discovery.New(mem, []string{ov.URL()}, nil)
+		disc := discovery.New(mem.Base(), []string{ov.URL()}, nil)
 		app, err := server.NewApp(mem, server.Config{
 			OperatorToken: name + "-op",
 			Discovery:     disc,

@@ -14,11 +14,11 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func newEphemeralProtoWallet(t *testing.T) (sdkwallet.Interface, string) {
@@ -51,7 +51,7 @@ func newTestAuthApp(t *testing.T, cfg Config) (*App, *chain.Port) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disc := discovery.New(mem, nil, nil)
+	disc := discovery.New(mem.Base(), nil, nil)
 	cfg.Discovery = disc
 	if cfg.ToolProfile == "" {
 		cfg.ToolProfile = "agent"

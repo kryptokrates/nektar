@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 func TestR4OutputAsACompilerHappyPathAdversarialFallbackAndOfflineVerify(t *testing.T) {

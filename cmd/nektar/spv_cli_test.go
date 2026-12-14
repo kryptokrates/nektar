@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )

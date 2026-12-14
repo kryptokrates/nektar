@@ -19,13 +19,13 @@ import (
 
 	"github.com/lightwebinc/bcommon/wirewallet"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/memrepo"
-	"github.com/kryptokrates/nektar/internal/store"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/memrepo"
+	"github.com/kryptokrates/nektar-core/store"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func openDiskNode(t *testing.T, ctx context.Context, dir string, shared *chain.SharedMemoryChain) (*store.DB, *chain.Port, *bstack.FileObjectStore, *memory.Service) {

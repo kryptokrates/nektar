@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/backup"
-	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar-core/backup"
+	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"

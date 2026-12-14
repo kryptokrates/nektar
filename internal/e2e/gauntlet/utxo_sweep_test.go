@@ -9,11 +9,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 // TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep executes Scenario 3 of the Mainnet Chaos Gauntlet:

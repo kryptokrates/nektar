@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/hub"
 )
 
 func TestDEV04_StandaloneHubHeaderHandlerAndLanRelayCLI(t *testing.T) {

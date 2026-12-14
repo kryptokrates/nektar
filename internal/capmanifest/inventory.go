@@ -35,9 +35,13 @@ const (
 	CapVaultCreate         = "nektar.vault-http.create"
 	CapVaultRetryAutomaton = "nektar.vault-http.retry_automaton"
 	CapVaultPolicyStatus   = "nektar.vault-http.policy_status"
-	CapVaultPolicyAttach   = "nektar.vault-http.policy_attach"
-	CapVaultPolicyFreeze   = "nektar.vault-http.policy_freeze"
-	CapVaultPolicyUnfreeze = "nektar.vault-http.policy_unfreeze"
+	CapVaultPolicyAttach     = "nektar.vault-http.policy_attach"
+	CapVaultPolicySignAttach = "nektar.vault-http.policy_sign_attach"
+	CapVaultPolicyFreeze     = "nektar.vault-http.policy_freeze"
+	CapVaultPolicyUnfreeze   = "nektar.vault-http.policy_unfreeze"
+	CapVaultReconcile        = "nektar.vault-http.reconcile"
+	CapEscalationList        = "nektar.vault-http.escalation_list"
+	CapEscalationDecide      = "nektar.vault-http.escalation_decide"
 
 	// Opt-in BRC-181 isolated autonomous BRC-100 createAction surface (`nektar.agent-wallet.*`).
 	CapAgentWalletCreateAction = "nektar.agent-wallet.create_action"
@@ -47,9 +51,9 @@ const (
 // Updating any capability's ID, tier, or enabled state changes these fingerprints and
 // intentionally breaks CI until reviewed and explicitly re-pinned.
 const (
-	PinnedFingerprintStrictReadOnly = "3513e3268a2a582609bdca5b5ab7bd623278f94c83a189dd5feb61b3b17e2f13"
-	PinnedFingerprintJudge          = "8b3cc90813942ab13ae5e1652c347f578ce2cd7d4a013726d99c2c65809ac464"
-	PinnedFingerprintOperator       = "7961475f72b5f59a9658011c5ba4036ff97fe51af06e39a5e65490f4d0bd43a5"
+	PinnedFingerprintStrictReadOnly = "db1d3168a8765724a28a5e65af5f4568748902365f949ed3f0b0b85eb61e57c4"
+	PinnedFingerprintJudge          = "e413e15fa8730c64a93b46b2216b1bed164cb80dd71c57c3faa826549a50ecb8"
+	PinnedFingerprintOperator       = "98d17227458b848a0ab0d55f7be45b8cd5c928b850fa767ef5f1834f891ddda1"
 )
 
 func boolRef(v bool) *bool { return &v }
@@ -85,8 +89,12 @@ func BaseNektarCapabilities() []Capability {
 		{ID: CapVaultRetryAutomaton, Product: "nektar", Surface: "vault-http", Method: "retry_automaton", Tier: TierOps, Description: "Replay queued PendingAutomatonSteps after a vault spend broadcast.", GroundedIn: "internal/server/http_vault.go"},
 		{ID: CapVaultPolicyStatus, Product: "nektar", Surface: "vault-http", Method: "policy_status", Tier: TierRead, Description: "Inspect BRC-181 allowance ledger counters, freeze state, and stale reservations.", GroundedIn: "internal/server/http_vault.go"},
 		{ID: CapVaultPolicyAttach, Product: "nektar", Surface: "vault-http", Method: "policy_attach", Tier: TierAdmin, Description: "Attach or supersede a signed BRC-181 PolicyRecord on a vault or agent account.", GroundedIn: "internal/server/http_vault.go"},
+		{ID: CapVaultPolicySignAttach, Product: "nektar", Surface: "vault-http", Method: "policy_sign_attach", Tier: TierAdmin, Description: "Diff, sign inside internal/wallet, and attach or supersede a BRC-181 PolicyRecord on a vault.", GroundedIn: "internal/server/http_vault.go"},
 		{ID: CapVaultPolicyFreeze, Product: "nektar", Surface: "vault-http", Method: "policy_freeze", Tier: TierAdmin, Description: "Immediately freeze an autonomous spend allowance (kill switch).", GroundedIn: "internal/server/http_vault.go"},
 		{ID: CapVaultPolicyUnfreeze, Product: "nektar", Surface: "vault-http", Method: "policy_unfreeze", Tier: TierAdmin, Description: "Attended operator unfreeze of a frozen BRC-181 allowance.", GroundedIn: "internal/server/http_vault.go"},
+		{ID: CapVaultReconcile, Product: "nektar", Surface: "vault-http", Method: "reconcile", Tier: TierOps, Description: "Check chain status and reconcile an uncertain BRC-181 reservation.", GroundedIn: "internal/server/http_vault.go"},
+		{ID: CapEscalationList, Product: "nektar", Surface: "vault-http", Method: "escalation_list", Tier: TierRead, Description: "List sanitized BRC-181 attended escalation referrals without exposing raw KeyRing seeds.", GroundedIn: "internal/server/http_vault.go"},
+		{ID: CapEscalationDecide, Product: "nektar", Surface: "vault-http", Method: "escalation_decide", Tier: TierAdmin, Description: "Approve (Check-1 re-entry) or decline an attended BRC-181 spend escalation.", GroundedIn: "internal/server/http_vault.go"},
 
 		// Opt-in BRC-181 isolated agent BRC-100 headless createAction surface (default-off SPEND tier)
 		{ID: CapAgentWalletCreateAction, Product: "nektar", Surface: "agent-wallet", Method: "create_action", Tier: TierSpend, Description: "Headless BRC-100 createAction bounded by an isolated BRC-181 signed PolicyRecord.", GroundedIn: "internal/memory/autonomous_spend.go"},
@@ -151,7 +159,7 @@ func MCPToolCapability(toolName string) string {
 //   - "judge" (default 5-tool Glass Wall + Gate 2 vault operator overlay)
 //   - "operator" (full operator overlay including network/node/security/store/agent-wallet)
 func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
-	base, err := NewManifest("0.5.4", "Nektar Robot Judge BRC-179 capability manifest", BaseNektarCapabilities())
+	base, err := NewManifest("0.5.5", "Nektar Robot Judge BRC-179 capability manifest", BaseNektarCapabilities())
 	if err != nil {
 		return nil, "", err
 	}
@@ -177,14 +185,17 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 			CapMCPLedgerAnchor:     boolRef(true),
 			CapMCPLedgerKeyRing:    boolRef(true),
 			CapMCPLedgerAuto:       boolRef(true),
-			CapMCPRecallLegacy:     boolRef(false),
-			CapMCPAnswerLegacy:     boolRef(false),
+			CapMCPRememberLegacy:   boolRef(true),
+			CapMCPMemoryLegacy:     boolRef(true),
 			CapVaultCosign:         boolRef(true),
 			CapVaultCreate:         boolRef(true),
 			CapVaultRetryAutomaton: boolRef(true),
-			CapVaultPolicyAttach:   boolRef(true),
-			CapVaultPolicyFreeze:   boolRef(true),
-			CapVaultPolicyUnfreeze: boolRef(true),
+			CapVaultPolicyAttach:     boolRef(true),
+			CapVaultPolicySignAttach: boolRef(true),
+			CapVaultPolicyFreeze:     boolRef(true),
+			CapVaultPolicyUnfreeze:   boolRef(true),
+			CapVaultReconcile:        boolRef(true),
+			CapEscalationDecide:      boolRef(true),
 		})
 		if err != nil {
 			return nil, "", err
@@ -207,8 +218,11 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 			CapVaultCreate:             boolRef(true),
 			CapVaultRetryAutomaton:     boolRef(true),
 			CapVaultPolicyAttach:       boolRef(true),
+			CapVaultPolicySignAttach:   boolRef(true),
 			CapVaultPolicyFreeze:       boolRef(true),
 			CapVaultPolicyUnfreeze:     boolRef(true),
+			CapVaultReconcile:          boolRef(true),
+			CapEscalationDecide:        boolRef(true),
 			CapAgentWalletCreateAction: boolRef(true),
 		})
 		if err != nil {

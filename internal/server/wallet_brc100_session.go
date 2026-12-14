@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 const brc100SessionKVKey = "brc100_ui_session_v1"

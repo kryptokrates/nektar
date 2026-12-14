@@ -1,3 +1,9 @@
+import {
+  ApiFailureError,
+  classifyApiFailure,
+  type FailurePresentation
+} from './failurePresentation'
+
 export interface LawBookStateSummary {
   shard: string
   aboxRoot: string
@@ -299,11 +305,192 @@ async function reqJSON<T>(url: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {})
     }
   })
-  const data = (await r.json().catch(() => ({}))) as { error?: string } & T
+  const data = (await r.json().catch(() => ({}))) as {
+    error?: string
+    code?: string
+    failure?: FailurePresentation
+  } & T
   if (!r.ok) {
-    throw new Error(data.error || `HTTP ${r.status}`)
+    const failure = classifyApiFailure(data, r.status)
+    throw new ApiFailureError(r.status, data.code || failure.code, data.error || failure.title, failure)
   }
   return data
+}
+
+export interface HeldReservation {
+  seq: number
+  debit: number
+  reservedCoins?: string[]
+  createdAtMs: number
+  settled: boolean
+  uncertain?: boolean
+  txid?: string
+  destAddress?: string
+  changeVout?: number
+  changeSats?: number
+}
+
+export interface AllowanceSnapshot {
+  accountId: number
+  originToken: string
+  policyDigestHex: string
+  issuedAt: number
+  nonce: string
+  perTxCap: number
+  maxFee: number
+  expiryEpoch: number
+  escalateOverPerTx: boolean
+  escalateOffAllowlist: boolean
+  spentTotal: number
+  totalBudget: number
+  periodSpent: number
+  periodCap: number
+  rateCount: number
+  rateLimit: number
+  frozen: boolean
+  freezeReason?: string
+  activeReservations?: HeldReservation[]
+  staleReservations?: HeldReservation[]
+  uncertainReservations?: HeldReservation[]
+}
+
+export interface PendingAutomatonStep {
+  automatonId: string
+  symbol: string
+  spendTxid: string
+  lastError: string
+  failedAt: number
+  attempts: number
+}
+
+export interface SpendVaultRecord {
+  id: string
+  shard: string
+  agentPubHex: string
+  judgePubHex: string
+  lockingScriptHex: string
+  predicate: string
+  prohibitionPredicate: string
+  maxFeeSats?: number
+  automatonId?: string
+  balanceSats: number
+  txid?: string
+  vout: number
+  spent: boolean
+  spendCount: number
+  pendingAutomatonSteps?: PendingAutomatonStep[]
+  spendPolicyAccountId?: number
+  spendPolicyDigestHex?: string
+  spendPolicyEnvelope?: {
+    payload?: {
+      per_tx_cap: number
+      period_cap: number
+      period_window_s: number
+      total_budget: number
+      max_fee: number
+      rate_limit: number
+      rate_window_s: number
+      cb_burst_per_s: number
+      escalate_over_per_tx: boolean
+      escalate_off_allowlist: boolean
+      dest_allowlist: string[]
+      purpose: string
+      issued_at: number
+      nonce: string
+    }
+  }
+  updatedAt: number
+}
+
+export interface PolicyChangeSummary {
+  addedDestinations?: string[]
+  removedDestinations?: string[]
+  widenedBounds?: string[]
+}
+
+export interface SignAndAttachPolicyResult {
+  dryRun: boolean
+  diff?: PolicyChangeSummary
+  vault?: SpendVaultRecord
+  allowance?: AllowanceSnapshot
+}
+
+export interface EscalationRecord {
+  id: string
+  kind: 'vault_cosign' | 'autonomous_action' | string
+  status:
+    | 'pending'
+    | 'deciding'
+    | 'approved_executed'
+    | 'approved_rejected_on_reentry'
+    | 'denied'
+    | 'uncertain'
+    | 'expired'
+    | string
+  vaultId?: string
+  accountId: number
+  originToken: string
+  shard?: string
+  escalationKind: 'over_per_tx' | 'off_allowlist' | 'over_per_tx_and_off_allowlist' | string
+  escalationReason: string
+  amountSats: number
+  feeSats: number
+  destSummary: string
+  policyDigestHex: string
+  requestSha256: string
+  resultTxid?: string
+  resultError?: string
+  operatorNote?: string
+  createdAt: number
+  expiresAt: number
+  decidedAt?: number
+}
+
+export interface EscalationDecisionResult {
+  status: string
+  escalation: EscalationRecord
+  vaultResult?: {
+    vaultId: string
+    txid?: string
+    remainingSats: number
+    policySpentTotal?: number
+  }
+  autonomousResult?: {
+    txid?: string
+    spentTotal: number
+  }
+  failure?: FailurePresentation
+}
+
+export interface VaultReconcileResult {
+  vaultId: string
+  seq: number
+  txid?: string
+  outcome: 'confirmed_on_chain' | 'not_found_rolled_back' | 'still_uncertain' | 'already_reconciled' | string
+  chainStatus?: string
+  manual?: boolean
+  vault?: SpendVaultRecord
+  allowance?: AllowanceSnapshot
+  failure?: FailurePresentation
+}
+
+export interface CapabilityManifestEntry {
+  id: string
+  product: string
+  surface: string
+  method: string
+  tier: string
+  allow: boolean | null
+  description: string
+  grounded_in: string
+}
+
+export interface CapabilityManifestDoc {
+  schema: string
+  manifest_version: string
+  note: string
+  fingerprint: string
+  capabilities: CapabilityManifestEntry[]
 }
 
 export const getLawBookState = (shard: string) =>
@@ -538,3 +725,97 @@ export const completeStoreOrder = (orderId: string) =>
       body: JSON.stringify({ orderId })
     }
   )
+
+// Gate 2 Spend Vaults, BRC-181 Policies, Attended Escalations & BRC-179 Manifests
+export const listSpendVaults = (shard?: string) =>
+  reqJSON<{ count: number; vaults: SpendVaultRecord[] }>(
+    shard ? `/v1/vaults?shard=${encodeURIComponent(shard)}` : '/v1/vaults'
+  )
+
+export const createSpendVault = (payload: {
+  id: string
+  shard: string
+  agentPubHex: string
+  depositSats: number
+  maxFeeSats?: number
+  automatonId?: string
+}) =>
+  reqJSON<SpendVaultRecord>('/v1/vaults', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+
+export const getVaultPolicyStatus = (vaultId: string) =>
+  reqJSON<AllowanceSnapshot>(`/v1/vaults/${encodeURIComponent(vaultId)}/policy`)
+
+export const signAndAttachVaultPolicy = (
+  vaultId: string,
+  payload: {
+    accountId?: number
+    perTxCap: number
+    periodCap: number
+    periodWindowS?: number
+    totalBudget: number
+    maxFee: number
+    rateLimit?: number
+    rateWindowS?: number
+    cbBurstPerS?: number
+    escalateOverPerTx?: boolean
+    escalateOffAllowlist?: boolean
+    allowDestinations: string[]
+    purpose?: string
+    dryRun?: boolean
+  }
+) =>
+  reqJSON<SignAndAttachPolicyResult>(`/v1/vaults/${encodeURIComponent(vaultId)}/policy/sign-attach`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+
+export const freezeVaultPolicy = (vaultId: string, reason = 'Operator emergency freeze') =>
+  reqJSON<AllowanceSnapshot>(`/v1/vaults/${encodeURIComponent(vaultId)}/freeze`, {
+    method: 'POST',
+    body: JSON.stringify({ reason })
+  })
+
+export const unfreezeVaultPolicy = (vaultId: string) =>
+  reqJSON<AllowanceSnapshot>(`/v1/vaults/${encodeURIComponent(vaultId)}/unfreeze`, {
+    method: 'POST',
+    body: '{}'
+  })
+
+export const reconcileVaultReservation = (vaultId: string, seq: number, manualConfirm?: boolean) =>
+  reqJSON<VaultReconcileResult>(
+    `/v1/vaults/${encodeURIComponent(vaultId)}/reconcile/${seq}`,
+    {
+      method: 'POST',
+      body: JSON.stringify(manualConfirm === undefined ? {} : { manualConfirm })
+    }
+  )
+
+export const retryVaultAutomaton = (vaultId: string) =>
+  reqJSON<{ ok: boolean; stepTxids?: string[]; vault?: SpendVaultRecord }>(
+    `/v1/vaults/${encodeURIComponent(vaultId)}/retry-automaton`,
+    {
+      method: 'POST',
+      body: '{}'
+    }
+  )
+
+export const listEscalations = (opts?: { status?: string; vaultId?: string; limit?: number }) => {
+  const qs = new URLSearchParams()
+  if (opts?.status !== undefined) qs.set('status', opts.status)
+  if (opts?.vaultId) qs.set('vaultId', opts.vaultId)
+  if (opts?.limit) qs.set('limit', String(opts.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return reqJSON<{ count: number; escalations: EscalationRecord[] }>(`/v1/escalations${suffix}`)
+}
+
+export const decideEscalation = (id: string, approve: boolean, note?: string) =>
+  reqJSON<EscalationDecisionResult>(`/v1/escalations/${encodeURIComponent(id)}/decide`, {
+    method: 'POST',
+    body: JSON.stringify({ approve, note: note || undefined })
+  })
+
+export const getCapabilityManifest = () =>
+  reqJSON<CapabilityManifestDoc>('/v1/capabilities/manifest')

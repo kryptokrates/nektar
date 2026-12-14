@@ -18,10 +18,10 @@ import (
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	"github.com/bsv-blockchain/go-sdk/script"
 
-	"github.com/kryptokrates/nektar/internal/contracts"
+	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
-	"github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/wallet"
 )
 
 func walletVault(args []string) error {
@@ -32,10 +32,13 @@ Subcommands:
   nektar wallet vault create        -id <id> -ledger <shard> -agent-pub <66hex> -sats <n> [-automaton <id>] [-max-fee <n>]
   nektar wallet vault list          [-ledger <shard>]
   nektar wallet vault spend         -credential <agent.cred.json> -vault <id> -to <bsvAddr> -sats <n> [-fee <n>] [-server <url>]
-  nektar wallet vault policy-sign   -origin <agentPubHex> -account <id> -per-tx <n> -period <n> -total <n> -max-fee <n> -allow <addr|p2pkh:|script:,...> [-o policy.json]
+  nektar wallet vault policy-sign   -origin <agentPubHex> -account <id> -per-tx <n> -period <n> -total <n> -max-fee <n> -allow <addr|p2pkh:|script:,...> [-escalate-over-per-tx] [-escalate-off-allowlist] [-o policy.json]
   nektar wallet vault policy-attach -vault <id> -policy <policy.json>
   nektar wallet vault freeze        -vault <id> [-reason <text>]
-  nektar wallet vault unfreeze      -vault <id>`)
+  nektar wallet vault unfreeze      -vault <id>
+  nektar wallet vault escalations   [-status pending] [-vault <id>]
+  nektar wallet vault decide        -id <escId> -approve | -deny [-note <text>]
+  nektar wallet vault reconcile     -vault <id> -seq <n>`)
 		return nil
 	}
 	switch args[0] {
@@ -53,8 +56,14 @@ Subcommands:
 		return walletVaultFreeze(args[1:], true)
 	case "unfreeze":
 		return walletVaultFreeze(args[1:], false)
+	case "escalations":
+		return walletVaultEscalations(args[1:])
+	case "decide":
+		return walletVaultDecide(args[1:])
+	case "reconcile":
+		return walletVaultReconcile(args[1:])
 	default:
-		return fmt.Errorf("unknown wallet vault subcommand %q (expected create|list|spend|policy-sign|policy-attach|freeze|unfreeze)", args[0])
+		return fmt.Errorf("unknown wallet vault subcommand %q (expected create|list|spend|policy-sign|policy-attach|freeze|unfreeze|escalations|decide|reconcile)", args[0])
 	}
 }
 
@@ -131,7 +140,7 @@ func postVaultBRC104JSON(ctx context.Context, af *authhttp.AuthFetch, url string
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	return raw, nil
@@ -244,6 +253,8 @@ func walletVaultPolicySign(args []string) error {
 	rateLimit := fs.Int64("rate-limit", 60, "Max actions per rate window")
 	rateWin := fs.Int64("rate-window", 60, "Rate window width in seconds (>= 1)")
 	burst := fs.Int64("burst", 3, "Burst circuit breaker (max actions/sec; 0 disables)")
+	escalatePerTx := fs.Bool("escalate-over-per-tx", false, "Hold spends over per_tx_cap for attended operator approval (BRC-181 §5.2)")
+	escalateOffAllow := fs.Bool("escalate-off-allowlist", false, "Hold spends to off-allowlist destinations for attended operator approval")
 	allowCSV := fs.String("allow", "", "Comma-separated allowlisted destinations (BSV address, p2pkh:..., or script:...)")
 	purpose := fs.String("purpose", "nektar vault autonomous spend policy", "Human-readable audit purpose")
 	outFile := fs.String("o", "", "Optional output file path for signed BRC-181 envelope JSON")
@@ -290,8 +301,10 @@ func walletVaultPolicySign(args []string) error {
 		DestAllowlist: allow,
 		RateLimit:     *rateLimit,
 		RateWindowS:   *rateWin,
-		Purpose:       *purpose,
-		CBBurstPerS:   *burst,
+		Purpose:              *purpose,
+		CBBurstPerS:          *burst,
+		EscalateOverPerTx:    *escalatePerTx,
+		EscalateOffAllowlist: *escalateOffAllow,
 	})
 	if err != nil {
 		return err
@@ -375,4 +388,78 @@ func walletVaultFreeze(args []string, freeze bool) error {
 		return err
 	}
 	return printPrettyJSON(snap)
+}
+
+func walletVaultEscalations(args []string) error {
+	fs := flag.NewFlagSet("wallet vault escalations", flag.ContinueOnError)
+	status := fs.String("status", "pending", "Filter status (pending|approved_executed|approved_rejected_on_reentry|denied|uncertain|expired or empty for all)")
+	vaultID := fs.String("vault", "", "Optional vault ID filter")
+	dataDir := fs.String("data-dir", "", "Override data directory")
+	getNet := registerNetworkFlags(fs, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	items, err := rt.mem.ListBRC181Escalations(*status, *vaultID, 50)
+	if err != nil {
+		return err
+	}
+	return printPrettyJSON(map[string]any{"count": len(items), "escalations": items})
+}
+
+func walletVaultDecide(args []string) error {
+	fs := flag.NewFlagSet("wallet vault decide", flag.ContinueOnError)
+	id := fs.String("id", "", "Escalation ID (esc-...)")
+	approve := fs.Bool("approve", false, "Approve and re-enter BRC-181 pipeline at Check 1")
+	deny := fs.Bool("deny", false, "Explicitly decline (emits BRC-326 permission-denied)")
+	note := fs.String("note", "", "Optional operator audit note")
+	dataDir := fs.String("data-dir", "", "Override data directory")
+	getNet := registerNetworkFlags(fs, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*id) == "" || (*approve == *deny) {
+		return errors.New("usage: nektar wallet vault decide -id <escId> (-approve | -deny) [-note <text>]")
+	}
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	res, err := rt.mem.DecideBRC181Escalation(ctx, *id, *approve, *note)
+	if err != nil {
+		return err
+	}
+	return printPrettyJSON(res)
+}
+
+func walletVaultReconcile(args []string) error {
+	fs := flag.NewFlagSet("wallet vault reconcile", flag.ContinueOnError)
+	vaultID := fs.String("vault", "", "Target vault ID")
+	seq := fs.Uint64("seq", 0, "Uncertain reservation sequence number")
+	dataDir := fs.String("data-dir", "", "Override data directory")
+	getNet := registerNetworkFlags(fs, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*vaultID) == "" {
+		return errors.New("usage: nektar wallet vault reconcile -vault <id> -seq <n>")
+	}
+	ctx := context.Background()
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	res, err := rt.mem.ReconcileVaultReservation(ctx, *vaultID, *seq, nil)
+	if err != nil {
+		return err
+	}
+	return printPrettyJSON(res)
 }

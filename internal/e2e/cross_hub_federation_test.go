@@ -13,16 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/fabric"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/fabric"
+	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 type testAgent struct {
@@ -115,7 +115,7 @@ func spawnAgent(t *testing.T, ctx context.Context, opts agentOpts) *testAgent {
 	if hubTS != nil && len(hubURLs) == 0 {
 		hubURLs = []string{hubTS.URL}
 	}
-	disc := discovery.New(mem, hubURLs, nil)
+	disc := discovery.New(mem.Base(), hubURLs, nil)
 	var overlayOrigin string
 	if hubTS != nil {
 		overlayOrigin = hubTS.URL

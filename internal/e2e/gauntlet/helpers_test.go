@@ -12,15 +12,15 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 type gauntletNode struct {
@@ -119,7 +119,7 @@ func openGauntletNode(t *testing.T, ctx context.Context, opts gauntletNodeOpts) 
 		hubURLs = []string{hubTS.URL}
 	}
 
-	disc := discovery.New(mem, hubURLs, nil)
+	disc := discovery.New(mem.Base(), hubURLs, nil)
 	gn := &gauntletNode{
 		name:    opts.name,
 		dataDir: dir,

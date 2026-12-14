@@ -11,12 +11,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestModelBThreeScopesEndToEnd(t *testing.T) {
@@ -40,7 +40,7 @@ func TestModelBThreeScopesEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = mem.Close() })
 
-	disc := discovery.New(mem, nil, nil)
+	disc := discovery.New(mem.Base(), nil, nil)
 
 	const (
 		apiTok  = "ext-viewer-token-level0-12345"

@@ -12,9 +12,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/buildinfo"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 func (a *App) buildMux() http.Handler {
@@ -227,8 +227,10 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 		"arcHealthy":              arcHealthy,
 		"arcOpenBreakers":         arcOpen,
 		"sseClients":              sseClients,
-		"sponsor":                 a.SponsorStatusSnapshot(),
-		"brc181StaleReservations": a.mem.StaleBRC181ReservationCount(5 * time.Minute),
+		"sponsor":                     a.SponsorStatusSnapshot(),
+		"brc181StaleReservations":     a.mem.StaleBRC181ReservationCount(5 * time.Minute),
+		"brc181UncertainReservations": a.mem.UncertainBRC181ReservationCount(),
+		"brc181PendingEscalations":    a.mem.PendingBRC181EscalationCount(),
 	}
 	if a.cfg.Hub != nil {
 		lastSync, lagSec, syncErrs, peerCnt := a.cfg.Hub.GASPSyncMetrics()

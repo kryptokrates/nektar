@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/discovery"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/discovery"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func cmdDomainDocs(args []string) error {

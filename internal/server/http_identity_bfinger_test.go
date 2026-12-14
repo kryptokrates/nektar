@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
@@ -33,7 +33,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disc := discovery.New(mem, nil, nil)
+	disc := discovery.New(mem.Base(), nil, nil)
 	app, err := NewApp(mem, Config{
 		APIToken:      "agent-tok",
 		OperatorToken: "op-tok",

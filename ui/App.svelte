@@ -30,6 +30,7 @@
   import WalletSheet from './components/WalletSheet.svelte'
   import TelemetryDashboard from './components/TelemetryDashboard.svelte'
   import StoreDrawer from './components/StoreDrawer.svelte'
+  import SpendVaultsDrawer from './components/SpendVaultsDrawer.svelte'
   import SideDrawer from './components/ui/SideDrawer.svelte'
   import ModalDialog from './components/ui/ModalDialog.svelte'
   import Button from './components/ui/Button.svelte'
@@ -53,6 +54,8 @@
   let activeLedger = $state('default')
   let sheet = $state<UtilitySheet>('none')
   let storeOpen = $state(false)
+  let vaultsOpen = $state(false)
+  let liveTick = $state(0)
   let commandOpen = $state(false)
   let newRulebookOpen = $state(false)
   let newRulebookInput = $state('')
@@ -173,6 +176,35 @@
   }
 
   let unsubSysTheme: (() => void) | null = null
+  let eventSource: EventSource | null = null
+
+  function connectLiveEvents() {
+    if (typeof window === 'undefined' || typeof EventSource === 'undefined') return
+    if (eventSource) return
+    try {
+      const es = new EventSource('/events')
+      es.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data || '{}') as { event?: string }
+          const kind = parsed.event || ''
+          if (!kind || kind === 'connected') return
+          liveTick += 1
+          if (
+            kind.startsWith('brc181_') ||
+            kind.startsWith('vault_') ||
+            kind === 'kill_switch' ||
+            kind === 'policy_updated'
+          ) {
+            void loadState()
+          }
+        } catch {}
+      }
+      es.onerror = () => {
+        // Browser EventSource auto-reconnects calmly
+      }
+      eventSource = es
+    } catch {}
+  }
 
   onMount(() => {
     registerOperatorPrompter((reason) => {
@@ -195,11 +227,16 @@
         await unlockLoopbackBrc100({ auto: true })
       }
       await loadState()
+      if (!needsAuth) {
+        connectLiveEvents()
+      }
     })()
   })
 
   onDestroy(() => {
     unsubSysTheme?.()
+    eventSource?.close()
+    eventSource = null
     if (typeof window !== 'undefined') {
       window.removeEventListener('popstate', applyLocationRoute)
       window.removeEventListener('keydown', handleGlobalKeydown)
@@ -232,6 +269,7 @@
     onUnlocked={() => {
       needsAuth = false
       void loadState()
+      connectLiveEvents()
     }}
   />
 {:else}
@@ -242,6 +280,7 @@
       {knownLedgers}
       {showOfflineBanner}
       brc100={s?.treasury?.brc100}
+      spendSafety={s?.spendSafety}
       theme={resolvedTheme}
       {themePref}
       onChangeTheme={setThemePref}
@@ -256,6 +295,7 @@
       onOpenCommand={() => (commandOpen = true)}
       onToggleSheet={toggleSheet}
       onOpenStore={() => (storeOpen = true)}
+      onOpenVaults={() => (vaultsOpen = true)}
     />
 
     <main class="flex-1">
@@ -278,9 +318,12 @@
       {:else if lens === 'adjudicate'}
         <AdjudicateView
           ledger={activeLedger}
+          {liveTick}
           initialQueryAtom={replayQueryAtom}
           initialAtAnchor={replayAtAnchor}
           initialPass={checkPass}
+          onRefreshState={loadState}
+          onOpenVaults={() => (vaultsOpen = true)}
           onSendToVerify={(bundleJSON) => {
             verifyBundleJSON = bundleJSON
             navigateLens('verify')
@@ -289,6 +332,10 @@
       {:else if lens === 'ledger'}
         <AuditLedgerView
           ledger={activeLedger}
+          {liveTick}
+          spendSafety={s?.spendSafety}
+          onRefreshState={loadState}
+          onOpenVaults={() => (vaultsOpen = true)}
           onReplayAtDate={(queryAtom, atAnchor) => {
             replayQueryAtom = queryAtom
             replayAtAnchor = atAnchor
@@ -320,6 +367,19 @@
         openPassesTrigger += 1
       }}
       onOpenStore={() => (storeOpen = true)}
+      onOpenVaults={() => (vaultsOpen = true)}
+    />
+
+    <!-- Spend Vaults & Limits Drawer -->
+    <SpendVaultsDrawer
+      bind:open={vaultsOpen}
+      onOpenChange={(v) => (vaultsOpen = v)}
+      ledger={activeLedger}
+      {liveTick}
+      onUpdated={() => {
+        liveTick += 1
+        void loadState()
+      }}
     />
 
     <!-- Rulebook Store Drawer -->
@@ -351,6 +411,10 @@
           onToast={(msg, isErr) => (isErr ? toast.error(msg) : toast.success(msg))}
           onConfirm={requestConfirm}
           onOpenSettings={() => (sheet = 'settings')}
+          onOpenVaults={() => {
+            sheet = 'none'
+            vaultsOpen = true
+          }}
         />
       {/if}
     </SideDrawer>

@@ -19,8 +19,8 @@ import (
 	"github.com/lightwebinc/bcommon/sanitize"
 	"github.com/lightwebinc/bcommon/termsafe"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 

@@ -4,6 +4,7 @@
     Activity,
     Check,
     ChevronDown,
+    Lock,
     MoreHorizontal,
     Moon,
     Plus,
@@ -14,7 +15,7 @@
     Upload,
     Wallet
   } from '../lib/icons'
-  import type { Brc100WalletState, StageLens, UtilitySheet } from '../lib/types'
+  import type { Brc100WalletState, SpendSafetySummary, StageLens, UtilitySheet } from '../lib/types'
   import type { ResolvedTheme, ThemePreference } from '../lib/theme'
   import { formatFiatApprox } from '../lib/friendlyUx'
 
@@ -24,6 +25,7 @@
     knownLedgers: string[]
     showOfflineBanner?: boolean
     brc100?: Brc100WalletState
+    spendSafety?: SpendSafetySummary
     theme: ResolvedTheme
     themePref: ThemePreference
     onChangeTheme: (pref: ThemePreference) => void
@@ -34,6 +36,7 @@
     onOpenCommand: () => void
     onToggleSheet: (next: UtilitySheet) => void
     onOpenStore: () => void
+    onOpenVaults: () => void
   }
 
   let {
@@ -42,6 +45,7 @@
     knownLedgers,
     showOfflineBanner = false,
     brc100,
+    spendSafety,
     theme,
     themePref,
     onChangeTheme,
@@ -51,7 +55,8 @@
     onImportZip,
     onOpenCommand,
     onToggleSheet,
-    onOpenStore
+    onOpenStore,
+    onOpenVaults
   }: Props = $props()
 
   const tabs: Array<{ id: StageLens; label: string }> = [
@@ -72,6 +77,11 @@
 
   const allRulebooks = $derived(Array.from(new Set([activeLedger, 'default', ...knownLedgers])))
   const balanceHint = $derived(formatFiatApprox(brc100?.readOnlySats ?? 0))
+  const vaultAlertCount = $derived(
+    (spendSafety?.pendingEscalations ?? 0) +
+      (spendSafety?.uncertainCount ?? 0) +
+      (spendSafety?.frozenCount ?? 0)
+  )
 </script>
 
 <header class="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--header-bg)] backdrop-blur-md">
@@ -182,16 +192,39 @@
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
           aria-label="More options"
-          class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surf)] text-[var(--mut)] hover:bg-[var(--surf2)] hover:text-[var(--ink)] cursor-pointer transition-colors duration-150"
+          class="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surf)] text-[var(--mut)] hover:bg-[var(--surf2)] hover:text-[var(--ink)] cursor-pointer transition-colors duration-150"
         >
           <MoreHorizontal size={18} />
+          {#if vaultAlertCount > 0}
+            <span
+              aria-label={`${vaultAlertCount} spend safety alert(s)`}
+              class="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[var(--amber)] ring-2 ring-[var(--surf)]"
+            ></span>
+          {/if}
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             sideOffset={6}
             align="end"
-            class="z-50 min-w-[230px] rounded-xl border border-[var(--line2)] bg-[var(--popover-bg)] p-1.5 text-[var(--ink)] shadow-[var(--shadow-pop)]"
+            class="z-50 min-w-[240px] rounded-xl border border-[var(--line2)] bg-[var(--popover-bg)] p-1.5 text-[var(--ink)] shadow-[var(--shadow-pop)]"
           >
+            <DropdownMenu.Item
+              onSelect={onOpenVaults}
+              class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"
+            >
+              <span class="flex items-center gap-2.5">
+                <Lock size={15} class="text-[var(--mut)]" />
+                <span>Spend Vaults &amp; Limits</span>
+              </span>
+              {#if vaultAlertCount > 0}
+                <span class="rounded-full bg-[var(--amber-soft)] border border-[var(--amber-line)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--amber-ink)] num">
+                  {vaultAlertCount}
+                </span>
+              {:else if (spendSafety?.vaultCount ?? 0) > 0}
+                <span class="text-[12.5px] text-[var(--mut)] num">{spendSafety?.vaultCount}</span>
+              {/if}
+            </DropdownMenu.Item>
+
             <DropdownMenu.Item
               onSelect={onOpenStore}
               class="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[14px] text-[var(--ink)] cursor-pointer data-[highlighted]:bg-[var(--surf2)]"

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 // TemplateSpec defines one hash-committed, predicate-bound rendering template inside the trust boundary.

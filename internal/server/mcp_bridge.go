@@ -17,9 +17,9 @@ import (
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
 )
 
 // DaemonInfo is written atomically to <dataDir>/daemon.json while `nektar serve` is running,

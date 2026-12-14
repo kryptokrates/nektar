@@ -25,17 +25,36 @@
     humanizeVerdictHeadline
   } from '../lib/humanize'
   import { shortHash } from '../lib/format'
+  import type { SpendSafetySummary } from '../lib/types'
   import Button from './ui/Button.svelte'
   import SideDrawer from './ui/SideDrawer.svelte'
   import XRayAccordion from './ui/XRayAccordion.svelte'
   import AutomatonDrawer from './AutomatonDrawer.svelte'
+  import EscalationQueueBanner from './EscalationQueueBanner.svelte'
 
   interface Props {
     ledger: string
+    liveTick?: number
+    spendSafety?: SpendSafetySummary
+    onRefreshState?: () => void
+    onOpenVaults?: () => void
     onReplayAtDate: (queryAtom: string, atAnchor?: number) => void
   }
 
-  let { ledger, onReplayAtDate }: Props = $props()
+  let {
+    ledger,
+    liveTick = 0,
+    spendSafety,
+    onRefreshState,
+    onOpenVaults,
+    onReplayAtDate
+  }: Props = $props()
+
+  const vaultAlerts = $derived(
+    (spendSafety?.pendingEscalations ?? 0) +
+      (spendSafety?.uncertainCount ?? 0) +
+      (spendSafety?.frozenCount ?? 0)
+  )
 
   let transitions = $state<AdjudicationTransition[]>([])
   let signerHandle = $state('')
@@ -57,6 +76,7 @@
 
   $effect(() => {
     void ledger
+    void liveTick
     void refresh()
   })
 
@@ -98,6 +118,15 @@
 </script>
 
 <div class="page-column space-y-7">
+  <EscalationQueueBanner
+    {liveTick}
+    onDecided={() => {
+      void refresh()
+      onRefreshState?.()
+    }}
+    {onOpenVaults}
+  />
+
   <!-- Calm Top Bar -->
   <div class="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-[var(--line)]">
     <div>
@@ -107,7 +136,18 @@
       </p>
     </div>
 
-    <div class="flex items-center gap-2.5">
+    <div class="flex flex-wrap items-center gap-2.5">
+      {#if onOpenVaults}
+        <Button variant="secondary" size="sm" onclick={onOpenVaults}>
+          <Lock size={15} />
+          <span>Spend Vaults</span>
+          {#if vaultAlerts > 0}
+            <span class="rounded-full bg-[var(--amber)] px-1.5 py-0.2 text-[11px] font-bold text-[var(--on-amber)] num">
+              {vaultAlerts}
+            </span>
+          {/if}
+        </Button>
+      {/if}
       <Button variant="secondary" size="sm" onclick={() => (locksOpen = true)}>
         <Lock size={15} />
         <span>On-Chain Locks</span>

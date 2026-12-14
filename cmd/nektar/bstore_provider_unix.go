@@ -20,8 +20,8 @@ import (
 	"github.com/lightwebinc/bcommon/mint"
 	bstoreprovider "github.com/lightwebinc/bstore/provider"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 

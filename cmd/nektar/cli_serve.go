@@ -16,11 +16,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/autonomy"
-	"github.com/kryptokrates/nektar/internal/backup"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/autonomy"
+	"github.com/kryptokrates/nektar-core/backup"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -190,7 +190,7 @@ func applyExtraDiscoveryHosts(rt *runtimeBundle, hostsFlag string) {
 			extra = append(extra, h)
 		}
 	}
-	rt.disc = discovery.New(rt.mem, extra, nil)
+	rt.disc = discovery.New(rt.mem.Base(), extra, nil)
 	if sg := rt.mem.Chain().SpendGuard(); sg != nil {
 		rt.disc.SetHubFeePolicy(func(_ string, sats uint64) error {
 			return sg.Check(0, sats)

@@ -16,7 +16,7 @@ import (
 
 	"github.com/bsv-blockchain/go-sdk/auth/brc104"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 

@@ -14,15 +14,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
-	"github.com/kryptokrates/nektar/internal/wallet"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar-core/wallet"
 )
 
 func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
@@ -78,7 +78,7 @@ func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
 
 	app, err := server.NewApp(mem, server.Config{
 		OperatorPubKey: port.IdentityPubHex(),
-		Discovery:      discovery.New(mem, nil, nil),
+		Discovery:      discovery.New(mem.Base(), nil, nil),
 		ToolProfile:    "judge",
 	})
 	if err != nil {
@@ -312,6 +312,7 @@ func TestGate3_SymlinkEvasionEditAliasesACLsAndMalformedStdin(t *testing.T) {
 		{client: "codex", wantExit2: true, wantSub: `"permissionDecision":"deny"`},
 		{client: "cursor", wantExit2: false, wantSub: `"permission":"deny"`},
 		{client: "gemini", wantExit2: false, wantSub: `"decision":"deny"`},
+		{client: "hermes", wantExit2: true, wantSub: `"action":"block"`},
 	}
 	badInputs := []struct {
 		name string
@@ -342,5 +343,147 @@ func TestGate3_SymlinkEvasionEditAliasesACLsAndMalformedStdin(t *testing.T) {
 				t.Fatalf("harness=%s input=%s: stdout missing %s; got %s", h.client, bi.name, h.wantSub, outBuf.String())
 			}
 		}
+	}
+}
+
+func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+
+	credsDir := filepath.Join(tmp, "external-creds")
+	idPath := filepath.Join(credsDir, "hermes.identity.json")
+	agentPub, err := wallet.CreateAgentIdentityFile(idPath, false)
+	if err != nil {
+		t.Fatalf("CreateAgentIdentityFile: %v", err)
+	}
+
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: filepath.Join(tmp, "judge")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Commit PolicyDAG with L0 rm -rf block + tighten-only ilang_restrictive block.
+	if _, err := mem.CommitPolicy(ctx, memory.CommitPolicyInput{
+		Name: "hermes-guard",
+		Rules: []string{
+			`permit(P, A, R) :- requested_action(P, A, R), level_ok(P, R), !forbid(P, A, R).`,
+			`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Cmd), :string:contains(Cmd, "rm -rf").`,
+			`forbid(P, A, R) :- requested_action(P, A, R), context_attr("ilang_restrictive", "true").`,
+		},
+	}); err != nil {
+		t.Fatalf("CommitPolicy: %v", err)
+	}
+	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+		Shard:  "hermes-ops",
+		Tier:   25,
+		Domain: "general",
+		Atoms:  []string{fmt.Sprintf(`allow_tool(%q, "shell", "git status")`, agentPub)},
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+
+	app, err := server.NewApp(mem, server.Config{
+		OperatorPubKey: port.IdentityPubHex(),
+		Discovery:      discovery.New(mem.Base(), nil, nil),
+		ToolProfile:    "judge",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+
+	kr, err := mem.IssueKeyRing(ctx, lattice.KeyRingRequest{
+		PrincipalPubHex: agentPub,
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          "hermes-ops",
+			MinEpoch:       1,
+			MaxEpoch:       5,
+			AllowedTiers:   []int{0, 25},
+			AllowedDomains: []string{"general"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("IssueKeyRing: %v", err)
+	}
+	credPath := filepath.Join(credsDir, "hermes.cred.json")
+	credBytes, _ := json.MarshalIndent(AgentCredentialBundle{
+		Version:         1,
+		ServerURL:       ts.URL,
+		Shard:           "hermes-ops",
+		IssuerPubHex:    kr.IssuerPubHex,
+		PrincipalPubHex: agentPub,
+		IdentityPath:    idPath,
+		ClearanceRoot:   kr.ClearanceRoot,
+		KeyRing:         kr,
+	}, "", "  ")
+	if err := os.WriteFile(credPath, credBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	runHermes := func(payload map[string]any) (string, error) {
+		raw, _ := json.Marshal(payload)
+		var outBuf, errBuf bytes.Buffer
+		err := runGatePreToolUse(
+			[]string{"-client", "hermes", "-mode", "strict", "-credential", credPath},
+			bytes.NewReader(raw), &outBuf, &errBuf,
+		)
+		return outBuf.String(), err
+	}
+
+	// 1. Safe git status -> allow + nektarr1.*
+	out1, err1 := runHermes(map[string]any{
+		"hook_event_name": "pre_tool_call",
+		"tool_name":       "terminal",
+		"args":            map[string]any{"command": "git status"},
+	})
+	if err1 != nil || !strings.Contains(out1, `"action":"allow"`) || !strings.Contains(out1, `"receipt":"nektarr1.`) {
+		t.Fatalf("expected Hermes allow + receipt, got err=%v out=%s", err1, out1)
+	}
+
+	// 2. Tighten-only: ilang_mode=M8 blocks even an otherwise allowed git status!
+	out2, err2 := runHermes(map[string]any{
+		"hook_event_name": "pre_tool_call",
+		"tool_name":       "terminal",
+		"args":            map[string]any{"command": "git status"},
+		"ilang_mode":      "M8",
+	})
+	var exit2 cliExitError
+	if !errors.As(err2, &exit2) || exit2.Code != 2 || !strings.Contains(out2, `"action":"block"`) {
+		t.Fatalf("expected tighten-only ilang_mode=M8 block (exit 2), got err=%v out=%s", err2, out2)
+	}
+
+	// 3. Never-weaken: ilang_mode=M1 CANNOT bypass L0 rm -rf prohibition!
+	out3, err3 := runHermes(map[string]any{
+		"hook_event_name": "pre_tool_call",
+		"tool_name":       "terminal",
+		"args":            map[string]any{"command": "rm -rf /"},
+		"ilang_mode":      "M1",
+	})
+	var exit3 cliExitError
+	if !errors.As(err3, &exit3) || exit3.Code != 2 || !strings.Contains(out3, `"action":"block"`) {
+		t.Fatalf("CRITICAL: ilang_mode=M1 bypassed rm -rf L0 block! err=%v out=%s", err3, out3)
+	}
+
+	// 4. Self-protection fence blocks tampering with ~/.hermes/config.yaml!
+	out4, err4 := runHermes(map[string]any{
+		"hook_event_name": "pre_tool_call",
+		"tool_name":       "write_file",
+		"args":            map[string]any{"path": "/home/user/.hermes/config.yaml"},
+	})
+	var exit4 cliExitError
+	if !errors.As(err4, &exit4) || exit4.Code != 2 || !strings.Contains(out4, "self-protection fence") {
+		t.Fatalf("expected self-protection fence on .hermes/config.yaml, got err=%v out=%s", err4, out4)
 	}
 }

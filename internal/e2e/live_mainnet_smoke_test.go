@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar-core/chain"
 )
 
 // TestLiveMainnetOverlayAndQuorumSmoke verifies live production mainnet infrastructure:

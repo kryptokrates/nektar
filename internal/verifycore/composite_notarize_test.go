@@ -10,8 +10,8 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	dsecp "github.com/decred/dcrd/dcrec/secp256k1/v4"
 
-	"github.com/kryptokrates/nektar/internal/contracts"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) (contracts.ProofBundle, *contracts.AnchorAuthorship) {

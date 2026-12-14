@@ -9,7 +9,7 @@ import (
 
 func makeTestDelegation(key *ec.PrivateKey, decision, answer string) (Delegation, error) {
 	delegator := hex.EncodeToString(key.PubKey().Compressed())
-	msg := delegationDigestV2(delegator, decision, answer)
+	msg := DelegationDigestV2(delegator, decision, answer)
 	sig, err := key.Sign(msg)
 	if err != nil {
 		return Delegation{}, err

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/telemetry"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/telemetry"
 )
 
 const (

@@ -21,25 +21,34 @@
   } from '../lib/judgeApi'
   import { generateQuestionCards, type GeneratedQuestionCard } from '../lib/questionGen'
   import { formatDateShort } from '../lib/humanize'
+  import { classifyApiFailure, type FailurePresentation } from '../lib/failurePresentation'
   import Button from './ui/Button.svelte'
   import ExpandableSection from './ui/ExpandableSection.svelte'
+  import FailureBanner from './ui/FailureBanner.svelte'
   import ModalDialog from './ui/ModalDialog.svelte'
+  import EscalationQueueBanner from './EscalationQueueBanner.svelte'
   import VerdictHeroCard from './VerdictHeroCard.svelte'
   import ProofGraphDrawer from './ProofGraphDrawer.svelte'
 
   interface Props {
     ledger: string
+    liveTick?: number
     initialQueryAtom?: string
     initialAtAnchor?: number
     initialPass?: AccessPassRecord | null
+    onRefreshState?: () => void
+    onOpenVaults?: () => void
     onSendToVerify: (bundleJSON: string) => void
   }
 
   let {
     ledger,
+    liveTick = 0,
     initialQueryAtom = '',
     initialAtAnchor,
     initialPass = null,
+    onRefreshState,
+    onOpenVaults,
     onSendToVerify
   }: Props = $props()
 
@@ -63,6 +72,7 @@
 
   let busy = $state(false)
   let result = $state<AdjudicateResponse | null>(null)
+  let checkFailure = $state<FailurePresentation | null>(null)
   let graphOpen = $state(false)
 
   const questionCards = $derived(generateQuestionCards(contents))
@@ -148,6 +158,7 @@
 
   async function runCheck(overrideOwnerPass = false) {
     busy = true
+    checkFailure = null
     try {
       const card = activeCard
       const queryAtom = useRawQuery && rawQueryText.trim()
@@ -218,7 +229,7 @@
         delegations: partnerProofs.length > 0 ? partnerProofs.map((p) => p.delegation) : undefined
       })
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e))
+      checkFailure = classifyApiFailure(e)
     } finally {
       busy = false
     }
@@ -257,12 +268,27 @@
 </script>
 
 <div class="page-column space-y-8">
+  <EscalationQueueBanner
+    {liveTick}
+    onDecided={() => onRefreshState?.()}
+    {onOpenVaults}
+  />
+
   <div>
     <h1 class="m-0 text-[24px] font-bold tracking-tight text-[var(--ink)]">Check a Decision</h1>
     <p class="mt-1 mb-0 text-[15px] text-[var(--mut)]">
       Pick a question, fill in the blanks, and get an instant verifiable answer.
     </p>
   </div>
+
+  {#if checkFailure}
+    <FailureBanner
+      failure={checkFailure}
+      {onOpenVaults}
+      onRetry={() => void runCheck(false)}
+      onDismiss={() => (checkFailure = null)}
+    />
+  {/if}
 
   <!-- Quick-Pick Question Cards -->
   {#if questionCards.length > 1}

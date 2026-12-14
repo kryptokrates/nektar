@@ -18,15 +18,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/autonomy"
-	"github.com/kryptokrates/nektar/internal/backup"
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/autonomy"
+	"github.com/kryptokrates/nektar-core/backup"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 type callMetric struct {
@@ -229,7 +229,7 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		})
 	}
 
-	disc := discovery.New(mem, opts.hubURLs, nil)
+	disc := discovery.New(mem.Base(), opts.hubURLs, nil)
 
 	var wd *autonomy.Watchdog
 	if opts.withWatchdog {

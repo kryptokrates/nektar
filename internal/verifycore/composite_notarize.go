@@ -9,28 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/contracts"
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/core"
 )
-
-// CompositeNotarizationProof proves a Space leaf (0x01 ClassNote or 0x02 ClassTrace) was anchored on BSV
-// through a Zero-Wallet Sponsored Notarization Hub without exposing user content or Space metadata to the Hub:
-//
-//	SpaceLeaf -> SpacePath (pinned to SpaceBatchSize via SpaceBatchSig) -> SpaceMerkleRoot
-//	  -> 0x03 HubLeaf = DSHA256(TagHubNotarizeLeafV1 || SpaceMerkleRoot || SubmitterPub)
-//	  -> HubProof.Path -> HubBatchRoot -> BSV NektarAnchor UTXO + BUMP.
-type CompositeNotarizationProof struct {
-	Version         int                         `json:"v"`
-	SpaceLeaf       string                      `json:"spaceLeaf"`
-	SpaceLeafIndex  int                         `json:"spaceLeafIndex"`
-	SpaceBatchSize  uint64                      `json:"spaceBatchSize"`
-	SpacePath       []string                    `json:"spacePath"`
-	SpaceMerkleRoot string                      `json:"spaceMerkleRoot"`
-	SpaceBatchSig   string                      `json:"spaceBatchSig"`
-	SubmitterPub    string                      `json:"submitterPub"`
-	HubProof        contracts.ProofBundle       `json:"hubProof"`
-	HubAuthorship   *contracts.AnchorAuthorship `json:"hubAuthorship,omitempty"`
-}
 
 // VerifyCompositeNotarizationProof cryptographically verifies both Merkle levels, anti-CVE-2012-2459
 // batch-size authentication, 0x03 Hub domain separation, and outer BSV SPV settlement.

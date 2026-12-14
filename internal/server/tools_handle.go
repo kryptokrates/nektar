@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/discovery"
+	"github.com/kryptokrates/nektar-core/discovery"
 )
 
 // HandleToolInput is the MCP / REST input for the `handle` tool (`claim`, `show`, `resolve`).

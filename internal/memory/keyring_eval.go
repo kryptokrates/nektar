@@ -10,19 +10,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 // LawBookRulesShardPrefix isolates per-shard encrypted Horn-clause rule records when stored in SQLite/memrepo.
 // Rules for shard S live under class "lawbook_rule" inside shard S (sealed under SchemeV4GGM at their exact tier)
 // so each tier's rules share the exact same GGM epoch/domain/tier isolation as its facts.
 const (
-	ClassLawBookFact            = "lawbook_fact"
-	ClassLawBookRule            = "lawbook_rule"
-	ClassAdjudicationCheckpoint = "adjudication_checkpoint"
+	ClassLawBookFact = "lawbook_fact"
+	ClassLawBookRule = "lawbook_rule"
 )
 
 // SealedLawBookRecord is a raw storage record (ciphertext envelope + commitment metadata) passed into

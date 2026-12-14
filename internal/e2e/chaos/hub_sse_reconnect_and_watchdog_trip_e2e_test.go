@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/autonomy"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/eventbus"
+	"github.com/kryptokrates/nektar-core/autonomy"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar/internal/memory"
 )
 

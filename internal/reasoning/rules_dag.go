@@ -11,7 +11,7 @@ import (
 	"codeberg.org/TauCeti/mangle-go/ast"
 	"codeberg.org/TauCeti/mangle-go/parse"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 // RuleInclusionProof proves one canonical Horn-clause rule belongs to a tier's Merkle root.

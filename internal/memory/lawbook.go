@@ -10,13 +10,13 @@ import (
 
 	"codeberg.org/TauCeti/mangle-go/parse"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -620,7 +620,7 @@ func (s *Service) commitLawBookUnderLock(
 	var txOut rememberTxOutcome
 	if err := s.db.RunRepoTx(func(rtx *store.RepoTx) error {
 		var txErr error
-		txOut, txErr = s.persistRememberTx(ctx, rtx, prep.txParams)
+		txOut, txErr = s.persistRememberTx(ctx, rtx, prep)
 		return txErr
 	}); err != nil {
 		return nil, nil, err

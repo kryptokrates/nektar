@@ -11,7 +11,7 @@ import (
 	"codeberg.org/TauCeti/mangle-go/parse"
 	lru "github.com/hashicorp/golang-lru/v2"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 

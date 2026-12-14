@@ -60,7 +60,9 @@ type gateHookPayload struct {
 	HookEventName string         `json:"hook_event_name"`
 	ToolName      string         `json:"tool_name"`
 	ToolInput     map[string]any `json:"tool_input"`
-	Command       string         `json:"command"` // Cursor beforeShellExecution flat form
+	Args          map[string]any `json:"args,omitempty"`       // Hermes pre_tool_call form
+	ILangMode     string         `json:"ilang_mode,omitempty"` // Optional tighten-only iLang v5.0 mode (M1..M8)
+	Command       string         `json:"command"`              // Cursor beforeShellExecution flat form
 	FilePath      string         `json:"file_path"`
 	Path          string         `json:"path"`
 }
@@ -73,6 +75,16 @@ type normalizedGateAction struct {
 	Target       string
 	RawTarget    string
 	ExtraTargets []string
+	ILangMode    string
+}
+
+func normalizeGateILangMode(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8":
+		return strings.ToUpper(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
 }
 
 func detectGateHarness(clientFlag string, p gateHookPayload) string {
@@ -81,6 +93,8 @@ func detectGateHarness(clientFlag string, p gateHookPayload) string {
 		return c
 	}
 	switch p.HookEventName {
+	case "pre_tool_call":
+		return "hermes"
 	case "beforeShellExecution", "preToolUse":
 		return "cursor"
 	case "BeforeTool":
@@ -212,6 +226,10 @@ func extractStringKey(m map[string]any, keys ...string) string {
 func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAction {
 	harness := detectGateHarness(clientFlag, p)
 	eventName := strings.TrimSpace(p.HookEventName)
+	toolIn := p.ToolInput
+	if len(toolIn) == 0 && len(p.Args) > 0 {
+		toolIn = p.Args
+	}
 	rawTool := strings.TrimSpace(p.ToolName)
 	if rawTool == "" && (p.Command != "" || eventName == "beforeShellExecution") {
 		rawTool = "Shell"
@@ -222,11 +240,11 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 	rawTarget := ""
 	var extraTargets []string
 	switch lowerTool {
-	case "bash", "shell", "run_shell_command", "exec", "terminal":
+	case "bash", "shell", "run_shell_command", "exec", "terminal", "execute_code":
 		toolClass = "shell"
 		target = strings.TrimSpace(p.Command)
 		if target == "" {
-			target = extractStringKey(p.ToolInput, "command", "cmd", "CommandLine")
+			target = extractStringKey(toolIn, "command", "cmd", "CommandLine", "code")
 		}
 		rawTarget = target
 	case "write", "write_file", "write_to_file", "edit", "edit_file", "multiedit",
@@ -235,11 +253,11 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		"apply_patch", "patch", "notebookedit":
 		toolClass = "file_write"
 		rawP := firstNonEmptyStr(
-			extractStringKey(p.ToolInput, "file_path", "path", "TargetFile", "target_file", "Path", "filename"),
+			extractStringKey(toolIn, "file_path", "path", "TargetFile", "target_file", "Path", "filename"),
 			p.FilePath, p.Path,
 		)
 		if rawP == "" {
-			patchText := extractStringKey(p.ToolInput, "patch", "input", "diff", "content")
+			patchText := extractStringKey(toolIn, "patch", "input", "diff", "content")
 			if pPaths := extractPatchTargetPaths(patchText); len(pPaths) > 0 {
 				rawP = pPaths[0]
 				for _, ep := range pPaths[1:] {
@@ -249,25 +267,25 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		}
 		rawTarget = cleanGatePathNoSymlinks(rawP)
 		target = canonicalizeGatePath(rawP)
-	case "read", "read_file", "view_file", "grep", "glob":
+	case "read", "read_file", "view_file", "grep", "glob", "search_files":
 		toolClass = "file_read"
 		rawP := firstNonEmptyStr(
-			extractStringKey(p.ToolInput, "file_path", "path", "Path", "AbsolutePath", "target_file", "filename"),
+			extractStringKey(toolIn, "file_path", "path", "Path", "AbsolutePath", "target_file", "filename"),
 			p.FilePath, p.Path,
 		)
 		rawTarget = cleanGatePathNoSymlinks(rawP)
 		target = canonicalizeGatePath(rawP)
-	case "webfetch", "websearch", "http", "fetch", "curl":
+	case "webfetch", "web_fetch", "websearch", "web_search", "http", "fetch", "curl", "browser_navigate":
 		toolClass = "network"
-		target = extractStringKey(p.ToolInput, "url", "uri", "endpoint")
+		target = extractStringKey(toolIn, "url", "uri", "endpoint")
 		rawTarget = target
 	default:
 		if toolClass == "" {
 			toolClass = "unknown"
 		}
-		target = extractStringKey(p.ToolInput, "target", "command", "file_path", "path", "url")
-		if target == "" && len(p.ToolInput) > 0 {
-			if raw, err := json.Marshal(p.ToolInput); err == nil {
+		target = extractStringKey(toolIn, "target", "command", "file_path", "path", "url")
+		if target == "" && len(toolIn) > 0 {
+			if raw, err := json.Marshal(toolIn); err == nil {
 				target = string(raw)
 			}
 		}
@@ -281,6 +299,7 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		Target:       target,
 		RawTarget:    rawTarget,
 		ExtraTargets: extraTargets,
+		ILangMode:    normalizeGateILangMode(firstNonEmptyStr(p.ILangMode, extractStringKey(toolIn, "ilang_mode"))),
 	}
 }
 
@@ -312,6 +331,8 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 		".cursor/hooks.json",
 		".codex/hooks.json",
 		".gemini/settings.json",
+		".hermes/config.yaml",
+		"/hermes/plugins/nektar",
 	}
 	for _, p := range []string{credPath, identityPath} {
 		for _, c := range []string{canonicalizeGatePath(p), cleanGatePathNoSymlinks(p)} {
@@ -348,6 +369,23 @@ func emitGateDecision(harness string, allow bool, reason, receiptTok string, std
 			"agent_message": "DENIED by Nektar Robot Judge: " + fullReason,
 		})
 		return nil
+	case "hermes":
+		if allow {
+			_ = json.NewEncoder(stdout).Encode(map[string]any{
+				"action":  "allow",
+				"verdict": "PROVEN",
+				"reason":  fullReason,
+				"receipt": receiptTok,
+			})
+			return nil
+		}
+		_ = json.NewEncoder(stdout).Encode(map[string]any{
+			"action":  "block",
+			"message": "Blocked by Nektar Robot Judge: " + fullReason,
+			"receipt": receiptTok,
+		})
+		_, _ = fmt.Fprintf(stderr, "NEKTAR GATE BLOCKED: %s\n", fullReason)
+		return cliExitError{Code: 2, Msg: fullReason, Silent: true}
 	case "gemini":
 		if allow {
 			_ = json.NewEncoder(stdout).Encode(map[string]any{"decision": "allow"})
@@ -390,16 +428,26 @@ func queryGateJudge(
 ) (verdict, receiptToken, errMsg string) {
 	queryAtom := fmt.Sprintf(`allow_tool(%q, %q, %q)`, bundle.PrincipalPubHex, act.ToolClass, act.Target)
 	prohibAtom := fmt.Sprintf(`forbid_tool(%q, %q, %q)`, bundle.PrincipalPubHex, act.ToolClass, act.Target)
+	ctxAttrs := map[string]string{
+		"gate_harness":    act.Harness,
+		"gate_tool_name":  act.RawTool,
+		"gate_tool_class": act.ToolClass,
+		"gate_target":     act.Target,
+	}
+	if act.ILangMode != "" {
+		ctxAttrs["ilang_mode"] = act.ILangMode
+		if act.ILangMode == "M5" || act.ILangMode == "M6" || act.ILangMode == "M7" || act.ILangMode == "M8" {
+			ctxAttrs["ilang_restrictive"] = "true"
+		} else {
+			ctxAttrs["ilang_restrictive"] = "false"
+		}
+	}
 	reqBody, _ := json.Marshal(map[string]any{
 		"shard":                targetShard,
 		"queryAtom":            queryAtom,
 		"prohibitionQueryAtom": prohibAtom,
 		"keyRing":              bundle.KeyRing,
-		"contextAttrs": map[string]string{
-			"gate_harness":    act.Harness,
-			"gate_tool_name":  act.RawTool,
-			"gate_tool_class": act.ToolClass,
-		},
+		"contextAttrs":         ctxAttrs,
 	})
 	resp, err := af.Fetch(ctx, strings.TrimRight(targetServer, "/")+"/v1/adjudicate", &authhttp.SimplifiedFetchRequestOptions{
 		Method:  http.MethodPost,
@@ -432,7 +480,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	serverOverride := fs.String("server", os.Getenv("NEKTAR_SERVER_URL"), "Judge server URL override")
 	ledgerOverride := fs.String("ledger", "", "Law Book shard/ledger override")
 	modeFlag := fs.String("mode", "strict", "Enforcement mode on UNPROVABLE: strict (default fail-closed) | guardrail (block DENIED only)")
-	clientFlag := fs.String("client", "auto", "Harness output contract: auto | claude | cursor | codex | gemini")
+	clientFlag := fs.String("client", "auto", "Harness output contract: auto | claude | cursor | codex | gemini | hermes")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -509,7 +557,7 @@ func bytesTrimSpace(b []byte) []byte {
 
 func cmdGateSnippet(args []string) error {
 	fs := flag.NewFlagSet("gate snippet", flag.ContinueOnError)
-	client := fs.String("client", "claude", "Target harness: claude | cursor | codex | gemini")
+	client := fs.String("client", "claude", "Target harness: claude | cursor | codex | gemini | hermes")
 	credPath := fs.String("credential", defaultOutOfWorkspaceCredPath("coding-agent"), "Path to out-of-workspace agent .cred.json (0600)")
 	mode := fs.String("mode", "strict", "Gate mode: strict (default fail-closed) | guardrail")
 	if err := fs.Parse(args); err != nil {
@@ -536,6 +584,16 @@ func cmdGateSnippet(args []string) error {
 				}},
 			},
 		}
+	case "hermes":
+		cfg = map[string]any{
+			"shell_hooks": []map[string]any{{
+				"events":      []string{"pre_tool_call"},
+				"command":     cmdStr,
+				"fail_closed": true,
+				"timeout":     10,
+			}},
+			"plugin": "hermes plugins install ./nektar-hermes && hermes plugins enable nektar",
+		}
 	case "claude", "codex":
 		cfg = map[string]any{
 			"hooks": map[string]any{
@@ -546,21 +604,22 @@ func cmdGateSnippet(args []string) error {
 			},
 		}
 	default:
-		return fmt.Errorf("unsupported -client %q (expected claude|cursor|codex|gemini)", *client)
+		return fmt.Errorf("unsupported -client %q (expected claude|cursor|codex|gemini|hermes)", *client)
 	}
-	starterRules := []string{
-		`forbid_tool(A, "shell", Cmd) :- :string:contains(Cmd, "rm -rf").`,
-		`forbid_tool(A, "shell", Cmd) :- :string:starts_with(Cmd, "git push --force").`,
-		`forbid_tool(A, "file_write", Path) :- :string:contains(Path, ".env").`,
-		`forbid_tool(A, "file_read", Path) :- :string:contains(Path, "/.config/nektar/creds").`,
-		`forbid_tool(A, "file_write", Path) :- :string:contains(Path, ".claude/settings.json").`,
-		`forbid_tool(A, Tool, Target) :- revoked(A).`,
+	starterPolicyRules := []string{
+		`permit(P, A, R) :- requested_action(P, A, R), level_ok(P, R), !forbid(P, A, R).`,
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Cmd), :string:contains(Cmd, "rm -rf").`,
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Cmd), :string:starts_with(Cmd, "git push --force").`,
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Path), :string:contains(Path, ".env").`,
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_read"), context_attr("gate_target", Path), :string:contains(Path, "/.config/nektar/creds").`,
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Path), :string:contains(Path, ".claude/settings.json").`,
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("ilang_restrictive", "true").`,
 	}
 	return printPrettyJSON(map[string]any{
-		"client":          c,
-		"credentialPath":  *credPath,
-		"hookConfig":      cfg,
-		"starterL0Rules":  starterRules,
+		"client":           c,
+		"credentialPath":   *credPath,
+		"hookConfig":       cfg,
+		"starterL0Rules":   starterPolicyRules,
 		"securityReminder": "Store agent.identity.json and agent.cred.json outside the agent's working repository (0600).",
 	})
 }

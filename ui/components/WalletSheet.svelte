@@ -25,6 +25,7 @@
     onToast: (msg: string, isErr?: boolean) => void
     onConfirm: (title: string, detail: string) => Promise<boolean>
     onOpenSettings?: () => void
+    onOpenVaults?: () => void
   }
 
   let {
@@ -36,7 +37,8 @@
     onRefresh,
     onToast,
     onConfirm,
-    onOpenSettings
+    onOpenSettings,
+    onOpenVaults
   }: Props = $props()
 
   let busy = $state(false)
@@ -286,7 +288,7 @@
       {/if}
     {:else}
       <p class="mut sm">
-        Reading notes, checking proofs, and trying Store samples are free. Connect BSV Desktop when you want to lock notes permanently or unlock full packs.
+        Reading Rulebooks, checking decisions, and verifying proofs offline are free. Connect BSV Desktop when you want to seal decisions on Bitcoin or fund co-signed Spend Vaults.
       </p>
     {/if}
 
@@ -359,6 +361,31 @@
       </label>
     {/if}
   </div>
+
+  {#if onOpenVaults}
+    <div class="sec" data-testid="wallet-spend-vaults-card">
+      <div class="sec-hd">
+        <div class="brc-title">
+          <strong>Co-Signed Spend Vaults</strong>
+          <span class="xs mut">
+            {s.spendSafety?.vaultCount ?? 0} {(s.spendSafety?.vaultCount ?? 0) === 1 ? 'vault' : 'vaults'}
+            {#if (s.spendSafety?.pendingEscalations ?? 0) > 0}
+              · {s.spendSafety?.pendingEscalations} waiting approval
+            {/if}
+            {#if (s.spendSafety?.uncertainCount ?? 0) > 0}
+              · {s.spendSafety?.uncertainCount} uncertain check
+            {/if}
+            {#if (s.spendSafety?.frozenCount ?? 0) > 0}
+              · {s.spendSafety?.frozenCount} frozen
+            {/if}
+          </span>
+        </div>
+        <button type="button" class="btn-ghost" onclick={onOpenVaults}>
+          Manage →
+        </button>
+      </div>
+    </div>
+  {/if}
 
   {#if marketEnabled}
     <div class="sec">

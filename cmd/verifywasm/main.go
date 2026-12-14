@@ -24,7 +24,7 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/buildinfo"
+	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 

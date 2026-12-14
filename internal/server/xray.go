@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/eventbus"
+	"github.com/kryptokrates/nektar-core/eventbus"
 )
 
 func firstNonEmpty(vals ...string) string {

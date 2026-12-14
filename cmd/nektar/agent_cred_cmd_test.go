@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/bstack"
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/discovery"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func TestCLISelfCustodiedAgentCredentialEndToEnd(t *testing.T) {
@@ -64,7 +64,7 @@ func TestCLISelfCustodiedAgentCredentialEndToEnd(t *testing.T) {
 
 	app, err := server.NewApp(mem, server.Config{
 		OperatorPubKey: port.IdentityPubHex(),
-		Discovery:      discovery.New(mem, nil, nil),
+		Discovery:      discovery.New(mem.Base(), nil, nil),
 		ToolProfile:    "judge",
 	})
 	if err != nil {

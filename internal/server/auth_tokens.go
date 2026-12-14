@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 // IsContainerEnv reports whether Nektar is running inside a Docker/OCI container.

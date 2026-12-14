@@ -26,6 +26,25 @@ type ActionOutput struct {
 	LockingScript any    // []byte | []int | hex string | base64 string
 }
 
+// EscalationKind classifies which BRC-181 §5.2 escalatable bound(s) triggered an ESCALATE referral.
+type EscalationKind string
+
+const (
+	EscalateOverPerTx    EscalationKind = "over_per_tx"
+	EscalateOffAllowlist EscalationKind = "off_allowlist"
+	EscalateBoth         EscalationKind = "over_per_tx_and_off_allowlist"
+)
+
+// EscalationWaivers carries strictly operator-verified, single-use waivers when re-entering
+// CheckAndReserve at Check 1 after an attended human approval (BRC-181 §5.2).
+// NEVER populate from untrusted agent input. Checks 1-3, 6-10, §5.3 fee re-check, and ledger
+// debits ALWAYS remain enforced.
+type EscalationWaivers struct {
+	ApprovalID        string
+	AllowOverPerTx    bool
+	AllowOffAllowlist bool
+}
+
 // ActionRequest represents one untrusted autonomous spend request evaluated by AgentAllowance.
 type ActionRequest struct {
 	Origin                 string
@@ -33,7 +52,8 @@ type ActionRequest struct {
 	NoSend                 bool
 	SendWith               []string
 	AcceptDelayedBroadcast bool
-	PerRequestMaxCap       *int64 // optional §5.8 caller tighten-only ceiling
+	PerRequestMaxCap       *int64             // optional §5.8 caller tighten-only ceiling
+	Waivers                *EscalationWaivers // strictly internal operator-approved Check-1 re-entry waivers
 }
 
 // BuildTxResult is returned by the caller's atomic coin-selection/tx-building callback inside the
@@ -48,14 +68,16 @@ type BuildTxResult struct {
 
 // DecisionVerdict is the structured outcome of CheckAndReserve (every error becomes a REJECT verdict, §5.5).
 type DecisionVerdict struct {
-	Kind           VerdictKind  `json:"kind"`
-	Reason         string       `json:"reason"`
-	EffectiveCap   int64        `json:"effectiveCap,omitempty"`
-	SignedCap      int64        `json:"signedCap,omitempty"`
-	Reservation    *Reservation `json:"-"`
-	TotalPayout    int64        `json:"totalPayout"`
-	FeeSats        int64        `json:"feeSats"`
-	CanonicalDests []string     `json:"canonicalDests,omitempty"`
+	Kind              VerdictKind    `json:"kind"`
+	Reason            string         `json:"reason"`
+	EscalationKind    EscalationKind `json:"escalationKind,omitempty"`
+	OffAllowlistDests []string       `json:"offAllowlistDests,omitempty"`
+	EffectiveCap      int64          `json:"effectiveCap,omitempty"`
+	SignedCap         int64          `json:"signedCap,omitempty"`
+	Reservation       *Reservation   `json:"-"`
+	TotalPayout       int64          `json:"totalPayout"`
+	FeeSats           int64          `json:"feeSats"`
+	CanonicalDests    []string       `json:"canonicalDests,omitempty"`
 }
 
 // AuditEvent is emitted to an optional isolated audit sink on every decision path (§5.7).
@@ -109,6 +131,21 @@ type HeldReservation struct {
 	Settled       bool     `json:"settled"`
 	Uncertain     bool     `json:"uncertain,omitempty"`
 	TxID          string   `json:"txid,omitempty"`
+	DestAddress   string   `json:"destAddress,omitempty"`
+	ChangeVout    int      `json:"changeVout,omitempty"`
+	ChangeSats    uint64   `json:"changeSats,omitempty"`
+	SignedBeefHex string   `json:"signedBeefHex,omitempty"`
+}
+
+// UncertainTxMeta captures candidate signed transaction details when a broadcast fails ambiguously
+// so operators and chain reconciliation can inspect the exact txid and roll vault UTXO state forward
+// if the transaction later proves confirmed on BSV.
+type UncertainTxMeta struct {
+	TxID          string
+	DestAddress   string
+	ChangeVout    int
+	ChangeSats    uint64
+	SignedBeefHex string
 }
 
 type persistedAllowanceState struct {
@@ -132,21 +169,27 @@ type persistedAllowanceState struct {
 
 // AllowanceSnapshot is the operator-facing read-only health/status view (BRC-181 §5.6 & §9).
 type AllowanceSnapshot struct {
-	AccountID          int64             `json:"accountId"`
-	OriginToken        string            `json:"originToken"`
-	PolicyDigestHex    string            `json:"policyDigestHex"`
-	IssuedAt           int64             `json:"issuedAt"`
-	Nonce              string            `json:"nonce"`
-	SpentTotal         int64             `json:"spentTotal"`
-	TotalBudget        int64             `json:"totalBudget"`
-	PeriodSpent        int64             `json:"periodSpent"`
-	PeriodCap          int64             `json:"periodCap"`
-	RateCount          int               `json:"rateCount"`
-	RateLimit          int64             `json:"rateLimit"`
-	Frozen             bool              `json:"frozen"`
-	FreezeReason       string            `json:"freezeReason,omitempty"`
-	ActiveReservations []HeldReservation `json:"activeReservations,omitempty"`
-	StaleReservations  []HeldReservation `json:"staleReservations,omitempty"`
+	AccountID             int64             `json:"accountId"`
+	OriginToken           string            `json:"originToken"`
+	PolicyDigestHex       string            `json:"policyDigestHex"`
+	IssuedAt              int64             `json:"issuedAt"`
+	Nonce                 string            `json:"nonce"`
+	PerTxCap              int64             `json:"perTxCap"`
+	MaxFee                int64             `json:"maxFee"`
+	ExpiryEpoch           int64             `json:"expiryEpoch"`
+	EscalateOverPerTx     bool              `json:"escalateOverPerTx"`
+	EscalateOffAllowlist  bool              `json:"escalateOffAllowlist"`
+	SpentTotal            int64             `json:"spentTotal"`
+	TotalBudget           int64             `json:"totalBudget"`
+	PeriodSpent           int64             `json:"periodSpent"`
+	PeriodCap             int64             `json:"periodCap"`
+	RateCount             int               `json:"rateCount"`
+	RateLimit             int64             `json:"rateLimit"`
+	Frozen                bool              `json:"frozen"`
+	FreezeReason          string            `json:"freezeReason,omitempty"`
+	ActiveReservations    []HeldReservation `json:"activeReservations,omitempty"`
+	StaleReservations     []HeldReservation `json:"staleReservations,omitempty"`
+	UncertainReservations []HeldReservation `json:"uncertainReservations,omitempty"`
 }
 
 // Reservation represents an atomically debited in-flight spend whose Commit/Rollback is idempotent
@@ -181,6 +224,13 @@ func (r *Reservation) Commit(txid string) error {
 // MarkBroadcastUncertain fails closed on ambiguous broadcast (§7): keeps spent_total debited
 // and coins reserved, settles the reservation, and returns ErrBroadcastUncertain.
 func (r *Reservation) MarkBroadcastUncertain(cause error) error {
+	return r.MarkBroadcastUncertainTx(UncertainTxMeta{}, cause)
+}
+
+// MarkBroadcastUncertainTx fails closed on ambiguous broadcast (§7) while durably recording the
+// candidate signed txid and change metadata so BRC-326 `uncertain-delivery` UIs and chain
+// reconciliation can inspect the exact transaction before any retry.
+func (r *Reservation) MarkBroadcastUncertainTx(meta UncertainTxMeta, cause error) error {
 	if r == nil || r.allowance == nil {
 		return ErrBroadcastUncertain
 	}
@@ -188,7 +238,7 @@ func (r *Reservation) MarkBroadcastUncertain(cause error) error {
 	defer r.mu.Unlock()
 	if !r.settled {
 		r.settled = true
-		_ = r.allowance.markReservationUncertain(r.Seq)
+		_ = r.allowance.markReservationUncertain(r.Seq, meta)
 	}
 	if cause != nil {
 		return fmt.Errorf("%w: %w", ErrBroadcastUncertain, cause)
@@ -450,6 +500,24 @@ func (a *AgentAllowance) ReconcileReservation(seq uint64, confirmedOnChain bool)
 	return a.persistLocked()
 }
 
+// GetHeldReservation looks up one persisted held/uncertain reservation by its unique sequence ID.
+func (a *AgentAllowance) GetHeldReservation(seq uint64) (HeldReservation, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	hr, ok := a.state.HeldReservations[seq]
+	return hr, ok
+}
+
+// ActivePolicy returns a copy of the active verified PolicyRecord and its canonical SHA-256 digest.
+func (a *AgentAllowance) ActivePolicy() (PolicyRecord, string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.state.ActiveEnvelope == nil {
+		return PolicyRecord{}, "", false
+	}
+	return a.state.ActiveEnvelope.Payload, a.state.ActiveDigestHex, true
+}
+
 // Snapshot returns current durable counters, freeze status, and stale reservations older than staleAfter (§5.6).
 func (a *AgentAllowance) Snapshot(staleAfter time.Duration) AllowanceSnapshot {
 	a.mu.Lock()
@@ -460,30 +528,66 @@ func (a *AgentAllowance) Snapshot(staleAfter time.Duration) AllowanceSnapshot {
 	for _, e := range a.state.PeriodWindow {
 		periodSpent += e.Debit
 	}
-	var active, stale []HeldReservation
+	var active, stale, uncertain []HeldReservation
 	for _, hr := range a.state.HeldReservations {
 		active = append(active, hr)
+		if hr.Uncertain {
+			uncertain = append(uncertain, hr)
+		}
 		if staleAfter > 0 && (nowMS-hr.CreatedAtMS) >= staleAfter.Milliseconds() {
 			stale = append(stale, hr)
 		}
 	}
+	slices.SortFunc(active, func(x, y HeldReservation) int {
+		if x.Seq < y.Seq {
+			return -1
+		}
+		if x.Seq > y.Seq {
+			return 1
+		}
+		return 0
+	})
+	slices.SortFunc(stale, func(x, y HeldReservation) int {
+		if x.Seq < y.Seq {
+			return -1
+		}
+		if x.Seq > y.Seq {
+			return 1
+		}
+		return 0
+	})
+	slices.SortFunc(uncertain, func(x, y HeldReservation) int {
+		if x.Seq < y.Seq {
+			return -1
+		}
+		if x.Seq > y.Seq {
+			return 1
+		}
+		return 0
+	})
 	pol := a.state.ActiveEnvelope.Payload
 	return AllowanceSnapshot{
-		AccountID:          a.accountID,
-		OriginToken:        a.state.OriginToken,
-		PolicyDigestHex:    a.state.ActiveDigestHex,
-		IssuedAt:           pol.IssuedAt,
-		Nonce:              pol.Nonce,
-		SpentTotal:         a.state.SpentTotal,
-		TotalBudget:        pol.TotalBudget,
-		PeriodSpent:        periodSpent,
-		PeriodCap:          pol.PeriodCap,
-		RateCount:          len(a.state.RateWindow),
-		RateLimit:          pol.RateLimit,
-		Frozen:             a.state.Frozen,
-		FreezeReason:       a.state.FreezeReason,
-		ActiveReservations: active,
-		StaleReservations:  stale,
+		AccountID:             a.accountID,
+		OriginToken:           a.state.OriginToken,
+		PolicyDigestHex:       a.state.ActiveDigestHex,
+		IssuedAt:              pol.IssuedAt,
+		Nonce:                 pol.Nonce,
+		PerTxCap:              pol.PerTxCap,
+		MaxFee:                pol.MaxFee,
+		ExpiryEpoch:           pol.ExpiryEpoch,
+		EscalateOverPerTx:     pol.EscalateOverPerTx,
+		EscalateOffAllowlist:  pol.EscalateOffAllowlist,
+		SpentTotal:            a.state.SpentTotal,
+		TotalBudget:           pol.TotalBudget,
+		PeriodSpent:           periodSpent,
+		PeriodCap:             pol.PeriodCap,
+		RateCount:             len(a.state.RateWindow),
+		RateLimit:             pol.RateLimit,
+		Frozen:                a.state.Frozen,
+		FreezeReason:          a.state.FreezeReason,
+		ActiveReservations:    active,
+		StaleReservations:     stale,
+		UncertainReservations: uncertain,
 	}
 }
 
@@ -717,24 +821,28 @@ func (a *AgentAllowance) runPipelineChecksLocked(
 	if req.Origin == "" || req.Origin == "local-unspecified" || req.Origin != pol.OriginToken {
 		return reject("origin not bound to this agent policy")
 	}
-	// Check 4: Per-tx cap (supporting §5.8 tighten-only caller per-request cap).
+	// Check 4: Per-tx cap (supporting §5.8 tighten-only caller per-request cap & Check-1 re-entry waiver).
 	effPerTx := pol.PerTxCap
 	tightenedByCaller := false
 	if req.PerRequestMaxCap != nil && *req.PerRequestMaxCap >= 0 && *req.PerRequestMaxCap < effPerTx {
 		effPerTx = *req.PerRequestMaxCap
 		tightenedByCaller = true
 	}
-	if total > effPerTx {
+	overPerTxWaived := req.Waivers != nil && req.Waivers.AllowOverPerTx && !tightenedByCaller
+	overPerTxEscalate := false
+	if total > effPerTx && !overPerTxWaived {
 		if pol.EscalateOverPerTx && a.hasAttended && !tightenedByCaller {
-			return &DecisionVerdict{Kind: VerdictEscalate, Reason: "over per-tx cap", EffectiveCap: effPerTx, SignedCap: pol.PerTxCap, TotalPayout: total, CanonicalDests: dests}
+			overPerTxEscalate = true
+		} else {
+			reason := "over per-tx cap"
+			if tightenedByCaller {
+				reason = fmt.Sprintf("over per-tx cap: caller ceiling %d (signed cap %d)", effPerTx, pol.PerTxCap)
+			}
+			return &DecisionVerdict{Kind: VerdictReject, Reason: reason, EffectiveCap: effPerTx, SignedCap: pol.PerTxCap, TotalPayout: total, CanonicalDests: dests}
 		}
-		reason := "over per-tx cap"
-		if tightenedByCaller {
-			reason = fmt.Sprintf("over per-tx cap: caller ceiling %d (signed cap %d)", effPerTx, pol.PerTxCap)
-		}
-		return &DecisionVerdict{Kind: VerdictReject, Reason: reason, EffectiveCap: effPerTx, SignedCap: pol.PerTxCap, TotalPayout: total, CanonicalDests: dests}
 	}
-	// Check 5: Destination allowlist.
+	// Check 5: Destination allowlist (evaluated jointly with Check 4 escalation so one attended click
+	// reviews both triggers and a non-escalatable Check 5 rejects immediately without wasting operator review).
 	allowSet := make(map[string]bool, len(pol.DestAllowlist))
 	for _, d := range pol.DestAllowlist {
 		allowSet[d] = true
@@ -751,11 +859,42 @@ func (a *AgentAllowance) runPipelineChecksLocked(
 			}
 		}
 	}
-	if len(off) > 0 {
+	offAllowlistWaived := req.Waivers != nil && req.Waivers.AllowOffAllowlist
+	if len(off) > 0 && !offAllowlistWaived {
 		if pol.EscalateOffAllowlist && a.hasAttended {
-			return &DecisionVerdict{Kind: VerdictEscalate, Reason: "off-allowlist destination(s)", TotalPayout: total, CanonicalDests: dests}
+			if overPerTxEscalate {
+				return &DecisionVerdict{
+					Kind:              VerdictEscalate,
+					Reason:            "over per-tx cap and off-allowlist destination(s)",
+					EscalationKind:    EscalateBoth,
+					OffAllowlistDests: off,
+					EffectiveCap:      effPerTx,
+					SignedCap:         pol.PerTxCap,
+					TotalPayout:       total,
+					CanonicalDests:    dests,
+				}
+			}
+			return &DecisionVerdict{
+				Kind:              VerdictEscalate,
+				Reason:            "off-allowlist destination(s)",
+				EscalationKind:    EscalateOffAllowlist,
+				OffAllowlistDests: off,
+				TotalPayout:       total,
+				CanonicalDests:    dests,
+			}
 		}
 		return reject("off-allowlist destination(s): " + strings.Join(off, ", "))
+	}
+	if overPerTxEscalate {
+		return &DecisionVerdict{
+			Kind:           VerdictEscalate,
+			Reason:         "over per-tx cap",
+			EscalationKind: EscalateOverPerTx,
+			EffectiveCap:   effPerTx,
+			SignedCap:      pol.PerTxCap,
+			TotalPayout:    total,
+			CanonicalDests: dests,
+		}
 	}
 	// Check 6: Per-destination cap (tighten-only).
 	var minDestCap int64
@@ -866,12 +1005,25 @@ func (a *AgentAllowance) commitReservation(seq uint64, txid string) error {
 	return nil
 }
 
-func (a *AgentAllowance) markReservationUncertain(seq uint64) error {
+func (a *AgentAllowance) markReservationUncertain(seq uint64, meta UncertainTxMeta) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if hr, ok := a.state.HeldReservations[seq]; ok {
 		hr.Settled = true
 		hr.Uncertain = true
+		if txid := strings.TrimSpace(meta.TxID); txid != "" {
+			hr.TxID = txid
+		}
+		if dest := strings.TrimSpace(meta.DestAddress); dest != "" {
+			hr.DestAddress = dest
+		}
+		if meta.ChangeSats > 0 {
+			hr.ChangeVout = meta.ChangeVout
+			hr.ChangeSats = meta.ChangeSats
+		}
+		if beef := strings.TrimSpace(meta.SignedBeefHex); beef != "" {
+			hr.SignedBeefHex = beef
+		}
 		a.state.HeldReservations[seq] = hr
 		return a.persistLocked()
 	}

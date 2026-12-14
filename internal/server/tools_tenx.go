@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/store"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 // DecideApprovalInput resolves a pending policy approval or toggles the SpendGuard KILL switch.

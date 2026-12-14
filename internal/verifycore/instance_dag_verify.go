@@ -6,26 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/core"
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 var tagInstanceDAGSigV1 = []byte("nektar:instancedag-sig:v1")
-
-// InstanceLineageEdge describes one verified AORG refinement/premise edge in an InstanceDAGBundle (§17).
-type InstanceLineageEdge struct {
-	FromShard       string              `json:"fromShard"`
-	FromSeq         int64               `json:"fromSeq"`
-	SourceClaim     *int                `json:"sourceClaim,omitempty"`
-	ToShard         string              `json:"toShard"`
-	ToSeq           int64               `json:"toSeq"`
-	TargetClaim     *int                `json:"targetClaim,omitempty"`
-	Kind            core.RefinementKind `json:"kind"`
-	Reason          string              `json:"reason,omitempty"`
-	TargetHDP       string              `json:"targetHdp"`
-	TargetLeaf      string              `json:"targetLeaf,omitempty"`
-	TargetClaimHash string              `json:"targetClaimHash,omitempty"`
-	Verified        bool                `json:"verified"`
-}
 
 // InstanceDAGVertex is one predicate-selected vertex in an anchored InstanceDAG (§17)
 // together with its Merkle batch inclusion proof and MMR batch-accumulator inclusion proof.

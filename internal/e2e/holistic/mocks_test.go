@@ -17,7 +17,7 @@ import (
 
 	"github.com/lightwebinc/bcommon/wirewallet"
 
-	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar-core/chain"
 )
 
 // mockDesktopWallet wraps a real in-process BRC-100 wirewallet.Serve server backed by a memory chain port.

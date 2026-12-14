@@ -9,15 +9,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/verifycore"
 )
-
-// ComputeJointPolicyHash returns the canonical policy commitment hash (§14).
-// When policyHash and dagRootHex are identical (unified PolicyDAG) or one is empty,
-// the single 64-hex PolicyDAG Merkle root is returned directly.
-func ComputeJointPolicyHash(policyHash, dagRootHex string) string {
-	return verifycore.ComputeJointPolicyHash(policyHash, dagRootHex)
-}
 
 // CombinedPolicyCommitmentHash returns the active Mangle PolicyDAG Merkle root commitment (§14).
 func (s *Service) CombinedPolicyCommitmentHash() string {

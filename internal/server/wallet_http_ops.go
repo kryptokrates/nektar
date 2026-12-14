@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func (a *App) handleWalletSync(w http.ResponseWriter, r *http.Request) {

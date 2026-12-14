@@ -13,7 +13,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 func allowanceCacheKey(accountID int64, origin string) string {
@@ -80,9 +80,10 @@ func (s *Service) getOrLoadAllowance(ctx context.Context, accountID int64, origi
 		return al, nil
 	}
 	opts := spendpolicy.AllowanceOptions{
-		Store:              s.db,
-		PinnedIssuerPubHex: issuerHex,
-		AccountID:          accountID,
+		Store:               s.db,
+		PinnedIssuerPubHex:  issuerHex,
+		AccountID:           accountID,
+		HasAttendedEscalate: !s.unattendedMode,
 	}
 	var al *spendpolicy.AgentAllowance
 	if env != nil {
@@ -203,10 +204,11 @@ func (s *Service) checkAndReserveVaultBRC181(
 	ctx context.Context,
 	vault *SpendVaultRecord,
 	parsed *parsedVaultSpendTx,
-) (*spendpolicy.AgentAllowance, *spendpolicy.Reservation, error) {
+	waivers *spendpolicy.EscalationWaivers,
+) (*spendpolicy.AgentAllowance, spendpolicy.DecisionVerdict, error) {
 	al, err := s.getOrLoadAllowance(ctx, vault.SpendPolicyAccountID, vault.AgentPubHex, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrVaultSpendPolicyRejected, err)
+		return nil, spendpolicy.DecisionVerdict{Kind: spendpolicy.VerdictReject, Reason: err.Error()}, fmt.Errorf("%w: %w", ErrVaultSpendPolicyRejected, err)
 	}
 	sats := int64(parsed.externalSats) // #nosec G115 -- validated <= vault.BalanceSats
 	fee := int64(parsed.impliedFee)    // #nosec G115 -- validated <= maxFeeSats
@@ -217,6 +219,7 @@ func (s *Service) checkAndReserveVaultBRC181(
 			Satoshis:      &sats,
 			LockingScript: parsed.externalScript,
 		}},
+		Waivers: waivers,
 	}, func(reserved map[string]bool) (*spendpolicy.BuildTxResult, error) {
 		if reserved[outpoint] {
 			return nil, fmt.Errorf("vault outpoint %s already reserved", outpoint)
@@ -229,9 +232,12 @@ func (s *Service) checkAndReserveVaultBRC181(
 		}, nil
 	})
 	if verdict.Kind != spendpolicy.VerdictAllowAuto || verdict.Reservation == nil {
-		return al, nil, fmt.Errorf("%w: %s", ErrVaultSpendPolicyRejected, verdict.Reason)
+		if verdict.Kind == spendpolicy.VerdictEscalate {
+			return al, verdict, fmt.Errorf("%w: %s", ErrVaultSpendEscalated, verdict.Reason)
+		}
+		return al, verdict, fmt.Errorf("%w: %s", ErrVaultSpendPolicyRejected, verdict.Reason)
 	}
-	return al, verdict.Reservation, nil
+	return al, verdict, nil
 }
 
 // RegisterAutonomousAgentPolicy initializes an isolated BRC-181 agent account ledger (Option A:
@@ -276,25 +282,29 @@ type AutonomousActionInput struct {
 
 // AutonomousActionResult returns the settled txid, BEEF, and updated BRC-181 ledger totals.
 type AutonomousActionResult struct {
-	Verdict    spendpolicy.VerdictKind `json:"verdict"`
-	Reason     string                  `json:"reason"`
-	TxID       string                  `json:"txid,omitempty"`
-	BeefHex    string                  `json:"beefHex,omitempty"`
-	FeeSats    int64                   `json:"feeSats,omitempty"`
-	SpentTotal int64                   `json:"spentTotal"`
+	Verdict             spendpolicy.VerdictKind `json:"verdict"`
+	Reason              string                  `json:"reason"`
+	TxID                string                  `json:"txid,omitempty"`
+	BeefHex             string                  `json:"beefHex,omitempty"`
+	FeeSats             int64                   `json:"feeSats,omitempty"`
+	SpentTotal          int64                   `json:"spentTotal"`
+	ReservationSeq      uint64                  `json:"reservationSeq,omitempty"`
+	EscalationID        string                  `json:"escalationId,omitempty"`
+	EscalationKind      string                  `json:"escalationKind,omitempty"`
+	EscalationExpiresAt int64                   `json:"escalationExpiresAt,omitempty"`
 }
 
 // ExecuteAutonomousPolicyAction enforces BRC-181 §§5-7 over an isolated agent allowance on the opt-in
 // headless BRC-100 createAction path (denying noSend, sendWith, acceptDelayedBroadcast, non-zero OP_RETURN,
 // and failing closed with ERR_BROADCAST_UNCERTAIN on ambiguous broadcast).
 func (s *Service) ExecuteAutonomousPolicyAction(ctx context.Context, in AutonomousActionInput) (*AutonomousActionResult, error) {
-	al, err := s.getOrLoadAllowance(ctx, in.AccountID, in.OriginToken, nil)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrVaultSpendPolicyRejected, err)
-	}
-	reqOuts := make([]spendpolicy.ActionOutput, len(in.Outputs))
-	txOuts := make([]*transaction.TransactionOutput, 0, len(in.Outputs))
-	for i, o := range in.Outputs {
+	return s.executeAutonomousPolicyActionWithWaivers(ctx, in, nil)
+}
+
+func prepareAutonomousOutputs(in []AutonomousActionOutput) ([]spendpolicy.ActionOutput, []*transaction.TransactionOutput) {
+	reqOuts := make([]spendpolicy.ActionOutput, len(in))
+	txOuts := make([]*transaction.TransactionOutput, 0, len(in))
+	for i, o := range in {
 		reqOuts[i] = spendpolicy.ActionOutput{
 			Satoshis:      o.Satoshis,
 			LockingScript: o.LockingScriptHex,
@@ -307,6 +317,19 @@ func (s *Service) ExecuteAutonomousPolicyAction(ctx context.Context, in Autonomo
 			})
 		}
 	}
+	return reqOuts, txOuts
+}
+
+func (s *Service) executeAutonomousPolicyActionWithWaivers(
+	ctx context.Context,
+	in AutonomousActionInput,
+	waivers *spendpolicy.EscalationWaivers,
+) (*AutonomousActionResult, error) {
+	al, err := s.getOrLoadAllowance(ctx, in.AccountID, in.OriginToken, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrVaultSpendPolicyRejected, err)
+	}
+	reqOuts, txOuts := prepareAutonomousOutputs(in.Outputs)
 
 	type builtAutonomousTx struct {
 		tx    *transaction.Transaction
@@ -325,6 +348,7 @@ func (s *Service) ExecuteAutonomousPolicyAction(ctx context.Context, in Autonomo
 		SendWith:               in.SendWith,
 		AcceptDelayedBroadcast: in.AcceptDelayedBroadcast,
 		PerRequestMaxCap:       in.PerRequestMaxCap,
+		Waivers:                waivers,
 	}, func(_ map[string]bool) (*spendpolicy.BuildTxResult, error) {
 		spec := &nwallet.OutputTagSpec{
 			Basket: fmt.Sprintf("brc181-agent-%d", in.AccountID),
@@ -349,6 +373,21 @@ func (s *Service) ExecuteAutonomousPolicyAction(ctx context.Context, in Autonomo
 		}, nil
 	})
 	if verdict.Kind != spendpolicy.VerdictAllowAuto || verdict.Reservation == nil {
+		if verdict.Kind == spendpolicy.VerdictEscalate && waivers == nil {
+			_, polDig, _ := al.ActivePolicy()
+			escRec, holdErr := s.holdAutonomousActionEscalation(in, polDig, verdict)
+			if holdErr != nil {
+				return nil, fmt.Errorf("%w: persist escalation: %w", ErrVaultSpendPolicyRejected, holdErr)
+			}
+			return &AutonomousActionResult{
+				Verdict:             spendpolicy.VerdictEscalate,
+				Reason:              verdict.Reason,
+				SpentTotal:          al.Snapshot(0).SpentTotal,
+				EscalationID:        escRec.ID,
+				EscalationKind:      escRec.EscalationKind,
+				EscalationExpiresAt: escRec.ExpiresAt,
+			}, fmt.Errorf("%w: %s (escalationId=%s)", ErrVaultSpendEscalated, verdict.Reason, escRec.ID)
+		}
 		return &AutonomousActionResult{
 			Verdict:    verdict.Kind,
 			Reason:     verdict.Reason,
@@ -370,9 +409,21 @@ func (s *Service) ExecuteAutonomousPolicyAction(ctx context.Context, in Autonomo
 			SpentTotal: al.Snapshot(0).SpentTotal,
 		}, fmt.Errorf("%w: frozen: %s", ErrVaultSpendPolicyRejected, fReason)
 	}
+	candidateTxID := built.tx.TxID().String()
 	txid, bErr := s.port.Broadcast(ctx, built.tx, built.fee, built.spend)
 	if bErr != nil {
-		return nil, res.MarkBroadcastUncertain(bErr)
+		uncErr := res.MarkBroadcastUncertainTx(spendpolicy.UncertainTxMeta{
+			TxID:          candidateTxID,
+			SignedBeefHex: hex.EncodeToString(built.beef),
+		}, bErr)
+		return &AutonomousActionResult{
+			Verdict:        spendpolicy.VerdictAllowAuto,
+			Reason:         "broadcast outcome uncertain",
+			TxID:           candidateTxID,
+			FeeSats:        res.FeeSats,
+			SpentTotal:     al.Snapshot(0).SpentTotal,
+			ReservationSeq: res.Seq,
+		}, uncErr
 	}
 	_ = res.Commit(txid)
 	_ = al.ReconcileReservation(res.Seq, true)

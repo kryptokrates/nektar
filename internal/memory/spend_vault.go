@@ -14,17 +14,21 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/lightwebinc/bcommon/guard"
 
-	"github.com/kryptokrates/nektar/internal/contracts"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/lattice"
+	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
-	nwallet "github.com/kryptokrates/nektar/internal/wallet"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
 // Sentinel errors for 2-of-2 / Covenant Spend Vault enforcement (Gate 2).
 var (
 	ErrVaultSpendNotProven      = errors.New("ERR_SPEND_NOT_PROVEN: Robot Judge did not derive PROVEN for vault spend")
 	ErrVaultSpendPolicyRejected = errors.New("ERR_BRC181_POLICY_REJECTED: BRC-181 spend policy rejected vault spend")
+	ErrVaultSpendEscalated      = errors.New("ERR_BRC181_ESCALATED: BRC-181 spend policy requires attended operator approval")
+	ErrEscalationNotPending     = errors.New("ERR_ESCALATION_NOT_PENDING: escalation is already decided, expired, or not found")
+	ErrEscalationPolicyChanged  = errors.New("ERR_ESCALATION_POLICY_CHANGED: spend policy changed while request was waiting")
+	ErrEscalationVaultDrifted   = errors.New("ERR_ESCALATION_VAULT_DRIFTED: vault UTXO balance changed while request was waiting")
 	ErrVaultTxTopology          = errors.New("ERR_VAULT_TX_TOPOLOGY: vault spend must have 1 vault input, 1 external P2PKH output, and at most 1 vault change output")
 	ErrVaultExcessiveFee        = errors.New("ERR_VAULT_EXCESSIVE_FEE: implied miner fee exceeds vault maxFeeSats ceiling")
 	ErrVaultDustChange          = errors.New("ERR_VAULT_DUST_CHANGE: non-zero vault change output is below 546-sat dust threshold")
@@ -120,20 +124,24 @@ type CosignVaultSpendInput struct {
 // CosignVaultSpendResult returns the Chronicle-verified co-signed L1 transaction, rolling vault
 // balance, optional NektarAutomaton step txid, and full Robot Judge adjudication proof.
 type CosignVaultSpendResult struct {
-	VaultID           string            `json:"vaultId"`
-	TxID              string            `json:"txid"`
-	BeefHex           string            `json:"beefHex"`
-	DestAddress       string            `json:"destAddress"`
-	ExternalSpendSats uint64            `json:"externalSpendSats"`
-	ChangeSats        uint64            `json:"changeSats"`
-	FeeSats           uint64            `json:"feeSats"`
+	VaultID              string            `json:"vaultId"`
+	TxID                 string            `json:"txid"`
+	BeefHex              string            `json:"beefHex"`
+	DestAddress          string            `json:"destAddress"`
+	ExternalSpendSats    uint64            `json:"externalSpendSats"`
+	ChangeSats           uint64            `json:"changeSats"`
+	FeeSats              uint64            `json:"feeSats"`
 	RemainingSats        uint64            `json:"remainingSats"`
+	ReservationSeq       uint64            `json:"reservationSeq,omitempty"`
 	AutomatonStepTxID    string            `json:"automatonStepTxid,omitempty"`
 	AutomatonStepPending bool              `json:"automatonStepPending,omitempty"`
 	AutomatonStepError   string            `json:"automatonStepError,omitempty"`
 	PolicyVerdict        string            `json:"policyVerdict,omitempty"`
 	PolicyReason         string            `json:"policyReason,omitempty"`
 	PolicySpentTotal     int64             `json:"policySpentTotal,omitempty"`
+	EscalationID         string            `json:"escalationId,omitempty"`
+	EscalationKind       string            `json:"escalationKind,omitempty"`
+	EscalationExpiresAt  int64             `json:"escalationExpiresAt,omitempty"`
 	Adjudication         *AdjudicateResult `json:"adjudication"`
 }
 
@@ -552,6 +560,14 @@ func (s *Service) parseAndValidateVaultSpendTx(vault *SpendVaultRecord, unsigned
 // PROVEN, post-Chronicle Bitcoin Script VM verification, optional NektarAutomaton stepping, and
 // atomic vault UTXO persistence.
 func (s *Service) CosignVaultSpend(ctx context.Context, in CosignVaultSpendInput) (*CosignVaultSpendResult, error) {
+	return s.cosignVaultSpendWithWaivers(ctx, in, nil)
+}
+
+func (s *Service) cosignVaultSpendWithWaivers(
+	ctx context.Context,
+	in CosignVaultSpendInput,
+	waivers *spendpolicy.EscalationWaivers,
+) (*CosignVaultSpendResult, error) {
 	vid := strings.TrimSpace(in.VaultID)
 	if vid == "" {
 		return nil, errors.New("memory: vaultId is required")
@@ -604,21 +620,12 @@ func (s *Service) CosignVaultSpend(ctx context.Context, in CosignVaultSpendInput
 		policyRes       *spendpolicy.Reservation
 	)
 	if vault.SpendPolicyEnvelope != nil {
-		al, res, pErr := s.checkAndReserveVaultBRC181(ctx, vault, parsed)
+		al, verdict, pErr := s.checkAndReserveVaultBRC181(ctx, vault, parsed, waivers)
 		if pErr != nil {
-			return &CosignVaultSpendResult{
-				VaultID:           vault.ID,
-				DestAddress:       parsed.destAddress,
-				ExternalSpendSats: parsed.externalSats,
-				ChangeSats:        parsed.changeSats,
-				FeeSats:           parsed.impliedFee,
-				RemainingSats:     vault.BalanceSats,
-				PolicyVerdict:     string(spendpolicy.VerdictReject),
-				PolicyReason:      pErr.Error(),
-			}, pErr
+			return s.handleVaultBRC181GateFailure(vault, in, parsed, waivers, verdict, pErr)
 		}
 		policyAllowance = al
-		policyRes = res
+		policyRes = verdict.Reservation
 	}
 
 	// 5. Deterministic Robot Judge adjudication (BRC-181 §5.4 tighten-only formal check)!
@@ -709,11 +716,34 @@ func (s *Service) finalizeVaultCosignBroadcast(
 			return nil, fmt.Errorf("%w: frozen: %s", ErrVaultSpendPolicyRejected, fReason)
 		}
 	}
+	candidateTxID := parsed.tx.TxID().String()
+	candidateBeefHex := parsed.tx.Hex()
+	if atomicBeef, bErr := parsed.tx.AtomicBEEF(false); bErr == nil && len(atomicBeef) > 0 {
+		candidateBeefHex = hex.EncodeToString(atomicBeef)
+	}
 	txid, err := s.port.Broadcast(ctx, parsed.tx, parsed.impliedFee, parsed.externalSats)
 	if err != nil {
 		if policyRes != nil {
-			// BRC-181 §7: broadcast failure is ambiguous -> fail CLOSED (hold debit & reservation)!
-			return nil, policyRes.MarkBroadcastUncertain(err)
+			// BRC-181 §7 + BRC-326 §4.7: broadcast failure is ambiguous -> fail CLOSED while durably
+			// capturing candidateTxID, change metadata, and ReservationSeq so the UI never offers a blind retry!
+			uncErr := policyRes.MarkBroadcastUncertainTx(spendpolicy.UncertainTxMeta{
+				TxID:          candidateTxID,
+				DestAddress:   parsed.destAddress,
+				ChangeVout:    parsed.changeVout,
+				ChangeSats:    parsed.changeSats,
+				SignedBeefHex: candidateBeefHex,
+			}, err)
+			return &CosignVaultSpendResult{
+				VaultID:           vault.ID,
+				TxID:              candidateTxID,
+				DestAddress:       parsed.destAddress,
+				ExternalSpendSats: parsed.externalSats,
+				ChangeSats:        parsed.changeSats,
+				FeeSats:           parsed.impliedFee,
+				RemainingSats:     vault.BalanceSats,
+				ReservationSeq:    policyRes.Seq,
+				Adjudication:      adjRes,
+			}, uncErr
 		}
 		return nil, fmt.Errorf("memory: broadcast co-signed vault spend: %w", err)
 	}
@@ -725,10 +755,7 @@ func (s *Service) finalizeVaultCosignBroadcast(
 			policySpentTotal = policyAllowance.Snapshot(0).SpentTotal
 		}
 	}
-	beefHex := parsed.tx.Hex()
-	if atomicBeef, bErr := parsed.tx.AtomicBEEF(false); bErr == nil && len(atomicBeef) > 0 {
-		beefHex = hex.EncodeToString(atomicBeef)
-	}
+	beefHex := candidateBeefHex
 
 	// 1. Persist the new vault UTXO IMMEDIATELY under the vault lock right after the 2-of-2 spend
 	// broadcasts so a downstream NektarAutomaton failure can never lose track of the change outpoint.
@@ -894,4 +921,43 @@ func (s *Service) resolveSpendVaultUTXO(vault *SpendVaultRecord) (*transaction.T
 		}
 	}
 	return nil, nil, fmt.Errorf("memory: vault %q funding output %s:%d unresolvable", vault.ID, vault.TxID, vault.Vout)
+}
+
+func (s *Service) handleVaultBRC181GateFailure(
+	vault *SpendVaultRecord,
+	in CosignVaultSpendInput,
+	parsed *parsedVaultSpendTx,
+	waivers *spendpolicy.EscalationWaivers,
+	verdict spendpolicy.DecisionVerdict,
+	pErr error,
+) (*CosignVaultSpendResult, error) {
+	base := &CosignVaultSpendResult{
+		VaultID:           vault.ID,
+		DestAddress:       parsed.destAddress,
+		ExternalSpendSats: parsed.externalSats,
+		ChangeSats:        parsed.changeSats,
+		FeeSats:           parsed.impliedFee,
+		RemainingSats:     vault.BalanceSats,
+	}
+	if verdict.Kind != spendpolicy.VerdictEscalate {
+		base.PolicyVerdict = string(spendpolicy.VerdictReject)
+		base.PolicyReason = pErr.Error()
+		return base, pErr
+	}
+	if waivers != nil {
+		// Surprise escalation during Check-1 re-entry fails closed cleanly.
+		base.PolicyVerdict = string(spendpolicy.VerdictReject)
+		base.PolicyReason = "additional escalation required on re-entry: " + verdict.Reason
+		return base, fmt.Errorf("%w: %s", ErrVaultSpendPolicyRejected, verdict.Reason)
+	}
+	escRec, holdErr := s.holdVaultCosignEscalation(vault, in, parsed, verdict)
+	if holdErr != nil {
+		return nil, fmt.Errorf("%w: persist escalation: %w", ErrVaultSpendPolicyRejected, holdErr)
+	}
+	base.PolicyVerdict = string(spendpolicy.VerdictEscalate)
+	base.PolicyReason = verdict.Reason
+	base.EscalationID = escRec.ID
+	base.EscalationKind = escRec.EscalationKind
+	base.EscalationExpiresAt = escRec.ExpiresAt
+	return base, fmt.Errorf("%w: %s (escalationId=%s)", ErrVaultSpendEscalated, verdict.Reason, escRec.ID)
 }

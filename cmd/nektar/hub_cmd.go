@@ -18,10 +18,10 @@ import (
 
 	"github.com/lightwebinc/overlay-bridge/pkg/secpverify"
 
-	"github.com/kryptokrates/nektar/internal/chain"
-	"github.com/kryptokrates/nektar/internal/core"
-	"github.com/kryptokrates/nektar/internal/fabric"
-	"github.com/kryptokrates/nektar/internal/hub"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/fabric"
+	"github.com/kryptokrates/nektar-core/hub"
 )
 
 const hubUsage = `nektar hub — Connect to, deploy, or operate a Nektar Hub (Linux / macOS / Windows)

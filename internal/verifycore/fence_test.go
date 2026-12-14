@@ -23,10 +23,10 @@ func TestVerifycoreWASMImportFence(t *testing.T) {
 	}
 	forbidden := []string{
 		"modernc.org/sqlite",
-		"github.com/kryptokrates/nektar/internal/store",
+		"github.com/kryptokrates/nektar-core/store",
 		"github.com/kryptokrates/nektar/internal/memory",
-		"github.com/kryptokrates/nektar/internal/wallet",
-		"github.com/kryptokrates/nektar/internal/chain",
+		"github.com/kryptokrates/nektar-core/wallet",
+		"github.com/kryptokrates/nektar-core/chain",
 		"github.com/kryptokrates/nektar/internal/server",
 		"github.com/modelcontextprotocol/go-sdk",
 		"github.com/tsawler/prose",

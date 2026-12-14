@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   checkSentenceSchemaMismatch,
   compileBlockAgentFact,
+  compileGrantMandateFact,
   compileILangBoundary,
   compileSpendingLimitFact,
   compileTypedSentenceFact,
@@ -25,9 +26,12 @@ describe('compileRules visual builders', () => {
     assert.equal(ok, null)
   })
 
-  it('compiles spending limits, L0 blocks, and typed sentences into valid payloads', () => {
+  it('compiles spending limits, key mandates, L0 blocks, and typed sentences into valid payloads', () => {
     const lim = compileSpendingLimitFact('eur', 5000, 2)
     assert.equal(lim.atoms[0], 'asserted_fact("tx_limit:eur", 5000, 2)')
+
+    const mandate = compileGrantMandateFact('agent-1', 'spend:eur')
+    assert.equal(mandate.atoms[0], 'authorized_scope("agent-1", "spend:eur")')
 
     const blk = compileBlockAgentFact('agent-9')
     assert.equal(blk.tier, 0)
@@ -54,6 +58,7 @@ describe('compileRules visual builders', () => {
       tier: 25,
       domain: 'finance',
       conditions: [
+        { id: '0', field: 'mandate_scope', operator: 'equals', value: 'release_payout' },
         { id: '1', field: 'total_spent_le', operator: 'at_most', value: '5000' },
         { id: '2', field: 'not_blocked', operator: 'not_in', value: 'blocked' }
       ]
@@ -62,6 +67,7 @@ describe('compileRules visual builders', () => {
     assert.equal(cap.clauses.length, 2)
     assert.match(cap.clauses[0], /do fn:group_by\(A\), let Total = fn:sum\(EvAmt\)/)
     assert.match(cap.clauses[1], /can_release_payout\(A, Amt\)/)
+    assert.match(cap.clauses[1], /authorized_scope\(A, "release_payout"\)/)
     assert.match(cap.clauses[1], /!revoked\(A\)/)
 
     const stop = compileVisualRule({

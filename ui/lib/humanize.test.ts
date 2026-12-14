@@ -13,14 +13,14 @@ import {
 } from './humanize.ts'
 
 describe('humanize bidirectional Mangle-to-English translator', () => {
-  it('translates spending limits, roles, blocks, and typed facts into plain English', () => {
+  it('translates spending limits, key mandates, blocks, and typed facts into plain English', () => {
     const lim = humanizeAtom('asserted_fact("tx_limit:eur", 5000, 1)')
     assert.equal(lim.title, 'Spending limit for EUR is €5,000')
     assert.equal(lim.category, 'limit')
 
-    const role = humanizeAtom('entity_role("agent-1", "trader")')
-    assert.equal(role.title, 'agent-1 has role Trader')
-    assert.equal(role.category, 'role')
+    const mandate = humanizeAtom('authorized_scope("agent-1", "spend:eur")')
+    assert.equal(mandate.title, 'agent-1 authorized for spend:eur')
+    assert.equal(mandate.category, 'mandate')
 
     const blk = humanizeAtom('revoked("agent-2")')
     assert.equal(blk.title, 'agent-2 is blocked')
@@ -61,11 +61,11 @@ describe('humanize bidirectional Mangle-to-English translator', () => {
 
   it('humanizes stratified Horn clauses and PolicyDAG hard stops', () => {
     const spend = humanizeRuleClause(
-      'can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).'
+      'can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), authorized_scope(A, "spend:eur"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).'
     )
     assert.equal(spend.kind, 'rule')
     assert.match(spend.title, /Allow spending/)
-    assert.match(spend.title, /trader/i)
+    assert.match(spend.title, /spend:eur/i)
     assert.match(spend.title, /not on the blocked list/i)
 
     const safety = humanizeRuleClause('forbid(P, A, R) :- principal(P), action(A), resource(R), revoked(P).', {
@@ -87,9 +87,9 @@ describe('humanize bidirectional Mangle-to-English translator', () => {
     const steps = humanizeDerivation({
       derivedAtom: 'can_spend("agent-1", "eur", 4500)',
       ruleHash: 'h1',
-      ruleText: 'can_spend(A, Cur, Amt) :- entity_role(A, "trader"), !revoked(A).',
+      ruleText: 'can_spend(A, Cur, Amt) :- authorized_scope(A, "spend:eur"), !revoked(A).',
       premises: [
-        { atom: 'entity_role("agent-1", "trader")', factRef: { shard: 'default', seq: 1 } },
+        { atom: 'authorized_scope("agent-1", "spend:eur")', factRef: { shard: 'default', seq: 1 } },
         { atom: 'revoked("agent-1")', negated: true }
       ]
     })

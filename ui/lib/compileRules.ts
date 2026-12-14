@@ -1,7 +1,7 @@
 import type { CanonicalAssertionInput, PredicateSchemaItem } from './judgeApi.ts'
 import { prettyPredicate } from './humanize.ts'
 
-export type FactQuickPickKind = 'spending_limit' | 'assign_role' | 'block_agent' | 'typed_sentence'
+export type FactQuickPickKind = 'spending_limit' | 'grant_mandate' | 'block_agent' | 'typed_sentence'
 export type RuleQuickPickKind = 'spending_cap' | 'approval_rule' | 'hard_stop' | 'custom_if_then'
 
 /** Canonical L0 PolicyDAG hard stop coupling iLang restrictive modes (M5–M8) to cryptographic Layer A. */
@@ -20,7 +20,7 @@ export const ILANG_STARTER_BOUNDARY_RULES: string[] = [
 export interface RuleConditionDraft {
   id: string
   field:
-    | 'role'
+    | 'mandate_scope'
     | 'amount_le_limit'
     | 'amount_le_fixed'
     | 'total_spent_le'
@@ -217,15 +217,15 @@ export function compileSpendingLimitFact(currency: string, amount: number, epoch
   }
 }
 
-export function compileAssignRoleFact(agent: string, role: string): {
+export function compileGrantMandateFact(principal: string, scope: string): {
   atoms: string[]
   annotation: string
 } {
-  const cleanAgent = agent.trim()
-  const cleanRole = role.trim().toLowerCase()
+  const cleanPrincipal = principal.trim()
+  const cleanScope = scope.trim().toLowerCase()
   return {
-    atoms: [`entity_role(${quoteMangleString(cleanAgent)}, ${quoteMangleString(cleanRole)})`],
-    annotation: `${cleanAgent} assigned role ${cleanRole}`
+    atoms: [`authorized_scope(${quoteMangleString(cleanPrincipal)}, ${quoteMangleString(cleanScope)})`],
+    annotation: `${cleanPrincipal} granted key mandate ${cleanScope}`
   }
 }
 
@@ -324,9 +324,10 @@ export function compileVisualRule(draft: RuleBuilderDraft): CompiledRuleOutput {
       } else if (c.field === 'is_blocked') {
         conds.push('context_attr("actor_revoked", "true")')
         humanParts.push('actor is flagged revoked')
-      } else if (c.field === 'role' && c.value.trim()) {
-        conds.push(`principal_type(P, ${quoteMangleString(c.value.trim())})`)
-        humanParts.push(`principal type is ${c.value.trim()}`)
+      } else if (c.field === 'mandate_scope' && c.value.trim()) {
+        const sc = c.value.trim().toLowerCase()
+        conds.push(`context_attr("mandate_scope", ${quoteMangleString(sc)})`)
+        humanParts.push(`mandate scope is ${sc}`)
       } else if (c.field === 'amount_le_fixed' && Number(c.value) > 0) {
         const cap = Math.round(Number(c.value))
         conds.push(`resource_level(R, ${quoteMangleString(String(cap))})`)
@@ -371,10 +372,10 @@ export function compileVisualRule(draft: RuleBuilderDraft): CompiledRuleOutput {
   }
 
   for (const c of draft.conditions) {
-    if (c.field === 'role' && c.value.trim()) {
-      const role = c.value.trim().toLowerCase()
-      bodyAtoms.push(`entity_role(A, ${quoteMangleString(role)})`)
-      humanParts.push(`role is ${role}`)
+    if (c.field === 'mandate_scope' && c.value.trim()) {
+      const sc = c.value.trim().toLowerCase()
+      bodyAtoms.push(`authorized_scope(A, ${quoteMangleString(sc)})`)
+      humanParts.push(`key holds mandate ${sc}`)
     } else if (c.field === 'amount_le_limit') {
       const cur = (c.currency || 'eur').trim().toLowerCase()
       bodyAtoms.push(`active_fact(${quoteMangleString(`tx_limit:${cur}`)}, Lim, _)`)

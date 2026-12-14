@@ -26,7 +26,7 @@ export interface GeneratedQuestionCard {
 export interface ExtractedEntities {
   agents: string[]
   currencies: string[]
-  roles: string[]
+  mandates: string[]
   subjects: string[]
   objects: string[]
   predicates: string[]
@@ -36,14 +36,14 @@ export interface ExtractedEntities {
 export function extractEntitiesFromContents(contents: LawBookContents | null): ExtractedEntities {
   const agents = new Set<string>()
   const currencies = new Set<string>()
-  const roles = new Set<string>()
+  const mandates = new Set<string>()
   const subjects = new Set<string>()
   const objects = new Set<string>()
   const predicates = new Set<string>()
   const sampleAmounts = new Set<string>()
 
   if (!contents) {
-    return { agents: [], currencies: ['eur'], roles: [], subjects: [], objects: [], predicates: [], sampleAmounts: [] }
+    return { agents: [], currencies: ['eur'], mandates: [], subjects: [], objects: [], predicates: [], sampleAmounts: [] }
   }
 
   for (const s of contents.schemas ?? []) {
@@ -59,9 +59,11 @@ export function extractEntitiesFromContents(contents: LawBookContents | null): E
     for (const raw of f.atoms ?? []) {
       const p = parseSimpleAtom(raw)
       if (!p) continue
-      if ((p.pred === 'entity_role' || p.pred === 'agent_role') && p.args.length >= 2) {
+      if (p.pred === 'authorized_scope' && p.args.length >= 2) {
         agents.add(p.args[0])
-        roles.add(p.args[1])
+        mandates.add(p.args[1])
+      } else if ((p.pred === 'entity_role' || p.pred === 'agent_role') && p.args.length >= 2) {
+        agents.add(p.args[0])
       } else if (p.pred === 'revoked' && p.args.length >= 1) {
         agents.add(p.args[0])
       } else if (p.pred === 'asserted_fact' && p.args.length >= 2) {
@@ -88,7 +90,7 @@ export function extractEntitiesFromContents(contents: LawBookContents | null): E
   return {
     agents: Array.from(agents),
     currencies: Array.from(currencies),
-    roles: Array.from(roles),
+    mandates: Array.from(mandates),
     subjects: Array.from(subjects),
     objects: Array.from(objects),
     predicates: Array.from(predicates),
@@ -125,7 +127,7 @@ export function generateQuestionCards(contents: LawBookContents | null): Generat
       cards.push({
         id: 'q-can-spend',
         title: 'Can an agent spend money?',
-        description: 'Checks role, spending limit, and safety blocks.',
+        description: 'Checks delegated key mandate, spending limit, and revocation blocks.',
         predicate: 'can_spend',
         requiresRequestFact: usesRequestSpend,
         fields: [

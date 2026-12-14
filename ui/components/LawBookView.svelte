@@ -425,7 +425,7 @@
         {#if primaryFacts.length === 0 && hiddenCount === 0}
           <div class="rounded-2xl border border-dashed border-[var(--line2)] bg-[var(--surf)] px-6 py-8 text-center">
             <p class="m-0 text-[15px] text-[var(--mut)]">
-              No facts recorded yet. Add spending limits, roles, or verified facts.
+              No facts recorded yet. Add spending limits, key mandates, or verified facts.
             </p>
           </div>
         {:else}

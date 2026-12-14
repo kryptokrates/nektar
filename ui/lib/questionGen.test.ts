@@ -14,7 +14,7 @@ describe('questionGen auto-generated plain-English Check cards', () => {
           domain: 'default',
           epoch: 1,
           hdp: 'a',
-          atoms: ['entity_role("agent-1", "trader")', 'asserted_fact("tx_limit:eur", 5000, 1)']
+          atoms: ['authorized_scope("agent-1", "spend:eur")', 'asserted_fact("tx_limit:eur", 5000, 1)']
         }
       ],
       rules: [
@@ -25,7 +25,7 @@ describe('questionGen auto-generated plain-English Check cards', () => {
           epoch: 1,
           hdp: 'b',
           clauses: [
-            'can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).'
+            'can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), authorized_scope(A, "spend:eur"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).'
           ]
         }
       ],

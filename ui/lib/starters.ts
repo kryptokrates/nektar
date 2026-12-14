@@ -21,7 +21,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
         tier: 25,
         domain: 'general',
         atoms: [
-          'entity_role("agent-1", "trader")',
+          'authorized_scope("agent-1", "spend:eur")',
           'asserted_fact("tx_limit:eur", 5000, 1)',
           'request_spend("agent-1", "eur", 4500)'
         ],
@@ -31,7 +31,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
         tier: 25,
         domain: 'general',
         rules: [
-          'can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).'
+          'can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), authorized_scope(A, "spend:eur"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).'
         ]
       })
     }
@@ -39,7 +39,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
   {
     id: 'approval_checklist',
     title: 'Approval Checklist',
-    description: 'Require manager sign-off and safe limits before any payout is released.',
+    description: 'Require an explicit signing mandate and safe cap before any payout is released.',
     sampleCheckLabel: 'Check if alice can approve 3,000',
     icon: 'check',
     async seed(shard: string) {
@@ -47,7 +47,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
         tier: 25,
         domain: 'general',
         atoms: [
-          'entity_role("alice", "approver")',
+          'authorized_scope("alice", "approve_payout")',
           'request_tx("alice", 3000)'
         ],
         annotation: 'Approval Checklist starter facts'
@@ -56,7 +56,7 @@ export const STARTER_TEMPLATES: StarterTemplateSpec[] = [
         tier: 25,
         domain: 'general',
         rules: [
-          'can_approve(A, Amt) :- request_tx(A, Amt), entity_role(A, "approver"), :le(Amt, 5000), !revoked(A).'
+          'can_approve(A, Amt) :- request_tx(A, Amt), authorized_scope(A, "approve_payout"), :le(Amt, 5000), !revoked(A).'
         ]
       })
     }

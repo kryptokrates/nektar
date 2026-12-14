@@ -269,10 +269,9 @@
       `quorum_threshold(${quorumRequired}, ${quorumTotal}).`,
       `key_horizon_days(${deprecationHorizonDays}).`
     ]
-    for (const r of draftSpendConfig.roles) lines.push(`role_enabled("${r}").`)
-    for (const j of activeJurisdictions) lines.push(`jurisdiction_pack("${j}").`)
+    for (const j of activeJurisdictions) lines.push(`safety_pack("${j}").`)
     lines.push(
-      `allow_buy(Offer, Price) :- role_enabled("buyer"), kill_switch(false), Price <= ${draftSpendConfig.maxPerDeal}.`
+      `allow_spend(Principal, Offer, Price) :- authorized_scope(Principal, "spend:sats"), kill_switch(false), !revoked(Principal), Price <= ${draftSpendConfig.maxPerDeal}.`
     )
     return lines.join('\n')
   })

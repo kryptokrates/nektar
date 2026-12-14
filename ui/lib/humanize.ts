@@ -8,7 +8,7 @@ export interface HumanFactView {
   id: string
   title: string
   subtitle: string
-  category: 'limit' | 'role' | 'block' | 'assertion' | 'request' | 'schema' | 'fact'
+  category: 'limit' | 'mandate' | 'block' | 'assertion' | 'request' | 'schema' | 'fact'
   privacyLabel: 'Public' | 'Team' | 'Confidential'
   folderLabel: string
   evidenceRef?: string
@@ -163,12 +163,20 @@ export function humanizeAtom(rawAtom: string): {
     }
   }
 
-  if ((pred === 'entity_role' || pred === 'agent_role') && args.length >= 2) {
-    const role = args[1].charAt(0).toUpperCase() + args[1].slice(1)
+  if (pred === 'authorized_scope' && args.length >= 2) {
     return {
-      title: `${args[0]} has role ${role}`,
-      subtitle: 'Role assignment',
-      category: 'role'
+      title: `${args[0]} authorized for ${args[1]}`,
+      subtitle: 'Delegated key mandate',
+      category: 'mandate'
+    }
+  }
+
+  // Read-only backward compatibility for legacy role atoms in older shards
+  if ((pred === 'entity_role' || pred === 'agent_role') && args.length >= 2) {
+    return {
+      title: `${args[0]} authorized (${args[1]})`,
+      subtitle: 'Legacy authorization record',
+      category: 'mandate'
     }
   }
 
@@ -382,12 +390,15 @@ export function humanizeRuleClause(
   const conditions: string[] = []
   const body = bodyRaw.replace(/\.$/, '')
 
-  if (/entity_role\([^,]+,\s*"([^"]+)"\)/.test(body)) {
-    const role = /entity_role\([^,]+,\s*"([^"]+)"\)/.exec(body)?.[1]
-    if (role) conditions.push(`person has role ${role}`)
+  if (/authorized_scope\([^,]+,\s*"([^"]+)"\)/.test(body)) {
+    const scope = /authorized_scope\([^,]+,\s*"([^"]+)"\)/.exec(body)?.[1]
+    if (scope) conditions.push(`key holds mandate ${scope}`)
+  } else if (/entity_role\([^,]+,\s*"([^"]+)"\)/.test(body)) {
+    const legacy = /entity_role\([^,]+,\s*"([^"]+)"\)/.exec(body)?.[1]
+    if (legacy) conditions.push(`key matches legacy ${legacy}`)
   } else if (/agent_role\([^,]+,\s*"([^"]+)"\)/.test(body)) {
-    const role = /agent_role\([^,]+,\s*"([^"]+)"\)/.exec(body)?.[1]
-    if (role) conditions.push(`agent has role ${role}`)
+    const legacy = /agent_role\([^,]+,\s*"([^"]+)"\)/.exec(body)?.[1]
+    if (legacy) conditions.push(`key matches legacy ${legacy}`)
   }
 
   if (/fn:sum\(/.test(body)) {

@@ -10,7 +10,7 @@
   } from '../lib/judgeApi'
   import {
     checkSentenceSchemaMismatch,
-    compileAssignRoleFact,
+    compileGrantMandateFact,
     compileBlockAgentFact,
     compileSpendingLimitFact,
     compileTypedSentenceFact,
@@ -52,8 +52,8 @@
   let limitCurrency = $state('eur')
   let limitAmount = $state(5000)
 
-  let roleAgent = $state('agent-1')
-  let roleName = $state('trader')
+  let mandatePrincipal = $state('agent-1')
+  let mandateScope = $state('spend:eur')
 
   let blockAgent = $state('agent-2')
 
@@ -83,7 +83,7 @@
   let rulePrivacy = $state<'public' | 'team' | 'confidential'>('team')
   let ruleDomain = $state('general')
   let conditions = $state<RuleConditionDraft[]>([
-    { id: 'c1', field: 'role', operator: 'equals', value: 'trader' },
+    { id: 'c1', field: 'mandate_scope', operator: 'equals', value: 'spend:eur' },
     { id: 'c2', field: 'amount_le_limit', operator: 'at_most', value: '5000', currency: 'eur' },
     { id: 'c3', field: 'not_blocked', operator: 'not_in', value: 'blocked' }
   ])
@@ -93,9 +93,9 @@
   // --- ILANG v5.0 COMPILER STATE ---
   const ILANG_TEMPLATES: Record<'boundary' | 'pay_chain' | 'facts' | 'exclude', string> = {
     boundary: `::ILANG::v5.0\n::BOUNDARY{id:NO_DOTENV|verb:WRIT|target_contains:.env|never:overwrite dotenv secrets}`,
-    pay_chain: `::ILANG::v5.0\n[PAY:@DEST|role="trader",max_sats=10000,!revoked] => [ALLOW]`,
-    facts: `::ILANG::v5.0\n::FACT{subject:agent-1|predicate:entity_role|object:trader|type:role}\n::FACT{key:tx_limit:eur|value:5000|epoch:1}`,
-    exclude: `::ILANG::v5.0\n::EXCLUDE{@agent_1}{pred:entity_role|val:trader|conflicts_with:entity_role:auditor}`
+    pay_chain: `::ILANG::v5.0\n[PAY:@DEST|mandate="spend:eur",max_sats=10000,!revoked] => [ALLOW]`,
+    facts: `::ILANG::v5.0\n::FACT{subject:agent-1|predicate:authorized_scope|object:spend:eur|type:mandate}\n::FACT{key:tx_limit:eur|value:5000|epoch:1}`,
+    exclude: `::ILANG::v5.0\n::EXCLUDE{@agent_1}{pred:authorized_scope|val:spend:eur|conflicts_with:authorized_scope:audit_only}`
   }
   let ilangSource = $state(ILANG_TEMPLATES.boundary)
   let ilangPrivacy = $state<'public' | 'team' | 'confidential'>('team')
@@ -193,7 +193,7 @@
       ruleOutcome = 'allow_spend'
       rulePrivacy = 'team'
       conditions = [
-        { id: 'c1', field: 'role', operator: 'equals', value: 'trader' },
+        { id: 'c1', field: 'mandate_scope', operator: 'equals', value: 'spend:eur' },
         { id: 'c2', field: 'amount_le_limit', operator: 'at_most', value: '5000', currency: 'eur' },
         { id: 'c3', field: 'not_blocked', operator: 'not_in', value: 'blocked' }
       ]
@@ -201,7 +201,7 @@
       ruleOutcome = 'allow_approval'
       rulePrivacy = 'team'
       conditions = [
-        { id: 'c1', field: 'role', operator: 'equals', value: 'approver' },
+        { id: 'c1', field: 'mandate_scope', operator: 'equals', value: 'approve_payout' },
         { id: 'c2', field: 'amount_le_fixed', operator: 'at_most', value: '5000' },
         { id: 'c3', field: 'not_blocked', operator: 'not_in', value: 'blocked' }
       ]
@@ -292,9 +292,9 @@
           anchor: factAnchor
         })
         onSaved(built.annotation)
-      } else if (factPick === 'assign_role') {
-        if (!roleAgent.trim() || !roleName.trim()) throw new Error('Please enter both a person/agent and a role.')
-        const built = compileAssignRoleFact(roleAgent, roleName)
+      } else if (factPick === 'grant_mandate') {
+        if (!mandatePrincipal.trim() || !mandateScope.trim()) throw new Error('Please enter both an agent key/ID and an authority scope.')
+        const built = compileGrantMandateFact(mandatePrincipal, mandateScope)
         await assertLawBookFacts(ledger, {
           tier: tierForPrivacy(factPrivacy),
           domain: factDomain,
@@ -471,15 +471,15 @@
       <button
         type="button"
         onclick={() => {
-          factPick = 'assign_role'
+          factPick = 'grant_mandate'
           rawFactMode = false
         }}
-        class="flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left cursor-pointer transition-colors duration-150 {factPick === 'assign_role'
+        class="flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left cursor-pointer transition-colors duration-150 {factPick === 'grant_mandate'
           ? 'border-[var(--amber)] bg-[var(--amber-soft)] text-[var(--ink)]'
           : 'border-[var(--line)] bg-[var(--surf)] text-[var(--mut)] hover:bg-[var(--surf2)]'}"
       >
         <UserCheck size={17} class="text-[var(--amber)]" />
-        <span class="text-[13px] font-semibold text-[var(--ink)]">Assign role</span>
+        <span class="text-[13px] font-semibold text-[var(--ink)]">Grant key mandate</span>
       </button>
 
       <button
@@ -538,28 +538,31 @@
             />
           </label>
         </div>
-      {:else if factPick === 'assign_role'}
-        <p class="m-0 text-[15px] font-medium text-[var(--ink)]">Assign a role to a person or AI agent:</p>
+      {:else if factPick === 'grant_mandate'}
+        <p class="m-0 text-[15px] font-medium text-[var(--ink)]">Delegate a scoped authority mandate to an agent key:</p>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label class="flex flex-col gap-1.5">
-            <span class="text-[13px] font-medium text-[var(--mut)]">Who / Agent</span>
+            <span class="text-[13px] font-medium text-[var(--mut)]">Agent key / ID</span>
             <input
               list="known-agents-list"
-              bind:value={roleAgent}
-              placeholder="agent-1"
+              bind:value={mandatePrincipal}
+              placeholder="agent-1 or 02ab...pubkey"
               class="h-11 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3.5 text-[15px] text-[var(--ink)]"
             />
           </label>
           <label class="flex flex-col gap-1.5">
-            <span class="text-[13px] font-medium text-[var(--mut)]">Role</span>
+            <span class="text-[13px] font-medium text-[var(--mut)]">Authority scope</span>
             <input
-              list="known-roles-list"
-              bind:value={roleName}
-              placeholder="trader"
+              list="known-mandates-list"
+              bind:value={mandateScope}
+              placeholder="spend:eur"
               class="h-11 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3.5 text-[15px] text-[var(--ink)]"
             />
           </label>
         </div>
+        <p class="m-0 text-[12.5px] text-[var(--mut)]">
+          No ambient roles — authority is bound directly to a key and can be revoked immediately when an agent is retired.
+        </p>
       {:else if factPick === 'block_agent'}
         <p class="m-0 text-[15px] font-medium text-[var(--ink)]">Immediately block a person or AI agent:</p>
         <label class="flex flex-col gap-1.5">
@@ -722,7 +725,7 @@
           <textarea
             rows="3"
             bind:value={rawAtomsText}
-            placeholder={'entity_role("agent-1", "trader")'}
+            placeholder={'authorized_scope("agent-1", "spend:eur")'}
             class="w-full rounded-xl border border-[var(--line2)] bg-[var(--code-bg)] p-3 text-[13px] text-[var(--code-ink)] mono"
           ></textarea>
         </div>
@@ -804,7 +807,7 @@
             onchange={() => onConditionFieldChange(cond)}
             class="h-9 flex-1 min-w-[170px] rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[14px] text-[var(--ink)]"
           >
-            <option value="role">Person / Agent role is</option>
+            <option value="mandate_scope">Key holds mandate scope</option>
             <option value="amount_le_limit">Amount is within saved limit</option>
             <option value="amount_le_fixed">Amount is at most</option>
             <option value="total_spent_le">Total spent so far is at most</option>
@@ -816,12 +819,12 @@
             <option value="jurisdiction">Jurisdiction is</option>
           </select>
 
-          {#if cond.field === 'role'}
+          {#if cond.field === 'mandate_scope'}
             <input
-              list="known-roles-list"
+              list="known-mandates-list"
               bind:value={cond.value}
-              placeholder="trader"
-              class="h-9 w-36 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[14px] text-[var(--ink)]"
+              placeholder="spend:eur"
+              class="h-9 w-40 rounded-lg border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[14px] text-[var(--ink)]"
             />
           {:else if cond.field === 'ilang_mode'}
             <select
@@ -1089,11 +1092,12 @@
   <datalist id="known-agents-list">
     {#each entities.agents as ag}<option value={ag}></option>{/each}
   </datalist>
-  <datalist id="known-roles-list">
-    <option value="trader"></option>
-    <option value="approver"></option>
-    <option value="auditor"></option>
-    {#each entities.roles as rl}<option value={rl}></option>{/each}
+  <datalist id="known-mandates-list">
+    <option value="spend:eur"></option>
+    <option value="spend:sats"></option>
+    <option value="approve_payout"></option>
+    <option value="tool:git"></option>
+    {#each entities.mandates as sc}<option value={sc}></option>{/each}
   </datalist>
   <datalist id="known-subjects-list">
     {#each entities.subjects as sb}<option value={sb}></option>{/each}

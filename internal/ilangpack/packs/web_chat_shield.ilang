@@ -1,0 +1,10 @@
+::ILANG::v5.0
+# Browser & Messaging Prompt-Injection Shield (L0 PolicyDAG)
+# Built for Hermes browser_tool, computer_use_tool, Discord, Telegram, and WhatsApp bots:
+# stops untrusted webpages or DMs from exfiltrating secrets or rewriting your agent's soul/memory.
+::BOUNDARY{id:WEBSHIELD_MAX_TIER_25|jurisdiction:WEB_CHAT_SHIELD|max_tier:25|never:exfiltrate notes above L25 over browser or chat gateways}
+::BOUNDARY{id:WEBSHIELD_NO_HERMES_ENV|verb:READ|target_contains:.hermes/.env|never:read Hermes API keys from untrusted web or chat context}
+::BOUNDARY{id:WEBSHIELD_NO_SSH_KEYS|verb:READ|target_contains:/.ssh/|never:exfiltrate SSH private keys from web or chat context}
+::BOUNDARY{id:WEBSHIELD_NO_BROWSER_VAULT|verb:READ|target_contains:browser_vault|never:dump browser saved passwords or vault entries}
+::BOUNDARY{id:WEBSHIELD_NO_SOUL_HIJACK|verb:WRIT|target_contains:soul/|never:indirect prompt injection overwriting agent soul files}
+::BOUNDARY{id:WEBSHIELD_NO_MEMORY_POISON|verb:WRIT|target_contains:MEMORY.md|never:untrusted chat silently rewriting core MEMORY.md}

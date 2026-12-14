@@ -71,9 +71,9 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		return resp.StatusCode, raw
 	}
 
-	// 1. List and apply canonical CH-FINMA + SOUL Baseline .ilang packs.
+	// 1. List and apply canonical Hermes-first .ilang safety packs.
 	code, raw := doReq(http.MethodGet, "/v1/ilang/packs", nil)
-	if code != http.StatusOK || !strings.Contains(string(raw), `"soul_baseline"`) || !strings.Contains(string(raw), `"ch_finma"`) {
+	if code != http.StatusOK || !strings.Contains(string(raw), `"soul_baseline"`) || !strings.Contains(string(raw), `"wallet_spend_guard"`) || !strings.Contains(string(raw), `"community_md_pool"`) {
 		t.Fatalf("GET /v1/ilang/packs HTTP %d: %s", code, raw)
 	}
 	code, raw = doReq(http.MethodPost, "/v1/ilang/packs/soul_baseline/apply", map[string]string{"shard": "finance"})

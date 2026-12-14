@@ -349,17 +349,17 @@
   }
 
   function autoResolvePolicyConflicts() {
-    if (activeJurisdictions.includes('eu_gdpr') || activeJurisdictions.includes('ch_finma')) {
+    if (activeJurisdictions.includes('web_chat_shield') || activeJurisdictions.includes('wallet_spend_guard')) {
       piiScrubMode = 'block'
     }
-    if (activeJurisdictions.includes('ch_finma')) {
+    if (activeJurisdictions.includes('wallet_spend_guard') || activeJurisdictions.includes('community_md_pool')) {
       requireAnchored = true
       if ((parseInt(zeroConfMax, 10) || 0) > 500) zeroConfMax = '500'
     }
-    if (activeJurisdictions.includes('us_soc2')) {
+    if (activeJurisdictions.includes('overnight_autopilot')) {
       requireAnchored = true
     }
-    onToast('Adjusted PolicyDAG draft to resolve conflicts · click Save rules')
+    onToast('Adjusted safety rules to resolve conflicts · click Save rules')
   }
 
   async function savePolicyRules(e?: Event) {

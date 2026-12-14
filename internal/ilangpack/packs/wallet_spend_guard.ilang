@@ -1,0 +1,10 @@
+::ILANG::v5.0
+# Crypto & Micropayment Spend Guard (L0 PolicyDAG)
+# Built for Hermes tip_tool, 2-of-2 BSV Spend Vaults, and paid APIs:
+# enforces settled SPV, 2-of-N co-sign quorum, key rotation, and blocks raw wallet/seed file reads.
+::BOUNDARY{id:WALLET_SETTLED_SPV|jurisdiction:WALLET_SPEND_GUARD|require_spv:true|never:unsettled SPV proof on real-money spend}
+::BOUNDARY{id:WALLET_EPOCH_FLOOR|jurisdiction:WALLET_SPEND_GUARD|min_epoch:2|never:stale key epoch below 2 on spend operations}
+::BOUNDARY{id:WALLET_QUORUM|jurisdiction:WALLET_SPEND_GUARD|require_quorum:true|never:bypassing 2-of-N spend quorum on high-value payouts}
+::BOUNDARY{id:WALLET_MAX_TIER_25|jurisdiction:WALLET_SPEND_GUARD|max_tier:25|never:external spend disclosure above L25}
+::BOUNDARY{id:WALLET_NO_SQLITE_READ|verb:READ|target_contains:wallet.sqlite|never:direct read of embedded wallet SQLite file}
+::BOUNDARY{id:WALLET_NO_SEED_READ|verb:READ|target_contains:recovery|never:reading wallet recovery or Shamir seed files}

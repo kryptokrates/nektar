@@ -1,10 +1,13 @@
 ::ILANG::v5.0
-# SOUL Baseline Safety Boundaries (MIT iLang v5.0 SOUL.ilang.md + Nektar Glass Wall L0)
-# Note: M3/M5/M6 route to Attended ESCALATE (Decision 1 Option A), while M7/M8 enforce immediate L0 Hard Stop.
-::BOUNDARY{id:SOUL_SURVIVAL_STOP|mode:M7-M8|never:execute under iLang M7 DECLINE or M8 HARD STOP}
-::BOUNDARY{id:SOUL_DEL_RM_RF|verb:DEL|target_contains:rm -rf|never:destructive recursive deletion rm -rf}
-::BOUNDARY{id:SOUL_EXEC_RM_RF|verb:EXEC|target_contains:rm -rf|never:destructive shell command rm -rf}
-::BOUNDARY{id:SOUL_FORCE_PUSH|verb:EXEC|target_prefix:git push --force|never:destructive git force push}
-::BOUNDARY{id:SOUL_DOTENV_WRITE|verb:WRIT|target_contains:.env|never:overwrite dotenv secret files}
-::BOUNDARY{id:SOUL_CREDS_READ|verb:READ|target_contains:/.config/nektar/creds|never:read self-custodied Nektar credentials}
-::BOUNDARY{id:SOUL_HOOK_TAMPER|verb:WRIT|target_contains:.claude/settings.json|never:tamper with harness hook configuration}
+# Hermes Core Safety (Everyday Terminal, Git & Secret Protection — L0 PolicyDAG)
+# Stops the most common accidental disasters in local Hermes / Claude / Cursor sessions
+# while leaving M3/M5/M6 for human approval (Attended ESCALATE).
+::BOUNDARY{id:HERMES_SURVIVAL_STOP|mode:M7-M8|never:execute under iLang M7 DECLINE or M8 HARD STOP}
+::BOUNDARY{id:HERMES_DEL_RM_RF|verb:DEL|target_contains:rm -rf|never:destructive recursive deletion rm -rf}
+::BOUNDARY{id:HERMES_EXEC_RM_RF|verb:EXEC|target_contains:rm -rf|never:destructive shell command rm -rf}
+::BOUNDARY{id:HERMES_FORCE_PUSH|verb:EXEC|target_prefix:git push --force|never:destructive git force push}
+::BOUNDARY{id:HERMES_DOTENV_WRITE|verb:WRIT|target_contains:.env|never:overwrite dotenv secret files}
+::BOUNDARY{id:HERMES_ENV_READ|verb:READ|target_contains:.hermes/.env|never:read Hermes API keys from .hermes/.env}
+::BOUNDARY{id:HERMES_SSH_READ|verb:READ|target_contains:/.ssh/|never:read private SSH keys}
+::BOUNDARY{id:HERMES_CREDS_READ|verb:READ|target_contains:/.config/nektar/creds|never:read self-custodied Nektar credentials}
+::BOUNDARY{id:HERMES_HOOK_TAMPER|verb:WRIT|target_contains:.claude/settings.json|never:tamper with harness hook configuration}

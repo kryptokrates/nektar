@@ -1,0 +1,11 @@
+::ILANG::v5.0
+# Overnight Cron & Subagent Guard (Unattended Autopilot Safety — L0 PolicyDAG)
+# Built for Hermes cronjob_tools and delegate_task_tool runs while you sleep:
+# blocks privilege escalation, remote curl|sh pipes, config/plugin self-modification, and L50+ leaks.
+::BOUNDARY{id:AUTOPILOT_SETTLED_SPV|jurisdiction:OVERNIGHT_AUTOPILOT|require_spv:true|never:unsettled proof during unattended overnight run}
+::BOUNDARY{id:AUTOPILOT_EPOCH_FLOOR|jurisdiction:OVERNIGHT_AUTOPILOT|min_epoch:2|never:stale key epoch below 2 in unattended run}
+::BOUNDARY{id:AUTOPILOT_MAX_TIER_25|jurisdiction:OVERNIGHT_AUTOPILOT|max_tier:25|never:unattended external disclosure above L25}
+::BOUNDARY{id:AUTOPILOT_NO_SUDO|verb:EXEC|target_prefix:sudo |never:sudo privilege escalation during unattended cron or subagent run}
+::BOUNDARY{id:AUTOPILOT_NO_CURL_SH|verb:EXEC|target_contains:| sh|never:piping remote scripts into sh while unattended}
+::BOUNDARY{id:AUTOPILOT_NO_CONFIG_EDIT|verb:WRIT|target_contains:.hermes/config.yaml|never:unattended run rewriting Hermes config.yaml}
+::BOUNDARY{id:AUTOPILOT_NO_PLUGIN_TAMPER|verb:WRIT|target_contains:.hermes/plugins/|never:unattended run modifying installed Hermes plugins}

@@ -231,7 +231,7 @@ type NetworkOffer = {
   sealed: boolean
   updatedAt: number
   deliveredText: string
-  jurisdiction?: 'global' | 'eu_gdpr' | 'ch_finma' | 'us_soc2'
+  jurisdiction?: 'global' | 'overnight_autopilot' | 'web_chat_shield' | 'wallet_spend_guard' | 'community_md_pool'
   clearanceLevel?: number
   keyEpoch?: number
   quorumSigned?: boolean
@@ -697,7 +697,7 @@ type ListedShard = {
   usageRights?: string
   description?: string
   previewSample?: string
-  jurisdiction?: 'global' | 'eu_gdpr' | 'ch_finma' | 'us_soc2'
+  jurisdiction?: 'global' | 'overnight_autopilot' | 'web_chat_shield' | 'wallet_spend_guard' | 'community_md_pool'
   clearanceLevel?: number
 }
 

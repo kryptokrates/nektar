@@ -50,57 +50,57 @@ var canonicalPackOrder = []packDescriptor{
 	{
 		id:                   "soul_baseline",
 		file:                 "packs/soul_baseline.ilang",
-		label:                "SOUL Baseline (iLang v5.0)",
-		region:               "Global Glass Wall",
-		summary:              "L0 hard stops on M7/M8 survival judgments, destructive rm -rf / force-push verbs, dotenv writes, and credential/hook self-access.",
+		label:                "Hermes Core Safety",
+		region:               "Everyday Terminal & Git",
+		summary:              "L0 hard stops on M7/M8, rm -rf, git push --force, .env overwrites, and reading ~/.hermes/.env, ~/.ssh, or agent credentials.",
 		requireSettledSPV:    false,
 		minKeyEpoch:          1,
 		requireQuorum:        false,
 		maxExternalClearance: 50,
 	},
 	{
-		id:                   "eu_gdpr",
-		file:                 "packs/eu_gdpr.ilang",
-		label:                "EU-GDPR",
-		region:               "European Union",
-		jurisdiction:         "EU_GDPR",
-		summary:              "Enforces settled SPV proofs, KeyRing epoch >= 2, and external disclosure ceiling <= L25 under active_jurisdiction(\"EU_GDPR\").",
+		id:                   "overnight_autopilot",
+		file:                 "packs/overnight_autopilot.ilang",
+		label:                "Overnight Cron & Subagent Guard",
+		region:               "Unattended Autopilot",
+		jurisdiction:         "OVERNIGHT_AUTOPILOT",
+		summary:              "Protects unattended Hermes cron jobs & subagents: requires settled SPV & epoch >= 2, caps disclosure <= L25, and blocks sudo, curl|sh, and config.yaml/plugins/ edits.",
 		requireSettledSPV:    true,
 		minKeyEpoch:          2,
 		requireQuorum:        false,
 		maxExternalClearance: 25,
 	},
 	{
-		id:                   "ch_finma",
-		file:                 "packs/ch_finma.ilang",
-		label:                "CH-FINMA",
-		region:               "Switzerland",
-		jurisdiction:         "CH_FINMA",
-		summary:              "Enforces settled on-chain SPV, KeyRing epoch >= 3, quorum signature verification, and external disclosure ceiling <= L25.",
+		id:                   "web_chat_shield",
+		file:                 "packs/web_chat_shield.ilang",
+		label:                "Browser & Messaging Shield",
+		region:               "Web, Discord & Telegram",
+		jurisdiction:         "WEB_CHAT_SHIELD",
+		summary:              "Stops indirect prompt injections from webpages or chat gateways from reading .hermes/.env, SSH keys, or browser vaults, or rewriting soul/ and MEMORY.md.",
+		requireSettledSPV:    false,
+		minKeyEpoch:          1,
+		requireQuorum:        false,
+		maxExternalClearance: 25,
+	},
+	{
+		id:                   "wallet_spend_guard",
+		file:                 "packs/wallet_spend_guard.ilang",
+		label:                "Crypto & Micropayment Spend Guard",
+		region:               "Tips, Vaults & Paid APIs",
+		jurisdiction:         "WALLET_SPEND_GUARD",
+		summary:              "Enforces settled SPV, 2-of-N co-sign quorum, key epoch >= 2, <= L25 disclosure, and blocks direct reads of wallet.sqlite or recovery seed files.",
 		requireSettledSPV:    true,
-		minKeyEpoch:          3,
+		minKeyEpoch:          2,
 		requireQuorum:        true,
 		maxExternalClearance: 25,
 	},
 	{
-		id:                   "us_soc2",
-		file:                 "packs/us_soc2.ilang",
-		label:                "US-SOC2",
-		region:               "United States",
-		jurisdiction:         "US_SOC2",
-		summary:              "Enforces settled SPV anchors, KeyRing epoch >= 2, and external disclosure ceiling <= L50 under active_jurisdiction(\"US_SOC2\").",
-		requireSettledSPV:    true,
-		minKeyEpoch:          2,
-		requireQuorum:        false,
-		maxExternalClearance: 50,
-	},
-	{
 		id:                   "community_md_pool",
 		file:                 "packs/community_md_pool.ilang",
-		label:                "Community MD Pool (Anti-Poisoning)",
-		region:               "Bitcoin Community Pool",
+		label:                "Community Skills & .md Anti-Poisoning",
+		region:               "Shared Knowledge & Tips",
 		jurisdiction:         "COMMUNITY_MD_POOL",
-		summary:              "Anti-poisoning guardrails for micropayment-scored .md knowledge pools: requires settled SPV & multi-payer quorum, caps pool clearance at <= L25, and blocks writes to soul/ or handoff/CURRENT.md.",
+		summary:              "Anti-poisoning guardrails for shared .md teaching pools & community skills: requires settled SPV & multi-payer quorum, caps pool clearance <= L25, and blocks writes to soul/ or handoff/CURRENT.md.",
 		requireSettledSPV:    true,
 		minKeyEpoch:          1,
 		requireQuorum:        true,
@@ -171,7 +171,8 @@ func ListPacks() ([]PackSpec, error) {
 	return out, nil
 }
 
-// GetPack returns a single compiled canonical .ilang compliance pack by ID (e.g. "soul_baseline", "eu_gdpr", "ch_finma", "us_soc2", "community_md_pool").
+// GetPack returns a single compiled canonical .ilang safety pack by ID
+// ("soul_baseline", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard", "community_md_pool").
 func GetPack(id string) (*PackSpec, error) {
 	normID := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", "_"))
 	for _, desc := range canonicalPackOrder {
@@ -179,7 +180,7 @@ func GetPack(id string) (*PackSpec, error) {
 			return loadPackDescriptor(desc)
 		}
 	}
-	return nil, fmt.Errorf("ilangpack: unknown compliance pack %q (expected soul_baseline, eu_gdpr, ch_finma, us_soc2, or community_md_pool)", id)
+	return nil, fmt.Errorf("ilangpack: unknown safety pack %q (expected soul_baseline, overnight_autopilot, web_chat_shield, wallet_spend_guard, or community_md_pool)", id)
 }
 
 func loadPackDescriptor(desc packDescriptor) (*PackSpec, error) {

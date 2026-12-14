@@ -149,7 +149,7 @@ func (a *App) handlePostGovernance(w http.ResponseWriter, r *http.Request) {
 		valid := make([]string, 0, len(patch.ActiveJurisdictions))
 		for _, j := range patch.ActiveJurisdictions {
 			switch strings.ToLower(strings.TrimSpace(j)) {
-			case "global", "eu_gdpr", "ch_finma", "us_soc2":
+			case "global", "overnight_autopilot", "web_chat_shield", "wallet_spend_guard", "community_md_pool":
 				if !slices.Contains(valid, strings.ToLower(strings.TrimSpace(j))) {
 					valid = append(valid, strings.ToLower(strings.TrimSpace(j)))
 				}

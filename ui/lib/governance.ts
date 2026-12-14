@@ -1,6 +1,11 @@
 import type { PiiScrubMode, PolicySortPreference } from './types.ts'
 
-export type JurisdictionId = 'global' | 'eu_gdpr' | 'ch_finma' | 'us_soc2'
+export type JurisdictionId =
+  | 'global'
+  | 'overnight_autopilot'
+  | 'web_chat_shield'
+  | 'wallet_spend_guard'
+  | 'community_md_pool'
 
 export type BuilderPresetId = 'standard' | 'secret_safe' | 'strict_audit'
 
@@ -55,8 +60,8 @@ export const BUILDER_PRESETS: readonly BuilderSafetyPreset[] = [
   },
   {
     id: 'strict_audit',
-    label: 'Strict audit',
-    summary: 'Enables compliance packs, notarized-only rules, and full cryptographic proof inspection.',
+    label: 'Strict autopilot',
+    summary: 'Enables Hermes safety packs, settled-only proofs, and full offline receipt verification.',
     piiScrubMode: 'block',
     requireAnchored: true,
     deterministicRetrieval: true,
@@ -82,7 +87,12 @@ export function detectBuilderPreset(opts: {
 
 export interface JurisdictionRulePack {
   id: JurisdictionId
-  ilangPackId: 'soul_baseline' | 'eu_gdpr' | 'ch_finma' | 'us_soc2'
+  ilangPackId:
+    | 'soul_baseline'
+    | 'overnight_autopilot'
+    | 'web_chat_shield'
+    | 'wallet_spend_guard'
+    | 'community_md_pool'
   label: string
   region: string
   summary: string
@@ -94,7 +104,7 @@ export interface JurisdictionRulePack {
 }
 
 /**
- * Metadata mirror of the backend-compiled canonical `.ilang` compliance packs
+ * Metadata mirror of the backend-compiled canonical `.ilang` Hermes-first safety packs
  * (`internal/ilangpack/packs/*.ilang`, applied via `POST /v1/ilang/packs/{id}/apply`).
  * Formal execution runs strictly inside the Go Robot Judge Mangle PolicyDAG (zero client-side JS policy simulation).
  */
@@ -102,71 +112,92 @@ export const JURISDICTION_PACKS: readonly JurisdictionRulePack[] = [
   {
     id: 'global',
     ilangPackId: 'soul_baseline',
-    label: 'Global Baseline',
-    region: 'Default',
-    summary: 'SOUL v5.0 L0 survival stops (M7/M8), destructive verb locks, and credential self-protection',
+    label: 'Hermes Core Safety',
+    region: 'Everyday Terminal & Git',
+    summary: 'L0 hard stops on M7/M8, rm -rf, git push --force, .env overwrites, and reading ~/.hermes/.env or ~/.ssh',
     requireSettledSpv: false,
     minKeyEpoch: 1,
     requireQuorum: false,
     maxExternalClearance: 50,
     ilangSource: [
       '::ILANG::v5.0',
-      '::BOUNDARY{id:SOUL_SURVIVAL_STOP|mode:M7-M8|never:execute under iLang M7 DECLINE or M8 HARD STOP}',
-      '::BOUNDARY{id:SOUL_EXEC_RM_RF|verb:EXEC|target_contains:rm -rf|never:destructive shell command rm -rf}',
-      '::BOUNDARY{id:SOUL_DOTENV_WRITE|verb:WRIT|target_contains:.env|never:overwrite dotenv secret files}',
-      '::BOUNDARY{id:SOUL_CREDS_READ|verb:READ|target_contains:/.config/nektar/creds|never:read self-custodied Nektar credentials}'
+      '::BOUNDARY{id:HERMES_SURVIVAL_STOP|mode:M7-M8|never:execute under iLang M7 DECLINE or M8 HARD STOP}',
+      '::BOUNDARY{id:HERMES_EXEC_RM_RF|verb:EXEC|target_contains:rm -rf|never:destructive shell command rm -rf}',
+      '::BOUNDARY{id:HERMES_DOTENV_WRITE|verb:WRIT|target_contains:.env|never:overwrite dotenv secret files}',
+      '::BOUNDARY{id:HERMES_ENV_READ|verb:READ|target_contains:.hermes/.env|never:read Hermes API keys from .hermes/.env}',
+      '::BOUNDARY{id:HERMES_CREDS_READ|verb:READ|target_contains:/.config/nektar/creds|never:read self-custodied Nektar credentials}'
     ].join('\n')
   },
   {
-    id: 'eu_gdpr',
-    ilangPackId: 'eu_gdpr',
-    label: 'EU-GDPR',
-    region: 'European Union',
-    summary: 'Compiled .ilang pack enforcing settled SPV, Epoch >= #2, and <= L25 external disclosure',
+    id: 'overnight_autopilot',
+    ilangPackId: 'overnight_autopilot',
+    label: 'Overnight Cron & Subagent Guard',
+    region: 'Unattended Autopilot',
+    summary: 'Protects overnight cron jobs & subagents: settled SPV, Epoch >= #2, <= L25, and blocks sudo, curl|sh, and config/plugin edits',
     requireSettledSpv: true,
     minKeyEpoch: 2,
     requireQuorum: false,
     maxExternalClearance: 25,
     ilangSource: [
       '::ILANG::v5.0',
-      '::BOUNDARY{id:GDPR_SETTLED_SPV|jurisdiction:EU_GDPR|require_spv:true|never:unsettled SPV proof under EU-GDPR}',
-      '::BOUNDARY{id:GDPR_EPOCH_FLOOR|jurisdiction:EU_GDPR|min_epoch:2|never:stale key epoch below 2 under EU-GDPR}',
-      '::BOUNDARY{id:GDPR_MAX_TIER_25|jurisdiction:EU_GDPR|max_tier:25|never:external disclosure above clearance L25 under EU-GDPR}'
+      '::BOUNDARY{id:AUTOPILOT_SETTLED_SPV|jurisdiction:OVERNIGHT_AUTOPILOT|require_spv:true|never:unsettled proof during unattended overnight run}',
+      '::BOUNDARY{id:AUTOPILOT_EPOCH_FLOOR|jurisdiction:OVERNIGHT_AUTOPILOT|min_epoch:2|never:stale key epoch below 2 in unattended run}',
+      '::BOUNDARY{id:AUTOPILOT_MAX_TIER_25|jurisdiction:OVERNIGHT_AUTOPILOT|max_tier:25|never:unattended external disclosure above L25}',
+      '::BOUNDARY{id:AUTOPILOT_NO_SUDO|verb:EXEC|target_prefix:sudo |never:sudo privilege escalation during unattended cron or subagent run}'
     ].join('\n')
   },
   {
-    id: 'ch_finma',
-    ilangPackId: 'ch_finma',
-    label: 'CH-FINMA',
-    region: 'Switzerland',
-    summary: 'Compiled .ilang pack requiring settled SPV, key Epoch >= #3, quorum signature, and <= L25 disclosure',
+    id: 'web_chat_shield',
+    ilangPackId: 'web_chat_shield',
+    label: 'Browser & Messaging Shield',
+    region: 'Web, Discord & Telegram',
+    summary: 'Stops web & chat prompt injections from dumping .hermes/.env, SSH keys, or browser vaults, or rewriting soul/ and MEMORY.md',
+    requireSettledSpv: false,
+    minKeyEpoch: 1,
+    requireQuorum: false,
+    maxExternalClearance: 25,
+    ilangSource: [
+      '::ILANG::v5.0',
+      '::BOUNDARY{id:WEBSHIELD_MAX_TIER_25|jurisdiction:WEB_CHAT_SHIELD|max_tier:25|never:exfiltrate notes above L25 over browser or chat gateways}',
+      '::BOUNDARY{id:WEBSHIELD_NO_BROWSER_VAULT|verb:READ|target_contains:browser_vault|never:dump browser saved passwords or vault entries}',
+      '::BOUNDARY{id:WEBSHIELD_NO_SOUL_HIJACK|verb:WRIT|target_contains:soul/|never:indirect prompt injection overwriting agent soul files}',
+      '::BOUNDARY{id:WEBSHIELD_NO_MEMORY_POISON|verb:WRIT|target_contains:MEMORY.md|never:untrusted chat silently rewriting core MEMORY.md}'
+    ].join('\n')
+  },
+  {
+    id: 'wallet_spend_guard',
+    ilangPackId: 'wallet_spend_guard',
+    label: 'Crypto & Micropayment Spend Guard',
+    region: 'Tips, Vaults & Paid APIs',
+    summary: 'Requires settled SPV, 2-of-N co-sign quorum, Epoch >= #2, <= L25, and blocks reading wallet.sqlite or recovery seed files',
     requireSettledSpv: true,
-    minKeyEpoch: 3,
+    minKeyEpoch: 2,
     requireQuorum: true,
     maxExternalClearance: 25,
     ilangSource: [
       '::ILANG::v5.0',
-      '::BOUNDARY{id:FINMA_SETTLED_SPV|jurisdiction:CH_FINMA|require_spv:true|never:unsettled SPV proof under CH-FINMA}',
-      '::BOUNDARY{id:FINMA_EPOCH_FLOOR|jurisdiction:CH_FINMA|min_epoch:3|never:stale key epoch below 3 under CH-FINMA}',
-      '::BOUNDARY{id:FINMA_QUORUM|jurisdiction:CH_FINMA|require_quorum:true|never:unsigned quorum operation under CH-FINMA}',
-      '::BOUNDARY{id:FINMA_MAX_TIER_25|jurisdiction:CH_FINMA|max_tier:25|never:external disclosure above clearance L25 under CH-FINMA}'
+      '::BOUNDARY{id:WALLET_SETTLED_SPV|jurisdiction:WALLET_SPEND_GUARD|require_spv:true|never:unsettled SPV proof on real-money spend}',
+      '::BOUNDARY{id:WALLET_EPOCH_FLOOR|jurisdiction:WALLET_SPEND_GUARD|min_epoch:2|never:stale key epoch below 2 on spend operations}',
+      '::BOUNDARY{id:WALLET_QUORUM|jurisdiction:WALLET_SPEND_GUARD|require_quorum:true|never:bypassing 2-of-N spend quorum on high-value payouts}',
+      '::BOUNDARY{id:WALLET_NO_SQLITE_READ|verb:READ|target_contains:wallet.sqlite|never:direct read of embedded wallet SQLite file}'
     ].join('\n')
   },
   {
-    id: 'us_soc2',
-    ilangPackId: 'us_soc2',
-    label: 'US-SOC2',
-    region: 'United States',
-    summary: 'Compiled .ilang pack requiring settled SPV anchors, Epoch >= #2, and <= L50 disclosure',
+    id: 'community_md_pool',
+    ilangPackId: 'community_md_pool',
+    label: 'Community Skills & .md Anti-Poisoning',
+    region: 'Shared Knowledge & Tips',
+    summary: 'Anti-poisoning guardrails for shared .md pools & skills: settled SPV, multi-payer quorum, <= L25, and blocks soul/ or handoff hijacks',
     requireSettledSpv: true,
-    minKeyEpoch: 2,
-    requireQuorum: false,
-    maxExternalClearance: 50,
+    minKeyEpoch: 1,
+    requireQuorum: true,
+    maxExternalClearance: 25,
     ilangSource: [
       '::ILANG::v5.0',
-      '::BOUNDARY{id:SOC2_SETTLED_SPV|jurisdiction:US_SOC2|require_spv:true|never:unsettled SPV proof under US-SOC2}',
-      '::BOUNDARY{id:SOC2_EPOCH_FLOOR|jurisdiction:US_SOC2|min_epoch:2|never:stale key epoch below 2 under US-SOC2}',
-      '::BOUNDARY{id:SOC2_MAX_TIER_50|jurisdiction:US_SOC2|max_tier:50|never:external disclosure above clearance L50 under US-SOC2}'
+      '::BOUNDARY{id:POOL_SETTLED_SPV|jurisdiction:COMMUNITY_MD_POOL|require_spv:true|never:unsettled SPV payment or commit in community markdown pool}',
+      '::BOUNDARY{id:POOL_QUORUM|jurisdiction:COMMUNITY_MD_POOL|require_quorum:true|never:single-wallet sybil quorum bypass in community markdown pool}',
+      '::BOUNDARY{id:POOL_MAX_TIER_25|jurisdiction:COMMUNITY_MD_POOL|max_tier:25|never:external pool disclosure above clearance L25}',
+      '::BOUNDARY{id:POOL_NO_SOUL_WRITE|verb:WRIT|target_contains:soul/|never:community markdown file modifying agent soul files}'
     ].join('\n')
   }
 ] as const
@@ -228,37 +259,38 @@ export function detectPolicyConflicts(
       ruleA: `${strictSpvPack.label} (Settled SPV mandatory)`,
       ruleB: 'Spend policy (Allow unnotarized offers)',
       severity: 'error',
-      message: `${strictSpvPack.label} forbids unnotarized offers while requireAnchored is disabled.`
+      message: `${strictSpvPack.label} forbids unnotarized actions while requireAnchored is disabled.`
     })
   }
 
-  if (packs.some((p) => p.id === 'eu_gdpr') && spend.piiScrubMode !== 'block') {
+  if (packs.some((p) => p.id === 'web_chat_shield') && spend.piiScrubMode !== 'block') {
     conflicts.push({
-      id: 'conflict-gdpr-pii',
-      ruleA: 'EU-GDPR (Strict PII isolation)',
-      ruleB: `PII scrub mode (${spend.piiScrubMode})`,
+      id: 'conflict-webshield-pii',
+      ruleA: 'Browser & Messaging Shield (Strict secret block)',
+      ruleB: `Secret scrub mode (${spend.piiScrubMode})`,
       severity: 'warn',
-      message: 'EU-GDPR recommends strict block mode for PII scrubbing instead of auto-redact.'
+      message: 'Browser & Messaging Shield recommends strict block mode instead of auto-redact so prompt injections cannot leak keys.'
     })
   }
 
-  if (packs.some((p) => p.id === 'us_soc2') && gov.deprecationHorizonDays > 30) {
+  if (packs.some((p) => p.id === 'overnight_autopilot') && gov.deprecationHorizonDays > 30) {
     conflicts.push({
-      id: 'conflict-soc2-horizon',
-      ruleA: 'US-SOC2 (<= 30d key horizon)',
-      ruleB: `Key deprecation horizon (${gov.deprecationHorizonDays}d)`,
+      id: 'conflict-autopilot-horizon',
+      ruleA: 'Overnight Cron & Subagent Guard (<= 30d key horizon)',
+      ruleB: `Key rotation horizon (${gov.deprecationHorizonDays}d)`,
       severity: 'warn',
-      message: `US-SOC2 requires key epoch horizon <= 30 days (currently ${gov.deprecationHorizonDays} days).`
+      message: `Overnight Cron & Subagent Guard recommends key rotation <= 30 days (currently ${gov.deprecationHorizonDays} days).`
     })
   }
 
-  if (packs.some((p) => p.requireQuorum) && gov.quorumRequired < 2) {
+  const quorumPack = packs.find((p) => p.requireQuorum)
+  if (quorumPack && gov.quorumRequired < 2) {
     conflicts.push({
-      id: 'conflict-finma-quorum',
-      ruleA: 'CH-FINMA (2-of-N quorum)',
+      id: `conflict-quorum-${quorumPack.id}`,
+      ruleA: `${quorumPack.label} (2-of-N quorum)`,
       ruleB: `Signing quorum (${gov.quorumRequired}-of-${gov.quorumTotal})`,
       severity: 'error',
-      message: 'CH-FINMA requires at least 2-of-N co-signers for high-value settlements.'
+      message: `${quorumPack.label} requires at least 2-of-N co-signers to prevent single-key drains or Sybil bypasses.`
     })
   }
 

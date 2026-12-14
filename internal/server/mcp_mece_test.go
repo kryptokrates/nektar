@@ -431,7 +431,7 @@ func TestClaimGranularWiringAuditAndGovernance(t *testing.T) {
 	}
 
 	// Governance config (`POST /v1/governance` + `GET /v1/governance`) and string modality on `POST /v1/remember`.
-	govPost := httptest.NewRequest(http.MethodPost, "/v1/governance", strings.NewReader(`{"activeJurisdictions":["eu_gdpr","ch_finma"],"quorumRequired":2,"quorumTotal":3}`))
+	govPost := httptest.NewRequest(http.MethodPost, "/v1/governance", strings.NewReader(`{"activeJurisdictions":["overnight_autopilot","wallet_spend_guard"],"quorumRequired":2,"quorumTotal":3}`))
 	govPost.Header.Set("Content-Type", "application/json")
 	govPostRec := httptest.NewRecorder()
 	h.ServeHTTP(govPostRec, govPost)

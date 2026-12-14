@@ -1,3 +1,4 @@
+import { ensureLoopbackBrc100Session } from './api'
 import {
   ApiFailureError,
   classifyApiFailure,
@@ -297,14 +298,22 @@ export interface VerifyResultPayload {
 }
 
 async function reqJSON<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, {
-    ...init,
-    headers: {
-      'content-type': 'application/json',
-      'X-Nektar-CSRF': '1',
-      ...(init?.headers ?? {})
+  const exec = () =>
+    fetch(url, {
+      ...init,
+      headers: {
+        'content-type': 'application/json',
+        'X-Nektar-CSRF': '1',
+        ...(init?.headers ?? {})
+      }
+    })
+  let r = await exec()
+  if (r.status === 401 || r.status === 403) {
+    const unlocked = await ensureLoopbackBrc100Session()
+    if (unlocked.ok) {
+      r = await exec()
     }
-  })
+  }
   const data = (await r.json().catch(() => ({}))) as {
     error?: string
     code?: string

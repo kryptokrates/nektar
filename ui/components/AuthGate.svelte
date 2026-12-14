@@ -93,20 +93,6 @@
       <button class="gbtn" type="button" disabled={busy} onclick={() => void connectBrc100()}>
         {busy ? 'Connecting…' : 'Connect BSV Desktop'}
       </button>
-      <details class="tok-disclosure">
-        <summary>Use operator token instead</summary>
-        <form class="tok-form" onsubmit={submitToken}>
-          <input
-            class="gin"
-            type="password"
-            bind:value={token}
-            placeholder="NEKTAR_HTTP_TOKEN or NEKTAR_OPERATOR_TOKEN"
-            autocomplete="current-password"
-            disabled={busy}
-          />
-          <button class="gbtn-sec" type="submit" disabled={busy || !token.trim()}>{busy ? 'Verifying…' : 'Open with token'}</button>
-        </form>
-      </details>
     {:else}
       <form class="tok-form" onsubmit={submitToken}>
         <input
@@ -165,16 +151,6 @@
     color: var(--mut);
     line-height: 1.45;
   }
-  .tok-disclosure {
-    border-top: 1px solid var(--line);
-    padding-top: 0.75rem;
-  }
-  .tok-disclosure summary {
-    font-size: 12.5px;
-    color: var(--mut);
-    cursor: pointer;
-    user-select: none;
-  }
   .tok-form {
     display: grid;
     gap: 0.75rem;
@@ -206,20 +182,6 @@
   }
   .gbtn:disabled {
     opacity: 0.5;
-    cursor: default;
-  }
-  .gbtn-sec {
-    padding: 0.55rem 0.9rem;
-    border: 1px solid var(--line2);
-    border-radius: 8px;
-    background: transparent;
-    color: var(--ink2);
-    font-weight: 500;
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
-  .gbtn-sec:disabled {
-    opacity: 0.45;
     cursor: default;
   }
   .gerr {

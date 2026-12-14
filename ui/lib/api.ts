@@ -56,11 +56,15 @@ export interface AuthModeInfo {
   desktopNetwork?: string
 }
 
+let cachedAuthMode: AuthModeInfo | null = null
+let inflightBrc100Unlock: Promise<{ ok: boolean; desktopRequired?: boolean; error?: string }> | null = null
+
 export async function fetchAuthMode(): Promise<AuthModeInfo | null> {
   try {
     const r = await fetch('/v1/auth/mode')
     if (!r.ok) return null
-    return (await r.json()) as AuthModeInfo
+    cachedAuthMode = (await r.json()) as AuthModeInfo
+    return cachedAuthMode
   } catch {
     return null
   }
@@ -84,6 +88,22 @@ export async function unlockLoopbackBrc100(opts?: {
   }
 }
 
+// Single-flight BSV Desktop / loopback BRC-100 session refresh used by all UI API clients
+// so stale cookies (e.g. after daemon restart) silently re-authenticate via BSV Desktop
+// without ever nagging local users for an operator token.
+export async function ensureLoopbackBrc100Session(): Promise<{ ok: boolean; desktopRequired?: boolean; error?: string }> {
+  const mode = cachedAuthMode ?? (await fetchAuthMode())
+  if (mode && !mode.loopbackBrc100) {
+    return { ok: false }
+  }
+  if (!inflightBrc100Unlock) {
+    inflightBrc100Unlock = unlockLoopbackBrc100({ auto: true }).finally(() => {
+      inflightBrc100Unlock = null
+    })
+  }
+  return inflightBrc100Unlock
+}
+
 export async function operatorFetch(
   method: string,
   url: string,
@@ -102,14 +122,16 @@ export async function operatorFetch(
     })
 
   let res = await exec(getStoredOperatorToken())
-  if (res.status === 401) {
-    const unlocked = await unlockLoopbackBrc100({ auto: true })
+  if (res.status === 401 || res.status === 403) {
+    const unlocked = await ensureLoopbackBrc100Session()
     if (unlocked.ok) {
       res = await exec(getStoredOperatorToken())
     }
   }
   if (res.status === 401 || res.status === 403) {
-    if (!prompter) return res
+    const mode = cachedAuthMode ?? (await fetchAuthMode())
+    // On loopback BSV Desktop deployments, never nag for an operator token.
+    if (mode?.loopbackBrc100 || !prompter) return res
     const tok = await prompter(reason)
     if (!tok) return null
     setStoredOperatorToken(tok)

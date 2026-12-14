@@ -1,5 +1,6 @@
 // Typed same-origin client for the headless `nektar-memory` companion daemon
 // proxied through `nektar` at `/v1/companion/status` and `/v1/companion/memory/*`.
+import { ensureLoopbackBrc100Session } from './api'
 
 export interface CompanionStatus {
   connected: boolean
@@ -192,7 +193,13 @@ async function companionJSON<T>(url: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json'
   }
-  const resp = await fetch(url, { ...init, headers })
+  let resp = await fetch(url, { ...init, headers })
+  if (resp.status === 401 || resp.status === 403) {
+    const unlocked = await ensureLoopbackBrc100Session()
+    if (unlocked.ok) {
+      resp = await fetch(url, { ...init, headers })
+    }
+  }
   const txt = await resp.text()
   let data: unknown = {}
   if (txt) {

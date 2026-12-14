@@ -357,13 +357,20 @@ func (a *App) withOperatorAuth(next http.Handler) http.Handler {
 		}
 		if !a.isOperatorToken(tok) {
 			code := http.StatusUnauthorized
+			errMsg := "operator token required"
 			hint := "Authenticate via BRC-104 operator identity or pass Authorization: Bearer <operator-token> (see ~/.nektar/operator-token), or run 'nektar up --open' for a browser session."
+			if a.canLoopbackBRC100Auth(r) {
+				errMsg = "BSV Desktop session required"
+				hint = "Connect your local BSV Desktop wallet to unlock this dashboard."
+			}
 			if a.tokenMatches(tok, false) {
 				code = http.StatusForbidden
-				hint = "This action requires the operator BRC-104 identity or operator token (not the agent HTTP token). See ~/.nektar/operator-token or run 'nektar up --open'."
+				if !a.canLoopbackBRC100Auth(r) {
+					hint = "This action requires the operator BRC-104 identity or operator token (not the agent HTTP token). See ~/.nektar/operator-token or run 'nektar up --open'."
+				}
 			}
 			writeJSON(w, code, map[string]string{
-				"error": "operator token required",
+				"error": errMsg,
 				"hint":  hint,
 			})
 			return

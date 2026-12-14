@@ -175,7 +175,9 @@ func (s *Service) mintSignedAuthzDecisionReceipt(
 	}
 	dr := policy.MakeReceipt(principal, action, resource, pc, allow)
 	if s.port != nil && s.port.WalletInterface() != nil {
-		if err := policy.SignDecisionReceipt(ctx, s.port.WalletInterface(), chain.Originator, &dr); err != nil {
+		if err := s.runOptionalClientWalletSig(ctx, "authz decision", func(callCtx context.Context) error {
+			return policy.SignDecisionReceipt(callCtx, s.port.WalletInterface(), chain.Originator, &dr)
+		}); err != nil {
 			return nil
 		}
 		return &dr
@@ -633,7 +635,13 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 	if s.port != nil && s.port.WalletInterface() != nil {
 		idPubHex = strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
 		signBind = func(tag, payload []byte) (string, error) {
-			return bstack.SignArtifactRawWithWallet(ctx, s.port.WalletInterface(), tag, payload)
+			var sigHex string
+			err := s.runOptionalClientWalletSig(ctx, bstack.ProtocolName, func(callCtx context.Context) error {
+				var sErr error
+				sigHex, sErr = bstack.SignArtifactRawWithWallet(callCtx, s.port.WalletInterface(), tag, payload)
+				return sErr
+			})
+			return sigHex, err
 		}
 	}
 	return verifycore.ExportLawBookZip(verifycore.LawBookZipInput{

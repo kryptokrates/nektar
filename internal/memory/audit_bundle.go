@@ -183,8 +183,12 @@ func (s *Service) signAuditIdentityBinding(ctx context.Context, bundle *AuditBun
 		return
 	}
 	payload := auditIdentityBindPayload(rcp.IssuerPub, rcpHash, bundle.SignerHandle)
-	sigHex, err := bstack.SignArtifactRawWithWallet(ctx, s.port.WalletInterface(), tagAuditIdentityBindV1, payload)
-	if err != nil || sigHex == "" {
+	var sigHex string
+	if err := s.runOptionalClientWalletSig(ctx, bstack.ProtocolName, func(callCtx context.Context) error {
+		var sErr error
+		sigHex, sErr = bstack.SignArtifactRawWithWallet(callCtx, s.port.WalletInterface(), tagAuditIdentityBindV1, payload)
+		return sErr
+	}); err != nil || sigHex == "" {
 		return
 	}
 	bundle.SignerIdentityPub = idPub

@@ -1,7 +1,7 @@
 {
   "name": "Nektar",
   "short_name": "Nektar",
-  "description": "Private memory and verifiable execution traces across all your AI apps, anchored on BSV.",
+  "description": "Deterministic Rulebook, Safety Governor, and verifiable offline receipts for AI agents, anchored on BSV.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#161413",
@@ -24,19 +24,89 @@
       "type": "image/x-icon"
     }
   ],
+  "metanet": {
+    "schemaVersion": 1,
+    "groupPermissions": {
+      "description": "Permissions Nektar needs to sign rules, receipts, and optional on-chain checkpoints",
+      "spendingAuthorization": {
+        "amount": 5000,
+        "description": "Optional on-chain rulebook checkpoints and co-signed spend vaults"
+      },
+      "protocolPermissions": [
+        {
+          "protocolID": [1, "nektar"],
+          "description": "Sign Nektar identity bindings and network artifacts"
+        },
+        {
+          "protocolID": [1, "nektar provenance"],
+          "description": "Sign rulebook facts, decision transitions, and offline receipts"
+        },
+        {
+          "protocolID": [1, "nektar lattice"],
+          "description": "Derive encrypted clearance keys for private rulebook tiers"
+        },
+        {
+          "protocolID": [1, "nektar repo"],
+          "description": "Derive deterministic rulebook repository keys"
+        },
+        {
+          "protocolID": [1, "nektar storage"],
+          "description": "Encrypt local rulebook records at rest"
+        },
+        {
+          "protocolID": [1, "authz decision"],
+          "description": "Sign LightBSV authorization decision receipts"
+        },
+        {
+          "protocolID": [2, "3241645161d8"],
+          "description": "Receive and send BRC-29 peer payments"
+        }
+      ],
+      "basketAccess": [
+        {
+          "basket": "nektar anchors",
+          "description": "Track live rulebook anchor checkpoints"
+        },
+        {
+          "basket": "nektar escrows",
+          "description": "Track active store escrow outputs"
+        },
+        {
+          "basket": "nektar record funding",
+          "description": "Track overlay announcement slots"
+        },
+        {
+          "basket": "nektar fund",
+          "description": "Track Nektar funding outputs"
+        }
+      ]
+    }
+  },
   "babbage": {
     "protocolPermissions": [
       {
-        "protocolID": [0, "nektar fund"],
-        "description": "Derive Nektar funding receive keys"
-      },
-      {
-        "protocolID": [1, "nektar storage"],
-        "description": "Encrypt Nektar local keys at rest"
+        "protocolID": [1, "nektar"],
+        "description": "Sign Nektar identity bindings and network artifacts"
       },
       {
         "protocolID": [1, "nektar provenance"],
-        "description": "Sign memory provenance and grounded receipts"
+        "description": "Sign rulebook facts, decision transitions, and offline receipts"
+      },
+      {
+        "protocolID": [1, "nektar lattice"],
+        "description": "Derive encrypted clearance keys for private rulebook tiers"
+      },
+      {
+        "protocolID": [1, "nektar repo"],
+        "description": "Derive deterministic rulebook repository keys"
+      },
+      {
+        "protocolID": [1, "nektar storage"],
+        "description": "Encrypt local rulebook records at rest"
+      },
+      {
+        "protocolID": [1, "authz decision"],
+        "description": "Sign LightBSV authorization decision receipts"
       },
       {
         "protocolID": [2, "3241645161d8"],
@@ -46,15 +116,15 @@
     "basketPermissions": [
       {
         "basket": "nektar anchors",
-        "description": "Track live Rúnar NektarAnchor memory anchor singletons"
+        "description": "Track live rulebook anchor checkpoints"
       },
       {
         "basket": "nektar escrows",
-        "description": "Track active DisclosureSale market escrow UTXOs"
+        "description": "Track active store escrow outputs"
       },
       {
         "basket": "nektar record funding",
-        "description": "Track PushDrop overlay carrier announcement slots"
+        "description": "Track overlay announcement slots"
       },
       {
         "basket": "nektar fund",

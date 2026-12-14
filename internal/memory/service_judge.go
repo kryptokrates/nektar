@@ -50,6 +50,8 @@ type Service struct {
 	brc181Allowances map[string]*spendpolicy.AgentAllowance
 	brc181Tokens     *spendpolicy.TokenRegistry
 	unattendedMode   bool
+	optSigMu         sync.Mutex
+	optSigCooldown   map[string]time.Time
 
 	// Shorthand handles matching existing internal Robot Judge methods.
 	db      *store.DB

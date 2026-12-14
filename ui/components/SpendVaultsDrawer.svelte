@@ -42,6 +42,7 @@
     onOpenChange: (open: boolean) => void
     ledger: string
     liveTick?: number
+    defaultAgentPubKey?: string
     embedded?: boolean
     onUpdated?: () => void
   }
@@ -51,6 +52,7 @@
     onOpenChange,
     ledger,
     liveTick = 0,
+    defaultAgentPubKey = '',
     embedded = false,
     onUpdated
   }: Props = $props()
@@ -65,6 +67,12 @@
   let creatingVault = $state(false)
   let newVaultId = $state('agent-vault-1')
   let newAgentPub = $state('')
+
+  $effect(() => {
+    if (defaultAgentPubKey && !newAgentPub.trim()) {
+      newAgentPub = defaultAgentPubKey
+    }
+  })
   let newDepositSats = $state('5000')
   let newMaxFee = $state('500')
 
@@ -346,10 +354,23 @@
             />
           </label>
           <label class="flex flex-col gap-1 sm:col-span-2">
-            <span class="text-[13px] text-[var(--mut)]">Agent Public Key (66-hex compressed secp256k1)</span>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[13px] text-[var(--mut)]">
+                {defaultAgentPubKey ? 'BSV Desktop Public Key (or paste another agent key)' : 'Agent Public Key'}
+              </span>
+              {#if defaultAgentPubKey && newAgentPub.trim() !== defaultAgentPubKey}
+                <button
+                  type="button"
+                  onclick={() => (newAgentPub = defaultAgentPubKey)}
+                  class="rounded-md border border-[var(--line2)] bg-[var(--surf)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--amber)] hover:bg-[var(--amber-soft)] cursor-pointer"
+                >
+                  Use BSV Desktop key
+                </button>
+              {/if}
+            </div>
             <input
               bind:value={newAgentPub}
-              placeholder="02..."
+              placeholder={defaultAgentPubKey || '02...'}
               class="h-10 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13px] mono"
             />
           </label>

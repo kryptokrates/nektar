@@ -225,6 +225,7 @@
         {onOpenChange}
         ledger={activeLedger}
         {liveTick}
+        defaultAgentPubKey={s?.treasury?.brc100?.identityPubKey || ''}
         embedded={true}
         onUpdated={onUpdatedVaults}
       />

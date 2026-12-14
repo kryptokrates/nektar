@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -144,8 +145,16 @@ func cmdClearanceImportSealed(args []string) error {
 	if err != nil {
 		return err
 	}
+	if dir := filepath.Dir(filepath.Clean(*outPath)); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("mkdir %s: %w", dir, err)
+		}
+	}
 	if err := os.WriteFile(*outPath, raw, 0o600); err != nil {
 		return err
+	}
+	if err := core.HardenSecretFileACL(*outPath); err != nil {
+		return fmt.Errorf("harden ACL on %s: %w", *outPath, err)
 	}
 	absOut, _ := filepath.Abs(*outPath)
 	return printPrettyJSON(map[string]any{
@@ -159,11 +168,29 @@ func cmdClearanceImportSealed(args []string) error {
 	})
 }
 
+func checkCredentialFileACL(path string) error {
+	if runtime.GOOS != "windows" {
+		// Enforce strict 0600 (no group/world bits) on POSIX filesystems.
+		return core.VerifySecretFileACL(path)
+	}
+	// On Windows NTFS, POSIX mode bits do not apply; verify protected user-only DACL and
+	// auto-harden if inherited ACLs are present so Windows/CI runs never false-fail.
+	if err := core.VerifySecretFileACL(path); err != nil {
+		if hErr := core.HardenSecretFileACL(path); hErr != nil {
+			fmt.Fprintf(os.Stderr, "nektar warning: could not harden NTFS ACL on %s: %v\n", path, hErr)
+		}
+	}
+	return nil
+}
+
 func loadAgentCredential(
 	ctx context.Context,
 	credPath, identityOverride string,
 ) (*AgentCredentialBundle, sdkwallet.Interface, error) {
 	cleanCred := filepath.Clean(strings.TrimSpace(credPath))
+	if err := checkCredentialFileACL(cleanCred); err != nil {
+		return nil, nil, fmt.Errorf("credential permissions %s: %w", cleanCred, err)
+	}
 	raw, err := os.ReadFile(cleanCred) // #nosec G304,G703 -- explicit user-supplied CLI credential file path
 	if err != nil {
 		return nil, nil, fmt.Errorf("read credential %s: %w", cleanCred, err)

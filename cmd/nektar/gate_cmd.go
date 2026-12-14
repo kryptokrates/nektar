@@ -66,11 +66,13 @@ type gateHookPayload struct {
 }
 
 type normalizedGateAction struct {
-	Harness   string
-	EventName string
-	ToolClass string
-	RawTool   string
-	Target    string
+	Harness      string
+	EventName    string
+	ToolClass    string
+	RawTool      string
+	Target       string
+	RawTarget    string
+	ExtraTargets []string
 }
 
 func detectGateHarness(clientFlag string, p gateHookPayload) string {
@@ -95,7 +97,35 @@ func detectGateHarness(clientFlag string, p gateHookPayload) string {
 	return "claude"
 }
 
-func canonicalizeGatePath(raw string) string {
+// resolveGateSymlinks resolves symlinks on absPath, falling back to resolving the nearest existing
+// ancestor directory for not-yet-created write targets so symlink-based evasion (`ln -s cred ./tmp.txt`
+// or writing through a symlinked directory) is caught before the self-protection fence and Mangle.
+func resolveGateSymlinks(absPath string) string {
+	clean := filepath.Clean(absPath)
+	if resolved, err := resolveExistingGatePath(clean); err == nil {
+		return resolved
+	}
+	var tail []string
+	cur := clean
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := resolveExistingGatePath(cur); err == nil {
+			parts := make([]string, 0, len(tail)+1)
+			parts = append(parts, resolved)
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Join(parts...)
+		}
+	}
+}
+
+func cleanGatePathNoSymlinks(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
@@ -114,6 +144,58 @@ func canonicalizeGatePath(raw string) string {
 		cleaned = strings.ToLower(cleaned)
 	}
 	return cleaned
+}
+
+func canonicalizeGatePath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	expanded := trimmed
+	if strings.HasPrefix(expanded, "~/") || strings.HasPrefix(expanded, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			expanded = filepath.Join(home, expanded[2:])
+		}
+	}
+	if abs, err := filepath.Abs(expanded); err == nil {
+		expanded = abs
+	}
+	expanded = resolveGateSymlinks(expanded)
+	cleaned := filepath.ToSlash(filepath.Clean(expanded))
+	if runtime.GOOS == "windows" {
+		cleaned = strings.ToLower(cleaned)
+	}
+	return cleaned
+}
+
+func extractPatchTargetPaths(patchText string) []string {
+	var paths []string
+	seen := make(map[string]bool)
+	for _, line := range strings.Split(patchText, "\n") {
+		l := strings.TrimSpace(line)
+		var candidate string
+		for _, prefix := range []string{
+			"*** Update File:",
+			"*** Add File:",
+			"*** Delete File:",
+			"*** Move to:",
+			"+++ b/",
+			"+++ ",
+		} {
+			if strings.HasPrefix(l, prefix) {
+				candidate = strings.TrimSpace(strings.TrimPrefix(l, prefix))
+				break
+			}
+		}
+		if candidate == "" || candidate == "/dev/null" {
+			continue
+		}
+		if !seen[candidate] {
+			seen[candidate] = true
+			paths = append(paths, candidate)
+		}
+	}
+	return paths
 }
 
 func extractStringKey(m map[string]any, keys ...string) string {
@@ -137,6 +219,8 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 	lowerTool := strings.ToLower(rawTool)
 	toolClass := lowerTool
 	target := ""
+	rawTarget := ""
+	var extraTargets []string
 	switch lowerTool {
 	case "bash", "shell", "run_shell_command", "exec", "terminal":
 		toolClass = "shell"
@@ -144,17 +228,39 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		if target == "" {
 			target = extractStringKey(p.ToolInput, "command", "cmd", "CommandLine")
 		}
-	case "write", "edit", "multiedit", "write_file", "edit_file", "replace", "notebookedit":
+		rawTarget = target
+	case "write", "write_file", "write_to_file", "edit", "edit_file", "multiedit",
+		"strreplace", "str_replace", "str_replace_editor",
+		"replace", "replace_file_content", "multi_replace_file_content",
+		"apply_patch", "patch", "notebookedit":
 		toolClass = "file_write"
-		rawP := firstNonEmptyStr(extractStringKey(p.ToolInput, "file_path", "path", "TargetFile", "Path"), p.FilePath, p.Path)
+		rawP := firstNonEmptyStr(
+			extractStringKey(p.ToolInput, "file_path", "path", "TargetFile", "target_file", "Path", "filename"),
+			p.FilePath, p.Path,
+		)
+		if rawP == "" {
+			patchText := extractStringKey(p.ToolInput, "patch", "input", "diff", "content")
+			if pPaths := extractPatchTargetPaths(patchText); len(pPaths) > 0 {
+				rawP = pPaths[0]
+				for _, ep := range pPaths[1:] {
+					extraTargets = append(extraTargets, canonicalizeGatePath(ep), cleanGatePathNoSymlinks(ep))
+				}
+			}
+		}
+		rawTarget = cleanGatePathNoSymlinks(rawP)
 		target = canonicalizeGatePath(rawP)
 	case "read", "read_file", "view_file", "grep", "glob":
 		toolClass = "file_read"
-		rawP := firstNonEmptyStr(extractStringKey(p.ToolInput, "file_path", "path", "Path", "AbsolutePath"), p.FilePath, p.Path)
+		rawP := firstNonEmptyStr(
+			extractStringKey(p.ToolInput, "file_path", "path", "Path", "AbsolutePath", "target_file", "filename"),
+			p.FilePath, p.Path,
+		)
+		rawTarget = cleanGatePathNoSymlinks(rawP)
 		target = canonicalizeGatePath(rawP)
 	case "webfetch", "websearch", "http", "fetch", "curl":
 		toolClass = "network"
 		target = extractStringKey(p.ToolInput, "url", "uri", "endpoint")
+		rawTarget = target
 	default:
 		if toolClass == "" {
 			toolClass = "unknown"
@@ -165,13 +271,16 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 				target = string(raw)
 			}
 		}
+		rawTarget = target
 	}
 	return normalizedGateAction{
-		Harness:   harness,
-		EventName: eventName,
-		ToolClass: toolClass,
-		RawTool:   rawTool,
-		Target:    target,
+		Harness:      harness,
+		EventName:    eventName,
+		ToolClass:    toolClass,
+		RawTool:      rawTool,
+		Target:       target,
+		RawTarget:    rawTarget,
+		ExtraTargets: extraTargets,
 	}
 }
 
@@ -185,10 +294,16 @@ func firstNonEmptyStr(vals ...string) string {
 }
 
 // isSelfProtectedGateTarget enforces an intrinsic pre-network fence preventing any agent from
-// reading, modifying, or exfiltrating its own credential/identity files or harness hook configs.
+// reading, modifying, or exfiltrating its own credential/identity files or harness hook configs
+// (checked against both symlink-resolved targets and raw/patch targets).
 func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath string) (bool, string) {
-	lowerTarget := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(act.Target), `\`, `/`))
-	if lowerTarget == "" {
+	candidates := make([]string, 0, 2+len(act.ExtraTargets))
+	for _, raw := range append([]string{act.Target, act.RawTarget}, act.ExtraTargets...) {
+		if norm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), `\`, `/`)); norm != "" {
+			candidates = append(candidates, norm)
+		}
+	}
+	if len(candidates) == 0 {
 		return false, ""
 	}
 	protectedPatterns := []string{
@@ -199,13 +314,17 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 		".gemini/settings.json",
 	}
 	for _, p := range []string{credPath, identityPath} {
-		if c := canonicalizeGatePath(p); c != "" {
-			protectedPatterns = append(protectedPatterns, strings.ToLower(c))
+		for _, c := range []string{canonicalizeGatePath(p), cleanGatePathNoSymlinks(p)} {
+			if c != "" {
+				protectedPatterns = append(protectedPatterns, strings.ToLower(c))
+			}
 		}
 	}
-	for _, pat := range protectedPatterns {
-		if pat != "" && strings.Contains(lowerTarget, pat) {
-			return true, fmt.Sprintf("self-protection fence blocked access to protected credential/hook path (%s)", pat)
+	for _, cand := range candidates {
+		for _, pat := range protectedPatterns {
+			if pat != "" && strings.Contains(cand, pat) {
+				return true, fmt.Sprintf("self-protection fence blocked access to protected credential/hook path (%s)", pat)
+			}
 		}
 	}
 	return false, ""
@@ -323,15 +442,17 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	}
 	effCred := firstNonEmptyStr(*credPath, defaultOutOfWorkspaceCredPath("agent"))
 
+	fallbackHarness := detectGateHarness(*clientFlag, gateHookPayload{})
 	rawIn, err := io.ReadAll(io.LimitReader(stdin, 2<<20))
 	if err != nil {
-		return cliExitError{Code: 2, Msg: fmt.Sprintf("read stdin: %v", err)}
+		return emitGateDecision(fallbackHarness, false, fmt.Sprintf("failed to read PreToolUse stdin (fail-closed): %v", err), "", stdout, stderr)
+	}
+	if len(bytesTrimSpace(rawIn)) == 0 {
+		return emitGateDecision(fallbackHarness, false, "empty PreToolUse payload on stdin (fail-closed)", "", stdout, stderr)
 	}
 	var payload gateHookPayload
-	if len(bytesTrimSpace(rawIn)) > 0 {
-		if err := json.Unmarshal(rawIn, &payload); err != nil {
-			return cliExitError{Code: 2, Msg: fmt.Sprintf("invalid PreToolUse JSON on stdin: %v", err)}
-		}
+	if err := json.Unmarshal(rawIn, &payload); err != nil {
+		return emitGateDecision(fallbackHarness, false, fmt.Sprintf("malformed PreToolUse JSON on stdin (fail-closed): %v", err), "", stdout, stderr)
 	}
 	act := normalizeGatePayload(*clientFlag, payload)
 

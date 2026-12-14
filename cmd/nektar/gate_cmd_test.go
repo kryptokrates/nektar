@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/kryptokrates/nektar/internal/bstack"
 	"github.com/kryptokrates/nektar/internal/chain"
+	"github.com/kryptokrates/nektar/internal/core"
 	"github.com/kryptokrates/nektar/internal/discovery"
 	"github.com/kryptokrates/nektar/internal/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
@@ -189,5 +192,155 @@ func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
 	})
 	if !strings.Contains(snipOut, "beforeShellExecution") || !strings.Contains(snipOut, ".config") || !strings.Contains(snipOut, "starterL0Rules") {
 		t.Fatalf("unexpected gate snippet output:\n%s", snipOut)
+	}
+}
+
+func TestGate3_SymlinkEvasionEditAliasesACLsAndMalformedStdin(t *testing.T) {
+	tmp := t.TempDir()
+	credsDir := filepath.Join(tmp, "secret-creds")
+	if err := os.MkdirAll(credsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	idPath := filepath.Join(credsDir, "bot.identity.json")
+	if _, err := wallet.CreateAgentIdentityFile(idPath, false); err != nil {
+		t.Fatal(err)
+	}
+	credPath := filepath.Join(credsDir, "bot.cred.json")
+	if err := os.WriteFile(credPath, []byte(`{"version":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 1. OS-aware ACL check: HardenSecretFileACL + VerifySecretFileACL + checkCredentialFileACL
+	// must pass cleanly on both Windows NTFS (SE_DACL_PROTECTED) and Unix (0600) with zero false-fails!
+	if err := core.HardenSecretFileACL(credPath); err != nil {
+		t.Fatalf("HardenSecretFileACL: %v", err)
+	}
+	if err := core.VerifySecretFileACL(credPath); err != nil {
+		t.Fatalf("VerifySecretFileACL: %v", err)
+	}
+	if err := checkCredentialFileACL(credPath); err != nil {
+		t.Fatalf("checkCredentialFileACL: %v", err)
+	}
+
+	// 2. Symlink evasion (direct file symlink AND symlinked/junctioned dir with not-yet-created target).
+	dirLink := filepath.Join(tmp, "work-link")
+	linkCreated := false
+	if err := os.Symlink(credsDir, dirLink); err == nil {
+		linkCreated = true
+	} else if runtime.GOOS == "windows" {
+		// Windows NTFS directory junctions work without SeCreateSymbolicLinkPrivilege!
+		if out, jErr := exec.Command("cmd", "/c", "mklink", "/J", dirLink, credsDir).CombinedOutput(); jErr == nil {
+			linkCreated = true
+		} else {
+			t.Logf("note: neither symlink nor junction available on this Windows host: %s", string(out))
+		}
+	}
+	if linkCreated {
+		// Reading an existing cred file through a symlinked directory MUST trip the self-protection fence!
+		evasiveRead := filepath.Join(dirLink, "bot.cred.json")
+		actRead := normalizeGatePayload("claude", gateHookPayload{
+			HookEventName: "PreToolUse",
+			ToolName:      "Read",
+			ToolInput:     map[string]any{"file_path": evasiveRead},
+		})
+		if blocked, _ := isSelfProtectedGateTarget(actRead, credPath, idPath); !blocked {
+			t.Fatalf("CRITICAL: symlinked read %q resolved to %q and bypassed self-protection fence!", evasiveRead, actRead.Target)
+		}
+		// Writing a NOT-YET-CREATED file inside a symlinked directory pointing to credsDir MUST also resolve parent!
+		evasiveWrite := filepath.Join(dirLink, "nonexistent-sub", "exfil.txt")
+		resolvedWrite := canonicalizeGatePath(evasiveWrite)
+		wantPrefix := canonicalizeGatePath(credsDir)
+		if !strings.HasPrefix(resolvedWrite, wantPrefix+"/") {
+			t.Fatalf("resolveGateSymlinks failed to resolve ancestor symlink: got %q, want prefix %q/", resolvedWrite, wantPrefix)
+		}
+	}
+	fileLink := filepath.Join(tmp, "tmp-link.txt")
+	if err := os.Symlink(credPath, fileLink); err == nil {
+		actFile := normalizeGatePayload("claude", gateHookPayload{
+			HookEventName: "PreToolUse",
+			ToolName:      "Read",
+			ToolInput:     map[string]any{"file_path": fileLink},
+		})
+		if blocked, _ := isSelfProtectedGateTarget(actFile, credPath, idPath); !blocked {
+			t.Fatalf("CRITICAL: direct file symlink %q -> %q bypassed self-protection fence!", fileLink, actFile.Target)
+		}
+	}
+
+	// 3. All harness patch/edit tool aliases MUST map to "file_write" (never slipping past file_write rules).
+	editAliases := []string{
+		"Write", "write_file", "write_to_file",
+		"Edit", "edit_file", "MultiEdit",
+		"StrReplace", "str_replace", "str_replace_editor",
+		"replace", "replace_file_content", "multi_replace_file_content",
+		"apply_patch", "patch", "NotebookEdit",
+	}
+	for _, alias := range editAliases {
+		act := normalizeGatePayload("claude", gateHookPayload{
+			HookEventName: "PreToolUse",
+			ToolName:      alias,
+			ToolInput:     map[string]any{"file_path": "../.env"},
+		})
+		if act.ToolClass != "file_write" {
+			t.Fatalf("tool alias %q mapped to %q, expected \"file_write\"", alias, act.ToolClass)
+		}
+		if act.Target != canonicalizeGatePath("../.env") {
+			t.Fatalf("tool alias %q target %q != canonical ../.env", alias, act.Target)
+		}
+	}
+	// apply_patch with inline patch headers targeting a protected credential file MUST be caught!
+	patchAct := normalizeGatePayload("codex", gateHookPayload{
+		HookEventName: "PreToolUse",
+		ToolName:      "apply_patch",
+		ToolInput: map[string]any{
+			"patch": "*** Begin Patch\n*** Update File: " + credPath + "\n@@\n*** End Patch\n",
+		},
+	})
+	if patchAct.ToolClass != "file_write" {
+		t.Fatalf("apply_patch mapped to %q, want file_write", patchAct.ToolClass)
+	}
+	if blocked, _ := isSelfProtectedGateTarget(patchAct, credPath, idPath); !blocked {
+		t.Fatalf("apply_patch targeting %q bypassed self-protection fence (target=%q)", credPath, patchAct.Target)
+	}
+
+	// 4. Empty AND malformed JSON stdin MUST fail closed across ALL 4 harnesses — even in -mode guardrail!
+	type harnessCase struct {
+		client    string
+		wantExit2 bool
+		wantSub   string
+	}
+	harnesses := []harnessCase{
+		{client: "claude", wantExit2: true, wantSub: `"permissionDecision":"deny"`},
+		{client: "codex", wantExit2: true, wantSub: `"permissionDecision":"deny"`},
+		{client: "cursor", wantExit2: false, wantSub: `"permission":"deny"`},
+		{client: "gemini", wantExit2: false, wantSub: `"decision":"deny"`},
+	}
+	badInputs := []struct {
+		name string
+		raw  string
+	}{
+		{"empty", ""},
+		{"whitespace", "   \r\n\t  "},
+		{"malformed_json", `{"hook_event_name": "PreToolUse", "tool_name": `},
+	}
+	for _, h := range harnesses {
+		for _, bi := range badInputs {
+			var outBuf, errBuf bytes.Buffer
+			err := runGatePreToolUse(
+				[]string{"-client", h.client, "-mode", "guardrail", "-credential", credPath},
+				strings.NewReader(bi.raw),
+				&outBuf,
+				&errBuf,
+			)
+			if h.wantExit2 {
+				var exitErr cliExitError
+				if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+					t.Fatalf("harness=%s input=%s: expected exit 2 fail-closed, got err=%v out=%s", h.client, bi.name, err, outBuf.String())
+				}
+			} else if err != nil {
+				t.Fatalf("harness=%s input=%s: expected clean exit 0 JSON deny, got err=%v out=%s", h.client, bi.name, err, outBuf.String())
+			}
+			if !strings.Contains(outBuf.String(), h.wantSub) {
+				t.Fatalf("harness=%s input=%s: stdout missing %s; got %s", h.client, bi.name, h.wantSub, outBuf.String())
+			}
+		}
 	}
 }

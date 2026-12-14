@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -304,5 +305,179 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	sigNext, _, _ := wallet.SignAgentIdentitySighash(agentIDPath, shNext)
 	if code, body := postCosign(propNext.UnsignedTxHex, hex.EncodeToString(sigNext)); code != http.StatusForbidden || !strings.Contains(body, "ERR_CREDENTIAL_REVOKED") {
 		t.Fatalf("revoked agent should return 403 ERR_CREDENTIAL_REVOKED, got %d: %s", code, body)
+	}
+}
+
+func TestGate2_VaultDustSighashAndAutomatonSplitBrainRecovery(t *testing.T) {
+	ctx := context.Background()
+	opWallet, opPub := newEphemeralProtoWallet(t)
+	app, _ := newTestAuthApp(t, Config{
+		OperatorPubKey: opPub,
+		ToolProfile:    "judge",
+	})
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+
+	agentIDPath := filepath.Join(t.TempDir(), "recovery-bot.identity.json")
+	agentPub, err := wallet.CreateAgentIdentityFile(agentIDPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentWallet, _, err := wallet.OpenAgentProtoWallet(agentIDPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, destPub := newEphemeralProtoWallet(t)
+	destPubBytes, _ := hex.DecodeString(destPub)
+	destAddrObj, _ := script.NewAddressFromPublicKeyHash(core.Hash160(destPubBytes), false)
+	destAddr := destAddrObj.AddressString
+	destLock, _ := contracts.P2PKHLockingScript(destAddrObj.PublicKeyHash)
+
+	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+		Shard:  "recovery",
+		Tier:   25,
+		Domain: "general",
+		Atoms: []string{
+			fmt.Sprintf(`can_spend_sats(%q, %q, 4500)`, agentPub, destAddr),
+			fmt.Sprintf(`can_spend_sats(%q, %q, 9550)`, agentPub, destAddr),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a 10,000-sat vault linked to a NOT-YET-DEPLOYED automaton ("delayed-auto") to simulate
+	// an automaton step failure right after the 2-of-2 vault spend broadcasts!
+	vaultRec, err := app.mem.CreateSpendVault(ctx, memory.CreateSpendVaultInput{
+		ID:          "recovery-v1",
+		Shard:       "recovery",
+		AgentPubHex: agentPub,
+		DepositSats: 10_000,
+		AutomatonID: "delayed-auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentKR, err := app.mem.IssueKeyRing(ctx, lattice.KeyRingRequest{
+		PrincipalPubHex: agentPub,
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          "recovery",
+			MinEpoch:       1,
+			MaxEpoch:       5,
+			AllowedTiers:   []int{0, 25},
+			AllowedDomains: []string{"general"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentAF := authhttp.New(agentWallet, authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
+	opAF := authhttp.New(opWallet, authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
+
+	postCosign := func(unsignedHex, sigHex string) (int, string) {
+		body, _ := json.Marshal(map[string]any{
+			"vaultId":       "recovery-v1",
+			"unsignedTxHex": unsignedHex,
+			"agentSigHex":   sigHex,
+			"keyRing":       agentKR,
+		})
+		resp, err := agentAF.Fetch(ctx, ts.URL+"/v1/vaults/recovery-v1/cosign", &authhttp.SimplifiedFetchRequestOptions{
+			Method:  http.MethodPost,
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    body,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+
+	// 1. Dust change check: 10,000 - 9,550 - 250 = 200 sats (< 546 dust floor) MUST fail in BOTH Prepare & Cosign!
+	if _, err := app.mem.PrepareVaultSpendProposal("recovery-v1", destAddr, 9550, 250); !errors.Is(err, memory.ErrVaultDustChange) {
+		t.Fatalf("PrepareVaultSpendProposal dust change: expected ErrVaultDustChange, got %v", err)
+	}
+	vaultLockBytes, _ := hex.DecodeString(vaultRec.LockingScriptHex)
+	vaultLock := script.Script(vaultLockBytes)
+	prevOut := &transaction.TransactionOutput{Satoshis: vaultRec.BalanceSats, LockingScript: &vaultLock}
+	dustTx := transaction.NewTransaction()
+	_ = dustTx.AddInputFrom(vaultRec.TxID, vaultRec.Vout, vaultRec.LockingScriptHex, vaultRec.BalanceSats, nil)
+	dustTx.AddOutput(&transaction.TransactionOutput{Satoshis: 9550, LockingScript: destLock})
+	dustTx.AddOutput(&transaction.TransactionOutput{Satoshis: 200, LockingScript: &vaultLock})
+	shDust, _ := contracts.CalcVaultInputSighash(dustTx, 0, prevOut)
+	sigDust, _, _ := wallet.SignAgentIdentitySighash(agentIDPath, shDust)
+	if code, body := postCosign(dustTx.Hex(), hex.EncodeToString(sigDust)); code != http.StatusBadRequest || !strings.Contains(body, "ERR_VAULT_DUST_CHANGE") {
+		t.Fatalf("dust change cosign: expected 400 ERR_VAULT_DUST_CHANGE, got %d: %s", code, body)
+	}
+
+	// 2. Non-0x41 sighash byte (0x42 SIGHASH_NONE|FORKID and 0xc1 ANYONECANPAY|FORKID) MUST be rejected!
+	prop, err := app.mem.PrepareVaultSpendProposal("recovery-v1", destAddr, 4500, 250)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, _ := hex.DecodeString(prop.SighashHex)
+	validSig, _, err := wallet.SignAgentIdentitySighash(agentIDPath, sh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, badFlag := range []byte{0x42, 0x43, 0xc1} {
+		badSig := append([]byte(nil), validSig...)
+		badSig[len(badSig)-1] = badFlag
+		if code, body := postCosign(prop.UnsignedTxHex, hex.EncodeToString(badSig)); code != http.StatusForbidden || !strings.Contains(body, "ERR_VAULT_PARTIAL_SIG") {
+			t.Fatalf("sighash flag 0x%02x should return 403 ERR_VAULT_PARTIAL_SIG, got %d: %s", badFlag, code, body)
+		}
+	}
+
+	// 3. Split-brain recovery: valid 4500-sat spend broadcasts & persists new change outpoint (5250 sats)
+	// even though linked automaton "delayed-auto" does not exist yet — queuing a retryable PendingAutomatonStep!
+	code, body := postCosign(prop.UnsignedTxHex, hex.EncodeToString(validSig))
+	if code != http.StatusOK {
+		t.Fatalf("expected 200 OK with pending automaton step, got %d: %s", code, body)
+	}
+	var res memory.CosignVaultSpendResult
+	if err := json.Unmarshal([]byte(body), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.TxID == "" || res.RemainingSats != 5250 || !res.AutomatonStepPending || res.AutomatonStepError == "" {
+		t.Fatalf("expected broadcast txid + 5250 remaining + automatonStepPending=true, got %+v", res)
+	}
+	persisted, err := app.mem.GetSpendVault("recovery-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.TxID != res.TxID || persisted.BalanceSats != 5250 || len(persisted.PendingAutomatonSteps) != 1 {
+		t.Fatalf("vault change UTXO or pending automaton step not persisted atomically: %+v", persisted)
+	}
+
+	// 4. Deploy "delayed-auto" now and replay pending steps via POST /v1/vaults/{id}/retry-automaton!
+	if _, err := app.mem.DeployAutomaton(ctx, memory.DeployAutomatonInput{
+		ID:           "delayed-auto",
+		Shard:        "recovery",
+		InitialState: "ARMED",
+		FinalStates:  []string{"SPENT"},
+		Rules:        []memory.AutomatonRuleSpec{{FromState: "ARMED", Symbol: "PROVEN:can_spend_sats", ToState: "SPENT"}},
+		LocalOnly:    true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rResp, err := opAF.Fetch(ctx, ts.URL+"/v1/vaults/recovery-v1/retry-automaton", &authhttp.SimplifiedFetchRequestOptions{
+		Method: http.MethodPost,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rRaw, _ := io.ReadAll(rResp.Body)
+	rResp.Body.Close()
+	if rResp.StatusCode != http.StatusOK {
+		t.Fatalf("retry-automaton HTTP %d: %s", rResp.StatusCode, rRaw)
+	}
+	afterVault, err := app.mem.GetSpendVault("recovery-v1")
+	if err != nil || len(afterVault.PendingAutomatonSteps) != 0 {
+		t.Fatalf("expected PendingAutomatonSteps drained to 0, got %+v err=%v", afterVault, err)
+	}
+	autoRec, err := app.mem.GetAutomaton("delayed-auto")
+	if err != nil || autoRec.CurrentLabel != "SPENT" || autoRec.StepCount != 1 {
+		t.Fatalf("expected delayed-auto advanced to SPENT after retry, got %+v err=%v", autoRec, err)
 	}
 }

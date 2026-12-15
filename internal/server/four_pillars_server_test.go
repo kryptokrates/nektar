@@ -126,7 +126,7 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GroundedAnswer: %v", err)
 	}
-	if !strings.HasPrefix(ga.VerifyURL, "https://verify.nektar.run/#nektarr1.") {
+	if !strings.HasPrefix(ga.VerifyURL, "https://nektar.run/verify#nektarr1.") {
 		t.Fatalf("expected fragment-preserving universal verifyUrl, got %q", ga.VerifyURL)
 	}
 

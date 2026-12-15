@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -351,6 +352,11 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	if (ver == nil || !ver.OK) && strings.HasPrefix(tok, "nektarr1.") && (isAuthed || core.IsStrictDirectLoopback(r)) {
+		if compVer := a.tryVerifyCompanionReceipt(r.Context(), tok); compVer != nil && compVer.OK {
+			ver = compVer
+		}
+	}
 	if a.denyList != nil && ver != nil {
 		if reason, blocked := a.denyList.Check(policy.DenyKindSHA256, ver.ReceiptHash); blocked {
 			a.denyList.WriteHTTP451(w, reason)
@@ -405,6 +411,44 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.writeVerifyReceiptJSONWithAsOf(w, ver, asOfBlock)
+}
+
+func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory.ReceiptVerification {
+	if a.mem == nil || a.mem.Chain() == nil {
+		return nil
+	}
+	netName := strings.ToLower(strings.TrimSpace(a.mem.Chain().Network()))
+	if netName == "" || netName == "memory" || netName == "regtest" {
+		return nil
+	}
+	target, compTok := a.resolveCompanionMemoryTarget()
+	if target == nil {
+		return nil
+	}
+	body, _ := json.Marshal(map[string]string{"token": tok})
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodPost, target.String()+"/v1/verify", bytes.NewReader(body))
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if compTok != "" {
+		req.Header.Set("Authorization", "Bearer "+compTok)
+	}
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var out memory.ReceiptVerification
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out); err != nil || !out.OK {
+		return nil
+	}
+	return &out
 }
 
 func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *memory.AuditBundle, receiptHash string) bool {

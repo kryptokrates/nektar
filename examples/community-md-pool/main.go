@@ -162,7 +162,7 @@ func run(ctx context.Context) error {
 			if vr != nil {
 				reason = vr.Reason
 			}
-			return fmt.Errorf("%s: offline verifycore rejected receipt (err=%v reason=%s)", tc.Label, err, reason)
+			return fmt.Errorf("%s: offline verifycore rejected receipt (err=%w reason=%s)", tc.Label, err, reason)
 		}
 		fmt.Printf("  %-80s -> %-10s (offline verify=OK)\n", tc.Label, res.Verdict)
 	}
@@ -178,7 +178,7 @@ func run(ctx context.Context) error {
 		if zvr != nil {
 			reason = zvr.Reason
 		}
-		return fmt.Errorf("offline Law Book .zip verify failed (err=%v reason=%s)", err, reason)
+		return fmt.Errorf("offline Law Book .zip verify failed (err=%w reason=%s)", err, reason)
 	}
 	fmt.Printf("\nSigned Law Book .zip exported (%d bytes) & verified 100%% offline (OK=%v)\n", len(zipBytes), zvr.OK)
 	return nil

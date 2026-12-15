@@ -97,8 +97,22 @@ func startMemoryCompanionAuto(parentCtx context.Context, opts serveOptions, netN
 }
 
 func isHTTPReachable(rawURL string, timeout time.Duration) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil) // #nosec G704 -- loopback-only health check
+	if err != nil {
+		return false
+	}
 	c := &http.Client{Timeout: timeout}
-	resp, err := c.Get(rawURL)
+	resp, err := c.Do(req) // #nosec G704 -- loopback-only health check
 	if err != nil {
 		return false
 	}

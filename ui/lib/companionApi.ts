@@ -68,7 +68,7 @@ export interface CompanionClient {
   oneClick: boolean
 }
 
-export interface CompanionDoorEntry {
+interface CompanionDoorEntry {
   name: string
   vault: string
   uri: string
@@ -132,14 +132,14 @@ export interface CompanionFV5Result {
   tightenClass?: 'allow_normal' | 'confirm' | 'escalate' | 'stop' | string
 }
 
-export interface CompanionILangValidationIssue {
+interface CompanionILangValidationIssue {
   line?: number
   severity: 'error' | 'warning' | string
   code: string
   message: string
 }
 
-export interface CompanionILangJudgeBlock {
+interface CompanionILangJudgeBlock {
   version: string
   vector: Record<string, number>
   mode: string
@@ -149,7 +149,7 @@ export interface CompanionILangJudgeBlock {
   modeMatch: boolean
 }
 
-export interface CompanionILangProgressEntry {
+interface CompanionILangProgressEntry {
   phase?: string
   status?: string
   done?: string[]

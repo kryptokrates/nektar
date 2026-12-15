@@ -314,7 +314,7 @@ type KeyLifecycleState = {
   events: KeyLifecycleEvent[]
 }
 
-export type MemoryModality = 'fact' | 'hypothesis' | 'obligation'
+type MemoryModality = 'fact' | 'hypothesis' | 'obligation'
 type ProofMode = 'exact' | 'derivation' | 'formal_derivation'
 
 type DecisionChainEntry = {
@@ -355,7 +355,7 @@ type TrustReportSummary = {
   combinedPolicyHash?: string
 }
 
-export type FeedFragment = {
+type FeedFragment = {
   shard: string
   seq: number
   hdp: string
@@ -1364,7 +1364,7 @@ type VerifiedSpan = {
   kind?: 'verbatim' | 'paraphrase' | 'derived' | string
 }
 
-export type CitedSource = {
+type CitedSource = {
   index: number
   shard: string
   seq: number

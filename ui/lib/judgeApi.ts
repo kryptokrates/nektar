@@ -834,7 +834,7 @@ export const decideEscalation = (id: string, approve: boolean, note?: string) =>
 export const getCapabilityManifest = () =>
   reqJSON<CapabilityManifestDoc>('/v1/capabilities/manifest')
 
-export interface ILangCompiledUnit {
+interface ILangCompiledUnit {
   sourceSha256: string
   assertions?: CanonicalAssertionInput[]
   groundAtomsL0?: string[]
@@ -846,7 +846,7 @@ export interface ILangCompiledUnit {
   blockCount: number
 }
 
-export interface ILangFV5Verdict {
+interface ILangFV5Verdict {
   mode: string
   step: string
   decidingDim?: string

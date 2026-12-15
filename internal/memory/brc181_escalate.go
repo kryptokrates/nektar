@@ -240,9 +240,10 @@ func (s *Service) DecideBRC181Escalation(ctx context.Context, id string, approve
 	if !approve {
 		title := "Declined by Operator"
 		detail := "An operator explicitly declined this escalated spend request. No funds were moved and it will not retry automatically."
-		if rec.Kind == "door_unlock" {
+		switch rec.Kind {
+		case "door_unlock":
 			detail = "An operator explicitly declined this escalated door unlock request. The secret remained sealed in bsecret://."
-		} else if rec.Kind == "ilang_judge" {
+		case "ilang_judge":
 			detail = "An operator explicitly declined this escalated iLang judgment referral. No PROVEN receipt was issued."
 		}
 		fail := core.NewPermissionDeniedFailure(

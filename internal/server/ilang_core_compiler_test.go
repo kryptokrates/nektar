@@ -267,6 +267,9 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		QueryAtom:       `can_spend_sats("agent-1", "1DestAddr", 4000)`,
 		ILangJudgeBlock: m5Block,
 	})
+	if code != http.StatusOK {
+		t.Fatalf("second M5 retry HTTP %d: %s", code, raw)
+	}
 	var m5SecondRetry memory.AdjudicateResult
 	_ = json.Unmarshal(raw, &m5SecondRetry)
 	if m5SecondRetry.Verdict != "DENIED" || !m5SecondRetry.ILangEscalated {

@@ -261,7 +261,7 @@ func (s *Service) SyncVerifiedSpaceILang(ctx context.Context, in SyncSpaceILangI
 	})
 	if cErr != nil {
 		if strings.Contains(cErr.Error(), "BRC-100") || strings.Contains(cErr.Error(), "provenance") || strings.Contains(cErr.Error(), "unsigned") || strings.Contains(cErr.Error(), "quarantined") {
-			return nil, fmt.Errorf("%w: %v", ErrProvenanceSignatureRequired, cErr)
+			return nil, fmt.Errorf("%w: %w", ErrProvenanceSignatureRequired, cErr)
 		}
 		return nil, cErr
 	}

@@ -40,6 +40,11 @@ www.nektar.run {
 	redir https://nektar.run{uri} permanent
 }
 
+verify.nektar.run {
+	import security_headers
+	redir https://nektar.run/verify{uri} permanent
+}
+
 nektar.run {
 	import security_headers
 	log {

@@ -267,7 +267,17 @@ export interface VerifyResultPayload {
   signerHandle?: string
   handleVerified?: boolean
   signatureVerified?: boolean
+  receiptAnchored?: boolean
+  citationsVerified?: number
   truthNote?: string
+  receipt?: {
+    answer?: string
+    issuerPub?: string
+    timestamp?: number
+    checkResult?: string
+    groundingTier?: string
+    fragmentRefs?: Array<{ shard: string; seq: number }>
+  }
   adjudication?: AdjudicationTransition
   compiledOutput?: CompiledOutput
   independentReplay?: {

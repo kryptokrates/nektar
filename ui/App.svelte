@@ -237,6 +237,7 @@
       if (themePref === 'system') resolvedTheme = applyTheme('system')
     })
     window.addEventListener('popstate', applyLocationRoute)
+    window.addEventListener('hashchange', applyLocationRoute)
     window.addEventListener('keydown', handleGlobalKeydown)
     void (async () => {
       authMode = await fetchAuthMode()
@@ -256,6 +257,7 @@
     eventSource = null
     if (typeof window !== 'undefined') {
       window.removeEventListener('popstate', applyLocationRoute)
+      window.removeEventListener('hashchange', applyLocationRoute)
       window.removeEventListener('keydown', handleGlobalKeydown)
     }
   })
@@ -280,7 +282,7 @@
   onchange={handleGlobalImportZip}
 />
 
-{#if needsAuth}
+{#if needsAuth && lens !== 'verify'}
   <AuthGate
     {authMode}
     onUnlocked={() => {

@@ -81,7 +81,16 @@
         result = { ok: mdRes.ok, verdict: mdRes.verdict, reason: mdRes.reason, truthNote: mdRes.truthNote }
       } else {
         resultKind = 'token'
-        result = await verifyReceiptTokenHTTP(clean)
+        let res = await verifyReceiptTokenHTTP(clean)
+        if (!res.ok && clean.startsWith('nektarr1.')) {
+          try {
+            const comp = (await companionApi.verifyToken(clean)) as unknown as VerifyResultPayload
+            if (comp && comp.ok) res = comp
+          } catch {
+            // Companion optional; keep primary Judge verification result
+          }
+        }
+        result = res
       }
     } catch (e) {
       result = { ok: false, verdict: 'red', reason: e instanceof Error ? e.message : String(e) }
@@ -231,14 +240,19 @@
 
   const fourChecks = $derived.by(() => {
     if (!result || !result.ok) return []
+    const pub = result.issuerPub || result.receipt?.issuerPub || ''
     const author =
       result.signerHandle ||
       result.manifest?.issuerHandle ||
-      (result.issuerPub ? `key ${shortHash(result.issuerPub)}` : 'verified issuer key')
+      (pub ? `key ${shortHash(pub)}` : 'verified issuer key')
     const anchored =
       result.verdict === 'green' ||
+      Boolean(result.receiptAnchored) ||
       Boolean(result.adjudication?.anchorTxid)
-    const ts = result.adjudication?.timestampMs || (result.manifest?.createdAt ? result.manifest.createdAt * 1000 : 0)
+    const ts =
+      result.adjudication?.timestampMs ||
+      (result.receipt?.timestamp ? result.receipt.timestamp * 1000 : 0) ||
+      (result.manifest?.createdAt ? result.manifest.createdAt * 1000 : 0)
     const timeNote = ts ? `${formatDateShort(ts)} at ${formatTimeShort(ts)}` : 'Verified'
     return [
       { ok: true, text: `Signature matches ${author}` },
@@ -376,6 +390,10 @@
               {#if result.adjudicationVerdict}
                 ({result.adjudicationVerdict === 'PROVEN' ? 'Approved' : result.adjudicationVerdict === 'DENIED' ? 'Blocked' : 'Not Enough Proof'})
               {/if}
+            </p>
+          {:else if result.receipt?.answer}
+            <p class="mt-2 mb-0 text-[14px] font-medium text-[var(--ink)]">
+              Verified record: {result.receipt.answer}
             </p>
           {/if}
         </div>

@@ -369,5 +369,10 @@ export const companionApi = {
     companionJSON<{ ok: boolean; verdict: string; kind?: string; reason?: string; truthNote?: string }>(
       '/v1/companion/memory/verify',
       { method: 'POST', body: JSON.stringify({ markdown }) }
+    ),
+  verifyToken: (token: string) =>
+    companionJSON<Record<string, unknown>>(
+      '/v1/companion/memory/verify',
+      { method: 'POST', body: JSON.stringify({ token }) }
     )
 }

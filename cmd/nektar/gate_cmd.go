@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -511,7 +512,8 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	if err != nil {
 		return emitGateDecision(fallbackHarness, false, fmt.Sprintf("failed to read PreToolUse stdin (fail-closed): %v", err), "", stdout, stderr)
 	}
-	if len(bytesTrimSpace(rawIn)) == 0 {
+	rawIn = bytes.TrimPrefix(rawIn, []byte{0xEF, 0xBB, 0xBF})
+	if len(bytes.TrimSpace(rawIn)) == 0 {
 		return emitGateDecision(fallbackHarness, false, "empty PreToolUse payload on stdin (fail-closed)", "", stdout, stderr)
 	}
 	var payload gateHookPayload
@@ -565,10 +567,6 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	default:
 		return emitGateDecision(act.Harness, false, fmt.Sprintf("unexpected Judge verdict %q (fail-closed)", verdict), rcptTok, stdout, stderr)
 	}
-}
-
-func bytesTrimSpace(b []byte) []byte {
-	return []byte(strings.TrimSpace(string(b)))
 }
 
 func cmdGateSnippet(args []string) error {

@@ -204,3 +204,92 @@ func TestR2KeylessKeyRingMathematicalIsolationAndMonotonicity(t *testing.T) {
 		t.Fatal("expected non-nil TieredRulesDAG and ShardABoxIndex in KeylessEvalResult")
 	}
 }
+
+func TestMixedCustodyShardSkipsForeignRecordsAndFailsClosedOnTamper(t *testing.T) {
+	ctx := context.Background()
+	oldSvc, _ := newTestMemoryService(t)
+	newSvc, _ := newTestMemoryService(t)
+
+	if _, err := oldSvc.AssertFact(ctx, AssertFactInput{
+		Shard:  "default",
+		Tier:   25,
+		Domain: "general",
+		Atoms:  []string{`legacy_embedded_fact("old")`},
+	}); err != nil {
+		t.Fatalf("oldSvc AssertFact: %v", err)
+	}
+	if _, err := newSvc.AssertFact(ctx, AssertFactInput{
+		Shard:  "default",
+		Tier:   0,
+		Domain: "general",
+		Atoms:  []string{`desktop_fact("active")`},
+	}); err != nil {
+		t.Fatalf("newSvc AssertFact: %v", err)
+	}
+
+	oldFacts, _, _, err := oldSvc.LoadEncryptedLawBookRecords(ctx, "default", 0)
+	if err != nil || len(oldFacts) != 1 {
+		t.Fatalf("oldSvc LoadEncryptedLawBookRecords: len=%d err=%v", len(oldFacts), err)
+	}
+	newFacts, _, manifests, err := newSvc.LoadEncryptedLawBookRecords(ctx, "default", 0)
+	if err != nil || len(newFacts) != 1 {
+		t.Fatalf("newSvc LoadEncryptedLawBookRecords: len=%d err=%v", len(newFacts), err)
+	}
+	// Combine historical embedded-wallet record + active BSV Desktop record in one mixed-custody shard!
+	mixedFacts := []SealedLawBookRecord{oldFacts[0], newFacts[0]}
+
+	ownerKR, err := newSvc.IssueOwnerKeyRing(ctx, "default", 1, 1, []int{0, 25}, []string{"general"})
+	if err != nil {
+		t.Fatalf("newSvc IssueOwnerKeyRing: %v", err)
+	}
+
+	// 1. Modern KeyRing carrying CounterpartyPub cleanly skips old embedded record and proves desktop_fact("active")!
+	res, err := EvaluateLawBookWithKeyRing(KeylessEvalInput{
+		Shard:                "default",
+		KeyRing:              ownerKR,
+		ExpectedIssuerPubHex: ownerKR.IssuerPubHex,
+		Manifests:            manifests,
+		FactRecords:          mixedFacts,
+		QueryAtom:            `desktop_fact("active")`,
+	})
+	if err != nil || !res.Entailed {
+		t.Fatalf("expected mixed-custody evaluation to succeed and prove desktop_fact: res=%+v err=%v", res, err)
+	}
+
+	// 2. Legacy pre-CounterpartyPub KeyRing (CounterpartyPub cleared) ALSO cleanly skips foreign-signer old record!
+	legacyKR := *ownerKR
+	legacyKR.Grants = append([]lattice.ClearanceGrant(nil), ownerKR.Grants...)
+	legacyKR.Grants[0].CounterpartyPub = ""
+	resLegacy, err := EvaluateLawBookWithKeyRing(KeylessEvalInput{
+		Shard:                "default",
+		KeyRing:              &legacyKR,
+		ExpectedIssuerPubHex: legacyKR.IssuerPubHex,
+		Manifests:            manifests,
+		FactRecords:          mixedFacts,
+		QueryAtom:            `desktop_fact("active")`,
+	})
+	if err != nil || !resLegacy.Entailed {
+		t.Fatalf("expected legacy KeyRing mixed-custody evaluation to succeed: res=%+v err=%v", resLegacy, err)
+	}
+
+	// 3. Tampering 1 byte of the active-custody record MUST STILL FAIL CLOSED!
+	tamperedNew := newFacts[0]
+	envCopy := *tamperedNew.Envelope
+	ctBytes, dErr := hex.DecodeString(envCopy.Ciphertext)
+	if dErr != nil || len(ctBytes) == 0 {
+		t.Fatalf("decode ciphertext: %v", dErr)
+	}
+	ctBytes[0] ^= 0xff
+	envCopy.Ciphertext = hex.EncodeToString(ctBytes)
+	tamperedNew.Envelope = &envCopy
+	if _, err := EvaluateLawBookWithKeyRing(KeylessEvalInput{
+		Shard:                "default",
+		KeyRing:              ownerKR,
+		ExpectedIssuerPubHex: ownerKR.IssuerPubHex,
+		Manifests:            manifests,
+		FactRecords:          []SealedLawBookRecord{oldFacts[0], tamperedNew},
+		QueryAtom:            `desktop_fact("active")`,
+	}); err == nil {
+		t.Fatal("SECURITY FAILURE: tampered active-custody record did not fail closed!")
+	}
+}

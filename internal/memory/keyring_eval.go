@@ -466,6 +466,30 @@ func openSealedLawBookRecord(rec SealedLawBookRecord, kr *lattice.KeyRing, manif
 	return openSealedLawBookRecordChecked(rec, kr, manifests, nil)
 }
 
+// isLegacyForeignCustodyEnvelope handles pre-CounterpartyPub KeyRings (where gr.CounterpartyPub is empty)
+// encountering historical records written under an earlier wallet custody key (different SignerPub != kr.IssuerPubHex).
+// For all KeyRings carrying CounterpartyPub, lattice.OpenWithKeyRing enforces counterparty scope directly.
+func isLegacyForeignCustodyEnvelope(rec SealedLawBookRecord, kr *lattice.KeyRing) bool {
+	if rec.Envelope == nil || kr == nil || len(rec.Provenance) == 0 {
+		return false
+	}
+	issuer := strings.TrimSpace(kr.IssuerPubHex)
+	if issuer == "" {
+		return false
+	}
+	for i := range kr.Grants {
+		gr := &kr.Grants[i]
+		if gr.Scope.Shard == rec.Envelope.Shard && strings.TrimSpace(gr.CounterpartyPub) != "" {
+			return false
+		}
+	}
+	prov, err := core.ParseProvenance(rec.Provenance)
+	if err != nil || strings.TrimSpace(prov.SignerPub) == "" {
+		return false
+	}
+	return !strings.EqualFold(strings.TrimSpace(prov.SignerPub), issuer)
+}
+
 func openSealedLawBookRecordChecked(
 	rec SealedLawBookRecord,
 	kr *lattice.KeyRing,
@@ -486,6 +510,9 @@ func openSealedLawBookRecordChecked(
 	case rec.Envelope != nil:
 		p, ok, err := lattice.OpenWithKeyRing(rec.Envelope, kr, manifests)
 		if err != nil {
+			if isLegacyForeignCustodyEnvelope(rec, kr) {
+				return nil, false, nil
+			}
 			return nil, false, err
 		}
 		if !ok {

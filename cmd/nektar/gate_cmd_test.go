@@ -486,4 +486,18 @@ func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
 	if !errors.As(err4, &exit4) || exit4.Code != 2 || !strings.Contains(out4, "self-protection fence") {
 		t.Fatalf("expected self-protection fence on .hermes/config.yaml, got err=%v out=%s", err4, out4)
 	}
+
+	// 5. UTF-8 BOM prefix on stdin (common on Windows PowerShell 5.1 pipes) MUST be stripped cleanly!
+	bomPayload, _ := json.Marshal(map[string]any{
+		"hook_event_name": "pre_tool_call",
+		"tool_name":       "terminal",
+		"args":            map[string]any{"command": "git status"},
+	})
+	var bomOut, bomErr bytes.Buffer
+	if err := runGatePreToolUse(
+		[]string{"-client", "hermes", "-mode", "strict", "-credential", credPath},
+		bytes.NewReader(append([]byte{0xEF, 0xBB, 0xBF}, bomPayload...)), &bomOut, &bomErr,
+	); err != nil || !strings.Contains(bomOut.String(), `"action":"allow"`) {
+		t.Fatalf("expected UTF-8 BOM stdin to be parsed cleanly -> allow, got err=%v out=%s stderr=%s", err, bomOut.String(), bomErr.String())
+	}
 }

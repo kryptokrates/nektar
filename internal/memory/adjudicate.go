@@ -60,6 +60,12 @@ type AdjudicateResult struct {
 	Verdict           core.AdjudicationVerdict    `json:"verdict"`
 	QueryAtom         string                      `json:"queryAtom"`
 	Shard             string                      `json:"shard"`
+	ReceiptToken      string                      `json:"receiptToken"`
+	ProofToken        string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
+	ProofTokenError   string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
+	AttestationOnly   bool                        `json:"attestationOnly,omitempty"`
+	HonestyNote       string                      `json:"honestyNote,omitempty"`
+	TruthNote         string                      `json:"truthNote"`
 	AtAnchor          int64                       `json:"atAnchor"`
 	DerivedTier       int                         `json:"derivedTier"`
 	PartiallyRedacted bool                        `json:"partiallyRedacted,omitempty"`
@@ -80,14 +86,8 @@ type AdjudicateResult struct {
 	ILangEscalated    bool                        `json:"ilangEscalated,omitempty"`
 	EscalationID      string                      `json:"escalationId,omitempty"`
 	Failure           *core.FailurePresentation   `json:"failure,omitempty"`
-	ReceiptToken     string                      `json:"receiptToken"`
-	ProofToken       string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
-	ProofTokenError  string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
-	Receipt          reasoning.Receipt           `json:"receipt"`
-	Bundle           *verifycore.AuditBundle     `json:"bundle,omitempty"`
-	AttestationOnly  bool                        `json:"attestationOnly,omitempty"`
-	HonestyNote      string                      `json:"honestyNote,omitempty"`
-	TruthNote        string                      `json:"truthNote"`
+	Receipt           reasoning.Receipt           `json:"receipt"`
+	Bundle            *verifycore.AuditBundle     `json:"bundle,omitempty"`
 }
 
 // ListAdjudicationTransitions returns the shard's ordered v2 AdjudicationTransition audit ledger.

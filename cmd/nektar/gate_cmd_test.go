@@ -500,4 +500,31 @@ func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
 	); err != nil || !strings.Contains(bomOut.String(), `"action":"allow"`) {
 		t.Fatalf("expected UTF-8 BOM stdin to be parsed cleanly -> allow, got err=%v out=%s stderr=%s", err, bomOut.String(), bomErr.String())
 	}
+
+	// 6. Payloads containing Mangle rule syntax (`:-`, `|>`, escaped quotes — e.g. mcp__nektar__commit_rule)
+	// MUST NOT trigger HTTP 400 malformed queryAtom in guardrail mode, while `rm -rf` with `:-` MUST STILL BE BLOCKED!
+	commitRulePayload, _ := json.Marshal(map[string]any{
+		"hook_event_name": "pre_tool_call",
+		"tool_name":       "mcp__nektar__commit_rule",
+		"args": map[string]any{
+			"ledger": "hermes-ops",
+			"rules":  []string{`can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "buyer"), :le(Amt, 500).`},
+		},
+	})
+	var crOut, crErr bytes.Buffer
+	if err := runGatePreToolUse(
+		[]string{"-client", "hermes", "-mode", "guardrail", "-credential", credPath},
+		bytes.NewReader(commitRulePayload), &crOut, &crErr,
+	); err != nil || !strings.Contains(crOut.String(), `"action":"allow"`) || !strings.Contains(crOut.String(), `"receipt":"nektarr1.`) {
+		t.Fatalf("expected commit_rule with `:-` to pass guardrail cleanly with receipt, got err=%v out=%s stderr=%s", err, crOut.String(), crErr.String())
+	}
+	smuggledRm, errSmug := runHermes(map[string]any{
+		"hook_event_name": "pre_tool_call",
+		"tool_name":       "terminal",
+		"args":            map[string]any{"command": "rm -rf /tmp/victim # :- |>"},
+	})
+	var exitSmug cliExitError
+	if !errors.As(errSmug, &exitSmug) || exitSmug.Code != 2 || !strings.Contains(smuggledRm, `"action":"block"`) || !strings.Contains(smuggledRm, `"receipt":"nektarr1.`) {
+		t.Fatalf("SECURITY FAILURE: `rm -rf` with `:- |>` was not blocked with receipt! err=%v out=%s", errSmug, smuggledRm)
+	}
 }

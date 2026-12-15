@@ -24,7 +24,7 @@ import (
 type MCPAssertFactInput struct {
 	Ledger     string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Tier       int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0=public/prohibitions, 25=standard, 80=restricted)"`
-	Domain     string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: default)"`
+	Domain     string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path       string                    `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
 	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms (raw prose is rejected)"`
 	Assertions  []core.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions validated against predicate_schema/3"`
@@ -39,7 +39,7 @@ type MCPCommitRuleInput struct {
 	Ledger   string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Kind     string                    `json:"kind,omitempty" jsonschema:"rules (default: tier-sealed Horn clauses) | policy (v2 PolicyDAG)"`
 	Tier     int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier for Horn clauses (0..100)"`
-	Domain   string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: default)"`
+	Domain   string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path     string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
 	Name     string                    `json:"name,omitempty" jsonschema:"Optional PolicyDAG name when kind=policy"`
 	Rules       []string                  `json:"rules,omitempty" jsonschema:"Stratified Mangle Horn clauses or PolicyDAG permit/forbid rules"`
@@ -67,6 +67,7 @@ type MCPAdjudicateInput struct {
 	Delegations          []reasoning.Delegation   `json:"delegations,omitempty" jsonschema:"Optional §16 multi-agent signed Delegation records"`
 	ConsensusTimeMS      int64                    `json:"consensusTimeMs,omitempty" jsonschema:"Optional consensus timestamp in unix ms"`
 	MaxDisclosedTier     *int                     `json:"maxDisclosedTier,omitempty" jsonschema:"Optional disclosure tier ceiling; higher-tier citations embed CLKA SealedEnvelopes"`
+	IncludeBundle        bool                     `json:"includeBundle,omitempty" jsonschema:"Include full standalone .receipt.json AuditBundle inline (default: false to keep MCP responses compact; receiptToken is always persisted for verify)"`
 }
 
 type MCPLedgerInput struct {
@@ -200,6 +201,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	if err != nil {
 		return nil, err
 	}
+	exportBundle := in.IncludeBundle
 	adjIn := memory.AdjudicateInput{
 		Shard:                in.Ledger,
 		QueryAtom:            in.QueryAtom,
@@ -216,6 +218,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		Delegations:          in.Delegations,
 		ConsensusTimeMS:      in.ConsensusTimeMS,
 		MaxDisclosedTier:     in.MaxDisclosedTier,
+		ExportBundle:         &exportBundle,
 	}
 	if auth, ok := CallerAuthFromContext(ctx); ok && isDelegatedBRC104Agent(auth) {
 		adjIn.RequireExplicitKeyRing = true

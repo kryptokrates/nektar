@@ -105,6 +105,14 @@ func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
 	}
 	if tc, ok := adjRes.Content[0].(*mcp.TextContent); !ok || !strings.Contains(tc.Text, `"PROVEN"`) {
 		t.Fatalf("expected PROVEN from MCP adjudicate, got %+v", adjRes.Content)
+	} else {
+		idx := strings.Index(tc.Text, `"receiptToken"`)
+		if idx < 0 || idx > 400 || !strings.Contains(tc.Text, `nektarr1.`) {
+			t.Fatalf("expected compact MCP adjudicate to place receiptToken near top (<=400B), idx=%d len=%d", idx, len(tc.Text))
+		}
+		if strings.Contains(tc.Text, `"bundle":`) {
+			t.Fatalf("expected default MCP adjudicate to omit inline AuditBundle unless includeBundle=true, len=%d", len(tc.Text))
+		}
 	}
 
 	// 3. Test REST /v1/adjudicate BRC-105 HTTP 402 paywall -> 200 with checkout token!

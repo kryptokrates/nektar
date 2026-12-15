@@ -14,8 +14,8 @@ import (
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
 const (
@@ -32,7 +32,8 @@ const (
 	brc181VectorEDigest = "133f839214bff451e3ea39eed0ae8c95c74dbe965fb3bf39f981e8358f498efe"
 )
 
-func i64(v int64) *int64 { return &v }
+//go:fix inline
+func i64(v int64) *int64 { return new(v) }
 
 // testSignWithScalar424242 derives the throwaway BRC-181 test key (private scalar 424242) for test-only signing.
 func testSignWithScalar424242(t *testing.T) (string, func([]byte) ([]byte, error)) {
@@ -272,15 +273,13 @@ func TestBRC181OfficialVectorDConcurrencyRollbackAndFeeRegimes(t *testing.T) {
 		usedCoins  = make(map[string]int)
 	)
 	for range 300 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			v := alConc.CheckAndReserve(spendpolicy.ActionRequest{
 				Origin:  "agent1",
 				Outputs: []spendpolicy.ActionOutput{{Satoshis: i64(100), LockingScript: allowP2PKH}},
 			}, func(reserved map[string]bool) (*spendpolicy.BuildTxResult, error) {
 				// Pick the lowest non-reserved coin (simulating shared UTXO pool contention).
-				for i := int64(0); i < 500; i++ {
+				for i := range int64(500) {
 					cid := fmt.Sprintf("utxo:%d", i)
 					if !reserved[cid] {
 						coinCursor.Add(1)
@@ -303,7 +302,7 @@ func TestBRC181OfficialVectorDConcurrencyRollbackAndFeeRegimes(t *testing.T) {
 				coinMu.Unlock()
 				_ = v.Reservation.Commit("tx-conc")
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if approvals.Load() != 10 || alConc.Snapshot(0).SpentTotal != 1000 {

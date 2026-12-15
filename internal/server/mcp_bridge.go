@@ -426,21 +426,6 @@ func verifyDaemonNetworkMatch(hc *http.Client, daemonURL, expectedNet string) er
 	return nil
 }
 
-// RunStdioBridge proxies newline-delimited JSON-RPC stdio (stdin -> stdout) to a live daemon's
-// Streamable HTTP `/mcp` endpoint so Claude Code, Cursor, Codex, and Hermes share one daemon seamlessly.
-func RunStdioBridge(ctx context.Context, daemonURL, bearerToken string, in io.Reader, out io.Writer) error {
-	return RunStdioBridgeForNetwork(ctx, daemonURL, bearerToken, os.Getenv("NEKTAR_NETWORK"), in, out)
-}
-
-// RunStdioBridgeForNetwork proxies stdio MCP JSON-RPC while strictly enforcing expectedNetwork against `/v1/health`.
-func RunStdioBridgeForNetwork(ctx context.Context, daemonURL, bearerToken, expectedNetwork string, in io.Reader, out io.Writer) error {
-	return RunStdioBridgeWithOptions(ctx, StdioBridgeOptions{
-		DaemonURL:       daemonURL,
-		BearerToken:     bearerToken,
-		ExpectedNetwork: expectedNetwork,
-	}, in, out)
-}
-
 func injectBridgeDefaultKeyRing(line string, kr *lattice.KeyRing) string {
 	if kr == nil || !strings.Contains(line, `"tools/call"`) {
 		return line

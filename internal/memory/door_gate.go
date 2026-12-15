@@ -19,14 +19,14 @@ import (
 )
 
 const (
-	doorPinnedOwnerPrefix    = "door_pinned_owner_pub_v1:"
-	doorHandoffMinSeqPrefix  = "door_handoff_min_seq_v1:"
-	doorLatestSMTRootPrefix  = "door_latest_smt_root_v1:"
-	doorActiveGrantPrefix    = "door_active_grant_v1:"
-	doorConsumedOTPPrefix    = "door_consumed_otp_v1:"
-	doorRuleSeededPrefix     = "door_rule_seeded_v1:"
-	defaultDoorGrantTTLSec   = 5 * 60 // 5-minute single-use approval window after operator Approve & Re-Check
-	doorOTPSigDomainV1       = "nektar:door-otp:v1"
+	doorPinnedOwnerPrefix   = "door_pinned_owner_pub_v1:"
+	doorHandoffMinSeqPrefix = "door_handoff_min_seq_v1:"
+	doorLatestSMTRootPrefix = "door_latest_smt_root_v1:"
+	doorActiveGrantPrefix   = "door_active_grant_v1:"
+	doorConsumedOTPPrefix   = "door_consumed_otp_v1:"
+	doorRuleSeededPrefix    = "door_rule_seeded_v1:"
+	defaultDoorGrantTTLSec  = 5 * 60 // 5-minute single-use approval window after operator Approve & Re-Check
+	doorOTPSigDomainV1      = "nektar:door-otp:v1"
 )
 
 var (
@@ -62,17 +62,17 @@ type DoorAdjudicateInput struct {
 
 // DoorAdjudicateResult reports the Robot Judge's formal door authorization outcome.
 type DoorAdjudicateResult struct {
-	Verdict        string                   `json:"verdict"` // PROVEN | DENIED | ESCALATED_PENDING_APPROVAL
-	Status         string                   `json:"status,omitempty"`
-	Code           string                   `json:"code,omitempty"`
-	ReceiptToken   string                   `json:"receiptToken,omitempty"`
-	VerifyURL      string                   `json:"verifyUrl,omitempty"`
-	Reason         string                   `json:"reason,omitempty"`
-	EscalationID   string                   `json:"escalationId,omitempty"`
-	EscalationKind string                   `json:"escalationKind,omitempty"`
-	ExpiresAt      int64                    `json:"expiresAt,omitempty"`
-	HandoffSeq     uint64                   `json:"handoffSeq,omitempty"`
-	Adjudication   *AdjudicateResult        `json:"adjudication,omitempty"`
+	Verdict        string                    `json:"verdict"` // PROVEN | DENIED | ESCALATED_PENDING_APPROVAL
+	Status         string                    `json:"status,omitempty"`
+	Code           string                    `json:"code,omitempty"`
+	ReceiptToken   string                    `json:"receiptToken,omitempty"`
+	VerifyURL      string                    `json:"verifyUrl,omitempty"`
+	Reason         string                    `json:"reason,omitempty"`
+	EscalationID   string                    `json:"escalationId,omitempty"`
+	EscalationKind string                    `json:"escalationKind,omitempty"`
+	ExpiresAt      int64                     `json:"expiresAt,omitempty"`
+	HandoffSeq     uint64                    `json:"handoffSeq,omitempty"`
+	Adjudication   *AdjudicateResult         `json:"adjudication,omitempty"`
 	Failure        *core.FailurePresentation `json:"failure,omitempty"`
 }
 
@@ -179,10 +179,7 @@ func (s *Service) AdvanceDoorHandoffSeqFloor(ctx context.Context, space string, 
 	}
 	sp := normDoorSpace(space)
 	cur := s.GetDoorHandoffMinSeq(sp)
-	next := cur
-	if minSeq > next {
-		next = minSeq
-	}
+	next := max(minSeq, cur)
 	if err := s.db.SetKV(doorHandoffMinSeqPrefix+sp, strconv.FormatUint(next, 10)); err != nil {
 		return cur, pinnedPub, err
 	}

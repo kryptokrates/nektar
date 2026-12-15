@@ -253,7 +253,6 @@ func cmdHandleRotate(args []string) error {
 	toPub := fs.String("to-pubkey", "", "New 66-hex compressed secp256k1 identity pubkey")
 	publicURL := fs.String("public-url", "", "Optional updated public HTTPS URL")
 	messagebox := fs.String("messagebox", "", "Optional updated bbox office")
-	_ = fs.String("confirm", "", "Deprecated no-op flag")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
@@ -293,7 +292,6 @@ func cmdHandleRotate(args []string) error {
 func cmdHandleRetire(args []string) error {
 	fs := flag.NewFlagSet("handle retire", flag.ExitOnError)
 	reason := fs.String("reason", "operator retired handle", "Retirement reason")
-	_ = fs.String("confirm", "", "Deprecated no-op flag")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
@@ -321,7 +319,6 @@ func cmdHandleRetire(args []string) error {
 
 func cmdHandleKill(args []string) error {
 	fs := flag.NewFlagSet("handle kill", flag.ExitOnError)
-	_ = fs.String("confirm", "", "Deprecated no-op flag")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)

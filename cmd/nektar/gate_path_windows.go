@@ -41,8 +41,8 @@ func resolveExistingGatePath(path string) (string, error) {
 		}
 		if int(n) < len(buf) {
 			resolved := windows.UTF16ToString(buf[:n])
-			if strings.HasPrefix(resolved, `\\?\UNC\`) {
-				resolved = `\\` + strings.TrimPrefix(resolved, `\\?\UNC\`)
+			if after, ok := strings.CutPrefix(resolved, `\\?\UNC\`); ok {
+				resolved = `\\` + after
 			} else {
 				resolved = strings.TrimPrefix(resolved, `\\?\`)
 			}

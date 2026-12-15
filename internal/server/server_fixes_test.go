@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -17,63 +16,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar-core/store"
 )
-
-func TestRecallPropagatesCallerPrincipal(t *testing.T) {
-	ctx := context.Background()
-	db, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{
-		Shard: "secret-probe", Text: "TOP-SECRET-PROBE-LEVEL-10", Level: 10,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mem.Groups().CreateGroup("probe-borg", "Probe Borg", port.IdentityPubHex()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{
-		Shard: "borg-probe", Text: "TOP-SECRET-BORG-PROBE", BorgGroup: "probe-borg", Level: 0,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	app, err := NewApp(mem, Config{
-		APIToken:      "agent-probe-tok",
-		OperatorToken: "op-probe-tok",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Close()
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
-
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", strings.NewReader(`{}`))
-	req.Header.Set("Authorization", "Bearer agent-probe-tok")
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/recall status=%d body=%s", resp.StatusCode, string(body))
-	}
-	if strings.Contains(string(body), "TOP-SECRET") {
-		t.Fatalf("POST /v1/recall leaked Level>0 or Borg shard to Level-0 agent token: %s", string(body))
-	}
-}
 
 func TestRateLimiterIPv6Slash64AndHardCap(t *testing.T) {
 	var mu sync.Mutex

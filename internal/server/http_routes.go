@@ -52,12 +52,9 @@ func (a *App) buildMux() http.Handler {
 	a.registerSecurityTrustRoutes(mux)
 	a.registerGovernanceRoutes(mux)
 	a.registerSecretVaultRoutes(mux)
-	mux.HandleFunc("GET /verify/legacy", a.handleFragmentVerifyPortal)
-	mux.HandleFunc("HEAD /verify/legacy", a.handleFragmentVerifyPortal)
 	if a.mem != nil && a.mem.Objects() != nil {
 		mux.HandleFunc("/chirp/v1/", bstack.ServeChirpObjectsHandler(a.mem.Objects(), a.mem.IsPublicChirp))
 	}
-	a.registerRepoRoutes(mux)
 	a.registerWalletRoutes(mux)
 
 	// 5. Hub, Policy, Autonomy, and Unified Console Companion Proxy routes.
@@ -85,15 +82,11 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 		if r.Body != nil && r.Body != http.NoBody {
 			maxBytes := int64(8 << 20) // 8 MiB default hard HTTP body ceiling
 			switch {
-			case p == "/v1/capsules/inspect" || p == "/v1/capsules/import" ||
-				p == "/v1/memories/inspect-capsule" || p == "/v1/memories/import" ||
-				p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
+			case p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
 				p == "/v1/companion/memory/verify/archive" ||
 				(strings.HasPrefix(p, "/v1/lawbook/") && strings.HasSuffix(p, "/import")) ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
-				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Space archive / CHIRP uploads
-			case (strings.HasPrefix(p, "/v1/repos/") || strings.HasPrefix(p, "/v1/memories/")) && strings.HasSuffix(p, "/commit"):
-				maxBytes = 12 << 20 // matches handleRepoCommit 12 MiB JSON+base64 ceiling
+				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Law Book / Space archive / CHIRP uploads
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 		}
@@ -289,7 +282,6 @@ func (a *App) handleWellKnownNektar(w http.ResponseWriter, _ *http.Request) {
 		"wireVersion":                   buildinfo.MarketWireVersion,
 		"identityPub":                   a.mem.Chain().IdentityPubHex(),
 		"network":                       a.mem.Chain().Network(),
-		"packBase":                      "/v1/pack/",
 		"verifyBase":                    "/v1/verify/",
 		"mcp":                           "/mcp",
 		"capabilityManifest":            "/v1/capabilities/manifest",
@@ -309,12 +301,8 @@ func (a *App) handleWellKnownNektar(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (a *App) registerMemoryRESTRoutes(mux *http.ServeMux) {
-	mux.Handle("POST /v1/remember", a.withAuth(a.withPaywall("remember", http.HandlerFunc(a.handleRemember))))
-	mux.Handle("POST /v1/recall", a.withAuth(a.withPaywall("recall", http.HandlerFunc(a.handleRecall))))
 	a.registerTraceRoutes(mux)
-	mux.Handle("POST /v1/answer", a.withAuth(a.withPaywall("groundedAnswer", http.HandlerFunc(a.handleAnswer))))
 	mux.Handle("POST /v1/anchor/policy", a.withOperatorAuth(http.HandlerFunc(a.handleAnchorPolicy)))
-	mux.Handle("GET /v1/lineage/{shard}/{seq}", a.withAuth(http.HandlerFunc(a.handleLineage)))
 	mux.Handle("GET /v1/verify", a.withBRC104Optional(http.HandlerFunc(a.handleVerifyReceipt)))
 	mux.Handle("POST /v1/verify", a.withBRC104Optional(http.HandlerFunc(a.handleVerifyReceipt)))
 	mux.HandleFunc("POST /v1/verify/bundle", a.handleVerifyAuditBundle)
@@ -462,9 +450,6 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /state", a.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.BuildDashboardState(r.Context(), requestBaseURL(r)))
 	})))
-	mux.Handle("GET /v1/feed", a.withAuth(http.HandlerFunc(a.handleDashboardFeed)))
-	mux.Handle("GET /v1/memory-fragment", a.withAuth(http.HandlerFunc(a.handleDashboardFragment)))
-	mux.Handle("GET /v1/memory-backlinks", a.withAuth(http.HandlerFunc(a.handleDashboardBacklinks)))
 	mux.Handle("GET /events", a.withAuth(http.HandlerFunc(a.handleDashboardSSE)))
 
 	serveUI := func(w http.ResponseWriter, r *http.Request) {

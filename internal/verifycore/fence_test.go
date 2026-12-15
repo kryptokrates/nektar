@@ -34,7 +34,7 @@ func TestVerifycoreWASMImportFence(t *testing.T) {
 		"github.com/baum-ai/goredact",
 		"github.com/tetratelabs/wazero",
 	}
-	for _, dep := range strings.Fields(string(out)) {
+	for dep := range strings.FieldsSeq(string(out)) {
 		for _, bad := range forbidden {
 			if dep == bad || strings.HasPrefix(dep, bad+"/") {
 				t.Errorf("verifycore (js/wasm) must not depend on %s", dep)
@@ -53,7 +53,7 @@ func TestVerifycoreWASMImportFence(t *testing.T) {
 		"github.com/stretchr/testify",
 		"net/http/httptest",
 	)
-	for _, dep := range strings.Fields(string(liteOut)) {
+	for dep := range strings.FieldsSeq(string(liteOut)) {
 		for _, bad := range forbiddenLite {
 			if dep == bad || strings.HasPrefix(dep, bad+"/") {
 				t.Errorf("cmd/verifywasm -tags nektar_lite (js/wasm) must not depend on %s", dep)

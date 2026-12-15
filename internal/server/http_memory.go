@@ -10,6 +10,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -42,10 +44,10 @@ func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
 		}
-		if name == "recall" || name == "groundedAnswer" {
+		if name == "adjudicate" || name == "verify" {
 			a.recordTTFV()
 		}
-		if name == "remember" || name == "groundedAnswer" || name == "anchor" {
+		if name == "assert_fact" || name == "commit_rule" || name == "adjudicate" || name == "ledger" {
 			a.BroadcastDashboardEvent("tool:" + name)
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -111,148 +113,6 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 		html.EscapeString(netName),
 		card["receiptCount"], card["earnedSats"], html.EscapeString(reasoning.TruthNote),
 	)
-}
-
-func parseRememberModality(raw json.RawMessage, slaDeadline string) *core.Modality {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return nil
-	}
-	var strVal string
-	if json.Unmarshal(raw, &strVal) == nil {
-		switch strings.ToLower(strings.TrimSpace(strVal)) {
-		case "hypothesis":
-			return &core.Modality{Kind: "epistemic", Qualifier: "hypothesis"}
-		case "obligation":
-			q := "obligation"
-			if d := strings.TrimSpace(slaDeadline); d != "" {
-				q = "obligation:" + d
-			}
-			return &core.Modality{Kind: "deontic", Qualifier: q}
-		default:
-			return nil
-		}
-	}
-	var m core.Modality
-	if json.Unmarshal(raw, &m) == nil && m.Kind != "" {
-		return &m
-	}
-	return nil
-}
-
-func (a *App) handleRemember(w http.ResponseWriter, r *http.Request) {
-	var wire struct {
-		memory.RememberInput
-		Memory      string          `json:"memory,omitempty"`
-		Modality    json.RawMessage `json:"modality,omitempty"`
-		SLADeadline string          `json:"slaDeadline,omitempty"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&wire); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	in := wire.RememberInput
-	if strings.TrimSpace(in.Shard) == "" && strings.TrimSpace(wire.Memory) != "" {
-		in.Shard = strings.TrimSpace(wire.Memory)
-	}
-	if m := parseRememberModality(wire.Modality, wire.SLADeadline); m != nil {
-		in.Modality = m
-	}
-	cc := CallerContextFor(r.Context(), policy.Principal{})
-	if cc.FromHTTP {
-		p := cc.Principal
-		in.Principal = &p
-		in.CallerPub = ""
-		if cc.DisallowBorg && in.BorgGroup != "" {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator token required for Borg group writes"})
-			return
-		}
-		if !cc.IsOperator && in.AutoAnchor {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator token required for autoAnchor"})
-			return
-		}
-	}
-	res, err := a.mem.Remember(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if a.toolbox != nil && a.toolbox.xray != nil {
-		sr := policy.Scrub(strings.TrimSpace(in.Text))
-		scrubbed := sr.SanitizedText
-		if len(sr.BlockedRules) > 0 {
-			scrubbed = "[redacted secret]"
-		}
-		a.toolbox.xray.Record(a.mem.EventBus(), XRayEvent{
-			Agent:   CallerLabelFromContext(r.Context()),
-			Action:  "remember",
-			Shard:   res.Shard,
-			Count:   1,
-			Summary: shortStr(scrubbed, 64),
-		})
-	}
-	a.BroadcastDashboardEvent("remember")
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleRecall(w http.ResponseWriter, r *http.Request) {
-	var in memory.RecallInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil && err != io.EOF {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	res, err := a.toolbox.ExecRecall(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.recordTTFV()
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleAnswer(w http.ResponseWriter, r *http.Request) {
-	var in memory.GroundedAnswerInput
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	res, err := a.toolbox.ExecGroundedAnswer(r.Context(), in)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	a.recordTTFV()
-	a.BroadcastDashboardEvent("receipt")
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (a *App) handleLineage(w http.ResponseWriter, r *http.Request) {
-	shard := strings.TrimSpace(r.PathValue("shard"))
-	seq, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("seq")), 10, 64)
-	if err != nil || seq <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid seq"})
-		return
-	}
-	wantsHTML := strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json")
-	includeText := wantsHTML || r.URL.Query().Get("includeText") == "1" || strings.EqualFold(r.URL.Query().Get("includeText"), "true")
-	cc := CallerContextFor(r.Context(), policy.Principal{})
-	var res *memory.LineageReport
-	if includeText {
-		res, err = a.mem.LineageWithTextAuthorized(r.Context(), shard, seq, cc.Principal, true)
-	} else {
-		res, err = a.toolbox.ExecLineage(r.Context(), LineageToolInput{Shard: shard, Seq: seq})
-	}
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	if wantsHTML {
-		authRequired := a.authConfigured()
-		canEdit := !authRequired || cc.IsOperator
-		a.renderLineageHistoryHTML(w, res, canEdit)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 func (a *App) allowVerifyIP(r *http.Request) bool {
@@ -406,8 +266,9 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		verCp.Receipt = &redacted
 		ver = &verCp
 	}
-	if strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json") {
-		a.renderVerifyInspectorHTML(w, r, ver, isOperator)
+	if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json") {
+		target := (&url.URL{Path: "/verify", Fragment: tok}).String()
+		http.Redirect(w, r, target, http.StatusFound) //nolint:gosec // fixed local path /verify with URL-encoded fragment
 		return
 	}
 	a.writeVerifyReceiptJSONWithAsOf(w, ver, asOfBlock)
@@ -679,4 +540,81 @@ func (a *App) resolveBundleSignerHandlePub(memoryMode bool) func(context.Context
 		}
 		return peer.Pub, nil
 	}
+}
+
+func isBinaryArchiveContentType(ct string) bool {
+	return strings.HasPrefix(ct, "application/zip") ||
+		strings.HasPrefix(ct, "application/octet-stream") ||
+		strings.HasPrefix(ct, "application/x-zip")
+}
+
+func readArchiveVerifyBody(r *http.Request) ([]byte, error) {
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if isBinaryArchiveContentType(ct) {
+		return io.ReadAll(r.Body)
+	}
+	var in struct {
+		ArchiveBase64 string `json:"archiveBase64,omitempty"`
+		CapsuleBase64 string `json:"capsuleBase64,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		return nil, err
+	}
+	b64 := strings.TrimSpace(in.ArchiveBase64)
+	if b64 == "" {
+		b64 = strings.TrimSpace(in.CapsuleBase64)
+	}
+	if b64 == "" {
+		return nil, errors.New("archiveBase64 is required")
+	}
+	dec, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil, fmt.Errorf("invalid base64 archive: %w", err)
+	}
+	return dec, nil
+}
+
+func (a *App) handleVerifySpaceArchive(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Nektar-CSRF")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, memrepo.MaxCapsuleDecodedBytes)
+	raw, err := readArchiveVerifyBody(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	opts := verifycore.ArchiveVerifyOptions{
+		OfflineStructural: a.mem == nil || a.mem.Chain().Network() == "memory",
+	}
+	if a.mem != nil && a.mem.Chain().Network() != "memory" {
+		opts.Tracker = a.mem.Chain().Tracker()
+	}
+	rep, err := verifycore.VerifySpaceArchive(r.Context(), raw, opts)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if rep.OK && !rep.EncryptedVault {
+		_, dagRep, dErr := memrepo.VerifyCapsuleStream(r.Context(), strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
+			Objects:              a.mem.Objects(),
+			Tracker:              opts.Tracker,
+			MemoryMode:           opts.OfflineStructural,
+			AllowMissingExternal: true,
+		})
+		if dErr != nil {
+			rep.OK = false
+			rep.Verdict = "red"
+			rep.Reason = dErr.Error()
+		} else if dagRep != nil && !dagRep.OK {
+			rep.OK = false
+			rep.Verdict = "red"
+			rep.Reason = dagRep.Reason
+		}
+	}
+	writeJSON(w, http.StatusOK, rep)
 }

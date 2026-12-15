@@ -32,8 +32,7 @@ import (
 //     - `good/capsule` remains 100% queryable and intact on both Hub 1 and Hub 2!
 func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T) {
 	t.Setenv("NEKTAR_ALLOW_LOCAL_PEERS", "1")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	shared := chain.NewSharedMemoryChain()
 	dl1 := policy.NewDenyList(filepath.Join(t.TempDir(), "hetzner-deny.txt"), "https://nektar.run/legal/takedown", "abuse@nektar.run")

@@ -76,13 +76,6 @@ func (s *Store) ConfigSnapshot() map[string]any {
 	}
 }
 
-// SetVerdictPriceSats updates the metered BRC-105 pay-per-verdict price dynamically.
-func (s *Store) SetVerdictPriceSats(sats uint64) {
-	s.mu.Lock()
-	s.cfg.VerdictPriceSats = sats
-	s.mu.Unlock()
-}
-
 // PublishLawBookInput specifies parameters for listing a signed `.zip` Law Book for atomic DisclosureSale.
 type PublishLawBookInput struct {
 	Shard       string           `json:"shard"`

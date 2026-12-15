@@ -1,7 +1,6 @@
 package gauntlet_test
 
 import (
-	"context"
 	"encoding/base64"
 	"fmt"
 	"strings"
@@ -12,8 +11,8 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
-	"github.com/kryptokrates/nektar/internal/memory"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/memory"
 )
 
 // TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep executes Scenario 3 of the Mainnet Chaos Gauntlet:
@@ -29,8 +28,7 @@ import (
 //     recipient internalizes and spends the swept sats on-chain!
 func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *testing.T) {
 	t.Setenv("NEKTAR_ALLOW_LOCAL_PEERS", "1")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	shared := chain.NewSharedMemoryChain()
 	hubHost := openGauntletNode(t, ctx, gauntletNodeOpts{name: "sweep-hub", shared: shared, withHub: true, withHTTP: true})

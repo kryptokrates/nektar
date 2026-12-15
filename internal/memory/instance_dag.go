@@ -485,18 +485,3 @@ func (s *Service) buildInstanceDAGVertex(
 		BatchMMRProof: mmrProof,
 	}, vEdges, nil
 }
-
-// VerifyInstanceDAG delegates to verifycore.VerifyInstanceDAG (§17).
-func VerifyInstanceDAG(bundle *InstanceDAGBundle) error {
-	return verifycore.VerifyInstanceDAG(bundle)
-}
-
-// VerifyInstanceDAGSigned delegates to verifycore.VerifyInstanceDAGSigned (§17).
-func VerifyInstanceDAGSigned(bundle *InstanceDAGBundle) error {
-	return verifycore.VerifyInstanceDAGSigned(bundle)
-}
-
-// VerifyInstanceDAGSignature delegates to verifycore.VerifyInstanceDAGSignature (§17).
-func VerifyInstanceDAGSignature(bundle *InstanceDAGBundle) error {
-	return verifycore.VerifyInstanceDAGSignature(bundle)
-}

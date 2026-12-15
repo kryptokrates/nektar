@@ -1,6 +1,8 @@
 # Nektar: six BSV-native capability extensions
 
-**Status:** proposal for principal-engineer review; not an implementation or a claim of production readiness  
+> **[ARCHIVED HISTORICAL PROPOSAL — TypeScript Era]** This document is retained solely as a historical design record from the pre-Go TypeScript prototype (`packages/*`, `.runar.ts`). Production Nektar is a pure-Go single binary (`cmd/nektar`, `internal/*`, `contracts/src/*.runar.go`); see [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) for current design.
+
+**Status:** archived historical proposal (superseded by pure-Go implementation)  
 **Date:** 2026-11-09  
 **Repository:** https://github.com/kryptokrates/nektar  
 **Source baseline:** local working tree inspected against HEAD `367287743768514619fa712dbba94b1117e89c60`; uncommitted work may differ from that commit  

@@ -1,14 +1,10 @@
 package server
 
 import (
-	"embed"
 	"net/http"
 	"os"
 	"strings"
 )
-
-//go:embed app_assets/manifest.json app_assets/favicon.ico app_assets/icon-192.png app_assets/logo.svg
-var appAssetsFS embed.FS
 
 func (a *App) resolvedOverlayOrigin(domainOrigin string) string {
 	if o := strings.TrimRight(strings.TrimSpace(a.cfg.OverlayOrigin), "/"); o != "" {
@@ -42,7 +38,7 @@ func requestOrigin(r *http.Request) string {
 func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 	serveAsset := func(name, contentType string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			data, err := appAssetsFS.ReadFile("app_assets/" + name)
+			data, err := uiDistFS.ReadFile("ui_dist/" + name)
 			if err != nil {
 				http.NotFound(w, r)
 				return

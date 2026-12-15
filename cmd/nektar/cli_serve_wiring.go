@@ -339,7 +339,6 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 	}
 	if len(flushed) > 0 {
 		if sb, sbErr := core.BuildSuperMerkleBatch(flushed); sbErr == nil && sb != nil {
-			_ = rt.mem.DB().SetJSON("latest_super_merkle_batch_v1", sb)
 			if bus := rt.mem.EventBus(); bus != nil {
 				bus.Publish("anchor:super_batch", "super_batch_anchored", sb)
 			}

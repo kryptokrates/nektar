@@ -48,7 +48,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		"status", "wallet",
 	}
 	wantExtended := []string{
-		"automaton", "store", "remember", "recall", "prove", "trace", "mem", "doctor", "hub", "handle", "ops",
+		"automaton", "store", "trace", "doctor", "hub", "handle", "ops",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -103,12 +103,8 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"ledger", "--help"},
 		{"automaton", "--help"},
 		{"store", "--help"},
-		{"remember", "--help"},
-		{"recall", "--help"},
-		{"prove", "--help"},
 		{"status", "--help"},
 		{"doctor", "--help"},
-		{"mem", "--help"},
 		{"trace", "--help"},
 		{"hub", "--help"},
 		{"hub", "moderate", "--help"},
@@ -151,6 +147,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	for _, removed := range []string{
 		"init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet",
 		"dock", "hook", "agenthooks", "wrap", "ask", "import", "share", "market",
+		"remember", "recall", "prove", "mem",
 	} {
 		if _, ok := resolveCLICommand(removed); ok {
 			t.Errorf("expected deleted command %q to not resolve", removed)

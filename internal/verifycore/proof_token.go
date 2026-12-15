@@ -131,7 +131,7 @@ func cloneEvidenceMapWithoutBEEF(src map[string]AuditFragmentEvidence, prefix st
 	return dst
 }
 
-func extractBeefPoolForWire(b *AuditBundle) (*proofTokenWireV2, error) {
+func extractBeefPoolForWire(b *AuditBundle) *proofTokenWireV2 {
 	pool := newBeefPoolBuilder()
 	cp := *b
 	if len(cp.AdjudicationAnchorBEEF) > 0 {
@@ -168,7 +168,7 @@ func extractBeefPoolForWire(b *AuditBundle) (*proofTokenWireV2, error) {
 	if len(pool.refs) > 0 {
 		wire.BeefRefs = pool.refs
 	}
-	return wire, nil
+	return wire
 }
 
 func restoreProofBundleBEEF(pb *contracts.ProofBundle, prefix string, pool [][]byte, refs map[string]int) error {
@@ -264,10 +264,7 @@ func EncodeProofHeaderTokenWithLimit(b *AuditBundle, maxBytes int) (string, erro
 		return "", err
 	}
 	var payload any = compact
-	wire, err := extractBeefPoolForWire(compact)
-	if err != nil {
-		return "", err
-	}
+	wire := extractBeefPoolForWire(compact)
 	if len(wire.BeefPool) > 0 {
 		payload = wire
 	}

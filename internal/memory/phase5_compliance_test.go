@@ -11,6 +11,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 func TestPhase5NonDestructiveRetractAndInvertibleDeltaPatch(t *testing.T) {
@@ -246,12 +247,12 @@ func TestPhase5MuSig2QuorumBoundedLineageSignedInstanceDAGAndStrictGrounding(t *
 	if len(idag.Vertices) != 3 {
 		t.Fatalf("expected exactly 3 public vertices (secret-derived excluded), got %d", len(idag.Vertices))
 	}
-	if err := VerifyInstanceDAGSigned(idag); err != nil {
+	if err := verifycore.VerifyInstanceDAGSigned(idag); err != nil {
 		t.Fatalf("VerifyInstanceDAGSigned failed: %v", err)
 	}
 	tamperedIDAG := *idag
 	tamperedIDAG.ContextTag = "forged"
-	if err := VerifyInstanceDAGSigned(&tamperedIDAG); err == nil {
+	if err := verifycore.VerifyInstanceDAGSigned(&tamperedIDAG); err == nil {
 		t.Fatal("expected VerifyInstanceDAGSigned to reject tampered InstanceDAGBundle")
 	}
 }

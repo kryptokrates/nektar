@@ -27,20 +27,20 @@ func TestAcquireInstanceLockIncludesPIDAndRecoveryBumper(t *testing.T) {
 	}
 }
 
-func TestResolveRepoDataDirHonorsNetworkFlagPostParse(t *testing.T) {
+func TestResolveMemoryDataDirHonorsNetworkFlagPostParse(t *testing.T) {
 	t.Setenv("NEKTAR_DATA_DIR", "")
 	t.Setenv("NEKTAR_NETWORK", "testnet")
 
-	mainDir := resolveRepoDataDir("", "main")
-	testDir := resolveRepoDataDir("", "testnet")
+	mainDir := resolveMemoryDataDir("", "main")
+	testDir := resolveMemoryDataDir("", "testnet")
 	if !strings.HasSuffix(filepath.ToSlash(mainDir), "/.nektar/main") {
-		t.Fatalf("expected mainnet repo dir under /.nektar/main, got %q", mainDir)
+		t.Fatalf("expected mainnet dir under /.nektar/main, got %q", mainDir)
 	}
 	if strings.HasSuffix(filepath.ToSlash(testDir), "/.nektar/main") {
-		t.Fatalf("expected testnet repo dir outside /main, got %q", testDir)
+		t.Fatalf("expected testnet dir outside /main, got %q", testDir)
 	}
 	custom := filepath.Join(t.TempDir(), "custom")
-	if got := resolveRepoDataDir(custom, "main"); got != custom {
+	if got := resolveMemoryDataDir(custom, "main"); got != custom {
 		t.Fatalf("expected explicit data-dir %q to win, got %q", custom, got)
 	}
 }

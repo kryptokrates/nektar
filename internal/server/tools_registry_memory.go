@@ -2,13 +2,10 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
-	"sort"
 	"strings"
 	"time"
 
@@ -17,60 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/store"
 )
-
-// RememberToolInput is the canonical input schema shared by MCP, REST /v1/tools/remember, and A2A.
-type RememberToolInput struct {
-	Memory        string                `json:"memory,omitempty"`
-	Shard         string                `json:"shard,omitempty"`
-	Repo          string                `json:"repo,omitempty"`
-	CWD           string                `json:"cwd,omitempty"`
-	Branch        string                `json:"branch,omitempty"`
-	Path          string                `json:"path,omitempty"`
-	MediaType     string                `json:"mediaType,omitempty"`
-	Text          string                `json:"text,omitempty"`
-	Data          string                `json:"data,omitempty"`
-	BlobBase64    string                `json:"blobBase64,omitempty"`
-	ChirpURL      string                `json:"chirpUrl,omitempty"`
-	CommitMessage string                `json:"commitMessage,omitempty"`
-	Source        string                `json:"source,omitempty"`
-	Level          int                   `json:"level,omitempty"`
-	Class          string                `json:"class,omitempty"`
-	Public         bool                  `json:"public,omitempty"`
-	Locked         bool                  `json:"locked,omitempty"`
-	Ontology       string                `json:"ontology,omitempty"`
-	OntologyStrict bool                  `json:"ontologyStrict,omitempty"`
-	BorgGroup      string                `json:"borgGroup,omitempty"`
-	Modality       *core.Modality        `json:"modality,omitempty"`
-	Refines        []core.RefinementEdge `json:"refines,omitempty"`
-	Claims         []memory.ClaimSpec    `json:"claims,omitempty"`
-	FromReceipt    string                `json:"fromReceipt,omitempty"`
-	TargetClaim    *int                  `json:"targetClaim,omitempty"`
-	Triples        []reasoning.Triple    `json:"triples,omitempty"`
-	CallerPub      string                `json:"callerPub,omitempty"`
-	Supersedes     int64                 `json:"supersedes,omitempty"`
-	AutoAnchor     bool                  `json:"autoAnchor,omitempty"`
-	FreshnessClass string                `json:"freshnessClass,omitempty"`
-	ValidUntilUnix int64                 `json:"validUntilUnix,omitempty"`
-	SubjectVersion string                `json:"subjectVersion,omitempty"`
-	UsageRights    string                `json:"usageRights,omitempty"`
-	Extra          map[string]string     `json:"extra,omitempty"`
-}
-
-// CommitOntologyInput commits DL-Lite / OWL 2 RL / deontic axioms into the __ontology__ system shard.
-type CommitOntologyInput struct {
-	Axioms     []reasoning.OntologyAxiom `json:"axioms"`
-	AutoAnchor bool                      `json:"autoAnchor,omitempty"`
-}
-
-// LineageToolInput queries the verified cryptographic Knowledge DAG rooted at (shard, seq).
-type LineageToolInput struct {
-	Shard       string `json:"shard"`
-	Seq         int64  `json:"seq"`
-	IncludeText bool   `json:"includeText,omitempty"`
-}
 
 // ProvisionClearanceInput derives a downward-only CLKA clearance bundle for (shard, maxLevel, domains).
 type ProvisionClearanceInput struct {
@@ -81,422 +25,34 @@ type ProvisionClearanceInput struct {
 	RecipientPubHex string               `json:"recipientPubHex,omitempty"`
 }
 
-// RotateLatticeInput bumps a shard's CLKA epoch for forward secrecy.
+// RotateLatticeInput bumps a shard's CLKA encryption epoch so future writes use fresh keys.
 type RotateLatticeInput struct {
 	Shard string `json:"shard"`
 }
 
-// CompactProveInput constructs an O(log N) MMR CompactProofBundle against the head anchor UTXO.
-type CompactProveInput struct {
-	Shard string `json:"shard"`
-	Seq   int64  `json:"seq"`
-}
-
-// ConsistencyProofInput constructs an O(log N) MMR append-only consistency proof between batch fromN and toN.
-type ConsistencyProofInput struct {
-	Shard string `json:"shard"`
-	FromN int64  `json:"fromN"`
-	ToN   int64  `json:"toN"`
-}
-
-// PackToolInput is the canonical input schema for exportPack and importPack.
-type PackToolInput struct {
-	Shard       string `json:"shard,omitempty"`
-	ChirpURL    string `json:"chirpUrl,omitempty"`
-	TargetShard string `json:"targetShard,omitempty"`
-	PeerURL     string `json:"peerUrl,omitempty"`
-}
-
-// AuthorizeToolInput is the canonical input schema for the authorize tool.
+// AuthorizeToolInput evaluates a dry-run PolicyDAG + DeonticOntology authorization check.
 type AuthorizeToolInput struct {
 	Principal policy.Principal `json:"principal"`
 	Action    string           `json:"action"`
 	Resource  policy.Resource  `json:"resource"`
 }
 
-func resolveNoteLevel(level int, public bool, borgGroup string, locked bool) int {
-	if locked {
-		return memory.LockedNoteLevel
-	}
-	if level > 0 {
-		return level
-	}
-	if public || borgGroup != "" {
-		return 0
-	}
-	return DefaultDockedAppClearance
+type BorgGroupInput struct {
+	Op                   string            `json:"op"`
+	GroupID              string            `json:"groupId"`
+	Name                 string            `json:"name,omitempty"`
+	PubHex               string            `json:"pubHex,omitempty"`
+	Role                 string            `json:"role,omitempty"`
+	Hall                 string            `json:"hall,omitempty"`
+	OrgPubHex            string            `json:"orgPubHex,omitempty"`
+	Hosts                []string          `json:"hosts,omitempty"`
+	Epoch                int64             `json:"epoch,omitempty"`
+	RecipientEpochKeyHex string            `json:"recipientEpochKeyHex,omitempty"`
+	BsecretRecordCBORHex string            `json:"bsecretRecordCborHex,omitempty"`
+	Principal            *policy.Principal `json:"principal,omitempty"`
 }
 
-// ExecRemember commits a provenance-signed memory fragment/file, preserving Hermes/Claude/REST aliases.
-func (tb *Toolbox) ExecRemember(ctx context.Context, raw RememberToolInput) (*memory.RememberResult, error) {
-	var blob []byte
-	if strings.TrimSpace(raw.BlobBase64) != "" {
-		dec, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw.BlobBase64))
-		if err != nil {
-			return nil, fmt.Errorf("invalid blobBase64: %w", err)
-		}
-		blob = dec
-	}
-	shard := firstNonEmpty(raw.Memory, raw.Shard, raw.Repo)
-	txt := raw.Text
-	if txt == "" && raw.Data != "" {
-		txt = raw.Data // Hermes NektarMemoryProvider uses `data`
-	}
-	in := memory.RememberInput{
-		Shard:         shard,
-		Branch:        raw.Branch,
-		Path:          raw.Path,
-		MediaType:     raw.MediaType,
-		Text:          txt,
-		Blob:          blob,
-		ChirpURL:      raw.ChirpURL,
-		CommitMessage: raw.CommitMessage,
-		Source:        raw.Source,
-		Level:         resolveNoteLevel(raw.Level, raw.Public, strings.TrimSpace(raw.BorgGroup), raw.Locked),
-		Class:         raw.Class,
-		Public:        raw.Public,
-		BorgGroup:     raw.BorgGroup,
-		Modality:      raw.Modality,
-		Refines:       raw.Refines,
-		Claims:        raw.Claims,
-		FromReceipt:   raw.FromReceipt,
-		TargetClaim:   raw.TargetClaim,
-		Triples:       raw.Triples,
-		CallerPub:     raw.CallerPub,
-		Supersedes:    raw.Supersedes,
-		AutoAnchor:    raw.AutoAnchor,
-		Extra:         raw.Extra,
-	}
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP {
-		p := cc.Principal
-		in.Principal = &p
-		in.CallerPub = ""
-		if cc.DisallowBorg && in.BorgGroup != "" {
-			return nil, errors.New("operator token required for Borg group writes")
-		}
-		if !cc.IsOperator && in.AutoAnchor {
-			return nil, errors.New("operator token required for autoAnchor")
-		}
-		if in.Level >= memory.LockedNoteLevel && !cc.IsOperator && int(cc.Principal.Level) < in.Level {
-			return nil, fmt.Errorf("ERR_LOCKED_NOT_GRANTED: caller clearance L%d < L%d for Locked note writes", cc.Principal.Level, in.Level)
-		}
-	}
-	t0 := time.Now()
-	res, err := tb.mem.Remember(ctx, in)
-	if err == nil && res != nil && tb.xray != nil {
-		tb.xray.Record(tb.mem.EventBus(), XRayEvent{
-			Agent:     CallerLabelFromContext(ctx),
-			Action:    "remember",
-			Shard:     res.Shard,
-			Count:     1,
-			LatencyMs: time.Since(t0).Milliseconds(),
-			Summary:   shortStr(strings.TrimSpace(txt), 110),
-		})
-	}
-	return res, err
-}
-
-func (tb *Toolbox) callRememberTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var wire struct {
-		Memory         string                `json:"memory,omitempty"`
-		Shard          string                `json:"shard,omitempty"`
-		Repo           string                `json:"repo,omitempty"`
-		CWD            string                `json:"cwd,omitempty"`
-		Branch         string                `json:"branch,omitempty"`
-		Path           string                `json:"path,omitempty"`
-		MediaType      string                `json:"mediaType,omitempty"`
-		Text           string                `json:"text,omitempty"`
-		Data           string                `json:"data,omitempty"`
-		BlobBase64     string                `json:"blobBase64,omitempty"`
-		ChirpURL       string                `json:"chirpUrl,omitempty"`
-		CommitMessage  string                `json:"commitMessage,omitempty"`
-		Source         string                `json:"source,omitempty"`
-		Level          int                   `json:"level,omitempty"`
-		Class          string                `json:"class,omitempty"`
-		Public         bool                  `json:"public,omitempty"`
-		Ontology       string                `json:"ontology,omitempty"`
-		OntologyStrict bool                  `json:"ontologyStrict,omitempty"`
-		BorgGroup      string                `json:"borgGroup,omitempty"`
-		Modality       *core.Modality        `json:"modality,omitempty"`
-		Refines        []core.RefinementEdge `json:"refines,omitempty"`
-		Claims         []memory.ClaimSpec    `json:"claims,omitempty"`
-		FromReceipt    string                `json:"fromReceipt,omitempty"`
-		TargetClaim    *int                  `json:"targetClaim,omitempty"`
-		Triples        []reasoning.Triple    `json:"triples,omitempty"`
-		CallerPub      string                `json:"callerPub,omitempty"`
-		Supersedes     json.RawMessage       `json:"supersedes,omitempty"`
-		AutoAnchor     bool                  `json:"autoAnchor,omitempty"`
-		FreshnessClass string                `json:"freshnessClass,omitempty"`
-		ValidUntilUnix int64                 `json:"validUntilUnix,omitempty"`
-		SubjectVersion string                `json:"subjectVersion,omitempty"`
-		UsageRights    string                `json:"usageRights,omitempty"`
-		Extra          map[string]string     `json:"extra,omitempty"`
-	}
-	if err := json.Unmarshal(rawArgs, &wire); err != nil {
-		return nil, err
-	}
-	in := RememberToolInput{
-		Memory:         wire.Memory,
-		Shard:          wire.Shard,
-		Repo:           wire.Repo,
-		CWD:            wire.CWD,
-		Branch:         wire.Branch,
-		Path:           wire.Path,
-		MediaType:      wire.MediaType,
-		Text:           wire.Text,
-		Data:           wire.Data,
-		BlobBase64:     wire.BlobBase64,
-		ChirpURL:       wire.ChirpURL,
-		CommitMessage:  wire.CommitMessage,
-		Source:         wire.Source,
-		Level:          wire.Level,
-		Class:          wire.Class,
-		Public:         wire.Public,
-		Ontology:       wire.Ontology,
-		OntologyStrict: wire.OntologyStrict,
-		BorgGroup:      wire.BorgGroup,
-		Modality:       wire.Modality,
-		Refines:        wire.Refines,
-		Claims:         wire.Claims,
-		FromReceipt:    wire.FromReceipt,
-		TargetClaim:    wire.TargetClaim,
-		Triples:        wire.Triples,
-		CallerPub:      wire.CallerPub,
-		AutoAnchor:     wire.AutoAnchor,
-		FreshnessClass: wire.FreshnessClass,
-		ValidUntilUnix: wire.ValidUntilUnix,
-		SubjectVersion: wire.SubjectVersion,
-		UsageRights:    wire.UsageRights,
-		Extra:          wire.Extra,
-	}
-	if seq, sh := parseSupersedesField(wire.Supersedes); seq > 0 || sh != "" {
-		in.Supersedes = seq
-		if in.Shard == "" && sh != "" {
-			in.Shard = sh
-		}
-	}
-	return tb.ExecRemember(ctx, in)
-}
-
-func parseSupersedesField(raw json.RawMessage) (int64, string) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return 0, ""
-	}
-	var seq int64
-	if json.Unmarshal(raw, &seq) == nil {
-		return seq, ""
-	}
-	var obj struct {
-		Shard string `json:"shard"`
-		Seq   int64  `json:"seq"`
-	}
-	if json.Unmarshal(raw, &obj) == nil {
-		return obj.Seq, obj.Shard
-	}
-	return 0, ""
-}
-
-func (tb *Toolbox) callRecallTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in memory.RecallInput
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecRecall(ctx, in)
-}
-
-// ExecForget shreds local plaintext/ciphertext of a fragment with Cedar authorization.
-func (tb *Toolbox) ExecForget(ctx context.Context, shard string, seq int64) (map[string]any, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP {
-		if err := tb.mem.ForgetAuthorized(ctx, shard, seq, cc.Principal); err != nil {
-			return nil, err
-		}
-	} else if err := tb.mem.Forget(ctx, shard, seq); err != nil {
-		return nil, err
-	}
-	return map[string]any{"ok": true, "shard": shard, "seq": seq}, nil
-}
-
-func (tb *Toolbox) callForgetTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in struct {
-		Memory string `json:"memory,omitempty"`
-		Shard  string `json:"shard,omitempty"`
-		Seq    int64  `json:"seq"`
-	}
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecForget(ctx, firstNonEmpty(in.Memory, in.Shard), in.Seq)
-}
-
-// ExecGroundedAnswer verifies claims against Cedar-authorized fragments and emits a receipt.
-func (tb *Toolbox) ExecGroundedAnswer(ctx context.Context, in memory.GroundedAnswerInput) (*memory.GroundedAnswerResult, error) {
-	cc := CallerContextFor(ctx, in.Principal)
-	if cc.FromHTTP {
-		in.Principal = cc.Principal
-		in.CallerPub = ""
-		in.DisallowBorg = cc.DisallowBorg
-	}
-	if !in.RequireSettledSPV {
-		in.AllowUnanchoredDraft = true
-	}
-	t0 := time.Now()
-	res, err := tb.mem.GroundedAnswer(ctx, in)
-	if err == nil && res != nil && tb.xray != nil {
-		sh := ""
-		if len(in.Claims) > 0 && len(in.Claims[0].Cites) > 0 {
-			sh = in.Claims[0].Cites[0].Shard
-		}
-		tb.xray.Record(tb.mem.EventBus(), XRayEvent{
-			Agent:     CallerLabelFromContext(ctx),
-			Action:    "ground",
-			Shard:     sh,
-			Count:     len(in.Claims),
-			LatencyMs: time.Since(t0).Milliseconds(),
-			Summary:   shortStr(strings.TrimSpace(res.Answer), 110),
-		})
-	}
-	return res, err
-}
-
-func (tb *Toolbox) callGroundedAnswerTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in memory.GroundedAnswerInput
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	if len(in.Claims) == 0 {
-		var draft struct {
-			DraftAnswer string                  `json:"draftAnswer,omitempty"`
-			Citations   []reasoning.FragmentRef `json:"citations,omitempty"`
-		}
-		if json.Unmarshal(rawArgs, &draft) == nil && strings.TrimSpace(draft.DraftAnswer) != "" && len(draft.Citations) > 0 {
-			in.Claims = []reasoning.Claim{{
-				Text:  strings.TrimSpace(draft.DraftAnswer),
-				Cites: draft.Citations,
-			}}
-			in.AllowUnanchoredDraft = true
-		}
-	}
-	return tb.ExecGroundedAnswer(ctx, in)
-}
-
-// ExecVerifyReceipt verifies a nektarr1.* receipt token under the caller's server-verified clearance.
-func (tb *Toolbox) ExecVerifyReceipt(ctx context.Context, token string) (*memory.ReceiptVerification, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP {
-		return tb.mem.VerifyReceiptAuthorized(ctx, token, 0, cc.Principal)
-	}
-	return tb.mem.VerifyReceipt(ctx, token)
-}
-
-func (tb *Toolbox) callVerifyReceiptTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in struct {
-		Token string `json:"token"`
-	}
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecVerifyReceipt(ctx, in.Token)
-}
-
-// ExecAnchor anchors all unanchored fragments in a shard (defaulting empty shard to "default").
-func (tb *Toolbox) ExecAnchor(ctx context.Context, shard string) (any, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP && !cc.IsOperator {
-		return nil, errors.New("operator token required for anchor")
-	}
-	if strings.TrimSpace(shard) == "" {
-		shard = "default"
-	}
-	a, err := tb.mem.AnchorShard(ctx, shard)
-	if err != nil {
-		return nil, err
-	}
-	if a == nil {
-		return map[string]any{"ok": true, "anchored": false, "reason": "nothing unanchored"}, nil
-	}
-	return a, nil
-}
-
-func (tb *Toolbox) callAnchorTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in struct {
-		Shard string `json:"shard"`
-	}
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecAnchor(ctx, in.Shard)
-}
-
-// ExecProve builds and verifies an SPV ProofBundle for a Cedar-authorized fragment.
-func (tb *Toolbox) ExecProve(ctx context.Context, shard string, seq int64) (map[string]any, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP {
-		bundle, vr, err := tb.mem.ProveAuthorized(ctx, shard, seq, cc.Principal)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"bundle": bundle, "verify": vr}, nil
-	}
-	bundle, vr, err := tb.mem.Prove(ctx, shard, seq)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"bundle": bundle, "verify": vr}, nil
-}
-
-func (tb *Toolbox) callProveTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in struct {
-		Shard string `json:"shard"`
-		Seq   int64  `json:"seq"`
-	}
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecProve(ctx, in.Shard, in.Seq)
-}
-
-// ExecExportPack exports a Cedar-authorized shard pack closure.
-func (tb *Toolbox) ExecExportPack(ctx context.Context, shard string) (*memory.ShardPackResult, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP {
-		return tb.mem.ExportShardPackAuthorized(ctx, shard, cc.Principal, "disclose", cc.DisallowBorg)
-	}
-	return tb.mem.ExportShardPack(ctx, shard)
-}
-
-func (tb *Toolbox) callExportPackTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in struct {
-		Shard string `json:"shard"`
-	}
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecExportPack(ctx, in.Shard)
-}
-
-// ExecImportPack imports a local or remote BRC-167 CHIRP shard pack closure.
-func (tb *Toolbox) ExecImportPack(ctx context.Context, in PackToolInput) (map[string]any, error) {
-	if in.PeerURL != "" && tb.disc != nil {
-		raw, err := tb.disc.FetchRemoteChirp(ctx, in.PeerURL, in.ChirpURL)
-		if err != nil {
-			return nil, err
-		}
-		n, sh, err := tb.mem.ImportShardPackBytes(raw, in.TargetShard) //nolint:contextcheck // ImportShardPackBytes has no ctx
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"imported": n, "shard": sh}, nil
-	}
-	n, err := tb.mem.ImportShardPack(ctx, in.ChirpURL, in.TargetShard)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"imported": n, "shard": in.TargetShard}, nil
-}
-
-// ExecAuthorize evaluates the conjoined active Cedar ∧ PolicyDAG ∧ DeonticOntology policy set and returns a signed decision receipt.
+// ExecAuthorize evaluates the active PolicyDAG and DeonticOntology policy set and returns a signed decision receipt.
 func (tb *Toolbox) ExecAuthorize(ctx context.Context, in AuthorizeToolInput) (map[string]any, error) {
 	pc := tb.mem.PolicyCommit()
 	dec, err := tb.mem.AuthorizeAction(in.Principal, in.Action, in.Resource)
@@ -528,165 +84,6 @@ func (tb *Toolbox) ExecAuthorize(ctx context.Context, in AuthorizeToolInput) (ma
 		return map[string]any{"decision": dec, "receipt": rcp, "decisionHash": dt.DecisionHash}, nil
 	}
 	return map[string]any{"decision": dec, "receipt": rcp}, nil
-}
-
-func (tb *Toolbox) callAuthorizeTool(ctx context.Context, rawArgs json.RawMessage) (any, error) {
-	var in AuthorizeToolInput
-	if err := json.Unmarshal(rawArgs, &in); err != nil {
-		return nil, err
-	}
-	return tb.ExecAuthorize(ctx, in)
-}
-
-// ExecRecall supports omitted shard (returning shards + items + fragments + count for Dashboard & agents).
-func (tb *Toolbox) ExecRecall(ctx context.Context, in memory.RecallInput) (map[string]any, error) {
-	t0 := time.Now()
-	cc := CallerContextFor(ctx, in.Principal)
-	if cc.FromHTTP {
-		in.Principal = cc.Principal
-		in.CallerPub = ""
-		in.DisallowBorg = cc.DisallowBorg
-	}
-	// SPV is always verified by default; 0-conf broadcast & local drafts remain instantly
-	// recallable (honestly marked broadcast/unanchored until mined), while any SPV tamper fails closed.
-	in.VerifySPV = true
-	in.AllowUnanchoredDraft = true
-	shards, items, err := tb.recallAcrossSpaces(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	if items == nil {
-		items = []memory.RecalledFragment{}
-	}
-	if shards == nil {
-		shards = []string{}
-	}
-	tb.recordRecallXRay(ctx, in, shards, items, time.Since(t0).Milliseconds())
-	return map[string]any{
-		"shards":    shards,
-		"items":     items,
-		"results":   items,
-		"fragments": items,
-		"count":     len(items),
-	}, nil
-}
-
-func (tb *Toolbox) recallAcrossSpaces(ctx context.Context, in memory.RecallInput) ([]string, []memory.RecalledFragment, error) {
-	if target := strings.TrimSpace(firstNonEmpty(in.Shard, in.Memory, in.Repo)); target != "" {
-		in.Shard = target
-		in.Memory = target
-		in.Repo = ""
-		items, err := tb.mem.Recall(ctx, in)
-		if err != nil {
-			return nil, nil, err
-		}
-		return []string{target}, items, nil
-	}
-	shards, err := tb.mem.ListUserShards()
-	if err != nil {
-		return nil, nil, err
-	}
-	var all []memory.RecalledFragment
-	for _, sh := range shards {
-		if in.AllowShard != nil && !in.AllowShard(sh) {
-			continue
-		}
-		sub := in
-		sub.Shard = sh
-		sub.Memory = sh
-		sub.Repo = ""
-		items, rErr := tb.mem.Recall(ctx, sub)
-		if rErr != nil {
-			continue
-		}
-		all = append(all, items...)
-	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].Score != all[j].Score {
-			return all[i].Score > all[j].Score
-		}
-		if all[i].CreatedAt != all[j].CreatedAt {
-			return all[i].CreatedAt > all[j].CreatedAt
-		}
-		return all[i].Seq > all[j].Seq
-	})
-	if in.Limit > 0 && len(all) > in.Limit {
-		all = all[:in.Limit]
-	}
-	return shards, all, nil
-}
-
-func (tb *Toolbox) recordRecallXRay(
-	ctx context.Context,
-	in memory.RecallInput,
-	shards []string,
-	items []memory.RecalledFragment,
-	latMs int64,
-) {
-	if tb.xray == nil || len(items) == 0 {
-		return
-	}
-	agent := CallerLabelFromContext(ctx)
-	sh := strings.TrimSpace(in.Shard)
-	if sh == "" && len(shards) > 0 {
-		sh = shards[0]
-	}
-	if sh == "" {
-		sh = items[0].Shard
-	}
-	saved := int64(len(items)) * 350
-	if agent != "Dashboard" && tb.mem != nil && tb.mem.DB() != nil {
-		if rErr := tb.mem.DB().RecordEconomicsEvent(store.EconomicsEventRow{ //nolint:contextcheck // store.DB has no ctx
-			Kind:        "mcp_recall",
-			TokensSaved: saved,
-			Shard:       sh,
-			Provider:    agent,
-			CreatedAt:   time.Now().Unix(),
-		}); rErr != nil {
-			log.Printf("server: record recall economics: %v", rErr)
-		}
-	}
-	tb.xray.Record(tb.mem.EventBus(), XRayEvent{
-		Agent:       agent,
-		Action:      "recall",
-		Shard:       sh,
-		Count:       len(items),
-		TokensSaved: saved,
-		LatencyMs:   latMs,
-		Summary:     shortStr(strings.TrimSpace(in.Query), 90),
-	})
-	maxLvl := 0
-	for _, it := range items {
-		if it.Level > maxLvl {
-			maxLvl = it.Level
-		}
-	}
-	tb.emitAccessAudit(AccessAuditEntry{
-		Actor:             firstNonEmpty(strings.TrimSpace(agent), "MCP Agent"),
-		Action:            "recall",
-		Shard:             sh,
-		Seq:               items[0].Seq,
-		CallerClearance:   100,
-		RequiredClearance: maxLvl,
-		Outcome:           "allowed",
-		SPVVerified:       true,
-		Detail:            fmt.Sprintf("%d fragment(s) recalled", len(items)),
-	})
-}
-
-type BorgGroupInput struct {
-	Op                  string            `json:"op"`
-	GroupID             string            `json:"groupId"`
-	Name                string            `json:"name,omitempty"`
-	PubHex              string            `json:"pubHex,omitempty"`
-	Role                string            `json:"role,omitempty"`
-	Hall                string            `json:"hall,omitempty"`
-	OrgPubHex           string            `json:"orgPubHex,omitempty"`
-	Hosts               []string          `json:"hosts,omitempty"`
-	Epoch               int64             `json:"epoch,omitempty"`
-	RecipientEpochKeyHex string           `json:"recipientEpochKeyHex,omitempty"`
-	BsecretRecordCBORHex string           `json:"bsecretRecordCborHex,omitempty"`
-	Principal           *policy.Principal `json:"principal,omitempty"`
 }
 
 // ExecBorgGroupCtx enforces operator authentication before mutating, binding on-chain Borg halls,
@@ -789,7 +186,7 @@ func (tb *Toolbox) ExecBorgGroupCtx(ctx context.Context, in BorgGroupInput) (any
 		return tb.mem.Groups().CreateGroup(in.GroupID, in.Name, owner)
 	case "add":
 		if dec, err := tb.mem.AuthorizeAction(princ, "rotate", policy.Resource{Type: "Fragment", ID: "group:" + in.GroupID, Shard: in.GroupID, Level: 0}); err != nil || !dec.Allow {
-			return nil, fmt.Errorf("cedar policy denied rotate on group %q", in.GroupID)
+			return nil, fmt.Errorf("policy denied rotate on group %q", in.GroupID)
 		}
 		if err := tb.mem.Groups().AddMember(in.GroupID, in.PubHex, in.Role); err != nil {
 			return nil, err
@@ -798,7 +195,7 @@ func (tb *Toolbox) ExecBorgGroupCtx(ctx context.Context, in BorgGroupInput) (any
 		return g, nil
 	case "revoke":
 		if dec, err := tb.mem.AuthorizeAction(princ, "revoke", policy.Resource{Type: "Fragment", ID: "group:" + in.GroupID, Shard: in.GroupID, Level: 0}); err != nil || !dec.Allow {
-			return nil, fmt.Errorf("cedar policy denied revoke on group %q", in.GroupID)
+			return nil, fmt.Errorf("policy denied revoke on group %q", in.GroupID)
 		}
 		ep, err := tb.mem.Groups().RevokeMember(in.GroupID, in.PubHex)
 		if err != nil {
@@ -812,31 +209,6 @@ func (tb *Toolbox) ExecBorgGroupCtx(ctx context.Context, in BorgGroupInput) (any
 		}
 		return g, nil
 	}
-}
-
-// ExecCommitOntology compiles and commits DL-Lite / OWL 2 RL / deontic axioms into __ontology__.
-func (tb *Toolbox) ExecCommitOntology(ctx context.Context, in CommitOntologyInput) (*memory.OntologyCommitResult, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP && !cc.IsOperator {
-		return nil, errors.New("operator token required for commitOntology")
-	}
-	return tb.mem.CommitOntologyAxioms(ctx, in.Axioms, in.AutoAnchor)
-}
-
-// ExecLineage returns the verified cryptographic Knowledge DAG for (shard, seq).
-func (tb *Toolbox) ExecLineage(ctx context.Context, in LineageToolInput) (*memory.LineageReport, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	p := cc.Principal
-	if !cc.FromHTTP {
-		p = policy.Principal{Type: "Agent", ID: "owner", Level: 100}
-	}
-	if in.IncludeText {
-		return tb.mem.LineageWithTextAuthorized(ctx, in.Shard, in.Seq, p, true)
-	}
-	if cc.FromHTTP {
-		return tb.mem.LineageAuthorized(ctx, in.Shard, in.Seq, p)
-	}
-	return tb.mem.Lineage(ctx, in.Shard, in.Seq)
 }
 
 // ExecProvisionClearance derives a downward-only CLKA clearance bundle (+ manifest) for a shard,
@@ -906,41 +278,4 @@ func (tb *Toolbox) ExecRotateLattice(ctx context.Context, in RotateLatticeInput)
 		return nil, err
 	}
 	return map[string]any{"shard": shard, "epoch": ep}, nil
-}
-
-// ExecCompactProve builds and SPV-verifies an O(log N) MMR CompactProofBundle.
-func (tb *Toolbox) ExecCompactProve(ctx context.Context, in CompactProveInput) (map[string]any, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP {
-		bundle, vr, err := tb.mem.ProveCompactAuthorized(ctx, in.Shard, in.Seq, cc.Principal)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"bundle": bundle, "verify": vr}, nil
-	}
-	bundle, vr, err := tb.mem.ProveCompact(ctx, in.Shard, in.Seq)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"bundle": bundle, "verify": vr}, nil
-}
-
-// ExecConsistencyProof builds an O(log N) MMR + RFC 9162 consistency proof and signed checkpoint between anchor batches fromN and toN.
-func (tb *Toolbox) ExecConsistencyProof(ctx context.Context, in ConsistencyProofInput) (map[string]any, error) {
-	cc := CallerContextFor(ctx, policy.Principal{})
-	if cc.FromHTTP && !cc.IsOperator && memory.IsSystemShard(in.Shard) {
-		return nil, errors.New("operator token required for system shard consistency proof")
-	}
-	cp, err := tb.mem.ConsistencyProof(in.Shard, in.FromN, in.ToN) //nolint:contextcheck // ConsistencyProof has no ctx
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{"shard": in.Shard, "proof": cp}
-	if rfcProof, rErr := tb.mem.ConsistencyProofRFC9162(in.Shard, in.FromN, in.ToN); rErr == nil && rfcProof != nil { //nolint:contextcheck // ConsistencyProofRFC9162 has no ctx
-		out["rfc9162Proof"] = rfcProof
-	}
-	if headCP, cErr := tb.mem.ShardRFC9162Checkpoint(ctx, in.Shard); cErr == nil && headCP != nil {
-		out["checkpoint"] = headCP
-	}
-	return out, nil
 }

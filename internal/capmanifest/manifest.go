@@ -484,10 +484,9 @@ func DiffManifests(from, to *Manifest) ManifestDiff {
 
 // Enforcer is the BRC-179 §9-§11 runtime fail-closed capability gate.
 type Enforcer struct {
-	manifest    *Manifest
-	pinnedFP    string
-	reviewMode  bool
-	computedFP  string
+	manifest   *Manifest
+	pinnedFP   string
+	computedFP string
 }
 
 // NewEnforcer constructs a production build-pinned BRC-179 enforcer (§9).
@@ -512,18 +511,6 @@ func NewEnforcer(manifest *Manifest, pinnedFingerprint string) (*Enforcer, error
 	}, nil
 }
 
-// NewReviewEnforcer constructs an unpinned enforcer ONLY for dev/review/test harnesses (§9).
-func NewReviewEnforcer(manifest *Manifest) (*Enforcer, error) {
-	if manifest == nil {
-		return nil, fmt.Errorf("%w: nil manifest", ErrManifestStructural)
-	}
-	return &Enforcer{
-		manifest:   manifest,
-		reviewMode: true,
-		computedFP: manifest.Fingerprint(),
-	}, nil
-}
-
 // Manifest returns the enforced manifest.
 func (e *Enforcer) Manifest() *Manifest {
 	if e == nil {
@@ -538,11 +525,6 @@ func (e *Enforcer) Fingerprint() string {
 		return ""
 	}
 	return e.computedFP
-}
-
-// ReviewMode reports whether the enforcer was constructed without a build pin (test/review only).
-func (e *Enforcer) ReviewMode() bool {
-	return e != nil && e.reviewMode
 }
 
 // Decide implements the normative BRC-179 §10 fail-closed decision algorithm.

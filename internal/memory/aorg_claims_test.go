@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -160,7 +161,7 @@ func TestGroundedAnswerPersistDerivedAndClaimGranularViewSound(t *testing.T) {
 		Shard:       "vertrag",
 		Text:        "Technischer Kontakt ist ab sofort Anna Schmidt.",
 		Supersedes:  epVertrag.Seq,
-		TargetClaim: core.IntPtr(1),
+		TargetClaim: new(1),
 		AutoAnchor:  true,
 	}); err != nil {
 		t.Fatalf("Remember claim-1 update: %v", err)
@@ -211,7 +212,7 @@ func TestGroundedAnswerPersistDerivedAndClaimGranularViewSound(t *testing.T) {
 		Refines: []core.RefinementEdge{{
 			TargetShard: "vertrag",
 			TargetSeq:   epVertrag.Seq,
-			TargetClaim: core.IntPtr(0),
+			TargetClaim: new(0),
 			Kind:        core.RefinementContradicts,
 			Reason:      "sla_downgraded",
 		}},
@@ -303,9 +304,7 @@ func TestAuditBundlePremiseAncestorsAndClaimProofsOffline(t *testing.T) {
 	// Tamper test: alter 1 character of ancestor HDP and recompute BundleHash -> MUST fail closed!
 	tampered := *bundle
 	tamperedAncs := make(map[string]AuditFragmentEvidence, len(bundle.PremiseAncestors))
-	for k, v := range bundle.PremiseAncestors {
-		tamperedAncs[k] = v
-	}
+	maps.Copy(tamperedAncs, bundle.PremiseAncestors)
 	badAnc := tamperedAncs["geheim-vertrag#1"]
 	if strings.HasPrefix(badAnc.HDP, "0") {
 		badAnc.HDP = "1" + badAnc.HDP[1:]
@@ -344,7 +343,7 @@ func TestCoreSubsystemWiringCapsuleRecallAndInstanceDAG(t *testing.T) {
 		Text:        "Neuer Kontakt ist Clara Schulz.",
 		Public:      true,
 		Supersedes:  ep.Seq,
-		TargetClaim: core.IntPtr(1),
+		TargetClaim: new(1),
 		AutoAnchor:  true,
 	}); err != nil {
 		t.Fatalf("Remember seller claim-1 supersede: %v", err)
@@ -450,7 +449,7 @@ func TestCoreSubsystemWiringCapsuleRecallAndInstanceDAG(t *testing.T) {
 			Premises: []core.RefinementEdge{{
 				TargetShard: "dag-atoms",
 				TargetSeq:   p1.Seq,
-				TargetClaim: core.IntPtr(0),
+				TargetClaim: new(0),
 				Kind:        core.RefinementDerivedFrom,
 			}},
 		}},

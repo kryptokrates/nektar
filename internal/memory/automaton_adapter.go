@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -193,10 +194,8 @@ func (s *Service) recordAutomatonID(id string) {
 	}
 	var ids []string
 	_, _ = s.db.GetJSON(automatonIndexKey, &ids)
-	for _, existing := range ids {
-		if existing == id {
-			return
-		}
+	if slices.Contains(ids, id) {
+		return
 	}
 	ids = append(ids, id)
 	_ = s.db.SetJSON(automatonIndexKey, ids)
@@ -215,8 +214,8 @@ func (s *Service) ListAutomatons(shard string) ([]AutomatonRecord, error) {
 	}
 	sh := strings.TrimSpace(shard)
 	out := make([]AutomatonRecord, 0, len(ids))
-	for i := len(ids) - 1; i >= 0; i-- {
-		rec, err := s.GetAutomaton(ids[i])
+	for _, id := range slices.Backward(ids) {
+		rec, err := s.GetAutomaton(id)
 		if err != nil || rec == nil {
 			continue
 		}

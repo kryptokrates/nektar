@@ -1,7 +1,6 @@
 package gauntlet_test
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -22,10 +21,10 @@ import (
 
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
 // TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade executes Scenario 4 of the Mainnet Chaos Gauntlet:
@@ -36,8 +35,7 @@ import (
 //  3. Live SQLite upgrade (`v -> v+1`) with automatic `VACUUM INTO` pre-upgrade snapshot, simulated failed
 //     migration rollback (`v+1 -> v+2` leaves DB 100% intact!), and strict `ErrDatabaseNewerThanBinary` downgrade guard!
 func TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// --- Part A: Primary ARC Blackout -> Automatic Secondary ARC Failover + Dynamic 350 sat/kB Fee Quote ---
 	var primaryHits, secondaryHits atomic.Int64

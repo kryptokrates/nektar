@@ -20,8 +20,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/memory"
 )
 
 // AgentCredentialBundle is a portable, agent-held capability bundle ("Capability, Not Accounts").
@@ -83,8 +83,8 @@ func cmdClearanceImportSealed(args []string) error {
 		}
 	}
 	effSealed := strings.TrimSpace(*sealedArg)
-	if strings.HasPrefix(effSealed, "@") {
-		raw, err := os.ReadFile(strings.TrimPrefix(effSealed, "@"))
+	if after, ok := strings.CutPrefix(effSealed, "@"); ok {
+		raw, err := os.ReadFile(after)
 		if err != nil {
 			return err
 		}

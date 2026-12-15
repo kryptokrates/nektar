@@ -56,7 +56,6 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		"ui",
 		"site",
 		"packaging",
-		"internal/server/app_assets",
 	}
 
 	skipExts := map[string]bool{

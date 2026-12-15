@@ -324,8 +324,7 @@ func readAndRestoreRequestBody(w http.ResponseWriter, r *http.Request, maxBody i
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			writeGateErr(w, http.StatusRequestEntityTooLarge, "ERR_BODY_TOO_LARGE",
 				fmt.Sprintf("request body exceeds %d-byte proofgate limit", maxBody))
 			return nil, false

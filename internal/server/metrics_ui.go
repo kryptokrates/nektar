@@ -466,16 +466,16 @@ func firstPromMetric(samples []promSample, name string) float64 {
 
 func extractPromLabel(labels, key string) string {
 	needle := key + `="`
-	idx := strings.Index(labels, needle)
-	if idx < 0 {
+	_, after, ok := strings.Cut(labels, needle)
+	if !ok {
 		return ""
 	}
-	rest := labels[idx+len(needle):]
-	end := strings.IndexByte(rest, '"')
-	if end < 0 {
+	rest := after
+	before0, _, ok0 := strings.Cut(rest, "\"")
+	if !ok0 {
 		return ""
 	}
-	return rest[:end]
+	return before0
 }
 
 func parseLocalPrometheusSnapshot(text, network string) localMetricsSnapshot {

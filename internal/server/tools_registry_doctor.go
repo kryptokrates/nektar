@@ -298,11 +298,6 @@ func (tb *Toolbox) doctorRuntimeAndBackupChecks() ([]DoctorCheck, []string) {
 	return checks, nextSteps
 }
 
-func (tb *Toolbox) ExecDoctor(ctx context.Context) map[string]any {
-	res, _ := tb.ExecDoctorWithInput(ctx, DoctorToolInput{})
-	return res
-}
-
 func doctorTrafficLight(verdict string) string {
 	switch verdict {
 	case "green":

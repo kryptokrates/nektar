@@ -84,26 +84,16 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 	}
 	tok := ga.ReceiptToken
 
-	// 3. GET /v1/verify/{tok} HTML includes onboarding CTA.
+	// 3. GET /v1/verify/{tok} with browser Accept: text/html redirects cleanly to the Svelte SPA /verify#<tok>.
+	noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/verify/"+tok, nil)
 	req.Header.Set("Accept", "text/html")
-	vResp, err := http.DefaultClient.Do(req)
-	if err != nil || vResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/verify HTML failed: resp=%v err=%v", vResp, err)
-	}
-	var htmlBuf strings.Builder
-	buf := make([]byte, 4096)
-	for {
-		n, rErr := vResp.Body.Read(buf)
-		if n > 0 {
-			htmlBuf.Write(buf[:n])
-		}
-		if rErr != nil {
-			break
-		}
+	vResp, err := noRedir.Do(req)
+	if err != nil || vResp.StatusCode != http.StatusFound {
+		t.Fatalf("GET /v1/verify HTML redirect failed: resp=%v err=%v", vResp, err)
 	}
 	vResp.Body.Close()
-	if !strings.Contains(htmlBuf.String(), "install.sh | sh") {
-		t.Fatalf("expected viral 25s install CTA in verify HTML page")
+	if got := vResp.Header.Get("Location"); got != "/verify#"+tok {
+		t.Fatalf("expected redirect to /verify#<tok>, got %q", got)
 	}
 }

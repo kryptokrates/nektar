@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -13,8 +12,6 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar-core/memrepo"
-	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -355,7 +352,6 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 			}
 		}
 	}
-	commitMetaByShard := make(map[string]map[string]memrepo.CommitObject, 8)
 	feedRows := make([]map[string]any, 0, len(frags))
 	for _, f := range frags {
 		if f.RecordClass == core.RecordClassTrace {
@@ -376,23 +372,12 @@ func (a *App) formatDashboardFeedRows(ctx context.Context, isOperator bool, frag
 		batchKey := fmt.Sprintf("%s#%d", f.Shard, f.BatchN)
 		// Fail closed if unsettled anchor lookup errored or fragment has no recorded anchor txid.
 		settled := uErr == nil && f.BatchN >= 0 && f.AnchorTxID != "" && !unsettledKeys[batchKey]
-		activeBranch := readActiveBranchKV(a.mem.DB(), f.Shard)
+		activeBranch := "main"
 		branches := repoBranches[f.Shard]
 		if len(branches) == 0 {
 			branches = []string{"main"}
 		}
-		cMeta, hasCM := commitMetaByShard[f.Shard]
-		if !hasCM {
-			cMeta = a.loadCommitMetaMap(ctx, f.Shard)
-			commitMetaByShard[f.Shard] = cMeta
-		}
-		revs := a.buildFragmentRevisions(ctx, f, fragmentRevisionBuildCtx{
-			isOperator:    isOperator,
-			activeBranch:  activeBranch,
-			unsettledKeys: unsettledKeys,
-			anchorHeight:  anchorHeight,
-			commitMeta:    cMeta,
-		})
+		revs := []any{}
 		keyEpoch := f.LatticeEpoch
 		if keyEpoch == 0 {
 			keyEpoch = 1
@@ -473,267 +458,6 @@ func (a *App) dashboardFeedText(ctx context.Context, isOperator, restricted bool
 	default:
 		return shortStr(string(f.Data), 500)
 	}
-}
-
-// handleDashboardFeed serves server-filtered Audit Trail entries (`GET /v1/feed?memory=<shard>&q=<query>&limit=60`)
-// so smaller Memories and commit/txid searches stay reachable even when a large Memory has thousands of entries.
-func (a *App) handleDashboardFeed(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	memName := strings.TrimSpace(r.URL.Query().Get("memory"))
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	limit := 60
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			if n > 120 {
-				n = 120
-			}
-			limit = n
-		}
-	}
-	cc, hasCaller := CallerAuthFromContext(ctx)
-	isOp := !hasCaller || cc.IsOperator || (a.cfg.APIToken == "" && a.cfg.OperatorToken == "")
-	if memName != "" {
-		if err := memory.ValidateShardName(memName, isOp); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-	}
-	repos, _ := a.mem.ListRepos(ctx)
-	frags := a.collectDashboardFeedFragments(ctx, isOp, memName, query, limit)
-	rows := a.formatDashboardFeedRows(ctx, isOp, frags, repos)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"memory":  memName,
-		"query":   query,
-		"entries": rows,
-	})
-}
-
-func (a *App) collectDashboardFeedFragments(ctx context.Context, isOp bool, memName, query string, limit int) []store.FragmentRecord {
-	if query == "" {
-		if memName != "" {
-			frags, _ := a.mem.DB().ListRecentShardFragments(memName, limit)
-			return frags
-		}
-		frags, _ := a.mem.DB().ListRecentFragments(limit)
-		return frags
-	}
-	seen := make(map[string]bool, limit)
-	out := make([]store.FragmentRecord, 0, limit)
-	addFrag := func(f store.FragmentRecord) {
-		key := fmt.Sprintf("%s#%d", f.Shard, f.Seq)
-		if seen[key] || len(out) >= limit {
-			return
-		}
-		seen[key] = true
-		out = append(out, f)
-	}
-	if meta, err := a.mem.DB().SearchFragmentsMeta(memName, query, limit); err == nil {
-		for _, f := range meta {
-			addFrag(f)
-		}
-	}
-	principal := policy.Principal{Type: "Agent", ID: "owner", Level: 100}
-	if !isOp {
-		principal = policy.Principal{Type: "Agent", ID: "viewer", Level: 0}
-	}
-	if rec, err := a.mem.Recall(ctx, memory.RecallInput{
-		Memory:               memName,
-		Query:                query,
-		Principal:            principal,
-		DisallowPrivate:      !isOp,
-		DisallowBorg:         !isOp,
-		IncludeCode:          true,
-		AllowUnanchoredDraft: true,
-		Limit:                limit,
-	}); err == nil {
-		for _, h := range rec {
-			if f, fErr := a.mem.DB().GetFragment(h.Shard, h.Seq); fErr == nil && !f.Forgotten {
-				addFrag(f)
-			}
-		}
-	}
-	if memName != "" && len(out) < limit {
-		qLow := strings.ToLower(query)
-		if recent, err := a.mem.DB().ListRecentShardFragments(memName, 120); err == nil {
-			for _, f := range recent {
-				txt := a.dashboardFeedText(ctx, isOp, !isOp && f.Level > 0, f)
-				if strings.Contains(strings.ToLower(txt), qLow) {
-					addFrag(f)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// handleDashboardFragment hydrates a single Memory fragment (`GET /v1/memory-fragment?shard=<shard>&seq=<seq>`)
-// with full revision/branch/anchor metadata so deep links (`/m/<shard>/<seq>`) work reliably even for older
-// fragments outside the top-60 dashboard feed.
-func (a *App) handleDashboardFragment(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	shard := strings.TrimSpace(r.URL.Query().Get("shard"))
-	if shard == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "shard query parameter is required"})
-		return
-	}
-	cc, hasCaller := CallerAuthFromContext(ctx)
-	isOp := !hasCaller || cc.IsOperator || (a.cfg.APIToken == "" && a.cfg.OperatorToken == "")
-	if err := memory.ValidateShardName(shard, isOp); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-
-	var seq int64
-	if rawSeq := strings.TrimSpace(r.URL.Query().Get("seq")); rawSeq != "" {
-		parsed, err := strconv.ParseInt(rawSeq, 10, 64)
-		if err != nil || parsed <= 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid seq parameter"})
-			return
-		}
-		seq = parsed
-	}
-
-	var frag store.FragmentRecord
-	var found bool
-	if seq > 0 {
-		if f, err := a.mem.DB().GetFragment(shard, seq); err == nil {
-			frag = f
-			found = true
-		}
-	} else {
-		if recent, err := a.mem.DB().ListRecentShardFragments(shard, 1); err == nil && len(recent) > 0 {
-			frag = recent[0]
-			found = true
-		}
-	}
-	if !found || frag.Forgotten {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "memory fragment not found"})
-		return
-	}
-
-	repos, _ := a.mem.ListRepos(ctx)
-	rows := a.formatDashboardFeedRows(ctx, isOp, []store.FragmentRecord{frag}, repos)
-	if len(rows) == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "memory fragment unavailable"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":    true,
-		"entry": rows[0],
-	})
-}
-
-// handleDashboardBacklinks returns other Memories whose plaintext explicitly references
-// `[[shard#seq]]`, `[[shard]]`, or `/m/<shard>/<seq>` (strictly honoring operator clearance).
-func (a *App) handleDashboardBacklinks(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	shard := strings.TrimSpace(r.URL.Query().Get("shard"))
-	if shard == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "shard query parameter is required"})
-		return
-	}
-	cc, hasCaller := CallerAuthFromContext(ctx)
-	isOp := !hasCaller || cc.IsOperator || (a.cfg.APIToken == "" && a.cfg.OperatorToken == "")
-	if err := memory.ValidateShardName(shard, isOp); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	var seq int64
-	if rawSeq := strings.TrimSpace(r.URL.Query().Get("seq")); rawSeq != "" {
-		if parsed, err := strconv.ParseInt(rawSeq, 10, 64); err == nil && parsed > 0 {
-			seq = parsed
-		}
-	}
-
-	type backlinkHit struct {
-		Shard   string `json:"shard"`
-		Seq     int64  `json:"seq"`
-		Snippet string `json:"snippet"`
-		Kind    string `json:"kind"` // wiki | link
-	}
-	patterns := buildBacklinkPatterns(shard, seq)
-	recent, _ := a.mem.DB().ListRecentFragments(300)
-	hits := make([]backlinkHit, 0, 8)
-	for _, f := range recent {
-		if f.Forgotten || (f.Shard == shard && (seq == 0 || f.Seq == seq)) {
-			continue
-		}
-		if memory.IsSystemShard(f.Shard) {
-			continue
-		}
-		txt := a.dashboardFeedText(ctx, isOp, !isOp && f.Level > 0, f)
-		if txt == "" || strings.HasPrefix(txt, "[redacted") || strings.HasPrefix(txt, "[encrypted") {
-			continue
-		}
-		low := strings.ToLower(txt)
-		kind := matchBacklinkKind(low, patterns)
-		if kind == "" {
-			continue
-		}
-		hits = append(hits, backlinkHit{
-			Shard:   f.Shard,
-			Seq:     f.Seq,
-			Snippet: shortStr(strings.TrimSpace(txt), 140),
-			Kind:    kind,
-		})
-		if len(hits) >= 20 {
-			break
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"shard":     shard,
-		"seq":       seq,
-		"backlinks": hits,
-	})
-}
-
-type backlinkPattern struct {
-	needle string
-	kind   string
-}
-
-func buildBacklinkPatterns(shard string, seq int64) []backlinkPattern {
-	sLow := strings.ToLower(strings.TrimSpace(shard))
-	out := []backlinkPattern{
-		{needle: "[[" + sLow + "]]", kind: "wiki"},
-		{needle: "[[" + sLow + "|", kind: "wiki"},
-	}
-	if seq > 0 {
-		seqStr := strconv.FormatInt(seq, 10)
-		out = append(out,
-			backlinkPattern{needle: "[[" + sLow + "#" + seqStr + "]]", kind: "wiki"},
-			backlinkPattern{needle: "[[" + sLow + "#" + seqStr + "|", kind: "wiki"},
-			backlinkPattern{needle: "/m/" + sLow + "/" + seqStr, kind: "link"},
-		)
-	}
-	return out
-}
-
-func matchBacklinkKind(lowText string, patterns []backlinkPattern) string {
-	for _, p := range patterns {
-		idx := strings.Index(lowText, p.needle)
-		if idx < 0 {
-			continue
-		}
-		if p.kind == "link" {
-			// Guard against prefix collisions like /m/policy/10 matching /m/policy/1.
-			for offset := idx; offset >= 0; {
-				after := offset + len(p.needle)
-				if after >= len(lowText) || lowText[after] < '0' || lowText[after] > '9' {
-					return p.kind
-				}
-				nextRel := strings.Index(lowText[after:], p.needle)
-				if nextRel < 0 {
-					break
-				}
-				offset = after + nextRel
-			}
-			continue
-		}
-		return p.kind
-	}
-	return ""
 }
 
 func (a *App) handleDashboardSSE(w http.ResponseWriter, r *http.Request) {

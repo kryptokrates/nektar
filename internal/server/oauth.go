@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -53,9 +54,7 @@ func (a *App) loadOAuthState() {
 	}
 	now := time.Now()
 	a.oauthMu.Lock()
-	for k, c := range st.Clients {
-		a.oauthClients[k] = c
-	}
+	maps.Copy(a.oauthClients, st.Clients)
 	for k, t := range st.Tokens {
 		if now.Before(t.ExpiresAt) {
 			a.oauthTokens[k] = t
@@ -67,13 +66,9 @@ func (a *App) loadOAuthState() {
 
 func (a *App) snapshotOAuthStateLocked() persistedOAuthState {
 	clients := make(map[string]oauthClient, len(a.oauthClients))
-	for k, c := range a.oauthClients {
-		clients[k] = c
-	}
+	maps.Copy(clients, a.oauthClients)
 	tokens := make(map[string]oauthAccessToken, len(a.oauthTokens))
-	for k, t := range a.oauthTokens {
-		tokens[k] = t
-	}
+	maps.Copy(tokens, a.oauthTokens)
 	return persistedOAuthState{Clients: clients, Tokens: tokens}
 }
 

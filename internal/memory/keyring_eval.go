@@ -12,8 +12,8 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
 // LawBookRulesShardPrefix isolates per-shard encrypted Horn-clause rule records when stored in SQLite/memrepo.
@@ -57,19 +57,19 @@ type KeylessEvalInput struct {
 // KeylessEvalResult is the mathematically bounded Datalog evaluation output produced strictly
 // from the ground atoms and Horn clauses unlocked by the caller's GGM KeyRing.
 type KeylessEvalResult struct {
-	Entailed             bool                        `json:"entailed"`
-	Proof                *reasoning.DerivationStep   `json:"proof,omitempty"`
-	DerivationDigest     string                      `json:"derivationDigest,omitempty"`
-	ClearanceRoot        string                      `json:"clearanceRoot"`
-	UnlockedTiers        []int                       `json:"unlockedTiers"`
-	UnlockedFactCount    int                         `json:"unlockedFactCount"`
-	UnlockedRuleCount    int                         `json:"unlockedRuleCount"`
-	RulesDAG             *reasoning.TieredRulesDAG   `json:"-"`
-	ABoxIndex            *core.ShardABoxIndex        `json:"-"`
-	DecryptedFactsByTier map[int][]string            `json:"-"`
-	DecryptedRulesByTier map[int][]string            `json:"-"`
-	MatchedFactSeqs      []int64                     `json:"matchedFactSeqs,omitempty"`
-	MatchedRuleSeqs      []int64                     `json:"matchedRuleSeqs,omitempty"`
+	Entailed             bool                      `json:"entailed"`
+	Proof                *reasoning.DerivationStep `json:"proof,omitempty"`
+	DerivationDigest     string                    `json:"derivationDigest,omitempty"`
+	ClearanceRoot        string                    `json:"clearanceRoot"`
+	UnlockedTiers        []int                     `json:"unlockedTiers"`
+	UnlockedFactCount    int                       `json:"unlockedFactCount"`
+	UnlockedRuleCount    int                       `json:"unlockedRuleCount"`
+	RulesDAG             *reasoning.TieredRulesDAG `json:"-"`
+	ABoxIndex            *core.ShardABoxIndex      `json:"-"`
+	DecryptedFactsByTier map[int][]string          `json:"-"`
+	DecryptedRulesByTier map[int][]string          `json:"-"`
+	MatchedFactSeqs      []int64                   `json:"matchedFactSeqs,omitempty"`
+	MatchedRuleSeqs      []int64                   `json:"matchedRuleSeqs,omitempty"`
 }
 
 // SetDomainHierarchy sets and validates the acyclic domain dominance DAG (Parent -> Child) for shard.
@@ -660,7 +660,7 @@ func extractStrictGroundAtomsFromPayload(plain []byte) []string {
 		}
 	}
 	var out []string
-	for _, line := range strings.Split(trimmed, "\n") {
+	for line := range strings.SplitSeq(trimmed, "\n") {
 		s := strings.TrimSpace(line)
 		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "%") {
 			continue
@@ -680,7 +680,7 @@ func extractStrictGroundAtomsFromPayload(plain []byte) []string {
 
 func splitNonEmptyRuleClauses(raw string) []string {
 	var out []string
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		s := strings.TrimSpace(line)
 		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "%") {
 			continue

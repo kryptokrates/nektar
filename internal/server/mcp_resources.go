@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -25,11 +26,12 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 		Description: "Seeded starter memory fragments and usage instructions.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		res, err := tb.ExecRecall(ctx, memory.RecallInput{Memory: "welcome", Limit: 20})
+		cc := CallerContextFor(ctx, policy.Principal{})
+		items, err := tb.mem.Recall(ctx, memory.RecallInput{Memory: "welcome", Limit: 20, Principal: cc.Principal, DisallowPrivate: !cc.IsOperator, DisallowBorg: cc.DisallowBorg})
 		if err != nil {
 			return nil, err
 		}
-		return jsonResourceResult(req.Params.URI, res), nil
+		return jsonResourceResult(req.Params.URI, map[string]any{"items": items, "count": len(items)}), nil
 	})
 
 	srv.AddResource(&mcp.Resource{
@@ -48,11 +50,12 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 }
 
 func jsonResourceResult(uri string, payload any) *mcp.ReadResourceResult {
+	b, _ := json.MarshalIndent(payload, "", "  ")
 	return &mcp.ReadResourceResult{
 		Contents: []*mcp.ResourceContents{{
 			URI:      uri,
 			MIMEType: "application/json",
-			Text:     marshalPrettyJSON(payload),
+			Text:     string(b),
 		}},
 	}
 }
@@ -95,38 +98,6 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	})
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
-		URITemplate: "nektar://memory/{memory}/file/{+path}",
-		Name:        "Memory File Content",
-		Description: "Read a specific memory file at {path} inside Memory {memory}.",
-	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		memName, relPath := extractMemoryFileFromResourceURI(req.Params.URI)
-		if memName == "" || relPath == "" {
-			return nil, fmt.Errorf("invalid memory file URI %q", req.Params.URI)
-		}
-		res, err := tb.ExecRepo(ctx, RepoToolInput{Action: "read", Memory: memName, Path: relPath})
-		if err != nil {
-			return nil, err
-		}
-		m, _ := res.(map[string]any)
-		mime, _ := m["mediaType"].(string)
-		if mime == "" {
-			mime = "text/plain"
-		}
-		txt, _ := m["text"].(string)
-		if txt == "" {
-			txt = marshalPrettyJSON(res)
-			mime = "application/json"
-		}
-		return &mcp.ReadResourceResult{
-			Contents: []*mcp.ResourceContents{{
-				URI:      req.Params.URI,
-				MIMEType: mime,
-				Text:     txt,
-			}},
-		}, nil
-	})
-
-	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "nektar://receipt/{token}",
 		Name:        "Verified Receipt Provenance",
 		Description: "Verify a nektarr1.* receipt token and return its cited source fragments, strict verified-word spans, and SPV status.",
@@ -136,7 +107,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 		if tok == "" {
 			return nil, fmt.Errorf("invalid receipt URI %q", req.Params.URI)
 		}
-		ver, err := tb.ExecVerifyReceipt(ctx, tok)
+		ver, err := tb.mem.VerifyReceipt(ctx, tok)
 		if err != nil {
 			return nil, err
 		}
@@ -226,19 +197,4 @@ func extractMemoryFromResourceURI(uri, suffix string) string {
 		}
 	}
 	return ""
-}
-
-func extractMemoryFileFromResourceURI(uri string) (string, string) {
-	for _, prefix := range []string{"nektar://memory/", "nektar://repo/"} {
-		if !strings.HasPrefix(uri, prefix) {
-			continue
-		}
-		rest := strings.TrimPrefix(uri, prefix)
-		idx := strings.Index(rest, "/file/")
-		if idx <= 0 {
-			return "", ""
-		}
-		return strings.TrimSpace(rest[:idx]), strings.TrimSpace(rest[idx+len("/file/"):])
-	}
-	return "", ""
 }

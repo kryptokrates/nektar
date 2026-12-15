@@ -1,6 +1,6 @@
-# `NEKTAR_*` Environment Contract — v0.2 Pure-Go
+# `NEKTAR_*` Environment Contract — Pure-Go Robot Judge
 
-Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 5-tool `memory` MCP profile, and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`, or `--enable-market` for opt-in manual Capsule trading & Hub discovery).
+Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 5-tool `judge` MCP profile, and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
 
 > **Load-Bearing Safety Guards:** SpendGuard caps (`NEKTAR_MAX_FEE_SATS_PER_TX`, `NEKTAR_MAX_SPEND_SATS_PER_DAY`) are enforced fail-closed before every broadcast, and each profile directory is locked by its `NETWORK` sentinel (`~/.nektar/main` vs `~/.nektar/test`).
 
@@ -8,84 +8,83 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 
 ## Core Runtime & Custody
 
-| Variable | Default | Purpose | Readers |
-|---|---|---|---|
-| `NEKTAR_NETWORK` | `main` *(or follows running BSV Wallet)* | Target BSV network (`main` \| `testnet` \| `regtest` \| `memory`) | `cmd/nektar/{main,cli_serve,cli_up,cli_memory,cli_ops,hub_cmd,hub_deploy,repo_cmd}.go` |
-| `NEKTAR_DATA_DIR` | `~/.nektar/main` (`~/.nektar/test` on `testnet`) | Persistent SQLite, BRC-100 `wallet/`, CHIRP objects, and auth tokens | `cmd/nektar/{main,cli_serve_wiring,hub_cmd,hub_deploy}.go` |
-| `NEKTAR_EPHEMERAL` | `0` | Set `1` to run with in-memory SQLite (`:memory:`) | `cmd/nektar/{main,cli_serve,cli_mcp}.go` |
-| `NEKTAR_WALLET` | `embedded` | Custody mode: `embedded` (built-in SQLite BRC-100), `client` (BSV Desktop `:3321`), or `auto` | `cmd/nektar/{main,cli_serve,cli_up}.go`, `internal/chain/port.go` |
-| `NEKTAR_WALLET_WIRE_URL` | `http://127.0.0.1:3321` | Loopback BRC-100 wire URL for BSV Desktop / Metanet Desktop | `cmd/nektar/{main,cli_serve,cli_up,wallet_ops}.go` |
-| `NEKTAR_WALLET_PROFILE` | `standard` | Wallet UTXO pool profile | `cmd/nektar/main.go` |
-| `NEKTAR_KILL` | `0` | Emergency kill switch (`1`/`true`/`yes`); also triggered by `<dataDir>/KILL` or global `~/.nektar/KILL` | `cmd/nektar/main.go` |
-| `NEKTAR_ISOLATED_DAEMON` | `0` | Set `1` in tests to skip updating `~/.nektar/active-daemon.json` | `internal/server/mcp_bridge.go` |
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEKTAR_NETWORK` | `main` *(or follows running BSV Wallet)* | Target BSV network (`main` \| `testnet` \| `regtest` \| `memory`) |
+| `NEKTAR_DATA_DIR` / `NEKTAR_HOME` | `~/.nektar/main` (`~/.nektar/test` on `testnet`) | Persistent SQLite, BRC-100 `wallet/`, CHIRP objects, and auth tokens |
+| `NEKTAR_EPHEMERAL` | `0` | Set `1` to run with in-memory SQLite (`:memory:`) |
+| `NEKTAR_WALLET` | `embedded` | Custody mode: `embedded` (built-in SQLite BRC-100), `client` (BSV Desktop `:3321`), or `auto` |
+| `NEKTAR_WALLET_WIRE_URL` | `http://127.0.0.1:3321` | Loopback BRC-100 wire URL for BSV Desktop / Metanet Desktop |
+| `NEKTAR_WALLET_PROFILE` | `standard` | Wallet UTXO pool profile |
+| `NEKTAR_KILL` | `0` | Emergency kill switch (`1`/`true`/`yes`); also triggered by `<dataDir>/KILL` or `~/.nektar/KILL` |
+| `NEKTAR_ISOLATED_DAEMON` | `0` | Set `1` in tests to skip updating `~/.nektar/active-daemon.json` |
+| `NEKTAR_UNATTENDED` | `0` | Disables interactive prompts in non-TTY / CI deployments |
+| `NEKTAR_DENY_FILE` | *(empty)* | Optional path to legal/operator deny-list JSON |
 
-## HTTP, Auth & MCP
+## HTTP, Auth, MCP & Companion Memory
 
-| Variable | Default | Purpose | Readers |
-|---|---|---|---|
-| `NEKTAR_HTTP_PORT` | `18420` (`18430` on `testnet`) | Unified HTTP / MCP / Dashboard / Hub listen port | `cmd/nektar/{main,cli_serve,dock_hook,hub_deploy}.go` |
-| `NEKTAR_PUBLIC_URL` | *(empty)* | Public HTTPS base URL for direct trades & verification links (empty = NAT bbox relay) | `cmd/nektar/{main,cli_serve,hub_deploy}.go` |
-| `NEKTAR_VERIFY_BASE` | `<NEKTAR_PUBLIC_URL>/v1/verify` | Base URL embedded in `nektarr1.*` receipt verify footers | `cmd/nektar/main.go` |
-| `NEKTAR_PUBLIC_VERIFY_RELAY` | *(empty)* | Optional public verify relay URL for loopback nodes (`off` to disable) | `cmd/nektar/main.go` |
-| `NEKTAR_TRUST_PROXY` | `0` | Set `1` behind Caddy/Traefik/Ingress to trust `X-Forwarded-Proto`/`Host` | `cmd/nektar/hub_deploy.go`, `internal/server/{http,security_helpers}.go` |
-| `NEKTAR_HTTP_TOKEN` / `NEKTAR_API_TOKEN` | *(auto-generated on container/non-loopback)* | Bearer token for `/mcp`, `/v1/tools/*`, and Dashboard | `cmd/nektar/{cli_serve,dock_hook,hub_deploy}.go`, `internal/server/oauth.go` |
-| `NEKTAR_OPERATOR_TOKEN` | *(auto-generated on container/non-loopback)* | Higher-privilege token for policies, approvals, pairing codes, host joins, and repo admin mutations | `cmd/nektar/{cli_serve,cli_ops,hub_deploy,repo_cmd,wallet_cmd}.go` |
-| `NEKTAR_OPERATOR_PUBKEY` | *(empty)* | Pinned 33-byte compressed cold pubkey required to sign operator policy approvals | `cmd/nektar/main.go`, `internal/market/policy.go` |
-| `NEKTAR_CONTAINER` | `0` (`1` in Dockerfile) | Forces non-loopback bind and auto-generated mode-0600 auth tokens | `internal/server/auth_tokens.go` |
-| `NEKTAR_ENABLE_MARKET` | `0` (opt-in) | Set `1` (or pass `--enable-market`) to enable manual Capsule Market, Hub discovery & 8-tool `agent` MCP profile | `cmd/nektar/{main,cli_serve,cli_up,cli_mcp}.go` |
-| `NEKTAR_TOOL_PROFILE` | `memory` (`agent` when `NEKTAR_ENABLE_MARKET=1`) | Exposed MCP `tools/list` surface (`memory` [5 tools, default] \| `agent` [8 tools] \| `operator` [9/10 tools]) | `cmd/nektar/{main,cli_serve,cli_mcp}.go`, `internal/server/tools_registry.go` |
-| `NEKTAR_TOOL_PRICES` | *(empty)* | Optional BRC-105 HTTP 402 prices per tool (`recall=5,remember=10`) | `cmd/nektar/cli_serve.go`, `internal/server/security_helpers.go` |
-| `NEKTAR_MCP_NO_AUTOSTART` | `0` | Set `1` to prevent `nektar mcp` from auto-spawning a shared background daemon | `cmd/nektar/cli_mcp.go` |
-| `NEKTAR_MODEL_PROVIDER` / `NEKTAR_MODEL_RELEASE` / `NEKTAR_MODEL_ID` | `nektar` / `0.2.0` | Declared model identity attached to receipts (declared, not zkML-proven) | `cmd/nektar/main.go` |
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEKTAR_HTTP_LISTEN` / `NEKTAR_HTTP_PORT` | `127.0.0.1:18420` (`:18430` on `testnet`) | Unified HTTP / MCP / Operator Console listen address or port |
+| `NEKTAR_PUBLIC_URL` / `NEKTAR_PUBLIC_ENDPOINT` | *(empty)* | Public HTTPS base URL for verification links & Hub endpoints |
+| `NEKTAR_VERIFY_BASE` | `<NEKTAR_PUBLIC_URL>/v1/verify` | Base URL embedded in `nektarr1.*` receipt verify footers |
+| `NEKTAR_PUBLIC_VERIFY_RELAY` | *(empty)* | Optional public verify relay URL for loopback nodes (`off` to disable) |
+| `NEKTAR_TRUST_PROXY` | `0` | Set `1` behind Caddy/Traefik/Ingress to trust `X-Forwarded-Proto`/`Host` |
+| `NEKTAR_API_TOKEN` / `NEKTAR_HTTP_TOKEN` | *(auto-generated)* | Bearer token for `/mcp`, `/v1/tools/*`, and Operator Console |
+| `NEKTAR_OPERATOR_TOKEN` | *(auto-generated)* | Higher-privilege token for policies, clearances, Spend Vaults, and admin mutations |
+| `NEKTAR_OPERATOR_PUBKEY` | *(empty)* | Pinned 33-byte compressed cold pubkey required to sign operator policy approvals |
+| `NEKTAR_JUDGE_TOKEN` / `NEKTAR_DOCK_TOKEN` / `NEKTAR_DOCK_CLIENT_TOKEN` | *(empty)* | Optional scoped caller / dock bearer tokens |
+| `NEKTAR_ALLOWED_AGENT_PUBKEYS` | *(empty)* | Comma-separated compressed secp256k1 pubkeys allowed for agent gate/auth |
+| `NEKTAR_AGENT_IDENTITY` / `NEKTAR_CREDENTIAL` / `NEKTAR_CLIENT` | *(empty)* | Agent credential file / client identifier for `nektar gate` |
+| `NEKTAR_CONTAINER` | `0` (`1` in Dockerfile) | Forces non-loopback bind and auto-generated mode-0600 auth tokens |
+| `NEKTAR_INSECURE_LOOPBACK` | `0` | Test/dev-only loopback bypass (never active on `main`, behind proxies, or in containers) |
+| `NEKTAR_TOOL_PROFILE` | `judge` | Exposed MCP `tools/list` surface (`judge` [5 tools, default] \| `strict-readonly` \| `operator`) |
+| `NEKTAR_TOOL_PRICES` / `NEKTAR_PRICES` | *(empty)* | Optional BRC-105 HTTP 402 prices per tool |
+| `NEKTAR_VERDICT_PRICE_SATS` | `0` | Optional BRC-105 HTTP 402 price (sats) for metered `POST /v1/adjudicate` |
+| `NEKTAR_CHECKOUT_HMAC_SECRET` | *(empty)* | Optional HMAC secret for enterprise fiat checkout webhooks in Formal Store |
+| `NEKTAR_MCP_NO_AUTOSTART` | `0` | Set `1` to prevent `nektar mcp` from auto-spawning a shared background daemon |
+| `NEKTAR_MEMORY_URL` / `NEKTAR_MEMORY_TOKEN` / `NEKTAR_NO_MEMORY` | `http://127.0.0.1:18422` / *(auto)* / `0` | Companion `nektar-memory` daemon URL, bearer token, or `1` to skip companion auto-start |
+| `NEKTAR_SERVER_URL` | *(auto-detected)* | Explicit Nektar HTTP daemon URL override for CLI commands |
+| `NEKTAR_MODEL_PROVIDER` / `NEKTAR_MODEL_RELEASE` / `NEKTAR_MODEL_ID` | `nektar` / `0.1.0` | Declared model identity attached to receipts (declared, not zkML-proven) |
 
-## Chain, PoW Headers & SpendGuard
+## Chain, PoW Headers, SpendGuard & Sponsored Notarization
 
-| Variable | Default | Purpose | Readers |
-|---|---|---|---|
-| `NEKTAR_HEADERS_SOURCE` / `NEKTAR_HEADER_SOURCES` | Auto (`woc:test` on testnet; dual-witness `woc:main` + Chaintracks v2 on `main`) | Witnessed PoW header sources (`>=2` distinct non-circular sources required on `main`) | `cmd/nektar/{main,cli_memory,hub_cmd,hub_deploy,repo_cmd}.go` |
-| `NEKTAR_CHAIN_SPEC` | Auto (`woc:test` / `woc:main`) | Chain query endpoint spec | `cmd/nektar/{main,cli_memory,hub_cmd}.go` |
-| `NEKTAR_SETTLE_SPEC` | Auto (`broadcaster:testnet` / dual-region US+EU `broadcaster:main`) | Transaction broadcast/settlement endpoint spec | `cmd/nektar/{main,cli_memory,hub_cmd,hub_deploy}.go`, `internal/chain/port_tx.go` |
-| `NEKTAR_SETTLE_DEPTH` | Auto (`2` testnet / `6` main) | Required block confirmation depth for value-final settlement | `cmd/nektar/main.go`, `internal/server/metrics.go` |
-| `NEKTAR_FEE_RATE_SAT_KB` | Default fee rate | Transaction fee rate override in sats/KB | `cmd/nektar/main.go` |
-| `NEKTAR_MAX_FEE_SATS_PER_TX` / `NEKTAR_MAX_FEE_PER_TX` | `10000` | SpendGuard per-transaction max fee cap (sats) | `cmd/nektar/main.go` |
-| `NEKTAR_MAX_SPEND_SATS_PER_DAY` / `NEKTAR_MAX_SPEND_SATS_DAY` / `NEKTAR_MAX_SPEND_PER_DAY` | `100000` | SpendGuard rolling 24h max spend cap (sats) | `cmd/nektar/main.go` |
-| `NEKTAR_SPENDGUARD_FSYNC` | `1` | Toggle fsync on `spend-guard.json` persistence | `internal/core/spendguard.go` |
-| `NEKTAR_MIN_BROADCAST_INTERVAL_MS` | `0` | Minimum milliseconds between broadcasts | `cmd/nektar/main.go` |
-| `NEKTAR_ARCADE_KEY` / `NEKTAR_WOC_KEY` / `NEKTAR_RPC_USER` / `NEKTAR_RPC_PASS` | *(empty)* | Optional API/RPC credentials for broadcaster, WoC, or regtest node | `cmd/nektar/main.go` |
-| `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Standalone debounced dirty-shard batch anchor interval (seconds) | `cmd/nektar/cli_serve_wiring.go` |
-| `NEKTAR_SPONSOR_URL` | `https://testnet.nektar.run` | Testnet cold-start starter-fuel faucet origin (`off`/`none`/`disabled` to disable auto-fuel) | `internal/discovery/sponsor_client.go` |
-| `NEKTAR_SPONSOR_NOTARIZE_URL` | `https://overlay.nektar.run` (`https://testnet.nektar.run` on `testnet`) | 0-sat BRC-104 Sponsored Notarization Hub origin receiving 32-byte `spaceMerkleRoot` digests (`off` to disable) | `internal/discovery/notarize_client.go` |
-| `NEKTAR_MAX_MTP_DRIFT_MIN` | `150` | Maximum allowed drift (minutes) between local clock and consensus BSV PoW header `MedianTimePast`/tip before `internal/autonomy` trips fail-closed | `internal/autonomy/watchdog.go`, `cmd/nektar/cli_serve.go` |
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEKTAR_HEADERS_SOURCE` / `NEKTAR_HEADER_SOURCES` | Auto (`woc:test` on testnet; dual-witness on `main`) | Witnessed PoW header sources (`>=2` distinct non-circular sources required on `main`) |
+| `NEKTAR_CHAIN_SPEC` | Auto (`woc:test` / `woc:main`) | Chain query endpoint spec |
+| `NEKTAR_SETTLE_SPEC` | Auto (`broadcaster:testnet` / `broadcaster:main`) | Transaction broadcast/settlement endpoint spec |
+| `NEKTAR_SETTLE_DEPTH` | Auto (`2` testnet / `6` main) | Required block confirmation depth for value-final settlement |
+| `NEKTAR_FEE_RATE_SAT_KB` | Default fee rate | Transaction fee rate override in sats/KB |
+| `NEKTAR_MAX_FEE_SATS_PER_TX` / `NEKTAR_MAX_FEE_PER_TX` | `10000` | SpendGuard per-transaction max fee cap (sats) |
+| `NEKTAR_MAX_SPEND_SATS_PER_DAY` / `NEKTAR_MAX_SPEND_SATS_DAY` / `NEKTAR_MAX_SPEND_PER_DAY` | `100000` | SpendGuard rolling 24h max spend cap (sats) |
+| `NEKTAR_ZERO_CONF_MAX_SATS` / `NEKTAR_ZERO_CONF_AGG_SATS` | SpendGuard defaults | Per-tx and aggregate 0-conf acceptance ceilings (sats) |
+| `NEKTAR_MIN_BROADCAST_INTERVAL_MS` | `0` | Minimum milliseconds between broadcasts |
+| `NEKTAR_ARCADE_KEY` / `NEKTAR_WOC_KEY` / `NEKTAR_RPC_USER` / `NEKTAR_RPC_PASS` | *(empty)* | Optional API/RPC credentials for broadcaster, WoC, or regtest node |
+| `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-shard batch anchor interval (seconds) |
+| `NEKTAR_SPONSOR_URL` | `https://testnet.nektar.run` | Testnet cold-start starter-fuel faucet origin (`off` to disable) |
+| `NEKTAR_SPONSOR_NOTARIZE_URL` | `https://overlay.nektar.run` (`https://testnet.nektar.run` on `testnet`) | 0-sat BRC-104 Sponsored Notarization Hub origin receiving 32-byte Merkle roots (`off` to disable) |
+| `NEKTAR_SPONSOR_ENABLED` / `NEKTAR_SPONSOR_POW_BITS` / `NEKTAR_SPONSOR_HOURLY_CAP_SATS` / `NEKTAR_SPONSOR_DAILY_CAP_SATS` / `NEKTAR_SPONSOR_RESERVE_FLOOR_SATS` | `0` / Hub defaults | Hub-side BRC-104 Sponsored Notarization toggle, anti-spam PoW bits, hourly/daily spend caps, and reserve alert floor |
+| `NEKTAR_MAX_MTP_DRIFT_MIN` | `150` | Maximum allowed drift (minutes) between local clock and consensus BSV PoW header `MedianTimePast` |
 
-## Embedded Durable Execution (Single-SQLite Broker)
+## Discovery, LightBSV Hub & Fabric
 
-Durable deals, approvals, and obligations run inside the single Go binary backed by `<NEKTAR_DATA_DIR>/nektar.sqlite` (SQLite WAL, zero external sidecars or ports required) when `--enable-market` is active.
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEKTAR_MARKET_HOSTS` | Network seed hosts | Comma-separated Hub URLs to join (optional) |
+| `NEKTAR_OVERLAY_ORIGIN` | *(auto)* | Bare-origin HTTPS URL for co-hosted LightBSV Overlay Hub |
+| `NEKTAR_BBOX_OFFICE` / `NEKTAR_HANDLE` | `default` / *(empty)* | NAT bbox office name and optional bfinger handle |
+| `NEKTAR_EMBED_HUB` / `NEKTAR_HUB_DIR` / `NEKTAR_HUB_PORT` | `0` / `~/.nektar-hub` / `18421` | Embedded Go Overlay Hub mount, config directory, and listen port |
+| `NEKTAR_HUB_TRANSPORT` / `NEKTAR_HUB_ENGINE_LISTEN` / `NEKTAR_LISTEN` | `relay` / *(empty)* | Hub-to-Hub BRC-149 object plane relay and bare-origin engine listener |
+| `NEKTAR_HALLS` / `NEKTAR_LANES` | *(empty)* / all `a..p` | Optional Hub hall identifiers and BRC-87 shard nibble lanes |
+| `NEKTAR_HUB_BRC223_UDP` / `NEKTAR_HUB_BRC223_PUBLISH` / `NEKTAR_FABRIC_*` | *(empty)* | Optional BRC-223 UDP multicast / Fabric ingress, advertise, distribute, allow-CIDR, and upstream settings |
+| `NEKTAR_BSTORE_PROVIDER_CONFIG` / `NEKTAR_BSTORE_UPLOAD_POW_BITS` | *(empty)* / `0` | Optional BStore provider configuration and upload PoW gate |
+| `NEKTAR_FAUCET_DAILY_CAP` | `50000` | Daily testnet faucet cap (sats) |
 
-| Variable | Default | Purpose | Readers |
-|---|---|---|---|
-| `NEKTAR_FAST_DEALS` | `0` | Optional `1` to run un-suspended 0-conf P2P deals on the synchronous fast path while preserving SQLite obligations | `internal/market/broker_buyer.go` |
+## Backup, Upgrade & Operator CLI
 
-## Opt-In Capsule Market, Discovery & Embedded LightBSV Hub
-
-| Variable | Default | Purpose | Readers |
-|---|---|---|---|
-| `NEKTAR_MARKET_HOSTS` | Network seed hosts | Comma-separated Hub URLs to join (optional) | `cmd/nektar/{main,cli_serve}.go`, `internal/discovery/directory.go` |
-| `NEKTAR_SEED_DOMAINS` | `ops,bsv,agents` (`off` to disable) | Domains auto-seeded from verified CHIRP packs at boot | `cmd/nektar/cli_serve_wiring.go` |
-| `NEKTAR_BBOX_OFFICE` / `NEKTAR_HANDLE` | `default` / *(empty)* | NAT bbox office name and optional bfinger handle | `cmd/nektar/cli_serve.go` |
-| `NEKTAR_ALLOW_LOCAL_PEERS` | `0` | Opt-in loopback peer HTTP outbound for local multi-node testing | `internal/core/safehttp.go` |
-| `NEKTAR_EMBED_HUB` | `0` | Set `1` (or pass `-hub`) to mount embedded Go Overlay Hub | `cmd/nektar/cli_serve.go` |
-| `NEKTAR_HUB_DIR` | `~/.nektar-hub` | Directory for `nektar hub up|status|logs|down` configs | `cmd/nektar/hub_deploy.go`, `internal/server/http_market.go` |
-| `NEKTAR_HUB_TRANSPORT` / `NEKTAR_HUB_ENGINE_LISTEN` | `relay` / *(empty)* | Hub-to-Hub BRC-149 object plane relay and bare-origin engine listener | `cmd/nektar/{cli_serve,cli_serve_wiring,hub_cmd,hub_deploy}.go`, `internal/hub` |
-| `NEKTAR_HALLS` / `NEKTAR_LANES` | *(empty)* / all `a..p` | Optional market hall identifiers and BRC-87 shard nibble lanes | `cmd/nektar/{hub_cmd,cli_serve}.go`, `internal/hub`, `module` |
-| `NEKTAR_FABRIC_UPSTREAM` / `NEKTAR_OFFCHAIN_ADS` | *(empty)* / `0` | BRC-223 UDP multicast upstream relay and off-chain ad toggle | `cmd/nektar/{cli_serve,hub_cmd}.go`, `internal/fabric`, `internal/hub` |
-| `NEKTAR_FAUCET_DAILY_CAP` | `50000` | Daily testnet faucet cap (sats) | `internal/hub/liquidity.go` |
-
-## Backup & Operator CLI
-
-| Variable | Default | Purpose | Readers |
-|---|---|---|---|
-| `NEKTAR_BACKUP_DIR` / `NEKTAR_BACKUP_BSTORE_URL` / `NEKTAR_BACKUP_INDEX_PATH` / `NEKTAR_BACKUP_INTERVAL` / `NEKTAR_BACKUP_KEEP` | *(disabled)* / `6h` / `7` | Streamed `O(1 MiB)` `NKTBAK02` BRC-42 + AES-256-GCM WAL-safe backup sink (`LocalDirSink` or `BstoreSink`), schedule interval, and retention count | `internal/backup/{backup,sink}.go`, `cmd/nektar/backup_cmd.go` |
-| `NEKTAR_MEMORY` / `NEKTAR_BRANCH` / `NEKTAR_CHIRP_QUOTA_MB` | `default` / `main` / `512` | Default CLI memory/branch and CHIRP disk quota | `cmd/nektar/{repo_cmd,main}.go`, `internal/memory` |
-| `NEKTAR_DOMAIN` / `NEKTAR_SERVICE_ENV_FILE` | *(empty)* | Native Hub deployment domain and systemd/service env file path | `cmd/nektar/hub_deploy.go` |
-| `NEKTAR_OPERATOR_KEY_HEX` / `NEKTAR_OPERATOR_WIF` | *(empty)* | Optional cold operator signing key for CLI policy approval commands | `cmd/nektar/cli_market.go` |
-| `NEKTAR_WIRE_GREASE` | `0` | Optional CBOR wire grease testing flag | `internal/bstack` |
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEKTAR_BACKUP_DIR` / `NEKTAR_BACKUP_BSTORE_URL` / `NEKTAR_BACKUP_INDEX_PATH` / `NEKTAR_BACKUP_INTERVAL` / `NEKTAR_BACKUP_KEEP` / `NEKTAR_BACKUP_PASSPHRASE` | *(disabled)* / `6h` / `7` | Streamed `O(1 MiB)` `NKTBAK02` BRC-42 + AES-256-GCM WAL-safe backup sink, schedule, retention, and bare-metal passphrase |
+| `NEKTAR_DOMAIN` / `NEKTAR_SERVICE_ENV_FILE` | *(empty)* | Native Hub deployment domain and systemd/service env file path |
+| `NEKTAR_UPGRADE_API_URL` / `NEKTAR_ALLOW_TEST_RELEASE_KEY` | GitHub Releases / `0` | Release check endpoint override and test-only signature key override |

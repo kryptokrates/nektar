@@ -44,7 +44,7 @@ func newServerHardeningFixture(t *testing.T) (*App, *store.DB) {
 	}
 
 	app, err := NewApp(mem, Config{
-		ToolPrices: map[string]uint64{"recall": 100},
+		ToolPrices: map[string]uint64{"adjudicate": 100, "recall": 100},
 		Hub:        hubNode,
 		Discovery:  disc,
 	})
@@ -98,7 +98,7 @@ func TestCrossInterfacePaymentReplayRejected(t *testing.T) {
 		`{"txid":"tx-shared-1","amountSats":100,"inputs":["utxo-a:0"]}`,
 		`{"txid":"tx-double-spend","amountSats":100,"inputs":["utxo-a:0"]}`,
 	} {
-		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", bytes.NewReader([]byte(`{}`)))
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", bytes.NewReader([]byte(`{"shard":"ops","queryAtom":"ok(\"a\")"}`)))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-BSV-Payment", hdr)
 		resp, err := http.DefaultClient.Do(req)

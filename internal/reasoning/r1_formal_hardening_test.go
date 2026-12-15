@@ -1,5 +1,7 @@
 package reasoning
 
+import "maps"
+
 import "testing"
 
 func TestR1EvalDatalogRejectsUnstratifiedNegation(t *testing.T) {
@@ -55,9 +57,7 @@ func TestR1ProofSearchBuiltinsWildcardsAndReorderedNegation(t *testing.T) {
 	// Tampering numeric binding (claiming Amt=9000 against Lim=5000) MUST FAIL VerifyDerivationProof!
 	tampered := *step
 	tampered.Bindings = make(map[string]string, len(step.Bindings))
-	for k, v := range step.Bindings {
-		tampered.Bindings[k] = v
-	}
+	maps.Copy(tampered.Bindings, step.Bindings)
 	tampered.Bindings["Amt"] = "9000"
 	tampered.DerivedAtom = `can_spend("agent-1","eur",9000)`
 	if err := VerifyDerivationProof(&tampered, factVer, ruleVer); err == nil {

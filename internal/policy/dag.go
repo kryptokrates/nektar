@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,16 +55,16 @@ type PolicyDAGProof struct {
 
 // PolicyDAG is an immutable, Merkle-committed Mangle Horn-clause policy graph (§14).
 type PolicyDAG struct {
-	rules            []string
-	committedRules   []reasoning.CommittedRule
-	inclusions       map[string]PolicyRuleInclusion
-	allRulesRoot     []byte
-	allRulesRootHex  string
-	forbidRules      []PolicyRuleInclusion
-	forbidRoot       []byte
-	forbidRootHex    string
-	rootBytes        []byte
-	rootHex          string
+	rules           []string
+	committedRules  []reasoning.CommittedRule
+	inclusions      map[string]PolicyRuleInclusion
+	allRulesRoot    []byte
+	allRulesRootHex string
+	forbidRules     []PolicyRuleInclusion
+	forbidRoot      []byte
+	forbidRootHex   string
+	rootBytes       []byte
+	rootHex         string
 
 	cache *lru.Cache[string, bool]
 }
@@ -297,9 +298,7 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 	var ctxCopy map[string]string
 	if len(ctxAttrs) > 0 {
 		ctxCopy = make(map[string]string, len(ctxAttrs))
-		for k, v := range ctxAttrs {
-			ctxCopy[k] = v
-		}
+		maps.Copy(ctxCopy, ctxAttrs)
 	}
 	forbidCopy := append([]PolicyRuleInclusion(nil), d.forbidRules...)
 	return &PolicyDAGProof{

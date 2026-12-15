@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"strings"
@@ -117,20 +118,20 @@ func TestServiceProgramStartStopLifecycle(t *testing.T) {
 	}
 }
 
-func TestRestoreFileAtomicReplacesSQLiteAndClearsWAL(t *testing.T) {
+func TestWriteReaderAtomicReplacesSQLiteAndClearsWAL(t *testing.T) {
 	dir := t.TempDir()
 	dst := dir + "/nektar.sqlite"
-	if err := restoreFileAtomic(dst, []byte("old-db"), true); err != nil {
-		t.Fatalf("initial restoreFileAtomic: %v", err)
+	if err := writeReaderAtomic(dst, bytes.NewReader([]byte("old-db")), true); err != nil {
+		t.Fatalf("initial writeReaderAtomic: %v", err)
 	}
-	if err := restoreFileAtomic(dst+"-wal", []byte("stale-wal"), false); err != nil {
+	if err := writeReaderAtomic(dst+"-wal", bytes.NewReader([]byte("stale-wal")), false); err != nil {
 		t.Fatalf("seed wal: %v", err)
 	}
-	if err := restoreFileAtomic(dst+"-shm", []byte("stale-shm"), false); err != nil {
+	if err := writeReaderAtomic(dst+"-shm", bytes.NewReader([]byte("stale-shm")), false); err != nil {
 		t.Fatalf("seed shm: %v", err)
 	}
-	if err := restoreFileAtomic(dst, []byte("new-db-bytes"), true); err != nil {
-		t.Fatalf("overwrite restoreFileAtomic: %v", err)
+	if err := writeReaderAtomic(dst, bytes.NewReader([]byte("new-db-bytes")), true); err != nil {
+		t.Fatalf("overwrite writeReaderAtomic: %v", err)
 	}
 	if _, err := os.Stat(dst + "-wal"); !os.IsNotExist(err) {
 		t.Fatalf("expected stale -wal to be removed, stat err=%v", err)

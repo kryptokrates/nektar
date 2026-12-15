@@ -10,6 +10,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -241,7 +242,7 @@ func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
 	if len(idag.Vertices) != 1 || idag.Vertices[0].Seq != derivedOut.Seq {
 		t.Fatalf("expected InstanceDAG predicate filter to select 1 vertex, got %+v", idag.Vertices)
 	}
-	if err := VerifyInstanceDAG(idag); err != nil {
+	if err := verifycore.VerifyInstanceDAG(idag); err != nil {
 		t.Fatalf("VerifyInstanceDAG failed: %v", err)
 	}
 	// Tamper vertex leaf deterministically (never a no-op if leaf already starts with "00") -> VerifyInstanceDAG MUST reject!
@@ -251,7 +252,7 @@ func TestRetractionContradictionOnRevisionAndInstanceDAG(t *testing.T) {
 		flipped = "1"
 	}
 	idag.Vertices[0].Leaf = flipped + origLeaf[1:]
-	if err := VerifyInstanceDAG(idag); err == nil {
+	if err := verifycore.VerifyInstanceDAG(idag); err == nil {
 		t.Fatal("expected VerifyInstanceDAG to reject tampered vertex leaf")
 	}
 }

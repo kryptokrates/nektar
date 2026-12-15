@@ -54,7 +54,6 @@ func resolveNetworkWithWallet(ctx context.Context, flagNet, dataDirOverride, wir
 
 type backgroundDaemonOpts struct {
 	Network       string
-	Confirm       string
 	WalletMode    string
 	WalletWireURL string
 	Listen        string
@@ -67,9 +66,6 @@ func buildServeArgs(opts backgroundDaemonOpts) []string {
 	args := []string{"serve"}
 	if strings.TrimSpace(opts.Network) != "" {
 		args = append(args, "--network", strings.TrimSpace(opts.Network))
-	}
-	if strings.TrimSpace(opts.Confirm) != "" {
-		args = append(args, "--confirm", strings.TrimSpace(opts.Confirm))
 	}
 	if strings.TrimSpace(opts.WalletMode) != "" {
 		args = append(args, "--wallet", strings.TrimSpace(opts.WalletMode))
@@ -231,7 +227,6 @@ func parseUpFlags(args []string) (upFlags, error) {
 	netName := fs.String("network", "", "Network: main (default, or follows running BSV Wallet) | testnet | memory")
 	mainnetShort := fs.Bool("mainnet", false, "Shorthand for --network main")
 	testnetShort := fs.Bool("testnet", false, "Shorthand for --network testnet")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	walletMode := fs.String("wallet", os.Getenv("NEKTAR_WALLET"), "Wallet custody mode: embedded (default) | auto | client")
 	walletWireURL := fs.String("wallet-wire-url", os.Getenv("NEKTAR_WALLET_WIRE_URL"), "BSV Desktop / BRC-100 wire URL (default http://127.0.0.1:3321)")
 	listenAddr := fs.String("listen", "", "HTTP listen address override (default 127.0.0.1:18420 main | 127.0.0.1:18430 testnet)")
@@ -255,7 +250,6 @@ func parseUpFlags(args []string) (upFlags, error) {
 	return upFlags{
 		opts: backgroundDaemonOpts{
 			Network:       *netName,
-			Confirm:       *confirmFlag,
 			WalletMode:    *walletMode,
 			WalletWireURL: *walletWireURL,
 			Listen:        *listenAddr,
@@ -356,7 +350,7 @@ func cmdUp(args []string) error {
 		}
 	}
 	if shouldPersistActiveProfile(cfg.opts.DataDir, info.Network) {
-		_ = persistActiveNetworkProfile(info.Network, cfg.opts.Confirm)
+		_ = persistActiveNetworkProfile(info.Network, "")
 	}
 
 	fundAddr, activeWalletMode, balanceSats := fetchLiveWalletSummary(info)
@@ -436,7 +430,6 @@ func installUpAutostartService(exePath, targetDir string, opts backgroundDaemonO
 	p, startedBySvc, iErr := installNektarService(serviceInstallOpts{
 		Name:       "nektar",
 		Network:    opts.Network,
-		Confirm:    opts.Confirm,
 		DataDir:    targetDir,
 		ListenAddr: opts.Listen,
 		WalletMode: opts.WalletMode,
@@ -559,7 +552,7 @@ func printUpSummaryCard(v upSummaryView) {
 	}
 
 	fmt.Println("\nNext:")
-	fmt.Println(`  1. Store & prove: ` + "`nektar remember \"...\"`" + ` -> ` + "`nektar prove \"...\" -o receipt.json`" + ` -> ` + "`nektar verify receipt.json`")
+	fmt.Println(`  1. Robot Judge loop: ` + "`nektar assert -shard finance -atom '...'`" + ` -> ` + "`nektar rule ...`" + ` -> ` + "`nektar adjudicate ... -out verdict.receipt.json`" + ` -> ` + "`nektar verify verdict.receipt.json`")
 	fmt.Println(formatConsoleText("  2. Dashboard: `nektar up --open` · Status: `nektar status` · Stop: `nektar down`"))
 }
 

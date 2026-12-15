@@ -24,9 +24,9 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar-core/store"
 )
 
 type callMetric struct {
@@ -437,7 +437,7 @@ func (n *holisticNode) mcpCall(t *testing.T, ctx context.Context, hdrs http.Head
 	ct := strings.ToLower(respHdrs.Get("Content-Type"))
 	var parsed map[string]any
 	if strings.Contains(ct, "text/event-stream") {
-		for _, line := range strings.Split(string(raw), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
 			line = strings.TrimSpace(line)
 			if data, ok := strings.CutPrefix(line, "data:"); ok {
 				data = strings.TrimSpace(data)

@@ -2,10 +2,12 @@ package holistic_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -135,9 +137,7 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	fetchState := func() map[string]any {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/state", nil)
 		require.NoError(t, err)
-		for k, vals := range authHdr {
-			req.Header[k] = vals
-		}
+		maps.Copy(req.Header, authHdr)
 		st := time.Now()
 		resp, err := hc.Do(req)
 		require.NoError(t, err)
@@ -175,43 +175,65 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 		tel.note("nektar doctor on memory profile returned non-zero: %v (%s)", err, strings.TrimSpace(out))
 	}
 
-	// CLI: remember -> verify SSE push AND live visibility in Dashboard /state!
-	out, err = runCLI(15*time.Second, append([]string{"remember", "Customer #7742 approved for $800 refund under SLA policy v4."}, baseFlags...)...)
-	require.NoError(t, err, "nektar remember:\n%s", out)
-	cliSSEDur := sse.waitForMatch(t, "remember")
-	tel.note("CLI remember -> Dashboard SSE delivery latency: %v", cliSSEDur.Round(time.Microsecond))
+	// Live daemon Robot Judge loop (HTTP assert -> rule -> adjudicate -> export .zip) + CLI `nektar verify`!
+	postLiveJSON := func(path string, payload map[string]any) []byte {
+		rawBody, mErr := json.Marshal(payload)
+		require.NoError(t, mErr)
+		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, bytes.NewReader(rawBody))
+		require.NoError(t, rErr)
+		req.Header.Set("Authorization", authHdr.Get("Authorization"))
+		req.Header.Set("Content-Type", "application/json")
+		resp, dErr := http.DefaultClient.Do(req)
+		require.NoError(t, dErr)
+		defer resp.Body.Close()
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(resp.Body)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "POST %s: %s", path, buf.String())
+		return buf.Bytes()
+	}
 
-	stateBytes, _ := json.Marshal(fetchState())
-	require.Contains(t, string(stateBytes), "Customer #7742", "CLI remember must appear immediately in live Dashboard /state")
+	_ = postLiveJSON("/v1/lawbook/sla-policy/facts", map[string]any{
+		"atoms": []string{`refund_limit("cust-7742", 1000)`, `refund_req("cust-7742", 800)`},
+	})
+	_ = postLiveJSON("/v1/lawbook/sla-policy/rules", map[string]any{
+		"rules": []string{`refund_ok(C, A) :- refund_req(C, A), refund_limit(C, L), :le(A, L).`},
+	})
+	adjRaw := postLiveJSON("/v1/adjudicate", map[string]any{
+		"shard":     "sla-policy",
+		"queryAtom": `refund_ok("cust-7742", 800)`,
+		"anchor":    true,
+	})
+	var adjResp struct {
+		Verdict string          `json:"verdict"`
+		Bundle  json.RawMessage `json:"bundle"`
+	}
+	require.NoError(t, json.Unmarshal(adjRaw, &adjResp))
+	require.Equal(t, "PROVEN", adjResp.Verdict)
+	require.NotEmpty(t, adjResp.Bundle)
 
-	// CLI: recall!
-	out, err = runCLI(15*time.Second, append([]string{"recall", "Customer #7742"}, baseFlags...)...)
-	require.NoError(t, err, "nektar recall:\n%s", out)
-	require.Contains(t, out, "Customer #7742")
-
-	// CLI: prove -o receipt.json + verify!
 	receiptDir := t.TempDir()
 	receiptPath := filepath.Join(receiptDir, "customer-7742.receipt.json")
-	out, err = runCLI(15*time.Second, append([]string{"prove", "Customer #7742", "-o", receiptPath}, baseFlags...)...)
-	require.NoError(t, err, "nektar prove:\n%s", out)
+	require.NoError(t, os.WriteFile(receiptPath, adjResp.Bundle, 0o600))
 
 	out, err = runCLI(15*time.Second, append([]string{"verify", receiptPath}, baseFlags...)...)
 	require.NoError(t, err, "nektar verify (live):\n%s", out)
 	require.Contains(t, out, "VERIFIED")
 
-	// CLI: Git-native Memory VCS (`mem list`, `mem log`, `mem branch`, `mem export`)!
-	out, err = runCLI(15*time.Second, append([]string{"mem", "list"}, baseFlags...)...)
-	require.NoError(t, err, "nektar mem list:\n%s", out)
-	out, err = runCLI(15*time.Second, append([]string{"mem", "log"}, baseFlags...)...)
-	require.NoError(t, err, "nektar mem log:\n%s", out)
-	out, err = runCLI(15*time.Second, append([]string{"mem", "branch", "audit-branch"}, baseFlags...)...)
-	require.NoError(t, err, "nektar mem branch:\n%s", out)
+	expReq, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/lawbook/sla-policy/export", nil)
+	require.NoError(t, err)
+	expReq.Header.Set("Authorization", authHdr.Get("Authorization"))
+	expResp, err := http.DefaultClient.Do(expReq)
+	require.NoError(t, err)
+	var zipBuf bytes.Buffer
+	_, _ = zipBuf.ReadFrom(expResp.Body)
+	_ = expResp.Body.Close()
+	require.Equal(t, http.StatusOK, expResp.StatusCode)
+	exportPath := filepath.Join(receiptDir, "sla-policy.lawbook.zip")
+	require.NoError(t, os.WriteFile(exportPath, zipBuf.Bytes(), 0o600))
 
-	exportPath := filepath.Join(receiptDir, "default.nkt")
-	out, err = runCLI(15*time.Second, append([]string{"mem", "export", "-o", exportPath}, baseFlags...)...)
-	require.NoError(t, err, "nektar mem export -o:\n%s", out)
-	_, err = os.Stat(exportPath)
-	require.NoError(t, err, "exported .nkt capsule file must exist")
+	out, err = runCLI(15*time.Second, append([]string{"verify", exportPath}, baseFlags...)...)
+	require.NoError(t, err, "nektar verify lawbook.zip:\n%s", out)
+	_ = sse
 
 	// 4. Real `nektar mcp` stdio bridge talking to the live daemon (zero SQLite lock contention)!
 	mcpCtx, mcpCancel := context.WithTimeout(ctx, 20*time.Second)

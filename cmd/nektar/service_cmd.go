@@ -554,7 +554,6 @@ func cmdServiceAutostart(subArgs []string) error {
 	}
 	_, err = ensureBackgroundDaemon(context.Background(), backgroundDaemonOpts{
 		Network:    opts.Network,
-		Confirm:    opts.Confirm,
 		WalletMode: opts.WalletMode,
 		Listen:     opts.ListenAddr,
 		DataDir:    opts.DataDir,
@@ -568,7 +567,6 @@ func parseServiceFlags(action string, subArgs []string) (serviceInstallOpts, err
 	fs := flag.NewFlagSet("service "+action, flag.ContinueOnError)
 	nameFlag := fs.String("name", "nektar", "OS service name")
 	netFlag := fs.String("network", "", "Network (main|testnet)")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
 	listenFlag := fs.String("listen", "", "HTTP listen address (default 127.0.0.1:18420)")
 	walletFlag := fs.String("wallet", os.Getenv("NEKTAR_WALLET"), "Wallet custody mode (auto|embedded|client)")
@@ -582,7 +580,6 @@ func parseServiceFlags(action string, subArgs []string) (serviceInstallOpts, err
 	return serviceInstallOpts{
 		Name:       *nameFlag,
 		Network:    *netFlag,
-		Confirm:    *confirmFlag,
 		DataDir:    *dataDirFlag,
 		ListenAddr: *listenFlag,
 		WalletMode: *walletFlag,

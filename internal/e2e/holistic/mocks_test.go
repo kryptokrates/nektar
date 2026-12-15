@@ -229,7 +229,7 @@ func scanUIStateInterfaceFields(t *testing.T, repoRoot string) (required []strin
 	body := text[idx:]
 	depth := 0
 	var topLines []string
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if depth == 1 {
 			topLines = append(topLines, line)
 		}

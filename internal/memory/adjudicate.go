@@ -1292,6 +1292,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 
 	b := verifycore.AuditBundle{
 		Version:                  1,
+		Network:                  s.Chain().Network(),
 		ReceiptToken:             in.rcptToken,
 		Receipt:                  in.rcpt,
 		Citations:                cites,

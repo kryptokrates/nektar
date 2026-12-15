@@ -43,11 +43,6 @@ func EnvAPIToken() string {
 	return strings.TrimSpace(os.Getenv("NEKTAR_HTTP_TOKEN"))
 }
 
-// IsLoopbackURL reports whether raw parses to a loopback URL (localhost, 127.0.0.1, ::1).
-func IsLoopbackURL(raw string) bool {
-	return isLoopbackURL(raw)
-}
-
 // ShouldRequireAuth reports whether the server must require authentication (BRC-104 and/or bearer tokens).
 //
 // Auth is required on EVERY network, including bare-metal loopback testnet/regtest/memory: without

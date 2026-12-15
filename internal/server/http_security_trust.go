@@ -180,32 +180,6 @@ func (a *App) rotateLatticeEpochs(ctx context.Context) uint64 {
 	return maxEpoch
 }
 
-func (a *App) recordAccessAudit(entry AccessAuditEntry) {
-	if a == nil || a.mem == nil || a.mem.DB() == nil {
-		return
-	}
-	now := time.Now().Unix()
-	if entry.At == 0 {
-		entry.At = now
-	}
-	if entry.ID == "" {
-		entry.ID = fmt.Sprintf("aud-%d-%d", now, time.Now().UnixNano()%1_000_000)
-	}
-	a.secMu.Lock()
-	defer a.secMu.Unlock()
-	var list []AccessAuditEntry
-	if raw, ok, err := a.mem.DB().GetKV(kvAccessAudit); err == nil && ok && strings.TrimSpace(raw) != "" {
-		_ = json.Unmarshal([]byte(raw), &list)
-	}
-	list = append([]AccessAuditEntry{entry}, list...)
-	if len(list) > maxAuditEntries {
-		list = list[:maxAuditEntries]
-	}
-	if raw, err := json.Marshal(list); err == nil {
-		_ = a.mem.DB().SetKV(kvAccessAudit, string(raw))
-	}
-}
-
 func (a *App) listAccessAudit(limit int) []AccessAuditEntry {
 	if a == nil || a.mem == nil || a.mem.DB() == nil {
 		return []AccessAuditEntry{}
@@ -247,10 +221,7 @@ func (a *App) handleSecurityKeyRotate(w http.ResponseWriter, r *http.Request) {
 
 	a.secMu.Lock()
 	st := a.loadKeyLifecycleLocked()
-	nextEpoch := st.ActiveEpoch + 1
-	if rotEp > nextEpoch {
-		nextEpoch = rotEp
-	}
+	nextEpoch := max(rotEp, st.ActiveEpoch+1)
 	now := time.Now().Unix()
 	st.ActiveEpoch = nextEpoch
 	st.Status = "active"
@@ -300,10 +271,7 @@ func (a *App) handleSecurityKeyRevoke(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains(st.RevokedEpochs, targetEpoch) {
 		st.RevokedEpochs = append(st.RevokedEpochs, targetEpoch)
 	}
-	nextEpoch := max(st.ActiveEpoch+1, targetEpoch+1)
-	if rotEp > nextEpoch {
-		nextEpoch = rotEp
-	}
+	nextEpoch := max(rotEp, max(st.ActiveEpoch+1, targetEpoch+1))
 	now := time.Now().Unix()
 	st.ActiveEpoch = nextEpoch
 	st.Status = "active"

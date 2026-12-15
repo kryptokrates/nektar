@@ -55,12 +55,15 @@ func TestVerifyAuditBundleNetworkFieldAndCrossNetworkRejection(t *testing.T) {
 	t.Setenv("NEKTAR_DATA_DIR", dir)
 	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
 
-	if err := cmdRemember([]string{"-network", "memory", "-data-dir", dir, "Customer #4821 approved for $500 refund"}); err != nil {
-		t.Fatalf("remember: %v", err)
+	if err := cmdAssert([]string{"-network", "memory", "-data-dir", dir, "-ledger", "finance", `tx_limit("eur", 5000)`, `tx_req("eur", 4500)`}); err != nil {
+		t.Fatalf("assert: %v", err)
+	}
+	if err := cmdRule([]string{"-network", "memory", "-data-dir", dir, "-ledger", "finance", `ok_tx(C, Amt) :- tx_req(C, Amt), tx_limit(C, Max), :le(Amt, Max).`}); err != nil {
+		t.Fatalf("rule: %v", err)
 	}
 	outPath := filepath.Join(dir, "receipt.json")
-	if err := cmdProve([]string{"-network", "memory", "-data-dir", dir, "-o", outPath, "Customer #4821"}); err != nil {
-		t.Fatalf("prove: %v", err)
+	if err := cmdAdjudicate([]string{"-network", "memory", "-data-dir", dir, "-ledger", "finance", "-anchor", "-o", outPath, `ok_tx("eur", 4500)`}); err != nil {
+		t.Fatalf("adjudicate: %v", err)
 	}
 
 	raw, err := os.ReadFile(outPath)
@@ -84,7 +87,7 @@ func TestVerifyAuditBundleNetworkFieldAndCrossNetworkRejection(t *testing.T) {
 		t.Fatalf("expected ok=true network=memory, got ok=%v network=%q reason=%q", verOK.OK, verOK.Network, verOK.Reason)
 	}
 
-	// 2. Cross-network verification (memory bundle against testnet verifier) must fail with clear network mismatch (not BEEFInvalid).
+	// 2. Cross-network verification (memory bundle against testnet verifier) must fail with clear network mismatch.
 	verCross, err := memory.VerifyAuditBundle(context.Background(), &bundle, memory.AuditVerifyOptions{
 		ExpectedNetwork: "testnet",
 	})
@@ -99,57 +102,6 @@ func TestVerifyAuditBundleNetworkFieldAndCrossNetworkRejection(t *testing.T) {
 	}
 	if verCross.RevocationsVerified != 0 {
 		t.Fatalf("expected revocationsVerified=0 on early network mismatch rejection, got %d", verCross.RevocationsVerified)
-	}
-}
-
-func TestProveDraftVerifyHintAndAmbiguityOutputPath(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("NEKTAR_DATA_DIR", dir)
-	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
-	t.Setenv("NEKTAR_SPONSOR_URL", "off")
-
-	if err := cmdRemember([]string{"-network", "memory", "-data-dir", dir, "Refund note alpha for Customer #9001"}); err != nil {
-		t.Fatalf("remember 1: %v", err)
-	}
-	if err := cmdRemember([]string{"-network", "memory", "-data-dir", dir, "Refund note beta for Customer #9001"}); err != nil {
-		t.Fatalf("remember 2: %v", err)
-	}
-
-	// 1. Ambiguity hint must echo custom -o path and NOT duplicate "prove: " prefix.
-	customOut := filepath.Join(dir, "custom-audit.json")
-	ambErr := cmdProve([]string{"-network", "memory", "-data-dir", dir, "-o", customOut, "Customer #9001"})
-	if ambErr == nil {
-		t.Fatal("expected ambiguity error when 2 fragments match")
-	}
-	if strings.HasPrefix(ambErr.Error(), "prove: ") {
-		t.Fatalf("expected no duplicate 'prove: ' prefix, got: %v", ambErr)
-	}
-	if !strings.Contains(ambErr.Error(), "-o "+customOut) {
-		t.Fatalf("expected ambiguity hint to echo custom -o %s, got: %v", customOut, ambErr)
-	}
-
-	// 2. Unanchored draft prove (0-sat testnet with faucet disabled) must print `nektar verify --offline-structural <path>`.
-	draftDir := t.TempDir()
-	t.Setenv("NEKTAR_DATA_DIR", draftDir)
-	if err := cmdRemember([]string{"-network", "testnet", "-data-dir", draftDir, "Offline compliance draft note #9002"}); err != nil {
-		t.Fatalf("remember testnet draft: %v", err)
-	}
-	draftOut := filepath.Join(draftDir, "draft-audit.json")
-	origStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	proveErr := cmdProve([]string{"-network", "testnet", "-data-dir", draftDir, "--allow-unanchored", "-o", draftOut, "Offline compliance draft"})
-	_ = w.Close()
-	os.Stdout = origStdout
-	outBytes, _ := io.ReadAll(r)
-	if proveErr != nil {
-		t.Fatalf("prove draft: %v", proveErr)
-	}
-	if !strings.Contains(string(outBytes), "nektar verify --offline-structural "+draftOut) {
-		t.Fatalf("expected draft prove to print --offline-structural verify hint, got:\n%s", string(outBytes))
 	}
 }
 

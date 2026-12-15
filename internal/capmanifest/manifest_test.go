@@ -45,7 +45,7 @@ func TestBRC179OfficialVectors(t *testing.T) {
 
 	// Vector 2: operator allows the SPEND capability.
 	m2, err := m1.ApplyOverlay(map[string]*bool{
-		"example.agent-mcp.createAction": boolRef(true),
+		"example.agent-mcp.createAction": new(true),
 	})
 	if err != nil {
 		t.Fatalf("Vector 2 ApplyOverlay: %v", err)
@@ -64,7 +64,7 @@ func TestBRC179OfficialVectors(t *testing.T) {
 
 	// Vector 3: operator explicitly disables default-on READ capability.
 	m3, err := m1.ApplyOverlay(map[string]*bool{
-		"example.agent-mcp.getBalance": boolRef(false),
+		"example.agent-mcp.getBalance": new(false),
 	})
 	if err != nil {
 		t.Fatalf("Vector 3 ApplyOverlay: %v", err)
@@ -130,7 +130,7 @@ func TestBRC179StrictValidationAndTamperDetection(t *testing.T) {
 
 	// Reject overlay referencing undeclared ID (§12).
 	m, _ := NewManifest("1.0.0", "", []Capability{{ID: "a.b.c", Product: "a", Surface: "b", Method: "c", Tier: TierRead}})
-	if _, err := m.ApplyOverlay(map[string]*bool{"a.b.undeclared": boolRef(true)}); !errors.Is(err, ErrManifestStructural) {
+	if _, err := m.ApplyOverlay(map[string]*bool{"a.b.undeclared": new(true)}); !errors.Is(err, ErrManifestStructural) {
 		t.Fatalf("overlay of undeclared id must fail with ErrManifestStructural, got %v", err)
 	}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,12 +65,8 @@ func cmdBackupNow(args []string) error {
 	keep := fs.Int("keep", backup.ParseKeepEnv(os.Getenv("NEKTAR_BACKUP_KEEP")), "Number of archives to retain")
 	getNet := registerNetworkFlags(fs, "")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	if err := fs.Parse(args); err != nil {
 		return err
-	}
-	if strings.TrimSpace(*confirmFlag) != "" {
-		_ = os.Setenv("NEKTAR_MAINNET_CONFIRM", strings.TrimSpace(*confirmFlag))
 	}
 	passphrase := ""
 	if *includeID {
@@ -165,7 +160,6 @@ func cmdBackupVerify(args []string) error {
 	fileFlag := fs.String("file", "", "Path to .nktbak encrypted archive")
 	netFlag := fs.String("network", "", "Network override")
 	dataDirFlag := fs.String("data-dir", "", "Data directory holding wallet/identity.json (or BSV Desktop mode)")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -175,9 +169,6 @@ func cmdBackupVerify(args []string) error {
 	}
 	if targetFile == "" {
 		return errors.New("backup verify requires --file <archive.nktbak>")
-	}
-	if strings.TrimSpace(*confirmFlag) != "" {
-		_ = os.Setenv("NEKTAR_MAINNET_CONFIRM", strings.TrimSpace(*confirmFlag))
 	}
 
 	ctx := context.Background()
@@ -192,9 +183,8 @@ func cmdBackupVerify(args []string) error {
 	port, err := chain.Open(ctx, chain.Config{
 		Network:        netName,
 		DataDir:        dir,
-		WalletMode:     envOr("NEKTAR_WALLET", "auto"),
-		WalletWireURL:  envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
-		MainnetConfirm: os.Getenv("NEKTAR_MAINNET_CONFIRM"),
+		WalletMode:    envOr("NEKTAR_WALLET", "auto"),
+		WalletWireURL: envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
 	})
 	if err != nil {
 		return err
@@ -222,7 +212,6 @@ func cmdBackupRestore(args []string) error {
 	getNet := registerNetworkFlags(fs, "")
 	dataDirFlag := fs.String("data-dir", "", "Target data directory to restore into (must not be running)")
 	walletDirFlag := fs.String("wallet-dir", "", "Optional directory holding wallet/identity.json if different from --data-dir")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -235,9 +224,6 @@ func cmdBackupRestore(args []string) error {
 	}
 	if targetFile == "" {
 		return errors.New("backup restore requires --file <archive.nktbak>")
-	}
-	if strings.TrimSpace(*confirmFlag) != "" {
-		_ = os.Setenv("NEKTAR_MAINNET_CONFIRM", strings.TrimSpace(*confirmFlag))
 	}
 	netName := core.ResolveEffectiveNetwork(getNet(), "")
 	targetDir := strings.TrimSpace(*dataDirFlag)
@@ -275,9 +261,8 @@ func cmdBackupRestore(args []string) error {
 	port, err := chain.Open(ctx, chain.Config{
 		Network:        netName,
 		DataDir:        wDir,
-		WalletMode:     envOr("NEKTAR_WALLET", "auto"),
-		WalletWireURL:  envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
-		MainnetConfirm: os.Getenv("NEKTAR_MAINNET_CONFIRM"),
+		WalletMode:    envOr("NEKTAR_WALLET", "auto"),
+		WalletWireURL: envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
 	})
 	if err != nil {
 		return err
@@ -336,10 +321,6 @@ func moveRestoredFileAtomic(src, dst string, isSQLite bool) error {
 	return writeReaderAtomic(dst, in, isSQLite)
 }
 
-func restoreFileAtomic(dst string, data []byte, isSQLite bool) error {
-	return writeReaderAtomic(dst, bytes.NewReader(data), isSQLite)
-}
-
 func writeReaderAtomic(dst string, r io.Reader, isSQLite bool) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
@@ -378,12 +359,8 @@ func cmdBackupStatus(args []string) error {
 	fs := flag.NewFlagSet("backup status", flag.ContinueOnError)
 	netFlag := fs.String("network", "", "Network override")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	if err := fs.Parse(args); err != nil {
 		return err
-	}
-	if strings.TrimSpace(*confirmFlag) != "" {
-		_ = os.Setenv("NEKTAR_MAINNET_CONFIRM", strings.TrimSpace(*confirmFlag))
 	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, *netFlag, *dataDirFlag, "")

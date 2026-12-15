@@ -94,20 +94,18 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 
 ---
 
-## 3. Default 5-Tool `"memory"` MCP Surface (Opt-In 8-Tool `"agent"` Profile)
+## 3. Default 5-Tool `"judge"` MCP Surface (`nektar`) & Companion `"nektar-memory"`
 
 | Tool | Profile | Purpose |
 |---|---|---|
-| `remember` | `memory` + `agent` | Record a provenance-signed memory fragment (`text`, optional `memory`, `path`, `branch`, `public`, `autoAnchor`). |
-| `recall` | `memory` + `agent` | Hybrid SQLite FTS5 BM25 + Google Mangle + optional local HNSW recall (`query`, optional `memory`, `atCommit`). |
-| `groundedAnswer` | `memory` + `agent` | Verify structured claims (`[{text, cites, quotes}]`) against cited fragments, strip unsupported claims, and mint a signed `nektarr1.*` receipt + `verifyUrl` + `footer`. |
-| `verify` | `memory` + `agent` | Verify `nektarr1.*` receipts, SPV anchor chains, or export a standalone `.receipt.json` `AuditBundle` (`action: "prove"`). |
-| `memory` | `memory` + `agent` | Git-native Space & standard `.zip`/`.md` archive management (`list`, `read`, `tree`, `log`, `diff`, `branch`, `merge`, `forget`, `anchor`, `share`, `export`, `import`, `ingest`, `watch`). |
-| `market` | `agent` (opt-in) | Search Hub offers at 0 sats and manually buy/sell PII-scrubbed Space archives. |
-| `network` | `agent` (opt-in) | Discover/join LightBSV Hubs and claim/resolve `<handle>@nektar.run` identities. |
-| `node` | `agent` (opt-in) | Inspect active network, wallet balance, SpendGuard caps, funding/faucet, and diagnostics. |
+| `assert_fact` | `judge` (default) | Commit strict ground Mangle atoms or typed `CanonicalAssertion`s with schema/consistency gates. |
+| `commit_rule` | `judge` (default) | Commit stratified Horn clauses or v2 `PolicyDAG` rules with L0 prohibition monotonicity checks. |
+| `adjudicate` | `judge` (default) | Run pure keyless CLKA/GGM Robot Judge adjudication emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
+| `verify` | `judge` (default) | Verify standalone `.receipt.json` `AuditBundle`s, `nektarr1.*` tokens, or signed `.zip` Law Books offline. |
+| `ledger` | `judge` (default) | Inspect Law Book roots, `AdjudicationTransition` chains, GGM `KeyRing`s, `.zip` export, and L1 `NektarAutomaton` covenants. |
+| `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Formal Store. |
 
-> **Enabling opt-in market tools:** Start the daemon with `nektar serve --enable-market` (or set `NEKTAR_ENABLE_MARKET=1` / `NEKTAR_TOOL_PROFILE=agent`). Set `NEKTAR_TOOL_PROFILE=operator` to add `security`.
+> **Encrypted Markdown memory:** For free-form Markdown memory (`remember`, `recall`, `groundedAnswer`, Git-versioned notes), install the companion [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) daemon (`:18422`) and Hermes plugin (`hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable`). For the Hermes `pre_tool_call` Robot Judge gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
 
 ---
 
@@ -116,20 +114,15 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 Third parties (customers, compliance auditors, CI pipelines) can verify an exported `.receipt.json` `AuditBundle` with **zero SQLite database, zero running daemon, and zero trust in the operator**:
 
 ```sh
-# 1. Record a fact (single quotes avoid shell $500 expansion)
-nektar remember 'Customer #4821 approved for $500 refund under policy v2.3'
-
-# 2. Anchor (if not yet batch-anchored) & export a self-contained proof bundle
-#    Fails closed if 0 or >1 fragments match (disambiguate with -memory <name> -seq <n>)
-nektar prove "Customer #4821" -o receipt.json
-
-# 3. Verify anywhere with the single nektar binary (zero daemon / zero SQLite)
-nektar verify receipt.json
+nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'authorized_scope("agent-1", "spend_eur")'
+nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- authorized_scope(A, "spend_eur"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
+nektar verify verdict.receipt.json
 ```
 
 ### HTTP Verification Endpoints
 
-- `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + grounding verdict JSON (`ok`, `verdict`, `anchorTxId`, `blockHeight`, `merkleRoot`, `claims`, `truthNote`).
-- `GET /verify` — Browser drag-and-drop / file-picker `.receipt.json` verifier and `#nektarr1.*` zero-Referer-leakage fragment portal.
-- `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node.
-- `POST /v1/remember`, `POST /v1/recall`, `POST /v1/answer` — Direct JSON REST equivalents of the core memory loop (schema at `GET /v1/openapi.json`).
+- `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
+- `GET /verify` — Browser drag-and-drop / file-picker `.receipt.json` & `.zip` Law Book verifier and `#nektarr1.*` zero-Referer-leakage portal.
+- `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (redirects browser `Accept: text/html` requests to `/verify#<token>`).
+- `POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules` — Direct JSON REST equivalents of the Robot Judge loop (schema at `GET /v1/openapi.json`).

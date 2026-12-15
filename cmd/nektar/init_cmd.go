@@ -22,7 +22,6 @@ func cmdInit(args []string) error {
 	t0 := time.Now()
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	getNet := registerNetworkFlags(fs, "")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	dataDirFlag := fs.String("data-dir", "", "Data directory override")
 	_ = fs.Bool("no-open", false, "No-op compatibility flag (offline init never opens a browser)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
@@ -31,10 +30,6 @@ func cmdInit(args []string) error {
 	}
 
 	effNet, _, _ := resolveNetworkWithWallet(context.Background(), getNet(), *dataDirFlag, os.Getenv("NEKTAR_WALLET_WIRE_URL"))
-	confirm := strings.TrimSpace(*confirmFlag)
-	if confirm != "" {
-		_ = os.Setenv("NEKTAR_MAINNET_CONFIRM", confirm)
-	}
 
 	spec := core.SpecForNetwork(effNet)
 	portStr := fmt.Sprintf("%d", spec.DefaultHTTPPort)
@@ -42,7 +37,7 @@ func cmdInit(args []string) error {
 	// If a daemon is already live on this profile, reuse it instead of contending on instance.lock.
 	if info, ok := detectDaemon(*dataDirFlag, effNet); ok && info != nil {
 		if shouldPersistActiveProfile(*dataDirFlag, info.Network) {
-			_ = persistActiveNetworkProfile(info.Network, confirm)
+			_ = persistActiveNetworkProfile(info.Network, "")
 		}
 		fundAddr, walletMode, balSats := fetchLiveWalletSummary(info)
 		out := map[string]any{
@@ -72,7 +67,7 @@ func cmdInit(args []string) error {
 	defer rt.closeFn()
 
 	if shouldPersistActiveProfile(*dataDirFlag, rt.mem.Chain().Network()) {
-		_ = persistActiveNetworkProfile(rt.mem.Chain().Network(), confirm)
+		_ = persistActiveNetworkProfile(rt.mem.Chain().Network(), "")
 	}
 
 	// Ensure at least one welcome fragment exists so offline receipt self-verification works immediately.
@@ -148,7 +143,6 @@ func cmdInit(args []string) error {
 func cmdSwitchNetwork(args []string) error {
 	fs := flag.NewFlagSet("switch-network", flag.ContinueOnError)
 	getNet := registerNetworkFlags(fs, "")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	startDaemon := fs.Bool("start", false, "Ensure the target network's background daemon is started immediately")
 	noStart := fs.Bool("no-start", false, "Only switch active-profile.json without auto-starting the target daemon")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
@@ -175,7 +169,6 @@ func cmdSwitchNetwork(args []string) error {
 		return fmt.Errorf("invalid target network %q (expected main, testnet, or regtest)", rawTarget)
 	}
 
-	confirm := strings.TrimSpace(*confirmFlag)
 	prevNet := core.ResolveEffectiveNetwork("", "")
 	otherDaemonLive := prevNet != targetNet && func() bool {
 		_, ok := server.DetectLiveDaemon(defaultDataDirForNetwork(prevNet))
@@ -187,7 +180,7 @@ func cmdSwitchNetwork(args []string) error {
 	if err := core.VerifyOrInitDataDirSentinel(targetDir, targetNet); err != nil {
 		return err
 	}
-	if err := persistActiveNetworkProfile(targetNet, confirm); err != nil {
+	if err := persistActiveNetworkProfile(targetNet, ""); err != nil {
 		return err
 	}
 
@@ -205,7 +198,6 @@ func cmdSwitchNetwork(args []string) error {
 		defer cancel()
 		info, sErr := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
 			Network: targetNet,
-			Confirm: confirm,
 			DataDir: targetDir,
 			Quiet:   *asJSON,
 		})

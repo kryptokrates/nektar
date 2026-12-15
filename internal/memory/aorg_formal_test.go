@@ -41,15 +41,15 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 			{
 				Text: "Derived alpha-gamma conclusion.",
 				Premises: []core.RefinementEdge{
-					{TargetShard: "aorg", TargetSeq: k1.Seq, TargetClaim: core.IntPtr(0), Kind: core.RefinementDerivedFrom},
-					{TargetShard: "aorg", TargetSeq: k2.Seq, TargetClaim: core.IntPtr(0), Kind: core.RefinementDerivedFrom},
+					{TargetShard: "aorg", TargetSeq: k1.Seq, TargetClaim: new(0), Kind: core.RefinementDerivedFrom},
+					{TargetShard: "aorg", TargetSeq: k2.Seq, TargetClaim: new(0), Kind: core.RefinementDerivedFrom},
 				},
 			},
 			{
 				Text: "Derived beta-delta conclusion.",
 				Premises: []core.RefinementEdge{
-					{TargetShard: "aorg", TargetSeq: k1.Seq, TargetClaim: core.IntPtr(1), Kind: core.RefinementDerivedFrom},
-					{TargetShard: "aorg", TargetSeq: k2.Seq, TargetClaim: core.IntPtr(1), Kind: core.RefinementDerivedFrom},
+					{TargetShard: "aorg", TargetSeq: k1.Seq, TargetClaim: new(1), Kind: core.RefinementDerivedFrom},
+					{TargetShard: "aorg", TargetSeq: k2.Seq, TargetClaim: new(1), Kind: core.RefinementDerivedFrom},
 				},
 			},
 		},
@@ -64,7 +64,7 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 		Claims: []ClaimSpec{{
 			Text: "Second-order conclusion from K_3#0.",
 			Premises: []core.RefinementEdge{
-				{TargetShard: "aorg", TargetSeq: k3.Seq, TargetClaim: core.IntPtr(0), Kind: core.RefinementDerivedFrom},
+				{TargetShard: "aorg", TargetSeq: k3.Seq, TargetClaim: new(0), Kind: core.RefinementDerivedFrom},
 			},
 		}},
 		AutoAnchor: true,
@@ -155,7 +155,7 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 		Shard:       "aorg",
 		Text:        "Episode claim beta updated to v2.",
 		Supersedes:  k1.Seq,
-		TargetClaim: core.IntPtr(1),
+		TargetClaim: new(1),
 		AutoAnchor:  true,
 	}); err != nil {
 		t.Fatalf("Refine K_1#1: %v", err)
@@ -176,7 +176,7 @@ func TestAORGFormalInvariantsBoundedModelCheck(t *testing.T) {
 		Shard:       "aorg",
 		Text:        "Episode claim gamma updated to v2.",
 		Supersedes:  k2.Seq,
-		TargetClaim: core.IntPtr(0),
+		TargetClaim: new(0),
 		AutoAnchor:  true,
 	}); err != nil {
 		t.Fatalf("Refine K_2#0: %v", err)

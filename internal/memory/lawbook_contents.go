@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -71,15 +72,15 @@ type LawBookContents struct {
 
 // LawBookImportResult summarizes a verified, fail-closed `.zip` Law Book import.
 type LawBookImportResult struct {
-	OK              bool   `json:"ok"`
-	Shard           string `json:"shard"`
-	ImportedFacts   int    `json:"importedFacts"`
-	ImportedRules   int    `json:"importedRules"`
-	ImportedPolicy  int    `json:"importedPolicy"`
-	IssuerHandle    string `json:"issuerHandle,omitempty"`
-	IssuerPubHex    string `json:"issuerPubHex,omitempty"`
-	ABoxRoot        string `json:"aboxRoot"`
-	RulesRoot       string `json:"rulesRoot"`
+	OK             bool   `json:"ok"`
+	Shard          string `json:"shard"`
+	ImportedFacts  int    `json:"importedFacts"`
+	ImportedRules  int    `json:"importedRules"`
+	ImportedPolicy int    `json:"importedPolicy"`
+	IssuerHandle   string `json:"issuerHandle,omitempty"`
+	IssuerPubHex   string `json:"issuerPubHex,omitempty"`
+	ABoxRoot       string `json:"aboxRoot"`
+	RulesRoot      string `json:"rulesRoot"`
 }
 
 // AccessPassRecord stores non-custodial public metadata of an owner-issued GGM KeyRing
@@ -422,14 +423,14 @@ func (s *Service) GetAccessPass(shard, passID string) (*AccessPassRecord, bool) 
 	}
 	sh := strings.TrimSpace(shard)
 	pid := strings.TrimSpace(passID)
-	for i := len(all) - 1; i >= 0; i-- {
-		if all[i].ID != pid {
+	for _, cp := range slices.Backward(all) {
+		if cp.ID != pid {
 			continue
 		}
-		if sh != "" && all[i].Shard != sh {
+		if sh != "" && cp.Shard != sh {
 			continue
 		}
-		cp := all[i]
+
 		cp.KeyRing = nil
 		return &cp, true
 	}
@@ -477,11 +478,11 @@ func (s *Service) ListAccessPasses(shard string) ([]AccessPassRecord, error) {
 	}
 	sh := strings.TrimSpace(shard)
 	out := make([]AccessPassRecord, 0, len(all))
-	for i := len(all) - 1; i >= 0; i-- {
-		if sh != "" && all[i].Shard != sh {
+	for _, rec := range slices.Backward(all) {
+		if sh != "" && rec.Shard != sh {
 			continue
 		}
-		rec := all[i]
+
 		rec.KeyRing = nil
 		out = append(out, rec)
 	}

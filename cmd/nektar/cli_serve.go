@@ -45,7 +45,6 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	withHub := fs.Bool("hub", os.Getenv("NEKTAR_EMBED_HUB") == "1", "Also start co-process bare-origin LightBSV Overlay Host")
 	hubListen := fs.String("hub-listen", "", "Bare-origin listen address for co-process LightBSV Overlay Host")
 	getNet := registerNetworkFlags(fs, "")
-	confirmFlag := fs.String("confirm", "", "Deprecated no-op flag")
 	walletModeFlag := fs.String("wallet", os.Getenv("NEKTAR_WALLET"), "Wallet custody mode: embedded (default + BSV Desktop 1-click bridge) | client (direct BSV Desktop signer) | auto")
 	walletWireFlag := fs.String("wallet-wire-url", os.Getenv("NEKTAR_WALLET_WIRE_URL"), "BSV Desktop / BRC-100 wire URL (default http://127.0.0.1:3321)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
@@ -93,9 +92,6 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	}
 	if strings.TrimSpace(*publicURLFlag) != "" {
 		_ = os.Setenv("NEKTAR_PUBLIC_URL", strings.TrimSpace(*publicURLFlag))
-	}
-	if strings.TrimSpace(*confirmFlag) != "" {
-		_ = os.Setenv("NEKTAR_MAINNET_CONFIRM", strings.TrimSpace(*confirmFlag))
 	}
 	if strings.TrimSpace(*walletModeFlag) != "" {
 		_ = os.Setenv("NEKTAR_WALLET", strings.TrimSpace(*walletModeFlag))
@@ -264,9 +260,7 @@ func startServeSubsystems(ctx context.Context, rt *runtimeBundle, appRef *atomic
 	if rt.mem != nil {
 		if bus := rt.mem.EventBus(); bus != nil && backupMgr != nil {
 			vaultSub := bus.Subscribe([]string{"shard:*"}, 64)
-			subWG.Add(1)
-			go func() {
-				defer subWG.Done()
+			subWG.Go(func() {
 				defer vaultSub.Close()
 				for {
 					select {
@@ -286,7 +280,7 @@ func startServeSubsystems(ctx context.Context, rt *runtimeBundle, appRef *atomic
 						}
 					}
 				}
-			}()
+			})
 		}
 	}
 	return watchdog, backupMgr, func() {

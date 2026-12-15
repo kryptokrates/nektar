@@ -37,8 +37,8 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 		seedWelcome:        true,
 	})
 
-	// 1. AuthGate: unauthenticated requests to /state, /v1/status, /v1/feed must fail closed with 401.
-	for _, p := range []string{"/state", "/v1/status", "/v1/feed", "/v1/tools", "/v1/memories"} {
+	// 1. AuthGate: unauthenticated requests to /state, /v1/status, /v1/tools, /v1/lawbook/* must fail closed with 401.
+	for _, p := range []string{"/state", "/v1/status", "/v1/tools", "/v1/lawbook/default/state"} {
 		st, _, _ := node.doRaw(t, ctx, http.MethodGet, p, nil, nil)
 		require.Equal(t, http.StatusUnauthorized, st, "unauthenticated GET %s must return 401", p)
 	}
@@ -238,12 +238,12 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	// Cross-origin POST blocked (403).
 	evilOrig := node.opHeaders()
 	evilOrig.Set("Origin", "https://attacker.example.com")
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/recall", []byte(`{"query":"welcome"}`), evilOrig)
+	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/adjudicate", []byte(`{"shard":"ops","queryAtom":"ok(\"a\")"}`), evilOrig)
 	require.Equal(t, http.StatusForbidden, st)
 
 	// Wrong Content-Type on JSON mutation blocked (415).
 	badCT := http.Header{"Authorization": {"Bearer " + node.opToken}, "Content-Type": {"text/plain"}}
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/recall", []byte(`{"query":"welcome"}`), badCT)
+	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/adjudicate", []byte(`{"shard":"ops","queryAtom":"ok(\"a\")"}`), badCT)
 	require.Equal(t, http.StatusUnsupportedMediaType, st)
 
 	// DNS rebinding Host header blocked (403).
@@ -258,7 +258,7 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 
 	// Body ceiling >8 MiB on regular route fails closed.
 	oversize := bytes.Repeat([]byte("a"), (8<<20)+1024)
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/recall", oversize, node.opHeaders())
+	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/adjudicate", oversize, node.opHeaders())
 	require.True(t, st == http.StatusRequestEntityTooLarge || st == http.StatusBadRequest, "oversize >8MiB body must be rejected, got %d", st)
 
 	// 7. Embedded Svelte 5 SPA routes & static assets.

@@ -74,7 +74,6 @@ func parseHubUpConfig(args []string) (hubUpConfig, error) {
 	netFlag := fs.String("network", envOr("NEKTAR_NETWORK", "main"), "Network (main|testnet)")
 	mainnetShort := fs.Bool("mainnet", false, "Shorthand for --network main")
 	testnetShort := fs.Bool("testnet", false, "Shorthand for --network testnet")
-	_ = fs.String("confirm", "", "Deprecated no-op flag")
 	hubDir := fs.String("dir", defaultHubDir(), "Host directory")
 	dry := fs.Bool("dry", false, "Write .env + systemd unit / compose.yaml without starting process")
 	noJoin := fs.Bool("no-join", false, "Skip auto-joining local agent to this bare origin")

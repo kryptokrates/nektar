@@ -19,9 +19,9 @@ import (
 	"github.com/bsv-blockchain/go-sdk/script"
 
 	"github.com/kryptokrates/nektar-core/contracts"
+	"github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
-	"github.com/kryptokrates/nektar-core/wallet"
 )
 
 func walletVault(args []string) error {
@@ -267,7 +267,7 @@ func walletVaultPolicySign(args []string) error {
 		return errors.New("usage: nektar wallet vault policy-sign -origin <agentPubHex> -allow <addr,...> [caps]")
 	}
 	var allow []string
-	for _, item := range strings.Split(*allowCSV, ",") {
+	for item := range strings.SplitSeq(*allowCSV, ",") {
 		if strings.TrimSpace(item) == "" {
 			continue
 		}
@@ -288,19 +288,19 @@ func walletVaultPolicySign(args []string) error {
 	}
 	defer rt.closeFn()
 	env, err := rt.mem.SignBRC181Policy(ctx, spendpolicy.PolicyRecord{
-		Type:          spendpolicy.PolicyType,
-		OriginToken:   strings.ToLower(strings.TrimSpace(*origin)),
-		AccountID:     *accountID,
-		IssuedAt:      time.Now().Unix(),
-		Nonce:         hex.EncodeToString(nonceBytes[:]),
-		PerTxCap:      *perTx,
-		PeriodCap:     *periodCap,
-		MaxFee:        *maxFee,
-		PeriodWindowS: *periodWin,
-		TotalBudget:   *totalBudget,
-		DestAllowlist: allow,
-		RateLimit:     *rateLimit,
-		RateWindowS:   *rateWin,
+		Type:                 spendpolicy.PolicyType,
+		OriginToken:          strings.ToLower(strings.TrimSpace(*origin)),
+		AccountID:            *accountID,
+		IssuedAt:             time.Now().Unix(),
+		Nonce:                hex.EncodeToString(nonceBytes[:]),
+		PerTxCap:             *perTx,
+		PeriodCap:            *periodCap,
+		MaxFee:               *maxFee,
+		PeriodWindowS:        *periodWin,
+		TotalBudget:          *totalBudget,
+		DestAllowlist:        allow,
+		RateLimit:            *rateLimit,
+		RateWindowS:          *rateWin,
 		Purpose:              *purpose,
 		CBBurstPerS:          *burst,
 		EscalateOverPerTx:    *escalatePerTx,

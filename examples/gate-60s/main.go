@@ -20,10 +20,10 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/server"
 )
 
 var receiptRe = regexp.MustCompile(`nektarr1\.[A-Za-z0-9_-]+`)
@@ -73,8 +73,7 @@ func (g *gateDemoCtx) runCase(
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 			exitCode = ee.ExitCode()
 		} else {
 			exitCode = 1

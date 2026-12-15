@@ -20,10 +20,10 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
-	"github.com/kryptokrates/nektar-core/store"
 )
 
 const DefaultLocalPort = "18420"
@@ -65,11 +65,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"wallet":     cmdWallet,
 	"automaton":  cmdAutomaton,
 	"store":      cmdStore,
-	"remember":   cmdRemember,
-	"recall":     cmdRecall,
-	"prove":      cmdProve,
 	"trace":      cmdTrace,
-	"mem":        cmdMem,
 	"doctor":     cmdDoctor,
 	"hub":        cmdHub,
 	"handle":     cmdHandle,
@@ -146,8 +142,7 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)
 		}
-		var exitErr cliExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[cliExitError](err); ok {
 			if !exitErr.Silent && exitErr.Msg != "" {
 				fmt.Fprintf(os.Stderr, "nektar %s: %s\n", cmd, exitErr.Msg)
 			}
@@ -188,18 +183,14 @@ Run 'nektar <command> --help' for options, or 'nektar help --all' for automaton,
 func printUsageAll() {
 	printUsage()
 	fmt.Println(`
-Covenants, Formal Store, Legacy VCS & Infrastructure:
+Covenants, Formal Store & Infrastructure:
   automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
   store       Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369): catalog | publish | order | complete
-  remember    Low-level signed fragment commit into a shard
-  recall      Low-level deterministic shard fragment lookup
-  prove       Generate a standalone third-party .receipt.json bundle for a fragment or token
   trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)
-  mem         Git-style shard VCS, branches, merge, diff & export (` + "`nektar mem --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status
   handle      Human identity (<name>@nektar.run): claim | show | resolve | rotate
-  ops         Maintenance: backup | service | seed | version | upgrade | compact-traces`)
+  ops         Maintenance: backup | service | seed | version | upgrade | compact-traces | manifest`)
 }
 
 func resolveDefaultToolProfile() string {

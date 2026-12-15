@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -140,8 +141,8 @@ func resolveGateSymlinks(absPath string) string {
 		if resolved, err := resolveExistingGatePath(cur); err == nil {
 			parts := make([]string, 0, len(tail)+1)
 			parts = append(parts, resolved)
-			for i := len(tail) - 1; i >= 0; i-- {
-				parts = append(parts, tail[i])
+			for _, t := range slices.Backward(tail) {
+				parts = append(parts, t)
 			}
 			return filepath.Join(parts...)
 		}
@@ -194,7 +195,7 @@ func canonicalizeGatePath(raw string) string {
 func extractPatchTargetPaths(patchText string) []string {
 	var paths []string
 	seen := make(map[string]bool)
-	for _, line := range strings.Split(patchText, "\n") {
+	for line := range strings.SplitSeq(patchText, "\n") {
 		l := strings.TrimSpace(line)
 		var candidate string
 		for _, prefix := range []string{
@@ -205,8 +206,8 @@ func extractPatchTargetPaths(patchText string) []string {
 			"+++ b/",
 			"+++ ",
 		} {
-			if strings.HasPrefix(l, prefix) {
-				candidate = strings.TrimSpace(strings.TrimPrefix(l, prefix))
+			if after, ok := strings.CutPrefix(l, prefix); ok {
+				candidate = strings.TrimSpace(after)
 				break
 			}
 		}

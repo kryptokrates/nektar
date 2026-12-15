@@ -21,13 +21,13 @@ import (
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
-	"github.com/kryptokrates/nektar-core/wallet"
 )
 
 func TestBRC179_BuildPinEnforcementAndPreAuthGate(t *testing.T) {
@@ -301,7 +301,7 @@ func TestBRC181_FusedGate2VaultAndOptInAutonomousCreateAction(t *testing.T) {
 	// past the 1s sliding window while steps 2a-3 ran, so allow up to 2 back-to-back 500-sat spends
 	// right after step 4 to deterministically exceed 2/s inside the live 1s window.
 	tripped := false
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range 2 {
 		code, body := spendOnce(vendorAddr, 500, 250)
 		if code == http.StatusForbidden && strings.Contains(body, "circuit breaker: burst") {
 			tripped = true

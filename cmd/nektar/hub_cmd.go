@@ -128,7 +128,7 @@ func loadOverlayEnvGetter(base func(string) string) func(string) string {
 		return base
 	}
 	overrides := make(map[string]string)
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

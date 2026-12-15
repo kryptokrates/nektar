@@ -357,9 +357,6 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 			app.auth104 = aSrv
 		}
 	}
-	if tb != nil {
-		tb.SetAccessAuditHook(app.recordAccessAudit)
-	}
 	app.loadOAuthState()
 	app.attachMemoryEventBridge(mem)
 	if mem != nil && mem.Chain() != nil {
@@ -382,14 +379,6 @@ func (a *App) MCPForRequest(_ *http.Request) *mcp.Server {
 		return nil
 	}
 	return a.mcpSrv
-}
-
-// NotifyMCPToolsListChanged broadcasts `notifications/tools/list_changed` across connected MCP sessions.
-func (a *App) NotifyMCPToolsListChanged() {
-	if a == nil || a.toolbox == nil {
-		return
-	}
-	NotifyMCPServerToolsChanged(a.mcpSrv, a.toolbox)
 }
 
 // Close wakes and disconnects active Dashboard SSE streams and drains tracked background goroutines.

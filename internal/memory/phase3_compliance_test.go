@@ -3,7 +3,6 @@ package memory
 import (
 	"bytes"
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/kryptokrates/nektar-core/contracts"
@@ -145,45 +144,7 @@ func TestPhase3AutomatonTransitionsDecisionChainAnd80BHeaders(t *testing.T) {
 	_ = r1
 }
 
-func TestPhase3TemporalOperatorsAndCausalClosure(t *testing.T) {
-	facts := []reasoning.TemporalFact{
-		{Atom: `policy_active("v2")`, ConsensusTime: 1000},
-		{Atom: `incident("sev1")`, ConsensusTime: 1200},
-		{Atom: `mitigated("sev1")`, ConsensusTime: 1450},
-		{Atom: `policy_active("v2")`, ConsensusTime: 1800, Retracted: true},
-	}
-
-	// Box_t(phi): holds at 1700 (before retraction at 1800), false at 1900.
-	if !reasoning.EvalHoldsAlwaysUntil(facts, `policy_active("v2")`, 1700) {
-		t.Fatal("expected Box_1700(policy_active(v2)) == true")
-	}
-	if reasoning.EvalHoldsAlwaysUntil(facts, `policy_active("v2")`, 1900) {
-		t.Fatal("expected Box_1900(policy_active(v2)) == false after retraction at 1800")
-	}
-
-	// Diamond_(t1,t2)(phi): mitigated("sev1") holds in [1200, 1500], false in [1200, 1400].
-	if !reasoning.EvalHoldsWithin(facts, `mitigated("sev1")`, 1200, 1500) {
-		t.Fatal("expected Diamond_[1200,1500](mitigated(sev1)) == true")
-	}
-	if reasoning.EvalHoldsWithin(facts, `mitigated("sev1")`, 1200, 1400) {
-		t.Fatal("expected Diamond_[1200,1400](mitigated(sev1)) == false")
-	}
-
-	// phi ->_Delta_t psi bounded SLA obligation + Mangle derivation!
-	atoms := reasoning.MaterializeTemporalAtoms(
-		facts,
-		map[string]int64{`policy_active("v2")`: 1700},
-		map[string][2]int64{`mitigated("sev1")`: {1200, 1500}},
-		[]reasoning.BoundedObligationSLA{
-			{ID: "sev1-300s", TriggerAtom: `incident("sev1")`, ResponseAtom: `mitigated("sev1")`, WindowSec: 300},
-			{ID: "sev1-100s", TriggerAtom: `incident("sev1")`, ResponseAtom: `mitigated("sev1")`, WindowSec: 100},
-		},
-	)
-	joined := strings.Join(atoms, "\n")
-	if !strings.Contains(joined, `sla_satisfied("sev1-300s"`) || !strings.Contains(joined, `sla_violated("sev1-100s"`) {
-		t.Fatalf("unexpected materialized SLA atoms:\n%s", joined)
-	}
-
+func TestPhase3CausalClosure(t *testing.T) {
 	// Strict Causal Closure: premise anchored AFTER conclusion MUST fail closed!
 	if err := reasoning.ValidateCausalTimeOrder(105, 1700063000, 100, 1700060000); err == nil {
 		t.Fatal("expected causal closure check to reject premise anchored strictly after conclusion")

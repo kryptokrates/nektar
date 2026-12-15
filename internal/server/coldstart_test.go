@@ -111,49 +111,33 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 		}
 	}
 
-	// 4. OnboardingCard step 2: POST /v1/tools/recall with `{}` recalls welcome shard!
-	reqRec, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/recall", strings.NewReader(`{}`))
-	reqRec.Header.Set("Authorization", "Bearer http-secret-1")
-	recResp, err := http.DefaultClient.Do(reqRec)
-	if err != nil || recResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/tools/recall failed: %+v err=%v", recResp, err)
+	// 4. Robot Judge flow: POST /v1/tools/assert_fact + /v1/tools/adjudicate + GET /v1/verify?r=<token>!
+	reqAssert, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/assert_fact", strings.NewReader(`{"shard":"welcome-judge","atoms":["ready(\"ok\")"]}`))
+	reqAssert.Header.Set("Authorization", "Bearer op-secret-2")
+	reqAssert.Header.Set("Content-Type", "application/json")
+	assResp, err := http.DefaultClient.Do(reqAssert)
+	if err != nil || assResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /v1/tools/assert_fact failed: %+v err=%v", assResp, err)
 	}
-	var recBody struct {
-		Shards []string `json:"shards"`
-		Items  []struct {
-			Shard string `json:"shard"`
-			Seq   int64  `json:"seq"`
-			Text  string `json:"text"`
-		} `json:"items"`
-	}
-	_ = json.NewDecoder(recResp.Body).Decode(&recBody)
-	recResp.Body.Close()
-	if len(recBody.Items) < 3 || len(recBody.Shards) == 0 {
-		t.Fatalf("expected >=3 welcome items from recall {}, got %+v", recBody)
-	}
+	assResp.Body.Close()
 
-	// 5. OnboardingCard step 2b: groundedAnswer + Hermes GET /v1/verify?r=<token>!
-	gaPayload, _ := json.Marshal(map[string]any{
-		"claims": []map[string]any{
-			{"text": recBody.Items[0].Text, "cites": []map[string]any{{"shard": recBody.Items[0].Shard, "seq": recBody.Items[0].Seq}}},
-		},
-	})
-	reqGA, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/groundedAnswer", bytes.NewReader(gaPayload))
-	reqGA.Header.Set("Authorization", "Bearer http-secret-1")
-	gaResp, err := http.DefaultClient.Do(reqGA)
-	if err != nil || gaResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/tools/groundedAnswer failed: %+v err=%v", gaResp, err)
+	reqAdj, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", strings.NewReader(`{"shard":"welcome-judge","queryAtom":"ready(\"ok\")"}`))
+	reqAdj.Header.Set("Authorization", "Bearer http-secret-1")
+	reqAdj.Header.Set("Content-Type", "application/json")
+	adjResp, err := http.DefaultClient.Do(reqAdj)
+	if err != nil || adjResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /v1/tools/adjudicate failed: %+v err=%v", adjResp, err)
 	}
-	var gaOut struct {
+	var adjOut struct {
+		Verdict      string `json:"verdict"`
 		ReceiptToken string `json:"receiptToken"`
-		VerifyURL    string `json:"verifyUrl"`
 	}
-	_ = json.NewDecoder(gaResp.Body).Decode(&gaOut)
-	gaResp.Body.Close()
-	if !strings.HasPrefix(gaOut.ReceiptToken, "nektarr1.") {
-		t.Fatalf("expected nektarr1.* receiptToken, got %+v", gaOut)
+	_ = json.NewDecoder(adjResp.Body).Decode(&adjOut)
+	adjResp.Body.Close()
+	if adjOut.Verdict != "PROVEN" || !strings.HasPrefix(adjOut.ReceiptToken, "nektarr1.") {
+		t.Fatalf("expected PROVEN + nektarr1.* receiptToken, got %+v", adjOut)
 	}
-	vResp, err := http.Get(ts.URL + "/v1/verify?r=" + gaOut.ReceiptToken)
+	vResp, err := http.Get(ts.URL + "/v1/verify?r=" + adjOut.ReceiptToken)
 	if err != nil || vResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /v1/verify?r= failed: %+v err=%v", vResp, err)
 	}
@@ -198,17 +182,17 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	stdinPayload := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test-cli","version":"1.0"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"recall","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ledger","arguments":{"action":"state","ledger":"welcome-judge"}}}`,
 	}, "\n") + "\n"
 	var stdout bytes.Buffer
-	if err := RunStdioBridge(ctx, ts.URL, "http-secret-1", strings.NewReader(stdinPayload), &stdout); err != nil {
+	if err := RunStdioBridgeWithOptions(ctx, StdioBridgeOptions{DaemonURL: ts.URL, BearerToken: "http-secret-1"}, strings.NewReader(stdinPayload), &stdout); err != nil {
 		t.Fatalf("RunStdioBridge failed: %v", err)
 	}
 	outStr := stdout.String()
-	if !strings.Contains(outStr, `"name":"memory"`) || !strings.Contains(outStr, `"name":"node"`) {
-		t.Fatalf("expected MCP bridge tools/list to include MECE memory & node, got:\n%s", outStr)
+	if !strings.Contains(outStr, `"name":"adjudicate"`) || !strings.Contains(outStr, `"name":"ledger"`) {
+		t.Fatalf("expected MCP bridge tools/list to include adjudicate & ledger, got:\n%s", outStr)
 	}
-	if !strings.Contains(outStr, "welcome") {
-		t.Fatalf("expected MCP bridge recall {} to return welcome shard, got:\n%s", outStr)
+	if !strings.Contains(outStr, "welcome-judge") {
+		t.Fatalf("expected MCP bridge ledger state to return welcome-judge shard, got:\n%s", outStr)
 	}
 }

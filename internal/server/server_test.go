@@ -15,7 +15,6 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -43,7 +42,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	}
 
 	app, err := NewApp(mem, Config{
-		ToolPrices: map[string]uint64{"groundedAnswer": 100},
+		ToolPrices: map[string]uint64{"adjudicate": 100},
 		Hub:        hubNode,
 	})
 	if err != nil {
@@ -63,28 +62,18 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 		t.Fatalf("expected embedded Svelte index.html, got: %.120s", string(htmlBytes))
 	}
 
-	// 2. Remember + Anchor via HTTP REST.
-	remBody := `{"shard":"ops","text":"Nektar v0.1 compiles into one static Go binary.","autoAnchor":true}`
-	rResp, err := http.Post(ts.URL+"/v1/remember", "application/json", strings.NewReader(remBody))
+	// 2. Assert Fact + Anchor via Robot Judge HTTP REST.
+	factBody := `{"atoms":["binary_kind(\"nektar\", \"static_go\")"],"anchor":true}`
+	rResp, err := http.Post(ts.URL+"/v1/lawbook/ops/facts", "application/json", strings.NewReader(factBody))
 	if err != nil || rResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/remember failed: %+v %v", rResp, err)
+		t.Fatalf("POST /v1/lawbook/ops/facts failed: %+v %v", rResp, err)
 	}
-	var remRes memory.RememberResult
-	_ = json.NewDecoder(rResp.Body).Decode(&remRes)
 	rResp.Body.Close()
-	if remRes.Seq != 1 || remRes.AnchorTxID == "" {
-		t.Fatalf("unexpected remember result: %+v", remRes)
-	}
 
-	// 3. BRC-105 HTTP 402 Paywall + bcommon/payee.Claims replay protection!
-	ansPayload, _ := json.Marshal(memory.GroundedAnswerInput{
-		Claims: []reasoning.Claim{
-			{Text: "Nektar v0.1 compiles into one static Go binary", Cites: []reasoning.FragmentRef{{Shard: "ops", Seq: 1}}},
-		},
-		AutoAnchor: true,
-	})
+	// 3. BRC-105 HTTP 402 Paywall + bcommon/payee.Claims replay protection on /v1/tools/adjudicate!
+	adjPayload := []byte(`{"ledger":"ops","queryAtom":"binary_kind(\"nektar\", \"static_go\")"}`)
 	// Missing payment -> 402!
-	p402, err := http.Post(ts.URL+"/v1/answer", "application/json", bytes.NewReader(ansPayload))
+	p402, err := http.Post(ts.URL+"/v1/tools/adjudicate", "application/json", bytes.NewReader(adjPayload))
 	if err != nil || p402.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("expected 402 Payment Required, got %+v err=%v", p402, err)
 	}
@@ -92,22 +81,25 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 
 	// Valid X-BSV-Payment -> 200 OK with nektarr1.* receipt!
 	payHdr, _ := json.Marshal(BRC105PaymentHeader{TxID: "aabbcc112233", AmountSats: 100, Inputs: []string{"prevtx:0"}})
-	reqPaid, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/answer", bytes.NewReader(ansPayload))
+	reqPaid, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", bytes.NewReader(adjPayload))
 	reqPaid.Header.Set("Content-Type", "application/json")
 	reqPaid.Header.Set("X-BSV-Payment", string(payHdr))
 	p200, err := http.DefaultClient.Do(reqPaid)
 	if err != nil || p200.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on paid /v1/answer, got %+v err=%v", p200, err)
+		t.Fatalf("expected 200 on paid /v1/tools/adjudicate, got %+v err=%v", p200, err)
 	}
-	var ga memory.GroundedAnswerResult
+	var ga struct {
+		Verdict      string `json:"verdict"`
+		ReceiptToken string `json:"receiptToken"`
+	}
 	_ = json.NewDecoder(p200.Body).Decode(&ga)
 	p200.Body.Close()
-	if !strings.HasPrefix(ga.ReceiptToken, "nektarr1.") {
-		t.Fatalf("expected nektarr1 token, got %+v", ga)
+	if ga.Verdict != "PROVEN" || !strings.HasPrefix(ga.ReceiptToken, "nektarr1.") {
+		t.Fatalf("expected PROVEN + nektarr1 token, got %+v", ga)
 	}
 
 	// Replay of same payment txid or conflicting input -> 409 Conflict via bcommon/payee.Claims!
-	reqReplay, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/answer", bytes.NewReader(ansPayload))
+	reqReplay, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", bytes.NewReader(adjPayload))
 	reqReplay.Header.Set("Content-Type", "application/json")
 	reqReplay.Header.Set("X-BSV-Payment", string(payHdr))
 	p409, _ := http.DefaultClient.Do(reqReplay)
@@ -116,7 +108,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	}
 	p409.Body.Close()
 
-	// 4. Receipt verification endpoint (JSON + HTML)!
+	// 4. Receipt verification endpoint (JSON)!
 	vResp, err := http.Get(ts.URL + "/v1/verify/" + ga.ReceiptToken)
 	if err != nil || vResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /v1/verify failed: %+v %v", vResp, err)
@@ -124,8 +116,8 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	var ver memory.ReceiptVerification
 	_ = json.NewDecoder(vResp.Body).Decode(&ver)
 	vResp.Body.Close()
-	if ver.Verdict != "green" {
-		t.Fatalf("expected green receipt verdict, got %+v", ver)
+	if !ver.OK {
+		t.Fatalf("expected valid receipt verification, got %+v", ver)
 	}
 
 	// 5. Wallet REST API: GET /v1/wallet, /v1/wallet/utxos, /v1/wallet/actions, POST /v1/wallet/fuel, /v1/wallet/send, /v1/wallet/sweep!

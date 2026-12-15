@@ -84,9 +84,9 @@ type LawBookArchiveProof struct {
 // LawBookZipInput holds plain ground Mangle atoms, stratified Horn clauses, and PolicyDAG rules
 // to package into a deterministic, human-readable, offline-verifiable `.zip` Law Book archive.
 type LawBookZipInput struct {
-	Shard            string
-	ExportedAt       int64
-	ClearanceRoot    string
+	Shard             string
+	ExportedAt        int64
+	ClearanceRoot     string
 	FactsByTier       map[int][]string
 	RulesByTier       map[int][]string
 	PolicyRules       []string
@@ -97,34 +97,34 @@ type LawBookZipInput struct {
 	SignerIdentityPub string
 	SignIdentityBind  func(tag, payload []byte) (string, error)
 	GenesisIssuerPub  string
-	RotationChain    []contracts.RotationCert
-	RevocationProofs []AuditRevocationProof
-	SignDigest       func(digest32 []byte) ([]byte, error)
+	RotationChain     []contracts.RotationCert
+	RevocationProofs  []AuditRevocationProof
+	SignDigest        func(digest32 []byte) ([]byte, error)
 }
 
 // LawBookZipVerifyResult reports offline verification of a `.zip` Law Book archive.
 type LawBookZipVerifyResult struct {
-	OK                bool                   `json:"ok"`
-	SignatureVerified bool                   `json:"signatureVerified"`
-	HandleVerified    bool                   `json:"handleVerified,omitempty"`
-	Manifest          LawBookArchiveManifest `json:"manifest"`
-	FactsByTier       map[int][]string       `json:"factsByTier"`
-	RulesByTier       map[int][]string       `json:"rulesByTier"`
-	PolicyRules       []string               `json:"policyRules,omitempty"`
-	ABoxIndex         *core.ShardABoxIndex   `json:"-"`
+	OK                bool                      `json:"ok"`
+	SignatureVerified bool                      `json:"signatureVerified"`
+	HandleVerified    bool                      `json:"handleVerified,omitempty"`
+	Manifest          LawBookArchiveManifest    `json:"manifest"`
+	FactsByTier       map[int][]string          `json:"factsByTier"`
+	RulesByTier       map[int][]string          `json:"rulesByTier"`
+	PolicyRules       []string                  `json:"policyRules,omitempty"`
+	ABoxIndex         *core.ShardABoxIndex      `json:"-"`
 	RulesDAG          *reasoning.TieredRulesDAG `json:"-"`
-	Reason            string                 `json:"reason,omitempty"`
+	Reason            string                    `json:"reason,omitempty"`
 }
 
 // LawBookReplayResult reports independent offline query replay against a full signed `.zip` Law Book snapshot.
 type LawBookReplayResult struct {
-	OK               bool                   `json:"ok"`
-	QueryAtom        string                 `json:"queryAtom"`
-	Verdict          string                 `json:"verdict"` // "PROVEN" | "UNPROVABLE"
-	Entailed         bool                   `json:"entailed"`
+	OK               bool                      `json:"ok"`
+	QueryAtom        string                    `json:"queryAtom"`
+	Verdict          string                    `json:"verdict"` // "PROVEN" | "UNPROVABLE"
+	Entailed         bool                      `json:"entailed"`
 	Proof            *reasoning.DerivationStep `json:"proof,omitempty"`
-	DerivationDigest string                 `json:"derivationDigest"`
-	Manifest         LawBookArchiveManifest `json:"manifest"`
+	DerivationDigest string                    `json:"derivationDigest"`
+	Manifest         LawBookArchiveManifest    `json:"manifest"`
 }
 
 // ComputeLawBookManifestDigest computes the canonical 32-byte digest of a LawBookArchiveManifest.
@@ -520,7 +520,7 @@ func parseTierFileNumber(name, prefix string) (int, bool) {
 
 func parseMangleLines(raw []byte) []string {
 	var out []string
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		s := strings.TrimSpace(line)
 		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "%") {
 			continue

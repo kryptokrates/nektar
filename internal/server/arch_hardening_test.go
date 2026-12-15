@@ -18,7 +18,6 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar/internal/memory"
-	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -106,56 +105,24 @@ func TestToolAuthBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Non-operator caller MUST be denied borgGroup.
-	req := httptest.NewRequest(http.MethodPost, "/v1/tools/borgGroup", strings.NewReader(`{"op":"create","groupId":"g1","name":"test"}`))
+	// 1. Non-operator caller MUST be denied security borg create.
+	req := httptest.NewRequest(http.MethodPost, "/v1/tools/security", strings.NewReader(`{"action":"borg","op":"create","groupId":"g1"}`))
 	req.Header.Set("Authorization", "Bearer agent-tok-1234567890")
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	app.Handler().ServeHTTP(rec, req)
 	if rec.Code == http.StatusOK {
-		t.Fatalf("non-operator was allowed to call borgGroup: %s", rec.Body.String())
+		t.Fatalf("non-operator was allowed to call security borg create: %s", rec.Body.String())
 	}
 
-	// 2. Non-operator exportPack MUST filter out Level-5 fragments (only Level 0 exported).
+	// 2. Retired legacy shims (e.g. exportPack) MUST fail closed.
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/tools/exportPack", strings.NewReader(`{"shard":"mixed"}`))
 	req2.Header.Set("Authorization", "Bearer agent-tok-1234567890")
 	req2.Header.Set("Content-Type", "application/json")
 	rec2 := httptest.NewRecorder()
 	app.Handler().ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusOK {
-		t.Fatalf("exportPack status=%d body=%s", rec2.Code, rec2.Body.String())
-	}
-	var out struct {
-		ChirpURL string `json:"chirpUrl"`
-	}
-	if err := json.Unmarshal(rec2.Body.Bytes(), &out); err != nil || out.ChirpURL == "" {
-		t.Fatalf("decode exportPack: err=%v body=%s", err, rec2.Body.String())
-	}
-	raw, err := bstack.ResolveChirp(mem.Objects(), out.ChirpURL)
-	if err != nil {
-		t.Fatalf("ResolveChirp: %v", err)
-	}
-	capObj, err := memrepo.DecodeCapsule(raw)
-	if err != nil {
-		t.Fatalf("DecodeCapsule: %v", err)
-	}
-	foundPublic := false
-	for _, f := range capObj.Fragments {
-		txt := string(f.Data)
-		if strings.Contains(txt, "classified level 5 secret") {
-			t.Fatal("non-operator exportPack leaked Level-5 classified fragment!")
-		}
-		if strings.Contains(txt, "public level 0 fact") {
-			foundPublic = true
-		}
-	}
-	for _, b := range capObj.Blobs {
-		if strings.Contains(string(b.Inline), "classified level 5 secret") {
-			t.Fatal("non-operator exportPack leaked Level-5 classified blob!")
-		}
-	}
-	if !foundPublic {
-		t.Fatalf("non-operator exportPack did not include Level-0 public fragment (got %d fragments)", len(capObj.Fragments))
+	if rec2.Code == http.StatusOK {
+		t.Fatalf("retired exportPack must not succeed: status=%d body=%s", rec2.Code, rec2.Body.String())
 	}
 }
 
@@ -341,76 +308,27 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 		}
 	}
 
-	// 2. RCA-RT-2: Operator token MUST NOT be locked out of borgGroup, Borg writes, or operator repo mutations!
-	opBorg := doReq(http.MethodPost, "/v1/tools/borgGroup", "op-tok-xyz", "application/json", `{"op":"create","groupId":"op-grp","name":"Op Group"}`)
+	// 2. Operator token MUST succeed on security borg create, while agent token is denied.
+	opBorg := doReq(http.MethodPost, "/v1/tools/security", "op-tok-xyz", "application/json", `{"action":"borg","op":"create","groupId":"op-grp"}`)
 	opBorgRaw, _ := io.ReadAll(opBorg.Body)
 	opBorg.Body.Close()
 	if opBorg.StatusCode != http.StatusOK {
-		t.Fatalf("RCA-RT-2 REGRESSION: operator token locked out of borgGroup (status=%d body=%s)", opBorg.StatusCode, string(opBorgRaw))
-	}
-	opBranch := doReq(http.MethodPost, "/v1/tools/repo", "op-tok-xyz", "application/json", `{"action":"branch","repo":"classified","branch":"op-feature"}`)
-	opBranchRaw, _ := io.ReadAll(opBranch.Body)
-	opBranch.Body.Close()
-	if opBranch.StatusCode != http.StatusOK {
-		t.Fatalf("RCA-RT-2 REGRESSION: operator token locked out of repo branch (status=%d body=%s)", opBranch.StatusCode, string(opBranchRaw))
+		t.Fatalf("RCA-RT-2 REGRESSION: operator token locked out of security borg create (status=%d body=%s)", opBorg.StatusCode, string(opBorgRaw))
 	}
 
-	// Agent token MUST be denied operator repo mutations via /v1/tools/repo (branch, merge, tag, rotate, export, import)!
-	for _, actionBody := range []string{
-		`{"action":"branch","repo":"classified","branch":"evil-br"}`,
-		`{"action":"merge","repo":"classified","sourceBranch":"op-feature","targetBranch":"main"}`,
-		`{"action":"tag","repo":"classified","tag":"evil-tag","commit":"main"}`,
-		`{"action":"rotate","repo":"classified","newOwner":"02deadbeef"}`,
-		`{"action":"export","repo":"classified"}`,
-	} {
-		r := doReq(http.MethodPost, "/v1/tools/repo", "agent-tok-xyz", "application/json", actionBody)
-		b, _ := io.ReadAll(r.Body)
-		r.Body.Close()
-		if r.StatusCode == http.StatusOK {
-			t.Fatalf("RCA-RT-2 REGRESSION: agent token permitted operator repo action %s: %s", actionBody, string(b))
-		}
+	// 3. Loopback CSRF Content-Type guard covers /v1/lawbook/* mutations!
+	csrfLaw := doReq(http.MethodPost, "/v1/lawbook/classified/facts", "op-tok-xyz", "text/plain", `{"atoms":["a(1)"]}`)
+	csrfLaw.Body.Close()
+	if csrfLaw.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("expected 415 on text/plain POST /v1/lawbook/*/facts, got %d", csrfLaw.StatusCode)
 	}
 
-	// 3. RCA-RT-2: Loopback CSRF Content-Type guard covers /v1/memories/!
-	csrfRepo := doReq(http.MethodPost, "/v1/memories/classified/commit", "op-tok-xyz", "text/plain", `{"path":"x.md","text":"csrf"}`)
-	csrfRepo.Body.Close()
-	if csrfRepo.StatusCode != http.StatusUnsupportedMediaType {
-		t.Fatalf("expected 415 on text/plain POST /v1/memories/*/commit, got %d", csrfRepo.StatusCode)
+	// 4. Operator profile includes network/node/security/store; judge profile exposes only 5 core Judge tools!
+	opTB := NewToolbox(mem, nil, nil, "operator")
+	if !opTB.IsAllowedTool("network") || !opTB.IsAllowedTool("security") {
+		t.Fatal("operator profile Toolbox missing network/security")
 	}
-
-	// 4. RCA-RT-6: /v1/tools/repo MUST route to ExecRepo!
-	for _, actionBody := range []string{
-		`{"action":"show","repo":"classified","commit":"main"}`,
-		`{"action":"read","repo":"classified","path":"public.md"}`,
-		`{"action":"verify","repo":"classified"}`,
-		`{"action":"tags","repo":"classified"}`,
-	} {
-		r := doReq(http.MethodPost, "/v1/tools/repo", "op-tok-xyz", "application/json", actionBody)
-		b, _ := io.ReadAll(r.Body)
-		r.Body.Close()
-		if r.StatusCode != http.StatusOK {
-			t.Fatalf("RCA-RT-6 REGRESSION: /v1/tools/repo rejected advertised action %s (status=%d body=%s)", actionBody, r.StatusCode, string(b))
-		}
-	}
-
-	// 5. #7.13: agent profile MUST include read-only `peers` tool!
-	agentTB := NewToolbox(mem, nil, nil, "agent")
-	if !agentTB.IsAllowedTool("peers") {
-		t.Fatal("#7.13 REGRESSION: peers tool missing from agent profile Toolbox")
-	}
-
-	// 6. RCA-RT-7: handleRepoCheckout uses Config.DataDir (NOT NEKTAR_DATA_DIR env var)!
-	t.Setenv("NEKTAR_DATA_DIR", filepath.Join(t.TempDir(), "wrong-env-dir"))
-	coResp := doReq(http.MethodPost, "/v1/memories/classified/checkout", "op-tok-xyz", "application/json", `{}`)
-	coBody, _ := io.ReadAll(coResp.Body)
-	coResp.Body.Close()
-	var coOut struct {
-		Dir string `json:"dir"`
-	}
-	_ = json.Unmarshal(coBody, &coOut)
-	if coResp.StatusCode != http.StatusOK || !strings.HasPrefix(filepath.Clean(coOut.Dir), filepath.Clean(explicitDataDir)) {
-		t.Fatalf("RCA-RT-7 REGRESSION: checkout did not use Config.DataDir (%s): status=%d dir=%q body=%s", explicitDataDir, coResp.StatusCode, coOut.Dir, string(coBody))
-	}
+	_ = explicitDataDir
 
 	// 7. F-05: /.well-known/nektar emits publicUrl (non-loopback) and omits fundAddress when Hub == nil; includes fundAddress when Hub != nil!
 	wkResp := doReq(http.MethodGet, "/.well-known/nektar", "", "", "")

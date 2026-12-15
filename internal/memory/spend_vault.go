@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,8 +19,8 @@ import (
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
 // Sentinel errors for 2-of-2 / Covenant Spend Vault enforcement (Gate 2).
@@ -60,20 +61,20 @@ type PendingAutomatonStep struct {
 // (`OP_2 <AgentPub33> <JudgePub33> OP_2 OP_CHECKMULTISIG`) bound to a Law Book shard and optional
 // L1 NektarAutomaton state covenant.
 type SpendVaultRecord struct {
-	ID                   string `json:"id"`
-	Shard                string `json:"shard"`
-	AgentPubHex          string `json:"agentPubHex"`
-	JudgePubHex          string `json:"judgePubHex"`
-	LockingScriptHex     string `json:"lockingScriptHex"`
-	Predicate            string `json:"predicate"`
-	ProhibitionPredicate string `json:"prohibitionPredicate"`
-	MaxFeeSats           uint64 `json:"maxFeeSats,omitempty"` // 0 => dynamic cap max(500, txBytes*2)
-	AutomatonID          string `json:"automatonId,omitempty"`
-	AutomatonSymbol      string `json:"automatonSymbol,omitempty"` // default: "PROVEN:" + Predicate
-	BalanceSats          uint64 `json:"balanceSats"`
-	TxID                 string `json:"txid,omitempty"`
-	Vout                 uint32 `json:"vout"`
-	BeefHex              string `json:"beefHex,omitempty"`
+	ID                    string                            `json:"id"`
+	Shard                 string                            `json:"shard"`
+	AgentPubHex           string                            `json:"agentPubHex"`
+	JudgePubHex           string                            `json:"judgePubHex"`
+	LockingScriptHex      string                            `json:"lockingScriptHex"`
+	Predicate             string                            `json:"predicate"`
+	ProhibitionPredicate  string                            `json:"prohibitionPredicate"`
+	MaxFeeSats            uint64                            `json:"maxFeeSats,omitempty"` // 0 => dynamic cap max(500, txBytes*2)
+	AutomatonID           string                            `json:"automatonId,omitempty"`
+	AutomatonSymbol       string                            `json:"automatonSymbol,omitempty"` // default: "PROVEN:" + Predicate
+	BalanceSats           uint64                            `json:"balanceSats"`
+	TxID                  string                            `json:"txid,omitempty"`
+	Vout                  uint32                            `json:"vout"`
+	BeefHex               string                            `json:"beefHex,omitempty"`
 	Spent                 bool                              `json:"spent"`
 	SpendCount            uint64                            `json:"spendCount"`
 	PendingAutomatonSteps []PendingAutomatonStep            `json:"pendingAutomatonSteps,omitempty"`
@@ -331,10 +332,8 @@ func (s *Service) recordSpendVaultID(id string) {
 	}
 	var ids []string
 	_, _ = s.db.GetJSON(spendVaultIndexKey, &ids)
-	for _, existing := range ids {
-		if existing == id {
-			return
-		}
+	if slices.Contains(ids, id) {
+		return
 	}
 	ids = append(ids, id)
 	_ = s.db.SetJSON(spendVaultIndexKey, ids)
@@ -368,8 +367,8 @@ func (s *Service) ListSpendVaults(shard string) ([]SpendVaultRecord, error) {
 	}
 	sh := strings.TrimSpace(shard)
 	out := make([]SpendVaultRecord, 0, len(ids))
-	for i := len(ids) - 1; i >= 0; i-- {
-		rec, err := s.GetSpendVault(ids[i])
+	for _, id := range slices.Backward(ids) {
+		rec, err := s.GetSpendVault(id)
 		if err != nil || rec == nil {
 			continue
 		}

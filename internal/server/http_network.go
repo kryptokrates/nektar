@@ -34,14 +34,6 @@ type UpdateSpendGuardInput struct {
 	UICapToken      string `json:"uiCapToken,omitempty"`
 }
 
-// FeedbackContradictsInput records a 1-click user contradiction edge (`RefinementContradicts`) via MCP `_app_contradict`.
-type FeedbackContradictsInput struct {
-	Shard       string `json:"shard"`
-	Seq         int64  `json:"seq"`
-	TargetClaim *int   `json:"targetClaim,omitempty"`
-	Reason      string `json:"reason,omitempty"`
-}
-
 func (a *App) registerNetworkRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/network/profile", a.withAuth(http.HandlerFunc(a.handleNetworkProfile)))
 	mux.Handle("POST /v1/network/switch", a.withOperatorAuth(http.HandlerFunc(a.handleNetworkSwitch)))
@@ -319,39 +311,6 @@ func (tb *Toolbox) ExecUpdateSpendGuard(ctx context.Context, in UpdateSpendGuard
 		"maxFee":        newFee,
 		"txCount":       txCnt,
 	}, nil
-}
-
-func (tb *Toolbox) ExecFeedbackContradicts(ctx context.Context, in FeedbackContradictsInput) (any, error) {
-	shard := strings.TrimSpace(in.Shard)
-	if shard == "" || in.Seq <= 0 {
-		return nil, errors.New("shard and seq > 0 are required")
-	}
-	reason := strings.TrimSpace(in.Reason)
-	if reason == "" {
-		reason = fmt.Sprintf("Operator flagged %s#%d as contradicted", shard, in.Seq)
-	}
-	res, err := tb.ExecRemember(ctx, RememberToolInput{
-		Shard:         shard,
-		Text:          reason,
-		CommitMessage: fmt.Sprintf("contradicts %s#%d", shard, in.Seq),
-		Refines: []core.RefinementEdge{{
-			TargetShard: shard,
-			TargetSeq:   in.Seq,
-			TargetClaim: in.TargetClaim,
-			Kind:        "contradicts",
-			Reason:      reason,
-		}},
-	})
-	if err != nil {
-		return nil, err
-	}
-	if tb.sessionAudit != nil {
-		_, _ = tb.sessionAudit.AppendEvent("fragment_contradicted", map[string]any{
-			"shard": shard,
-			"seq":   in.Seq,
-		})
-	}
-	return res, nil
 }
 
 func (a *App) handleNetworkProfile(w http.ResponseWriter, r *http.Request) {

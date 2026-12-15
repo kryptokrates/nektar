@@ -19,13 +19,12 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	defer cancel()
 	isolateHomeEnv(t)
 
-	// 1. Legacy compat "agent" profile (7 tools: memory compat + network + node).
-	agentNode := spawnHolisticNode(t, ctx, nodeOpts{
-		name:          "holistic-04-agent",
-		apiToken:      "pg-agent-tok",
+	// 1. Strict read-only profile (3 read/verify tools: adjudicate, verify, ledger).
+	roNode := spawnHolisticNode(t, ctx, nodeOpts{
+		name:          "holistic-04-readonly",
+		apiToken:      "pg-ro-tok",
 		operatorToken: "pg-op-tok",
-		toolProfile:   "agent",
-		seedWelcome:   true,
+		toolProfile:   "strict-readonly",
 	})
 
 	// 2. Default "judge" profile (5 core Glass Wall tools).
@@ -76,7 +75,7 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 		require.True(t, foundReq, "expected tool %q in profile %s", requireTool, n.name)
 	}
 
-	checkMCPProfile(agentNode, 7, "network")
+	checkMCPProfile(roNode, 3, "verify")
 	checkMCPProfile(memOnlyNode, 5, "adjudicate")
 	checkMCPProfile(opNode, 9, "security")
 
@@ -192,7 +191,7 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 
 	inBuf := bytes.NewBufferString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"inproc-bridge\",\"version\":\"1.0\"}}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}\n")
 	var outBuf bytes.Buffer
-	require.NoError(t, server.RunStdioBridge(ctx, opNode.ts.URL, opNode.opToken, inBuf, &outBuf))
+	require.NoError(t, server.RunStdioBridgeWithOptions(ctx, server.StdioBridgeOptions{DaemonURL: opNode.ts.URL, BearerToken: opNode.opToken}, inBuf, &outBuf))
 	require.Contains(t, outBuf.String(), `"adjudicate"`)
 	server.RemoveDaemonInfo(bridgeDir)
 }

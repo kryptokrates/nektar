@@ -1,70 +1,58 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-func TestCmdCheckMainnetEnforcesNonCircularHeaderIndependence(t *testing.T) {
-	t.Setenv("NEKTAR_NETWORK", "main")
-	t.Setenv("NEKTAR_SETTLE_SPEC", chain.DefaultSettleSpec("main"))
-
-	// 1. Single circular woc:main MUST fail (#1, #2).
-	t.Setenv("NEKTAR_HEADERS_SOURCE", "woc:main")
-	t.Setenv("NEKTAR_CHAIN_SPEC", "woc:main")
-	if err := cmdCheckMainnet(nil); err == nil {
-		t.Fatal("expected cmdCheckMainnet to reject single circular woc:main header source")
+func captureCLIStdout(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	orig := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
 	}
-
-	// 2. Native zero-PoW header source MUST fail (#1).
-	t.Setenv("NEKTAR_HEADERS_SOURCE", "native:http://127.0.0.1:8080,woc:main")
-	if err := cmdCheckMainnet(nil); err == nil {
-		t.Fatal("expected cmdCheckMainnet to reject Native header source on mainnet")
-	}
-
-	// 3. Independent >=2 PoW witnesses MUST pass (#1, #2).
-	t.Setenv("NEKTAR_HEADERS_SOURCE", chain.DefaultHeaderSources("main"))
-	if err := cmdCheckMainnet([]string{"-timeout", "5s"}); err != nil {
-		t.Fatalf("expected cmdCheckMainnet to accept independent witnesses: %v", err)
-	}
-
-	// 4. Unknown flag MUST fail closed.
-	if err := cmdCheckMainnet([]string{"-not-a-flag"}); err == nil {
-		t.Fatal("expected cmdCheckMainnet to reject unknown flags")
-	}
+	os.Stdout = w
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(done)
+	}()
+	runErr := fn()
+	_ = w.Close()
+	os.Stdout = orig
+	<-done
+	_ = r.Close()
+	return buf.String(), runErr
 }
 
-func TestStandaloneVerifyReceiptJSONAndPositionalRemember(t *testing.T) {
+func TestStandaloneVerifyReceiptJSONOffline(t *testing.T) {
 	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
 	authorDir := t.TempDir()
 
-	// 1. Positional `nektar remember "..."` stores a private memory and prints a human summary.
-	remOut, err := captureCLIStdout(t, func() error {
-		return cmdRemember([]string{
-			"-data-dir", authorDir, "-network", "memory", "-anchor",
-			"Customer #4821 approved for $500 refund under policy v2.3",
-		})
-	})
-	if err != nil {
-		t.Fatalf("positional cmdRemember failed: %v\nout=%s", err, remOut)
-	}
-	if !strings.Contains(remOut, "Remembered default#1") {
-		t.Fatalf("expected human confirmation from positional cmdRemember, got: %s", remOut)
-	}
-
-	// 2. Mint a grounded nektarr1.* receipt and export a standalone receipt.json file.
+	// 1. Mint a grounded nektarr1.* receipt and export a standalone receipt.json file.
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, "memory", authorDir, DefaultLocalPort)
 	if err != nil {
 		t.Fatalf("openRuntime: %v", err)
+	}
+	if _, err := rt.mem.Remember(ctx, memory.RememberInput{
+		Shard:      "default",
+		Text:       "Customer #4821 approved for $500 refund under policy v2.3",
+		AutoAnchor: true,
+	}); err != nil {
+		rt.closeFn()
+		t.Fatalf("Remember: %v", err)
 	}
 	ga, err := rt.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
@@ -97,7 +85,7 @@ func TestStandaloneVerifyReceiptJSONAndPositionalRemember(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 3. Third party verifies `nektar verify customer-4821.receipt.json` with ZERO SQLite DB (blocking data-dir file proves zero openRuntime!).
+	// 2. Third party verifies `nektar verify customer-4821.receipt.json` with ZERO SQLite DB.
 	blockingDataDir := filepath.Join(thirdPartyDir, "no-sqlite-here")
 	if err := os.WriteFile(blockingDataDir, []byte("block"), 0o600); err != nil {
 		t.Fatal(err)
@@ -112,7 +100,7 @@ func TestStandaloneVerifyReceiptJSONAndPositionalRemember(t *testing.T) {
 		t.Fatalf("unexpected human verify output:\n%s", verOut)
 	}
 
-	// 4. `--json` flag returns structured AuditBundleVerification JSON.
+	// 3. `--json` flag returns structured AuditBundleVerification JSON.
 	jsonOut, err := captureCLIStdout(t, func() error {
 		return cmdVerify([]string{"-data-dir", blockingDataDir, "--json", receiptPath})
 	})
@@ -124,7 +112,7 @@ func TestStandaloneVerifyReceiptJSONAndPositionalRemember(t *testing.T) {
 		t.Fatalf("unexpected --json verdict: err=%v ver=%+v raw=%s", err, parsedVer, jsonOut)
 	}
 
-	// 5. Tampering with the answer inside receipt.json MUST fail closed!
+	// 4. Tampering with the answer inside receipt.json MUST fail closed!
 	tampered := *bundle
 	tampered.Receipt.Answer = "Customer #4821 approved for $50,000 refund"
 	tamperedPath := filepath.Join(thirdPartyDir, "tampered.receipt.json")

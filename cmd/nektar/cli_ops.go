@@ -469,7 +469,6 @@ func cmdOpen(args []string) error {
 		defer cancel()
 		started, err := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
 			Network: *netName,
-			Confirm: os.Getenv("NEKTAR_MAINNET_CONFIRM"),
 			DataDir: *dataDir,
 		})
 		if err != nil {

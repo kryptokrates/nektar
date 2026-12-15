@@ -68,7 +68,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		APIToken:      "agent-api-secret",
 		OperatorToken: "operator-root-secret",
 		ToolProfile:   "operator",
-		ToolPrices:    map[string]uint64{"remember": 100},
+		ToolPrices:    map[string]uint64{"assert_fact": 100},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -87,10 +87,10 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		t.Fatalf("/.well-known/nektar leaked private shard names: %s", string(wkBody))
 	}
 
-	// 2. Unauthenticated GET /v1/memories/{repo}/capsule must return 401!
-	resp, _ = http.Get(ts.URL + "/v1/memories/secret-shard/capsule")
+	// 2. Unauthenticated GET /v1/lawbook/{shard}/export must return 401!
+	resp, _ = http.Get(ts.URL + "/v1/lawbook/secret-shard/export")
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 on unauth GET /v1/memories/secret-shard/capsule, got %d", resp.StatusCode)
+		t.Fatalf("expected 401 on unauth GET /v1/lawbook/secret-shard/export, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
@@ -117,7 +117,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	}
 
 	// 6. Browser origin guard: cross-site Origin, Sec-Fetch-Site: cross-site, wrong Content-Type, DNS rebinding Host!
-	csrfReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", strings.NewReader(`{"query":"BSV"}`))
+	csrfReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/adjudicate", strings.NewReader(`{"shard":"ops","queryAtom":"ok(\"a\")"}`))
 	csrfReq.Header.Set("Authorization", "Bearer agent-api-secret")
 	csrfReq.Header.Set("Content-Type", "application/json")
 	csrfReq.Header.Set("Origin", "https://evil.example.com")
@@ -127,7 +127,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	sfsReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", strings.NewReader(`{"query":"BSV"}`))
+	sfsReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/adjudicate", strings.NewReader(`{"shard":"ops","queryAtom":"ok(\"a\")"}`))
 	sfsReq.Header.Set("Authorization", "Bearer agent-api-secret")
 	sfsReq.Header.Set("Content-Type", "application/json")
 	sfsReq.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -137,7 +137,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	ctReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/recall", strings.NewReader(`{"query":"BSV"}`))
+	ctReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/adjudicate", strings.NewReader(`{"shard":"ops","queryAtom":"ok(\"a\")"}`))
 	ctReq.Header.Set("Authorization", "Bearer agent-api-secret")
 	ctReq.Header.Set("Content-Type", "text/plain")
 	resp, _ = http.DefaultClient.Do(ctReq)
@@ -155,15 +155,14 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	// 7. Paywall (402) enforced consistently across /v1/remember, /v1/tools/remember, AND /mcp!
+	// 7. Paywall (402) enforced consistently across /v1/tools/assert_fact AND /mcp!
 	payTests := []struct {
 		name string
 		path string
 		body string
 	}{
-		{"rest", "/v1/remember", `{"shard":"ops","text":"paywalled"}`},
-		{"tools", "/v1/tools/remember", `{"shard":"ops","text":"paywalled"}`},
-		{"mcp", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remember","arguments":{"shard":"ops","text":"paywalled"}}}`},
+		{"tools", "/v1/tools/assert_fact", `{"shard":"ops","atoms":["paywalled(\"yes\")"]}`},
+		{"mcp", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"assert_fact","arguments":{"shard":"ops","atoms":["paywalled(\"yes\")"]}}}`},
 	}
 	for _, tc := range payTests {
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+tc.path, strings.NewReader(tc.body))

@@ -106,7 +106,7 @@ func TestRunStdioBridgeErrorWrappingAndDaemonRestartRecovery(t *testing.T) {
 
 	var out401 bytes.Buffer
 	in401 := strings.NewReader(`{"jsonrpc":"2.0","id":42,"method":"tools/list"}` + "\n")
-	if err := RunStdioBridge(context.Background(), badSrv.URL, "bad-tok", in401, &out401); err != nil {
+	if err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{DaemonURL: badSrv.URL, BearerToken: "bad-tok"}, in401, &out401); err != nil {
 		t.Fatalf("RunStdioBridge 401: %v", err)
 	}
 	var rpc401 struct {
@@ -123,7 +123,7 @@ func TestRunStdioBridgeErrorWrappingAndDaemonRestartRecovery(t *testing.T) {
 
 	var outHTML bytes.Buffer
 	inHTML := strings.NewReader(`{"jsonrpc":"2.0","id":"req-html","method":"tools/list"}` + "\n")
-	if err := RunStdioBridge(context.Background(), badSrv.URL, "good-tok", inHTML, &outHTML); err != nil {
+	if err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{DaemonURL: badSrv.URL, BearerToken: "good-tok"}, inHTML, &outHTML); err != nil {
 		t.Fatalf("RunStdioBridge HTML: %v", err)
 	}
 	var rpcHTML struct {
@@ -162,7 +162,7 @@ func TestRunStdioBridgeErrorWrappingAndDaemonRestartRecovery(t *testing.T) {
 
 	var outRecov bytes.Buffer
 	inRecov := strings.NewReader(`{"jsonrpc":"2.0","id":99,"method":"ping"}` + "\n")
-	if err := RunStdioBridge(context.Background(), deadURL, "stale-tok", inRecov, &outRecov); err != nil {
+	if err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{DaemonURL: deadURL, BearerToken: "stale-tok"}, inRecov, &outRecov); err != nil {
 		t.Fatalf("RunStdioBridge recovery: %v", err)
 	}
 	if detectCalls != 1 {

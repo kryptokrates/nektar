@@ -2,7 +2,6 @@ package gauntlet_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -52,8 +51,7 @@ func (s sybilFFTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 //
 // Proves: 0 unauthorized sats lost, Hub wallet >= ReserveFloor, 0 SSRF dials, 0 HTTP 500 panics.
 func TestGauntlet1_SybilDrainDiskFloodSSRFAndOverlaySpam(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// Configure tight Hub treasury floor & fast 8-bit PoW for deterministic 50-goroutine stress.
 	shared := chain.NewSharedMemoryChain()

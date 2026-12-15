@@ -41,9 +41,8 @@ type Toolbox struct {
 	capEnforcer   *capmanifest.Enforcer
 	httpClient    *http.Client
 	dataDir       string
-	sessionAudit  *bstack.SessionAuditWriter
-	mu            sync.RWMutex
-	onAccessAudit func(AccessAuditEntry)
+	sessionAudit *bstack.SessionAuditWriter
+	mu           sync.RWMutex
 }
 
 func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
@@ -116,25 +115,6 @@ func (tb *Toolbox) SetDataDir(dir string) {
 	tb.mu.Unlock()
 }
 
-// SetAccessAuditHook registers an App-level access audit sink for MCP/REST recall and grounding reads.
-func (tb *Toolbox) SetAccessAuditHook(fn func(AccessAuditEntry)) {
-	tb.mu.Lock()
-	tb.onAccessAudit = fn
-	tb.mu.Unlock()
-}
-
-func (tb *Toolbox) emitAccessAudit(entry AccessAuditEntry) {
-	if tb == nil {
-		return
-	}
-	tb.mu.RLock()
-	fn := tb.onAccessAudit
-	tb.mu.RUnlock()
-	if fn != nil {
-		fn(entry)
-	}
-}
-
 // SetSessionAudit attaches the verifiable LightBSV blogs SessionAuditWriter.
 func (tb *Toolbox) SetSessionAudit(w *bstack.SessionAuditWriter) {
 	tb.mu.Lock()
@@ -170,9 +150,14 @@ func (tb *Toolbox) currentBackup() *backup.Manager {
 	return b
 }
 
-// ListTools returns the canonical MECE catalog visible to the active MCP tool profile
-// (`judge` = 5 Glass Wall Robot Judge tools default; `memory` = 5 legacy tools; `agent` = 7; `operator` = 9).
+// ListTools returns the canonical catalog visible to the active MCP tool profile
+// (`judge` = 5 Glass Wall Robot Judge tools default; `strict-readonly` = 3; `operator` = 9).
 func (tb *Toolbox) ListTools() []ToolSpec {
+	judgeReadOnly := []ToolSpec{
+		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run pure keyless CLKA/GGM Robot Judge adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
+		{Name: "verify", Profile: "strict-readonly", Description: "Verify .receipt.json AuditBundles, nektarr1.* tokens, or signed .zip Law Book archives offline."},
+		{Name: "ledger", Profile: "strict-readonly", Description: "Read-only Law Book roots, AdjudicationTransition chains, .zip export, and InstanceDAG export."},
+	}
 	judgeCore := []ToolSpec{
 		{Name: "assert_fact", Profile: "judge", Description: "Commit strict ground Mangle atoms or typed CanonicalAssertions with transactional schema/consistency gates."},
 		{Name: "commit_rule", Profile: "judge", Description: "Commit stratified Horn clauses or v2 PolicyDAG rules with conflict and monotonicity checks."},
@@ -180,58 +165,25 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 		{Name: "verify", Profile: "judge", Description: "Verify .receipt.json AuditBundles, nektarr1.* tokens, or signed .zip Law Book archives offline."},
 		{Name: "ledger", Profile: "judge", Description: "Inspect Law Book roots, AdjudicationTransition chains, GGM KeyRings, .zip export, and L1 NektarAutomaton covenants."},
 	}
-	legacyMem := []ToolSpec{
-		{Name: "recall", Profile: "memory", Description: "Search ledgers using deterministic lexical recall, time-travel, or Knowledge DAG lineage."},
-		{Name: "remember", Profile: "memory", Description: "Save, update, supersede, or contradict a provenance-signed record."},
-		{Name: "groundedAnswer", Profile: "memory", Description: "Verify claims against recalled fragments (exact + Google Mangle Datalog) and issue a signed nektarr1.* receipt."},
-		{Name: "verify", Profile: "memory", Description: "Verify any receipt (nektarr1.*) or generate standalone .receipt.json / SPV / MMR / selective-disclosure proofs."},
-		{Name: "memory", Profile: "memory", Description: "Manage Git-versioned ledgers, anchoring, shredding, and archive export/import."},
-	}
 	extended := []ToolSpec{
-		{Name: "network", Profile: "agent", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
-		{Name: "node", Profile: "agent", Description: "Inspect active network profile, wallet balance, SpendGuard limits, funding/faucet, approvals, or run node health diagnostics."},
+		{Name: "network", Profile: "operator", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
+		{Name: "node", Profile: "operator", Description: "Inspect active network profile, wallet balance, SpendGuard limits, funding/faucet, approvals, or run node health diagnostics."},
 	}
 	opOnly := []ToolSpec{
 		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and PolicyDAG authorization."},
 		{Name: "store", Profile: "operator", Description: "Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369 + BRC-105)."},
 	}
 	switch tb.profile {
+	case "strict-readonly", "readonly", "verify-only":
+		return judgeReadOnly
 	case "judge":
 		return judgeCore
-	case "memory":
-		return legacyMem
-	case "agent":
-		return append(append([]ToolSpec(nil), legacyMem...), extended...)
 	default: // "operator"
 		out := append([]ToolSpec(nil), judgeCore...)
 		out = append(out, extended...)
 		out = append(out, opOnly...)
 		return out
 	}
-}
-
-// legacyRestToolProfile maps backward-compatible REST /v1/tools/{name} shims
-// to their minimum required profile ("memory" | "agent" | "operator") without inflating MCP tools/list.
-var legacyRestToolProfile = map[string]string{
-	// Memory-core shims (allowed under "memory", "agent", and "operator"):
-	"repo":          "memory",
-	"forget":        "memory",
-	"verifyReceipt": "memory",
-	"fund":          "memory",
-	"doctor":        "memory",
-	"lineage":       "memory",
-	// Network shims (blocked under "memory" profile; allowed under "agent" and "operator"):
-	"peers":  "agent",
-	"handle": "agent",
-	// Operator-only shims:
-	"anchor":             "operator",
-	"prove":              "operator",
-	"borgGroup":          "operator",
-	"exportPack":         "operator",
-	"authorize":          "operator",
-	"status":             "operator",
-	"provisionClearance": "operator",
-	"rotateLattice":      "operator",
 }
 
 // IsAllowedTool reports whether tool name is permitted on REST /v1/tools/{name} under the active tool profile.
@@ -241,19 +193,6 @@ func (tb *Toolbox) IsAllowedTool(name string) bool {
 	}
 	for _, t := range tb.ListTools() {
 		if t.Name == name {
-			return true
-		}
-	}
-	if tb.profile == "memory" && name == "node" {
-		return true
-	}
-	if prof, ok := legacyRestToolProfile[name]; ok {
-		switch tb.profile {
-		case "memory":
-			return prof == "memory"
-		case "agent":
-			return prof == "memory" || prof == "agent"
-		default:
 			return true
 		}
 	}
@@ -270,40 +209,18 @@ func callTypedTool[In any, Out any](ctx context.Context, rawArgs json.RawMessage
 
 func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessage) (any, error) {
 	return map[string]func(context.Context, json.RawMessage) (any, error){
-		// 5 Glass Wall Robot Judge Governor tools (`judge` default profile) + `store`:
+		// 5 Glass Wall Robot Judge Governor tools (`judge` default profile):
 		"assert_fact": tb.callAssertFactTool,
 		"commit_rule": tb.callCommitRuleTool,
 		"adjudicate":  tb.callAdjudicateTool,
+		"verify":      func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyJudge) },
 		"ledger":      tb.callLedgerTool,
-		"store":       tb.callStoreTool,
-		// Legacy MECE tools + shared verify/network/node/security:
-		"recall":         tb.callRecallTool,
-		"remember":       tb.callRememberTool,
-		"groundedAnswer": tb.callGroundedAnswerTool,
-		"verify":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyMECE) },
-		"memory":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRepo) },
-		"network":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNetworkMECE) },
-		"node":           func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNodeMECE) },
-		"security":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSecurityMECE) },
-		// Backward-compatible REST /v1/tools/* shims (not exposed on MCP tools/list):
-		"repo":          func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRepo) },
-		"forget":        tb.callForgetTool,
-		"verifyReceipt": tb.callVerifyReceiptTool,
-		"fund":          func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecFund) },
-		"doctor":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecDoctorWithInput) },
-		"peers":         func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecPeersWithInput) },
-		"handle":        func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecHandle) },
-		"lineage":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecLineage) },
-		"anchor":        tb.callAnchorTool,
-		"prove":         tb.callProveTool,
-		"borgGroup":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecBorgGroupCtx) },
-		"exportPack":    tb.callExportPackTool,
-		"authorize":     tb.callAuthorizeTool,
-		"status":        func(ctx context.Context, _ json.RawMessage) (any, error) { return BuildStatus(ctx, tb.mem), nil },
-		"provisionClearance": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			return callTypedTool(ctx, raw, tb.ExecProvisionClearance)
-		},
-		"rotateLattice":       func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecRotateLattice) },
+		// Extended operator tools (`NEKTAR_TOOL_PROFILE=operator`):
+		"network":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNetworkMECE) },
+		"node":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNodeMECE) },
+		"security": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSecurityMECE) },
+		"store":    tb.callStoreTool,
+		// Internal console helpers:
 		"_app_network_profile": func(ctx context.Context, _ json.RawMessage) (any, error) { return tb.BuildNetworkProfile(ctx), nil },
 		"_app_switch_network":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSwitchNetwork) },
 		"_app_update_spendguard": func(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -314,9 +231,6 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		},
 		"_app_decide_approval": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			return callTypedTool(ctx, raw, tb.ExecDecideApproval)
-		},
-		"_app_contradict": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			return callTypedTool(ctx, raw, tb.ExecFeedbackContradicts)
 		},
 	}
 }

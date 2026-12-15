@@ -6,16 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/memory"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/memory"
 )
 
 func TestLocalDirtyAnchorFlusherBatchesWithoutWorkflowClient(t *testing.T) {
 	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
 	t.Setenv("NEKTAR_ANCHOR_CADENCE_SEC", "0") // 250ms fast debounce for tests
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	rt, err := openRuntime(ctx, "memory", t.TempDir(), DefaultLocalPort)
 	if err != nil {

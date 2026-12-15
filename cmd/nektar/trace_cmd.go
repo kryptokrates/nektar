@@ -77,7 +77,7 @@ func cmdTrace(args []string) error {
 		space = strings.TrimSpace(pos[0])
 	}
 	if *noteSeq > 0 && space == "" {
-		space = resolveActiveMemory(resolveMemoryDataDir(*dataDir, *netName), "")
+		space = envOr("NEKTAR_MEMORY", "default")
 	}
 
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
@@ -175,8 +175,8 @@ func parseCompactOlderThan(raw string) (time.Duration, error) {
 	if s == "" || s == "0" {
 		return 0, nil
 	}
-	if strings.HasSuffix(s, "d") {
-		days, err := strconv.Atoi(strings.TrimSuffix(s, "d"))
+	if before, ok := strings.CutSuffix(s, "d"); ok {
+		days, err := strconv.Atoi(before)
 		if err != nil || days < 0 {
 			return 0, fmt.Errorf("invalid --older-than %q (e.g. 90d or 720h)", raw)
 		}

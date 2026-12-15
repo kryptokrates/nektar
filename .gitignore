@@ -57,3 +57,6 @@ ui/playwright-report/
 site/verify/verifycore.wasm
 site/verify/wasm_exec.js
 site/verify/verifycore-full.wasm
+
+# Showcase / E2E output artifacts
+out/

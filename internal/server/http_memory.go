@@ -444,11 +444,20 @@ func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
-	var out memory.ReceiptVerification
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out); err != nil || !out.OK {
+	var env struct {
+		memory.ReceiptVerification
+		ReceiptVerify *memory.ReceiptVerification `json:"receiptVerify"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&env); err != nil {
 		return nil
 	}
-	return &out
+	if env.ReceiptVerify != nil && env.ReceiptVerify.OK {
+		return env.ReceiptVerify
+	}
+	if env.OK {
+		return &env.ReceiptVerification
+	}
+	return nil
 }
 
 func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *memory.AuditBundle, receiptHash string) bool {

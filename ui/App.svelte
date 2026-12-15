@@ -21,6 +21,7 @@
   import './lib/appTheme.css'
   import AuthGate from './components/AuthGate.svelte'
   import HeaderBar from './components/HeaderBar.svelte'
+  import WalletApprovalBanner from './components/WalletApprovalBanner.svelte'
   import LawBookView from './components/LawBookView.svelte'
   import AdjudicateView from './components/AdjudicateView.svelte'
   import AuditLedgerView from './components/AuditLedgerView.svelte'
@@ -207,6 +208,7 @@
           if (
             kind.startsWith('brc181_') ||
             kind.startsWith('vault_') ||
+            kind === 'wallet_approval_changed' ||
             kind === 'kill_switch' ||
             kind === 'policy_updated'
           ) {
@@ -314,6 +316,8 @@
       onOpenStore={() => openSettings('store')}
       onOpenVaults={() => openSettings('spending')}
     />
+
+    <WalletApprovalBanner approvals={s?.pendingWalletApprovals ?? []} />
 
     <main class="flex-1">
       {#if lens === 'lawbook'}

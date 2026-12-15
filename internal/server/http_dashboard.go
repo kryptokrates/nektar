@@ -143,9 +143,10 @@ func (a *App) buildDashboardStateUncached(ctx context.Context, baseURL string, i
 			"policies": polSec.policyRows,
 			"hosts":    map[string]any{"env": netSec.envHosts, "added": netSec.addedHosts, "blocked": netSec.blockedHosts},
 		},
-		"anchorPolicy": a.getAnchorPolicy(),
-		"hubs":         a.buildDashboardHubSnapshot(netSec),
-		"spendSafety":  a.buildDashboardSpendSafety(ctx),
+		"anchorPolicy":           a.getAnchorPolicy(),
+		"hubs":                   a.buildDashboardHubSnapshot(netSec),
+		"spendSafety":            a.buildDashboardSpendSafety(ctx),
+		"pendingWalletApprovals": a.mem.Chain().PendingWalletApprovals(),
 	}
 	return out
 }

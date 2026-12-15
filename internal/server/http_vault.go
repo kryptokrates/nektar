@@ -11,6 +11,7 @@ import (
 
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/core"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
@@ -241,6 +242,12 @@ func writeVaultCosignErr(w http.ResponseWriter, res *memory.CosignVaultSpendResu
 	case errors.Is(err, memory.ErrVaultPartialSigInvalid):
 		status, code = http.StatusForbidden, "ERR_VAULT_PARTIAL_SIG"
 		failure = core.NewInvalidRequestFailure(code, "Invalid Agent Signature", "The agent's partial signature did not verify against this vault UTXO.")
+	case nwallet.IsWalletUserDeclinedError(err):
+		status, code = http.StatusForbidden, "ERR_WALLET_USER_DECLINED"
+		failure = core.NewWalletDeclinedFailure("")
+	case errors.Is(err, nwallet.ErrBroadcastUnknown):
+		status, code = http.StatusBadGateway, "ERR_BROADCAST_UNCERTAIN"
+		failure = core.NewDesktopUncertainDeliveryFailure("")
 	default:
 		failure = core.NewInvalidRequestFailure(code, "Vault Spend Rejected", "The spend proposal could not be verified.")
 	}

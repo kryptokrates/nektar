@@ -32,6 +32,8 @@ type DoctorCheck struct {
 
 type doctorWalletSummary struct {
 	network          string
+	walletMode       string
+	desktopProbe     nwallet.DesktopProbeStatus
 	addr             string
 	spendable        uint64
 	confirmed        uint64
@@ -43,6 +45,20 @@ type doctorWalletSummary struct {
 }
 
 func doctorWalletCheck(ws doctorWalletSummary, balErr error) (DoctorCheck, string) {
+	if ws.walletMode == "client" {
+		if ws.desktopProbe.Available {
+			return DoctorCheck{
+				Name:   "wallet",
+				Status: "green",
+				Detail: fmt.Sprintf("managed by BSV Desktop BRC-100 (%s · %s) — zero local spending keys", ws.desktopProbe.WireURL, ws.desktopProbe.Network),
+			}, ""
+		}
+		return DoctorCheck{
+			Name:   "wallet",
+			Status: "red",
+			Detail: fmt.Sprintf("BSV Desktop client wallet unreachable on %s", ws.desktopProbe.WireURL),
+		}, "Open and unlock BSV Desktop / Metanet Desktop so client custody can sign transactions"
+	}
 	switch {
 	case balErr != nil:
 		return DoctorCheck{Name: "wallet", Status: "red", Detail: fmt.Sprintf("wallet balance query failed: %v", balErr)}, ""
@@ -555,6 +571,11 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	checks = append(checks, memChecks...)
 	nextSteps = append(nextSteps, memSteps...)
 
+	walletMode := tb.mem.Chain().WalletMode()
+	desktopProbe := nwallet.DesktopProbeStatus{WireURL: nwallet.DefaultDesktopWireURL}
+	if tb.mem.Chain().Network() != "memory" && !IsContainerEnv() {
+		desktopProbe = nwallet.ProbeDesktopWallet(ctx, nwallet.DefaultDesktopWireURL)
+	}
 	bal, balErr := tb.mem.Chain().Balance(ctx)
 	addr, _ := tb.mem.Chain().FundAddress()
 	pendingAnchors, _ := tb.mem.DB().CountPendingAnchors()     //nolint:contextcheck // store.DB has no ctx
@@ -562,6 +583,8 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	zcSats, zcCount := tb.mem.Chain().ZeroConfExposure()
 	wChk, wStep := doctorWalletCheck(doctorWalletSummary{
 		network:          tb.mem.Chain().Network(),
+		walletMode:       walletMode,
+		desktopProbe:     desktopProbe,
 		addr:             addr,
 		spendable:        bal.SpendableSats,
 		confirmed:        bal.ConfirmedSats,
@@ -581,11 +604,6 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		})
 	}
 
-	walletMode := tb.mem.Chain().WalletMode()
-	desktopProbe := nwallet.DesktopProbeStatus{WireURL: nwallet.DefaultDesktopWireURL}
-	if tb.mem.Chain().Network() != "memory" && !IsContainerEnv() {
-		desktopProbe = nwallet.ProbeDesktopWallet(ctx, nwallet.DefaultDesktopWireURL)
-	}
 	dChk, dStep := doctorDesktopCheck(walletMode, desktopProbe, bal.SpendableSats)
 	checks = append(checks, dChk)
 	addStep(dStep)

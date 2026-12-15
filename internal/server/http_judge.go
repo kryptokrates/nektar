@@ -12,6 +12,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -888,6 +889,24 @@ func writeErr(w http.ResponseWriter, code int, err error) {
 	msg := "request failed"
 	if err != nil {
 		msg = err.Error()
+		if nwallet.IsWalletUserDeclinedError(err) {
+			failure := core.NewWalletDeclinedFailure("")
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error":   msg,
+				"code":    failure.Code,
+				"failure": failure,
+			})
+			return
+		}
+		if errors.Is(err, nwallet.ErrBroadcastUnknown) {
+			failure := core.NewDesktopUncertainDeliveryFailure("")
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"error":   msg,
+				"code":    failure.Code,
+				"failure": failure,
+			})
+			return
+		}
 	}
 	writeJSON(w, code, map[string]any{"error": msg})
 }

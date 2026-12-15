@@ -283,11 +283,11 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 	fmt.Fprintf(&b, "╭─ nektar v%s ready (%s · %s)\n", opts.Version, mode, sec)
 	fmt.Fprintf(&b, "│ Dashboard : %s\n", dashURL)
 	fmt.Fprintf(&b, "│ MCP (HTTP): %s/mcp\n", base)
-	if opts.FeeAddress != "" {
+	if opts.WalletMode == "client" {
+		b.WriteString("│ Wallet    : BSV Desktop BRC-100 custody (zero local spending keys)\n")
+	} else if opts.FeeAddress != "" {
 		hint := ""
 		switch {
-		case opts.WalletMode == "client":
-			hint = " — BSV Desktop BRC-100 custody (zero local spending keys)"
 		case opts.BalanceSats == 0 && opts.Network == "testnet":
 			hint = " — local Memories work free; send Testnet BSV here or connect BSV Desktop (:3321)"
 		case opts.BalanceSats == 0 && opts.Network == "main":

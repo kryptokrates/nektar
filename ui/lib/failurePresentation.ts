@@ -69,6 +69,9 @@ export function humanSourceBadge(failure: FailurePresentation): string {
     case 'uncertain-delivery':
       return 'Outcome Unknown'
     case 'permission-denied':
+      if (failure.source === 'bsv-desktop' || failure.code === 'ERR_WALLET_USER_DECLINED') {
+        return 'Declined in BSV Desktop'
+      }
       return 'Declined by Operator'
     case 'policy-blocked':
       if (failure.source === 'brc179-manifest' || failure.code === 'ERR_CAPABILITY_DENIED') {

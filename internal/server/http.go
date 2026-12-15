@@ -22,6 +22,7 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
@@ -361,6 +362,12 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 	}
 	app.loadOAuthState()
 	app.attachMemoryEventBridge(mem)
+	if mem != nil && mem.Chain() != nil {
+		mem.Chain().SetWalletApprovalHook(func(_ chain.WalletApprovalEvent) {
+			app.stateCache.Clear()
+			app.BroadcastDashboardEvent("wallet_approval_changed")
+		})
+	}
 	app.handler = app.buildMux()
 	return app, nil
 }

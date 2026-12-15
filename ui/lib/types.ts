@@ -1151,6 +1151,17 @@ export type State = {
     hosts: { env: string[]; added: string[]; blocked: string[] }
   }
   spendSafety?: SpendSafetySummary
+  pendingWalletApprovals?: PendingWalletApproval[]
+}
+
+export type PendingWalletApproval = {
+  id: string
+  state: 'pending' | 'approved' | 'declined' | 'timeout' | 'error' | string
+  action: string
+  satoshis?: number
+  wireUrl?: string
+  startedAt: number
+  detail?: string
 }
 
 export type SpendSafetySummary = {

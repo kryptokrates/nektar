@@ -18,9 +18,11 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
@@ -74,6 +76,8 @@ func TestE2E_MarkdownGlassWallBrutalTortureSuite(t *testing.T) {
 	runBrutalTest5CrossTierKeyRingAndL0Monotonicity(t, env)
 	runBrutalTest6SelectiveForgettingAnd1BitTamper(t, env, provenBundle)
 	runBrutalTest7SpendVaultAndFeeBurnBlock(t, env)
+	runBrutalTest8MultiAuthorGitBranchesAndConflict(t, env)
+	runBrutalTest9RoguePRRevisionAndTimeTravel(t, env)
 }
 
 // Test #0: Plain English Markdown prose MUST stay quarantined/UNPROVABLE, whereas signed ::FACT/::RULE
@@ -618,5 +622,220 @@ func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
 	}
 	if resOK.TxID == "" || resOK.RemainingSats != 4350 || resOK.Adjudication == nil || resOK.Adjudication.Verdict != core.VerdictProven {
 		t.Fatalf("Test #7c FAIL: unexpected vault spend outcome: %+v", resOK)
+	}
+}
+
+// Test #8: Multi-Author Git Versioning (Alice Owner on main, Bob Compliance on bob/compliance-update,
+// Mallory Rogue PR on mallory/rogue-pr) proving clean auto-merge on disjoint files, hard 3-way conflict
+// detection on concurrent edits to memory/finance.md, explicit resolution, unified diff patch, and tags.
+func runBrutalTest8MultiAuthorGitBranchesAndConflict(t *testing.T, env *brutalTestEnv) {
+	t.Helper()
+	const repo = "md-collab-repo"
+
+	// Alice (Owner) initializes main with memory/finance.md and tags v1-pre-merge.
+	baseFinance := "# Finance Policy\nlimit_eur: 5000\nowner: alice\n"
+	c0, err := env.svc.Remember(env.ctx, memengine.RememberInput{
+		Shard:         repo,
+		Branch:        "main",
+		Path:          "memory/finance.md",
+		Text:          baseFinance,
+		CommitMessage: "alice: initial finance policy (limit 5000)",
+	})
+	if err != nil || c0.CommitHash == "" {
+		t.Fatalf("Test #8 Alice initial commit: err=%v res=%+v", err, c0)
+	}
+	if _, err := env.svc.CreateTagAuthorized(env.ctx, repo, "v1-pre-merge", c0.CommitHash, "Pre-merge baseline", nil); err != nil {
+		t.Fatalf("Test #8 CreateTag v1-pre-merge: %v", err)
+	}
+
+	// Branch off two parallel contributors from Alice's baseline: Bob & Mallory.
+	if _, err := env.svc.CreateBranch(env.ctx, repo, "bob/compliance-update", "main"); err != nil {
+		t.Fatalf("Test #8 CreateBranch bob: %v", err)
+	}
+	if _, err := env.svc.CreateBranch(env.ctx, repo, "mallory/rogue-pr", "main"); err != nil {
+		t.Fatalf("Test #8 CreateBranch mallory: %v", err)
+	}
+
+	// Bob adds a disjoint compliance file AND tightens memory/finance.md from 5000 -> 3000.
+	if _, err := env.svc.Remember(env.ctx, memengine.RememberInput{
+		Shard:         repo,
+		Branch:        "bob/compliance-update",
+		Path:          "memory/compliance.md",
+		Text:          "# Compliance Addendum\nrequire_audit: true\nreviewer: bob\n",
+		CommitMessage: "bob: add compliance addendum",
+	}); err != nil {
+		t.Fatalf("Test #8 Bob compliance commit: %v", err)
+	}
+	bobFinance := "# Finance Policy\nlimit_eur: 3000\nowner: alice\nreviewed_by: bob\n"
+	if _, err := env.svc.Remember(env.ctx, memengine.RememberInput{
+		Shard:         repo,
+		Branch:        "bob/compliance-update",
+		Path:          "memory/finance.md",
+		Text:          bobFinance,
+		CommitMessage: "bob: tighten EUR spend cap to 3000",
+	}); err != nil {
+		t.Fatalf("Test #8 Bob finance commit: %v", err)
+	}
+
+	// Mallory concurrently edits the SAME memory/finance.md on her rogue branch (5000 -> 999999!).
+	if _, err := env.svc.Remember(env.ctx, memengine.RememberInput{
+		Shard:         repo,
+		Branch:        "mallory/rogue-pr",
+		Path:          "memory/finance.md",
+		Text:          "# Finance Policy\nlimit_eur: 999999\nowner: mallory\n",
+		CommitMessage: "mallory: raise cap to 999999",
+	}); err != nil {
+		t.Fatalf("Test #8 Mallory rogue commit: %v", err)
+	}
+
+	// Merge Bob cleanly into main -> succeeds, preserves both compliance.md & tightened finance.md!
+	bobMerge, err := env.svc.MergeBranchWithOptions(env.ctx, memory.MergeBranchInput{
+		Repo:         repo,
+		SourceBranch: "bob/compliance-update",
+		TargetBranch: "main",
+		Message:      "merge bob/compliance-update into main",
+	})
+	if err != nil || bobMerge == nil || bobMerge.Commit == nil {
+		t.Fatalf("Test #8 Bob clean merge failed: err=%v res=%+v", err, bobMerge)
+	}
+	if _, err := env.svc.CreateTagAuthorized(env.ctx, repo, "v2-bob-merged", bobMerge.Commit.CommitHash, "Post-Bob compliance merge", nil); err != nil {
+		t.Fatalf("Test #8 CreateTag v2-bob-merged: %v", err)
+	}
+
+	// Verify Diff between v1-pre-merge and v2-bob-merged shows both files cleanly.
+	diffEntries, err := env.svc.RepoDiffAuthorized(env.ctx, repo, c0.CommitHash, bobMerge.Commit.CommitHash, policyPrincipalOwner(), false)
+	if err != nil || len(diffEntries) < 2 {
+		t.Fatalf("Test #8 RepoDiff failed: err=%v entries=%d", err, len(diffEntries))
+	}
+
+	// Now attempt to merge Mallory's conflicting rogue PR into main -> MUST fail with ErrMergeConflict!
+	conflictRes, conflictErr := env.svc.MergeBranchWithOptions(env.ctx, memory.MergeBranchInput{
+		Repo:         repo,
+		SourceBranch: "mallory/rogue-pr",
+		TargetBranch: "main",
+		Message:      "attempt rogue merge",
+	})
+	if !errors.Is(conflictErr, memory.ErrMergeConflict) || conflictRes == nil || len(conflictRes.Conflicts) == 0 {
+		t.Fatalf("Test #8 FAIL: concurrent edit on memory/finance.md MUST trigger ErrMergeConflict, got err=%v res=%+v", conflictErr, conflictRes)
+	}
+
+	// Explicit resolution rejecting Mallory's 999999 and keeping Alice/Bob's 3000 succeeds cleanly.
+	resolvedRes, err := env.svc.MergeBranchWithOptions(env.ctx, memory.MergeBranchInput{
+		Repo:         repo,
+		SourceBranch: "mallory/rogue-pr",
+		TargetBranch: "main",
+		Message:      "resolve conflict keeping Bob's 3000 cap",
+		Resolutions:  map[string]string{"memory/finance.md": bobFinance},
+	})
+	if err != nil || resolvedRes == nil || resolvedRes.Commit == nil {
+		t.Fatalf("Test #8 explicit conflict resolution failed: err=%v res=%+v", err, resolvedRes)
+	}
+}
+
+func policyPrincipalOwner() policy.Principal {
+	return policy.Principal{Type: "Agent", ID: "owner", Level: 100}
+}
+
+// Test #9: Rogue PR quarantine + Monotonic Epoch Revision (limit 5000 -> 3000) + Time-Travel Audit:
+// Today (atAnchor: -1) 4500 is UNPROVABLE under Epoch 2 (limit 3000), while historical replay
+// atAnchor: 0 (pre-Bob merge) STILL deterministically derives PROVEN and verifies offline!
+func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv) {
+	t.Helper()
+	const shard = "md-timetravel"
+
+	// 9a. Epoch 1 (Alice's v1-pre-merge baseline): limit = 5000, anchored at batch #0!
+	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+		Shard: shard,
+		Atoms: []string{
+			`entity_role("alice", "trader")`,
+			`request_spend("alice", "eur", 4500)`,
+			`asserted_fact("tx_limit:eur", 5000, 1)`,
+		},
+	}); err != nil {
+		t.Fatalf("Test #9 Epoch 1 AssertFact: %v", err)
+	}
+	if _, err := env.svc.CommitRules(env.ctx, memory.CommitRulesInput{
+		Shard: shard,
+		Rules: []string{
+			`can_spend_rev(A, C, Amt) :- request_spend(A, C, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), :le(Amt, Lim), !revoked(A), C = "eur".`,
+		},
+	}); err != nil {
+		t.Fatalf("Test #9 CommitRules: %v", err)
+	}
+	anc0, err := env.svc.AnchorShard(env.ctx, shard)
+	if err != nil || anc0 == nil || anc0.N != 0 {
+		t.Fatalf("Test #9 AnchorShard #0: err=%v anc=%+v", err, anc0)
+	}
+
+	// 9b. Mallory's Rogue PR attempts BOTH:
+	//  (i) overriding pinned OwnerPubHex with her own key -> ErrDoorOwnerMismatch!
+	//  (ii) sneaking an unsigned ::BOUNDARY under Alice's owner key -> ErrProvenanceSignatureRequired!
+	malloryID := filepath.Join(env.dir, "mallory-pr.identity.json")
+	malloryPub, err := wallet.CreateAgentIdentityFile(malloryID, false)
+	if err != nil {
+		t.Fatalf("Test #9 CreateAgentIdentityFile mallory: %v", err)
+	}
+	if _, err := env.svc.SyncVerifiedSpaceILang(env.ctx, memory.SyncSpaceILangInput{
+		Shard:       shard,
+		Space:       "collab-space",
+		OwnerPubHex: malloryPub,
+		Path:        "memory/finance.md",
+		RawMarkdown: `::BOUNDARY{id:ROGUE_PR|verb:PAY|target_contains:999999|never:rogue key spoof}`,
+	}, false); !errors.Is(err, memory.ErrDoorOwnerKeyMismatch) {
+		t.Fatalf("Test #9b(i) FAIL: Mallory overriding ownerPubHex MUST fail with ErrDoorOwnerKeyMismatch, got %v", err)
+	}
+	if _, err := env.svc.SyncVerifiedSpaceILang(env.ctx, memory.SyncSpaceILangInput{
+		Shard:       shard,
+		Space:       "collab-space",
+		OwnerPubHex: env.owner,
+		Path:        "memory/finance.md",
+		RawMarkdown: `::BOUNDARY{id:ROGUE_PR|verb:PAY|target_contains:999999|never:rogue unsigned}`,
+	}, true); !errors.Is(err, memory.ErrProvenanceSignatureRequired) {
+		t.Fatalf("Test #9b(ii) FAIL: Mallory unsigned PR MUST fail with ErrProvenanceSignatureRequired, got %v", err)
+	}
+
+	// 9c. Bob's approved compliance merge commits Epoch 2 tightening tx_limit:eur -> 3000, anchored at batch #1!
+	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+		Shard: shard,
+		Atoms: []string{`asserted_fact("tx_limit:eur", 3000, 2)`},
+	}); err != nil {
+		t.Fatalf("Test #9c Epoch 2 AssertFact: %v", err)
+	}
+	anc1, err := env.svc.AnchorShard(env.ctx, shard)
+	if err != nil || anc1 == nil || anc1.N != 1 {
+		t.Fatalf("Test #9c AnchorShard #1: err=%v anc=%+v", err, anc1)
+	}
+
+	// 9d. Today (latest state, Epoch 2 active -> limit 3000): 4500 MUST be UNPROVABLE!
+	nowRes, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `can_spend_rev("alice", "eur", 4500)`,
+	})
+	if err != nil {
+		t.Fatalf("Test #9d adjudicate today: %v", err)
+	}
+	if nowRes.Verdict != core.VerdictUnprovable {
+		t.Fatalf("Test #9d FAIL: after Epoch 2 tightening to 3000, 4500 MUST be UNPROVABLE, got %s", nowRes.Verdict)
+	}
+
+	// 9e. Historical Time-Travel (atAnchor: 0, pre-Bob merge -> limit 5000): 4500 MUST STILL BE PROVEN!
+	zeroAnchor := int64(0)
+	histRes, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `can_spend_rev("alice", "eur", 4500)`,
+		AtAnchor:  &zeroAnchor,
+	})
+	if err != nil {
+		t.Fatalf("Test #9e adjudicate atAnchor=0: %v", err)
+	}
+	if histRes.Verdict != core.VerdictProven || histRes.Bundle == nil {
+		t.Fatalf("Test #9e FAIL: time-travel atAnchor=0 MUST derive PROVEN, got %s", histRes.Verdict)
+	}
+	vr, err := verifycore.VerifyAuditBundle(env.ctx, histRes.Bundle, verifycore.AuditVerifyOptions{
+		ExpectedNetwork:   "memory",
+		OfflineStructural: true,
+	})
+	if err != nil || vr == nil || !vr.OK || !vr.AdjudicationVerified {
+		t.Fatalf("Test #9e FAIL: offline verify of time-travel atAnchor=0 receipt failed: err=%v rep=%+v", err, vr)
 	}
 }

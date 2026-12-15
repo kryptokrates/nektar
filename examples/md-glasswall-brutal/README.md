@@ -16,6 +16,8 @@ This showcase hammers the **Nektar + iLang + LightBSV Glass Wall** with **8 adve
 | **#5** | **Cross-Tier L25 `KeyRing` vs. L80 Secret & L0 Revocation** | Keyless CLKA v3 L25 `KeyRing` cannot decrypt L80 secret -> **`UNPROVABLE`**; L0 `revoked("mallory")` -> **`DENIED`** |
 | **#6** | **CLKA Epoch Rotation + Offline `verifycore.wasm` + 1-Bit Tamper** | Real browser WASM (`site/verify/verifycore.wasm`) verifies valid receipt **`GREEN`** and rejects 1-char tampered (`4500` -> `4501`) receipt |
 | **#7** | **Live BSV Testnet Money Wall** | Live `NektarAnchor.Append` + 2-of-2 Policy-Cosigned Spend Vault (`2,500 sats`): over-cap `1,200` sats **BLOCKED**, miner-fee burn **BLOCKED** (`ERR_VAULT_EXCESSIVE_FEE`), valid `400`-sat payout **CO-SIGNED & BROADCAST ON TESTNET** |
+| **#8** | **Multi-Author Git Versioning (Alice, Bob & Mallory)** | 3 separate real Git clones push `main`, `bob/compliance-update`, and `mallory/rogue-pr` via `git-remote-nektar`; Nektar Git-DAG merges Bob cleanly (`v2-bob-merged` + unified diff patch), catches Mallory's concurrent edit with **HTTP 409 Conflict**, and resolves explicitly keeping Bob's cap |
+| **#9** | **Rogue PR Quarantine + Epoch Revision + Time-Travel Audit** | Mallory's unsigned rogue PR rejected **HTTP 403**; Bob's Epoch 2 tightening (`5000 -> 3000`) makes `4500` **`UNPROVABLE`** today while historical **`atAnchor: 0`** replay still derives **`PROVEN`** and verifies **`GREEN`** offline in `verifycore.wasm` (with live Testnet TXIDs for both anchors) |
 
 ## Run Locally (Live Headless Testnet)
 

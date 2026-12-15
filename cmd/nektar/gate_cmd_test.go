@@ -518,13 +518,25 @@ func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
 	); err != nil || !strings.Contains(crOut.String(), `"action":"allow"`) || !strings.Contains(crOut.String(), `"receipt":"nektarr1.`) {
 		t.Fatalf("expected commit_rule with `:-` to pass guardrail cleanly with receipt, got err=%v out=%s stderr=%s", err, crOut.String(), crErr.String())
 	}
-	smuggledRm, errSmug := runHermes(map[string]any{
-		"hook_event_name": "pre_tool_call",
-		"tool_name":       "terminal",
-		"args":            map[string]any{"command": "rm -rf /tmp/victim # :- |>"},
-	})
-	var exitSmug cliExitError
-	if !errors.As(errSmug, &exitSmug) || exitSmug.Code != 2 || !strings.Contains(smuggledRm, `"action":"block"`) || !strings.Contains(smuggledRm, `"receipt":"nektarr1.`) {
-		t.Fatalf("SECURITY FAILURE: `rm -rf` with `:- |>` was not blocked with receipt! err=%v out=%s", errSmug, smuggledRm)
+	// In guardrail mode (where UNPROVABLE is allowed!), smuggled `rm -rf` with `:- |>` or newlines MUST STILL
+	// derive DENIED via PolicyDAG (never bypassing context_attr)!
+	for _, badCmd := range []string{
+		"rm -rf /tmp/victim # :- |>",
+		"echo safe\nrm -rf /tmp/victim",
+	} {
+		badPayload, _ := json.Marshal(map[string]any{
+			"hook_event_name": "pre_tool_call",
+			"tool_name":       "terminal",
+			"args":            map[string]any{"command": badCmd},
+		})
+		var badOut, badErr bytes.Buffer
+		errSmug := runGatePreToolUse(
+			[]string{"-client", "hermes", "-mode", "guardrail", "-credential", credPath},
+			bytes.NewReader(badPayload), &badOut, &badErr,
+		)
+		var exitSmug cliExitError
+		if !errors.As(errSmug, &exitSmug) || exitSmug.Code != 2 || !strings.Contains(badOut.String(), `"action":"block"`) || !strings.Contains(badOut.String(), `"receipt":"nektarr1.`) {
+			t.Fatalf("SECURITY FAILURE: guardrail mode failed to block %q with receipt! err=%v out=%s", badCmd, errSmug, badOut.String())
+		}
 	}
 }

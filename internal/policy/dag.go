@@ -138,7 +138,18 @@ func (d *PolicyDAG) Rules() []string {
 }
 
 func quoteMangleStr(s string) string {
-	return strconv.Quote(s)
+	return reasoning.QuoteMangleString(s)
+}
+
+// validatePolicyRequestFacts enforces fail-closed context binding: NO request or context_attr
+// fact may ever be silently dropped before PolicyDAG evaluation (which could skip a forbid rule).
+func validatePolicyRequestFacts(facts []reasoning.CommittedFact) error {
+	for _, cf := range facts {
+		if _, ok := reasoning.ParseGroundFact(cf.Atom); !ok {
+			return fmt.Errorf("policy: invalid/unparseable request context fact (fail-closed): %q", cf.Atom)
+		}
+	}
+	return nil
 }
 
 func buildPolicyRequestFactsWithContext(
@@ -260,6 +271,9 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 		return nil, false, errors.New("policy: nil PolicyDAG")
 	}
 	facts, goal := buildPolicyRequestFactsWithContext(principal, action, resource, ctxAttrs)
+	if err := validatePolicyRequestFacts(facts); err != nil {
+		return nil, false, err
+	}
 	step, ok, err := reasoning.EntailsWithProof(facts, d.committedRules, goal)
 	if err != nil || !ok || step == nil {
 		return nil, false, err
@@ -338,6 +352,9 @@ func VerifyPolicyDAGProof(proof *PolicyDAGProof, expectedRootHex string, princip
 	}
 
 	facts, wantGoal := buildPolicyRequestFactsWithContext(principal, action, resource, proof.ContextAttrs)
+	if err := validatePolicyRequestFacts(facts); err != nil {
+		return err
+	}
 	wantAtom, okG := reasoning.ParseGroundFact(wantGoal)
 	if !okG || proof.Derivation.DerivedAtom != wantAtom.String() {
 		return fmt.Errorf("policy: PolicyDAGProof goal %q != expected %q", proof.Derivation.DerivedAtom, wantGoal)

@@ -17,12 +17,41 @@ func FuzzParseGroundFactNoRuleInjection(f *testing.F) {
 		atom, ok := ParseGroundFact(line)
 		if ok {
 			s := atom.String()
-			if strings.Contains(s, ":-") || strings.Contains(s, "|>") {
-				t.Fatalf("ParseGroundFact admitted rule/transform syntax: %q -> %q", line, s)
+			if containsUnquotedRuleOrTransform(s) {
+				t.Fatalf("ParseGroundFact admitted unquoted rule/transform syntax: %q -> %q", line, s)
 			}
 		}
 		_, _ = ParseNTripleLine(line)
 	})
+}
+
+func TestParseGroundFactAllowsQuotedRuleTokensAndBlocksUnquoted(t *testing.T) {
+	// Unquoted rule / transform syntax MUST remain rejected.
+	for _, bad := range []string{
+		`permitted("a", "b", "c") :- triple("x", "y", "z").`,
+		`foo("x") |> do fn:group_by().`,
+		`context_attr("k", "v") :- true()`,
+	} {
+		if _, ok := ParseGroundFact(bad); ok {
+			t.Fatalf("SECURITY FAILURE: ParseGroundFact accepted unquoted rule/transform %q", bad)
+		}
+	}
+	// Quoted string constants carrying :-, |>, newlines, backslashes, or Unicode MUST round-trip cleanly.
+	for _, payload := range []string{
+		`rm -rf /tmp/nektar-opfer # :- |>`,
+		`{"rules":["can_spend(A, C, Amt) :- agent_role(A, \"buyer\")."]}`,
+		"echo ok\nrm -rf /",
+		`C:\Users\nedzo\ümläut\.env`,
+	} {
+		raw := `context_attr("gate_target", ` + QuoteMangleString(payload) + `)`
+		atom, ok := ParseGroundFact(raw)
+		if !ok {
+			t.Fatalf("ParseGroundFact rejected valid quoted payload %q (raw=%s)", payload, raw)
+		}
+		if len(atom.Args) != 2 {
+			t.Fatalf("expected 2 args, got %d", len(atom.Args))
+		}
+	}
 }
 
 func FuzzEvalDatalogAndStratification(f *testing.F) {

@@ -32,13 +32,52 @@ func isGroundBaseTerm(t ast.BaseTerm) bool {
 	}
 }
 
+// QuoteMangleString formats s as a canonical Google Mangle string constant using mangle-go's own AST
+// serializer so embedded quotes, backslashes, newlines, Unicode, and rule tokens (`:-`, `|>`) round-trip safely.
+func QuoteMangleString(s string) string {
+	return ast.String(s).String()
+}
+
+// containsUnquotedRuleOrTransform returns true if `:-` or `|>` appears outside a quoted Mangle string literal.
+func containsUnquotedRuleOrTransform(s string) bool {
+	var quote byte
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' {
+				escaped = true
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+			continue
+		}
+		if i+1 < len(s) {
+			if (c == ':' && s[i+1] == '-') || (c == '|' && s[i+1] == '>') {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ParseGroundFact parses a single candidate fact string into a ground Mangle atom.
-// Rejects any rule syntax (:-), transforms (|>), or non-ground/malformed statements (including
+// Rejects any unquoted rule syntax (:-), transforms (|>), newlines, or non-ground/malformed statements (including
 // variables nested inside ApplyFn terms) so untrusted memory fragments can never inject
-// executable Datalog rules or break analysis.
+// executable Datalog rules or break analysis, while permitting arbitrary quoted string constants.
 func ParseGroundFact(raw string) (ast.Atom, bool) {
 	s := strings.TrimSpace(raw)
-	if s == "" || strings.Contains(s, ":-") || strings.Contains(s, "|>") || strings.ContainsAny(s, "\r\n") {
+	if s == "" || containsUnquotedRuleOrTransform(s) || strings.ContainsAny(s, "\r\n") {
 		return ast.Atom{}, false
 	}
 	s = strings.TrimSuffix(s, ".")

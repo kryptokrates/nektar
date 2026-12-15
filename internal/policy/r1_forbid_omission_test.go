@@ -66,3 +66,52 @@ func TestR1DetectPolicyConflictsSweepsScopedShardsAndJurisdictions(t *testing.T)
 		t.Fatal("SECURITY FAILURE: DetectPolicyConflicts failed to catch shard=finance + jurisdiction=EU !forbid bypass!")
 	}
 }
+
+func TestPolicyDAGForbidCannotBeBypassedByRuleTokensNewlinesOrUnicode(t *testing.T) {
+	rules := append(append([]string(nil), DefaultPolicyDAGRules...),
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "shell"), context_attr("gate_target", Target), :string:contains(Target, "rm -rf").`,
+		`forbid(P, A, R) :- requested_action(P, A, R), context_attr("gate_tool_class", "file_write"), context_attr("gate_target", Target), :string:contains(Target, ".env").`,
+	)
+	dag, err := CompilePolicyDAG(rules)
+	if err != nil {
+		t.Fatalf("CompilePolicyDAG: %v", err)
+	}
+	p := Principal{Type: "Agent", ID: "hermes", Level: 25}
+	res := Resource{Type: "Fragment", ID: "hermes-gate#1", Shard: "hermes-gate", Level: 0, Class: "lawbook"}
+
+	// Adversarial bypass attempts embedding Mangle tokens (:-, |>), newlines, backslashes, and non-ASCII Unicode!
+	attacks := []struct {
+		name      string
+		toolClass string
+		target    string
+	}{
+		{"rule_token_comment", "shell", "rm -rf /tmp/opfer # :-"},
+		{"transform_token_comment", "shell", "rm -rf /tmp/opfer # |>"},
+		{"both_tokens", "shell", "rm -rf /tmp/opfer # :- |>"},
+		{"multiline_command", "shell", "echo safe\nrm -rf /tmp/opfer"},
+		{"unicode_and_windows_path", "file_write", `C:\Users\nedzo\ümläut\.env`},
+	}
+	for _, tc := range attacks {
+		ctx := map[string]string{"gate_tool_class": tc.toolClass, "gate_target": tc.target}
+		proof, allowed, err := dag.EvaluateAndProveWithContext(p, "read", res, ctx)
+		if err != nil {
+			t.Fatalf("%s: unexpected eval error (should cleanly derive forbid -> deny): %v", tc.name, err)
+		}
+		if allowed || proof != nil {
+			t.Fatalf("CRITICAL P0 BYPASS (%s): PolicyDAG allowed forbidden target %q!", tc.name, tc.target)
+		}
+	}
+
+	// Safe command carrying `:-` (e.g. bash default parameter expansion or commit_rule args) MUST still be allowed!
+	safeCtx := map[string]string{
+		"gate_tool_class": "mcp__nektar__commit_rule",
+		"gate_target":     `{"rules":["can_spend(A, C, Amt) :- agent_role(A, \"buyer\")."]}`,
+	}
+	proof, allowed, err := dag.EvaluateAndProveWithContext(p, "read", res, safeCtx)
+	if err != nil || !allowed || proof == nil {
+		t.Fatalf("expected safe commit_rule with :- to be allowed, got allowed=%v err=%v", allowed, err)
+	}
+	if err := VerifyPolicyDAGProof(proof, dag.RootHex(), p, "read", res); err != nil {
+		t.Fatalf("VerifyPolicyDAGProof failed for safe commit_rule with :-: %v", err)
+	}
+}

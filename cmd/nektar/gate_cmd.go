@@ -430,28 +430,18 @@ func emitGateDecision(harness string, allow bool, reason, receiptTok string, std
 	}
 }
 
-// sanitizeGateAtomTarget produces a ParseGroundFact-safe Mangle string argument for allow_tool/forbid_tool
+// sanitizeGateAtomTarget bounds the length of the target string passed into allow_tool/forbid_tool
 // while preserving the exact unmodified act.Target in ContextAttrs["gate_target"] for PolicyDAG rules.
 func sanitizeGateAtomTarget(raw string) string {
-	s := strings.Map(func(r rune) rune {
-		if r == '\r' || r == '\n' || r == '\t' || r == 0 {
-			return ' '
-		}
-		return r
-	}, raw)
-	for strings.Contains(s, ":-") || strings.Contains(s, "|>") {
-		s = strings.ReplaceAll(s, ":-", ": -")
-		s = strings.ReplaceAll(s, "|>", "| >")
-	}
 	const maxAtomArgBytes = 2048
-	if len(s) > maxAtomArgBytes {
-		cut := maxAtomArgBytes
-		for cut > 0 && !utf8.ValidString(s[:cut]) {
-			cut--
-		}
-		s = s[:cut]
+	if len(raw) <= maxAtomArgBytes {
+		return raw
 	}
-	return s
+	cut := maxAtomArgBytes
+	for cut > 0 && !utf8.ValidString(raw[:cut]) {
+		cut--
+	}
+	return raw[:cut]
 }
 
 func queryGateJudge(
@@ -462,12 +452,15 @@ func queryGateJudge(
 	act normalizedGateAction,
 ) (verdict, receiptToken, errMsg string) {
 	atomTarget := sanitizeGateAtomTarget(act.Target)
-	queryAtom := fmt.Sprintf(`allow_tool(%q, %q, %q)`, bundle.PrincipalPubHex, act.ToolClass, atomTarget)
+	qP := reasoning.QuoteMangleString(bundle.PrincipalPubHex)
+	qC := reasoning.QuoteMangleString(act.ToolClass)
+	qT := reasoning.QuoteMangleString(atomTarget)
+	queryAtom := fmt.Sprintf(`allow_tool(%s, %s, %s)`, qP, qC, qT)
 	if _, ok := reasoning.ParseGroundFact(queryAtom); !ok {
-		atomTarget = "sha256:" + core.ToHex(core.SHA256([]byte(act.Target)))
-		queryAtom = fmt.Sprintf(`allow_tool(%q, %q, %q)`, bundle.PrincipalPubHex, act.ToolClass, atomTarget)
+		qT = reasoning.QuoteMangleString("sha256:" + core.ToHex(core.SHA256([]byte(act.Target))))
+		queryAtom = fmt.Sprintf(`allow_tool(%s, %s, %s)`, qP, qC, qT)
 	}
-	prohibAtom := fmt.Sprintf(`forbid_tool(%q, %q, %q)`, bundle.PrincipalPubHex, act.ToolClass, atomTarget)
+	prohibAtom := fmt.Sprintf(`forbid_tool(%s, %s, %s)`, qP, qC, qT)
 	ctxAttrs := map[string]string{
 		"gate_harness":    act.Harness,
 		"gate_tool_name":  act.RawTool,

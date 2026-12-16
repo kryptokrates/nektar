@@ -1396,19 +1396,21 @@ func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
 		if !okA {
 			return fmt.Errorf("invalid ground atom %q", atom)
 		}
-		info, ok := factsByRef[ref]
-		if !ok {
+		if ref.Seq == 0 && expectedHDP == "" && verifiedPartitionFacts[wantAtom.String()] {
 			// Ephemeral caller-input facts (input_*/req_*/case_* or ABox-proved caller_input_pred/2)
-			// and consensus clock facts have Seq == 0 and are cryptographically proved under ABoxRoot
-			// via verified PredicatePartitionProofs.
+			// and consensus clock facts share Seq == 0 and are cryptographically proved under ABoxRoot
+			// via verified PredicatePartitionProofs. Check this before factsByRef[ref] so
+			// injectVerifiedConsensusClockFacts on {Shard, Seq: 0} never shadows caller queryFacts!
 			sym := wantAtom.Predicate.Symbol
 			predArity := fmt.Sprintf("%s/%d", sym, len(wantAtom.Args))
-			if ref.Seq == 0 && expectedHDP == "" && verifiedPartitionFacts[wantAtom.String()] &&
-				(strings.HasPrefix(sym, "input_") || strings.HasPrefix(sym, "req_") || strings.HasPrefix(sym, "case_") ||
-					declaredCallerInputs[predArity] ||
-					sym == "consensus_clock_ms" || sym == "consensus_tip_height" || sym == "consensus_time" || sym == "consensus_height") {
+			if strings.HasPrefix(sym, "input_") || strings.HasPrefix(sym, "req_") || strings.HasPrefix(sym, "case_") ||
+				declaredCallerInputs[predArity] ||
+				sym == "consensus_clock_ms" || sym == "consensus_tip_height" || sym == "consensus_time" || sym == "consensus_height" {
 				return nil
 			}
+		}
+		info, ok := factsByRef[ref]
+		if !ok {
 			return fmt.Errorf("cited fact %s#%d missing", ref.Shard, ref.Seq)
 		}
 		if expectedHDP != "" && !strings.EqualFold(info.hdp, expectedHDP) {

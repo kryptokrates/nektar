@@ -273,6 +273,19 @@ func (s *Service) deletePublishedOfferPolicy(shard string) error {
 	return s.db.SetJSON(kvPublishedOffers, m)
 }
 
+func auditVerifyFailureDetail(vRes *verifycore.AuditBundleVerification, vErr error) string {
+	if vErr != nil {
+		return vErr.Error()
+	}
+	if vRes == nil {
+		return "nil verification result"
+	}
+	if r := strings.TrimSpace(vRes.Reason); r != "" {
+		return r
+	}
+	return fmt.Sprintf("verdict=%s ok=false", vRes.Verdict)
+}
+
 // TripOfferProvider locally circuit-breaks a provider pubkey after a rulesRoot mismatch or tampered proof.
 func (s *Service) TripOfferProvider(providerPubHex, reason string) {
 	if s == nil || s.db == nil {
@@ -843,8 +856,9 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		ExpectedGenesisPub:   offer.ProviderPubHex,
 	})
 	if vErr != nil || vRes == nil || !vRes.OK {
-		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("AuditBundle verification failed: %v", vErr))
-		return nil, fmt.Errorf("memory: paid AuditBundle failed offline verification: err=%v res=%+v", vErr, vRes)
+		detail := auditVerifyFailureDetail(vRes, vErr)
+		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("AuditBundle verification failed: %s", detail))
+		return nil, fmt.Errorf("memory: paid AuditBundle failed offline verification: %s", detail)
 	}
 
 	// Verify Transition roots against signed Hub Capability Manifest (catches silent rule swapping!).
@@ -1065,8 +1079,9 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 			ExpectedGenesisPub:   offer.ProviderPubHex,
 		})
 		if vErr != nil || vRes == nil || !vRes.OK {
-			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] AuditBundle verification failed: %v", i, vErr))
-			return nil, fmt.Errorf("memory: paid batch[%d] AuditBundle failed offline verification: err=%v res=%+v", i, vErr, vRes)
+			detail := auditVerifyFailureDetail(vRes, vErr)
+			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] AuditBundle verification failed: %s", i, detail))
+			return nil, fmt.Errorf("memory: paid batch[%d] AuditBundle failed offline verification: %s", i, detail)
 		}
 		tr := adjRes.Bundle.Adjudication
 		if tr == nil || !strings.EqualFold(tr.RulesRoot, offer.RulesRoot) {

@@ -331,6 +331,75 @@ func decodeOptionalKeyRingMap(raw map[string]any) (*lattice.KeyRing, error) {
 	return decodeOptionalKeyRing(b)
 }
 
+type MCPAdjudicateCompactResult struct {
+	Verdict              core.AdjudicationVerdict  `json:"verdict"`
+	QueryAtom            string                    `json:"queryAtom"`
+	Shard                string                    `json:"shard"`
+	ReceiptToken         string                    `json:"receiptToken"`
+	VerifyURL            string                    `json:"verifyUrl,omitempty"`
+	ReceiptVerifiedLocal bool                      `json:"receiptVerifiedLocal,omitempty"`
+	AnchorStatus         string                    `json:"anchorStatus,omitempty"`
+	DerivedAtom          string                    `json:"derivedAtom,omitempty"`
+	RuleText             string                    `json:"ruleText,omitempty"`
+	DerivedTier          int                       `json:"derivedTier"`
+	TransitionID         string                    `json:"transitionId,omitempty"`
+	AnchorTxID           string                    `json:"anchorTxid,omitempty"`
+	ABoxRoot             string                    `json:"aboxRoot,omitempty"`
+	RulesRoot            string                    `json:"rulesRoot,omitempty"`
+	ClearanceRoot        string                    `json:"clearanceRoot,omitempty"`
+	DiagnosticHint       string                    `json:"diagnosticHint,omitempty"`
+	AttestationOnly      bool                      `json:"attestationOnly,omitempty"`
+	HonestyNote          string                    `json:"honestyNote,omitempty"`
+	TruthNote            string                    `json:"truthNote,omitempty"`
+	CompiledOutput       *render.CompiledOutput    `json:"compiledOutput,omitempty"`
+	ILangEscalated       bool                      `json:"ilangEscalated,omitempty"`
+	EscalationID         string                    `json:"escalationId,omitempty"`
+	Failure              *core.FailurePresentation `json:"failure,omitempty"`
+}
+
+type MCPAdjudicateBatchCompactResult struct {
+	Ledger        string                       `json:"ledger"`
+	Count         int                          `json:"count"`
+	MaxTier       *int                         `json:"maxTier,omitempty"`
+	ClearanceRoot string                       `json:"clearanceRoot,omitempty"`
+	AnchorTxID    string                       `json:"anchorTxid,omitempty"`
+	Results       []MCPAdjudicateCompactResult `json:"results"`
+	TruthNote     string                       `json:"truthNote"`
+}
+
+func compactAdjudicateResult(r *memory.AdjudicateResult, includeTruthNote bool) MCPAdjudicateCompactResult {
+	out := MCPAdjudicateCompactResult{
+		Verdict:              r.Verdict,
+		QueryAtom:            r.QueryAtom,
+		Shard:                r.Shard,
+		ReceiptToken:         r.ReceiptToken,
+		VerifyURL:            r.VerifyURL,
+		ReceiptVerifiedLocal: r.ReceiptVerifiedLocal,
+		AnchorStatus:         r.AnchorStatus,
+		DerivedTier:          r.DerivedTier,
+		TransitionID:         r.Transition.ID,
+		AnchorTxID:           r.Transition.AnchorTxID,
+		ABoxRoot:             r.ABoxRoot,
+		RulesRoot:            r.RulesRoot,
+		ClearanceRoot:        r.ClearanceRoot,
+		DiagnosticHint:       r.DiagnosticHint,
+		AttestationOnly:      r.AttestationOnly,
+		HonestyNote:          r.HonestyNote,
+		CompiledOutput:       r.CompiledOutput,
+		ILangEscalated:       r.ILangEscalated,
+		EscalationID:         r.EscalationID,
+		Failure:              r.Failure,
+	}
+	if r.Proof != nil {
+		out.DerivedAtom = r.Proof.DerivedAtom
+		out.RuleText = r.Proof.RuleText
+	}
+	if includeTruthNote {
+		out.TruthNote = r.TruthNote
+	}
+	return out
+}
+
 func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (any, error) {
 	kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 	if err != nil {
@@ -371,7 +440,23 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 			batchIn.RequireExplicitKeyRing = true
 			batchIn.AuthenticatedCallerPubHex = auth.CallerPubHex
 		}
-		return tb.mem.AdjudicateBatch(ctx, batchIn)
+		res, err := tb.mem.AdjudicateBatch(ctx, batchIn)
+		if err != nil || in.IncludeBundle {
+			return res, err
+		}
+		compact := make([]MCPAdjudicateCompactResult, 0, len(res.Results))
+		for _, item := range res.Results {
+			compact = append(compact, compactAdjudicateResult(item, false))
+		}
+		return MCPAdjudicateBatchCompactResult{
+			Ledger:        res.Ledger,
+			Count:         res.Count,
+			MaxTier:       res.MaxTier,
+			ClearanceRoot: res.ClearanceRoot,
+			AnchorTxID:    res.AnchorTxID,
+			Results:       compact,
+			TruthNote:     res.TruthNote,
+		}, nil
 	}
 
 	adjIn := memory.AdjudicateInput{
@@ -397,7 +482,11 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		adjIn.RequireExplicitKeyRing = true
 		adjIn.AuthenticatedCallerPubHex = auth.CallerPubHex
 	}
-	return tb.mem.Adjudicate(ctx, adjIn)
+	res, err := tb.mem.Adjudicate(ctx, adjIn)
+	if err != nil || in.IncludeBundle {
+		return res, err
+	}
+	return compactAdjudicateResult(res, true), nil
 }
 
 func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) (any, error) {

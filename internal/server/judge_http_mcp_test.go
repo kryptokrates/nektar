@@ -266,6 +266,9 @@ func TestRobotJudgeFastPathBatchedMCPTwoTurns(t *testing.T) {
 	if parsed.Count != 4 || len(parsed.Results) != 4 {
 		t.Fatalf("expected 4 batch results, got %d", parsed.Count)
 	}
+	if len(tc.Text) > 6000 {
+		t.Fatalf("expected compact batched MCP adjudicate response <= 6 KiB (avoiding host spillover), got %d bytes", len(tc.Text))
+	}
 	wantV := []string{"PROVEN", "DENIED", "UNPROVABLE", "UNPROVABLE"}
 	tokens := make([]string, 0, 4)
 	for i, w := range wantV {

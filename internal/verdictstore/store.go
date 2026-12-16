@@ -82,6 +82,10 @@ type brc105CachedBody struct {
 	StoredAt     time.Time
 }
 
+// BRC105OfferPriceResolver dynamically resolves a per-shard published offer price (in satoshis)
+// for external unauthenticated callers when global Config.VerdictPriceSats is 0.
+type BRC105OfferPriceResolver func(r *http.Request, body []byte) uint64
+
 // VerdictPriceSats returns the active BRC-105 per-verdict price in satoshis.
 func (s *Store) VerdictPriceSats() uint64 {
 	if s == nil {
@@ -90,6 +94,28 @@ func (s *Store) VerdictPriceSats() uint64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cfg.VerdictPriceSats
+}
+
+// SetOfferPriceResolver attaches a per-offer dynamic BRC-105 price resolver used when
+// global VerdictPriceSats is 0 (e.g. a node publishing a paid offer on a Hub without
+// setting NEKTAR_VERDICT_PRICE_SATS globally).
+func (s *Store) SetOfferPriceResolver(fn BRC105OfferPriceResolver) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.offerPriceResolver = fn
+	s.mu.Unlock()
+}
+
+// HasOfferPriceResolver reports whether a dynamic per-offer BRC-105 price resolver is attached.
+func (s *Store) HasOfferPriceResolver() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.offerPriceResolver != nil
 }
 
 // ErrEscrowUnverified is returned whenever CompleteOrderAndUnlock is called without a verified
@@ -111,10 +137,11 @@ type brc105TxInflightEntry struct {
 // Store exposes a lean commercial rail strictly over signed `.zip` Law Books (DisclosureSale + BRC-369),
 // metered pay-per-verdict adjudication (BRC-105), and paid GGM KeyRing issuance.
 type Store struct {
-	mu               sync.RWMutex
-	mem              *memory.Service
-	cfg              Config
-	idempotentBodies map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
+	mu                 sync.RWMutex
+	mem                *memory.Service
+	cfg                Config
+	offerPriceResolver BRC105OfferPriceResolver
+	idempotentBodies   map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
 	idempotentBytes  int
 	inflightMu       sync.Mutex
 	inflightTx       map[string]*brc105TxInflightEntry
@@ -1029,8 +1056,9 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
 		price := s.cfg.VerdictPriceSats
+		resolver := s.offerPriceResolver
 		s.mu.RUnlock()
-		if price == 0 {
+		if price == 0 && resolver == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -1057,6 +1085,13 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(reqBody))
+		}
+		if price == 0 && resolver != nil {
+			price = resolver(r, reqBody)
+		}
+		if price == 0 {
+			next.ServeHTTP(w, r)
+			return
 		}
 
 		// Validate-Before-Charge: reject malformed queries or disallowed shards BEFORE touching x-bsv-payment!

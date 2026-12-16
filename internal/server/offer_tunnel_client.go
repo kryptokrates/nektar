@@ -43,10 +43,13 @@ var offerTunnelAllowedInboundHeaders = []string{
 var offerTunnelAllowedOutboundHeaders = []string{
 	"Content-Type",
 	"X-Bsv-Payment-Version",
+	"X-Bsv-Payment-Protocol",
 	"X-Bsv-Payment-Satoshis-Required",
 	"X-Bsv-Payment-Derivation-Prefix",
+	"X-Bsv-Payment-Payee",
 	"X-Bsv-Payment-Satoshis-Paid",
 	"X-Bsv-Payment-Txid",
+	"X-Bsv-Payment-Idempotent-Replay",
 	"X-Nektar-Payee-Pubkey",
 	"X-Nektar-Payment-Protocol",
 	"X-Nektar-Checkout-Url",

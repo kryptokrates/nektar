@@ -54,6 +54,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
 	adjBatchHandler := http.Handler(http.HandlerFunc(a.handleAdjudicateBatch))
 	if a.verdictStore != nil {
+		a.verdictStore.SetOfferPriceResolver(a.resolvePublishedOfferPrice)
 		adjHandler = a.verdictStore.MeteredAdjudicateMiddlewareWithValidator(a.validatePaidSingleAdjudicateBody, adjHandler)
 		adjBatchHandler = a.verdictStore.MeteredBatchAdjudicateMiddleware(a.validatePaidBatchAdjudicateBody, adjBatchHandler)
 	}
@@ -421,10 +422,30 @@ func writeCapabilityAuthErr(w http.ResponseWriter, err error) {
 	writeErr(w, http.StatusBadRequest, err)
 }
 
+func (a *App) resolvePublishedOfferPrice(r *http.Request, reqBody []byte) uint64 {
+	if a == nil || a.mem == nil {
+		return 0
+	}
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); !hasAuth || auth.Authenticated {
+		return 0
+	}
+	var probe struct {
+		Shard string `json:"shard"`
+	}
+	if json.Unmarshal(reqBody, &probe) != nil {
+		return 0
+	}
+	pol, ok := a.mem.GetPublishedOfferPolicy(probe.Shard)
+	if !ok || pol == nil {
+		return 0
+	}
+	return pol.VerdictPriceSats
+}
+
 func (a *App) withAdjudicateAuth(next http.Handler) http.Handler {
 	capWrapped := a.withCapabilityAuth(next)
 	return a.withBRC104Optional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.verdictStore == nil || a.verdictStore.VerdictPriceSats() == 0 {
+		if a.verdictStore == nil || (a.verdictStore.VerdictPriceSats() == 0 && !a.verdictStore.HasOfferPriceResolver()) {
 			capWrapped.ServeHTTP(w, r)
 			return
 		}
@@ -526,6 +547,15 @@ func (a *App) validatePaidBatchAdjudicateBody(r *http.Request, reqBody []byte) (
 }
 
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
+		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{
+				"error": "authentication or verified BRC-105 payment required",
+				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
+			})
+			return
+		}
+	}
 	var in memory.AdjudicateInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -594,6 +624,15 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
+		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{
+				"error": "authentication or verified BRC-105 payment required",
+				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
+			})
+			return
+		}
+	}
 	var in memory.AdjudicateBatchInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)

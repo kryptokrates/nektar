@@ -167,3 +167,142 @@ func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
 		t.Fatalf("expected 200 PROVEN from /v1/verify/lawbook, got code=%d body=%s", respVerify.StatusCode, verBuf.String())
 	}
 }
+
+func TestRobotJudgeFastPathBatchedMCPTwoTurns(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+
+	app, err := NewApp(mem, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+
+	t1, t2 := mcp.NewInMemoryTransports()
+	if _, err := app.MCP().Connect(ctx, t1, nil); err != nil {
+		t.Fatal(err)
+	}
+	cli := mcp.NewClient(&mcp.Implementation{Name: "hermes-fast-path-test", Version: "1.0"}, nil)
+	sess, err := cli.Connect(ctx, t2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sess.Close() }()
+
+	// Turn 1: Multi-tier assert_fact(entries) + multi-tier commit_rule(entries) in 2 calls.
+	if res, err := sess.CallTool(ctx, &mcp.CallToolParams{
+		Name: "assert_fact",
+		Arguments: map[string]any{
+			"ledger": "match-tickets",
+			"entries": []map[string]any{
+				{"tier": 25, "atoms": []string{`home_ticket_usd(60)`, `home_ticket_usd(140)`, `home_ticket_eur(100)`}},
+				{"tier": 80, "path": "boss/derby-exception", "atoms": []string{`boss_derby_limit_usd(250)`}},
+			},
+		},
+	}); err != nil || res.IsError {
+		t.Fatalf("MCP batched assert_fact failed: res=%+v err=%v", res, err)
+	}
+	if res, err := sess.CallTool(ctx, &mcp.CallToolParams{
+		Name: "commit_rule",
+		Arguments: map[string]any{
+			"ledger": "match-tickets",
+			"entries": []map[string]any{
+				{"tier": 0, "rules": []string{`forbid_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :gt(Amt, 80).`}},
+				{"tier": 25, "rules": []string{`allow_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :le(Amt, 80).`}},
+				{"tier": 80, "rules": []string{`allow_boss_derby(Amt) :- home_ticket_usd(Amt), boss_derby_limit_usd(Max), :le(Amt, Max).`}},
+			},
+		},
+	}); err != nil || res.IsError {
+		t.Fatalf("MCP batched commit_rule failed: res=%+v err=%v", res, err)
+	}
+
+	// Turn 2: Single batched adjudicate with maxTier=25 evaluates all 4 queries in 1 MCP call.
+	adjRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
+		Name: "adjudicate",
+		Arguments: map[string]any{
+			"ledger":  "match-tickets",
+			"maxTier": 25,
+			"queries": []map[string]any{
+				{"queryAtom": `allow_home_ticket_usd(60)`, "prohibitionQueryAtom": `forbid_home_ticket_usd(60)`},
+				{"queryAtom": `allow_home_ticket_usd(140)`, "prohibitionQueryAtom": `forbid_home_ticket_usd(140)`},
+				{"queryAtom": `allow_home_ticket_eur(100)`},
+				{"queryAtom": `allow_boss_derby(140)`},
+			},
+		},
+	})
+	if err != nil || adjRes.IsError || len(adjRes.Content) == 0 {
+		t.Fatalf("MCP batched adjudicate failed: res=%+v err=%v", adjRes, err)
+	}
+	tc, ok := adjRes.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("expected TextContent, got %T", adjRes.Content[0])
+	}
+	var parsed struct {
+		Count   int `json:"count"`
+		Results []struct {
+			Verdict              string `json:"verdict"`
+			ReceiptToken         string `json:"receiptToken"`
+			VerifyURL            string `json:"verifyUrl"`
+			ReceiptVerifiedLocal bool   `json:"receiptVerifiedLocal"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(tc.Text), &parsed); err != nil {
+		t.Fatalf("unmarshal batch adjudicate: %v\nbody=%s", err, tc.Text)
+	}
+	if parsed.Count != 4 || len(parsed.Results) != 4 {
+		t.Fatalf("expected 4 batch results, got %d", parsed.Count)
+	}
+	wantV := []string{"PROVEN", "DENIED", "UNPROVABLE", "UNPROVABLE"}
+	tokens := make([]string, 0, 4)
+	for i, w := range wantV {
+		if parsed.Results[i].Verdict != w {
+			t.Fatalf("result[%d]: verdict=%s want=%s", i, parsed.Results[i].Verdict, w)
+		}
+		if !strings.HasPrefix(parsed.Results[i].ReceiptToken, "nektarr1.") || !parsed.Results[i].ReceiptVerifiedLocal || parsed.Results[i].VerifyURL == "" {
+			t.Fatalf("result[%d]: incomplete inline receipt fields: %+v", i, parsed.Results[i])
+		}
+		tokens = append(tokens, parsed.Results[i].ReceiptToken)
+	}
+
+	// Single batched verify(tokens[]) verifies all 4 tokens in 1 call.
+	verRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "verify",
+		Arguments: map[string]any{"tokens": tokens},
+	})
+	if err != nil || verRes.IsError {
+		t.Fatalf("MCP batched verify failed: res=%+v err=%v", verRes, err)
+	}
+	if vtc, ok := verRes.Content[0].(*mcp.TextContent); !ok || !strings.Contains(vtc.Text, `"ok": true`) || !strings.Contains(vtc.Text, `"count": 4`) {
+		t.Fatalf("unexpected batched verify output: %+v", verRes.Content)
+	}
+
+	// Single-call ledger(action="anchor", includeTransitions=true) returns anchor + state + transitions together.
+	ancRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
+		Name: "ledger",
+		Arguments: map[string]any{
+			"action":             "anchor",
+			"ledger":             "match-tickets",
+			"includeTransitions": true,
+		},
+	})
+	if err != nil || ancRes.IsError {
+		t.Fatalf("MCP ledger anchor(includeTransitions) failed: res=%+v err=%v", ancRes, err)
+	}
+	if atc, ok := ancRes.Content[0].(*mcp.TextContent); !ok || !strings.Contains(atc.Text, `"anchorTxid"`) || !strings.Contains(atc.Text, `"transitionCount": 4`) {
+		t.Fatalf("expected inline anchorTxid and transitionCount=4, got: %+v", ancRes.Content)
+	}
+}

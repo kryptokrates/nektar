@@ -171,6 +171,64 @@ func (s *Service) IssueKeyRing(ctx context.Context, req lattice.KeyRingRequest) 
 		return nil, fmt.Errorf("memory: resolve signing pubkey for KeyRing: %w", err)
 	}
 	pubHex := hex.EncodeToString(signPub.Compressed())
+	if strings.TrimSpace(req.PrincipalPubHex) == "" {
+		req.PrincipalPubHex = pubHex
+	}
+	if len(req.Grants) > 0 {
+		normGrants := make([]lattice.KeyRingGrantRequest, len(req.Grants))
+		copy(normGrants, req.Grants)
+		for i := range normGrants {
+			g := &normGrants[i]
+			g.Shard = strings.TrimSpace(g.Shard)
+			if g.Shard == "" {
+				g.Shard = "default"
+			}
+			if g.MinEpoch == 0 {
+				g.MinEpoch = 1
+			}
+			if g.MaxEpoch == 0 {
+				curEp := s.lattice.CurrentEpoch(g.Shard)
+				if curEp == 0 {
+					curEp = 1
+				}
+				if curEp < g.MinEpoch {
+					curEp = g.MinEpoch
+				}
+				g.MaxEpoch = curEp
+			}
+			if len(g.AllowedTiers) == 0 {
+				g.AllowedTiers = []int{0, 25}
+			}
+			if len(g.AllowedDomains) == 0 {
+				g.AllowedDomains = []string{lattice.DefaultDomain}
+			} else {
+				// Common caller mistake: passing "default" as a domain name when facts live
+				// under lattice.DefaultDomain ("general"). Keep "default" AND include "general"
+				// so callers using either default alias unlock standard default-domain records
+				// without ever dropping literal "default" seals or expanding into custom domains.
+				seen := make(map[string]bool, len(g.AllowedDomains)+1)
+				rewritten := make([]string, 0, len(g.AllowedDomains)+1)
+				for _, d := range g.AllowedDomains {
+					clean := strings.TrimSpace(d)
+					if clean == "" {
+						continue
+					}
+					if !seen[clean] {
+						seen[clean] = true
+						rewritten = append(rewritten, clean)
+					}
+					if clean == "default" && !seen[lattice.DefaultDomain] {
+						seen[lattice.DefaultDomain] = true
+						rewritten = append(rewritten, lattice.DefaultDomain)
+					}
+				}
+				if len(rewritten) > 0 {
+					g.AllowedDomains = rewritten
+				}
+			}
+		}
+		req.Grants = normGrants
+	}
 	signer := func(digest32 []byte) (string, string, error) {
 		sig, sErr := s.port.SignDigest(ctx, digest32)
 		if sErr != nil {

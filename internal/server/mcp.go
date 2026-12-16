@@ -14,9 +14,9 @@ import (
 // BuildDynamicMCPInstructions returns concise static Glass Wall Robot Judge instructions for MCP InitializeResult.Instructions.
 func BuildDynamicMCPInstructions(tb *Toolbox, _ string) string {
 	if tb != nil && (tb.Profile() == "judge" || tb.Profile() == "" || tb.Profile() == "strict-readonly") {
-		return "Nektar Robot Judge (Glass Wall): Pure deterministic Datalog Merkle Automaton. (1) Commit strict ground Mangle facts or typed CanonicalAssertions via `assert_fact` (raw prose is rejected). (2) Commit stratified Horn clauses or PolicyDAG rules via `commit_rule`. (3) Call `adjudicate` for deterministic `PROVEN`, `DENIED`, or `UNPROVABLE` verdicts with BSV-anchored proofs (zero guessing; proofs establish recorded + unaltered + derivable, never external truth). (4) Verify `.receipt.json` bundles or signed `.zip` Law Books via `verify`. (5) Manage ledgers, GGM KeyRings, and L1 NektarAutomaton covenants via `ledger`."
+		return "Nektar Robot Judge (Glass Wall): Pure deterministic Datalog Merkle Automaton. Fast path (2 turns): (1) Commit ground Mangle facts via `assert_fact` (use `entries[]` to batch multiple tiers in 1 call; raw prose rejected). (2) Commit stratified Horn clauses (`:le/:gt/:lt/:ge` with bound vars) or PolicyDAG rules via `commit_rule` (use `entries[]` to batch L0 prohibitions + higher-tier rules in 1 call). (3) Call `adjudicate` with `queries[]` to evaluate multiple ground atoms in 1 call, and pass `maxTier` (e.g. `25`) to exclude higher-tier secrets (e.g. Tier 80) via a real GGM KeyRing without calling `issue_keyring` manually. Every verdict returns `receiptToken`, `verifyUrl`, `receiptVerifiedLocal`, and `anchorStatus` inline—skip extra `verify` calls unless the user explicitly asks to verify a receipt or `.zip`. (4) Seal and fetch history in 1 call via `ledger(action=\"anchor\", includeTransitions=true)` (or `async=true` for non-blocking broadcast). Proofs establish recorded + unaltered + derivable, never external truth."
 	}
-	return "Nektar Robot Judge & Operator Governor: (1) Use `adjudicate` / `assert_fact` / `commit_rule` / `ledger` / `verify` for formal proofs. (2) Inspect hubs/handles via `network`, node/wallet health via `node`, CLKA/Borg security via `security`, and formal Law Book trading via `store`."
+	return "Nektar Robot Judge & Operator Governor: (1) Use `assert_fact` (`entries[]`), `commit_rule` (`entries[]`), `adjudicate` (`queries[]`, `maxTier`), `ledger` (`includeTransitions`), and `verify` (`tokens[]`) for fast batched formal proofs. (2) Inspect hubs/handles via `network`, node/wallet health via `node`, CLKA/Borg security via `security`, and formal Law Book trading via `store`."
 }
 
 // NewMCPServerWithToolbox constructs the default MCP server backed by tb.
@@ -71,23 +71,23 @@ func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 	// --- 5 Glass Wall Robot Judge Governor Tools (`judge` default profile) ---
 	addMCPTool(srv, tb, "assert_fact",
-		"Commit strict ground Mangle Datalog atoms or typed CanonicalAssertions into a Law Book (rejects unstructured prose, enforces predicate_schema/3, L0 monotonicity, and active-ABox consistency).",
+		"Commit strict ground Mangle Datalog atoms or typed CanonicalAssertions into a Law Book (supports `entries[]` to batch multiple clearance tiers in 1 call; rejects prose).",
 		func(ctx context.Context, in MCPAssertFactInput) (any, error) { return tb.ExecAssertFact(ctx, in) })
 
 	addMCPTool(srv, tb, "commit_rule",
-		"Commit stratified Mangle Horn clauses (kind=rules) or v2 PolicyDAG rules (kind=policy) with stratification, conflict sweep, and L0 monotonicity enforcement.",
+		"Commit stratified Mangle Horn clauses (kind=rules) or v2 PolicyDAG rules (kind=policy) with stratification and L0 monotonicity enforcement (supports `entries[]` to batch multiple tiers in 1 call).",
 		func(ctx context.Context, in MCPCommitRuleInput) (any, error) { return tb.ExecCommitRule(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
-		"Run pure keyless CLKA/GGM Robot Judge adjudication for a formal ground query atom. Returns strictly PROVEN, DENIED, or UNPROVABLE with DerivationStep, per-tier ABox negation proofs, signed AdjudicationTransition, and safe rendered spans.",
+		"Run pure keyless CLKA/GGM Robot Judge adjudication returning strictly PROVEN, DENIED, or UNPROVABLE with inline `receiptToken`, `verifyUrl`, and `receiptVerifiedLocal`. Supports `queries[]` for 1-call multi-query batching and operator-only `maxTier` (e.g. 25) to exclude higher-tier secrets without manual `issue_keyring` calls.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify a standalone .receipt.json AuditBundle, nektarr1.* token, or signed .zip Law Book archive (including independent offline UNPROVABLE query replay).",
+		"Verify a standalone .receipt.json AuditBundle, single or batched (`tokens[]`) nektarr1.* tokens, or signed .zip Law Book archive (including offline UNPROVABLE query replay).",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 
 	addMCPTool(srv, tb, "ledger",
-		"Inspect Law Book ABoxRoot/RulesRoot state, v2 AdjudicationTransition chain, anchor on BSV, export signed .zip Law Book, issue GGM KeyRings, rotate lattice epochs, or drive decoupled L1 NektarAutomaton covenants.",
+		"Inspect Law Book state, transition audit ledger, anchor on BSV (supports `includeTransitions: true` and `async: true`), export signed .zip Law Book, issue GGM KeyRings, rotate epochs, or drive L1 NektarAutomaton covenants.",
 		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 

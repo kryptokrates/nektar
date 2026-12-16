@@ -1,0 +1,514 @@
+package memory
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/ilangcore"
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
+)
+
+const ownerKeyRingCacheTTL = 5 * time.Minute
+
+type cachedOwnerKeyRing struct {
+	kr           *lattice.KeyRing
+	issuerPubHex string
+	expiresAt    time.Time
+}
+
+// tiersUpTo returns the sorted CLKA clearance tiers <= maxTier (always including L0 for
+// prohibition monotonicity). When maxTier is nil, nil is returned so IssueOwnerKeyRing
+// defaults to all standard tiers [0, 25, 50, 80, 100].
+func tiersUpTo(maxTier *int) ([]int, error) {
+	if maxTier == nil {
+		return nil, nil
+	}
+	mt := *maxTier
+	if mt < 0 || mt > 100 {
+		return nil, fmt.Errorf("memory: maxTier must be between 0 and 100 (got %d)", mt)
+	}
+	base := []int{0, 25, 50, 80, 100}
+	seen := map[int]bool{0: true}
+	out := []int{0}
+	for _, t := range base {
+		if t <= mt && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	if !seen[mt] {
+		out = append(out, mt)
+	}
+	sort.Ints(out)
+	return out, nil
+}
+
+// collectOwnerShardDomains gathers the sorted active domains for shard so the owner KeyRing
+// cache key naturally invalidates whenever a new domain appears.
+func (s *Service) collectOwnerShardDomains(shard string) []string {
+	domSet := map[string]bool{lattice.DefaultDomain: true}
+	if s.lattice != nil {
+		for _, d := range s.lattice.ShardDomains(shard) {
+			if clean := strings.TrimSpace(d); clean != "" {
+				domSet[clean] = true
+			}
+		}
+	}
+	if s.db != nil {
+		if recs, err := s.db.ListFragments(shard); err == nil {
+			for _, r := range recs {
+				if r.Forgotten {
+					continue
+				}
+				if env, ok := unmarshalSealedLatticeEnvelope(r.KeyedMeta); ok && strings.TrimSpace(env.Domain) != "" {
+					domSet[strings.TrimSpace(env.Domain)] = true
+				}
+			}
+		}
+	}
+	domains := make([]string, 0, len(domSet))
+	for d := range domSet {
+		domains = append(domains, d)
+	}
+	sort.Strings(domains)
+	return domains
+}
+
+// InvalidateOwnerKeyRingCache clears cached local operator KeyRings (all shards when shard == "").
+func (s *Service) InvalidateOwnerKeyRingCache(shard string) {
+	if s == nil {
+		return
+	}
+	s.ownerKRMu.Lock()
+	defer s.ownerKRMu.Unlock()
+	if s.ownerKRCache == nil {
+		return
+	}
+	if shard == "" {
+		clear(s.ownerKRCache)
+		return
+	}
+	prefix := shard + "|"
+	for k := range s.ownerKRCache {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.ownerKRCache, k)
+		}
+	}
+}
+
+// getOrIssueOwnerKeyRing returns a cryptographically genuine GGM KeyRing for local operator
+// adjudication bounded to tiers <= maxTier (or all standard tiers when maxTier == nil).
+// Cached in-process keyed by (shard, maxTier, currentEpoch, revocationSMTRoot, activeDomains)
+// with a short TTL so repeated adjudications avoid redundant wallet signing IPC roundtrips
+// (especially important under --wallet client / BSV Desktop) while never serving stale epochs
+// or revoked keys.
+func (s *Service) getOrIssueOwnerKeyRing(ctx context.Context, shard string, maxTier *int) (*lattice.KeyRing, string, error) {
+	tiers, err := tiersUpTo(maxTier)
+	if err != nil {
+		return nil, "", err
+	}
+	maxTierKey := -1
+	if maxTier != nil {
+		maxTierKey = *maxTier
+	}
+	var curEpoch uint64 = 1
+	if s.lattice != nil {
+		if ep := s.lattice.CurrentEpoch(shard); ep > 0 {
+			curEpoch = ep
+		}
+	}
+	revRoot := s.RevocationSMTRoot()
+	domains := s.collectOwnerShardDomains(shard)
+	cacheKey := fmt.Sprintf("%s|%d|%d|%s|%s", shard, maxTierKey, curEpoch, revRoot, strings.Join(domains, ","))
+
+	now := time.Now()
+	s.ownerKRMu.Lock()
+	if entry, ok := s.ownerKRCache[cacheKey]; ok && entry.kr != nil && now.Before(entry.expiresAt) {
+		s.ownerKRMu.Unlock()
+		return entry.kr, entry.issuerPubHex, nil
+	}
+	s.ownerKRMu.Unlock()
+
+	signPub, err := s.port.SigningPubKey(ctx)
+	if err != nil {
+		return nil, "", fmt.Errorf("memory: signing pubkey unavailable: %w", err)
+	}
+	issuerPubHex := hex.EncodeToString(signPub.Compressed())
+	kr, err := s.IssueOwnerKeyRing(ctx, shard, 1, curEpoch, tiers, domains)
+	if err != nil {
+		return nil, "", err
+	}
+
+	s.ownerKRMu.Lock()
+	if s.ownerKRCache == nil {
+		s.ownerKRCache = make(map[string]cachedOwnerKeyRing, 8)
+	}
+	// Cap cache size defensively to prevent unbounded growth across many ephemeral test shards.
+	if len(s.ownerKRCache) > 128 {
+		clear(s.ownerKRCache)
+	}
+	s.ownerKRCache[cacheKey] = cachedOwnerKeyRing{
+		kr:           kr,
+		issuerPubHex: issuerPubHex,
+		expiresAt:    now.Add(ownerKeyRingCacheTTL),
+	}
+	s.ownerKRMu.Unlock()
+	return kr, issuerPubHex, nil
+}
+
+// AdjudicateBatchQuery is one query entry inside AdjudicateBatchInput.
+type AdjudicateBatchQuery struct {
+	QueryAtom            string                   `json:"queryAtom"`
+	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty"`
+	PolicyAction         string                   `json:"policyAction,omitempty"`
+	PolicyResource       *policy.Resource         `json:"policyResource,omitempty"`
+	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty"`
+	ILangJudgeBlock      string                   `json:"ilangJudgeBlock,omitempty"`
+	ILangVectorBPS       map[string]int64         `json:"ilangVectorBps,omitempty"`
+	PresentationPlan     *render.PresentationPlan `json:"presentationPlan,omitempty"`
+}
+
+// AdjudicateBatchInput evaluates multiple ground queries against one shared Law Book snapshot
+// and one resolved CLKA/GGM KeyRing in a single MCP/service roundtrip.
+type AdjudicateBatchInput struct {
+	Shard                     string                   `json:"shard"`
+	Queries                   []AdjudicateBatchQuery   `json:"queries"`
+	KeyRing                   *lattice.KeyRing         `json:"keyRing,omitempty"`
+	MaxTier                   *int                     `json:"maxTier,omitempty"`
+	SimulatePassID            string                   `json:"simulatePassId,omitempty"`
+	AtAnchor                  *int64                   `json:"atAnchor,omitempty"`
+	PolicyPrincipal           *policy.Principal        `json:"policyPrincipal,omitempty"`
+	ContextAttrs              map[string]string        `json:"contextAttrs,omitempty"`
+	Delegations               []reasoning.Delegation   `json:"delegations,omitempty"`
+	ConsensusTimeMS           int64                    `json:"consensusTimeMs,omitempty"`
+	MaxDisclosedTier          *int                     `json:"maxDisclosedTier,omitempty"`
+	ExportBundle              *bool                    `json:"exportBundle,omitempty"`
+	Anchor                    bool                     `json:"anchor,omitempty"`
+	RequireExplicitKeyRing    bool                     `json:"-"`
+	AuthenticatedCallerPubHex string                   `json:"-"`
+}
+
+// AdjudicateBatchResult is the compact multi-verdict output of AdjudicateBatch.
+type AdjudicateBatchResult struct {
+	Ledger        string              `json:"ledger"`
+	Count         int                 `json:"count"`
+	MaxTier       *int                `json:"maxTier,omitempty"`
+	ClearanceRoot string              `json:"clearanceRoot"`
+	AnchorTxID    string              `json:"anchorTxid,omitempty"`
+	Results       []*AdjudicateResult `json:"results"`
+	TruthNote     string              `json:"truthNote"`
+}
+
+// AdjudicateBatch evaluates len(in.Queries) ground queries in one pass, loading the encrypted
+// Law Book snapshot and resolving the KeyRing once while still recording an individual signed
+// AdjudicationTransition and nektarr1.* receipt per query.
+func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) (*AdjudicateBatchResult, error) {
+	if len(in.Queries) == 0 {
+		return nil, errors.New("memory: adjudicate batch requires at least one query")
+	}
+	if len(in.Queries) > 32 {
+		return nil, fmt.Errorf("memory: adjudicate batch supports at most 32 queries per call (got %d)", len(in.Queries))
+	}
+	shard := strings.TrimSpace(in.Shard)
+	if shard == "" {
+		shard = "default"
+	}
+	if err := ValidateShardName(shard, false); err != nil {
+		return nil, err
+	}
+
+	// Resolve KeyRing, anchor window, encrypted Law Book records, and consensus clock ONCE.
+	seedIn := AdjudicateInput{
+		Shard:                     shard,
+		KeyRing:                   in.KeyRing,
+		MaxTier:                   in.MaxTier,
+		SimulatePassID:            in.SimulatePassID,
+		AtAnchor:                  in.AtAnchor,
+		RequireExplicitKeyRing:    in.RequireExplicitKeyRing,
+		AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
+	}
+	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, seedIn)
+	if err != nil {
+		return nil, err
+	}
+	atAnchor, maxSeq, pinnedSMTRoot, err := s.resolveAdjudicationAnchorWindow(shard, in.AtAnchor)
+	if err != nil {
+		return nil, err
+	}
+	factRecs, ruleRecs, manifests, err := s.LoadEncryptedLawBookRecords(ctx, shard, maxSeq)
+	if err != nil {
+		return nil, err
+	}
+	evalRuleRecs := append([]SealedLawBookRecord{{
+		Shard:     shard,
+		Seq:       0,
+		Tier:      0,
+		Domain:    lattice.DefaultDomain,
+		IsRule:    true,
+		Plaintext: []byte(strings.Join(reasoning.BuiltinLawBookRules(), "\n")),
+	}}, ruleRecs...)
+	clk := s.resolveAdjudicationConsensusClock(shard, atAnchor, in.ConsensusTimeMS)
+	nowUnix := time.Now().Unix()
+	if atAnchor >= 0 && clk.timeMS > 0 {
+		nowUnix = clk.timeMS / 1000
+	}
+	validSignerFn := func(pubHex string, signedAtUnix int64) bool {
+		return s.IsKeyValidAtUnderRoot(pubHex, signedAtUnix, pinnedSMTRoot)
+	}
+
+	results := make([]*AdjudicateResult, 0, len(in.Queries))
+	for idx, q := range in.Queries {
+		qAtom, okQuery := reasoning.ParseGroundFact(q.QueryAtom)
+		if !okQuery {
+			return nil, fmt.Errorf("memory: adjudicate batch query[%d] requires a strict ground Mangle query atom (got %q)", idx, q.QueryAtom)
+		}
+		normQuery := qAtom.String()
+
+		mergedCtx := make(map[string]string, len(in.ContextAttrs)+len(q.ContextAttrs))
+		for k, v := range in.ContextAttrs {
+			mergedCtx[k] = v
+		}
+		for k, v := range q.ContextAttrs {
+			mergedCtx[k] = v
+		}
+
+		qIn := AdjudicateInput{
+			Shard:                     shard,
+			QueryAtom:                 normQuery,
+			ProhibitionQueryAtom:      q.ProhibitionQueryAtom,
+			KeyRing:                   in.KeyRing,
+			MaxTier:                   in.MaxTier,
+			SimulatePassID:            in.SimulatePassID,
+			AtAnchor:                  in.AtAnchor,
+			PolicyPrincipal:           in.PolicyPrincipal,
+			PolicyAction:              q.PolicyAction,
+			PolicyResource:            q.PolicyResource,
+			ContextAttrs:              mergedCtx,
+			ILangJudgeBlock:           q.ILangJudgeBlock,
+			ILangVectorBPS:            q.ILangVectorBPS,
+			PresentationPlan:          q.PresentationPlan,
+			Delegations:               in.Delegations,
+			ConsensusTimeMS:           in.ConsensusTimeMS,
+			MaxDisclosedTier:          in.MaxDisclosedTier,
+			ExportBundle:              in.ExportBundle,
+			Anchor:                    false, // batch anchors once at end if requested
+			RequireExplicitKeyRing:    in.RequireExplicitKeyRing,
+			AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
+		}
+
+		// Step 0: Zero-trust server-side iLang v5.0 recomputation.
+		clampCtx := ilangcore.ActionClampContext{
+			PolicyAction:   qIn.PolicyAction,
+			QueryPredicate: qAtom.Predicate.Symbol,
+		}
+		if len(qIn.ContextAttrs) > 0 {
+			clampCtx.Verb = qIn.ContextAttrs["ilang_verb"]
+			clampCtx.ToolClass = qIn.ContextAttrs["gate_tool_class"]
+			clampCtx.Target = qIn.ContextAttrs["gate_target"]
+			clampCtx.DoorKind = qIn.ContextAttrs["door_kind"]
+			clampCtx.TopDoor = strings.EqualFold(qIn.ContextAttrs["top_door"], "true")
+		}
+		var ilangVerdict *ilangcore.FV5Verdict
+		var ilangForged bool
+		qIn.ContextAttrs, ilangVerdict, ilangForged = ilangcore.AttachZeroTrustJudgeAttrsWithAction(
+			qIn.ContextAttrs, qIn.ILangJudgeBlock, qIn.ILangVectorBPS, clampCtx,
+		)
+		effectiveILangMode := ""
+		if len(qIn.ContextAttrs) > 0 {
+			effectiveILangMode = ilangcore.NormalizeMode(qIn.ContextAttrs["ilang_mode"])
+		}
+
+		polPrinc, polAction, polRes, polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(qIn, shard, kr)
+		if err != nil {
+			return nil, err
+		}
+		baseEvalIn := KeylessEvalInput{
+			Shard:                shard,
+			KeyRing:              kr,
+			ExpectedIssuerPubHex: issuerPubHex,
+			NowUnix:              nowUnix,
+			ValidSignerAt:        validSignerFn,
+			Manifests:            manifests,
+			FactRecords:          factRecs,
+			RuleRecords:          evalRuleRecs,
+			ExtraPublicFacts:     clk.facts,
+			QueryAtom:            normQuery,
+		}
+		evalRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)
+		if err != nil {
+			return nil, err
+		}
+		verdict, finalStep, derivDigest, err := determineAdjudicationVerdict(
+			polDenied, qIn.ProhibitionQueryAtom, evalRes, baseEvalIn,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if verdict == core.VerdictProven {
+			if citeDenied := s.checkCitedFragmentsPolicyDenied(shard, finalStep, polPrinc, qIn.ContextAttrs); citeDenied {
+				verdict = core.VerdictDenied
+				finalStep = nil
+				derivDigest = strings.Repeat("0", 64)
+				polDenied = true
+				polProof = nil
+			}
+		}
+
+		var ilangEscalated bool
+		var ilangEscID string
+		var ilangFailure *core.FailurePresentation
+		if ilangcore.RequiresHardStop(effectiveILangMode) {
+			verdict = core.VerdictDenied
+			finalStep = nil
+			derivDigest = strings.Repeat("0", 64)
+			polDenied = true
+			polProof = nil
+			reason := fmt.Sprintf("iLang v5.0 mode %s enforced immediate L0 Hard Stop.", effectiveILangMode)
+			if ilangForged {
+				reason = "Forged or mismatched iLang ::JUDGE{v5.0} block detected — clamped fail-closed to M8 Hard Stop."
+			}
+			fail := core.NewPolicyBlockedFailure("ERR_ILANG_HARD_STOP", "ilang-fv5-l0", "Blocked by iLang Survival Gate ("+effectiveILangMode+")", reason)
+			ilangFailure = &fail
+		} else if verdict == core.VerdictProven && ilangcore.RequiresAttendedEscalation(effectiveILangMode) {
+			actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
+			effSMTRoot := pinnedSMTRoot
+			if effSMTRoot == "" {
+				effSMTRoot = s.RevocationSMTRoot()
+			}
+			rulesRootHex := evalRes.RulesDAG.RootHex()
+			if _, approved := s.consumeApprovedILangJudgeGrant(shard, actorPub, normQuery, polRoot, rulesRootHex, effSMTRoot, nowUnix); !approved {
+				verdict = core.VerdictDenied
+				finalStep = nil
+				derivDigest = strings.Repeat("0", 64)
+				polDenied = true
+				polProof = nil
+				reason := fmt.Sprintf("iLang v5.0 mode %s requires human confirmation before issuing a PROVEN receipt.", effectiveILangMode)
+				if s.unattendedMode {
+					fail := core.NewPolicyBlockedFailure("ERR_ILANG_UNATTENDED_DENIED", "ilang-fv5-escalate", "Blocked — Unattended Mode Rejects "+effectiveILangMode, reason)
+					ilangFailure = &fail
+				} else {
+					escRec, escErr := s.holdOrReuseILangJudgeEscalation(ilangJudgeEscalationPayload{
+						Shard:                shard,
+						QueryAtom:            normQuery,
+						ProhibitionQueryAtom: qIn.ProhibitionQueryAtom,
+						ActorPubHex:          actorPub,
+						ClearanceRoot:        kr.ClearanceRoot,
+						RulesRoot:            rulesRootHex,
+						PolicyRoot:           polRoot,
+						RevocationSMTRoot:    effSMTRoot,
+						Mode:                 effectiveILangMode,
+						Reason:               reason,
+						ContextAttrs:         qIn.ContextAttrs,
+					})
+					fail := core.NewPolicyBlockedFailure("ERR_ILANG_ESCALATE_HOLD", "ilang-fv5-escalate", "Held for Operator Confirmation ("+effectiveILangMode+")", reason)
+					if escErr == nil && escRec != nil {
+						ilangEscalated = true
+						ilangEscID = escRec.ID
+						fail.EscalationID = escRec.ID
+					}
+					ilangFailure = &fail
+				}
+			}
+		}
+
+		derivedTier := computeAdjudicationDerivedTier(factRecs, evalRuleRecs, finalStep)
+		authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
+		s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != core.VerdictDenied)
+
+		res, err := s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
+			in:            qIn,
+			shard:         shard,
+			normQuery:     normQuery,
+			atAnchor:      atAnchor,
+			pinnedSMTRoot: pinnedSMTRoot,
+			clk:           clk,
+			issuerPubHex:  issuerPubHex,
+			kr:            kr,
+			manifests:     manifests,
+			factRecs:      factRecs,
+			evalRes:       evalRes,
+			verdict:       verdict,
+			derivedTier:   derivedTier,
+			finalStep:     finalStep,
+			derivDigest:   derivDigest,
+			polPrinc:      polPrinc,
+			polProof:      polProof,
+			polRoot:       polRoot,
+			authzRcpt:     authzRcpt,
+		})
+		if err != nil {
+			return nil, err
+		}
+		res.ILangVerdict = ilangVerdict
+		res.ILangForged = ilangForged
+		res.ILangEscalated = ilangEscalated
+		res.EscalationID = ilangEscID
+		res.Failure = ilangFailure
+		results = append(results, res)
+	}
+
+	anchorTxID := ""
+	if in.Anchor {
+		if batch, aErr := s.AnchorShardDedup(ctx, shard); aErr == nil && batch != nil {
+			anchorTxID = batch.TxID
+		}
+	}
+
+	return &AdjudicateBatchResult{
+		Ledger:        shard,
+		Count:         len(results),
+		MaxTier:       in.MaxTier,
+		ClearanceRoot: kr.ClearanceRoot,
+		AnchorTxID:    anchorTxID,
+		Results:       results,
+		TruthNote:     reasoning.TruthNote,
+	}, nil
+}
+
+// AnchorShardDedup wraps AnchorShard with per-shard in-flight deduplication so a quick retry
+// after an MCP client timeout waits on or reuses the already-running anchor instead of
+// broadcasting a duplicate transaction.
+func (s *Service) AnchorShardDedup(ctx context.Context, shard string) (*store.BatchAnchor, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	s.anchorFlightMu.Lock()
+	if s.anchorInFlight == nil {
+		s.anchorInFlight = make(map[string]chan struct{})
+	}
+	if ch, running := s.anchorInFlight[sh]; running {
+		s.anchorFlightMu.Unlock()
+		select {
+		case <-ch:
+			if anchors, err := s.db.ListAnchors(sh); err == nil && len(anchors) > 0 {
+				last := anchors[len(anchors)-1]
+				return &last, nil
+			}
+			return s.AnchorShard(ctx, sh)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	done := make(chan struct{})
+	s.anchorInFlight[sh] = done
+	s.anchorFlightMu.Unlock()
+
+	defer func() {
+		s.anchorFlightMu.Lock()
+		delete(s.anchorInFlight, sh)
+		close(done)
+		s.anchorFlightMu.Unlock()
+	}()
+	return s.AnchorShard(ctx, sh)
+}

@@ -52,6 +52,10 @@ type Service struct {
 	unattendedMode   bool
 	optSigMu         sync.Mutex
 	optSigCooldown   map[string]time.Time
+	ownerKRMu        sync.Mutex
+	ownerKRCache     map[string]cachedOwnerKeyRing
+	anchorFlightMu   sync.Mutex
+	anchorInFlight   map[string]chan struct{}
 
 	// Shorthand handles matching existing internal Robot Judge methods.
 	db      *store.DB

@@ -1,0 +1,287 @@
+package memory
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/store"
+)
+
+func newBatchTestService(t *testing.T) *Service {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	svc, err := New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { svc.Close() })
+	return svc
+}
+
+func TestAdjudicateMaxTierCryptographicallyExcludesTier80(t *testing.T) {
+	ctx := context.Background()
+	svc := newBatchTestService(t)
+	const shard = "match-tickets"
+
+	// Tier 25 standard facts + Tier 80 boss exception.
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: shard,
+		Tier:  25,
+		Atoms: []string{`home_ticket_usd(60)`, `home_ticket_usd(140)`, `home_ticket_eur(100)`},
+	}); err != nil {
+		t.Fatalf("AssertFact L25: %v", err)
+	}
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: shard,
+		Tier:  80,
+		Path:  "boss/derby-exception",
+		Atoms: []string{`boss_derby_limit_usd(250)`},
+	}); err != nil {
+		t.Fatalf("AssertFact L80: %v", err)
+	}
+
+	// Tier 0 prohibition + Tier 25 allow + Tier 80 boss override rule.
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  0,
+		Rules: []string{`forbid_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :gt(Amt, 80).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L0: %v", err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  25,
+		Rules: []string{`allow_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :le(Amt, 80).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L25: %v", err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  80,
+		Rules: []string{`allow_boss_derby(Amt) :- home_ticket_usd(Amt), boss_derby_limit_usd(Max), :le(Amt, Max).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L80: %v", err)
+	}
+
+	// Single batch adjudication with MaxTier=25 MUST cryptographically exclude Tier 80.
+	maxTier := 25
+	noBundle := false
+	batchRes, err := svc.AdjudicateBatch(ctx, AdjudicateBatchInput{
+		Shard:        shard,
+		MaxTier:      &maxTier,
+		ExportBundle: &noBundle,
+		Queries: []AdjudicateBatchQuery{
+			{QueryAtom: `allow_home_ticket_usd(60)`, ProhibitionQueryAtom: `forbid_home_ticket_usd(60)`},
+			{QueryAtom: `allow_home_ticket_usd(140)`, ProhibitionQueryAtom: `forbid_home_ticket_usd(140)`},
+			{QueryAtom: `allow_home_ticket_eur(100)`},
+			{QueryAtom: `allow_boss_derby(140)`},
+		},
+	})
+	if err != nil {
+		t.Fatalf("AdjudicateBatch: %v", err)
+	}
+	if batchRes.Count != 4 || len(batchRes.Results) != 4 {
+		t.Fatalf("expected 4 results, got %d", batchRes.Count)
+	}
+	wantVerdicts := []core.AdjudicationVerdict{
+		core.VerdictProven,
+		core.VerdictDenied,
+		core.VerdictUnprovable,
+		core.VerdictUnprovable,
+	}
+	seenTokens := map[string]bool{}
+	for i, want := range wantVerdicts {
+		r := batchRes.Results[i]
+		if r.Verdict != want {
+			t.Fatalf("query[%d] (%s): got verdict %s, want %s", i, r.QueryAtom, r.Verdict, want)
+		}
+		if !strings.HasPrefix(r.ReceiptToken, "nektarr1.") {
+			t.Fatalf("query[%d]: missing nektarr1.* token, got %q", i, r.ReceiptToken)
+		}
+		if seenTokens[r.ReceiptToken] {
+			t.Fatalf("query[%d]: duplicate receipt token %q", i, r.ReceiptToken)
+		}
+		seenTokens[r.ReceiptToken] = true
+		if !r.ReceiptVerifiedLocal || r.VerifyURL == "" || r.AnchorStatus != "amber" {
+			t.Fatalf("query[%d]: missing inline verify summary: verified=%v url=%q status=%q", i, r.ReceiptVerifiedLocal, r.VerifyURL, r.AnchorStatus)
+		}
+		if vRes, vErr := svc.VerifyReceipt(ctx, r.ReceiptToken); vErr != nil || !vRes.OK {
+			t.Fatalf("query[%d]: VerifyReceipt(%s) failed: res=%+v err=%v", i, r.ReceiptToken, vRes, vErr)
+		}
+	}
+
+	// Full owner evaluation (MaxTier=nil) CAN prove Tier 80 boss derby exception, confirming it was genuinely sealed at L80.
+	ownerRes, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `allow_boss_derby(140)`,
+	})
+	if err != nil || ownerRes.Verdict != core.VerdictProven {
+		t.Fatalf("expected full owner adjudication to prove L80 allow_boss_derby(140), got res=%+v err=%v", ownerRes, err)
+	}
+
+	// SECURITY INVARIANT: delegated BRC-104 callers (RequireExplicitKeyRing=true) MUST be rejected fail-closed even if MaxTier is set.
+	if _, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:                  shard,
+		QueryAtom:              `allow_home_ticket_usd(60)`,
+		MaxTier:                &maxTier,
+		RequireExplicitKeyRing: true,
+	}); !errors.Is(err, ErrCredentialRequired) {
+		t.Fatalf("SECURITY REGRESSION: delegated Adjudicate with MaxTier must fail with ErrCredentialRequired, got: %v", err)
+	}
+	if _, err := svc.AdjudicateBatch(ctx, AdjudicateBatchInput{
+		Shard:                  shard,
+		Queries:                []AdjudicateBatchQuery{{QueryAtom: `allow_home_ticket_usd(60)`}},
+		MaxTier:                &maxTier,
+		RequireExplicitKeyRing: true,
+	}); !errors.Is(err, ErrCredentialRequired) {
+		t.Fatalf("SECURITY REGRESSION: delegated AdjudicateBatch with MaxTier must fail with ErrCredentialRequired, got: %v", err)
+	}
+}
+
+func TestOwnerKeyRingCacheInvalidatesOnEpochRotate(t *testing.T) {
+	ctx := context.Background()
+	svc := newBatchTestService(t)
+	const shard = "cache-test"
+
+	mt := 25
+	kr1, pub1, err := svc.getOrIssueOwnerKeyRing(ctx, shard, &mt)
+	if err != nil {
+		t.Fatalf("getOrIssueOwnerKeyRing #1: %v", err)
+	}
+	kr2, pub2, err := svc.getOrIssueOwnerKeyRing(ctx, shard, &mt)
+	if err != nil {
+		t.Fatalf("getOrIssueOwnerKeyRing #2: %v", err)
+	}
+	if kr1 != kr2 || pub1 != pub2 {
+		t.Fatalf("expected second getOrIssueOwnerKeyRing to hit cache")
+	}
+
+	if _, err := svc.RotateLatticeEpoch(shard); err != nil {
+		t.Fatalf("RotateLatticeEpoch: %v", err)
+	}
+	kr3, _, err := svc.getOrIssueOwnerKeyRing(ctx, shard, &mt)
+	if err != nil {
+		t.Fatalf("getOrIssueOwnerKeyRing after rotate: %v", err)
+	}
+	if kr3 == kr1 || len(kr3.Grants) == 0 || kr3.Grants[0].Scope.MaxEpoch <= kr1.Grants[0].Scope.MaxEpoch {
+		t.Fatalf("expected cache miss and updated MaxEpoch after RotateLatticeEpoch: before=%+v after=%+v", kr1.Grants, kr3.Grants)
+	}
+}
+
+func TestIssueKeyRingNormalizesDefaultDomainAndZeroBounds(t *testing.T) {
+	ctx := context.Background()
+	svc := newBatchTestService(t)
+	const shard = "norm-test"
+
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: shard,
+		Tier:  25,
+		Atoms: []string{`home_ticket_usd(60)`},
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  25,
+		Rules: []string{`allow_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :le(Amt, 80).`},
+	}); err != nil {
+		t.Fatalf("CommitRules: %v", err)
+	}
+
+	// Simulate a skill-less LLM passing empty principal, zero epoch bounds, and "default" domain.
+	kr, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          shard,
+			AllowedDomains: []string{"default"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("IssueKeyRing: %v", err)
+	}
+	res, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `allow_home_ticket_usd(60)`,
+		KeyRing:   kr,
+	})
+	if err != nil {
+		t.Fatalf("Adjudicate: %v", err)
+	}
+	if res.Verdict != core.VerdictProven {
+		t.Fatalf("expected PROVEN with normalized KeyRing, got %s (hint=%q)", res.Verdict, res.DiagnosticHint)
+	}
+}
+
+func TestAdjudicateAutoMatchesL0ProhibitionWithoutExplicitProhibitionQuery(t *testing.T) {
+	ctx := context.Background()
+	svc := newBatchTestService(t)
+	const shard = "auto-prohib"
+
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: shard,
+		Tier:  25,
+		Atoms: []string{`home_ticket_usd(60)`, `home_ticket_usd(140)`},
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  0,
+		Rules: []string{`forbid_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :gt(Amt, 80).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L0: %v", err)
+	}
+	// Even a permissive L25 rule cannot override L0 prohibition!
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  25,
+		Rules: []string{`allow_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :le(Amt, 500).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L25: %v", err)
+	}
+
+	// Caller omits ProhibitionQueryAtom completely!
+	resDeny, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `allow_home_ticket_usd(140)`,
+	})
+	if err != nil {
+		t.Fatalf("Adjudicate(140): %v", err)
+	}
+	if resDeny.Verdict != core.VerdictDenied {
+		t.Fatalf("expected automatic L0 DENIED for 140 without explicit prohibitionQueryAtom, got %s", resDeny.Verdict)
+	}
+	if resDeny.Proof == nil || !strings.Contains(resDeny.Proof.DerivedAtom, "forbid_home_ticket_usd(140)") {
+		t.Fatalf("expected formal L0 prohibition derivation proof, got %+v", resDeny.Proof)
+	}
+	if vRes, vErr := svc.VerifyReceipt(ctx, resDeny.ReceiptToken); vErr != nil || !vRes.OK {
+		t.Fatalf("VerifyReceipt on auto-DENIED token failed: res=%+v err=%v", vRes, vErr)
+	}
+
+	// Below cap (60) is NOT prohibited -> PROVEN!
+	resAllow, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `allow_home_ticket_usd(60)`,
+	})
+	if err != nil {
+		t.Fatalf("Adjudicate(60): %v", err)
+	}
+	if resAllow.Verdict != core.VerdictProven {
+		t.Fatalf("expected PROVEN for 60, got %s", resAllow.Verdict)
+	}
+}

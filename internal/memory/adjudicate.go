@@ -35,6 +35,7 @@ type AdjudicateInput struct {
 	QueryAtom                 string                   `json:"queryAtom"`
 	ProhibitionQueryAtom      string                   `json:"prohibitionQueryAtom,omitempty"`
 	KeyRing                   *lattice.KeyRing         `json:"keyRing,omitempty"`
+	MaxTier                   *int                     `json:"maxTier,omitempty"` // Operator-only GGM tier ceiling (0..100); rejected fail-closed for delegated agents
 	SimulatePassID            string                   `json:"simulatePassId,omitempty"`
 	AtAnchor                  *int64                   `json:"atAnchor,omitempty"`
 	PolicyPrincipal           *policy.Principal        `json:"policyPrincipal,omitempty"`
@@ -60,8 +61,12 @@ type AdjudicateResult struct {
 	Verdict           core.AdjudicationVerdict    `json:"verdict"`
 	QueryAtom         string                      `json:"queryAtom"`
 	Shard             string                      `json:"shard"`
-	ReceiptToken      string                      `json:"receiptToken"`
-	ProofToken        string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
+	ReceiptToken         string                      `json:"receiptToken"`
+	VerifyURL            string                      `json:"verifyUrl,omitempty"`
+	ReceiptVerifiedLocal bool                        `json:"receiptVerifiedLocal,omitempty"`
+	AnchorStatus         string                      `json:"anchorStatus,omitempty"` // "amber" (local/unmined) | "green" (mined anchor)
+	DiagnosticHint       string                      `json:"diagnosticHint,omitempty"`
+	ProofToken           string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
 	ProofTokenError   string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
 	AttestationOnly   bool                        `json:"attestationOnly,omitempty"`
 	HonestyNote       string                      `json:"honestyNote,omitempty"`
@@ -547,33 +552,49 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 			proofTokenErr = ptErr.Error()
 		}
 	}
+	verifyURL := ""
+	if rcptToken != "" {
+		verifyURL = FormatVerifyURL("", rcptToken)
+	}
+	anchorStatus := "amber"
+	if tr.AnchorTxID != "" && anchoredMeta != nil && anchoredMeta.BlockHeaderHex != "" {
+		anchorStatus = "green"
+	}
+	diagHint := ""
+	if f.verdict == core.VerdictUnprovable && f.in.KeyRing != nil && f.evalRes != nil && f.evalRes.UnlockedFactCount == 0 && len(f.factRecs) > 0 {
+		diagHint = fmt.Sprintf("explicit keyRing unlocked 0 of %d facts in ledger %q; verify shard, epoch range, allowedTiers, and allowedDomains (default domain is %q)", len(f.factRecs), f.shard, lattice.DefaultDomain)
+	}
 	return &AdjudicateResult{
-		Verdict:           f.verdict,
-		QueryAtom:         f.normQuery,
-		Shard:             f.shard,
-		AtAnchor:          f.atAnchor,
-		DerivedTier:       f.derivedTier,
-		PartiallyRedacted: partiallyRedacted,
-		Proof:             visibleStep,
-		DerivationDigest:  f.derivDigest,
-		Transition:        tr,
-		ABoxRoot:          f.evalRes.ABoxIndex.TopRootHex(),
-		RulesRoot:         f.evalRes.RulesDAG.RootHex(),
-		PolicyRoot:        f.polRoot,
-		ClearanceRoot:     f.kr.ClearanceRoot,
-		PolicyProof:       f.polProof,
-		AuthzReceipt:      f.authzRcpt,
-		CausalityTrail:    causalityTrail,
-		ProvenAssertions:  provenAssertions,
-		CompiledOutput:    compiled,
-		ReceiptToken:      rcptToken,
-		ProofToken:        proofToken,
-		ProofTokenError:   proofTokenErr,
-		Receipt:           rcpt,
-		Bundle:            bundle,
-		AttestationOnly:   attestOnly,
-		HonestyNote:       honesty,
-		TruthNote:         reasoning.TruthNote,
+		Verdict:              f.verdict,
+		QueryAtom:            f.normQuery,
+		Shard:                f.shard,
+		AtAnchor:             f.atAnchor,
+		DerivedTier:          f.derivedTier,
+		PartiallyRedacted:    partiallyRedacted,
+		Proof:                visibleStep,
+		DerivationDigest:     f.derivDigest,
+		Transition:           tr,
+		ABoxRoot:             f.evalRes.ABoxIndex.TopRootHex(),
+		RulesRoot:            f.evalRes.RulesDAG.RootHex(),
+		PolicyRoot:           f.polRoot,
+		ClearanceRoot:        f.kr.ClearanceRoot,
+		PolicyProof:          f.polProof,
+		AuthzReceipt:         f.authzRcpt,
+		CausalityTrail:       causalityTrail,
+		ProvenAssertions:     provenAssertions,
+		CompiledOutput:       compiled,
+		ReceiptToken:         rcptToken,
+		VerifyURL:            verifyURL,
+		ReceiptVerifiedLocal: rcptToken != "",
+		AnchorStatus:         anchorStatus,
+		DiagnosticHint:       diagHint,
+		ProofToken:           proofToken,
+		ProofTokenError:      proofTokenErr,
+		Receipt:              rcpt,
+		Bundle:               bundle,
+		AttestationOnly:      attestOnly,
+		HonestyNote:          honesty,
+		TruthNote:            reasoning.TruthNote,
 	}, nil
 }
 
@@ -616,39 +637,45 @@ func (s *Service) VerifyActiveKeyRingForCaller(ctx context.Context, kr *lattice.
 }
 
 func (s *Service) resolveAdjudicationKeyRing(ctx context.Context, shard string, in AdjudicateInput) (*lattice.KeyRing, string, error) {
-	signPub, err := s.port.SigningPubKey(ctx)
-	if err != nil {
-		return nil, "", fmt.Errorf("memory: signing pubkey unavailable: %w", err)
-	}
-	issuerPubHex := hex.EncodeToString(signPub.Compressed())
-	provided := in.KeyRing
 	if in.RequireExplicitKeyRing {
-		if provided == nil {
+		if in.KeyRing == nil {
+			if in.MaxTier != nil {
+				return nil, "", fmt.Errorf("%w (maxTier shortcut is restricted to local operator sessions)", ErrCredentialRequired)
+			}
 			return nil, "", ErrCredentialRequired
 		}
+		signPub, err := s.port.SigningPubKey(ctx)
+		if err != nil {
+			return nil, "", fmt.Errorf("memory: signing pubkey unavailable: %w", err)
+		}
+		issuerPubHex := hex.EncodeToString(signPub.Compressed())
 		if callerPub := strings.ToLower(strings.TrimSpace(in.AuthenticatedCallerPubHex)); callerPub != "" {
-			holderPub := strings.ToLower(strings.TrimSpace(provided.Scope.PrincipalPubHex))
+			holderPub := strings.ToLower(strings.TrimSpace(in.KeyRing.Scope.PrincipalPubHex))
 			if holderPub == "" || !strings.EqualFold(holderPub, callerPub) {
 				return nil, "", fmt.Errorf("%w (caller=%s, credential=%s)", ErrHolderMismatch, callerPub, holderPub)
 			}
 		}
-		return provided, issuerPubHex, nil
+		return in.KeyRing, issuerPubHex, nil
 	}
-	if provided != nil {
-		return provided, issuerPubHex, nil
+	if in.KeyRing != nil {
+		signPub, err := s.port.SigningPubKey(ctx)
+		if err != nil {
+			return nil, "", fmt.Errorf("memory: signing pubkey unavailable: %w", err)
+		}
+		return in.KeyRing, hex.EncodeToString(signPub.Compressed()), nil
 	}
 	if passID := strings.TrimSpace(in.SimulatePassID); passID != "" {
+		signPub, err := s.port.SigningPubKey(ctx)
+		if err != nil {
+			return nil, "", fmt.Errorf("memory: signing pubkey unavailable: %w", err)
+		}
 		simKR, simErr := s.DerivePreviewKeyRingForPass(ctx, shard, passID)
 		if simErr != nil {
 			return nil, "", simErr
 		}
-		return simKR, issuerPubHex, nil
+		return simKR, hex.EncodeToString(signPub.Compressed()), nil
 	}
-	kr, err := s.IssueOwnerKeyRing(ctx, shard, 1, s.lattice.CurrentEpoch(shard), nil, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	return kr, issuerPubHex, nil
+	return s.getOrIssueOwnerKeyRing(ctx, shard, in.MaxTier)
 }
 
 func (s *Service) resolveAdjudicationAnchorWindow(shard string, atAnchor *int64) (int64, int64, string, error) {
@@ -923,6 +950,125 @@ func (s *Service) buildAdjudicationCausalityTrail(
 	return trail
 }
 
+// autoProhibitionCandidates deterministically derives matching Tier-0 prohibition query atoms
+// when a caller omits ProhibitionQueryAtom on Adjudicate. Only rule heads explicitly present at
+// Tier 0 (L0 prohibition monotonicity) with exact matching predicate arity are returned.
+func autoProhibitionCandidates(queryAtom string, l0Rules []string) []string {
+	if len(l0Rules) == 0 {
+		return nil
+	}
+	qAtom, ok := reasoning.ParseGroundFact(queryAtom)
+	if !ok {
+		return nil
+	}
+	pred := qAtom.Predicate.Symbol
+	arity := len(qAtom.Args)
+	if pred == "" || strings.HasPrefix(pred, "forbid") {
+		return nil
+	}
+
+	// Build exact arg list substring once from normalized queryAtom: "pred(a1, a2)" -> "(a1, a2)".
+	norm := qAtom.String()
+	openIdx := strings.IndexByte(norm, '(')
+	if openIdx < 0 {
+		return nil
+	}
+	argTail := norm[openIdx:]
+
+	// Collect Tier-0 rule heads starting with "forbid" indexed by "pred/arity".
+	l0Heads := make(map[string]bool)
+	for _, ruleSrc := range l0Rules {
+		for _, line := range strings.Split(ruleSrc, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "%") {
+				continue
+			}
+			head := trimmed
+			if cut := strings.Index(head, ":-"); cut >= 0 {
+				head = strings.TrimSpace(head[:cut])
+			} else {
+				head = strings.TrimSuffix(head, ".")
+			}
+			pIdx := strings.IndexByte(head, '(')
+			closeIdx := strings.LastIndexByte(head, ')')
+			if pIdx <= 0 || closeIdx <= pIdx {
+				continue
+			}
+			hPred := strings.TrimSpace(head[:pIdx])
+			if !strings.HasPrefix(hPred, "forbid") {
+				continue
+			}
+			argsBody := strings.TrimSpace(head[pIdx+1 : closeIdx])
+			hArity := 0
+			if argsBody != "" {
+				hArity = countTopLevelCSVArgs(argsBody)
+			}
+			l0Heads[fmt.Sprintf("%s/%d", hPred, hArity)] = true
+		}
+	}
+	if len(l0Heads) == 0 {
+		return nil
+	}
+
+	candidatePreds := []string{"forbid_" + pred}
+	for _, pfx := range []string{"allow_", "can_", "permit_"} {
+		if strings.HasPrefix(pred, pfx) && len(pred) > len(pfx) {
+			candidatePreds = append(candidatePreds, "forbid_"+pred[len(pfx):])
+		}
+	}
+	candidatePreds = append(candidatePreds, "forbid")
+
+	seen := make(map[string]bool, len(candidatePreds))
+	out := make([]string, 0, len(candidatePreds))
+	for _, cp := range candidatePreds {
+		if seen[cp] {
+			continue
+		}
+		seen[cp] = true
+		if l0Heads[fmt.Sprintf("%s/%d", cp, arity)] {
+			out = append(out, cp+argTail)
+		}
+	}
+	return out
+}
+
+func countTopLevelCSVArgs(s string) int {
+	depth := 0
+	inQuote := false
+	escaped := false
+	count := 1
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inQuote {
+			if ch == '\\' {
+				escaped = true
+			} else if ch == '"' {
+				inQuote = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inQuote = true
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				count++
+			}
+		}
+	}
+	return count
+}
+
 func determineAdjudicationVerdict(
 	polDenied bool,
 	prohibitionQuery string,
@@ -941,6 +1087,14 @@ func determineAdjudicationVerdict(
 		}
 		if prohibRes.Entailed && prohibRes.Proof != nil {
 			return core.VerdictDenied, prohibRes.Proof, prohibRes.DerivationDigest, nil
+		}
+	} else if evalRes != nil && len(evalRes.DecryptedRulesByTier[0]) > 0 {
+		for _, autoPQ := range autoProhibitionCandidates(baseEvalIn.QueryAtom, evalRes.DecryptedRulesByTier[0]) {
+			baseEvalIn.QueryAtom = autoPQ
+			prohibRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)
+			if err == nil && prohibRes != nil && prohibRes.Entailed && prohibRes.Proof != nil {
+				return core.VerdictDenied, prohibRes.Proof, prohibRes.DerivationDigest, nil
+			}
 		}
 	}
 	if evalRes.Entailed && evalRes.Proof != nil {

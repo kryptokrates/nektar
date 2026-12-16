@@ -17,11 +17,12 @@ import (
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
-// DoctorToolInput configures optional Mainnet, Hub, and strict pre-flight diagnostics.
+// DoctorToolInput configures optional Mainnet, Hub, strict, and manual legacy-table pruning diagnostics.
 type DoctorToolInput struct {
-	Mainnet bool `json:"mainnet,omitempty"`
-	Hub     bool `json:"hub,omitempty"`
-	Strict  bool `json:"strict,omitempty"`
+	Mainnet     bool `json:"mainnet,omitempty"`
+	Hub         bool `json:"hub,omitempty"`
+	Strict      bool `json:"strict,omitempty"`
+	PruneLegacy bool `json:"pruneLegacy,omitempty"`
 }
 
 type DoctorCheck struct {
@@ -38,6 +39,8 @@ type doctorWalletSummary struct {
 	spendable        uint64
 	confirmed        uint64
 	unproven         uint64
+	depthCappedSats  uint64
+	depthCappedCount int
 	spendableCount   int
 	provenFuel       int
 	unprovenFuel     int
@@ -77,6 +80,12 @@ func doctorWalletCheck(ws doctorWalletSummary, balErr error) (DoctorCheck, strin
 			Status: "amber",
 			Detail: fmt.Sprintf("%d sats (%d confirmed / %d unproven) on %d UTXO(s) — fuel=%d proven/%d unproven", ws.spendable, ws.confirmed, ws.unproven, ws.spendableCount, ws.provenFuel, ws.unprovenFuel),
 		}, ""
+	case ws.depthCappedSats > 0:
+		return DoctorCheck{
+			Name:   "wallet",
+			Status: "amber",
+			Detail: fmt.Sprintf("0 spendable now (%d sats across %d UTXO(s) awaiting block confirmation at unproven depth %d at %s)", ws.depthCappedSats, ws.depthCappedCount, ws.maxUnprovenDepth, ws.addr),
+		}, "Wait for the next BSV block confirmation to reset unproven chain depth (future spends auto-split change into 4-8 parallel UTXOs)"
 	default:
 		next := "Fund wallet from BSV Desktop (`nektar wallet fund --from-desktop --sats 10000`) or send BSV to " + ws.addr
 		if ws.network == "testnet" {
@@ -584,6 +593,8 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		spendable:        bal.SpendableSats,
 		confirmed:        bal.ConfirmedSats,
 		unproven:         bal.UnprovenSats,
+		depthCappedSats:  bal.DepthCappedSats,
+		depthCappedCount: bal.DepthCappedCount,
 		spendableCount:   bal.SpendableCount,
 		provenFuel:       bal.ProvenFuelCount,
 		unprovenFuel:     bal.UnprovenFuelCount,
@@ -591,6 +602,45 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	}, balErr)
 	checks = append(checks, wChk)
 	addStep(wStep)
+
+	// Track 7: Inspect (or manually prune with --prune-legacy) orphaned pre-LightBSV GORM bsv_* tables.
+	var legacyReport nwallet.LegacyTablesReport
+	if walletMode != "client" {
+		if in.PruneLegacy {
+			var pErr error
+			legacyReport, pErr = tb.mem.Chain().PruneLegacyBSVTables(ctx)
+			if pErr != nil {
+				checks = append(checks, DoctorCheck{
+					Name:   "legacy_wallet_tables",
+					Status: "red",
+					Detail: fmt.Sprintf("legacy bsv_* prune failed safely: %v", pErr),
+				})
+			} else if legacyReport.Pruned {
+				checks = append(checks, DoctorCheck{
+					Name:   "legacy_wallet_tables",
+					Status: "green",
+					Detail: fmt.Sprintf("pruned %d orphaned legacy bsv_* table(s) & ran VACUUM (reclaimed %d bytes; backup=%s)",
+						len(legacyReport.TablesDropped), legacyReport.BytesReclaimed, legacyReport.BackupPath),
+				})
+			} else {
+				checks = append(checks, DoctorCheck{
+					Name:   "legacy_wallet_tables",
+					Status: "green",
+					Detail: "0 orphaned legacy bsv_* tables found in wallet.sqlite",
+				})
+			}
+		} else if rep, iErr := tb.mem.Chain().InspectLegacyTables(ctx); iErr == nil {
+			legacyReport = rep
+			if len(rep.TablesFound) > 0 {
+				checks = append(checks, DoctorCheck{
+					Name:   "legacy_wallet_tables",
+					Status: "amber",
+					Detail: fmt.Sprintf("%d orphaned legacy GORM bsv_* table(s) in wallet.sqlite (active wallet_outputs/wallet_txs intact)", len(rep.TablesFound)),
+				})
+				addStep("Clean up orphaned legacy wallet tables safely (auto-backups wallet.sqlite first): `nektar doctor --prune-legacy`")
+			}
+		}
+	}
 	if pendingAnchors > 0 || unsettledAnchors > 0 {
 		checks = append(checks, DoctorCheck{
 			Name:   "anchors",
@@ -651,6 +701,9 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		"anchoredRecords":      anchored,
 		"confirmedSats":        bal.ConfirmedSats,
 		"unprovenSats":         bal.UnprovenSats,
+		"depthCappedSats":      bal.DepthCappedSats,
+		"depthCappedCount":     bal.DepthCappedCount,
+		"legacyWalletTables":   legacyReport,
 		"provenFuelCount":      bal.ProvenFuelCount,
 		"unprovenFuelCount":    bal.UnprovenFuelCount,
 		"maxUnprovenDepth":     bal.MaxUnprovenDepth,

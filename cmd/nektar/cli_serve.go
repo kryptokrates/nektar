@@ -598,21 +598,27 @@ func printServeBanner(rt *runtimeBundle, app *server.App, b bannerArgs) {
 		}
 	}
 	feeAddr, _ := rt.mem.Chain().FundAddress()
+	balCtx, balCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	bal, _ := rt.mem.Chain().Balance(balCtx)
+	balCancel()
 	bannerURL := b.actualURL
 	if b.pubURL != "" && !strings.Contains(b.pubURL, "127.0.0.1") {
 		bannerURL = b.pubURL
 	}
 	fmt.Fprint(os.Stderr, formatConsoleText(server.FormatStartupBanner(server.StartupBannerOpts{
-		Version:         Version,
-		URL:             bannerURL,
-		Network:         rt.mem.Chain().Network(),
-		BootDuration:    time.Since(b.bootStart),
-		PairCode:        pairCode,
-		FeeAddress:      feeAddr,
-		BalanceSats:     rt.mem.Chain().BalanceSats(),
-		WalletMode:      rt.mem.Chain().WalletMode(),
-		WithHub:         b.withHub,
-		ContainerMode:   server.IsContainerEnv(),
-		GeneratedTokens: b.genTokens,
+		Version:          Version,
+		URL:              bannerURL,
+		Network:          rt.mem.Chain().Network(),
+		BootDuration:     time.Since(b.bootStart),
+		PairCode:         pairCode,
+		FeeAddress:       feeAddr,
+		BalanceSats:      bal.SpendableSats,
+		TotalSats:        bal.TotalSats,
+		DepthCappedSats:  bal.DepthCappedSats,
+		MaxUnprovenDepth: bal.MaxUnprovenDepth,
+		WalletMode:       rt.mem.Chain().WalletMode(),
+		WithHub:          b.withHub,
+		ContainerMode:    server.IsContainerEnv(),
+		GeneratedTokens:  b.genTokens,
 	})))
 }

@@ -248,17 +248,20 @@ func HardenDataDirSecretACLs(dataDir string) {
 
 // StartupBannerOpts configures the human-readable Startup Card printed on stderr at boot.
 type StartupBannerOpts struct {
-	Version         string
-	URL             string
-	Network         string
-	BootDuration    time.Duration
-	PairCode        string
-	FeeAddress      string
-	BalanceSats     uint64
-	WalletMode      string
-	WithHub         bool
-	ContainerMode   bool
-	GeneratedTokens bool
+	Version          string
+	URL              string
+	Network          string
+	BootDuration     time.Duration
+	PairCode         string
+	FeeAddress       string
+	BalanceSats      uint64
+	TotalSats        uint64
+	DepthCappedSats  uint64
+	MaxUnprovenDepth int
+	WalletMode       string
+	WithHub          bool
+	ContainerMode    bool
+	GeneratedTokens  bool
 }
 
 // FormatStartupBanner renders the crisp zero-jargon Startup Card for `nektar serve`.
@@ -281,14 +284,19 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 	if opts.WalletMode == "client" {
 		b.WriteString("│ Wallet    : BSV Desktop BRC-100 custody (zero local spending keys)\n")
 	} else if opts.FeeAddress != "" {
-		hint := ""
-		switch {
-		case opts.BalanceSats == 0 && opts.Network == "testnet":
-			hint = " — local Memories work free; send Testnet BSV here or connect BSV Desktop (:3321)"
-		case opts.BalanceSats == 0 && opts.Network == "main":
-			hint = " — local Memories work free; send Mainnet BSV here or connect BSV Desktop (:3321)"
+		if opts.BalanceSats == 0 && opts.DepthCappedSats > 0 {
+			fmt.Fprintf(&b, "│ Fee Key   : %s (0 spendable now · %d sats awaiting block confirmation at depth %d)\n",
+				opts.FeeAddress, opts.DepthCappedSats, opts.MaxUnprovenDepth)
+		} else {
+			hint := ""
+			switch {
+			case opts.BalanceSats == 0 && opts.TotalSats == 0 && opts.Network == "testnet":
+				hint = " — local Memories work free; send Testnet BSV here or connect BSV Desktop (:3321)"
+			case opts.BalanceSats == 0 && opts.TotalSats == 0 && opts.Network == "main":
+				hint = " — local Memories work free; send Mainnet BSV here or connect BSV Desktop (:3321)"
+			}
+			fmt.Fprintf(&b, "│ Fee Key   : %s (%d sats)%s\n", opts.FeeAddress, opts.BalanceSats, hint)
 		}
-		fmt.Fprintf(&b, "│ Fee Key   : %s (%d sats)%s\n", opts.FeeAddress, opts.BalanceSats, hint)
 	}
 	if opts.GeneratedTokens {
 		b.WriteString("│ Auth      : auto-generated Bearer token saved in <data-dir>/http-token (or run 'nektar up --open')\n")
@@ -299,7 +307,7 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		fmt.Fprintf(&b, "│ Judge MCP : %s/mcp  (Console: %s · PreToolUse gate: nektar gate -client auto)\n", base, base)
 	}
 	b.WriteString("╰─\n")
-	if opts.Network == "main" && opts.WalletMode != "client" && opts.BalanceSats == 0 && opts.FeeAddress != "" && !opts.ContainerMode {
+	if opts.Network == "main" && opts.WalletMode != "client" && opts.BalanceSats == 0 && opts.TotalSats == 0 && opts.DepthCappedSats == 0 && opts.FeeAddress != "" && !opts.ContainerMode {
 		if qr, err := core.RenderTerminalQR("bitcoin:" + opts.FeeAddress); err == nil {
 			b.WriteString("\nScan to fund BSV Mainnet wallet (recommended canary: 5,000–10,000 sats):\n")
 			b.WriteString(qr)

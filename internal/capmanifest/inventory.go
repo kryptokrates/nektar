@@ -120,7 +120,7 @@ func LedgerActionCapability(action string) string {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "", "state", "transitions", "export_zip", "instance_dag", "get_domains", "automaton_get", "discover_offers", "offer_manifest":
 		return CapMCPLedgerRead
-	case "anchor", "publish_offer", "revoke_offer":
+	case "anchor", "publish_offer", "revoke_offer", "deploy_rulebook":
 		return CapMCPLedgerAnchor
 	case "issue_keyring", "rotate_epoch", "set_domains", "set_counterparty":
 		return CapMCPLedgerKeyRing

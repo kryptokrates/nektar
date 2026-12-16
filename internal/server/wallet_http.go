@@ -145,6 +145,8 @@ func (a *App) handleWalletStatus(w http.ResponseWriter, r *http.Request) {
 		"confirmedSats":    bal.ConfirmedSats,
 		"unprovenSats":     bal.UnprovenSats,
 		"reservedSats":     bal.ReservedSats,
+		"depthCappedSats":  bal.DepthCappedSats,
+		"depthCappedCount": bal.DepthCappedCount,
 		"totalSats":        bal.TotalSats,
 		"utxos":            bal.SpendableCount,
 		"fuelCount":        bal.FuelCount,

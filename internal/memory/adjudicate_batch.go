@@ -84,11 +84,12 @@ func (s *Service) collectOwnerShardDomains(shard string) []string {
 	return domains
 }
 
-// InvalidateOwnerKeyRingCache clears cached local operator KeyRings (all shards when shard == "").
+// InvalidateOwnerKeyRingCache clears cached local operator KeyRings and compiled shard snapshots (all shards when shard == "").
 func (s *Service) InvalidateOwnerKeyRingCache(shard string) {
 	if s == nil {
 		return
 	}
+	s.InvalidateCompiledShardCache(shard)
 	s.ownerKRMu.Lock()
 	defer s.ownerKRMu.Unlock()
 	if s.ownerKRCache == nil {
@@ -247,6 +248,9 @@ type AdjudicateBatchInput struct {
 	Anchor                    bool                     `json:"anchor,omitempty"`
 	RequireExplicitKeyRing    bool                     `json:"-"`
 	AuthenticatedCallerPubHex string                   `json:"-"`
+	ZeroRetention             bool                     `json:"-"`
+	PaidTxID                  string                   `json:"-"`
+	PaidSats                  uint64                   `json:"-"`
 }
 
 // AdjudicateBatchResult is the compact multi-verdict output of AdjudicateBatch.
@@ -296,18 +300,6 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 	if err != nil {
 		return nil, err
 	}
-	factRecs, ruleRecs, manifests, err := s.LoadEncryptedLawBookRecords(ctx, shard, maxSeq)
-	if err != nil {
-		return nil, err
-	}
-	evalRuleRecs := append([]SealedLawBookRecord{{
-		Shard:     shard,
-		Seq:       0,
-		Tier:      0,
-		Domain:    lattice.DefaultDomain,
-		IsRule:    true,
-		Plaintext: []byte(strings.Join(reasoning.BuiltinLawBookRules(), "\n")),
-	}}, ruleRecs...)
 	clk := s.resolveAdjudicationConsensusClock(shard, atAnchor, in.ConsensusTimeMS)
 	nowUnix := time.Now().Unix()
 	if atAnchor >= 0 && clk.timeMS > 0 {
@@ -316,6 +308,13 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 	validSignerFn := func(pubHex string, signedAtUnix int64) bool {
 		return s.IsKeyValidAtUnderRoot(pubHex, signedAtUnix, pinnedSMTRoot)
 	}
+	snap, err := s.getOrCompileShardSnapshot(ctx, shard, maxSeq, pinnedSMTRoot, kr, issuerPubHex, nowUnix, validSignerFn)
+	if err != nil {
+		return nil, err
+	}
+	factRecs := snap.FactRecords
+	evalRuleRecs := snap.EvalRuleRecords
+	manifests := snap.Manifests
 
 	results := make([]*AdjudicateResult, 0, len(in.Queries))
 	for idx, q := range in.Queries {
@@ -324,7 +323,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			return nil, fmt.Errorf("memory: adjudicate batch query[%d] requires a strict ground Mangle query atom (got %q)", idx, q.QueryAtom)
 		}
 		normQuery := qAtom.String()
-		validatedQueryFacts, err := validateCallerQueryFacts(q.QueryFacts)
+		validatedQueryFacts, err := s.ValidateCallerQueryFactsForShard(shard, q.QueryFacts)
 		if err != nil {
 			return nil, fmt.Errorf("memory: adjudicate batch query[%d]: %w", idx, err)
 		}
@@ -360,6 +359,9 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			Anchor:                    false, // batch anchors once at end if requested
 			RequireExplicitKeyRing:    in.RequireExplicitKeyRing,
 			AuthenticatedCallerPubHex: in.AuthenticatedCallerPubHex,
+			ZeroRetention:             in.ZeroRetention,
+			PaidTxID:                  in.PaidTxID,
+			PaidSats:                  in.PaidSats,
 		}
 
 		// Step 0: Zero-trust server-side iLang v5.0 recomputation.
@@ -389,28 +391,14 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			return nil, err
 		}
 		extraFacts := append(append([]string(nil), clk.facts...), validatedQueryFacts...)
-		baseEvalIn := KeylessEvalInput{
-			Shard:                shard,
-			KeyRing:              kr,
-			ExpectedIssuerPubHex: issuerPubHex,
-			NowUnix:              nowUnix,
-			ValidSignerAt:        validSignerFn,
-			Manifests:            manifests,
-			FactRecords:          factRecs,
-			RuleRecords:          evalRuleRecs,
-			ExtraPublicFacts:     extraFacts,
-			QueryAtom:            normQuery,
-		}
-		evalRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)
+		spOut, err := EvaluateCompiledSnapshotSinglePass(snap, extraFacts, normQuery, qIn.ProhibitionQueryAtom, polDenied)
 		if err != nil {
 			return nil, err
 		}
-		verdict, finalStep, derivDigest, err := determineAdjudicationVerdict(
-			polDenied, qIn.ProhibitionQueryAtom, evalRes, baseEvalIn,
-		)
-		if err != nil {
-			return nil, err
-		}
+		evalRes := spOut.EvalRes
+		verdict := spOut.Verdict
+		finalStep := spOut.FinalStep
+		derivDigest := spOut.DerivationDigest
 		if verdict == core.VerdictProven {
 			if citeDenied := s.checkCitedFragmentsPolicyDenied(shard, finalStep, polPrinc, qIn.ContextAttrs); citeDenied {
 				verdict = core.VerdictDenied
@@ -515,7 +503,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 	}
 
 	anchorTxID := ""
-	if in.Anchor {
+	if in.Anchor && !in.ZeroRetention {
 		if batch, aErr := s.AnchorShardDedup(ctx, shard); aErr == nil && batch != nil {
 			anchorTxID = batch.TxID
 		}
@@ -567,5 +555,20 @@ func (s *Service) AnchorShardDedup(ctx context.Context, shard string) (*store.Ba
 		close(done)
 		s.anchorFlightMu.Unlock()
 	}()
-	return s.AnchorShard(ctx, sh)
+	batch, err := s.AnchorShard(ctx, sh)
+	if err != nil {
+		return nil, err
+	}
+	// Track 7: When anchoring a user Law Book shard, also flush pending __receipts__ cleanly
+	// ONLY when >=2 parallel spendable UTXOs exist (or wallet is unfunded/sponsored), so receipt
+	// anchoring never consumes the last UTXO and blocks subsequent operations.
+	if sh != ReceiptsShard && s.port != nil {
+		if unanc, uErr := s.db.ListUnanchored(ReceiptsShard); uErr == nil && len(unanc) > 0 {
+			bal, bErr := s.port.Balance(ctx)
+			if bErr == nil && (bal.SpendableCount >= 2 || (bal.SpendableSats == 0 && bal.TotalSats == 0)) {
+				_, _ = s.AnchorShard(ctx, ReceiptsShard)
+			}
+		}
+	}
+	return batch, nil
 }

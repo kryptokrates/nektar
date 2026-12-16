@@ -17,6 +17,7 @@ import (
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -49,11 +50,17 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
 
 	// Deterministic Adjudication (zero-directory BRC-104 capability auth + optional BRC-105 pay-per-use metering)
+	// Store dedicated metered handlers (WITHOUT operator-token bypass) for Track 3 Hub reverse-tunnel dispatch.
 	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
+	adjBatchHandler := http.Handler(http.HandlerFunc(a.handleAdjudicateBatch))
 	if a.verdictStore != nil {
-		adjHandler = a.verdictStore.MeteredAdjudicateMiddleware(adjHandler)
+		adjHandler = a.verdictStore.MeteredAdjudicateMiddlewareWithValidator(a.validatePaidSingleAdjudicateBody, adjHandler)
+		adjBatchHandler = a.verdictStore.MeteredBatchAdjudicateMiddleware(a.validatePaidBatchAdjudicateBody, adjBatchHandler)
 	}
+	a.externalAdjudicateHandler = adjHandler
+	a.externalAdjudicateBatchHandler = adjBatchHandler
 	mux.Handle("POST /v1/adjudicate", a.withAdjudicateAuth(adjHandler))
+	mux.Handle("POST /v1/adjudicate/batch", a.withAdjudicateAuth(adjBatchHandler))
 
 	// Output-as-a-Compiler standalone Glass Wall renderer
 	mux.Handle("POST /v1/render", a.withAuth(http.HandlerFunc(a.handleRenderCompile)))
@@ -460,6 +467,64 @@ func (a *App) withAdjudicateAuth(next http.Handler) http.Handler {
 	}))
 }
 
+func (a *App) validatePaidSingleAdjudicateBody(r *http.Request, reqBody []byte) (int, int, error) {
+	auth, hasAuth := CallerAuthFromContext(r.Context())
+	if !hasAuth || auth.Authenticated {
+		return 1, 0, nil
+	}
+	var in memory.AdjudicateInput
+	if err := json.Unmarshal(reqBody, &in); err != nil {
+		return 0, http.StatusBadRequest, fmt.Errorf("invalid adjudicate JSON payload: %w", err)
+	}
+	pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+	if !allowed || pol == nil {
+		return 0, http.StatusForbidden, errors.New("access denied")
+	}
+	if _, ok := reasoning.ParseGroundFact(in.QueryAtom); !ok {
+		return 0, http.StatusBadRequest, errors.New("queryAtom must be a strict ground Mangle atom")
+	}
+	if pq := strings.TrimSpace(in.ProhibitionQueryAtom); pq != "" {
+		if _, ok := reasoning.ParseGroundFact(pq); !ok {
+			return 0, http.StatusBadRequest, errors.New("prohibitionQueryAtom must be a strict ground Mangle atom")
+		}
+	}
+	if _, err := a.mem.ValidateCallerQueryFactsForShard(in.Shard, in.QueryFacts); err != nil {
+		return 0, http.StatusBadRequest, err
+	}
+	return 1, 0, nil
+}
+
+func (a *App) validatePaidBatchAdjudicateBody(r *http.Request, reqBody []byte) (int, int, error) {
+	var in memory.AdjudicateBatchInput
+	if err := json.Unmarshal(reqBody, &in); err != nil {
+		return 0, http.StatusBadRequest, fmt.Errorf("invalid batch adjudicate JSON payload: %w", err)
+	}
+	if len(in.Queries) == 0 || len(in.Queries) > 32 {
+		return 0, http.StatusBadRequest, fmt.Errorf("batch adjudicate requires 1..32 queries (got %d)", len(in.Queries))
+	}
+	auth, hasAuth := CallerAuthFromContext(r.Context())
+	if hasAuth && !auth.Authenticated {
+		pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+		if !allowed || pol == nil {
+			return 0, http.StatusForbidden, errors.New("access denied")
+		}
+		for i, q := range in.Queries {
+			if _, ok := reasoning.ParseGroundFact(q.QueryAtom); !ok {
+				return 0, http.StatusBadRequest, fmt.Errorf("queries[%d].queryAtom must be a strict ground Mangle atom", i)
+			}
+			if pq := strings.TrimSpace(q.ProhibitionQueryAtom); pq != "" {
+				if _, ok := reasoning.ParseGroundFact(pq); !ok {
+					return 0, http.StatusBadRequest, fmt.Errorf("queries[%d].prohibitionQueryAtom must be a strict ground Mangle atom", i)
+				}
+			}
+			if _, err := a.mem.ValidateCallerQueryFactsForShard(in.Shard, q.QueryFacts); err != nil {
+				return 0, http.StatusBadRequest, fmt.Errorf("queries[%d]: %w", i, err)
+			}
+		}
+	}
+	return len(in.Queries), 0, nil
+}
+
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 	var in memory.AdjudicateInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -469,8 +534,9 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 	adjCtx := r.Context()
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
 		// External pay-per-use BRC-105 caller: strictly require verified payment + published-shard allowlist
-		// + server-forced MaxTier + 2s CPU budget (never trusting caller params or leaking private shards).
-		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid {
+		// + server-forced MaxTier + ZeroRetention detached mode + 2s CPU budget (never leaking private shards or hoarding PII).
+		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
+		if !paid {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "authentication or verified BRC-105 payment required",
 				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
@@ -486,12 +552,17 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		maxT := pol.MaxPublicTier
+		exportTrue := true
 		in.Anchor = false
 		in.SimulatePassID = ""
 		in.KeyRing = nil
 		in.RequireExplicitKeyRing = false
 		in.AuthenticatedCallerPubHex = ""
 		in.MaxTier = &maxT
+		in.ExportBundle = &exportTrue
+		in.ZeroRetention = true
+		in.PaidTxID = payCtx.TxID
+		in.PaidSats = payCtx.PaidSats
 		var cancel context.CancelFunc
 		adjCtx, cancel = context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -512,6 +583,73 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
 			writeJSON(w, http.StatusBadRequest, map[string]string{
 				"error": "adjudication failed for published offer",
+				"code":  "ERR_PAID_ADJUDICATION_FAILED",
+			})
+			return
+		}
+		writeCapabilityAuthErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
+	var in memory.AdjudicateBatchInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	adjCtx := r.Context()
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
+		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
+		if !paid {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{
+				"error": "authentication or verified BRC-105 payment required",
+				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
+			})
+			return
+		}
+		pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+		if !allowed || pol == nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "access denied",
+				"code":  "ERR_OFFER_SHARD_NOT_PUBLISHED",
+			})
+			return
+		}
+		maxT := pol.MaxPublicTier
+		exportTrue := true
+		in.Anchor = false
+		in.SimulatePassID = ""
+		in.KeyRing = nil
+		in.RequireExplicitKeyRing = false
+		in.AuthenticatedCallerPubHex = ""
+		in.MaxTier = &maxT
+		in.ExportBundle = &exportTrue
+		in.ZeroRetention = true
+		in.PaidTxID = payCtx.TxID
+		in.PaidSats = payCtx.PaidSats
+		budget := min(time.Duration(max(len(in.Queries), 1))*2*time.Second, 8*time.Second)
+		var cancel context.CancelFunc
+		adjCtx, cancel = context.WithTimeout(r.Context(), budget)
+		defer cancel()
+	} else if hasAuth && !auth.IsOperator {
+		if in.Anchor {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "operator authentication required to trigger L1 anchoring",
+				"code":  "ERR_OPERATOR_REQUIRED",
+			})
+			return
+		}
+		in.SimulatePassID = ""
+		in.RequireExplicitKeyRing = true
+		in.AuthenticatedCallerPubHex = auth.CallerPubHex
+	}
+	res, err := a.mem.AdjudicateBatch(adjCtx, in)
+	if err != nil {
+		if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "batch adjudication failed for published offer",
 				"code":  "ERR_PAID_ADJUDICATION_FAILED",
 			})
 			return

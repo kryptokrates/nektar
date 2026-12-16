@@ -30,7 +30,9 @@ func NewMCPServerForClient(tb *Toolbox, clientID string) *mcp.Server {
 		Name:    "nektar",
 		Version: buildinfo.CleanVersion(),
 	}, &mcp.ServerOptions{
-		Capabilities: &mcp.ServerCapabilities{},
+		Capabilities: &mcp.ServerCapabilities{
+			Tools: &mcp.ToolCapabilities{ListChanged: true},
+		},
 		Instructions: BuildDynamicMCPInstructions(tb, clientID),
 	})
 
@@ -87,7 +89,7 @@ func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 
 	addMCPTool(srv, tb, "ledger",
-		"Inspect Law Book state, transition audit ledger, anchor on BSV (`includeTransitions`, `async`), export signed .zip Law Book, issue GGM KeyRings, rotate epochs, drive L1 NektarAutomaton covenants, or publish/discover/revoke pay-per-use Rulebook Service Offers & Capability Manifests on a Hub (`publish_offer`, `discover_offers`, `offer_manifest`, `revoke_offer`).",
+		"Inspect Law Book state, transition audit ledger, anchor on BSV (`includeTransitions`, `async`), export signed .zip Law Book, issue GGM KeyRings, rotate epochs, drive L1 NektarAutomaton covenants, deploy facts+rules+offer atomically in 1 call (`deploy_rulebook`), or publish/discover/revoke pay-per-use Rulebook Service Offers & Capability Manifests on a Hub (`publish_offer` with optional `tunnel: true`, `discover_offers`, `offer_manifest`, `revoke_offer`).",
 		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 

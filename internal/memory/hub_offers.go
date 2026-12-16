@@ -42,16 +42,39 @@ var (
 	// ErrOfferPayeeMismatch is returned fail-closed when an HTTP 402 payee diverges from the signed Hub offer's payeePubHex.
 	ErrOfferPayeeMismatch = errors.New("ERR_OFFER_PAYEE_MISMATCH: HTTP 402 payee pubkey does not match signed Hub offer")
 	// ErrInvalidQueryFact is returned fail-closed when a caller passes malformed or non-input queryFacts.
-	ErrInvalidQueryFact = errors.New("ERR_INVALID_QUERY_FACT: caller queryFacts must be strict ground Mangle atoms prefixed with input_, req_, or case_")
+	ErrInvalidQueryFact = errors.New("ERR_INVALID_QUERY_FACT: caller queryFacts must be strict ground Mangle atoms prefixed with input_, req_, case_ or explicitly declared via caller_input_pred/2")
 )
 
 const maxCallerQueryFacts = 32
 
+func isCallerInputPrefixPred(pred string) bool {
+	return strings.HasPrefix(pred, "input_") || strings.HasPrefix(pred, "req_") || strings.HasPrefix(pred, "case_")
+}
+
+func isReservedOrProhibitionPred(pred string) bool {
+	p := strings.ToLower(strings.TrimSpace(pred))
+	if p == "" || strings.HasPrefix(p, ":") || strings.HasPrefix(p, "forbid") {
+		return true
+	}
+	switch p {
+	case "revoked", "retracted_key", "deontic_violation", "caller_input_pred",
+		"active_fact", "asserted_fact", "has_newer_revision", "predicate_schema",
+		"consensus_clock_ms", "consensus_tip_height", "consensus_time", "consensus_height",
+		"allow", "permit":
+		return true
+	}
+	return false
+}
+
 // validateCallerQueryFacts enforces that ephemeral caller-supplied query facts are valid ground
-// Mangle atoms restricted strictly to caller-input prefixes (`input_`, `req_`, `case_`) so external
-// paid buyers can validate arbitrary structured case data without ever spoofing a provider's own
-// reference tables, clearance facts, or prohibition predicates.
+// Mangle atoms restricted strictly to caller-input prefixes (`input_`, `req_`, `case_`).
 func validateCallerQueryFacts(facts []string) ([]string, error) {
+	return validateCallerQueryFactsWithAllowlist(facts, nil)
+}
+
+// validateCallerQueryFactsWithAllowlist permits input_*/req_*/case_* atoms plus explicitly
+// shard-declared `pred/arity` predicates (never allowing reserved/prohibition predicates).
+func validateCallerQueryFactsWithAllowlist(facts []string, allowedPredArity map[string]bool) ([]string, error) {
 	if len(facts) == 0 {
 		return nil, nil
 	}
@@ -69,27 +92,66 @@ func validateCallerQueryFacts(facts []string) ([]string, error) {
 			return nil, fmt.Errorf("%w: queryFacts[%d] is not a strict ground atom (%q)", ErrInvalidQueryFact, i, clean)
 		}
 		pred := atom.Predicate.Symbol
-		if !strings.HasPrefix(pred, "input_") && !strings.HasPrefix(pred, "req_") && !strings.HasPrefix(pred, "case_") {
-			return nil, fmt.Errorf("%w: predicate %q must start with input_, req_, or case_", ErrInvalidQueryFact, pred)
+		if isReservedOrProhibitionPred(pred) {
+			return nil, fmt.Errorf("%w: predicate %q is reserved and cannot be supplied by caller", ErrInvalidQueryFact, pred)
+		}
+		key := fmt.Sprintf("%s/%d", pred, len(atom.Args))
+		if !isCallerInputPrefixPred(pred) && !allowedPredArity[key] {
+			return nil, fmt.Errorf("%w: predicate %q must start with input_, req_, or case_ or be declared via caller_input_pred(%q, %d)", ErrInvalidQueryFact, pred, pred, len(atom.Args))
 		}
 		out = append(out, atom.String())
 	}
 	return out, nil
 }
 
+// ValidateCallerQueryFactsForShard validates caller-supplied queryFacts against both built-in
+// caller-input prefixes and any explicitly declared `caller_input_pred("<pred>", <arity>)` facts
+// in shard's published offer policy (or live public shard facts).
+func (s *Service) ValidateCallerQueryFactsForShard(shard string, facts []string) ([]string, error) {
+	if len(facts) == 0 {
+		return nil, nil
+	}
+	allowed := make(map[string]bool)
+	if pol, ok := s.GetPublishedOfferPolicy(shard); ok && pol != nil {
+		for _, k := range pol.AllowedInputPredicates {
+			allowed[k] = true
+		}
+	}
+	// Fast path: if all facts are already satisfied by prefix or PublishedOfferPolicy, avoid scanning shard contents.
+	if out, err := validateCallerQueryFactsWithAllowlist(facts, allowed); err == nil {
+		return out, nil
+	}
+	// Check live committed public `caller_input_pred/2` facts in shard (supports local/pre-publish calls).
+	if s != nil && s.db != nil {
+		if contents, cErr := s.GetLawBookContents(context.Background(), shard); cErr == nil && contents != nil {
+			maxT := 100
+			if pol, ok := s.GetPublishedOfferPolicy(shard); ok && pol != nil {
+				maxT = pol.MaxPublicTier
+			}
+			secrets := extractSecretPredicatesAboveTier(contents.Facts, contents.Rules, maxT)
+			for k := range extractExplicitCallerInputPredsFromFacts(contents.Facts, maxT, secrets) {
+				allowed[k] = true
+			}
+		}
+	}
+	return validateCallerQueryFactsWithAllowlist(facts, allowed)
+}
+
 // PublishedOfferPolicy is the provider's local fail-closed allowlist entry controlling which shards
 // external BRC-105 paid callers may adjudicate and at what maximum clearance tier.
 type PublishedOfferPolicy struct {
-	OfferID          string `json:"offerId"`
-	Shard            string `json:"shard"`
-	MaxPublicTier    int    `json:"maxPublicTier"`
-	VerdictPriceSats uint64 `json:"verdictPriceSats"`
-	RulesRoot        string `json:"rulesRoot"`
-	PolicyRoot       string `json:"policyRoot,omitempty"`
-	ABoxMode         string `json:"aboxMode"`
-	HubURL           string `json:"hubUrl,omitempty"`
-	Version          uint64 `json:"version"`
-	PublishedAt      int64  `json:"publishedAt"`
+	OfferID                string   `json:"offerId"`
+	Shard                  string   `json:"shard"`
+	MaxPublicTier          int      `json:"maxPublicTier"`
+	VerdictPriceSats       uint64   `json:"verdictPriceSats"`
+	RulesRoot              string   `json:"rulesRoot"`
+	PolicyRoot             string   `json:"policyRoot,omitempty"`
+	ABoxMode               string   `json:"aboxMode"`
+	HubURL                 string   `json:"hubUrl,omitempty"`
+	TunnelMode             bool     `json:"tunnelMode,omitempty"`
+	AllowedInputPredicates []string `json:"allowedInputPredicates,omitempty"`
+	Version                uint64   `json:"version"`
+	PublishedAt            int64    `json:"publishedAt"`
 }
 
 // PublishServiceOfferInput configures publishing a pay-per-use Rulebook Service Offer + Capability Manifest on a Hub.
@@ -101,7 +163,8 @@ type PublishServiceOfferInput struct {
 	Title            string                    `json:"title"`
 	Summary          string                    `json:"summary"`
 	Category         string                    `json:"category,omitempty"`
-	AdjudicateURL    string                    `json:"adjudicateUrl"`
+	AdjudicateURL    string                    `json:"adjudicateUrl,omitempty"`
+	Tunnel           bool                      `json:"tunnel,omitempty"` // outbound SSE reverse-tunnel via Hub (no public HTTPS server required)
 	MaxPublicTier    int                       `json:"maxPublicTier,omitempty"` // default 25; tiers above remain mathematically unreachable
 	VerdictPriceSats uint64                    `json:"verdictPriceSats"`
 	ABoxMode         string                    `json:"aboxMode,omitempty"` // "pinned" | "anchored_tip" (default "anchored_tip")
@@ -169,6 +232,24 @@ func (s *Service) GetPublishedOfferPolicy(shard string) (*PublishedOfferPolicy, 
 		return nil, false
 	}
 	return &pol, true
+}
+
+// ListPublishedOfferPolicies returns all locally persisted published offer allowlist policies.
+func (s *Service) ListPublishedOfferPolicies() []PublishedOfferPolicy {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	var m map[string]PublishedOfferPolicy
+	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
+	if len(m) == 0 {
+		return nil
+	}
+	out := make([]PublishedOfferPolicy, 0, len(m))
+	for _, pol := range m {
+		out = append(out, pol)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Shard < out[j].Shard })
+	return out
 }
 
 func (s *Service) savePublishedOfferPolicy(pol PublishedOfferPolicy) error {
@@ -263,7 +344,16 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	if in.VerdictPriceSats == 0 {
 		return nil, errors.New("memory: verdictPriceSats must be > 0")
 	}
-	if err := hub.ValidateOfferEndpointURL(in.AdjudicateURL, s.port.Network()); err != nil {
+	offerID := strings.ToLower(strings.TrimSpace(in.OfferID))
+	if offerID == "" {
+		offerID = strings.ReplaceAll(strings.ToLower(sh), "/", "_")
+	}
+	tunnelMode := in.Tunnel || strings.TrimSpace(in.AdjudicateURL) == ""
+	adjURL := strings.TrimSpace(in.AdjudicateURL)
+	if tunnelMode {
+		adjURL = hubURL + "/v1/offers/" + offerID + "/adjudicate"
+	}
+	if err := hub.ValidateOfferEndpointURL(adjURL, s.port.Network()); err != nil {
 		return nil, err
 	}
 	maxTier := in.MaxPublicTier
@@ -326,6 +416,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	}
 
 	caps, prohibs := extractPublicQueryCapabilities(contents.Rules, maxTier, in.Lang)
+	reqInputs, allowedInputPreds := extractPublicRequiredInputs(contents.Facts, contents.Rules, maxTier)
 	signPub, err := s.port.SigningPubKey(ctx)
 	if err != nil || signPub == nil {
 		return nil, fmt.Errorf("memory: load signing key: %w", err)
@@ -337,10 +428,6 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		brc179FP = fp
 	}
 
-	offerID := strings.ToLower(strings.TrimSpace(in.OfferID))
-	if offerID == "" {
-		offerID = strings.ReplaceAll(strings.ToLower(sh), "/", "_")
-	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = sh + " Oracle"
@@ -373,7 +460,8 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		Summary:               strings.TrimSpace(in.Summary),
 		Category:              strings.TrimSpace(in.Category),
 		Shard:                 sh,
-		AdjudicateURL:         strings.TrimSpace(in.AdjudicateURL),
+		AdjudicateURL:         adjURL,
+		TunnelMode:            tunnelMode,
 		ProviderPubHex:        pubHex,
 		ProviderHandle:        handle,
 		PayeePubHex:           pubHex,
@@ -389,6 +477,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		Status:                "active",
 		SupportedVerdicts:     []string{string(core.VerdictProven), string(core.VerdictDenied), string(core.VerdictUnprovable)},
 		QueryCapabilities:     caps,
+		RequiredInputs:        reqInputs,
 		ProhibitionPredicates: prohibs,
 		ExpectedOutcomes:      in.ExpectedOutcomes,
 		HonestyBoundary:       honesty,
@@ -432,16 +521,18 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	}
 
 	if err := s.savePublishedOfferPolicy(PublishedOfferPolicy{
-		OfferID:          offer.ID,
-		Shard:            sh,
-		MaxPublicTier:    maxTier,
-		VerdictPriceSats: offer.VerdictPriceSats,
-		RulesRoot:        offer.RulesRoot,
-		PolicyRoot:       offer.PolicyRoot,
-		ABoxMode:         offer.ABoxMode,
-		HubURL:           hubURL,
-		Version:          offer.Version,
-		PublishedAt:      now,
+		OfferID:                offer.ID,
+		Shard:                  sh,
+		MaxPublicTier:          maxTier,
+		VerdictPriceSats:       offer.VerdictPriceSats,
+		RulesRoot:              offer.RulesRoot,
+		PolicyRoot:             offer.PolicyRoot,
+		ABoxMode:               offer.ABoxMode,
+		HubURL:                 hubURL,
+		TunnelMode:             tunnelMode,
+		AllowedInputPredicates: allowedInputPreds,
+		Version:                offer.Version,
+		PublishedAt:            now,
 	}); err != nil {
 		return nil, err
 	}
@@ -624,6 +715,10 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		return nil, err
 	}
 
+	allowedBuyerInputs := make(map[string]bool, len(offer.RequiredInputs))
+	for _, ri := range offer.RequiredInputs {
+		allowedBuyerInputs[fmt.Sprintf("%s/%d", ri.Predicate, ri.Arity)] = true
+	}
 	adjPayload := map[string]any{
 		"shard":                offer.Shard,
 		"queryAtom":            strings.TrimSpace(in.QueryAtom),
@@ -631,7 +726,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		"exportBundle":         true,
 	}
 	if len(in.QueryFacts) > 0 {
-		validatedFacts, vfErr := validateCallerQueryFacts(in.QueryFacts)
+		validatedFacts, vfErr := validateCallerQueryFactsWithAllowlist(in.QueryFacts, allowedBuyerInputs)
 		if vfErr != nil {
 			return nil, vfErr
 		}
@@ -759,6 +854,471 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		BundleVerification: vRes,
 		AdjudicationResult: &adjRes,
 	}, nil
+}
+
+// QueryPaidOfferBatchItem is one query in a multi-query Atomic Batch-402 request.
+type QueryPaidOfferBatchItem struct {
+	QueryAtom            string   `json:"queryAtom"`
+	ProhibitionQueryAtom string   `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts           []string `json:"queryFacts,omitempty"`
+}
+
+// QueryPaidOfferBatchInput evaluates 1..32 queries against an external Hub offer in ONE HTTP call and ONE BRC-105 BSV TX.
+type QueryPaidOfferBatchInput struct {
+	HubURL       string                    `json:"hubUrl"`
+	OfferID      string                    `json:"offerId"`
+	Queries      []QueryPaidOfferBatchItem `json:"queries"`
+	MaxPriceSats uint64                    `json:"maxPriceSats"`
+	PayBRC105    BRC105PayHeaderFunc       `json:"-"`
+}
+
+// QueryPaidOfferBatchResult returns all offline-verified verdicts for an Atomic Batch-402 call.
+type QueryPaidOfferBatchResult struct {
+	OfferID          string                  `json:"offerId"`
+	HubURL           string                  `json:"hubUrl"`
+	ProviderPubHex   string                  `json:"providerPubHex"`
+	Shard            string                  `json:"shard"`
+	Count            int                     `json:"count"`
+	TotalPaidSats    uint64                  `json:"totalPaidSats"`
+	PaidTxID         string                  `json:"paidTxid,omitempty"`
+	IdempotentReplay bool                    `json:"idempotentReplay,omitempty"`
+	ABoxMode         string                  `json:"aboxMode"`
+	Results          []*QueryPaidOfferResult `json:"results"`
+}
+
+// QueryPaidHubOfferBatch executes an atomic multi-query BRC-105 HTTP 402 adjudication against
+// `<offer.AdjudicateURL>/batch` using ONE HTTP payment roundtrip and ONE BSV transaction,
+// verifying EVERY returned AuditBundle + RulesRoot offline before returning.
+func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferBatchInput) (*QueryPaidOfferBatchResult, error) {
+	if s == nil || s.port == nil {
+		return nil, errors.New("memory: chain port required")
+	}
+	if len(in.Queries) == 0 || len(in.Queries) > 32 {
+		return nil, fmt.Errorf("memory: paid batch adjudication requires 1..32 queries (got %d)", len(in.Queries))
+	}
+	offer, err := s.FetchHubOfferManifest(ctx, in.HubURL, in.OfferID)
+	if err != nil {
+		return nil, err
+	}
+	if reason, tripped := s.IsOfferProviderTripped(offer.ProviderPubHex); tripped {
+		return nil, fmt.Errorf("%w (%s)", ErrOfferProviderTripped, reason)
+	}
+	expectedTotal := offer.VerdictPriceSats * uint64(len(in.Queries))
+	if expectedTotal > in.MaxPriceSats {
+		return nil, fmt.Errorf("%w (batch of %d requires %d sats > buyer cap %d sats)", ErrOfferPriceExceedsCap, len(in.Queries), expectedTotal, in.MaxPriceSats)
+	}
+	batchURL := strings.TrimRight(strings.TrimSpace(offer.AdjudicateURL), "/") + "/batch"
+	if err := hub.ValidateOfferEndpointURL(batchURL, s.port.Network()); err != nil {
+		return nil, err
+	}
+
+	allowedBuyerInputs := make(map[string]bool, len(offer.RequiredInputs))
+	for _, ri := range offer.RequiredInputs {
+		allowedBuyerInputs[fmt.Sprintf("%s/%d", ri.Predicate, ri.Arity)] = true
+	}
+	wireQueries := make([]map[string]any, 0, len(in.Queries))
+	for i, q := range in.Queries {
+		qa := strings.TrimSpace(q.QueryAtom)
+		if qa == "" {
+			return nil, fmt.Errorf("memory: batch queries[%d] missing queryAtom", i)
+		}
+		item := map[string]any{
+			"queryAtom": qa,
+		}
+		if pq := strings.TrimSpace(q.ProhibitionQueryAtom); pq != "" {
+			item["prohibitionQueryAtom"] = pq
+		}
+		if len(q.QueryFacts) > 0 {
+			vf, vfErr := validateCallerQueryFactsWithAllowlist(q.QueryFacts, allowedBuyerInputs)
+			if vfErr != nil {
+				return nil, fmt.Errorf("memory: batch queries[%d]: %w", i, vfErr)
+			}
+			item["queryFacts"] = vf
+		}
+		wireQueries = append(wireQueries, item)
+	}
+	reqBytes, err := json.Marshal(map[string]any{
+		"shard":        offer.Shard,
+		"queries":      wireQueries,
+		"exportBundle": true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	qSum := sha256.Sum256(reqBytes)
+	qHash := hex.EncodeToString(qSum[:])
+
+	client := s.hubPackHTTPClient(20 * time.Second)
+	doCall := func(brc105Header string) (*http.Response, []byte, error) {
+		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, batchURL, bytes.NewReader(reqBytes))
+		if rErr != nil {
+			return nil, nil, rErr
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if brc105Header != "" {
+			req.Header.Set("x-bsv-payment", brc105Header)
+		}
+		resp, dErr := client.Do(req)
+		if dErr != nil {
+			return nil, nil, dErr
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		return resp, b, nil
+	}
+
+	resp, respBody, err := doCall("")
+	if err != nil {
+		return nil, fmt.Errorf("memory: call provider batch adjudicate: %w", err)
+	}
+	var paidSats uint64
+	if resp.StatusCode == http.StatusPaymentRequired {
+		reqSats, _ := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-required")), 10, 64)
+		if reqSats == 0 {
+			reqSats = expectedTotal
+		}
+		if reqSats > in.MaxPriceSats {
+			return nil, fmt.Errorf("%w (provider 402 requested %d sats > buyer cap %d sats)", ErrOfferPriceExceedsCap, reqSats, in.MaxPriceSats)
+		}
+		payee := strings.ToLower(strings.TrimSpace(resp.Header.Get("x-bsv-payment-payee")))
+		if payee == "" {
+			payee = strings.ToLower(strings.TrimSpace(resp.Header.Get("x-nektar-payee-pubkey")))
+		}
+		if payee != "" && !strings.EqualFold(payee, offer.PayeePubHex) {
+			return nil, fmt.Errorf("%w (402 payee=%s, manifest payee=%s)", ErrOfferPayeeMismatch, payee, offer.PayeePubHex)
+		}
+		if in.PayBRC105 == nil {
+			return nil, errors.New("memory: BRC-105 payment builder callback required for paid batch offer")
+		}
+		memo := fmt.Sprintf("batch:%s|%s|%s", offer.ID, offer.RulesRoot[:16], qHash[:16])
+		payHdr, pErr := in.PayBRC105(ctx, offer.PayeePubHex, reqSats, memo)
+		if pErr != nil {
+			return nil, fmt.Errorf("memory: build BRC-105 batch payment: %w", pErr)
+		}
+		resp, respBody, err = doCall(payHdr)
+		if err != nil {
+			return nil, fmt.Errorf("memory: paid provider batch adjudicate call: %w", err)
+		}
+		paidSats = reqSats
+		if ps, pErr := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-paid")), 10, 64); pErr == nil && ps > 0 {
+			paidSats = ps
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("memory: provider batch returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+
+	var batchRes AdjudicateBatchResult
+	if err := json.Unmarshal(respBody, &batchRes); err != nil {
+		s.TripOfferProvider(offer.ProviderPubHex, "malformed batch adjudicate response JSON")
+		return nil, fmt.Errorf("memory: decode provider batch adjudicate response: %w", err)
+	}
+	if len(batchRes.Results) != len(in.Queries) {
+		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch count mismatch: got %d want %d", len(batchRes.Results), len(in.Queries)))
+		return nil, fmt.Errorf("memory: provider returned %d batch results (expected %d)", len(batchRes.Results), len(in.Queries))
+	}
+
+	paidTxID := strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid"))
+	idempReplay := strings.EqualFold(resp.Header.Get("x-bsv-payment-idempotent-replay"), "true")
+	perQueryPaid := paidSats / uint64(len(in.Queries))
+	verifiedItems := make([]*QueryPaidOfferResult, 0, len(batchRes.Results))
+
+	for i, adjRes := range batchRes.Results {
+		if adjRes == nil || adjRes.Bundle == nil {
+			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("missing AuditBundle in batch item[%d]", i))
+			return nil, fmt.Errorf("memory: provider omitted required AuditBundle for batch item[%d]", i)
+		}
+		vRes, vErr := verifycore.VerifyAuditBundle(ctx, adjRes.Bundle, verifycore.AuditVerifyOptions{
+			OfflineStructural:    true,
+			AllowUnanchored:      true,
+			TrustedPolicyDAGRoot: offer.PolicyRoot,
+			ExpectedGenesisPub:   offer.ProviderPubHex,
+		})
+		if vErr != nil || vRes == nil || !vRes.OK {
+			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] AuditBundle verification failed: %v", i, vErr))
+			return nil, fmt.Errorf("memory: paid batch[%d] AuditBundle failed offline verification: err=%v res=%+v", i, vErr, vRes)
+		}
+		tr := adjRes.Bundle.Adjudication
+		if tr == nil || !strings.EqualFold(tr.RulesRoot, offer.RulesRoot) {
+			gotRoot := ""
+			if tr != nil {
+				gotRoot = tr.RulesRoot
+			}
+			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] rulesRoot mismatch: got %s want %s", i, gotRoot, offer.RulesRoot))
+			return nil, fmt.Errorf("%w (batch[%d] got rulesRoot=%s, hub manifest pinned=%s)", ErrOfferRulesRootMismatch, i, gotRoot, offer.RulesRoot)
+		}
+		if offer.ABoxMode == "pinned" && !strings.EqualFold(tr.ABoxRoot, offer.ABoxRoot) {
+			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] pinned aboxRoot mismatch", i))
+			return nil, fmt.Errorf("%w (batch[%d] pinned aboxRoot mismatch)", ErrOfferRulesRootMismatch, i)
+		}
+		if offer.ABoxMode == "anchored_tip" && tr.SignerPub != "" && !strings.EqualFold(tr.SignerPub, offer.ProviderPubHex) {
+			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] transition signerPub mismatch", i))
+			return nil, fmt.Errorf("%w (batch[%d] transition signerPub mismatch)", ErrOfferRulesRootMismatch, i)
+		}
+		verifiedItems = append(verifiedItems, &QueryPaidOfferResult{
+			OfferID:            offer.ID,
+			HubURL:             in.HubURL,
+			ProviderPubHex:     offer.ProviderPubHex,
+			Shard:              offer.Shard,
+			QueryAtom:          in.Queries[i].QueryAtom,
+			Verdict:            adjRes.Verdict,
+			ReceiptToken:       adjRes.ReceiptToken,
+			VerifyURL:          adjRes.VerifyURL,
+			PaidSats:           perQueryPaid,
+			PaidTxID:           paidTxID,
+			IdempotentReplay:   idempReplay,
+			VerifiedOffline:    true,
+			RulesRootMatched:   true,
+			ABoxMode:           offer.ABoxMode,
+			BundleVerification: vRes,
+			AdjudicationResult: adjRes,
+		})
+	}
+
+	return &QueryPaidOfferBatchResult{
+		OfferID:          offer.ID,
+		HubURL:           in.HubURL,
+		ProviderPubHex:   offer.ProviderPubHex,
+		Shard:            offer.Shard,
+		Count:            len(verifiedItems),
+		TotalPaidSats:    paidSats,
+		PaidTxID:         paidTxID,
+		IdempotentReplay: idempReplay,
+		ABoxMode:         offer.ABoxMode,
+		Results:          verifiedItems,
+	}, nil
+}
+
+// extractSecretPredicatesAboveTier collects every predicate symbol appearing in facts or rules
+// strictly above maxPublicTier so Track 4 AST requiredInputs[] NEVER leaks a secret Tier-80 predicate name.
+func extractSecretPredicatesAboveTier(facts []LawBookFactItem, rules []LawBookRuleItem, maxPublicTier int) map[string]bool {
+	secret := make(map[string]bool)
+	for _, f := range facts {
+		if f.Tier <= maxPublicTier {
+			continue
+		}
+		for _, raw := range f.Atoms {
+			if a, ok := reasoning.ParseGroundFact(raw); ok {
+				secret[a.Predicate.Symbol] = true
+			}
+		}
+	}
+	for _, r := range rules {
+		if r.Tier <= maxPublicTier {
+			continue
+		}
+		for _, rawClause := range r.Clauses {
+			clean := strings.TrimSpace(rawClause)
+			if clean == "" {
+				continue
+			}
+			if !strings.HasSuffix(clean, ".") {
+				clean += "."
+			}
+			u, err := parse.Unit(strings.NewReader(clean + "\n"))
+			if err != nil {
+				continue
+			}
+			for _, cl := range u.Clauses {
+				secret[cl.Head.Predicate.Symbol] = true
+				for _, prem := range cl.Premises {
+					switch p := prem.(type) {
+					case ast.Atom:
+						if !strings.HasPrefix(p.Predicate.Symbol, ":") {
+							secret[p.Predicate.Symbol] = true
+						}
+					case ast.NegAtom:
+						if !strings.HasPrefix(p.Atom.Predicate.Symbol, ":") {
+							secret[p.Atom.Predicate.Symbol] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	return secret
+}
+
+// extractExplicitCallerInputPredsFromFacts parses committed public `caller_input_pred("<pred>", <arity>)` facts.
+func extractExplicitCallerInputPredsFromFacts(facts []LawBookFactItem, maxPublicTier int, secretPreds map[string]bool) map[string]bool {
+	declared := make(map[string]bool)
+	for _, f := range facts {
+		if f.Tier > maxPublicTier {
+			continue
+		}
+		for _, raw := range f.Atoms {
+			a, ok := reasoning.ParseGroundFact(raw)
+			if !ok || a.Predicate.Symbol != "caller_input_pred" || len(a.Args) != 2 {
+				continue
+			}
+			predName := unquoteMangleStr(a.Args[0].String())
+			arityVal, err := strconv.Atoi(strings.TrimSpace(a.Args[1].String()))
+			if err != nil || arityVal <= 0 || arityVal > 16 || predName == "" {
+				continue
+			}
+			if isReservedOrProhibitionPred(predName) || secretPreds[predName] {
+				continue
+			}
+			declared[fmt.Sprintf("%s/%d", predName, arityVal)] = true
+		}
+	}
+	return declared
+}
+
+// extractPublicRequiredInputs deterministically extracts buyer-injectable queryFact schemas from
+// public Rulebook AST clauses (Tier <= maxPublicTier).
+// Security invariant: ONLY positive premises (never negated `!p`) matching explicit caller-input
+// prefixes (`input_`, `req_`, `case_`) OR explicitly shard-declared `caller_input_pred("<pred>", <arity>)`
+// facts are admitted — preventing "empty ABox" privilege escalation on internal predicates like
+// `approved_by_cfo/1` or `!sanctioned/1`, and strictly excluding all Tier > maxPublicTier predicates.
+func extractPublicRequiredInputs(facts []LawBookFactItem, rules []LawBookRuleItem, maxPublicTier int) ([]hub.InputFactSpec, []string) {
+	secretPreds := extractSecretPredicatesAboveTier(facts, rules, maxPublicTier)
+	explicitDeclared := extractExplicitCallerInputPredsFromFacts(facts, maxPublicTier, secretPreds)
+
+	publicHeads := make(map[string]bool)
+	var publicClauses []ast.Clause
+	for _, item := range rules {
+		if item.Tier > maxPublicTier {
+			continue
+		}
+		for _, rawClause := range item.Clauses {
+			clean := strings.TrimSpace(rawClause)
+			if clean == "" {
+				continue
+			}
+			if !strings.HasSuffix(clean, ".") {
+				clean += "."
+			}
+			u, err := parse.Unit(strings.NewReader(clean + "\n"))
+			if err != nil {
+				continue
+			}
+			for _, cl := range u.Clauses {
+				publicHeads[fmt.Sprintf("%s/%d", cl.Head.Predicate.Symbol, cl.Head.Predicate.Arity)] = true
+				publicClauses = append(publicClauses, cl)
+			}
+		}
+	}
+
+	specsByKey := make(map[string]hub.InputFactSpec)
+	for _, cl := range publicClauses {
+		numericVars := make(map[string]bool)
+		for _, prem := range cl.Premises {
+			if a, ok := prem.(ast.Atom); ok {
+				switch a.Predicate.Symbol {
+				case ":lt", ":le", ":gt", ":ge":
+					for _, arg := range a.Args {
+						if v, okV := arg.(ast.Variable); okV {
+							numericVars[v.Symbol] = true
+						}
+					}
+				}
+			}
+		}
+		// Walk ONLY positive ast.Atom premises (NEVER ast.NegAtom!).
+		for _, prem := range cl.Premises {
+			a, ok := prem.(ast.Atom)
+			if !ok {
+				continue
+			}
+			pred := a.Predicate.Symbol
+			arity := len(a.Args)
+			if arity == 0 || isReservedOrProhibitionPred(pred) || secretPreds[pred] {
+				continue
+			}
+			key := fmt.Sprintf("%s/%d", pred, arity)
+			if publicHeads[key] {
+				continue
+			}
+			if !isCallerInputPrefixPred(pred) && !explicitDeclared[key] {
+				continue
+			}
+			spec, exists := specsByKey[key]
+			if !exists {
+				spec = hub.InputFactSpec{
+					Predicate: pred,
+					Arity:     arity,
+					ArgNames:  make([]string, arity),
+					ArgTypes:  make([]string, arity),
+				}
+				for i := range arity {
+					spec.ArgNames[i] = fmt.Sprintf("Arg%d", i+1)
+					spec.ArgTypes[i] = "string"
+				}
+			}
+			for i, arg := range a.Args {
+				switch v := arg.(type) {
+				case ast.Variable:
+					if v.Symbol != "_" && (spec.ArgNames[i] == "" || strings.HasPrefix(spec.ArgNames[i], "Arg")) {
+						spec.ArgNames[i] = v.Symbol
+					}
+					if numericVars[v.Symbol] {
+						spec.ArgTypes[i] = "int64"
+					}
+				case ast.Constant:
+					if v.Type == ast.NumberType {
+						spec.ArgTypes[i] = "int64"
+					}
+				}
+			}
+			specsByKey[key] = spec
+		}
+	}
+
+	// Ensure explicitly declared caller_input_pred facts also appear even if a rule matched constants only.
+	for key := range explicitDeclared {
+		if _, exists := specsByKey[key]; exists || publicHeads[key] {
+			continue
+		}
+		parts := strings.Split(key, "/")
+		if len(parts) != 2 {
+			continue
+		}
+		arity, _ := strconv.Atoi(parts[1])
+		if arity <= 0 {
+			continue
+		}
+		argNames := make([]string, arity)
+		argTypes := make([]string, arity)
+		for i := range arity {
+			argNames[i] = fmt.Sprintf("Arg%d", i+1)
+			argTypes[i] = "string"
+		}
+		specsByKey[key] = hub.InputFactSpec{
+			Predicate: parts[0],
+			Arity:     arity,
+			ArgNames:  argNames,
+			ArgTypes:  argTypes,
+		}
+	}
+
+	keys := make([]string, 0, len(specsByKey))
+	for k := range specsByKey {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	specs := make([]hub.InputFactSpec, 0, len(keys))
+	allowedList := make([]string, 0, len(keys))
+	for _, k := range keys {
+		sp := specsByKey[k]
+		exampleArgs := make([]string, sp.Arity)
+		for i := range sp.Arity {
+			if sp.ArgTypes[i] == "int64" {
+				exampleArgs[i] = "100"
+			} else {
+				lbl := strings.ToLower(sp.ArgNames[i])
+				if lbl == "" {
+					lbl = fmt.Sprintf("val_%d", i+1)
+				}
+				exampleArgs[i] = strconv.Quote(lbl + "_1")
+			}
+		}
+		sp.ExampleAtom = fmt.Sprintf("%s(%s)", sp.Predicate, strings.Join(exampleArgs, ", "))
+		specs = append(specs, sp)
+		allowedList = append(allowedList, k)
+	}
+	return specs, allowedList
 }
 
 func extractPublicQueryCapabilities(rules []LawBookRuleItem, maxPublicTier int, lang string) ([]hub.QueryCapability, []string) {

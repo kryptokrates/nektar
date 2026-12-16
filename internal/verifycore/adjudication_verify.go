@@ -166,7 +166,11 @@ func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle,
 			return fmt.Errorf("AuditBundle AdjudicationTransition.DerivationDigest mismatch (%s != %s)", adj.DerivationDigest, wantDigest)
 		}
 	}
-	if len(bundle.AdjudicationChain) > 0 {
+	if adj.Detached {
+		if len(bundle.AdjudicationChain) > 0 {
+			return errors.New("AuditBundle detached zero-retention transition must not carry a stateful AdjudicationChain")
+		}
+	} else if len(bundle.AdjudicationChain) > 0 {
 		headQ, err := core.VerifyAdjudicationChain(bundle.AdjudicationChain, bundle.Receipt.IssuerPub)
 		if err != nil {
 			return fmt.Errorf("AuditBundle AdjudicationChain invalid: %w", err)

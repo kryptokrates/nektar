@@ -158,6 +158,10 @@ type App struct {
 
 	auth104      *auth104.Server
 	payMu        sync.Mutex
+	externalAdjudicateHandler      http.Handler
+	externalAdjudicateBatchHandler http.Handler
+	tunnelMu                       sync.Mutex
+	offerTunnels                   map[string]context.CancelFunc
 	payeeClaims  *payee.Claims
 	sessionAudit *bstack.SessionAuditWriter
 }
@@ -366,6 +370,17 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 		})
 	}
 	app.handler = app.buildMux()
+	if tb != nil {
+		tb.SetEnsureOfferTunnel(app.EnsureOfferTunnel)
+	}
+	// Auto-reconnect outbound Hub reverse-tunnels for any locally published tunnel-mode offers.
+	if mem != nil {
+		for _, pol := range mem.ListPublishedOfferPolicies() {
+			if pol.TunnelMode && strings.TrimSpace(pol.HubURL) != "" {
+				app.EnsureOfferTunnel(pol.HubURL)
+			}
+		}
+	}
 	return app, nil
 }
 
@@ -451,17 +466,24 @@ func BuildStatus(ctx context.Context, mem *memory.Service) map[string]any {
 	shards, _ := mem.ListUserShards() //nolint:contextcheck // memory.Service.ListUserShards has no context parameter
 	addr, _ := mem.Chain().FundAddress()
 	h, _ := mem.Chain().HeightCached(ctx)
+	bal, _ := mem.Chain().Balance(ctx)
 	spentToday, maxDay, maxFee, txCount := mem.Chain().SpendGuard().Stats()
 	return map[string]any{
-		"version":     buildinfo.CleanVersion(),
-		"runtime":     "go-single-binary",
-		"network":     mem.Chain().Network(),
-		"height":      h,
-		"identityPub": mem.Chain().IdentityPubHex(),
-		"fundAddress": addr,
-		"balanceSats": mem.Chain().BalanceSats(), //nolint:contextcheck // chain.Port.BalanceSats has no context parameter
-		"utxos":       mem.Chain().UTXOCount(),   //nolint:contextcheck // chain.Port.UTXOCount has no context parameter
-		"killSwitch":  killSwitchActive(mem),
+		"version":          buildinfo.CleanVersion(),
+		"runtime":          "go-single-binary",
+		"network":          mem.Chain().Network(),
+		"height":           h,
+		"identityPub":      mem.Chain().IdentityPubHex(),
+		"fundAddress":      addr,
+		"balanceSats":      bal.SpendableSats,
+		"totalSats":        bal.TotalSats,
+		"confirmedSats":    bal.ConfirmedSats,
+		"unprovenSats":     bal.UnprovenSats,
+		"depthCappedSats":  bal.DepthCappedSats,
+		"depthCappedCount": bal.DepthCappedCount,
+		"maxUnprovenDepth": bal.MaxUnprovenDepth,
+		"utxos":            bal.SpendableCount,
+		"killSwitch":       killSwitchActive(mem),
 		"spendGuard": map[string]any{
 			"spentToday": spentToday,
 			"maxPerDay":  maxDay,

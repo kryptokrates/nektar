@@ -40,9 +40,10 @@ type Toolbox struct {
 	profile       string // "judge" (5 Glass Wall tools default) | "strict-readonly" | "memory" | "agent" | "operator"
 	capEnforcer   *capmanifest.Enforcer
 	httpClient    *http.Client
-	dataDir       string
-	sessionAudit *bstack.SessionAuditWriter
-	mu           sync.RWMutex
+	dataDir           string
+	sessionAudit      *bstack.SessionAuditWriter
+	ensureOfferTunnel func(hubURL string)
+	mu                sync.RWMutex
 }
 
 func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
@@ -70,6 +71,29 @@ func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node,
 }
 
 func (tb *Toolbox) Profile() string { return tb.profile }
+
+// SetEnsureOfferTunnel attaches the App reverse-tunnel activator so MCP publish_offer / deploy_rulebook
+// immediately open an outbound SSE tunnel when TunnelMode is enabled.
+func (tb *Toolbox) SetEnsureOfferTunnel(fn func(hubURL string)) {
+	if tb == nil {
+		return
+	}
+	tb.mu.Lock()
+	tb.ensureOfferTunnel = fn
+	tb.mu.Unlock()
+}
+
+func (tb *Toolbox) triggerOfferTunnel(hubURL string) {
+	if tb == nil || strings.TrimSpace(hubURL) == "" {
+		return
+	}
+	tb.mu.RLock()
+	fn := tb.ensureOfferTunnel
+	tb.mu.RUnlock()
+	if fn != nil {
+		fn(hubURL)
+	}
+}
 
 // CapabilityEnforcer returns the active build-pinned BRC-179 enforcer.
 func (tb *Toolbox) CapabilityEnforcer() *capmanifest.Enforcer {

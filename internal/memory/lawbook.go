@@ -307,6 +307,7 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 	if err != nil {
 		return nil, err
 	}
+	s.InvalidateCompiledShardCache(shard)
 	anchorTxID := ""
 	if in.Anchor {
 		if batch, aErr := s.AnchorShard(ctx, shard); aErr == nil && batch != nil {
@@ -473,6 +474,7 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 	if err != nil {
 		return nil, err
 	}
+	s.InvalidateCompiledShardCache(shard)
 	anchorTxID := ""
 	if in.Anchor {
 		if batch, aErr := s.AnchorShard(ctx, shard); aErr == nil && batch != nil {

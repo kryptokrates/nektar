@@ -118,20 +118,25 @@ type MCPAdjudicateInput struct {
 }
 
 type MCPLedgerInput struct {
-	Action             string                       `json:"action" jsonschema:"state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get|publish_offer|discover_offers|offer_manifest|revoke_offer"`
+	Action             string                       `json:"action" jsonschema:"state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
 	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
-	HubURL             string                       `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, or revoke_offer"`
-	OfferID            string                       `json:"offerId,omitempty" jsonschema:"Offer identifier for publish_offer, offer_manifest, or revoke_offer"`
-	Title              string                       `json:"title,omitempty" jsonschema:"Human-readable offer title for publish_offer"`
-	Summary            string                       `json:"summary,omitempty" jsonschema:"Short description of what the pay-per-use Rulebook validates (publish_offer)"`
-	Category           string                       `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer)"`
-	AdjudicateURL      string                       `json:"adjudicateUrl,omitempty" jsonschema:"Provider's public POST /v1/adjudicate endpoint URL for publish_offer"`
+	HubURL             string                       `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, revoke_offer, or deploy_rulebook"`
+	OfferID            string                       `json:"offerId,omitempty" jsonschema:"Offer identifier for publish_offer, offer_manifest, revoke_offer, or deploy_rulebook"`
+	Title              string                       `json:"title,omitempty" jsonschema:"Human-readable offer title for publish_offer or deploy_rulebook"`
+	Summary            string                       `json:"summary,omitempty" jsonschema:"Short description of what the pay-per-use Rulebook validates (publish_offer or deploy_rulebook)"`
+	Category           string                       `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer or deploy_rulebook)"`
+	AdjudicateURL      string                       `json:"adjudicateUrl,omitempty" jsonschema:"Optional public POST /v1/adjudicate URL (omit or set tunnel=true to auto-relay via Hub outbound reverse-tunnel)"`
+	Tunnel             bool                         `json:"tunnel,omitempty" jsonschema:"Enable NAT-traversal outbound SSE reverse-tunnel via hubUrl (no public HTTPS server needed)"`
 	MaxPublicTier      int                          `json:"maxPublicTier,omitempty" jsonschema:"Highest CLKA clearance tier reachable by external paid callers (default: 25; higher tiers stay cryptographically unreachable)"`
-	VerdictPriceSats   uint64                       `json:"verdictPriceSats,omitempty" jsonschema:"Satoshis charged per BRC-105 paid verdict (publish_offer)"`
-	ABoxMode           string                       `json:"aboxMode,omitempty" jsonschema:"pinned | anchored_tip (default: anchored_tip) for publish_offer"`
-	TTLSeconds         int64                        `json:"ttlSeconds,omitempty" jsonschema:"Optional offer validity window in seconds (publish_offer)"`
-	ExpectedOutcomes   []hub.ExpectedVerdictSpec    `json:"expectedOutcomes,omitempty" jsonschema:"Optional documented example queries and expected verdicts in the signed Capability Manifest (publish_offer)"`
+	VerdictPriceSats   uint64                       `json:"verdictPriceSats,omitempty" jsonschema:"Satoshis charged per BRC-105 paid verdict (publish_offer or deploy_rulebook)"`
+	ABoxMode           string                       `json:"aboxMode,omitempty" jsonschema:"pinned | anchored_tip (default: anchored_tip) for publish_offer or deploy_rulebook"`
+	TTLSeconds         int64                        `json:"ttlSeconds,omitempty" jsonschema:"Optional offer validity window in seconds (publish_offer or deploy_rulebook)"`
+	ExpectedOutcomes   []hub.ExpectedVerdictSpec    `json:"expectedOutcomes,omitempty" jsonschema:"Optional documented example queries and expected verdicts in the signed Capability Manifest"`
 	Lang               string                       `json:"lang,omitempty" jsonschema:"Optional language for plain-language capability summaries (en|de)"`
+	FactEntries        []MCPAssertFactEntry         `json:"factEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier ground fact groups pre-validated and committed atomically"`
+	RuleEntries        []MCPCommitRuleEntry         `json:"ruleEntries,omitempty" jsonschema:"For action=deploy_rulebook: multi-tier stratified Horn clauses pre-validated and committed atomically"`
+	PublishOffer       bool                         `json:"publishOffer,omitempty" jsonschema:"For action=deploy_rulebook: also sign and publish Hub Capability Manifest in the same call"`
+	AnchorAfter        bool                         `json:"anchorAfter,omitempty" jsonschema:"For action=deploy_rulebook: anchor shard on BSV after committing facts and rules"`
 	Async              bool                         `json:"async,omitempty" jsonschema:"For action=anchor: start anchoring asynchronously and return immediately"`
 	IncludeTransitions bool                         `json:"includeTransitions,omitempty" jsonschema:"For action=anchor or action=state: include decision transition history inline"`
 	Predicates         []string                     `json:"predicates,omitempty" jsonschema:"Optional predicate filter for action=instance_dag"`
@@ -357,6 +362,7 @@ type MCPAdjudicateCompactResult struct {
 	VerifyURL            string                    `json:"verifyUrl,omitempty"`
 	ReceiptVerifiedLocal bool                      `json:"receiptVerifiedLocal,omitempty"`
 	AnchorStatus         string                    `json:"anchorStatus,omitempty"`
+	Finality             string                    `json:"finality,omitempty"`
 	DerivedAtom          string                    `json:"derivedAtom,omitempty"`
 	RuleText             string                    `json:"ruleText,omitempty"`
 	DerivedTier          int                       `json:"derivedTier"`
@@ -399,6 +405,7 @@ func compactAdjudicateResult(r *memory.AdjudicateResult, includeTruthNote bool) 
 		VerifyURL:            r.VerifyURL,
 		ReceiptVerifiedLocal: r.ReceiptVerifiedLocal,
 		AnchorStatus:         r.AnchorStatus,
+		Finality:             r.Finality,
 		DerivedTier:          r.DerivedTier,
 		TransitionID:         r.Transition.ID,
 		AnchorTxID:           r.Transition.AnchorTxID,
@@ -461,38 +468,46 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 		if len(in.Queries) > 32 {
 			return nil, fmt.Errorf("adjudicate paid batch supports at most 32 queries (got %d)", len(in.Queries))
 		}
-		results := make([]MCPAdjudicateCompactResult, 0, len(in.Queries))
-		var totalPaid uint64
-		shardName := ""
-		for i, q := range in.Queries {
+		batchItems := make([]memory.QueryPaidOfferBatchItem, 0, len(in.Queries))
+		for _, q := range in.Queries {
 			qFacts := q.QueryFacts
 			if len(qFacts) == 0 && len(in.QueryFacts) > 0 {
 				qFacts = in.QueryFacts
 			}
-			pr, err := tb.mem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
-				HubURL:               hubURL,
-				OfferID:              offerID,
+			batchItems = append(batchItems, memory.QueryPaidOfferBatchItem{
 				QueryAtom:            q.QueryAtom,
 				ProhibitionQueryAtom: q.ProhibitionQueryAtom,
 				QueryFacts:           qFacts,
-				MaxPriceSats:         maxPrice,
-				PayBRC105:            payFn,
 			})
-			if err != nil {
-				return nil, fmt.Errorf("adjudicate paid offer query[%d] (%s): %w", i, q.QueryAtom, err)
-			}
-			shardName = pr.Shard
-			totalPaid += pr.PaidSats
+		}
+		batchCap := maxPrice
+		if in.MaxPriceSats == 0 {
+			batchCap = maxPrice * uint64(len(batchItems))
+		}
+		br, err := tb.mem.QueryPaidHubOfferBatch(ctx, memory.QueryPaidOfferBatchInput{
+			HubURL:       hubURL,
+			OfferID:      offerID,
+			Queries:      batchItems,
+			MaxPriceSats: batchCap,
+			PayBRC105:    payFn,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("adjudicate paid batch offer %q: %w", offerID, err)
+		}
+		results := make([]MCPAdjudicateCompactResult, 0, len(br.Results))
+		for _, pr := range br.Results {
 			results = append(results, toCompact(pr))
 		}
 		return map[string]any{
-			"hubUrl":        hubURL,
-			"offerId":       offerID,
-			"ledger":        shardName,
-			"count":         len(results),
-			"totalPaidSats": totalPaid,
-			"results":       results,
-			"truthNote":     reasoning.TruthNote,
+			"hubUrl":           hubURL,
+			"offerId":          offerID,
+			"ledger":           br.Shard,
+			"count":            len(results),
+			"totalPaidSats":    br.TotalPaidSats,
+			"paidTxid":         br.PaidTxID,
+			"idempotentReplay": br.IdempotentReplay,
+			"results":          results,
+			"truthNote":        reasoning.TruthNote,
 		}, nil
 	}
 
@@ -867,7 +882,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	case "automaton_get":
 		return tb.mem.GetAutomaton(in.AutomatonID)
 	case "publish_offer":
-		return tb.mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
 			HubURL:           in.HubURL,
 			OfferID:          in.OfferID,
 			Shard:            sh,
@@ -875,6 +890,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			Summary:          in.Summary,
 			Category:         in.Category,
 			AdjudicateURL:    in.AdjudicateURL,
+			Tunnel:           in.Tunnel,
 			MaxPublicTier:    in.MaxPublicTier,
 			VerdictPriceSats: in.VerdictPriceSats,
 			ABoxMode:         in.ABoxMode,
@@ -882,6 +898,15 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			ExpectedOutcomes: in.ExpectedOutcomes,
 			Lang:             in.Lang,
 		})
+		if err != nil {
+			return nil, err
+		}
+		if offer.TunnelMode && strings.TrimSpace(in.HubURL) != "" {
+			tb.triggerOfferTunnel(in.HubURL)
+		}
+		return offer, nil
+	case "deploy_rulebook":
+		return tb.execDeployRulebookAtomic(ctx, sh, in)
 	case "discover_offers":
 		hubs := []string{}
 		if u := strings.TrimSpace(in.HubURL); u != "" {
@@ -899,6 +924,193 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	default:
 		return nil, fmt.Errorf("unsupported ledger action %q", act)
 	}
+}
+
+// execDeployRulebookAtomic pre-validates EVERY fact atom and rule clause (syntax, determinism,
+// L0 prohibition monotonicity, and joint stratification across all tiers) strictly in memory
+// BEFORE writing a single record to SQLite, then commits facts, rules, optional Hub offer
+// (with auto reverse-tunnel when tunnel=true or adjudicateUrl==""), and optional BSV anchor in 1 call.
+func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, in MCPLedgerInput) (any, error) {
+	if err := requireOperatorForJudgeTool(ctx, "ledger"); err != nil {
+		return nil, err
+	}
+	if len(in.FactEntries) == 0 && len(in.RuleEntries) == 0 {
+		return nil, errors.New("deploy_rulebook requires at least one entry in factEntries or ruleEntries")
+	}
+	if len(in.FactEntries) > 32 || len(in.RuleEntries) > 32 {
+		return nil, errors.New("deploy_rulebook supports at most 32 factEntries and 32 ruleEntries")
+	}
+	if err := memory.ValidateShardName(shard, false); err != nil {
+		return nil, err
+	}
+
+	// Phase 1: Pure in-memory pre-validation of ALL factEntries and ALL ruleEntries (fail closed, zero partial writes!).
+	for i, fe := range in.FactEntries {
+		if fe.Tier < 0 || fe.Tier > 100 {
+			return nil, fmt.Errorf("deploy_rulebook pre-validation failed: factEntries[%d].tier %d out of range [0..100]", i, fe.Tier)
+		}
+		if len(fe.Atoms) == 0 && len(fe.Assertions) == 0 && strings.TrimSpace(fe.ILangSource) == "" {
+			return nil, fmt.Errorf("deploy_rulebook pre-validation failed: factEntries[%d] has no atoms/assertions", i)
+		}
+		for j, rawAtom := range fe.Atoms {
+			clean := strings.TrimSpace(rawAtom)
+			if clean == "" {
+				continue
+			}
+			if _, ok := reasoning.ParseGroundFact(clean); !ok {
+				return nil, fmt.Errorf("deploy_rulebook pre-validation failed: factEntries[%d].atoms[%d] is not a strict ground Mangle atom (%q)", i, j, clean)
+			}
+		}
+	}
+
+	preRulesByTier := make(map[int][]string)
+	for i, re := range in.RuleEntries {
+		if re.Tier < 0 || re.Tier > 100 {
+			return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d].tier %d out of range [0..100]", i, re.Tier)
+		}
+		if strings.EqualFold(strings.TrimSpace(re.Kind), "policy") {
+			continue
+		}
+		rawClauses := append([]string(nil), re.Rules...)
+		for _, ax := range re.Axioms {
+			compiled, err := reasoning.CompileAxiom(ax)
+			if err != nil {
+				return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d] axiom: %w", i, err)
+			}
+			rawClauses = append(rawClauses, compiled...)
+		}
+		if len(rawClauses) == 0 && strings.TrimSpace(re.ILangSource) == "" {
+			return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d] has no rules", i)
+		}
+		if len(rawClauses) > 0 {
+			normClauses := make([]string, 0, len(rawClauses))
+			for j, rc := range rawClauses {
+				c := strings.TrimSpace(rc)
+				if c == "" {
+					continue
+				}
+				if !strings.HasSuffix(c, ".") {
+					c += "."
+				}
+				if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{re.Tier: {c}}); err != nil {
+					return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d].rules[%d] invalid (%q): %w", i, j, rc, err)
+				}
+				normClauses = append(normClauses, c)
+			}
+			if err := reasoning.ValidateLatticeMonotonicity(re.Tier, nil, normClauses); err != nil {
+				return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d] monotonicity violation: %w", i, err)
+			}
+			preRulesByTier[re.Tier] = append(preRulesByTier[re.Tier], normClauses...)
+		}
+	}
+	if len(preRulesByTier) > 0 {
+		if _, err := reasoning.CompileTieredRulesDAG(preRulesByTier); err != nil {
+			return nil, fmt.Errorf("deploy_rulebook pre-validation failed: joint stratification/compilation error: %w", err)
+		}
+	}
+
+	// Phase 2: Commit validated facts & rules.
+	factCommits := make([]*memory.LawBookCommitResult, 0, len(in.FactEntries))
+	for i, fe := range in.FactEntries {
+		res, err := tb.mem.AssertFact(ctx, memory.AssertFactInput{
+			Shard:       shard,
+			Tier:        fe.Tier,
+			Domain:      fe.Domain,
+			Path:        fe.Path,
+			Atoms:       fe.Atoms,
+			Assertions:  fe.Assertions,
+			ILangSource: fe.ILangSource,
+			Annotation:  fe.Annotation,
+			Refines:     fe.Refines,
+			CodePins:    fe.CodePins,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("deploy_rulebook factEntries[%d]: %w", i, err)
+		}
+		factCommits = append(factCommits, res)
+	}
+
+	ruleCommits := make([]any, 0, len(in.RuleEntries))
+	for i, re := range in.RuleEntries {
+		if strings.EqualFold(strings.TrimSpace(re.Kind), "policy") {
+			dag, err := tb.mem.CommitPolicy(ctx, memory.CommitPolicyInput{
+				Name:        re.Name,
+				Rules:       re.Rules,
+				ILangSource: re.ILangSource,
+				Merge:       re.Merge,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("deploy_rulebook ruleEntries[%d] policy: %w", i, err)
+			}
+			ruleCommits = append(ruleCommits, map[string]any{"kind": "policy", "policyRoot": dag.RootHex(), "ruleCount": len(dag.Rules())})
+			continue
+		}
+		res, err := tb.mem.CommitRules(ctx, memory.CommitRulesInput{
+			Shard:       shard,
+			Tier:        re.Tier,
+			Domain:      re.Domain,
+			Path:        re.Path,
+			Rules:       re.Rules,
+			Axioms:      re.Axioms,
+			ILangSource: re.ILangSource,
+			Refines:     re.Refines,
+			CodePins:    re.CodePins,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("deploy_rulebook ruleEntries[%d]: %w", i, err)
+		}
+		ruleCommits = append(ruleCommits, res)
+	}
+
+	out := map[string]any{
+		"ok":          true,
+		"ledger":      shard,
+		"factCommits": factCommits,
+		"ruleCommits": ruleCommits,
+	}
+	if st, sErr := tb.mem.GetLawBookState(shard); sErr == nil && st != nil {
+		out["state"] = st
+	}
+
+	// Phase 3 (optional): Publish Hub offer & auto-open reverse-tunnel when requested.
+	if in.PublishOffer || (strings.TrimSpace(in.HubURL) != "" && in.VerdictPriceSats > 0) {
+		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+			HubURL:           in.HubURL,
+			OfferID:          in.OfferID,
+			Shard:            shard,
+			Title:            in.Title,
+			Summary:          in.Summary,
+			Category:         in.Category,
+			AdjudicateURL:    in.AdjudicateURL,
+			Tunnel:           in.Tunnel,
+			MaxPublicTier:    in.MaxPublicTier,
+			VerdictPriceSats: in.VerdictPriceSats,
+			ABoxMode:         in.ABoxMode,
+			TTLSeconds:       in.TTLSeconds,
+			ExpectedOutcomes: in.ExpectedOutcomes,
+			Lang:             in.Lang,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("deploy_rulebook publish_offer: %w", err)
+		}
+		if offer.TunnelMode && strings.TrimSpace(in.HubURL) != "" {
+			tb.triggerOfferTunnel(in.HubURL)
+		}
+		out["offer"] = offer
+	}
+
+	// Phase 4 (optional): Anchor shard on BSV.
+	if in.AnchorAfter {
+		batch, err := tb.mem.AnchorShardDedup(ctx, shard)
+		if err != nil {
+			return nil, fmt.Errorf("deploy_rulebook anchor: %w", err)
+		}
+		if batch != nil {
+			out["anchorTxid"] = batch.TxID
+			out["batchN"] = batch.N
+		}
+	}
+	return out, nil
 }
 
 func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error) {

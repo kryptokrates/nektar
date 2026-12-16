@@ -54,6 +54,7 @@ type Service struct {
 	optSigCooldown   map[string]time.Time
 	ownerKRMu        sync.Mutex
 	ownerKRCache     map[string]cachedOwnerKeyRing
+	shardCache       *compiledShardCache
 	anchorFlightMu   sync.Mutex
 	anchorInFlight   map[string]chan struct{}
 
@@ -122,6 +123,7 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		policyCommit:   pc,
 		policyDAG:      polDAG,
 		rules:          rules,
+		shardCache:     newCompiledShardCache(compiledShardCacheMaxEntries),
 		unattendedMode: base.UnattendedMode(),
 		db:             base.DB(),
 		port:           base.Chain(),

@@ -331,6 +331,9 @@ func (a *App) handleHubOfferPublish(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
+	if offer.TunnelMode && strings.TrimSpace(in.HubURL) != "" {
+		a.EnsureOfferTunnel(in.HubURL)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"offer": offer,

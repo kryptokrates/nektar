@@ -92,12 +92,18 @@ func cmdMCP(args []string) error {
 		}
 		return baseTok
 	}
+	pinDir := strings.TrimSpace(*dataDir)
+	if pinDir == "" {
+		pinDir = strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR"))
+	}
 	runBridge := func(info *server.DaemonInfo) error {
 		return server.RunStdioBridgeWithOptions(ctx, server.StdioBridgeOptions{
-			DaemonURL:       info.URL,
-			BearerToken:     resolveBridgeTok(info),
-			ExpectedNetwork: pinNet,
-			ResolveToken:    resolveBridgeTok, // re-derive per-client dock token after daemon restarts
+			DaemonURL:                info.URL,
+			BearerToken:              resolveBridgeTok(info),
+			ExpectedNetwork:          pinNet,
+			PinnedDataDir:            pinDir,
+			InitialDaemonFingerprint: server.DaemonFingerprint(info),
+			ResolveToken:             resolveBridgeTok, // re-derive per-client dock token after daemon restarts
 		}, os.Stdin, os.Stdout)
 	}
 	if !*direct {

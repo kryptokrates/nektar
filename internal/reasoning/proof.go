@@ -19,12 +19,6 @@ type parsedCommittedRule struct {
 // EntailsWithProof evaluates facts + rules under Mangle stratified Datalog and, if goalLiteral is
 // entailed, reconstructs a minimal, cycle-free, offline-verifiable DerivationStep proof tree.
 func EntailsWithProof(facts []CommittedFact, rules []CommittedRule, goalLiteral string) (*DerivationStep, bool, error) {
-	if len(facts) > MaxMangleFacts {
-		return nil, false, fmt.Errorf("mangle: fact count %d exceeds max %d", len(facts), MaxMangleFacts)
-	}
-	if len(rules) > MaxMangleRules {
-		return nil, false, fmt.Errorf("mangle: rule count %d exceeds max %d", len(rules), MaxMangleRules)
-	}
 	goalAtom, err := parse.Atom(strings.TrimSuffix(strings.TrimSpace(goalLiteral), "."))
 	if err != nil {
 		return nil, false, fmt.Errorf("mangle: invalid goal %q: %w", goalLiteral, err)
@@ -32,49 +26,99 @@ func EntailsWithProof(facts []CommittedFact, rules []CommittedRule, goalLiteral 
 	if err := ValidateDeterministicMangleAtom(goalAtom); err != nil {
 		return nil, false, err
 	}
+	proofs, err := EntailsManyWithProof(facts, rules, []string{goalAtom.String()})
+	if err != nil {
+		return nil, false, err
+	}
+	step := proofs[goalAtom.String()]
+	return step, step != nil, nil
+}
+
+// EntailsManyWithProof evaluates facts + rules in ONE single Google Mangle stratified fixed-point
+// run and reconstructs offline-verifiable DerivationStep proof trees for every entailed goal in
+// goalLiterals using one shared derivedMap and proofSearcher (eliminating duplicate evaluation on
+// query + prohibition checks).
+func EntailsManyWithProof(facts []CommittedFact, rules []CommittedRule, goalLiterals []string) (map[string]*DerivationStep, error) {
+	if len(facts) > MaxMangleFacts {
+		return nil, fmt.Errorf("mangle: fact count %d exceeds max %d", len(facts), MaxMangleFacts)
+	}
+	if len(rules) > MaxMangleRules {
+		return nil, fmt.Errorf("mangle: rule count %d exceeds max %d", len(rules), MaxMangleRules)
+	}
+	if len(goalLiterals) == 0 {
+		return map[string]*DerivationStep{}, nil
+	}
+	parsedGoals := make([]ast.Atom, 0, len(goalLiterals))
+	seenGoals := make(map[string]bool, len(goalLiterals))
+	for _, gl := range goalLiterals {
+		clean := strings.TrimSuffix(strings.TrimSpace(gl), ".")
+		if clean == "" {
+			continue
+		}
+		goalAtom, err := parse.Atom(clean)
+		if err != nil {
+			return nil, fmt.Errorf("mangle: invalid goal %q: %w", gl, err)
+		}
+		if err := ValidateDeterministicMangleAtom(goalAtom); err != nil {
+			return nil, err
+		}
+		gs := goalAtom.String()
+		if !seenGoals[gs] {
+			seenGoals[gs] = true
+			parsedGoals = append(parsedGoals, goalAtom)
+		}
+	}
+	if len(parsedGoals) == 0 {
+		return map[string]*DerivationStep{}, nil
+	}
 
 	baseByAtom, factStrings := collectBaseFacts(facts)
 	parsedRules, ruleStrings, err := parseCommittedRules(rules)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
 	derivedMap, err := evalFactsAndRules(factStrings, ruleStrings)
 	if err != nil {
-		return nil, false, err
-	}
-	goalStr := goalAtom.String()
-	if !derivedMap[goalStr] {
-		return nil, false, nil
+		return nil, err
 	}
 
-	// If goal is directly an ABox fact, return a direct identity witness step.
-	if bf, ok := baseByAtom[goalStr]; ok {
-		refCopy := bf.Ref
-		return &DerivationStep{
-			DerivedAtom: goalStr,
-			RuleHash:    "abox:direct",
-			Premises: []DerivationNode{{
-				Atom:    goalStr,
-				FactRef: &refCopy,
-				FactHDP: bf.HDP,
-			}},
-		}, true, nil
+	out := make(map[string]*DerivationStep, len(parsedGoals))
+	var prover *proofSearcher
+	for _, goalAtom := range parsedGoals {
+		goalStr := goalAtom.String()
+		if !derivedMap[goalStr] {
+			continue
+		}
+		// If goal is directly an ABox fact, return a direct identity witness step.
+		if bf, ok := baseByAtom[goalStr]; ok {
+			refCopy := bf.Ref
+			out[goalStr] = &DerivationStep{
+				DerivedAtom: goalStr,
+				RuleHash:    "abox:direct",
+				Premises: []DerivationNode{{
+					Atom:    goalStr,
+					FactRef: &refCopy,
+					FactHDP: bf.HDP,
+				}},
+			}
+			continue
+		}
+		if prover == nil {
+			prover = &proofSearcher{
+				baseByAtom:    baseByAtom,
+				parsedRules:   parsedRules,
+				derivedMap:    derivedMap,
+				derivedByPred: indexDerivedAtomsByPred(derivedMap),
+				memo:          make(map[string]*DerivationNode),
+			}
+		}
+		rootNode, ok := prover.prove(goalAtom, make(map[string]bool), 0)
+		if ok && rootNode != nil && rootNode.Step != nil {
+			out[goalStr] = rootNode.Step
+		}
 	}
-
-	prover := &proofSearcher{
-		baseByAtom:    baseByAtom,
-		parsedRules:   parsedRules,
-		derivedMap:    derivedMap,
-		derivedByPred: indexDerivedAtomsByPred(derivedMap),
-		memo:          make(map[string]*DerivationNode),
-	}
-	rootNode, ok := prover.prove(goalAtom, make(map[string]bool), 0)
-	if !ok || rootNode == nil || rootNode.Step == nil {
-		// Fail closed: every entailed claim must carry an offline-verifiable DerivationStep proof tree.
-		return nil, false, nil
-	}
-	return rootNode.Step, true, nil
+	return out, nil
 }
 
 func collectBaseFacts(facts []CommittedFact) (map[string]CommittedFact, []string) {

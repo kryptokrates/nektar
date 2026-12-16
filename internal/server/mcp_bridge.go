@@ -104,13 +104,38 @@ func WriteDaemonInfo(dataDir string, info DaemonInfo) error {
 	return writeDaemonFileAtomic(DaemonInfoPath(dataDir), info)
 }
 
-// WriteActiveDaemonPointer writes ~/.nektar/active-daemon.json unless dataDir is under os.TempDir()
-// or NEKTAR_ISOLATED_DAEMON=1 (preventing test harnesses from clobbering a live user daemon pointer).
+func isStandardDefaultDataDir(home, dataDir string) bool {
+	cleanDir := strings.ToLower(filepath.Clean(strings.TrimSpace(dataDir)))
+	if cleanDir == "" {
+		return false
+	}
+	if strings.TrimSpace(home) == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if strings.TrimSpace(home) == "" {
+		return true
+	}
+	base := filepath.Join(home, ".nektar")
+	for _, std := range []string{
+		base,
+		filepath.Join(base, "main"),
+		filepath.Join(base, "test"),
+		filepath.Join(base, "testnet"),
+	} {
+		if cleanDir == strings.ToLower(filepath.Clean(std)) {
+			return true
+		}
+	}
+	return false
+}
+
+// WriteActiveDaemonPointer writes ~/.nektar/active-daemon.json unless dataDir is under os.TempDir(),
+// is a non-default secondary profile dir (preventing multi-node split-brain), or NEKTAR_ISOLATED_DAEMON=1.
 func WriteActiveDaemonPointer(home, dataDir string, info DaemonInfo) error {
 	if os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1" {
 		return nil
 	}
-	if home == "" && isUnderTempDir(dataDir) {
+	if home == "" && (isUnderTempDir(dataDir) || (strings.TrimSpace(dataDir) != "" && !isStandardDefaultDataDir("", dataDir))) {
 		return nil
 	}
 	p := ActiveDaemonPointerPath(home)
@@ -229,7 +254,10 @@ func DetectAnyLiveDaemonInHome(home, preferredDir string) (*DaemonInfo, bool) {
 	return nil, false
 }
 
-var detectLiveDaemonFn = DetectAnyLiveDaemon
+var (
+	detectLiveDaemonFn   = DetectAnyLiveDaemon
+	detectPinnedDaemonFn = DetectLiveDaemon
+)
 
 func extractJSONRPCID(raw []byte) (json.RawMessage, bool) {
 	var env struct {
@@ -490,6 +518,11 @@ type StdioBridgeOptions struct {
 	DaemonURL       string
 	BearerToken     string
 	ExpectedNetwork string
+	// PinnedDataDir strictly pins daemon re-discovery after disconnect to `<PinnedDataDir>/daemon.json`
+	// so multi-node setups with explicit `--data-dir` never jump to global `~/.nektar/active-daemon.json`.
+	PinnedDataDir string
+	// InitialDaemonFingerprint optionally seeds PID|Version|StartedAt|URL for notifications/tools/list_changed detection.
+	InitialDaemonFingerprint string
 	// ResolveToken re-derives the bearer token after a daemon restart / profile hot-rebind.
 	// Docked clients MUST set this so the HMAC-bound per-client dock token (L25/L80 clearance)
 	// is re-derived from the new DaemonInfo instead of silently downgrading to the L0 API token.
@@ -502,6 +535,14 @@ type StdioBridgeOptions struct {
 	DefaultKeyRing *lattice.KeyRing
 	// AllowRemote permits connecting to non-loopback HTTPS Judge endpoints when BRC104Wallet is set.
 	AllowRemote bool
+}
+
+// DaemonFingerprint computes a stable identity fingerprint over PID, Version, StartedAt, and URL.
+func DaemonFingerprint(info *DaemonInfo) string {
+	if info == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d|%s|%d|%s", info.PID, strings.TrimSpace(info.Version), info.StartedAt, strings.TrimSpace(info.URL))
 }
 
 // reconnectBearerToken picks the bearer token for a re-discovered daemon.
@@ -525,12 +566,22 @@ func reconnectBearerToken(info *DaemonInfo, resolve func(*DaemonInfo) string, cu
 var errBridgeNetworkMismatch = errors.New("mcp bridge: re-discovered daemon network mismatch")
 
 // rebindBridgeDaemon re-discovers the live daemon once after a connection failure (daemon restart).
+// When pinnedDataDir is non-empty (explicit --data-dir / NEKTAR_DATA_DIR), discovery is strictly
+// confined to `<pinnedDataDir>/daemon.json` and NEVER falls back to global `~/.nektar/active-daemon.json`.
 // When expectedNetwork is pinned (--network / NEKTAR_NETWORK) it enforces a strict match; otherwise
 // (default `nektar mcp`) it hot-rebinds across `nektar wallet network main|test`.
-// Returns (nil, errBridgeNetworkMismatch-wrapped) on a pinned-network mismatch, (nil, original-style
-// error) when no daemon is found.
-func rebindBridgeDaemon(hc *http.Client, expectedNetwork string) (*DaemonInfo, error) {
-	info, ok := detectLiveDaemonFn("")
+func rebindBridgeDaemon(hc *http.Client, expectedNetwork string, pinnedDataDir ...string) (*DaemonInfo, error) {
+	var pinDir string
+	if len(pinnedDataDir) > 0 {
+		pinDir = strings.TrimSpace(pinnedDataDir[0])
+	}
+	var info *DaemonInfo
+	var ok bool
+	if pinDir != "" {
+		info, ok = detectPinnedDaemonFn(pinDir)
+	} else {
+		info, ok = detectLiveDaemonFn("")
+	}
 	if !ok || info == nil || strings.TrimSpace(info.URL) == "" {
 		return nil, errors.New("mcp bridge: daemon unreachable")
 	}
@@ -562,6 +613,8 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	var clientHdr bridgeClientHeaders
+	lastFP := strings.TrimSpace(opts.InitialDaemonFingerprint)
+	pinnedDir := strings.TrimSpace(opts.PinnedDataDir)
 
 	for sc.Scan() {
 		select {
@@ -580,10 +633,14 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 
 		resp, err := bc.post(ctx, endpoint, bearerToken, wireLine, clientHdr)
 		if err != nil && af == nil {
-			info, rbErr := rebindBridgeDaemon(hc, expectedNetwork)
+			info, rbErr := rebindBridgeDaemon(hc, expectedNetwork, pinnedDir)
 			if info != nil {
 				endpoint = strings.TrimRight(info.URL, "/") + "/mcp"
 				bearerToken = reconnectBearerToken(info, opts.ResolveToken, bearerToken)
+				if nextFP := DaemonFingerprint(info); nextFP != "" && nextFP != lastFP {
+					lastFP = nextFP
+					_, _ = fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`)
+				}
 				resp, err = bc.post(ctx, endpoint, bearerToken, wireLine, clientHdr)
 			} else if errors.Is(rbErr, errBridgeNetworkMismatch) {
 				if hasID {

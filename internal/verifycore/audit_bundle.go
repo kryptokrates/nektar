@@ -139,7 +139,8 @@ type AuditVerifyOptions struct {
 // AuditBundleVerification summarizes the standalone offline verification verdict for an AuditBundle.
 type AuditBundleVerification struct {
 	OK                       bool   `json:"ok"`
-	Verdict                  string `json:"verdict"` // green | amber | red
+	Verdict                  string `json:"verdict"`            // green | amber | red
+	Finality                 string `json:"finality,omitempty"` // local_signed | mempool_accepted | block_settled
 	Network                  string `json:"network,omitempty"`
 	Reason                   string `json:"reason"`
 	BundleHash               string `json:"bundleHash"`
@@ -1189,15 +1190,23 @@ func verifyAuditCitationsRulesAndClaims(
 	switch {
 	case out.CitationsDraft > 0:
 		out.Verdict = "amber"
+		out.Finality = "local_signed"
 		out.Reason = "signed unanchored draft AuditBundle verified offline (--allow-unanchored)"
 	case out.CitationsBroadcast > 0:
 		out.Verdict = "amber"
+		out.Finality = "mempool_accepted"
 		out.Reason = "AuditBundle SPV-verified offline (anchor broadcast on-chain with mined input ancestry; awaiting block confirmation)"
 	case bundle.Receipt.GroundingTier == "quote-synthesis":
 		out.Verdict = "amber"
+		out.Finality = "local_signed"
 		out.Reason = "AuditBundle verified offline (lexical quote synthesis without formal derivation or full verbatim span, §18)"
 	default:
 		out.Verdict = "green"
+		if out.CitationsMined > 0 || out.SponsoredProofsVerified > 0 || (bundle.AdjudicationAnchorMeta != nil && bundle.AdjudicationAnchorMeta.BlockHeaderHex != "") {
+			out.Finality = "block_settled"
+		} else {
+			out.Finality = "local_signed"
+		}
 		out.Reason = "self-contained AuditBundle SPV, PolicyDAG, non-revocation, and grounding proofs verified offline"
 	}
 	return out, nil
@@ -1368,9 +1377,18 @@ func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
 		builtinRuleHashes[reasoning.ComputeRuleHash(br)] = true
 	}
 	verifiedPartitionFacts := make(map[string]bool, len(extraNegFacts))
+	declaredCallerInputs := make(map[string]bool)
 	for _, ef := range extraNegFacts {
 		if a, okA := reasoning.ParseGroundFact(ef); okA {
 			verifiedPartitionFacts[a.String()] = true
+			if a.Predicate.Symbol == "caller_input_pred" && len(a.Args) == 2 {
+				predName := strings.Trim(a.Args[0].String(), `"`)
+				arityStr := strings.TrimSpace(a.Args[1].String())
+				if predName != "" && arityStr != "" && !strings.HasPrefix(strings.ToLower(predName), "forbid") &&
+					predName != "revoked" && predName != "retracted_key" && predName != "caller_input_pred" {
+					declaredCallerInputs[predName+"/"+arityStr] = true
+				}
+			}
 		}
 	}
 	factVer := func(ref reasoning.FragmentRef, expectedHDP string, atom string) error {
@@ -1380,11 +1398,14 @@ func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
 		}
 		info, ok := factsByRef[ref]
 		if !ok {
-			// Ephemeral caller-input facts (input_*/req_*/case_*) and consensus clock facts have Seq == 0
-			// and are cryptographically proved under ABoxRoot via verified PredicatePartitionProofs.
+			// Ephemeral caller-input facts (input_*/req_*/case_* or ABox-proved caller_input_pred/2)
+			// and consensus clock facts have Seq == 0 and are cryptographically proved under ABoxRoot
+			// via verified PredicatePartitionProofs.
 			sym := wantAtom.Predicate.Symbol
+			predArity := fmt.Sprintf("%s/%d", sym, len(wantAtom.Args))
 			if ref.Seq == 0 && expectedHDP == "" && verifiedPartitionFacts[wantAtom.String()] &&
 				(strings.HasPrefix(sym, "input_") || strings.HasPrefix(sym, "req_") || strings.HasPrefix(sym, "case_") ||
+					declaredCallerInputs[predArity] ||
 					sym == "consensus_clock_ms" || sym == "consensus_tip_height" || sym == "consensus_time" || sym == "consensus_height") {
 				return nil
 			}

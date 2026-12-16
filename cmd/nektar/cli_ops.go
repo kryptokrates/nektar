@@ -120,6 +120,7 @@ func cmdDoctor(args []string) error {
 	mainnetFlag := fs.Bool("mainnet", false, "Run strict Mainnet pre-flight checks (ACLs, disk, backups, SpendGuard, SPV, ARC)")
 	hubFlag := fs.Bool("hub", false, "Include public LightBSV Overlay Hub pre-flight checks (TLS origin, GASP lag, disk)")
 	strictFlag := fs.Bool("strict", false, "Fail with exit code 1 on any WARN (amber) in addition to FAIL (red)")
+	pruneLegacyFlag := fs.Bool("prune-legacy", false, "Safely back up wallet.sqlite, drop orphaned legacy GORM bsv_* tables, and run VACUUM")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -129,9 +130,10 @@ func cmdDoctor(args []string) error {
 		*netName = "main"
 	}
 	toolIn := server.DoctorToolInput{
-		Mainnet: *mainnetFlag,
-		Hub:     *hubFlag,
-		Strict:  *strictFlag,
+		Mainnet:     *mainnetFlag,
+		Hub:         *hubFlag,
+		Strict:      *strictFlag,
+		PruneLegacy: *pruneLegacyFlag,
 	}
 	checkDoctorExit := func(raw any) error {
 		m, ok := raw.(map[string]any)

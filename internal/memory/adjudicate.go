@@ -53,19 +53,23 @@ type AdjudicateInput struct {
 	Anchor                    bool                     `json:"anchor,omitempty"`
 	RequireExplicitKeyRing    bool                     `json:"-"` // server-enforced for non-operator callers
 	AuthenticatedCallerPubHex string                   `json:"-"` // server-verified BRC-104 peer pubkey for holder-of-key binding
+	ZeroRetention             bool                     `json:"-"` // server-enforced for external paid BRC-105 callers: detached Seq=0 verdict, zero plaintext SQLite persistence
+	PaidTxID                  string                   `json:"-"` // server-attached BRC-105 payment txid for hash-only meter audit
+	PaidSats                  uint64                   `json:"-"` // server-attached BRC-105 paid satoshis for hash-only meter audit
 	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
 	approvedEscalationID      string                   `json:"-"` // internal server-only escalation audit tag (never deserialized from JSON)
 }
 
 // AdjudicateResult is the deterministic output of the Robot Judge: strictly PROVEN, DENIED, or UNPROVABLE.
 type AdjudicateResult struct {
-	Verdict           core.AdjudicationVerdict    `json:"verdict"`
-	QueryAtom         string                      `json:"queryAtom"`
-	Shard             string                      `json:"shard"`
+	Verdict              core.AdjudicationVerdict    `json:"verdict"`
+	QueryAtom            string                      `json:"queryAtom"`
+	Shard                string                      `json:"shard"`
 	ReceiptToken         string                      `json:"receiptToken"`
 	VerifyURL            string                      `json:"verifyUrl,omitempty"`
 	ReceiptVerifiedLocal bool                        `json:"receiptVerifiedLocal,omitempty"`
 	AnchorStatus         string                      `json:"anchorStatus,omitempty"` // "amber" (local/unmined) | "green" (mined anchor)
+	Finality             string                      `json:"finality,omitempty"`     // "local_signed" | "mempool_accepted" | "block_settled"
 	DiagnosticHint       string                      `json:"diagnosticHint,omitempty"`
 	ProofToken           string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
 	ProofTokenError   string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
@@ -147,7 +151,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		return nil, fmt.Errorf("memory: adjudicate requires a strict ground Mangle query atom (got %q)", in.QueryAtom)
 	}
 	normQuery := qAtom.String()
-	validatedQueryFacts, err := validateCallerQueryFacts(in.QueryFacts)
+	validatedQueryFacts, err := s.ValidateCallerQueryFactsForShard(shard, in.QueryFacts)
 	if err != nil {
 		return nil, err
 	}
@@ -191,20 +195,6 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		return nil, err
 	}
 
-	factRecs, ruleRecs, manifests, err := s.LoadEncryptedLawBookRecords(ctx, shard, maxSeq)
-	if err != nil {
-		return nil, err
-	}
-	// Inject canonical built-in schema + monotonic revision + bi-temporal/deontic rules at L0.
-	evalRuleRecs := append([]SealedLawBookRecord{{
-		Shard:     shard,
-		Seq:       0,
-		Tier:      0,
-		Domain:    lattice.DefaultDomain,
-		IsRule:    true,
-		Plaintext: []byte(strings.Join(reasoning.BuiltinLawBookRules(), "\n")),
-	}}, ruleRecs...)
-
 	clk := s.resolveAdjudicationConsensusClock(shard, atAnchor, in.ConsensusTimeMS)
 	nowUnix := time.Now().Unix()
 	if atAnchor >= 0 && clk.timeMS > 0 {
@@ -220,36 +210,25 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		return nil, err
 	}
 
+	// Step B+C: Timeless Compiled Shard Snapshot Cache (strictly KeyRing-verified before lookup) +
+	// single-pass multi-goal Mangle fixed-point evaluation for query + prohibitions!
+	snap, err := s.getOrCompileShardSnapshot(ctx, shard, maxSeq, pinnedSMTRoot, kr, issuerPubHex, nowUnix, validSignerFn)
+	if err != nil {
+		return nil, err
+	}
+	factRecs := snap.FactRecords
+	evalRuleRecs := snap.EvalRuleRecords
+	manifests := snap.Manifests
+
 	extraFacts := append(append([]string(nil), clk.facts...), validatedQueryFacts...)
-	baseEvalIn := KeylessEvalInput{
-		Shard:                shard,
-		KeyRing:              kr,
-		ExpectedIssuerPubHex: issuerPubHex,
-		NowUnix:              nowUnix,
-		ValidSignerAt:        validSignerFn,
-		Manifests:            manifests,
-		FactRecords:          factRecs,
-		RuleRecords:          evalRuleRecs,
-		ExtraPublicFacts:     extraFacts,
-		QueryAtom:            normQuery,
-	}
-
-	// Step B: Pure keyless evaluation for QueryAtom (zero master key / zero Service reference!).
-	evalRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)
+	spOut, err := EvaluateCompiledSnapshotSinglePass(snap, extraFacts, normQuery, in.ProhibitionQueryAtom, polDenied)
 	if err != nil {
 		return nil, err
 	}
-
-	// Step C: Formal prohibition check (PolicyDAG forbid, citation PolicyDAG read denial, or explicit ProhibitionQueryAtom).
-	verdict, finalStep, derivDigest, err := determineAdjudicationVerdict(
-		polDenied,
-		in.ProhibitionQueryAtom,
-		evalRes,
-		baseEvalIn,
-	)
-	if err != nil {
-		return nil, err
-	}
+	evalRes := spOut.EvalRes
+	verdict := spOut.Verdict
+	finalStep := spOut.FinalStep
+	derivDigest := spOut.DerivationDigest
 	if verdict == core.VerdictProven {
 		if citeDenied := s.checkCitedFragmentsPolicyDenied(shard, finalStep, polPrinc, in.ContextAttrs); citeDenied {
 			verdict = core.VerdictDenied
@@ -422,7 +401,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		revSMTRoot = s.RevocationSMTRoot()
 	}
 	actorPub := strings.ToLower(strings.TrimSpace(f.kr.Scope.PrincipalPubHex))
-	tr, chainSnapshot, err := s.appendAdjudicationTransition(ctx, f.shard, core.AdjudicationTransition{
+	baseTr := core.AdjudicationTransition{
 		Shard:             f.shard,
 		QueryAtom:         f.normQuery,
 		AtAnchor:          f.atAnchor,
@@ -438,14 +417,33 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		DerivationDigest:  f.derivDigest,
 		OutputDigest:      outputDigest,
 		TimestampMS:       time.Now().UnixMilli(),
-	}, f.issuerPubHex)
-	if err != nil {
-		return nil, err
+	}
+	var tr core.AdjudicationTransition
+	var chainSnapshot []core.AdjudicationTransition
+	if f.in.ZeroRetention {
+		// Stateless Zero-Retention Paid Mode (Track 5): sign a Detached (Seq=0, PreStateRoot=64x0)
+		// transition strictly in RAM with unique UUIDv7 ID so Provider persists ZERO plaintext buyer
+		// PII and never forks its stateful adjudication_chain.
+		baseTr.Seq = 0
+		baseTr.Detached = true
+		baseTr.PreStateRoot = strings.Repeat("0", 64)
+		tr, err = core.FinalizeAdjudicationTransition(baseTr, f.issuerPubHex, func(digest32 []byte) ([]byte, error) {
+			return s.port.SignDigest(ctx, digest32)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("memory: finalize detached adjudication transition: %w", err)
+		}
+		s.recordPaidMeterAudit(f.shard, f.normQuery, f.in.QueryFacts, tr, f.in.PaidTxID, f.in.PaidSats)
+	} else {
+		tr, chainSnapshot, err = s.appendAdjudicationTransition(ctx, f.shard, baseTr, f.issuerPubHex)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var anchoredMeta *core.BatchAnchorMeta
 	var anchoredBEEF []byte
-	if f.in.Anchor {
+	if f.in.Anchor && !f.in.ZeroRetention {
 		if batch, aErr := s.AnchorShard(ctx, f.shard); aErr == nil && batch != nil {
 			tr.AnchorBatchN = batch.N
 			tr.AnchorTxID = batch.TxID
@@ -463,7 +461,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		}
 	}
 
-	if s.HasAuditPublisher() {
+	if !f.in.ZeroRetention && s.HasAuditPublisher() {
 		_ = s.EnqueueAuditEvent(ctx, tr)
 	}
 	sealDom := resolveBundleSealDomain(f.kr, f.shard)
@@ -490,14 +488,15 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	}
 
 	rcpt, rcptToken, err := s.buildSignedAdjudicationReceipt(ctx, adjReceiptSpec{
-		queryAtom:    f.normQuery,
-		verdict:      f.verdict,
-		step:         f.finalStep,
-		redactDeriv:  redactDeriv,
-		rulesRoot:    f.evalRes.RulesDAG.RootHex(),
-		polRoot:      f.polRoot,
-		issuerPubHex: f.issuerPubHex,
-		delegations:  f.in.Delegations,
+		queryAtom:     f.normQuery,
+		verdict:       f.verdict,
+		step:          f.finalStep,
+		redactDeriv:   redactDeriv,
+		rulesRoot:     f.evalRes.RulesDAG.RootHex(),
+		polRoot:       f.polRoot,
+		issuerPubHex:  f.issuerPubHex,
+		delegations:   f.in.Delegations,
+		zeroRetention: f.in.ZeroRetention,
 	})
 	if err != nil {
 		return nil, err
@@ -563,8 +562,13 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		verifyURL = FormatVerifyURL("https://nektar.run/verify#", rcptToken)
 	}
 	anchorStatus := "amber"
-	if tr.AnchorTxID != "" && anchoredMeta != nil && anchoredMeta.BlockHeaderHex != "" {
-		anchorStatus = "green"
+	finality := "local_signed"
+	if tr.AnchorTxID != "" {
+		finality = "mempool_accepted"
+		if anchoredMeta != nil && anchoredMeta.BlockHeaderHex != "" {
+			anchorStatus = "green"
+			finality = "block_settled"
+		}
 	}
 	diagHint := ""
 	if f.verdict == core.VerdictUnprovable && f.in.KeyRing != nil && f.evalRes != nil && f.evalRes.UnlockedFactCount == 0 && len(f.factRecs) > 0 {
@@ -593,6 +597,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		VerifyURL:            verifyURL,
 		ReceiptVerifiedLocal: rcptToken != "",
 		AnchorStatus:         anchorStatus,
+		Finality:             finality,
 		DiagnosticHint:       diagHint,
 		ProofToken:           proofToken,
 		ProofTokenError:      proofTokenErr,
@@ -1178,14 +1183,109 @@ func (s *Service) appendAdjudicationTransition(
 }
 
 type adjReceiptSpec struct {
-	queryAtom    string
-	verdict      core.AdjudicationVerdict
-	step         *reasoning.DerivationStep
-	redactDeriv  bool
-	rulesRoot    string
-	polRoot      string
-	issuerPubHex string
-	delegations  []reasoning.Delegation
+	queryAtom     string
+	verdict       core.AdjudicationVerdict
+	step          *reasoning.DerivationStep
+	redactDeriv   bool
+	rulesRoot     string
+	polRoot       string
+	issuerPubHex  string
+	delegations   []reasoning.Delegation
+	zeroRetention bool
+}
+
+// PaidMeterAuditRecord is the privacy-preserving hash-only metering record written by Providers
+// under Zero-Retention Paid Mode (ZERO plaintext QueryAtom or QueryFacts persisted in Provider SQLite).
+type PaidMeterAuditRecord struct {
+	Shard            string                   `json:"shard"`
+	TransitionID     string                   `json:"transitionId"`
+	Verdict          core.AdjudicationVerdict `json:"verdict"`
+	QueryAtomSHA256  string                   `json:"queryAtomSha256"`
+	QueryFactsSHA256 string                   `json:"queryFactsSha256,omitempty"`
+	ABoxRoot         string                   `json:"aboxRoot"`
+	RulesRoot        string                   `json:"rulesRoot"`
+	PaidTxID         string                   `json:"paidTxid,omitempty"`
+	PaidSats         uint64                   `json:"paidSats,omitempty"`
+	TimestampMS      int64                    `json:"timestampMs"`
+}
+
+const (
+	kvPaidMeterAudit    = "verdictstore:paid_meter_audit:v1"
+	maxPaidMeterRecords = 2048
+)
+
+func (s *Service) recordPaidMeterAudit(shard, normQuery string, queryFacts []string, tr core.AdjudicationTransition, paidTxID string, paidSats uint64) {
+	if s == nil || s.db == nil {
+		return
+	}
+	factsHash := ""
+	if len(queryFacts) > 0 {
+		if raw, err := core.CanonicalJSON(queryFacts); err == nil {
+			factsHash = core.ToHex(core.SHA256(raw))
+		}
+	}
+	rec := PaidMeterAuditRecord{
+		Shard:            shard,
+		TransitionID:     tr.ID,
+		Verdict:          tr.Verdict,
+		QueryAtomSHA256:  core.ToHex(core.SHA256([]byte(normQuery))),
+		QueryFactsSHA256: factsHash,
+		ABoxRoot:         tr.ABoxRoot,
+		RulesRoot:        tr.RulesRoot,
+		PaidTxID:         paidTxID,
+		PaidSats:         paidSats,
+		TimestampMS:      tr.TimestampMS,
+	}
+	unlock := s.lockShard("__paid_meter__")
+	defer unlock()
+	var list []PaidMeterAuditRecord
+	_, _ = s.db.GetJSON(kvPaidMeterAudit, &list)
+	list = append(list, rec)
+	if len(list) > maxPaidMeterRecords {
+		list = list[len(list)-maxPaidMeterRecords:]
+	}
+	_ = s.db.SetJSON(kvPaidMeterAudit, list)
+}
+
+// ListPaidMeterAuditRecords returns hash-only metering records persisted under Zero-Retention Paid Mode.
+func (s *Service) ListPaidMeterAuditRecords() []PaidMeterAuditRecord {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	var list []PaidMeterAuditRecord
+	_, _ = s.db.GetJSON(kvPaidMeterAudit, &list)
+	return list
+}
+
+func (s *Service) signDetachedAdjudicationReceipt(ctx context.Context, rcp *reasoning.Receipt) (string, error) {
+	if err := reasoning.VerifyDelegations(*rcp); err != nil {
+		return "", err
+	}
+	signPub, err := s.port.SigningPubKey(ctx)
+	if err != nil || signPub == nil {
+		if err == nil {
+			err = errors.New("nil signing public key")
+		}
+		return "", fmt.Errorf("memory: load receipt signing key: %w", err)
+	}
+	rcp.IssuerPub = hex.EncodeToString(signPub.Compressed())
+	signDigest, err := reasoning.ReceiptSignDigest(*rcp)
+	if err != nil {
+		return "", fmt.Errorf("memory: compute detached receipt sign digest: %w", err)
+	}
+	issuerSig, err := s.port.SignDigest(ctx, signDigest)
+	if err != nil || len(issuerSig) == 0 {
+		if err == nil {
+			err = errors.New("empty signature")
+		}
+		return "", fmt.Errorf("memory: sign detached receipt: %w", err)
+	}
+	rcp.IssuerSig = hex.EncodeToString(issuerSig)
+	rcpHash, err := reasoning.ReceiptHash(*rcp)
+	if err != nil {
+		return "", err
+	}
+	return reasoning.ReceiptToken(rcpHash)
 }
 
 func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjReceiptSpec) (reasoning.Receipt, string, error) {
@@ -1221,6 +1321,13 @@ func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjRe
 	}
 	if spec.verdict == core.VerdictProven || (spec.verdict == core.VerdictDenied && spec.step != nil) {
 		rcpt.GroundingTier = "formal"
+	}
+	if spec.zeroRetention {
+		tok, err := s.signDetachedAdjudicationReceipt(ctx, &rcpt)
+		if err != nil {
+			return reasoning.Receipt{}, "", err
+		}
+		return rcpt, tok, nil
 	}
 	_, tok, _, err := s.signAndCommitReceipt(ctx, &rcpt, cites, false, nil)
 	if err != nil {
@@ -1741,6 +1848,9 @@ func collectNegatedAndAggFromStep(
 				} else if rp.FactRef != nil && rp.FactRef.Seq == 0 {
 					if a, ok := reasoning.ParseGroundFact(rp.Atom); ok {
 						*aggOut = append(*aggOut, reasoning.CoveredPredRef{Predicate: a.Predicate.Symbol})
+						if !isCallerInputPrefixPred(a.Predicate.Symbol) && !strings.HasPrefix(a.Predicate.Symbol, "consensus_") {
+							*aggOut = append(*aggOut, reasoning.CoveredPredRef{Predicate: "caller_input_pred"})
+						}
 					}
 				}
 				if rp.Step != nil {
@@ -1756,6 +1866,9 @@ func collectNegatedAndAggFromStep(
 		} else if p.FactRef != nil && p.FactRef.Seq == 0 {
 			if a, ok := reasoning.ParseGroundFact(p.Atom); ok {
 				*aggOut = append(*aggOut, reasoning.CoveredPredRef{Predicate: a.Predicate.Symbol})
+				if !isCallerInputPrefixPred(a.Predicate.Symbol) && !strings.HasPrefix(a.Predicate.Symbol, "consensus_") {
+					*aggOut = append(*aggOut, reasoning.CoveredPredRef{Predicate: "caller_input_pred"})
+				}
 			}
 		}
 		if p.Step != nil {

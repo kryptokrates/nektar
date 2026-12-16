@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,10 +30,45 @@ import (
 )
 
 const (
-	defaultMaxFeeSats = 500
-	defaultOfferTTL   = 24 * time.Hour
-	kvUsedBRC105TxIDs = "verdictstore:used_brc105_txids"
+	defaultMaxFeeSats       = 500
+	defaultOfferTTL         = 24 * time.Hour
+	kvUsedBRC105TxIDs       = "verdictstore:used_brc105_txids"
+	kvBRC105IdempotentCache = "verdictstore:brc105_idempotent_v1"
 )
+
+type brc105PaidCtxKey struct{}
+
+// BRC105PaymentContext carries verified BRC-105 payment metadata attached by MeteredAdjudicateMiddleware.
+type BRC105PaymentContext struct {
+	TxID      string
+	PaidSats  uint64
+	QueryHash string
+}
+
+// BRC105PaymentFromContext returns verified BRC-105 payment info when the request passed MeteredAdjudicateMiddleware.
+func BRC105PaymentFromContext(ctx context.Context) (BRC105PaymentContext, bool) {
+	v, ok := ctx.Value(brc105PaidCtxKey{}).(BRC105PaymentContext)
+	return v, ok && v.PaidSats > 0
+}
+
+type brc105IdempotentRecord struct {
+	TxID         string `json:"txid"`
+	QueryHash    string `json:"queryHash"`
+	PaidSats     uint64 `json:"paidSats"`
+	StatusCode   int    `json:"statusCode"`
+	ResponseBody []byte `json:"responseBody,omitempty"`
+	CreatedAt    int64  `json:"createdAt"`
+}
+
+// VerdictPriceSats returns the active BRC-105 per-verdict price in satoshis.
+func (s *Store) VerdictPriceSats() uint64 {
+	if s == nil {
+		return 0
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.VerdictPriceSats
+}
 
 // ErrEscrowUnverified is returned whenever CompleteOrderAndUnlock is called without a verified
 // L1 DisclosureSale escrow BEEF UTXO or a constant-time enterprise HMAC checkoutToken.
@@ -618,6 +654,12 @@ type brc105PaymentEnvelope struct {
 // payment transaction paying `sats` to `sellerPubHex`'s P2PKH locking script and returns the JSON
 // `x-bsv-payment` header value accepted by `MeteredAdjudicateMiddleware`.
 func BuildBRC105PaymentHeader(ctx context.Context, buyerChain *chain.Port, sellerPubHex string, sats uint64) (string, error) {
+	return BuildBRC105PaymentHeaderWithMemo(ctx, buyerChain, sellerPubHex, sats, "")
+}
+
+// BuildBRC105PaymentHeaderWithMemo builds a real SPV AtomicBEEF BRC-105 payment header, optionally
+// binding a request-specific memo (e.g. "offerId|rulesRoot|queryHash") into the derivation suffix.
+func BuildBRC105PaymentHeaderWithMemo(ctx context.Context, buyerChain *chain.Port, sellerPubHex string, sats uint64, memo string) (string, error) {
 	if buyerChain == nil {
 		return "", errors.New("verdictstore: buyerChain is required")
 	}
@@ -647,9 +689,14 @@ func BuildBRC105PaymentHeader(ctx context.Context, buyerChain *chain.Port, selle
 			beef = fresh
 		}
 	}
+	suffixRaw := tx.TxID().String()[:16]
+	if cleanMemo := strings.TrimSpace(memo); cleanMemo != "" {
+		sum := sha256.Sum256([]byte(cleanMemo))
+		suffixRaw = suffixRaw + ":" + hex.EncodeToString(sum[:8])
+	}
 	rawJSON, err := json.Marshal(brc105PaymentEnvelope{
 		DerivationPrefix: base64.StdEncoding.EncodeToString([]byte("nektar-verdict-v1")),
-		DerivationSuffix: base64.StdEncoding.EncodeToString([]byte(tx.TxID().String()[:16])),
+		DerivationSuffix: base64.StdEncoding.EncodeToString([]byte(suffixRaw)),
 		Transaction:      base64.StdEncoding.EncodeToString(beef),
 	})
 	if err != nil {
@@ -658,32 +705,31 @@ func BuildBRC105PaymentHeader(ctx context.Context, buyerChain *chain.Port, selle
 	return string(rawJSON), nil
 }
 
-func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string, requiredSats uint64) (uint64, error) {
+func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string, requiredSats uint64, queryHash string) (txID string, paidSats uint64, cached *brc105IdempotentRecord, err error) {
 	if len(rawHeader) == 0 || len(rawHeader) > 256<<10 {
-		return 0, errors.New("verdictstore: missing or oversized x-bsv-payment header")
+		return "", 0, nil, errors.New("verdictstore: missing or oversized x-bsv-payment header")
 	}
 	var env brc105PaymentEnvelope
 	if err := json.Unmarshal([]byte(rawHeader), &env); err != nil {
-		return 0, fmt.Errorf("verdictstore: malformed x-bsv-payment JSON: %w", err)
+		return "", 0, nil, fmt.Errorf("verdictstore: malformed x-bsv-payment JSON: %w", err)
 	}
 	var rawBeef []byte
-	var err error
 	switch {
 	case strings.TrimSpace(env.Transaction) != "":
 		rawBeef, err = base64.StdEncoding.DecodeString(strings.TrimSpace(env.Transaction))
 		if err != nil || len(rawBeef) == 0 {
-			return 0, errors.New("verdictstore: invalid base64 AtomicBEEF in x-bsv-payment.transaction")
+			return "", 0, nil, errors.New("verdictstore: invalid base64 AtomicBEEF in x-bsv-payment.transaction")
 		}
 	case strings.TrimSpace(env.BeefHex) != "":
 		rawBeef, err = hex.DecodeString(strings.TrimSpace(env.BeefHex))
 		if err != nil || len(rawBeef) == 0 {
-			return 0, errors.New("verdictstore: invalid hex AtomicBEEF in x-bsv-payment.beefHex")
+			return "", 0, nil, errors.New("verdictstore: invalid hex AtomicBEEF in x-bsv-payment.beefHex")
 		}
 	default:
-		return 0, errors.New("verdictstore: x-bsv-payment missing AtomicBEEF transaction")
+		return "", 0, nil, errors.New("verdictstore: x-bsv-payment missing AtomicBEEF transaction")
 	}
 	if _, _, _, pErr := guard.ParseBEEF(rawBeef, guard.DefaultBound); pErr != nil {
-		return 0, fmt.Errorf("verdictstore: invalid AtomicBEEF: %w", pErr)
+		return "", 0, nil, fmt.Errorf("verdictstore: invalid AtomicBEEF: %w", pErr)
 	}
 	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
 		ExpectedAmountSats:       requiredSats,
@@ -694,17 +740,16 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		TrackOnZeroConf:          true,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("verdictstore: BRC-105 payment SPV verification failed: %w", err)
+		return "", 0, nil, fmt.Errorf("verdictstore: BRC-105 payment SPV verification failed: %w", err)
 	}
 	if pv == nil || pv.Tx == nil || (!pv.SettledAtDepth && !pv.ZeroConfEligible) {
-		return 0, errors.New("verdictstore: BRC-105 payment SPV verification failed: transaction not settled or zero-conf eligible")
+		return "", 0, nil, errors.New("verdictstore: BRC-105 payment SPV verification failed: transaction not settled or zero-conf eligible")
 	}
 	sellerPub, err := s.mem.Chain().SigningPubKey(ctx)
 	if err != nil || sellerPub == nil {
-		return 0, errors.New("verdictstore: seller signing pubkey unavailable")
+		return "", 0, nil, errors.New("verdictstore: seller signing pubkey unavailable")
 	}
 	wantScript := core.P2PKHLockScript(core.Hash160(sellerPub.Compressed()))
-	var paidSats uint64
 	for _, out := range pv.Tx.Outputs {
 		if out != nil && out.LockingScript != nil && bytes.Equal(*out.LockingScript, wantScript) && out.Satoshis >= requiredSats {
 			paidSats = out.Satoshis
@@ -712,29 +757,112 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		}
 	}
 	if paidSats < requiredSats {
-		return 0, fmt.Errorf("verdictstore: BRC-105 payment outputs do not pay >= %d sats to judge P2PKH", requiredSats)
+		return "", 0, nil, fmt.Errorf("verdictstore: BRC-105 payment outputs do not pay >= %d sats to judge P2PKH", requiredSats)
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var idemp map[string]brc105IdempotentRecord
+	_, _ = s.mem.DB().GetJSON(kvBRC105IdempotentCache, &idemp)
+	if idemp == nil {
+		idemp = make(map[string]brc105IdempotentRecord)
+	}
+	if prev, seen := idemp[pv.TxID]; seen {
+		// Idempotent retry protection: identical (txid, queryHash) replays the cached response cleanly
+		// so dropped HTTP responses never burn buyer sats; any different queryHash fails closed (402)!
+		if queryHash != "" && prev.QueryHash == queryHash && len(prev.ResponseBody) > 0 {
+			cp := prev
+			return pv.TxID, prev.PaidSats, &cp, nil
+		}
+		return "", 0, nil, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
+	}
 	var used map[string]int64
 	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxIDs, &used)
 	if used == nil {
 		used = make(map[string]int64)
 	}
 	if _, replay := used[pv.TxID]; replay {
-		return 0, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
+		return "", 0, nil, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
 	}
-	used[pv.TxID] = time.Now().Unix()
+	now := time.Now().Unix()
+	used[pv.TxID] = now
 	if err := s.mem.DB().SetJSON(kvUsedBRC105TxIDs, used); err != nil {
-		return 0, err
+		return "", 0, nil, err
 	}
-	return paidSats, nil
+	idemp[pv.TxID] = brc105IdempotentRecord{
+		TxID:      pv.TxID,
+		QueryHash: queryHash,
+		PaidSats:  paidSats,
+		CreatedAt: now,
+	}
+	_ = s.mem.DB().SetJSON(kvBRC105IdempotentCache, idemp)
+	return pv.TxID, paidSats, nil, nil
+}
+
+func (s *Store) storeBRC105IdempotentResponse(txID, queryHash string, paidSats uint64, status int, body []byte) {
+	if txID == "" || queryHash == "" || status != http.StatusOK || len(body) == 0 || len(body) > 2<<20 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var idemp map[string]brc105IdempotentRecord
+	_, _ = s.mem.DB().GetJSON(kvBRC105IdempotentCache, &idemp)
+	if idemp == nil {
+		idemp = make(map[string]brc105IdempotentRecord)
+	}
+	cp := make([]byte, len(body))
+	copy(cp, body)
+	idemp[txID] = brc105IdempotentRecord{
+		TxID:         txID,
+		QueryHash:    queryHash,
+		PaidSats:     paidSats,
+		StatusCode:   status,
+		ResponseBody: cp,
+		CreatedAt:    time.Now().Unix(),
+	}
+	_ = s.mem.DB().SetJSON(kvBRC105IdempotentCache, idemp)
+}
+
+type responseCaptureWriter struct {
+	http.ResponseWriter
+	status int
+	buf    bytes.Buffer
+}
+
+func (rw *responseCaptureWriter) WriteHeader(code int) {
+	rw.status = code
+	rw.ResponseWriter.WriteHeader(code)
+}
+
+func (rw *responseCaptureWriter) Write(p []byte) (int, error) {
+	if rw.status == 0 {
+		rw.status = http.StatusOK
+	}
+	if rw.buf.Len()+len(p) <= 2<<20 {
+		_, _ = rw.buf.Write(p)
+	}
+	return rw.ResponseWriter.Write(p)
+}
+
+func computeBRC105RequestQueryHash(body []byte) string {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	var m map[string]any
+	if json.Unmarshal(trimmed, &m) == nil && len(m) > 0 {
+		if canon, err := core.CanonicalJSON(m); err == nil {
+			sum := sha256.Sum256(canon)
+			return hex.EncodeToString(sum[:])
+		}
+	}
+	sum := sha256.Sum256(trimmed)
+	return hex.EncodeToString(sum[:])
 }
 
 // MeteredAdjudicateMiddleware enforces BRC-105 HTTP 402 pay-per-verdict metering when VerdictPriceSats > 0.
 // Accepts ONLY a cryptographically SPV-verified `x-bsv-payment` AtomicBEEF header (BRC-105) or a constant-time
-// HMAC `X-Nektar-Checkout-Token` header.
+// HMAC `X-Nektar-Checkout-Token` header. Supports idempotent retries for identical (txid, queryHash).
 func (s *Store) MeteredAdjudicateMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.RLock()
@@ -748,16 +876,38 @@ func (s *Store) MeteredAdjudicateMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		var reqBody []byte
+		if r.Body != nil {
+			reqBody, _ = io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			r.Body = io.NopCloser(bytes.NewReader(reqBody))
+		}
+		qHash := computeBRC105RequestQueryHash(reqBody)
+
 		if payHdr := strings.TrimSpace(r.Header.Get("x-bsv-payment")); payHdr != "" {
-			paidSats, err := s.verifyBRC105PaymentHeader(r.Context(), payHdr, price)
+			txID, paidSats, cached, err := s.verifyBRC105PaymentHeader(r.Context(), payHdr, price, qHash)
 			if err == nil {
 				w.Header().Set("x-bsv-payment-satoshis-paid", strconv.FormatUint(paidSats, 10))
-				next.ServeHTTP(w, r)
+				if cached != nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("x-bsv-payment-idempotent-replay", "true")
+					w.WriteHeader(cached.StatusCode)
+					_, _ = w.Write(cached.ResponseBody)
+					return
+				}
+				paidCtx := context.WithValue(r.Context(), brc105PaidCtxKey{}, BRC105PaymentContext{
+					TxID:      txID,
+					PaidSats:  paidSats,
+					QueryHash: qHash,
+				})
+				rec := &responseCaptureWriter{ResponseWriter: w}
+				next.ServeHTTP(rec, r.WithContext(paidCtx))
+				s.storeBRC105IdempotentResponse(txID, qHash, paidSats, rec.status, rec.buf.Bytes())
 				return
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("x-bsv-payment-version", "1.0")
+		w.Header().Set("x-bsv-payment-protocol", "BRC-105")
 		w.Header().Set("x-bsv-payment-satoshis-required", strconv.FormatUint(price, 10))
 		w.Header().Set("x-bsv-payment-derivation-prefix", base64.StdEncoding.EncodeToString([]byte("nektar-verdict-v1")))
 		if pub, err := s.mem.Chain().SigningPubKey(r.Context()); err == nil && pub != nil {

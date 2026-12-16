@@ -5,6 +5,7 @@
     applyParameterizedPack,
     completeStoreOrder,
     createStoreOrder,
+    discoverHubOffers,
     fundStoreOrder,
     importLawBookZip,
     installPackFromHub,
@@ -12,9 +13,12 @@
     listStoreCatalog,
     publishDefaultPackToHub,
     publishStoreLawBook,
+    queryPaidHubOffer,
     type ApplyPackResponse,
+    type HubDiscoveredOffer,
     type ILangPackSpec,
-    type LawBookListing
+    type LawBookListing,
+    type QueryPaidHubOfferResult
   } from '../lib/judgeApi'
   import { formatFiatApprox } from '../lib/friendlyUx'
   import { fmtSats, shortHash } from '../lib/format'
@@ -40,6 +44,11 @@
 
   let catalog = $state<LawBookListing[]>([])
   let verifiedPacks = $state<ILangPackSpec[]>([])
+  let hubOffers = $state<HubDiscoveredOffer[]>([])
+  let selectedOfferId = $state<string | null>(null)
+  let offerQueryInput = $state<Record<string, string>>({})
+  let offerBusyId = $state<string | null>(null)
+  let lastOfferResult = $state<QueryPaidHubOfferResult | null>(null)
   let configuredHubs = $state<string[]>([])
   let selectedPackId = $state<string | null>(null)
   let packParams = $state<Record<string, Record<string, string>>>({})
@@ -70,13 +79,20 @@
   async function refresh() {
     loading = true
     try {
-      const [storeRes, packsRes] = await Promise.all([
+      const [storeRes, packsRes, offersRes] = await Promise.all([
         listStoreCatalog().catch(() => ({ count: 0, listings: [] as LawBookListing[] })),
-        listILangPacks({ includeHub: true }).catch(() => ({ ok: false, policyRoot: '', hubs: [] as string[], packs: [] as ILangPackSpec[] }))
+        listILangPacks({ includeHub: true }).catch(() => ({ ok: false, policyRoot: '', hubs: [] as string[], packs: [] as ILangPackSpec[] })),
+        discoverHubOffers().catch(() => ({ ok: false, hubs: [] as string[], count: 0, offers: [] as HubDiscoveredOffer[] }))
       ])
       catalog = storeRes.listings ?? []
       verifiedPacks = packsRes.packs ?? []
-      configuredHubs = packsRes.hubs ?? []
+      hubOffers = offersRes.offers ?? []
+      configuredHubs = packsRes.hubs ?? offersRes.hubs ?? []
+      for (const item of hubOffers) {
+        if (!offerQueryInput[item.offer.id]) {
+          offerQueryInput[item.offer.id] = item.offer.expectedOutcomes?.[0]?.queryAtom ?? ''
+        }
+      }
       for (const p of verifiedPacks) {
         ensurePackParamMap(p)
       }
@@ -125,6 +141,32 @@
       toast.error(e instanceof Error ? e.message : String(e))
     } finally {
       packBusyId = null
+    }
+  }
+
+  async function handleRunPaidOfferQuery(item: HubDiscoveredOffer) {
+    const q = (offerQueryInput[item.offer.id] ?? '').trim()
+    if (!q) {
+      toast.error('Enter a query atom first (e.g. from the Capability Manifest examples).')
+      return
+    }
+    offerBusyId = item.offer.id
+    lastOfferResult = null
+    try {
+      const res = await queryPaidHubOffer({
+        hubUrl: item.hubUrl,
+        offerId: item.offer.id,
+        queryAtom: q,
+        maxPriceSats: item.offer.verdictPriceSats
+      })
+      lastOfferResult = res.result
+      toast.success(
+        `${res.result.verdict} (${res.result.paidSats} sats · offline proof & RulesRoot verified)`
+      )
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      offerBusyId = null
     }
   }
 
@@ -243,6 +285,108 @@
           <span>Import into My Rulebooks</span>
         </Button>
       </div>
+    {/if}
+
+    {#if hubOffers.length > 0}
+      <section class="space-y-3">
+        <div>
+          <h3 class="m-0 text-[15px] font-semibold text-[var(--ink)]">
+            Pay-Per-Use External Offers (Hub · BRC-105)
+          </h3>
+          <p class="m-0 mt-0.5 text-[13px] text-[var(--mut)]">
+            Proprietary Rulebooks stay on the provider node (no .zip sold). Inspect the signed Capability Manifest before paying per check.
+          </p>
+        </div>
+
+        {#if lastOfferResult}
+          <div class="rounded-2xl border border-[var(--ok-line)] bg-[var(--ok-soft)] p-4 space-y-1.5 text-[13px] text-[var(--ok-ink)]">
+            <div class="font-semibold">
+              {lastOfferResult.verdict} — paid {fmtSats(lastOfferResult.paidSats)} sats · offline proof & RulesRoot matched ✓
+            </div>
+            {#if lastOfferResult.receiptToken}
+              <div class="mono text-[12px] break-all">{lastOfferResult.receiptToken}</div>
+            {/if}
+          </div>
+        {/if}
+
+        <div class="space-y-2.5">
+          {#each hubOffers as item (item.offer.id)}
+            {@const off = item.offer}
+            {@const openManifest = selectedOfferId === off.id}
+            <article class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-4 space-y-3">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h4 class="m-0 text-[15px] font-semibold text-[var(--ink)]">{off.title}</h4>
+                    <span class="rounded-full border border-[var(--line)] bg-[var(--surf2)] px-2 py-0.5 text-[11px] font-medium text-[var(--mut)]">
+                      {fmtSats(off.verdictPriceSats)} sats / check · {off.paymentProtocol}
+                    </span>
+                  </div>
+                  <p class="m-0 mt-1 text-[13px] text-[var(--mut)]">
+                    Provider: {off.providerHandle || shortHash(off.providerPubHex)} · RulesRoot {shortHash(off.rulesRoot)} · {off.aboxMode}
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onclick={() => (selectedOfferId = openManifest ? null : off.id)}
+                >
+                  {openManifest ? 'Hide Manifest' : 'Inspect Manifest'}
+                </Button>
+              </div>
+
+              {#if openManifest}
+                <div class="pt-2 border-t border-[var(--line)] space-y-3">
+                  {#if off.queryCapabilities?.length}
+                    <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/60 p-3 space-y-1.5">
+                      <p class="m-0 text-[12px] font-semibold text-[var(--ink2)]">
+                        Queryable Capabilities (Tier ≤ L{off.maxPublicTier}):
+                      </p>
+                      {#each off.queryCapabilities as cap}
+                        <p class="m-0 text-[12.5px] text-[var(--mut)]">
+                          • <span class="mono text-[var(--ink)]">{cap.predicate}/{cap.arity}</span> — {cap.plainSummary}
+                        </p>
+                      {/each}
+                    </div>
+                  {/if}
+
+                  {#if off.expectedOutcomes?.length}
+                    <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/40 p-3 space-y-1">
+                      <p class="m-0 text-[12px] font-semibold text-[var(--ink2)]">Expected Verdicts Contract:</p>
+                      {#each off.expectedOutcomes as ex}
+                        <p class="m-0 text-[12px] text-[var(--mut)]">
+                          • <strong>{ex.expectedVerdict}</strong>: <span class="mono">{ex.queryAtom}</span> ({ex.label})
+                        </p>
+                      {/each}
+                    </div>
+                  {/if}
+
+                  <p class="m-0 text-[11.5px] text-[var(--mut)] leading-relaxed">{off.honestyBoundary}</p>
+
+                  <div class="flex flex-col sm:flex-row gap-2">
+                    <input
+                      value={offerQueryInput[off.id] ?? ''}
+                      oninput={(e) => {
+                        offerQueryInput[off.id] = e.currentTarget.value
+                      }}
+                      placeholder="Ground Mangle query atom..."
+                      class="h-9 flex-1 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-3 text-[13px] mono"
+                    />
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={offerBusyId === off.id}
+                      onclick={() => handleRunPaidOfferQuery(item)}
+                    >
+                      {offerBusyId === off.id ? 'Paying & verifying...' : `Run Paid Check (${fmtSats(off.verdictPriceSats)} sats)`}
+                    </Button>
+                  </div>
+                </div>
+              {/if}
+            </article>
+          {/each}
+        </div>
+      </section>
     {/if}
 
     {#if verifiedPacks.length > 0}

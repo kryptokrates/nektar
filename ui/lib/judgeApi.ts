@@ -1025,3 +1025,106 @@ export const installPackFromHub = (hubUrl: string, packId: string, shard?: strin
     method: 'POST',
     body: JSON.stringify({ hubUrl, packId, shard: shard || undefined })
   })
+
+export interface HubQueryCapability {
+  predicate: string
+  arity: number
+  argNames?: string[]
+  kind: 'permission' | 'prohibition' | 'helper' | string
+  tier: number
+  plainSummary: string
+}
+
+export interface HubExpectedVerdictSpec {
+  label: string
+  queryAtom: string
+  prohibitionQueryAtom?: string
+  expectedVerdict: 'PROVEN' | 'DENIED' | 'UNPROVABLE'
+  note?: string
+}
+
+export interface HubRulebookServiceOffer {
+  schema: string
+  id: string
+  title: string
+  summary: string
+  category?: string
+  shard: string
+  adjudicateUrl: string
+  providerPubHex: string
+  providerHandle?: string
+  payeePubHex: string
+  brc179Fingerprint?: string
+  maxPublicTier: number
+  verdictPriceSats: number
+  paymentProtocol: string
+  rulesRoot: string
+  policyRoot?: string
+  aboxMode: 'pinned' | 'anchored_tip' | string
+  aboxRoot?: string
+  version: number
+  status: string
+  supportedVerdicts: string[]
+  queryCapabilities: HubQueryCapability[]
+  prohibitionPredicates?: string[]
+  expectedOutcomes?: HubExpectedVerdictSpec[]
+  honestyBoundary: string
+  issuedAt: number
+  expiresAt: number
+  manifestHash: string
+  manifestSigHex: string
+}
+
+export interface HubDiscoveredOffer {
+  hubUrl: string
+  offer: HubRulebookServiceOffer
+}
+
+export interface QueryPaidHubOfferResult {
+  offerId: string
+  hubUrl: string
+  providerPubHex: string
+  shard: string
+  queryAtom: string
+  verdict: 'PROVEN' | 'DENIED' | 'UNPROVABLE'
+  receiptToken?: string
+  verifyUrl?: string
+  paidSats: number
+  idempotentReplay?: boolean
+  verifiedOffline: boolean
+  rulesRootMatched: boolean
+  aboxMode: string
+}
+
+export const discoverHubOffers = (hubUrl?: string) =>
+  reqJSON<{ ok: boolean; hubs: string[]; count: number; offers: HubDiscoveredOffer[] }>(
+    hubUrl ? `/v1/offers/discover?hubUrl=${encodeURIComponent(hubUrl)}` : '/v1/offers/discover'
+  )
+
+export const publishHubServiceOffer = (payload: {
+  hubUrl?: string
+  offerId?: string
+  shard: string
+  title: string
+  summary: string
+  adjudicateUrl?: string
+  maxPublicTier?: number
+  verdictPriceSats: number
+  aboxMode?: 'pinned' | 'anchored_tip'
+}) =>
+  reqJSON<{ ok: boolean; offer: HubRulebookServiceOffer }>('/v1/offers/publish', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+
+export const queryPaidHubOffer = (payload: {
+  hubUrl: string
+  offerId: string
+  queryAtom: string
+  prohibitionQueryAtom?: string
+  maxPriceSats: number
+}) =>
+  reqJSON<{ ok: boolean; result: QueryPaidHubOfferResult }>('/v1/offers/query', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })

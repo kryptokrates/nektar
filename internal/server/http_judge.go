@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
@@ -46,12 +48,12 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/identity/bfinger/proof", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
 	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
 
-	// Deterministic Adjudication (zero-directory BRC-104 capability auth + optional BRC-105 metering)
+	// Deterministic Adjudication (zero-directory BRC-104 capability auth + optional BRC-105 pay-per-use metering)
 	adjHandler := http.Handler(http.HandlerFunc(a.handleAdjudicate))
 	if a.verdictStore != nil {
 		adjHandler = a.verdictStore.MeteredAdjudicateMiddleware(adjHandler)
 	}
-	mux.Handle("POST /v1/adjudicate", a.withCapabilityAuth(adjHandler))
+	mux.Handle("POST /v1/adjudicate", a.withAdjudicateAuth(adjHandler))
 
 	// Output-as-a-Compiler standalone Glass Wall renderer
 	mux.Handle("POST /v1/render", a.withAuth(http.HandlerFunc(a.handleRenderCompile)))
@@ -412,13 +414,88 @@ func writeCapabilityAuthErr(w http.ResponseWriter, err error) {
 	writeErr(w, http.StatusBadRequest, err)
 }
 
+func (a *App) withAdjudicateAuth(next http.Handler) http.Handler {
+	capWrapped := a.withCapabilityAuth(next)
+	return a.withBRC104Optional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.verdictStore == nil || a.verdictStore.VerdictPriceSats() == 0 {
+			capWrapped.ServeHTTP(w, r)
+			return
+		}
+		if brcAuth, ok := a.brc104CallerAuth(r.Context()); ok {
+			ctx := attachAgentContext(WithCallerAuth(r.Context(), brcAuth), r)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+		if who := brc104CallerFrom(r.Context()); who != nil {
+			if pub := strings.ToLower(strings.TrimSpace(who.Hex)); pub != "" {
+				cAuth := CallerAuth{
+					Authenticated:      true,
+					IsOperator:         false,
+					CallerPubHex:       pub,
+					IsCapabilityBearer: true,
+				}
+				ctx := attachAgentContext(WithCallerAuth(r.Context(), cAuth), r)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+		}
+		if !a.authConfigured() {
+			ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{Authenticated: true, IsOperator: true}), r)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+		tok := a.extractToken(r)
+		if tok != "" && (a.isOperatorToken(tok) || a.tokenMatches(tok, false)) {
+			ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{
+				Authenticated: true,
+				IsOperator:    a.isOperatorToken(tok),
+			}), r)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+		// Unauthenticated external pay-per-use caller: admitted strictly into MeteredAdjudicateMiddleware
+		// with Authenticated=false; handleAdjudicate enforces verified BRC-105 payment + published-shard allowlist!
+		ctx := attachAgentContext(WithCallerAuth(r.Context(), CallerAuth{Authenticated: false, IsOperator: false}), r)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	}))
+}
+
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 	var in memory.AdjudicateInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.IsOperator {
+	adjCtx := r.Context()
+	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
+		// External pay-per-use BRC-105 caller: strictly require verified payment + published-shard allowlist
+		// + server-forced MaxTier + 2s CPU budget (never trusting caller params or leaking private shards).
+		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{
+				"error": "authentication or verified BRC-105 payment required",
+				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
+			})
+			return
+		}
+		pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+		if !allowed || pol == nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "access denied",
+				"code":  "ERR_OFFER_SHARD_NOT_PUBLISHED",
+			})
+			return
+		}
+		maxT := pol.MaxPublicTier
+		in.Anchor = false
+		in.SimulatePassID = ""
+		in.KeyRing = nil
+		in.RequireExplicitKeyRing = false
+		in.AuthenticatedCallerPubHex = ""
+		in.MaxTier = &maxT
+		var cancel context.CancelFunc
+		adjCtx, cancel = context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+	} else if hasAuth && !auth.IsOperator {
 		if in.Anchor {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": "operator authentication required to trigger L1 anchoring",
@@ -430,8 +507,15 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		in.RequireExplicitKeyRing = true
 		in.AuthenticatedCallerPubHex = auth.CallerPubHex
 	}
-	res, err := a.mem.Adjudicate(r.Context(), in)
+	res, err := a.mem.Adjudicate(adjCtx, in)
 	if err != nil {
+		if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "adjudication failed for published offer",
+				"code":  "ERR_PAID_ADJUDICATION_FAILED",
+			})
+			return
+		}
 		writeCapabilityAuthErr(w, err)
 		return
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
 func (a *App) registerILangCoreRoutes(mux *http.ServeMux) {
@@ -21,6 +23,10 @@ func (a *App) registerILangCoreRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/ilang/packs/install-hub", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackInstallHub)))
 	mux.Handle("POST /v1/ilang/packs/{id}/apply", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackApply)))
 	mux.Handle("POST /v1/ilang/packs/{id}/publish-hub", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackPublishHub)))
+	mux.Handle("POST /v1/offers/publish", a.withOperatorAuth(http.HandlerFunc(a.handleHubOfferPublish)))
+	mux.Handle("DELETE /v1/offers/revoke", a.withOperatorAuth(http.HandlerFunc(a.handleHubOfferRevoke)))
+	mux.Handle("GET /v1/offers/discover", a.withAuth(http.HandlerFunc(a.handleHubOffersDiscover)))
+	mux.Handle("POST /v1/offers/query", a.withOperatorAuth(http.HandlerFunc(a.handleHubOfferQueryPaid)))
 	mux.Handle("POST /v1/lawbook/{shard}/sync-ilang", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSyncVerifiedILang)))
 }
 
@@ -300,5 +306,101 @@ func (a *App) handleILangPackInstallHub(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"imported": res,
+	})
+}
+
+func (a *App) handleHubOfferPublish(w http.ResponseWriter, r *http.Request) {
+	var in memory.PublishServiceOfferInput
+	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.HubURL) == "" {
+		if targets := a.metricsHubTargets(); len(targets) > 0 {
+			in.HubURL = targets[0]
+		}
+	}
+	if strings.TrimSpace(in.AdjudicateURL) == "" {
+		in.AdjudicateURL = requestOrigin(r) + "/v1/adjudicate"
+	}
+	if in.VerdictPriceSats == 0 && a.verdictStore != nil && a.verdictStore.VerdictPriceSats() > 0 {
+		in.VerdictPriceSats = a.verdictStore.VerdictPriceSats()
+	}
+	offer, err := a.mem.BuildAndPublishServiceOffer(r.Context(), in)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"offer": offer,
+	})
+}
+
+func (a *App) handleHubOfferRevoke(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HubURL  string `json:"hubUrl,omitempty"`
+		OfferID string `json:"offerId"`
+		Shard   string `json:"shard,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.HubURL) == "" {
+		if targets := a.metricsHubTargets(); len(targets) > 0 {
+			req.HubURL = targets[0]
+		}
+	}
+	if err := a.mem.RevokeServiceOfferOnHub(r.Context(), req.HubURL, req.OfferID, req.Shard); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "offerId": req.OfferID, "status": "revoked"})
+}
+
+func (a *App) handleHubOffersDiscover(w http.ResponseWriter, r *http.Request) {
+	hubURLs := a.metricsHubTargets()
+	if raw := strings.TrimSpace(r.URL.Query().Get("hubUrl")); raw != "" {
+		hubURLs = []string{raw}
+	}
+	offers := a.mem.DiscoverHubOffers(r.Context(), hubURLs)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"hubs":   hubURLs,
+		"count":  len(offers),
+		"offers": offers,
+	})
+}
+
+func (a *App) handleHubOfferQueryPaid(w http.ResponseWriter, r *http.Request) {
+	var in memory.QueryPaidOfferInput
+	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.HubURL) == "" {
+		if targets := a.metricsHubTargets(); len(targets) > 0 {
+			in.HubURL = targets[0]
+		}
+	}
+	in.PayBRC105 = func(ctx context.Context, payeePubHex string, sats uint64, memo string) (string, error) {
+		return verdictstore.BuildBRC105PaymentHeaderWithMemo(ctx, a.mem.Chain(), payeePubHex, sats, memo)
+	}
+	res, err := a.mem.QueryPaidHubOffer(r.Context(), in)
+	if err != nil {
+		code := http.StatusUnprocessableEntity
+		switch {
+		case errors.Is(err, memory.ErrOfferPriceExceedsCap), errors.Is(err, memory.ErrOfferPayeeMismatch):
+			code = http.StatusPaymentRequired
+		case errors.Is(err, memory.ErrOfferProviderTripped), errors.Is(err, memory.ErrOfferRulesRootMismatch):
+			code = http.StatusConflict
+		}
+		writeErr(w, code, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
 	})
 }

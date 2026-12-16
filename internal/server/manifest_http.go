@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/kryptokrates/nektar/internal/capmanifest"
 )
 
 func (a *App) resolvedOverlayOrigin(domainOrigin string) string {
@@ -63,10 +65,12 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 			domOrigin := requestOrigin(r)
 			ovOrigin := a.resolvedOverlayOrigin(domOrigin)
 			if a.cfg.Hub != nil {
-				writeJSON(w, http.StatusOK, a.cfg.Hub.ManifestObject(domOrigin, ovOrigin))
+				doc := a.cfg.Hub.ManifestObject(domOrigin, ovOrigin)
+				a.attachJudgePayPerUseManifest(doc, domOrigin)
+				writeJSON(w, http.StatusOK, doc)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
+			doc := map[string]any{
 				"metanet": map[string]any{
 					"overlays": map[string]string{"ls_nektar": ovOrigin},
 					"handles": map[string]any{
@@ -74,7 +78,9 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 						"resolve": domOrigin + "/.well-known/metanet-handles/resolve",
 					},
 				},
-			})
+			}
+			a.attachJudgePayPerUseManifest(doc, domOrigin)
+			writeJSON(w, http.StatusOK, doc)
 		})
 		mux.HandleFunc("GET /.well-known/metanet-handles/resolve", func(w http.ResponseWriter, r *http.Request) {
 			if a.disc != nil {
@@ -117,4 +123,30 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /favicon.ico", serveAsset("favicon.ico", "image/x-icon"))
 	mux.HandleFunc("GET /icon-192.png", serveAsset("icon-192.png", "image/png"))
 	mux.HandleFunc("GET /logo.svg", serveAsset("logo.svg", "image/svg+xml"))
+}
+
+func (a *App) attachJudgePayPerUseManifest(doc map[string]any, domOrigin string) {
+	if a.verdictStore == nil || a.verdictStore.VerdictPriceSats() == 0 {
+		return
+	}
+	metanet, ok := doc["metanet"].(map[string]any)
+	if !ok {
+		return
+	}
+	nektarSec, ok := metanet["nektar"].(map[string]any)
+	if !ok {
+		nektarSec = map[string]any{}
+		metanet["nektar"] = nektarSec
+	}
+	fp := ""
+	if _, pinned, err := capmanifest.BuiltinManifestForProfile("judge"); err == nil {
+		fp = pinned
+	}
+	nektarSec["adjudicate"] = map[string]any{
+		"url":               strings.TrimRight(domOrigin, "/") + "/v1/adjudicate",
+		"paymentProtocol":   "BRC-105",
+		"paymentVersion":    "1.0",
+		"verdictPriceSats":  a.verdictStore.VerdictPriceSats(),
+		"brc179Fingerprint": fp,
+	}
 }

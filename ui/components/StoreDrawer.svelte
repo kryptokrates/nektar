@@ -2,12 +2,18 @@
   import { CheckCircle2, Download, ShieldAlert, ShoppingBag, Upload } from '../lib/icons'
   import { toast } from 'svelte-sonner'
   import {
+    applyParameterizedPack,
     completeStoreOrder,
     createStoreOrder,
     fundStoreOrder,
     importLawBookZip,
+    installPackFromHub,
+    listILangPacks,
     listStoreCatalog,
+    publishDefaultPackToHub,
     publishStoreLawBook,
+    type ApplyPackResponse,
+    type ILangPackSpec,
     type LawBookListing
   } from '../lib/judgeApi'
   import { formatFiatApprox } from '../lib/friendlyUx'
@@ -33,6 +39,12 @@
   }: Props = $props()
 
   let catalog = $state<LawBookListing[]>([])
+  let verifiedPacks = $state<ILangPackSpec[]>([])
+  let configuredHubs = $state<string[]>([])
+  let selectedPackId = $state<string | null>(null)
+  let packParams = $state<Record<string, Record<string, string>>>({})
+  let packBusyId = $state<string | null>(null)
+  let lastPackResult = $state<ApplyPackResponse | null>(null)
   let loading = $state(false)
   let unlockStage = $state<string | null>(null)
   let unlockError = $state('')
@@ -44,15 +56,96 @@
   let pubPriceSats = $state(500)
   let pubBusy = $state(false)
 
+  function ensurePackParamMap(p: ILangPackSpec): Record<string, string> {
+    if (!packParams[p.id]) {
+      const init: Record<string, string> = {}
+      for (const spec of p.parameters ?? []) {
+        init[spec.key] = p.defaultParams?.[spec.key] ?? spec.default
+      }
+      packParams[p.id] = init
+    }
+    return packParams[p.id]
+  }
+
   async function refresh() {
     loading = true
     try {
-      const res = await listStoreCatalog()
-      catalog = res.listings ?? []
+      const [storeRes, packsRes] = await Promise.all([
+        listStoreCatalog().catch(() => ({ count: 0, listings: [] as LawBookListing[] })),
+        listILangPacks({ includeHub: true }).catch(() => ({ ok: false, policyRoot: '', hubs: [] as string[], packs: [] as ILangPackSpec[] }))
+      ])
+      catalog = storeRes.listings ?? []
+      verifiedPacks = packsRes.packs ?? []
+      configuredHubs = packsRes.hubs ?? []
+      for (const p of verifiedPacks) {
+        ensurePackParamMap(p)
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e))
     } finally {
       loading = false
+    }
+  }
+
+  async function handleInstallVerifiedPack(p: ILangPackSpec) {
+    packBusyId = p.id
+    lastPackResult = null
+    try {
+      const params = ensurePackParamMap(p)
+      const res = await applyParameterizedPack(p.id, {
+        shard: activeLedger,
+        params,
+        lang: 'en',
+        seedStarterRules: true,
+        runSelfTests: true
+      })
+      lastPackResult = res
+      const passed = (res.selfTests ?? []).filter((t) => t.passed).length
+      const total = (res.selfTests ?? []).length
+      toast.success(`Installed "${p.label}" into ${activeLedger} (${passed}/${total} self-tests passed)`)
+      onImportedRulebook(activeLedger)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      packBusyId = null
+    }
+  }
+
+  async function handleInstallFromHub(p: ILangPackSpec) {
+    if (!p.hubUrl) return
+    packBusyId = p.id
+    try {
+      const res = await installPackFromHub(p.hubUrl, p.id, activeLedger)
+      toast.success(
+        `Verified & installed "${p.label}" from Hub (${res.imported.importedFacts} facts, ${res.imported.importedRules} rules)`
+      )
+      onImportedRulebook(res.imported.shard)
+      onOpenChange(false)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      packBusyId = null
+    }
+  }
+
+  async function handlePublishPackToHub(p: ILangPackSpec) {
+    const targetHub = configuredHubs[0]
+    if (!targetHub) {
+      toast.error('No Hub configured for publishing.')
+      return
+    }
+    packBusyId = p.id
+    try {
+      const params = ensurePackParamMap(p)
+      const res = await publishDefaultPackToHub(p.id, { hubUrl: targetHub, params })
+      toast.success(
+        `Published "${p.label}" to ${res.published.hubUrl} (${res.published.selfTestsPassed} checks verified)`
+      )
+      await refresh()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      packBusyId = null
     }
   }
 
@@ -150,6 +243,157 @@
           <span>Import into My Rulebooks</span>
         </Button>
       </div>
+    {/if}
+
+    {#if verifiedPacks.length > 0}
+      <section class="space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="m-0 text-[15px] font-semibold text-[var(--ink)]">
+              Verified Default & Hub Rulebooks
+            </h3>
+            <p class="m-0 mt-0.5 text-[13px] text-[var(--mut)]">
+              Pre-audited templates with simple knobs, 1:1 plain-language rules, and built-in self-tests.
+            </p>
+          </div>
+          {#if configuredHubs.length > 0}
+            <span class="shrink-0 rounded-full border border-[var(--line)] bg-[var(--surf2)] px-2.5 py-0.5 text-[11.5px] text-[var(--mut)]">
+              Hubs: {configuredHubs.length}
+            </span>
+          {/if}
+        </div>
+
+        {#if lastPackResult?.selfTests?.length}
+          <div class="rounded-2xl border border-[var(--ok-line)] bg-[var(--ok-soft)] p-4 space-y-2">
+            <div class="flex items-center gap-2 text-[14px] font-semibold text-[var(--ok-ink)]">
+              <CheckCircle2 size={16} />
+              <span>
+                {lastPackResult.pack.label}: {lastPackResult.selfTests.filter((t) => t.passed).length}/{lastPackResult.selfTests.length} verification checks passed
+              </span>
+            </div>
+            <ul class="m-0 pl-4 space-y-1 text-[12.5px] text-[var(--ok-ink)]/90">
+              {#each lastPackResult.selfTests as tc}
+                <li>
+                  <strong>{tc.actual}</strong> — {tc.label}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+
+        <div class="space-y-2.5">
+          {#each verifiedPacks as p (p.id)}
+            {@const isExpanded = selectedPackId === p.id}
+            {@const pVals = packParams[p.id] ?? {}}
+            <article class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-4 space-y-3">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h4 class="m-0 text-[15px] font-semibold text-[var(--ink)]">{p.label}</h4>
+                    <span class="rounded-full border border-[var(--line)] bg-[var(--surf2)] px-2 py-0.5 text-[11px] font-medium text-[var(--mut)]">
+                      {p.source === 'hub' ? `Hub · ${p.hubUrl?.replace(/^https?:\/\//, '')}` : 'Verified Default'}
+                    </span>
+                  </div>
+                  <p class="m-0 mt-1 text-[13px] text-[var(--mut)] leading-relaxed">{p.summary}</p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onclick={() => (selectedPackId = isExpanded ? null : p.id)}
+                >
+                  {isExpanded ? 'Hide' : 'Configure'}
+                </Button>
+              </div>
+
+              {#if isExpanded}
+                <div class="pt-2 border-t border-[var(--line)] space-y-3">
+                  {#if p.parameters?.length}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {#each p.parameters as spec}
+                        <label class="flex flex-col gap-1">
+                          <span class="text-[12.5px] font-medium text-[var(--ink2)]">{spec.label}</span>
+                          {#if spec.kind === 'enum' && spec.options?.length}
+                            <select
+                              value={pVals[spec.key] ?? spec.default}
+                              onchange={(e) => {
+                                packParams[p.id] = { ...pVals, [spec.key]: e.currentTarget.value }
+                              }}
+                              class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[13.5px]"
+                            >
+                              {#each spec.options as opt}
+                                <option value={opt}>{opt.toUpperCase()}</option>
+                              {/each}
+                            </select>
+                          {:else}
+                            <input
+                              type={spec.kind === 'integer' ? 'number' : 'text'}
+                              min={spec.min}
+                              max={spec.max}
+                              value={pVals[spec.key] ?? spec.default}
+                              oninput={(e) => {
+                                packParams[p.id] = { ...pVals, [spec.key]: e.currentTarget.value }
+                              }}
+                              class="h-9 rounded-xl border border-[var(--line2)] bg-[var(--surf)] px-2.5 text-[13.5px]"
+                            />
+                          {/if}
+                        </label>
+                      {/each}
+                    </div>
+                  {/if}
+
+                  {#if p.explainedRules?.length}
+                    <div class="rounded-xl border border-[var(--line)] bg-[var(--surf2)]/60 p-3 space-y-1.5">
+                      <p class="m-0 text-[12px] font-semibold text-[var(--ink2)]">
+                        Exact 1:1 compiled rules ({p.explainedRules.length}):
+                      </p>
+                      {#each p.explainedRules.slice(0, 3) as ex}
+                        <p class="m-0 text-[12.5px] text-[var(--mut)] leading-snug">
+                          • {ex.plainSentence}
+                        </p>
+                      {/each}
+                    </div>
+                  {/if}
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={packBusyId === p.id}
+                      onclick={() => handleInstallVerifiedPack(p)}
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>
+                        {packBusyId === p.id ? 'Installing & verifying...' : `Install & Verify in "${activeLedger}"`}
+                      </span>
+                    </Button>
+                    {#if p.source === 'hub' && p.hubUrl}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={packBusyId === p.id}
+                        onclick={() => handleInstallFromHub(p)}
+                      >
+                        <Download size={14} />
+                        <span>Pull Signed .zip from Hub</span>
+                      </Button>
+                    {:else if configuredHubs.length > 0}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={packBusyId === p.id}
+                        onclick={() => handlePublishPackToHub(p)}
+                      >
+                        <Upload size={14} />
+                        <span>Publish to Hub</span>
+                      </Button>
+                    {/if}
+                  </div>
+                </div>
+              {/if}
+            </article>
+          {/each}
+        </div>
+      </section>
     {/if}
 
     {#if loading}

@@ -17,6 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -101,8 +102,9 @@ type LawBookCommitResult struct {
 	Tier           int                     `json:"tier"`
 	Domain         string                  `json:"domain"`
 	Epoch          uint64                  `json:"epoch"`
-	Atoms          []string                `json:"atoms,omitempty"`
-	Rules          []string                `json:"rules,omitempty"`
+	Atoms          []string                 `json:"atoms,omitempty"`
+	Rules          []string                 `json:"rules,omitempty"`
+	ExplainedRules []render.RuleExplanation `json:"explainedRules,omitempty"`
 	HDP            string                  `json:"hdp"`
 	Leaf           string                  `json:"leaf"`
 	CommitHash     string                  `json:"commitHash,omitempty"`
@@ -487,6 +489,7 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 		Domain:         dom,
 		Epoch:          res.LatticeEpoch,
 		Rules:             normRules,
+		ExplainedRules:    render.ExplainMangleClauses(normRules, "en"),
 		HDP:               res.HDP,
 		Leaf:              res.Leaf,
 		CommitHash:        res.CommitHash,

@@ -10,6 +10,7 @@ import (
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
 )
 
 //go:embed packs/*.ilang
@@ -18,19 +19,21 @@ var embeddedPacksFS embed.FS
 // PackSpec describes an embedded canonical .ilang compliance & safety policy module
 // together with its deterministically compiled Mangle PolicyDAG and L0 Law Book clauses.
 type PackSpec struct {
-	ID                   string   `json:"id"`
-	Label                string   `json:"label"`
-	Region               string   `json:"region"`
-	Jurisdiction         string   `json:"jurisdiction,omitempty"`
-	Summary              string   `json:"summary"`
-	RequireSettledSPV    bool     `json:"requireSettledSpv"`
-	MinKeyEpoch          int      `json:"minKeyEpoch"`
-	RequireQuorum        bool     `json:"requireQuorum"`
-	MaxExternalClearance int      `json:"maxExternalClearance"`
-	ILangSource          string   `json:"ilangSource"`
-	SourceSHA256         string   `json:"sourceSha256"`
-	PolicyDAGRules       []string `json:"policyDagRules"`
-	LawBookRulesL0       []string `json:"lawBookRulesL0,omitempty"`
+	ID                   string                   `json:"id"`
+	Label                string                   `json:"label"`
+	Region               string                   `json:"region"`
+	Jurisdiction         string                   `json:"jurisdiction,omitempty"`
+	Summary              string                   `json:"summary"`
+	RequireSettledSPV    bool                     `json:"requireSettledSpv"`
+	MinKeyEpoch          int                      `json:"minKeyEpoch"`
+	RequireQuorum        bool                     `json:"requireQuorum"`
+	MaxExternalClearance int                      `json:"maxExternalClearance"`
+	ILangSource          string                   `json:"ilangSource"`
+	SourceSHA256         string                   `json:"sourceSha256"`
+	PolicyDAGRules       []string                 `json:"policyDagRules"`
+	LawBookRulesL0       []string                 `json:"lawBookRulesL0,omitempty"`
+	Parameters           []PackParamSpec          `json:"parameters,omitempty"`
+	ExplainedRules       []render.RuleExplanation `json:"explainedRules,omitempty"`
 }
 
 type packDescriptor struct {
@@ -195,6 +198,9 @@ func loadPackDescriptor(desc packDescriptor) (*PackSpec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ilangpack: compile %s: %w", desc.file, err)
 	}
+	allExpl := make([]render.RuleExplanation, 0, len(unit.PolicyDAGRules)+len(unit.LawBookRulesL0))
+	allExpl = append(allExpl, render.ExplainMangleClauses(unit.PolicyDAGRules, "en")...)
+	allExpl = append(allExpl, render.ExplainMangleClauses(unit.LawBookRulesL0, "en")...)
 	return &PackSpec{
 		ID:                   desc.id,
 		Label:                desc.label,
@@ -209,5 +215,7 @@ func loadPackDescriptor(desc packDescriptor) (*PackSpec, error) {
 		SourceSHA256:         unit.SourceSHA256,
 		PolicyDAGRules:       unit.PolicyDAGRules,
 		LawBookRulesL0:       unit.LawBookRulesL0,
+		Parameters:           packParamSpecsForID(desc.id),
+		ExplainedRules:       allExpl,
 	}, nil
 }

@@ -16,11 +16,13 @@
   import { toast } from 'svelte-sonner'
   import {
     commitPolicyDAG,
+    explainRules,
     getLawBookContents,
     importLawBookZip,
     rotateLawBookEpoch,
     type AccessPassRecord,
-    type LawBookContents
+    type LawBookContents,
+    type RuleExplanation
   } from '../lib/judgeApi'
   import {
     humanizeFactRecord,
@@ -71,9 +73,36 @@
 
   let selectedFact = $state<HumanFactView | null>(null)
   let selectedRule = $state<HumanRuleView | null>(null)
+  let ruleExplainLang = $state<'en' | 'de'>('en')
+  let ruleExplanation = $state<RuleExplanation | null>(null)
+  let ruleExplainLoading = $state(false)
   let showSystemFacts = $state(false)
   let showSystemRules = $state(false)
   let importInput: HTMLInputElement | null = $state(null)
+
+  $effect(() => {
+    const rule = selectedRule
+    const lang = ruleExplainLang
+    if (!rule?.rawClause) {
+      ruleExplanation = null
+      return
+    }
+    let cancelled = false
+    ruleExplainLoading = true
+    void explainRules([rule.rawClause], lang)
+      .then((res) => {
+        if (!cancelled) ruleExplanation = res.explanations?.[0] ?? null
+      })
+      .catch(() => {
+        if (!cancelled) ruleExplanation = null
+      })
+      .finally(() => {
+        if (!cancelled) ruleExplainLoading = false
+      })
+    return () => {
+      cancelled = true
+    }
+  })
 
   async function refresh() {
     loading = true
@@ -565,6 +594,54 @@
       <div class="rounded-2xl border border-[var(--line)] bg-[var(--surf2)]/50 p-5">
         <p class="m-0 text-[17px] font-semibold text-[var(--ink)]">{selectedRule.title}</p>
         <p class="mt-2 mb-0 text-[14px] text-[var(--mut)]">{selectedRule.summary}</p>
+      </div>
+
+      <div class="rounded-2xl border border-[var(--line)] bg-[var(--surf)] p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-[13px] font-semibold text-[var(--ink)]">
+            <CheckCircle2 size={15} class="text-[var(--ok)]" />
+            <span>Exact 1:1 Compiled Translation (Zero AI)</span>
+          </div>
+          <div class="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surf2)] p-0.5 text-[11.5px]">
+            <button
+              type="button"
+              onclick={() => (ruleExplainLang = 'en')}
+              class={`rounded-md px-2 py-0.5 border-0 cursor-pointer ${ruleExplainLang === 'en' ? 'bg-[var(--surf)] font-semibold text-[var(--ink)]' : 'bg-transparent text-[var(--mut)]'}`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onclick={() => (ruleExplainLang = 'de')}
+              class={`rounded-md px-2 py-0.5 border-0 cursor-pointer ${ruleExplainLang === 'de' ? 'bg-[var(--surf)] font-semibold text-[var(--ink)]' : 'bg-transparent text-[var(--mut)]'}`}
+            >
+              DE
+            </button>
+          </div>
+        </div>
+
+        {#if ruleExplainLoading}
+          <p class="m-0 text-[13px] text-[var(--mut)]">Translating compiled logic...</p>
+        {:else if ruleExplanation}
+          <p class="m-0 text-[14px] font-medium text-[var(--ink)] leading-relaxed">
+            {ruleExplanation.plainSentence}
+          </p>
+          {#if ruleExplanation.conditions?.length}
+            <div class="flex flex-wrap gap-1.5">
+              {#each ruleExplanation.conditions as cond}
+                <span class="rounded-full border border-[var(--line)] bg-[var(--surf2)] px-2.5 py-0.5 text-[12px] text-[var(--ink2)]">
+                  {cond.summary}
+                </span>
+              {/each}
+            </div>
+          {/if}
+          <p class="m-0 text-[12.5px] text-[var(--mut)] leading-relaxed">
+            {ruleExplanation.missingDataBehavior}
+          </p>
+          <p class="m-0 text-[11.5px] text-[var(--mut)] mono">
+            Bound clause SHA-256: {shortHash(ruleExplanation.clauseSha256)}
+          </p>
+        {/if}
       </div>
 
       <XRayAccordion title="Raw formal logic" subtitle="Mangle clause">

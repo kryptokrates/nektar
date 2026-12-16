@@ -14,6 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -31,12 +32,13 @@ type LawBookFactItem struct {
 
 // LawBookRuleItem represents one unlocked rule record for UI/operator display.
 type LawBookRuleItem struct {
-	Seq     int64    `json:"seq"`
-	Tier    int      `json:"tier"`
-	Domain  string   `json:"domain"`
-	Epoch   uint64   `json:"epoch"`
-	HDP     string   `json:"hdp"`
-	Clauses []string `json:"clauses"`
+	Seq       int64                    `json:"seq"`
+	Tier      int                      `json:"tier"`
+	Domain    string                   `json:"domain"`
+	Epoch     uint64                   `json:"epoch"`
+	HDP       string                   `json:"hdp"`
+	Clauses   []string                 `json:"clauses"`
+	Explained []render.RuleExplanation `json:"explained,omitempty"`
 }
 
 // PredicateSchemaItem represents one parsed predicate_schema(Pred, SubjType, ObjType) constraint.
@@ -60,10 +62,11 @@ type LawBookAnchorItem struct {
 // LawBookContents aggregates unlocked facts, rules, policies, schemas, domains, anchors, and signer handle
 // strictly via the owner's GGM KeyRing boundary (zero raw private key exposure).
 type LawBookContents struct {
-	Summary      LawBookStateSummary   `json:"summary"`
-	Facts        []LawBookFactItem     `json:"facts"`
-	Rules        []LawBookRuleItem     `json:"rules"`
-	PolicyRules  []string              `json:"policyRules"`
+	Summary              LawBookStateSummary      `json:"summary"`
+	Facts                []LawBookFactItem        `json:"facts"`
+	Rules                []LawBookRuleItem        `json:"rules"`
+	PolicyRules          []string                 `json:"policyRules"`
+	ExplainedPolicyRules []render.RuleExplanation `json:"explainedPolicyRules,omitempty"`
 	Schemas      []PredicateSchemaItem `json:"schemas"`
 	Domains      []lattice.DomainEdge  `json:"domains"`
 	Anchors      []LawBookAnchorItem   `json:"anchors"`
@@ -173,14 +176,15 @@ func (s *Service) GetLawBookContents(ctx context.Context, shard string) (*LawBoo
 	}
 
 	return &LawBookContents{
-		Summary:      *summary,
-		Facts:        facts,
-		Rules:        rules,
-		PolicyRules:  policyRules,
-		Schemas:      schemas,
-		Domains:      domains,
-		Anchors:      anchors,
-		SignerHandle: signerHandle,
+		Summary:              *summary,
+		Facts:                facts,
+		Rules:                rules,
+		PolicyRules:          policyRules,
+		ExplainedPolicyRules: render.ExplainMangleClauses(policyRules, "en"),
+		Schemas:              schemas,
+		Domains:              domains,
+		Anchors:              anchors,
+		SignerHandle:         signerHandle,
 	}, nil
 }
 
@@ -248,12 +252,13 @@ func (s *Service) decodeLawBookRuleItems(
 			continue
 		}
 		rules = append(rules, LawBookRuleItem{
-			Seq:     rec.Seq,
-			Tier:    rec.Tier,
-			Domain:  rec.Domain,
-			Epoch:   rec.Epoch,
-			HDP:     rec.HDP,
-			Clauses: clauses,
+			Seq:       rec.Seq,
+			Tier:      rec.Tier,
+			Domain:    rec.Domain,
+			Epoch:     rec.Epoch,
+			HDP:       rec.HDP,
+			Clauses:   clauses,
+			Explained: render.ExplainMangleClauses(clauses, "en"),
 		})
 	}
 	return rules

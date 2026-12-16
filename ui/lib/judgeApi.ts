@@ -44,6 +44,48 @@ export interface LawBookFactItem {
   annotation?: string
 }
 
+export interface RuleConditionExplanation {
+  kind: 'fact' | 'comparison' | 'negation' | 'recursive' | 'aggregation' | string
+  summary: string
+  raw: string
+}
+
+export interface RuleExplanation {
+  rawClause: string
+  clauseSha256: string
+  kind: 'prohibition' | 'permission' | 'helper' | string
+  headPredicate: string
+  headSummary: string
+  plainSentence: string
+  conditions: RuleConditionExplanation[]
+  missingDataBehavior: string
+  recursive?: boolean
+  usesNegation?: boolean
+  language: string
+}
+
+export interface PackParamSpec {
+  key: string
+  label: string
+  kind: 'string' | 'integer' | 'enum'
+  default: string
+  min?: number
+  max?: number
+  options?: string[]
+  description?: string
+}
+
+export interface PackSelfTestOutcome {
+  label: string
+  queryAtom: string
+  expected: 'PROVEN' | 'DENIED' | 'UNPROVABLE'
+  actual: 'PROVEN' | 'DENIED' | 'UNPROVABLE'
+  passed: boolean
+  receiptToken?: string
+  verifyUrl?: string
+  error?: string
+}
+
 interface LawBookRuleItem {
   seq: number
   tier: number
@@ -51,6 +93,7 @@ interface LawBookRuleItem {
   epoch: number
   hdp: string
   clauses: string[]
+  explained?: RuleExplanation[]
 }
 
 export interface PredicateSchemaItem {
@@ -79,6 +122,7 @@ export interface LawBookContents {
   facts: LawBookFactItem[]
   rules: LawBookRuleItem[]
   policyRules: string[]
+  explainedPolicyRules?: RuleExplanation[]
   schemas: PredicateSchemaItem[]
   domains: DomainEdge[]
   anchors: LawBookAnchorItem[]
@@ -890,8 +934,36 @@ export interface ILangPackSpec {
   sourceSha256: string
   policyDagRules: string[]
   lawBookRulesL0?: string[]
+  parameters?: PackParamSpec[]
+  explainedRules?: RuleExplanation[]
   installed?: boolean
+  source?: 'hub' | 'builtin-verified'
+  hubUrl?: string
+  publisherPubHex?: string
+  zipSha256?: string
+  priceSats?: number
+  defaultParams?: Record<string, string>
+  publishedAt?: number
 }
+
+export interface ApplyPackResponse {
+  ok: boolean
+  shard?: string
+  pack: ILangPackSpec
+  resolvedParams?: Record<string, string>
+  policyRoot: string
+  ruleCount: number
+  rules: string[]
+  explainedRules?: RuleExplanation[]
+  selfTests?: PackSelfTestOutcome[]
+  allTestsPassed?: boolean
+}
+
+export const explainRules = (rules: string[], lang: 'en' | 'de' = 'en') =>
+  reqJSON<{ ok: boolean; count: number; explanations: RuleExplanation[] }>('/v1/rules/explain', {
+    method: 'POST',
+    body: JSON.stringify({ rules, lang })
+  })
 
 export const compileILang = (payload: {
   shard?: string
@@ -905,14 +977,51 @@ export const compileILang = (payload: {
     body: JSON.stringify(payload)
   })
 
-export const listILangPacks = () =>
-  reqJSON<{ ok: boolean; policyRoot: string; packs: ILangPackSpec[] }>('/v1/ilang/packs')
+export const listILangPacks = (opts?: { includeHub?: boolean; lang?: 'en' | 'de' }) => {
+  const qs = new URLSearchParams()
+  if (opts?.includeHub) qs.set('includeHub', 'true')
+  if (opts?.lang) qs.set('lang', opts.lang)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return reqJSON<{ ok: boolean; policyRoot: string; hubs?: string[]; packs: ILangPackSpec[] }>(
+    `/v1/ilang/packs${suffix}`
+  )
+}
 
 export const applyILangPack = (packId: string, shard?: string) =>
-  reqJSON<{ ok: boolean; pack: ILangPackSpec; policyRoot: string; ruleCount: number; rules: string[] }>(
-    `/v1/ilang/packs/${encodeURIComponent(packId)}/apply`,
+  reqJSON<ApplyPackResponse>(`/v1/ilang/packs/${encodeURIComponent(packId)}/apply`, {
+    method: 'POST',
+    body: JSON.stringify(shard ? { shard } : {})
+  })
+
+export const applyParameterizedPack = (
+  packId: string,
+  payload: {
+    shard?: string
+    params?: Record<string, string>
+    lang?: 'en' | 'de'
+    seedStarterRules?: boolean
+    runSelfTests?: boolean
+  }
+) =>
+  reqJSON<ApplyPackResponse>(`/v1/ilang/packs/${encodeURIComponent(packId)}/apply`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+
+export const publishDefaultPackToHub = (
+  packId: string,
+  payload?: { hubUrl?: string; params?: Record<string, string> }
+) =>
+  reqJSON<{ ok: boolean; published: { hubUrl: string; zipBytes: number; verified: boolean; selfTestsPassed: number } }>(
+    `/v1/ilang/packs/${encodeURIComponent(packId)}/publish-hub`,
     {
       method: 'POST',
-      body: JSON.stringify(shard ? { shard } : {})
+      body: JSON.stringify(payload ?? {})
     }
   )
+
+export const installPackFromHub = (hubUrl: string, packId: string, shard?: string) =>
+  reqJSON<{ ok: boolean; imported: LawBookImportResult }>('/v1/ilang/packs/install-hub', {
+    method: 'POST',
+    body: JSON.stringify({ hubUrl, packId, shard: shard || undefined })
+  })

@@ -11,13 +11,36 @@ import (
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/render"
 )
 
 func (a *App) registerILangCoreRoutes(mux *http.ServeMux) {
+	mux.Handle("POST /v1/rules/explain", a.withAuth(http.HandlerFunc(a.handleExplainRules)))
 	mux.Handle("POST /v1/ilang/compile", a.withAuth(http.HandlerFunc(a.handleILangCompile)))
 	mux.Handle("GET /v1/ilang/packs", a.withAuth(http.HandlerFunc(a.handleILangPacksList)))
+	mux.Handle("POST /v1/ilang/packs/install-hub", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackInstallHub)))
 	mux.Handle("POST /v1/ilang/packs/{id}/apply", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackApply)))
+	mux.Handle("POST /v1/ilang/packs/{id}/publish-hub", a.withOperatorAuth(http.HandlerFunc(a.handleILangPackPublishHub)))
 	mux.Handle("POST /v1/lawbook/{shard}/sync-ilang", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookSyncVerifiedILang)))
+}
+
+// handleExplainRules provides deterministic 1:1 plain-language back-translation of compiled
+// Mangle Horn clauses (zero LLM, zero reflection) so humans can audit exact rule meaning before signing.
+func (a *App) handleExplainRules(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Rules []string `json:"rules"`
+		Lang  string   `json:"lang,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	explanations := render.ExplainMangleClauses(req.Rules, req.Lang)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"count":        len(explanations),
+		"explanations": explanations,
+	})
 }
 
 func (a *App) handleLawBookSyncVerifiedILang(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +102,10 @@ func (a *App) handleILangCompile(w http.ResponseWriter, r *http.Request) {
 		resp["compiled"] = unit
 		resp["allGroundAtoms"] = unit.AllGroundAtoms()
 		resp["allLawBookRules"] = unit.AllLawBookRules()
+		resp["explainedRules"] = render.ExplainMangleClauses(unit.AllLawBookRules(), "en")
+		if len(unit.PolicyDAGRules) > 0 {
+			resp["explainedPolicyRules"] = render.ExplainMangleClauses(unit.PolicyDAGRules, "en")
+		}
 	}
 	if strings.TrimSpace(req.JudgeBlock) != "" || len(req.VectorBPS) > 0 {
 		attrs, verdict, forged := ilangcore.AttachZeroTrustJudgeAttrsWithAction(
@@ -97,18 +124,38 @@ func (a *App) handleILangPacksList(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	lang := strings.TrimSpace(r.URL.Query().Get("lang"))
+	includeHub := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("includeHub")), "true") ||
+		strings.TrimSpace(r.URL.Query().Get("includeHub")) == "1"
+
 	var activeRules []string
 	var policyRoot string
 	if dag := a.mem.PolicyDAG(); dag != nil {
 		activeRules = dag.Rules()
 		policyRoot = dag.RootHex()
 	}
-	type packItem struct {
-		ilangpack.PackSpec
-		Installed bool `json:"installed"`
+
+	hubByID := make(map[string]memory.CatalogPackItem)
+	var extraHubPacks []memory.CatalogPackItem
+	hubURLs := a.metricsHubTargets()
+	if includeHub && len(hubURLs) > 0 {
+		for _, hp := range a.mem.FetchHubPackCatalog(r.Context(), hubURLs) {
+			hubByID[hp.ID] = hp
+		}
 	}
-	items := make([]packItem, 0, len(packs))
+
+	items := make([]memory.CatalogPackItem, 0, len(packs)+len(hubByID))
+	seen := make(map[string]bool, len(packs))
 	for _, p := range packs {
+		seen[p.ID] = true
+		if lang != "" && !strings.EqualFold(lang, "en") {
+			if plan, pErr := ilangpack.RenderParameterizedPack(p.ID, nil, lang); pErr == nil {
+				expl := append([]render.RuleExplanation(nil), plan.ExplainedPolicy...)
+				expl = append(expl, plan.ExplainedL0...)
+				expl = append(expl, plan.ExplainedL25...)
+				p.ExplainedRules = expl
+			}
+		}
 		installed := len(p.PolicyDAGRules) > 0
 		for _, pr := range p.PolicyDAGRules {
 			if !slices.Contains(activeRules, pr) {
@@ -116,12 +163,33 @@ func (a *App) handleILangPacksList(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		items = append(items, packItem{PackSpec: p, Installed: installed})
+		item := memory.CatalogPackItem{
+			PackSpec:  p,
+			Installed: installed,
+			Source:    "builtin-verified",
+		}
+		if hp, ok := hubByID[p.ID]; ok {
+			item.Source = "hub"
+			item.HubURL = hp.HubURL
+			item.PublisherPubHex = hp.PublisherPubHex
+			item.ZipSHA256 = hp.ZipSHA256
+			item.PriceSats = hp.PriceSats
+			item.DefaultParams = hp.DefaultParams
+			item.PublishedAt = hp.PublishedAt
+		}
+		items = append(items, item)
 	}
+	for id, hp := range hubByID {
+		if !seen[id] {
+			extraHubPacks = append(extraHubPacks, hp)
+		}
+	}
+	items = append(items, extraHubPacks...)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":              true,
 		"compilerVersion": ilangcore.CompilerVersion,
 		"policyRoot":      policyRoot,
+		"hubs":            hubURLs,
 		"packs":           items,
 	})
 }
@@ -129,9 +197,44 @@ func (a *App) handleILangPacksList(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleILangPackApply(w http.ResponseWriter, r *http.Request) {
 	packID := strings.TrimSpace(r.PathValue("id"))
 	var req struct {
-		Shard string `json:"shard,omitempty"`
+		Shard            string            `json:"shard,omitempty"`
+		Params           map[string]string `json:"params,omitempty"`
+		Lang             string            `json:"lang,omitempty"`
+		SeedStarterRules bool              `json:"seedStarterRules,omitempty"`
+		RunSelfTests     bool              `json:"runSelfTests,omitempty"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	if len(req.Params) > 0 || req.SeedStarterRules || req.RunSelfTests {
+		res, err := a.mem.ApplyParameterizedPack(r.Context(), memory.ApplyPackInput{
+			Shard:            req.Shard,
+			PackID:           packID,
+			Params:           req.Params,
+			Lang:             req.Lang,
+			SeedStarterRules: req.SeedStarterRules,
+			RunSelfTests:     req.RunSelfTests,
+		})
+		if err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		a.BroadcastDashboardEvent("policy_updated")
+		a.BroadcastDashboardEvent("lawbook_updated")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":              true,
+			"compilerVersion": ilangcore.CompilerVersion,
+			"shard":           res.Shard,
+			"pack":            res.Pack,
+			"resolvedParams":  res.ResolvedParams,
+			"policyRoot":      res.PolicyRoot,
+			"ruleCount":       res.RuleCount,
+			"rules":           res.Rules,
+			"explainedRules":  res.ExplainedRules,
+			"selfTests":       res.SelfTests,
+			"allTestsPassed":  res.AllTestsPassed,
+		})
+		return
+	}
 
 	pack, dag, err := a.mem.ApplyILangPack(r.Context(), req.Shard, packID)
 	if err != nil {
@@ -146,5 +249,56 @@ func (a *App) handleILangPackApply(w http.ResponseWriter, r *http.Request) {
 		"policyRoot":      dag.RootHex(),
 		"ruleCount":       len(dag.Rules()),
 		"rules":           dag.Rules(),
+		"explainedRules":  pack.ExplainedRules,
+	})
+}
+
+func (a *App) handleILangPackPublishHub(w http.ResponseWriter, r *http.Request) {
+	packID := strings.TrimSpace(r.PathValue("id"))
+	var req struct {
+		HubURL string            `json:"hubUrl,omitempty"`
+		Params map[string]string `json:"params,omitempty"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&req)
+	hubURL := strings.TrimSpace(req.HubURL)
+	if hubURL == "" {
+		if targets := a.metricsHubTargets(); len(targets) > 0 {
+			hubURL = targets[0]
+		}
+	}
+	if hubURL == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("hubUrl is required (no default hub configured)"))
+		return
+	}
+	res, err := a.mem.PublishDefaultPackToHub(r.Context(), packID, req.Params, hubURL)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"published": res,
+	})
+}
+
+func (a *App) handleILangPackInstallHub(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HubURL string `json:"hubUrl"`
+		PackID string `json:"packId"`
+		Shard  string `json:"shard,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := a.mem.InstallPackFromHub(r.Context(), req.HubURL, req.PackID, req.Shard)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	a.BroadcastDashboardEvent("lawbook_updated")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"imported": res,
 	})
 }

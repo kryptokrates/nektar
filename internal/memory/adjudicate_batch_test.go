@@ -171,8 +171,11 @@ func TestOwnerKeyRingCacheInvalidatesOnEpochRotate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("getOrIssueOwnerKeyRing #2: %v", err)
 	}
-	if kr1 != kr2 || pub1 != pub2 {
-		t.Fatalf("expected second getOrIssueOwnerKeyRing to hit cache")
+	if kr1.SignatureHex != kr2.SignatureHex || kr1.ClearanceRoot != kr2.ClearanceRoot || pub1 != pub2 {
+		t.Fatalf("expected second getOrIssueOwnerKeyRing to hit cache (sig1=%s sig2=%s)", kr1.SignatureHex, kr2.SignatureHex)
+	}
+	if kr1 == kr2 {
+		t.Fatalf("expected getOrIssueOwnerKeyRing to return an isolated deep clone, not a shared pointer")
 	}
 
 	if _, err := svc.RotateLatticeEpoch(shard); err != nil {

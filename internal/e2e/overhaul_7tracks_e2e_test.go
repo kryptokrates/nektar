@@ -299,7 +299,7 @@ func TestHubReverseTunnelStrictAllowlistAuthStripAndPaidBatchE2E(t *testing.T) {
 			{Tier: 25, Atoms: []string{`should_never_write("x")`}},
 		},
 		RuleEntries: []server.MCPCommitRuleEntry{
-			{Tier: 25, Rules: []string{`forbid_illegal_in_t25(X) :- should_never_write(X).`}}, // violates L0 monotonicity!
+			{Tier: 25, Rules: []string{`forbid(X) :- should_never_write(X).`}}, // violates L0 monotonicity!
 		},
 	})
 	if preErr == nil {

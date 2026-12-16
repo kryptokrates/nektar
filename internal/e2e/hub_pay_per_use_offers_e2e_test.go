@@ -281,12 +281,12 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	if r2.StatusCode != http.StatusOK || r2.Header.Get("x-bsv-payment-idempotent-replay") != "true" {
 		t.Fatalf("expected idempotent 200 replay, got status=%d replay=%q", r2.StatusCode, r2.Header.Get("x-bsv-payment-idempotent-replay"))
 	}
-	// Same txid on a DIFFERENT query -> MUST fail closed with 402!
+	// Same txid on a DIFFERENT query -> MUST fail closed with 409 Conflict (ERR_PAYMENT_REPLAYED)!
 	diffBody := []byte(`{"shard":"mica-oracle","queryAtom":"allow_transfer(\"ghost_llc\",\"bob\",500)","exportBundle":true}`)
 	r3 := sendPaid(diffBody, idempPayHdr)
 	_ = r3.Body.Close()
-	if r3.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("SECURITY FAILURE: cross-query BRC-105 replay returned %d instead of 402", r3.StatusCode)
+	if r3.StatusCode != http.StatusConflict {
+		t.Fatalf("SECURITY FAILURE: cross-query BRC-105 replay returned %d instead of 409", r3.StatusCode)
 	}
 
 	// 9. Dynamic Oracle (aboxMode == "anchored_tip"): Provider A adds a live sanction fact without changing RulesRoot!

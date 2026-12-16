@@ -1089,8 +1089,9 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 	}, nil
 }
 
-// extractSecretPredicatesAboveTier collects every predicate symbol appearing in facts or rules
-// strictly above maxPublicTier so Track 4 AST requiredInputs[] NEVER leaks a secret Tier-80 predicate name.
+// extractSecretPredicatesAboveTier collects every fact predicate and rule head committed strictly
+// above maxPublicTier so Track 4 AST requiredInputs[] NEVER leaks a secret Tier-80 predicate name
+// (while still allowing Tier-80 rules to join against public Tier<=maxPublicTier caller inputs).
 func extractSecretPredicatesAboveTier(facts []LawBookFactItem, rules []LawBookRuleItem, maxPublicTier int) map[string]bool {
 	secret := make(map[string]bool)
 	for _, f := range facts {
@@ -1121,18 +1122,6 @@ func extractSecretPredicatesAboveTier(facts []LawBookFactItem, rules []LawBookRu
 			}
 			for _, cl := range u.Clauses {
 				secret[cl.Head.Predicate.Symbol] = true
-				for _, prem := range cl.Premises {
-					switch p := prem.(type) {
-					case ast.Atom:
-						if !strings.HasPrefix(p.Predicate.Symbol, ":") {
-							secret[p.Predicate.Symbol] = true
-						}
-					case ast.NegAtom:
-						if !strings.HasPrefix(p.Atom.Predicate.Symbol, ":") {
-							secret[p.Atom.Predicate.Symbol] = true
-						}
-					}
-				}
 			}
 		}
 	}

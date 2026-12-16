@@ -187,4 +187,32 @@ func TestVerdictStoreDisclosureSaleFairExchangeAndBRC105Metering(t *testing.T) {
 	if recPaidFiat.Code != http.StatusOK || !strings.Contains(recPaidFiat.Body.String(), "PROVEN") {
 		t.Fatalf("expected HTTP 200 for enterprise checkout token, got code=%d", recPaidFiat.Code)
 	}
+
+	// 5. Simulated restart: reopening Store on the same SQLite DB MUST still reject replayed BRC-105 txids!
+	restarted, err := New(mem, Config{VerdictPriceSats: 25})
+	if err != nil {
+		t.Fatalf("New restarted store: %v", err)
+	}
+	restartedHandler := restarted.MeteredAdjudicateMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"verdict":"PROVEN"}`))
+	}))
+	reqAfterRestart := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(`{"shard":"eu-ai-act","queryAtom":"different_query(1)"}`))
+	reqAfterRestart.Header.Set("x-bsv-payment", payHeader)
+	recAfterRestart := httptest.NewRecorder()
+	restartedHandler.ServeHTTP(recAfterRestart, reqAfterRestart)
+	if recAfterRestart.Code != http.StatusPaymentRequired {
+		t.Fatalf("SECURITY FAILURE: spent BRC-105 txid accepted after restart (status=%d)", recAfterRestart.Code)
+	}
+
+	// 6. Strictly bounded in-memory idempotent body cache (<= 64 entries and <= 8 MiB RAM)!
+	for i := 0; i < maxBRC105BodyCount+16; i++ {
+		txFake := hex.EncodeToString([]byte{byte(i), byte(i >> 8), 0xaa, 0xbb})
+		restarted.storeBRC105IdempotentResponse(txFake, "qhash", 25, http.StatusOK, make([]byte, 4096))
+	}
+	cnt, totalBytes := restarted.IdempotentCacheStats()
+	if cnt > maxBRC105BodyCount || totalBytes > maxBRC105BodyTotalBytes {
+		t.Fatalf("idempotent cache exceeded bounds: count=%d (max %d), bytes=%d (max %d)",
+			cnt, maxBRC105BodyCount, totalBytes, maxBRC105BodyTotalBytes)
+	}
 }

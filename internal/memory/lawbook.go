@@ -559,6 +559,9 @@ func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy
 		rules = merged
 	}
 	dag, _, err := s.setPolicyDAGNamed(name, rules)
+	if err == nil {
+		s.InvalidateOwnerKeyRingCache("")
+	}
 	return dag, err
 }
 

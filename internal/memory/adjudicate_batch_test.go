@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kryptokrates/nektar-core/bstack"
@@ -11,6 +12,8 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 func newBatchTestService(t *testing.T) *Service {
@@ -352,5 +355,149 @@ func TestAdjudicateDeepRecursiveSupplyChainProof(t *testing.T) {
 	})
 	if err != nil || resAllow.Verdict != core.VerdictProven {
 		t.Fatalf("expected PROVEN for clean bread_x, got res=%+v err=%v", resAllow, err)
+	}
+}
+
+func TestAutoProhibitionAuditBundleOfflineVerifyDeterministic(t *testing.T) {
+	svc := newBatchTestService(t)
+	ctx := context.Background()
+	shard := "auto-prohib-offline-verify"
+
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: shard, Tier: 25,
+		Atoms: []string{`home_ticket_usd(140)`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard, Tier: 0,
+		Rules: []string{`forbid_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :gt(Amt, 80).`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard, Tier: 25,
+		Rules: []string{`allow_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :le(Amt, 500).`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Omit ProhibitionQueryAtom so autoProhibitionCandidates fires.
+	res, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `allow_home_ticket_usd(140)`,
+	})
+	if err != nil || res.Verdict != core.VerdictDenied || res.Bundle == nil {
+		t.Fatalf("expected auto-prohibited DENIED with AuditBundle, got res=%+v err=%v", res, err)
+	}
+	if len(res.Bundle.Receipt.Derivations) == 0 || res.Bundle.Receipt.Derivations[0].DerivedAtom != `forbid_home_ticket_usd(140)` {
+		t.Fatalf("expected exact auto-matched prohibition atom in AuditBundle, got %+v", res.Bundle.Receipt.Derivations)
+	}
+
+	// Offline verifycore verification MUST pass deterministically with zero server access!
+	vRes, vErr := verifycore.VerifyAuditBundle(ctx, res.Bundle, verifycore.AuditVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   true,
+	})
+	if vErr != nil || vRes == nil || !vRes.OK || vRes.AdjudicationVerdict != string(core.VerdictDenied) {
+		t.Fatalf("offline VerifyAuditBundle failed on auto-prohibited DENIED bundle: res=%+v err=%v", vRes, vErr)
+	}
+
+	// Tampering DerivedAtom inside the AuditBundle MUST fail closed!
+	tampered := *res.Bundle
+	tampered.Receipt.Derivations = append([]reasoning.DerivationStep(nil), res.Bundle.Receipt.Derivations...)
+	tampered.Receipt.Derivations[0].DerivedAtom = `forbid_home_ticket_usd(141)`
+	if tv, tErr := verifycore.VerifyAuditBundle(ctx, &tampered, verifycore.AuditVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   true,
+	}); tErr == nil && tv != nil && tv.OK {
+		t.Fatal("SECURITY FAILURE: tampered prohibition DerivedAtom passed offline verification")
+	}
+}
+
+func TestOwnerKRCacheConcurrentImmutabilityAndInvalidation(t *testing.T) {
+	svc := newBatchTestService(t)
+	ctx := context.Background()
+	shard := "kr-race-immutability"
+
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: shard, Tier: 25,
+		Atoms: []string{`tx_limit("usd", 500)`, `req("a", "usd", 100)`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard, Tier: 25,
+		Rules: []string{`ok_spend(A, C, Amt) :- req(A, C, Amt), tx_limit(C, Max), :le(Amt, Max).`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Immutability: mutating a returned KeyRing MUST NOT corrupt the cached entry!
+	mt := 25
+	kr1, _, err := svc.getOrIssueOwnerKeyRing(ctx, shard, &mt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origTier := kr1.Scope.Grants[0].AllowedTiers[0]
+	kr1.Scope.Grants[0].AllowedTiers[0] = 999
+	kr1.Grants[0].TierEpochSeeds[999] = nil
+
+	kr2, _, err := svc.getOrIssueOwnerKeyRing(ctx, shard, &mt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kr2.Scope.Grants[0].AllowedTiers[0] != origTier {
+		t.Fatalf("cache immutability violated: expected tier %d, got %d", origTier, kr2.Scope.Grants[0].AllowedTiers[0])
+	}
+	if _, leaked := kr2.Grants[0].TierEpochSeeds[999]; leaked {
+		t.Fatal("cache immutability violated: caller map write leaked into cached KeyRing")
+	}
+
+	// 2. Explicit invalidation on RotateLatticeEpoch & CommitPolicy clears cache entries immediately.
+	if _, err := svc.RotateLatticeEpoch(shard); err != nil {
+		t.Fatal(err)
+	}
+	svc.ownerKRMu.Lock()
+	afterRotate := len(svc.ownerKRCache)
+	svc.ownerKRMu.Unlock()
+	if afterRotate != 0 {
+		t.Fatalf("expected ownerKRCache cleared on RotateLatticeEpoch, still has %d entries", afterRotate)
+	}
+
+	// 3. Concurrent AdjudicateBatch stress under -race alongside policy & domain mutations!
+	var wg sync.WaitGroup
+	errCh := make(chan error, 32)
+	for g := 0; g < 12; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 3; i++ {
+				res, bErr := svc.AdjudicateBatch(ctx, AdjudicateBatchInput{
+					Shard:   shard,
+					MaxTier: &mt,
+					Queries: []AdjudicateBatchQuery{{QueryAtom: `ok_spend("a", "usd", 100)`}},
+				})
+				if bErr != nil {
+					errCh <- bErr
+					return
+				}
+				if len(res.Results) != 1 || res.Results[0].Verdict != core.VerdictProven {
+					errCh <- errors.New("unexpected concurrent verdict")
+					return
+				}
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_ = svc.SetDomainHierarchy(shard, []lattice.DomainEdge{{Parent: "general", Child: "finance"}})
+		_, _ = svc.CommitPolicy(ctx, CommitPolicyInput{Name: "default", Merge: true, Rules: []string{`forbid(P, "danger_op", R) :- req_ctx("mode", "strict").`}})
+	}()
+	wg.Wait()
+	close(errCh)
+	for e := range errCh {
+		t.Fatalf("concurrent AdjudicateBatch race failure: %v", e)
 	}
 }

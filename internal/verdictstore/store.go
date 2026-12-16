@@ -30,10 +30,14 @@ import (
 )
 
 const (
-	defaultMaxFeeSats       = 500
-	defaultOfferTTL         = 24 * time.Hour
-	kvUsedBRC105TxIDs       = "verdictstore:used_brc105_txids"
-	kvBRC105IdempotentCache = "verdictstore:brc105_idempotent_v1"
+	defaultMaxFeeSats           = 500
+	defaultOfferTTL             = 24 * time.Hour
+	kvUsedBRC105TxIDs           = "verdictstore:used_brc105_txids"
+	kvUsedBRC105TxMeta          = "verdictstore:used_brc105_txmeta_v1"
+	maxBRC105BodyTTL            = 15 * time.Minute
+	maxBRC105BodyCount          = 64
+	maxBRC105BodyTotalBytes     = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
+	maxBRC105SingleBodyBytes    = 1 << 20 // 1 MiB max per cached response body
 )
 
 type brc105PaidCtxKey struct{}
@@ -51,13 +55,22 @@ func BRC105PaymentFromContext(ctx context.Context) (BRC105PaymentContext, bool) 
 	return v, ok && v.PaidSats > 0
 }
 
-type brc105IdempotentRecord struct {
-	TxID         string `json:"txid"`
-	QueryHash    string `json:"queryHash"`
-	PaidSats     uint64 `json:"paidSats"`
-	StatusCode   int    `json:"statusCode"`
-	ResponseBody []byte `json:"responseBody,omitempty"`
-	CreatedAt    int64  `json:"createdAt"`
+// brc105UsedTxMeta is the lightweight durable SQLite anti-replay record (zero response body bloat).
+type brc105UsedTxMeta struct {
+	QueryHash string `json:"queryHash"`
+	PaidSats  uint64 `json:"paidSats"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// brc105CachedBody holds a strictly TTL- and byte-bounded in-memory HTTP retry body.
+type brc105CachedBody struct {
+	TxID         string
+	QueryHash    string
+	PaidSats     uint64
+	StatusCode   int
+	ResponseBody []byte
+	ExpiresAt    time.Time
+	StoredAt     time.Time
 }
 
 // VerdictPriceSats returns the active BRC-105 per-verdict price in satoshis.
@@ -84,9 +97,11 @@ type Config struct {
 // Store exposes a lean commercial rail strictly over signed `.zip` Law Books (DisclosureSale + BRC-369),
 // metered pay-per-verdict adjudication (BRC-105), and paid GGM KeyRing issuance.
 type Store struct {
-	mu  sync.RWMutex
-	mem *memory.Service
-	cfg Config
+	mu               sync.RWMutex
+	mem              *memory.Service
+	cfg              Config
+	idempotentBodies map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
+	idempotentBytes  int
 }
 
 // New creates a Formal Law Book & Verdict Store backed by mem.
@@ -97,7 +112,18 @@ func New(mem *memory.Service, cfg Config) (*Store, error) {
 	if cfg.DefaultMaxFeeSats == 0 {
 		cfg.DefaultMaxFeeSats = defaultMaxFeeSats
 	}
-	return &Store{mem: mem, cfg: cfg}, nil
+	return &Store{
+		mem:              mem,
+		cfg:              cfg,
+		idempotentBodies: make(map[string]brc105CachedBody),
+	}, nil
+}
+
+// IdempotentCacheStats returns the current in-memory cached response body count and total bytes (for tests/metrics).
+func (s *Store) IdempotentCacheStats() (count int, totalBytes int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.idempotentBodies), s.idempotentBytes
 }
 
 // ConfigSnapshot returns the active store pricing and checkout configuration (without exposing HMAC secret).
@@ -705,7 +731,7 @@ func BuildBRC105PaymentHeaderWithMemo(ctx context.Context, buyerChain *chain.Por
 	return string(rawJSON), nil
 }
 
-func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string, requiredSats uint64, queryHash string) (txID string, paidSats uint64, cached *brc105IdempotentRecord, err error) {
+func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string, requiredSats uint64, queryHash string) (txID string, paidSats uint64, cached *brc105CachedBody, err error) {
 	if len(rawHeader) == 0 || len(rawHeader) > 256<<10 {
 		return "", 0, nil, errors.New("verdictstore: missing or oversized x-bsv-payment header")
 	}
@@ -762,65 +788,109 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var idemp map[string]brc105IdempotentRecord
-	_, _ = s.mem.DB().GetJSON(kvBRC105IdempotentCache, &idemp)
-	if idemp == nil {
-		idemp = make(map[string]brc105IdempotentRecord)
-	}
-	if prev, seen := idemp[pv.TxID]; seen {
-		// Idempotent retry protection: identical (txid, queryHash) replays the cached response cleanly
-		// so dropped HTTP responses never burn buyer sats; any different queryHash fails closed (402)!
-		if queryHash != "" && prev.QueryHash == queryHash && len(prev.ResponseBody) > 0 {
+	nowTime := time.Now()
+	s.pruneIdempotentBodiesLocked(nowTime)
+
+	// 1. Check strictly bounded in-memory retry cache for identical (txid, queryHash).
+	if prev, seen := s.idempotentBodies[pv.TxID]; seen {
+		if queryHash != "" && prev.QueryHash == queryHash && len(prev.ResponseBody) > 0 && nowTime.Before(prev.ExpiresAt) {
 			cp := prev
 			return pv.TxID, prev.PaidSats, &cp, nil
 		}
 		return "", 0, nil, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
 	}
-	var used map[string]int64
-	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxIDs, &used)
-	if used == nil {
-		used = make(map[string]int64)
+
+	// 2. Durable SQLite anti-replay check (survives process restarts with zero response-body bloat).
+	var usedMeta map[string]brc105UsedTxMeta
+	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxMeta, &usedMeta)
+	if usedMeta == nil {
+		usedMeta = make(map[string]brc105UsedTxMeta)
 	}
-	if _, replay := used[pv.TxID]; replay {
+	if _, replay := usedMeta[pv.TxID]; replay {
 		return "", 0, nil, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
 	}
-	now := time.Now().Unix()
-	used[pv.TxID] = now
-	if err := s.mem.DB().SetJSON(kvUsedBRC105TxIDs, used); err != nil {
+	var usedLegacy map[string]int64
+	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxIDs, &usedLegacy)
+	if usedLegacy == nil {
+		usedLegacy = make(map[string]int64)
+	}
+	if _, replay := usedLegacy[pv.TxID]; replay {
+		return "", 0, nil, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
+	}
+
+	nowUnix := nowTime.Unix()
+	usedLegacy[pv.TxID] = nowUnix
+	if err := s.mem.DB().SetJSON(kvUsedBRC105TxIDs, usedLegacy); err != nil {
 		return "", 0, nil, err
 	}
-	idemp[pv.TxID] = brc105IdempotentRecord{
-		TxID:      pv.TxID,
+	usedMeta[pv.TxID] = brc105UsedTxMeta{
 		QueryHash: queryHash,
 		PaidSats:  paidSats,
-		CreatedAt: now,
+		CreatedAt: nowUnix,
 	}
-	_ = s.mem.DB().SetJSON(kvBRC105IdempotentCache, idemp)
+	if err := s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta); err != nil {
+		return "", 0, nil, err
+	}
 	return pv.TxID, paidSats, nil, nil
 }
 
+func (s *Store) pruneIdempotentBodiesLocked(now time.Time) {
+	if s.idempotentBodies == nil {
+		s.idempotentBodies = make(map[string]brc105CachedBody)
+		s.idempotentBytes = 0
+		return
+	}
+	for k, v := range s.idempotentBodies {
+		if !now.Before(v.ExpiresAt) {
+			s.idempotentBytes -= len(v.ResponseBody)
+			delete(s.idempotentBodies, k)
+		}
+	}
+	if s.idempotentBytes < 0 {
+		s.idempotentBytes = 0
+	}
+}
+
 func (s *Store) storeBRC105IdempotentResponse(txID, queryHash string, paidSats uint64, status int, body []byte) {
-	if txID == "" || queryHash == "" || status != http.StatusOK || len(body) == 0 || len(body) > 2<<20 {
+	if txID == "" || queryHash == "" || status != http.StatusOK || len(body) == 0 || len(body) > maxBRC105SingleBodyBytes {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var idemp map[string]brc105IdempotentRecord
-	_, _ = s.mem.DB().GetJSON(kvBRC105IdempotentCache, &idemp)
-	if idemp == nil {
-		idemp = make(map[string]brc105IdempotentRecord)
+	now := time.Now()
+	s.pruneIdempotentBodiesLocked(now)
+
+	// Evict oldest cached bodies until both count and total byte budgets have headroom.
+	for len(s.idempotentBodies) >= maxBRC105BodyCount || s.idempotentBytes+len(body) > maxBRC105BodyTotalBytes {
+		oldestKey := ""
+		var oldestTime time.Time
+		for k, v := range s.idempotentBodies {
+			if oldestKey == "" || v.StoredAt.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.StoredAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		s.idempotentBytes -= len(s.idempotentBodies[oldestKey].ResponseBody)
+		delete(s.idempotentBodies, oldestKey)
+	}
+	if s.idempotentBytes < 0 {
+		s.idempotentBytes = 0
 	}
 	cp := make([]byte, len(body))
 	copy(cp, body)
-	idemp[txID] = brc105IdempotentRecord{
+	s.idempotentBodies[txID] = brc105CachedBody{
 		TxID:         txID,
 		QueryHash:    queryHash,
 		PaidSats:     paidSats,
 		StatusCode:   status,
 		ResponseBody: cp,
-		CreatedAt:    time.Now().Unix(),
+		ExpiresAt:    now.Add(maxBRC105BodyTTL),
+		StoredAt:     now,
 	}
-	_ = s.mem.DB().SetJSON(kvBRC105IdempotentCache, idemp)
+	s.idempotentBytes += len(cp)
 }
 
 type responseCaptureWriter struct {

@@ -84,7 +84,11 @@ func (s *Service) SetDomainHierarchy(shard string, edges []lattice.DomainEdge) e
 	if err := ValidateShardName(sh, false); err != nil {
 		return err
 	}
-	return s.lattice.SetDomainHierarchy(sh, edges)
+	if err := s.lattice.SetDomainHierarchy(sh, edges); err != nil {
+		return err
+	}
+	s.InvalidateOwnerKeyRingCache(sh)
+	return nil
 }
 
 // DomainHierarchy returns the configured domain dominance edges for shard.
@@ -111,7 +115,11 @@ func (s *Service) SetCounterpartyPub(shard, counterpartyPubHex string) error {
 	if err := ValidateShardName(sh, false); err != nil {
 		return err
 	}
-	return s.lattice.SetCounterpartyPub(sh, counterpartyPubHex)
+	if err := s.lattice.SetCounterpartyPub(sh, counterpartyPubHex); err != nil {
+		return err
+	}
+	s.InvalidateOwnerKeyRingCache(sh)
+	return nil
 }
 
 // BuildGGMManifests builds GGM v4 domain-DAG manifests for shard across all active fragment epochs
@@ -154,7 +162,12 @@ func (s *Service) RotateLatticeEpoch(shard string) (uint64, error) {
 	if s == nil || s.lattice == nil {
 		return 0, errors.New("memory: lattice manager unavailable")
 	}
-	return s.lattice.RotateEpoch(shard)
+	ep, err := s.lattice.RotateEpoch(shard)
+	if err != nil {
+		return 0, err
+	}
+	s.InvalidateOwnerKeyRingCache(shard)
+	return ep, nil
 }
 
 // IssueKeyRing provisions a multi-shard, epoch-interval-bounded GGM binary-HKDF KeyRing

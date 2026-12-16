@@ -112,6 +112,54 @@ func (s *Service) InvalidateOwnerKeyRingCache(shard string) {
 // with a short TTL so repeated adjudications avoid redundant wallet signing IPC roundtrips
 // (especially important under --wallet client / BSV Desktop) while never serving stale epochs
 // or revoked keys.
+// cloneKeyRing returns a deep copy of kr so concurrent AdjudicateBatch goroutines
+// never share mutable slice or map backing arrays from ownerKRCache.
+func cloneKeyRing(kr *lattice.KeyRing) *lattice.KeyRing {
+	if kr == nil {
+		return nil
+	}
+	cp := *kr
+	if len(kr.Scope.Grants) > 0 {
+		cp.Scope.Grants = make([]lattice.ClearanceGrantScope, len(kr.Scope.Grants))
+		for i, g := range kr.Scope.Grants {
+			cg := g
+			if len(g.AllowedTiers) > 0 {
+				cg.AllowedTiers = append([]int(nil), g.AllowedTiers...)
+			}
+			if len(g.AllowedDomains) > 0 {
+				cg.AllowedDomains = append([]string(nil), g.AllowedDomains...)
+			}
+			cp.Scope.Grants[i] = cg
+		}
+	}
+	if len(kr.Grants) > 0 {
+		cp.Grants = make([]lattice.ClearanceGrant, len(kr.Grants))
+		for i, g := range kr.Grants {
+			cg := g
+			if len(g.Scope.AllowedTiers) > 0 {
+				cg.Scope.AllowedTiers = append([]int(nil), g.Scope.AllowedTiers...)
+			}
+			if len(g.Scope.AllowedDomains) > 0 {
+				cg.Scope.AllowedDomains = append([]string(nil), g.Scope.AllowedDomains...)
+			}
+			if len(g.TierEpochSeeds) > 0 {
+				cg.TierEpochSeeds = make(map[int][]lattice.GGMSubtreeSeed, len(g.TierEpochSeeds))
+				for k, seeds := range g.TierEpochSeeds {
+					cg.TierEpochSeeds[k] = append([]lattice.GGMSubtreeSeed(nil), seeds...)
+				}
+			}
+			if len(g.DomainEpochSeeds) > 0 {
+				cg.DomainEpochSeeds = make(map[string][]lattice.GGMSubtreeSeed, len(g.DomainEpochSeeds))
+				for k, seeds := range g.DomainEpochSeeds {
+					cg.DomainEpochSeeds[k] = append([]lattice.GGMSubtreeSeed(nil), seeds...)
+				}
+			}
+			cp.Grants[i] = cg
+		}
+	}
+	return &cp
+}
+
 func (s *Service) getOrIssueOwnerKeyRing(ctx context.Context, shard string, maxTier *int) (*lattice.KeyRing, string, error) {
 	tiers, err := tiersUpTo(maxTier)
 	if err != nil {
@@ -134,8 +182,10 @@ func (s *Service) getOrIssueOwnerKeyRing(ctx context.Context, shard string, maxT
 	now := time.Now()
 	s.ownerKRMu.Lock()
 	if entry, ok := s.ownerKRCache[cacheKey]; ok && entry.kr != nil && now.Before(entry.expiresAt) {
+		cloned := cloneKeyRing(entry.kr)
+		pub := entry.issuerPubHex
 		s.ownerKRMu.Unlock()
-		return entry.kr, entry.issuerPubHex, nil
+		return cloned, pub, nil
 	}
 	s.ownerKRMu.Unlock()
 
@@ -158,7 +208,7 @@ func (s *Service) getOrIssueOwnerKeyRing(ctx context.Context, shard string, maxT
 		clear(s.ownerKRCache)
 	}
 	s.ownerKRCache[cacheKey] = cachedOwnerKeyRing{
-		kr:           kr,
+		kr:           cloneKeyRing(kr),
 		issuerPubHex: issuerPubHex,
 		expiresAt:    now.Add(ownerKeyRingCacheTTL),
 	}

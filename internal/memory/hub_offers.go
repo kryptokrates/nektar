@@ -17,6 +17,7 @@ import (
 
 	"codeberg.org/TauCeti/mangle-go/ast"
 	"codeberg.org/TauCeti/mangle-go/parse"
+	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
@@ -460,10 +461,11 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		Summary:               strings.TrimSpace(in.Summary),
 		Category:              strings.TrimSpace(in.Category),
 		Shard:                 sh,
-		AdjudicateURL:         adjURL,
-		TunnelMode:            tunnelMode,
-		ProviderPubHex:        pubHex,
-		ProviderHandle:        handle,
+		AdjudicateURL:           adjURL,
+		TunnelMode:              tunnelMode,
+		ProviderPubHex:          pubHex,
+		PublisherIdentityPubHex: strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex())),
+		ProviderHandle:          handle,
 		PayeePubHex:           pubHex,
 		BRC179Fingerprint:     brc179FP,
 		MaxPublicTier:         maxTier,
@@ -505,12 +507,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		return nil, err
 	}
 	client := s.hubPackHTTPClient(10 * time.Second)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hubURL+"/v1/offers", bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
+	resp, err := s.doHubOfferAuthRequest(ctx, client, http.MethodPost, hubURL+"/v1/offers", "application/json", raw)
 	if err != nil {
 		return nil, fmt.Errorf("memory: publish offer to %s: %w", hubURL, err)
 	}
@@ -547,11 +544,7 @@ func (s *Service) RevokeServiceOfferOnHub(ctx context.Context, hubURL, offerID, 
 		return errors.New("memory: hubUrl and offerId are required")
 	}
 	client := s.hubPackHTTPClient(10 * time.Second)
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u+"/v1/offers/"+id, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := client.Do(req)
+	resp, err := s.doHubOfferAuthRequest(ctx, client, http.MethodDelete, u+"/v1/offers/"+id, "", nil)
 	if err != nil {
 		return fmt.Errorf("memory: revoke offer %q on %s: %w", id, u, err)
 	}
@@ -564,6 +557,43 @@ func (s *Service) RevokeServiceOfferOnHub(ctx context.Context, hubURL, offerID, 
 		_ = s.deletePublishedOfferPolicy(shard)
 	}
 	return nil
+}
+
+// doHubOfferAuthRequest executes a Hub offer publish/revoke HTTP request authenticated via
+// BRC-104 mutual ECDH using this node's BRC-100 wallet identity (falling back to plain HTTP
+// only when no wallet interface is attached, e.g. minimal loopback unit tests).
+func (s *Service) doHubOfferAuthRequest(
+	ctx context.Context,
+	client *http.Client,
+	method, targetURL, contentType string,
+	body []byte,
+) (*http.Response, error) {
+	if s != nil && s.port != nil {
+		if w := s.port.WalletInterface(); w != nil {
+			af := authhttp.New(w, authhttp.WithHttpClient(client), authhttp.WithoutLogging())
+			hdrs := map[string]string{}
+			if contentType != "" {
+				hdrs["Content-Type"] = contentType
+			}
+			return af.Fetch(ctx, targetURL, &authhttp.SimplifiedFetchRequestOptions{
+				Method:  method,
+				Headers: hdrs,
+				Body:    body,
+			})
+		}
+	}
+	var reader io.Reader
+	if len(body) > 0 {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, reader)
+	if err != nil {
+		return nil, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	return client.Do(req)
 }
 
 func (s *Service) resolveHubOffersEndpoints(ctx context.Context, hubURL string) (catalogURL, manifestTpl string) {

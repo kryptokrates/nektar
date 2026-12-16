@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -406,6 +407,9 @@ func (s *Service) hubPackHTTPClient(timeout time.Duration) *http.Client {
 	netName := "main"
 	if s != nil && s.port != nil && strings.TrimSpace(s.port.Network()) != "" {
 		netName = s.port.Network()
+	}
+	if strings.TrimSpace(os.Getenv("NEKTAR_ALLOW_LOCAL_OFFER_TEST")) == "1" {
+		netName = "memory"
 	}
 	return core.SafeHTTPClientForNetwork(netName, timeout)
 }

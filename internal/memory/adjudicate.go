@@ -34,6 +34,7 @@ type AdjudicateInput struct {
 	Shard                     string                   `json:"shard"`
 	QueryAtom                 string                   `json:"queryAtom"`
 	ProhibitionQueryAtom      string                   `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts                []string                 `json:"queryFacts,omitempty"` // Ephemeral caller-supplied ground input facts (strictly input_*/req_*/case_*; zero persistence)
 	KeyRing                   *lattice.KeyRing         `json:"keyRing,omitempty"`
 	MaxTier                   *int                     `json:"maxTier,omitempty"` // Operator-only GGM tier ceiling (0..100); rejected fail-closed for delegated agents
 	SimulatePassID            string                   `json:"simulatePassId,omitempty"`
@@ -146,6 +147,10 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		return nil, fmt.Errorf("memory: adjudicate requires a strict ground Mangle query atom (got %q)", in.QueryAtom)
 	}
 	normQuery := qAtom.String()
+	validatedQueryFacts, err := validateCallerQueryFacts(in.QueryFacts)
+	if err != nil {
+		return nil, err
+	}
 
 	// Step 0: Zero-trust server-side fixed-point iLang v5.0 f_v5(V) recomputation (Trap 1):
 	//  - Strips ALL bare caller-supplied ContextAttrs["ilang_*"] keys unconditionally.
@@ -215,6 +220,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		return nil, err
 	}
 
+	extraFacts := append(append([]string(nil), clk.facts...), validatedQueryFacts...)
 	baseEvalIn := KeylessEvalInput{
 		Shard:                shard,
 		KeyRing:              kr,
@@ -224,7 +230,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		Manifests:            manifests,
 		FactRecords:          factRecs,
 		RuleRecords:          evalRuleRecs,
-		ExtraPublicFacts:     clk.facts,
+		ExtraPublicFacts:     extraFacts,
 		QueryAtom:            normQuery,
 	}
 
@@ -1732,6 +1738,10 @@ func collectNegatedAndAggFromStep(
 				rp := &row.Premises[i]
 				if rp.Negated {
 					*negOut = append(*negOut, rp.Atom)
+				} else if rp.FactRef != nil && rp.FactRef.Seq == 0 {
+					if a, ok := reasoning.ParseGroundFact(rp.Atom); ok {
+						*aggOut = append(*aggOut, reasoning.CoveredPredRef{Predicate: a.Predicate.Symbol})
+					}
 				}
 				if rp.Step != nil {
 					collectNegatedAndAggFromStep(rp.Step, negOut, aggOut, rulesDAG)
@@ -1743,6 +1753,10 @@ func collectNegatedAndAggFromStep(
 		p := &step.Premises[i]
 		if p.Negated {
 			*negOut = append(*negOut, p.Atom)
+		} else if p.FactRef != nil && p.FactRef.Seq == 0 {
+			if a, ok := reasoning.ParseGroundFact(p.Atom); ok {
+				*aggOut = append(*aggOut, reasoning.CoveredPredRef{Predicate: a.Predicate.Symbol})
+			}
 		}
 		if p.Step != nil {
 			collectNegatedAndAggFromStep(p.Step, negOut, aggOut, rulesDAG)

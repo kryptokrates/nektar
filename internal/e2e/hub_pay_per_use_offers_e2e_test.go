@@ -348,3 +348,106 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		t.Fatal("pay-per-use manifest must never contain zipBase64")
 	}
 }
+
+func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
+	ctx := context.Background()
+	shared := chain.NewSharedMemoryChain()
+	hNode, err := hub.NewNode(hub.Config{
+		Network:      "memory",
+		DataDir:      t.TempDir(),
+		ChainTracker: shared,
+	})
+	if err != nil {
+		t.Fatalf("hub.NewNode: %v", err)
+	}
+	defer func() { _ = hNode.Close() }()
+	hubSrv := httptest.NewServer(hNode.Handler())
+	defer hubSrv.Close()
+
+	providerMem, _, providerSrv := newE2EAgentNode(t, shared, 15, "provider-op-secret")
+	buyerMem, _, _ := newE2EAgentNode(t, shared, 0, "buyer-op-secret")
+
+	if _, err := providerMem.AssertFact(ctx, memory.AssertFactInput{
+		Shard: "wire-check", Tier: 25,
+		Atoms: []string{`sanctioned_bank("bad_bank")`, `max_wire_usd(10000)`},
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "wire-check", Tier: 25,
+		Rules: []string{
+			`wire_ok(Tx) :- input_wire(Tx, Bank, Amt), max_wire_usd(Cap), :le(Amt, Cap), !sanctioned_bank(Bank).`,
+		},
+	}); err != nil {
+		t.Fatalf("CommitRules L25: %v", err)
+	}
+	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "wire-check", Tier: 0,
+		Rules: []string{
+			`forbid_wire_ok(Tx) :- input_wire(Tx, Bank, _), sanctioned_bank(Bank).`,
+		},
+	}); err != nil {
+		t.Fatalf("CommitRules L0: %v", err)
+	}
+
+	if _, err := providerMem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+		HubURL:           hubSrv.URL,
+		OfferID:          "wire_check_offer",
+		Shard:            "wire-check",
+		Title:            "Wire Check Oracle",
+		AdjudicateURL:    providerSrv.URL + "/v1/adjudicate",
+		MaxPublicTier:    25,
+		VerdictPriceSats: 15,
+		ABoxMode:         "anchored_tip",
+	}); err != nil {
+		t.Fatalf("BuildAndPublishServiceOffer: %v", err)
+	}
+
+	payFn := func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, error) {
+		return verdictstore.BuildBRC105PaymentHeaderWithMemo(pCtx, buyerMem.Chain(), payeePubHex, sats, memo)
+	}
+
+	// Valid caller input_* fact -> PROVEN + RulesRootMatched + PaidTxID populated!
+	resOK, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+		HubURL:       hubSrv.URL,
+		OfferID:      "wire_check_offer",
+		QueryAtom:    `wire_ok("tx-clean")`,
+		QueryFacts:   []string{`input_wire("tx-clean", "good_bank", 4500)`},
+		MaxPriceSats: 50,
+		PayBRC105:    payFn,
+	})
+	if err != nil {
+		t.Fatalf("QueryPaidHubOffer clean wire: %v", err)
+	}
+	if resOK.Verdict != core.VerdictProven || !resOK.VerifiedOffline || !resOK.RulesRootMatched || len(resOK.PaidTxID) != 64 {
+		t.Fatalf("expected PROVEN + offline verified + rulesRootMatched + 64-hex paidTxid, got %+v", resOK)
+	}
+
+	// Sanctioned bank caller input_* -> DENIED!
+	resDeny, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+		HubURL:       hubSrv.URL,
+		OfferID:      "wire_check_offer",
+		QueryAtom:    `wire_ok("tx-bad")`,
+		QueryFacts:   []string{`input_wire("tx-bad", "bad_bank", 100)`},
+		MaxPriceSats: 50,
+		PayBRC105:    payFn,
+	})
+	if err != nil {
+		t.Fatalf("QueryPaidHubOffer bad wire: %v", err)
+	}
+	if resDeny.Verdict != core.VerdictDenied || !resDeny.VerifiedOffline || !resDeny.RulesRootMatched {
+		t.Fatalf("expected DENIED + offline verified + rulesRootMatched, got %+v", resDeny)
+	}
+
+	// Spoofing provider predicate (`max_wire_usd(9999999)`) MUST be rejected fail-closed!
+	if _, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+		HubURL:       hubSrv.URL,
+		OfferID:      "wire_check_offer",
+		QueryAtom:    `wire_ok("tx-spoof")`,
+		QueryFacts:   []string{`max_wire_usd(9999999)`, `input_wire("tx-spoof", "good_bank", 50000)`},
+		MaxPriceSats: 50,
+		PayBRC105:    payFn,
+	}); !errors.Is(err, memory.ErrInvalidQueryFact) {
+		t.Fatalf("SECURITY FAILURE: expected ErrInvalidQueryFact on spoofed provider predicate, got %v", err)
+	}
+}

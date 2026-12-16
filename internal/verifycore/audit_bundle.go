@@ -1367,17 +1367,31 @@ func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
 	for _, br := range reasoning.BuiltinLawBookRules() {
 		builtinRuleHashes[reasoning.ComputeRuleHash(br)] = true
 	}
+	verifiedPartitionFacts := make(map[string]bool, len(extraNegFacts))
+	for _, ef := range extraNegFacts {
+		if a, okA := reasoning.ParseGroundFact(ef); okA {
+			verifiedPartitionFacts[a.String()] = true
+		}
+	}
 	factVer := func(ref reasoning.FragmentRef, expectedHDP string, atom string) error {
+		wantAtom, okA := reasoning.ParseGroundFact(atom)
+		if !okA {
+			return fmt.Errorf("invalid ground atom %q", atom)
+		}
 		info, ok := factsByRef[ref]
 		if !ok {
+			// Ephemeral caller-input facts (input_*/req_*/case_*) and consensus clock facts have Seq == 0
+			// and are cryptographically proved under ABoxRoot via verified PredicatePartitionProofs.
+			sym := wantAtom.Predicate.Symbol
+			if ref.Seq == 0 && expectedHDP == "" && verifiedPartitionFacts[wantAtom.String()] &&
+				(strings.HasPrefix(sym, "input_") || strings.HasPrefix(sym, "req_") || strings.HasPrefix(sym, "case_") ||
+					sym == "consensus_clock_ms" || sym == "consensus_tip_height" || sym == "consensus_time" || sym == "consensus_height") {
+				return nil
+			}
 			return fmt.Errorf("cited fact %s#%d missing", ref.Shard, ref.Seq)
 		}
 		if expectedHDP != "" && !strings.EqualFold(info.hdp, expectedHDP) {
 			return fmt.Errorf("cited fact %s#%d HDP mismatch", ref.Shard, ref.Seq)
-		}
-		wantAtom, okA := reasoning.ParseGroundFact(atom)
-		if !okA {
-			return fmt.Errorf("invalid ground atom %q", atom)
 		}
 		for _, candidate := range extractAtomsFromVerifiedFactText(info.text) {
 			if candidate == wantAtom.String() {

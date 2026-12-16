@@ -41,7 +41,41 @@ var (
 	ErrOfferProviderTripped = errors.New("ERR_OFFER_PROVIDER_TRIPPED: provider locally circuit-broken after prior verification mismatch")
 	// ErrOfferPayeeMismatch is returned fail-closed when an HTTP 402 payee diverges from the signed Hub offer's payeePubHex.
 	ErrOfferPayeeMismatch = errors.New("ERR_OFFER_PAYEE_MISMATCH: HTTP 402 payee pubkey does not match signed Hub offer")
+	// ErrInvalidQueryFact is returned fail-closed when a caller passes malformed or non-input queryFacts.
+	ErrInvalidQueryFact = errors.New("ERR_INVALID_QUERY_FACT: caller queryFacts must be strict ground Mangle atoms prefixed with input_, req_, or case_")
 )
+
+const maxCallerQueryFacts = 32
+
+// validateCallerQueryFacts enforces that ephemeral caller-supplied query facts are valid ground
+// Mangle atoms restricted strictly to caller-input prefixes (`input_`, `req_`, `case_`) so external
+// paid buyers can validate arbitrary structured case data without ever spoofing a provider's own
+// reference tables, clearance facts, or prohibition predicates.
+func validateCallerQueryFacts(facts []string) ([]string, error) {
+	if len(facts) == 0 {
+		return nil, nil
+	}
+	if len(facts) > maxCallerQueryFacts {
+		return nil, fmt.Errorf("%w (max %d atoms, got %d)", ErrInvalidQueryFact, maxCallerQueryFacts, len(facts))
+	}
+	out := make([]string, 0, len(facts))
+	for i, raw := range facts {
+		clean := strings.TrimSpace(raw)
+		if clean == "" {
+			continue
+		}
+		atom, ok := reasoning.ParseGroundFact(clean)
+		if !ok {
+			return nil, fmt.Errorf("%w: queryFacts[%d] is not a strict ground atom (%q)", ErrInvalidQueryFact, i, clean)
+		}
+		pred := atom.Predicate.Symbol
+		if !strings.HasPrefix(pred, "input_") && !strings.HasPrefix(pred, "req_") && !strings.HasPrefix(pred, "case_") {
+			return nil, fmt.Errorf("%w: predicate %q must start with input_, req_, or case_", ErrInvalidQueryFact, pred)
+		}
+		out = append(out, atom.String())
+	}
+	return out, nil
+}
 
 // PublishedOfferPolicy is the provider's local fail-closed allowlist entry controlling which shards
 // external BRC-105 paid callers may adjudicate and at what maximum clearance tier.
@@ -91,6 +125,7 @@ type QueryPaidOfferInput struct {
 	OfferID              string              `json:"offerId"`
 	QueryAtom            string              `json:"queryAtom"`
 	ProhibitionQueryAtom string              `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts           []string            `json:"queryFacts,omitempty"` // Ephemeral caller input facts (strictly input_*/req_*/case_*)
 	MaxPriceSats         uint64              `json:"maxPriceSats"`
 	PayBRC105            BRC105PayHeaderFunc `json:"-"`
 }
@@ -106,6 +141,7 @@ type QueryPaidOfferResult struct {
 	ReceiptToken        string                              `json:"receiptToken,omitempty"`
 	VerifyURL           string                              `json:"verifyUrl,omitempty"`
 	PaidSats            uint64                              `json:"paidSats"`
+	PaidTxID            string                              `json:"paidTxid,omitempty"`
 	IdempotentReplay    bool                                `json:"idempotentReplay,omitempty"`
 	VerifiedOffline     bool                                `json:"verifiedOffline"`
 	RulesRootMatched    bool                                `json:"rulesRootMatched"`
@@ -594,6 +630,13 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		"prohibitionQueryAtom": strings.TrimSpace(in.ProhibitionQueryAtom),
 		"exportBundle":         true,
 	}
+	if len(in.QueryFacts) > 0 {
+		validatedFacts, vfErr := validateCallerQueryFacts(in.QueryFacts)
+		if vfErr != nil {
+			return nil, vfErr
+		}
+		adjPayload["queryFacts"] = validatedFacts
+	}
 	reqBytes, err := json.Marshal(adjPayload)
 	if err != nil {
 		return nil, err
@@ -708,6 +751,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		ReceiptToken:       adjRes.ReceiptToken,
 		VerifyURL:          adjRes.VerifyURL,
 		PaidSats:           paidSats,
+		PaidTxID:           strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid")),
 		IdempotentReplay:   strings.EqualFold(resp.Header.Get("x-bsv-payment-idempotent-replay"), "true"),
 		VerifiedOffline:    true,
 		RulesRootMatched:   true,

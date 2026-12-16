@@ -220,6 +220,7 @@ func (s *Service) getOrIssueOwnerKeyRing(ctx context.Context, shard string, maxT
 type AdjudicateBatchQuery struct {
 	QueryAtom            string                   `json:"queryAtom"`
 	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts           []string                 `json:"queryFacts,omitempty"`
 	PolicyAction         string                   `json:"policyAction,omitempty"`
 	PolicyResource       *policy.Resource         `json:"policyResource,omitempty"`
 	ContextAttrs         map[string]string        `json:"contextAttrs,omitempty"`
@@ -323,6 +324,10 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			return nil, fmt.Errorf("memory: adjudicate batch query[%d] requires a strict ground Mangle query atom (got %q)", idx, q.QueryAtom)
 		}
 		normQuery := qAtom.String()
+		validatedQueryFacts, err := validateCallerQueryFacts(q.QueryFacts)
+		if err != nil {
+			return nil, fmt.Errorf("memory: adjudicate batch query[%d]: %w", idx, err)
+		}
 
 		mergedCtx := make(map[string]string, len(in.ContextAttrs)+len(q.ContextAttrs))
 		for k, v := range in.ContextAttrs {
@@ -336,6 +341,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			Shard:                     shard,
 			QueryAtom:                 normQuery,
 			ProhibitionQueryAtom:      q.ProhibitionQueryAtom,
+			QueryFacts:                validatedQueryFacts,
 			KeyRing:                   in.KeyRing,
 			MaxTier:                   in.MaxTier,
 			SimulatePassID:            in.SimulatePassID,
@@ -382,6 +388,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 		if err != nil {
 			return nil, err
 		}
+		extraFacts := append(append([]string(nil), clk.facts...), validatedQueryFacts...)
 		baseEvalIn := KeylessEvalInput{
 			Shard:                shard,
 			KeyRing:              kr,
@@ -391,7 +398,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			Manifests:            manifests,
 			FactRecords:          factRecs,
 			RuleRecords:          evalRuleRecs,
-			ExtraPublicFacts:     clk.facts,
+			ExtraPublicFacts:     extraFacts,
 			QueryAtom:            normQuery,
 		}
 		evalRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)

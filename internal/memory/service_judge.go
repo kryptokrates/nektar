@@ -930,7 +930,9 @@ func (s *Service) verifyDerivationFactAtom(
 	if !okA {
 		return fmt.Errorf("invalid ground atom %q", atom)
 	}
-	if ref.Seq == 0 && (wantAtom.Predicate.Symbol == "consensus_clock_ms" || wantAtom.Predicate.Symbol == "consensus_tip_height" || wantAtom.Predicate.Symbol == "consensus_time" || wantAtom.Predicate.Symbol == "consensus_height") {
+	sym := wantAtom.Predicate.Symbol
+	if ref.Seq == 0 && (sym == "consensus_clock_ms" || sym == "consensus_tip_height" || sym == "consensus_time" || sym == "consensus_height" ||
+		strings.HasPrefix(sym, "input_") || strings.HasPrefix(sym, "req_") || strings.HasPrefix(sym, "case_")) {
 		return nil
 	}
 	info, ok := factPlaintextByRef[ref]

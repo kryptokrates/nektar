@@ -957,6 +957,7 @@ func (s *Store) MeteredAdjudicateMiddleware(next http.Handler) http.Handler {
 			txID, paidSats, cached, err := s.verifyBRC105PaymentHeader(r.Context(), payHdr, price, qHash)
 			if err == nil {
 				w.Header().Set("x-bsv-payment-satoshis-paid", strconv.FormatUint(paidSats, 10))
+				w.Header().Set("x-bsv-payment-txid", txID)
 				if cached != nil {
 					w.Header().Set("Content-Type", "application/json")
 					w.Header().Set("x-bsv-payment-idempotent-replay", "true")

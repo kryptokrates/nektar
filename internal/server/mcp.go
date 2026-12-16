@@ -79,7 +79,7 @@ func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPCommitRuleInput) (any, error) { return tb.ExecCommitRule(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
-		"Run pure keyless CLKA/GGM Robot Judge adjudication returning strictly PROVEN, DENIED, or UNPROVABLE with inline `receiptToken`, `verifyUrl`, and `receiptVerifiedLocal`. Supports `queries[]` for 1-call multi-query batching and operator-only `maxTier` (e.g. 25) to exclude higher-tier secrets without manual `issue_keyring` calls.",
+		"Run pure keyless CLKA/GGM Robot Judge adjudication returning strictly PROVEN, DENIED, or UNPROVABLE with inline `receiptToken`, `verifyUrl`, and `receiptVerifiedLocal`. Supports `queries[]` for 1-call multi-query batching, ephemeral caller `queryFacts` (`input_*/req_*/case_*`), operator-only `maxTier`, and external pay-per-use Hub offers (`hubUrl` + `offerId` + `maxPriceSats` with BRC-105 HTTP 402 payment + offline AuditBundle & RulesRoot verification).",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
@@ -87,7 +87,7 @@ func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 
 	addMCPTool(srv, tb, "ledger",
-		"Inspect Law Book state, transition audit ledger, anchor on BSV (supports `includeTransitions: true` and `async: true`), export signed .zip Law Book, issue GGM KeyRings, rotate epochs, or drive L1 NektarAutomaton covenants.",
+		"Inspect Law Book state, transition audit ledger, anchor on BSV (`includeTransitions`, `async`), export signed .zip Law Book, issue GGM KeyRings, rotate epochs, drive L1 NektarAutomaton covenants, or publish/discover/revoke pay-per-use Rulebook Service Offers & Capability Manifests on a Hub (`publish_offer`, `discover_offers`, `offer_manifest`, `revoke_offer`).",
 		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 

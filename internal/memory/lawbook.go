@@ -846,6 +846,10 @@ func (s *Service) commitLawBookUnderLock(
 	}
 
 	// 3. Prepare, seal under SchemeV4GGM, and commit atomically inside RunRepoTx while holding shard lock!
+	// Always force remIn.AutoAnchor = false here (explicit in.Anchor runs after releasing lockShard),
+	// while passing skipAnchor=false to finalizeRememberOutcome so the 20s debounced auto-anchor flusher
+	// receives onRemember(shard) immediately.
+	remIn.AutoAnchor = false
 	prep, err := s.prepareRememberItem(ctx, remIn)
 	if err != nil {
 		return nil, nil, err
@@ -858,7 +862,7 @@ func (s *Service) commitLawBookUnderLock(
 	}); err != nil {
 		return nil, nil, err
 	}
-	res, err := s.finalizeRememberOutcome(ctx, prep, txOut, true, false)
+	res, err := s.finalizeRememberOutcome(ctx, prep, txOut, false, false)
 	if err != nil {
 		return nil, nil, err
 	}

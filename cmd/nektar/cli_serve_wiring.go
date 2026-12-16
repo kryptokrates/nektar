@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -167,6 +168,20 @@ func (q *dirtyShardQueue) mark(shard string) {
 	}
 }
 
+func (q *dirtyShardQueue) markIfAbsent(shard string) {
+	shard = strings.TrimSpace(shard)
+	if shard == "" {
+		return
+	}
+	q.mu.Lock()
+	if _, exists := q.shards[shard]; exists {
+		q.mu.Unlock()
+		return
+	}
+	q.shards[shard] = struct{}{}
+	q.mu.Unlock()
+}
+
 func (q *dirtyShardQueue) drain() []string {
 	now := time.Now()
 	q.mu.Lock()
@@ -233,8 +248,12 @@ func isAutoAnchorMode(rt *runtimeBundle) bool {
 		}
 	}
 	// Interactive BRC-100 desktop wallets (BSV Desktop / Metanet Desktop) prompt on every
-	// CreateAction — default to manual so background timers never spam spending popups.
-	return !isClientWallet
+	// CreateAction — default to manual ONLY when 0-sat Sponsored Notarization relays are unavailable.
+	// When sponsored relays are active, 0-sat BRC-104 notarization runs silently every 20s without popups.
+	if isClientWallet && !rt.hasSponsorRelays {
+		return false
+	}
+	return true
 }
 
 func pauseAutoAnchorToManual(rt *runtimeBundle, cadenceSec int64, reason string) {
@@ -270,9 +289,40 @@ func seedDirtyUnanchoredShards(hCtx context.Context, rt *runtimeBundle, q *dirty
 			continue
 		}
 		if un, uErr := rt.mem.DB().ListUnanchored(sh); uErr == nil && len(un) > 0 {
-			q.mark(sh)
+			q.markIfAbsent(sh)
+			continue
+		}
+		if _, hasAdj, aErr := rt.mem.DB().LatestUnanchoredAdjudicationTransition(sh); aErr == nil && hasAdj {
+			q.markIfAbsent(sh)
 		}
 	}
+}
+
+func sortDirtyShardsNewestFirst(rt *runtimeBundle, batch []string) {
+	if len(batch) <= 1 || rt == nil || rt.mem == nil || rt.mem.DB() == nil {
+		return
+	}
+	latest := make(map[string]int64, len(batch))
+	for _, sh := range batch {
+		var maxTS int64
+		if un, err := rt.mem.DB().ListUnanchored(sh); err == nil {
+			for _, f := range un {
+				if f.CreatedAt > maxTS {
+					maxTS = f.CreatedAt
+				}
+			}
+		}
+		if tr, hasAdj, err := rt.mem.DB().LatestUnanchoredAdjudicationTransition(sh); err == nil && hasAdj && tr.CreatedAt > maxTS {
+			maxTS = tr.CreatedAt
+		}
+		latest[sh] = maxTS
+	}
+	sort.Slice(batch, func(i, j int) bool {
+		if latest[batch[i]] != latest[batch[j]] {
+			return latest[batch[i]] > latest[batch[j]]
+		}
+		return batch[i] < batch[j]
+	})
 }
 
 type localAnchorFlushState struct {
@@ -298,7 +348,7 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 			log.Printf("testnet starter fuel unavailable (%v)", fErr)
 		}
 	}
-	if ch != nil && ch.Network() != "memory" && ch.BalanceSats() == 0 {
+	if ch != nil && ch.Network() != "memory" && ch.BalanceSats() == 0 && !rt.hasSponsorRelays {
 		for _, sh := range batch {
 			q.requeue(sh)
 		}
@@ -310,6 +360,16 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 		return
 	}
 	st.loggedNoFunds = false
+	sortDirtyShardsNewestFirst(rt, batch)
+	// When using 0-sat Sponsored Notarization relays, pace large backlogs to 3 shards per 20s tick
+	// so freshly written shards anchor immediately without tripping per-minute Hub sponsor rate limits.
+	const maxSponsoredPerTick = 3
+	if ch != nil && ch.Network() != "memory" && ch.BalanceSats() == 0 && rt.hasSponsorRelays && len(batch) > maxSponsoredPerTick {
+		for _, sh := range batch[maxSponsoredPerTick:] {
+			q.requeue(sh)
+		}
+		batch = batch[:maxSponsoredPerTick]
+	}
 	isClientWallet := ch != nil && ch.WalletMode() == "client"
 	var flushed []core.SuperBatchEntry
 	for _, sh := range batch {
@@ -413,6 +473,9 @@ func runLocalDirtyAnchorFlusher(hCtx context.Context, rt *runtimeBundle, q *dirt
 			st.flushBatch(hCtx, rt, q)
 		case <-floorTick.C:
 			if debounceTimer == nil {
+				if isAutoAnchorMode(rt) {
+					seedDirtyUnanchoredShards(hCtx, rt, q)
+				}
 				st.flushBatch(hCtx, rt, q)
 			}
 		}

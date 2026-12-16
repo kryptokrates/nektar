@@ -97,3 +97,58 @@ func TestDirtyShardQueueBackoffAndDesktopPromptRejection(t *testing.T) {
 		t.Fatal("IsDesktopPromptRejected(sqlite busy) = true, want false")
 	}
 }
+
+func TestLocalDirtyAnchorFlusherAnchorsLawBookFactsAndRules(t *testing.T) {
+	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
+	t.Setenv("NEKTAR_ANCHOR_CADENCE_SEC", "0")
+
+	if got := resolveLocalDebounceDuration(20); got != 20*time.Second {
+		t.Fatalf("resolveLocalDebounceDuration(20) = %s, want 20s", got)
+	}
+	if got := resolveLocalDebounceDuration(-1); got != 20*time.Second {
+		t.Fatalf("resolveLocalDebounceDuration(-1) = %s, want 20s", got)
+	}
+
+	ctx := t.Context()
+	rt, err := openRuntime(ctx, "memory", t.TempDir(), DefaultLocalPort)
+	if err != nil {
+		t.Fatalf("openRuntime: %v", err)
+	}
+	defer rt.closeFn()
+	rt.hasSponsorRelays = true
+
+	if !isAutoAnchorMode(rt) {
+		t.Fatal("expected isAutoAnchorMode(rt) == true by default when sponsor relays are configured")
+	}
+
+	stopHooks := attachLocalAnchorFlusher(ctx, rt)
+	defer stopHooks()
+
+	if _, err := rt.mem.AssertFact(ctx, memory.AssertFactInput{
+		Shard: "cousine-geschenk",
+		Atoms: []string{`budget("lina", 200)`},
+		Tier:  25,
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+	if _, err := rt.mem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "cousine-geschenk",
+		Rules: []string{`ok_budget(P) :- budget(P, 200).`},
+		Tier:  25,
+	}); err != nil {
+		t.Fatalf("CommitRules: %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		unanchored, uErr := rt.mem.DB().ListUnanchored("cousine-geschenk")
+		anchors, aErr := rt.mem.DB().ListAnchors("cousine-geschenk")
+		if uErr == nil && aErr == nil && len(unanchored) == 0 && len(anchors) >= 1 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	unanchored, _ := rt.mem.DB().ListUnanchored("cousine-geschenk")
+	anchors, _ := rt.mem.DB().ListAnchors("cousine-geschenk")
+	t.Fatalf("expected LawBook AssertFact+CommitRules to auto-anchor (unanchored=%d, anchors=%d)", len(unanchored), len(anchors))
+}

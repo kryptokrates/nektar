@@ -326,10 +326,11 @@ func detectAllLiveDaemons() []*server.DaemonInfo {
 }
 
 type runtimeBundle struct {
-	mem     *memory.Service
-	disc    *discovery.Service
-	dataDir string
-	closeFn func()
+	mem              *memory.Service
+	disc             *discovery.Service
+	dataDir          string
+	hasSponsorRelays bool
+	closeFn          func()
 }
 
 // resolveEffectiveNetworkForDir resolves the target network without leaking the user's global
@@ -488,6 +489,28 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 	if sg := mem.Chain().SpendGuard(); sg != nil && killActive(dir) {
 		sg.EngageKillSwitch()
 	}
+	hasSponsorRelays := false
+	if net != "memory" {
+		sponsorEnv := strings.TrimSpace(os.Getenv("NEKTAR_NOTARIZE_URL"))
+		if sponsorEnv == "" {
+			sponsorEnv = strings.TrimSpace(os.Getenv("NEKTAR_SPONSOR_NOTARIZE_URL"))
+		}
+		var sponsorRelays []string
+		switch {
+		case strings.EqualFold(sponsorEnv, "off") || strings.EqualFold(sponsorEnv, "none"):
+			sponsorRelays = nil
+		case sponsorEnv != "":
+			sponsorRelays = []string{sponsorEnv}
+		case len(parseCSVEnv("NEKTAR_MARKET_HOSTS")) > 0:
+			sponsorRelays = parseCSVEnv("NEKTAR_MARKET_HOSTS")
+		default:
+			sponsorRelays = discovery.DefaultSeedHosts(net)
+		}
+		if len(sponsorRelays) > 0 {
+			mem.SetSponsorNotarizeRelays(sponsorRelays, nil)
+			hasSponsorRelays = true
+		}
+	}
 	disc := discovery.New(mem.Base(), parseCSVEnv("NEKTAR_MARKET_HOSTS"), nil) //nolint:contextcheck // discovery.New has no context parameter
 	if sg := mem.Chain().SpendGuard(); sg != nil {
 		disc.SetHubFeePolicy(func(_ string, sats uint64) error {
@@ -495,9 +518,10 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 		}, nil)
 	}
 	return &runtimeBundle{
-		mem:     mem,
-		disc:    disc,
-		dataDir: dir,
+		mem:              mem,
+		disc:             disc,
+		dataDir:          dir,
+		hasSponsorRelays: hasSponsorRelays,
 		closeFn: func() { //nolint:contextcheck // Close methods have no context parameter
 			_ = mem.Close()
 			_ = port.Close()

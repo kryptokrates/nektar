@@ -371,16 +371,22 @@ func (st *localAnchorFlushState) flushBatch(hCtx context.Context, rt *runtimeBun
 		batch = batch[:maxSponsoredPerTick]
 	}
 	isClientWallet := ch != nil && ch.WalletMode() == "client"
+	usingSponsor := ch != nil && ch.Network() != "memory" && ch.BalanceSats() == 0 && rt.hasSponsorRelays
+	anchorTimeout := 20 * time.Second
+	if usingSponsor {
+		// Sponsored Notarization Hubs batch roots across ~20s windows + ARC broadcast + optional failover.
+		anchorTimeout = 45 * time.Second
+	}
 	var flushed []core.SuperBatchEntry
 	for _, sh := range batch {
 		if hCtx.Err() != nil {
 			return
 		}
-		pCtx, cancel := context.WithTimeout(hCtx, 20*time.Second)
+		pCtx, cancel := context.WithTimeout(hCtx, anchorTimeout)
 		anchored, aErr := rt.mem.AnchorShard(pCtx, sh)
 		cancel()
 		if aErr != nil {
-			if isClientWallet && nwallet.IsDesktopPromptRejected(aErr) {
+			if isClientWallet && !usingSponsor && nwallet.IsDesktopPromptRejected(aErr) {
 				pauseAutoAnchorToManual(rt, 20, aErr.Error())
 				return
 			}

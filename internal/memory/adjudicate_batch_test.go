@@ -285,3 +285,72 @@ func TestAdjudicateAutoMatchesL0ProhibitionWithoutExplicitProhibitionQuery(t *te
 		t.Fatalf("expected PROVEN for 60, got %s", resAllow.Verdict)
 	}
 }
+
+func TestAdjudicateDeepRecursiveSupplyChainProof(t *testing.T) {
+	svc := newBatchTestService(t)
+	ctx := context.Background()
+	shard := "deep-recursion-cbor-test"
+
+	if _, err := svc.AssertFact(ctx, AssertFactInput{
+		Shard: shard,
+		Tier:  25,
+		Atoms: []string{
+			`supplies("n0", "n1")`,
+			`supplies("n1", "n2")`,
+			`supplies("n2", "n3")`,
+			`supplies("n3", "n4")`,
+			`supplies("n4", "n5")`,
+			`supplies("n5", "phone_x")`,
+			`sanctioned("n0")`,
+			`registered("phone_x")`,
+			`registered("bread_x")`,
+		},
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  0,
+		Rules: []string{
+			`upstream(P, S) :- supplies(S, P).`,
+			`upstream(P, S) :- supplies(M, P), upstream(M, S).`,
+			`sanctioned_upstream(P) :- upstream(P, S), sanctioned(S).`,
+			`forbid_import(P) :- sanctioned_upstream(P).`,
+		},
+	}); err != nil {
+		t.Fatalf("CommitRules L0: %v", err)
+	}
+	if _, err := svc.CommitRules(ctx, CommitRulesInput{
+		Shard: shard,
+		Tier:  25,
+		Rules: []string{
+			`allow_import(P) :- registered(P), !sanctioned_upstream(P).`,
+		},
+	}); err != nil {
+		t.Fatalf("CommitRules L25: %v", err)
+	}
+
+	// 8-step deep recursive derivation proof (exceeds bcommon/cbor MaxDepth=16 -> ~27 CBOR levels).
+	resDeny, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:                shard,
+		QueryAtom:            `allow_import("phone_x")`,
+		ProhibitionQueryAtom: `forbid_import("phone_x")`,
+	})
+	if err != nil {
+		t.Fatalf("Adjudicate deep recursive DENIED failed: %v", err)
+	}
+	if resDeny.Verdict != core.VerdictDenied || resDeny.ReceiptToken == "" {
+		t.Fatalf("expected DENIED with signed receipt for 6-hop tainted phone_x, got verdict=%s tok=%q", resDeny.Verdict, resDeny.ReceiptToken)
+	}
+	if vRes, vErr := svc.VerifyReceipt(ctx, resDeny.ReceiptToken); vErr != nil || !vRes.OK {
+		t.Fatalf("VerifyReceipt failed on deep recursive proof: res=%+v err=%v", vRes, vErr)
+	}
+
+	resAllow, err := svc.Adjudicate(ctx, AdjudicateInput{
+		Shard:     shard,
+		QueryAtom: `allow_import("bread_x")`,
+	})
+	if err != nil || resAllow.Verdict != core.VerdictProven {
+		t.Fatalf("expected PROVEN for clean bread_x, got res=%+v err=%v", resAllow, err)
+	}
+}

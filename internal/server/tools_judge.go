@@ -69,7 +69,7 @@ type MCPCommitRuleInput struct {
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
 	Name        string                    `json:"name,omitempty" jsonschema:"Optional PolicyDAG name when kind=policy"`
-	Rules       []string                  `json:"rules,omitempty" jsonschema:"PRIMARY: stratified Mangle Horn clauses using :le/:lt/:ge/:gt and !negation, e.g. [\"allow_med(P, M, D) :- med_request(P, M, D), :le(D, 500), !allergy(P, \\\"penicillin\\\").\"]"`
+	Rules       []string                  `json:"rules,omitempty" jsonschema:"PRIMARY: stratified Mangle Horn clauses using :le/:lt/:ge/:gt, !=, and !negation, e.g. [\"allow_med(P, M, D) :- med_request(P, M, D), :le(D, 500), !allergy(P, \\\"penicillin\\\").\"]"`
 	Axioms      []reasoning.OntologyAxiom `json:"axioms,omitempty" jsonschema:"Optional DL-Lite ontology axioms compiled deterministically into Horn clauses"`
 	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Advanced/optional: iLang v5.0 ::BOUNDARY/::EXCLUDE safety locks only; prefer rules[] or entries[] for general domain rules"`
 	Merge       bool                      `json:"merge,omitempty" jsonschema:"When kind=policy, merge into active PolicyDAG instead of replacing"`

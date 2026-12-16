@@ -498,7 +498,11 @@ func queryGateJudge(
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		bodyStr := strings.TrimSpace(string(body))
+		if strings.Contains(bodyStr, "KeyRing issuer pubkey mismatch") {
+			return "", "", fmt.Sprintf("Judge rejected credential (HTTP %d: issuer pubkey mismatch with running daemon wallet — restart 'nektar up' to auto-reconcile local credentials or re-issue with 'nektar clearance'): %s", resp.StatusCode, bodyStr)
+		}
+		return "", "", fmt.Sprintf("Judge rejected credential/request (HTTP %d): %s", resp.StatusCode, bodyStr)
 	}
 	var adj struct {
 		Verdict        string `json:"verdict"`

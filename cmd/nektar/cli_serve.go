@@ -408,6 +408,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		}
 	}
 	defer registerServeDaemonInfo(st.rt, actualPort, actualURL, st.apiTok, st.dockTok)()
+	reconcileLocalAgentCredentialsOnBoot(ctx, st.rt, st.opts, actualURL)
 	defer startMemoryCompanionAuto(ctx, st.opts, st.rt.mem.Chain().Network(), actualURL, st.apiTok)()
 
 	if st.opts.withHub {

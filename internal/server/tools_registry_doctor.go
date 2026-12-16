@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -216,6 +218,71 @@ func (tb *Toolbox) doctorIntegrityChecks() []DoctorCheck {
 		})
 	}
 	return checks
+}
+
+func (tb *Toolbox) doctorAgentCredentialsCheck(ctx context.Context) (DoctorCheck, string, bool) {
+	if tb == nil || tb.mem == nil || tb.mem.Chain() == nil || tb.mem.Chain().Network() == "memory" {
+		return DoctorCheck{}, "", false
+	}
+	if d := tb.mem.Chain().DataDir(); d != "" && isUnderTempDir(d) {
+		return DoctorCheck{}, "", false
+	}
+	credsDir := strings.TrimSpace(os.Getenv("NEKTAR_CREDS_DIR"))
+	if credsDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || strings.TrimSpace(home) == "" {
+			return DoctorCheck{}, "", false
+		}
+		credsDir = filepath.Join(home, ".config", "nektar", "creds")
+	}
+	entries, err := os.ReadDir(credsDir)
+	if err != nil {
+		return DoctorCheck{}, "", false
+	}
+	signPub, err := tb.mem.Chain().SigningPubKey(ctx)
+	if err != nil || signPub == nil {
+		return DoctorCheck{}, "", false
+	}
+	activeIssuer := strings.ToLower(hex.EncodeToString(signPub.Compressed()))
+	var checked int
+	var stale []string
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(strings.ToLower(ent.Name()), ".cred.json") {
+			continue
+		}
+		raw, rErr := os.ReadFile(filepath.Join(credsDir, ent.Name())) //nolint:gosec // standard operator creds directory
+		if rErr != nil {
+			continue
+		}
+		var b struct {
+			ServerURL string `json:"serverUrl"`
+			KeyRing   *struct {
+				IssuerPubHex string `json:"issuerPubHex"`
+			} `json:"keyRing"`
+		}
+		if json.Unmarshal(raw, &b) != nil || b.KeyRing == nil || !core.IsLoopbackEndpointURL(b.ServerURL) {
+			continue
+		}
+		checked++
+		if !strings.EqualFold(strings.TrimSpace(b.KeyRing.IssuerPubHex), activeIssuer) {
+			stale = append(stale, ent.Name())
+		}
+	}
+	if checked == 0 {
+		return DoctorCheck{}, "", false
+	}
+	if len(stale) > 0 {
+		return DoctorCheck{
+			Name:   "agent_credentials",
+			Status: "amber",
+			Detail: fmt.Sprintf("%d/%d local loopback credential(s) have stale issuer pubkey (%s)", len(stale), checked, strings.Join(stale, ", ")),
+		}, "Restart `nektar up` (auto-reconciles local loopback agent credentials) or re-issue with `nektar clearance`.", true
+	}
+	return DoctorCheck{
+		Name:   "agent_credentials",
+		Status: "green",
+		Detail: fmt.Sprintf("%d local loopback credential(s) match active Judge signing key", checked),
+	}, "", true
 }
 
 type doctorMemorySummary struct {
@@ -662,6 +729,10 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 	nextSteps = append(nextSteps, netSteps...)
 
 	checks = append(checks, tb.doctorIntegrityChecks()...) //nolint:contextcheck // calls non-ctx memory/store helpers
+	if credChk, credStep, ok := tb.doctorAgentCredentialsCheck(ctx); ok {
+		checks = append(checks, credChk)
+		addStep(credStep)
+	}
 
 	rtChecks, rtSteps := tb.doctorRuntimeAndBackupChecks()
 	checks = append(checks, rtChecks...)

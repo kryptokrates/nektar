@@ -108,7 +108,7 @@ type MCPAdjudicateInput struct {
 	Delegations          []reasoning.Delegation   `json:"delegations,omitempty" jsonschema:"Optional §16 multi-agent signed Delegation records"`
 	ConsensusTimeMS      int64                    `json:"consensusTimeMs,omitempty" jsonschema:"Optional consensus timestamp in unix ms"`
 	MaxDisclosedTier     *int                     `json:"maxDisclosedTier,omitempty" jsonschema:"Optional disclosure tier ceiling; higher-tier citations embed CLKA SealedEnvelopes"`
-	IncludeBundle        bool                     `json:"includeBundle,omitempty" jsonschema:"Include full standalone .receipt.json AuditBundle inline (default: false to keep MCP responses compact; receiptToken is always persisted for verify)"`
+	IncludeBundle        bool                     `json:"includeBundle,omitempty" jsonschema:"Expert single-query only (~50 KB raw AuditBundle JSON); omit for normal checks — official receiptToken and verifyUrl are ALWAYS returned inline by default"`
 }
 
 type MCPLedgerInput struct {
@@ -423,6 +423,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 				PresentationPlan:     q.PresentationPlan,
 			})
 		}
+		batchExportBundle := false
 		batchIn := memory.AdjudicateBatchInput{
 			Shard:            in.Ledger,
 			Queries:          batchQueries,
@@ -434,15 +435,15 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 			Delegations:      in.Delegations,
 			ConsensusTimeMS:  in.ConsensusTimeMS,
 			MaxDisclosedTier: in.MaxDisclosedTier,
-			ExportBundle:     &exportBundle,
+			ExportBundle:     &batchExportBundle,
 		}
 		if isDelegated {
 			batchIn.RequireExplicitKeyRing = true
 			batchIn.AuthenticatedCallerPubHex = auth.CallerPubHex
 		}
 		res, err := tb.mem.AdjudicateBatch(ctx, batchIn)
-		if err != nil || in.IncludeBundle {
-			return res, err
+		if err != nil {
+			return nil, err
 		}
 		compact := make([]MCPAdjudicateCompactResult, 0, len(res.Results))
 		for _, item := range res.Results {

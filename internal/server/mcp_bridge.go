@@ -535,6 +535,16 @@ type StdioBridgeOptions struct {
 	DefaultKeyRing *lattice.KeyRing
 	// AllowRemote permits connecting to non-loopback HTTPS Judge endpoints when BRC104Wallet is set.
 	AllowRemote bool
+	// AutoDiscoverCompanion multiplexes a running loopback `nektar-memory` companion daemon's MCP tools
+	// (e.g. remember, recall, groundedAnswer, memory, ilang) into the unified `nektar` MCP session
+	// without shadowing Robot Judge tools (such as verify). Disabled by default for hermetic tests.
+	AutoDiscoverCompanion bool
+	// CompanionNetwork overrides network detection ("main" -> :18422, "testnet" -> :18432) for companion discovery.
+	CompanionNetwork string
+	// CompanionMemoryURL explicitly targets a loopback `nektar-memory` companion base URL (used in tests/overrides).
+	CompanionMemoryURL string
+	// CompanionMemoryToken explicitly sets the companion HTTP bearer token when CompanionMemoryURL is set.
+	CompanionMemoryToken string
 }
 
 // DaemonFingerprint computes a stable identity fingerprint over PID, Version, StartedAt, and URL.
@@ -615,6 +625,7 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 	var clientHdr bridgeClientHeaders
 	lastFP := strings.TrimSpace(opts.InitialDaemonFingerprint)
 	pinnedDir := strings.TrimSpace(opts.PinnedDataDir)
+	compMux := newCompanionMCPMux(opts, hc)
 
 	for sc.Scan() {
 		select {
@@ -628,6 +639,16 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 		}
 		inspectBridgeInitializeLine(line, &clientHdr)
 		reqID, hasID := extractJSONRPCID([]byte(line))
+		method, toolName := extractJSONRPCMethodAndTool(line)
+		if method == "tools/call" && compMux.handleToolCall(ctx, out, companionCallFrame{
+			reqID:    reqID,
+			hasID:    hasID,
+			toolName: toolName,
+			line:     line,
+			hdr:      clientHdr,
+		}) {
+			continue
+		}
 		wireLine := injectBridgeDefaultKeyRing(line, opts.DefaultKeyRing)
 		bc := bridgePostClient{hc: hc, af: af}
 
@@ -659,6 +680,12 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 		ct := resp.Header.Get("Content-Type")
 		status := resp.StatusCode
 		resp.Body.Close()
+		if method == "tools/list" && status >= 200 && status < 300 && compMux != nil {
+			if merged, ok := compMux.mergeToolsList(ctx, ct, body, clientHdr); ok {
+				_, _ = fmt.Fprintln(out, string(merged))
+				continue
+			}
+		}
 		writeBridgeHTTPResponse(out, reqID, hasID, status, ct, body)
 	}
 	return sc.Err()

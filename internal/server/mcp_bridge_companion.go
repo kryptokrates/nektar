@@ -1,0 +1,298 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/kryptokrates/nektar-core/core"
+)
+
+// defaultJudgeToolNames prevents a companion server from ever shadowing a Robot Judge tool
+// even if a client sends tools/call before tools/list.
+var defaultJudgeToolNames = map[string]bool{
+	"assert_fact": true,
+	"commit_rule": true,
+	"adjudicate":  true,
+	"verify":      true,
+	"ledger":      true,
+	"network":     true,
+	"node":        true,
+	"security":    true,
+	"store":       true,
+	"publishSite": true,
+}
+
+type companionMCPMux struct {
+	endpoint       string
+	token          string
+	probeHC        *http.Client
+	callHC         *http.Client
+	judgeTools     map[string]bool
+	companionTools map[string]bool
+	probed         bool
+}
+
+func newCompanionMCPMux(opts StdioBridgeOptions, callHC *http.Client) *companionMCPMux {
+	ep, tok := resolveCompanionBridgeEndpoint(opts)
+	if ep == "" {
+		return nil
+	}
+	judge := make(map[string]bool, len(defaultJudgeToolNames))
+	for k, v := range defaultJudgeToolNames {
+		judge[k] = v
+	}
+	return &companionMCPMux{
+		endpoint:       ep,
+		token:          tok,
+		probeHC:        &http.Client{Timeout: 1500 * time.Millisecond},
+		callHC:         callHC,
+		judgeTools:     judge,
+		companionTools: make(map[string]bool),
+	}
+}
+
+func resolveCompanionBridgeEndpoint(opts StdioBridgeOptions) (string, string) {
+	rawURL := strings.TrimSpace(opts.CompanionMemoryURL)
+	tok := strings.TrimSpace(opts.CompanionMemoryToken)
+	if rawURL == "" {
+		rawURL, tok = autoDiscoverCompanionTarget(opts, tok)
+	}
+	if rawURL == "" || !core.IsLoopbackEndpointURL(rawURL) {
+		return "", ""
+	}
+	return strings.TrimRight(rawURL, "/") + "/mcp", tok
+}
+
+func autoDiscoverCompanionTarget(opts StdioBridgeOptions, tok string) (string, string) {
+	if !opts.AutoDiscoverCompanion || strings.TrimSpace(os.Getenv("NEKTAR_MCP_NO_COMPANION")) == "1" {
+		return "", ""
+	}
+	netName := strings.ToLower(strings.TrimSpace(opts.CompanionNetwork))
+	if netName == "" {
+		netName = strings.ToLower(strings.TrimSpace(opts.ExpectedNetwork))
+	}
+	rawURL := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_URL"))
+	if rawURL == "" {
+		rawURL = "http://127.0.0.1:18422"
+		if netName == "testnet" || netName == "test" {
+			rawURL = "http://127.0.0.1:18432"
+		}
+	}
+	if tok == "" {
+		tok = readCompanionMemoryToken(netName)
+	}
+	return rawURL, tok
+}
+
+func readCompanionMemoryToken(netName string) string {
+	if tok := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_TOKEN")); tok != "" {
+		return tok
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	sub := "main"
+	if netName == "testnet" || netName == "test" {
+		sub = "test"
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".nektar-memory", sub, "http-token")) //nolint:gosec // standard loopback companion token path
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+func extractJSONRPCMethodAndTool(line string) (method, toolName string) {
+	var env struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	if json.Unmarshal([]byte(line), &env) != nil {
+		return "", ""
+	}
+	return env.Method, strings.TrimSpace(env.Params.Name)
+}
+
+func extractJSONRPCResponsePayload(ct string, body []byte) ([]byte, bool) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return nil, false
+	}
+	if strings.Contains(ct, "text/event-stream") || bytes.HasPrefix(trimmed, []byte("event:")) || bytes.HasPrefix(trimmed, []byte("data:")) {
+		for ln := range strings.SplitSeq(string(body), "\n") {
+			if after, ok := strings.CutPrefix(ln, "data: "); ok {
+				payload := bytes.TrimSpace([]byte(after))
+				if len(payload) > 0 && isValidJSONRPCFrame(payload) {
+					return payload, true
+				}
+			}
+		}
+		return nil, false
+	}
+	if !isValidJSONRPCFrame(trimmed) {
+		return nil, false
+	}
+	return trimmed, true
+}
+
+func parseToolListName(raw json.RawMessage) string {
+	var t struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(raw, &t) != nil {
+		return ""
+	}
+	return strings.TrimSpace(t.Name)
+}
+
+func (m *companionMCPMux) fetchCompanionTools(ctx context.Context, hdr bridgeClientHeaders) []json.RawMessage {
+	if m == nil || m.endpoint == "" {
+		return nil
+	}
+	reqLine := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+	resp, err := postBridgeLine(ctx, m.probeHC, m.endpoint, m.token, reqLine, hdr)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil
+	}
+	frame, ok := extractJSONRPCResponsePayload(resp.Header.Get("Content-Type"), body)
+	if !ok {
+		return nil
+	}
+	var env struct {
+		Result struct {
+			Tools []json.RawMessage `json:"tools"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(frame, &env) != nil {
+		return nil
+	}
+	return env.Result.Tools
+}
+
+func (m *companionMCPMux) mergeToolsList(ctx context.Context, judgeCT string, judgeBody []byte, hdr bridgeClientHeaders) ([]byte, bool) {
+	if m == nil {
+		return nil, false
+	}
+	frame, ok := extractJSONRPCResponsePayload(judgeCT, judgeBody)
+	if !ok {
+		return nil, false
+	}
+	var root map[string]json.RawMessage
+	if json.Unmarshal(frame, &root) != nil {
+		return nil, false
+	}
+	resRaw, hasRes := root["result"]
+	if !hasRes {
+		return nil, false
+	}
+	var resultObj map[string]json.RawMessage
+	if json.Unmarshal(resRaw, &resultObj) != nil {
+		return nil, false
+	}
+	var judgeList []json.RawMessage
+	if rawTools, ok := resultObj["tools"]; ok && len(bytes.TrimSpace(rawTools)) > 0 {
+		if json.Unmarshal(rawTools, &judgeList) != nil {
+			return nil, false
+		}
+	}
+	for _, rawTool := range judgeList {
+		if name := parseToolListName(rawTool); name != "" {
+			m.judgeTools[name] = true
+		}
+	}
+
+	compTools := m.fetchCompanionTools(ctx, hdr)
+	m.probed = true
+	clear(m.companionTools)
+	if len(compTools) == 0 {
+		return nil, false
+	}
+	merged := make([]json.RawMessage, 0, len(judgeList)+len(compTools))
+	merged = append(merged, judgeList...)
+	for _, rawTool := range compTools {
+		name := parseToolListName(rawTool)
+		if name == "" || m.judgeTools[name] {
+			continue
+		}
+		m.companionTools[name] = true
+		merged = append(merged, rawTool)
+	}
+	if len(merged) == len(judgeList) {
+		return nil, false
+	}
+	toolsBytes, err := json.Marshal(merged)
+	if err != nil {
+		return nil, false
+	}
+	resultObj["tools"] = toolsBytes
+	resBytes, err := json.Marshal(resultObj)
+	if err != nil {
+		return nil, false
+	}
+	root["result"] = resBytes
+	out, err := json.Marshal(root)
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+func (m *companionMCPMux) ensureCompanionProbed(ctx context.Context, hdr bridgeClientHeaders) {
+	if m == nil || m.probed {
+		return
+	}
+	m.probed = true
+	for _, rawTool := range m.fetchCompanionTools(ctx, hdr) {
+		name := parseToolListName(rawTool)
+		if name != "" && !m.judgeTools[name] {
+			m.companionTools[name] = true
+		}
+	}
+}
+
+type companionCallFrame struct {
+	reqID    json.RawMessage
+	hasID    bool
+	toolName string
+	line     string
+	hdr      bridgeClientHeaders
+}
+
+func (m *companionMCPMux) handleToolCall(ctx context.Context, out io.Writer, f companionCallFrame) bool {
+	if m == nil || f.toolName == "" || m.judgeTools[f.toolName] {
+		return false
+	}
+	m.ensureCompanionProbed(ctx, f.hdr)
+	if !m.companionTools[f.toolName] {
+		return false
+	}
+	resp, callErr := postBridgeLine(ctx, m.callHC, m.endpoint, m.token, f.line, f.hdr)
+	if callErr != nil {
+		if f.hasID {
+			writeJSONRPCBridgeError(out, f.reqID, -32000, callErr.Error())
+		}
+		return true
+	}
+	defer func() { _ = resp.Body.Close() }()
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	writeBridgeHTTPResponse(out, f.reqID, f.hasID, resp.StatusCode, resp.Header.Get("Content-Type"), respBody)
+	return true
+}

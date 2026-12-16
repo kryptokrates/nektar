@@ -97,6 +97,10 @@ func cmdMCP(args []string) error {
 		pinDir = strings.TrimSpace(os.Getenv("NEKTAR_DATA_DIR"))
 	}
 	runBridge := func(info *server.DaemonInfo) error {
+		compNet := effNet
+		if info != nil && strings.TrimSpace(info.Network) != "" {
+			compNet = info.Network
+		}
 		return server.RunStdioBridgeWithOptions(ctx, server.StdioBridgeOptions{
 			DaemonURL:                info.URL,
 			BearerToken:              resolveBridgeTok(info),
@@ -104,6 +108,8 @@ func cmdMCP(args []string) error {
 			PinnedDataDir:            pinDir,
 			InitialDaemonFingerprint: server.DaemonFingerprint(info),
 			ResolveToken:             resolveBridgeTok, // re-derive per-client dock token after daemon restarts
+			AutoDiscoverCompanion:    true,
+			CompanionNetwork:         compNet,
 		}, os.Stdin, os.Stdout)
 	}
 	if !*direct {

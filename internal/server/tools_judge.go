@@ -38,9 +38,9 @@ type MCPAssertFactInput struct {
 	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0=public/prohibitions, 25=standard, 80=restricted)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
-	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms (raw prose is rejected)"`
+	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"PRIMARY: strict ground Mangle Datalog atoms, e.g. [\"allergy(\\\"maya\\\", \\\"penicillin\\\")\", \"med_request(\\\"maya\\\", \\\"ibuprofen\\\", 400)\"] (raw prose rejected)"`
 	Assertions  []core.CanonicalAssertion `json:"assertions,omitempty" jsonschema:"Typed CanonicalAssertions validated against predicate_schema/3"`
-	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Optional canonical iLang v5.0 source (::FACT, ::STATE, ::DECIDE) compiled deterministically into Mangle"`
+	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Advanced/optional: strict iLang v5.0 ::FACT blocks; prefer atoms[] or entries[] for domain facts"`
 	Annotation  string                    `json:"annotation,omitempty" jsonschema:"Non-executable human display note (never fed to Mangle)"`
 	Refines     []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement/premise edges"`
 	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`
@@ -69,9 +69,9 @@ type MCPCommitRuleInput struct {
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
 	Name        string                    `json:"name,omitempty" jsonschema:"Optional PolicyDAG name when kind=policy"`
-	Rules       []string                  `json:"rules,omitempty" jsonschema:"Stratified Mangle Horn clauses or PolicyDAG permit/forbid rules"`
+	Rules       []string                  `json:"rules,omitempty" jsonschema:"PRIMARY: stratified Mangle Horn clauses using :le/:lt/:ge/:gt and !negation, e.g. [\"allow_med(P, M, D) :- med_request(P, M, D), :le(D, 500), !allergy(P, \\\"penicillin\\\").\"]"`
 	Axioms      []reasoning.OntologyAxiom `json:"axioms,omitempty" jsonschema:"Optional DL-Lite ontology axioms compiled deterministically into Horn clauses"`
-	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Optional canonical iLang v5.0 rules/boundaries (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...] => [...]) compiled into Mangle"`
+	ILangSource string                    `json:"ilangSource,omitempty" jsonschema:"Advanced/optional: iLang v5.0 ::BOUNDARY/::EXCLUDE safety locks only; prefer rules[] or entries[] for general domain rules"`
 	Merge       bool                      `json:"merge,omitempty" jsonschema:"When kind=policy, merge into active PolicyDAG instead of replacing"`
 	Refines     []core.RefinementEdge     `json:"refines,omitempty" jsonschema:"Optional acyclic AORG refinement edges"`
 	CodePins    []core.CodePinRef         `json:"codePins,omitempty" jsonschema:"Optional AST-pinned source code commitments"`

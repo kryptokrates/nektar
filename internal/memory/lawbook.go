@@ -203,7 +203,7 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 	if strings.TrimSpace(in.ILangSource) != "" {
 		unit, cErr := s.CompileILangForShard(shard, in.ILangSource, in.Tier)
 		if cErr != nil {
-			return nil, fmt.Errorf("memory: compile iLang facts: %w", cErr)
+			return nil, fmt.Errorf("memory: compile iLang facts: %w (hint: for domain facts use atoms[] with ground Mangle atoms, e.g. [\"allergy(\\\"maya\\\", \\\"penicillin\\\")\"])", cErr)
 		}
 		ilangSHA = unit.SourceSHA256
 		ilangCompVer = unit.CompilerVersion
@@ -364,7 +364,7 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 	if strings.TrimSpace(in.ILangSource) != "" {
 		unit, cErr := s.CompileILangForShard(shard, in.ILangSource, in.Tier)
 		if cErr != nil {
-			return nil, fmt.Errorf("memory: compile iLang rules: %w", cErr)
+			return nil, fmt.Errorf("memory: compile iLang rules: %w (hint: for general domain rules use rules[] with Mangle Horn clauses, e.g. \"allow(P, D) :- req(P, D), :le(D, 500).\")", cErr)
 		}
 		ilangSHA = unit.SourceSHA256
 		ilangCompVer = unit.CompilerVersion
@@ -517,7 +517,7 @@ func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy
 	if strings.TrimSpace(in.ILangSource) != "" {
 		unit, cErr := s.CompileILangForShard("default", in.ILangSource, 0)
 		if cErr != nil {
-			return nil, fmt.Errorf("memory: compile iLang policy: %w", cErr)
+			return nil, fmt.Errorf("memory: compile iLang policy: %w (hint: for general domain rules use kind=\"rules\" and rules[] with Mangle Horn clauses, e.g. [\"allow_med(P, M, D) :- med_request(P, M, D), :le(D, 500).\"])", cErr)
 		}
 		in.Rules = append(in.Rules, unit.PolicyDAGRules...)
 	}
@@ -732,7 +732,7 @@ func validateLawBookRuleInputs(rawRules []string) ([]string, error) {
 		}
 		u, err := parse.Unit(strings.NewReader(s + "\n"))
 		if err != nil || (len(u.Clauses) == 0 && len(u.Decls) == 0) {
-			return nil, fmt.Errorf("memory: invalid Mangle Horn clause or Decl %q: %w", raw, err)
+			return nil, fmt.Errorf("memory: invalid Mangle Horn clause or Decl %q: %w%s", raw, err, mangleSyntaxHint(s))
 		}
 		if dErr := reasoning.ValidateDeterministicMangleUnit(u); dErr != nil {
 			return nil, fmt.Errorf("memory: %w", dErr)
@@ -744,9 +744,23 @@ func validateLawBookRuleInputs(rawRules []string) ([]string, error) {
 	}
 	// Verify stratification right away before taking shard lock.
 	if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{0: norm}); err != nil {
-		return nil, fmt.Errorf("memory: rule stratification failed: %w", err)
+		return nil, fmt.Errorf("memory: rule stratification failed: %w%s", err, mangleSyntaxHint(strings.Join(norm, " ")))
 	}
 	return norm, nil
+}
+
+func mangleSyntaxHint(src string) string {
+	var hints []string
+	if strings.Contains(src, "<=") || strings.Contains(src, ">=") || strings.Contains(src, " < ") || strings.Contains(src, " > ") {
+		hints = append(hints, "use prefix comparisons :le(A, B), :ge(A, B), :lt(A, B), :gt(A, B) instead of infix <= >= < >")
+	}
+	if strings.Contains(src, " not ") || strings.HasPrefix(strings.TrimSpace(src), "not ") {
+		hints = append(hints, "use !pred(...) instead of 'not pred(...)'")
+	}
+	if len(hints) == 0 {
+		return ` (Mangle example: allow_med(P, M, D) :- med_request(P, M, D), :le(D, 500), !allergy(P, "penicillin").)`
+	}
+	return " (Mangle hint: " + strings.Join(hints, "; ") + ")"
 }
 
 func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard string) (map[int][]string, map[int][]string, map[int][]core.ABoxEntry, error) {

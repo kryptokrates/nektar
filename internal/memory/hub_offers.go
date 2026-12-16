@@ -782,7 +782,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 	qSum := sha256.Sum256(reqBytes)
 	qHash := hex.EncodeToString(qSum[:])
 
-	client := s.hubPackHTTPClient(15 * time.Second)
+	client := s.hubPackHTTPClient(30 * time.Second)
 	doCall := func(brc105Header string) (*http.Response, []byte, error) {
 		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, offer.AdjudicateURL, bytes.NewReader(reqBytes))
 		if rErr != nil {
@@ -827,6 +827,17 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 			return nil, fmt.Errorf("memory: build BRC-105 payment: %w", pErr)
 		}
 		resp, respBody, err = doCall(payHdr)
+		// If the buyer ALREADY paid and broadcast this BRC-105 TX, automatically retry with the
+		// EXACT same payHdr (zero extra sats!) on transient 502/503/504 tunnel timeouts so the
+		// provider's idempotent response cache delivers the signed AuditBundle reliably.
+		for attempt := 1; attempt <= 2 && (err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout))); attempt++ {
+			select {
+			case <-ctx.Done():
+				return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", ctx.Err())
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
+			resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
+		}
 		if err != nil {
 			return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", err)
 		}
@@ -992,7 +1003,7 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 	qSum := sha256.Sum256(reqBytes)
 	qHash := hex.EncodeToString(qSum[:])
 
-	client := s.hubPackHTTPClient(20 * time.Second)
+	client := s.hubPackHTTPClient(30 * time.Second)
 	doCall := func(brc105Header string) (*http.Response, []byte, error) {
 		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, batchURL, bytes.NewReader(reqBytes))
 		if rErr != nil {
@@ -1040,6 +1051,14 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 			return nil, fmt.Errorf("memory: build BRC-105 batch payment: %w", pErr)
 		}
 		resp, respBody, err = doCall(payHdr)
+		for attempt := 1; attempt <= 2 && (err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout))); attempt++ {
+			select {
+			case <-ctx.Done():
+				return nil, fmt.Errorf("memory: paid provider batch adjudicate call: %w", ctx.Err())
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
+			resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
+		}
 		if err != nil {
 			return nil, fmt.Errorf("memory: paid provider batch adjudicate call: %w", err)
 		}

@@ -854,8 +854,25 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 	default:
 		return "", 0, nil, errors.New("verdictstore: x-bsv-payment missing AtomicBEEF transaction")
 	}
-	if _, _, _, pErr := guard.ParseBEEF(rawBeef, guard.DefaultBound); pErr != nil {
+	_, parsedTx, _, pErr := guard.ParseBEEF(rawBeef, guard.DefaultBound)
+	if pErr != nil || parsedTx == nil {
 		return "", 0, nil, fmt.Errorf("verdictstore: invalid AtomicBEEF: %w", pErr)
+	}
+	if queryHash != "" {
+		parsedTxID := parsedTx.TxID().String()
+		s.mu.Lock()
+		nowFast := time.Now()
+		s.pruneIdempotentBodiesLocked(nowFast)
+		if prev, seen := s.idempotentBodies[parsedTxID]; seen &&
+			prev.QueryHash == queryHash &&
+			prev.PaidSats >= requiredSats &&
+			len(prev.ResponseBody) > 0 &&
+			nowFast.Before(prev.ExpiresAt) {
+			cp := prev
+			s.mu.Unlock()
+			return parsedTxID, prev.PaidSats, &cp, nil
+		}
+		s.mu.Unlock()
 	}
 	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
 		ExpectedAmountSats:       requiredSats,

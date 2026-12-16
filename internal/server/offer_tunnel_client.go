@@ -121,7 +121,7 @@ func (a *App) runOfferTunnelLoop(ctx context.Context, hubURL string) {
 	backoff := offerTunnelInitialBackoff
 	sem := make(chan struct{}, offerTunnelMaxConcurrentWorkers)
 	streamClient := a.offerTunnelHTTPClient(0) // no timeout on long-lived SSE stream
-	replyClient := a.offerTunnelHTTPClient(10 * time.Second)
+	replyClient := a.offerTunnelHTTPClient(15 * time.Second)
 	parsedHub, _ := url.Parse(hubURL)
 	hubHost := hubURL
 	if parsedHub != nil && parsedHub.Host != "" {
@@ -274,7 +274,7 @@ func (a *App) dispatchTunneledOfferRequest(ctx context.Context, hubHost string, 
 			[]byte(`{"code":"ERR_BODY_TOO_LARGE","error":"tunneled request exceeds 1 MiB"}`)
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	// Explicitly attach unauthenticated external caller identity (never operator, never loopback!).
 	reqCtx = WithCallerAuth(reqCtx, CallerAuth{Authenticated: false, IsOperator: false})
@@ -353,7 +353,7 @@ func (a *App) postSignedTunnelReply(
 	if err != nil {
 		return
 	}
-	rCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	rCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(rCtx, http.MethodPost, hubURL+"/v1/offers/tunnel/reply", bytes.NewReader(payload))
 	if err != nil {
@@ -365,6 +365,10 @@ func (a *App) postSignedTunnelReply(
 		log.Printf("offer-tunnel: post reply %s to %s failed: %v", reqID, hubURL, err)
 		return
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		log.Printf("offer-tunnel: hub %s rejected reply %s (status=%d, bytes=%d): HTTP %d: %s",
+			hubURL, reqID, statusCode, len(rawBody), resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
 }

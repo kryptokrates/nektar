@@ -594,7 +594,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		in.PaidTxID = payCtx.TxID
 		in.PaidSats = payCtx.PaidSats
 		var cancel context.CancelFunc
-		adjCtx, cancel = context.WithTimeout(r.Context(), 2*time.Second)
+		adjCtx, cancel = context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 	} else if hasAuth && !auth.IsOperator {
 		if in.Anchor {

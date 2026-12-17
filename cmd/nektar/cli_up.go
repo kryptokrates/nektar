@@ -524,7 +524,7 @@ func printUpSummaryCard(v upSummaryView) {
 	fmt.Print(formatConsoleText(card.String()))
 
 	if (v.info.Network == "main" || v.info.Network == "testnet") && v.activeWalletMode != "client" && v.balanceSats == 0 && v.fundAddr != "" {
-		fmt.Println("\nOptional funding (local Memories, AI recall & Receipts already work free at 0 sats):")
+		fmt.Println("\nOptional funding (Rulebooks, receipts & 0-sat anchoring already work free):")
 		switch {
 		case v.desktopProbe.Available && desktopNetworkMatches(v.info.Network, v.desktopProbe.Network):
 			fmt.Printf("  Option 1 — BSV Desktop detected on %s (%s):\n", v.desktopProbe.WireURL, v.desktopProbe.Network)

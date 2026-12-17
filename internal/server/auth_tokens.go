@@ -279,32 +279,28 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 	var b strings.Builder
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "╭─ nektar v%s ready (%s · %s)\n", opts.Version, mode, sec)
-	fmt.Fprintf(&b, "│ Dashboard : %s\n", dashURL)
-	fmt.Fprintf(&b, "│ MCP (HTTP): %s/mcp\n", base)
+	fmt.Fprintf(&b, "│ Console : %s\n", dashURL)
+	if opts.ContainerMode {
+		fmt.Fprintf(&b, "│ MCP     : %s/mcp  (5-tool judge profile)\n", base)
+	} else {
+		fmt.Fprintf(&b, "│ MCP     : %s/mcp  (gate: nektar gate -client auto)\n", base)
+	}
 	if opts.WalletMode == "client" {
-		b.WriteString("│ Wallet    : BSV Desktop BRC-100 custody (zero local spending keys)\n")
+		b.WriteString("│ Wallet  : BSV Desktop BRC-100 custody (zero local spending keys)\n")
 	} else if opts.FeeAddress != "" {
 		if opts.BalanceSats == 0 && opts.DepthCappedSats > 0 {
-			fmt.Fprintf(&b, "│ Fee Key   : %s (0 spendable now · %d sats awaiting block confirmation at depth %d)\n",
+			fmt.Fprintf(&b, "│ Wallet  : %s (0 spendable now · %d sats awaiting block confirmation at depth %d)\n",
 				opts.FeeAddress, opts.DepthCappedSats, opts.MaxUnprovenDepth)
 		} else {
 			hint := ""
-			switch {
-			case opts.BalanceSats == 0 && opts.TotalSats == 0 && opts.Network == "testnet":
-				hint = " — local Memories work free; send Testnet BSV here or connect BSV Desktop (:3321)"
-			case opts.BalanceSats == 0 && opts.TotalSats == 0 && opts.Network == "main":
-				hint = " — local Memories work free; send Mainnet BSV here or connect BSV Desktop (:3321)"
+			if opts.BalanceSats == 0 && opts.TotalSats == 0 && (opts.Network == "main" || opts.Network == "testnet") {
+				hint = " — free 0-sat anchoring active; connect BSV Desktop (:3321) or fund for paid queries"
 			}
-			fmt.Fprintf(&b, "│ Fee Key   : %s (%d sats)%s\n", opts.FeeAddress, opts.BalanceSats, hint)
+			fmt.Fprintf(&b, "│ Wallet  : %s (%d sats)%s\n", opts.FeeAddress, opts.BalanceSats, hint)
 		}
 	}
 	if opts.GeneratedTokens {
-		b.WriteString("│ Auth      : auto-generated Bearer token saved in <data-dir>/http-token (or run 'nektar up --open')\n")
-	}
-	if opts.ContainerMode {
-		fmt.Fprintf(&b, "│ Judge MCP : %s/mcp  (5-tool judge profile · unified Console at %s)\n", base, base)
-	} else {
-		fmt.Fprintf(&b, "│ Judge MCP : %s/mcp  (Console: %s · PreToolUse gate: nektar gate -client auto)\n", base, base)
+		b.WriteString("│ Auth    : auto-generated Bearer token saved in <data-dir>/http-token (or run 'nektar up --open')\n")
 	}
 	b.WriteString("╰─\n")
 	return b.String()

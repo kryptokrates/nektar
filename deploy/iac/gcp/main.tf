@@ -5,8 +5,8 @@
 # zero Docker, zero spending private keys.
 #
 # Usage:
+#   # Ensure BSV Desktop is running & unlocked on 127.0.0.1:3321 (zero passphrases!)
 #   cd deploy/iac/gcp
-#   export TF_VAR_state_passphrase="<min-16-char-passphrase>"
 #   tofu init -backend-config=backend.hcl
 #   tofu apply -var="project_id=my-gcp-prod" -var="ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)"
 
@@ -25,12 +25,12 @@ terraform {
   }
 
   encryption {
-    key_provider "pbkdf2" "state" {
-      passphrase = var.state_passphrase
+    key_provider "external" "bsv_desktop" {
+      command = ["node", "../scripts/bsv-desktop-key-provider.mjs"]
     }
 
     method "aes_gcm" "state" {
-      keys = key_provider.pbkdf2.state
+      keys = key_provider.external.bsv_desktop
     }
 
     state {
@@ -42,17 +42,6 @@ terraform {
       method   = method.aes_gcm.state
       enforced = true
     }
-  }
-}
-
-variable "state_passphrase" {
-  type        = string
-  sensitive   = true
-  description = "OpenTofu AES-GCM state encryption passphrase (>= 16 chars; pass via TF_VAR_state_passphrase)"
-
-  validation {
-    condition     = length(var.state_passphrase) >= 16
-    error_message = "state_passphrase must be at least 16 characters long."
   }
 }
 

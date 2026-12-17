@@ -8,9 +8,9 @@
 # `hetznercloud/hcloud` provider (>= 1.54.0) — same HCLOUD_TOKEN as deploy/iac/hetzner, zero new vendor.
 #
 # Usage (direct IPs — works immediately even before hetzner/gcp states are migrated to GCS):
+#   # Ensure BSV Desktop is running & unlocked on 127.0.0.1:3321 (zero passphrases!)
 #   cd deploy/iac/dns
 #   export HCLOUD_TOKEN="<hetzner-api-token>"
-#   export TF_VAR_state_passphrase="<min-16-char-passphrase>"
 #   tofu init -backend-config=backend.hcl
 #   tofu apply \
 #     -var="overlay1_ipv4=167.233.174.91" \
@@ -34,12 +34,12 @@ terraform {
   }
 
   encryption {
-    key_provider "pbkdf2" "state" {
-      passphrase = var.state_passphrase
+    key_provider "external" "bsv_desktop" {
+      command = ["node", "../scripts/bsv-desktop-key-provider.mjs"]
     }
 
     method "aes_gcm" "state" {
-      keys = key_provider.pbkdf2.state
+      keys = key_provider.external.bsv_desktop
     }
 
     state {
@@ -65,17 +65,6 @@ variable "hcloud_token" {
   sensitive   = true
   default     = null
   description = "Hetzner Cloud API token (or set HCLOUD_TOKEN env var)"
-}
-
-variable "state_passphrase" {
-  type        = string
-  sensitive   = true
-  description = "OpenTofu AES-GCM state encryption passphrase (>= 16 chars; pass via TF_VAR_state_passphrase)"
-
-  validation {
-    condition     = length(var.state_passphrase) >= 16
-    error_message = "state_passphrase must be at least 16 characters long."
-  }
 }
 
 variable "zone_name" {

@@ -83,7 +83,9 @@ write_files:
       set -euo pipefail
       DRY_RUN=0
       [ "$${1:-}" = "--dry-run" ] && DRY_RUN=1
+      ENV_MIN_BAL="$${WATCHDOG_MIN_BALANCE_SATS:-}"
       [ -f /etc/nektar/alert.env ] && source /etc/nektar/alert.env
+      [ -n "$ENV_MIN_BAL" ] && WATCHDOG_MIN_BALANCE_SATS="$ENV_MIN_BAL"
       HOST_LABEL="$${NEKTAR_OVERLAY_ORIGIN:-$$(hostname)}"
       MIN_BAL="$${WATCHDOG_MIN_BALANCE_SATS:-5000}"
       MIN_UTXOS="$${WATCHDOG_MIN_UTXOS:-2}"
@@ -92,8 +94,35 @@ write_files:
       COOLDOWN="$${WATCHDOG_COOLDOWN_SEC:-14400}"
       STATE_DIR="/var/lib/nektar/.watchdog-state"
       mkdir -p "$STATE_DIR"
+      ALERT_KEYS=""
+      json_escape() {
+        local s="$1"
+        s="$${s//\\/\\\\}"
+        s="$${s//\"/\\\"}"
+        s="$${s//$'\n'/ }"
+        printf '%s' "$s"
+      }
+      post_webhook() {
+        local url="$1" text="$2" esc
+        esc="$$(json_escape "$text")"
+        case "$url" in
+          *discord.com/api/webhooks/*|*discordapp.com/api/webhooks/*)
+            curl -fsS -m 10 -X POST -H "Content-Type: application/json" -d "{\"content\":\"$esc\"}" "$url" >/dev/null 2>&1
+            ;;
+          *hooks.slack.com/*)
+            curl -fsS -m 10 -X POST -H "Content-Type: application/json" -d "{\"text\":\"$esc\"}" "$url" >/dev/null 2>&1
+            ;;
+          *api.telegram.org/bot*)
+            curl -fsS -m 10 -X POST --data-urlencode "text=$text" "$url" >/dev/null 2>&1
+            ;;
+          *)
+            curl -fsS -m 10 -X POST -H "Content-Type: text/plain" -H "Title: Nektar Hub Alert" -H "Priority: high" -d "$text" "$url" >/dev/null 2>&1
+            ;;
+        esac
+      }
       send_alert() {
         local key="$1" msg="$2"
+        ALERT_KEYS="$${ALERT_KEYS:+$${ALERT_KEYS},}$key"
         logger -p user.warning -t nektar-watchdog "[$HOST_LABEL] $key: $msg"
         echo "ALERT [$HOST_LABEL] $key: $msg"
         [ "$DRY_RUN" = "1" ] && return 0
@@ -105,33 +134,66 @@ write_files:
           last=$$(cat "$stamp_file" 2>/dev/null || echo 0)
           [ $$((now - last)) -lt "$COOLDOWN" ] && return 0
         fi
-        if curl -fsS -m 10 -X POST -H "Content-Type: text/plain" -d "[$HOST_LABEL] $key: $msg" "$url" >/dev/null 2>&1; then
+        if post_webhook "$url" "[$HOST_LABEL] $key: $msg"; then
           echo "$now" > "$stamp_file"
         fi
       }
       METRICS="$$(curl -fsS -m 5 http://127.0.0.1:18430/metrics 2>/dev/null || true)"
       READYZ="$$(curl -fsS -m 5 http://127.0.0.1:18432/readyz 2>/dev/null || true)"
       ISSUES=0
+      BAL=0; UNPROVEN=0; TOTAL=0; UTXOS=0; UNPROVEN_FUEL=0; MAX_DEPTH=0; SPENT=0; CAP=0
       if [ -z "$METRICS" ]; then
         send_alert "metrics_down" "loopback :18430/metrics unreachable"
         ISSUES=$$((ISSUES + 1))
       else
         BAL=$$(awk '/^nektar_fee_balance_sats /{printf "%.0f", $$2}' <<<"$METRICS"); BAL="$${BAL:-0}"
+        UNPROVEN=$$(awk '/^nektar_wallet_unproven_sats /{printf "%.0f", $$2}' <<<"$METRICS"); UNPROVEN="$${UNPROVEN:-0}"
+        TOTAL=$$((BAL + UNPROVEN))
         UTXOS=$$(awk '/^nektar_wallet_utxos /{printf "%.0f", $$2}' <<<"$METRICS"); UTXOS="$${UTXOS:-0}"
+        UNPROVEN_FUEL=$$(awk '/^nektar_wallet_unproven_fuel_utxos /{printf "%.0f", $$2}' <<<"$METRICS"); UNPROVEN_FUEL="$${UNPROVEN_FUEL:-0}"
+        MAX_DEPTH=$$(awk '/^nektar_wallet_max_unproven_depth /{printf "%.0f", $$2}' <<<"$METRICS"); MAX_DEPTH="$${MAX_DEPTH:-0}"
         SPENT=$$(awk '/^nektar_spend_guard_spent_sats /{printf "%.0f", $$2}' <<<"$METRICS"); SPENT="$${SPENT:-0}"
         CAP=$$(awk '/^nektar_spend_guard_daily_cap_sats /{printf "%.0f", $$2}' <<<"$METRICS"); CAP="$${CAP:-0}"
-        [ "$BAL" -lt "$MIN_BAL" ] && send_alert "balance_low" "wallet balance $${BAL} sats < $${MIN_BAL}" && ISSUES=$$((ISSUES + 1))
-        [ "$UTXOS" -lt "$MIN_UTXOS" ] && send_alert "utxos_low" "spendable UTXOs $${UTXOS} < $${MIN_UTXOS}" && ISSUES=$$((ISSUES + 1))
-        [ "$CAP" -gt 0 ] && [ $$((SPENT * 100 / CAP)) -ge "$CAP_PCT" ] && send_alert "daily_cap_high" "SpendGuard $${SPENT}/$${CAP} sats" && ISSUES=$$((ISSUES + 1))
+        if [ "$TOTAL" -lt "$MIN_BAL" ]; then
+          send_alert "balance_low" "wallet total $${TOTAL} sats (spendable=$${BAL}, unproven=$${UNPROVEN}) < threshold $${MIN_BAL} sats — top up sponsor wallet"
+          ISSUES=$$((ISSUES + 1))
+        elif [ "$BAL" -lt "$MIN_BAL" ]; then
+          send_alert "balance_unconfirmed_depth_cap" "spendable $${BAL} sats < $${MIN_BAL} while $${UNPROVEN} sats await block confirmation (max_depth=$${MAX_DEPTH})"
+          ISSUES=$$((ISSUES + 1))
+        fi
+        if [ "$UTXOS" -lt "$MIN_UTXOS" ] && [ $$((UTXOS + UNPROVEN_FUEL)) -lt "$MIN_UTXOS" ]; then
+          send_alert "utxos_low" "spendable UTXOs $${UTXOS} (+$${UNPROVEN_FUEL} unproven fuel) < threshold $${MIN_UTXOS}"
+          ISSUES=$$((ISSUES + 1))
+        fi
+        if [ "$CAP" -gt 0 ] && [ $$((SPENT * 100 / CAP)) -ge "$CAP_PCT" ]; then
+          send_alert "daily_cap_high" "SpendGuard daily spend $${SPENT}/$${CAP} sats (>= $${CAP_PCT}%)"
+          ISSUES=$$((ISSUES + 1))
+        fi
       fi
-      if [ -z "$READYZ" ] || ! grep -q '"status":"ready"' <<<"$READYZ"; then
+      READYZ_OK="false"
+      if [ -n "$READYZ" ] && grep -q '"status":"ready"' <<<"$READYZ"; then
+        READYZ_OK="true"
+      else
         send_alert "hub_not_ready" "loopback :18432/readyz not ready"
         ISSUES=$$((ISSUES + 1))
       fi
       DISK_USED=$$(df -P /var/lib/nektar | awk 'NR==2{gsub(/%/,"",$$5); print $$5}')
       DISK_FREE=$$((100 - $${DISK_USED:-0}))
-      [ "$DISK_FREE" -lt "$MIN_DISK" ] && send_alert "disk_low" "free disk $${DISK_FREE}% < $${MIN_DISK}%" && ISSUES=$$((ISSUES + 1))
-      [ "$ISSUES" -eq 0 ] && echo "OK [$HOST_LABEL] bal=$${BAL:-?} utxos=$${UTXOS:-?} spent=$${SPENT:-?}/$${CAP:-?} disk_free=$${DISK_FREE}% readyz=ready"
+      if [ "$DISK_FREE" -lt "$MIN_DISK" ]; then
+        send_alert "disk_low" "free disk $${DISK_FREE}% < $${MIN_DISK}%"
+        ISSUES=$$((ISSUES + 1))
+      fi
+      STATUS_STR="ok"
+      [ "$ISSUES" -gt 0 ] && STATUS_STR="alert"
+      if [ "$DRY_RUN" != "1" ]; then
+        cat > "$STATE_DIR/status.json.tmp" <<EOF
+      {"checkedAt":$$(date +%s),"host":"$$(json_escape "$HOST_LABEL")","status":"$STATUS_STR","issues":$ISSUES,"alerts":"$ALERT_KEYS","thresholdSats":$MIN_BAL,"spendableSats":$BAL,"unprovenSats":$UNPROVEN,"totalSats":$TOTAL,"spendableUtxos":$UTXOS,"unprovenFuelUtxos":$UNPROVEN_FUEL,"maxUnprovenDepth":$MAX_DEPTH,"spentTodaySats":$SPENT,"dailyCapSats":$CAP,"diskFreePct":$DISK_FREE,"readyz":$READYZ_OK}
+      EOF
+        mv -f "$STATE_DIR/status.json.tmp" "$STATE_DIR/status.json"
+      fi
+      if [ "$ISSUES" -eq 0 ]; then
+        echo "OK [$HOST_LABEL] spendable=$${BAL} unproven=$${UNPROVEN} total=$${TOTAL} utxos=$${UTXOS} spent=$${SPENT}/$${CAP} disk_free=$${DISK_FREE}% readyz=ready"
+      fi
 
   - path: /etc/systemd/system/nektar-hub-watchdog.service
     permissions: '0644'

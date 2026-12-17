@@ -970,6 +970,21 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		return nil, fmt.Errorf("%w (transition signerPub mismatch)", ErrOfferRulesRootMismatch)
 	}
 
+	paidTxID := strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid"))
+	s.cacheVerifiedPaidReceipt(CachedPaidReceipt{
+		ReceiptToken:       adjRes.ReceiptToken,
+		OfferID:            offer.ID,
+		HubURL:             in.HubURL,
+		ProviderPubHex:     offer.ProviderPubHex,
+		ExpectedRulesRoot:  offer.RulesRoot,
+		ExpectedPolicyRoot: offer.PolicyRoot,
+		ExpectedABoxMode:   offer.ABoxMode,
+		ExpectedABoxRoot:   offer.ABoxRoot,
+		PaidSats:           paidSats,
+		PaidTxID:           paidTxID,
+		Bundle:             adjRes.Bundle,
+	})
+
 	return &QueryPaidOfferResult{
 		OfferID:            offer.ID,
 		HubURL:             in.HubURL,
@@ -980,7 +995,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		ReceiptToken:       adjRes.ReceiptToken,
 		VerifyURL:          adjRes.VerifyURL,
 		PaidSats:           paidSats,
-		PaidTxID:           strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid")),
+		PaidTxID:           paidTxID,
 		IdempotentReplay:   strings.EqualFold(resp.Header.Get("x-bsv-payment-idempotent-replay"), "true"),
 		VerifiedOffline:    true,
 		RulesRootMatched:   true,
@@ -1198,6 +1213,19 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] transition signerPub mismatch", i))
 			return nil, fmt.Errorf("%w (batch[%d] transition signerPub mismatch)", ErrOfferRulesRootMismatch, i)
 		}
+		s.cacheVerifiedPaidReceipt(CachedPaidReceipt{
+			ReceiptToken:       adjRes.ReceiptToken,
+			OfferID:            offer.ID,
+			HubURL:             in.HubURL,
+			ProviderPubHex:     offer.ProviderPubHex,
+			ExpectedRulesRoot:  offer.RulesRoot,
+			ExpectedPolicyRoot: offer.PolicyRoot,
+			ExpectedABoxMode:   offer.ABoxMode,
+			ExpectedABoxRoot:   offer.ABoxRoot,
+			PaidSats:           perQueryPaid,
+			PaidTxID:           paidTxID,
+			Bundle:             adjRes.Bundle,
+		})
 		verifiedItems = append(verifiedItems, &QueryPaidOfferResult{
 			OfferID:            offer.ID,
 			HubURL:             in.HubURL,

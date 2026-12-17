@@ -249,6 +249,9 @@ func (s *Service) ExportAuditBundleWithOpts(ctx context.Context, tokenOrHash str
 	}
 	rec, rcp, prelim := s.loadAndCheckReceiptEnvelope(tokenOrHash)
 	if rec == nil || rcp == nil {
+		if cachedBundle, ok := s.loadVerifiedPaidReceiptBundle(ctx, tokenOrHash); ok && cachedBundle != nil {
+			return cachedBundle, nil
+		}
 		return nil, fmt.Errorf("memory: invalid receipt for AuditBundle: %s", prelim.Reason)
 	}
 	principal := ownerPrincipal()

@@ -58,6 +58,7 @@ type Service struct {
 	shardCache        *compiledShardCache
 	anchorFlightMu   sync.Mutex
 	anchorInFlight   map[string]chan struct{}
+	paidCacheMu      sync.Mutex
 
 	// Shorthand handles matching existing internal Robot Judge methods.
 	db      *store.DB

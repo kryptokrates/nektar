@@ -232,6 +232,21 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		t.Fatalf("expected PROVEN + VerifiedOffline + PaidSats=25, got res=%+v err=%v", resProven, err)
 	}
 
+	// 7B. Buyer local paid-receipt cache: Buyer can verify & export its own paid token later,
+	// while Provider preserves strict ZeroRetention ("receipt not found")!
+	buyerVer, err := buyerMem.VerifyReceipt(ctx, resProven.ReceiptToken)
+	if err != nil || buyerVer == nil || !buyerVer.OK || buyerVer.Receipt == nil {
+		t.Fatalf("expected Buyer VerifyReceipt(%s) to succeed from local paid-receipt cache, got ver=%+v err=%v", resProven.ReceiptToken, buyerVer, err)
+	}
+	exportedBundle, err := buyerMem.ExportAuditBundleWithOpts(ctx, resProven.ReceiptToken, memory.ExportAuditOptions{AllowUnanchored: true})
+	if err != nil || exportedBundle == nil || exportedBundle.ReceiptToken != resProven.ReceiptToken {
+		t.Fatalf("expected Buyer ExportAuditBundleWithOpts(%s) to return cached bundle, got bundle=%+v err=%v", resProven.ReceiptToken, exportedBundle, err)
+	}
+	provVer, err := providerMem.VerifyReceipt(ctx, resProven.ReceiptToken)
+	if err != nil || provVer == nil || provVer.OK || provVer.Reason != "receipt not found" {
+		t.Fatalf("SECURITY FAILURE: Provider must preserve ZeroRetention (receipt not found), got ver=%+v err=%v", provVer, err)
+	}
+
 	resDenied, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",

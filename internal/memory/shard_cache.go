@@ -1,12 +1,14 @@
 package memory
 
 import (
-	"container/list"
 	"context"
 	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	lru "github.com/hashicorp/golang-lru/v2"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
@@ -17,6 +19,7 @@ const compiledShardCacheMaxEntries = 64
 
 type shardSnapshotCacheKey struct {
 	Shard             string
+	Generation        uint64
 	MaxSeq            int64
 	LatestSeq         int64
 	ActiveCount       int
@@ -53,84 +56,80 @@ type CompiledShardSnapshot struct {
 	UnlockedTiers     []int
 }
 
-type shardCacheEntry struct {
-	key  shardSnapshotCacheKey
-	snap *CompiledShardSnapshot
-}
-
 type compiledShardCache struct {
-	mu      sync.Mutex
-	maxSize int
-	lru     *list.List
-	items   map[shardSnapshotCacheKey]*list.Element
-	hits    atomic.Uint64
-	misses  atomic.Uint64
+	lru    *lru.Cache[shardSnapshotCacheKey, *CompiledShardSnapshot]
+	genMu  sync.RWMutex
+	gens   map[string]uint64
+	sf     singleflight.Group
+	hits   atomic.Uint64
+	misses atomic.Uint64
 }
 
 func newCompiledShardCache(maxSize int) *compiledShardCache {
 	if maxSize <= 0 {
 		maxSize = compiledShardCacheMaxEntries
 	}
+	c, _ := lru.New[shardSnapshotCacheKey, *CompiledShardSnapshot](maxSize)
 	return &compiledShardCache{
-		maxSize: maxSize,
-		lru:     list.New(),
-		items:   make(map[shardSnapshotCacheKey]*list.Element, maxSize),
+		lru:  c,
+		gens: make(map[string]uint64, 16),
 	}
 }
 
-func (c *compiledShardCache) get(k shardSnapshotCacheKey) (*CompiledShardSnapshot, bool) {
+func (c *compiledShardCache) generation(shard string) uint64 {
 	if c == nil {
+		return 0
+	}
+	c.genMu.RLock()
+	g := c.gens[shard]
+	c.genMu.RUnlock()
+	return g
+}
+
+func (c *compiledShardCache) get(k shardSnapshotCacheKey) (*CompiledShardSnapshot, bool) {
+	if c == nil || c.lru == nil {
 		return nil, false
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if el, ok := c.items[k]; ok {
-		c.lru.MoveToFront(el)
+	if snap, ok := c.lru.Get(k); ok && snap != nil {
 		c.hits.Add(1)
-		return el.Value.(*shardCacheEntry).snap, true
+		return snap, true
 	}
 	c.misses.Add(1)
 	return nil, false
 }
 
 func (c *compiledShardCache) put(k shardSnapshotCacheKey, snap *CompiledShardSnapshot) {
-	if c == nil || snap == nil {
+	if c == nil || c.lru == nil || snap == nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if el, ok := c.items[k]; ok {
-		el.Value.(*shardCacheEntry).snap = snap
-		c.lru.MoveToFront(el)
-		return
-	}
-	el := c.lru.PushFront(&shardCacheEntry{key: k, snap: snap})
-	c.items[k] = el
-	for c.lru.Len() > c.maxSize {
-		tail := c.lru.Back()
-		if tail == nil {
-			break
-		}
-		c.lru.Remove(tail)
-		delete(c.items, tail.Value.(*shardCacheEntry).key)
-	}
+	c.lru.Add(k, snap)
 }
 
 func (c *compiledShardCache) invalidate(shard string) {
 	if c == nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if shard == "" {
-		c.lru.Init()
-		clear(c.items)
+		c.genMu.Lock()
+		for k := range c.gens {
+			c.gens[k]++
+		}
+		c.genMu.Unlock()
+		if c.lru != nil {
+			c.lru.Purge()
+		}
 		return
 	}
-	for k, el := range c.items {
-		if k.Shard == shard {
-			c.lru.Remove(el)
-			delete(c.items, k)
+	// O(1) generation bump makes any in-flight or resident entries for shard immediately stale
+	// without scanning the entire LRU map.
+	c.genMu.Lock()
+	c.gens[shard]++
+	c.genMu.Unlock()
+	if c.lru != nil {
+		for _, k := range c.lru.Keys() {
+			if k.Shard == shard {
+				c.lru.Remove(k)
+			}
 		}
 	}
 }
@@ -139,18 +138,28 @@ func (c *compiledShardCache) stats() (hits, misses uint64, size int) {
 	if c == nil {
 		return 0, 0, 0
 	}
-	c.mu.Lock()
-	size = c.lru.Len()
-	c.mu.Unlock()
+	if c.lru != nil {
+		size = c.lru.Len()
+	}
 	return c.hits.Load(), c.misses.Load(), size
 }
 
 // InvalidateCompiledShardCache evicts cached compiled Law Book snapshots for shard (all shards when shard == "").
 func (s *Service) InvalidateCompiledShardCache(shard string) {
-	if s == nil || s.shardCache == nil {
+	if s == nil {
 		return
 	}
-	s.shardCache.invalidate(strings.TrimSpace(shard))
+	sh := strings.TrimSpace(shard)
+	if s.shardCache != nil {
+		s.shardCache.invalidate(sh)
+	}
+	s.ownerKRMu.Lock()
+	if sh == "" {
+		clear(s.shardDomainsCache)
+	} else {
+		delete(s.shardDomainsCache, sh)
+	}
+	s.ownerKRMu.Unlock()
 }
 
 // CompiledShardCacheStats returns cache hits, misses, and current resident entries (for tests/metrics).
@@ -183,6 +192,7 @@ func (s *Service) computeShardSnapshotKey(
 	}
 	return shardSnapshotCacheKey{
 		Shard:             shard,
+		Generation:        s.shardCache.generation(shard),
 		MaxSeq:            maxSeq,
 		LatestSeq:         latestSeq,
 		ActiveCount:       activeCount,
@@ -195,7 +205,7 @@ func (s *Service) computeShardSnapshotKey(
 
 // getOrCompileShardSnapshot verifies kr's signature & revocation FIRST (never skipped on cache hit),
 // then returns an immutable timeless CompiledShardSnapshot from the bounded LRU cache or compiles
-// one strictly through GGM keyless decryption.
+// one strictly through GGM keyless decryption (deduplicated across concurrent misses via singleflight).
 func (s *Service) getOrCompileShardSnapshot(
 	ctx context.Context,
 	shard string,
@@ -228,27 +238,42 @@ func (s *Service) getOrCompileShardSnapshot(
 		}
 	}
 
-	factRecs, ruleRecs, manifests, err := s.LoadEncryptedLawBookRecords(ctx, shard, maxSeq)
-	if err != nil {
-		return nil, err
+	compileFn := func() (*CompiledShardSnapshot, error) {
+		factRecs, ruleRecs, manifests, err := s.LoadEncryptedLawBookRecords(ctx, shard, maxSeq)
+		if err != nil {
+			return nil, err
+		}
+		evalRuleRecs := append([]SealedLawBookRecord{{
+			Shard:     shard,
+			Seq:       0,
+			Tier:      0,
+			Domain:    lattice.DefaultDomain,
+			IsRule:    true,
+			Plaintext: []byte(strings.Join(reasoning.BuiltinLawBookRules(), "\n")),
+		}}, ruleRecs...)
+		snap, err := compileKeylessShardSnapshot(shard, kr, manifests, factRecs, evalRuleRecs, validSignerFn)
+		if err != nil {
+			return nil, err
+		}
+		if canCache && s.shardCache != nil {
+			s.shardCache.put(cacheKey, snap)
+		}
+		return snap, nil
 	}
-	evalRuleRecs := append([]SealedLawBookRecord{{
-		Shard:     shard,
-		Seq:       0,
-		Tier:      0,
-		Domain:    lattice.DefaultDomain,
-		IsRule:    true,
-		Plaintext: []byte(strings.Join(reasoning.BuiltinLawBookRules(), "\n")),
-	}}, ruleRecs...)
 
-	snap, err := compileKeylessShardSnapshot(shard, kr, manifests, factRecs, evalRuleRecs, validSignerFn)
-	if err != nil {
-		return nil, err
-	}
 	if canCache && s.shardCache != nil {
-		s.shardCache.put(cacheKey, snap)
+		sfKey := fmt.Sprintf("%s|%d|%d|%d|%s|%s|%s",
+			cacheKey.Shard, cacheKey.Generation, cacheKey.MaxSeq, cacheKey.LatestSeq,
+			cacheKey.LatestLeaf, cacheKey.ClearanceRoot, cacheKey.RevocationSMTRoot)
+		v, err, _ := s.shardCache.sf.Do(sfKey, func() (any, error) {
+			return compileFn()
+		})
+		if err != nil {
+			return nil, err
+		}
+		return v.(*CompiledShardSnapshot), nil
 	}
-	return snap, nil
+	return compileFn()
 }
 
 // compileKeylessShardSnapshot performs pure keyless GGM decryption and builds the timeless immutable

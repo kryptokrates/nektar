@@ -9,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/sony/gobreaker/v2"
 
 	"github.com/kryptokrates/nektar-core/core"
 )
@@ -29,13 +32,19 @@ var defaultJudgeToolNames = map[string]bool{
 	"publishSite": true,
 }
 
+const companionToolsCacheTTL = 30 * time.Second
+
 type companionMCPMux struct {
 	endpoint       string
 	token          string
 	probeHC        *http.Client
 	callHC         *http.Client
+	cb             *gobreaker.CircuitBreaker[[]json.RawMessage]
+	mu             sync.RWMutex
 	judgeTools     map[string]bool
 	companionTools map[string]bool
+	cachedTools    []json.RawMessage
+	cachedUntil    time.Time
 	probed         bool
 }
 
@@ -48,11 +57,21 @@ func newCompanionMCPMux(opts StdioBridgeOptions, callHC *http.Client) *companion
 	for k, v := range defaultJudgeToolNames {
 		judge[k] = v
 	}
+	cb := gobreaker.NewCircuitBreaker[[]json.RawMessage](gobreaker.Settings{
+		Name:        "nektar-companion-mcp",
+		MaxRequests: 1,
+		Interval:    30 * time.Second,
+		Timeout:     15 * time.Second,
+		ReadyToTrip: func(counts gobreaker.Counts) bool {
+			return counts.ConsecutiveFailures >= 1
+		},
+	})
 	return &companionMCPMux{
 		endpoint:       ep,
 		token:          tok,
-		probeHC:        &http.Client{Timeout: 1500 * time.Millisecond},
+		probeHC:        newBridgeHTTPClient(1500 * time.Millisecond),
 		callHC:         callHC,
+		cb:             cb,
 		judgeTools:     judge,
 		companionTools: make(map[string]bool),
 	}
@@ -159,32 +178,59 @@ func (m *companionMCPMux) fetchCompanionTools(ctx context.Context, hdr bridgeCli
 	if m == nil || m.endpoint == "" {
 		return nil
 	}
-	reqLine := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
-	resp, err := postBridgeLine(ctx, m.probeHC, m.endpoint, m.token, reqLine, hdr)
+	now := time.Now()
+	m.mu.RLock()
+	if len(m.cachedTools) > 0 && now.Before(m.cachedUntil) {
+		out := append([]json.RawMessage(nil), m.cachedTools...)
+		m.mu.RUnlock()
+		return out
+	}
+	m.mu.RUnlock()
+
+	doFetch := func() ([]json.RawMessage, error) {
+		reqLine := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+		resp, err := postBridgeLine(ctx, m.probeHC, m.endpoint, m.token, reqLine, hdr)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return nil, os.ErrInvalid
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		if err != nil {
+			return nil, err
+		}
+		frame, ok := extractJSONRPCResponsePayload(resp.Header.Get("Content-Type"), body)
+		if !ok {
+			return nil, os.ErrInvalid
+		}
+		var env struct {
+			Result struct {
+				Tools []json.RawMessage `json:"tools"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(frame, &env); err != nil {
+			return nil, err
+		}
+		return env.Result.Tools, nil
+	}
+
+	var tools []json.RawMessage
+	var err error
+	if m.cb != nil {
+		tools, err = m.cb.Execute(doFetch)
+	} else {
+		tools, err = doFetch()
+	}
 	if err != nil {
 		return nil
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil
-	}
-	frame, ok := extractJSONRPCResponsePayload(resp.Header.Get("Content-Type"), body)
-	if !ok {
-		return nil
-	}
-	var env struct {
-		Result struct {
-			Tools []json.RawMessage `json:"tools"`
-		} `json:"result"`
-	}
-	if json.Unmarshal(frame, &env) != nil {
-		return nil
-	}
-	return env.Result.Tools
+	m.mu.Lock()
+	m.cachedTools = append([]json.RawMessage(nil), tools...)
+	m.cachedUntil = time.Now().Add(companionToolsCacheTTL)
+	m.mu.Unlock()
+	return tools
 }
 
 func (m *companionMCPMux) mergeToolsList(ctx context.Context, judgeCT string, judgeBody []byte, hdr bridgeClientHeaders) ([]byte, bool) {
@@ -213,16 +259,20 @@ func (m *companionMCPMux) mergeToolsList(ctx context.Context, judgeCT string, ju
 			return nil, false
 		}
 	}
+	m.mu.Lock()
 	for _, rawTool := range judgeList {
 		if name := parseToolListName(rawTool); name != "" {
 			m.judgeTools[name] = true
 		}
 	}
+	m.mu.Unlock()
 
 	compTools := m.fetchCompanionTools(ctx, hdr)
+	m.mu.Lock()
 	m.probed = true
 	clear(m.companionTools)
 	if len(compTools) == 0 {
+		m.mu.Unlock()
 		return nil, false
 	}
 	merged := make([]json.RawMessage, 0, len(judgeList)+len(compTools))
@@ -235,6 +285,7 @@ func (m *companionMCPMux) mergeToolsList(ctx context.Context, judgeCT string, ju
 		m.companionTools[name] = true
 		merged = append(merged, rawTool)
 	}
+	m.mu.Unlock()
 	if len(merged) == len(judgeList) {
 		return nil, false
 	}
@@ -256,16 +307,25 @@ func (m *companionMCPMux) mergeToolsList(ctx context.Context, judgeCT string, ju
 }
 
 func (m *companionMCPMux) ensureCompanionProbed(ctx context.Context, hdr bridgeClientHeaders) {
-	if m == nil || m.probed {
+	if m == nil {
 		return
 	}
+	m.mu.RLock()
+	already := m.probed
+	m.mu.RUnlock()
+	if already {
+		return
+	}
+	tools := m.fetchCompanionTools(ctx, hdr)
+	m.mu.Lock()
 	m.probed = true
-	for _, rawTool := range m.fetchCompanionTools(ctx, hdr) {
+	for _, rawTool := range tools {
 		name := parseToolListName(rawTool)
 		if name != "" && !m.judgeTools[name] {
 			m.companionTools[name] = true
 		}
 	}
+	m.mu.Unlock()
 }
 
 type companionCallFrame struct {
@@ -277,11 +337,20 @@ type companionCallFrame struct {
 }
 
 func (m *companionMCPMux) handleToolCall(ctx context.Context, out io.Writer, f companionCallFrame) bool {
-	if m == nil || f.toolName == "" || m.judgeTools[f.toolName] {
+	if m == nil || f.toolName == "" {
+		return false
+	}
+	m.mu.RLock()
+	isJudge := m.judgeTools[f.toolName]
+	m.mu.RUnlock()
+	if isJudge {
 		return false
 	}
 	m.ensureCompanionProbed(ctx, f.hdr)
-	if !m.companionTools[f.toolName] {
+	m.mu.RLock()
+	isComp := m.companionTools[f.toolName]
+	m.mu.RUnlock()
+	if !isComp {
 		return false
 	}
 	resp, callErr := postBridgeLine(ctx, m.callHC, m.endpoint, m.token, f.line, f.hdr)

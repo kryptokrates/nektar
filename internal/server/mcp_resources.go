@@ -50,7 +50,7 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 }
 
 func jsonResourceResult(uri string, payload any) *mcp.ReadResourceResult {
-	b, _ := json.MarshalIndent(payload, "", "  ")
+	b, _ := json.Marshal(payload)
 	return &mcp.ReadResourceResult{
 		Contents: []*mcp.ResourceContents{{
 			URI:      uri,
@@ -95,6 +95,27 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 			return nil, err
 		}
 		return jsonResourceResult(req.Params.URI, map[string]any{"memory": memName, "repo": memName, "commits": commits}), nil
+	})
+
+	srv.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: "nektar://lawbook/{shard}/schema",
+		Name:        "Law Book Schema",
+		Description: "Compact predicates, required input_* atoms, and visible Mangle rules for a Law Book shard.",
+		MIMEType:    "application/json",
+	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		shard := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(req.Params.URI, "nektar://lawbook/"), "/schema"))
+		if shard == "" {
+			return nil, fmt.Errorf("invalid lawbook schema URI %q", req.Params.URI)
+		}
+		maxT := 25
+		if auth, ok := CallerAuthFromContext(ctx); ok && auth.IsOperator {
+			maxT = 100
+		}
+		sc, err := tb.mem.GetLawBookSchema(ctx, shard, &maxT, nil)
+		if err != nil {
+			return nil, err
+		}
+		return jsonResourceResult(req.Params.URI, sc), nil
 	})
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{

@@ -435,7 +435,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		}
 		s.recordPaidMeterAudit(f.shard, f.normQuery, f.in.QueryFacts, tr, f.in.PaidTxID, f.in.PaidSats)
 	} else {
-		tr, chainSnapshot, err = s.appendAdjudicationTransition(ctx, f.shard, baseTr, f.issuerPubHex)
+		tr, err = s.appendAdjudicationTransition(ctx, f.shard, baseTr, f.issuerPubHex)
 		if err != nil {
 			return nil, err
 		}
@@ -447,9 +447,6 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		if batch, aErr := s.AnchorShard(ctx, f.shard); aErr == nil && batch != nil {
 			tr.AnchorBatchN = batch.N
 			tr.AnchorTxID = batch.TxID
-			if len(chainSnapshot) > 0 {
-				chainSnapshot[len(chainSnapshot)-1] = tr
-			}
 			var meta core.BatchAnchorMeta
 			if json.Unmarshal(batch.BatchMetaJSON, &meta) == nil && len(batch.Beef) > 0 {
 				anchoredMeta = &meta
@@ -505,6 +502,14 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	wantBundle := f.in.ExportBundle == nil || *f.in.ExportBundle
 	var bundle *verifycore.AuditBundle
 	if wantBundle {
+		if !f.in.ZeroRetention {
+			if loadedChain, cErr := s.ListAdjudicationTransitions(f.shard); cErr == nil && len(loadedChain) > 0 {
+				chainSnapshot = loadedChain
+				if tr.AnchorTxID != "" {
+					chainSnapshot[len(chainSnapshot)-1] = tr
+				}
+			}
+		}
 		bundle, err = s.buildAdjudicationAuditBundle(ctx, adjBundleBuildInput{
 			shard:            f.shard,
 			verdict:          f.verdict,
@@ -1137,7 +1142,7 @@ func (s *Service) appendAdjudicationTransition(
 	shard string,
 	tr core.AdjudicationTransition,
 	issuerPubHex string,
-) (core.AdjudicationTransition, []core.AdjudicationTransition, error) {
+) (core.AdjudicationTransition, error) {
 	unlock := s.lockShard(shard)
 	defer unlock()
 
@@ -1172,14 +1177,9 @@ func (s *Service) appendAdjudicationTransition(
 		}, nil
 	})
 	if err != nil {
-		return core.AdjudicationTransition{}, nil, fmt.Errorf("memory: persist adjudication transition: %w", err)
+		return core.AdjudicationTransition{}, fmt.Errorf("memory: persist adjudication transition: %w", err)
 	}
-	chain, err := s.ListAdjudicationTransitions(shard)
-	if err != nil {
-		return core.AdjudicationTransition{}, nil, err
-	}
-	_ = s.db.SetJSON("adjudication_chain:"+shard, chain)
-	return finalized, chain, nil
+	return finalized, nil
 }
 
 type adjReceiptSpec struct {

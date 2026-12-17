@@ -53,9 +53,18 @@ func tiersUpTo(maxTier *int) ([]int, error) {
 	return out, nil
 }
 
-// collectOwnerShardDomains gathers the sorted active domains for shard so the owner KeyRing
-// cache key naturally invalidates whenever a new domain appears.
+// collectOwnerShardDomains gathers the sorted active domains for shard using an O(1) in-memory
+// cache (invalidated on shard writes and epoch/domain changes) so repeated adjudications never
+// perform a full SQLite ListFragments scan + KeyedMeta JSON unmarshal on every call.
 func (s *Service) collectOwnerShardDomains(shard string) []string {
+	s.ownerKRMu.Lock()
+	if cached, ok := s.shardDomainsCache[shard]; ok && len(cached) > 0 {
+		out := append([]string(nil), cached...)
+		s.ownerKRMu.Unlock()
+		return out
+	}
+	s.ownerKRMu.Unlock()
+
 	domSet := map[string]bool{lattice.DefaultDomain: true}
 	if s.lattice != nil {
 		for _, d := range s.lattice.ShardDomains(shard) {
@@ -81,6 +90,16 @@ func (s *Service) collectOwnerShardDomains(shard string) []string {
 		domains = append(domains, d)
 	}
 	sort.Strings(domains)
+
+	s.ownerKRMu.Lock()
+	if s.shardDomainsCache == nil {
+		s.shardDomainsCache = make(map[string][]string, 16)
+	}
+	if len(s.shardDomainsCache) > 256 {
+		clear(s.shardDomainsCache)
+	}
+	s.shardDomainsCache[shard] = append([]string(nil), domains...)
+	s.ownerKRMu.Unlock()
 	return domains
 }
 
@@ -92,11 +111,13 @@ func (s *Service) InvalidateOwnerKeyRingCache(shard string) {
 	s.InvalidateCompiledShardCache(shard)
 	s.ownerKRMu.Lock()
 	defer s.ownerKRMu.Unlock()
-	if s.ownerKRCache == nil {
-		return
-	}
 	if shard == "" {
 		clear(s.ownerKRCache)
+		clear(s.shardDomainsCache)
+		return
+	}
+	delete(s.shardDomainsCache, shard)
+	if s.ownerKRCache == nil {
 		return
 	}
 	prefix := shard + "|"

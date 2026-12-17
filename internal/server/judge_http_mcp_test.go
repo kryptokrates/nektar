@@ -289,8 +289,16 @@ func TestRobotJudgeFastPathBatchedMCPTwoTurns(t *testing.T) {
 	if err != nil || verRes.IsError {
 		t.Fatalf("MCP batched verify failed: res=%+v err=%v", verRes, err)
 	}
-	if vtc, ok := verRes.Content[0].(*mcp.TextContent); !ok || !strings.Contains(vtc.Text, `"ok": true`) || !strings.Contains(vtc.Text, `"count": 4`) {
+	vtc, ok := verRes.Content[0].(*mcp.TextContent)
+	if !ok {
 		t.Fatalf("unexpected batched verify output: %+v", verRes.Content)
+	}
+	var verParsed struct {
+		OK    bool `json:"ok"`
+		Count int  `json:"count"`
+	}
+	if err := json.Unmarshal([]byte(vtc.Text), &verParsed); err != nil || !verParsed.OK || verParsed.Count != 4 {
+		t.Fatalf("unexpected batched verify output: %s", vtc.Text)
 	}
 
 	// Single-call ledger(action="anchor", includeTransitions=true) returns anchor + state + transitions together.
@@ -305,7 +313,15 @@ func TestRobotJudgeFastPathBatchedMCPTwoTurns(t *testing.T) {
 	if err != nil || ancRes.IsError {
 		t.Fatalf("MCP ledger anchor(includeTransitions) failed: res=%+v err=%v", ancRes, err)
 	}
-	if atc, ok := ancRes.Content[0].(*mcp.TextContent); !ok || !strings.Contains(atc.Text, `"anchorTxid"`) || !strings.Contains(atc.Text, `"transitionCount": 4`) {
-		t.Fatalf("expected inline anchorTxid and transitionCount=4, got: %+v", ancRes.Content)
+	atc, ok := ancRes.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("unexpected anchor output: %+v", ancRes.Content)
+	}
+	var ancParsed struct {
+		AnchorTxID      string `json:"anchorTxid"`
+		TransitionCount int    `json:"transitionCount"`
+	}
+	if err := json.Unmarshal([]byte(atc.Text), &ancParsed); err != nil || ancParsed.AnchorTxID == "" || ancParsed.TransitionCount != 4 {
+		t.Fatalf("expected inline anchorTxid and transitionCount=4, got: %s", atc.Text)
 	}
 }

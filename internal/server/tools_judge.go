@@ -118,8 +118,10 @@ type MCPAdjudicateInput struct {
 }
 
 type MCPLedgerInput struct {
-	Action             string                       `json:"action" jsonschema:"state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
+	Action             string                       `json:"action" jsonschema:"schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
 	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
+	MaxTier            *int                         `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
+	IncludeRules       bool                         `json:"includeRules,omitempty" jsonschema:"For action=state: include tier-bounded predicates, requiredInputs, and visible rules inline"`
 	HubURL             string                       `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, revoke_offer, or deploy_rulebook"`
 	OfferID            string                       `json:"offerId,omitempty" jsonschema:"Offer identifier for publish_offer, offer_manifest, revoke_offer, or deploy_rulebook"`
 	Title              string                       `json:"title,omitempty" jsonschema:"Human-readable offer title for publish_offer or deploy_rulebook"`
@@ -738,7 +740,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		sh = "default"
 	}
 	if auth, ok := CallerAuthFromContext(ctx); ok && isDelegatedBRC104Agent(auth) {
-		if act != "instance_dag" {
+		if act != "instance_dag" && act != "schema" {
 			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: ledger action=%q requires operator authentication", act)
 		}
 		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
@@ -748,22 +750,45 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		if err := tb.mem.VerifyActiveKeyRingForCaller(ctx, kr, auth.CallerPubHex); err != nil {
 			return nil, err
 		}
+		if act == "schema" {
+			return tb.mem.GetLawBookSchema(ctx, sh, nil, kr)
+		}
 		return tb.mem.InstanceDAGWithOptions(ctx, sh, memory.InstanceDAGOptions{
 			Predicates: in.Predicates,
 			KeyRing:    kr,
 		}, CallerContextFor(ctx, policy.Principal{}).Principal)
 	}
 	switch act {
+	case "schema":
+		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
+		if err != nil {
+			return nil, err
+		}
+		return tb.mem.GetLawBookSchema(ctx, sh, in.MaxTier, kr)
 	case "", "state":
 		st, err := tb.mem.GetLawBookState(sh)
 		if err != nil {
 			return nil, err
 		}
+		if !in.IncludeTransitions && !in.IncludeRules {
+			return st, nil
+		}
+		out := map[string]any{"state": st}
+		if in.IncludeRules {
+			kr, err := decodeOptionalKeyRingMap(in.KeyRing)
+			if err != nil {
+				return nil, err
+			}
+			if sc, sErr := tb.mem.GetLawBookSchema(ctx, sh, in.MaxTier, kr); sErr == nil && sc != nil {
+				out["schema"] = sc
+			}
+		}
 		if in.IncludeTransitions {
 			trs, _ := tb.mem.ListAdjudicationTransitions(sh)
-			return map[string]any{"state": st, "transitionCount": len(trs), "transitions": trs}, nil
+			out["transitionCount"] = len(trs)
+			out["transitions"] = trs
 		}
-		return st, nil
+		return out, nil
 	case "transitions":
 		trs, err := tb.mem.ListAdjudicationTransitions(sh)
 		if err != nil {

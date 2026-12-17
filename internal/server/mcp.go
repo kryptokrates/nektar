@@ -14,9 +14,9 @@ import (
 // BuildDynamicMCPInstructions returns concise static Glass Wall Robot Judge instructions for MCP InitializeResult.Instructions.
 func BuildDynamicMCPInstructions(tb *Toolbox, _ string) string {
 	if tb != nil && (tb.Profile() == "judge" || tb.Profile() == "" || tb.Profile() == "strict-readonly") {
-		return "Nektar Robot Judge (Glass Wall): Pure deterministic Datalog Merkle Automaton. Fast path (2 turns): (1) Commit ground Mangle facts via `assert_fact` (use `entries[]` to batch multiple tiers in 1 call; raw prose rejected). (2) Commit stratified Horn clauses (`:le/:gt/:lt/:ge` with bound vars) or PolicyDAG rules via `commit_rule` (use `entries[]` to batch L0 prohibitions + higher-tier rules in 1 call). (3) Call `adjudicate` with `queries[]` to evaluate multiple ground atoms in 1 call, and pass `maxTier` (e.g. `25`) to exclude higher-tier secrets (e.g. Tier 80) via a real GGM KeyRing without calling `issue_keyring` manually. Every verdict returns `receiptToken`, `verifyUrl`, `receiptVerifiedLocal`, and `anchorStatus` inline—skip extra `verify` calls unless the user explicitly asks to verify a receipt or `.zip`. (4) Seal and fetch history in 1 call via `ledger(action=\"anchor\", includeTransitions=true)` (or `async=true` for non-blocking broadcast). Proofs establish recorded + unaltered + derivable, never external truth."
+		return "Nektar Robot Judge (Glass Wall): Deterministic Datalog Merkle Automaton. Fast path: (1) Inspect an existing Law Book's predicates, required input_* facts, and visible rules in 1 fast call via `ledger(action=\"schema\", ledger=\"...\", maxTier=25)` (never use `instance_dag` just to read rules). (2) Commit ground facts via `assert_fact` (`entries[]` batches multiple tiers) and stratified Horn clauses via `commit_rule` (`entries[]` batches L0 prohibitions + higher tiers). (3) Call `adjudicate` (`queries[]` batches up to 32 checks in 1 call; `queryFacts` passes ephemeral `input_*/req_*/case_*` facts; `maxTier` excludes higher-tier secrets via GGM KeyRing). Every verdict returns `receiptToken`, `verifyUrl`, `receiptVerifiedLocal`, and `anchorStatus` inline—skip extra `verify` calls unless asked. Proofs establish recorded + unaltered + derivable, never external truth."
 	}
-	return "Nektar Robot Judge & Operator Governor: (1) Use `assert_fact` (`entries[]`), `commit_rule` (`entries[]`), `adjudicate` (`queries[]`, `maxTier`), `ledger` (`includeTransitions`), and `verify` (`tokens[]`) for fast batched formal proofs. (2) Inspect hubs/handles via `network`, node/wallet health via `node`, CLKA/Borg security via `security`, and formal Law Book trading via `store`."
+	return "Nektar Robot Judge & Operator Governor: (1) Inspect Law Books fast via `ledger(action=\"schema\")`, batch writes via `assert_fact`/`commit_rule` (`entries[]`), batch checks via `adjudicate` (`queries[]`, `maxTier`), and verify via `verify` (`tokens[]`). (2) Manage hubs/handles via `network`, node/wallet via `node`, CLKA/Borg via `security`, and formal Law Book trading via `store`."
 }
 
 // NewMCPServerWithToolbox constructs the default MCP server backed by tb.
@@ -89,7 +89,7 @@ func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 
 	addMCPTool(srv, tb, "ledger",
-		"Inspect Law Book state, transition audit ledger, anchor on BSV (`includeTransitions`, `async`), export signed .zip Law Book, issue GGM KeyRings, rotate epochs, drive L1 NektarAutomaton covenants, deploy facts+rules+offer atomically in 1 call (`deploy_rulebook`), or publish/discover/revoke pay-per-use Rulebook Service Offers & Capability Manifests on a Hub (`publish_offer` with optional `tunnel: true`, `discover_offers`, `offer_manifest`, `revoke_offer`).",
+		"Fast Law Book schema/rules inspection (`schema`, `state`), transition ledger, BSV anchoring (`anchor`), `.zip` export, epoch rotation, atomic `deploy_rulebook`, and Hub pay-per-use offers (`publish_offer`, `discover_offers`, `offer_manifest`, `revoke_offer`).",
 		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 
@@ -140,11 +140,19 @@ func mcpToolAnnotations(name string) *mcp.ToolAnnotations {
 }
 
 func addMCPTool[In any](srv *mcp.Server, tb *Toolbox, name, desc string, fn func(context.Context, In) (any, error)) {
-	mcp.AddTool(srv, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:        name,
 		Description: desc,
 		Annotations: mcpToolAnnotations(name),
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+	}
+	// Use slim, token-efficient schemas for default judge/strict-readonly profiles while still
+	// unmarshaling into the full Go input structs (100% wire backwards-compatible).
+	if tb == nil || tb.Profile() == "" || tb.Profile() == "judge" || tb.Profile() == "strict-readonly" || tb.Profile() == "readonly" || tb.Profile() == "verify-only" {
+		if slim := compactJudgeInputSchema(name); slim != nil {
+			tool.InputSchema = slim
+		}
+	}
+	mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		// BRC-179 §11: enforce build-pinned capability gate BEFORE any auth or tool work.
 		if tb != nil {
 			if err := tb.EnforceCapability(capmanifest.MCPToolCapability(name)); err != nil {
@@ -161,7 +169,8 @@ func addMCPTool[In any](srv *mcp.Server, tb *Toolbox, name, desc string, fn func
 }
 
 func jsonToolResult(v any) (*mcp.CallToolResult, any, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
+	// Compact single-copy JSON (no indentation bloat, no duplicate StructuredContent copy on wire).
+	b, err := json.Marshal(v)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -169,5 +178,5 @@ func jsonToolResult(v any) (*mcp.CallToolResult, any, error) {
 		Content: []mcp.Content{
 			&mcp.TextContent{Text: string(b)},
 		},
-	}, v, nil
+	}, nil, nil
 }

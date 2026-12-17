@@ -1,0 +1,179 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/memory"
+)
+
+func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+
+	app, err := NewApp(mem, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+
+	// Seed a Law Book with Tier 0 prohibition, Tier 25 rule, and Tier 80 secret.
+	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+		Shard: "clinic-test",
+		Tier:  80,
+		Atoms: []string{`secret_margin("drug_x", "2.50_CHF")`},
+	}); err != nil {
+		t.Fatalf("AssertFact tier 80: %v", err)
+	}
+	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "clinic-test",
+		Tier:  0,
+		Rules: []string{`verboten(P, "drug_x") :- input_patient(P, Age), :lt(Age, 18).`},
+	}); err != nil {
+		t.Fatalf("CommitRules tier 0: %v", err)
+	}
+	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "clinic-test",
+		Tier:  25,
+		Rules: []string{`erlaubt(P, "drug_x") :- input_patient(P, Age), :ge(Age, 18), !verboten(P, "drug_x").`},
+	}); err != nil {
+		t.Fatalf("CommitRules tier 25: %v", err)
+	}
+
+	t1, t2 := mcp.NewInMemoryTransports()
+	if _, err := app.MCP().Connect(ctx, t1, nil); err != nil {
+		t.Fatal(err)
+	}
+	cli := mcp.NewClient(&mcp.Implementation{Name: "perf-test-client", Version: "1.0"}, nil)
+	sess, err := cli.Connect(ctx, t2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sess.Close() }()
+
+	// 1. Fitness budget: default "judge" tools/list MUST stay compact (< 10 KB, down from 36 KB).
+	listRes, err := sess.ListTools(ctx, &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawTools, err := json.Marshal(listRes.Tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const maxJudgeToolsListBytes = 10_000
+	if len(rawTools) > maxJudgeToolsListBytes {
+		t.Fatalf("default judge tools/list regressed above %d bytes: got %d bytes", maxJudgeToolsListBytes, len(rawTools))
+	}
+	t.Logf("default judge tools/list compact size = %d bytes (~%d tokens)", len(rawTools), len(rawTools)/4)
+
+	// 2. Fast ledger(action="schema", maxTier=25) returns predicates, requiredInputs, visible rules,
+	//    and MUST NOT leak Tier 80 secrets.
+	scRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
+		Name: "ledger",
+		Arguments: map[string]any{
+			"action":  "schema",
+			"ledger":  "clinic-test",
+			"maxTier": 25,
+		},
+	})
+	if err != nil || scRes.IsError {
+		t.Fatalf("ledger(action=schema) failed: res=%+v err=%v", scRes, err)
+	}
+	if scRes.StructuredContent != nil {
+		t.Fatalf("expected single-copy TextContent without duplicate StructuredContent, got %v", scRes.StructuredContent)
+	}
+	tc, ok := scRes.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("expected TextContent, got %T", scRes.Content[0])
+	}
+	if strings.Contains(tc.Text, "2.50_CHF") || strings.Contains(tc.Text, "secret_margin") {
+		t.Fatalf("Tier 80 secret leaked into maxTier=25 ledger(schema): %s", tc.Text)
+	}
+	var sc memory.LawBookSchema
+	if err := json.Unmarshal([]byte(tc.Text), &sc); err != nil {
+		t.Fatalf("unmarshal schema: %v (raw=%s)", err, tc.Text)
+	}
+	if sc.RuleCount != 2 || sc.FactCount != 0 {
+		t.Fatalf("expected 2 visible rules and 0 visible facts at maxTier=25, got rules=%d facts=%d", sc.RuleCount, sc.FactCount)
+	}
+	joinedInputs := strings.Join(sc.RequiredInputs, ",")
+	if !strings.Contains(joinedInputs, "input_patient/2") {
+		t.Fatalf("expected requiredInputs to contain input_patient/2, got %v", sc.RequiredInputs)
+	}
+	joinedProhibs := strings.Join(sc.Prohibitions, ",")
+	if !strings.Contains(joinedProhibs, "verboten/2") {
+		t.Fatalf("expected prohibitions to contain verboten/2, got %v", sc.Prohibitions)
+	}
+}
+
+func TestMCPBridgeConcurrentPipelining(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/health" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"network":"memory"}`))
+			return
+		}
+		var req struct {
+			ID json.RawMessage `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		time.Sleep(120 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result":  map[string]any{"ok": true},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	inBuf := strings.NewReader(strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"adjudicate","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"adjudicate","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"adjudicate","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"adjudicate","arguments":{}}}`,
+	}, "\n") + "\n")
+	var outBuf bytes.Buffer
+
+	start := time.Now()
+	if err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{
+		DaemonURL: srv.URL,
+	}, inBuf, &outBuf); err != nil {
+		t.Fatalf("RunStdioBridgeWithOptions: %v", err)
+	}
+	elapsed := time.Since(start)
+	lines := strings.Split(strings.TrimSpace(outBuf.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 JSON-RPC responses, got %d: %s", len(lines), outBuf.String())
+	}
+	// Serial execution would take >= 480ms; concurrent pipelining completes in ~120-250ms.
+	if elapsed > 380*time.Millisecond {
+		t.Fatalf("expected concurrent pipelining (<380ms for 4x120ms calls), got %s", elapsed)
+	}
+	t.Logf("4 concurrent 120ms MCP bridge calls finished in %s", elapsed)
+}

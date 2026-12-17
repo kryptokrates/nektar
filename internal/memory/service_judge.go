@@ -52,9 +52,10 @@ type Service struct {
 	unattendedMode   bool
 	optSigMu         sync.Mutex
 	optSigCooldown   map[string]time.Time
-	ownerKRMu        sync.Mutex
-	ownerKRCache     map[string]cachedOwnerKeyRing
-	shardCache       *compiledShardCache
+	ownerKRMu         sync.Mutex
+	ownerKRCache      map[string]cachedOwnerKeyRing
+	shardDomainsCache map[string][]string
+	shardCache        *compiledShardCache
 	anchorFlightMu   sync.Mutex
 	anchorInFlight   map[string]chan struct{}
 

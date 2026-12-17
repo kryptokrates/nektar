@@ -12,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
 	"github.com/kryptokrates/nektar-core/core"
@@ -481,7 +483,8 @@ func injectBridgeDefaultKeyRing(line string, kr *lattice.KeyRing) string {
 	}
 	if name == "ledger" {
 		act, _ := args["action"].(string)
-		if !strings.EqualFold(strings.TrimSpace(act), "instance_dag") {
+		normAct := strings.ToLower(strings.TrimSpace(act))
+		if normAct != "instance_dag" && normAct != "schema" {
 			return line
 		}
 	}
@@ -603,7 +606,174 @@ func rebindBridgeDaemon(hc *http.Client, expectedNetwork string, pinnedDataDir .
 	return info, nil
 }
 
+type lockedBridgeWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedBridgeWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+func newBridgeHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			MaxIdleConns:        32,
+			MaxIdleConnsPerHost: 16,
+			MaxConnsPerHost:     16,
+			IdleConnTimeout:     90 * time.Second,
+			DisableCompression:  true,
+		},
+	}
+}
+
+// isBridgeConcurrentReadFrame returns true for side-effect-free MCP read/query frames
+// that are safe to pipeline concurrently without violating write->read causality.
+// Mutating tool calls (assert_fact, commit_rule, remember, mutating ledger actions)
+// return false so they act as a barrier (draining in-flight reads and completing
+// before subsequent calls start).
+func isBridgeConcurrentReadFrame(method, toolName, line string) bool {
+	if method == "resources/read" {
+		return true
+	}
+	if method != "tools/call" {
+		return false
+	}
+	switch strings.TrimSpace(toolName) {
+	case "adjudicate", "verify", "recall", "groundedAnswer":
+		return true
+	case "ledger":
+		var env struct {
+			Params struct {
+				Arguments struct {
+					Action string `json:"action"`
+				} `json:"arguments"`
+			} `json:"params"`
+		}
+		if json.Unmarshal([]byte(line), &env) != nil {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(env.Params.Arguments.Action)) {
+		case "state", "schema", "transitions", "discover_offers", "offer_manifest", "get_domains", "instance_dag":
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+type stdioBridgeSession struct {
+	opts            StdioBridgeOptions
+	hc              *http.Client
+	af              *authhttp.AuthFetch
+	safeOut         *lockedBridgeWriter
+	compMux         *companionMCPMux
+	expectedNetwork string
+	pinnedDir       string
+
+	stateMu     sync.RWMutex
+	endpoint    string
+	bearerToken string
+	lastFP      string
+	clientHdr   bridgeClientHeaders
+}
+
+func (s *stdioBridgeSession) snapshotHeaders(line string) bridgeClientHeaders {
+	s.stateMu.Lock()
+	inspectBridgeInitializeLine(line, &s.clientHdr)
+	snap := s.clientHdr
+	s.stateMu.Unlock()
+	return snap
+}
+
+func (s *stdioBridgeSession) postWithRebind(ctx context.Context, wireLine string, hdr bridgeClientHeaders) (*http.Response, error, error) {
+	bc := bridgePostClient{hc: s.hc, af: s.af}
+	s.stateMu.RLock()
+	curEndpoint, curToken := s.endpoint, s.bearerToken
+	s.stateMu.RUnlock()
+
+	resp, err := bc.post(ctx, curEndpoint, curToken, wireLine, hdr)
+	if err == nil || s.af != nil {
+		return resp, err, nil
+	}
+	s.stateMu.Lock()
+	if s.endpoint != curEndpoint || s.bearerToken != curToken {
+		curEndpoint, curToken = s.endpoint, s.bearerToken
+		s.stateMu.Unlock()
+		resp, err = bc.post(ctx, curEndpoint, curToken, wireLine, hdr)
+		return resp, err, nil
+	}
+	info, rbErr := rebindBridgeDaemon(s.hc, s.expectedNetwork, s.pinnedDir)
+	if info == nil {
+		s.stateMu.Unlock()
+		if errors.Is(rbErr, errBridgeNetworkMismatch) {
+			return nil, rbErr, rbErr
+		}
+		return nil, err, nil
+	}
+	s.endpoint = strings.TrimRight(info.URL, "/") + "/mcp"
+	s.bearerToken = reconnectBearerToken(info, s.opts.ResolveToken, s.bearerToken)
+	curEndpoint, curToken = s.endpoint, s.bearerToken
+	if nextFP := DaemonFingerprint(info); nextFP != "" && nextFP != s.lastFP {
+		s.lastFP = nextFP
+		_, _ = fmt.Fprintln(s.safeOut, `{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`)
+	}
+	s.stateMu.Unlock()
+	resp, err = bc.post(ctx, curEndpoint, curToken, wireLine, hdr)
+	return resp, err, nil
+}
+
+type bridgeFrame struct {
+	line     string
+	reqID    json.RawMessage
+	hasID    bool
+	method   string
+	toolName string
+	hdr      bridgeClientHeaders
+}
+
+func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) error {
+	if fr.method == "tools/call" && s.compMux.handleToolCall(ctx, s.safeOut, companionCallFrame{
+		reqID:    fr.reqID,
+		hasID:    fr.hasID,
+		toolName: fr.toolName,
+		line:     fr.line,
+		hdr:      fr.hdr,
+	}) {
+		return nil
+	}
+	wireLine := injectBridgeDefaultKeyRing(fr.line, s.opts.DefaultKeyRing)
+	resp, reqErr, fatalErr := s.postWithRebind(ctx, wireLine, fr.hdr)
+	if reqErr != nil {
+		if fr.hasID {
+			writeJSONRPCBridgeError(s.safeOut, fr.reqID, -32000, reqErr.Error())
+		}
+		return fatalErr
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	ct := resp.Header.Get("Content-Type")
+	status := resp.StatusCode
+	_ = resp.Body.Close()
+	if fr.method == "tools/list" && status >= 200 && status < 300 && s.compMux != nil {
+		if merged, ok := s.compMux.mergeToolsList(ctx, ct, body, fr.hdr); ok {
+			_, _ = fmt.Fprintln(s.safeOut, string(merged))
+			return nil
+		}
+	}
+	writeBridgeHTTPResponse(s.safeOut, fr.reqID, fr.hasID, status, ct, body)
+	return nil
+}
+
 // RunStdioBridgeWithOptions proxies stdio MCP JSON-RPC to a live daemon `/mcp` endpoint.
+// Read-only query frames (`adjudicate`, `verify`, read-only `ledger`, `resources/read`) execute
+// concurrently up to 8 inflight workers with mutex-serialized stdout writes, while mutating tools
+// (`assert_fact`, `commit_rule`, `remember`), `initialize`, `tools/list`, and notifications act
+// as causal barriers to preserve strict write->read ordering.
 func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in io.Reader, out io.Writer) error {
 	daemonURL, bearerToken, expectedNetwork := opts.DaemonURL, opts.BearerToken, opts.ExpectedNetwork
 	if !core.IsLoopbackEndpointURL(daemonURL) {
@@ -611,8 +781,7 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 			return fmt.Errorf("mcp bridge: refusing non-loopback daemon URL %q (remote requires https:// + BRC-104 credential)", daemonURL)
 		}
 	}
-	endpoint := strings.TrimRight(daemonURL, "/") + "/mcp"
-	hc := &http.Client{Timeout: 60 * time.Second}
+	hc := newBridgeHTTPClient(60 * time.Second)
 	var af *authhttp.AuthFetch
 	if opts.BRC104Wallet != nil {
 		af = authhttp.New(opts.BRC104Wallet, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
@@ -622,71 +791,83 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 	}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	var clientHdr bridgeClientHeaders
-	lastFP := strings.TrimSpace(opts.InitialDaemonFingerprint)
-	pinnedDir := strings.TrimSpace(opts.PinnedDataDir)
-	compMux := newCompanionMCPMux(opts, hc)
+
+	sess := &stdioBridgeSession{
+		opts:            opts,
+		hc:              hc,
+		af:              af,
+		safeOut:         &lockedBridgeWriter{w: out},
+		compMux:         newCompanionMCPMux(opts, hc),
+		expectedNetwork: expectedNetwork,
+		pinnedDir:       strings.TrimSpace(opts.PinnedDataDir),
+		endpoint:        strings.TrimRight(daemonURL, "/") + "/mcp",
+		bearerToken:     bearerToken,
+		lastFP:          strings.TrimSpace(opts.InitialDaemonFingerprint),
+	}
+
+	const maxConcurrentBridgeCalls = 8
+	sem := semaphore.NewWeighted(maxConcurrentBridgeCalls)
+	var wg sync.WaitGroup
+	var fatalMu sync.Mutex
+	var fatalErr error
+	getFatal := func() error {
+		fatalMu.Lock()
+		defer fatalMu.Unlock()
+		return fatalErr
+	}
 
 	for sc.Scan() {
-		select {
-		case <-ctx.Done():
+		if ctx.Err() != nil {
+			wg.Wait()
 			return nil
-		default:
+		}
+		if fe := getFatal(); fe != nil {
+			wg.Wait()
+			return fe
 		}
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
 			continue
 		}
-		inspectBridgeInitializeLine(line, &clientHdr)
+		hdrSnap := sess.snapshotHeaders(line)
 		reqID, hasID := extractJSONRPCID([]byte(line))
 		method, toolName := extractJSONRPCMethodAndTool(line)
-		if method == "tools/call" && compMux.handleToolCall(ctx, out, companionCallFrame{
+
+		fr := bridgeFrame{
+			line:     line,
 			reqID:    reqID,
 			hasID:    hasID,
+			method:   method,
 			toolName: toolName,
-			line:     line,
-			hdr:      clientHdr,
-		}) {
-			continue
+			hdr:      hdrSnap,
 		}
-		wireLine := injectBridgeDefaultKeyRing(line, opts.DefaultKeyRing)
-		bc := bridgePostClient{hc: hc, af: af}
 
-		resp, err := bc.post(ctx, endpoint, bearerToken, wireLine, clientHdr)
-		if err != nil && af == nil {
-			info, rbErr := rebindBridgeDaemon(hc, expectedNetwork, pinnedDir)
-			if info != nil {
-				endpoint = strings.TrimRight(info.URL, "/") + "/mcp"
-				bearerToken = reconnectBearerToken(info, opts.ResolveToken, bearerToken)
-				if nextFP := DaemonFingerprint(info); nextFP != "" && nextFP != lastFP {
-					lastFP = nextFP
-					_, _ = fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`)
-				}
-				resp, err = bc.post(ctx, endpoint, bearerToken, wireLine, clientHdr)
-			} else if errors.Is(rbErr, errBridgeNetworkMismatch) {
-				if hasID {
-					writeJSONRPCBridgeError(out, reqID, -32000, rbErr.Error())
-				}
-				return rbErr
+		if hasID && isBridgeConcurrentReadFrame(method, toolName, line) {
+			if sem.Acquire(ctx, 1) != nil {
+				break
 			}
-		}
-		if err != nil {
-			if hasID {
-				writeJSONRPCBridgeError(out, reqID, -32000, err.Error())
-			}
+			wg.Add(1)
+			go func(f bridgeFrame) {
+				defer wg.Done()
+				defer sem.Release(1)
+				if err := sess.handleFrame(ctx, f); err != nil {
+					fatalMu.Lock()
+					if fatalErr == nil {
+						fatalErr = err
+					}
+					fatalMu.Unlock()
+				}
+			}(fr)
 			continue
 		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		ct := resp.Header.Get("Content-Type")
-		status := resp.StatusCode
-		resp.Body.Close()
-		if method == "tools/list" && status >= 200 && status < 300 && compMux != nil {
-			if merged, ok := compMux.mergeToolsList(ctx, ct, body, clientHdr); ok {
-				_, _ = fmt.Fprintln(out, string(merged))
-				continue
-			}
+		wg.Wait()
+		if err := sess.handleFrame(ctx, fr); err != nil {
+			return err
 		}
-		writeBridgeHTTPResponse(out, reqID, hasID, status, ct, body)
+	}
+	wg.Wait()
+	if fe := getFatal(); fe != nil {
+		return fe
 	}
 	return sc.Err()
 }

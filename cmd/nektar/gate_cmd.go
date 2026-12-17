@@ -528,6 +528,8 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	ledgerOverride := fs.String("ledger", "", "Law Book shard/ledger override")
 	modeFlag := fs.String("mode", "strict", "Enforcement mode on UNPROVABLE: strict (default fail-closed) | guardrail (block DENIED only)")
 	clientFlag := fs.String("client", "auto", "Harness output contract: auto | claude | cursor | codex | gemini | hermes")
+	streamFlag := fs.Bool("stream", false, "Keep a persistent JSONL stdin/stdout gate session open with warm BRC-104 auth and short-TTL decision cache")
+	cacheTTLFlag := fs.Duration("cache-ttl", 15*time.Second, "Decision cache TTL in -stream mode (0 disables caching)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -536,6 +538,17 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 		return fmt.Errorf("invalid -mode %q (expected strict or guardrail)", *modeFlag)
 	}
 	effCred := firstNonEmptyStr(*credPath, defaultOutOfWorkspaceCredPath("agent"))
+	if *streamFlag {
+		return runGateStream(gateStreamConfig{
+			ClientFlag:     *clientFlag,
+			Mode:           mode,
+			EffCred:        effCred,
+			EffID:          strings.TrimSpace(*identityOverride),
+			ServerOverride: strings.TrimSpace(*serverOverride),
+			LedgerOverride: strings.TrimSpace(*ledgerOverride),
+			CacheTTL:       *cacheTTLFlag,
+		}, stdin, stdout)
+	}
 
 	fallbackHarness := detectGateHarness(*clientFlag, gateHookPayload{})
 	rawIn, err := io.ReadAll(io.LimitReader(stdin, 2<<20))

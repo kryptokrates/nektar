@@ -8,7 +8,7 @@ require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
-	github.com/kryptokrates/nektar-core v0.2.21-0.20261217163740-1719c10abfeb
+	github.com/kryptokrates/nektar-core v0.2.21-0.20261217170434-7cf3b5202fdb
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bstore v0.40.0
 	github.com/lightwebinc/overlay-bridge v0.18.2
@@ -68,7 +68,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/pandatix/go-abnf v0.5.2 // indirect
-	github.com/pion/dtls/v3 v3.1.9 // indirect
+	github.com/pion/dtls/v3 v3.1.16 // indirect
 	github.com/pion/ice/v4 v4.4.10 // indirect
 	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/mdns/v2 v2.2.2 // indirect

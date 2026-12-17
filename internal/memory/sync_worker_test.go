@@ -484,13 +484,28 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 		t.Fatalf("FetchTURNCredentials failed: err=%v specs=%+v", tErr, turnSpecs)
 	}
 
-	// Connect B and C directly to A via P2P QUIC!
-	if err := swB.P2PMesh().DialDirect(ctx, swA.P2PMesh().ListenAddr(), p2pgasp.PathDirectLAN); err != nil {
-		t.Fatalf("DialDirect B->A: %v", err)
+	// Connect B and C directly to A via P2P QUIC (tolerate concurrent background rendezvous dial under -race).
+	dialOrWait := func(from, to *SyncWorker, name string) {
+		t.Helper()
+		var lastErr error
+		for range 3 {
+			if st := from.P2PMesh().Status(); st.ConnectedDirect >= 1 {
+				return
+			}
+			if err := from.P2PMesh().DialDirect(ctx, to.P2PMesh().ListenAddr(), p2pgasp.PathDirectLAN); err == nil {
+				return
+			} else {
+				lastErr = err
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if st := from.P2PMesh().Status(); st.ConnectedDirect >= 1 {
+			return
+		}
+		t.Fatalf("DialDirect %s: %v", name, lastErr)
 	}
-	if err := swC.P2PMesh().DialDirect(ctx, swA.P2PMesh().ListenAddr(), p2pgasp.PathDirectLAN); err != nil {
-		t.Fatalf("DialDirect C->A: %v", err)
-	}
+	dialOrWait(swB, swA, "B->A")
+	dialOrWait(swC, swA, "C->A")
 	// Wait for A to register both peers.
 	dl := time.Now().Add(4 * time.Second)
 	for time.Now().Before(dl) {

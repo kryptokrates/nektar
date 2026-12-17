@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/kryptokrates/nektar/internal/capmanifest"
@@ -159,6 +162,7 @@ type MCPVerifyJudgeInput struct {
 	InstanceDAG          json.RawMessage `json:"instanceDag,omitempty" jsonschema:"Signed §17 InstanceDAGBundle JSON object"`
 	DisclosureKeyRing    json.RawMessage `json:"disclosureKeyRing,omitempty" jsonschema:"Optional higher-tier GGM KeyRing JSON to decrypt redacted SealedEnvelopes offline"`
 	LawBookZipBase64     string          `json:"lawBookZipBase64,omitempty" jsonschema:"Base64-encoded signed .zip Law Book archive"`
+	LawBookZipPath       string          `json:"lawBookZipPath,omitempty" jsonschema:"Local file path to a signed .zip Law Book archive (preferred over base64 for local offline verification)"`
 	QueryAtom            string          `json:"queryAtom,omitempty" jsonschema:"Optional query atom for independent offline .zip Law Book replay"`
 	ExpectedIssuerPubHex string          `json:"expectedIssuerPubHex,omitempty" jsonschema:"Optional pinned issuer pubkey hex"`
 	OfflineStructural    bool            `json:"offlineStructural,omitempty" jsonschema:"Verify SPV structure offline without network tracker"`
@@ -632,11 +636,57 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	return compactAdjudicateResult(res, true), nil
 }
 
+const maxVerifyLawBookZipBytes = 16 << 20 // 16 MiB local .zip verification cap
+
+func loadLawBookZipBytesForVerify(ctx context.Context, in MCPVerifyJudgeInput) ([]byte, error) {
+	if raw := strings.TrimSpace(in.LawBookZipBase64); raw != "" {
+		zipBytes, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid lawBookZipBase64: %w", err)
+		}
+		return zipBytes, nil
+	}
+	rawPath := strings.TrimSpace(in.LawBookZipPath)
+	if rawPath == "" {
+		return nil, errors.New("verify action=lawbook requires lawBookZipBase64 or lawBookZipPath")
+	}
+	if err := requireOperatorForJudgeTool(ctx, "verify(lawBookZipPath)"); err != nil {
+		return nil, err
+	}
+	cleanPath := filepath.Clean(rawPath)
+	if !strings.EqualFold(filepath.Ext(cleanPath), ".zip") {
+		return nil, fmt.Errorf("verify lawBookZipPath must point to a .zip file (got %q)", filepath.Base(cleanPath))
+	}
+	f, err := os.Open(cleanPath) //nolint:gosec // operator-authenticated local Law Book .zip verification path
+	if err != nil {
+		return nil, fmt.Errorf("open lawBookZipPath %q: %w", cleanPath, err)
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat lawBookZipPath %q: %w", cleanPath, err)
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("lawBookZipPath %q must be a regular file", cleanPath)
+	}
+	if st.Size() > maxVerifyLawBookZipBytes {
+		return nil, fmt.Errorf("lawBookZipPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookZipBytes>>20)
+	}
+	zipBytes, err := io.ReadAll(io.LimitReader(f, maxVerifyLawBookZipBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read lawBookZipPath %q: %w", cleanPath, err)
+	}
+	if len(zipBytes) > maxVerifyLawBookZipBytes {
+		return nil, fmt.Errorf("lawBookZipPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookZipBytes>>20)
+	}
+	return zipBytes, nil
+}
+
 func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) (any, error) {
 	act := strings.ToLower(strings.TrimSpace(in.Action))
 	if act == "" {
 		switch {
-		case strings.TrimSpace(in.LawBookZipBase64) != "":
+		case strings.TrimSpace(in.LawBookZipBase64) != "" || strings.TrimSpace(in.LawBookZipPath) != "":
 			act = "lawbook"
 		case len(in.InstanceDAG) > 0 && string(in.InstanceDAG) != "null":
 			act = "instance_dag"
@@ -664,9 +714,9 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		}
 		return map[string]any{"ok": true, "verdict": "green", "shard": b.Shard, "headMmrRoot": b.HeadMMRRoot, "vertexCount": len(b.Vertices)}, nil
 	case "lawbook":
-		zipBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.LawBookZipBase64))
+		zipBytes, err := loadLawBookZipBytesForVerify(ctx, in)
 		if err != nil {
-			return nil, fmt.Errorf("invalid lawBookZipBase64: %w", err)
+			return nil, err
 		}
 		if strings.TrimSpace(in.QueryAtom) != "" {
 			return verifycore.ReplayQueryAgainstLawBookZip(zipBytes, in.QueryAtom, in.ExpectedIssuerPubHex)

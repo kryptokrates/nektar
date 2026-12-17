@@ -630,39 +630,141 @@ func newBridgeHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
-// isBridgeConcurrentReadFrame returns true for side-effect-free MCP read/query frames
-// that are safe to pipeline concurrently without violating write->read causality.
-// Mutating tool calls (assert_fact, commit_rule, remember, mutating ledger actions)
-// return false so they act as a barrier (draining in-flight reads and completing
-// before subsequent calls start).
-func isBridgeConcurrentReadFrame(method, toolName, line string) bool {
+// classifyBridgeFrame classifies an inbound stdio MCP frame for per-shard causal scheduling:
+//   - concurrent=true, shardKey="", isWrite=false: stateless read (runs immediately in parallel with everything)
+//   - concurrent=true, shardKey="<k>", isWrite=false: shard-scoped read (waits only for prior writes on <k>, parallel with other reads and other shards)
+//   - concurrent=true, shardKey="<k>", isWrite=true: shard-scoped mutation (waits for prior reads/writes on <k>, NEVER blocks unrelated shards!)
+//   - concurrent=false: global causal barrier (initialize, tools/list, notifications, global PolicyDAG, unknown tools)
+func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardKey string, isWrite bool) {
 	if method == "resources/read" {
-		return true
+		return true, "", false
 	}
 	if method != "tools/call" {
-		return false
+		return false, "", false
 	}
+	var env struct {
+		Params struct {
+			Arguments struct {
+				Action  string `json:"action"`
+				Ledger  string `json:"ledger"`
+				Shard   string `json:"shard"`
+				Space   string `json:"space"`
+				Memory  string `json:"memory"`
+				Kind    string `json:"kind"`
+				OfferID string `json:"offerId"`
+			} `json:"arguments"`
+		} `json:"params"`
+	}
+	_ = json.Unmarshal([]byte(line), &env)
+	args := env.Params.Arguments
+	resolveShard := func(prefix string) string {
+		for _, cand := range []string{args.Ledger, args.Shard, args.Space, args.Memory} {
+			if c := strings.ToLower(strings.TrimSpace(cand)); c != "" {
+				return prefix + c
+			}
+		}
+		return prefix + "default"
+	}
+
 	switch strings.TrimSpace(toolName) {
-	case "adjudicate", "verify", "recall", "groundedAnswer":
-		return true
+	case "verify":
+		return true, "", false
+	case "adjudicate":
+		if strings.TrimSpace(args.OfferID) != "" {
+			return true, "", false
+		}
+		return true, resolveShard("lb:"), false
+	case "assert_fact":
+		return true, resolveShard("lb:"), true
+	case "commit_rule":
+		if strings.EqualFold(strings.TrimSpace(args.Kind), "policy") {
+			return false, "", true
+		}
+		return true, resolveShard("lb:"), true
+	case "recall", "groundedAnswer":
+		return true, resolveShard("mem:"), false
+	case "remember":
+		return true, resolveShard("mem:"), true
 	case "ledger":
-		var env struct {
-			Params struct {
-				Arguments struct {
-					Action string `json:"action"`
-				} `json:"arguments"`
-			} `json:"params"`
-		}
-		if json.Unmarshal([]byte(line), &env) != nil {
-			return false
-		}
-		switch strings.ToLower(strings.TrimSpace(env.Params.Arguments.Action)) {
-		case "state", "schema", "transitions", "discover_offers", "offer_manifest", "get_domains", "instance_dag":
-			return true
+		switch strings.ToLower(strings.TrimSpace(args.Action)) {
+		case "discover_offers", "offer_manifest":
+			return true, "", false
+		case "state", "schema", "transitions", "get_domains", "instance_dag":
+			return true, resolveShard("lb:"), false
+		case "anchor", "deploy_rulebook", "rotate_epoch", "set_domains", "set_counterparty",
+			"publish_offer", "revoke_offer", "export_zip", "issue_keyring":
+			return true, resolveShard("lb:"), true
 		default:
-			return false
+			return false, "", true
 		}
 	default:
+		return false, "", true
+	}
+}
+
+type bridgeShardLane struct {
+	writeDone chan struct{}
+	readDones []chan struct{}
+}
+
+func (l *bridgeShardLane) pruneClosedReads() {
+	if len(l.readDones) == 0 {
+		return
+	}
+	kept := l.readDones[:0]
+	for _, ch := range l.readDones {
+		select {
+		case <-ch:
+		default:
+			kept = append(kept, ch)
+		}
+	}
+	l.readDones = kept
+}
+
+func enqueueBridgeLane(lanes map[string]*bridgeShardLane, shardKey string, isWrite bool) (waitWrite chan struct{}, waitReads []chan struct{}, doneCh chan struct{}) {
+	if shardKey == "" {
+		return nil, nil, nil
+	}
+	lane := lanes[shardKey]
+	if lane == nil {
+		lane = &bridgeShardLane{}
+		lanes[shardKey] = lane
+	}
+	lane.pruneClosedReads()
+	doneCh = make(chan struct{})
+	if isWrite {
+		waitWrite = lane.writeDone
+		waitReads = lane.readDones
+		lane.writeDone = doneCh
+		lane.readDones = nil
+		return waitWrite, waitReads, doneCh
+	}
+	waitWrite = lane.writeDone
+	lane.readDones = append(lane.readDones, doneCh)
+	return waitWrite, nil, doneCh
+}
+
+func waitBridgeDeps(ctx context.Context, wDep chan struct{}, rDeps []chan struct{}) bool {
+	if !waitBridgeDep(ctx, wDep) {
+		return false
+	}
+	for _, rd := range rDeps {
+		if !waitBridgeDep(ctx, rd) {
+			return false
+		}
+	}
+	return true
+}
+
+func waitBridgeDep(ctx context.Context, ch <-chan struct{}) bool {
+	if ch == nil {
+		return true
+	}
+	select {
+	case <-ch:
+		return true
+	case <-ctx.Done():
 		return false
 	}
 }
@@ -770,10 +872,11 @@ func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) er
 }
 
 // RunStdioBridgeWithOptions proxies stdio MCP JSON-RPC to a live daemon `/mcp` endpoint.
-// Read-only query frames (`adjudicate`, `verify`, read-only `ledger`, `resources/read`) execute
-// concurrently up to 8 inflight workers with mutex-serialized stdout writes, while mutating tools
-// (`assert_fact`, `commit_rule`, `remember`), `initialize`, `tools/list`, and notifications act
-// as causal barriers to preserve strict write->read ordering.
+// Concurrent frames use per-shard causal lane scheduling (up to 16 inflight workers with
+// mutex-serialized stdout writes): reads on the same shard pipeline in parallel, writes serialize
+// strictly with reads/writes on their OWN shard (preserving exact write->read causality), and a slow
+// write or BSV anchor on shard A NEVER head-of-line blocks reads or writes on unrelated shard B.
+// Global frames (`initialize`, `tools/list`, notifications, global PolicyDAG) remain global barriers.
 func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in io.Reader, out io.Writer) error {
 	daemonURL, bearerToken, expectedNetwork := opts.DaemonURL, opts.BearerToken, opts.ExpectedNetwork
 	if !core.IsLoopbackEndpointURL(daemonURL) {
@@ -781,7 +884,7 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 			return fmt.Errorf("mcp bridge: refusing non-loopback daemon URL %q (remote requires https:// + BRC-104 credential)", daemonURL)
 		}
 	}
-	hc := newBridgeHTTPClient(60 * time.Second)
+	hc := newBridgeHTTPClient(90 * time.Second)
 	var af *authhttp.AuthFetch
 	if opts.BRC104Wallet != nil {
 		af = authhttp.New(opts.BRC104Wallet, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
@@ -805,8 +908,9 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 		lastFP:          strings.TrimSpace(opts.InitialDaemonFingerprint),
 	}
 
-	const maxConcurrentBridgeCalls = 8
+	const maxConcurrentBridgeCalls = 16
 	sem := semaphore.NewWeighted(maxConcurrentBridgeCalls)
+	lanes := make(map[string]*bridgeShardLane)
 	var wg sync.WaitGroup
 	var fatalMu sync.Mutex
 	var fatalErr error
@@ -814,6 +918,16 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 		fatalMu.Lock()
 		defer fatalMu.Unlock()
 		return fatalErr
+	}
+	recordFatal := func(err error) {
+		if err == nil {
+			return
+		}
+		fatalMu.Lock()
+		if fatalErr == nil {
+			fatalErr = err
+		}
+		fatalMu.Unlock()
 	}
 
 	for sc.Scan() {
@@ -842,25 +956,27 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 			hdr:      hdrSnap,
 		}
 
-		if hasID && isBridgeConcurrentReadFrame(method, toolName, line) {
-			if sem.Acquire(ctx, 1) != nil {
-				break
-			}
+		concurrent, shardKey, isWrite := classifyBridgeFrame(method, toolName, line)
+		if hasID && concurrent {
+			waitWrite, waitReads, doneCh := enqueueBridgeLane(lanes, shardKey, isWrite)
 			wg.Add(1)
-			go func(f bridgeFrame) {
+			go func(f bridgeFrame, wDep chan struct{}, rDeps []chan struct{}, done chan struct{}) {
 				defer wg.Done()
-				defer sem.Release(1)
-				if err := sess.handleFrame(ctx, f); err != nil {
-					fatalMu.Lock()
-					if fatalErr == nil {
-						fatalErr = err
-					}
-					fatalMu.Unlock()
+				if done != nil {
+					defer close(done)
 				}
-			}(fr)
+				if !waitBridgeDeps(ctx, wDep, rDeps) || sem.Acquire(ctx, 1) != nil {
+					return
+				}
+				defer sem.Release(1)
+				if getFatal() == nil {
+					recordFatal(sess.handleFrame(ctx, f))
+				}
+			}(fr, waitWrite, waitReads, doneCh)
 			continue
 		}
 		wg.Wait()
+		clear(lanes)
 		if err := sess.handleFrame(ctx, fr); err != nil {
 			return err
 		}

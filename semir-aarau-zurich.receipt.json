@@ -1,0 +1,271 @@
+{
+  "v": 1,
+  "network": "memory",
+  "bundleHash": "2d52f934ab8677b81edb08211156cb16e0850bbc03f9935663ef39faa0fe46c0",
+  "signerIdentityPub": "03ed907a87d69b04be5bc0297c2bd2e3cc6ec30d916300fde253aa6667f6974173",
+  "signerIdentitySig": "30450221008f90cc42894969519f0e443c91ffb5e89d0d868935fc28c25a10e4f3388a030602206ee2158e37e117301e1f8668dcdabe4ba45ba5e40c4098ae98557501ed5d0298",
+  "receiptToken": "nektarr1.AqYAQZ9CMzNnU8yHwFeP_Ii7ZHF0O4ZH9R2ZQRd9-qU",
+  "receipt": {
+    "answer": "UNPROVABLE: may_walk(\"Semir\",\"Aarau\",\"Z\\u{0000fc}rich\")",
+    "fragmentRefs": null,
+    "checkResult": "unverifiable",
+    "modelId": {
+      "kind": "",
+      "provider": "nektar-robot-judge",
+      "release": "mangle-go-deterministic"
+    },
+    "timestamp": 1797452958,
+    "policyCommitHash": "28d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e9",
+    "ontologyCommitHash": "25ac511c8d556371092b4d0223d5a6286577117eb1e4fb59ad56c26741c7b0c7",
+    "truthNote": "Proofs show a cited record was committed, is unaltered and existed by its block time; they do not show the record is true.",
+    "issuerPub": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+    "issuerSig": "3045022100fb81a61c5c970a652b25faff35b9e8961e770c10813ec29113ca3f7fc5cb117902207190698b6ef9b27c768b288587697c43050eda8d525d48af1cdf92ef69888b5c"
+  },
+  "policyDagRoot": "28d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e9",
+  "policyPrincipal": {
+    "type": "Agent",
+    "id": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+    "level": 100
+  },
+  "policyDagProofs": {
+    "adjudicate": {
+      "rootHex": "28d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e9",
+      "allRulesRootHex": "e0928b301e6a73548e9da0ff6a14c6db7ab72fb815a7a4197311123505733872",
+      "allRulesCount": 7,
+      "forbidRulesRootHex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "forbidRulesCount": 0,
+      "goalAtom": "permit(\"0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d\", \"read\", \"finance\")",
+      "derivation": {
+        "derivedAtom": "permit(\"0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d\",\"read\",\"finance\")",
+        "ruleRef": {
+          "shard": "__policies__",
+          "seq": 2
+        },
+        "ruleHash": "fe9e917339740009fc33b60ad266cdb820d0ac8a207b2b05324650dca926974d",
+        "ruleText": "permit(P, \"read\", R) :- requested_action(P, \"read\", R), level_ok(P, R), !forbid(P, \"read\", R).",
+        "bindings": {
+          "P": "\"0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d\"",
+          "R": "\"finance\""
+        },
+        "premises": [
+          {
+            "atom": "requested_action(\"0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d\",\"read\",\"finance\")",
+            "factRef": {
+              "shard": "__request__",
+              "seq": 1
+            },
+            "factHdp": "5080e09f8cfc730add72fa3449f2081dfbc8b94949056d098fa8f4578e4c9ebb"
+          },
+          {
+            "atom": "level_ok(\"0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d\",\"finance\")",
+            "factRef": {
+              "shard": "__request__",
+              "seq": 9
+            },
+            "factHdp": "c2e1feb709b4e1770181213e8f022fbe30bbe76363a0682758e65fdd91d2a776"
+          },
+          {
+            "atom": "forbid(\"0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d\",\"read\",\"finance\")",
+            "negated": true
+          }
+        ]
+      },
+      "rules": {
+        "fe9e917339740009fc33b60ad266cdb820d0ac8a207b2b05324650dca926974d": {
+          "index": 1,
+          "batchSize": 7,
+          "ruleText": "permit(P, \"read\", R) :- requested_action(P, \"read\", R), level_ok(P, R), !forbid(P, \"read\", R).",
+          "ruleHash": "fe9e917339740009fc33b60ad266cdb820d0ac8a207b2b05324650dca926974d",
+          "leafHex": "45fa4f9bfd08d494162240dd354ce4bde6ab53cb2858a3d7ff15c2beb66cfb6f",
+          "proof": {
+            "index": 1,
+            "siblings": [
+              "OePJ7JdCGrMyO9BD3112maHIzGAecTGxDfgTOmVqQTc=",
+              "RCLSQ5cHQeWZ66HTutCL0DIXI8qQcIEVbqHtEz6FefI=",
+              "XMYzhAUsq2XJZZouteVoJwyGxX+YNevy5zgjiiNDqII="
+            ]
+          }
+        }
+      }
+    }
+  },
+  "authzReceipt": {
+    "request": "Agent::\"0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d\"::read::\"finance/finance\"",
+    "principalType": "Agent",
+    "principalId": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+    "action": "read",
+    "resourceType": "Fragment",
+    "resourceShard": "finance",
+    "resourceId": "finance",
+    "policySetHash": "28d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e9",
+    "decision": "Allow",
+    "time": 1797452958,
+    "issuerPub": "03ed907a87d69b04be5bc0297c2bd2e3cc6ec30d916300fde253aa6667f6974173",
+    "signature": "304402206edc6da850223b002e8cf83dc20260f2605935df98df31a530c40d92d29539fa02200eaafd95b3800d30e80b2b724d445ae9c9d8a10b5d9e469f3e90f5e0a6738d52",
+    "authzRecordHex": "ad0044617a720101582103ed907a87d69b04be5bc0297c2bd2e3cc6ec30d916300fde253aa6667f697417302582103ed907a87d69b04be5bc0297c2bd2e3cc6ec30d916300fde253aa6667f6974173036766696e616e63650458210237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d05647265616406f5070008582028d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e909800a8158209bf2b8314c29b7a6df355eaac8fac27febcc1c6b8152f96b9b1a5e685673036d0b1a6b22f49e0c60"
+  },
+  "revocationProofs": [
+    {
+      "keyId": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+      "smtRootHex": "9b248ff4d572b4430fd4aa75e9a1bbf775c1fc5feb39b7e97b518b2625c29862",
+      "smtProof": {
+        "keyHex": "77748e3dda99f6c6207e3459d1dc53ae2a1943cfd3c3620af209c49399e2dbc1",
+        "included": false
+      }
+    }
+  ],
+  "aboxRoot": "d29e84591fd5a9cc71c0949f771371683ec4071be587a099c4487b061714af3d",
+  "aboxTierInclusions": [
+    {
+      "index": 0,
+      "tierCount": 1,
+      "commitment": {
+        "tier": 25,
+        "orderedRootHex": "7e72fd55167f78c2e7148797bfc9cfb9c19c0adda3f4ace6133b2fefabeaa4e9",
+        "orderedCount": 3,
+        "predMapRootHex": "744c3d57073810933f599e71591b1635e728eb5bf096cc9d35c7d36a8bc5405b",
+        "predMapCount": 3,
+        "entityMapRootHex": "4a3f4c38c2641777d14e7a3aabbcd566e81cec2b90e45d2404135bc1ecc522a2",
+        "entityMapCount": 3,
+        "tierRootHex": "787d3dfb137fbe01a5f7bfda08e7bfaa46f7551ee6e2a36dcbaa383876b177a4"
+      },
+      "proof": {
+        "index": 0,
+        "siblings": []
+      }
+    }
+  ],
+  "rulesRoot": "25ac511c8d556371092b4d0223d5a6286577117eb1e4fb59ad56c26741c7b0c7",
+  "tierRulesProofs": [
+    {
+      "index": 0,
+      "tierCount": 2,
+      "commitment": {
+        "tier": 0,
+        "ruleCount": 17,
+        "tierRootHex": "8e297909c627eeffddfe52c101efe579397c87da29db34a4bfbe72b7455ea676"
+      },
+      "proof": {
+        "index": 0,
+        "siblings": [
+          "/m8eGpD5NdXMSJ+vH2/kCX7Tv4lcedyPHDBfIvViI4A="
+        ]
+      },
+      "rules": [
+        "active_assertion(ID, Pred, Subj, Obj) :- assertion(ID, Subj, _, Pred, Obj, _, \"affirmative\", _, _), assertion_window_active(ID).",
+        "active_fact(Key, Val, E) :- asserted_fact(Key, Val, E), !has_newer_revision(Key, E).",
+        "assertion_window_active(ID) :- assertion(ID, _, _, _, _, _, _, 0, 0).",
+        "assertion_window_active(ID) :- assertion(ID, _, _, _, _, _, _, 0, To), :gt(To, 0), consensus_clock_ms(Now), :le(Now, To).",
+        "assertion_window_active(ID) :- assertion(ID, _, _, _, _, _, _, From, 0), :gt(From, 0), consensus_clock_ms(Now), :le(From, Now).",
+        "assertion_window_active(ID) :- assertion(ID, _, _, _, _, _, _, From, To), :gt(From, 0), :gt(To, 0), consensus_clock_ms(Now), :le(From, Now), :le(Now, To).",
+        "deontic_violation(Subj, Pred, Obj) :- prohibited(Subj, Pred, Obj), active_assertion(_, Pred, Subj, Obj).",
+        "has_newer_revision(Key, E) :- asserted_fact(Key, _, E), retracted_key(Key, E2), :ge(E2, E).",
+        "has_newer_revision(Key, E) :- asserted_fact(Key, _, E2), asserted_fact(Key, _, E), :gt(E2, E).",
+        "obligated(Subj, Pred, Obj) :- assertion_deontic(ID, \"obligation\"), assertion(ID, Subj, _, Pred, Obj, _, \"affirmative\", _, _), assertion_window_active(ID).",
+        "permitted(Subj, Pred, Obj) :- assertion_deontic(ID, \"permission\"), assertion(ID, Subj, _, Pred, Obj, _, \"affirmative\", _, _), assertion_window_active(ID).",
+        "prohibited(Subj, Pred, Obj) :- assertion_deontic(ID, \"prohibition\"), assertion(ID, Subj, _, Pred, Obj, _, _, _, _), assertion_window_active(ID).",
+        "schema_violation(ID, P, ObjType, ReqObjType) :- assertion(ID, _, _, P, _, ObjType, _, _, _), predicate_schema(P, _, ReqObjType), ObjType != ReqObjType.",
+        "schema_violation(ID, P, SubjType, ReqSubjType) :- assertion(ID, _, SubjType, P, _, _, _, _, _), predicate_schema(P, ReqSubjType, _), SubjType != ReqSubjType.",
+        "sla_response_met(SLA, TrigKey, T1, WinMs) :- sla_obligation(SLA, TrigKey, RespKey, WinMs), event_time(TrigKey, T1), event_time(RespKey, T2), :le(T1, T2), :le(T2, fn:plus(T1, WinMs)).",
+        "sla_satisfied(SLA, TrigKey, RespKey) :- sla_obligation(SLA, TrigKey, RespKey, WinMs), event_time(TrigKey, T1), sla_response_met(SLA, TrigKey, T1, WinMs).",
+        "sla_violated(SLA, TrigKey, RespKey) :- sla_obligation(SLA, TrigKey, RespKey, WinMs), event_time(TrigKey, T1), consensus_clock_ms(Now), :gt(Now, fn:plus(T1, WinMs)), !sla_response_met(SLA, TrigKey, T1, WinMs)."
+      ]
+    },
+    {
+      "index": 1,
+      "tierCount": 2,
+      "commitment": {
+        "tier": 25,
+        "ruleCount": 1,
+        "tierRootHex": "a451eac9ac50314c885d2af26dafedf808897b88650b3de67c8f91fb8340d8a4"
+      },
+      "proof": {
+        "index": 1,
+        "siblings": [
+          "CajQrqMZqz5lWOebF2oy3XRJwuTd0hSq7rm5xrTzOzw="
+        ]
+      },
+      "rules": [
+        "can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, \"trader\"), tx_limit(C, Max), :le(Amt, Max), !revoked(A)."
+      ]
+    }
+  ],
+  "adjudication": {
+    "v": 2,
+    "id": "01a2808b-8965-7cf8-9089-51a4ea67b6c6",
+    "shard": "finance",
+    "seq": 2,
+    "queryAtom": "may_walk(\"Semir\",\"Aarau\",\"Z\\u{0000fc}rich\")",
+    "atAnchor": -1,
+    "preStateRoot": "003a29ac617de954226702b1be7dd69634f9b5e87da9c57aae17fd43058bd763",
+    "inputDigest": "ffbc7340d961d909fa704926c1a8c497115993b386df7694dac4167c5820bdf2",
+    "aboxRoot": "d29e84591fd5a9cc71c0949f771371683ec4071be587a099c4487b061714af3d",
+    "rulesRoot": "25ac511c8d556371092b4d0223d5a6286577117eb1e4fb59ad56c26741c7b0c7",
+    "policyRoot": "28d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e9",
+    "clearanceRoot": "d3d3137bb9d05e274767e8cd27229efcc3426bcd1f3e75b28f4be64d7e653e25",
+    "actorPubHex": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+    "revocationSmtRoot": "9b248ff4d572b4430fd4aa75e9a1bbf775c1fc5feb39b7e97b518b2625c29862",
+    "verdict": "UNPROVABLE",
+    "derivationDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "outputDigest": "cef811d4485f7f108f5b33063c094bda5b797c19ada0210ba612e44762cbced8",
+    "postStateRoot": "c0dcf59bbe249391667ded048595b6b0d4885710acb242f9df453d62259f91b4",
+    "timestampMs": 1797452958053,
+    "signerPub": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+    "signatureHex": "30450221009874335577cef6ff5e8663d5a3403b5a42756d9fb1398783894df22807dea1b002200f751e0eca87a4d2213dea403a76ecbb2fa0f2d0b2dd3b617c82a8808d9f8a4c"
+  },
+  "adjudicationChain": [
+    {
+      "v": 2,
+      "id": "01a2808b-21f3-7277-8324-0ab21482f94b",
+      "shard": "finance",
+      "seq": 1,
+      "queryAtom": "can_spend(\"agent-1\",\"eur\",4500)",
+      "atAnchor": -1,
+      "preStateRoot": "0000000000000000000000000000000000000000000000000000000000000000",
+      "inputDigest": "74535ed5fb14961a377501f8f42820d22c6f3ecb583f3b1629797c72765d77d4",
+      "aboxRoot": "d29e84591fd5a9cc71c0949f771371683ec4071be587a099c4487b061714af3d",
+      "rulesRoot": "25ac511c8d556371092b4d0223d5a6286577117eb1e4fb59ad56c26741c7b0c7",
+      "policyRoot": "28d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e9",
+      "clearanceRoot": "df39873df17ce493b6cf01008abd3c7f9a1bc695451ce4c9bdd40b86f8c76b95",
+      "actorPubHex": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+      "revocationSmtRoot": "9b248ff4d572b4430fd4aa75e9a1bbf775c1fc5feb39b7e97b518b2625c29862",
+      "derivedTier": 25,
+      "verdict": "PROVEN",
+      "derivationDigest": "31072f98b921425fb49b9065c159499bcbc17074101afc2c7189fccad5b4d1b9",
+      "outputDigest": "3c5a1cf89352dfd4beaceb95bbe3c84dfb213ad6f7efbe1c5a6ebec52ec96a1c",
+      "postStateRoot": "003a29ac617de954226702b1be7dd69634f9b5e87da9c57aae17fd43058bd763",
+      "timestampMs": 1797452931570,
+      "signerPub": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+      "signatureHex": "3045022100f52300e57ed68490e5988668b12f5b6abbc9ca5f40e3393c7f69afa2cad832a602200e8ab287bc2c74a046b0beacda8cc63909cc53fcc77532f06e84221d00e635d3"
+    },
+    {
+      "v": 2,
+      "id": "01a2808b-8965-7cf8-9089-51a4ea67b6c6",
+      "shard": "finance",
+      "seq": 2,
+      "queryAtom": "may_walk(\"Semir\",\"Aarau\",\"Z\\u{0000fc}rich\")",
+      "atAnchor": -1,
+      "preStateRoot": "003a29ac617de954226702b1be7dd69634f9b5e87da9c57aae17fd43058bd763",
+      "inputDigest": "ffbc7340d961d909fa704926c1a8c497115993b386df7694dac4167c5820bdf2",
+      "aboxRoot": "d29e84591fd5a9cc71c0949f771371683ec4071be587a099c4487b061714af3d",
+      "rulesRoot": "25ac511c8d556371092b4d0223d5a6286577117eb1e4fb59ad56c26741c7b0c7",
+      "policyRoot": "28d0a85134a5770e7111b3558a6bbe85d0142914205da514c63797ba9976a6e9",
+      "clearanceRoot": "d3d3137bb9d05e274767e8cd27229efcc3426bcd1f3e75b28f4be64d7e653e25",
+      "actorPubHex": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+      "revocationSmtRoot": "9b248ff4d572b4430fd4aa75e9a1bbf775c1fc5feb39b7e97b518b2625c29862",
+      "verdict": "UNPROVABLE",
+      "derivationDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "outputDigest": "cef811d4485f7f108f5b33063c094bda5b797c19ada0210ba612e44762cbced8",
+      "postStateRoot": "c0dcf59bbe249391667ded048595b6b0d4885710acb242f9df453d62259f91b4",
+      "timestampMs": 1797452958053,
+      "signerPub": "0237b848d40c2b00be8a41d7edeb93e8ffc37e90788fa40380dea16b7ac6234b9d",
+      "signatureHex": "30450221009874335577cef6ff5e8663d5a3403b5a42756d9fb1398783894df22807dea1b002200f751e0eca87a4d2213dea403a76ecbb2fa0f2d0b2dd3b617c82a8808d9f8a4c"
+    }
+  ],
+  "causalityTrail": [
+    "transition:finance#2:c0dcf59bbe249391667ded048595b6b0d4885710acb242f9df453d62259f91b4"
+  ],
+  "attestationOnly": true,
+  "honestyNote": "Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay).",
+  "truthNote": "Proofs show a cited record was committed, is unaltered and existed by its block time; they do not show the record is true."
+}

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -147,4 +149,123 @@ func TestMCPBridgePinnedDataDirAndListChangedNotification(t *testing.T) {
 	if !strings.Contains(gotOut, `"id":42`) || !strings.Contains(gotOut, `"ok":true`) {
 		t.Fatalf("expected recovered JSON-RPC response after notification, got %q", gotOut)
 	}
+}
+
+// TestOfferTunnelMultiHubDistinctPricingAndNonDestructiveRevoke proves that the same shard
+// published on two distinct Hubs with different satoshi prices (10 sats on Hub A, 15 sats on Hub B)
+// emits exact per-Hub HTTP 402 challenges over reverse-tunnels, and revoking Hub B's offer
+// preserves Hub A's 10-sat offer policy cleanly.
+func TestOfferTunnelMultiHubDistinctPricingAndNonDestructiveRevoke(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "node.sqlite"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: dir})
+	if err != nil {
+		t.Fatalf("chain.Open: %v", err)
+	}
+	defer func() { _ = port.Close() }()
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatalf("memory.New: %v", err)
+	}
+	defer mem.Close()
+
+	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "wire-multi",
+		Tier:  0,
+		Rules: []string{`forbid_wire(B, A) :- sanctioned(B), input_wire(B, A).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L0: %v", err)
+	}
+	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "wire-multi",
+		Tier:  25,
+		Rules: []string{`allow_wire(B, A) :- input_wire(B, A), :le(A, 10000), !forbid_wire(B, A).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L25: %v", err)
+	}
+
+	newRealHub := func() *httptest.Server {
+		t.Helper()
+		hNode, hErr := hub.NewNode(hub.Config{Network: "memory", DataDir: t.TempDir()})
+		if hErr != nil {
+			t.Fatalf("hub.NewNode: %v", hErr)
+		}
+		t.Cleanup(func() { _ = hNode.Close() })
+		srv := httptest.NewServer(hNode.Handler())
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	hubA := newRealHub()
+	hubB := newRealHub()
+
+	if _, err := mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+		HubURL:           hubA.URL,
+		OfferID:          "offer-a",
+		Shard:            "wire-multi",
+		Title:            "Hub A Offer",
+		Tunnel:           true,
+		MaxPublicTier:    25,
+		VerdictPriceSats: 10,
+	}); err != nil {
+		t.Fatalf("publish Hub A: %v", err)
+	}
+	if _, err := mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+		HubURL:           hubB.URL,
+		OfferID:          "offer-b",
+		Shard:            "wire-multi",
+		Title:            "Hub B Offer",
+		Tunnel:           true,
+		MaxPublicTier:    25,
+		VerdictPriceSats: 15,
+	}); err != nil {
+		t.Fatalf("publish Hub B: %v", err)
+	}
+
+	app, err := NewApp(mem, Config{OperatorToken: "op-secret"})
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+	defer app.Close()
+
+	uA, _ := url.Parse(hubA.URL)
+	uB, _ := url.Parse(hubB.URL)
+	reqBody := base64.StdEncoding.EncodeToString([]byte(`{"shard":"wire-multi","queryAtom":"allow_wire(\"ch\", 5000)","queryFacts":["input_wire(\"ch\", 5000)"]}`))
+
+	check402 := func(label, hubHost, offerID string, wantSats int) {
+		t.Helper()
+		status, _, body := app.dispatchTunneledOfferRequest(ctx, hubHost, hub.OfferTunnelRequest{
+			ReqID:      "req-" + label,
+			OfferID:    offerID,
+			Method:     http.MethodPost,
+			Path:       "/v1/adjudicate",
+			Headers:    map[string]string{"Content-Type": "application/json"},
+			BodyBase64: reqBody,
+		})
+		if status != http.StatusPaymentRequired {
+			t.Fatalf("%s: expected 402, got %d body=%s", label, status, string(body))
+		}
+		var resp struct {
+			SatoshisRequired int `json:"satoshisRequired"`
+		}
+		if err := json.Unmarshal(body, &resp); err != nil {
+			t.Fatalf("%s: decode 402 body: %v (%s)", label, err, string(body))
+		}
+		if resp.SatoshisRequired != wantSats {
+			t.Fatalf("%s: expected satoshisRequired=%d, got %d (body=%s)", label, wantSats, resp.SatoshisRequired, string(body))
+		}
+	}
+
+	check402("hubA-before-revoke", uA.Host, "offer-a", 10)
+	check402("hubB-before-revoke", uB.Host, "offer-b", 15)
+
+	// Revoke Hub B ONLY -> Hub A MUST still return 10 sats!
+	if err := mem.RevokeServiceOfferOnHub(ctx, hubB.URL, "offer-b", "wire-multi"); err != nil {
+		t.Fatalf("RevokeServiceOfferOnHub hubB: %v", err)
+	}
+	check402("hubA-after-hubB-revoke", uA.Host, "offer-a", 10)
 }

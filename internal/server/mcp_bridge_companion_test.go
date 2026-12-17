@@ -123,6 +123,16 @@ func TestStdioBridgeUnifiedCompanionMultiplexing(t *testing.T) {
 		t.Fatalf("expected 3 JSON-RPC response lines, got %d:\n%s", len(lines), stdout.String())
 	}
 
+	byID := make(map[int]string, len(lines))
+	for _, ln := range lines {
+		var env struct {
+			ID int `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(ln), &env); err == nil {
+			byID[env.ID] = ln
+		}
+	}
+
 	var listResp struct {
 		Result struct {
 			Tools []struct {
@@ -131,7 +141,7 @@ func TestStdioBridgeUnifiedCompanionMultiplexing(t *testing.T) {
 			} `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[0]), &listResp); err != nil {
+	if err := json.Unmarshal([]byte(byID[1]), &listResp); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
 	seen := make(map[string]string)
@@ -148,11 +158,11 @@ func TestStdioBridgeUnifiedCompanionMultiplexing(t *testing.T) {
 		t.Fatalf("missing companion memory tools in merged list: %+v", seen)
 	}
 
-	if !strings.Contains(lines[1], `"source":"companion"`) || compRememberCalls.Load() != 1 {
-		t.Fatalf("expected remember call routed to companion, got line=%s calls=%d", lines[1], compRememberCalls.Load())
+	if !strings.Contains(byID[2], `"source":"companion"`) || compRememberCalls.Load() != 1 {
+		t.Fatalf("expected remember call routed to companion, got line=%s calls=%d", byID[2], compRememberCalls.Load())
 	}
-	if !strings.Contains(lines[2], `"source":"judge"`) || judgeVerifyCalls.Load() != 1 || compVerifyCalls.Load() != 0 {
-		t.Fatalf("expected verify call routed to judge, got line=%s judge=%d comp=%d", lines[2], judgeVerifyCalls.Load(), compVerifyCalls.Load())
+	if !strings.Contains(byID[3], `"source":"judge"`) || judgeVerifyCalls.Load() != 1 || compVerifyCalls.Load() != 0 {
+		t.Fatalf("expected verify call routed to judge, got line=%s judge=%d comp=%d", byID[3], judgeVerifyCalls.Load(), compVerifyCalls.Load())
 	}
 }
 

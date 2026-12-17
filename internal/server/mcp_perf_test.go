@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -214,4 +217,162 @@ func TestMCPBridgeConcurrentPipelining(t *testing.T) {
 		t.Fatalf("expected concurrent pipelining (<380ms for 4x120ms calls), got %s", elapsed)
 	}
 	t.Logf("4 concurrent 120ms MCP bridge calls finished in %s", elapsed)
+}
+
+func TestMCPBridgePerShardSerializationNoCrossShardHOL(t *testing.T) {
+	var mu sync.Mutex
+	finishOrder := make([]string, 0, 3)
+	writeDoneAt := time.Time{}
+	sameShardReadStartAt := time.Time{}
+	otherShardReadDoneAt := time.Time{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/health" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"network":"memory"}`))
+			return
+		}
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Params struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			} `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		idStr := string(req.ID)
+		switch idStr {
+		case "1":
+			// Slow write/anchor on shard-a (300ms)
+			time.Sleep(300 * time.Millisecond)
+			mu.Lock()
+			writeDoneAt = time.Now()
+			finishOrder = append(finishOrder, "write-a")
+			mu.Unlock()
+		case "2":
+			// Read on completely unrelated shard-b (10ms) MUST NOT wait for write-a!
+			time.Sleep(10 * time.Millisecond)
+			mu.Lock()
+			otherShardReadDoneAt = time.Now()
+			finishOrder = append(finishOrder, "read-b")
+			mu.Unlock()
+		case "3":
+			// Read on same shard-a MUST strictly wait until write-a finishes!
+			mu.Lock()
+			sameShardReadStartAt = time.Now()
+			mu.Unlock()
+			time.Sleep(10 * time.Millisecond)
+			mu.Lock()
+			finishOrder = append(finishOrder, "read-a")
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result":  map[string]any{"ok": true},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	inBuf := strings.NewReader(strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ledger","arguments":{"action":"deploy_rulebook","ledger":"shard-a"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"adjudicate","arguments":{"ledger":"shard-b"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"adjudicate","arguments":{"ledger":"shard-a"}}}`,
+	}, "\n") + "\n")
+	var outBuf bytes.Buffer
+
+	if err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{
+		DaemonURL: srv.URL,
+	}, inBuf, &outBuf); err != nil {
+		t.Fatalf("RunStdioBridgeWithOptions: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(finishOrder) != 3 {
+		t.Fatalf("expected 3 completed calls, got %v", finishOrder)
+	}
+	if !otherShardReadDoneAt.Before(writeDoneAt) {
+		t.Fatalf("HOL BLOCKING REGRESSION: unrelated shard-b read finished AFTER slow shard-a write (order=%v)", finishOrder)
+	}
+	if sameShardReadStartAt.Before(writeDoneAt) {
+		t.Fatalf("CAUSALITY VIOLATION: same shard-a read started BEFORE shard-a write finished (order=%v)", finishOrder)
+	}
+	t.Logf("per-shard bridge scheduling verified cleanly: order=%v", finishOrder)
+}
+
+func TestMCPVerifyLawBookZipPathOfflineAndTamper(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+
+	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+		Shard: "pilot-zip",
+		Tier:  0,
+		Atoms: []string{`certified_pilot("lara")`},
+	}); err != nil {
+		t.Fatalf("AssertFact: %v", err)
+	}
+	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+		Shard: "pilot-zip",
+		Tier:  25,
+		Rules: []string{`can_fly(P) :- certified_pilot(P).`},
+	}); err != nil {
+		t.Fatalf("CommitRules: %v", err)
+	}
+	zipBytes, _, err := mem.ExportLawBookZip(ctx, "pilot-zip", nil)
+	if err != nil {
+		t.Fatalf("ExportLawBookZip: %v", err)
+	}
+	dir := t.TempDir()
+	origPath := filepath.Join(dir, "pilot-zip.zip")
+	if err := os.WriteFile(origPath, zipBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app, err := NewApp(mem, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+
+	// 1. Valid local .zip path with UNPROVABLE independent replay
+	res, err := app.toolbox.ExecVerifyJudge(ctx, MCPVerifyJudgeInput{
+		LawBookZipPath: origPath,
+		QueryAtom:      `can_fly("bob")`,
+	})
+	if err != nil {
+		t.Fatalf("ExecVerifyJudge(lawBookZipPath valid): %v", err)
+	}
+	raw, _ := json.Marshal(res)
+	if !strings.Contains(string(raw), `"ok":true`) || !strings.Contains(string(raw), `"UNPROVABLE"`) {
+		t.Fatalf("expected ok=true UNPROVABLE replay via lawBookZipPath, got %s", string(raw))
+	}
+
+	// 2. Non-operator remote caller MUST be blocked from reading local disk paths
+	remoteCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsOperator: false, CallerPubHex: "02" + strings.Repeat("a", 64), IsCapabilityBearer: true})
+	if _, err := app.toolbox.ExecVerifyJudge(remoteCtx, MCPVerifyJudgeInput{LawBookZipPath: origPath}); err == nil {
+		t.Fatal("SECURITY FAILURE: remote delegated caller was allowed to read local lawBookZipPath")
+	}
+
+	// 3. Non-.zip extension MUST be rejected
+	txtPath := filepath.Join(dir, "secret.json")
+	_ = os.WriteFile(txtPath, []byte(`{"secret":true}`), 0o600)
+	if _, err := app.toolbox.ExecVerifyJudge(ctx, MCPVerifyJudgeInput{LawBookZipPath: txtPath}); err == nil {
+		t.Fatal("SECURITY FAILURE: non-.zip file accepted by lawBookZipPath")
+	}
 }

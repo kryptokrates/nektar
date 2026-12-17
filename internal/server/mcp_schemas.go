@@ -95,6 +95,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"tokens":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 nektarr1.* tokens"},
 				"bundle":           map[string]any{"type": "object", "description": "Standalone .receipt.json AuditBundle"},
 				"lawBookZipBase64": map[string]any{"type": "string", "description": "Base64 signed .zip Law Book archive"},
+				"lawBookZipPath":   map[string]any{"type": "string", "description": "Local file path to signed .zip Law Book archive (preferred over base64)"},
 				"queryAtom":        map[string]any{"type": "string", "description": "Optional queryAtom for offline .zip UNPROVABLE replay"},
 			},
 		}

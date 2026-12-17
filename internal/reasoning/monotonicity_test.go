@@ -33,4 +33,29 @@ func TestR2LatticeMonotonicityBlocksHighTierProhibitions(t *testing.T) {
 	}); !errors.Is(err, ErrLatticeMonotonicityViolation) {
 		t.Fatalf("SECURITY FAILURE: expected ErrLatticeMonotonicityViolation for L25 forbid rule, got %v", err)
 	}
+
+	// Prefixed prohibition & revocation predicates MUST ALSO be blocked above L0 (Gauntlet T07 fix).
+	for _, badRule := range []string{
+		`forbid_tx(X) :- user(X).`,
+		`prohibit_buy(X, Y) :- user(X), item(Y).`,
+		`verboten(X) :- user(X).`,
+		`verboten_tx(X) :- user(X).`,
+		`revoked_fund(X) :- fund(X).`,
+	} {
+		if err := ValidateLatticeMonotonicity(80, nil, []string{badRule}); !errors.Is(err, ErrLatticeMonotonicityViolation) {
+			t.Fatalf("SECURITY FAILURE: expected ErrLatticeMonotonicityViolation for L80 rule %q, got %v", badRule, err)
+		}
+		if err := ValidateLatticeMonotonicity(0, nil, []string{badRule}); err != nil {
+			t.Fatalf("expected L0 rule %q to pass monotonicity, got %v", badRule, err)
+		}
+	}
+	for _, badAtom := range []string{
+		`forbid_tx("alice")`,
+		`revoked_fund("fund-alpha")`,
+		`verboten("bad-item")`,
+	} {
+		if err := ValidateLatticeMonotonicity(25, []string{badAtom}, nil); !errors.Is(err, ErrLatticeMonotonicityViolation) {
+			t.Fatalf("SECURITY FAILURE: expected ErrLatticeMonotonicityViolation for L25 atom %q, got %v", badAtom, err)
+		}
+	}
 }

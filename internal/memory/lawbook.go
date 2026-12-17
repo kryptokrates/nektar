@@ -898,9 +898,6 @@ func (s *Service) commitLawBookUnderLock(
 	}
 	if len(newAtoms) > 0 {
 		factsByTier[tier] = append(factsByTier[tier], newAtoms...)
-		for _, a := range newAtoms {
-			entriesByTier[tier] = append(entriesByTier[tier], buildABoxEntryForAtom(tier, a, ""))
-		}
 	}
 	if len(newRules) > 0 {
 		rulesByTier[tier] = append(rulesByTier[tier], newRules...)
@@ -946,7 +943,10 @@ func (s *Service) commitLawBookUnderLock(
 		return nil, nil, err
 	}
 
-	// 4. Update canonical ABoxRoot & RulesRoot commitment summary.
+	// 4. Update canonical ABoxRoot & RulesRoot commitment summary using the real committed HDP.
+	for _, a := range newAtoms {
+		entriesByTier[tier] = append(entriesByTier[tier], buildABoxEntryForAtom(tier, a, res.HDP))
+	}
 	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
 	if err != nil {
 		return nil, nil, err

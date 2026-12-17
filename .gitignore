@@ -60,3 +60,14 @@ site/verify/verifycore-full.wasm
 
 # Showcase / E2E output artifacts
 out/
+
+# OpenTofu / Terraform local artifacts & secret configs (never commit state or secrets)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+backend.hcl
+*.backend.hcl
+!*.backend.hcl.example

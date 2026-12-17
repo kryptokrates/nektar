@@ -6,16 +6,53 @@
 #
 # Usage:
 #   cd deploy/iac/gcp
-#   tofu init
+#   export TF_VAR_state_passphrase="<min-16-char-passphrase>"
+#   tofu init -backend-config=backend.hcl
 #   tofu apply -var="project_id=my-gcp-prod" -var="ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)"
 
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.8.0"
+
   required_providers {
     google = {
       source  = "hashicorp/google"
       version = "~> 6.12"
     }
+  }
+
+  backend "gcs" {
+    prefix = "nektar/gcp"
+  }
+
+  encryption {
+    key_provider "pbkdf2" "state" {
+      passphrase = var.state_passphrase
+    }
+
+    method "aes_gcm" "state" {
+      keys = key_provider.pbkdf2.state
+    }
+
+    state {
+      method   = method.aes_gcm.state
+      enforced = true
+    }
+
+    plan {
+      method   = method.aes_gcm.state
+      enforced = true
+    }
+  }
+}
+
+variable "state_passphrase" {
+  type        = string
+  sensitive   = true
+  description = "OpenTofu AES-GCM state encryption passphrase (>= 16 chars; pass via TF_VAR_state_passphrase)"
+
+  validation {
+    condition     = length(var.state_passphrase) >= 16
+    error_message = "state_passphrase must be at least 16 characters long."
   }
 }
 
@@ -293,7 +330,7 @@ resource "google_compute_instance" "overlay2" {
 
 output "overlay2_ipv4" {
   value       = google_compute_address.overlay2_ipv4.address
-  description = "Point A records for overlay2.nektar.run and testnet2.nektar.run here"
+  description = "GCP replica IPv4 (consumed by deploy/iac/dns for overlay2.nektar.run and testnet2.nektar.run)"
 }
 
 output "metrics_endpoints" {

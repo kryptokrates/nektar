@@ -461,7 +461,8 @@ func (w *SyncWorker) IncludeShard(shard string) error {
 	return w.saveConfigLocked()
 }
 
-// SetTransport switches sync transport mode ("ring" | "auto" | "blogs").
+// SetTransport switches sync transport mode ("auto" | "p2p" | "ring" | "blogs")
+// without tearing down already-connected direct P2P GASP sessions.
 func (w *SyncWorker) SetTransport(mode string) error {
 	norm := bstack.NormalizeSyncTransport(mode)
 	w.mu.Lock()
@@ -472,9 +473,6 @@ func (w *SyncWorker) SetTransport(mode string) error {
 	w.cfg.Transport = norm
 	err := w.saveConfigLocked()
 	w.mu.Unlock()
-	if err == nil {
-		w.restartLoops()
-	}
 	return err
 }
 

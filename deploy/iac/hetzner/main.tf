@@ -5,16 +5,54 @@
 #
 # Usage:
 #   cd deploy/iac/hetzner
-#   tofu init
+#   export HCLOUD_TOKEN="<hetzner-api-token>"
+#   export TF_VAR_state_passphrase="<min-16-char-passphrase>"
+#   tofu init -backend-config=backend.hcl
 #   tofu apply -var="ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)"
 
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.8.0"
+
   required_providers {
     hcloud = {
       source  = "hetznercloud/hcloud"
-      version = "~> 1.49"
+      version = "~> 1.54"
     }
+  }
+
+  backend "gcs" {
+    prefix = "nektar/hetzner"
+  }
+
+  encryption {
+    key_provider "pbkdf2" "state" {
+      passphrase = var.state_passphrase
+    }
+
+    method "aes_gcm" "state" {
+      keys = key_provider.pbkdf2.state
+    }
+
+    state {
+      method   = method.aes_gcm.state
+      enforced = true
+    }
+
+    plan {
+      method   = method.aes_gcm.state
+      enforced = true
+    }
+  }
+}
+
+variable "state_passphrase" {
+  type        = string
+  sensitive   = true
+  description = "OpenTofu AES-GCM state encryption passphrase (>= 16 chars; pass via TF_VAR_state_passphrase)"
+
+  validation {
+    condition     = length(var.state_passphrase) >= 16
+    error_message = "state_passphrase must be at least 16 characters long."
   }
 }
 
@@ -89,11 +127,10 @@ resource "hcloud_ssh_key" "operator" {
 }
 
 resource "hcloud_primary_ip" "ipv4" {
-  name          = "nektar-mainnet-ipv4"
-  datacenter    = "${var.location}-dc14"
-  type          = "ipv4"
-  assignee_type = "server"
-  auto_delete   = false
+  name        = "nektar-mainnet-ipv4"
+  location    = var.location
+  type        = "ipv4"
+  auto_delete = false
 }
 
 # Hypervisor firewall: ONLY 80/443 public; :18420/:18430/:18432 and /admin/* never leave loopback!
@@ -265,7 +302,12 @@ resource "hcloud_volume_attachment" "nektar_data_attach" {
 
 output "overlay1_ipv4" {
   value       = hcloud_primary_ip.ipv4.ip_address
-  description = "Point A records for nektar.run, overlay.nektar.run, and testnet.nektar.run here"
+  description = "Hetzner primary IPv4 (consumed by deploy/iac/dns for nektar.run, www, verify, overlay, and testnet)"
+}
+
+output "overlay1_ipv6" {
+  value       = hcloud_server.spine.ipv6_address
+  description = "Hetzner primary IPv6 (optional AAAA source for deploy/iac/dns)"
 }
 
 output "overlay1_data_device" {

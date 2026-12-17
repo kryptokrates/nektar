@@ -272,3 +272,45 @@ jobs:
         run: preflight scan ui --ci --format human --verbose
       - name: Preflight scan — Go repository root
         run: preflight scan . --ci --format human --verbose --skip vulnerability
+
+  iac-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.12
+          tofu_wrapper: false
+      - name: OpenTofu formatting check
+        run: tofu fmt -check -recursive deploy/iac
+      - name: OpenTofu validate all stacks (offline, zero credentials)
+        env:
+          TF_VAR_state_passphrase: ci-validation-only-dummy-passphrase
+        run: |
+          set -euo pipefail
+          for stack in bootstrap-state hetzner gcp dns; do
+            echo "=== Validating deploy/iac/$stack ==="
+            (cd "deploy/iac/$stack" && tofu init -backend=false -input=false && tofu validate)
+          done
+      - name: Verify Caddyfile hostnames match deploy/iac/dns/main.tf
+        run: |
+          set -euo pipefail
+          hosts="$(grep -hE '^[a-z0-9.-]+\.nektar\.run[[:space:]]*\{|^nektar\.run[[:space:]]*\{' \
+            deploy/iac/templates/Caddyfile.hetzner deploy/iac/templates/Caddyfile.gcp \
+            | awk '{print $1}' | sort -u)"
+          for fqdn in $hosts; do
+            if [ "$fqdn" = "nektar.run" ]; then
+              key="@"
+            else
+              key="${fqdn%.nektar.run}"
+            fi
+            if ! grep -qE "^[[:space:]]*\"${key}\"[[:space:]]*=" deploy/iac/dns/main.tf; then
+              echo "ERROR: Caddy hostname ${fqdn} (record key '${key}') missing from deploy/iac/dns/main.tf"
+              exit 1
+            fi
+          done
+          echo "All Caddy hostnames verified in deploy/iac/dns/main.tf:"
+          printf '%s\n' "$hosts"

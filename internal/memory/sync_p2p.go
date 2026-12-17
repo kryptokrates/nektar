@@ -233,8 +233,10 @@ func (a *syncP2PAdapter) ApplyIncomingEnvelope(ctx context.Context, senderPub, f
 	}
 	a.w.mu.Lock()
 	if a.w.cfg != nil {
-		a.w.cfg.UpsertDevice(env.DeviceID, env.DeviceLabel, senderPub, time.Now().Unix())
-		_ = a.w.saveConfigLocked()
+		prevLen := len(a.w.cfg.Devices)
+		if a.w.cfg.UpsertDevice(env.DeviceID, env.DeviceLabel, senderPub, time.Now().Unix()) && len(a.w.cfg.Devices) != prevLen {
+			_ = a.w.saveConfigLocked()
+		}
 	}
 	a.w.mu.Unlock()
 

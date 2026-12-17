@@ -98,7 +98,7 @@ type SyncWorker struct {
 	lastPullAt    int64
 	lastError     string
 	conflicts     []SyncConflict
-	suppressEcho  bool
+	suppressDepth atomic.Int32
 	parentCtx     context.Context
 	loopCancel    context.CancelFunc
 	loopWG        sync.WaitGroup
@@ -608,9 +608,7 @@ func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
 }
 
 func (w *SyncWorker) isEchoSuppressed() bool {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	return w.suppressEcho
+	return w.suppressDepth.Load() > 0
 }
 
 func (w *SyncWorker) runSSELoop(ctx context.Context) {
@@ -1228,14 +1226,8 @@ func (w *SyncWorker) markApplied(frameHash string) {
 }
 
 func (w *SyncWorker) applySyncedPolicy(ctx context.Context, name string, rules []string) {
-	w.mu.Lock()
-	w.suppressEcho = true
-	w.mu.Unlock()
-	defer func() {
-		w.mu.Lock()
-		w.suppressEcho = false
-		w.mu.Unlock()
-	}()
+	w.suppressDepth.Add(1)
+	defer w.suppressDepth.Add(-1)
 
 	dag, err := w.svc.CommitPolicy(ctx, CommitPolicyInput{Name: name, Rules: rules})
 	if err != nil {
@@ -1264,6 +1256,17 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 	if excluded {
 		return "", nil
 	}
+
+	// Skip if our local main branch is already at env.HeadCommit!
+	if env.HeadCommit != "" {
+		if br, bErr := w.svc.DB().GetMemBranch(shard, "main"); bErr == nil && br.HeadCommit == env.HeadCommit {
+			return "", nil
+		}
+	}
+
+	// Suppress EventBus echo while applying a remote capsule so we never ping-pong imported commits back!
+	w.suppressDepth.Add(1)
+	defer w.suppressDepth.Add(-1)
 
 	var capRaw []byte
 	var err error

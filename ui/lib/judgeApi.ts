@@ -44,7 +44,7 @@ export interface LawBookFactItem {
   annotation?: string
 }
 
-export interface RuleConditionExplanation {
+interface RuleConditionExplanation {
   kind: 'fact' | 'comparison' | 'negation' | 'recursive' | 'aggregation' | string
   summary: string
   raw: string
@@ -64,7 +64,7 @@ export interface RuleExplanation {
   language: string
 }
 
-export interface PackParamSpec {
+interface PackParamSpec {
   key: string
   label: string
   kind: 'string' | 'integer' | 'enum'
@@ -75,7 +75,7 @@ export interface PackParamSpec {
   description?: string
 }
 
-export interface PackSelfTestOutcome {
+interface PackSelfTestOutcome {
   label: string
   queryAtom: string
   expected: 'PROVEN' | 'DENIED' | 'UNPROVABLE'
@@ -1026,7 +1026,7 @@ export const installPackFromHub = (hubUrl: string, packId: string, shard?: strin
     body: JSON.stringify({ hubUrl, packId, shard: shard || undefined })
   })
 
-export interface HubQueryCapability {
+interface HubQueryCapability {
   predicate: string
   arity: number
   argNames?: string[]
@@ -1035,7 +1035,7 @@ export interface HubQueryCapability {
   plainSummary: string
 }
 
-export interface HubExpectedVerdictSpec {
+interface HubExpectedVerdictSpec {
   label: string
   queryAtom: string
   prohibitionQueryAtom?: string
@@ -1043,7 +1043,7 @@ export interface HubExpectedVerdictSpec {
   note?: string
 }
 
-export interface HubRulebookServiceOffer {
+interface HubRulebookServiceOffer {
   schema: string
   id: string
   title: string
@@ -1100,22 +1100,6 @@ export const discoverHubOffers = (hubUrl?: string) =>
   reqJSON<{ ok: boolean; hubs: string[]; count: number; offers: HubDiscoveredOffer[] }>(
     hubUrl ? `/v1/offers/discover?hubUrl=${encodeURIComponent(hubUrl)}` : '/v1/offers/discover'
   )
-
-export const publishHubServiceOffer = (payload: {
-  hubUrl?: string
-  offerId?: string
-  shard: string
-  title: string
-  summary: string
-  adjudicateUrl?: string
-  maxPublicTier?: number
-  verdictPriceSats: number
-  aboxMode?: 'pinned' | 'anchored_tip'
-}) =>
-  reqJSON<{ ok: boolean; offer: HubRulebookServiceOffer }>('/v1/offers/publish', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  })
 
 export const queryPaidHubOffer = (payload: {
   hubUrl: string

@@ -2,14 +2,8 @@ package memory
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -38,6 +33,7 @@ const (
 	syncPushDebounce       = 250 * time.Millisecond
 	syncPollFallbackPeriod = 60 * time.Second
 	syncMaxBackoff         = 30 * time.Second
+	syncPullPageLimit      = 32
 )
 
 // SyncConflict records an offline concurrent edit conflict quarantined cleanly on a separate branch.
@@ -111,6 +107,7 @@ type SyncWorker struct {
 	p2pConfig     *p2pgasp.MeshConfig
 	p2pMesh       *p2pgasp.Mesh
 	hubBytesSent  atomic.Uint64
+	chunkAsm      *bstack.SyncChunkAssembler
 	pullMu        sync.Mutex
 	applyMu       sync.Mutex
 	persistMu     sync.Mutex
@@ -132,6 +129,15 @@ func NewSyncWorker(svc *Service, defaultHubs func() []string, onEvent func(kind 
 		cp.ResponseHeaderTimeout = 15 * time.Second
 		sseCli = &http.Client{Transport: cp, Timeout: 0}
 	}
+	stagingDir := ""
+	if svc != nil && svc.DB() != nil {
+		if dbPath := strings.TrimSpace(svc.DB().FilePath()); dbPath != "" && dbPath != ":memory:" {
+			stagingDir = filepath.Join(filepath.Dir(dbPath), "sync-staging")
+		}
+	}
+	chunkAsm := bstack.NewSyncChunkAssembler(stagingDir)
+	chunkAsm.PruneStale(24 * time.Hour)
+
 	w := &SyncWorker{
 		svc:             svc,
 		defaultHub:      defaultHubs,
@@ -143,6 +149,7 @@ func NewSyncWorker(svc *Service, defaultHubs func() []string, onEvent func(kind 
 		persistCh:       make(chan struct{}, 1),
 		httpClient:      httpCli,
 		sseClient:       sseCli,
+		chunkAsm:        chunkAsm,
 	}
 	w.loadConfig()
 	return w
@@ -951,7 +958,6 @@ func (w *SyncWorker) pushShardDelta(ctx context.Context, shard string) (bool, er
 	lastPushed := w.cfg.LastPushedCommit[shard]
 	devID := w.cfg.LocalDeviceID
 	devLabel := w.cfg.LocalLabel
-	hubs := append([]string(nil), w.cfg.HubURLs...)
 	w.mu.RUnlock()
 
 	br, _ := w.svc.DB().GetMemBranch(shard, "main")
@@ -971,31 +977,24 @@ func (w *SyncWorker) pushShardDelta(ctx context.Context, shard string) (bool, er
 		return false, nil
 	}
 
-	env := bstack.SyncDeltaEnvelope{
-		Kind:         "shard_delta",
-		WriterPub:    w.svc.Chain().IdentityPubHex(),
-		DeviceID:     devID,
-		DeviceLabel:  devLabel,
-		Shard:        shard,
-		Branch:       "main",
-		BaseCommit:   expRes.BaseCommit,
-		HeadCommit:   expRes.HeadCommit,
-		DomainsByHDP: domains,
-		SentAt:       time.Now().Unix(),
-	}
-	if len(rawCap) <= bstack.MaxInlineOwnerSyncCapsuleBytes {
-		env.CapsuleB64 = base64.StdEncoding.EncodeToString(rawCap)
-	} else {
-		chirpURL, shaHex, keyB64, uErr := w.uploadEncryptedChirpOverflow(ctx, hubs, rawCap)
-		if uErr != nil {
-			return false, fmt.Errorf("sync chirp overflow %s: %w", shard, uErr)
-		}
-		env.ChirpURL = chirpURL
-		env.ChirpSHA256 = shaHex
-		env.ChirpKeyB64 = keyB64
+	// Single unified chunked streaming path for every size (500 B -> 1 chunk; 32 MiB -> N chunks):
+	// zero 180 KiB cliff, zero CHIRP overflow, identical wire format over Direct P2P QUIC and Hub Mailboxes.
+	chunks, transferID, totalBytes, err := bstack.EncodeSyncShardChunks(bstack.SyncDeltaEnvelope{
+		Kind:        "shard_delta",
+		WriterPub:   w.svc.Chain().IdentityPubHex(),
+		DeviceID:    devID,
+		DeviceLabel: devLabel,
+		Shard:       shard,
+		Branch:      "main",
+		BaseCommit:  expRes.BaseCommit,
+		HeadCommit:  expRes.HeadCommit,
+		SentAt:      time.Now().Unix(),
+	}, domains, rawCap)
+	if err != nil {
+		return false, fmt.Errorf("sync chunk %s: %w", shard, err)
 	}
 
-	if err := w.pushEnvelope(ctx, env); err != nil {
+	if err := w.pushEnvelopeBatch(ctx, chunks, transferID, totalBytes); err != nil {
 		return false, err
 	}
 	w.mu.Lock()
@@ -1065,6 +1064,13 @@ func (w *SyncWorker) pushDeviceHello(ctx context.Context) error {
 }
 
 func (w *SyncWorker) pushEnvelope(ctx context.Context, env bstack.SyncDeltaEnvelope) error {
+	return w.pushEnvelopeBatch(ctx, []bstack.SyncDeltaEnvelope{env}, "", 0)
+}
+
+func (w *SyncWorker) pushEnvelopeBatch(ctx context.Context, envs []bstack.SyncDeltaEnvelope, transferID string, totalBytes int) error {
+	if len(envs) == 0 {
+		return nil
+	}
 	w.mu.RLock()
 	if w.cfg == nil || w.cfg.GroupID == "" {
 		w.mu.RUnlock()
@@ -1078,7 +1084,7 @@ func (w *SyncWorker) pushEnvelope(ctx context.Context, env bstack.SyncDeltaEnvel
 
 	// Step 1: Direct-first Device-to-Device P2P GASP over QUIC (0 sats, 0 bytes on Hub!).
 	if mesh != nil {
-		delivered, allReached, _ := mesh.BroadcastEnvelope(ctx, env)
+		delivered, allReached, _ := mesh.BroadcastEnvelopes(ctx, envs)
 		if transport == bstack.SyncTransportP2P {
 			// Strictly zero-Hub mode: never push data frames to Hub mailbox; sleeping peers converge
 			// asynchronously via GASP_DIGEST as soon as they reconnect.
@@ -1098,18 +1104,18 @@ func (w *SyncWorker) pushEnvelope(ctx context.Context, env bstack.SyncDeltaEnvel
 		return errors.New("sync: no Hub configured")
 	}
 
+	wires := make([][]byte, len(envs))
 	w.mu.RLock()
-	wire, err := w.cfg.SealSyncEnvelope(env)
+	for i, env := range envs {
+		wire, err := w.cfg.SealSyncEnvelope(env)
+		if err != nil {
+			w.mu.RUnlock()
+			return err
+		}
+		wires[i] = wire
+	}
 	w.mu.RUnlock()
-	if err != nil {
-		return err
-	}
 
-	reqBody := hub.SyncRingPushRequest{
-		GroupTag:      groupTag,
-		WriterPub:     w.svc.Chain().IdentityPubHex(),
-		CiphertextB64: base64.StdEncoding.EncodeToString(wire),
-	}
 	af := w.authFetch()
 	if af == nil {
 		return errors.New("sync: BRC-104 wallet unavailable")
@@ -1117,25 +1123,115 @@ func (w *SyncWorker) pushEnvelope(ctx context.Context, env bstack.SyncDeltaEnvel
 
 	var lastErr error
 	for _, hURL := range hubs {
-		pRes, pErr := w.postSyncPush(ctx, af, hURL, reqBody)
-		if pErr == nil {
-			w.hubBytesSent.Add(uint64(len(wire)))
-			w.mu.Lock()
-			w.activeHub = hURL
-			if w.cfg != nil {
-				// Only advance cursor on our own push if strictly contiguous (prevents skipping unseen peer frames!).
-				if pRes.Seq == w.cfg.LastPulledSeq[hURL]+1 {
-					w.cfg.LastPulledSeq[hURL] = pRes.Seq
-				}
-				w.cfg.MarkFrameApplied(pRes.FrameHash, time.Now().Unix())
-				_ = w.saveConfigLocked()
-			}
-			w.mu.Unlock()
+		if pErr := w.pushChunksToHub(ctx, af, hURL, groupTag, transferID, totalBytes, wires); pErr == nil {
 			return nil
+		} else {
+			lastErr = pErr
 		}
-		lastErr = pErr
 	}
 	return lastErr
+}
+
+func (w *SyncWorker) pushChunksToHub(
+	ctx context.Context,
+	af *authhttp.AuthFetch,
+	hubURL, groupTag, transferID string,
+	totalBytes int,
+	wires [][]byte,
+) error {
+	ticket := ""
+	if len(wires) > 1 && transferID != "" && totalBytes > 0 {
+		t, err := w.requestHubTransferTicket(ctx, af, hubURL, groupTag, transferID, len(wires), totalBytes)
+		if err != nil {
+			return err
+		}
+		ticket = t
+	}
+	writerPub := w.svc.Chain().IdentityPubHex()
+	for i, wire := range wires {
+		reqBody := hub.SyncRingPushRequest{
+			GroupTag:       groupTag,
+			WriterPub:      writerPub,
+			TransferID:     transferID,
+			TransferTicket: ticket,
+			SuppressWakeup: i < len(wires)-1,
+			CiphertextB64:  base64.StdEncoding.EncodeToString(wire),
+		}
+		pRes, pErr := w.postSyncPush(ctx, af, hubURL, reqBody)
+		if pErr != nil {
+			return pErr
+		}
+		w.hubBytesSent.Add(uint64(len(wire)))
+		w.mu.Lock()
+		w.activeHub = hubURL
+		if w.cfg != nil {
+			if pRes.Seq == w.cfg.LastPulledSeq[hubURL]+1 {
+				w.cfg.LastPulledSeq[hubURL] = pRes.Seq
+			}
+			w.cfg.MarkFrameApplied(pRes.FrameHash, time.Now().Unix())
+			if i == len(wires)-1 {
+				_ = w.saveConfigLocked()
+			}
+		}
+		w.mu.Unlock()
+	}
+	return nil
+}
+
+func (w *SyncWorker) requestHubTransferTicket(
+	ctx context.Context,
+	af *authhttp.AuthFetch,
+	hubURL, groupTag, transferID string,
+	chunkCount, totalBytes int,
+) (string, error) {
+	u := strings.TrimRight(hubURL, "/") + "/v1/sync/transfer"
+	reqObj := hub.SyncTransferRequest{
+		GroupTag:   groupTag,
+		TransferID: transferID,
+		ChunkCount: chunkCount,
+		TotalBytes: totalBytes,
+	}
+	for attempt := range 2 {
+		body, err := json.Marshal(reqObj)
+		if err != nil {
+			return "", err
+		}
+		resp, err := af.Fetch(ctx, u, &authhttp.SimplifiedFetchRequestOptions{
+			Method:  http.MethodPost,
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    body,
+		})
+		if err != nil {
+			return "", fmt.Errorf("sync transfer %s: %w", hubURL, err)
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		_ = resp.Body.Close()
+
+		// Backward compatibility: older Hubs without /v1/sync/transfer gracefully fall back to per-chunk push.
+		if resp.StatusCode == http.StatusNotFound {
+			return "", nil
+		}
+		if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusOK {
+			var out hub.SyncTransferResponse
+			if err := json.Unmarshal(raw, &out); err != nil {
+				return "", err
+			}
+			return out.TransferTicket, nil
+		}
+		if resp.StatusCode == http.StatusTooManyRequests && attempt == 0 {
+			var powResp struct {
+				PowChallenge string `json:"powChallenge"`
+			}
+			if json.Unmarshal(raw, &powResp) == nil && powResp.PowChallenge != "" {
+				if sol, sErr := core.SolvePoW(powResp.PowChallenge); sErr == nil && sol != "" {
+					reqObj.PoW = sol
+					continue
+				}
+			}
+		}
+		return "", fmt.Errorf("sync transfer %s: HTTP %d: %s", hubURL, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return "", fmt.Errorf("sync transfer %s: retries exhausted", hubURL)
 }
 
 func (w *SyncWorker) postSyncPush(ctx context.Context, af *authhttp.AuthFetch, hubURL string, reqBody hub.SyncRingPushRequest) (hub.SyncRingPushResponse, error) {
@@ -1208,7 +1304,7 @@ func (w *SyncWorker) pullCatchUp(ctx context.Context) (pullBatchSummary, error) 
 }
 
 func (w *SyncWorker) fetchSyncPullPage(ctx context.Context, af *authhttp.AuthFetch, hubURL, groupTag string, since uint64) (hub.SyncRingPullResponse, error) {
-	u := fmt.Sprintf("%s/v1/sync/pull?tag=%s&since=%d&limit=64", strings.TrimRight(hubURL, "/"), url.QueryEscape(groupTag), since)
+	u := fmt.Sprintf("%s/v1/sync/pull?tag=%s&since=%d&limit=%d", strings.TrimRight(hubURL, "/"), url.QueryEscape(groupTag), since, syncPullPageLimit)
 	resp, fErr := af.Fetch(ctx, u, &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
 	if fErr != nil {
 		return hub.SyncRingPullResponse{}, fmt.Errorf("sync pull %s: %w", hubURL, fErr)
@@ -1344,7 +1440,7 @@ func (w *SyncWorker) pullCatchUpFromHubSerialized(ctx context.Context, hubURL st
 		}
 
 		w.recordPullSuccess(hubURL, maxSeq)
-		if len(pRes.Frames) < 64 {
+		if len(pRes.Frames) < syncPullPageLimit {
 			return sum, helloReceived, nil
 		}
 	}
@@ -1430,19 +1526,17 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 	endSync := w.beginShardSync(shard)
 	defer endSync()
 
-	var capRaw []byte
-	var err error
-	if env.CapsuleB64 != "" {
-		capRaw, err = base64.StdEncoding.DecodeString(env.CapsuleB64)
-	} else if env.ChirpURL != "" && env.ChirpKeyB64 != "" {
-		capRaw, err = w.downloadEncryptedChirpOverflow(ctx, env.ChirpURL, env.ChirpSHA256, env.ChirpKeyB64)
+	domains, capRaw, complete, err := w.chunkAsm.Accept(env)
+	if err != nil {
+		w.setLastError(fmt.Sprintf("sync assemble %s: %v", shard, err))
+		return "", nil
 	}
-	if err != nil || len(capRaw) == 0 {
-		w.setLastError(fmt.Sprintf("sync fetch capsule %s: %v", shard, err))
+	if !complete {
+		// Multi-chunk transfer still arriving; chunk persisted cleanly in sync-staging.
 		return "", nil
 	}
 
-	impRes, err := w.svc.ImportOwnerSyncCapsule(ctx, capRaw, shard, env.DomainsByHDP)
+	impRes, err := w.svc.ImportOwnerSyncCapsule(ctx, capRaw, shard, domains)
 	if err != nil {
 		c := SyncConflict{Shard: shard, Reason: err.Error(), OccurredAt: time.Now().Unix()}
 		w.rememberRejectedCommit(shard, env.HeadCommit, c.Reason)
@@ -1530,94 +1624,4 @@ func (w *SyncWorker) setLastError(msg string) {
 	w.mu.Lock()
 	w.lastError = msg
 	w.mu.Unlock()
-}
-
-func (w *SyncWorker) uploadEncryptedChirpOverflow(ctx context.Context, hubs []string, plainCap []byte) (chirpURL, shaHex, keyB64 string, err error) {
-	var key [32]byte
-	if _, err := rand.Read(key[:]); err != nil {
-		return "", "", "", err
-	}
-	blk, err := aes.NewCipher(key[:])
-	if err != nil {
-		return "", "", "", err
-	}
-	gcm, err := cipher.NewGCM(blk)
-	if err != nil {
-		return "", "", "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", "", "", err
-	}
-	enc := make([]byte, 0, len(nonce)+len(plainCap)+gcm.Overhead())
-	enc = append(enc, nonce...)
-	enc = append(enc, gcm.Seal(nil, nonce, plainCap, []byte("nektar-sync-chirp-v1"))...)
-	sum := sha256.Sum256(enc)
-	shaHex = hex.EncodeToString(sum[:])
-	keyB64 = base64.StdEncoding.EncodeToString(key[:])
-
-	var lastErr error
-	for _, hURL := range hubs {
-		upURL := strings.TrimRight(hURL, "/") + "/chirp/v1/uploads/" + shaHex
-		req, rErr := http.NewRequestWithContext(ctx, http.MethodPut, upURL, bytes.NewReader(enc))
-		if rErr != nil {
-			lastErr = rErr
-			continue
-		}
-		req.Header.Set("Content-Type", "application/octet-stream")
-		resp, dErr := w.httpClient.Do(req)
-		if dErr != nil {
-			lastErr = dErr
-			continue
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			return strings.TrimRight(hURL, "/") + "/chirp/v1/objects/" + shaHex, shaHex, keyB64, nil
-		}
-		lastErr = fmt.Errorf("chirp upload %s: HTTP %d", hURL, resp.StatusCode)
-	}
-	if lastErr == nil {
-		lastErr = errors.New("no Hub available for CHIRP overflow upload")
-	}
-	return "", "", "", lastErr
-}
-
-func (w *SyncWorker) downloadEncryptedChirpOverflow(ctx context.Context, objURL, expectedSHA, keyB64 string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, objURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := w.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("chirp download: HTTP %d", resp.StatusCode)
-	}
-	enc, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(enc)
-	if expectedSHA != "" && !strings.EqualFold(hex.EncodeToString(sum[:]), expectedSHA) {
-		return nil, errors.New("chirp overflow sha256 mismatch")
-	}
-	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(keyB64))
-	if err != nil || len(key) != 32 {
-		return nil, errors.New("chirp overflow invalid key")
-	}
-	blk, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(blk)
-	if err != nil {
-		return nil, err
-	}
-	if len(enc) <= gcm.NonceSize() {
-		return nil, errors.New("chirp overflow truncated")
-	}
-	return gcm.Open(nil, enc[:gcm.NonceSize()], enc[gcm.NonceSize():], []byte("nektar-sync-chirp-v1"))
 }

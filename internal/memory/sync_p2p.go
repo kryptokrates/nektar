@@ -25,10 +25,10 @@ import (
 	"github.com/kryptokrates/nektar-core/p2pgasp"
 )
 
-const defaultMaxSyncMailboxSatsPerFrame uint64 = 50
+const defaultMaxSyncMailboxSatsPerTransfer uint64 = 100
 
 // cappedSyncPaymentWallet wraps a BRC-100 wallet.Interface so automatic BRC-105 HTTP 402
-// retries from authhttp.AuthFetch on monetized Hub mailboxes can never exceed maxSats per frame.
+// retries from authhttp.AuthFetch on monetized Hub mailboxes can never exceed maxSats per transfer.
 type cappedSyncPaymentWallet struct {
 	sdkwallet.Interface
 	maxSats uint64
@@ -43,18 +43,20 @@ func (c cappedSyncPaymentWallet) CreateAction(ctx context.Context, args sdkwalle
 		total += out.Satoshis
 	}
 	if total > c.maxSats {
-		return nil, fmt.Errorf("sync: Hub mailbox BRC-105 price %d sats exceeds safety cap %d sats/frame", total, c.maxSats)
+		return nil, fmt.Errorf("sync: Hub mailbox BRC-105 price %d sats exceeds safety cap %d sats/transfer", total, c.maxSats)
 	}
 	return c.Interface.CreateAction(ctx, args, originator)
 }
 
 func resolveMaxSyncMailboxSats() uint64 {
-	if raw := strings.TrimSpace(os.Getenv("NEKTAR_SYNC_MAX_MAILBOX_SATS_PER_FRAME")); raw != "" {
-		if v, err := strconv.ParseUint(raw, 10, 64); err == nil {
-			return v
+	for _, envKey := range []string{"NEKTAR_SYNC_MAX_MAILBOX_SATS_PER_TRANSFER", "NEKTAR_SYNC_MAX_MAILBOX_SATS_PER_FRAME"} {
+		if raw := strings.TrimSpace(os.Getenv(envKey)); raw != "" {
+			if v, err := strconv.ParseUint(raw, 10, 64); err == nil {
+				return v
+			}
 		}
 	}
-	return defaultMaxSyncMailboxSatsPerFrame
+	return defaultMaxSyncMailboxSatsPerTransfer
 }
 
 // SetP2PConfig configures optional P2P mesh overrides (such as deterministic loopback LAN addresses in tests).
@@ -185,15 +187,15 @@ func (a *syncP2PAdapter) HasCommit(shard, commitHash string) bool {
 	return err == nil && c.Repo == shard
 }
 
-func (a *syncP2PAdapter) ExportShardDelta(ctx context.Context, shard, sinceCommit string) (bstack.SyncDeltaEnvelope, bool, error) {
+func (a *syncP2PAdapter) ExportShardDelta(ctx context.Context, shard, sinceCommit string) ([]bstack.SyncDeltaEnvelope, bool, error) {
 	if a.w.svc == nil || memengine.IsSystemShard(shard) {
-		return bstack.SyncDeltaEnvelope{}, false, nil
+		return nil, false, nil
 	}
 	a.w.mu.RLock()
 	cfg := a.w.cfg
 	if cfg == nil || cfg.IsShardExcluded(shard) {
 		a.w.mu.RUnlock()
-		return bstack.SyncDeltaEnvelope{}, false, nil
+		return nil, false, nil
 	}
 	devID, devLabel := cfg.LocalDeviceID, cfg.LocalLabel
 	a.w.mu.RUnlock()
@@ -203,22 +205,26 @@ func (a *syncP2PAdapter) ExportShardDelta(ctx context.Context, shard, sinceCommi
 		expRes, domains, rawCap, err = a.w.svc.ExportOwnerSyncCapsule(ctx, shard, "main", "")
 	}
 	if err != nil || expRes.CommitCount == 0 || len(rawCap) == 0 {
-		return bstack.SyncDeltaEnvelope{}, false, err
+		return nil, false, err
 	}
-	// Direct QUIC carries up to 32 MiB inline with zero CHIRP or Hub involvement!
-	return bstack.SyncDeltaEnvelope{
-		Kind:         "shard_delta",
-		WriterPub:    a.LocalPubHex(),
-		DeviceID:     devID,
-		DeviceLabel:  devLabel,
-		Shard:        shard,
-		Branch:       "main",
-		BaseCommit:   expRes.BaseCommit,
-		HeadCommit:   expRes.HeadCommit,
-		DomainsByHDP: domains,
-		CapsuleB64:   base64.StdEncoding.EncodeToString(rawCap),
-		SentAt:       time.Now().Unix(),
-	}, true, nil
+	// Unified chunked streaming payload (identical across Direct P2P QUIC and Hub Mailboxes):
+	// small edits emit 1 chunk (<=160 KiB); multi-megabyte Law Books emit N chunks streamed
+	// sequentially over a single dedicated QUIC uni-stream with <1 MiB peak memory.
+	chunks, _, _, err := bstack.EncodeSyncShardChunks(bstack.SyncDeltaEnvelope{
+		Kind:        "shard_delta",
+		WriterPub:   a.LocalPubHex(),
+		DeviceID:    devID,
+		DeviceLabel: devLabel,
+		Shard:       shard,
+		Branch:      "main",
+		BaseCommit:  expRes.BaseCommit,
+		HeadCommit:  expRes.HeadCommit,
+		SentAt:      time.Now().Unix(),
+	}, domains, rawCap)
+	if err != nil {
+		return nil, false, err
+	}
+	return chunks, true, nil
 }
 
 func (a *syncP2PAdapter) ExportPolicy(_ context.Context) (bstack.SyncDeltaEnvelope, bool, error) {

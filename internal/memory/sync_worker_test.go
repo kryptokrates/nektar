@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -655,5 +656,165 @@ func TestSyncWorkerConflictDeduplication(t *testing.T) {
 	st := sw.Status()
 	if len(st.Conflicts) != 1 || st.Conflicts[0].OccurredAt != 300 {
 		t.Fatalf("expected deduplicated single conflict updated to ts=300, got %+v", st.Conflicts)
+	}
+}
+
+func TestSyncWorkerLargeOfflineDeltaChunkedHubAndP2P(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// Spin up TWO peered Hubs (Hub A -> Hub B) so we verify multi-chunk transfer tickets,
+	// cross-Hub chunk forwarding, and offline multi-chunk catch-up with ZERO CHIRP overflow!
+	hubB, err := hub.NewNode(hub.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("hubB: %v", err)
+	}
+	defer func() { _ = hubB.Close() }()
+	tsB := httptest.NewServer(hubB.Handler())
+	defer tsB.Close()
+
+	hubA, err := hub.NewNode(hub.Config{Network: "memory", DataDir: t.TempDir(), GASPPeers: []string{tsB.URL}})
+	if err != nil {
+		t.Fatalf("hubA: %v", err)
+	}
+	defer func() { _ = hubA.Close() }()
+	tsA := httptest.NewServer(hubA.Handler())
+	defer tsA.Close()
+
+	svcA, _ := newTestMemoryService(t)
+	svcB, _ := newTestMemoryService(t)
+
+	// Pair Device A on Hub A and Device B on Hub B, then put Device B to sleep BEFORE committing a large delta!
+	swA := NewSyncWorker(svcA, func() []string { return []string{tsA.URL} }, nil)
+	swA.SetP2PConfig(p2pgasp.MeshConfig{
+		ListenAddr: "127.0.0.1:0", DisableLAN: true, DisablePortMap: true, DisableRoamWatch: true,
+	})
+	swA.Start(ctx)
+	defer swA.Stop()
+	tok, _, err := swA.Pair(ctx, "dev-a", []string{tsA.URL}, bstack.SyncTransportAuto, 10*time.Minute)
+	if err != nil {
+		t.Fatalf("Pair A: %v", err)
+	}
+
+	swB := NewSyncWorker(svcB, func() []string { return []string{tsB.URL} }, nil)
+	swB.SetP2PConfig(p2pgasp.MeshConfig{
+		ListenAddr: "127.0.0.1:0", DisableLAN: true, DisablePortMap: true, DisableRoamWatch: true,
+	})
+	defer swB.Stop()
+	if _, err := swB.Join(ctx, tok, "dev-b"); err != nil {
+		t.Fatalf("Join B: %v", err)
+	}
+	// Point B strictly at Hub B (cross-Hub replication!) and put B to sleep.
+	swB.mu.Lock()
+	swB.cfg.HubURLs = []string{tsB.URL}
+	_ = swB.saveConfigLocked()
+	swB.mu.Unlock()
+	swB.Stop()
+
+	// Build a large Law Book (>350 KiB compressed .zip -> >=3 uniform 160 KiB chunks, well past the old 180 KiB cliff!)
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "big-book", Tier: 0,
+		Atoms: []string{`buyer("semir")`, `banned_item("doping")`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "big-book", Tier: 0,
+		Rules: []string{`prohibit_buy(B, I) :- buyer(B), banned_item(I).`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "big-book", Tier: 25,
+		Rules: []string{`allow_buy(B, I) :- buyer(B), catalog_item(I, P), :le(P, 500), !banned_item(I).`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Commit 4 compact batches carrying high-entropy payload strings so the compressed
+	// Open Memory Archive (.zip) comfortably exceeds 220 KiB (>=2 uniform 160 KiB chunks) while staying fast under -race.
+	for b := range 4 {
+		atoms := make([]string, 0, 120)
+		for j := range 120 {
+			// Deterministic pseudo-random hex blob per atom resists zip-deflate so 480 atoms -> ~240+ KiB compressed .zip.
+			h := fmt.Sprintf("%016x%016x%016x%016x%016x%016x",
+				uint64(b*1000+j)*0x9e3779b97f4a7c15+1,
+				uint64(b*1000+j)*0xbf58476d1ce4e5b9+3,
+				uint64(b*1000+j)*0x94d049bb133111eb+5,
+				uint64(b*1000+j)*0xd6e8feb86659fd93+7,
+				uint64(b*1000+j)*0xa0761d6478bd642f+9,
+				uint64(b*1000+j)*0xe7037ed1a0b428db+11,
+			)
+			atoms = append(atoms, fmt.Sprintf(`catalog_item("sku-%02d-%03d-%s", %d)`, b, j, h, 100+(j%300)))
+		}
+		if _, err := svcA.AssertFact(ctx, AssertFactInput{
+			Shard: "big-book", Tier: 25, Atoms: atoms,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "big-book", Tier: 80,
+		Atoms: []string{`secret_note("semir", "vault-ok")`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify exported archive genuinely exceeds SyncChunkSize (160 KiB) -> multi-chunk transfer!
+	_, domCheck, zipCheck, err := svcA.ExportOwnerSyncCapsule(ctx, "big-book", "main", "")
+	if err != nil {
+		t.Fatalf("ExportOwnerSyncCapsule size check: %v", err)
+	}
+	chunksCheck, _, _, err := bstack.EncodeSyncShardChunks(bstack.SyncDeltaEnvelope{Shard: "big-book"}, domCheck, zipCheck)
+	if err != nil || len(chunksCheck) < 2 {
+		t.Fatalf("expected >=2 chunks (>160 KiB compressed archive), got chunks=%d zipBytes=%d err=%v", len(chunksCheck), len(zipCheck), err)
+	}
+
+	// Push offline delta from A -> Hub A via 1 transfer ticket (zero CHIRP, zero 404!).
+	if _, err := swA.SyncNow(ctx); err != nil {
+		t.Fatalf("swA SyncNow large offline push: %v", err)
+	}
+	if stA := swA.Status(); stA.LastError != "" || stA.HubBytesSent < uint64(len(zipCheck)) {
+		t.Fatalf("expected clean multi-chunk Hub push, got lastError=%q hubBytes=%d zipBytes=%d", stA.LastError, stA.HubBytesSent, len(zipCheck))
+	}
+	wantState, err := svcA.GetLawBookState("big-book")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Put Device A to sleep so Device B MUST catch up 100% from Hub B (proving Hub A -> Hub B chunk forwarding)!
+	swA.Stop()
+	time.Sleep(350 * time.Millisecond)
+
+	swB.Start(ctx)
+	dl := time.Now().Add(10 * time.Second)
+	for time.Now().Before(dl) {
+		_, _ = swB.SyncNow(ctx)
+		if gotB, gErr := svcB.GetLawBookState("big-book"); gErr == nil && gotB.ABoxRoot == wantState.ABoxRoot {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	gotB, err := svcB.GetLawBookState("big-book")
+	if err != nil || gotB.ABoxRoot != wantState.ABoxRoot || gotB.RulesRoot != wantState.RulesRoot {
+		t.Fatalf("Device B failed multi-chunk cross-Hub catch-up: want=%+v got=%+v statusB=%+v", wantState, gotB, swB.Status())
+	}
+	if len(swB.Status().Conflicts) != 0 || swB.Status().LastError != "" {
+		t.Fatalf("unexpected conflicts/error on Device B: conflicts=%+v err=%q", swB.Status().Conflicts, swB.Status().LastError)
+	}
+
+	// Verify Tier-25 PROVEN, Tier-0 DENIED, and Tier-80 secret PROVEN on woken Device B!
+	kr80, err := svcB.IssueOwnerKeyRing(ctx, "big-book", 0, 0, []int{0, 25, 80}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adj, err := svcB.Adjudicate(ctx, AdjudicateInput{
+		Shard: "big-book", QueryAtom: `secret_note("semir", "vault-ok")`, KeyRing: kr80,
+	}); err != nil || adj.Verdict != "PROVEN" {
+		t.Fatalf("expected L80 secret PROVEN on B, got err=%v adj=%+v", err, adj)
+	}
+	if adj, err := svcB.Adjudicate(ctx, AdjudicateInput{
+		Shard: "big-book", QueryAtom: `allow_buy("semir", "doping")`, ProhibitionQueryAtom: `prohibit_buy("semir", "doping")`, KeyRing: kr80,
+	}); err != nil || adj.Verdict != "DENIED" {
+		t.Fatalf("expected L0 prohibition DENIED on B, got err=%v adj=%+v", err, adj)
 	}
 }

@@ -455,6 +455,16 @@ func writeCapabilityAuthErr(w http.ResponseWriter, err error) {
 	writeErr(w, http.StatusBadRequest, err)
 }
 
+func (a *App) lookupPublishedOfferPolicy(ctx context.Context, shard string) (*memory.PublishedOfferPolicy, bool) {
+	if a == nil || a.mem == nil {
+		return nil, false
+	}
+	if meta, ok := offerTunnelMetaFromContext(ctx); ok {
+		return a.mem.GetPublishedOfferPolicyForTunnel(meta.HubHost, meta.OfferID, shard)
+	}
+	return a.mem.GetPublishedOfferPolicy(shard)
+}
+
 func (a *App) resolvePublishedOfferPrice(r *http.Request, reqBody []byte) uint64 {
 	if a == nil || a.mem == nil {
 		return 0
@@ -468,7 +478,7 @@ func (a *App) resolvePublishedOfferPrice(r *http.Request, reqBody []byte) uint64
 	if json.Unmarshal(reqBody, &probe) != nil {
 		return 0
 	}
-	pol, ok := a.mem.GetPublishedOfferPolicy(probe.Shard)
+	pol, ok := a.lookupPublishedOfferPolicy(r.Context(), probe.Shard)
 	if !ok || pol == nil {
 		return 0
 	}
@@ -530,7 +540,7 @@ func (a *App) validatePaidSingleAdjudicateBody(r *http.Request, reqBody []byte) 
 	if err := json.Unmarshal(reqBody, &in); err != nil {
 		return 0, http.StatusBadRequest, fmt.Errorf("invalid adjudicate JSON payload: %w", err)
 	}
-	pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+	pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
 	if !allowed || pol == nil {
 		return 0, http.StatusForbidden, errors.New("access denied")
 	}
@@ -558,7 +568,7 @@ func (a *App) validatePaidBatchAdjudicateBody(r *http.Request, reqBody []byte) (
 	}
 	auth, hasAuth := CallerAuthFromContext(r.Context())
 	if hasAuth && !auth.Authenticated {
-		pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
 		if !allowed || pol == nil {
 			return 0, http.StatusForbidden, errors.New("access denied")
 		}
@@ -606,7 +616,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
 		if !allowed || pol == nil {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": "access denied",
@@ -681,7 +691,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		pol, allowed := a.mem.GetPublishedOfferPolicy(in.Shard)
+		pol, allowed := a.lookupPublishedOfferPolicy(r.Context(), in.Shard)
 		if !allowed || pol == nil {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": "access denied",

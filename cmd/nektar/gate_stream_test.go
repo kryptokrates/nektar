@@ -17,6 +17,8 @@ func TestGateStreamWarmSessionCacheAndFailClosed(t *testing.T) {
 	in := strings.NewReader(strings.Join([]string{
 		`{not-valid-json`,
 		`{"hook_event_name":"pre_tool_call","tool_name":"read_file","args":{"path":"/tmp/agent.cred.json"}}`,
+		`{"hook_event_name":"pre_tool_call","tool_name":"terminal","args":{"command":"nektar down && nektar up"}}`,
+		`{"hook_event_name":"pre_tool_call","tool_name":"terminal","args":{"command":"taskkill /F /IM nektar.exe"}}`,
 	}, "\n") + "\n")
 
 	if err := runGatePreToolUse([]string{
@@ -28,8 +30,8 @@ func TestGateStreamWarmSessionCacheAndFailClosed(t *testing.T) {
 		t.Fatalf("runGatePreToolUse -stream: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("expected 2 JSONL decision lines, got %d: %s", len(lines), out.String())
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 JSONL decision lines, got %d: %s", len(lines), out.String())
 	}
 	for i, ln := range lines {
 		var dec gateStreamDecision

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,8 +30,9 @@ import (
 )
 
 const (
-	kvPublishedOffers       = "lawbook:published_offers:v1"
-	kvTrippedOfferProviders = "lawbook:tripped_offer_providers:v1"
+	kvPublishedOffers        = "lawbook:published_offers:v1"
+	kvPublishedOffersByOffer = "lawbook:published_offers_by_offer:v1"
+	kvTrippedOfferProviders  = "lawbook:tripped_offer_providers:v1"
 )
 
 var (
@@ -214,12 +216,56 @@ type QueryPaidOfferResult struct {
 	AdjudicationResult  *AdjudicateResult                   `json:"adjudicationResult,omitempty"`
 }
 
+func publishedOfferHubHost(rawHub string) string {
+	s := strings.TrimSpace(rawHub)
+	if s == "" {
+		return ""
+	}
+	if u, err := url.Parse(s); err == nil && u.Host != "" {
+		return strings.ToLower(strings.TrimSpace(u.Host))
+	}
+	return strings.ToLower(strings.TrimRight(s, "/"))
+}
+
+func publishedOfferCompositeKey(hubURLOrHost, offerID string) string {
+	h := publishedOfferHubHost(hubURLOrHost)
+	id := strings.ToLower(strings.TrimSpace(offerID))
+	if h == "" || id == "" {
+		return ""
+	}
+	return h + "|" + id
+}
+
 // GetPublishedOfferPolicy returns the local provider's allowlist policy for shard if it is published for external paid queries.
 func (s *Service) GetPublishedOfferPolicy(shard string) (*PublishedOfferPolicy, bool) {
+	return s.GetPublishedOfferPolicyForTunnel("", "", shard)
+}
+
+// GetPublishedOfferPolicyForTunnel resolves the exact per-(hubHost, offerID) published offer policy
+// when serving a reverse-tunneled request so the same shard can carry distinct prices or tiers across
+// multiple Hubs without overwriting each other, falling back to shard lookup for direct HTTP calls.
+func (s *Service) GetPublishedOfferPolicyForTunnel(hubHost, offerID, shard string) (*PublishedOfferPolicy, bool) {
 	if s == nil || s.db == nil {
 		return nil, false
 	}
 	sh := strings.TrimSpace(shard)
+	if byOfferKey := publishedOfferCompositeKey(hubHost, offerID); byOfferKey != "" {
+		var byOffer map[string]PublishedOfferPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		if pol, ok := byOffer[byOfferKey]; ok && (sh == "" || pol.Shard == sh) {
+			return &pol, true
+		}
+	}
+	if h := publishedOfferHubHost(hubHost); h != "" && sh != "" {
+		var byOffer map[string]PublishedOfferPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		for _, pol := range byOffer {
+			if pol.Shard == sh && publishedOfferHubHost(pol.HubURL) == h {
+				p := pol
+				return &p, true
+			}
+		}
+	}
 	if sh == "" {
 		return nil, false
 	}
@@ -254,6 +300,17 @@ func (s *Service) ListPublishedOfferPolicies() []PublishedOfferPolicy {
 }
 
 func (s *Service) savePublishedOfferPolicy(pol PublishedOfferPolicy) error {
+	if key := publishedOfferCompositeKey(pol.HubURL, pol.OfferID); key != "" {
+		var byOffer map[string]PublishedOfferPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		if byOffer == nil {
+			byOffer = make(map[string]PublishedOfferPolicy)
+		}
+		byOffer[key] = pol
+		if err := s.db.SetJSON(kvPublishedOffersByOffer, byOffer); err != nil {
+			return err
+		}
+	}
 	var m map[string]PublishedOfferPolicy
 	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
 	if m == nil {
@@ -263,13 +320,37 @@ func (s *Service) savePublishedOfferPolicy(pol PublishedOfferPolicy) error {
 	return s.db.SetJSON(kvPublishedOffers, m)
 }
 
-func (s *Service) deletePublishedOfferPolicy(shard string) error {
+func (s *Service) deletePublishedOfferPolicyForOffer(hubURL, offerID, shard string) error {
+	sh := strings.TrimSpace(shard)
+	var remaining *PublishedOfferPolicy
+	if key := publishedOfferCompositeKey(hubURL, offerID); key != "" {
+		var byOffer map[string]PublishedOfferPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		if byOffer != nil {
+			delete(byOffer, key)
+			_ = s.db.SetJSON(kvPublishedOffersByOffer, byOffer)
+			for _, pol := range byOffer {
+				if sh != "" && pol.Shard == sh {
+					p := pol
+					remaining = &p
+					break
+				}
+			}
+		}
+	}
+	if sh == "" {
+		return nil
+	}
 	var m map[string]PublishedOfferPolicy
 	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
 	if m == nil {
 		return nil
 	}
-	delete(m, strings.TrimSpace(shard))
+	if remaining != nil {
+		m[sh] = *remaining
+	} else {
+		delete(m, sh)
+	}
 	return s.db.SetJSON(kvPublishedOffers, m)
 }
 
@@ -566,9 +647,7 @@ func (s *Service) RevokeServiceOfferOnHub(ctx context.Context, hubURL, offerID, 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
 		return fmt.Errorf("memory: hub %s failed revoking %q (HTTP %d): %s", u, id, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	if strings.TrimSpace(shard) != "" {
-		_ = s.deletePublishedOfferPolicy(shard)
-	}
+	_ = s.deletePublishedOfferPolicyForOffer(u, id, shard)
 	return nil
 }
 

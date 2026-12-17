@@ -243,6 +243,25 @@ func (a *App) runSingleOfferTunnelSession(
 // proxy headers, marks RemoteAddr as non-loopback ("tunnel:<hubHost>"), forces unauthenticated
 // external CallerAuth, and dispatches ONLY to externalAdjudicateHandler / externalAdjudicateBatchHandler
 // (NEVER to a.Handler()!).
+type offerTunnelMetaKey struct{}
+
+type offerTunnelMeta struct {
+	HubHost string
+	OfferID string
+}
+
+func withOfferTunnelMeta(ctx context.Context, meta offerTunnelMeta) context.Context {
+	return context.WithValue(ctx, offerTunnelMetaKey{}, meta)
+}
+
+func offerTunnelMetaFromContext(ctx context.Context) (offerTunnelMeta, bool) {
+	if ctx == nil {
+		return offerTunnelMeta{}, false
+	}
+	m, ok := ctx.Value(offerTunnelMetaKey{}).(offerTunnelMeta)
+	return m, ok
+}
+
 func (a *App) dispatchTunneledOfferRequest(ctx context.Context, hubHost string, tReq hub.OfferTunnelRequest) (int, map[string]string, []byte) {
 	if !strings.EqualFold(strings.TrimSpace(tReq.Method), http.MethodPost) {
 		return http.StatusMethodNotAllowed, map[string]string{"Content-Type": "application/json"},
@@ -276,8 +295,13 @@ func (a *App) dispatchTunneledOfferRequest(ctx context.Context, hubHost string, 
 
 	reqCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	// Explicitly attach unauthenticated external caller identity (never operator, never loopback!).
+	// Explicitly attach unauthenticated external caller identity (never operator, never loopback!)
+	// plus the originating (hubHost, offerId) so multi-hub offers on the same shard keep distinct prices.
 	reqCtx = WithCallerAuth(reqCtx, CallerAuth{Authenticated: false, IsOperator: false})
+	reqCtx = withOfferTunnelMeta(reqCtx, offerTunnelMeta{
+		HubHost: strings.TrimSpace(hubHost),
+		OfferID: strings.TrimSpace(tReq.OfferID),
+	})
 
 	synReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, tReq.Path, bytes.NewReader(rawBody))
 	if err != nil {

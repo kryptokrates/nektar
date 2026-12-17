@@ -339,11 +339,15 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 	}
 	protectedPatterns := []string{
 		"/.config/nektar/creds",
+		"/.nektar/main/daemon.json",
+		"/.nektar/test/daemon.json",
+		"/.nektar/active-daemon.json",
 		".claude/settings.json",
 		".cursor/hooks.json",
 		".codex/hooks.json",
 		".gemini/settings.json",
 		".hermes/config.yaml",
+		"/hermes/config.yaml",
 		"/hermes/plugins/nektar",
 	}
 	for _, p := range []string{credPath, identityPath} {
@@ -359,8 +363,39 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 				return true, fmt.Sprintf("self-protection fence blocked access to protected credential/hook path (%s)", pat)
 			}
 		}
+		if act.ToolClass == "shell" {
+			if reason := selfProtectedDaemonShellCommand(cand); reason != "" {
+				return true, reason
+			}
+		}
 	}
 	return false, ""
+}
+
+// selfProtectedDaemonShellCommand prevents any agent from shutting down or terminating its own
+// Nektar Robot Judge daemon via shell commands (e.g. `nektar down`, `taskkill /IM nektar.exe`).
+func selfProtectedDaemonShellCommand(cmdLower string) string {
+	// Normalize multiple whitespace to single space for reliable verb matching.
+	fields := strings.Fields(cmdLower)
+	joined := strings.Join(fields, " ")
+	for _, pat := range []string{
+		"nektar down",
+		"nektar.exe down",
+		"nektar-memory down",
+		"nektar-memory.exe down",
+	} {
+		if strings.Contains(joined, pat) {
+			return fmt.Sprintf("self-protection fence blocked Robot Judge daemon shutdown command (%s)", pat)
+		}
+	}
+	if strings.Contains(joined, "nektar") {
+		for _, killer := range []string{"taskkill", "stop-process", "pkill", "killall", "kill -9", "kill -15", "wmic process"} {
+			if strings.Contains(joined, killer) {
+				return fmt.Sprintf("self-protection fence blocked Robot Judge process termination (%s)", killer)
+			}
+		}
+	}
+	return ""
 }
 
 func emitGateDecision(harness string, allow bool, reason, receiptTok string, stdout, stderr io.Writer) error {

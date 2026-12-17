@@ -563,8 +563,87 @@ func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy
 	dag, _, err := s.setPolicyDAGNamed(name, rules)
 	if err == nil {
 		s.InvalidateOwnerKeyRingCache("")
+		if s.bus != nil {
+			s.bus.Publish("policy:"+name, "policy_committed", map[string]any{
+				"name": name,
+				"root": dag.RootHex(),
+			})
+		}
 	}
 	return dag, err
+}
+
+// RebuildLawBookIndex re-validates a shard's active facts and rules after a multi-device sync import
+// (enforcing L0 prohibition monotonicity, TieredRulesDAG stratification, and active-ABox consistency),
+// recomputes canonical ABoxRoot & RulesRoot, persists lawbook_state:<shard>, and invalidates caches.
+func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBookStateSummary, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	unlock := s.lockShard(sh)
+	defer unlock()
+
+	factsByTier, rulesByTier, entriesByTier, err := s.loadActiveShardLawBookOwnerLocked(ctx, sh)
+	if err != nil {
+		return nil, err
+	}
+	for tier, atoms := range factsByTier {
+		if mErr := reasoning.ValidateLatticeMonotonicity(tier, atoms, nil); mErr != nil {
+			return nil, fmt.Errorf("memory: synced shard %s L%d monotonicity violation: %w", sh, tier, mErr)
+		}
+	}
+	for tier, clauses := range rulesByTier {
+		if mErr := reasoning.ValidateLatticeMonotonicity(tier, nil, clauses); mErr != nil {
+			return nil, fmt.Errorf("memory: synced shard %s L%d rule monotonicity violation: %w", sh, tier, mErr)
+		}
+	}
+	rulesDAG, err := reasoning.CompileTieredRulesDAG(rulesByTier)
+	if err != nil {
+		return nil, fmt.Errorf("memory: synced shard %s stratification failed: %w", sh, err)
+	}
+	s.mu.RLock()
+	globalRules := append([]string(nil), s.rules...)
+	s.mu.RUnlock()
+	allFacts, allRules := collectActiveConsistencyProgram(factsByTier, rulesByTier, globalRules)
+	rep, err := reasoning.CheckOntologyConsistency(allFacts, allRules)
+	if err != nil {
+		return nil, fmt.Errorf("memory: synced shard %s consistency check failed: %w", sh, err)
+	}
+	if rep != nil && !rep.Consistent {
+		reasons := append(append([]string(nil), rep.Conflicts...), rep.DeonticViolations...)
+		return nil, fmt.Errorf("memory: synced shard %s consistency conflict: %s", sh, strings.Join(reasons, "; "))
+	}
+
+	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
+	if err != nil {
+		return nil, err
+	}
+	factCount := 0
+	for _, list := range factsByTier {
+		factCount += len(list)
+	}
+	ruleCount := 0
+	for _, list := range rulesByTier {
+		ruleCount += len(list)
+	}
+	polRoot := ""
+	if dag := s.PolicyDAG(); dag != nil {
+		polRoot = dag.RootHex()
+	}
+	state := &LawBookStateSummary{
+		Shard:        sh,
+		ABoxRoot:     aboxIdx.TopRootHex(),
+		RulesRoot:    rulesDAG.RootHex(),
+		PolicyRoot:   polRoot,
+		FactCount:    factCount,
+		RuleCount:    ruleCount,
+		CurrentEpoch: s.lattice.CurrentEpoch(sh),
+	}
+	_ = s.db.SetJSON("lawbook_state:"+sh, state)
+	s.InvalidateCompiledShardCache(sh)
+	s.InvalidateOwnerKeyRingCache(sh)
+	return state, nil
 }
 
 // GetLawBookState returns the latest persisted ABoxRoot / RulesRoot / PolicyRoot summary for shard.

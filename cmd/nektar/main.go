@@ -63,6 +63,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"ledger":     cmdLedger,
 	"status":     cmdStatus,
 	"wallet":     cmdWallet,
+	"sync":       cmdSync,
 	"automaton":  cmdAutomaton,
 	"store":      cmdStore,
 	"trace":      cmdTrace,
@@ -183,7 +184,8 @@ Run 'nektar <command> --help' for options, or 'nektar help --all' for automaton,
 func printUsageAll() {
 	printUsage()
 	fmt.Println(`
-Covenants, Formal Store & Infrastructure:
+Covenants, Sync, Formal Store & Infrastructure:
+  sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
   automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
   store       Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369): catalog | publish | order | complete
   trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)

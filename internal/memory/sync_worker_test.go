@@ -1,0 +1,232 @@
+package memory
+
+import (
+	"context"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/hub"
+)
+
+func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Boot 2 independent Hubs simulating Hetzner (hubA) <-> GCP (hubB) with real-time peer forwarding.
+	hubB, err := hub.NewNode(hub.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("hubB: %v", err)
+	}
+	defer hubB.Close()
+	tsB := httptest.NewServer(hubB.Handler())
+	defer tsB.Close()
+
+	hubA, err := hub.NewNode(hub.Config{
+		Network:   "memory",
+		DataDir:   t.TempDir(),
+		GASPPeers: []string{tsB.URL},
+	})
+	if err != nil {
+		t.Fatalf("hubA: %v", err)
+	}
+	defer hubA.Close()
+	tsA := httptest.NewServer(hubA.Handler())
+	defer tsA.Close()
+
+	// Two independent laptops with separate 0-sat BSV wallets!
+	svcA, _ := newTestMemoryService(t)
+	svcB, _ := newTestMemoryService(t)
+
+	// Laptop A creates a 3-tier Law Book (L0 hard prohibition, L25 standard, L80 secret emergency budget).
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "semir-trail",
+		Tier:  0,
+		Atoms: []string{`buyer("semir")`, `banned_item("doping")`},
+	}); err != nil {
+		t.Fatalf("AssertFact L0: %v", err)
+	}
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "semir-trail",
+		Tier:  25,
+		Atoms: []string{`normal_budget("semir", 3000)`, `item_price("alpine-hub", "notfall-sender", 2500)`},
+	}); err != nil {
+		t.Fatalf("AssertFact L25: %v", err)
+	}
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "semir-trail",
+		Tier:  80,
+		Atoms: []string{`emergency_budget("semir", 100000)`, `item_price("alpine-hub", "vip-heli", 90000)`},
+	}); err != nil {
+		t.Fatalf("AssertFact L80: %v", err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "semir-trail",
+		Tier:  0,
+		Rules: []string{`prohibit_buy(B, I) :- buyer(B), banned_item(I).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L0: %v", err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "semir-trail",
+		Tier:  25,
+		Rules: []string{`allow_buy(B, S, I) :- buyer(B), normal_budget(B, Max), item_price(S, I, P), :le(P, Max), !banned_item(I).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L25: %v", err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "semir-trail",
+		Tier:  80,
+		Rules: []string{`allow_buy(B, S, I) :- buyer(B), emergency_budget(B, Max), item_price(S, I, P), :le(P, Max), !banned_item(I).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L80: %v", err)
+	}
+
+	stateA, err := svcA.GetLawBookState("semir-trail")
+	if err != nil {
+		t.Fatalf("GetLawBookState A: %v", err)
+	}
+
+	// Start SyncWorker on Laptop A (connected to Hub A) and Pair().
+	swA := NewSyncWorker(svcA, func() []string { return []string{tsA.URL} }, nil)
+	swA.Start(ctx)
+	defer swA.Stop()
+
+	pairToken, _, err := swA.Pair(ctx, "windows-laptop", []string{tsA.URL}, bstack.SyncTransportRing, 10*time.Minute)
+	if err != nil {
+		t.Fatalf("Pair A: %v", err)
+	}
+
+	// Laptop B joins via the pairing token, pointed at Hub B (cross-Hub replication!).
+	swB := NewSyncWorker(svcB, func() []string { return []string{tsB.URL} }, nil)
+	swB.Start(ctx)
+	defer swB.Stop()
+
+	// Wait briefly for Hub A -> Hub B forwarding of the initial push before joining via Hub B.
+	time.Sleep(150 * time.Millisecond)
+
+	// Override token's HubURLs on B by joining normally (token carries Hub A), then verify cross-Hub SSE!
+	joinRes, err := swB.Join(ctx, pairToken, "ubuntu-laptop")
+	if err != nil {
+		t.Fatalf("Join B: %v", err)
+	}
+	if len(joinRes.AppliedShards) == 0 {
+		t.Fatalf("expected semir-trail applied on Join, got %+v", joinRes)
+	}
+
+	// Verify Laptop B independently has IDENTICAL ABoxRoot & RulesRoot and proves L25, L80, and L0 DENIED!
+	stateB, err := svcB.GetLawBookState("semir-trail")
+	if err != nil {
+		t.Fatalf("GetLawBookState B: %v", err)
+	}
+	if stateB.ABoxRoot != stateA.ABoxRoot || stateB.RulesRoot != stateA.RulesRoot {
+		t.Fatalf("Law Book roots diverged!\nA: abox=%s rules=%s\nB: abox=%s rules=%s",
+			stateA.ABoxRoot, stateA.RulesRoot, stateB.ABoxRoot, stateB.RulesRoot)
+	}
+
+	// Adjudicate L80 secret emergency budget on Laptop B!
+	kr80, err := svcB.IssueOwnerKeyRing(ctx, "semir-trail", 0, 0, []int{0, 25, 80}, nil)
+	if err != nil {
+		t.Fatalf("IssueOwnerKeyRing L80 on B: %v", err)
+	}
+	adjHeli, err := svcB.Adjudicate(ctx, AdjudicateInput{
+		Shard:                "semir-trail",
+		QueryAtom:            `allow_buy("semir", "alpine-hub", "vip-heli")`,
+		ProhibitionQueryAtom: `prohibit_buy("semir", "vip-heli")`,
+		KeyRing:              kr80,
+	})
+	if err != nil || adjHeli.Verdict != "PROVEN" {
+		t.Fatalf("expected PROVEN for L80 vip-heli on Laptop B, got verdict=%v err=%v", adjHeli, err)
+	}
+	adjDope, err := svcB.Adjudicate(ctx, AdjudicateInput{
+		Shard:                "semir-trail",
+		QueryAtom:            `allow_buy("semir", "alpine-hub", "doping")`,
+		ProhibitionQueryAtom: `prohibit_buy("semir", "doping")`,
+		KeyRing:              kr80,
+	})
+	if err != nil || adjDope.Verdict != "DENIED" {
+		t.Fatalf("expected DENIED for L0 doping on Laptop B, got verdict=%v err=%v", adjDope, err)
+	}
+
+	// Re-point Laptop B's live SSE strictly to Hub B so we prove real-time Cross-Hub SSE wakeup (Hub A -> Hub B -> Laptop B)!
+	swB.mu.Lock()
+	swB.cfg.HubURLs = []string{tsB.URL}
+	swB.cfg.LastPulledSeq[tsB.URL] = 1
+	_ = swB.saveConfigLocked()
+	swB.mu.Unlock()
+	swB.restartLoops()
+
+	// Wait for SSE connection on Hub B to establish.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if swB.Status().SSEConnected {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !swB.Status().SSEConnected {
+		t.Fatalf("expected Laptop B SSE connected to Hub B, status=%+v", swB.Status())
+	}
+
+	// REAL-TIME LIVE TEST: Commit a NEW item on Laptop A -> ZERO manual SyncNow() -> must appear on Laptop B via Cross-Hub SSE!
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "semir-trail",
+		Tier:  25,
+		Atoms: []string{`item_price("alpine-hub", "gps-karte", 500)`},
+	}); err != nil {
+		t.Fatalf("live AssertFact on A: %v", err)
+	}
+
+	liveDeadline := time.Now().Add(4 * time.Second)
+	syncedLive := false
+	for time.Now().Before(liveDeadline) {
+		kr25, kErr := svcB.IssueOwnerKeyRing(ctx, "semir-trail", 0, 0, []int{0, 25}, nil)
+		if kErr == nil {
+			res, aErr := svcB.Adjudicate(ctx, AdjudicateInput{
+				Shard:                "semir-trail",
+				QueryAtom:            `allow_buy("semir", "alpine-hub", "gps-karte")`,
+				ProhibitionQueryAtom: `prohibit_buy("semir", "gps-karte")`,
+				KeyRing:              kr25,
+			})
+			if aErr == nil && res.Verdict == "PROVEN" {
+				syncedLive = true
+				break
+			}
+		}
+		time.Sleep(80 * time.Millisecond)
+	}
+	if !syncedLive {
+		t.Fatalf("real-time Cross-Hub SSE sync did not deliver gps-karte to Laptop B within 4s (statusA=%+v statusB=%+v)", swA.Status(), swB.Status())
+	}
+
+	// REVOCATION TEST: Laptop A revokes Laptop B -> epoch rotates to 2 -> Laptop B CANNOT decrypt new L80 secrets!
+	stB := swB.Status()
+	// Ensure Laptop A knows Laptop B in its roster before revoking.
+	_, _ = swA.SyncNow(ctx)
+	if _, err := swA.RevokeDevice(ctx, stB.LocalPubHex); err != nil {
+		t.Fatalf("RevokeDevice B: %v", err)
+	}
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "semir-trail",
+		Tier:  80,
+		Atoms: []string{`private_note("semir", "post_revoke_secret")`},
+	}); err != nil {
+		t.Fatalf("post-revoke AssertFact on A: %v", err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	_, _ = swB.SyncNow(ctx)
+
+	kr80After, _ := svcB.IssueOwnerKeyRing(ctx, "semir-trail", 0, 0, []int{0, 25, 80}, nil)
+	adjSecret, err := svcB.Adjudicate(ctx, AdjudicateInput{
+		Shard:     "semir-trail",
+		QueryAtom: `private_note("semir", "post_revoke_secret")`,
+		KeyRing:   kr80After,
+	})
+	if err != nil {
+		t.Fatalf("Adjudicate post-revoke on B: %v", err)
+	}
+	if adjSecret.Verdict == "PROVEN" {
+		t.Fatal("SECURITY FAILURE: revoked Laptop B decrypted post-revocation Tier-80 secret!")
+	}
+}

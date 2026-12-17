@@ -59,6 +59,7 @@ type Config struct {
 	Discovery           *discovery.Service
 	Watchdog            *autonomy.Watchdog // optional consensus clock-skew & spend anomaly safety watchdog
 	Backup              *backup.Manager    // optional scheduled encrypted state backup manager
+	SyncWorker          *memory.SyncWorker // optional multi-device real-time sync worker (auto-created when nil)
 	LoopbackBRC100Auth  bool               // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
 	DenyList            *policy.DenyList
 	HTTPClient          *http.Client
@@ -94,7 +95,8 @@ type App struct {
 	disc         *discovery.Service
 	verdictStore *verdictstore.Store
 	watchdog     *autonomy.Watchdog
-	backupMgr  *backup.Manager
+	backupMgr    *backup.Manager
+	syncWorker   *memory.SyncWorker
 	toolbox    *Toolbox
 	mcpSrv     *mcp.Server
 	cfg        Config
@@ -370,6 +372,16 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 		})
 	}
 	app.handler = app.buildMux()
+	if cfg.SyncWorker != nil {
+		app.syncWorker = cfg.SyncWorker
+	} else if mem != nil {
+		app.syncWorker = memory.NewSyncWorker(mem, disc.ActiveHosts, func(kind string) {
+			app.BroadcastDashboardEvent(kind)
+		})
+	}
+	if app.syncWorker != nil {
+		app.syncWorker.Start(bgCtx)
+	}
 	if tb != nil {
 		tb.SetEnsureOfferTunnel(app.EnsureOfferTunnel)
 	}
@@ -402,6 +414,9 @@ func (a *App) Close() {
 		a.bgMu.Lock()
 		a.closed = true
 		a.bgMu.Unlock()
+		if a.syncWorker != nil {
+			a.syncWorker.Stop()
+		}
 		if a.bgCancel != nil {
 			a.bgCancel()
 		}

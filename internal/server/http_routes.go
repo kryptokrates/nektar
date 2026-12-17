@@ -57,8 +57,9 @@ func (a *App) buildMux() http.Handler {
 	}
 	a.registerWalletRoutes(mux)
 
-	// 5. Hub, Policy, Autonomy, and Unified Console Companion Proxy routes.
+	// 5. Hub, Policy, Autonomy, Multi-Device Sync, and Unified Console Companion Proxy routes.
 	a.registerHubPolicyAndAutonomyRoutes(mux)
+	a.registerSyncRoutes(mux)
 	a.registerCompanionProxyRoutes(mux)
 
 	// 6. MCP OAuth 2.1 & Prometheus Metrics.

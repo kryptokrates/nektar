@@ -584,6 +584,22 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	if len(swB.Status().Conflicts) != 0 || len(swC.Status().Conflicts) != 0 {
 		t.Fatalf("unexpected sync conflicts on B=%+v C=%+v", swB.Status().Conflicts, swC.Status().Conflicts)
 	}
+	// Verify true Git fast-forward convergence: all 3 devices MUST share the exact same HeadCommit
+	// with zero synthetic merge commits and zero idle ping-pong frames!
+	brA1, _ := svcA.DB().GetMemBranch("roam-book", "main")
+	brB1, _ := svcB.DB().GetMemBranch("roam-book", "main")
+	brC1, _ := svcC.DB().GetMemBranch("roam-book", "main")
+	if brB1.HeadCommit != brA1.HeadCommit || brC1.HeadCommit != brA1.HeadCommit {
+		t.Fatalf("expected exact fast-forward HeadCommit convergence across all 3 devices: A=%s B=%s C=%s",
+			brA1.HeadCommit, brB1.HeadCommit, brC1.HeadCommit)
+	}
+	envABefore := swA.Status().P2P.DirectEnvelopesSent
+	envBBefore := swB.Status().P2P.DirectEnvelopesSent
+	time.Sleep(500 * time.Millisecond)
+	if swA.Status().P2P.DirectEnvelopesSent != envABefore || swB.Status().P2P.DirectEnvelopesSent != envBBefore {
+		t.Fatalf("unexpected idle P2P merge ping-pong: A %d->%d B %d->%d",
+			envABefore, swA.Status().P2P.DirectEnvelopesSent, envBBefore, swB.Status().P2P.DirectEnvelopesSent)
+	}
 
 	// Phase 2: Device C goes to sleep! Device A edits while C is offline -> Hub mailbox fallback activates!
 	swC.Stop()

@@ -21,6 +21,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
+	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -371,11 +372,13 @@ func buildChainConfigForRuntime(net, dir string) chain.Config {
 		maxDay = envUint64("NEKTAR_MAX_SPEND_SATS_PER_DAY", spec.MaxSpendDay)
 	}
 	minIntervalMs := envUint64("NEKTAR_MIN_BROADCAST_INTERVAL_MS", 0)
+	wireURL := envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321")
+	walletMode := resolveDefaultWalletMode(dir, net, wireURL)
 	return chain.Config{
 		Network:                  net,
 		DataDir:                  dir,
-		WalletMode:               strings.TrimSpace(os.Getenv("NEKTAR_WALLET")),
-		WalletWireURL:            envOr("NEKTAR_WALLET_WIRE_URL", "http://127.0.0.1:3321"),
+		WalletMode:               walletMode,
+		WalletWireURL:            wireURL,
 		WalletProfile:            envOr("NEKTAR_WALLET_PROFILE", "standard"),
 		FeeRateSatPerKB:          envUint64("NEKTAR_FEE_RATE_SAT_KB", 0),
 		HeaderSource:             strings.TrimSpace(os.Getenv("NEKTAR_HEADERS_SOURCE")),
@@ -395,6 +398,47 @@ func buildChainConfigForRuntime(net, dir string) chain.Config {
 			Burst:           spec.BroadcastBurst,
 		},
 	}
+}
+
+func resolveDefaultWalletMode(dir, net, wireURL string) string {
+	explicit := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_WALLET")))
+	cleanDir := filepath.Clean(dir)
+	canPersist := dir != "" && os.Getenv("NEKTAR_EPHEMERAL") != "1" && net != "memory" && os.Getenv("CI") == ""
+	prefPath := filepath.Join(cleanDir, "wallet-mode")
+	if explicit == "client" || explicit == "embedded" {
+		if canPersist {
+			_ = os.WriteFile(prefPath, []byte(explicit+"\n"), 0o600) //nolint:gosec // fixed filename under resolved local dataDir
+		}
+		return explicit
+	}
+	if explicit != "" && explicit != "auto" {
+		return explicit
+	}
+	if net == "memory" || os.Getenv("CI") != "" || os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1" || os.Getenv("NEKTAR_EPHEMERAL") == "1" {
+		if explicit == "auto" {
+			return "auto"
+		}
+		return ""
+	}
+	if raw, err := os.ReadFile(prefPath); err == nil { //nolint:gosec // fixed filename under resolved local dataDir
+		if saved := strings.ToLower(strings.TrimSpace(string(raw))); saved == "client" || saved == "embedded" {
+			return saved
+		}
+	}
+	// Fresh profile with no existing embedded wallet: auto-detect running BSV Desktop on matching network.
+	walletDBPath := filepath.Join(cleanDir, "wallet", "wallet.sqlite")
+	if _, statErr := os.Stat(walletDBPath); os.IsNotExist(statErr) { //nolint:gosec // fixed filename under resolved local dataDir
+		pCtx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
+		probe := nwallet.ProbeDesktopWallet(pCtx, wireURL)
+		cancel()
+		if probe.Available && core.NormalizeNetwork(probe.Network) == core.NormalizeNetwork(net) {
+			if canPersist {
+				_ = os.WriteFile(prefPath, []byte("client\n"), 0o600) //nolint:gosec // fixed filename under resolved local dataDir
+			}
+			return "client"
+		}
+	}
+	return explicit
 }
 
 func resolveVerifyBaseURL(net, listenPort, rawPublicURL string) string {

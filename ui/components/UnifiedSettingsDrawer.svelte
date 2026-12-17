@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Lock, Settings, ShieldCheck, ShoppingBag, Wallet } from '../lib/icons'
+  import { Link2, Lock, Settings, ShieldCheck, ShoppingBag, Wallet } from '../lib/icons'
   import type { State } from '../lib/types'
   import type { ResolvedTheme, ThemePreference } from '../lib/theme'
   import { companionApi, type CompanionStatus } from '../lib/companionApi'
@@ -9,8 +9,9 @@
   import ILangProtocolPanel from './ILangProtocolPanel.svelte'
   import SpendVaultsDrawer from './SpendVaultsDrawer.svelte'
   import StoreDrawer from './StoreDrawer.svelte'
+  import SyncDevicesPanel from './SyncDevicesPanel.svelte'
 
-  export type SettingsTab = 'general' | 'safety' | 'wallet' | 'spending' | 'store'
+  export type SettingsTab = 'general' | 'sync' | 'safety' | 'wallet' | 'spending' | 'store'
 
   interface Props {
     open: boolean
@@ -82,6 +83,7 @@
 
   const TABS: Array<{ id: SettingsTab; label: string }> = [
     { id: 'general', label: 'General' },
+    { id: 'sync', label: 'Sync' },
     { id: 'safety', label: 'Safety' },
     { id: 'wallet', label: 'Wallet' },
     { id: 'spending', label: 'Spending' },
@@ -90,6 +92,11 @@
 
   const drawerMeta = $derived.by(() => {
     switch (tab) {
+      case 'sync':
+        return {
+          title: 'Settings',
+          description: 'Pair laptops for automatic, end-to-end encrypted multi-device sync (0 sats).'
+        }
       case 'safety':
         return {
           title: 'Settings',
@@ -142,6 +149,8 @@
         >
           {#if t.id === 'general'}
             <Settings size={14} />
+          {:else if t.id === 'sync'}
+            <Link2 size={14} />
           {:else if t.id === 'safety'}
             <ShieldCheck size={14} />
           {:else if t.id === 'wallet'}
@@ -185,6 +194,8 @@
           onOpenWallet={() => onChangeTab('wallet')}
         />
       {/if}
+    {:else if tab === 'sync'}
+      <SyncDevicesPanel {onToast} {onConfirm} onRefreshParent={onRefresh} />
     {:else if tab === 'safety'}
       <ILangProtocolPanel
         ledger={activeLedger}

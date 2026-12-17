@@ -94,6 +94,10 @@ func (w *SyncWorker) startP2PMeshLocked(loopCtx context.Context) {
 	if envListen := strings.TrimSpace(os.Getenv("NEKTAR_SYNC_P2P_LISTEN")); envListen != "" && mCfg.ListenAddr == "" {
 		mCfg.ListenAddr = envListen
 	}
+	if mCfg.ListenAddr == "" {
+		mCfg.ListenAddr = p2pgasp.DefaultListenAddrForNetwork(w.svc.Chain().Network())
+		mCfg.AllowFallbackPort = true
+	}
 	mesh, err := p2pgasp.StartMesh(loopCtx, &syncP2PAdapter{w: w}, mCfg)
 	if err != nil {
 		w.lastError = "p2p mesh: " + err.Error()

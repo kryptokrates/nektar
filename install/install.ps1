@@ -15,6 +15,7 @@ param(
   [string]$Confirm = '',
   [string]$Wallet = '',
   [switch]$InstallService,
+  [switch]$NoService,
   [switch]$Native
 )
 
@@ -126,6 +127,7 @@ if (-not $NoMemory) {
 }
 
 $shouldUp = (-not $NoUp) -and (-not $BinaryOnly)
+$shouldService = (-not $NoService) -and $shouldUp
 
 if ($shouldUp) {
   $upArgs = @('up')
@@ -137,7 +139,7 @@ if ($shouldUp) {
   if ($Wallet) {
     $upArgs += @('--wallet', $Wallet)
   }
-  if ($InstallService) {
+  if ($shouldService) {
     $upArgs += '--install-service'
   }
   & $exe @upArgs
@@ -146,6 +148,11 @@ if ($shouldUp) {
   Write-Output "  nektar up            # start Robot Judge daemon & unified Console (Mainnet :18420)"
   Write-Output "  nektar up --testnet  # start BSV Testnet daemon (:18430, isolated ~/.nektar/test)"
   Write-Output "  nektar ops manifest verify -profile judge`n"
+}
+
+if (Get-Command hermes -ErrorAction SilentlyContinue) {
+  Write-Output "`nHermes Agent detected! Enable the single-command Nektar plugin with:"
+  Write-Output "  hermes plugins install nektar --enable"
 }
 
 Write-Output "`nInstallation complete."

@@ -9,6 +9,7 @@
     GitBranch,
     HelpCircle,
     Info,
+    Link2,
     Lock,
     ShieldAlert,
     XCircle
@@ -17,6 +18,7 @@
   import type { AdjudicateResponse } from '../lib/judgeApi'
   import { humanizeDerivation, humanizeVerdictHeadline } from '../lib/humanize'
   import { shortHash } from '../lib/format'
+  import { buildOfflineVerifyUrl, fetchPublicAuditBundle } from '../lib/shareLink'
   import Button from './ui/Button.svelte'
   import ExpandableSection from './ui/ExpandableSection.svelte'
   import XRayAccordion from './ui/XRayAccordion.svelte'
@@ -69,6 +71,37 @@
       toast.success('Verification code copied')
     } catch {
       toast.error('Clipboard copy unavailable')
+    }
+  }
+
+  let sharingLink = $state(false)
+  async function copyOfflineVerifyLink() {
+    if (sharingLink) return
+    sharingLink = true
+    try {
+      // Always prefer server-redacted public AuditBundle so private Tier-80 secrets never enter a URL!
+      let bundle: Record<string, unknown> | null = null
+      if (result.receiptToken) {
+        bundle = await fetchPublicAuditBundle(result.receiptToken)
+      }
+      if (!bundle && result.bundle && typeof result.bundle === 'object' && !result.partiallyRedacted) {
+        bundle = result.bundle as Record<string, unknown>
+      }
+      if (!bundle) {
+        toast.error('No offline proof bundle available — download .receipt.json instead')
+        return
+      }
+      const built = await buildOfflineVerifyUrl(bundle)
+      if (!built.ok) {
+        toast.error(built.reason)
+        return
+      }
+      await navigator.clipboard.writeText(built.url)
+      toast.success(`Offline verify link copied (${(built.compressedBytes / 1024).toFixed(1)} KB, zero upload)`)
+    } catch {
+      toast.error('Could not build offline verify link — download .receipt.json instead')
+    } finally {
+      sharingLink = false
     }
   }
 </script>
@@ -233,6 +266,10 @@
       <Button variant="secondary" size="sm" onclick={copyVerificationCode}>
         <Copy size={15} />
         <span>Copy Code</span>
+      </Button>
+      <Button variant="secondary" size="sm" disabled={sharingLink} onclick={copyOfflineVerifyLink}>
+        <Link2 size={15} />
+        <span>{sharingLink ? 'Preparing link…' : 'Copy Verify Link'}</span>
       </Button>
     {/if}
     {#if result.proof}

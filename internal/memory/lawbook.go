@@ -864,11 +864,15 @@ func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard s
 		if r.Forgotten {
 			continue
 		}
+		cls := strings.ToLower(strings.TrimSpace(r.Class))
+		if cls == "capsule-merge" || cls == "merge" {
+			continue
+		}
 		plain, ok := s.openFragmentPlaintext(ctx, r, openOpts)
 		if !ok {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(r.Class), ClassLawBookRule) {
+		if strings.EqualFold(cls, ClassLawBookRule) {
 			rulesByTier[r.Level] = append(rulesByTier[r.Level], splitNonEmptyRuleClauses(string(plain))...)
 			continue
 		}

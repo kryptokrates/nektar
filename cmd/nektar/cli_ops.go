@@ -113,6 +113,26 @@ func callLiveTool(info *server.DaemonInfo, tool string, args any) (any, error) {
 	return callLiveToolWithTimeout(info, tool, args, defaultToolTimeout(tool))
 }
 
+func autoFixStoppedDaemon(dataDir, netName string, quiet bool) {
+	if _, alive := detectDaemon(dataDir, netName); alive {
+		return
+	}
+	effNet := strings.TrimSpace(netName)
+	if effNet == "" {
+		effNet = envOr("NEKTAR_NETWORK", "main")
+	}
+	if !quiet {
+		fmt.Fprintf(os.Stderr, "• doctor --fix: daemon not running — starting nektar (%s)…\n", effNet)
+	}
+	if _, sErr := ensureBackgroundDaemon(context.Background(), backgroundDaemonOpts{
+		Network: effNet,
+		DataDir: dataDir,
+		Quiet:   quiet,
+	}); sErr != nil && !quiet {
+		fmt.Fprintf(os.Stderr, "• doctor --fix: could not auto-start daemon: %v\n", sErr)
+	}
+}
+
 func cmdDoctor(args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
@@ -121,6 +141,7 @@ func cmdDoctor(args []string) error {
 	hubFlag := fs.Bool("hub", false, "Include public LightBSV Overlay Hub pre-flight checks (TLS origin, GASP lag, disk)")
 	strictFlag := fs.Bool("strict", false, "Fail with exit code 1 on any WARN (amber) in addition to FAIL (red)")
 	pruneLegacyFlag := fs.Bool("prune-legacy", false, "Safely back up wallet.sqlite, drop orphaned legacy GORM bsv_* tables, and run VACUUM")
+	fixFlag := fs.Bool("fix", false, "Automatically repair common local issues (restart stopped daemon, clear stale daemon metadata) before diagnosing")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -148,6 +169,10 @@ func cmdDoctor(args []string) error {
 			return fmt.Errorf("doctor strict pre-flight WARN (verdict=%s)", verdict)
 		}
 		return nil
+	}
+
+	if *fixFlag {
+		autoFixStoppedDaemon(*dataDir, *netName, *asJSON)
 	}
 
 	if info, ok := detectDaemon(*dataDir, *netName); ok {

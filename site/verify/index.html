@@ -393,13 +393,55 @@
           await verify(originalJson);
         });
 
-        // Deep links: ?sample=1 loads the sample. #nektarr1.* is a receipt fingerprint, not a full receipt.
+        async function decodeBundleFragment(b64url) {
+          const pad = '='.repeat((4 - (b64url.length % 4)) % 4);
+          const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/') + pad;
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          if (typeof DecompressionStream === 'undefined') {
+            throw new Error('Your browser does not support built-in DecompressionStream; drop the .receipt.json file instead.');
+          }
+          const ds = new DecompressionStream('deflate-raw');
+          const writer = ds.writable.getWriter();
+          void writer.write(bytes);
+          void writer.close();
+          const out = await new Response(ds.readable).text();
+          return out;
+        }
+
+        // Deep links:
+        //  - #bundle=<deflate-raw-base64url>: full self-contained receipt decompressed & verified 100% locally in-browser (never uploaded!).
+        //  - #nektarr1.*: short receipt fingerprint with 1-click link to verify on the user's own local Nektar daemon.
+        //  - ?sample=1: loads the interactive sample receipt.
         const hash = decodeURIComponent((location.hash || '').replace(/^#/, ''));
-        if (hash.startsWith('nektarr1.')) {
+        if (hash.startsWith('bundle=')) {
+          const encoded = hash.slice('bundle='.length).trim();
+          setStatus('warn', 'Decompressing receipt locally…');
+          resMeta.textContent = 'Zero server upload · checking in your browser';
+          decodeBundleFragment(encoded)
+            .then((txt) => loadText(txt))
+            .catch((err) => {
+              setStatus('bad', 'Could not read offline receipt link');
+              resAnswer.textContent = String((err && err.message) || err);
+              tamperBtn.hidden = true;
+            });
+        } else if (hash.startsWith('nektarr1.')) {
           setStatus('warn', 'Receipt fingerprint');
+          resMeta.textContent = 'Short token · verify locally or drop full .receipt.json';
           resAnswer.textContent = hash;
           resChecks.innerHTML = '';
-          addCheck(true, 'This link carries only a short fingerprint', 'To verify it offline, ask the sender for the matching .receipt.json (from `nektar adjudicate`) or signed .zip archive and drop it above.');
+          addCheck(true, 'Have Nektar running on this computer?', 'Open this exact token in your local Nektar Console to verify the full proof offline in <20 ms.');
+          addCheck(true, 'Checking someone else\'s receipt?', 'Ask them for an Offline Verify Link (`/nektar share` or "Copy Verify Link") or drop their .receipt.json / .zip file above.');
+          const localBtn = document.createElement('a');
+          localBtn.href = 'http://127.0.0.1:18420/verify#' + encodeURIComponent(hash);
+          localBtn.className = 'copy-btn';
+          localBtn.style.display = 'inline-flex';
+          localBtn.style.marginTop = '12px';
+          localBtn.style.textDecoration = 'none';
+          localBtn.textContent = 'Verify in My Local Nektar (127.0.0.1:18420) ↗';
+          resSources.innerHTML = '';
+          resSources.appendChild(localBtn);
           tamperBtn.hidden = true;
         } else if (new URLSearchParams(location.search).get('sample') === '1') {
           $('sample-btn').click();

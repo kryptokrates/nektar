@@ -5,6 +5,7 @@
   import { fmtSatsLabel, fmtSignedSatsLabel, SATS_TOOLTIP } from '../lib/copy'
   import { formatFiatApprox } from '../lib/friendlyUx'
   import { shortHash } from '../lib/format'
+  import { buildQrSvgDataUri } from '../lib/qrSvg'
 
   interface WalletAction {
     txid?: string
@@ -69,6 +70,18 @@
   const spentToday = $derived(s.treasury.spendGuard?.spentToday ?? s.treasury.dailySpent ?? 0)
   const dailyCap = $derived(Math.max(1, s.marketBook?.activePolicy?.maxPerDay ?? s.treasury.spendGuard?.maxPerDay ?? 20000))
   const spendPct = $derived(Math.min(100, Math.round((spentToday / dailyCap) * 100)))
+  const fundAddr = $derived(s.treasury.address ?? '')
+  const fundQrUri = $derived(fundAddr ? buildQrSvgDataUri(`bitcoin:${fundAddr}`) : null)
+
+  async function copyFundAddress() {
+    if (!fundAddr) return
+    try {
+      await navigator.clipboard.writeText(fundAddr)
+      onToast('Funding address copied')
+    } catch {
+      onToast('Clipboard unavailable', true)
+    }
+  }
 
   $effect(() => {
     const ap = s.marketBook?.activePolicy
@@ -361,6 +374,33 @@
       </label>
     {/if}
   </div>
+
+  {#if fundAddr && readOnlySats < 1000}
+    <div class="sec" data-testid="wallet-funding-qr-card">
+      <div class="sec-hd">
+        <div class="brc-title">
+          <strong>Top Up for Paid Experts (Optional)</strong>
+          <span class="xs mut">Local rules, free timestamps &amp; device sync are always 0 sats</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+        {#if fundQrUri}
+          <div style="background:#fff;padding:8px;border-radius:10px;border:1px solid var(--line);flex-shrink:0;">
+            <img src={fundQrUri} alt="BSV wallet funding QR code" style="width:112px;height:112px;display:block;" />
+          </div>
+        {/if}
+        <div style="flex:1;min-width:180px;">
+          <p class="xs mut" style="margin:0 0 8px;">
+            Even <strong>1,000 sats (~$0.0005)</strong> covers ~40 paid Hub expert checks. Scan with any BSV wallet or copy your address:
+          </p>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <code class="mono xs" style="word-break:break-all;flex:1;">{fundAddr}</code>
+            <button type="button" class="btn-ghost" onclick={() => void copyFundAddress()}>Copy</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  {/if}
 
   {#if onOpenVaults}
     <div class="sec" data-testid="wallet-spend-vaults-card">

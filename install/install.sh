@@ -8,15 +8,16 @@ set -eu
 
 BIN_DIR="${NEKTAR_BIN_DIR:-$HOME/.local/bin}"
 DO_UP=1
+EXPLICIT_UP=0
 WITH_MEMORY=1
 TARGET_NET=""
 WALLET_MODE="${NEKTAR_WALLET:-}"
-INSTALL_SERVICE=0
+INSTALL_SERVICE=1
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --up|--start) DO_UP=1 ;;
-    --no-up|--binary-only) DO_UP=0 ;;
+    --up|--start) DO_UP=1; EXPLICIT_UP=1 ;;
+    --no-up|--binary-only) DO_UP=0; INSTALL_SERVICE=0 ;;
     --with-memory) WITH_MEMORY=1 ;;
     --no-memory) WITH_MEMORY=0 ;;
     --native) ;;
@@ -35,14 +36,15 @@ while [ "$#" -gt 0 ]; do
     --confirm=*)
       ;;
     --install-service) INSTALL_SERVICE=1 ;;
+    --no-service) INSTALL_SERVICE=0 ;;
     -h|--help)
-      printf 'Usage: install.sh [--no-up] [--no-memory] [--testnet] [--mainnet] [--install-service]\n'
-      printf '  default:           downloads latest static Go binaries (nektar + nektar-memory) and starts nektar up (Mainnet :18420 + :18422)\n'
+      printf 'Usage: install.sh [--no-up] [--no-service] [--no-memory] [--testnet] [--mainnet]\n'
+      printf '  default:           downloads latest verified static Go binary, installs login autostart, and starts nektar up (Mainnet :18420)\n'
+      printf '  --no-service:      do not register login autostart service (launchd / systemd --user)\n'
       printf '  --no-memory:       skip installing the nektar-memory companion and git-remote-nektar helpers\n'
       printf '  --no-up:           install the binary only without starting the daemon\n'
       printf '  --testnet:         boot on BSV Testnet (:18430, isolated ~/.nektar/test)\n'
       printf '  --mainnet:         explicitly boot on BSV Mainnet (:18420, isolated ~/.nektar/main)\n'
-      printf '  --install-service: also install login autostart service (launchd / systemd --user)\n'
       exit 0
       ;;
   esac
@@ -67,15 +69,15 @@ case "$(uname -s)" in
     elif [ "$EXPLICIT_UP" = "1" ]; then
       set -- "$@" -Up
     fi
-    [ "$DO_DOCK" = "1" ] && set -- "$@" -Dock
-    [ "$DO_EMBED" = "1" ] && set -- "$@" -Embed
     if [ "$TARGET_NET" = "main" ]; then
       set -- "$@" -Mainnet
     elif [ "$TARGET_NET" = "testnet" ]; then
       set -- "$@" -Testnet
     fi
     [ -n "$WALLET_MODE" ] && set -- "$@" -Wallet "$WALLET_MODE"
-    [ "$INSTALL_SERVICE" = "1" ] && set -- "$@" -InstallService
+    if [ "$INSTALL_SERVICE" = "0" ]; then
+      set -- "$@" -NoService
+    fi
     if command -v pwsh.exe >/dev/null 2>&1; then
       pwsh.exe "$@"
     elif command -v powershell.exe >/dev/null 2>&1; then
@@ -245,6 +247,11 @@ if [ "$PATH_UPDATED" = "1" ]; then
   if [ -d /usr/local/bin ] && [ -w /usr/local/bin ] && [ "$BIN_DIR" != "/usr/local/bin" ]; then
     ln -sf "$BIN_DIR/nektar" /usr/local/bin/nektar 2>/dev/null && PATH_UPDATED=0 || true
   fi
+fi
+
+if command -v hermes >/dev/null 2>&1; then
+  printf '\nHermes Agent detected! Enable the single-command Nektar plugin with:\n'
+  printf '  hermes plugins install nektar --enable\n\n'
 fi
 
 if [ "$PATH_UPDATED" = "1" ]; then

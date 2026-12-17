@@ -759,7 +759,7 @@ func (w *SyncWorker) runSSELoop(ctx context.Context) {
 		w.mu.RUnlock()
 		if !isP2POnly {
 			pullCtx, pullCancel := context.WithTimeout(ctx, 25*time.Second)
-			if _, pullErr := w.pullCatchUpFromHub(pullCtx, hubURL); pullErr != nil {
+			if _, pullErr := w.pullCatchUpFromHub(pullCtx, hubURL); pullErr != nil && ctx.Err() == nil && !errors.Is(pullErr, context.Canceled) {
 				w.setLastError(pullErr.Error())
 			}
 			pullCancel()
@@ -821,7 +821,7 @@ func (w *SyncWorker) handleSSEWakeup(ctx context.Context, hubURL, localPub, evDa
 		return
 	}
 	pCtx, pCancel := context.WithTimeout(ctx, 25*time.Second)
-	if _, pErr := w.pullCatchUpFromHub(pCtx, hubURL); pErr != nil {
+	if _, pErr := w.pullCatchUpFromHub(pCtx, hubURL); pErr != nil && ctx.Err() == nil && !errors.Is(pErr, context.Canceled) {
 		w.setLastError(pErr.Error())
 	}
 	pCancel()
@@ -1454,6 +1454,9 @@ func (w *SyncWorker) recordPullSuccess(hubURL string, maxSeq uint64) {
 	}
 	w.lastPullAt = time.Now().Unix()
 	w.activeHub = hubURL
+	if len(w.conflicts) == 0 {
+		w.lastError = ""
+	}
 	w.mu.Unlock()
 }
 

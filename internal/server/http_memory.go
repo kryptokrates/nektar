@@ -266,6 +266,22 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		verCp.Receipt = &redacted
 		ver = &verCp
 	}
+	if r.Method == http.MethodGet && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "bundle") {
+		if !isAuthed {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required to export audit bundle"})
+			return
+		}
+		bundle, bErr := a.mem.ExportAuditBundleWithOpts(r.Context(), tok, memory.ExportAuditOptions{
+			AllowUnanchored: true,
+			DiscloseOnlyMe:  false,
+		})
+		if bErr != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": bErr.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, bundle)
+		return
+	}
 	if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json") {
 		target := (&url.URL{Path: "/verify", Fragment: tok}).String()
 		http.Redirect(w, r, target, http.StatusFound) //nolint:gosec // fixed local path /verify with URL-encoded fragment

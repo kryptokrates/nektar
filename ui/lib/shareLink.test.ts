@@ -5,7 +5,6 @@ import { buildOfflineVerifyUrl } from './shareLink.ts'
 test('buildOfflineVerifyUrl compresses bundle into zero-upload #bundle= URL and round-trips via DecompressionStream', async () => {
   const sample = {
     version: '1',
-    receiptToken: 'nektarr1.abc123',
     verdict: 'PROVEN',
     queryAtom: 'allow_spend(60, "dinner")',
     truthNote: 'Recorded, unaltered, derivable.'

@@ -376,3 +376,75 @@ func TestMCPVerifyLawBookZipPathOfflineAndTamper(t *testing.T) {
 		t.Fatal("SECURITY FAILURE: non-.zip file accepted by lawBookZipPath")
 	}
 }
+
+func TestDeployRulebookNonFatalAnchorFailureAndAsyncMode(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	// Unfunded 0-sat node with no sponsor hub -> AnchorShardDedup deterministically fails with insufficient funds!
+	port, err := chain.Open(ctx, chain.Config{
+		Network:            "memory",
+		DataDir:            t.TempDir(),
+		ZeroInitialBalance: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+
+	app, err := NewApp(mem, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+
+	// 1. Synchronous anchorAfter=true on unfunded node MUST return committed rulebook + honest anchorStatus=anchor_failed (never discarding committed facts/rules!)
+	res, err := app.toolbox.ExecLedger(ctx, MCPLedgerInput{
+		Action:      "deploy_rulebook",
+		Ledger:      "resilience-test",
+		AnchorAfter: true,
+		FactEntries: []MCPAssertFactEntry{{Tier: 0, Atoms: []string{`safe_user("alice")`}}},
+		RuleEntries: []MCPCommitRuleEntry{{Tier: 25, Rules: []string{`allow_login(U) :- safe_user(U).`}}},
+	})
+	if err != nil {
+		t.Fatalf("expected non-fatal anchor failure after committed deploy_rulebook, got err=%v", err)
+	}
+	m, ok := res.(map[string]any)
+	if !ok {
+		t.Fatalf("expected map response, got %T", res)
+	}
+	if m["ok"] != true || m["anchorStatus"] != "anchor_failed" || strings.TrimSpace(m["anchorError"].(string)) == "" {
+		t.Fatalf("expected ok=true + anchorStatus=anchor_failed + anchorError, got %+v", m)
+	}
+	if _, hasHonesty := m["honestyNote"]; !hasHonesty {
+		t.Fatalf("expected honestyNote on failed post-commit anchor, got %+v", m)
+	}
+	st, err := mem.GetLawBookState("resilience-test")
+	if err != nil || st.FactCount != 1 || st.RuleCount != 1 {
+		t.Fatalf("expected committed shard state preserved (1 fact, 1 rule), got %+v err=%v", st, err)
+	}
+
+	// 2. async=true + anchorAfter=true MUST return immediately with anchorStatus=anchor_queued!
+	resAsync, err := app.toolbox.ExecLedger(ctx, MCPLedgerInput{
+		Action:      "deploy_rulebook",
+		Ledger:      "resilience-async",
+		AnchorAfter: true,
+		Async:       true,
+		FactEntries: []MCPAssertFactEntry{{Tier: 0, Atoms: []string{`safe_user("bob")`}}},
+	})
+	if err != nil {
+		t.Fatalf("deploy_rulebook async failed: %v", err)
+	}
+	ma := resAsync.(map[string]any)
+	if ma["anchorStatus"] != "anchor_queued" || ma["anchorQueued"] != true {
+		t.Fatalf("expected anchor_queued for async deploy_rulebook, got %+v", ma)
+	}
+}

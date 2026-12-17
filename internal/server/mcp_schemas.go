@@ -109,7 +109,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"maxTier":            map[string]any{"type": "integer", "description": "For action=schema: CLKA tier ceiling (e.g. 25 hides Tier 80)"},
 				"includeRules":       map[string]any{"type": "boolean", "description": "For action=state: inline visible predicates & rules"},
 				"includeTransitions": map[string]any{"type": "boolean", "description": "For action=state|anchor: include transition history"},
-				"async":              map[string]any{"type": "boolean", "description": "For action=anchor: queue anchor asynchronously"},
+				"async":              map[string]any{"type": "boolean", "description": "For action=anchor|deploy_rulebook: queue anchor asynchronously"},
 				"hubUrl":             map[string]any{"type": "string", "description": "Hub URL for offer/deploy actions"},
 				"offerId":            map[string]any{"type": "string", "description": "Offer ID for publish/manifest/revoke"},
 				"title":              map[string]any{"type": "string", "description": "Offer title"},

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/core"
@@ -1187,18 +1188,49 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 		out["offer"] = offer
 	}
 
-	// Phase 4 (optional): Anchor shard on BSV.
+	// Phase 4 (optional): Anchor shard on BSV without discarding already-committed facts/rules
+	// or breaching MCP client tool timeouts (~30s) when a sponsor Hub is slow or temporarily unfunded.
 	if in.AnchorAfter {
-		batch, err := tb.mem.AnchorShardDedup(ctx, shard)
-		if err != nil {
-			return nil, fmt.Errorf("deploy_rulebook anchor: %w", err)
-		}
-		if batch != nil {
-			out["anchorTxid"] = batch.TxID
-			out["batchN"] = batch.N
-		}
+		tb.execDeployRulebookAnchor(ctx, shard, in.Async, out)
 	}
 	return out, nil
+}
+
+var deployRulebookSyncAnchorTimeout = 22 * time.Second
+
+func (tb *Toolbox) launchDetachedAnchor(parent context.Context, shard string) {
+	go func(base context.Context, shardName string) {
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(base), 60*time.Second)
+		defer cancel()
+		_, _ = tb.mem.AnchorShardDedup(bgCtx, shardName)
+	}(parent, shard)
+}
+
+func (tb *Toolbox) execDeployRulebookAnchor(ctx context.Context, shard string, async bool, out map[string]any) {
+	if async {
+		tb.launchDetachedAnchor(ctx, shard)
+		out["anchorStatus"] = "anchor_queued"
+		out["anchorQueued"] = true
+		return
+	}
+	aCtx, cancel := context.WithTimeout(ctx, deployRulebookSyncAnchorTimeout)
+	defer cancel()
+	batch, err := tb.mem.AnchorShardDedup(aCtx, shard)
+	switch {
+	case err == nil && batch != nil:
+		out["anchorStatus"] = "anchored"
+		out["anchorTxid"] = batch.TxID
+		out["batchN"] = batch.N
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		tb.launchDetachedAnchor(ctx, shard)
+		out["anchorStatus"] = "anchor_pending_background"
+		out["anchorQueued"] = true
+		out["honestyNote"] = "Facts and rules were committed locally; BSV anchoring exceeded the sync window and continues in the background (receipts remain local_signed/amber until anchored)."
+	case err != nil:
+		out["anchorStatus"] = "anchor_failed"
+		out["anchorError"] = err.Error()
+		out["honestyNote"] = "Facts and rules were committed locally, but BSV anchoring failed; receipts remain local_signed/amber until anchored."
+	}
 }
 
 func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error) {

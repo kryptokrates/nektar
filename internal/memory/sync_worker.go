@@ -96,9 +96,11 @@ type SyncWorker struct {
 	activeHub     string
 	lastPushAt    int64
 	lastPullAt    int64
-	lastError     string
-	conflicts     []SyncConflict
-	suppressDepth atomic.Int32
+	lastError       string
+	conflicts       []SyncConflict
+	rejectedCommits map[string]string // "shard|headCommit" -> reason (prevents repeated conflict spam on permanently invalid legacy shards)
+	syncingShards   map[string]int    // per-shard echo guard so importing shard X NEVER suppresses local edits to shard Y!
+	syncingPolicy   atomic.Int32      // policy-only echo guard so applying policy NEVER suppresses local shard edits!
 	parentCtx     context.Context
 	loopCancel    context.CancelFunc
 	loopWG        sync.WaitGroup
@@ -129,14 +131,16 @@ func NewSyncWorker(svc *Service, defaultHubs func() []string, onEvent func(kind 
 		sseCli = &http.Client{Transport: cp, Timeout: 0}
 	}
 	w := &SyncWorker{
-		svc:           svc,
-		defaultHub:    defaultHubs,
-		onEvent:       onEvent,
-		dirtyCh:       make(chan string, 128),
-		policyDirtyCh: make(chan struct{}, 8),
-		persistCh:     make(chan struct{}, 1),
-		httpClient:    httpCli,
-		sseClient:     sseCli,
+		svc:             svc,
+		defaultHub:      defaultHubs,
+		onEvent:         onEvent,
+		rejectedCommits: make(map[string]string),
+		syncingShards:   make(map[string]int),
+		dirtyCh:         make(chan string, 128),
+		policyDirtyCh:   make(chan struct{}, 8),
+		persistCh:       make(chan struct{}, 1),
+		httpClient:      httpCli,
+		sseClient:       sseCli,
 	}
 	w.loadConfig()
 	return w
@@ -443,6 +447,7 @@ func (w *SyncWorker) Join(ctx context.Context, token, label string) (*SyncNowRes
 	w.mu.Lock()
 	w.cfg = grp
 	w.conflicts = nil
+	clear(w.rejectedCommits)
 	w.lastError = ""
 	rawCfg, err := w.snapshotConfigLocked()
 	w.mu.Unlock()
@@ -614,8 +619,13 @@ func resetDebounceTimer(timer **time.Timer, timerC *<-chan time.Time) {
 	(*timer).Reset(syncPushDebounce)
 }
 
-func (w *SyncWorker) flushPendingPush(ctx context.Context, pendingShards map[string]struct{}, policyDirty bool) {
+func (w *SyncWorker) flushPendingPush(ctx context.Context, pendingShards map[string]struct{}, policyDirty bool) bool {
+	deferred := false
 	for sh := range pendingShards {
+		if w.isShardSyncing(sh) {
+			deferred = true
+			continue
+		}
 		delete(pendingShards, sh)
 		pushCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		if _, err := w.pushShardDelta(pushCtx, sh); err != nil {
@@ -630,6 +640,7 @@ func (w *SyncWorker) flushPendingPush(ctx context.Context, pendingShards map[str
 		}
 		cancel()
 	}
+	return deferred
 }
 
 func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
@@ -657,15 +668,18 @@ func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if w.isEchoSuppressed() {
-				continue
-			}
 			if strings.HasPrefix(ev.Topic, "policy:") && ev.Kind == "policy_committed" {
+				if w.syncingPolicy.Load() > 0 {
+					continue
+				}
 				policyDirty = true
 				resetDebounceTimer(&timer, &timerC)
 				continue
 			}
 			if sh, okSh := strings.CutPrefix(ev.Topic, "shard:"); okSh && ev.Kind == "fragment_committed" && sh != "" && !memengine.IsSystemShard(sh) {
+				// Never drop shard events even while an inbound sync is in flight!
+				// flushPendingPush defers any currently-syncing shard, and pushShardDelta's
+				// `br.HeadCommit == lastPushed` check eliminates pure echoes losslessly.
 				pendingShards[sh] = struct{}{}
 				resetDebounceTimer(&timer, &timerC)
 			}
@@ -680,14 +694,34 @@ func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
 		case <-timerC:
 			timerC = nil
 			timer = nil
-			w.flushPendingPush(ctx, pendingShards, policyDirty)
+			deferred := w.flushPendingPush(ctx, pendingShards, policyDirty)
 			policyDirty = false
+			if deferred {
+				resetDebounceTimer(&timer, &timerC)
+			}
 		}
 	}
 }
 
-func (w *SyncWorker) isEchoSuppressed() bool {
-	return w.suppressDepth.Load() > 0
+func (w *SyncWorker) isShardSyncing(shard string) bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.syncingShards[shard] > 0
+}
+
+func (w *SyncWorker) beginShardSync(shard string) func() {
+	w.mu.Lock()
+	w.syncingShards[shard]++
+	w.mu.Unlock()
+	return func() {
+		w.mu.Lock()
+		if w.syncingShards[shard] <= 1 {
+			delete(w.syncingShards, shard)
+		} else {
+			w.syncingShards[shard]--
+		}
+		w.mu.Unlock()
+	}
 }
 
 func (w *SyncWorker) runSSELoop(ctx context.Context) {
@@ -748,16 +782,21 @@ func (w *SyncWorker) handleSSEWakeup(ctx context.Context, hubURL, localPub, evDa
 		return
 	}
 	if wk.Writer != "" && strings.EqualFold(wk.Writer, localPub) {
-		if wk.Seq == 0 {
+		w.mu.RLock()
+		hasSamePubSibling := w.hasSamePubSiblingLocked(localPub)
+		w.mu.RUnlock()
+		if !hasSamePubSibling {
+			if wk.Seq == 0 {
+				return
+			}
+			w.mu.Lock()
+			if w.cfg != nil && wk.Seq == w.cfg.LastPulledSeq[hubURL]+1 {
+				w.cfg.LastPulledSeq[hubURL] = wk.Seq
+				_ = w.saveConfigLocked()
+			}
+			w.mu.Unlock()
 			return
 		}
-		w.mu.Lock()
-		if w.cfg != nil && wk.Seq == w.cfg.LastPulledSeq[hubURL]+1 {
-			w.cfg.LastPulledSeq[hubURL] = wk.Seq
-			_ = w.saveConfigLocked()
-		}
-		w.mu.Unlock()
-		return
 	}
 	// Instant Hub first-contact ICE signaling knock ("rdv:<writerPub>") -> punch direct QUIC!
 	if strings.HasPrefix(wk.Hash, "rdv:") {
@@ -1184,13 +1223,25 @@ func (w *SyncWorker) fetchSyncPullPage(ctx context.Context, af *authhttp.AuthFet
 	return pRes, nil
 }
 
-func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, frame hub.SyncRingFrame) (appliedShard string, conflict *SyncConflict, hello bool) {
-	if strings.EqualFold(frame.WriterPub, localPub) {
-		w.markApplied(frame.FrameHash)
-		return "", nil, false
+func (w *SyncWorker) hasSamePubSiblingLocked(localPub string) bool {
+	if w.cfg == nil {
+		return false
 	}
+	for _, d := range w.cfg.Devices {
+		if d.RevokedAt == 0 && d.DeviceID != "" && !strings.EqualFold(d.DeviceID, w.cfg.LocalDeviceID) && strings.EqualFold(d.PubHex, localPub) {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, frame hub.SyncRingFrame) (appliedShard string, conflict *SyncConflict, hello bool) {
 	w.mu.RLock()
 	alreadyApplied := w.cfg != nil && w.cfg.AppliedFrames[frame.FrameHash] > 0
+	localDevID := ""
+	if w.cfg != nil {
+		localDevID = w.cfg.LocalDeviceID
+	}
 	w.mu.RUnlock()
 	if alreadyApplied {
 		return "", nil, false
@@ -1204,6 +1255,11 @@ func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, fr
 	w.mu.RUnlock()
 	if oErr != nil {
 		log.Printf("sync: skipped frame seq=%d from %s: %v", frame.Seq, frame.WriterPub, oErr)
+		return "", nil, false
+	}
+	if (env.DeviceID != "" && localDevID != "" && strings.EqualFold(env.DeviceID, localDevID)) ||
+		(env.DeviceID == "" && strings.EqualFold(frame.WriterPub, localPub)) {
+		w.markApplied(frame.FrameHash)
 		return "", nil, false
 	}
 	w.mu.Lock()
@@ -1305,8 +1361,8 @@ func (w *SyncWorker) markApplied(frameHash string) {
 }
 
 func (w *SyncWorker) applySyncedPolicy(ctx context.Context, name string, rules []string) {
-	w.suppressDepth.Add(1)
-	defer w.suppressDepth.Add(-1)
+	w.syncingPolicy.Add(1)
+	defer w.syncingPolicy.Add(-1)
 
 	dag, err := w.svc.CommitPolicy(ctx, CommitPolicyInput{Name: name, Rules: rules})
 	if err != nil {
@@ -1336,16 +1392,27 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 		return "", nil
 	}
 
-	// Skip if our local main branch is already at env.HeadCommit!
+	// Skip if our local Git DAG already contains env.HeadCommit (including as an ancestor of a newer main!).
 	if env.HeadCommit != "" {
 		if br, bErr := w.svc.DB().GetMemBranch(shard, "main"); bErr == nil && br.HeadCommit == env.HeadCommit {
 			return "", nil
 		}
+		if c, cErr := w.svc.DB().GetMemCommit(env.HeadCommit); cErr == nil && c.Repo == shard {
+			return "", nil
+		}
+		rejKey := shard + "|" + env.HeadCommit
+		w.mu.RLock()
+		_, alreadyRejected := w.rejectedCommits[rejKey]
+		w.mu.RUnlock()
+		if alreadyRejected {
+			return "", nil
+		}
 	}
 
-	// Suppress EventBus echo while applying a remote capsule so we never ping-pong imported commits back!
-	w.suppressDepth.Add(1)
-	defer w.suppressDepth.Add(-1)
+	// Suppress EventBus echo strictly for this shard while applying its remote capsule so we never
+	// ping-pong imported commits back AND never drop concurrent local edits to other shards or policies!
+	endSync := w.beginShardSync(shard)
+	defer endSync()
 
 	var capRaw []byte
 	var err error
@@ -1362,6 +1429,7 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 	impRes, err := w.svc.ImportOwnerSyncCapsule(ctx, capRaw, shard, env.DomainsByHDP)
 	if err != nil {
 		c := SyncConflict{Shard: shard, Reason: err.Error(), OccurredAt: time.Now().Unix()}
+		w.rememberRejectedCommit(shard, env.HeadCommit, c.Reason)
 		w.recordConflict(c)
 		return "", &c
 	}
@@ -1382,18 +1450,23 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 			Reason:     rbErr.Error(),
 			OccurredAt: time.Now().Unix(),
 		}
+		w.rememberRejectedCommit(shard, env.HeadCommit, c.Reason)
 		w.recordConflict(c)
 		return "", &c
 	}
 
-	// Update LastPushedCommit to the new local main head so we don't echo the imported commit back!
-	if br, bErr := w.svc.DB().GetMemBranch(shard, "main"); bErr == nil && br.HeadCommit != "" {
-		w.mu.Lock()
-		if w.cfg != nil {
-			w.cfg.LastPushedCommit[shard] = br.HeadCommit
-			_ = w.saveConfigLocked()
+	// Only advance LastPushedCommit to env.HeadCommit when local main sits EXACTLY at
+	// env.HeadCommit (pure fast-forward). Never mark a newer local descendant or fresh
+	// 3-way merge commit as already pushed — remote peers have not received it yet!
+	if env.HeadCommit != "" {
+		if br, bErr := w.svc.DB().GetMemBranch(shard, "main"); bErr == nil && br.HeadCommit == env.HeadCommit {
+			w.mu.Lock()
+			if w.cfg != nil {
+				w.cfg.LastPushedCommit[shard] = env.HeadCommit
+				_ = w.saveConfigLocked()
+			}
+			w.mu.Unlock()
 		}
-		w.mu.Unlock()
 	}
 	if w.onEvent != nil {
 		w.onEvent("sync_applied")
@@ -1401,11 +1474,34 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 	return shard, nil
 }
 
+func (w *SyncWorker) rememberRejectedCommit(shard, headCommit, reason string) {
+	if shard == "" || headCommit == "" {
+		return
+	}
+	w.mu.Lock()
+	if len(w.rejectedCommits) >= 256 {
+		clear(w.rejectedCommits)
+	}
+	w.rejectedCommits[shard+"|"+headCommit] = reason
+	w.mu.Unlock()
+}
+
 func (w *SyncWorker) recordConflict(c SyncConflict) {
 	w.mu.Lock()
-	w.conflicts = append(w.conflicts, c)
-	if len(w.conflicts) > 32 {
-		w.conflicts = w.conflicts[len(w.conflicts)-32:]
+	updated := false
+	for i := range w.conflicts {
+		if w.conflicts[i].Shard == c.Shard && w.conflicts[i].Reason == c.Reason {
+			w.conflicts[i].OccurredAt = c.OccurredAt
+			w.conflicts[i].QuarantineBranch = c.QuarantineBranch
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		w.conflicts = append(w.conflicts, c)
+		if len(w.conflicts) > 32 {
+			w.conflicts = w.conflicts[len(w.conflicts)-32:]
+		}
 	}
 	w.lastError = c.Reason
 	w.mu.Unlock()

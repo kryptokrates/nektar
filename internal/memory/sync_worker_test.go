@@ -398,3 +398,208 @@ func TestSyncWorkerZeroHubDirectP2PLawBookSync(t *testing.T) {
 		t.Fatalf("expected direct P2P metrics on A, got %+v", stA.P2P)
 	}
 }
+
+func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Boot a Hub with unified STUN+TURN + durable sync ring.
+	hNode, err := hub.NewNode(hub.Config{
+		Network:           "memory",
+		DataDir:           t.TempDir(),
+		STUNListenAddr:    "127.0.0.1:0",
+		TURNAllowLoopback: true,
+	})
+	if err != nil {
+		t.Fatalf("hub.NewNode: %v", err)
+	}
+	defer hNode.Close()
+	ts := httptest.NewServer(hNode.Handler())
+	defer ts.Close()
+
+	svcA, _ := newTestMemoryService(t)
+	svcB, _ := newTestMemoryService(t)
+	svcC, _ := newTestMemoryService(t)
+
+	// Device A creates a 3-tier Law Book.
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "roam-book", Tier: 0,
+		Atoms: []string{`buyer("semir")`, `banned_item("doping")`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "roam-book", Tier: 25,
+		Atoms: []string{`normal_budget("semir", 3000)`, `item_price("alpine-hub", "compass", 200)`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "roam-book", Tier: 0,
+		Rules: []string{`prohibit_buy(B, I) :- buyer(B), banned_item(I).`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "roam-book", Tier: 25,
+		Rules: []string{`allow_buy(B, S, I) :- buyer(B), normal_budget(B, Max), item_price(S, I, P), :le(P, Max), !banned_item(I).`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	makeWorker := func(svc *Service) *SyncWorker {
+		sw := NewSyncWorker(svc, func() []string { return []string{ts.URL} }, nil)
+		sw.SetP2PConfig(p2pgasp.MeshConfig{
+			ListenAddr:       "127.0.0.1:0",
+			DisableLAN:       true,
+			DisablePortMap:   true,
+			DisableRoamWatch: true,
+		})
+		sw.Start(ctx)
+		return sw
+	}
+
+	swA := makeWorker(svcA)
+	defer swA.Stop()
+	tok, _, err := swA.Pair(ctx, "dev-a", []string{ts.URL}, bstack.SyncTransportAuto, 10*time.Minute)
+	if err != nil {
+		t.Fatalf("Pair A: %v", err)
+	}
+
+	swB := makeWorker(svcB)
+	defer swB.Stop()
+	if _, err := swB.Join(ctx, tok, "dev-b"); err != nil {
+		t.Fatalf("Join B: %v", err)
+	}
+
+	swC := makeWorker(svcC)
+	defer swC.Stop()
+	if _, err := swC.Join(ctx, tok, "dev-c"); err != nil {
+		t.Fatalf("Join C: %v", err)
+	}
+
+	// Verify FetchTURNCredentials client wiring against the live Hub TURN endpoint!
+	turnSpecs, tErr := (&syncP2PAdapter{w: swA}).FetchTURNCredentials(ctx)
+	if tErr != nil || len(turnSpecs) != 1 || len(turnSpecs[0].URLs) == 0 || turnSpecs[0].Username == "" {
+		t.Fatalf("FetchTURNCredentials failed: err=%v specs=%+v", tErr, turnSpecs)
+	}
+
+	// Connect B and C directly to A via P2P QUIC!
+	if err := swB.P2PMesh().DialDirect(ctx, swA.P2PMesh().ListenAddr(), p2pgasp.PathDirectLAN); err != nil {
+		t.Fatalf("DialDirect B->A: %v", err)
+	}
+	if err := swC.P2PMesh().DialDirect(ctx, swA.P2PMesh().ListenAddr(), p2pgasp.PathDirectLAN); err != nil {
+		t.Fatalf("DialDirect C->A: %v", err)
+	}
+	// Wait for A to register both peers.
+	dl := time.Now().Add(4 * time.Second)
+	for time.Now().Before(dl) {
+		if st := swA.Status(); st.P2P != nil && st.P2P.ConnectedDirect == 2 {
+			break
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+
+	// Phase 1: All 3 awake -> live edit on A reaches BOTH B & C with ZERO additional Hub bytes!
+	hubBytesBefore := swA.Status().HubBytesSent
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "roam-book", Tier: 25,
+		Atoms: []string{`item_price("alpine-hub", "crampons", 350)`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dl1 := time.Now().Add(5 * time.Second)
+	for time.Now().Before(dl1) {
+		stA, _ := svcA.GetLawBookState("roam-book")
+		stB, _ := svcB.GetLawBookState("roam-book")
+		stC, _ := svcC.GetLawBookState("roam-book")
+		if stB.ABoxRoot == stA.ABoxRoot && stC.ABoxRoot == stA.ABoxRoot {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	stA1, _ := svcA.GetLawBookState("roam-book")
+	stB1, _ := svcB.GetLawBookState("roam-book")
+	stC1, _ := svcC.GetLawBookState("roam-book")
+	if stB1.ABoxRoot != stA1.ABoxRoot || stC1.ABoxRoot != stA1.ABoxRoot {
+		brA, _ := svcA.DB().GetMemBranch("roam-book", "main")
+		swA.mu.RLock()
+		lpc := swA.cfg.LastPushedCommit["roam-book"]
+		ss := len(swA.syncingShards)
+		swA.mu.RUnlock()
+		t.Fatalf("phase 1 failed! brA.Head=%s lastPushed=%s syncingShards=%d A.facts=%d B.facts=%d C.facts=%d errA=%q",
+			brA.HeadCommit, lpc, ss, stA1.FactCount, stB1.FactCount, stC1.FactCount, swA.Status().LastError)
+	}
+	if swA.Status().HubBytesSent != hubBytesBefore {
+		t.Fatalf("expected 0 extra Hub bytes when all 3 peers are directly connected, before=%d after=%d", hubBytesBefore, swA.Status().HubBytesSent)
+	}
+
+	// Phase 2: Device C goes to sleep! Device A edits while C is offline -> Hub mailbox fallback activates!
+	swC.Stop()
+	time.Sleep(150 * time.Millisecond)
+
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "roam-book", Tier: 25,
+		Atoms: []string{`item_price("alpine-hub", "ice-axe", 400)`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dl2 := time.Now().Add(5 * time.Second)
+	for time.Now().Before(dl2) {
+		stA, _ := svcA.GetLawBookState("roam-book")
+		stB, _ := svcB.GetLawBookState("roam-book")
+		if stB.ABoxRoot == stA.ABoxRoot && swA.Status().HubBytesSent > hubBytesBefore {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if swA.Status().HubBytesSent <= hubBytesBefore {
+		t.Fatalf("expected auto Hub mailbox fallback when sleeping peer C is unreachable")
+	}
+	wantState, err := svcA.GetLawBookState("roam-book")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Phase 3: Now A and B BOTH go to sleep before C wakes up -> C MUST catch up solely from the Hub mailbox!
+	swA.Stop()
+	swB.Stop()
+	swC.Start(ctx)
+	wakeRes, err := swC.SyncNow(ctx)
+	if err != nil {
+		t.Fatalf("C wake SyncNow: %v", err)
+	}
+	gotC, err := svcC.GetLawBookState("roam-book")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotC.ABoxRoot != wantState.ABoxRoot || gotC.RulesRoot != wantState.RulesRoot {
+		t.Fatalf("waking Device C diverged after Hub mailbox catch-up: want abox=%s got=%s wakeRes=%+v statusC=%+v", wantState.ABoxRoot, gotC.ABoxRoot, wakeRes, swC.Status())
+	}
+	krC, err := svcC.IssueOwnerKeyRing(ctx, "roam-book", 0, 0, []int{0, 25}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adj, err := svcC.Adjudicate(ctx, AdjudicateInput{
+		Shard: "roam-book", QueryAtom: `allow_buy("semir", "alpine-hub", "ice-axe")`,
+		ProhibitionQueryAtom: `prohibit_buy("semir", "ice-axe")`, KeyRing: krC,
+	})
+	if err != nil || adj.Verdict != "PROVEN" {
+		t.Fatalf("expected PROVEN for ice-axe on woken Device C, got err=%v verdict=%s", err, adj.Verdict)
+	}
+	if len(swC.Status().Conflicts) != 0 {
+		t.Fatalf("expected 0 conflicts on Device C, got %+v", swC.Status().Conflicts)
+	}
+}
+
+func TestSyncWorkerConflictDeduplication(t *testing.T) {
+	svc, _ := newTestMemoryService(t)
+	sw := NewSyncWorker(svc, nil, nil)
+	sw.recordConflict(SyncConflict{Shard: "bad-shard", Reason: "L0 violation", OccurredAt: 100})
+	sw.recordConflict(SyncConflict{Shard: "bad-shard", Reason: "L0 violation", OccurredAt: 200})
+	sw.recordConflict(SyncConflict{Shard: "bad-shard", Reason: "L0 violation", OccurredAt: 300})
+	st := sw.Status()
+	if len(st.Conflicts) != 1 || st.Conflicts[0].OccurredAt != 300 {
+		t.Fatalf("expected deduplicated single conflict updated to ts=300, got %+v", st.Conflicts)
+	}
+}

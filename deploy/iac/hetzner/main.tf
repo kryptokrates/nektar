@@ -122,7 +122,7 @@ resource "hcloud_primary_ip" "ipv4" {
   auto_delete = false
 }
 
-# Hypervisor firewall: ONLY 80/443 public; :18420/:18430/:18432 and /admin/* never leave loopback!
+# Hypervisor firewall: 80/443 + UDP 3478/49152-49652 (STUN/TURN) public; :18420/:18430/:18432 and /admin/* never leave loopback!
 resource "hcloud_firewall" "overlay_edge" {
   name = "nektar-mainnet-edge-fw"
 
@@ -142,6 +142,18 @@ resource "hcloud_firewall" "overlay_edge" {
     direction  = "in"
     protocol   = "udp"
     port       = "443"
+    source_ips = ["0.0.0.0/0", "::/0"]
+  }
+  rule {
+    direction  = "in"
+    protocol   = "udp"
+    port       = "3478"
+    source_ips = ["0.0.0.0/0", "::/0"]
+  }
+  rule {
+    direction  = "in"
+    protocol   = "udp"
+    port       = "49152-49652"
     source_ips = ["0.0.0.0/0", "::/0"]
   }
   rule {
@@ -188,39 +200,47 @@ locals {
       require_env_file = true # Fail-closed: starts once operator writes /etc/nektar/mainnet.env (0600) with NEKTAR_HTTP_TOKEN + NEKTAR_OPERATOR_TOKEN
       memory_max       = "2G"
       env = {
-        NEKTAR_NETWORK                    = "main"
-        NEKTAR_DATA_DIR                   = "/var/lib/nektar/mainnet"
-        NEKTAR_BACKUP_DIR                 = "/var/lib/nektar/backups/mainnet"
-        NEKTAR_BACKUP_INTERVAL            = "6h"
-        NEKTAR_BACKUP_KEEP                = "14"
-        NEKTAR_EMBED_HUB                  = "1"
-        NEKTAR_PUBLIC_URL                 = "https://nektar.run"
-        NEKTAR_OVERLAY_ORIGIN             = "https://overlay.nektar.run"
-        NEKTAR_MARKET_HOSTS               = "https://overlay.nektar.run,https://overlay2.nektar.run"
-        NEKTAR_BSTORE_PROVIDERS           = "https://overlay.nektar.run"
-        OVERLAY_GASP_PEERS                = "https://overlay2.nektar.run"
-        BBOX_OFFICES                      = "nektar_cjfgyopwmq"
-        OVERLAY_GASP_INTERVAL_SECONDS     = "300"
-        OVERLAY_STORE_INDEX               = "pebble:///var/lib/nektar/mainnet/hub_host/overlay/pebble"
-        OVERLAY_STORE_CACHE_MB            = "128"
-        NEKTAR_HUB_TRANSPORT              = "unicast"
-        NEKTAR_HUB_ROLE                   = "spine"
-        NEKTAR_HUB_FEE_PRESET             = "hybrid"
-        NEKTAR_TRUST_PROXY                = "1"
-        NEKTAR_HEADERS_SOURCE             = "woc:main,arcade:https://arcade-v2-us-1.bsvblockchain.tech,arcade:https://arcade-eu-1.bsvblockchain.tech"
-        NEKTAR_SETTLE_SPEC                = "broadcaster:main"
-        NEKTAR_SETTLE_DEPTH               = "6"
-        NEKTAR_DENY_FILE                  = "/var/lib/nektar/mainnet/denylist.json"
-        NEKTAR_TAKEDOWN_POLICY_URL        = "https://nektar.run/legal/takedown"
-        NEKTAR_ABUSE_CONTACT              = "abuse@nektar.run"
-        NEKTAR_SPONSOR_ENABLED            = "0"
-        NEKTAR_SPONSOR_RESERVE_FLOOR_SATS = "250000"
-        NEKTAR_MAX_FEE_PER_TX             = "2000"
-        NEKTAR_MAX_SPEND_PER_DAY          = "25000"
-        NEKTAR_FAUCET_DAILY_CAP           = "0"
-        NEKTAR_MAX_MTP_DRIFT_MIN          = "120"
-        NEKTAR_OPERATOR_PUBKEY            = var.operator_pubkey
-        GOMEMLIMIT                        = "1600MiB"
+        NEKTAR_NETWORK                      = "main"
+        NEKTAR_DATA_DIR                     = "/var/lib/nektar/mainnet"
+        NEKTAR_BACKUP_DIR                   = "/var/lib/nektar/backups/mainnet"
+        NEKTAR_BACKUP_INTERVAL              = "6h"
+        NEKTAR_BACKUP_KEEP                  = "14"
+        NEKTAR_EMBED_HUB                    = "1"
+        NEKTAR_PUBLIC_URL                   = "https://nektar.run"
+        NEKTAR_OVERLAY_ORIGIN               = "https://overlay.nektar.run"
+        NEKTAR_MARKET_HOSTS                 = "https://overlay.nektar.run,https://overlay2.nektar.run"
+        NEKTAR_BSTORE_PROVIDERS             = "https://overlay.nektar.run"
+        OVERLAY_GASP_PEERS                  = "https://overlay2.nektar.run"
+        BBOX_OFFICES                        = "nektar_cjfgyopwmq"
+        OVERLAY_GASP_INTERVAL_SECONDS       = "300"
+        OVERLAY_STORE_INDEX                 = "pebble:///var/lib/nektar/mainnet/hub_host/overlay/pebble"
+        OVERLAY_STORE_CACHE_MB              = "128"
+        NEKTAR_HUB_TRANSPORT                = "unicast"
+        NEKTAR_HUB_ROLE                     = "spine"
+        NEKTAR_HUB_FEE_PRESET               = "hybrid"
+        NEKTAR_HUB_STUN_LISTEN              = ":3478"
+        NEKTAR_HUB_TURN_PUBLIC_IP           = hcloud_primary_ip.ipv4.ip_address
+        NEKTAR_HUB_TURN_PORT_MIN            = "49152"
+        NEKTAR_HUB_TURN_PORT_MAX            = "49652"
+        NEKTAR_HUB_TURN_FREE_DAILY_PER_PUB  = "1"
+        NEKTAR_HUB_TURN_PRICE_SATS          = "10"
+        NEKTAR_SYNC_RING_FREE_DAILY_PER_PUB = "10"
+        NEKTAR_SYNC_RING_PRICE_SATS         = "2"
+        NEKTAR_TRUST_PROXY                  = "1"
+        NEKTAR_HEADERS_SOURCE               = "woc:main,arcade:https://arcade-v2-us-1.bsvblockchain.tech,arcade:https://arcade-eu-1.bsvblockchain.tech"
+        NEKTAR_SETTLE_SPEC                  = "broadcaster:main"
+        NEKTAR_SETTLE_DEPTH                 = "6"
+        NEKTAR_DENY_FILE                    = "/var/lib/nektar/mainnet/denylist.json"
+        NEKTAR_TAKEDOWN_POLICY_URL          = "https://nektar.run/legal/takedown"
+        NEKTAR_ABUSE_CONTACT                = "abuse@nektar.run"
+        NEKTAR_SPONSOR_ENABLED              = "0"
+        NEKTAR_SPONSOR_RESERVE_FLOOR_SATS   = "250000"
+        NEKTAR_MAX_FEE_PER_TX               = "2000"
+        NEKTAR_MAX_SPEND_PER_DAY            = "25000"
+        NEKTAR_FAUCET_DAILY_CAP             = "0"
+        NEKTAR_MAX_MTP_DRIFT_MIN            = "120"
+        NEKTAR_OPERATOR_PUBKEY              = var.operator_pubkey
+        GOMEMLIMIT                          = "1600MiB"
       }
     },
     {

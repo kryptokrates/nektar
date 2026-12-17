@@ -162,6 +162,14 @@ func (a *syncP2PAdapter) LocalDigest(_ context.Context) (p2pgasp.DigestState, er
 	return st, nil
 }
 
+func (a *syncP2PAdapter) HasCommit(shard, commitHash string) bool {
+	if a.w.svc == nil || a.w.svc.DB() == nil || strings.TrimSpace(commitHash) == "" {
+		return false
+	}
+	c, err := a.w.svc.DB().GetMemCommit(strings.TrimSpace(commitHash))
+	return err == nil && c.Repo == shard
+}
+
 func (a *syncP2PAdapter) ExportShardDelta(ctx context.Context, shard, sinceCommit string) (bstack.SyncDeltaEnvelope, bool, error) {
 	if a.w.svc == nil || memengine.IsSystemShard(shard) {
 		return bstack.SyncDeltaEnvelope{}, false, nil
@@ -362,4 +370,52 @@ func (a *syncP2PAdapter) FetchSignalingCards(ctx context.Context) ([]p2pgasp.Sig
 		return out, nil
 	}
 	return out, lastErr
+}
+
+// FetchTURNCredentials requests a short-lived RFC 5766/8656 TURN relay lease from a configured Hub
+// ONLY after direct LAN and STUN ICE hole-punching have failed (double symmetric CGNAT).
+// Uses authFetch() with cappedSyncPaymentWallet so BRC-105 HTTP 402 TURN leases auto-pay safely.
+func (a *syncP2PAdapter) FetchTURNCredentials(ctx context.Context) ([]p2pgasp.TURNServerSpec, error) {
+	a.w.mu.RLock()
+	if a.w.cfg == nil || len(a.w.cfg.HubURLs) == 0 {
+		a.w.mu.RUnlock()
+		return nil, nil
+	}
+	hubs := append([]string(nil), a.w.cfg.HubURLs...)
+	a.w.mu.RUnlock()
+
+	af := a.w.authFetch()
+	if af == nil {
+		return nil, errors.New("sync turn: BRC-104 wallet unavailable")
+	}
+	var lastErr error
+	for _, hURL := range hubs {
+		u := strings.TrimRight(hURL, "/") + "/v1/sync/turn-credentials"
+		resp, fErr := af.Fetch(ctx, u, &authhttp.SimplifiedFetchRequestOptions{
+			Method:  http.MethodPost,
+			Headers: map[string]string{"Content-Type": "application/json"},
+			Body:    []byte("{}"),
+		})
+		if fErr != nil {
+			lastErr = fErr
+			continue
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("turn-credentials %s: HTTP %d", hURL, resp.StatusCode)
+			continue
+		}
+		var tr hub.SyncTURNCredentialsResponse
+		if json.Unmarshal(raw, &tr) != nil || !tr.OK || len(tr.URLs) == 0 || tr.Username == "" || tr.Credential == "" {
+			continue
+		}
+		return []p2pgasp.TURNServerSpec{{
+			URLs:       tr.URLs,
+			Username:   tr.Username,
+			Credential: tr.Credential,
+			ExpiresAt:  tr.ExpiresAt,
+		}}, nil
+	}
+	return nil, lastErr
 }

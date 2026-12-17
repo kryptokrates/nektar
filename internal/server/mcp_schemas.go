@@ -66,7 +66,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"queryFacts":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ephemeral input_*/req_*/case_* ground facts (not persisted)"},
 				"queries": map[string]any{
 					"type":        "array",
-					"description": "Batch 1..32 ground queries in 1 call",
+					"description": "PREFERRED for >=2 cases on same ledger: batch 1..32 ground queries in ONE call instead of separate calls",
 					"items": map[string]any{
 						"type":     "object",
 						"required": []string{"queryAtom"},
@@ -103,7 +103,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 			"type":     "object",
 			"required": []string{"action"},
 			"properties": map[string]any{
-				"action":             map[string]any{"type": "string", "description": "schema|state|transitions|anchor|export_zip|rotate_epoch|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|instance_dag"},
+				"action":             map[string]any{"type": "string", "description": "schema|state|transitions|anchor|export_zip|rotate_epoch|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|instance_dag (discover_offers already includes full signed manifests; pass optional offerId to filter)"},
 				"ledger":             map[string]any{"type": "string", "description": "Law Book shard name"},
 				"maxTier":            map[string]any{"type": "integer", "description": "For action=schema: CLKA tier ceiling (e.g. 25 hides Tier 80)"},
 				"includeRules":       map[string]any{"type": "boolean", "description": "For action=state: inline visible predicates & rules"},

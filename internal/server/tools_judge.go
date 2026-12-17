@@ -938,7 +938,20 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			hubs = append(hubs, u)
 		}
 		offers := tb.mem.DiscoverHubOffers(ctx, hubs)
-		return map[string]any{"count": len(offers), "offers": offers}, nil
+		if wantID := strings.ToLower(strings.TrimSpace(in.OfferID)); wantID != "" {
+			filtered := make([]memory.HubDiscoveredOffer, 0, 1)
+			for _, off := range offers {
+				if strings.ToLower(strings.TrimSpace(off.Offer.ID)) == wantID {
+					filtered = append(filtered, off)
+				}
+			}
+			offers = filtered
+		}
+		return map[string]any{
+			"count":            len(offers),
+			"manifestIncluded": true,
+			"offers":           offers,
+		}, nil
 	case "offer_manifest":
 		return tb.mem.FetchHubOfferManifest(ctx, in.HubURL, in.OfferID)
 	case "revoke_offer":

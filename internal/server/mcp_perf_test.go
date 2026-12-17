@@ -129,6 +129,44 @@ func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
 	if !strings.Contains(joinedProhibs, "verboten/2") {
 		t.Fatalf("expected prohibitions to contain verboten/2, got %v", sc.Prohibitions)
 	}
+
+	// 3. REST endpoints GET /v1/lawbooks and GET /v1/lawbook/{shard}/schema?maxTier=25
+	//    used by Hermes pre_llm_call speculative schema prefetcher (zero Tier 80 leak).
+	ts := httptest.NewServer(app.Handler())
+	t.Cleanup(ts.Close)
+
+	listResp, err := ts.Client().Get(ts.URL + "/v1/lawbooks")
+	if err != nil {
+		t.Fatalf("GET /v1/lawbooks: %v", err)
+	}
+	var listed struct {
+		Count  int      `json:"count"`
+		Shards []string `json:"shards"`
+	}
+	if err := json.NewDecoder(listResp.Body).Decode(&listed); err != nil {
+		t.Fatalf("decode /v1/lawbooks: %v", err)
+	}
+	_ = listResp.Body.Close()
+	if listResp.StatusCode != http.StatusOK || !strings.Contains(strings.Join(listed.Shards, ","), "clinic-test") {
+		t.Fatalf("expected clinic-test in /v1/lawbooks, got HTTP %d %+v", listResp.StatusCode, listed)
+	}
+
+	restSchemaResp, err := ts.Client().Get(ts.URL + "/v1/lawbook/clinic-test/schema?maxTier=25")
+	if err != nil {
+		t.Fatalf("GET /v1/lawbook/clinic-test/schema: %v", err)
+	}
+	var restBuf bytes.Buffer
+	_, _ = restBuf.ReadFrom(restSchemaResp.Body)
+	_ = restSchemaResp.Body.Close()
+	if restSchemaResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 from REST schema, got %d: %s", restSchemaResp.StatusCode, restBuf.String())
+	}
+	if strings.Contains(restBuf.String(), "2.50_CHF") || strings.Contains(restBuf.String(), "secret_margin") {
+		t.Fatalf("Tier 80 secret leaked into REST maxTier=25 schema: %s", restBuf.String())
+	}
+	if !strings.Contains(restBuf.String(), "input_patient/2") {
+		t.Fatalf("expected input_patient/2 in REST schema: %s", restBuf.String())
+	}
 }
 
 func TestMCPBridgeConcurrentPipelining(t *testing.T) {

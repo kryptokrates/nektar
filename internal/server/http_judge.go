@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +26,9 @@ import (
 )
 
 func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
-	// Law Book CRUD + Export + Import + Epoch Rotation
+	// Law Book CRUD + Schema + Export + Import + Epoch Rotation
+	mux.Handle("GET /v1/lawbooks", a.withAuth(http.HandlerFunc(a.handleListLawBooks)))
+	mux.Handle("GET /v1/lawbook/{shard}/schema", a.withAuth(http.HandlerFunc(a.handleLawBookSchema)))
 	mux.Handle("GET /v1/lawbook/{shard}/state", a.withAuth(http.HandlerFunc(a.handleLawBookState)))
 	mux.Handle("GET /v1/lawbook/{shard}/contents", a.withAuth(http.HandlerFunc(a.handleLawBookContents)))
 	mux.Handle("POST /v1/lawbook/{shard}/facts", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookAssertFact)))
@@ -91,6 +95,35 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/store/orders", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreCreateOrder)))
 	mux.Handle("POST /v1/store/orders/{id}/fund", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreFundOrder)))
 	mux.Handle("POST /v1/store/orders/{id}/complete", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreCompleteOrder)))
+}
+
+func (a *App) handleListLawBooks(w http.ResponseWriter, _ *http.Request) {
+	shards, err := a.mem.DB().ListShards()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	sort.Strings(shards)
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(shards), "shards": shards})
+}
+
+func (a *App) handleLawBookSchema(w http.ResponseWriter, r *http.Request) {
+	shard := strings.TrimSpace(r.PathValue("shard"))
+	var maxTierPtr *int
+	if raw := strings.TrimSpace(r.URL.Query().Get("maxTier")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 || v > 100 {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid maxTier %q (expected 0..100)", raw))
+			return
+		}
+		maxTierPtr = &v
+	}
+	sc, err := a.mem.GetLawBookSchema(r.Context(), shard, maxTierPtr, nil)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sc)
 }
 
 func (a *App) handleLawBookState(w http.ResponseWriter, r *http.Request) {

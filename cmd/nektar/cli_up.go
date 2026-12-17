@@ -525,29 +525,26 @@ func printUpSummaryCard(v upSummaryView) {
 
 	if (v.info.Network == "main" || v.info.Network == "testnet") && v.activeWalletMode != "client" && v.balanceSats == 0 && v.fundAddr != "" {
 		fmt.Println("\nOptional funding (local Memories, AI recall & Receipts already work free at 0 sats):")
-		if v.info.Network == "main" {
-			fmt.Printf("  Option 1 — Send BSV Mainnet funds to %s (5,000–10,000 sats is a few cents):\n", v.fundAddr)
-		} else {
-			fmt.Printf("  Option 1 — Send BSV Testnet funds to %s:\n", v.fundAddr)
-		}
-		if qr, qErr := core.RenderTerminalQR("bitcoin:" + v.fundAddr); qErr == nil {
-			fmt.Print(qr)
-		}
 		switch {
 		case v.desktopProbe.Available && desktopNetworkMatches(v.info.Network, v.desktopProbe.Network):
-			fmt.Printf("  Option 2 — BSV Desktop detected on %s (%s):\n", v.desktopProbe.WireURL, v.desktopProbe.Network)
-			fmt.Println(formatConsoleText("             1-click top up: `nektar wallet fund --from-desktop --sats 10000`"))
-			fmt.Println(formatConsoleText("             Or use BSV Desktop custody directly: `nektar up --wallet client`"))
+			fmt.Printf("  Option 1 — BSV Desktop detected on %s (%s):\n", v.desktopProbe.WireURL, v.desktopProbe.Network)
+			fmt.Println(formatConsoleText("             Use BSV Desktop custody directly: `nektar up --wallet client`"))
+			fmt.Println(formatConsoleText("             Or top up embedded wallet: `nektar wallet fund --from-desktop --sats 10000`"))
 		case v.desktopProbe.Available:
-			fmt.Printf("  Option 2 — BSV Desktop detected on %s (%s — different from this %s node):\n", v.desktopProbe.WireURL, v.desktopProbe.Network, v.info.Network)
+			fmt.Printf("  Option 1 — BSV Desktop detected on %s (%s — different from this %s node):\n", v.desktopProbe.WireURL, v.desktopProbe.Network, v.info.Network)
 			if core.NormalizeNetwork(v.desktopProbe.Network) == "main" {
 				fmt.Println(formatConsoleText("             Switch Nektar to Mainnet to use it: `nektar up --mainnet` (or switch BSV Desktop to Testnet)."))
 			} else {
 				fmt.Println(formatConsoleText("             Switch BSV Desktop to Mainnet (or start Nektar on Testnet with `nektar up --testnet`)."))
 			}
 		default:
-			fmt.Println(formatConsoleText("  Option 2 — Connect BSV Desktop wallet (:3321):"))
-			fmt.Println(formatConsoleText("             Open BSV Desktop, then use the Dashboard Wallet tab (or `nektar wallet fund --from-desktop --sats 10000` / `nektar up --wallet client`)."))
+			fmt.Println(formatConsoleText("  Option 1 — Connect BSV Desktop wallet (:3321):"))
+			fmt.Println(formatConsoleText("             Open BSV Desktop, then run `nektar up --wallet client` (or connect from the Dashboard Wallet tab)."))
+		}
+		if v.info.Network == "main" {
+			fmt.Printf("  Option 2 — Or send BSV Mainnet funds directly to %s (5,000–10,000 sats is a few cents).\n", v.fundAddr)
+		} else {
+			fmt.Printf("  Option 2 — Or send BSV Testnet funds directly to %s.\n", v.fundAddr)
 		}
 	}
 

@@ -307,11 +307,5 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		fmt.Fprintf(&b, "│ Judge MCP : %s/mcp  (Console: %s · PreToolUse gate: nektar gate -client auto)\n", base, base)
 	}
 	b.WriteString("╰─\n")
-	if opts.Network == "main" && opts.WalletMode != "client" && opts.BalanceSats == 0 && opts.TotalSats == 0 && opts.DepthCappedSats == 0 && opts.FeeAddress != "" && !opts.ContainerMode {
-		if qr, err := core.RenderTerminalQR("bitcoin:" + opts.FeeAddress); err == nil {
-			b.WriteString("\nScan to fund BSV Mainnet wallet (recommended canary: 5,000–10,000 sats):\n")
-			b.WriteString(qr)
-		}
-	}
 	return b.String()
 }

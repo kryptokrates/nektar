@@ -56,6 +56,18 @@ func TestDoctorWalletCheck_ClientModeGreenWhenDesktopAvailable(t *testing.T) {
 	if strings.Contains(banner, "(0 sats)") || !strings.Contains(banner, "BSV Desktop BRC-100 custody") {
 		t.Fatalf("unexpected client-mode startup banner:\n%s", banner)
 	}
+
+	// 4. Startup banner in embedded 0-sat mainnet mode omits terminal QR onboarding (BSV Desktop is primary).
+	embBanner := FormatStartupBanner(StartupBannerOpts{
+		Version:    "0.1.0",
+		Network:    "main",
+		URL:        "http://127.0.0.1:18424",
+		FeeAddress: "12Wjq95bKBHtjNyTG1Ycor9dp7VYZxAQn1",
+		WalletMode: "embedded",
+	})
+	if strings.Contains(embBanner, "Scan to fund") || strings.Contains(embBanner, "█") {
+		t.Fatalf("startup banner must not print terminal QR onboarding:\n%s", embBanner)
+	}
 }
 
 func TestWriteErr_BRC326DesktopDeclinedAndUncertain(t *testing.T) {

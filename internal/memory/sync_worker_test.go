@@ -91,6 +91,12 @@ func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
 
 	// Start SyncWorker on Laptop A (connected to Hub A) and Pair().
 	swA := NewSyncWorker(svcA, func() []string { return []string{tsA.URL} }, nil)
+	swA.SetP2PConfig(p2pgasp.MeshConfig{
+		ListenAddr:       "127.0.0.1:0",
+		DisableLAN:       true,
+		DisablePortMap:   true,
+		DisableRoamWatch: true,
+	})
 	swA.Start(ctx)
 	defer swA.Stop()
 
@@ -101,6 +107,12 @@ func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
 
 	// Laptop B joins via the pairing token, pointed at Hub B (cross-Hub replication!).
 	swB := NewSyncWorker(svcB, func() []string { return []string{tsB.URL} }, nil)
+	swB.SetP2PConfig(p2pgasp.MeshConfig{
+		ListenAddr:       "127.0.0.1:0",
+		DisableLAN:       true,
+		DisablePortMap:   true,
+		DisableRoamWatch: true,
+	})
 	swB.Start(ctx)
 	defer swB.Stop()
 

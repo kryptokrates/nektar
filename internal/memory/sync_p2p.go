@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,10 +115,25 @@ type syncP2PAdapter struct {
 	w *SyncWorker
 }
 
+func cloneSyncGroupConfig(src *bstack.SyncGroupConfig) *bstack.SyncGroupConfig {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	cp.PrevEpochKeys = maps.Clone(src.PrevEpochKeys)
+	cp.HubURLs = slices.Clone(src.HubURLs)
+	cp.Devices = slices.Clone(src.Devices)
+	cp.ExcludedShards = slices.Clone(src.ExcludedShards)
+	cp.LastPushedCommit = maps.Clone(src.LastPushedCommit)
+	cp.LastPulledSeq = maps.Clone(src.LastPulledSeq)
+	cp.AppliedFrames = maps.Clone(src.AppliedFrames)
+	return &cp
+}
+
 func (a *syncP2PAdapter) GroupConfig() *bstack.SyncGroupConfig {
 	a.w.mu.RLock()
 	defer a.w.mu.RUnlock()
-	return a.w.cfg
+	return cloneSyncGroupConfig(a.w.cfg)
 }
 
 func (a *syncP2PAdapter) LocalPubHex() string {
@@ -135,9 +152,7 @@ func (a *syncP2PAdapter) Wallet() sdkwallet.Interface {
 
 func (a *syncP2PAdapter) LocalDigest(_ context.Context) (p2pgasp.DigestState, error) {
 	st := p2pgasp.DigestState{Shards: make(map[string]string)}
-	a.w.mu.RLock()
-	cfg := a.w.cfg
-	a.w.mu.RUnlock()
+	cfg := a.GroupConfig()
 	if cfg != nil {
 		st.Epoch = cfg.Epoch
 	}

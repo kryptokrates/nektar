@@ -111,6 +111,8 @@ type SyncWorker struct {
 	p2pConfig     *p2pgasp.MeshConfig
 	p2pMesh       *p2pgasp.Mesh
 	hubBytesSent  atomic.Uint64
+	pullMu        sync.Mutex
+	applyMu       sync.Mutex
 	persistMu     sync.Mutex
 	persistLatest atomic.Pointer[[]byte]
 	persistCh     chan struct{}
@@ -1283,18 +1285,33 @@ func (w *SyncWorker) processPulledFrame(ctx context.Context, localPub string, fr
 }
 
 func (w *SyncWorker) pullCatchUpFromHub(ctx context.Context, hubURL string) (pullBatchSummary, error) {
+	sum, helloReceived, err := w.pullCatchUpFromHubSerialized(ctx, hubURL)
+	if err != nil {
+		return sum, err
+	}
+	if helloReceived {
+		_, _ = w.pushAllDirty(ctx)
+	}
+	return sum, nil
+}
+
+func (w *SyncWorker) pullCatchUpFromHubSerialized(ctx context.Context, hubURL string) (pullBatchSummary, bool, error) {
+	w.pullMu.Lock()
+	defer w.pullMu.Unlock()
+
 	var sum pullBatchSummary
 	af := w.authFetch()
 	if af == nil {
-		return sum, errors.New("sync: BRC-104 wallet unavailable")
+		return sum, false, errors.New("sync: BRC-104 wallet unavailable")
 	}
 	localPub := strings.ToLower(w.svc.Chain().IdentityPubHex())
+	helloReceived := false
 
 	for {
 		w.mu.RLock()
 		if w.cfg == nil || w.cfg.GroupID == "" {
 			w.mu.RUnlock()
-			return sum, nil
+			return sum, helloReceived, nil
 		}
 		groupTag := w.cfg.GroupTag
 		since := w.cfg.LastPulledSeq[hubURL]
@@ -1302,15 +1319,14 @@ func (w *SyncWorker) pullCatchUpFromHub(ctx context.Context, hubURL string) (pul
 
 		pRes, pErr := w.fetchSyncPullPage(ctx, af, hubURL, groupTag, since)
 		if pErr != nil {
-			return sum, pErr
+			return sum, helloReceived, pErr
 		}
 		if len(pRes.Frames) == 0 {
 			w.recordPullSuccess(hubURL, since)
-			return sum, nil
+			return sum, helloReceived, nil
 		}
 
 		maxSeq := since
-		helloReceived := false
 		for _, frame := range pRes.Frames {
 			if frame.Seq > maxSeq {
 				maxSeq = frame.Seq
@@ -1328,11 +1344,8 @@ func (w *SyncWorker) pullCatchUpFromHub(ctx context.Context, hubURL string) (pul
 		}
 
 		w.recordPullSuccess(hubURL, maxSeq)
-		if helloReceived {
-			_, _ = w.pushAllDirty(ctx)
-		}
 		if len(pRes.Frames) < 64 {
-			return sum, nil
+			return sum, helloReceived, nil
 		}
 	}
 }
@@ -1381,6 +1394,9 @@ func (w *SyncWorker) applySyncedPolicy(ctx context.Context, name string, rules [
 }
 
 func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncDeltaEnvelope) (appliedShard string, conflict *SyncConflict) {
+	w.applyMu.Lock()
+	defer w.applyMu.Unlock()
+
 	shard := strings.TrimSpace(env.Shard)
 	if shard == "" || memengine.IsSystemShard(shard) {
 		return "", nil

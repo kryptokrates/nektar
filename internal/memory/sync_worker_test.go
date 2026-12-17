@@ -582,11 +582,15 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	brIceA, _ := svcA.DB().GetMemBranch("roam-book", "main")
 	dl2 := time.Now().Add(5 * time.Second)
 	for time.Now().Before(dl2) {
 		stA, _ := svcA.GetLawBookState("roam-book")
 		stB, _ := svcB.GetLawBookState("roam-book")
-		if stB.ABoxRoot == stA.ABoxRoot && swA.Status().HubBytesSent > hubBytesBefore {
+		swA.mu.RLock()
+		pushedHead := swA.cfg.LastPushedCommit["roam-book"]
+		swA.mu.RUnlock()
+		if stB.ABoxRoot == stA.ABoxRoot && pushedHead == brIceA.HeadCommit && swA.Status().HubBytesSent > hubBytesBefore {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)

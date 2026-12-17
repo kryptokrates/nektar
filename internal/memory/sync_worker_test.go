@@ -446,6 +446,18 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Run a real Robot Judge adjudication BEFORE syncing so roam-book carries a signed v2
+	// adjudication_checkpoint trace fragment — guarding against trace capsule verification regressions.
+	krA, err := svcA.IssueOwnerKeyRing(ctx, "roam-book", 0, 0, []int{0, 25}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seedAdj, err := svcA.Adjudicate(ctx, AdjudicateInput{
+		Shard: "roam-book", QueryAtom: `allow_buy("semir", "alpine-hub", "compass")`,
+		ProhibitionQueryAtom: `prohibit_buy("semir", "compass")`, KeyRing: krA,
+	}); err != nil || seedAdj.Verdict != "PROVEN" {
+		t.Fatalf("seed adjudicate failed: err=%v adj=%+v", err, seedAdj)
+	}
 
 	makeWorker := func(svc *Service) *SyncWorker {
 		sw := NewSyncWorker(svc, func() []string { return []string{ts.URL} }, nil)
@@ -506,14 +518,22 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	}
 	dialOrWait(swB, swA, "B->A")
 	dialOrWait(swC, swA, "C->A")
-	// Wait for A to register both peers.
-	dl := time.Now().Add(4 * time.Second)
+	// Wait for A to register both peers, process both join device_hellos, and finish initial catch-up
+	// so Phase 1 strictly measures ONLY the live P2P edit (no startup hello push race under -race).
+	seedState, _ := svcA.GetLawBookState("roam-book")
+	dl := time.Now().Add(6 * time.Second)
 	for time.Now().Before(dl) {
-		if st := swA.Status(); st.P2P != nil && st.P2P.ConnectedDirect == 2 {
+		st := swA.Status()
+		stB, _ := svcB.GetLawBookState("roam-book")
+		stC, _ := svcC.GetLawBookState("roam-book")
+		if st.P2P != nil && st.P2P.ConnectedDirect == 2 && len(st.Devices) == 3 &&
+			stB.ABoxRoot == seedState.ABoxRoot && stC.ABoxRoot == seedState.ABoxRoot {
 			break
 		}
-		time.Sleep(40 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
+	_, _ = swA.SyncNow(ctx)
+	time.Sleep(150 * time.Millisecond)
 
 	// Phase 1: All 3 awake -> live edit on A reaches BOTH B & C with ZERO additional Hub bytes!
 	hubBytesBefore := swA.Status().HubBytesSent
@@ -547,6 +567,9 @@ func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
 	}
 	if swA.Status().HubBytesSent != hubBytesBefore {
 		t.Fatalf("expected 0 extra Hub bytes when all 3 peers are directly connected, before=%d after=%d", hubBytesBefore, swA.Status().HubBytesSent)
+	}
+	if len(swB.Status().Conflicts) != 0 || len(swC.Status().Conflicts) != 0 {
+		t.Fatalf("unexpected sync conflicts on B=%+v C=%+v", swB.Status().Conflicts, swC.Status().Conflicts)
 	}
 
 	// Phase 2: Device C goes to sleep! Device A edits while C is offline -> Hub mailbox fallback activates!

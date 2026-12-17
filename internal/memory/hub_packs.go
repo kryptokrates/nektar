@@ -221,7 +221,7 @@ func (s *Service) PublishDefaultPackToHub(
 	}
 	vRes, vErr := verifycore.VerifyLawBookZip(zipBytes, "")
 	if vErr != nil || vRes == nil || !vRes.OK {
-		return nil, fmt.Errorf("memory: exported pack zip failed offline verification: err=%v res=%+v", vErr, vRes)
+		return nil, fmt.Errorf("memory: exported pack zip failed offline verification: err=%w res=%+v", vErr, vRes)
 	}
 
 	bstoreHash := ""

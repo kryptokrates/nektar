@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -849,7 +850,9 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	case "anchor":
 		if in.Async {
 			go func(shardName string) {
-				_, _ = tb.mem.AnchorShardDedup(context.Background(), shardName)
+				if _, aErr := tb.mem.AnchorShardDedup(context.Background(), shardName); aErr != nil {
+					log.Printf("nektar: async ledger anchor %q: %v", shardName, aErr)
+				}
 			}(sh)
 			out := map[string]any{"ok": true, "ledger": sh, "status": "anchor_queued"}
 			if st, sErr := tb.mem.GetLawBookState(sh); sErr == nil {
@@ -1202,7 +1205,9 @@ func (tb *Toolbox) launchDetachedAnchor(parent context.Context, shard string) {
 	go func(base context.Context, shardName string) {
 		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(base), 60*time.Second)
 		defer cancel()
-		_, _ = tb.mem.AnchorShardDedup(bgCtx, shardName)
+		if _, aErr := tb.mem.AnchorShardDedup(bgCtx, shardName); aErr != nil {
+			log.Printf("nektar: detached anchor %q: %v", shardName, aErr)
+		}
 	}(parent, shard)
 }
 

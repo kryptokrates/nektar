@@ -933,7 +933,7 @@ func RunStdioBridgeWithOptions(ctx context.Context, opts StdioBridgeOptions, in 
 	for sc.Scan() {
 		if ctx.Err() != nil {
 			wg.Wait()
-			return nil
+			return nil //nolint:nilerr // graceful stdio shutdown on context cancellation
 		}
 		if fe := getFatal(); fe != nil {
 			wg.Wait()

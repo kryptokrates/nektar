@@ -69,12 +69,6 @@ func isReservedOrProhibitionPred(pred string) bool {
 	return false
 }
 
-// validateCallerQueryFacts enforces that ephemeral caller-supplied query facts are valid ground
-// Mangle atoms restricted strictly to caller-input prefixes (`input_`, `req_`, `case_`).
-func validateCallerQueryFacts(facts []string) ([]string, error) {
-	return validateCallerQueryFactsWithAllowlist(facts, nil)
-}
-
 // validateCallerQueryFactsWithAllowlist permits input_*/req_*/case_* atoms plus explicitly
 // shard-declared `pred/arity` predicates (never allowing reserved/prohibition predicates).
 func validateCallerQueryFactsWithAllowlist(facts []string, allowedPredArity map[string]bool) ([]string, error) {
@@ -880,7 +874,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		return resp, b, nil
 	}
 
-	resp, respBody, err := doCall("")
+	resp, respBody, err := doCall("") //nolint:bodyclose // response body is read and closed inside doCall
 	if err != nil {
 		return nil, fmt.Errorf("memory: call provider adjudicate: %w", err)
 	}
@@ -905,7 +899,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		if pErr != nil {
 			return nil, fmt.Errorf("memory: build BRC-105 payment: %w", pErr)
 		}
-		resp, respBody, err = doCall(payHdr)
+		resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
 		// If the buyer ALREADY paid and broadcast this BRC-105 TX, automatically retry with the
 		// EXACT same payHdr (zero extra sats!) on transient 502/503/504 tunnel timeouts so the
 		// provider's idempotent response cache delivers the signed AuditBundle reliably.
@@ -1116,7 +1110,7 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 		return resp, b, nil
 	}
 
-	resp, respBody, err := doCall("")
+	resp, respBody, err := doCall("") //nolint:bodyclose // response body is read and closed inside doCall
 	if err != nil {
 		return nil, fmt.Errorf("memory: call provider batch adjudicate: %w", err)
 	}
@@ -1144,7 +1138,7 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 		if pErr != nil {
 			return nil, fmt.Errorf("memory: build BRC-105 batch payment: %w", pErr)
 		}
-		resp, respBody, err = doCall(payHdr)
+		resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
 		for attempt := 1; attempt <= 2 && (err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout))); attempt++ {
 			select {
 			case <-ctx.Done():

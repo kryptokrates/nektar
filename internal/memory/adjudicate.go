@@ -1060,9 +1060,10 @@ func countTopLevelCSVArgs(s string) int {
 			continue
 		}
 		if inQuote {
-			if ch == '\\' {
+			switch ch {
+			case '\\':
 				escaped = true
-			} else if ch == '"' {
+			case '"':
 				inQuote = false
 			}
 			continue
@@ -1083,40 +1084,6 @@ func countTopLevelCSVArgs(s string) int {
 		}
 	}
 	return count
-}
-
-func determineAdjudicationVerdict(
-	polDenied bool,
-	prohibitionQuery string,
-	evalRes *KeylessEvalResult,
-	baseEvalIn KeylessEvalInput,
-) (core.AdjudicationVerdict, *reasoning.DerivationStep, string, error) {
-	zero64 := strings.Repeat("0", 64)
-	if polDenied {
-		return core.VerdictDenied, nil, zero64, nil
-	}
-	if pq := strings.TrimSpace(prohibitionQuery); pq != "" {
-		baseEvalIn.QueryAtom = pq
-		prohibRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)
-		if err != nil {
-			return "", nil, "", fmt.Errorf("memory: evaluate prohibition query %q: %w", pq, err)
-		}
-		if prohibRes.Entailed && prohibRes.Proof != nil {
-			return core.VerdictDenied, prohibRes.Proof, prohibRes.DerivationDigest, nil
-		}
-	} else if evalRes != nil && len(evalRes.DecryptedRulesByTier[0]) > 0 {
-		for _, autoPQ := range autoProhibitionCandidates(baseEvalIn.QueryAtom, evalRes.DecryptedRulesByTier[0]) {
-			baseEvalIn.QueryAtom = autoPQ
-			prohibRes, err := EvaluateLawBookWithKeyRing(baseEvalIn)
-			if err == nil && prohibRes != nil && prohibRes.Entailed && prohibRes.Proof != nil {
-				return core.VerdictDenied, prohibRes.Proof, prohibRes.DerivationDigest, nil
-			}
-		}
-	}
-	if evalRes.Entailed && evalRes.Proof != nil {
-		return core.VerdictProven, evalRes.Proof, evalRes.DerivationDigest, nil
-	}
-	return core.VerdictUnprovable, nil, zero64, nil
 }
 
 func computeAdjudicationOutputDigest(

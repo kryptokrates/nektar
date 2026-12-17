@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -587,7 +588,9 @@ func (s *Service) AnchorShardDedup(ctx context.Context, shard string) (*store.Ba
 		if unanc, uErr := s.db.ListUnanchored(ReceiptsShard); uErr == nil && len(unanc) > 0 {
 			bal, bErr := s.port.Balance(ctx)
 			if bErr == nil && (bal.SpendableCount >= 2 || (bal.SpendableSats == 0 && bal.TotalSats == 0)) {
-				_, _ = s.AnchorShard(ctx, ReceiptsShard)
+				if _, aErr := s.AnchorShard(ctx, ReceiptsShard); aErr != nil {
+					log.Printf("nektar: opportunistic receipts anchor after %q: %v", sh, aErr)
+				}
 			}
 		}
 	}

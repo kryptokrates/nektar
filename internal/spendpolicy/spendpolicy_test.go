@@ -32,7 +32,6 @@ const (
 	brc181VectorEDigest = "133f839214bff451e3ea39eed0ae8c95c74dbe965fb3bf39f981e8358f498efe"
 )
 
-//go:fix inline
 func i64(v int64) *int64 { return new(v) }
 
 // testSignWithScalar424242 derives the throwaway BRC-181 test key (private scalar 424242) for test-only signing.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/p2pgasp"
 )
 
 func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
@@ -228,5 +229,172 @@ func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
 	}
 	if adjSecret.Verdict == "PROVEN" {
 		t.Fatal("SECURITY FAILURE: revoked Laptop B decrypted post-revocation Tier-80 secret!")
+	}
+}
+
+func TestSyncWorkerZeroHubDirectP2PLawBookSync(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Two independent laptops with ZERO Hubs configured — pure Device-to-Device P2P GASP!
+	svcA, _ := newTestMemoryService(t)
+	svcB, _ := newTestMemoryService(t)
+
+	// Laptop A creates a 3-tier Law Book (Tier 0 hard prohibition, Tier 25 standard, Tier 80 secret).
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "alpine-p2p",
+		Tier:  0,
+		Atoms: []string{`buyer("semir")`, `banned_item("doping")`},
+	}); err != nil {
+		t.Fatalf("AssertFact L0: %v", err)
+	}
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "alpine-p2p",
+		Tier:  25,
+		Atoms: []string{`normal_budget("semir", 3000)`, `item_price("alpine-hub", "gps-karte", 500)`},
+	}); err != nil {
+		t.Fatalf("AssertFact L25: %v", err)
+	}
+	if _, err := svcA.AssertFact(ctx, AssertFactInput{
+		Shard: "alpine-p2p",
+		Tier:  80,
+		Atoms: []string{`emergency_budget("semir", 100000)`, `item_price("alpine-hub", "vip-heli", 90000)`},
+	}); err != nil {
+		t.Fatalf("AssertFact L80: %v", err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "alpine-p2p",
+		Tier:  0,
+		Rules: []string{`prohibit_buy(B, I) :- buyer(B), banned_item(I).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L0: %v", err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "alpine-p2p",
+		Tier:  25,
+		Rules: []string{`allow_buy(B, S, I) :- buyer(B), normal_budget(B, Max), item_price(S, I, P), :le(P, Max), !banned_item(I).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L25: %v", err)
+	}
+	if _, err := svcA.CommitRules(ctx, CommitRulesInput{
+		Shard: "alpine-p2p",
+		Tier:  80,
+		Rules: []string{`allow_buy(B, S, I) :- buyer(B), emergency_budget(B, Max), item_price(S, I, P), :le(P, Max), !banned_item(I).`},
+	}); err != nil {
+		t.Fatalf("CommitRules L80: %v", err)
+	}
+	stateA, err := svcA.GetLawBookState("alpine-p2p")
+	if err != nil {
+		t.Fatalf("GetLawBookState A: %v", err)
+	}
+
+	// Start SyncWorker A in pure zero-Hub p2p mode!
+	swA := NewSyncWorker(svcA, func() []string { return nil }, nil)
+	swA.SetP2PConfig(p2pgasp.MeshConfig{
+		ListenAddr:     "127.0.0.1:0",
+		LANMulticast:   "127.0.0.1:0",
+		DisablePortMap: true,
+	})
+	swA.Start(ctx)
+	defer swA.Stop()
+
+	pairToken, _, err := swA.Pair(ctx, "win-p2p", nil, bstack.SyncTransportP2P, 10*time.Minute)
+	if err != nil {
+		t.Fatalf("Pair A (zero-Hub p2p): %v", err)
+	}
+
+	swB := NewSyncWorker(svcB, func() []string { return nil }, nil)
+	swB.SetP2PConfig(p2pgasp.MeshConfig{
+		ListenAddr:     "127.0.0.1:0",
+		LANMulticast:   "127.0.0.1:0",
+		DisablePortMap: true,
+	})
+	swB.Start(ctx)
+	defer swB.Stop()
+
+	if _, err := swB.Join(ctx, pairToken, "ubuntu-p2p"); err != nil {
+		t.Fatalf("Join B (zero-Hub p2p): %v", err)
+	}
+
+	// Connect B -> A directly over QUIC + BRC-103 (0 Hubs!) and verify automatic GASP convergence!
+	if err := swB.P2PMesh().DialDirect(ctx, swA.P2PMesh().ListenAddr(), p2pgasp.PathDirectLAN); err != nil {
+		t.Fatalf("DialDirect B->A: %v", err)
+	}
+
+	deadline := time.Now().Add(6 * time.Second)
+	converged := false
+	for time.Now().Before(deadline) {
+		if stB, sErr := svcB.GetLawBookState("alpine-p2p"); sErr == nil && stB.ABoxRoot == stateA.ABoxRoot && stB.RulesRoot == stateA.RulesRoot {
+			converged = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !converged {
+		t.Fatalf("zero-Hub P2P GASP did not converge alpine-p2p within 6s (stA=%+v stB=%+v)", swA.Status(), swB.Status())
+	}
+
+	// Verify Tier-25 PROVEN, Tier-80 PROVEN, and Tier-0 DENIED independently on Laptop B!
+	kr80, err := svcB.IssueOwnerKeyRing(ctx, "alpine-p2p", 0, 0, []int{0, 25, 80}, nil)
+	if err != nil {
+		t.Fatalf("IssueOwnerKeyRing B: %v", err)
+	}
+	res80, err := svcB.Adjudicate(ctx, AdjudicateInput{
+		Shard:                "alpine-p2p",
+		QueryAtom:            `allow_buy("semir", "alpine-hub", "vip-heli")`,
+		ProhibitionQueryAtom: `prohibit_buy("semir", "vip-heli")`,
+		KeyRing:              kr80,
+	})
+	if err != nil || res80.Verdict != "PROVEN" {
+		t.Fatalf("expected Tier-80 PROVEN on B via zero-Hub P2P, got err=%v verdict=%s", err, res80.Verdict)
+	}
+	res0, err := svcB.Adjudicate(ctx, AdjudicateInput{
+		Shard:                "alpine-p2p",
+		QueryAtom:            `allow_buy("semir", "alpine-hub", "doping")`,
+		ProhibitionQueryAtom: `prohibit_buy("semir", "doping")`,
+		KeyRing:              kr80,
+	})
+	if err != nil || res0.Verdict != "DENIED" {
+		t.Fatalf("expected Tier-0 DENIED on B via zero-Hub P2P, got err=%v verdict=%s", err, res0.Verdict)
+	}
+
+	// Live real-time reverse edit on Laptop B -> must arrive directly on Laptop A with ZERO Hub bytes!
+	if _, err := svcB.AssertFact(ctx, AssertFactInput{
+		Shard: "alpine-p2p",
+		Tier:  25,
+		Atoms: []string{`item_price("alpine-hub", "stirnlampe", 120)`},
+	}); err != nil {
+		t.Fatalf("AssertFact reverse on B: %v", err)
+	}
+
+	revDeadline := time.Now().Add(4 * time.Second)
+	revSynced := false
+	for time.Now().Before(revDeadline) {
+		krA, kErr := svcA.IssueOwnerKeyRing(ctx, "alpine-p2p", 0, 0, []int{0, 25}, nil)
+		if kErr == nil {
+			res, aErr := svcA.Adjudicate(ctx, AdjudicateInput{
+				Shard:                "alpine-p2p",
+				QueryAtom:            `allow_buy("semir", "alpine-hub", "stirnlampe")`,
+				ProhibitionQueryAtom: `prohibit_buy("semir", "stirnlampe")`,
+				KeyRing:              krA,
+			})
+			if aErr == nil && res.Verdict == "PROVEN" {
+				revSynced = true
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !revSynced {
+		t.Fatalf("reverse live direct P2P GASP edit did not reach A within 4s")
+	}
+
+	stA := swA.Status()
+	stB := swB.Status()
+	if stA.HubBytesSent != 0 || stB.HubBytesSent != 0 {
+		t.Fatalf("expected ZERO Hub bytes in pure p2p mode, got A=%d B=%d", stA.HubBytesSent, stB.HubBytesSent)
+	}
+	if stA.P2P == nil || stA.P2P.ConnectedDirect != 1 || stA.P2P.DirectBytesRecv == 0 {
+		t.Fatalf("expected direct P2P metrics on A, got %+v", stA.P2P)
 	}
 }

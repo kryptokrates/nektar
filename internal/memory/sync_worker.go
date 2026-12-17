@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
@@ -29,6 +30,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/memengine"
+	"github.com/kryptokrates/nektar-core/p2pgasp"
 )
 
 const (
@@ -67,6 +69,8 @@ type SyncStatus struct {
 	LastPullAt     int64               `json:"lastPullAt,omitempty"`
 	LastError      string              `json:"lastError,omitempty"`
 	Conflicts      []SyncConflict      `json:"conflicts,omitempty"`
+	HubBytesSent   uint64              `json:"hubBytesSent"`
+	P2P            *p2pgasp.MeshStatus `json:"p2p,omitempty"`
 }
 
 // SyncNowResult reports one explicit push + pull catch-up cycle.
@@ -102,6 +106,9 @@ type SyncWorker struct {
 	policyDirtyCh chan struct{}
 	httpClient    *http.Client
 	sseClient     *http.Client
+	p2pConfig     *p2pgasp.MeshConfig
+	p2pMesh       *p2pgasp.Mesh
+	hubBytesSent  atomic.Uint64
 }
 
 // NewSyncWorker constructs a multi-device SyncWorker attached to svc.
@@ -226,6 +233,7 @@ func (w *SyncWorker) Stop() {
 		cancel()
 		w.loopWG.Wait()
 	}
+	w.stopP2PMesh()
 }
 
 func (w *SyncWorker) ensureLoopsRunning() {
@@ -241,6 +249,7 @@ func (w *SyncWorker) ensureLoopsRunning() {
 	loopCtx, cancel := context.WithCancel(baseCtx)
 	w.loopCancel = cancel
 	w.running = true
+	w.startP2PMeshLocked(loopCtx)
 	w.mu.Unlock()
 
 	w.loopWG.Go(func() { w.runEventPushLoop(loopCtx) })
@@ -270,6 +279,11 @@ func (w *SyncWorker) Status() SyncStatus {
 	st.LastPullAt = w.lastPullAt
 	st.LastError = w.lastError
 	st.Conflicts = append([]SyncConflict(nil), w.conflicts...)
+	st.HubBytesSent = w.hubBytesSent.Load()
+	if w.p2pMesh != nil {
+		ms := w.p2pMesh.Status()
+		st.P2P = &ms
+	}
 	if w.cfg != nil && w.cfg.GroupID != "" {
 		st.Paired = true
 		st.GroupID = w.cfg.GroupID
@@ -297,10 +311,11 @@ func (w *SyncWorker) ensureGroupForPairLocked(pubHex, label string, hubURLs []st
 		return nil
 	}
 	hubs := w.resolveHubs(hubURLs)
-	if len(hubs) == 0 {
-		return errors.New("sync: no Hub URL configured (pass --hub or configure discovery hosts)")
+	normTransport := bstack.NormalizeSyncTransport(transport)
+	if len(hubs) == 0 && normTransport != bstack.SyncTransportP2P {
+		return errors.New("sync: no Hub URL configured (pass --hub, use --mode p2p for LAN-only, or configure discovery hosts)")
 	}
-	grp, err := bstack.NewPersonalSyncGroup(pubHex, label, hubs, transport)
+	grp, err := bstack.NewPersonalSyncGroup(pubHex, label, hubs, normTransport)
 	if err != nil {
 		return err
 	}
@@ -358,7 +373,7 @@ func (w *SyncWorker) Join(ctx context.Context, token, label string) (*SyncNowRes
 	if err != nil {
 		return nil, err
 	}
-	if len(grp.HubURLs) == 0 {
+	if len(grp.HubURLs) == 0 && grp.Transport != bstack.SyncTransportP2P {
 		grp.HubURLs = w.resolveHubs(nil)
 	}
 
@@ -373,6 +388,10 @@ func (w *SyncWorker) Join(ctx context.Context, token, label string) (*SyncNowRes
 	}
 	w.mu.Unlock()
 
+	if grp.Transport == bstack.SyncTransportP2P {
+		w.ensureLoopsRunning()
+		return &SyncNowResult{}, nil
+	}
 	// Pull all existing Law Books from the Hub FIRST, then announce device_hello so Peer #1 adds us to its roster.
 	res, syncErr := w.SyncNow(ctx)
 	_ = w.pushDeviceHello(ctx)
@@ -397,6 +416,9 @@ func (w *SyncWorker) RevokeDevice(ctx context.Context, target string) (*bstack.S
 		return nil, err
 	}
 	w.mu.Unlock()
+	if mesh := w.P2PMesh(); mesh != nil {
+		mesh.DisconnectRevoked()
+	}
 	// Push fresh epoch marker; revoked device cannot decrypt epoch+1 frames.
 	_ = w.pushDeviceHello(ctx)
 	return rot, nil
@@ -460,17 +482,32 @@ func (w *SyncWorker) SetTransport(mode string) error {
 func (w *SyncWorker) SyncNow(ctx context.Context) (*SyncNowResult, error) {
 	w.mu.RLock()
 	paired := w.cfg != nil && w.cfg.GroupID != ""
+	transport := ""
+	hasHubs := false
+	if w.cfg != nil {
+		transport = bstack.NormalizeSyncTransport(w.cfg.Transport)
+		hasHubs = len(w.cfg.HubURLs) > 0
+	}
+	mesh := w.p2pMesh
 	w.mu.RUnlock()
 	if !paired {
 		return nil, errors.New("sync: device is not paired (run 'nektar sync pair' or 'nektar sync join <token>')")
 	}
 
 	out := &SyncNowResult{}
-	pullSum, pullErr := w.pullCatchUp(ctx)
-	out.PulledFrames = pullSum.pulled
-	out.AppliedShards = pullSum.appliedShards
-	out.Conflicts = pullSum.conflicts
-	out.ActiveHub = pullSum.activeHub
+	if mesh != nil {
+		mesh.NotifyLocalChange(ctx)
+		mesh.TriggerRendezvous()
+	}
+	var pullErr error
+	if transport != bstack.SyncTransportP2P && hasHubs {
+		pullSum, err := w.pullCatchUp(ctx)
+		pullErr = err
+		out.PulledFrames = pullSum.pulled
+		out.AppliedShards = pullSum.appliedShards
+		out.Conflicts = pullSum.conflicts
+		out.ActiveHub = pullSum.activeHub
+	}
 
 	pushed, pushErr := w.pushAllDirty(ctx)
 	out.PushedShards = pushed
@@ -598,12 +635,17 @@ func (w *SyncWorker) runSSELoop(ctx context.Context) {
 		hubURL := hubs[hubIdx%len(hubs)]
 		hubIdx++
 
-		// Always pull catch-up before/on every SSE connect so offline periods never drop deltas.
-		pullCtx, pullCancel := context.WithTimeout(ctx, 25*time.Second)
-		if _, pullErr := w.pullCatchUpFromHub(pullCtx, hubURL); pullErr != nil {
-			w.setLastError(pullErr.Error())
+		// Always pull catch-up before/on every SSE connect (unless strictly zero-Hub p2p mode).
+		w.mu.RLock()
+		isP2POnly := w.cfg != nil && bstack.NormalizeSyncTransport(w.cfg.Transport) == bstack.SyncTransportP2P
+		w.mu.RUnlock()
+		if !isP2POnly {
+			pullCtx, pullCancel := context.WithTimeout(ctx, 25*time.Second)
+			if _, pullErr := w.pullCatchUpFromHub(pullCtx, hubURL); pullErr != nil {
+				w.setLastError(pullErr.Error())
+			}
+			pullCancel()
 		}
-		pullCancel()
 
 		err := w.consumeSSEHub(ctx, hubURL, groupTag)
 		w.mu.Lock()
@@ -640,6 +682,19 @@ func (w *SyncWorker) handleSSEWakeup(ctx context.Context, hubURL, localPub, evDa
 			_ = w.saveConfigLocked()
 		}
 		w.mu.Unlock()
+		return
+	}
+	// Instant Hub first-contact ICE signaling knock ("rdv:<writerPub>") -> punch direct QUIC!
+	if strings.HasPrefix(wk.Hash, "rdv:") {
+		if mesh := w.P2PMesh(); mesh != nil {
+			mesh.TriggerRendezvous()
+		}
+		return
+	}
+	w.mu.RLock()
+	isP2POnly := w.cfg != nil && bstack.NormalizeSyncTransport(w.cfg.Transport) == bstack.SyncTransportP2P
+	w.mu.RUnlock()
+	if isP2POnly {
 		return
 	}
 	pCtx, pCancel := context.WithTimeout(ctx, 25*time.Second)
@@ -735,7 +790,11 @@ func (w *SyncWorker) authFetch() *authhttp.AuthFetch {
 	if w == nil || w.svc == nil || w.svc.Chain() == nil || w.svc.Chain().WalletInterface() == nil {
 		return nil
 	}
-	return authhttp.New(w.svc.Chain().WalletInterface(), authhttp.WithHttpClient(w.httpClient))
+	capped := cappedSyncPaymentWallet{
+		Interface: w.svc.Chain().WalletInterface(),
+		maxSats:   resolveMaxSyncMailboxSats(),
+	}
+	return authhttp.New(capped, authhttp.WithHttpClient(w.httpClient))
 }
 
 func (w *SyncWorker) pushAllDirty(ctx context.Context) (int, error) {
@@ -891,13 +950,40 @@ func (w *SyncWorker) pushDeviceHello(ctx context.Context) error {
 
 func (w *SyncWorker) pushEnvelope(ctx context.Context, env bstack.SyncDeltaEnvelope) error {
 	w.mu.RLock()
-	if w.cfg == nil || w.cfg.GroupID == "" || len(w.cfg.HubURLs) == 0 {
+	if w.cfg == nil || w.cfg.GroupID == "" {
 		w.mu.RUnlock()
-		return errors.New("sync: no Hub configured")
+		return errors.New("sync: device is not paired")
 	}
-	wire, err := w.cfg.SealSyncEnvelope(env)
+	transport := bstack.NormalizeSyncTransport(w.cfg.Transport)
 	groupTag := w.cfg.GroupTag
 	hubs := append([]string(nil), w.cfg.HubURLs...)
+	mesh := w.p2pMesh
+	w.mu.RUnlock()
+
+	// Step 1: Direct-first Device-to-Device P2P GASP over QUIC (0 sats, 0 bytes on Hub!).
+	if mesh != nil {
+		delivered, allReached, _ := mesh.BroadcastEnvelope(ctx, env)
+		if transport == bstack.SyncTransportP2P {
+			// Strictly zero-Hub mode: never push data frames to Hub mailbox; sleeping peers converge
+			// asynchronously via GASP_DIGEST as soon as they reconnect.
+			if len(delivered) == 0 {
+				mesh.NotifyLocalChange(ctx)
+			}
+			return nil
+		}
+		if transport == bstack.SyncTransportAuto && allReached {
+			return nil
+		}
+	}
+	if transport == bstack.SyncTransportP2P {
+		return nil
+	}
+	if len(hubs) == 0 {
+		return errors.New("sync: no Hub configured")
+	}
+
+	w.mu.RLock()
+	wire, err := w.cfg.SealSyncEnvelope(env)
 	w.mu.RUnlock()
 	if err != nil {
 		return err
@@ -917,6 +1003,7 @@ func (w *SyncWorker) pushEnvelope(ctx context.Context, env bstack.SyncDeltaEnvel
 	for _, hURL := range hubs {
 		pRes, pErr := w.postSyncPush(ctx, af, hURL, reqBody)
 		if pErr == nil {
+			w.hubBytesSent.Add(uint64(len(wire)))
 			w.mu.Lock()
 			w.activeHub = hURL
 			if w.cfg != nil {

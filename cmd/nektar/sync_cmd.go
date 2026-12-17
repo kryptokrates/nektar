@@ -35,7 +35,7 @@ func cmdSync(args []string) error {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	label := fs.String("label", "", "Human label for this laptop/device")
 	hubFlag := fs.String("hub", "", "Comma-separated Hub URLs (defaults to active Mainnet/Testnet Hubs)")
-	modeFlag := fs.String("mode", "", "Sync transport mode: ring (0-sat default) | auto | blogs")
+	modeFlag := fs.String("mode", "", "Sync transport mode: auto (direct P2P first + Hub fallback) | p2p (zero-Hub direct) | ring | blogs")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON")
 	pos, err := parseMemoryArgs(fs, rest)
 	if err != nil {
@@ -80,16 +80,16 @@ type syncCLIReq struct {
 func printSyncHelp() {
 	fmt.Println(`Usage: nektar sync <subcommand> [flags]
 
-Real-time E2E-encrypted multi-device sync (0 sats by default via Hub scoped SSE + durable sync ring):
-  status                      Show paired devices, SSE connection state, and synced rulebooks
+Real-time E2E-encrypted multi-device P2P GASP sync (direct LAN/WAN QUIC at 0 sats, optional Hub fallback):
+  status                      Show paired devices, direct P2P paths, and synced rulebooks
   pair [--label ...]          Generate a 10-minute one-time pairing code (nektarsync1.*)
   join <nektarsync1...>       Pair this laptop and pull all synced rulebooks immediately
-  now                         Trigger an immediate push/pull catch-up cycle
+  now                         Trigger an immediate push/pull + P2P digest catch-up cycle
   devices                     List paired & revoked devices
   revoke <device-id|pubkey>   Revoke a lost/stolen device and rotate the sync epoch key
   exclude <rulebook>          Keep a rulebook local-only (opt out of sync)
   include <rulebook>          Re-enable sync for an excluded rulebook
-  mode <ring|auto|blogs>      Switch sync transport (default: ring, 0 sats)`)
+  mode <auto|p2p|ring|blogs>  Switch sync transport (default: auto = direct P2P first, Hub fallback)`)
 }
 
 func readRunningDaemonForSync(dataDir string) (server.DaemonInfo, bool) {
@@ -185,7 +185,7 @@ func runSyncViaDaemon(ctx context.Context, info server.DaemonInfo, req syncCLIRe
 			m = req.pos[0]
 		}
 		if m == "" {
-			return errors.New("usage: nektar sync mode <ring|auto|blogs>")
+			return errors.New("usage: nektar sync mode <auto|p2p|ring|blogs>")
 		}
 		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/config", map[string]any{"transport": m})
 	default:
@@ -274,7 +274,7 @@ func applyDirectSyncConfig(sw *memory.SyncWorker, req syncCLIReq) error {
 			m = req.pos[0]
 		}
 		if m == "" {
-			return errors.New("usage: nektar sync mode <ring|auto|blogs>")
+			return errors.New("usage: nektar sync mode <auto|p2p|ring|blogs>")
 		}
 		return sw.SetTransport(m)
 	}
@@ -343,8 +343,25 @@ func printSyncHuman(sub string, raw []byte) {
 			live = "live (SSE)"
 		}
 		fmt.Printf("Multi-device sync: paired (group=%s, epoch=%d, mode=%s, stream=%s)\n", st.GroupID, st.Epoch, st.Transport, live)
+		if st.P2P != nil && st.P2P.Enabled {
+			ext := ""
+			if st.P2P.ExternalAddr != "" {
+				ext = fmt.Sprintf(", mapped=%s via %s", st.P2P.ExternalAddr, st.P2P.PortMapProtocol)
+			}
+			fmt.Printf("Direct P2P GASP: %d peer(s) live (listen=%s%s | direct=%d B sent / %d B recv | hub=%d B sent)\n",
+				st.P2P.ConnectedDirect, st.P2P.QUICListenAddr, ext,
+				st.P2P.DirectBytesSent, st.P2P.DirectBytesRecv, st.HubBytesSent)
+		}
 		if st.ActiveHub != "" {
 			fmt.Printf("Active Hub: %s\n", st.ActiveHub)
+		}
+		p2pByPub := make(map[string]string)
+		if st.P2P != nil {
+			for _, p := range st.P2P.Peers {
+				if p.Connected {
+					p2pByPub[strings.ToLower(p.PubHex)] = fmt.Sprintf("%s %dms", p.Path, p.LatencyMs)
+				}
+			}
 		}
 		fmt.Printf("Synced rulebooks: %d | Devices: %d\n", st.SyncedShards, len(st.Devices))
 		for _, d := range st.Devices {
@@ -353,6 +370,8 @@ func printSyncHuman(sub string, raw []byte) {
 				tag = "REVOKED"
 			} else if d.DeviceID == st.LocalDeviceID {
 				tag = "this device"
+			} else if livePath, ok := p2pByPub[strings.ToLower(d.PubHex)]; ok {
+				tag = livePath
 			}
 			lbl := d.Label
 			if lbl == "" {

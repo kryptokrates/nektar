@@ -3,6 +3,7 @@ package verifycore
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/store"
 )
 
 func buildTestHubProofBundle(t *testing.T, hubLeaves [][]byte, leafIdx int) (contracts.ProofBundle, *contracts.AnchorAuthorship) {
@@ -232,5 +234,115 @@ func TestCompositeNotarizationProofAndOddLeafDuplicationDefense(t *testing.T) {
 		ExecutionTraces: map[string][]core.CanonicalTransition{"personal:sess-1": {fakeStep}},
 	}, AuditVerifyOptions{OfflineStructural: true}, &outVer); err == nil || !strings.Contains(err.Error(), "TraceEvidence") {
 		t.Fatalf("expected ExecutionTraces without TraceEvidence to fail closed, got %v", err)
+	}
+}
+
+func TestSponsoredRevocationAnchorBindingAcceptsMinedUpgradedBEEFAndRejectsForeignTx(t *testing.T) {
+	submitterPriv, err := dsecp.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitterPub := hex.EncodeToString(submitterPriv.PubKey().SerializeCompressed())
+	shardID := hex.EncodeToString(core.Hash160(submitterPriv.PubKey().SerializeCompressed()))
+
+	spaceLeaves := [][]byte{core.DSHA256([]byte("revocation-leaf-0"))}
+	spaceTree, err := core.BuildTree(spaceLeaves)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaceRootHex := core.ToHex(spaceTree.Root)
+	rpBytes := core.ChainRp(core.Zero32Bytes(), spaceTree.Root, 1)
+	rpHex := core.ToHex(rpBytes)
+	mmr, _ := core.NewMMR(nil)
+	_, _ = mmr.Append(spaceTree.Root)
+	stateQHex := core.ToHex(core.ChainStateQ(core.Zero32Bytes(), spaceTree.Root, core.Zero32Bytes(), mmr.Root()))
+
+	batchDigest, err := core.SponsoredSpaceBatchDigest(spaceRootHex, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaceSig, err := core.FastSignWithPriv(submitterPriv, batchDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubLeaf, err := core.ComputeHubNotarizeLeaf(spaceRootHex, submitterPub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Build a mined Hub ProofBundle (carrying BUMP) and also derive its 0-conf BEEF (no BUMP)
+	// to mirror RefreshAnchorProofs upgrading BatchAnchor.Beef after block confirmation.
+	minedHubPB, hubAuth := buildTestHubProofBundle(t, [][]byte{hubLeaf}, 0)
+	minedBeef := minedHubPB.AnchorBEEF
+
+	// Strip MerklePath to build the original 0-conf BEEF stored inside SponsoredEnvelope at anchor time.
+	txUnmined, err := transaction.NewTransactionFromBEEF(minedBeef)
+	if err != nil {
+		t.Fatalf("parse mined BEEF: %v", err)
+	}
+	txUnmined.MerklePath = nil
+	zeroConfBeef, err := txUnmined.AtomicBEEF(true)
+	if err != nil {
+		t.Fatalf("build 0-conf BEEF: %v", err)
+	}
+	unminedHubPB := minedHubPB
+	unminedHubPB.AnchorBEEF = zeroConfBeef
+	unminedHubPB.Anchor.AnchorBEEF = zeroConfBeef
+	unminedHubPB.ChainTail = []contracts.AnchorLink{unminedHubPB.Anchor}
+
+	envRaw, err := json.Marshal(sponsoredRevocationEnvelope{
+		ShardID:        shardID,
+		BatchN:         0,
+		SpaceBatchSize: 1,
+		SpaceBatchSig:  hex.EncodeToString(spaceSig),
+		SubmitterPub:   submitterPub,
+		HubProof:       unminedHubPB,
+		HubAuthorship:  hubAuth,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaAuth, err := contracts.SignBatchAuthorship(contracts.BatchAuthorshipSpec{
+		Method:        "genesis",
+		Shard:         shardID,
+		N:             0,
+		TimestampUnix: 1700000000,
+		RHex:          spaceRootHex,
+		RpHex:         rpHex,
+		StateHashHex:  stateQHex,
+	}, submitterPub, func(d []byte) ([]byte, error) {
+		return core.FastSignWithPriv(submitterPriv, d)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := &store.BatchAnchorMeta{
+		Version:           1,
+		RpHex:             rpHex,
+		AuthorPubHex:      metaAuth.OwnerPubHex,
+		AuthorSigHex:      metaAuth.SigDERHex,
+		AuthorTimeUnix:    metaAuth.TimestampUnix,
+		SponsoredEnvelope: envRaw,
+	}
+
+	// 1. Mined BUMP-upgraded AnchorBEEF for the SAME Hub TxID MUST PASS!
+	ok, reason := verifySponsoredRevocationAnchorBinding(context.Background(), AuditRevocationProof{
+		AnchorBatchR:    spaceRootHex,
+		AnchorStateQ:    stateQHex,
+		AnchorBatchMeta: meta,
+		AnchorBEEF:      minedBeef,
+	}, AuditVerifyOptions{OfflineStructural: true})
+	if !ok {
+		t.Fatalf("expected BUMP-upgraded mined AnchorBEEF to pass revocation binding, got reason=%q", reason)
+	}
+
+	// 2. Foreign TX AnchorBEEF (different TxID) MUST FAIL CLOSED!
+	foreignPB, _ := buildTestHubProofBundle(t, [][]byte{core.DSHA256([]byte("other-leaf"))}, 0)
+	if okBad, _ := verifySponsoredRevocationAnchorBinding(context.Background(), AuditRevocationProof{
+		AnchorBatchR:    spaceRootHex,
+		AnchorStateQ:    stateQHex,
+		AnchorBatchMeta: meta,
+		AnchorBEEF:      foreignPB.AnchorBEEF,
+	}, AuditVerifyOptions{OfflineStructural: true}); okBad {
+		t.Fatal("SECURITY FAILURE: foreign AnchorBEEF TxID was accepted in revocation proof")
 	}
 }

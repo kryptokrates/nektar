@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kryptokrates/nektar-core/archive"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 )
@@ -174,7 +175,18 @@ func verifySponsoredRevocationAnchorBinding(ctx context.Context, rp AuditRevocat
 		return false, "revocation proof 0x03 Hub leaf mismatch"
 	}
 	if !bytes.Equal(rp.AnchorBEEF, env.HubProof.AnchorBEEF) {
-		return false, "revocation proof AnchorBEEF mismatches sponsored HubProof"
+		// RefreshAnchorProofs upgrades BatchAnchor.Beef in place once the Hub's sponsored anchor TX
+		// is mined (attaching its BUMP), while BatchAnchorMeta.SponsoredEnvelope preserves the original
+		// signed 0-conf HubProof. Strictly enforce identical Hub anchor TxID + valid BEEF via
+		// archive.UpgradeHubProofBEEF before SPV verification (rejecting any foreign/tampered BEEF).
+		if len(rp.AnchorBEEF) == 0 || strings.TrimSpace(env.HubProof.Anchor.TxID) == "" {
+			return false, "revocation proof AnchorBEEF mismatches sponsored HubProof"
+		}
+		upgraded, uErr := archive.UpgradeHubProofBEEF(&env.HubProof, rp.AnchorBEEF)
+		if uErr != nil {
+			return false, fmt.Sprintf("revocation proof AnchorBEEF mismatches sponsored HubProof: %v", uErr)
+		}
+		env.HubProof = upgraded
 	}
 	if _, err := verifyAuditSPVBundle(ctx, &env.HubProof, opts); err != nil {
 		return false, fmt.Sprintf("revocation sponsored hub SPV failed: %v", err)

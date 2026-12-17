@@ -95,7 +95,7 @@ async function main() {
   }
 
   // 4. Decrypt existing state DEK when OpenTofu supplied prior external_data.
-  let decryptionKeyB64;
+  let unwrappedDek;
   if (inData && typeof inData === 'object' && Object.keys(inData).length > 0) {
     if (inData.version !== 1) {
       throw new Error(`Unsupported BSV Desktop state key metadata version: ${JSON.stringify(inData.version)}`);
@@ -121,7 +121,7 @@ async function main() {
         `BSV Desktop /decrypt returned invalid DEK length (got ${decRes?.plaintext?.length ?? 'none'}, want ${DEK_BYTES}).`
       );
     }
-    decryptionKeyB64 = Buffer.from(decRes.plaintext).toString('base64');
+    unwrappedDek = Buffer.from(decRes.plaintext).toString('base64');
   }
 
   // 5. Generate a fresh random 32-byte AES-256 DEK and wrap it with BSV Desktop (automatic rotation).
@@ -137,12 +137,9 @@ async function main() {
     throw new Error('BSV Desktop /encrypt returned empty ciphertext.');
   }
 
-  const keys = {
-    encryption_key: freshDek.toString('base64'),
-  };
-  if (decryptionKeyB64) {
-    keys.decryption_key = decryptionKeyB64;
-  }
+  const keys = unwrappedDek
+    ? { encryption_key: freshDek.toString('base64'), decryption_key: unwrappedDek }
+    : { encryption_key: freshDek.toString('base64') };
 
   const output = {
     keys,

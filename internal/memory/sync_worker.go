@@ -109,6 +109,9 @@ type SyncWorker struct {
 	p2pConfig     *p2pgasp.MeshConfig
 	p2pMesh       *p2pgasp.Mesh
 	hubBytesSent  atomic.Uint64
+	persistMu     sync.Mutex
+	persistLatest atomic.Pointer[[]byte]
+	persistCh     chan struct{}
 }
 
 // NewSyncWorker constructs a multi-device SyncWorker attached to svc.
@@ -131,6 +134,7 @@ func NewSyncWorker(svc *Service, defaultHubs func() []string, onEvent func(kind 
 		onEvent:       onEvent,
 		dirtyCh:       make(chan string, 128),
 		policyDirtyCh: make(chan struct{}, 8),
+		persistCh:     make(chan struct{}, 1),
 		httpClient:    httpCli,
 		sseClient:     sseCli,
 	}
@@ -159,14 +163,65 @@ func (w *SyncWorker) loadConfig() {
 	}
 }
 
-func (w *SyncWorker) saveConfigLocked() error {
-	if w == nil || w.svc == nil || w.svc.DB() == nil {
+func (w *SyncWorker) snapshotConfigLocked() ([]byte, error) {
+	if w.cfg == nil {
+		return json.Marshal(bstack.SyncGroupConfig{})
+	}
+	return json.Marshal(w.cfg)
+}
+
+func (w *SyncWorker) persistConfigBytes(raw []byte) error {
+	if w == nil || w.svc == nil || w.svc.DB() == nil || len(raw) == 0 {
 		return nil
 	}
-	if w.cfg == nil {
-		return w.svc.DB().SetJSON(syncGroupDBKey, bstack.SyncGroupConfig{})
+	w.persistMu.Lock()
+	defer w.persistMu.Unlock()
+	return w.svc.DB().SetJSON(syncGroupDBKey, json.RawMessage(raw))
+}
+
+// queueConfigPersistLocked snapshots w.cfg in memory (~5 µs) and schedules an out-of-lock SQLite write
+// so w.mu is NEVER held across a blocking SQLite transaction!
+func (w *SyncWorker) queueConfigPersistLocked() {
+	raw, err := w.snapshotConfigLocked()
+	if err != nil {
+		return
 	}
-	return w.svc.DB().SetJSON(syncGroupDBKey, w.cfg)
+	cp := raw
+	w.persistLatest.Store(&cp)
+	select {
+	case w.persistCh <- struct{}{}:
+	default:
+	}
+}
+
+func (w *SyncWorker) flushQueuedPersist() {
+	if p := w.persistLatest.Swap(nil); p != nil {
+		_ = w.persistConfigBytes(*p)
+	}
+}
+
+func (w *SyncWorker) runPersistLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			w.flushQueuedPersist()
+			return
+		case <-w.persistCh:
+			w.flushQueuedPersist()
+		}
+	}
+}
+
+func (w *SyncWorker) saveConfigLocked() error {
+	if w.running {
+		w.queueConfigPersistLocked()
+		return nil
+	}
+	raw, err := w.snapshotConfigLocked()
+	if err != nil {
+		return err
+	}
+	return w.persistConfigBytes(raw)
 }
 
 func (w *SyncWorker) resolveHubs(explicit []string) []string {
@@ -252,6 +307,7 @@ func (w *SyncWorker) ensureLoopsRunning() {
 	w.startP2PMeshLocked(loopCtx)
 	w.mu.Unlock()
 
+	w.loopWG.Go(func() { w.runPersistLoop(loopCtx) })
 	w.loopWG.Go(func() { w.runEventPushLoop(loopCtx) })
 	w.loopWG.Go(func() { w.runSSELoop(loopCtx) })
 }
@@ -346,11 +402,14 @@ func (w *SyncWorker) Pair(ctx context.Context, label string, hubURLs []string, t
 		w.mu.Unlock()
 		return "", bstack.SyncPairingPayload{}, err
 	}
-	if err := w.saveConfigLocked(); err != nil {
-		w.mu.Unlock()
+	rawCfg, err := w.snapshotConfigLocked()
+	w.mu.Unlock()
+	if err != nil {
 		return "", bstack.SyncPairingPayload{}, err
 	}
-	w.mu.Unlock()
+	if err := w.persistConfigBytes(rawCfg); err != nil {
+		return "", bstack.SyncPairingPayload{}, err
+	}
 
 	w.ensureLoopsRunning()
 	// Immediately seed all existing local Law Books onto the Hub so Laptop #2 pulls them instantly upon join!
@@ -385,11 +444,14 @@ func (w *SyncWorker) Join(ctx context.Context, token, label string) (*SyncNowRes
 	w.cfg = grp
 	w.conflicts = nil
 	w.lastError = ""
-	if err := w.saveConfigLocked(); err != nil {
-		w.mu.Unlock()
+	rawCfg, err := w.snapshotConfigLocked()
+	w.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	w.mu.Unlock()
+	if err := w.persistConfigBytes(rawCfg); err != nil {
+		return nil, err
+	}
 
 	if grp.Transport == bstack.SyncTransportP2P {
 		w.ensureLoopsRunning()
@@ -414,11 +476,14 @@ func (w *SyncWorker) RevokeDevice(ctx context.Context, target string) (*bstack.S
 		w.mu.Unlock()
 		return nil, err
 	}
-	if err := w.saveConfigLocked(); err != nil {
-		w.mu.Unlock()
+	rawCfg, err := w.snapshotConfigLocked()
+	w.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	w.mu.Unlock()
+	if err := w.persistConfigBytes(rawCfg); err != nil {
+		return nil, err
+	}
 	if mesh := w.P2PMesh(); mesh != nil {
 		mesh.DisconnectRevoked()
 	}
@@ -434,23 +499,29 @@ func (w *SyncWorker) ExcludeShard(shard string) error {
 		return errors.New("sync: shard name required")
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	if w.cfg == nil || w.cfg.GroupID == "" {
+		w.mu.Unlock()
 		return errors.New("sync: device is not paired")
 	}
-	if !slices.Contains(w.cfg.ExcludedShards, s) {
-		w.cfg.ExcludedShards = append(w.cfg.ExcludedShards, s)
-		return w.saveConfigLocked()
+	if slices.Contains(w.cfg.ExcludedShards, s) {
+		w.mu.Unlock()
+		return nil
 	}
-	return nil
+	w.cfg.ExcludedShards = append(w.cfg.ExcludedShards, s)
+	rawCfg, err := w.snapshotConfigLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return w.persistConfigBytes(rawCfg)
 }
 
 // IncludeShard re-enables sync for a previously excluded shard.
 func (w *SyncWorker) IncludeShard(shard string) error {
 	s := strings.TrimSpace(shard)
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	if w.cfg == nil || w.cfg.GroupID == "" {
+		w.mu.Unlock()
 		return errors.New("sync: device is not paired")
 	}
 	out := w.cfg.ExcludedShards[:0]
@@ -461,7 +532,12 @@ func (w *SyncWorker) IncludeShard(shard string) error {
 	}
 	w.cfg.ExcludedShards = out
 	delete(w.cfg.LastPushedCommit, s)
-	return w.saveConfigLocked()
+	rawCfg, err := w.snapshotConfigLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return w.persistConfigBytes(rawCfg)
 }
 
 // SetTransport switches sync transport mode ("auto" | "p2p" | "ring" | "blogs")
@@ -474,9 +550,9 @@ func (w *SyncWorker) SetTransport(mode string) error {
 		return errors.New("sync: device is not paired")
 	}
 	w.cfg.Transport = norm
-	err := w.saveConfigLocked()
+	w.queueConfigPersistLocked()
 	w.mu.Unlock()
-	return err
+	return nil
 }
 
 // SyncNow executes an immediate bidirectional catch-up: pull missed remote frames, then push local dirty shards & policy.

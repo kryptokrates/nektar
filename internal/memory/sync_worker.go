@@ -271,7 +271,6 @@ func (w *SyncWorker) Status() SyncStatus {
 		st.LocalPubHex = w.svc.Chain().IdentityPubHex()
 	}
 	w.mu.RLock()
-	defer w.mu.RUnlock()
 	st.Running = w.running
 	st.SSEConnected = w.sseConnected
 	st.ActiveHub = w.activeHub
@@ -280,10 +279,7 @@ func (w *SyncWorker) Status() SyncStatus {
 	st.LastError = w.lastError
 	st.Conflicts = append([]SyncConflict(nil), w.conflicts...)
 	st.HubBytesSent = w.hubBytesSent.Load()
-	if w.p2pMesh != nil {
-		ms := w.p2pMesh.Status()
-		st.P2P = &ms
-	}
+	mesh := w.p2pMesh
 	if w.cfg != nil && w.cfg.GroupID != "" {
 		st.Paired = true
 		st.GroupID = w.cfg.GroupID
@@ -296,6 +292,13 @@ func (w *SyncWorker) Status() SyncStatus {
 		st.Devices = append([]bstack.SyncDevice(nil), w.cfg.Devices...)
 		st.ExcludedShards = append([]string(nil), w.cfg.ExcludedShards...)
 		st.SyncedShards = len(w.cfg.LastPushedCommit)
+	}
+	w.mu.RUnlock()
+	// Call mesh.Status() strictly AFTER releasing w.mu.RUnlock() because Mesh.Status()
+	// reads host.GroupConfig() (which acquires w.mu.RLock() and would deadlock under a pending writer!).
+	if mesh != nil {
+		ms := mesh.Status()
+		st.P2P = &ms
 	}
 	return st
 }

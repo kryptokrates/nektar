@@ -137,3 +137,42 @@ func TestSecurityCSRFAndLargeLawBookGuards(t *testing.T) {
 		t.Fatalf("expected >8MiB zip verify to pass body/CSRF guards (not 413/415), got %d: %s", recBig.Code, recBig.Body.String())
 	}
 }
+
+func TestLedgerListFiltersInternalShardsAndDefaultHubTargets(t *testing.T) {
+	tb := newMECETestToolbox(t, "judge")
+	opCtx := WithCallerAuth(context.Background(), CallerAuth{Authenticated: true, IsOperator: true})
+	if _, err := tb.ExecAssertFact(opCtx, MCPAssertFactInput{
+		Ledger: "urlaub",
+		Tier:   25,
+		Atoms:  []string{`max_budget("urlaub", 150)`},
+	}); err != nil {
+		t.Fatalf("assert_fact urlaub: %v", err)
+	}
+
+	raw, err := tb.ExecLedger(opCtx, MCPLedgerInput{Action: "list"})
+	if err != nil {
+		t.Fatalf("ledger action=list: %v", err)
+	}
+	res, ok := raw.(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected ledger list result type %T", raw)
+	}
+	rulebooks, _ := res["rulebooks"].([]string)
+	foundUrlaub := false
+	for _, rb := range rulebooks {
+		if strings.HasPrefix(rb, "__") {
+			t.Fatalf("internal shard %q leaked into ledger(action=list): %v", rb, rulebooks)
+		}
+		if rb == "urlaub" {
+			foundUrlaub = true
+		}
+	}
+	if !foundUrlaub {
+		t.Fatalf("expected 'urlaub' in ledger(action=list), got %v", rulebooks)
+	}
+
+	targets := tb.defaultHubTargets()
+	if len(targets) == 0 {
+		t.Fatalf("expected non-empty defaultHubTargets, got %v", targets)
+	}
+}

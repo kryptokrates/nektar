@@ -95,6 +95,49 @@ func (tb *Toolbox) triggerOfferTunnel(hubURL string) {
 	}
 }
 
+func (tb *Toolbox) defaultHubTargets() []string {
+	var raw []string
+	if tb != nil && tb.disc != nil {
+		raw = append(raw, tb.disc.ActiveHosts()...)
+	}
+	if len(raw) == 0 {
+		netName := "testnet"
+		if tb != nil && tb.mem != nil && tb.mem.Chain() != nil {
+			switch strings.ToLower(strings.TrimSpace(tb.mem.Chain().Network())) {
+			case "main", "mainnet":
+				netName = "main"
+			}
+		}
+		if netName == "main" {
+			raw = []string{"https://overlay.nektar.run", "https://overlay2.nektar.run"}
+		} else {
+			raw = []string{"https://testnet.nektar.run"}
+		}
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, u := range raw {
+		norm, ok := normalizeHubOriginURL(u)
+		if !ok {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	return out
+}
+
+func (tb *Toolbox) defaultPrimaryHubURL() string {
+	targets := tb.defaultHubTargets()
+	if len(targets) == 0 {
+		return ""
+	}
+	return targets[0]
+}
+
 // CapabilityEnforcer returns the active build-pinned BRC-179 enforcer.
 func (tb *Toolbox) CapabilityEnforcer() *capmanifest.Enforcer {
 	if tb == nil {

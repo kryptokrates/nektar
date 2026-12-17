@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -441,8 +442,14 @@ func compactAdjudicateResult(r *memory.AdjudicateResult, includeTruthNote bool) 
 func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudicateInput) (any, error) {
 	hubURL := strings.TrimSpace(in.HubURL)
 	offerID := strings.TrimSpace(in.OfferID)
-	if hubURL == "" || offerID == "" {
-		return nil, errors.New("adjudicate external paid offer requires both hubUrl and offerId")
+	if offerID == "" {
+		return nil, errors.New("adjudicate external paid offer requires offerId")
+	}
+	if hubURL == "" {
+		hubURL = tb.defaultPrimaryHubURL()
+	}
+	if hubURL == "" {
+		return nil, errors.New("adjudicate external paid offer requires hubUrl")
 	}
 	maxPrice := in.MaxPriceSats
 	if maxPrice == 0 {
@@ -811,6 +818,25 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		}, CallerContextFor(ctx, policy.Principal{}).Principal)
 	}
 	switch act {
+	case "list":
+		shards, err := tb.mem.DB().ListShards()
+		if err != nil {
+			return nil, err
+		}
+		userShards := make([]string, 0, len(shards))
+		for _, s := range shards {
+			if strings.HasPrefix(s, "__") {
+				continue
+			}
+			userShards = append(userShards, s)
+		}
+		sort.Strings(userShards)
+		return map[string]any{
+			"ok":        true,
+			"count":     len(userShards),
+			"rulebooks": userShards,
+			"shards":    userShards,
+		}, nil
 	case "schema":
 		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 		if err != nil {
@@ -961,8 +987,12 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	case "automaton_get":
 		return tb.mem.GetAutomaton(in.AutomatonID)
 	case "publish_offer":
+		hubURL := strings.TrimSpace(in.HubURL)
+		if hubURL == "" {
+			hubURL = tb.defaultPrimaryHubURL()
+		}
 		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
-			HubURL:           in.HubURL,
+			HubURL:           hubURL,
 			OfferID:          in.OfferID,
 			Shard:            sh,
 			Title:            in.Title,
@@ -980,8 +1010,8 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		if err != nil {
 			return nil, err
 		}
-		if offer.TunnelMode && strings.TrimSpace(in.HubURL) != "" {
-			tb.triggerOfferTunnel(in.HubURL)
+		if offer.TunnelMode && hubURL != "" {
+			tb.triggerOfferTunnel(hubURL)
 		}
 		return offer, nil
 	case "deploy_rulebook":
@@ -990,6 +1020,8 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		hubs := []string{}
 		if u := strings.TrimSpace(in.HubURL); u != "" {
 			hubs = append(hubs, u)
+		} else {
+			hubs = tb.defaultHubTargets()
 		}
 		offers := tb.mem.DiscoverHubOffers(ctx, hubs)
 		if wantID := strings.ToLower(strings.TrimSpace(in.OfferID)); wantID != "" {
@@ -1002,14 +1034,23 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			offers = filtered
 		}
 		return map[string]any{
+			"hubs":             hubs,
 			"count":            len(offers),
 			"manifestIncluded": true,
 			"offers":           offers,
 		}, nil
 	case "offer_manifest":
-		return tb.mem.FetchHubOfferManifest(ctx, in.HubURL, in.OfferID)
+		hubURL := strings.TrimSpace(in.HubURL)
+		if hubURL == "" {
+			hubURL = tb.defaultPrimaryHubURL()
+		}
+		return tb.mem.FetchHubOfferManifest(ctx, hubURL, in.OfferID)
 	case "revoke_offer":
-		if err := tb.mem.RevokeServiceOfferOnHub(ctx, in.HubURL, in.OfferID, sh); err != nil {
+		hubURL := strings.TrimSpace(in.HubURL)
+		if hubURL == "" {
+			hubURL = tb.defaultPrimaryHubURL()
+		}
+		if err := tb.mem.RevokeServiceOfferOnHub(ctx, hubURL, in.OfferID, sh); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "offerId": in.OfferID, "ledger": sh, "status": "revoked"}, nil
@@ -1166,8 +1207,12 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 
 	// Phase 3 (optional): Publish Hub offer & auto-open reverse-tunnel when requested.
 	if in.PublishOffer || (strings.TrimSpace(in.HubURL) != "" && in.VerdictPriceSats > 0) {
+		hubURL := strings.TrimSpace(in.HubURL)
+		if hubURL == "" {
+			hubURL = tb.defaultPrimaryHubURL()
+		}
 		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
-			HubURL:           in.HubURL,
+			HubURL:           hubURL,
 			OfferID:          in.OfferID,
 			Shard:            shard,
 			Title:            in.Title,
@@ -1185,8 +1230,8 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 		if err != nil {
 			return nil, fmt.Errorf("deploy_rulebook publish_offer: %w", err)
 		}
-		if offer.TunnelMode && strings.TrimSpace(in.HubURL) != "" {
-			tb.triggerOfferTunnel(in.HubURL)
+		if offer.TunnelMode && hubURL != "" {
+			tb.triggerOfferTunnel(hubURL)
 		}
 		out["offer"] = offer
 	}

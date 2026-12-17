@@ -104,7 +104,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 			"type":     "object",
 			"required": []string{"action"},
 			"properties": map[string]any{
-				"action":             map[string]any{"type": "string", "description": "schema|state|transitions|anchor|export_zip|rotate_epoch|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook|instance_dag (discover_offers already includes full signed manifests; pass optional offerId to filter)"},
+				"action":             map[string]any{"type": "string", "description": "list|discover_offers|schema|state|transitions|anchor|export_zip|rotate_epoch|publish_offer|offer_manifest|revoke_offer|deploy_rulebook|instance_dag (use list for all local rulebooks; discover_offers with NO hubUrl queries default Hubs automatically and includes full signed manifests)"},
 				"ledger":             map[string]any{"type": "string", "description": "Law Book shard name"},
 				"maxTier":            map[string]any{"type": "integer", "description": "For action=schema: CLKA tier ceiling (e.g. 25 hides Tier 80)"},
 				"includeRules":       map[string]any{"type": "boolean", "description": "For action=state: inline visible predicates & rules"},

@@ -31,7 +31,7 @@ When an external agent operates across the Glass Wall:
 
 ## 2. Quickstart & CLI Surface
 
-- **Core commands:** `serve`, `up`, `down`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `automaton`, `verify`, `ledger` (`list|log|show|diff|branch|merge|tag|anchor|export`), `store` (`catalog|publish|order|complete`), `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`.
+- **Core commands:** `serve`, `up`, `down`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate` (PreToolUse gate, `snippet`, `proxy`), `automaton`, `verify`, `ledger` (`list|log|show|diff|branch|merge|tag|anchor|export`), `trace`, `store` (`catalog|publish|order|complete`), `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`.
 - **Example end-to-end Robot Judge loop:**
   ```sh
   nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'

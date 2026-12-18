@@ -79,14 +79,14 @@ func (ft *frictionTelemetry) logSummary(t *testing.T, label string) {
 	})
 	var stateDurs []time.Duration
 	for _, c := range calls {
-		if c.Path == "/state" {
+		if c.Path == "/v1/status" {
 			stateDurs = append(stateDurs, c.Dur)
 		}
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "HOLISTIC_TELEMETRY [%s]: total_http_calls=%d", label, len(calls))
 	if len(stateDurs) > 0 {
-		fmt.Fprintf(&sb, " | /state_calls=%d (max=%v, min=%v)", len(stateDurs), stateDurs[0].Round(time.Microsecond), stateDurs[len(stateDurs)-1].Round(time.Microsecond))
+		fmt.Fprintf(&sb, " | /v1/status_calls=%d (max=%v, min=%v)", len(stateDurs), stateDurs[0].Round(time.Microsecond), stateDurs[len(stateDurs)-1].Round(time.Microsecond))
 	}
 	topN := min(5, len(calls))
 	if topN > 0 {

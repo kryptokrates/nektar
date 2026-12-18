@@ -179,7 +179,7 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/policies/active", nil, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// Seed a pending approval in SQLite, verify dashboard /state surfaces it, then deny it via POST /v1/automation/approvals/{id}!
+	// Seed a pending approval in SQLite, then deny it via POST /v1/automation/approvals/{id}!
 	err = node.db.SaveApproval(store.ApprovalRecord{
 		ID:           "appr-holistic-07",
 		DealID:       "deal-holistic-07",
@@ -190,27 +190,23 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	})
 	require.NoError(t, err)
 
-	st, raw = node.doJSON(t, ctx, http.MethodGet, "/state", nil, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Contains(t, string(raw), "appr-holistic-07")
-
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/automation/approvals/appr-holistic-07", map[string]any{
 		"approve": false,
 	}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, "approval decision: %s", string(raw))
 
-	// Emergency KILL switch on -> verify reflected in SpendGuard -> autonomy reset -> KILL switch off!
-	sse := openSSECollector(t, node.ts.URL, node.opHeaders())
-	_ = sse.waitForMatch(t, `"connected"`)
-
+	// Emergency KILL switch on -> verify reflected in SpendGuard and /v1/status -> autonomy reset -> KILL switch off!
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/automation/kill", map[string]any{"enabled": true}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
-	_ = sse.waitForMatch(t, "kill_switch")
 	require.True(t, node.port.SpendGuard().KillSwitchActive())
+
+	var killStatus map[string]any
+	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/status", nil, &killStatus, node.opHeaders())
+	require.Equal(t, http.StatusOK, st, string(raw))
+	require.Equal(t, true, killStatus["killSwitch"])
 
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/autonomy/reset", nil, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
-	_ = sse.waitForMatch(t, "autonomy_reset")
 
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/automation/kill", map[string]any{"enabled": false}, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))

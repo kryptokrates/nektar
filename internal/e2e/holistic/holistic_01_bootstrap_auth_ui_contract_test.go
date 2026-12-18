@@ -25,7 +25,6 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	isolateHomeEnv(t)
 
 	shared := chain.NewSharedMemoryChain()
-	mockDesktop := startMockBRC100Desktop(t, ctx, shared)
 
 	node := spawnHolisticNode(t, ctx, nodeOpts{
 		name:               "holistic-01-auth",
@@ -37,106 +36,22 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 		seedWelcome:        true,
 	})
 
-	// 1. AuthGate: unauthenticated requests to /state, /v1/status, /v1/tools, /v1/lawbook/* must fail closed with 401.
-	for _, p := range []string{"/state", "/v1/status", "/v1/tools", "/v1/lawbook/default/state"} {
+	// 1. AuthGate: unauthenticated requests to /v1/status, /v1/tools, /v1/lawbook/* must fail closed with 401.
+	for _, p := range []string{"/v1/status", "/v1/tools", "/v1/lawbook/default/state"} {
 		st, _, _ := node.doRaw(t, ctx, http.MethodGet, p, nil, nil)
 		require.Equal(t, http.StatusUnauthorized, st, "unauthenticated GET %s must return 401", p)
 	}
 
-	// GET /v1/auth/mode is public and reports authRequired + loopbackBrc100.
-	var authMode map[string]any
-	st, raw := node.doJSON(t, ctx, http.MethodGet, "/v1/auth/mode", nil, &authMode, nil)
+	// 2. Bearer token RBAC: APIToken unlocks GET /v1/status, while operator mutations return 403 for APIToken and 200 for OperatorToken.
+	var statusPayload map[string]any
+	st, raw := node.doJSON(t, ctx, http.MethodGet, "/v1/status", nil, &statusPayload, node.apiHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Equal(t, true, authMode["authRequired"])
-	require.Equal(t, true, authMode["loopbackBrc100"])
+	require.Equal(t, "memory", statusPayload["network"])
 
-	// 2. Auth Path A: 1-click pairing code (/v1/auth/pair-code -> /pair?code=) + prefetch safety + single-use replay rejection.
-	st, _ = node.doJSON(t, ctx, http.MethodPost, "/v1/auth/pair-code", nil, nil, node.apiHeaders())
-	require.Equal(t, http.StatusForbidden, st, "non-operator APIToken must be denied /v1/auth/pair-code")
-
-	var pairResp struct {
-		Code         string `json:"code"`
-		AuthRequired bool   `json:"authRequired"`
-	}
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/auth/pair-code", nil, &pairResp, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.NotEmpty(t, pairResp.Code)
-
-	// Link-scanner / browser prefetch GET must NOT consume the single-use code.
-	prefetchHdr := make(http.Header)
-	prefetchHdr.Set("Sec-Purpose", "prefetch")
-	st, _, prefetchBody := node.doRawWithClient(t, ctx, node.noRedirClient, http.MethodGet, "/pair?code="+url.QueryEscape(pairResp.Code), nil, prefetchHdr)
-	require.Equal(t, http.StatusOK, st)
-	require.Contains(t, string(prefetchBody), `method="POST"`)
-
-	// Cross-site pairing must be blocked.
-	crossHdr := make(http.Header)
-	crossHdr.Set("Sec-Fetch-Site", "cross-site")
-	st, _, _ = node.doRawWithClient(t, ctx, node.noRedirClient, http.MethodGet, "/pair?code="+url.QueryEscape(pairResp.Code), nil, crossHdr)
+	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/automation/kill", []byte(`{"enabled":false}`), node.apiHeaders())
 	require.Equal(t, http.StatusForbidden, st)
-
-	// Genuine pairing GET succeeds (302) and sets HttpOnly opaque nektar_session cookie.
-	st, hdrs, _ := node.doRawWithClient(t, ctx, node.noRedirClient, http.MethodGet, "/pair?code="+url.QueryEscape(pairResp.Code), nil, nil)
-	require.Equal(t, http.StatusFound, st)
-	pairCookie := findCookie(hdrs, "nektar_session")
-	require.NotNil(t, pairCookie, "expected nektar_session cookie from /pair")
-	require.True(t, pairCookie.HttpOnly)
-	require.NotEqual(t, node.opToken, pairCookie.Value)
-	require.NotEqual(t, node.apiToken, pairCookie.Value)
-
-	// Replaying the consumed single-use pairing code must fail with 401.
-	st, _, _ = node.doRawWithClient(t, ctx, node.noRedirClient, http.MethodGet, "/pair?code="+url.QueryEscape(pairResp.Code), nil, nil)
-	require.Equal(t, http.StatusUnauthorized, st, "replayed pairing code must be rejected")
-
-	// Session cookie unlocks GET /state.
-	var statePayload map[string]any
-	st, raw = node.doJSON(t, ctx, http.MethodGet, "/state", nil, &statePayload, nil, pairCookie)
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Equal(t, "memory", statePayload["network"])
-
-	// 3. Auth Path B: POST /v1/auth/session (invalid -> 401, agent token -> isOperator:false, operator -> isOperator:true).
-	st, _ = node.doJSON(t, ctx, http.MethodPost, "/v1/auth/session", map[string]string{"token": "wrong-token"}, nil, node.browserHeaders())
-	require.Equal(t, http.StatusUnauthorized, st)
-
-	var agentSess map[string]any
-	st, hdrs, raw = node.doRaw(t, ctx, http.MethodPost, "/v1/auth/session", []byte(`{"token":"`+node.apiToken+`"}`), node.browserHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.NoError(t, json.Unmarshal(raw, &agentSess))
-	require.Equal(t, false, agentSess["isOperator"])
-	agentCookie := findCookie(hdrs, "nektar_session")
-	require.NotNil(t, agentCookie)
-
-	// Agent session cookie is allowed on read endpoints but 403 on operator mutations.
-	st, _, _ = node.doRaw(t, ctx, http.MethodGet, "/state", nil, nil, agentCookie)
+	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/automation/kill", []byte(`{"enabled":false}`), node.opHeaders())
 	require.Equal(t, http.StatusOK, st)
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/automation/kill", []byte(`{"enabled":false}`), node.browserHeaders(), agentCookie)
-	require.Equal(t, http.StatusForbidden, st)
-
-	var opSess map[string]any
-	st, _, raw = node.doRaw(t, ctx, http.MethodPost, "/v1/auth/session", []byte(`{"token":"`+node.opToken+`"}`), node.browserHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.NoError(t, json.Unmarshal(raw, &opSess))
-	require.Equal(t, true, opSess["isOperator"])
-
-	// 4. Auth Path C: 1-click loopback BRC-100 Desktop unlock against real wirewallet.Serve mock!
-	// Without Origin / X-Nektar-CSRF: 1 must fail closed (403).
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/auth/brc100", []byte(`{"provider":"BSV Desktop","endpoint":"`+mockDesktop.ts.URL+`"}`), http.Header{"Content-Type": {"application/json"}})
-	require.Equal(t, http.StatusForbidden, st, "BRC-100 unlock without Origin+CSRF must fail closed")
-
-	// Non-loopback endpoint must be rejected (400).
-	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/auth/brc100", []byte(`{"provider":"BSV Desktop","endpoint":"https://evil.example.com:3321"}`), node.browserHeaders())
-	require.Equal(t, http.StatusBadRequest, st)
-
-	// Valid loopback browser unlock against mock BRC-100 desktop succeeds with desktopAvailable:true.
-	var brcResp map[string]any
-	st, hdrs, raw = node.doRaw(t, ctx, http.MethodPost, "/v1/auth/brc100", []byte(`{"provider":"BSV Desktop","endpoint":"`+mockDesktop.ts.URL+`"}`), node.browserHeaders())
-	require.Equal(t, http.StatusOK, st, string(raw))
-	require.NoError(t, json.Unmarshal(raw, &brcResp))
-	require.Equal(t, true, brcResp["ok"])
-	require.Equal(t, "brc100-desktop", brcResp["auth"])
-	require.Equal(t, true, brcResp["desktopAvailable"])
-	brcCookie := findCookie(hdrs, "nektar_session")
-	require.NotNil(t, brcCookie)
 
 	// 5. MCP OAuth 2.1 + PKCE S256 full flow + scope boundary (mcp:tools only, zero operator rights!).
 	for _, metaPath := range []string{
@@ -279,9 +194,9 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	st, _, _ = node.doRaw(t, ctx, http.MethodGet, "/v1/does-not-exist-holistic", nil, node.opHeaders())
 	require.Equal(t, http.StatusNotFound, st)
 
-	for _, reqKey := range []string{"network", "treasury", "memory", "repos", "spendSafety"} {
-		_, ok := statePayload[reqKey]
-		require.True(t, ok, "GET /state missing expected headless state key %q", reqKey)
+	for _, reqKey := range []string{"network", "identityPub", "spendGuard", "shards", "contracts"} {
+		_, ok := statusPayload[reqKey]
+		require.True(t, ok, "GET /v1/status missing expected headless status key %q", reqKey)
 	}
 
 	// 9. Auth token generation & startup banner posture helpers (auth_tokens.go).
@@ -300,10 +215,11 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	require.Equal(t, hTok, hTok2)
 	require.Equal(t, oTok, oTok2)
 	banner := server.FormatStartupBanner(server.StartupBannerOpts{
-		URL:      node.ts.URL,
-		PairCode: "sample-pair-code",
+		URL:             node.ts.URL,
+		GeneratedTokens: true,
 	})
-	require.Contains(t, banner, "/pair?code=sample-pair-code")
+	require.Contains(t, banner, "/mcp")
+	require.Contains(t, banner, "http-token")
 }
 
 func findCookie(h http.Header, name string) *http.Cookie {

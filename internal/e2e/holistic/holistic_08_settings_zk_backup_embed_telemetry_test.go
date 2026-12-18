@@ -61,16 +61,13 @@ func TestHolistic08_SettingsBackupTelemetryAndHubs(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, ga.ReceiptToken)
 
-	// 1. SettingsSheet: Verify /state responds cleanly before backup & embedding flows.
+	// 1. Verify /v1/status responds cleanly before backup flows.
 	var stateInit map[string]any
-	st, raw = node.doJSON(t, ctx, http.MethodGet, "/state", nil, &stateInit, node.opHeaders())
+	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/status", nil, &stateInit, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.Equal(t, "memory", stateInit["network"])
 
-	// 2. Encrypted WAL-Safe Backup (`NKTBAK02`) via SettingsSheet POST /v1/autonomy/backup + Clean-Room Restore!
-	sse := openSSECollector(t, node.ts.URL, node.opHeaders())
-	_ = sse.waitForMatch(t, `"connected"`)
-
+	// 2. Encrypted WAL-Safe Backup (`NKTBAK02`) via POST /v1/autonomy/backup + Clean-Room Restore!
 	var bakResp struct {
 		OK     bool           `json:"ok"`
 		Result map[string]any `json:"result"`
@@ -78,7 +75,6 @@ func TestHolistic08_SettingsBackupTelemetryAndHubs(t *testing.T) {
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/autonomy/backup", nil, &bakResp, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, "autonomy/backup: %s", string(raw))
 	require.True(t, bakResp.OK)
-	_ = sse.waitForMatch(t, "backup_completed")
 
 	// Clean-room restore into a fresh directory and verify SQLite fragments & receipts survived 100%!
 	cleanRoom := t.TempDir()

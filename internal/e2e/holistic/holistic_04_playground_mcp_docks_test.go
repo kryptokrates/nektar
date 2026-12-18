@@ -138,10 +138,10 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	st, pList, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 8, "prompts/list", map[string]any{})
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.NotNil(t, pList["result"])
-	for _, pName := range []string{"grounded_brief", "fork_and_investigate", "audit_provenance"} {
+	for _, pName := range []string{"adjudicate_action", "author_lawbook", "verify_receipt"} {
 		st, pGet, pRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 9, "prompts/get", map[string]any{
 			"name":      pName,
-			"arguments": map[string]any{"topic": "postgres", "memory": "playground-lab", "receipt": "nektarr1.sample"},
+			"arguments": map[string]any{"shard": "playground-lab", "queryAtom": `allow("agent-1")`, "domain": "finance", "receipt": "nektarr1.sample"},
 		})
 		require.Equal(t, http.StatusOK, st, "prompts/get %s: %s", pName, string(pRaw))
 		require.Nil(t, pGet["error"], "prompts/get %s error: %s", pName, string(pRaw))

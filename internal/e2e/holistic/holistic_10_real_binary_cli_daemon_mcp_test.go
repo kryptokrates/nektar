@@ -133,9 +133,9 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 		authHdr.Set("Authorization", "Bearer "+opToken)
 	}
 
-	// Verify /state is live on the real daemon!
-	fetchState := func() map[string]any {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/state", nil)
+	// Verify /v1/status is live on the real daemon!
+	fetchStatus := func() map[string]any {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/status", nil)
 		require.NoError(t, err)
 		maps.Copy(req.Header, authHdr)
 		st := time.Now()
@@ -144,22 +144,18 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 		defer func() { _ = resp.Body.Close() }()
 		raw, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
-		tel.recordCall("GET", "/state", resp.StatusCode, time.Since(st))
+		tel.recordCall("GET", "/v1/status", resp.StatusCode, time.Since(st))
 		require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
 		var m map[string]any
 		require.NoError(t, json.Unmarshal(raw, &m))
 		return m
 	}
-	_ = fetchState()
+	_ = fetchStatus()
 
 	// 2. Single-instance lock guard: second `nektar serve` targeting same --data-dir MUST fail fast on instance.lock!
 	dupAddr := reserveFreeLoopbackAddr(t)
 	dupOut, dupErr := runCLI(10*time.Second, "serve", "--network", "memory", "--listen", dupAddr, "--data-dir", dataDir)
 	require.Error(t, dupErr, "second nektar serve on same data-dir must fail lock acquisition; out=%s", dupOut)
-
-	// 3. Open live Dashboard SSE /events while executing real CLI commands against the daemon!
-	sse := openSSECollector(t, baseURL, authHdr)
-	_ = sse.waitForMatch(t, `"connected"`)
 
 	baseFlags := []string{"--data-dir", dataDir, "--network", "memory"}
 
@@ -233,7 +229,6 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 
 	out, err = runCLI(15*time.Second, append([]string{"verify", exportPath}, baseFlags...)...)
 	require.NoError(t, err, "nektar verify lawbook.zip:\n%s", out)
-	_ = sse
 
 	// 4. Real `nektar mcp` stdio bridge talking to the live daemon (zero SQLite lock contention)!
 	mcpCtx, mcpCancel := context.WithTimeout(ctx, 20*time.Second)
@@ -302,9 +297,9 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	_ = stdin.Close()
 	_ = mcpCmd.Wait()
 
-	// Verify the fact written via stdio `nektar mcp` immediately appears in the live daemon's Dashboard /state!
-	stateBytesAfterMCP, _ := json.Marshal(fetchState())
-	require.Contains(t, string(stateBytesAfterMCP), "stdio-bridge", "stdio MCP write must appear in live Dashboard /state")
+	// Verify the fact written via stdio `nektar mcp` immediately appears in the live daemon's /v1/status!
+	stateBytesAfterMCP, _ := json.Marshal(fetchStatus())
+	require.Contains(t, string(stateBytesAfterMCP), "stdio-bridge", "stdio MCP write must appear in live /v1/status")
 
 	// 5. Stop daemon cleanly and verify standalone zero-daemon, zero-SQLite `nektar verify receipt.json`!
 	stopDaemon()

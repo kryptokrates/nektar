@@ -105,7 +105,7 @@ func TestPublishDiscoverAndInstallDefaultPackViaHub(t *testing.T) {
 	if err != nil || denyAdj.Verdict != "DENIED" {
 		t.Fatalf("expected DENIED for 751 > 750 on imported hub pack, got res=%+v err=%v", denyAdj, err)
 	}
-	if !strings.Contains(denyAdj.VerifyURL, "https://nektar.run/verify#nektarr1.") {
-		t.Fatalf("expected live verify URL, got %q", denyAdj.VerifyURL)
+	if !strings.Contains(denyAdj.VerifyURL, "/v1/verify/nektarr1.") {
+		t.Fatalf("expected local verify URL, got %q", denyAdj.VerifyURL)
 	}
 }

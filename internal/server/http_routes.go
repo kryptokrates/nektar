@@ -426,7 +426,7 @@ func (a *App) registerHeadlessRootRoute(mux *http.ServeMux) {
 			"network": netName,
 			"mcp":     "/mcp",
 			"health":  "/v1/health",
-			"verify":  "https://nektar.run/verify",
+			"verify":  "/v1/verify",
 			"docs":    "https://nektar.run/docs",
 		})
 	})

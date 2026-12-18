@@ -74,6 +74,7 @@
             <button type="button" id="os-unix" class="on">macOS / Linux</button>
             <button type="button" id="os-win">Windows</button>
             <button type="button" id="os-hermes">Hermes</button>
+            <button type="button" id="os-agent">Paste to AI</button>
           </div>
           <div class="inst-cmd-row">
             <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
@@ -136,10 +137,10 @@
       </section>
 
       <section class="beat beat-end">
-        <h2>Start in one command.</h2>
-        <p>Connect your installed editors and run the local demo.</p>
+        <h2>Try the 60-second demo.</h2>
+        <p>Install connects your editors automatically. Run the local demo to see two agents share a fix.</p>
         <div class="inst-cmd-row">
-          <code id="start-cmd">nektar-memory setup &amp;&amp; nektar-memory demo</code>
+          <code id="start-cmd">nektar-memory demo -open</code>
           <button type="button" class="copy-btn" id="start-copy">Copy</button>
         </div>
         <a class="cta-link" href="/docs">Read the documentation →</a>
@@ -200,19 +201,20 @@
         var CMDS = {
           unix: 'curl -fsSL https://nektar.run/install.sh | sh',
           win: 'irm https://nektar.run/install.ps1 | iex',
-          hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable'
+          hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable',
+          agent: 'Read https://nektar.run/llms.txt and set up Nektar for me.'
         };
         var activeOS = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
         var instCmd = document.getElementById('inst-cmd');
         var copyBtn = document.getElementById('copy-btn');
 
         function renderOS() {
-          ['unix', 'win', 'hermes'].forEach(function (k) {
+          ['unix', 'win', 'hermes', 'agent'].forEach(function (k) {
             document.getElementById('os-' + k).classList.toggle('on', activeOS === k);
           });
           instCmd.textContent = CMDS[activeOS];
         }
-        ['unix', 'win', 'hermes'].forEach(function (k) {
+        ['unix', 'win', 'hermes', 'agent'].forEach(function (k) {
           document.getElementById('os-' + k).addEventListener('click', function () {
             activeOS = k;
             renderOS();

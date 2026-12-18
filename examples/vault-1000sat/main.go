@@ -238,7 +238,7 @@ func runScene4OfflineVerify(ctx context.Context, outReceiptPath string) error {
 	}
 	fmt.Printf("[4. Offline Verification (%s)]\n", outReceiptPath)
 	fmt.Printf("    OK=true verdict=%s adjudication=%s derivations=%d query=%s\n", vr.Verdict, vr.AdjudicationVerdict, vr.DerivationsVerified, queryAtom)
-	fmt.Printf("    Drop %s into https://nektar.run/verify or http://127.0.0.1:18440/verify to verify in browser WASM!\n", outReceiptPath)
+	fmt.Printf("    Verify offline anytime: nektar verify %s\n", outReceiptPath)
 	return nil
 }
 

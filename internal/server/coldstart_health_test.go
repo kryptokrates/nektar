@@ -84,16 +84,16 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 	}
 	tok := ga.ReceiptToken
 
-	// 3. GET /v1/verify/{tok} with browser Accept: text/html redirects cleanly to https://nektar.run/verify#<tok>.
+	// 3. GET /v1/verify/{tok} with browser Accept: text/html renders a self-contained local HTML status card (no external redirect).
 	noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/verify/"+tok, nil)
 	req.Header.Set("Accept", "text/html")
 	vResp, err := noRedir.Do(req)
-	if err != nil || vResp.StatusCode != http.StatusFound {
-		t.Fatalf("GET /v1/verify HTML redirect failed: resp=%v err=%v", vResp, err)
+	if err != nil || vResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v1/verify HTML card failed: resp=%v err=%v", vResp, err)
 	}
-	vResp.Body.Close()
-	if got := vResp.Header.Get("Location"); got != "https://nektar.run/verify#"+tok {
-		t.Fatalf("expected redirect to https://nektar.run/verify#<tok>, got %q", got)
+	defer vResp.Body.Close()
+	if ct := vResp.Header.Get("Content-Type"); !strings.Contains(ct, "text/html") {
+		t.Fatalf("expected text/html content-type, got %q", ct)
 	}
 }

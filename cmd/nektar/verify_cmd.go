@@ -59,7 +59,7 @@ func cmdVerify(args []string) error {
 	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
 	allowUnanchored := fs.Bool("allow-unanchored", false, "Accept signed unanchored draft bundles / proof tokens")
 	dataDir := fs.String("data-dir", "", "Data directory override")
-	shareLink := fs.Bool("share-link", false, "Print a 1-click zero-upload browser Proof Card URL for a verified .receipt.json or .zip file")
+	shareLink := fs.Bool("share-link", false, "Print a compact offline #bundle= / #archive= proof fragment for a verified .receipt.json or .zip file")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON output")
 	pos, err := parseMemoryArgs(fs, args)
 	if err != nil {
@@ -95,7 +95,7 @@ func cmdVerify(args []string) error {
 		if *shareLink {
 			if raw, rErr := os.ReadFile(filepath.Clean(target)); rErr == nil { //nolint:gosec // operator CLI receipt path
 				if link, lErr := receipt.EncodeProofCardBundleURL("", raw); lErr == nil {
-					fmt.Printf("\nProof Card URL: %s\n", link)
+					fmt.Printf("\nOffline Proof Fragment: %s\n", link)
 				}
 			}
 		}

@@ -317,7 +317,7 @@ func cmdAdjudicate(args []string) error {
 	maxDisclosed := fs.Int("max-disclosed-tier", -1, "Optional maximum tier disclosed in plaintext; higher tiers embed CLKA SealedEnvelopes")
 	anchorNow := fs.Bool("anchor", false, "Anchor transition PostStateRoot immediately on BSV NektarAnchor")
 	outReceipt := bindOutputFlag(fs, "Optional output path for standalone offline .receipt.json AuditBundle")
-	shareLink := fs.Bool("share-link", false, "Print a 1-click zero-upload browser Proof Card URL (https://nektar.run/verify#bundle=...)")
+	shareLink := fs.Bool("share-link", false, "Print a compact offline #bundle= proof fragment (for nektar-memory adopt)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
@@ -398,7 +398,7 @@ func cmdAdjudicate(args []string) error {
 	}
 	if *shareLink && len(bundleRaw) > 0 {
 		if link, lErr := receipt.EncodeProofCardBundleURL("", bundleRaw); lErr == nil {
-			fmt.Fprintf(os.Stderr, "Proof Card URL (100%% offline in browser, no account):\n%s\n", link)
+			fmt.Fprintf(os.Stderr, "Offline Proof Fragment (adoptable via nektar-memory adopt):\n%s\n", link)
 		}
 	}
 	return printPrettyJSON(res)

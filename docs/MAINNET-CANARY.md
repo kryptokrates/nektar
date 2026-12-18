@@ -75,7 +75,7 @@ nektar verify -network main canary.receipt.json
 ```bash
 go run ./examples/vault-1000sat --network main
 ```
-Open `https://nektar.run/verify` and drop the exported `.receipt.json` to confirm a `GREEN` offline single-engine `verifycore.wasm` verdict.
+Run `nektar verify <exported.receipt.json>` offline to confirm a `GREEN` single-engine `internal/verifycore` verdict.
 
 ### Step D — Optional Companion `nektar-memory` + `git-remote-nektar` (CHIRP)
 ```bash

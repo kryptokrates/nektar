@@ -52,7 +52,7 @@ nektar adjudicate -shard community-md-pool \
   -prohibit 'forbid_ingest_md("md-rust-guide")' \
   -out verdict.receipt.json
 
-# 4. Verify the receipt offline anywhere (CLI or https://nektar.run/verify)
+# 4. Verify the receipt offline anywhere (CLI: nektar verify)
 nektar verify verdict.receipt.json
 ```
 

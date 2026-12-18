@@ -282,11 +282,37 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json") {
-		target := "https://nektar.run/verify#" + url.PathEscape(tok)
-		http.Redirect(w, r, target, http.StatusFound) //nolint:gosec // canonical verifier origin with URL-encoded fragment
+		writeLocalReceiptHTMLCard(w, tok, ver)
 		return
 	}
 	a.writeVerifyReceiptJSONWithAsOf(w, ver, asOfBlock)
+}
+
+func writeLocalReceiptHTMLCard(w http.ResponseWriter, tok string, ver *judge.ReceiptVerification) {
+	statusLabel := "UNVERIFIED"
+	statusColor := "#f87171"
+	reason := ""
+	truthNote := reasoning.TruthNote
+	if ver != nil {
+		if ver.OK {
+			statusLabel = "VERIFIED LOCALLY"
+			statusColor = "#4ade80"
+		}
+		reason = strings.TrimSpace(ver.Reason)
+		if strings.TrimSpace(ver.TruthNote) != "" {
+			truthNote = ver.TruthNote
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Nektar Receipt · %s</title><style>body{margin:0;padding:32px 16px;background:#161312;color:#f6f1e7;font:15px/1.6 system-ui,sans-serif;display:flex;justify-content:center}.c{max-width:620px;width:100%%;background:#221e1d;border:1px solid rgba(246,241,231,.12);border-radius:14px;padding:24px}.s{color:%s;font-weight:700;font-size:14px}code{display:block;margin:12px 0;padding:10px 12px;background:#110e0d;border-radius:8px;word-break:break-all;font:13px/1.5 ui-monospace,monospace;color:#d8cfc2}.m{color:#a3998d;font-size:13px;margin-top:12px}</style></head><body><main class="c"><div class="s">● %s</div><code>%s</code><p class="m">%s</p><p class="m">%s</p></main></body></html>`,
+		html.EscapeString(statusLabel),
+		statusColor,
+		html.EscapeString(statusLabel),
+		html.EscapeString(tok),
+		html.EscapeString(reason),
+		html.EscapeString(truthNote),
+	)
 }
 
 const headerNoCompanionForward = "X-Nektar-No-Companion-Forward"

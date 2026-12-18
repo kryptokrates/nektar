@@ -643,7 +643,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	}
 	verifyURL := ""
 	if rcptToken != "" {
-		verifyURL = FormatVerifyURL("https://nektar.run/verify#", rcptToken)
+		verifyURL = FormatVerifyURL(DefaultUniversalVerifyBaseURL, rcptToken)
 	}
 	anchorStatus := "amber"
 	finality := "local_signed"

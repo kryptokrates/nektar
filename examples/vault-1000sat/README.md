@@ -21,4 +21,4 @@ go run ./examples/vault-1000sat -network testnet -data-dir ~/.nektar/test -to <t
 nektar verify vault-proven.receipt.json
 ```
 
-Or drag-and-drop `vault-proven.receipt.json` into **`https://nektar.run/verify`** (or your local Console's **Verify** tab at `http://127.0.0.1:18440/verify`).
+Or verify `vault-proven.receipt.json` 100% offline with `nektar verify vault-proven.receipt.json`.

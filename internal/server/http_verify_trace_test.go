@@ -82,7 +82,7 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 		t.Fatalf("unauthenticated /v1/verify leaked private fragment plaintext: %s", string(bodyUnauth))
 	}
 
-	// 2. Browser Accept: text/html on GET /v1/verify/{tok} redirects cleanly to https://nektar.run/verify#<tok>.
+	// 2. Browser Accept: text/html on GET /v1/verify/{tok} renders a self-contained local HTML status card without leaking private text.
 	noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	reqHTML, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/verify/"+ga.ReceiptToken, nil)
 	reqHTML.Header.Set("Accept", "text/html")
@@ -92,8 +92,12 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer respHTML.Body.Close()
-	if respHTML.StatusCode != http.StatusFound || respHTML.Header.Get("Location") != "https://nektar.run/verify#"+ga.ReceiptToken {
-		t.Fatalf("expected 302 redirect to https://nektar.run/verify#<token>, got status=%d loc=%q", respHTML.StatusCode, respHTML.Header.Get("Location"))
+	htmlBytes, _ := io.ReadAll(respHTML.Body)
+	if respHTML.StatusCode != http.StatusOK || !strings.Contains(string(htmlBytes), ga.ReceiptToken) {
+		t.Fatalf("expected 200 local HTML receipt card, got status=%d body=%q", respHTML.StatusCode, string(htmlBytes))
+	}
+	if strings.Contains(string(htmlBytes), "5439") || strings.Contains(string(htmlBytes), "alert(1)") {
+		t.Fatalf("local HTML verify card leaked private fragment plaintext: %s", string(htmlBytes))
 	}
 
 	// 3. Authenticated JSON on GET /v1/verify/{tok} returns verified receipt without HTML injection.

@@ -275,7 +275,7 @@ func TestRobotJudgeFastPathBatchedMCPTwoTurns(t *testing.T) {
 		if parsed.Results[i].Verdict != w {
 			t.Fatalf("result[%d]: verdict=%s want=%s", i, parsed.Results[i].Verdict, w)
 		}
-		if !strings.HasPrefix(parsed.Results[i].ReceiptToken, "nektarr1.") || !parsed.Results[i].ReceiptVerifiedLocal || !strings.HasPrefix(parsed.Results[i].VerifyURL, "https://nektar.run/verify#nektarr1.") {
+		if !strings.HasPrefix(parsed.Results[i].ReceiptToken, "nektarr1.") || !parsed.Results[i].ReceiptVerifiedLocal || !strings.HasPrefix(parsed.Results[i].VerifyURL, "/v1/verify/nektarr1.") {
 			t.Fatalf("result[%d]: incomplete inline receipt fields: %+v", i, parsed.Results[i])
 		}
 		tokens = append(tokens, parsed.Results[i].ReceiptToken)

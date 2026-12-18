@@ -10,6 +10,7 @@ BIN_DIR="${NEKTAR_BIN_DIR:-$HOME/.local/bin}"
 DO_UP=1
 EXPLICIT_UP=0
 WITH_MEMORY=1
+DO_SETUP=1
 TARGET_NET=""
 WALLET_MODE="${NEKTAR_WALLET:-}"
 INSTALL_SERVICE=1
@@ -19,7 +20,8 @@ while [ "$#" -gt 0 ]; do
     --up|--start) DO_UP=1; EXPLICIT_UP=1 ;;
     --no-up|--binary-only) DO_UP=0; INSTALL_SERVICE=0 ;;
     --with-memory) WITH_MEMORY=1 ;;
-    --no-memory) WITH_MEMORY=0 ;;
+    --no-memory) WITH_MEMORY=0; DO_SETUP=0 ;;
+    --no-setup) DO_SETUP=0 ;;
     --native) ;;
     --mainnet|--main) TARGET_NET="main" ;;
     --testnet|--test) TARGET_NET="testnet" ;;
@@ -38,10 +40,11 @@ while [ "$#" -gt 0 ]; do
     --install-service) INSTALL_SERVICE=1 ;;
     --no-service) INSTALL_SERVICE=0 ;;
     -h|--help)
-      printf 'Usage: install.sh [--no-up] [--no-service] [--no-memory] [--testnet] [--mainnet]\n'
-      printf '  default:           downloads latest verified static Go binary, installs login autostart, and starts nektar up (Mainnet :18420)\n'
+      printf 'Usage: install.sh [--no-up] [--no-service] [--no-memory] [--no-setup] [--testnet] [--mainnet]\n'
+      printf '  default:           downloads verified nektar + nektar-memory binaries, connects detected coding editors, and starts background daemons\n'
       printf '  --no-service:      do not register login autostart service (launchd / systemd --user)\n'
       printf '  --no-memory:       skip installing the nektar-memory companion and git-remote-nektar helpers\n'
+      printf '  --no-setup:        skip running `nektar-memory setup` to auto-wire detected editors\n'
       printf '  --no-up:           install the binary only without starting the daemon\n'
       printf '  --testnet:         boot on BSV Testnet (:18430, isolated ~/.nektar/test)\n'
       printf '  --mainnet:         explicitly boot on BSV Mainnet (:18420, isolated ~/.nektar/main)\n'
@@ -77,6 +80,9 @@ case "$(uname -s)" in
     [ -n "$WALLET_MODE" ] && set -- "$@" -Wallet "$WALLET_MODE"
     if [ "$INSTALL_SERVICE" = "0" ]; then
       set -- "$@" -NoService
+    fi
+    if [ "$DO_SETUP" = "0" ]; then
+      set -- "$@" -NoSetup
     fi
     if command -v pwsh.exe >/dev/null 2>&1; then
       pwsh.exe "$@"
@@ -216,10 +222,16 @@ if [ "$WITH_MEMORY" = "1" ]; then
   if [ -n "$mem_arc" ]; then
     mem_url="https://github.com/kryptokrates/nektar-memory/releases/latest/download/${mem_arc}"
     if curl -fsSL "$mem_url" -o "$tmp/$mem_arc" 2>/dev/null; then
+      if [ -x "$BIN_DIR/nektar-memory" ]; then
+        "$BIN_DIR/nektar-memory" down >/dev/null 2>&1 || true
+      fi
       tar -xzf "$tmp/$mem_arc" -C "$tmp" nektar-memory
       install -m 755 "$tmp/nektar-memory" "$BIN_DIR/nektar-memory"
       "$BIN_DIR/nektar-memory" remote-install >/dev/null 2>&1 || true
       printf '✓ installed companion nektar-memory + git-remote-nektar → %s\n' "$BIN_DIR"
+      if [ "$DO_SETUP" = "1" ] && [ "$DO_UP" = "1" ]; then
+        "$BIN_DIR/nektar-memory" setup || true
+      fi
     fi
   fi
 fi
@@ -238,9 +250,9 @@ if [ "$DO_UP" = "1" ]; then
   "$BIN_DIR/nektar" "$@"
 else
   printf '\nNext:\n'
-  printf '  nektar up            # start Robot Judge daemon & unified Console (Mainnet :18420)\n'
-  printf '  nektar up --testnet  # start BSV Testnet daemon (:18430, isolated ~/.nektar/test)\n'
-  printf '  nektar ops manifest verify -profile judge\n\n'
+  printf '  nektar-memory setup  # connect Claude Code, Cursor, Codex, OpenBot & start memory service (:18422)\n'
+  printf '  nektar-memory demo   # run the 60-second two-agent live showcase\n'
+  printf '  nektar up            # start headless Robot Judge daemon (Mainnet :18420)\n\n'
 fi
 
 if [ "$PATH_UPDATED" = "1" ]; then
@@ -250,8 +262,8 @@ if [ "$PATH_UPDATED" = "1" ]; then
 fi
 
 if command -v hermes >/dev/null 2>&1; then
-  printf '\nHermes Agent detected! Enable the single-command Nektar plugin with:\n'
-  printf '  hermes plugins install nektar --enable\n\n'
+  printf '\nHermes Agent detected! Enable the Nektar plugin in one command:\n'
+  printf '  hermes plugins install kryptokrates/nektar-hermes --enable\n\n'
 fi
 
 if [ "$PATH_UPDATED" = "1" ]; then

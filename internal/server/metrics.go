@@ -68,14 +68,6 @@ func (a *App) isBearerAuthorized(r *http.Request) bool {
 	return false
 }
 
-func (a *App) recordTTFV() {
-	if a.ttfvMs.Load() != 0 {
-		return
-	}
-	ms := max(time.Since(a.startedAt).Milliseconds(), 1)
-	a.ttfvMs.CompareAndSwap(0, ms)
-}
-
 func (a *App) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	const cacheKey = "metrics"
 	if cached, ok := a.metricsCache.Get(cacheKey); ok && len(cached) > 0 {
@@ -119,7 +111,6 @@ func (a *App) buildMetricsPayload(ctx context.Context) []byte {
 		}
 	}
 	writePromGauge(&b, "nektar_uptime_seconds", "Seconds since nektar server started.", time.Since(a.startedAt).Seconds())
-	writePromGauge(&b, "nektar_ttfv_ms", "Milliseconds from boot to first recall or groundedAnswer (0 if none yet).", float64(a.ttfvMs.Load()))
 
 	a.writeMemoryMetrics(&b)      //nolint:contextcheck // store.DB count methods have no context parameter
 	a.writeWalletMetrics(ctx, &b) //nolint:contextcheck // store.DB.CountObligations has no context parameter
@@ -321,11 +312,6 @@ func (a *App) writeAutonomyMetrics(b *strings.Builder) {
 		uncertainRes = a.mem.UncertainBRC181ReservationCount()
 	}
 	writePromGauge(b, "nektar_brc181_uncertain_reservations", "Count of 2-of-2 Spend Vault reservations with uncertain broadcast outcome.", float64(uncertainRes))
-
-	a.evMu.Lock()
-	sseClients := len(a.evSubs)
-	a.evMu.Unlock()
-	writePromGauge(b, "nektar_sse_clients", "Connected dashboard SSE clients.", float64(sseClients))
 	if a.sessionAudit != nil {
 		_, auditEvents := a.sessionAudit.SnapshotRoot()
 		writePromCounter(b, "nektar_session_audit_events_total", "Total structured session audit events committed to the LightBSV blogs Merkle buffer.", float64(auditEvents))

@@ -2,15 +2,10 @@ package server
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -19,44 +14,19 @@ type DecideApprovalInput struct {
 	ApprovalID    string `json:"approvalId,omitempty"`
 	Approve       bool   `json:"approve"`
 	SetKillSwitch *bool  `json:"setKillSwitch,omitempty"`
-	UICapToken    string `json:"uiCapToken,omitempty"`
 }
 
-// MintUIApprovalCapabilityToken derives a per-process HMAC capability token embedded exclusively
-// into the `ui://nektar/wallet-switchboard` SEP-1865 resource (never returned in LLM tool JSON)
-// so prompt-injected models cannot self-approve their own blocked out-of-policy deals.
-func (tb *Toolbox) MintUIApprovalCapabilityToken() string {
-	salt := core.ProcessHMACSalt()
-	mac := hmac.New(sha256.New, salt[:])
-	_, _ = mac.Write([]byte("nektar-ui-wallet-approval-v1:"))
-	if tb != nil && tb.mem != nil && tb.mem.Chain() != nil {
-		_, _ = mac.Write([]byte(tb.mem.Chain().Network()))
-		_, _ = mac.Write([]byte(":"))
-		_, _ = mac.Write([]byte(tb.mem.Chain().IdentityPubHex()))
-	}
-	return hex.EncodeToString(mac.Sum(nil)[:20])
-}
-
-// errToolForbidden marks authorization / capability-token / profile denials so HTTP tool handlers return 403 Forbidden.
+// errToolForbidden marks authorization / profile denials so HTTP tool handlers return 403 Forbidden.
 var errToolForbidden = errors.New("forbidden")
 
-func (tb *Toolbox) verifyUIApprovalAuth(_ context.Context, uiCapToken string) error {
-	want := tb.MintUIApprovalCapabilityToken()
-	got := strings.TrimSpace(uiCapToken)
-	if len(got) > 0 && len(got) == len(want) && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
-		return nil
-	}
-	return fmt.Errorf("%w: spend approval requires verified ui://nektar/wallet-switchboard capability token", errToolForbidden)
-}
-
-func (tb *Toolbox) verifyUIOrOperatorAuth(ctx context.Context, uiCapToken string) error {
+func (tb *Toolbox) requireOperatorCallerAuth(ctx context.Context) error {
 	if auth, ok := CallerAuthFromContext(ctx); ok && auth.IsOperator {
 		return nil
 	}
-	return tb.verifyUIApprovalAuth(ctx, uiCapToken)
+	return fmt.Errorf("%w: operator authentication required", errToolForbidden)
 }
 
-// ExecWalletStatus returns a read-only agent-profile wallet + fuel pool + SpendGuard + pending approval count snapshot.
+// ExecWalletStatus returns a read-only wallet + SpendGuard + pending approval count snapshot.
 func (tb *Toolbox) ExecWalletStatus(ctx context.Context) map[string]any {
 	prof := tb.BuildNetworkProfile(ctx)
 	pendingCount := 0
@@ -94,9 +64,9 @@ func (tb *Toolbox) ExecListApprovals(_ context.Context) (map[string]any, error) 
 }
 
 // ExecDecideApproval approves/denies a pending approval or toggles the SpendGuard KILL switch,
-// strictly requiring the UI capability token.
+// strictly requiring verified operator authentication.
 func (tb *Toolbox) ExecDecideApproval(ctx context.Context, in DecideApprovalInput) (map[string]any, error) {
-	if err := tb.verifyUIApprovalAuth(ctx, in.UICapToken); err != nil {
+	if err := tb.requireOperatorCallerAuth(ctx); err != nil {
 		return nil, err
 	}
 	if in.SetKillSwitch != nil {

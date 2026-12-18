@@ -14,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -641,6 +640,7 @@ func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBo
 		CurrentEpoch: s.lattice.CurrentEpoch(sh),
 	}
 	_ = s.db.SetJSON("lawbook_state:"+sh, state)
+	s.invalidateWriteStateCache(sh)
 	s.InvalidateCompiledShardCache(sh)
 	s.InvalidateOwnerKeyRingCache(sh)
 	return state, nil
@@ -894,90 +894,7 @@ func (s *Service) commitLawBookUnderLock(
 ) (*RememberResult, *LawBookStateSummary, error) {
 	unlock := s.lockShard(shard)
 	defer unlock()
-
-	// 1. Load active shard ABox + TBox strictly INSIDE shard lock (zero TOCTOU race!).
-	factsByTier, rulesByTier, entriesByTier, err := s.loadActiveShardLawBookOwnerLocked(ctx, shard)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(newAtoms) > 0 {
-		factsByTier[tier] = append(factsByTier[tier], newAtoms...)
-	}
-	if len(newRules) > 0 {
-		rulesByTier[tier] = append(rulesByTier[tier], newRules...)
-	}
-
-	// 2. Compile TieredRulesDAG (enforces stratification across ALL shard rules) + active-ABox consistency check!
-	rulesDAG, err := reasoning.CompileTieredRulesDAG(rulesByTier)
-	if err != nil {
-		return nil, nil, fmt.Errorf("memory: cumulative rule stratification failed: %w", err)
-	}
-	s.mu.RLock()
-	globalRules := append([]string(nil), s.rules...)
-	s.mu.RUnlock()
-	allFacts, allRules := collectActiveConsistencyProgram(factsByTier, rulesByTier, globalRules)
-	rep, err := reasoning.CheckOntologyConsistency(allFacts, allRules)
-	if err != nil {
-		return nil, nil, fmt.Errorf("memory: transactional consistency check failed: %w", err)
-	}
-	if rep != nil && !rep.Consistent {
-		reasons := append(append([]string(nil), rep.Conflicts...), rep.DeonticViolations...)
-		return nil, nil, fmt.Errorf("memory: Law Book consistency gate rejected commit: %s", strings.Join(reasons, "; "))
-	}
-
-	// 3. Prepare, seal under SchemeV4GGM, and commit atomically inside RunRepoTx while holding shard lock!
-	// Always force remIn.AutoAnchor = false here (explicit in.Anchor runs after releasing lockShard),
-	// while passing skipAnchor=false to finalizeRememberOutcome so the 20s debounced auto-anchor flusher
-	// receives onRemember(shard) immediately.
-	remIn.AutoAnchor = false
-	prep, err := s.prepareRememberItem(ctx, remIn)
-	if err != nil {
-		return nil, nil, err
-	}
-	var txOut rememberTxOutcome
-	if err := s.db.RunRepoTx(func(rtx *store.RepoTx) error {
-		var txErr error
-		txOut, txErr = s.persistRememberTx(ctx, rtx, prep)
-		return txErr
-	}); err != nil {
-		return nil, nil, err
-	}
-	res, err := s.finalizeRememberOutcome(ctx, prep, txOut, false, false)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// 4. Update canonical ABoxRoot & RulesRoot commitment summary using the real committed HDP.
-	for _, a := range newAtoms {
-		entriesByTier[tier] = append(entriesByTier[tier], buildABoxEntryForAtom(tier, a, res.HDP))
-	}
-	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
-	if err != nil {
-		return nil, nil, err
-	}
-	factCount := 0
-	for _, list := range factsByTier {
-		factCount += len(list)
-	}
-	ruleCount := 0
-	for _, list := range rulesByTier {
-		ruleCount += len(list)
-	}
-	polRoot := ""
-	if dag := s.PolicyDAG(); dag != nil {
-		polRoot = dag.RootHex()
-	}
-	state := &LawBookStateSummary{
-		Shard:        shard,
-		ABoxRoot:     aboxIdx.TopRootHex(),
-		RulesRoot:    rulesDAG.RootHex(),
-		PolicyRoot:   polRoot,
-		FactCount:    factCount,
-		RuleCount:    ruleCount,
-		CurrentEpoch: s.lattice.CurrentEpoch(shard),
-	}
-	_ = s.db.SetJSON("lawbook_state:"+shard, state)
-	return res, state, nil
+	return s.commitLawBookIncrementalLocked(ctx, shard, tier, newAtoms, newRules, remIn)
 }
 
 func collectActiveConsistencyProgram(factsByTier, rulesByTier map[int][]string, globalRules []string) ([]string, []string) {

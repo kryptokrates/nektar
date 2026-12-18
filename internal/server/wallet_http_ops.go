@@ -27,7 +27,6 @@ func (a *App) handleWalletSync(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	a.BroadcastDashboardEvent("wallet_sync")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":              true,
 		"added":           rep.AddedOutputs,
@@ -70,7 +69,6 @@ func (a *App) handleWalletImport(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		a.BroadcastDashboardEvent("wallet_import")
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "import": res})
 		return
 	}
@@ -97,7 +95,6 @@ func (a *App) handleWalletImportBEEF(w http.ResponseWriter, r *http.Request, in 
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		a.BroadcastDashboardEvent("wallet_import")
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sats": sats, "protocol": "brc29"})
 		return
 	}
@@ -106,7 +103,6 @@ func (a *App) handleWalletImportBEEF(w http.ResponseWriter, r *http.Request, in 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("wallet_import")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "import": res})
 }
 
@@ -127,7 +123,6 @@ func (a *App) handleWalletFundDesktop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("wallet_fund")
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -170,7 +165,6 @@ func (a *App) handleWalletSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("wallet_send")
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -198,7 +192,6 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		a.BroadcastDashboardEvent("wallet_sweep")
 		writeJSON(w, http.StatusOK, res)
 		return
 	}
@@ -227,7 +220,6 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.DryRun {
-		a.BroadcastDashboardEvent("wallet_sweep")
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -240,7 +232,6 @@ func (a *App) handleWalletConsolidate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("wallet_consolidate")
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -272,7 +263,6 @@ func (a *App) handleWalletFuel(w http.ResponseWriter, r *http.Request) {
 	if actualDenom == 0 {
 		actualDenom = in.Sats
 	}
-	a.BroadcastDashboardEvent("wallet_fuel")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"minted":    minted,

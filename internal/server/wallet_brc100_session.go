@@ -412,8 +412,6 @@ func (a *App) handleWalletBrc100Connect(w http.ResponseWriter, r *http.Request) 
 	}
 	bal, _ := ch.Balance(r.Context())
 	brc := a.buildBrc100WalletState(bal.SpendableSats, bal.ConfirmedSats)
-	a.BroadcastDashboardEvent("wallet_updated")
-	a.BroadcastDashboardEvent("identity_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "brc100": brc, "desktopAvailable": probe.Available})
 }
 
@@ -428,7 +426,6 @@ func (a *App) handleWalletBrc100Disconnect(w http.ResponseWriter, _ *http.Reques
 		return
 	}
 	brc := a.buildBrc100WalletState(0, 0)
-	a.BroadcastDashboardEvent("wallet_updated")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "brc100": brc})
 }
 

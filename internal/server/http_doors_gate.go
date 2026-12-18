@@ -27,7 +27,6 @@ func (a *App) handleDoorAdjudicate(w http.ResponseWriter, r *http.Request) {
 	res, err := a.mem.AdjudicateDoorUnlock(r.Context(), in)
 	if err != nil {
 		if errors.Is(err, memory.ErrDoorUnlockEscalated) && res != nil {
-			a.BroadcastDashboardEvent("escalation_updated")
 			writeJSON(w, http.StatusAccepted, res)
 			return
 		}
@@ -42,7 +41,6 @@ func (a *App) handleDoorAdjudicate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, err)
 		return
 	}
-	a.BroadcastDashboardEvent("transition_committed")
 	writeJSON(w, http.StatusOK, res)
 }
 

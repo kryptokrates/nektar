@@ -196,8 +196,10 @@ func (s *Service) decodeLawBookFactItems(
 	facts := make([]LawBookFactItem, 0, len(factRecs))
 	schemas := make([]PredicateSchemaItem, 0)
 	seenSchema := make(map[string]bool)
+	sess := lattice.NewKeyRingSession(kr, manifests)
+	defer sess.Close()
 	for _, rec := range factRecs {
-		plain, ok, oErr := openSealedLawBookRecordChecked(rec, kr, manifests, s.IsKeyValidAt)
+		plain, ok, oErr := openSealedLawBookRecordWithSession(rec, sess, kr, manifests, s.IsKeyValidAt)
 		if oErr != nil || !ok {
 			continue
 		}
@@ -242,8 +244,10 @@ func (s *Service) decodeLawBookRuleItems(
 	manifests map[string]*lattice.Manifest,
 ) []LawBookRuleItem {
 	rules := make([]LawBookRuleItem, 0, len(ruleRecs))
+	sess := lattice.NewKeyRingSession(kr, manifests)
+	defer sess.Close()
 	for _, rec := range ruleRecs {
-		plain, ok, oErr := openSealedLawBookRecordChecked(rec, kr, manifests, s.IsKeyValidAt)
+		plain, ok, oErr := openSealedLawBookRecordWithSession(rec, sess, kr, manifests, s.IsKeyValidAt)
 		if oErr != nil || !ok {
 			continue
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
 // LawBookRulesShardPrefix isolates per-shard encrypted Horn-clause rule records when stored in SQLite/memrepo.
@@ -125,6 +126,17 @@ func (s *Service) SetCounterpartyPub(shard, counterpartyPubHex string) error {
 // BuildGGMManifests builds GGM v4 domain-DAG manifests for shard across all active fragment epochs
 // (including CurrentEpoch), keyed by both `shard` (current epoch) and `lattice.ManifestEpochKey(shard, ep)`.
 func (s *Service) BuildGGMManifests(ctx context.Context, shard string) (map[string]*lattice.Manifest, error) {
+	if s == nil || s.lattice == nil {
+		return make(map[string]*lattice.Manifest), nil
+	}
+	var records []store.FragmentRecord
+	if s.db != nil {
+		records, _ = s.db.ListFragments(shard)
+	}
+	return s.buildGGMManifestsFromRecords(ctx, shard, records)
+}
+
+func (s *Service) buildGGMManifestsFromRecords(ctx context.Context, shard string, records []store.FragmentRecord) (map[string]*lattice.Manifest, error) {
 	manifests := make(map[string]*lattice.Manifest)
 	if s == nil || s.lattice == nil {
 		return manifests, nil
@@ -134,11 +146,9 @@ func (s *Service) BuildGGMManifests(ctx context.Context, shard string) (map[stri
 		curEp = 1
 	}
 	epochs := map[uint64]bool{curEp: true}
-	if records, err := s.db.ListFragments(shard); err == nil {
-		for _, r := range records {
-			if r.LatticeEpoch > 0 {
-				epochs[r.LatticeEpoch] = true
-			}
+	for _, r := range records {
+		if r.LatticeEpoch > 0 {
+			epochs[r.LatticeEpoch] = true
 		}
 	}
 	for ep := range epochs {
@@ -343,7 +353,7 @@ func (s *Service) LoadEncryptedLawBookRecords(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	manifests, err = s.BuildGGMManifests(ctx, shard)
+	manifests, err = s.buildGGMManifestsFromRecords(ctx, shard, records)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -440,101 +450,22 @@ func EvaluateLawBookWithKeyRing(in KeylessEvalInput) (*KeylessEvalResult, error)
 	if err := verifyKeyRingRevocationStatus(in.KeyRing, in.NowUnix, in.ValidSignerAt); err != nil {
 		return nil, err
 	}
-	qAtom, okQuery := reasoning.ParseGroundFact(in.QueryAtom)
-	if !okQuery {
+	if _, okQuery := reasoning.ParseGroundFact(in.QueryAtom); !okQuery {
 		return nil, fmt.Errorf("memory: invalid formal query atom %q", in.QueryAtom)
 	}
-
-	uf, err := unlockLawBookFactsWithSignerGate(in.FactRecords, in.KeyRing, in.Manifests, in.ValidSignerAt)
+	snap, err := compileKeylessShardSnapshot(in.Shard, in.KeyRing, in.Manifests, in.FactRecords, in.RuleRecords, in.ValidSignerAt)
 	if err != nil {
 		return nil, err
 	}
-	factsByTier := uf.byTier
-	committedFacts := uf.committed
-	factEntriesByTier := uf.entriesByTier
-	factSeqs := uf.seqs
-	for _, pubFact := range in.ExtraPublicFacts {
-		clean := strings.TrimSpace(pubFact)
-		if clean == "" {
-			continue
-		}
-		parsed, okFact := reasoning.ParseGroundFact(clean)
-		if !okFact {
-			return nil, fmt.Errorf("memory: invalid extra public fact %q", clean)
-		}
-		norm := parsed.String()
-		factsByTier[0] = append(factsByTier[0], norm)
-		factEntriesByTier[0] = append(factEntriesByTier[0], buildABoxEntryForAtom(0, norm, ""))
-		committedFacts = append(committedFacts, reasoning.CommittedFact{
-			Atom: norm,
-			Ref:  reasoning.FragmentRef{Shard: in.Shard, Seq: 0},
-		})
-	}
-
-	rulesByTier, committedRules, ruleSeqs, err := unlockLawBookRulesWithSignerGate(in.RuleRecords, in.KeyRing, in.Manifests, in.ValidSignerAt)
+	out, err := EvaluateCompiledSnapshotSinglePass(snap, in.ExtraPublicFacts, in.QueryAtom, "", false)
 	if err != nil {
 		return nil, err
 	}
-	var allFactAtoms []string
-	for _, list := range factsByTier {
-		allFactAtoms = append(allFactAtoms, list...)
-	}
-	for _, bridgeRule := range reasoning.BuiltinTemporalBridgeRulesForFacts(allFactAtoms) {
-		rulesByTier[0] = append(rulesByTier[0], bridgeRule)
-		ref := reasoning.FragmentRef{Shard: in.Shard, Seq: 0}
-		committedRules = append(committedRules, reasoning.CommittedRule{
-			RuleText: bridgeRule,
-			Ref:      &ref,
-			RuleHash: reasoning.ComputeRuleHash(bridgeRule),
-			Level:    0,
-		})
-	}
-
-	// Build canonical per-tier ABox index and TieredRulesDAG strictly over unlocked tiers.
-	aboxIdx, err := core.BuildShardABoxIndex(factEntriesByTier)
-	if err != nil {
-		return nil, fmt.Errorf("memory: build unlocked ABox index: %w", err)
-	}
-	rulesDAG, err := reasoning.CompileTieredRulesDAG(rulesByTier)
-	if err != nil {
-		return nil, fmt.Errorf("memory: compile unlocked TieredRulesDAG: %w", err)
-	}
-
-	// Compute deterministic unlocked tier list and evaluate with canonical mangle-go fixed-point proof engine.
-	unlockedTiers := collectUnlockedTiers(factsByTier, rulesByTier)
-	step, entailed, err := reasoning.EntailsWithProof(committedFacts, committedRules, qAtom.String())
-	if err != nil {
-		return nil, fmt.Errorf("memory: formal evaluation error: %w", err)
-	}
-
-	derivDigest := strings.Repeat("0", 64)
-	if entailed && step != nil {
-		d, dErr := reasoning.ComputeDerivationDigest(step)
-		if dErr != nil {
-			return nil, fmt.Errorf("memory: compute derivation digest: %w", dErr)
-		}
-		derivDigest = d
-	}
-
-	return &KeylessEvalResult{
-		Entailed:             entailed,
-		Proof:                step,
-		DerivationDigest:     derivDigest,
-		ClearanceRoot:        in.KeyRing.ClearanceRoot,
-		UnlockedTiers:        unlockedTiers,
-		UnlockedFactCount:    len(committedFacts),
-		UnlockedRuleCount:    len(committedRules),
-		RulesDAG:             rulesDAG,
-		ABoxIndex:            aboxIdx,
-		DecryptedFactsByTier: factsByTier,
-		DecryptedRulesByTier: rulesByTier,
-		MatchedFactSeqs:      factSeqs,
-		MatchedRuleSeqs:      ruleSeqs,
-	}, nil
+	return out.EvalRes, nil
 }
 
 func openSealedLawBookRecord(rec SealedLawBookRecord, kr *lattice.KeyRing, manifests map[string]*lattice.Manifest) ([]byte, bool, error) {
-	return openSealedLawBookRecordChecked(rec, kr, manifests, nil)
+	return openSealedLawBookRecordWithSession(rec, nil, kr, manifests, nil)
 }
 
 // isLegacyForeignCustodyEnvelope handles pre-CounterpartyPub KeyRings (where gr.CounterpartyPub is empty)
@@ -567,19 +498,39 @@ func openSealedLawBookRecordChecked(
 	manifests map[string]*lattice.Manifest,
 	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
 ) ([]byte, bool, error) {
-	if validSignerAt != nil && len(rec.Provenance) > 0 {
-		validSigner := false
-		if prov, pErr := core.ParseProvenance(rec.Provenance); pErr == nil && validSignerAt(prov.SignerPub, prov.Time) {
-			validSigner = true
-		}
-		if !validSigner {
+	return openSealedLawBookRecordWithSession(rec, nil, kr, manifests, validSignerAt)
+}
+
+func openSealedLawBookRecordWithSession(
+	rec SealedLawBookRecord,
+	sess *lattice.KeyRingSession,
+	kr *lattice.KeyRing,
+	manifests map[string]*lattice.Manifest,
+	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
+) ([]byte, bool, error) {
+	var parsedProv core.Provenance
+	var hasProv bool
+	if len(rec.Provenance) > 0 && validSignerAt != nil {
+		prov, pErr := core.ParseProvenance(rec.Provenance)
+		if pErr != nil || !validSignerAt(prov.SignerPub, prov.Time) {
 			return nil, false, nil
 		}
+		parsedProv = prov
+		hasProv = true
 	}
 	var plain []byte
 	switch {
 	case rec.Envelope != nil:
-		p, ok, err := lattice.OpenWithKeyRing(rec.Envelope, kr, manifests)
+		var (
+			p   []byte
+			ok  bool
+			err error
+		)
+		if sess != nil {
+			p, ok, err = sess.Open(rec.Envelope)
+		} else {
+			p, ok, err = lattice.OpenWithKeyRing(rec.Envelope, kr, manifests)
+		}
 		if err != nil {
 			if isLegacyForeignCustodyEnvelope(rec, kr) {
 				return nil, false, nil
@@ -595,6 +546,8 @@ func openSealedLawBookRecordChecked(
 	default:
 		return nil, false, nil
 	}
+	_ = parsedProv
+	_ = hasProv
 	if rec.HDP != "" {
 		hdpBytes, hErr := hex.DecodeString(strings.TrimSpace(rec.HDP))
 		if hErr != nil || len(hdpBytes) != 32 || !core.VerifyHDP(plain, rec.Provenance, hdpBytes) {
@@ -605,10 +558,14 @@ func openSealedLawBookRecordChecked(
 }
 
 type unlockedLawBookFacts struct {
-	byTier        map[int][]string
-	committed     []reasoning.CommittedFact
-	entriesByTier map[int][]core.ABoxEntry
-	seqs          []int64
+	byTier          map[int][]string
+	committed       []reasoning.CommittedFact
+	entriesByTier   map[int][]core.ABoxEntry
+	seqs            []int64
+	assertionsBySeq map[int64][]core.CanonicalAssertion
+	plainBySeq      map[int64][]byte
+	tierBySeq       map[int64]int
+	refinesBySeq    map[int64][]core.RefinementEdge
 }
 
 func unlockLawBookFactsWithSignerGate(
@@ -618,23 +575,39 @@ func unlockLawBookFactsWithSignerGate(
 	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
 ) (*unlockedLawBookFacts, error) {
 	out := &unlockedLawBookFacts{
-		byTier:        make(map[int][]string),
-		entriesByTier: make(map[int][]core.ABoxEntry),
+		byTier:          make(map[int][]string),
+		entriesByTier:   make(map[int][]core.ABoxEntry),
+		assertionsBySeq: make(map[int64][]core.CanonicalAssertion),
+		plainBySeq:      make(map[int64][]byte, len(records)),
+		tierBySeq:       make(map[int64]int, len(records)),
+		refinesBySeq:    make(map[int64][]core.RefinementEdge),
 	}
+	sess := lattice.NewKeyRingSession(kr, manifests)
+	defer sess.Close()
 
 	for _, rec := range records {
-		plain, ok, err := openSealedLawBookRecordChecked(rec, kr, manifests, validSignerAt)
+		plain, ok, err := openSealedLawBookRecordWithSession(rec, sess, kr, manifests, validSignerAt)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
 			continue
 		}
-		atoms := extractStrictGroundAtomsFromPayload(plain)
+		atoms, assertions := extractStrictGroundAtomsAndAssertions(plain)
 		if len(atoms) == 0 {
 			continue
 		}
 		out.seqs = append(out.seqs, rec.Seq)
+		out.plainBySeq[rec.Seq] = plain
+		out.tierBySeq[rec.Seq] = rec.Tier
+		if len(assertions) > 0 {
+			out.assertionsBySeq[rec.Seq] = assertions
+		}
+		if len(rec.Provenance) > 0 {
+			if prov, pErr := core.ParseProvenance(rec.Provenance); pErr == nil && len(prov.Refines) > 0 {
+				out.refinesBySeq[rec.Seq] = prov.Refines
+			}
+		}
 		for _, a := range atoms {
 			out.byTier[rec.Tier] = append(out.byTier[rec.Tier], a)
 			out.entriesByTier[rec.Tier] = append(out.entriesByTier[rec.Tier], buildABoxEntryForAtom(rec.Tier, a, rec.HDP))
@@ -657,9 +630,11 @@ func unlockLawBookRulesWithSignerGate(
 	rulesByTier := make(map[int][]string)
 	var committed []reasoning.CommittedRule
 	var seqs []int64
+	sess := lattice.NewKeyRingSession(kr, manifests)
+	defer sess.Close()
 
 	for _, rec := range records {
-		plain, ok, err := openSealedLawBookRecordChecked(rec, kr, manifests, validSignerAt)
+		plain, ok, err := openSealedLawBookRecordWithSession(rec, sess, kr, manifests, validSignerAt)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -685,22 +660,25 @@ func unlockLawBookRulesWithSignerGate(
 	return rulesByTier, committed, seqs, nil
 }
 
-func extractJSONGroundAtoms(plain []byte) []string {
+func extractJSONGroundAtomsAndAssertions(plain []byte) ([]string, []core.CanonicalAssertion) {
 	var env struct {
 		Atoms      []string                  `json:"atoms"`
 		Assertion  *core.CanonicalAssertion  `json:"assertion"`
 		Assertions []core.CanonicalAssertion `json:"assertions"`
 	}
 	if err := json.Unmarshal(plain, &env); err != nil {
-		return nil
+		return nil, nil
 	}
 	var out []string
+	var normAss []core.CanonicalAssertion
 	for _, a := range env.Atoms {
 		if parsed, ok := reasoning.ParseGroundFact(a); ok {
 			out = append(out, parsed.String())
 		}
 	}
 	if env.Assertion != nil {
+		na := core.NormalizeAssertion(*env.Assertion)
+		normAss = append(normAss, na)
 		for _, a := range assertionToMangleFacts(*env.Assertion) {
 			if parsed, ok := reasoning.ParseGroundFact(a); ok {
 				out = append(out, parsed.String())
@@ -708,37 +686,38 @@ func extractJSONGroundAtoms(plain []byte) []string {
 		}
 	}
 	for _, ass := range env.Assertions {
+		na := core.NormalizeAssertion(ass)
+		normAss = append(normAss, na)
 		for _, a := range assertionToMangleFacts(ass) {
 			if parsed, ok := reasoning.ParseGroundFact(a); ok {
 				out = append(out, parsed.String())
 			}
 		}
 	}
-	return out
+	return out, normAss
 }
 
-// extractStrictGroundAtomsFromPayload parses strict ground Mangle facts from either a JSON Law Book
-// envelope (`{"atoms":[...]}` / `{"assertion":...}`) or line-delimited `.mg` ground facts.
-// Free-form prose or non-ground rules inside fact records are rejected/ignored cleanly.
-func extractStrictGroundAtomsFromPayload(plain []byte) []string {
+func extractStrictGroundAtomsAndAssertions(plain []byte) ([]string, []core.CanonicalAssertion) {
 	trimmed := strings.TrimSpace(string(plain))
 	if trimmed == "" {
-		return nil
+		return nil, nil
 	}
 	if strings.HasPrefix(trimmed, "{") && strings.HasSuffix(trimmed, "}") {
-		if out := extractJSONGroundAtoms(plain); len(out) > 0 {
-			return out
+		if out, ass := extractJSONGroundAtomsAndAssertions(plain); len(out) > 0 {
+			return out, ass
 		}
 	}
 	var out []string
+	var allAss []core.CanonicalAssertion
 	for line := range strings.SplitSeq(trimmed, "\n") {
 		s := strings.TrimSpace(line)
 		if s == "" || strings.HasPrefix(s, "#") || strings.HasPrefix(s, "%") {
 			continue
 		}
 		if strings.HasPrefix(s, "{") {
-			if parsed := extractJSONGroundAtoms([]byte(s)); len(parsed) > 0 {
+			if parsed, ass := extractJSONGroundAtomsAndAssertions([]byte(s)); len(parsed) > 0 {
 				out = append(out, parsed...)
+				allAss = append(allAss, ass...)
 				continue
 			}
 		}
@@ -746,7 +725,15 @@ func extractStrictGroundAtomsFromPayload(plain []byte) []string {
 			out = append(out, parsed.String())
 		}
 	}
-	return out
+	return out, allAss
+}
+
+// extractStrictGroundAtomsFromPayload parses strict ground Mangle facts from either a JSON Law Book
+// envelope (`{"atoms":[...]}` / `{"assertion":...}`) or line-delimited `.mg` ground facts.
+// Free-form prose or non-ground rules inside fact records are rejected/ignored cleanly.
+func extractStrictGroundAtomsFromPayload(plain []byte) []string {
+	atoms, _ := extractStrictGroundAtomsAndAssertions(plain)
+	return atoms
 }
 
 func splitNonEmptyRuleClauses(raw string) []string {
@@ -777,68 +764,9 @@ func collectUnlockedTiers(factsByTier, rulesByTier map[int][]string) []int {
 	return tiers
 }
 
-// buildABoxEntryForAtom creates a canonical per-tier ABoxEntry for an atom string.
-// For monotonic revision predicates (`asserted_fact(Key, Val, Epoch)` and `retracted_key(Key, Epoch)`),
-// it encodes the fixed-width 8-byte big-endian OrderKey required for single-adjacent-leaf range proofs.
+// buildABoxEntryForAtom delegates to canonical verifycore.BuildABoxEntryFromGroundAtom.
 func buildABoxEntryForAtom(tier int, atomStr, factHDP string) core.ABoxEntry {
-	atom, ok := reasoning.ParseGroundFact(atomStr)
-	if !ok {
-		return core.ABoxEntry{
-			Tier:      tier,
-			Predicate: "unknown",
-			OrderKey:  core.BuildABoxOrderKey("unknown", atomStr),
-			Atom:      atomStr,
-			FactHDP:   factHDP,
-		}
-	}
-	pred := atom.Predicate.Symbol
-	args := make([]string, len(atom.Args))
-	for i, a := range atom.Args {
-		args[i] = a.String()
-	}
-	if pred == "asserted_fact" && len(atom.Args) == 3 {
-		if ep, okEp := parseUint64Arg(args[2]); okEp {
-			return core.ABoxEntry{
-				Tier:      tier,
-				Predicate: pred,
-				OrderKey:  core.BuildRevisionOrderKey(pred, unquoteMangleStr(args[0]), ep, unquoteMangleStr(args[1])),
-				Atom:      atom.String(),
-				FactHDP:   factHDP,
-			}
-		}
-	}
-	if pred == "retracted_key" && len(atom.Args) == 2 {
-		if ep, okEp := parseUint64Arg(args[1]); okEp {
-			return core.ABoxEntry{
-				Tier:      tier,
-				Predicate: pred,
-				OrderKey:  core.BuildRevisionOrderKey(pred, unquoteMangleStr(args[0]), ep, ""),
-				Atom:      atom.String(),
-				FactHDP:   factHDP,
-			}
-		}
-	}
-	return core.ABoxEntry{
-		Tier:      tier,
-		Predicate: pred,
-		OrderKey:  core.BuildABoxOrderKey(pred, args...),
-		Atom:      atom.String(),
-		FactHDP:   factHDP,
-	}
-}
-
-func parseUint64Arg(s string) (uint64, bool) {
-	var v uint64
-	if len(s) == 0 {
-		return 0, false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return 0, false
-		}
-		v = v*10 + uint64(s[i]-'0')
-	}
-	return v, true
+	return verifycore.BuildABoxEntryFromGroundAtom(tier, atomStr, factHDP)
 }
 
 func unquoteMangleStr(s string) string {

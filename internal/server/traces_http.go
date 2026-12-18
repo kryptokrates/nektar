@@ -44,7 +44,6 @@ func (a *App) handleTraceAppend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("trace")
 	writeJSON(w, http.StatusOK, res)
 }
 

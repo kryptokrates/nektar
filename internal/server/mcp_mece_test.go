@@ -56,34 +56,24 @@ func TestMCPProfilesSurfaceParity(t *testing.T) {
 	}
 }
 
-func TestAppMutationToolsRequireOperatorOrUICapToken(t *testing.T) {
+func TestAppMutationToolsRequireOperatorAuth(t *testing.T) {
 	ctx := context.Background()
 	tb := newMECETestToolbox(t, "operator")
 
-	// Unprivileged agent context WITHOUT operator auth or UICapToken MUST fail closed!
+	// Unprivileged agent context WITHOUT operator auth MUST fail closed!
 	agentCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsOperator: false})
 
 	if _, err := tb.ExecSwitchNetwork(agentCtx, SwitchNetworkInput{Network: "testnet"}); err == nil {
-		t.Fatal("SECURITY REGRESSION: ExecSwitchNetwork succeeded without operator auth or UICapToken")
+		t.Fatal("SECURITY REGRESSION: ExecSwitchNetwork succeeded without operator auth")
 	}
 	if _, err := tb.ExecUpdateSpendGuard(agentCtx, UpdateSpendGuardInput{MaxPerDaySats: 999999999}); err == nil {
-		t.Fatal("SECURITY REGRESSION: ExecUpdateSpendGuard succeeded without operator auth or UICapToken")
+		t.Fatal("SECURITY REGRESSION: ExecUpdateSpendGuard succeeded without operator auth")
 	}
 	if _, err := tb.ExecNodeMECE(agentCtx, MCPNodeInput{Action: "updateSpendGuard", MaxPerDaySats: 999999999}); err == nil {
-		t.Fatal("SECURITY REGRESSION: node(updateSpendGuard) succeeded without operator auth or UICapToken")
+		t.Fatal("SECURITY REGRESSION: node(updateSpendGuard) succeeded without operator auth")
 	}
 
-	// Valid UI capability token succeeds.
-	capTok := tb.MintUIApprovalCapabilityToken()
-	if _, err := tb.ExecUpdateSpendGuard(agentCtx, UpdateSpendGuardInput{
-		MaxPerDaySats:   5000,
-		MaxFeePerTxSats: 500,
-		UICapToken:      capTok,
-	}); err != nil {
-		t.Fatalf("expected ExecUpdateSpendGuard with valid UICapToken to succeed, got: %v", err)
-	}
-
-	// Valid operator context succeeds without UICapToken.
+	// Valid operator context succeeds.
 	opCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsOperator: true})
 	if _, err := tb.ExecUpdateSpendGuard(opCtx, UpdateSpendGuardInput{
 		MaxPerDaySats:   6000,

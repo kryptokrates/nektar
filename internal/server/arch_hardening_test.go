@@ -126,41 +126,6 @@ func TestToolAuthBoundaries(t *testing.T) {
 	}
 }
 
-// TestDashboardStateFeedEnrichment verifies GET /state includes recent feed fragments and receipt answers.
-func TestDashboardStateFeedEnrichment(t *testing.T) {
-	ctx := context.Background()
-	db, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rem, err := mem.Remember(ctx, memory.RememberInput{Shard: "notes", Text: "Twetch style timeline test fact"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	app, err := NewApp(mem, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := app.BuildDashboardState(ctx, "http://127.0.0.1:18420")
-	feed, ok := st["feed"].([]map[string]any)
-	if !ok || len(feed) == 0 {
-		t.Fatalf("expected non-empty feed in BuildDashboardState, got %T %v", st["feed"], st["feed"])
-	}
-	if feed[0]["shard"] != "notes" || feed[0]["seq"] != rem.Seq {
-		t.Fatalf("unexpected feed[0]: %+v", feed[0])
-	}
-}
-
 // TestPolicyProfileDefaultsConfidence verifies Easy / Standard / Secure profiles automatically attach
 // backend semantic-matching confidence floors (0.80 / 0.85 / 0.92) via handlePolicyPreset.
 func TestPolicyProfileDefaultsConfidence(t *testing.T) {
@@ -362,7 +327,7 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 	}
 
 	// 8. #7.4 + F-11: /mcp 401 emits RFC 9728 WWW-Authenticate + hint; /.well-known/oauth-protected-resource/mcp returns 200;
-	// expired /pair returns styled HTML with 'nektar open'; wrong OAuth authorize token re-renders inline HTML error!
+	// unauth /mcp returns RFC 9728 WWW-Authenticate + hint; wrong OAuth authorize token re-renders inline HTML error!
 	mcp401 := doReq(http.MethodPost, "/mcp", "", "application/json", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	mcp401Body, _ := io.ReadAll(mcp401.Body)
 	mcp401.Body.Close()
@@ -381,13 +346,6 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 	prmResp.Body.Close()
 	if prmResp.StatusCode != http.StatusOK {
 		t.Fatalf("#7.4 REGRESSION: GET /.well-known/oauth-protected-resource/mcp status=%d", prmResp.StatusCode)
-	}
-
-	pair401 := doReq(http.MethodGet, "/pair?code=expired-bogus", "", "", "")
-	pairBody, _ := io.ReadAll(pair401.Body)
-	pair401.Body.Close()
-	if pair401.StatusCode != http.StatusUnauthorized || !strings.Contains(pair401.Header.Get("Content-Type"), "text/html") || !strings.Contains(string(pairBody), "nektar up --open") {
-		t.Fatalf("F-11 REGRESSION: expired /pair should render HTML recovery bumper with 'nektar up --open', got %d %q %s", pair401.StatusCode, pair401.Header.Get("Content-Type"), string(pairBody))
 	}
 
 	// Register OAuth client and submit wrong token -> 401 inline HTML error with fresh CSRF cookie.

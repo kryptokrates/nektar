@@ -5,6 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
+
+	"codeberg.org/TauCeti/mangle-go/ast"
+
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/lattice"
@@ -12,8 +17,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
-	"strings"
-	"time"
 )
 
 // Sentinel errors for self-sovereign capability-credential enforcement ("Capability, Not Accounts").
@@ -99,6 +102,15 @@ func (s *Service) ListAdjudicationTransitions(shard string) ([]core.Adjudication
 	if sh == "" {
 		sh = "default"
 	}
+	s.adjChainMu.RLock()
+	if cached, ok := s.adjChainCache[sh]; ok {
+		cp := make([]core.AdjudicationTransition, len(cached))
+		copy(cp, cached)
+		s.adjChainMu.RUnlock()
+		return cp, nil
+	}
+	s.adjChainMu.RUnlock()
+
 	rows, err := s.db.ListAdjudicationTransitionRows(sh)
 	if err == nil && len(rows) > 0 {
 		out := make([]core.AdjudicationTransition, 0, len(rows))
@@ -112,7 +124,10 @@ func (s *Service) ListAdjudicationTransitions(shard string) ([]core.Adjudication
 				out = append(out, tr)
 			}
 		}
-		return out, nil
+		s.cacheAdjudicationChain(sh, out)
+		cp := make([]core.AdjudicationTransition, len(out))
+		copy(cp, out)
+		return cp, nil
 	}
 	var chain []core.AdjudicationTransition
 	if ok, err := s.db.GetJSON("adjudication_chain:"+sh, &chain); err != nil {
@@ -120,7 +135,24 @@ func (s *Service) ListAdjudicationTransitions(shard string) ([]core.Adjudication
 	} else if !ok {
 		return nil, nil
 	}
-	return chain, nil
+	s.cacheAdjudicationChain(sh, chain)
+	cp := make([]core.AdjudicationTransition, len(chain))
+	copy(cp, chain)
+	return cp, nil
+}
+
+func (s *Service) cacheAdjudicationChain(shard string, chain []core.AdjudicationTransition) {
+	s.adjChainMu.Lock()
+	if s.adjChainCache == nil {
+		s.adjChainCache = make(map[string][]core.AdjudicationTransition, 16)
+	}
+	if len(s.adjChainCache) >= 64 {
+		clear(s.adjChainCache)
+	}
+	stored := make([]core.AdjudicationTransition, len(chain))
+	copy(stored, chain)
+	s.adjChainCache[shard] = stored
+	s.adjChainMu.Unlock()
 }
 
 // Adjudicate runs the pure keyless Robot Judge pipeline against `in.Shard`:
@@ -149,6 +181,66 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		return nil, err
 	}
 
+	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, in)
+	if err != nil {
+		return nil, err
+	}
+	atAnchor, maxSeq, pinnedSMTRoot, err := s.resolveAdjudicationAnchorWindow(shard, in.AtAnchor)
+	if err != nil {
+		return nil, err
+	}
+
+	clk := s.resolveAdjudicationConsensusClock(shard, atAnchor, in.ConsensusTimeMS)
+	nowUnix := time.Now().Unix()
+	if atAnchor >= 0 && clk.timeMS > 0 {
+		nowUnix = clk.timeMS / 1000
+	}
+	validSignerFn := func(pubHex string, signedAtUnix int64) bool {
+		return s.IsKeyValidAtUnderRoot(pubHex, signedAtUnix, pinnedSMTRoot)
+	}
+
+	snap, err := s.getOrCompileShardSnapshot(ctx, shard, maxSeq, pinnedSMTRoot, kr, issuerPubHex, nowUnix, validSignerFn)
+	if err != nil {
+		return nil, err
+	}
+	return s.adjudicateSingleOnSnapshot(ctx, adjSingleSnapshotInput{
+		in:                  in,
+		shard:               shard,
+		qAtom:               qAtom,
+		normQuery:           normQuery,
+		validatedQueryFacts: validatedQueryFacts,
+		kr:                  kr,
+		issuerPubHex:        issuerPubHex,
+		atAnchor:            atAnchor,
+		pinnedSMTRoot:       pinnedSMTRoot,
+		clk:                 clk,
+		nowUnix:             nowUnix,
+		snap:                snap,
+	})
+}
+
+type adjSingleSnapshotInput struct {
+	in                  AdjudicateInput
+	shard               string
+	qAtom               ast.Atom
+	normQuery           string
+	validatedQueryFacts []string
+	kr                  *lattice.KeyRing
+	issuerPubHex        string
+	atAnchor            int64
+	pinnedSMTRoot       string
+	clk                 adjConsensusClock
+	nowUnix             int64
+	snap                *CompiledShardSnapshot
+}
+
+func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSnapshotInput) (*AdjudicateResult, error) {
+	in := p.in
+	shard := p.shard
+	normQuery := p.normQuery
+	snap := p.snap
+	kr := p.kr
+
 	// Step 0: Zero-trust server-side fixed-point iLang v5.0 f_v5(V) recomputation (Trap 1):
 	//  - Strips ALL bare caller-supplied ContextAttrs["ilang_*"] keys unconditionally.
 	//  - Clamps irreversible action dimensions (PAY, DEL, EXEC, AUTH, Top Doors) server-side BEFORE EvalFV5Fixed.
@@ -156,7 +248,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 	var ilangForged bool
 	clampCtx := ilangcore.ActionClampContext{
 		PolicyAction:   in.PolicyAction,
-		QueryPredicate: qAtom.Predicate.Symbol,
+		QueryPredicate: p.qAtom.Predicate.Symbol,
 	}
 	if len(in.ContextAttrs) > 0 {
 		clampCtx.Verb = in.ContextAttrs["ilang_verb"]
@@ -179,41 +271,19 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		effectiveILangMode = ilangcore.NormalizeMode(in.ContextAttrs["ilang_mode"])
 	}
 
-	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, in)
-	if err != nil {
-		return nil, err
-	}
-	atAnchor, maxSeq, pinnedSMTRoot, err := s.resolveAdjudicationAnchorWindow(shard, in.AtAnchor)
-	if err != nil {
-		return nil, err
-	}
-
-	clk := s.resolveAdjudicationConsensusClock(shard, atAnchor, in.ConsensusTimeMS)
-	nowUnix := time.Now().Unix()
-	if atAnchor >= 0 && clk.timeMS > 0 {
-		nowUnix = clk.timeMS / 1000
-	}
-	validSignerFn := func(pubHex string, signedAtUnix int64) bool {
-		return s.IsKeyValidAtUnderRoot(pubHex, signedAtUnix, pinnedSMTRoot)
-	}
-
 	// Step A: Always-on PolicyDAG gate check (with full v2 ForbidRulesRoot + ContextAttrs).
 	polPrinc, polAction, polRes, polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(in, shard, kr)
 	if err != nil {
 		return nil, err
 	}
 
-	// Step B+C: Timeless Compiled Shard Snapshot Cache (strictly KeyRing-verified before lookup) +
-	// single-pass multi-goal Mangle fixed-point evaluation for query + prohibitions!
-	snap, err := s.getOrCompileShardSnapshot(ctx, shard, maxSeq, pinnedSMTRoot, kr, issuerPubHex, nowUnix, validSignerFn)
-	if err != nil {
-		return nil, err
+	// Step B+C: Single-pass multi-goal Mangle fixed-point evaluation over precompiled snapshot!
+	var extraFacts []string
+	if len(p.clk.facts) > 0 || len(p.validatedQueryFacts) > 0 {
+		extraFacts = make([]string, 0, len(p.clk.facts)+len(p.validatedQueryFacts))
+		extraFacts = append(extraFacts, p.clk.facts...)
+		extraFacts = append(extraFacts, p.validatedQueryFacts...)
 	}
-	factRecs := snap.FactRecords
-	evalRuleRecs := snap.EvalRuleRecords
-	manifests := snap.Manifests
-
-	extraFacts := append(append([]string(nil), clk.facts...), validatedQueryFacts...)
 	spOut, err := EvaluateCompiledSnapshotSinglePass(snap, extraFacts, normQuery, in.ProhibitionQueryAtom, polDenied)
 	if err != nil {
 		return nil, err
@@ -223,7 +293,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 	finalStep := spOut.FinalStep
 	derivDigest := spOut.DerivationDigest
 	if verdict == core.VerdictProven {
-		if citeDenied := s.checkCitedFragmentsPolicyDenied(shard, finalStep, polPrinc, in.ContextAttrs); citeDenied {
+		if citeDenied := s.checkCitedFragmentsPolicyDeniedWithSnapshot(shard, snap, finalStep, polPrinc, in.ContextAttrs); citeDenied {
 			verdict = core.VerdictDenied
 			finalStep = nil
 			derivDigest = strings.Repeat("0", 64)
@@ -233,9 +303,6 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 	}
 
 	// Step D: Native iLang v5.0 mode enforcement (Decision 1 Option A):
-	//  - M7 / M8 (or forged ::JUDGE clamped to M8) -> immediate L0 DENIED (never escalates).
-	//  - M3 / M5 / M6 when Mangle otherwise derived PROVEN -> Attended ESCALATE hold queue
-	//    (degrading fail-closed to DENIED when NEKTAR_UNATTENDED=1), unless an approved single-use waiver matches.
 	var ilangEscalated bool
 	var ilangEscID string
 	var ilangFailure *core.FailurePresentation
@@ -253,12 +320,12 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		ilangFailure = &fail
 	} else if verdict == core.VerdictProven && !in.skipILangEscalationHold && ilangcore.RequiresAttendedEscalation(effectiveILangMode) {
 		actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
-		effSMTRoot := pinnedSMTRoot
+		effSMTRoot := p.pinnedSMTRoot
 		if effSMTRoot == "" {
 			effSMTRoot = s.RevocationSMTRoot()
 		}
 		rulesRootHex := evalRes.RulesDAG.RootHex()
-		if _, approved := s.consumeApprovedILangJudgeGrant(shard, actorPub, normQuery, polRoot, rulesRootHex, effSMTRoot, nowUnix); !approved {
+		if _, approved := s.consumeApprovedILangJudgeGrant(shard, actorPub, normQuery, polRoot, rulesRootHex, effSMTRoot, p.nowUnix); !approved {
 			verdict = core.VerdictDenied
 			finalStep = nil
 			derivDigest = strings.Repeat("0", 64)
@@ -296,7 +363,7 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		}
 	}
 
-	derivedTier := computeAdjudicationDerivedTier(factRecs, evalRuleRecs, finalStep)
+	derivedTier := computeAdjudicationDerivedTierWithSnapshot(snap, snap.FactRecords, snap.EvalRuleRecords, finalStep)
 	authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
 	s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != core.VerdictDenied)
 
@@ -304,13 +371,14 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 		in:            in,
 		shard:         shard,
 		normQuery:     normQuery,
-		atAnchor:      atAnchor,
-		pinnedSMTRoot: pinnedSMTRoot,
-		clk:           clk,
-		issuerPubHex:  issuerPubHex,
+		atAnchor:      p.atAnchor,
+		pinnedSMTRoot: p.pinnedSMTRoot,
+		clk:           p.clk,
+		issuerPubHex:  p.issuerPubHex,
 		kr:            kr,
-		manifests:     manifests,
-		factRecs:      factRecs,
+		snap:          snap,
+		manifests:     snap.Manifests,
+		factRecs:      snap.FactRecords,
 		evalRes:       evalRes,
 		verdict:       verdict,
 		derivedTier:   derivedTier,
@@ -348,6 +416,7 @@ type adjFinalizeInput struct {
 	clk           adjConsensusClock
 	issuerPubHex  string
 	kr            *lattice.KeyRing
+	snap          *CompiledShardSnapshot
 	manifests     map[string]*lattice.Manifest
 	factRecs      []SealedLawBookRecord
 	evalRes       *KeylessEvalResult
@@ -362,7 +431,7 @@ type adjFinalizeInput struct {
 }
 
 func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeInput) (*AdjudicateResult, error) {
-	provenAssertions := collectUnlockedProvenAssertions(f.factRecs, f.kr, f.manifests, f.finalStep, f.in.MaxDisclosedTier)
+	provenAssertions := collectUnlockedProvenAssertionsWithSnapshot(f.snap, f.factRecs, f.kr, f.manifests, f.finalStep, f.in.MaxDisclosedTier)
 	redactDeriv := f.in.MaxDisclosedTier != nil && f.derivedTier > *f.in.MaxDisclosedTier && f.finalStep != nil
 	if f.verdict == core.VerdictProven && len(provenAssertions) == 0 && f.finalStep != nil && f.in.PresentationPlan != nil && !redactDeriv {
 		if lifted, okLift := render.GroundAtomToAssertion(f.finalStep.DerivedAtom, f.shard); okLift {
@@ -491,7 +560,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 	if err != nil {
 		return nil, err
 	}
-	causalityTrail := s.buildAdjudicationCausalityTrail(f.shard, f.finalStep, f.in.Delegations, tr)
+	causalityTrail := s.buildAdjudicationCausalityTrailWithSnapshot(f.shard, f.snap, f.finalStep, f.in.Delegations, tr)
 	wantBundle := f.in.ExportBundle == nil || *f.in.ExportBundle
 	var bundle *verifycore.AuditBundle
 	if wantBundle {
@@ -509,6 +578,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 			rcpt:             rcpt,
 			rcptToken:        rcptToken,
 			evalRes:          f.evalRes,
+			snap:             f.snap,
 			finalStep:        f.finalStep,
 			transition:       tr,
 			chain:            chainSnapshot,

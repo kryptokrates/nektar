@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -194,15 +193,12 @@ func applyExtraDiscoveryHosts(rt *runtimeBundle, hostsFlag string) {
 	}
 }
 
-func startServeSubsystems(ctx context.Context, rt *runtimeBundle, appRef *atomic.Pointer[server.App]) (*autonomy.Watchdog, *backup.Manager, func()) {
+func startServeSubsystems(ctx context.Context, rt *runtimeBundle) (*autonomy.Watchdog, *backup.Manager, func()) {
 	wdCfg := autonomy.DefaultConfigFromEnv(
 		rt.mem.Chain().Network(),
 		rt.disc.ActiveHosts(),
 		func(reason string) {
 			log.Printf("autonomy watchdog tripped: %s", reason)
-			if a := appRef.Load(); a != nil {
-				a.BroadcastDashboardEvent("autonomy_tripped")
-			}
 		},
 	)
 	if rt.mem.Chain().Network() != "memory" {
@@ -246,9 +242,6 @@ func startServeSubsystems(ctx context.Context, rt *runtimeBundle, appRef *atomic
 				log.Printf("encrypted backup error (%s): %s", st.Target, st.LastError)
 			} else {
 				log.Printf("encrypted backup completed: %s (%d bytes)", st.LastLocation, st.LastSizeBytes)
-			}
-			if a := appRef.Load(); a != nil {
-				a.BroadcastDashboardEvent("backup_completed")
 			}
 		},
 	})
@@ -331,7 +324,6 @@ type serveRunState struct {
 	hubNode    *hub.Node
 	watchdog   *autonomy.Watchdog
 	backupMgr  *backup.Manager
-	appRef     *atomic.Pointer[server.App]
 	pubURL     string
 	apiTok     string
 	dockTok    string
@@ -386,7 +378,6 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	if err != nil {
 		return err
 	}
-	st.appRef.Store(app)
 	defer app.Close()
 
 	defer attachLocalAnchorFlusher(ctx, st.rt)()
@@ -417,11 +408,9 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		})
 	}
 
-	printServeBanner(st.rt, app, bannerArgs{
+	printServeBanner(st.rt, bannerArgs{
 		actualURL: actualURL,
 		pubURL:    st.pubURL,
-		apiTok:    st.apiTok,
-		opTok:     st.opTok,
 		withHub:   st.opts.withHub,
 		genTokens: st.genTokens,
 		bootStart: st.bootStart,
@@ -508,8 +497,7 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 
 	applyExtraDiscoveryHosts(rt, opts.hosts)
 
-	var appRef atomic.Pointer[server.App]
-	watchdog, backupMgr, stopSubsystems := startServeSubsystems(ctx, rt, &appRef)
+	watchdog, backupMgr, stopSubsystems := startServeSubsystems(ctx, rt)
 	defer stopSubsystems()
 
 	pubURL := resolveServePublicURL(opts.publicURL)
@@ -529,7 +517,6 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 		hubNode:    hubNode,
 		watchdog:   watchdog,
 		backupMgr:  backupMgr,
-		appRef:     &appRef,
 		pubURL:     pubURL,
 		apiTok:     apiTok,
 		dockTok:    dockTok,
@@ -545,8 +532,6 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 type bannerArgs struct {
 	actualURL string
 	pubURL    string
-	apiTok    string
-	opTok     string
 	withHub   bool
 	genTokens bool
 	bootStart time.Time
@@ -581,23 +566,7 @@ func startServeHTTPServer(ctx context.Context, ln net.Listener, app *server.App)
 	return serveErrCh, shutdownDone, cancelDrain
 }
 
-func isStderrInteractiveTTY() bool {
-	fi, err := os.Stderr.Stat()
-	if err != nil {
-		return false
-	}
-	return (fi.Mode() & os.ModeCharDevice) != 0
-}
-
-func printServeBanner(rt *runtimeBundle, app *server.App, b bannerArgs) {
-	pairCode := ""
-	if (b.apiTok != "" || b.opTok != "" || strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")) != "") && isStderrInteractiveTTY() {
-		if code, pErr := app.CreatePairCode(); pErr == nil {
-			pairCode = code
-		} else {
-			log.Printf("serve: create startup pair code: %v", pErr)
-		}
-	}
+func printServeBanner(rt *runtimeBundle, b bannerArgs) {
 	feeAddr, _ := rt.mem.Chain().FundAddress()
 	balCtx, balCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	bal, _ := rt.mem.Chain().Balance(balCtx)
@@ -611,7 +580,6 @@ func printServeBanner(rt *runtimeBundle, app *server.App, b bannerArgs) {
 		URL:              bannerURL,
 		Network:          rt.mem.Chain().Network(),
 		BootDuration:     time.Since(b.bootStart),
-		PairCode:         pairCode,
 		FeeAddress:       feeAddr,
 		BalanceSats:      bal.SpendableSats,
 		TotalSats:        bal.TotalSats,

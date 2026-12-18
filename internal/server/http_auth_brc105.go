@@ -609,7 +609,6 @@ func (a *App) commitPreparedBRC105Payment(
 		})
 	}
 	w.Header().Set("X-Bsv-Payment-Satoshis-Paid", strconv.FormatUint(paid, 10))
-	a.BroadcastDashboardEvent("wallet_payment")
 	return prep.txid, paid, prep.senderLower, true
 }
 

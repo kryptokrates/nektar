@@ -67,49 +67,33 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// 1. Auth gate: GET /state without token returns 401!
-	r401, err := http.Get(ts.URL + "/state")
+	// 1. Auth gate: GET /v1/status without token returns 401!
+	r401, err := http.Get(ts.URL + "/v1/status")
 	if err != nil || r401.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 on unauthenticated GET /state, got %+v err=%v", r401, err)
+		t.Fatalf("expected 401 on unauthenticated GET /v1/status, got %+v err=%v", r401, err)
 	}
 	r401.Body.Close()
 
-	// 2. 1-click pairing URL `/pair?code=...` sets HttpOnly opaque session cookie (never raw bearer token)!
-	code, err := app.CreatePairCode()
-	if err != nil {
-		t.Fatalf("CreatePairCode: %v", err)
+	// 2. Headless root card: GET / returns mode="headless" JSON!
+	rootResp, err := http.Get(ts.URL + "/")
+	if err != nil || rootResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / failed: %+v err=%v", rootResp, err)
 	}
-	noRedirClient := &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	pResp, err := noRedirClient.Get(ts.URL + "/pair?code=" + code)
-	if err != nil || pResp.StatusCode != http.StatusFound {
-		t.Fatalf("GET /pair expected 302, got %+v err=%v", pResp, err)
-	}
-	cookies := pResp.Cookies()
-	pResp.Body.Close()
-	if len(cookies) == 0 || cookies[0].Name != "nektar_session" || !cookies[0].HttpOnly {
-		t.Fatalf("expected HttpOnly nektar_session cookie from /pair, got %+v", cookies)
-	}
-	if !strings.HasPrefix(cookies[0].Value, browserSessionPrefix) || cookies[0].Value == "op-secret-2" || cookies[0].Value == "http-secret-1" {
-		t.Fatalf("expected opaque browser session cookie (not raw bearer token), got %q", cookies[0].Value)
+	var rootCard map[string]any
+	_ = json.NewDecoder(rootResp.Body).Decode(&rootCard)
+	rootResp.Body.Close()
+	if rootCard["mode"] != "headless" || rootCard["mcp"] != "/mcp" {
+		t.Fatalf("unexpected headless root card: %+v", rootCard)
 	}
 
-	// 3. GET /state with session cookie returns full Svelte 5 typed State!
-	reqState, _ := http.NewRequest(http.MethodGet, ts.URL+"/state", nil)
-	reqState.AddCookie(cookies[0])
-	stResp, err := http.DefaultClient.Do(reqState)
+	// 3. GET /v1/status with Bearer token returns live node status!
+	reqStatus, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/status", nil)
+	reqStatus.Header.Set("Authorization", "Bearer http-secret-1")
+	stResp, err := http.DefaultClient.Do(reqStatus)
 	if err != nil || stResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /state with cookie failed: %+v err=%v", stResp, err)
+		t.Fatalf("GET /v1/status with Bearer token failed: %+v err=%v", stResp, err)
 	}
-	var state map[string]any
-	_ = json.NewDecoder(stResp.Body).Decode(&state)
 	stResp.Body.Close()
-	for _, k := range []string{"network", "pub", "loop", "treasury", "receipts", "memory", "net", "automation", "share", "settings"} {
-		if _, ok := state[k]; !ok {
-			t.Fatalf("GET /state missing expected Svelte key %q", k)
-		}
-	}
 
 	// 4. Robot Judge flow: POST /v1/tools/assert_fact + /v1/tools/adjudicate + GET /v1/verify?r=<token>!
 	reqAssert, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/assert_fact", strings.NewReader(`{"shard":"welcome-judge","atoms":["ready(\"ok\")"]}`))

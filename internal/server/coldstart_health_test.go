@@ -84,7 +84,7 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 	}
 	tok := ga.ReceiptToken
 
-	// 3. GET /v1/verify/{tok} with browser Accept: text/html redirects cleanly to the Svelte SPA /verify#<tok>.
+	// 3. GET /v1/verify/{tok} with browser Accept: text/html redirects cleanly to https://nektar.run/verify#<tok>.
 	noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/verify/"+tok, nil)
 	req.Header.Set("Accept", "text/html")
@@ -93,7 +93,7 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 		t.Fatalf("GET /v1/verify HTML redirect failed: resp=%v err=%v", vResp, err)
 	}
 	vResp.Body.Close()
-	if got := vResp.Header.Get("Location"); got != "/verify#"+tok {
-		t.Fatalf("expected redirect to /verify#<tok>, got %q", got)
+	if got := vResp.Header.Get("Location"); got != "https://nektar.run/verify#"+tok {
+		t.Fatalf("expected redirect to https://nektar.run/verify#<tok>, got %q", got)
 	}
 }

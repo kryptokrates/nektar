@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -220,22 +219,4 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	if !strings.Contains(string(badgeBytes), "verified") {
 		t.Fatalf("expected verified badge SVG, got: %s", string(badgeBytes))
 	}
-
-	// 6. Pair code minting requires OperatorToken -> /pair?code= sets session cookie!
-	pcReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/pair-code", bytes.NewReader(nil))
-	pcReq.Header.Set("Authorization", "Bearer op-secret-tok")
-	pcResp, err := http.DefaultClient.Do(pcReq)
-	if err != nil || pcResp.StatusCode != 200 {
-		t.Fatalf("POST /v1/auth/pair-code failed: %+v %v", pcResp, err)
-	}
-	var pc struct {
-		Code string `json:"code"`
-	}
-	_ = json.NewDecoder(pcResp.Body).Decode(&pc)
-	pcResp.Body.Close()
-	pairResp, err := noRedirect.Get(ts.URL + "/pair?code=" + pc.Code)
-	if err != nil || pairResp.StatusCode != http.StatusFound || len(pairResp.Cookies()) == 0 {
-		t.Fatalf("GET /pair failed: %+v %v", pairResp, err)
-	}
-	pairResp.Body.Close()
 }

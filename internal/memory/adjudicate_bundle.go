@@ -23,6 +23,7 @@ type adjBundleBuildInput struct {
 	rcpt             reasoning.Receipt
 	rcptToken        string
 	evalRes          *KeylessEvalResult
+	snap             *CompiledShardSnapshot
 	finalStep        *reasoning.DerivationStep
 	transition       core.AdjudicationTransition
 	chain            []core.AdjudicationTransition
@@ -53,7 +54,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 		if ref.Seq <= 0 {
 			continue
 		}
-		ev, err := s.buildKeyRingCitationEvidence(ctx, ref, in.kr, in.manifests, in.maxDisclosedTier)
+		ev, err := s.buildKeyRingCitationEvidence(ctx, ref, in.snap, in.kr, in.manifests, in.maxDisclosedTier)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +92,7 @@ func (s *Service) buildAdjudicationAuditBundle(ctx context.Context, in adjBundle
 				if _, inAnc := ancestors[tKey]; inAnc {
 					continue
 				}
-				ancEv, aErr := s.buildKeyRingCitationEvidence(ctx, reasoning.FragmentRef{Shard: tShard, Seq: edge.TargetSeq}, in.kr, in.manifests, in.maxDisclosedTier)
+				ancEv, aErr := s.buildKeyRingCitationEvidence(ctx, reasoning.FragmentRef{Shard: tShard, Seq: edge.TargetSeq}, in.snap, in.kr, in.manifests, in.maxDisclosedTier)
 				if aErr != nil {
 					return nil, aErr
 				}
@@ -322,6 +323,7 @@ func resolveBundleSealDomain(kr *lattice.KeyRing, shard string) string {
 func (s *Service) buildKeyRingCitationEvidence(
 	ctx context.Context,
 	ref reasoning.FragmentRef,
+	snap *CompiledShardSnapshot,
 	kr *lattice.KeyRing,
 	manifests map[string]*lattice.Manifest,
 	maxDisclosedTier *int,
@@ -334,9 +336,16 @@ func (s *Service) buildKeyRingCitationEvidence(
 	if !ok {
 		return verifycore.AuditFragmentEvidence{}, fmt.Errorf("memory: cited fragment %s#%d unreadable", ref.Shard, ref.Seq)
 	}
-	plain, unlocked, err := openSealedLawBookRecord(sealed, kr, manifests)
-	if err != nil || !unlocked {
-		return verifycore.AuditFragmentEvidence{}, fmt.Errorf("memory: KeyRing cannot disclose cited fragment %s#%d", ref.Shard, ref.Seq)
+	var plain []byte
+	var unlocked bool
+	if snap != nil && ref.Shard == snap.Shard && snap.PlainBySeq != nil {
+		plain, unlocked = snap.PlainBySeq[ref.Seq]
+	}
+	if !unlocked {
+		plain, unlocked, err = openSealedLawBookRecord(sealed, kr, manifests)
+		if err != nil || !unlocked {
+			return verifycore.AuditFragmentEvidence{}, fmt.Errorf("memory: KeyRing cannot disclose cited fragment %s#%d", ref.Shard, ref.Seq)
+		}
 	}
 	ev := verifycore.AuditFragmentEvidence{
 		Shard:            rec.Shard,
@@ -607,7 +616,8 @@ func collectCitedFactRefsFromStep(step *reasoning.DerivationStep) []reasoning.Fr
 	return out
 }
 
-func collectUnlockedProvenAssertions(
+func collectUnlockedProvenAssertionsWithSnapshot(
+	snap *CompiledShardSnapshot,
 	factRecs []SealedLawBookRecord,
 	kr *lattice.KeyRing,
 	manifests map[string]*lattice.Manifest,
@@ -617,11 +627,33 @@ func collectUnlockedProvenAssertions(
 	if step == nil {
 		return nil
 	}
-	citedSeqs := make(map[int64]bool)
-	for _, ref := range collectCitedFactRefsFromStep(step) {
+	refs := collectCitedFactRefsFromStep(step)
+	if snap != nil && snap.AssertionsBySeq != nil && snap.FactTierBySeq != nil {
+		var out []core.CanonicalAssertion
+		allSameShard := true
+		for _, ref := range refs {
+			if ref.Shard != snap.Shard {
+				allSameShard = false
+				break
+			}
+			if maxDisclosedTier != nil && snap.FactTierBySeq[ref.Seq] > *maxDisclosedTier {
+				continue
+			}
+			if list := snap.AssertionsBySeq[ref.Seq]; len(list) > 0 {
+				out = append(out, list...)
+			}
+		}
+		if allSameShard {
+			return out
+		}
+	}
+	citedSeqs := make(map[int64]bool, len(refs))
+	for _, ref := range refs {
 		citedSeqs[ref.Seq] = true
 	}
 	var out []core.CanonicalAssertion
+	sess := lattice.NewKeyRingSession(kr, manifests)
+	defer sess.Close()
 	for _, rec := range factRecs {
 		if !citedSeqs[rec.Seq] {
 			continue
@@ -629,7 +661,7 @@ func collectUnlockedProvenAssertions(
 		if maxDisclosedTier != nil && rec.Tier > *maxDisclosedTier {
 			continue
 		}
-		plain, ok, err := openSealedLawBookRecord(rec, kr, manifests)
+		plain, ok, err := openSealedLawBookRecordWithSession(rec, sess, kr, manifests, nil)
 		if err != nil || !ok {
 			continue
 		}

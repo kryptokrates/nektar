@@ -21,7 +21,6 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
@@ -61,31 +60,7 @@ type Config struct {
 	HTTPClient          *http.Client
 }
 
-type pairTicket struct {
-	isOperator bool
-	createdAt  time.Time
-	expires    time.Time
-}
-
-type browserSession struct {
-	isOperator bool
-	createdAt  time.Time
-	expiresAt  time.Time
-}
-
-type cachedReceiptVerdict struct {
-	verdict      string
-	anchoredRecs int
-}
-
-type stateCacheKey struct {
-	baseURL    string
-	busSeq     int64
-	dashGen    int64
-	isOperator bool
-}
-
-// App bundles all Nektar HTTP interfaces into one net/http Handler.
+// App bundles all Nektar headless HTTP & MCP interfaces into one net/http Handler.
 type App struct {
 	mem          *memory.Service
 	disc         *discovery.Service
@@ -93,31 +68,18 @@ type App struct {
 	watchdog     *autonomy.Watchdog
 	backupMgr    *backup.Manager
 	syncWorker   *memory.SyncWorker
-	toolbox    *Toolbox
-	mcpSrv     *mcp.Server
-	cfg        Config
-	startedAt  time.Time
-	httpClient *http.Client
-	denyList   *policy.DenyList
-	sponsor    *sponsorBreaker
-	handler    http.Handler
-
-	evMu   sync.Mutex
-	evSubs map[chan []byte]struct{}
-
-	rcpVerdictCache *ttlCache[string, cachedReceiptVerdict]
-	stateSF         singleflight.Group
-	stateCache      *ttlCache[stateCacheKey, map[string]any]
+	toolbox      *Toolbox
+	mcpSrv       *mcp.Server
+	cfg          Config
+	startedAt    time.Time
+	httpClient   *http.Client
+	denyList     *policy.DenyList
+	sponsor      *sponsorBreaker
+	handler      http.Handler
 
 	metricsSF    singleflight.Group
 	metricsCache *ttlCache[string, []byte]
 	tel          *telemetry.Collector
-
-	pairMu    sync.Mutex
-	pairCodes map[string]pairTicket
-
-	sessMu   sync.Mutex
-	sessions map[string]browserSession
 
 	brcProbeMu sync.Mutex
 	brcProbeAt time.Time
@@ -142,9 +104,7 @@ type App struct {
 	oauthCodes   map[string]oauthCode
 	oauthTokens  map[string]oauthAccessToken
 
-	ttfvMs      atomic.Int64
 	verifyViews atomic.Int64
-	dashGen     atomic.Int64
 
 	stopCh    chan struct{}
 	closeOnce sync.Once
@@ -154,14 +114,14 @@ type App struct {
 	bgWG      sync.WaitGroup
 	closed    bool
 
-	auth104      *auth104.Server
-	payMu        sync.Mutex
+	auth104                        *auth104.Server
+	payMu                          sync.Mutex
 	externalAdjudicateHandler      http.Handler
 	externalAdjudicateBatchHandler http.Handler
 	tunnelMu                       sync.Mutex
 	offerTunnels                   map[string]context.CancelFunc
-	payeeClaims  *payee.Claims
-	sessionAudit *bstack.SessionAuditWriter
+	payeeClaims                    *payee.Claims
+	sessionAudit                   *bstack.SessionAuditWriter
 }
 
 func appNetworkName(mem *memory.Service) string {
@@ -178,56 +138,7 @@ func resolveAppHTTPClient(mem *memory.Service, cfg Config) *http.Client {
 	return core.SafeHTTPClientForNetwork(appNetworkName(mem), 60*time.Second)
 }
 
-func (a *App) attachMemoryEventBridge(mem *memory.Service) {
-	if mem == nil {
-		return
-	}
-	bus := mem.EventBus()
-	if bus == nil {
-		return
-	}
-	sub := bus.Subscribe([]string{
-		"shard:*",
-		"hub:*",
-		"fabric:*",
-		"chain:*",
-		"anchor:*",
-		"wallet:*",
-		"system:*",
-	}, 64)
-	a.goBackground(func(bCtx context.Context) {
-		defer sub.Close()
-		for {
-			select {
-			case <-bCtx.Done():
-				return
-			case ev, ok := <-sub.Events():
-				if !ok {
-					return
-				}
-				kind := ev.Kind
-				if kind == "" {
-					kind = "memory_updated"
-				}
-				if kind == "chain_reorg" || ev.Topic == "chain:reorg" {
-					a.rcpVerdictCache.Clear()
-					a.stateCache.Clear()
-				}
-				a.BroadcastDashboardEvent(kind)
-			case _, ok := <-sub.Wake():
-				if !ok {
-					return
-				}
-				if sub.TakeGap() {
-					a.BroadcastDashboardEvent("memory_updated")
-				}
-			}
-		}
-	})
-}
-
-// NewApp wires MCP Streamable HTTP, Unified Tools API, REST API, BRC-105/402 payment claims,
-// Dashboard (/state + /events + /pair), and Hub.
+// NewApp wires headless MCP Streamable HTTP, Unified Tools API, Robot Judge REST API, BRC-105/402 payment claims, and Hub.
 func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 	hc := resolveAppHTTPClient(mem, cfg)
 	disc := cfg.Discovery
@@ -326,27 +237,22 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 		cfg:             cfg,
 		startedAt:       time.Now(),
 		httpClient:      hc,
-		denyList:        dl,
-		sponsor:         newSponsorBreaker(),
-		tel:             tel,
-		evSubs:          make(map[chan []byte]struct{}),
-		rcpVerdictCache: newTTLCache[string, cachedReceiptVerdict](512),
-		stateCache:      newTTLCache[stateCacheKey, map[string]any](8),
-		metricsCache:    newTTLCache[string, []byte](4),
-		pairCodes:       make(map[string]pairTicket),
-		sessions:        make(map[string]browserSession),
-		verifyRateIPs:   make(map[string][]int64),
-		verifySem:       make(chan struct{}, max(runtime.GOMAXPROCS(0), 4)),
-		faucetIPs:       make(map[string][]int64),
-		oauthRegIPs:     make(map[string][]int64),
-		oauthClients:    make(map[string]oauthClient),
-		oauthCodes:      make(map[string]oauthCode),
-		oauthTokens:     make(map[string]oauthAccessToken),
-		stopCh:          make(chan struct{}),
-		bgCtx:           bgCtx,
-		bgCancel:        bgCancel,
-		payeeClaims:     &payee.Claims{},
-		sessionAudit:    sessionAudit,
+		denyList:      dl,
+		sponsor:       newSponsorBreaker(),
+		tel:           tel,
+		metricsCache:  newTTLCache[string, []byte](4),
+		verifyRateIPs: make(map[string][]int64),
+		verifySem:     make(chan struct{}, max(runtime.GOMAXPROCS(0), 4)),
+		faucetIPs:     make(map[string][]int64),
+		oauthRegIPs:   make(map[string][]int64),
+		oauthClients:  make(map[string]oauthClient),
+		oauthCodes:    make(map[string]oauthCode),
+		oauthTokens:   make(map[string]oauthAccessToken),
+		stopCh:        make(chan struct{}),
+		bgCtx:         bgCtx,
+		bgCancel:      bgCancel,
+		payeeClaims:   &payee.Claims{},
+		sessionAudit:  sessionAudit,
 	}
 	tb.SetCompanionVerifier(app.tryVerifyCompanionReceipt)
 	if mem != nil && mem.Chain() != nil && mem.Chain().WalletInterface() != nil {
@@ -361,20 +267,11 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 		}
 	}
 	app.loadOAuthState()
-	app.attachMemoryEventBridge(mem)
-	if mem != nil && mem.Chain() != nil {
-		mem.Chain().SetWalletApprovalHook(func(_ chain.WalletApprovalEvent) {
-			app.stateCache.Clear()
-			app.BroadcastDashboardEvent("wallet_approval_changed")
-		})
-	}
 	app.handler = app.buildMux()
 	if cfg.SyncWorker != nil {
 		app.syncWorker = cfg.SyncWorker
 	} else if mem != nil {
-		app.syncWorker = memory.NewSyncWorker(mem, disc.ActiveHosts, func(kind string) {
-			app.BroadcastDashboardEvent(kind)
-		})
+		app.syncWorker = memory.NewSyncWorker(mem, disc.ActiveHosts, nil)
 	}
 	if app.syncWorker != nil {
 		app.syncWorker.Start(bgCtx)
@@ -440,37 +337,6 @@ func (a *App) goBackground(fn func(ctx context.Context)) {
 		defer a.bgWG.Done()
 		fn(ctx)
 	}()
-}
-
-type dashboardSSEFrame struct {
-	Event string `json:"event"`
-	Ts    int64  `json:"ts"`
-}
-
-// BroadcastDashboardEvent wakes connected Svelte Dashboard SSE subscribers immediately.
-func (a *App) BroadcastDashboardEvent(kind string) {
-	a.dashGen.Add(1)
-	a.evMu.Lock()
-	if len(a.evSubs) == 0 {
-		a.evMu.Unlock()
-		return
-	}
-	a.evMu.Unlock()
-	raw, err := json.Marshal(dashboardSSEFrame{
-		Event: kind,
-		Ts:    time.Now().UnixMilli(),
-	})
-	if err != nil {
-		return
-	}
-	a.evMu.Lock()
-	for ch := range a.evSubs {
-		select {
-		case ch <- raw:
-		default:
-		}
-	}
-	a.evMu.Unlock()
 }
 
 // BuildStatus computes the live node status payload shared by MCP, REST, and CLI.

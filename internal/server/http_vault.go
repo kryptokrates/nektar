@@ -93,7 +93,6 @@ func (a *App) handleVaultCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.BroadcastDashboardEvent("vault_updated")
 	writeJSON(w, http.StatusOK, rec)
 }
 
@@ -350,7 +349,6 @@ func (a *App) handleVaultPolicyAttach(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.BroadcastDashboardEvent("vault_updated")
 	writeJSON(w, http.StatusOK, rec)
 }
 
@@ -375,7 +373,6 @@ func (a *App) handleVaultPolicySignAttach(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if !in.DryRun {
-		a.BroadcastDashboardEvent("vault_updated")
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -391,7 +388,6 @@ func (a *App) handleVaultPolicyFreeze(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.BroadcastDashboardEvent("vault_updated")
 	writeJSON(w, http.StatusOK, snap)
 }
 
@@ -402,7 +398,6 @@ func (a *App) handleVaultPolicyUnfreeze(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.BroadcastDashboardEvent("vault_updated")
 	writeJSON(w, http.StatusOK, snap)
 }
 
@@ -427,7 +422,6 @@ func (a *App) handleVaultReconcile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.BroadcastDashboardEvent("vault_reconciled")
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -478,7 +472,6 @@ func (a *App) handleEscalationDecide(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.BroadcastDashboardEvent("brc181_escalation_decided")
 	writeJSON(w, http.StatusOK, res)
 }
 

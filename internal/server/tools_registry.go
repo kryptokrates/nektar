@@ -259,9 +259,6 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 
 // IsAllowedTool reports whether tool name is permitted on REST /v1/tools/{name} under the active tool profile.
 func (tb *Toolbox) IsAllowedTool(name string) bool {
-	if strings.HasPrefix(name, "_app_") {
-		return true
-	}
 	for _, t := range tb.ListTools() {
 		if t.Name == name {
 			return true
@@ -291,34 +288,20 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 		"node":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNodeMECE) },
 		"security": func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSecurityMECE) },
 		"store":    tb.callStoreTool,
-		// Internal console helpers:
-		"_app_network_profile": func(ctx context.Context, _ json.RawMessage) (any, error) { return tb.BuildNetworkProfile(ctx), nil },
-		"_app_switch_network":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecSwitchNetwork) },
-		"_app_update_spendguard": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			return callTypedTool(ctx, raw, tb.ExecUpdateSpendGuard)
-		},
-		"_app_list_approvals": func(ctx context.Context, _ json.RawMessage) (any, error) {
-			return tb.ExecListApprovals(ctx)
-		},
-		"_app_decide_approval": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			return callTypedTool(ctx, raw, tb.ExecDecideApproval)
-		},
 	}
 }
 
 // Call executes any tool by name from raw JSON args (used identically by HTTP /v1/tools/{name} and CLI).
 func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessage) (any, error) {
 	// BRC-179 §11: enforce declared MCP tool capabilities BEFORE caller auth or work!
-	if !strings.HasPrefix(name, "_app_") {
-		enf := tb.CapabilityEnforcer()
-		if enf == nil || enf.Manifest() == nil {
-			return nil, fmt.Errorf("%w: %w: capability enforcer not initialized (fail-closed)", errToolForbidden, capmanifest.ErrCapabilityDenied)
-		}
-		capID := capmanifest.MCPToolCapability(name)
-		if _, declared := enf.Manifest().Lookup(capID); declared {
-			if err := enf.Enforce(capID); err != nil {
-				return nil, fmt.Errorf("%w: %w", errToolForbidden, err)
-			}
+	enf := tb.CapabilityEnforcer()
+	if enf == nil || enf.Manifest() == nil {
+		return nil, fmt.Errorf("%w: %w: capability enforcer not initialized (fail-closed)", errToolForbidden, capmanifest.ErrCapabilityDenied)
+	}
+	capID := capmanifest.MCPToolCapability(name)
+	if _, declared := enf.Manifest().Lookup(capID); declared {
+		if err := enf.Enforce(capID); err != nil {
+			return nil, fmt.Errorf("%w: %w", errToolForbidden, err)
 		}
 	}
 	cc := CallerContextFor(ctx, policy.Principal{})

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -44,12 +45,6 @@ func (a *App) handleToolCall(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, status, map[string]string{"error": err.Error()})
 			return
-		}
-		if name == "adjudicate" || name == "verify" {
-			a.recordTTFV()
-		}
-		if name == "assert_fact" || name == "commit_rule" || name == "adjudicate" || name == "ledger" {
-			a.BroadcastDashboardEvent("tool:" + name)
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
@@ -287,14 +282,46 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") && !strings.Contains(r.Header.Get("Accept"), "application/json") {
-		target := (&url.URL{Path: "/verify", Fragment: tok}).String()
-		http.Redirect(w, r, target, http.StatusFound) //nolint:gosec // fixed local path /verify with URL-encoded fragment
+		target := "https://nektar.run/verify#" + url.PathEscape(tok)
+		http.Redirect(w, r, target, http.StatusFound) //nolint:gosec // canonical verifier origin with URL-encoded fragment
 		return
 	}
 	a.writeVerifyReceiptJSONWithAsOf(w, ver, asOfBlock)
 }
 
 const headerNoCompanionForward = "X-Nektar-No-Companion-Forward"
+
+func (a *App) resolveCompanionMemoryTarget() (*url.URL, string) {
+	netName := "main"
+	if a.mem != nil && a.mem.Chain() != nil && strings.TrimSpace(a.mem.Chain().Network()) != "" {
+		netName = strings.ToLower(strings.TrimSpace(a.mem.Chain().Network()))
+	}
+	rawURL := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_URL"))
+	if rawURL == "" {
+		if netName == "testnet" {
+			rawURL = "http://127.0.0.1:18432"
+		} else {
+			rawURL = "http://127.0.0.1:18422"
+		}
+	}
+	u, err := url.Parse(strings.TrimRight(rawURL, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		u, _ = url.Parse("http://127.0.0.1:18422")
+	}
+	tok := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_TOKEN"))
+	if tok == "" {
+		if home, hErr := os.UserHomeDir(); hErr == nil && home != "" {
+			sub := "main"
+			if netName == "testnet" {
+				sub = "test"
+			}
+			if rawTok, rErr := os.ReadFile(filepath.Join(home, ".nektar-memory", sub, "http-token")); rErr == nil {
+				tok = strings.TrimSpace(string(rawTok))
+			}
+		}
+	}
+	return u, tok
+}
 
 func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory.ReceiptVerification {
 	if a.mem == nil || a.mem.Chain() == nil {

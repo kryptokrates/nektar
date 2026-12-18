@@ -34,39 +34,28 @@ func (a *App) buildMux() http.Handler {
 	})
 	mux.Handle("/mcp", a.withCapabilityAuth(a.withMCPPaywall(brc104MCPAccept)))
 
-	// 2. Auth session (supports BRC-104 mutual auth, local BRC-100 wallet unlock, or bearer login) & pairing.
-	mux.HandleFunc("GET /v1/auth/mode", a.handleAuthMode)
-	mux.HandleFunc("POST /v1/auth/brc100", a.handleAuthBRC100)
-	mux.Handle("POST /v1/auth/session", a.withBRC104Optional(http.HandlerFunc(a.handleAuthSession)))
-	mux.HandleFunc("GET /pair", a.handlePair)
-	mux.HandleFunc("POST /pair", a.handlePair)
-
-	// 3. Health, discovery, network switchboard, app manifest/icons, public card & A2A Agent Card.
+	// 2. Health, discovery, network switchboard, app manifest/icons, public card & A2A Agent Card.
 	a.registerDiscoveryAndToolRoutes(mux)
 	a.registerNetworkRoutes(mux)
 
-	// 4. Robot Judge Glass Wall, Law Book, Adjudicate, Render, Automaton, VerdictStore & Memory REST API.
+	// 3. Robot Judge Glass Wall, Law Book, Adjudicate, Render, Automaton, VerdictStore & Memory REST API.
 	a.registerRobotJudgeRoutes(mux)
 	a.registerMemoryRESTRoutes(mux)
 	a.registerSecurityTrustRoutes(mux)
-	a.registerGovernanceRoutes(mux)
 	a.registerSecretVaultRoutes(mux)
 	if a.mem != nil && a.mem.Objects() != nil {
 		mux.HandleFunc("/chirp/v1/", bstack.ServeChirpObjectsHandler(a.mem.Objects(), a.mem.IsPublicChirp))
 	}
 	a.registerWalletRoutes(mux)
 
-	// 5. Hub, Policy, Autonomy, Multi-Device Sync, and Unified Console Companion Proxy routes.
+	// 4. Hub, Policy, Autonomy, and Multi-Device Sync routes.
 	a.registerHubPolicyAndAutonomyRoutes(mux)
 	a.registerSyncRoutes(mux)
-	a.registerCompanionProxyRoutes(mux)
 
-	// 6. MCP OAuth 2.1 & Prometheus Metrics.
+	// 5. MCP OAuth 2.1, Prometheus Metrics, and Headless Root Info Card.
 	a.registerOAuthRoutes(mux)
 	a.registerMetricsRoutes(mux)
-
-	// 7. Dashboard routes (overlay host runs on its own bare origin — never under /hub/).
-	a.registerDashboardUIRoutes(mux)
+	a.registerHeadlessRootRoute(mux)
 
 	return a.withSecurityHeaders(a.withMaxBodyGuard(a.withProtocolVersionGuard(a.withBrowserOriginGuard(mux))))
 }
@@ -74,16 +63,15 @@ func (a *App) buildMux() http.Handler {
 func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		// Only explicit long-lived SSE / MCP routes clear the server-level ReadTimeout
+		// Only explicit long-lived MCP streamable HTTP clears the server-level ReadTimeout
 		// (never clear ReadTimeout based on an untrusted Accept: text/event-stream header on ordinary routes).
-		if p == "/events" || p == "/mcp" || p == "/v1/companion/memory/events" {
+		if p == "/mcp" {
 			_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 		}
 		if r.Body != nil && r.Body != http.NoBody {
 			maxBytes := int64(8 << 20) // 8 MiB default hard HTTP body ceiling
 			switch {
 			case p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
-				p == "/v1/companion/memory/verify/archive" ||
 				(strings.HasPrefix(p, "/v1/lawbook/") && strings.HasSuffix(p, "/import")) ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
 				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Law Book / Space archive / CHIRP uploads
@@ -217,20 +205,15 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 			}
 		}
 	}
-	a.evMu.Lock()
-	sseClients := len(a.evSubs)
-	a.evMu.Unlock()
-
 	resp := map[string]any{
-		"ok":                      true,
-		"status":                  "ready",
-		"version":                 buildinfo.CleanVersion(),
-		"network":                 netName,
-		"tipHeight":               tipHeight,
-		"spvHeaderAgeSec":         tipAgeSec,
-		"arcHealthy":              arcHealthy,
-		"arcOpenBreakers":         arcOpen,
-		"sseClients":              sseClients,
+		"ok":                          true,
+		"status":                      "ready",
+		"version":                     buildinfo.CleanVersion(),
+		"network":                     netName,
+		"tipHeight":                   tipHeight,
+		"spvHeaderAgeSec":             tipAgeSec,
+		"arcHealthy":                  arcHealthy,
+		"arcOpenBreakers":             arcOpen,
 		"sponsor":                     a.SponsorStatusSnapshot(),
 		"brc181StaleReservations":     a.mem.StaleBRC181ReservationCount(5 * time.Minute),
 		"brc181UncertainReservations": a.mem.UncertainBRC181ReservationCount(),
@@ -326,18 +309,6 @@ func (a *App) registerHubPolicyAndAutonomyRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/policies/active", a.withAuth(http.HandlerFunc(a.handleActivePolicy)))
 	mux.Handle("POST /v1/policies", a.withOperatorAuth(http.HandlerFunc(a.handlePolicyPreset)))
 	mux.Handle("DELETE /v1/policies/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleRevokePolicy)))
-	mux.Handle("POST /v1/auth/pair-code", a.withOperatorAuth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		code, err := a.CreatePairCode()
-		if err != nil {
-			status := http.StatusInternalServerError
-			if errors.Is(err, ErrPairCodeCapacityReached) {
-				status = http.StatusTooManyRequests
-			}
-			writeJSON(w, status, map[string]string{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"code": code, "authRequired": a.authConfigured()})
-	})))
 	mux.Handle("POST /v1/automation/kill", a.withOperatorAuth(http.HandlerFunc(a.handleAutomationKill)))
 	mux.Handle("POST /v1/autonomy/backup", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackup)))
 	mux.Handle("POST /v1/autonomy/backup/config", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackupConfig)))
@@ -364,7 +335,6 @@ func (a *App) handleRevokePolicy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("policy_revoked")
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": id})
 }
 
@@ -377,7 +347,6 @@ func (a *App) handleAutomationKill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setKillSwitchState(a.mem, in.Enabled)
-	a.BroadcastDashboardEvent("kill_switch")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "killSwitch": killSwitchActive(a.mem)})
 }
 
@@ -391,7 +360,6 @@ func (a *App) handleAutonomyBackup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("backup_completed")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res, "status": a.backupMgr.Status()})
 }
 
@@ -430,7 +398,6 @@ func (a *App) handleAutonomyBackupConfig(w http.ResponseWriter, r *http.Request)
 		res = bRes
 		st = a.backupMgr.Status()
 	}
-	a.BroadcastDashboardEvent("backup_completed")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": st, "result": res})
 }
 
@@ -438,7 +405,6 @@ func (a *App) handleAutonomyReset(w http.ResponseWriter, _ *http.Request) {
 	if a.watchdog != nil {
 		a.watchdog.ManualReset()
 	}
-	a.BroadcastDashboardEvent("autonomy_reset")
 	resp := map[string]any{"ok": true}
 	if a.watchdog != nil {
 		resp["watchdog"] = a.watchdog.Status()
@@ -446,12 +412,7 @@ func (a *App) handleAutonomyReset(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /state", a.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, a.BuildDashboardState(r.Context(), requestBaseURL(r)))
-	})))
-	mux.Handle("GET /events", a.withAuth(http.HandlerFunc(a.handleDashboardSSE)))
-
+func (a *App) registerHeadlessRootRoute(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		netName := "main"
 		if a.mem != nil && a.mem.Chain() != nil && strings.TrimSpace(a.mem.Chain().Network()) != "" {

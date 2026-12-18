@@ -130,7 +130,6 @@ func (a *App) handleAnchorPolicy(w http.ResponseWriter, r *http.Request) {
 	if a.mem != nil && a.mem.DB() != nil {
 		_ = a.mem.DB().SetJSON(anchorPolicyKVKey, st)
 	}
-	a.BroadcastDashboardEvent("anchor_policy")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "anchorPolicy": st})
 }
 
@@ -173,7 +172,6 @@ func (a *App) handleJoinHost(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("host_joined")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": hubURL, "discovered": discovered})
 }
 
@@ -183,7 +181,6 @@ func (a *App) handleLeaveHost(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("host_left")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": u})
 }
 
@@ -305,7 +302,6 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Profile == "" && in.Preset == "" && len(in.Roles) == 0 && len(in.Domains) == 0 && in.MaxPerDeal == 0 && in.MaxPerDay == 0 && in.ZeroConfMax == nil {
 		policies, _ := a.mem.DB().ListOperatorPolicies() //nolint:contextcheck // store.DB has no ctx
-		a.BroadcastDashboardEvent("policy_updated")
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "activePolicy": a.buildActivePolicySummary(policies)})
 		return
 	}
@@ -353,7 +349,6 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("policy_updated")
 	writeJSON(w, http.StatusOK, rec)
 }
 
@@ -371,6 +366,5 @@ func (a *App) handleApprovalDecision(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("approval_decided")
 	writeJSON(w, http.StatusOK, map[string]any{"approval": appr})
 }

@@ -517,6 +517,7 @@ func queryGateJudge(
 		"prohibitionQueryAtom": prohibAtom,
 		"keyRing":              bundle.KeyRing,
 		"contextAttrs":         ctxAttrs,
+		"exportBundle":         false,
 	}
 	if judgeBlock != "" {
 		payloadMap["ilangJudgeBlock"] = judgeBlock
@@ -561,6 +562,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	identityOverride := fs.String("identity", os.Getenv("NEKTAR_AGENT_IDENTITY"), "Optional override path to agent.identity.json")
 	serverOverride := fs.String("server", os.Getenv("NEKTAR_SERVER_URL"), "Judge server URL override")
 	ledgerOverride := fs.String("ledger", "", "Law Book shard/ledger override")
+	fs.StringVar(ledgerOverride, "shard", "", "Alias for -ledger")
 	modeFlag := fs.String("mode", "strict", "Enforcement mode on UNPROVABLE: strict (default fail-closed) | guardrail (block DENIED only)")
 	clientFlag := fs.String("client", "auto", "Harness output contract: auto | claude | cursor | codex | gemini | hermes")
 	streamFlag := fs.Bool("stream", false, "Keep a persistent JSONL stdin/stdout gate session open with warm BRC-104 auth and short-TTL decision cache")

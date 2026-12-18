@@ -80,7 +80,6 @@ func (a *App) handleLawBookSyncVerifiedILang(w http.ResponseWriter, r *http.Requ
 		}
 		return
 	}
-	a.BroadcastDashboardEvent("lawbook_updated")
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -224,8 +223,6 @@ func (a *App) handleILangPackApply(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusUnprocessableEntity, err)
 			return
 		}
-		a.BroadcastDashboardEvent("policy_updated")
-		a.BroadcastDashboardEvent("lawbook_updated")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":              true,
 			"compilerVersion": ilangcore.CompilerVersion,
@@ -247,7 +244,6 @@ func (a *App) handleILangPackApply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	a.BroadcastDashboardEvent("policy_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":              true,
 		"compilerVersion": ilangcore.CompilerVersion,
@@ -302,7 +298,6 @@ func (a *App) handleILangPackInstallHub(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	a.BroadcastDashboardEvent("lawbook_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"imported": res,

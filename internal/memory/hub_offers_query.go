@@ -22,6 +22,189 @@ import (
 	"time"
 )
 
+type paidBRC105CallSpec struct {
+	offer         *hub.RulebookServiceOffer
+	endpointURL   string
+	reqBytes      []byte
+	maxReadBytes  int64
+	expectedPrice uint64
+	maxPriceSats  uint64
+	memoPrefix    string
+	payBRC105     BRC105PayHeaderFunc
+}
+
+type paidBRC105CallOutcome struct {
+	respBody         []byte
+	paidSats         uint64
+	paidTxID         string
+	idempotentReplay bool
+}
+
+func (s *Service) executePaidBRC105OfferCall(ctx context.Context, spec paidBRC105CallSpec) (*paidBRC105CallOutcome, error) {
+	qSum := sha256.Sum256(spec.reqBytes)
+	qHash := hex.EncodeToString(qSum[:])
+	client := s.hubPackHTTPClient(30 * time.Second)
+	doCall := func(brc105Header string) (*http.Response, []byte, error) {
+		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, spec.endpointURL, bytes.NewReader(spec.reqBytes))
+		if rErr != nil {
+			return nil, nil, rErr
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if brc105Header != "" {
+			req.Header.Set("x-bsv-payment", brc105Header)
+		}
+		resp, dErr := client.Do(req)
+		if dErr != nil {
+			return nil, nil, dErr
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, spec.maxReadBytes))
+		return resp, b, nil
+	}
+
+	resp, respBody, err := doCall("") //nolint:bodyclose // response body is read and closed inside doCall
+	if err != nil {
+		return nil, fmt.Errorf("memory: call provider adjudicate: %w", err)
+	}
+	var paidSats uint64
+	if resp.StatusCode == http.StatusPaymentRequired {
+		reqSats, _ := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-required")), 10, 64)
+		if reqSats == 0 {
+			reqSats = spec.expectedPrice
+		}
+		if reqSats > spec.maxPriceSats {
+			return nil, fmt.Errorf("%w (provider 402 requested %d sats > buyer cap %d sats)", ErrOfferPriceExceedsCap, reqSats, spec.maxPriceSats)
+		}
+		payee := strings.ToLower(strings.TrimSpace(resp.Header.Get("x-bsv-payment-payee")))
+		if payee == "" {
+			payee = strings.ToLower(strings.TrimSpace(resp.Header.Get("x-nektar-payee-pubkey")))
+		}
+		if payee != "" && !strings.EqualFold(payee, spec.offer.PayeePubHex) {
+			return nil, fmt.Errorf("%w (402 payee=%s, manifest payee=%s)", ErrOfferPayeeMismatch, payee, spec.offer.PayeePubHex)
+		}
+		if spec.payBRC105 == nil {
+			return nil, errors.New("memory: BRC-105 payment builder callback required for paid offer")
+		}
+		memo := fmt.Sprintf("%s%s|%s|%s", spec.memoPrefix, spec.offer.ID, spec.offer.RulesRoot[:16], qHash[:16])
+		payHdr, pErr := spec.payBRC105(ctx, spec.offer.PayeePubHex, reqSats, memo)
+		if pErr != nil {
+			return nil, fmt.Errorf("memory: build BRC-105 payment: %w", pErr)
+		}
+		resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
+		// Retry with the exact same payHdr (zero extra sats) on transient 502/503/504 tunnel timeouts.
+		for attempt := 1; attempt <= 2 && (err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout))); attempt++ {
+			select {
+			case <-ctx.Done():
+				return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", ctx.Err())
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
+			resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
+		}
+		if err != nil {
+			return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", err)
+		}
+		paidSats = reqSats
+		if ps, pErr := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-paid")), 10, 64); pErr == nil && ps > 0 {
+			paidSats = ps
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("memory: provider returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+	return &paidBRC105CallOutcome{
+		respBody:         respBody,
+		paidSats:         paidSats,
+		paidTxID:         strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid")),
+		idempotentReplay: strings.EqualFold(resp.Header.Get("x-bsv-payment-idempotent-replay"), "true"),
+	}, nil
+}
+
+func (s *Service) verifyAndCachePaidOfferVerdict(
+	ctx context.Context,
+	offer *hub.RulebookServiceOffer,
+	hubURL, queryAtom, itemLabel string,
+	adjRes *AdjudicateResult,
+	paidSats uint64,
+	paidTxID string,
+	idempotentReplay bool,
+) (*QueryPaidOfferResult, error) {
+	prefix := ""
+	if itemLabel != "" {
+		prefix = itemLabel + " "
+	}
+	if adjRes == nil || adjRes.Bundle == nil {
+		s.TripOfferProvider(offer.ProviderPubHex, prefix+"missing AuditBundle in paid adjudicate response")
+		return nil, fmt.Errorf("memory: provider omitted required AuditBundle for %soffline verification", prefix)
+	}
+	vRes, vErr := verifycore.VerifyAuditBundle(ctx, adjRes.Bundle, verifycore.AuditVerifyOptions{
+		OfflineStructural:    true,
+		AllowUnanchored:      true,
+		TrustedPolicyDAGRoot: offer.PolicyRoot,
+		ExpectedGenesisPub:   offer.ProviderPubHex,
+	})
+	if vErr != nil || vRes == nil || !vRes.OK {
+		detail := auditVerifyFailureDetail(vRes, vErr)
+		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("%sAuditBundle verification failed: %s", prefix, detail))
+		return nil, fmt.Errorf("memory: paid %sAuditBundle failed offline verification: %s", prefix, detail)
+	}
+	tr := adjRes.Bundle.Adjudication
+	if tr == nil || !strings.EqualFold(tr.RulesRoot, offer.RulesRoot) {
+		gotRoot := ""
+		if tr != nil {
+			gotRoot = tr.RulesRoot
+		}
+		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("%srulesRoot mismatch: got %s want %s", prefix, gotRoot, offer.RulesRoot))
+		return nil, fmt.Errorf("%w (%sgot rulesRoot=%s, hub manifest pinned=%s)", ErrOfferRulesRootMismatch, prefix, gotRoot, offer.RulesRoot)
+	}
+	if offer.ABoxMode == "pinned" && !strings.EqualFold(tr.ABoxRoot, offer.ABoxRoot) {
+		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("%spinned aboxRoot mismatch: got %s want %s", prefix, tr.ABoxRoot, offer.ABoxRoot))
+		return nil, fmt.Errorf("%w (%spinned aboxRoot mismatch: got %s, want %s)", ErrOfferRulesRootMismatch, prefix, tr.ABoxRoot, offer.ABoxRoot)
+	}
+	if offer.ABoxMode == "anchored_tip" && tr.SignerPub != "" && !strings.EqualFold(tr.SignerPub, offer.ProviderPubHex) {
+		s.TripOfferProvider(offer.ProviderPubHex, prefix+"transition signerPub mismatch")
+		return nil, fmt.Errorf("%w (%stransition signerPub mismatch)", ErrOfferRulesRootMismatch, prefix)
+	}
+	s.cacheVerifiedPaidReceipt(CachedPaidReceipt{
+		ReceiptToken:       adjRes.ReceiptToken,
+		OfferID:            offer.ID,
+		HubURL:             hubURL,
+		ProviderPubHex:     offer.ProviderPubHex,
+		ExpectedRulesRoot:  offer.RulesRoot,
+		ExpectedPolicyRoot: offer.PolicyRoot,
+		ExpectedABoxMode:   offer.ABoxMode,
+		ExpectedABoxRoot:   offer.ABoxRoot,
+		PaidSats:           paidSats,
+		PaidTxID:           paidTxID,
+		Bundle:             adjRes.Bundle,
+	})
+	return &QueryPaidOfferResult{
+		OfferID:            offer.ID,
+		HubURL:             hubURL,
+		ProviderPubHex:     offer.ProviderPubHex,
+		Shard:              offer.Shard,
+		QueryAtom:          queryAtom,
+		Verdict:            adjRes.Verdict,
+		ReceiptToken:       adjRes.ReceiptToken,
+		VerifyURL:          adjRes.VerifyURL,
+		PaidSats:           paidSats,
+		PaidTxID:           paidTxID,
+		IdempotentReplay:   idempotentReplay,
+		VerifiedOffline:    true,
+		RulesRootMatched:   true,
+		ABoxMode:           offer.ABoxMode,
+		BundleVerification: vRes,
+		AdjudicationResult: adjRes,
+	}, nil
+}
+
+func buildAllowedBuyerInputSet(offer *hub.RulebookServiceOffer) map[string]bool {
+	out := make(map[string]bool, len(offer.RequiredInputs))
+	for _, ri := range offer.RequiredInputs {
+		out[fmt.Sprintf("%s/%d", ri.Predicate, ri.Arity)] = true
+	}
+	return out
+}
+
 // QueryPaidHubOffer discovers and verifies an external provider's Capability Manifest on hubURL,
 // enforces buyer price cap + SSRF + circuit breaker, executes BRC-105 HTTP 402 pay-per-use adjudication
 // directly against the provider, and verifies the returned AuditBundle & RulesRoot offline!
@@ -46,10 +229,6 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		return nil, err
 	}
 
-	allowedBuyerInputs := make(map[string]bool, len(offer.RequiredInputs))
-	for _, ri := range offer.RequiredInputs {
-		allowedBuyerInputs[fmt.Sprintf("%s/%d", ri.Predicate, ri.Arity)] = true
-	}
 	adjPayload := map[string]any{
 		"shard":                offer.Shard,
 		"queryAtom":            strings.TrimSpace(in.QueryAtom),
@@ -57,7 +236,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 		"exportBundle":         true,
 	}
 	if len(in.QueryFacts) > 0 {
-		validatedFacts, vfErr := validateCallerQueryFactsWithAllowlist(in.QueryFacts, allowedBuyerInputs)
+		validatedFacts, vfErr := validateCallerQueryFactsWithAllowlist(in.QueryFacts, buildAllowedBuyerInputSet(offer))
 		if vfErr != nil {
 			return nil, vfErr
 		}
@@ -67,151 +246,24 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 	if err != nil {
 		return nil, err
 	}
-	qSum := sha256.Sum256(reqBytes)
-	qHash := hex.EncodeToString(qSum[:])
-
-	client := s.hubPackHTTPClient(30 * time.Second)
-	doCall := func(brc105Header string) (*http.Response, []byte, error) {
-		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, offer.AdjudicateURL, bytes.NewReader(reqBytes))
-		if rErr != nil {
-			return nil, nil, rErr
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if brc105Header != "" {
-			req.Header.Set("x-bsv-payment", brc105Header)
-		}
-		resp, dErr := client.Do(req)
-		if dErr != nil {
-			return nil, nil, dErr
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-		return resp, b, nil
-	}
-
-	resp, respBody, err := doCall("") //nolint:bodyclose // response body is read and closed inside doCall
+	callOut, err := s.executePaidBRC105OfferCall(ctx, paidBRC105CallSpec{
+		offer:         offer,
+		endpointURL:   offer.AdjudicateURL,
+		reqBytes:      reqBytes,
+		maxReadBytes:  4 << 20,
+		expectedPrice: offer.VerdictPriceSats,
+		maxPriceSats:  in.MaxPriceSats,
+		payBRC105:     in.PayBRC105,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("memory: call provider adjudicate: %w", err)
+		return nil, err
 	}
-	var paidSats uint64
-	if resp.StatusCode == http.StatusPaymentRequired {
-		reqSats, _ := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-required")), 10, 64)
-		if reqSats == 0 {
-			reqSats = offer.VerdictPriceSats
-		}
-		if reqSats > in.MaxPriceSats {
-			return nil, fmt.Errorf("%w (provider 402 requested %d sats > buyer cap %d sats)", ErrOfferPriceExceedsCap, reqSats, in.MaxPriceSats)
-		}
-		payee := strings.ToLower(strings.TrimSpace(resp.Header.Get("x-bsv-payment-payee")))
-		if payee != "" && !strings.EqualFold(payee, offer.PayeePubHex) {
-			return nil, fmt.Errorf("%w (402 payee=%s, manifest payee=%s)", ErrOfferPayeeMismatch, payee, offer.PayeePubHex)
-		}
-		if in.PayBRC105 == nil {
-			return nil, errors.New("memory: BRC-105 payment builder callback required for paid offer")
-		}
-		memo := fmt.Sprintf("%s|%s|%s", offer.ID, offer.RulesRoot[:16], qHash[:16])
-		payHdr, pErr := in.PayBRC105(ctx, offer.PayeePubHex, reqSats, memo)
-		if pErr != nil {
-			return nil, fmt.Errorf("memory: build BRC-105 payment: %w", pErr)
-		}
-		resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
-		// If the buyer ALREADY paid and broadcast this BRC-105 TX, automatically retry with the
-		// EXACT same payHdr (zero extra sats!) on transient 502/503/504 tunnel timeouts so the
-		// provider's idempotent response cache delivers the signed AuditBundle reliably.
-		for attempt := 1; attempt <= 2 && (err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout))); attempt++ {
-			select {
-			case <-ctx.Done():
-				return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", ctx.Err())
-			case <-time.After(time.Duration(attempt) * time.Second):
-			}
-			resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
-		}
-		if err != nil {
-			return nil, fmt.Errorf("memory: paid provider adjudicate call: %w", err)
-		}
-		paidSats = reqSats
-		if ps, pErr := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-paid")), 10, 64); pErr == nil && ps > 0 {
-			paidSats = ps
-		}
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("memory: provider returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
-	}
-
 	var adjRes AdjudicateResult
-	if err := json.Unmarshal(respBody, &adjRes); err != nil {
+	if err := json.Unmarshal(callOut.respBody, &adjRes); err != nil {
 		s.TripOfferProvider(offer.ProviderPubHex, "malformed adjudicate response JSON")
 		return nil, fmt.Errorf("memory: decode provider adjudicate response: %w", err)
 	}
-	if adjRes.Bundle == nil {
-		s.TripOfferProvider(offer.ProviderPubHex, "missing AuditBundle in paid adjudicate response")
-		return nil, errors.New("memory: provider omitted required AuditBundle for offline verification")
-	}
-
-	vRes, vErr := verifycore.VerifyAuditBundle(ctx, adjRes.Bundle, verifycore.AuditVerifyOptions{
-		OfflineStructural:    true,
-		AllowUnanchored:      true,
-		TrustedPolicyDAGRoot: offer.PolicyRoot,
-		ExpectedGenesisPub:   offer.ProviderPubHex,
-	})
-	if vErr != nil || vRes == nil || !vRes.OK {
-		detail := auditVerifyFailureDetail(vRes, vErr)
-		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("AuditBundle verification failed: %s", detail))
-		return nil, fmt.Errorf("memory: paid AuditBundle failed offline verification: %s", detail)
-	}
-
-	// Verify Transition roots against signed Hub Capability Manifest (catches silent rule swapping!).
-	tr := adjRes.Bundle.Adjudication
-	if tr == nil || !strings.EqualFold(tr.RulesRoot, offer.RulesRoot) {
-		gotRoot := ""
-		if tr != nil {
-			gotRoot = tr.RulesRoot
-		}
-		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("rulesRoot mismatch: got %s want %s", gotRoot, offer.RulesRoot))
-		return nil, fmt.Errorf("%w (got rulesRoot=%s, hub manifest pinned=%s)", ErrOfferRulesRootMismatch, gotRoot, offer.RulesRoot)
-	}
-	if offer.ABoxMode == "pinned" && !strings.EqualFold(tr.ABoxRoot, offer.ABoxRoot) {
-		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("pinned aboxRoot mismatch: got %s want %s", tr.ABoxRoot, offer.ABoxRoot))
-		return nil, fmt.Errorf("%w (pinned aboxRoot mismatch: got %s, want %s)", ErrOfferRulesRootMismatch, tr.ABoxRoot, offer.ABoxRoot)
-	}
-	if offer.ABoxMode == "anchored_tip" && tr.SignerPub != "" && !strings.EqualFold(tr.SignerPub, offer.ProviderPubHex) {
-		s.TripOfferProvider(offer.ProviderPubHex, "transition signerPub mismatch")
-		return nil, fmt.Errorf("%w (transition signerPub mismatch)", ErrOfferRulesRootMismatch)
-	}
-
-	paidTxID := strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid"))
-	s.cacheVerifiedPaidReceipt(CachedPaidReceipt{
-		ReceiptToken:       adjRes.ReceiptToken,
-		OfferID:            offer.ID,
-		HubURL:             in.HubURL,
-		ProviderPubHex:     offer.ProviderPubHex,
-		ExpectedRulesRoot:  offer.RulesRoot,
-		ExpectedPolicyRoot: offer.PolicyRoot,
-		ExpectedABoxMode:   offer.ABoxMode,
-		ExpectedABoxRoot:   offer.ABoxRoot,
-		PaidSats:           paidSats,
-		PaidTxID:           paidTxID,
-		Bundle:             adjRes.Bundle,
-	})
-
-	return &QueryPaidOfferResult{
-		OfferID:            offer.ID,
-		HubURL:             in.HubURL,
-		ProviderPubHex:     offer.ProviderPubHex,
-		Shard:              offer.Shard,
-		QueryAtom:          in.QueryAtom,
-		Verdict:            adjRes.Verdict,
-		ReceiptToken:       adjRes.ReceiptToken,
-		VerifyURL:          adjRes.VerifyURL,
-		PaidSats:           paidSats,
-		PaidTxID:           paidTxID,
-		IdempotentReplay:   strings.EqualFold(resp.Header.Get("x-bsv-payment-idempotent-replay"), "true"),
-		VerifiedOffline:    true,
-		RulesRootMatched:   true,
-		ABoxMode:           offer.ABoxMode,
-		BundleVerification: vRes,
-		AdjudicationResult: &adjRes,
-	}, nil
+	return s.verifyAndCachePaidOfferVerdict(ctx, offer, in.HubURL, in.QueryAtom, "", &adjRes, callOut.paidSats, callOut.paidTxID, callOut.idempotentReplay)
 }
 
 // QueryPaidOfferBatchItem is one query in a multi-query Atomic Batch-402 request.
@@ -270,19 +322,14 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 		return nil, err
 	}
 
-	allowedBuyerInputs := make(map[string]bool, len(offer.RequiredInputs))
-	for _, ri := range offer.RequiredInputs {
-		allowedBuyerInputs[fmt.Sprintf("%s/%d", ri.Predicate, ri.Arity)] = true
-	}
+	allowedBuyerInputs := buildAllowedBuyerInputSet(offer)
 	wireQueries := make([]map[string]any, 0, len(in.Queries))
 	for i, q := range in.Queries {
 		qa := strings.TrimSpace(q.QueryAtom)
 		if qa == "" {
 			return nil, fmt.Errorf("memory: batch queries[%d] missing queryAtom", i)
 		}
-		item := map[string]any{
-			"queryAtom": qa,
-		}
+		item := map[string]any{"queryAtom": qa}
 		if pq := strings.TrimSpace(q.ProhibitionQueryAtom); pq != "" {
 			item["prohibitionQueryAtom"] = pq
 		}
@@ -303,79 +350,22 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 	if err != nil {
 		return nil, err
 	}
-	qSum := sha256.Sum256(reqBytes)
-	qHash := hex.EncodeToString(qSum[:])
-
-	client := s.hubPackHTTPClient(30 * time.Second)
-	doCall := func(brc105Header string) (*http.Response, []byte, error) {
-		req, rErr := http.NewRequestWithContext(ctx, http.MethodPost, batchURL, bytes.NewReader(reqBytes))
-		if rErr != nil {
-			return nil, nil, rErr
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if brc105Header != "" {
-			req.Header.Set("x-bsv-payment", brc105Header)
-		}
-		resp, dErr := client.Do(req)
-		if dErr != nil {
-			return nil, nil, dErr
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		return resp, b, nil
-	}
-
-	resp, respBody, err := doCall("") //nolint:bodyclose // response body is read and closed inside doCall
+	callOut, err := s.executePaidBRC105OfferCall(ctx, paidBRC105CallSpec{
+		offer:         offer,
+		endpointURL:   batchURL,
+		reqBytes:      reqBytes,
+		maxReadBytes:  8 << 20,
+		expectedPrice: expectedTotal,
+		maxPriceSats:  in.MaxPriceSats,
+		memoPrefix:    "batch:",
+		payBRC105:     in.PayBRC105,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("memory: call provider batch adjudicate: %w", err)
-	}
-	var paidSats uint64
-	if resp.StatusCode == http.StatusPaymentRequired {
-		reqSats, _ := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-required")), 10, 64)
-		if reqSats == 0 {
-			reqSats = expectedTotal
-		}
-		if reqSats > in.MaxPriceSats {
-			return nil, fmt.Errorf("%w (provider 402 requested %d sats > buyer cap %d sats)", ErrOfferPriceExceedsCap, reqSats, in.MaxPriceSats)
-		}
-		payee := strings.ToLower(strings.TrimSpace(resp.Header.Get("x-bsv-payment-payee")))
-		if payee == "" {
-			payee = strings.ToLower(strings.TrimSpace(resp.Header.Get("x-nektar-payee-pubkey")))
-		}
-		if payee != "" && !strings.EqualFold(payee, offer.PayeePubHex) {
-			return nil, fmt.Errorf("%w (402 payee=%s, manifest payee=%s)", ErrOfferPayeeMismatch, payee, offer.PayeePubHex)
-		}
-		if in.PayBRC105 == nil {
-			return nil, errors.New("memory: BRC-105 payment builder callback required for paid batch offer")
-		}
-		memo := fmt.Sprintf("batch:%s|%s|%s", offer.ID, offer.RulesRoot[:16], qHash[:16])
-		payHdr, pErr := in.PayBRC105(ctx, offer.PayeePubHex, reqSats, memo)
-		if pErr != nil {
-			return nil, fmt.Errorf("memory: build BRC-105 batch payment: %w", pErr)
-		}
-		resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
-		for attempt := 1; attempt <= 2 && (err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout))); attempt++ {
-			select {
-			case <-ctx.Done():
-				return nil, fmt.Errorf("memory: paid provider batch adjudicate call: %w", ctx.Err())
-			case <-time.After(time.Duration(attempt) * time.Second):
-			}
-			resp, respBody, err = doCall(payHdr) //nolint:bodyclose // response body is read and closed inside doCall
-		}
-		if err != nil {
-			return nil, fmt.Errorf("memory: paid provider batch adjudicate call: %w", err)
-		}
-		paidSats = reqSats
-		if ps, pErr := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("x-bsv-payment-satoshis-paid")), 10, 64); pErr == nil && ps > 0 {
-			paidSats = ps
-		}
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("memory: provider batch returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return nil, err
 	}
 
 	var batchRes AdjudicateBatchResult
-	if err := json.Unmarshal(respBody, &batchRes); err != nil {
+	if err := json.Unmarshal(callOut.respBody, &batchRes); err != nil {
 		s.TripOfferProvider(offer.ProviderPubHex, "malformed batch adjudicate response JSON")
 		return nil, fmt.Errorf("memory: decode provider batch adjudicate response: %w", err)
 	}
@@ -384,86 +374,24 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 		return nil, fmt.Errorf("memory: provider returned %d batch results (expected %d)", len(batchRes.Results), len(in.Queries))
 	}
 
-	paidTxID := strings.TrimSpace(resp.Header.Get("x-bsv-payment-txid"))
-	idempReplay := strings.EqualFold(resp.Header.Get("x-bsv-payment-idempotent-replay"), "true")
-	perQueryPaid := paidSats / uint64(len(in.Queries))
+	perQueryPaid := callOut.paidSats / uint64(len(in.Queries))
 	verifiedItems := make([]*QueryPaidOfferResult, 0, len(batchRes.Results))
-
 	for i, adjRes := range batchRes.Results {
-		if adjRes == nil || adjRes.Bundle == nil {
-			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("missing AuditBundle in batch item[%d]", i))
-			return nil, fmt.Errorf("memory: provider omitted required AuditBundle for batch item[%d]", i)
+		vItem, vErr := s.verifyAndCachePaidOfferVerdict(ctx, offer, in.HubURL, in.Queries[i].QueryAtom, fmt.Sprintf("batch[%d]", i), adjRes, perQueryPaid, callOut.paidTxID, callOut.idempotentReplay)
+		if vErr != nil {
+			return nil, vErr
 		}
-		vRes, vErr := verifycore.VerifyAuditBundle(ctx, adjRes.Bundle, verifycore.AuditVerifyOptions{
-			OfflineStructural:    true,
-			AllowUnanchored:      true,
-			TrustedPolicyDAGRoot: offer.PolicyRoot,
-			ExpectedGenesisPub:   offer.ProviderPubHex,
-		})
-		if vErr != nil || vRes == nil || !vRes.OK {
-			detail := auditVerifyFailureDetail(vRes, vErr)
-			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] AuditBundle verification failed: %s", i, detail))
-			return nil, fmt.Errorf("memory: paid batch[%d] AuditBundle failed offline verification: %s", i, detail)
-		}
-		tr := adjRes.Bundle.Adjudication
-		if tr == nil || !strings.EqualFold(tr.RulesRoot, offer.RulesRoot) {
-			gotRoot := ""
-			if tr != nil {
-				gotRoot = tr.RulesRoot
-			}
-			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] rulesRoot mismatch: got %s want %s", i, gotRoot, offer.RulesRoot))
-			return nil, fmt.Errorf("%w (batch[%d] got rulesRoot=%s, hub manifest pinned=%s)", ErrOfferRulesRootMismatch, i, gotRoot, offer.RulesRoot)
-		}
-		if offer.ABoxMode == "pinned" && !strings.EqualFold(tr.ABoxRoot, offer.ABoxRoot) {
-			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] pinned aboxRoot mismatch", i))
-			return nil, fmt.Errorf("%w (batch[%d] pinned aboxRoot mismatch)", ErrOfferRulesRootMismatch, i)
-		}
-		if offer.ABoxMode == "anchored_tip" && tr.SignerPub != "" && !strings.EqualFold(tr.SignerPub, offer.ProviderPubHex) {
-			s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("batch[%d] transition signerPub mismatch", i))
-			return nil, fmt.Errorf("%w (batch[%d] transition signerPub mismatch)", ErrOfferRulesRootMismatch, i)
-		}
-		s.cacheVerifiedPaidReceipt(CachedPaidReceipt{
-			ReceiptToken:       adjRes.ReceiptToken,
-			OfferID:            offer.ID,
-			HubURL:             in.HubURL,
-			ProviderPubHex:     offer.ProviderPubHex,
-			ExpectedRulesRoot:  offer.RulesRoot,
-			ExpectedPolicyRoot: offer.PolicyRoot,
-			ExpectedABoxMode:   offer.ABoxMode,
-			ExpectedABoxRoot:   offer.ABoxRoot,
-			PaidSats:           perQueryPaid,
-			PaidTxID:           paidTxID,
-			Bundle:             adjRes.Bundle,
-		})
-		verifiedItems = append(verifiedItems, &QueryPaidOfferResult{
-			OfferID:            offer.ID,
-			HubURL:             in.HubURL,
-			ProviderPubHex:     offer.ProviderPubHex,
-			Shard:              offer.Shard,
-			QueryAtom:          in.Queries[i].QueryAtom,
-			Verdict:            adjRes.Verdict,
-			ReceiptToken:       adjRes.ReceiptToken,
-			VerifyURL:          adjRes.VerifyURL,
-			PaidSats:           perQueryPaid,
-			PaidTxID:           paidTxID,
-			IdempotentReplay:   idempReplay,
-			VerifiedOffline:    true,
-			RulesRootMatched:   true,
-			ABoxMode:           offer.ABoxMode,
-			BundleVerification: vRes,
-			AdjudicationResult: adjRes,
-		})
+		verifiedItems = append(verifiedItems, vItem)
 	}
-
 	return &QueryPaidOfferBatchResult{
 		OfferID:          offer.ID,
 		HubURL:           in.HubURL,
 		ProviderPubHex:   offer.ProviderPubHex,
 		Shard:            offer.Shard,
 		Count:            len(verifiedItems),
-		TotalPaidSats:    paidSats,
-		PaidTxID:         paidTxID,
-		IdempotentReplay: idempReplay,
+		TotalPaidSats:    callOut.paidSats,
+		PaidTxID:         callOut.paidTxID,
+		IdempotentReplay: callOut.idempotentReplay,
 		ABoxMode:         offer.ABoxMode,
 		Results:          verifiedItems,
 	}, nil

@@ -11,7 +11,16 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"strings"
+	"sync"
 )
+
+var cachedBuiltinRuleHashes = sync.OnceValue(func() map[string]bool {
+	m := make(map[string]bool, len(reasoning.BuiltinLawBookRules()))
+	for _, br := range reasoning.BuiltinLawBookRules() {
+		m[reasoning.ComputeRuleHash(br)] = true
+	}
+	return m
+})
 
 func verifyAuditABoxTierInclusions(bundle *AuditBundle, out *AuditBundleVerification) (map[int]string, error) {
 	verified := make(map[int]string, len(bundle.ABoxTierInclusions))
@@ -173,9 +182,15 @@ func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
 	committedRules := dctx.committedRules
 	extraNegFacts := dctx.extraNegFacts
 	out := dctx.out
-	builtinRuleHashes := make(map[string]bool)
-	for _, br := range reasoning.BuiltinLawBookRules() {
-		builtinRuleHashes[reasoning.ComputeRuleHash(br)] = true
+	builtinRuleHashes := cachedBuiltinRuleHashes()
+	atomsByFactText := make(map[string][]string, len(factsByRef))
+	extractCachedAtoms := func(txt string) []string {
+		if cached, ok := atomsByFactText[txt]; ok {
+			return cached
+		}
+		parsed := extractAtomsFromVerifiedFactText(txt)
+		atomsByFactText[txt] = parsed
+		return parsed
 	}
 	verifiedPartitionFacts := make(map[string]bool, len(extraNegFacts))
 	declaredCallerInputs := make(map[string]bool)
@@ -217,7 +232,7 @@ func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
 		if expectedHDP != "" && !strings.EqualFold(info.hdp, expectedHDP) {
 			return fmt.Errorf("cited fact %s#%d HDP mismatch", ref.Shard, ref.Seq)
 		}
-		for _, candidate := range extractAtomsFromVerifiedFactText(info.text) {
+		for _, candidate := range extractCachedAtoms(info.text) {
 			if candidate == wantAtom.String() {
 				return nil
 			}
@@ -238,7 +253,7 @@ func verifyAuditDerivationsOffline(dctx auditDerivCtx) error {
 	}
 	var allFacts, allRules []string
 	for _, info := range factsByRef {
-		allFacts = append(allFacts, extractAtomsFromVerifiedFactText(info.text)...)
+		allFacts = append(allFacts, extractCachedAtoms(info.text)...)
 	}
 	allFacts = append(allFacts, extraNegFacts...)
 	allRules = append(allRules, reasoning.BuiltinLawBookRules()...)

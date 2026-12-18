@@ -252,7 +252,6 @@ type StartupBannerOpts struct {
 	URL              string
 	Network          string
 	BootDuration     time.Duration
-	PairCode         string
 	FeeAddress       string
 	BalanceSats      uint64
 	TotalSats        uint64
@@ -267,10 +266,6 @@ type StartupBannerOpts struct {
 // FormatStartupBanner renders the crisp zero-jargon Startup Card for `nektar serve`.
 func FormatStartupBanner(opts StartupBannerOpts) string {
 	base := strings.TrimRight(opts.URL, "/")
-	dashURL := base
-	if opts.PairCode != "" {
-		dashURL = base + "/pair?code=" + opts.PairCode
-	}
 	sec := fmt.Sprintf("%.1fs", opts.BootDuration.Seconds())
 	mode := opts.Network
 	if opts.WithHub {
@@ -279,7 +274,7 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 	var b strings.Builder
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "╭─ nektar v%s ready (%s · %s)\n", opts.Version, mode, sec)
-	fmt.Fprintf(&b, "│ Console : %s\n", dashURL)
+	fmt.Fprintf(&b, "│ Endpoint: %s\n", base)
 	if opts.ContainerMode {
 		fmt.Fprintf(&b, "│ MCP     : %s/mcp  (5-tool judge profile)\n", base)
 	} else {
@@ -300,7 +295,7 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		}
 	}
 	if opts.GeneratedTokens {
-		b.WriteString("│ Auth    : auto-generated Bearer token saved in <data-dir>/http-token (or run 'nektar up --open')\n")
+		b.WriteString("│ Auth    : auto-generated Bearer token saved in <data-dir>/http-token\n")
 	}
 	b.WriteString("╰─\n")
 	return b.String()

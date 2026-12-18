@@ -348,7 +348,8 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 		}
 		if len(rawClauses) > 0 {
 			normClauses := make([]string, 0, len(rawClauses))
-			for j, rc := range rawClauses {
+			committedClauses := make([]reasoning.CommittedRule, 0, len(rawClauses))
+			for _, rc := range rawClauses {
 				c := strings.TrimSpace(rc)
 				if c == "" {
 					continue
@@ -356,10 +357,11 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 				if !strings.HasSuffix(c, ".") {
 					c += "."
 				}
-				if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{re.Tier: {c}}); err != nil {
-					return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d].rules[%d] invalid (%q): %w", i, j, rc, err)
-				}
 				normClauses = append(normClauses, c)
+				committedClauses = append(committedClauses, reasoning.CommittedRule{RuleText: c, Level: re.Tier})
+			}
+			if _, err := reasoning.CompileCommittedRules(committedClauses); err != nil {
+				return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d] invalid: %w", i, err)
 			}
 			if err := reasoning.ValidateLatticeMonotonicity(re.Tier, nil, normClauses); err != nil {
 				return nil, fmt.Errorf("deploy_rulebook pre-validation failed: ruleEntries[%d] monotonicity violation: %w", i, err)

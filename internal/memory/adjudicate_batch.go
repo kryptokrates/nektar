@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -111,6 +109,7 @@ func (s *Service) InvalidateOwnerKeyRingCache(shard string) {
 		return
 	}
 	s.InvalidateCompiledShardCache(shard)
+	s.invalidateWriteStateCache(shard)
 	s.ownerKRMu.Lock()
 	defer s.ownerKRMu.Unlock()
 	if shard == "" {
@@ -336,9 +335,6 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 	if err != nil {
 		return nil, err
 	}
-	factRecs := snap.FactRecords
-	evalRuleRecs := snap.EvalRuleRecords
-	manifests := snap.Manifests
 
 	results := make([]*AdjudicateResult, 0, len(in.Queries))
 	for idx, q := range in.Queries {
@@ -384,141 +380,23 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 			PaidSats:                  in.PaidSats,
 		}
 
-		// Step 0: Zero-trust server-side iLang v5.0 recomputation.
-		clampCtx := ilangcore.ActionClampContext{
-			PolicyAction:   qIn.PolicyAction,
-			QueryPredicate: qAtom.Predicate.Symbol,
-		}
-		if len(qIn.ContextAttrs) > 0 {
-			clampCtx.Verb = qIn.ContextAttrs["ilang_verb"]
-			clampCtx.ToolClass = qIn.ContextAttrs["gate_tool_class"]
-			clampCtx.Target = qIn.ContextAttrs["gate_target"]
-			clampCtx.DoorKind = qIn.ContextAttrs["door_kind"]
-			clampCtx.TopDoor = strings.EqualFold(qIn.ContextAttrs["top_door"], "true")
-		}
-		var ilangVerdict *ilangcore.FV5Verdict
-		var ilangForged bool
-		qIn.ContextAttrs, ilangVerdict, ilangForged = ilangcore.AttachZeroTrustJudgeAttrsWithAction(
-			qIn.ContextAttrs, qIn.ILangJudgeBlock, qIn.ILangVectorBPS, clampCtx,
-		)
-		effectiveILangMode := ""
-		if len(qIn.ContextAttrs) > 0 {
-			effectiveILangMode = ilangcore.NormalizeMode(qIn.ContextAttrs["ilang_mode"])
-		}
-
-		polPrinc, polAction, polRes, polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(qIn, shard, kr)
-		if err != nil {
-			return nil, err
-		}
-		extraFacts := append(append([]string(nil), clk.facts...), validatedQueryFacts...)
-		spOut, err := EvaluateCompiledSnapshotSinglePass(snap, extraFacts, normQuery, qIn.ProhibitionQueryAtom, polDenied)
-		if err != nil {
-			return nil, err
-		}
-		evalRes := spOut.EvalRes
-		verdict := spOut.Verdict
-		finalStep := spOut.FinalStep
-		derivDigest := spOut.DerivationDigest
-		if verdict == core.VerdictProven {
-			if citeDenied := s.checkCitedFragmentsPolicyDenied(shard, finalStep, polPrinc, qIn.ContextAttrs); citeDenied {
-				verdict = core.VerdictDenied
-				finalStep = nil
-				derivDigest = strings.Repeat("0", 64)
-				polDenied = true
-				polProof = nil
-			}
-		}
-
-		var ilangEscalated bool
-		var ilangEscID string
-		var ilangFailure *core.FailurePresentation
-		if ilangcore.RequiresHardStop(effectiveILangMode) {
-			verdict = core.VerdictDenied
-			finalStep = nil
-			derivDigest = strings.Repeat("0", 64)
-			polDenied = true
-			polProof = nil
-			reason := fmt.Sprintf("iLang v5.0 mode %s enforced immediate L0 Hard Stop.", effectiveILangMode)
-			if ilangForged {
-				reason = "Forged or mismatched iLang ::JUDGE{v5.0} block detected — clamped fail-closed to M8 Hard Stop."
-			}
-			fail := core.NewPolicyBlockedFailure("ERR_ILANG_HARD_STOP", "ilang-fv5-l0", "Blocked by iLang Survival Gate ("+effectiveILangMode+")", reason)
-			ilangFailure = &fail
-		} else if verdict == core.VerdictProven && ilangcore.RequiresAttendedEscalation(effectiveILangMode) {
-			actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
-			effSMTRoot := pinnedSMTRoot
-			if effSMTRoot == "" {
-				effSMTRoot = s.RevocationSMTRoot()
-			}
-			rulesRootHex := evalRes.RulesDAG.RootHex()
-			if _, approved := s.consumeApprovedILangJudgeGrant(shard, actorPub, normQuery, polRoot, rulesRootHex, effSMTRoot, nowUnix); !approved {
-				verdict = core.VerdictDenied
-				finalStep = nil
-				derivDigest = strings.Repeat("0", 64)
-				polDenied = true
-				polProof = nil
-				reason := fmt.Sprintf("iLang v5.0 mode %s requires human confirmation before issuing a PROVEN receipt.", effectiveILangMode)
-				if s.unattendedMode {
-					fail := core.NewPolicyBlockedFailure("ERR_ILANG_UNATTENDED_DENIED", "ilang-fv5-escalate", "Blocked — Unattended Mode Rejects "+effectiveILangMode, reason)
-					ilangFailure = &fail
-				} else {
-					escRec, escErr := s.holdOrReuseILangJudgeEscalation(ilangJudgeEscalationPayload{
-						Shard:                shard,
-						QueryAtom:            normQuery,
-						ProhibitionQueryAtom: qIn.ProhibitionQueryAtom,
-						ActorPubHex:          actorPub,
-						ClearanceRoot:        kr.ClearanceRoot,
-						RulesRoot:            rulesRootHex,
-						PolicyRoot:           polRoot,
-						RevocationSMTRoot:    effSMTRoot,
-						Mode:                 effectiveILangMode,
-						Reason:               reason,
-						ContextAttrs:         qIn.ContextAttrs,
-					})
-					fail := core.NewPolicyBlockedFailure("ERR_ILANG_ESCALATE_HOLD", "ilang-fv5-escalate", "Held for Operator Confirmation ("+effectiveILangMode+")", reason)
-					if escErr == nil && escRec != nil {
-						ilangEscalated = true
-						ilangEscID = escRec.ID
-						fail.EscalationID = escRec.ID
-					}
-					ilangFailure = &fail
-				}
-			}
-		}
-
-		derivedTier := computeAdjudicationDerivedTier(factRecs, evalRuleRecs, finalStep)
-		authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
-		s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != core.VerdictDenied)
-
-		res, err := s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
-			in:            qIn,
-			shard:         shard,
-			normQuery:     normQuery,
-			atAnchor:      atAnchor,
-			pinnedSMTRoot: pinnedSMTRoot,
-			clk:           clk,
-			issuerPubHex:  issuerPubHex,
-			kr:            kr,
-			manifests:     manifests,
-			factRecs:      factRecs,
-			evalRes:       evalRes,
-			verdict:       verdict,
-			derivedTier:   derivedTier,
-			finalStep:     finalStep,
-			derivDigest:   derivDigest,
-			polPrinc:      polPrinc,
-			polProof:      polProof,
-			polRoot:       polRoot,
-			authzRcpt:     authzRcpt,
+		res, err := s.adjudicateSingleOnSnapshot(ctx, adjSingleSnapshotInput{
+			in:                  qIn,
+			shard:               shard,
+			qAtom:               qAtom,
+			normQuery:           normQuery,
+			validatedQueryFacts: validatedQueryFacts,
+			kr:                  kr,
+			issuerPubHex:        issuerPubHex,
+			atAnchor:            atAnchor,
+			pinnedSMTRoot:       pinnedSMTRoot,
+			clk:                 clk,
+			nowUnix:             nowUnix,
+			snap:                snap,
 		})
 		if err != nil {
 			return nil, err
 		}
-		res.ILangVerdict = ilangVerdict
-		res.ILangForged = ilangForged
-		res.ILangEscalated = ilangEscalated
-		res.EscalationID = ilangEscID
-		res.Failure = ilangFailure
 		results = append(results, res)
 	}
 

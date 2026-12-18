@@ -242,7 +242,6 @@ func (a *App) handleSecurityKeyRotate(w http.ResponseWriter, r *http.Request) {
 	a.saveKeyLifecycleLocked(st)
 	a.secMu.Unlock()
 
-	a.BroadcastDashboardEvent("keys_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"keyLifecycle": st,
@@ -291,7 +290,6 @@ func (a *App) handleSecurityKeyRevoke(w http.ResponseWriter, r *http.Request) {
 	a.saveKeyLifecycleLocked(st)
 	a.secMu.Unlock()
 
-	a.BroadcastDashboardEvent("keys_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"keyLifecycle": st,
@@ -368,7 +366,6 @@ func (a *App) handleFragmentClaimMutation(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("remember")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"fragment": res,
@@ -394,7 +391,6 @@ func (a *App) handleFragmentScopeMutation(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("remember")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"fragment": res,
@@ -452,7 +448,10 @@ func (a *App) buildReceiptTrustReport(ver *memory.ReceiptVerification, asOfBlock
 		return nil
 	}
 	kl := a.buildKeyLifecycleState()
-	gov := a.buildGovernanceConfig()
+	polHash := ""
+	if a.mem != nil {
+		polHash = a.mem.CombinedPolicyCommitmentHash()
+	}
 	var logSize int64
 	if a.mem != nil && a.mem.DB() != nil {
 		if total, _, err := a.mem.DB().CountFragments(); err == nil {
@@ -491,7 +490,7 @@ func (a *App) buildReceiptTrustReport(ver *memory.ReceiptVerification, asOfBlock
 		AutomatonVerified:        ver.OK,
 		AutomatonState:           autoState,
 		VerifiedAsOfBlock:        asOfBlock,
-		CombinedPolicyHash:       gov.CombinedPolicyHash,
+		CombinedPolicyHash:       polHash,
 	}
 }
 
@@ -500,7 +499,10 @@ func (a *App) buildBundleTrustReport(bundle *memory.AuditBundle, ver *memory.Aud
 		return nil
 	}
 	kl := a.buildKeyLifecycleState()
-	gov := a.buildGovernanceConfig()
+	polHash := ""
+	if a.mem != nil {
+		polHash = a.mem.CombinedPolicyCommitmentHash()
+	}
 	scheme := "plaintext-spv"
 	for _, ev := range bundle.Citations {
 		if ev.CiphertextSHA256 != "" {
@@ -530,6 +532,6 @@ func (a *App) buildBundleTrustReport(bundle *memory.AuditBundle, ver *memory.Aud
 		ProofMode:                "exact",
 		AutomatonVerified:        ver.OK,
 		AutomatonState:           autoState,
-		CombinedPolicyHash:       gov.CombinedPolicyHash,
+		CombinedPolicyHash:       polHash,
 	}
 }

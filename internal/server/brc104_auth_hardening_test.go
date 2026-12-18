@@ -1,13 +1,10 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
@@ -64,21 +61,6 @@ func newTestAuthApp(t *testing.T, cfg Config) (*App, *chain.Port) {
 	return app, port
 }
 
-type wireCookieCapture struct {
-	base    http.RoundTripper
-	cookies []*http.Cookie
-}
-
-func (c *wireCookieCapture) RoundTrip(r *http.Request) (*http.Response, error) {
-	resp, err := c.base.RoundTrip(r)
-	if err == nil && resp != nil {
-		if ck := resp.Cookies(); len(ck) > 0 {
-			c.cookies = append(c.cookies, ck...)
-		}
-	}
-	return resp, err
-}
-
 func TestBRC104MutualAuthZeroBearerTokens(t *testing.T) {
 	opWallet, opPub := newEphemeralProtoWallet(t)
 	agentWallet, agentPub := newEphemeralProtoWallet(t)
@@ -132,10 +114,8 @@ func TestBRC104MutualAuthZeroBearerTokens(t *testing.T) {
 		t.Fatalf("agent BRC-104 GET /v1/policies = %d, want 403", aPol.StatusCode)
 	}
 
-	// 4. Pinned operator BRC-104 identity accesses operator routes (200) and can mint an opaque browser session.
-	cookieCap := &wireCookieCapture{base: ts.Client().Transport}
-	opHTTP := &http.Client{Transport: cookieCap}
-	opAF := authhttp.New(opWallet, authhttp.WithHttpClient(opHTTP), authhttp.WithoutLogging())
+	// 4. Pinned operator BRC-104 identity accesses operator routes (200).
+	opAF := authhttp.New(opWallet, authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
 	oPol, err := opAF.Fetch(context.Background(), ts.URL+"/v1/policies", &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
 	if err != nil {
 		t.Fatalf("operator Fetch /v1/policies: %v", err)
@@ -144,36 +124,8 @@ func TestBRC104MutualAuthZeroBearerTokens(t *testing.T) {
 	if oPol.StatusCode != http.StatusOK {
 		t.Fatalf("operator BRC-104 GET /v1/policies = %d, want 200", oPol.StatusCode)
 	}
-	oSess, err := opAF.Fetch(context.Background(), ts.URL+"/v1/auth/session", &authhttp.SimplifiedFetchRequestOptions{
-		Method:  http.MethodPost,
-		Headers: map[string]string{"Content-Type": "application/json"},
-		Body:    []byte(`{}`),
-	})
-	if err != nil {
-		t.Fatalf("operator Fetch /v1/auth/session: %v", err)
-	}
-	oSess.Body.Close()
-	if oSess.StatusCode != http.StatusOK {
-		t.Fatalf("operator BRC-104 POST /v1/auth/session = %d, want 200", oSess.StatusCode)
-	}
-	cookies := cookieCap.cookies
-	if len(cookies) == 0 || cookies[0].Name != "nektar_session" || !strings.HasPrefix(cookies[0].Value, browserSessionPrefix) || cookies[0].SameSite != http.SameSiteStrictMode {
-		t.Fatalf("expected opaque SameSite=Strict nektar_session cookie on HTTP wire, got %+v", cookies)
-	}
 
-	// 5. The opaque session cookie works on operator routes without exposing any bearer token.
-	reqOp, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/policies", nil)
-	reqOp.AddCookie(cookies[0])
-	cookiePol, err := ts.Client().Do(reqOp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cookiePol.Body.Close()
-	if cookiePol.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/policies with opaque session cookie = %d, want 200", cookiePol.StatusCode)
-	}
-
-	// 6. Node's own BRC-100 wallet identity also authenticates as operator via BRC-104.
+	// 5. Node's own BRC-100 wallet identity also authenticates as operator via BRC-104.
 	selfAF := authhttp.New(port.WalletInterface(), authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
 	selfPol, err := selfAF.Fetch(context.Background(), ts.URL+"/v1/policies", &authhttp.SimplifiedFetchRequestOptions{Method: http.MethodGet})
 	if err != nil {
@@ -182,73 +134,6 @@ func TestBRC104MutualAuthZeroBearerTokens(t *testing.T) {
 	selfPol.Body.Close()
 	if selfPol.StatusCode != http.StatusOK {
 		t.Fatalf("self wallet BRC-104 GET /v1/policies = %d, want 200", selfPol.StatusCode)
-	}
-}
-
-func TestOpaqueSessionAndPairCodeNoEviction(t *testing.T) {
-	app, _ := newTestAuthApp(t, Config{
-		APIToken:      "agent-tok-1",
-		OperatorToken: "op-tok-2",
-	})
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
-
-	// POST /v1/auth/session with agent token issues an opaque non-operator session cookie.
-	resp, err := http.Post(ts.URL+"/v1/auth/session", "application/json", bytes.NewBufferString(`{"token":"agent-tok-1"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cookies := resp.Cookies()
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || len(cookies) == 0 {
-		t.Fatalf("POST /v1/auth/session status=%d cookies=%+v", resp.StatusCode, cookies)
-	}
-	if cookies[0].Value == "agent-tok-1" || !strings.HasPrefix(cookies[0].Value, browserSessionPrefix) || cookies[0].SameSite != http.SameSiteStrictMode {
-		t.Fatalf("expected opaque SameSite=Strict session cookie, got %+v", cookies[0])
-	}
-	// Agent session cookie accesses /v1/status (200) but is rejected on operator /v1/policies (403).
-	reqSt, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/status", nil)
-	reqSt.AddCookie(cookies[0])
-	stResp, err := ts.Client().Do(reqSt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stResp.Body.Close()
-	if stResp.StatusCode != http.StatusOK {
-		t.Fatalf("agent cookie GET /v1/status = %d, want 200", stResp.StatusCode)
-	}
-	reqPol, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/policies", nil)
-	reqPol.AddCookie(cookies[0])
-	polResp, err := ts.Client().Do(reqPol)
-	if err != nil {
-		t.Fatal(err)
-	}
-	polResp.Body.Close()
-	if polResp.StatusCode != http.StatusForbidden {
-		t.Fatalf("agent cookie GET /v1/policies = %d, want 403", polResp.StatusCode)
-	}
-
-	// Filling 256 pairing codes must fail closed (ErrPairCodeCapacityReached) without evicting the first code.
-	firstCode, err := app.CreatePairCode()
-	if err != nil {
-		t.Fatalf("CreatePairCode #1: %v", err)
-	}
-	for i := 1; i < maxPendingPairCodes; i++ {
-		if _, err := app.CreatePairCode(); err != nil {
-			t.Fatalf("CreatePairCode #%d: %v", i+1, err)
-		}
-	}
-	if _, err := app.CreatePairCode(); !errors.Is(err, ErrPairCodeCapacityReached) {
-		t.Fatalf("expected ErrPairCodeCapacityReached on 257th code, got %v", err)
-	}
-	noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	pResp, err := noRedir.Get(ts.URL + "/pair?code=" + firstCode)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pResp.Body.Close()
-	if pResp.StatusCode != http.StatusFound {
-		t.Fatalf("first pending pair code was evicted! got HTTP %d, want 302", pResp.StatusCode)
 	}
 }
 
@@ -332,151 +217,6 @@ func TestShouldAllowLoopbackBRC100Auth(t *testing.T) {
 	t.Setenv("NEKTAR_TRUST_PROXY", "1")
 	if ShouldAllowLoopbackBRC100Auth("127.0.0.1:18420", "", "", "", "", "") {
 		t.Fatal("NEKTAR_TRUST_PROXY=1 must disable loopback BRC-100 auth")
-	}
-}
-
-func TestLoopbackBRC100AuthFlowAndGuards(t *testing.T) {
-	// 1. Disabled by default: POST /v1/auth/brc100 returns 403 Forbidden.
-	lockedApp, _ := newTestAuthApp(t, Config{
-		APIToken:      "agent-tok-1",
-		OperatorToken: "op-tok-2",
-	})
-	lockedSrv := httptest.NewServer(lockedApp.Handler())
-	defer lockedSrv.Close()
-
-	reqLocked, _ := http.NewRequest(http.MethodPost, lockedSrv.URL+"/v1/auth/brc100", strings.NewReader(`{"auto":true}`))
-	reqLocked.Header.Set("Content-Type", "application/json")
-	reqLocked.Header.Set("Origin", lockedSrv.URL)
-	reqLocked.Header.Set("X-Nektar-CSRF", "1")
-	respLocked, err := lockedSrv.Client().Do(reqLocked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	respLocked.Body.Close()
-	if respLocked.StatusCode != http.StatusForbidden {
-		t.Fatalf("disabled loopback BRC-100 POST = %d, want 403", respLocked.StatusCode)
-	}
-
-	// 2. Enabled on bare-metal loopback: rejects proxied, cross-origin, missing Origin, and missing CSRF requests.
-	app, _ := newTestAuthApp(t, Config{
-		ListenAddr:         "127.0.0.1:18420",
-		APIToken:           "auto-agent-tok",
-		OperatorToken:      "auto-op-tok",
-		LoopbackBRC100Auth: true,
-	})
-	ts := httptest.NewServer(app.Handler())
-	defer ts.Close()
-
-	// Missing Origin (raw non-browser call) -> 403
-	reqNoOrigin, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"auto":true}`))
-	reqNoOrigin.Header.Set("Content-Type", "application/json")
-	reqNoOrigin.Header.Set("X-Nektar-CSRF", "1")
-	r1, err := ts.Client().Do(reqNoOrigin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r1.Body.Close()
-	if r1.StatusCode != http.StatusForbidden {
-		t.Fatalf("missing Origin POST /v1/auth/brc100 = %d, want 403", r1.StatusCode)
-	}
-
-	// Cross-origin -> 403
-	reqCross, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"auto":true}`))
-	reqCross.Header.Set("Content-Type", "application/json")
-	reqCross.Header.Set("Origin", "https://evil.example")
-	reqCross.Header.Set("Sec-Fetch-Site", "cross-site")
-	reqCross.Header.Set("X-Nektar-CSRF", "1")
-	r2, err := ts.Client().Do(reqCross)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r2.Body.Close()
-	if r2.StatusCode != http.StatusForbidden {
-		t.Fatalf("cross-origin POST /v1/auth/brc100 = %d, want 403", r2.StatusCode)
-	}
-
-	// Proxied X-Forwarded-For -> 403
-	reqProxy, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"auto":true}`))
-	reqProxy.Header.Set("Content-Type", "application/json")
-	reqProxy.Header.Set("Origin", ts.URL)
-	reqProxy.Header.Set("X-Nektar-CSRF", "1")
-	reqProxy.Header.Set("X-Forwarded-For", "203.0.113.5")
-	r3, err := ts.Client().Do(reqProxy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r3.Body.Close()
-	if r3.StatusCode != http.StatusForbidden {
-		t.Fatalf("proxied POST /v1/auth/brc100 = %d, want 403", r3.StatusCode)
-	}
-
-	// Missing X-Nektar-CSRF -> 403
-	reqNoCSRF, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"auto":true}`))
-	reqNoCSRF.Header.Set("Content-Type", "application/json")
-	reqNoCSRF.Header.Set("Origin", ts.URL)
-	r4, err := ts.Client().Do(reqNoCSRF)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r4.Body.Close()
-	if r4.StatusCode != http.StatusForbidden {
-		t.Fatalf("missing CSRF POST /v1/auth/brc100 = %d, want 403", r4.StatusCode)
-	}
-
-	// Non-BSV Desktop provider MUST be rejected with 400 Bad Request (only BSV Desktop is eligible).
-	reqBadProv, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"provider":"Metanet Desktop","auto":false}`))
-	reqBadProv.Header.Set("Content-Type", "application/json")
-	reqBadProv.Header.Set("Origin", ts.URL)
-	reqBadProv.Header.Set("Sec-Fetch-Site", "same-origin")
-	reqBadProv.Header.Set("X-Nektar-CSRF", "1")
-	rBadProv, err := ts.Client().Do(reqBadProv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rBadProv.Body.Close()
-	if rBadProv.StatusCode != http.StatusBadRequest {
-		t.Fatalf("unsupported provider POST /v1/auth/brc100 = %d, want 400", rBadProv.StatusCode)
-	}
-
-	// Valid same-origin loopback browser unlock -> 200 + opaque SameSite=Strict operator session cookie!
-	reqOK, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/auth/brc100", strings.NewReader(`{"auto":true}`))
-	reqOK.Header.Set("Content-Type", "application/json")
-	reqOK.Header.Set("Origin", ts.URL)
-	reqOK.Header.Set("Sec-Fetch-Site", "same-origin")
-	reqOK.Header.Set("X-Nektar-CSRF", "1")
-	rOK, err := ts.Client().Do(reqOK)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cookies := rOK.Cookies()
-	rOK.Body.Close()
-	if rOK.StatusCode != http.StatusOK || len(cookies) == 0 {
-		t.Fatalf("valid loopback POST /v1/auth/brc100 status=%d cookies=%+v", rOK.StatusCode, cookies)
-	}
-	if !strings.HasPrefix(cookies[0].Value, browserSessionPrefix) || cookies[0].SameSite != http.SameSiteStrictMode || !cookies[0].HttpOnly {
-		t.Fatalf("expected opaque HttpOnly SameSite=Strict nektar_session cookie, got %+v", cookies[0])
-	}
-
-	// Session cookie unlocks /state and operator /v1/policies cleanly!
-	reqState, _ := http.NewRequest(http.MethodGet, ts.URL+"/state", nil)
-	reqState.AddCookie(cookies[0])
-	stResp, err := ts.Client().Do(reqState)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stResp.Body.Close()
-	if stResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /state with BRC-100 loopback session = %d, want 200", stResp.StatusCode)
-	}
-	reqPol, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/policies", nil)
-	reqPol.AddCookie(cookies[0])
-	polResp, err := ts.Client().Do(reqPol)
-	if err != nil {
-		t.Fatal(err)
-	}
-	polResp.Body.Close()
-	if polResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /v1/policies with BRC-100 loopback session = %d, want 200", polResp.StatusCode)
 	}
 }
 

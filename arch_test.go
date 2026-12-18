@@ -304,7 +304,6 @@ func TestArchFileSizeRatchet(t *testing.T) {
 	legacyFileLineCeilings := map[string]int{
 		"cmd/nektar/gate_cmd.go":                   783,
 		"internal/memory/audit_bundle.go":          812,
-		"internal/memory/hub_offers_query.go":      775,
 		"internal/memory/keyring_eval.go":          870,
 		"internal/memory/lawbook.go":               1009,
 		"internal/memory/service_judge_law.go":     817,

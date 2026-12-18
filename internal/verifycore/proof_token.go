@@ -13,6 +13,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
@@ -31,7 +32,11 @@ const (
 // ErrProofTokenTooLarge is returned by EncodeProofHeaderToken when the compressed `nektarp1.*`
 // header token exceeds MaxProofHeaderTokenBytes (8 KiB). Callers should surface this explicitly
 // (e.g. via AdjudicateResult.ProofTokenError) instead of silently emitting an empty token.
-var ErrProofTokenTooLarge = errors.New("verifycore: proof header token exceeds 8 KiB limit")
+var (
+	ErrProofTokenTooLarge = errors.New("verifycore: proof header token exceeds 8 KiB limit")
+	ErrUntrustedJudge     = errors.New("verifycore: untrusted Judge issuer")
+	ErrVerdictNotProven   = errors.New("verifycore: adjudication verdict is not strict PROVEN")
+)
 
 // proofTokenWireV2 wraps a compact AuditBundle with a deduplicated BEEF pool so multi-citation
 // anchored bundles (where Citations, ChainTail, RevocationProofs, and AdjudicationAnchorBEEF
@@ -388,30 +393,47 @@ func VerifyProofHeaderToken(
 	if err != nil {
 		return nil, nil, err
 	}
+	ver, err := VerifyBundleForStrictGate(ctx, bundle, expectedIssuerPubHex, opts)
+	return bundle, ver, err
+}
+
+// VerifyBundleForStrictGate verifies an already-decoded AuditBundle for strict PROVEN proof-gate
+// admission: pinned Judge issuer public key (when non-empty), full offline AuditBundle verification,
+// strict PROVEN verdict, and non-redacted/non-attestation-only replay.
+func VerifyBundleForStrictGate(
+	ctx context.Context,
+	bundle *AuditBundle,
+	expectedIssuerPubHex string,
+	opts AuditVerifyOptions,
+) (*AuditBundleVerification, error) {
+	if bundle == nil {
+		return nil, errors.New("verifycore: nil AuditBundle")
+	}
 	if wantPub := strings.ToLower(strings.TrimSpace(expectedIssuerPubHex)); wantPub != "" {
 		if !strings.EqualFold(strings.TrimSpace(bundle.Receipt.IssuerPub), wantPub) {
-			return bundle, nil, fmt.Errorf("verifycore: untrusted Judge issuer %q (expected %q)", bundle.Receipt.IssuerPub, wantPub)
+			return nil, fmt.Errorf("%w: proof signed by %q, expected pinned Judge %q", ErrUntrustedJudge, bundle.Receipt.IssuerPub, expectedIssuerPubHex)
 		}
 	}
 	ver, err := VerifyAuditBundle(ctx, bundle, opts)
 	if err != nil {
-		return bundle, ver, fmt.Errorf("verifycore: offline AuditBundle verification error: %w", err)
+		return ver, fmt.Errorf("verifycore: offline AuditBundle verification error: %w", err)
 	}
 	if ver == nil || !ver.OK {
-		reason := "verification failed"
+		reason := "offline AuditBundle verification failed"
 		if ver != nil && ver.Reason != "" {
 			reason = ver.Reason
 		}
-		return bundle, ver, fmt.Errorf("verifycore: offline AuditBundle verification failed: %s", reason)
+		return ver, fmt.Errorf("verifycore: %s", reason)
 	}
-	if bundle.Adjudication == nil {
-		return bundle, ver, errors.New("verifycore: proof bundle missing AdjudicationTransition")
-	}
-	if bundle.Adjudication.Verdict != core.VerdictProven {
-		return bundle, ver, fmt.Errorf("verifycore: verdict is %s (require PROVEN)", bundle.Adjudication.Verdict)
+	if bundle.Adjudication == nil || bundle.Adjudication.Verdict != core.VerdictProven {
+		got := "NONE"
+		if bundle.Adjudication != nil {
+			got = string(bundle.Adjudication.Verdict)
+		}
+		return ver, fmt.Errorf("%w: adjudication verdict is %s (require PROVEN)", ErrVerdictNotProven, got)
 	}
 	if bundle.PartiallyRedacted || ver.AttestationOnly {
-		return bundle, ver, errors.New("verifycore: partially redacted or attestation-only bundle cannot satisfy strict PROVEN gate")
+		return ver, fmt.Errorf("%w: partially redacted or attestation-only bundle rejected by strict PROVEN gate", ErrVerdictNotProven)
 	}
-	return bundle, ver, nil
+	return ver, nil
 }

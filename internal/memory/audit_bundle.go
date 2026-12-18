@@ -27,10 +27,6 @@ type ExportAuditOptions struct {
 	DiscloseOnlyMe   bool // false (default) redacts raw Data on Level >= 80 Only Me citations, disclosing only MPE-proven cited claims + CiphertextSHA256
 }
 
-func (s *Service) collectAcceptedFragmentAtoms(_ string, _ int64, _ []byte) []string {
-	return nil
-}
-
 func (s *Service) resolveFragmentAuthorship(shard string, batchN int64, pb *contracts.ProofBundle) *contracts.AnchorAuthorship {
 	if auth := extractProofTailAuthorship(pb); auth != nil {
 		return auth
@@ -153,7 +149,6 @@ func (s *Service) buildAuditFragmentEvidence(ctx context.Context, ref reasoning.
 		TransitionHash:   f.TransitionHash,
 		Data:             plain,
 		Provenance:       f.Provenance,
-		AcceptedAtoms:    s.collectAcceptedFragmentAtoms(ref.Shard, ref.Seq, plain),
 		UnanchoredDraft:  unanchored,
 		Proof:            pb,
 		SponsoredProof:   sponsoredCNP,
@@ -537,7 +532,6 @@ func (s *Service) buildAuditAncestorEvidence(ctx context.Context, shard string, 
 		ev.RedactedPlaintext = true
 	} else {
 		ev.Data = f.Data
-		ev.AcceptedAtoms = s.collectAcceptedFragmentAtoms(shard, seq, f.Data)
 	}
 	return ev, nil
 }
@@ -731,7 +725,6 @@ func (s *Service) buildSnapshotFragmentEvidence(ctx context.Context, shard strin
 		}
 		if !ev.RedactedPlaintext {
 			ev.Data = plain
-			ev.AcceptedAtoms = s.collectAcceptedFragmentAtoms(f.Shard, f.Seq, plain)
 		}
 		out = append(out, ev)
 	}

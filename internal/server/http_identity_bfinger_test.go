@@ -70,20 +70,20 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 		t.Fatalf("expected predefined key-derived identity %q, got %+v", wantAcct, idResp.Identity)
 	}
 
-	// 2. GET /state exposes identity field for HeaderBar, WalletSheet, and Storefront.
-	req = httptest.NewRequest(http.MethodGet, "/state", nil)
+	// 2. GET /v1/status exposes headless identityPubKey & network state cleanly.
+	req = httptest.NewRequest(http.MethodGet, "/v1/status", nil)
 	req.Header.Set("Authorization", "Bearer agent-tok")
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /state status=%d", rec.Code)
+		t.Fatalf("GET /v1/status status=%d", rec.Code)
 	}
 	var stateResp map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &stateResp); err != nil {
-		t.Fatalf("decode /state: %v", err)
+		t.Fatalf("decode /v1/status: %v", err)
 	}
-	if _, hasIdentity := stateResp["identity"]; !hasIdentity {
-		t.Fatalf("GET /state missing identity field")
+	if _, hasIdentity := stateResp["identityPub"]; !hasIdentity {
+		t.Fatalf("GET /v1/status missing identityPub field: %+v", stateResp)
 	}
 
 	// 3. POST /v1/identity/bfinger rejects empty handle.

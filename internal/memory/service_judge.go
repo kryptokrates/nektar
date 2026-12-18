@@ -53,6 +53,12 @@ type Service struct {
 	ownerKRCache      map[string]cachedOwnerKeyRing
 	shardDomainsCache map[string][]string
 	shardCache        *compiledShardCache
+	writeStateMu      sync.Mutex
+	writeStates       map[string]*activeShardWriteState
+	adjChainMu        sync.RWMutex
+	adjChainCache     map[string][]core.AdjudicationTransition
+	clockCacheMu      sync.RWMutex
+	clockCache        map[string]cachedConsensusClock
 	anchorFlightMu    sync.Mutex
 	anchorInFlight    map[string]chan struct{}
 	paidCacheMu       sync.Mutex
@@ -203,6 +209,39 @@ type openPlaintextOpts struct {
 }
 
 func (s *Service) lockShard(shard string) func() { return s.LockShard(shard) }
+
+// AnchorShard delegates to the embedded memengine.Service.AnchorShard and invalidates
+// cached consensus-clock and adjudication-transition chain state for shard.
+func (s *Service) AnchorShard(ctx context.Context, shard string) (*store.BatchAnchor, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	batch, err := s.Service.AnchorShard(ctx, sh)
+	s.invalidateShardAnchorCaches(sh)
+	return batch, err
+}
+
+func (s *Service) invalidateShardAnchorCaches(shard string) {
+	if s == nil {
+		return
+	}
+	s.clockCacheMu.Lock()
+	if shard == "" {
+		clear(s.clockCache)
+	} else {
+		delete(s.clockCache, shard)
+	}
+	s.clockCacheMu.Unlock()
+
+	s.adjChainMu.Lock()
+	if shard == "" {
+		clear(s.adjChainCache)
+	} else {
+		delete(s.adjChainCache, shard)
+	}
+	s.adjChainMu.Unlock()
+}
 
 func (s *Service) openFragmentPlaintext(ctx context.Context, r store.FragmentRecord, opts openPlaintextOpts) ([]byte, bool) {
 	return s.OpenFragmentPlaintext(ctx, r, memengine.OpenPlaintextOpts{

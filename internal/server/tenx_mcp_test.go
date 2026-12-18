@@ -49,34 +49,32 @@ func TestNonceGuardedSpendApprovalAndKillSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. Calling _app_decide_approval without UI_CAP_TOKEN MUST fail closed!
+	// 2. Calling ExecDecideApproval without operator auth MUST fail closed!
 	if _, err := tb.ExecDecideApproval(ctx, DecideApprovalInput{
 		ApprovalID: "appr-10x-1",
 		Approve:    true,
 	}); err == nil {
-		t.Fatal("expected unauthenticated _app_decide_approval to be rejected")
+		t.Fatal("expected unauthenticated ExecDecideApproval to be rejected")
 	}
 
-	// 3. Valid capability token approves pending approval cleanly!
-	capTok := tb.MintUIApprovalCapabilityToken()
-	res, err := tb.ExecDecideApproval(ctx, DecideApprovalInput{
+	// 3. Verified operator context approves pending approval cleanly!
+	opCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsOperator: true})
+	res, err := tb.ExecDecideApproval(opCtx, DecideApprovalInput{
 		ApprovalID: "appr-10x-1",
 		Approve:    true,
-		UICapToken: capTok,
 	})
 	if err != nil || res["ok"] != true {
-		t.Fatalf("expected capability-token approval to succeed, got res=%+v err=%v", res, err)
+		t.Fatalf("expected operator approval to succeed, got res=%+v err=%v", res, err)
 	}
 	pending, err := db.ListPendingApprovals()
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("expected 0 pending approvals after approve, got %d err=%v", len(pending), err)
 	}
 
-	// 4. Capability token toggles SpendGuard kill switch & reflects in ExecWalletStatus + ExecListApprovals.
+	// 4. Verified operator toggles SpendGuard kill switch & reflects in ExecWalletStatus + ExecListApprovals.
 	engaged := true
-	if _, err := tb.ExecDecideApproval(ctx, DecideApprovalInput{
+	if _, err := tb.ExecDecideApproval(opCtx, DecideApprovalInput{
 		SetKillSwitch: &engaged,
-		UICapToken:    capTok,
 	}); err != nil {
 		t.Fatalf("SetKillSwitch(true): %v", err)
 	}

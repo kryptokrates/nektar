@@ -137,8 +137,6 @@ func (a *App) handleIdentityBfingerClaim(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("identity_updated")
-	a.BroadcastDashboardEvent("wallet_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"identity": a.buildBfingerIdentityState(),

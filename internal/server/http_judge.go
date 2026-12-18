@@ -150,7 +150,6 @@ func (a *App) handleLawBookImportZip(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	a.BroadcastDashboardEvent("lawbook_imported")
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -334,7 +333,6 @@ func (a *App) handleCommitPolicyDAG(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err)
 		return
 	}
-	a.BroadcastDashboardEvent("policy_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"policyRoot": dag.RootHex(),

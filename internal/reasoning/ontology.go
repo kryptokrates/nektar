@@ -320,28 +320,10 @@ func CheckABoxConsistency(facts []string, rules []string) (*ConsistencyReport, e
 }
 
 // CheckPrecompiledABoxConsistency evaluates pre-parsed ground facts against a pre-compiled ruleset
-// without re-parsing rules or re-running synthetic TBox class satisfiability.
+// using cone-of-influence slicing over conflict/violation heads without re-parsing rules or re-running
+// synthetic TBox class satisfiability.
 func CheckPrecompiledABoxConsistency(facts []PreparsedFact, prog *CompiledProgram) (*ConsistencyReport, error) {
-	derived, err := prog.evalAllPrecompiled(facts)
-	if err != nil {
-		return nil, err
-	}
-	rep := &ConsistencyReport{Consistent: true}
-	for atomStr := range derived {
-		switch {
-		case strings.HasPrefix(atomStr, "ontology_conflict("),
-			strings.HasPrefix(atomStr, "schema_violation("),
-			strings.HasPrefix(atomStr, "policy_conflict("):
-			rep.Conflicts = append(rep.Conflicts, atomStr)
-			rep.Consistent = false
-		case strings.HasPrefix(atomStr, "deontic_violation("):
-			rep.DeonticViolations = append(rep.DeonticViolations, atomStr)
-			rep.Consistent = false
-		}
-	}
-	sort.Strings(rep.Conflicts)
-	sort.Strings(rep.DeonticViolations)
-	return rep, nil
+	return prog.checkConsistencyPrecompiled(facts)
 }
 
 func checkOntologyConsistencyWithOpts(facts []string, rules []string, checkTBox bool) (*ConsistencyReport, error) {

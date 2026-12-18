@@ -282,6 +282,114 @@ func (p *CompiledProgram) sliceForGoals(goals []ast.Atom) (*goalSliceProgram, er
 	return res, nil
 }
 
+var consistencyHeadSymbolSet = map[string]bool{
+	"ontology_conflict": true,
+	"schema_violation":  true,
+	"policy_conflict":   true,
+	"deontic_violation": true,
+}
+
+func (p *CompiledProgram) checkConsistencyPrecompiled(facts []PreparsedFact) (*ConsistencyReport, error) {
+	if len(facts) > MaxMangleFacts {
+		return nil, fmt.Errorf("mangle: fact count %d exceeds max %d", len(facts), MaxMangleFacts)
+	}
+	if p != nil && p.hasExplicitBound {
+		derived, err := p.evalAllPrecompiled(facts)
+		if err != nil {
+			return nil, err
+		}
+		return buildConsistencyReportFromMap(derived), nil
+	}
+	rep := &ConsistencyReport{Consistent: true}
+	seenOut := make(map[string]bool)
+	recordConflictAtom := func(sym string, atomStr string) {
+		if seenOut[atomStr] {
+			return
+		}
+		seenOut[atomStr] = true
+		if sym == "deontic_violation" {
+			rep.DeonticViolations = append(rep.DeonticViolations, atomStr)
+		} else {
+			rep.Conflicts = append(rep.Conflicts, atomStr)
+		}
+		rep.Consistent = false
+	}
+
+	var seedGoals []ast.Atom
+	var targetSyms []ast.PredicateSym
+	if p != nil {
+		for sym := range p.rawClausesByHead {
+			if consistencyHeadSymbolSet[sym.Symbol] {
+				targetSyms = append(targetSyms, sym)
+				seedGoals = append(seedGoals, ast.Atom{Predicate: sym})
+			}
+		}
+		for _, inf := range p.inlineRuleFacts {
+			if consistencyHeadSymbolSet[inf.Predicate.Symbol] {
+				recordConflictAtom(inf.Predicate.Symbol, inf.String())
+			}
+		}
+	}
+	for i := range facts {
+		sym := facts[i].Atom.Predicate.Symbol
+		if consistencyHeadSymbolSet[sym] {
+			recordConflictAtom(sym, facts[i].Canonical)
+		}
+	}
+	if len(seedGoals) > 0 {
+		slice, err := p.sliceForGoals(seedGoals)
+		if err != nil {
+			return nil, err
+		}
+		if slice != nil && slice.info != nil && len(slice.info.Rules) > 0 {
+			fs := factstore.NewMultiIndexedInMemoryStore()
+			for i := range facts {
+				if slice.reachablePreds[facts[i].Atom.Predicate] {
+					fs.Add(facts[i].Atom)
+				}
+			}
+			for _, inf := range slice.inlineRuleFacts {
+				fs.Add(inf)
+			}
+			if err := engine.EvalProgram(slice.info, fs, engine.WithCreatedFactLimit(MaxMangleDerivedFacts)); err != nil {
+				return nil, fmt.Errorf("mangle: eval: %w", err)
+			}
+			for _, tsym := range targetSyms {
+				wild := make([]ast.BaseTerm, tsym.Arity)
+				for j := range wild {
+					wild[j] = ast.Variable{Symbol: "_"}
+				}
+				_ = fs.GetFacts(ast.Atom{Predicate: tsym, Args: wild}, func(a ast.Atom) error {
+					recordConflictAtom(tsym.Symbol, a.String())
+					return nil
+				})
+			}
+		}
+	}
+	sort.Strings(rep.Conflicts)
+	sort.Strings(rep.DeonticViolations)
+	return rep, nil
+}
+
+func buildConsistencyReportFromMap(derived map[string]bool) *ConsistencyReport {
+	rep := &ConsistencyReport{Consistent: true}
+	for atomStr := range derived {
+		switch {
+		case strings.HasPrefix(atomStr, "ontology_conflict("),
+			strings.HasPrefix(atomStr, "schema_violation("),
+			strings.HasPrefix(atomStr, "policy_conflict("):
+			rep.Conflicts = append(rep.Conflicts, atomStr)
+			rep.Consistent = false
+		case strings.HasPrefix(atomStr, "deontic_violation("):
+			rep.DeonticViolations = append(rep.DeonticViolations, atomStr)
+			rep.Consistent = false
+		}
+	}
+	sort.Strings(rep.Conflicts)
+	sort.Strings(rep.DeonticViolations)
+	return rep
+}
+
 // evalAllPrecompiled evaluates the entire CompiledProgram (all rules, e.g. for consistency checking).
 func (p *CompiledProgram) evalAllPrecompiled(facts []PreparsedFact) (map[string]bool, error) {
 	if len(facts) > MaxMangleFacts {

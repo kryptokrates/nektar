@@ -4,16 +4,17 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"strings"
+	"time"
+
+	"codeberg.org/TauCeti/mangle-go/ast"
+
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/render"
-	"strings"
-	"time"
 )
 
 // VerifyActiveKeyRingForCaller cryptographically verifies that `kr` is signed by this node's
@@ -124,41 +125,71 @@ func (s *Service) resolveAdjudicationAnchorWindow(shard string, atAnchor *int64)
 	return anc.N, maxSeq, pinnedSMT, nil
 }
 
+type cachedConsensusClock struct {
+	tsMS   int64
+	height int64
+	hdrHex string
+}
+
 // resolveAdjudicationConsensusClock derives Paper §12 consensus_time / consensus_height strictly from
 // SPV-settled BSV block headers (`HeaderTimeUnix * 1000`, enforcing `MedianTimePast * 1000` as a monotonic floor)
 // when anchored batches exist, falling back to explicitMS only for unanchored draft evaluations.
 func (s *Service) resolveAdjudicationConsensusClock(shard string, atAnchor int64, explicitMS int64) adjConsensusClock {
 	var tsMS, height int64
 	var hdrHex string
-	if anchors, err := s.db.ListAnchors(shard); err == nil && len(anchors) > 0 {
-		var mtpFloorSec int64
-		for _, a := range anchors {
-			if atAnchor >= 0 && a.N > atAnchor {
-				break
-			}
-			if a.BlockHeight > 0 {
-				height = a.BlockHeight
-			}
-			if len(a.BatchMetaJSON) > 0 {
-				var meta store.BatchAnchorMeta
-				if json.Unmarshal(a.BatchMetaJSON, &meta) == nil {
-					if meta.MedianTimePast > mtpFloorSec {
-						mtpFloorSec = meta.MedianTimePast
-					}
-					if meta.HeaderTimeUnix > 0 {
-						sec := max(meta.HeaderTimeUnix, mtpFloorSec)
-						tsMS = sec * 1000
-						if meta.BlockHeaderHex != "" && sec == meta.HeaderTimeUnix {
-							hdrHex = meta.BlockHeaderHex
-						} else {
-							hdrHex = ""
+	haveBase := false
+	if atAnchor < 0 && s != nil {
+		s.clockCacheMu.RLock()
+		if cached, ok := s.clockCache[shard]; ok {
+			tsMS = cached.tsMS
+			height = cached.height
+			hdrHex = cached.hdrHex
+			haveBase = true
+		}
+		s.clockCacheMu.RUnlock()
+	}
+	if !haveBase && s != nil && s.db != nil {
+		if anchors, err := s.db.ListAnchors(shard); err == nil && len(anchors) > 0 {
+			var mtpFloorSec int64
+			for _, a := range anchors {
+				if atAnchor >= 0 && a.N > atAnchor {
+					break
+				}
+				if a.BlockHeight > 0 {
+					height = a.BlockHeight
+				}
+				if len(a.BatchMetaJSON) > 0 {
+					var meta store.BatchAnchorMeta
+					if json.Unmarshal(a.BatchMetaJSON, &meta) == nil {
+						if meta.MedianTimePast > mtpFloorSec {
+							mtpFloorSec = meta.MedianTimePast
+						}
+						if meta.HeaderTimeUnix > 0 {
+							sec := max(meta.HeaderTimeUnix, mtpFloorSec)
+							tsMS = sec * 1000
+							if meta.BlockHeaderHex != "" && sec == meta.HeaderTimeUnix {
+								hdrHex = meta.BlockHeaderHex
+							} else {
+								hdrHex = ""
+							}
 						}
 					}
 				}
+				if tsMS <= 0 && a.CreatedAt > 0 {
+					tsMS = a.CreatedAt * 1000
+				}
 			}
-			if tsMS <= 0 && a.CreatedAt > 0 {
-				tsMS = a.CreatedAt * 1000
+		}
+		if atAnchor < 0 {
+			s.clockCacheMu.Lock()
+			if s.clockCache == nil {
+				s.clockCache = make(map[string]cachedConsensusClock, 16)
 			}
+			if len(s.clockCache) >= 128 {
+				clear(s.clockCache)
+			}
+			s.clockCache[shard] = cachedConsensusClock{tsMS: tsMS, height: height, hdrHex: hdrHex}
+			s.clockCacheMu.Unlock()
 		}
 	}
 	if explicitMS > 0 && hdrHex == "" {
@@ -248,8 +279,9 @@ func (s *Service) evaluateAdjudicationPolicy(
 	return princ, action, res, !allowed, pProof, polRoot, nil
 }
 
-func (s *Service) checkCitedFragmentsPolicyDenied(
+func (s *Service) checkCitedFragmentsPolicyDeniedWithSnapshot(
 	shard string,
+	snap *CompiledShardSnapshot,
 	step *reasoning.DerivationStep,
 	princ policy.Principal,
 	ctxAttrs map[string]string,
@@ -262,16 +294,31 @@ func (s *Service) checkCitedFragmentsPolicyDenied(
 		if ref.Seq <= 0 {
 			continue
 		}
-		rec, err := s.db.GetFragment(ref.Shard, ref.Seq)
-		if err != nil {
-			continue
-		}
-		res := policy.Resource{
-			Type:  "Fragment",
-			ID:    fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
-			Level: int64(rec.Level),
-			Shard: rec.Shard,
-			Class: rec.Class,
+		var res policy.Resource
+		if snap != nil && ref.Shard == snap.Shard {
+			tier, ok := snap.FactTierBySeq[ref.Seq]
+			if !ok {
+				continue
+			}
+			res = policy.Resource{
+				Type:  "Fragment",
+				ID:    fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
+				Level: int64(tier),
+				Shard: ref.Shard,
+				Class: ClassLawBookFact,
+			}
+		} else {
+			rec, err := s.db.GetFragment(ref.Shard, ref.Seq)
+			if err != nil {
+				continue
+			}
+			res = policy.Resource{
+				Type:  "Fragment",
+				ID:    fmt.Sprintf("%s#%d", ref.Shard, ref.Seq),
+				Level: int64(rec.Level),
+				Shard: rec.Shard,
+				Class: rec.Class,
+			}
 		}
 		if _, allowed, pErr := dag.EvaluateAndProveWithContext(princ, "read", res, ctxAttrs); pErr == nil && !allowed {
 			return true
@@ -281,7 +328,8 @@ func (s *Service) checkCitedFragmentsPolicyDenied(
 	return false
 }
 
-func computeAdjudicationDerivedTier(
+func computeAdjudicationDerivedTierWithSnapshot(
+	snap *CompiledShardSnapshot,
 	factRecs []SealedLawBookRecord,
 	ruleRecs []SealedLawBookRecord,
 	step *reasoning.DerivationStep,
@@ -289,13 +337,19 @@ func computeAdjudicationDerivedTier(
 	if step == nil {
 		return 0
 	}
-	factTierBySeq := make(map[int64]int, len(factRecs))
-	for _, r := range factRecs {
-		factTierBySeq[r.Seq] = r.Tier
-	}
-	ruleTierBySeq := make(map[int64]int, len(ruleRecs))
-	for _, r := range ruleRecs {
-		ruleTierBySeq[r.Seq] = r.Tier
+	var factTierBySeq, ruleTierBySeq map[int64]int
+	if snap != nil && snap.FactTierBySeq != nil && snap.RuleTierBySeq != nil {
+		factTierBySeq = snap.FactTierBySeq
+		ruleTierBySeq = snap.RuleTierBySeq
+	} else {
+		factTierBySeq = make(map[int64]int, len(factRecs))
+		for _, r := range factRecs {
+			factTierBySeq[r.Seq] = r.Tier
+		}
+		ruleTierBySeq = make(map[int64]int, len(ruleRecs))
+		for _, r := range ruleRecs {
+			ruleTierBySeq[r.Seq] = r.Tier
+		}
 	}
 	maxTier := 0
 	var walk func(st *reasoning.DerivationStep)
@@ -339,8 +393,9 @@ func computeAdjudicationDerivedTier(
 	return maxTier
 }
 
-func (s *Service) buildAdjudicationCausalityTrail(
+func (s *Service) buildAdjudicationCausalityTrailWithSnapshot(
 	shard string,
+	snap *CompiledShardSnapshot,
 	step *reasoning.DerivationStep,
 	delegations []reasoning.Delegation,
 	tr core.AdjudicationTransition,
@@ -354,7 +409,13 @@ func (s *Service) buildAdjudicationCausalityTrail(
 			if ref.Seq <= 0 {
 				continue
 			}
-			for _, e := range s.loadFragmentRefines(ref.Shard, ref.Seq) {
+			var edges []core.RefinementEdge
+			if snap != nil && ref.Shard == snap.Shard && snap.RefinesBySeq != nil {
+				edges = snap.RefinesBySeq[ref.Seq]
+			} else {
+				edges = s.loadFragmentRefines(ref.Shard, ref.Seq)
+			}
+			for _, e := range edges {
 				tSh := e.TargetShard
 				if tSh == "" {
 					tSh = ref.Shard
@@ -368,32 +429,10 @@ func (s *Service) buildAdjudicationCausalityTrail(
 	return trail
 }
 
-// autoProhibitionCandidates deterministically derives matching Tier-0 prohibition query atoms
-// when a caller omits ProhibitionQueryAtom on Adjudicate. Only rule heads explicitly present at
-// Tier 0 (L0 prohibition monotonicity) with exact matching predicate arity are returned.
-func autoProhibitionCandidates(queryAtom string, l0Rules []string) []string {
+func indexL0ForbidRuleHeads(l0Rules []string) map[string]bool {
 	if len(l0Rules) == 0 {
 		return nil
 	}
-	qAtom, ok := reasoning.ParseGroundFact(queryAtom)
-	if !ok {
-		return nil
-	}
-	pred := qAtom.Predicate.Symbol
-	arity := len(qAtom.Args)
-	if pred == "" || strings.HasPrefix(pred, "forbid") {
-		return nil
-	}
-
-	// Build exact arg list substring once from normalized queryAtom: "pred(a1, a2)" -> "(a1, a2)".
-	norm := qAtom.String()
-	openIdx := strings.IndexByte(norm, '(')
-	if openIdx < 0 {
-		return nil
-	}
-	argTail := norm[openIdx:]
-
-	// Collect Tier-0 rule heads starting with "forbid" indexed by "pred/arity".
 	l0Heads := make(map[string]bool)
 	for _, ruleSrc := range l0Rules {
 		for line := range strings.SplitSeq(ruleSrc, "\n") {
@@ -427,27 +466,55 @@ func autoProhibitionCandidates(queryAtom string, l0Rules []string) []string {
 	if len(l0Heads) == 0 {
 		return nil
 	}
+	return l0Heads
+}
 
-	candidatePreds := []string{"forbid_" + pred}
+func autoProhibitionCandidatesFromHeads(qAtom ast.Atom, normQuery string, l0Heads map[string]bool) []string {
+	if len(l0Heads) == 0 {
+		return nil
+	}
+	pred := qAtom.Predicate.Symbol
+	arity := len(qAtom.Args)
+	if pred == "" || strings.HasPrefix(pred, "forbid") {
+		return nil
+	}
+	openIdx := strings.IndexByte(normQuery, '(')
+	if openIdx < 0 {
+		return nil
+	}
+	argTail := normQuery[openIdx:]
+
+	candidatePreds := [3]string{"forbid_" + pred, "", "forbid"}
 	for _, pfx := range []string{"allow_", "can_", "permit_"} {
 		if strings.HasPrefix(pred, pfx) && len(pred) > len(pfx) {
-			candidatePreds = append(candidatePreds, "forbid_"+pred[len(pfx):])
+			candidatePreds[1] = "forbid_" + pred[len(pfx):]
+			break
 		}
 	}
-	candidatePreds = append(candidatePreds, "forbid")
-
-	seen := make(map[string]bool, len(candidatePreds))
-	out := make([]string, 0, len(candidatePreds))
-	for _, cp := range candidatePreds {
-		if seen[cp] {
+	var out []string
+	for i, cp := range candidatePreds {
+		if cp == "" || (i == 1 && cp == candidatePreds[0]) {
 			continue
 		}
-		seen[cp] = true
 		if l0Heads[fmt.Sprintf("%s/%d", cp, arity)] {
 			out = append(out, cp+argTail)
 		}
 	}
 	return out
+}
+
+// autoProhibitionCandidates deterministically derives matching Tier-0 prohibition query atoms
+// when a caller omits ProhibitionQueryAtom on Adjudicate. Only rule heads explicitly present at
+// Tier 0 (L0 prohibition monotonicity) with exact matching predicate arity are returned.
+func autoProhibitionCandidates(queryAtom string, l0Rules []string) []string {
+	if len(l0Rules) == 0 {
+		return nil
+	}
+	qAtom, ok := reasoning.ParseGroundFact(queryAtom)
+	if !ok {
+		return nil
+	}
+	return autoProhibitionCandidatesFromHeads(qAtom, qAtom.String(), indexL0ForbidRuleHeads(l0Rules))
 }
 
 func countTopLevelCSVArgs(s string) int {
@@ -486,221 +553,4 @@ func countTopLevelCSVArgs(s string) int {
 		}
 	}
 	return count
-}
-
-func computeAdjudicationOutputDigest(
-	verdict core.AdjudicationVerdict,
-	queryAtom, derivDigest string,
-	compiled *render.CompiledOutput,
-) string {
-	compiledDigest := ""
-	if compiled != nil {
-		compiledDigest = compiled.OutputDigest
-	}
-	return core.ToHex(core.DSHA256(core.Concat(
-		[]byte("nektar:adj-out:v2"),
-		core.Field([]byte(verdict)),
-		core.Field([]byte(queryAtom)),
-		core.Field([]byte(derivDigest)),
-		core.Field([]byte(compiledDigest)),
-	)))
-}
-
-func (s *Service) appendAdjudicationTransition(
-	ctx context.Context,
-	shard string,
-	tr core.AdjudicationTransition,
-	issuerPubHex string,
-) (core.AdjudicationTransition, error) {
-	unlock := s.lockShard(shard)
-	defer unlock()
-
-	var finalized core.AdjudicationTransition
-	_, err := s.db.AppendAdjudicationTransition(shard, func(nextSeq uint64, prevPostStateRoot string) (store.AdjudicationTransitionRow, error) {
-		cand := tr
-		cand.Seq = nextSeq
-		if nextSeq == 1 || strings.TrimSpace(prevPostStateRoot) == "" {
-			cand.PreStateRoot = strings.Repeat("0", 64)
-		} else {
-			cand.PreStateRoot = prevPostStateRoot
-		}
-		fin, fErr := core.FinalizeAdjudicationTransition(cand, issuerPubHex, func(digest32 []byte) ([]byte, error) {
-			return s.port.SignDigest(ctx, digest32)
-		})
-		if fErr != nil {
-			return store.AdjudicationTransitionRow{}, fErr
-		}
-		rawJSON, mErr := json.Marshal(fin)
-		if mErr != nil {
-			return store.AdjudicationTransitionRow{}, mErr
-		}
-		finalized = fin
-		return store.AdjudicationTransitionRow{
-			Shard:             shard,
-			Seq:               fin.Seq,
-			ID:                fin.ID,
-			PostStateRoot:     fin.PostStateRoot,
-			RevocationSMTRoot: fin.RevocationSMTRoot,
-			BodyJSON:          rawJSON,
-			CreatedAt:         fin.TimestampMS / 1000,
-		}, nil
-	})
-	if err != nil {
-		return core.AdjudicationTransition{}, fmt.Errorf("memory: persist adjudication transition: %w", err)
-	}
-	return finalized, nil
-}
-
-type adjReceiptSpec struct {
-	queryAtom     string
-	verdict       core.AdjudicationVerdict
-	step          *reasoning.DerivationStep
-	redactDeriv   bool
-	rulesRoot     string
-	polRoot       string
-	issuerPubHex  string
-	delegations   []reasoning.Delegation
-	zeroRetention bool
-}
-
-// PaidMeterAuditRecord is the privacy-preserving hash-only metering record written by Providers
-// under Zero-Retention Paid Mode (ZERO plaintext QueryAtom or QueryFacts persisted in Provider SQLite).
-type PaidMeterAuditRecord struct {
-	Shard            string                   `json:"shard"`
-	TransitionID     string                   `json:"transitionId"`
-	Verdict          core.AdjudicationVerdict `json:"verdict"`
-	QueryAtomSHA256  string                   `json:"queryAtomSha256"`
-	QueryFactsSHA256 string                   `json:"queryFactsSha256,omitempty"`
-	ABoxRoot         string                   `json:"aboxRoot"`
-	RulesRoot        string                   `json:"rulesRoot"`
-	PaidTxID         string                   `json:"paidTxid,omitempty"`
-	PaidSats         uint64                   `json:"paidSats,omitempty"`
-	TimestampMS      int64                    `json:"timestampMs"`
-}
-
-const (
-	kvPaidMeterAudit    = "verdictstore:paid_meter_audit:v1"
-	maxPaidMeterRecords = 2048
-)
-
-func (s *Service) recordPaidMeterAudit(shard, normQuery string, queryFacts []string, tr core.AdjudicationTransition, paidTxID string, paidSats uint64) {
-	if s == nil || s.db == nil {
-		return
-	}
-	factsHash := ""
-	if len(queryFacts) > 0 {
-		if raw, err := core.CanonicalJSON(queryFacts); err == nil {
-			factsHash = core.ToHex(core.SHA256(raw))
-		}
-	}
-	rec := PaidMeterAuditRecord{
-		Shard:            shard,
-		TransitionID:     tr.ID,
-		Verdict:          tr.Verdict,
-		QueryAtomSHA256:  core.ToHex(core.SHA256([]byte(normQuery))),
-		QueryFactsSHA256: factsHash,
-		ABoxRoot:         tr.ABoxRoot,
-		RulesRoot:        tr.RulesRoot,
-		PaidTxID:         paidTxID,
-		PaidSats:         paidSats,
-		TimestampMS:      tr.TimestampMS,
-	}
-	unlock := s.lockShard("__paid_meter__")
-	defer unlock()
-	var list []PaidMeterAuditRecord
-	_, _ = s.db.GetJSON(kvPaidMeterAudit, &list)
-	list = append(list, rec)
-	if len(list) > maxPaidMeterRecords {
-		list = list[len(list)-maxPaidMeterRecords:]
-	}
-	_ = s.db.SetJSON(kvPaidMeterAudit, list)
-}
-
-// ListPaidMeterAuditRecords returns hash-only metering records persisted under Zero-Retention Paid Mode.
-func (s *Service) ListPaidMeterAuditRecords() []PaidMeterAuditRecord {
-	if s == nil || s.db == nil {
-		return nil
-	}
-	var list []PaidMeterAuditRecord
-	_, _ = s.db.GetJSON(kvPaidMeterAudit, &list)
-	return list
-}
-
-func (s *Service) signDetachedAdjudicationReceipt(ctx context.Context, rcp *reasoning.Receipt) (string, error) {
-	if err := reasoning.VerifyDelegations(*rcp); err != nil {
-		return "", err
-	}
-	signPub, err := s.port.SigningPubKey(ctx)
-	if err != nil || signPub == nil {
-		if err == nil {
-			err = errors.New("nil signing public key")
-		}
-		return "", fmt.Errorf("memory: load receipt signing key: %w", err)
-	}
-	rcp.IssuerPub = hex.EncodeToString(signPub.Compressed())
-	signDigest, err := reasoning.ReceiptSignDigest(*rcp)
-	if err != nil {
-		return "", fmt.Errorf("memory: compute detached receipt sign digest: %w", err)
-	}
-	issuerSig, err := s.port.SignDigest(ctx, signDigest)
-	if err != nil || len(issuerSig) == 0 {
-		if err == nil {
-			err = errors.New("empty signature")
-		}
-		return "", fmt.Errorf("memory: sign detached receipt: %w", err)
-	}
-	rcp.IssuerSig = hex.EncodeToString(issuerSig)
-	rcpHash, err := reasoning.ReceiptHash(*rcp)
-	if err != nil {
-		return "", err
-	}
-	return reasoning.ReceiptToken(rcpHash)
-}
-
-func (s *Service) buildSignedAdjudicationReceipt(ctx context.Context, spec adjReceiptSpec) (reasoning.Receipt, string, error) {
-	var derivs []reasoning.DerivationStep
-	var cites []reasoning.FragmentRef
-	if spec.step != nil {
-		cites = collectCitedFactRefsFromStep(spec.step)
-		if !spec.redactDeriv {
-			derivs = []reasoning.DerivationStep{*spec.step}
-		}
-	}
-	checkRes := "verified"
-	if spec.verdict == core.VerdictUnprovable {
-		checkRes = "unverifiable"
-	}
-	rcpt := reasoning.Receipt{
-		Answer:             fmt.Sprintf("%s: %s", spec.verdict, spec.queryAtom),
-		FragmentRefs:       cites,
-		CheckResult:        checkRes,
-		ModelID:            reasoning.ModelIdentity{Provider: "nektar-robot-judge", Release: "mangle-go-deterministic"},
-		Timestamp:          time.Now().Unix(),
-		PolicyCommitHash:   spec.polRoot,
-		OntologyCommitHash: spec.rulesRoot,
-		Derivations:        derivs,
-		Delegations:        spec.delegations,
-		IssuerPub:          spec.issuerPubHex,
-		TruthNote:          reasoning.TruthNote,
-	}
-	if s.port != nil {
-		if n := core.NormalizeNetwork(s.port.Network()); n == "main" || n == "testnet" {
-			rcpt.Network = n
-		}
-	}
-	if spec.verdict == core.VerdictProven || (spec.verdict == core.VerdictDenied && spec.step != nil) {
-		rcpt.GroundingTier = "formal"
-	}
-	if spec.zeroRetention {
-		tok, err := s.signDetachedAdjudicationReceipt(ctx, &rcpt)
-		if err != nil {
-			return reasoning.Receipt{}, "", err
-		}
-		return rcpt, tok, nil
-	}
-	_, tok, _, err := s.signAndCommitReceipt(ctx, &rcpt, cites, false, nil)
-	if err != nil {
-		return reasoning.Receipt{}, "", err
-	}
-	return rcpt, tok, nil
 }

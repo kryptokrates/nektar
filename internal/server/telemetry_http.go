@@ -91,7 +91,6 @@ func (a *App) handleHubsProbe(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	snap := a.buildTelemetrySnapshot(ctx, true)
-	a.BroadcastDashboardEvent("telemetry_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"telemetry": snap,
@@ -125,7 +124,6 @@ func (a *App) handleHubSync(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "hub not found in catalog"})
 		return
 	}
-	a.BroadcastDashboardEvent("telemetry_updated")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"hub":       matched,

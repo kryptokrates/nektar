@@ -54,7 +54,7 @@ func newServerHardeningFixture(t *testing.T) (*App, *store.DB) {
 	return app, db
 }
 
-// TestAutomationKillSwitchEndpoint verifies POST /v1/automation/kill toggles SpendGuard and reflects in GET /state.
+// TestAutomationKillSwitchEndpoint verifies POST /v1/automation/kill toggles SpendGuard and reflects in GET /v1/status.
 func TestAutomationKillSwitchEndpoint(t *testing.T) {
 	app, _ := newServerHardeningFixture(t)
 	defer app.Close()
@@ -68,16 +68,15 @@ func TestAutomationKillSwitchEndpoint(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	stResp, err := http.Get(ts.URL + "/state")
+	stResp, err := http.Get(ts.URL + "/v1/status")
 	if err != nil || stResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /state failed: err=%v resp=%+v", err, stResp)
+		t.Fatalf("GET /v1/status failed: err=%v resp=%+v", err, stResp)
 	}
 	var st map[string]any
 	_ = json.NewDecoder(stResp.Body).Decode(&st)
 	stResp.Body.Close()
-	aut, _ := st["autonomy"].(map[string]any)
-	if aut["killSwitch"] != true {
-		t.Fatalf("expected autonomy.killSwitch=true after kill toggle, got %+v", aut)
+	if st["killSwitch"] != true {
+		t.Fatalf("expected killSwitch=true after kill toggle, got %+v", st)
 	}
 }
 

@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
@@ -342,8 +341,14 @@ func verifyIncomingProofHeader(
 	rawHeader, pinnedJudge string,
 	cfg Config,
 ) (*verifycore.AuditBundle, int, string, string) {
-	var bundle *verifycore.AuditBundle
-	var err error
+	opts := verifycore.AuditVerifyOptions{
+		OfflineStructural: true,
+		AllowUnanchored:   !cfg.RequireAnchored,
+	}
+	var (
+		bundle *verifycore.AuditBundle
+		err    error
+	)
 	if strings.HasPrefix(rawHeader, reasoning.ReceiptTokenPrefix) {
 		if cfg.ResolveReceiptToken == nil {
 			return nil, http.StatusForbidden, "ERR_PROOF_INVALID",
@@ -353,42 +358,19 @@ func verifyIncomingProofHeader(
 		if err != nil || bundle == nil {
 			return nil, http.StatusForbidden, "ERR_PROOF_INVALID", fmt.Sprintf("resolve nektarr1 receipt: %v", err)
 		}
+		_, err = verifycore.VerifyBundleForStrictGate(ctx, bundle, pinnedJudge, opts)
 	} else {
-		bundle, err = verifycore.DecodeProofHeaderToken(rawHeader)
-		if err != nil {
+		bundle, _, err = verifycore.VerifyProofHeaderToken(ctx, rawHeader, pinnedJudge, opts)
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, verifycore.ErrUntrustedJudge):
+			return nil, http.StatusForbidden, "ERR_UNTRUSTED_JUDGE", err.Error()
+		case errors.Is(err, verifycore.ErrVerdictNotProven):
+			return nil, http.StatusForbidden, "ERR_VERDICT_NOT_PROVEN", err.Error()
+		default:
 			return nil, http.StatusForbidden, "ERR_PROOF_INVALID", err.Error()
 		}
-	}
-
-	if !strings.EqualFold(strings.TrimSpace(bundle.Receipt.IssuerPub), pinnedJudge) {
-		return nil, http.StatusForbidden, "ERR_UNTRUSTED_JUDGE",
-			fmt.Sprintf("proof signed by %q, expected pinned Judge %q", bundle.Receipt.IssuerPub, pinnedJudge)
-	}
-	ver, vErr := verifycore.VerifyAuditBundle(ctx, bundle, verifycore.AuditVerifyOptions{
-		OfflineStructural: true,
-		AllowUnanchored:   !cfg.RequireAnchored,
-	})
-	if vErr != nil {
-		return nil, http.StatusForbidden, "ERR_PROOF_INVALID", vErr.Error()
-	}
-	if ver == nil || !ver.OK {
-		reason := "offline AuditBundle verification failed"
-		if ver != nil && ver.Reason != "" {
-			reason = ver.Reason
-		}
-		return nil, http.StatusForbidden, "ERR_PROOF_INVALID", reason
-	}
-	if bundle.Adjudication == nil || bundle.Adjudication.Verdict != core.VerdictProven {
-		got := "NONE"
-		if bundle.Adjudication != nil {
-			got = string(bundle.Adjudication.Verdict)
-		}
-		return nil, http.StatusForbidden, "ERR_VERDICT_NOT_PROVEN",
-			fmt.Sprintf("adjudication verdict is %s (require PROVEN)", got)
-	}
-	if bundle.PartiallyRedacted || ver.AttestationOnly {
-		return nil, http.StatusForbidden, "ERR_VERDICT_NOT_PROVEN",
-			"partially redacted or attestation-only bundle rejected by strict PROVEN gate"
 	}
 	return bundle, 0, "", ""
 }

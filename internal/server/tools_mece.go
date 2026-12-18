@@ -33,7 +33,6 @@ type MCPNodeInput struct {
 	ApprovalID      string `json:"approvalId,omitempty" jsonschema:"Approval ID"`
 	Approve         bool   `json:"approve,omitempty" jsonschema:"Approve or deny"`
 	SetKillSwitch   *bool  `json:"setKillSwitch,omitempty" jsonschema:"Toggle KILL switch"`
-	UICapToken      string `json:"uiCapToken,omitempty" jsonschema:"UI capability token"`
 }
 
 type MCPSecurityInput struct {
@@ -87,21 +86,18 @@ func (tb *Toolbox) ExecNodeMECE(ctx context.Context, in MCPNodeInput) (any, erro
 		return tb.ExecListApprovals(ctx)
 	case "switchnetwork":
 		return tb.ExecSwitchNetwork(ctx, SwitchNetworkInput{
-			Network:    in.Network,
-			UICapToken: in.UICapToken,
+			Network: in.Network,
 		})
 	case "updatespendguard":
 		return tb.ExecUpdateSpendGuard(ctx, UpdateSpendGuardInput{
 			MaxPerDaySats:   in.MaxPerDaySats,
 			MaxFeePerTxSats: in.MaxFeePerTxSats,
-			UICapToken:      in.UICapToken,
 		})
 	case "decideapproval":
 		return tb.ExecDecideApproval(ctx, DecideApprovalInput{
 			ApprovalID:    in.ApprovalID,
 			Approve:       in.Approve,
 			SetKillSwitch: in.SetKillSwitch,
-			UICapToken:    in.UICapToken,
 		})
 	default:
 		return nil, fmt.Errorf("node: unknown action %q (want status|fund|doctor|approvals)", in.Action)

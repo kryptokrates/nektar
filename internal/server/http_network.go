@@ -19,19 +19,17 @@ import (
 	"github.com/kryptokrates/nektar-core/store"
 )
 
-// SwitchNetworkInput configures an atomic 1-toggle profile switch (`POST /v1/network/switch` or MCP `_app_switch_network`).
+// SwitchNetworkInput configures an atomic 1-toggle profile switch (`POST /v1/network/switch`).
 type SwitchNetworkInput struct {
-	Network    string `json:"network"`
-	Confirm    string `json:"confirm,omitempty"`
-	Start      *bool  `json:"start,omitempty"` // default true outside isolated tests: spawn target daemon & re-dock
-	UICapToken string `json:"uiCapToken,omitempty"`
+	Network string `json:"network"`
+	Confirm string `json:"confirm,omitempty"`
+	Start   *bool  `json:"start,omitempty"` // default true outside isolated tests: spawn target daemon & re-dock
 }
 
-// UpdateSpendGuardInput updates live SpendGuard caps (`POST /v1/wallet/spendguard` or MCP `_app_update_spendguard`).
+// UpdateSpendGuardInput updates live SpendGuard caps (`POST /v1/wallet/spendguard`).
 type UpdateSpendGuardInput struct {
 	MaxPerDaySats   uint64 `json:"maxPerDaySats"`
 	MaxFeePerTxSats uint64 `json:"maxFeePerTxSats"`
-	UICapToken      string `json:"uiCapToken,omitempty"`
 }
 
 func (a *App) registerNetworkRoutes(mux *http.ServeMux) {
@@ -156,7 +154,7 @@ func (tb *Toolbox) BuildNetworkProfile(ctx context.Context) map[string]any {
 }
 
 func (tb *Toolbox) ExecSwitchNetwork(ctx context.Context, in SwitchNetworkInput) (map[string]any, error) {
-	if err := tb.verifyUIOrOperatorAuth(ctx, in.UICapToken); err != nil {
+	if err := tb.requireOperatorCallerAuth(ctx); err != nil {
 		return nil, err
 	}
 	raw := strings.ToLower(strings.TrimSpace(in.Network))
@@ -278,7 +276,7 @@ func restoreSpendGuardLimitsFromKV(mem *memory.Service) {
 }
 
 func (tb *Toolbox) ExecUpdateSpendGuard(ctx context.Context, in UpdateSpendGuardInput) (map[string]any, error) {
-	if err := tb.verifyUIOrOperatorAuth(ctx, in.UICapToken); err != nil {
+	if err := tb.requireOperatorCallerAuth(ctx); err != nil {
 		return nil, err
 	}
 	if tb.mem == nil || tb.mem.Chain() == nil || tb.mem.Chain().SpendGuard() == nil {
@@ -332,7 +330,6 @@ func (a *App) handleNetworkSwitch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("network_switched")
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -351,6 +348,5 @@ func (a *App) handleUpdateSpendGuard(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	a.BroadcastDashboardEvent("wallet_updated")
 	writeJSON(w, http.StatusOK, res)
 }

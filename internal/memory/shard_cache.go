@@ -10,6 +10,8 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"golang.org/x/sync/singleflight"
 
+	"codeberg.org/TauCeti/mangle-go/ast"
+
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -46,11 +48,19 @@ type CompiledShardSnapshot struct {
 	FactsByTier       map[int][]string
 	FactEntriesByTier map[int][]core.ABoxEntry
 	CommittedFacts    []reasoning.CommittedFact
+	PreparsedFacts    []reasoning.PreparsedFact
 	FactSeqs          []int64
+	AssertionsBySeq   map[int64][]core.CanonicalAssertion
+	PlainBySeq        map[int64][]byte
+	FactTierBySeq     map[int64]int
+	RuleTierBySeq     map[int64]int
+	RefinesBySeq      map[int64][]core.RefinementEdge
 	RulesByTier       map[int][]string
 	CommittedRules    []reasoning.CommittedRule
+	PrecompiledRules  *reasoning.CompiledProgram
 	RuleSeqs          []int64
 	BridgeRuleSet     map[string]bool
+	L0ForbidHeads     map[string]bool
 	BaseABoxIndex     *core.ShardABoxIndex
 	BaseRulesDAG      *reasoning.TieredRulesDAG
 	UnlockedTiers     []int
@@ -153,6 +163,7 @@ func (s *Service) InvalidateCompiledShardCache(shard string) {
 	if s.shardCache != nil {
 		s.shardCache.invalidate(sh)
 	}
+	s.invalidateShardAnchorCaches(sh)
 	s.ownerKRMu.Lock()
 	if sh == "" {
 		clear(s.shardDomainsCache)
@@ -318,6 +329,14 @@ func compileKeylessShardSnapshot(
 	if err != nil {
 		return nil, fmt.Errorf("memory: compile unlocked TieredRulesDAG: %w", err)
 	}
+	precompiledProg, err := reasoning.CompileCommittedRules(committedRules)
+	if err != nil {
+		return nil, fmt.Errorf("memory: precompile unlocked Mangle rules: %w", err)
+	}
+	ruleTierBySeq := make(map[int64]int, len(evalRuleRecs))
+	for _, r := range evalRuleRecs {
+		ruleTierBySeq[r.Seq] = r.Tier
+	}
 	return &CompiledShardSnapshot{
 		Shard:             shard,
 		ClearanceRoot:     kr.ClearanceRoot,
@@ -327,11 +346,19 @@ func compileKeylessShardSnapshot(
 		FactsByTier:       uf.byTier,
 		FactEntriesByTier: uf.entriesByTier,
 		CommittedFacts:    uf.committed,
+		PreparsedFacts:    reasoning.PreparseCommittedFacts(uf.committed),
 		FactSeqs:          uf.seqs,
+		AssertionsBySeq:   uf.assertionsBySeq,
+		PlainBySeq:        uf.plainBySeq,
+		FactTierBySeq:     uf.tierBySeq,
+		RuleTierBySeq:     ruleTierBySeq,
+		RefinesBySeq:      uf.refinesBySeq,
 		RulesByTier:       rulesByTier,
 		CommittedRules:    committedRules,
+		PrecompiledRules:  precompiledProg,
 		RuleSeqs:          ruleSeqs,
 		BridgeRuleSet:     bridgeSet,
+		L0ForbidHeads:     indexL0ForbidRuleHeads(rulesByTier[0]),
 		BaseABoxIndex:     aboxIdx,
 		BaseRulesDAG:      rulesDAG,
 		UnlockedTiers:     collectUnlockedTiers(uf.byTier, rulesByTier),
@@ -367,8 +394,13 @@ func EvaluateCompiledSnapshotSinglePass(
 	}
 	normQuery := qAtom.String()
 
-	// Normalize non-empty extra public facts once.
-	normExtra := make([]string, 0, len(extraPublicFacts))
+	// Normalize non-empty extra public facts once (retaining parsed ast.Atom to avoid re-parsing).
+	type extraParsedFact struct {
+		atom ast.Atom
+		norm string
+	}
+	normExtra := make([]extraParsedFact, 0, len(extraPublicFacts))
+	normExtraStrs := make([]string, 0, len(extraPublicFacts))
 	for _, pubFact := range extraPublicFacts {
 		clean := strings.TrimSpace(pubFact)
 		if clean == "" {
@@ -378,17 +410,22 @@ func EvaluateCompiledSnapshotSinglePass(
 		if !okFact {
 			return nil, fmt.Errorf("memory: invalid extra public fact %q", clean)
 		}
-		normExtra = append(normExtra, parsed.String())
+		ns := parsed.String()
+		normExtra = append(normExtra, extraParsedFact{atom: parsed, norm: ns})
+		normExtraStrs = append(normExtraStrs, ns)
 	}
 
 	// Capacity-isolated clones so concurrent requests NEVER alias or mutate cached backing arrays!
 	factsByTier := snap.FactsByTier
-	committedFacts := snap.CommittedFacts
+	factCount := len(snap.CommittedFacts)
+	evalPreparsed := snap.PreparsedFacts
 	aboxIdx := snap.BaseABoxIndex
 	rulesByTier := snap.RulesByTier
 	committedRules := snap.CommittedRules
+	evalProg := snap.PrecompiledRules
 	rulesDAG := snap.BaseRulesDAG
 	unlockedTiers := snap.UnlockedTiers
+	l0ForbidHeads := snap.L0ForbidHeads
 
 	if len(normExtra) > 0 {
 		factsByTier = make(map[int][]string, len(snap.FactsByTier)+1)
@@ -402,41 +439,43 @@ func EvaluateCompiledSnapshotSinglePass(
 		t0Facts := make([]string, len(baseT0), len(baseT0)+len(normExtra))
 		copy(t0Facts, baseT0)
 
-		entriesByTier := make(map[int][]core.ABoxEntry, len(snap.FactEntriesByTier)+1)
-		for t, list := range snap.FactEntriesByTier {
-			if t == 0 {
-				continue
-			}
-			entriesByTier[t] = list
-		}
 		baseE0 := snap.FactEntriesByTier[0]
 		t0Entries := make([]core.ABoxEntry, len(baseE0), len(baseE0)+len(normExtra))
 		copy(t0Entries, baseE0)
 
-		cf := make([]reasoning.CommittedFact, len(snap.CommittedFacts), len(snap.CommittedFacts)+len(normExtra))
-		copy(cf, snap.CommittedFacts)
+		pf := make([]reasoning.PreparsedFact, len(snap.PreparsedFacts), len(snap.PreparsedFacts)+len(normExtra))
+		copy(pf, snap.PreparsedFacts)
+		seenExtra := make(map[string]bool, len(normExtra))
 
-		for _, norm := range normExtra {
-			t0Facts = append(t0Facts, norm)
-			t0Entries = append(t0Entries, buildABoxEntryForAtom(0, norm, ""))
-			cf = append(cf, reasoning.CommittedFact{
-				Atom: norm,
-				Ref:  reasoning.FragmentRef{Shard: snap.Shard, Seq: 0},
-			})
+		for _, item := range normExtra {
+			t0Facts = append(t0Facts, item.norm)
+			t0Entries = append(t0Entries, buildABoxEntryForAtom(0, item.norm, ""))
+			factCount++
+			if !seenExtra[item.norm] {
+				seenExtra[item.norm] = true
+				cfMeta := reasoning.CommittedFact{
+					Atom: item.norm,
+					Ref:  reasoning.FragmentRef{Shard: snap.Shard, Seq: 0},
+				}
+				pf = append(pf, reasoning.PreparsedFact{
+					Atom:      item.atom,
+					Canonical: item.norm,
+					Meta:      cfMeta,
+				})
+			}
 		}
 		factsByTier[0] = t0Facts
-		entriesByTier[0] = t0Entries
-		committedFacts = cf
+		evalPreparsed = pf
 
 		var err error
-		aboxIdx, err = core.BuildShardABoxIndex(entriesByTier)
+		aboxIdx, err = core.OverlayTierABoxIndex(snap.BaseABoxIndex, 0, t0Entries)
 		if err != nil {
 			return nil, fmt.Errorf("memory: build overlay ABox index: %w", err)
 		}
 
 		// Only recompile TieredRulesDAG if ephemeral facts introduced a brand-new temporal bridge rule.
 		var newBridges []string
-		for _, br := range reasoning.BuiltinTemporalBridgeRulesForFacts(normExtra) {
+		for _, br := range reasoning.BuiltinTemporalBridgeRulesForFacts(normExtraStrs) {
 			if !snap.BridgeRuleSet[br] {
 				newBridges = append(newBridges, br)
 			}
@@ -470,8 +509,15 @@ func EvaluateCompiledSnapshotSinglePass(
 			if err != nil {
 				return nil, fmt.Errorf("memory: compile overlay TieredRulesDAG: %w", err)
 			}
+			evalProg, err = reasoning.CompileCommittedRules(committedRules)
+			if err != nil {
+				return nil, fmt.Errorf("memory: compile overlay Mangle rules: %w", err)
+			}
+			l0ForbidHeads = indexL0ForbidRuleHeads(t0Rules)
 		}
-		unlockedTiers = collectUnlockedTiers(factsByTier, rulesByTier)
+		if len(snap.FactsByTier[0]) == 0 && len(snap.RulesByTier[0]) == 0 {
+			unlockedTiers = collectUnlockedTiers(factsByTier, rulesByTier)
+		}
 	}
 
 	// Build exact ordered goal list: primary query + explicit or auto-matched Tier-0 prohibitions.
@@ -482,8 +528,8 @@ func EvaluateCompiledSnapshotSinglePass(
 			return nil, fmt.Errorf("memory: evaluate prohibition query %q: invalid formal query atom", pq)
 		}
 		prohibGoals = []string{pqAtom.String()}
-	} else if len(rulesByTier[0]) > 0 {
-		prohibGoals = autoProhibitionCandidates(normQuery, rulesByTier[0])
+	} else if len(l0ForbidHeads) > 0 {
+		prohibGoals = autoProhibitionCandidatesFromHeads(qAtom, normQuery, l0ForbidHeads)
 	}
 
 	allGoals := make([]string, 0, 1+len(prohibGoals))
@@ -494,7 +540,7 @@ func EvaluateCompiledSnapshotSinglePass(
 	var proofs map[string]*reasoning.DerivationStep
 	if !polDenied {
 		var err error
-		proofs, err = reasoning.EntailsManyWithProof(committedFacts, committedRules, allGoals)
+		proofs, err = reasoning.EntailsPrecompiledManyWithProof(evalPreparsed, evalProg, allGoals)
 		if err != nil {
 			return nil, fmt.Errorf("memory: formal evaluation error: %w", err)
 		}
@@ -516,7 +562,7 @@ func EvaluateCompiledSnapshotSinglePass(
 		DerivationDigest:     queryDigest,
 		ClearanceRoot:        snap.ClearanceRoot,
 		UnlockedTiers:        unlockedTiers,
-		UnlockedFactCount:    len(committedFacts),
+		UnlockedFactCount:    factCount,
 		UnlockedRuleCount:    len(committedRules),
 		RulesDAG:             rulesDAG,
 		ABoxIndex:            aboxIdx,

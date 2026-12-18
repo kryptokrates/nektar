@@ -1,10 +1,10 @@
 # Nektar Complete Agent & Operator Manual
 
 > Read this first: Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`) — always use the latest official release (see `CHANGELOG.md` in each repository for release history):
-> 1. **`nektar-memory`** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, Claude, Cursor, Codex, Gemini).
+> 1. **`nektar-memory`** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, Claude, Cursor, Codex, Gemini) and Obsidian vaults.
 > 2. **`nektar`** — Deterministic Rule Engine ("Robot Judge"), tool blocker, 2-of-2 spend vaults, offline receipt verifier, and Hub server.
 >
-> Everything works locally and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
+> Everything works locally as headless daemons and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
 
 ---
 
@@ -38,16 +38,21 @@ hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable &
   > Private note or sensitive detail that stays encrypted at rest.
   ```
 
-### Playbook B — Give Claude Code, Cursor, Codex, or Gemini encrypted memory
+### Playbook B — Use with an Obsidian vault, Claude Code, Cursor, Codex, or Gemini
 ```sh
-# 1. Start the local memory companion (default http://127.0.0.1:18422)
+# 1. Watch or sync an Obsidian vault / Markdown folder (indexes [[wikilinks]], #tags, and > [!LOCK] blocks)
+nektar-memory watch ~/Obsidian/MyVault
+
+# 2. Start the headless local memory daemon (default http://127.0.0.1:18422) & connect AI editors (<20 ms hooks)
 nektar-memory serve
+nektar-memory dock apply -clients claude,cursor,codex,gemini
 
-# 2. Connect MCP + lifecycle hooks to local AI apps in one command
-nektar-memory dock status
-nektar-memory dock apply -clients claude,cursor,codex
+# 3. Search notes + 1-hop [[wikilinks]] + auto-captured coding sessions together, or audit vault hygiene offline
+nektar-memory ask "how did we fix the auth timeout"
+nektar-memory sessions list
+nektar-memory brain consolidate -dir ~/Obsidian/MyVault
 
-# 3. Optional: sync encrypted notes over private nektar:// Git remotes (no GitHub required)
+# 4. Optional: sync encrypted notes over private nektar:// Git remotes (no GitHub required)
 nektar-memory remote-install
 git remote add nektar nektar://my-brain
 git push nektar main
@@ -140,9 +145,9 @@ Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exa
 
 ## 4. Complete CLI, MCP, REST & Environment Reference
 
-### Local Ports & Profiles
-- `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--network memory` (100% offline). Optional commercial Law Book / paid verdict CLI: `nektar store catalog|publish|order|complete`.
-- `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Browser visits to `:18422/` redirect cleanly to `http://127.0.0.1:18420/brain`.
+### Local Ports & Profiles (100% Headless)
+- `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--offline` / `--network memory` (100% offline). Optional commercial Law Book / paid verdict CLI: `nektar store catalog|publish|order|complete`.
+- `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Both `nektar` and `nektar-memory` are headless JSON & MCP daemons (`GET /` returns a `"mode": "headless"` JSON descriptor).
 
 ### MCP Tools — Rule Engine (`nektar`, `:18420/mcp` or stdio)
 Default `"judge"` profile (5 tools):
@@ -159,10 +164,10 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 
 ### MCP Tools — AI Memory Companion (`nektar-memory`, `:18422/mcp` or `nektar-memory mcp`)
 1. `remember` — Save Markdown notes or structured blocks into Git-versioned Spaces (auto-encrypts `> [!LOCK]`, protects owner boundaries).
-2. `recall` — Fast local FTS5 + lexical search (~10 ms) respecting locked vaults.
+2. `recall` — Fast local FTS5 + lexical search (~10 ms) respecting locked vaults, with optional `includeGraph` (1-hop `[[wikilinks]]`/backlinks) and `includeSessions`.
 3. `groundedAnswer` — Citation-grounded answer carrying a verifiable `nektarr1.*` receipt and honest TruthNote.
 4. `verify` — Offline verification of note receipts or signed memory `.zip` archives.
-5. `memory` — Inspect Spaces, Git history, branches, merges, timestamps, and ~400-token session boot summaries.
+5. `memory` — Inspect Spaces, Git history, branches, merges, timestamps, ~400-token session boot summaries, passive coding `sessions` (`promote_session`), `graph`/`backlinks`, and zero-LLM `consolidate`.
 6. `ilang` — 100% offline SHA-256-pinned MIT iLang v5.0 lookup, validator, and `f_v5` evaluator.
 
 ### Core HTTP REST Endpoints (`:18420` & `:18422`)
@@ -191,8 +196,8 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 
 ### Repository Map (Zero-CGO Pure Go)
 - **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
-- **`github.com/kryptokrates/nektar-memory`:** Universal encrypted Markdown memory daemon, CLI, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
-- **`github.com/kryptokrates/nektar`:** Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/memory`, `internal/verdictstore`, `internal/server`), 5-tab Svelte 5 Console, `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
+- **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted Markdown memory daemon, CLI (`watch`, `sync`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
+- **`github.com/kryptokrates/nektar`:** Headless Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/memory`, `internal/verdictstore`, `internal/server`), standalone browser verifier `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
 
 ### Plain-English to Protocol Mapping
 - **Rule Book** -> `Law Book` (`internal/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).

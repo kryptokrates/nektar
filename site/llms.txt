@@ -1,18 +1,18 @@
 # Nektar — Verifiable Rules, Spend Limits & Encrypted Memory for AI Agents
 
-> Nektar gives AI agents local-first encrypted Markdown memory, hard safety rules & spending limits outside the LLM, and tamper-proof receipts anyone can verify offline. Free to start with zero wallet setup (automatic 0-sat timestamping with 2-hub Mainnet failover).
+> Nektar gives AI agents local-first Markdown memory (including Obsidian vaults), hard safety rules & spending limits outside the LLM, and tamper-proof receipts anyone can verify offline. 100% headless, free to start, and zero wallet setup required (automatic 0-sat timestamping with 2-hub Mainnet failover).
 
 ## Pick the Right Tool in 10 Seconds
 
-- **Want encrypted Markdown memory for Hermes, Claude, Cursor, or Codex?**
+- **Want local Markdown memory for Obsidian, Hermes, Claude Code, Cursor, Codex, or Gemini?**
   Use **`nektar-memory`** — https://github.com/kryptokrates/nektar-memory
   - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory`
-  - Fast local ~10 ms search, `> [!LOCK]` encrypted private blocks, Secret Doors (`bsecret://`), private Git sync (`nektar://`), automatic 0-sat timestamping.
+  - Obsidian vault watcher (`nektar-memory watch`), ~10 ms search, `[[wikilink]]` graph (`recall -graph`), `<20 ms` coding-session capture (`ask` / `sessions`), zero-LLM `brain consolidate`, `> [!LOCK]` encrypted blocks, Secret Doors (`bsecret://`), and private Git sync (`nektar://`).
 - **Want hard AI safety rules, tool blockers, 2-of-2 spend limits, or offline verdict receipts?**
   Use **`nektar`** — https://github.com/kryptokrates/nektar
   - macOS / Linux: `curl -fsSL https://nektar.run/install.sh | sh`
   - Windows: `irm https://nektar.run/install.ps1 | iex`
-  - Runs locally on `http://127.0.0.1:18420` (5-tab dashboard + 5-tool MCP server).
+  - Runs locally as a headless daemon on `http://127.0.0.1:18420` (REST API + 5-tool MCP server).
 - **Want to host your own timestamp & sync Hub for a team or the public?**
   Use `nektar hub up --domain overlay.example.com` or the OpenTofu IaC templates in `deploy/iac/{hetzner,gcp}` of https://github.com/kryptokrates/nektar.
 - **Building in Go on the shared verifiable storage/wallet/crypto layer?**
@@ -28,7 +28,7 @@
 
 - [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Plain-English playbooks, full CLI/MCP/REST reference, Hub Operator guide, and technical glossary
 - [Full Mirror (llms-full.txt)](https://nektar.run/llms-full.txt): Byte-identical mirror of `llm.txt`
-- [Plain-English Web Docs](https://nektar.run/docs): Searchable (`Ctrl+K`) command cards with collapsible technical details and glossary
+- [Plain-English Help & Docs](https://nektar.run/docs): Obsidian-style guides and searchable (`Ctrl+K`) command reference
 - [Offline Browser Verifier](https://nektar.run/verify): Drop any `.receipt.json` or signed `.zip` archive to verify 100% locally in your browser (nothing is uploaded)
 
 ## Honesty Rule

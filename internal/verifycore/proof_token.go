@@ -245,6 +245,16 @@ func restoreBeefPoolFromWire(w *proofTokenWireV2) (*AuditBundle, error) {
 	return b, nil
 }
 
+var (
+	flateBestWriterPool = sync.Pool{
+		New: func() any {
+			zw, _ := flate.NewWriter(io.Discard, flate.BestCompression)
+			return zw
+		},
+	}
+	flateReaderPool sync.Pool
+)
+
 // EncodeProofHeaderToken encodes a standalone AuditBundle into a self-contained `nektarp1.*`
 // HTTP header token using Go stdlib `compress/flate` + BEEF deduplication, enforcing the default
 // 8 KiB Nginx/Cloudflare single-header ceiling (`MaxProofHeaderTokenBytes`).
@@ -273,17 +283,19 @@ func EncodeProofHeaderTokenWithLimit(b *AuditBundle, maxBytes int) (string, erro
 		return "", fmt.Errorf("verifycore: marshal compact AuditBundle: %w", err)
 	}
 	var buf bytes.Buffer
-	zw, err := flate.NewWriter(&buf, flate.BestCompression)
-	if err != nil {
-		return "", err
-	}
+	buf.Grow(min(len(raw), maxBytes))
+	zw := flateBestWriterPool.Get().(*flate.Writer)
+	zw.Reset(&buf)
 	if _, err := zw.Write(raw); err != nil {
 		_ = zw.Close()
+		flateBestWriterPool.Put(zw)
 		return "", err
 	}
 	if err := zw.Close(); err != nil {
+		flateBestWriterPool.Put(zw)
 		return "", err
 	}
+	flateBestWriterPool.Put(zw)
 	tok := ProofHeaderTokenPrefix + base64.RawURLEncoding.EncodeToString(buf.Bytes())
 	if len(tok) > maxBytes {
 		return "", fmt.Errorf("%w (%d > %d bytes)", ErrProofTokenTooLarge, len(tok), maxBytes)
@@ -302,16 +314,13 @@ func DecodeProofHeaderToken(token string) (*AuditBundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Support both deduplicated wire v2 envelopes (`{"w":2,"b":{...},"p":[...]}`) and direct AuditBundle JSON.
-	var peek struct {
-		WireVersion int `json:"w"`
-	}
-	if err := json.Unmarshal(rawJSON, &peek); err == nil && peek.WireVersion == 2 {
+	// Support both deduplicated wire v2 envelopes (`{"w":2,"b":{...},"p":[...]}`) and direct AuditBundle JSON
+	// without double-unmarshaling the entire payload.
+	if bytes.Contains(rawJSON, []byte(`"w":`)) || bytes.Contains(rawJSON, []byte(`"w" :`)) {
 		var w proofTokenWireV2
-		if err := json.Unmarshal(rawJSON, &w); err != nil {
-			return nil, fmt.Errorf("verifycore: decode proof token wire v2: %w", err)
+		if err := json.Unmarshal(rawJSON, &w); err == nil && w.WireVersion == 2 && w.Bundle != nil {
+			return restoreBeefPoolFromWire(&w)
 		}
-		return restoreBeefPoolFromWire(&w)
 	}
 	var b AuditBundle
 	if err := json.Unmarshal(rawJSON, &b); err != nil {
@@ -330,9 +339,19 @@ func decodeProofTokenRawJSON(clean string) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("verifycore: invalid base64url in nektarp1 token: %w", err)
 		}
-		zr := flate.NewReader(bytes.NewReader(compressed))
-		defer func() { _ = zr.Close() }()
+		var zr io.ReadCloser
+		if pooled := flateReaderPool.Get(); pooled != nil {
+			rc := pooled.(io.ReadCloser)
+			if err := rc.(flate.Resetter).Reset(bytes.NewReader(compressed), nil); err == nil {
+				zr = rc
+			}
+		}
+		if zr == nil {
+			zr = flate.NewReader(bytes.NewReader(compressed))
+		}
 		out, err := io.ReadAll(io.LimitReader(zr, MaxProofTokenDecompressedBytes+1))
+		_ = zr.Close()
+		flateReaderPool.Put(zr)
 		if err != nil {
 			return nil, fmt.Errorf("verifycore: inflate nektarp1 token: %w", err)
 		}

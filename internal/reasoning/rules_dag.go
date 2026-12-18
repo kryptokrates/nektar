@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"codeberg.org/TauCeti/mangle-go/analysis"
 	"codeberg.org/TauCeti/mangle-go/ast"
@@ -52,6 +53,12 @@ type TieredRulesDAG struct {
 	InclusionsByHash map[string]RuleInclusionProof
 	TopLeaves        [][]byte
 	TopRoot          []byte
+	topTree          *core.MerkleTree
+
+	parsedEntries []ruleClauseEntry
+	depOnce       sync.Once
+	clausesByHead map[string][]ruleClauseEntry
+	idbPreds      map[string]bool
 }
 
 func computeRulesDAGRuleLeaf(tier, idx int, ruleHash string) []byte {
@@ -130,12 +137,14 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 	sort.Ints(tierOrder)
 
 	var combined parse.SourceUnit
+	var parsedEntries []ruleClauseEntry
 	normByTier := make(map[int][]string, len(tierOrder))
 	totalRules := 0
 
 	for _, tier := range tierOrder {
 		seen := make(map[string]bool)
 		var normRules []string
+		clausesByNorm := make(map[string][]ast.Clause, len(rulesByTier[tier]))
 		for _, r := range rulesByTier[tier] {
 			norm, u, err := normalizeHornRuleClause(r)
 			if err != nil {
@@ -150,6 +159,7 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 			}
 			seen[rh] = true
 			normRules = append(normRules, norm)
+			clausesByNorm[norm] = u.Clauses
 			combined.Clauses = append(combined.Clauses, u.Clauses...)
 			combined.Decls = append(combined.Decls, u.Decls...)
 			totalRules++
@@ -159,6 +169,13 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 		}
 		sort.Strings(normRules)
 		normByTier[tier] = normRules
+		for _, nr := range normRules {
+			for _, cl := range clausesByNorm[nr] {
+				if len(cl.Premises) > 0 {
+					parsedEntries = append(parsedEntries, ruleClauseEntry{tier: tier, clause: cl})
+				}
+			}
+		}
 	}
 
 	if len(combined.Clauses) > 0 {
@@ -211,7 +228,7 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 			}
 			rulesRoot = tree.Root
 			for i, cr := range committed {
-				mp, pErr := core.ComputeMerkleProof(leaves, i)
+				mp, pErr := tree.Proof(i)
 				if pErr != nil {
 					return nil, pErr
 				}
@@ -234,11 +251,13 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 	}
 
 	topRoot := make([]byte, 32)
+	var topTree *core.MerkleTree
 	if len(topLeaves) > 0 {
 		tr, err := core.BuildTree(topLeaves)
 		if err != nil {
 			return nil, fmt.Errorf("rulesdag: build top tree: %w", err)
 		}
+		topTree = tr
 		topRoot = tr.Root
 	}
 
@@ -251,6 +270,8 @@ func CompileTieredRulesDAG(rulesByTier map[int][]string) (*TieredRulesDAG, error
 		InclusionsByHash: inclusions,
 		TopLeaves:        topLeaves,
 		TopRoot:          topRoot,
+		topTree:          topTree,
+		parsedEntries:    parsedEntries,
 	}, nil
 }
 
@@ -271,7 +292,13 @@ func (d *TieredRulesDAG) ProveTierCompleteness(tier int) (*TierRulesProof, error
 	if idx >= len(d.TierOrder) || d.TierOrder[idx] != tier {
 		return nil, fmt.Errorf("rulesdag: tier %d not committed", tier)
 	}
-	mp, err := core.ComputeMerkleProof(d.TopLeaves, idx)
+	var mp *core.MerkleProof
+	var err error
+	if d.topTree != nil {
+		mp, err = d.topTree.Proof(idx)
+	} else {
+		mp, err = core.ComputeMerkleProof(d.TopLeaves, idx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -367,37 +394,88 @@ type ruleClauseEntry struct {
 	clause ast.Clause
 }
 
+func (d *TieredRulesDAG) ensureClauseIndex() (map[string][]ruleClauseEntry, map[string]bool) {
+	if d == nil {
+		return buildClausesWithBuiltins(nil)
+	}
+	d.depOnce.Do(func() {
+		d.clausesByHead, d.idbPreds = buildClausesWithBuiltins(d)
+	})
+	return d.clausesByHead, d.idbPreds
+}
+
 func (d *TieredRulesDAG) collectAllClausesWithBuiltins() (map[string][]ruleClauseEntry, map[string]bool) {
-	byHead := make(map[string][]ruleClauseEntry)
-	idbPreds := make(map[string]bool)
-	addRuleStr := func(tier int, rt string) {
-		s := strings.TrimSpace(rt)
-		if s == "" {
-			return
-		}
-		if !strings.HasSuffix(s, ".") {
-			s += "."
-		}
-		u, err := parse.Unit(strings.NewReader(s + "\n"))
-		if err != nil {
-			return
-		}
-		for _, cl := range u.Clauses {
-			if len(cl.Premises) == 0 {
+	return d.ensureClauseIndex()
+}
+
+var (
+	builtinRuleClausesOnce sync.Once
+	cachedBuiltinClauses   []ruleClauseEntry
+)
+
+func getBuiltinRuleClauses() []ruleClauseEntry {
+	builtinRuleClausesOnce.Do(func() {
+		for _, br := range BuiltinLawBookRules() {
+			s := strings.TrimSpace(br)
+			if s == "" {
 				continue
 			}
-			hs := cl.Head.Predicate.Symbol
-			idbPreds[hs] = true
-			byHead[hs] = append(byHead[hs], ruleClauseEntry{tier: tier, clause: cl})
+			if !strings.HasSuffix(s, ".") {
+				s += "."
+			}
+			u, err := parse.Unit(strings.NewReader(s + "\n"))
+			if err != nil {
+				continue
+			}
+			for _, cl := range u.Clauses {
+				if len(cl.Premises) > 0 {
+					cachedBuiltinClauses = append(cachedBuiltinClauses, ruleClauseEntry{tier: 0, clause: cl})
+				}
+			}
 		}
+	})
+	return cachedBuiltinClauses
+}
+
+func buildClausesWithBuiltins(d *TieredRulesDAG) (map[string][]ruleClauseEntry, map[string]bool) {
+	byHead := make(map[string][]ruleClauseEntry, 24)
+	idbPreds := make(map[string]bool, 24)
+	for _, entry := range getBuiltinRuleClauses() {
+		hs := entry.clause.Head.Predicate.Symbol
+		idbPreds[hs] = true
+		byHead[hs] = append(byHead[hs], entry)
 	}
-	for _, br := range BuiltinLawBookRules() {
-		addRuleStr(0, br)
+	if d == nil {
+		return byHead, idbPreds
 	}
-	if d != nil {
-		for _, tier := range d.TierOrder {
-			for _, rt := range d.RulesByTier[tier] {
-				addRuleStr(tier, rt)
+	if len(d.parsedEntries) > 0 {
+		for _, entry := range d.parsedEntries {
+			hs := entry.clause.Head.Predicate.Symbol
+			idbPreds[hs] = true
+			byHead[hs] = append(byHead[hs], entry)
+		}
+		return byHead, idbPreds
+	}
+	for _, tier := range d.TierOrder {
+		for _, rt := range d.RulesByTier[tier] {
+			s := strings.TrimSpace(rt)
+			if s == "" {
+				continue
+			}
+			if !strings.HasSuffix(s, ".") {
+				s += "."
+			}
+			u, err := parse.Unit(strings.NewReader(s + "\n"))
+			if err != nil {
+				continue
+			}
+			for _, cl := range u.Clauses {
+				if len(cl.Premises) == 0 {
+					continue
+				}
+				hs := cl.Head.Predicate.Symbol
+				idbPreds[hs] = true
+				byHead[hs] = append(byHead[hs], ruleClauseEntry{tier: tier, clause: cl})
 			}
 		}
 	}

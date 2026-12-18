@@ -265,7 +265,7 @@ func (ps *proofSearcher) matchAllPremises(
 			}
 			return
 		}
-		for _, cand := range ps.derivedByPred[predKey(p.Predicate)] {
+		for _, cand := range ps.candidatesForPremise(p, env) {
 			nextEnv := cloneEnv(env)
 			if !unifyAtom(p, cand, nextEnv) {
 				continue
@@ -278,7 +278,7 @@ func (ps *proofSearcher) matchAllPremises(
 		}
 	case ast.NegAtom:
 		inst, ok := substituteAtom(p.Atom, env)
-		if !ok || ps.derivedMap[inst.String()] {
+		if !ok || ps.hasDerived(inst) {
 			return
 		}
 		ps.matchAllPremises(premises, idx+1, env, append(acc, DerivationNode{Atom: inst.String(), Negated: true}), visiting, depth, out)

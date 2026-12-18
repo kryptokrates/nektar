@@ -162,11 +162,15 @@
           workers.main = w;
           return w;
         }
-        function call(msg) {
+        function call(msg, transfer) {
           const id = ++seq;
           return new Promise((resolve, reject) => {
             pending.set(id, { resolve, reject });
-            getWorker().postMessage({ id, ...msg });
+            if (transfer && transfer.length > 0) {
+              getWorker().postMessage({ id, ...msg }, transfer);
+            } else {
+              getWorker().postMessage({ id, ...msg });
+            }
           });
         }
         const warm = () => { call({ warm: true }).catch(() => {}); };
@@ -344,11 +348,8 @@
             setStatus('warn', 'Checking signed .zip archive…');
             resMeta.textContent = 'Running offline browser verifier…';
             try {
-              const b64 = bytesToBase64(await f.arrayBuffer());
-              let r = await call({ lawBookBase64: b64, queryAtom: '' });
-              if (!r || (!r.ok && String(r.reason || '').includes('format'))) {
-                r = await call({ archiveBase64: b64 });
-              }
+              const buf = await f.arrayBuffer();
+              const r = await call({ zipBuffer: buf, queryAtom: '' }, [buf]);
               renderArchive(r, f.name);
             } catch (err) {
               setStatus('bad', 'Verifier failed to load');

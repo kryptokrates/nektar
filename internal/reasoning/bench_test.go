@@ -2,6 +2,7 @@ package reasoning
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 )
 
@@ -90,6 +91,50 @@ func BenchmarkEntailsManyWithProof_1000Facts(b *testing.B) {
 			b.Fatalf("unexpected result: out=%v err=%v", out, err)
 		}
 	}
+}
+
+func BenchmarkEntailsPrecompiledManyWithProof_1000Facts(b *testing.B) {
+	facts, rules, _, goals := buildBenchFactsAndRules(500)
+	prog, err := CompileCommittedRules(rules)
+	if err != nil {
+		b.Fatal(err)
+	}
+	preparsed := PreparseCommittedFacts(facts)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out, err := EntailsPrecompiledManyWithProof(preparsed, prog, goals)
+		if err != nil || out[goals[0]] == nil {
+			b.Fatalf("unexpected result: out=%v err=%v", out, err)
+		}
+	}
+}
+
+func TestCompiledProgramConcurrentRaceSafety(t *testing.T) {
+	facts, rules, _, goals := buildBenchFactsAndRules(80)
+	prog, err := CompileCommittedRules(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preparsed := PreparseCommittedFacts(facts)
+	var wg sync.WaitGroup
+	for g := range 16 {
+		wg.Go(func() {
+			q := fmt.Sprintf(`can_spend("agent-%d","eur",%d)`, g+1, 1000+((g+1)%4000))
+			for range 10 {
+				out, qErr := EntailsPrecompiledManyWithProof(preparsed, prog, []string{q, goals[1]})
+				if qErr != nil {
+					t.Errorf("concurrent eval err: %v", qErr)
+					return
+				}
+				if (g+1)%7 != 0 && (g+1) != 13 && out[q] == nil {
+					t.Errorf("expected PROVEN for %s", q)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func BenchmarkCompileTieredRulesDAG_23Rules(b *testing.B) {

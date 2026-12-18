@@ -431,16 +431,41 @@ func verifyCompleteABoxTierSet(bundle *AuditBundle) ([]int, error) {
 	return tiers, nil
 }
 
+var (
+	verifiedRulesDAGMu    sync.RWMutex
+	verifiedRulesDAGCache = make(map[string]*reasoning.TieredRulesDAG, 64)
+)
+
 func buildVerifiedBundleRulesDAG(bundle *AuditBundle) (*reasoning.TieredRulesDAG, map[int]bool, error) {
 	byTier := make(map[int][]string, len(bundle.TierRulesProofs))
 	verifiedTiers := make(map[int]bool, len(bundle.TierRulesProofs))
+	var keyBuilder strings.Builder
+	keyBuilder.WriteString(strings.ToLower(strings.TrimSpace(bundle.RulesRoot)))
 	for _, tp := range bundle.TierRulesProofs {
 		byTier[tp.Commitment.Tier] = append([]string(nil), tp.Rules...)
 		verifiedTiers[tp.Commitment.Tier] = true
+		fmt.Fprintf(&keyBuilder, "|%d:%d:%s", tp.Commitment.Tier, len(tp.Rules), strings.ToLower(strings.TrimSpace(tp.Commitment.TierRootHex)))
+	}
+	cacheKey := keyBuilder.String()
+	if bundle.RulesRoot != "" {
+		verifiedRulesDAGMu.RLock()
+		cached := verifiedRulesDAGCache[cacheKey]
+		verifiedRulesDAGMu.RUnlock()
+		if cached != nil {
+			return cached, verifiedTiers, nil
+		}
 	}
 	dag, err := reasoning.CompileTieredRulesDAG(byTier)
 	if err != nil {
 		return nil, nil, fmt.Errorf("AuditBundle compile verified TierRulesProofs: %w", err)
+	}
+	if bundle.RulesRoot != "" {
+		verifiedRulesDAGMu.Lock()
+		if len(verifiedRulesDAGCache) >= 128 {
+			clear(verifiedRulesDAGCache)
+		}
+		verifiedRulesDAGCache[cacheKey] = dag
+		verifiedRulesDAGMu.Unlock()
 	}
 	return dag, verifiedTiers, nil
 }

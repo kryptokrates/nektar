@@ -309,38 +309,20 @@ func FinalizeAxiom(ax OntologyAxiom) (OntologyAxiom, []string, error) {
 // CheckOntologyConsistency evaluates facts + rules and detects any ontology_conflict(...)
 // or deontic_violation(...) derivations, plus unsatisfiable TBox classes (C ⊑ ⊥) via synthetic witnesses (§§7-8).
 func CheckOntologyConsistency(facts []string, rules []string) (*ConsistencyReport, error) {
-	if len(rules) > MaxMangleRules {
-		return nil, fmt.Errorf("mangle: rule count %d exceeds max %d", len(rules), MaxMangleRules)
-	}
-	var b strings.Builder
-	writeBuiltinOntologyDecls(&b)
-	factCount := 0
-	for _, f := range facts {
-		atom, ok := ParseGroundFact(f)
-		if !ok {
-			continue
-		}
-		factCount++
-		if factCount > MaxMangleFacts {
-			return nil, fmt.Errorf("mangle: ground fact count exceeds max %d", MaxMangleFacts)
-		}
-		b.WriteString(atom.String())
-		b.WriteString(".\n")
-	}
-	var normRules []string
-	for _, r := range rules {
-		r = strings.TrimSpace(r)
-		if r == "" {
-			continue
-		}
-		if !strings.HasSuffix(r, ".") {
-			r += "."
-		}
-		normRules = append(normRules, r)
-		b.WriteString(r)
-		b.WriteByte('\n')
-	}
-	derived, err := EvalDatalog(b.String())
+	return checkOntologyConsistencyWithOpts(facts, rules, true)
+}
+
+// CheckABoxConsistency evaluates active ABox facts against rules (checking ontology_conflict,
+// schema_violation, policy_conflict, and deontic_violation) while skipping synthetic TBox class
+// satisfiability re-proving when zero TBox rules were added or modified.
+func CheckABoxConsistency(facts []string, rules []string) (*ConsistencyReport, error) {
+	return checkOntologyConsistencyWithOpts(facts, rules, false)
+}
+
+// CheckPrecompiledABoxConsistency evaluates pre-parsed ground facts against a pre-compiled ruleset
+// without re-parsing rules or re-running synthetic TBox class satisfiability.
+func CheckPrecompiledABoxConsistency(facts []PreparsedFact, prog *CompiledProgram) (*ConsistencyReport, error) {
+	derived, err := prog.evalAllPrecompiled(facts)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +339,47 @@ func CheckOntologyConsistency(facts []string, rules []string) (*ConsistencyRepor
 			rep.Consistent = false
 		}
 	}
-	if len(normRules) > 0 {
+	sort.Strings(rep.Conflicts)
+	sort.Strings(rep.DeonticViolations)
+	return rep, nil
+}
+
+func checkOntologyConsistencyWithOpts(facts []string, rules []string, checkTBox bool) (*ConsistencyReport, error) {
+	if len(rules) > MaxMangleRules {
+		return nil, fmt.Errorf("mangle: rule count %d exceeds max %d", len(rules), MaxMangleRules)
+	}
+	cfacts := make([]CommittedFact, 0, len(facts))
+	for _, f := range facts {
+		if strings.TrimSpace(f) != "" {
+			cfacts = append(cfacts, CommittedFact{Atom: f})
+		}
+	}
+	preparsed := PreparseCommittedFacts(cfacts)
+	if len(preparsed) > MaxMangleFacts {
+		return nil, fmt.Errorf("mangle: ground fact count exceeds max %d", MaxMangleFacts)
+	}
+	var normRules []string
+	crules := make([]CommittedRule, 0, len(rules))
+	for _, r := range rules {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		if !strings.HasSuffix(r, ".") {
+			r += "."
+		}
+		normRules = append(normRules, r)
+		crules = append(crules, CommittedRule{RuleText: r, RuleHash: ComputeRuleHash(r)})
+	}
+	prog, err := CompileCommittedRules(crules)
+	if err != nil {
+		return nil, err
+	}
+	rep, err := CheckPrecompiledABoxConsistency(preparsed, prog)
+	if err != nil {
+		return nil, err
+	}
+	if checkTBox && len(normRules) > 0 {
 		tboxConflicts, tErr := checkTBoxClassSatisfiability(normRules)
 		if tErr != nil {
 			return nil, tErr
@@ -365,10 +387,9 @@ func CheckOntologyConsistency(facts []string, rules []string) (*ConsistencyRepor
 		if len(tboxConflicts) > 0 {
 			rep.Conflicts = append(rep.Conflicts, tboxConflicts...)
 			rep.Consistent = false
+			sort.Strings(rep.Conflicts)
 		}
 	}
-	sort.Strings(rep.Conflicts)
-	sort.Strings(rep.DeonticViolations)
 	return rep, nil
 }
 

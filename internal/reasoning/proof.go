@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"codeberg.org/TauCeti/mangle-go/ast"
+	"codeberg.org/TauCeti/mangle-go/factstore"
 	"codeberg.org/TauCeti/mangle-go/parse"
 )
 
@@ -48,96 +49,12 @@ func EntailsManyWithProof(facts []CommittedFact, rules []CommittedRule, goalLite
 	if len(goalLiterals) == 0 {
 		return map[string]*DerivationStep{}, nil
 	}
-	parsedGoals := make([]ast.Atom, 0, len(goalLiterals))
-	seenGoals := make(map[string]bool, len(goalLiterals))
-	for _, gl := range goalLiterals {
-		clean := strings.TrimSuffix(strings.TrimSpace(gl), ".")
-		if clean == "" {
-			continue
-		}
-		goalAtom, err := parse.Atom(clean)
-		if err != nil {
-			return nil, fmt.Errorf("mangle: invalid goal %q: %w", gl, err)
-		}
-		if err := ValidateDeterministicMangleAtom(goalAtom); err != nil {
-			return nil, err
-		}
-		gs := goalAtom.String()
-		if !seenGoals[gs] {
-			seenGoals[gs] = true
-			parsedGoals = append(parsedGoals, goalAtom)
-		}
-	}
-	if len(parsedGoals) == 0 {
-		return map[string]*DerivationStep{}, nil
-	}
-
-	baseByAtom, factStrings := collectBaseFacts(facts)
-	parsedRules, ruleStrings, err := parseCommittedRules(rules)
+	prog, err := CompileCommittedRules(rules)
 	if err != nil {
 		return nil, err
 	}
-
-	derivedMap, err := evalFactsAndRules(factStrings, ruleStrings)
-	if err != nil {
-		return nil, err
-	}
-
-	out := make(map[string]*DerivationStep, len(parsedGoals))
-	var prover *proofSearcher
-	for _, goalAtom := range parsedGoals {
-		goalStr := goalAtom.String()
-		if !derivedMap[goalStr] {
-			continue
-		}
-		// If goal is directly an ABox fact, return a direct identity witness step.
-		if bf, ok := baseByAtom[goalStr]; ok {
-			refCopy := bf.Ref
-			out[goalStr] = &DerivationStep{
-				DerivedAtom: goalStr,
-				RuleHash:    "abox:direct",
-				Premises: []DerivationNode{{
-					Atom:    goalStr,
-					FactRef: &refCopy,
-					FactHDP: bf.HDP,
-				}},
-			}
-			continue
-		}
-		if prover == nil {
-			prover = &proofSearcher{
-				baseByAtom:    baseByAtom,
-				parsedRules:   parsedRules,
-				derivedMap:    derivedMap,
-				derivedByPred: indexDerivedAtomsByPred(derivedMap),
-				memo:          make(map[string]*DerivationNode),
-			}
-		}
-		rootNode, ok := prover.prove(goalAtom, make(map[string]bool), 0)
-		if ok && rootNode != nil && rootNode.Step != nil {
-			out[goalStr] = rootNode.Step
-		}
-	}
-	return out, nil
-}
-
-func collectBaseFacts(facts []CommittedFact) (map[string]CommittedFact, []string) {
-	baseByAtom := make(map[string]CommittedFact, len(facts))
-	factStrings := make([]string, 0, len(facts))
-	for _, cf := range facts {
-		atom, ok := ParseGroundFact(cf.Atom)
-		if !ok {
-			continue
-		}
-		key := atom.String()
-		if _, exists := baseByAtom[key]; !exists {
-			cp := cf
-			cp.Atom = key
-			baseByAtom[key] = cp
-			factStrings = append(factStrings, key)
-		}
-	}
-	return baseByAtom, factStrings
+	preparsed := PreparseCommittedFacts(facts)
+	return EntailsPrecompiledManyWithProof(preparsed, prog, goalLiterals)
 }
 
 func isGroundAtomHead(a ast.Atom) bool {
@@ -147,42 +64,6 @@ func isGroundAtomHead(a ast.Atom) bool {
 		}
 	}
 	return true
-}
-
-func parseCommittedRules(rules []CommittedRule) ([]parsedCommittedRule, []string, error) {
-	var parsedRules []parsedCommittedRule
-	ruleStrings := make([]string, 0, len(rules))
-	for _, cr := range rules {
-		rt := strings.TrimSpace(cr.RuleText)
-		if rt == "" {
-			continue
-		}
-		if !strings.HasSuffix(rt, ".") {
-			rt += "."
-		}
-		u, pErr := parse.Unit(strings.NewReader(rt + "\n"))
-		if pErr != nil {
-			return nil, nil, fmt.Errorf("mangle: parse rule %q: %w", rt, pErr)
-		}
-		if dErr := ValidateDeterministicMangleUnit(u); dErr != nil {
-			return nil, nil, dErr
-		}
-		rh := cr.RuleHash
-		if rh == "" {
-			rh = ComputeRuleHash(rt)
-		}
-		for _, cl := range u.Clauses {
-			if len(cl.Premises) == 0 && cl.Transform == nil && !isGroundAtomHead(cl.Head) {
-				continue
-			}
-			meta := cr
-			meta.RuleText = rt
-			meta.RuleHash = rh
-			parsedRules = append(parsedRules, parsedCommittedRule{meta: meta, clause: normalizeClauseWildcards(cl)})
-		}
-		ruleStrings = append(ruleStrings, rt)
-	}
-	return parsedRules, ruleStrings, nil
 }
 
 func evalFactsAndRules(factStrings, ruleStrings []string) (map[string]bool, error) {
@@ -212,9 +93,103 @@ func indexDerivedAtomsByPred(derivedMap map[string]bool) map[string][]ast.Atom {
 type proofSearcher struct {
 	baseByAtom    map[string]CommittedFact
 	parsedRules   []parsedCommittedRule
+	rulesByHead   map[ast.PredicateSym][]parsedCommittedRule
 	derivedMap    map[string]bool
 	derivedByPred map[string][]ast.Atom
+	fs            factstore.MultiIndexedInMemoryStore
+	hasFS         bool
+	candCache     map[string][]ast.Atom
 	memo          map[string]*DerivationNode
+}
+
+func (ps *proofSearcher) hasDerived(inst ast.Atom) bool {
+	if ps.hasFS {
+		return ps.fs.Contains(inst)
+	}
+	return ps.derivedMap[inst.String()]
+}
+
+func (ps *proofSearcher) candidateRulesForHead(pred ast.PredicateSym) []parsedCommittedRule {
+	if ps.rulesByHead != nil {
+		return ps.rulesByHead[pred]
+	}
+	candRules := make([]parsedCommittedRule, 0, 4)
+	for _, pr := range ps.parsedRules {
+		if pr.clause.Head.Predicate.Symbol == pred.Symbol && pr.clause.Head.Predicate.Arity == pred.Arity {
+			candRules = append(candRules, pr)
+		}
+	}
+	sort.SliceStable(candRules, func(i, j int) bool {
+		return !clauseIsSelfRecursive(candRules[i].clause) && clauseIsSelfRecursive(candRules[j].clause)
+	})
+	return candRules
+}
+
+func (ps *proofSearcher) candidatesForPremise(p ast.Atom, env map[string]ast.BaseTerm) []ast.Atom {
+	if !ps.hasFS {
+		return ps.derivedByPred[predKey(p.Predicate)]
+	}
+	patArgs := make([]ast.BaseTerm, len(p.Args))
+	for i, arg := range p.Args {
+		switch v := arg.(type) {
+		case ast.Constant:
+			patArgs[i] = v
+		case ast.Variable:
+			if v.Symbol != "_" {
+				if bound, ok := env[v.Symbol]; ok {
+					if c, isConst := bound.(ast.Constant); isConst {
+						patArgs[i] = c
+						continue
+					}
+				}
+			}
+			patArgs[i] = ast.Variable{Symbol: "_"}
+		case ast.ApplyFn:
+			if sub, ok := substituteBaseTerm(v, env); ok {
+				if c, isConst := sub.(ast.Constant); isConst {
+					patArgs[i] = c
+					continue
+				}
+			}
+			patArgs[i] = ast.Variable{Symbol: "_"}
+		default:
+			patArgs[i] = ast.Variable{Symbol: "_"}
+		}
+	}
+	queryPat := ast.Atom{Predicate: p.Predicate, Args: patArgs}
+	patStr := queryPat.String()
+	if ps.candCache != nil {
+		if cached, ok := ps.candCache[patStr]; ok {
+			return cached
+		}
+	}
+	var cands []ast.Atom
+	_ = ps.fs.GetFacts(queryPat, func(a ast.Atom) error {
+		cands = append(cands, a)
+		return nil
+	})
+	if len(cands) > 1 {
+		strs := make([]string, len(cands))
+		for i := range cands {
+			strs[i] = cands[i].String()
+		}
+		idx := make([]int, len(cands))
+		for i := range idx {
+			idx[i] = i
+		}
+		sort.Slice(idx, func(i, j int) bool {
+			return strs[idx[i]] < strs[idx[j]]
+		})
+		sorted := make([]ast.Atom, len(cands))
+		for i, k := range idx {
+			sorted[i] = cands[k]
+		}
+		cands = sorted
+	}
+	if ps.candCache != nil {
+		ps.candCache[patStr] = cands
+	}
+	return cands
 }
 
 func (ps *proofSearcher) prove(target ast.Atom, visiting map[string]bool, depth int) (*DerivationNode, bool) {
@@ -239,15 +214,7 @@ func (ps *proofSearcher) prove(target ast.Atom, visiting map[string]bool, depth 
 
 	// Prefer non-recursive rules before self-recursive rules so transitive relations (same_as, subClassOf)
 	// always find minimal-depth proofs first instead of burning recursion depth.
-	candRules := make([]parsedCommittedRule, 0, 4)
-	for _, pr := range ps.parsedRules {
-		if pr.clause.Head.Predicate.Symbol == target.Predicate.Symbol && pr.clause.Head.Predicate.Arity == target.Predicate.Arity {
-			candRules = append(candRules, pr)
-		}
-	}
-	sort.SliceStable(candRules, func(i, j int) bool {
-		return !clauseIsSelfRecursive(candRules[i].clause) && clauseIsSelfRecursive(candRules[j].clause)
-	})
+	candRules := ps.candidateRulesForHead(target.Predicate)
 
 	for _, pr := range candRules {
 		if pr.clause.Transform != nil {
@@ -275,7 +242,10 @@ func (ps *proofSearcher) prove(target ast.Atom, visiting map[string]bool, depth 
 			continue
 		}
 
-		orderedPremises := orderPremisesForProofSearch(pr.clause.Premises)
+		orderedPremises := pr.clause.Premises
+		if ps.rulesByHead == nil {
+			orderedPremises = orderPremisesForProofSearch(pr.clause.Premises)
+		}
 		var matches []premiseMatchResult
 		if hasFnHead {
 			ps.matchAllPremises(orderedPremises, 0, initBindings, nil, visiting, depth, &matches)
@@ -334,7 +304,7 @@ func (ps *proofSearcher) matchPremises(
 		return ps.matchAtomPremise(premises, idx, env, acc, visiting, depth)
 	case ast.NegAtom:
 		inst, ok := substituteAtom(p.Atom, env)
-		if !ok || ps.derivedMap[inst.String()] {
+		if !ok || ps.hasDerived(inst) {
 			return nil, nil, false
 		}
 		return ps.matchPremises(premises, idx+1, env, append(acc, DerivationNode{Atom: inst.String(), Negated: true}), visiting, depth)
@@ -377,7 +347,7 @@ func (ps *proofSearcher) matchAtomPremise(
 		}
 		return nil, nil, false
 	}
-	for _, cand := range ps.derivedByPred[predKey(p.Predicate)] {
+	for _, cand := range ps.candidatesForPremise(p, env) {
 		nextEnv := cloneEnv(env)
 		if !unifyAtom(p, cand, nextEnv) {
 			continue

@@ -95,16 +95,9 @@ type archiveVerifyResult struct {
 const archiveHeadersNote = "Structural check: ZIP manifest SHA-256 digests, exporter signature, note/trace commitments, and Merkle/BEEF structure verified in your browser. " +
 	"Block headers were not checked here; run `nektar verify space.zip` for full SPV against independent header sources."
 
-func verifyArchiveBase64(b64 string) string {
+func verifyArchiveBytes(raw []byte) string {
 	t0 := time.Now()
 	out := archiveVerifyResult{Mode: "structural", HeadersNote: archiveHeadersNote, Build: buildName()}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
-	if err != nil {
-		out.ArchiveVerifyReport = &verifycore.ArchiveVerifyReport{Verdict: "red", Reason: "invalid base64 archive payload"}
-		out.ElapsedMs = time.Since(t0).Milliseconds()
-		b, _ := json.Marshal(out)
-		return string(b)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	rep, err := verifycore.VerifySpaceArchive(ctx, raw, verifycore.ArchiveVerifyOptions{
@@ -122,16 +115,25 @@ func verifyArchiveBase64(b64 string) string {
 	return string(b)
 }
 
-func verifyLawBookBase64(b64, queryAtom, expectedPub string) string {
+func verifyArchiveBase64(b64 string) string {
 	t0 := time.Now()
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
 	if err != nil {
-		b, _ := json.Marshal(map[string]any{
-			"ok": false, "reason": "invalid base64 Law Book zip", "build": buildName(),
-			"elapsedMs": time.Since(t0).Milliseconds(),
-		})
+		out := archiveVerifyResult{
+			Mode:                "structural",
+			HeadersNote:         archiveHeadersNote,
+			Build:               buildName(),
+			ArchiveVerifyReport: &verifycore.ArchiveVerifyReport{Verdict: "red", Reason: "invalid base64 archive payload"},
+			ElapsedMs:           time.Since(t0).Milliseconds(),
+		}
+		b, _ := json.Marshal(out)
 		return string(b)
 	}
+	return verifyArchiveBytes(raw)
+}
+
+func verifyLawBookBytes(raw []byte, queryAtom, expectedPub string) string {
+	t0 := time.Now()
 	if strings.TrimSpace(queryAtom) != "" {
 		rep, err := verifycore.ReplayQueryAgainstLawBookZip(raw, queryAtom, expectedPub)
 		if err != nil {
@@ -163,6 +165,26 @@ func verifyLawBookBase64(b64, queryAtom, expectedPub string) string {
 		"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
 	})
 	return string(b)
+}
+
+func verifyLawBookBase64(b64, queryAtom, expectedPub string) string {
+	t0 := time.Now()
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		b, _ := json.Marshal(map[string]any{
+			"ok": false, "reason": "invalid base64 Law Book zip", "build": buildName(),
+			"elapsedMs": time.Since(t0).Milliseconds(),
+		})
+		return string(b)
+	}
+	return verifyLawBookBytes(raw, queryAtom, expectedPub)
+}
+
+func verifyAutoZipBytes(raw []byte, queryAtom, expectedPub string) string {
+	if verifycore.IsLawBookZip(raw) {
+		return verifyLawBookBytes(raw, queryAtom, expectedPub)
+	}
+	return verifyArchiveBytes(raw)
 }
 
 func verifyInstanceDAGJSON(text string) string {
@@ -221,6 +243,25 @@ func main() {
 			pub = args[2].String()
 		}
 		return verifyLawBookBase64(args[0].String(), q, pub)
+	}))
+	js.Global().Set("nektarVerifyZipBytes", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || args[0].Type() != js.TypeObject {
+			return `{"ok":false,"reason":"expected Uint8Array .zip bytes"}`
+		}
+		byteLen := args[0].Get("byteLength").Int()
+		if byteLen <= 0 || byteLen > 32<<20 {
+			return `{"ok":false,"reason":"invalid or oversized .zip byteLength"}`
+		}
+		raw := make([]byte, byteLen)
+		js.CopyBytesToGo(raw, args[0])
+		q, pub := "", ""
+		if len(args) > 1 && args[1].Type() == js.TypeString {
+			q = args[1].String()
+		}
+		if len(args) > 2 && args[2].Type() == js.TypeString {
+			pub = args[2].String()
+		}
+		return verifyAutoZipBytes(raw, q, pub)
 	}))
 	js.Global().Set("nektarVerifyInstanceDAG", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) == 0 || args[0].Type() != js.TypeString {

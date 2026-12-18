@@ -146,7 +146,7 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 	}
 	inclusions := make(map[string]PolicyRuleInclusion, len(normRules))
 	for i, cr := range committed {
-		mp, pErr := core.ComputeMerkleProof(leaves, i)
+		mp, pErr := tree.Proof(i)
 		if pErr != nil {
 			return nil, pErr
 		}
@@ -163,11 +163,17 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 	if err != nil {
 		return nil, err
 	}
+	compiledProg, err := reasoning.CompileCommittedRules(committed)
+	if err != nil {
+		return nil, fmt.Errorf("policy: precompile PolicyDAG: %w", err)
+	}
 	topRoot := computePolicyDAGTopRoot(tree.Root, len(normRules), forbidRoot, len(forbidRules))
 	c, _ := lru.New[string, bool](4096)
+	pc, _ := lru.New[string, cachedPolicyOutcome](4096)
 	return &PolicyDAG{
 		rules:           normRules,
 		committedRules:  committed,
+		compiled:        compiledProg,
 		inclusions:      inclusions,
 		allRulesRoot:    tree.Root,
 		allRulesRootHex: core.ToHex(tree.Root),
@@ -177,6 +183,7 @@ func CompilePolicyDAG(rules []string) (*PolicyDAG, error) {
 		rootBytes:       topRoot,
 		rootHex:         core.ToHex(topRoot),
 		cache:           c,
+		proofCache:      pc,
 	}, nil
 }
 
@@ -259,7 +266,7 @@ func buildForbidStratumInclusions(normRules []string) ([]PolicyRuleInclusion, []
 	}
 	out := make([]PolicyRuleInclusion, len(forbidTexts))
 	for i, rt := range forbidTexts {
-		mp, pErr := core.ComputeMerkleProof(leaves, i)
+		mp, pErr := tree.Proof(i)
 		if pErr != nil {
 			return nil, nil, pErr
 		}

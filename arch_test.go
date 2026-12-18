@@ -309,7 +309,6 @@ func TestArchFileSizeRatchet(t *testing.T) {
 		"internal/memory/lawbook.go":               1009,
 		"internal/memory/service_judge_law.go":     817,
 		"internal/memory/spend_vault.go":           982,
-		"internal/reasoning/proof.go":              857,
 		"internal/server/mcp_bridge.go":            1004,
 		"internal/server/tools_registry_doctor.go": 879,
 		"internal/spendpolicy/allowance.go":        1106,

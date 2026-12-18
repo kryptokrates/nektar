@@ -53,10 +53,16 @@ type PolicyDAGProof struct {
 	ForbidRules        []PolicyRuleInclusion          `json:"forbidRules,omitempty"`
 }
 
+type cachedPolicyOutcome struct {
+	allow bool
+	proof *PolicyDAGProof
+}
+
 // PolicyDAG is an immutable, Merkle-committed Mangle Horn-clause policy graph (§14).
 type PolicyDAG struct {
 	rules           []string
 	committedRules  []reasoning.CommittedRule
+	compiled        *reasoning.CompiledProgram
 	inclusions      map[string]PolicyRuleInclusion
 	allRulesRoot    []byte
 	allRulesRootHex string
@@ -66,7 +72,74 @@ type PolicyDAG struct {
 	rootBytes       []byte
 	rootHex         string
 
-	cache *lru.Cache[string, bool]
+	cache      *lru.Cache[string, bool]
+	proofCache *lru.Cache[string, cachedPolicyOutcome]
+}
+
+func clonePolicyDAGProof(src *PolicyDAGProof) *PolicyDAGProof {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if len(src.ContextAttrs) > 0 {
+		cp.ContextAttrs = make(map[string]string, len(src.ContextAttrs))
+		maps.Copy(cp.ContextAttrs, src.ContextAttrs)
+	}
+	if len(src.Rules) > 0 {
+		cp.Rules = make(map[string]PolicyRuleInclusion, len(src.Rules))
+		maps.Copy(cp.Rules, src.Rules)
+	}
+	if len(src.ForbidRules) > 0 {
+		cp.ForbidRules = append([]PolicyRuleInclusion(nil), src.ForbidRules...)
+	}
+	return &cp
+}
+
+func buildPolicyCacheKey(principal Principal, action string, resource Resource, ctxAttrs map[string]string) string {
+	var sb strings.Builder
+	sb.Grow(128 + len(ctxAttrs)*24)
+	sb.WriteString(principal.Type)
+	sb.WriteByte('|')
+	sb.WriteString(principal.ID)
+	sb.WriteByte('|')
+	sb.WriteString(strconv.FormatInt(principal.Level, 10))
+	sb.WriteByte('|')
+	sb.WriteString(action)
+	sb.WriteByte('|')
+	sb.WriteString(resource.Type)
+	sb.WriteByte('|')
+	sb.WriteString(resource.ID)
+	sb.WriteByte('|')
+	sb.WriteString(strconv.FormatInt(resource.Level, 10))
+	sb.WriteByte('|')
+	sb.WriteString(resource.Shard)
+	sb.WriteByte('|')
+	sb.WriteString(resource.Class)
+	sb.WriteByte('|')
+	if resource.Distilled {
+		sb.WriteByte('1')
+	} else {
+		sb.WriteByte('0')
+	}
+	if len(ctxAttrs) > 0 {
+		keys := make([]string, 0, len(ctxAttrs))
+		for k := range ctxAttrs {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			sb.WriteByte('|')
+			sb.WriteString(strconv.Itoa(len(k)))
+			sb.WriteByte(':')
+			sb.WriteString(k)
+			sb.WriteByte('=')
+			v := ctxAttrs[k]
+			sb.WriteString(strconv.Itoa(len(v)))
+			sb.WriteByte(':')
+			sb.WriteString(v)
+		}
+	}
+	return sb.String()
 }
 
 func safeU32Count(n int) uint32 {
@@ -271,13 +344,50 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 	if d == nil {
 		return nil, false, errors.New("policy: nil PolicyDAG")
 	}
+	cacheKey := buildPolicyCacheKey(principal, action, resource, ctxAttrs)
+	if d.proofCache != nil {
+		if hit, ok := d.proofCache.Get(cacheKey); ok {
+			if !hit.allow {
+				return nil, false, nil
+			}
+			return clonePolicyDAGProof(hit.proof), true, nil
+		}
+	}
+
 	facts, goal := buildPolicyRequestFactsWithContext(principal, action, resource, ctxAttrs)
 	if err := validatePolicyRequestFacts(facts); err != nil {
 		return nil, false, err
 	}
-	step, ok, err := reasoning.EntailsWithProof(facts, d.committedRules, goal)
-	if err != nil || !ok || step == nil {
-		return nil, false, err
+	var step *reasoning.DerivationStep
+	if d.compiled != nil {
+		preparsed := reasoning.PreparseCommittedFacts(facts)
+		proofs, err := reasoning.EntailsPrecompiledManyWithProof(preparsed, d.compiled, []string{goal})
+		if err != nil {
+			return nil, false, err
+		}
+		cleanGoal := strings.TrimSuffix(strings.TrimSpace(goal), ".")
+		step = proofs[cleanGoal]
+		if step == nil && len(proofs) == 1 {
+			for _, st := range proofs {
+				step = st
+			}
+		}
+	} else {
+		var ok bool
+		var err error
+		step, ok, err = reasoning.EntailsWithProof(facts, d.committedRules, goal)
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			step = nil
+		}
+	}
+	if step == nil {
+		if d.proofCache != nil {
+			d.proofCache.Add(cacheKey, cachedPolicyOutcome{allow: false})
+		}
+		return nil, false, nil
 	}
 	usedRules := make(map[string]PolicyRuleInclusion)
 	var collect func(st *reasoning.DerivationStep)
@@ -301,7 +411,7 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 		maps.Copy(ctxCopy, ctxAttrs)
 	}
 	forbidCopy := append([]PolicyRuleInclusion(nil), d.forbidRules...)
-	return &PolicyDAGProof{
+	outProof := &PolicyDAGProof{
 		RootHex:            d.rootHex,
 		AllRulesRootHex:    d.allRulesRootHex,
 		AllRulesCount:      len(d.rules),
@@ -312,7 +422,11 @@ func (d *PolicyDAG) EvaluateAndProveWithContext(
 		Derivation:         step,
 		Rules:              usedRules,
 		ForbidRules:        forbidCopy,
-	}, true, nil
+	}
+	if d.proofCache != nil {
+		d.proofCache.Add(cacheKey, cachedPolicyOutcome{allow: true, proof: clonePolicyDAGProof(outProof)})
+	}
+	return outProof, true, nil
 }
 
 // VerifyPolicyDAGProof cryptographically verifies offline that proof derives permit(principal, action, resource)

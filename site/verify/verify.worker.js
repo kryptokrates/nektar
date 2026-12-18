@@ -35,7 +35,7 @@ function boot() {
 }
 
 self.onmessage = async (e) => {
-  const { id, text, archiveBase64, lawBookBase64, queryAtom, warm } = e.data || {};
+  const { id, text, zipBuffer, archiveBase64, lawBookBase64, queryAtom, expectedPub, warm } = e.data || {};
   try {
     await boot();
     if (warm) {
@@ -43,7 +43,9 @@ self.onmessage = async (e) => {
       return;
     }
     let raw;
-    if (lawBookBase64 && typeof nektarVerifyLawBook === 'function') {
+    if (zipBuffer instanceof ArrayBuffer && typeof nektarVerifyZipBytes === 'function') {
+      raw = nektarVerifyZipBytes(new Uint8Array(zipBuffer), String(queryAtom || ''), String(expectedPub || ''));
+    } else if (lawBookBase64 && typeof nektarVerifyLawBook === 'function') {
       raw = nektarVerifyLawBook(String(lawBookBase64), String(queryAtom || ''));
     } else if (archiveBase64) {
       raw = nektarVerifyArchive(String(archiveBase64));

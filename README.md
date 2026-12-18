@@ -53,11 +53,12 @@ Connect Claude Code, Cursor, Codex, and OpenBot in **one command** (starts the s
 nektar-memory setup
 ```
 
-Share any completed agent task with a transparent **Shared vs. Private** preview and a 1-click browser Proof Card link:
+Share any completed agent task with a transparent **Shared vs. Private** preview, or adopt a colleague's verified Proof Card in one command:
 
 ```sh
-nektar-memory share -preview   # See exactly what is shared vs. what stays private
-nektar-memory share            # Auto-scrub secrets & mint a 1-click Proof Card URL
+nektar-memory share -preview          # See exactly what is shared vs. what stays private
+nektar-memory share                   # Auto-scrub secrets & mint a 1-click Proof Card URL
+nektar-memory adopt "<proof-card-url>" # Verify signature offline & adopt into memory/adopted/
 ```
 
 ---
@@ -87,7 +88,7 @@ nektar verify verdict.receipt.json
 | Command | Plain-English Purpose |
 |---|---|
 | `nektar-memory setup` / `demo` | Connect Claude Code, Cursor, Codex & OpenBot in 1 command, or run the 60s two-agent demo. |
-| `nektar-memory ask` / `share` | Search verified memories & automatic work logs (`~10 ms`), or mint a secret-safe 1-click Proof Card. |
+| `nektar-memory ask` / `share` / `adopt` | Search verified Library memories (`~10 ms`), mint a secret-safe 1-click Proof Card, or adopt a verified Proof Card offline. |
 | `nektar assert` / `rule` / `policy` | Save typed facts, deterministic allow/deny rules, and unbreakable base-level blocklists. |
 | `nektar adjudicate` / `verify` | Evaluate an action (`PROVEN`, `DENIED`, `UNPROVABLE`), export `.receipt.json`, or check proofs offline (`-share-link`). |
 | `nektar gate` | Block risky AI tool calls (Claude Code, Cursor, Codex, Gemini, Hermes) or guard HTTP APIs. |

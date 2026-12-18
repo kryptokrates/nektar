@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Proof Card · Offline Verifier · nektar</title>
-    <meta name="description" content="Open a Nektar Proof Card link or drop a .receipt.json or signed .zip memory archive to verify it 100% locally in your browser — no account, no server upload." />
+    <meta name="description" content="Open a Nektar Proof Card link or drop a signed .zip memory archive or .receipt.json to verify and adopt it 100% locally in your browser — no account, no upload." />
     <meta name="theme-color" content="#161312" />
     <link rel="canonical" href="https://nektar.run/verify" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -20,46 +20,67 @@
       .vc-lang-seg button { border: 0; background: transparent; color: var(--mut); font: 600 12px/1 'Plus Jakarta Sans', sans-serif; padding: 6px 11px; border-radius: 999px; cursor: pointer; }
       .vc-lang-seg button.on { background: var(--amber); color: #161312; }
 
-      .proof-card { margin-top: 8px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.015)); padding: 22px; box-shadow: 0 22px 54px rgba(0,0,0,0.38); }
-      .proof-card.is-bad { border-color: rgba(242,95,92,0.55); box-shadow: 0 18px 46px rgba(242,95,92,0.14); }
-      .proof-card.is-ok { border-color: rgba(62,207,142,0.42); }
-      .proof-card.is-warn { border-color: rgba(245,165,36,0.45); }
+      .proof-card { margin-top: 8px; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015)); padding: 24px; box-shadow: 0 24px 58px rgba(0,0,0,0.42); }
+      .proof-card.is-bad { border-color: rgba(242,95,92,0.58); box-shadow: 0 18px 46px rgba(242,95,92,0.16); }
+      .proof-card.is-ok { border-color: rgba(62,207,142,0.45); }
+      .proof-card.is-warn { border-color: rgba(245,165,36,0.48); }
 
       .pc-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+      .pc-top-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .pp-status.warn { color: var(--amber); }
       .pp-status.warn .pp-dot { background: var(--amber); }
-      .pc-title { margin: 16px 0 4px; font-size: clamp(1.2rem, 2.5vw, 1.55rem); letter-spacing: -0.025em; line-height: 1.25; }
-      .pc-subtitle { margin: 0 0 16px; color: var(--mut); font-size: 13.5px; }
+      .pc-tier-badge { font: 600 11.5px/1 'Plus Jakarta Sans', sans-serif; padding: 5px 10px; border-radius: 999px; background: rgba(62,207,142,0.11); color: #3ecf8e; border: 1px solid rgba(62,207,142,0.34); }
+      .pc-tier-badge.source { background: rgba(245,165,36,0.12); color: var(--amber); border-color: rgba(245,165,36,0.35); }
 
-      .pc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+      .pc-title { margin: 15px 0 4px; font-size: clamp(1.18rem, 2.4vw, 1.5rem); letter-spacing: -0.025em; line-height: 1.28; }
+      .pc-subtitle { margin: 0 0 14px; color: var(--mut); font-size: 13.5px; }
+
+      .pc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
       @media (max-width: 720px) { .pc-grid { grid-template-columns: 1fr; } }
-      .pc-box { padding: 14px 15px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,0.22); }
+      .pc-box { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,0.23); }
       .pc-box.full { grid-column: 1 / -1; }
-      .pc-lbl { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mut); margin-bottom: 7px; }
-      .pc-body { font-size: 14px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+      .pc-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--mut); margin-bottom: 7px; }
+      .pc-body { font-size: 14.5px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
 
+      .pc-flow { font: 500 13px/1.5 'JetBrains Mono', monospace; color: var(--ink2); }
       .pc-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-      .pc-pill { font: 500 12px/1.3 'JetBrains Mono', monospace; padding: 4px 8px; border-radius: 7px; background: rgba(255,255,255,0.05); border: 1px solid var(--line); color: var(--ink2); }
-      .pc-pill.ok { color: #3ecf8e; border-color: rgba(62,207,142,0.35); background: rgba(62,207,142,0.08); }
-      .pc-pill.edit { color: var(--amber); border-color: rgba(245,165,36,0.35); background: rgba(245,165,36,0.08); }
-      .pc-pill.lock { color: #d8c8ff; border-color: rgba(182,152,255,0.35); background: rgba(182,152,255,0.08); }
+      .pc-pill { font: 500 12px/1.3 'JetBrains Mono', monospace; padding: 4px 9px; border-radius: 7px; background: rgba(255,255,255,0.05); border: 1px solid var(--line); color: var(--ink2); }
+      .pc-pill.ok { color: #3ecf8e; border-color: rgba(62,207,142,0.35); background: rgba(62,207,142,0.09); }
+      .pc-pill.edit { color: var(--amber); border-color: rgba(245,165,36,0.35); background: rgba(245,165,36,0.09); }
+      .pc-pill.dead { color: #ff9c8a; border-color: rgba(242,95,92,0.38); background: rgba(242,95,92,0.09); }
+      .pc-pill.lock { color: #d8c8ff; border-color: rgba(182,152,255,0.35); background: rgba(182,152,255,0.09); }
 
       .v-sources { display: grid; gap: 8px; margin-top: 6px; }
-      .v-source { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; background: rgba(255,255,255,0.02); }
-      .v-source small { color: var(--mut); display: block; margin-bottom: 4px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
+      .v-source { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; background: rgba(255,255,255,0.02); }
+      .v-source small { color: var(--mut); display: block; margin-bottom: 3px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
       .v-source.locked { border-style: dashed; border-color: rgba(245,165,36,0.4); }
 
-      .pc-share-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+      /* Primary Viral CTA Row: [View Proof]  [+ Adopt as Memory] */
+      .pc-viral-cta { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+      .pc-primary-btns { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .btn-adopt { border: 1px solid rgba(62,207,142,0.5); background: rgba(62,207,142,0.14); color: #54e8a2; font: 700 14px/1.2 'Plus Jakarta Sans', sans-serif; padding: 11px 18px; border-radius: 10px; cursor: pointer; transition: background .15s, transform .12s; }
+      .btn-adopt:hover { background: rgba(62,207,142,0.24); transform: translateY(-1px); }
       .pc-btn-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+      /* Adopt Drawer */
+      .adopt-drawer { margin-top: 14px; padding: 16px; border: 1px solid rgba(62,207,142,0.38); border-radius: 13px; background: rgba(16,28,22,0.55); }
+      .adopt-drawer h3 { margin: 0 0 6px; font-size: 15px; color: #54e8a2; }
+      .adopt-drawer p { margin: 0 0 12px; font-size: 13px; color: var(--ink2); }
+      .adopt-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      @media (max-width: 720px) { .adopt-cols { grid-template-columns: 1fr; } }
+      .adopt-opt { padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0,0,0,0.32); display: flex; flex-direction: column; gap: 8px; }
+      .adopt-opt strong { font-size: 13px; color: var(--ink); }
+      .adopt-opt span { font-size: 12.5px; color: var(--mut); }
+      .adopt-cmd { font: 500 12px/1.45 'JetBrains Mono', monospace; padding: 9px 10px; border-radius: 8px; background: #12100e; border: 1px solid var(--line); color: var(--amber); overflow-x: auto; white-space: nowrap; }
+
       .pc-honesty { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--amber-line); background: var(--amber-soft); border-radius: var(--radius); font-size: 12.5px; color: var(--ink2); }
 
-      details.v-tech { margin-top: 14px; font-size: 12.5px; color: var(--mut); border-top: 1px solid var(--line); padding-top: 10px; }
+      details.v-tech { margin-top: 14px; font-size: 12.5px; color: var(--mut); border-top: 1px solid var(--line); padding-top: 12px; }
       details.v-tech summary { cursor: pointer; color: var(--ink2); font-weight: 600; }
       details.v-tech dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 10px 0 0; word-break: break-all; }
       details.v-tech dt { color: var(--mut2); }
 
       .drop-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
-      .verify-drop.compact { padding: 14px; }
       .vc-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(16px); background: #26211d; color: var(--ink); border: 1px solid var(--line); padding: 9px 15px; border-radius: 999px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; z-index: 90; }
       .vc-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     </style>
@@ -92,7 +113,7 @@
             One-click <span style="color: var(--amber)">Proof Card</span>
           </h1>
           <p id="page-lead" style="margin: 0; color: var(--mut); max-width: 64ch;">
-            Verify what an AI agent did, which sources it used, and when it was sealed — 100% locally in your browser. No account, no wallet, nothing uploaded.
+            Inspect what an AI agent solved, check its evidence 100% locally in your browser, or adopt the verified solution for your own agent — no account, no upload.
           </p>
         </div>
         <div class="vc-lang-seg" role="group" aria-label="Language">
@@ -101,13 +122,16 @@
         </div>
       </div>
 
-      <!-- Primary Visual Proof Card (front-and-center whenever a link or file is verified) -->
+      <!-- Primary Visual 5-Field Proof Card (Task · Result · Evidence · Executed · Status) -->
       <section class="proof-card" id="result-card" hidden aria-live="polite" data-testid="offline-verify-result">
         <div class="pc-top">
-          <span class="pp-status" id="res-status">
-            <span class="pp-dot" aria-hidden="true"></span>
-            <span id="res-status-txt"></span>
-          </span>
+          <div class="pc-top-left">
+            <span class="pp-status" id="res-status">
+              <span class="pp-dot" aria-hidden="true"></span>
+              <span id="res-status-txt"></span>
+            </span>
+            <span class="pc-tier-badge" id="pc-tier-badge" hidden></span>
+          </div>
           <span class="pp-meta mono" id="res-meta"></span>
         </div>
 
@@ -115,51 +139,85 @@
         <p class="pc-subtitle" id="pc-subtitle"></p>
 
         <div class="pc-grid">
-          <div class="pc-box full" id="box-done">
-            <div class="pc-lbl" id="lbl-done">What was done</div>
-            <div class="pc-pills" id="pc-step-pills"></div>
+          <div class="pc-box" id="box-done">
+            <div class="pc-lbl" id="lbl-done">Task</div>
             <div class="pc-body" id="res-answer"></div>
           </div>
 
           <div class="pc-box" id="box-outcome">
-            <div class="pc-lbl" id="lbl-outcome">Verified outcome</div>
+            <div class="pc-lbl" id="lbl-outcome">Result</div>
             <div class="pc-body" id="pc-outcome-body"></div>
           </div>
 
-          <div class="pc-box" id="box-when">
-            <div class="pc-lbl" id="lbl-when">When sealed &amp; signer</div>
-            <div class="pc-body" id="pc-when-body"></div>
+          <div class="pc-box full" id="box-sources">
+            <div class="pc-lbl" id="lbl-sources">Evidence</div>
+            <div class="pc-pills" id="pc-step-pills"></div>
+            <div class="v-sources" id="res-sources"></div>
           </div>
 
-          <div class="pc-box full" id="box-sources">
-            <div class="pc-lbl" id="lbl-sources">Sources &amp; privacy boundary</div>
-            <div class="v-sources" id="res-sources"></div>
+          <div class="pc-box" id="box-executed">
+            <div class="pc-lbl" id="lbl-executed">Executed</div>
+            <div class="pc-flow" id="pc-executed-flow"></div>
+          </div>
+
+          <div class="pc-box" id="box-when">
+            <div class="pc-lbl" id="lbl-when">Status</div>
+            <div class="pc-body" id="pc-when-body"></div>
           </div>
         </div>
 
-        <div class="pc-share-bar">
-          <div class="pc-btn-group">
-            <button type="button" class="copy-btn" id="copy-link-btn">Copy Proof Link</button>
-            <button type="button" class="btn-outline" id="copy-md-btn">Copy Markdown Badge</button>
-            <button type="button" class="btn-outline" id="dl-html-btn">Save Offline Card</button>
+        <!-- Primary Viral Action Bar: [View Proof]  [+ Adopt as Memory] -->
+        <div class="pc-viral-cta">
+          <div class="pc-primary-btns">
+            <button type="button" class="btn-outline" id="view-proof-btn">View Proof</button>
+            <button type="button" class="btn-adopt" id="adopt-open-btn">+ Adopt as Memory</button>
           </div>
           <div class="pc-btn-group">
+            <button type="button" class="copy-btn" id="copy-link-btn">Copy Proof Link</button>
+            <button type="button" class="btn-outline" id="copy-md-btn">Markdown Badge</button>
+            <button type="button" class="btn-outline" id="dl-html-btn">Offline HTML</button>
+          </div>
+        </div>
+
+        <!-- Dual Viral Adoption Drawer (1-Click Agent Copy + 1-Command `nektar-memory adopt`) -->
+        <div class="adopt-drawer" id="adopt-drawer" hidden>
+          <h3 id="adopt-title">Reuse this verified solution with your own agent</h3>
+          <p id="adopt-lead">No account required. Paste it straight into any AI chat today, or import it permanently into your local Nektar library.</p>
+          <div class="adopt-cols">
+            <div class="adopt-opt">
+              <strong id="adopt-opt1-title">1. Instant use (no install needed)</strong>
+              <span id="adopt-opt1-desc">Copy as a structured memory card for Claude, ChatGPT, Cursor, or AGENTS.md.</span>
+              <div class="pc-btn-group" style="margin-top: auto;">
+                <button type="button" class="copy-btn" id="adopt-copy-agent-btn">Copy for My Agent</button>
+                <button type="button" class="btn-outline" id="adopt-dl-md-btn">Download .md</button>
+              </div>
+            </div>
+            <div class="adopt-opt">
+              <strong id="adopt-opt2-title">2. Import into Nektar Library (1 command)</strong>
+              <span id="adopt-opt2-desc">Verifies cryptographic signature offline &amp; isolates safely in memory/adopted/:</span>
+              <div class="adopt-cmd" id="adopt-cli-cmd">nektar-memory adopt "..."</div>
+              <div class="pc-btn-group" style="margin-top: auto;">
+                <button type="button" class="btn-outline" id="adopt-copy-cli-btn">Copy Command</button>
+                <a class="btn-outline" href="/" style="text-decoration:none" id="adopt-install-link">Install Nektar (free) →</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <details class="v-tech" id="res-tech">
+          <summary id="lbl-tech">Proof verification &amp; live tamper check</summary>
+          <p class="pc-honesty" id="pc-honesty"></p>
+          <div class="pc-btn-group" style="margin: 12px 0;">
             <button type="button" class="btn-outline bad-act" id="tamper-btn">Change 1 character &amp; test</button>
             <button type="button" class="btn-outline" id="restore-btn" hidden>Restore original</button>
           </div>
-        </div>
-
-        <p class="pc-honesty" id="pc-honesty"></p>
-
-        <details class="v-tech" id="res-tech">
-          <summary id="lbl-tech">Cryptographic audit details</summary>
           <div class="verify-checks mono" id="res-checks" style="margin-top: 10px;"></div>
           <dl id="res-tech-list"></dl>
           <p id="res-note" style="margin: 10px 0 0; font-size: 12px; color: var(--mut);" hidden></p>
         </details>
       </section>
 
-      <!-- Collapsible File / Raw JSON Dropzone (hidden behind a toggle when viewing a shared Proof Card link) -->
+      <!-- Collapsible File / Raw JSON Dropzone (collapsed automatically when viewing a shared Proof Card link) -->
       <div class="drop-toggle-row" id="drop-toggle-row" hidden>
         <button type="button" class="btn-outline" id="toggle-drop-btn">Check another file or raw proof</button>
         <button type="button" class="btn-outline" id="sample-btn-alt">Load sample Proof Card</button>
@@ -212,15 +270,28 @@
         const I18N = {
           en: {
             h1: 'One-click <span style="color: var(--amber)">Proof Card</span>',
-            lead: 'Verify what an AI agent did, which sources it used, and when it was sealed — 100% locally in your browser. No account, no wallet, nothing uploaded.',
-            lblDone: 'What was done',
-            lblOutcome: 'Verified outcome',
-            lblWhen: 'When sealed & signer',
-            lblSources: 'Sources & privacy boundary',
-            lblTech: 'Cryptographic audit details',
+            lead: 'Inspect what an AI agent solved, check its evidence 100% locally in your browser, or adopt the verified solution for your own agent — no account, no upload.',
+            lblDone: 'Task',
+            lblOutcome: 'Result',
+            lblSources: 'Evidence',
+            lblExecuted: 'Executed',
+            lblWhen: 'Status',
+            lblTech: 'Proof verification & live tamper check',
+            viewProof: 'View Proof',
+            adoptBtn: '+ Adopt as Memory',
+            adoptTitle: 'Reuse this verified solution with your own agent',
+            adoptLead: 'No account required. Paste it straight into any AI chat today, or import it permanently into your local Nektar library.',
+            adoptOpt1Title: '1. Instant use (no install needed)',
+            adoptOpt1Desc: 'Copy as a structured memory card for Claude, ChatGPT, Cursor, or AGENTS.md.',
+            adoptCopyAgent: 'Copy for My Agent',
+            adoptDlMd: 'Download .md',
+            adoptOpt2Title: '2. Import into Nektar Library (1 command)',
+            adoptOpt2Desc: 'Verifies cryptographic signature offline & isolates safely in memory/adopted/:',
+            adoptCopyCli: 'Copy Command',
+            adoptInstall: 'Install Nektar (free) →',
             copyLink: 'Copy Proof Link',
-            copyMd: 'Copy Markdown Badge',
-            dlHtml: 'Save Offline Card',
+            copyMd: 'Markdown Badge',
+            dlHtml: 'Offline HTML',
             tamper: 'Change 1 character & test',
             restore: 'Restore original',
             toggleDrop: 'Check another file or raw proof',
@@ -229,34 +300,50 @@
             chooseFile: 'Choose .zip or .receipt.json',
             placeholder: "Drop a signed .zip memory Proof Card or .receipt.json file here — or click 'Load sample Proof Card' below…",
             honesty: 'Honesty check: this card proves the agent work and cited records were saved as shown and not altered afterward. It does not prove external statements are objectively true.',
-            statusOk: 'Verified · Unchanged since saved',
+            statusOk: 'Agent work verifiably completed',
             statusWarn: 'Signed & unchanged · awaiting timestamp',
             statusBad: 'Tampered or invalid proof',
             statusNotReceipt: 'Not a valid Nektar proof',
             statusChecking: 'Verifying locally in your browser…',
             metaLocal: 'checked locally · no account · zero upload',
             lockedSource: 'Kept private on author\'s device — only its cryptographic fingerprint is included so verification stays intact.',
-            sealedAt: 'Sealed timestamp',
-            signerKey: 'Signed by key',
+            sealedStatusOk: '🔒 Private details protected · ✓ immutably anchored',
+            sealedStatusDraft: '🔒 Private details protected · ✓ locally signed',
+            signerKey: 'Signer',
             tamperHint: '1 character altered — cryptographic check failed immediately.',
             copiedLink: 'Proof Card link copied',
             copiedMd: 'Markdown badge copied',
+            copiedAgent: 'Verified memory copied — paste into your AI agent!',
+            copiedCli: 'nektar-memory adopt command copied',
             savedCard: 'Offline Proof Card downloaded',
             linkTooBig: 'Archive is too large for a URL; share the .zip or offline HTML card instead.',
             shortTokenTitle: 'Short receipt fingerprint',
             shortTokenMsg: 'This is a short receipt fingerprint without the attached proof bundle. Ask the sender for a full Proof Card link (`nektar-memory share`) or drop their `.zip` / `.receipt.json` file below.'
           },
           de: {
-            h1: 'Ein-Klick <span style="color: var(--amber)">Proof Card</span>',
-            lead: 'Prüfe ohne Konto, was ein KI-Agent getan hat, welche Quellen genutzt wurden und wann das Ergebnis versiegelt wurde — 100 % lokal im Browser, ohne Upload.',
-            lblDone: 'Was wurde getan?',
-            lblOutcome: 'Welches Ergebnis?',
-            lblWhen: 'Wann verankert & Signatur',
-            lblSources: 'Welche Quellen & was blieb privat?',
-            lblTech: 'Kryptografische Prüfdetails (für Auditoren)',
+            h1: 'Teilbare <span style="color: var(--amber)">Proof Card</span>',
+            lead: 'Sieh auf einen Blick, was ein Agent gelöst hat, prüfe die Belege 100 % lokal im Browser oder übernimm die geprüfte Lösung direkt für deinen eigenen Agenten — ohne Konto, ohne Upload.',
+            lblDone: 'Aufgabe',
+            lblOutcome: 'Ergebnis',
+            lblSources: 'Belege',
+            lblExecuted: 'Ausgeführt',
+            lblWhen: 'Status',
+            lblTech: 'Nachweis-Details & Live-Manipulationstest',
+            viewProof: 'Nachweis ansehen',
+            adoptBtn: '+ Als Erinnerung übernehmen',
+            adoptTitle: 'Geprüfte Lösung direkt für deinen eigenen Agenten nutzen',
+            adoptLead: 'Kein Konto nötig. Kopiere die geprüfte Erinnerung sofort in jeden KI-Chat oder übernimm sie mit einem Befehl dauerhaft in deine lokale Nektar-Bibliothek.',
+            adoptOpt1Title: '1. Sofort nutzen (ohne Installation)',
+            adoptOpt1Desc: 'Als kompakte Erinnerungskarte für Claude, ChatGPT, Cursor oder AGENTS.md kopieren.',
+            adoptCopyAgent: 'Für meinen Agenten kopieren',
+            adoptDlMd: '.md herunterladen',
+            adoptOpt2Title: '2. In Nektar-Bibliothek übernehmen (1 Befehl)',
+            adoptOpt2Desc: 'Prüft die Signatur lokal offline & speichert sicher isoliert unter memory/adopted/:',
+            adoptCopyCli: 'Befehl kopieren',
+            adoptInstall: 'Nektar kostenlos installieren →',
             copyLink: 'Proof-Link kopieren',
-            copyMd: 'Markdown-Badge kopieren',
-            dlHtml: 'Offline-Karte speichern',
+            copyMd: 'Markdown-Badge',
+            dlHtml: 'Offline-HTML',
             tamper: '1 Zeichen fälschen & testen',
             restore: 'Original wiederherstellen',
             toggleDrop: 'Andere Datei oder Rohdaten prüfen',
@@ -264,19 +351,22 @@
             checkNow: 'Jetzt prüfen',
             chooseFile: '.zip oder .receipt.json wählen',
             placeholder: 'Signierte .zip-Erinnerung oder .receipt.json hier ablegen — oder unten auf „Beispiel-Proof-Card laden“ klicken…',
-            honesty: 'Ehrlichkeits-Hinweis: Diese Karte beweist, dass Arbeitsschritte und Quellen genau so gespeichert und seitdem nicht verändert wurden — nicht, dass externe Aussagen objektiv wahr sind.',
-            statusOk: 'Geprüft · Unverändert seit Erstellung',
+            honesty: 'Ehrlichkeits-Hinweis: Diese Karte beweist, dass Aufgabe, Schritte und Quellen genau so gespeichert und seitdem nicht verändert wurden — nicht, dass externe Aussagen objektiv unfehlbar sind.',
+            statusOk: 'Agentenarbeit nachweisbar abgeschlossen',
             statusWarn: 'Signiert & unverändert · wartet auf Zeitstempel',
             statusBad: 'Manipuliert oder ungültiger Nachweis',
             statusNotReceipt: 'Kein gültiger Nektar-Nachweis',
             statusChecking: 'Prüfe lokal im Browser…',
-            metaLocal: 'lokal im Browser geprüft · kein Konto · kein Upload',
+            metaLocal: 'lokal geprüft · kein Konto · kein Upload',
             lockedSource: 'Blieb privat auf dem Gerät des Autors — nur der Fingerabdruck ist enthalten, damit der Beweis gültig bleibt.',
-            sealedAt: 'Versiegelt am',
-            signerKey: 'Signiert von Schlüssel',
+            sealedStatusOk: '🔒 Privat geschützt · ✓ unveränderbar verankert',
+            sealedStatusDraft: '🔒 Privat geschützt · ✓ lokal signiert',
+            signerKey: 'Signatur',
             tamperHint: '1 Zeichen verändert — kryptografische Prüfung sofort fehlgeschlagen.',
             copiedLink: 'Proof-Card-Link kopiert',
             copiedMd: 'Markdown-Badge kopiert',
+            copiedAgent: 'Geprüfte Erinnerung kopiert — direkt in deinen Agenten einfügen!',
+            copiedCli: 'nektar-memory adopt Befehl kopiert',
             savedCard: 'Offline-Proof-Card heruntergeladen',
             linkTooBig: 'Archiv zu groß für einen URL-Link; bitte .zip oder Offline-HTML teilen.',
             shortTokenTitle: 'Kurzer Beleg-Fingerabdruck',
@@ -296,19 +386,24 @@
         const resultCard = $('result-card');
         const resStatus = $('res-status');
         const resStatusTxt = $('res-status-txt');
+        const pcTierBadge = $('pc-tier-badge');
         const resMeta = $('res-meta');
         const pcTitle = $('pc-title');
         const pcSubtitle = $('pc-subtitle');
         const pcStepPills = $('pc-step-pills');
         const resAnswer = $('res-answer');
         const pcOutcomeBody = $('pc-outcome-body');
+        const pcExecutedFlow = $('pc-executed-flow');
         const pcWhenBody = $('pc-when-body');
         const resChecks = $('res-checks');
         const resSources = $('res-sources');
         const resNote = $('res-note');
+        const resTech = $('res-tech');
         const resTechList = $('res-tech-list');
         const tamperBtn = $('tamper-btn');
         const restoreBtn = $('restore-btn');
+        const adoptDrawer = $('adopt-drawer');
+        const adoptCliCmd = $('adopt-cli-cmd');
         const toastEl = $('vc-toast');
 
         let toastTimer = null;
@@ -327,9 +422,22 @@
           $('page-lead').textContent = t('lead');
           $('lbl-done').textContent = t('lblDone');
           $('lbl-outcome').textContent = t('lblOutcome');
-          $('lbl-when').textContent = t('lblWhen');
           $('lbl-sources').textContent = t('lblSources');
+          $('lbl-executed').textContent = t('lblExecuted');
+          $('lbl-when').textContent = t('lblWhen');
           $('lbl-tech').textContent = t('lblTech');
+          $('view-proof-btn').textContent = t('viewProof');
+          $('adopt-open-btn').textContent = t('adoptBtn');
+          $('adopt-title').textContent = t('adoptTitle');
+          $('adopt-lead').textContent = t('adoptLead');
+          $('adopt-opt1-title').textContent = t('adoptOpt1Title');
+          $('adopt-opt1-desc').textContent = t('adoptOpt1Desc');
+          $('adopt-copy-agent-btn').textContent = t('adoptCopyAgent');
+          $('adopt-dl-md-btn').textContent = t('adoptDlMd');
+          $('adopt-opt2-title').textContent = t('adoptOpt2Title');
+          $('adopt-opt2-desc').textContent = t('adoptOpt2Desc');
+          $('adopt-copy-cli-btn').textContent = t('adoptCopyCli');
+          $('adopt-install-link').textContent = t('adoptInstall');
           $('copy-link-btn').textContent = t('copyLink');
           $('copy-md-btn').textContent = t('copyMd');
           $('dl-html-btn').textContent = t('dlHtml');
@@ -345,7 +453,7 @@
           $('foot-honesty').textContent = t('honesty');
         }
 
-        let lastState = null; // { kind: 'receipt'|'archive', result, raw, fileName, zipBytes }
+        let lastState = null;
         let originalJson = '';
         let originalZipBytes = null;
         let currentZipTampered = false;
@@ -385,12 +493,33 @@
         $('toggle-drop-btn').addEventListener('click', () => {
           dropEl.hidden = !dropEl.hidden;
         });
+        $('view-proof-btn').addEventListener('click', () => {
+          resTech.open = !resTech.open;
+          if (resTech.open) resTech.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+        $('adopt-open-btn').addEventListener('click', async () => {
+          adoptDrawer.hidden = !adoptDrawer.hidden;
+          if (!adoptDrawer.hidden) {
+            const url = await buildShareURL();
+            adoptCliCmd.textContent = url
+              ? `nektar-memory adopt "${url}"`
+              : 'nektar-memory adopt ./proof-card.zip';
+            adoptDrawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        });
 
         function setStatus(kind, text) {
           resultCard.hidden = false;
           resultCard.className = 'proof-card ' + (kind === 'bad' ? 'is-bad' : kind === 'warn' ? 'is-warn' : 'is-ok');
           resStatus.className = 'pp-status' + (kind === 'bad' ? ' bad' : kind === 'warn' ? ' warn' : '');
           resStatusTxt.textContent = text;
+        }
+
+        function setTierBadge(text, cls) {
+          if (!text) { pcTierBadge.hidden = true; return; }
+          pcTierBadge.hidden = false;
+          pcTierBadge.className = 'pc-tier-badge' + (cls ? ' ' + cls : '');
+          pcTierBadge.textContent = text;
         }
 
         function addCheck(ok, title, desc) {
@@ -434,21 +563,28 @@
           }
         }
 
-        // Parse structured Markdown fields emitted by `nektar-memory` Work Proof capsules.
         function parseWorkMarkdown(md) {
           const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
-          const out = { title: '', research: [], files: [], checks: [], reusable: '', goal: '', outcome: '', lockedCount: 0 };
+          const out = {
+            title: '', quality: '', executed: '', research: [], files: [], checks: [],
+            discarded: [], reusable: '', goal: '', outcome: '', lockedCount: 0
+          };
           let section = '';
           for (const raw of lines) {
             const l = raw.trim();
-            if (!out.title && l.startsWith('# ')) { out.title = l.slice(2).trim(); continue; }
+            if (!out.title && l.startsWith('# ')) { out.title = l.slice(2).replace(/^Verified Agent Work\s*[—-]\s*/i, '').trim(); continue; }
             if (l.startsWith('> [!LOCKED]')) { out.lockedCount++; continue; }
             if (l.startsWith('## ')) {
               const h = l.slice(3).toLowerCase();
-              section = (h.includes('goal') || h.includes('problem')) ? 'goal'
-                : (h.includes('outcome') || h.includes('solution')) ? 'outcome' : '';
+              section = (h.includes('goal') || h.includes('problem') || h.includes('task')) ? 'goal'
+                : (h.includes('outcome') || h.includes('solution') || h.includes('result')) ? 'outcome'
+                : h.includes('discarded') ? 'discarded' : '';
               continue;
             }
+            const mQual = l.match(/^-\s+\*\*Quality Tier:\*\*\s*(.+)$/i);
+            if (mQual) { out.quality = mQual[1].trim(); continue; }
+            const mExec = l.match(/^-\s+\*\*Executed:\*\*\s*(.+)$/i);
+            if (mExec) { out.executed = mExec[1].trim(); continue; }
             const mRes = l.match(/^-\s+\*\*Research[^*]*:\*\*\s*(.+)$/i);
             if (mRes) { out.research = mRes[1].split(/`,\s*`|`/).map(s => s.trim()).filter(Boolean); continue; }
             const mFiles = l.match(/^-\s+\*\*Files (?:Updated|Touched):\*\*\s*(.+)$/i);
@@ -457,10 +593,35 @@
             if (mVer) { out.checks = mVer[1].split(/`\s*·\s*`|`/).map(s => s.trim()).filter(Boolean); continue; }
             const mVal = l.match(/^-\s+\*\*Reusable Value:\*\*\s*(.+)$/i);
             if (mVal) { out.reusable = mVal[1].trim(); continue; }
+            if (section === 'discarded' && l.startsWith('-')) {
+              out.discarded.push(l.replace(/^-\s*(?:⚠\s*Discarded:\s*)?/i, '').replace(/`/g, '').trim());
+              continue;
+            }
             if (section === 'goal' && l) out.goal += (out.goal ? '\n' : '') + l;
             if (section === 'outcome' && l) out.outcome += (out.outcome ? '\n' : '') + l;
           }
           return out;
+        }
+
+        function buildExecutedChainLocalized(parsed) {
+          if (parsed.executed && lang === 'en') return parsed.executed.replace(/->/g, '→');
+          const stages = [];
+          if (parsed.research.length > 0) {
+            stages.push(lang === 'de' ? `Recherche (${parsed.research.length})` : `Research (${parsed.research.length})`);
+          }
+          if (parsed.discarded.length > 0) {
+            stages.push(lang === 'de' ? `${parsed.discarded.length} Irrweg(e) verworfen` : `${parsed.discarded.length} dead-end(s) discarded`);
+          }
+          if (parsed.files.length > 0) {
+            stages.push(lang === 'de' ? `${parsed.files.length} Datei(en) angepasst` : `${parsed.files.length} file(s) updated`);
+          }
+          if (parsed.checks.some(c => c.toLowerCase().includes('(pass)'))) {
+            stages.push(lang === 'de' ? 'Test bestanden' : 'Tests passed');
+          } else if (parsed.research.length >= 2) {
+            stages.push(lang === 'de' ? 'Quellen geprüft' : 'Sources verified');
+          }
+          stages.push(lang === 'de' ? 'Ergebnis gespeichert' : 'Result sealed');
+          return stages.join(' → ');
         }
 
         function renderReceiptCard(r, raw) {
@@ -476,7 +637,10 @@
           else if (draft) setStatus('warn', t('statusWarn'));
           else setStatus('ok', t('statusOk'));
 
+          setTierBadge(ok ? (lang === 'de' ? 'Regel-Beweis geprüft' : 'Rule Decision Verified') : '', '');
           resMeta.textContent = (r.elapsedMs ?? 0) + ' ms · ' + t('metaLocal');
+          $('adopt-open-btn').hidden = !ok;
+          if (!ok) adoptDrawer.hidden = true;
 
           let parsedBundle = null;
           try { parsedBundle = JSON.parse(raw); } catch (_) {}
@@ -484,33 +648,35 @@
           const ans = r.answer || '';
 
           pcTitle.textContent = ok
-            ? (ans.length > 96 ? ans.slice(0, 93) + '…' : (ans || 'Verified Nektar Receipt'))
+            ? (ans.length > 96 ? ans.slice(0, 93) + '…' : (ans || 'Verified Nektar Proof'))
             : t('statusBad');
           pcSubtitle.textContent = ok
-            ? (lang === 'de' ? 'Kryptografisch geprüfte Agenten-Entscheidung' : 'Cryptographically verified agent decision')
+            ? (lang === 'de' ? 'Überprüfbarer Entscheidungs- & Quellennachweis' : 'Verifiable decision & source proof')
             : (r.reason || t('tamperHint'));
 
           if (ok) {
-            if (r.citationsVerified) addPill((lang === 'de' ? 'Quellen: ' : 'Sources: ') + r.citationsVerified, 'ok');
-            if (r.derivationsVerified) addPill((lang === 'de' ? 'Regelschritte: ' : 'Rule steps: ') + r.derivationsVerified, 'edit');
-            if (r.claimProofsVerified) addPill((lang === 'de' ? 'Selektive Beweise: ' : 'Selective proofs: ') + r.claimProofsVerified, 'lock');
+            if (r.citationsVerified) addPill((lang === 'de' ? 'Belege: ' : 'Sources: ') + r.citationsVerified, 'ok');
+            if (r.derivationsVerified) addPill((lang === 'de' ? 'Ableitungsschritte: ' : 'Derivation steps: ') + r.derivationsVerified, 'edit');
           }
 
-          resAnswer.textContent = ok ? ans : (r.reason || t('tamperHint'));
-          pcOutcomeBody.textContent = ok
-            ? (draft
-              ? (lang === 'de' ? 'Signiert & unverändert (Entwurf, noch nicht verankert)' : 'Signed & unchanged (draft, awaiting timestamp)')
-              : (lang === 'de' ? 'Verifiziert & unveränderbar versiegelt' : 'Verified & immutably sealed'))
+          resAnswer.textContent = ok
+            ? (lang === 'de' ? 'Regel- & Faktenprüfung für angefragte Aktion' : 'Deterministic rule & source check for requested action')
             : (r.reason || t('tamperHint'));
+          pcOutcomeBody.textContent = ok ? ans : (r.reason || t('tamperHint'));
+          pcExecutedFlow.textContent = ok
+            ? (lang === 'de' ? 'Quellen geladen → Regeln geprüft → Ergebnis versiegelt' : 'Sources loaded → Rules checked → Result sealed')
+            : '—';
 
-          const signerShort = String(r.signerIdentityPub || '').slice(0, 18);
-          pcWhenBody.textContent = (ts ? t('sealedAt') + ': ' + formatUnixDate(ts) + '\n' : '') +
-            (signerShort ? t('signerKey') + ': ' + signerShort + '…' : '');
+          const signerShort = String(r.signerIdentityPub || '').slice(0, 16);
+          const statusLine = ok ? (draft ? t('sealedStatusDraft') : t('sealedStatusOk')) : (r.reason || '');
+          pcWhenBody.textContent = statusLine +
+            (ts ? '\n' + formatUnixDate(ts) : '') +
+            (signerShort ? ' · ' + t('signerKey') + ' ' + signerShort + '…' : '');
 
           if (ok) {
-            addCheck(true, lang === 'de' ? 'Fingerabdruck stimmt' : 'Receipt fingerprint matches', lang === 'de' ? 'Datei wurde seit Erstellung nicht verändert.' : 'File was not altered after creation.');
+            addCheck(true, lang === 'de' ? 'Fingerabdruck stimmt' : 'Receipt fingerprint matches', lang === 'de' ? 'Seit Erstellung unverändert.' : 'Unaltered after creation.');
             addCheck(true, lang === 'de' ? 'Signatur gültig' : 'Signature valid', signerShort + '…');
-            addCheck(true, (r.citationsVerified || 0) + (lang === 'de' ? ' Quelle(n) bestätigt' : ' cited record(s) match'), '');
+            addCheck(true, (r.citationsVerified || 0) + (lang === 'de' ? ' Beleg(e) bestätigt' : ' cited record(s) match'), '');
           } else {
             addCheck(false, lang === 'de' ? 'Prüfung fehlgeschlagen' : 'Verification failed', r.reason || 'unknown');
           }
@@ -519,7 +685,7 @@
             const box = document.createElement('div');
             box.className = 'v-source' + (s.redacted ? ' locked' : '');
             const meta = document.createElement('small');
-            meta.textContent = (s.shard || 'record') + ' #' + s.seq + (s.redacted ? ' · 🔒 Private' : '') + (s.draft ? ' · draft' : '');
+            meta.textContent = (s.shard || 'record') + ' #' + s.seq + (s.redacted ? ' · 🔒 Private' : '');
             const body = document.createElement('div');
             body.textContent = s.redacted ? t('lockedSource') : (s.text || '');
             box.append(meta, body);
@@ -532,7 +698,6 @@
           addTech('Bundle hash', r.bundleHash);
           addTech('Receipt hash', r.receiptHash);
           addTech('Signer', r.signerIdentityPub);
-          addTech('Network', r.network);
 
           const tampered = Boolean(originalJson && raw.trim() !== originalJson.trim());
           tamperBtn.hidden = tampered || !ok;
@@ -540,7 +705,6 @@
         }
 
         function renderArchiveCard(r, fileName, zipBytes) {
-          lastState = { kind: 'archive', result: r, fileName, zipBytes };
           resChecks.innerHTML = '';
           resSources.innerHTML = '';
           resTechList.innerHTML = '';
@@ -549,59 +713,83 @@
           const ok = r.ok === true;
           const draft = (r.anchorsVerified || 0) === 0 || r.verdict === 'amber';
           if (!ok) setStatus('bad', t('statusBad'));
-          else if (draft) setStatus('warn', t('statusWarn'));
+          else if (draft) setStatus('warn', t('statusOk'));
           else setStatus('ok', t('statusOk'));
 
           resMeta.textContent = (r.elapsedMs ?? 0) + ' ms · ' + t('metaLocal');
+          $('adopt-open-btn').hidden = !ok;
+          if (!ok) adoptDrawer.hidden = true;
 
           const notes = r.notes || [];
           const primaryNote = notes[0] || {};
           const parsed = parseWorkMarkdown(primaryNote.text || primaryNote.snippet || '');
+          lastState = { kind: 'archive', result: r, fileName, zipBytes, parsed };
+
+          const hasPassingCheck = parsed.checks.some(c => c.toLowerCase().includes('(pass)'));
+          if (!ok) {
+            setTierBadge('', '');
+          } else if (hasPassingCheck || parsed.quality.toLowerCase().includes('practical')) {
+            setTierBadge(lang === 'de' ? 'Praktisch geprüft' : 'Practically Verified', '');
+          } else {
+            setTierBadge(lang === 'de' ? 'Quellenbelegt' : 'Source-Backed', 'source');
+          }
 
           pcTitle.textContent = ok
-            ? (parsed.title || r.space || fileName || 'Verified Agent Memory')
+            ? (parsed.title || parsed.goal || r.space || fileName || 'Verified Agent Memory')
             : t('statusBad');
           pcSubtitle.textContent = ok
-            ? (parsed.reusable || (r.space ? (lang === 'de' ? 'Verifizierter Arbeitsnachweis · ' : 'Verified Agent Memory · ') + r.space : ''))
+            ? (parsed.reusable || (r.space ? (lang === 'de' ? 'Überprüfbare, wiederverwendbare Agenten-Erinnerung' : 'Verifiable, reusable agent memory') : ''))
             : (r.reason || t('tamperHint'));
 
-          for (const step of parsed.research.slice(0, 5)) addPill('🔎 ' + step, '');
-          for (const f of parsed.files.slice(0, 5)) addPill('✏️ ' + f, 'edit');
+          for (const step of parsed.research.slice(0, 6)) addPill('• ' + step, '');
+          for (const f of parsed.files.slice(0, 6)) addPill('✏️ ' + f, 'edit');
           for (const chk of parsed.checks.slice(0, 4)) addPill('✓ ' + chk, 'ok');
+          for (const dead of parsed.discarded.slice(0, 3)) {
+            addPill((lang === 'de' ? '⚠ Verworfen: ' : '⚠ Discarded: ') + dead, 'dead');
+          }
           if (parsed.lockedCount > 0) {
             addPill('🔒 ' + parsed.lockedCount + (lang === 'de' ? ' privat geschützt' : ' kept private'), 'lock');
           }
 
           resAnswer.textContent = ok
-            ? (parsed.goal || primaryNote.text || primaryNote.snippet || (r.space || fileName))
+            ? (parsed.goal || parsed.title || (r.space || fileName))
             : (r.reason || t('tamperHint'));
           pcOutcomeBody.textContent = ok
-            ? (parsed.outcome || (lang === 'de' ? 'Verifizierter Speicherstand ohne Manipulation bestätigt.' : 'Verified memory snapshot confirmed unaltered.'))
+            ? (parsed.outcome || primaryNote.snippet || (lang === 'de' ? 'Ergebnis unverändert bestätigt.' : 'Result confirmed unaltered.'))
             : (r.reason || t('tamperHint'));
+          pcExecutedFlow.textContent = ok ? buildExecutedChainLocalized(parsed) : '—';
 
-          const signerShort = String(r.signerPub || '').slice(0, 18);
-          const anchorTxt = (r.anchorsVerified || 0) > 0
-            ? (lang === 'de' ? r.anchorsVerified + ' Zeitstempel-Verankerung(en) bestätigt' : r.anchorsVerified + ' timestamp anchor(s) verified')
-            : (lang === 'de' ? 'Lokal signiert (automatische Zeitstempelung ausstehend)' : 'Signed locally (automatic timestamp pending)');
-          pcWhenBody.textContent = anchorTxt + (signerShort ? '\n' + t('signerKey') + ': ' + signerShort + '…' : '');
+          const signerShort = String(r.signerPub || '').slice(0, 16);
+          const statusLine = ok
+            ? ((r.anchorsVerified || 0) > 0 ? t('sealedStatusOk') : t('sealedStatusDraft'))
+            : (r.reason || '');
+          pcWhenBody.textContent = statusLine + (signerShort ? '\n' + t('signerKey') + ': ' + signerShort + '…' : '');
 
           if (ok) {
             addCheck(true, (r.filesVerified || 0) + (lang === 'de' ? ' Datei(en) per SHA-256 bestätigt' : ' file(s) match SHA-256'), '');
-            if (r.manifestSigned) addCheck(true, lang === 'de' ? 'Archiv-Signatur gültig' : 'Archive signature valid', signerShort + '…');
-            addCheck(true, (r.notesVerified || 0) + (lang === 'de' ? ' Notiz(en) geprüft' : ' note(s) verified'), (r.tracesVerified || 0) + ' traces · ' + (r.anchorsVerified || 0) + ' anchors');
+            if (r.manifestSigned) addCheck(true, lang === 'de' ? 'Signatur gültig' : 'Signature valid', signerShort + '…');
+            addCheck(true, (r.notesVerified || 0) + (lang === 'de' ? ' Erinnerung(en) geprüft' : ' memory record(s) verified'), (r.anchorsVerified || 0) + ' anchor(s)');
           } else {
             addCheck(false, lang === 'de' ? 'Prüfung fehlgeschlagen' : 'Check failed', r.reason || 'verification failed');
           }
 
-          for (const n of notes) {
+          // Show clean evidence items without overwhelming Markdown boilerplate
+          if (parsed.research.length === 0 && parsed.files.length === 0 && parsed.checks.length === 0) {
+            for (const n of notes) {
+              const box = document.createElement('div');
+              const isLocked = String(n.text || '').includes('[!LOCKED]');
+              box.className = 'v-source' + (isLocked ? ' locked' : '');
+              const meta = document.createElement('small');
+              meta.textContent = (n.archivePath || n.path || ('note #' + n.seq));
+              const body = document.createElement('div');
+              body.textContent = n.text || n.snippet || '';
+              box.append(meta, body);
+              resSources.appendChild(box);
+            }
+          } else if (parsed.lockedCount > 0) {
             const box = document.createElement('div');
-            const isLocked = String(n.text || '').includes('[!LOCKED]');
-            box.className = 'v-source' + (isLocked ? ' locked' : '');
-            const meta = document.createElement('small');
-            meta.textContent = (n.archivePath || n.path || ('note #' + n.seq)) + (n.anchored ? ' · anchored' : ' · signed');
-            const body = document.createElement('div');
-            body.textContent = n.text || n.snippet || '';
-            box.append(meta, body);
+            box.className = 'v-source locked';
+            box.textContent = '🔒 ' + t('lockedSource');
             resSources.appendChild(box);
           }
 
@@ -609,7 +797,6 @@
           resNote.textContent = r.headersNote || '';
           addTech('Format', r.format);
           addTech('Space', r.space);
-          addTech('Branch', r.branch);
           addTech('Head commit', r.headCommit);
           addTech('Signer', r.signerPub);
 
@@ -691,11 +878,10 @@
           if (f) await verifyFile(f);
         });
 
-        // 1-Click Live Tamper Test for both .receipt.json and .zip Proof Cards.
         tamperBtn.addEventListener('click', async () => {
+          resTech.open = true;
           if (lastState && lastState.kind === 'archive' && originalZipBytes) {
             const mutated = originalZipBytes.slice();
-            // Flip 1 bit inside the signed archive payload so SHA-256 / signature check fails immediately.
             const idx = Math.min(mutated.length - 1, Math.max(40, Math.floor(mutated.length / 2)));
             mutated[idx] = mutated[idx] ^ 0x01;
             await verifyZipBuffer(mutated, lastState.fileName || 'proof-card.zip', true, true);
@@ -774,6 +960,50 @@
           return location.href;
         }
 
+        async function buildAdoptableAgentMarkdown() {
+          const url = await buildShareURL();
+          const title = pcTitle.textContent || 'Verified Agent Work';
+          const task = resAnswer.textContent || '';
+          const result = pcOutcomeBody.textContent || '';
+          const flow = pcExecutedFlow.textContent || '';
+          const pills = Array.from(pcStepPills.querySelectorAll('.pc-pill')).map(el => '- ' + el.textContent).join('\n');
+          return [
+            `# Verified Agent Memory — ${title}`,
+            '',
+            `## Task`,
+            task,
+            '',
+            `## Verified Result`,
+            result,
+            pills ? `\n## Evidence & Checks\n${pills}` : '',
+            flow ? `\n## Executed\n${flow}` : '',
+            url ? `\n## Cryptographic Proof Card\n${url}` : '',
+            '',
+            `> Verified locally in browser via Nektar (recorded & unaltered since timestamp; does not guarantee external truth).`
+          ].filter(Boolean).join('\n');
+        }
+
+        $('adopt-copy-agent-btn').addEventListener('click', async () => {
+          const md = await buildAdoptableAgentMarkdown();
+          await navigator.clipboard.writeText(md).catch(() => {});
+          showToast(t('copiedAgent'));
+        });
+
+        $('adopt-dl-md-btn').addEventListener('click', async () => {
+          const md = await buildAdoptableAgentMarkdown();
+          const blob = new Blob([md + '\n'], { type: 'text/markdown;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'verified-agent-memory.md';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        });
+
+        $('adopt-copy-cli-btn').addEventListener('click', async () => {
+          await navigator.clipboard.writeText(adoptCliCmd.textContent || '').catch(() => {});
+          showToast(t('copiedCli'));
+        });
+
         $('copy-link-btn').addEventListener('click', async () => {
           const url = await buildShareURL();
           if (!url) { showToast(t('linkTooBig')); return; }
@@ -784,9 +1014,7 @@
         $('copy-md-btn').addEventListener('click', async () => {
           const url = await buildShareURL();
           const title = pcTitle.textContent || 'Verified Agent Work';
-          const md = url
-            ? `[✓ Proof Card: ${title}](${url})`
-            : `✓ Verified by Nektar: ${title}`;
+          const md = url ? `[✓ Proof Card: ${title}](${url})` : `✓ Verified by Nektar: ${title}`;
           await navigator.clipboard.writeText(md).catch(() => {});
           showToast(t('copiedMd'));
         });
@@ -794,7 +1022,7 @@
         $('dl-html-btn').addEventListener('click', async () => {
           const url = await buildShareURL();
           const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-          const cardDoc = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proof Card · ${esc(pcTitle.textContent)}</title><style>body{margin:0;padding:32px 16px;background:#141210;color:#f6f2ec;font:15px/1.55 system-ui,sans-serif;display:flex;justify-content:center}.c{max-width:680px;width:100%;background:#1d1a17;border:1px solid #332d27;border-radius:16px;padding:24px}.b{display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(62,207,142,.12);color:#3ecf8e;font-weight:600;font-size:13px}h1{font-size:1.35rem;margin:14px 0 8px}pre{white-space:pre-wrap;background:#141210;border:1px solid #332d27;padding:12px;border-radius:10px;font:13px/1.5 monospace;color:#e6dfd6}a{display:inline-block;margin-top:14px;padding:10px 16px;background:#f5a524;color:#161312;border-radius:10px;font-weight:600;text-decoration:none}footer{margin-top:16px;font-size:12px;color:#a89f93}</style></head><body><article class="c"><span class="b">● ${esc(resStatusTxt.textContent)}</span><h1>${esc(pcTitle.textContent)}</h1><pre>${esc(resAnswer.textContent)}</pre><p>${esc(pcOutcomeBody.textContent)}</p><p style="color:#a89f93;font-size:13px">${esc(pcWhenBody.textContent)}</p>${url ? `<a href="${esc(url)}">${esc(lang === 'de' ? 'Im Browser erneut prüfen ↗' : 'Re-verify in browser ↗')}</a>` : ''}<footer>${esc(t('honesty'))}</footer></article></body></html>`;
+          const cardDoc = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proof Card · ${esc(pcTitle.textContent)}</title><style>body{margin:0;padding:32px 16px;background:#141210;color:#f6f2ec;font:15px/1.55 system-ui,sans-serif;display:flex;justify-content:center}.c{max-width:680px;width:100%;background:#1d1a17;border:1px solid #332d27;border-radius:16px;padding:24px}.b{display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(62,207,142,.12);color:#3ecf8e;font-weight:600;font-size:13px}h1{font-size:1.35rem;margin:14px 0 8px}.box{margin:10px 0;padding:12px;border:1px solid #332d27;border-radius:10px;background:#141210}.lbl{font-size:11px;text-transform:uppercase;color:#a89f93;font-weight:700;margin-bottom:4px}a{display:inline-block;margin-top:14px;padding:10px 16px;background:#f5a524;color:#161312;border-radius:10px;font-weight:600;text-decoration:none}footer{margin-top:16px;font-size:12px;color:#a89f93}</style></head><body><article class="c"><span class="b">✓ ${esc(resStatusTxt.textContent)}</span><h1>${esc(pcTitle.textContent)}</h1><div class="box"><div class="lbl">${esc(t('lblDone'))}</div><div>${esc(resAnswer.textContent)}</div></div><div class="box"><div class="lbl">${esc(t('lblOutcome'))}</div><div>${esc(pcOutcomeBody.textContent)}</div></div><div class="box"><div class="lbl">${esc(t('lblExecuted'))}</div><div>${esc(pcExecutedFlow.textContent)}</div></div><div class="box"><div class="lbl">${esc(t('lblWhen'))}</div><div>${esc(pcWhenBody.textContent)}</div></div>${url ? `<a href="${esc(url)}">${esc(lang === 'de' ? 'Nachweis ansehen & als Erinnerung übernehmen ↗' : 'View Proof & Adopt as Memory ↗')}</a>` : ''}<footer>${esc(t('honesty'))}</footer></article></body></html>`;
           const blob = new Blob([cardDoc], { type: 'text/html;charset=utf-8' });
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob);
@@ -816,10 +1044,6 @@
         $('lang-en').addEventListener('click', () => switchLang('en'));
         applyStaticLang();
 
-        // Deep links (zero server upload — `#` fragments stay strictly inside the reader's browser):
-        //  - #bundle=<deflate-raw-base64url>: .receipt.json AuditBundle
-        //  - #archive=<base64url>: signed .zip Open Memory Archive / Work Proof Card
-        //  - ?sample=1: interactive sample Proof Card
         const hash = decodeURIComponent((location.hash || '').replace(/^#/, ''));
         if (hash.startsWith('bundle=')) {
           const encoded = hash.slice('bundle='.length).trim();
@@ -857,8 +1081,10 @@
           pcSubtitle.textContent = hash;
           resAnswer.textContent = t('shortTokenMsg');
           pcOutcomeBody.textContent = '—';
+          pcExecutedFlow.textContent = '—';
           pcWhenBody.textContent = '—';
           tamperBtn.hidden = true;
+          $('adopt-open-btn').hidden = true;
         } else if (new URLSearchParams(location.search).get('sample') === '1') {
           void loadSample();
         }

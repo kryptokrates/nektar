@@ -180,18 +180,18 @@
         </div>
       </section>
 
-      <!-- CHAPTER 3: 60-Second Two-Agent Aha & Zero-Config Hooks -->
+      <!-- CHAPTER 3: 60-Second Two-Agent Aha & Flight Recorder -> Library -->
       <section class="chapter chapter-left" id="ch-3" data-chapter="3">
         <div class="chapter-panel" data-panel="3">
-          <h2>Agent A solves it once. Agent B skips the busywork.</h2>
-          <p>Claude Code investigates a bug, fixes the file, and passes tests — Nektar seals the work automatically. When Cursor, Codex, or OpenBot hits the same issue, it reuses the verified fix in ~12 ms instead of repeating 10 tool calls.</p>
+          <h2>Flight Recorder + Library. Never confused.</h2>
+          <p>Nektar captures every step privately, marks failed guesses as <strong>⚠ discarded dead-ends</strong> (so agents never poison themselves), and only promotes work that passes tests or cites independent sources. When Agent B hits the same problem, it reuses the verified fix in ~10 ms.</p>
 
           <div class="seg" role="tablist" aria-label="Zero-config workflow">
             <button type="button" class="on" data-dock="claude">60s 2-Agent Demo</button>
             <button type="button" data-dock="cursor">1-Cmd Auto Setup</button>
             <button type="button" data-dock="codex">Share Proof Card</button>
+            <button type="button" data-dock="adopt">Adopt Proof Card</button>
             <button type="button" data-dock="vscode">Tool Safety Gate</button>
-            <button type="button" data-dock="project">Hermes Plugin</button>
           </div>
 
           <div class="mini-cmd">
@@ -201,23 +201,28 @@
         </div>
       </section>
 
-      <!-- CHAPTER 4: 1-Click Proof Card & Offline Verification -->
+      <!-- CHAPTER 4: Viral 1-Click Proof Card & Adopt as Memory -->
       <section class="chapter chapter-center" id="ch-4" data-chapter="4">
         <div class="closing-panel">
-          <h2>One click to prove it. Zero accounts to check it.</h2>
-          <p>Share a Proof Card link in Slack, a GitHub PR, or email. Anyone can verify what was done, which sources were used, and when it was sealed — 100% locally in their browser.</p>
+          <h2>Share a verified Proof Card. Let anyone adopt the fix.</h2>
+          <p>Instead of pasting an unverified AI reply, share a compact Proof Card. Colleagues see the task, verified result, and evidence without an account — and can adopt the memory for their own agent in one click.</p>
 
-          <pre class="closing-code mono"># 1. Wire Claude Code, Cursor, Codex &amp; OpenBot in one command
-nektar-memory setup
-# 2. See two agents solve &amp; reuse a verified fix in 60 seconds
-nektar-memory demo
-# 3. Preview "Shared vs. Private" and generate a 1-click Proof Card
-nektar-memory share
-# 4. Or verify any Proof Card, .zip archive, or receipt offline
-nektar verify verdict.receipt.json -share-link</pre>
+          <div class="seg" role="tablist" aria-label="Proof Card example" style="margin-bottom: 12px;">
+            <button type="button" class="on" id="ex-code-btn">Example: Code Bugfix</button>
+            <button type="button" id="ex-onion-btn">Example: Research Question</button>
+          </div>
+
+          <pre class="closing-code mono" id="live-card-preview">✓ Agent work verifiably completed  [Practically Verified]
+
+Task      : Fix duplicate webhook retry charge in payments/webhook.go
+Result    : Deduplicated event.id before charging; unit tests green.
+Evidence  : • internal/payments/webhook.go  • ✓ go test ./... (pass)
+Executed  : Research (2) → 1 dead-end discarded → Fix applied → Tests passed
+Status    : 🔒 1 API key kept private · ✓ immutably anchored</pre>
 
           <div class="closing-actions">
-            <a class="story-cta" href="/verify?sample=1">Open a live Proof Card in your browser →</a>
+            <a class="story-cta" href="/verify?sample=1">View Proof in Browser →</a>
+            <button type="button" class="copy-btn" id="hero-adopt-btn" style="padding: 11px 18px; border-radius: 999px;">+ Adopt as Memory</button>
             <a class="cta-link" href="/docs">Read the Docs →</a>
           </div>
         </div>
@@ -575,8 +580,8 @@ nektar verify verdict.receipt.json -share-link</pre>
         claude: 'nektar-memory demo',
         cursor: 'nektar-memory setup',
         codex: 'nektar-memory share',
-        vscode: 'go run ./examples/gate-60s',
-        project: 'hermes plugins install kryptokrates/nektar-hermes --enable'
+        adopt: 'nektar-memory adopt "https://nektar.run/verify#archive=..."',
+        vscode: 'go run ./examples/gate-60s'
       };
       const dockCmdEl = document.getElementById('dock-cmd');
       const dockCopyBtn = document.getElementById('dock-copy');
@@ -594,6 +599,59 @@ nektar verify verdict.receipt.json -share-link</pre>
         showToast('Command copied');
         setTimeout(() => (dockCopyBtn.textContent = 'Copy'), 1400);
       });
+
+      const CARD_EXAMPLES = {
+        code: {
+          preview: [
+            '✓ Agent work verifiably completed  [Practically Verified]',
+            '',
+            'Task      : Fix duplicate webhook retry charge in payments/webhook.go',
+            'Result    : Deduplicated event.id before charging; unit tests green.',
+            'Evidence  : • internal/payments/webhook.go  • ✓ go test ./... (pass)',
+            'Executed  : Research (2) → 1 dead-end discarded → Fix applied → Tests passed',
+            'Status    : 🔒 1 API key kept private · ✓ immutably anchored'
+          ].join('\n'),
+          adoptMd: '# Verified Agent Memory — Fix duplicate webhook retry charge\n- Evidence: internal/payments/webhook.go · go test ./... (pass)\n- Avoided dead-end: naive retry timeout without event.id dedup\n- Solution: Deduplicate Stripe event.id before charging in HandleWebhook().'
+        },
+        onion: {
+          preview: [
+            '✓ Agent work verifiably completed  [Source-Backed]',
+            '',
+            'Task      : Why do onions turn green?',
+            'Result    : Light triggers chlorophyll in outer layers; green sprouts are normal edible leaves.',
+            'Evidence  : • Utah State University Extension  • Cornell University',
+            'Executed  : Research (2) → Sources cross-checked → Result sealed',
+            'Status    : 🔒 Private notes kept local · ✓ immutably anchored'
+          ].join('\n'),
+          adoptMd: '# Verified Agent Memory — Why do onions turn green?\n- Evidence: Utah State University Extension · Cornell University\n- Result: Light triggers chlorophyll formation in outer onion layers; green sprouts are normal edible leaves.'
+        }
+      };
+      let activeCardEx = 'code';
+      const exCodeBtn = document.getElementById('ex-code-btn');
+      const exOnionBtn = document.getElementById('ex-onion-btn');
+      const liveCardPreview = document.getElementById('live-card-preview');
+      const heroAdoptBtn = document.getElementById('hero-adopt-btn');
+      if (exCodeBtn && exOnionBtn && liveCardPreview) {
+        exCodeBtn.addEventListener('click', () => {
+          activeCardEx = 'code';
+          exCodeBtn.classList.add('on');
+          exOnionBtn.classList.remove('on');
+          liveCardPreview.textContent = CARD_EXAMPLES.code.preview;
+        });
+        exOnionBtn.addEventListener('click', () => {
+          activeCardEx = 'onion';
+          exOnionBtn.classList.add('on');
+          exCodeBtn.classList.remove('on');
+          liveCardPreview.textContent = CARD_EXAMPLES.onion.preview;
+        });
+      }
+      if (heroAdoptBtn) {
+        heroAdoptBtn.addEventListener('click', async () => {
+          const ex = CARD_EXAMPLES[activeCardEx] || CARD_EXAMPLES.code;
+          await navigator.clipboard.writeText(ex.adoptMd).catch(() => {});
+          showToast('Verified memory copied — paste into your AI or run nektar-memory adopt!');
+        });
+      }
 
       /* ========================
        * Scroll Progress & Chapter Activation

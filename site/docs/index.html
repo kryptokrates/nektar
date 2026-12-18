@@ -190,27 +190,26 @@ irm https://nektar.run/install.ps1 | iex</pre>
 
           <h3>Use with Hermes Agent</h3>
           <p>
-            Install and enable the official Hermes memory plugin in one line:
+            Install and enable the unified Nektar plugin for Hermes in one line:
           </p>
           <div class="docs-code">
-            <pre class="mono">hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable &amp;&amp; hermes memory setup nektar-memory</pre>
-            <button type="button" class="copy-mini" data-copy="hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory">Copy</button>
+            <pre class="mono">hermes plugins install kryptokrates/nektar-hermes --enable</pre>
+            <button type="button" class="copy-mini" data-copy="hermes plugins install kryptokrates/nektar-hermes --enable">Copy</button>
           </div>
           <p>
             Hermes stores notes locally in Git, hides accidental secrets, preserves active task progress across context resets, and keeps background subagents read-only.
           </p>
 
-          <h3>Use with Claude Code, Cursor, Codex, or Gemini</h3>
+          <h3>Use with Claude Code, Cursor, Codex, OpenBot, or Gemini</h3>
           <p>
-            Start the local headless memory service on port <code>18422</code> and wire your editors with <code>dock apply</code>:
+            Wire all detected editors and start the silent background memory service (port <code>18422</code>) in a single command:
           </p>
           <div class="docs-code">
-            <pre class="mono">nektar-memory serve
-nektar-memory dock apply -clients claude,cursor,codex,gemini</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory dock apply -clients claude,cursor,codex,gemini">Copy</button>
+            <pre class="mono">nektar-memory setup</pre>
+            <button type="button" class="copy-mini" data-copy="nektar-memory setup">Copy</button>
           </div>
           <p>
-            Editor hooks finish in under 20 milliseconds when the background service is running, so your coding sessions stay fast.
+            Editor hooks finish in under 20 milliseconds, start the background service automatically on reboot, and turn completed tasks (file edits + passing tests, fixed checks, or multi-source research) into reusable memories without manual “please save” prompts. Try <code>nektar-memory demo</code> to see two agents hand off a verified fix in 60 seconds.
           </p>
         </section>
 
@@ -234,20 +233,22 @@ nektar-memory dock apply -clients claude,cursor,codex,gemini</pre>
             When synced, <code>nektar-memory</code> encrypts that block into your local vault and replaces the file text with a safe <code>&gt; [!LOCKED]</code> placeholder. AI agents cannot read locked blocks unless you run <code>nektar-memory unseal</code>.
           </p>
 
-          <h3 id="link-sessions">Link notes and search coding sessions</h3>
+          <h3 id="link-sessions">Automatic work proofs, recent logs &amp; safe sharing</h3>
           <p>
-            Connect ideas using standard Obsidian <code>[[Note Name]]</code> links and <code>#tags</code>. When you connect an editor via <code>dock apply</code>, finished coding sessions (goal, files touched, commands, and outcome, with secrets scrubbed) are also indexed automatically in a separate database so they do not clutter your notes folder.
+            Connect ideas using standard Obsidian <code>[[Note Name]]</code> links and <code>#tags</code>. Once wired via <code>nektar-memory setup</code>, completed agent tasks (research reads, file edits, test pass/fail results, and verified outcomes — scrubbed of secrets) are promoted automatically into reusable memories (with a 5-minute undo grace window before timestamping).
           </p>
           <p>
-            Search your notes, 1-hop <code>[[wikilinks]]</code>, and past coding sessions together with <code>ask</code>:
+            Search your notes, 1-hop <code>[[wikilinks]]</code>, and work logs together with <code>ask</code>, browse recent captured work with <code>recent</code>, or generate a secret-safe 1-click Proof Card with <code>share</code>:
           </p>
           <div class="docs-code">
-            <pre class="mono">nektar-memory ask "how did we fix the auth timeout"
-nektar-memory sessions list</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory ask &quot;how did we fix the auth timeout&quot;">Copy</button>
+            <pre class="mono">nektar-memory ask "how did we fix the webhook retry bug"
+nektar-memory recent
+nektar-memory share -preview
+nektar-memory share -out fix.proof.html</pre>
+            <button type="button" class="copy-mini" data-copy="nektar-memory share -preview">Copy</button>
           </div>
           <p>
-            If a past coding session is worth keeping permanently in your vault, promote it to a Markdown note with <code>nektar-memory sessions promote -id &lt;ID&gt;</code>.
+            Before anything leaves your machine, <code>nektar-memory share</code> shows a clear <strong>Shared vs. Private</strong> preview, moves detected API keys into encrypted Secret Doors, strips local home paths, and keeps <code>&gt; [!LOCK]</code> blocks encrypted on your device.
           </p>
 
           <h3 id="secret-doors">Secret doors and private Git sync</h3>
@@ -311,9 +312,9 @@ nektar vault decide -id &lt;ID&gt; -decision approve</pre>
             <button type="button" class="copy-mini" data-copy="nektar vault escalations">Copy</button>
           </div>
 
-          <h3 id="verify-offline">Verify receipts offline</h3>
+          <h3 id="verify-offline">Verify Proof Cards &amp; receipts offline</h3>
           <p>
-            Share a <code>.receipt.json</code> file or a full signed <code>.zip</code> Rule Book export (<code>nektar ledger export -shard finance -out finance.zip</code>) with any teammate or auditor. They can verify it completely offline with <code>nektar verify</code> or by dropping the file onto <a class="inline-link" href="/verify?sample=1">nektar.run/verify</a> in their browser. Nothing is uploaded.
+            Share a 1-click Proof Card URL (<code>nektar-memory share</code> or <code>nektar adjudicate ... -share-link</code> / <code>nektar verify verdict.receipt.json -share-link</code>), a <code>.receipt.json</code> file, or a signed <code>.zip</code> archive with any teammate or auditor. They can verify it 100% locally in their browser (DE/EN, no account, nothing uploaded) at <a class="inline-link" href="/verify?sample=1">nektar.run/verify</a> or offline with <code>nektar verify</code>.
           </p>
 
           <div class="callout">
@@ -487,6 +488,46 @@ nektar doctor --mainnet --hub</pre>
         }
 
         const COMMANDS = [
+          {
+            id: 'setup',
+            bin: 'nektar-memory ',
+            name: 'setup',
+            roles: ['brain', 'operator'],
+            roleText: '1-command auto setup',
+            keywords: 'setup init dock claude cursor codex openbot gemini hermes daemon hooks',
+            desc: 'Auto-connect Claude Code, Cursor, Codex, OpenBot, Gemini, and other detected AI tools with <20 ms work-proof hooks and start the silent local background service.',
+            example: 'nektar-memory setup\nnektar-memory setup -dry-run'
+          },
+          {
+            id: 'demo',
+            bin: 'nektar-memory ',
+            name: 'demo',
+            roles: ['brain', 'ai'],
+            roleText: '60-second 2-agent demo',
+            keywords: 'demo two agents aha proof card secret preview offline',
+            desc: 'Run the self-contained 60-second two-agent showcase (Agent A fixes & verifies -> Agent B reuses in ~12 ms -> Shared vs. Private preview -> 1-click Proof Card).',
+            example: 'nektar-memory demo\nnektar-memory demo -out demo.proof.html'
+          },
+          {
+            id: 'share',
+            bin: 'nektar-memory ',
+            name: 'share',
+            roles: ['brain', 'ai'],
+            roleText: 'Secret-safe Proof Card',
+            keywords: 'share preview proof card secret scrub lock archive url html',
+            desc: 'Show a two-column Shared vs. Private preview, auto-scrub API keys into Secret Doors, keep > [!LOCK] blocks local, and generate a 1-click offline browser Proof Card link.',
+            example: 'nektar-memory share -preview\nnektar-memory share -out work.proof.html'
+          },
+          {
+            id: 'recent',
+            bin: 'nektar-memory ',
+            name: 'recent / today',
+            roles: ['brain'],
+            roleText: 'Automatic work digest',
+            keywords: 'recent today work log sessions saved steps proof share',
+            desc: 'List your latest automatically captured agent work logs with research/file/test step counts, estimated steps saved, and 1-line share commands.',
+            example: 'nektar-memory recent\nnektar-memory today'
+          },
           {
             id: 'watch',
             bin: 'nektar-memory ',
@@ -684,7 +725,7 @@ nektar doctor --mainnet --hub</pre>
           ['recall', 'Search authorized notes in ~10 ms, with optional includeGraph (1-hop [[wikilinks]]) and includeSessions.'],
           ['groundedAnswer', 'Answer a question strictly from cited notes with a checkable nektarr1.* receipt footer.'],
           ['verify', 'Verify a note receipt or signed memory .zip archive offline.'],
-          ['memory', 'List spaces, inspect Git history, browse or promote coding sessions, look up backlinks, and run consolidate checks.'],
+          ['memory', 'List spaces, inspect Git history, browse or promote work sessions, preview/create secret-safe Proof Cards (share / share_preview), look up backlinks, and run consolidate checks.'],
           ['ilang', 'Validate compact structured iLang v5.0 blocks offline with zero external network calls.']
         ];
 
@@ -698,6 +739,7 @@ nektar doctor --mainnet --hub</pre>
 
         const REST_ROWS = [
           ['GET /, /v1/health, /readyz, /v1/openapi.json', 'Headless service status, readiness checks, and OpenAPI 3.1 schema on :18420 and :18422.'],
+          ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Shared vs. Private preview, 1-click Proof Card archive links, and deterministic work-proof auto-promotion on :18422.'],
           ['POST /mcp', 'Model Context Protocol endpoint for AI editors and agents (:18420 for rules, :18422 for notes).'],
           ['GET|POST /v1/lawbook/{shard}/*, POST /v1/adjudicate', 'Read Rule Book state, commit facts and rules, export .zip snapshots, and run verdicts (:18420).'],
           ['GET|POST /v1/vaults/*, GET|POST /v1/escalations/*', 'Manage 2-of-2 Spend Vaults and approve or deny paused requests (:18420).'],

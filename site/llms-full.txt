@@ -6,12 +6,12 @@
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
->    1. **Connect Obsidian & encrypted AI memory** — Sync your Markdown vault (`[[wikilinks]]`, ~10 ms search) and automatically encrypt private `> [!LOCK]` paragraphs (works with Hermes, OpenBot, Claude, Cursor, Codex, Gemini).
->    2. **Try a 60-second safety rule & tamper-proof receipt** — Create your first allow/deny rule (e.g., spending limit or action ban), test it, and verify the `.receipt.json` proof 100% offline.
->    3. **Block dangerous AI tool calls (`nektar gate`)** — Intercept risky shell commands and file edits before they run (fail-closed).
->    4. **Cap AI spending with a 2-of-2 Spend Vault** — Enforce per-tx and daily limits with human approval for exceptions.
->    5. **Sweep accidental API keys & guard Git pushes** — Move secrets out of Markdown notes into encrypted Secret Doors and block accidental pushes to public repos.
->    6. **Check health, verify a receipt, or host a Hub** — Run diagnostics (`ledger(action="status")` / `nektar doctor`), verify an existing `nektarr1.*` receipt, or deploy your own Hub.
+>    1. **Auto-connect Claude Code, Cursor, Codex, OpenBot & Obsidian (`nektar-memory setup`)** — Turn every important agent task automatically into a verifiable, reusable memory (with `> [!LOCK]` privacy and `<20 ms` hooks).
+>    2. **Run the 60-second two-agent live demo (`nektar-memory demo` / `examples/two-agents-60s`)** — Watch Agent A solve & verify a bug, see the *Shared vs. Private* secret preview, watch Agent B reuse it in ~12 ms, and open a 1-click offline Proof Card.
+>    3. **Share a secret-safe 1-click Proof Card (`nektar-memory share`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys), then mint a zero-upload `nektar.run/verify#archive=...` link.
+>    4. **Set hard AI safety rules & block dangerous tool calls (`nektar gate`)** — Intercept risky shell commands and file edits before they run (fail-closed) with standalone `.receipt.json` proofs.
+>    5. **Cap AI spending with a 2-of-2 Spend Vault** — Enforce per-tx and daily limits with human approval for exceptions.
+>    6. **Check health, verify a Proof Card, or host a Hub** — Run diagnostics (`nektar doctor`), verify an existing Proof Card or `nektarr1.*` receipt, or deploy your own Hub.
 >
 >    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
 >
@@ -55,21 +55,25 @@ Then inside Hermes, run **`/nektar connect`** to start local Nektar, wire Memory
   > Private note or sensitive detail that stays encrypted at rest.
   ```
 
-### Playbook B — Use with an Obsidian vault, OpenBot, Claude Code, Cursor, Codex, or Gemini
+### Playbook B — Zero-config auto-memory & 1-click Proof Cards (Claude Code, Cursor, Codex, OpenBot, Gemini, Obsidian)
 ```sh
-# 1. Watch or sync an Obsidian vault / Markdown folder (indexes [[wikilinks]], #tags, and > [!LOCK] blocks)
+# 1. One-command auto setup: starts silent background service (:18422) & wires all detected agents (<20 ms hooks)
+nektar-memory setup
+
+# 2. Experience the 60-second two-agent demo (Agent A solves -> Agent B reuses in ~12 ms -> Proof Card)
+nektar-memory demo
+
+# 3. Inspect recent automatic work proofs & search notes + [[wikilinks]] + work logs (~10 ms)
+nektar-memory recent
+nektar-memory ask "how did we fix the webhook retry bug"
+
+# 4. Preview "Shared vs. Private" (auto-scrubs API keys, keeps > [!LOCK] local) & mint a 1-click Proof Card
+nektar-memory share -preview
+nektar-memory share -out fix.proof.html
+
+# 5. Optional: watch an Obsidian vault or sync encrypted notes over private nektar:// Git remotes
 nektar-memory watch ~/Obsidian/MyVault
-
-# 2. Start the headless local memory daemon (default http://127.0.0.1:18422) & connect AI editors (<20 ms hooks)
-nektar-memory serve
-nektar-memory dock apply -clients claude,cursor,codex,gemini,openbot
-
-# 3. Search notes + 1-hop [[wikilinks]] + auto-captured coding sessions together, or audit vault hygiene offline
-nektar-memory ask "how did we fix the auth timeout"
-nektar-memory sessions list
 nektar-memory brain consolidate -dir ~/Obsidian/MyVault
-
-# 4. Optional: sync encrypted notes over private nektar:// Git remotes (no GitHub required)
 nektar-memory remote-install
 git remote add nektar nektar://my-brain
 git push nektar main
@@ -99,13 +103,13 @@ nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("ag
 # 2. Add a deterministic allow/deny rule
 nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 
-# 3. Check an action and export a standalone receipt
-nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
+# 3. Check an action, export a standalone receipt, and print a 1-click browser Proof Card link
+nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json -share-link
 
-# 4. Verify offline in CLI or at https://nektar.run/verify (nothing is uploaded)
+# 4. Verify offline in CLI or at https://nektar.run/verify (no account, nothing is uploaded)
 # Always verify the standalone .receipt.json file in isolated --data-dir workspaces
 # (amber = cryptographically valid unanchored draft; pass -anchor or wait for the 20s Hub batch for green SPV).
-nektar verify verdict.receipt.json
+nektar verify verdict.receipt.json -share-link
 
 # 5. Export a full readable signed .zip snapshot for independent offline audit
 nektar ledger export -shard finance -out finance-lawbook.zip
@@ -184,7 +188,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 2. `recall` — Fast local FTS5 + lexical search (~10 ms) respecting locked vaults, with optional `includeGraph` (1-hop `[[wikilinks]]`/backlinks) and `includeSessions`.
 3. `groundedAnswer` — Citation-grounded answer carrying a verifiable `nektarr1.*` receipt and honest TruthNote.
 4. `verify` — Offline verification of note receipts or signed memory `.zip` archives.
-5. `memory` — Inspect Spaces, Git history, branches, merges, timestamps, ~400-token session boot summaries, passive coding `sessions` (`promote_session`), `graph`/`backlinks`, and zero-LLM `consolidate`.
+5. `memory` — Inspect Spaces, Git history, branches, merges, timestamps, ~400-token session boot summaries, work `sessions` (`promote_session`), secret-safe Proof Cards (`share` / `share_preview`), `graph`/`backlinks`, and zero-LLM `consolidate`.
 6. `ilang` — 100% offline SHA-256-pinned MIT iLang v5.0 lookup, validator, and `f_v5` evaluator.
 
 ### Core HTTP REST Endpoints (`:18420` & `:18422`)
@@ -196,6 +200,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 - `POST /v1/doors/adjudicate`, `POST /v1/doors/handoff-seq/advance`
 - `GET /v1/escalations`, `POST /v1/escalations/{id}/decide`
 - `POST /v1/verify/{bundle|lawbook}`, `POST /v1/verify`, `GET /v1/verify/{token}`
+- `POST /v1/share`, `POST /v1/share/preview`, `POST /v1/sessions/{id}/auto-promote` (:18422)
 - `GET /v1/ledger/{shard}/transitions`, `POST /v1/anchor`, `POST /v1/notarize/root`
 - `GET|POST /v1/store/*`, `GET|POST /v1/wallet/*`, `POST /v1/automation/kill`
 

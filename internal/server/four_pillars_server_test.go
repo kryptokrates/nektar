@@ -143,9 +143,14 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 		t.Fatalf("POST /v1/verify returned invalid verdict: %+v", verOut)
 	}
 
-	portalResp, err := ts.Client().Get(ts.URL + "/verify")
-	if err != nil || portalResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /verify portal failed: resp=%v err=%v", portalResp, err)
+	rootResp, err := ts.Client().Get(ts.URL + "/")
+	if err != nil || rootResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / headless descriptor failed: resp=%v err=%v", rootResp, err)
 	}
-	_ = portalResp.Body.Close()
+	var rootDoc map[string]any
+	_ = json.NewDecoder(rootResp.Body).Decode(&rootDoc)
+	_ = rootResp.Body.Close()
+	if rootDoc["mode"] != "headless" || rootDoc["verify"] == "" {
+		t.Fatalf("GET / expected headless descriptor with verify URL, got: %+v", rootDoc)
+	}
 }

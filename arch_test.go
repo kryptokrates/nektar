@@ -1,6 +1,7 @@
 package nektar_test
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -288,6 +289,66 @@ func TestArchVerifyWasmImportGraphFrozen(t *testing.T) {
 			if dep == bad || (bad != "database/sql" && strings.HasPrefix(dep, bad+"/")) {
 				t.Errorf("verifycore.wasm (-tags nektar_lite) pulled forbidden dependency %q", dep)
 			}
+		}
+	}
+}
+
+// TestArchFileSizeRatchet prevents production Go files from regrowing into unmaintainable mega-files.
+// Hard ceiling: zero production .go files >= 1200 LOC.
+// New-file ceiling: <= 750 LOC unless pinned in legacyFileLineCeilings (ratchet only tightens over time).
+func TestArchFileSizeRatchet(t *testing.T) {
+	const (
+		hardMaxProdLines    = 1200
+		defaultMaxProdLines = 750
+	)
+	legacyFileLineCeilings := map[string]int{
+		"cmd/nektar/gate_cmd.go":                   783,
+		"internal/memory/audit_bundle.go":          812,
+		"internal/memory/hub_offers_query.go":      775,
+		"internal/memory/keyring_eval.go":          870,
+		"internal/memory/lawbook.go":               1009,
+		"internal/memory/service_judge_law.go":     817,
+		"internal/memory/spend_vault.go":           982,
+		"internal/reasoning/proof.go":              857,
+		"internal/server/mcp_bridge.go":            1004,
+		"internal/server/tools_registry_doctor.go": 879,
+		"internal/spendpolicy/allowance.go":        1106,
+		"internal/spendpolicy/policy_record.go":    879,
+		"internal/verifycore/lawbook_zip.go":       827,
+	}
+
+	seen := make(map[string]bool, len(legacyFileLineCeilings))
+	walkProdGoFiles(t, []string{"internal", "cmd", "pkg", "examples"}, func(relPath string, _ *ast.File) {
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Errorf("read %s: %v", relPath, err)
+			return
+		}
+		lines := bytes.Count(raw, []byte("\n"))
+		if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+			lines++
+		}
+		if lines >= hardMaxProdLines {
+			t.Errorf("%s: %d lines hits hard mega-file ceiling (>= %d LOC); split by domain responsibility", relPath, lines, hardMaxProdLines)
+			return
+		}
+		if ceiling, pinned := legacyFileLineCeilings[relPath]; pinned {
+			seen[relPath] = true
+			if lines > ceiling {
+				t.Errorf("%s: %d lines exceeds ratcheted ceiling %d LOC; extract cohesive helper file instead of growing legacy file", relPath, lines, ceiling)
+			}
+			if lines <= defaultMaxProdLines {
+				t.Errorf("%s: shrunk to %d lines (<= %d); remove from legacyFileLineCeilings to tighten ratchet", relPath, lines, defaultMaxProdLines)
+			}
+			return
+		}
+		if lines > defaultMaxProdLines {
+			t.Errorf("%s: %d lines exceeds default new-file cap (%d LOC); split into focused files", relPath, lines, defaultMaxProdLines)
+		}
+	})
+	for relPath := range legacyFileLineCeilings {
+		if !seen[relPath] {
+			t.Errorf("%s: stale entry in legacyFileLineCeilings (file removed/renamed); delete it to tighten ratchet", relPath)
 		}
 	}
 }

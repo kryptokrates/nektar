@@ -111,7 +111,16 @@ func NewSyncWorker(svc *Service, defaultHubs func() []string, onEvent func(kind 
 	if svc != nil && svc.Chain() != nil {
 		netName = svc.Chain().Network()
 	}
-	httpCli := core.SafeHTTPClientForNetwork(netName, 20*time.Second)
+	// NOTE: go-sdk/auth/authpayload.readResponseBody replaces res.Body with io.NopCloser
+	// without closing net/http's original *cancelTimerBody. Setting Timeout: 0 on httpCli
+	// while enforcing ResponseHeaderTimeout on its cloned Transport avoids leaking one
+	// net/http.setRequestCancel timer goroutine per BRC-104 HTTP request.
+	httpCli := core.SafeHTTPClientForNetwork(netName, 0)
+	if tr, ok := httpCli.Transport.(*http.Transport); ok && tr != nil {
+		cp := tr.Clone()
+		cp.ResponseHeaderTimeout = 20 * time.Second
+		httpCli = &http.Client{Transport: cp, Timeout: 0}
+	}
 	sseCli := core.SafeHTTPClientForNetwork(netName, 0)
 	if tr, ok := sseCli.Transport.(*http.Transport); ok && tr != nil {
 		cp := tr.Clone()
@@ -291,6 +300,12 @@ func (w *SyncWorker) Stop() {
 		w.loopWG.Wait()
 	}
 	w.stopP2PMesh()
+	if w.httpClient != nil {
+		w.httpClient.CloseIdleConnections()
+	}
+	if w.sseClient != nil {
+		w.sseClient.CloseIdleConnections()
+	}
 }
 
 func (w *SyncWorker) ensureLoopsRunning() {

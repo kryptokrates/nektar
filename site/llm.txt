@@ -77,10 +77,10 @@ curl -fsSL https://nektar.run/install.sh | sh     # macOS / Linux
 # irm https://nektar.run/install.ps1 | iex         # Windows PowerShell
 
 # 1. Save structured facts (prose and ambiguous floats are rejected)
-nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
+nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
 
 # 2. Add a deterministic allow/deny rule
-nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 
 # 3. Check an action and export a standalone receipt
 nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
@@ -171,22 +171,21 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 6. `ilang` — 100% offline SHA-256-pinned MIT iLang v5.0 lookup, validator, and `f_v5` evaluator.
 
 ### Core HTTP REST Endpoints (`:18420` & `:18422`)
-- `GET /.well-known/nektar`, `/v1/health`, `/healthz`, `/readyz`, `/v1/openapi.json`
-- `POST /mcp`, `POST /.well-known/auth`, `GET /events`, `GET /v1/metrics`
+- `GET /.well-known/nektar`, `/v1/health`, `/healthz`, `/readyz`, `/v1/status`, `/v1/openapi.json`
+- `POST /mcp`, `POST /.well-known/auth`, `GET /v1/metrics`
 - `GET /v1/lawbook/{shard}/state`, `POST /v1/lawbook/{shard}/{facts|rules|rotate-epoch}`, `GET /v1/lawbook/{shard}/export`
 - `POST /v1/policies/dag`, `POST /v1/clearances`, `POST /v1/adjudicate`, `POST /v1/render`
 - `GET|POST /v1/vaults`, `POST /v1/vaults/{id}/{policy/sign-attach|cosign|reconcile/{seq}}`
 - `POST /v1/doors/adjudicate`, `POST /v1/doors/handoff-seq/advance`
 - `GET /v1/escalations`, `POST /v1/escalations/{id}/decide`
-- `GET /v1/companion/status`, `/v1/companion/memory/*` (proxy `:18420` -> `:18422`)
 - `POST /v1/verify/{bundle|lawbook}`, `POST /v1/verify`, `GET /v1/verify/{token}`
 - `GET /v1/ledger/{shard}/transitions`, `POST /v1/anchor`, `POST /v1/notarize/root`
 - `GET|POST /v1/store/*`, `GET|POST /v1/wallet/*`, `POST /v1/automation/kill`
 
 ### Key Environment Variables
 - `NEKTAR_NETWORK` (`main`|`testnet`|`regtest`|`memory`) & `NEKTAR_DATA_DIR`
-- `NEKTAR_WALLET` (`embedded`|`client`|`auto`) & `NEKTAR_TOOL_PROFILE` (`judge`|`operator`)
-- `NEKTAR_MEMORY_URL` (default `http://127.0.0.1:18422` on Mainnet)
+- `NEKTAR_WALLET` (`embedded`|`client`|`auto`) & `NEKTAR_TOOL_PROFILE` (`judge`|`strict-readonly`|`operator`)
+- `NEKTAR_MEMORY_URL` (default `http://127.0.0.1:18422` on Mainnet) & `NEKTAR_NO_MEMORY=1` / `NEKTAR_NO_COMPANION=1`
 - `NEKTAR_ANCHOR_CADENCE_SEC` (default `20`) & `NEKTAR_SPONSOR_RELAYS` (comma-separated failover Hubs)
 - `NEKTAR_MAX_SPEND_PER_DAY`, `NEKTAR_OPERATOR_PUBKEY`, `NEKTAR_BACKUP_DIR`, `NEKTAR_UNATTENDED=1`, `NEKTAR_SUBAGENT=1`
 
@@ -197,10 +196,10 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 ### Repository Map (Zero-CGO Pure Go)
 - **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
 - **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted Markdown memory daemon, CLI (`watch`, `sync`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
-- **`github.com/kryptokrates/nektar`:** Headless Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/memory`, `internal/verdictstore`, `internal/server`), standalone browser verifier `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
+- **`github.com/kryptokrates/nektar`:** Headless Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/automaton`, `internal/vault`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`), standalone browser verifier `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
 
 ### Plain-English to Protocol Mapping
-- **Rule Book** -> `Law Book` (`internal/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
+- **Rule Book** -> `Law Book` (`nektar-core/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
 - **Tamper-proof receipt** -> Standalone `.receipt.json` (`AuditBundle`), compact `nektarr1.*` CBOR receipt, `nektarp1.*` HTTP proof header, `AdjudicationTransition` v2, `PolicyDAGProof` v2, `ABoxPrefixSliceProof`, and AtomicBEEF/BUMP SPV proofs.
 - **Private lock / Access key** -> `CLKA v3` depth-64 binary-HKDF GGM `KeyRing` bounding `[MinEpoch, MaxEpoch]`, tiers, and domains with `O(log ΔE)` subtree seeds; `EvaluateLawBookWithKeyRing` holds zero master-key reference.
 - **Tool blocker & API proxy** -> `nektar gate` stateless fail-closed `PreToolUse` hook (symlink resolution, edit normalization, credential fencing, `f_v5` tightening) and `pkg/proofgate` HTTP middleware (`req_method`, `req_uri`, `req_body_sha256`, replay-guarded `Transition.ID`).

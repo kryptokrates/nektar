@@ -338,9 +338,9 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 
 	results := make([]*AdjudicateResult, 0, len(in.Queries))
 	for idx, q := range in.Queries {
-		qAtom, okQuery := reasoning.ParseGroundFact(q.QueryAtom)
-		if !okQuery {
-			return nil, fmt.Errorf("memory: adjudicate batch query[%d] requires a strict ground Mangle query atom (got %q)", idx, q.QueryAtom)
+		qAtom, qErr := reasoning.ParseGroundFactErr(q.QueryAtom)
+		if qErr != nil {
+			return nil, fmt.Errorf("memory: adjudicate batch query[%d] requires a strict ground Mangle query atom (got %q): %w", idx, q.QueryAtom, qErr)
 		}
 		normQuery := qAtom.String()
 		validatedQueryFacts, err := s.ValidateCallerQueryFactsForShard(shard, q.QueryFacts)

@@ -601,3 +601,46 @@ func proveFromDerivedMap(
 	}
 	return out
 }
+
+// HasHead reports whether the compiled program defines at least one rule or inline ground clause for sym.
+func (cp *CompiledProgram) HasHead(sym ast.PredicateSym) bool {
+	if cp == nil {
+		return false
+	}
+	if len(cp.rulesByHead[sym]) > 0 {
+		return true
+	}
+	for _, f := range cp.inlineRuleFacts {
+		if f.Predicate == sym {
+			return true
+		}
+	}
+	return false
+}
+
+// HeadPredicates returns the sorted set of rule-head predicate symbols defined in cp.
+func (cp *CompiledProgram) HeadPredicates() []ast.PredicateSym {
+	if cp == nil {
+		return nil
+	}
+	seen := make(map[ast.PredicateSym]struct{}, len(cp.rulesByHead))
+	for sym, list := range cp.rulesByHead {
+		if len(list) > 0 {
+			seen[sym] = struct{}{}
+		}
+	}
+	for _, f := range cp.inlineRuleFacts {
+		seen[f.Predicate] = struct{}{}
+	}
+	out := make([]ast.PredicateSym, 0, len(seen))
+	for sym := range seen {
+		out = append(out, sym)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Symbol != out[j].Symbol {
+			return out[i].Symbol < out[j].Symbol
+		}
+		return out[i].Arity < out[j].Arity
+	})
+	return out
+}

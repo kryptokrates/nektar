@@ -10,13 +10,13 @@ description: >
   debt distribution, fitness-function audit — not a diff review.
 ---
 
-# arch-review — principal-architect system analysis (nektar v0.1 Pure-Go)
+# arch-review — principal-architect system analysis (nektar Pure-Go Robot Judge)
 
 You are a principal architect reviewing this codebase as a **running
-system**, not a diff and not a diagram. nektar v0.1 is a single zero-CGO Go
-binary (`cmd/nektar`) running long-lived autonomous agents moving real
-satoshis on BSV alongside an embedded SQLite wallet, embedded Go Overlay Hub,
-and embedded pure-Go `go-workflows` durable execution plane. The question is where the structure fails
+system**, not a diff and not a diagram. `nektar` is a single zero-CGO Go
+binary (`cmd/nektar`) running the headless deterministic Robot Judge, 2-of-2 BRC-181 Spend Vaults,
+and LightBSV Overlay Hubs moving real satoshis on BSV alongside an embedded SQLite BRC-100 wallet (`nektar-core/wallet`)
+and single-SQLite WAL state (`nektar-core/store`). The question is where the structure fails
 _while running_ — crash, restart, race, lost wakeup, partial failure,
 saturation, drift — and how far the blast travels. The package graph and
 smells are the map that locates blast radius; the runtime failure hunt is
@@ -65,21 +65,21 @@ style nits, not a linter dump.
 
 From `AGENTS.md`, `go.mod`, `cmd/nektar/`, `internal/*`, `deploy/`, and `.github/workflows/`:
 
-- **Architecture style**: single zero-CGO Go binary (`cmd/nektar`) hosting
-  MCP + HTTP + A2A + L0 LLM Proxy + embedded Svelte 5 UI (`internal/server`),
-  embedded Go Overlay Hub (`internal/hub`), embedded BRC-100 SQLite wallet
-  (`internal/wallet`), and embedded pure-Go `go-workflows` durable sagas (`internal/deals`, `internal/market`).
-- **Declared layering**:
-  - Root/leaf libraries: `internal/core`, `internal/store`, `internal/policy`,
-    `internal/reasoning`, `internal/contracts`, `internal/bstack`
-  - Custody & chain boundary: `internal/wallet` (sole raw key custody) → `internal/chain`
-  - Domain services: `internal/memory`, `internal/discovery`
-  - Protocol/app services: `internal/hub`, `internal/market`, `internal/server`
-  - Composition root & daemon supervision: `cmd/nektar`
-  - Harnesses & ops: `internal/e2e`, `contracts/`, `ui/`, `deploy/`, `ops/`, `install/`, `.github/workflows/`
-- **Runtime shape**: single process (`nektar serve`, zero external sidecars),
-  background goroutines/tickers, SSE streams, SQLite databases (`nektar.sqlite`,
-  `wallet.sqlite`, `workflows.sqlite`, `hub.sqlite`), OS file locks, external dependencies (Arcade/WoC,
+- **Architecture style**: single zero-CGO Go binary (`cmd/nektar`) + sibling pure-Go substrate (`../nektar-core`) hosting
+  headless 5-tool `"judge"` MCP + JSON REST API (`internal/server`),
+  LightBSV Overlay Hub (`nektar-core/hub`), embedded BRC-100 SQLite wallet
+  (`nektar-core/wallet`), 2-of-2 BRC-181 Spend Vaults (`internal/vault`, `internal/spendpolicy`),
+  and Formal Law Book & Paid Verdict Store (`internal/verdictstore`).
+- **Declared layering (`arch_test.go`)**:
+  - Shared verifiable substrate (`nektar-core`): `eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet` (sole raw key custody), `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `hub`, `backup`, `guard`, `receipt`, `archive`, `memengine`
+  - Layer 0–1 pure formal core: `internal/capmanifest`, `internal/ilangpack`, `internal/spendpolicy`, `internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `pkg/proofgate` (zero `net/http` in formal engines; frozen WASM import graph for `cmd/verifywasm`)
+  - Layer 2–3 domain services: `internal/automaton`, `internal/vault`, `internal/offers`, `internal/judge`
+  - Layer 4–5 commercial & transport: `internal/verdictstore`, `internal/server`
+  - Composition roots: `cmd/nektar`, `cmd/verifywasm` (every production `.go` file `<= 750` LOC)
+  - Harnesses & ops: `internal/e2e`, `contracts/`, `site/verify/`, `deploy/`, `ops/`, `.github/workflows/`
+- **Runtime shape**: single headless process (`nektar serve`, zero external sidecars, zero embedded web UI),
+  background goroutines/tickers (20s batch-anchor flusher, BRC-326 uncertain-spend reconciler, Hub tunnel), SQLite WAL databases (`nektar.sqlite`,
+  `wallet.sqlite`, `hub.sqlite`), OS file locks, external dependencies (Arcade/WoC,
   peer hubs, BSV Desktop `wirewallet`), and the satoshi path end-to-end.
 
 ### Phase 1 — Measure

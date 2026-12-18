@@ -59,10 +59,10 @@ CGO_ENABLED=0 go build -o nektar ./cmd/nektar
 
 ```sh
 # 1. Save structured facts (free-form prose and ambiguous floats are rejected)
-nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
+nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
 
 # 2. Add a deterministic allow rule (safety bans are always enforced at the base level)
-nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 
 # 3. Check an action and export a standalone tamper-proof receipt
 nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
@@ -175,7 +175,8 @@ For production deployments, use the ready-made OpenTofu templates in [`deploy/ia
 - **`internal/reasoning`:** Proof-emitting Google Mangle fixed-point engine (`TieredRulesDAG`, `RulesRoot` Ψ, `ABoxIndexRoot`, `ABoxPrefixSliceProof`, L0 prohibition monotonicity, `nektarr1.*` CBOR receipts, zero `net/http`).
 - **`internal/policy`:** Merkle-committed v2 `PolicyDAG` (π) with complete `forbid` stratum verification and `DetectPolicyConflicts`.
 - **`internal/render`:** Zero-reflect Output-as-a-Compiler preventing untrusted LLMs from injecting fake numbers or negations into verified facts.
-- **`internal/verifycore`:** Single-engine offline verifier for `.receipt.json` `AuditBundle`, `nektarr1.*` / `nektarp1.*`, `PolicyDAGProof`, AtomicBEEF/BUMP SPV, and `nektar-lawbook/v1` `.zip` archives.
+- **`internal/verifycore`:** Single-engine offline verifier for `.receipt.json` `AuditBundle`, `nektarr1.*` / `nektarp1.*`, `PolicyDAGProof`, AtomicBEEF/BUMP SPV, and `nektar-lawbook-archive/v2` (and `v1`) `.zip` archives.
+- **`internal/judge` & `{automaton,vault,offers}`:** Precompiled GGM-keyless Robot Judge service, L1 `NektarAutomaton` covenant manager, 2-of-2 BRC-181 Spend Vaults, and Hub Rulebook Service Offers.
 - **Cryptography & Governance Standards:** `CLKA v3` depth-64 binary-HKDF GGM `KeyRing`s (keyless adjudication), `BRC-100` embedded wallet & provenance, `BRC-104` 0-sat Sponsored Notarization, `BRC-105` HTTP 402 metering, `BRC-179` build-pinned capability manifests, `BRC-181`/`BRC-326` 2-of-2 Spend Vaults, `BRC-369` + Rúnar Bitcoin Script covenants (`NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`), and `NKTBAK02` AES-256-GCM backups.
 
 ### Build & Verification Commands

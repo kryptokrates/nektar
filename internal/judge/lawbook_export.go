@@ -222,9 +222,9 @@ func validateLawBookFactInputs(rawAtoms []string, rawAssertions []core.Canonical
 		if clean == "" {
 			continue
 		}
-		parsed, ok := reasoning.ParseGroundFact(clean)
-		if !ok {
-			return nil, nil, fmt.Errorf("memory: Law Book rejects non-ground fact or prose %q (must be a ground Mangle atom)", clean)
+		parsed, pErr := reasoning.ParseGroundFactErr(clean)
+		if pErr != nil {
+			return nil, nil, fmt.Errorf("memory: Law Book rejects non-ground fact or prose %q: %w", clean, pErr)
 		}
 		atoms = append(atoms, parsed.String())
 	}
@@ -274,15 +274,28 @@ func validateLawBookRuleInputs(rawRules []string) ([]string, error) {
 		return nil, errors.New("memory: CommitRules requires at least one valid Mangle Horn clause or Decl")
 	}
 	if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{0: norm}); err != nil {
-		return nil, fmt.Errorf("memory: rule stratification failed: %w%s", err, mangleSyntaxHint(strings.Join(norm, " ")))
+		return nil, fmt.Errorf("memory: rule stratification failed: %w%s", err, mangleRuleErrorHint(strings.Join(norm, " "), err))
 	}
 	return norm, nil
+}
+
+func mangleRuleErrorHint(src string, err error) string {
+	if err != nil {
+		msg := strings.ToLower(err.Error())
+		if strings.Contains(msg, "unbound") || strings.Contains(msg, "bound variable") || strings.Contains(msg, "range") || strings.Contains(msg, "not bound") {
+			return " (Mangle hint: every variable in a rule head, comparison (:le/:lt/:ge/:gt), or negated atom (!pred) must also appear in at least one positive body atom, e.g. spend_request(A, C, Amt))"
+		}
+	}
+	return mangleSyntaxHint(src)
 }
 
 func mangleSyntaxHint(src string) string {
 	var hints []string
 	if strings.Contains(src, "<=") || strings.Contains(src, ">=") || strings.Contains(src, " < ") || strings.Contains(src, " > ") {
 		hints = append(hints, "use prefix comparisons :le(A, B), :ge(A, B), :lt(A, B), :gt(A, B) instead of infix <= >= < >")
+	}
+	if strings.Contains(src, "==") {
+		hints = append(hints, "use single = for equality instead of ==")
 	}
 	if strings.Contains(src, " not ") || strings.HasPrefix(strings.TrimSpace(src), "not ") {
 		hints = append(hints, "use !pred(...) instead of 'not pred(...)'")

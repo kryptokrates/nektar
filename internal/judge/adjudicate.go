@@ -66,6 +66,7 @@ type AdjudicateResult struct {
 	ReceiptVerifiedLocal bool                        `json:"receiptVerifiedLocal,omitempty"`
 	AnchorStatus         string                      `json:"anchorStatus,omitempty"` // "amber" (local/unmined) | "green" (mined anchor)
 	Finality             string                      `json:"finality,omitempty"`     // "local_signed" | "mempool_accepted" | "block_settled"
+	DenialSource         string                      `json:"denialSource,omitempty"` // "policy_dag_query" | "prohibition_entailed" | "policy_dag_citation" | "ilang_hard_stop" | "ilang_escalated"
 	DiagnosticHint       string                      `json:"diagnosticHint,omitempty"`
 	ProofToken           string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
 	ProofTokenError      string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
@@ -171,9 +172,9 @@ func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*Adjudica
 	if err := ValidateShardName(shard, false); err != nil {
 		return nil, err
 	}
-	qAtom, okQuery := reasoning.ParseGroundFact(in.QueryAtom)
-	if !okQuery {
-		return nil, fmt.Errorf("memory: adjudicate requires a strict ground Mangle query atom (got %q)", in.QueryAtom)
+	qAtom, qErr := reasoning.ParseGroundFactErr(in.QueryAtom)
+	if qErr != nil {
+		return nil, fmt.Errorf("memory: adjudicate requires a strict ground Mangle query atom (got %q): %w", in.QueryAtom, qErr)
 	}
 	normQuery := qAtom.String()
 	validatedQueryFacts, err := s.ValidateCallerQueryFactsForShard(shard, in.QueryFacts)
@@ -292,6 +293,12 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	verdict := spOut.Verdict
 	finalStep := spOut.FinalStep
 	derivDigest := spOut.DerivationDigest
+	denialSource := ""
+	if polDenied {
+		denialSource = DenialSourcePolicyDAGQuery
+	} else if verdict == core.VerdictDenied {
+		denialSource = DenialSourceProhibitionEntailed
+	}
 	if verdict == core.VerdictProven {
 		if citeDenied := s.checkCitedFragmentsPolicyDeniedWithSnapshot(shard, snap, finalStep, polPrinc, in.ContextAttrs); citeDenied {
 			verdict = core.VerdictDenied
@@ -299,6 +306,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 			derivDigest = strings.Repeat("0", 64)
 			polDenied = true
 			polProof = nil
+			denialSource = DenialSourcePolicyDAGCitation
 		}
 	}
 
@@ -312,6 +320,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 		derivDigest = strings.Repeat("0", 64)
 		polDenied = true
 		polProof = nil
+		denialSource = DenialSourceILangHardStop
 		reason := fmt.Sprintf("iLang v5.0 mode %s enforced immediate L0 Hard Stop.", effectiveILangMode)
 		if ilangForged {
 			reason = "Forged or mismatched iLang ::JUDGE{v5.0} block detected — clamped fail-closed to M8 Hard Stop."
@@ -331,6 +340,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 			derivDigest = strings.Repeat("0", 64)
 			polDenied = true
 			polProof = nil
+			denialSource = DenialSourceILangEscalated
 			reason := fmt.Sprintf("iLang v5.0 mode %s requires human confirmation before issuing a PROVEN receipt.", effectiveILangMode)
 			if ilangVerdict != nil && ilangVerdict.Reason != "" {
 				reason = fmt.Sprintf("iLang %s (%s): human confirmation required before issuing a PROVEN receipt.", effectiveILangMode, ilangVerdict.Reason)
@@ -370,7 +380,10 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	res, err := s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
 		in:            in,
 		shard:         shard,
+		qAtom:         p.qAtom,
 		normQuery:     normQuery,
+		extraFacts:    extraFacts,
+		denialSource:  denialSource,
 		atAnchor:      p.atAnchor,
 		pinnedSMTRoot: p.pinnedSMTRoot,
 		clk:           p.clk,
@@ -410,7 +423,10 @@ type adjConsensusClock struct {
 type adjFinalizeInput struct {
 	in            AdjudicateInput
 	shard         string
+	qAtom         ast.Atom
 	normQuery     string
+	extraFacts    []string
+	denialSource  string
 	atAnchor      int64
 	pinnedSMTRoot string
 	clk           adjConsensusClock
@@ -638,9 +654,10 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 			finality = "block_settled"
 		}
 	}
-	diagHint := ""
-	if f.verdict == core.VerdictUnprovable && f.in.KeyRing != nil && f.evalRes != nil && f.evalRes.UnlockedFactCount == 0 && len(f.factRecs) > 0 {
-		diagHint = fmt.Sprintf("explicit keyRing unlocked 0 of %d facts in ledger %q; verify shard, epoch range, allowedTiers, and allowedDomains (default domain is %q)", len(f.factRecs), f.shard, lattice.DefaultDomain)
+	diagHint := buildUnprovableDiagnosticHint(f, f.qAtom, f.extraFacts)
+	denialSrc := ""
+	if f.verdict == core.VerdictDenied {
+		denialSrc = f.denialSource
 	}
 	return &AdjudicateResult{
 		Verdict:              f.verdict,
@@ -666,6 +683,7 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		ReceiptVerifiedLocal: rcptToken != "",
 		AnchorStatus:         anchorStatus,
 		Finality:             finality,
+		DenialSource:         denialSrc,
 		DiagnosticHint:       diagHint,
 		ProofToken:           proofToken,
 		ProofTokenError:      proofTokenErr,

@@ -9,11 +9,11 @@ Every adjudication emits one of exactly three verifiable outcomes:
 
 ## Core Vocabulary
 
-- **Law Book (Shard):** A local Git-versioned (`internal/memrepo`), CLKA v3 encrypted, BSV-anchored formal knowledge base holding strictly typed ground assertions (`core.CanonicalAssertion` + Mangle ground atoms), stratified Horn-clause rules (`TieredRulesDAG`), and deductive authorization rules (`PolicyDAG`). Raw prose is rejected at write time; non-executable display annotations are never fed to Mangle.
-- **CLKA v3 GGM `KeyRing`:** Signed multi-shard, multi-epoch capability bundle (`internal/lattice`) using depth-64 binary-HKDF GGM interval trees rooted per `(shard, tier)` and `(shard, domain)` — mathematically bounding both `MinEpoch` and `MaxEpoch` with $O(\log(\Delta E))$ seeds. `EvaluateLawBookWithKeyRing` holds **zero** wallet/master-key reference: access control is pure cryptography, not software checks.
+- **Law Book (Shard):** A local Git-versioned (`nektar-core/memrepo`), CLKA v3 encrypted, BSV-anchored formal knowledge base holding strictly typed ground assertions (`core.CanonicalAssertion` + Mangle ground atoms), stratified Horn-clause rules (`TieredRulesDAG`), and deductive authorization rules (`PolicyDAG`). Raw prose is rejected at write time; non-executable display annotations are never fed to Mangle.
+- **CLKA v3 GGM `KeyRing`:** Signed multi-shard, multi-epoch capability bundle (`nektar-core/lattice`) using depth-64 binary-HKDF GGM interval trees rooted per `(shard, tier)` and `(shard, domain)` — mathematically bounding both `MinEpoch` and `MaxEpoch` with $O(\log(\Delta E))$ seeds. `EvaluateLawBookWithKeyRing` holds **zero** wallet/master-key reference: access control is pure cryptography, not software checks.
 - **Prohibition Monotonicity:** Prohibitions (`forbid`, `revoked`, `retracted_key`, `PolicyDAG`) are enforced at `L0` (lowest clearance tier) so higher-tier rules can never silently bypass lower-tier restrictions.
 - **Output-as-a-Compiler (`internal/render`):** Glass Wall boundary separating untrusted external LLMs from verified facts. External LLMs may only propose a JSON `PresentationPlan` referencing verified `assertionId`s; pure zero-reflect Go compiles facts via hash-committed templates, guards transition glue against negated/numeric/factual injection, and falls back deterministically if violated.
-- **Signed Law Book `.zip` (`nektar-lawbook/v1`):** Standard readable `.zip` archive (`facts/*.mg`, `rules/*.mg`, `policy/*.mg`, `.nektar/manifest.json`, `.nektar/proof.json`) verifiable 100% offline in CLI and browser WASM, including full independent replay of `UNPROVABLE` verdicts.
+- **Signed Law Book `.zip` (`nektar-lawbook-archive/v2`):** Standard readable `.zip` archive (`facts/*.mg`, `rules/*.mg`, `policy/*.mg`, `.nektar/manifest.json`, `.nektar/proof.json`, backward-compatible with `nektar-lawbook/v1`) verifiable 100% offline in CLI and browser WASM, including full independent replay of `UNPROVABLE` verdicts.
 - **Receipt:** Standalone **`.receipt.json` (`AuditBundle`)** and compact **`nektarr1.*`** tokens carrying full derivation + SPV proofs verified by **one single canonical `mangle-go` engine** across CLI, server, and `verifycore.wasm`.
 - **Formal Store (`internal/verdictstore`):** Lean, opt-in commercial layer for publishing signed `.zip` Law Books (BRC-369 + Rúnar `DisclosureSale` fair exchange) and metered `POST /v1/adjudicate` endpoints (`BRC-105` HTTP 402 + HMAC enterprise fiat checkout).
 - **Hub:** Bare-origin LightBSV discovery, `bstore`, `bbox`, `borg`, `bfinger`, 0-sat BRC-104 Sponsored Notarization (`POST /v1/notarize/root`, sending only a 32-byte Merkle root), and relay servers (`nektar hub`).
@@ -31,11 +31,11 @@ When an external agent operates across the Glass Wall:
 
 ## 2. Quickstart & CLI Surface
 
-- **Core commands:** `serve`, `up`, `down`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate` (PreToolUse gate, `snippet`, `proxy`), `automaton`, `verify`, `ledger` (`list|log|show|diff|branch|merge|tag|anchor|export`), `trace`, `store` (`catalog|publish|order|complete`), `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`.
+- **Core commands:** `serve`, `up`, `down`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate` (PreToolUse gate, `snippet`, `proxy`), `vault`, `automaton`, `verify`, `ledger` (`list|log|show|diff|branch|merge|tag|anchor|export|verify`), `trace`, `store` (`catalog|publish|order|complete`), `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`.
 - **Example end-to-end Robot Judge loop:**
   ```sh
-  nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
-  nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+  nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
+  nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
   nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
   nektar verify verdict.receipt.json
   ```
@@ -51,7 +51,7 @@ When an external agent operates across the Glass Wall:
   `GOOS=js GOARCH=wasm go build -tags nektar_lite -trimpath -ldflags="-s -w" -o site/verify/verifycore.wasm ./cmd/verifywasm`
   `node site/verify/size-budget.mjs --write-precompressed site/verify/verifycore.wasm`
   `node site/verify/verify.check.mjs "$PWD/site/verify/wasm_exec.js" site/verify/verifycore.wasm site/verify/sample.receipt.json`
-- **Rúnar covenants (`contracts/src/*.runar.go`):** `NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`, compiled into `internal/contracts/artifacts/*.json{,.gz}` via `cd contracts && go run ./cmd/compile`.
+- **Rúnar covenants (`contracts/src/*.runar.go`):** `NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`, compiled into `../nektar-core/contracts/artifacts/*.json{,.gz}` via `cd contracts && go run ./cmd/compile`.
 
 ### Package Map (Layered & Enforced by `arch_test.go`)
 
@@ -64,9 +64,12 @@ Shared verifiable primitives (storage, BRC-100 wallet, CLKA v3 lattice, Git-DAG 
 - `internal/reasoning` — **single canonical Google Mangle engine** (`codeberg.org/TauCeti/mangle-go`), proof-emitting fixed-point search (`EntailsWithProof`, `:lt/:le/:gt/:ge`), `TieredRulesDAG` (`RulesRoot` $\Psi$), L0 prohibition monotonicity, `predicate_schema/3`, monotonic epoch revision (`active_fact/3`, `retracted_key/2`), consensus time, and `nektarr1.*` CBOR receipts (zero `net/http`)
 - `internal/policy` — v2 Merkle-committed Google Mangle `PolicyDAG` ($\pi$) with complete `forbid` stratum + `ContextAttrs` verification, multi-dimensional `DetectPolicyConflicts`, re-exporting `nektar-core/guard` (zero `net/http`)
 - `internal/render` — zero-reflect deterministic **Output-as-a-Compiler** template registry, strict transition/negation guard, and fail-safe renderer (zero `net/http`, zero LLM imports)
-- `internal/verifycore` — pure-Go offline SPV, `AdjudicationTransition`, `DerivationStep`, `PolicyDAGProof`, `ABoxIndex` non-membership, `CompiledOutput`, and signed `.zip` Law Book (`nektar-lawbook/v1`) verifier compiled identically into CLI, server, and `verifycore.wasm`
+- `internal/verifycore` — pure-Go offline SPV, `AdjudicationTransition`, `DerivationStep`, `PolicyDAGProof`, `ABoxIndex` non-membership, `CompiledOutput`, and signed `.zip` Law Book (`nektar-lawbook-archive/v2` & `v1`) verifier compiled identically into CLI, server, and `verifycore.wasm`
 - `pkg/proofgate` — reusable zero-SQLite HTTP middleware verifying `nektarp1.*` proof headers with replay protection
-- `internal/memory` — Robot Judge domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`, decoupled L1 `NektarAutomaton` adapter)
+- `internal/automaton` — pure Layer-2 L1 `NektarAutomaton` finite-state covenant manager (`Deploy`, `Step`, `Halt`, `Get`)
+- `internal/vault` — pure Layer-2 BRC-181 2-of-2 Spend Vault persistence, locking, UTXO resolution, proposal builder, and wire-tx topology validator
+- `internal/offers` — pure Layer-2 Hub Rulebook Service Offer policy store, caller `queryFacts` validator, and provider circuit breaker
+- `internal/judge` — Robot Judge domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`)
 - `internal/verdictstore` — lean Formal Law Book & Paid Verdict Store (`DisclosureSale` fair exchange, `BRC-105` HTTP 402 pay-per-verdict middleware, constant-time HMAC enterprise fiat checkout)
 - `internal/server` — Headless Glass Wall 5-tool `"judge"` MCP (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/render`, `/v1/automaton/*`, `/v1/verify/*`, `/v1/store/*`)
 - `internal/e2e` — Flagship Robot Judge E2E Suites 1–4 & holistic integration tests
@@ -74,7 +77,7 @@ Shared verifiable primitives (storage, BRC-100 wallet, CLKA v3 lattice, Git-DAG 
 
 ## Key Custody (`NEKTAR_WALLET`)
 
-- **`embedded` (default):** `internal/wallet` pure-LightBSV BRC-100 SQLite wallet (`NEKTAR_DATA_DIR/wallet/wallet.sqlite`). Raw private keys never leave `internal/wallet` (enforced by `arch_test.go`).
+- **`embedded` (default):** `nektar-core/wallet` pure-LightBSV BRC-100 SQLite wallet (`NEKTAR_DATA_DIR/wallet/wallet.sqlite`). Raw private keys never leave `nektar-core/wallet` (enforced by `arch_test.go`).
 - **`client` (opt-in via `--wallet client` / `NEKTAR_WALLET=client`):** `wirewallet` over loopback `http://127.0.0.1:3321` (BSV Desktop / Metanet Desktop) verified against `GetNetwork == cfg.Network` and guarded by `SpendGuard`.
 
 ## Honesty Rule & Selective Disclosure Boundary

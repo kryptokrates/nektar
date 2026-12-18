@@ -11,8 +11,9 @@ description: >
 # debt-hunter — post-migration technical debt & safe-deletion auditor
 
 Built specifically for repositories that have survived **multiple major migrations**
-(e.g., TypeScript → Go, Restate → `go-workflows`, external ZK sidecars → pure-Go
-`gnark`, `FlatIndex` → `HNSW`, legacy shards → Git Memory Repos).
+(e.g., TypeScript → pure Go, external sidecars → single-SQLite WAL, embedded web UI →
+100% headless JSON/MCP daemon, monolithic packages → `nektar-core` + `internal/judge` +
+`internal/{automaton,vault,offers}`).
 
 Your job is to find **measured, verifiable technical debt** and produce a ranked
 **Delete / Consolidate / Modernize Ledger** — never speculative style nits and
@@ -26,7 +27,7 @@ never blind deletions.
 2. **Every candidate must pass the 4-way reachability check before being marked `SAFE-DELETE`:**
    - Unreachable from `cmd/nektar` (`deadcode`)
    - Zero production callers (`git grep` excluding `*_test.go`)
-   - Zero dynamic/string bindings (MCP tool names, HTTP routes, JSON/CBOR tags, Cedar actions, `go-workflows` registered activity/workflow names, `//go:embed`)
+   - Zero dynamic/string bindings (MCP tool/prompt names, HTTP routes, JSON/CBOR tags, Mangle `PolicyDAG` actions, `//go:embed`)
    - Cross-package `*_test.go` usage explicitly classified (`0 test callers` → `SAFE-DELETE`, `test-only callers` → `TEST-FOSSIL` requiring test migration/pruning)
 3. **Never touch cryptographic, custody, or wire-compatibility invariants** without
    flagging them as `HIGH-RISK` (e.g., CBOR odd extension keys, legacy anchor v3
@@ -65,8 +66,8 @@ For each hit, decide: **intentional backward-compat wire/on-chain decoder (`KEEP
 
 ### Lens 3 — Orphaned Persistence, Schema & KV Residue
 ```bash
-# Every SQLite table created in internal/store
-git grep -n -E 'CREATE TABLE' -- internal/store/
+# Every SQLite table created in nektar-core/store
+git grep -n -E 'CREATE TABLE' -- ../nektar-core/store/
 
 # Every KV key prefix read or written via GetJSON / SetJSON / GetKV / SetKV
 git grep -n -E '(Get|Set)(JSON|KV)\(' -- cmd/ internal/

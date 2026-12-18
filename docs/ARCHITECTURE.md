@@ -6,9 +6,9 @@ Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nekta
 
 | Paper Section / Primitive | Pure-Go Implementation |
 |---|---|
-| **§3 Merkle Automaton (`q_{i-1}, σ_i, Π_i → q_i`)** | Unified v2 `AdjudicationTransition` (`internal/core/adjudication_transition.go`, `0x02` Merkle leaf, persisted in SQLite `adjudication_transitions`) committing `(PreStateRoot, InputDigest, ABoxRoot, RulesRoot, PolicyRoot, ClearanceRoot, RevocationSMTRoot, DerivedTier, Verdict, DerivationDigest, OutputDigest, PostStateRoot)` into `BatchAnchorMeta.HeadStepStateQ → NektarAnchor.StateHash`, plus real SpendGuard-checked L1 Rúnar `NektarAutomaton` broadcasts (`Deploy`, `Step`, `Halt`). |
-| **§§6–7 Two-Party ECDH + GGM Privilege Lattice & Domain DAG** | `internal/lattice` (`ggm_epoch.go`, `keyring.go`, `clearance_transport.go`): depth-64 GGM binary-HKDF interval trees rooted per `(shard, tier)` and `(shard, domain)` + GGM-sealed `BuildManifestGGM` Domain Dominance DAG edge tokens, LightBSV `bbox` (`box\x01`) / `bsecret` (`ses\x01`) KeyRing vaulting, `borg` revocation-triggered epoch rotation, and honest `MaxDisclosedTier` (`PARTIALLY_REDACTED_ATTESTATION` + `SealedDerivations` keyless L80 replay). |
-| **§§8–9 Append-Only AORG DAG, Prefix-Slice Proofs & Integer-Only Mangle** | `internal/memrepo` + `internal/core/abox_prefix_slice.go` + `internal/reasoning/proof_transform.go`: `Refines`/`Supersedes`/`Contradicts` AORG delta commits, hashed zero-leakage $O(k + \log M)$ `ABoxPrefixSliceProof` (`EntityMapRootHex`) proving completeness for `\|> do fn:group_by(...)` aggregations and `!IDB` negations without leaking sibling entities, and static ban of IEEE-754 floats (`:float:*`, `fn:float:*`) and `fn:time:now`. |
+| **§3 Merkle Automaton (`q_{i-1}, σ_i, Π_i → q_i`)** | Unified v2 `AdjudicationTransition` (`nektar-core/core/adjudication_transition.go`, `0x02` Merkle leaf, persisted in SQLite `adjudication_transitions`) committing `(PreStateRoot, InputDigest, ABoxRoot, RulesRoot, PolicyRoot, ClearanceRoot, RevocationSMTRoot, DerivedTier, Verdict, DerivationDigest, OutputDigest, PostStateRoot)` into `BatchAnchorMeta.HeadStepStateQ → NektarAnchor.StateHash`, plus real SpendGuard-checked L1 Rúnar `NektarAutomaton` broadcasts (`Deploy`, `Step`, `Halt`). |
+| **§§6–7 Two-Party ECDH + GGM Privilege Lattice & Domain DAG** | `nektar-core/lattice` (`ggm_epoch.go`, `keyring.go`, `clearance_transport.go`): depth-64 GGM binary-HKDF interval trees rooted per `(shard, tier)` and `(shard, domain)` + GGM-sealed `BuildManifestGGM` Domain Dominance DAG edge tokens, LightBSV `bbox` (`box\x01`) / `bsecret` (`ses\x01`) KeyRing vaulting, `borg` revocation-triggered epoch rotation, and honest `MaxDisclosedTier` (`PARTIALLY_REDACTED_ATTESTATION` + `SealedDerivations` keyless L80 replay). |
+| **§§8–9 Append-Only AORG DAG, Prefix-Slice Proofs & Integer-Only Mangle** | `nektar-core/memrepo` + `nektar-core/core/abox_prefix_slice.go` + `internal/reasoning/proof_transform.go`: `Refines`/`Supersedes`/`Contradicts` AORG delta commits, hashed zero-leakage $O(k + \log M)$ `ABoxPrefixSliceProof` (`EntityMapRootHex`) proving completeness for `\|> do fn:group_by(...)` aggregations and `!IDB` negations without leaking sibling entities, and static ban of IEEE-754 floats (`:float:*`, `fn:float:*`) and `fn:time:now`. |
 | **§§10–12, 17, 19 Delegation, Deontic SLAs, Header Time, `InstanceDAG` & Rotation** | BRC-93 attenuated capability chains (`VerifyDelegationChain`), SPV 80-byte PoW `HeaderTimeUnix * 1000` (`consensus_clock_ms/1` with `MedianTimePast` floor), bi-temporal `ValidFromMS`/`ValidToMS` + `sla_obligation/4` rules, standalone offline `VerifyInstanceDAGBundle` (CLI + server + WASM), and transition-pinned `RevocationSMTRoot` snapshots distinguishing routine rotation from compromise. |
 | **§14 Always-On `PolicyDAG` v2 & Offline `azr\x01` Authz** | `internal/policy`: enforced on `AssertFact`, `CommitRules`, and `Adjudicate` (+ per-citation `"read"` gates), with complete `forbid`-stratum `PolicyDAGProof`s, zero-wallet BRC-43 `VerifyDecisionReceipt` (`azr\x01`) in `verifycore.wasm`, and `NEKTAR_ACCESS_LOG=1` `__access__` audit vertices. |
 | **§18 Closed-Grammar Output Compiler & `OutputDAG`** | `internal/render`: hash-committed polarity/deontic-preserving templates, closed finite discourse-connector/heading grammar for `slot_compiled` transition glue, and 5-property topological `OutputDAG` (`VerifyOutputDAG` + terminal ECDSA $\sigma_i$). |
@@ -21,23 +21,23 @@ Nektar enforces strict directed package layering and Robot Judge purity via CI f
 
 ```mermaid
 flowchart TB
-  subgraph L5["Layer 5 — Glass Wall Transport & 4-Tab Console (internal/server, cmd/nektar, cmd/verifywasm)"]
-    SRV["5-Tool Judge MCP (stdio + /mcp) · REST API · 4-Tab Svelte 5 Console · Single-Engine verifycore.wasm"]
+  subgraph L5["Layer 5 — Headless Glass Wall Transport (internal/server, cmd/nektar, cmd/verifywasm)"]
+    SRV["5-Tool Judge MCP (stdio + /mcp) · Headless JSON REST API · Single-Engine verifycore.wasm"]
   end
   subgraph L4["Layer 4 — Lean Formal Store (internal/verdictstore)"]
     VST["Signed Law Book .zip Catalog · DisclosureSale Fair Exchange · BRC-105 HTTP 402 · HMAC Enterprise Checkout"]
   end
-  subgraph L3["Layer 3 — Robot Judge Domain, Discovery & Overlay Hub (internal/memory, internal/discovery, internal/hub)"]
-    MEM["LawBook (AssertFact/CommitRules/CommitPolicy) · Keyless Adjudicate · Automaton Adapter · Sponsored Notarization Hub"]
+  subgraph L3["Layer 3 — Robot Judge Domain & Extracted Subdomains (internal/judge, internal/automaton, internal/vault, internal/offers)"]
+    MEM["LawBook (AssertFact/CommitRules/CommitPolicy) · Precompiled Keyless Adjudicate · L1 Automaton · 2-of-2 Spend Vault · Hub Offers"]
   end
-  subgraph L2["Layer 2 — Chain Port, Git Law Book DAG & Backup (internal/chain, internal/memrepo, internal/backup)"]
-    CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · NKTBAK02"]
+  subgraph L2["Layer 2 — Chain Port, Git Law Book DAG, Discovery & Hub (nektar-core/{chain,memrepo,backup,discovery,hub})"]
+    CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · Sponsored Notarization Hub · NKTBAK02"]
   end
-  subgraph L1["Layer 1 — Pure Formal Core, Covenants & Wallet (reasoning, policy, lattice, render, contracts, wallet, bstack, fabric)"]
+  subgraph L1["Layer 1 — Pure Formal Core, Covenants & Wallet (internal/{reasoning,policy,render,spendpolicy,capmanifest}, nektar-core/{lattice,contracts,wallet,bstack,fabric})"]
     COV["4 Rúnar Covenants (NektarAnchor, NektarAutomaton, NektarRelayBounty, DisclosureSale) · BRC-100 Wallet"]
-    GOV["Canonical mangle-go · PolicyDAG v2 · CLKA v3 GGM KeyRing · Zero-Reflect Output Compiler (Zero net/http)"]
+    GOV["Canonical Precompiled mangle-go · PolicyDAG v2 · CLKA v3 GGM KeyRing · Zero-Reflect Output Compiler (Zero net/http)"]
   end
-  subgraph L0["Layer 0 — Foundational Primitives & Offline Verifier (internal/core, internal/verifycore, internal/store, internal/eventbus)"]
+  subgraph L0["Layer 0 — Foundational Primitives & Offline Verifier (nektar-core/{core,store,eventbus}, internal/verifycore)"]
     FND["DSHA256 · CanonicalAssertion · Per-Tier ABoxIndex · AdjudicationTransition · Single-Engine verifycore · SQLite WAL"]
   end
 
@@ -50,13 +50,13 @@ flowchart TB
 sequenceDiagram
   autonumber
   participant C as Operator / Agent (Outside Glass Wall)
-  participant M as memory.Service (Shard Mutex + RunRepoTx)
+  participant M as judge.Service (Shard Mutex + RunRepoTx)
   participant G as mangle-go + Monotonicity + Schema Gate
   participant S as store.DB (SQLite WAL) + memrepo Git DAG
   participant B as BSV Network (NektarAnchor or 0-Sat Hub)
   C->>M: AssertFact(atoms / CanonicalAssertions) or CommitRules / CommitPolicy
   M->>G: Reject prose/variables · Check predicate_schema/3 · analysis.Stratify · L0 prohibition monotonicity
-  M->>G: Decrypt active ABox + Rules · CheckOntologyConsistency (abort tx on conflict)
+  M->>G: Overlay active ABox + Precompiled Rules · CheckPrecompiledABoxConsistency (abort tx on conflict)
   M->>M: Sign Provenance · Seal under CLKA v3 GGM Epoch/Tier/Domain key
   M->>S: Atomic BEGIN IMMEDIATE RepoTx: append leaf + update per-tier ABoxIndexRoot & TieredRulesDAG
   M->>B: 20s Batch Flusher or explicit Anchor: NektarAnchor UTXO OR BRC-104 POST /v1/notarize/root (32-byte root)
@@ -68,25 +68,25 @@ sequenceDiagram
 sequenceDiagram
   autonumber
   participant R as Caller + Signed CLKA v3 KeyRing
-  participant M as memory.Service.Adjudicate
-  participant K as lattice.OpenWithKeyRing (Zero Master Key)
-  participant E as Canonical mangle-go + PolicyDAG v2
+  participant M as judge.Service.Adjudicate
+  participant K as lattice.KeyRingSession (Zero Master Key)
+  participant E as Canonical Precompiled mangle-go + PolicyDAG v2
   participant O as internal/render (Output Compiler)
   participant V as verifycore / verifycore.wasm (Same mangle-go)
   R->>M: Adjudicate(shard, queryAtom, atAnchor, KeyRing, optional PresentationPlan)
   M->>K: Decrypt ONLY ground atoms & rules unlockable by KeyRing (L0..allowedTiers, Min..MaxEpoch)
-  M->>E: Inject consensus_time/2 · Evaluate prohibition query & target query · EntailsWithProof
+  M->>E: Inject consensus_time/2 · Evaluate prohibition query & target query · EntailsManyWithProof
   M->>M: Build per-tier ABoxIndex non-membership proofs + RuleInclusionProofs + PolicyDAGProof
   M->>M: Commit signed AdjudicationTransition (q_{i-1} -> q_i) & mint nektarr1.* + .receipt.json
   M->>O: Compile PresentationPlan via zero-reflect templates + transition guard (or deterministic fallback)
   M-->>R: PROVEN / DENIED / UNPROVABLE + CompiledOutput + .receipt.json
-  R->>V: Offline verify .receipt.json or full signed nektar-lawbook/v1 .zip (zero SQLite, zero daemon)
+  R->>V: Offline verify .receipt.json or full signed nektar-lawbook-archive/v2 .zip (zero SQLite, zero daemon)
 ```
 
 ## 5. Rúnar Covenant State Machines (`contracts/src/*.runar.go`)
 
 - **`NektarAnchor` (Singleton Law Book Head UTXO):** Enforces `n + 1` sequence monotonicity, Metanet `R'`, `StateHash` ($Q_n$ bound to latest `AdjudicationTransition.PostStateRoot`), and `MmrRoot` across `Append` and `Rotate`.
-- **`NektarAutomaton` (On-Chain Merkle DFA, Paper §3):** Enforces deterministic transitions `(fromQ, eventHash, toQ) ∈ δ` via depth-8 double-SHA-256 Merkle inclusion proofs against `deltaRoot` and terminal halting `q ∈ F` against `finalRoot`. Fed cleanly by signed Robot Judge verdicts via `internal/memory/automaton_adapter.go`.
+- **`NektarAutomaton` (On-Chain Merkle DFA, Paper §3):** Enforces deterministic transitions `(fromQ, eventHash, toQ) ∈ δ` via depth-8 double-SHA-256 Merkle inclusion proofs against `deltaRoot` and terminal halting `q ∈ F` against `finalRoot`. Fed cleanly by signed Robot Judge verdicts via `internal/automaton` and `internal/judge/automaton_adapter.go`.
 - **`DisclosureSale` & `NektarRelayBounty`:** Hash-preimage fair exchange (`SHA256(wrapped) == HWrapped`, timelocked `Refund`) powering `internal/verdictstore` signed Law Book sales, and multi-hop LightBSV Hub relay bounties.
 
 ## 6. Verification Gates

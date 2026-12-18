@@ -483,7 +483,9 @@ func (s *Service) ReconcileVaultReservation(ctx context.Context, vaultID string,
 	outcome := "not_found_rolled_back"
 	if confirmed {
 		outcome = "confirmed_on_chain"
-		s.applyConfirmedVaultRollforward(vault, hr)
+		if err := s.applyConfirmedVaultRollforward(vault, hr); err != nil {
+			return nil, fmt.Errorf("memory: persist confirmed vault rollforward: %w", err)
+		}
 	}
 	snap := al.Snapshot(5 * time.Minute)
 	s.publishWalletEvent("vault_reconciled", map[string]any{
@@ -533,9 +535,9 @@ func (s *Service) resolveReservationChainState(ctx context.Context, txid string,
 	return false, false, chainStatus
 }
 
-func (s *Service) applyConfirmedVaultRollforward(vault *SpendVaultRecord, hr spendpolicy.HeldReservation) {
+func (s *Service) applyConfirmedVaultRollforward(vault *SpendVaultRecord, hr spendpolicy.HeldReservation) error {
 	if hr.TxID == "" || strings.EqualFold(vault.TxID, hr.TxID) {
-		return
+		return nil
 	}
 	vault.SpendCount++
 	vault.UpdatedAt = time.Now().Unix()
@@ -551,7 +553,7 @@ func (s *Service) applyConfirmedVaultRollforward(vault *SpendVaultRecord, hr spe
 		vault.BalanceSats = 0
 		vault.Spent = true
 	}
-	_ = s.vaults.Save(vault)
+	return s.vaults.Save(vault)
 }
 
 // SignVaultPolicyInput is the operator-friendly payload used by the Console/API to preview

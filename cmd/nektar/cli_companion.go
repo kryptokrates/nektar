@@ -35,7 +35,7 @@ func companionPIDFilePath(dataDir string) string {
 }
 
 func shouldManageCompanion(opts backgroundDaemonOpts, noMemory bool) bool {
-	if noMemory || os.Getenv("NEKTAR_NO_COMPANION") == "1" {
+	if noMemory || os.Getenv("NEKTAR_NO_COMPANION") == "1" || os.Getenv("NEKTAR_NO_MEMORY") == "1" {
 		return false
 	}
 	if core.NormalizeNetwork(opts.Network) == "memory" {

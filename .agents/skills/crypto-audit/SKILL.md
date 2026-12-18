@@ -29,8 +29,8 @@ This skill enforces a strict **two-stage discipline**:
 2. **Suggest solutions second.** Only for verified findings, present two-tier
    remediation options: (a) the **smallest effective source fix** + regression /
    Wycheproof / fuzz test, and (b) **pure-Go (`CGO_ENABLED=0`) library or
-   protocol upgrades** (Go stdlib `crypto/hkdf`, `crypto/subtle`, `gnark`,
-   `tink-go`/HPKE, `circl`, `memguard`, RFC 8785 JCS) with wire-compatibility
+   protocol upgrades** (Go stdlib `crypto/hkdf`, `crypto/subtle`,
+   `tink-go`/HPKE, `circl`, `memguard`, RFC 8785 JCS; note `gnark`/ZK-SNARKs are prohibited in `nektar` by `arch_test.go`) with wire-compatibility
    trade-offs clearly marked.
 
 ## Operating modes
@@ -97,7 +97,7 @@ Load reference manuals progressively as needed for the in-scope surface:
   `zk/*`, `crypto/*`, `hash/*`, `sig/*`, `key/*`, `ct/*`, and `script/*` IDs.
 - Load [references/zkp-and-covenants.md](references/zkp-and-covenants.md) when
   scope includes ZKP circuits, Groth16/STARK verifiers, Schnorr-PoK, Poseidon2,
-  BabyBear, fair exchange, or any `contracts/src/*.runar.ts`.
+  BabyBear, fair exchange, or any `contracts/src/*.runar.go`.
 - Load [references/nektar.md](references/nektar.md) when auditing the `nektar`
   repository (baseline surface map, wire-compatibility rules, honesty rules).
 
@@ -192,7 +192,7 @@ For each finding:
 | --- | --- |
 | Header PoW, BEEF/BUMP SPV proof truth, deal-path block waits | `spv-strict` |
 | Non-crypto web/HTTP/IPC/OS/supply-chain vulnerability audit | `security-audit` |
-| Resource lifecycles, recovery tables, Restate durability | `state-audit` |
+| Resource lifecycles, recovery tables, SQLite WAL & reservation durability | `state-audit` |
 | BSV transaction building, UTXO/coin path, broadcast mechanics | `bsv` |
 | Test-file purity and fixture invariants | `test-boundaries` |
 

@@ -57,6 +57,9 @@ func TestR4OutputAsACompilerHappyPathAdversarialFallbackAndOfflineVerify(t *test
 	if outNeg.Mode != ModeDeterministicFallback {
 		t.Fatalf("SECURITY FAILURE: adversarial negation transition was not rejected! mode=%s", outNeg.Mode)
 	}
+	if !strings.Contains(outNeg.FallbackReason, "Based on the verified record:") {
+		t.Fatalf("expected FallbackReason to include allowed connector examples, got %q", outNeg.FallbackReason)
+	}
 	if strings.Contains(outNeg.RenderedText, "hates") {
 		t.Fatalf("SECURITY FAILURE: adversarial transition leaked into fallback text: %q", outNeg.RenderedText)
 	}

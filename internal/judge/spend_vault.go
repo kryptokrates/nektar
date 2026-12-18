@@ -341,7 +341,9 @@ func (s *Service) finalizeVaultCosignBroadcast(
 			Attempts:    1,
 		})
 		vRec.UpdatedAt = time.Now().Unix()
-		_ = s.vaults.Save(vRec)
+		if saveErr := s.vaults.Save(vRec); saveErr != nil {
+			autoErrStr = fmt.Sprintf("%s (persist pending step: %v)", autoErrStr, saveErr)
+		}
 	}
 
 	policyVerdict := ""

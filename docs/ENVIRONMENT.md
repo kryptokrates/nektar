@@ -25,12 +25,12 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `NEKTAR_HTTP_LISTEN` / `NEKTAR_HTTP_PORT` | `127.0.0.1:18420` (`:18430` on `testnet`) | Unified HTTP / MCP / Operator Console listen address or port |
+| `NEKTAR_HTTP_LISTEN` / `NEKTAR_HTTP_PORT` | `127.0.0.1:18420` (`:18430` on `testnet`) | Unified headless HTTP / MCP listen address or port |
 | `NEKTAR_PUBLIC_URL` / `NEKTAR_PUBLIC_ENDPOINT` | *(empty)* | Public HTTPS base URL for verification links & Hub endpoints |
 | `NEKTAR_VERIFY_BASE` | `<NEKTAR_PUBLIC_URL>/v1/verify` | Base URL embedded in `nektarr1.*` receipt verify footers |
 | `NEKTAR_PUBLIC_VERIFY_RELAY` | *(empty)* | Optional public verify relay URL for loopback nodes (`off` to disable) |
 | `NEKTAR_TRUST_PROXY` | `0` | Set `1` behind Caddy/Traefik/Ingress to trust `X-Forwarded-Proto`/`Host` |
-| `NEKTAR_API_TOKEN` / `NEKTAR_HTTP_TOKEN` | *(auto-generated)* | Bearer token for `/mcp`, `/v1/tools/*`, and Operator Console |
+| `NEKTAR_API_TOKEN` / `NEKTAR_HTTP_TOKEN` | *(auto-generated)* | Bearer token for `/mcp`, `/v1/tools/*`, and headless REST endpoints |
 | `NEKTAR_OPERATOR_TOKEN` | *(auto-generated)* | Higher-privilege token for policies, clearances, Spend Vaults, and admin mutations |
 | `NEKTAR_OPERATOR_PUBKEY` | *(empty)* | Pinned 33-byte compressed cold pubkey required to sign operator policy approvals |
 | `NEKTAR_JUDGE_TOKEN` / `NEKTAR_DOCK_TOKEN` / `NEKTAR_DOCK_CLIENT_TOKEN` | *(empty)* | Optional scoped caller / dock bearer tokens |
@@ -43,7 +43,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_VERDICT_PRICE_SATS` | `0` | Optional BRC-105 HTTP 402 price (sats) for metered `POST /v1/adjudicate` |
 | `NEKTAR_CHECKOUT_HMAC_SECRET` | *(empty)* | Optional HMAC secret for enterprise fiat checkout webhooks in Formal Store |
 | `NEKTAR_MCP_NO_AUTOSTART` | `0` | Set `1` to prevent `nektar mcp` from auto-spawning a shared background daemon |
-| `NEKTAR_MEMORY_URL` / `NEKTAR_MEMORY_TOKEN` / `NEKTAR_NO_MEMORY` | `http://127.0.0.1:18422` / *(auto)* / `0` | Companion `nektar-memory` daemon URL, bearer token, or `1` to skip companion auto-start |
+| `NEKTAR_MEMORY_URL` / `NEKTAR_MEMORY_TOKEN` / `NEKTAR_NO_MEMORY` / `NEKTAR_NO_COMPANION` | `http://127.0.0.1:18422` / *(auto)* / `0` | Companion `nektar-memory` daemon URL, bearer token, or `1` to skip companion auto-start |
 | `NEKTAR_SERVER_URL` | *(auto-detected)* | Explicit Nektar HTTP daemon URL override for CLI commands |
 | `NEKTAR_MODEL_PROVIDER` / `NEKTAR_MODEL_RELEASE` / `NEKTAR_MODEL_ID` | `nektar` / `0.1.0` | Declared model identity attached to receipts (declared, not zkML-proven) |
 

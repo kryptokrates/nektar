@@ -1,25 +1,25 @@
-# Integrating Agents with Nektar — MCP & Receipt Verification
+# Integrating Agents with Nektar — Headless MCP, Gate & Receipt Verification
 
-Connect any MCP-capable AI agent to **Provable Agent Memory** (`remember → anchor → prove → verify`) using a single zero-CGO Go binary (`nektar`).
+Connect any MCP-capable AI agent to the **Nektar Robot Judge** (`assert → rule → adjudicate → verify`) and `nektar gate` PreToolUse blocker using a single zero-CGO Go binary (`nektar`).
 
-> **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a claim was **recorded, unaltered, and derivable** from anchored memory by block time — never that the underlying statement is objectively true.
+> **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a verdict was **recorded, unaltered, and derivable** from the locked Law Book by consensus block time — never that an external premise is objectively true.
 
 ---
 
-## 1. Start the Memory Daemon
+## 1. Start the Headless Robot Judge Daemon
 
 ```sh
-# Foreground daemon (follows BSV Wallet or defaults to Mainnet http://127.0.0.1:18420, ~/.nektar/main; pass --testnet for :18430)
+# Foreground headless daemon (follows BSV Wallet or defaults to Mainnet http://127.0.0.1:18420, ~/.nektar/main; pass --testnet for :18430)
 nektar serve
 
-# Or detached background daemon + automatic IDE/agent docking
+# Or detached background daemon
 nektar up
 ```
 
 By default, `nektar serve` and `nektar up`:
-- Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Memories, recall, and signed drafts work free at **0 sats** (pass `--testnet` for sandbox `:18430` with auto-fetched Testnet starter fuel).
-- Flush dirty memories into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
-- Expose the **5-tool `"memory"` MCP profile** at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and stdio via `nektar mcp` (pass `--enable-market` or `NEKTAR_ENABLE_MARKET=1` to opt into the **8-tool `"agent"` profile**).
+- Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Law Book commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
+- Flush dirty Law Books into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
+- Expose the headless **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and stdio via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`).
 
 ---
 
@@ -114,8 +114,8 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 Third parties (customers, compliance auditors, CI pipelines) can verify an exported `.receipt.json` `AuditBundle` with **zero SQLite database, zero running daemon, and zero trust in the operator**:
 
 ```sh
-nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'authorized_scope("agent-1", "spend_eur")'
-nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- authorized_scope(A, "spend_eur"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
+nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 nektar verify verdict.receipt.json
 ```
@@ -123,6 +123,6 @@ nektar verify verdict.receipt.json
 ### HTTP Verification Endpoints
 
 - `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
-- `GET /verify` — Browser drag-and-drop / file-picker `.receipt.json` & `.zip` Law Book verifier and `#nektarr1.*` zero-Referer-leakage portal.
-- `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (redirects browser `Accept: text/html` requests to `/verify#<token>`).
+- `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook-archive/v2` `.zip` archives.
+- `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (redirects browser `Accept: text/html` requests to `https://nektar.run/verify#<token>`).
 - `POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules` — Direct JSON REST equivalents of the Robot Judge loop (schema at `GET /v1/openapi.json`).

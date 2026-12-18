@@ -386,6 +386,7 @@ type MCPAdjudicateCompactResult struct {
 	ABoxRoot             string                    `json:"aboxRoot,omitempty"`
 	RulesRoot            string                    `json:"rulesRoot,omitempty"`
 	ClearanceRoot        string                    `json:"clearanceRoot,omitempty"`
+	DenialSource         string                    `json:"denialSource,omitempty"`
 	DiagnosticHint       string                    `json:"diagnosticHint,omitempty"`
 	AttestationOnly      bool                      `json:"attestationOnly,omitempty"`
 	HonestyNote          string                    `json:"honestyNote,omitempty"`
@@ -428,6 +429,7 @@ func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote bool) M
 		ABoxRoot:             r.ABoxRoot,
 		RulesRoot:            r.RulesRoot,
 		ClearanceRoot:        r.ClearanceRoot,
+		DenialSource:         r.DenialSource,
 		DiagnosticHint:       r.DiagnosticHint,
 		AttestationOnly:      r.AttestationOnly,
 		HonestyNote:          r.HonestyNote,

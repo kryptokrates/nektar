@@ -56,7 +56,7 @@ Verify that `POST /v1/notarize/root` (0-sat BRC-104 Sponsored Notarization) and 
 
 ## 4. Step-by-Step Mainnet Canary Sequence (5,000–10,000 sats)
 
-### Step A — Boot Unified Console & Verify Wallet
+### Step A — Boot Headless Daemon & Verify Wallet
 ```bash
 nektar serve --listen 127.0.0.1:18420 --network main
 nektar wallet address --qr
@@ -65,8 +65,8 @@ nektar wallet sync
 
 ### Step B — Law Book Commit → Adjudicate → Offline Verify
 ```bash
-nektar assert -shard canary -atom 'agent_role("canary-1", "trader")' -atom 'tx_limit("sats", 1000)' -anchor
-nektar rule   -shard canary -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar assert -shard canary -atom 'agent_role("canary-1", "trader")' -atom 'tx_limit("sats", 1000)' -atom 'spend_request("canary-1", "sats", 500)' -anchor
+nektar rule   -shard canary -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 nektar adjudicate -shard canary -query 'can_spend("canary-1", "sats", 500)' -out canary.receipt.json
 nektar verify -network main canary.receipt.json
 ```
@@ -75,7 +75,7 @@ nektar verify -network main canary.receipt.json
 ```bash
 go run ./examples/vault-1000sat --network main
 ```
-Upload the exported `.receipt.json` to `https://nektar.run/verify` (or the unified Console `Verify` tab) and confirm a `GREEN` offline single-engine `verifycore.wasm` verdict.
+Open `https://nektar.run/verify` and drop the exported `.receipt.json` to confirm a `GREEN` offline single-engine `verifycore.wasm` verdict.
 
 ### Step D — Optional Companion `nektar-memory` + `git-remote-nektar` (CHIRP)
 ```bash
@@ -83,7 +83,7 @@ nektar-memory up
 git remote add nektar nektar://overlay.nektar.run/canary-brain
 git push nektar main
 ```
-Confirm the `Brain` tab inside `http://127.0.0.1:18420/brain` shows the live companion, offline MIT iLang canon pin, and Spaces.
+Confirm `curl -fsSL http://127.0.0.1:18422/v1/health` shows the live companion daemon, offline MIT iLang canon pin, and Spaces.
 
 ### Step E — Encrypted Backup & Kill-Switch Drill (`~/.nektar/main/KILL`)
 ```bash

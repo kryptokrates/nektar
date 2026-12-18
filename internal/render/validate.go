@@ -87,11 +87,11 @@ func ValidateTransitionText(text string) error {
 	}
 	words := splitWordsLower(clean)
 	if len(words) == 0 || len(words) > maxHeadingTokenCount {
-		return fmt.Errorf("render: transition %q rejected by closed discourse-connector grammar", clean)
+		return fmt.Errorf("render: transition %q rejected by closed discourse-connector grammar (allowed connectors include \"Based on the verified record:\", \"From the committed law book:\", \"Therefore:\")", clean)
 	}
 	for _, w := range words {
 		if !allowedStructuralHeadingWords[w] {
-			return fmt.Errorf("render: transition token %q outside closed discourse/heading vocabulary", w)
+			return fmt.Errorf("render: transition token %q outside closed discourse/heading vocabulary (allowed headings use 1-5 neutral words like \"Compliance Finding\", \"Verified Record\", \"Policy Summary\", or connectors like \"Based on the verified record:\")", w)
 		}
 	}
 	return nil

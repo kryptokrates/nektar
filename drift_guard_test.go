@@ -139,4 +139,49 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 	if !bytes.Equal(llmTxt, llmsFull) {
 		t.Fatalf("site/llms-full.txt drifted from site/llm.txt (%d vs %d bytes); keep them byte-identical", len(llmsFull), len(llmTxt))
 	}
+
+	// Enforce post-simplification package names, headless routes, and range-restricted Quickstart rules
+	// across active docs, agent manuals, and workspace skills.
+	activeTargets := []string{
+		"README.md",
+		"AGENTS.md",
+		"site/llm.txt",
+	}
+	if topDocs, gErr := filepath.Glob("docs/*.md"); gErr == nil {
+		activeTargets = append(activeTargets, topDocs...)
+	}
+	if skills, gErr := filepath.Glob(".agents/skills/*/SKILL.md"); gErr == nil {
+		activeTargets = append(activeTargets, skills...)
+	}
+	activeForbidden := []string{
+		"internal/memory",
+		"internal/market",
+		"internal/deals",
+		"internal/mdsync",
+		"go-workflows",
+		"Restate",
+		"restatedev",
+		"workflows.sqlite",
+		"nektar mem ",
+		"--enable-market",
+		"NEKTAR_ENABLE_MARKET",
+		"nektar_session",
+		"/v1/companion/",
+		"4-Tab Svelte",
+		"Unified Console",
+		`can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max)`,
+		`can_spend(A, C, Amt) :- authorized_scope(`,
+	}
+	for _, rel := range activeTargets {
+		raw, rErr := os.ReadFile(rel)
+		if rErr != nil {
+			t.Fatalf("read %s: %v", rel, rErr)
+		}
+		text := string(raw)
+		for _, bad := range activeForbidden {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s contains retired/broken pattern %q", filepath.ToSlash(rel), bad)
+			}
+		}
+	}
 }

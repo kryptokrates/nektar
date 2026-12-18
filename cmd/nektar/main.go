@@ -156,30 +156,30 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Printf("nektar v%s — Robot Judge & Proof-Carrying Datalog Merkle Automaton on BSV\n", buildinfo.CleanVersion())
+	fmt.Printf("nektar v%s — Hard Safety Rules, Spend Gates & Offline-Verifiable Receipts for AI Agents\n", buildinfo.CleanVersion())
 	fmt.Println(`
 Usage: nektar <command> [flags]
 
-Server & Daemon:
-  serve       Run Nektar Glass Wall MCP & HTTP server (127.0.0.1:18420 mainnet | :18430 testnet)
-  up          Start background Nektar daemon (follows BSV Wallet or Mainnet; --testnet | --offline)
+Server & Local Console:
+  serve       Run Nektar MCP server & 5-tab local Console (127.0.0.1:18420; --testnet :18430)
+  up          Start background Nektar daemon (free 0-sat auto-timestamping; --testnet | --offline)
   down        Stop running background Nektar daemon (--uninstall-service)
 
-Robot Judge Law Book & Adjudication Loop (assert -> rule -> adjudicate -> verify):
-  assert      Commit strict ground Mangle atoms into a GGM-encrypted Law Book (rejects prose)
-  rule        Commit stratified Mangle Horn clauses into a per-tier RulesDAG
-  policy      Commit a Merkle-committed v2 PolicyDAG with forbid-completeness & conflict sweep
-  clearance   Issue a signed multi-shard, epoch-bounded GGM binary-HKDF KeyRing
-  adjudicate  Run pure keyless adjudication emitting PROVEN, DENIED, or UNPROVABLE + .receipt.json
-  gate        Stateless PreToolUse gate, hook snippets, and offline proof-gated HTTP reverse proxy
-  verify      Verify a .receipt.json AuditBundle, .zip Law Book, or nektarr1.* token offline
-  ledger      Inspect Law Book roots, AdjudicationTransition chain, export/verify .zip, or anchor
+Deterministic Rule Engine & Tool Gate (assert -> rule -> adjudicate -> verify):
+  assert      Save typed ground facts into an encrypted Rule Book (rejects ambiguous prose/floats)
+  rule        Add deterministic allow/deny Datalog rules into a tiered Rule Book
+  policy      Commit a base-level safety blocklist with conflict detection
+  clearance   Mint a scoped, expiring access key file for an agent or subagent
+  adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
+  gate        Block risky AI tool calls (Claude, Cursor, Codex, Gemini, Hermes) or guard HTTP APIs
+  verify      Verify a .receipt.json proof, signed .zip Rule Book, or nektarr1.* token 100% offline
+  ledger      Inspect Rule Book history, decision logs, timestamps, or export signed .zip snapshots
 
-Node & Funding:
-  status      Show live node identity, network, wallet balance & anchored Law Books
-  wallet      BRC-100 wallet & network profile: status | address | fund | sync | sweep | network
+Node & Optional Self-Funding:
+  status      Show local daemon health, active Rule Books, and timestamping status (-verbose for wallet)
+  wallet      Optional self-funding & 2-of-2 Spend Vaults (not required for free default usage)
 
-Run 'nektar <command> --help' for options, or 'nektar help --all' for automaton, store, VCS & hub commands.`)
+Run 'nektar <command> --help' for options, or 'nektar help --all' for sync, store, hub & ops commands.`)
 }
 
 func printUsageAll() {

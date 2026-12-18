@@ -21,14 +21,19 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Run formal reasoning, PolicyDAG, BRC-179/181 & proofgate hardening tests
+      - name: Run formal reasoning, PolicyDAG, render, BRC-179/181 & proofgate hardening tests
         run: |
-          go test -race -v ./internal/reasoning ./internal/policy ./internal/spendpolicy ./internal/capmanifest ./internal/verifycore ./pkg/proofgate
+          go test -race -v ./internal/reasoning ./internal/policy ./internal/render ./internal/spendpolicy ./internal/capmanifest ./internal/verifycore ./pkg/proofgate
 
       - name: Run native Go fuzzers (15s each)
         run: |
-          go test -fuzz=FuzzParseGroundFactNoRuleInjection -fuzztime=15s ./internal/reasoning
-          go test -fuzz=FuzzEvalDatalogAndStratification -fuzztime=15s ./internal/reasoning
+          go test -run=^$ -fuzz=FuzzParseGroundFactNoRuleInjection -fuzztime=15s ./internal/reasoning
+          go test -run=^$ -fuzz=FuzzEvalDatalogAndStratification -fuzztime=15s ./internal/reasoning
+          go test -run=^$ -fuzz=FuzzValidateTransitionText -fuzztime=15s ./internal/render
+          go test -run=^$ -fuzz=FuzzCompilePresentationNeverLeaksUntrustedText -fuzztime=15s ./internal/render
+          go test -run=^$ -fuzz=FuzzDecodeProofHeaderToken -fuzztime=15s ./internal/verifycore
+          go test -run=^$ -fuzz=FuzzVerifyLawBookZip -fuzztime=15s ./internal/verifycore
+          go test -run=^$ -fuzz=FuzzVerifyAuditBundleJSON -fuzztime=15s ./internal/verifycore
 
   soak-e2-micro:
     name: Accelerated e2-micro Soak (NEKTAR_LOW_MEM=1)

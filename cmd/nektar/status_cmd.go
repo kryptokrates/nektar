@@ -76,6 +76,7 @@ func cmdStatus(args []string) error {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override (testnet|main|memory)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
+	verbose := fs.Bool("verbose", false, "Include optional wallet and SpendGuard details even when unfunded")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -85,7 +86,7 @@ func cmdStatus(args []string) error {
 			if *asJSON {
 				return printJSON(out)
 			}
-			printStatusHuman(info, out)
+			printStatusHuman(info, out, *verbose)
 			return nil
 		}
 	}
@@ -119,11 +120,27 @@ func cmdStatus(args []string) error {
 	if *asJSON {
 		return printJSON(st)
 	}
-	printStatusHuman(nil, st)
+	printStatusHuman(nil, st, *verbose)
 	return nil
 }
 
-func printStatusHuman(daemon *server.DaemonInfo, raw any) {
+func isPositiveSatBalance(v any) bool {
+	switch n := v.(type) {
+	case float64:
+		return n > 0
+	case uint64:
+		return n > 0
+	case int64:
+		return n > 0
+	case int:
+		return n > 0
+	default:
+		s := strings.TrimSpace(fmt.Sprintf("%v", v))
+		return s != "" && s != "0" && s != "<nil>"
+	}
+}
+
+func printStatusHuman(daemon *server.DaemonInfo, raw any, verbose bool) {
 	m, ok := raw.(map[string]any)
 	if !ok {
 		_ = printJSON(raw)
@@ -135,13 +152,17 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any) {
 	} else {
 		fmt.Fprintf(&b, "nektar status: STOPPED (offline snapshot · %s)\n", m["network"])
 	}
-	fmt.Fprintf(&b, "  identity : %v\n", m["identityPub"])
-	fmt.Fprintf(&b, "  wallet   : %v (%v sats · %v UTXO(s))\n", m["fundAddress"], m["balanceSats"], m["utxos"])
-	fmt.Fprintf(&b, "  shards   : %v\n", m["shards"])
-	fmt.Fprintf(&b, "  policy   : %v\n", m["policyHash"])
-	if sg, ok := m["spendGuard"].(map[string]any); ok {
-		fmt.Fprintf(&b, "  guard    : %v/%v sats today (maxFee=%v, txCount=%v)\n",
-			sg["spentToday"], sg["maxPerDay"], sg["maxFee"], sg["txCount"])
+	fmt.Fprintf(&b, "  identity     : %v\n", m["identityPub"])
+	fmt.Fprintf(&b, "  rulebooks    : %v\n", m["shards"])
+	fmt.Fprintf(&b, "  policy       : %v\n", m["policyHash"])
+	if verbose || isPositiveSatBalance(m["balanceSats"]) {
+		fmt.Fprintf(&b, "  wallet       : %v (%v sats · %v UTXO(s))\n", m["fundAddress"], m["balanceSats"], m["utxos"])
+		if sg, ok := m["spendGuard"].(map[string]any); ok {
+			fmt.Fprintf(&b, "  spend guard  : %v/%v sats today (maxFee=%v, txCount=%v)\n",
+				sg["spentToday"], sg["maxPerDay"], sg["maxFee"], sg["txCount"])
+		}
+	} else {
+		fmt.Fprintf(&b, "  timestamping : free automatic mode (0-sat sponsored; run 'nektar wallet' for optional self-funding)\n")
 	}
 	fmt.Print(formatConsoleText(b.String()))
 }

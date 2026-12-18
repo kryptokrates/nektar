@@ -21,6 +21,7 @@ type CompanionMemoryStatus struct {
 	Version      string         `json:"version,omitempty"`
 	Network      string         `json:"network,omitempty"`
 	IdentityPub  string         `json:"identityPub,omitempty"`
+	SessionCount int            `json:"sessionCount,omitempty"`
 	Judge        map[string]any `json:"judge,omitempty"`
 	ILangCanon   map[string]any `json:"ilangCanon,omitempty"`
 	StartCommand string         `json:"startCommand"`
@@ -93,12 +94,13 @@ func (a *App) handleCompanionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload struct {
-		OK          bool           `json:"ok"`
-		Version     string         `json:"version"`
-		Network     string         `json:"network"`
-		IdentityPub string         `json:"identityPub"`
-		Judge       map[string]any `json:"judge"`
-		ILangCanon  map[string]any `json:"ilangCanon"`
+		OK           bool           `json:"ok"`
+		Version      string         `json:"version"`
+		Network      string         `json:"network"`
+		IdentityPub  string         `json:"identityPub"`
+		SessionCount int            `json:"sessionCount"`
+		Judge        map[string]any `json:"judge"`
+		ILangCanon   map[string]any `json:"ilangCanon"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		st.Error = "invalid companion health response"
@@ -109,6 +111,7 @@ func (a *App) handleCompanionStatus(w http.ResponseWriter, r *http.Request) {
 	st.Version = payload.Version
 	st.Network = payload.Network
 	st.IdentityPub = payload.IdentityPub
+	st.SessionCount = payload.SessionCount
 	st.Judge = payload.Judge
 	st.ILangCanon = payload.ILangCanon
 	writeJSON(w, http.StatusOK, st)

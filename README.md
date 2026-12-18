@@ -31,8 +31,12 @@ Nektar puts a deterministic **Rule Engine** between your AI and the real world:
 | **Block dangerous AI tool calls** | Intercepts shell commands, file edits, and web calls in Claude, Cursor, Codex, Gemini, and Hermes before they run (fail-closed). | `go run ./examples/gate-60s` |
 | **Cap how much an AI can spend** | 2-of-2 Spend Vault requires both the AI and your Rule Engine to co-sign, enforcing per-tx/daily caps and human approval for exceptions. | `go run ./examples/vault-1000sat` |
 | **Protect sensitive HTTP APIs** | Drop-in reverse proxy / Go middleware that rejects requests missing a fresh, request-bound Nektar proof header. | `go run ./examples/proofgated-api` |
-| **Keep encrypted AI Markdown memory** | Pair with [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) (`:18422`) and manage everything inside one 5-tab local dashboard (`:18420`). | `nektar serve` |
+| **Keep encrypted AI Markdown memory** | Pair with [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) (`:18422`) for `> [!LOCK]` notes, auto-captured coding sessions, `[[wikilink]]` graphs, and zero-LLM duplicate/conflict checks inside one 5-tab local dashboard (`:18420`). | `nektar serve` |
 | **Run your own public or team Hub** | Host a lightweight timestamp & encrypted sync server with automatic HTTPS, daily spend caps, encrypted backups, and 15-min watchdogs. | `nektar hub up --domain overlay.example.com` |
+
+### Why Not Just Use Markdown Files, Session Indexers, or Vector/Graph Memory?
+
+Plain Markdown vaults (Obsidian, raw Git folders), local session indexers (`shmem`, Basic Memory), and LLM cognitive/graph memory (`GBrain`, Hindsight, Honcho, Cognee) give agents *advisory context* — an LLM can still ignore a prose instruction, leak plaintext secrets, or drift during background LLM summarization. Pairing **`nektar`** + **`nektar-memory`** gives you fast local Markdown, `[[wikilink]]` backlinks, and automatic coding-session capture **plus** `> [!LOCK]` secret protection, signed handoffs, fail-closed PreToolUse blocking, 2-of-2 Spend Vaults, and offline-verifiable `.receipt.json` proofs — with **zero wallet setup** and **zero LLM calls** inside the rule engine.
 
 ---
 

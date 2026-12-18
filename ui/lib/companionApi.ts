@@ -8,6 +8,7 @@ export interface CompanionStatus {
   version?: string
   network?: string
   identityPub?: string
+  sessionCount?: number
   judge?: {
     configured?: boolean
     connected?: boolean
@@ -182,6 +183,95 @@ export interface CompanionHandoffReviewResult {
     reasons?: string[]
     droppedSections?: string[]
     validation?: CompanionILangValidationResult
+  }
+}
+
+export interface CompanionSessionCapsule {
+  sessionId: string
+  client: string
+  space: string
+  cwd?: string
+  branch?: string
+  promptGoal: string
+  filesTouched?: string[]
+  commandsRun?: string[]
+  outcomeSummary?: string
+  toolCount: number
+  promotedSeq?: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CompanionGraphEdge {
+  srcSeq: number
+  srcPath?: string
+  dstTarget: string
+  rawTarget?: string
+  dstSeq?: number
+  dstPath?: string
+  kind: string
+}
+
+export interface CompanionNoteConnections {
+  shard: string
+  seq: number
+  path?: string
+  tags?: string[]
+  outgoing?: CompanionGraphEdge[]
+  backlinks?: CompanionGraphEdge[]
+}
+
+export interface CompanionSpaceGraph {
+  space: string
+  nodes: Array<{
+    seq: number
+    path?: string
+    title?: string
+    tags?: string[]
+    outgoingCount: number
+    backlinkCount: number
+  }>
+  edges: CompanionGraphEdge[]
+  tags?: Array<{ tag: string; count: number }>
+  unresolvedLinks?: CompanionGraphEdge[]
+  orphanSeqs?: number[]
+}
+
+export interface CompanionConsolidateReport {
+  ok: boolean
+  filesScanned: number
+  similarityThreshold: number
+  duplicates?: Array<{
+    fileA: string
+    fileB: string
+    similarity: number
+    simHashHamming: number
+    kind: string
+  }>
+  conflicts?: Array<{
+    key: string
+    kind: string
+    entries: Array<{
+      file: string
+      line: number
+      value: string
+      by?: string
+      conf?: string
+      raw: string
+    }>
+  }>
+  brokenWikiLinks?: Array<{
+    file: string
+    line: number
+    target: string
+  }>
+  hygiene?: {
+    constantsChecked: number
+    exclusionsChecked: number
+    decays?: Array<{ file: string; line: number; kind: string; rule: string; ageDays: number; text: string }>
+    missingEdges?: Array<{ file: string; line: number; key: string; field: string; target: string }>
+    orphanFacts?: Array<{ file: string; line: number; key: string }>
+    staleFiles?: Array<{ file: string; staleAfter: string }>
   }
 }
 
@@ -374,5 +464,38 @@ export const companionApi = {
     companionJSON<Record<string, unknown>>(
       '/v1/companion/memory/verify',
       { method: 'POST', body: JSON.stringify({ token }) }
+    ),
+  listSessions: (space = '', q = '', limit = 30) => {
+    const params = new URLSearchParams()
+    if (space.trim()) params.set('space', space.trim())
+    if (q.trim()) params.set('q', q.trim())
+    params.set('limit', String(limit))
+    return companionJSON<{ ok: boolean; count: number; sessions: CompanionSessionCapsule[] }>(
+      `/v1/companion/memory/sessions?${params.toString()}`
     )
+  },
+  promoteSession: (sessionId: string, space?: string, path?: string) =>
+    companionJSON<{ ok: boolean; sessionId: string; space: string; path: string; seq: number }>(
+      `/v1/companion/memory/sessions/${encodeURIComponent(sessionId)}/promote`,
+      { method: 'POST', body: JSON.stringify({ space, path }) }
+    ),
+  deleteSession: (sessionId: string) =>
+    companionJSON<{ ok: boolean; sessionId: string }>(
+      `/v1/companion/memory/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' }
+    ),
+  spaceGraph: (space: string) =>
+    companionJSON<CompanionSpaceGraph>(`/v1/companion/memory/spaces/${encodeURIComponent(space)}/graph`),
+  noteConnections: (space: string, seq: number, path = '') => {
+    const params = new URLSearchParams({ seq: String(seq) })
+    if (path.trim()) params.set('path', path.trim())
+    return companionJSON<CompanionNoteConnections>(
+      `/v1/companion/memory/spaces/${encodeURIComponent(space)}/connections?${params.toString()}`
+    )
+  },
+  consolidateBrain: (space: string, threshold = 0.8) =>
+    companionJSON<CompanionConsolidateReport>('/v1/companion/memory/brain/consolidate', {
+      method: 'POST',
+      body: JSON.stringify({ space, threshold })
+    })
 }

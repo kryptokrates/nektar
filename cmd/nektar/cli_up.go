@@ -196,6 +196,7 @@ type upFlags struct {
 	opts       backgroundDaemonOpts
 	handle     string
 	noOpen     bool
+	noMemory   bool
 	openOnly   bool
 	offline    bool
 	foreground bool
@@ -234,6 +235,7 @@ func parseUpFlags(args []string) (upFlags, error) {
 	withHub := fs.Bool("hub", false, "Also start bare-origin LightBSV Overlay Hub on :18421")
 	handleFlag := fs.String("handle", "", "Optional LightBSV handle to claim (e.g. alice -> alice@nektar.run)")
 	noOpen := fs.Bool("no-open", false, "Do not auto-open the Dashboard in your browser")
+	noMemory := fs.Bool("no-memory", false, "Do not auto-start the co-located nektar-memory companion")
 	openOnly := fs.Bool("open", false, "Open the Dashboard for an already-running daemon (starts one if stopped)")
 	offline := fs.Bool("offline", false, "Initialize offline workspace + local receipt check without starting a daemon")
 	foreground := fs.Bool("foreground", false, "Run the Nektar daemon in the foreground instead of detaching")
@@ -259,6 +261,7 @@ func parseUpFlags(args []string) (upFlags, error) {
 		},
 		handle:     strings.TrimSpace(*handleFlag),
 		noOpen:     *noOpen,
+		noMemory:   *noMemory,
 		openOnly:   *openOnly,
 		offline:    *offline,
 		foreground: *foreground,
@@ -352,6 +355,7 @@ func cmdUp(args []string) error {
 	if shouldPersistActiveProfile(cfg.opts.DataDir, info.Network) {
 		_ = persistActiveNetworkProfile(info.Network, "")
 	}
+	compStatus := ensureMemoryCompanionDaemon(ctx, exePath, info, cfg.opts, cfg.noMemory)
 
 	fundAddr, activeWalletMode, balanceSats := fetchLiveWalletSummary(info)
 	if cfg.handle != "" {
@@ -382,6 +386,7 @@ func cmdUp(args []string) error {
 			"balanceSats": balanceSats,
 			"walletMode":  activeWalletMode,
 			"desktop":     desktopProbe,
+			"companion":   compStatus,
 			"servicePath": svcPath,
 			"serviceErr":  svcErr,
 		})
@@ -396,6 +401,7 @@ func cmdUp(args []string) error {
 		activeWalletMode: activeWalletMode,
 		balanceSats:      balanceSats,
 		desktopProbe:     desktopProbe,
+		companion:        compStatus,
 		svcPath:          svcPath,
 		svcErr:           svcErr,
 	})
@@ -414,6 +420,7 @@ type upSummaryView struct {
 	activeWalletMode string
 	balanceSats      uint64
 	desktopProbe     nwallet.DesktopProbeStatus
+	companion        *companionDaemonStatus
 	svcPath          string
 	svcErr           string
 }
@@ -500,6 +507,9 @@ func printUpSummaryCard(v upSummaryView) {
 	fmt.Fprintf(&card, "\n╭─ nektar v%s UP (%s · pid %d · ready in %dms)\n", Version, v.info.Network, v.info.PID, v.elapsedMs)
 	fmt.Fprintf(&card, "│ Dashboard : %s\n", v.dashURL)
 	fmt.Fprintf(&card, "│ Daemon    : %s  (background · logs: %s)\n", v.info.URL, filepath.Join(v.info.DataDir, "daemon.log"))
+	if v.companion != nil && v.companion.Running {
+		fmt.Fprintf(&card, "│ Memory    : %s  (Markdown/Git/Obsidian engine ready)\n", v.companion.URL)
+	}
 	fmt.Fprintf(&card, "│ Runtime   : %s\n", v.runtimeDesc)
 	if v.fundAddr != "" {
 		custodyTag := "embedded BRC-100"
@@ -606,6 +616,9 @@ func cmdStop(args []string) error {
 		if raw, err := os.ReadFile(p); err == nil && strings.Contains(string(raw), fmt.Sprintf(`"pid": %d`, info.PID)) {
 			_ = os.Remove(p)
 		}
+	}
+	if compPID := stopMemoryCompanionDaemon(info.DataDir); compPID > 0 {
+		fmt.Printf("Stopped nektar-memory companion (pid=%d)\n", compPID)
 	}
 	fmt.Printf("Stopped nektar daemon (pid=%d, network=%s, url=%s)\n", info.PID, info.Network, info.URL)
 	return nil

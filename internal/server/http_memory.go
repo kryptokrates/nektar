@@ -23,7 +23,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/memrepo"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -270,7 +270,7 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required to export audit bundle"})
 			return
 		}
-		bundle, bErr := a.mem.ExportAuditBundleWithOpts(r.Context(), tok, memory.ExportAuditOptions{
+		bundle, bErr := a.mem.ExportAuditBundleWithOpts(r.Context(), tok, judge.ExportAuditOptions{
 			AllowUnanchored: true,
 			DiscloseOnlyMe:  false,
 		})
@@ -323,7 +323,7 @@ func (a *App) resolveCompanionMemoryTarget() (*url.URL, string) {
 	return u, tok
 }
 
-func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory.ReceiptVerification {
+func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *judge.ReceiptVerification {
 	if a.mem == nil || a.mem.Chain() == nil {
 		return nil
 	}
@@ -357,8 +357,8 @@ func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory
 		return nil
 	}
 	var env struct {
-		memory.ReceiptVerification
-		ReceiptVerify *memory.ReceiptVerification `json:"receiptVerify"`
+		judge.ReceiptVerification
+		ReceiptVerify *judge.ReceiptVerification `json:"receiptVerify"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&env); err != nil {
 		return nil
@@ -372,7 +372,7 @@ func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory
 	return nil
 }
 
-func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *memory.AuditBundle, receiptHash string) bool {
+func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *judge.AuditBundle, receiptHash string) bool {
 	if a.denyList == nil {
 		return false
 	}
@@ -408,7 +408,7 @@ func (a *App) checkAuditBundleDenyList(w http.ResponseWriter, bundle *memory.Aud
 	return false
 }
 
-func buildAuditBundleCitationViews(bundle *memory.AuditBundle) []map[string]any {
+func buildAuditBundleCitationViews(bundle *judge.AuditBundle) []map[string]any {
 	citations := make([]map[string]any, 0, len(bundle.Receipt.FragmentRefs))
 	for _, ref := range bundle.Receipt.FragmentRefs {
 		key := fmt.Sprintf("%s#%d", ref.Shard, ref.Seq)
@@ -420,7 +420,7 @@ func buildAuditBundleCitationViews(bundle *memory.AuditBundle) []map[string]any 
 		var height int64
 		if ev.Proof != nil {
 			txid = ev.Proof.Anchor.TxID
-			height = memory.ExtractBlockHeightFromBEEF(ev.Proof.AnchorBEEF)
+			height = judge.ExtractBlockHeightFromBEEF(ev.Proof.AnchorBEEF)
 		}
 		preview := strings.TrimSpace(string(ev.Data))
 		if len(preview) > 240 {
@@ -472,12 +472,12 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var env struct {
-		Bundle            *memory.AuditBundle `json:"bundle"`
+		Bundle            *judge.AuditBundle `json:"bundle"`
 		OfflineStructural *bool               `json:"offlineStructural"`
 		AllowUnanchored   *bool               `json:"allowUnanchored"`
 		ZipBase64         string              `json:"zipBase64"`
 	}
-	var bundle memory.AuditBundle
+	var bundle judge.AuditBundle
 	var reqOffline, reqAllowUnanchored bool
 	var pairedZipBase64 string
 	if json.Unmarshal(rawBody, &env) == nil && env.Bundle != nil {
@@ -505,7 +505,7 @@ func (a *App) handleVerifyAuditBundle(w http.ResponseWriter, r *http.Request) {
 	if a.disc != nil {
 		resolveHandlePub = a.resolveBundleSignerHandlePub(memoryMode)
 	}
-	ver, err := memory.VerifyAuditBundle(r.Context(), &bundle, memory.AuditVerifyOptions{
+	ver, err := judge.VerifyAuditBundle(r.Context(), &bundle, judge.AuditVerifyOptions{
 		Tracker:           tracker,
 		OfflineStructural: memoryMode || reqOffline,
 		AllowUnanchored:   memoryMode || reqAllowUnanchored,

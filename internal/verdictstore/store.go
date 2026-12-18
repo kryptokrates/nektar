@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"github.com/lightwebinc/bcommon/guard"
 	"net/http"
@@ -132,7 +132,7 @@ type brc105TxInflightEntry struct {
 // metered pay-per-verdict adjudication (BRC-105), and paid GGM KeyRing issuance.
 type Store struct {
 	mu                 sync.RWMutex
-	mem                *memory.Service
+	mem                *judge.Service
 	cfg                Config
 	offerPriceResolver BRC105OfferPriceResolver
 	idempotentBodies   map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
@@ -142,7 +142,7 @@ type Store struct {
 }
 
 // New creates a Formal Law Book & Verdict Store backed by mem.
-func New(mem *memory.Service, cfg Config) (*Store, error) {
+func New(mem *judge.Service, cfg Config) (*Store, error) {
 	if mem == nil {
 		return nil, errors.New("verdictstore: memory service is required")
 	}

@@ -12,7 +12,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -37,13 +37,13 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	}
 
 	// 2. Commit multi-entity EDB facts at L25 (separate fragments per entity!) + L80 restricted fact in child domain `finance/treasury` + AORG Refines delta!
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "treasury", Tier: 25, Domain: "finance",
 		Atoms: []string{`spend_event("agent-secret-99", 999999)`},
 	}); err != nil {
 		t.Fatalf("AssertFact(other entity L25): %v", err)
 	}
-	f1, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	f1, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "treasury", Tier: 25, Domain: "finance",
 		Atoms: []string{
 			`spend_event("agent-1", 1800)`,
@@ -64,7 +64,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AssertFact(L25): %v", err)
 	}
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "treasury", Tier: 80, Domain: "finance/treasury",
 		Atoms: []string{`exec_signoff("agent-1", 808080)`},
 		Refines: []core.RefinementEdge{{
@@ -77,13 +77,13 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	}
 
 	// 3. Commit Mangle `|>` aggregation + `!IDB` negation rules (verifying floats are statically rejected!).
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "treasury", Tier: 25, Domain: "finance",
 		Rules: []string{`bad_float(X) :- :float:plus(1.5, 2.5, X).`},
 	}); err == nil {
 		t.Fatal("SECURITY FAILURE: non-deterministic IEEE-754 float built-in was not rejected!")
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "treasury", Tier: 25, Domain: "finance",
 		Rules: []string{
 			`agent_total(A, Sum) :- spend_event(A, Amt) |> do fn:group_by(A), let Sum = fn:sum(Amt).`,
@@ -92,7 +92,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CommitRules(L25 |> + !IDB): %v", err)
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "treasury", Tier: 80, Domain: "finance/treasury",
 		Rules: []string{
 			`payout_cleared(A) :- exec_signoff(A, _), !over_cap(A).`,
@@ -142,7 +142,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 
 	// 5. Adjudicate with Anchor=true, MaxDisclosedTier=25, BRC-93 Delegation, and §18 closed-grammar PresentationPlan!
 	maxTier := 25
-	res, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	res, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:            "treasury",
 		QueryAtom:        `payout_cleared("agent-1")`,
 		KeyRing:          krRestored,
@@ -202,7 +202,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	}
 
 	// 6C. Unredacted L25 query with closed-grammar §18 PresentationPlan -> CompiledOutput + topological OutputDAG + terminal ECDSA verified offline!
-	resRender, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resRender, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:     "treasury",
 		QueryAtom: `favourite_phone("agent-1", "Hardware Signer")`,
 		KeyRing:   krRestored,
@@ -228,7 +228,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	}
 
 	// 7. Portable InstanceDAG (§17) export + standalone offline verification!
-	instBundle, err := svc.InstanceDAGWithOptions(ctx, "treasury", memory.InstanceDAGOptions{
+	instBundle, err := svc.InstanceDAGWithOptions(ctx, "treasury", judge.InstanceDAGOptions{
 		Predicates: []string{"spend_event"},
 	}, policy.Principal{})
 	if err != nil {
@@ -239,12 +239,12 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	}
 
 	// 8. Real L1 NektarAutomaton Rúnar Covenant: Deploy -> Step (fed by signed Verdict) -> Halt on BSV!
-	autoRec, err := svc.DeployAutomaton(ctx, memory.DeployAutomatonInput{
+	autoRec, err := svc.DeployAutomaton(ctx, judge.DeployAutomatonInput{
 		ID:           "suite5-treasury-dfa",
 		Shard:        "treasury",
 		InitialState: "AWAITING_CLEARANCE",
 		FinalStates:  []string{"DISBURSED"},
-		Rules: []memory.AutomatonRuleSpec{{
+		Rules: []judge.AutomatonRuleSpec{{
 			FromState: "AWAITING_CLEARANCE",
 			Symbol:    "PROVEN:payout_cleared",
 			ToState:   "DISBURSED",
@@ -253,7 +253,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	if err != nil || autoRec.TxID == "" {
 		t.Fatalf("DeployAutomaton L1 failed: rec=%+v err=%v", autoRec, err)
 	}
-	autoStepped, err := svc.StepAutomatonWithVerdict(ctx, memory.StepAutomatonInput{
+	autoStepped, err := svc.StepAutomatonWithVerdict(ctx, judge.StepAutomatonInput{
 		ID:         "suite5-treasury-dfa",
 		Symbol:     "PROVEN:payout_cleared",
 		Transition: res.Transition,

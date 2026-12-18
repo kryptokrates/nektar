@@ -26,7 +26,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -122,20 +122,20 @@ func TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet(t *testing.T)
 	live := h.OpenLoadNode(t, ctx, LoadNodeOpts{
 		Name: "l09-live-backup", DataDir: liveDir, FundSats: 4_000,
 	})
-	if _, err := live.Mem.Remember(ctx, memory.RememberInput{
+	if _, err := live.Mem.Remember(ctx, judge.RememberInput{
 		Shard: "l09-vault", Level: 80, Class: "only-me-vault",
 		Text: "L80 CLKA disaster-recovery seed rotation policy: every 30 days under Testnet3.",
 	}); err != nil {
 		t.Fatalf("Remember L80: %v", err)
 	}
-	pubFrag, err := live.Mem.Remember(ctx, memory.RememberInput{
+	pubFrag, err := live.Mem.Remember(ctx, judge.RememberInput{
 		Shard: "l09-ops", Public: true, Distilled: true, AutoAnchor: true,
 		Text: "Dual-sink NKTBAK02 backup preserves SQLite WAL integrity across LocalDirSink and BstoreSink.",
 	})
 	if err != nil {
 		t.Fatalf("Remember public: %v", err)
 	}
-	ga, err := live.Mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := live.Mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Dual-sink NKTBAK02 backup preserves SQLite WAL integrity across LocalDirSink and BstoreSink.",
 			Cites: []reasoning.FragmentRef{{Shard: "l09-ops", Seq: pubFrag.Seq}},
@@ -152,7 +152,7 @@ func TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet(t *testing.T)
 	go func() {
 		defer close(writerDone)
 		for i := 1; !stopWriters.Load() && i <= 30; i++ {
-			_, _ = live.Mem.Remember(ctx, memory.RememberInput{
+			_, _ = live.Mem.Remember(ctx, judge.RememberInput{
 				Shard: "l09-ops", Public: true,
 				Text: fmt.Sprintf("hot backup concurrent write #%02d", i),
 			})
@@ -245,19 +245,19 @@ func TestLoad09_SIGKILLHotDualSinkBackupWatchdogAndCustodyGauntlet(t *testing.T)
 			_ = rDB.Close()
 			t.Fatalf("%s open restored port: %v", tc.name, pErr)
 		}
-		rMem, mErr := memory.New(rDB, rPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+		rMem, mErr := judge.New(rDB, rPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 		if mErr != nil {
 			_ = rPort.Close()
 			_ = rDB.Close()
 			t.Fatalf("%s open restored memory: %v", tc.name, mErr)
 		}
 		// Level 0 peer MUST NOT read Level 80 vault; Level 80 owner MUST decrypt & verify nektarr1.* receipt!
-		if l0, _ := rMem.Recall(ctx, memory.RecallInput{
+		if l0, _ := rMem.Recall(ctx, judge.RecallInput{
 			Shard: "l09-vault", Principal: policy.Principal{Type: "Agent", ID: "peer", Level: 0}, AllowUnanchoredDraft: true,
 		}); len(l0) != 0 {
 			t.Fatalf("%s CLKA BREACH: Level-0 read L80 vault after restore", tc.name)
 		}
-		hits, hErr := rMem.Recall(ctx, memory.RecallInput{
+		hits, hErr := rMem.Recall(ctx, judge.RecallInput{
 			Shard: "l09-vault", Query: "disaster-recovery seed rotation",
 			Principal: policy.Principal{Type: "Agent", ID: "owner", Level: 80}, AllowUnanchoredDraft: true,
 		})

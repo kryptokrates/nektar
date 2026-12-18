@@ -16,7 +16,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
@@ -30,7 +30,7 @@ type ToolSpec struct {
 
 // Toolbox is the single source of truth backing MCP stdio/HTTP and REST /v1/tools/{name}.
 type Toolbox struct {
-	mem           *memory.Service
+	mem           *judge.Service
 	disc          *discovery.Service
 	hubNode       *hub.Node
 	verdictStore  *verdictstore.Store
@@ -43,11 +43,11 @@ type Toolbox struct {
 	dataDir           string
 	sessionAudit      *bstack.SessionAuditWriter
 	ensureOfferTunnel func(hubURL string)
-	companionVerify   func(ctx context.Context, tok string) *memory.ReceiptVerification
+	companionVerify   func(ctx context.Context, tok string) *judge.ReceiptVerification
 	mu                sync.RWMutex
 }
 
-func NewToolbox(mem *memory.Service, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
+func NewToolbox(mem *judge.Service, disc *discovery.Service, hubNode *hub.Node, profile string) *Toolbox {
 	if profile == "" {
 		profile = "judge"
 	}

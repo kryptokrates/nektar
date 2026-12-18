@@ -16,7 +16,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 // TestOfferTunnelClientStrictPathAllowlistAndAuthStrip proves a compromised Hub cannot reach
@@ -34,9 +34,9 @@ func TestOfferTunnelClientStrictPathAllowlistAndAuthStrip(t *testing.T) {
 		t.Fatalf("chain.Open: %v", err)
 	}
 	defer func() { _ = port.Close() }()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 	defer mem.Close()
 
@@ -168,20 +168,20 @@ func TestOfferTunnelMultiHubDistinctPricingAndNonDestructiveRevoke(t *testing.T)
 		t.Fatalf("chain.Open: %v", err)
 	}
 	defer func() { _ = port.Close() }()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 	defer mem.Close()
 
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "wire-multi",
 		Tier:  0,
 		Rules: []string{`forbid_wire(B, A) :- sanctioned(B), input_wire(B, A).`},
 	}); err != nil {
 		t.Fatalf("CommitRules L0: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "wire-multi",
 		Tier:  25,
 		Rules: []string{`allow_wire(B, A) :- input_wire(B, A), :le(A, 10000), !forbid_wire(B, A).`},
@@ -203,7 +203,7 @@ func TestOfferTunnelMultiHubDistinctPricingAndNonDestructiveRevoke(t *testing.T)
 	hubA := newRealHub()
 	hubB := newRealHub()
 
-	if _, err := mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+	if _, err := mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 		HubURL:           hubA.URL,
 		OfferID:          "offer-a",
 		Shard:            "wire-multi",
@@ -214,7 +214,7 @@ func TestOfferTunnelMultiHubDistinctPricingAndNonDestructiveRevoke(t *testing.T)
 	}); err != nil {
 		t.Fatalf("publish Hub A: %v", err)
 	}
-	if _, err := mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+	if _, err := mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 		HubURL:           hubB.URL,
 		OfferID:          "offer-b",
 		Shard:            "wire-multi",

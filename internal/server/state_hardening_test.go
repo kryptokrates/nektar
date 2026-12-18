@@ -13,7 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -30,7 +30,7 @@ func newServerHardeningFixture(t *testing.T) (*App, *store.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestKillSwitchPersistsAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem1, err := memory.New(db1, port1, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem1, err := judge.New(db1, port1, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestKillSwitchPersistsAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port2.Close()
-	mem2, err := memory.New(db2, port2, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem2, err := judge.New(db2, port2, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

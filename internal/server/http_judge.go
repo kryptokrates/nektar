@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -154,7 +154,7 @@ func (a *App) handleLawBookImportZip(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLawBookAssertFact(w http.ResponseWriter, r *http.Request) {
-	var in memory.AssertFactInput
+	var in judge.AssertFactInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -171,7 +171,7 @@ func (a *App) handleLawBookAssertFact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLawBookCommitRules(w http.ResponseWriter, r *http.Request) {
-	var in memory.CommitRulesInput
+	var in judge.CommitRulesInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -270,7 +270,7 @@ func (a *App) handleLawBookInstanceDAG(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	dag, err := a.mem.InstanceDAGWithOptions(r.Context(), shard, memory.InstanceDAGOptions{
+	dag, err := a.mem.InstanceDAGWithOptions(r.Context(), shard, judge.InstanceDAGOptions{
 		Predicates:  req.Predicates,
 		ClassFilter: req.ClassFilter,
 		ContextTag:  req.ContextTag,
@@ -323,7 +323,7 @@ func (a *App) handleVerifyInstanceDAG(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleCommitPolicyDAG(w http.ResponseWriter, r *http.Request) {
-	var in memory.CommitPolicyInput
+	var in judge.CommitPolicyInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -374,7 +374,7 @@ func (a *App) maybePersistIssuedAccessPass(kr *lattice.KeyRing, in issueKeyRingH
 		return ""
 	}
 	g := in.Grants[0]
-	saved, err := a.mem.SaveAccessPass(memory.AccessPassRecord{
+	saved, err := a.mem.SaveAccessPass(judge.AccessPassRecord{
 		Label:             resolveAccessPassLabel(in.Label, in.RecipientHandle),
 		Shard:             g.Shard,
 		RecipientHandle:   strings.TrimSpace(in.RecipientHandle),
@@ -428,11 +428,11 @@ func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
 func writeCapabilityAuthErr(w http.ResponseWriter, err error) {
 	code := ""
 	switch {
-	case errors.Is(err, memory.ErrCredentialRequired):
+	case errors.Is(err, judge.ErrCredentialRequired):
 		code = "ERR_CREDENTIAL_REQUIRED"
-	case errors.Is(err, memory.ErrHolderMismatch):
+	case errors.Is(err, judge.ErrHolderMismatch):
 		code = "ERR_HOLDER_MISMATCH"
-	case errors.Is(err, memory.ErrCredentialRevoked):
+	case errors.Is(err, judge.ErrCredentialRevoked):
 		code = "ERR_CREDENTIAL_REVOKED"
 	}
 	if code != "" {
@@ -445,7 +445,7 @@ func writeCapabilityAuthErr(w http.ResponseWriter, err error) {
 	writeErr(w, http.StatusBadRequest, err)
 }
 
-func (a *App) lookupPublishedOfferPolicy(ctx context.Context, shard string) (*memory.PublishedOfferPolicy, bool) {
+func (a *App) lookupPublishedOfferPolicy(ctx context.Context, shard string) (*judge.PublishedOfferPolicy, bool) {
 	if a == nil || a.mem == nil {
 		return nil, false
 	}
@@ -526,7 +526,7 @@ func (a *App) validatePaidSingleAdjudicateBody(r *http.Request, reqBody []byte) 
 	if !hasAuth || auth.Authenticated {
 		return 1, 0, nil
 	}
-	var in memory.AdjudicateInput
+	var in judge.AdjudicateInput
 	if err := json.Unmarshal(reqBody, &in); err != nil {
 		return 0, http.StatusBadRequest, fmt.Errorf("invalid adjudicate JSON payload: %w", err)
 	}
@@ -549,7 +549,7 @@ func (a *App) validatePaidSingleAdjudicateBody(r *http.Request, reqBody []byte) 
 }
 
 func (a *App) validatePaidBatchAdjudicateBody(r *http.Request, reqBody []byte) (int, int, error) {
-	var in memory.AdjudicateBatchInput
+	var in judge.AdjudicateBatchInput
 	if err := json.Unmarshal(reqBody, &in); err != nil {
 		return 0, http.StatusBadRequest, fmt.Errorf("invalid batch adjudicate JSON payload: %w", err)
 	}

@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -121,7 +121,7 @@ func cmdAssert(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	res, err := rt.mem.AssertFact(ctx, memory.AssertFactInput{
+	res, err := rt.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:       *ledger,
 		Tier:        *tier,
 		Domain:      *domain,
@@ -169,7 +169,7 @@ func cmdRule(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	res, err := rt.mem.CommitRules(ctx, memory.CommitRulesInput{
+	res, err := rt.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:       *ledger,
 		Tier:        *tier,
 		Domain:      *domain,
@@ -211,7 +211,7 @@ func cmdPolicy(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	dag, err := rt.mem.CommitPolicy(ctx, memory.CommitPolicyInput{Name: *name, Rules: rules, ILangSource: ilangSrc, Merge: *merge})
+	dag, err := rt.mem.CommitPolicy(ctx, judge.CommitPolicyInput{Name: *name, Rules: rules, ILangSource: ilangSrc, Merge: *merge})
 	if err != nil {
 		return err
 	}
@@ -369,7 +369,7 @@ func cmdAdjudicate(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	res, err := rt.mem.Adjudicate(ctx, memory.AdjudicateInput{
+	res, err := rt.mem.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:                *ledger,
 		QueryAtom:            queryAtom,
 		ProhibitionQueryAtom: *prohib,
@@ -431,7 +431,7 @@ func cmdAutomaton(args []string) error {
 		if err != nil {
 			return err
 		}
-		var in memory.DeployAutomatonInput
+		var in judge.DeployAutomatonInput
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return err
 		}
@@ -445,7 +445,7 @@ func cmdAutomaton(args []string) error {
 		if err != nil {
 			return err
 		}
-		var in memory.StepAutomatonInput
+		var in judge.StepAutomatonInput
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return err
 		}
@@ -542,7 +542,7 @@ func cmdLedger(args []string) error {
 		}
 		return printPrettyJSON(b)
 	case "instance":
-		dag, err := rt.mem.InstanceDAGWithOptions(ctx, *ledger, memory.InstanceDAGOptions{
+		dag, err := rt.mem.InstanceDAGWithOptions(ctx, *ledger, judge.InstanceDAGOptions{
 			Predicates: parseStrCSV(*predsStr),
 		}, policy.Principal{})
 		if err != nil {

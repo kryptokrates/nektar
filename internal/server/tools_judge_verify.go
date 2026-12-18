@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"io"
 	"os"
@@ -195,13 +195,13 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 	}
 }
 
-func (tb *Toolbox) SetCompanionVerifier(fn func(ctx context.Context, tok string) *memory.ReceiptVerification) {
+func (tb *Toolbox) SetCompanionVerifier(fn func(ctx context.Context, tok string) *judge.ReceiptVerification) {
 	tb.mu.Lock()
 	tb.companionVerify = fn
 	tb.mu.Unlock()
 }
 
-func (tb *Toolbox) verifyReceiptTokenWithCompanion(ctx context.Context, token string) (*memory.ReceiptVerification, error) {
+func (tb *Toolbox) verifyReceiptTokenWithCompanion(ctx context.Context, token string) (*judge.ReceiptVerification, error) {
 	tok := strings.TrimSpace(token)
 	res, err := tb.mem.VerifyReceipt(ctx, tok)
 	if err == nil && res != nil && res.OK {

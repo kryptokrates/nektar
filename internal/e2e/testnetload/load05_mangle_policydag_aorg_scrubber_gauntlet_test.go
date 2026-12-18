@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
@@ -42,9 +42,9 @@ func TestLoad05_ManglePolicyDAGAORGAndScrubberGauntlet(t *testing.T) {
 	//   * active fragments -> 100% grounded with nektarr1.* receipt + TruthNote
 	//   * superseded fragments -> 100% rejected (Ungrounded: true, 0 fake receipts!)
 	supersededSeqs := map[int64]bool{}
-	var prevRes *memory.RememberResult
+	var prevRes *judge.RememberResult
 	for i := range 300 {
-		in := memory.RememberInput{
+		in := judge.RememberInput{
 			Shard:     "aorg-graph",
 			Path:      fmt.Sprintf("claims/%03d.md", i),
 			Text:      fmt.Sprintf("Compliance rule #%03d: settlement finality requires %d confirmations under audit policy v%d.", i+1, (i%6)+1, (i/50)+1),
@@ -129,7 +129,7 @@ func TestLoad05_ManglePolicyDAGAORGAndScrubberGauntlet(t *testing.T) {
 				start := time.Now()
 				if i%3 == 0 {
 					// Pure ungrounded hallucination MUST produce 0 receipt token!
-					ga, err := node.Mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+					ga, err := node.Mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 						Claims: []reasoning.Claim{{
 							Text:  fmt.Sprintf("Hallucinated claim #%d.%d: Cardano does 10 million TPS on layer zero.", worker, i),
 							Cites: []reasoning.FragmentRef{{Shard: "aorg-graph", Seq: 1}},
@@ -148,7 +148,7 @@ func TestLoad05_ManglePolicyDAGAORGAndScrubberGauntlet(t *testing.T) {
 				} else {
 					idx := (worker*30 + i) % 300
 					seq := int64(idx + 1)
-					ga, err := node.Mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+					ga, err := node.Mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 						Claims: []reasoning.Claim{{
 							Text:  fmt.Sprintf("Compliance rule #%03d: settlement finality requires %d confirmations under audit policy v%d.", idx+1, (idx%6)+1, (idx/50)+1),
 							Cites: []reasoning.FragmentRef{{Shard: "aorg-graph", Seq: seq}},

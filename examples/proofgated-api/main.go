@@ -14,7 +14,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/pkg/proofgate"
 )
@@ -32,7 +32,7 @@ func main() {
 }
 
 type demoJudgeEnv struct {
-	judge       *memory.Service
+	judge       *judge.Service
 	judgePubHex string
 	cleanup     func()
 }
@@ -51,12 +51,12 @@ func setupDemoJudge(ctx context.Context, tmpDir string) (demoJudgeEnv, error) {
 		_ = port.Close()
 		_ = db.Close()
 	}
-	judge, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	judgeSvc, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		cleanup()
 		return demoJudgeEnv{}, err
 	}
-	if _, err := judge.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := judgeSvc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -69,7 +69,7 @@ func setupDemoJudge(ctx context.Context, tmpDir string) (demoJudgeEnv, error) {
 		cleanup()
 		return demoJudgeEnv{}, err
 	}
-	if _, err := judge.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := judgeSvc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -86,7 +86,7 @@ func setupDemoJudge(ctx context.Context, tmpDir string) (demoJudgeEnv, error) {
 		return demoJudgeEnv{}, err
 	}
 	return demoJudgeEnv{
-		judge:       judge,
+		judge:       judgeSvc,
 		judgePubHex: fmt.Sprintf("%x", judgePub.Compressed()),
 		cleanup:     cleanup,
 	}, nil
@@ -152,7 +152,7 @@ func runDemo() error {
 	reqTemplate, _ := http.NewRequestWithContext(ctx, http.MethodPost, api.URL+"/v1/payout", bytes.NewReader(validBody))
 	ctxAttrs := proofgate.ComputeRequestContextAttrs(reqTemplate, validBody)
 
-	res, err := env.judge.Adjudicate(ctx, memory.AdjudicateInput{
+	res, err := env.judge.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:        "finance",
 		QueryAtom:    `can_spend("bot-1", "eur", 4500)`,
 		ContextAttrs: ctxAttrs,

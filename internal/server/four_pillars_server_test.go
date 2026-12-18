@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/testkit"
@@ -34,9 +34,9 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	}
 	defer port.Close()
 
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 	disc := discovery.New(mem.Base(), nil, nil)
 	hNode, err := hub.NewNode(hub.Config{
@@ -78,7 +78,7 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	defer ts.Close()
 
 	// 1. Commit a public Memory file!
-	remOut, err := mem.Remember(ctx, memory.RememberInput{
+	remOut, err := mem.Remember(ctx, judge.RememberInput{
 		Shard:  "public-docs",
 		Path:   "guide.md",
 		Text:   "Nektar runs natively atop LightBSV overlay-engine, bsecret, bweb, and bdns.",
@@ -116,7 +116,7 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	}
 
 	// 3. Universal fragment-preserving `#nektarr1.*` receipt verification!
-	ga, err := mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		AutoAnchor: true,
 		Claims: []reasoning.Claim{{
 			Text:  "Nektar runs natively atop LightBSV overlay-engine, bsecret, bweb, and bdns.",
@@ -136,7 +136,7 @@ func TestFourPillarsBwebPublishSecretVaultAndFragmentVerify(t *testing.T) {
 	if err != nil || vPostResp.StatusCode != http.StatusOK {
 		t.Fatalf("POST /v1/verify failed: resp=%v err=%v", vPostResp, err)
 	}
-	var verOut memory.ReceiptVerification
+	var verOut judge.ReceiptVerification
 	_ = json.NewDecoder(vPostResp.Body).Decode(&verOut)
 	_ = vPostResp.Body.Close()
 	if !verOut.OK || verOut.ReceiptToken != ga.ReceiptToken {

@@ -13,7 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/autonomy"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/eventbus"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestEventBusOverflowCatchUpAndConsensusWatchdogBreakerE2E(t *testing.T) {
@@ -35,7 +35,7 @@ func TestEventBusOverflowCatchUpAndConsensusWatchdogBreakerE2E(t *testing.T) {
 
 		// Persist 300 real fragments while publishing 300 events without draining `sub` -> forces buffer overflow!
 		for i := range 300 {
-			res, err := mem.Remember(ctx, memory.RememberInput{
+			res, err := mem.Remember(ctx, judge.RememberInput{
 				Shard:  "ops",
 				Text:   fmt.Sprintf("burst event #%d for cursor catch-up", i+1),
 				Public: true,
@@ -98,7 +98,7 @@ func TestEventBusOverflowCatchUpAndConsensusWatchdogBreakerE2E(t *testing.T) {
 		port.SpendGuard().SetPreCheck(wd.AllowAutonomousSpend)
 
 		// 1. Healthy baseline: AnchorShard succeeds cleanly.
-		if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "ops", Text: "baseline note 1", Public: true}); err != nil {
+		if _, err := mem.Remember(ctx, judge.RememberInput{Shard: "ops", Text: "baseline note 1", Public: true}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := wd.CheckClockNow(ctx); err != nil {
@@ -113,7 +113,7 @@ func TestEventBusOverflowCatchUpAndConsensusWatchdogBreakerE2E(t *testing.T) {
 		if _, err := wd.CheckClockNow(ctx); err != nil {
 			t.Fatalf("lag CheckClockNow: %v", err)
 		}
-		if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "ops", Text: "halted note 2", Public: true}); err != nil {
+		if _, err := mem.Remember(ctx, judge.RememberInput{Shard: "ops", Text: "halted note 2", Public: true}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := mem.AnchorShard(ctx, "ops"); !errors.Is(err, autonomy.ErrClockSkewTripped) {

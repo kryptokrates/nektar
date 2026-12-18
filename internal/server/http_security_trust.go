@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -325,7 +325,7 @@ func (a *App) handleFragmentClaimMutation(w http.ResponseWriter, r *http.Request
 	}
 	claimIdx := body.ClaimIndex
 
-	in := memory.RememberInput{
+	in := judge.RememberInput{
 		Shard:       repo,
 		TargetClaim: &claimIdx,
 	}
@@ -405,7 +405,7 @@ type receiptClaimTally struct {
 	scheme       string
 }
 
-func (a *App) tallyReceiptClaimValidity(ver *memory.ReceiptVerification) receiptClaimTally {
+func (a *App) tallyReceiptClaimValidity(ver *judge.ReceiptVerification) receiptClaimTally {
 	t := receiptClaimTally{scheme: "plaintext-spv"}
 	if a.mem == nil || a.mem.DB() == nil || ver == nil || ver.Receipt == nil {
 		return t
@@ -443,7 +443,7 @@ func (a *App) tallyReceiptClaimValidity(ver *memory.ReceiptVerification) receipt
 	return t
 }
 
-func (a *App) buildReceiptTrustReport(ver *memory.ReceiptVerification, asOfBlock int64) *TrustReportSummary {
+func (a *App) buildReceiptTrustReport(ver *judge.ReceiptVerification, asOfBlock int64) *TrustReportSummary {
 	if ver == nil {
 		return nil
 	}
@@ -494,7 +494,7 @@ func (a *App) buildReceiptTrustReport(ver *memory.ReceiptVerification, asOfBlock
 	}
 }
 
-func (a *App) buildBundleTrustReport(bundle *memory.AuditBundle, ver *memory.AuditBundleVerification) *TrustReportSummary {
+func (a *App) buildBundleTrustReport(bundle *judge.AuditBundle, ver *judge.AuditBundleVerification) *TrustReportSummary {
 	if bundle == nil || ver == nil {
 		return nil
 	}

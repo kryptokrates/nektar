@@ -19,14 +19,14 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"github.com/kryptokrates/nektar/pkg/proofgate"
 )
 
-func newTestJudge(t *testing.T) (*memory.Service, string) {
+func newTestJudge(t *testing.T) (*judge.Service, string) {
 	t.Helper()
 	ctx := context.Background()
 	db, err := store.Open(":memory:")
@@ -39,7 +39,7 @@ func newTestJudge(t *testing.T) (*memory.Service, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,11 +52,11 @@ func newTestJudge(t *testing.T) (*memory.Service, string) {
 
 func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 	ctx := context.Background()
-	judge, judgePub := newTestJudge(t)
+	judgeSvc, judgePub := newTestJudge(t)
 	rogueJudge, _ := newTestJudge(t)
 
 	// Seed legitimate Judge Law Book with payout rule + unrelated favourite_phone fact.
-	if _, err := judge.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := judgeSvc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -70,7 +70,7 @@ func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := judge.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := judgeSvc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -81,7 +81,7 @@ func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 		t.Fatalf("CommitRules: %v", err)
 	}
 	// Seed rogue judge with identical rule so we can test ERR_UNTRUSTED_JUDGE.
-	if _, err := rogueJudge.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := rogueJudge.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -123,7 +123,7 @@ func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 	reqAttrs := proofgate.ComputeRequestContextAttrs(reqTmpl, validBody)
 
 	// Mint valid PROVEN proof token bound to POST /v1/payout?env=prod + body SHA-256.
-	provenRes, err := judge.Adjudicate(ctx, memory.AdjudicateInput{
+	provenRes, err := judgeSvc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:        "finance",
 		QueryAtom:    `allow_http_request("bot-1", "POST", "/v1/payout")`,
 		ContextAttrs: reqAttrs,
@@ -164,7 +164,7 @@ func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 	}
 
 	// 3. Untrusted Judge key -> 403 ERR_UNTRUSTED_JUDGE
-	rogueRes, err := rogueJudge.Adjudicate(ctx, memory.AdjudicateInput{
+	rogueRes, err := rogueJudge.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:        "finance",
 		QueryAtom:    `allow_http_request("bot-1", "POST", "/v1/payout")`,
 		ContextAttrs: reqAttrs,
@@ -177,7 +177,7 @@ func TestProofGateAdversarialEnforcementAndReverseProxy(t *testing.T) {
 	}
 
 	// 4. Arbitrary-predicate substitution (`favourite_phone` on proxy expecting `allow_http_request`) -> 403 ERR_PREDICATE_MISMATCH
-	wrongPredRes, err := judge.Adjudicate(ctx, memory.AdjudicateInput{
+	wrongPredRes, err := judgeSvc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:        "finance",
 		QueryAtom:    `favourite_phone("Alice", "iPhone 17")`,
 		ContextAttrs: reqAttrs,
@@ -259,8 +259,8 @@ func TestInputDigestNilEmptyEquivalenceAndStripAttack(t *testing.T) {
 		t.Fatalf("nil and empty ContextAttrs must normalize to identical InputDigest: %s != %s", dNil, dEmpty)
 	}
 
-	judge, judgePub := newTestJudge(t)
-	if _, err := judge.AssertFact(ctx, memory.AssertFactInput{
+	judgeSvc, judgePub := newTestJudge(t)
+	if _, err := judgeSvc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -268,7 +268,7 @@ func TestInputDigestNilEmptyEquivalenceAndStripAttack(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := judge.Adjudicate(ctx, memory.AdjudicateInput{
+	res, err := judgeSvc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:        "finance",
 		QueryAtom:    `allow_http_request("bot-1", "POST", "/v1/payout")`,
 		ContextAttrs: map[string]string{"req_method": "POST", "req_uri": "/v1/payout"},
@@ -292,8 +292,8 @@ func TestInputDigestNilEmptyEquivalenceAndStripAttack(t *testing.T) {
 
 func TestProofHeaderTokenRealAnchoredBundleSizeAndOverflow(t *testing.T) {
 	ctx := context.Background()
-	judge, judgePub := newTestJudge(t)
-	if _, err := judge.AssertFact(ctx, memory.AssertFactInput{
+	judgeSvc, judgePub := newTestJudge(t)
+	if _, err := judgeSvc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "anchored-fin",
 		Tier:   25,
 		Domain: "general",
@@ -314,7 +314,7 @@ func TestProofHeaderTokenRealAnchoredBundleSizeAndOverflow(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := judge.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := judgeSvc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "anchored-fin",
 		Tier:   25,
 		Domain: "general",
@@ -325,12 +325,12 @@ func TestProofHeaderTokenRealAnchoredBundleSizeAndOverflow(t *testing.T) {
 		t.Fatalf("CommitRules: %v", err)
 	}
 	// Anchor shard on memory chain so AuditBundle carries real BUMP SPV NektarAnchor BEEF!
-	if _, err := judge.AnchorShard(ctx, "anchored-fin"); err != nil {
+	if _, err := judgeSvc.AnchorShard(ctx, "anchored-fin"); err != nil {
 		t.Fatalf("AnchorShard: %v", err)
 	}
 	body := []byte(`{"agent":"bot-1","currency":"eur","amount":4500}`)
 	reqTmpl, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1/v1/payout", bytes.NewReader(body))
-	res, err := judge.Adjudicate(ctx, memory.AdjudicateInput{
+	res, err := judgeSvc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:        "anchored-fin",
 		QueryAtom:    `can_spend("bot-1", "eur", 4500)`,
 		ContextAttrs: proofgate.ComputeRequestContextAttrs(reqTmpl, body),

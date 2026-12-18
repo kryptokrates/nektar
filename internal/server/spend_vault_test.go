@@ -21,7 +21,7 @@ import (
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/wallet"
 )
 
@@ -59,7 +59,7 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	blockedAddr := blockedAddrObj.AddressString
 
 	// 2. Commit finance Law Book rules: allow <= 10,000 sats to allowed vendor; L0 forbid blacklisted address!
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "treasury",
 		Tier:   0,
 		Domain: "general",
@@ -69,7 +69,7 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact L0: %v", err)
 	}
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "treasury",
 		Tier:   25,
 		Domain: "general",
@@ -83,7 +83,7 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact L25: %v", err)
 	}
-	if _, err := app.mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := app.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "treasury",
 		Tier:   0,
 		Domain: "general",
@@ -93,7 +93,7 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CommitRules L0: %v", err)
 	}
-	if _, err := app.mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := app.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "treasury",
 		Tier:   25,
 		Domain: "general",
@@ -105,12 +105,12 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	}
 
 	// 3. Deploy a linked L1 NektarAutomaton covenant (ARMED -> SPENT).
-	if _, err := app.mem.DeployAutomaton(ctx, memory.DeployAutomatonInput{
+	if _, err := app.mem.DeployAutomaton(ctx, judge.DeployAutomatonInput{
 		ID:           "vault-lock-1",
 		Shard:        "treasury",
 		InitialState: "ARMED",
 		FinalStates:  []string{"SPENT"},
-		Rules:        []memory.AutomatonRuleSpec{{FromState: "ARMED", Symbol: "PROVEN:can_spend_sats", ToState: "SPENT"}},
+		Rules:        []judge.AutomatonRuleSpec{{FromState: "ARMED", Symbol: "PROVEN:can_spend_sats", ToState: "SPENT"}},
 		LocalOnly:    true,
 	}); err != nil {
 		t.Fatalf("DeployAutomaton: %v", err)
@@ -118,7 +118,7 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 
 	// 4. Operator creates & funds a 50,000-sat 2-of-2 vault + issues holder-bound KeyRing for Agent.
 	opAF := authhttp.New(opWallet, authhttp.WithHttpClient(ts.Client()), authhttp.WithoutLogging())
-	createVaultBody, _ := json.Marshal(memory.CreateSpendVaultInput{
+	createVaultBody, _ := json.Marshal(judge.CreateSpendVaultInput{
 		ID:          "treasury-v1",
 		Shard:       "treasury",
 		AgentPubHex: agentPub,
@@ -138,7 +138,7 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	if cvResp.StatusCode != http.StatusOK {
 		t.Fatalf("create vault HTTP %d: %s", cvResp.StatusCode, cvRaw)
 	}
-	var vaultRec memory.SpendVaultRecord
+	var vaultRec judge.SpendVaultRecord
 	if err := json.Unmarshal(cvRaw, &vaultRec); err != nil || vaultRec.BalanceSats != 50_000 {
 		t.Fatalf("unexpected vault record: %s", cvRaw)
 	}
@@ -276,7 +276,7 @@ func TestGate2_2of2VaultSpendEnforcementAndAdversarialDefenses(t *testing.T) {
 	if okCount != 1 {
 		t.Fatalf("concurrent double-cosign race: expected exactly 1 HTTP 200 and 1 rejection, got codes=%v bodies=%v", codes, bodies)
 	}
-	var cosigned memory.CosignVaultSpendResult
+	var cosigned judge.CosignVaultSpendResult
 	if err := json.Unmarshal([]byte(okBody), &cosigned); err != nil {
 		t.Fatalf("decode cosign result: %v (%s)", err, okBody)
 	}
@@ -334,7 +334,7 @@ func TestGate2_VaultDustSighashAndAutomatonSplitBrainRecovery(t *testing.T) {
 	destAddr := destAddrObj.AddressString
 	destLock, _ := contracts.P2PKHLockingScript(destAddrObj.PublicKeyHash)
 
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "recovery",
 		Tier:   25,
 		Domain: "general",
@@ -348,7 +348,7 @@ func TestGate2_VaultDustSighashAndAutomatonSplitBrainRecovery(t *testing.T) {
 
 	// Create a 10,000-sat vault linked to a NOT-YET-DEPLOYED automaton ("delayed-auto") to simulate
 	// an automaton step failure right after the 2-of-2 vault spend broadcasts!
-	vaultRec, err := app.mem.CreateSpendVault(ctx, memory.CreateSpendVaultInput{
+	vaultRec, err := app.mem.CreateSpendVault(ctx, judge.CreateSpendVaultInput{
 		ID:          "recovery-v1",
 		Shard:       "recovery",
 		AgentPubHex: agentPub,
@@ -395,7 +395,7 @@ func TestGate2_VaultDustSighashAndAutomatonSplitBrainRecovery(t *testing.T) {
 	}
 
 	// 1. Dust change check: 10,000 - 9,550 - 250 = 200 sats (< 546 dust floor) MUST fail in BOTH Prepare & Cosign!
-	if _, err := app.mem.PrepareVaultSpendProposal("recovery-v1", destAddr, 9550, 250); !errors.Is(err, memory.ErrVaultDustChange) {
+	if _, err := app.mem.PrepareVaultSpendProposal("recovery-v1", destAddr, 9550, 250); !errors.Is(err, judge.ErrVaultDustChange) {
 		t.Fatalf("PrepareVaultSpendProposal dust change: expected ErrVaultDustChange, got %v", err)
 	}
 	vaultLockBytes, _ := hex.DecodeString(vaultRec.LockingScriptHex)
@@ -435,7 +435,7 @@ func TestGate2_VaultDustSighashAndAutomatonSplitBrainRecovery(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 OK with pending automaton step, got %d: %s", code, body)
 	}
-	var res memory.CosignVaultSpendResult
+	var res judge.CosignVaultSpendResult
 	if err := json.Unmarshal([]byte(body), &res); err != nil {
 		t.Fatal(err)
 	}
@@ -451,12 +451,12 @@ func TestGate2_VaultDustSighashAndAutomatonSplitBrainRecovery(t *testing.T) {
 	}
 
 	// 4. Deploy "delayed-auto" now and replay pending steps via POST /v1/vaults/{id}/retry-automaton!
-	if _, err := app.mem.DeployAutomaton(ctx, memory.DeployAutomatonInput{
+	if _, err := app.mem.DeployAutomaton(ctx, judge.DeployAutomatonInput{
 		ID:           "delayed-auto",
 		Shard:        "recovery",
 		InitialState: "ARMED",
 		FinalStates:  []string{"SPENT"},
-		Rules:        []memory.AutomatonRuleSpec{{FromState: "ARMED", Symbol: "PROVEN:can_spend_sats", ToState: "SPENT"}},
+		Rules:        []judge.AutomatonRuleSpec{{FromState: "ARMED", Symbol: "PROVEN:can_spend_sats", ToState: "SPENT"}},
 		LocalOnly:    true,
 	}); err != nil {
 		t.Fatal(err)

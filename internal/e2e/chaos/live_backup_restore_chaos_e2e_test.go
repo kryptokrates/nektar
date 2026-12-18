@@ -12,7 +12,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
@@ -29,14 +29,14 @@ func TestLiveUnderLoadBackupAndCleanRoomRestoreE2E(t *testing.T) {
 	db1, port1, _, mem1 := openDiskNode(t, ctx, liveDir, shared)
 
 	// 1. Seed CLKA-encrypted private memory + public anchored memory + verified nektarr1.* receipt.
-	if _, err := mem1.Remember(ctx, memory.RememberInput{
+	if _, err := mem1.Remember(ctx, judge.RememberInput{
 		Shard: "private-vault",
 		Text:  "CLKA-sealed disaster recovery runbook key rotation schedule: every 30 days.",
 		Level: 2,
 	}); err != nil {
 		t.Fatalf("Remember private: %v", err)
 	}
-	pubFrag, err := mem1.Remember(ctx, memory.RememberInput{
+	pubFrag, err := mem1.Remember(ctx, judge.RememberInput{
 		Shard:      "ops",
 		Text:       "WAL-safe NKTBAK02 backups verify SHA-256 and SQLite integrity_check before restore.",
 		Public:     true,
@@ -46,7 +46,7 @@ func TestLiveUnderLoadBackupAndCleanRoomRestoreE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Remember public: %v", err)
 	}
-	ga, err := mem1.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := mem1.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "WAL-safe NKTBAK02 backups verify SHA-256 and SQLite integrity_check before restore.",
 			Cites: []reasoning.FragmentRef{{Shard: "ops", Seq: pubFrag.Seq}},
@@ -78,7 +78,7 @@ func TestLiveUnderLoadBackupAndCleanRoomRestoreE2E(t *testing.T) {
 				_ = f.Close()
 			}
 			if i <= 8 {
-				_, _ = mem1.Remember(ctx, memory.RememberInput{
+				_, _ = mem1.Remember(ctx, judge.RememberInput{
 					Shard: "ops",
 					Text:  fmt.Sprintf("concurrent live write #%d during backup", i),
 				})
@@ -153,14 +153,14 @@ func TestLiveUnderLoadBackupAndCleanRoomRestoreE2E(t *testing.T) {
 	}()
 
 	// Verify CLKA-encrypted shard decrypts cleanly for Level-2 owner (while Level-0 external peer stays isolated!) & `nektarr1.*` receipt verifies green in clean room!
-	if l0, _ := mem2.Recall(ctx, memory.RecallInput{
+	if l0, _ := mem2.Recall(ctx, judge.RecallInput{
 		Shard:                "private-vault",
 		Principal:            policy.Principal{Type: "Agent", ID: "external-peer", Level: 0},
 		AllowUnanchoredDraft: true,
 	}); len(l0) != 0 {
 		t.Fatalf("expected Level-0 principal to be blocked from Level-2 CLKA vault, got %+v", l0)
 	}
-	privRecalled, err := mem2.Recall(ctx, memory.RecallInput{
+	privRecalled, err := mem2.Recall(ctx, judge.RecallInput{
 		Shard:                "private-vault",
 		Principal:            policy.Principal{Type: "Agent", ID: "owner", Level: 2},
 		AllowUnanchoredDraft: true,

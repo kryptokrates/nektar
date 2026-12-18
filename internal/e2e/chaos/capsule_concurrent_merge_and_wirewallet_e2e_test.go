@@ -22,13 +22,13 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
-func openDiskNode(t *testing.T, ctx context.Context, dir string, shared *chain.SharedMemoryChain) (*store.DB, *chain.Port, *bstack.FileObjectStore, *memory.Service) {
+func openDiskNode(t *testing.T, ctx context.Context, dir string, shared *chain.SharedMemoryChain) (*store.DB, *chain.Port, *bstack.FileObjectStore, *judge.Service) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(dir, "nektar.sqlite"))
 	if err != nil {
@@ -54,11 +54,11 @@ func openDiskNode(t *testing.T, ctx context.Context, dir string, shared *chain.S
 		_ = db.Close()
 		t.Fatalf("NewFileObjectStore: %v", err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), obj, memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), obj, judge.Config{})
 	if err != nil {
 		_ = port.Close()
 		_ = db.Close()
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 	return db, port, obj, mem
 }
@@ -76,7 +76,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 			_ = sDB.Close()
 		}()
 
-		if _, err := sellerMem.Remember(ctx, memory.RememberInput{
+		if _, err := sellerMem.Remember(ctx, judge.RememberInput{
 			Shard:  "kb",
 			Path:   "shared.md",
 			Text:   "seller-rule: enforce dual-witness PoW headers on mainnet",
@@ -84,7 +84,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		}); err != nil {
 			t.Fatalf("seller Remember shared.md: %v", err)
 		}
-		if _, err := sellerMem.Remember(ctx, memory.RememberInput{
+		if _, err := sellerMem.Remember(ctx, judge.RememberInput{
 			Shard:  "kb",
 			Path:   "runbook/spv.md",
 			Text:   "verify BUMP Merkle root before releasing BRC-29 payment",
@@ -126,7 +126,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		}()
 
 		// Buyer has a local conflicting edit on shared.md on main.
-		if _, err := buyerMem.Remember(ctx, memory.RememberInput{
+		if _, err := buyerMem.Remember(ctx, judge.RememberInput{
 			Shard:  "kb",
 			Path:   "shared.md",
 			Text:   "buyer-local-rule: keep strict zero-conf floor disabled",
@@ -166,7 +166,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 						quarantineCount.Add(1)
 					}
 				} else {
-					if _, rErr := buyerMem.Remember(ctx, memory.RememberInput{
+					if _, rErr := buyerMem.Remember(ctx, judge.RememberInput{
 						Shard:  "kb",
 						Path:   fmt.Sprintf("local/worker-%d.md", worker),
 						Text:   fmt.Sprintf("concurrent local note from worker %d", worker),
@@ -176,7 +176,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 						return
 					}
 				}
-				_, _ = buyerMem.Recall(ctx, memory.RecallInput{Shard: "kb"})
+				_, _ = buyerMem.Recall(ctx, judge.RecallInput{Shard: "kb"})
 			}(i)
 		}
 		wg.Wait()
@@ -212,7 +212,7 @@ func TestConcurrentCapsuleMergeQuarantineAnchorCrashAndWireWalletE2E(t *testing.
 		nodeDir := t.TempDir()
 		db1, port1, _, mem1 := openDiskNode(t, ctx, nodeDir, shared)
 
-		frag, err := mem1.Remember(ctx, memory.RememberInput{
+		frag, err := mem1.Remember(ctx, judge.RememberInput{
 			Shard:     "crash-ops",
 			Text:      "Anchor crash recovery must restore batch leaf hashes and anchor/0 tag.",
 			Public:    true,

@@ -11,7 +11,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 )
@@ -28,18 +28,18 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		t.Fatal(err)
 	}
 	objStore := bstack.NewMemoryObjectStore()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objStore, memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), objStore, judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Seed a Level-0 public fragment, a Level-10 secret fragment, and a Borg-encrypted fragment.
-	rPub, err := mem.Remember(ctx, memory.RememberInput{
+	rPub, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "public-shard", Text: "public level zero fact about BSV", Level: 0, AutoAnchor: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{
+	if _, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "secret-shard", Text: "TOP-SECRET-LEVEL-10-TOKEN-XYZ", Level: 10,
 	}); err != nil {
 		t.Fatal(err)
@@ -47,12 +47,12 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	if _, err := mem.Groups().CreateGroup("borg-secret", "Borg Secret", port.IdentityPubHex()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{
+	if _, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "borg-shard", Text: "BORG-ENCRYPTED-SECRET-ABC", BorgGroup: "borg-secret", Level: 0,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ga, err := mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "public level zero fact about BSV",
 			Cites: []reasoning.FragmentRef{{Shard: "public-shard", Seq: rPub.Seq}},

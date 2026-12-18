@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -46,7 +46,7 @@ func TestStandaloneVerifyReceiptJSONOffline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openRuntime: %v", err)
 	}
-	if _, err := rt.mem.Remember(ctx, memory.RememberInput{
+	if _, err := rt.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "default",
 		Text:       "Customer #4821 approved for $500 refund under policy v2.3",
 		AutoAnchor: true,
@@ -54,7 +54,7 @@ func TestStandaloneVerifyReceiptJSONOffline(t *testing.T) {
 		rt.closeFn()
 		t.Fatalf("Remember: %v", err)
 	}
-	ga, err := rt.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := rt.mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Customer #4821 approved for $500 refund under policy v2.3",
 			Cites: []reasoning.FragmentRef{{Shard: "default", Seq: 1}},
@@ -107,7 +107,7 @@ func TestStandaloneVerifyReceiptJSONOffline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("standalone `nektar verify --json receipt.json` failed: %v", err)
 	}
-	var parsedVer memory.AuditBundleVerification
+	var parsedVer judge.AuditBundleVerification
 	if err := json.Unmarshal([]byte(jsonOut), &parsedVer); err != nil || !parsedVer.OK || parsedVer.CitationsVerified != 1 {
 		t.Fatalf("unexpected --json verdict: err=%v ver=%+v raw=%s", err, parsedVer, jsonOut)
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -29,7 +29,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	if err != nil || vResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /v1/verify failed: %+v %v", vResp, err)
 	}
-	var ver memory.ReceiptVerification
+	var ver judge.ReceiptVerification
 	_ = json.NewDecoder(vResp.Body).Decode(&ver)
 	vResp.Body.Close()
 	if !ver.OK {

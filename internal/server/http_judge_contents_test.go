@@ -13,7 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -29,7 +29,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 	}
 
 	// 1. Seed facts (ground atoms + schema + typed assertion) and a rule.
-	code, raw := postJSON("/v1/lawbook/finance/facts", memory.AssertFactInput{
+	code, raw := postJSON("/v1/lawbook/finance/facts", judge.AssertFactInput{
 		Tier: 25,
 		Atoms: []string{
 			`predicate_schema("favourite_phone", "person", "smartphone")`,
@@ -86,7 +86,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("POST /facts status=%d body=%s", code, raw)
 	}
-	code, raw = postJSON("/v1/lawbook/finance/rules", memory.CommitRulesInput{
+	code, raw = postJSON("/v1/lawbook/finance/rules", judge.CommitRulesInput{
 		Tier: 25,
 		Rules: []string{
 			`can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).`,
@@ -101,7 +101,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var contents memory.LawBookContents
+	var contents judge.LawBookContents
 	if err := json.NewDecoder(resp.Body).Decode(&contents); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 	}
 	var passList struct {
 		Count  int                       `json:"count"`
-		Passes []memory.AccessPassRecord `json:"passes"`
+		Passes []judge.AccessPassRecord `json:"passes"`
 	}
 	_ = json.NewDecoder(listResp.Body).Decode(&passList)
 	_ = listResp.Body.Close()
@@ -191,12 +191,12 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 	}
 
 	// 5. Deploy Automaton -> List Automatons.
-	code, raw = postJSON("/v1/automaton/deploy", memory.DeployAutomatonInput{
+	code, raw = postJSON("/v1/automaton/deploy", judge.DeployAutomatonInput{
 		ID:           "lock-1",
 		Shard:        "finance",
 		InitialState: "PENDING",
 		FinalStates:  []string{"RELEASED"},
-		Rules:        []memory.AutomatonRuleSpec{{FromState: "PENDING", Symbol: "PROVEN:can_spend", ToState: "RELEASED"}},
+		Rules:        []judge.AutomatonRuleSpec{{FromState: "PENDING", Symbol: "PROVEN:can_spend", ToState: "RELEASED"}},
 		LocalOnly:    true,
 	})
 	if code != http.StatusOK {
@@ -208,7 +208,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 	}
 	var autoList struct {
 		Count      int                      `json:"count"`
-		Automatons []memory.AutomatonRecord `json:"automatons"`
+		Automatons []judge.AutomatonRecord `json:"automatons"`
 	}
 	_ = json.NewDecoder(autoResp.Body).Decode(&autoList)
 	_ = autoResp.Body.Close()

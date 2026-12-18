@@ -14,7 +14,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -211,7 +211,7 @@ func runSyncViaDaemon(ctx context.Context, info server.DaemonInfo, req syncCLIRe
 	return nil
 }
 
-func execDirectSyncAction(ctx context.Context, sw *memory.SyncWorker, req syncCLIReq) (map[string]any, error) {
+func execDirectSyncAction(ctx context.Context, sw *judge.SyncWorker, req syncCLIReq) (map[string]any, error) {
 	switch req.sub {
 	case "status", "devices":
 		return map[string]any{"ok": true, "status": sw.Status()}, nil
@@ -256,7 +256,7 @@ func execDirectSyncAction(ctx context.Context, sw *memory.SyncWorker, req syncCL
 	}
 }
 
-func applyDirectSyncConfig(sw *memory.SyncWorker, req syncCLIReq) error {
+func applyDirectSyncConfig(sw *judge.SyncWorker, req syncCLIReq) error {
 	switch req.sub {
 	case "exclude":
 		if len(req.pos) == 0 {
@@ -286,7 +286,7 @@ func runSyncDirect(ctx context.Context, req syncCLIReq) error {
 		return err
 	}
 	defer rt.closeFn()
-	sw := memory.NewSyncWorker(rt.mem, rt.disc.ActiveHosts, nil)
+	sw := judge.NewSyncWorker(rt.mem, rt.disc.ActiveHosts, nil)
 	defer sw.Stop()
 
 	out, err := execDirectSyncAction(ctx, sw, req)
@@ -305,8 +305,8 @@ func runSyncDirect(ctx context.Context, req syncCLIReq) error {
 func printSyncHuman(sub string, raw []byte) {
 	var env struct {
 		Token    string                    `json:"token"`
-		Status   memory.SyncStatus         `json:"status"`
-		Result   *memory.SyncNowResult     `json:"result"`
+		Status   judge.SyncStatus         `json:"status"`
+		Result   *judge.SyncNowResult     `json:"result"`
 		Rotation *bstack.SyncEpochRotation `json:"rotation"`
 	}
 	if json.Unmarshal(raw, &env) != nil {

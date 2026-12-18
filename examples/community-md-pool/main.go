@@ -12,7 +12,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -68,7 +68,7 @@ func run(ctx context.Context) error {
 	}
 	defer func() { _ = port.Close() }()
 
-	svc, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	svc, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		return err
 	}
@@ -78,7 +78,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load community_md_pool pack: %w", err)
 	}
-	if _, err := svc.CommitPolicy(ctx, memory.CommitPolicyInput{
+	if _, err := svc.CommitPolicy(ctx, judge.CommitPolicyInput{
 		Name:  "community-md-pool-l0",
 		Rules: pack.PolicyDAGRules,
 		Merge: true,
@@ -142,7 +142,7 @@ func run(ctx context.Context) error {
 	}
 
 	for _, tc := range cases {
-		res, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+		res, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 			Shard:                poolShard,
 			QueryAtom:            tc.Query,
 			ProhibitionQueryAtom: tc.Prohibition,
@@ -184,7 +184,7 @@ func run(ctx context.Context) error {
 	return nil
 }
 
-func seedPoolFactsAndRules(ctx context.Context, svc *memory.Service) error {
+func seedPoolFactsAndRules(ctx context.Context, svc *judge.Service) error {
 	// L0 facts: thresholds, registrations, scores, micropayments, and poisoning flags.
 	facts := []string{
 		// Pool policy thresholds
@@ -243,7 +243,7 @@ func seedPoolFactsAndRules(ctx context.Context, svc *memory.Service) error {
 		`unique_payers("md-fresh-draft", 0)`,
 	}
 
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  poolShard,
 		Tier:   0,
 		Domain: "general",
@@ -251,7 +251,7 @@ func seedPoolFactsAndRules(ctx context.Context, svc *memory.Service) error {
 	}); err != nil {
 		return fmt.Errorf("assert pool facts: %w", err)
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  poolShard,
 		Tier:   0,
 		Domain: "general",
@@ -259,7 +259,7 @@ func seedPoolFactsAndRules(ctx context.Context, svc *memory.Service) error {
 	}); err != nil {
 		return fmt.Errorf("commit L0 anti-poisoning bans: %w", err)
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  poolShard,
 		Tier:   25,
 		Domain: "general",

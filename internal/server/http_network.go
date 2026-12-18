@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -263,7 +263,7 @@ func persistSpendGuardLimitsKV(db *store.DB, maxFee, maxDay uint64) {
 	})
 }
 
-func restoreSpendGuardLimitsFromKV(mem *memory.Service) {
+func restoreSpendGuardLimitsFromKV(mem *judge.Service) {
 	if mem == nil || mem.DB() == nil || mem.Chain() == nil || mem.Chain().SpendGuard() == nil {
 		return
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
@@ -29,7 +29,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	shared := chain.NewSharedMemoryChain()
 	ov := testkit.NewLightBSVOverlay(t, shared)
 
-	openNode := func(name string) (*memory.Service, *server.App, func()) {
+	openNode := func(name string) (*judge.Service, *server.App, func()) {
 		dir := t.TempDir()
 		db, err := store.Open(filepath.Join(dir, "nektar.sqlite"))
 		if err != nil {
@@ -39,7 +39,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+		mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	defer cleanBuyer()
 
 	// 1. Git-native DAG operations on Seller: commit on main -> branch -> edit -> diff -> merge -> anchor!
-	rem1, err := sellerMem.Remember(ctx, memory.RememberInput{
+	rem1, err := sellerMem.Remember(ctx, judge.RememberInput{
 		Shard:  "runbooks",
 		Path:   "deploy.md",
 		Text:   "Deploy step 1: run go vet and CGO_ENABLED=0 build.",
@@ -77,7 +77,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	if _, err := sellerMem.CreateBranch(ctx, "runbooks", "feature-spv", "main"); err != nil {
 		t.Fatalf("CreateBranch: %v", err)
 	}
-	rem2, err := sellerMem.Remember(ctx, memory.RememberInput{
+	rem2, err := sellerMem.Remember(ctx, judge.RememberInput{
 		Shard:  "runbooks",
 		Branch: "feature-spv",
 		Path:   "spv.md",
@@ -115,7 +115,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 
 	// 3. Buyer has a conflicting edit on `deploy.md` in `runbooks`; `ImportCapsule` MUST NOT clobber `main`
 	// and MUST quarantine safely on `fork/<tag>` while reporting MergeConflicts!
-	if _, err := buyerMem.Remember(ctx, memory.RememberInput{
+	if _, err := buyerMem.Remember(ctx, judge.RememberInput{
 		Shard:  "runbooks",
 		Path:   "deploy.md",
 		Text:   "Buyer local rule: keep staging lock active.",
@@ -132,7 +132,7 @@ func TestE2E_GitMemoryDAGAnchorAndCapsuleMergeQuarantine(t *testing.T) {
 	}
 
 	// Verify Buyer's `main` still holds Buyer's local text uncorrupted, while `fork/*` holds Seller's SPV step!
-	mainItems, err := buyerMem.Recall(ctx, memory.RecallInput{
+	mainItems, err := buyerMem.Recall(ctx, judge.RecallInput{
 		Shard:                "runbooks",
 		Query:                "staging lock",
 		AllowUnanchoredDraft: true,

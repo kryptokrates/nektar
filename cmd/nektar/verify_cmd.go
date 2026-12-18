@@ -17,7 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/memrepo"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
@@ -419,7 +419,7 @@ func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural bool, 
 	if err != nil {
 		return err
 	}
-	var bundle memory.AuditBundle
+	var bundle judge.AuditBundle
 	if err := json.Unmarshal(raw, &bundle); err != nil {
 		return fmt.Errorf("parse receipt JSON (%s): %w", filePath, err)
 	}
@@ -443,7 +443,7 @@ func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural bool, 
 	if err != nil {
 		return err
 	}
-	ver, err := memory.VerifyAuditBundle(ctx, &bundle, memory.AuditVerifyOptions{
+	ver, err := judge.VerifyAuditBundle(ctx, &bundle, judge.AuditVerifyOptions{
 		Tracker:              tracker,
 		OfflineStructural:    memoryMode,
 		AllowUnanchored:      offlineStructural || strings.EqualFold(netName, "memory"),
@@ -466,7 +466,7 @@ func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural bool, 
 	return nil
 }
 
-func printAuditBundleHumanVerdict(filePath string, bundle *memory.AuditBundle, ver *memory.AuditBundleVerification) {
+func printAuditBundleHumanVerdict(filePath string, bundle *judge.AuditBundle, ver *judge.AuditBundleVerification) {
 	if !ver.OK {
 		fmt.Printf("✗ INVALID RECEIPT — %s\n", filePath)
 		fmt.Printf("  Reason:  %s\n", ver.Reason)
@@ -503,7 +503,7 @@ func printAuditBundleHumanVerdict(filePath string, bundle *memory.AuditBundle, v
 		}
 		anchorDesc := "unanchored signed draft"
 		if ev.Proof != nil && ev.Proof.Anchor.TxID != "" {
-			if bh := memory.ExtractBlockHeightFromBEEF(ev.Proof.AnchorBEEF); bh > 0 {
+			if bh := judge.ExtractBlockHeightFromBEEF(ev.Proof.AnchorBEEF); bh > 0 {
 				anchorDesc = fmt.Sprintf("tx %s · block #%d", ev.Proof.Anchor.TxID, bh)
 			} else {
 				anchorDesc = fmt.Sprintf("tx %s · broadcast", ev.Proof.Anchor.TxID)
@@ -531,7 +531,7 @@ func exportAuditBundleFileCLI(tok, outPath, dataDir, netName string) error {
 		return err
 	}
 	defer rt.closeFn()
-	bundle, err := rt.mem.ExportAuditBundleWithOpts(ctx, tok, memory.ExportAuditOptions{
+	bundle, err := rt.mem.ExportAuditBundleWithOpts(ctx, tok, judge.ExportAuditOptions{
 		AutoAnchorLaw:   true,
 		AllowUnanchored: true,
 	})

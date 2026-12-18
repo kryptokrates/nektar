@@ -15,7 +15,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/testkit"
 )
@@ -31,7 +31,7 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 		"Nektar anchors Git-versioned Spaces on BSV.",
 		"Every grounded answer carries a verifiable nektarr1 receipt.",
 	} {
-		if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "welcome", Text: txt, Public: true}); err != nil {
+		if _, err := mem.Remember(ctx, judge.RememberInput{Shard: "welcome", Text: txt, Public: true}); err != nil {
 			t.Fatalf("seed welcome: %v", err)
 		}
 	}

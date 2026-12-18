@@ -21,7 +21,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -42,7 +42,7 @@ func main() {
 }
 
 type vaultDemoEnv struct {
-	svc         *memory.Service
+	svc         *judge.Service
 	serverURL   string
 	vaultID     string
 	destAddr    string
@@ -73,8 +73,8 @@ func resolveDemoDestAddress(tmpDir, network, destAddr string) (string, error) {
 	return addrObj.AddressString, nil
 }
 
-func seedVaultDemoRules(ctx context.Context, svc *memory.Service, destAddr, agentPubHex string) (*lattice.KeyRing, error) {
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+func seedVaultDemoRules(ctx context.Context, svc *judge.Service, destAddr, agentPubHex string) (*lattice.KeyRing, error) {
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "vault-demo",
 		Tier:   0,
 		Domain: "general",
@@ -88,7 +88,7 @@ func seedVaultDemoRules(ctx context.Context, svc *memory.Service, destAddr, agen
 	}); err != nil {
 		return nil, err
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "vault-demo",
 		Tier:   0,
 		Domain: "general",
@@ -148,7 +148,7 @@ func runScene1ValidSpend(ctx context.Context, env *vaultDemoEnv, outReceiptPath 
 	if code1 != http.StatusOK {
 		return fmt.Errorf("scene 1 valid spend failed (%d): %s", code1, body1)
 	}
-	var res1 memory.CosignVaultSpendResult
+	var res1 judge.CosignVaultSpendResult
 	if err := json.Unmarshal(body1, &res1); err != nil {
 		return err
 	}
@@ -242,9 +242,9 @@ func runScene4OfflineVerify(ctx context.Context, outReceiptPath string) error {
 	return nil
 }
 
-func setupDemoVaultAndPolicy(ctx context.Context, svc *memory.Service, network, agentPubHex, resolvedDest string, depositSats uint64) (string, error) {
+func setupDemoVaultAndPolicy(ctx context.Context, svc *judge.Service, network, agentPubHex, resolvedDest string, depositSats uint64) (string, error) {
 	vaultID := "demo-vault-1000"
-	vault, err := svc.CreateSpendVault(ctx, memory.CreateSpendVaultInput{
+	vault, err := svc.CreateSpendVault(ctx, judge.CreateSpendVaultInput{
 		ID:          vaultID,
 		Shard:       "vault-demo",
 		AgentPubHex: agentPubHex,
@@ -254,7 +254,7 @@ func setupDemoVaultAndPolicy(ctx context.Context, svc *memory.Service, network, 
 	if err != nil {
 		return "", fmt.Errorf("create 2-of-2 vault (ensure wallet funded for %s): %w", network, err)
 	}
-	polRes, err := svc.SignAndAttachVaultPolicy(ctx, vaultID, memory.SignVaultPolicyInput{
+	polRes, err := svc.SignAndAttachVaultPolicy(ctx, vaultID, judge.SignVaultPolicyInput{
 		AccountID:         1,
 		PerTxCap:          1000,
 		PeriodCap:         2000,
@@ -302,7 +302,7 @@ func run(ctx context.Context, network, dataDir, destAddr string, depositSats uin
 		return err
 	}
 	defer func() { _ = port.Close() }()
-	svc, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	svc, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		return err
 	}

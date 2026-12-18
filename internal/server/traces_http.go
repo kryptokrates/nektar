@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -18,7 +18,7 @@ func (a *App) registerTraceRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/traces/compact", a.withOperatorAuth(http.HandlerFunc(a.handleTraceCompact)))
 }
 
-func populateTraceClientLabel(r *http.Request, in *memory.AppendTraceInput) {
+func populateTraceClientLabel(r *http.Request, in *judge.AppendTraceInput) {
 	auth, ok := CallerAuthFromContext(r.Context())
 	if !ok || !auth.IsDockedApp || auth.IsOperator {
 		return
@@ -33,7 +33,7 @@ func (a *App) handleTraceAppend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "memory service unavailable"})
 		return
 	}
-	var in memory.AppendTraceInput
+	var in judge.AppendTraceInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 6<<20)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -64,7 +64,7 @@ func (a *App) handleTraceQuery(w http.ResponseWriter, r *http.Request) {
 	owner := policy.Principal{Type: "User", ID: "owner", Level: 100}
 
 	var (
-		traces []memory.TraceView
+		traces []judge.TraceView
 		err    error
 	)
 	switch {

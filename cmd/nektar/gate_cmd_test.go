@@ -19,7 +19,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
@@ -48,13 +48,13 @@ func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Commit Law Book rules: allow git status, L0 forbid rm -rf & .env writes!
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "dev-ops",
 		Tier:   25,
 		Domain: "general",
@@ -64,7 +64,7 @@ func TestGate3_StatelessPreToolUseMultiHarnessAndHardening(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "dev-ops",
 		Tier:   0,
 		Domain: "general",
@@ -367,13 +367,13 @@ func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Commit PolicyDAG with L0 rm -rf block + tighten-only ilang_restrictive block.
-	if _, err := mem.CommitPolicy(ctx, memory.CommitPolicyInput{
+	if _, err := mem.CommitPolicy(ctx, judge.CommitPolicyInput{
 		Name: "hermes-guard",
 		Rules: []string{
 			`permit(P, A, R) :- requested_action(P, A, R), level_ok(P, R), !forbid(P, A, R).`,
@@ -383,7 +383,7 @@ func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CommitPolicy: %v", err)
 	}
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "hermes-ops",
 		Tier:   25,
 		Domain: "general",

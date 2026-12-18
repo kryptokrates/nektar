@@ -13,7 +13,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
@@ -430,7 +430,7 @@ func (a *App) handleWalletBrc100Disconnect(w http.ResponseWriter, _ *http.Reques
 }
 
 // writeVerifyReceiptJSONWithAsOf enriches ReceiptVerification with evaluated trust report metadata.
-func (a *App) writeVerifyReceiptJSONWithAsOf(w http.ResponseWriter, ver *memory.ReceiptVerification, asOfBlock int64) {
+func (a *App) writeVerifyReceiptJSONWithAsOf(w http.ResponseWriter, ver *judge.ReceiptVerification, asOfBlock int64) {
 	if ver == nil {
 		writeJSON(w, http.StatusOK, ver)
 		return

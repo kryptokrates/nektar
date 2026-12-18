@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestVerifyMissingJSONFailsClosed(t *testing.T) {
@@ -70,13 +70,13 @@ func TestVerifyAuditBundleNetworkFieldAndCrossNetworkRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var bundle memory.AuditBundle
+	var bundle judge.AuditBundle
 	if err := json.Unmarshal(raw, &bundle); err != nil {
 		t.Fatal(err)
 	}
 
 	// 1. Valid memory verification must populate Network == "memory" in JSON output.
-	verOK, err := memory.VerifyAuditBundle(context.Background(), &bundle, memory.AuditVerifyOptions{
+	verOK, err := judge.VerifyAuditBundle(context.Background(), &bundle, judge.AuditVerifyOptions{
 		OfflineStructural: true,
 		AllowUnanchored:   true,
 	})
@@ -88,7 +88,7 @@ func TestVerifyAuditBundleNetworkFieldAndCrossNetworkRejection(t *testing.T) {
 	}
 
 	// 2. Cross-network verification (memory bundle against testnet verifier) must fail with clear network mismatch.
-	verCross, err := memory.VerifyAuditBundle(context.Background(), &bundle, memory.AuditVerifyOptions{
+	verCross, err := judge.VerifyAuditBundle(context.Background(), &bundle, judge.AuditVerifyOptions{
 		ExpectedNetwork: "testnet",
 	})
 	if err != nil {

@@ -102,7 +102,7 @@ func BaseNektarCapabilities() []Capability {
 		{ID: CapEscalationDecide, Product: "nektar", Surface: "vault-http", Method: "escalation_decide", Tier: TierAdmin, Description: "Approve (Check-1 re-entry) or decline an attended BRC-181 spend escalation.", GroundedIn: "internal/server/http_vault.go"},
 
 		// Opt-in BRC-181 isolated agent BRC-100 headless createAction surface (default-off SPEND tier)
-		{ID: CapAgentWalletCreateAction, Product: "nektar", Surface: "agent-wallet", Method: "create_action", Tier: TierSpend, Description: "Headless BRC-100 createAction bounded by an isolated BRC-181 signed PolicyRecord.", GroundedIn: "internal/memory/autonomous_spend.go"},
+		{ID: CapAgentWalletCreateAction, Product: "nektar", Surface: "agent-wallet", Method: "create_action", Tier: TierSpend, Description: "Headless BRC-100 createAction bounded by an isolated BRC-181 signed PolicyRecord.", GroundedIn: "internal/judge/autonomous_spend.go"},
 
 		// Unified Console loopback companion proxy to headless nektar-memory
 		{ID: CapCompanionProxy, Product: "nektar", Surface: "companion-http", Method: "proxy", Tier: TierOps, Description: "Same-origin operator-authenticated loopback proxy from the unified Console to headless nektar-memory.", GroundedIn: "internal/server/http_companion_proxy.go"},

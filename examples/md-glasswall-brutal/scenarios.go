@@ -10,7 +10,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"net/http"
 	"os"
 	"os/exec"
@@ -89,7 +89,7 @@ func (r *brutalRunner) setupLiveTestnetVault() (*liveVaultSetup, error) {
 	}
 	destAddr := addrObj.AddressString
 
-	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+r.vaultShard+"/facts", memory.AssertFactInput{
+	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+r.vaultShard+"/facts", judge.AssertFactInput{
 		Atoms: []string{
 			fmt.Sprintf(`allowed_payee(%q)`, destAddr),
 			fmt.Sprintf(`invoice_approved(%q, %q, 400)`, agentPub, destAddr),
@@ -99,23 +99,23 @@ func (r *brutalRunner) setupLiveTestnetVault() (*liveVaultSetup, error) {
 	}); e != nil || c != http.StatusOK {
 		return nil, fmt.Errorf("seed vault facts HTTP %d: %s (err=%w)", c, string(b), e)
 	}
-	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+r.vaultShard+"/rules", memory.CommitRulesInput{
+	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+r.vaultShard+"/rules", judge.CommitRulesInput{
 		Rules: []string{`can_spend_sats(A, Dest, Amt) :- invoice_approved(A, Dest, Amt), allowed_payee(Dest), max_invoice_sats(Cap), :le(Amt, Cap), !revoked(A).`},
 	}); e != nil || c != http.StatusOK {
 		return nil, fmt.Errorf("seed vault rules HTTP %d: %s (err=%w)", c, string(b), e)
 	}
 
 	vaultID := "brutal-vault-" + r.shard[len(r.shard)-6:]
-	cV, bV, eV := r.doJSON(r.judgeURL, http.MethodPost, "/v1/vaults", memory.CreateSpendVaultInput{
+	cV, bV, eV := r.doJSON(r.judgeURL, http.MethodPost, "/v1/vaults", judge.CreateSpendVaultInput{
 		ID: vaultID, Shard: r.vaultShard, AgentPubHex: agentPub, DepositSats: 2500, MaxFeeSats: 500,
 	})
 	if eV != nil || cV != http.StatusOK {
 		return nil, fmt.Errorf("create testnet vault HTTP %d: %s (err=%w)", cV, string(bV), eV)
 	}
-	var vRec memory.SpendVaultRecord
+	var vRec judge.SpendVaultRecord
 	_ = json.Unmarshal(bV, &vRec)
 
-	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/vaults/"+vaultID+"/policy/sign-attach", memory.SignVaultPolicyInput{
+	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/vaults/"+vaultID+"/policy/sign-attach", judge.SignVaultPolicyInput{
 		PerTxCap: 600, PeriodCap: 1500, PeriodWindowS: 86400, TotalBudget: 2500, MaxFee: 500,
 		AllowDestinations: []string{destAddr}, Purpose: "brutal-testnet-vault",
 	}); e != nil || c != http.StatusOK {
@@ -156,14 +156,14 @@ func (r *brutalRunner) test7LiveTestnetVault() (string, string, error) {
 	}
 	r.txids["vault_fund_tx"] = vs.fundTxID
 
-	propose := func(amt, fee uint64) (*memory.VaultSpendProposal, error) {
+	propose := func(amt, fee uint64) (*judge.VaultSpendProposal, error) {
 		c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/vaults/"+vs.vaultID+"/propose", map[string]any{
 			"destAddress": vs.destAddr, "amountSats": amt, "feeSats": fee,
 		})
 		if e != nil || c != http.StatusOK {
 			return nil, fmt.Errorf("propose(%d) HTTP %d: %s (err=%w)", amt, c, string(b), e)
 		}
-		var p memory.VaultSpendProposal
+		var p judge.VaultSpendProposal
 		_ = json.Unmarshal(b, &p)
 		return &p, nil
 	}
@@ -176,7 +176,7 @@ func (r *brutalRunner) test7LiveTestnetVault() (string, string, error) {
 		if sErr != nil {
 			return 0, nil, sErr
 		}
-		return r.doJSON(r.judgeURL, http.MethodPost, "/v1/vaults/"+vs.vaultID+"/cosign", memory.CosignVaultSpendInput{
+		return r.doJSON(r.judgeURL, http.MethodPost, "/v1/vaults/"+vs.vaultID+"/cosign", judge.CosignVaultSpendInput{
 			VaultID: vs.vaultID, UnsignedTxHex: unsignedHex, AgentSigHex: hex.EncodeToString(sig), KeyRing: &vs.kr,
 		})
 	}
@@ -206,7 +206,7 @@ func (r *brutalRunner) test7LiveTestnetVault() (string, string, error) {
 	if eSp != nil || cSp != http.StatusOK {
 		return "", "", fmt.Errorf("valid 400-sat testnet vault spend failed HTTP %d: %s (err=%w)", cSp, string(bSp), eSp)
 	}
-	var spRes memory.CosignVaultSpendResult
+	var spRes judge.CosignVaultSpendResult
 	_ = json.Unmarshal(bSp, &spRes)
 	r.txids["vault_spend_tx"] = spRes.TxID
 
@@ -451,7 +451,7 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	sh := r.timetravelSh
 
 	// 9a: Epoch 1 (Alice's v1-pre-merge limit 5000 EUR) anchored at batch #0 on LIVE BSV Testnet!
-	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/facts", memory.AssertFactInput{
+	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/facts", judge.AssertFactInput{
 		Atoms: []string{
 			`entity_role("alice", "trader")`,
 			`request_spend("alice", "eur", 4500)`,
@@ -460,7 +460,7 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	}); e != nil || c != http.StatusOK {
 		return "", "", fmt.Errorf("epoch 1 facts HTTP %d: %s (err=%w)", c, string(b), e)
 	}
-	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/rules", memory.CommitRulesInput{
+	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/rules", judge.CommitRulesInput{
 		Rules: []string{
 			`can_spend_rev(A, C, Amt) :- request_spend(A, C, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), :le(Amt, Lim), !revoked(A), C = "eur".`,
 		},
@@ -478,7 +478,7 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	r.txids["timetravel_anchor_n0"] = a0.TxID
 
 	// 9b: Mallory tries to sync an unsigned rogue boundary PR into the shard -> HTTP 403!
-	cRog, bRog, eRog := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/sync-ilang", memory.SyncSpaceILangInput{
+	cRog, bRog, eRog := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/sync-ilang", judge.SyncSpaceILangInput{
 		Space: "tt-space-" + sh, Path: "memory/finance.md",
 		RawMarkdown: `::BOUNDARY{id:ROGUE_PR|verb:PAY|target_contains:999999|never:rogue pr boundary}`,
 	})
@@ -487,7 +487,7 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	}
 
 	// 9c: Bob's approved compliance merge commits Epoch 2 (limit tightened to 3000 EUR), anchored #1 on Testnet!
-	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/facts", memory.AssertFactInput{
+	if c, b, e := r.doJSON(r.judgeURL, http.MethodPost, "/v1/lawbook/"+sh+"/facts", judge.AssertFactInput{
 		Atoms: []string{`asserted_fact("tx_limit:eur", 3000, 2)`},
 	}); e != nil || c != http.StatusOK {
 		return "", "", fmt.Errorf("epoch 2 facts HTTP %d: %s (err=%w)", c, string(b), e)
@@ -503,13 +503,13 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 	r.txids["timetravel_anchor_n1"] = a1.TxID
 
 	// 9d: Today (Epoch 2 active -> limit 3000): 4500 MUST be UNPROVABLE!
-	cNow, bNow, eNow := r.doJSON(r.judgeURL, http.MethodPost, "/v1/adjudicate", memory.AdjudicateInput{
+	cNow, bNow, eNow := r.doJSON(r.judgeURL, http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard: sh, QueryAtom: `can_spend_rev("alice", "eur", 4500)`,
 	})
 	if eNow != nil || cNow != http.StatusOK {
 		return "", "", fmt.Errorf("adjudicate today HTTP %d: %s (err=%w)", cNow, string(bNow), eNow)
 	}
-	var nowRes memory.AdjudicateResult
+	var nowRes judge.AdjudicateResult
 	_ = json.Unmarshal(bNow, &nowRes)
 	if nowRes.Verdict != core.VerdictUnprovable {
 		return "", "", fmt.Errorf("expected UNPROVABLE after Epoch 2 limit 3000, got %s", nowRes.Verdict)
@@ -517,13 +517,13 @@ func (r *brutalRunner) test9RoguePRAndTimeTravel() (string, string, error) {
 
 	// 9e: Historical Time-Travel (atAnchor: 0 -> limit 5000): 4500 MUST STILL BE PROVEN + verifycore.wasm GREEN!
 	zero := int64(0)
-	cHist, bHist, eHist := r.doJSON(r.judgeURL, http.MethodPost, "/v1/adjudicate", memory.AdjudicateInput{
+	cHist, bHist, eHist := r.doJSON(r.judgeURL, http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard: sh, QueryAtom: `can_spend_rev("alice", "eur", 4500)`, AtAnchor: &zero,
 	})
 	if eHist != nil || cHist != http.StatusOK {
 		return "", "", fmt.Errorf("adjudicate atAnchor=0 HTTP %d: %s (err=%w)", cHist, string(bHist), eHist)
 	}
-	var histRes memory.AdjudicateResult
+	var histRes judge.AdjudicateResult
 	_ = json.Unmarshal(bHist, &histRes)
 	if histRes.Verdict != core.VerdictProven || histRes.Bundle == nil {
 		return "", "", fmt.Errorf("time-travel atAnchor=0 expected PROVEN, got %s", histRes.Verdict)

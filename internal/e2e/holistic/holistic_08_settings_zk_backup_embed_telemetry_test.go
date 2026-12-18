@@ -13,7 +13,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/testkit"
@@ -44,14 +44,14 @@ func TestHolistic08_SettingsBackupTelemetryAndHubs(t *testing.T) {
 	require.Equal(t, http.StatusOK, st, string(raw))
 
 	// Seed fragments & a grounded receipt before backup & embedding backfill.
-	frag, err := node.mem.Remember(ctx, memory.RememberInput{
+	frag, err := node.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "dr-ops",
 		Text:       "Disaster recovery backups use chunked AES-256-GCM NKTBAK02 archives verified before restore.",
 		Public:     true,
 		AutoAnchor: true,
 	})
 	require.NoError(t, err)
-	ga, err := node.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := node.mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Disaster recovery backups use chunked AES-256-GCM NKTBAK02 archives verified before restore.",
 			Cites: []reasoning.FragmentRef{{Shard: "dr-ops", Seq: frag.Seq}},

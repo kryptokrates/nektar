@@ -10,7 +10,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -25,7 +25,7 @@ func TestTelemetryEndpointsReturnLiveSnapshotAndValidateHubSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestTelemetryEndpointsReturnLiveSnapshotAndValidateHubSync(t *testing.T) {
 	}
 	defer app.Close()
 
-	if _, err := app.mem.Remember(ctx, memory.RememberInput{Shard: "default", Text: "telemetry smoke entry"}); err != nil {
+	if _, err := app.mem.Remember(ctx, judge.RememberInput{Shard: "default", Text: "telemetry smoke entry"}); err != nil {
 		t.Fatalf("Remember: %v", err)
 	}
 

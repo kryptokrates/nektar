@@ -17,7 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 )
@@ -33,7 +33,7 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +46,13 @@ func TestServerSecurityOAuthProxyAdaptersMetricsAndBadge(t *testing.T) {
 	}
 
 	// Seed a fragment so L0 proxy injects it.
-	r1, err := mem.Remember(ctx, memory.RememberInput{
+	r1, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "ops", Text: "Chronicle hardfork activated smoothly at height 943816.", AutoAnchor: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ga, err := mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Chronicle hardfork activated smoothly at height 943816",
 			Cites: []reasoning.FragmentRef{{Shard: "ops", Seq: r1.Seq}},

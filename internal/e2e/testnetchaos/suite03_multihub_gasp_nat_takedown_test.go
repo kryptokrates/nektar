@@ -17,7 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -81,7 +81,7 @@ func TestTestnetChaos03_MultiHubGASPReplayNATFailoverAndTakedown(t *testing.T) {
 		BboxOffice: office,
 	})
 
-	remRes, err := publisher.Mem.Remember(ctx, memory.RememberInput{
+	remRes, err := publisher.Mem.Remember(ctx, judge.RememberInput{
 		Shard:      "fed-shard",
 		Path:       "gasp/failover.md",
 		Text:       "Multi-Hub BRC-88 GASP failover preserves anchored state even when Primary Hub goes dark.",

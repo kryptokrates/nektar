@@ -10,7 +10,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -30,7 +30,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var in memory.AdjudicateInput
+	var in judge.AdjudicateInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -107,7 +107,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var in memory.AdjudicateBatchInput
+	var in judge.AdjudicateBatchInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -198,7 +198,7 @@ func (a *App) handleLedgerTransitions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAutomatonDeploy(w http.ResponseWriter, r *http.Request) {
-	var in memory.DeployAutomatonInput
+	var in judge.DeployAutomatonInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -212,7 +212,7 @@ func (a *App) handleAutomatonDeploy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAutomatonStep(w http.ResponseWriter, r *http.Request) {
-	var in memory.StepAutomatonInput
+	var in judge.StepAutomatonInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

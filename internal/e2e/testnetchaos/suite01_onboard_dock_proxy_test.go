@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -56,7 +56,7 @@ func TestTestnetChaos01_OnboardAndMCP(t *testing.T) {
 		APIToken:      "s01-api",
 		OperatorToken: "s01-op",
 	})
-	remRes, err := node.Mem.Remember(ctx, memory.RememberInput{
+	remRes, err := node.Mem.Remember(ctx, judge.RememberInput{
 		Shard:      "s01-ops",
 		Path:       "runbooks/sentinel.md",
 		Text:       "Testnet3 chaos-suite01-sentinel policy: verify SPV before releasing paid knowledge.",
@@ -92,7 +92,7 @@ func TestTestnetChaos01_OnboardAndMCP(t *testing.T) {
 	_ = putResp.Body.Close()
 
 	// GroundedAnswer + VerifyReceipt (`nektarr1.*`) on real Testnet3 anchored fragment.
-	ga, err := node.Mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := node.Mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:   "Testnet3 chaos-suite01-sentinel policy: verify SPV before releasing paid knowledge.",
 			Cites:  []reasoning.FragmentRef{{Shard: "s01-ops", Seq: remRes.Seq}},

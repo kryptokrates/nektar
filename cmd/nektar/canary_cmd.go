@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 type canaryHubResult struct {
@@ -215,7 +215,7 @@ func cmdSeed(args []string) error {
 	}
 	defer rt.closeFn()
 
-	rem, err := rt.mem.Remember(ctx, memory.RememberInput{
+	rem, err := rt.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "welcome",
 		Path:       "README.md",
 		Text:       "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",

@@ -17,7 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -45,7 +45,7 @@ func TestMetricsAlertsParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,14 +86,14 @@ func TestToolAuthBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "mixed", Text: "public level 0 fact", Level: 0, Public: true}); err != nil {
+	if _, err := mem.Remember(ctx, judge.RememberInput{Shard: "mixed", Text: "public level 0 fact", Level: 0, Public: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "mixed", Text: "classified level 5 secret", Level: 5}); err != nil {
+	if _, err := mem.Remember(ctx, judge.RememberInput{Shard: "mixed", Text: "classified level 5 secret", Level: 5}); err != nil {
 		t.Fatal(err)
 	}
 	app, err := NewApp(mem, Config{
@@ -140,7 +140,7 @@ func TestPolicyProfileDefaultsConfidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,17 +209,17 @@ func TestAuthMatrixMemRepoGitOAuthWellKnownAndToolParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Seed Level-0 public file and Level-50 secret file in the same repo.
-	if _, err := mem.Remember(ctx, memory.RememberInput{
+	if _, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "classified", Path: "public.md", Text: "public level 0 line", Level: 0, AutoAnchor: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	secretRes, err := mem.Remember(ctx, memory.RememberInput{
+	secretRes, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "classified", Path: "secret.md", Text: "TOP-SECRET-LEVEL-50-PAYLOAD", CommitMessage: "Add classified file", Level: 50, AutoAnchor: true,
 	})
 	if err != nil {

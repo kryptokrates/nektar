@@ -23,7 +23,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -102,7 +102,7 @@ func TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade(t *testing
 		withHub:  true,
 		withHTTP: true,
 	})
-	rem, err := node.mem.Remember(ctx, memory.RememberInput{
+	rem, err := node.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "reorg/facts",
 		Text:       "Nektar survives 2-block BSV reorgs without corrupting SQLite or losing receipts.",
 		Source:     "gauntlet",
@@ -112,7 +112,7 @@ func TestGauntlet4_MultiARCBlackoutSimulatedReorgAndLiveSQLiteUpgrade(t *testing
 	require.Greater(t, rem.Seq, int64(0))
 
 	// Issue grounded receipt against the anchored fragment!
-	ga, err := node.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := node.mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Nektar survives 2-block BSV reorgs without corrupting SQLite or losing receipts.",
 			Cites: []reasoning.FragmentRef{{Shard: rem.Shard, Seq: rem.Seq}},

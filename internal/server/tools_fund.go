@@ -18,7 +18,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
@@ -214,7 +214,7 @@ func (tb *Toolbox) requestFaucetFromTarget(ctx context.Context, base string, bod
 	return "", 0, false, nil
 }
 
-func dripLocalTestnetFaucetBEEF(ctx context.Context, mem *memory.Service, recipientAddr string, dripSats uint64) (string, string, uint64, error) {
+func dripLocalTestnetFaucetBEEF(ctx context.Context, mem *judge.Service, recipientAddr string, dripSats uint64) (string, string, uint64, error) {
 	if mem == nil || mem.Chain() == nil {
 		return "", "", 0, errors.New("faucet: chain port unavailable")
 	}

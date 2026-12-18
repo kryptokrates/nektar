@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 )
@@ -49,7 +49,7 @@ func queryLiveDaemonTraces(info *server.DaemonInfo, qArgs traceQueryArgs) error 
 	}
 	raw, _ := json.Marshal(out)
 	var parsed struct {
-		Traces []memory.TraceView `json:"traces"`
+		Traces []judge.TraceView `json:"traces"`
 	}
 	_ = json.Unmarshal(raw, &parsed)
 	printTraceTimeline(qArgs.space, qArgs.noteSeq, qArgs.sessionID, parsed.Traces, qArgs.showPayload)
@@ -100,7 +100,7 @@ func cmdTrace(args []string) error {
 	defer cleanup()
 
 	owner := policy.Principal{Type: "User", ID: "owner", Level: 100}
-	var traces []memory.TraceView
+	var traces []judge.TraceView
 	switch {
 	case *noteSeq > 0:
 		traces, err = mem.InspectNoteLineage(ctx, space, *noteSeq, *showPayload, owner)
@@ -125,7 +125,7 @@ func cmdTrace(args []string) error {
 	return nil
 }
 
-func printTraceTimeline(space string, noteSeq int64, sessionID string, traces []memory.TraceView, showPayload bool) {
+func printTraceTimeline(space string, noteSeq int64, sessionID string, traces []judge.TraceView, showPayload bool) {
 	switch {
 	case noteSeq > 0:
 		fmt.Printf("Execution Trace Lineage for %s#%d (%d step(s))\n", space, noteSeq, len(traces))
@@ -146,7 +146,7 @@ func printTraceTimeline(space string, noteSeq int64, sessionID string, traces []
 		ct := tv.Transition
 		ts := time.UnixMilli(ct.TimestampMS).UTC().Format("2006-01-02 15:04:05")
 		lockBadge := ""
-		if tv.Level >= memory.LockedNoteLevel {
+		if tv.Level >= judge.LockedNoteLevel {
 			lockBadge = " 🔒Locked"
 		}
 		toolPart := ""

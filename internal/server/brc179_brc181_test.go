@@ -26,7 +26,7 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/wallet"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
@@ -148,7 +148,7 @@ func TestBRC181_FusedGate2VaultAndOptInAutonomousCreateAction(t *testing.T) {
 	mangleDeniedCanonDest, _, _ := spendpolicy.CanonicalDestination(mangleDeniedLock.Bytes())
 
 	// Seed Law Book: Mangle allows <= 5,000 sats to vendorAddr, FORBIDS mangleDeniedAddr!
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "brc181-treasury",
 		Tier:   25,
 		Domain: "general",
@@ -162,7 +162,7 @@ func TestBRC181_FusedGate2VaultAndOptInAutonomousCreateAction(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "brc181-treasury",
 		Tier:   0,
 		Domain: "general",
@@ -172,7 +172,7 @@ func TestBRC181_FusedGate2VaultAndOptInAutonomousCreateAction(t *testing.T) {
 	}
 
 	// Create 50,000-sat 2-of-2 Spend Vault.
-	if _, err := app.mem.CreateSpendVault(ctx, memory.CreateSpendVaultInput{
+	if _, err := app.mem.CreateSpendVault(ctx, judge.CreateSpendVaultInput{
 		ID:          "brc181-v1",
 		Shard:       "brc181-treasury",
 		AgentPubHex: agentPub,
@@ -439,7 +439,7 @@ func TestBRC326_And_BRC181AttendedEscalationsLifecycle(t *testing.T) {
 	offAddr := offAddrObj.AddressString
 
 	// Seed Law Book allowing spends up to 5000 sats to either payee so Mangle permits Check-1 re-entry.
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "treasury-esc",
 		Tier:   0,
 		Domain: "general",
@@ -462,7 +462,7 @@ func TestBRC326_And_BRC181AttendedEscalationsLifecycle(t *testing.T) {
 	}
 
 	// 1. Create 2-of-2 vault and attach BRC-181 policy via guided POST /v1/vaults/{id}/policy/sign-attach!
-	if _, err := app.mem.CreateSpendVault(ctx, memory.CreateSpendVaultInput{
+	if _, err := app.mem.CreateSpendVault(ctx, judge.CreateSpendVaultInput{
 		ID: "esc-v1", Shard: "treasury-esc", AgentPubHex: agentPubHex, DepositSats: 20_000, MaxFeeSats: 1000,
 	}); err != nil {
 		t.Fatal(err)

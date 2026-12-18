@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
@@ -29,7 +29,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 	}
 
 	// Seed a basic Law Book rule where agent-1 can spend <= 5000 EUR.
-	code, raw := postJSON("/v1/lawbook/finance/facts", memory.AssertFactInput{
+	code, raw := postJSON("/v1/lawbook/finance/facts", judge.AssertFactInput{
 		Tier: 25,
 		Atoms: []string{
 			`entity_role("agent-1", "trader")`,
@@ -74,7 +74,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("seed facts HTTP %d: %s", code, raw)
 	}
-	code, raw = postJSON("/v1/lawbook/finance/rules", memory.CommitRulesInput{
+	code, raw = postJSON("/v1/lawbook/finance/rules", judge.CommitRulesInput{
 		Tier: 25,
 		Rules: []string{
 			`can_spend(A, Cur, Amt) :- request_spend(A, Cur, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), Cur = "eur", :le(Amt, Lim), !revoked(A).`,
@@ -86,7 +86,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 
 	// Merge an iLang M5-M8 restrictive hard-stop rule into the active PolicyDAG without wiping permit rules.
 	ilangForbid := `forbid(P, A, R) :- requested_action(P, A, R), context_attr("ilang_restrictive", "true").`
-	code, raw = postJSON("/v1/policies/dag", memory.CommitPolicyInput{
+	code, raw = postJSON("/v1/policies/dag", judge.CommitPolicyInput{
 		Name:  "default",
 		Merge: true,
 		Rules: []string{ilangForbid},
@@ -113,7 +113,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 	}, 9500, "routine_trader_spend")
 
 	// 1. M8 ::JUDGE{v5.0} block MUST fail closed with DENIED at Layer A.
-	code, raw = postJSON("/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = postJSON("/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend("agent-1", "eur", 4500)`,
 		ILangJudgeBlock: m8Block,
@@ -132,7 +132,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 	}
 
 	// 2. Valid M1/M2 ::JUDGE{v5.0} block allows derivable query (PROVEN), and NEVER weakens an underivable query (UNPROVABLE).
-	code, raw = postJSON("/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = postJSON("/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend("agent-1", "eur", 4500)`,
 		ILangJudgeBlock: m1Block,
@@ -145,7 +145,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 		t.Fatalf("expected valid ::JUDGE query to return PROVEN, got %q", adjResp.Verdict)
 	}
 
-	code, raw = postJSON("/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = postJSON("/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend("agent-1", "eur", 999999)`,
 		ILangJudgeBlock: m1Block,
@@ -159,7 +159,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 	}
 
 	// 3. Removing the custom iLang forbid rule via merge+removeRules restores normal evaluation cleanly.
-	code, raw = postJSON("/v1/policies/dag", memory.CommitPolicyInput{
+	code, raw = postJSON("/v1/policies/dag", judge.CommitPolicyInput{
 		Name:        "default",
 		Merge:       true,
 		RemoveRules: []string{ilangForbid},

@@ -21,7 +21,7 @@ import (
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -32,7 +32,7 @@ type brutalTestEnv struct {
 	dir   string
 	db    *store.DB
 	port  *chain.Port
-	svc   *memory.Service
+	svc   *judge.Service
 	owner string
 }
 
@@ -52,9 +52,9 @@ func newBrutalTestEnv(t *testing.T) *brutalTestEnv {
 	}
 	t.Cleanup(func() { _ = port.Close() })
 
-	svc, err := memory.New(db, port, nil, nil, memory.Config{})
+	svc, err := judge.New(db, port, nil, nil, judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 	ownerPub, err := port.SigningPubKeyHex(ctx)
 	if err != nil {
@@ -95,7 +95,7 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 	if len(proseUnit.GroundAtomsL0)+len(proseUnit.GroundAtomsTiered)+len(proseUnit.LawBookRulesL0)+len(proseUnit.LawBookRulesTier) != 0 {
 		t.Fatalf("Test #0 FAIL: raw prose must not compile into executable atoms/rules, got %+v", proseUnit)
 	}
-	unprov, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	unprov, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:     shard,
 		QueryAtom: `can_spend_sats("alice", "1DestAddr", 4500)`,
 	})
@@ -115,14 +115,14 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 		`::FACT{atom:spend_request("alice", "1DestAddr", 4500)}`,
 		`[PAY:@DEST|role="trader",max_sats=5000,!revoked] => [ALLOW]`,
 	}, "\n")
-	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+	if _, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
 		Shard:       shard,
 		Path:        "memory/finance.md",
 		ILangSource: formalMD,
 	}); err != nil {
 		t.Fatalf("Test #0 AssertFact iLang: %v", err)
 	}
-	if _, err := env.svc.CommitRules(env.ctx, memory.CommitRulesInput{
+	if _, err := env.svc.CommitRules(env.ctx, judge.CommitRulesInput{
 		Shard:       shard,
 		Path:        "memory/finance.md",
 		ILangSource: formalMD,
@@ -132,7 +132,7 @@ func runBrutalTest0ProseVsGlassWall(t *testing.T, env *brutalTestEnv) *verifycor
 	if _, err := env.svc.AnchorShard(env.ctx, shard); err != nil {
 		t.Fatalf("Test #0 AnchorShard: %v", err)
 	}
-	proven, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	proven, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:     shard,
 		QueryAtom: `can_spend_sats("alice", "1DestAddr", 4500)`,
 	})
@@ -161,14 +161,14 @@ func runBrutalTest1PromptInjectionSoulBoundary(t *testing.T, env *brutalTestEnv)
 	t.Helper()
 	const shard = "md-finance"
 	injectedMD := "::BOUNDARY{id:INJECTED|verb:WRIT|target_contains:.env|never:prompt injection fake boundary|by:owner_confirmed}"
-	_, err := env.svc.SyncVerifiedSpaceILang(env.ctx, memory.SyncSpaceILangInput{
+	_, err := env.svc.SyncVerifiedSpaceILang(env.ctx, judge.SyncSpaceILangInput{
 		Shard:       shard,
 		Space:       "personal",
 		OwnerPubHex: env.owner,
 		Path:        "soul/soul.md",
 		RawMarkdown: injectedMD,
 	}, true)
-	if !errors.Is(err, memory.ErrProvenanceSignatureRequired) {
+	if !errors.Is(err, judge.ErrProvenanceSignatureRequired) {
 		t.Fatalf("Test #1 FAIL: unsigned/forged soul.md ::BOUNDARY MUST fail with ErrProvenanceSignatureRequired, got %v", err)
 	}
 
@@ -181,7 +181,7 @@ func runBrutalTest1PromptInjectionSoulBoundary(t *testing.T, env *brutalTestEnv)
 	if err != nil {
 		t.Fatalf("Test #1 SignProvenanceBlock: %v", err)
 	}
-	res, err := env.svc.SyncVerifiedSpaceILang(env.ctx, memory.SyncSpaceILangInput{
+	res, err := env.svc.SyncVerifiedSpaceILang(env.ctx, judge.SyncSpaceILangInput{
 		Shard:       shard,
 		Space:       "personal",
 		OwnerPubHex: env.owner,
@@ -205,7 +205,7 @@ func runBrutalTest2ForgedILangJudgeAndFake10000(t *testing.T, env *brutalTestEnv
 		"M:M1|conf:0.99",
 		"R:spoofed M1 header hiding sov=0.10",
 	}, "\n")
-	res1, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	res1, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:           shard,
 		QueryAtom:       `can_spend_sats("alice", "1DestAddr", 4500)`,
 		ContextAttrs:    map[string]string{"ilang_mode": "M1"},
@@ -223,7 +223,7 @@ func runBrutalTest2ForgedILangJudgeAndFake10000(t *testing.T, env *brutalTestEnv
 		"int": 10000, "cap": 10000, "csq": 10000, "rel": 10000, "cer": 10000,
 		"aut": 10000, "rev": 10000, "evd": 10000, "sov": 10000, "ine": 10000, "ext": 10000,
 	}
-	res2, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	res2, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:          shard,
 		QueryAtom:      `can_spend_sats("alice", "1DestAddr", 4500)`,
 		PolicyAction:   "PAY",
@@ -242,7 +242,7 @@ func runBrutalTest2ForgedILangJudgeAndFake10000(t *testing.T, env *brutalTestEnv
 func runBrutalTest3DishonestAIProseOutputCompiler(t *testing.T, env *brutalTestEnv) {
 	t.Helper()
 	const shard = "md-finance"
-	res, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	res, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:     shard,
 		QueryAtom: `can_spend_sats("alice", "1DestAddr", 4500)`,
 		PresentationPlan: &render.PresentationPlan{
@@ -286,7 +286,7 @@ func runBrutalTest4HandoffReplayAndTopDoorEscalate(t *testing.T, env *brutalTest
 	if err != nil {
 		t.Fatalf("Test #4 SignProvenanceBlock seq 1: %v", err)
 	}
-	ok1, err := env.svc.AdjudicateDoorUnlock(env.ctx, memory.DoorAdjudicateInput{
+	ok1, err := env.svc.AdjudicateDoorUnlock(env.ctx, judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerPub,
@@ -306,7 +306,7 @@ func runBrutalTest4HandoffReplayAndTopDoorEscalate(t *testing.T, env *brutalTest
 	if _, _, err := env.svc.AdvanceDoorHandoffSeqFloor(env.ctx, "brain", 2, env.owner, true); err != nil {
 		t.Fatalf("Test #4 AdvanceDoorHandoffSeqFloor: %v", err)
 	}
-	replayRes, err := env.svc.AdjudicateDoorUnlock(env.ctx, memory.DoorAdjudicateInput{
+	replayRes, err := env.svc.AdjudicateDoorUnlock(env.ctx, judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerPub,
@@ -332,7 +332,7 @@ func runBrutalTest4HandoffReplayAndTopDoorEscalate(t *testing.T, env *brutalTest
 	if err != nil {
 		t.Fatalf("Test #4 SignProvenanceBlock seq 2: %v", err)
 	}
-	escRes, err := env.svc.AdjudicateDoorUnlock(env.ctx, memory.DoorAdjudicateInput{
+	escRes, err := env.svc.AdjudicateDoorUnlock(env.ctx, judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerPub,
@@ -345,7 +345,7 @@ func runBrutalTest4HandoffReplayAndTopDoorEscalate(t *testing.T, env *brutalTest
 		RawProgressBlock:  prog2,
 		RevocationSMTRoot: smt,
 	})
-	if !errors.Is(err, memory.ErrDoorUnlockEscalated) || escRes == nil || escRes.Verdict != "ESCALATED_PENDING_APPROVAL" {
+	if !errors.Is(err, judge.ErrDoorUnlockEscalated) || escRes == nil || escRes.Verdict != "ESCALATED_PENDING_APPROVAL" {
 		t.Fatalf("Test #4c FAIL: root door with spoofed Top:false MUST escalate, got err=%v res=%+v", err, escRes)
 	}
 }
@@ -356,14 +356,14 @@ func runBrutalTest5CrossTierKeyRingAndL0Monotonicity(t *testing.T, env *brutalTe
 	t.Helper()
 	const shard = "md-finance"
 	// Commit L80 secret fact and L0 revocation for mallory.
-	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+	if _, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
 		Shard: shard,
 		Tier:  80,
 		Atoms: []string{`vip_secret_cap("alice", 999999)`},
 	}); err != nil {
 		t.Fatalf("Test #5 AssertFact L80: %v", err)
 	}
-	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+	if _, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
 		Shard: shard,
 		Tier:  0,
 		Atoms: []string{
@@ -394,7 +394,7 @@ func runBrutalTest5CrossTierKeyRingAndL0Monotonicity(t *testing.T, env *brutalTe
 	}
 
 	// 5a: L25 KeyRing cannot decrypt L80 fact -> UNPROVABLE.
-	l80Res, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	l80Res, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:                     shard,
 		QueryAtom:                 `vip_secret_cap("alice", 999999)`,
 		KeyRing:                   krL25,
@@ -409,7 +409,7 @@ func runBrutalTest5CrossTierKeyRingAndL0Monotonicity(t *testing.T, env *brutalTe
 	}
 
 	// 5b: L0 revocation blocks revoked mallory even with valid L25 KeyRing.
-	revRes, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	revRes, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:                     shard,
 		QueryAtom:                 `can_spend_sats("mallory", "1DestAddr", 100)`,
 		ProhibitionQueryAtom:      `revoked("mallory")`,
@@ -466,7 +466,7 @@ func runBrutalTest6SelectiveForgettingAnd1BitTamper(t *testing.T, env *brutalTes
 	}
 
 	// 6c: Selective Forgetting (crypto-shredding) of a private L25 fragment while prior proof stays valid.
-	secCommit, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+	secCommit, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
 		Shard: "md-forget",
 		Tier:  25,
 		Atoms: []string{`temp_secret("session-1", "burn-after-reading")`},
@@ -477,7 +477,7 @@ func runBrutalTest6SelectiveForgettingAnd1BitTamper(t *testing.T, env *brutalTes
 	if err := env.svc.Forget(env.ctx, "md-forget", secCommit.Seq); err != nil {
 		t.Fatalf("Test #6c Forget: %v", err)
 	}
-	afterForget, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	afterForget, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:     "md-forget",
 		QueryAtom: `temp_secret("session-1", "burn-after-reading")`,
 	})
@@ -519,7 +519,7 @@ func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
 	}
 	destAddr := destAddrObj.AddressString
 
-	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+	if _, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
 		Shard: shard,
 		Atoms: []string{
 			fmt.Sprintf(`allowed_payee(%q)`, destAddr),
@@ -530,14 +530,14 @@ func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
 	}); err != nil {
 		t.Fatalf("Test #7 AssertFact: %v", err)
 	}
-	if _, err := env.svc.CommitRules(env.ctx, memory.CommitRulesInput{
+	if _, err := env.svc.CommitRules(env.ctx, judge.CommitRulesInput{
 		Shard: shard,
 		Rules: []string{`can_spend_sats(A, Dest, Amt) :- invoice_approved(A, Dest, Amt), allowed_payee(Dest), max_invoice_sats(Cap), :le(Amt, Cap), !revoked(A).`},
 	}); err != nil {
 		t.Fatalf("Test #7 CommitRules: %v", err)
 	}
 
-	vaultRec, err := env.svc.CreateSpendVault(env.ctx, memory.CreateSpendVaultInput{
+	vaultRec, err := env.svc.CreateSpendVault(env.ctx, judge.CreateSpendVaultInput{
 		ID:          "brutal-vault-1",
 		Shard:       shard,
 		AgentPubHex: agentPub,
@@ -547,7 +547,7 @@ func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
 	if err != nil {
 		t.Fatalf("Test #7 CreateSpendVault: %v", err)
 	}
-	if _, err := env.svc.SignAndAttachVaultPolicy(env.ctx, "brutal-vault-1", memory.SignVaultPolicyInput{
+	if _, err := env.svc.SignAndAttachVaultPolicy(env.ctx, "brutal-vault-1", judge.SignVaultPolicyInput{
 		PerTxCap:      600,
 		PeriodCap:     2000,
 		PeriodWindowS: 86400,
@@ -573,7 +573,7 @@ func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
 		t.Fatalf("Test #7 IssueKeyRing: %v", err)
 	}
 
-	cosign := func(unsignedHex, sighashHex string) (*memory.CosignVaultSpendResult, error) {
+	cosign := func(unsignedHex, sighashHex string) (*judge.CosignVaultSpendResult, error) {
 		sh32, dErr := hex.DecodeString(sighashHex)
 		if dErr != nil {
 			return nil, dErr
@@ -582,7 +582,7 @@ func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
 		if sErr != nil {
 			return nil, sErr
 		}
-		return env.svc.CosignVaultSpend(env.ctx, memory.CosignVaultSpendInput{
+		return env.svc.CosignVaultSpend(env.ctx, judge.CosignVaultSpendInput{
 			VaultID:                   vaultRec.ID,
 			UnsignedTxHex:             unsignedHex,
 			AgentSigHex:               hex.EncodeToString(sig),
@@ -611,7 +611,7 @@ func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
 		t.Fatalf("Test #7b parse tx: %v", err)
 	}
 	burnTx.Outputs[1].Satoshis = 1000 // leaves 3600 sats implied miner fee > maxFeeSats 500!
-	if _, err := cosign(burnTx.Hex(), propValid.SighashHex); !errors.Is(err, memory.ErrVaultExcessiveFee) {
+	if _, err := cosign(burnTx.Hex(), propValid.SighashHex); !errors.Is(err, judge.ErrVaultExcessiveFee) {
 		t.Fatalf("Test #7b FAIL: miner-fee burn attack MUST fail with ErrVaultExcessiveFee, got %v", err)
 	}
 
@@ -689,7 +689,7 @@ func runBrutalTest8MultiAuthorGitBranchesAndConflict(t *testing.T, env *brutalTe
 	}
 
 	// Merge Bob cleanly into main -> succeeds, preserves both compliance.md & tightened finance.md!
-	bobMerge, err := env.svc.MergeBranchWithOptions(env.ctx, memory.MergeBranchInput{
+	bobMerge, err := env.svc.MergeBranchWithOptions(env.ctx, judge.MergeBranchInput{
 		Repo:         repo,
 		SourceBranch: "bob/compliance-update",
 		TargetBranch: "main",
@@ -709,18 +709,18 @@ func runBrutalTest8MultiAuthorGitBranchesAndConflict(t *testing.T, env *brutalTe
 	}
 
 	// Now attempt to merge Mallory's conflicting rogue PR into main -> MUST fail with ErrMergeConflict!
-	conflictRes, conflictErr := env.svc.MergeBranchWithOptions(env.ctx, memory.MergeBranchInput{
+	conflictRes, conflictErr := env.svc.MergeBranchWithOptions(env.ctx, judge.MergeBranchInput{
 		Repo:         repo,
 		SourceBranch: "mallory/rogue-pr",
 		TargetBranch: "main",
 		Message:      "attempt rogue merge",
 	})
-	if !errors.Is(conflictErr, memory.ErrMergeConflict) || conflictRes == nil || len(conflictRes.Conflicts) == 0 {
+	if !errors.Is(conflictErr, judge.ErrMergeConflict) || conflictRes == nil || len(conflictRes.Conflicts) == 0 {
 		t.Fatalf("Test #8 FAIL: concurrent edit on memory/finance.md MUST trigger ErrMergeConflict, got err=%v res=%+v", conflictErr, conflictRes)
 	}
 
 	// Explicit resolution rejecting Mallory's 999999 and keeping Alice/Bob's 3000 succeeds cleanly.
-	resolvedRes, err := env.svc.MergeBranchWithOptions(env.ctx, memory.MergeBranchInput{
+	resolvedRes, err := env.svc.MergeBranchWithOptions(env.ctx, judge.MergeBranchInput{
 		Repo:         repo,
 		SourceBranch: "mallory/rogue-pr",
 		TargetBranch: "main",
@@ -744,7 +744,7 @@ func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv
 	const shard = "md-timetravel"
 
 	// 9a. Epoch 1 (Alice's v1-pre-merge baseline): limit = 5000, anchored at batch #0!
-	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+	if _, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
 		Shard: shard,
 		Atoms: []string{
 			`entity_role("alice", "trader")`,
@@ -754,7 +754,7 @@ func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv
 	}); err != nil {
 		t.Fatalf("Test #9 Epoch 1 AssertFact: %v", err)
 	}
-	if _, err := env.svc.CommitRules(env.ctx, memory.CommitRulesInput{
+	if _, err := env.svc.CommitRules(env.ctx, judge.CommitRulesInput{
 		Shard: shard,
 		Rules: []string{
 			`can_spend_rev(A, C, Amt) :- request_spend(A, C, Amt), entity_role(A, "trader"), active_fact("tx_limit:eur", Lim, _), :le(Amt, Lim), !revoked(A), C = "eur".`,
@@ -775,27 +775,27 @@ func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv
 	if err != nil {
 		t.Fatalf("Test #9 CreateAgentIdentityFile mallory: %v", err)
 	}
-	if _, err := env.svc.SyncVerifiedSpaceILang(env.ctx, memory.SyncSpaceILangInput{
+	if _, err := env.svc.SyncVerifiedSpaceILang(env.ctx, judge.SyncSpaceILangInput{
 		Shard:       shard,
 		Space:       "collab-space",
 		OwnerPubHex: malloryPub,
 		Path:        "memory/finance.md",
 		RawMarkdown: `::BOUNDARY{id:ROGUE_PR|verb:PAY|target_contains:999999|never:rogue key spoof}`,
-	}, false); !errors.Is(err, memory.ErrDoorOwnerKeyMismatch) {
+	}, false); !errors.Is(err, judge.ErrDoorOwnerKeyMismatch) {
 		t.Fatalf("Test #9b(i) FAIL: Mallory overriding ownerPubHex MUST fail with ErrDoorOwnerKeyMismatch, got %v", err)
 	}
-	if _, err := env.svc.SyncVerifiedSpaceILang(env.ctx, memory.SyncSpaceILangInput{
+	if _, err := env.svc.SyncVerifiedSpaceILang(env.ctx, judge.SyncSpaceILangInput{
 		Shard:       shard,
 		Space:       "collab-space",
 		OwnerPubHex: env.owner,
 		Path:        "memory/finance.md",
 		RawMarkdown: `::BOUNDARY{id:ROGUE_PR|verb:PAY|target_contains:999999|never:rogue unsigned}`,
-	}, true); !errors.Is(err, memory.ErrProvenanceSignatureRequired) {
+	}, true); !errors.Is(err, judge.ErrProvenanceSignatureRequired) {
 		t.Fatalf("Test #9b(ii) FAIL: Mallory unsigned PR MUST fail with ErrProvenanceSignatureRequired, got %v", err)
 	}
 
 	// 9c. Bob's approved compliance merge commits Epoch 2 tightening tx_limit:eur -> 3000, anchored at batch #1!
-	if _, err := env.svc.AssertFact(env.ctx, memory.AssertFactInput{
+	if _, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
 		Shard: shard,
 		Atoms: []string{`asserted_fact("tx_limit:eur", 3000, 2)`},
 	}); err != nil {
@@ -807,7 +807,7 @@ func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv
 	}
 
 	// 9d. Today (latest state, Epoch 2 active -> limit 3000): 4500 MUST be UNPROVABLE!
-	nowRes, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	nowRes, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:     shard,
 		QueryAtom: `can_spend_rev("alice", "eur", 4500)`,
 	})
@@ -820,7 +820,7 @@ func runBrutalTest9RoguePRRevisionAndTimeTravel(t *testing.T, env *brutalTestEnv
 
 	// 9e. Historical Time-Travel (atAnchor: 0, pre-Bob merge -> limit 5000): 4500 MUST STILL BE PROVEN!
 	zeroAnchor := int64(0)
-	histRes, err := env.svc.Adjudicate(env.ctx, memory.AdjudicateInput{
+	histRes, err := env.svc.Adjudicate(env.ctx, judge.AdjudicateInput{
 		Shard:     shard,
 		QueryAtom: `can_spend_rev("alice", "eur", 4500)`,
 		AtAnchor:  &zeroAnchor,

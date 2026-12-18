@@ -15,7 +15,7 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -30,7 +30,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	svc, pubHex := newRobotJudgeNode(t)
 
 	// 1. Register strict predicate schemas at L0: favourite_phone(person, smartphone) & favourite_car(person, vehicle).
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "catalog", Tier: 0,
 		Atoms: []string{
 			reasoning.FormatPredicateSchemaAtom("favourite_phone", "person", "smartphone"),
@@ -41,7 +41,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	}
 
 	// Valid typed CanonicalAssertion commits cleanly.
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "catalog", Tier: 25,
 		Assertions: []core.CanonicalAssertion{{
 			ID:          "A042",
@@ -58,7 +58,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	}
 
 	// Deterministic schema mismatch: favourite_car(Alice, iPhone 17) where smartphone != vehicle MUST fail closed!
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "catalog", Tier: 25,
 		Assertions: []core.CanonicalAssertion{{
 			ID:          "A043",
@@ -89,7 +89,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 			},
 		}},
 	}
-	resGood, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resGood, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:            "catalog",
 		QueryAtom:        `favourite_phone("Alice", "iPhone 17")`,
 		PresentationPlan: goodPlan,
@@ -113,7 +113,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	}
 
 	// 3. Adversarial LLM PresentationPlan injecting negation ("However, Alice actually hates this:") -> DETERMINISTIC FALLBACK!
-	resEvil, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resEvil, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:     "catalog",
 		QueryAtom: `favourite_phone("Alice", "iPhone 17")`,
 		PresentationPlan: &render.PresentationPlan{

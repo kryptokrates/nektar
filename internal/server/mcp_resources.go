@@ -8,7 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
@@ -27,7 +27,7 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		cc := CallerContextFor(ctx, policy.Principal{})
-		items, err := tb.mem.Recall(ctx, memory.RecallInput{Memory: "welcome", Limit: 20, Principal: cc.Principal, DisallowPrivate: !cc.IsOperator, DisallowBorg: cc.DisallowBorg})
+		items, err := tb.mem.Recall(ctx, judge.RecallInput{Memory: "welcome", Limit: 20, Principal: cc.Principal, DisallowPrivate: !cc.IsOperator, DisallowBorg: cc.DisallowBorg})
 		if err != nil {
 			return nil, err
 		}

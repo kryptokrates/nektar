@@ -18,7 +18,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
@@ -33,7 +33,7 @@ func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,21 +46,21 @@ func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
 	t.Cleanup(func() { app.Close() })
 
 	// Seed a Law Book with Tier 0 prohibition, Tier 25 rule, and Tier 80 secret.
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "clinic-test",
 		Tier:  80,
 		Atoms: []string{`secret_margin("drug_x", "2.50_CHF")`},
 	}); err != nil {
 		t.Fatalf("AssertFact tier 80: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "clinic-test",
 		Tier:  0,
 		Rules: []string{`verboten(P, "drug_x") :- input_patient(P, Age), :lt(Age, 18).`},
 	}); err != nil {
 		t.Fatalf("CommitRules tier 0: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "clinic-test",
 		Tier:  25,
 		Rules: []string{`erlaubt(P, "drug_x") :- input_patient(P, Age), :ge(Age, 18), !verboten(P, "drug_x").`},
@@ -117,7 +117,7 @@ func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
 	if strings.Contains(tc.Text, "2.50_CHF") || strings.Contains(tc.Text, "secret_margin") {
 		t.Fatalf("Tier 80 secret leaked into maxTier=25 ledger(schema): %s", tc.Text)
 	}
-	var sc memory.LawBookSchema
+	var sc judge.LawBookSchema
 	if err := json.Unmarshal([]byte(tc.Text), &sc); err != nil {
 		t.Fatalf("unmarshal schema: %v (raw=%s)", err, tc.Text)
 	}
@@ -314,20 +314,20 @@ func TestMCPVerifyLawBookZipPathOfflineAndTamper(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mem.Close() })
 
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "pilot-zip",
 		Tier:  0,
 		Atoms: []string{`certified_pilot("lara")`},
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "pilot-zip",
 		Tier:  25,
 		Rules: []string{`can_fly(P) :- certified_pilot(P).`},
@@ -394,7 +394,7 @@ func TestDeployRulebookNonFatalAnchorFailureAndAsyncMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

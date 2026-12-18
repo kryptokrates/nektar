@@ -28,11 +28,14 @@ var packageLayer = map[string]int{
 	"render":      1,
 	"spendpolicy": 1,
 
-	// Layer 2: offline single-engine Robot Judge receipt & Law Book verifier (compiled to verifycore.wasm).
+	// Layer 2: offline single-engine verifier & decoupled L1 automaton/vault/offer domain packages.
 	"verifycore": 2,
+	"automaton":  2,
+	"vault":      2,
+	"offers":     2,
 
 	// Layer 3: Robot Judge domain service wrapping nektar-core/memengine.
-	"memory": 3,
+	"judge": 3,
 
 	// Layer 4: Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105).
 	"verdictstore": 4,
@@ -187,7 +190,7 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 				}
 			}
 			// Glass Wall invariant: formal logic, policy, render, capmanifest, spendpolicy, ilangpack, and offline verifycore packages must never make outbound HTTP calls.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "spendpolicy" || pkg == "ilangpack") && p == "net/http" {
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "spendpolicy" || pkg == "ilangpack" || pkg == "automaton" || pkg == "vault" || pkg == "offers") && p == "net/http" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal/offline core internal/%s", relPath, pkg)
 			}
 			if pkg == "verifycore" && (p == "github.com/lightwebinc/bdns" || strings.HasPrefix(p, "github.com/lightwebinc/bdns/")) {
@@ -301,19 +304,7 @@ func TestArchFileSizeRatchet(t *testing.T) {
 		hardMaxProdLines    = 1200
 		defaultMaxProdLines = 750
 	)
-	legacyFileLineCeilings := map[string]int{
-		"cmd/nektar/gate_cmd.go":                   783,
-		"internal/memory/audit_bundle.go":          812,
-		"internal/memory/keyring_eval.go":          870,
-		"internal/memory/lawbook.go":               1009,
-		"internal/memory/service_judge_law.go":     817,
-		"internal/memory/spend_vault.go":           982,
-		"internal/server/mcp_bridge.go":            1004,
-		"internal/server/tools_registry_doctor.go": 879,
-		"internal/spendpolicy/allowance.go":        1106,
-		"internal/spendpolicy/policy_record.go":    879,
-		"internal/verifycore/lawbook_zip.go":       827,
-	}
+	legacyFileLineCeilings := map[string]int{}
 
 	seen := make(map[string]bool, len(legacyFileLineCeilings))
 	walkProdGoFiles(t, []string{"internal", "cmd", "pkg", "examples"}, func(relPath string, _ *ast.File) {

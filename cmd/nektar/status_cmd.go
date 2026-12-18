@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -22,7 +22,7 @@ func resolveMemoryDataDir(dataDirFlag, netFlag string) string {
 	return defaultDataDirForNetwork(resolveEffectiveNetworkForDir(netFlag, dataDirFlag))
 }
 
-func openMemoryNode(ctx context.Context, netName, dataDir string) (*memory.Service, func(), error) {
+func openMemoryNode(ctx context.Context, netName, dataDir string) (*judge.Service, func(), error) {
 	rt, err := openRuntime(ctx, netName, dataDir, DefaultLocalPort)
 	if err != nil {
 		return nil, nil, err

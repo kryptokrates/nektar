@@ -18,7 +18,7 @@ import (
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -56,7 +56,7 @@ func TestLoad02_BatchAnchorRotateAndAuditBundleStorm(t *testing.T) {
 			shard := fmt.Sprintf("audit-shard-%02d", shardIdx)
 			for i := range 50 {
 				start := time.Now()
-				_, err := node.Mem.Remember(ctx, memory.RememberInput{
+				_, err := node.Mem.Remember(ctx, judge.RememberInput{
 					Shard:     shard,
 					Path:      fmt.Sprintf("records/%03d.md", i),
 					Text:      fmt.Sprintf("Audit factory record shard=%d seq=%d policy=v0.1.0 threshold=%d sats verified.", shardIdx, i+1, (i+1)*100),
@@ -156,7 +156,7 @@ func TestLoad02_BatchAnchorRotateAndAuditBundleStorm(t *testing.T) {
 
 	// 5. Export 200 standalone `.receipt.json` AuditBundles (20 per shard, mixing public & CLKA private).
 	exportRec := NewLatencyRecorder("export_200_audit_bundles")
-	bundles := make([]*memory.AuditBundle, 200)
+	bundles := make([]*judge.AuditBundle, 200)
 	var expErrs atomic.Int64
 	var eWG sync.WaitGroup
 	for s := range 10 {
@@ -167,7 +167,7 @@ func TestLoad02_BatchAnchorRotateAndAuditBundleStorm(t *testing.T) {
 			for i := range 20 {
 				seq := int64(i + 1)
 				start := time.Now()
-				ga, gErr := node.Mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+				ga, gErr := node.Mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 					Claims: []reasoning.Claim{{
 						Text:  fmt.Sprintf("Audit factory record shard=%d seq=%d policy=v0.1.0 threshold=%d sats verified.", shardIdx, i+1, (i+1)*100),
 						Cites: []reasoning.FragmentRef{{Shard: shard, Seq: seq}},
@@ -179,7 +179,7 @@ func TestLoad02_BatchAnchorRotateAndAuditBundleStorm(t *testing.T) {
 					exportRec.Record(time.Since(start), gErr)
 					continue
 				}
-				b, bErr := node.Mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, memory.ExportAuditOptions{
+				b, bErr := node.Mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, judge.ExportAuditOptions{
 					AllowUnanchored: true,
 				})
 				exportRec.Record(time.Since(start), bErr)
@@ -213,7 +213,7 @@ func TestLoad02_BatchAnchorRotateAndAuditBundleStorm(t *testing.T) {
 			for idx := range jobs {
 				b := bundles[idx]
 				start := time.Now()
-				vr, err := memory.VerifyAuditBundle(ctx, b, memory.AuditVerifyOptions{
+				vr, err := judge.VerifyAuditBundle(ctx, b, judge.AuditVerifyOptions{
 					Tracker:         tracker,
 					AllowUnanchored: true,
 					ExpectedNetwork: "testnet",

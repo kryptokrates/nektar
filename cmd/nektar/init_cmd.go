@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
 )
@@ -71,9 +71,9 @@ func cmdInit(args []string) error {
 	}
 
 	// Ensure at least one welcome fragment exists so offline receipt self-verification works immediately.
-	recalled, rErr := rt.mem.Recall(ctx, memory.RecallInput{Shard: "welcome", Limit: 1, AllowUnanchoredDraft: true})
+	recalled, rErr := rt.mem.Recall(ctx, judge.RecallInput{Shard: "welcome", Limit: 1, AllowUnanchoredDraft: true})
 	if rErr != nil || len(recalled) == 0 {
-		if _, wErr := rt.mem.Remember(ctx, memory.RememberInput{
+		if _, wErr := rt.mem.Remember(ctx, judge.RememberInput{
 			Shard:     "welcome",
 			Path:      "README.md",
 			Text:      "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",
@@ -83,7 +83,7 @@ func cmdInit(args []string) error {
 		}); wErr != nil {
 			return fmt.Errorf("seed welcome memory: %w", wErr)
 		}
-		recalled, rErr = rt.mem.Recall(ctx, memory.RecallInput{Shard: "welcome", Limit: 1, AllowUnanchoredDraft: true})
+		recalled, rErr = rt.mem.Recall(ctx, judge.RecallInput{Shard: "welcome", Limit: 1, AllowUnanchoredDraft: true})
 	}
 
 	// Offline local nektarr1.* receipt self-verification (<10ms).
@@ -91,7 +91,7 @@ func cmdInit(args []string) error {
 	receiptOK := false
 	if rErr == nil && len(recalled) > 0 {
 		first := recalled[0]
-		if ga, gErr := rt.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+		if ga, gErr := rt.mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 			Claims: []reasoning.Claim{{
 				Text:   first.Text,
 				Cites:  []reasoning.FragmentRef{{Shard: first.Shard, Seq: first.Seq}},

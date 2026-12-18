@@ -7,7 +7,7 @@ import (
 	"time"
 
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestLocalDirtyAnchorFlusherBatchesWithoutWorkflowClient(t *testing.T) {
@@ -27,13 +27,13 @@ func TestLocalDirtyAnchorFlusherBatchesWithoutWorkflowClient(t *testing.T) {
 	defer stopHooks()
 
 	// Write two unanchored fragments into "audit-ops" -> both should be batched into 1 anchor tx automatically.
-	if _, err := rt.mem.Remember(ctx, memory.RememberInput{
+	if _, err := rt.mem.Remember(ctx, judge.RememberInput{
 		Shard: "audit-ops",
 		Text:  "Ticket #101 escalated to Tier 2 at 12:00Z",
 	}); err != nil {
 		t.Fatalf("Remember(1): %v", err)
 	}
-	if _, err := rt.mem.Remember(ctx, memory.RememberInput{
+	if _, err := rt.mem.Remember(ctx, judge.RememberInput{
 		Shard: "audit-ops",
 		Text:  "Ticket #102 resolved under SLA v4",
 	}); err != nil {
@@ -124,14 +124,14 @@ func TestLocalDirtyAnchorFlusherAnchorsLawBookFactsAndRules(t *testing.T) {
 	stopHooks := attachLocalAnchorFlusher(ctx, rt)
 	defer stopHooks()
 
-	if _, err := rt.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := rt.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "cousine-geschenk",
 		Atoms: []string{`budget("lina", 200)`},
 		Tier:  25,
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := rt.mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := rt.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "cousine-geschenk",
 		Rules: []string{`ok_budget(P) :- budget(P, 200).`},
 		Tier:  25,

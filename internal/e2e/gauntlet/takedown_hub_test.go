@@ -16,7 +16,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -115,7 +115,7 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 		require.Greater(t, submitted, 0)
 	}
 
-	goodRem, err := sellerGood.mem.Remember(ctx, memory.RememberInput{
+	goodRem, err := sellerGood.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "good/capsule",
 		Text:       "Clean verifiable European energy grid research capsule.",
 		Source:     "gauntlet",
@@ -129,7 +129,7 @@ func TestGauntlet5_DualHubGASPSyncAndEUTakedownWithoutResurrection(t *testing.T)
 	require.NotEmpty(t, goodEvs)
 	goodCount := len(goodEvs)
 
-	badRem, err := sellerBad.mem.Remember(ctx, memory.RememberInput{
+	badRem, err := sellerBad.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "illegal/capsule",
 		Text:       "Compromised abusive payload subject to EU DSA takedown notice.",
 		Source:     "gauntlet",

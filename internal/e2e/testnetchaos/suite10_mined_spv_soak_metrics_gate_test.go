@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -69,19 +69,19 @@ func TestTestnetChaos10_RealMinedSPVGateSoakMetricsAndMainnetReadiness(t *testin
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			_, _ = soakNode.Mem.Remember(ctx, memory.RememberInput{
+			_, _ = soakNode.Mem.Remember(ctx, judge.RememberInput{
 				Shard:  "s10-soak",
 				Text:   fmt.Sprintf("sustained chaos soak fragment #%d verifying WAL bounds and Prometheus telemetry", idx),
 				Public: true,
 			})
-			_, _ = soakNode.Mem.Recall(ctx, memory.RecallInput{Shard: "s10-soak", Query: "Prometheus telemetry", Limit: 3})
+			_, _ = soakNode.Mem.Recall(ctx, judge.RecallInput{Shard: "s10-soak", Query: "Prometheus telemetry", Limit: 3})
 		}(i)
 	}
 	wg.Wait()
 
 	// Ensure at least 1 early Testnet3 anchor tx exists even if Suite 10 is invoked standalone!
 	if len(h.WatchlistSnapshot()) == 0 {
-		remRes, rErr := soakNode.Mem.Remember(ctx, memory.RememberInput{
+		remRes, rErr := soakNode.Mem.Remember(ctx, judge.RememberInput{
 			Shard:      "s10-soak",
 			Path:       "anchor/gate.md",
 			Text:       "Suite 10 standalone Testnet3 mined-block SPV verification anchor.",
@@ -287,7 +287,7 @@ func verifyReconciledAnchorOnDisk(t *testing.T, ctx context.Context, item MinedW
 		return
 	}
 	defer func() { _ = port.Close() }()
-	mem, err := memory.New(db, port, nil, nil, memory.Config{})
+	mem, err := judge.New(db, port, nil, nil, judge.Config{})
 	if err != nil {
 		return
 	}

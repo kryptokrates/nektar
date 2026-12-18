@@ -10,7 +10,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 )
@@ -27,7 +27,7 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{
 		VerifyBaseURL: "http://127.0.0.1:18420/v1/verify",
 	})
 	if err != nil {
@@ -35,7 +35,7 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 	}
 
 	// Save a private fragment containing an XSS probe payload.
-	f1, err := mem.Remember(ctx, memory.RememberInput{
+	f1, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "sec",
 		Path:  "notes/xss.md",
 		Text:  "Secret port 5439 <script>alert(1)</script> configured.",
@@ -48,7 +48,7 @@ func TestVerifyInspectorHTMLAndXSSAndAuthRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ga, err := mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Secret port 5439 <script>alert(1)</script> configured.",
 			Cites: []reasoning.FragmentRef{{Shard: "sec", Seq: f1.Seq}},

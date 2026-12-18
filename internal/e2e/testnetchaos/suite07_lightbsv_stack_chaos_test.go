@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 // TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg hammers every LightBSV module on Testnet3:
@@ -50,7 +50,7 @@ func TestTestnetChaos07_LightBSVStackBstore50KiBBwebBfingerBsecretBorg(t *testin
 
 	// 2. Real >50 KiB Capsule staged via Hub bstore (`POST /chirp/v1/uploads` -> `GET /chirp/v1/{root}/objects/{obj}`)!
 	large52KiB := generateDeterministic52KiBText()
-	if _, err := seller.Mem.Remember(ctx, memory.RememberInput{
+	if _, err := seller.Mem.Remember(ctx, judge.RememberInput{
 		Shard:      "s07-big52k",
 		Path:       "SPEC-52K.md",
 		Text:       large52KiB,

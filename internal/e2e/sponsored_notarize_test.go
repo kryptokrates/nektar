@@ -15,7 +15,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -105,7 +105,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 		t.Fatalf("expected 400 Bad Request when smuggling unknown fields to Hub, got %d", smuggleResp.StatusCode)
 	}
 
-	userMem, err := memory.New(userDB, userPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	userMem, err := judge.New(userDB, userPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 
 	// 4. Commit a 0x02 Execution Trace + a 0x01 Note citing that trace in "project/apollo" on the 0-sat laptop.
 	const space = "project/apollo"
-	trRes, err := userMem.AppendTrace(ctx, memory.AppendTraceInput{
+	trRes, err := userMem.AppendTrace(ctx, judge.AppendTraceInput{
 		Space:        space,
 		SessionID:    "sess-zero-sat",
 		Client:       "dock:claude",
@@ -128,7 +128,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 	if err != nil {
 		t.Fatalf("AppendTrace: %v", err)
 	}
-	noteRes, err := userMem.Remember(ctx, memory.RememberInput{
+	noteRes, err := userMem.Remember(ctx, judge.RememberInput{
 		Shard:          space,
 		Text:           "Apollo daemon listens on loopback port 18420 by default.",
 		Level:          25,
@@ -149,7 +149,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 	}
 
 	// 6. GroundedAnswer + ExportAuditBundle -> verify offline against real ChainTracker headers (`OfflineStructural: false`)!
-	ga, err := userMem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := userMem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Apollo daemon listens on loopback port 18420 by default.",
 			Cites: []reasoning.FragmentRef{{Shard: space, Seq: noteRes.Seq}},
@@ -159,7 +159,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 		t.Fatalf("GroundedAnswer failed on sponsored-notarized note: %+v err=%v", ga, err)
 	}
 
-	bundle, err := userMem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, memory.ExportAuditOptions{})
+	bundle, err := userMem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, judge.ExportAuditOptions{})
 	if err != nil {
 		t.Fatalf("ExportAuditBundleWithOpts: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestZeroWalletSponsoredNotarizationEndToEndWithTracesAndReceiptBundle(t *te
 	if err := userPort.FundTestChainCoins(ctx); err != nil {
 		t.Fatalf("FundTestChainCoins: %v", err)
 	}
-	if _, err := userMem.Remember(ctx, memory.RememberInput{
+	if _, err := userMem.Remember(ctx, judge.RememberInput{
 		Shard: space,
 		Text:  "Funded follow-up note anchored directly on BSV.",
 		Level: 25,

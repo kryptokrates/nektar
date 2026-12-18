@@ -16,7 +16,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -32,7 +32,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		`::FACT{key:tx_limit:eur|value:5000|epoch:1}`,
 		`::FACT{atom:spend_request("agent-1", "1DestAddr", 4000)}`,
 	}, "\n")
-	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/facts", memory.AssertFactInput{
+	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/facts", judge.AssertFactInput{
 		Tier:        25,
 		ILangSource: ilangFacts,
 	})
@@ -100,7 +100,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		"::ILANG::v5.0",
 		`[PAY:@DEST|role="trader",max_sats=5000,!revoked] => [ALLOW]`,
 	}, "\n")
-	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/rules", memory.CommitRulesInput{
+	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/rules", judge.CommitRulesInput{
 		Tier:        25,
 		ILangSource: ilangRules,
 	})
@@ -114,7 +114,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		"aut": 9000, "rev": 9000, "evd": 9000, "sov": 9500, "ine": 9000, "ext": 9000,
 	}, 9500, "routine authorized trader payout")
 
-	code, raw = doReq(http.MethodPost, "/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = doReq(http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend_sats("agent-1", "1DestAddr", 4000)`,
 		ILangJudgeBlock: validM1Block,
@@ -122,7 +122,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("adjudicate M1 HTTP %d: %s", code, raw)
 	}
-	var m1Res memory.AdjudicateResult
+	var m1Res judge.AdjudicateResult
 	if err := json.Unmarshal(raw, &m1Res); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	if spErr != nil {
 		t.Fatal(spErr)
 	}
-	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/sync-ilang", memory.SyncSpaceILangInput{
+	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/sync-ilang", judge.SyncSpaceILangInput{
 		Space:       "personal",
 		OwnerPubHex: ownerPubHex,
 		Path:        "soul/soul.md",
@@ -174,7 +174,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	}
 	blk.SigHex = hex.EncodeToString(sigDER)
 	signedSoulMD := core.FormatProvenanceBlock(blk)
-	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/sync-ilang", memory.SyncSpaceILangInput{
+	code, raw = doReq(http.MethodPost, "/v1/lawbook/finance/sync-ilang", judge.SyncSpaceILangInput{
 		Space:       "personal",
 		OwnerPubHex: ownerPubHex,
 		Path:        "soul/soul.md",
@@ -191,7 +191,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		"M:M1|conf:0.99",
 		"R:forged M1 header",
 	}, "\n")
-	code, raw = doReq(http.MethodPost, "/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = doReq(http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend_sats("agent-1", "1DestAddr", 4000)`,
 		ContextAttrs:    map[string]string{"ilang_mode": "M1"},
@@ -200,7 +200,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("adjudicate forged block HTTP %d: %s", code, raw)
 	}
-	var forgedRes memory.AdjudicateResult
+	var forgedRes judge.AdjudicateResult
 	_ = json.Unmarshal(raw, &forgedRes)
 	if forgedRes.Verdict != "DENIED" || !forgedRes.ILangForged || forgedRes.ILangEscalated {
 		t.Fatalf("expected forged ::JUDGE block to clamp fail-closed to DENIED without escalation, got %+v", forgedRes)
@@ -213,7 +213,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 		"aut": 9000, "rev": 9000, "evd": 9000, "sov": 9000, "ine": 9000, "ext": 9000,
 	}, 7500, "missing invoice confirmation")
 
-	code, raw = doReq(http.MethodPost, "/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = doReq(http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend_sats("agent-1", "1DestAddr", 4000)`,
 		ILangJudgeBlock: m5Block,
@@ -221,7 +221,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("adjudicate M5 HTTP %d: %s", code, raw)
 	}
-	var m5HoldRes memory.AdjudicateResult
+	var m5HoldRes judge.AdjudicateResult
 	_ = json.Unmarshal(raw, &m5HoldRes)
 	if m5HoldRes.Verdict != "DENIED" || !m5HoldRes.ILangEscalated || m5HoldRes.EscalationID == "" {
 		t.Fatalf("expected M5 to hold in Attended ESCALATE queue, got %+v", m5HoldRes)
@@ -241,14 +241,14 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("decide M5 escalation HTTP %d: %s", code, raw)
 	}
-	var decRes memory.EscalationDecisionResult
+	var decRes judge.EscalationDecisionResult
 	_ = json.Unmarshal(raw, &decRes)
 	if decRes.Status != "approved_executed" {
 		t.Fatalf("expected approved_executed on Check-1 Re-Entry, got %+v", decRes)
 	}
 
 	// Single-use retry now derives PROVEN, and a second retry without re-approval holds again!
-	code, raw = doReq(http.MethodPost, "/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = doReq(http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend_sats("agent-1", "1DestAddr", 4000)`,
 		ILangJudgeBlock: m5Block,
@@ -256,13 +256,13 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("retry M5 after approval HTTP %d: %s", code, raw)
 	}
-	var m5ApprovedRes memory.AdjudicateResult
+	var m5ApprovedRes judge.AdjudicateResult
 	_ = json.Unmarshal(raw, &m5ApprovedRes)
 	if m5ApprovedRes.Verdict != "PROVEN" {
 		t.Fatalf("expected single-use approved M5 retry to derive PROVEN, got %+v", m5ApprovedRes)
 	}
 
-	code, raw = doReq(http.MethodPost, "/v1/adjudicate", memory.AdjudicateInput{
+	code, raw = doReq(http.MethodPost, "/v1/adjudicate", judge.AdjudicateInput{
 		Shard:           "finance",
 		QueryAtom:       `can_spend_sats("agent-1", "1DestAddr", 4000)`,
 		ILangJudgeBlock: m5Block,
@@ -270,7 +270,7 @@ func TestILangCoreCompilerPacksForgedJudgeAndAttendedEscalate(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("second M5 retry HTTP %d: %s", code, raw)
 	}
-	var m5SecondRetry memory.AdjudicateResult
+	var m5SecondRetry judge.AdjudicateResult
 	_ = json.Unmarshal(raw, &m5SecondRetry)
 	if m5SecondRetry.Verdict != "DENIED" || !m5SecondRetry.ILangEscalated {
 		t.Fatalf("expected consumed single-use waiver to re-hold on second retry, got %+v", m5SecondRetry)

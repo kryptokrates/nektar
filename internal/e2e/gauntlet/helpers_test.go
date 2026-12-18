@@ -17,7 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
@@ -26,7 +26,7 @@ import (
 type gauntletNode struct {
 	name    string
 	dataDir string
-	mem     *memory.Service
+	mem     *judge.Service
 	disc    *discovery.Service
 	app     *server.App
 	ts      *httptest.Server
@@ -73,7 +73,7 @@ func openGauntletNode(t *testing.T, ctx context.Context, opts gauntletNodeOpts) 
 	if objs == nil {
 		objs = bstack.NewMemoryObjectStore()
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), objs, judge.Config{})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mem.Close() })
 

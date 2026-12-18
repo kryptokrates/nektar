@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -78,13 +78,13 @@ func TestRealBstoreProvider50KiBNATCapsuleAndBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), objs, judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = mem.Close() })
 
-	if _, err := mem.Remember(ctx, memory.RememberInput{
+	if _, err := mem.Remember(ctx, judge.RememberInput{
 		Shard: "caps/big50k", Path: "SPEC.md", Text: large50KiB, Public: true, Distilled: true, AutoAnchor: true,
 	}); err != nil {
 		t.Fatal(err)

@@ -13,7 +13,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 const defaultReconcileEpochHorizon uint64 = 10000
@@ -113,7 +113,7 @@ func sameLoopbackOrigin(a, b string) bool {
 
 func reconcileLocalAgentCredentialsInDir(
 	ctx context.Context,
-	mem *memory.Service,
+	mem *judge.Service,
 	credsDir, listenURL, hermesLedgerHint string,
 ) int {
 	if mem == nil || mem.Chain() == nil || !core.IsLoopbackEndpointURL(listenURL) {
@@ -143,7 +143,7 @@ func reconcileLocalAgentCredentialsInDir(
 
 func reconcileSingleCredentialFile(
 	ctx context.Context,
-	mem *memory.Service,
+	mem *judge.Service,
 	credPath, listenURL, activeIssuer, hermesLedgerHint string,
 ) bool {
 	raw, err := os.ReadFile(filepath.Clean(credPath)) //nolint:gosec // scanned from operator credsDir
@@ -194,7 +194,7 @@ func reconcileSingleCredentialFile(
 }
 
 func planCredentialReconcileGrants(
-	mem *memory.Service,
+	mem *judge.Service,
 	credPath string,
 	bundle *AgentCredentialBundle,
 	activeIssuer, hermesLedgerHint string,
@@ -251,7 +251,7 @@ func planCredentialReconcileGrants(
 	return reqs, targetShard, strings.Join(reasons, "+")
 }
 
-func isHermesCredRealignNeeded(mem *memory.Service, credPath, credShard, hermesLedgerHint string) bool {
+func isHermesCredRealignNeeded(mem *judge.Service, credPath, credShard, hermesLedgerHint string) bool {
 	if !strings.EqualFold(filepath.Base(credPath), "hermes.cred.json") {
 		return false
 	}
@@ -262,7 +262,7 @@ func isHermesCredRealignNeeded(mem *memory.Service, credPath, credShard, hermesL
 	return !shardHasLocalPolicyOrFacts(mem, credShard) && shardHasLocalPolicyOrFacts(mem, hint)
 }
 
-func shardHasLocalPolicyOrFacts(mem *memory.Service, shard string) bool {
+func shardHasLocalPolicyOrFacts(mem *judge.Service, shard string) bool {
 	if mem == nil || strings.TrimSpace(shard) == "" {
 		return false
 	}
@@ -273,7 +273,7 @@ func shardHasLocalPolicyOrFacts(mem *memory.Service, shard string) bool {
 	return st.FactCount > 0 || st.RuleCount > 0 || strings.Trim(st.PolicyRoot, "0") != ""
 }
 
-func currentShardEpoch(mem *memory.Service, shard string) uint64 {
+func currentShardEpoch(mem *judge.Service, shard string) uint64 {
 	if mem == nil || mem.Lattice() == nil {
 		return 1
 	}

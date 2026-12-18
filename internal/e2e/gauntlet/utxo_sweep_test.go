@@ -12,7 +12,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 // TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep executes Scenario 3 of the Mainnet Chaos Gauntlet:
@@ -68,7 +68,7 @@ func TestGauntlet3_UTXOFragmentationConsolidationAnd100PercentCashOutSweep(t *te
 	require.NoError(t, err)
 
 	// Warm live `nk\x02` PushDrop carrier postage slots + anchor a memory on Seller!
-	_, err = seller.mem.Remember(ctx, memory.RememberInput{
+	_, err = seller.mem.Remember(ctx, judge.RememberInput{
 		Shard:      "gauntlet/capsule",
 		Text:       "Mainnet UTXO consolidation and 100% cash-out verification capsule.",
 		Source:     "gauntlet",

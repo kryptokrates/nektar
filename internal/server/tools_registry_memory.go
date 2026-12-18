@@ -12,7 +12,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -76,7 +76,7 @@ func (tb *Toolbox) ExecAuthorize(ctx context.Context, in AuthorizeToolInput) (ma
 	if in.Resource.Shard != "" {
 		shards = []string{in.Resource.Shard}
 	}
-	if dt, dErr := tb.mem.RecordDecision(ctx, memory.DecisionInput{
+	if dt, dErr := tb.mem.RecordDecision(ctx, judge.DecisionInput{
 		Action:     "authorize:" + in.Action,
 		Shards:     shards,
 		InputBytes: rawIn,
@@ -222,7 +222,7 @@ func (tb *Toolbox) ExecProvisionClearance(ctx context.Context, in ProvisionClear
 	if shard == "" {
 		shard = "default"
 	}
-	if err := memory.ValidateShardName(shard, false); err != nil {
+	if err := judge.ValidateShardName(shard, false); err != nil {
 		return nil, err
 	}
 	if len(in.DomainEdges) > 0 {
@@ -270,7 +270,7 @@ func (tb *Toolbox) ExecRotateLattice(ctx context.Context, in RotateLatticeInput)
 	if shard == "" {
 		shard = "default"
 	}
-	if err := memory.ValidateShardName(shard, false); err != nil {
+	if err := judge.ValidateShardName(shard, false); err != nil {
 		return nil, err
 	}
 	ep, err := tb.mem.Lattice().RotateEpoch(shard)

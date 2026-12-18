@@ -1,0 +1,678 @@
+package judge
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"codeberg.org/TauCeti/mangle-go/ast"
+
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/ilangcore"
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/render"
+	"github.com/kryptokrates/nektar/internal/verifycore"
+)
+
+// Sentinel errors for self-sovereign capability-credential enforcement ("Capability, Not Accounts").
+var (
+	ErrCredentialRequired = errors.New("ERR_CREDENTIAL_REQUIRED: non-operator adjudication requires an explicit signed KeyRing credential")
+	ErrCredentialRevoked  = errors.New("ERR_CREDENTIAL_REVOKED: agent identity or Access Pass has been revoked")
+)
+
+// AdjudicateInput specifies a formal, zero-LLM Robot Judge adjudication request.
+type AdjudicateInput struct {
+	Shard                     string                   `json:"shard"`
+	QueryAtom                 string                   `json:"queryAtom"`
+	ProhibitionQueryAtom      string                   `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts                []string                 `json:"queryFacts,omitempty"` // Ephemeral caller-supplied ground input facts (strictly input_*/req_*/case_*; zero persistence)
+	KeyRing                   *lattice.KeyRing         `json:"keyRing,omitempty"`
+	MaxTier                   *int                     `json:"maxTier,omitempty"` // Operator-only GGM tier ceiling (0..100); rejected fail-closed for delegated agents
+	SimulatePassID            string                   `json:"simulatePassId,omitempty"`
+	AtAnchor                  *int64                   `json:"atAnchor,omitempty"`
+	PolicyPrincipal           *policy.Principal        `json:"policyPrincipal,omitempty"`
+	PolicyAction              string                   `json:"policyAction,omitempty"`
+	PolicyResource            *policy.Resource         `json:"policyResource,omitempty"`
+	ContextAttrs              map[string]string        `json:"contextAttrs,omitempty"`
+	ILangJudgeBlock           string                   `json:"ilangJudgeBlock,omitempty"`
+	ILangVectorBPS            map[string]int64         `json:"ilangVectorBps,omitempty"`
+	PresentationPlan          *render.PresentationPlan `json:"presentationPlan,omitempty"`
+	Delegations               []reasoning.Delegation   `json:"delegations,omitempty"`
+	ConsensusTimeMS           int64                    `json:"consensusTimeMs,omitempty"`
+	MaxDisclosedTier          *int                     `json:"maxDisclosedTier,omitempty"`
+	ExportBundle              *bool                    `json:"exportBundle,omitempty"`
+	Anchor                    bool                     `json:"anchor,omitempty"`
+	RequireExplicitKeyRing    bool                     `json:"-"` // server-enforced for non-operator callers
+	AuthenticatedCallerPubHex string                   `json:"-"` // server-verified BRC-104 peer pubkey for holder-of-key binding
+	ZeroRetention             bool                     `json:"-"` // server-enforced for external paid BRC-105 callers: detached Seq=0 verdict, zero plaintext SQLite persistence
+	PaidTxID                  string                   `json:"-"` // server-attached BRC-105 payment txid for hash-only meter audit
+	PaidSats                  uint64                   `json:"-"` // server-attached BRC-105 paid satoshis for hash-only meter audit
+	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
+	approvedEscalationID      string                   `json:"-"` // internal server-only escalation audit tag (never deserialized from JSON)
+}
+
+// AdjudicateResult is the deterministic output of the Robot Judge: strictly PROVEN, DENIED, or UNPROVABLE.
+type AdjudicateResult struct {
+	Verdict              core.AdjudicationVerdict    `json:"verdict"`
+	QueryAtom            string                      `json:"queryAtom"`
+	Shard                string                      `json:"shard"`
+	ReceiptToken         string                      `json:"receiptToken"`
+	VerifyURL            string                      `json:"verifyUrl,omitempty"`
+	ReceiptVerifiedLocal bool                        `json:"receiptVerifiedLocal,omitempty"`
+	AnchorStatus         string                      `json:"anchorStatus,omitempty"` // "amber" (local/unmined) | "green" (mined anchor)
+	Finality             string                      `json:"finality,omitempty"`     // "local_signed" | "mempool_accepted" | "block_settled"
+	DiagnosticHint       string                      `json:"diagnosticHint,omitempty"`
+	ProofToken           string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
+	ProofTokenError      string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
+	AttestationOnly      bool                        `json:"attestationOnly,omitempty"`
+	HonestyNote          string                      `json:"honestyNote,omitempty"`
+	TruthNote            string                      `json:"truthNote"`
+	AtAnchor             int64                       `json:"atAnchor"`
+	DerivedTier          int                         `json:"derivedTier"`
+	PartiallyRedacted    bool                        `json:"partiallyRedacted,omitempty"`
+	Proof                *reasoning.DerivationStep   `json:"proof,omitempty"`
+	DerivationDigest     string                      `json:"derivationDigest"`
+	Transition           core.AdjudicationTransition `json:"transition"`
+	ABoxRoot             string                      `json:"aboxRoot"`
+	RulesRoot            string                      `json:"rulesRoot"`
+	PolicyRoot           string                      `json:"policyRoot,omitempty"`
+	ClearanceRoot        string                      `json:"clearanceRoot"`
+	PolicyProof          *policy.PolicyDAGProof      `json:"policyProof,omitempty"`
+	AuthzReceipt         *policy.DecisionReceipt     `json:"authzReceipt,omitempty"`
+	CausalityTrail       []string                    `json:"causalityTrail,omitempty"`
+	ProvenAssertions     []core.CanonicalAssertion   `json:"provenAssertions,omitempty"`
+	CompiledOutput       *render.CompiledOutput      `json:"compiledOutput,omitempty"`
+	ILangVerdict         *ilangcore.FV5Verdict       `json:"ilangVerdict,omitempty"`
+	ILangForged          bool                        `json:"ilangForged,omitempty"`
+	ILangEscalated       bool                        `json:"ilangEscalated,omitempty"`
+	EscalationID         string                      `json:"escalationId,omitempty"`
+	Failure              *core.FailurePresentation   `json:"failure,omitempty"`
+	Receipt              reasoning.Receipt           `json:"receipt"`
+	Bundle               *verifycore.AuditBundle     `json:"bundle,omitempty"`
+}
+
+// ListAdjudicationTransitions returns the shard's ordered v2 AdjudicationTransition audit ledger.
+func (s *Service) ListAdjudicationTransitions(shard string) ([]core.AdjudicationTransition, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	s.adjChainMu.RLock()
+	if cached, ok := s.adjChainCache[sh]; ok {
+		cp := make([]core.AdjudicationTransition, len(cached))
+		copy(cp, cached)
+		s.adjChainMu.RUnlock()
+		return cp, nil
+	}
+	s.adjChainMu.RUnlock()
+
+	rows, err := s.db.ListAdjudicationTransitionRows(sh)
+	if err == nil && len(rows) > 0 {
+		out := make([]core.AdjudicationTransition, 0, len(rows))
+		for _, r := range rows {
+			var tr core.AdjudicationTransition
+			if json.Unmarshal(r.BodyJSON, &tr) == nil {
+				if r.AnchorBatchN >= 0 {
+					tr.AnchorBatchN = r.AnchorBatchN
+					tr.AnchorTxID = r.AnchorTxID
+				}
+				out = append(out, tr)
+			}
+		}
+		s.cacheAdjudicationChain(sh, out)
+		cp := make([]core.AdjudicationTransition, len(out))
+		copy(cp, out)
+		return cp, nil
+	}
+	var chain []core.AdjudicationTransition
+	if ok, err := s.db.GetJSON("adjudication_chain:"+sh, &chain); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, nil
+	}
+	s.cacheAdjudicationChain(sh, chain)
+	cp := make([]core.AdjudicationTransition, len(chain))
+	copy(cp, chain)
+	return cp, nil
+}
+
+func (s *Service) cacheAdjudicationChain(shard string, chain []core.AdjudicationTransition) {
+	s.adjChainMu.Lock()
+	if s.adjChainCache == nil {
+		s.adjChainCache = make(map[string][]core.AdjudicationTransition, 16)
+	}
+	if len(s.adjChainCache) >= 64 {
+		clear(s.adjChainCache)
+	}
+	stored := make([]core.AdjudicationTransition, len(chain))
+	copy(stored, chain)
+	s.adjChainCache[shard] = stored
+	s.adjChainMu.Unlock()
+}
+
+// Adjudicate runs the pure keyless Robot Judge pipeline against `in.Shard`:
+//  1. Resolves caller's GGM KeyRing and optional historical anchor checkpoint (`AtAnchor`).
+//  2. Loads ONLY encrypted records (`LoadEncryptedLawBookRecords`) and decrypts strictly via
+//     `EvaluateLawBookWithKeyRing` (zero master-key fallback inside evaluation!).
+//  3. Evaluates PolicyDAG + formal prohibitions (`DENIED`) and query entailment (`PROVEN` vs `UNPROVABLE`).
+//  4. Generates cryptographic per-tier ABox negation/epoch-range proofs + TierRulesProofs.
+//  5. Compiles optional external LLM PresentationPlan safely via `internal/render` (fail-safe deterministic fallback).
+//  6. Appends signed v2 AdjudicationTransition ($q_{i-1} \to q_i$) and emits standalone offline AuditBundle.
+func (s *Service) Adjudicate(ctx context.Context, in AdjudicateInput) (*AdjudicateResult, error) {
+	shard := strings.TrimSpace(in.Shard)
+	if shard == "" {
+		shard = "default"
+	}
+	if err := ValidateShardName(shard, false); err != nil {
+		return nil, err
+	}
+	qAtom, okQuery := reasoning.ParseGroundFact(in.QueryAtom)
+	if !okQuery {
+		return nil, fmt.Errorf("memory: adjudicate requires a strict ground Mangle query atom (got %q)", in.QueryAtom)
+	}
+	normQuery := qAtom.String()
+	validatedQueryFacts, err := s.ValidateCallerQueryFactsForShard(shard, in.QueryFacts)
+	if err != nil {
+		return nil, err
+	}
+
+	kr, issuerPubHex, err := s.resolveAdjudicationKeyRing(ctx, shard, in)
+	if err != nil {
+		return nil, err
+	}
+	atAnchor, maxSeq, pinnedSMTRoot, err := s.resolveAdjudicationAnchorWindow(shard, in.AtAnchor)
+	if err != nil {
+		return nil, err
+	}
+
+	clk := s.resolveAdjudicationConsensusClock(shard, atAnchor, in.ConsensusTimeMS)
+	nowUnix := time.Now().Unix()
+	if atAnchor >= 0 && clk.timeMS > 0 {
+		nowUnix = clk.timeMS / 1000
+	}
+	validSignerFn := func(pubHex string, signedAtUnix int64) bool {
+		return s.IsKeyValidAtUnderRoot(pubHex, signedAtUnix, pinnedSMTRoot)
+	}
+
+	snap, err := s.getOrCompileShardSnapshot(ctx, shard, maxSeq, pinnedSMTRoot, kr, issuerPubHex, nowUnix, validSignerFn)
+	if err != nil {
+		return nil, err
+	}
+	return s.adjudicateSingleOnSnapshot(ctx, adjSingleSnapshotInput{
+		in:                  in,
+		shard:               shard,
+		qAtom:               qAtom,
+		normQuery:           normQuery,
+		validatedQueryFacts: validatedQueryFacts,
+		kr:                  kr,
+		issuerPubHex:        issuerPubHex,
+		atAnchor:            atAnchor,
+		pinnedSMTRoot:       pinnedSMTRoot,
+		clk:                 clk,
+		nowUnix:             nowUnix,
+		snap:                snap,
+	})
+}
+
+type adjSingleSnapshotInput struct {
+	in                  AdjudicateInput
+	shard               string
+	qAtom               ast.Atom
+	normQuery           string
+	validatedQueryFacts []string
+	kr                  *lattice.KeyRing
+	issuerPubHex        string
+	atAnchor            int64
+	pinnedSMTRoot       string
+	clk                 adjConsensusClock
+	nowUnix             int64
+	snap                *CompiledShardSnapshot
+}
+
+func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSnapshotInput) (*AdjudicateResult, error) {
+	in := p.in
+	shard := p.shard
+	normQuery := p.normQuery
+	snap := p.snap
+	kr := p.kr
+
+	// Step 0: Zero-trust server-side fixed-point iLang v5.0 f_v5(V) recomputation (Trap 1):
+	//  - Strips ALL bare caller-supplied ContextAttrs["ilang_*"] keys unconditionally.
+	//  - Clamps irreversible action dimensions (PAY, DEL, EXEC, AUTH, Top Doors) server-side BEFORE EvalFV5Fixed.
+	var ilangVerdict *ilangcore.FV5Verdict
+	var ilangForged bool
+	clampCtx := ilangcore.ActionClampContext{
+		PolicyAction:   in.PolicyAction,
+		QueryPredicate: p.qAtom.Predicate.Symbol,
+	}
+	if len(in.ContextAttrs) > 0 {
+		clampCtx.Verb = in.ContextAttrs["ilang_verb"]
+		clampCtx.ToolClass = in.ContextAttrs["gate_tool_class"]
+		clampCtx.Target = in.ContextAttrs["gate_target"]
+		clampCtx.DoorKind = in.ContextAttrs["door_kind"]
+		clampCtx.TopDoor = strings.EqualFold(in.ContextAttrs["top_door"], "true")
+	}
+	in.ContextAttrs, ilangVerdict, ilangForged = ilangcore.AttachZeroTrustJudgeAttrsWithAction(
+		in.ContextAttrs, in.ILangJudgeBlock, in.ILangVectorBPS, clampCtx,
+	)
+	if in.approvedEscalationID != "" {
+		if in.ContextAttrs == nil {
+			in.ContextAttrs = make(map[string]string, 1)
+		}
+		in.ContextAttrs["ilang_operator_approved"] = in.approvedEscalationID
+	}
+	effectiveILangMode := ""
+	if len(in.ContextAttrs) > 0 {
+		effectiveILangMode = ilangcore.NormalizeMode(in.ContextAttrs["ilang_mode"])
+	}
+
+	// Step A: Always-on PolicyDAG gate check (with full v2 ForbidRulesRoot + ContextAttrs).
+	polPrinc, polAction, polRes, polDenied, polProof, polRoot, err := s.evaluateAdjudicationPolicy(in, shard, kr)
+	if err != nil {
+		return nil, err
+	}
+
+	// Step B+C: Single-pass multi-goal Mangle fixed-point evaluation over precompiled snapshot!
+	var extraFacts []string
+	if len(p.clk.facts) > 0 || len(p.validatedQueryFacts) > 0 {
+		extraFacts = make([]string, 0, len(p.clk.facts)+len(p.validatedQueryFacts))
+		extraFacts = append(extraFacts, p.clk.facts...)
+		extraFacts = append(extraFacts, p.validatedQueryFacts...)
+	}
+	spOut, err := EvaluateCompiledSnapshotSinglePass(snap, extraFacts, normQuery, in.ProhibitionQueryAtom, polDenied)
+	if err != nil {
+		return nil, err
+	}
+	evalRes := spOut.EvalRes
+	verdict := spOut.Verdict
+	finalStep := spOut.FinalStep
+	derivDigest := spOut.DerivationDigest
+	if verdict == core.VerdictProven {
+		if citeDenied := s.checkCitedFragmentsPolicyDeniedWithSnapshot(shard, snap, finalStep, polPrinc, in.ContextAttrs); citeDenied {
+			verdict = core.VerdictDenied
+			finalStep = nil
+			derivDigest = strings.Repeat("0", 64)
+			polDenied = true
+			polProof = nil
+		}
+	}
+
+	// Step D: Native iLang v5.0 mode enforcement (Decision 1 Option A):
+	var ilangEscalated bool
+	var ilangEscID string
+	var ilangFailure *core.FailurePresentation
+	if ilangcore.RequiresHardStop(effectiveILangMode) {
+		verdict = core.VerdictDenied
+		finalStep = nil
+		derivDigest = strings.Repeat("0", 64)
+		polDenied = true
+		polProof = nil
+		reason := fmt.Sprintf("iLang v5.0 mode %s enforced immediate L0 Hard Stop.", effectiveILangMode)
+		if ilangForged {
+			reason = "Forged or mismatched iLang ::JUDGE{v5.0} block detected — clamped fail-closed to M8 Hard Stop."
+		}
+		fail := core.NewPolicyBlockedFailure("ERR_ILANG_HARD_STOP", "ilang-fv5-l0", "Blocked by iLang Survival Gate ("+effectiveILangMode+")", reason)
+		ilangFailure = &fail
+	} else if verdict == core.VerdictProven && !in.skipILangEscalationHold && ilangcore.RequiresAttendedEscalation(effectiveILangMode) {
+		actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
+		effSMTRoot := p.pinnedSMTRoot
+		if effSMTRoot == "" {
+			effSMTRoot = s.RevocationSMTRoot()
+		}
+		rulesRootHex := evalRes.RulesDAG.RootHex()
+		if _, approved := s.consumeApprovedILangJudgeGrant(shard, actorPub, normQuery, polRoot, rulesRootHex, effSMTRoot, p.nowUnix); !approved {
+			verdict = core.VerdictDenied
+			finalStep = nil
+			derivDigest = strings.Repeat("0", 64)
+			polDenied = true
+			polProof = nil
+			reason := fmt.Sprintf("iLang v5.0 mode %s requires human confirmation before issuing a PROVEN receipt.", effectiveILangMode)
+			if ilangVerdict != nil && ilangVerdict.Reason != "" {
+				reason = fmt.Sprintf("iLang %s (%s): human confirmation required before issuing a PROVEN receipt.", effectiveILangMode, ilangVerdict.Reason)
+			}
+			if s.unattendedMode {
+				fail := core.NewPolicyBlockedFailure("ERR_ILANG_UNATTENDED_DENIED", "ilang-fv5-escalate", "Blocked — Unattended Mode Rejects "+effectiveILangMode, reason)
+				ilangFailure = &fail
+			} else {
+				escRec, escErr := s.holdOrReuseILangJudgeEscalation(ilangJudgeEscalationPayload{
+					Shard:                shard,
+					QueryAtom:            normQuery,
+					ProhibitionQueryAtom: in.ProhibitionQueryAtom,
+					ActorPubHex:          actorPub,
+					ClearanceRoot:        kr.ClearanceRoot,
+					RulesRoot:            rulesRootHex,
+					PolicyRoot:           polRoot,
+					RevocationSMTRoot:    effSMTRoot,
+					Mode:                 effectiveILangMode,
+					Reason:               reason,
+					ContextAttrs:         in.ContextAttrs,
+				})
+				fail := core.NewPolicyBlockedFailure("ERR_ILANG_ESCALATE_HOLD", "ilang-fv5-escalate", "Held for Operator Confirmation ("+effectiveILangMode+")", reason)
+				if escErr == nil && escRec != nil {
+					ilangEscalated = true
+					ilangEscID = escRec.ID
+					fail.EscalationID = escRec.ID
+				}
+				ilangFailure = &fail
+			}
+		}
+	}
+
+	derivedTier := computeAdjudicationDerivedTierWithSnapshot(snap, snap.FactRecords, snap.EvalRuleRecords, finalStep)
+	authzRcpt := s.mintSignedAuthzDecisionReceipt(ctx, polPrinc, polAction, polRes, !polDenied)
+	s.logAccessEvent(ctx, "adjudicate", shard, 0, polPrinc, verdict != core.VerdictDenied)
+
+	res, err := s.finalizeAdjudicationResult(ctx, adjFinalizeInput{
+		in:            in,
+		shard:         shard,
+		normQuery:     normQuery,
+		atAnchor:      p.atAnchor,
+		pinnedSMTRoot: p.pinnedSMTRoot,
+		clk:           p.clk,
+		issuerPubHex:  p.issuerPubHex,
+		kr:            kr,
+		snap:          snap,
+		manifests:     snap.Manifests,
+		factRecs:      snap.FactRecords,
+		evalRes:       evalRes,
+		verdict:       verdict,
+		derivedTier:   derivedTier,
+		finalStep:     finalStep,
+		derivDigest:   derivDigest,
+		polPrinc:      polPrinc,
+		polProof:      polProof,
+		polRoot:       polRoot,
+		authzRcpt:     authzRcpt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res.ILangVerdict = ilangVerdict
+	res.ILangForged = ilangForged
+	res.ILangEscalated = ilangEscalated
+	res.EscalationID = ilangEscID
+	res.Failure = ilangFailure
+	return res, nil
+}
+
+type adjConsensusClock struct {
+	timeMS    int64
+	height    int64
+	headerHex string
+	facts     []string
+}
+
+type adjFinalizeInput struct {
+	in            AdjudicateInput
+	shard         string
+	normQuery     string
+	atAnchor      int64
+	pinnedSMTRoot string
+	clk           adjConsensusClock
+	issuerPubHex  string
+	kr            *lattice.KeyRing
+	snap          *CompiledShardSnapshot
+	manifests     map[string]*lattice.Manifest
+	factRecs      []SealedLawBookRecord
+	evalRes       *KeylessEvalResult
+	verdict       core.AdjudicationVerdict
+	derivedTier   int
+	finalStep     *reasoning.DerivationStep
+	derivDigest   string
+	polPrinc      policy.Principal
+	polProof      *policy.PolicyDAGProof
+	polRoot       string
+	authzRcpt     *policy.DecisionReceipt
+}
+
+func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeInput) (*AdjudicateResult, error) {
+	provenAssertions := collectUnlockedProvenAssertionsWithSnapshot(f.snap, f.factRecs, f.kr, f.manifests, f.finalStep, f.in.MaxDisclosedTier)
+	redactDeriv := f.in.MaxDisclosedTier != nil && f.derivedTier > *f.in.MaxDisclosedTier && f.finalStep != nil
+	if f.verdict == core.VerdictProven && len(provenAssertions) == 0 && f.finalStep != nil && f.in.PresentationPlan != nil && !redactDeriv {
+		if lifted, okLift := render.GroundAtomToAssertion(f.finalStep.DerivedAtom, f.shard); okLift {
+			provenAssertions = []core.CanonicalAssertion{lifted}
+		}
+	}
+	var compiled *render.CompiledOutput
+	if f.verdict == core.VerdictProven && len(provenAssertions) > 0 && !redactDeriv {
+		out := render.CompilePresentation(provenAssertions, f.in.PresentationPlan, nil, f.clk.timeMS)
+		if f.finalStep != nil {
+			if outDAG, dErr := render.BuildOutputDAG(f.finalStep, f.derivDigest); dErr == nil && outDAG != nil {
+				out.OutputDAG = outDAG
+				out.OutputDigest = render.ComputeCompiledOutputDigest(out)
+				_ = render.SignOutputDAG(out.OutputDAG, out.OutputDigest, f.issuerPubHex, func(digest32 []byte) ([]byte, error) {
+					return s.port.SignDigest(ctx, digest32)
+				})
+			}
+		}
+		compiled = &out
+	}
+
+	inputDigest, err := core.ComputeAdjudicationInputDigest(f.normQuery, f.atAnchor, f.in.ContextAttrs)
+	if err != nil {
+		return nil, err
+	}
+	outputDigest := computeAdjudicationOutputDigest(f.verdict, f.normQuery, f.derivDigest, compiled)
+	revSMTRoot := f.pinnedSMTRoot
+	if revSMTRoot == "" {
+		revSMTRoot = s.RevocationSMTRoot()
+	}
+	actorPub := strings.ToLower(strings.TrimSpace(f.kr.Scope.PrincipalPubHex))
+	baseTr := core.AdjudicationTransition{
+		Shard:             f.shard,
+		QueryAtom:         f.normQuery,
+		AtAnchor:          f.atAnchor,
+		InputDigest:       inputDigest,
+		ABoxRoot:          f.evalRes.ABoxIndex.TopRootHex(),
+		RulesRoot:         f.evalRes.RulesDAG.RootHex(),
+		PolicyRoot:        f.polRoot,
+		ClearanceRoot:     f.kr.ClearanceRoot,
+		ActorPubHex:       actorPub,
+		RevocationSMTRoot: revSMTRoot,
+		DerivedTier:       f.derivedTier,
+		Verdict:           f.verdict,
+		DerivationDigest:  f.derivDigest,
+		OutputDigest:      outputDigest,
+		TimestampMS:       time.Now().UnixMilli(),
+	}
+	var tr core.AdjudicationTransition
+	var chainSnapshot []core.AdjudicationTransition
+	if f.in.ZeroRetention {
+		// Stateless Zero-Retention Paid Mode (Track 5): sign a Detached (Seq=0, PreStateRoot=64x0)
+		// transition strictly in RAM with unique UUIDv7 ID so Provider persists ZERO plaintext buyer
+		// PII and never forks its stateful adjudication_chain.
+		baseTr.Seq = 0
+		baseTr.Detached = true
+		baseTr.PreStateRoot = strings.Repeat("0", 64)
+		tr, err = core.FinalizeAdjudicationTransition(baseTr, f.issuerPubHex, func(digest32 []byte) ([]byte, error) {
+			return s.port.SignDigest(ctx, digest32)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("memory: finalize detached adjudication transition: %w", err)
+		}
+		s.recordPaidMeterAudit(f.shard, f.normQuery, f.in.QueryFacts, tr, f.in.PaidTxID, f.in.PaidSats)
+	} else {
+		tr, err = s.appendAdjudicationTransition(ctx, f.shard, baseTr, f.issuerPubHex)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var anchoredMeta *core.BatchAnchorMeta
+	var anchoredBEEF []byte
+	if f.in.Anchor && !f.in.ZeroRetention {
+		if batch, aErr := s.AnchorShard(ctx, f.shard); aErr == nil && batch != nil {
+			tr.AnchorBatchN = batch.N
+			tr.AnchorTxID = batch.TxID
+			var meta core.BatchAnchorMeta
+			if json.Unmarshal(batch.BatchMetaJSON, &meta) == nil && len(batch.Beef) > 0 {
+				anchoredMeta = &meta
+				anchoredBEEF = batch.Beef
+				if f.clk.headerHex == "" && meta.BlockHeaderHex != "" {
+					f.clk.headerHex = meta.BlockHeaderHex
+				}
+			}
+		}
+	}
+
+	if !f.in.ZeroRetention && s.HasAuditPublisher() {
+		_ = s.EnqueueAuditEvent(ctx, tr)
+	}
+	sealDom := resolveBundleSealDomain(f.kr, f.shard)
+	var sealedDerivs *lattice.SealedEnvelope
+	if redactDeriv && s.lattice != nil {
+		rawSteps, mErr := core.CanonicalJSON([]reasoning.DerivationStep{*f.finalStep})
+		if mErr != nil {
+			return nil, mErr
+		}
+		var cid [32]byte
+		copy(cid[:], core.SHA256(rawSteps))
+		env, k, sErr := s.lattice.SealFragmentGGM(ctx, lattice.GGMSealInput{
+			Shard:     f.shard,
+			Level:     f.derivedTier,
+			Domain:    sealDom,
+			ContentID: cid,
+			Plaintext: rawSteps,
+		})
+		core.Zero32Array(&k)
+		if sErr != nil {
+			return nil, fmt.Errorf("memory: seal higher-tier derivation tree: %w", sErr)
+		}
+		sealedDerivs = env
+	}
+
+	rcpt, rcptToken, err := s.buildSignedAdjudicationReceipt(ctx, adjReceiptSpec{
+		queryAtom:     f.normQuery,
+		verdict:       f.verdict,
+		step:          f.finalStep,
+		redactDeriv:   redactDeriv,
+		rulesRoot:     f.evalRes.RulesDAG.RootHex(),
+		polRoot:       f.polRoot,
+		issuerPubHex:  f.issuerPubHex,
+		delegations:   f.in.Delegations,
+		zeroRetention: f.in.ZeroRetention,
+	})
+	if err != nil {
+		return nil, err
+	}
+	causalityTrail := s.buildAdjudicationCausalityTrailWithSnapshot(f.shard, f.snap, f.finalStep, f.in.Delegations, tr)
+	wantBundle := f.in.ExportBundle == nil || *f.in.ExportBundle
+	var bundle *verifycore.AuditBundle
+	if wantBundle {
+		if !f.in.ZeroRetention {
+			if loadedChain, cErr := s.ListAdjudicationTransitions(f.shard); cErr == nil && len(loadedChain) > 0 {
+				chainSnapshot = loadedChain
+				if tr.AnchorTxID != "" {
+					chainSnapshot[len(chainSnapshot)-1] = tr
+				}
+			}
+		}
+		bundle, err = s.buildAdjudicationAuditBundle(ctx, adjBundleBuildInput{
+			shard:            f.shard,
+			verdict:          f.verdict,
+			rcpt:             rcpt,
+			rcptToken:        rcptToken,
+			evalRes:          f.evalRes,
+			snap:             f.snap,
+			finalStep:        f.finalStep,
+			transition:       tr,
+			chain:            chainSnapshot,
+			anchoredMeta:     anchoredMeta,
+			anchoredBEEF:     anchoredBEEF,
+			clk:              f.clk,
+			polProof:         f.polProof,
+			polPrincipal:     &f.polPrinc,
+			polRoot:          f.polRoot,
+			authzRcpt:        f.authzRcpt,
+			derivedTier:      f.derivedTier,
+			maxDisclosedTier: f.in.MaxDisclosedTier,
+			sealedDerivs:     sealedDerivs,
+			causalityTrail:   causalityTrail,
+			ctxAttrs:         f.in.ContextAttrs,
+			provenAssertions: provenAssertions,
+			compiled:         compiled,
+			kr:               f.kr,
+			manifests:        f.manifests,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	partiallyRedacted := bundle != nil && bundle.PartiallyRedacted
+	attestOnly := f.verdict == core.VerdictUnprovable || partiallyRedacted
+	honesty := ""
+	if f.verdict == core.VerdictUnprovable {
+		honesty = verifycore.UnprovableAttestationHonestyNote
+	} else if partiallyRedacted {
+		honesty = verifycore.PartiallyRedactedAttestationHonestyNote
+	}
+	var visibleStep *reasoning.DerivationStep
+	if !redactDeriv {
+		visibleStep = f.finalStep
+	}
+	proofToken := ""
+	proofTokenErr := ""
+	if bundle != nil && f.verdict == core.VerdictProven && !partiallyRedacted {
+		if pt, ptErr := verifycore.EncodeProofHeaderToken(bundle); ptErr == nil {
+			proofToken = pt
+		} else {
+			proofTokenErr = ptErr.Error()
+		}
+	}
+	verifyURL := ""
+	if rcptToken != "" {
+		verifyURL = FormatVerifyURL("https://nektar.run/verify#", rcptToken)
+	}
+	anchorStatus := "amber"
+	finality := "local_signed"
+	if tr.AnchorTxID != "" {
+		finality = "mempool_accepted"
+		if anchoredMeta != nil && anchoredMeta.BlockHeaderHex != "" {
+			anchorStatus = "green"
+			finality = "block_settled"
+		}
+	}
+	diagHint := ""
+	if f.verdict == core.VerdictUnprovable && f.in.KeyRing != nil && f.evalRes != nil && f.evalRes.UnlockedFactCount == 0 && len(f.factRecs) > 0 {
+		diagHint = fmt.Sprintf("explicit keyRing unlocked 0 of %d facts in ledger %q; verify shard, epoch range, allowedTiers, and allowedDomains (default domain is %q)", len(f.factRecs), f.shard, lattice.DefaultDomain)
+	}
+	return &AdjudicateResult{
+		Verdict:              f.verdict,
+		QueryAtom:            f.normQuery,
+		Shard:                f.shard,
+		AtAnchor:             f.atAnchor,
+		DerivedTier:          f.derivedTier,
+		PartiallyRedacted:    partiallyRedacted,
+		Proof:                visibleStep,
+		DerivationDigest:     f.derivDigest,
+		Transition:           tr,
+		ABoxRoot:             f.evalRes.ABoxIndex.TopRootHex(),
+		RulesRoot:            f.evalRes.RulesDAG.RootHex(),
+		PolicyRoot:           f.polRoot,
+		ClearanceRoot:        f.kr.ClearanceRoot,
+		PolicyProof:          f.polProof,
+		AuthzReceipt:         f.authzRcpt,
+		CausalityTrail:       causalityTrail,
+		ProvenAssertions:     provenAssertions,
+		CompiledOutput:       compiled,
+		ReceiptToken:         rcptToken,
+		VerifyURL:            verifyURL,
+		ReceiptVerifiedLocal: rcptToken != "",
+		AnchorStatus:         anchorStatus,
+		Finality:             finality,
+		DiagnosticHint:       diagHint,
+		ProofToken:           proofToken,
+		ProofTokenError:      proofTokenErr,
+		Receipt:              rcpt,
+		Bundle:               bundle,
+		AttestationOnly:      attestOnly,
+		HonestyNote:          honesty,
+		TruthNote:            reasoning.TruthNote,
+	}, nil
+}

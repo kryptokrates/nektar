@@ -20,7 +20,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
@@ -88,7 +88,7 @@ func walletVaultCreate(args []string) error {
 		return err
 	}
 	defer rt.closeFn()
-	rec, err := rt.mem.CreateSpendVault(ctx, memory.CreateSpendVaultInput{
+	rec, err := rt.mem.CreateSpendVault(ctx, judge.CreateSpendVaultInput{
 		ID:                   *id,
 		Shard:                *ledger,
 		AgentPubHex:          *agentPub,
@@ -193,7 +193,7 @@ func walletVaultSpend(args []string) error {
 	if err != nil {
 		return fmt.Errorf("vault propose failed: %w", err)
 	}
-	var prop memory.VaultSpendProposal
+	var prop judge.VaultSpendProposal
 	if err := json.Unmarshal(propRaw, &prop); err != nil {
 		return fmt.Errorf("decode vault proposal: %w", err)
 	}

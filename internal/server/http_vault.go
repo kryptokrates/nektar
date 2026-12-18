@@ -12,7 +12,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/core"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/spendpolicy"
 )
 
@@ -83,7 +83,7 @@ func (a *App) registerSpendVaultRoutes(mux *http.ServeMux) {
 }
 
 func (a *App) handleVaultCreate(w http.ResponseWriter, r *http.Request) {
-	var in memory.CreateSpendVaultInput
+	var in judge.CreateSpendVaultInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -154,8 +154,8 @@ func (a *App) handleVaultPropose(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, prop)
 }
 
-func writeVaultCosignErr(w http.ResponseWriter, res *memory.CosignVaultSpendResult, err error) {
-	if errors.Is(err, memory.ErrVaultSpendEscalated) {
+func writeVaultCosignErr(w http.ResponseWriter, res *judge.CosignVaultSpendResult, err error) {
+	if errors.Is(err, judge.ErrVaultSpendEscalated) {
 		payload := map[string]any{
 			"status":        "ESCALATED_PENDING_APPROVAL",
 			"code":          "ERR_BRC181_ESCALATED",
@@ -180,16 +180,16 @@ func writeVaultCosignErr(w http.ResponseWriter, res *memory.CosignVaultSpendResu
 	code := "ERR_VAULT_COSIGN_FAILED"
 	var failure core.FailurePresentation
 	switch {
-	case errors.Is(err, memory.ErrCredentialRequired):
+	case errors.Is(err, judge.ErrCredentialRequired):
 		status, code = http.StatusForbidden, "ERR_CREDENTIAL_REQUIRED"
 		failure = core.NewInvalidRequestFailure(code, "Agent Credential Required", "This agent must present a valid scoped Access Pass credential.")
-	case errors.Is(err, memory.ErrHolderMismatch):
+	case errors.Is(err, judge.ErrHolderMismatch):
 		status, code = http.StatusForbidden, "ERR_HOLDER_MISMATCH"
 		failure = core.NewInvalidRequestFailure(code, "Agent Identity Mismatch", "The caller's cryptographic identity does not match this vault's assigned agent.")
-	case errors.Is(err, memory.ErrCredentialRevoked):
+	case errors.Is(err, judge.ErrCredentialRevoked):
 		status, code = http.StatusForbidden, "ERR_CREDENTIAL_REVOKED"
 		failure = core.NewPolicyBlockedFailure(code, "clka-revocation", "Blocked — Access Pass Revoked", "This agent's Access Pass was revoked. Stopped automatically without prompting.")
-	case errors.Is(err, memory.ErrVaultSpendPolicyRejected):
+	case errors.Is(err, judge.ErrVaultSpendPolicyRejected):
 		status, code = http.StatusForbidden, "ERR_BRC181_POLICY_REJECTED"
 		failure = core.NewPolicyBlockedFailure(
 			code,
@@ -213,7 +213,7 @@ func writeVaultCosignErr(w http.ResponseWriter, res *memory.CosignVaultSpendResu
 			resSeq = res.ReservationSeq
 		}
 		failure = core.NewUncertainDeliveryFailure(txid, vid, balPtr, resSeq)
-	case errors.Is(err, memory.ErrVaultSpendNotProven):
+	case errors.Is(err, judge.ErrVaultSpendNotProven):
 		status, code = http.StatusForbidden, "ERR_SPEND_NOT_PROVEN"
 		failure = core.NewPolicyBlockedFailure(
 			code,
@@ -221,16 +221,16 @@ func writeVaultCosignErr(w http.ResponseWriter, res *memory.CosignVaultSpendResu
 			"Blocked by Rulebook",
 			"The Robot Judge could not derive a valid approval proof for this spend. Stopped automatically without signing.",
 		)
-	case errors.Is(err, memory.ErrVaultTxTopology):
+	case errors.Is(err, judge.ErrVaultTxTopology):
 		status, code = http.StatusBadRequest, "ERR_VAULT_TX_TOPOLOGY"
 		failure = core.NewInvalidRequestFailure(code, "Invalid Spend Transaction", "The proposed vault transaction structure did not match single-destination 2-of-2 vault rules.")
-	case errors.Is(err, memory.ErrVaultExcessiveFee):
+	case errors.Is(err, judge.ErrVaultExcessiveFee):
 		status, code = http.StatusForbidden, "ERR_VAULT_EXCESSIVE_FEE"
 		failure = core.NewPolicyBlockedFailure(code, "vault-fee-cap", "Blocked by Fee Limit", "The transaction's implied miner fee exceeded this vault's maximum fee cap.")
-	case errors.Is(err, memory.ErrVaultDustChange):
+	case errors.Is(err, judge.ErrVaultDustChange):
 		status, code = http.StatusBadRequest, "ERR_VAULT_DUST_CHANGE"
 		failure = core.NewInvalidRequestFailure(code, "Change Below Dust Floor", "The remaining vault change is below 546 sats. Adjust the amount or sweep the full balance.")
-	case errors.Is(err, memory.ErrVaultAlreadySpent):
+	case errors.Is(err, judge.ErrVaultAlreadySpent):
 		status, code = http.StatusConflict, "ERR_VAULT_ALREADY_SPENT"
 		bal := uint64(0)
 		vid := ""
@@ -238,7 +238,7 @@ func writeVaultCosignErr(w http.ResponseWriter, res *memory.CosignVaultSpendResu
 			vid = res.VaultID
 		}
 		failure = core.NewInsufficientFundsFailure(code, vid, &bal, "This vault's active UTXO is already spent or has zero remaining balance.")
-	case errors.Is(err, memory.ErrVaultPartialSigInvalid):
+	case errors.Is(err, judge.ErrVaultPartialSigInvalid):
 		status, code = http.StatusForbidden, "ERR_VAULT_PARTIAL_SIG"
 		failure = core.NewInvalidRequestFailure(code, "Invalid Agent Signature", "The agent's partial signature did not verify against this vault UTXO.")
 	case nwallet.IsWalletUserDeclinedError(err):
@@ -283,7 +283,7 @@ func writeVaultCosignErr(w http.ResponseWriter, res *memory.CosignVaultSpendResu
 
 func (a *App) handleVaultCosign(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	var in memory.CosignVaultSpendInput
+	var in judge.CosignVaultSpendInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -354,7 +354,7 @@ func (a *App) handleVaultPolicyAttach(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleVaultPolicySignAttach(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	var in memory.SignVaultPolicyInput
+	var in judge.SignVaultPolicyInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"code":    "ERR_MALFORMED_REQUEST",
@@ -461,7 +461,7 @@ func (a *App) handleEscalationDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.mem.DecideBRC181Escalation(r.Context(), id, req.Approve, req.Note)
 	if err != nil {
-		if errors.Is(err, memory.ErrEscalationNotPending) {
+		if errors.Is(err, judge.ErrEscalationNotPending) {
 			writeJSON(w, http.StatusConflict, map[string]any{
 				"code":    "ERR_ESCALATION_NOT_PENDING",
 				"error":   err.Error(),
@@ -539,7 +539,7 @@ func (a *App) handleAgentWalletCreateAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	var in memory.AutonomousActionInput
+	var in judge.AutonomousActionInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"code":    "ERR_MALFORMED_REQUEST",
@@ -554,7 +554,7 @@ func (a *App) handleAgentWalletCreateAction(w http.ResponseWriter, r *http.Reque
 	}
 	res, err := a.mem.ExecuteAutonomousPolicyAction(r.Context(), in)
 	if err != nil {
-		if errors.Is(err, memory.ErrVaultSpendEscalated) {
+		if errors.Is(err, judge.ErrVaultSpendEscalated) {
 			payload := map[string]any{
 				"status": "ESCALATED_PENDING_APPROVAL",
 				"code":   "ERR_BRC181_ESCALATED",

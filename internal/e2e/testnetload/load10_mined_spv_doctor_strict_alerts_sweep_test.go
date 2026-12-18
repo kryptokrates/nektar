@@ -23,7 +23,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/autonomy"
 	"github.com/kryptokrates/nektar-core/chain"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
 )
@@ -110,7 +110,7 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			s1 := time.Now()
-			_, wErr := gateNode.Mem.Remember(ctx, memory.RememberInput{
+			_, wErr := gateNode.Mem.Remember(ctx, judge.RememberInput{
 				Shard: "l10-soak", Path: fmt.Sprintf("soak/%02d.md", idx),
 				Text:   fmt.Sprintf("Final Mainnet-readiness soak fragment #%02d verifying WAL bounds and alert silence.", idx),
 				Public: true, Distilled: true,
@@ -118,7 +118,7 @@ func TestLoad10_RealMinedSPVStrictDoctor16AlertsAndFinalGate(t *testing.T) {
 			soakRec.Record(time.Since(s1), wErr)
 
 			s2 := time.Now()
-			_, rErr := gateNode.Mem.Recall(ctx, memory.RecallInput{
+			_, rErr := gateNode.Mem.Recall(ctx, judge.RecallInput{
 				Shard: "l10-soak", Query: "WAL bounds alert silence", Limit: 5, AllowUnanchoredDraft: true,
 			})
 			soakRec.Record(time.Since(s2), rErr)
@@ -389,7 +389,7 @@ func reconcileLoadAnchorIfPresent(t *testing.T, ctx context.Context, item MinedW
 		return
 	}
 	defer func() { _ = port.Close() }()
-	mem, err := memory.New(db, port, nil, nil, memory.Config{})
+	mem, err := judge.New(db, port, nil, nil, judge.Config{})
 	if err != nil {
 		return
 	}

@@ -23,7 +23,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/memrepo"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -51,14 +51,14 @@ func TestTestnetChaos09_UnderLoadBackupRestoreKillSwitchWatchdogAndFuzz(t *testi
 		DataDir:  liveDir,
 		FundSats: 2_000,
 	})
-	if _, err := live.Mem.Remember(ctx, memory.RememberInput{
+	if _, err := live.Mem.Remember(ctx, judge.RememberInput{
 		Shard: "s09-private",
 		Text:  "CLKA-sealed Testnet3 disaster recovery schedule: rotate epoch keys every 30 days.",
 		Level: 2,
 	}); err != nil {
 		t.Fatalf("Remember private: %v", err)
 	}
-	pubFrag, err := live.Mem.Remember(ctx, memory.RememberInput{
+	pubFrag, err := live.Mem.Remember(ctx, judge.RememberInput{
 		Shard:      "s09-ops",
 		Text:       "WAL-safe NKTBAK02 backups preserve SQLite integrity and Testnet3 keys.",
 		Public:     true,
@@ -68,7 +68,7 @@ func TestTestnetChaos09_UnderLoadBackupRestoreKillSwitchWatchdogAndFuzz(t *testi
 	if err != nil {
 		t.Fatalf("Remember public: %v", err)
 	}
-	ga, err := live.Mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := live.Mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "WAL-safe NKTBAK02 backups preserve SQLite integrity and Testnet3 keys.",
 			Cites: []reasoning.FragmentRef{{Shard: "s09-ops", Seq: pubFrag.Seq}},
@@ -85,7 +85,7 @@ func TestTestnetChaos09_UnderLoadBackupRestoreKillSwitchWatchdogAndFuzz(t *testi
 	go func() {
 		defer close(writerDone)
 		for i := 1; !stopWriters.Load() && i <= 10; i++ {
-			_, _ = live.Mem.Remember(ctx, memory.RememberInput{
+			_, _ = live.Mem.Remember(ctx, judge.RememberInput{
 				Shard:  "s09-ops",
 				Text:   fmt.Sprintf("concurrent Testnet3 write #%d during live NKTBAK02 snapshot", i),
 				Public: true,
@@ -149,20 +149,20 @@ func TestTestnetChaos09_UnderLoadBackupRestoreKillSwitchWatchdogAndFuzz(t *testi
 		t.Fatalf("open restored testnet chain port: %v", err)
 	}
 	defer func() { _ = restPort.Close() }()
-	restMem, err := memory.New(restDB, restPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	restMem, err := judge.New(restDB, restPort, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
-		t.Fatalf("open restored memory.Service: %v", err)
+		t.Fatalf("open restored judge.Service: %v", err)
 	}
 	defer func() { _ = restMem.Close() }()
 
-	if l0, _ := restMem.Recall(ctx, memory.RecallInput{
+	if l0, _ := restMem.Recall(ctx, judge.RecallInput{
 		Shard:                "s09-private",
 		Principal:            policy.Principal{Type: "Agent", ID: "external-peer", Level: 0},
 		AllowUnanchoredDraft: true,
 	}); len(l0) != 0 {
 		t.Fatalf("CLKA ISOLATION VIOLATION: Level-0 peer read Level-2 private memory after restore: %+v", l0)
 	}
-	privHits, err := restMem.Recall(ctx, memory.RecallInput{
+	privHits, err := restMem.Recall(ctx, judge.RecallInput{
 		Shard:                "s09-private",
 		Query:                "disaster recovery",
 		Principal:            policy.Principal{Type: "Agent", ID: "owner", Level: 2},

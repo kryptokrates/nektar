@@ -30,7 +30,7 @@ import (
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/fabric"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -90,7 +90,7 @@ func TestLoad08_MultiHubGASPFabricSSEAndLiveCovenants(t *testing.T) {
 		BboxOffice: office, WithHTTP: true, ZeroConfMax: 5_000,
 	})
 
-	remRes, err := publisher.Mem.Remember(ctx, memory.RememberInput{
+	remRes, err := publisher.Mem.Remember(ctx, judge.RememberInput{
 		Shard: "fed-gasp", Path: "gasp/failover.md",
 		Text:   "3-Hub BRC-88 GASP failover preserves anchored state despite Leaf A blackout and 429 storms.",
 		Public: true, Distilled: true, AutoAnchor: true,

@@ -17,12 +17,12 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
-func newE2EAgentNode(t *testing.T, shared *chain.SharedMemoryChain, verdictPriceSats uint64, opToken string) (*memory.Service, *server.App, *httptest.Server) {
+func newE2EAgentNode(t *testing.T, shared *chain.SharedMemoryChain, verdictPriceSats uint64, opToken string) (*judge.Service, *server.App, *httptest.Server) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -36,9 +36,9 @@ func newE2EAgentNode(t *testing.T, shared *chain.SharedMemoryChain, verdictPrice
 		t.Fatalf("chain.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 	t.Cleanup(func() { mem.Close() })
 
@@ -78,7 +78,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 
 	// 3. Provider A creates a proprietary compliance Rulebook (mica-oracle) + hidden Tier-80 secret
 	//    AND a private unlisted shard (internal-hr) that external paid callers must NEVER access!
-	if _, err := providerMem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := providerMem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "mica-oracle", Tier: 25,
 		Atoms: []string{
 			`verified_sender("alice")`,
@@ -91,7 +91,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact mica-oracle L25: %v", err)
 	}
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "mica-oracle", Tier: 0,
 		Rules: []string{
 			`forbid_transfer(S, R, Amt) :- transfer_req(S, R, Amt), sanctioned(S).`,
@@ -100,7 +100,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CommitRules mica-oracle L0: %v", err)
 	}
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "mica-oracle", Tier: 25,
 		Rules: []string{
 			`allow_transfer(S, R, Amt) :- transfer_req(S, R, Amt), verified_sender(S), :le(Amt, 10000), !sanctioned(S).`,
@@ -109,20 +109,20 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		t.Fatalf("CommitRules mica-oracle L25: %v", err)
 	}
 	// Hidden Tier-80 secret rule & fact — MUST NOT appear in public Capability Manifest or affect paid checks!
-	if _, err := providerMem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := providerMem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "mica-oracle", Tier: 80,
 		Atoms: []string{`secret_vip_whitelist("sanctioned_corp")`},
 	}); err != nil {
 		t.Fatalf("AssertFact L80: %v", err)
 	}
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "mica-oracle", Tier: 80,
 		Rules: []string{`secret_tier80_override(S) :- secret_vip_whitelist(S).`},
 	}); err != nil {
 		t.Fatalf("CommitRules L80: %v", err)
 	}
 	// Private unlisted shard (internal-hr)
-	if _, err := providerMem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := providerMem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "internal-hr", Tier: 25,
 		Atoms: []string{`salary("ceo", 500000)`},
 	}); err != nil {
@@ -130,7 +130,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	}
 
 	// 4. Provider A publishes ONLY the signed Pay-Per-Use Offer + Capability Manifest on Hub (NO .zip exported!).
-	offer, err := providerMem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+	offer, err := providerMem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 		HubURL:           hubSrv.URL,
 		OfferID:          "mica_oracle",
 		Shard:            "mica-oracle",
@@ -175,13 +175,13 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	}
 
 	// 6A. Adversarial: Buyer cap < offer price MUST fail closed BEFORE spending 1 sat!
-	if _, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	if _, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",
 		QueryAtom:    `allow_transfer("alice","bob",500)`,
 		MaxPriceSats: 10,
 		PayBRC105:    payFn,
-	}); !errors.Is(err, memory.ErrOfferPriceExceedsCap) {
+	}); !errors.Is(err, judge.ErrOfferPriceExceedsCap) {
 		t.Fatalf("expected ErrOfferPriceExceedsCap when maxPriceSats=10 < 25, got %v", err)
 	}
 
@@ -221,7 +221,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	_ = hrResp.Body.Close()
 
 	// 7. Happy-path Pay-Per-Use Micropayments (PROVEN, DENIED with Tier-80 isolated, UNPROVABLE) + Offline Verification!
-	resProven, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	resProven, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",
 		QueryAtom:    `allow_transfer("alice","bob",500)`,
@@ -238,7 +238,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	if err != nil || buyerVer == nil || !buyerVer.OK || buyerVer.Receipt == nil {
 		t.Fatalf("expected Buyer VerifyReceipt(%s) to succeed from local paid-receipt cache, got ver=%+v err=%v", resProven.ReceiptToken, buyerVer, err)
 	}
-	exportedBundle, err := buyerMem.ExportAuditBundleWithOpts(ctx, resProven.ReceiptToken, memory.ExportAuditOptions{AllowUnanchored: true})
+	exportedBundle, err := buyerMem.ExportAuditBundleWithOpts(ctx, resProven.ReceiptToken, judge.ExportAuditOptions{AllowUnanchored: true})
 	if err != nil || exportedBundle == nil || exportedBundle.ReceiptToken != resProven.ReceiptToken {
 		t.Fatalf("expected Buyer ExportAuditBundleWithOpts(%s) to return cached bundle, got bundle=%+v err=%v", resProven.ReceiptToken, exportedBundle, err)
 	}
@@ -247,7 +247,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		t.Fatalf("SECURITY FAILURE: Provider must preserve ZeroRetention (receipt not found), got ver=%+v err=%v", provVer, err)
 	}
 
-	resDenied, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	resDenied, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",
 		QueryAtom:    `allow_transfer("sanctioned_corp","bob",500)`,
@@ -258,7 +258,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		t.Fatalf("expected DENIED (Tier 80 isolated) + VerifiedOffline, got res=%+v err=%v", resDenied, err)
 	}
 
-	resUnprov, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	resUnprov, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",
 		QueryAtom:    `allow_transfer("ghost_llc","bob",500)`,
@@ -305,13 +305,13 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	}
 
 	// 9. Dynamic Oracle (aboxMode == "anchored_tip"): Provider A adds a live sanction fact without changing RulesRoot!
-	if _, err := providerMem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := providerMem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "mica-oracle", Tier: 25,
 		Atoms: []string{`sanctioned("new_bad_actor")`, `transfer_req("new_bad_actor", "bob", 200)`},
 	}); err != nil {
 		t.Fatalf("AssertFact live sanction update: %v", err)
 	}
-	resLiveUpdate, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	resLiveUpdate, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",
 		QueryAtom:    `allow_transfer("new_bad_actor","bob",200)`,
@@ -323,29 +323,29 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	}
 
 	// 10. Silent Rule-Swap Fraud Detection + Local Provider Circuit Breaker!
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "mica-oracle", Tier: 25,
 		Rules: []string{`silent_backdoor(S) :- verified_sender(S).`},
 	}); err != nil {
 		t.Fatalf("CommitRules silent swap: %v", err)
 	}
-	if _, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	if _, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",
 		QueryAtom:    `allow_transfer("alice","bob",500)`,
 		MaxPriceSats: 50,
 		PayBRC105:    payFn,
-	}); !errors.Is(err, memory.ErrOfferRulesRootMismatch) {
+	}); !errors.Is(err, judge.ErrOfferRulesRootMismatch) {
 		t.Fatalf("SECURITY FAILURE: silent rule swap was not caught with ErrOfferRulesRootMismatch, got %v", err)
 	}
 	// Subsequent call MUST fail immediately via local Provider Circuit Breaker (0 sats spent!)
-	if _, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	if _, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "mica_oracle",
 		QueryAtom:    `allow_transfer("alice","bob",500)`,
 		MaxPriceSats: 50,
 		PayBRC105:    payFn,
-	}); !errors.Is(err, memory.ErrOfferProviderTripped) {
+	}); !errors.Is(err, judge.ErrOfferProviderTripped) {
 		t.Fatalf("expected ErrOfferProviderTripped on circuit-broken provider, got %v", err)
 	}
 
@@ -382,13 +382,13 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 	providerMem, _, providerSrv := newE2EAgentNode(t, shared, 15, "provider-op-secret")
 	buyerMem, _, _ := newE2EAgentNode(t, shared, 0, "buyer-op-secret")
 
-	if _, err := providerMem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := providerMem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "wire-check", Tier: 25,
 		Atoms: []string{`sanctioned_bank("bad_bank")`, `max_wire_usd(10000)`},
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "wire-check", Tier: 25,
 		Rules: []string{
 			`wire_ok(Tx) :- input_wire(Tx, Bank, Amt), max_wire_usd(Cap), :le(Amt, Cap), !sanctioned_bank(Bank).`,
@@ -396,7 +396,7 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CommitRules L25: %v", err)
 	}
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "wire-check", Tier: 0,
 		Rules: []string{
 			`forbid_wire_ok(Tx) :- input_wire(Tx, Bank, _), sanctioned_bank(Bank).`,
@@ -405,7 +405,7 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 		t.Fatalf("CommitRules L0: %v", err)
 	}
 
-	if _, err := providerMem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+	if _, err := providerMem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 		HubURL:           hubSrv.URL,
 		OfferID:          "wire_check_offer",
 		Shard:            "wire-check",
@@ -423,7 +423,7 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 	}
 
 	// Valid caller input_* fact -> PROVEN + RulesRootMatched + PaidTxID populated!
-	resOK, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	resOK, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "wire_check_offer",
 		QueryAtom:    `wire_ok("tx-clean")`,
@@ -439,7 +439,7 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 	}
 
 	// Sanctioned bank caller input_* -> DENIED!
-	resDeny, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	resDeny, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "wire_check_offer",
 		QueryAtom:    `wire_ok("tx-bad")`,
@@ -455,14 +455,14 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 	}
 
 	// Spoofing provider predicate (`max_wire_usd(9999999)`) MUST be rejected fail-closed!
-	if _, err := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	if _, err := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "wire_check_offer",
 		QueryAtom:    `wire_ok("tx-spoof")`,
 		QueryFacts:   []string{`max_wire_usd(9999999)`, `input_wire("tx-spoof", "good_bank", 50000)`},
 		MaxPriceSats: 50,
 		PayBRC105:    payFn,
-	}); !errors.Is(err, memory.ErrInvalidQueryFact) {
+	}); !errors.Is(err, judge.ErrInvalidQueryFact) {
 		t.Fatalf("SECURITY FAILURE: expected ErrInvalidQueryFact on spoofed provider predicate, got %v", err)
 	}
 }

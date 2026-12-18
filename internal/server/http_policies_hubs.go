@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -21,7 +21,7 @@ const (
 	anchorPolicyKVKey = "anchor_policy_v1"
 )
 
-func restoreKillSwitchFromKV(mem *memory.Service) {
+func restoreKillSwitchFromKV(mem *judge.Service) {
 	if mem == nil || mem.DB() == nil || mem.Chain() == nil || mem.Chain().SpendGuard() == nil {
 		return
 	}
@@ -30,7 +30,7 @@ func restoreKillSwitchFromKV(mem *memory.Service) {
 	}
 }
 
-func setKillSwitchState(mem *memory.Service, enabled bool) {
+func setKillSwitchState(mem *judge.Service, enabled bool) {
 	if mem == nil {
 		return
 	}
@@ -50,7 +50,7 @@ func setKillSwitchState(mem *memory.Service, enabled bool) {
 	}
 }
 
-func killSwitchActive(mem *memory.Service) bool {
+func killSwitchActive(mem *judge.Service) bool {
 	if mem == nil {
 		return false
 	}

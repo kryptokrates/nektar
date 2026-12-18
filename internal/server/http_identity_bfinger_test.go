@@ -13,7 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 )
@@ -29,7 +29,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 	}
 
 	// 6. POST /v1/verify/bundle enforces SignerHandle against local TOFU known_keys pins.
-	frag, err := mem.Remember(ctx, memory.RememberInput{
+	frag, err := mem.Remember(ctx, judge.RememberInput{
 		Shard:      "notes",
 		Text:       "Policy v4 requires hardware keys.",
 		Public:     true,
@@ -142,7 +142,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Remember: %v", err)
 	}
-	ga, err := mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  "Policy v4 requires hardware keys.",
 			Cites: []reasoning.FragmentRef{{Shard: "notes", Seq: frag.Seq, Claim: reasoning.ClaimAt(0)}},
@@ -154,7 +154,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 	}
 
 	// 6a. Matching TOFU-pinned handle -> green + handleVerified=true.
-	goodBundle, err := mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, memory.ExportAuditOptions{
+	goodBundle, err := mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, judge.ExportAuditOptions{
 		SignerHandle:  "alice@nektar.run",
 		AutoAnchorLaw: true,
 	})
@@ -180,7 +180,7 @@ func TestIdentityBfingerAndFreePreviewRoutes(t *testing.T) {
 	if err := disc.VerifyOrPinHandle("bob@nektar.run", otherKey, "nektar"); err != nil {
 		t.Fatalf("VerifyOrPinHandle(bob): %v", err)
 	}
-	spoofBundle, err := mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, memory.ExportAuditOptions{
+	spoofBundle, err := mem.ExportAuditBundleWithOpts(ctx, ga.ReceiptToken, judge.ExportAuditOptions{
 		SignerHandle:  "bob@nektar.run",
 		AutoAnchorLaw: false,
 	})

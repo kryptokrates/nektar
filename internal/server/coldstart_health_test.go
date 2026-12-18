@@ -13,7 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 )
@@ -30,11 +30,11 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer port.Close()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mem.Remember(ctx, memory.RememberInput{Shard: "welcome", Text: "Welcome to Nektar provable memory.", Public: true, AutoAnchor: true}); err != nil {
+	if _, err := mem.Remember(ctx, judge.RememberInput{Shard: "welcome", Text: "Welcome to Nektar provable memory.", Public: true, AutoAnchor: true}); err != nil {
 		t.Fatal(err)
 	}
 	hubNode, err := hub.NewNode(hub.Config{Network: "memory"})
@@ -69,11 +69,11 @@ func TestColdStartHealthEndpointAndVerifyHTML(t *testing.T) {
 	}
 
 	// 2. GroundedAnswer on welcome shard produces a live verified nektarr1.* receipt.
-	frags, err := mem.Recall(ctx, memory.RecallInput{Shard: "welcome", AllowUnanchoredDraft: true})
+	frags, err := mem.Recall(ctx, judge.RecallInput{Shard: "welcome", AllowUnanchoredDraft: true})
 	if err != nil || len(frags) == 0 {
 		t.Fatalf("recall welcome: err=%v count=%d", err, len(frags))
 	}
-	ga, err := mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+	ga, err := mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 		Claims: []reasoning.Claim{{
 			Text:  frags[0].Text,
 			Cites: []reasoning.FragmentRef{{Shard: "welcome", Seq: frags[0].Seq}},

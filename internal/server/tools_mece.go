@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/contracts"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 )
 
@@ -182,7 +182,7 @@ func (tb *Toolbox) execSecurityRevokeKey(ctx context.Context, in MCPSecurityInpu
 	}
 	out := map[string]any{"keyId": strings.ToLower(strings.TrimSpace(in.PubHex)), "revocationSmtRoot": smtRoot}
 	if in.AutoAnchor {
-		if batch, aErr := tb.mem.AnchorShard(ctx, memory.RevocationsShard); aErr == nil && batch != nil {
+		if batch, aErr := tb.mem.AnchorShard(ctx, judge.RevocationsShard); aErr == nil && batch != nil {
 			out["anchorTxid"] = batch.TxID
 		}
 	}

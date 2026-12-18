@@ -22,7 +22,7 @@ import (
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
 )
@@ -331,7 +331,7 @@ func detectAllLiveDaemons() []*server.DaemonInfo {
 }
 
 type runtimeBundle struct {
-	mem              *memory.Service
+	mem              *judge.Service
 	disc             *discovery.Service
 	dataDir          string
 	hasSponsorRelays bool
@@ -520,7 +520,7 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 	}
 	verifyBase := resolveVerifyBaseURL(net, listenPort, rawPublicURL)
 	modelRelease := envOr("NEKTAR_MODEL_RELEASE", envOr("NEKTAR_MODEL_ID", Version))
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objStore, memory.Config{ //nolint:contextcheck // memory.New has no context parameter
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), objStore, judge.Config{ //nolint:contextcheck // judge.New has no context parameter
 		VerifyBaseURL: verifyBase,
 		ModelID: reasoning.ModelIdentity{
 			Kind:     "api",

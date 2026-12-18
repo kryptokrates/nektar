@@ -15,7 +15,7 @@ import (
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 
 	"github.com/kryptokrates/nektar-core/core"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/wallet"
 )
 
@@ -32,7 +32,7 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 	defer ts.Close()
 
 	// Seed a finance Law Book with an L25 trading rule and an L80 executive override rule.
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -44,7 +44,7 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact L25: %v", err)
 	}
-	if _, err := app.mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := app.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "finance",
 		Tier:   25,
 		Domain: "general",
@@ -54,7 +54,7 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CommitRules L25: %v", err)
 	}
-	if _, err := app.mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := app.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "finance",
 		Tier:   80,
 		Domain: "general",
@@ -126,7 +126,7 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 	}
 
 	// 3. Verification Without Custody: assert server SQLite KV holds ZERO secret GGM seeds!
-	var storedPasses []memory.AccessPassRecord
+	var storedPasses []judge.AccessPassRecord
 	okKV, err := app.mem.DB().GetJSON("access_passes:v1", &storedPasses)
 	if err != nil || !okKV || len(storedPasses) != 1 {
 		t.Fatalf("expected 1 stored pass metadata record, ok=%v len=%d err=%v", okKV, len(storedPasses), err)
@@ -140,10 +140,10 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hex decode sealed envelope: %v", err)
 	}
-	if _, bErr := memory.OpenSealedKeyRingWithWallet(ctx, agentBWallet, agentBPub, issued.IssuerPubHex, sealedRaw); bErr == nil {
+	if _, bErr := judge.OpenSealedKeyRingWithWallet(ctx, agentBWallet, agentBPub, issued.IssuerPubHex, sealedRaw); bErr == nil {
 		t.Fatalf("expected Agent B to fail unsealing Agent A's ECDH KeyRing")
 	}
-	agentAKR, err := memory.OpenSealedKeyRingWithWallet(ctx, agentAWallet, agentAPub, issued.IssuerPubHex, sealedRaw)
+	agentAKR, err := judge.OpenSealedKeyRingWithWallet(ctx, agentAWallet, agentAPub, issued.IssuerPubHex, sealedRaw)
 	if err != nil {
 		t.Fatalf("Agent A failed to unseal its own KeyRing: %v", err)
 	}

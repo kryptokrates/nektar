@@ -21,7 +21,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 // AgentCredentialBundle is a portable, agent-held capability bundle ("Capability, Not Accounts").
@@ -117,7 +117,7 @@ func cmdClearanceImportSealed(args []string) error {
 	if err != nil {
 		return fmt.Errorf("decode sealed envelope hex: %w", err)
 	}
-	kr, err := memory.OpenSealedKeyRingWithWallet(context.Background(), protoWallet, agentPub, effIssuer, sealedBytes)
+	kr, err := judge.OpenSealedKeyRingWithWallet(context.Background(), protoWallet, agentPub, effIssuer, sealedBytes)
 	if err != nil {
 		return fmt.Errorf("unseal KeyRing with agent identity: %w", err)
 	}
@@ -221,7 +221,7 @@ func loadAgentCredential(
 		if hErr != nil {
 			return nil, nil, fmt.Errorf("decode sealedEnvelopeHex: %w", hErr)
 		}
-		kr, oErr := memory.OpenSealedKeyRingWithWallet(ctx, pw, agentPub, bundle.IssuerPubHex, sealedBytes)
+		kr, oErr := judge.OpenSealedKeyRingWithWallet(ctx, pw, agentPub, bundle.IssuerPubHex, sealedBytes)
 		if oErr != nil {
 			return nil, nil, fmt.Errorf("unseal credential KeyRing: %w", oErr)
 		}

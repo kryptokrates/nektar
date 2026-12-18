@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/kryptokrates/nektar/internal/capmanifest"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func (a *App) registerDoorGateRoutes(mux *http.ServeMux) {
@@ -15,7 +15,7 @@ func (a *App) registerDoorGateRoutes(mux *http.ServeMux) {
 }
 
 func (a *App) handleDoorAdjudicate(w http.ResponseWriter, r *http.Request) {
-	var in memory.DoorAdjudicateInput
+	var in judge.DoorAdjudicateInput
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -26,7 +26,7 @@ func (a *App) handleDoorAdjudicate(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.mem.AdjudicateDoorUnlock(r.Context(), in)
 	if err != nil {
-		if errors.Is(err, memory.ErrDoorUnlockEscalated) && res != nil {
+		if errors.Is(err, judge.ErrDoorUnlockEscalated) && res != nil {
 			writeJSON(w, http.StatusAccepted, res)
 			return
 		}

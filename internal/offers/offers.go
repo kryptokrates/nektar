@@ -1,0 +1,368 @@
+// Package offers implements Hub Rulebook Service Offer allowlist policies,
+// caller queryFacts predicate validation, and provider circuit-breaker persistence.
+package offers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/kryptokrates/nektar-core/hub"
+	"github.com/kryptokrates/nektar-core/store"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
+)
+
+const (
+	kvPublishedOffers        = "lawbook:published_offers:v1"
+	kvPublishedOffersByOffer = "lawbook:published_offers_by_offer:v1"
+	kvTrippedOfferProviders  = "lawbook:tripped_offer_providers:v1"
+	MaxCallerQueryFacts      = 32
+)
+
+var (
+	// ErrOfferPriceExceedsCap is returned fail-closed when a Hub offer or HTTP 402 challenge exceeds buyer's MaxPriceSats.
+	ErrOfferPriceExceedsCap = errors.New("ERR_OFFER_PRICE_EXCEEDS_CAP: requested satoshis exceed buyer maxPriceSats")
+	// ErrOfferRulesRootMismatch is returned fail-closed when a provider's paid AuditBundle diverges from the Hub manifest roots.
+	ErrOfferRulesRootMismatch = errors.New("ERR_OFFER_RULES_ROOT_MISMATCH: provider verdict roots do not match signed Hub capability manifest")
+	// ErrOfferProviderTripped is returned when the buyer's local circuit breaker has blocked a dishonest/misbehaving provider.
+	ErrOfferProviderTripped = errors.New("ERR_OFFER_PROVIDER_TRIPPED: provider locally circuit-broken after prior verification mismatch")
+	// ErrOfferPayeeMismatch is returned fail-closed when an HTTP 402 payee diverges from the signed Hub offer's payeePubHex.
+	ErrOfferPayeeMismatch = errors.New("ERR_OFFER_PAYEE_MISMATCH: HTTP 402 payee pubkey does not match signed Hub offer")
+	// ErrInvalidQueryFact is returned fail-closed when a caller passes malformed or non-input queryFacts.
+	ErrInvalidQueryFact = errors.New("ERR_INVALID_QUERY_FACT: caller queryFacts must be strict ground Mangle atoms prefixed with input_, req_, case_ or explicitly declared via caller_input_pred/2")
+)
+
+// PublishedPolicy is the provider's local fail-closed allowlist entry controlling which shards
+// external BRC-105 paid callers may adjudicate and at what maximum clearance tier.
+type PublishedPolicy struct {
+	OfferID                string   `json:"offerId"`
+	Shard                  string   `json:"shard"`
+	MaxPublicTier          int      `json:"maxPublicTier"`
+	VerdictPriceSats       uint64   `json:"verdictPriceSats"`
+	RulesRoot              string   `json:"rulesRoot"`
+	PolicyRoot             string   `json:"policyRoot,omitempty"`
+	ABoxMode               string   `json:"aboxMode"`
+	HubURL                 string   `json:"hubUrl,omitempty"`
+	TunnelMode             bool     `json:"tunnelMode,omitempty"`
+	AllowedInputPredicates []string `json:"allowedInputPredicates,omitempty"`
+	Version                uint64   `json:"version"`
+	PublishedAt            int64    `json:"publishedAt"`
+}
+
+// PublishInput configures publishing a pay-per-use Rulebook Service Offer + Capability Manifest on a Hub.
+// Zero .zip bytes are exported or uploaded; the proprietary Rulebook stays on the provider's node.
+type PublishInput struct {
+	HubURL           string                    `json:"hubUrl"`
+	OfferID          string                    `json:"offerId"`
+	Shard            string                    `json:"shard"`
+	Title            string                    `json:"title"`
+	Summary          string                    `json:"summary"`
+	Category         string                    `json:"category,omitempty"`
+	AdjudicateURL    string                    `json:"adjudicateUrl,omitempty"`
+	Tunnel           bool                      `json:"tunnel,omitempty"`
+	MaxPublicTier    int                       `json:"maxPublicTier,omitempty"`
+	VerdictPriceSats uint64                    `json:"verdictPriceSats"`
+	ABoxMode         string                    `json:"aboxMode,omitempty"`
+	TTLSeconds       int64                     `json:"ttlSeconds,omitempty"`
+	ExpectedOutcomes []hub.ExpectedVerdictSpec `json:"expectedOutcomes,omitempty"`
+	Lang             string                    `json:"lang,omitempty"`
+}
+
+// DiscoveredOffer pairs a signature-verified RulebookServiceOffer with the Hub that served it.
+type DiscoveredOffer struct {
+	HubURL string                   `json:"hubUrl"`
+	Offer  hub.RulebookServiceOffer `json:"offer"`
+}
+
+// BRC105PayHeaderFunc builds a funded, SpendGuard-checked BRC-105 x-bsv-payment header.
+type BRC105PayHeaderFunc func(ctx context.Context, payeePubHex string, sats uint64, memo string) (string, error)
+
+// QueryInput executes one pay-per-use adjudication against an external provider discovered via a Hub.
+type QueryInput struct {
+	HubURL               string              `json:"hubUrl"`
+	OfferID              string              `json:"offerId"`
+	QueryAtom            string              `json:"queryAtom"`
+	ProhibitionQueryAtom string              `json:"prohibitionQueryAtom,omitempty"`
+	QueryFacts           []string            `json:"queryFacts,omitempty"`
+	MaxPriceSats         uint64              `json:"maxPriceSats"`
+	PayBRC105            BRC105PayHeaderFunc `json:"-"`
+}
+
+// IsCallerInputPrefixPred reports whether pred uses a standard caller-input prefix (`input_`, `req_`, `case_`).
+func IsCallerInputPrefixPred(pred string) bool {
+	return strings.HasPrefix(pred, "input_") || strings.HasPrefix(pred, "req_") || strings.HasPrefix(pred, "case_")
+}
+
+// IsReservedOrProhibitionPred reports whether pred is a system, authorization, or prohibition predicate.
+func IsReservedOrProhibitionPred(pred string) bool {
+	p := strings.ToLower(strings.TrimSpace(pred))
+	if p == "" || strings.HasPrefix(p, ":") || strings.HasPrefix(p, "forbid") {
+		return true
+	}
+	switch p {
+	case "revoked", "retracted_key", "deontic_violation", "caller_input_pred",
+		"active_fact", "asserted_fact", "has_newer_revision", "predicate_schema",
+		"consensus_clock_ms", "consensus_tip_height", "consensus_time", "consensus_height",
+		"allow", "permit":
+		return true
+	}
+	return false
+}
+
+// ValidateCallerQueryFactsWithAllowlist permits input_*/req_*/case_* atoms plus explicitly
+// shard-declared `pred/arity` predicates (never allowing reserved/prohibition predicates).
+func ValidateCallerQueryFactsWithAllowlist(facts []string, allowedPredArity map[string]bool) ([]string, error) {
+	if len(facts) == 0 {
+		return nil, nil
+	}
+	if len(facts) > MaxCallerQueryFacts {
+		return nil, fmt.Errorf("%w (max %d atoms, got %d)", ErrInvalidQueryFact, MaxCallerQueryFacts, len(facts))
+	}
+	out := make([]string, 0, len(facts))
+	for i, raw := range facts {
+		clean := strings.TrimSpace(raw)
+		if clean == "" {
+			continue
+		}
+		atom, ok := reasoning.ParseGroundFact(clean)
+		if !ok {
+			return nil, fmt.Errorf("%w: queryFacts[%d] is not a strict ground atom (%q)", ErrInvalidQueryFact, i, clean)
+		}
+		pred := atom.Predicate.Symbol
+		if IsReservedOrProhibitionPred(pred) {
+			return nil, fmt.Errorf("%w: predicate %q is reserved and cannot be supplied by caller", ErrInvalidQueryFact, pred)
+		}
+		key := fmt.Sprintf("%s/%d", pred, len(atom.Args))
+		if !IsCallerInputPrefixPred(pred) && !allowedPredArity[key] {
+			return nil, fmt.Errorf("%w: predicate %q must start with input_, req_, or case_ or be declared via caller_input_pred(%q, %d)", ErrInvalidQueryFact, pred, pred, len(atom.Args))
+		}
+		out = append(out, atom.String())
+	}
+	return out, nil
+}
+
+// AuditVerifyFailureDetail summarizes an AuditBundle verification failure concisely.
+func AuditVerifyFailureDetail(vRes *verifycore.AuditBundleVerification, vErr error) string {
+	if vErr != nil {
+		return vErr.Error()
+	}
+	if vRes == nil {
+		return "nil verification result"
+	}
+	if r := strings.TrimSpace(vRes.Reason); r != "" {
+		return r
+	}
+	return fmt.Sprintf("verdict=%s ok=false", vRes.Verdict)
+}
+
+func hubHost(rawHub string) string {
+	s := strings.TrimSpace(rawHub)
+	if s == "" {
+		return ""
+	}
+	if u, err := url.Parse(s); err == nil && u.Host != "" {
+		return strings.ToLower(strings.TrimSpace(u.Host))
+	}
+	return strings.ToLower(strings.TrimRight(s, "/"))
+}
+
+func compositeKey(hubURLOrHost, offerID string) string {
+	h := hubHost(hubURLOrHost)
+	id := strings.ToLower(strings.TrimSpace(offerID))
+	if h == "" || id == "" {
+		return ""
+	}
+	return h + "|" + id
+}
+
+// Store persists local published offer allowlist policies and buyer provider circuit breakers in SQLite KV.
+type Store struct {
+	db *store.DB
+}
+
+// NewStore wraps a SQLite store.DB for offer policy and circuit-breaker persistence.
+func NewStore(db *store.DB) *Store {
+	return &Store{db: db}
+}
+
+// Get returns the local provider's allowlist policy for shard if published.
+func (s *Store) Get(shard string) (*PublishedPolicy, bool) {
+	return s.GetForTunnel("", "", shard)
+}
+
+// GetForTunnel resolves the exact per-(hubHost, offerID) published offer policy for reverse-tunneled calls.
+func (s *Store) GetForTunnel(rawHubHost, offerID, shard string) (*PublishedPolicy, bool) {
+	if s == nil || s.db == nil {
+		return nil, false
+	}
+	sh := strings.TrimSpace(shard)
+	if byOfferKey := compositeKey(rawHubHost, offerID); byOfferKey != "" {
+		var byOffer map[string]PublishedPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		if pol, ok := byOffer[byOfferKey]; ok && (sh == "" || pol.Shard == sh) {
+			return &pol, true
+		}
+	}
+	if h := hubHost(rawHubHost); h != "" && sh != "" {
+		var byOffer map[string]PublishedPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		for _, pol := range byOffer {
+			if pol.Shard == sh && hubHost(pol.HubURL) == h {
+				p := pol
+				return &p, true
+			}
+		}
+	}
+	if sh == "" {
+		return nil, false
+	}
+	var m map[string]PublishedPolicy
+	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
+	if m == nil {
+		return nil, false
+	}
+	pol, ok := m[sh]
+	if !ok {
+		return nil, false
+	}
+	return &pol, true
+}
+
+// List returns all locally persisted published offer allowlist policies sorted by shard.
+func (s *Store) List() []PublishedPolicy {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	var m map[string]PublishedPolicy
+	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
+	if len(m) == 0 {
+		return nil
+	}
+	out := make([]PublishedPolicy, 0, len(m))
+	for _, pol := range m {
+		out = append(out, pol)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Shard < out[j].Shard })
+	return out
+}
+
+// Save persists a published offer allowlist policy.
+func (s *Store) Save(pol PublishedPolicy) error {
+	if s == nil || s.db == nil {
+		return errors.New("offers: store unavailable")
+	}
+	if key := compositeKey(pol.HubURL, pol.OfferID); key != "" {
+		var byOffer map[string]PublishedPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		if byOffer == nil {
+			byOffer = make(map[string]PublishedPolicy)
+		}
+		byOffer[key] = pol
+		if err := s.db.SetJSON(kvPublishedOffersByOffer, byOffer); err != nil {
+			return err
+		}
+	}
+	var m map[string]PublishedPolicy
+	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
+	if m == nil {
+		m = make(map[string]PublishedPolicy)
+	}
+	m[pol.Shard] = pol
+	return s.db.SetJSON(kvPublishedOffers, m)
+}
+
+// DeleteForOffer removes a published offer policy entry and restores any surviving sibling offer on the same shard.
+func (s *Store) DeleteForOffer(hubURL, offerID, shard string) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	sh := strings.TrimSpace(shard)
+	var remaining *PublishedPolicy
+	if key := compositeKey(hubURL, offerID); key != "" {
+		var byOffer map[string]PublishedPolicy
+		_, _ = s.db.GetJSON(kvPublishedOffersByOffer, &byOffer)
+		if byOffer != nil {
+			delete(byOffer, key)
+			_ = s.db.SetJSON(kvPublishedOffersByOffer, byOffer)
+			for _, pol := range byOffer {
+				if sh != "" && pol.Shard == sh {
+					p := pol
+					remaining = &p
+					break
+				}
+			}
+		}
+	}
+	if sh == "" {
+		return nil
+	}
+	var m map[string]PublishedPolicy
+	_, _ = s.db.GetJSON(kvPublishedOffers, &m)
+	if m == nil {
+		return nil
+	}
+	if remaining != nil {
+		m[sh] = *remaining
+	} else {
+		delete(m, sh)
+	}
+	return s.db.SetJSON(kvPublishedOffers, m)
+}
+
+// TripProvider locally circuit-breaks a provider pubkey after a rulesRoot mismatch or tampered proof.
+func (s *Store) TripProvider(providerPubHex, reason string) {
+	if s == nil || s.db == nil {
+		return
+	}
+	k := strings.ToLower(strings.TrimSpace(providerPubHex))
+	if k == "" {
+		return
+	}
+	var m map[string]string
+	_, _ = s.db.GetJSON(kvTrippedOfferProviders, &m)
+	if m == nil {
+		m = make(map[string]string)
+	}
+	m[k] = strings.TrimSpace(reason)
+	_ = s.db.SetJSON(kvTrippedOfferProviders, m)
+}
+
+// IsProviderTripped reports whether providerPubHex has been circuit-broken locally.
+func (s *Store) IsProviderTripped(providerPubHex string) (string, bool) {
+	if s == nil || s.db == nil {
+		return "", false
+	}
+	k := strings.ToLower(strings.TrimSpace(providerPubHex))
+	if k == "" {
+		return "", false
+	}
+	var m map[string]string
+	_, _ = s.db.GetJSON(kvTrippedOfferProviders, &m)
+	if m == nil {
+		return "", false
+	}
+	reason, ok := m[k]
+	return reason, ok
+}
+
+// ResetProvider clears a previously tripped circuit breaker entry for providerPubHex.
+func (s *Store) ResetProvider(providerPubHex string) {
+	if s == nil || s.db == nil {
+		return
+	}
+	k := strings.ToLower(strings.TrimSpace(providerPubHex))
+	if k == "" {
+		return
+	}
+	var m map[string]string
+	_, _ = s.db.GetJSON(kvTrippedOfferProviders, &m)
+	if m == nil {
+		return
+	}
+	delete(m, k)
+	_ = s.db.SetJSON(kvTrippedOfferProviders, m)
+}

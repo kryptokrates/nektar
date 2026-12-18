@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar-core/store"
 )
 
@@ -44,14 +44,14 @@ func TestAcceleratedE2MicroSoak(t *testing.T) {
 	}
 	defer port.Close()
 
-	memSvc, err := memory.New(db, port, nil, nil, memory.Config{})
+	memSvc, err := judge.New(db, port, nil, nil, judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 
 	// 1. Concurrent write + 16-goroutine Recall burst exercising bounded WAL reader pool.
 	for i := range 60 {
-		if _, err := memSvc.Remember(ctx, memory.RememberInput{
+		if _, err := memSvc.Remember(ctx, judge.RememberInput{
 			Shard:  "soak-ops",
 			Text:   fmt.Sprintf("Soak observation %d: BSV SPV verification and WAL checkpoint stability.", i),
 			Public: true,
@@ -65,7 +65,7 @@ func TestAcceleratedE2MicroSoak(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for range 10 {
-				_, _ = memSvc.Recall(ctx, memory.RecallInput{
+				_, _ = memSvc.Recall(ctx, judge.RecallInput{
 					Shard:                "soak-ops",
 					Query:                "SPV WAL checkpoint",
 					Limit:                10,

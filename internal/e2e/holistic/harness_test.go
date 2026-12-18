@@ -25,7 +25,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -130,7 +130,7 @@ type holisticNode struct {
 	backupDir     string
 	db            *store.DB
 	port          *chain.Port
-	mem           *memory.Service
+	mem           *judge.Service
 	disc          *discovery.Service
 	watchdog      *autonomy.Watchdog
 	backupMgr     *backup.Manager
@@ -209,17 +209,17 @@ func spawnHolisticNode(t *testing.T, ctx context.Context, opts nodeOpts) *holist
 		_ = db.Close()
 		t.Fatalf("%s bstack.NewFileObjectStore: %v", opts.name, err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objStore, memory.Config{
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), objStore, judge.Config{
 		DatalogRules: []string{
 			`trusted_host(X) :- owns(X, Y), verified(Y).`,
 		},
 	})
 	if err != nil {
 		_ = db.Close()
-		t.Fatalf("%s memory.New: %v", opts.name, err)
+		t.Fatalf("%s judge.New: %v", opts.name, err)
 	}
 	if opts.seedWelcome {
-		_, _ = mem.Remember(ctx, memory.RememberInput{
+		_, _ = mem.Remember(ctx, judge.RememberInput{
 			Shard:     "welcome",
 			Path:      "README.md",
 			Text:      "Nektar local verifiable memory initialized: remember -> anchor -> prove -> verify.",

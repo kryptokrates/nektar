@@ -20,7 +20,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 )
 
@@ -269,7 +269,7 @@ func pauseAutoAnchorToManual(rt *runtimeBundle, cadenceSec int64, reason string)
 
 func isAutoAnchorableShard(shard string) bool {
 	sh := strings.TrimSpace(shard)
-	if sh == "" || sh == memory.AccessLogShard || sh == memory.DecisionsShard {
+	if sh == "" || sh == judge.AccessLogShard || sh == judge.DecisionsShard {
 		return false
 	}
 	lower := strings.ToLower(sh)
@@ -539,7 +539,7 @@ func runPostBootDiscovery(ctx context.Context, rt *runtimeBundle) {
 	}
 }
 
-func startAnchorProofRefresher(ctx context.Context, mem *memory.Service) func() {
+func startAnchorProofRefresher(ctx context.Context, mem *judge.Service) func() {
 	if mem == nil || mem.Chain() == nil || mem.Chain().Network() == "memory" {
 		return func() {}
 	}

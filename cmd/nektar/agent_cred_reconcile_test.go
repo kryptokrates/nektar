@@ -12,7 +12,7 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestReconcileLocalAgentCredentialsAutoHealsIssuerAndShardDrift(t *testing.T) {
@@ -24,7 +24,7 @@ func TestReconcileLocalAgentCredentialsAutoHealsIssuerAndShardDrift(t *testing.T
 	defer rt.closeFn()
 
 	// Seed active hermes-gate shard so shard_realigned can verify it exists locally.
-	if _, err := rt.mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := rt.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "hermes-gate",
 		Tier:   0,
 		Domain: "general",

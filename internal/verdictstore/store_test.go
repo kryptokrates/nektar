@@ -15,7 +15,7 @@ import (
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
@@ -33,14 +33,14 @@ func TestVerdictStoreDisclosureSaleFairExchangeAndBRC105Metering(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mem.Close() })
 
 	// Populate a formal Law Book shard before publishing.
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "eu-ai-act", Tier: 0,
 		Atoms: []string{
 			reasoning.FormatAssertedFactAtom("risk_cap:tier1", 5000, 1),
@@ -49,7 +49,7 @@ func TestVerdictStoreDisclosureSaleFairExchangeAndBRC105Metering(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "eu-ai-act", Tier: 0,
 		Rules: []string{`compliant_actor(A) :- entity_role(A, "regulated_agent"), active_fact("risk_cap:tier1", 5000, _).`},
 	}); err != nil {

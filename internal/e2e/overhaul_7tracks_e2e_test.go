@@ -14,7 +14,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
@@ -39,26 +39,26 @@ func TestBatch402ValidateBeforeChargeAndIdempotentRetryE2E(t *testing.T) {
 	providerMem, _, providerSrv := newE2EAgentNode(t, shared, 5, "prov-op")
 	buyerMem, _, _ := newE2EAgentNode(t, shared, 0, "buy-op")
 
-	if _, err := providerMem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := providerMem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "wire-batch", Tier: 25,
 		Atoms: []string{`bank_limit("bank_a", 1000)`},
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "wire-batch", Tier: 0,
 		Rules: []string{`forbid_wire(Tx) :- input_wire(Tx, B, Amt), bank_limit(B, Max), :gt(Amt, Max).`},
 	}); err != nil {
 		t.Fatalf("CommitRules L0: %v", err)
 	}
-	if _, err := providerMem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := providerMem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "wire-batch", Tier: 25,
 		Rules: []string{`allow_wire(Tx) :- input_wire(Tx, B, Amt), bank_limit(B, Max), :le(Amt, Max), !forbid_wire(Tx).`},
 	}); err != nil {
 		t.Fatalf("CommitRules L25: %v", err)
 	}
 
-	offer, err := providerMem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+	offer, err := providerMem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 		HubURL:           hubSrv.URL,
 		OfferID:          "wire_batch_offer",
 		Shard:            "wire-batch",
@@ -103,12 +103,12 @@ func TestBatch402ValidateBeforeChargeAndIdempotentRetryE2E(t *testing.T) {
 		lastPayHdr = h
 		return h, pErr
 	}
-	batchRes, err := buyerMem.QueryPaidHubOfferBatch(ctx, memory.QueryPaidOfferBatchInput{
+	batchRes, err := buyerMem.QueryPaidHubOfferBatch(ctx, judge.QueryPaidOfferBatchInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      offer.ID,
 		MaxPriceSats: 20,
 		PayBRC105:    payFn,
-		Queries: []memory.QueryPaidOfferBatchItem{
+		Queries: []judge.QueryPaidOfferBatchItem{
 			{QueryAtom: `allow_wire("tx_ok")`, QueryFacts: []string{`input_wire("tx_ok", "bank_a", 500)`}},
 			{QueryAtom: `allow_wire("tx_hi")`, QueryFacts: []string{`input_wire("tx_hi", "bank_a", 5000)`}},
 			{QueryAtom: `allow_wire("tx_uk")`, QueryFacts: []string{`input_wire("tx_uk", "unknown_bank", 100)`}},
@@ -173,19 +173,19 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 	shared := chain.NewSharedMemoryChain()
 	mem, _, _ := newE2EAgentNode(t, shared, 0, "op")
 
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "cache-bench", Tier: 25,
 		Atoms: []string{`max_spend("usd", 500)`},
 	}); err != nil {
 		t.Fatalf("AssertFact: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "cache-bench", Tier: 0,
 		Rules: []string{`forbid_spend(Id) :- input_req(Id, C, Amt), max_spend(C, Max), :gt(Amt, Max).`},
 	}); err != nil {
 		t.Fatalf("CommitRules L0: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "cache-bench", Tier: 25,
 		Rules: []string{`allow_spend(Id) :- input_req(Id, C, Amt), max_spend(C, Max), :le(Amt, Max), !forbid_spend(Id).`},
 	}); err != nil {
@@ -193,7 +193,7 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 	}
 
 	// Cold call populates cache.
-	r0, err := mem.Adjudicate(ctx, memory.AdjudicateInput{
+	r0, err := mem.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:         "cache-bench",
 		QueryAtom:     `allow_spend("r0")`,
 		QueryFacts:    []string{`input_req("r0", "usd", 200)`},
@@ -211,7 +211,7 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			id := "ok_" + string(rune('a'+idx))
-			res, aErr := mem.Adjudicate(ctx, memory.AdjudicateInput{
+			res, aErr := mem.Adjudicate(ctx, judge.AdjudicateInput{
 				Shard:         "cache-bench",
 				QueryAtom:     `allow_spend("` + id + `")`,
 				QueryFacts:    []string{`input_req("` + id + `", "usd", 100)`},
@@ -224,7 +224,7 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			id := "bad_" + string(rune('a'+idx))
-			res, aErr := mem.Adjudicate(ctx, memory.AdjudicateInput{
+			res, aErr := mem.Adjudicate(ctx, judge.AdjudicateInput{
 				Shard:         "cache-bench",
 				QueryAtom:     `allow_spend("` + id + `")`,
 				QueryFacts:    []string{`input_req("` + id + `", "usd", 900)`},
@@ -247,13 +247,13 @@ func TestCompiledShardCacheTimelessNoSliceAliasingAndSpeedup(t *testing.T) {
 	}
 
 	// Mutation (raising limit to 1000) MUST immediately invalidate cache and flip 900 -> PROVEN!
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "cache-bench", Tier: 25,
 		Atoms: []string{`max_spend("eur", 1000)`},
 	}); err != nil {
 		t.Fatalf("AssertFact mutation: %v", err)
 	}
-	rEur, err := mem.Adjudicate(ctx, memory.AdjudicateInput{
+	rEur, err := mem.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:         "cache-bench",
 		QueryAtom:     `allow_spend("eur_1")`,
 		QueryFacts:    []string{`input_req("eur_1", "eur", 900)`},
@@ -389,7 +389,7 @@ func TestHubReverseTunnelStrictAllowlistAuthStripAndPaidBatchE2E(t *testing.T) {
 	payFn := func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, error) {
 		return verdictstore.BuildBRC105PaymentHeaderWithMemo(pCtx, buyerMem.Chain(), payeePubHex, sats, memo)
 	}
-	if _, spoofErr := buyerMem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	if _, spoofErr := buyerMem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "tunnel_nat_oracle",
 		QueryAtom:    `cfo_payout("tx_hack")`,
@@ -401,12 +401,12 @@ func TestHubReverseTunnelStrictAllowlistAuthStripAndPaidBatchE2E(t *testing.T) {
 	}
 
 	// Run 2-query Atomic Batch-402 strictly over Hub Reverse-Tunnel using natural `wire_amount/2` facts!
-	batchRes, err := buyerMem.QueryPaidHubOfferBatch(ctx, memory.QueryPaidOfferBatchInput{
+	batchRes, err := buyerMem.QueryPaidHubOfferBatch(ctx, judge.QueryPaidOfferBatchInput{
 		HubURL:       hubSrv.URL,
 		OfferID:      "tunnel_nat_oracle",
 		MaxPriceSats: 20,
 		PayBRC105:    payFn,
-		Queries: []memory.QueryPaidOfferBatchItem{
+		Queries: []judge.QueryPaidOfferBatchItem{
 			{QueryAtom: `allow_payout("tx_nat_1")`, QueryFacts: []string{`wire_amount("tx_nat_1", 400)`}},
 			{QueryAtom: `allow_payout("tx_nat_2")`, QueryFacts: []string{`wire_amount("tx_nat_2", 2500)`}},
 		},

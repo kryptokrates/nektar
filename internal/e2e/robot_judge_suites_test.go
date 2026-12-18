@@ -11,13 +11,13 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-func newRobotJudgeNode(t *testing.T) (*memory.Service, string) {
+func newRobotJudgeNode(t *testing.T) (*judge.Service, string) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "judge.sqlite"))
@@ -31,9 +31,9 @@ func newRobotJudgeNode(t *testing.T) (*memory.Service, string) {
 		t.Fatalf("chain.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	svc, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	svc, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New: %v", err)
+		t.Fatalf("judge.New: %v", err)
 	}
 	t.Cleanup(func() { svc.Close() })
 	pub, err := port.SigningPubKey(context.Background())
@@ -51,14 +51,14 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	svc, pubHex := newRobotJudgeNode(t)
 
 	// 1. Commit L0 safety prohibition & L25 spend policy facts + rules.
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "governor",
 		Tier:  0,
 		Atoms: []string{`revoked("agent-bad")`},
 	}); err != nil {
 		t.Fatalf("AssertFact(L0 revoked): %v", err)
 	}
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "governor",
 		Tier:  25,
 		Atoms: []string{
@@ -72,7 +72,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AssertFact(L25 spend facts): %v", err)
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "governor",
 		Tier:  25,
 		Rules: []string{
@@ -89,7 +89,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	}
 
 	// 2. Adjudicate 4500 <= 5000 -> PROVEN + standalone offline AuditBundle verification!
-	resProven, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resProven, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:                "governor",
 		QueryAtom:            `can_spend("agent-1", "eur", 4500)`,
 		ProhibitionQueryAtom: `revoked("agent-1")`,
@@ -118,7 +118,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	}
 
 	// 4. Adjudicate 9000 > 5000 -> UNPROVABLE (honest attestation + independent .zip Law Book replay!).
-	resUnprov, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resUnprov, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:     "governor",
 		QueryAtom: `can_spend("agent-1", "eur", 9000)`,
 	})
@@ -142,7 +142,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	}
 
 	// 5. Adjudicate revoked agent-bad -> DENIED with formal prohibition derivation proof!
-	resDenied, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resDenied, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:                "governor",
 		QueryAtom:            `can_spend("agent-bad", "eur", 500)`,
 		ProhibitionQueryAtom: `revoked("agent-bad")`,
@@ -159,12 +159,12 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	}
 
 	// 6. Decoupled L1 NektarAutomaton covenant adapter driven by signed PROVEN verdict!
-	auto, err := svc.DeployAutomaton(ctx, memory.DeployAutomatonInput{
+	auto, err := svc.DeployAutomaton(ctx, judge.DeployAutomatonInput{
 		ID:           "escrow-4821",
 		Shard:        "governor",
 		InitialState: "PENDING",
 		FinalStates:  []string{"RELEASED", "BLOCKED"},
-		Rules: []memory.AutomatonRuleSpec{
+		Rules: []judge.AutomatonRuleSpec{
 			{FromState: "PENDING", Symbol: "PROVEN:can_spend", ToState: "RELEASED"},
 			{FromState: "PENDING", Symbol: "DENIED:can_spend", ToState: "BLOCKED"},
 		},
@@ -172,7 +172,7 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil || auto.LockingScriptHex == "" {
 		t.Fatalf("DeployAutomaton: auto=%+v err=%v", auto, err)
 	}
-	stepped, err := svc.StepAutomatonWithVerdict(ctx, memory.StepAutomatonInput{
+	stepped, err := svc.StepAutomatonWithVerdict(ctx, judge.StepAutomatonInput{
 		ID:         "escrow-4821",
 		Symbol:     "PROVEN:can_spend",
 		Transition: resProven.Transition,
@@ -194,31 +194,31 @@ func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 	svc, _ := newRobotJudgeNode(t)
 
 	// Epoch 1 commits across L0, L25 (finance/public), and L80 (finance/restricted):
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "treasury", Tier: 0, Domain: "default",
 		Atoms: []string{`revoked("rogue-bot")`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "treasury", Tier: 25, Domain: "finance/public",
 		Atoms: []string{`spend_request("alice", 3000)`, `spend_request("rogue-bot", 100)`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "treasury", Tier: 80, Domain: "finance/restricted",
 		Atoms: []string{`exec_cap("alice", 50000)`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "treasury", Tier: 25, Domain: "finance/public",
 		Rules: []string{`approved_std(A, Amt) :- spend_request(A, Amt), :le(Amt, 5000), !revoked(A).`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "treasury", Tier: 80, Domain: "finance/restricted",
 		Rules: []string{`approved_exec(A, Amt) :- exec_cap(A, Lim), spend_request(A, Amt), :le(Amt, Lim), !revoked(A).`},
 	}); err != nil {
@@ -229,7 +229,7 @@ func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 	if _, err := svc.RotateLatticeEpoch("treasury"); err != nil {
 		t.Fatalf("RotateLatticeEpoch: %v", err)
 	}
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "treasury", Tier: 25, Domain: "finance/public",
 		Atoms: []string{`spend_request("alice", 4200)`},
 	}); err != nil {
@@ -261,20 +261,20 @@ func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 	}
 
 	// Analyst proves L25 epoch-1 standard spend, CANNOT prove L80 exec override, CANNOT prove epoch-2 spend!
-	r1, err := svc.Adjudicate(ctx, memory.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_std("alice", 3000)`})
+	r1, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_std("alice", 3000)`})
 	if err != nil || r1.Verdict != core.VerdictProven {
 		t.Fatalf("Analyst expected PROVEN on L25 ep1, got %v err=%v", r1, err)
 	}
-	r2, err := svc.Adjudicate(ctx, memory.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_exec("alice", 3000)`})
+	r2, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_exec("alice", 3000)`})
 	if err != nil || r2.Verdict != core.VerdictUnprovable {
 		t.Fatalf("SECURITY FAILURE: Analyst derived L80 restricted rule! verdict=%v err=%v", r2, err)
 	}
-	r3, err := svc.Adjudicate(ctx, memory.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_std("alice", 4200)`})
+	r3, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: analystKR, QueryAtom: `approved_std("alice", 4200)`})
 	if err != nil || r3.Verdict != core.VerdictUnprovable {
 		t.Fatalf("SECURITY FAILURE: Analyst [1..1] unlocked epoch 2 fact past MaxEpoch! verdict=%v err=%v", r3, err)
 	}
 	// L0 monotone revocation still blocks rogue-bot even under Analyst clearance!
-	r4, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	r4, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard: "treasury", KeyRing: analystKR,
 		QueryAtom: `approved_std("rogue-bot", 100)`, ProhibitionQueryAtom: `revoked("rogue-bot")`,
 	})
@@ -283,7 +283,7 @@ func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 	}
 
 	// Compliance Officer unlocks L80 + epoch 2 -> PROVEN!
-	r5, err := svc.Adjudicate(ctx, memory.AdjudicateInput{Shard: "treasury", KeyRing: complianceKR, QueryAtom: `approved_exec("alice", 4200)`})
+	r5, err := svc.Adjudicate(ctx, judge.AdjudicateInput{Shard: "treasury", KeyRing: complianceKR, QueryAtom: `approved_exec("alice", 4200)`})
 	if err != nil || r5.Verdict != core.VerdictProven || r5.ClearanceRoot != complianceKR.ClearanceRoot {
 		t.Fatalf("Compliance Officer expected PROVEN on L80+ep2, got %v err=%v", r5, err)
 	}
@@ -297,7 +297,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 	svc, pubHex := newRobotJudgeNode(t)
 
 	// Epoch 1 (Anchor #0): limit = 5000 EUR.
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "claims", Tier: 25,
 		Atoms: []string{
 			reasoning.FormatAssertedFactAtom("tx_limit:eur", 5000, 1),
@@ -306,7 +306,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "claims", Tier: 25,
 		Rules: []string{
 			`can_approve_payout(Claim, Amt) :- payout_request(Claim, "eur", Amt), active_fact("tx_limit:eur", Lim, _), :le(Amt, Lim).`,
@@ -320,7 +320,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 	}
 
 	// Epoch 2 (Anchor #1): non-destructive revision lowering limit -> 2000 EUR!
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "claims", Tier: 25,
 		Atoms: []string{reasoning.FormatAssertedFactAtom("tx_limit:eur", 2000, 2)},
 	}); err != nil {
@@ -333,7 +333,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 
 	// Historical replay at Anchor #0 -> PROVEN with ABoxNoNewerEpochProof verified offline!
 	a0 := int64(0)
-	resAt0, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resAt0, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:     "claims",
 		QueryAtom: `can_approve_payout("claim_991", 4000)`,
 		AtAnchor:  &a0,
@@ -351,7 +351,7 @@ func TestSuite3HistoricalReplayAndEpochRevision(t *testing.T) {
 
 	// Historical replay at Anchor #1 (after monotonic revision to 2000) -> UNPROVABLE!
 	a1 := int64(1)
-	resAt1, err := svc.Adjudicate(ctx, memory.AdjudicateInput{
+	resAt1, err := svc.Adjudicate(ctx, judge.AdjudicateInput{
 		Shard:     "claims",
 		QueryAtom: `can_approve_payout("claim_991", 4000)`,
 		AtAnchor:  &a1,

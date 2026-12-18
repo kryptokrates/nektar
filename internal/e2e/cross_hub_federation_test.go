@@ -19,7 +19,7 @@ import (
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/fabric"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
@@ -29,7 +29,7 @@ type testAgent struct {
 	name    string
 	dataDir string
 	natOnly bool
-	mem     *memory.Service
+	mem     *judge.Service
 	disc    *discovery.Service
 	app     *server.App
 	ts      *httptest.Server
@@ -75,13 +75,13 @@ func spawnAgent(t *testing.T, ctx context.Context, opts agentOpts) *testAgent {
 	if err != nil {
 		t.Fatalf("%s objStore: %v", opts.name, err)
 	}
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objStore, memory.Config{
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), objStore, judge.Config{
 		DatalogRules: []string{
 			`trusted_host(X) :- owns(X, Y), verified(Y).`,
 		},
 	})
 	if err != nil {
-		t.Fatalf("%s memory.New: %v", opts.name, err)
+		t.Fatalf("%s judge.New: %v", opts.name, err)
 	}
 	t.Cleanup(func() { _ = mem.Close() })
 
@@ -321,7 +321,7 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	// PHASE 2: ANCHORED MEMORY, GROUNDED RECEIPTS & TAMPER FAIL-CLOSED
 	// =========================================================================
 	t.Run("Phase2_AnchoredMemoryAndReceiptVerification", func(t *testing.T) {
-		_, err := agent3.mem.Remember(ctx, memory.RememberInput{
+		_, err := agent3.mem.Remember(ctx, judge.RememberInput{
 			Shard:      "travel/rebook",
 			Text:       "Verified EU261 flight rebook playbook: invoke Article 8 rerouting desk before accepting voucher.",
 			Source:     "agent3",
@@ -331,7 +331,7 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 			t.Fatalf("agent3 remember: %v", err)
 		}
 
-		ans, err := agent3.mem.GroundedAnswer(ctx, memory.GroundedAnswerInput{
+		ans, err := agent3.mem.GroundedAnswer(ctx, judge.GroundedAnswerInput{
 			Claims: []reasoning.Claim{{
 				Text:  "Verified EU261 flight rebook playbook: invoke Article 8 rerouting desk before accepting voucher.",
 				Cites: []reasoning.FragmentRef{{Shard: "travel/rebook", Seq: 1}},

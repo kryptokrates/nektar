@@ -26,7 +26,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar-core/telemetry"
@@ -54,7 +54,7 @@ type Config struct {
 	Discovery           *discovery.Service
 	Watchdog            *autonomy.Watchdog // optional consensus clock-skew & spend anomaly safety watchdog
 	Backup              *backup.Manager    // optional scheduled encrypted state backup manager
-	SyncWorker          *memory.SyncWorker // optional multi-device real-time sync worker (auto-created when nil)
+	SyncWorker          *judge.SyncWorker // optional multi-device real-time sync worker (auto-created when nil)
 	LoopbackBRC100Auth  bool               // allow direct bare-metal loopback browser sessions via local BRC-100 wallet (never set for remote/container/explicit-token deployments)
 	DenyList            *policy.DenyList
 	HTTPClient          *http.Client
@@ -62,12 +62,12 @@ type Config struct {
 
 // App bundles all Nektar headless HTTP & MCP interfaces into one net/http Handler.
 type App struct {
-	mem          *memory.Service
+	mem          *judge.Service
 	disc         *discovery.Service
 	verdictStore *verdictstore.Store
 	watchdog     *autonomy.Watchdog
 	backupMgr    *backup.Manager
-	syncWorker   *memory.SyncWorker
+	syncWorker   *judge.SyncWorker
 	toolbox      *Toolbox
 	mcpSrv       *mcp.Server
 	cfg          Config
@@ -124,14 +124,14 @@ type App struct {
 	sessionAudit                   *bstack.SessionAuditWriter
 }
 
-func appNetworkName(mem *memory.Service) string {
+func appNetworkName(mem *judge.Service) string {
 	if mem != nil && mem.Chain() != nil && mem.Chain().Network() != "" {
 		return mem.Chain().Network()
 	}
 	return "memory"
 }
 
-func resolveAppHTTPClient(mem *memory.Service, cfg Config) *http.Client {
+func resolveAppHTTPClient(mem *judge.Service, cfg Config) *http.Client {
 	if cfg.HTTPClient != nil {
 		return cfg.HTTPClient
 	}
@@ -139,7 +139,7 @@ func resolveAppHTTPClient(mem *memory.Service, cfg Config) *http.Client {
 }
 
 // NewApp wires headless MCP Streamable HTTP, Unified Tools API, Robot Judge REST API, BRC-105/402 payment claims, and Hub.
-func NewApp(mem *memory.Service, cfg Config) (*App, error) {
+func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	hc := resolveAppHTTPClient(mem, cfg)
 	disc := cfg.Discovery
 	if disc == nil {
@@ -271,7 +271,7 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 	if cfg.SyncWorker != nil {
 		app.syncWorker = cfg.SyncWorker
 	} else if mem != nil {
-		app.syncWorker = memory.NewSyncWorker(mem, disc.ActiveHosts, nil)
+		app.syncWorker = judge.NewSyncWorker(mem, disc.ActiveHosts, nil)
 	}
 	if app.syncWorker != nil {
 		app.syncWorker.Start(bgCtx)
@@ -340,8 +340,8 @@ func (a *App) goBackground(fn func(ctx context.Context)) {
 }
 
 // BuildStatus computes the live node status payload shared by MCP, REST, and CLI.
-func BuildStatus(ctx context.Context, mem *memory.Service) map[string]any {
-	shards, _ := mem.ListUserShards() //nolint:contextcheck // memory.Service.ListUserShards has no context parameter
+func BuildStatus(ctx context.Context, mem *judge.Service) map[string]any {
+	shards, _ := mem.ListUserShards() //nolint:contextcheck // judge.Service.ListUserShards has no context parameter
 	addr, _ := mem.Chain().FundAddress()
 	h, _ := mem.Chain().HeightCached(ctx)
 	bal, _ := mem.Chain().Balance(ctx)
@@ -368,7 +368,7 @@ func BuildStatus(ctx context.Context, mem *memory.Service) map[string]any {
 			"maxFee":     maxFee,
 			"txCount":    txCount,
 		},
-		"policyHash": mem.PolicyCommit().Hash, //nolint:contextcheck // memory.Service.PolicyCommit has no context parameter
+		"policyHash": mem.PolicyCommit().Hash, //nolint:contextcheck // judge.Service.PolicyCommit has no context parameter
 		"shards":     shards,
 		"contracts":  contracts.ListArtifacts(),
 		"truthNote":  reasoning.TruthNote,

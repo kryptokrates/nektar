@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/capmanifest"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
@@ -43,7 +43,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		if act == "schema" {
 			return tb.mem.GetLawBookSchema(ctx, sh, nil, kr)
 		}
-		return tb.mem.InstanceDAGWithOptions(ctx, sh, memory.InstanceDAGOptions{
+		return tb.mem.InstanceDAGWithOptions(ctx, sh, judge.InstanceDAGOptions{
 			Predicates: in.Predicates,
 			KeyRing:    kr,
 		}, CallerContextFor(ctx, policy.Principal{}).Principal)
@@ -163,7 +163,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		if err != nil {
 			return nil, err
 		}
-		return tb.mem.InstanceDAGWithOptions(ctx, sh, memory.InstanceDAGOptions{
+		return tb.mem.InstanceDAGWithOptions(ctx, sh, judge.InstanceDAGOptions{
 			Predicates: in.Predicates,
 			KeyRing:    kr,
 		}, policy.Principal{})
@@ -222,7 +222,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		if hubURL == "" {
 			hubURL = tb.defaultPrimaryHubURL()
 		}
-		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 			HubURL:           hubURL,
 			OfferID:          in.OfferID,
 			Shard:            sh,
@@ -256,7 +256,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		}
 		offers := tb.mem.DiscoverHubOffers(ctx, hubs)
 		if wantID := strings.ToLower(strings.TrimSpace(in.OfferID)); wantID != "" {
-			filtered := make([]memory.HubDiscoveredOffer, 0, 1)
+			filtered := make([]judge.HubDiscoveredOffer, 0, 1)
 			for _, off := range offers {
 				if strings.ToLower(strings.TrimSpace(off.Offer.ID)) == wantID {
 					filtered = append(filtered, off)
@@ -304,7 +304,7 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 	if len(in.FactEntries) > 32 || len(in.RuleEntries) > 32 {
 		return nil, errors.New("deploy_rulebook supports at most 32 factEntries and 32 ruleEntries")
 	}
-	if err := memory.ValidateShardName(shard, false); err != nil {
+	if err := judge.ValidateShardName(shard, false); err != nil {
 		return nil, err
 	}
 
@@ -376,9 +376,9 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 	}
 
 	// Phase 2: Commit validated facts & rules.
-	factCommits := make([]*memory.LawBookCommitResult, 0, len(in.FactEntries))
+	factCommits := make([]*judge.LawBookCommitResult, 0, len(in.FactEntries))
 	for i, fe := range in.FactEntries {
-		res, err := tb.mem.AssertFact(ctx, memory.AssertFactInput{
+		res, err := tb.mem.AssertFact(ctx, judge.AssertFactInput{
 			Shard:       shard,
 			Tier:        fe.Tier,
 			Domain:      fe.Domain,
@@ -399,7 +399,7 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 	ruleCommits := make([]any, 0, len(in.RuleEntries))
 	for i, re := range in.RuleEntries {
 		if strings.EqualFold(strings.TrimSpace(re.Kind), "policy") {
-			dag, err := tb.mem.CommitPolicy(ctx, memory.CommitPolicyInput{
+			dag, err := tb.mem.CommitPolicy(ctx, judge.CommitPolicyInput{
 				Name:        re.Name,
 				Rules:       re.Rules,
 				ILangSource: re.ILangSource,
@@ -411,7 +411,7 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 			ruleCommits = append(ruleCommits, map[string]any{"kind": "policy", "policyRoot": dag.RootHex(), "ruleCount": len(dag.Rules())})
 			continue
 		}
-		res, err := tb.mem.CommitRules(ctx, memory.CommitRulesInput{
+		res, err := tb.mem.CommitRules(ctx, judge.CommitRulesInput{
 			Shard:       shard,
 			Tier:        re.Tier,
 			Domain:      re.Domain,
@@ -444,7 +444,7 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 		if hubURL == "" {
 			hubURL = tb.defaultPrimaryHubURL()
 		}
-		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+		offer, err := tb.mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 			HubURL:           hubURL,
 			OfferID:          in.OfferID,
 			Shard:            shard,

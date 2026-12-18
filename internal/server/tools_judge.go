@@ -8,7 +8,7 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -147,8 +147,8 @@ type MCPLedgerInput struct {
 	DomainEdges        []lattice.DomainEdge         `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
 	CounterpartyPubHex string                       `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
 	AutomatonID        string                       `json:"automatonId,omitempty" jsonschema:"For automaton_* actions"`
-	DeploySpec         *memory.DeployAutomatonInput `json:"deploySpec,omitempty" jsonschema:"For action=automaton_deploy"`
-	StepSpec           *memory.StepAutomatonInput   `json:"stepSpec,omitempty" jsonschema:"For action=automaton_step"`
+	DeploySpec         *judge.DeployAutomatonInput `json:"deploySpec,omitempty" jsonschema:"For action=automaton_deploy"`
+	StepSpec           *judge.StepAutomatonInput   `json:"stepSpec,omitempty" jsonschema:"For action=automaton_step"`
 }
 
 type MCPVerifyJudgeInput struct {
@@ -213,7 +213,7 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 			if dom == "" {
 				dom = in.Domain
 			}
-			res, err := tb.mem.AssertFact(ctx, memory.AssertFactInput{
+			res, err := tb.mem.AssertFact(ctx, judge.AssertFactInput{
 				Shard:       targetLedger,
 				Tier:        e.Tier,
 				Domain:      dom,
@@ -239,7 +239,7 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 			"results": results,
 		}, nil
 	}
-	return tb.mem.AssertFact(ctx, memory.AssertFactInput{
+	return tb.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:       targetLedger,
 		Tier:        in.Tier,
 		Domain:      in.Domain,
@@ -274,7 +274,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 				dom = in.Domain
 			}
 			if strings.EqualFold(strings.TrimSpace(kind), "policy") {
-				dag, err := tb.mem.CommitPolicy(ctx, memory.CommitPolicyInput{
+				dag, err := tb.mem.CommitPolicy(ctx, judge.CommitPolicyInput{
 					Name:        e.Name,
 					Rules:       e.Rules,
 					ILangSource: e.ILangSource,
@@ -291,7 +291,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 				})
 				continue
 			}
-			res, err := tb.mem.CommitRules(ctx, memory.CommitRulesInput{
+			res, err := tb.mem.CommitRules(ctx, judge.CommitRulesInput{
 				Shard:       targetLedger,
 				Tier:        e.Tier,
 				Domain:      dom,
@@ -317,7 +317,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 		}, nil
 	}
 	if strings.EqualFold(strings.TrimSpace(in.Kind), "policy") {
-		dag, err := tb.mem.CommitPolicy(ctx, memory.CommitPolicyInput{
+		dag, err := tb.mem.CommitPolicy(ctx, judge.CommitPolicyInput{
 			Name:        in.Name,
 			Rules:       in.Rules,
 			ILangSource: in.ILangSource,
@@ -333,7 +333,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 			"rules":      dag.Rules(),
 		}, nil
 	}
-	return tb.mem.CommitRules(ctx, memory.CommitRulesInput{
+	return tb.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:       targetLedger,
 		Tier:        in.Tier,
 		Domain:      in.Domain,
@@ -412,7 +412,7 @@ type MCPAdjudicateBatchCompactResult struct {
 	TruthNote     string                       `json:"truthNote"`
 }
 
-func compactAdjudicateResult(r *memory.AdjudicateResult, includeTruthNote bool) MCPAdjudicateCompactResult {
+func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote bool) MCPAdjudicateCompactResult {
 	out := MCPAdjudicateCompactResult{
 		Verdict:              r.Verdict,
 		QueryAtom:            r.QueryAtom,
@@ -465,7 +465,7 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 	payFn := func(pCtx context.Context, payeePubHex string, sats uint64, memo string) (string, error) {
 		return verdictstore.BuildBRC105PaymentHeaderWithMemo(pCtx, tb.mem.Chain(), payeePubHex, sats, memo)
 	}
-	toCompact := func(pr *memory.QueryPaidOfferResult) MCPAdjudicateCompactResult {
+	toCompact := func(pr *judge.QueryPaidOfferResult) MCPAdjudicateCompactResult {
 		var out MCPAdjudicateCompactResult
 		if pr.AdjudicationResult != nil {
 			out = compactAdjudicateResult(pr.AdjudicationResult, false)
@@ -490,13 +490,13 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 		if len(in.Queries) > 32 {
 			return nil, fmt.Errorf("adjudicate paid batch supports at most 32 queries (got %d)", len(in.Queries))
 		}
-		batchItems := make([]memory.QueryPaidOfferBatchItem, 0, len(in.Queries))
+		batchItems := make([]judge.QueryPaidOfferBatchItem, 0, len(in.Queries))
 		for _, q := range in.Queries {
 			qFacts := q.QueryFacts
 			if len(qFacts) == 0 && len(in.QueryFacts) > 0 {
 				qFacts = in.QueryFacts
 			}
-			batchItems = append(batchItems, memory.QueryPaidOfferBatchItem{
+			batchItems = append(batchItems, judge.QueryPaidOfferBatchItem{
 				QueryAtom:            q.QueryAtom,
 				ProhibitionQueryAtom: q.ProhibitionQueryAtom,
 				QueryFacts:           qFacts,
@@ -506,7 +506,7 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 		if in.MaxPriceSats == 0 {
 			batchCap = maxPrice * uint64(len(batchItems))
 		}
-		br, err := tb.mem.QueryPaidHubOfferBatch(ctx, memory.QueryPaidOfferBatchInput{
+		br, err := tb.mem.QueryPaidHubOfferBatch(ctx, judge.QueryPaidOfferBatchInput{
 			HubURL:       hubURL,
 			OfferID:      offerID,
 			Queries:      batchItems,
@@ -533,7 +533,7 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 		}, nil
 	}
 
-	pr, err := tb.mem.QueryPaidHubOffer(ctx, memory.QueryPaidOfferInput{
+	pr, err := tb.mem.QueryPaidHubOffer(ctx, judge.QueryPaidOfferInput{
 		HubURL:               hubURL,
 		OfferID:              offerID,
 		QueryAtom:            in.QueryAtom,
@@ -566,13 +566,13 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	isDelegated := hasAuth && isDelegatedBRC104Agent(auth)
 
 	if len(in.Queries) > 0 {
-		batchQueries := make([]memory.AdjudicateBatchQuery, 0, len(in.Queries))
+		batchQueries := make([]judge.AdjudicateBatchQuery, 0, len(in.Queries))
 		for _, q := range in.Queries {
 			qFacts := q.QueryFacts
 			if len(qFacts) == 0 && len(in.QueryFacts) > 0 {
 				qFacts = in.QueryFacts
 			}
-			batchQueries = append(batchQueries, memory.AdjudicateBatchQuery{
+			batchQueries = append(batchQueries, judge.AdjudicateBatchQuery{
 				QueryAtom:            q.QueryAtom,
 				ProhibitionQueryAtom: q.ProhibitionQueryAtom,
 				QueryFacts:           qFacts,
@@ -586,7 +586,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		}
 		targetLedger := resolveMCPLedger(in.Ledger, in.Shard)
 		batchExportBundle := false
-		batchIn := memory.AdjudicateBatchInput{
+		batchIn := judge.AdjudicateBatchInput{
 			Shard:            targetLedger,
 			Queries:          batchQueries,
 			KeyRing:          kr,
@@ -623,7 +623,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		}, nil
 	}
 
-	adjIn := memory.AdjudicateInput{
+	adjIn := judge.AdjudicateInput{
 		Shard:                resolveMCPLedger(in.Ledger, in.Shard),
 		QueryAtom:            in.QueryAtom,
 		ProhibitionQueryAtom: in.ProhibitionQueryAtom,

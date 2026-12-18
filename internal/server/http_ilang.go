@@ -11,7 +11,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/ilangcore"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
@@ -50,7 +50,7 @@ func (a *App) handleExplainRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleLawBookSyncVerifiedILang(w http.ResponseWriter, r *http.Request) {
-	var in memory.SyncSpaceILangInput
+	var in judge.SyncSpaceILangInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -65,12 +65,12 @@ func (a *App) handleLawBookSyncVerifiedILang(w http.ResponseWriter, r *http.Requ
 	res, err := a.mem.SyncVerifiedSpaceILang(r.Context(), in, callerIsOperator)
 	if err != nil {
 		switch {
-		case errors.Is(err, memory.ErrProvenanceSignatureRequired):
+		case errors.Is(err, judge.ErrProvenanceSignatureRequired):
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": err.Error(),
 				"code":  "ERR_PROVENANCE_SIGNATURE_REQUIRED",
 			})
-		case errors.Is(err, memory.ErrDoorOwnerKeyMismatch):
+		case errors.Is(err, judge.ErrDoorOwnerKeyMismatch):
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": err.Error(),
 				"code":  "ERR_DOOR_OWNER_MISMATCH",
@@ -140,8 +140,8 @@ func (a *App) handleILangPacksList(w http.ResponseWriter, r *http.Request) {
 		policyRoot = dag.RootHex()
 	}
 
-	hubByID := make(map[string]memory.CatalogPackItem)
-	var extraHubPacks []memory.CatalogPackItem
+	hubByID := make(map[string]judge.CatalogPackItem)
+	var extraHubPacks []judge.CatalogPackItem
 	hubURLs := a.metricsHubTargets()
 	if includeHub && len(hubURLs) > 0 {
 		for _, hp := range a.mem.FetchHubPackCatalog(r.Context(), hubURLs) {
@@ -149,7 +149,7 @@ func (a *App) handleILangPacksList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	items := make([]memory.CatalogPackItem, 0, len(packs)+len(hubByID))
+	items := make([]judge.CatalogPackItem, 0, len(packs)+len(hubByID))
 	seen := make(map[string]bool, len(packs))
 	for _, p := range packs {
 		seen[p.ID] = true
@@ -168,7 +168,7 @@ func (a *App) handleILangPacksList(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		item := memory.CatalogPackItem{
+		item := judge.CatalogPackItem{
 			PackSpec:  p,
 			Installed: installed,
 			Source:    "builtin-verified",
@@ -211,7 +211,7 @@ func (a *App) handleILangPackApply(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
 	if len(req.Params) > 0 || req.SeedStarterRules || req.RunSelfTests {
-		res, err := a.mem.ApplyParameterizedPack(r.Context(), memory.ApplyPackInput{
+		res, err := a.mem.ApplyParameterizedPack(r.Context(), judge.ApplyPackInput{
 			Shard:            req.Shard,
 			PackID:           packID,
 			Params:           req.Params,
@@ -305,7 +305,7 @@ func (a *App) handleILangPackInstallHub(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) handleHubOfferPublish(w http.ResponseWriter, r *http.Request) {
-	var in memory.PublishServiceOfferInput
+	var in judge.PublishServiceOfferInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -372,7 +372,7 @@ func (a *App) handleHubOffersDiscover(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleHubOfferQueryPaid(w http.ResponseWriter, r *http.Request) {
-	var in memory.QueryPaidOfferInput
+	var in judge.QueryPaidOfferInput
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -389,9 +389,9 @@ func (a *App) handleHubOfferQueryPaid(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		code := http.StatusUnprocessableEntity
 		switch {
-		case errors.Is(err, memory.ErrOfferPriceExceedsCap), errors.Is(err, memory.ErrOfferPayeeMismatch):
+		case errors.Is(err, judge.ErrOfferPriceExceedsCap), errors.Is(err, judge.ErrOfferPayeeMismatch):
 			code = http.StatusPaymentRequired
-		case errors.Is(err, memory.ErrOfferProviderTripped), errors.Is(err, memory.ErrOfferRulesRootMismatch):
+		case errors.Is(err, judge.ErrOfferProviderTripped), errors.Is(err, judge.ErrOfferRulesRootMismatch):
 			code = http.StatusConflict
 		}
 		writeErr(w, code, err)

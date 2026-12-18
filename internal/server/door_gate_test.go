@@ -14,7 +14,7 @@ import (
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *testing.T) {
@@ -68,7 +68,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	}
 
 	// 1. Forged OwnerPubHex must be rejected with ERR_DOOR_OWNER_MISMATCH!
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -81,14 +81,14 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusForbidden {
 		t.Fatalf("expected 403 for forged OwnerPubHex, got %d: %s", code, raw)
 	}
-	var forgedRes memory.DoorAdjudicateResult
+	var forgedRes judge.DoorAdjudicateResult
 	_ = json.Unmarshal(raw, &forgedRes)
 	if forgedRes.Code != "ERR_DOOR_OWNER_MISMATCH" {
 		t.Fatalf("expected ERR_DOOR_OWNER_MISMATCH, got %+v", forgedRes)
 	}
 
 	// 2. Door NOT named in `next:` (or prefix collision `@PROD` vs `@PROD_DB`) -> hard DENIED!
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -103,7 +103,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 
 	// 3. Prompt-Injection Defense (#1 x #5 x #6): Agent writes `@PROD_DB` into `next:` WITHOUT Owner BRC-100 signature
 	// -> Held in Attended ESCALATE (`unsigned_handoff_door`), NOT unlocked!
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -117,7 +117,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusAccepted {
 		t.Fatalf("expected HTTP 202 ESCALATED_PENDING_APPROVAL for unsigned handoff, got %d: %s", code, raw)
 	}
-	var unsignedEsc memory.DoorAdjudicateResult
+	var unsignedEsc judge.DoorAdjudicateResult
 	_ = json.Unmarshal(raw, &unsignedEsc)
 	if unsignedEsc.Verdict != "ESCALATED_PENDING_APPROVAL" || unsignedEsc.EscalationKind != "unsigned_handoff_door" {
 		t.Fatalf("unexpected unsigned escalation result: %+v", unsignedEsc)
@@ -125,7 +125,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 
 	// 4. Unattended mode (`NEKTAR_UNATTENDED=1`) degrades ESCALATE fail-closed to HTTP 403 DENIED!
 	t.Setenv("NEKTAR_UNATTENDED", "1")
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -150,7 +150,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if err != nil {
 		t.Fatalf("SignProvenanceBlock seq 1: %v", err)
 	}
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -164,7 +164,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 PROVEN for signed standing door, got %d: %s", code, raw)
 	}
-	var provenRes memory.DoorAdjudicateResult
+	var provenRes judge.DoorAdjudicateResult
 	_ = json.Unmarshal(raw, &provenRes)
 	if provenRes.Verdict != "PROVEN" || !strings.HasPrefix(provenRes.ReceiptToken, "nektarr1.") {
 		t.Fatalf("expected PROVEN + nektarr1.* receipt, got %+v", provenRes)
@@ -178,7 +178,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusOK {
 		t.Fatalf("advance handoff_seq floor HTTP %d: %s", code, raw)
 	}
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -192,7 +192,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusAccepted {
 		t.Fatalf("expected HTTP 202 replayed_handoff_door hold on replayed seq 1, got %d: %s", code, raw)
 	}
-	var replayEsc memory.DoorAdjudicateResult
+	var replayEsc judge.DoorAdjudicateResult
 	_ = json.Unmarshal(raw, &replayEsc)
 	if replayEsc.EscalationKind != "replayed_handoff_door" {
 		t.Fatalf("expected EscalationKind=replayed_handoff_door, got %+v", replayEsc)
@@ -209,7 +209,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if err != nil {
 		t.Fatalf("SignProvenanceBlock seq 2: %v", err)
 	}
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -224,7 +224,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusAccepted {
 		t.Fatalf("expected HTTP 202 top_door escalation when DoorKind=root even with Top=false, got %d: %s", code, raw)
 	}
-	var topEsc memory.DoorAdjudicateResult
+	var topEsc judge.DoorAdjudicateResult
 	_ = json.Unmarshal(raw, &topEsc)
 	if topEsc.EscalationKind != "top_door" || topEsc.EscalationID == "" {
 		t.Fatalf("expected top_door escalation, got %+v", topEsc)
@@ -253,7 +253,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	}
 
 	// First retry consumes the single-use approval grant -> HTTP 200 PROVEN!
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -269,7 +269,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	}
 
 	// Immediate second retry MUST NOT reuse the burned single-use grant -> re-escalates to HTTP 202!
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -283,12 +283,12 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusAccepted {
 		t.Fatalf("expected second Top-Door retry to require a fresh approval (HTTP 202), got %d: %s", code, raw)
 	}
-	var driftEsc memory.DoorAdjudicateResult
+	var driftEsc judge.DoorAdjudicateResult
 	_ = json.Unmarshal(raw, &driftEsc)
 
 	// 8. RevocationSMTRoot Drift Guard: Rotate vault SMT root while `driftEsc` is pending, then approve -> Fail-Closed `approved_rejected_on_reentry`!
 	rotatedSMT := strings.Repeat("b", 64)
-	_, _ = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	_, _ = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -303,7 +303,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	if code != http.StatusOK {
 		t.Fatalf("decide drifted escalation HTTP %d: %s", code, decideDriftRaw)
 	}
-	var driftDecRes memory.EscalationDecisionResult
+	var driftDecRes judge.EscalationDecisionResult
 	_ = json.Unmarshal(decideDriftRaw, &driftDecRes)
 	if driftDecRes.Status != "approved_rejected_on_reentry" || driftDecRes.Failure == nil || driftDecRes.Failure.Code != "ERR_DOOR_SMT_DRIFTED" {
 		t.Fatalf("expected approved_rejected_on_reentry + ERR_DOOR_SMT_DRIFTED, got %+v", driftDecRes)
@@ -312,14 +312,14 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 	// 9. Single-Use Owner `nktotp1.*` OTP unlocks a Top Door once and blocks replay on second use!
 	otpExp := time.Now().Add(5 * time.Minute).Unix()
 	nonce := "deadbeef01020304"
-	otpDigest := memory.FormatDoorOTPDigest("brain", "brain", "STRIPE_LIVE", nonce, otpExp)
+	otpDigest := judge.FormatDoorOTPDigest("brain", "brain", "STRIPE_LIVE", nonce, otpExp)
 	sigDER, err := judgePort.SignDigest(ctx, otpDigest[:])
 	if err != nil {
 		t.Fatalf("SignDigest OTP: %v", err)
 	}
 	otpTicket := fmt.Sprintf("nktotp1.%d.%s.%s", otpExp, nonce, hex.EncodeToString(sigDER))
 
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,
@@ -332,7 +332,7 @@ func TestDoorGate_ZeroTrustedBooleans_AntiInjection_EscalationAndAntiReplay(t *t
 		t.Fatalf("expected HTTP 200 PROVEN with valid single-use nktotp1 ticket, got %d: %s", code, raw)
 	}
 	// Replay same OTP ticket -> must NOT unlock!
-	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", memory.DoorAdjudicateInput{
+	code, raw = postJSON(http.MethodPost, "/v1/doors/adjudicate", judge.DoorAdjudicateInput{
 		Space:             "brain",
 		Vault:             "brain",
 		CallerPubHex:      callerDevicePub,

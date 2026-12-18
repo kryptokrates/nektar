@@ -13,7 +13,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
@@ -42,28 +42,28 @@ func TestPerOfferBRC105MeteringWhenGlobalVerdictPriceIsZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mem.Close() })
 
 	// Create a shard with a Tier 25 public rule and Tier 80 private secret.
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "semir-trail",
 		Atoms: []string{`allow_item("gps-karte")`},
 		Tier:  25,
 	}); err != nil {
 		t.Fatalf("AssertFact tier 25: %v", err)
 	}
-	if _, err := mem.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard: "semir-trail",
 		Atoms: []string{`private_note("semir", "knie_getapt")`},
 		Tier:  80,
 	}); err != nil {
 		t.Fatalf("AssertFact tier 80: %v", err)
 	}
-	if _, err := mem.CommitRules(ctx, memory.CommitRulesInput{
+	if _, err := mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: "semir-trail",
 		Rules: []string{`can_buy(I) :- allow_item(I).`},
 		Tier:  25,
@@ -71,7 +71,7 @@ func TestPerOfferBRC105MeteringWhenGlobalVerdictPriceIsZero(t *testing.T) {
 		t.Fatalf("CommitRules: %v", err)
 	}
 
-	offer, err := mem.BuildAndPublishServiceOffer(ctx, memory.PublishServiceOfferInput{
+	offer, err := mem.BuildAndPublishServiceOffer(ctx, judge.PublishServiceOfferInput{
 		Shard:            "semir-trail",
 		HubURL:           mockHub.URL,
 		Tunnel:           true,
@@ -176,7 +176,7 @@ func TestPerOfferBRC105MeteringWhenGlobalVerdictPriceIsZero(t *testing.T) {
 	if hdrs["X-Bsv-Payment-Satoshis-Paid"] != "25" || hdrs["X-Bsv-Payment-Txid"] == "" {
 		t.Fatalf("expected paid headers, got %v", hdrs)
 	}
-	var res memory.AdjudicateResult
+	var res judge.AdjudicateResult
 	if err := json.Unmarshal(body, &res); err != nil {
 		t.Fatalf("unmarshal result: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestPerOfferBRC105MeteringWhenGlobalVerdictPriceIsZero(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("expected tunneled paid secret HTTP 200, got %d: %s", status, string(body))
 	}
-	var secretRes memory.AdjudicateResult
+	var secretRes judge.AdjudicateResult
 	if err := json.Unmarshal(body, &secretRes); err != nil {
 		t.Fatalf("unmarshal secret result: %v", err)
 	}

@@ -41,7 +41,7 @@ import (
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/eventbus"
 	"github.com/kryptokrates/nektar-core/hub"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar-core/store"
@@ -569,7 +569,7 @@ type TestnetNode struct {
 	DataDir string
 	DB      *store.DB
 	Port    *chain.Port
-	Mem     *memory.Service
+	Mem     *judge.Service
 	Disc    *discovery.Service
 	App     *server.App
 	TS      *httptest.Server
@@ -636,9 +636,9 @@ func (h *TestnetHarness) OpenTestnetNode(t *testing.T, ctx context.Context, opts
 		t.Fatalf("OpenNativeBackendStore(%s): %v", opts.Name, err)
 	}
 	bus := eventbus.New()
-	mem, err := memory.New(db, port, bstack.NewGroupRegistry(), objs, memory.Config{})
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), objs, judge.Config{})
 	if err != nil {
-		t.Fatalf("memory.New(%s): %v", opts.Name, err)
+		t.Fatalf("judge.New(%s): %v", opts.Name, err)
 	}
 	mem.SetEventBus(bus)
 	t.Cleanup(func() { _ = mem.Close() })

@@ -1,0 +1,354 @@
+package judge
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"codeberg.org/TauCeti/mangle-go/parse"
+
+	"github.com/kryptokrates/nektar-core/bstack"
+	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/reasoning"
+	"github.com/kryptokrates/nektar/internal/verifycore"
+)
+
+// RebuildLawBookIndex re-validates a shard's active facts and rules after a multi-device sync import
+// (enforcing L0 prohibition monotonicity, TieredRulesDAG stratification, and active-ABox consistency),
+// recomputes canonical ABoxRoot & RulesRoot, persists lawbook_state:<shard>, and invalidates caches.
+func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBookStateSummary, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	unlock := s.lockShard(sh)
+	defer unlock()
+
+	factsByTier, rulesByTier, entriesByTier, err := s.loadActiveShardLawBookOwnerLocked(ctx, sh)
+	if err != nil {
+		return nil, err
+	}
+	for tier, atoms := range factsByTier {
+		if mErr := reasoning.ValidateLatticeMonotonicity(tier, atoms, nil); mErr != nil {
+			return nil, fmt.Errorf("memory: synced shard %s L%d monotonicity violation: %w", sh, tier, mErr)
+		}
+	}
+	for tier, clauses := range rulesByTier {
+		if mErr := reasoning.ValidateLatticeMonotonicity(tier, nil, clauses); mErr != nil {
+			return nil, fmt.Errorf("memory: synced shard %s L%d rule monotonicity violation: %w", sh, tier, mErr)
+		}
+	}
+	rulesDAG, err := reasoning.CompileTieredRulesDAG(rulesByTier)
+	if err != nil {
+		return nil, fmt.Errorf("memory: synced shard %s stratification failed: %w", sh, err)
+	}
+	s.mu.RLock()
+	globalRules := append([]string(nil), s.rules...)
+	s.mu.RUnlock()
+	allFacts, allRules := collectActiveConsistencyProgram(factsByTier, rulesByTier, globalRules)
+	rep, err := reasoning.CheckOntologyConsistency(allFacts, allRules)
+	if err != nil {
+		return nil, fmt.Errorf("memory: synced shard %s consistency check failed: %w", sh, err)
+	}
+	if rep != nil && !rep.Consistent {
+		reasons := append(append([]string(nil), rep.Conflicts...), rep.DeonticViolations...)
+		return nil, fmt.Errorf("memory: synced shard %s consistency conflict: %s", sh, strings.Join(reasons, "; "))
+	}
+
+	aboxIdx, err := core.BuildShardABoxIndex(entriesByTier)
+	if err != nil {
+		return nil, err
+	}
+	factCount := 0
+	for _, list := range factsByTier {
+		factCount += len(list)
+	}
+	ruleCount := 0
+	for _, list := range rulesByTier {
+		ruleCount += len(list)
+	}
+	polRoot := ""
+	if dag := s.PolicyDAG(); dag != nil {
+		polRoot = dag.RootHex()
+	}
+	state := &LawBookStateSummary{
+		Shard:        sh,
+		ABoxRoot:     aboxIdx.TopRootHex(),
+		RulesRoot:    rulesDAG.RootHex(),
+		PolicyRoot:   polRoot,
+		FactCount:    factCount,
+		RuleCount:    ruleCount,
+		CurrentEpoch: s.lattice.CurrentEpoch(sh),
+	}
+	_ = s.db.SetJSON("lawbook_state:"+sh, state)
+	s.invalidateWriteStateCache(sh)
+	s.InvalidateCompiledShardCache(sh)
+	s.InvalidateOwnerKeyRingCache(sh)
+	return state, nil
+}
+
+// GetLawBookState returns the latest persisted ABoxRoot / RulesRoot / PolicyRoot summary for shard.
+func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	var st LawBookStateSummary
+	if ok, err := s.db.GetJSON("lawbook_state:"+sh, &st); err == nil && ok {
+		if dag := s.PolicyDAG(); dag != nil {
+			st.PolicyRoot = dag.RootHex()
+		}
+		if s.lattice != nil {
+			st.CurrentEpoch = s.lattice.CurrentEpoch(sh)
+		}
+		return &st, nil
+	}
+	return &LawBookStateSummary{
+		Shard:        sh,
+		ABoxRoot:     strings.Repeat("0", 64),
+		RulesRoot:    strings.Repeat("0", 64),
+		CurrentEpoch: s.lattice.CurrentEpoch(sh),
+	}, nil
+}
+
+// ExportLawBookZip exports all facts and rules unlocked by `kr` (or an explicit owner KeyRing if kr==nil)
+// into a standard, human-readable `.zip` Law Book archive (`nektar-lawbook-archive/v2`) signed by the node key.
+func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattice.KeyRing) ([]byte, *verifycore.LawBookArchiveManifest, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	if err := ValidateShardName(sh, false); err != nil {
+		return nil, nil, err
+	}
+	if kr == nil {
+		var err error
+		kr, err = s.IssueOwnerKeyRing(ctx, sh, 1, s.lattice.CurrentEpoch(sh), nil, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	factRecs, ruleRecs, manifests, err := s.LoadEncryptedLawBookRecords(ctx, sh, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	uf, err := unlockLawBookFactsWithSignerGate(factRecs, kr, manifests, s.IsKeyValidAt)
+	if err != nil {
+		return nil, nil, err
+	}
+	rulesByTier, _, _, err := unlockLawBookRulesWithSignerGate(ruleRecs, kr, manifests, s.IsKeyValidAt)
+	if err != nil {
+		return nil, nil, err
+	}
+	var polRules []string
+	if dag := s.PolicyDAG(); dag != nil {
+		polRules = dag.Rules()
+	}
+	signPub, err := s.port.SigningPubKey(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	issuerPubHex := hex.EncodeToString(signPub.Compressed())
+	genPub, rotChain, _ := s.ResolveGenesisForSigner(issuerPubHex)
+	var revProofs []verifycore.AuditRevocationProof
+	if issuerPubHex != "" {
+		revProofs = append(revProofs, s.buildAuditNonRevocationProof(issuerPubHex, sh, RevocationsShard))
+	}
+	fp := s.SignerFingerProof()
+	var handleStr, idPubHex string
+	var signBind func(tag, payload []byte) (string, error)
+	if fp != nil {
+		handleStr = fp.Handle
+	}
+	if s.port != nil && s.port.WalletInterface() != nil {
+		idPubHex = strings.ToLower(strings.TrimSpace(s.port.IdentityPubHex()))
+		signBind = func(tag, payload []byte) (string, error) {
+			var sigHex string
+			err := s.runOptionalClientWalletSig(ctx, bstack.ProtocolName, func(callCtx context.Context) error {
+				var sErr error
+				sigHex, sErr = bstack.SignArtifactRawWithWallet(callCtx, s.port.WalletInterface(), tag, payload)
+				return sErr
+			})
+			return sigHex, err
+		}
+	}
+	return verifycore.ExportLawBookZip(verifycore.LawBookZipInput{
+		Shard:             sh,
+		ClearanceRoot:     kr.ClearanceRoot,
+		FactsByTier:       uf.byTier,
+		RulesByTier:       rulesByTier,
+		PolicyRules:       polRules,
+		ILangBindings:     s.loadShardILangBindings(sh),
+		IssuerPubHex:      issuerPubHex,
+		IssuerHandle:      handleStr,
+		FingerProof:       fp,
+		SignerIdentityPub: idPubHex,
+		SignIdentityBind:  signBind,
+		GenesisIssuerPub:  genPub,
+		RotationChain:     rotChain,
+		RevocationProofs:  revProofs,
+		SignDigest: func(digest32 []byte) ([]byte, error) {
+			return s.port.SignDigest(ctx, digest32)
+		},
+	})
+}
+
+func normalizeLawBookTarget(shard, domain string, tier int) (string, string, error) {
+	sh := strings.TrimSpace(shard)
+	if sh == "" {
+		sh = "default"
+	}
+	if err := ValidateShardName(sh, false); err != nil {
+		return "", "", err
+	}
+	if tier < 0 || tier > lattice.MaxLevel {
+		return "", "", fmt.Errorf("memory: invalid clearance tier %d (must be 0..%d)", tier, lattice.MaxLevel)
+	}
+	dom := strings.TrimSpace(domain)
+	if dom == "" {
+		dom = lattice.DefaultDomain
+	}
+	return sh, dom, nil
+}
+
+func validateLawBookFactInputs(rawAtoms []string, rawAssertions []core.CanonicalAssertion) ([]string, []core.CanonicalAssertion, error) {
+	var atoms []string
+	for _, raw := range rawAtoms {
+		clean := strings.TrimSpace(raw)
+		if clean == "" {
+			continue
+		}
+		parsed, ok := reasoning.ParseGroundFact(clean)
+		if !ok {
+			return nil, nil, fmt.Errorf("memory: Law Book rejects non-ground fact or prose %q (must be a ground Mangle atom)", clean)
+		}
+		atoms = append(atoms, parsed.String())
+	}
+	normAssertions := make([]core.CanonicalAssertion, 0, len(rawAssertions))
+	for i, a := range rawAssertions {
+		if strings.TrimSpace(a.Subject) == "" || strings.TrimSpace(a.Predicate) == "" || strings.TrimSpace(a.Object) == "" {
+			return nil, nil, fmt.Errorf("memory: assertion[%d] requires non-empty subject, predicate, and object", i)
+		}
+		a.Index = i
+		norm := core.NormalizeAssertion(a)
+		normAssertions = append(normAssertions, norm)
+		for _, ma := range norm.ToMangleAtoms() {
+			parsed, ok := reasoning.ParseGroundFact(ma)
+			if !ok {
+				return nil, nil, fmt.Errorf("memory: assertion[%d] produced invalid atom %q", i, ma)
+			}
+			atoms = append(atoms, parsed.String())
+		}
+	}
+	if len(atoms) == 0 {
+		return nil, nil, errors.New("memory: AssertFact requires at least one ground Mangle atom or typed CanonicalAssertion")
+	}
+	sort.Strings(atoms)
+	return atoms, normAssertions, nil
+}
+
+func validateLawBookRuleInputs(rawRules []string) ([]string, error) {
+	var norm []string
+	for _, raw := range rawRules {
+		s := strings.Join(strings.Fields(strings.TrimSpace(raw)), " ")
+		if s == "" {
+			continue
+		}
+		if !strings.HasSuffix(s, ".") {
+			s += "."
+		}
+		u, err := parse.Unit(strings.NewReader(s + "\n"))
+		if err != nil || (len(u.Clauses) == 0 && len(u.Decls) == 0) {
+			return nil, fmt.Errorf("memory: invalid Mangle Horn clause or Decl %q: %w%s", raw, err, mangleSyntaxHint(s))
+		}
+		if dErr := reasoning.ValidateDeterministicMangleUnit(u); dErr != nil {
+			return nil, fmt.Errorf("memory: %w", dErr)
+		}
+		norm = append(norm, s)
+	}
+	if len(norm) == 0 {
+		return nil, errors.New("memory: CommitRules requires at least one valid Mangle Horn clause or Decl")
+	}
+	if _, err := reasoning.CompileTieredRulesDAG(map[int][]string{0: norm}); err != nil {
+		return nil, fmt.Errorf("memory: rule stratification failed: %w%s", err, mangleSyntaxHint(strings.Join(norm, " ")))
+	}
+	return norm, nil
+}
+
+func mangleSyntaxHint(src string) string {
+	var hints []string
+	if strings.Contains(src, "<=") || strings.Contains(src, ">=") || strings.Contains(src, " < ") || strings.Contains(src, " > ") {
+		hints = append(hints, "use prefix comparisons :le(A, B), :ge(A, B), :lt(A, B), :gt(A, B) instead of infix <= >= < >")
+	}
+	if strings.Contains(src, " not ") || strings.HasPrefix(strings.TrimSpace(src), "not ") {
+		hints = append(hints, "use !pred(...) instead of 'not pred(...)'")
+	}
+	if len(hints) == 0 {
+		return ` (Mangle example: allow_med(P, M, D) :- med_request(P, M, D), :le(D, 500), !allergy(P, "penicillin").)`
+	}
+	return " (Mangle hint: " + strings.Join(hints, "; ") + ")"
+}
+
+func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard string) (map[int][]string, map[int][]string, map[int][]core.ABoxEntry, error) {
+	records, err := s.db.ListFragments(shard)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	factsByTier := make(map[int][]string)
+	rulesByTier := make(map[int][]string)
+	entriesByTier := make(map[int][]core.ABoxEntry)
+	openOpts := openPlaintextOpts{principal: ownerPrincipal(), callerPub: s.port.IdentityPubHex()}
+
+	for _, r := range records {
+		if r.Forgotten {
+			continue
+		}
+		cls := strings.ToLower(strings.TrimSpace(r.Class))
+		if cls == "capsule-merge" || cls == "merge" {
+			continue
+		}
+		plain, ok := s.openFragmentPlaintext(ctx, r, openOpts)
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(cls, ClassLawBookRule) {
+			rulesByTier[r.Level] = append(rulesByTier[r.Level], splitNonEmptyRuleClauses(string(plain))...)
+			continue
+		}
+		for _, a := range extractStrictGroundAtomsFromPayload(plain) {
+			factsByTier[r.Level] = append(factsByTier[r.Level], a)
+			entriesByTier[r.Level] = append(entriesByTier[r.Level], buildABoxEntryForAtom(r.Level, a, r.HDP))
+		}
+	}
+	return factsByTier, rulesByTier, entriesByTier, nil
+}
+
+func (s *Service) commitLawBookUnderLock(
+	ctx context.Context,
+	shard string,
+	tier int,
+	newAtoms []string,
+	newRules []string,
+	remIn RememberInput,
+) (*RememberResult, *LawBookStateSummary, error) {
+	unlock := s.lockShard(shard)
+	defer unlock()
+	return s.commitLawBookIncrementalLocked(ctx, shard, tier, newAtoms, newRules, remIn)
+}
+
+func collectActiveConsistencyProgram(factsByTier, rulesByTier map[int][]string, globalRules []string) ([]string, []string) {
+	var allFacts []string
+	for _, list := range factsByTier {
+		allFacts = append(allFacts, list...)
+	}
+	allRules := append([]string(nil), reasoning.BuiltinLawBookRules()...)
+	allRules = append(allRules, globalRules...)
+	for _, list := range rulesByTier {
+		allRules = append(allRules, list...)
+	}
+	return allFacts, allRules
+}

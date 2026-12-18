@@ -22,7 +22,7 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
-	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 )
 
@@ -91,8 +91,8 @@ func (g *gateDemoCtx) runCase(
 	return exitCode, stdout.String(), token
 }
 
-func seedCodingGuardLawBook(ctx context.Context, svc *memory.Service, agentPubHex string) error {
-	if _, err := svc.CommitPolicy(ctx, memory.CommitPolicyInput{
+func seedCodingGuardLawBook(ctx context.Context, svc *judge.Service, agentPubHex string) error {
+	if _, err := svc.CommitPolicy(ctx, judge.CommitPolicyInput{
 		Name: "coding-guard-l0",
 		Rules: []string{
 			`permit(P, A, R) :- requested_action(P, A, R), level_ok(P, R), !forbid(P, A, R).`,
@@ -102,7 +102,7 @@ func seedCodingGuardLawBook(ctx context.Context, svc *memory.Service, agentPubHe
 	}); err != nil {
 		return err
 	}
-	if _, err := svc.AssertFact(ctx, memory.AssertFactInput{
+	if _, err := svc.AssertFact(ctx, judge.AssertFactInput{
 		Shard:  "coding-guard",
 		Tier:   25,
 		Domain: "general",
@@ -110,7 +110,7 @@ func seedCodingGuardLawBook(ctx context.Context, svc *memory.Service, agentPubHe
 	}); err != nil {
 		return err
 	}
-	_, err := svc.CommitRules(ctx, memory.CommitRulesInput{
+	_, err := svc.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:  "coding-guard",
 		Tier:   25,
 		Domain: "general",
@@ -121,7 +121,7 @@ func seedCodingGuardLawBook(ctx context.Context, svc *memory.Service, agentPubHe
 	return err
 }
 
-func writeDemoCredential(ctx context.Context, svc *memory.Service, judgePubHex, serverURL string, paths [2]string, agentPubHex string) error {
+func writeDemoCredential(ctx context.Context, svc *judge.Service, judgePubHex, serverURL string, paths [2]string, agentPubHex string) error {
 	idPath, credPath := paths[0], paths[1]
 	kr, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
 		PrincipalPubHex: agentPubHex,
@@ -171,7 +171,7 @@ func run(ctx context.Context, explicitBin string) error {
 		return err
 	}
 	defer func() { _ = port.Close() }()
-	svc, err := memory.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), memory.Config{})
+	svc, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func executeDemoScenarios(ctx context.Context, runner *gateDemoCtx) (tok1, tok3 
 	return tok1, tok3, nil
 }
 
-func verifyDemoReceipts(ctx context.Context, svc *memory.Service, tok1, tok3 string) error {
+func verifyDemoReceipts(ctx context.Context, svc *judge.Service, tok1, tok3 string) error {
 	fmt.Printf("\n=== Independent Receipt Verification ===\n")
 	for _, item := range []struct{ label, tok string }{
 		{"PROVEN receipt (git status)", tok1},

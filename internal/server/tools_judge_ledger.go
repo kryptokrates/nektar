@@ -25,7 +25,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	if err := tb.EnforceCapability(capmanifest.LedgerActionCapability(act)); err != nil {
 		return nil, err
 	}
-	sh := strings.TrimSpace(in.Ledger)
+	sh := resolveMCPLedger(in.Ledger, in.Shard)
 	if sh == "" {
 		sh = "default"
 	}
@@ -532,7 +532,7 @@ func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error)
 		return map[string]any{"count": len(items), "listings": items}, nil
 	case "publish":
 		return tb.verdictStore.PublishLawBook(ctx, verdictstore.PublishLawBookInput{
-			Shard:       in.Ledger,
+			Shard:       resolveMCPLedger(in.Ledger, in.Shard),
 			Title:       in.Title,
 			Description: in.Description,
 			PriceSats:   in.PriceSats,

@@ -135,6 +135,27 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 				if tok == "" {
 					continue
 				}
+				if strings.HasPrefix(tok, "nektarp1.") {
+					bundle, ver, pErr := verifycore.VerifyProofHeaderToken(ctx, tok, in.ExpectedIssuerPubHex, verifycore.AuditVerifyOptions{
+						OfflineStructural: in.OfflineStructural,
+						AllowUnanchored:   in.AllowUnanchored || in.OfflineStructural,
+					})
+					if pErr != nil || ver == nil || !ver.OK {
+						allOK = false
+						errMsg := ""
+						if pErr != nil {
+							errMsg = pErr.Error()
+						}
+						results = append(results, map[string]any{"token": tok, "ok": false, "error": errMsg})
+						continue
+					}
+					shardName := ""
+					if bundle != nil && bundle.Adjudication != nil {
+						shardName = bundle.Adjudication.Shard
+					}
+					results = append(results, map[string]any{"token": tok, "ok": true, "verdict": "PROVEN", "shard": shardName, "verification": ver})
+					continue
+				}
 				res, err := tb.verifyReceiptTokenWithCompanion(ctx, tok)
 				if err != nil {
 					allOK = false
@@ -148,10 +169,27 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 			}
 			return map[string]any{"ok": allOK, "count": len(results), "results": results}, nil
 		}
-		if strings.TrimSpace(in.Token) == "" {
+		tok := strings.TrimSpace(in.Token)
+		if tok == "" {
 			return nil, errors.New("verify action=token requires token or tokens")
 		}
-		return tb.verifyReceiptTokenWithCompanion(ctx, in.Token)
+		if strings.HasPrefix(tok, "nektarp1.") {
+			bundle, ver, err := verifycore.VerifyProofHeaderToken(ctx, tok, in.ExpectedIssuerPubHex, verifycore.AuditVerifyOptions{
+				OfflineStructural: in.OfflineStructural,
+				AllowUnanchored:   in.AllowUnanchored || in.OfflineStructural,
+			})
+			if err != nil {
+				return map[string]any{"ok": false, "verdict": "red", "reason": err.Error()}, nil
+			}
+			shardName := ""
+			queryAtom := ""
+			if bundle != nil && bundle.Adjudication != nil {
+				shardName = bundle.Adjudication.Shard
+				queryAtom = bundle.Adjudication.QueryAtom
+			}
+			return map[string]any{"ok": ver != nil && ver.OK, "verdict": "PROVEN", "shard": shardName, "queryAtom": queryAtom, "verification": ver}, nil
+		}
+		return tb.verifyReceiptTokenWithCompanion(ctx, tok)
 	default:
 		return nil, fmt.Errorf("unsupported verify action %q (expected bundle|token|lawbook)", act)
 	}

@@ -3,7 +3,7 @@
 # Stage 1: Native Go 1.27 cross-compile for TARGETARCH (zero QEMU emulation slowdown)
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS go-build
 ARG TARGETARCH
-ARG VERSION=0.6.0
+ARG VERSION=0.1.0
 ARG COMMIT=dev
 ARG BUILD_DATE=unknown
 WORKDIR /src

@@ -46,10 +46,13 @@ func NewMCPServerForClient(tb *Toolbox, clientID string) *mcp.Server {
 		registerMCPReadOnlyJudgeTools(srv, tb)
 	case "judge":
 		registerMCPJudgeTools(srv, tb)
-	default: // "operator" and custom profiles
+	case "operator", "agent", "memory":
 		registerMCPJudgeTools(srv, tb)
 		registerMCPExtendedAgentTools(srv, tb)
 		registerMCPOperatorTools(srv, tb)
+	default:
+		// Fail closed: never grant operator tools on an unrecognized tool profile.
+		registerMCPReadOnlyJudgeTools(srv, tb)
 	}
 	_ = reasoning.TruthNote
 	return srv

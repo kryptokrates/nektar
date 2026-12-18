@@ -64,15 +64,40 @@ func parseStrCSV(s string) []string {
 	return out
 }
 
+type multiStringFlag []string
+
+func (m *multiStringFlag) String() string { return strings.Join(*m, ", ") }
+
+func (m *multiStringFlag) Set(val string) error {
+	if trimmed := strings.TrimSpace(val); trimmed != "" {
+		*m = append(*m, trimmed)
+	}
+	return nil
+}
+
+func bindLedgerFlag(fs *flag.FlagSet, usage string) *string {
+	ledger := fs.String("ledger", "default", usage)
+	fs.StringVar(ledger, "shard", "default", "Alias for -ledger")
+	return ledger
+}
+
+func bindOutputFlag(fs *flag.FlagSet, usage string) *string {
+	out := fs.String("o", "", usage)
+	fs.StringVar(out, "out", "", "Alias for -o")
+	return out
+}
+
 func cmdAssert(args []string) error {
 	fs := flag.NewFlagSet("assert", flag.ContinueOnError)
-	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
 	tier := fs.Int("tier", 25, "CLKA clearance tier (0=prohibitions/public, 25=standard, 80=restricted)")
 	domain := fs.String("domain", "default", "CLKA domain scope")
 	annotation := fs.String("annotation", "", "Optional non-executable display annotation")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang facts file (::FACT, ::STATE, ::DECIDE)")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV NektarAnchor")
 	dataDir := fs.String("data-dir", "", "Override data directory")
+	var flagAtoms multiStringFlag
+	fs.Var(&flagAtoms, "atom", "Ground Mangle atom (repeatable; positional args also accepted)")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -85,9 +110,10 @@ func cmdAssert(args []string) error {
 		}
 		ilangSrc = string(raw)
 	}
-	atoms := fs.Args()
+	atoms := append([]string(nil), flagAtoms...)
+	atoms = append(atoms, fs.Args()...)
 	if len(atoms) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar assert [flags] '<ground_atom>' [...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar assert [-ledger <name>] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
@@ -112,12 +138,14 @@ func cmdAssert(args []string) error {
 
 func cmdRule(args []string) error {
 	fs := flag.NewFlagSet("rule", flag.ContinueOnError)
-	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
 	tier := fs.Int("tier", 25, "CLKA clearance tier for Horn clauses (0..100)")
 	domain := fs.String("domain", "default", "CLKA domain scope")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang rules/boundaries file (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...])")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
 	dataDir := fs.String("data-dir", "", "Override data directory")
+	var flagRules multiStringFlag
+	fs.Var(&flagRules, "rule", "Mangle Horn clause (repeatable; positional args also accepted)")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -130,9 +158,10 @@ func cmdRule(args []string) error {
 		}
 		ilangSrc = string(raw)
 	}
-	rules := fs.Args()
+	rules := append([]string(nil), flagRules...)
+	rules = append(rules, fs.Args()...)
 	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar rule [flags] '<horn_clause>' [...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar rule [-ledger <name>] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
@@ -204,7 +233,7 @@ func cmdClearance(args []string) error {
 		}
 	}
 	fs := flag.NewFlagSet("clearance", flag.ContinueOnError)
-	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
 	principal := fs.String("principal", "", "Recipient compressed secp256k1 pubkey hex")
 	minEp := fs.Uint64("min-epoch", 1, "Minimum GGM epoch bound (inclusive)")
 	maxEp := fs.Uint64("max-epoch", 1, "Maximum GGM epoch bound (inclusive)")
@@ -212,7 +241,7 @@ func cmdClearance(args []string) error {
 	domainsStr := fs.String("domains", "default", "Comma-separated allowed CLKA domains")
 	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child domain DAG edges to configure on ledger (e.g. finance>finance/eu)")
 	counterpartyPub := fs.String("counterparty", "", "Optional 2-party ECDH counterparty compressed secp256k1 pubkey hex")
-	outPath := fs.String("o", "", "Optional output file path for signed KeyRing JSON (subcommands: keygen | import-sealed)")
+	outPath := bindOutputFlag(fs, "Optional output file path for signed KeyRing JSON (subcommands: keygen | import-sealed)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
@@ -276,7 +305,8 @@ func cmdClearance(args []string) error {
 
 func cmdAdjudicate(args []string) error {
 	fs := flag.NewFlagSet("adjudicate", flag.ContinueOnError)
-	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
+	queryFlag := fs.String("query", "", "Formal ground query atom (positional '<query_atom>' also accepted)")
 	prohib := fs.String("prohibition", "", "Optional formal prohibition query atom (emits DENIED proof if entailed)")
 	keyringPath := fs.String("keyring", "", "Optional path to signed GGM KeyRing JSON file")
 	credPath := fs.String("credential", "", "Optional self-custodied agent .cred.json (authenticates over BRC-104 with holder-bound KeyRing)")
@@ -285,14 +315,18 @@ func cmdAdjudicate(args []string) error {
 	atAnchor := fs.Int64("at-anchor", -1, "Optional historical anchor batch N (>=0) for deterministic time-travel replay")
 	maxDisclosed := fs.Int("max-disclosed-tier", -1, "Optional maximum tier disclosed in plaintext; higher tiers embed CLKA SealedEnvelopes")
 	anchorNow := fs.Bool("anchor", false, "Anchor transition PostStateRoot immediately on BSV NektarAnchor")
-	outReceipt := fs.String("o", "", "Optional output path for standalone offline .receipt.json AuditBundle")
+	outReceipt := bindOutputFlag(fs, "Optional output path for standalone offline .receipt.json AuditBundle")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() < 1 {
-		return errors.New("usage: nektar adjudicate [flags] '<query_atom>'")
+	queryAtom := strings.TrimSpace(*queryFlag)
+	if queryAtom == "" && fs.NArg() >= 1 {
+		queryAtom = strings.TrimSpace(fs.Arg(0))
+	}
+	if queryAtom == "" {
+		return errors.New("usage: nektar adjudicate [-ledger <name>] [-query '<query_atom>' | '<query_atom>'] [-o verdict.receipt.json]")
 	}
 	var anchorPtr *int64
 	if *atAnchor >= 0 {
@@ -311,7 +345,7 @@ func cmdAdjudicate(args []string) error {
 			IdentityOverride: *identityPath,
 			ServerOverride:   *serverURL,
 			Ledger:           *ledger,
-			QueryAtom:        fs.Arg(0),
+			QueryAtom:        queryAtom,
 			Prohibition:      *prohib,
 			AtAnchor:         anchorPtr,
 			MaxDisclosed:     maxDiscPtr,
@@ -337,7 +371,7 @@ func cmdAdjudicate(args []string) error {
 	defer rt.closeFn()
 	res, err := rt.mem.Adjudicate(ctx, memory.AdjudicateInput{
 		Shard:                *ledger,
-		QueryAtom:            fs.Arg(0),
+		QueryAtom:            queryAtom,
 		ProhibitionQueryAtom: *prohib,
 		KeyRing:              kr,
 		AtAnchor:             anchorPtr,
@@ -446,14 +480,14 @@ func runLedgerVerifyZip(target, queryAtom, expectedPub string) error {
 
 func cmdLedger(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar ledger <state|transitions|instance|export-zip|verify-zip|rotate-epoch|anchor> [flags]")
+		fmt.Println("Usage: nektar ledger <list|state|transitions|instance|export|export-zip|verify-zip|rotate-epoch|anchor> [flags]")
 		return nil
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("ledger "+sub, flag.ContinueOnError)
-	ledger := fs.String("ledger", "default", "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
 	predsStr := fs.String("predicates", "", "Optional comma-separated predicate filter for ledger instance")
-	outPath := fs.String("o", "", "Output path for export-zip or instance")
+	outPath := bindOutputFlag(fs, "Output path for export/export-zip or instance")
 	zipPath := fs.String("zip", "", "Path to signed .zip Law Book for offline verify-zip")
 	queryAtom := fs.String("query", "", "Optional query atom for offline verify-zip replay")
 	expectedPub := fs.String("issuer-pub", "", "Optional expected issuer compressed pubkey hex")
@@ -463,7 +497,7 @@ func cmdLedger(args []string) error {
 		return err
 	}
 	// Offline verify-zip requires ZERO SQLite and ZERO daemon!
-	if sub == "verify-zip" {
+	if sub == "verify-zip" || sub == "verify" {
 		target := strings.TrimSpace(*zipPath)
 		if target == "" && fs.NArg() > 0 {
 			target = fs.Arg(0)
@@ -477,6 +511,12 @@ func cmdLedger(args []string) error {
 	}
 	defer rt.closeFn()
 	switch sub {
+	case "list":
+		shards, err := rt.mem.ListUserShards()
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(map[string]any{"ok": true, "count": len(shards), "lawbooks": shards, "shards": shards})
 	case "state":
 		st, err := rt.mem.GetLawBookState(*ledger)
 		if err != nil {
@@ -518,7 +558,7 @@ func cmdLedger(args []string) error {
 			}
 		}
 		return printPrettyJSON(dag)
-	case "export-zip":
+	case "export", "export-zip":
 		zipBytes, man, err := rt.mem.ExportLawBookZip(ctx, *ledger, nil)
 		if err != nil {
 			return err
@@ -543,7 +583,7 @@ func cmdStore(args []string) error {
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("store "+sub, flag.ContinueOnError)
-	ledger := fs.String("ledger", "default", "Law Book ledger to publish")
+	ledger := bindLedgerFlag(fs, "Law Book ledger to publish")
 	title := fs.String("title", "", "Listing title")
 	price := fs.Uint64("price", 1000, "Price in satoshis")
 	listingID := fs.String("listing", "", "Listing ID")

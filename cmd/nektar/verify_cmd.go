@@ -48,12 +48,15 @@ func cmdVerify(args []string) error {
 		fmt.Fprintf(fs.Output(), "Usage: nektar verify <receipt.json | lawbook.zip | nektarr1.*> [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
-	token := fs.String("token", "", "Receipt token (nektarr1....)")
+	token := fs.String("token", "", "Receipt or proof header token (nektarr1.* | nektarp1.*)")
 	bundlePath := fs.String("bundle", "", "Verify a standalone offline §16 AuditBundle JSON file (zero SQLite required)")
 	exportBundle := fs.String("export-bundle", "", "Export a self-contained §16 AuditBundle JSON file for -token")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")
+	queryAtom := fs.String("query", "", "Optional query atom for offline signed .zip Law Book replay")
+	expectedPub := fs.String("issuer-pub", "", "Optional pinned 66-hex issuer pubkey for .zip Law Book or nektarp1.* token")
 	netName := fs.String("network", "", "Network for SPV verification (testnet|main|memory)")
 	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
+	allowUnanchored := fs.Bool("allow-unanchored", false, "Accept signed unanchored draft bundles / proof tokens")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON output")
 	pos, err := parseMemoryArgs(fs, args)
@@ -90,13 +93,17 @@ func cmdVerify(args []string) error {
 	if isInstanceDAGFileOnDisk(target) {
 		return verifyInstanceDAGFileCLI(target)
 	}
+	// Self-contained offline proof-header token (nektarp1.* — zero daemon / zero SQLite required).
+	if strings.HasPrefix(target, "nektarp1.") {
+		return verifyProofHeaderTokenCLI(target, *expectedPub, *offlineStructural, *allowUnanchored)
+	}
 	// Grounding/verdict receipt token (nektarr1.* or explicit -token).
 	if strings.TrimSpace(*token) != "" || strings.HasPrefix(target, "nektarr1.") {
 		return verifyReceiptCLI(target, *dataDir, *netName)
 	}
-	// Signed Law Book .zip archive (nektar-lawbook/v1).
+	// Signed Law Book .zip archive (nektar-lawbook-archive/v2).
 	if isLawBookZipOnDisk(target) {
-		return verifyLawBookZipFileCLI(target)
+		return verifyLawBookZipFileCLI(target, *queryAtom, *expectedPub)
 	}
 	// Portable Space .zip archive (Open Memory Archive v2).
 	if strings.HasSuffix(strings.ToLower(target), ".zip") || isCapsuleFileOnDisk(target) {
@@ -106,7 +113,7 @@ func cmdVerify(args []string) error {
 	dir := resolveMemoryDataDir(*dataDir, *netName)
 	shardName := firstNonEmptyCLI(target, os.Getenv("NEKTAR_MEMORY"), "default")
 	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, cErr := callLiveTool(info, "ledger", map[string]any{"action": "state", "shard": shardName})
+		out, cErr := callLiveTool(info, "ledger", map[string]any{"action": "state", "ledger": shardName})
 		if cErr != nil {
 			return cErr
 		}
@@ -174,12 +181,43 @@ func isLawBookZipOnDisk(p string) bool {
 	return verifycore.IsLawBookZip(raw)
 }
 
-func verifyLawBookZipFileCLI(p string) error {
+func verifyProofHeaderTokenCLI(tok, expectedPub string, offlineStructural, allowUnanchored bool) error {
+	ctx := context.Background()
+	bundle, ver, err := verifycore.VerifyProofHeaderToken(ctx, tok, expectedPub, verifycore.AuditVerifyOptions{
+		OfflineStructural: offlineStructural,
+		AllowUnanchored:   allowUnanchored || offlineStructural,
+	})
+	if err != nil {
+		return err
+	}
+	shard := ""
+	queryAtom := ""
+	if bundle != nil && bundle.Adjudication != nil {
+		shard = bundle.Adjudication.Shard
+		queryAtom = bundle.Adjudication.QueryAtom
+	}
+	return printJSON(map[string]any{
+		"ok":           ver != nil && ver.OK,
+		"verdict":      "PROVEN",
+		"shard":        shard,
+		"queryAtom":    queryAtom,
+		"verification": ver,
+	})
+}
+
+func verifyLawBookZipFileCLI(p, queryAtom, expectedPub string) error {
 	raw, err := os.ReadFile(p) //nolint:gosec // G304: user-specified CLI artifact path
 	if err != nil {
 		return err
 	}
-	res, err := verifycore.VerifyLawBookZip(raw, "")
+	if strings.TrimSpace(queryAtom) != "" {
+		rep, rErr := verifycore.ReplayQueryAgainstLawBookZip(raw, queryAtom, expectedPub)
+		if rErr != nil {
+			return rErr
+		}
+		return printJSON(rep)
+	}
+	res, err := verifycore.VerifyLawBookZip(raw, expectedPub)
 	if err != nil {
 		return err
 	}

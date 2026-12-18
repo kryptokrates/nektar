@@ -138,73 +138,61 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 
 func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	srv.AddPrompt(&mcp.Prompt{
-		Name:        "grounded_brief",
-		Description: "Recall verified memory and draft a strictly grounded answer with a checkable nektarr1.* receipt footer.",
+		Name:        "adjudicate_action",
+		Description: "Adjudicate a proposed action formally against a Nektar Law Book and report strictly PROVEN, DENIED, or UNPROVABLE with its verifiable receipt.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "question", Description: "Factual question to answer from verified memory", Required: true},
-			{Name: "memory", Description: "Optional Memory name to scope recall", Required: false},
+			{Name: "queryAtom", Description: "Ground Mangle query atom to prove or refute (e.g. can_spend(\"agent-1\", \"eur\", 4500))", Required: true},
+			{Name: "ledger", Description: "Optional Law Book name (default: default)", Required: false},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-		q := req.Params.Arguments["question"]
-		memName := firstNonEmpty(req.Params.Arguments["memory"], req.Params.Arguments["repo"])
-		scope := "across all readable memories"
-		if memName != "" {
-			scope = fmt.Sprintf("in memory %q", memName)
-		}
+		q := req.Params.Arguments["queryAtom"]
+		ledger := firstNonEmpty(req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "default")
 		return &mcp.GetPromptResult{
-			Description: "Recall and produce a strictly grounded, receipt-backed answer",
+			Description: "Formally adjudicate a ground Mangle query atom across the Glass Wall",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call recall %s for query %q.\n2. Route every factual claim through groundedAnswer citing exact verified fragments.\n3. End with the exact receipt: and verify: footer returned by groundedAnswer (never fabricate a receipt; if nothing grounds, say so honestly).", scope, q),
+					Text: fmt.Sprintf("1. Call adjudicate with {ledger:%q, queryAtom:%q}.\n2. Report the exact deterministic verdict (PROVEN, DENIED, or UNPROVABLE).\n3. Emit receipt: <receiptToken> ONLY when returned by adjudicate; if UNPROVABLE, maintain epistemic silence and never guess.", ledger, q),
 				},
 			}},
 		}, nil
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
-		Name:        "fork_and_investigate",
-		Description: "Create an isolated reasoning branch in a Memory, commit findings non-destructively, diff against main, and prepare a clean 3-way merge.",
+		Name:        "author_lawbook",
+		Description: "Author typed ground facts and stratified Mangle rules into a Nektar Law Book with L0 prohibition safety.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "memory", Description: "Target Memory name", Required: true},
-			{Name: "branch", Description: "New branch name (e.g. working/research)", Required: true},
-			{Name: "goal", Description: "Research or editing goal", Required: true},
+			{Name: "ledger", Description: "Target Law Book name", Required: true},
+			{Name: "goal", Description: "Safety or governance policy to encode", Required: true},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-		memName := firstNonEmpty(req.Params.Arguments["memory"], req.Params.Arguments["repo"])
-		br := req.Params.Arguments["branch"]
+		ledger := firstNonEmpty(req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "default")
 		goal := req.Params.Arguments["goal"]
 		return &mcp.GetPromptResult{
-			Description: "Branch, commit findings, diff, and prepare a 3-way merge",
+			Description: "Author typed facts, L0 prohibitions, and stratified Horn clauses",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("In Memory %q:\n1. Call memory {action:\"branch\", memory:%q, branch:%q} to create an isolated branch.\n2. Investigate %q and commit structured markdown notes via remember {memory:%q, branch:%q, path:\"notes/...\", text:..., commitMessage:...}.\n3. Call memory {action:\"diff\", memory:%q, from:\"main\", to:%q} to review exact line changes before proposing a 3-way merge.", memName, memName, br, goal, memName, br, memName, br),
+					Text: fmt.Sprintf("In Law Book %q for goal %q:\n1. Call ledger {action:\"schema\", ledger:%q} to inspect existing predicates.\n2. Commit typed ground Mangle atoms via assert_fact {ledger:%q, atoms:[...]} (zero raw prose or floats).\n3. Commit L0 prohibitions (tier:0) and stratified Horn clauses via commit_rule {ledger:%q, rules:[...]}, then test positive and negative cases with adjudicate.", ledger, goal, ledger, ledger, ledger),
 				},
 			}},
 		}, nil
 	})
 
 	srv.AddPrompt(&mcp.Prompt{
-		Name:        "audit_provenance",
-		Description: "Audit line-by-line authorship (blame), strict NektarAnchor UTXO spend lineage, and selective disclosure proofs for a Memory.",
+		Name:        "verify_receipt",
+		Description: "Verify a standalone .receipt.json AuditBundle, nektarr1.* / nektarp1.* token, or signed .zip Law Book offline.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "memory", Description: "Memory name to audit", Required: true},
-			{Name: "path", Description: "Optional file path for line-by-line UTXO blame", Required: false},
+			{Name: "token", Description: "nektarr1.* or nektarp1.* receipt token (or path via lawBookZipPath)", Required: true},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-		memName := firstNonEmpty(req.Params.Arguments["memory"], req.Params.Arguments["repo"])
-		p := req.Params.Arguments["path"]
-		extra := ""
-		if p != "" {
-			extra = fmt.Sprintf("\n3. Call memory {action:\"blame\", memory:%q, path:%q} to trace every line to its authoring commit, modelId, and BSV UTXO.", memName, p)
-		}
+		tok := req.Params.Arguments["token"]
 		return &mcp.GetPromptResult{
-			Description: "Audit cryptographic provenance and UTXO lineage",
+			Description: "Independently verify cryptographic selective-disclosure and SPV provenance",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("Audit Memory %q:\n1. Call verify {action:\"spv\", memory:%q, seq:1} (or verify {action:\"consistency\", memory:%q}) to check strict NektarAnchor UTXO spend lineage and Merkle proofs.\n2. Call memory {action:\"log\", memory:%q} to review commit ancestry and any external Market Forks.%s", memName, memName, memName, memName, extra),
+					Text: fmt.Sprintf("1. Call verify {token:%q} to verify signatures, Merkle paths, and derivation integrity.\n2. Summarize the verified verdict, anchor finality, and TruthNote honestly (recorded + unaltered + derivable from the locked Law Book).", tok),
 				},
 			}},
 		}, nil

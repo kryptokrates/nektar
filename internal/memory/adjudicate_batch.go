@@ -279,6 +279,7 @@ type AdjudicateBatchInput struct {
 // AdjudicateBatchResult is the compact multi-verdict output of AdjudicateBatch.
 type AdjudicateBatchResult struct {
 	Ledger        string              `json:"ledger"`
+	Shard         string              `json:"shard"`
 	Count         int                 `json:"count"`
 	MaxTier       *int                `json:"maxTier,omitempty"`
 	ClearanceRoot string              `json:"clearanceRoot"`
@@ -530,6 +531,7 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 
 	return &AdjudicateBatchResult{
 		Ledger:        shard,
+		Shard:         shard,
 		Count:         len(results),
 		MaxTier:       in.MaxTier,
 		ClearanceRoot: kr.ClearanceRoot,

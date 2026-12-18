@@ -46,7 +46,7 @@ func syncBuildVersion() {
 var defaultCLICommands = []string{
 	"serve", "up", "down",
 	"assert", "rule", "policy", "clearance", "adjudicate", "gate", "verify", "ledger",
-	"status", "wallet",
+	"vault", "status", "wallet",
 }
 
 // canonicalCLICommands registers all user-callable top-level CLI commands (core + extended).
@@ -62,6 +62,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"gate":       cmdGate,
 	"verify":     cmdVerify,
 	"ledger":     cmdLedger,
+	"vault":      walletVault,
 	"status":     cmdStatus,
 	"wallet":     cmdWallet,
 	"sync":       cmdSync,
@@ -175,9 +176,10 @@ Deterministic Rule Engine & Tool Gate (assert -> rule -> adjudicate -> verify):
   verify      Verify a .receipt.json proof, signed .zip Rule Book, or nektarr1.* token 100% offline
   ledger      Inspect Rule Book history, decision logs, timestamps, or export signed .zip snapshots
 
-Node & Optional Self-Funding:
-  status      Show local daemon health, active Rule Books, and timestamping status (-verbose for wallet)
-  wallet      Optional self-funding & 2-of-2 Spend Vaults (not required for free default usage)
+Node, Spend Vaults & Optional Self-Funding:
+  vault       Create & co-sign 2-of-2 BSV Spend Vaults, BRC-181 policies, and operator escalations
+  status      Show local daemon health, active Law Books, and timestamping status (-verbose for wallet)
+  wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)
 
 Run 'nektar <command> --help' for options, or 'nektar help --all' for sync, store, hub & ops commands.`)
 }

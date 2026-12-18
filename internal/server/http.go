@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"runtime"
@@ -266,7 +267,7 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 		tb.SetCapabilityEnforcer(enf)
 	} else if tb.CapabilityEnforcer() == nil {
 		bgCancel()
-		return nil, capmanifest.ErrManifestPinMismatch
+		return nil, fmt.Errorf("%w: unsupported tool profile %q (expected strict-readonly, judge, or operator)", capmanifest.ErrManifestStructural, toolProfile)
 	}
 	var vs *verdictstore.Store
 	if mem != nil {

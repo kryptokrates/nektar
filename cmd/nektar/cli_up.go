@@ -405,7 +405,7 @@ func cmdUp(args []string) error {
 		svcPath:          svcPath,
 		svcErr:           svcErr,
 	})
-	if !cfg.noOpen && os.Getenv("CI") == "" && os.Getenv("NO_BROWSER") == "" && os.Getenv("SSH_CONNECTION") == "" {
+	if cfg.openOnly && os.Getenv("CI") == "" && os.Getenv("NO_BROWSER") == "" && os.Getenv("SSH_CONNECTION") == "" {
 		_ = openBrowserURL(browserDashURL)
 	}
 	return nil
@@ -505,7 +505,7 @@ func desktopNetworkMatches(nodeNet, desktopNet string) bool {
 func printUpSummaryCard(v upSummaryView) {
 	var card strings.Builder
 	fmt.Fprintf(&card, "\n╭─ nektar v%s UP (%s · pid %d · ready in %dms)\n", Version, v.info.Network, v.info.PID, v.elapsedMs)
-	fmt.Fprintf(&card, "│ Dashboard : %s\n", v.dashURL)
+	fmt.Fprintf(&card, "│ Endpoint  : %s  (headless REST + 5-tool MCP at %s/mcp)\n", v.dashURL, strings.TrimRight(v.info.URL, "/"))
 	fmt.Fprintf(&card, "│ Daemon    : %s  (background · logs: %s)\n", v.info.URL, filepath.Join(v.info.DataDir, "daemon.log"))
 	if v.companion != nil && v.companion.Running {
 		fmt.Fprintf(&card, "│ Memory    : %s  (Markdown/Git/Obsidian engine ready)\n", v.companion.URL)
@@ -559,8 +559,8 @@ func printUpSummaryCard(v upSummaryView) {
 	}
 
 	fmt.Println("\nNext:")
-	fmt.Println(`  1. Robot Judge loop: ` + "`nektar assert -shard finance -atom '...'`" + ` -> ` + "`nektar rule ...`" + ` -> ` + "`nektar adjudicate ... -out verdict.receipt.json`" + ` -> ` + "`nektar verify verdict.receipt.json`")
-	fmt.Println(formatConsoleText("  2. Dashboard: `nektar up --open` · Status: `nektar status` · Stop: `nektar down`"))
+	fmt.Println(`  1. Robot Judge loop: ` + "`nektar assert -ledger finance 'tx_limit(\"eur\", 5000)'`" + ` -> ` + "`nektar rule -ledger finance '...'`" + ` -> ` + "`nektar adjudicate -ledger finance -o verdict.receipt.json '...'`" + ` -> ` + "`nektar verify verdict.receipt.json`")
+	fmt.Println(formatConsoleText("  2. Status: `nektar status` · Doctor: `nektar doctor` · Stop: `nektar down`"))
 }
 
 // cmdStop gracefully terminates the running background Nektar daemon and optionally removes login autostart.

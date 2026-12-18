@@ -45,7 +45,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	wantDefault := []string{
 		"serve", "up", "down",
 		"assert", "rule", "policy", "clearance", "adjudicate", "gate", "verify", "ledger",
-		"status", "wallet",
+		"vault", "status", "wallet",
 	}
 	wantExtended := []string{
 		"sync", "automaton", "store", "trace", "doctor", "hub", "handle", "ops",
@@ -111,6 +111,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"hub", "bstore-provider", "--help"},
 		{"hub", "payee", "--help"},
 		{"verify", "--help"},
+		{"vault", "--help"},
 		{"wallet", "--help"},
 		{"wallet", "vault", "--help"},
 		{"handle", "--help"},
@@ -152,5 +153,55 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		if _, ok := resolveCLICommand(removed); ok {
 			t.Errorf("expected deleted command %q to not resolve", removed)
 		}
+	}
+}
+
+func TestQuickstartFlagAliasesEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	rcptPath := dir + "/verdict.receipt.json"
+	zipPath := dir + "/finance-lawbook.zip"
+
+	_ = captureOutput(t, func() {
+		if err := cmdAssert([]string{
+			"-network", "memory", "-data-dir", dir,
+			"-shard", "finance",
+			"-atom", `tx_limit("eur", 5000)`,
+			"-atom", `agent_role("agent-1", "trader")`,
+			"-atom", `spend_request("agent-1", "eur", 4500)`,
+		}); err != nil {
+			t.Fatalf("cmdAssert Quickstart syntax failed: %v", err)
+		}
+		if err := cmdRule([]string{
+			"-network", "memory", "-data-dir", dir,
+			"-shard", "finance",
+			"-rule", `can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).`,
+		}); err != nil {
+			t.Fatalf("cmdRule Quickstart syntax failed: %v", err)
+		}
+		if err := cmdAdjudicate([]string{
+			"-network", "memory", "-data-dir", dir,
+			"-shard", "finance",
+			"-query", `can_spend("agent-1", "eur", 4500)`,
+			"-out", rcptPath,
+		}); err != nil {
+			t.Fatalf("cmdAdjudicate Quickstart syntax failed: %v", err)
+		}
+		if err := cmdVerify([]string{rcptPath, "--offline-structural"}); err != nil {
+			t.Fatalf("cmdVerify receipt failed: %v", err)
+		}
+		if err := cmdLedger([]string{
+			"export", "-network", "memory", "-data-dir", dir,
+			"-shard", "finance", "-out", zipPath,
+		}); err != nil {
+			t.Fatalf("cmdLedger export Quickstart syntax failed: %v", err)
+		}
+	})
+	verifyZipOut := captureOutput(t, func() {
+		if err := cmdVerify([]string{zipPath, "-query", `can_spend("agent-1", "eur", 9000)`}); err != nil {
+			t.Fatalf("cmdVerify .zip -query failed: %v", err)
+		}
+	})
+	if !strings.Contains(verifyZipOut, "UNPROVABLE") {
+		t.Fatalf("expected UNPROVABLE replay verdict from .zip verify, got:\n%s", verifyZipOut)
 	}
 }

@@ -246,11 +246,14 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 		return judgeReadOnly
 	case "judge":
 		return judgeCore
-	default: // "operator"
+	case "operator", "agent", "memory":
 		out := append([]ToolSpec(nil), judgeCore...)
 		out = append(out, extended...)
 		out = append(out, opOnly...)
 		return out
+	default:
+		// Fail closed on unknown profile strings.
+		return nil
 	}
 }
 
@@ -306,7 +309,11 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 // Call executes any tool by name from raw JSON args (used identically by HTTP /v1/tools/{name} and CLI).
 func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessage) (any, error) {
 	// BRC-179 §11: enforce declared MCP tool capabilities BEFORE caller auth or work!
-	if enf := tb.CapabilityEnforcer(); enf != nil && enf.Manifest() != nil {
+	if !strings.HasPrefix(name, "_app_") {
+		enf := tb.CapabilityEnforcer()
+		if enf == nil || enf.Manifest() == nil {
+			return nil, fmt.Errorf("%w: %w: capability enforcer not initialized (fail-closed)", errToolForbidden, capmanifest.ErrCapabilityDenied)
+		}
 		capID := capmanifest.MCPToolCapability(name)
 		if _, declared := enf.Manifest().Lookup(capID); declared {
 			if err := enf.Enforce(capID); err != nil {

@@ -14,8 +14,8 @@ import (
 	"github.com/icellan/runar/compilers/go/compiler"
 )
 
-// productionContracts are compiled directly into internal/contracts/artifacts/
-// for //go:embed in cmd/nektar (single canonical artifact directory).
+// productionContracts are compiled directly into ../../nektar-core/contracts/artifacts/
+// for //go:embed in nektar-core/contracts (single canonical artifact directory).
 var productionContracts = []string{
 	"NektarAnchor",
 	"NektarAutomaton",
@@ -71,8 +71,16 @@ func writeArtifact(outDir, name string, raw []byte) (int, bool, error) {
 	return len(compact), false, nil
 }
 
+func defaultContractsOutDir() string {
+	coreArtifacts := filepath.Join("..", "..", "nektar-core", "contracts", "artifacts")
+	if info, err := os.Stat(coreArtifacts); err == nil && info.IsDir() {
+		return coreArtifacts
+	}
+	return filepath.Join("..", "internal", "contracts", "artifacts")
+}
+
 func main() {
-	outDir := flag.String("out", filepath.Join("..", "internal", "contracts", "artifacts"), "output directory for embedded compiled artifacts")
+	outDir := flag.String("out", defaultContractsOutDir(), "output directory for embedded compiled artifacts")
 	srcDir := flag.String("src", "src", "source directory containing *.runar.go contracts")
 	flag.Parse()
 

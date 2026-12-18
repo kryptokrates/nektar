@@ -117,7 +117,7 @@ type MCPAdjudicateInput struct {
 }
 
 type MCPLedgerInput struct {
-	Action             string                       `json:"action" jsonschema:"list|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
+	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
 	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Shard              string                       `json:"shard,omitempty" jsonschema:"Alias for ledger"`
 	MaxTier            *int                         `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`

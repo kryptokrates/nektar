@@ -116,7 +116,7 @@ func BaseNektarCapabilities() []Capability {
 // LedgerActionCapability maps a `ledger` MCP sub-action to its exact BRC-179 capability ID.
 func LedgerActionCapability(action string) string {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "", "list", "state", "schema", "transitions", "export_zip", "instance_dag", "get_domains", "automaton_get", "discover_offers", "offer_manifest":
+	case "", "list", "status", "state", "schema", "transitions", "export_zip", "instance_dag", "get_domains", "automaton_get", "discover_offers", "offer_manifest":
 		return CapMCPLedgerRead
 	case "anchor", "publish_offer", "revoke_offer", "deploy_rulebook":
 		return CapMCPLedgerAnchor

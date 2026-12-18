@@ -68,6 +68,31 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			"rulebooks": userShards,
 			"shards":    userShards,
 		}, nil
+	case "status":
+		shards, err := tb.mem.DB().ListShards()
+		if err != nil {
+			return nil, err
+		}
+		userShards := make([]string, 0, len(shards))
+		for _, s := range shards {
+			if strings.HasPrefix(s, "__") {
+				continue
+			}
+			userShards = append(userShards, s)
+		}
+		sort.Strings(userShards)
+		polRoot := ""
+		if dag := tb.mem.PolicyDAG(); dag != nil {
+			polRoot = dag.RootHex()
+		}
+		return map[string]any{
+			"ok":            true,
+			"network":       tb.mem.Chain().Network(),
+			"rulebookCount": len(userShards),
+			"rulebooks":     userShards,
+			"policyRoot":    polRoot,
+			"truthNote":     reasoning.TruthNote,
+		}, nil
 	case "schema":
 		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 		if err != nil {

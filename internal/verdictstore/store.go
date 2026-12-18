@@ -30,14 +30,14 @@ import (
 )
 
 const (
-	defaultMaxFeeSats           = 500
-	defaultOfferTTL             = 24 * time.Hour
-	kvUsedBRC105TxIDs           = "verdictstore:used_brc105_txids"
-	kvUsedBRC105TxMeta          = "verdictstore:used_brc105_txmeta_v1"
-	maxBRC105BodyTTL            = 15 * time.Minute
-	maxBRC105BodyCount          = 64
-	maxBRC105BodyTotalBytes     = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
-	maxBRC105SingleBodyBytes    = 1 << 20 // 1 MiB max per cached response body
+	defaultMaxFeeSats        = 500
+	defaultOfferTTL          = 24 * time.Hour
+	kvUsedBRC105TxIDs        = "verdictstore:used_brc105_txids"
+	kvUsedBRC105TxMeta       = "verdictstore:used_brc105_txmeta_v1"
+	maxBRC105BodyTTL         = 15 * time.Minute
+	maxBRC105BodyCount       = 64
+	maxBRC105BodyTotalBytes  = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
+	maxBRC105SingleBodyBytes = 1 << 20 // 1 MiB max per cached response body
 )
 
 type brc105PaidCtxKey struct{}
@@ -142,9 +142,9 @@ type Store struct {
 	cfg                Config
 	offerPriceResolver BRC105OfferPriceResolver
 	idempotentBodies   map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
-	idempotentBytes  int
-	inflightMu       sync.Mutex
-	inflightTx       map[string]*brc105TxInflightEntry
+	idempotentBytes    int
+	inflightMu         sync.Mutex
+	inflightTx         map[string]*brc105TxInflightEntry
 }
 
 // New creates a Formal Law Book & Verdict Store backed by mem.
@@ -1089,8 +1089,7 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 			var readErr error
 			reqBody, readErr = io.ReadAll(r.Body)
 			if readErr != nil {
-				var maxErr *http.MaxBytesError
-				if errors.As(readErr, &maxErr) {
+				if _, ok := errors.AsType[*http.MaxBytesError](readErr); ok {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusRequestEntityTooLarge)
 					_, _ = w.Write([]byte(`{"code":"ERR_BODY_TOO_LARGE","error":"request body exceeds 1 MiB limit"}`))

@@ -28,13 +28,13 @@ const (
 	CapMCPMemoryLegacy   = "nektar.judge-mcp.memory"
 
 	// Gate 2 2-of-2 Spend Vault & BRC-181 Spend Policy HTTP surface (`nektar.vault-http.*`).
-	CapVaultGet            = "nektar.vault-http.get"
-	CapVaultList           = "nektar.vault-http.list"
-	CapVaultPropose        = "nektar.vault-http.propose"
-	CapVaultCosign         = "nektar.vault-http.cosign"
-	CapVaultCreate         = "nektar.vault-http.create"
-	CapVaultRetryAutomaton = "nektar.vault-http.retry_automaton"
-	CapVaultPolicyStatus   = "nektar.vault-http.policy_status"
+	CapVaultGet              = "nektar.vault-http.get"
+	CapVaultList             = "nektar.vault-http.list"
+	CapVaultPropose          = "nektar.vault-http.propose"
+	CapVaultCosign           = "nektar.vault-http.cosign"
+	CapVaultCreate           = "nektar.vault-http.create"
+	CapVaultRetryAutomaton   = "nektar.vault-http.retry_automaton"
+	CapVaultPolicyStatus     = "nektar.vault-http.policy_status"
 	CapVaultPolicyAttach     = "nektar.vault-http.policy_attach"
 	CapVaultPolicySignAttach = "nektar.vault-http.policy_sign_attach"
 	CapVaultPolicyFreeze     = "nektar.vault-http.policy_freeze"
@@ -62,8 +62,6 @@ const (
 	PinnedFingerprintJudge          = "305c32f6d0e2a02c06751c1ffd0c5fff84659129b9ef671a2f5c586e6037b803"
 	PinnedFingerprintOperator       = "b47dedfae1399438c5a0496d554f0cada9ffb56bc412f25d9ae2688708e756d1"
 )
-
-func boolRef(v bool) *bool { return &v }
 
 // BaseNektarCapabilities returns the complete declared Nektar capability inventory with
 // pure BRC-179 tier defaults (allow = null; ONLY READ and VERIFY enabled).
@@ -185,8 +183,8 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 	case "strict-readonly", "readonly", "verify-only":
 		// Disable legacy memory tools explicitly so strict-readonly exposes strictly Judge READ/VERIFY + Vault READ.
 		m, err := base.ApplyOverlay(map[string]*bool{
-			CapMCPRecallLegacy: boolRef(false),
-			CapMCPAnswerLegacy: boolRef(false),
+			CapMCPRecallLegacy: new(false),
+			CapMCPAnswerLegacy: new(false),
 		})
 		if err != nil {
 			return nil, "", err
@@ -194,25 +192,25 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 		return m, PinnedFingerprintStrictReadOnly, nil
 	case "judge":
 		m, err := base.ApplyOverlay(map[string]*bool{
-			CapMCPAssertFact:       boolRef(true),
-			CapMCPCommitRule:       boolRef(true),
-			CapMCPLedgerAnchor:     boolRef(true),
-			CapMCPLedgerKeyRing:    boolRef(true),
-			CapMCPLedgerAuto:       boolRef(true),
-			CapMCPRememberLegacy:   boolRef(true),
-			CapMCPMemoryLegacy:     boolRef(true),
-			CapVaultCosign:         boolRef(true),
-			CapVaultCreate:         boolRef(true),
-			CapVaultRetryAutomaton: boolRef(true),
-			CapVaultPolicyAttach:     boolRef(true),
-			CapVaultPolicySignAttach: boolRef(true),
-			CapVaultPolicyFreeze:     boolRef(true),
-			CapVaultPolicyUnfreeze:   boolRef(true),
-			CapVaultReconcile:        boolRef(true),
-			CapEscalationDecide:      boolRef(true),
-			CapCompanionProxy:        boolRef(true),
-			CapDoorAdjudicate:        boolRef(true),
-			CapDoorHandoffSeqAdvance: boolRef(true),
+			CapMCPAssertFact:         new(true),
+			CapMCPCommitRule:         new(true),
+			CapMCPLedgerAnchor:       new(true),
+			CapMCPLedgerKeyRing:      new(true),
+			CapMCPLedgerAuto:         new(true),
+			CapMCPRememberLegacy:     new(true),
+			CapMCPMemoryLegacy:       new(true),
+			CapVaultCosign:           new(true),
+			CapVaultCreate:           new(true),
+			CapVaultRetryAutomaton:   new(true),
+			CapVaultPolicyAttach:     new(true),
+			CapVaultPolicySignAttach: new(true),
+			CapVaultPolicyFreeze:     new(true),
+			CapVaultPolicyUnfreeze:   new(true),
+			CapVaultReconcile:        new(true),
+			CapEscalationDecide:      new(true),
+			CapCompanionProxy:        new(true),
+			CapDoorAdjudicate:        new(true),
+			CapDoorHandoffSeqAdvance: new(true),
 		})
 		if err != nil {
 			return nil, "", err
@@ -220,30 +218,30 @@ func BuiltinManifestForProfile(profile string) (*Manifest, string, error) {
 		return m, PinnedFingerprintJudge, nil
 	case "operator", "agent", "memory":
 		m, err := base.ApplyOverlay(map[string]*bool{
-			CapMCPAssertFact:           boolRef(true),
-			CapMCPCommitRule:           boolRef(true),
-			CapMCPLedgerAnchor:         boolRef(true),
-			CapMCPLedgerKeyRing:        boolRef(true),
-			CapMCPLedgerAuto:           boolRef(true),
-			CapMCPNetwork:              boolRef(true),
-			CapMCPNode:                 boolRef(true),
-			CapMCPSecurity:             boolRef(true),
-			CapMCPStore:                boolRef(true),
-			CapMCPRememberLegacy:       boolRef(true),
-			CapMCPMemoryLegacy:         boolRef(true),
-			CapVaultCosign:             boolRef(true),
-			CapVaultCreate:             boolRef(true),
-			CapVaultRetryAutomaton:     boolRef(true),
-			CapVaultPolicyAttach:       boolRef(true),
-			CapVaultPolicySignAttach:   boolRef(true),
-			CapVaultPolicyFreeze:       boolRef(true),
-			CapVaultPolicyUnfreeze:     boolRef(true),
-			CapVaultReconcile:          boolRef(true),
-			CapEscalationDecide:        boolRef(true),
-			CapAgentWalletCreateAction: boolRef(true),
-			CapCompanionProxy:          boolRef(true),
-			CapDoorAdjudicate:          boolRef(true),
-			CapDoorHandoffSeqAdvance:   boolRef(true),
+			CapMCPAssertFact:           new(true),
+			CapMCPCommitRule:           new(true),
+			CapMCPLedgerAnchor:         new(true),
+			CapMCPLedgerKeyRing:        new(true),
+			CapMCPLedgerAuto:           new(true),
+			CapMCPNetwork:              new(true),
+			CapMCPNode:                 new(true),
+			CapMCPSecurity:             new(true),
+			CapMCPStore:                new(true),
+			CapMCPRememberLegacy:       new(true),
+			CapMCPMemoryLegacy:         new(true),
+			CapVaultCosign:             new(true),
+			CapVaultCreate:             new(true),
+			CapVaultRetryAutomaton:     new(true),
+			CapVaultPolicyAttach:       new(true),
+			CapVaultPolicySignAttach:   new(true),
+			CapVaultPolicyFreeze:       new(true),
+			CapVaultPolicyUnfreeze:     new(true),
+			CapVaultReconcile:          new(true),
+			CapEscalationDecide:        new(true),
+			CapAgentWalletCreateAction: new(true),
+			CapCompanionProxy:          new(true),
+			CapDoorAdjudicate:          new(true),
+			CapDoorHandoffSeqAdvance:   new(true),
 		})
 		if err != nil {
 			return nil, "", err

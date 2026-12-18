@@ -344,8 +344,8 @@ func formatAtomPlain(a ast.Atom, lang string) string {
 	case "active_fact", "asserted_fact":
 		if len(args) >= 2 {
 			key := strings.Trim(args[0], `"`)
-			if strings.HasPrefix(key, "tx_limit:") {
-				cur := strings.ToUpper(strings.TrimPrefix(key, "tx_limit:"))
+			if after, ok := strings.CutPrefix(key, "tx_limit:"); ok {
+				cur := strings.ToUpper(after)
 				if lang == "de" {
 					return fmt.Sprintf("aktives Ausgabenlimit für %s ist %s", cur, args[1])
 				}

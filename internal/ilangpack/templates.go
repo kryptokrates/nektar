@@ -26,29 +26,27 @@ type PackParamSpec struct {
 // PackSelfTestCase is a built-in golden verification scenario shipped with a default pack
 // so humans immediately see PROVEN / DENIED / UNPROVABLE proof that the installed rules behave as intended.
 type PackSelfTestCase struct {
-	Label                string `json:"label"`
-	QueryAtom            string `json:"queryAtom"`
-	ProhibitionQueryAtom string `json:"prohibitionQueryAtom,omitempty"`
+	Label                string                   `json:"label"`
+	QueryAtom            string                   `json:"queryAtom"`
+	ProhibitionQueryAtom string                   `json:"prohibitionQueryAtom,omitempty"`
 	ExpectedVerdict      core.AdjudicationVerdict `json:"expectedVerdict"` // "PROVEN" | "DENIED" | "UNPROVABLE"
 }
 
 // RenderedPackPlan is the deterministic, validated rulebook configuration ready to install into a shard.
 type RenderedPackPlan struct {
-	Pack             PackSpec                 `json:"pack"`
-	ResolvedParams   map[string]string        `json:"resolvedParams"`
-	StarterFacts     []string                 `json:"starterFacts"`
-	StarterRulesL0   []string                 `json:"starterRulesL0,omitempty"`
-	StarterRulesL25  []string                 `json:"starterRulesL25"`
-	SelfTests        []PackSelfTestCase       `json:"selfTests"`
-	ExplainedL0      []render.RuleExplanation `json:"explainedL0,omitempty"`
-	ExplainedL25     []render.RuleExplanation `json:"explainedL25"`
-	ExplainedPolicy  []render.RuleExplanation `json:"explainedPolicy,omitempty"`
-	TemplateSHA256   string                   `json:"templateSha256"`
+	Pack            PackSpec                 `json:"pack"`
+	ResolvedParams  map[string]string        `json:"resolvedParams"`
+	StarterFacts    []string                 `json:"starterFacts"`
+	StarterRulesL0  []string                 `json:"starterRulesL0,omitempty"`
+	StarterRulesL25 []string                 `json:"starterRulesL25"`
+	SelfTests       []PackSelfTestCase       `json:"selfTests"`
+	ExplainedL0     []render.RuleExplanation `json:"explainedL0,omitempty"`
+	ExplainedL25    []render.RuleExplanation `json:"explainedL25"`
+	ExplainedPolicy []render.RuleExplanation `json:"explainedPolicy,omitempty"`
+	TemplateSHA256  string                   `json:"templateSha256"`
 }
 
 var safeParamRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,63}$`)
-
-func int64Ptr(v int64) *int64 { return &v }
 
 func packParamSpecsForID(id string) []PackParamSpec {
 	switch id {
@@ -125,8 +123,8 @@ func packParamSpecsForID(id string) []PackParamSpec {
 				Label:       "Spending limit",
 				Kind:        "integer",
 				Default:     "5000",
-				Min:         int64Ptr(1),
-				Max:         int64Ptr(100000000),
+				Min:         new(int64(1)),
+				Max:         new(int64(100000000)),
 				Description: "Maximum amount allowed automatically; anything above is strictly forbidden at Tier 0.",
 			},
 		}
@@ -144,8 +142,8 @@ func packParamSpecsForID(id string) []PackParamSpec {
 				Label:       "Minimum stake / tip (sats)",
 				Kind:        "integer",
 				Default:     "100",
-				Min:         int64Ptr(1),
-				Max:         int64Ptr(10000000),
+				Min:         new(int64(1)),
+				Max:         new(int64(10000000)),
 				Description: "Minimum satoshi stake required to prevent spam submissions.",
 			},
 		}
@@ -322,10 +320,7 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 		agent := resolved["agent_id"]
 		cur := resolved["currency"]
 		maxAmt, _ := strconv.ParseInt(resolved["max_amount"], 10, 64)
-		safeAmt := maxAmt / 2
-		if safeAmt < 1 {
-			safeAmt = 1
-		}
+		safeAmt := max(maxAmt/2, 1)
 		overAmt := maxAmt + 1
 		scope := "spend:" + cur
 		factKey := "tx_limit:" + cur
@@ -368,10 +363,7 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 		agent := resolved["agent_id"]
 		minTip, _ := strconv.ParseInt(resolved["min_tip_sats"], 10, 64)
 		okTip := minTip * 2
-		lowTip := minTip - 1
-		if lowTip < 0 {
-			lowTip = 0
-		}
+		lowTip := max(minTip-1, 0)
 		facts = []string{
 			fmt.Sprintf(`authorized_scope(%q, "pool:submit")`, agent),
 			fmt.Sprintf(`asserted_fact("pool_min_tip:sats", %d, 1)`, minTip),

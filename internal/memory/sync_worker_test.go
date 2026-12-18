@@ -13,8 +13,7 @@ import (
 )
 
 func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// Boot 2 independent Hubs simulating Hetzner (hubA) <-> GCP (hubB) with real-time peer forwarding.
 	hubB, err := hub.NewNode(hub.Config{Network: "memory", DataDir: t.TempDir()})
@@ -246,8 +245,7 @@ func TestSyncWorkerRealtimeCrossHubLawBookAndRevocation(t *testing.T) {
 }
 
 func TestSyncWorkerZeroHubDirectP2PLawBookSync(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// Two independent laptops with ZERO Hubs configured — pure Device-to-Device P2P GASP!
 	svcA, _ := newTestMemoryService(t)
@@ -413,8 +411,7 @@ func TestSyncWorkerZeroHubDirectP2PLawBookSync(t *testing.T) {
 }
 
 func TestSyncWorkerThreeDeviceSleepWakeAndTURNLease(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// Boot a Hub with unified STUN+TURN + durable sync ring.
 	hNode, err := hub.NewNode(hub.Config{

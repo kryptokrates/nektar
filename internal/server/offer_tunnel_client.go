@@ -207,8 +207,8 @@ func (a *App) runSingleOfferTunnelSession(
 		if line == "" || strings.HasPrefix(line, ":") {
 			continue
 		}
-		if strings.HasPrefix(line, "event: ") {
-			eventName = strings.TrimSpace(strings.TrimPrefix(line, "event: "))
+		if after, ok := strings.CutPrefix(line, "event: "); ok {
+			eventName = strings.TrimSpace(after)
 			continue
 		}
 		if eventName == "request" && strings.HasPrefix(line, "data: ") {

@@ -14,9 +14,9 @@ import (
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/memory"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -206,7 +206,7 @@ func TestVerdictStoreDisclosureSaleFairExchangeAndBRC105Metering(t *testing.T) {
 	}
 
 	// 6. Strictly bounded in-memory idempotent body cache (<= 64 entries and <= 8 MiB RAM)!
-	for i := 0; i < maxBRC105BodyCount+16; i++ {
+	for i := range maxBRC105BodyCount + 16 {
 		txFake := hex.EncodeToString([]byte{byte(i), byte(i >> 8), 0xaa, 0xbb})
 		restarted.storeBRC105IdempotentResponse(txFake, "qhash", 25, http.StatusOK, make([]byte, 4096))
 	}

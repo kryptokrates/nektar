@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -54,9 +55,7 @@ func newCompanionMCPMux(opts StdioBridgeOptions, callHC *http.Client) *companion
 		return nil
 	}
 	judge := make(map[string]bool, len(defaultJudgeToolNames))
-	for k, v := range defaultJudgeToolNames {
-		judge[k] = v
-	}
+	maps.Copy(judge, defaultJudgeToolNames)
 	cb := gobreaker.NewCircuitBreaker[[]json.RawMessage](gobreaker.Settings{
 		Name:        "nektar-companion-mcp",
 		MaxRequests: 1,

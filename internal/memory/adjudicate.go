@@ -72,32 +72,32 @@ type AdjudicateResult struct {
 	Finality             string                      `json:"finality,omitempty"`     // "local_signed" | "mempool_accepted" | "block_settled"
 	DiagnosticHint       string                      `json:"diagnosticHint,omitempty"`
 	ProofToken           string                      `json:"proofToken,omitempty"`      // self-contained offline HTTP header token (`nektarp1.*`)
-	ProofTokenError   string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
-	AttestationOnly   bool                        `json:"attestationOnly,omitempty"`
-	HonestyNote       string                      `json:"honestyNote,omitempty"`
-	TruthNote         string                      `json:"truthNote"`
-	AtAnchor          int64                       `json:"atAnchor"`
-	DerivedTier       int                         `json:"derivedTier"`
-	PartiallyRedacted bool                        `json:"partiallyRedacted,omitempty"`
-	Proof             *reasoning.DerivationStep   `json:"proof,omitempty"`
-	DerivationDigest  string                      `json:"derivationDigest"`
-	Transition        core.AdjudicationTransition `json:"transition"`
-	ABoxRoot          string                      `json:"aboxRoot"`
-	RulesRoot         string                      `json:"rulesRoot"`
-	PolicyRoot        string                      `json:"policyRoot,omitempty"`
-	ClearanceRoot     string                      `json:"clearanceRoot"`
-	PolicyProof       *policy.PolicyDAGProof      `json:"policyProof,omitempty"`
-	AuthzReceipt      *policy.DecisionReceipt     `json:"authzReceipt,omitempty"`
-	CausalityTrail    []string                    `json:"causalityTrail,omitempty"`
-	ProvenAssertions  []core.CanonicalAssertion   `json:"provenAssertions,omitempty"`
-	CompiledOutput    *render.CompiledOutput      `json:"compiledOutput,omitempty"`
-	ILangVerdict      *ilangcore.FV5Verdict       `json:"ilangVerdict,omitempty"`
-	ILangForged       bool                        `json:"ilangForged,omitempty"`
-	ILangEscalated    bool                        `json:"ilangEscalated,omitempty"`
-	EscalationID      string                      `json:"escalationId,omitempty"`
-	Failure           *core.FailurePresentation   `json:"failure,omitempty"`
-	Receipt           reasoning.Receipt           `json:"receipt"`
-	Bundle            *verifycore.AuditBundle     `json:"bundle,omitempty"`
+	ProofTokenError      string                      `json:"proofTokenError,omitempty"` // explicit diagnostic if bundle exceeded 8 KiB header budget or failed encoding
+	AttestationOnly      bool                        `json:"attestationOnly,omitempty"`
+	HonestyNote          string                      `json:"honestyNote,omitempty"`
+	TruthNote            string                      `json:"truthNote"`
+	AtAnchor             int64                       `json:"atAnchor"`
+	DerivedTier          int                         `json:"derivedTier"`
+	PartiallyRedacted    bool                        `json:"partiallyRedacted,omitempty"`
+	Proof                *reasoning.DerivationStep   `json:"proof,omitempty"`
+	DerivationDigest     string                      `json:"derivationDigest"`
+	Transition           core.AdjudicationTransition `json:"transition"`
+	ABoxRoot             string                      `json:"aboxRoot"`
+	RulesRoot            string                      `json:"rulesRoot"`
+	PolicyRoot           string                      `json:"policyRoot,omitempty"`
+	ClearanceRoot        string                      `json:"clearanceRoot"`
+	PolicyProof          *policy.PolicyDAGProof      `json:"policyProof,omitempty"`
+	AuthzReceipt         *policy.DecisionReceipt     `json:"authzReceipt,omitempty"`
+	CausalityTrail       []string                    `json:"causalityTrail,omitempty"`
+	ProvenAssertions     []core.CanonicalAssertion   `json:"provenAssertions,omitempty"`
+	CompiledOutput       *render.CompiledOutput      `json:"compiledOutput,omitempty"`
+	ILangVerdict         *ilangcore.FV5Verdict       `json:"ilangVerdict,omitempty"`
+	ILangForged          bool                        `json:"ilangForged,omitempty"`
+	ILangEscalated       bool                        `json:"ilangEscalated,omitempty"`
+	EscalationID         string                      `json:"escalationId,omitempty"`
+	Failure              *core.FailurePresentation   `json:"failure,omitempty"`
+	Receipt              reasoning.Receipt           `json:"receipt"`
+	Bundle               *verifycore.AuditBundle     `json:"bundle,omitempty"`
 }
 
 // ListAdjudicationTransitions returns the shard's ordered v2 AdjudicationTransition audit ledger.
@@ -994,7 +994,7 @@ func autoProhibitionCandidates(queryAtom string, l0Rules []string) []string {
 	// Collect Tier-0 rule heads starting with "forbid" indexed by "pred/arity".
 	l0Heads := make(map[string]bool)
 	for _, ruleSrc := range l0Rules {
-		for _, line := range strings.Split(ruleSrc, "\n") {
+		for line := range strings.SplitSeq(ruleSrc, "\n") {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "%") {
 				continue

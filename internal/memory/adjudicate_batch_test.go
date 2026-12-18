@@ -471,11 +471,9 @@ func TestOwnerKRCacheConcurrentImmutabilityAndInvalidation(t *testing.T) {
 	// 3. Concurrent AdjudicateBatch stress under -race alongside policy & domain mutations!
 	var wg sync.WaitGroup
 	errCh := make(chan error, 32)
-	for g := 0; g < 12; g++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < 3; i++ {
+	for range 12 {
+		wg.Go(func() {
+			for range 3 {
 				res, bErr := svc.AdjudicateBatch(ctx, AdjudicateBatchInput{
 					Shard:   shard,
 					MaxTier: &mt,
@@ -490,14 +488,12 @@ func TestOwnerKRCacheConcurrentImmutabilityAndInvalidation(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		_ = svc.SetDomainHierarchy(shard, []lattice.DomainEdge{{Parent: "general", Child: "finance"}})
 		_, _ = svc.CommitPolicy(ctx, CommitPolicyInput{Name: "default", Merge: true, Rules: []string{`forbid(P, "danger_op", R) :- req_ctx("mode", "strict").`}})
-	}()
+	})
 	wg.Wait()
 	close(errCh)
 	for e := range errCh {

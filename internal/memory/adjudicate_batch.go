@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -255,24 +256,24 @@ type AdjudicateBatchQuery struct {
 // AdjudicateBatchInput evaluates multiple ground queries against one shared Law Book snapshot
 // and one resolved CLKA/GGM KeyRing in a single MCP/service roundtrip.
 type AdjudicateBatchInput struct {
-	Shard                     string                   `json:"shard"`
-	Queries                   []AdjudicateBatchQuery   `json:"queries"`
-	KeyRing                   *lattice.KeyRing         `json:"keyRing,omitempty"`
-	MaxTier                   *int                     `json:"maxTier,omitempty"`
-	SimulatePassID            string                   `json:"simulatePassId,omitempty"`
-	AtAnchor                  *int64                   `json:"atAnchor,omitempty"`
-	PolicyPrincipal           *policy.Principal        `json:"policyPrincipal,omitempty"`
-	ContextAttrs              map[string]string        `json:"contextAttrs,omitempty"`
-	Delegations               []reasoning.Delegation   `json:"delegations,omitempty"`
-	ConsensusTimeMS           int64                    `json:"consensusTimeMs,omitempty"`
-	MaxDisclosedTier          *int                     `json:"maxDisclosedTier,omitempty"`
-	ExportBundle              *bool                    `json:"exportBundle,omitempty"`
-	Anchor                    bool                     `json:"anchor,omitempty"`
-	RequireExplicitKeyRing    bool                     `json:"-"`
-	AuthenticatedCallerPubHex string                   `json:"-"`
-	ZeroRetention             bool                     `json:"-"`
-	PaidTxID                  string                   `json:"-"`
-	PaidSats                  uint64                   `json:"-"`
+	Shard                     string                 `json:"shard"`
+	Queries                   []AdjudicateBatchQuery `json:"queries"`
+	KeyRing                   *lattice.KeyRing       `json:"keyRing,omitempty"`
+	MaxTier                   *int                   `json:"maxTier,omitempty"`
+	SimulatePassID            string                 `json:"simulatePassId,omitempty"`
+	AtAnchor                  *int64                 `json:"atAnchor,omitempty"`
+	PolicyPrincipal           *policy.Principal      `json:"policyPrincipal,omitempty"`
+	ContextAttrs              map[string]string      `json:"contextAttrs,omitempty"`
+	Delegations               []reasoning.Delegation `json:"delegations,omitempty"`
+	ConsensusTimeMS           int64                  `json:"consensusTimeMs,omitempty"`
+	MaxDisclosedTier          *int                   `json:"maxDisclosedTier,omitempty"`
+	ExportBundle              *bool                  `json:"exportBundle,omitempty"`
+	Anchor                    bool                   `json:"anchor,omitempty"`
+	RequireExplicitKeyRing    bool                   `json:"-"`
+	AuthenticatedCallerPubHex string                 `json:"-"`
+	ZeroRetention             bool                   `json:"-"`
+	PaidTxID                  string                 `json:"-"`
+	PaidSats                  uint64                 `json:"-"`
 }
 
 // AdjudicateBatchResult is the compact multi-verdict output of AdjudicateBatch.
@@ -351,12 +352,8 @@ func (s *Service) AdjudicateBatch(ctx context.Context, in AdjudicateBatchInput) 
 		}
 
 		mergedCtx := make(map[string]string, len(in.ContextAttrs)+len(q.ContextAttrs))
-		for k, v := range in.ContextAttrs {
-			mergedCtx[k] = v
-		}
-		for k, v := range q.ContextAttrs {
-			mergedCtx[k] = v
-		}
+		maps.Copy(mergedCtx, in.ContextAttrs)
+		maps.Copy(mergedCtx, q.ContextAttrs)
 
 		qIn := AdjudicateInput{
 			Shard:                     shard,

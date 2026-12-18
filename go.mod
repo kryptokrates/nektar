@@ -8,7 +8,7 @@ require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
-	github.com/kryptokrates/nektar-core v0.2.21-0.20261217205225-1f3e23750b9a
+	github.com/kryptokrates/nektar-core v0.2.21-0.20261218065610-6b9a5342cd42
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bstore v0.40.0
 	github.com/lightwebinc/overlay-bridge v0.18.2

@@ -765,7 +765,7 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 				if tok == "" {
 					continue
 				}
-				res, err := tb.mem.VerifyReceipt(ctx, tok)
+				res, err := tb.verifyReceiptTokenWithCompanion(ctx, tok)
 				if err != nil {
 					allOK = false
 					results = append(results, map[string]any{"token": tok, "ok": false, "error": err.Error()})
@@ -781,10 +781,35 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 		if strings.TrimSpace(in.Token) == "" {
 			return nil, errors.New("verify action=token requires token or tokens")
 		}
-		return tb.mem.VerifyReceipt(ctx, in.Token)
+		return tb.verifyReceiptTokenWithCompanion(ctx, in.Token)
 	default:
 		return nil, fmt.Errorf("unsupported verify action %q (expected bundle|token|lawbook)", act)
 	}
+}
+
+func (tb *Toolbox) SetCompanionVerifier(fn func(ctx context.Context, tok string) *memory.ReceiptVerification) {
+	tb.mu.Lock()
+	tb.companionVerify = fn
+	tb.mu.Unlock()
+}
+
+func (tb *Toolbox) verifyReceiptTokenWithCompanion(ctx context.Context, token string) (*memory.ReceiptVerification, error) {
+	tok := strings.TrimSpace(token)
+	res, err := tb.mem.VerifyReceipt(ctx, tok)
+	if err == nil && res != nil && res.OK {
+		return res, nil
+	}
+	if strings.HasPrefix(tok, "nektarr1.") {
+		tb.mu.RLock()
+		compFn := tb.companionVerify
+		tb.mu.RUnlock()
+		if compFn != nil {
+			if compVer := compFn(ctx, tok); compVer != nil && compVer.OK {
+				return compVer, nil
+			}
+		}
+	}
+	return res, err
 }
 
 func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, error) {

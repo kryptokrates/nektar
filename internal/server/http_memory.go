@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -212,7 +213,10 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	if (ver == nil || !ver.OK) && strings.HasPrefix(tok, "nektarr1.") && (isAuthed || core.IsStrictDirectLoopback(r)) {
+	if (ver == nil || !ver.OK) &&
+		strings.HasPrefix(tok, "nektarr1.") &&
+		strings.TrimSpace(r.Header.Get(headerNoCompanionForward)) != "1" &&
+		(isAuthed || core.IsStrictDirectLoopback(r)) {
 		if compVer := a.tryVerifyCompanionReceipt(r.Context(), tok); compVer != nil && compVer.OK {
 			ver = compVer
 		}
@@ -290,12 +294,15 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 	a.writeVerifyReceiptJSONWithAsOf(w, ver, asOfBlock)
 }
 
+const headerNoCompanionForward = "X-Nektar-No-Companion-Forward"
+
 func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory.ReceiptVerification {
 	if a.mem == nil || a.mem.Chain() == nil {
 		return nil
 	}
 	netName := strings.ToLower(strings.TrimSpace(a.mem.Chain().Network()))
-	if netName == "" || netName == "memory" || netName == "regtest" {
+	explicitURL := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_URL"))
+	if explicitURL == "" && (netName == "" || netName == "memory" || netName == "regtest") {
 		return nil
 	}
 	target, compTok := a.resolveCompanionMemoryTarget()
@@ -310,6 +317,7 @@ func (a *App) tryVerifyCompanionReceipt(ctx context.Context, tok string) *memory
 		return nil
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(headerNoCompanionForward, "1")
 	if compTok != "" {
 		req.Header.Set("Authorization", "Bearer "+compTok)
 	}

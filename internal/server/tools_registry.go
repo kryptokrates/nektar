@@ -43,6 +43,7 @@ type Toolbox struct {
 	dataDir           string
 	sessionAudit      *bstack.SessionAuditWriter
 	ensureOfferTunnel func(hubURL string)
+	companionVerify   func(ctx context.Context, tok string) *memory.ReceiptVerification
 	mu                sync.RWMutex
 }
 

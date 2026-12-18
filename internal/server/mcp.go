@@ -85,7 +85,7 @@ func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify single or batched (`tokens[]`) `nektarr1.*` receipt tokens, standalone `.receipt.json` proof files, or signed `.zip` rulebook backups offline.",
+		"Verify single or batched (`tokens[]`) `nektarr1.*` receipt tokens (from both Nektar Rulebooks and connected Nektar Memory spaces), standalone `.receipt.json` proof files, or signed `.zip` rulebook backups offline.",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 
 	addMCPTool(srv, tb, "ledger",

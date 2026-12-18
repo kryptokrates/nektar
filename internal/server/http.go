@@ -352,6 +352,7 @@ func NewApp(mem *memory.Service, cfg Config) (*App, error) {
 		payeeClaims:     &payee.Claims{},
 		sessionAudit:    sessionAudit,
 	}
+	tb.SetCompanionVerifier(app.tryVerifyCompanionReceipt)
 	if mem != nil && mem.Chain() != nil && mem.Chain().WalletInterface() != nil {
 		if aSrv, aErr := auth104.New(bgCtx, auth104.Config{
 			Wallet:     mem.Chain().WalletInterface(),

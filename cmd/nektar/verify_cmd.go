@@ -17,6 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/memrepo"
+	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
@@ -58,6 +59,7 @@ func cmdVerify(args []string) error {
 	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
 	allowUnanchored := fs.Bool("allow-unanchored", false, "Accept signed unanchored draft bundles / proof tokens")
 	dataDir := fs.String("data-dir", "", "Data directory override")
+	shareLink := fs.Bool("share-link", false, "Print a 1-click zero-upload browser Proof Card URL for a verified .receipt.json or .zip file")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON output")
 	pos, err := parseMemoryArgs(fs, args)
 	if err != nil {
@@ -87,7 +89,17 @@ func cmdVerify(args []string) error {
 
 	// Standalone .receipt.json / AuditBundle JSON file on disk (zero daemon / zero SQLite required).
 	if isAuditBundleFileOnDisk(target) {
-		return verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON)
+		if err := verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON); err != nil {
+			return err
+		}
+		if *shareLink {
+			if raw, rErr := os.ReadFile(filepath.Clean(target)); rErr == nil { //nolint:gosec // operator CLI receipt path
+				if link, lErr := receipt.EncodeProofCardBundleURL("", raw); lErr == nil {
+					fmt.Printf("\nProof Card URL: %s\n", link)
+				}
+			}
+		}
+		return nil
 	}
 	// Signed §17 InstanceDAGBundle JSON file on disk (zero daemon / zero SQLite required).
 	if isInstanceDAGFileOnDisk(target) {
@@ -107,7 +119,17 @@ func cmdVerify(args []string) error {
 	}
 	// Portable Space .zip archive (Open Memory Archive v2).
 	if strings.HasSuffix(strings.ToLower(target), ".zip") || isCapsuleFileOnDisk(target) {
-		return verifyCapsuleFileCLI(target, *netName, *offlineStructural, *asJSON)
+		if err := verifyCapsuleFileCLI(target, *netName, *offlineStructural, *asJSON); err != nil {
+			return err
+		}
+		if *shareLink {
+			if raw, rErr := os.ReadFile(filepath.Clean(target)); rErr == nil { //nolint:gosec // operator CLI archive path
+				if link, lErr := receipt.EncodeProofCardArchiveURL("", raw); lErr == nil {
+					fmt.Printf("\nProof Card URL: %s\n", link)
+				}
+			}
+		}
+		return nil
 	}
 	// Local Law Book shard chain & Merkle Automaton verification.
 	dir := resolveMemoryDataDir(*dataDir, *netName)

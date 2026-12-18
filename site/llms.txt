@@ -1,13 +1,15 @@
-# Nektar — Verifiable Rules, Spend Limits & Encrypted Memory for AI Agents
+# Nektar — Verifiable, Reusable Memory & Safety Rules for AI Agents
 
-> Nektar gives AI agents local-first Markdown memory (including Obsidian vaults), hard safety rules & spending limits outside the LLM, and tamper-proof receipts anyone can verify offline. 100% headless, free to start, and zero wallet setup required (automatic 0-sat timestamping with 2-hub Mainnet failover).
+> Every important agent task automatically becomes a verifiable, reusable memory — with secret-safe sharing, zero-config hooks for Claude Code, Cursor, Codex, OpenBot, and Hermes, 1-click offline Proof Cards, and deterministic safety rules outside the LLM. Free to start with zero wallet setup.
 
 ## Pick the Right Tool in 10 Seconds
 
-- **Want local Markdown memory for Obsidian, Hermes, Claude Code, Cursor, Codex, or Gemini?**
+- **Want automatic work-proof memory, secret-safe Proof Cards, and local Markdown/Obsidian sync?**
   Use **`nektar-memory`** — https://github.com/kryptokrates/nektar-memory
-  - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory`
-  - Obsidian vault watcher (`nektar-memory watch`), ~10 ms search, `[[wikilink]]` graph (`recall -graph`), `<20 ms` coding-session capture (`ask` / `sessions`), zero-LLM `brain consolidate`, `> [!LOCK]` encrypted blocks, Secret Doors (`bsecret://`), and private Git sync (`nektar://`).
+  - 1-command auto setup (Claude Code, Cursor, Codex, OpenBot, Gemini): `nektar-memory setup`
+  - 60-second two-agent live demo: `nektar-memory demo`
+  - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-hermes --enable`
+  - Secret-safe sharing & 1-click Proof Card: `nektar-memory share` (auto-scrubs secrets, keeps `> [!LOCK]` blocks local, outputs a zero-upload `https://nektar.run/verify#archive=...` link).
 - **Want hard AI safety rules, tool blockers, 2-of-2 spend limits, or offline verdict receipts?**
   Use **`nektar`** — https://github.com/kryptokrates/nektar
   - macOS / Linux: `curl -fsSL https://nektar.run/install.sh | sh`

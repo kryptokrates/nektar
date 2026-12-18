@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
@@ -316,6 +317,7 @@ func cmdAdjudicate(args []string) error {
 	maxDisclosed := fs.Int("max-disclosed-tier", -1, "Optional maximum tier disclosed in plaintext; higher tiers embed CLKA SealedEnvelopes")
 	anchorNow := fs.Bool("anchor", false, "Anchor transition PostStateRoot immediately on BSV NektarAnchor")
 	outReceipt := bindOutputFlag(fs, "Optional output path for standalone offline .receipt.json AuditBundle")
+	shareLink := fs.Bool("share-link", false, "Print a 1-click zero-upload browser Proof Card URL (https://nektar.run/verify#bundle=...)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
@@ -381,13 +383,22 @@ func cmdAdjudicate(args []string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(*outReceipt) != "" && res.Bundle != nil {
-		raw, mErr := json.MarshalIndent(res.Bundle, "", "  ")
+	var bundleRaw []byte
+	if res.Bundle != nil && (strings.TrimSpace(*outReceipt) != "" || *shareLink) {
+		var mErr error
+		bundleRaw, mErr = json.MarshalIndent(res.Bundle, "", "  ")
 		if mErr != nil {
 			return mErr
 		}
-		if wErr := os.WriteFile(*outReceipt, raw, 0o600); wErr != nil {
-			return wErr
+		if strings.TrimSpace(*outReceipt) != "" {
+			if wErr := os.WriteFile(*outReceipt, bundleRaw, 0o600); wErr != nil {
+				return wErr
+			}
+		}
+	}
+	if *shareLink && len(bundleRaw) > 0 {
+		if link, lErr := receipt.EncodeProofCardBundleURL("", bundleRaw); lErr == nil {
+			fmt.Fprintf(os.Stderr, "Proof Card URL (100%% offline in browser, no account):\n%s\n", link)
 		}
 	}
 	return printPrettyJSON(res)

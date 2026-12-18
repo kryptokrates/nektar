@@ -20,7 +20,7 @@ Product release version stays at **`0.1.0`** until explicitly bumped.
 - **iLang v5.0 Core Compiler (`nektar-core/ilangcore` + `internal/ilangpack`):** Deterministic fixed-point `f_v5` evaluation (zero floats), closed `::RULE` safety compiler with source hash binding, server-side irreversible-action clamping, and zero-trust BRC-100 owner-signature verification on L0 syncs.
 - **Built-In Safety Rulebooks:** 5 Hermes-first default safety rulebooks + built-in `community_md_pool` anti-poisoning pack and 60-second runnable demos (`examples/gate-60s`, `examples/vault-1000sat`, `examples/proofgated-api`, `examples/community-md-pool`).
 
-### Unified 5-Tab Console, LightBSV Anchoring & Hub Ops
-- **Unified Svelte 5 Console (`:18420`):** `Rules · Check · History · Verify · Brain`, BSV Desktop loopback BRC-100 auto-login, live SSE escalation banners, and `/v1/companion/*` proxy to `nektar-memory`.
+### Headless Architecture, Automatic Proof Cards, LightBSV Anchoring & Hub Ops
+- **100% Headless Local Runtime (`:18420` & `:18422`) + Account-Free Browser Proof Cards (`/verify`):** Zero standalone web dashboard; every verified decision (`.receipt.json`) and agent work memory (`.zip`) exports to a bilingual (DE/EN) 1-click browser Proof Card (`#bundle=` / `#archive=`) verified offline in `verifycore.wasm`.
 - **Free 0-Sat Timestamping & Multi-Hub Failover:** 20s debounced batch anchoring via Rúnar `NektarAnchor` when funded or 0-sat `BRC-104` Sponsored Notarization with automatic failover (`overlay.nektar.run` -> `overlay2.nektar.run`) and post-mining BUMP upgrades.
 - **Hub Operator Tooling:** Zero-Docker `nektar hub up`, OpenTofu IaC for Hetzner and GCP (`deploy/iac/`), `BRC-179` build-pinned capability manifests, `NKTBAK02` encrypted backups, and Formal Store (`BRC-369` + `DisclosureSale` + `BRC-105` HTTP 402).

@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>nektar · Verifiable Rules, Spend Limits &amp; Encrypted Memory for AI Agents</title>
-    <meta name="description" content="Set hard safety rules, cap AI spending, and keep encrypted Markdown memory — with tamper-proof receipts anyone can verify offline." />
+    <title>nektar · Verifiable, Reusable Memory &amp; Proof Cards for AI Agents</title>
+    <meta name="description" content="Every important agent task automatically becomes a verifiable, reusable memory — with secret-safe sharing, zero-config IDE hooks, and 1-click offline Proof Cards." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
-    <meta property="og:title" content="nektar · Verifiable Rules, Spend Limits &amp; Encrypted Memory for AI Agents" />
-    <meta property="og:description" content="Hard safety rules, spend limits, and encrypted Markdown memory for AI agents — with tamper-proof receipts anyone can verify offline." />
+    <meta property="og:title" content="nektar · Verifiable, Reusable Memory &amp; Proof Cards for AI Agents" />
+    <meta property="og:description" content="Every important agent task automatically becomes a verifiable, reusable memory — secret-safe sharing and 1-click Proof Cards verifiable offline without an account." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -37,7 +37,7 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Local-first safety rules, spend limits, and encrypted Markdown memory for AI agents (nektar & nektar-memory), with tamper-proof offline receipts (.receipt.json and signed .zip archives). Powered under the hood by Google Mangle Datalog, CLKA v3 time-bounded encryption, 2-of-2 BSV Spend Vaults, and automatic 0-sat multi-hub timestamping.",
+        "description": "Every important agent task automatically becomes a verifiable, reusable memory — with secret-safe sharing, zero-config hooks for Claude Code, Cursor, Codex, and OpenBot, hard safety rules, and 1-click offline Proof Cards verified locally without an account.",
         "softwareVersion": "0.1.0",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
@@ -57,7 +57,7 @@
         </a>
         <nav class="top-nav" aria-label="Primary">
           <a href="/docs">Docs</a>
-          <a href="/verify">Verify</a>
+          <a href="/verify">Proof Card</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
           <a class="nav-cta" href="#ch-0">Install</a>
         </nav>
@@ -65,7 +65,7 @@
       </div>
       <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
         <a href="/docs">Docs &amp; Commands</a>
-        <a href="/verify">Verify a Receipt</a>
+        <a href="/verify">Open a Proof Card</a>
         <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
       </nav>
     </header>
@@ -73,18 +73,18 @@
     <!-- Right-Edge Scroll Chapter Rail -->
     <nav class="chapter-rail" aria-label="Story chapters">
       <button type="button" class="chapter-dot on" data-jump="ch-0"><span class="lbl">Overview</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">Tamper Check</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Private Vault</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">Pick Your Goal</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Verify Offline</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">Auto Work Log</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Safe Sharing</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">2-Agent Aha</span><span class="pip"></span></button>
+      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Proof Card</span><span class="pip"></span></button>
     </nav>
 
     <main class="story-main" id="story-main">
       <!-- CHAPTER 0: Opening Hero -->
       <section class="chapter chapter-center" id="ch-0" data-chapter="0">
         <div class="hero-clearing">
-          <h1 class="story-h1">Prove what your AI <span class="accent">decides &amp; remembers.</span></h1>
-          <p class="story-lead">Hard safety rules, spend limits, and encrypted Markdown memory — free to start, no wallet required, verifiable offline.</p>
+          <h1 class="story-h1">Every important agent task becomes a <span class="accent">verifiable, reusable memory.</span></h1>
+          <p class="story-lead">Automatic work logs for Claude Code, Cursor, Codex, and OpenBot — secret-safe sharing, instant two-agent handoffs, and 1-click Proof Cards anyone can check offline without an account.</p>
 
           <div class="hero-install-bar" aria-label="Install Nektar">
             <div class="inst-controls">
@@ -103,57 +103,57 @@
           </div>
 
           <div class="hero-sub-links">
-            <a href="#ch-1">See how tamper detection works ↓</a>
+            <a href="#ch-1">See automatic work proofs ↓</a>
             <span aria-hidden="true">·</span>
-            <a href="/docs">Plain-English Docs →</a>
+            <a href="/verify?sample=1">Open a live Proof Card →</a>
             <span aria-hidden="true">·</span>
-            <a href="/verify?sample=1">Check a sample receipt →</a>
+            <a href="/docs">Docs →</a>
           </div>
         </div>
       </section>
 
-      <!-- CHAPTER 1: Self-Playing Save -> Lock -> Change 1 Byte -> Verify Animation + 3D Merkle Pyramid -->
+      <!-- CHAPTER 1: Automatic Work Log & Tamper Check -->
       <section class="chapter chapter-left" id="ch-1" data-chapter="1">
         <div class="chapter-panel chapter-panel-wide" id="panel-merkle" data-panel="1">
-          <h2>Save. Seal. Change 1 character. Caught.</h2>
+          <h2>Automatic work proof. Zero “please save”.</h2>
 
           <!-- Interactive 4-Step Auto-Advancing Timeline -->
           <div class="anim-steps" role="tablist" aria-label="Proof animation stages">
-            <button type="button" class="anim-step on" data-stage="0">1. Save</button>
+            <button type="button" class="anim-step on" data-stage="0">1. Auto-Capture</button>
             <button type="button" class="anim-step" data-stage="1">2. Seal</button>
-            <button type="button" class="anim-step" data-stage="2">3. Tamper</button>
+            <button type="button" class="anim-step" data-stage="2">3. Edit 1 Char</button>
             <button type="button" class="anim-step" data-stage="3">4. Caught</button>
           </div>
 
-          <!-- Live Animated Fact Box -->
+          <!-- Live Animated Work Log Box -->
           <div class="anim-note-box" id="anim-note-box">
             <div class="anim-note-head">
-              <span class="mono">finance · rule #2</span>
+              <span class="mono">Agent A · billing-service · auto work log</span>
               <span class="anim-lock-state" id="anim-lock-state">
                 <svg id="anim-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="5" y="11" width="14" height="10" rx="2" />
                   <path d="M8 11V7a4 4 0 0 1 8 0v4" />
                 </svg>
-                <span id="anim-lock-lbl">Saving rule...</span>
+                <span id="anim-lock-lbl">Capturing completed work...</span>
               </span>
             </div>
             <p class="anim-note-text mono" id="anim-note-text"></p>
           </div>
 
-          <!-- Real Web Crypto SHA-256d Avalanche Diff -->
+          <!-- Real Web Crypto SHA-256d Fingerprint Check -->
           <div class="hash-diff-wrap mono">
             <div class="hash-diff-row" id="diff-row-locked">
-              <span class="h-lbl">Sealed fingerprint</span>
-              <span class="h-val" id="diff-val-locked">waiting for timestamp...</span>
+              <span class="h-lbl">Sealed proof</span>
+              <span class="h-val" id="diff-val-locked">waiting for seal...</span>
             </div>
             <div class="hash-diff-row" id="diff-row-live">
-              <span class="h-lbl">Current check</span>
-              <span class="h-val" id="diff-val-live">computing...</span>
+              <span class="h-lbl">Live browser check</span>
+              <span class="h-val" id="diff-val-live">checking...</span>
             </div>
           </div>
 
           <div class="anim-verdict">
-            <span class="anim-verdict-msg" id="anim-verdict-msg">Step 1: Signing rule locally...</span>
+            <span class="anim-verdict-msg" id="anim-verdict-msg">Step 1: Research, file edits &amp; passing tests captured automatically...</span>
             <div class="anim-controls">
               <button type="button" class="copy-mini" id="anim-play-btn">Pause</button>
               <button type="button" class="copy-mini" id="anim-replay-btn">Replay</button>
@@ -162,61 +162,63 @@
         </div>
       </section>
 
-      <!-- CHAPTER 2: Private Vault / Cryptographic Access Control -->
+      <!-- CHAPTER 2: Safe Sharing Preview ("Shared" vs "Private") -->
       <section class="chapter chapter-right" id="ch-2" data-chapter="2">
         <div class="chapter-panel" data-panel="2">
-          <h2>Private notes stay locked — even from your AI.</h2>
-          <p>Sensitive rules and notes are encrypted with time-limited access keys. Without a valid key, no AI agent or backup server can read them — enforced by math, not promises.</p>
+          <h2>See what gets shared — and what stays private.</h2>
+          <p>Before anything leaves your computer, Nektar automatically sweeps API keys into encrypted Secret Doors, strips local paths, and keeps private <code>&gt; [!LOCK]</code> blocks on your device.</p>
 
-          <div class="seg" role="tablist" aria-label="Access key state">
-            <button type="button" id="vault-l0" class="on">No Key (Locked)</button>
-            <button type="button" id="vault-l80">Valid Access Key</button>
+          <div class="seg" role="tablist" aria-label="Share preview">
+            <button type="button" id="vault-l0" class="on">Stays Private (Local)</button>
+            <button type="button" id="vault-l80">Shared in Proof Card</button>
           </div>
 
-          <pre class="mini-out mono amber" id="vault-preview">[LOCKED — encrypted with CLKA v3 key ring]
-sha256=8198001a9971b88d...</pre>
+          <pre class="mini-out mono amber" id="vault-preview">[KEPT STRICTLY ON YOUR DEVICE]
+* STRIPE_LIVE_KEY -> moved to encrypted Secret Door
+* &gt; [!LOCK] VIP customer ID -> hash-only proof
+* 3 other private workspace notes -> excluded</pre>
         </div>
       </section>
 
-      <!-- CHAPTER 3: Pick Your Goal -->
+      <!-- CHAPTER 3: 60-Second Two-Agent Aha & Zero-Config Hooks -->
       <section class="chapter chapter-left" id="ch-3" data-chapter="3">
         <div class="chapter-panel" data-panel="3">
-          <h2>Pick your goal. Start in 60 seconds.</h2>
-          <p>Use Nektar to block risky AI tool calls, cap agent spending, give Hermes or Claude encrypted Markdown memory, protect HTTP APIs, or run your own public timestamp Hub.</p>
+          <h2>Agent A solves it once. Agent B skips the busywork.</h2>
+          <p>Claude Code investigates a bug, fixes the file, and passes tests — Nektar seals the work automatically. When Cursor, Codex, or OpenBot hits the same issue, it reuses the verified fix in ~12 ms instead of repeating 10 tool calls.</p>
 
-          <div class="seg" role="tablist" aria-label="Choose your goal">
-            <button type="button" class="on" data-dock="claude">Block Bad Tools</button>
-            <button type="button" data-dock="cursor">Cap AI Spending</button>
-            <button type="button" data-dock="codex">Hermes Memory</button>
-            <button type="button" data-dock="vscode">Protect APIs</button>
-            <button type="button" data-dock="project">Run a Hub</button>
+          <div class="seg" role="tablist" aria-label="Zero-config workflow">
+            <button type="button" class="on" data-dock="claude">60s 2-Agent Demo</button>
+            <button type="button" data-dock="cursor">1-Cmd Auto Setup</button>
+            <button type="button" data-dock="codex">Share Proof Card</button>
+            <button type="button" data-dock="vscode">Tool Safety Gate</button>
+            <button type="button" data-dock="project">Hermes Plugin</button>
           </div>
 
           <div class="mini-cmd">
-            <code id="dock-cmd">go run ./examples/gate-60s</code>
+            <code id="dock-cmd">nektar-memory demo</code>
             <button type="button" class="copy-mini" id="dock-copy">Copy</button>
           </div>
         </div>
       </section>
 
-      <!-- CHAPTER 4: Verify Offline & Get Started -->
+      <!-- CHAPTER 4: 1-Click Proof Card & Offline Verification -->
       <section class="chapter chapter-center" id="ch-4" data-chapter="4">
         <div class="closing-panel">
-          <h2>Don't trust screenshots. Check the receipt.</h2>
-          <p>Send a <code>verdict.receipt.json</code> or signed <code>.zip</code> backup to anyone. They can verify it 100% offline in their browser or terminal — no account, no server, no trust required.</p>
+          <h2>One click to prove it. Zero accounts to check it.</h2>
+          <p>Share a Proof Card link in Slack, a GitHub PR, or email. Anyone can verify what was done, which sources were used, and when it was sealed — 100% locally in their browser.</p>
 
-          <pre class="closing-code mono"># 1. Save a spending limit and role
-nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
-# 2. Add a rule (must be under the limit and not revoked)
-nektar rule   -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
-# 3. Check an action and export a tamper-proof receipt
-nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
-# 4. Verify the receipt offline anywhere
-nektar verify verdict.receipt.json</pre>
+          <pre class="closing-code mono"># 1. Wire Claude Code, Cursor, Codex &amp; OpenBot in one command
+nektar-memory setup
+# 2. See two agents solve &amp; reuse a verified fix in 60 seconds
+nektar-memory demo
+# 3. Preview "Shared vs. Private" and generate a 1-click Proof Card
+nektar-memory share
+# 4. Or verify any Proof Card, .zip archive, or receipt offline
+nektar verify verdict.receipt.json -share-link</pre>
 
           <div class="closing-actions">
-            <a class="story-cta" href="/verify?sample=1">Check a sample receipt in your browser →</a>
-            <a class="cta-link" href="/docs">Read the Plain-English Docs →</a>
+            <a class="story-cta" href="/verify?sample=1">Open a live Proof Card in your browser →</a>
+            <a class="cta-link" href="/docs">Read the Docs →</a>
           </div>
         </div>
       </section>
@@ -300,8 +302,8 @@ nektar verify verdict.receipt.json</pre>
       const CMDS = {
         unix: 'curl -fsSL https://nektar.run/install.sh | sh',
         win: 'irm https://nektar.run/install.ps1 | iex',
-        hermes: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory',
-        agent: 'Read https://nektar.run/llms.txt, help me pick nektar or nektar-memory, install it, and verify my first offline receipt.'
+        hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable',
+        agent: 'Read https://nektar.run/llms.txt, run `nektar-memory setup`, then run `nektar-memory demo` to generate my first 1-click Proof Card.'
       };
       let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
       const cmdEl = document.getElementById('inst-cmd');
@@ -325,10 +327,10 @@ nektar verify verdict.receipt.json</pre>
       syncOS();
 
       /* ========================
-       * Chapter 1: Self-Playing Save -> Lock -> Change 1 Byte -> Verify Animation
+       * Chapter 1: Self-Playing Auto Work Log -> Seal -> Edit 1 Char -> Caught Animation
        * ======================== */
-      const ORIG_PREFIX = 'tx_limit("eur", 500';
-      const ORIG_SUFFIX = ')';
+      const ORIG_PREFIX = 'fix: dedup webhook event.id · go test pass (14';
+      const ORIG_SUFFIX = '/14)';
       const FULL_ORIG = ORIG_PREFIX + ORIG_SUFFIX;
       const FULL_TAMPERED = ORIG_PREFIX + '0' + ORIG_SUFFIX;
 
@@ -438,39 +440,39 @@ nektar verify verdict.receipt.json</pre>
           animNoteBox.className = 'anim-note-box';
           animLockState.className = 'anim-lock-state';
           animLockIcon.innerHTML = SVG_LOCK_OPEN;
-          animLockLbl.textContent = '1. Saving locally';
+          animLockLbl.textContent = '1. Auto-capturing work';
           animNoteText.innerHTML = FULL_ORIG.slice(0, typeChars) + '<span class="anim-cursor"></span>';
           diffRowLocked.className = 'hash-diff-row';
           diffRowLive.className = 'hash-diff-row';
-          diffValLocked.textContent = 'waiting for 20s automatic timestamp...';
-          diffValLive.textContent = typeChars < FULL_ORIG.length ? 'computing fingerprint...' : fmtHash24(realOrigRoot);
+          diffValLocked.textContent = 'sealing automatically in background...';
+          diffValLive.textContent = typeChars < FULL_ORIG.length ? 'recording steps...' : fmtHash24(realOrigRoot);
           animVerdictMsg.className = 'anim-verdict-msg amber';
-          animVerdictMsg.textContent = '1. Rule saved locally and given a unique fingerprint';
+          animVerdictMsg.textContent = '1. Research, file edits & passing tests captured with zero "please save"';
         } else if (phase === 1) {
           animNoteBox.className = 'anim-note-box locked';
           animLockState.className = 'anim-lock-state';
           animLockIcon.innerHTML = SVG_LOCK_SHUT;
-          animLockLbl.textContent = '2. Sealed · Block #894,124';
+          animLockLbl.textContent = '2. Sealed & Timestamped';
           animNoteText.textContent = FULL_ORIG;
           diffRowLocked.className = 'hash-diff-row ok';
           diffRowLive.className = 'hash-diff-row ok';
           diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           animVerdictMsg.className = 'anim-verdict-msg ok';
-          animVerdictMsg.textContent = '2. Fingerprint timestamped on the public ledger (only the hash leaves your machine)';
+          animVerdictMsg.textContent = '2. Signed locally & timestamped automatically (only a 32-byte fingerprint leaves your computer)';
         } else if (phase === 2) {
           animNoteBox.className = 'anim-note-box' + (rogueInserted ? ' bad' : ' locked');
           animLockState.className = 'anim-lock-state' + (rogueInserted ? ' bad' : '');
           animLockIcon.innerHTML = SVG_LOCK_OPEN;
-          animLockLbl.textContent = rogueInserted ? '3. 1 character altered!' : '3. Someone edits the file...';
+          animLockLbl.textContent = rogueInserted ? '3. 1 character altered!' : '3. Someone edits the log...';
           if (rogueInserted) {
             animNoteText.innerHTML = ORIG_PREFIX + '<span class="byte-rogue">0</span><span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
             diffRowLocked.className = 'hash-diff-row';
             diffRowLive.className = 'hash-diff-row bad';
             diffValLocked.textContent = fmtHash24(realOrigRoot);
-            diffValLive.textContent = 'rechecking fingerprint...';
+            diffValLive.textContent = 'rechecking proof...';
             animVerdictMsg.className = 'anim-verdict-msg bad';
-            animVerdictMsg.textContent = '3. One zero added secretly (500 → 5000)';
+            animVerdictMsg.textContent = '3. One character quietly edited after the fact (14/14 → 140/14)';
           } else {
             animNoteText.innerHTML = ORIG_PREFIX + '<span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
             diffRowLocked.className = 'hash-diff-row';
@@ -478,7 +480,7 @@ nektar verify verdict.receipt.json</pre>
             diffValLocked.textContent = fmtHash24(realOrigRoot);
             diffValLive.textContent = fmtHash24(realOrigRoot);
             animVerdictMsg.className = 'anim-verdict-msg amber';
-            animVerdictMsg.textContent = '3. Someone quietly tries to change the saved limit...';
+            animVerdictMsg.textContent = '3. Someone quietly tries to alter the work log...';
           }
         } else if (phase === 3) {
           const diff = renderHexDiff(realOrigRoot, realBadRoot);
@@ -497,14 +499,14 @@ nektar verify verdict.receipt.json</pre>
           animNoteBox.className = 'anim-note-box verified';
           animLockState.className = 'anim-lock-state ok';
           animLockIcon.innerHTML = SVG_SHIELD_OK;
-          animLockLbl.textContent = 'Verified · Unchanged';
+          animLockLbl.textContent = 'Verified · Reusable';
           animNoteText.textContent = FULL_ORIG;
           diffRowLocked.className = 'hash-diff-row ok';
           diffRowLive.className = 'hash-diff-row ok';
           diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
           animVerdictMsg.className = 'anim-verdict-msg ok';
-          animVerdictMsg.textContent = 'Restored to 500 → exact match (' + realVerifyMs + ' ms)';
+          animVerdictMsg.textContent = 'Restored original → exact match ready for Agent B (' + realVerifyMs + ' ms)';
         }
       }
 
@@ -554,10 +556,10 @@ nektar verify verdict.receipt.json</pre>
         vaultL80.classList.toggle('on', open);
         if (open) {
           vaultPreview.className = 'mini-out mono ok';
-          vaultPreview.textContent = '[UNLOCKED WITH VALID TIME-LIMITED KEY]\ntx_limit("eur", 5000) · VERIFIED';
+          vaultPreview.textContent = '[SHARED IN 1-CLICK PROOF CARD]\n+ Goal: Fix duplicate webhook retry charge\n+ Steps: 2 files researched · webhook.go edited · go test PASS\n+ Timestamped & verifiable offline (no account needed)';
         } else {
           vaultPreview.className = 'mini-out mono amber';
-          vaultPreview.textContent = '[LOCKED — encrypted with CLKA v3 key ring]\nsha256=8198001a9971b88d...';
+          vaultPreview.textContent = '[KEPT STRICTLY ON YOUR DEVICE]\n* STRIPE_LIVE_KEY -> moved to encrypted Secret Door\n* > [!LOCK] VIP customer ID -> hash-only proof\n* 3 other private workspace notes -> excluded';
         }
       }
       vaultL0.addEventListener('click', () => setVaultUnlocked(false, true));
@@ -570,11 +572,11 @@ nektar verify verdict.receipt.json</pre>
        * Chapter 3: 3 Enforcement Gates & Glass Wall Switcher
        * ======================== */
       const DOCK_CMDS = {
-        claude: 'go run ./examples/gate-60s',
-        cursor: 'go run ./examples/vault-1000sat',
-        codex: 'hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory',
-        vscode: 'nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request',
-        project: 'nektar hub up --domain overlay.example.com'
+        claude: 'nektar-memory demo',
+        cursor: 'nektar-memory setup',
+        codex: 'nektar-memory share',
+        vscode: 'go run ./examples/gate-60s',
+        project: 'hermes plugins install kryptokrates/nektar-hermes --enable'
       };
       const dockCmdEl = document.getElementById('dock-cmd');
       const dockCopyBtn = document.getElementById('dock-copy');

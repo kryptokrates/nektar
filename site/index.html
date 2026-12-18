@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>nektar · Verifiable, Reusable Memory &amp; Proof Cards for AI Agents</title>
-    <meta name="description" content="Every important agent task automatically becomes a verifiable, reusable memory — with secret-safe sharing, zero-config IDE hooks, and 1-click offline Proof Cards." />
+    <title>nektar · Reusable memory for AI agents</title>
+    <meta name="description" content="Every agent task becomes a reusable, local, verifiable memory across Claude Code, Cursor, Codex, OpenBot, and Hermes." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
-    <meta property="og:title" content="nektar · Verifiable, Reusable Memory &amp; Proof Cards for AI Agents" />
-    <meta property="og:description" content="Every important agent task automatically becomes a verifiable, reusable memory — secret-safe sharing and 1-click Proof Cards verifiable offline without an account." />
+    <meta property="og:title" content="nektar · Reusable memory for AI agents" />
+    <meta property="og:description" content="Automatic local memory for Claude Code, Cursor, Codex, OpenBot, and Hermes." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -23,12 +23,11 @@
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt Documentation Index" />
-    <link rel="alternate" type="text/plain" href="/llm.txt" title="Complete Agent & Operator Manual (llm.txt)" />
+    <link rel="alternate" type="text/plain" href="/llm.txt" title="Complete Agent and Operator Manual (llm.txt)" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=9" />
-    <link rel="stylesheet" href="/story.css?v=3" />
+    <link rel="stylesheet" href="/site.css?v=10" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -37,18 +36,14 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Every important agent task automatically becomes a verifiable, reusable memory — with secret-safe sharing, zero-config hooks for Claude Code, Cursor, Codex, and OpenBot, hard safety rules, and 1-click offline Proof Cards verified locally without an account.",
+        "description": "Automatic local, private, verifiable memory for Claude Code, Cursor, Codex, OpenBot, and Hermes.",
         "softwareVersion": "0.1.0",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
       }
     </script>
   </head>
-  <body class="story-body">
-    <!-- Fixed Full-Viewport Three.js WebGL Stage -->
-    <canvas class="stage-canvas" id="stage-canvas" aria-hidden="true"></canvas>
-    <div class="stage-vignette" aria-hidden="true"></div>
-
+  <body class="home-body">
     <header class="site-header" id="site-header">
       <div class="header-inner">
         <a class="brand" href="/">
@@ -57,184 +52,105 @@
         </a>
         <nav class="top-nav" aria-label="Primary">
           <a href="/docs">Docs</a>
-          <a href="/verify">Proof Card</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
-          <a class="nav-cta" href="#ch-0">Install</a>
+          <a class="nav-cta" href="#install">Install</a>
         </nav>
         <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
       <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
-        <a href="/docs">Docs &amp; Commands</a>
-        <a href="/verify">Open a Proof Card</a>
+        <a href="/docs">Docs</a>
         <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
+        <a href="#install">Install</a>
       </nav>
     </header>
 
-    <!-- Right-Edge Scroll Chapter Rail -->
-    <nav class="chapter-rail" aria-label="Story chapters">
-      <button type="button" class="chapter-dot on" data-jump="ch-0"><span class="lbl">Overview</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-1"><span class="lbl">Auto Work Log</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-2"><span class="lbl">Safe Sharing</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-3"><span class="lbl">2-Agent Aha</span><span class="pip"></span></button>
-      <button type="button" class="chapter-dot" data-jump="ch-4"><span class="lbl">Proof Card</span><span class="pip"></span></button>
-    </nav>
+    <main class="home-main">
+      <section class="home-hero" id="install">
+        <h1 class="hero-h1">Every agent task becomes a <span class="accent">reusable memory.</span></h1>
+        <p class="hero-sub">Automatic local memory for Claude Code, Cursor, Codex, OpenBot, and Hermes.</p>
 
-    <main class="story-main" id="story-main">
-      <!-- CHAPTER 0: Opening Hero -->
-      <section class="chapter chapter-center" id="ch-0" data-chapter="0">
-        <div class="hero-clearing">
-          <h1 class="story-h1">Every important agent task becomes a <span class="accent">verifiable, reusable memory.</span></h1>
-          <p class="story-lead">Automatic work logs for Claude Code, Cursor, Codex, and OpenBot — secret-safe sharing, instant two-agent handoffs, and 1-click Proof Cards anyone can check offline without an account.</p>
-
-          <div class="hero-install-bar" aria-label="Install Nektar">
-            <div class="inst-controls">
-              <div class="seg" role="tablist" aria-label="Platform">
-                <button type="button" id="os-unix" class="on">macOS / Linux</button>
-                <button type="button" id="os-win">Windows</button>
-                <button type="button" id="os-hermes">Hermes Agent</button>
-                <button type="button" id="os-agent">Paste to AI</button>
-              </div>
-              <a class="cta-link" style="font-size: 13.5px" href="https://github.com/kryptokrates/nektar/releases" target="_blank" rel="noopener">Releases →</a>
-            </div>
-            <div class="inst-cmd-row">
-              <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
-              <button type="button" class="copy-btn" id="copy-btn">Copy</button>
-            </div>
+        <div class="install-bar" aria-label="Install Nektar">
+          <div class="seg" role="tablist" aria-label="Platform">
+            <button type="button" id="os-unix" class="on">macOS / Linux</button>
+            <button type="button" id="os-win">Windows</button>
+            <button type="button" id="os-hermes">Hermes</button>
           </div>
-
-          <div class="hero-sub-links">
-            <a href="#ch-1">See automatic work proofs ↓</a>
-            <span aria-hidden="true">·</span>
-            <a href="/verify?sample=1">Open a live Proof Card →</a>
-            <span aria-hidden="true">·</span>
-            <a href="/docs">Docs →</a>
+          <div class="inst-cmd-row">
+            <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
+            <button type="button" class="copy-btn" id="copy-btn">Copy</button>
           </div>
         </div>
       </section>
 
-      <!-- CHAPTER 1: Automatic Work Log & Tamper Check -->
-      <section class="chapter chapter-left" id="ch-1" data-chapter="1">
-        <div class="chapter-panel chapter-panel-wide" id="panel-merkle" data-panel="1">
-          <h2>Automatic work proof. Zero “please save”.</h2>
-
-          <!-- Interactive 4-Step Auto-Advancing Timeline -->
-          <div class="anim-steps" role="tablist" aria-label="Proof animation stages">
-            <button type="button" class="anim-step on" data-stage="0">1. Auto-Capture</button>
-            <button type="button" class="anim-step" data-stage="1">2. Seal</button>
-            <button type="button" class="anim-step" data-stage="2">3. Edit 1 Char</button>
-            <button type="button" class="anim-step" data-stage="3">4. Caught</button>
+      <section class="beat">
+        <h2>Recorded automatically.</h2>
+        <p>Completed edits and passing tests are saved without manual reminders.</p>
+        <div class="beat-rows mono">
+          <div class="beat-row">
+            <span class="beat-k">edit</span>
+            <span class="beat-v">internal/payments/webhook.go</span>
           </div>
-
-          <!-- Live Animated Work Log Box -->
-          <div class="anim-note-box" id="anim-note-box">
-            <div class="anim-note-head">
-              <span class="mono">Agent A · billing-service · auto work log</span>
-              <span class="anim-lock-state" id="anim-lock-state">
-                <svg id="anim-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="5" y="11" width="14" height="10" rx="2" />
-                  <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                </svg>
-                <span id="anim-lock-lbl">Capturing completed work...</span>
-              </span>
-            </div>
-            <p class="anim-note-text mono" id="anim-note-text"></p>
+          <div class="beat-row">
+            <span class="beat-k">test</span>
+            <span class="beat-v">go test ./internal/payments/... <span class="ok-txt">pass</span></span>
           </div>
-
-          <!-- Real Web Crypto SHA-256d Fingerprint Check -->
-          <div class="hash-diff-wrap mono">
-            <div class="hash-diff-row" id="diff-row-locked">
-              <span class="h-lbl">Sealed proof</span>
-              <span class="h-val" id="diff-val-locked">waiting for seal...</span>
-            </div>
-            <div class="hash-diff-row" id="diff-row-live">
-              <span class="h-lbl">Live browser check</span>
-              <span class="h-val" id="diff-val-live">checking...</span>
-            </div>
-          </div>
-
-          <div class="anim-verdict">
-            <span class="anim-verdict-msg" id="anim-verdict-msg">Step 1: Research, file edits &amp; passing tests captured automatically...</span>
-            <div class="anim-controls">
-              <button type="button" class="copy-mini" id="anim-play-btn">Pause</button>
-              <button type="button" class="copy-mini" id="anim-replay-btn">Replay</button>
-            </div>
+          <div class="beat-row">
+            <span class="beat-k">saved</span>
+            <span class="beat-v">local work memory</span>
           </div>
         </div>
       </section>
 
-      <!-- CHAPTER 2: Safe Sharing Preview ("Shared" vs "Private") -->
-      <section class="chapter chapter-right" id="ch-2" data-chapter="2">
-        <div class="chapter-panel" data-panel="2">
-          <h2>See what gets shared — and what stays private.</h2>
-          <p>Before anything leaves your computer, Nektar automatically sweeps API keys into encrypted Secret Doors, strips local paths, and keeps private <code>&gt; [!LOCK]</code> blocks on your device.</p>
-
-          <div class="seg" role="tablist" aria-label="Share preview">
-            <button type="button" id="vault-l0" class="on">Stays Private (Local)</button>
-            <button type="button" id="vault-l80">Shared in Proof Card</button>
+      <section class="beat">
+        <h2>Solved once, reused everywhere.</h2>
+        <p>When another agent hits the same issue, Nektar supplies the verified fix immediately.</p>
+        <div class="beat-rows">
+          <div class="beat-row">
+            <span class="beat-k">Claude Code</span>
+            <span class="beat-v">Fixed duplicate webhook retry charge</span>
           </div>
-
-          <pre class="mini-out mono amber" id="vault-preview">[KEPT STRICTLY ON YOUR DEVICE]
-* STRIPE_LIVE_KEY -> moved to encrypted Secret Door
-* &gt; [!LOCK] VIP customer ID -> hash-only proof
-* 3 other private workspace notes -> excluded</pre>
-        </div>
-      </section>
-
-      <!-- CHAPTER 3: 60-Second Two-Agent Aha & Flight Recorder -> Library -->
-      <section class="chapter chapter-left" id="ch-3" data-chapter="3">
-        <div class="chapter-panel" data-panel="3">
-          <h2>Flight Recorder + Library. Never confused.</h2>
-          <p>Nektar captures every step privately, marks failed guesses as <strong>⚠ discarded dead-ends</strong> (so agents never poison themselves), and only promotes work that passes tests or cites independent sources. When Agent B hits the same problem, it reuses the verified fix in ~10 ms.</p>
-
-          <div class="seg" role="tablist" aria-label="Zero-config workflow">
-            <button type="button" class="on" data-dock="claude">60s 2-Agent Demo</button>
-            <button type="button" data-dock="cursor">1-Cmd Auto Setup</button>
-            <button type="button" data-dock="codex">Share Proof Card</button>
-            <button type="button" data-dock="adopt">Adopt Proof Card</button>
-            <button type="button" data-dock="vscode">Tool Safety Gate</button>
-          </div>
-
-          <div class="mini-cmd">
-            <code id="dock-cmd">nektar-memory demo</code>
-            <button type="button" class="copy-mini" id="dock-copy">Copy</button>
+          <div class="beat-row">
+            <span class="beat-k">Cursor</span>
+            <span class="beat-v">Reused verified fix in <span class="ok-txt mono">12 ms</span></span>
           </div>
         </div>
       </section>
 
-      <!-- CHAPTER 4: Viral 1-Click Proof Card & Adopt as Memory -->
-      <section class="chapter chapter-center" id="ch-4" data-chapter="4">
-        <div class="closing-panel">
-          <h2>Share a verified Proof Card. Let anyone adopt the fix.</h2>
-          <p>Instead of pasting an unverified AI reply, share a compact Proof Card. Colleagues see the task, verified result, and evidence without an account — and can adopt the memory for their own agent in one click.</p>
-
-          <div class="seg" role="tablist" aria-label="Proof Card example" style="margin-bottom: 12px;">
-            <button type="button" class="on" id="ex-code-btn">Example: Code Bugfix</button>
-            <button type="button" id="ex-onion-btn">Example: Research Question</button>
+      <section class="beat">
+        <h2>Private stays on your machine.</h2>
+        <p>API keys and locked paragraphs remain encrypted locally before anything is shared.</p>
+        <div class="seg" role="tablist" aria-label="Privacy boundary">
+          <button type="button" id="priv-local" class="on">Stays local</button>
+          <button type="button" id="priv-shared">Shared</button>
+        </div>
+        <div class="beat-rows" id="priv-rows">
+          <div class="beat-row">
+            <span class="beat-k amber-txt">Secrets</span>
+            <span class="beat-v">API keys moved into encrypted Secret Doors.</span>
           </div>
-
-          <pre class="closing-code mono" id="live-card-preview">✓ Agent work verifiably completed  [Practically Verified]
-
-Task      : Fix duplicate webhook retry charge in payments/webhook.go
-Result    : Deduplicated event.id before charging; unit tests green.
-Evidence  : • internal/payments/webhook.go  • ✓ go test ./... (pass)
-Executed  : Research (2) → 1 dead-end discarded → Fix applied → Tests passed
-Status    : 🔒 1 API key kept private · ✓ immutably anchored</pre>
-
-          <div class="closing-actions">
-            <a class="story-cta" href="/verify?sample=1">View Proof in Browser →</a>
-            <button type="button" class="copy-btn" id="hero-adopt-btn" style="padding: 11px 18px; border-radius: 999px;">+ Adopt as Memory</button>
-            <a class="cta-link" href="/docs">Read the Docs →</a>
+          <div class="beat-row">
+            <span class="beat-k amber-txt">Locked</span>
+            <span class="beat-v">Private paragraphs never leave your device.</span>
           </div>
         </div>
+      </section>
+
+      <section class="beat beat-end">
+        <h2>Start in one command.</h2>
+        <p>Connect your installed editors and run the local demo.</p>
+        <div class="inst-cmd-row">
+          <code id="start-cmd">nektar-memory setup &amp;&amp; nektar-memory demo</code>
+          <button type="button" class="copy-btn" id="start-copy">Copy</button>
+        </div>
+        <a class="cta-link" href="/docs">Read the documentation →</a>
       </section>
     </main>
 
-    <footer class="site-footer story-footer">
+    <footer class="site-footer">
       <div class="footer-inner">
-        <span>Proofs establish recorded, unaltered, and derivable. Never objective truth.</span>
+        <span>Proofs show a record was saved and unaltered, never objective truth.</span>
         <div class="footer-links">
           <a href="/docs">Docs</a>
-          <a href="/verify">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
           <a href="/llms.txt">llms.txt</a>
           <a href="/privacy">Privacy</a>
@@ -245,1429 +161,99 @@ Status    : 🔒 1 API key kept private · ✓ immutably anchored</pre>
 
     <div class="toast" id="toast" role="status"></div>
 
-    <script type="module">
-      const headerEl = document.getElementById('site-header');
-      const mobBtn = document.getElementById('mob-menu-btn');
-      const mobDrawer = document.getElementById('mob-drawer');
-      const toastEl = document.getElementById('toast');
-      let toastTimer = null;
+    <script>
+      (function () {
+        var header = document.getElementById('site-header');
+        var mobBtn = document.getElementById('mob-menu-btn');
+        var mobDrawer = document.getElementById('mob-drawer');
+        var toast = document.getElementById('toast');
+        var toastTimer = null;
 
-      function showToast(msg) {
-        toastEl.textContent = msg;
-        toastEl.classList.add('show');
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
-      }
+        function showToast(msg) {
+          toast.textContent = msg;
+          toast.classList.add('show');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            toast.classList.remove('show');
+          }, 1600);
+        }
 
-      mobBtn.addEventListener('click', () => {
-        const open = mobDrawer.classList.toggle('open');
-        headerEl.classList.toggle('menu-open', open);
-        mobBtn.setAttribute('aria-expanded', String(open));
-      });
-      mobDrawer.querySelectorAll('a').forEach((a) => {
-        a.addEventListener('click', () => {
-          mobDrawer.classList.remove('open');
-          headerEl.classList.remove('menu-open');
-          mobBtn.setAttribute('aria-expanded', 'false');
+        function onScroll() {
+          header.classList.toggle('scrolled', window.scrollY > 12);
+        }
+        window.addEventListener('scroll', onScroll, { passive: true });
+        onScroll();
+
+        mobBtn.addEventListener('click', function () {
+          var open = mobDrawer.classList.toggle('open');
+          header.classList.toggle('menu-open', open);
+          mobBtn.setAttribute('aria-expanded', String(open));
         });
-      });
-      window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && mobDrawer.classList.contains('open')) {
-          mobDrawer.classList.remove('open');
-          headerEl.classList.remove('menu-open');
-          mobBtn.setAttribute('aria-expanded', 'false');
-        }
-      });
-
-      /* ========================
-       * Shared 3D Interactive State
-       * ======================== */
-      const sceneState = {
-        scrollTarget: 0,
-        scrollSmooth: 0,
-        mouseX: 0,
-        mouseY: 0,
-        // Chapter 1: Self-playing Proof Animation state
-        proofPhase: 0,       // 0=Save, 1=Lock, 2=Change 1 byte, 3=Verify/Caught, 4=Restored
-        lockBuildLerp: 0,    // 0..1 Merkle edges rising to Apex
-        tampered: false,
-        tamperLerp: 0,
-        leafPulse: 0,
-        // Chapter 2: Locked Vault state
-        vaultUnlocked: false,
-        vaultOpenLerp: 0,
-        vaultUserOverride: false,
-        // Chapter 3: 21 AI Apps pulse
-        dockPulse: 0
-      };
-
-      /* ========================
-       * Hero Install Bar
-       * ======================== */
-      const CMDS = {
-        unix: 'curl -fsSL https://nektar.run/install.sh | sh',
-        win: 'irm https://nektar.run/install.ps1 | iex',
-        hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable',
-        agent: 'Read https://nektar.run/llms.txt, run `nektar-memory setup`, then run `nektar-memory demo` to generate my first 1-click Proof Card.'
-      };
-      let os = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
-      const cmdEl = document.getElementById('inst-cmd');
-      const copyBtn = document.getElementById('copy-btn');
-
-      function syncOS() {
-        ['unix', 'win', 'hermes', 'agent'].forEach((k) => {
-          document.getElementById('os-' + k).classList.toggle('on', os === k);
-        });
-        cmdEl.textContent = CMDS[os];
-      }
-      ['unix', 'win', 'hermes', 'agent'].forEach((k) => {
-        document.getElementById('os-' + k).addEventListener('click', () => { os = k; syncOS(); });
-      });
-      copyBtn.addEventListener('click', async () => {
-        await navigator.clipboard.writeText(cmdEl.textContent || '').catch(() => {});
-        copyBtn.textContent = 'Copied ✓';
-        showToast('Install command copied');
-        setTimeout(() => (copyBtn.textContent = 'Copy'), 1400);
-      });
-      syncOS();
-
-      /* ========================
-       * Chapter 1: Self-Playing Auto Work Log -> Seal -> Edit 1 Char -> Caught Animation
-       * ======================== */
-      const ORIG_PREFIX = 'fix: dedup webhook event.id · go test pass (14';
-      const ORIG_SUFFIX = '/14)';
-      const FULL_ORIG = ORIG_PREFIX + ORIG_SUFFIX;
-      const FULL_TAMPERED = ORIG_PREFIX + '0' + ORIG_SUFFIX;
-
-      const panelMerkle = document.getElementById('panel-merkle');
-      const animSteps = Array.from(document.querySelectorAll('.anim-step'));
-      const animNoteBox = document.getElementById('anim-note-box');
-      const animLockState = document.getElementById('anim-lock-state');
-      const animLockIcon = document.getElementById('anim-lock-icon');
-      const animLockLbl = document.getElementById('anim-lock-lbl');
-      const animNoteText = document.getElementById('anim-note-text');
-      const diffRowLocked = document.getElementById('diff-row-locked');
-      const diffRowLive = document.getElementById('diff-row-live');
-      const diffValLocked = document.getElementById('diff-val-locked');
-      const diffValLive = document.getElementById('diff-val-live');
-      const animVerdictMsg = document.getElementById('anim-verdict-msg');
-      const animPlayBtn = document.getElementById('anim-play-btn');
-      const animReplayBtn = document.getElementById('anim-replay-btn');
-
-      const SVG_LOCK_OPEN = '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.4-2"/>';
-      const SVG_LOCK_SHUT = '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>';
-      const SVG_SHIELD_BAD = '<path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z"/><path d="m9.5 9.5 5 5m0-5-5 5"/>';
-      const SVG_SHIELD_OK = '<path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z"/><path d="m9 12 2 2 4-4"/>';
-
-      function toHex(buf) {
-        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-      }
-      async function dsha256(str) {
-        const enc = new TextEncoder().encode(str);
-        const h1 = await crypto.subtle.digest('SHA-256', enc);
-        const h2 = await crypto.subtle.digest('SHA-256', h1);
-        return toHex(h2);
-      }
-      function fmtHash24(hex) {
-        return hex.slice(0, 24).replace(/(.{4})/g, '$1 ').trim();
-      }
-      function renderHexDiff(lockedHex, liveHex) {
-        const a = lockedHex.slice(0, 24);
-        const b = liveHex.slice(0, 24);
-        let diffs = 0;
-        let out = '';
-        for (let i = 0; i < b.length; i++) {
-          if (i > 0 && i % 4 === 0) out += ' ';
-          if (a[i] === b[i]) {
-            out += '<span class="hex-ok">' + b[i] + '</span>';
-          } else {
-            diffs++;
-            out += '<span class="hex-bad">' + b[i] + '</span>';
-          }
-        }
-        return { html: out, pct: Math.round((diffs / b.length) * 100) };
-      }
-
-      let realSibHex = '';
-      let realOrigRoot = '';
-      let realBadRoot = '';
-      let realVerifyMs = '0.04';
-
-      async function prepareRealHashes() {
-        const t0 = performance.now();
-        realSibHex = await dsha256('nektar:sibling:runbook#1');
-        const origLeaf = await dsha256('nektar:v2:finance#2:' + FULL_ORIG);
-        realOrigRoot = await dsha256(origLeaf + ':' + realSibHex);
-        const badLeaf = await dsha256('nektar:v2:finance#2:' + FULL_TAMPERED);
-        realBadRoot = await dsha256(badLeaf + ':' + realSibHex);
-        realVerifyMs = Math.max(0.03, (performance.now() - t0) / 4).toFixed(2);
-      }
-
-      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let animPlaying = !reducedMotion;
-      let animClockMs = 0;
-      const LOOP_MS = 12200; // 0-2600 Save | 2600-5000 Lock | 5000-7200 Change 1 byte | 7200-10200 Verify Caught | 10200-12200 Restored Verified
-      let lastRenderedKey = '';
-
-      function applyProofStoryboard(ms) {
-        if (!realOrigRoot) return;
-        const t = ((ms % LOOP_MS) + LOOP_MS) % LOOP_MS;
-
-        let phase = 0;
-        if (t < 2600) phase = 0;
-        else if (t < 5000) phase = 1;
-        else if (t < 7200) phase = 2;
-        else if (t < 10200) phase = 3;
-        else phase = 4;
-
-        sceneState.proofPhase = phase;
-        sceneState.tampered = phase === 3;
-
-        // Avoid redundant DOM churn except during typing phase
-        const typeChars = phase === 0 ? Math.min(FULL_ORIG.length, Math.floor((t / 1900) * FULL_ORIG.length)) : FULL_ORIG.length;
-        const rogueInserted = phase === 2 ? t > 5850 : phase === 3;
-        const renderKey = phase + ':' + typeChars + ':' + (rogueInserted ? 1 : 0);
-        if (renderKey === lastRenderedKey) return;
-        lastRenderedKey = renderKey;
-
-        // Step pill indicator
-        const pillIdx = phase === 4 ? 3 : phase;
-        animSteps.forEach((btn, idx) => {
-          btn.classList.toggle('on', idx === pillIdx);
-          btn.classList.toggle('bad', idx === 3 && phase === 3);
-          btn.classList.toggle('ok', idx === 3 && phase === 4);
-        });
-
-        panelMerkle.classList.toggle('tampered', phase === 3);
-
-        if (phase === 0) {
-          sceneState.leafPulse = 1;
-          animNoteBox.className = 'anim-note-box';
-          animLockState.className = 'anim-lock-state';
-          animLockIcon.innerHTML = SVG_LOCK_OPEN;
-          animLockLbl.textContent = '1. Auto-capturing work';
-          animNoteText.innerHTML = FULL_ORIG.slice(0, typeChars) + '<span class="anim-cursor"></span>';
-          diffRowLocked.className = 'hash-diff-row';
-          diffRowLive.className = 'hash-diff-row';
-          diffValLocked.textContent = 'sealing automatically in background...';
-          diffValLive.textContent = typeChars < FULL_ORIG.length ? 'recording steps...' : fmtHash24(realOrigRoot);
-          animVerdictMsg.className = 'anim-verdict-msg amber';
-          animVerdictMsg.textContent = '1. Research, file edits & passing tests captured with zero "please save"';
-        } else if (phase === 1) {
-          animNoteBox.className = 'anim-note-box locked';
-          animLockState.className = 'anim-lock-state';
-          animLockIcon.innerHTML = SVG_LOCK_SHUT;
-          animLockLbl.textContent = '2. Sealed & Timestamped';
-          animNoteText.textContent = FULL_ORIG;
-          diffRowLocked.className = 'hash-diff-row ok';
-          diffRowLive.className = 'hash-diff-row ok';
-          diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
-          diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
-          animVerdictMsg.className = 'anim-verdict-msg ok';
-          animVerdictMsg.textContent = '2. Signed locally & timestamped automatically (only a 32-byte fingerprint leaves your computer)';
-        } else if (phase === 2) {
-          animNoteBox.className = 'anim-note-box' + (rogueInserted ? ' bad' : ' locked');
-          animLockState.className = 'anim-lock-state' + (rogueInserted ? ' bad' : '');
-          animLockIcon.innerHTML = SVG_LOCK_OPEN;
-          animLockLbl.textContent = rogueInserted ? '3. 1 character altered!' : '3. Someone edits the log...';
-          if (rogueInserted) {
-            animNoteText.innerHTML = ORIG_PREFIX + '<span class="byte-rogue">0</span><span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
-            diffRowLocked.className = 'hash-diff-row';
-            diffRowLive.className = 'hash-diff-row bad';
-            diffValLocked.textContent = fmtHash24(realOrigRoot);
-            diffValLive.textContent = 'rechecking proof...';
-            animVerdictMsg.className = 'anim-verdict-msg bad';
-            animVerdictMsg.textContent = '3. One character quietly edited after the fact (14/14 → 140/14)';
-          } else {
-            animNoteText.innerHTML = ORIG_PREFIX + '<span class="anim-cursor bad"></span>' + ORIG_SUFFIX;
-            diffRowLocked.className = 'hash-diff-row';
-            diffRowLive.className = 'hash-diff-row';
-            diffValLocked.textContent = fmtHash24(realOrigRoot);
-            diffValLive.textContent = fmtHash24(realOrigRoot);
-            animVerdictMsg.className = 'anim-verdict-msg amber';
-            animVerdictMsg.textContent = '3. Someone quietly tries to alter the work log...';
-          }
-        } else if (phase === 3) {
-          const diff = renderHexDiff(realOrigRoot, realBadRoot);
-          animNoteBox.className = 'anim-note-box bad';
-          animLockState.className = 'anim-lock-state bad';
-          animLockIcon.innerHTML = SVG_SHIELD_BAD;
-          animLockLbl.textContent = '4. TAMPERING CAUGHT';
-          animNoteText.innerHTML = ORIG_PREFIX + '<span class="byte-rogue">0</span>' + ORIG_SUFFIX;
-          diffRowLocked.className = 'hash-diff-row';
-          diffRowLive.className = 'hash-diff-row bad';
-          diffValLocked.textContent = fmtHash24(realOrigRoot);
-          diffValLive.innerHTML = diff.html;
-          animVerdictMsg.className = 'anim-verdict-msg bad';
-          animVerdictMsg.textContent = '1 character changed → ' + diff.pct + '% of fingerprint broke (' + realVerifyMs + ' ms)';
-        } else {
-          animNoteBox.className = 'anim-note-box verified';
-          animLockState.className = 'anim-lock-state ok';
-          animLockIcon.innerHTML = SVG_SHIELD_OK;
-          animLockLbl.textContent = 'Verified · Reusable';
-          animNoteText.textContent = FULL_ORIG;
-          diffRowLocked.className = 'hash-diff-row ok';
-          diffRowLive.className = 'hash-diff-row ok';
-          diffValLocked.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
-          diffValLive.innerHTML = '<span class="hex-ok">' + fmtHash24(realOrigRoot) + '</span>';
-          animVerdictMsg.className = 'anim-verdict-msg ok';
-          animVerdictMsg.textContent = 'Restored original → exact match ready for Agent B (' + realVerifyMs + ' ms)';
-        }
-      }
-
-      const STAGE_JUMP_MS = [350, 3200, 6100, 7800];
-      animSteps.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const st = Number(btn.getAttribute('data-stage') || 0);
-          animClockMs = STAGE_JUMP_MS[st] || 0;
-          animPlaying = false;
-          animPlayBtn.textContent = 'Play';
-          lastRenderedKey = '';
-          applyProofStoryboard(animClockMs);
-        });
-      });
-
-      animPlayBtn.addEventListener('click', () => {
-        animPlaying = !animPlaying;
-        animPlayBtn.textContent = animPlaying ? 'Pause' : 'Play';
-      });
-      animReplayBtn.addEventListener('click', () => {
-        animClockMs = 0;
-        animPlaying = true;
-        animPlayBtn.textContent = 'Pause';
-        lastRenderedKey = '';
-        applyProofStoryboard(0);
-      });
-
-      prepareRealHashes().then(() => {
-        if (reducedMotion) {
-          animClockMs = STAGE_JUMP_MS[3];
-          animPlayBtn.textContent = 'Play';
-        }
-        applyProofStoryboard(animClockMs);
-      });
-
-      /* ========================
-       * Chapter 2: Locked Vault Toggle (auto-previews gently + user clickable)
-       * ======================== */
-      const vaultL0 = document.getElementById('vault-l0');
-      const vaultL80 = document.getElementById('vault-l80');
-      const vaultPreview = document.getElementById('vault-preview');
-
-      function setVaultUnlocked(open, fromUser) {
-        if (fromUser) sceneState.vaultUserOverride = true;
-        sceneState.vaultUnlocked = open;
-        vaultL0.classList.toggle('on', !open);
-        vaultL80.classList.toggle('on', open);
-        if (open) {
-          vaultPreview.className = 'mini-out mono ok';
-          vaultPreview.textContent = '[SHARED IN 1-CLICK PROOF CARD]\n+ Goal: Fix duplicate webhook retry charge\n+ Steps: 2 files researched · webhook.go edited · go test PASS\n+ Timestamped & verifiable offline (no account needed)';
-        } else {
-          vaultPreview.className = 'mini-out mono amber';
-          vaultPreview.textContent = '[KEPT STRICTLY ON YOUR DEVICE]\n* STRIPE_LIVE_KEY -> moved to encrypted Secret Door\n* > [!LOCK] VIP customer ID -> hash-only proof\n* 3 other private workspace notes -> excluded';
-        }
-      }
-      vaultL0.addEventListener('click', () => setVaultUnlocked(false, true));
-      vaultL80.addEventListener('click', () => setVaultUnlocked(true, true));
-      setVaultUnlocked(false, false);
-
-      let vaultAutoMs = 0;
-
-      /* ========================
-       * Chapter 3: 3 Enforcement Gates & Glass Wall Switcher
-       * ======================== */
-      const DOCK_CMDS = {
-        claude: 'nektar-memory demo',
-        cursor: 'nektar-memory setup',
-        codex: 'nektar-memory share',
-        adopt: 'nektar-memory adopt "https://nektar.run/verify#archive=..."',
-        vscode: 'go run ./examples/gate-60s'
-      };
-      const dockCmdEl = document.getElementById('dock-cmd');
-      const dockCopyBtn = document.getElementById('dock-copy');
-      document.querySelectorAll('[data-dock]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const k = b.getAttribute('data-dock') || 'claude';
-          document.querySelectorAll('[data-dock]').forEach((x) => x.classList.toggle('on', x === b));
-          dockCmdEl.textContent = DOCK_CMDS[k];
-          sceneState.dockPulse = 1.0;
-        });
-      });
-      dockCopyBtn.addEventListener('click', async () => {
-        await navigator.clipboard.writeText(dockCmdEl.textContent || '').catch(() => {});
-        dockCopyBtn.textContent = 'Copied ✓';
-        showToast('Command copied');
-        setTimeout(() => (dockCopyBtn.textContent = 'Copy'), 1400);
-      });
-
-      const CARD_EXAMPLES = {
-        code: {
-          preview: [
-            '✓ Agent work verifiably completed  [Practically Verified]',
-            '',
-            'Task      : Fix duplicate webhook retry charge in payments/webhook.go',
-            'Result    : Deduplicated event.id before charging; unit tests green.',
-            'Evidence  : • internal/payments/webhook.go  • ✓ go test ./... (pass)',
-            'Executed  : Research (2) → 1 dead-end discarded → Fix applied → Tests passed',
-            'Status    : 🔒 1 API key kept private · ✓ immutably anchored'
-          ].join('\n'),
-          adoptMd: '# Verified Agent Memory — Fix duplicate webhook retry charge\n- Evidence: internal/payments/webhook.go · go test ./... (pass)\n- Avoided dead-end: naive retry timeout without event.id dedup\n- Solution: Deduplicate Stripe event.id before charging in HandleWebhook().'
-        },
-        onion: {
-          preview: [
-            '✓ Agent work verifiably completed  [Source-Backed]',
-            '',
-            'Task      : Why do onions turn green?',
-            'Result    : Light triggers chlorophyll in outer layers; green sprouts are normal edible leaves.',
-            'Evidence  : • Utah State University Extension  • Cornell University',
-            'Executed  : Research (2) → Sources cross-checked → Result sealed',
-            'Status    : 🔒 Private notes kept local · ✓ immutably anchored'
-          ].join('\n'),
-          adoptMd: '# Verified Agent Memory — Why do onions turn green?\n- Evidence: Utah State University Extension · Cornell University\n- Result: Light triggers chlorophyll formation in outer onion layers; green sprouts are normal edible leaves.'
-        }
-      };
-      let activeCardEx = 'code';
-      const exCodeBtn = document.getElementById('ex-code-btn');
-      const exOnionBtn = document.getElementById('ex-onion-btn');
-      const liveCardPreview = document.getElementById('live-card-preview');
-      const heroAdoptBtn = document.getElementById('hero-adopt-btn');
-      if (exCodeBtn && exOnionBtn && liveCardPreview) {
-        exCodeBtn.addEventListener('click', () => {
-          activeCardEx = 'code';
-          exCodeBtn.classList.add('on');
-          exOnionBtn.classList.remove('on');
-          liveCardPreview.textContent = CARD_EXAMPLES.code.preview;
-        });
-        exOnionBtn.addEventListener('click', () => {
-          activeCardEx = 'onion';
-          exOnionBtn.classList.add('on');
-          exCodeBtn.classList.remove('on');
-          liveCardPreview.textContent = CARD_EXAMPLES.onion.preview;
-        });
-      }
-      if (heroAdoptBtn) {
-        heroAdoptBtn.addEventListener('click', async () => {
-          const ex = CARD_EXAMPLES[activeCardEx] || CARD_EXAMPLES.code;
-          await navigator.clipboard.writeText(ex.adoptMd).catch(() => {});
-          showToast('Verified memory copied — paste into your AI or run nektar-memory adopt!');
-        });
-      }
-
-      /* ========================
-       * Scroll Progress & Chapter Activation
-       * ======================== */
-      const railDots = Array.from(document.querySelectorAll('.chapter-dot'));
-      const chapterPanels = Array.from(document.querySelectorAll('.chapter-panel'));
-
-      railDots.forEach((dot) => {
-        dot.addEventListener('click', () => {
-          const target = document.getElementById(dot.getAttribute('data-jump') || '');
-          if (target) target.scrollIntoView({ behavior: 'smooth' });
-        });
-      });
-
-      function onScroll() {
-        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-        const p = Math.min(1, Math.max(0, window.scrollY / maxScroll));
-        sceneState.scrollTarget = p;
-        if (headerEl) headerEl.classList.toggle('scrolled', window.scrollY > 18);
-
-        const activeCh = Math.min(4, Math.max(0, Math.round(p * 4)));
-        railDots.forEach((d, idx) => d.classList.toggle('on', idx === activeCh));
-        chapterPanels.forEach((panel) => {
-          const idx = Number(panel.getAttribute('data-panel'));
-          const dist = Math.abs(p * 4 - idx);
-          panel.classList.toggle('active', dist < 0.75);
-        });
-      }
-      window.addEventListener('scroll', onScroll, { passive: true });
-      window.addEventListener('pointermove', (e) => {
-        sceneState.mouseX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
-        sceneState.mouseY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
-      }, { passive: true });
-      onScroll();
-
-      /* ========================
-       * 5-Chapter Unified 3D Story: Always-On Merkle Tree + Endless 13-Block BSV Blockchain
-       * Zero generic globes — every chapter shows memories hashing down a 3D Merkle Tree
-       * directly into an unbounded edge-to-edge BSV blockchain.
-       * ======================== */
-      const SHARD_COUNT = 21;
-      const BLOCK_COUNT = 13;
-      const CENTER_BLOCK = 6; // Block #894,124 directly under the active Merkle Tree
-      const BLOCK_META = [
-        { height: '#894,118', prev: '0000…11a0', root: '1a2b…90f1', count: '31,400 MEMORIES' },
-        { height: '#894,119', prev: '0000…1a2b', root: '4c8e…33d2', count: '42,180 MEMORIES' },
-        { height: '#894,120', prev: '0000…4c8e', root: '8f10…6b4c', count: '29,950 MEMORIES' },
-        { height: '#894,121', prev: '0000…8f10', root: '2b77…e5a1', count: '54,600 MEMORIES' },
-        { height: '#894,122', prev: '0000…2b77', root: '3c9a…1e04', count: '38,900 MEMORIES' },
-        { height: '#894,123', prev: '0000…3c9a', root: '7a1d…88b2', count: '61,240 MEMORIES' },
-        { height: '#894,124', prev: '0000…7a1d', root: '9f4e…c71b', count: '48,200 MEMORIES' },
-        { height: '#894,125', prev: '0000…9f4e', root: 'd20b…51a9', count: '73,510 MEMORIES' },
-        { height: '#894,126', prev: '0000…d20b', root: 'e84c…0f93', count: '92,800 MEMORIES' },
-        { height: '#894,127', prev: '0000…e84c', root: '5f19…a2c4', count: '64,120 MEMORIES' },
-        { height: '#894,128', prev: '0000…5f19', root: 'b03e…77d8', count: '81,450 MEMORIES' },
-        { height: '#894,129', prev: '0000…b03e', root: 'c94a…18e2', count: '104,000+ MEMORIES' },
-        { height: '#894,130', prev: '0000…c94a', root: 'f12d…44b9', count: 'UNBOUNDED SPACE' }
-      ];
-      const CHAIN_BLOCK_COORDS = [];
-      for (let b = 0; b < BLOCK_COUNT; b++) {
-        const offset = b - CENTER_BLOCK;
-        // Panoramic horizon sweep stretching edge-to-edge off both sides of the viewport
-        CHAIN_BLOCK_COORDS.push([
-          offset * 2.12,
-          Math.abs(offset) * 0.018,
-          -Math.abs(offset) * 0.14
-        ]);
-      }
-
-      // Unified 15-node 3D Merkle Tree: 8 memory leaves (TOP) -> 4 mid -> 2 branches -> 1 Merkle Root (BOTTOM, anchored in Block #894,124)
-      const MERKLE_COORDS = [
-        [-2.35, 1.72, 0.55], [-1.68, 1.72, -0.55], [-1.01, 1.72, 0.55], [-0.34, 1.72, -0.55],
-        [0.34, 1.72, 0.55], [1.01, 1.72, -0.55], [1.68, 1.72, 0.55], [2.35, 1.72, -0.55],
-        [-1.85, 0.86, 0.0], [-0.62, 0.86, 0.0], [0.62, 0.86, 0.0], [1.85, 0.86, 0.0],
-        [-1.08, 0.02, 0.0], [1.08, 0.02, 0.0],
-        [0.0, -0.84, 0.0]
-      ];
-      const POSES = [0, 1, 2, 3, 4].map(() => []);
-
-      // Pose 0 (Hero): Full 3D Merkle Tree anchored to Block #894,124 + 6 live incoming memories streaming into top leaves
-      for (let i = 0; i < SHARD_COUNT; i++) {
-        if (i < MERKLE_COORDS.length) {
-          POSES[0].push(MERKLE_COORDS[i]);
-        } else {
-          const k = i - MERKLE_COORDS.length;
-          const targetLeaf = MERKLE_COORDS[k % 8];
-          POSES[0].push([targetLeaf[0], targetLeaf[1] + 1.05 + (k % 2) * 0.35, targetLeaf[2] * 0.8]);
-        }
-      }
-
-      // Pose 1 (1-Byte Tamper Proof): Exact same 3D Merkle Tree zoomed slightly for crystal-clear leaf -> root shatter
-      for (let i = 0; i < SHARD_COUNT; i++) {
-        if (i < MERKLE_COORDS.length) {
-          POSES[1].push([MERKLE_COORDS[i][0] * 1.05, MERKLE_COORDS[i][1] + 0.08, MERKLE_COORDS[i][2]]);
-        } else {
-          const k = i - MERKLE_COORDS.length;
-          const targetLeaf = MERKLE_COORDS[(k + 2) % 8];
-          POSES[1].push([targetLeaf[0] * 1.15, targetLeaf[1] + 0.65, targetLeaf[2] - 0.85]);
-        }
-      }
-
-      // Pose 2 (Locked Vault): Merkle Tree stays rooted in Block #894,124; 3 secret crystals lock inside CLKA v3 Vault above top leaves
-      for (let i = 0; i < SHARD_COUNT; i++) {
-        if (i < MERKLE_COORDS.length) {
-          POSES[2].push([MERKLE_COORDS[i][0] * 0.92, MERKLE_COORDS[i][1] - 0.12, MERKLE_COORDS[i][2] * 0.85]);
-        } else {
-          const k = i - MERKLE_COORDS.length;
-          if (k < 3) {
-            const a = (k / 3) * Math.PI * 2;
-            POSES[2].push([Math.cos(a) * 0.42, 1.85 + (k - 1) * 0.24, Math.sin(a) * 0.42]);
-          } else {
-            const col = k - 3;
-            POSES[2].push([(col - 1) * 1.45, 2.38, -0.4]);
-          }
-        }
-      }
-
-      // Pose 3 (21 AI Apps): Merkle Tree stays rooted in Block #894,124; outer 6 AI apps crown the 8 leaves -> all 21 apps feed one Merkle Tree -> one Blockchain
-      for (let i = 0; i < SHARD_COUNT; i++) {
-        if (i < MERKLE_COORDS.length) {
-          POSES[3].push([MERKLE_COORDS[i][0] * 1.02, MERKLE_COORDS[i][1] - 0.05, MERKLE_COORDS[i][2]]);
-        } else {
-          const k = i - MERKLE_COORDS.length;
-          const a = ((k + 0.5) / 6) * Math.PI;
-          POSES[3].push([Math.cos(a) * 3.15, 2.28 + Math.sin(a) * 0.52, -0.35 + (k % 2) * 0.7]);
-        }
-      }
-
-      // Pose 4 (Verify Offline): Merkle Tree + Endless 13-Block Blockchain aligned in luminous emerald SPV proof mode
-      for (let i = 0; i < SHARD_COUNT; i++) {
-        if (i < MERKLE_COORDS.length) {
-          POSES[4].push([MERKLE_COORDS[i][0] * 0.96, MERKLE_COORDS[i][1] - 0.08, MERKLE_COORDS[i][2] * 0.85]);
-        } else {
-          const k = i - MERKLE_COORDS.length;
-          const bIdx = (CENTER_BLOCK - 3) + k + (k >= 3 ? 1 : 0);
-          const bc = CHAIN_BLOCK_COORDS[Math.max(0, Math.min(BLOCK_COUNT - 1, bIdx))];
-          POSES[4].push([bc[0], -1.85 + bc[1], bc[2]]);
-        }
-      }
-
-      const MERKLE_EDGES = [
-        [0, 8], [1, 8], [2, 9], [3, 9], [4, 10], [5, 10], [6, 11], [7, 11],
-        [8, 12], [9, 12], [10, 13], [11, 13],
-        [12, 14], [13, 14]
-      ];
-      const TAMPER_PATH_NODES = new Set([0, 8, 12, 14]);
-      const TAMPER_PATH_EDGES = new Set([0, 8, 12]);
-
-      function smoothstep(t) { return t * t * (3 - 2 * t); }
-      function lerp(a, b, t) { return a + (b - a) * t; }
-      function computeChapterWeights(p) {
-        const s = p * 4;
-        const i0 = Math.min(3, Math.floor(s));
-        const i1 = Math.min(4, i0 + 1);
-        const f = smoothstep(s - i0);
-        return { i0, i1, f, s };
-      }
-
-      const canvas = document.getElementById('stage-canvas');
-
-      /* ========================
-       * Primary Engine: Three.js WebGL PBR Scene
-       * ======================== */
-      async function bootThreeScene() {
-        const THREE = await import('./vendor/three.module.min.js');
-        canvas.setAttribute('data-engine', 'three.js r170');
-
-        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.18;
-
-        const scene = new THREE.Scene();
-        scene.fog = new THREE.FogExp2(0x120f0e, 0.052);
-
-        const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-        camera.position.set(0, 0.35, 8.8);
-
-        scene.add(new THREE.AmbientLight(0xfff4e2, 0.48));
-        const keyLight = new THREE.DirectionalLight(0xffb44d, 2.2);
-        keyLight.position.set(5, 7, 6);
-        scene.add(keyLight);
-
-        const rimLight = new THREE.DirectionalLight(0x94a3b8, 0.9);
-        rimLight.position.set(-6, -3, -5);
-        scene.add(rimLight);
-
-        const corePointLight = new THREE.PointLight(0xf7991b, 3.8, 16);
-        scene.add(corePointLight);
-
-        const rig = new THREE.Group();
-        scene.add(rig);
-
-        /* Chapter 2: 3 Concentric Octagonal CLKA v3 Vault Rings wrapping around secret Merkle leaves (zero globe!) */
-        const vaultGroup = new THREE.Group();
-        vaultGroup.position.set(0, 1.82, 0);
-        rig.add(vaultGroup);
-        const vaultRings = [0.78, 1.08, 1.38].map((radius, idx) => {
-          const mat = new THREE.MeshStandardMaterial({
-            color: 0xf7991b, emissive: 0xf7991b, emissiveIntensity: 0.65, roughness: 0.3, metalness: 0.75, transparent: true, opacity: 0, wireframe: idx === 1
+        mobDrawer.querySelectorAll('a').forEach(function (a) {
+          a.addEventListener('click', function () {
+            mobDrawer.classList.remove('open');
+            header.classList.remove('menu-open');
+            mobBtn.setAttribute('aria-expanded', 'false');
           });
-          const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.028, 8, 8), mat);
-          vaultGroup.add(mesh);
-          return mesh;
         });
 
-        /* Endless 13-Block Panoramic BSV Blockchain Storing Unbounded Memory Space */
-        function makeBlockHeaderTexture(meta, accentHex) {
-          const c = document.createElement('canvas');
-          c.width = 512;
-          c.height = 224;
-          const g = c.getContext('2d');
-          if (!g) return null;
-          g.fillStyle = 'rgba(18, 15, 14, 0.92)';
-          g.fillRect(0, 0, c.width, c.height);
-          g.strokeStyle = accentHex;
-          g.lineWidth = 4;
-          g.strokeRect(4, 4, c.width - 8, c.height - 8);
-          g.fillStyle = accentHex;
-          g.fillRect(4, 4, c.width - 8, 12);
-          g.font = '700 34px "JetBrains Mono", monospace';
-          g.fillStyle = accentHex;
-          g.fillText('BSV BLOCK ' + meta.height, 24, 62);
-          g.font = '500 22px "JetBrains Mono", monospace';
-          g.fillStyle = 'rgba(246, 241, 231, 0.78)';
-          g.fillText('PREV  ' + meta.prev, 24, 108);
-          g.fillText('ROOT  ' + meta.root, 24, 142);
-          g.fillStyle = 'rgba(247, 153, 27, 0.16)';
-          g.fillRect(24, 162, 464, 40);
-          g.font = '700 21px "JetBrains Mono", monospace';
-          g.fillStyle = '#f6f1e7';
-          g.fillText('■ ' + meta.count, 36, 189);
-          const tex = new THREE.CanvasTexture(c);
-          tex.anisotropy = 4;
-          return tex;
-        }
+        var CMDS = {
+          unix: 'curl -fsSL https://nektar.run/install.sh | sh',
+          win: 'irm https://nektar.run/install.ps1 | iex',
+          hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable'
+        };
+        var activeOS = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
+        var instCmd = document.getElementById('inst-cmd');
+        var copyBtn = document.getElementById('copy-btn');
 
-        const blockchainGroup = new THREE.Group();
-        rig.add(blockchainGroup);
-
-        const blockShellGeo = new THREE.BoxGeometry(1.42, 1.38, 1.38);
-        const blockEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.45, 1.41, 1.41));
-        const chamberEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.16, 0.68, 1.08));
-        const headerPlaneGeo = new THREE.PlaneGeometry(1.28, 0.56);
-
-        // Dense glowing 3D memory-capacity matrix inside EVERY single block (650 stored memory cells in 1 draw call!)
-        const CELLS_PER_BLOCK = 50;
-        const cellPositions = new Float32Array(BLOCK_COUNT * CELLS_PER_BLOCK * 3);
-        for (let b = 0; b < BLOCK_COUNT; b++) {
-          const [bx, by, bz] = CHAIN_BLOCK_COORDS[b];
-          for (let j = 0; j < CELLS_PER_BLOCK; j++) {
-            const idx3 = (b * CELLS_PER_BLOCK + j) * 3;
-            const gx = (j % 5) - 2;
-            const gy = Math.floor((j % 10) / 5) - 0.5;
-            const gz = Math.floor(j / 10) - 2;
-            cellPositions[idx3] = bx + gx * 0.22;
-            cellPositions[idx3 + 1] = by - 0.26 + gy * 0.24;
-            cellPositions[idx3 + 2] = bz + gz * 0.21;
-          }
-        }
-        const cellGeo = new THREE.BufferGeometry();
-        cellGeo.setAttribute('position', new THREE.BufferAttribute(cellPositions, 3));
-        const cellMat = new THREE.PointsMaterial({ color: 0xf7991b, size: 0.068, transparent: true, opacity: 0.78 });
-        const blockMemoryCloud = new THREE.Points(cellGeo, cellMat);
-        blockchainGroup.add(blockMemoryCloud);
-
-        const chainBlocks = [];
-        for (let b = 0; b < BLOCK_COUNT; b++) {
-          const bGroup = new THREE.Group();
-          const [bx, by, bz] = CHAIN_BLOCK_COORDS[b];
-          bGroup.position.set(bx, by, bz);
-
-          const shellMat = new THREE.MeshStandardMaterial({
-            color: 0x1b1614,
-            emissive: 0xf7991b,
-            emissiveIntensity: 0.12,
-            roughness: 0.22,
-            metalness: 0.72,
-            transparent: true,
-            opacity: 0,
-            depthWrite: false
+        function renderOS() {
+          ['unix', 'win', 'hermes'].forEach(function (k) {
+            document.getElementById('os-' + k).classList.toggle('on', activeOS === k);
           });
-          const shell = new THREE.Mesh(blockShellGeo, shellMat);
-          bGroup.add(shell);
-
-          const edgeMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-          const edgeLines = new THREE.LineSegments(blockEdgeGeo, edgeMat);
-          bGroup.add(edgeLines);
-
-          // Inner memory vault tray inside lower half of each block
-          const chamberMat = new THREE.LineBasicMaterial({ color: 0xffc266, transparent: true, opacity: 0 });
-          const chamber = new THREE.LineSegments(chamberEdgeGeo, chamberMat);
-          chamber.position.set(0, -0.22, 0);
-          bGroup.add(chamber);
-
-          // Crisp front header plate (BSV BLOCK #894,12x / PREV / ROOT / MEMORIES SEALED)
-          const amberTex = makeBlockHeaderTexture(BLOCK_META[b], '#f7991b');
-          const emeraldTex = makeBlockHeaderTexture(BLOCK_META[b], '#4ade80');
-          const crimsonTex = makeBlockHeaderTexture(BLOCK_META[b], '#f87171');
-          const plateMat = new THREE.MeshBasicMaterial({
-            map: amberTex,
-            transparent: true,
-            opacity: 0,
-            depthWrite: false
+          instCmd.textContent = CMDS[activeOS];
+        }
+        ['unix', 'win', 'hermes'].forEach(function (k) {
+          document.getElementById('os-' + k).addEventListener('click', function () {
+            activeOS = k;
+            renderOS();
           });
-          const plate = new THREE.Mesh(headerPlaneGeo, plateMat);
-          plate.position.set(0, 0.36, 0.72);
-          bGroup.add(plate);
+        });
+        renderOS();
 
-          blockchainGroup.add(bGroup);
-          chainBlocks.push({
-            group: bGroup,
-            shellMat,
-            edgeMat,
-            chamberMat,
-            plateMat,
-            amberTex,
-            emeraldTex,
-            crimsonTex,
-            texMode: 'amber'
+        function wireCopy(btn, target, label) {
+          btn.addEventListener('click', function () {
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(target.textContent || '').catch(function () {});
+            }
+            btn.textContent = 'Copied';
+            showToast(label);
+            setTimeout(function () {
+              btn.textContent = 'Copy';
+            }, 1400);
           });
         }
+        wireCopy(copyBtn, instCmd, 'Install command copied');
+        wireCopy(document.getElementById('start-copy'), document.getElementById('start-cmd'), 'Command copied');
 
-        // Physical interlocking cryptographic chain links + hash pulse packets between consecutive blocks
-        const chainLinks = [];
-        const barGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.72, 8);
-        barGeo.rotateZ(Math.PI / 2);
-        const claspGeo = new THREE.TorusGeometry(0.11, 0.024, 8, 18);
-        const pulseGeo = new THREE.SphereGeometry(0.068, 10, 10);
-
-        for (let b = 0; b < BLOCK_COUNT - 1; b++) {
-          const a = CHAIN_BLOCK_COORDS[b];
-          const c = CHAIN_BLOCK_COORDS[b + 1];
-          const midX = (a[0] + c[0]) * 0.5;
-          const midY = (a[1] + c[1]) * 0.5;
-          const midZ = (a[2] + c[2]) * 0.5;
-          const linkGroup = new THREE.Group();
-          linkGroup.position.set(midX, midY, midZ);
-          linkGroup.lookAt(c[0], c[1], c[2]);
-          linkGroup.rotateY(-Math.PI / 2);
-
-          const linkMat = new THREE.MeshStandardMaterial({
-            color: 0xf7991b,
-            emissive: 0xf7991b,
-            emissiveIntensity: 0.9,
-            roughness: 0.25,
-            metalness: 0.6,
-            transparent: true,
-            opacity: 0
-          });
-          const topBar = new THREE.Mesh(barGeo, linkMat);
-          topBar.position.y = 0.075;
-          linkGroup.add(topBar);
-          const botBar = new THREE.Mesh(barGeo, linkMat);
-          botBar.position.y = -0.075;
-          linkGroup.add(botBar);
-
-          const clasp1 = new THREE.Mesh(claspGeo, linkMat);
-          clasp1.position.x = -0.06;
-          linkGroup.add(clasp1);
-          const clasp2 = new THREE.Mesh(claspGeo, linkMat);
-          clasp2.position.x = 0.06;
-          clasp2.rotation.x = Math.PI / 2;
-          linkGroup.add(clasp2);
-
-          const pulseMat = new THREE.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0 });
-          const pulse = new THREE.Mesh(pulseGeo, pulseMat);
-          blockchainGroup.add(pulse);
-          blockchainGroup.add(linkGroup);
-
-          chainLinks.push({ group: linkGroup, linkMat, pulse, pulseMat, from: a, to: c });
+        var privLocal = document.getElementById('priv-local');
+        var privShared = document.getElementById('priv-shared');
+        var privRows = document.getElementById('priv-rows');
+        var PRIV_HTML = {
+          local:
+            '<div class="beat-row"><span class="beat-k amber-txt">Secrets</span><span class="beat-v">API keys moved into encrypted Secret Doors.</span></div>' +
+            '<div class="beat-row"><span class="beat-k amber-txt">Locked</span><span class="beat-v">Private paragraphs never leave your device.</span></div>',
+          shared:
+            '<div class="beat-row"><span class="beat-k ok-txt">Summary</span><span class="beat-v">Task outcome, edited files, and test result.</span></div>' +
+            '<div class="beat-row"><span class="beat-k ok-txt">Proof</span><span class="beat-v">Offline verifiable archive with zero secrets.</span></div>'
+        };
+        function setPriv(mode) {
+          privLocal.classList.toggle('on', mode === 'local');
+          privShared.classList.toggle('on', mode === 'shared');
+          privRows.innerHTML = PRIV_HTML[mode];
         }
-
-        // Chapter 0: Glowing ingestion beams showing live AI memories sealing into newest blocks
-        const ingestCount = 6;
-        const ingestPos = new Float32Array(ingestCount * 2 * 3);
-        const ingestGeo = new THREE.BufferGeometry();
-        ingestGeo.setAttribute('position', new THREE.BufferAttribute(ingestPos, 3));
-        const ingestMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const ingestLines = new THREE.LineSegments(ingestGeo, ingestMat);
-        rig.add(ingestLines);
-
-        /* Chapter 1: Active BSV Block #894,124 Zoom Cube (connected straight down into the live blockchain) */
-        const blockWireMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const blockCube = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(5.1, 4.1, 2.8)), blockWireMat);
-        blockCube.position.y = 0.25;
-        rig.add(blockCube);
-
-        /* Continuous Vertical Commitment Tether connecting Ch 1 (Merkle), Ch 2 (Vault), & Ch 3 (21 Apps) directly into Block #894,124 */
-        const tetherPos = new Float32Array(6);
-        const tetherGeo = new THREE.BufferGeometry();
-        tetherGeo.setAttribute('position', new THREE.BufferAttribute(tetherPos, 3));
-        const tetherMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const tetherLine = new THREE.Line(tetherGeo, tetherMat);
-        rig.add(tetherLine);
-
-        const tetherPulseMat = new THREE.MeshBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        const tetherPulse = new THREE.Mesh(pulseGeo, tetherPulseMat);
-        rig.add(tetherPulse);
-
-        /* 21 Individual Morphing Shards */
-        const shardGeo = new THREE.OctahedronGeometry(0.22, 0);
-        const shardEdgeGeo = new THREE.EdgesGeometry(shardGeo);
-        const shards = [];
-        for (let i = 0; i < SHARD_COUNT; i++) {
-          const mat = new THREE.MeshStandardMaterial({
-            color: 0x2b2421, emissive: 0xf7991b, emissiveIntensity: 0.42, roughness: 0.28, metalness: 0.78, flatShading: true
-          });
-          const mesh = new THREE.Mesh(shardGeo, mat);
-          const wireMat = new THREE.LineBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.65 });
-          mesh.add(new THREE.LineSegments(shardEdgeGeo, wireMat));
-          mesh.userData = { mat, wireMat };
-          rig.add(mesh);
-          shards.push(mesh);
-        }
-
-        /* Chapter 3: 21 App Spokes */
-        const spokePositions = new Float32Array(SHARD_COUNT * 2 * 3);
-        const spokeGeo = new THREE.BufferGeometry();
-        spokeGeo.setAttribute('position', new THREE.BufferAttribute(spokePositions, 3));
-        const spokeMat = new THREE.LineBasicMaterial({ color: 0xf7991b, transparent: true, opacity: 0 });
-        rig.add(new THREE.LineSegments(spokeGeo, spokeMat));
-
-        /* Chapter 1: Merkle Pyramid Edges (normal + tamper crimson) */
-        const merkleNormPos = new Float32Array(MERKLE_EDGES.length * 2 * 3);
-        const merkleNormGeo = new THREE.BufferGeometry();
-        merkleNormGeo.setAttribute('position', new THREE.BufferAttribute(merkleNormPos, 3));
-        const merkleNormMat = new THREE.LineBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0 });
-        const merkleNormLines = new THREE.LineSegments(merkleNormGeo, merkleNormMat);
-        rig.add(merkleNormLines);
-
-        const merkleBadPos = new Float32Array(TAMPER_PATH_EDGES.size * 2 * 3);
-        const merkleBadGeo = new THREE.BufferGeometry();
-        merkleBadGeo.setAttribute('position', new THREE.BufferAttribute(merkleBadPos, 3));
-        const merkleBadMat = new THREE.LineBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0 });
-        const merkleBadLines = new THREE.LineSegments(merkleBadGeo, merkleBadMat);
-        rig.add(merkleBadLines);
-
-        /* Ambient Honey Dust */
-        const dustCount = 280;
-        const dustPos = new Float32Array(dustCount * 3);
-        for (let i = 0; i < dustCount; i++) {
-          dustPos[i * 3] = (Math.random() - 0.5) * 20;
-          dustPos[i * 3 + 1] = (Math.random() - 0.5) * 14;
-          dustPos[i * 3 + 2] = (Math.random() - 0.5) * 14 - 2;
-        }
-        const dustGeo = new THREE.BufferGeometry();
-        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-        const dustPoints = new THREE.Points(
-          dustGeo,
-          new THREE.PointsMaterial({ color: 0xf7991b, size: 0.045, transparent: true, opacity: 0.42 })
-        );
-        scene.add(dustPoints);
-
-        const cAmber = new THREE.Color(0xf7991b);
-        const cEmerald = new THREE.Color(0x4ade80);
-        const cCrimson = new THREE.Color(0xf87171);
-        const cRuby = new THREE.Color(0xe85d35);
-        const tmpColor = new THREE.Color();
-
-        function resize() {
-          const w = window.innerWidth;
-          const h = window.innerHeight;
-          camera.aspect = w / Math.max(1, h);
-          camera.updateProjectionMatrix();
-          renderer.setSize(w, h);
-        }
-        window.addEventListener('resize', resize);
-
-        const clock = new THREE.Clock();
-
-        function animate() {
-          requestAnimationFrame(animate);
-          const dt = Math.min(0.05, clock.getDelta());
-          const t = reducedMotion ? 0 : clock.elapsedTime;
-
-          // Advance Chapter 1 self-playing Save -> Lock -> Change -> Verify storyboard smoothly
-          if (animPlaying && realOrigRoot) {
-            animClockMs = (animClockMs + dt * 1000) % LOOP_MS;
-            applyProofStoryboard(animClockMs);
-          }
-
-          sceneState.scrollSmooth = lerp(sceneState.scrollSmooth, sceneState.scrollTarget, reducedMotion ? 1 : Math.min(1, dt * 6.5));
-          const { i0, i1, f, s } = computeChapterWeights(sceneState.scrollSmooth);
-          const isMobile = window.innerWidth <= 960;
-
-          // Chapter influence weights
-          const w0 = Math.max(0, 1 - s);               // Hero: Live Blockchain + Memory Ingestion
-          const w1 = Math.max(0, 1 - Math.abs(s - 1)); // Merkle Proof Animation inside Block #894,124
-          const w2 = Math.max(0, 1 - Math.abs(s - 2)); // Locked Vault
-          const w3 = Math.max(0, 1 - Math.abs(s - 3)); // 21 AI Apps
-          const w4 = Math.max(0, 1 - Math.abs(s - 4)); // Ending: Verified Blockchain + SPV Wave
-          const wChain = Math.max(w0, w4);
-
-          // Gently auto-toggle Locked Vault while viewer is looking at Chapter 2 (unless user clicked)
-          if (!reducedMotion && w2 > 0.65 && !sceneState.vaultUserOverride) {
-            vaultAutoMs += dt * 1000;
-            if (vaultAutoMs > 3600) {
-              vaultAutoMs = 0;
-              setVaultUnlocked(!sceneState.vaultUnlocked, false);
-            }
-          }
-
-          sceneState.lockBuildLerp = lerp(sceneState.lockBuildLerp, sceneState.proofPhase >= 1 ? 1 : 0.15, Math.min(1, dt * 6));
-          sceneState.vaultOpenLerp = lerp(sceneState.vaultOpenLerp, sceneState.vaultUnlocked ? 1 : 0, Math.min(1, dt * 7));
-          sceneState.tamperLerp = lerp(sceneState.tamperLerp, sceneState.tampered ? 1 : 0, Math.min(1, dt * 9));
-          sceneState.leafPulse = Math.max(0, sceneState.leafPulse - dt * 1.4);
-          sceneState.dockPulse = Math.max(0, sceneState.dockPulse - dt * 1.8);
-
-          // Rig framing offset (keeps Merkle Tree + Endless 13-Block Blockchain framed cleanly on desktop & mobile)
-          const targetRigXArr = isMobile ? [0, 0, 0, 0, 0] : [0, 2.35, -2.2, 2.25, 0];
-          const targetRigYArr = isMobile ? [0.85, 0.85, 0.75, 0.75, 0.95] : [0.22, 0.2, 0.18, 0.2, 0.42];
-          const targetZArr = isMobile ? [12.4, 11.8, 11.6, 11.8, 12.2] : [9.3, 9.1, 9.0, 9.2, 9.1];
-
-          rig.position.x = lerp(targetRigXArr[i0], targetRigXArr[i1], f);
-          rig.position.y = lerp(targetRigYArr[i0], targetRigYArr[i1], f);
-          camera.position.z = lerp(targetZArr[i0], targetZArr[i1], f);
-
-          // Keep the endless 13-block blockchain & Merkle Tree facing forward with gentle cinematic sway
-          const targetRotY = Math.sin(t * 0.3) * 0.16 + sceneState.mouseX * 0.16;
-          const targetRotX = sceneState.mouseY * 0.09 + 0.08 + w2 * 0.05;
-          rig.rotation.y = lerp(rig.rotation.y, targetRotY, Math.min(1, dt * 4));
-          rig.rotation.x = lerp(rig.rotation.x, targetRotX, Math.min(1, dt * 4));
-
-          // Dynamic lighting mood (no generic globe!)
-          tmpColor.copy(cAmber);
-          if (w1 > 0.1) {
-            if (sceneState.tampered) tmpColor.lerp(cCrimson, w1 * (0.45 + sceneState.tamperLerp * 0.55));
-            else if (sceneState.proofPhase === 1 || sceneState.proofPhase === 4) tmpColor.lerp(cEmerald, w1 * 0.65);
-          }
-          if (w2 > 0.1) tmpColor.lerp(sceneState.vaultUnlocked ? cEmerald : cRuby, w2 * 0.75);
-          if (w4 > 0.1) tmpColor.lerp(cEmerald, w4 * 0.78);
-
-          corePointLight.color.copy(tmpColor);
-          corePointLight.position.set(rig.position.x, rig.position.y + 0.4, 2.8);
-
-          // Endless 13-Block Panoramic BSV Blockchain — ALWAYS visible edge-to-edge across ALL 5 chapters!
-          const chainYArr = [-2.05, -2.18, -2.18, -2.18, -2.02];
-          const chainZArr = [-0.15, -0.25, -0.25, -0.22, -0.15];
-          const chainScaleArr = [0.84, 0.74, 0.74, 0.76, 0.86];
-          const chainY = lerp(chainYArr[i0], chainYArr[i1], f);
-          const chainZ = lerp(chainZArr[i0], chainZArr[i1], f);
-          const chainScale = lerp(chainScaleArr[i0], chainScaleArr[i1], f);
-          blockchainGroup.visible = true;
-          blockchainGroup.position.set(0, chainY, chainZ);
-          blockchainGroup.scale.setScalar(chainScale);
-
-          const spvWavePos = BLOCK_COUNT - 1 - ((t * 2.4) % (BLOCK_COUNT + 1.5)); // sweeps right-to-left across all 13 blocks in Ch 4
-          const chainOpacityBase = lerp(0.88, 1.0, wChain);
-          const ch1Tampered = w1 > 0.35 && sceneState.tampered;
-          const ch1Restored = w1 > 0.35 && (sceneState.proofPhase === 1 || sceneState.proofPhase === 4);
-          const ch2Unlocked = w2 > 0.35 && sceneState.vaultUnlocked;
-
-          cellMat.color.copy(ch1Tampered ? cCrimson : (w4 > 0.45 || ch1Restored) ? cEmerald : cAmber);
-          cellMat.opacity = chainOpacityBase * (0.68 + (w3 > 0.3 ? sceneState.dockPulse * 0.3 : 0));
-
-          chainBlocks.forEach((blk, bIdx) => {
-            const baseC = CHAIN_BLOCK_COORDS[bIdx];
-            const distFromCenter = Math.abs(bIdx - CENTER_BLOCK);
-            const horizonFade = Math.max(0.28, 1 - distFromCenter * 0.11);
-            const bob = Math.sin(t * 1.05 + bIdx * 0.75) * 0.032;
-            blk.group.position.set(baseC[0], baseC[1] + bob, baseC[2]);
-
-            const waveBoost = w4 > 0.2 ? Math.max(0, 1 - Math.abs(bIdx - spvWavePos) * 0.55) : 0;
-            const isCenterBlock = bIdx === CENTER_BLOCK; // Block #894,124 directly under Merkle Tree
-            const isBrokenDownstream = ch1Tampered && bIdx >= CENTER_BLOCK;
-
-            let desiredMode = 'amber';
-            if (isBrokenDownstream) desiredMode = 'crimson';
-            else if (w4 > 0.45 || ch1Restored || (ch2Unlocked && isCenterBlock)) desiredMode = 'emerald';
-
-            if (blk.texMode !== desiredMode) {
-              blk.texMode = desiredMode;
-              blk.plateMat.map = desiredMode === 'crimson' ? blk.crimsonTex : desiredMode === 'emerald' ? blk.emeraldTex : blk.amberTex;
-              blk.plateMat.needsUpdate = true;
-            }
-            const accent = desiredMode === 'crimson' ? cCrimson : desiredMode === 'emerald' ? cEmerald : cAmber;
-            const focusBoost = (isCenterBlock ? 0.24 : 0) + (w3 > 0.3 ? sceneState.dockPulse * 0.35 : 0);
-
-            blk.shellMat.opacity = chainOpacityBase * horizonFade * (0.34 + waveBoost * 0.16 + focusBoost * 0.2);
-            blk.shellMat.emissive.copy(accent);
-            blk.shellMat.emissiveIntensity = 0.14 + waveBoost * 0.48 + focusBoost * 0.55 + (isBrokenDownstream ? 0.42 : 0);
-            blk.edgeMat.color.copy(accent);
-            blk.edgeMat.opacity = chainOpacityBase * horizonFade * (0.72 + waveBoost * 0.28 + focusBoost * 0.28);
-            blk.chamberMat.color.copy(accent);
-            blk.chamberMat.opacity = chainOpacityBase * horizonFade * (0.36 + waveBoost * 0.42 + focusBoost * 0.25);
-            blk.plateMat.opacity = chainOpacityBase * horizonFade * (0.88 + waveBoost * 0.12);
-            blk.group.scale.setScalar(1.0 + waveBoost * 0.05 + (isCenterBlock ? 0.07 : 0));
-          });
-
-          chainLinks.forEach((lnk, idx) => {
-            const distFromCenter = Math.abs((idx + 0.5) - CENTER_BLOCK);
-            const horizonFade = Math.max(0.28, 1 - distFromCenter * 0.11);
-            const isBrokenLink = ch1Tampered && idx >= CENTER_BLOCK;
-            const isEmeraldLink = !isBrokenLink && (w4 > 0.45 || ch1Restored);
-            const waveHit = w4 > 0.2 ? Math.max(0, 1 - Math.abs(idx + 0.5 - spvWavePos) * 0.6) : 0;
-            const col = isBrokenLink ? cCrimson : isEmeraldLink ? cEmerald : cAmber;
-            lnk.linkMat.color.copy(col);
-            lnk.linkMat.emissive.copy(col);
-            lnk.linkMat.emissiveIntensity = 0.72 + waveHit * 1.3 + (isBrokenLink ? 0.9 : 0) + (w3 > 0.3 ? sceneState.dockPulse * 0.9 : 0);
-            lnk.linkMat.opacity = chainOpacityBase * horizonFade * (0.8 + waveHit * 0.2);
-
-            const rawU = (t * 0.95 + idx * 0.19) % 1;
-            const u = w4 > 0.45 ? (1 - rawU) : rawU;
-            lnk.pulse.position.set(
-              lerp(lnk.from[0], lnk.to[0], u),
-              lerp(lnk.from[1], lnk.to[1], u),
-              lerp(lnk.from[2], lnk.to[2], u)
-            );
-            lnk.pulseMat.color.copy(col);
-            lnk.pulseMat.opacity = chainOpacityBase * horizonFade * 0.95;
-          });
-
-          // Continuous Vertical Merkle Root Tether plugging Merkle Root (shards[14]) straight into Block #894,124 in ALL 5 chapters!
-          tetherLine.visible = true;
-          tetherPulse.visible = true;
-          {
-            const rootPos = shards[14].position;
-            const botY = chainY + 0.56 * chainScale;
-            const tAttr = tetherGeo.attributes.position;
-            tAttr.setXYZ(0, rootPos.x, rootPos.y, rootPos.z);
-            tAttr.setXYZ(1, 0, botY, chainZ);
-            tAttr.needsUpdate = true;
-
-            const tCol = ch1Tampered ? cCrimson : (w4 > 0.45 || ch1Restored || ch2Unlocked) ? cEmerald : cAmber;
-            tetherMat.color.copy(tCol);
-            tetherMat.opacity = 0.82 + sceneState.dockPulse * 0.18;
-            tetherPulseMat.color.copy(tCol);
-            tetherPulseMat.opacity = 0.98;
-            const rawTu = (t * 1.15) % 1;
-            const tu = w4 > 0.45 ? (1 - rawTu) : rawTu; // flows down into chain in Ch 0-3, flows UP to verify in Ch 4!
-            tetherPulse.position.set(
-              lerp(rootPos.x, 0, tu),
-              lerp(rootPos.y, botY, tu),
-              lerp(rootPos.z, chainZ, tu)
-            );
-          }
-
-          // Chapter 2: CLKA v3 Vault Rings wrapping around secret leaves at top of Merkle Tree (zero globe!)
-          vaultGroup.visible = w2 > 0.02;
-          const openSpread = 1 + sceneState.vaultOpenLerp * 0.52;
-          vaultRings.forEach((ring, idx) => {
-            ring.material.opacity = w2 * (0.82 - sceneState.vaultOpenLerp * 0.22);
-            ring.material.color.copy(sceneState.vaultUnlocked ? cEmerald : cAmber);
-            ring.material.emissive.copy(sceneState.vaultUnlocked ? cEmerald : cRuby);
-            ring.scale.setScalar(openSpread);
-            ring.rotation.x = t * (0.45 + idx * 0.22) * (idx % 2 ? -1 : 1) + idx * 0.9;
-            ring.rotation.y = t * (0.35 + idx * 0.18) + idx * 0.7;
-          });
-
-          // Chapter 1: Subtle framing cube around the zoomed Merkle Tree
-          blockCube.visible = w1 > 0.02;
-          blockWireMat.opacity = w1 * sceneState.lockBuildLerp * (0.28 + sceneState.tamperLerp * 0.34);
-          blockWireMat.color.copy(sceneState.tampered ? cCrimson : sceneState.proofPhase === 4 ? cEmerald : cAmber);
-          blockCube.scale.setScalar(0.88 + sceneState.lockBuildLerp * 0.12);
-
-          // Morph all 21 shards smoothly: nodes 0..14 ALWAYS form the 3D Merkle Tree; nodes 15..20 are live memories / vault secrets / extra AI apps!
-          const sPosAttr = spokeGeo.attributes.position;
-          const ingAttr = ingestGeo.attributes.position;
-          ingestLines.visible = w0 > 0.05;
-          ingestMat.opacity = w0 * 0.65;
-          spokeMat.opacity = Math.max(w3 * (0.58 + sceneState.dockPulse * 0.4), w2 * 0.45);
-          spokeMat.color.copy(w2 > 0.4 ? (sceneState.vaultUnlocked ? cEmerald : cCrimson) : cAmber);
-
-          for (let i = 0; i < SHARD_COUNT; i++) {
-            const p0 = POSES[i0][i];
-            const p1 = POSES[i1][i];
-            let x = lerp(p0[0], p1[0], f);
-            let y = lerp(p0[1], p1[1], f) + Math.sin(t * 1.4 + i * 0.7) * 0.045 * (1 - w1 * 0.65);
-            let z = lerp(p0[2], p1[2], f);
-
-            // Chapter 0: 6 live incoming memories stream down into the top Merkle Tree leaves
-            if (w0 > 0.05 && i >= 15) {
-              const k = i - 15;
-              const targetLeaf = MERKLE_COORDS[k % 8];
-              const cycle = (t * 0.48 + k * 0.17) % 1;
-              const easeIn = smoothstep(cycle);
-              const startX = targetLeaf[0] * 1.15;
-              const startY = targetLeaf[1] + 1.35 + (k % 2) * 0.28;
-              const startZ = targetLeaf[2] * 1.1;
-              x = lerp(x, lerp(startX, targetLeaf[0], easeIn), w0);
-              y = lerp(y, lerp(startY, targetLeaf[1], easeIn), w0);
-              z = lerp(z, lerp(startZ, targetLeaf[2], easeIn), w0);
-              ingAttr.setXYZ(k * 2, x, y, z);
-              ingAttr.setXYZ(k * 2 + 1, targetLeaf[0], targetLeaf[1], targetLeaf[2]);
-            }
-
-            // Chapter 2: 3 secret crystals (i = 15..17) expand slightly inside CLKA v3 Vault when unlocked
-            if (w2 > 0.05 && i >= 15 && i < 18) {
-              const spread = 1 + sceneState.vaultOpenLerp * 0.75;
-              x *= spread;
-              y = 1.85 + (y - 1.85) * spread;
-              z *= spread;
-            }
-
-            // Chapter 1 tamper physics on the Merkle Tree:
-            const isTamperedLeaf = i === 0;
-            const isTamperedPath = TAMPER_PATH_NODES.has(i);
-            if (w1 > 0.05) {
-              if (sceneState.proofPhase === 0 && isTamperedLeaf) {
-                y += (1 - sceneState.lockBuildLerp) * 0.32 * w1;
-              }
-              if (sceneState.proofPhase === 2 && isTamperedLeaf) {
-                x += Math.sin(t * 42) * 0.09 * w1;
-              }
-              if (sceneState.tamperLerp > 0.001) {
-                if (isTamperedLeaf) {
-                  x -= sceneState.tamperLerp * 0.85 * w1;
-                  y += sceneState.tamperLerp * 0.28 * w1;
-                  z += sceneState.tamperLerp * 0.75 * w1;
-                } else if (i === 14) {
-                  y -= sceneState.tamperLerp * 0.26 * w1;
-                } else if (isTamperedPath) {
-                  x -= sceneState.tamperLerp * 0.18 * w1;
-                  z += sceneState.tamperLerp * 0.2 * w1;
-                }
-              }
-            }
-
-            const sh = shards[i];
-            sh.position.set(x, y, z);
-            sh.rotation.x = t * 0.5 + i + (isTamperedLeaf ? sceneState.tamperLerp * 3.8 : 0);
-            sh.rotation.y = t * 0.65 + i * 0.5;
-
-            let sc = i === 14 ? 1.38 : i < 15 ? 0.96 : 0.82;
-            if (w1 > 0.2 && i === 14) sc = 1.42 + w1 * (0.25 + sceneState.lockBuildLerp * 0.35);
-            else if (w1 > 0.2 && isTamperedLeaf) sc = 1.15 + w1 * (0.2 + sceneState.tamperLerp * 0.28);
-            else if (w2 > 0.2 && i >= 15 && i < 18) sc = 1.12;
-            else if (w1 > 0.2 && i >= 15) sc = Math.max(0.28, 0.82 - w1 * 0.5);
-            sh.scale.setScalar(sc);
-
-            const { mat, wireMat } = sh.userData;
-            if (w1 > 0.25 && i < 15) {
-              if (sceneState.tampered && isTamperedPath) {
-                mat.emissive.copy(cCrimson);
-                wireMat.color.copy(cCrimson);
-                mat.emissiveIntensity = 1.55;
-              } else if (sceneState.proofPhase === 2 && isTamperedLeaf) {
-                mat.emissive.copy(cCrimson);
-                wireMat.color.copy(cCrimson);
-                mat.emissiveIntensity = 1.2;
-              } else if ((sceneState.proofPhase === 1 || sceneState.proofPhase === 4) && isTamperedPath) {
-                mat.emissive.copy(cEmerald);
-                wireMat.color.copy(cEmerald);
-                mat.emissiveIntensity = i === 14 ? 1.4 : 0.95;
-              } else {
-                mat.emissive.copy(i === 14 ? cEmerald : cAmber);
-                wireMat.color.copy(i === 14 ? cEmerald : cAmber);
-                mat.emissiveIntensity = i === 14 ? 1.15 : 0.58;
-              }
-            } else if (w2 > 0.25 && i >= 15 && i < 18) {
-              const col = sceneState.vaultUnlocked ? cEmerald : cCrimson;
-              mat.emissive.copy(col);
-              wireMat.color.copy(col);
-              mat.emissiveIntensity = 1.3;
-            } else if (w4 > 0.25) {
-              const proofNode = TAMPER_PATH_NODES.has(i);
-              mat.emissive.copy(cEmerald);
-              wireMat.color.copy(cEmerald);
-              mat.emissiveIntensity = proofNode ? 1.35 : 0.78;
-            } else if (w0 > 0.25) {
-              const isIncomingOrRoot = i >= 15 || i === 14;
-              mat.emissive.copy(isIncomingOrRoot ? cEmerald : cAmber);
-              wireMat.color.copy(isIncomingOrRoot ? cEmerald : cAmber);
-              mat.emissiveIntensity = i === 14 ? 1.25 : isIncomingOrRoot ? 1.05 : 0.65;
-            } else {
-              mat.emissive.copy(i === 14 ? cEmerald : cAmber);
-              wireMat.color.copy(i === 14 ? cEmerald : cAmber);
-              mat.emissiveIntensity = (i === 14 ? 1.05 : 0.6) + sceneState.dockPulse * w3 * 0.85;
-            }
-
-            // Connect outer AI Apps (Ch 3) & Vault secrets (Ch 2) directly into the Merkle Tree's top leaves (zero globe!)
-            if (i >= 15) {
-              const targetLeafIdx = (i - 15) % 8;
-              const leafPos = shards[targetLeafIdx].position;
-              sPosAttr.setXYZ(i * 2, x, y, z);
-              sPosAttr.setXYZ(i * 2 + 1, leafPos.x, leafPos.y, leafPos.z);
-            } else {
-              sPosAttr.setXYZ(i * 2, 0, 0, 0);
-              sPosAttr.setXYZ(i * 2 + 1, 0, 0, 0);
-            }
-          }
-          sPosAttr.needsUpdate = true;
-          ingAttr.needsUpdate = true;
-
-          // ALWAYS show the 3D Merkle Tree edges across ALL 5 chapters!
-          merkleNormLines.visible = true;
-          merkleBadLines.visible = w1 > 0.02 && sceneState.tamperLerp > 0.01;
-          const treeColor = w4 > 0.45 || ch1Restored ? cEmerald : cAmber;
-          merkleNormMat.color.copy(treeColor);
-          const ch1Factor = w1 > 0.05 ? lerp(1, sceneState.lockBuildLerp, w1) : 1;
-          merkleNormMat.opacity = ch1Factor * (ch1Tampered ? 0.36 : 0.78 + w4 * 0.16 + sceneState.dockPulse * w3 * 0.2);
-          merkleBadMat.opacity = w1 * sceneState.tamperLerp * 0.98;
-
-          const mNormAttr = merkleNormGeo.attributes.position;
-          const mBadAttr = merkleBadGeo.attributes.position;
-          let badCursor = 0;
-          for (let e = 0; e < MERKLE_EDGES.length; e++) {
-            const [aIdx, bIdx] = MERKLE_EDGES[e];
-            const pa = shards[aIdx].position;
-            const pb = shards[bIdx].position;
-            if (ch1Tampered && TAMPER_PATH_EDGES.has(e)) {
-              mNormAttr.setXYZ(e * 2, 0, 0, 0);
-              mNormAttr.setXYZ(e * 2 + 1, 0, 0, 0);
-              mBadAttr.setXYZ(badCursor * 2, pa.x, pa.y, pa.z);
-              mBadAttr.setXYZ(badCursor * 2 + 1, pb.x, pb.y, pb.z);
-              badCursor++;
-            } else {
-              mNormAttr.setXYZ(e * 2, pa.x, pa.y, pa.z);
-              mNormAttr.setXYZ(e * 2 + 1, pb.x, pb.y, pb.z);
-            }
-          }
-          mNormAttr.needsUpdate = true;
-          mBadAttr.needsUpdate = true;
-
-          dustPoints.rotation.y = t * 0.03 + sceneState.scrollSmooth * 0.8;
-          renderer.render(scene, camera);
-        }
-
-        animate();
-      }
-
-      /* ========================
-       * Zero-Dependency 3D Perspective Fallback (offline / airgapped)
-       * ======================== */
-      function bootCanvasFallback() {
-        canvas.setAttribute('data-engine', 'canvas2d-3d-fallback');
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        function resize() {
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          canvas.width = window.innerWidth * dpr;
-          canvas.height = window.innerHeight * dpr;
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        }
-        window.addEventListener('resize', resize);
-        resize();
-
-        let lastTs = performance.now();
-        function frame(now) {
-          requestAnimationFrame(frame);
-          const dt = Math.min(0.05, (now - lastTs) / 1000);
-          lastTs = now;
-          const t = reducedMotion ? 0 : now * 0.001;
-
-          if (animPlaying && realOrigRoot) {
-            animClockMs = (animClockMs + dt * 1000) % LOOP_MS;
-            applyProofStoryboard(animClockMs);
-          }
-
-          sceneState.scrollSmooth = lerp(sceneState.scrollSmooth, sceneState.scrollTarget, Math.min(1, dt * 6.5));
-          sceneState.vaultOpenLerp = lerp(sceneState.vaultOpenLerp, sceneState.vaultUnlocked ? 1 : 0, Math.min(1, dt * 7));
-          sceneState.tamperLerp = lerp(sceneState.tamperLerp, sceneState.tampered ? 1 : 0, Math.min(1, dt * 9));
-
-          const w = window.innerWidth;
-          const h = window.innerHeight;
-          ctx.clearRect(0, 0, w, h);
-
-          const { i0, i1, f, s } = computeChapterWeights(sceneState.scrollSmooth);
-          const isMob = w <= 960;
-          const w0 = Math.max(0, 1 - s);
-          const w1 = Math.max(0, 1 - Math.abs(s - 1));
-          const w2 = Math.max(0, 1 - Math.abs(s - 2));
-          const w3 = Math.max(0, 1 - Math.abs(s - 3));
-          const w4 = Math.max(0, 1 - Math.abs(s - 4));
-          const wChain = Math.max(w0, w4);
-
-          const cxOff = isMob ? [0, 0, 0, 0, 0] : [0, w * 0.24, -w * 0.22, w * 0.22, 0];
-          const cyOff = isMob ? [-h * 0.22, -h * 0.22, -h * 0.18, -h * 0.18, -h * 0.24] : [-h * 0.08, 0, 0, 0, -h * 0.22];
-          const cx = w * 0.5 + lerp(cxOff[i0], cxOff[i1], f);
-          const cy = h * 0.5 + lerp(cyOff[i0], cyOff[i1], f);
-
-          const glowCol = w1 > 0.3 && sceneState.tampered
-            ? 'rgba(248, 113, 113, 0.22)'
-            : (w2 > 0.3 && sceneState.vaultUnlocked) || w4 > 0.4
-              ? 'rgba(74, 222, 128, 0.18)'
-              : 'rgba(247, 153, 27, 0.2)';
-          const grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.min(w, h) * 0.42);
-          grad.addColorStop(0, glowCol);
-          grad.addColorStop(1, 'rgba(18, 15, 14, 0)');
-          ctx.fillStyle = grad;
-          ctx.fillRect(0, 0, w, h);
-
-          const rotY = Math.sin(t * 0.34) * 0.18 + sceneState.mouseX * 0.16;
-          const rotX = sceneState.mouseY * 0.15 + 0.16;
-          const scale = Math.min(w, h) * (wChain > 0.3 ? (isMob ? 0.082 : 0.105) : 0.105);
-
-          function proj(x, y, z) {
-            const x1 = x * Math.cos(rotY) - z * Math.sin(rotY);
-            const z1 = x * Math.sin(rotY) + z * Math.cos(rotY);
-            const y2 = y * Math.cos(rotX) - z1 * Math.sin(rotX);
-            const z2 = y * Math.sin(rotX) + z1 * Math.cos(rotX);
-            const persp = 8 / (8 - z2);
-            return [cx + x1 * scale * persp, cy - y2 * scale * persp, persp];
-          }
-
-          // Continuous 13-block endless BSV blockchain + always-on Merkle Tree in Canvas2D fallback (zero globe!)
-          {
-            const fbY = lerp([-2.05, -2.18, -2.18, -2.18, -2.02][i0], [-2.05, -2.18, -2.18, -2.18, -2.02][i1], f);
-            const fbSc = lerp([0.84, 0.74, 0.74, 0.76, 0.86][i0], [0.84, 0.74, 0.74, 0.76, 0.86][i1], f);
-            const fbAlpha = 0.86;
-            const isEm = w4 > 0.45 || (w1 > 0.35 && (sceneState.proofPhase === 1 || sceneState.proofPhase === 4));
-            const isCh1Bad = w1 > 0.35 && sceneState.tampered;
-            const blkCenters = CHAIN_BLOCK_COORDS.map((c) => proj(c[0] * fbSc, c[1] * fbSc + fbY, c[2] * fbSc));
-            for (let b = 0; b < BLOCK_COUNT - 1; b++) {
-              const fade = Math.max(0.25, 1 - Math.abs((b + 0.5) - CENTER_BLOCK) * 0.12);
-              const linkCol = (isCh1Bad && b >= CENTER_BLOCK) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
-              ctx.strokeStyle = 'rgba(' + linkCol + ', ' + (fbAlpha * fade * 0.85).toFixed(2) + ')';
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.moveTo(blkCenters[b][0], blkCenters[b][1]);
-              ctx.lineTo(blkCenters[b + 1][0], blkCenters[b + 1][1]);
-              ctx.stroke();
-            }
-            for (let b = 0; b < BLOCK_COUNT; b++) {
-              const fade = Math.max(0.25, 1 - Math.abs(b - CENTER_BLOCK) * 0.12);
-              const [bx, by, bp] = blkCenters[b];
-              const sz = 1.3 * fbSc * scale * bp;
-              const colRgb = (isCh1Bad && b >= CENTER_BLOCK) ? '248, 113, 113' : isEm ? '74, 222, 128' : '247, 153, 27';
-              ctx.fillStyle = 'rgba(22, 19, 18, ' + (fbAlpha * fade * 0.78).toFixed(2) + ')';
-              ctx.fillRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
-              ctx.strokeStyle = 'rgba(' + colRgb + ', ' + (fbAlpha * fade).toFixed(2) + ')';
-              ctx.lineWidth = 1.5;
-              ctx.strokeRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
-              ctx.fillStyle = 'rgba(' + colRgb + ', ' + (fbAlpha * fade).toFixed(2) + ')';
-              ctx.font = '600 ' + Math.max(8, Math.round(sz * 0.13)) + 'px "JetBrains Mono", monospace';
-              ctx.textAlign = 'center';
-              ctx.fillText('BSV ' + BLOCK_META[b].height, bx, by - sz * 0.22);
-            }
-          }
-
-          const pts = [];
-          for (let i = 0; i < SHARD_COUNT; i++) {
-            let x = lerp(POSES[i0][i][0], POSES[i1][i][0], f);
-            let y = lerp(POSES[i0][i][1], POSES[i1][i][1], f);
-            let z = lerp(POSES[i0][i][2], POSES[i1][i][2], f);
-            if (w1 > 0.05 && sceneState.tamperLerp > 0.01 && i === 0) {
-              x -= sceneState.tamperLerp * 1.0 * w1;
-              z += sceneState.tamperLerp * 0.9 * w1;
-            }
-            pts.push(proj(x, y, z));
-          }
-
-          // Always render Merkle Tree edges across ALL 5 chapters!
-          for (let e = 0; e < MERKLE_EDGES.length; e++) {
-            const [a, b] = MERKLE_EDGES[e];
-            const isBad = w1 > 0.3 && sceneState.tampered && TAMPER_PATH_EDGES.has(e);
-            const isGreen = w4 > 0.45 || (w1 > 0.3 && !sceneState.tampered);
-            ctx.strokeStyle = isBad
-              ? 'rgba(248, 113, 113, 0.95)'
-              : isGreen
-                ? 'rgba(74, 222, 128, 0.78)'
-                : 'rgba(247, 153, 27, 0.72)';
-            ctx.lineWidth = isBad ? 2.2 : 1.5;
-            ctx.beginPath();
-            ctx.moveTo(pts[a][0], pts[a][1]);
-            ctx.lineTo(pts[b][0], pts[b][1]);
-            ctx.stroke();
-          }
-
-          // Tether Merkle Root (pts[14]) straight down into Block #894,124
-          {
-            const fbY = lerp([-2.05, -2.18, -2.18, -2.18, -2.02][i0], [-2.05, -2.18, -2.18, -2.18, -2.02][i1], f);
-            const blkTop = proj(0, fbY + 0.45, 0);
-            ctx.strokeStyle = (w1 > 0.3 && sceneState.tampered) ? 'rgba(248, 113, 113, 0.9)' : w4 > 0.45 ? 'rgba(74, 222, 128, 0.85)' : 'rgba(247, 153, 27, 0.85)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(pts[14][0], pts[14][1]);
-            ctx.lineTo(blkTop[0], blkTop[1]);
-            ctx.stroke();
-          }
-
-          if (w2 > 0.05) {
-            const vCenter = proj(0, 1.82, 0);
-            ctx.strokeStyle = sceneState.vaultUnlocked
-              ? 'rgba(74, 222, 128, ' + (w2 * 0.72).toFixed(2) + ')'
-              : 'rgba(247, 153, 27, ' + (w2 * 0.72).toFixed(2) + ')';
-            ctx.lineWidth = 1.6;
-            [0.75, 1.05, 1.35].forEach((r, idx) => {
-              const rr = r * (1 + sceneState.vaultOpenLerp * 0.4) * scale;
-              ctx.beginPath();
-              ctx.ellipse(vCenter[0], vCenter[1], rr, rr * (0.45 + idx * 0.16), t * (0.4 + idx * 0.2), 0, Math.PI * 2);
-              ctx.stroke();
-            });
-          }
-
-          if (w3 > 0.05) {
-            ctx.strokeStyle = 'rgba(247, 153, 27, ' + (w3 * 0.55).toFixed(2) + ')';
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            for (let i = 15; i < SHARD_COUNT; i++) {
-              const leaf = pts[(i - 15) % 8];
-              ctx.moveTo(pts[i][0], pts[i][1]);
-              ctx.lineTo(leaf[0], leaf[1]);
-            }
-            ctx.stroke();
-          }
-
-          for (let i = 0; i < SHARD_COUNT; i++) {
-            const [px, py, persp] = pts[i];
-            const isBad = w1 > 0.25 && sceneState.tampered && TAMPER_PATH_NODES.has(i);
-            const isGreen = i === 14 || (w2 > 0.25 && sceneState.vaultUnlocked && i >= 15 && i < 18) || w4 > 0.35;
-            ctx.fillStyle = isBad ? '#f87171' : isGreen ? '#4ade80' : '#f7991b';
-            ctx.beginPath();
-            ctx.arc(px, py, Math.max(3, (i === 14 ? 7 : 5) * persp), 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        requestAnimationFrame(frame);
-      }
-
-      bootThreeScene().catch(() => {
-        bootCanvasFallback();
-      });
+        privLocal.addEventListener('click', function () { setPriv('local'); });
+        privShared.addEventListener('click', function () { setPriv('shared'); });
+      })();
     </script>
   </body>
 </html>

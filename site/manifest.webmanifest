@@ -2,7 +2,7 @@
   "name": "Nektar",
   "short_name": "Nektar",
   "description": "Private memory and verifiable execution traces across all your AI apps, anchored on BSV.",
-  "start_url": "/verify/",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#161413",
   "theme_color": "#f7991b",

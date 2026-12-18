@@ -1,7 +1,7 @@
 # OpenTofu IaC — Hetzner Cloud DNS Zone for `nektar.run`
 #
 # Single source of truth for every hostname served by Caddyfile.hetzner and Caddyfile.gcp:
-#   Hetzner EU Primary: nektar.run, www.nektar.run, verify.nektar.run, overlay.nektar.run, testnet.nektar.run
+#   Hetzner EU Primary: nektar.run, www.nektar.run, overlay.nektar.run, testnet.nektar.run
 #   GCP Replica:        overlay2.nektar.run, testnet2.nektar.run
 #
 # Uses the native `hcloud_zone` and `hcloud_zone_rrset` resources built into the official
@@ -178,9 +178,8 @@ locals {
 
   # Must match every site block in deploy/iac/templates/Caddyfile.hetzner
   hetzner_a_hosts = {
-    "@"       = "Hetzner EU Primary — nektar.run static site, WASM verifier & Agent API/MCP"
+    "@"       = "Hetzner EU Primary — nektar.run static site & Agent API/MCP"
     "www"     = "Hetzner EU Primary — permanent redirect to https://nektar.run"
-    "verify"  = "Hetzner EU Primary — permanent redirect to https://nektar.run/verify"
     "overlay" = "Hetzner EU Primary — Mainnet Bare-Origin LightBSV Overlay Hub"
     "testnet" = "Hetzner EU Primary — Testnet Overlay Hub & Starter-Fuel Faucet"
   }

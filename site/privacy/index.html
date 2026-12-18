@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=9" />
+    <link rel="stylesheet" href="/site.css?v=10" />
   </head>
   <body>
     <header class="site-header solid">
@@ -19,7 +19,6 @@
         <a class="brand" href="/"><img src="/logo.svg?v=2" alt="" /><span>nektar</span></a>
         <nav class="top-nav" aria-label="Primary">
           <a href="/docs">Docs</a>
-          <a href="/verify">Verify</a>
           <a href="/terms">Terms</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
         </nav>
@@ -27,8 +26,7 @@
       </div>
       <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
         <a href="/">Home</a>
-        <a href="/docs">Docs &amp; Commands</a>
-        <a href="/verify">Verify a Receipt</a>
+        <a href="/docs">Docs</a>
         <a href="/terms">Terms</a>
         <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -42,10 +40,10 @@
         This policy explains what information is processed on <code>nektar.run</code> and when you operate local Nektar daemons or connect to LightBSV Hubs.
       </p>
 
-      <h2>1. Website &amp; Offline WASM Verifier (nektar.run)</h2>
+      <h2>1. Static Website (nektar.run)</h2>
       <ul>
-        <li><code>nektar.run</code> serves static documentation and the browser-local <code>verifycore.wasm</code> receipt verifier without third-party advertising trackers or marketing cookies.</li>
-        <li>Receipts (<code>.receipt.json</code>) and signed Law Book archives (<code>.zip</code>) dropped onto <code>nektar.run/verify</code> are verified 100% locally inside your browser Web Worker — zero file bytes are uploaded to any server.</li>
+        <li><code>nektar.run</code> serves static documentation and install scripts without third-party advertising trackers or marketing cookies.</li>
+        <li>Receipt (<code>.receipt.json</code>) and signed archive (<code>.zip</code>) verification runs 100% locally via the offline CLI (<code>nektar verify</code> / <code>nektar-memory verify</code>) or standalone offline <code>.proof.html</code> files — zero file bytes are uploaded to any server.</li>
         <li>Reverse-proxy access logs on <code>nektar.run</code> and <code>overlay.nektar.run</code> are configured with <code>output discard</code> by default.</li>
       </ul>
 
@@ -73,7 +71,6 @@
         <div class="footer-links">
           <a href="/">Home</a>
           <a href="/docs">Docs</a>
-          <a href="/verify">Verify</a>
           <a href="/terms">Terms</a>
         </div>
       </div>

@@ -35,23 +35,6 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-
-      - name: build browser receipt verifier (internal/verifycore -> js/wasm, lite + full)
-        run: |
-          set -euo pipefail
-          GOOS=js GOARCH=wasm go build -trimpath -tags nektar_lite -ldflags="-s -w" -o site/verify/verifycore.wasm ./cmd/verifywasm
-          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o site/verify/verifycore-full.wasm ./cmd/verifywasm
-          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" site/verify/wasm_exec.js
-          node site/verify/verify.check.mjs "$PWD/site/verify/wasm_exec.js" site/verify/verifycore.wasm site/verify/sample.receipt.json
-          node site/verify/verify.check.mjs "$PWD/site/verify/wasm_exec.js" site/verify/verifycore-full.wasm site/verify/sample.receipt.json
-          node site/verify/size-budget.mjs --write-precompressed site/verify/verifycore.wasm site/verify/verifycore-full.wasm
-
       - name: verify CI & fetch reproducible static binary (nektar-linux-amd64.tar.gz)
         id: resolve
         env:
@@ -161,9 +144,9 @@ jobs:
             trap 'rm -rf "$WORK" /tmp/hetzner-payload.tar.gz' EXIT
             tar -xzf /tmp/hetzner-payload.tar.gz -C "$WORK"
 
-            # 1. Sync static site/ + installers -> /var/www/nektar
+            # 1. Sync static site/ + installers -> /var/www/nektar (purge removed routes)
             mkdir -p /var/www/nektar
-            rm -f /var/www/nektar/privacy.html /var/www/nektar/terms.html
+            rm -rf /var/www/nektar/verify /var/www/nektar/vendor /var/www/nektar/story.css /var/www/nektar/privacy.html /var/www/nektar/terms.html
             cp -r "$WORK/site/." /var/www/nektar/
             echo "Synced site/ + installers -> /var/www/nektar"
 

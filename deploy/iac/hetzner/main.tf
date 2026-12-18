@@ -311,7 +311,7 @@ resource "hcloud_volume_attachment" "nektar_data_attach" {
 
 output "overlay1_ipv4" {
   value       = hcloud_primary_ip.ipv4.ip_address
-  description = "Hetzner primary IPv4 (consumed by deploy/iac/dns for nektar.run, www, verify, overlay, and testnet)"
+  description = "Hetzner primary IPv4 (consumed by deploy/iac/dns for nektar.run, www, overlay, and testnet)"
 }
 
 output "overlay1_ipv6" {

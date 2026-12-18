@@ -3,12 +3,11 @@
 **Every important agent task automatically becomes a verifiable, reusable memory — paired with hard safety rules anyone can verify offline.**
 
 Nektar runs locally as two focused Go binaries with **zero cloud database**, **zero wallet setup**, and **zero LLM calls** inside the verification engine:
-- **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory):** Automatic work-proof memory for **Claude Code, Cursor, Codex, OpenBot, Hermes, and Gemini** — captures research, file edits, passing tests, and verified fixes without manual *"please save"*, previews *"Shared vs. Private"* with automatic secret protection, and creates 1-click **Proof Cards** anyone can check in their browser without an account.
-- **`nektar` (this repo):** Deterministic rule engine, fail-closed tool call blocker (`nektar gate`), spend caps, and standalone `.receipt.json` proofs (`nektar verify -share-link`). See [CHANGELOG.md](CHANGELOG.md) for release notes.
+- **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory):** Automatic work-proof memory for **Claude Code, Cursor, Codex, OpenBot, Hermes, and Gemini** — captures research, file edits, passing tests, and verified fixes without manual *"please save"*, previews *"Shared vs. Private"* with automatic secret protection, and exports standalone offline **Proof Cards** (`.proof.html` / `.zip`).
+- **`nektar` (this repo):** Deterministic rule engine, fail-closed tool call blocker (`nektar gate`), spend caps, and standalone `.receipt.json` proofs (`nektar verify`). See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 <p align="center">
   <a href="https://nektar.run"><strong>nektar.run</strong></a> &middot;
-  <a href="https://nektar.run/verify?sample=1"><strong>Live Proof Card</strong></a> &middot;
   <a href="https://nektar.run/docs"><strong>Docs</strong></a> &middot;
   <a href="https://nektar.run/llms.txt"><strong>llms.txt (For AI Agents)</strong></a> &middot;
   <a href="https://github.com/kryptokrates/nektar-memory"><strong>nektar-memory</strong></a> &middot;
@@ -74,10 +73,10 @@ nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("ag
 # 2. Add a deterministic allow rule (base-level prohibitions can never be bypassed)
 nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 
-# 3. Check an action, save a standalone receipt, and print a 1-click Proof Card link
-nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json -share-link
+# 3. Check an action and save a standalone receipt
+nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 
-# 4. Verify offline in terminal or at https://nektar.run/verify (no account, nothing uploaded)
+# 4. Verify 100% offline in your terminal (no account, nothing uploaded)
 nektar verify verdict.receipt.json
 ```
 
@@ -120,7 +119,7 @@ nektar verify verdict.receipt.json
 ### 3-Repo Pure-Go Stack (Zero CGO)
 - **[`nektar-core`](https://github.com/kryptokrates/nektar-core):** Shared pure-Go verifiable substrate (`store`, `wallet`, `lattice`, `memrepo`, `ilangcore`, `contracts`, `chain`, `archive`, `hub`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
 - **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory):** Automatic work-proof Markdown memory daemon, secret-safe Share Preview & Proof Card exporter, 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), and zero-config IDE hooks.
-- **`nektar` (this repo):** Formal Robot Judge grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246), using one canonical Google Mangle engine (`codeberg.org/TauCeti/mangle-go`) compiled identically into CLI, server, and `site/verify/verifycore.wasm`.
+- **`nektar` (this repo):** Formal Robot Judge grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246), using one canonical Google Mangle engine (`codeberg.org/TauCeti/mangle-go`) compiled identically into CLI and server.
 
 ### Build & Verification Commands
 ```sh
@@ -137,7 +136,7 @@ go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .
 | Guide | What it covers |
 |---|---|
 | [examples/two-agents-60s](examples/two-agents-60s/README.md) &middot; [examples/gate-60s](examples/gate-60s/README.md) &middot; [examples/vault-1000sat](examples/vault-1000sat/README.md) &middot; [examples/proofgated-api](examples/proofgated-api) &middot; [examples/community-md-pool](examples/community-md-pool/README.md) | 60-second runnable demos for two-agent verified handoffs, tool blocking, spend vaults, proof-gated APIs, and anti-poisoning `.md` pools. |
-| [nektar.run/docs](https://nektar.run/docs) &middot; [nektar.run/verify](https://nektar.run/verify) &middot; [nektar.run/llm.txt](https://nektar.run/llm.txt) | Plain-English web docs, 1-click offline Proof Card verifier, and complete agent manual. |
+| [nektar.run/docs](https://nektar.run/docs) &middot; [nektar.run/llm.txt](https://nektar.run/llm.txt) | Plain-English web docs and complete agent manual. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) &middot; [docs/PROOFS.md](docs/PROOFS.md) &middot; [docs/OPERATIONS.md](docs/OPERATIONS.md) | Deep-dive architecture, cryptographic proofs, and production operations. |
 | [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) &middot; [SECURITY.md](SECURITY.md) | Threat model, key custody boundaries, and security reporting. |
 

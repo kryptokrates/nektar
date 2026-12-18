@@ -8,7 +8,7 @@
 >    **What would you like to do with Nektar first?**
 >    1. **Auto-connect Claude Code, Cursor, Codex, OpenBot & Obsidian (`nektar-memory setup`)** — Turn every important agent task automatically into a verifiable, reusable memory (with `> [!LOCK]` privacy and `<20 ms` hooks).
 >    2. **Run the 60-second two-agent live demo (`nektar-memory demo` / `examples/two-agents-60s`)** — Watch Agent A solve & verify a bug, see the *Shared vs. Private* secret preview, watch Agent B reuse it in ~12 ms, and open a 1-click offline Proof Card.
->    3. **Share a secret-safe 1-click Proof Card (`nektar-memory share`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys), then mint a zero-upload `nektar.run/verify#archive=...` link.
+>    3. **Share a secret-safe offline Proof Card (`nektar-memory share`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys), then export a standalone `.proof.html` or signed `.zip` archive.
 >    4. **Set hard AI safety rules & block dangerous tool calls (`nektar gate`)** — Intercept risky shell commands and file edits before they run (fail-closed) with standalone `.receipt.json` proofs.
 >    5. **Cap AI spending with a 2-of-2 Spend Vault** — Enforce per-tx and daily limits with human approval for exceptions.
 >    6. **Check health, verify a Proof Card, or host a Hub** — Run diagnostics (`nektar doctor`), verify an existing Proof Card or `nektarr1.*` receipt, or deploy your own Hub.
@@ -103,13 +103,13 @@ nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("ag
 # 2. Add a deterministic allow/deny rule
 nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 
-# 3. Check an action, export a standalone receipt, and print a 1-click browser Proof Card link
-nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json -share-link
+# 3. Check an action and export a standalone receipt
+nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 
-# 4. Verify offline in CLI or at https://nektar.run/verify (no account, nothing is uploaded)
+# 4. Verify offline in CLI (no account, nothing is uploaded)
 # Always verify the standalone .receipt.json file in isolated --data-dir workspaces
 # (amber = cryptographically valid unanchored draft; pass -anchor or wait for the 20s Hub batch for green SPV).
-nektar verify verdict.receipt.json -share-link
+nektar verify verdict.receipt.json
 
 # 5. Export a full readable signed .zip snapshot for independent offline audit
 nektar ledger export -shard finance -out finance-lawbook.zip
@@ -218,7 +218,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 ### Repository Map (Zero-CGO Pure Go)
 - **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
 - **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted Markdown memory daemon, CLI (`watch`, `sync`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
-- **`github.com/kryptokrates/nektar`:** Headless Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/automaton`, `internal/vault`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`), standalone browser verifier `verifycore.wasm`, and OpenTofu Hub IaC (`deploy/iac/`).
+- **`github.com/kryptokrates/nektar`:** Headless Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/automaton`, `internal/vault`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`) and OpenTofu Hub IaC (`deploy/iac/`).
 
 ### Plain-English to Protocol Mapping
 - **Rule Book** -> `Law Book` (`nektar-core/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
@@ -228,6 +228,6 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 - **Spend Vault** -> 2-of-2 BSV Spend Vault enforcing Mangle `can_spend_sats(...)`, signed `BRC-181` (`brc-181/agent-policy/1`) bounds, single external P2PKH output + `maxFeeSats` + dust floor + `0x41` sighash, Attended `ESCALATE`, and `BRC-326` uncertain-delivery reconciliation.
 - **Secret Door** -> Ciphertext-only `bsecret://` vaults + `borg` device halls with 256-bit `RevocationSMTRoot`, governed by zero-trusted-boolean Judge `POST /v1/doors/adjudicate` + `BRC-100` owner-signed `::PROGRESS` + monotonic `handoff_seq`.
 - **Free timestamping** -> 0-sat `BRC-104` Sponsored Notarization (`POST /v1/notarize/root`, 32-byte root only) with automatic multi-hub failover and post-mining BUMP settlement upgrade (`UpgradeHubProofBEEF`).
-- **Offline checker** -> Single canonical `mangle-go` + SPV engine in `internal/verifycore`, compiled identically into CLI, server, and `site/verify/verifycore.wasm` (5.30 MiB Brotli, zero SQLite).
+- **Offline checker** -> Single canonical `mangle-go` + SPV engine in `internal/verifycore`, compiled identically into CLI and server (zero SQLite).
 - **Safe output compiler** -> `internal/render` zero-reflect Output-as-a-Compiler with hash-committed templates and strict negation/numeric injection guards.
 - **On-chain covenants & optional store** -> Rúnar Bitcoin Script covenants (`NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`), `BRC-179` build-pinned capability manifests, `BRC-369` + `BRC-105` HTTP 402 Formal Store, `NKTBAK02` AES-256-GCM backups, and RFC 6962 L80 `blogs`.

@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=9" />
+    <link rel="stylesheet" href="/site.css?v=10" />
   </head>
   <body>
     <header class="site-header solid">
@@ -30,7 +30,6 @@
         </a>
         <nav class="top-nav" aria-label="Primary">
           <a class="on" href="/docs">Docs</a>
-          <a href="/verify">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
           <a class="nav-cta" href="/">Install</a>
         </nav>
@@ -38,7 +37,6 @@
       </div>
       <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
         <a href="/">Home</a>
-        <a href="/verify">Verify a Receipt</a>
         <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
         <a href="/">Install</a>
       </nav>
@@ -312,9 +310,9 @@ nektar vault decide -id &lt;ID&gt; -decision approve</pre>
             <button type="button" class="copy-mini" data-copy="nektar vault escalations">Copy</button>
           </div>
 
-          <h3 id="verify-offline">Verify Proof Cards &amp; receipts offline</h3>
+          <h3 id="verify-offline">Verify receipts and archives offline</h3>
           <p>
-            Share a 1-click Proof Card URL (<code>nektar-memory share</code> or <code>nektar adjudicate ... -share-link</code> / <code>nektar verify verdict.receipt.json -share-link</code>), a <code>.receipt.json</code> file, or a signed <code>.zip</code> archive with any teammate or auditor. They can verify it 100% locally in their browser (DE/EN, no account, nothing uploaded) at <a class="inline-link" href="/verify?sample=1">nektar.run/verify</a> or offline with <code>nektar verify</code>.
+            Share a standalone offline Proof Card (<code>nektar-memory share -out work.proof.html</code>), a <code>.receipt.json</code> file, or a signed <code>.zip</code> archive with any teammate or auditor. They can verify it 100% locally offline with <code>nektar verify</code> or <code>nektar-memory verify</code> without an account or network upload.
           </p>
 
           <div class="callout">
@@ -424,7 +422,7 @@ nektar doctor --mainnet --hub</pre>
               <tr><td><strong>Spend vault</strong></td><td>2-of-2 Spend Vault (<code>BRC-181</code>, <code>BRC-326</code>)</td><td>Wallet vault requiring signatures from both the agent and your Rule Engine, with human approval for exceptions.</td></tr>
               <tr><td><strong>Secret door</strong></td><td><code>bsecret://</code>, <code>borg</code></td><td>Encrypted credential store that unlocks a secret in memory only when your signed task handoff permits it.</td></tr>
               <tr><td><strong>Free timestamping</strong></td><td>0-sat <code>BRC-104</code> Sponsored Notarization</td><td>Sends only a 32-byte Merkle root to public Hubs to anchor changes on BSV with zero wallet setup.</td></tr>
-              <tr><td><strong>Offline checker</strong></td><td><code>verifycore.wasm</code>, <code>mangle-go</code></td><td>Single Go verification engine compiled identically into the CLI, server, and browser verifier.</td></tr>
+              <tr><td><strong>Offline checker</strong></td><td><code>internal/verifycore</code>, <code>mangle-go</code></td><td>Single Go verification engine compiled identically into the CLI and local server.</td></tr>
             </tbody>
           </table>
         </section>
@@ -451,7 +449,6 @@ nektar doctor --mainnet --hub</pre>
         <span>nektar · nektar-memory · local Markdown memory and verifiable AI rules</span>
         <div class="footer-links">
           <a href="/">Home</a>
-          <a href="/verify">Verify</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
           <a href="/llm.txt">llm.txt</a>
           <a href="/llms.txt">llms.txt</a>

@@ -100,7 +100,7 @@ ssh nektarops@<overlay2_ipv4> 'sudo systemctl start nektar-overlay2'
 
 ## 3. Provision Hetzner Cloud DNS (`deploy/iac/dns/`)
 
-`deploy/iac/dns/main.tf` uses the native `hcloud_zone` and `hcloud_zone_rrset` resources built into `hetznercloud/hcloud` (>= 1.54.0) — the same `HCLOUD_TOKEN` as Hetzner compute, zero extra DNS vendor — and keeps every hostname in `Caddyfile.hetzner` and `Caddyfile.gcp` (`nektar.run`, `www`, `verify`, `overlay`, `overlay2`, `testnet`, `testnet2`) strictly in sync (enforced by CI).
+`deploy/iac/dns/main.tf` uses the native `hcloud_zone` and `hcloud_zone_rrset` resources built into `hetznercloud/hcloud` (>= 1.54.0) — the same `HCLOUD_TOKEN` as Hetzner compute, zero extra DNS vendor — and keeps every hostname in `Caddyfile.hetzner` and `Caddyfile.gcp` (`nektar.run`, `www`, `overlay`, `overlay2`, `testnet`, `testnet2`) strictly in sync (enforced by CI).
 
 ### Option A — Explicit IPs (works immediately for existing VMs)
 
@@ -130,11 +130,11 @@ tofu apply \
    ```
 3. Verify Hetzner answers every hostname directly against one of those nameservers before changing registrar NS:
    ```bash
-   for h in nektar.run www.nektar.run verify.nektar.run overlay.nektar.run overlay2.nektar.run testnet.nektar.run testnet2.nektar.run; do
+   for h in nektar.run www.nektar.run overlay.nektar.run overlay2.nektar.run testnet.nektar.run testnet2.nektar.run; do
      dig +short @"$(tofu output -json assigned_nameservers | jq -r '.[0]')" "$h" A
    done
    ```
-4. Replace the GoDaddy nameservers (`ns57/ns58.domaincontrol.com`) for `nektar.run` with the exact `assigned_nameservers` list. Caddy will automatically obtain TLS certificates for `verify.nektar.run` on the first HTTPS hit once propagation completes.
+4. Replace the GoDaddy nameservers (`ns57/ns58.domaincontrol.com`) for `nektar.run` with the exact `assigned_nameservers` list. Caddy will automatically obtain TLS certificates on the first HTTPS hit once propagation completes.
 
 ## 4. Continuous Rollouts & Instant Rollback
 

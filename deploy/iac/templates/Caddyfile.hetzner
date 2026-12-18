@@ -11,7 +11,7 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "SAMEORIGIN"
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; media-src 'self'; connect-src 'self' https:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; media-src 'self'; connect-src 'self' https:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 		-Server
 	}
 }
@@ -38,11 +38,6 @@
 www.nektar.run {
 	import security_headers
 	redir https://nektar.run{uri} permanent
-}
-
-verify.nektar.run {
-	import security_headers
-	redir https://nektar.run/verify{uri} permanent
 }
 
 nektar.run {
@@ -85,21 +80,6 @@ nektar.run {
 		header Content-Type "text/plain; charset=utf-8"
 		header Cache-Control "no-cache"
 		file_server
-	}
-	@verify_wasm_ui {
-		path /verify /verify/ /verify/*.js /verify/*.wasm /verify/*.json
-		not query token=*
-	}
-	handle @verify_wasm_ui {
-		root * /var/www/nektar
-		try_files {path} {path}/index.html
-		encode zstd gzip
-		file_server {
-			precompressed br gzip
-		}
-	}
-	handle /verify* {
-		reverse_proxy 127.0.0.1:18430
 	}
 	handle /card {
 		reverse_proxy 127.0.0.1:18430

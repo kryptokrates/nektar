@@ -9,7 +9,7 @@
   - 1-command auto setup (Claude Code, Cursor, Codex, OpenBot, Gemini): `nektar-memory setup`
   - 60-second two-agent live demo: `nektar-memory demo`
   - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-hermes --enable`
-  - Secret-safe sharing & 1-click Proof Card: `nektar-memory share` (auto-scrubs secrets, keeps `> [!LOCK]` blocks local, outputs a zero-upload `https://nektar.run/verify#archive=...` link).
+  - Secret-safe sharing & offline Proof Card: `nektar-memory share -out work.proof.html` (auto-scrubs secrets, keeps `> [!LOCK]` blocks local, outputs a signed `.zip` archive or standalone offline `.proof.html`).
 - **Want hard AI safety rules, tool blockers, 2-of-2 spend limits, or offline verdict receipts?**
   Use **`nektar`** — https://github.com/kryptokrates/nektar
   - macOS / Linux: `curl -fsSL https://nektar.run/install.sh | sh`
@@ -31,7 +31,7 @@
 - [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Plain-English playbooks, full CLI/MCP/REST reference, Hub Operator guide, and technical glossary
 - [Full Mirror (llms-full.txt)](https://nektar.run/llms-full.txt): Byte-identical mirror of `llm.txt`
 - [Plain-English Help & Docs](https://nektar.run/docs): Obsidian-style guides and searchable (`Ctrl+K`) command reference
-- [Offline Browser Verifier](https://nektar.run/verify): Drop any `.receipt.json` or signed `.zip` archive to verify 100% locally in your browser (nothing is uploaded)
+- Offline verification runs locally via `nektar verify` / `nektar-memory verify` (nothing is uploaded).
 
 ## Honesty Rule
 

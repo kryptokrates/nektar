@@ -123,15 +123,6 @@ jobs:
           /tmp/nektar-linux rule -network memory -data-dir "$smoke_dir" -ledger finance 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
           /tmp/nektar-linux adjudicate -network memory -data-dir "$smoke_dir" -ledger finance -o "$smoke_dir/verdict.receipt.json" 'can_spend("agent-1", "eur", 4500)'
           /tmp/nektar-linux verify "$smoke_dir/verdict.receipt.json" --offline-structural | grep -qiE 'GREEN|VERIFIED|PROVEN'
-          # Browser verifier: compile single canonical mangle-go internal/verifycore to js/wasm (-tags nektar_lite + full)
-          # and check both against the fresh Robot Judge verdict + committed site sample (1-char edits must fail).
-          GOOS=js GOARCH=wasm go build -trimpath -tags nektar_lite -ldflags="-s -w" -o /tmp/verifycore.wasm ./cmd/verifywasm
-          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o /tmp/verifycore-full.wasm ./cmd/verifywasm
-          wasm_exec="$(go env GOROOT)/lib/wasm/wasm_exec.js"
-          node site/verify/verify.check.mjs "$wasm_exec" /tmp/verifycore.wasm "$smoke_dir/verdict.receipt.json" site/verify/sample.receipt.json
-          node site/verify/verify.check.mjs "$wasm_exec" /tmp/verifycore-full.wasm "$smoke_dir/verdict.receipt.json" site/verify/sample.receipt.json
-          # Hard size limit (fails the build with a ::error tooltip explaining what to do).
-          node site/verify/size-budget.mjs /tmp/verifycore.wasm /tmp/verifycore-full.wasm
           size_bytes="$(stat -c%s /tmp/nektar-linux)"
           max_bytes=$((120 * 1024 * 1024))
           size_mib="$(awk "BEGIN { printf \"%.2f\", $size_bytes / 1048576 }")"
@@ -240,7 +231,11 @@ jobs:
             exit 1
           fi
           if git grep -n -E '(href="[^"#?]*\.html|<loc>https://nektar\.run/[^<]*\.html)' -- site/; then
-            echo "ERROR: .html extension found in site/ links or sitemap — use clean URIs (/docs, /verify, /privacy, /terms)"
+            echo "ERROR: .html extension found in site/ links or sitemap — use clean URIs (/docs, /privacy, /terms)"
+            exit 1
+          fi
+          if git grep -n -E '(href="/verify|https://nektar\.run/verify)' -- site/; then
+            echo "ERROR: removed /verify URI reference found in site/"
             exit 1
           fi
           if git grep -n -E '(SOVEREIGN-INTERNET|nektar-article|JOIN-AGENT|JOIN-TESTNET|JOIN-MAINNET|COLD-START|MANUAL-CLAUDE|MANUAL-CODEX|MANUAL-HERMES|PAPER-COMPLIANCE|DEMO\.md|RESEARCH\.md|memories\.html|capsules\.html|boxes\.html|operate\.html|dock\.html)' -- README.md AGENTS.md docs/ site/; then

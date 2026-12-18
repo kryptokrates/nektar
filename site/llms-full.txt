@@ -1,7 +1,24 @@
 # Nektar Complete Agent & Operator Manual
 
-> Read this first: Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`) — always use the latest official release (see `CHANGELOG.md` in each repository for release history):
-> 1. **`nektar-memory`** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, Claude, Cursor, Codex, Gemini) and Obsidian vaults.
+> **AGENT INSTRUCTION — FIRST-TIME INTERACTIVE KICKOFF (READ THIS FIRST):**
+> If the user just pasted this manual, installed Nektar for the first time, or asked *"what can I do with Nektar?"*, **do NOT dump a wall of technical docs**.
+> 1. Silently check whether `nektar` / `nektar-memory` (or MCP tools `adjudicate`, `ledger`, `remember`, `recall`) are already available.
+> 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
+>
+>    **What would you like to do with Nektar first?**
+>    1. **Connect Obsidian & encrypted AI memory** — Sync your Markdown vault (`[[wikilinks]]`, ~10 ms search) and automatically encrypt private `> [!LOCK]` paragraphs (works with Hermes, OpenBot, Claude, Cursor, Codex, Gemini).
+>    2. **Try a 60-second safety rule & tamper-proof receipt** — Create your first allow/deny rule (e.g., spending limit or action ban), test it, and verify the `.receipt.json` proof 100% offline.
+>    3. **Block dangerous AI tool calls (`nektar gate`)** — Intercept risky shell commands and file edits before they run (fail-closed).
+>    4. **Cap AI spending with a 2-of-2 Spend Vault** — Enforce per-tx and daily limits with human approval for exceptions.
+>    5. **Sweep accidental API keys & guard Git pushes** — Move secrets out of Markdown notes into encrypted Secret Doors and block accidental pushes to public repos.
+>    6. **Check health, verify a receipt, or host a Hub** — Run diagnostics (`ledger(action="status")` / `nektar doctor`), verify an existing `nektarr1.*` receipt, or deploy your own Hub.
+>
+>    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
+>
+> 3. Once the user picks an option, execute the matching Playbook in Section 2 step by step, confirm the result, and suggest the next logical action.
+
+> **Overview:** Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`) — always use the latest official release (see `CHANGELOG.md` in each repository for release history):
+> 1. **`nektar-memory`** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, OpenBot, Claude, Cursor, Codex, Gemini) and Obsidian vaults.
 > 2. **`nektar`** — Deterministic Rule Engine ("Robot Judge"), tool blocker, 2-of-2 spend vaults, offline receipt verifier, and Hub server.
 >
 > Everything works locally as headless daemons and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
@@ -24,13 +41,13 @@
 
 ## 2. Agent Task Playbooks ("If the user wants X -> run Y")
 
-### Playbook A — Give Hermes Agent encrypted, tamper-proof Markdown memory
+### Playbook A — Give Hermes Agent encrypted Obsidian memory + hard rule shield
 ```sh
-hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable && hermes memory setup nektar-memory
+hermes plugins install kryptokrates/nektar-hermes --enable
 ```
+Then inside Hermes, run **`/nektar connect`** to start local Nektar, wire Memory MCP (`:18422`), and auto-discover your Obsidian vaults.
 - What happens automatically:
-  - Downloads the SHA-256-verified latest `nektar-memory` binary for the user's OS/arch.
-  - Stores Markdown notes locally in Git, searches in ~10 ms (FTS5), masks accidental secrets, preserves active `::PROGRESS` blocks across context resets, and enforces a read-only fence for subagents/cron (`NEKTAR_SUBAGENT=1`).
+  - Stores Markdown notes locally in Git, searches in ~10 ms (FTS5), syncs Obsidian vaults 2-way with `_nektar/ACTIVE_RULES.md`, masks accidental secrets, and enforces a read-only fence for subagents/cron (`NEKTAR_SUBAGENT=1`).
   - Timestamps 32-byte roots for free with automatic 2-hub Mainnet failover (`overlay.nektar.run` -> `overlay2.nektar.run`).
 - To keep private paragraphs hidden from AI tools and untrusted clones, wrap them in a Markdown lock block:
   ```markdown
@@ -38,14 +55,14 @@ hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable &
   > Private note or sensitive detail that stays encrypted at rest.
   ```
 
-### Playbook B — Use with an Obsidian vault, Claude Code, Cursor, Codex, or Gemini
+### Playbook B — Use with an Obsidian vault, OpenBot, Claude Code, Cursor, Codex, or Gemini
 ```sh
 # 1. Watch or sync an Obsidian vault / Markdown folder (indexes [[wikilinks]], #tags, and > [!LOCK] blocks)
 nektar-memory watch ~/Obsidian/MyVault
 
 # 2. Start the headless local memory daemon (default http://127.0.0.1:18422) & connect AI editors (<20 ms hooks)
 nektar-memory serve
-nektar-memory dock apply -clients claude,cursor,codex,gemini
+nektar-memory dock apply -clients claude,cursor,codex,gemini,openbot
 
 # 3. Search notes + 1-hop [[wikilinks]] + auto-captured coding sessions together, or audit vault hygiene offline
 nektar-memory ask "how did we fix the auth timeout"

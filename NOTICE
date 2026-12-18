@@ -13,5 +13,4 @@ implements a mechanism claimed by nChain's US 12,730,827 B2 patent (granted
 its patent portfolio on BSV (including its testnets), revocable for
 non-BSV use. nektar is BSV-only by construction.
 
-Third-party Go and UI dependencies are declared in go.mod and ui/package.json
-with their own licences.
+Third-party Go dependencies are declared in go.mod with their own licences.

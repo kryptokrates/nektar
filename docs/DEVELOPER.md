@@ -30,7 +30,7 @@ Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar v0.2
 | `internal/memory` | Unified `NektarMemory` domain service (`Remember`, `Forget`, `AnchorShard`, `Recall`, `Prove`, `GroundedAnswer`, `VerifyReceipt`, Memory Repo CRUD) |
 | `internal/market` | Opt-in manual Space archive trading (`--enable-market`), deterministic offer ranking, operator spending policy, atomic BRC-29 + BRC-369 disclosures over single-SQLite WAL |
 | `internal/hub` | Embedded LightBSV Go Overlay Hub (`go-overlay-services`, `bfinger`, `bbox`, `blogs`, `borg`, `bsecret`, `bstore`, SSE `/events`, GASP sync) |
-| `internal/server` | Official `modelcontextprotocol/go-sdk` stdio + HTTP `/mcp` (5-tool `memory` default; 8-tool `agent` with `--enable-market`), REST API, BRC-105/402 paywall, embedded Svelte 5 dashboard |
+| `internal/server` | Official `modelcontextprotocol/go-sdk` stdio + HTTP `/mcp`, headless REST API, and BRC-105/402 paywall |
 
 ## Common commands
 
@@ -38,4 +38,3 @@ Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar v0.2
 - **Vet & test:** `go vet ./... && go test -race ./...`
 - **Lint:** `golangci-lint run ./...`
 - **Recompile Rúnar covenants:** `cd contracts && go run ./cmd/compile`
-- **Rebuild embedded UI:** `cd ui && npm install && npm run build` (sync `ui/dist/` → `internal/server/ui_dist/`)

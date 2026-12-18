@@ -68,14 +68,7 @@ Formula source: [packaging/homebrew/nektar.rb](../packaging/homebrew/nektar.rb).
 ```bash
 git clone https://github.com/kryptokrates/nektar.git
 cd nektar
-go build -o nektar ./cmd/nektar
+CGO_ENABLED=0 go build -o nektar ./cmd/nektar
 go vet ./... && go test -race ./...
 ./nektar serve
-```
-
-Rebuild the embedded Svelte 5 Dashboard UI:
-
-```bash
-cd ui && npm install && npm run build
-# Sync ui/dist/ -> internal/server/ui_dist/ before rebuilding the Go binary
 ```

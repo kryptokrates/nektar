@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -261,53 +260,16 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	st, _, _ = node.doRaw(t, ctx, http.MethodPost, "/v1/adjudicate", oversize, node.opHeaders())
 	require.True(t, st == http.StatusRequestEntityTooLarge || st == http.StatusBadRequest, "oversize >8MiB body must be rejected, got %d", st)
 
-	// 7. Embedded Svelte 5 SPA routes & static assets.
-	for _, spaRoute := range []string{"/", "/lawbook", "/adjudicate", "/ledger", "/telemetry", "/verify/nektarr1.sample"} {
-		st, h, body := node.doRaw(t, ctx, http.MethodGet, spaRoute, nil, nil)
-		require.Equal(t, http.StatusOK, st, "SPA route %s failed", spaRoute)
-		require.Contains(t, strings.ToLower(h.Get("Content-Type")), "text/html")
-		require.Contains(t, string(body), `<div id="app">`)
-	}
-	for _, assetPath := range []string{"/manifest.json", "/app.webmanifest", "/favicon.ico", "/icon-192.png", "/logo.svg"} {
-		st, _, body := node.doRaw(t, ctx, http.MethodGet, assetPath, nil, nil)
-		require.Equal(t, http.StatusOK, st, "asset %s failed", assetPath)
-		require.NotEmpty(t, body, "asset %s returned empty body", assetPath)
-	}
+	// 7. Headless root service descriptor, manifest.json, and HTTP method/404 API contracts.
+	st, h, body := node.doRaw(t, ctx, http.MethodGet, "/", nil, nil)
+	require.Equal(t, http.StatusOK, st, "GET / headless root failed")
+	require.Contains(t, strings.ToLower(h.Get("Content-Type")), "application/json")
+	require.Contains(t, string(body), `"mode":"headless"`)
+	require.Contains(t, string(body), `"/mcp"`)
 
-	// Verify embedded bundle JS/CSS referenced in index.html actually exist in ui_dist!
-	_, _, indexHTML := node.doRaw(t, ctx, http.MethodGet, "/", nil, nil)
-	assetRefs := regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).FindAllSubmatch(indexHTML, -1)
-	require.NotEmpty(t, assetRefs, "embedded index.html should reference /assets/* files")
-	for _, m := range assetRefs {
-		aPath := string(m[1])
-		st, _, body := node.doRaw(t, ctx, http.MethodGet, aPath, nil, nil)
-		require.Equal(t, http.StatusOK, st, "embedded asset %s missing", aPath)
-		require.NotEmpty(t, body)
-	}
-
-	// 8. Static + Runtime UI <-> Backend Contract Verification!
-	root := repoRootDir(t)
-	uiEndpoints := scanUIStaticEndpoints(t, root)
-	require.NotEmpty(t, uiEndpoints, "expected UI static endpoints from ui/")
-	var deadEndpoints []string
-	var methodNotAllowedCount int
-	for _, ref := range uiEndpoints {
-		// Skip SSE streams (would hang on GET) and partial template prefixes.
-		if ref.Path == "/events" || strings.Contains(ref.Path, "/:") {
-			continue
-		}
-		st, hdrs, _ := node.doRaw(t, ctx, http.MethodGet, ref.Path, nil, node.opHeaders())
-		if st == http.StatusMethodNotAllowed {
-			require.NotEmpty(t, hdrs.Get("Allow"), "405 response for GET %s must include Allow header", ref.Path)
-			methodNotAllowedCount++
-			continue
-		}
-		if st == http.StatusNotFound && strings.HasPrefix(ref.Path, "/v1/") && !strings.Contains(strings.ToLower(hdrs.Get("Content-Type")), "application/json") {
-			deadEndpoints = append(deadEndpoints, ref.Path+" ("+ref.File+")")
-		}
-	}
-	require.Greater(t, methodNotAllowedCount, 0, "expected POST-only /v1/* endpoints to return 405 Method Not Allowed on GET")
-	require.Empty(t, deadEndpoints, "UI references dead backend endpoints: %v", deadEndpoints)
+	st, _, mBody := node.doRaw(t, ctx, http.MethodGet, "/manifest.json", nil, nil)
+	require.Equal(t, http.StatusOK, st, "GET /manifest.json failed")
+	require.NotEmpty(t, mBody)
 
 	// Explicit 405 Method Not Allowed check on POST-only API route and 404 on unknown API route.
 	st, allowHdrs, _ := node.doRaw(t, ctx, http.MethodGet, "/v1/anchor/policy", nil, node.opHeaders())
@@ -316,35 +278,10 @@ func TestHolistic01_DashboardBootstrapAuthSecurityAndUIContract(t *testing.T) {
 	st, _, _ = node.doRaw(t, ctx, http.MethodGet, "/v1/does-not-exist-holistic", nil, node.opHeaders())
 	require.Equal(t, http.StatusNotFound, st)
 
-	// Compare live GET /state keys against TypeScript `export interface State` in ui/lib/types.ts!
-	reqFields, optFields := scanUIStateInterfaceFields(t, root)
-	require.NotEmpty(t, reqFields, "expected required fields in ui/lib/types.ts State interface")
-	var missingRequired []string
-	for _, f := range reqFields {
-		if _, ok := statePayload[f]; !ok {
-			missingRequired = append(missingRequired, f)
-		}
+	for _, reqKey := range []string{"network", "treasury", "memory", "repos", "spendSafety"} {
+		_, ok := statePayload[reqKey]
+		require.True(t, ok, "GET /state missing expected headless state key %q", reqKey)
 	}
-	if len(missingRequired) > 0 {
-		node.tel.note("GET /state missing required ui/lib/types.ts fields: %v", missingRequired)
-	}
-	knownUI := make(map[string]bool, len(reqFields)+len(optFields))
-	for _, f := range reqFields {
-		knownUI[f] = true
-	}
-	for _, f := range optFields {
-		knownUI[f] = true
-	}
-	var extraBackend []string
-	for k := range statePayload {
-		if !knownUI[k] {
-			extraBackend = append(extraBackend, k)
-		}
-	}
-	if len(extraBackend) > 0 {
-		node.tel.note("GET /state returns extra fields not declared in ui/lib/types.ts State: %v", extraBackend)
-	}
-	node.tel.note("UI contract checked: %d static UI endpoints verified, %d required + %d optional State fields checked", len(uiEndpoints), len(reqFields), len(optFields))
 
 	// 9. Auth token generation & startup banner posture helpers (auth_tokens.go).
 	tokDir := t.TempDir()

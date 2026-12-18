@@ -51,15 +51,15 @@ func TestUnifiedServerRESTA2AProxyPaywallAndDashboard(t *testing.T) {
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// 1. Embedded Svelte 5 Dashboard HTML & /dashboard/state!
+	// 1. Headless root service descriptor JSON!
 	resp, err := http.Get(ts.URL + "/")
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET / dashboard failed: resp=%+v err=%v", resp, err)
+		t.Fatalf("GET / headless root failed: resp=%+v err=%v", resp, err)
 	}
-	htmlBytes, _ := io.ReadAll(resp.Body)
+	rootBytes, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(strings.ToLower(string(htmlBytes)), "<html") {
-		t.Fatalf("expected embedded Svelte index.html, got: %.120s", string(htmlBytes))
+	if !strings.Contains(string(rootBytes), `"mode":"headless"`) || !strings.Contains(string(rootBytes), `"/mcp"`) {
+		t.Fatalf("expected headless service descriptor JSON on GET /, got: %.180s", string(rootBytes))
 	}
 
 	// 2. Assert Fact + Anchor via Robot Judge HTTP REST.

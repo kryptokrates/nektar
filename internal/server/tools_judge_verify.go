@@ -1,0 +1,183 @@
+package server
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/kryptokrates/nektar-core/lattice"
+	"github.com/kryptokrates/nektar/internal/memory"
+	"github.com/kryptokrates/nektar/internal/verifycore"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const maxVerifyLawBookZipBytes = 16 << 20 // 16 MiB local .zip verification cap
+
+func loadLawBookZipBytesForVerify(ctx context.Context, in MCPVerifyJudgeInput) ([]byte, error) {
+	if raw := strings.TrimSpace(in.LawBookZipBase64); raw != "" {
+		zipBytes, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid lawBookZipBase64: %w", err)
+		}
+		return zipBytes, nil
+	}
+	rawPath := strings.TrimSpace(in.LawBookZipPath)
+	if rawPath == "" {
+		return nil, errors.New("verify action=lawbook requires lawBookZipBase64 or lawBookZipPath")
+	}
+	if err := requireOperatorForJudgeTool(ctx, "verify(lawBookZipPath)"); err != nil {
+		return nil, err
+	}
+	cleanPath := filepath.Clean(rawPath)
+	if !strings.EqualFold(filepath.Ext(cleanPath), ".zip") {
+		return nil, fmt.Errorf("verify lawBookZipPath must point to a .zip file (got %q)", filepath.Base(cleanPath))
+	}
+	f, err := os.Open(cleanPath) //nolint:gosec // operator-authenticated local Law Book .zip verification path
+	if err != nil {
+		return nil, fmt.Errorf("open lawBookZipPath %q: %w", cleanPath, err)
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat lawBookZipPath %q: %w", cleanPath, err)
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("lawBookZipPath %q must be a regular file", cleanPath)
+	}
+	if st.Size() > maxVerifyLawBookZipBytes {
+		return nil, fmt.Errorf("lawBookZipPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookZipBytes>>20)
+	}
+	zipBytes, err := io.ReadAll(io.LimitReader(f, maxVerifyLawBookZipBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read lawBookZipPath %q: %w", cleanPath, err)
+	}
+	if len(zipBytes) > maxVerifyLawBookZipBytes {
+		return nil, fmt.Errorf("lawBookZipPath %q exceeds %d MiB cap", cleanPath, maxVerifyLawBookZipBytes>>20)
+	}
+	return zipBytes, nil
+}
+
+func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) (any, error) {
+	act := strings.ToLower(strings.TrimSpace(in.Action))
+	if act == "" {
+		switch {
+		case strings.TrimSpace(in.LawBookZipBase64) != "" || strings.TrimSpace(in.LawBookZipPath) != "":
+			act = "lawbook"
+		case len(in.InstanceDAG) > 0 && string(in.InstanceDAG) != "null":
+			act = "instance_dag"
+		case len(in.Bundle) > 0 && string(in.Bundle) != "null":
+			act = "bundle"
+		default:
+			act = "token"
+		}
+	}
+	switch act {
+	case "instance_dag":
+		if len(in.InstanceDAG) == 0 || string(in.InstanceDAG) == "null" {
+			return nil, errors.New("verify action=instance_dag requires instanceDag")
+		}
+		var b verifycore.InstanceDAGBundle
+		if err := json.Unmarshal(in.InstanceDAG, &b); err != nil {
+			return nil, fmt.Errorf("invalid InstanceDAGBundle JSON: %w", err)
+		}
+		verifyReason := ""
+		if vErr := verifycore.VerifyInstanceDAGSigned(&b); vErr != nil {
+			verifyReason = vErr.Error()
+		}
+		if verifyReason != "" {
+			return map[string]any{"ok": false, "verdict": "red", "reason": verifyReason}, nil
+		}
+		return map[string]any{"ok": true, "verdict": "green", "shard": b.Shard, "headMmrRoot": b.HeadMMRRoot, "vertexCount": len(b.Vertices)}, nil
+	case "lawbook":
+		zipBytes, err := loadLawBookZipBytesForVerify(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(in.QueryAtom) != "" {
+			return verifycore.ReplayQueryAgainstLawBookZip(zipBytes, in.QueryAtom, in.ExpectedIssuerPubHex)
+		}
+		return verifycore.VerifyLawBookZip(zipBytes, in.ExpectedIssuerPubHex)
+	case "bundle":
+		if len(in.Bundle) == 0 || string(in.Bundle) == "null" {
+			return nil, errors.New("verify action=bundle requires bundle")
+		}
+		var b verifycore.AuditBundle
+		if err := json.Unmarshal(in.Bundle, &b); err != nil {
+			return nil, fmt.Errorf("invalid AuditBundle JSON: %w", err)
+		}
+		dkr, err := decodeOptionalKeyRing(in.DisclosureKeyRing)
+		if err != nil {
+			return nil, err
+		}
+		var dman map[string]*lattice.Manifest
+		if dkr != nil && b.Adjudication != nil && b.Adjudication.Shard != "" {
+			dman, _ = tb.mem.BuildGGMManifests(ctx, b.Adjudication.Shard)
+		}
+		return verifycore.VerifyAuditBundle(ctx, &b, verifycore.AuditVerifyOptions{
+			OfflineStructural:   in.OfflineStructural,
+			AllowUnanchored:     in.AllowUnanchored,
+			DisclosureKeyRing:   dkr,
+			DisclosureManifests: dman,
+		})
+	case "token":
+		if len(in.Tokens) > 0 {
+			if len(in.Tokens) > 32 {
+				return nil, fmt.Errorf("verify tokens supports at most 32 tokens per call (got %d)", len(in.Tokens))
+			}
+			results := make([]any, 0, len(in.Tokens))
+			allOK := true
+			for _, tok := range in.Tokens {
+				tok = strings.TrimSpace(tok)
+				if tok == "" {
+					continue
+				}
+				res, err := tb.verifyReceiptTokenWithCompanion(ctx, tok)
+				if err != nil {
+					allOK = false
+					results = append(results, map[string]any{"token": tok, "ok": false, "error": err.Error()})
+					continue
+				}
+				if !res.OK {
+					allOK = false
+				}
+				results = append(results, res)
+			}
+			return map[string]any{"ok": allOK, "count": len(results), "results": results}, nil
+		}
+		if strings.TrimSpace(in.Token) == "" {
+			return nil, errors.New("verify action=token requires token or tokens")
+		}
+		return tb.verifyReceiptTokenWithCompanion(ctx, in.Token)
+	default:
+		return nil, fmt.Errorf("unsupported verify action %q (expected bundle|token|lawbook)", act)
+	}
+}
+
+func (tb *Toolbox) SetCompanionVerifier(fn func(ctx context.Context, tok string) *memory.ReceiptVerification) {
+	tb.mu.Lock()
+	tb.companionVerify = fn
+	tb.mu.Unlock()
+}
+
+func (tb *Toolbox) verifyReceiptTokenWithCompanion(ctx context.Context, token string) (*memory.ReceiptVerification, error) {
+	tok := strings.TrimSpace(token)
+	res, err := tb.mem.VerifyReceipt(ctx, tok)
+	if err == nil && res != nil && res.OK {
+		return res, nil
+	}
+	if strings.HasPrefix(tok, "nektarr1.") {
+		tb.mu.RLock()
+		compFn := tb.companionVerify
+		tb.mu.RUnlock()
+		if compFn != nil {
+			if compVer := compFn(ctx, tok); compVer != nil && compVer.OK {
+				return compVer, nil
+			}
+		}
+	}
+	return res, err
+}

@@ -31,7 +31,7 @@ Nektar puts a deterministic **Rule Engine** between your AI and the real world:
 | **Block dangerous AI tool calls** | Intercepts shell commands, file edits, and web calls in Claude, Cursor, Codex, Gemini, and Hermes before they run (fail-closed). | `go run ./examples/gate-60s` |
 | **Cap how much an AI can spend** | 2-of-2 Spend Vault requires both the AI and your Rule Engine to co-sign, enforcing per-tx/daily caps and human approval for exceptions. | `go run ./examples/vault-1000sat` |
 | **Protect sensitive HTTP APIs** | Drop-in reverse proxy / Go middleware that rejects requests missing a fresh, request-bound Nektar proof header. | `go run ./examples/proofgated-api` |
-| **Keep encrypted AI Markdown memory** | Pair with [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) (`:18422`) for `> [!LOCK]` notes, auto-captured coding sessions, `[[wikilink]]` graphs, and zero-LLM duplicate/conflict checks inside one 5-tab local dashboard (`:18420`). | `nektar serve` |
+| **Keep encrypted AI Markdown memory** | Pair with headless [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) (`:18422`) for Obsidian-friendly `> [!LOCK]` notes, auto-captured coding sessions, `[[wikilink]]` graphs, and zero-LLM duplicate/conflict checks. | `nektar-memory up` |
 | **Run your own public or team Hub** | Host a lightweight timestamp & encrypted sync server with automatic HTTPS, daily spend caps, encrypted backups, and 15-min watchdogs. | `nektar hub up --domain overlay.example.com` |
 
 ### Why Not Just Use Markdown Files, Session Indexers, or Vector/Graph Memory?
@@ -75,12 +75,11 @@ nektar ledger export -shard finance -out finance-lawbook.zip
 nektar verify finance-lawbook.zip -query 'can_spend("agent-1", "eur", 9000)'
 ```
 
-### 3. Open the local 5-tab dashboard & MCP server
+### 3. Run the headless MCP & HTTP server
 
 ```sh
 nektar serve
-# Opens http://127.0.0.1:18420 (Rules · Check · History · Verify · Brain)
-# Exposes 5 safe default MCP tools at http://127.0.0.1:18420/mcp
+# Headless REST & 5-tool MCP server at http://127.0.0.1:18420/mcp
 ```
 
 ---
@@ -132,7 +131,7 @@ For production deployments, use the ready-made OpenTofu templates in [`deploy/ia
 
 | Command | Plain-English Purpose |
 |---|---|
-| `nektar serve` / `up` / `down` | Start or stop the local server, 5-tab web dashboard (`:18420`), and MCP server. |
+| `nektar serve` / `up` / `down` | Start or stop the headless local HTTP API and MCP server (`:18420`). |
 | `nektar assert` / `rule` / `policy` | Save typed facts, allow/deny rules, and hard blocklists into a Rule Book. |
 | `nektar clearance` | Mint a scoped, expiring access key file so an agent can only read approved tiers and time windows. |
 | `nektar adjudicate` | Ask the Rule Engine a deterministic question (`PROVEN` / `DENIED` / `UNPROVABLE`) and export `.receipt.json`. |

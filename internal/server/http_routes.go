@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"strings"
 	"time"
@@ -453,67 +452,21 @@ func (a *App) registerDashboardUIRoutes(mux *http.ServeMux) {
 	})))
 	mux.Handle("GET /events", a.withAuth(http.HandlerFunc(a.handleDashboardSSE)))
 
-	serveUI := func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		netName := "main"
+		if a.mem != nil && a.mem.Chain() != nil && strings.TrimSpace(a.mem.Chain().Network()) != "" {
+			netName = a.mem.Chain().Network()
 		}
-		uiSub, err := fs.Sub(uiDistFS, "ui_dist")
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		p := r.URL.Path
-		if isDashboardSPARoute(p) {
-			serveEmbeddedIndex(w, uiSub)
-			return
-		}
-		http.FileServer(http.FS(uiSub)).ServeHTTP(w, r)
-	}
-	serveSW := func(w http.ResponseWriter, r *http.Request) {
-		uiSub, err := fs.Sub(uiDistFS, "ui_dist")
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		data, err := fs.ReadFile(uiSub, "sw.js")
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Service-Worker-Allowed", "/")
-		w.WriteHeader(http.StatusOK)
-		if r.Method != http.MethodHead {
-			_, _ = w.Write(data)
-		}
-	}
-	mux.HandleFunc("GET /sw.js", serveSW)
-	mux.HandleFunc("GET /assets/", serveUI)
-	mux.HandleFunc("HEAD /assets/", serveUI)
-	mux.HandleFunc("GET /{$}", serveUI)
-	mux.HandleFunc("GET /index.html", serveUI)
-	mux.HandleFunc("GET /lawbook", serveUI)
-	mux.HandleFunc("GET /adjudicate", serveUI)
-	mux.HandleFunc("GET /ledger", serveUI)
-	mux.HandleFunc("GET /spaces", serveUI)
-	mux.HandleFunc("GET /apps", serveUI)
-	mux.HandleFunc("GET /welcome", serveUI)
-	mux.HandleFunc("GET /memories", serveUI)
-	mux.HandleFunc("GET /telemetry", serveUI)
-	mux.HandleFunc("GET /brain", serveUI)
-	mux.HandleFunc("GET /brain/", serveUI)
-	mux.HandleFunc("GET /m", serveUI)
-	mux.HandleFunc("GET /m/", serveUI)
-	mux.HandleFunc("GET /verify", serveUI)
-	mux.HandleFunc("HEAD /verify", serveUI)
-	mux.HandleFunc("GET /verify/", serveUI)
-}
-
-func isDashboardSPARoute(p string) bool {
-	if p == "/" || p == "/lawbook" || p == "/adjudicate" || p == "/ledger" || p == "/verify" || p == "/brain" || p == "/spaces" || p == "/apps" || p == "/welcome" || p == "/memories" || p == "/telemetry" || p == "/m" {
-		return true
-	}
-	return strings.HasPrefix(p, "/m/") || strings.HasPrefix(p, "/verify/") || strings.HasPrefix(p, "/brain/")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"service": "nektar",
+			"mode":    "headless",
+			"version": buildinfo.CleanVersion(),
+			"network": netName,
+			"mcp":     "/mcp",
+			"health":  "/v1/health",
+			"verify":  "https://nektar.run/verify",
+			"docs":    "https://nektar.run/docs",
+		})
+	})
 }

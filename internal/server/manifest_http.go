@@ -38,30 +38,8 @@ func requestOrigin(r *http.Request) string {
 }
 
 func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
-	serveAsset := func(name, contentType string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			data, err := uiDistFS.ReadFile("ui_dist/" + name)
-			if err != nil {
-				http.NotFound(w, r)
-				return
-			}
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Cache-Control", "public, max-age=3600")
-			w.Header().Set("Content-Type", contentType)
-			w.WriteHeader(http.StatusOK)
-			if r.Method != http.MethodHead {
-				_, _ = w.Write(data)
-			}
-		}
-	}
-	mux.HandleFunc("GET /app.webmanifest", serveAsset("manifest.json", "application/manifest+json; charset=utf-8"))
-	mux.HandleFunc("GET /manifest.webmanifest", serveAsset("manifest.json", "application/manifest+json; charset=utf-8"))
 	if a.cfg.Hub != nil || strings.TrimSpace(a.cfg.OverlayOrigin) != "" || strings.TrimSpace(os.Getenv("NEKTAR_OVERLAY_ORIGIN")) != "" {
 		mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Query().Get("format") == "pwa" {
-				serveAsset("manifest.json", "application/manifest+json; charset=utf-8")(w, r)
-				return
-			}
 			domOrigin := requestOrigin(r)
 			ovOrigin := a.resolvedOverlayOrigin(domOrigin)
 			if a.cfg.Hub != nil {
@@ -118,11 +96,15 @@ func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 			a.disc.WellKnownHandleRegisterHandler("", "", authCaller)(w, r)
 		})))
 	} else {
-		mux.HandleFunc("GET /manifest.json", serveAsset("manifest.json", "application/manifest+json; charset=utf-8"))
+		mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"name":   "nektar",
+				"mode":   "headless",
+				"mcp":    "/mcp",
+				"health": "/v1/health",
+			})
+		})
 	}
-	mux.HandleFunc("GET /favicon.ico", serveAsset("favicon.ico", "image/x-icon"))
-	mux.HandleFunc("GET /icon-192.png", serveAsset("icon-192.png", "image/png"))
-	mux.HandleFunc("GET /logo.svg", serveAsset("logo.svg", "image/svg+xml"))
 }
 
 func (a *App) attachJudgePayPerUseManifest(doc map[string]any, domOrigin string) {

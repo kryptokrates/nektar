@@ -194,27 +194,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  ui-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-      - name: test, check, knip & build Svelte 5 dashboard
-        working-directory: ui
-        run: npm install --no-audit --no-fund && npm test && npm run check && npm run knip && npm run build
-      - name: verify embedded UI parity (ui/dist vs internal/server/ui_dist)
-        run: |
-          set -euo pipefail
-          if ! diff -rq ui/dist internal/server/ui_dist; then
-            echo "ERROR: internal/server/ui_dist is out of sync with ui/dist — rebuild UI and sync ui/dist/ -> internal/server/ui_dist/"
-            exit 1
-          fi
-
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -268,8 +247,6 @@ jobs:
             echo "ERROR: stale reference to deleted doc or removed HTML route found"
             exit 1
           fi
-      - name: Preflight scan — embedded dashboard (ui/)
-        run: preflight scan ui --ci --format human --verbose
       - name: Preflight scan — Go repository root
         run: preflight scan . --ci --format human --verbose --skip vulnerability
 

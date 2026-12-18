@@ -53,7 +53,6 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 	}
 	scanDirs := []string{
 		"docs",
-		"ui",
 		"site",
 		"packaging",
 	}
@@ -69,12 +68,7 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		if strings.HasPrefix(norm, "docs/experimental/rfcs/") {
 			return
 		}
-		if strings.HasPrefix(norm, "ui/node_modules/") ||
-			strings.HasPrefix(norm, "ui/dist/") ||
-			strings.HasPrefix(norm, "ui/test-results/") ||
-			strings.HasPrefix(norm, "ui/playwright-report/") ||
-			norm == "ui/package-lock.json" ||
-			strings.HasPrefix(norm, "site/vendor/") {
+		if strings.HasPrefix(norm, "site/vendor/") {
 			return
 		}
 		if skipExts[strings.ToLower(filepath.Ext(norm))] {
@@ -120,7 +114,7 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 			}
 			if d.IsDir() {
 				normDir := filepath.ToSlash(path)
-				if normDir == "ui/node_modules" || normDir == "ui/dist" || normDir == "ui/test-results" || normDir == "ui/playwright-report" || normDir == "site/vendor" {
+				if normDir == "site/vendor" {
 					return filepath.SkipDir
 				}
 				return nil

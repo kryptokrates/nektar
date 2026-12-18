@@ -38,7 +38,7 @@ __pycache__/
 *.py[cod]
 .devin/
 
-# Go v0.1 binaries & UI build artifacts
+# Go v0.1 binaries & build artifacts
 /nektar
 /nektar.exe
 /nektar-*.exe
@@ -46,10 +46,6 @@ __pycache__/
 *.test.exe
 *.prof
 .lint-*.json
-ui/dist/
-ui/node_modules/
-ui/test-results/
-ui/playwright-report/
 .cache/
 
 # Built at deploy/CI time from ./cmd/verifywasm (never committed)

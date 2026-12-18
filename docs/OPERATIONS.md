@@ -7,7 +7,7 @@
 ## 1. Prerequisites & Build (Zero CGO, Single Binary)
 
 - **Go 1.27+** (zero CGO required — pure-Go SQLite via `modernc.org/sqlite`)
-- **Node.js 24+** *(only when rebuilding the unified 5-tab Svelte 5 Console under `ui/` or running `verifycore.wasm` checks)*
+- **Node.js 24+** *(optional — only when running `site/verify/verifycore.wasm` size/smoke checks)*
 
 ```sh
 # Build native static binary
@@ -16,10 +16,6 @@ CGO_ENABLED=0 go build -o nektar ./cmd/nektar
 # Static cross-compile (Linux / Windows)
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o nektar ./cmd/nektar
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o nektar.exe ./cmd/nektar
-
-# Rebuild the single unified 5-tab Svelte 5 Console (Rules · Check · History · Verify · Brain)
-cd ui && npm install && npm run check && npm test && npm run build
-# Sync ui/dist/ -> internal/server/ui_dist/ before rebuilding Go
 ```
 
 ---
@@ -27,8 +23,8 @@ cd ui && npm install && npm run check && npm test && npm run build
 ## 2. Running & Operating a Node
 
 `nektar serve` and `nektar up` start the Robot Judge daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
-- Exposes the **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`), BRC-179 capability-pinned REST API, and the **single unified 5-tab Svelte 5 Console** (`Rules · Check · History · Verify · Brain`).
-- Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) plugs automatically into the unified `Brain` tab over same-origin loopback proxy (`/v1/companion/memory/*`) with zero duplicate UI.
+- Exposes the headless **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`) and BRC-179 capability-pinned REST API.
+- Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted Markdown memory for Obsidian, Hermes, Claude Code, Cursor, Codex, and Gemini.
 - Attended BRC-181 `ESCALATE` holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
 
 ```sh

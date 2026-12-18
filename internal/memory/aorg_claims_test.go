@@ -399,6 +399,7 @@ func TestCoreSubsystemWiringCapsuleRecallAndInstanceDAG(t *testing.T) {
 	buyer := newTestMemoryForChain(t)
 	if _, err := buyer.Remember(ctx, RememberInput{
 		Shard:      "buyer-sla",
+		Path:       "local/seed.md",
 		Text:       "Lokaler Vorab-Eintrag im Buyer-Memory.",
 		Public:     true,
 		AutoAnchor: true,

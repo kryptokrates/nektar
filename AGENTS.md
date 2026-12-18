@@ -47,9 +47,7 @@ When an external agent operates across the Glass Wall:
 - **Vet & test all packages:** `go vet ./...` and `go test -race ./...`
 - **Architecture & drift fitness tests:** `go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .`
 - **Lint:** `golangci-lint run --new-from-rev=origin/master ./...` (0 new issues required)
-- **Rebuild 4-tab Svelte 5 Console (`Law Book · Adjudicate · Audit Ledger · Verify`):**
-  `cd ui && npm install && npm run check && npm test && npm run build` then sync `ui/dist/` -> `internal/server/ui_dist/`
-- **Rebuild canonical single-engine WASM verifier:**
+- **Rebuild canonical single-engine WASM verifier (`site/verify`):**
   `GOOS=js GOARCH=wasm go build -tags nektar_lite -trimpath -ldflags="-s -w" -o site/verify/verifycore.wasm ./cmd/verifywasm`
   `node site/verify/size-budget.mjs --write-precompressed site/verify/verifycore.wasm`
   `node site/verify/verify.check.mjs "$PWD/site/verify/wasm_exec.js" site/verify/verifycore.wasm site/verify/sample.receipt.json`
@@ -57,7 +55,7 @@ When an external agent operates across the Glass Wall:
 
 ### Package Map (Layered & Enforced by `arch_test.go`)
 
-Shared verifiable primitives (storage, BRC-100 wallet, CLKA v3 lattice, Git-DAG `memrepo`, Rúnar contracts, LightBSV stack, offline SPV archive codecs, and base `memengine`) live in the sibling pure-Go module **`github.com/kryptokrates/nektar-core`** (`../nektar-core`, linked via `../go.work`) and are shared without duplication with the optional **`nektar-memory`** universal Markdown memory companion (`../nektar-memory`, default `:18422`). This repository (`nektar`) holds the formal Robot Judge, Mangle reasoning/policy/verification engines, Output-as-a-Compiler renderer, Formal Store, and 4-tab Svelte 5 Console:
+Shared verifiable primitives (storage, BRC-100 wallet, CLKA v3 lattice, Git-DAG `memrepo`, Rúnar contracts, LightBSV stack, offline SPV archive codecs, and base `memengine`) live in the sibling pure-Go module **`github.com/kryptokrates/nektar-core`** (`../nektar-core`, linked via `../go.work`) and are shared without duplication with the optional **`nektar-memory`** universal Markdown memory companion (`../nektar-memory`, default `:18422`). This repository (`nektar`) holds the headless formal Robot Judge, Mangle reasoning/policy/verification engines, Output-as-a-Compiler renderer, and Formal Store:
 
 - `github.com/kryptokrates/nektar-core/{eventbus,core,store,lattice,wallet,contracts,chain,memrepo,bstack,fabric,discovery,module,hub,backup,autonomy,guard,receipt,archive,memengine}` — shared zero-CGO pure-Go verifiable substrate (sole raw private-key custody in `nektar-core/wallet`)
 - `internal/capmanifest` — BRC-179 fail-closed build-pinned capability manifest & runtime enforcer (`Enforcer`, `BuiltinManifestForProfile`)
@@ -70,7 +68,7 @@ Shared verifiable primitives (storage, BRC-100 wallet, CLKA v3 lattice, Git-DAG 
 - `pkg/proofgate` — reusable zero-SQLite HTTP middleware verifying `nektarp1.*` proof headers with replay protection
 - `internal/memory` — Robot Judge domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`, decoupled L1 `NektarAutomaton` adapter)
 - `internal/verdictstore` — lean Formal Law Book & Paid Verdict Store (`DisclosureSale` fair exchange, `BRC-105` HTTP 402 pay-per-verdict middleware, constant-time HMAC enterprise fiat checkout)
-- `internal/server` — Glass Wall 5-tool `"judge"` MCP (`stdio` + `/mcp`), REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/render`, `/v1/automaton/*`, `/v1/verify/*`, `/v1/store/*`), and embedded 4-tab Svelte 5 Console (`Law Book · Adjudicate · Audit Ledger · Verify`)
+- `internal/server` — Headless Glass Wall 5-tool `"judge"` MCP (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/render`, `/v1/automaton/*`, `/v1/verify/*`, `/v1/store/*`)
 - `internal/e2e` — Flagship Robot Judge E2E Suites 1–4 & holistic integration tests
 - `cmd/nektar`, `cmd/verifywasm` — single zero-CGO CLI and canonical single-engine browser WASM verifier
 

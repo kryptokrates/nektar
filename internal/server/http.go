@@ -2,9 +2,7 @@ package server
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
-	"io/fs"
 	"net/http"
 	"os"
 	"runtime"
@@ -35,10 +33,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
 
-//go:embed all:ui_dist
-var uiDistFS embed.FS
-
-// Config configures the unified HTTP / MCP / Dashboard / Hub server.
+// Config configures the headless HTTP / MCP / Hub server.
 type Config struct {
 	ListenAddr          string
 	PublicURL           string
@@ -545,17 +540,6 @@ func requestBaseURL(r *http.Request) string {
 		host = "127.0.0.1:18420"
 	}
 	return scheme + "://" + host
-}
-
-func serveEmbeddedIndex(w http.ResponseWriter, uiSub fs.FS) {
-	b, err := fs.ReadFile(uiSub, "index.html")
-	if err != nil {
-		http.Error(w, "dashboard not built", http.StatusNotFound)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

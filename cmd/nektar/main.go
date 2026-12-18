@@ -160,8 +160,8 @@ func printUsage() {
 	fmt.Println(`
 Usage: nektar <command> [flags]
 
-Server & Local Console:
-  serve       Run Nektar MCP server & 5-tab local Console (127.0.0.1:18420; --testnet :18430)
+Server & Headless Daemon:
+  serve       Run headless Nektar MCP & HTTP server (127.0.0.1:18420; --testnet :18430)
   up          Start background Nektar daemon (free 0-sat auto-timestamping; --testnet | --offline)
   down        Stop running background Nektar daemon (--uninstall-service)
 

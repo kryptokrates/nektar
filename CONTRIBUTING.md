@@ -1,6 +1,6 @@
 # Contributing to Nektar
 
-Bug fixes, AI client hooking improvements, LightBSV overlay-hub work, Rúnar covenants, UI refinements, and docs are all welcome.
+Bug fixes, AI client hooking improvements, LightBSV overlay-hub work, Rúnar covenants, and docs are all welcome.
 
 ## Ground Rules
 
@@ -9,7 +9,6 @@ Bug fixes, AI client hooking improvements, LightBSV overlay-hub work, Rúnar cov
   - `CGO_ENABLED=0 go build -o nektar ./cmd/nektar` must compile cleanly across Linux, macOS, and Windows.
   - If you modify `internal/verifycore` or `cmd/verifywasm`, rebuild `verifycore.wasm` with `-tags nektar_lite` and run `node site/verify/size-budget.mjs --write-precompressed site/verify/verifycore.wasm`.
   - If you modify Rúnar covenants in `contracts/src/*.runar.go`, recompile (`cd contracts && CGO_ENABLED=0 go run ./cmd/compile`) and ensure `internal/contracts/artifacts/` is updated cleanly.
-  - If you modify the embedded Svelte 5 UI in `ui/`, run `cd ui && npm test && npm run check && npm run knip && npm run build`, sync `ui/dist/` to `internal/server/ui_dist/`, and verify `npx playwright test`.
 - **Architectural fitness invariants (enforced in CI via `arch_test.go` and `drift_guard_test.go`):**
   - Raw `ec.PrivateKey` custody stays strictly inside `internal/wallet` (and approved signing/protocol test packages).
   - Outbound HTTP in `discovery`, `hub`, `market`, and `backup` must use SSRF-safe `core.SafeHTTPClientForNetwork` (never `http.DefaultClient`).

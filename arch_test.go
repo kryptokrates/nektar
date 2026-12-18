@@ -52,7 +52,7 @@ func walkProdGoFiles(t *testing.T, roots []string, fn func(relPath string, f *as
 				return walkErr
 			}
 			if d.IsDir() {
-				if d.Name() == "ui_dist" || d.Name() == "testdata" {
+				if d.Name() == "testdata" {
 					return filepath.SkipDir
 				}
 				return nil

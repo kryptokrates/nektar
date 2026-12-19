@@ -33,37 +33,44 @@ const DefaultLocalPort = "18420"
 var Version = "dev"
 
 func syncBuildVersion() {
-	if Version != "" && Version != "dev" && (buildinfo.Version == "" || buildinfo.Version == "0.1.0" || buildinfo.Version == "0.6.0") {
+	if Version != "" && Version != "dev" {
 		buildinfo.Version = Version
-	}
-	if buildinfo.Version == "0.6.0" {
-		buildinfo.Version = "0.1.0"
 	}
 	Version = buildinfo.CleanVersion()
 }
 
-// defaultCLICommands defines the core Robot Judge commands shown in `nektar --help`.
+// defaultCLICommands defines the unified everyday Nektar commands shown in `nektar --help`.
 var defaultCLICommands = []string{
-	"serve", "up", "down",
-	"assert", "rule", "policy", "clearance", "adjudicate", "gate", "verify", "ledger",
-	"vault", "status", "wallet",
+	"setup", "protect", "rules", "demo",
+	"proof", "ask", "remember", "share", "adopt", "undo", "verify",
+	"up", "down", "status",
 }
 
-// canonicalCLICommands registers all user-callable top-level CLI commands (core + extended).
+// canonicalCLICommands registers all user-callable top-level CLI commands (everyday + formal engine/operator).
 var canonicalCLICommands = map[string]func([]string) error{
-	"serve":      cmdServe,
+	"setup":      cmdSetup,
+	"protect":    cmdProtect,
+	"rules":      cmdRules,
+	"demo":       cmdDemo,
+	"proof":      cmdProof,
+	"ask":        cmdAsk,
+	"remember":   cmdRemember,
+	"share":      cmdShare,
+	"adopt":      cmdAdopt,
+	"undo":       cmdUndo,
+	"verify":     cmdVerify,
 	"up":         cmdUp,
 	"down":       cmdStop,
+	"status":     cmdStatus,
+	"serve":      cmdServe,
 	"assert":     cmdAssert,
 	"rule":       cmdRule,
 	"policy":     cmdPolicy,
 	"clearance":  cmdClearance,
 	"adjudicate": cmdAdjudicate,
 	"gate":       cmdGate,
-	"verify":     cmdVerify,
 	"ledger":     cmdLedger,
 	"vault":      walletVault,
-	"status":     cmdStatus,
 	"wallet":     cmdWallet,
 	"sync":       cmdSync,
 	"automaton":  cmdAutomaton,
@@ -121,6 +128,13 @@ func main() {
 	syncBuildVersion()
 	secpverify.Install()
 	if len(os.Args) < 2 {
+		if isStdoutTTY() {
+			if err := cmdPulse(); err != nil {
+				fmt.Fprintf(os.Stderr, "nektar: %v\n", err)
+				os.Exit(1)
+			}
+			os.Exit(0)
+		}
 		printUsage()
 		os.Exit(0)
 	}
@@ -157,37 +171,51 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Printf("nektar v%s — Hard Safety Rules, Spend Gates & Offline-Verifiable Receipts for AI Agents\n", buildinfo.CleanVersion())
+	fmt.Printf("nektar v%s — Reusable Memory & Hard Local Safety Rules for AI Coding Agents\n", buildinfo.CleanVersion())
 	fmt.Println(`
-Usage: nektar <command> [flags]
+Usage:
+  nektar                    Show live Brain + Shield pulse (connected agents, rules & saved work)
+  nektar <command> [flags]
 
-Server & Headless Daemon:
-  serve       Run headless Nektar MCP & HTTP server (127.0.0.1:18420; --testnet :18430)
-  up          Start background Nektar daemon (free 0-sat auto-timestamping; --testnet | --offline)
-  down        Stop running background Nektar daemon (--uninstall-service)
+Get Started & Safety Shield (Zero Datalog Required):
+  setup       Connect Claude Code, Cursor, Codex & OpenBot + arm baseline Safety Shield
+  protect     Arm pre-tool safety rules (blocks rm -rf, force-push, secret leaks & spend caps)
+  rules       Inspect active safety rules in plain English (--packs to browse, --raw for Mangle)
+  demo        Run the 60-second live Brain + Shield demo (-open to view .proof.html card)
 
-Deterministic Rule Engine & Tool Gate (assert -> rule -> adjudicate -> verify):
-  assert      Save typed ground facts into an encrypted Rule Book (rejects ambiguous prose/floats)
-  rule        Add deterministic allow/deny Datalog rules into a tiered Rule Book
-  policy      Commit a base-level safety blocklist with conflict detection
-  clearance   Mint a scoped, expiring access key file for an agent or subagent
-  adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
-  gate        Block risky AI tool calls (Claude, Cursor, Codex, Gemini, Hermes) or guard HTTP APIs
-  verify      Verify a .receipt.json proof, signed .zip Rule Book, or nektarr1.* token 100% offline
-  ledger      Inspect Rule Book history, decision logs, timestamps, or export signed .zip snapshots
+Everyday Memory & Offline Proof Cards:
+  proof       Open your latest self-verifying .proof.html Proof Card in 1 click (-copy for PR/Slack)
+  ask         Search verified agent fixes & notes (~10 ms)
+  remember    Save a private note manually into encrypted local memory
+  share       Preview Shared vs. Private secrets & save a self-verifying .proof.html Proof Card
+  adopt       Verify a .proof.html or .zip offline & adopt the solution for your own agents
+  undo        Cancel a recent auto-saved memory inside the 5-minute pre-anchor window
+  verify      Verify any .proof.html card, .receipt.json, signed .zip, or nektarr1.* token offline
 
-Node, Spend Vaults & Optional Self-Funding:
-  vault       Create & co-sign 2-of-2 BSV Spend Vaults, BRC-181 policies, and operator escalations
-  status      Show local daemon health, active Law Books, and timestamping status (-verbose for wallet)
-  wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)
+Background Engine:
+  up          Start background Nektar engine (Judge :18420 + Memory :18422; free 0-sat timestamping)
+  down        Stop running background Nektar engine (--uninstall-service)
+  status      Show local engine health, active Rulebooks, and timestamping status
 
-Run 'nektar <command> --help' for options, or 'nektar help --all' for sync, store, hub & ops commands.`)
+Run 'nektar <command> --help' for options, or 'nektar help --all' for Datalog Judge, Spend Vaults, Store & Hub commands.`)
 }
 
 func printUsageAll() {
 	printUsage()
 	fmt.Println(`
-Covenants, Sync, Formal Store & Infrastructure:
+Deterministic Datalog Rule Engine & PreToolUse Gate (assert -> rule -> adjudicate -> verify):
+  serve       Run headless Nektar MCP & HTTP server in foreground (127.0.0.1:18420; --testnet :18430)
+  assert      Save typed ground facts into an encrypted Rule Book (rejects ambiguous prose/floats)
+  rule        Add deterministic allow/deny Mangle Datalog rules into a tiered Rule Book
+  policy      Commit a base-level L0 safety blocklist with conflict detection
+  clearance   Mint a scoped, expiring CLKA v3 access key file for an agent or subagent
+  adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
+  gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
+  ledger      Inspect Rule Book history, decision logs, timestamps, or export signed .zip snapshots
+
+Spend Vaults, Covenants, Sync, Store & Infrastructure:
+  vault       Create & co-sign 2-of-2 BSV Spend Vaults, BRC-181 policies, and operator escalations
+  wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)
   sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
   automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
   store       Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369): catalog | publish | order | complete

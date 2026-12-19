@@ -6,12 +6,12 @@
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
->    1. **Auto-connect Claude Code, Cursor, Codex, OpenBot & Obsidian (`nektar-memory setup`)** — Turn every important agent task automatically into a verifiable, reusable memory (with `> [!LOCK]` privacy and `<20 ms` hooks).
->    2. **Run the 60-second two-agent live demo (`nektar-memory demo` / `examples/two-agents-60s`)** — Watch Agent A solve & verify a bug, see the *Shared vs. Private* secret preview, watch Agent B reuse it in ~12 ms, and open a 1-click offline Proof Card.
->    3. **Share a secret-safe offline Proof Card (`nektar-memory share`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys), then export a standalone `.proof.html` or signed `.zip` archive.
->    4. **Set hard AI safety rules & block dangerous tool calls (`nektar gate`)** — Intercept risky shell commands and file edits before they run (fail-closed) with standalone `.receipt.json` proofs.
+>    1. **One-command auto-setup & Safety Shield (`nektar setup`)** — Connect Claude Code, Cursor, Codex, OpenBot & Gemini for automatic reusable memory AND arm the baseline pre-tool Safety Shield (`--link-obsidian` for Obsidian vaults).
+>    2. **Run the 60-second Brain + Shield demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
+>    3. **Arm zero-Datalog safety packs or spend caps (`nektar protect` / `nektar rules`)** — Block `rm -rf`, force-push, `.env`/`~/.ssh` leaks, prompt-injection exfiltration (`--web-shield`), or cap spending (`--spend-limit 50eur`) and inspect rules in plain English.
+>    4. **Share or verify a secret-safe offline Proof Card (`nektar share -open` / `nektar verify`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card or `.receipt.json` offline.
 >    5. **Cap AI spending with a 2-of-2 Spend Vault** — Enforce per-tx and daily limits with human approval for exceptions.
->    6. **Check health, verify a Proof Card, or host a Hub** — Run diagnostics (`nektar doctor`), verify an existing Proof Card or `nektarr1.*` receipt, or deploy your own Hub.
+>    6. **Check health, write custom Datalog rules, or host a Hub** — Run diagnostics (`nektar doctor`), commit custom Mangle rules (`nektar assert` / `nektar rule` / `nektar adjudicate`), or deploy your own Hub.
 >
 >    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
 >
@@ -55,25 +55,29 @@ Then inside Hermes, run **`/nektar connect`** to start local Nektar, wire Memory
   > Private note or sensitive detail that stays encrypted at rest.
   ```
 
-### Playbook B — Zero-config auto-memory & 1-click Proof Cards (Claude Code, Cursor, Codex, OpenBot, Gemini, Obsidian)
+### Playbook B — Zero-config auto-memory, 1-command Safety Shield & Proof Cards (Claude Code, Cursor, Codex, OpenBot, Gemini, Obsidian)
 ```sh
-# 1. One-command auto setup: starts silent background service (:18422) & wires all detected agents (<20 ms hooks)
-nektar-memory setup
+# 1. One-command auto setup: starts unified engine (:18420 + :18422), wires all detected agents & arms baseline Safety Shield
+nektar setup
 
-# 2. Experience the 60-second two-agent demo (Agent A solves -> Agent B reuses in ~12 ms -> Proof Card)
-nektar-memory demo
+# 2. Experience the 60-second Brain + Shield demo (memory reuse + DENIED force-push receipt + .proof.html Proof Card)
+nektar demo -open
 
-# 3. Inspect recent automatic work proofs & search notes + [[wikilinks]] + work logs (~10 ms)
-nektar-memory recent
-nektar-memory ask "how did we fix the webhook retry bug"
+# 3. Inspect active safety rules in plain English, test a blocked command, or arm specialized packs
+nektar rules
+nektar protect --test "git push --force origin main"
+nektar protect --spend-limit 50eur
 
-# 4. Preview "Shared vs. Private" (auto-scrubs API keys, keeps > [!LOCK] local) & mint a 1-click Proof Card
-nektar-memory share -preview
-nektar-memory share -out fix.proof.html
+# 4. Open your latest 1-click .proof.html Proof Card, search fixes (~10 ms), or undo within 5 minutes
+nektar proof
+nektar ask "how did we fix the webhook retry bug"
+nektar undo -list
+nektar share -open
+nektar verify fix.proof.html
 
-# 5. Optional: watch an Obsidian vault or sync encrypted notes over private nektar:// Git remotes
+# 5. Optional: link Obsidian vaults (live _nektar/ACTIVE_RULES.md) or sync encrypted notes over nektar:// Git remotes
+nektar setup --link-obsidian
 nektar-memory watch ~/Obsidian/MyVault
-nektar-memory brain consolidate -dir ~/Obsidian/MyVault
 nektar-memory remote-install
 git remote add nektar nektar://my-brain
 git push nektar main

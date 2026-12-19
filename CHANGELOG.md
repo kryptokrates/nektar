@@ -1,9 +1,12 @@
 # Changelog
 
 All notable changes to `nektar` are documented in this file.
-Product release version stays at **`0.1.0`** until explicitly bumped.
 
-## [0.1.0] — Current Release
+## [1.0.0] — Current Release
+
+### Unified Front Door (`nektar`), 1-Click Proof Cards & Zero-Datalog Safety Shield
+- **One Command (`nektar`):** Unified live Brain + Shield Pulse (bare `nektar`), 1-command onboarding (`nektar setup` across Claude Code, Cursor, Codex, OpenBot, Gemini, and Obsidian), 1-click self-verifying offline Proof Cards (`nektar proof`, `nektar share`, `.proof.html` with 4-question summary & browser Web Crypto SHA-256 tamper check), 5-minute pre-anchor `nektar undo`, and universal offline verification (`nektar verify` across `.proof.html`, `.receipt.json`, signed `.zip`, and `nektarr1.*`).
+- **1-Command Safety Shield (`nektar protect` & `nektar rules`):** Zero-Datalog activation of the 5 built-in safety rulebooks (`soul_baseline`, `--autopilot`, `--web-shield`, `--spend-limit 50eur`, `community_md_pool`) with built-in golden self-tests, plain-English 1:1 Mangle explanation (`nektar rules`), automatic `0600` local credential provisioning, and non-destructive IDE hook wiring.
 
 ### Core Formal Engine & Selective Disclosure
 - **Pure-Go Deterministic Robot Judge (`CGO_ENABLED=0`):** Single static binary grounded in [`arXiv:2506.13246`](https://arxiv.org/abs/2506.13246) with one canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine across CLI, HTTP/MCP server, and offline browser `verifycore.wasm`.
@@ -20,7 +23,7 @@ Product release version stays at **`0.1.0`** until explicitly bumped.
 - **iLang v5.0 Core Compiler (`nektar-core/ilangcore` + `internal/ilangpack`):** Deterministic fixed-point `f_v5` evaluation (zero floats), closed `::RULE` safety compiler with source hash binding, server-side irreversible-action clamping, and zero-trust BRC-100 owner-signature verification on L0 syncs.
 - **Built-In Safety Rulebooks:** 5 Hermes-first default safety rulebooks + built-in `community_md_pool` anti-poisoning pack and 60-second runnable demos (`examples/gate-60s`, `examples/vault-1000sat`, `examples/proofgated-api`, `examples/community-md-pool`).
 
-### Headless Architecture, Automatic Proof Cards, LightBSV Anchoring & Hub Ops
-- **100% Headless Local Runtime (`:18420` & `:18422`) + Account-Free Browser Proof Cards (`/verify`):** Zero standalone web dashboard; every verified decision (`.receipt.json`) and agent work memory (`.zip`) exports to a bilingual (DE/EN) 1-click browser Proof Card (`#bundle=` / `#archive=`) verified offline in `verifycore.wasm`.
+### Headless Architecture, Self-Verifying `.proof.html` Proof Cards, LightBSV Anchoring & Hub Ops
+- **100% Headless Local Runtime (`:18420` & `:18422`) + Account-Free `.proof.html` Proof Cards:** Zero cloud dashboard; every verified agent task exports to a standalone bilingual (DE/EN) `.proof.html` Proof Card with an embedded signed `.zip` and live browser Web Crypto SHA-256 integrity check (zero uploads, zero server).
 - **Free 0-Sat Timestamping & Multi-Hub Failover:** 20s debounced batch anchoring via Rúnar `NektarAnchor` when funded or 0-sat `BRC-104` Sponsored Notarization with automatic failover (`overlay.nektar.run` -> `overlay2.nektar.run`) and post-mining BUMP upgrades.
 - **Hub Operator Tooling:** Zero-Docker `nektar hub up`, OpenTofu IaC for Hetzner and GCP (`deploy/iac/`), `BRC-179` build-pinned capability manifests, `NKTBAK02` encrypted backups, and Formal Store (`BRC-369` + `DisclosureSale` + `BRC-105` HTTP 402).

@@ -40,13 +40,14 @@ func looksLikeLocalArtifactPath(p string) bool {
 	lower := strings.ToLower(p)
 	return strings.HasSuffix(lower, ".json") ||
 		strings.HasSuffix(lower, ".zip") ||
+		strings.HasSuffix(lower, ".html") ||
 		strings.ContainsAny(p, `/\`)
 }
 
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: nektar verify <receipt.json | lawbook.zip | nektarr1.*> [flags]\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: nektar verify <proof.html | receipt.json | archive.zip | nektarr1.*> [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	token := fs.String("token", "", "Receipt or proof header token (nektarr1.* | nektarp1.*)")
@@ -87,6 +88,10 @@ func cmdVerify(args []string) error {
 		}
 	}
 
+	// Standalone offline .proof.html Proof Card (verifies HTML SHA-256 + embedded signed .zip + SPV).
+	if isProofCardHTMLOnDisk(target) {
+		return verifyProofCardHTMLFileCLI(target, *netName, *offlineStructural, *asJSON)
+	}
 	// Standalone .receipt.json / AuditBundle JSON file on disk (zero daemon / zero SQLite required).
 	if isAuditBundleFileOnDisk(target) {
 		if err := verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON); err != nil {

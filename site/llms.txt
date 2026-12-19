@@ -1,24 +1,25 @@
-# Nektar — Verifiable, Reusable Memory & Safety Rules for AI Agents
+# Nektar — Every Important Agent Task Automatically Becomes a Verifiable, Reusable Memory
 
-> Every important agent task automatically becomes a verifiable, reusable memory — with secret-safe sharing, zero-config hooks for Claude Code, Cursor, Codex, OpenBot, and Hermes, 1-click offline Proof Cards, and deterministic safety rules outside the LLM. Free to start with zero wallet setup.
+> Every important agent task automatically becomes a verifiable, reusable memory (*Jede wichtige Agentenarbeit wird automatisch zur überprüfbaren, wiederverwendbaren Erinnerung*) — with 1-click offline Proof Cards (`nektar proof` / `.proof.html`), secret-safe sharing, zero-setup hooks for Claude Code, Cursor, Codex, OpenBot, and Hermes, and pre-tool safety rules (`nektar protect`) outside the AI. Free to start with zero wallet setup.
 
-## Pick the Right Tool in 10 Seconds
+## Start With One Command (`nektar`)
 
-- **Want automatic work-proof memory, secret-safe Proof Cards, and local Markdown/Obsidian sync?**
-  Use **`nektar-memory`** — https://github.com/kryptokrates/nektar-memory
-  - 1-command auto setup (Claude Code, Cursor, Codex, OpenBot, Gemini): `nektar-memory setup`
-  - 60-second two-agent live demo: `nektar-memory demo`
-  - Hermes 1-line setup: `hermes plugins install kryptokrates/nektar-hermes --enable`
-  - Secret-safe sharing & offline Proof Card: `nektar-memory share -out work.proof.html` (auto-scrubs secrets, keeps `> [!LOCK]` blocks local, outputs a signed `.zip` archive or standalone offline `.proof.html`).
-- **Want hard AI safety rules, tool blockers, 2-of-2 spend limits, or offline verdict receipts?**
-  Use **`nektar`** — https://github.com/kryptokrates/nektar
-  - macOS / Linux: `curl -fsSL https://nektar.run/install.sh | sh`
-  - Windows: `irm https://nektar.run/install.ps1 | iex`
-  - Runs locally as a headless daemon on `http://127.0.0.1:18420` (REST API + 5-tool MCP server).
-- **Want to host your own timestamp & sync Hub for a team or the public?**
-  Use `nektar hub up --domain overlay.example.com` or the OpenTofu IaC templates in `deploy/iac/{hetzner,gcp}` of https://github.com/kryptokrates/nektar.
-- **Building in Go on the shared verifiable storage/wallet/crypto layer?**
-  Use **`nektar-core`** — https://github.com/kryptokrates/nektar-core
+- **Install on macOS / Linux:** `curl -fsSL https://nektar.run/install.sh | sh`
+- **Install on Windows:** `irm https://nektar.run/install.ps1 | iex`
+- **Hermes 1-line plugin:** `hermes plugins install kryptokrates/nektar-hermes --enable`
+
+### Everyday Commands (Zero Datalog Required)
+- `nektar` — Live Brain + Shield pulse (connected editors, active safety rules, saved & reused fixes, 5-minute undo timer).
+- `nektar setup` — Connect Claude Code, Cursor, Codex, OpenBot & Gemini + arm the baseline Safety Shield (`--link-obsidian` to attach Obsidian vaults).
+- `nektar protect` — Arm pre-tool safety packs outside the AI (`--autopilot`, `--web-shield`, `--spend-limit 50eur`, `--test "git push --force origin main"`, `--off`).
+- `nektar rules` — Inspect active safety rules in plain English (`--packs` to list built-in packs, `--raw` for compiled Mangle).
+- `nektar demo -open` — 60-second Brain + Shield showcase + self-verifying `.proof.html` Proof Card.
+- `nektar proof` / `nektar share -open` / `nektar adopt` / `nektar undo` / `nektar verify` — 1-click secret-safe Proof Cards, 5-minute pre-anchor undo, and universal offline verification.
+
+### Modular Go Architecture
+- **`nektar`** (https://github.com/kryptokrates/nektar) — Unified CLI front door, deterministic Mangle Rule Engine (`:18420`), PreToolUse gate, 2-of-2 Spend Vaults, and Hub server.
+- **`nektar-memory`** (https://github.com/kryptokrates/nektar-memory) — Co-installed lightweight Markdown & Obsidian memory companion (`:18422`, usable standalone too).
+- **`nektar-core`** (https://github.com/kryptokrates/nektar-core) — Shared pure-Go verifiable storage, CLKA v3 lattice, BRC-100 wallet, and LightBSV substrate.
 
 ## Live Mainnet Infrastructure (Free 0-Sat Failover)
 
@@ -30,8 +31,8 @@
 
 - [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Plain-English playbooks, full CLI/MCP/REST reference, Hub Operator guide, and technical glossary
 - [Full Mirror (llms-full.txt)](https://nektar.run/llms-full.txt): Byte-identical mirror of `llm.txt`
-- [Plain-English Help & Docs](https://nektar.run/docs): Obsidian-style guides and searchable (`Ctrl+K`) command reference
-- Offline verification runs locally via `nektar verify` / `nektar-memory verify` (nothing is uploaded).
+- [Plain-English Help & Docs](https://nektar.run/docs): Searchable (`Ctrl+K`) guides and command reference
+- Universal offline verification runs locally via `nektar verify <proof.html | receipt.json | archive.zip>` (nothing is uploaded).
 
 ## Honesty Rule
 

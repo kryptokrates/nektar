@@ -125,20 +125,25 @@
         <section class="docs-sec" id="start" data-roles="brain,ai,operator,infra">
           <h2>Get started</h2>
           <p>
-            Nektar is split into two focused tools so casual chat notes can never overwrite your safety rules. Use one on its own or pair them together:
+            Nektar gives you <strong>one simple command (<code>nektar</code>)</strong> backed by two isolated local engines across a cryptographic Glass Wall so casual chat notes can never overwrite your safety rules:
           </p>
           <ul>
-            <li><strong><code>nektar-memory</code></strong> indexes plain Markdown folders and Obsidian vaults, locks private paragraphs, captures coding sessions, and serves memory to Hermes, Claude Code, Cursor, Codex, and Gemini.</li>
-            <li><strong><code>nektar</code></strong> runs your allow/deny rules outside the AI, blocks unsafe tool calls, caps agent spending, and exports receipts anyone can verify offline.</li>
+            <li><strong>Brain (Memory · <code>:18422</code>)</strong> automatically captures verified fixes, discards failed dead-ends, locks private paragraphs (<code>&gt; [!LOCK]</code>), indexes Obsidian vaults, and exports self-verifying <code>.proof.html</code> Proof Cards.</li>
+            <li><strong>Spine (Safety Shield · <code>:18420</code>)</strong> enforces hard allow/deny rules outside the AI (<code>nektar protect</code>), blocks risky commands before they run, caps agent spending, and signs offline-verifiable receipts (<code>nektar verify</code>).</li>
           </ul>
 
-          <h3>Install on macOS, Linux, or Windows</h3>
+          <h3>Install &amp; try in 60 seconds</h3>
           <div class="docs-code">
             <pre class="mono"># macOS and Linux
 curl -fsSL https://nektar.run/install.sh | sh
 
 # Windows PowerShell
-irm https://nektar.run/install.ps1 | iex</pre>
+irm https://nektar.run/install.ps1 | iex
+
+# Check live Brain + Shield pulse, run the 60s demo, or inspect active rules in plain English
+nektar
+nektar demo -open
+nektar rules</pre>
             <button type="button" class="copy-mini" data-copy="curl -fsSL https://nektar.run/install.sh | sh">Copy</button>
           </div>
 

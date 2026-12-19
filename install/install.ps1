@@ -152,15 +152,7 @@ if (-not $NoMemory) {
 
 $shouldUp = (-not $NoUp) -and (-not $BinaryOnly)
 $shouldService = (-not $NoService) -and $shouldUp
-$shouldSetup = (-not $NoSetup) -and (-not $NoMemory) -and $shouldUp
-
-if ($shouldSetup -and (Test-Path (Join-Path $InstallDir 'nektar-memory.exe'))) {
-  try {
-    & (Join-Path $InstallDir 'nektar-memory.exe') setup
-  } catch {
-    Write-Output "[WARN] nektar-memory setup skipped: $($_.Exception.Message)"
-  }
-}
+$shouldSetup = (-not $NoSetup) -and $shouldUp
 
 if ($shouldUp) {
   $upArgs = @('up')
@@ -176,11 +168,18 @@ if ($shouldUp) {
     $upArgs += '--install-service'
   }
   & $exe @upArgs
+  if ($shouldSetup) {
+    try {
+      & $exe setup
+    } catch {
+      Write-Output "[WARN] nektar setup skipped: $($_.Exception.Message)"
+    }
+  }
 } else {
   Write-Output "`nNext:"
-  Write-Output "  nektar-memory setup  # connect Claude Code, Cursor, Codex, OpenBot & start memory service (:18422)"
-  Write-Output "  nektar-memory demo   # run the 60-second two-agent live showcase"
-  Write-Output "  nektar up            # start headless Robot Judge daemon (Mainnet :18420)`n"
+  Write-Output "  nektar setup         # connect Claude Code, Cursor, Codex & OpenBot + arm baseline Safety Shield"
+  Write-Output "  nektar demo -open    # run the 60-second Brain + Shield live showcase"
+  Write-Output "  nektar rules         # view active safety rules in plain English`n"
 }
 
 if (Get-Command hermes -ErrorAction SilentlyContinue) {

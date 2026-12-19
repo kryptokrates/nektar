@@ -1,10 +1,11 @@
 # nektar
 
-**Every important agent task automatically becomes a verifiable, reusable memory — paired with hard safety rules anyone can verify offline.**
+**Every important agent task automatically becomes a verifiable, reusable memory.**
+*(Jede wichtige Agentenarbeit wird automatisch zur überprüfbaren, wiederverwendbaren Erinnerung — ergänzt durch harte lokale Schutzregeln außerhalb der KI.)*
 
-Nektar runs locally as two focused Go binaries with **zero cloud database**, **zero wallet setup**, and **zero LLM calls** inside the verification engine:
-- **[`nektar-memory`](https://github.com/kryptokrates/nektar-memory):** Automatic work-proof memory for **Claude Code, Cursor, Codex, OpenBot, Hermes, and Gemini** — captures research, file edits, passing tests, and verified fixes without manual *"please save"*, previews *"Shared vs. Private"* with automatic secret protection, and exports standalone offline **Proof Cards** (`.proof.html` / `.zip`).
-- **`nektar` (this repo):** Deterministic rule engine, fail-closed tool call blocker (`nektar gate`), spend caps, and standalone `.receipt.json` proofs (`nektar verify`). See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Nektar gives you **one unified CLI (`nektar`)** backed by two isolated zero-CGO Go engines across a cryptographic Glass Wall (zero cloud database, zero wallet setup, zero LLM calls inside the verification boundary):
+- **Brain ([`nektar-memory`](https://github.com/kryptokrates/nektar-memory), `:18422`):** Automatically captures verified fixes, filters failed dead-ends, locks private notes (`> [!LOCK]`), offers a 5-minute pre-anchor `nektar undo`, and exports self-verifying offline **`.proof.html` Proof Cards**.
+- **Spine (`nektar`, `:18420` — this repo):** Enforces hard pre-tool safety rules outside the AI (`nektar protect`), translates compiled Mangle logic 1:1 into plain English (`nektar rules`), caps agent spending, and signs offline-verifiable receipts (`nektar verify`). See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 <p align="center">
   <a href="https://nektar.run"><strong>nektar.run</strong></a> &middot;
@@ -21,14 +22,13 @@ Nektar runs locally as two focused Go binaries with **zero cloud database**, **z
 Two agents, one problem: **Agent A** investigates a bug, fixes the file, and passes tests — Nektar automatically seals the verified solution while keeping private secrets local. **Agent B** starts on the same problem and reuses the verified fix in milliseconds instead of repeating the investigation.
 
 ```sh
-# 1. Two-agent deterministic handoff + 1-click Proof Card (this repo)
-go run ./examples/two-agents-60s
+# 1. Unified 60-second Brain + Shield demo (memory reuse + DENIED force-push receipt + .proof.html card)
+nektar demo -open
 
-# 2. Full automatic Claude Code -> Cursor hook demo (nektar-memory)
-nektar-memory demo
-
-# 3. Block dangerous AI tool calls before they run
-go run ./examples/gate-60s
+# 2. Arm zero-Datalog pre-tool safety rules & inspect them in plain English
+nektar protect
+nektar rules
+nektar protect --test "git push --force origin main"
 ```
 
 ---
@@ -46,18 +46,20 @@ irm https://nektar.run/install.ps1 | iex
 hermes plugins install kryptokrates/nektar-hermes --enable
 ```
 
-Connect Claude Code, Cursor, Codex, and OpenBot in **one command** (starts the silent local background service automatically):
+Connect Claude Code, Cursor, Codex, OpenBot, and Gemini — and arm the baseline Safety Shield — in **one command**:
 
 ```sh
-nektar-memory setup
+nektar setup
 ```
 
-Share any completed agent task with a transparent **Shared vs. Private** preview, or adopt a colleague's verified Proof Card in one command:
+Share any completed agent task as a self-verifying offline **`.proof.html` Proof Card**, undo inside the 5-minute pre-anchor grace window, or verify any proof offline:
 
 ```sh
-nektar-memory share -preview          # See exactly what is shared vs. what stays private
-nektar-memory share                   # Auto-scrub secrets & mint a 1-click Proof Card URL
-nektar-memory adopt "<proof-card-url>" # Verify signature offline & adopt into memory/adopted/
+nektar proof                    # Open your latest self-verifying .proof.html Proof Card in 1 click
+nektar share -open -copy        # Preview Shared vs. Private secrets & copy PR/Slack summary
+nektar undo                     # Cancel a recent auto-saved memory within 5 minutes
+nektar adopt fix.proof.html     # Verify signature offline & adopt into your own agents' memory
+nektar verify fix.proof.html    # Universal offline verifier (.proof.html, .receipt.json, .zip, nektarr1.*)
 ```
 
 ---
@@ -86,12 +88,12 @@ nektar verify verdict.receipt.json
 
 | Command | Plain-English Purpose |
 |---|---|
-| `nektar-memory setup` / `demo` | Connect Claude Code, Cursor, Codex & OpenBot in 1 command, or run the 60s two-agent demo. |
-| `nektar-memory ask` / `share` / `adopt` | Search verified Library memories (`~10 ms`), mint a secret-safe 1-click Proof Card, or adopt a verified Proof Card offline. |
-| `nektar assert` / `rule` / `policy` | Save typed facts, deterministic allow/deny rules, and unbreakable base-level blocklists. |
-| `nektar adjudicate` / `verify` | Evaluate an action (`PROVEN`, `DENIED`, `UNPROVABLE`), export `.receipt.json`, or check proofs offline (`-share-link`). |
-| `nektar gate` | Block risky AI tool calls (Claude Code, Cursor, Codex, Gemini, Hermes) or guard HTTP APIs. |
-| `nektar serve` / `up` / `down` | Run the headless local HTTP API and 5-tool `"judge"` MCP server (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`). |
+| `nektar` / `nektar setup` | Live Brain + Shield pulse, or 1-command zero-config setup across Claude Code, Cursor, Codex, OpenBot & Gemini. |
+| `nektar protect` / `nektar rules` | Arm zero-Datalog safety packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`) & view active rules in plain English. |
+| `nektar demo` / `share` / `adopt` / `undo` | 60s Brain + Shield demo, self-verifying `.proof.html` Proof Cards, offline adoption, and 5-minute pre-anchor undo. |
+| `nektar verify` | Universal offline verifier for `.proof.html` Proof Cards, `.receipt.json` bundles, signed `.zip` archives, and `nektarr1.*` tokens. |
+| `nektar assert` / `rule` / `adjudicate` | Advanced Mangle Datalog facts, rules, and formal verdicts (`nektar help --all`). |
+| `nektar serve` / `up` / `down` | Manage the background engine (`:18420` + `:18422`) and 5-tool `"judge"` MCP server (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`). |
 
 ---
 

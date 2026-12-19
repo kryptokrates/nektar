@@ -229,9 +229,6 @@ if [ "$WITH_MEMORY" = "1" ]; then
       install -m 755 "$tmp/nektar-memory" "$BIN_DIR/nektar-memory"
       "$BIN_DIR/nektar-memory" remote-install >/dev/null 2>&1 || true
       printf '✓ installed companion nektar-memory + git-remote-nektar → %s\n' "$BIN_DIR"
-      if [ "$DO_SETUP" = "1" ] && [ "$DO_UP" = "1" ]; then
-        "$BIN_DIR/nektar-memory" setup || true
-      fi
     fi
   fi
 fi
@@ -248,11 +245,14 @@ if [ "$DO_UP" = "1" ]; then
     set -- "$@" --install-service
   fi
   "$BIN_DIR/nektar" "$@"
+  if [ "$DO_SETUP" = "1" ]; then
+    "$BIN_DIR/nektar" setup || true
+  fi
 else
   printf '\nNext:\n'
-  printf '  nektar-memory setup  # connect Claude Code, Cursor, Codex, OpenBot & start memory service (:18422)\n'
-  printf '  nektar-memory demo   # run the 60-second two-agent live showcase\n'
-  printf '  nektar up            # start headless Robot Judge daemon (Mainnet :18420)\n\n'
+  printf '  nektar setup         # connect Claude Code, Cursor, Codex & OpenBot + arm baseline Safety Shield\n'
+  printf '  nektar demo -open    # run the 60-second Brain + Shield live showcase\n'
+  printf '  nektar rules         # view active safety rules in plain English\n\n'
 fi
 
 if [ "$PATH_UPDATED" = "1" ]; then

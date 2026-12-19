@@ -40,15 +40,16 @@ func captureOutput(t *testing.T, fn func()) string {
 }
 
 func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
-	// 1. Default `nektar --help` surface MUST be the 12 core Robot Judge commands,
-	// while `nektar help --all` exposes the full extended command catalog.
+	// 1. Default `nektar --help` surface MUST be the unified everyday Nektar front-door commands,
+	// while `nektar help --all` exposes the full formal Datalog Judge, Spend Vault, Store & Hub catalog.
 	wantDefault := []string{
-		"serve", "up", "down",
-		"assert", "rule", "policy", "clearance", "adjudicate", "gate", "verify", "ledger",
-		"vault", "status", "wallet",
+		"setup", "protect", "rules", "demo",
+		"proof", "ask", "remember", "share", "adopt", "undo", "verify",
+		"up", "down", "status",
 	}
 	wantExtended := []string{
-		"sync", "automaton", "store", "trace", "doctor", "hub", "handle", "ops",
+		"serve", "assert", "rule", "policy", "clearance", "adjudicate", "gate", "ledger",
+		"vault", "wallet", "sync", "automaton", "store", "trace", "doctor", "hub", "handle", "ops",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
 		t.Fatalf("expected %d default CLI commands, got %d", len(wantDefault), len(defaultCLICommands))
@@ -69,7 +70,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 			t.Fatalf("default command %q missing from printUsage():\n%s", cmd, usage)
 		}
 	}
-	for _, ext := range []string{"hub", "handle", "ops"} {
+	for _, ext := range []string{"assert", "adjudicate", "hub", "handle", "ops"} {
 		if strings.Contains(usage, "\n  "+ext+" ") {
 			t.Fatalf("extended command %q must be hidden from default printUsage():\n%s", ext, usage)
 		}
@@ -87,6 +88,16 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 
 	// 2. Every canonical command and grouped subcommand MUST accept --help cleanly (nil or flag.ErrHelp, never unknown subcommand).
 	helpInvocations := [][]string{
+		{"setup", "--help"},
+		{"protect", "--help"},
+		{"rules", "--help"},
+		{"demo", "--help"},
+		{"proof", "--help"},
+		{"ask", "--help"},
+		{"remember", "--help"},
+		{"share", "--help"},
+		{"adopt", "--help"},
+		{"undo", "--help"},
 		{"serve", "--help"},
 		{"up", "--help"},
 		{"down", "--help"},
@@ -147,8 +158,8 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	}
 	for _, removed := range []string{
 		"init", "stop", "open", "buy", "sell", "switch-network", "peers", "check-mainnet",
-		"dock", "hook", "agenthooks", "wrap", "ask", "import", "share", "market",
-		"remember", "recall", "prove", "mem",
+		"dock", "hook", "agenthooks", "wrap", "import", "market",
+		"recall", "prove", "mem",
 	} {
 		if _, ok := resolveCLICommand(removed); ok {
 			t.Errorf("expected deleted command %q to not resolve", removed)

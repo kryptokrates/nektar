@@ -94,14 +94,17 @@ func findLocalMemoryCompanionBinary(selfExe string) string {
 }
 
 func probeCompanionHealth(ctx context.Context, baseURL string) bool {
-	cli := core.SafeHTTPClientForNetwork("main", 600*time.Millisecond)
+	if !core.IsLoopbackEndpointURL(baseURL) {
+		return false
+	}
+	cli := &http.Client{Timeout: 600 * time.Millisecond}
 	pCtx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
 	defer cancel()
 	req, err := http.NewRequestWithContext(pCtx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/v1/health", nil)
 	if err != nil {
 		return false
 	}
-	resp, err := cli.Do(req)
+	resp, err := cli.Do(req) //nolint:gosec // verified loopback by core.IsLoopbackEndpointURL above
 	if err != nil {
 		return false
 	}

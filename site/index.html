@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>nektar · Reusable memory for AI agents</title>
-    <meta name="description" content="Every agent task becomes a reusable, local, verifiable memory across Claude Code, Cursor, Codex, OpenBot, and Hermes." />
+    <title>nektar · Every important agent task becomes a verifiable, reusable memory</title>
+    <meta name="description" content="Every important agent task automatically becomes a verifiable, reusable memory — with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
-    <meta property="og:title" content="nektar · Reusable memory for AI agents" />
-    <meta property="og:description" content="Automatic local memory for Claude Code, Cursor, Codex, OpenBot, and Hermes." />
+    <meta property="og:title" content="nektar · Verifiable, reusable memory for AI agents" />
+    <meta property="og:description" content="Every important agent task automatically becomes a verifiable, reusable memory — across Claude Code, Cursor, Codex, OpenBot, and Hermes." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -36,8 +36,8 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Automatic local, private, verifiable memory for Claude Code, Cursor, Codex, OpenBot, and Hermes.",
-        "softwareVersion": "0.1.0",
+        "description": "Every important agent task automatically becomes a verifiable, reusable memory — with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes.",
+        "softwareVersion": "1.0.0",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
       }
@@ -53,21 +53,22 @@
         <nav class="top-nav" aria-label="Primary">
           <a href="/docs">Docs</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
-          <a class="nav-cta" href="#install">Install</a>
+          <button type="button" class="copy-btn" id="lang-btn" aria-label="Toggle language">DE / EN</button>
+          <a class="nav-cta" href="#install" data-en="Install" data-de="Installieren">Install</a>
         </nav>
         <button class="mob-menu-btn" id="mob-menu-btn" type="button" aria-expanded="false" aria-controls="mob-drawer">Menu</button>
       </div>
       <nav class="mob-drawer" id="mob-drawer" aria-label="Mobile">
         <a href="/docs">Docs</a>
         <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
-        <a href="#install">Install</a>
+        <a href="#install" data-en="Install" data-de="Installieren">Install</a>
       </nav>
     </header>
 
     <main class="home-main">
       <section class="home-hero" id="install">
-        <h1 class="hero-h1">Every agent task becomes a <span class="accent">reusable memory.</span></h1>
-        <p class="hero-sub">Automatic local memory for Claude Code, Cursor, Codex, OpenBot, and Hermes.</p>
+        <h1 class="hero-h1" id="hero-h1">Every important agent task automatically becomes a <span class="accent">verifiable, reusable memory.</span></h1>
+        <p class="hero-sub" data-en="Zero-setup hooks, 1-click offline Proof Cards, and local safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes." data-de="Einrichtungsfreie Hooks, 1-Klick-Offline-Proof-Cards und lokale Schutzregeln für Claude Code, Cursor, Codex, OpenBot und Hermes.">Zero-setup hooks, 1-click offline Proof Cards, and local safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes.</p>
 
         <div class="install-bar" aria-label="Install Nektar">
           <div class="seg" role="tablist" aria-label="Platform">
@@ -78,78 +79,74 @@
           </div>
           <div class="inst-cmd-row">
             <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
-            <button type="button" class="copy-btn" id="copy-btn">Copy</button>
+            <button type="button" class="copy-btn" id="copy-btn" data-en="Copy" data-de="Kopieren">Copy</button>
           </div>
         </div>
       </section>
 
       <section class="beat">
-        <h2>Recorded automatically.</h2>
-        <p>Completed edits and passing tests are saved without manual reminders.</p>
-        <div class="beat-rows mono">
-          <div class="beat-row">
-            <span class="beat-k">edit</span>
-            <span class="beat-v">internal/payments/webhook.go</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k">test</span>
-            <span class="beat-v">go test ./internal/payments/... <span class="ok-txt">pass</span></span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k">saved</span>
-            <span class="beat-v">local work memory</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="beat">
-        <h2>Solved once, reused everywhere.</h2>
-        <p>When another agent hits the same issue, Nektar supplies the verified fix immediately.</p>
+        <h2 data-en="Two agents, one problem." data-de="Zwei Agenten, ein Problem.">Two agents, one problem.</h2>
+        <p data-en="Agent A solves and verifies it automatically—without 'please save'. Agent B reuses the verified fix in milliseconds." data-de="Agent A löst und testet es automatisch — ohne ‚Bitte speichern‘. Agent B übernimmt die geprüfte Lösung in Millisekunden.">Agent A solves and verifies it automatically—without 'please save'. Agent B reuses the verified fix in milliseconds.</p>
         <div class="beat-rows">
           <div class="beat-row">
             <span class="beat-k">Claude Code</span>
-            <span class="beat-v">Fixed duplicate webhook retry charge</span>
+            <span class="beat-v"><span data-en="5 steps · fixed duplicate webhook charge · " data-de="5 Schritte · doppelten Webhook-Charge behoben · ">5 steps · fixed duplicate webhook charge · </span><span class="ok-txt mono">tests pass</span></span>
           </div>
           <div class="beat-row">
             <span class="beat-k">Cursor</span>
-            <span class="beat-v">Reused verified fix in <span class="ok-txt mono">12 ms</span></span>
+            <span class="beat-v"><span data-en="Reused verified fix in " data-de="Geprüfte Lösung übernommen in ">Reused verified fix in </span><span class="ok-txt mono">12 ms</span></span>
           </div>
         </div>
       </section>
 
       <section class="beat">
-        <h2>Private stays on your machine.</h2>
-        <p>API keys and locked paragraphs remain encrypted locally before anything is shared.</p>
+        <h2 data-en="Safe sharing, one-click proof." data-de="Sicher teilen, ein Klick zum Beweisen.">Safe sharing, one-click proof.</h2>
+        <p data-en="Secrets stay encrypted on your device while clean work opens as a shareable Proof Card anyone can verify without an account." data-de="Geheimnisse bleiben verschlüsselt auf deinem Gerät, während die Lösung als teilbare Proof Card ohne Konto prüfbar ist.">Secrets stay encrypted on your device while clean work opens as a shareable Proof Card anyone can verify without an account.</p>
         <div class="seg" role="tablist" aria-label="Privacy boundary">
-          <button type="button" id="priv-local" class="on">Stays local</button>
-          <button type="button" id="priv-shared">Shared</button>
+          <button type="button" id="priv-local" class="on" data-en="Stays private" data-de="Bleibt privat">Stays private</button>
+          <button type="button" id="priv-shared" data-en="Gets shared" data-de="Wird geteilt">Gets shared</button>
         </div>
         <div class="beat-rows" id="priv-rows">
           <div class="beat-row">
             <span class="beat-k amber-txt">Secrets</span>
-            <span class="beat-v">API keys moved into encrypted Secret Doors.</span>
+            <span class="beat-v">API keys automatically locked in local Secret Doors.</span>
           </div>
           <div class="beat-row">
             <span class="beat-k amber-txt">Locked</span>
-            <span class="beat-v">Private paragraphs never leave your device.</span>
+            <span class="beat-v">Private [!LOCK] paragraphs never leave your machine.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="beat">
+        <h2 data-en="Forbidden stays blocked." data-de="Verbotenes bleibt blockiert.">Forbidden stays blocked.</h2>
+        <p data-en="Destructive commands, secret leaks, and budget caps are checked outside the AI before any tool runs." data-de="Gefährliche Befehle, Geheimnis-Zugriffe und Budget-Grenzen werden außerhalb der KI geprüft, bevor ein Tool startet.">Destructive commands, secret leaks, and budget caps are checked outside the AI before any tool runs.</p>
+        <div class="beat-rows mono">
+          <div class="beat-row">
+            <span class="beat-k amber-txt">DENIED</span>
+            <span class="beat-v">git push --force origin main · receipt signed</span>
+          </div>
+          <div class="beat-row">
+            <span class="beat-k ok-txt">PROVEN</span>
+            <span class="beat-v">go test ./... · allowed in 3 ms</span>
           </div>
         </div>
       </section>
 
       <section class="beat beat-end">
-        <h2>Try the 60-second demo.</h2>
-        <p>Install connects your editors automatically. Run the local demo to see two agents share a fix.</p>
+        <h2 data-en="Experience it in 60 seconds." data-de="In 60 Sekunden selbst erleben.">Experience it in 60 seconds.</h2>
+        <p data-en="Install connects Codex, Claude Code, Cursor, and OpenBot automatically. Open the live demo &amp; Proof Card in one command." data-de="Die Installation verbindet Codex, Claude Code, Cursor und OpenBot automatisch. Starte die Live-Demo inkl. Proof Card mit einem Befehl.">Install connects Codex, Claude Code, Cursor, and OpenBot automatically. Open the live demo &amp; Proof Card in one command.</p>
         <div class="inst-cmd-row">
-          <code id="start-cmd">nektar-memory demo -open</code>
-          <button type="button" class="copy-btn" id="start-copy">Copy</button>
+          <code id="start-cmd">nektar demo -open</code>
+          <button type="button" class="copy-btn" id="start-copy" data-en="Copy" data-de="Kopieren">Copy</button>
         </div>
-        <a class="cta-link" href="/docs">Read the documentation →</a>
+        <a class="cta-link" href="/docs" data-en="Read the documentation →" data-de="Zur Dokumentation →">Read the documentation →</a>
       </section>
     </main>
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <span>Proofs show a record was saved and unaltered, never objective truth.</span>
+        <span data-en="Proofs show a record was saved and unaltered, never objective truth." data-de="Nachweise belegen: genau so gespeichert und unverändert — niemals objektive Wahrheit.">Proofs show a record was saved and unaltered, never objective truth.</span>
         <div class="footer-links">
           <a href="/docs">Docs</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
@@ -164,11 +161,37 @@
 
     <script>
       (function () {
+        var lang = /^de\b/i.test(navigator.language || '') ? 'de' : 'en';
         var header = document.getElementById('site-header');
         var mobBtn = document.getElementById('mob-menu-btn');
         var mobDrawer = document.getElementById('mob-drawer');
         var toast = document.getElementById('toast');
+        var heroH1 = document.getElementById('hero-h1');
         var toastTimer = null;
+        var privMode = 'local';
+
+        var HERO_HTML = {
+          en: 'Every important agent task automatically becomes a <span class="accent">verifiable, reusable memory.</span>',
+          de: 'Jede wichtige Agentenarbeit wird automatisch zur <span class="accent">überprüfbaren, wiederverwendbaren Erinnerung.</span>'
+        };
+        var PRIV_HTML = {
+          en: {
+            local:
+              '<div class="beat-row"><span class="beat-k amber-txt">Secrets</span><span class="beat-v">API keys automatically locked in local Secret Doors.</span></div>' +
+              '<div class="beat-row"><span class="beat-k amber-txt">Locked</span><span class="beat-v">Private [!LOCK] paragraphs never leave your machine.</span></div>',
+            shared:
+              '<div class="beat-row"><span class="beat-k ok-txt">4 Questions</span><span class="beat-v">What was done, which sources, verified result, and timestamp.</span></div>' +
+              '<div class="beat-row"><span class="beat-k ok-txt">Proof Card</span><span class="beat-v">1-click .proof.html verifiable in any browser without an account.</span></div>'
+          },
+          de: {
+            local:
+              '<div class="beat-row"><span class="beat-k amber-txt">Geheimnisse</span><span class="beat-v">API-Keys landen automatisch lokal verschlüsselt in Secret Doors.</span></div>' +
+              '<div class="beat-row"><span class="beat-k amber-txt">Gesperrt</span><span class="beat-v">Private [!LOCK]-Absätze verlassen niemals dein Gerät.</span></div>',
+            shared:
+              '<div class="beat-row"><span class="beat-k ok-txt">4 Antworten</span><span class="beat-v">Was wurde getan, welche Quellen, welches Ergebnis, wann verankert.</span></div>' +
+              '<div class="beat-row"><span class="beat-k ok-txt">Proof Card</span><span class="beat-v">1-Klick-.proof.html — ohne Konto direkt im Browser prüfbar.</span></div>'
+          }
+        };
 
         function showToast(msg) {
           toast.textContent = msg;
@@ -222,39 +245,45 @@
         });
         renderOS();
 
-        function wireCopy(btn, target, label) {
+        function wireCopy(btn, target) {
           btn.addEventListener('click', function () {
             if (navigator.clipboard) {
               navigator.clipboard.writeText(target.textContent || '').catch(function () {});
             }
-            btn.textContent = 'Copied';
-            showToast(label);
+            btn.textContent = lang === 'de' ? 'Kopiert' : 'Copied';
+            showToast(lang === 'de' ? 'Befehl kopiert' : 'Command copied');
             setTimeout(function () {
-              btn.textContent = 'Copy';
+              btn.textContent = lang === 'de' ? 'Kopieren' : 'Copy';
             }, 1400);
           });
         }
-        wireCopy(copyBtn, instCmd, 'Install command copied');
-        wireCopy(document.getElementById('start-copy'), document.getElementById('start-cmd'), 'Command copied');
+        wireCopy(copyBtn, instCmd);
+        wireCopy(document.getElementById('start-copy'), document.getElementById('start-cmd'));
 
         var privLocal = document.getElementById('priv-local');
         var privShared = document.getElementById('priv-shared');
         var privRows = document.getElementById('priv-rows');
-        var PRIV_HTML = {
-          local:
-            '<div class="beat-row"><span class="beat-k amber-txt">Secrets</span><span class="beat-v">API keys moved into encrypted Secret Doors.</span></div>' +
-            '<div class="beat-row"><span class="beat-k amber-txt">Locked</span><span class="beat-v">Private paragraphs never leave your device.</span></div>',
-          shared:
-            '<div class="beat-row"><span class="beat-k ok-txt">Summary</span><span class="beat-v">Task outcome, edited files, and test result.</span></div>' +
-            '<div class="beat-row"><span class="beat-k ok-txt">Proof</span><span class="beat-v">Offline verifiable archive with zero secrets.</span></div>'
-        };
-        function setPriv(mode) {
-          privLocal.classList.toggle('on', mode === 'local');
-          privShared.classList.toggle('on', mode === 'shared');
-          privRows.innerHTML = PRIV_HTML[mode];
+        function renderPriv() {
+          privLocal.classList.toggle('on', privMode === 'local');
+          privShared.classList.toggle('on', privMode === 'shared');
+          privRows.innerHTML = PRIV_HTML[lang][privMode];
         }
-        privLocal.addEventListener('click', function () { setPriv('local'); });
-        privShared.addEventListener('click', function () { setPriv('shared'); });
+        privLocal.addEventListener('click', function () { privMode = 'local'; renderPriv(); });
+        privShared.addEventListener('click', function () { privMode = 'shared'; renderPriv(); });
+
+        function applyLang() {
+          document.documentElement.lang = lang;
+          heroH1.innerHTML = HERO_HTML[lang];
+          document.querySelectorAll('[data-en]').forEach(function (el) {
+            el.textContent = el.getAttribute('data-' + lang);
+          });
+          renderPriv();
+        }
+        document.getElementById('lang-btn').addEventListener('click', function () {
+          lang = lang === 'de' ? 'en' : 'de';
+          applyLang();
+        });
+        applyLang();
       })();
     </script>
   </body>

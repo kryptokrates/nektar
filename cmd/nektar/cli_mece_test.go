@@ -44,7 +44,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 	// while `nektar help --all` exposes the full formal Datalog Judge, Spend Vault, Store & Hub catalog.
 	wantDefault := []string{
 		"setup", "protect", "rules", "demo",
-		"proof", "ask", "remember", "share", "adopt", "undo", "verify",
+		"pr", "proof", "ask", "remember", "share", "adopt", "undo", "verify",
 		"up", "down", "status",
 	}
 	wantExtended := []string{
@@ -92,6 +92,9 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"protect", "--help"},
 		{"rules", "--help"},
 		{"demo", "--help"},
+		{"pr", "--help"},
+		{"pr", "verify", "--help"},
+		{"pr", "init-ci", "--help"},
 		{"proof", "--help"},
 		{"ask", "--help"},
 		{"remember", "--help"},

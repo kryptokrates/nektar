@@ -42,7 +42,7 @@ func syncBuildVersion() {
 // defaultCLICommands defines the unified everyday Nektar commands shown in `nektar --help`.
 var defaultCLICommands = []string{
 	"setup", "protect", "rules", "demo",
-	"proof", "ask", "remember", "share", "adopt", "undo", "verify",
+	"pr", "proof", "ask", "remember", "share", "adopt", "undo", "verify",
 	"up", "down", "status",
 }
 
@@ -52,6 +52,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"protect":    cmdProtect,
 	"rules":      cmdRules,
 	"demo":       cmdDemo,
+	"pr":         cmdPR,
 	"proof":      cmdProof,
 	"ask":        cmdAsk,
 	"remember":   cmdRemember,
@@ -183,7 +184,8 @@ Get Started & Safety Shield (Zero Datalog Required):
   rules       Inspect active safety rules in plain English (--packs to browse, --raw for Mangle)
   demo        Run the 60-second live Brain + Shield demo (-open to view .proof.html card)
 
-Everyday Memory & Offline Proof Cards:
+Everyday Memory, GitHub PR Proofs & Offline Proof Cards:
+  pr          Attach or verify a secret-safe Agent Work Proof on a GitHub Pull Request (init-ci)
   proof       Open your latest self-verifying .proof.html Proof Card in 1 click (-copy for PR/Slack)
   ask         Search verified agent fixes & notes (~10 ms)
   remember    Save a private note manually into encrypted local memory

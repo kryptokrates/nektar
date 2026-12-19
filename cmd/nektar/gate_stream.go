@@ -179,10 +179,10 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 		}
 	}
 
-	verdict, rcptTok, errMsg := queryGateJudge(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
+	verdict, rcptTok, errMsg := evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
 	if errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") {
 		if rErr := w.ensureSession(ctx, true); rErr == nil {
-			verdict, rcptTok, errMsg = queryGateJudge(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
+			verdict, rcptTok, errMsg = evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
 		}
 	}
 	if errMsg != "" {

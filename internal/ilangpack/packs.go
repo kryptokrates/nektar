@@ -114,6 +114,9 @@ var canonicalPackOrder = []packDescriptor{
 // CompileAndValidate lowers an iLang v5.0 source document into Mangle atoms, Law Book rules, and PolicyDAG clauses,
 // and immediately validates every emitted clause through mangle-go's parser, determinism check, and stratification solver.
 func CompileAndValidate(src string, opts ilangcore.CompileOptions) (*ilangcore.CompiledUnit, error) {
+	if strings.Contains(src, "target_contains:|") || strings.Contains(src, "target_prefix:|") || strings.Contains(src, "target:|") {
+		return nil, fmt.Errorf("ilangpack: empty target_*/unescaped '|' delimiter in ::BOUNDARY (use canonical 'pipe-to-sh')")
+	}
 	unit, err := ilangcore.CompileILangUnit(src, opts)
 	if err != nil {
 		return nil, err

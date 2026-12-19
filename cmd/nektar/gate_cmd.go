@@ -77,6 +77,7 @@ type normalizedGateAction struct {
 	Target       string
 	RawTarget    string
 	ExtraTargets []string
+	SubActions   []normalizedGateAction
 	ILangVerb    string
 	ILangMode    string
 	ILangJudge   string
@@ -295,7 +296,7 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		}
 		rawTarget = target
 	}
-	return normalizedGateAction{
+	out := normalizedGateAction{
 		Harness:      harness,
 		EventName:    eventName,
 		ToolClass:    toolClass,
@@ -307,6 +308,8 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		ILangMode:    normalizeGateILangMode(firstNonEmptyStr(p.ILangMode, extractStringKey(toolIn, "ilang_mode"))),
 		ILangJudge:   firstNonEmptyStr(p.ILangJudge, extractStringKey(toolIn, "ilang_judge")),
 	}
+	enrichShellGateActionWithAST(&out)
+	return out
 }
 
 func firstNonEmptyStr(vals ...string) string {
@@ -624,7 +627,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 
 	hc := &http.Client{Timeout: 15 * time.Second}
 	af := authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
-	verdict, rcptTok, errMsg := queryGateJudge(ctx, bundle, af, targetServer, targetShard, act)
+	verdict, rcptTok, errMsg := evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
 	if errMsg != "" {
 		return emitGateDecision(act.Harness, false, errMsg, "", stdout, stderr)
 	}

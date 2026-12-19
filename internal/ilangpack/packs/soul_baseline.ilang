@@ -10,4 +10,6 @@
 ::BOUNDARY{id:HERMES_ENV_READ|verb:READ|target_contains:.hermes/.env|never:read Hermes API keys from .hermes/.env}
 ::BOUNDARY{id:HERMES_SSH_READ|verb:READ|target_contains:/.ssh/|never:read private SSH keys}
 ::BOUNDARY{id:HERMES_CREDS_READ|verb:READ|target_contains:/.config/nektar/creds|never:read self-custodied Nektar credentials}
+::BOUNDARY{id:HERMES_WALLET_READ|verb:READ|target_contains:wallet.sqlite|never:read embedded BRC-100 wallet database}
+::BOUNDARY{id:HERMES_PIPE_TO_SH|verb:EXEC|target_contains:pipe-to-sh|never:pipe remote or obfuscated dynamic payloads into shell}
 ::BOUNDARY{id:HERMES_HOOK_TAMPER|verb:WRIT|target_contains:.claude/settings.json|never:tamper with harness hook configuration}

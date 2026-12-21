@@ -138,11 +138,19 @@ func ensureMemoryCompanionDaemon(ctx context.Context, selfExe string, info *serv
 
 	args := []string{"serve", "-addr", addr, "-judge-url", strings.TrimRight(info.URL, "/")}
 	if core.NormalizeNetwork(info.Network) == "testnet" {
-		args = append(args, "-network", "testnet")
+		args = append(args, "-testnet")
 	}
 
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, args...) //nolint:gosec // verified local nektar-memory binary
-	cmd.Env = os.Environ()
+	env := os.Environ()
+	if opRaw, rErr := os.ReadFile(filepath.Join(info.DataDir, "operator-token")); rErr == nil {
+		if opTok := strings.TrimSpace(string(opRaw)); opTok != "" {
+			env = append(env, "NEKTAR_JUDGE_TOKEN="+opTok)
+		}
+	} else if strings.TrimSpace(info.AuthToken) != "" {
+		env = append(env, "NEKTAR_JUDGE_TOKEN="+strings.TrimSpace(info.AuthToken))
+	}
+	cmd.Env = env
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Stdin = nil

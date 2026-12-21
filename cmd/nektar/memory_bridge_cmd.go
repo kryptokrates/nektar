@@ -76,6 +76,23 @@ Flags:
 		}, false)
 	}
 
+	var shieldSum *protectSummary
+	if !*noProtect && !*dryRun {
+		shieldSum, err = executeProtect(ctx, protectOptions{
+			PackID:   "soul_baseline",
+			Shard:    defaultProtectShard,
+			Mode:     "guardrail",
+			Network:  effNet,
+			DataDir:  *dataDir,
+			Home:     resolveProtectHome(*homeFlag),
+			Targets:  pos,
+			NoDaemon: *noDaemon,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
 	var memSetupOut map[string]any
 	compBin := findLocalMemoryCompanionBinary(selfExe)
 	if compBin != "" {
@@ -97,28 +114,16 @@ Flags:
 		}
 		compArgs = append(compArgs, pos...)
 		cmd := exec.CommandContext(ctx, compBin, compArgs...) //nolint:gosec // verified co-installed nektar-memory binary
+		env := os.Environ()
 		if strings.TrimSpace(*homeFlag) != "" {
-			cmd.Env = append(os.Environ(), "HOME="+*homeFlag, "USERPROFILE="+*homeFlag)
+			env = append(env, "HOME="+*homeFlag, "USERPROFILE="+*homeFlag)
 		}
+		if strings.TrimSpace(selfExe) != "" {
+			env = append(env, "NEKTAR_MCP_BRIDGE_EXE="+selfExe)
+		}
+		cmd.Env = env
 		if raw, cErr := cmd.Output(); cErr == nil {
 			_ = json.Unmarshal(raw, &memSetupOut)
-		}
-	}
-
-	var shieldSum *protectSummary
-	if !*noProtect && !*dryRun {
-		shieldSum, err = executeProtect(ctx, protectOptions{
-			PackID:   "soul_baseline",
-			Shard:    defaultProtectShard,
-			Mode:     "guardrail",
-			Network:  effNet,
-			DataDir:  *dataDir,
-			Home:     resolveProtectHome(*homeFlag),
-			Targets:  pos,
-			NoDaemon: *noDaemon,
-		})
-		if err != nil {
-			return err
 		}
 	}
 
@@ -155,6 +160,17 @@ Flags:
 	if memSetupOut != nil {
 		if clients, ok := memSetupOut["clients"].([]any); ok && len(clients) > 0 {
 			fmt.Printf("  Connected agents  : %d wired for automatic memory & recall\n", len(clients))
+			for _, item := range clients {
+				if cm, okM := item.(map[string]any); okM {
+					lbl, _ := cm["label"].(string)
+					if lbl == "" {
+						lbl, _ = cm["client"].(string)
+					}
+					if lbl != "" {
+						fmt.Printf("    • %s\n", lbl)
+					}
+				}
+			}
 		}
 	}
 	fmt.Println("\n  Try the 60-second live demo      : nektar demo -open")
@@ -164,14 +180,32 @@ Flags:
 }
 
 func delegateToMemoryCompanion(subcmd, helpOneLiner string, args []string) error {
-	if len(args) > 0 && isHelpArg(args[0]) {
-		fmt.Printf("Usage: nektar %s [flags]\n\n%s\n", subcmd, helpOneLiner)
-		return nil
+	wantHelp := false
+	for _, a := range args {
+		if isHelpArg(a) {
+			wantHelp = true
+			break
+		}
 	}
 	selfExe, _ := os.Executable()
 	compBin := findLocalMemoryCompanionBinary(selfExe)
+	if wantHelp && compBin == "" {
+		fmt.Printf("Usage: nektar %s [flags]\n\n%s\n", subcmd, helpOneLiner)
+		return nil
+	}
 	if compBin == "" {
 		return errors.New("nektar-memory companion binary not found alongside nektar (re-run installer from https://nektar.run)")
+	}
+	if wantHelp {
+		cmd := exec.CommandContext(context.Background(), compBin, append([]string{subcmd}, args...)...) //nolint:gosec // verified co-installed companion
+		out, err := cmd.CombinedOutput()
+		clean := strings.ReplaceAll(string(out), "nektar-memory: flag: help requested\n", "")
+		clean = strings.ReplaceAll(clean, "nektar-memory: flag: help requested\r\n", "")
+		fmt.Print(clean)
+		if err != nil && !strings.Contains(string(out), "Usage") {
+			return err
+		}
+		return nil
 	}
 	cmd := exec.CommandContext(context.Background(), compBin, append([]string{subcmd}, args...)...) //nolint:gosec // verified co-installed companion
 	if isStdoutTTY() {

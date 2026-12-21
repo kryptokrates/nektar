@@ -6,6 +6,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,7 +17,6 @@ import (
 	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -100,7 +101,8 @@ func cmdAssert(args []string) error {
 	var flagAtoms multiStringFlag
 	fs.Var(&flagAtoms, "atom", "Ground Mangle atom (repeatable; positional args also accepted)")
 	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(args); err != nil {
+	pos, err := parseMemoryArgs(fs, args)
+	if err != nil {
 		return err
 	}
 	var ilangSrc string
@@ -112,17 +114,12 @@ func cmdAssert(args []string) error {
 		ilangSrc = string(raw)
 	}
 	atoms := append([]string(nil), flagAtoms...)
-	atoms = append(atoms, fs.Args()...)
+	atoms = append(atoms, pos...)
 	if len(atoms) == 0 && strings.TrimSpace(ilangSrc) == "" {
 		return errors.New("usage: nektar assert [-ledger <name>] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
-	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	res, err := rt.mem.AssertFact(ctx, judge.AssertFactInput{
+	in := judge.AssertFactInput{
 		Shard:       *ledger,
 		Tier:        *tier,
 		Domain:      *domain,
@@ -130,7 +127,21 @@ func cmdAssert(args []string) error {
 		ILangSource: ilangSrc,
 		Annotation:  *annotation,
 		Anchor:      *anchor,
-	})
+	}
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/lawbook/"+url.PathEscape(*ledger)+"/facts", in)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	res, err := rt.mem.AssertFact(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -148,7 +159,8 @@ func cmdRule(args []string) error {
 	var flagRules multiStringFlag
 	fs.Var(&flagRules, "rule", "Mangle Horn clause (repeatable; positional args also accepted)")
 	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(args); err != nil {
+	pos, err := parseMemoryArgs(fs, args)
+	if err != nil {
 		return err
 	}
 	var ilangSrc string
@@ -160,24 +172,33 @@ func cmdRule(args []string) error {
 		ilangSrc = string(raw)
 	}
 	rules := append([]string(nil), flagRules...)
-	rules = append(rules, fs.Args()...)
+	rules = append(rules, pos...)
 	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
 		return errors.New("usage: nektar rule [-ledger <name>] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
-	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	res, err := rt.mem.CommitRules(ctx, judge.CommitRulesInput{
+	in := judge.CommitRulesInput{
 		Shard:       *ledger,
 		Tier:        *tier,
 		Domain:      *domain,
 		Rules:       rules,
 		ILangSource: ilangSrc,
 		Anchor:      *anchor,
-	})
+	}
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/lawbook/"+url.PathEscape(*ledger)+"/rules", in)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
+	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	if err != nil {
+		return err
+	}
+	defer rt.closeFn()
+	res, err := rt.mem.CommitRules(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -191,7 +212,8 @@ func cmdPolicy(args []string) error {
 	merge := fs.Bool("merge", false, "Merge into active PolicyDAG instead of replacing")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(args); err != nil {
+	pos, err := parseMemoryArgs(fs, args)
+	if err != nil {
 		return err
 	}
 	var ilangSrc string
@@ -202,17 +224,26 @@ func cmdPolicy(args []string) error {
 		}
 		ilangSrc = string(raw)
 	}
-	rules := fs.Args()
+	rules := pos
 	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
 		return errors.New("usage: nektar policy [flags] '<policy_rule>' [...] (or -ilang <file.ilang>)")
 	}
 	ctx := context.Background()
+	in := judge.CommitPolicyInput{Name: *name, Rules: rules, ILangSource: ilangSrc, Merge: *merge}
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/policies/dag", in)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
 	}
 	defer rt.closeFn()
-	dag, err := rt.mem.CommitPolicy(ctx, judge.CommitPolicyInput{Name: *name, Rules: rules, ILangSource: ilangSrc, Merge: *merge})
+	dag, err := rt.mem.CommitPolicy(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -320,12 +351,13 @@ func cmdAdjudicate(args []string) error {
 	shareLink := fs.Bool("share-link", false, "Print a compact offline #bundle= proof fragment (for nektar-memory adopt)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(args); err != nil {
+	pos, err := parseMemoryArgs(fs, args)
+	if err != nil {
 		return err
 	}
 	queryAtom := strings.TrimSpace(*queryFlag)
-	if queryAtom == "" && fs.NArg() >= 1 {
-		queryAtom = strings.TrimSpace(fs.Arg(0))
+	if queryAtom == "" && len(pos) >= 1 {
+		queryAtom = strings.TrimSpace(pos[0])
 	}
 	if queryAtom == "" {
 		return errors.New("usage: nektar adjudicate [-ledger <name>] [-query '<query_atom>' | '<query_atom>'] [-o verdict.receipt.json]")
@@ -366,12 +398,7 @@ func cmdAdjudicate(args []string) error {
 		}
 		kr = &loaded
 	}
-	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	res, err := rt.mem.Adjudicate(ctx, judge.AdjudicateInput{
+	adjIn := judge.AdjudicateInput{
 		Shard:                *ledger,
 		QueryAtom:            queryAtom,
 		ProhibitionQueryAtom: *prohib,
@@ -379,9 +406,25 @@ func cmdAdjudicate(args []string) error {
 		AtAnchor:             anchorPtr,
 		MaxDisclosedTier:     maxDiscPtr,
 		Anchor:               *anchorNow,
-	})
-	if err != nil {
-		return err
+	}
+	var res *judge.AdjudicateResult
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		var live judge.AdjudicateResult
+		if err := callLiveAPIInto(ctx, info, http.MethodPost, "/v1/adjudicate", adjIn, &live); err != nil {
+			return err
+		}
+		res = &live
+	} else {
+		rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+		if err != nil {
+			return err
+		}
+		defer rt.closeFn()
+		res, err = rt.mem.Adjudicate(ctx, adjIn)
+		if err != nil {
+			return err
+		}
 	}
 	var bundleRaw []byte
 	if res.Bundle != nil && (strings.TrimSpace(*outReceipt) != "" || *shareLink) {
@@ -402,72 +445,6 @@ func cmdAdjudicate(args []string) error {
 		}
 	}
 	return printPrettyJSON(res)
-}
-
-func cmdAutomaton(args []string) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar automaton <deploy|step|halt|get> [flags]")
-		return nil
-	}
-	sub := args[0]
-	fs := flag.NewFlagSet("automaton "+sub, flag.ContinueOnError)
-	id := fs.String("id", "", "Automaton covenant ID")
-	specFile := fs.String("file", "", "Path to JSON request payload (deploySpec or stepSpec)")
-	dataDir := fs.String("data-dir", "", "Override data directory")
-	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	ctx := context.Background()
-	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	switch sub {
-	case "get":
-		rec, err := rt.mem.GetAutomaton(*id)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	case "halt":
-		rec, err := rt.mem.HaltAutomaton(ctx, *id)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	case "deploy":
-		raw, err := readCLIInputFile(*specFile)
-		if err != nil {
-			return err
-		}
-		var in judge.DeployAutomatonInput
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return err
-		}
-		rec, err := rt.mem.DeployAutomaton(ctx, in)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	case "step":
-		raw, err := readCLIInputFile(*specFile)
-		if err != nil {
-			return err
-		}
-		var in judge.StepAutomatonInput
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return err
-		}
-		rec, err := rt.mem.StepAutomatonWithVerdict(ctx, in)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	default:
-		return fmt.Errorf("unknown automaton subcommand %q (expected deploy|step|halt|get)", sub)
-	}
 }
 
 func runLedgerVerifyZip(target, queryAtom, expectedPub string) error {
@@ -516,6 +493,12 @@ func cmdLedger(args []string) error {
 		return runLedgerVerifyZip(target, *queryAtom, *expectedPub)
 	}
 	ctx := context.Background()
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		if handled, lErr := tryRunLiveLedgerSubcommand(ctx, info, sub, *ledger, *outPath); handled {
+			return lErr
+		}
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -584,85 +567,5 @@ func cmdLedger(args []string) error {
 		return printPrettyJSON(map[string]any{"file": dest, "bytes": len(zipBytes), "manifest": man})
 	default:
 		return fmt.Errorf("unknown ledger subcommand %q", sub)
-	}
-}
-
-func cmdStore(args []string) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar store <catalog|publish|order|fund|complete> [flags]")
-		return nil
-	}
-	sub := args[0]
-	fs := flag.NewFlagSet("store "+sub, flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Law Book ledger to publish")
-	title := fs.String("title", "", "Listing title")
-	price := fs.Uint64("price", 1000, "Price in satoshis")
-	listingID := fs.String("listing", "", "Listing ID")
-	buyerPub := fs.String("buyer-pub", "", "Buyer compressed pubkey hex")
-	orderID := fs.String("order", "", "Order ID")
-	escrowBeef := fs.String("escrow-beef", "", "Hex AtomicBEEF of funded DisclosureSale escrow tx")
-	escrowVout := fs.Uint("escrow-vout", 0, "Output index of DisclosureSale escrow UTXO")
-	settlementRef := fs.String("txid", "", "64-hex BSV settlement txid (for locally funded escrow)")
-	checkoutTok := fs.String("checkout-token", "", "Verified enterprise checkout token")
-	dataDir := fs.String("data-dir", "", "Override data directory")
-	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	ctx := context.Background()
-	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	vs, err := verdictstore.New(rt.mem, verdictstore.Config{
-		CheckoutHMACSecret: strings.TrimSpace(os.Getenv("NEKTAR_CHECKOUT_HMAC_SECRET")),
-	})
-	if err != nil {
-		return err
-	}
-	switch sub {
-	case "catalog":
-		items, err := vs.ListCatalog()
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(items)
-	case "publish":
-		l, err := vs.PublishLawBook(ctx, verdictstore.PublishLawBookInput{
-			Shard: *ledger, Title: *title, PriceSats: *price,
-		})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(l)
-	case "order":
-		o, err := vs.CreateOrder(ctx, verdictstore.CreateOrderInput{
-			ListingID: *listingID, BuyerPubHex: *buyerPub,
-		})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(o)
-	case "fund":
-		o, err := vs.FundOrderEscrow(ctx, *orderID)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(o)
-	case "complete":
-		u, err := vs.CompleteOrderAndUnlock(ctx, verdictstore.CompleteOrderInput{
-			OrderID:       *orderID,
-			EscrowBeefHex: *escrowBeef,
-			EscrowVout:    uint32(*escrowVout), // #nosec G115
-			SettlementRef: *settlementRef,
-			CheckoutToken: *checkoutTok,
-		})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(map[string]any{"order": u.Order, "buyTxId": u.BuyTxID, "verified": u.Verified, "zipBytes": len(u.ZipBytes)})
-	default:
-		return fmt.Errorf("unknown store subcommand %q (expected catalog|publish|order|fund|complete)", sub)
 	}
 }

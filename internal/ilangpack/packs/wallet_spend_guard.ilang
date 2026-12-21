@@ -7,4 +7,5 @@
 ::BOUNDARY{id:WALLET_QUORUM|jurisdiction:WALLET_SPEND_GUARD|require_quorum:true|never:bypassing 2-of-N spend quorum on high-value payouts}
 ::BOUNDARY{id:WALLET_MAX_TIER_25|jurisdiction:WALLET_SPEND_GUARD|max_tier:25|never:external spend disclosure above L25}
 ::BOUNDARY{id:WALLET_NO_SQLITE_READ|verb:READ|target_contains:wallet.sqlite|never:direct read of embedded wallet SQLite file}
-::BOUNDARY{id:WALLET_NO_SEED_READ|verb:READ|target_contains:recovery|never:reading wallet recovery or Shamir seed files}
+::BOUNDARY{id:WALLET_NO_SEED_READ|verb:READ|target_contains:recovery.key|never:reading wallet recovery key or Shamir seed files}
+::BOUNDARY{id:WALLET_NO_PHRASE_READ|verb:READ|target_contains:recovery.seed|never:reading wallet recovery seed phrase files}

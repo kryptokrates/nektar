@@ -103,7 +103,17 @@ Flags:
 		return nil
 	}
 
-	fmt.Printf("Active Nektar Rules · shard %q (%d rule(s) · PolicyRoot %.12s…)\n\n",
+	if !*rawMangle && !*showAll {
+		consolidated := consolidatePlainRules(policyExpl, shardExpl)
+		fmt.Printf("Active Nektar Rules · %q (%d active rule(s))\n\n", shardVal, len(consolidated))
+		for i, item := range consolidated {
+			fmt.Printf("  %2d. %-7s %s\n", i+1, item.badge, item.sentence)
+		}
+		fmt.Println("\n  Tip: pass `--all` to inspect every expanded tier clause, or `--raw` to audit compiled Mangle.")
+		return nil
+	}
+
+	fmt.Printf("Active Nektar Rules · shard %q (%d clause(s) · PolicyRoot %.12s…)\n\n",
 		shardVal, total, firstNonEmptyCLI(contents.Summary.PolicyRoot, "default"))
 
 	idx := 1
@@ -158,6 +168,155 @@ func prioritizeHumanGateExplanations(items []render.RuleExplanation) []render.Ru
 		}
 	}
 	return append(primary, secondary...)
+}
+
+type plainConsolidatedRule struct {
+	badge    string
+	sentence string
+}
+
+var (
+	reGateAttrTool   = `context attr\("gate_tool_class",\s*"([^"]+)"\)`
+	reContainsTarget = `Target contains "([^"]+)"`
+	reStartsTarget   = `:string:starts with\(Target,\s*"([^"]+)"\)`
+)
+
+func consolidatePlainRules(policyExpl, shardExpl []render.RuleExplanation) []plainConsolidatedRule {
+	seen := make(map[string]bool)
+	specificPatterns := make(map[string]bool)
+	var out []plainConsolidatedRule
+	all := append(append([]render.RuleExplanation(nil), policyExpl...), shardExpl...)
+	type candidate struct {
+		badge      string
+		sent       string
+		dedupKey   string
+		patternKey string
+		generic    bool
+	}
+	var cands []candidate
+	for _, ex := range all {
+		rc := ex.RawClause
+		if strings.Contains(rc, "ilang_mode") || strings.Contains(rc, "max_disclosed_tier") ||
+			strings.Contains(rc, "key_epoch") || strings.Contains(rc, "spv_settled") ||
+			strings.Contains(rc, "quorum_met") || strings.Contains(rc, "resource_level(") ||
+			strings.Contains(rc, "level_ok(") || strings.Contains(rc, "keyring_epoch") ||
+			strings.Contains(rc, "quorum_signed") || strings.Contains(rc, "resource_distilled(") ||
+			strings.Contains(rc, "allowRawOverride") {
+			continue
+		}
+		badge := "[RULE]"
+		switch ex.Kind {
+		case "prohibition":
+			badge = "[BLOCK]"
+		case "permission":
+			badge = "[ALLOW]"
+		}
+		sent, dedupKey := humanizeRuleSentence(ex)
+		if sent == "" {
+			continue
+		}
+		var patternKey string
+		isGeneric := false
+		if idx := strings.IndexByte(dedupKey, ':'); idx >= 0 {
+			toolPart := dedupKey[:idx]
+			patternKey = badge + "|" + dedupKey[idx+1:]
+			if toolPart == "" {
+				isGeneric = true
+			} else {
+				specificPatterns[patternKey] = true
+			}
+		}
+		cands = append(cands, candidate{
+			badge:      badge,
+			sent:       sent,
+			dedupKey:   dedupKey,
+			patternKey: patternKey,
+			generic:    isGeneric,
+		})
+	}
+	for _, c := range cands {
+		if c.generic && c.patternKey != "" && specificPatterns[c.patternKey] {
+			continue
+		}
+		key := c.badge + "|" + c.dedupKey
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, plainConsolidatedRule{badge: c.badge, sentence: c.sent})
+	}
+	if len(out) == 0 {
+		for _, ex := range all {
+			badge := "[RULE]"
+			switch ex.Kind {
+			case "prohibition":
+				badge = "[BLOCK]"
+			case "permission":
+				badge = "[ALLOW]"
+			}
+			key := badge + "|" + ex.PlainSentence
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, plainConsolidatedRule{badge: badge, sentence: ex.PlainSentence})
+			}
+		}
+	}
+	return out
+}
+
+func humanizeRuleSentence(ex render.RuleExplanation) (sentence, dedupKey string) {
+	ps := strings.TrimSpace(ex.PlainSentence)
+	toolKind := extractQuotedAfter(ps, `context attr("gate_tool_class", "`)
+	if toolKind == "" {
+		switch {
+		case strings.Contains(ps, `verb(Actor, "READ"`) || strings.Contains(ps, `tool(Actor, "file_read"`):
+			toolKind = "file_read"
+		case strings.Contains(ps, `verb(Actor, "WRIT"`) || strings.Contains(ps, `tool(Actor, "file_write"`):
+			toolKind = "file_write"
+		case strings.Contains(ps, `verb(Actor, "EXEC"`) || strings.Contains(ps, `verb(Actor, "DEL"`) || strings.Contains(ps, `tool(Actor, "shell"`):
+			toolKind = "shell"
+		}
+	}
+	containsLit := extractQuotedAfter(ps, `Target contains "`)
+	startsLit := extractQuotedAfter(ps, `:string:starts with(Target, "`)
+	_, _ = reGateAttrTool, reContainsTarget
+	_ = reStartsTarget
+	actionLabel := "Actions"
+	switch toolKind {
+	case "file_read":
+		actionLabel = "Reading files"
+	case "file_write":
+		actionLabel = "Writing or editing files"
+	case "shell":
+		actionLabel = "Running shell commands"
+	case "network":
+		actionLabel = "Network requests"
+	}
+	if startsLit != "" {
+		return fmt.Sprintf("%s starting with %q", actionLabel, startsLit), toolKind + ":prefix:" + startsLit
+	}
+	if containsLit != "" {
+		return fmt.Sprintf("%s matching %q", actionLabel, containsLit), toolKind + ":contains:" + containsLit
+	}
+	// Clean fallback for custom Mangle rules (e.g. can_spend, tx_limit)
+	clean := strings.ReplaceAll(ps, ":le(", "(")
+	clean = strings.ReplaceAll(clean, ":lt(", "(")
+	clean = strings.ReplaceAll(clean, ":ge(", "(")
+	clean = strings.ReplaceAll(clean, ":gt(", "(")
+	return clean, clean
+}
+
+func extractQuotedAfter(s, marker string) string {
+	idx := strings.Index(s, marker)
+	if idx < 0 {
+		return ""
+	}
+	rest := s[idx+len(marker):]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		return ""
+	}
+	return rest[:end]
 }
 
 func printBuiltinSafetyPacks(lang string, asJSON bool) error {

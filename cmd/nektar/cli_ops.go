@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -175,19 +174,20 @@ func cmdDoctor(args []string) error {
 		autoFixStoppedDaemon(*dataDir, *netName, *asJSON)
 	}
 
-	if info, ok := detectDaemon(*dataDir, *netName); ok {
-		out, err := callLiveTool(info, "doctor", toolIn)
-		if err == nil {
-			redacted := *info
-			redacted.AuthToken = ""
-			redacted.Token = ""
-			if *asJSON {
-				_ = printJSON(map[string]any{"daemon": &redacted, "diagnosis": out})
-			} else {
-				printDoctorHuman(&redacted, out)
-			}
-			return checkDoctorExit(out)
+	if info, ok := detectDaemon(*dataDir, *netName); ok && info != nil {
+		out, err := callLiveAPI(info, http.MethodPost, "/v1/doctor", toolIn)
+		if err != nil {
+			return fmt.Errorf("live daemon doctor check failed (%s): %w", info.URL, err)
 		}
+		redacted := *info
+		redacted.AuthToken = ""
+		redacted.Token = ""
+		if *asJSON {
+			_ = printJSON(map[string]any{"daemon": &redacted, "diagnosis": out})
+		} else {
+			printDoctorHuman(&redacted, out)
+		}
+		return checkDoctorExit(out)
 	}
 	effectiveNet := strings.TrimSpace(*netName)
 	if effectiveNet == "" {
@@ -308,19 +308,25 @@ func cmdPeers(args []string) error {
 		return cmdPeersJoinLeave(args[0], args[1:])
 	}
 
-	fs := flag.NewFlagSet("peers", flag.ExitOnError)
+	fs := flag.NewFlagSet("hub list", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
-	_ = fs.Parse(args)
+	getNet := registerNetworkFlags(fs, "")
+	if _, err := parseMemoryArgs(fs, args); err != nil {
+		return err
+	}
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
 	var raw any
-	if info, ok := detectDaemon(*dataDir, ""); ok {
-		if out, err := callLiveTool(info, "peers", map[string]any{"refresh": true}); err == nil {
-			raw = out
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		out, err := callLiveAPI(info, http.MethodGet, "/v1/hubs", nil)
+		if err != nil {
+			return err
 		}
+		raw = out
 	}
 	if raw == nil {
 		ctx := context.Background()
-		rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
+		rt, err := openRuntime(ctx, effNet, *dataDir, DefaultLocalPort)
 		if err != nil {
 			return err
 		}
@@ -336,19 +342,24 @@ func cmdPeers(args []string) error {
 }
 
 func cmdPeersJoinLeave(sub string, args []string) error {
-	fs := flag.NewFlagSet("peers "+sub, flag.ExitOnError)
+	fs := flag.NewFlagSet("hub "+sub, flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
-	_ = fs.Parse(args)
-	if fs.NArg() == 0 {
+	getNet := registerNetworkFlags(fs, "")
+	pos, err := parseMemoryArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
 		return fmt.Errorf("usage: nektar hub %s <domain-or-hub-url>", sub)
 	}
-	target := strings.TrimSpace(fs.Arg(0))
-	if info, ok := detectDaemon(*dataDir, ""); ok {
+	target := strings.TrimSpace(pos[0])
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
 		return execLivePeersJoinLeave(info, sub, target, *asJSON)
 	}
 	ctx := context.Background()
-	rt, err := openRuntime(ctx, "", *dataDir, DefaultLocalPort)
+	rt, err := openRuntime(ctx, effNet, *dataDir, DefaultLocalPort)
 	if err != nil {
 		return err
 	}
@@ -372,13 +383,11 @@ func cmdPeersJoinLeave(sub string, args []string) error {
 }
 
 func execLivePeersJoinLeave(info *server.DaemonInfo, sub, target string, asJSON bool) error {
-	payload := map[string]any{"refresh": true}
-	if sub == "join" {
-		payload["joinHub"] = target
-	} else {
-		payload["leaveHub"] = target
+	method := http.MethodPost
+	if sub != "join" {
+		method = http.MethodDelete
 	}
-	out, err := callLiveTool(info, "peers", payload)
+	out, err := callLiveAPI(info, method, "/v1/hubs", map[string]any{"url": target, "host": target})
 	if err != nil {
 		return err
 	}
@@ -482,37 +491,23 @@ func splitCSV(raw string) []string {
 }
 
 func cmdOpen(args []string) error {
-	fs := flag.NewFlagSet("open", flag.ExitOnError)
-	dataDir := fs.String("data-dir", "", "Data directory override")
-	netName := fs.String("network", "", "Network override")
-	startFlag := fs.Bool("start", false, "Auto-start the background daemon if not running")
-	_ = fs.Parse(args)
-	info, ok := detectDaemon(*dataDir, *netName)
-	if !ok || info == nil {
-		if !*startFlag {
-			return errors.New("no running nektar daemon found — start one with `nektar up` (or run `nektar up --open`)")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		started, err := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
-			Network: *netName,
-			DataDir: *dataDir,
-		})
-		if err != nil {
-			return err
-		}
-		info = started
-	}
-	u := strings.TrimRight(info.URL, "/")
-	if out, err := callLiveAPI(info, http.MethodPost, "/v1/auth/pair-code", map[string]any{}); err == nil {
-		if m, ok := out.(map[string]any); ok {
-			if code, _ := m["code"].(string); code != "" {
-				u = u + "/pair?code=" + code
-			}
+	for _, a := range args {
+		if isHelpArg(a) {
+			fmt.Println("Usage: nektar open [-data-dir <dir>] [--testnet]\n\nOpen the latest self-verifying Nektar Proof Card in your browser (requires running daemon).")
+			return nil
 		}
 	}
-	fmt.Printf("Opening Nektar Dashboard: %s\n", u)
-	return openBrowserURL(u)
+	fs := flag.NewFlagSet("open", flag.ContinueOnError)
+	dataDir := fs.String("data-dir", "", "Override data directory")
+	getNet := registerNetworkFlags(fs, "")
+	if _, err := parseMemoryArgs(fs, args); err != nil {
+		return err
+	}
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); !ok || info == nil {
+		return fmt.Errorf("no running Nektar daemon detected (%s) — start your node first with `nektar up`", effNet)
+	}
+	return cmdProof(args)
 }
 
 func openBrowserURL(u string) error {

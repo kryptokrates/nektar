@@ -167,9 +167,7 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	require.NoError(t, err, "nektar wallet status:\n%s", out)
 
 	out, err = runCLI(15*time.Second, append([]string{"doctor"}, baseFlags...)...)
-	if err != nil {
-		tel.note("nektar doctor on memory profile returned non-zero: %v (%s)", err, strings.TrimSpace(out))
-	}
+	require.NoError(t, err, "nektar doctor while daemon UP:\n%s", out)
 
 	// Live daemon Robot Judge loop (HTTP assert -> rule -> adjudicate -> export .zip) + CLI `nektar verify`!
 	postLiveJSON := func(path string, payload map[string]any) []byte {

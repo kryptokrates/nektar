@@ -63,7 +63,7 @@ func flagTakesValue(fs *flag.FlagSet, arg string) bool {
 	}
 	f := fs.Lookup(raw)
 	if f == nil {
-		return true
+		return false
 	}
 	if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
 		return false

@@ -309,11 +309,29 @@ func (a *App) registerHubPolicyAndAutonomyRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/policies/active", a.withAuth(http.HandlerFunc(a.handleActivePolicy)))
 	mux.Handle("POST /v1/policies", a.withOperatorAuth(http.HandlerFunc(a.handlePolicyPreset)))
 	mux.Handle("DELETE /v1/policies/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleRevokePolicy)))
+	mux.Handle("POST /v1/doctor", a.withOperatorAuth(http.HandlerFunc(a.handleDoctor)))
 	mux.Handle("POST /v1/automation/kill", a.withOperatorAuth(http.HandlerFunc(a.handleAutomationKill)))
 	mux.Handle("POST /v1/autonomy/backup", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackup)))
 	mux.Handle("POST /v1/autonomy/backup/config", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackupConfig)))
 	mux.Handle("POST /v1/autonomy/reset", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyReset)))
 	mux.Handle("POST /v1/automation/approvals/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleApprovalDecision)))
+}
+
+func (a *App) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	var in DoctorToolInput
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in)
+	}
+	if a.toolbox == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "toolbox unavailable"})
+		return
+	}
+	out, err := a.toolbox.ExecDoctorWithInput(r.Context(), in)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleListPolicies(w http.ResponseWriter, _ *http.Request) {

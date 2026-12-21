@@ -228,6 +228,68 @@ func extractStringKey(m map[string]any, keys ...string) string {
 	return ""
 }
 
+// extractShellCommandKey extracts a shell command from either a string (`"go test ./..."`) or a Codex
+// argv array (`["bash", "-lc", "rm -rf /"]` / `["powershell", "-Command", "..."]`), unwrapping outer shell launchers.
+func extractShellCommandKey(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		if s, okS := v.(string); okS && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+		var parts []string
+		switch arr := v.(type) {
+		case []any:
+			for _, elem := range arr {
+				if es, okE := elem.(string); okE && es != "" {
+					parts = append(parts, es)
+				}
+			}
+		case []string:
+			parts = append(parts, arr...)
+		}
+		if len(parts) > 0 {
+			return unwrapShellArgvCommand(parts)
+		}
+	}
+	return ""
+}
+
+func unwrapShellArgvCommand(parts []string) string {
+	if len(parts) >= 3 {
+		bin := strings.ToLower(filepath.Base(strings.ReplaceAll(parts[0], `\`, "/")))
+		bin = strings.TrimSuffix(bin, ".exe")
+		flag1 := strings.ToLower(strings.TrimSpace(parts[1]))
+		switch bin {
+		case "bash", "sh", "zsh", "dash", "ksh":
+			if flag1 == "-c" || flag1 == "-lc" || flag1 == "-ic" {
+				return strings.TrimSpace(strings.Join(parts[2:], " "))
+			}
+		case "cmd":
+			if flag1 == "/c" || flag1 == "/k" {
+				return strings.TrimSpace(strings.Join(parts[2:], " "))
+			}
+		case "powershell", "pwsh":
+			if flag1 == "-command" || flag1 == "-c" {
+				return strings.TrimSpace(strings.Join(parts[2:], " "))
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+func isSafeDotenvTemplateTarget(resolvedTarget string) bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(strings.TrimSpace(resolvedTarget), `\`, "/")))
+	switch base {
+	case ".env.example", ".env.sample", ".env.template", ".env.dist", ".env.defaults":
+		return true
+	default:
+		return false
+	}
+}
+
 func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAction {
 	harness := detectGateHarness(clientFlag, p)
 	eventName := strings.TrimSpace(p.HookEventName)
@@ -245,11 +307,11 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 	rawTarget := ""
 	var extraTargets []string
 	switch lowerTool {
-	case "bash", "shell", "run_shell_command", "exec", "terminal", "execute_code":
+	case "bash", "shell", "local_shell", "exec_command", "container.exec", "run_shell_command", "exec", "terminal", "execute_code":
 		toolClass = "shell"
 		target = strings.TrimSpace(p.Command)
 		if target == "" {
-			target = extractStringKey(toolIn, "command", "cmd", "CommandLine", "code")
+			target = extractShellCommandKey(toolIn, "command", "cmd", "CommandLine", "code")
 		}
 		rawTarget = target
 	case "write", "write_file", "write_to_file", "edit", "edit_file", "multiedit",
@@ -272,6 +334,9 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		}
 		rawTarget = cleanGatePathNoSymlinks(rawP)
 		target = canonicalizeGatePath(rawP)
+		if isSafeDotenvTemplateTarget(target) {
+			target = strings.ReplaceAll(target, ".env.", "dotenv.")
+		}
 	case "read", "read_file", "view_file", "grep", "glob", "search_files":
 		toolClass = "file_read"
 		rawP := firstNonEmptyStr(
@@ -280,6 +345,9 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		)
 		rawTarget = cleanGatePathNoSymlinks(rawP)
 		target = canonicalizeGatePath(rawP)
+		if isSafeDotenvTemplateTarget(target) {
+			target = strings.ReplaceAll(target, ".env.", "dotenv.")
+		}
 	case "webfetch", "web_fetch", "websearch", "web_search", "http", "fetch", "curl", "browser_navigate":
 		toolClass = "network"
 		target = extractStringKey(toolIn, "url", "uri", "endpoint")
@@ -571,7 +639,18 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	if mode != "strict" && mode != "guardrail" {
 		return fmt.Errorf("invalid -mode %q (expected strict or guardrail)", *modeFlag)
 	}
-	effCred := firstNonEmptyStr(*credPath, defaultOutOfWorkspaceCredPath("agent"))
+	effCred := strings.TrimSpace(*credPath)
+	if effCred == "" {
+		_, protectCred := resolveLocalGateIdentityAndCredPaths()
+		if protectCred != "" {
+			if _, statErr := os.Stat(protectCred); statErr == nil {
+				effCred = protectCred
+			}
+		}
+		if effCred == "" {
+			effCred = defaultOutOfWorkspaceCredPath("agent")
+		}
+	}
 	if *streamFlag {
 		return runGateStream(gateStreamConfig{
 			ClientFlag:     *clientFlag,

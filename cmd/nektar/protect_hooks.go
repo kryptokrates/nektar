@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 type gateHookClientResult struct {
@@ -85,7 +88,7 @@ func gateHookTargetsForHome(home string) []gateHookTarget {
 			label:      "Antigravity",
 			detectDir:  agyDir,
 			configPath: filepath.Join(agyDir, "hooks.json"),
-			kind:       "claude",
+			kind:       "antigravity",
 			clientFlag: "claude",
 		},
 	}
@@ -118,10 +121,11 @@ func resolveNektarGateExecutable() string {
 	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
 		base := strings.ToLower(filepath.Base(exe))
 		if strings.HasPrefix(base, "nektar") && !strings.Contains(base, ".test") {
-			if strings.ContainsRune(exe, ' ') {
-				return fmt.Sprintf("%q", exe)
+			slashExe := filepath.ToSlash(exe)
+			if strings.ContainsRune(slashExe, ' ') {
+				return fmt.Sprintf("%q", slashExe)
 			}
-			return exe
+			return slashExe
 		}
 	}
 	if runtime.GOOS == "windows" {
@@ -132,7 +136,7 @@ func resolveNektarGateExecutable() string {
 
 func buildGateHookCommand(exeCmd, clientFlag, mode, shard, credPath string) string {
 	return fmt.Sprintf("%s gate -client %s -mode %s -shard %s -credential %q",
-		exeCmd, clientFlag, mode, shard, credPath)
+		exeCmd, clientFlag, mode, shard, filepath.ToSlash(credPath))
 }
 
 func isNektarGateHookCommand(cmd string) bool {
@@ -183,8 +187,13 @@ func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTarg
 			changed, err = mergeCursorGateHookFile(tgt.configPath, cmdStr, remove)
 		case "gemini":
 			changed, err = mergeMatcherGateHookFile(tgt.configPath, "BeforeTool", cmdStr, remove)
+		case "antigravity":
+			changed, err = mergeAntigravityGateHookFile(tgt.configPath, cmdStr, remove)
 		default:
 			changed, err = mergeMatcherGateHookFile(tgt.configPath, "PreToolUse", cmdStr, remove)
+		}
+		if changed && err == nil && tgt.id == "codex" {
+			refreshCodexHookTrustViaCompanion(home)
 		}
 		res := gateHookClientResult{
 			Client:  tgt.id,
@@ -222,7 +231,10 @@ func isGateArmedInJSONBytes(raw []byte) bool {
 	}
 	hooksMap, ok := doc["hooks"].(map[string]any)
 	if !ok {
-		return false
+		hooksMap, ok = doc["nektar"].(map[string]any)
+		if !ok {
+			return false
+		}
 	}
 	for _, evKey := range []string{"PreToolUse", "BeforeTool", "preToolUse", "beforeShellExecution"} {
 		arr, ok := hooksMap[evKey].([]any)
@@ -395,6 +407,108 @@ func mergeCursorGateHookFile(path, cmdStr string, remove bool) (bool, error) {
 		doc["hooks"] = hooksMap
 	}
 	return writeJSONConfigIfChanged(path, doc, origBytes)
+}
+
+func filterAntigravityHookGroup(item any) (cleaned any, keepItem, removedGate bool) {
+	m, okM := item.(map[string]any)
+	if !okM {
+		return item, true, false
+	}
+	inner, okI := m["hooks"].([]any)
+	if !okI {
+		if cmd, okC := m["command"].(string); okC && isNektarGateHookCommand(cmd) {
+			return nil, false, true
+		}
+		return item, true, false
+	}
+	var keptInner []any
+	removed := false
+	for _, h := range inner {
+		if hm, okH := h.(map[string]any); okH {
+			if cmd, okC := hm["command"].(string); okC && isNektarGateHookCommand(cmd) {
+				removed = true
+				continue
+			}
+		}
+		keptInner = append(keptInner, h)
+	}
+	if len(keptInner) == 0 {
+		return nil, false, removed
+	}
+	cp := maps.Clone(m)
+	cp["hooks"] = keptInner
+	return cp, true, removed
+}
+
+func mergeAntigravityGateHookFile(path, cmdStr string, remove bool) (bool, error) {
+	doc := make(map[string]any)
+	var origBytes []byte
+	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user Antigravity hooks.json
+		origBytes = raw
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return false, fmt.Errorf("parse %s: %w", path, err)
+		}
+	} else if remove {
+		return false, nil
+	}
+	nektarMap, _ := doc["nektar"].(map[string]any)
+	if nektarMap == nil {
+		if remove {
+			return false, nil
+		}
+		nektarMap = map[string]any{"enabled": true}
+	}
+	var kept []any
+	hadExisting := false
+	if existing, ok := nektarMap["PreToolUse"].([]any); ok {
+		for _, item := range existing {
+			cleaned, keepItem, removed := filterAntigravityHookGroup(item)
+			if removed {
+				hadExisting = true
+			}
+			if keepItem {
+				kept = append(kept, cleaned)
+			}
+		}
+	}
+	if remove {
+		if !hadExisting {
+			return false, nil
+		}
+		if len(kept) == 0 {
+			delete(nektarMap, "PreToolUse")
+		} else {
+			nektarMap["PreToolUse"] = kept
+		}
+	} else {
+		gateEntry := map[string]any{
+			"matcher": "*",
+			"hooks":   []any{map[string]any{"type": "command", "command": cmdStr, "timeout": 5}},
+		}
+		nektarMap["PreToolUse"] = append([]any{gateEntry}, kept...)
+	}
+	doc["nektar"] = nektarMap
+	return writeJSONConfigIfChanged(path, doc, origBytes)
+}
+
+func refreshCodexHookTrustViaCompanion(home string) {
+	selfExe, _ := os.Executable()
+	compBin := findLocalMemoryCompanionBinary(selfExe)
+	if compBin == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, compBin, "dock", "apply", "-clients", "codex") //nolint:gosec // verified co-installed companion
+	env := os.Environ()
+	if strings.TrimSpace(home) != "" {
+		env = append(env, "HOME="+home, "USERPROFILE="+home)
+	}
+	if strings.TrimSpace(selfExe) != "" {
+		env = append(env, "NEKTAR_MCP_BRIDGE_EXE="+selfExe)
+	}
+	cmd.Env = env
+	_ = cmd.Run()
 }
 
 func writeJSONConfigIfChanged(path string, doc map[string]any, origBytes []byte) (bool, error) {

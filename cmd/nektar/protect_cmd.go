@@ -149,30 +149,28 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 	var kr *lattice.KeyRing
 	var serverURL string
 
-	useInProcess := effNet == "memory" || opts.NoDaemon
 	var info *server.DaemonInfo
-	if !useInProcess {
-		if existing, ok := detectDaemon(opts.DataDir, effNet); ok && existing != nil {
-			info = existing
-		} else if strings.TrimSpace(opts.DataDir) != "" && os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1" {
-			useInProcess = true
-		} else {
-			startedInfo, sErr := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
+	useInProcess := false
+	if existing, ok := detectDaemon(opts.DataDir, effNet); ok && existing != nil {
+		info = existing
+	} else if effNet == "memory" || opts.NoDaemon || (strings.TrimSpace(opts.DataDir) != "" && os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1") {
+		useInProcess = true
+	} else {
+		startedInfo, sErr := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{
+			Network: effNet,
+			DataDir: opts.DataDir,
+			Quiet:   true,
+		})
+		if sErr != nil {
+			return nil, sErr
+		}
+		info = startedInfo
+		if exe, eErr := os.Executable(); eErr == nil {
+			_ = ensureMemoryCompanionDaemon(ctx, exe, info, backgroundDaemonOpts{
 				Network: effNet,
 				DataDir: opts.DataDir,
 				Quiet:   true,
-			})
-			if sErr != nil {
-				return nil, sErr
-			}
-			info = startedInfo
-			if exe, eErr := os.Executable(); eErr == nil {
-				_ = ensureMemoryCompanionDaemon(ctx, exe, info, backgroundDaemonOpts{
-					Network: effNet,
-					DataDir: opts.DataDir,
-					Quiet:   true,
-				}, false)
-			}
+			}, false)
 		}
 	}
 

@@ -169,6 +169,9 @@ func cmdClearanceImportSealed(args []string) error {
 }
 
 func checkCredentialFileACL(path string) error {
+	if _, statErr := os.Stat(filepath.Clean(path)); os.IsNotExist(statErr) { //nolint:gosec // explicit local credential path
+		return nil
+	}
 	if runtime.GOOS != "windows" {
 		// Enforce strict 0600 (no group/world bits) on POSIX filesystems.
 		return core.VerifySecretFileACL(path)

@@ -199,12 +199,13 @@ func delegateToMemoryCompanion(subcmd, helpOneLiner string, args []string) error
 	if wantHelp {
 		cmd := exec.CommandContext(context.Background(), compBin, append([]string{subcmd}, args...)...) //nolint:gosec // verified co-installed companion
 		out, err := cmd.CombinedOutput()
+		if err != nil && !strings.Contains(string(out), "Usage") {
+			fmt.Printf("Usage: nektar %s [flags]\n\n%s\n", subcmd, helpOneLiner)
+			return nil
+		}
 		clean := strings.ReplaceAll(string(out), "nektar-memory: flag: help requested\n", "")
 		clean = strings.ReplaceAll(clean, "nektar-memory: flag: help requested\r\n", "")
 		fmt.Print(clean)
-		if err != nil && !strings.Contains(string(out), "Usage") {
-			return err
-		}
 		return nil
 	}
 	cmd := exec.CommandContext(context.Background(), compBin, append([]string{subcmd}, args...)...) //nolint:gosec // verified co-installed companion
@@ -238,6 +239,10 @@ func cmdShare(args []string) error {
 
 func cmdProof(args []string) error {
 	return delegateToMemoryCompanion("proof", "Open the latest self-verifying offline .proof.html Proof Card in one click.", args)
+}
+
+func cmdHandoff(args []string) error {
+	return delegateToMemoryCompanion("handoff", "Build a compact, secret-safe context packet to switch coding agents mid-task (--copy, --out).", args)
 }
 
 func cmdAdopt(args []string) error {

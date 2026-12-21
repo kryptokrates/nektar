@@ -106,18 +106,20 @@ type protectOptions struct {
 }
 
 type protectSummary struct {
-	OK          bool                   `json:"ok"`
-	Shard       string                 `json:"shard"`
-	PackID      string                 `json:"packId"`
-	PackLabel   string                 `json:"packLabel"`
-	Mode        string                 `json:"mode"`
-	PolicyRoot  string                 `json:"policyRoot"`
-	RuleCount   int                    `json:"ruleCount"`
-	CredPath    string                 `json:"credentialPath"`
-	ServerURL   string                 `json:"serverUrl,omitempty"`
-	TestsPassed bool                   `json:"allTestsPassed"`
-	PackResult  *judge.ApplyPackResult `json:"packResult,omitempty"`
-	Clients     []gateHookClientResult `json:"clients,omitempty"`
+	OK            bool                   `json:"ok"`
+	Shard         string                 `json:"shard"`
+	PackID        string                 `json:"packId"`
+	PackLabel     string                 `json:"packLabel"`
+	Mode          string                 `json:"mode"`
+	PolicyRoot    string                 `json:"policyRoot"`
+	RuleCount     int                    `json:"ruleCount"`
+	CredPath      string                 `json:"credentialPath"`
+	ServerURL     string                 `json:"serverUrl,omitempty"`
+	TestsPassed   bool                   `json:"allTestsPassed"`
+	RequireVerify bool                   `json:"requireVerify,omitempty"`
+	TDD           bool                   `json:"tdd,omitempty"`
+	PackResult    *judge.ApplyPackResult `json:"packResult,omitempty"`
+	Clients       []gateHookClientResult `json:"clients,omitempty"`
 }
 
 func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, error) {
@@ -307,6 +309,8 @@ Arm hard local pre-tool safety rules outside the AI (zero Datalog required):
   nektar protect --autopilot          Arm Overnight Cron & Subagent Guard (blocks sudo, curl|sh, config edits)
   nektar protect --web-shield         Arm Browser & Chat Prompt-Injection Shield
   nektar protect --spend-limit 50eur  Arm Spend Guard with automatic cap (sats, eur, usd, chf)
+  nektar protect --require-verify     Block Stop completion until code edits pass a post-edit test/build
+  nektar protect --tdd                Require touching/running a test before editing production source files
   nektar protect --test "rm -rf /"    Dry-run a command against your live Safety Shield + receipt
   nektar protect --off                Disarm IDE pre-tool safety hooks (keeps memory hooks intact)
 
@@ -319,6 +323,8 @@ Flags:
 	autopilot := fs.Bool("autopilot", false, "Shortcut for -pack overnight_autopilot")
 	webShield := fs.Bool("web-shield", false, "Shortcut for -pack web_chat_shield")
 	spendLimit := fs.String("spend-limit", "", "Arm wallet_spend_guard with automatic cap (e.g. 50eur, 5000sats, 25usd)")
+	requireVerify := fs.Bool("require-verify", false, "Enforce verification-before-completion on Stop (zero per-turn prompt token cost)")
+	tddMode := fs.Bool("tdd", false, "Enforce smart TDD on PreToolUse (require test first before editing production code; docs/configs bypass)")
 	shard := bindLedgerFlag(fs, "Target Rulebook shard")
 	strict := fs.Bool("strict", false, "Strict whitelist mode (block UNPROVABLE as well as DENIED)")
 	off := fs.Bool("off", false, "Disarm IDE pre-tool safety hooks without touching memory hooks")
@@ -345,10 +351,11 @@ Flags:
 	if *off {
 		_, credPath := resolveLocalGateIdentityAndCredPaths()
 		removed := syncGateHooksAcrossClients(home, "guardrail", shardVal, credPath, pos, true)
+		_ = saveLocalDisciplineConfig(home, localDisciplineConfig{})
 		if *asJSON {
 			return printJSON(map[string]any{"ok": true, "armed": false, "clients": removed})
 		}
-		fmt.Printf("✓ Disarmed Nektar pre-tool safety gate across %d client config(s) (memory hooks untouched).\n", len(removed))
+		fmt.Printf("✓ Disarmed Nektar pre-tool safety & discipline gates across %d client config(s) (memory hooks untouched).\n", len(removed))
 		return nil
 	}
 
@@ -356,12 +363,15 @@ Flags:
 		armed := detectArmedGateClients(home)
 		_, credPath := resolveLocalGateIdentityAndCredPaths()
 		_, credErr := os.Stat(credPath)
+		disc := loadLocalDisciplineConfig(home)
 		payload := map[string]any{
-			"ok":             true,
-			"armed":          len(armed) > 0,
-			"armedClients":   armed,
-			"credentialPath": credPath,
+			"ok":              true,
+			"armed":           len(armed) > 0,
+			"armedClients":    armed,
+			"credentialPath":  credPath,
 			"credentialReady": credErr == nil,
+			"requireVerify":   disc.RequireVerify,
+			"tdd":             disc.TDD,
 		}
 		if *asJSON {
 			return printJSON(payload)
@@ -370,6 +380,9 @@ Flags:
 			fmt.Printf("✓ Safety Shield ARMED (%s)\n", strings.Join(armed, ", "))
 		} else {
 			fmt.Println("• Safety Shield UNARMED — run `nektar protect` to arm baseline pre-tool protection.")
+		}
+		if disc.RequireVerify || disc.TDD {
+			fmt.Printf("  Discipline : require-verify=%v · tdd=%v\n", disc.RequireVerify, disc.TDD)
 		}
 		return nil
 	}
@@ -421,11 +434,29 @@ Flags:
 	if err != nil {
 		return err
 	}
+	disc := loadLocalDisciplineConfig(home)
+	if *requireVerify || *tddMode {
+		if *requireVerify {
+			disc.RequireVerify = true
+		}
+		if *tddMode {
+			disc.TDD = true
+		}
+		disc.UpdatedAt = time.Now().Unix()
+		if dErr := saveLocalDisciplineConfig(home, disc); dErr != nil {
+			return dErr
+		}
+	}
+	sum.RequireVerify = disc.RequireVerify
+	sum.TDD = disc.TDD
 	if *asJSON {
 		return printJSON(sum)
 	}
 
 	fmt.Printf("✓ Safety Shield armed — %s (%s mode · shard %q)\n", sum.PackLabel, sum.Mode, sum.Shard)
+	if disc.RequireVerify || disc.TDD {
+		fmt.Printf("  Discipline : verify-before-stop=%v · smart-tdd=%v\n", disc.RequireVerify, disc.TDD)
+	}
 	if sum.PackResult != nil && strings.TrimSpace(sum.PackResult.Pack.Summary) != "" {
 		fmt.Printf("  Protects   : %s\n", sum.PackResult.Pack.Summary)
 	}
@@ -533,4 +564,45 @@ func runProtectLiveTest(cmdText, shard string, strict bool, dataDir, netFlag str
 		fmt.Printf("  Signed receipt : %s\n", shortTok)
 	}
 	return nil
+}
+
+type localDisciplineConfig struct {
+	RequireVerify bool  `json:"requireVerify"`
+	TDD           bool  `json:"tdd"`
+	UpdatedAt     int64 `json:"updatedAt,omitempty"`
+}
+
+func localDisciplineConfigPath(home string) string {
+	h := resolveProtectHome(home)
+	if h == "" {
+		return ""
+	}
+	return filepath.Join(h, ".nektar", "discipline.json")
+}
+
+func loadLocalDisciplineConfig(home string) localDisciplineConfig {
+	var cfg localDisciplineConfig
+	p := localDisciplineConfigPath(home)
+	if p == "" {
+		return cfg
+	}
+	if raw, err := os.ReadFile(filepath.Clean(p)); err == nil { //nolint:gosec // standard ~/.nektar/discipline.json path
+		_ = json.Unmarshal(raw, &cfg)
+	}
+	return cfg
+}
+
+func saveLocalDisciplineConfig(home string, cfg localDisciplineConfig) error {
+	p := localDisciplineConfigPath(home)
+	if p == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Clean(p), append(raw, '\n'), 0o600) //nolint:gosec // standard ~/.nektar/discipline.json path
 }

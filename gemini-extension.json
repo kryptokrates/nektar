@@ -1,8 +1,8 @@
 {
   "name": "nektar",
-  "version": "0.6.0",
-  "description": "Nektar v0.6.0 Robot Judge & Agent Safety Governor — deterministic Mangle Datalog adjudication, fail-closed PreToolUse gating, and offline BSV receipts.",
-  "contextFileName": "AGENTS.md",
+  "version": "1.1.0",
+  "description": "Nektar v1.1.0 — Verifiable Agent Memory, Deterministic PreToolUse Safety & Verification Gates, and Offline Proof Cards.",
+  "contextFileName": "skills/nektar/SKILL.md",
   "mcpServers": {
     "nektar": {
       "command": "nektar",
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "nektar gate -client gemini -mode strict"
+            "command": "nektar gate -client gemini -shard safety -mode guardrail"
           }
         ]
       }

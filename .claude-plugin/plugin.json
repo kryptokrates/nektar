@@ -1,0 +1,20 @@
+{
+  "name": "nektar",
+  "version": "1.1.0",
+  "description": "Persistent encrypted agent memory, deterministic pre-tool safety & verify-before-stop gates, and offline .proof.html Proof Cards.",
+  "author": {
+    "name": "kryptokrates",
+    "url": "https://github.com/kryptokrates/nektar"
+  },
+  "repository": "https://github.com/kryptokrates/nektar",
+  "license": "MIT",
+  "keywords": ["memory", "safety", "verification", "tdd", "worktrees", "mcp", "proof-card"],
+  "skills": ["./skills/nektar", "./skills/nektar-verify", "./skills/nektar-audit"],
+  "hooks": "./.claude-plugin/hooks/hooks.json",
+  "mcpServers": {
+    "nektar": {
+      "command": "nektar",
+      "args": ["mcp"]
+    }
+  }
+}

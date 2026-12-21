@@ -36,7 +36,7 @@ func syncBuildVersion() {
 	if Version != "" && Version != "dev" {
 		buildinfo.Version = Version
 	} else if buildinfo.Version == "" || buildinfo.Version == "1.0.0" {
-		buildinfo.Version = "1.0.3"
+		buildinfo.Version = "1.1.0"
 	}
 	Version = buildinfo.CleanVersion()
 }
@@ -44,7 +44,7 @@ func syncBuildVersion() {
 // defaultCLICommands defines the unified everyday Nektar commands shown in `nektar --help`.
 var defaultCLICommands = []string{
 	"setup", "protect", "rules", "demo",
-	"pr", "proof", "ask", "remember", "share", "adopt", "undo", "verify",
+	"pr", "proof", "handoff", "ask", "remember", "share", "adopt", "undo", "verify",
 	"up", "down", "status",
 }
 
@@ -56,6 +56,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"demo":       cmdDemo,
 	"pr":         cmdPR,
 	"proof":      cmdProof,
+	"handoff":    cmdHandoff,
 	"ask":        cmdAsk,
 	"remember":   cmdRemember,
 	"share":      cmdShare,
@@ -191,6 +192,7 @@ Get Started & Safety Shield (Zero Datalog Required):
 Everyday Memory, GitHub PR Proofs & Offline Proof Cards:
   pr          Attach or verify a secret-safe Agent Work Proof on a GitHub Pull Request (init-ci)
   proof       Open your latest self-verifying .proof.html Proof Card in 1 click (-copy for PR/Slack)
+  handoff     Generate a compact, secret-safe context packet to switch agents mid-task (-copy)
   ask         Search verified agent fixes & notes (~10 ms)
   remember    Save a private note manually into encrypted local memory
   share       Preview Shared vs. Private secrets & save a self-verifying .proof.html Proof Card

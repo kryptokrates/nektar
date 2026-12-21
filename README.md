@@ -36,6 +36,8 @@ If you use AI coding agents every day, you have probably hit these three problem
 
 ---
 
+Run `nektar demo -open` to see it work, or check **[docs/GUIDE.md](docs/GUIDE.md)** if something isn't working.
+
 ## Start in 30 Seconds
 
 ### 1. Install

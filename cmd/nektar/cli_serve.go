@@ -5,11 +5,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -64,8 +66,16 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	if resolvedAddr == "" {
 		resolvedAddr = strings.TrimSpace(os.Getenv("NEKTAR_HTTP_LISTEN"))
 	}
+	customPort := 0
+	if resolvedAddr == "" && strings.TrimSpace(os.Getenv("NEKTAR_HTTP_PORT")) == "" {
+		customPort = customProfileHTTPPort(effectiveNet, *dataDir)
+	}
 	if resolvedAddr == "" {
-		portStr := envOr("NEKTAR_HTTP_PORT", fmt.Sprintf("%d", spec.DefaultHTTPPort))
+		defPort := spec.DefaultHTTPPort
+		if customPort > 0 {
+			defPort = customPort
+		}
+		portStr := envOr("NEKTAR_HTTP_PORT", fmt.Sprintf("%d", defPort))
 		if server.IsContainerEnv() {
 			resolvedAddr = ":" + portStr
 		} else {
@@ -78,7 +88,11 @@ func parseServeFlags(args []string) (serveOptions, error) {
 		resolvedHubListen = strings.TrimSpace(os.Getenv("NEKTAR_HUB_ENGINE_LISTEN"))
 	}
 	if resolvedHubListen == "" {
-		hubPortStr := envOr("NEKTAR_HUB_PORT", fmt.Sprintf("%d", spec.DefaultHTTPPort+1))
+		defHubPort := spec.DefaultHTTPPort + 1
+		if customPort > 0 {
+			defHubPort = customPort + 1000
+		}
+		hubPortStr := envOr("NEKTAR_HUB_PORT", fmt.Sprintf("%d", defHubPort))
 		if server.IsContainerEnv() {
 			resolvedHubListen = ":" + hubPortStr
 		} else {
@@ -425,6 +439,26 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	return nil
 }
 
+func customProfileHTTPPort(effectiveNet, rawDataDir string) int {
+	clean := strings.TrimSpace(rawDataDir)
+	if clean == "" || clean == ":memory:" || effectiveNet == "memory" {
+		return 0
+	}
+	defDir := defaultDataDirForNetwork(effectiveNet)
+	absClean, err1 := filepath.Abs(clean)
+	absDef, err2 := filepath.Abs(defDir)
+	if err1 == nil && err2 == nil && strings.EqualFold(filepath.Clean(absClean), filepath.Clean(absDef)) {
+		return 0
+	}
+	key := strings.ToLower(filepath.ToSlash(filepath.Clean(clean)))
+	if err1 == nil {
+		key = strings.ToLower(filepath.ToSlash(filepath.Clean(absClean)))
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	return 18500 + int(h.Sum32()%900)
+}
+
 func cmdServeWithContext(parentCtx context.Context, args []string) error {
 	bootStart := time.Now()
 	opts, err := parseServeFlags(args)
@@ -432,6 +466,9 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 		return err
 	}
 
+	if err := server.ValidateOperatorKeyEnv(); err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(parentCtx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

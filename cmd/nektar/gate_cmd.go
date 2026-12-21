@@ -348,9 +348,21 @@ func normalizeGatePayload(clientFlag string, p gateHookPayload) normalizedGateAc
 		if isSafeDotenvTemplateTarget(target) {
 			target = strings.ReplaceAll(target, ".env.", "dotenv.")
 		}
-	case "webfetch", "web_fetch", "websearch", "web_search", "http", "fetch", "curl", "browser_navigate":
+	case "webfetch", "web_fetch", "websearch", "web_search", "web_extract", "http", "fetch", "curl", "browser_navigate", "browser_exec", "browser_cdp":
 		toolClass = "network"
-		target = extractStringKey(toolIn, "url", "uri", "endpoint")
+		target = extractStringKey(toolIn, "url", "uri", "endpoint", "query")
+		if target == "" {
+			target = extractFirstStringSliceKey(toolIn, "urls")
+		}
+		rawTarget = target
+	case "browser_vault":
+		vaultAct := strings.ToLower(extractStringKey(toolIn, "action", "operation"))
+		if vaultAct == "set" || vaultAct == "save" || vaultAct == "write" || vaultAct == "delete" {
+			toolClass = "file_write"
+		} else {
+			toolClass = "file_read"
+		}
+		target = ".hermes/browser_vault/passwords.json"
 		rawTarget = target
 	default:
 		if toolClass == "" {
@@ -384,80 +396,6 @@ func firstNonEmptyStr(vals ...string) string {
 	for _, v := range vals {
 		if s := strings.TrimSpace(v); s != "" {
 			return s
-		}
-	}
-	return ""
-}
-
-// isSelfProtectedGateTarget enforces an intrinsic pre-network fence preventing any agent from
-// reading, modifying, or exfiltrating its own credential/identity files or harness hook configs
-// (checked against both symlink-resolved targets and raw/patch targets).
-func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath string) (bool, string) {
-	candidates := make([]string, 0, 2+len(act.ExtraTargets))
-	for _, raw := range append([]string{act.Target, act.RawTarget}, act.ExtraTargets...) {
-		if norm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), `\`, `/`)); norm != "" {
-			candidates = append(candidates, norm)
-		}
-	}
-	if len(candidates) == 0 {
-		return false, ""
-	}
-	protectedPatterns := []string{
-		"/.config/nektar/creds",
-		"/.nektar/main/daemon.json",
-		"/.nektar/test/daemon.json",
-		"/.nektar/active-daemon.json",
-		".claude/settings.json",
-		".cursor/hooks.json",
-		".codex/hooks.json",
-		".gemini/settings.json",
-		".hermes/config.yaml",
-		"/hermes/config.yaml",
-		"/hermes/plugins/nektar",
-	}
-	for _, p := range []string{credPath, identityPath} {
-		for _, c := range []string{canonicalizeGatePath(p), cleanGatePathNoSymlinks(p)} {
-			if c != "" {
-				protectedPatterns = append(protectedPatterns, strings.ToLower(c))
-			}
-		}
-	}
-	for _, cand := range candidates {
-		for _, pat := range protectedPatterns {
-			if pat != "" && strings.Contains(cand, pat) {
-				return true, fmt.Sprintf("self-protection fence blocked access to protected credential/hook path (%s)", pat)
-			}
-		}
-		if act.ToolClass == "shell" {
-			if reason := selfProtectedDaemonShellCommand(cand); reason != "" {
-				return true, reason
-			}
-		}
-	}
-	return false, ""
-}
-
-// selfProtectedDaemonShellCommand prevents any agent from shutting down or terminating its own
-// Nektar Robot Judge daemon via shell commands (e.g. `nektar down`, `taskkill /IM nektar.exe`).
-func selfProtectedDaemonShellCommand(cmdLower string) string {
-	// Normalize multiple whitespace to single space for reliable verb matching.
-	fields := strings.Fields(cmdLower)
-	joined := strings.Join(fields, " ")
-	for _, pat := range []string{
-		"nektar down",
-		"nektar.exe down",
-		"nektar-memory down",
-		"nektar-memory.exe down",
-	} {
-		if strings.Contains(joined, pat) {
-			return fmt.Sprintf("self-protection fence blocked Robot Judge daemon shutdown command (%s)", pat)
-		}
-	}
-	if strings.Contains(joined, "nektar") {
-		for _, killer := range []string{"taskkill", "stop-process", "pkill", "killall", "kill -9", "kill -15", "wmic process"} {
-			if strings.Contains(joined, killer) {
-				return fmt.Sprintf("self-protection fence blocked Robot Judge process termination (%s)", killer)
-			}
 		}
 	}
 	return ""
@@ -692,6 +630,9 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	if blocked, reason := isSelfProtectedGateTarget(act, effCred, firstNonEmptyStr(effID, bundle.IdentityPath)); blocked {
 		return emitGateDecision(act.Harness, false, reason, "", stdout, stderr)
 	}
+	if blocked, reason := checkGateFreezeViolation(act); blocked {
+		return emitGateDecision(act.Harness, false, reason, "", stdout, stderr)
+	}
 
 	targetServer := firstNonEmptyStr(*serverOverride, bundle.ServerURL)
 	if targetServer == "" {
@@ -703,6 +644,7 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 		return emitGateDecision(act.Harness, false, "no Judge server URL configured (fail-closed)", "", stdout, stderr)
 	}
 	targetShard := firstNonEmptyStr(*ledgerOverride, bundle.Shard, "default")
+	ensureLocalGateDaemonPrewarmed(ctx, targetServer)
 
 	hc := &http.Client{Timeout: 15 * time.Second}
 	af := authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())

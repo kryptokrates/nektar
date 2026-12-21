@@ -301,7 +301,7 @@ func (tb *Toolbox) doctorMemoryChecks() (doctorMemorySummary, []DoctorCheck, []s
 	return doctorMemorySummary{shards: shards, total: total, anchored: anchored}, checks, steps
 }
 
-func (tb *Toolbox) doctorRuntimeAndBackupChecks() ([]DoctorCheck, []string) {
+func (tb *Toolbox) doctorRuntimeAndBackupChecks(in DoctorToolInput) ([]DoctorCheck, []string) {
 	var checks []DoctorCheck
 	var nextSteps []string
 	if wd := tb.currentWatchdog(); wd != nil {
@@ -351,23 +351,47 @@ func (tb *Toolbox) doctorRuntimeAndBackupChecks() ([]DoctorCheck, []string) {
 		}
 		checks = append(checks, DoctorCheck{Name: "encrypted_backup", Status: st, Detail: detail})
 	}
-	if tb.mem != nil && tb.mem.Chain() != nil && tb.mem.Chain().Network() == "main" {
-		if strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")) == "" {
-			checks = append(checks, DoctorCheck{
-				Name:   "operator_custody",
-				Status: "amber",
-				Detail: "NEKTAR_OPERATOR_PUBKEY unset on mainnet (hot node can self-sign policy changes)",
-			})
-			nextSteps = append(nextSteps, "Set NEKTAR_OPERATOR_PUBKEY=<02/03 66-hex cold operator pubkey> to require off-box cold signatures on mainnet spend policy updates.")
-		} else {
-			checks = append(checks, DoctorCheck{
-				Name:   "operator_custody",
-				Status: "green",
-				Detail: "NEKTAR_OPERATOR_PUBKEY pinned for cold-key policy enforcement",
-			})
+	isMain := tb.mem != nil && tb.mem.Chain() != nil && tb.mem.Chain().Network() == "main"
+	if isMain || len(OperatorKeyEnvProblems()) > 0 {
+		chk, step := doctorOperatorCustodyCheck(in)
+		checks = append(checks, chk)
+		if step != "" {
+			nextSteps = append(nextSteps, step)
 		}
 	}
 	return checks, nextSteps
+}
+
+// doctorOperatorCustodyCheck validates the shape of NEKTAR_OPERATOR_PUBKEY / NEKTAR_ALLOWED_AGENT_PUBKEYS
+// (red on any malformed or private-key-shaped value) and only warns about a missing cold key when the
+// operator asked for server-grade checks (--mainnet, --strict, --hub). A personal laptop passes with a note.
+func doctorOperatorCustodyCheck(in DoctorToolInput) (DoctorCheck, string) {
+	if problems := OperatorKeyEnvProblems(); len(problems) > 0 {
+		return DoctorCheck{
+			Name:   "operator_custody",
+			Status: "red",
+			Detail: problems[0],
+		}, problems[0]
+	}
+	if strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_PUBKEY")) != "" {
+		return DoctorCheck{
+			Name:   "operator_custody",
+			Status: "green",
+			Detail: "NEKTAR_OPERATOR_PUBKEY pinned (valid public key) for cold-key policy enforcement",
+		}, ""
+	}
+	if in.Mainnet || in.Strict || in.Hub {
+		return DoctorCheck{
+			Name:   "operator_custody",
+			Status: "amber",
+			Detail: "NEKTAR_OPERATOR_PUBKEY unset on mainnet (hot node can self-sign policy changes)",
+		}, "Set NEKTAR_OPERATOR_PUBKEY=<02/03 66-hex cold operator pubkey> to require off-box cold signatures on mainnet spend policy updates."
+	}
+	return DoctorCheck{
+		Name:   "operator_custody",
+		Status: "green",
+		Detail: "cold operator key not set (fine for a personal laptop; required for --mainnet servers)",
+	}, ""
 }
 
 func doctorTrafficLight(verdict string) string {

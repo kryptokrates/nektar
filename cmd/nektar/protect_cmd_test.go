@@ -292,3 +292,106 @@ func TestProtectDisciplineFlagsPersistAndResetOnOff(t *testing.T) {
 		t.Fatalf("expected --off to clear discipline gates, got %+v", discAfter)
 	}
 }
+
+func TestProtectHermesIntegrationAndGateFreezeEnforcement(t *testing.T) {
+	tmp := t.TempDir()
+	fakeHome := filepath.Join(tmp, "home")
+	dataDir := filepath.Join(tmp, "data")
+	credsDir := filepath.Join(tmp, "creds")
+	hermesDir := filepath.Join(fakeHome, ".hermes")
+	if err := os.MkdirAll(hermesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NEKTAR_CREDS_DIR", credsDir)
+	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
+
+	// Seed an existing Hermes identity + custom config keys in nektar.json.
+	if _, err := ensureLocalGateIdentity(filepath.Join(credsDir, "hermes.identity.json"), false); err != nil {
+		t.Fatal(err)
+	}
+	hermesCfgPath := filepath.Join(hermesDir, "nektar.json")
+	if err := os.WriteFile(hermesCfgPath, []byte(`{"receipt_guard_enabled":true,"ledger":"hermes-gate"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = captureOutput(t, func() {
+		if err := cmdProtect([]string{
+			"--freeze", "internal/pay",
+			"-data-dir", dataDir,
+			"-home", fakeHome,
+			"-no-daemon",
+			"-json",
+		}); err != nil {
+			t.Fatalf("cmdProtect with Hermes failed: %v", err)
+		}
+	})
+
+	armed := detectArmedGateClients(fakeHome)
+	if len(armed) != 1 || armed[0] != "Hermes Agent" {
+		t.Fatalf("expected [Hermes Agent] armed, got %v", armed)
+	}
+	rawCfg, err := os.ReadFile(hermesCfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsedCfg map[string]any
+	if err := json.Unmarshal(rawCfg, &parsedCfg); err != nil {
+		t.Fatal(err)
+	}
+	if parsedCfg["gate_armed"] != true || parsedCfg["ledger"] != "safety" || parsedCfg["receipt_guard_enabled"] != true {
+		t.Fatalf("unexpected Hermes nektar.json after protect: %s", string(rawCfg))
+	}
+	if _, err := os.Stat(filepath.Join(credsDir, "hermes.cred.json")); err != nil {
+		t.Fatalf("expected synced hermes.cred.json: %v", err)
+	}
+
+	// Verify `nektar gate` enforces `--freeze` on Hermes write_file and shell redirect outside scope!
+	t.Setenv("NEKTAR_FREEZE_PATHS", "internal/pay")
+	actOutside := normalizeGatePayload("hermes", gateHookPayload{
+		HookEventName: "pre_tool_call",
+		ToolName:      "write_file",
+		Args:          map[string]any{"path": "README.md"},
+	})
+	if blocked, reason := checkGateFreezeViolation(actOutside); !blocked || !strings.Contains(reason, "--freeze") {
+		t.Fatalf("expected write_file README.md to be blocked by --freeze, got blocked=%v reason=%q", blocked, reason)
+	}
+	actShellOutside := normalizeGatePayload("hermes", gateHookPayload{
+		HookEventName: "pre_tool_call",
+		ToolName:      "terminal",
+		Args:          map[string]any{"command": "echo hi > README.md"},
+	})
+	if blocked, _ := checkGateFreezeViolation(actShellOutside); !blocked {
+		t.Fatalf("expected shell redirect outside frozen scope to be blocked by --freeze")
+	}
+	gitRoot := findNearestGitRoot(".")
+	insidePath := "internal/pay/handler.go"
+	if gitRoot != "" {
+		insidePath = filepath.Join(gitRoot, "internal", "pay", "handler.go")
+	}
+	actInside := normalizeGatePayload("hermes", gateHookPayload{
+		HookEventName: "pre_tool_call",
+		ToolName:      "write_file",
+		Args:          map[string]any{"path": insidePath},
+	})
+	if blocked, reason := checkGateFreezeViolation(actInside); blocked {
+		t.Fatalf("expected write_file inside internal/pay to pass --freeze, got reason=%q", reason)
+	}
+
+	// Verify buildIsolatedChildEnv overrides LOCALAPPDATA / HERMES_HOME so host Hermes config is never touched.
+	isoEnv := buildIsolatedChildEnv([]string{"LOCALAPPDATA=C:\\Users\\real\\AppData\\Local", "PATH=/bin"}, fakeHome, "/bin/nektar")
+	for _, kv := range isoEnv {
+		if strings.HasPrefix(strings.ToUpper(kv), "LOCALAPPDATA=") && strings.Contains(kv, "Users\\real") {
+			t.Fatalf("buildIsolatedChildEnv leaked real LOCALAPPDATA: %v", isoEnv)
+		}
+	}
+
+	// Verify `nektar protect --off` cleanly disarms Hermes nektar.json (`gate_armed: false`).
+	_ = captureOutput(t, func() {
+		if err := cmdProtect([]string{"--off", "-home", fakeHome}); err != nil {
+			t.Fatalf("cmdProtect --off failed: %v", err)
+		}
+	})
+	if after := detectArmedGateClients(fakeHome); len(after) != 0 {
+		t.Fatalf("expected 0 armed clients after --off, got %v", after)
+	}
+}

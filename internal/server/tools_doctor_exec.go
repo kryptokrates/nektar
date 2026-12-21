@@ -339,11 +339,17 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		}
 	}
 	if pendingAnchors > 0 || unsettledAnchors > 0 {
-		checks = append(checks, DoctorCheck{
-			Name:   "anchors",
-			Status: "amber",
-			Detail: fmt.Sprintf("%d pending anchor(s), %d broadcast anchor(s) awaiting mined BUMP (settleDepth=%d)", pendingAnchors, unsettledAnchors, tb.mem.Chain().SettleDepth()),
-		})
+		var oldestCreated int64
+		if pend, lErr := tb.mem.DB().ListPendingAnchors(); lErr == nil { //nolint:contextcheck // store.DB has no ctx
+			for _, pa := range pend {
+				if pa.CreatedAt > 0 && (oldestCreated == 0 || pa.CreatedAt < oldestCreated) {
+					oldestCreated = pa.CreatedAt
+				}
+			}
+		}
+		aChk, aStep := doctorAnchorAgeCheck(pendingAnchors, unsettledAnchors, oldestCreated, tb.mem.Chain().SettleDepth(), time.Now())
+		checks = append(checks, aChk)
+		addStep(aStep)
 	}
 
 	dChk, dStep := doctorDesktopCheck(walletMode, desktopProbe, bal.SpendableSats)
@@ -364,7 +370,7 @@ func (tb *Toolbox) ExecDoctorWithInput(ctx context.Context, in DoctorToolInput) 
 		addStep(credStep)
 	}
 
-	rtChecks, rtSteps := tb.doctorRuntimeAndBackupChecks()
+	rtChecks, rtSteps := tb.doctorRuntimeAndBackupChecks(in)
 	checks = append(checks, rtChecks...)
 	nextSteps = append(nextSteps, rtSteps...)
 

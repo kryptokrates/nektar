@@ -219,6 +219,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 		}
 		kr = issued
 		serverURL = core.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
+		syncCompanionHermesCredential(ctx, rt.mem, nil, effNet, serverURL, shard)
 	} else {
 		serverURL = strings.TrimRight(info.URL, "/")
 		err = callLiveAPIInto(ctx, info, http.MethodPost, "/v1/ilang/packs/"+opts.PackID+"/apply", map[string]any{
@@ -258,6 +259,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 			return nil, err
 		}
 		kr = krResp.KeyRing
+		syncCompanionHermesCredential(ctx, nil, info, effNet, serverURL, shard)
 	}
 
 	absID, _ := filepath.Abs(idPath)
@@ -298,12 +300,81 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 	}, nil
 }
 
+func syncCompanionHermesCredential(
+	ctx context.Context,
+	inProcMem *judge.Service,
+	info *server.DaemonInfo,
+	effNet, serverURL, shard string,
+) {
+	credsDir := resolveLocalCredsDir()
+	if credsDir == "" {
+		return
+	}
+	hermesIDPath := filepath.Join(credsDir, "hermes.identity.json")
+	hermesCredPath := filepath.Join(credsDir, "hermes.cred.json")
+	if _, err := os.Stat(hermesIDPath); err != nil {
+		if _, cErr := os.Stat(hermesCredPath); cErr != nil {
+			return
+		}
+	}
+	hermesPub, err := ensureLocalGateIdentity(hermesIDPath, effNet == "main")
+	if err != nil || hermesPub == "" {
+		return
+	}
+	shards := appendPrevHermesShard([]string{shard}, hermesCredPath)
+	grants := make([]lattice.KeyRingGrantRequest, 0, len(shards))
+	for _, sh := range shards {
+		grants = append(grants, lattice.KeyRingGrantRequest{
+			Shard:          sh,
+			MinEpoch:       1,
+			MaxEpoch:       defaultReconcileEpochHorizon,
+			AllowedTiers:   []int{0, 25},
+			AllowedDomains: []string{"general", "default"},
+		})
+	}
+	var kr *lattice.KeyRing
+	if inProcMem != nil {
+		kr, _ = inProcMem.IssueKeyRing(ctx, lattice.KeyRingRequest{
+			PrincipalPubHex: hermesPub,
+			Grants:          grants,
+		})
+	} else if info != nil {
+		var krResp struct {
+			*lattice.KeyRing
+		}
+		if callLiveAPIInto(ctx, info, http.MethodPost, "/v1/clearances", map[string]any{
+			"label":           "Hermes Safety Shield",
+			"principalPubHex": hermesPub,
+			"grants":          grants,
+		}, &krResp) == nil {
+			kr = krResp.KeyRing
+		}
+	}
+	if kr == nil {
+		return
+	}
+	absID, _ := filepath.Abs(hermesIDPath)
+	hBundle := &AgentCredentialBundle{
+		Version:         1,
+		ServerURL:       serverURL,
+		Shard:           shard,
+		IssuerPubHex:    kr.IssuerPubHex,
+		PrincipalPubHex: hermesPub,
+		ClearanceRoot:   kr.ClearanceRoot,
+		IdentityPath:    absID,
+		KeyRing:         kr,
+	}
+	if writeCredentialBundleAtomic(hermesCredPath, hBundle) == nil {
+		_ = core.HardenSecretFileACL(hermesCredPath)
+	}
+}
+
 // cmdProtect is the 1-command zero-Datalog Safety Shield: compiles a verified safety pack,
 // runs golden PROVEN/DENIED self-tests, mints a local 0600 credential, and wires PreToolUse hooks.
 func cmdProtect(args []string) error {
 	fs := flag.NewFlagSet("protect", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), `Usage: nektar protect [flags] [claude|cursor|codex|gemini]
+		fmt.Fprintf(fs.Output(), `Usage: nektar protect [flags] [claude|cursor|codex|hermes|gemini]
 
 Arm hard local pre-tool safety rules outside the AI (zero Datalog required):
   nektar protect                      Arm Core Safety Shield (blocks rm -rf, force-push, .env & SSH leaks)
@@ -652,4 +723,24 @@ func saveLocalDisciplineConfig(home string, cfg localDisciplineConfig) error {
 		return err
 	}
 	return os.WriteFile(filepath.Clean(p), append(raw, '\n'), 0o600) //nolint:gosec // standard ~/.nektar/discipline.json path
+}
+
+func appendPrevHermesShard(shards []string, hermesCredPath string) []string {
+	if len(shards) > 0 && !strings.EqualFold(shards[0], "default") {
+		shards = append(shards, "default")
+	}
+	prevRaw, rErr := os.ReadFile(filepath.Clean(hermesCredPath)) //nolint:gosec // local creds dir
+	if rErr != nil {
+		return shards
+	}
+	var prev AgentCredentialBundle
+	if json.Unmarshal(prevRaw, &prev) != nil || strings.TrimSpace(prev.Shard) == "" {
+		return shards
+	}
+	for _, s := range shards {
+		if strings.EqualFold(s, prev.Shard) {
+			return shards
+		}
+	}
+	return append(shards, strings.TrimSpace(prev.Shard))
 }

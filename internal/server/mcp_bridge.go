@@ -195,10 +195,16 @@ func detectLiveDaemonAtFile(path string) (*DaemonInfo, bool) {
 	}
 	var health struct {
 		OK      bool   `json:"ok"`
+		PID     int    `json:"pid"`
 		Network string `json:"network"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&health) == nil && health.Network != "" {
-		info.Network = health.Network
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&health) == nil {
+		if info.PID > 0 && health.PID > 0 && health.PID != info.PID {
+			return nil, false
+		}
+		if health.Network != "" {
+			info.Network = health.Network
+		}
 	}
 	return &info, true
 }

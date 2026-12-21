@@ -39,6 +39,50 @@ func resolveProtectHome(override string) string {
 	return home
 }
 
+func isRealProtectHome(home string) bool {
+	if strings.TrimSpace(home) == "" || os.Getenv("NEKTAR_ISOLATED_DAEMON") == "1" || isTempDirPath(home) {
+		return false
+	}
+	realHome, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(realHome) == "" {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(home), filepath.Clean(realHome))
+}
+
+func resolveHermesDirForProtect(home string) string {
+	if isRealProtectHome(home) {
+		if envHome := strings.TrimSpace(os.Getenv("HERMES_HOME")); envHome != "" {
+			return envHome
+		}
+	}
+	if runtime.GOOS == "windows" {
+		if winDir := findWindowsHermesDir(home); winDir != "" {
+			return winDir
+		}
+	}
+	return filepath.Join(home, ".hermes")
+}
+
+func findWindowsHermesDir(home string) string {
+	cand := filepath.Join(home, "AppData", "Local", "hermes")
+	if st, err := os.Stat(cand); err == nil && st.IsDir() {
+		return cand
+	}
+	if !isRealProtectHome(home) {
+		return ""
+	}
+	localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
+	if localApp == "" {
+		return ""
+	}
+	candApp := filepath.Join(localApp, "hermes")
+	if st, err := os.Stat(candApp); err == nil && st.IsDir() { //nolint:gosec // G703: local user %LOCALAPPDATA%\hermes dir
+		return candApp
+	}
+	return ""
+}
+
 func gateHookTargetsForHome(home string) []gateHookTarget {
 	if strings.TrimSpace(home) == "" {
 		return nil
@@ -50,6 +94,7 @@ func gateHookTargetsForHome(home string) []gateHookTarget {
 			agyDir = legacy
 		}
 	}
+	hermesDir := resolveHermesDirForProtect(home)
 	out := []gateHookTarget{
 		{
 			id:         "claude",
@@ -90,6 +135,14 @@ func gateHookTargetsForHome(home string) []gateHookTarget {
 			configPath: filepath.Join(agyDir, "hooks.json"),
 			kind:       "antigravity",
 			clientFlag: "claude",
+		},
+		{
+			id:         "hermes",
+			label:      "Hermes Agent",
+			detectDir:  hermesDir,
+			configPath: filepath.Join(hermesDir, "nektar.json"),
+			kind:       "hermes",
+			clientFlag: "hermes",
 		},
 	}
 	// Also discover OpenBot per-agent workspaces (~/OpenBot/Agents/<name>/.claude/settings.json)
@@ -189,6 +242,8 @@ func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTarg
 			changed, err = mergeMatcherGateHookFile(tgt.configPath, "BeforeTool", cmdStr, remove)
 		case "antigravity":
 			changed, err = mergeAntigravityGateHookFile(tgt.configPath, cmdStr, remove)
+		case "hermes":
+			changed, err = mergeHermesGateConfigFile(home, tgt.configPath, mode, shard, credPath, remove)
 		default:
 			changed, err = mergeMatcherGateHookFile(tgt.configPath, "PreToolUse", cmdStr, remove)
 		}
@@ -211,17 +266,159 @@ func syncGateHooksAcrossClients(home, mode, shard, credPath string, explicitTarg
 }
 
 func detectArmedGateClients(home string) []string {
+	if strings.TrimSpace(home) == "" {
+		home = resolveProtectHome("")
+	}
 	var armed []string
+	openBotCount := 0
 	for _, tgt := range gateHookTargetsForHome(home) {
 		raw, err := os.ReadFile(filepath.Clean(tgt.configPath)) //nolint:gosec // standard user IDE hook config path
 		if err != nil {
 			continue
 		}
+		if tgt.kind == "hermes" {
+			if isHermesGateArmedInJSONBytes(raw) {
+				armed = append(armed, tgt.label)
+			}
+			continue
+		}
 		if isGateArmedInJSONBytes(raw) {
+			if tgt.id == "openbot" {
+				openBotCount++
+				continue
+			}
 			armed = append(armed, tgt.label)
 		}
 	}
+	if openBotCount == 1 {
+		armed = append(armed, "OpenBot")
+	} else if openBotCount > 1 {
+		armed = append(armed, fmt.Sprintf("OpenBot (%d agents)", openBotCount))
+	}
 	return armed
+}
+
+func isHermesGateArmedInJSONBytes(raw []byte) bool {
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil {
+		return false
+	}
+	if disarmed, ok := doc["gate_disarmed"].(bool); ok && disarmed {
+		return false
+	}
+	switch v := doc["gate_armed"].(type) {
+	case bool:
+		return v
+	case string:
+		s := strings.ToLower(strings.TrimSpace(v))
+		return s == "true" || s == "1" || s == "yes"
+	default:
+		return false
+	}
+}
+
+func findRealHomeNektarBinary() string {
+	if runtime.GOOS == "windows" {
+		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+			cand := filepath.Join(localApp, "nektar", "nektar.exe")
+			if st, err := os.Stat(cand); err == nil && !st.IsDir() { //nolint:gosec // G703: standard %LOCALAPPDATA%\nektar binary path
+				return cand
+			}
+		}
+	}
+	if looked, err := exec.LookPath("nektar"); err == nil && strings.TrimSpace(looked) != "" && !isTempDirPath(looked) {
+		return looked
+	}
+	return ""
+}
+
+func resolveHermesNektarBinaryForConfig(home string) string {
+	if isRealProtectHome(home) {
+		if p := findRealHomeNektarBinary(); p != "" {
+			return p
+		}
+	}
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		base := strings.ToLower(filepath.Base(exe))
+		if !strings.Contains(base, ".test") && (!isRealProtectHome(home) || !isTempDirPath(exe)) {
+			return exe
+		}
+	}
+	if looked, err := exec.LookPath("nektar"); err == nil && strings.TrimSpace(looked) != "" {
+		return looked
+	}
+	return ""
+}
+
+func mergeHermesGateConfigFile(home, cfgPath, mode, shard, credPath string, remove bool) (bool, error) {
+	changed, err := mergeSingleHermesNektarJSON(home, cfgPath, mode, shard, credPath, remove)
+	if err != nil {
+		return changed, err
+	}
+	// Also keep any existing named Hermes profile nektar.json files (`<hermesDir>/profiles/*/nektar.json`) synchronized.
+	profilesDir := filepath.Join(filepath.Dir(cfgPath), "profiles")
+	if entries, rErr := os.ReadDir(profilesDir); rErr == nil {
+		for _, ent := range entries {
+			if !ent.IsDir() {
+				continue
+			}
+			profCfg := filepath.Join(profilesDir, ent.Name(), "nektar.json")
+			if _, sErr := os.Stat(profCfg); sErr == nil {
+				if pCh, pErr := mergeSingleHermesNektarJSON(home, profCfg, mode, shard, credPath, remove); pErr == nil && pCh {
+					changed = true
+				}
+			}
+		}
+	}
+	return changed, nil
+}
+
+func mergeSingleHermesNektarJSON(home, path, mode, shard, credPath string, remove bool) (bool, error) {
+	doc := make(map[string]any)
+	var origBytes []byte
+	if raw, err := os.ReadFile(filepath.Clean(path)); err == nil && len(strings.TrimSpace(string(raw))) > 0 { //nolint:gosec // user Hermes nektar.json path
+		origBytes = raw
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return false, fmt.Errorf("parse %s: %w", path, err)
+		}
+	} else if remove {
+		return false, nil
+	}
+
+	if remove {
+		armed, hasArmed := doc["gate_armed"].(bool)
+		disarmed, hasDisarmed := doc["gate_disarmed"].(bool)
+		if hasArmed && !armed && hasDisarmed && disarmed {
+			return false, nil
+		}
+		doc["gate_armed"] = false
+		doc["gate_disarmed"] = true
+		return writeJSONConfigIfChanged(path, doc, origBytes)
+	}
+	delete(doc, "gate_disarmed")
+
+	if binPath := resolveHermesNektarBinaryForConfig(home); binPath != "" {
+		doc["nektar_bin"] = binPath
+	}
+	targetCred := credPath
+	if hermesCred := filepath.Join(filepath.Dir(credPath), "hermes.cred.json"); hermesCred != "" {
+		if _, err := os.Stat(hermesCred); err == nil {
+			targetCred = hermesCred
+		}
+	}
+	if strings.TrimSpace(targetCred) != "" {
+		doc["credential"] = targetCred
+	}
+	if _, hasURL := doc["server_url"]; !hasURL {
+		doc["server_url"] = "http://127.0.0.1:18420"
+	}
+	doc["ledger"] = shard
+	doc["mode"] = mode
+	if curTimeout, ok := doc["timeout_s"].(float64); !ok || curTimeout < 18 {
+		doc["timeout_s"] = 18
+	}
+	doc["gate_armed"] = true
+	return writeJSONConfigIfChanged(path, doc, origBytes)
 }
 
 func isGateArmedInJSONBytes(raw []byte) bool {

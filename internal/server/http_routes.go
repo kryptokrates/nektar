@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -113,6 +114,7 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":                            true,
 			"status":                        "ok",
+			"pid":                           os.Getpid(),
 			"version":                       buildinfo.CleanVersion(),
 			"commit":                        buildinfo.Commit,
 			"protocolVersion":               buildinfo.APIProtocolVersion,

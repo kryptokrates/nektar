@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -134,6 +135,26 @@ func canonicalLocalGateDaemonNetwork(targetServer string) (string, bool) {
 	}
 }
 
+// ensureLocalGateDaemonPrewarmed performs a fast 120ms loopback TCP probe on canonical local Judge
+// ports (:18420 / :18430) and auto-starts the background daemon BEFORE authhttp wastes 2s on a
+// Windows TCP connectex timeout when the daemon was stopped or rebooted.
+func ensureLocalGateDaemonPrewarmed(ctx context.Context, targetServer string) {
+	if _, ok := canonicalLocalGateDaemonNetwork(targetServer); !ok {
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(targetServer))
+	if err != nil || u.Host == "" {
+		return
+	}
+	dialer := net.Dialer{Timeout: 120 * time.Millisecond}
+	conn, dErr := dialer.DialContext(ctx, "tcp", u.Host) //nolint:gosec // G704: canonical local loopback port verified by canonicalLocalGateDaemonNetwork above
+	if dErr == nil {
+		_ = conn.Close()
+		return
+	}
+	_ = tryAutoStartLocalGateDaemon(ctx, targetServer)
+}
+
 // tryAutoStartLocalGateDaemon transparently revives the local loopback Judge daemon when a host harness
 // (e.g. Hermes, Claude Code, Cursor) hits `Judge unreachable` after a reboot or daemon exit.
 // Still fails closed if the local daemon cannot start or authenticate.
@@ -151,7 +172,7 @@ func tryAutoStartLocalGateDaemon(ctx context.Context, targetServer string) bool 
 	if !ok {
 		return false
 	}
-	startCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	startCtx, cancel := context.WithTimeout(ctx, 14*time.Second)
 	defer cancel()
 	info, err := ensureBackgroundDaemon(startCtx, backgroundDaemonOpts{
 		Network: netName,

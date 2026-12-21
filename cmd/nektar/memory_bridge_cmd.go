@@ -29,7 +29,7 @@ import (
 func cmdSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), `Usage: nektar setup [flags] [claude|cursor|codex|openbot|gemini]
+		fmt.Fprintf(fs.Output(), `Usage: nektar setup [flags] [claude|cursor|codex|openbot|hermes|gemini]
 
 One-command setup: starts Nektar in the background, connects your coding agents for
 automatic reusable memory, and arms the baseline pre-tool Safety Shield.
@@ -112,15 +112,12 @@ Flags:
 		if daemonInfo != nil && daemonInfo.URL != "" {
 			compArgs = append(compArgs, "-judge-url", daemonInfo.URL)
 		}
+		if cleanHome := strings.TrimSpace(*homeFlag); cleanHome != "" {
+			compArgs = append(compArgs, "-home", cleanHome)
+		}
 		compArgs = append(compArgs, pos...)
 		cmd := exec.CommandContext(ctx, compBin, compArgs...) //nolint:gosec // verified co-installed nektar-memory binary
-		env := os.Environ()
-		if strings.TrimSpace(*homeFlag) != "" {
-			env = append(env, "HOME="+*homeFlag, "USERPROFILE="+*homeFlag)
-		}
-		if strings.TrimSpace(selfExe) != "" {
-			env = append(env, "NEKTAR_MCP_BRIDGE_EXE="+selfExe)
-		}
+		env := buildIsolatedChildEnv(os.Environ(), strings.TrimSpace(*homeFlag), selfExe)
 		cmd.Env = env
 		if raw, cErr := cmd.Output(); cErr == nil {
 			_ = json.Unmarshal(raw, &memSetupOut)
@@ -177,6 +174,45 @@ Flags:
 	fmt.Println("  Inspect active rules in English  : nektar rules")
 	fmt.Println("  Share a secret-safe Proof Card   : nektar share -open")
 	return nil
+}
+
+func buildIsolatedChildEnv(base []string, homeOverride, bridgeExe string) []string {
+	overrides := make(map[string]string)
+	if bridgeExe != "" {
+		overrides["NEKTAR_MCP_BRIDGE_EXE"] = bridgeExe
+	}
+	if homeOverride != "" {
+		overrides["HOME"] = homeOverride
+		overrides["USERPROFILE"] = homeOverride
+		overrides["APPDATA"] = filepath.Join(homeOverride, "AppData", "Roaming")
+		overrides["LOCALAPPDATA"] = filepath.Join(homeOverride, "AppData", "Local")
+		overrides["XDG_CONFIG_HOME"] = filepath.Join(homeOverride, ".config")
+		overrides["HERMES_HOME"] = filepath.Join(homeOverride, ".hermes")
+	}
+	if len(overrides) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		matched := false
+		for okKey := range overrides {
+			if strings.EqualFold(k, okKey) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			out = append(out, kv)
+		}
+	}
+	for k, v := range overrides {
+		out = append(out, k+"="+v)
+	}
+	return out
 }
 
 func delegateToMemoryCompanion(subcmd, helpOneLiner string, args []string) error {

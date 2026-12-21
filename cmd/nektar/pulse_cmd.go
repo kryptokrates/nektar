@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -43,11 +44,32 @@ type companionUndoSnapshot struct {
 	RemainingSec int    `json:"remainingSec"`
 }
 
+func readCompanionBearerToken(netName string) string {
+	for _, k := range []string{"NEKTAR_MEMORY_TOKEN", "NEKTAR_HTTP_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	home, _ := os.UserHomeDir()
+	sub := "main"
+	if strings.EqualFold(strings.TrimSpace(netName), "testnet") {
+		sub = "test"
+	} else if strings.EqualFold(strings.TrimSpace(netName), "regtest") {
+		sub = "regtest"
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".nektar-memory", sub, "http-token")) //nolint:gosec // standard local companion token path
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
 func fetchCompanionPulse(ctx context.Context, netName string) (running bool, stats *companionImpactSnapshot, undo []companionUndoSnapshot) {
 	baseURL := "http://" + companionAddrForNetwork(netName)
 	if !core.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
 		return false, nil, nil
 	}
+	tok := readCompanionBearerToken(netName)
 	hc := &http.Client{Timeout: 600 * time.Millisecond}
 	getJSON := func(path string, dst any) {
 		pCtx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
@@ -55,6 +77,9 @@ func fetchCompanionPulse(ctx context.Context, netName string) (running bool, sta
 		req, err := http.NewRequestWithContext(pCtx, http.MethodGet, baseURL+path, nil)
 		if err != nil {
 			return
+		}
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
 		}
 		resp, err := hc.Do(req) //nolint:gosec // verified loopback by core.IsLoopbackEndpointURL above
 		if err != nil {

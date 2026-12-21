@@ -179,6 +179,7 @@ func cmdDoctor(args []string) error {
 		if err != nil {
 			return fmt.Errorf("live daemon doctor check failed (%s): %w", info.URL, err)
 		}
+		mergeDoctorAgentCheck(out, info.Network)
 		redacted := *info
 		redacted.AuthToken = ""
 		redacted.Token = ""
@@ -235,6 +236,7 @@ func cmdDoctor(args []string) error {
 	if err != nil {
 		return err
 	}
+	mergeDoctorAgentCheck(diag, effectiveNet)
 	if *asJSON {
 		_ = printJSON(diag)
 	} else {
@@ -306,8 +308,12 @@ func printDoctorHuman(daemon *server.DaemonInfo, raw any) {
 	}
 	if checks, ok := m["checks"].([]any); ok {
 		for _, c := range checks {
-			cm, _ := c.(map[string]any)
-			pushRow(fmt.Sprint(cm["status"]), fmt.Sprint(cm["name"]), fmt.Sprint(cm["detail"]))
+			switch cm := c.(type) {
+			case map[string]any:
+				pushRow(fmt.Sprint(cm["status"]), fmt.Sprint(cm["name"]), fmt.Sprint(cm["detail"]))
+			case map[string]string:
+				pushRow(cm["status"], cm["name"], cm["detail"])
+			}
 		}
 	} else if checks, ok := m["checks"].([]server.DoctorCheck); ok {
 		for _, c := range checks {
@@ -323,6 +329,12 @@ func printDoctorHuman(daemon *server.DaemonInfo, raw any) {
 	}
 	for _, r := range passRows {
 		fmt.Fprintf(&b, "  [%-4s] %-22s %s\n", r.st, r.name, r.detail)
+	}
+	if verdict != "green" {
+		b.WriteString("\nMost problems are one of these 3:\n")
+		b.WriteString("  1. Agent not restarted after setup -> restart it once (see \"agents\" above)\n")
+		b.WriteString("  2. Engine not running -> `nektar up` (or `nektar doctor --fix`)\n")
+		b.WriteString("  3. Wrong network -> mainnet and testnet are separate (`nektar status` shows which is running)\n")
 	}
 	fmt.Print(formatConsoleText(b.String()))
 }

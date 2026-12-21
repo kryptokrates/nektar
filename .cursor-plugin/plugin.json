@@ -1,7 +1,7 @@
 {
   "name": "nektar",
   "displayName": "Nektar — Verifiable Agent Memory & Safety Spine",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Persistent encrypted agent memory, deterministic safety & verify-before-stop gates, and offline .proof.html Proof Cards.",
   "author": {
     "name": "kryptokrates",

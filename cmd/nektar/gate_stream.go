@@ -101,6 +101,7 @@ func (w *gateStreamWorker) ensureSession(ctx context.Context, forceReload bool) 
 	w.credModSec = curMod
 	w.targetSrv = srv
 	w.targetSh = firstNonEmptyStr(w.ledgerOverride, b.Shard, "default")
+	ensureLocalGateDaemonPrewarmed(ctx, srv)
 	w.af = authhttp.New(pw, authhttp.WithHttpClient(w.hc), authhttp.WithoutLogging())
 	if w.cache != nil {
 		w.cache.Purge()
@@ -154,8 +155,11 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 	}
 	act := normalizeGatePayload(w.clientFlag, payload)
 
-	// Self-protection fence ALWAYS runs fresh before any cache or network call.
+	// Self-protection fence and --freeze edit-scope lock ALWAYS run fresh before any cache or network call.
 	if blocked, reason := isSelfProtectedGateTarget(act, w.effCred, w.effID); blocked {
+		return gateStreamDecision{Action: "block", Message: reason}
+	}
+	if blocked, reason := checkGateFreezeViolation(act); blocked {
 		return gateStreamDecision{Action: "block", Message: reason}
 	}
 

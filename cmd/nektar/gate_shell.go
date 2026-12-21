@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"net/url"
+	"os"
 	"strings"
+	"time"
 
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 
@@ -107,4 +110,52 @@ func evaluateGateJudgeWithAST(
 		}
 	}
 	return verdict, receiptToken, ""
+}
+
+// canonicalLocalGateDaemonNetwork returns ("main"|"testnet", true) ONLY for the default local loopback
+// Nektar Judge daemon URLs (:18420 main / :18430 testnet). Ephemeral test ports and remote URLs return false
+// so fail-closed tests and remote Judge configurations never trigger unintended local daemon spawns.
+func canonicalLocalGateDaemonNetwork(targetServer string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(targetServer))
+	if err != nil || !strings.EqualFold(u.Scheme, "http") {
+		return "", false
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return "", false
+	}
+	switch u.Port() {
+	case "18420":
+		return "main", true
+	case "18430":
+		return "testnet", true
+	default:
+		return "", false
+	}
+}
+
+// tryAutoStartLocalGateDaemon transparently revives the local loopback Judge daemon when a host harness
+// (e.g. Hermes, Claude Code, Cursor) hits `Judge unreachable` after a reboot or daemon exit.
+// Still fails closed if the local daemon cannot start or authenticate.
+func tryAutoStartLocalGateDaemon(ctx context.Context, targetServer string) bool {
+	if strings.TrimSpace(os.Getenv("NEKTAR_NO_AUTOSTART")) == "1" {
+		return false
+	}
+	if len(os.Args) > 0 {
+		lowArg0 := strings.ToLower(os.Args[0])
+		if strings.HasSuffix(lowArg0, ".test") || strings.HasSuffix(lowArg0, ".test.exe") {
+			return false
+		}
+	}
+	netName, ok := canonicalLocalGateDaemonNetwork(targetServer)
+	if !ok {
+		return false
+	}
+	startCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	info, err := ensureBackgroundDaemon(startCtx, backgroundDaemonOpts{
+		Network: netName,
+		Quiet:   true,
+	})
+	return err == nil && info != nil
 }

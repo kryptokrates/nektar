@@ -305,6 +305,11 @@ func verifyProofCardHTMLFileCLI(filePath, netFlag string, offlineStructural, asJ
 		} else if dagRep != nil && !dagRep.OK {
 			rep.OK, rep.Verdict, rep.Reason = false, "red", dagRep.Reason
 		}
+		if rep.OK {
+			if fErr := verifySpaceArchiveTrajectoryFaithfulness(zipBytes, rep); fErr != nil {
+				rep.OK, rep.Verdict, rep.Reason = false, "red", fErr.Error()
+			}
+		}
 	}
 	if err := printArchiveVerifyCLI(filePath, rep, asJSON); err != nil {
 		return err

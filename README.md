@@ -59,7 +59,8 @@ nektar proof                    # Open your latest self-verifying .proof.html Pr
 nektar share -open -copy        # Preview Shared vs. Private secrets & copy PR/Slack summary
 nektar undo                     # Cancel a recent auto-saved memory within 5 minutes
 nektar adopt fix.proof.html     # Verify signature offline & adopt into your own agents' memory
-nektar verify fix.proof.html    # Universal offline verifier (.proof.html, .receipt.json, .zip, nektarr1.*)
+nektar verify                   # 4-pillar workspace memory, code-drift & safety shield audit (--strict for CI)
+nektar verify fix.proof.html    # Universal offline verifier (.proof.html, PR .md, .receipt.json, .zip, nektarr1.*)
 ```
 
 ---
@@ -91,7 +92,7 @@ nektar verify verdict.receipt.json
 | `nektar` / `nektar setup` | Live Brain + Shield pulse, or 1-command zero-config setup across Claude Code, Cursor, Codex, OpenBot & Gemini. |
 | `nektar protect` / `nektar rules` | Arm zero-Datalog safety packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`) & view active rules in plain English. |
 | `nektar demo` / `share` / `adopt` / `undo` | 60s Brain + Shield demo, self-verifying `.proof.html` Proof Cards, offline adoption, and 5-minute pre-anchor undo. |
-| `nektar verify` | Universal offline verifier for `.proof.html` Proof Cards, `.receipt.json` bundles, signed `.zip` archives, and `nektarr1.*` tokens. |
+| `nektar verify` | Bare 4-pillar workspace memory, code-drift & safety audit (`--strict` for CI), or universal offline verifier for `.proof.html`, PR `.md`, `.receipt.json`, signed `.zip`, `nektarp1.*`, and `nektarr1.*`. |
 | `nektar assert` / `rule` / `adjudicate` | Advanced Mangle Datalog facts, rules, and formal verdicts (`nektar help --all`). |
 | `nektar serve` / `up` / `down` | Manage the background engine (`:18420` + `:18422`) and 5-tool `"judge"` MCP server (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`). |
 

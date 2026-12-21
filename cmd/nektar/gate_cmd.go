@@ -628,6 +628,10 @@ func runGatePreToolUse(args []string, stdin io.Reader, stdout, stderr io.Writer)
 	hc := &http.Client{Timeout: 15 * time.Second}
 	af := authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
 	verdict, rcptTok, errMsg := evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
+	if errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") && tryAutoStartLocalGateDaemon(ctx, targetServer) {
+		af = authhttp.New(pw, authhttp.WithHttpClient(hc), authhttp.WithoutLogging())
+		verdict, rcptTok, errMsg = evaluateGateJudgeWithAST(ctx, bundle, af, targetServer, targetShard, act)
+	}
 	if errMsg != "" {
 		return emitGateDecision(act.Harness, false, errMsg, "", stdout, stderr)
 	}

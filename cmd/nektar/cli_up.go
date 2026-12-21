@@ -125,13 +125,15 @@ func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*se
 	_ = core.HardenSecretFileACL(logPath)
 
 	serveArgs := buildServeArgs(opts)
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), exePath, serveArgs...)
-	cmd.Env = os.Environ()
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.Stdin = nil
-	detachCmd(cmd)
-	if err := cmd.Start(); err != nil {
+	cmd, err := startDetachedExec(func() *exec.Cmd {
+		c := exec.CommandContext(context.WithoutCancel(ctx), exePath, serveArgs...)
+		c.Env = os.Environ()
+		c.Stdout = logFile
+		c.Stderr = logFile
+		c.Stdin = nil
+		return c
+	})
+	if err != nil {
 		_ = logFile.Close()
 		return nil, fmt.Errorf("start background daemon: %w", err)
 	}
@@ -147,7 +149,7 @@ func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*se
 	progressShown := false
 	startWait := time.Now()
 	for time.Now().Before(deadline) {
-		if info, ok := server.DetectLiveDaemon(dir); ok { //nolint:contextcheck // DetectLiveDaemon has no ctx //nolint:contextcheck // DetectLiveDaemon has no ctx
+		if info, ok := server.DetectLiveDaemon(dir); ok { //nolint:contextcheck // DetectLiveDaemon has no ctx
 			return info, nil
 		}
 		if !opts.Quiet && !progressShown && time.Since(startWait) >= 1500*time.Millisecond {

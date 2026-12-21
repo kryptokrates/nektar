@@ -189,6 +189,18 @@ func evaluateStandalonePRProofPayload(ctx context.Context, block, archiveB64URL 
 		}
 	}
 
+	if fErr := verifySpaceArchiveTrajectoryFaithfulness(zipBytes, rep); fErr != nil {
+		return &standalonePRVerifyReport{
+			OK:            false,
+			Kind:          "pr_proof",
+			Verdict:       "red",
+			Reason:        fErr.Error(),
+			ArchiveSHA256: actualZipHex,
+			ArchiveReport: rep,
+			TruthNote:     receipt.TruthNote,
+		}
+	}
+
 	signedVisHash := extractSignedVisibleHashFromPRZip(zipBytes)
 	if signedVisHash == "" {
 		return &standalonePRVerifyReport{

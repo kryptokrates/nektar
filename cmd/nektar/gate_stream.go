@@ -181,6 +181,7 @@ func (w *gateStreamWorker) evaluateRaw(raw []byte) gateStreamDecision {
 
 	verdict, rcptTok, errMsg := evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
 	if errMsg != "" && strings.HasPrefix(errMsg, "Judge unreachable") {
+		_ = tryAutoStartLocalGateDaemon(ctx, w.targetSrv)
 		if rErr := w.ensureSession(ctx, true); rErr == nil {
 			verdict, rcptTok, errMsg = evaluateGateJudgeWithAST(ctx, w.bundle, w.af, w.targetSrv, w.targetSh, act)
 		}

@@ -17,6 +17,26 @@ func detachCmd(cmd *exec.Cmd) {
 	}
 }
 
+func startDetachedExec(newCmd func() *exec.Cmd) (*exec.Cmd, error) {
+	// Prefer breaking away from any parent Windows Job Object (e.g. IDE/CI runners) so background
+	// daemons survive parent shell exit, falling back cleanly on a fresh *exec.Cmd if the Job Object
+	// forbids breakaway (reusing a failed *exec.Cmd would return `exec: already started`).
+	cmd := newCmd()
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS | windows.CREATE_BREAKAWAY_FROM_JOB,
+		HideWindow:    true,
+	}
+	if err := cmd.Start(); err == nil {
+		return cmd, nil
+	}
+	fallback := newCmd()
+	detachCmd(fallback)
+	if err := fallback.Start(); err != nil {
+		return nil, err
+	}
+	return fallback, nil
+}
+
 var (
 	kernel32DLL         = windows.NewLazySystemDLL("kernel32.dll")
 	procGetConsoleOutCP = kernel32DLL.NewProc("GetConsoleOutputCP")

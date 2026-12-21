@@ -624,3 +624,24 @@ func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalLocalGateDaemonNetwork(t *testing.T) {
+	cases := []struct {
+		url     string
+		wantNet string
+		wantOK  bool
+	}{
+		{"http://127.0.0.1:18420", "main", true},
+		{"http://localhost:18420/", "main", true},
+		{"http://127.0.0.1:18430", "testnet", true},
+		{"http://127.0.0.1:54321", "", false},
+		{"https://judge.example.com:18420", "", false},
+		{"https://127.0.0.1:18420", "", false},
+	}
+	for _, tc := range cases {
+		gotNet, gotOK := canonicalLocalGateDaemonNetwork(tc.url)
+		if gotNet != tc.wantNet || gotOK != tc.wantOK {
+			t.Fatalf("canonicalLocalGateDaemonNetwork(%q) = (%q, %v), want (%q, %v)", tc.url, gotNet, gotOK, tc.wantNet, tc.wantOK)
+		}
+	}
+}

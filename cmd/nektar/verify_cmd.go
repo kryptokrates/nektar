@@ -41,13 +41,15 @@ func looksLikeLocalArtifactPath(p string) bool {
 	return strings.HasSuffix(lower, ".json") ||
 		strings.HasSuffix(lower, ".zip") ||
 		strings.HasSuffix(lower, ".html") ||
+		strings.HasSuffix(lower, ".md") ||
+		strings.HasSuffix(lower, ".markdown") ||
 		strings.ContainsAny(p, `/\`)
 }
 
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: nektar verify <proof.html | receipt.json | archive.zip | nektarr1.*> [flags]\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: nektar verify [proof.html | PR.md | note.md | receipt.json | archive.zip | nektarr1.*] [flags]\n\nRun bare 'nektar verify' inside a project to audit workspace memory integrity, live code drift, and safety rules.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	token := fs.String("token", "", "Receipt or proof header token (nektarr1.* | nektarp1.*)")
@@ -60,6 +62,9 @@ func cmdVerify(args []string) error {
 	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
 	allowUnanchored := fs.Bool("allow-unanchored", false, "Accept signed unanchored draft bundles / proof tokens")
 	dataDir := fs.String("data-dir", "", "Data directory override")
+	workspaceMode := fs.Bool("workspace", false, "Run the 4-pillar Workspace Memory & Safety Shield audit for the current directory")
+	cwdFlag := fs.String("cwd", "", "Workspace directory override for bare `nektar verify` / -workspace")
+	strictMode := fs.Bool("strict", false, "Exit non-zero on code-drifted or stale workspace memories")
 	shareLink := fs.Bool("share-link", false, "Print a compact offline #bundle= / #archive= proof fragment for a verified .receipt.json or .zip file")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON output")
 	pos, err := parseMemoryArgs(fs, args)
@@ -88,9 +93,20 @@ func cmdVerify(args []string) error {
 		}
 	}
 
-	// Standalone offline .proof.html Proof Card (verifies HTML SHA-256 + embedded signed .zip + SPV).
+	// Standalone offline .proof.html Proof Card (verifies HTML SHA-256 + embedded signed .zip + SPV + trajectory).
 	if isProofCardHTMLOnDisk(target) {
 		return verifyProofCardHTMLFileCLI(target, *netName, *offlineStructural, *asJSON)
+	}
+	// Markdown document on disk (GitHub PR Proof Card block OR Markdown note with embedded receipts).
+	if isMarkdownFileOnDisk(target) {
+		return verifyMarkdownArtifactCLI(mdVerifyCLIOpts{
+			filePath:          target,
+			dataDir:           *dataDir,
+			netName:           *netName,
+			offlineStructural: *offlineStructural,
+			allowUnanchored:   *allowUnanchored,
+			asJSON:            *asJSON,
+		})
 	}
 	// Standalone .receipt.json / AuditBundle JSON file on disk (zero daemon / zero SQLite required).
 	if isAuditBundleFileOnDisk(target) {
@@ -135,6 +151,10 @@ func cmdVerify(args []string) error {
 			}
 		}
 		return nil
+	}
+	// Zero-argument `nektar verify` (when NEKTAR_MEMORY is unset) or explicit `-workspace` runs the 4-pillar Workspace Memory & Safety Audit.
+	if *workspaceMode || (target == "" && strings.TrimSpace(os.Getenv("NEKTAR_MEMORY")) == "") {
+		return verifyWorkspaceAndSafetyCLI(*cwdFlag, *netName, *strictMode, *asJSON)
 	}
 	// Local Law Book shard chain & Merkle Automaton verification.
 	dir := resolveMemoryDataDir(*dataDir, *netName)
@@ -273,8 +293,13 @@ func verifyReceiptCLI(tok, dataDir, netName string) error {
 	}
 	defer rt.closeFn()
 	res, err := rt.mem.VerifyReceipt(ctx, tok)
-	if err != nil {
-		return err
+	if err != nil || (res != nil && !res.OK) {
+		if compOut, ok := tryVerifyTokenViaCompanion(tok, netName); ok && verifyResultOK(compOut) {
+			return printJSON(compOut)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return printJSON(res)
 }
@@ -287,6 +312,8 @@ func verifyReceiptViaLiveDaemon(info *server.DaemonInfo, tok, dataDir, netName s
 	if !explicitScope && (err != nil || !verifyResultOK(out)) {
 		if altOut, altUsed, ok := verifyReceiptOnSiblingDaemons(allLive, info.URL, tok); ok {
 			out, err, used = altOut, nil, altUsed
+		} else if compOut, okComp := tryVerifyTokenViaCompanion(tok, netName); okComp && verifyResultOK(compOut) {
+			return printJSON(compOut)
 		}
 	}
 	if err != nil {
@@ -383,6 +410,13 @@ func verifyCapsuleFileCLI(filePath, netFlag string, offlineStructural, asJSON bo
 			rep.OK = false
 			rep.Verdict = "red"
 			rep.Reason = dagRep.Reason
+		}
+		if rep.OK {
+			if fErr := verifySpaceArchiveTrajectoryFaithfulness(raw, rep); fErr != nil {
+				rep.OK = false
+				rep.Verdict = "red"
+				rep.Reason = fErr.Error()
+			}
 		}
 	}
 	if err := printArchiveVerifyCLI(filePath, rep, asJSON); err != nil {

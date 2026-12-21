@@ -238,6 +238,7 @@ func VerifyAuditBundle(ctx context.Context, bundle *AuditBundle, opts AuditVerif
 		out.OK = false
 		out.Verdict = "red"
 		out.Reason = reason
+		out.RefusalCode = ClassifyRefusalCode(reason)
 		return out, nil
 	}
 	wantBH, err := computeAuditBundleHash(*bundle)
@@ -547,6 +548,7 @@ func verifyAuditCitationsRulesAndClaims(
 		out.OK = false
 		out.Verdict = "red"
 		out.Reason = reason
+		out.RefusalCode = ClassifyRefusalCode(reason)
 		return out, nil
 	}
 	factsByRef := make(map[reasoning.FragmentRef]verifiedFactInfo, len(bundle.Citations))

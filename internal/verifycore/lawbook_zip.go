@@ -111,6 +111,7 @@ type LawBookZipVerifyResult struct {
 	ABoxIndex         *core.ShardABoxIndex      `json:"-"`
 	RulesDAG          *reasoning.TieredRulesDAG `json:"-"`
 	Reason            string                    `json:"reason,omitempty"`
+	RefusalCode       string                    `json:"refusalCode,omitempty"`
 }
 
 // LawBookReplayResult reports independent offline query replay against a full signed `.zip` Law Book snapshot.

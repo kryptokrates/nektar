@@ -36,7 +36,7 @@ func syncBuildVersion() {
 	if Version != "" && Version != "dev" {
 		buildinfo.Version = Version
 	} else if buildinfo.Version == "" || buildinfo.Version == "1.0.0" {
-		buildinfo.Version = "1.1.2"
+		buildinfo.Version = "1.2.0"
 	}
 	Version = buildinfo.CleanVersion()
 }
@@ -63,6 +63,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"adopt":      cmdAdopt,
 	"undo":       cmdUndo,
 	"verify":     cmdVerify,
+	"retract":    cmdRetract,
 	"up":         cmdUp,
 	"down":       cmdStop,
 	"status":     cmdStatus,
@@ -220,6 +221,7 @@ Deterministic Datalog Rule Engine & PreToolUse Gate (assert -> rule -> adjudicat
   adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
   gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
   ledger      Inspect Rule Book history, decision logs, timestamps, or export signed .zip snapshots
+  retract     Inspect or retract a single anchored artifact via its witness UTXO (REFUSED-RETRACTED)
 
 Spend Vaults, Covenants, Sync, Store & Infrastructure:
   vault       Create & co-sign 2-of-2 BSV Spend Vaults, BRC-181 policies, and operator escalations

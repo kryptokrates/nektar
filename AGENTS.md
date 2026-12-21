@@ -85,3 +85,14 @@ Shared verifiable primitives (storage, BRC-100 wallet, CLKA v3 lattice, Git-DAG 
 - **Selective Disclosure, NOT Zero-Knowledge SNARKs:** Nektar proves inclusion, derivation, non-membership, and on-chain anchoring via **cryptographic selective disclosure** (revealing cited committed atoms + Merkle paths) — not ZK-SNARKs (`gnark` is prohibited by `arch_test.go`).
 - **Epistemic Boundary:** Proofs establish **recorded + unaltered + derivable from the locked Law Book** — never that a committed axiom is objectively true in the real world.
 - **Partial `UNPROVABLE` Receipts:** Always label partial `UNPROVABLE` receipts honestly as signed operator non-derivation attestations; independent third-party replay of `UNPROVABLE` requires the full signed Law Book `.zip` snapshot. Never omit `TruthNote` or fabricate a receipt footer.
+
+## Engineering, UX & CI Guardrails
+
+- **Plain-English UX & Zero Hosted `/verify`:** Lead `site/index.html`, READMEs, and default CLI help with concrete developer value (one message per section), keeping protocol/crypto internals in expandable `<details>` or advanced help. Never link to `https://nektar.run/verify`; proof sharing uses self-verifying offline `.proof.html` archives and local `GET /v1/verify/{tok}`.
+- **Fragment-First Memory (Editor-Independent):** Encrypted SQLite/Git-DAG fragments are the sole source of truth; Markdown files and Obsidian vaults are reconstructable projections (`ingest` / `materialize`) requiring zero vendor plugins.
+- **Live-Daemon CLI Routing:** CLI commands that inspect or trigger state/backups (`ops backup {now|status}`, etc.) must check `detectDaemon(...)` and delegate over loopback HTTP when `nektar up` is active — never call `openRuntime(...)` unconditionally on a live data dir (`instance.lock`).
+- **Loopback HTTP Hardening (`:18420` & `:18422`):** Enforce loopback `Host` header validation (`403` on DNS rebinding), loopback-gated CORS, and outer `http.MaxBytesReader` caps on all loopback listeners.
+- **CI & Windows Test Hygiene:**
+  - Always verify with `GOWORK=off` (`go test` and `golangci-lint run --new-from-rev=origin/master ./...`) before tagging or pushing so local checks match standalone GitHub Actions module resolution.
+  - Never write literal synthetic secret tokens (`sk-proj-...`, `sk_live_...`, `ghp_...`, `AKIA...`) in test source — construct them dynamically (`"sk-" + "proj-" + ...`) so GitHub Push Protection (`GH013`) never blocks pushes.
+  - In isolated `nektar serve` E2E tests on Windows, pass `NEKTAR_NO_MEMORY=1` so `companion_autostart` does not spawn an untracked `nektar-memory.exe` locking `t.TempDir()`.

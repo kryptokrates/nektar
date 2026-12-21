@@ -136,6 +136,7 @@ type AuditVerifyOptions struct {
 type AuditBundleVerification struct {
 	OK                       bool   `json:"ok"`
 	Verdict                  string `json:"verdict"`            // green | amber | red
+	RefusalCode              string `json:"refusalCode,omitempty"`
 	Finality                 string `json:"finality,omitempty"` // local_signed | mempool_accepted | block_settled
 	Network                  string `json:"network,omitempty"`
 	Reason                   string `json:"reason"`

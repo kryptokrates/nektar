@@ -61,6 +61,7 @@ func cmdVerify(args []string) error {
 	netName := fs.String("network", "", "Network for SPV verification (testnet|main|memory)")
 	offlineStructural := fs.Bool("offline-structural", false, "Skip witnessed PoW header verification on Space .zip archives / bundles")
 	allowUnanchored := fs.Bool("allow-unanchored", false, "Accept signed unanchored draft bundles / proof tokens")
+	checkRetracted := fs.Bool("check-retracted", false, "Query on-chain witness UTXO spend status; refuse retracted artifacts with REFUSED-RETRACTED")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	workspaceMode := fs.Bool("workspace", false, "Run the 4-pillar Workspace Memory & Safety Shield audit for the current directory")
 	cwdFlag := fs.String("cwd", "", "Workspace directory override for bare `nektar verify` / -workspace")
@@ -95,7 +96,13 @@ func cmdVerify(args []string) error {
 
 	// Standalone offline .proof.html Proof Card (verifies HTML SHA-256 + embedded signed .zip + SPV + trajectory).
 	if isProofCardHTMLOnDisk(target) {
-		return verifyProofCardHTMLFileCLI(target, *netName, *offlineStructural, *asJSON)
+		if err := verifyProofCardHTMLFileCLI(target, *netName, *offlineStructural, *asJSON); err != nil {
+			return err
+		}
+		if *checkRetracted {
+			return enforceNotRetractedCLI(target, *netName, *asJSON)
+		}
+		return nil
 	}
 	// Markdown document on disk (GitHub PR Proof Card block OR Markdown note with embedded receipts).
 	if isMarkdownFileOnDisk(target) {
@@ -112,6 +119,11 @@ func cmdVerify(args []string) error {
 	if isAuditBundleFileOnDisk(target) {
 		if err := verifyAuditBundleFileCLI(target, *netName, *offlineStructural, *trustedDAGRoot, *asJSON); err != nil {
 			return err
+		}
+		if *checkRetracted {
+			if err := enforceNotRetractedCLI(target, *netName, *asJSON); err != nil {
+				return err
+			}
 		}
 		if *shareLink {
 			if raw, rErr := os.ReadFile(filepath.Clean(target)); rErr == nil { //nolint:gosec // operator CLI receipt path
@@ -142,6 +154,11 @@ func cmdVerify(args []string) error {
 	if strings.HasSuffix(strings.ToLower(target), ".zip") || isCapsuleFileOnDisk(target) {
 		if err := verifyCapsuleFileCLI(target, *netName, *offlineStructural, *asJSON); err != nil {
 			return err
+		}
+		if *checkRetracted {
+			if err := enforceNotRetractedCLI(target, *netName, *asJSON); err != nil {
+				return err
+			}
 		}
 		if *shareLink {
 			if raw, rErr := os.ReadFile(filepath.Clean(target)); rErr == nil { //nolint:gosec // operator CLI archive path
@@ -266,7 +283,11 @@ func verifyLawBookZipFileCLI(p, queryAtom, expectedPub string) error {
 	}
 	res, err := verifycore.VerifyLawBookZip(raw, expectedPub)
 	if err != nil {
-		return err
+		code := verifycore.ClassifyRefusalCode(err.Error())
+		return cliExitError{
+			Code: verifycore.ExitCodeForRefusal(code),
+			Msg:  fmt.Sprintf("%s: %v", code, err),
+		}
 	}
 	return printJSON(res)
 }
@@ -423,7 +444,12 @@ func verifyCapsuleFileCLI(filePath, netFlag string, offlineStructural, asJSON bo
 		return err
 	}
 	if !rep.OK {
-		return fmt.Errorf("archive verification failed: %s", rep.Reason)
+		code := verifycore.ClassifyRefusalCode(rep.Reason)
+		return cliExitError{
+			Code:   verifycore.ExitCodeForRefusal(code),
+			Msg:    fmt.Sprintf("%s: %s", code, rep.Reason),
+			Silent: true,
+		}
 	}
 	return nil
 }
@@ -434,7 +460,7 @@ func printArchiveVerifyCLI(filePath string, rep *verifycore.ArchiveVerifyReport,
 	}
 	badge := "✓ VERIFIED"
 	if !rep.OK {
-		badge = "✗ INVALID / TAMPERED"
+		badge = "✗ " + verifycore.ClassifyRefusalCode(rep.Reason)
 	} else if rep.Verdict == "amber" {
 		badge = "⚠ SIGNED (unanchored)"
 	}
@@ -522,14 +548,26 @@ func verifyAuditBundleFileCLI(filePath, netFlag string, offlineStructural bool, 
 		printAuditBundleHumanVerdict(filePath, &bundle, ver)
 	}
 	if !ver.OK {
-		return fmt.Errorf("receipt verification failed: %s", ver.Reason)
+		code := ver.RefusalCode
+		if code == "" {
+			code = verifycore.ClassifyRefusalCode(ver.Reason)
+		}
+		return cliExitError{
+			Code:   verifycore.ExitCodeForRefusal(code),
+			Msg:    fmt.Sprintf("%s: %s", code, ver.Reason),
+			Silent: true,
+		}
 	}
 	return nil
 }
 
 func printAuditBundleHumanVerdict(filePath string, bundle *judge.AuditBundle, ver *judge.AuditBundleVerification) {
 	if !ver.OK {
-		fmt.Printf("✗ INVALID RECEIPT — %s\n", filePath)
+		code := ver.RefusalCode
+		if code == "" {
+			code = verifycore.ClassifyRefusalCode(ver.Reason)
+		}
+		fmt.Printf("✗ %s — %s\n", code, filePath)
 		fmt.Printf("  Reason:  %s\n", ver.Reason)
 		return
 	}
@@ -618,7 +656,15 @@ func buildVerifyTracker(netName string, offlineStructural bool) (chaintracker.Ch
 	if memoryMode {
 		return nil, true, nil
 	}
-	headerSpec := firstNonEmptyCLI(os.Getenv("NEKTAR_HEADERS_SOURCE"), os.Getenv("NEKTAR_HEADER_SOURCES"), chain.DefaultHeaderSources(netName))
+	safeClient := core.SafeHTTPClientForNetwork(netName, 12*time.Second)
+	explicitHeaders := firstNonEmptyCLI(os.Getenv("NEKTAR_HEADERS_SOURCE"), os.Getenv("NEKTAR_HEADER_SOURCES"))
+	if explicitHeaders == "" {
+		if bh, tip, ok := chain.DiscoverLocalBHeaderd(context.Background(), netName, safeClient); ok {
+			fmt.Fprintf(os.Stderr, "nektar verify: using local bheaderd at %s (tip #%d)\n", bh.BaseURL, tip.Height)
+			return bh, false, nil
+		}
+	}
+	headerSpec := firstNonEmptyCLI(explicitHeaders, chain.DefaultHeaderSources(netName))
 	chainSpec := strings.TrimSpace(os.Getenv("NEKTAR_CHAIN_SPEC"))
 	if chainSpec == "" {
 		if strings.EqualFold(strings.TrimSpace(netName), "main") {
@@ -628,7 +674,6 @@ func buildVerifyTracker(netName string, offlineStructural bool) (chaintracker.Ch
 		}
 	}
 	settleSpec := strings.TrimSpace(os.Getenv("NEKTAR_SETTLE_SPEC"))
-	safeClient := core.SafeHTTPClientForNetwork(netName, 12*time.Second)
 	wt, wErr := chain.NewWitnessedTrackerFromSpec(netName, headerSpec, chainSpec, settleSpec, safeClient)
 	if wErr != nil {
 		return nil, false, fmt.Errorf("init witnessed header tracker for %s: %w (pass --offline-structural for structural-only check)", netName, wErr)

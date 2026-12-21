@@ -251,25 +251,35 @@ func TestProtectDisciplineFlagsPersistAndResetOnOff(t *testing.T) {
 		if err := cmdProtect([]string{
 			"--require-verify",
 			"--tdd",
+			"--freeze", "internal/pay,cmd/nektar",
 			"--no-daemon",
 			"--no-hooks",
 			"-home", fakeHome,
 			"-data-dir", dataDir,
 			"-json",
 		}); err != nil {
-			t.Fatalf("cmdProtect --require-verify --tdd failed: %v", err)
+			t.Fatalf("cmdProtect --require-verify --tdd --freeze failed: %v", err)
 		}
 	})
 	var sum protectSummary
 	if err := json.Unmarshal([]byte(raw), &sum); err != nil {
 		t.Fatalf("parse protect JSON: %v\nraw=%s", err, raw)
 	}
-	if !sum.RequireVerify || !sum.TDD {
-		t.Fatalf("expected RequireVerify=true and TDD=true, got %+v", sum)
+	if !sum.RequireVerify || !sum.TDD || len(sum.FreezePaths) != 2 {
+		t.Fatalf("expected RequireVerify=true, TDD=true, FreezePaths=2, got %+v", sum)
 	}
 	disc := loadLocalDisciplineConfig(fakeHome)
-	if !disc.RequireVerify || !disc.TDD {
-		t.Fatalf("expected persisted discipline.json to hold true/true, got %+v", disc)
+	if !disc.RequireVerify || !disc.TDD || len(disc.FreezePaths) != 2 {
+		t.Fatalf("expected persisted discipline.json to hold true/true/2, got %+v", disc)
+	}
+
+	_ = captureOutput(t, func() {
+		if err := cmdProtect([]string{"--unfreeze", "-home", fakeHome}); err != nil {
+			t.Fatalf("cmdProtect --unfreeze failed: %v", err)
+		}
+	})
+	if got := loadLocalDisciplineConfig(fakeHome); len(got.FreezePaths) != 0 || !got.RequireVerify {
+		t.Fatalf("expected --unfreeze to clear only FreezePaths while keeping RequireVerify, got %+v", got)
 	}
 
 	_ = captureOutput(t, func() {

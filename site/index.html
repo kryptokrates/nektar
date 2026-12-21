@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>nektar · Every important agent task becomes a verifiable, reusable memory</title>
-    <meta name="description" content="Every important agent task automatically becomes a verifiable, reusable memory — with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes." />
+    <meta name="description" content="Every important agent task automatically becomes a verifiable, reusable memory, with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
     <meta property="og:title" content="nektar · Verifiable, reusable memory for AI agents" />
-    <meta property="og:description" content="Every important agent task automatically becomes a verifiable, reusable memory — across Claude Code, Cursor, Codex, OpenBot, and Hermes." />
+    <meta property="og:description" content="Every important agent task automatically becomes a verifiable, reusable memory across Claude Code, Cursor, Codex, OpenBot, and Hermes." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -36,8 +36,8 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "Every important agent task automatically becomes a verifiable, reusable memory — with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes.",
-        "softwareVersion": "1.0.0",
+        "description": "Every important agent task automatically becomes a verifiable, reusable memory, with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes.",
+        "softwareVersion": "1.1.1",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
       }
@@ -74,6 +74,7 @@
           <div class="seg" role="tablist" aria-label="Platform">
             <button type="button" id="os-unix" class="on">macOS / Linux</button>
             <button type="button" id="os-win">Windows</button>
+            <button type="button" id="os-skills">Skills CLI</button>
             <button type="button" id="os-hermes">Hermes</button>
             <button type="button" id="os-agent">Paste to AI</button>
           </div>
@@ -86,15 +87,15 @@
 
       <section class="beat">
         <h2 data-en="Two agents, one problem." data-de="Zwei Agenten, ein Problem.">Two agents, one problem.</h2>
-        <p data-en="Agent A solves and verifies it automatically—without 'please save'. Agent B reuses the verified fix in milliseconds." data-de="Agent A löst und testet es automatisch — ohne ‚Bitte speichern‘. Agent B übernimmt die geprüfte Lösung in Millisekunden.">Agent A solves and verifies it automatically—without 'please save'. Agent B reuses the verified fix in milliseconds.</p>
+        <p data-en="Agent A solves and verifies it automatically, without 'please save'. Agent B reuses the verified fix across sessions and Git worktrees in milliseconds." data-de="Agent A löst und testet es automatisch, ganz ohne ‚Bitte speichern‘. Agent B übernimmt die geprüfte Lösung über Sessions und Git-Worktrees hinweg in Millisekunden.">Agent A solves and verifies it automatically, without 'please save'. Agent B reuses the verified fix across sessions and Git worktrees in milliseconds.</p>
         <div class="beat-rows">
           <div class="beat-row">
             <span class="beat-k">Claude Code</span>
             <span class="beat-v"><span data-en="5 steps · fixed duplicate webhook charge · " data-de="5 Schritte · doppelten Webhook-Charge behoben · ">5 steps · fixed duplicate webhook charge · </span><span class="ok-txt mono">tests pass</span></span>
           </div>
           <div class="beat-row">
-            <span class="beat-k">Cursor</span>
-            <span class="beat-v"><span data-en="Reused verified fix in " data-de="Geprüfte Lösung übernommen in ">Reused verified fix in </span><span class="ok-txt mono">12 ms</span></span>
+            <span class="beat-k">Cursor / Codex</span>
+            <span class="beat-v"><span data-en="Reused verified fix or switched mid-task via " data-de="Geprüfte Lösung übernommen oder nahtlos übergeben per ">Reused verified fix or switched mid-task via </span><span class="ok-txt mono">nektar handoff --copy</span></span>
           </div>
         </div>
       </section>
@@ -146,7 +147,7 @@
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <span data-en="Proofs show a record was saved and unaltered, never objective truth." data-de="Nachweise belegen: genau so gespeichert und unverändert — niemals objektive Wahrheit.">Proofs show a record was saved and unaltered, never objective truth.</span>
+        <span data-en="Proofs show a record was saved and unaltered, never objective truth." data-de="Nachweise belegen: genau so gespeichert und unverändert, niemals objektive Wahrheit.">Proofs show a record was saved and unaltered, never objective truth.</span>
         <div class="footer-links">
           <a href="/docs">Docs</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
@@ -189,7 +190,7 @@
               '<div class="beat-row"><span class="beat-k amber-txt">Gesperrt</span><span class="beat-v">Private [!LOCK]-Absätze verlassen niemals dein Gerät.</span></div>',
             shared:
               '<div class="beat-row"><span class="beat-k ok-txt">4 Antworten</span><span class="beat-v">Was wurde getan, welche Quellen, welches Ergebnis, wann verankert.</span></div>' +
-              '<div class="beat-row"><span class="beat-k ok-txt">Proof Card</span><span class="beat-v">1-Klick-.proof.html — ohne Konto direkt im Browser prüfbar.</span></div>'
+              '<div class="beat-row"><span class="beat-k ok-txt">Proof Card</span><span class="beat-v">1-Klick-.proof.html, ohne Konto direkt im Browser prüfbar.</span></div>'
           }
         };
 
@@ -224,6 +225,7 @@
         var CMDS = {
           unix: 'curl -fsSL https://nektar.run/install.sh | sh',
           win: 'irm https://nektar.run/install.ps1 | iex',
+          skills: 'npx skills add kryptokrates/nektar',
           hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable',
           agent: 'Read https://nektar.run/llms.txt and set up Nektar for me.'
         };
@@ -232,12 +234,12 @@
         var copyBtn = document.getElementById('copy-btn');
 
         function renderOS() {
-          ['unix', 'win', 'hermes', 'agent'].forEach(function (k) {
+          ['unix', 'win', 'skills', 'hermes', 'agent'].forEach(function (k) {
             document.getElementById('os-' + k).classList.toggle('on', activeOS === k);
           });
           instCmd.textContent = CMDS[activeOS];
         }
-        ['unix', 'win', 'hermes', 'agent'].forEach(function (k) {
+        ['unix', 'win', 'skills', 'hermes', 'agent'].forEach(function (k) {
           document.getElementById('os-' + k).addEventListener('click', function () {
             activeOS = k;
             renderOS();

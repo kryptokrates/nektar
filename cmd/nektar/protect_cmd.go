@@ -118,6 +118,7 @@ type protectSummary struct {
 	TestsPassed   bool                   `json:"allTestsPassed"`
 	RequireVerify bool                   `json:"requireVerify,omitempty"`
 	TDD           bool                   `json:"tdd,omitempty"`
+	FreezePaths   []string               `json:"freezePaths,omitempty"`
 	PackResult    *judge.ApplyPackResult `json:"packResult,omitempty"`
 	Clients       []gateHookClientResult `json:"clients,omitempty"`
 }
@@ -311,6 +312,7 @@ Arm hard local pre-tool safety rules outside the AI (zero Datalog required):
   nektar protect --spend-limit 50eur  Arm Spend Guard with automatic cap (sats, eur, usd, chf)
   nektar protect --require-verify     Block Stop completion until code edits pass a post-edit test/build
   nektar protect --tdd                Require touching/running a test before editing production source files
+  nektar protect --freeze internal/   Lock file edits to specific directory/file/glob scopes (--unfreeze to clear)
   nektar protect --test "rm -rf /"    Dry-run a command against your live Safety Shield + receipt
   nektar protect --off                Disarm IDE pre-tool safety hooks (keeps memory hooks intact)
 
@@ -325,6 +327,8 @@ Flags:
 	spendLimit := fs.String("spend-limit", "", "Arm wallet_spend_guard with automatic cap (e.g. 50eur, 5000sats, 25usd)")
 	requireVerify := fs.Bool("require-verify", false, "Enforce verification-before-completion on Stop (zero per-turn prompt token cost)")
 	tddMode := fs.Bool("tdd", false, "Enforce smart TDD on PreToolUse (require test first before editing production code; docs/configs bypass)")
+	freezeSpec := fs.String("freeze", "", "Comma-separated relative directory/file/glob scopes allowed for file edits (blocks wandering edits outside scope)")
+	unfreeze := fs.Bool("unfreeze", false, "Clear active --freeze edit-scope lock without disarming Safety Shield")
 	shard := bindLedgerFlag(fs, "Target Rulebook shard")
 	strict := fs.Bool("strict", false, "Strict whitelist mode (block UNPROVABLE as well as DENIED)")
 	off := fs.Bool("off", false, "Disarm IDE pre-tool safety hooks without touching memory hooks")
@@ -359,6 +363,20 @@ Flags:
 		return nil
 	}
 
+	if *unfreeze {
+		disc := loadLocalDisciplineConfig(home)
+		disc.FreezePaths = nil
+		disc.UpdatedAt = time.Now().Unix()
+		if dErr := saveLocalDisciplineConfig(home, disc); dErr != nil {
+			return dErr
+		}
+		if *asJSON {
+			return printJSON(map[string]any{"ok": true, "freezePaths": []string{}})
+		}
+		fmt.Println("✓ Cleared edit-scope freeze (Safety Shield remains active).")
+		return nil
+	}
+
 	if *statusOnly {
 		armed := detectArmedGateClients(home)
 		_, credPath := resolveLocalGateIdentityAndCredPaths()
@@ -372,6 +390,7 @@ Flags:
 			"credentialReady": credErr == nil,
 			"requireVerify":   disc.RequireVerify,
 			"tdd":             disc.TDD,
+			"freezePaths":     disc.FreezePaths,
 		}
 		if *asJSON {
 			return printJSON(payload)
@@ -381,8 +400,8 @@ Flags:
 		} else {
 			fmt.Println("• Safety Shield UNARMED — run `nektar protect` to arm baseline pre-tool protection.")
 		}
-		if disc.RequireVerify || disc.TDD {
-			fmt.Printf("  Discipline : require-verify=%v · tdd=%v\n", disc.RequireVerify, disc.TDD)
+		if disc.RequireVerify || disc.TDD || len(disc.FreezePaths) > 0 {
+			fmt.Printf("  Discipline : require-verify=%v · tdd=%v · freeze=%v\n", disc.RequireVerify, disc.TDD, disc.FreezePaths)
 		}
 		return nil
 	}
@@ -435,12 +454,16 @@ Flags:
 		return err
 	}
 	disc := loadLocalDisciplineConfig(home)
-	if *requireVerify || *tddMode {
+	parsedFreeze := parseLocalFreezePaths(*freezeSpec)
+	if *requireVerify || *tddMode || len(parsedFreeze) > 0 {
 		if *requireVerify {
 			disc.RequireVerify = true
 		}
 		if *tddMode {
 			disc.TDD = true
+		}
+		if len(parsedFreeze) > 0 {
+			disc.FreezePaths = parsedFreeze
 		}
 		disc.UpdatedAt = time.Now().Unix()
 		if dErr := saveLocalDisciplineConfig(home, disc); dErr != nil {
@@ -449,13 +472,14 @@ Flags:
 	}
 	sum.RequireVerify = disc.RequireVerify
 	sum.TDD = disc.TDD
+	sum.FreezePaths = disc.FreezePaths
 	if *asJSON {
 		return printJSON(sum)
 	}
 
 	fmt.Printf("✓ Safety Shield armed — %s (%s mode · shard %q)\n", sum.PackLabel, sum.Mode, sum.Shard)
-	if disc.RequireVerify || disc.TDD {
-		fmt.Printf("  Discipline : verify-before-stop=%v · smart-tdd=%v\n", disc.RequireVerify, disc.TDD)
+	if disc.RequireVerify || disc.TDD || len(disc.FreezePaths) > 0 {
+		fmt.Printf("  Discipline : verify-before-stop=%v · smart-tdd=%v · freeze=%v\n", disc.RequireVerify, disc.TDD, disc.FreezePaths)
 	}
 	if sum.PackResult != nil && strings.TrimSpace(sum.PackResult.Pack.Summary) != "" {
 		fmt.Printf("  Protects   : %s\n", sum.PackResult.Pack.Summary)
@@ -567,9 +591,32 @@ func runProtectLiveTest(cmdText, shard string, strict bool, dataDir, netFlag str
 }
 
 type localDisciplineConfig struct {
-	RequireVerify bool  `json:"requireVerify"`
-	TDD           bool  `json:"tdd"`
-	UpdatedAt     int64 `json:"updatedAt,omitempty"`
+	RequireVerify bool     `json:"requireVerify"`
+	TDD           bool     `json:"tdd"`
+	FreezePaths   []string `json:"freezePaths,omitempty"`
+	UpdatedAt     int64    `json:"updatedAt,omitempty"`
+}
+
+func parseLocalFreezePaths(raw string) []string {
+	var out []string
+	for part := range strings.SplitSeq(raw, ",") {
+		p := strings.TrimSpace(strings.ReplaceAll(part, "\\", "/"))
+		p = strings.TrimPrefix(p, "./")
+		p = strings.Trim(p, "/")
+		if p != "" {
+			dup := false
+			for _, ex := range out {
+				if strings.EqualFold(ex, p) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 func localDisciplineConfigPath(home string) string {

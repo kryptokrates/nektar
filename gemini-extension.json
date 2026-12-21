@@ -1,6 +1,6 @@
 {
   "name": "nektar",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Nektar v1.1.0 — Verifiable Agent Memory, Deterministic PreToolUse Safety & Verification Gates, and Offline Proof Cards.",
   "contextFileName": "skills/nektar/SKILL.md",
   "mcpServers": {

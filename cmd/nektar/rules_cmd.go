@@ -118,6 +118,12 @@ Flags:
 				sentence: "Smart TDD mode (--tdd): production code edits require touching/running a test first (docs & configs bypass)",
 			})
 		}
+		if len(disc.FreezePaths) > 0 {
+			consolidated = append(consolidated, plainConsolidatedRule{
+				badge:    "[GATE]",
+				sentence: fmt.Sprintf("Edit-scope freeze (--freeze): file edits restricted to [%s]", strings.Join(disc.FreezePaths, ", ")),
+			})
+		}
 		fmt.Printf("Active Nektar Rules · %q (%d active rule(s))\n\n", shardVal, len(consolidated))
 		for i, item := range consolidated {
 			fmt.Printf("  %2d. %-7s %s\n", i+1, item.badge, item.sentence)

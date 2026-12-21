@@ -10,7 +10,7 @@
       "name": "nektar",
       "source": ".",
       "description": "Persistent encrypted agent memory, deterministic safety & verify-before-stop gates, and offline Proof Cards across Claude, Codex, Cursor, and Git worktrees.",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "productivity"
     }
   ]

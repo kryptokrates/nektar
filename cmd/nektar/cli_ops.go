@@ -270,35 +270,59 @@ func printDoctorHuman(daemon *server.DaemonInfo, raw any) {
 	netName, _ := m["network"].(string)
 	var b strings.Builder
 	if daemon != nil {
-		fmt.Fprintf(&b, "nektar doctor [%s/%s] — daemon UP at %s (%s · pid %d)\n", tl, strings.ToUpper(verdict), daemon.URL, daemon.Network, daemon.PID)
+		fmt.Fprintf(&b, "nektar doctor [%s/%s] · daemon UP at %s (%s · pid %d)\n", tl, strings.ToUpper(verdict), daemon.URL, daemon.Network, daemon.PID)
 	} else {
-		fmt.Fprintf(&b, "nektar doctor [%s/%s] — daemon STOPPED (offline check · %s)\n", tl, strings.ToUpper(verdict), netName)
+		fmt.Fprintf(&b, "nektar doctor [%s/%s] · daemon STOPPED (offline check · %s)\n", tl, strings.ToUpper(verdict), netName)
+	}
+
+	var nextList []string
+	if steps, ok := m["nextSteps"].([]any); ok {
+		for _, s := range steps {
+			if txt := strings.TrimSpace(fmt.Sprint(s)); txt != "" {
+				nextList = append(nextList, txt)
+			}
+		}
+	} else if steps, ok := m["nextSteps"].([]string); ok {
+		for _, s := range steps {
+			if txt := strings.TrimSpace(s); txt != "" {
+				nextList = append(nextList, txt)
+			}
+		}
+	}
+	for i, step := range nextList {
+		fmt.Fprintf(&b, "  Action %d: %s\n", i+1, step)
+	}
+
+	type docRow struct{ st, name, detail string }
+	var urgentRows, passRows []docRow
+	pushRow := func(rawStatus, name, detail string) {
+		st := doctorStatusLabel(rawStatus)
+		r := docRow{st: st, name: name, detail: detail}
+		if st == "PASS" {
+			passRows = append(passRows, r)
+		} else {
+			urgentRows = append(urgentRows, r)
+		}
 	}
 	if checks, ok := m["checks"].([]any); ok {
 		for _, c := range checks {
 			cm, _ := c.(map[string]any)
-			st := doctorStatusLabel(fmt.Sprint(cm["status"]))
-			fmt.Fprintf(&b, "  [%-4s] %-22s %s\n", st, fmt.Sprint(cm["name"]), fmt.Sprint(cm["detail"]))
+			pushRow(fmt.Sprint(cm["status"]), fmt.Sprint(cm["name"]), fmt.Sprint(cm["detail"]))
 		}
 	} else if checks, ok := m["checks"].([]server.DoctorCheck); ok {
 		for _, c := range checks {
-			fmt.Fprintf(&b, "  [%-4s] %-22s %s\n", doctorStatusLabel(c.Status), c.Name, c.Detail)
+			pushRow(c.Status, c.Name, c.Detail)
 		}
 	} else if checks, ok := m["checks"].([]map[string]string); ok {
 		for _, c := range checks {
-			fmt.Fprintf(&b, "  [%-4s] %-22s %s\n", doctorStatusLabel(c["status"]), c["name"], c["detail"])
+			pushRow(c["status"], c["name"], c["detail"])
 		}
 	}
-	if steps, ok := m["nextSteps"].([]any); ok && len(steps) > 0 {
-		b.WriteString("\nNext:\n")
-		for _, s := range steps {
-			fmt.Fprintf(&b, "  • %s\n", fmt.Sprint(s))
-		}
-	} else if steps, ok := m["nextSteps"].([]string); ok && len(steps) > 0 {
-		b.WriteString("\nNext:\n")
-		for _, s := range steps {
-			fmt.Fprintf(&b, "  • %s\n", s)
-		}
+	for _, r := range urgentRows {
+		fmt.Fprintf(&b, "  [%-4s] %-22s %s\n", r.st, r.name, r.detail)
+	}
+	for _, r := range passRows {
+		fmt.Fprintf(&b, "  [%-4s] %-22s %s\n", r.st, r.name, r.detail)
 	}
 	fmt.Print(formatConsoleText(b.String()))
 }

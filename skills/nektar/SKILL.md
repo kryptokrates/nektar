@@ -19,6 +19,7 @@ nektar setup
 Optional zero-token engineering discipline gates (enforced in `<5 ms` by hooks without burning prompt tokens every turn):
 - `nektar protect --require-verify` — blocks completing (`Stop`) after code edits until a fresh test or build command passes after the last edit.
 - `nektar protect --tdd` — requires touching or running a test before editing production source files (Markdown docs and JSON/YAML/TOML configs pass untouched).
+- `nektar protect --freeze <dir>` — locks file edits strictly to the allowed directory, file, or glob scope (`nektar protect --unfreeze` clears the lock).
 - `nektar rules` — inspect active safety and discipline rules in plain English.
 - `nektar handoff --copy` — generate a compact (~250-token), secret-scrubbed handoff packet (active goal, modified files, `[VERIFIED]` checks, and quarantined dead-ends) to switch mid-task between Claude Code, Codex, or Cursor without losing state.
 

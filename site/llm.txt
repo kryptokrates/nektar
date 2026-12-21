@@ -6,7 +6,7 @@
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
->    1. **One-command auto-setup & Safety Shield (`nektar setup`)** — Connect Claude Code, Cursor, Codex, OpenBot & Gemini for automatic reusable memory AND arm the baseline pre-tool Safety Shield (`--link-obsidian` for Obsidian vaults).
+>    1. **One-command auto-setup & Safety Shield (`nektar setup`)** — Connect Claude Code, Cursor, Codex, OpenBot & Gemini for automatic reusable memory AND arm the baseline pre-tool Safety Shield.
 >    2. **Run the 60-second Brain + Shield demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
 >    3. **Arm zero-Datalog safety packs or spend caps (`nektar protect` / `nektar rules`)** — Block `rm -rf`, force-push, `.env`/`~/.ssh` leaks, prompt-injection exfiltration (`--web-shield`), or cap spending (`--spend-limit 50eur`) and inspect rules in plain English.
 >    4. **Share or verify a secret-safe offline Proof Card (`nektar share -open` / `nektar verify`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card or `.receipt.json` offline.
@@ -18,7 +18,7 @@
 > 3. Once the user picks an option, execute the matching Playbook in Section 2 step by step, confirm the result, and suggest the next logical action.
 
 > **Overview:** Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`) — always use the latest official release (see `CHANGELOG.md` in each repository for release history):
-> 1. **`nektar-memory`** — Encrypted, Git-versioned Markdown memory for AI agents (Hermes, OpenBot, Claude, Cursor, Codex, Gemini) and Obsidian vaults.
+> 1. **`nektar-memory`** — Encrypted, Git-versioned fragment-first memory for AI agents (Hermes, OpenBot, Claude, Cursor, Codex, Gemini) reconstructable to `.md`, `.txt`, `llms.txt`, or original files.
 > 2. **`nektar`** — Deterministic Rule Engine ("Robot Judge"), tool blocker, 2-of-2 spend vaults, offline receipt verifier, and Hub server.
 >
 > Everything works locally as headless daemons and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
@@ -41,13 +41,13 @@
 
 ## 2. Agent Task Playbooks ("If the user wants X -> run Y")
 
-### Playbook A — Give Hermes Agent encrypted Obsidian memory + hard rule shield
+### Playbook A — Give Hermes Agent encrypted fragment memory + hard rule shield
 ```sh
 hermes plugins install kryptokrates/nektar-hermes --enable
 ```
-Then inside Hermes, run **`/nektar connect`** to start local Nektar, wire Memory MCP (`:18422`), and auto-discover your Obsidian vaults.
+Then inside Hermes, run **`/nektar connect`** to start local Nektar and wire Memory MCP (`:18422`).
 - What happens automatically:
-  - Stores Markdown notes locally in Git, searches in ~10 ms (FTS5), syncs Obsidian vaults 2-way with `_nektar/ACTIVE_RULES.md`, masks accidental secrets, and enforces a read-only fence for subagents/cron (`NEKTAR_SUBAGENT=1`).
+  - Stores memory fragments locally in Git, searches in ~10 ms (FTS5), imports folders via `ingest` and rebuilds read-only `.md`/`.txt`/`llms.txt` views on demand via `materialize`, masks accidental secrets, and enforces a read-only fence for subagents/cron (`NEKTAR_SUBAGENT=1`).
   - Timestamps 32-byte roots for free with automatic 2-hub Mainnet failover (`overlay.nektar.run` -> `overlay2.nektar.run`).
 - To keep private paragraphs hidden from AI tools and untrusted clones, wrap them in a Markdown lock block:
   ```markdown
@@ -55,7 +55,7 @@ Then inside Hermes, run **`/nektar connect`** to start local Nektar, wire Memory
   > Private note or sensitive detail that stays encrypted at rest.
   ```
 
-### Playbook B — Zero-config auto-memory, 1-command Safety Shield & Proof Cards (Claude Code, Cursor, Codex, OpenBot, Gemini, Obsidian)
+### Playbook B — Zero-config auto-memory, 1-command Safety Shield & Proof Cards (Claude Code, Cursor, Codex, OpenBot, Gemini)
 ```sh
 # 1. One-command auto setup: starts unified engine (:18420 + :18422), wires all detected agents & arms baseline Safety Shield
 nektar setup
@@ -75,9 +75,9 @@ nektar undo -list
 nektar share -open
 nektar verify fix.proof.html
 
-# 5. Optional: link Obsidian vaults (live _nektar/ACTIVE_RULES.md) or sync encrypted notes over nektar:// Git remotes
-nektar setup --link-obsidian
-nektar-memory watch ~/Obsidian/MyVault
+# 5. Optional: import any folder as fragments, materialize safe views on demand, or sync over nektar:// Git remotes
+nektar-memory ingest ~/Notes/MyProject
+nektar-memory materialize ~/Notes/Export -format md
 nektar-memory remote-install
 git remote add nektar nektar://my-brain
 git push nektar main

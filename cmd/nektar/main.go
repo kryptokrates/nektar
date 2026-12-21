@@ -71,10 +71,12 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"adjudicate": cmdAdjudicate,
 	"gate":       cmdGate,
 	"ledger":     cmdLedger,
-	"vault":      walletVault,
-	"wallet":     cmdWallet,
-	"sync":       cmdSync,
-	"automaton":  cmdAutomaton,
+	"vault":       walletVault,
+	"wallet":      cmdWallet,
+	"sync":        cmdSync,
+	"ingest":      cmdIngest,
+	"materialize": cmdMaterialize,
+	"automaton":   cmdAutomaton,
 	"store":      cmdStore,
 	"trace":      cmdTrace,
 	"doctor":     cmdDoctor,
@@ -219,6 +221,8 @@ Spend Vaults, Covenants, Sync, Store & Infrastructure:
   vault       Create & co-sign 2-of-2 BSV Spend Vaults, BRC-181 policies, and operator escalations
   wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)
   sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
+  ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
+  materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments (-at commit, -unseal)
   automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
   store       Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369): catalog | publish | order | complete
   trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)

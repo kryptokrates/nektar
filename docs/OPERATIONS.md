@@ -24,7 +24,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o nektar.exe ./cmd/n
 
 `nektar serve` and `nektar up` start the Robot Judge daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
 - Exposes the headless **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`) and BRC-179 capability-pinned REST API.
-- Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted Markdown memory for Obsidian, Hermes, Claude Code, Cursor, Codex, and Gemini.
+- Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first memory (reconstructable to `.md`, `.txt`, `llms.txt`, or original files) for Hermes, Claude Code, Cursor, Codex, OpenBot, and Gemini.
 - Attended BRC-181 `ESCALATE` holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
 
 ```sh

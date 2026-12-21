@@ -57,7 +57,7 @@ hermes plugins install kryptokrates/nektar-hermes --enable
 nektar setup
 ```
 
-That's it. `nektar setup` detects Claude Code, Cursor, Codex, OpenBot, Gemini, and Obsidian, connects them automatically, and turns on baseline safety rules.
+That's it. `nektar setup` detects Claude Code, Cursor, Codex, OpenBot, and Gemini, connects them automatically, and turns on baseline safety rules. (Want a read-only Markdown, plain `.txt`, `llms.txt`, or original-file export from your memory fragments anytime? Run `nektar materialize <folder> -format auto|md|txt|llms-txt`.)
 
 ### 3. See it work in 60 seconds (optional)
 

@@ -10,7 +10,7 @@
 
 ### Everyday Commands (Zero Datalog Required)
 - `nektar` — Live Brain + Shield pulse (connected editors, active safety rules, saved & reused fixes, 5-minute undo timer).
-- `nektar setup` — Connect Claude Code, Cursor, Codex, OpenBot & Gemini + arm the baseline Safety Shield (`--link-obsidian` to attach Obsidian vaults).
+- `nektar setup` — Connect Claude Code, Cursor, Codex, OpenBot & Gemini + arm the baseline Safety Shield (`nektar-memory ingest` / `materialize` for any folder).
 - `nektar protect` — Arm pre-tool safety packs outside the AI (`--autopilot`, `--web-shield`, `--spend-limit 50eur`, `--test "git push --force origin main"`, `--off`).
 - `nektar rules` — Inspect active safety rules in plain English (`--packs` to list built-in packs, `--raw` for compiled Mangle).
 - `nektar demo -open` — 60-second Brain + Shield showcase + self-verifying `.proof.html` Proof Card.
@@ -18,7 +18,7 @@
 
 ### Modular Go Architecture
 - **`nektar`** (https://github.com/kryptokrates/nektar) — Unified CLI front door, deterministic Mangle Rule Engine (`:18420`), PreToolUse gate, 2-of-2 Spend Vaults, and Hub server.
-- **`nektar-memory`** (https://github.com/kryptokrates/nektar-memory) — Co-installed lightweight Markdown & Obsidian memory companion (`:18422`, usable standalone too).
+- **`nektar-memory`** (https://github.com/kryptokrates/nektar-memory) — Co-installed lightweight fragment-first memory companion (`:18422`, reconstructable to `.md`/`.txt`/`llms.txt`, usable standalone too).
 - **`nektar-core`** (https://github.com/kryptokrates/nektar-core) — Shared pure-Go verifiable storage, CLKA v3 lattice, BRC-100 wallet, and LightBSV substrate.
 
 ## Live Mainnet Infrastructure (Free 0-Sat Failover)

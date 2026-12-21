@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Help &amp; Docs · nektar</title>
-    <meta name="description" content="Simple guide and command reference for nektar-memory (local Markdown memory for Obsidian, Hermes, Claude Code, and Cursor) and nektar (AI safety rules, tool gates, spend caps, and offline receipts)." />
+    <meta name="description" content="Simple guide and command reference for nektar-memory (encrypted fragment-first memory for Hermes, Claude Code, Cursor, Codex, and OpenBot) and nektar (AI safety rules, tool gates, spend caps, and offline receipts)." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
@@ -63,7 +63,7 @@
             <div class="rail-group-title">Start here</div>
             <div class="rail-links">
               <a href="#start" data-roles="brain,ai,operator,infra">Get started</a>
-              <a href="#obsidian" data-roles="brain">Obsidian and Markdown</a>
+              <a href="#fragments" data-roles="brain">Fragments and Markdown</a>
               <a href="#hermes" data-roles="brain,operator">Hermes and coding tools</a>
             </div>
           </div>
@@ -128,7 +128,7 @@
             Nektar gives you <strong>one simple command (<code>nektar</code>)</strong> backed by two isolated local engines across a cryptographic Glass Wall so casual chat notes can never overwrite your safety rules:
           </p>
           <ul>
-            <li><strong>Brain (Memory · <code>:18422</code>)</strong> automatically captures verified fixes, discards failed dead-ends, locks private paragraphs (<code>&gt; [!LOCK]</code>), indexes Obsidian vaults, and exports self-verifying <code>.proof.html</code> Proof Cards.</li>
+            <li><strong>Brain (Memory · <code>:18422</code>)</strong> automatically captures verified fixes, discards failed dead-ends, locks private paragraphs (<code>&gt; [!LOCK]</code> / <code>[LOCK]</code>), imports/reconstructs any folder (<code>.md</code>, <code>.txt</code>, <code>llms.txt</code>), and exports self-verifying <code>.proof.html</code> Proof Cards.</li>
             <li><strong>Spine (Safety Shield · <code>:18420</code>)</strong> enforces hard allow/deny rules outside the AI (<code>nektar protect</code>), blocks risky commands before they run, caps agent spending, and signs offline-verifiable receipts (<code>nektar verify</code>).</li>
           </ul>
 
@@ -155,32 +155,32 @@ nektar rules</pre>
           </div>
         </section>
 
-        <!-- 2. Obsidian and Markdown -->
-        <section class="docs-sec" id="obsidian" data-roles="brain">
-          <h2>Obsidian and Markdown</h2>
+        <!-- 2. Fragments and Markdown -->
+        <section class="docs-sec" id="fragments" data-roles="brain">
+          <h2>Fragments and Markdown</h2>
           <p>
-            Your notes stay in standard <code>.md</code> files inside any folder on disk, including your existing Obsidian vault. You can keep editing notes in Obsidian while AI agents search them in about 10 milliseconds.
+            Encrypted local fragments are the single source of truth — no app lock-in and no background file watchers. Import any folder of notes, docs, or binaries with <code>ingest</code>, and reconstruct read-only <code>.md</code>, <code>.txt</code>, <code>llms.txt</code>, or original files anytime with <code>materialize</code>.
           </p>
 
-          <h3>Watch an Obsidian vault</h3>
+          <h3>Import a folder into fragments</h3>
           <p>
-            Point <code>nektar-memory watch</code> at your vault folder. It indexes new edits automatically, tracks Git history, and encrypts any private paragraphs marked with <code>&gt; [!LOCK]</code>.
+            Point <code>nektar-memory ingest</code> at any folder (Markdown, plain text, HTML, PDF, images, or Office docs). It tracks Git history and encrypts any private blocks marked with <code>&gt; [!LOCK]</code> or <code>[LOCK]...[/LOCK]</code>.
           </p>
           <div class="docs-code">
-            <pre class="mono">nektar-memory watch ~/Obsidian/MyVault</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory watch ~/Obsidian/MyVault">Copy</button>
+            <pre class="mono">nektar-memory ingest ~/Notes/MyProject</pre>
+            <button type="button" class="copy-mini" data-copy="nektar-memory ingest ~/Notes/MyProject">Copy</button>
           </div>
           <p>
-            Prefer a single manual sync instead of a background watcher? Run <code>nektar-memory sync ~/Obsidian/MyVault</code> whenever you finish editing.
+            Rebuild a read-only folder anytime with <code>nektar-memory materialize ~/Notes/Export -format md</code> (or <code>auto</code>, <code>txt</code>, <code>llms-txt</code>; pass <code>-unseal</code> locally to decrypt locked blocks onto disk).
           </p>
 
           <h3>Clean up duplicates and broken links</h3>
           <p>
-            Over time, notes collect repeated facts or dead links. Run <code>brain consolidate</code> to spot near-duplicate notes, conflicting values, and broken <code>[[wikilinks]]</code> locally with zero LLM calls:
+            Over time, notes collect repeated facts or dead links. Run <code>brain consolidate</code> to spot near-duplicate notes, conflicting values, and broken links locally with zero LLM calls:
           </p>
           <div class="docs-code">
-            <pre class="mono">nektar-memory brain consolidate -dir ~/Obsidian/MyVault</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory brain consolidate -dir ~/Obsidian/MyVault">Copy</button>
+            <pre class="mono">nektar-memory brain consolidate -dir ~/Notes/MyProject</pre>
+            <button type="button" class="copy-mini" data-copy="nektar-memory brain consolidate -dir ~/Notes/MyProject">Copy</button>
           </div>
         </section>
 
@@ -225,7 +225,7 @@ nektar rules</pre>
 
           <h3 id="lock-notes">Lock private paragraphs</h3>
           <p>
-            Wrap any sensitive note or client detail in an Obsidian lock callout:
+            Wrap any sensitive note or client detail in a lock callout (or <code>[LOCK]...[/LOCK]</code> in plain text):
           </p>
           <div class="docs-code">
             <pre class="mono">&gt; [!LOCK]
@@ -233,12 +233,12 @@ nektar rules</pre>
             <button type="button" class="copy-mini" data-copy="> [!LOCK]&#10;> Private recovery note or client detail.">Copy</button>
           </div>
           <p>
-            When synced, <code>nektar-memory</code> encrypts that block into your local vault and replaces the file text with a safe <code>&gt; [!LOCKED]</code> placeholder. AI agents cannot read locked blocks unless you run <code>nektar-memory unseal</code>.
+            When saved or ingested, <code>nektar-memory</code> encrypts that block into your local vault and replaces it with a safe <code>&gt; [!LOCKED]</code> / <code>[LOCKED]</code> placeholder during <code>materialize</code>. AI agents cannot read locked blocks unless you pass <code>-unseal</code> on the local CLI.
           </p>
 
           <h3 id="link-sessions">Automatic work proofs, recent logs &amp; safe sharing</h3>
           <p>
-            Connect ideas using standard Obsidian <code>[[Note Name]]</code> links and <code>#tags</code>. Once wired via <code>nektar-memory setup</code>, completed agent tasks (research reads, file edits, test pass/fail results, and verified outcomes — scrubbed of secrets) are promoted automatically into reusable memories (with a 5-minute undo grace window before timestamping).
+            Connect ideas using standard Markdown links or <code>[[Note Name]]</code> and <code>#tags</code>. Once wired via <code>nektar-memory setup</code>, completed agent tasks (research reads, file edits, test pass/fail results, and verified outcomes — scrubbed of secrets) are promoted automatically into reusable memories (with a 5-minute undo grace window before timestamping).
           </p>
           <p>
             Search your notes, 1-hop <code>[[wikilinks]]</code>, and work logs together with <code>ask</code>, browse recent captured work with <code>recent</code>, or generate a secret-safe 1-click Proof Card with <code>share</code>:
@@ -259,8 +259,8 @@ nektar-memory share -out fix.proof.html</pre>
             Keep API keys out of your notes and prevent accidental leaks to public repositories:
           </p>
           <ul>
-            <li><strong>Sweep accidental keys:</strong> <code>nektar-memory doors harvest -dir ~/Obsidian/MyVault</code> finds pasted tokens and replaces them with encrypted Secret Door placeholders (<code>{{DOOR_NAME}}</code>).</li>
-            <li><strong>Block public GitHub leaks:</strong> <code>nektar-memory brain install-push-guard -dir ~/Obsidian/MyVault</code> blocks pushes to public remotes and scans commits for exposed secrets.</li>
+            <li><strong>Sweep accidental keys:</strong> <code>nektar-memory doors harvest -dir ~/Notes/MyProject</code> finds pasted tokens and replaces them with encrypted Secret Door placeholders (<code>{{DOOR_NAME}}</code>).</li>
+            <li><strong>Block public GitHub leaks:</strong> <code>nektar-memory brain install-push-guard -dir ~/Notes/MyProject</code> blocks pushes to public remotes and scans commits for exposed secrets.</li>
             <li><strong>Sync without GitHub:</strong> Run <code>nektar-memory remote-install</code> once, then push encrypted notes with standard Git commands:</li>
           </ul>
           <div class="docs-code">
@@ -437,7 +437,7 @@ nektar doctor --mainnet --hub</pre>
       <aside class="docs-toc" aria-label="On this page" id="docs-toc">
         <div class="toc-title">On this page</div>
         <a href="#start">Get started</a>
-        <a href="#obsidian">Obsidian and Markdown</a>
+        <a href="#fragments">Fragments and Markdown</a>
         <a href="#hermes">Hermes and coding tools</a>
         <a href="#brain">Notes and memory</a>
         <a href="#judge">Rules and safety</a>
@@ -531,14 +531,14 @@ nektar doctor --mainnet --hub</pre>
             example: 'nektar-memory recent\nnektar-memory today'
           },
           {
-            id: 'watch',
+            id: 'ingest',
             bin: 'nektar-memory ',
-            name: 'watch / sync',
+            name: 'ingest / materialize',
             roles: ['brain'],
-            roleText: 'Obsidian and folders',
-            keywords: 'obsidian vault markdown watch sync folder lock index git',
-            desc: 'Watch or sync a Markdown folder (including an Obsidian vault), index notes for fast search, and encrypt > [!LOCK] paragraphs automatically.',
-            example: 'nektar-memory watch ~/Obsidian/MyVault\nnektar-memory sync ~/Obsidian/MyVault'
+            roleText: 'Folders & exports',
+            keywords: 'ingest materialize fragments markdown txt llms-txt folder lock git time-travel',
+            desc: 'Shatter any folder of notes, docs, or binaries into encrypted fragments (ingest) and reconstruct read-only .md, .txt, llms.txt, or original files anytime (materialize).',
+            example: 'nektar-memory ingest ~/Notes/MyProject\nnektar-memory materialize ~/Notes/Export -format md'
           },
           {
             id: 'remember',
@@ -588,7 +588,7 @@ nektar doctor --mainnet --hub</pre>
             roleText: 'Vault hygiene and guards',
             keywords: 'brain init consolidate sign-handoff install-push-guard duplicates broken wikilinks',
             desc: 'Initialize a structured memory folder, check duplicates and broken [[wikilinks]] offline (consolidate), sign task handoffs, or block accidental public Git pushes.',
-            example: 'nektar-memory brain consolidate -dir ~/Obsidian/MyVault\nnektar-memory brain install-push-guard -dir ~/Obsidian/MyVault'
+            example: 'nektar-memory brain consolidate -dir ~/Notes/MyProject\nnektar-memory brain install-push-guard -dir ~/Notes/MyProject'
           },
           {
             id: 'doors-cmd',
@@ -598,17 +598,17 @@ nektar doctor --mainnet --hub</pre>
             roleText: 'Secret Doors',
             keywords: 'doors harvest add unlock otp api keys passwords bsecret',
             desc: 'Sweep accidental API keys out of Markdown files into encrypted Secret Doors ({{DOOR_NAME}}) and unlock credentials in memory only for authorized tasks.',
-            example: 'nektar-memory doors harvest -dir ~/Obsidian/MyVault\nnektar-memory doors unlock -space work -name PROD_DB -scope db'
+            example: 'nektar-memory doors harvest -dir ~/Notes/MyProject\nnektar-memory doors unlock -space work -name PROD_DB -scope db'
           },
           {
             id: 'remote-install',
             bin: 'nektar-memory ',
-            name: 'remote-install / unseal',
+            name: 'remote-install / materialize -unseal',
             roles: ['brain', 'infra'],
             roleText: 'Encrypted Git and unseal',
-            keywords: 'remote-install git-remote-nektar nektar:// push clone unseal locked',
-            desc: 'Enable standard git push and git clone over encrypted nektar:// remotes without GitHub, or restore > [!LOCKED] blocks back to plaintext on your own disk.',
-            example: 'nektar-memory remote-install\nnektar-memory unseal ~/Obsidian/MyVault'
+            keywords: 'remote-install git-remote-nektar nektar:// push clone materialize unseal locked',
+            desc: 'Enable standard git push and git clone over encrypted nektar:// remotes without GitHub, or decrypt [!LOCKED] blocks locally during materialize -unseal.',
+            example: 'nektar-memory remote-install\nnektar-memory materialize ~/Notes/Private -unseal'
           },
           {
             id: 'mem-serve',

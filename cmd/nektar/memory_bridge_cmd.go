@@ -41,7 +41,6 @@ Flags:
 	dryRun := fs.Bool("dry-run", false, "Preview detected coding agents without modifying files")
 	noDaemon := fs.Bool("no-daemon", false, "Wire hooks and rules without starting background services")
 	noProtect := fs.Bool("no-protect", false, "Skip arming the baseline pre-tool Safety Shield")
-	linkObsidian := fs.Bool("link-obsidian", false, "Attach detected Obsidian vaults for live ACTIVE_RULES.md sync")
 	homeFlag := fs.String("home", "", "Home directory override for IDE hook discovery")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON")
@@ -86,9 +85,6 @@ Flags:
 		}
 		if *noDaemon || (compStatus != nil && compStatus.Running) {
 			compArgs = append(compArgs, "-no-daemon")
-		}
-		if *linkObsidian {
-			compArgs = append(compArgs, "-link-obsidian")
 		}
 		switch effNet {
 		case "testnet":
@@ -216,6 +212,14 @@ func cmdAdopt(args []string) error {
 
 func cmdUndo(args []string) error {
 	return delegateToMemoryCompanion("undo", "Cancel a recent auto-saved memory inside the 5-minute pre-anchor window.", args)
+}
+
+func cmdIngest(args []string) error {
+	return delegateToMemoryCompanion("ingest", "Shatter local .md, .txt, or folder files losslessly into ordered Memory fragments.", args)
+}
+
+func cmdMaterialize(args []string) error {
+	return delegateToMemoryCompanion("materialize", "Reconstruct read-only .md, .txt, llms.txt, or original files deterministically from fragments.", args)
 }
 
 var (

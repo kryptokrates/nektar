@@ -510,7 +510,7 @@ func printUpSummaryCard(v upSummaryView) {
 	fmt.Fprintf(&card, "│ Endpoint  : %s  (headless REST + 5-tool MCP at %s/mcp)\n", v.dashURL, strings.TrimRight(v.info.URL, "/"))
 	fmt.Fprintf(&card, "│ Daemon    : %s  (background · logs: %s)\n", v.info.URL, filepath.Join(v.info.DataDir, "daemon.log"))
 	if v.companion != nil && v.companion.Running {
-		fmt.Fprintf(&card, "│ Memory    : %s  (Markdown/Git/Obsidian engine ready)\n", v.companion.URL)
+		fmt.Fprintf(&card, "│ Memory    : %s  (Fragment/Markdown/Git engine ready)\n", v.companion.URL)
 	}
 	fmt.Fprintf(&card, "│ Runtime   : %s\n", v.runtimeDesc)
 	if v.fundAddr != "" {

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,16 +79,21 @@ func cmdBackupNow(args []string) error {
 
 	ctx := context.Background()
 	netOverride := getNet()
+	explicitFile := strings.TrimSpace(*fileFlag)
+	if explicitFile == "" && strings.HasSuffix(strings.ToLower(strings.TrimSpace(*outDir)), ".nktbak") {
+		explicitFile = strings.TrimSpace(*outDir)
+	}
+	if explicitFile == "" && !*includeID {
+		if handled, lErr := tryLiveDaemonBackupNow(ctx, *dataDirFlag, netOverride, *outDir, *keep); handled {
+			return lErr
+		}
+	}
+
 	rt, err := openRuntime(ctx, netOverride, *dataDirFlag, "")
 	if err != nil {
 		return err
 	}
 	defer rt.closeFn()
-
-	explicitFile := strings.TrimSpace(*fileFlag)
-	if explicitFile == "" && strings.HasSuffix(strings.ToLower(strings.TrimSpace(*outDir)), ".nktbak") {
-		explicitFile = strings.TrimSpace(*outDir)
-	}
 	if explicitFile != "" || *includeID {
 		dstFile := explicitFile
 		if dstFile == "" {
@@ -153,6 +159,39 @@ func cmdBackupNow(args []string) error {
 	}, "", "  ")
 	fmt.Println(string(enc))
 	return nil
+}
+
+func tryLiveDaemonBackupNow(ctx context.Context, dataDirFlag, netOverride, outDir string, keep int) (bool, error) {
+	info, alive := detectDaemon(dataDirFlag, netOverride)
+	if !alive || info == nil {
+		return false, nil
+	}
+	targetDir := strings.TrimSpace(outDir)
+	if targetDir != "" {
+		runNow := true
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/autonomy/backup/config", map[string]any{
+			"dir":    targetDir,
+			"keep":   keep,
+			"runNow": &runNow,
+		})
+		if err != nil {
+			return true, err
+		}
+		return true, printJSON(out)
+	}
+	out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/autonomy/backup", map[string]any{})
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "not configured") && strings.TrimSpace(info.DataDir) != "" {
+		runNow := true
+		out, err = callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/autonomy/backup/config", map[string]any{
+			"dir":    filepath.Join(info.DataDir, "backups"),
+			"keep":   keep,
+			"runNow": &runNow,
+		})
+	}
+	if err != nil {
+		return true, err
+	}
+	return true, printJSON(out)
 }
 
 func cmdBackupVerify(args []string) error {
@@ -363,6 +402,13 @@ func cmdBackupStatus(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	if info, alive := detectDaemon(*dataDirFlag, *netFlag); alive && info != nil {
+		out, lErr := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/autonomy/backup/status", nil)
+		if lErr != nil {
+			return lErr
+		}
+		return printJSON(out)
+	}
 	rt, err := openRuntime(ctx, *netFlag, *dataDirFlag, "")
 	if err != nil {
 		return err

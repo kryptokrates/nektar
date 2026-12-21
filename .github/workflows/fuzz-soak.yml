@@ -33,7 +33,10 @@ jobs:
           go test -run=^$ -fuzz=FuzzCompilePresentationNeverLeaksUntrustedText -fuzztime=15s ./internal/render
           go test -run=^$ -fuzz=FuzzDecodeProofHeaderToken -fuzztime=15s ./internal/verifycore
           go test -run=^$ -fuzz=FuzzVerifyLawBookZip -fuzztime=15s ./internal/verifycore
+          go test -run=^$ -fuzz=FuzzVerifySpaceArchive -fuzztime=15s ./internal/verifycore
           go test -run=^$ -fuzz=FuzzVerifyAuditBundleJSON -fuzztime=15s ./internal/verifycore
+          go test -run=^$ -fuzz=FuzzAnalyzeShellCommand -fuzztime=15s ./internal/shellcanon
+          go test -v -run=TestWASMDifferentialParity ./internal/verifycore
 
   soak-e2-micro:
     name: Accelerated e2-micro Soak (NEKTAR_LOW_MEM=1)

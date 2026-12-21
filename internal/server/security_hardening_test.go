@@ -118,3 +118,48 @@ func TestSecurityHeadersMiddleware(t *testing.T) {
 	}
 	app.Close()
 }
+
+func TestLoopbackDNSRebindingAndCrossSiteMCPBlocked(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = port.Close() }()
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewApp(mem, Config{
+		ListenAddr:    "127.0.0.1:18420",
+		OperatorToken: "op-secret-tok",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+	hc := ts.Client()
+
+	for _, path := range []string{"/mcp", "/v1/adjudicate", "/v1/status", "/v1/doctor"} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+path, nil)
+		req.Host = "evil.rebind.test:18420"
+		req.Header.Set("Origin", "http://evil.rebind.test:18420")
+		req.Header.Set("Authorization", "Bearer op-secret-tok")
+		resp, dErr := hc.Do(req)
+		if dErr != nil {
+			t.Fatalf("DNS rebinding check on %s: %v", path, dErr)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("expected 403 on DNS-rebinding Host for %s, got %d", path, resp.StatusCode)
+		}
+	}
+}

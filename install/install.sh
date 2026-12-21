@@ -132,8 +132,8 @@ case "${os}-${arch}" in
 esac
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-base_dl="https://github.com/kryptokrates/nektar/releases/latest/download"
-printf -- '-- downloading %s and SHA256SUMS from latest GitHub release\n' "$asset"
+base_dl="${NEKTAR_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar/releases/latest/download}"
+printf -- '-- downloading %s and SHA256SUMS from release source\n' "$asset"
 curl -fsSL "$base_dl/$asset" -o "$tmp/$asset"
 if ! curl -fsSL "$base_dl/SHA256SUMS" -o "$tmp/SHA256SUMS"; then
   printf 'ERROR: failed to download SHA256SUMS — refusing unverified binary\n' >&2
@@ -220,8 +220,29 @@ if [ "$WITH_MEMORY" = "1" ]; then
     *) mem_arc="" ;;
   esac
   if [ -n "$mem_arc" ]; then
-    mem_url="https://github.com/kryptokrates/nektar-memory/releases/latest/download/${mem_arc}"
+    mem_base_dl="${NEKTAR_MEMORY_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar-memory/releases/latest/download}"
+    mem_url="${mem_base_dl}/${mem_arc}"
+    mem_sums_url="${mem_base_dl}/SHA256SUMS"
     if curl -fsSL "$mem_url" -o "$tmp/$mem_arc" 2>/dev/null; then
+      if ! curl -fsSL "$mem_sums_url" -o "$tmp/nektar-memory-SHA256SUMS"; then
+        printf 'ERROR: failed to download nektar-memory SHA256SUMS — refusing unverified companion binary\n' >&2
+        exit 1
+      fi
+      mem_want="$(awk -v f="$mem_arc" '$2 == f || $2 == ("*" f) { print $1; exit }' "$tmp/nektar-memory-SHA256SUMS")"
+      if [ -z "$mem_want" ]; then
+        printf 'ERROR: %s missing from nektar-memory SHA256SUMS — refusing unverified companion binary\n' "$mem_arc" >&2
+        exit 1
+      fi
+      if command -v sha256sum >/dev/null 2>&1; then
+        mem_got="$(sha256sum "$tmp/$mem_arc" | awk '{print $1}')"
+      else
+        mem_got="$(shasum -a 256 "$tmp/$mem_arc" | awk '{print $1}')"
+      fi
+      if [ "$mem_got" != "$mem_want" ]; then
+        printf 'ERROR: SHA-256 mismatch for %s (got %s, want %s)\n' "$mem_arc" "$mem_got" "$mem_want" >&2
+        exit 1
+      fi
+      printf '✓ verified SHA-256 checksum for %s\n' "$mem_arc"
       if [ -x "$BIN_DIR/nektar-memory" ]; then
         "$BIN_DIR/nektar-memory" down >/dev/null 2>&1 || true
       fi

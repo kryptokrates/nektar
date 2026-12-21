@@ -312,6 +312,7 @@ func (a *App) registerHubPolicyAndAutonomyRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/doctor", a.withOperatorAuth(http.HandlerFunc(a.handleDoctor)))
 	mux.Handle("POST /v1/automation/kill", a.withOperatorAuth(http.HandlerFunc(a.handleAutomationKill)))
 	mux.Handle("POST /v1/autonomy/backup", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackup)))
+	mux.Handle("GET /v1/autonomy/backup/status", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackupStatus)))
 	mux.Handle("POST /v1/autonomy/backup/config", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackupConfig)))
 	mux.Handle("POST /v1/autonomy/reset", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyReset)))
 	mux.Handle("POST /v1/automation/approvals/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleApprovalDecision)))
@@ -379,6 +380,15 @@ func (a *App) handleAutonomyBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res, "status": a.backupMgr.Status()})
+}
+
+func (a *App) handleAutonomyBackupStatus(w http.ResponseWriter, _ *http.Request) {
+	if a.backupMgr == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "status": map[string]any{"configured": false}})
+		return
+	}
+	st := a.backupMgr.Status()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": st.Configured, "status": st})
 }
 
 func (a *App) handleAutonomyBackupConfig(w http.ResponseWriter, r *http.Request) {

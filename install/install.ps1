@@ -28,8 +28,8 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Write-Output "`n== nektar install (native single static Go binary -- zero Docker, zero Node.js) =="
 $zip = Join-Path $env:TEMP 'nektar-windows-amd64.zip'
 $sums = Join-Path $env:TEMP 'nektar-SHA256SUMS'
-$baseDl = 'https://github.com/kryptokrates/nektar/releases/latest/download'
-Write-Output '-- downloading nektar-windows-amd64.zip and SHA256SUMS from latest GitHub release'
+$baseDl = if ($env:NEKTAR_RELEASE_BASE_URL) { $env:NEKTAR_RELEASE_BASE_URL.TrimEnd('/') } else { 'https://github.com/kryptokrates/nektar/releases/latest/download' }
+Write-Output '-- downloading nektar-windows-amd64.zip and SHA256SUMS from release source'
 Invoke-WebRequest -UseBasicParsing -Uri "$baseDl/nektar-windows-amd64.zip" -OutFile $zip
 try {
   Invoke-WebRequest -UseBasicParsing -Uri "$baseDl/SHA256SUMS" -OutFile $sums
@@ -117,35 +117,58 @@ if (($env:Path -split ';' | Where-Object { $_ -ieq $InstallDir }).Count -eq 0) {
 
 if (-not $NoMemory) {
   $memZip = Join-Path $env:TEMP 'nektar-memory-windows-amd64.zip'
+  $memSums = Join-Path $env:TEMP 'nektar-memory-SHA256SUMS'
+  $memBaseDl = if ($env:NEKTAR_MEMORY_RELEASE_BASE_URL) { $env:NEKTAR_MEMORY_RELEASE_BASE_URL.TrimEnd('/') } else { 'https://github.com/kryptokrates/nektar-memory/releases/latest/download' }
   $memExe = Join-Path $InstallDir 'nektar-memory.exe'
+  $memDownloaded = $false
   try {
-    if (Test-Path $memExe) {
-      try { & $memExe down 2>$null | Out-Null } catch {}
-      Start-Sleep -Milliseconds 300
+    try {
+      Invoke-WebRequest -UseBasicParsing -Uri "$memBaseDl/nektar-memory-windows-amd64.zip" -OutFile $memZip -ErrorAction Stop
+      $memDownloaded = $true
+    } catch {
+      Write-Output "[WARN] optional nektar-memory download skipped: $($_.Exception.Message)"
     }
-    Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/kryptokrates/nektar-memory/releases/latest/download/nektar-memory-windows-amd64.zip' -OutFile $memZip
-    $memTmp = Join-Path $env:TEMP ("nektar-mem-extract-" + [Guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Force -Path $memTmp | Out-Null
-    Expand-Archive -Force -Path $memZip -DestinationPath $memTmp
-    $srcMemExe = Join-Path $memTmp 'nektar-memory.exe'
-    if (Test-Path $memExe) {
-      try {
-        Move-Item -Path $srcMemExe -Destination $memExe -Force
-      } catch {
-        $oldMem = "$memExe.old"
-        Remove-Item $oldMem -Force -ErrorAction SilentlyContinue
-        Rename-Item -Path $memExe -NewName (Split-Path $oldMem -Leaf) -Force
+    if ($memDownloaded) {
+      Invoke-WebRequest -UseBasicParsing -Uri "$memBaseDl/SHA256SUMS" -OutFile $memSums -ErrorAction Stop
+      $memLine = Get-Content $memSums | Where-Object { $_ -match 'nektar-memory-windows-amd64\.zip$' } | Select-Object -First 1
+      if (-not $memLine) {
+        throw 'nektar-memory-windows-amd64.zip missing from nektar-memory SHA256SUMS -- refusing unverified companion binary'
+      }
+      $memWant = ($memLine -split '\s+')[0].ToLowerInvariant()
+      if (-not $memWant -or $memWant.Length -ne 64) {
+        throw 'Invalid SHA-256 entry in nektar-memory SHA256SUMS -- refusing unverified companion binary'
+      }
+      $memGot = (Get-FileHash -Algorithm SHA256 -Path $memZip).Hash.ToLowerInvariant()
+      if ($memGot -ne $memWant) {
+        throw "SHA-256 mismatch for nektar-memory-windows-amd64.zip (got $memGot, want $memWant)"
+      }
+      Write-Output '[OK] verified SHA-256 checksum for nektar-memory-windows-amd64.zip'
+      if (Test-Path $memExe) {
+        try { & $memExe down 2>$null | Out-Null } catch {}
+        Start-Sleep -Milliseconds 300
+      }
+      $memTmp = Join-Path $env:TEMP ("nektar-mem-extract-" + [Guid]::NewGuid().ToString('N'))
+      New-Item -ItemType Directory -Force -Path $memTmp | Out-Null
+      Expand-Archive -Force -Path $memZip -DestinationPath $memTmp
+      $srcMemExe = Join-Path $memTmp 'nektar-memory.exe'
+      if (Test-Path $memExe) {
+        try {
+          Move-Item -Path $srcMemExe -Destination $memExe -Force
+        } catch {
+          $oldMem = "$memExe.old"
+          Remove-Item $oldMem -Force -ErrorAction SilentlyContinue
+          Rename-Item -Path $memExe -NewName (Split-Path $oldMem -Leaf) -Force
+          Move-Item -Path $srcMemExe -Destination $memExe -Force
+        }
+      } else {
         Move-Item -Path $srcMemExe -Destination $memExe -Force
       }
-    } else {
-      Move-Item -Path $srcMemExe -Destination $memExe -Force
+      Remove-Item $memTmp -Recurse -Force -ErrorAction SilentlyContinue
+      try { & $memExe remote-install | Out-Null } catch {}
+      Write-Output "[OK] installed companion nektar-memory.exe + git-remote-nektar.exe -> $InstallDir"
     }
-    Remove-Item $memTmp -Recurse -Force -ErrorAction SilentlyContinue
-    & $memExe remote-install | Out-Null
-    Write-Output "[OK] installed companion nektar-memory.exe + git-remote-nektar.exe -> $InstallDir"
-  } catch {
-    Write-Output "[WARN] optional nektar-memory download skipped: $($_.Exception.Message)"
   } finally {
+    Remove-Item $memSums -Force -ErrorAction SilentlyContinue
     Remove-Item $memZip -Force -ErrorAction SilentlyContinue
   }
 }

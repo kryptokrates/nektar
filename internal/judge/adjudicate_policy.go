@@ -503,20 +503,6 @@ func autoProhibitionCandidatesFromHeads(qAtom ast.Atom, normQuery string, l0Head
 	return out
 }
 
-// autoProhibitionCandidates deterministically derives matching Tier-0 prohibition query atoms
-// when a caller omits ProhibitionQueryAtom on Adjudicate. Only rule heads explicitly present at
-// Tier 0 (L0 prohibition monotonicity) with exact matching predicate arity are returned.
-func autoProhibitionCandidates(queryAtom string, l0Rules []string) []string {
-	if len(l0Rules) == 0 {
-		return nil
-	}
-	qAtom, ok := reasoning.ParseGroundFact(queryAtom)
-	if !ok {
-		return nil
-	}
-	return autoProhibitionCandidatesFromHeads(qAtom, qAtom.String(), indexL0ForbidRuleHeads(l0Rules))
-}
-
 func countTopLevelCSVArgs(s string) int {
 	depth := 0
 	inQuote := false

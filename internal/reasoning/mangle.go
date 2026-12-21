@@ -133,7 +133,8 @@ func hasTrailingTokensAfterAtom(s string) bool {
 		// 0-ary atom: must be a single identifier token with no spaces or operators.
 		for i := 0; i < len(s); i++ {
 			c := s[i]
-			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == ':') {
+			isIdent := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == ':'
+			if !isIdent {
 				return true
 			}
 		}

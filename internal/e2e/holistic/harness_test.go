@@ -339,14 +339,6 @@ func (n *holisticNode) apiHeaders() http.Header {
 	return h
 }
 
-func (n *holisticNode) browserHeaders() http.Header {
-	h := make(http.Header)
-	h.Set("Origin", n.ts.URL)
-	h.Set("X-Nektar-CSRF", "1")
-	h.Set("Content-Type", "application/json")
-	return h
-}
-
 func (n *holisticNode) doRaw(t *testing.T, ctx context.Context, method, path string, body []byte, hdrs http.Header, cookies ...*http.Cookie) (int, http.Header, []byte) {
 	t.Helper()
 	return n.doRawWithClient(t, ctx, n.client, method, path, body, hdrs, cookies...)

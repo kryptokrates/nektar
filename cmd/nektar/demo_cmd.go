@@ -54,7 +54,7 @@ Flags:
 		if strings.TrimSpace(*outPath) != "" {
 			compArgs = append(compArgs, "-out", strings.TrimSpace(*outPath))
 		}
-		cmd := exec.Command(compBin, compArgs...) //nolint:gosec // verified co-installed nektar-memory binary
+		cmd := exec.CommandContext(context.Background(), compBin, compArgs...) //nolint:gosec // verified co-installed nektar-memory binary
 		cmd.Env = append(os.Environ(), "NEKTAR_FORCE_TTY=1")
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

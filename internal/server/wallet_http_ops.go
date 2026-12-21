@@ -219,8 +219,6 @@ func (a *App) handleWalletSweep(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if !in.DryRun {
-	}
 	writeJSON(w, http.StatusOK, res)
 }
 

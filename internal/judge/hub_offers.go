@@ -8,8 +8,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
-const maxCallerQueryFacts = offers.MaxCallerQueryFacts
-
 var (
 	ErrOfferPriceExceedsCap   = offers.ErrOfferPriceExceedsCap
 	ErrOfferRulesRootMismatch = offers.ErrOfferRulesRootMismatch

@@ -130,7 +130,7 @@ func ValidateCallerQueryFactsWithAllowlist(facts []string, allowedPredArity map[
 		}
 		atom, pErr := reasoning.ParseGroundFactErr(clean)
 		if pErr != nil {
-			return nil, fmt.Errorf("%w: queryFacts[%d] is not a strict ground atom (%q): %v", ErrInvalidQueryFact, i, clean, pErr)
+			return nil, fmt.Errorf("%w: queryFacts[%d] is not a strict ground atom (%q): %w", ErrInvalidQueryFact, i, clean, pErr)
 		}
 		pred := atom.Predicate.Symbol
 		if IsReservedOrProhibitionPred(pred) {

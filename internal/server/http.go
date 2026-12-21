@@ -421,10 +421,3 @@ func shortStr(s string, n int) string {
 	}
 	return s[:n]
 }
-
-func maxI64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
-}

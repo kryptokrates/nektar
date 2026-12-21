@@ -226,7 +226,14 @@ func (p *CompiledProgram) sliceForGoals(goals []ast.Atom) (*goalSliceProgram, er
 		queue = queue[1:]
 		clauses := p.rawClausesByHead[cur]
 		for _, cl := range clauses {
-			slicedClauses = append(slicedClauses, cl)
+			cloned := cl
+			if len(cl.Head.Args) > 0 {
+				cloned.Head.Args = append([]ast.BaseTerm(nil), cl.Head.Args...)
+			}
+			if len(cl.Premises) > 0 {
+				cloned.Premises = append([]ast.Term(nil), cl.Premises...)
+			}
+			slicedClauses = append(slicedClauses, cloned)
 			for _, pr := range cl.Premises {
 				switch term := pr.(type) {
 				case ast.Atom:

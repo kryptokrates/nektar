@@ -90,9 +90,10 @@ Flags:
 		if *linkObsidian {
 			compArgs = append(compArgs, "-link-obsidian")
 		}
-		if effNet == "testnet" {
+		switch effNet {
+		case "testnet":
 			compArgs = append(compArgs, "-testnet")
-		} else if effNet == "memory" {
+		case "memory":
 			compArgs = append(compArgs, "-memory-net")
 		}
 		if daemonInfo != nil && daemonInfo.URL != "" {
@@ -176,7 +177,7 @@ func delegateToMemoryCompanion(subcmd, helpOneLiner string, args []string) error
 	if compBin == "" {
 		return errors.New("nektar-memory companion binary not found alongside nektar (re-run installer from https://nektar.run)")
 	}
-	cmd := exec.Command(compBin, append([]string{subcmd}, args...)...) //nolint:gosec // verified co-installed companion
+	cmd := exec.CommandContext(context.Background(), compBin, append([]string{subcmd}, args...)...) //nolint:gosec // verified co-installed companion
 	if isStdoutTTY() {
 		cmd.Env = append(os.Environ(), "NEKTAR_FORCE_TTY=1")
 	}

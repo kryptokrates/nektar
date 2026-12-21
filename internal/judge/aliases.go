@@ -96,6 +96,3 @@ func strictStoredFragmentHDPValid(f store.FragmentRecord) bool {
 	return memengine.StrictStoredFragmentHDPValid(f)
 }
 func decodeHex32(s string) []byte { return memengine.DecodeHex32(s) }
-func isInsufficientFundsAnchorErr(err error) bool {
-	return memengine.IsInsufficientFundsAnchorErr(err)
-}

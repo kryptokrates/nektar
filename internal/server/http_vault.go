@@ -372,8 +372,6 @@ func (a *App) handleVaultPolicySignAttach(w http.ResponseWriter, r *http.Request
 		})
 		return
 	}
-	if !in.DryRun {
-	}
 	writeJSON(w, http.StatusOK, res)
 }
 

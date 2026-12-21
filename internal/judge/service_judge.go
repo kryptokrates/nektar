@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/contracts"
@@ -291,14 +290,6 @@ func (s *Service) verifyCompositeProofLocal(ctx context.Context, cnp *verifycore
 
 func (s *Service) resolveFragmentConsensusTime(shard string, batchN int64) (int64, int64) {
 	return s.ResolveFragmentConsensusTime(shard, batchN)
-}
-
-func (s *Service) resolveAnchorOwnerPKH(ctx context.Context) []byte {
-	return s.ResolveAnchorOwnerPKH(ctx)
-}
-
-func (s *Service) finalizeAnchorBEEF(ctx context.Context, txid string, beef []byte, tx *transaction.Transaction) ([]byte, bool, int64, error) {
-	return s.FinalizeAnchorBEEF(ctx, txid, beef, tx)
 }
 
 func (s *Service) signAndCommitReceipt(ctx context.Context, rcp *reasoning.Receipt, refs []reasoning.FragmentRef, autoAnchor bool, quorumSign func(signDigest []byte) (*core.QuorumAttestation, error)) (string, string, string, error) {

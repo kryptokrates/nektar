@@ -146,15 +146,6 @@ func isLegacyForeignCustodyEnvelope(rec SealedLawBookRecord, kr *lattice.KeyRing
 	return !strings.EqualFold(strings.TrimSpace(prov.SignerPub), issuer)
 }
 
-func openSealedLawBookRecordChecked(
-	rec SealedLawBookRecord,
-	kr *lattice.KeyRing,
-	manifests map[string]*lattice.Manifest,
-	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
-) ([]byte, bool, error) {
-	return openSealedLawBookRecordWithSession(rec, nil, kr, manifests, validSignerAt)
-}
-
 func openSealedLawBookRecordWithSession(
 	rec SealedLawBookRecord,
 	sess *lattice.KeyRingSession,
@@ -167,7 +158,7 @@ func openSealedLawBookRecordWithSession(
 	if len(rec.Provenance) > 0 && validSignerAt != nil {
 		prov, pErr := core.ParseProvenance(rec.Provenance)
 		if pErr != nil || !validSignerAt(prov.SignerPub, prov.Time) {
-			return nil, false, nil
+			return nil, false, nil //nolint:nilerr // invalid or untrusted provenance excludes record from keyless view
 		}
 		parsedProv = prov
 		hasProv = true

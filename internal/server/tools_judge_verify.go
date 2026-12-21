@@ -179,7 +179,7 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 				AllowUnanchored:   in.AllowUnanchored || in.OfflineStructural,
 			})
 			if err != nil {
-				return map[string]any{"ok": false, "verdict": "red", "reason": err.Error()}, nil
+				return map[string]any{"ok": false, "verdict": "red", "reason": err.Error()}, nil //nolint:nilerr // structured red verdict for MCP caller
 			}
 			shardName := ""
 			queryAtom := ""

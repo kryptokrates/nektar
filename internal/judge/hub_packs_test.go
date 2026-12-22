@@ -109,3 +109,39 @@ func TestPublishDiscoverAndInstallDefaultPackViaHub(t *testing.T) {
 		t.Fatalf("expected local verify URL, got %q", denyAdj.VerifyURL)
 	}
 }
+
+func TestApplyParameterizedPackIdempotentAcrossRepeatedSetupRuns(t *testing.T) {
+	svc := newBatchTestService(t)
+	ctx := context.Background()
+
+	var firstRuleCount, firstFragCount int
+	for i := 0; i < 20; i++ {
+		res, err := svc.ApplyParameterizedPack(ctx, ApplyPackInput{
+			Shard:            "safety",
+			PackID:           "soul_baseline",
+			Params:           map[string]string{"agent_id": "hermes-1"},
+			Lang:             "en",
+			SeedStarterRules: true,
+			RunSelfTests:     i == 0,
+		})
+		if err != nil {
+			t.Fatalf("ApplyParameterizedPack run #%d failed: %v", i+1, err)
+		}
+		st, err := svc.GetLawBookState("safety")
+		if err != nil {
+			t.Fatalf("GetLawBookState run #%d: %v", i+1, err)
+		}
+		cnt, err := svc.DB().CountShardFragments("safety")
+		if err != nil {
+			t.Fatalf("CountShardFragments run #%d: %v", i+1, err)
+		}
+		if i == 0 {
+			firstRuleCount = st.RuleCount
+			firstFragCount = cnt
+		} else if st.RuleCount != firstRuleCount || cnt != firstFragCount {
+			t.Fatalf("run #%d duplicated fragments/rules: got rules=%d frags=%d, want rules=%d frags=%d",
+				i+1, st.RuleCount, cnt, firstRuleCount, firstFragCount)
+		}
+		_ = res
+	}
+}

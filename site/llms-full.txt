@@ -6,7 +6,7 @@
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
->    1. **One-command auto-setup & Safety Shield (`nektar setup`)** — Connect Claude Code, Cursor, Codex, OpenBot & Gemini for automatic reusable memory AND arm the baseline pre-tool Safety Shield.
+>    1. **One-command auto-setup & Safety Shield (`nektar setup`)** — Connect Claude Code, Cursor, Codex, OpenBot, Hermes & Gemini for automatic reusable memory AND arm the baseline pre-tool Safety Shield.
 >    2. **Run the 60-second Brain + Shield demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
 >    3. **Arm zero-Datalog safety packs or spend caps (`nektar protect` / `nektar rules`)** — Block `rm -rf`, force-push, `.env`/`~/.ssh` leaks, prompt-injection exfiltration (`--web-shield`), or cap spending (`--spend-limit 50eur`) and inspect rules in plain English.
 >    4. **Share or verify a secret-safe offline Proof Card (`nektar share -open` / `nektar verify`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card or `.receipt.json` offline.
@@ -55,7 +55,7 @@ Then inside Hermes, run **`/nektar connect`** to start local Nektar and wire Mem
   > Private note or sensitive detail that stays encrypted at rest.
   ```
 
-### Playbook B — Zero-config auto-memory, 1-command Safety Shield & Proof Cards (Claude Code, Cursor, Codex, OpenBot, Gemini)
+### Playbook B — Zero-config auto-memory, 1-command Safety Shield & Proof Cards (Claude Code, Cursor, Codex, OpenBot, Hermes, Gemini)
 ```sh
 # 1. One-command auto setup: starts unified engine (:18420 + :18422), wires all detected agents & arms baseline Safety Shield
 nektar setup
@@ -143,6 +143,17 @@ nektar wallet sync           # Sync confirmed balance
 nektar wallet status         # Verify spendable balance and daily SpendGuard limits
 ```
 Note: Sending directly to `nektar wallet address` + `nektar wallet sync` is the primary reliable path across all platforms. Optional local BSV Desktop integration (`--wallet client` on `http://127.0.0.1:3321`) is also supported.
+
+### Playbook G — Use Nektar with an Obsidian Vault (Zero Plugins Required)
+Encrypted local fragments are always the single source of truth — Obsidian vaults are plain reconstructed projections requiring zero vendor plugins:
+```sh
+# Import an existing Obsidian vault into encrypted fragments (> [!LOCK] callouts stay encrypted at Level 80)
+nektar ingest ~/Obsidian/MyVault
+
+# Reconstruct an Obsidian view with [[wikilinks]], #tags, safe > [!LOCKED] placeholders & _nektar/ACTIVE_RULES.md
+nektar materialize ~/Obsidian/MyVault -format obsidian
+# (Pass -unseal only when the user explicitly asks to decrypt [!LOCKED] blocks onto disk.)
+```
 
 ---
 

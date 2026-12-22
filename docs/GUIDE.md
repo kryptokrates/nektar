@@ -65,3 +65,19 @@ When `nektar verify` or `nektar gate` refuses an artifact or command, it prints 
 ## 6. What Proofs Guarantee (and Don't)
 
 Nektar uses **cryptographic selective disclosure** (not zero-knowledge SNARKs). A valid proof confirms that the cited facts, work steps, and rules were **recorded, executed in order, and unaltered afterward**. It does **not** prove that an external claim committed by a human is objectively true in the real world.
+
+---
+
+## 7. Using Nektar with Obsidian (Zero Plugins Required)
+
+Encrypted local fragments are always the single source of truth — Obsidian vaults are simple reconstructed projections requiring **zero plugins and zero vendor lock-in**:
+
+```sh
+# Import an existing vault into encrypted fragments (> [!LOCK] callouts stay encrypted at Level 80)
+nektar ingest ~/Obsidian/MyVault
+
+# Reconstruct an Obsidian view with [[wikilinks]], #tags, > [!LOCKED] placeholders & _nektar/ACTIVE_RULES.md
+nektar materialize ~/Obsidian/MyVault -format obsidian
+```
+
+Locked paragraphs stay encrypted on disk so cloud sync and untrusted tools never see your secrets. Pass `-unseal` only when you explicitly want `[!LOCKED]` blocks written to disk in plaintext.

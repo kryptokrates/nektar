@@ -164,66 +164,87 @@ func cmdStore(args []string) error {
 	}
 }
 
-func tryRunLiveLedgerSubcommand(ctx context.Context, info *server.DaemonInfo, sub, shard, outPath string) (bool, error) {
+func runLiveLedgerInstance(ctx context.Context, info *server.DaemonInfo, shard, predsStr, outPath string) error {
+	body := map[string]any{}
+	if preds := parseStrCSV(predsStr); len(preds) > 0 {
+		body["predicates"] = preds
+	}
+	out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/lawbook/"+url.PathEscape(shard)+"/instance", body)
+	if err != nil {
+		return err
+	}
+	if dest := strings.TrimSpace(outPath); dest != "" {
+		raw, mErr := json.MarshalIndent(out, "", "  ")
+		if mErr != nil {
+			return mErr
+		}
+		if wErr := os.WriteFile(filepath.Clean(dest), raw, 0o600); wErr != nil { //nolint:gosec // explicit operator CLI output path
+			return wErr
+		}
+	}
+	return printPrettyJSON(out)
+}
+
+func runLiveLedgerExportZip(ctx context.Context, info *server.DaemonInfo, shard, outPath string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(info.URL, "/")+"/v1/lawbook/"+url.PathEscape(shard)+"/export", nil) //nolint:gosec // verified loopback daemon URL from daemon.json
+	if err != nil {
+		return err
+	}
+	if tok := firstNonEmptyStr(info.AuthToken, info.Token); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req) //nolint:gosec // verified loopback daemon URL from daemon.json
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	rawZip, rErr := io.ReadAll(resp.Body)
+	if rErr != nil {
+		return rErr
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("export lawbook %q failed (HTTP %d): %s", shard, resp.StatusCode, strings.TrimSpace(string(rawZip)))
+	}
+	dest := strings.TrimSpace(outPath)
+	if dest == "" {
+		dest = fmt.Sprintf("nektar-lawbook-%s.zip", shard)
+	}
+	if err := os.WriteFile(filepath.Clean(dest), rawZip, 0o600); err != nil { //nolint:gosec // explicit operator CLI output path
+		return err
+	}
+	return printPrettyJSON(map[string]any{"ok": true, "file": dest, "bytes": len(rawZip), "shard": shard})
+}
+
+func tryRunLiveLedgerSubcommand(ctx context.Context, info *server.DaemonInfo, sub, shard, predsStr, outPath string) (bool, error) {
+	printGet := func(apiPath string) (bool, error) {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, apiPath, nil)
+		if err != nil {
+			return true, err
+		}
+		return true, printPrettyJSON(out)
+	}
+	printPost := func(apiPath string, body any) (bool, error) {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, apiPath, body)
+		if err != nil {
+			return true, err
+		}
+		return true, printPrettyJSON(out)
+	}
 	switch sub {
 	case "list":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/lawbooks", nil)
-		if err != nil {
-			return true, err
-		}
-		return true, printPrettyJSON(out)
+		return printGet("/v1/lawbooks")
 	case "state":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/lawbook/"+url.PathEscape(shard)+"/state", nil)
-		if err != nil {
-			return true, err
-		}
-		return true, printPrettyJSON(out)
+		return printGet("/v1/lawbook/" + url.PathEscape(shard) + "/state")
 	case "transitions":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/ledger/"+url.PathEscape(shard)+"/transitions", nil)
-		if err != nil {
-			return true, err
-		}
-		return true, printPrettyJSON(out)
+		return printGet("/v1/ledger/" + url.PathEscape(shard) + "/transitions")
+	case "instance":
+		return true, runLiveLedgerInstance(ctx, info, shard, predsStr, outPath)
 	case "rotate-epoch":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/lawbook/"+url.PathEscape(shard)+"/rotate-epoch", map[string]any{})
-		if err != nil {
-			return true, err
-		}
-		return true, printPrettyJSON(out)
+		return printPost("/v1/lawbook/"+url.PathEscape(shard)+"/rotate-epoch", map[string]any{})
 	case "anchor":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/anchor", map[string]any{"shard": shard})
-		if err != nil {
-			return true, err
-		}
-		return true, printPrettyJSON(out)
+		return printPost("/v1/anchor", map[string]any{"shard": shard})
 	case "export", "export-zip":
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(info.URL, "/")+"/v1/lawbook/"+url.PathEscape(shard)+"/export", nil) //nolint:gosec // verified loopback daemon URL from daemon.json
-		if err != nil {
-			return true, err
-		}
-		if tok := firstNonEmptyStr(info.AuthToken, info.Token); tok != "" {
-			req.Header.Set("Authorization", "Bearer "+tok)
-		}
-		resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req) //nolint:gosec // verified loopback daemon URL from daemon.json
-		if err != nil {
-			return true, err
-		}
-		defer resp.Body.Close()
-		rawZip, rErr := io.ReadAll(resp.Body)
-		if rErr != nil {
-			return true, rErr
-		}
-		if resp.StatusCode != http.StatusOK {
-			return true, fmt.Errorf("export lawbook %q failed (HTTP %d): %s", shard, resp.StatusCode, strings.TrimSpace(string(rawZip)))
-		}
-		dest := strings.TrimSpace(outPath)
-		if dest == "" {
-			dest = fmt.Sprintf("nektar-lawbook-%s.zip", shard)
-		}
-		if err := os.WriteFile(filepath.Clean(dest), rawZip, 0o600); err != nil { //nolint:gosec // explicit operator CLI output path
-			return true, err
-		}
-		return true, printPrettyJSON(map[string]any{"ok": true, "file": dest, "bytes": len(rawZip), "shard": shard})
+		return true, runLiveLedgerExportZip(ctx, info, shard, outPath)
 	default:
 		return false, nil
 	}

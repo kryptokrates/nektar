@@ -297,7 +297,22 @@ func printDoctorHuman(daemon *server.DaemonInfo, raw any) {
 
 	type docRow struct{ st, name, detail string }
 	var urgentRows, passRows []docRow
+	strField := func(v any) string {
+		if v == nil {
+			return ""
+		}
+		if s, ok := v.(string); ok {
+			return s
+		}
+		return fmt.Sprint(v)
+	}
 	pushRow := func(rawStatus, name, detail string) {
+		if strings.TrimSpace(name) == "" && strings.TrimSpace(detail) == "" {
+			return
+		}
+		if strings.TrimSpace(rawStatus) == "" {
+			rawStatus = "amber"
+		}
 		st := doctorStatusLabel(rawStatus)
 		r := docRow{st: st, name: name, detail: detail}
 		if st == "PASS" {
@@ -310,7 +325,7 @@ func printDoctorHuman(daemon *server.DaemonInfo, raw any) {
 		for _, c := range checks {
 			switch cm := c.(type) {
 			case map[string]any:
-				pushRow(fmt.Sprint(cm["status"]), fmt.Sprint(cm["name"]), fmt.Sprint(cm["detail"]))
+				pushRow(strField(cm["status"]), strField(cm["name"]), strField(cm["detail"]))
 			case map[string]string:
 				pushRow(cm["status"], cm["name"], cm["detail"])
 			}

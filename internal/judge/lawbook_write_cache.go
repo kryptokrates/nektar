@@ -149,6 +149,98 @@ func (s *Service) loadOrReuseWriteStateLocked(
 	}, nil
 }
 
+func dedupeRuleSliceByHash(base, extra []string) []string {
+	seen := make(map[string]struct{}, len(base)+len(extra))
+	out := make([]string, 0, len(base)+len(extra))
+	for _, list := range [][]string{base, extra} {
+		for _, cl := range list {
+			trimmed := strings.TrimSpace(cl)
+			if trimmed == "" {
+				continue
+			}
+			rh := reasoning.ComputeRuleHash(trimmed)
+			if _, dup := seen[rh]; dup {
+				continue
+			}
+			seen[rh] = struct{}{}
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+// HasAllShardRulesAtTier reports whether every rule clause in `rules` is already active in `shard` at `tier`.
+func (s *Service) HasAllShardRulesAtTier(ctx context.Context, shard string, tier int, rules []string) bool {
+	norm, err := validateLawBookRuleInputs(rules)
+	if err != nil || len(norm) == 0 {
+		return len(norm) == 0 && err == nil
+	}
+	sh, _, err := normalizeLawBookTarget(shard, "", tier)
+	if err != nil {
+		return false
+	}
+	unlock := s.lockShard(sh)
+	defer unlock()
+	s.mu.RLock()
+	globalRules := append([]string(nil), s.rules...)
+	ontHead := s.ontologyHead
+	s.mu.RUnlock()
+	ws, err := s.loadOrReuseWriteStateLocked(ctx, sh, globalRules, ontHead)
+	if err != nil || ws == nil {
+		return false
+	}
+	existing := ws.rulesByTier[tier]
+	if len(existing) < len(norm) {
+		return false
+	}
+	have := make(map[string]struct{}, len(existing))
+	for _, r := range existing {
+		have[reasoning.ComputeRuleHash(r)] = struct{}{}
+	}
+	for _, r := range norm {
+		if _, ok := have[reasoning.ComputeRuleHash(r)]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// HasAllShardAtomsAtTier reports whether every ground atom in `atoms` is already active in `shard` at `tier`.
+func (s *Service) HasAllShardAtomsAtTier(ctx context.Context, shard string, tier int, atoms []string) bool {
+	normAtoms, _, err := validateLawBookFactInputs(atoms, nil)
+	if err != nil || len(normAtoms) == 0 {
+		return len(normAtoms) == 0 && err == nil
+	}
+	sh, _, err := normalizeLawBookTarget(shard, "", tier)
+	if err != nil {
+		return false
+	}
+	unlock := s.lockShard(sh)
+	defer unlock()
+	s.mu.RLock()
+	globalRules := append([]string(nil), s.rules...)
+	ontHead := s.ontologyHead
+	s.mu.RUnlock()
+	ws, err := s.loadOrReuseWriteStateLocked(ctx, sh, globalRules, ontHead)
+	if err != nil || ws == nil {
+		return false
+	}
+	existing := ws.factsByTier[tier]
+	if len(existing) < len(normAtoms) {
+		return false
+	}
+	have := make(map[string]struct{}, len(existing))
+	for _, a := range existing {
+		have[a] = struct{}{}
+	}
+	for _, a := range normAtoms {
+		if _, ok := have[a]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Service) saveWriteStateLocked(shard string, ws *activeShardWriteState) {
 	s.writeStateMu.Lock()
 	if s.writeStates == nil {
@@ -220,11 +312,7 @@ func (s *Service) commitLawBookIncrementalLocked(
 			}
 			nextRulesByTier[t] = list
 		}
-		baseRT := ws.rulesByTier[tier]
-		mergedRT := make([]string, len(baseRT), len(baseRT)+len(newRules))
-		copy(mergedRT, baseRT)
-		mergedRT = append(mergedRT, newRules...)
-		nextRulesByTier[tier] = mergedRT
+		nextRulesByTier[tier] = dedupeRuleSliceByHash(ws.rulesByTier[tier], newRules)
 
 		nextRulesDAG, err = reasoning.CompileTieredRulesDAG(nextRulesByTier)
 		if err != nil {
@@ -309,7 +397,11 @@ func (s *Service) commitLawBookIncrementalLocked(
 		ws.rulesByTier = nextRulesByTier
 		ws.rulesDAG = nextRulesDAG
 		ws.consistencyProg = nextConsProg
-		ws.ruleCount += len(newRules)
+		totalRules := 0
+		for _, list := range nextRulesByTier {
+			totalRules += len(list)
+		}
+		ws.ruleCount = totalRules
 	}
 	ws.aboxIdx = nextABoxIdx
 	ws.activeCount++

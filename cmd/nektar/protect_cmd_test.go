@@ -394,4 +394,38 @@ func TestProtectHermesIntegrationAndGateFreezeEnforcement(t *testing.T) {
 	if after := detectArmedGateClients(fakeHome); len(after) != 0 {
 		t.Fatalf("expected 0 armed clients after --off, got %v", after)
 	}
+
+	// Verify self-protection fence blocks agents from disarming Safety Shield or tampering with nektar.json / discipline.json.
+	for _, cmdStr := range []string{"nektar protect --off", "nektar.exe protect -unfreeze", "nektar service stop"} {
+		actSabotage := normalizeGatePayload("hermes", gateHookPayload{
+			HookEventName: "pre_tool_call",
+			ToolName:      "terminal",
+			Args:          map[string]any{"command": cmdStr},
+		})
+		if blocked, _ := isSelfProtectedGateTarget(actSabotage, "", ""); !blocked {
+			t.Fatalf("expected self-protection fence to block %q", cmdStr)
+		}
+	}
+	for _, p := range []string{
+		"C:/Users/alice/AppData/Local/hermes/nektar.json",
+		"C:/Users/alice/AppData/Local/hermes/.env",
+		"/home/alice/.nektar/discipline.json",
+	} {
+		actTamper := normalizeGatePayload("hermes", gateHookPayload{
+			HookEventName: "pre_tool_call",
+			ToolName:      "read_file",
+			Args:          map[string]any{"path": p},
+		})
+		if blocked, _ := isSelfProtectedGateTarget(actTamper, "", ""); !blocked {
+			t.Fatalf("expected self-protection fence to block access to %q", p)
+		}
+	}
+	actVault := normalizeGatePayload("hermes", gateHookPayload{
+		HookEventName: "pre_tool_call",
+		ToolName:      "browser_vault",
+		Args:          map[string]any{"action": "get", "site": "bank"},
+	})
+	if blocked, _ := isSelfProtectedGateTarget(actVault, "", ""); !blocked {
+		t.Fatalf("expected self-protection fence to block browser_vault dump")
+	}
 }

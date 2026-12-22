@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>nektar · Every important agent task becomes a verifiable, reusable memory</title>
-    <meta name="description" content="Every important agent task automatically becomes a verifiable, reusable memory, with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes." />
+    <meta name="description" content="Every important agent task automatically becomes a verifiable, reusable memory, with 1-click offline Proof Cards, zero-plugin Obsidian support, and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=10" />
+    <link rel="stylesheet" href="/site.css?v=11" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -37,7 +37,7 @@
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
         "description": "Every important agent task automatically becomes a verifiable, reusable memory, with 1-click offline Proof Cards and pre-tool safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes.",
-        "softwareVersion": "1.2.1",
+        "softwareVersion": "1.2.2",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
       }
@@ -68,19 +68,59 @@
     <main class="home-main">
       <section class="home-hero" id="install">
         <h1 class="hero-h1" id="hero-h1">Every important agent task automatically becomes a <span class="accent">verifiable, reusable memory.</span></h1>
-        <p class="hero-sub" data-en="Zero-setup hooks, 1-click offline Proof Cards, and local safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes." data-de="Einrichtungsfreie Hooks, 1-Klick-Offline-Proof-Cards und lokale Schutzregeln für Claude Code, Cursor, Codex, OpenBot und Hermes.">Zero-setup hooks, 1-click offline Proof Cards, and local safety rules for Claude Code, Cursor, Codex, OpenBot, and Hermes.</p>
+        <p class="hero-sub" data-en="Zero-setup hooks, 1-click offline Proof Cards, and local safety rules for Claude Code, Cursor, Codex, OpenBot, Hermes, and Obsidian." data-de="Einrichtungsfreie Hooks, 1-Klick-Offline-Proof-Cards und lokale Schutzregeln für Claude Code, Cursor, Codex, OpenBot, Hermes und Obsidian.">Zero-setup hooks, 1-click offline Proof Cards, and local safety rules for Claude Code, Cursor, Codex, OpenBot, Hermes, and Obsidian.</p>
 
         <div class="install-bar" aria-label="Install Nektar">
-          <div class="seg" role="tablist" aria-label="Platform">
-            <button type="button" id="os-unix" class="on">macOS / Linux</button>
-            <button type="button" id="os-win">Windows</button>
-            <button type="button" id="os-skills">Skills CLI</button>
-            <button type="button" id="os-hermes">Hermes</button>
-            <button type="button" id="os-agent">Paste to AI</button>
+          <div class="inst-grid" role="tablist" aria-label="Installation method">
+            <button type="button" id="os-unix" data-os="unix" class="inst-tab on" role="tab" aria-selected="true" aria-controls="inst-panel">
+              <svg class="inst-ico inst-ico-unix" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M7 9l3.5 3L7 15" />
+                <path d="M13 15h4" />
+              </svg>
+              <span>macOS / Linux</span>
+            </button>
+            <button type="button" id="os-win" data-os="win" class="inst-tab" role="tab" aria-selected="false" aria-controls="inst-panel">
+              <svg class="inst-ico inst-ico-win" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+                <path d="M3 5.2l7.4-1v7.1H3V5.2zm8.4-1.2L21 2.7v8.6h-9.6V4zm-8.4 8.7h7.4v7.1L3 18.8v-6.1zm8.4 0H21v8.6l-9.6-1.3v-7.3z" />
+              </svg>
+              <span>Windows</span>
+            </button>
+            <button type="button" id="os-obsidian" data-os="obsidian" class="inst-tab" role="tab" aria-selected="false" aria-controls="inst-panel">
+              <svg class="inst-ico inst-ico-obsidian" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+                <path d="M12.6 2.2L6.9 6.6 4.4 13.4l4.1 6.7 7.1 1.7 4-5.2-1.8-9.2-5.2-5.2z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                <path d="M12.6 2.2l-1.9 8.7 4.9 10.9M6.9 6.6l3.8 4.3-2.2 9.2M10.7 10.9l7.1-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Obsidian</span>
+            </button>
+            <button type="button" id="os-skills" data-os="skills" class="inst-tab" role="tab" aria-selected="false" aria-controls="inst-panel">
+              <svg class="inst-ico inst-ico-skills" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z" />
+                <path d="M3 12l9 4.5 9-4.5" />
+                <path d="M3 16.5L12 21l9-4.5" />
+              </svg>
+              <span>Skills CLI</span>
+            </button>
+            <button type="button" id="os-hermes" data-os="hermes" class="inst-tab" role="tab" aria-selected="false" aria-controls="inst-panel">
+              <svg class="inst-ico inst-ico-hermes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M13 2L4.5 13h6.5l-1 9L19.5 11H13l0-9z" />
+              </svg>
+              <span>Hermes</span>
+            </button>
+            <button type="button" id="os-agent" data-os="agent" class="inst-tab" role="tab" aria-selected="false" aria-controls="inst-panel">
+              <svg class="inst-ico inst-ico-agent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z" />
+                <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />
+              </svg>
+              <span data-en="Paste to AI" data-de="An KI einfügen">Paste to AI</span>
+            </button>
           </div>
-          <div class="inst-cmd-row">
-            <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
-            <button type="button" class="copy-btn" id="copy-btn" data-en="Copy" data-de="Kopieren">Copy</button>
+          <div id="inst-panel" role="tabpanel" aria-labelledby="os-unix">
+            <div class="inst-cmd-row" id="inst-cmd-row">
+              <code id="inst-cmd">curl -fsSL https://nektar.run/install.sh | sh</code>
+              <button type="button" class="copy-btn" id="copy-btn" data-en="Copy" data-de="Kopieren">Copy</button>
+            </div>
+            <div class="inst-meta" id="inst-meta"></div>
           </div>
         </div>
       </section>
@@ -134,9 +174,41 @@
         </div>
       </section>
 
+      <section class="beat beat-obsidian" id="obsidian">
+        <span class="obsidian-badge">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+            <path d="M12.6 2.2L6.9 6.6 4.4 13.4l4.1 6.7 7.1 1.7 4-5.2-1.8-9.2-5.2-5.2z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+            <path d="M12.6 2.2l-1.9 8.7 4.9 10.9M6.9 6.6l3.8 4.3-2.2 9.2M10.7 10.9l7.1-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span data-en="Obsidian · Zero plugins required" data-de="Obsidian · Ohne Plugins">Obsidian · Zero plugins required</span>
+        </span>
+        <h2 data-en="Works with Obsidian out of the box." data-de="Sofort bereit für deinen Obsidian-Vault.">Works with Obsidian out of the box.</h2>
+        <p data-en="Encrypted local fragments stay the source of truth — Obsidian simply reads your clean Markdown vault with zero plugins and zero lock-in." data-de="Verschlüsselte lokale Fragmente bleiben die Quelle der Wahrheit – Obsidian liest einfach deinen sauberen Markdown-Vault, ganz ohne Plugins oder Lock-in.">Encrypted local fragments stay the source of truth — Obsidian simply reads your clean Markdown vault with zero plugins and zero lock-in.</p>
+        <div class="beat-rows">
+          <div class="beat-row">
+            <span class="beat-k violet-txt" data-en="Import" data-de="Import">Import</span>
+            <span class="beat-v" data-en="Reads your existing vault into encrypted fragments and locks every [!LOCK] callout locally." data-de="Liest deinen bestehenden Vault in verschlüsselte Fragmente und sperrt jeden [!LOCK]-Block lokal.">Reads your existing vault into encrypted fragments and locks every [!LOCK] callout locally.</span>
+          </div>
+          <div class="beat-row">
+            <span class="beat-k violet-txt" data-en="Rebuild" data-de="Ansicht">Rebuild</span>
+            <span class="beat-v" data-en="Keeps [[wikilinks]], #tags, safe > [!LOCKED] placeholders, and a read-only _nektar/ACTIVE_RULES.md summary." data-de="Bewahrt [[wikilinks]], #tags, sichere > [!LOCKED]-Platzhalter und _nektar/ACTIVE_RULES.md.">Keeps [[wikilinks]], #tags, safe > [!LOCKED] placeholders, and a read-only _nektar/ACTIVE_RULES.md summary.</span>
+          </div>
+          <div class="beat-row">
+            <span class="beat-k ok-txt" data-en="Plugins" data-de="Plugins">Plugins</span>
+            <span class="beat-v" data-en="None (0). Private blocks stay encrypted on disk so cloud sync and untrusted tools never see secrets." data-de="Keine (0). Private Absätze bleiben lokal verschlüsselt, sicher vor Cloud-Sync und fremden Tools.">None (0). Private blocks stay encrypted on disk so cloud sync and untrusted tools never see secrets.</span>
+          </div>
+        </div>
+        <div class="inst-cmd-row multiline">
+          <code id="obsidian-cmd">nektar ingest ~/Obsidian/MyVault
+nektar materialize ~/Obsidian/MyVault -format obsidian</code>
+          <button type="button" class="copy-btn" id="obsidian-copy" data-en="Copy" data-de="Kopieren">Copy</button>
+        </div>
+        <a class="cta-link" href="/docs#obsidian" data-en="Read the Obsidian guide →" data-de="Zur Obsidian-Anleitung →">Read the Obsidian guide →</a>
+      </section>
+
       <section class="beat beat-end">
         <h2 data-en="Experience it in 60 seconds." data-de="In 60 Sekunden selbst erleben.">Experience it in 60 seconds.</h2>
-        <p data-en="Install connects Codex, Claude Code, Cursor, and OpenBot automatically. Open the live demo &amp; Proof Card in one command." data-de="Die Installation verbindet Codex, Claude Code, Cursor und OpenBot automatisch. Starte die Live-Demo inkl. Proof Card mit einem Befehl.">Install connects Codex, Claude Code, Cursor, and OpenBot automatically. Open the live demo &amp; Proof Card in one command.</p>
+        <p data-en="Install connects Claude Code, Cursor, Codex, OpenBot, Hermes, and Gemini automatically — and works with any Obsidian vault without plugins. Open the live demo &amp; Proof Card in one command." data-de="Die Installation verbindet Claude Code, Cursor, Codex, OpenBot, Hermes und Gemini automatisch – und funktioniert ohne Plugins mit jedem Obsidian-Vault. Starte die Live-Demo inkl. Proof Card mit einem Befehl.">Install connects Claude Code, Cursor, Codex, OpenBot, Hermes, and Gemini automatically — and works with any Obsidian vault without plugins. Open the live demo &amp; Proof Card in one command.</p>
         <div class="inst-cmd-row">
           <code id="start-cmd">nektar demo -open</code>
           <button type="button" class="copy-btn" id="start-copy" data-en="Copy" data-de="Kopieren">Copy</button>
@@ -222,27 +294,65 @@
           });
         });
 
+        var OS_KEYS = ['unix', 'win', 'obsidian', 'skills', 'hermes', 'agent'];
         var CMDS = {
           unix: 'curl -fsSL https://nektar.run/install.sh | sh',
           win: 'irm https://nektar.run/install.ps1 | iex',
+          obsidian: 'nektar ingest ~/Obsidian/MyVault\nnektar materialize ~/Obsidian/MyVault -format obsidian',
           skills: 'npx skills add kryptokrates/nektar',
           hermes: 'hermes plugins install kryptokrates/nektar-hermes --enable',
           agent: 'Read https://nektar.run/llms.txt and set up Nektar for me.'
         };
+        var META_HTML = {
+          en: {
+            unix: '<span>Installs <code>nektar</code> + <code>nektar-memory</code>. Then run <code>nektar setup</code>.</span>',
+            win: '<span>PowerShell one-liner for Windows. Then run <code>nektar setup</code>.</span>',
+            obsidian: '<span>Zero Obsidian plugins. Keeps <code>[!LOCK]</code> encrypted and preserves <code>[[wikilinks]]</code>.</span><a class="inst-meta-link obsidian-link" href="/docs#obsidian">Obsidian guide →</a>',
+            skills: '<span>Adds Nektar skills for Claude Code, Cursor, Codex, and compatible agents.</span>',
+            hermes: '<span>One-line Hermes plugin. Then run <code>/nektar connect</code> inside Hermes.</span>',
+            agent: '<span>Paste into Claude, Cursor, Codex, or Gemini to let it install &amp; wire Nektar.</span>'
+          },
+          de: {
+            unix: '<span>Installiert <code>nektar</code> + <code>nektar-memory</code>. Danach <code>nektar setup</code> ausführen.</span>',
+            win: '<span>PowerShell-Einzeiler für Windows. Danach <code>nektar setup</code> ausführen.</span>',
+            obsidian: '<span>Ohne Obsidian-Plugins. Sperrt <code>[!LOCK]</code> lokal und bewahrt <code>[[wikilinks]]</code>.</span><a class="inst-meta-link obsidian-link" href="/docs#obsidian">Obsidian-Guide →</a>',
+            skills: '<span>Fügt Nektar-Skills für Claude Code, Cursor, Codex u. a. hinzu.</span>',
+            hermes: '<span>Einzeiliges Hermes-Plugin. Danach <code>/nektar connect</code> in Hermes ausführen.</span>',
+            agent: '<span>In Claude, Cursor, Codex oder Gemini einfügen, um Nektar automatisch einzurichten.</span>'
+          }
+        };
         var activeOS = /Win/i.test(navigator.platform || navigator.userAgent) ? 'win' : 'unix';
         var instCmd = document.getElementById('inst-cmd');
+        var instCmdRow = document.getElementById('inst-cmd-row');
+        var instPanel = document.getElementById('inst-panel');
+        var instMeta = document.getElementById('inst-meta');
         var copyBtn = document.getElementById('copy-btn');
 
         function renderOS() {
-          ['unix', 'win', 'skills', 'hermes', 'agent'].forEach(function (k) {
-            document.getElementById('os-' + k).classList.toggle('on', activeOS === k);
+          OS_KEYS.forEach(function (k) {
+            var btn = document.getElementById('os-' + k);
+            var active = activeOS === k;
+            btn.classList.toggle('on', active);
+            btn.setAttribute('aria-selected', String(active));
           });
+          instPanel.setAttribute('aria-labelledby', 'os-' + activeOS);
+          instCmdRow.classList.toggle('multiline', CMDS[activeOS].indexOf('\n') !== -1);
           instCmd.textContent = CMDS[activeOS];
+          instMeta.innerHTML = META_HTML[lang][activeOS];
         }
-        ['unix', 'win', 'skills', 'hermes', 'agent'].forEach(function (k) {
-          document.getElementById('os-' + k).addEventListener('click', function () {
+        OS_KEYS.forEach(function (k, idx) {
+          var btn = document.getElementById('os-' + k);
+          btn.addEventListener('click', function () {
             activeOS = k;
             renderOS();
+          });
+          btn.addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            e.preventDefault();
+            var next = (idx + (e.key === 'ArrowRight' ? 1 : OS_KEYS.length - 1)) % OS_KEYS.length;
+            activeOS = OS_KEYS[next];
+            renderOS();
+            document.getElementById('os-' + activeOS).focus();
           });
         });
         renderOS();
@@ -260,6 +370,7 @@
           });
         }
         wireCopy(copyBtn, instCmd);
+        wireCopy(document.getElementById('obsidian-copy'), document.getElementById('obsidian-cmd'));
         wireCopy(document.getElementById('start-copy'), document.getElementById('start-cmd'));
 
         var privLocal = document.getElementById('priv-local');
@@ -279,6 +390,7 @@
           document.querySelectorAll('[data-en]').forEach(function (el) {
             el.textContent = el.getAttribute('data-' + lang);
           });
+          renderOS();
           renderPriv();
         }
         document.getElementById('lang-btn').addEventListener('click', function () {

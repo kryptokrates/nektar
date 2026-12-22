@@ -189,7 +189,7 @@ func (s *Service) ApplyILangPack(ctx context.Context, shard, packID string) (*il
 		if unit, cErr := ilangcore.CompileILangUnit(pack.ILangSource, ilangcore.CompileOptions{EmitLegacyToolAliases: true}); cErr == nil {
 			s.recordShardILangBinding(sh, "pack_"+pack.ID+".ilang", pack.ILangSource, unit)
 		}
-		if len(pack.LawBookRulesL0) > 0 {
+		if len(pack.LawBookRulesL0) > 0 && !s.HasAllShardRulesAtTier(ctx, sh, 0, pack.LawBookRulesL0) {
 			_, rErr := s.CommitRules(ctx, CommitRulesInput{
 				Shard: sh,
 				Tier:  0,
@@ -201,13 +201,15 @@ func (s *Service) ApplyILangPack(ctx context.Context, shard, packID string) (*il
 			}
 		}
 		if pack.ID != "wallet_spend_guard" && len(retiredPolicyClauses) > 0 {
-			if wsPack, wErr := ilangpack.GetPack("wallet_spend_guard"); wErr == nil && len(wsPack.LawBookRulesL0) > 0 {
-				_, _ = s.CommitRules(ctx, CommitRulesInput{
+			if wsPack, wErr := ilangpack.GetPack("wallet_spend_guard"); wErr == nil && len(wsPack.LawBookRulesL0) > 0 && !s.HasAllShardRulesAtTier(ctx, sh, 0, wsPack.LawBookRulesL0) {
+				if _, wErr2 := s.CommitRules(ctx, CommitRulesInput{
 					Shard: sh,
 					Tier:  0,
 					Path:  "rules/pack_wallet_spend_guard.mg",
 					Rules: wsPack.LawBookRulesL0,
-				})
+				}); wErr2 != nil {
+					return nil, nil, wErr2
+				}
 			}
 		}
 	}

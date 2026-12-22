@@ -543,14 +543,24 @@ func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy
 				removeSet[k] = true
 			}
 		}
+		seenMerged := make(map[string]bool, len(base)+len(in.Rules))
 		merged := make([]string, 0, len(base)+len(in.Rules))
 		for _, r := range base {
-			if removeSet[normalizePolicyRuleKey(r)] {
+			k := normalizePolicyRuleKey(r)
+			if k == "" || removeSet[k] || seenMerged[k] {
 				continue
 			}
+			seenMerged[k] = true
 			merged = append(merged, r)
 		}
-		merged = append(merged, in.Rules...)
+		for _, r := range in.Rules {
+			k := normalizePolicyRuleKey(r)
+			if k == "" || removeSet[k] || seenMerged[k] {
+				continue
+			}
+			seenMerged[k] = true
+			merged = append(merged, r)
+		}
 		rules = merged
 	}
 	dag, _, err := s.setPolicyDAGNamed(name, rules)

@@ -313,6 +313,7 @@ func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard s
 	}
 	factsByTier := make(map[int][]string)
 	rulesByTier := make(map[int][]string)
+	seenRulesByTier := make(map[int]map[string]struct{})
 	entriesByTier := make(map[int][]core.ABoxEntry)
 	openOpts := openPlaintextOpts{principal: ownerPrincipal(), callerPub: s.port.IdentityPubHex()}
 
@@ -329,7 +330,20 @@ func (s *Service) loadActiveShardLawBookOwnerLocked(ctx context.Context, shard s
 			continue
 		}
 		if strings.EqualFold(cls, ClassLawBookRule) {
-			rulesByTier[r.Level] = append(rulesByTier[r.Level], splitNonEmptyRuleClauses(string(plain))...)
+			clauses := splitNonEmptyRuleClauses(string(plain))
+			tierSeen := seenRulesByTier[r.Level]
+			if tierSeen == nil {
+				tierSeen = make(map[string]struct{}, len(clauses))
+				seenRulesByTier[r.Level] = tierSeen
+			}
+			for _, cl := range clauses {
+				rh := reasoning.ComputeRuleHash(cl)
+				if _, dup := tierSeen[rh]; dup {
+					continue
+				}
+				tierSeen[rh] = struct{}{}
+				rulesByTier[r.Level] = append(rulesByTier[r.Level], cl)
+			}
 			continue
 		}
 		for _, a := range extractStrictGroundAtomsFromPayload(plain) {

@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -65,6 +67,7 @@ func cmdTrace(args []string) error {
 	sessionID := fs.String("session", "", "Show chronological execution trace chain for agent session <id>")
 	showPayload := fs.Bool("payload", false, "Decrypt and print Zstd-compressed tool/diff payloads")
 	limit := fs.Int("limit", 50, "Maximum trace transitions to display")
+	failuresFlag := fs.Bool("failures", false, "Show transition failure matrix (last successful stage -> first failure) from nektar-memory")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
@@ -75,6 +78,9 @@ func cmdTrace(args []string) error {
 	space := strings.TrimSpace(*memFlag)
 	if space == "" && len(pos) > 0 {
 		space = strings.TrimSpace(pos[0])
+	}
+	if *failuresFlag {
+		return queryCompanionFailureMatrix(space, *netName, *asJSON)
 	}
 	if *noteSeq > 0 && space == "" {
 		space = envOr("NEKTAR_MEMORY", "default")
@@ -242,5 +248,71 @@ func cmdOpsCompactTraces(args []string) error {
 		return printJSON(map[string]any{"ok": true, "deletedRows": deleted, "freedBytes": freed})
 	}
 	fmt.Printf("✓ Compacted %d trace side-payload(s) (%d bytes freed; transition hash chains & Merkle proofs intact)\n", deleted, freed)
+	return nil
+}
+
+func queryCompanionFailureMatrix(space, netName string, asJSON bool) error {
+	effNet := resolveEffectiveNetworkForDir(netName, "")
+	baseURL := "http://" + companionAddrForNetwork(effNet)
+	if !core.IsLoopbackEndpointURL(baseURL) {
+		return fmt.Errorf("non-loopback companion URL refused: %s", baseURL)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if !probeCompanionHealth(ctx, baseURL) {
+		return fmt.Errorf("nektar-memory not reachable at %s (start with `nektar up`)", baseURL)
+	}
+	endpoint := baseURL + "/v1/stats/failures"
+	if s := strings.TrimSpace(space); s != "" {
+		endpoint += "?space=" + url.QueryEscape(s)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil) //nolint:gosec // G704: loopback URL verified by core.IsLoopbackEndpointURL above
+	if err != nil {
+		return err
+	}
+	if tok := readCompanionBearerToken(effNet); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	hc := &http.Client{Timeout: 3 * time.Second}
+	resp, err := hc.Do(req) //nolint:gosec // verified loopback URL above
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("nektar-memory /v1/stats/failures returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var wrap struct {
+		OK     bool `json:"ok"`
+		Matrix struct {
+			TotalSessions       int `json:"totalSessions"`
+			SessionsWithFailure int `json:"sessionsWithFailure"`
+			TopHotspot          string `json:"topHotspot"`
+			Cells               []struct {
+				FromState string `json:"fromState"`
+				ToState   string `json:"toState"`
+				Count     int    `json:"count"`
+			} `json:"cells"`
+		} `json:"matrix"`
+	}
+	if err := json.Unmarshal(raw, &wrap); err != nil {
+		return err
+	}
+	if asJSON {
+		return printJSON(wrap)
+	}
+	m := wrap.Matrix
+	fmt.Printf("Transition failure matrix (%d session(s) · %d with upstream failure):\n", m.TotalSessions, m.SessionsWithFailure)
+	if len(m.Cells) == 0 {
+		fmt.Println("  No workflow failures recorded yet.")
+		return nil
+	}
+	for _, c := range m.Cells {
+		fmt.Printf("  %-14s -> %-14s %d\n", c.FromState, c.ToState, c.Count)
+	}
+	if m.TopHotspot != "" {
+		fmt.Printf("Top hotspot: %s\n", m.TopHotspot)
+	}
 	return nil
 }

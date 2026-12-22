@@ -35,6 +35,7 @@ Flags:
 	listPacks := fs.Bool("packs", false, "List built-in zero-Datalog safety packs")
 	showAll := fs.Bool("all", false, "Show every expanded tier/jurisdiction PolicyDAG clause")
 	rawMangle := fs.Bool("raw", false, "Also show underlying Mangle Horn clauses")
+	showTriggers := fs.Bool("triggers", false, "Show local guardrail trigger summary (allowed vs blocked counts by rule category)")
 	lang := fs.String("lang", "en", "Explanation language (en | de)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON")
@@ -45,6 +46,14 @@ Flags:
 	}
 	if *listPacks {
 		return printBuiltinSafetyPacks(*lang, *asJSON)
+	}
+	if *showTriggers {
+		list := loadGateTriggerSummary()
+		if *asJSON {
+			return printJSON(map[string]any{"ok": true, "triggers": list})
+		}
+		printGateTriggerSummary(list)
+		return nil
 	}
 
 	shardVal := strings.TrimSpace(*shard)

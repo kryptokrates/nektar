@@ -71,6 +71,7 @@
           <div class="rail-group" data-nav-group="notes">
             <div class="rail-group-title">Notes and memory</div>
             <div class="rail-links">
+              <a href="#obsidian" data-roles="brain">Use with Obsidian</a>
               <a href="#brain" data-roles="brain">Lock private notes</a>
               <a href="#link-sessions" data-roles="brain">Link notes and sessions</a>
               <a href="#secret-doors" data-roles="brain,operator">Secret doors and Git sync</a>
@@ -171,7 +172,7 @@ nektar rules</pre>
             <button type="button" class="copy-mini" data-copy="nektar-memory ingest ~/Notes/MyProject">Copy</button>
           </div>
           <p>
-            Rebuild a read-only folder anytime with <code>nektar-memory materialize ~/Notes/Export -format md</code> (or <code>auto</code>, <code>txt</code>, <code>llms-txt</code>; pass <code>-unseal</code> locally to decrypt locked blocks onto disk).
+            Rebuild a read-only folder anytime with <code>nektar materialize ~/Notes/Export -format md</code> (or <code>obsidian</code>, <code>auto</code>, <code>txt</code>, <code>llms-txt</code>; pass <code>-unseal</code> locally to decrypt locked blocks onto disk).
           </p>
 
           <h3>Clean up duplicates and broken links</h3>
@@ -182,6 +183,25 @@ nektar rules</pre>
             <pre class="mono">nektar-memory brain consolidate -dir ~/Notes/MyProject</pre>
             <button type="button" class="copy-mini" data-copy="nektar-memory brain consolidate -dir ~/Notes/MyProject">Copy</button>
           </div>
+        </section>
+
+        <!-- 2b. Use with Obsidian -->
+        <section class="docs-sec" id="obsidian" data-roles="brain">
+          <h2>Use with Obsidian (zero plugins required)</h2>
+          <p>
+            Nektar works with any Obsidian vault out of the box with <strong>zero plugins and zero vendor lock-in</strong>. Encrypted local fragments stay the single source of truth — Obsidian simply reads the reconstructed Markdown files.
+          </p>
+          <p>
+            Import an existing vault into encrypted fragments (any <code>&gt; [!LOCK]</code> callouts are encrypted at Level 80) and reconstruct a clean Obsidian view preserving <code>[[wikilinks]]</code>, <code>#tags</code>, safe <code>&gt; [!LOCKED]</code> placeholders, and a read-only <code>_nektar/ACTIVE_RULES.md</code> summary:
+          </p>
+          <div class="docs-code">
+            <pre class="mono">nektar ingest ~/Obsidian/MyVault
+nektar materialize ~/Obsidian/MyVault -format obsidian</pre>
+            <button type="button" class="copy-mini" data-copy="nektar ingest ~/Obsidian/MyVault&#10;nektar materialize ~/Obsidian/MyVault -format obsidian">Copy</button>
+          </div>
+          <p>
+            Locked paragraphs stay encrypted on disk so cloud sync and untrusted tools never see your secrets. Pass <code>-unseal</code> only when you explicitly want <code>[!LOCKED]</code> blocks written in plaintext locally.
+          </p>
         </section>
 
         <!-- 3. Hermes and coding tools -->
@@ -203,13 +223,13 @@ nektar rules</pre>
             Hermes stores notes locally in Git, hides accidental secrets, preserves active task progress across context resets, and keeps background subagents read-only.
           </p>
 
-          <h3>Use with Claude Code, Cursor, Codex, OpenBot, or Gemini</h3>
+          <h3>Use with Claude Code, Cursor, Codex, OpenBot, Hermes, or Gemini</h3>
           <p>
-            Wire all detected editors and start the silent background memory service (port <code>18422</code>) in a single command:
+            Wire all detected coding agents, start the silent background services (<code>:18420</code> + <code>:18422</code>), and arm the baseline pre-tool Safety Shield in a single command:
           </p>
           <div class="docs-code">
-            <pre class="mono">nektar-memory setup</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory setup">Copy</button>
+            <pre class="mono">nektar setup</pre>
+            <button type="button" class="copy-mini" data-copy="nektar setup">Copy</button>
           </div>
           <p>
             Editor hooks finish in under 20 milliseconds, start the background service automatically on reboot, and turn completed tasks (file edits + passing tests, fixed checks, or multi-source research) into reusable memories without manual “please save” prompts. Try <code>nektar-memory demo</code> to see two agents hand off a verified fix in 60 seconds.
@@ -532,13 +552,13 @@ nektar doctor --mainnet --hub</pre>
           },
           {
             id: 'ingest',
-            bin: 'nektar-memory ',
-            name: 'ingest / materialize',
+            bin: 'nektar ',
+            name: 'ingest / materialize (Markdown & Obsidian)',
             roles: ['brain'],
-            roleText: 'Folders & exports',
-            keywords: 'ingest materialize fragments markdown txt llms-txt folder lock git time-travel',
-            desc: 'Shatter any folder of notes, docs, or binaries into encrypted fragments (ingest) and reconstruct read-only .md, .txt, llms.txt, or original files anytime (materialize).',
-            example: 'nektar-memory ingest ~/Notes/MyProject\nnektar-memory materialize ~/Notes/Export -format md'
+            roleText: 'Folders, Markdown & Obsidian',
+            keywords: 'ingest materialize obsidian vault wikilinks active_rules fragments markdown txt llms-txt folder lock git time-travel',
+            desc: 'Shatter any folder or Obsidian vault into encrypted fragments (ingest) and reconstruct read-only .md, Obsidian (-format obsidian), .txt, llms.txt, or original files anytime with zero plugins (materialize).',
+            example: 'nektar ingest ~/Obsidian/MyVault\nnektar materialize ~/Obsidian/MyVault -format obsidian'
           },
           {
             id: 'remember',

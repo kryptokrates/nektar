@@ -101,7 +101,7 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 
 	seedStarter := in.SeedStarterRules || len(in.Params) > 0 || in.RunSelfTests
 	if seedStarter {
-		if len(plan.StarterFacts) > 0 {
+		if len(plan.StarterFacts) > 0 && !s.HasAllShardAtomsAtTier(ctx, sh, 25, plan.StarterFacts) {
 			if _, fErr := s.AssertFact(ctx, AssertFactInput{
 				Shard:      sh,
 				Tier:       25,
@@ -113,7 +113,7 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 				return nil, fErr
 			}
 		}
-		if len(plan.StarterRulesL0) > 0 {
+		if len(plan.StarterRulesL0) > 0 && !s.HasAllShardRulesAtTier(ctx, sh, 0, plan.StarterRulesL0) {
 			if _, r0Err := s.CommitRules(ctx, CommitRulesInput{
 				Shard:  sh,
 				Tier:   0,
@@ -124,7 +124,7 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 				return nil, r0Err
 			}
 		}
-		if len(plan.StarterRulesL25) > 0 {
+		if len(plan.StarterRulesL25) > 0 && !s.HasAllShardRulesAtTier(ctx, sh, 25, plan.StarterRulesL25) {
 			if _, r25Err := s.CommitRules(ctx, CommitRulesInput{
 				Shard:  sh,
 				Tier:   25,

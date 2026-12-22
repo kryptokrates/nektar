@@ -43,12 +43,12 @@ func TestDoctorAgentsCheckAndTop3Footer(t *testing.T) {
 		t.Fatalf("expected amber restart action for unseen-only Cursor, got row=%+v action=%q ok=%v", rowUnseen, actionUnseen, ok)
 	}
 
-	// Rendering through printDoctorHuman on []any containing map[string]any must never emit <nil>.
+	// Rendering through printDoctorHuman on []any containing map[string]any (including nil/empty entries) must never emit <nil>.
 	amberOut := captureOutput(t, func() {
 		printDoctorHuman(nil, map[string]any{
 			"verdict": "amber",
 			"network": "main",
-			"checks":  []any{rowUnseen},
+			"checks":  []any{rowUnseen, map[string]any{}, nil},
 		})
 	})
 	if strings.Contains(amberOut, "<nil>") || !strings.Contains(amberOut, "agents") || !strings.Contains(amberOut, "Most problems are one of these 3:") {

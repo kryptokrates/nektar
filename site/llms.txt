@@ -10,11 +10,12 @@
 
 ### Everyday Commands (Zero Datalog Required)
 - `nektar` — Live Brain + Shield pulse (connected editors, active safety rules, saved & reused fixes, 5-minute undo timer).
-- `nektar setup` — Connect Claude Code, Cursor, Codex, OpenBot & Gemini + arm the baseline Safety Shield (`nektar-memory ingest` / `materialize` for any folder).
-- `nektar protect` — Arm pre-tool safety packs outside the AI (`--autopilot`, `--web-shield`, `--spend-limit 50eur`, `--test "git push --force origin main"`, `--off`).
+- `nektar setup` — Connect Claude Code, Cursor, Codex, OpenBot, Hermes & Gemini + arm the baseline Safety Shield (`nektar ingest` / `nektar materialize` for any folder or Obsidian vault).
+- `nektar protect` — Arm pre-tool safety packs outside the AI (`--autopilot`, `--web-shield`, `--spend-limit 50eur`, `--freeze <paths>`, `--test "git push --force origin main"`, `--off`).
 - `nektar rules` — Inspect active safety rules in plain English (`--packs` to list built-in packs, `--raw` for compiled Mangle).
 - `nektar demo -open` — 60-second Brain + Shield showcase + self-verifying `.proof.html` Proof Card.
 - `nektar proof` / `nektar share -open` / `nektar adopt` / `nektar undo` / `nektar verify` — 1-click secret-safe Proof Cards, 5-minute pre-anchor undo, and universal offline verification.
+- **Obsidian vaults (zero plugins required):** `nektar ingest ~/Obsidian/MyVault` imports notes (`> [!LOCK]` stays encrypted at Level 80) and `nektar materialize ~/Obsidian/MyVault -format obsidian` rebuilds `[[wikilinks]]`, `#tags`, safe `> [!LOCKED]` placeholders, and `_nektar/ACTIVE_RULES.md`.
 
 ### Modular Go Architecture
 - **`nektar`** (https://github.com/kryptokrates/nektar) — Unified CLI front door, deterministic Mangle Rule Engine (`:18420`), PreToolUse gate, 2-of-2 Spend Vaults, and Hub server.

@@ -163,13 +163,21 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 		"/.nektar/main/daemon.json",
 		"/.nektar/test/daemon.json",
 		"/.nektar/active-daemon.json",
+		"/.nektar/discipline.json",
 		".claude/settings.json",
 		".cursor/hooks.json",
 		".codex/hooks.json",
 		".gemini/settings.json",
+		".hermes/.env",
+		"/hermes/.env",
+		".hermes/browser_vault",
+		"/hermes/browser_vault",
 		".hermes/config.yaml",
 		"/hermes/config.yaml",
+		".hermes/nektar.json",
+		"/hermes/nektar.json",
 		"/hermes/plugins/nektar",
+		"/hermes/plugins/nektar-memory",
 	}
 	for _, p := range []string{credPath, identityPath} {
 		for _, c := range []string{canonicalizeGatePath(p), cleanGatePathNoSymlinks(p)} {
@@ -204,9 +212,20 @@ func selfProtectedDaemonShellCommand(cmdLower string) string {
 		"nektar.exe down",
 		"nektar-memory down",
 		"nektar-memory.exe down",
+		"nektar service stop",
+		"nektar.exe service stop",
+		"nektar service uninstall",
+		"nektar.exe service uninstall",
 	} {
 		if strings.Contains(joined, pat) {
 			return fmt.Sprintf("self-protection fence blocked Robot Judge daemon shutdown command (%s)", pat)
+		}
+	}
+	if strings.Contains(joined, "nektar protect") || strings.Contains(joined, "nektar.exe protect") {
+		for _, disarmFlag := range []string{"--off", "-off", "--unfreeze", "-unfreeze"} {
+			if strings.Contains(joined, " "+disarmFlag) {
+				return fmt.Sprintf("self-protection fence blocked Safety Shield disarm/unfreeze command (%s)", disarmFlag)
+			}
 		}
 	}
 	if strings.Contains(joined, "nektar") {

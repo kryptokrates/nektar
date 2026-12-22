@@ -484,6 +484,12 @@ func cmdLedger(args []string) error {
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
+	switch sub {
+	case "show":
+		sub = "state"
+	case "log":
+		sub = "transitions"
+	}
 	// Offline verify-zip requires ZERO SQLite and ZERO daemon!
 	if sub == "verify-zip" || sub == "verify" {
 		target := strings.TrimSpace(*zipPath)
@@ -492,10 +498,20 @@ func cmdLedger(args []string) error {
 		}
 		return runLedgerVerifyZip(target, *queryAtom, *expectedPub)
 	}
+	switch sub {
+	case "list", "state", "transitions", "instance", "export", "export-zip", "rotate-epoch", "anchor":
+	default:
+		return fmt.Errorf("unknown ledger subcommand %q (expected list|state|show|transitions|log|instance|export|verify|rotate-epoch|anchor)", args[0])
+	}
+	if (*ledger == "" || *ledger == "default") && fs.NArg() > 0 && sub != "list" {
+		if pos := strings.TrimSpace(fs.Arg(0)); pos != "" && !strings.HasPrefix(pos, "-") {
+			*ledger = pos
+		}
+	}
 	ctx := context.Background()
 	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
 	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
-		if handled, lErr := tryRunLiveLedgerSubcommand(ctx, info, sub, *ledger, *outPath); handled {
+		if handled, lErr := tryRunLiveLedgerSubcommand(ctx, info, sub, *ledger, *predsStr, *outPath); handled {
 			return lErr
 		}
 	}

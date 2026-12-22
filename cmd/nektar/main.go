@@ -36,7 +36,7 @@ func syncBuildVersion() {
 	if Version != "" && Version != "dev" {
 		buildinfo.Version = Version
 	} else if buildinfo.Version == "" || buildinfo.Version == "1.0.0" {
-		buildinfo.Version = "1.2.1"
+		buildinfo.Version = "1.2.2"
 	}
 	Version = buildinfo.CleanVersion()
 }

@@ -273,6 +273,7 @@ func unlockLawBookRulesWithSignerGate(
 	validSignerAt func(signerPubHex string, signedAtUnix int64) bool,
 ) (map[int][]string, []reasoning.CommittedRule, []int64, error) {
 	rulesByTier := make(map[int][]string)
+	seenByTier := make(map[int]map[string]struct{})
 	var committed []reasoning.CommittedRule
 	var seqs []int64
 	sess := lattice.NewKeyRingSession(kr, manifests)
@@ -290,16 +291,30 @@ func unlockLawBookRulesWithSignerGate(
 		if len(clauses) == 0 {
 			continue
 		}
-		seqs = append(seqs, rec.Seq)
+		tierSeen := seenByTier[rec.Tier]
+		if tierSeen == nil {
+			tierSeen = make(map[string]struct{}, len(clauses))
+			seenByTier[rec.Tier] = tierSeen
+		}
+		addedAny := false
 		for _, cl := range clauses {
+			rh := reasoning.ComputeRuleHash(cl)
+			if _, dup := tierSeen[rh]; dup {
+				continue
+			}
+			tierSeen[rh] = struct{}{}
+			addedAny = true
 			rulesByTier[rec.Tier] = append(rulesByTier[rec.Tier], cl)
 			ref := reasoning.FragmentRef{Shard: rec.Shard, Seq: rec.Seq}
 			committed = append(committed, reasoning.CommittedRule{
 				RuleText: cl,
 				Ref:      &ref,
-				RuleHash: reasoning.ComputeRuleHash(cl),
+				RuleHash: rh,
 				Level:    rec.Tier,
 			})
+		}
+		if addedAny {
+			seqs = append(seqs, rec.Seq)
 		}
 	}
 	return rulesByTier, committed, seqs, nil

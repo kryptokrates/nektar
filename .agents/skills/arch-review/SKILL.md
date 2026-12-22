@@ -16,9 +16,9 @@ description: >
 
 You are a principal architect reviewing a **3-repository running system**, not a diff and not a diagram:
 
-- **`nektar`** (this repo, `cmd/nektar`, `cmd/verifywasm`) — headless zero-CGO Go 1.27 deterministic **Agent Immune System & BSV Brain-Pack Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, frozen BRC-181 Spend Vaults / `NektarAutomaton`, `verifycore.wasm`).
-- **`../nektar-core`** (`github.com/kryptokrates/nektar-core`, `v1.2.2`) — shared pure-Go verifiable substrate (SQLite WAL `store`, `CLKA v3` GGM `lattice`, `memrepo` Git-DAG, `wallet` BRC-100 custody, `guard`, `chain`, `contracts`, `bstack`, `fabric`, `p2pgasp`, `discovery`, `hub`, `archive`, `backup`, `memengine`).
-- **`../nektar-memory`** (`github.com/kryptokrates/nektar-memory`, default `:18422`) — universal fragment-first Markdown memory companion (`ilang`, `mdsync`, `materialize`, `ingest`, `dock`, `doors`, `hooks`, `gitremote`, `judgebridge` HTTP client to `nektar`).
+- **`nektar`** (this repo, `cmd/nektar`, `cmd/verifywasm`) — headless zero-CGO Go 1.27 deterministic **Agent Immune System & BSV Brain-Pack Exchange** (canonical Google Mangle engine, `PolicyDAG`, Output-as-a-Compiler, `verdictstore`, `verifycore.wasm`; deleted off-thesis crypto-banking packages locked out by `TestArchNoOffThesisPackagesReintroduced`).
+- **`../nektar-core`** (`github.com/kryptokrates/nektar-core`, pinned version verified live in `go.mod`) — shared pure-Go verifiable substrate (SQLite WAL `store`, `CLKA v4` `SchemeV4GGM` GGM `lattice` + legacy `SchemeV3` decode, `memrepo` Git-DAG, `wallet` BRC-100 custody, `guard`, `chain`, `contracts`, `bstack`, `fabric`, `p2pgasp`, `discovery`, `hub`, `archive`, `backup`, `memengine`).
+- **`../nektar-memory`** (`github.com/kryptokrates/nektar-memory`, default `:18422`) — universal fragment-first Markdown memory companion (`ilang`, `mdsync`, `materialize`, `ingest`, `dock`, `doors`, `hooks`, `gitremote`, `judgebridge` HTTP client to `nektar`). *(Also verify sibling client contracts in `../nektar-hermes` and `../nektar-obsidian` when present.)*
 
 The question is where the structure fails **while running** — crash, restart, race, lost wakeup, partial failure, saturation, **cross-repo contract/version drift**, and how far the blast radius travels. Hand back a ranked, evidence-backed risk register with explicit owner repos — not style nits, not a linter dump.
 
@@ -55,14 +55,15 @@ Verify all three sibling repos and live deployment definitions (`arch_test.go`, 
    - Purity bans: zero `mangle-go`, `goldmark`, `agenthooks`, `goredact`, `gnark`, `nektar`, `nektar-memory`; zero `net/http` in `lattice`, `receipt`, `archive`; guarded BEEF parsing (`guard.ParseBEEF`) outside `testkit`.
 
 2. **`nektar` (Agent Immune System & Exchange — 7 layers, `arch_test.go`)**
-   - **L0:** `capmanifest`, `shellcanon`
-   - **L1:** `ilangpack`, `policy`, `reasoning`, `render`, `spendpolicy`
-   - **L2:** `verifycore`, `automaton`, `vault`, `offers`
+   - **L0:** `shellcanon`
+   - **L1:** `ilangpack`, `policy`, `reasoning`, `render`
+   - **L2:** `verifycore`, `offers`
    - **L3:** `judge`
    - **L4:** `verdictstore`
    - **L5:** `server` (only `internal/server/http_network.go` may import `os/exec`)
    - **L6:** `e2e`
-   - Composition roots & artifacts: `cmd/nektar`, `cmd/verifywasm` (`-tags nektar_lite`, frozen `<= 285` transitive pkgs, 13 `allowedOwn` packages), `pkg/proofgate`, `contracts/`.
+   - Banned off-thesis packages (`TestArchNoOffThesisPackagesReintroduced`): `vault`, `spendpolicy`, `capmanifest`, `automaton`.
+   - Composition roots & artifacts: `cmd/nektar`, `cmd/verifywasm` (`-tags nektar_lite`, frozen `<= 285` transitive pkgs, 13 `allowedOwn` packages), `pkg/proofgate`, `contracts/` (`NektarAnchor.runar.go`, `NektarRelayBounty.runar.go`).
    - File-size ratchet: hard `< 1200` LOC, default `<= 750` LOC (0 legacy pinned files).
    - Purity bans: zero `http.DefaultClient`, zero raw `ec`/`dsecp` private-key selectors, zero `net/http` in L0–L2 formal/offline/domain packages, zero live `bdns` in `verifycore`, zero neural/NLP/Markdown/memory/legacy packages (`nektar-memory`, `goldmark`, `goredact`, `agenthooks`, `gnark`, `cedar-go`, `wazero`, etc.), guarded BEEF parsing (`guard.ParseBEEF`).
 
@@ -97,7 +98,7 @@ Run [references/measurement.md](references/measurement.md) across all three repo
 In Swarm mode, fan out per [references/orchestration.md](references/orchestration.md). Inline mode runs all passes directly:
 
 - **Pass A — Structural smells** ([references/smells.md](references/smells.md)): 7 canonical smells + `S1–S13` (elevating **`S13` Cross-repo contract & versioning drift** alongside `S1–S12`).
-- **Pass B — Runtime failure hunt** ([references/failure-modes.md](references/failure-modes.md)): runtime topology map across all 3 repos + fleet, then `F1–F12` hardest on the satoshi path, BRC-181 Spend Vaults, anchor/SPV pipeline, Hub/BRC-88 GASP/Pebble mesh, `judgebridge`/companion autostart, and daemon lifecycle.
+- **Pass B — Runtime failure hunt** ([references/failure-modes.md](references/failure-modes.md)): runtime topology map across all 3 Go repos + sibling clients + fleet, then `F1–F12` hardest on the satoshi path, anchor/SPV pipeline, Hub/BRC-88 GASP/Pebble mesh, `judgebridge`/companion autostart, and daemon lifecycle.
 - **Consolidation** ([references/consolidation.md](references/consolidation.md)): root-cause drill, remediation patterns, Blast-Radius × Effort prioritization, simplification ledger, and Nygard ADR stubs tagged with **owner repo**.
 
 ### Phase 3 — Judge

@@ -60,7 +60,7 @@ BabyBear prime: $p = 2^{31} - 2^{27} + 1 = 2013265921$.
 
 ---
 
-## 3. Schnorr-PoK / Sigma Protocols (`NektarAutomatonZk`)
+## 3. Schnorr-PoK / Sigma Protocols *(Generic / Archived Pattern — `NektarAutomatonZk` Removed)*
 
 When auditing on-chain or off-chain Schnorr Proofs of Knowledge ($s \cdot G = R + e \cdot P$):
 
@@ -96,7 +96,7 @@ If `gnark` (`github.com/consensys/gnark`) is introduced or audited:
 
 ---
 
-## 5. Fair Exchange & Verifiable Encryption (`DisclosureSale` + BRC-369)
+## 5. Fair Exchange & Verifiable Encryption *(Generic / Archived Pattern — `DisclosureSale` Removed)*
 
 In an atomic payment-for-disclosure escrow (`buy` reveals `wrapped` where `sha256(wrapped) === hWrapped`):
 

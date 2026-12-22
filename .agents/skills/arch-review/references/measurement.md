@@ -70,8 +70,8 @@ Push-Location ..\nektar-memory; go list -f '{{.ImportPath}} {{len .GoFiles}} {{j
 Compute `Ca` (afferent internal importers), `Ce` (efferent internal imports), and Instability `I = Ce / (Ca + Ce)`. Also measure non-test LOC per file and compare against each repo's `TestArchFileSizeRatchet` (`legacyFileLineCeilings`: `nektar` = 0, `nektar-core` = 28, `nektar-memory` = 6).
 
 Expected architectural shape:
-- **Stable roots (low `I`):** `nektar-core/{buildinfo,core,eventbus,ilangcore,store,telemetry}`, `nektar/internal/{capmanifest,shellcanon,reasoning,policy,render,spendpolicy,ilangpack}`, `nektar-memory/internal/{ilang,memindex,judgebridge}`.
-- **Mid-layer custody/crypto/wire:** `nektar-core/{artifactsig,autonomy,bstack,contracts,fabric,guard,lattice,receipt,wallet,chain,memrepo,archive,backup,module,p2pgasp}`, `nektar/internal/{verifycore,automaton,vault,offers}`.
+- **Stable roots (low `I`):** `nektar-core/{buildinfo,core,eventbus,ilangcore,store,telemetry}`, `nektar/internal/{shellcanon,reasoning,policy,render,ilangpack}`, `nektar-memory/internal/{ilang,memindex,judgebridge}`.
+- **Mid-layer custody/crypto/wire:** `nektar-core/{artifactsig,autonomy,bstack,contracts,fabric,guard,lattice,receipt,wallet,chain,memrepo,archive,backup,module,p2pgasp}`, `nektar/internal/{verifycore,offers}`.
 - **Services & hosts (higher `I`):** `nektar-core/{discovery,hub,memengine}`, `nektar/internal/{judge,verdictstore,server}`, `nektar-memory/internal/{dock,doors,mdsync,materialize,ingest,hooks,service,server,gitremote}`.
 - **Composition roots / tests (`I = 1.0`):** `cmd/nektar`, `cmd/verifywasm`, `cmd/nektar-memory`, `*/internal/e2e`.
 
@@ -101,7 +101,7 @@ Push-Location ..\nektar-memory; go test -v -run TestArch .; Pop-Location
 $env:GOOS='js'; $env:GOARCH='wasm'; (go list -tags nektar_lite -deps ./cmd/verifywasm).Count; Remove-Item Env:GOOS,Env:GOARCH
 ```
 
-Also inspect for gaps `arch_test.go` does **not** catch:
+Also inspect for gaps `arch_test.go` does **not** catch (current baseline `TestArch*` counts: `nektar` = `10` incl. `TestArchNoOffThesisPackagesReintroduced`, `nektar-core` = `5`, `nektar-memory` = `4`):
 - Compare `nektar-core/arch_test.go`'s `allowedPrivateKeyPkgs` (`core`, `wallet`, `bstack`, `contracts`, `module`) against README/AGENTS prose claiming "sole custody in `wallet`".
 - Compare `.golangci.yml` rules across all 3 repos (stale `depguard` paths like `internal/core`, disabled linters like `nilerr`/`contextcheck` in `nektar-memory/ci.yml`).
 - Check `TestMetricsAlertsParity` (`ops/alerts.yml` vs `nektar/internal/server` metrics) and OpenTofu/Caddy/DNS parity (`deploy/iac/`).

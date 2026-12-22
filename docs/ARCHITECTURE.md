@@ -8,7 +8,7 @@ Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nekta
 
 | Paper Section / Primitive | Pure-Go Implementation |
 |---|---|
-| **§3 Merkle Automaton (`q_{i-1}, σ_i, Π_i → q_i`)** | Unified v2 `AdjudicationTransition` (`nektar-core/core/adjudication_transition.go`, `0x02` Merkle leaf, persisted in SQLite `adjudication_transitions`) committing `(PreStateRoot, InputDigest, ABoxRoot, RulesRoot, PolicyRoot, ClearanceRoot, RevocationSMTRoot, DerivedTier, Verdict, DerivationDigest, OutputDigest, PostStateRoot)` into `BatchAnchorMeta.HeadStepStateQ → NektarAnchor.StateHash`, plus real SpendGuard-checked L1 Rúnar `NektarAutomaton` broadcasts (`Deploy`, `Step`, `Halt`). |
+| **§3 Merkle Automaton (`q_{i-1}, σ_i, Π_i → q_i`)** | Unified v2 `AdjudicationTransition` (`nektar-core/core/adjudication_transition.go`, `0x02` Merkle leaf, persisted in SQLite `adjudication_transitions`) committing `(PreStateRoot, InputDigest, ABoxRoot, RulesRoot, PolicyRoot, ClearanceRoot, RevocationSMTRoot, DerivedTier, Verdict, DerivationDigest, OutputDigest, PostStateRoot)` into `BatchAnchorMeta.HeadStepStateQ → NektarAnchor.StateHash` *(the separate off-thesis `NektarAutomaton` L1 covenant is removed)*. |
 | **§§6–7 Two-Party ECDH + GGM Privilege Lattice & Domain DAG** | `nektar-core/lattice` (`ggm_epoch.go`, `keyring.go`, `clearance_transport.go`): depth-64 GGM binary-HKDF interval trees rooted per `(shard, tier)` and `(shard, domain)` + GGM-sealed `BuildManifestGGM` Domain Dominance DAG edge tokens, LightBSV `bbox` (`box\x01`) / `bsecret` (`ses\x01`) KeyRing vaulting, `borg` revocation-triggered epoch rotation, and honest `MaxDisclosedTier` (`PARTIALLY_REDACTED_ATTESTATION` + `SealedDerivations` keyless **Locked Vault** replay). |
 | **§§8–9 Append-Only AORG DAG, Prefix-Slice Proofs & Integer-Only Mangle** | `nektar-core/memrepo` + `nektar-core/core/abox_prefix_slice.go` + `internal/reasoning/proof_transform.go`: `Refines`/`Supersedes`/`Contradicts` AORG delta commits, hashed zero-leakage $O(k + \log M)$ `ABoxPrefixSliceProof` (`EntityMapRootHex`) proving completeness for `\|> do fn:group_by(...)` aggregations and `!IDB` negations without leaking sibling entities, and static ban of IEEE-754 floats (`:float:*`, `fn:float:*`) and `fn:time:now`. |
 | **§§10–12, 17, 19 Delegation, Deontic SLAs, Header Time, `InstanceDAG` & Rotation** | BRC-93 attenuated capability chains (`VerifyDelegationChain`), SPV 80-byte PoW `HeaderTimeUnix * 1000` (`consensus_clock_ms/1` with `MedianTimePast` floor), bi-temporal `ValidFromMS`/`ValidToMS` + `sla_obligation/4` rules, standalone offline `VerifyInstanceDAGBundle` (CLI + server + WASM), and transition-pinned `RevocationSMTRoot` snapshots distinguishing routine rotation from compromise. |
@@ -35,9 +35,9 @@ flowchart TB
   subgraph L2["Layer 2 — Chain Port, Git Law Book DAG, Discovery & Hub (nektar-core/{chain,memrepo,backup,discovery,hub})"]
     CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · Sponsored Notarization Hub · NKTBAK02"]
   end
-  subgraph L1["Layer 1 — Pure Formal Core, Covenants & Wallet (internal/{reasoning,policy,render,spendpolicy,capmanifest}, nektar-core/{lattice,contracts,wallet,bstack,fabric})"]
-    COV["Rúnar Covenants (NektarAnchor, NektarRelayBounty; frozen NektarAutomaton; legacy DisclosureSale) · BRC-100 Wallet"]
-    GOV["Canonical Precompiled mangle-go · PolicyDAG v2 · CLKA v3 GGM KeyRing · Zero-Reflect Output Compiler (Zero net/http)"]
+  subgraph L1["Layer 1 — Pure Formal Core, Covenants & Wallet (internal/{reasoning,policy,render}, nektar-core/{lattice,contracts,wallet,bstack,fabric})"]
+    COV["Rúnar Covenants (NektarAnchor, NektarRelayBounty) · BRC-100 Wallet"]
+    GOV["Canonical Precompiled mangle-go · PolicyDAG v2 · CLKA v4 GGM KeyRing · Zero-Reflect Output Compiler (Zero net/http)"]
   end
   subgraph L0["Layer 0 — Foundational Primitives & Offline Verifier (nektar-core/{core,store,eventbus}, internal/verifycore)"]
     FND["DSHA256 · CanonicalAssertion · Per-Tier ABoxIndex · AdjudicationTransition · Single-Engine verifycore · SQLite WAL"]
@@ -88,8 +88,7 @@ sequenceDiagram
 ## 5. Rúnar Covenant State Machines (`contracts/src/*.runar.go`)
 
 - **`NektarAnchor` (Singleton Law Book Head UTXO):** Enforces `n + 1` sequence monotonicity, Metanet `R'`, `StateHash` ($Q_n$ bound to latest `AdjudicationTransition.PostStateRoot`), and `MmrRoot` across `Append` and `Rotate`.
-- **`NektarAutomaton` (On-Chain Merkle DFA, Paper §3):** Enforces deterministic transitions `(fromQ, eventHash, toQ) ∈ δ` via depth-8 double-SHA-256 Merkle inclusion proofs against `deltaRoot` and terminal halting `q ∈ F` against `finalRoot`. Fed cleanly by signed Nektar verdicts via `internal/automaton` and `internal/judge/automaton_adapter.go`.
-- **`DisclosureSale` *(legacy/retired)* & `NektarRelayBounty`:** Hash-preimage fair exchange (`DisclosureSale` retained only for reference after commercial `.zip` selling was retired in favor of Live Pay-Per-Answer `BRC-105` Oracles), and multi-hop LightBSV Hub relay bounties.
+- **`NektarRelayBounty`:** Multi-hop LightBSV Hub relay bounties *(retired off-thesis `NektarAutomaton` and commercial `.zip` `DisclosureSale` covenants were removed in favor of Live Pay-Per-Answer `BRC-105` Oracles & 3-Payer Community Pools)*.
 
 ## 6. Verification Gates
 

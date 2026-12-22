@@ -10,7 +10,7 @@ overlay hosts.
 - `internal/core/{cbor,hash,schema,spendguard}.go`
 - `internal/bstack/{registry,wire,wire_cbor,module,module_lookup,bbox_native,bstore_tier,chirp}.go`
 - `internal/memrepo/{objects,objects_cbor,capsule,capsule_codec,capsule_verify}.go`
-- `internal/contracts/{sale,covenant,artifacts/DisclosureSale.json}.go`
+- `nektar-core/contracts/{anchor,relay_bounty,rotation}.go` *(retired `sale.go` / `DisclosureSale.json` removed)*
 - `internal/hub/{hub,gasp_sync,http,overlay_store}.go`
 - `internal/market/{fast_journal,workflows*.go,broker_events.go}`
 
@@ -176,16 +176,15 @@ Every signature and hash commitment **MUST** use an explicit domain-separation t
 
 ---
 
-## 6. Sale Quote (`KeyedSaleOffer` v2) and Escrow Covenant
+## 6. Sale Quote (`KeyedSaleOffer` v2) and Escrow Covenant *(Retired — Historical Reference)*
 
-Canonical Go source: `internal/contracts/sale.go` and `internal/contracts/artifacts/DisclosureSale.json`.
+> **Removed in current pure-Go `nektar`:** Commercial `.zip` / `DisclosureSale` escrow selling was retired in favor of Live Pay-Per-Answer `BRC-105` Oracles & 3-Payer Anti-Poisoning Community Pools (`internal/verdictstore/{store_brc105,pool_quarantine}.go`). The legacy wire spec below is preserved for historical context only.
 
-- `KeyedSaleOffer` (`version >= 2` **REQUIRED**): carries `cfg` (`sellerPkh`, `price`, `hWrapped`, `refundAfter`, `maxFee`), `sellerPub`, `keyCommitment`, `saltHex` (4B), `ciphertextHex` (or `ciphertextSha256` when CHIRP-offloaded), `expiresAt`, `offerSig`, `artifact` (`{artifactId: "DisclosureSale", scriptHash}`), `direct`, and `payloadFormat` (`"nkt"`).
-- **Unified BRC-369 Fair Exchange Invariant:** `cfg.hWrapped` **MUST** equal `keyCommitment` (`keyed.Commitment(k)`).
+- Legacy `KeyedSaleOffer` (`version >= 2`): carried `cfg` (`sellerPkh`, `price`, `hWrapped`, `refundAfter`, `maxFee`), `sellerPub`, `keyCommitment`, `saltHex` (4B), `ciphertextHex` (or `ciphertextSha256` when CHIRP-offloaded), `expiresAt`, `offerSig`, `artifact` (removed escrow covenant), `direct`, and `payloadFormat` (`"nkt"`).
+- **Unified BRC-369 Fair Exchange Invariant:** `cfg.hWrapped` equaled `keyCommitment` (`keyed.Commitment(k)`).
 - **`OfferDigestV2`:** `DSHA256("nektar:sale-offer:v2" ‖ Field(sellerPkh) ‖ Field(hWrapped) ‖ u64le(price) ‖ u64le(refundAfter) ‖ u64le(maxFee) ‖ Field(buyerPub) ‖ Field(leaf) ‖ u64le(expiresAt) ‖ Field(keyCommit) ‖ Field(salt) ‖ Field(ctHash))` where `Field(b) = u32le(len(b)) ‖ b`.
-- **Covenant Pinning:** Buyers **MUST** refuse any quote whose `artifact.scriptHash` differs from the locally compiled `DisclosureSale` script hash.
-- **Direct Rail (`direct: true`):** Buyer pays BRC-29 P2PKH directly; no covenant refund path exists. Buyers **SHOULD** restrict direct rail to prices ≤ configured `ZeroConfMaxSats` / `directMaxSats`.
-- **Escrow Rail (`DisclosureSale`):** Buyer funds the deterministic Rúnar covenant script; Seller claims `price` by revealing BRC-369 scalar `k` on-chain (`Buy(k)`); Buyer reclaims after `refundAfter` via `Refund()` (supervised durably by `EscrowGuardianWorkflow`).
+- **Direct Rail (`direct: true`):** Buyer paid BRC-29 P2PKH directly; no covenant refund path existed.
+- **Retired Escrow Rail:** Buyer previously funded the removed Rúnar escrow covenant script; Seller claimed `price` by revealing BRC-369 scalar `k` on-chain (`Buy(k)`).
 
 ---
 

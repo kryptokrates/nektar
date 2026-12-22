@@ -102,7 +102,7 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 | `commit_rule` | `judge` (default) | Commit stratified Horn clauses or v2 `PolicyDAG` rules with L0 prohibition monotonicity checks. |
 | `adjudicate` | `judge` (default) | Run pure keyless CLKA/GGM Immune System adjudication emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
 | `verify` | `judge` (default) | Verify standalone `.receipt.json` `AuditBundle`s, `nektarr1.*` tokens, or signed `.zip` Law Books offline. |
-| `ledger` | `judge` (default) | Inspect Law Book roots, `AdjudicationTransition` chains, GGM `KeyRing`s, `.zip` export, and L1 `NektarAutomaton` covenants. |
+| `ledger` | `judge` (default) | Inspect Law Book roots, `AdjudicationTransition` chains, GGM `KeyRing`s, and `.zip` audit export. |
 | `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Formal Store. |
 
 > **Encrypted Markdown memory:** For free-form Markdown memory (`remember`, `recall`, `groundedAnswer`, Git-versioned notes), install the companion [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) daemon (`:18422`). For the Hermes unified Brain + `pre_tool_call` Immune System gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).

@@ -18,7 +18,7 @@ Output per site: `[<owner-repo>] <site> keeps breaking because <missing abstract
 | --- | --- | --- |
 | Extract shared contract | Same rule/DTO/client implemented in `nektar` and `nektar-memory` | Promote minimal pure-Go contract to `nektar-core` (keeping `mangle-go`/`goldmark` out); thin callers |
 | Delete legacy twin / ghost | Retired-era shim, stale `.golangci.yml` rule, or duplicate engine | Remove ghost rule/path and lock absence in `arch_test.go` or `ci.yml` |
-| Atomic Reserve/Commit | Spend/payment/UTXO TOCTOU or post-broadcast rollback | `SpendGuard.Reserve`/commit, BRC-181 reservation ledger, durable pre-broadcast persist |
+| Atomic Reserve/Commit | Spend/payment/UTXO TOCTOU or post-broadcast rollback | `SpendGuard.Reserve`/commit (kill-switch before `overrideGuard`), durable pre-broadcast persist |
 | Fail-closed boundary | Swallowed errors, unverified proofs, or permissive config fallback | Latch error state, reject malformed `PresentationPlan`/`queryFacts`/SPV, fail-closed checksums |
 | Kernel lock & awaited drain | TOCTOU PID locks, unawaited `Shutdown`, orphan `nektar-memory` | `Flock`/`LockFileEx`, `detectDaemon` routing, ordered shutdown + `wg.Wait()` / `goleak` |
 | Fitness gate (`S2`) | Unenforced invariant or 3-repo CI asymmetry | Add Go AST check (`arch_test.go`), `TestMetricsAlertsParity`, WASM fence, or align all 3 `ci.yml` + `.golangci.yml` |

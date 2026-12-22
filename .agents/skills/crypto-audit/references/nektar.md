@@ -1,43 +1,43 @@
-# Nektar v0.1 Cryptographic Surface & Calibration
+# Nektar Multi-Repo Cryptographic Surface & Calibration
 
-Load this reference when running `crypto-audit` on `github.com/kryptokrates/nektar`.
-It maps every cryptographic package, covenant, test vector, and project-specific
-invariant so audits target real trust boundaries instead of generic checklists.
+Load this reference when running `crypto-audit` on `nektar` + `../nektar-core` + `../nektar-memory`.
+It maps every **active** cryptographic package, covenant, and project-specific
+invariant so audits target real trust boundaries instead of deleted/pre-split paths.
 
 ---
 
 ## 1. Cryptographic Surface Map
 
-### A. Rúnar BSV Covenants & ZK Contracts (`contracts/src/*.runar.go` + `contracts/cmd/compile` + `internal/contracts/artifacts/*.json`)
+### A. Live Rúnar BSV Covenants (`nektar/contracts/src/*.runar.go` + `../nektar-core/contracts/artifacts/*.json`)
 
 | File | Cryptographic Role | Primary Rules to Walk |
 | --- | --- | --- |
-| `contracts/src/NektarGrothClaim.runar.go` | Gear 2 BN254 Groth16 L1 verifier (`SettleValid` via `AssertGroth16WitnessAssistedWithMSM`, emits `ClaimVerdict`; `Refund`) | `zk/unpinned-vk-or-stage`, `zk/statement-binding-gap`, `script/length-prefix-overflow`, `script/unbounded-fee-or-underflow` |
-| `contracts/src/DisclosureSale.runar.go` | Atomic payment-for-disclosure escrow (`Buy`, `BuyGated`, `Refund`) | `crypto/fair-exchange-mismatch`, `script/length-prefix-overflow` *(custom varint)*, `script/locktime-sequence-bypass`, `script/unbounded-fee-or-underflow` |
-| `contracts/src/NektarAnchor.runar.go` | Stateful anchor covenant (`Append`, `Rotate`, `WitnessSettle`) | `script/unpinned-cospend`, `hash/missing-domain-tag` (`TagRprime`), `script/length-prefix-overflow` |
-| `contracts/src/ClaimVerdict.runar.go` | Settled verdict consumer gate (`Authorize` co-spent with `DisclosureSale.BuyGated`) | `script/unpinned-cospend`, `script/unbounded-fee-or-underflow` |
-| `contracts/src/NektarCheckpointBond.runar.go`, `NektarAgentVault.runar.go` | Checkpoint bond & agent vault covenants | `script/unpinned-cospend`, `script/locktime-sequence-bypass`, `script/unbounded-fee-or-underflow`, auth checks |
+| `nektar/contracts/src/NektarAnchor.runar.go` | Stateful anchor covenant (`Append`, `Rotate`, `WitnessSettle`) | `script/unpinned-cospend`, `hash/missing-domain-tag` (`TagRprime`), `script/length-prefix-overflow` |
+| `nektar/contracts/src/NektarRelayBounty.runar.go` | Relay bounty settlement covenant | `script/unpinned-cospend`, `script/locktime-sequence-bypass`, `script/unbounded-fee-or-underflow`, auth checks |
 
-### B. Pure-Go Cryptographic Packages (`internal/*`)
+*(Removed off-thesis/retired covenants — do not expect on disk: `DisclosureSale.runar.go`, `NektarAgentVault.runar.go`, `ClaimVerdict.runar.go`, `NektarGrothClaim.runar.go`, `NektarCheckpointBond.runar.go`, `contracts/sale.go`, `internal/zk/`.)*
+
+### B. Pure-Go Cryptographic Packages (`../nektar-core/*` and `nektar/internal/*`)
 
 | File | Cryptographic Role | Primary Rules to Walk |
 | --- | --- | --- |
-| `internal/core/hash.go` | `SHA256`, `DSHA256`, `Hash160`, domain tags (`TagLeaf`, `TagRPrime`, `TagAnchorTag`, etc.), `EqualBytes`, `ChainRp` | `hash/missing-domain-tag`, `TagRPrime` vs `TagAnchorTag` consistency, `ct/variable-time-secret-cmp` (verify `EqualBytes` is never used on secrets) |
-| `internal/core/merkle.go` | Odd-self-pairing double-SHA-256 Merkle tree (`BuildTree`, `ComputeMerkleProof`, `ReconstructRoot`, `VerifyProof`) | `hash/merkle-second-preimage` (CVE-2012-2459 odd-leaf duplication, height/size enforcement) |
-| `internal/core/schema.go` | Fragment & Provenance binary framing (`Field`, `ProvenanceDigest`, `ComputeHDP`, `ComputeLeaf`) | `hash/unframed-concat` (compare `ProvenanceDigest` using `Field(data)` vs `ComputeHDP` raw `data`), integer overflow in `takeField` (`uint32` -> `int` on 32-bit/signed wrap) |
-| `internal/core/canonical.go` | `CanonicalJSON`, `HashOf` | `hash/non-canonical-json` (HTML escaping, float/number canonicality vs RFC 8785) |
-| `internal/bstack/bbox_crypto.go` | E2E Bbox sealing (`SealBboxBody`, `OpenBboxBody`, `deriveBboxAEADKey`, `BboxAAD`) | `crypto/adhoc-kdf`, `crypto/aad-ambiguity`, `key/missing-point-validation`, `key/unzeroed-secret` |
-| `internal/bstack/vault.go` | BRC-369 `bcommon/keyed` segment sealing + `BorgGroup` epoch keys & revocation | `crypto/epoch-secrecy-gap` (forward secrecy on revoke, backward access on `AddMember`, key-at-rest wrapping in `GroupPersistence`), `crypto/nonce-reuse-or-short-salt` (4-byte `SaltLen`) |
-| `internal/bstack/wire.go` | Canonical CBOR `nkt1` records + `SignArtifact`/`VerifyArtifact` (ECDSA secp256k1 DER) | `sig/cross-type-replay` (domain separation across `WantAd`/`OfferAd`/`AnnounceAd`), `sig/malleable-der-or-high-s` |
-| `internal/bstack/chirp.go`, `module.go` | BRC-167 CHIRP content-addressed packs & 16-lane overlay validation | `hash/missing-domain-tag`, integrity verification before storage/serve |
-| `internal/contracts/anchor.go` | Embedded Rúnar artifact loader, `EncodeAnchorLockingScript`/`DecodeNektarAnchor`, offline SPV `VerifyFragment` & `VerifyFragmentStructural` | Artifact parity (`contracts/artifacts/` vs `internal/contracts/artifacts/`), `VerifyFragmentStructural` never reachable on live networks, `TagRPrime` vs `TagAnchorTag` |
-| `internal/contracts/sale.go` | `CreateKeyedSaleOffer`, `VerifySaleOffer`, `ClaimKeyedSale`, `OfferDigest` | `crypto/fair-exchange-mismatch` (`hWrapped` vs `KeyCommitment`), `hash/unframed-concat` in `OfferDigest`, `key/unzeroed-secret` (`contentKey`), `sig/malleable-der-or-high-s` |
-| `internal/reasoning/grounding.go` | `Receipt`, `ReceiptHash`, `ReceiptToken`, §16 `MakeDelegation`/`VerifyDelegations`, `AORGraph` `vertexHash` & edge hashes | `hash/unframed-concat` (`MakeDelegation`), `hash/delimiter-collision` (`vertexHash`, edge hash), `sig/unsigned-commitment` (`Receipt`) |
-| `internal/policy/cedar.go` | Cedar policy `Canonicalize` hash, `MakeReceipt`, `ProveLevelIsolation` | `hash/delimiter-collision` (`DecisionReceipt.Request`), `sig/unsigned-commitment`, bounded isolation probe completeness |
-| `internal/wallet/identity.go`, `engine.go`, `desktop_bridge.go` | Root key / WIF `identity.json`, BRC-43 key derivation, embedded vs client wallet custody | `key/plaintext-at-rest`, `key/unzeroed-secret`, Windows ACLs, loopback client boundary |
-| `internal/server/auth_tokens.go`, `oauth.go`, `http.go`, `security_helpers.go` | Auto-generated HTTP/operator tokens, OAuth 2.1 + PKCE S256, CSRF tokens, BRC-105 / HTTP 402 paywall | `key/unchecked-rng` (`_, _ = rand.Read(...)`), `ct/variable-time-secret-cmp` (bearer token map lookup & header comparison), BRC-105 payment claim verification |
-
-| `internal/zk/` (`poseidon2`, `aead`, `clearance`, `circuits`, `ceremony`) | Pure-Go `consensys/gnark` BN254 + Poseidon2 Two-Gear ZK (Gear 1 PLONK + Gear 2 5-input Groth16 + Phase-2 MPC ceremony) | `zk/unpinned-vk-or-stage`, `zk/statement-binding-gap`, `zk/non-canonical-field-element`, soundness & dev-VK mainnet refusal |
+| `nektar-core/core/hash.go` | `SHA256`, `DSHA256`, `Hash160`, domain tags (`TagLeaf`, `TagRPrime`, `TagAnchorTag`, etc.), `EqualBytes`, `ChainRp` | `hash/missing-domain-tag`, `TagRPrime` vs `TagAnchorTag` consistency, `ct/variable-time-secret-cmp` (verify `EqualBytes` is never used on secrets) |
+| `nektar-core/core/merkle.go` | Odd-self-pairing double-SHA-256 Merkle tree (`BuildTree`, `ComputeMerkleProof`, `ReconstructRoot`, `VerifyProof`) | `hash/merkle-second-preimage` (CVE-2012-2459 odd-leaf duplication, height/size enforcement) |
+| `nektar-core/core/schema.go` | Fragment & Provenance binary framing (`Field`, `ProvenanceDigest`, `ComputeHDP`, `ComputeLeaf`) | `hash/unframed-concat`, integer overflow in `takeField` (`uint32` -> `int` on 32-bit/signed wrap) |
+| `nektar-core/core/canonical.go` | `CanonicalJSON`, `HashOf` | `hash/non-canonical-json` (HTML escaping, float/number canonicality vs RFC 8785) |
+| `nektar-core/lattice/{ggm_epoch,keyring,keyring_manifest,lattice}.go` | **`SchemeV4GGM` (`clka-ggm-brc369-v4`)** GGM binary-HKDF epoch keys (`SealFragmentGGM`, `OpenWithKeyRing`, `AllowOwnerVaultInternal`, `ExpiresAt`; legacy `SchemeV3` decode) | `crypto/epoch-secrecy-gap`, `key/unzeroed-secret`, epoch/domain/zone scoping, keyless `KeyRing` isolation |
+| `nektar-core/bstack/{bbox_native,bbox_relay_bounty}.go` | E2E Bbox sealing & relay bounty envelopes | `crypto/adhoc-kdf`, `crypto/aad-ambiguity`, `key/missing-point-validation`, `key/unzeroed-secret` |
+| `nektar-core/bstack/{vault,vault_borg,bsecret_vault,borg_epoch_guard}.go` | BRC-369 `bcommon/keyed` segment sealing + `BorgGroup` epoch keys & revocation | `crypto/epoch-secrecy-gap` (forward secrecy on revoke, backward access on `AddMember`, key-at-rest wrapping), `crypto/nonce-reuse-or-short-salt` |
+| `nektar-core/bstack/{wire,wire_cbor}.go` | Canonical CBOR `nkt1` records + `SignArtifact`/`VerifyArtifact` (ECDSA secp256k1 DER) | `sig/cross-type-replay`, `sig/malleable-der-or-high-s` |
+| `nektar-core/bstack/{chirp,module}.go` | BRC-167 CHIRP content-addressed packs & 16-lane overlay validation | `hash/missing-domain-tag`, integrity verification before storage/serve |
+| `nektar-core/p2pgasp/{brc103_transport,gasp_peer,mesh}.go` | BRC-103 peer auth & `EpochKey` Proof-of-Possession | `sig/cross-type-replay`, peer auth bypass, unauthenticated epoch key substitution |
+| `nektar-core/contracts/{anchor,relay_bounty,rotation}.go` | Embedded Rúnar artifact loader, `EncodeAnchorLockingScript`/`DecodeNektarAnchor`, offline SPV `VerifyFragment` & `VerifyFragmentStructural` | Artifact parity, `VerifyFragmentStructural` never reachable on live networks, `TagRPrime` vs `TagAnchorTag` |
+| `nektar-core/wallet/{identity,agent_identity,engine,desktop_bridge}.go` | Root key / WIF `identity.json`, BRC-43 key derivation, embedded vs client wallet custody | `key/plaintext-at-rest`, `key/unzeroed-secret`, Windows ACLs, loopback client boundary |
+| `nektar/internal/reasoning/grounding.go` | `Receipt`, `ReceiptHash`, `ReceiptToken`, §16 `MakeDelegation`/`VerifyDelegations`, `AORGraph` hashes | `hash/unframed-concat`, `hash/delimiter-collision`, `sig/unsigned-commitment` |
+| `nektar/internal/policy/{dag,dag_compile,conflict}.go` | Canonical `mangle-go` `PolicyDAG` compilation, monotonicity & forbid-omission checks | `hash/delimiter-collision`, `sig/unsigned-commitment`, base `Public`-zone prohibition isolation |
+| `nektar/internal/verifycore/{adjudication_verify,audit_bundle_verify,lawbook_zip_verify,probity_verify}.go` | Offline & `verifycore.wasm` verifier (`PROVEN` non-empty canonical derivation equality, `.zip` replay) | `sig/unsigned-commitment`, empty-list bypass (`len(Derivations) == 0`), WASM/native differential parity |
+| `nektar/internal/verdictstore/{store,store_brc105,pool_quarantine}.go` | `BRC-105` HTTP 402 Live Oracle checkout token binding & 3-Payer Anti-Poisoning Community Pool | Payment-to-query/checkout replay binding, pool quarantine overwrite guards |
+| `nektar/internal/server/{auth_tokens,http_auth,http_auth_brc105,oauth,http_security_trust,security_helpers}.go` | Auto-generated HTTP/operator tokens, OAuth 2.1 + PKCE S256, CSRF, `withAuth`, BRC-105 paywall | `key/unchecked-rng`, `ct/variable-time-secret-cmp`, missing `withAuth` on sync/wallet/key endpoints, empty `Principal{}` privilege escalation |
 
 ---
 

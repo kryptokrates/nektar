@@ -69,7 +69,7 @@ object:
       "id": "cand-01",
       "rule": "zk/fiat-shamir-incomplete",
       "severity": "BLOCKER | HIGH | MED | LOW",
-      "where": "contracts/src/NektarAutomatonZk.runar.ts:51",
+      "where": "nektar/contracts/src/NektarAnchor.runar.go:42",
       "invariant": "Challenge must bind every transition input authorized by the proof",
       "evidence": "quoted code lines",
       "attack": "concrete forgery, front-run, collision, or leak scenario",
@@ -120,6 +120,6 @@ Only for `confirmed` findings (never for `rejected` ones), the parent loads
    refutation finishes.
 3. Passing Stage 2 auditor prose directly into the final report without Stage 3
    refutation.
-4. Dropping `cross_domain_notes` between auditors (e.g., `sale.go` <->
-   `DisclosureSale.runar.ts` spans Go and Rúnar and MUST be evaluated across
+4. Dropping `cross_domain_notes` between auditors (e.g., `nektar-core/contracts/relay_bounty.go` <->
+   `nektar/contracts/src/NektarRelayBounty.runar.go` spans Go and Rúnar and MUST be evaluated across
    both sides together).

@@ -14,7 +14,7 @@
 
 ## 2. Build, WASM Parity & CI Gates
 
-- **Build & test:** `CGO_ENABLED=0 go build -o nektar ./cmd/nektar` · `go vet ./...` · `go test -race ./...`
+- **Build & test:** `CGO_ENABLED=0 go build -o nektar ./cmd/nektar` · `go vet ./...` · `go test -race ./...` *(Linux/CI `CGO_ENABLED=1`; Windows zero-CGO: `go test -count=1 ./...`)*
 - **Fitness & lint gates:** `go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .` · `golangci-lint run --new-from-rev=origin/master ./...` (`0` new issues; production files `<= 750` LOC)
 - **Standalone CI parity:** Always verify with **`GOWORK=off`** before tagging/pushing so `../go.work` never masks unreleased `nektar-core` drift.
 - **WASM verifier parity (when touching `reasoning`, `policy`, `render`, or `verifycore`):**

@@ -51,10 +51,6 @@ const NEKTAR_TIERS = {
     'nektar:internal/reasoning',
     'nektar:internal/policy',
     'nektar:internal/verifycore',
-    'nektar:internal/spendpolicy',
-    'nektar:internal/vault',
-    'nektar:internal/automaton',
-    'nektar:internal/capmanifest',
     'nektar:internal/shellcanon',
     'nektar:internal/render',
     'nektar:contracts',
@@ -106,20 +102,20 @@ const NEKTAR_TIERS = {
 // - CORE_WEDGE: Pillars 1+2 (Shared Brain + Immune System across daytime IDEs & 24/7 assistants)
 // - CONTINUITY_TEAM: Pillar 3 (Scoped Handoff Keys / KeyRing)
 // - CREATOR_EXPANSION: Pillar 4 (Optional BSV Live Oracles & 3-Payer Community Pools)
-// - FROZEN_OFF_THESIS: Frozen autonomous crypto-banking surface (deprioritized unless churned!)
+// - BANNED_OFF_THESIS: Deleted autonomous crypto-banking packages (TestArchNoOffThesisPackagesReintroduced; flag immediately if recreated!)
 const NEKTAR_THESIS_ROLES = {
-  FROZEN_OFF_THESIS: new Set([
+  BANNED_OFF_THESIS: new Set([
     'nektar:internal/vault',
     'nektar:internal/spendpolicy',
     'nektar:internal/capmanifest',
     'nektar:internal/automaton',
-    'nektar:contracts',
-    'nektar:contracts/src',
   ]),
   CREATOR_EXPANSION: new Set([
     'nektar:internal/verdictstore',
     'nektar:internal/offers',
     'nektar:pkg/proofgate',
+    'nektar:contracts',
+    'nektar:contracts/src',
     'nektar:examples/community-md-pool',
     'nektar-core:wallet',
     'nektar-core:guard',
@@ -169,11 +165,11 @@ const NEKTAR_THESIS_ROLES = {
 
 function classifyThesisRole(repoName, pkgPath, specTier, hasRecentChurn) {
   const key = `${repoName}:${pkgPath}`;
-  if (NEKTAR_THESIS_ROLES.FROZEN_OFF_THESIS.has(key)) {
-    // Routine drills skip frozen packages, but any fresh churn flags UNAUTHORIZED_CREEP priority!
+  if (NEKTAR_THESIS_ROLES.BANNED_OFF_THESIS.has(key)) {
+    // Deleted packages locked out by TestArchNoOffThesisPackagesReintroduced; any reappearance flags UNAUTHORIZED_CREEP!
     return {
-      role: 'FROZEN_OFF_THESIS',
-      multiplier: hasRecentChurn ? 1.15 : 0.35,
+      role: 'BANNED_OFF_THESIS',
+      multiplier: hasRecentChurn ? 1.5 : 0.35,
     };
   }
   if (specTier === 'expansion' || NEKTAR_THESIS_ROLES.CREATOR_EXPANSION.has(key)) {
@@ -784,7 +780,7 @@ function computeHotspots(repos, ledger, opts) {
       }
 
       let postFreezeCreep = ledgerStatus === 'DRIFTED';
-      if (!postFreezeCreep && NEKTAR_THESIS_ROLES.FROZEN_OFF_THESIS.has(ledgerKey)) {
+      if (!postFreezeCreep && NEKTAR_THESIS_ROLES.BANNED_OFF_THESIS.has(ledgerKey)) {
         const committedAfterFreeze = freezeEpochTs > 0 && (churn.lastTs || 0) > freezeEpochTs;
         const dirtyFrozenTree = runGit(repo.dir, ['status', '--porcelain', '--', pkgPath]).length > 0;
         postFreezeCreep = committedAfterFreeze || dirtyFrozenTree;

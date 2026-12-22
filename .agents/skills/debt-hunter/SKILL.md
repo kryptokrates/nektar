@@ -13,7 +13,7 @@ description: >
 Built specifically for repositories that have survived **multiple major migrations**
 (e.g., TypeScript → pure Go, external sidecars → single-SQLite WAL, embedded web UI →
 100% headless JSON/MCP daemon, monolithic packages → `nektar-core` + `internal/judge` +
-`internal/{automaton,vault,offers}`).
+`internal/offers`; deleted off-thesis `internal/{vault,spendpolicy,capmanifest,automaton}`).
 
 Your job is to find **measured, verifiable technical debt** and produce a ranked
 **Delete / Consolidate / Modernize Ledger** — never speculative style nits and
@@ -29,6 +29,7 @@ never blind deletions.
    - Zero production callers (`git grep` excluding `*_test.go`)
    - Zero dynamic/string bindings (MCP tool/prompt names, HTTP routes, JSON/CBOR tags, Mangle `PolicyDAG` actions, `//go:embed`)
    - Cross-package `*_test.go` usage explicitly classified (`0 test callers` → `SAFE-DELETE`, `test-only callers` → `TEST-FOSSIL` requiring test migration/pruning)
+   - **Never trust a whole-file `0`-caller report blindly:** inspect `*_test.go`, `holistic_*`, and live route/helper callers, and **extract live helpers before deleting** (e.g., `populateAuditExecutionTraces` and `RevokeBorgMemberAndRotateEpoch`).
 3. **Never touch cryptographic, custody, or wire-compatibility invariants** without
    flagging them as `HIGH-RISK` (e.g., CBOR odd extension keys, legacy anchor v3
    decoders, BRC-42/BRC-29/BRC-369 derivation paths, `SpendGuard` fail-closed caps).
@@ -47,6 +48,9 @@ go run golang.org/x/tools/cmd/deadcode@latest -test ./cmd/nektar
 
 # Unexported unused symbols, dead params, and redundant conversions
 golangci-lint run --disable-all -E unused,unparam,ineffassign,unconvert ./...
+
+# Untracked scratch Go files (e.g., out/ or scripts/) missing `//go:build ignore` that break `go test ./...`
+git ls-files --others --exclude-standard -- '*.go'
 ```
 Classify every flagged symbol into:
 - **True dead code (`SAFE-DELETE`)**: 0 prod callers, 0 test callers, 0 dynamic registrations.
@@ -57,7 +61,7 @@ Classify every flagged symbol into:
 Search for leftover code, adapters, comments, scripts, and CI steps from retired eras:
 ```bash
 # Retired stack ghosts
-git grep -n -i -E 'restate|awakeable|risc.?zero|circom|snarkjs|bulletproof|flatindex|packages/automaton|\.runar\.ts' -- cmd/ internal/ docs/ deploy/ scripts/ .github/
+git grep -n -i -E 'restate|awakeable|risc.?zero|circom|snarkjs|bulletproof|flatindex|packages/automaton|\.runar\.ts|DisclosureSale|NektarAutomaton|NektarAgentVault|brc181_escalate|spend_vault|capmanifest|spendpolicy|site/verify|buyCapsule|sellCapsule|CompleteOrderAndUnlock' -- cmd/ internal/ docs/ deploy/ scripts/ .github/
 
 # Dual-path feature flags / legacy fallbacks / TODO-remove markers
 git grep -n -i -E 'legacy|deprecated|compat|fallback|TODO.*remove|FIXME|HACK|XXX' -- cmd/ internal/

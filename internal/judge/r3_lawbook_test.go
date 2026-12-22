@@ -136,4 +136,51 @@ func TestR3LawBookStrictTypedFactsSchemaGateAndZeroTOCTOU(t *testing.T) {
 	if err != nil || !rep.Entailed || rep.Verdict != "PROVEN" {
 		t.Fatalf("expected offline replay to prove favourite_phone(Alice, iPhone 17), got %+v err=%v", rep, err)
 	}
+
+	// 6. Scoped KeyRing export MUST omit node-global PolicyDAG rules; owner export MUST drop rules scoped to other shards.
+	if _, err := svc.CommitPolicy(ctx, CommitPolicyInput{
+		Name:  "default",
+		Merge: true,
+		Rules: []string{
+			`forbid(P, "read", R) :- principal(P, _, _), resource(R, _, _, _), resource_shard(R, "hr-secrets").`,
+			`forbid(P, "read", R) :- principal(P, _, _), resource(R, _, _, _), resource_shard(R, "compliance").`,
+			`forbid("internal-cfo", "write", R) :- principal("internal-cfo", _, _), resource(R, _, _, _).`,
+		},
+	}); err != nil {
+		t.Fatalf("CommitPolicy: %v", err)
+	}
+	ownerZip, ownerMan, err := svc.ExportLawBookZip(ctx, "compliance", nil)
+	if err != nil {
+		t.Fatalf("owner ExportLawBookZip: %v", err)
+	}
+	ownerVer, err := verifycore.VerifyLawBookZip(ownerZip, pubHex)
+	if err != nil || !ownerVer.OK {
+		t.Fatalf("owner VerifyLawBookZip: %v", err)
+	}
+	joinedOwnerPol := strings.Join(ownerVer.PolicyRules, "\n")
+	if strings.Contains(joinedOwnerPol, "hr-secrets") {
+		t.Fatalf("SECURITY FAILURE: owner export of compliance leaked hr-secrets policy rule: %s", joinedOwnerPol)
+	}
+	if !strings.Contains(joinedOwnerPol, "compliance") {
+		t.Fatalf("expected owner export to retain compliance-scoped rule, got: %s", joinedOwnerPol)
+	}
+	if ownerMan.PolicyRuleCount != len(ownerVer.PolicyRules) {
+		t.Fatalf("manifest PolicyRuleCount mismatch: %d != %d", ownerMan.PolicyRuleCount, len(ownerVer.PolicyRules))
+	}
+
+	buyerKR, err := svc.IssueOwnerKeyRing(ctx, "compliance", 1, 0, []int{0, 25}, nil)
+	if err != nil {
+		t.Fatalf("IssueOwnerKeyRing: %v", err)
+	}
+	scopedZip, scopedMan, err := svc.ExportLawBookZip(ctx, "compliance", buyerKR)
+	if err != nil {
+		t.Fatalf("scoped ExportLawBookZip: %v", err)
+	}
+	if scopedMan.PolicyRuleCount != 0 || scopedMan.PolicyRoot != "" {
+		t.Fatalf("SECURITY FAILURE: scoped KeyRing export leaked PolicyDAG metadata: %+v", scopedMan)
+	}
+	scopedVer, err := verifycore.VerifyLawBookZip(scopedZip, pubHex)
+	if err != nil || !scopedVer.OK || len(scopedVer.PolicyRules) != 0 {
+		t.Fatalf("SECURITY FAILURE: scoped KeyRing export must carry 0 policy rules, ver=%+v err=%v", scopedVer, err)
+	}
 }

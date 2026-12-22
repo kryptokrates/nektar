@@ -29,7 +29,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	if sh == "" {
 		sh = "default"
 	}
-	if auth, ok := CallerAuthFromContext(ctx); ok && isDelegatedBRC104Agent(auth) {
+	if auth, ok := CallerAuthFromContext(ctx); ok && isNonOperatorCaller(auth) {
 		if act != "instance_dag" && act != "schema" {
 			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: ledger action=%q requires operator authentication", act)
 		}

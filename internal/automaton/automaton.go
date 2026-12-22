@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bsv-blockchain/go-sdk/script"
@@ -66,6 +67,7 @@ type Record struct {
 	TxID             string         `json:"txid,omitempty"`
 	Vout             uint32         `json:"vout"`
 	BeefHex          string         `json:"beefHex,omitempty"`
+	PendingStep      *PendingStep   `json:"pendingStep,omitempty"`
 	Steps            []StepSnapshot `json:"steps,omitempty"`
 	UpdatedAt        int64          `json:"updatedAt"`
 }
@@ -89,14 +91,43 @@ type StepSnapshot struct {
 	Timestamp        int64  `json:"timestamp"`
 }
 
+// PendingStep records an in-flight L1 NektarAutomaton transition before Broadcast completes,
+// preventing silent covenant divergence on process crash.
+type PendingStep struct {
+	StepNumber   uint64 `json:"stepNumber"`
+	FromLabel    string `json:"fromLabel"`
+	Symbol       string `json:"symbol"`
+	ToLabel      string `json:"toLabel"`
+	TransitionID string `json:"transitionId"`
+	TxID         string `json:"txid,omitempty"`
+	StartedAt    int64  `json:"startedAt"`
+}
+
 // Manager manages L1 NektarAutomaton covenant lifecycles (Deploy, Step, Halt, Get, List).
 type Manager struct {
-	base *memengine.Service
+	base  *memengine.Service
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
 }
 
 // New constructs a Manager backed by the shared memengine substrate.
 func New(base *memengine.Service) *Manager {
 	return &Manager{base: base}
+}
+
+func (m *Manager) lockAutomaton(id string) func() {
+	m.mu.Lock()
+	if m.locks == nil {
+		m.locks = make(map[string]*sync.Mutex)
+	}
+	mu, ok := m.locks[id]
+	if !ok {
+		mu = &sync.Mutex{}
+		m.locks[id] = mu
+	}
+	m.mu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 // HashStateLabel deterministically maps a named state (e.g. "PENDING", "APPROVED", "SETTLED") to 32 bytes.
@@ -118,6 +149,11 @@ func (m *Manager) Deploy(ctx context.Context, in DeployInput) (*Record, error) {
 	id := strings.TrimSpace(in.ID)
 	if id == "" {
 		return nil, errors.New("automaton: id is required")
+	}
+	unlock := m.lockAutomaton(id)
+	defer unlock()
+	if existing, gErr := m.Get(id); gErr == nil && existing != nil {
+		return nil, fmt.Errorf("automaton: %q already exists (refusing to overwrite active covenant)", id)
 	}
 	if strings.TrimSpace(in.InitialState) == "" || len(in.Rules) == 0 || len(in.FinalStates) == 0 {
 		return nil, errors.New("automaton: requires initialState, at least one rule, and at least one finalState")
@@ -265,7 +301,13 @@ func (m *Manager) Get(id string) (*Record, error) {
 // proves delta(q_{i-1}, sigma_i) = q_i in DeltaRoot, advances HistoryRoot and the Rúnar locking script,
 // and persists the updated state atomically.
 func (m *Manager) StepWithVerdict(ctx context.Context, in StepInput) (*Record, error) {
-	rec, err := m.Get(in.ID)
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		return nil, errors.New("automaton: id is required")
+	}
+	unlock := m.lockAutomaton(id)
+	defer unlock()
+	rec, err := m.Get(id)
 	if err != nil {
 		return nil, err
 	}
@@ -274,6 +316,19 @@ func (m *Manager) StepWithVerdict(ctx context.Context, in StepInput) (*Record, e
 	}
 	if in.Transition.Verdict != core.VerdictProven && in.Transition.Verdict != core.VerdictDenied {
 		return nil, fmt.Errorf("automaton: step requires PROVEN or DENIED verdict (got %q)", in.Transition.Verdict)
+	}
+	// Enforce shard binding when the automaton is scoped to a shard.
+	if rec.Shard != "" && !strings.EqualFold(strings.TrimSpace(in.Transition.Shard), strings.TrimSpace(rec.Shard)) {
+		return nil, fmt.Errorf("automaton: transition shard %q mismatches automaton shard %q", in.Transition.Shard, rec.Shard)
+	}
+	// Reject replayed Transition.IDs.
+	txTransID := strings.TrimSpace(in.Transition.ID)
+	if txTransID != "" {
+		for _, prev := range rec.Steps {
+			if prev.TransitionID != "" && prev.TransitionID == txTransID {
+				return nil, fmt.Errorf("automaton: transition ID %q was already consumed at step #%d", txTransID, prev.StepNumber)
+			}
+		}
 	}
 	port := m.base.Chain()
 	signPub, err := port.SigningPubKey(ctx)
@@ -285,8 +340,20 @@ func (m *Manager) StepWithVerdict(ctx context.Context, in StepInput) (*Record, e
 	}
 
 	sym := strings.TrimSpace(in.Symbol)
-	if !strings.HasPrefix(sym, string(in.Transition.Verdict)+":") {
-		return nil, fmt.Errorf("automaton: symbol %q must carry verdict prefix %q", sym, string(in.Transition.Verdict)+":")
+	verdictPrefix := string(in.Transition.Verdict) + ":"
+	if !strings.HasPrefix(sym, verdictPrefix) {
+		return nil, fmt.Errorf("automaton: symbol %q must carry verdict prefix %q", sym, verdictPrefix)
+	}
+	// Bind QueryAtom predicate to the symbol predicate (e.g. "PROVEN:can_release" <-> "can_release(...)").
+	symPred := strings.TrimSpace(strings.TrimPrefix(sym, verdictPrefix))
+	if qa := strings.TrimSpace(in.Transition.QueryAtom); qa != "" && symPred != "" {
+		qaPred := qa
+		if idx := strings.IndexByte(qa, '('); idx > 0 {
+			qaPred = qa[:idx]
+		}
+		if !strings.EqualFold(strings.TrimSpace(qaPred), symPred) {
+			return nil, fmt.Errorf("automaton: transition query predicate %q mismatches symbol predicate %q", qaPred, symPred)
+		}
 	}
 	ruleIdx := -1
 	for i, r := range rec.Rules {
@@ -367,6 +434,19 @@ func (m *Manager) StepWithVerdict(ctx context.Context, in StepInput) (*Record, e
 		if cErr != nil {
 			return nil, fmt.Errorf("automaton: NektarAutomaton.Step L1 build (%s): %w", rec.ID, cErr)
 		}
+		// Persist write-ahead pending step BEFORE broadcasting L1 tx.
+		rec.PendingStep = &PendingStep{
+			StepNumber:   nextState.StepCount,
+			FromLabel:    rule.FromState,
+			Symbol:       rule.Symbol,
+			ToLabel:      rule.ToState,
+			TransitionID: in.Transition.ID,
+			TxID:         cRes.Tx.TxID().String(),
+			StartedAt:    time.Now().Unix(),
+		}
+		if err := m.base.DB().SetJSON("automaton:"+rec.ID, rec); err != nil {
+			return nil, fmt.Errorf("automaton: persist pending step journal (%s): %w", rec.ID, err)
+		}
 		stepTxID, err = port.Broadcast(ctx, cRes.Tx, cRes.FeeSats, cRes.SpendSats)
 		if err != nil {
 			return nil, fmt.Errorf("automaton: NektarAutomaton.Step L1 broadcast (%s): %w", rec.ID, err)
@@ -382,6 +462,7 @@ func (m *Manager) StepWithVerdict(ctx context.Context, in StepInput) (*Record, e
 		rec.BeefHex = stepBeefHex
 	}
 
+	rec.PendingStep = nil
 	rec.CurrentLabel = rule.ToState
 	rec.StateQHex = hex.EncodeToString(nextQ)
 	rec.StepCount = nextState.StepCount
@@ -413,7 +494,13 @@ func (m *Manager) StepWithVerdict(ctx context.Context, in StepInput) (*Record, e
 
 // Halt proves the current StateQ belongs to FinalRoot (accepting set F) and seals Halted=true on BSV L1.
 func (m *Manager) Halt(ctx context.Context, id string) (*Record, error) {
-	rec, err := m.Get(id)
+	cleanID := strings.TrimSpace(id)
+	if cleanID == "" {
+		return nil, errors.New("automaton: id is required")
+	}
+	unlock := m.lockAutomaton(cleanID)
+	defer unlock()
+	rec, err := m.Get(cleanID)
 	if err != nil {
 		return nil, err
 	}

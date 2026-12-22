@@ -229,9 +229,28 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	require.NoError(t, err, "nektar verify lawbook.zip:\n%s", out)
 
 	// 4. Real `nektar mcp` stdio bridge talking to the live daemon (zero SQLite lock contention)!
+	// Assert that privileged `assert_fact` works with the operator token (and non-operator dock-token is rejected by R-01).
+	mcpOpTok := ""
+	if rawDaemon, dErr := os.ReadFile(filepath.Join(dataDir, "daemon.json")); dErr == nil {
+		var dObj struct {
+			OperatorToken string `json:"operatorToken"`
+		}
+		if json.Unmarshal(rawDaemon, &dObj) == nil {
+			mcpOpTok = dObj.OperatorToken
+		}
+	}
+	if mcpOpTok == "" {
+		if rawOp, oErr := os.ReadFile(filepath.Join(dataDir, "operator-token")); oErr == nil {
+			mcpOpTok = strings.TrimSpace(string(rawOp))
+		}
+	}
 	mcpCtx, mcpCancel := context.WithTimeout(ctx, 20*time.Second)
 	defer mcpCancel()
-	mcpCmd := exec.CommandContext(mcpCtx, binPath, "mcp", "--data-dir", dataDir, "--network", "memory")
+	mcpArgs := []string{"mcp", "--data-dir", dataDir, "--network", "memory"}
+	if mcpOpTok != "" {
+		mcpArgs = append(mcpArgs, "--token", mcpOpTok)
+	}
+	mcpCmd := exec.CommandContext(mcpCtx, binPath, mcpArgs...)
 	mcpCmd.Env = baseEnv
 	mcpCmd.Dir = dataDir
 	stdin, err := mcpCmd.StdinPipe()

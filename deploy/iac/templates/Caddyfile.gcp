@@ -22,7 +22,7 @@
 		respond 403
 	}
 	@metrics_unauth {
-		path /metrics /metrics/*
+		path /metrics /metrics/* /v1/metrics /v1/metrics/*
 		not header Authorization "Bearer *"
 	}
 	handle @metrics_unauth {

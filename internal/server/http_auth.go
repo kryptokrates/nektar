@@ -254,6 +254,8 @@ func (r *brc104ReplyRecorder) Write(b []byte) (int, error) {
 	return r.body.Write(b)
 }
 
+func (r *brc104ReplyRecorder) Flush() {}
+
 func (a *App) handleBRC104Handshake(w http.ResponseWriter, r *http.Request) {
 	if a.auth104 == nil {
 		auth104.Write(w, auth104.Error(http.StatusNotFound, "ERR_NOT_FOUND", "this host offers no BRC-104 authentication"))
@@ -267,7 +269,8 @@ func (a *App) handleBRC104Handshake(w http.ResponseWriter, r *http.Request) {
 // unauthenticated HTTP probes / legacy direct headers to pass through cleanly.
 func (a *App) withBRC104Optional(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.auth104 == nil || r.Header.Get(brc104.HeaderRequestID) == "" || brc104CallerFrom(r.Context()) != nil {
+		if a.auth104 == nil || r.Header.Get(brc104.HeaderRequestID) == "" || brc104CallerFrom(r.Context()) != nil ||
+			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -3,9 +3,7 @@ package verdictstore
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/bsv-blockchain/go-sdk/script"
@@ -16,7 +14,6 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/verifycore"
-	"github.com/lightwebinc/bcommon/guard"
 	"net/http"
 	"strings"
 	"sync"
@@ -63,6 +60,7 @@ type brc105UsedTxMeta struct {
 	QueryHash string `json:"queryHash"`
 	PaidSats  uint64 `json:"paidSats"`
 	CreatedAt int64  `json:"createdAt"`
+	Status    string `json:"status,omitempty"` // "inflight" | "fulfilled"
 }
 
 // brc105CachedBody holds a strictly TTL- and byte-bounded in-memory HTTP retry body.
@@ -139,6 +137,8 @@ type Store struct {
 	idempotentBytes    int
 	inflightMu         sync.Mutex
 	inflightTx         map[string]*brc105TxInflightEntry
+	orderMu            sync.Mutex
+	orderLocks         map[string]*sync.Mutex
 }
 
 // New creates a Formal Law Book & Verdict Store backed by mem.
@@ -155,69 +155,6 @@ func New(mem *judge.Service, cfg Config) (*Store, error) {
 		idempotentBodies: make(map[string]brc105CachedBody),
 		inflightTx:       make(map[string]*brc105TxInflightEntry),
 	}, nil
-}
-
-func (s *Store) acquireBRC105TxLock(txID string) func() {
-	if txID == "" {
-		return func() {}
-	}
-	s.inflightMu.Lock()
-	if s.inflightTx == nil {
-		s.inflightTx = make(map[string]*brc105TxInflightEntry)
-	}
-	entry, ok := s.inflightTx[txID]
-	if !ok {
-		entry = &brc105TxInflightEntry{}
-		s.inflightTx[txID] = entry
-	}
-	entry.refs++
-	s.inflightMu.Unlock()
-
-	entry.mu.Lock()
-	return func() {
-		entry.mu.Unlock()
-		s.inflightMu.Lock()
-		entry.refs--
-		if entry.refs <= 0 {
-			delete(s.inflightTx, txID)
-		}
-		s.inflightMu.Unlock()
-	}
-}
-
-func peekBRC105TxIDFromHeader(rawHeader string) string {
-	if len(rawHeader) == 0 || len(rawHeader) > 256<<10 {
-		return ""
-	}
-	var env brc105PaymentEnvelope
-	if json.Unmarshal([]byte(rawHeader), &env) != nil {
-		return ""
-	}
-	var rawBeef []byte
-	var err error
-	switch {
-	case strings.TrimSpace(env.Transaction) != "":
-		rawBeef, err = base64.StdEncoding.DecodeString(strings.TrimSpace(env.Transaction))
-	case strings.TrimSpace(env.BeefHex) != "":
-		rawBeef, err = hex.DecodeString(strings.TrimSpace(env.BeefHex))
-	default:
-		return ""
-	}
-	if err != nil || len(rawBeef) == 0 {
-		return ""
-	}
-	_, tx, _, pErr := guard.ParseBEEF(rawBeef, guard.DefaultBound)
-	if pErr != nil || tx == nil {
-		return ""
-	}
-	return tx.TxID().String()
-}
-
-// IdempotentCacheStats returns the current in-memory cached response body count and total bytes (for tests/metrics).
-func (s *Store) IdempotentCacheStats() (count int, totalBytes int) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return len(s.idempotentBodies), s.idempotentBytes
 }
 
 // ConfigSnapshot returns the active store pricing and checkout configuration (without exposing HMAC secret).
@@ -317,7 +254,13 @@ func (s *Store) PublishLawBook(ctx context.Context, in PublishLawBookInput) (*La
 	if in.PriceSats == 0 {
 		return nil, errors.New("verdictstore: priceSats must be > 0")
 	}
-	zipBytes, man, err := s.mem.ExportLawBookZip(ctx, shard, in.KeyRing)
+	exportKR, err := in.KeyRing, error(nil)
+	if exportKR == nil {
+		if exportKR, err = s.mem.IssueOwnerKeyRing(ctx, shard, 1, 0, nil, nil); err != nil {
+			return nil, fmt.Errorf("verdictstore: issue scoped export KeyRing: %w", err)
+		}
+	}
+	zipBytes, man, err := s.mem.ExportLawBookZip(ctx, shard, exportKR)
 	if err != nil {
 		return nil, fmt.Errorf("verdictstore: export Law Book zip: %w", err)
 	}
@@ -513,6 +456,8 @@ func (s *Store) FundOrderEscrowWithChain(ctx context.Context, buyerChain *chain.
 		return nil, errors.New("verdictstore: buyerChain is required to fund DisclosureSale escrow")
 	}
 	cleanID := strings.TrimSpace(orderID)
+	unlock := s.lockOrder(cleanID)
+	defer unlock()
 	s.mu.RLock()
 	orders := s.loadOrdersLocked()
 	idx := -1
@@ -529,6 +474,9 @@ func (s *Store) FundOrderEscrowWithChain(ctx context.Context, buyerChain *chain.
 	s.mu.RUnlock()
 	if idx < 0 {
 		return nil, fmt.Errorf("verdictstore: order %q not found", cleanID)
+	}
+	if order.Status != "escrow_pending" {
+		return nil, fmt.Errorf("verdictstore: order %q is already in status %q (refusing double-funding)", cleanID, order.Status)
 	}
 	rawLock, err := hex.DecodeString(order.EscrowScriptHex)
 	if err != nil || len(rawLock) == 0 {
@@ -590,14 +538,16 @@ func (s *Store) FundOrderEscrowWithChain(ctx context.Context, buyerChain *chain.
 // OR a constant-time HMAC enterprise checkout token, decrypts the `.zip` via `contracts.ClaimKeyedSale`,
 // and runs full offline `verifycore.VerifyLawBookZip` before returning.
 func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInput) (*LawBookUnlockResult, error) {
-	orderID := strings.TrimSpace(in.OrderID)
-	if orderID == "" {
+	cleanID := strings.TrimSpace(in.OrderID)
+	if cleanID == "" {
 		return nil, errors.New("verdictstore: orderId is required")
 	}
+	unlock := s.lockOrder(cleanID)
+	defer unlock()
+	orderID := cleanID
 	isFiatCheckout := s.VerifyCheckoutToken(in.CheckoutToken, orderID)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
 	orders := s.loadOrdersLocked()
 	idx := -1
 	for i := range orders {
@@ -607,6 +557,7 @@ func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInpu
 		}
 	}
 	if idx < 0 {
+		s.mu.RUnlock()
 		return nil, fmt.Errorf("verdictstore: order %q not found", orderID)
 	}
 	order := orders[idx]
@@ -618,6 +569,7 @@ func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInpu
 			break
 		}
 	}
+	s.mu.RUnlock()
 	if listing == nil {
 		return nil, fmt.Errorf("verdictstore: listing %q missing", order.ListingID)
 	}
@@ -629,6 +581,26 @@ func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInpu
 	rawKey, err := hex.DecodeString(sec["keyHex"])
 	if err != nil {
 		return nil, err
+	}
+
+	// Idempotency guard: if order already completed, return the unlocked Law Book without re-broadcasting.
+	if order.Status == "completed" {
+		zipBytes, cErr := contracts.ClaimKeyedSale(&listing.Offer, rawKey)
+		if cErr != nil {
+			return nil, fmt.Errorf("verdictstore: BRC-369 ClaimKeyedSale failed: %w", cErr)
+		}
+		verified, vErr := verifycore.VerifyLawBookZip(zipBytes, listing.SellerPub)
+		if vErr != nil || !verified.OK || !verified.SignatureVerified {
+			return nil, fmt.Errorf("verdictstore: unlocked Law Book failed offline verification: %w", vErr)
+		}
+		return &LawBookUnlockResult{
+			Order:          order,
+			ReleasedKeyHex: sec["keyHex"],
+			BuyTxID:        order.BuyTxID,
+			BuyBeefHex:     order.BuyBeefHex,
+			ZipBytes:       zipBytes,
+			Verified:       verified,
+		}, nil
 	}
 
 	var buyTxID, buyBeefHex, settlementRef string
@@ -655,14 +627,23 @@ func (s *Store) CompleteOrderAndUnlock(ctx context.Context, in CompleteOrderInpu
 		return nil, errors.New("verdictstore: unlocked Law Book roots mismatch advertised listing")
 	}
 
-	order.Status = "completed"
-	order.BuyTxID = buyTxID
-	order.BuyBeefHex = buyBeefHex
-	order.SettlementRef = settlementRef
-	order.CompletedAt = time.Now().Unix()
-	orders[idx] = order
-	if err := s.mem.DB().SetJSON("verdictstore:orders", orders); err != nil {
-		return nil, err
+	s.mu.Lock()
+	orders = s.loadOrdersLocked()
+	for i := range orders {
+		if orders[i].OrderID == orderID {
+			order.Status = "completed"
+			order.BuyTxID = buyTxID
+			order.BuyBeefHex = buyBeefHex
+			order.SettlementRef = settlementRef
+			order.CompletedAt = time.Now().Unix()
+			orders[i] = order
+			break
+		}
+	}
+	saveErr := s.mem.DB().SetJSON("verdictstore:orders", orders)
+	s.mu.Unlock()
+	if saveErr != nil {
+		return nil, saveErr
 	}
 	return &LawBookUnlockResult{
 		Order:          order,
@@ -728,16 +709,34 @@ func (s *Store) verifyEscrowAndBroadcastAtomicBuyLocked(
 	if err != nil {
 		return "", "", fmt.Errorf("%w: build atomic DisclosureSale.Buy tx: %w", ErrEscrowUnverified, err)
 	}
-	txid, err := s.mem.Chain().Broadcast(ctx, buyTx, minerFee, 0)
-	if err != nil {
-		return "", "", fmt.Errorf("verdictstore: broadcast atomic DisclosureSale.Buy tx: %w", err)
-	}
 	buyBeef, err := chain.SafeAtomicBEEF(buyTx)
 	if err != nil {
 		return "", "", fmt.Errorf("verdictstore: encode DisclosureSale.Buy AtomicBEEF: %w", err)
 	}
+	// Persist write-ahead BuyTxID / Escrow info BEFORE Broadcast so crash recovery never loses settlement proof.
 	order.EscrowTxID = pv.TxID
 	order.EscrowVout = escrowVout
 	order.EscrowBeefHex = escrowBeefHex
-	return txid, hex.EncodeToString(buyBeef), nil
+	order.BuyTxID = buyTx.TxID().String()
+	order.BuyBeefHex = hex.EncodeToString(buyBeef)
+	s.mu.Lock()
+	if curOrders := s.loadOrdersLocked(); len(curOrders) > 0 {
+		for i := range curOrders {
+			if curOrders[i].OrderID == order.OrderID {
+				curOrders[i].EscrowTxID = order.EscrowTxID
+				curOrders[i].EscrowVout = order.EscrowVout
+				curOrders[i].EscrowBeefHex = order.EscrowBeefHex
+				curOrders[i].BuyTxID = order.BuyTxID
+				curOrders[i].BuyBeefHex = order.BuyBeefHex
+				_ = s.mem.DB().SetJSON("verdictstore:orders", curOrders)
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	txid, err := s.mem.Chain().Broadcast(ctx, buyTx, minerFee, 0)
+	if err != nil {
+		return "", "", fmt.Errorf("verdictstore: broadcast atomic DisclosureSale.Buy tx: %w", err)
+	}
+	return txid, order.BuyBeefHex, nil
 }

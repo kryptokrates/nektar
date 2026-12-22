@@ -202,7 +202,7 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 }
 
 // selfProtectedDaemonShellCommand prevents any agent from shutting down or terminating its own
-// Nektar Robot Judge daemon via shell commands (e.g. `nektar down`, `taskkill /IM nektar.exe`).
+// Nektar Immune System daemon via shell commands (e.g. `nektar down`, `taskkill /IM nektar.exe`).
 func selfProtectedDaemonShellCommand(cmdLower string) string {
 	// Normalize multiple whitespace to single space for reliable verb matching.
 	fields := strings.Fields(cmdLower)
@@ -218,7 +218,7 @@ func selfProtectedDaemonShellCommand(cmdLower string) string {
 		"nektar.exe service uninstall",
 	} {
 		if strings.Contains(joined, pat) {
-			return fmt.Sprintf("self-protection fence blocked Robot Judge daemon shutdown command (%s)", pat)
+			return fmt.Sprintf("self-protection fence blocked Nektar daemon shutdown command (%s)", pat)
 		}
 	}
 	if strings.Contains(joined, "nektar protect") || strings.Contains(joined, "nektar.exe protect") {
@@ -231,7 +231,7 @@ func selfProtectedDaemonShellCommand(cmdLower string) string {
 	if strings.Contains(joined, "nektar") {
 		for _, killer := range []string{"taskkill", "stop-process", "pkill", "killall", "kill -9", "kill -15", "wmic process"} {
 			if strings.Contains(joined, killer) {
-				return fmt.Sprintf("self-protection fence blocked Robot Judge process termination (%s)", killer)
+				return fmt.Sprintf("self-protection fence blocked Nektar process termination (%s)", killer)
 			}
 		}
 	}

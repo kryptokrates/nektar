@@ -7,7 +7,7 @@
 ## 1. Prerequisites & Build (Zero CGO, Single Binary)
 
 - **Go 1.27+** (zero CGO required — pure-Go SQLite via `modernc.org/sqlite`)
-- **Node.js 24+** *(optional — only when running `site/verify/verifycore.wasm` size/smoke checks)*
+- **Node.js 24+** *(optional — used to execute `TestWASMDifferentialParity` against `./cmd/verifywasm`)*
 
 ```sh
 # Build native static binary
@@ -22,13 +22,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o nektar.exe ./cmd/n
 
 ## 2. Running & Operating a Node
 
-`nektar serve` and `nektar up` start the Robot Judge daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
+`nektar serve` and `nektar up` start the Nektar Immune System daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
 - Exposes the headless **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`) and BRC-179 capability-pinned REST API.
 - Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first memory (reconstructable to `.md`, `.txt`, `llms.txt`, or original files) for Hermes, Claude Code, Cursor, Codex, OpenBot, and Gemini.
 - Attended BRC-181 `ESCALATE` holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
 
 ```sh
-nektar serve                   # Foreground Robot Judge daemon (:18420)
+nektar serve                   # Foreground Nektar Immune System daemon (:18420)
 nektar up --install-service    # Background daemon + OS login autostart
 nektar down                    # Graceful shutdown
 ```
@@ -69,7 +69,7 @@ HTTP observability & verification endpoints (`:18420` Mainnet / `:18430` Testnet
 | **Vet, Arch, Drift & Tests** | `GOWORK=off go vet ./... && go test -v . && go test -race ./...` | All packages, frozen WASM import graph, and zero-drift checks pass |
 | **BRC-179 Capability Pins** | `nektar ops manifest verify -profile strict-readonly\|judge\|operator` | All 3 build-pinned digests verified |
 | **Mainnet Pre-Flight** | `nektar doctor --mainnet --strict` | `>= 2` PoW header witnesses, ARC broadcasters, `SpendGuard`, and `NEKTAR_OPERATOR_PUBKEY` green |
-| **WASM Verifier & CSP** | `node site/verify/size-budget.mjs site/verify/verifycore.wasm` + `verify.check.mjs` | `< 5.50 MiB` Brotli, `sample.receipt.json` green, 1-char tamper rejected, Caddy CSP includes `'wasm-unsafe-eval'` |
+| **WASM Verifier Parity** | `go test -v -run "TestArchVerifyWasmImportGraphFrozen" . && go test -v -run "TestWASMDifferentialParity" ./internal/verifycore` | Frozen import graph passes; Go and Node WASM agree on valid, tampered, and contradictory `.zip` archives |
 | **Canary & Vaults** | Complete [MAINNET-CANARY.md](MAINNET-CANARY.md) | Anchored verdict + 2-of-2 Spend Vault + 0-sat Sponsored Notarization verified |
 | **Backup & Kill-Switch** | `nektar ops backup now && nektar ops backup verify` + `~/.nektar/KILL` | Encrypted `NKTBAK02` snapshot verifies and kill switch halts spending immediately |
 

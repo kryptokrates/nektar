@@ -236,8 +236,13 @@ func (r *Reservation) MarkBroadcastUncertainTx(meta UncertainTxMeta, cause error
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.settled {
+		if uErr := r.allowance.markReservationUncertain(r.Seq, meta); uErr != nil {
+			if cause != nil {
+				return fmt.Errorf("%w: %w (persist uncertain meta: %v)", ErrBroadcastUncertain, cause, uErr)
+			}
+			return fmt.Errorf("%w (persist uncertain meta: %v)", ErrBroadcastUncertain, uErr)
+		}
 		r.settled = true
-		_ = r.allowance.markReservationUncertain(r.Seq, meta)
 	}
 	if cause != nil {
 		return fmt.Errorf("%w: %w", ErrBroadcastUncertain, cause)
@@ -492,7 +497,9 @@ func (a *AgentAllowance) ReconcileReservation(seq uint64, confirmedOnChain bool)
 	if !ok {
 		return nil
 	}
-	if !confirmedOnChain && hr.Uncertain {
+	if !confirmedOnChain {
+		// Roll back counters whenever chain reconciliation concludes the tx was NOT confirmed on-chain
+		// (covering both pre-broadcast crashes where Uncertain==false and uncertain broadcasts).
 		a.undoCountersBySeqLocked(seq, hr.Debit)
 	}
 	delete(a.state.HeldReservations, seq)

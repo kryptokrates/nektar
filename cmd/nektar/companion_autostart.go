@@ -56,8 +56,27 @@ func startMemoryCompanionAuto(parentCtx context.Context, opts serveOptions, netN
 	if normNet == "testnet" {
 		args = append(args, "--testnet")
 	}
+	if strings.TrimSpace(opts.dataDir) != "" {
+		args = append(args, "-data-dir", filepath.Join(opts.dataDir, "memory"))
+	}
 	cmd := exec.CommandContext(childCtx, binPath, args...)
-	env := os.Environ()
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 3 * time.Second
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "NEKTAR_HTTP_TOKEN=") || strings.HasPrefix(kv, "NEKTAR_OPERATOR_TOKEN=") {
+			continue
+		}
+		env = append(env, kv)
+	}
 	if strings.TrimSpace(judgeToken) != "" {
 		env = append(env, "NEKTAR_JUDGE_TOKEN="+strings.TrimSpace(judgeToken))
 	}

@@ -34,17 +34,19 @@ func resetDebounceTimer(timer **time.Timer, timerC *<-chan time.Time) {
 	(*timer).Reset(syncPushDebounce)
 }
 
-func (w *SyncWorker) flushPendingPush(ctx context.Context, pendingShards map[string]struct{}, policyDirty bool) bool {
-	deferred := false
+func (w *SyncWorker) flushPendingPush(ctx context.Context, pendingShards map[string]struct{}, policyDirty bool) (deferred bool, policyStillDirty bool) {
+	policyStillDirty = policyDirty
 	for sh := range pendingShards {
 		if w.isShardSyncing(sh) {
 			deferred = true
 			continue
 		}
-		delete(pendingShards, sh)
 		pushCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		if _, err := w.pushShardDelta(pushCtx, sh); err != nil {
 			w.setLastError(err.Error())
+			deferred = true // retain shard in pendingShards for retry
+		} else {
+			delete(pendingShards, sh)
 		}
 		cancel()
 	}
@@ -52,10 +54,13 @@ func (w *SyncWorker) flushPendingPush(ctx context.Context, pendingShards map[str
 		pushCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		if err := w.pushPolicySync(pushCtx); err != nil {
 			w.setLastError(err.Error())
+			deferred = true // retain policyDirty for retry
+		} else {
+			policyStillDirty = false
 		}
 		cancel()
 	}
-	return deferred
+	return deferred, policyStillDirty
 }
 
 func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
@@ -109,8 +114,8 @@ func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
 		case <-timerC:
 			timerC = nil
 			timer = nil
-			deferred := w.flushPendingPush(ctx, pendingShards, policyDirty)
-			policyDirty = false
+			deferred, stillDirty := w.flushPendingPush(ctx, pendingShards, policyDirty)
+			policyDirty = stillDirty
 			if deferred {
 				resetDebounceTimer(&timer, &timerC)
 			}
@@ -235,7 +240,9 @@ func (w *SyncWorker) handleSSEWakeup(ctx context.Context, hubURL, localPub, evDa
 
 func (w *SyncWorker) startSSEFallbackPoller(ctx context.Context, hubURL string) context.CancelFunc {
 	pollCtx, pollCancel := context.WithCancel(ctx)
+	w.loopWG.Add(1)
 	go func() {
+		defer w.loopWG.Done()
 		t := time.NewTicker(syncPollFallbackPeriod)
 		defer t.Stop()
 		for {

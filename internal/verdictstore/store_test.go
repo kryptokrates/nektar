@@ -80,6 +80,9 @@ func TestVerdictStoreDisclosureSaleFairExchangeAndBRC105Metering(t *testing.T) {
 	if listing.BstoreHashHex == "" {
 		t.Fatal("expected published ciphertext stored in LightBSV bstore")
 	}
+	if listing.Manifest.PolicyRuleCount != 0 || listing.Manifest.PolicyRoot != "" {
+		t.Fatalf("SECURITY FAILURE: marketplace listing leaked node-global PolicyDAG metadata: %+v", listing.Manifest)
+	}
 
 	// 2. Buyer creates order -> compiles real L1 Rúnar DisclosureSale escrow locking script!
 	buyerPriv, _ := ec.NewPrivateKey()
@@ -214,5 +217,91 @@ func TestVerdictStoreDisclosureSaleFairExchangeAndBRC105Metering(t *testing.T) {
 	if cnt > maxBRC105BodyCount || totalBytes > maxBRC105BodyTotalBytes {
 		t.Fatalf("idempotent cache exceeded bounds: count=%d (max %d), bytes=%d (max %d)",
 			cnt, maxBRC105BodyCount, totalBytes, maxBRC105BodyTotalBytes)
+	}
+}
+
+func TestBRC105RejectValidateBeforeChargeAndCrossQueryReplay409(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "store.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	port, err := chain.Open(ctx, chain.Config{Network: "memory", DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = port.Close() })
+	mem, err := judge.New(db, port, bstack.NewGroupRegistry(), bstack.NewMemoryObjectStore(), judge.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+
+	sellerPub, err := port.SigningPubKey(ctx)
+	if err != nil || sellerPub == nil {
+		t.Fatalf("SigningPubKey: %v", err)
+	}
+	sellerPubHex := hex.EncodeToString(sellerPub.Compressed())
+
+	vs, err := New(mem, Config{VerdictPriceSats: 25})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var handlerCalls int
+	validator := func(_ *http.Request, body []byte) (int, int, error) {
+		if strings.Contains(string(body), "SYNTAX_ERR") {
+			return 0, http.StatusBadRequest, errors.New("malformed queryAtom syntax")
+		}
+		return 1, 0, nil
+	}
+	handler := vs.MeteredAdjudicateMiddlewareWithValidator(validator, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		handlerCalls++
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"verdict":"PROVEN","seq":1}`))
+	}))
+
+	payHeader, err := BuildBRC105PaymentHeader(ctx, port, sellerPubHex, 25)
+	if err != nil {
+		t.Fatalf("BuildBRC105PaymentHeader: %v", err)
+	}
+
+	// I1 (Validate-Before-Charge): malformed request MUST return 400 BEFORE consuming buyer's x-bsv-payment txid!
+	reqBad := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(`{"queryAtom":"SYNTAX_ERR"}`))
+	reqBad.Header.Set("x-bsv-payment", payHeader)
+	recBad := httptest.NewRecorder()
+	handler.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest || handlerCalls != 0 {
+		t.Fatalf("expected HTTP 400 before charging payment, got code=%d calls=%d body=%s", recBad.Code, handlerCalls, recBad.Body.String())
+	}
+
+	// Same unburned x-bsv-payment header MUST now succeed (HTTP 200) once query syntax is fixed!
+	validBody := `{"shard":"eu-ai-act","queryAtom":"compliant_actor(\"bot-7\")"}`
+	reqGood := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(validBody))
+	reqGood.Header.Set("x-bsv-payment", payHeader)
+	recGood := httptest.NewRecorder()
+	handler.ServeHTTP(recGood, reqGood)
+	if recGood.Code != http.StatusOK || handlerCalls != 1 {
+		t.Fatalf("expected unburned payment to succeed after preflight 400, got code=%d calls=%d body=%s", recGood.Code, handlerCalls, recGood.Body.String())
+	}
+
+	// I2a (Safe Idempotent Retry): retrying the EXACT same query body + txid returns cached 200 without re-running handler!
+	reqRetrySame := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(validBody))
+	reqRetrySame.Header.Set("x-bsv-payment", payHeader)
+	recRetrySame := httptest.NewRecorder()
+	handler.ServeHTTP(recRetrySame, reqRetrySame)
+	if recRetrySame.Code != http.StatusOK || handlerCalls != 1 || !strings.Contains(recRetrySame.Body.String(), "PROVEN") {
+		t.Fatalf("expected idempotent retry to return cached 200 without re-executing handler, got code=%d calls=%d", recRetrySame.Code, handlerCalls)
+	}
+
+	// I2b (Anti-Replay Binding): replaying the same txid on a DIFFERENT query body MUST fail closed with HTTP 409 ERR_PAYMENT_REPLAYED!
+	reqReplayMutated := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(`{"shard":"eu-ai-act","queryAtom":"compliant_actor(\"attacker\")"}`))
+	reqReplayMutated.Header.Set("x-bsv-payment", payHeader)
+	recReplayMutated := httptest.NewRecorder()
+	handler.ServeHTTP(recReplayMutated, reqReplayMutated)
+	if recReplayMutated.Code != http.StatusConflict || !strings.Contains(recReplayMutated.Body.String(), "ERR_PAYMENT_REPLAYED") {
+		t.Fatalf("SECURITY FAILURE: cross-query txid replay returned code=%d body=%s (want 409 ERR_PAYMENT_REPLAYED)", recReplayMutated.Code, recReplayMutated.Body.String())
 	}
 }

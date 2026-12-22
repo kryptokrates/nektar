@@ -18,7 +18,7 @@ func Supersedes(candidate, current PolicyRecord) bool {
 	return candidate.Nonce > current.Nonce
 }
 
-// ValidateChildPolicy enforces BRC-181 §3.5 signed delegation attenuation invariants.
+// ValidateChildPolicy enforces BRC-181 §3.5 signed delegation attenuation invariants across all 24 fields.
 func ValidateChildPolicy(parent, child PolicyRecord, maxSupportedDepth int64) error {
 	if err := parent.Validate(); err != nil {
 		return fmt.Errorf("%w: invalid parent policy: %w", ErrDelegationDenied, err)
@@ -28,6 +28,9 @@ func ValidateChildPolicy(parent, child PolicyRecord, maxSupportedDepth int64) er
 	}
 	if !parent.CanCreateChildren {
 		return fmt.Errorf("%w: parent policy forbids creating children (can_create_children=false)", ErrDelegationDenied)
+	}
+	if child.AccountID != parent.AccountID {
+		return fmt.Errorf("%w: child account_id %d must match parent account_id %d", ErrDelegationDenied, child.AccountID, parent.AccountID)
 	}
 	if child.DelegationDepth <= parent.DelegationDepth {
 		return fmt.Errorf("%w: child delegation_depth %d must exceed parent depth %d", ErrDelegationDenied, child.DelegationDepth, parent.DelegationDepth)
@@ -41,11 +44,82 @@ func ValidateChildPolicy(parent, child PolicyRecord, maxSupportedDepth int64) er
 	if child.TotalBudget > parent.TotalBudget {
 		return fmt.Errorf("%w: child total_budget %d exceeds parent total_budget %d", ErrDelegationDenied, child.TotalBudget, parent.TotalBudget)
 	}
+	if child.ChildBudgetCeiling > parent.ChildBudgetCeiling || child.ChildBudgetCeiling > child.TotalBudget {
+		return fmt.Errorf("%w: child child_budget_ceiling %d exceeds allowed bound (parent=%d, child_total=%d)",
+			ErrDelegationDenied, child.ChildBudgetCeiling, parent.ChildBudgetCeiling, child.TotalBudget)
+	}
 	if child.PerTxCap > parent.PerTxCap {
 		return fmt.Errorf("%w: child per_tx_cap %d exceeds parent per_tx_cap %d", ErrDelegationDenied, child.PerTxCap, parent.PerTxCap)
 	}
 	if child.MaxFee > parent.MaxFee {
 		return fmt.Errorf("%w: child max_fee %d exceeds parent max_fee %d", ErrDelegationDenied, child.MaxFee, parent.MaxFee)
+	}
+	// Period & rate limits cannot be widened (window cannot shrink unless cap/limit shrinks proportionally; reject strictly weaker bounds).
+	if parent.PeriodCap > 0 {
+		if child.PeriodCap == 0 || child.PeriodCap > parent.PeriodCap {
+			return fmt.Errorf("%w: child period_cap %d widens parent period_cap %d", ErrDelegationDenied, child.PeriodCap, parent.PeriodCap)
+		}
+		if child.PeriodWindowS < parent.PeriodWindowS {
+			return fmt.Errorf("%w: child period_window_s %d shorter than parent period_window_s %d", ErrDelegationDenied, child.PeriodWindowS, parent.PeriodWindowS)
+		}
+	}
+	if parent.RateLimit > 0 {
+		if child.RateLimit == 0 || child.RateLimit > parent.RateLimit {
+			return fmt.Errorf("%w: child rate_limit %d widens parent rate_limit %d", ErrDelegationDenied, child.RateLimit, parent.RateLimit)
+		}
+		if child.RateWindowS < parent.RateWindowS {
+			return fmt.Errorf("%w: child rate_window_s %d shorter than parent rate_window_s %d", ErrDelegationDenied, child.RateWindowS, parent.RateWindowS)
+		}
+	}
+	// Expiry cannot extend past parent expiry (0 means no expiry).
+	if parent.ExpiryEpoch > 0 && (child.ExpiryEpoch == 0 || child.ExpiryEpoch > parent.ExpiryEpoch) {
+		return fmt.Errorf("%w: child expiry_epoch %d exceeds parent expiry_epoch %d", ErrDelegationDenied, child.ExpiryEpoch, parent.ExpiryEpoch)
+	}
+	// Circuit breakers cannot be disabled or loosened.
+	if parent.CBBurstPerS > 0 && (child.CBBurstPerS == 0 || child.CBBurstPerS > parent.CBBurstPerS) {
+		return fmt.Errorf("%w: child cb_burst_per_s %d loosens parent cb_burst_per_s %d", ErrDelegationDenied, child.CBBurstPerS, parent.CBBurstPerS)
+	}
+	if parent.CBMaxNewDests > 0 && (child.CBMaxNewDests == 0 || child.CBMaxNewDests > parent.CBMaxNewDests) {
+		return fmt.Errorf("%w: child cb_max_new_dests %d loosens parent cb_max_new_dests %d", ErrDelegationDenied, child.CBMaxNewDests, parent.CBMaxNewDests)
+	}
+	// Escalation flags cannot be downgraded from true -> false.
+	if parent.EscalateOverPerTx && !child.EscalateOverPerTx {
+		return fmt.Errorf("%w: child cannot disable escalate_over_per_tx", ErrDelegationDenied)
+	}
+	if parent.EscalateOffAllowlist && !child.EscalateOffAllowlist {
+		return fmt.Errorf("%w: child cannot disable escalate_off_allowlist", ErrDelegationDenied)
+	}
+	// Destination allowlist and dest_caps must be monotonic subsets.
+	parentAllow := make(map[string]bool, len(parent.DestAllowlist))
+	for _, d := range parent.DestAllowlist {
+		parentAllow[d] = true
+	}
+	parentCaps := make(map[string]int64, len(parent.DestCaps))
+	for _, dc := range parent.DestCaps {
+		parentCaps[dc.Dest] = dc.Cap
+	}
+	parentRestricted := len(parent.DestAllowlist) > 0 || len(parent.DestCaps) > 0
+	if parentRestricted && len(child.DestAllowlist) == 0 && len(child.DestCaps) == 0 {
+		return fmt.Errorf("%w: child cannot clear parent destination restrictions", ErrDelegationDenied)
+	}
+	for _, d := range child.DestAllowlist {
+		if parentRestricted {
+			if !parentAllow[d] {
+				if _, capped := parentCaps[d]; capped {
+					return fmt.Errorf("%w: child cannot promote capped destination %s to dest_allowlist", ErrDelegationDenied, d)
+				}
+				return fmt.Errorf("%w: child dest_allowlist adds unauthorized destination %s", ErrDelegationDenied, d)
+			}
+		}
+	}
+	for _, dc := range child.DestCaps {
+		if pCap, hasCap := parentCaps[dc.Dest]; hasCap {
+			if dc.Cap > pCap {
+				return fmt.Errorf("%w: child dest_caps[%s]=%d exceeds parent cap %d", ErrDelegationDenied, dc.Dest, dc.Cap, pCap)
+			}
+		} else if parentRestricted && !parentAllow[dc.Dest] {
+			return fmt.Errorf("%w: child dest_caps adds unauthorized destination %s", ErrDelegationDenied, dc.Dest)
+		}
 	}
 	return nil
 }

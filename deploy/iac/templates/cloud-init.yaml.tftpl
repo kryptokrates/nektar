@@ -64,11 +64,11 @@ write_files:
       curl -fsSL "$BASE/SHA256SUMS" -o "$TMP/SHA256SUMS"
       curl -fsSL "$BASE/SHA256SUMS.ed25519" -o "$TMP/SHA256SUMS.ed25519"
       if [ -x /usr/local/bin/nektar ]; then
-        /usr/local/bin/nektar version --verify-sums "$TMP/SHA256SUMS" --sig "$TMP/SHA256SUMS.ed25519"
+        /usr/local/bin/nektar version --verify-sums "$TMP/SHA256SUMS" "$TMP/SHA256SUMS.ed25519"
       fi
       (cd "$TMP" && grep ' nektar-linux-amd64\.tar\.gz$' SHA256SUMS | sha256sum -c -)
       tar -xzf "$TMP/nektar-linux-amd64.tar.gz" -C "$TMP" nektar
-      "$TMP/nektar" version --verify-sums "$TMP/SHA256SUMS" --sig "$TMP/SHA256SUMS.ed25519"
+      "$TMP/nektar" version --verify-sums "$TMP/SHA256SUMS" "$TMP/SHA256SUMS.ed25519"
       if [ -f /usr/local/bin/nektar ]; then
         cp -p /usr/local/bin/nektar /usr/local/bin/nektar.prev
       fi

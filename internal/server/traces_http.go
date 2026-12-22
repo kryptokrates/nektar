@@ -101,8 +101,8 @@ func (a *App) handleTraceCompact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		OlderThanSec int64 `json:"olderThanSec"`
-		MaxMB        int64 `json:"maxMb"`
+		OlderThanSec int64  `json:"olderThanSec"`
+		MaxMB        *int64 `json:"maxMb"`
 	}
 	if r.Body != nil && r.Body != http.NoBody {
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
@@ -114,7 +114,11 @@ func (a *App) handleTraceCompact(w http.ResponseWriter, r *http.Request) {
 	if req.OlderThanSec > 0 {
 		dur = time.Duration(req.OlderThanSec) * time.Second
 	}
-	deleted, freed, err := a.mem.CompactTraces(dur, req.MaxMB)
+	maxMB := int64(-1) // Omitting maxMb disables the byte-cap wipe; pass explicit maxMb >= 0 to trim by size.
+	if req.MaxMB != nil {
+		maxMB = *req.MaxMB
+	}
+	deleted, freed, err := a.mem.CompactTraces(dur, maxMB)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

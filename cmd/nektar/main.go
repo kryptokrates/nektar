@@ -178,17 +178,17 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Printf("nektar v%s — Reusable Memory & Hard Local Safety Rules for AI Coding Agents\n", buildinfo.CleanVersion())
+	fmt.Printf("nektar v%s — Shared Brain & Immune System for AI Agents (+ BSV Brain-Pack Exchange)\n", buildinfo.CleanVersion())
 	fmt.Println(`
 Usage:
   nektar                    Show live Brain + Shield pulse (connected agents, rules & saved work)
   nektar <command> [flags]
 
 Get Started & Safety Shield (Zero Datalog Required):
-  setup       Connect Claude Code, Cursor, Codex & OpenBot + arm baseline Safety Shield
-  protect     Arm pre-tool safety rules (blocks rm -rf, force-push, secret leaks & spend caps)
-  rules       Inspect active safety rules in plain English (--packs to browse, --raw for Mangle)
-  demo        Run the 60-second live Brain + Shield demo (-open to view .proof.html card)
+  setup       Connect Hermes, OpenClaw, Claude Code, Cursor & Codex + arm Immune System
+  protect     Arm Immune-System rules (soul protection, rm -rf/force-push/secret blocks & caps)
+  rules       Inspect active Immune-System rules in plain English (--packs to browse, --raw for Mangle)
+  demo        Run the 60-second live Brain + Immune System demo (-open to view .proof.html card)
 
 Everyday Memory, GitHub PR Proofs & Offline Proof Cards:
   pr          Attach or verify a secret-safe Agent Work Proof on a GitHub Pull Request (init-ci)
@@ -216,8 +216,8 @@ Deterministic Datalog Rule Engine & PreToolUse Gate (assert -> rule -> adjudicat
   serve       Run headless Nektar MCP & HTTP server in foreground (127.0.0.1:18420; --testnet :18430)
   assert      Save typed ground facts into an encrypted Rule Book (rejects ambiguous prose/floats)
   rule        Add deterministic allow/deny Mangle Datalog rules into a tiered Rule Book
-  policy      Commit a base-level L0 safety blocklist with conflict detection
-  clearance   Mint a scoped, expiring CLKA v3 access key file for an agent or subagent
+  policy      Commit a base Public-zone safety blocklist with conflict detection
+  clearance   Mint a scoped, expiring Handoff KeyRing (Public / Working Memory, bounded epochs)
   adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
   gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
   ledger      Inspect Rule Book history, decision logs, timestamps, or export signed .zip snapshots
@@ -230,7 +230,7 @@ Spend Vaults, Covenants, Sync, Store & Infrastructure:
   ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
   materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments (-at commit, -unseal)
   automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
-  store       Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369): catalog | publish | order | complete
+  store       Brain-Pack & Live Oracle Exchange (DisclosureSale + BRC-105): catalog | publish | order | complete
   trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status

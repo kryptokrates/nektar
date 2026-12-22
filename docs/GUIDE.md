@@ -6,7 +6,7 @@ Plain-English answers for installing, trusting, and troubleshooting Nektar.
 
 ## 1. Three Ways to Use Nektar
 
-- **Solo developer (default):** Run `nektar setup`. Your coding agents (Claude Code, Cursor, Codex, OpenBot, Hermes, Gemini) share verified fixes automatically, dangerous commands are blocked locally, and no wallet or cold key is needed.
+- **Solo developer or Hermes operator (default):** Run `nektar setup`. All your agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini) share one encrypted **Working Memory**, **Locked Vault** (`> [!LOCK]`) secrets stay hidden from chat/browser bots, and no wallet or cold key is needed.
 - **Team:** Share verified fixes as self-verifying `.proof.html` Proof Cards or GitHub PR Verified Work Cards (`nektar pr`). Team access uses `borg` groups with monotonic epoch locks so removed teammates cannot be replayed back in by a stale relay.
 - **Operator (`--mainnet` / Hub):** Run `nektar doctor --mainnet --strict` before treating a node as production infrastructure. Pin an off-box cold public key (`NEKTAR_OPERATOR_PUBKEY`) and configure encrypted backups (`NEKTAR_BACKUP_DIR`).
 
@@ -73,7 +73,7 @@ Nektar uses **cryptographic selective disclosure** (not zero-knowledge SNARKs). 
 Encrypted local fragments are always the single source of truth — Obsidian vaults are simple reconstructed projections requiring **zero plugins and zero vendor lock-in**:
 
 ```sh
-# Import an existing vault into encrypted fragments (> [!LOCK] callouts stay encrypted at Level 80)
+# Import an existing vault into encrypted fragments (> [!LOCK] callouts stay in your Locked Vault)
 nektar ingest ~/Obsidian/MyVault
 
 # Reconstruct an Obsidian view with [[wikilinks]], #tags, > [!LOCKED] placeholders & _nektar/ACTIVE_RULES.md

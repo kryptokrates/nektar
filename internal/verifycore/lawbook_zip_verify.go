@@ -114,6 +114,15 @@ func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZip
 		if !strings.EqualFold(gotSHA, ib.SourceSHA256) {
 			return nil, fmt.Errorf("lawbook_zip: .ilang source %q SHA-256 mismatch (got %s != manifest %s)", ib.Path, gotSHA, ib.SourceSHA256)
 		}
+		if mgSHA := strings.TrimSpace(ib.CompiledMGSHA256); mgSHA != "" {
+			mgPath := strings.TrimSuffix(ib.Path, ".ilang") + ".mg"
+			if rawMG, okMG := files[mgPath]; okMG {
+				gotMGSHA := core.ToHex(core.SHA256(rawMG))
+				if !strings.EqualFold(gotMGSHA, mgSHA) {
+					return nil, fmt.Errorf("lawbook_zip: compiled .mg %q SHA-256 mismatch (got %s != manifest %s)", mgPath, gotMGSHA, mgSHA)
+				}
+			}
+		}
 	}
 	var proof LawBookArchiveProof
 	if err := json.Unmarshal(proofBytes, &proof); err != nil {
@@ -193,6 +202,9 @@ func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZip
 		}
 		handleVerified = true
 	}
+	if err := validateLawBookZipSemantics(normFacts, aboxIdx, normRules, rulesDAG); err != nil {
+		return nil, err
+	}
 	return &LawBookZipVerifyResult{
 		OK:                true,
 		SignatureVerified: sigVerified,
@@ -204,6 +216,40 @@ func VerifyLawBookZip(zipBytes []byte, expectedIssuerPubHex string) (*LawBookZip
 		ABoxIndex:         aboxIdx,
 		RulesDAG:          rulesDAG,
 	}, nil
+}
+
+func validateLawBookZipSemantics(
+	normFacts map[int][]string,
+	aboxIdx *core.ShardABoxIndex,
+	normRules map[int][]string,
+	rulesDAG *reasoning.TieredRulesDAG,
+) error {
+	if err := reasoning.ValidateTieredMonotonicityClosure(normFacts, normRules, nil); err != nil {
+		return fmt.Errorf("lawbook_zip: monotonicity closure violation: %w", err)
+	}
+	var allFacts []string
+	for _, tier := range aboxIdx.TierOrder {
+		allFacts = append(allFacts, normFacts[tier]...)
+	}
+	var allRules []string
+	for _, tier := range rulesDAG.TierOrder {
+		allRules = append(allRules, normRules[tier]...)
+	}
+	if len(allFacts) == 0 && len(allRules) == 0 {
+		return nil
+	}
+	programRules := append([]string(nil), reasoning.BuiltinLawBookRules()...)
+	programRules = append(programRules, reasoning.BuiltinTemporalBridgeRulesForFacts(allFacts)...)
+	programRules = append(programRules, allRules...)
+	rep, err := reasoning.CheckOntologyConsistency(allFacts, programRules)
+	if err != nil {
+		return fmt.Errorf("lawbook_zip: consistency check failed: %w", err)
+	}
+	if rep != nil && !rep.Consistent {
+		reasons := append(append([]string(nil), rep.Conflicts...), rep.DeonticViolations...)
+		return fmt.Errorf("lawbook_zip: consistency conflict: %s", strings.Join(reasons, "; "))
+	}
+	return nil
 }
 
 func verifyLawBookPolicyRoot(manifest LawBookArchiveManifest, polRules []string) error {
@@ -239,7 +285,7 @@ func IsLawBookZip(zipBytes []byte) bool {
 	if json.Unmarshal(manBytes, &hdr) != nil {
 		return false
 	}
-	return hdr.Format == LawBookArchiveFormat || hdr.Format == "nektar-lawbook/v1"
+	return hdr.Format == LawBookArchiveFormat
 }
 
 func verifyLawBookManifestSignature(manifest LawBookArchiveManifest, proof LawBookArchiveProof, expectedIssuerPubHex string) (bool, error) {
@@ -334,6 +380,28 @@ func ReplayQueryAgainstLawBookZip(zipBytes []byte, queryAtom, expectedIssuerPubH
 			rules = append(rules, reasoning.CommittedRule{RuleText: r, RuleHash: reasoning.ComputeRuleHash(r), Level: tier})
 		}
 	}
+	for _, r := range ver.PolicyRules {
+		rules = append(rules, reasoning.CommittedRule{RuleText: r, RuleHash: reasoning.ComputeRuleHash(r)})
+	}
+
+	// Enforce 3-valued prohibition evaluation matching live Judge semantics.
+	for _, prohibAtom := range prohibitionProbeAtoms(qAtom.String()) {
+		if pStep, pEnt, pErr := reasoning.EntailsWithProof(facts, rules, prohibAtom); pErr == nil && pEnt && pStep != nil {
+			d, dErr := reasoning.ComputeDerivationDigest(pStep)
+			if dErr != nil {
+				return nil, dErr
+			}
+			return &LawBookReplayResult{
+				OK:               true,
+				QueryAtom:        qAtom.String(),
+				Verdict:          "DENIED",
+				Entailed:         false,
+				Proof:            pStep,
+				DerivationDigest: d,
+				Manifest:         ver.Manifest,
+			}, nil
+		}
+	}
 
 	step, entailed, err := reasoning.EntailsWithProof(facts, rules, qAtom.String())
 	if err != nil {
@@ -358,4 +426,20 @@ func ReplayQueryAgainstLawBookZip(zipBytes []byte, queryAtom, expectedIssuerPubH
 		DerivationDigest: digest,
 		Manifest:         ver.Manifest,
 	}, nil
+}
+
+func prohibitionProbeAtoms(queryAtom string) []string {
+	q := strings.TrimSpace(queryAtom)
+	idx := strings.IndexByte(q, '(')
+	if idx <= 0 {
+		return nil
+	}
+	pred := q[:idx]
+	args := q[idx:]
+	return []string{
+		"forbid_" + pred + args,
+		"prohibit_" + pred + args,
+		"prohibited_" + pred + args,
+		"forbid(" + q + ")",
+	}
 }

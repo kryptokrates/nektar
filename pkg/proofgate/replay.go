@@ -65,14 +65,9 @@ func (m *MemoryReplayTracker) Claim(key string, now time.Time) bool {
 		m.ll.Remove(el)
 		delete(m.items, key)
 	}
-	for m.ll.Len() >= m.maxSize {
-		oldest := m.ll.Back()
-		if oldest == nil {
-			break
-		}
-		ent := oldest.Value.(*replayEntry)
-		m.ll.Remove(oldest)
-		delete(m.items, ent.key)
+	if m.ll.Len() >= m.maxSize {
+		// Fail closed when capacity is full of unexpired nonces so bursts cannot re-admit live tokens.
+		return false
 	}
 	el := m.ll.PushFront(&replayEntry{
 		key:       key,

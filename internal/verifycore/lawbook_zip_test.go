@@ -72,6 +72,69 @@ func TestR3LawBookZipExportVerifyTamperAndOfflineReplay(t *testing.T) {
 	}
 }
 
+func TestVerifyLawBookZipRejectsSignedNonMonotonicAndContradictoryArchives(t *testing.T) {
+	priv, err := ec.NewPrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubHex := hex.EncodeToString(priv.PubKey().Compressed())
+	signFn := func(digest32 []byte) ([]byte, error) {
+		sig, sErr := priv.Sign(digest32)
+		if sErr != nil {
+			return nil, sErr
+		}
+		return sig.Serialize(), nil
+	}
+
+	// 1. Signed archive placing a prohibition atom outside base Public zone (tier 0) -> MUST FAIL CLOSED.
+	nonMonoFactZip, _, err := ExportLawBookZip(LawBookZipInput{
+		Shard:        "bad-seller-fact",
+		FactsByTier:  map[int][]string{25: {`revoked("mallory")`}},
+		IssuerPubHex: pubHex,
+		SignDigest:   signFn,
+	})
+	if err != nil {
+		t.Fatalf("ExportLawBookZip(nonMonoFactZip): %v", err)
+	}
+	if _, vErr := VerifyLawBookZip(nonMonoFactZip, pubHex); vErr == nil || !strings.Contains(vErr.Error(), "monotonicity violation") {
+		t.Fatalf("SECURITY FAILURE: signed non-monotonic fact zip must fail closed, got err=%v", vErr)
+	}
+
+	// 2. Signed archive placing a forbid rule head outside base Public zone (tier 0) -> MUST FAIL CLOSED.
+	nonMonoRuleZip, _, err := ExportLawBookZip(LawBookZipInput{
+		Shard:        "bad-seller-rule",
+		FactsByTier:  map[int][]string{25: {`actor("mallory")`}},
+		RulesByTier:  map[int][]string{25: {`forbid(A) :- actor(A).`}},
+		IssuerPubHex: pubHex,
+		SignDigest:   signFn,
+	})
+	if err != nil {
+		t.Fatalf("ExportLawBookZip(nonMonoRuleZip): %v", err)
+	}
+	if _, vErr := VerifyLawBookZip(nonMonoRuleZip, pubHex); vErr == nil || !strings.Contains(vErr.Error(), "monotonicity violation") {
+		t.Fatalf("SECURITY FAILURE: signed non-monotonic rule zip must fail closed, got err=%v", vErr)
+	}
+
+	// 3. Signed archive containing mutually contradictory facts under ontology_conflict -> MUST FAIL CLOSED.
+	conflictZip, _, err := ExportLawBookZip(LawBookZipInput{
+		Shard: "bad-seller-conflict",
+		FactsByTier: map[int][]string{
+			0: {`account_state("acct-1", "active")`, `account_state("acct-1", "frozen")`},
+		},
+		RulesByTier: map[int][]string{
+			0: {`ontology_conflict(X, "disjoint", "status") :- account_state(X, "frozen"), account_state(X, "active").`},
+		},
+		IssuerPubHex: pubHex,
+		SignDigest:   signFn,
+	})
+	if err != nil {
+		t.Fatalf("ExportLawBookZip(conflictZip): %v", err)
+	}
+	if _, vErr := VerifyLawBookZip(conflictZip, pubHex); vErr == nil || !strings.Contains(vErr.Error(), "consistency conflict") {
+		t.Fatalf("SECURITY FAILURE: signed contradictory zip must fail closed, got err=%v", vErr)
+	}
+}
+
 func tamperZipEntry(t *testing.T, rawZip []byte, target string, fn func([]byte) []byte) []byte {
 	t.Helper()
 	zr, err := zip.NewReader(bytes.NewReader(rawZip), int64(len(rawZip)))

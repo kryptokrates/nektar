@@ -6,20 +6,25 @@
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
->    1. **One-command auto-setup & Safety Shield (`nektar setup`)** — Connect Claude Code, Cursor, Codex, OpenBot, Hermes & Gemini for automatic reusable memory AND arm the baseline pre-tool Safety Shield.
->    2. **Run the 60-second Brain + Shield demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
->    3. **Arm zero-Datalog safety packs or spend caps (`nektar protect` / `nektar rules`)** — Block `rm -rf`, force-push, `.env`/`~/.ssh` leaks, prompt-injection exfiltration (`--web-shield`), or cap spending (`--spend-limit 50eur`) and inspect rules in plain English.
->    4. **Share or verify a secret-safe offline Proof Card (`nektar share -open` / `nektar verify`)** — Preview what gets shared vs. what stays private (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card or `.receipt.json` offline.
->    5. **Cap AI spending with a 2-of-2 Spend Vault** — Enforce per-tx and daily limits with human approval for exceptions.
->    6. **Check health, write custom Datalog rules, or host a Hub** — Run diagnostics (`nektar doctor`), commit custom Mangle rules (`nektar assert` / `nektar rule` / `nektar adjudicate`), or deploy your own Hub.
+>    1. **One-command auto-setup & Immune System (`nektar setup`)** — Connect Hermes, OpenClaw, Claude Code, Cursor, Codex & Gemini to one shared **Working Memory** AND arm baseline prompt-injection / safety rules.
+>    2. **Run the 60-second Brain + Immune System demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
+>    3. **Arm Immune-System packs (`nektar protect` / `nektar rules`)** — Protect `soul.md` / `MEMORY.md` from prompt injection (`--web-shield`, `--autopilot`), block `rm -rf`, force-push, and `.env`/`~/.ssh` leaks, and inspect rules in plain English.
+>    4. **Share, adopt, or verify a secret-safe Proof Card or Brain-Pack (`nektar share -open` / `nektar verify`)** — Preview what stays in **Working Memory** / **Locked Vault** vs. **Public** (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card, `.receipt.json`, or `.zip` Brain-Pack offline.
+>    5. **Hand off scoped memory or monetize Brain-Packs on BSV** — Issue time-bounded Handoff Keys (`nektar clearance`), publish live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` piracy), or exchange `.zip` snapshots via atomic `DisclosureSale` escrow (`nektar store`).
+>    6. **Check health, write custom Mangle rules, or host a Hub** — Run diagnostics (`nektar doctor`), commit custom Immune-System rules (`nektar assert` / `nektar rule` / `nektar adjudicate`), or deploy your own Hub.
 >
 >    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
 >
 > 3. Once the user picks an option, execute the matching Playbook in Section 2 step by step, confirm the result, and suggest the next logical action.
 
-> **Overview:** Nektar is a local-first toolkit with two focused Go binaries built on one shared Go library (`nektar-core`) — always use the latest official release (see `CHANGELOG.md` in each repository for release history):
-> 1. **`nektar-memory`** — Encrypted, Git-versioned fragment-first memory for AI agents (Hermes, OpenBot, Claude, Cursor, Codex, Gemini) reconstructable to `.md`, `.txt`, `llms.txt`, or original files.
-> 2. **`nektar`** — Deterministic Rule Engine ("Robot Judge"), tool blocker, 2-of-2 spend vaults, offline receipt verifier, and Hub server.
+> **Overview:** Nektar is the **shared Brain & Immune System** underneath all your AI agents (`Hermes`, `OpenClaw`, `Claude Code`, `Cursor`, `Codex`, `Gemini`, and zero-plugin `Obsidian`), built from two focused Go binaries on one shared Go library (`nektar-core`):
+> 1. **`nektar-memory`** — Encrypted, Git-versioned fragment-first **Brain** (`:18422`) with `<2 ms` drift checks, **Locked Vault** `[!LOCK]` isolation, and lossless reconstruction to `.md`, `.txt`, `llms.txt`, or Obsidian.
+> 2. **`nektar`** — Deterministic **Immune System & Proof Engine** (`:18420`, internal package `internal/judge`), tool gate, scoped Handoff Keys, offline `.zip` / receipt verifier, BSV Brain-Pack & Live Oracle exchange, and Hub server.
+>
+> **Three Plain-English Access Zones:**
+> - **`Public`** (wire `0`) — Safe to share externally in Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).
+> - **`Working Memory`** (wire `25`) — Everyday private notes readable by your connected local agents (`Hermes` 24/7 + `Claude`/`Cursor` daytime) on your machine.
+> - **`Locked Vault`** (wire `80`) — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search (`FTS5`), blocked from Telegram/Discord/browser bots, and redacted on export.
 >
 > Everything works locally as headless daemons and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
 
@@ -147,7 +152,7 @@ Note: Sending directly to `nektar wallet address` + `nektar wallet sync` is the 
 ### Playbook G — Use Nektar with an Obsidian Vault (Zero Plugins Required)
 Encrypted local fragments are always the single source of truth — Obsidian vaults are plain reconstructed projections requiring zero vendor plugins:
 ```sh
-# Import an existing Obsidian vault into encrypted fragments (> [!LOCK] callouts stay encrypted at Level 80)
+# Import an existing Obsidian vault into encrypted fragments (> [!LOCK] callouts stay in your Locked Vault)
 nektar ingest ~/Obsidian/MyVault
 
 # Reconstruct an Obsidian view with [[wikilinks]], #tags, safe > [!LOCKED] placeholders & _nektar/ACTIVE_RULES.md
@@ -231,9 +236,9 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 ## 5. Technical Architecture & Protocol Glossary (Auditors & Developers)
 
 ### Repository Map (Zero-CGO Pure Go)
-- **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Sole raw private-key custody lives in `nektar-core/wallet`.
-- **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted Markdown memory daemon, CLI (`watch`, `sync`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), offline MIT iLang v5.0, and Hermes Agent plugin (`integrations/hermes`).
-- **`github.com/kryptokrates/nektar`:** Headless Formal Robot Judge (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/automaton`, `internal/vault`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`) and OpenTofu Hub IaC (`deploy/iac/`).
+- **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Raw private-key construction is confined to `wallet` and low-level signing helpers allowlisted in `nektar-core/arch_test.go`.
+- **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted **Brain** daemon, CLI (`watch`, `sync`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), and offline MIT iLang v5.0 (Hermes plugin lives in `github.com/kryptokrates/nektar-hermes`).
+- **`github.com/kryptokrates/nektar`:** Headless **Immune System & Proof Engine** (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`), frozen optional crypto-banking packages (`internal/{vault,spendpolicy,capmanifest,automaton}`), and OpenTofu Hub IaC (`deploy/iac/`).
 
 ### Plain-English to Protocol Mapping
 - **Rule Book** -> `Law Book` (`nektar-core/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
@@ -245,4 +250,4 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 - **Free timestamping** -> 0-sat `BRC-104` Sponsored Notarization (`POST /v1/notarize/root`, 32-byte root only) with automatic multi-hub failover and post-mining BUMP settlement upgrade (`UpgradeHubProofBEEF`).
 - **Offline checker** -> Single canonical `mangle-go` + SPV engine in `internal/verifycore`, compiled identically into CLI and server (zero SQLite).
 - **Safe output compiler** -> `internal/render` zero-reflect Output-as-a-Compiler with hash-committed templates and strict negation/numeric injection guards.
-- **On-chain covenants & optional store** -> Rúnar Bitcoin Script covenants (`NektarAnchor`, `NektarAutomaton`, `NektarRelayBounty`, `DisclosureSale`), `BRC-179` build-pinned capability manifests, `BRC-369` + `BRC-105` HTTP 402 Formal Store, `NKTBAK02` AES-256-GCM backups, and RFC 6962 L80 `blogs`.
+- **On-chain covenants & BSV Exchange** -> Rúnar Bitcoin Script covenants (`NektarAnchor`, `NektarRelayBounty`, `DisclosureSale`, frozen `NektarAutomaton`), `BRC-369` + `BRC-105` HTTP 402 Brain-Pack & Live Oracle Exchange (scoped `KeyRing` exports omit node-global `PolicyDAG` rules; `VerifyLawBookZip` enforces monotonicity & consistency offline), `NKTBAK02` AES-256-GCM backups, and RFC 6962 **Locked Vault** `blogs`.

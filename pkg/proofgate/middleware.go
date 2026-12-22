@@ -214,7 +214,9 @@ func (p gatePolicy) evaluate(r *http.Request, rawHeader string, bodyBytes []byte
 	if st, c, m := p.checkQueryAndRequestBinding(r, bodyBytes, bundle); c != "" {
 		return nil, st, c, m
 	}
-	replayKey := adj.ID + ":" + bundle.BundleHash
+	// Key single-use replay strictly on signed immutable identity (IssuerPub + Adjudication.ID),
+	// never on unsigned AuditBundle.BundleHash (which covers mutable CausalityTrail/AdjudicationChain).
+	replayKey := strings.ToLower(strings.TrimSpace(bundle.Receipt.IssuerPub)) + ":" + adj.ID
 	if !p.replay.Claim(replayKey, now) {
 		return nil, http.StatusConflict, "ERR_PROOF_REPLAYED", "proof token has already been consumed"
 	}
@@ -272,7 +274,7 @@ func RequireProven(cfg Config) func(http.Handler) http.Handler {
 				writeGateErr(w, http.StatusUnauthorized, "ERR_PROOF_MISSING", fmt.Sprintf("missing %s header", pol.hdrName))
 				return
 			}
-			if len(rawHeader) > pol.maxHdrBytes && strings.HasPrefix(rawHeader, verifycore.ProofHeaderTokenPrefix) {
+			if len(rawHeader) > pol.maxHdrBytes {
 				writeGateErr(w, http.StatusRequestHeaderFieldsTooLarge, "ERR_PROOF_HEADER_TOO_LARGE",
 					fmt.Sprintf("%s exceeds %d-byte single-header ceiling", pol.hdrName, pol.maxHdrBytes))
 				return

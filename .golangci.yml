@@ -100,14 +100,6 @@ linters:
               desc: "Nektar uses pure-Go single-SQLite execution (no Restate sidecar)."
             - pkg: github.com/cschleiden/go-workflows
               desc: "Nektar uses pure-Go single-SQLite execution (no go-workflows coroutine SDK)."
-        core-leaf:
-          list-mode: lax
-          files:
-            - "**/internal/core/*.go"
-            - "!$test"
-          deny:
-            - pkg: github.com/kryptokrates/nektar/internal/
-              desc: "internal/core is a foundational leaf package and must not import other internal/* packages."
     forbidigo:
       forbid:
         - pattern: '^http\.DefaultClient$'

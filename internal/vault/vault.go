@@ -179,6 +179,11 @@ func (m *Manager) CreateAndFund(ctx context.Context, in CreateInput) (*Record, e
 	if id == "" {
 		return nil, errors.New("vault: id is required")
 	}
+	unlock := m.Lock(id)
+	defer unlock()
+	if existing, gErr := m.Get(id); gErr == nil && existing != nil {
+		return nil, fmt.Errorf("vault: %q already exists (refusing to overwrite funded UTXO)", id)
+	}
 	sh := strings.TrimSpace(in.Shard)
 	if sh == "" {
 		sh = "default"

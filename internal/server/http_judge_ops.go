@@ -58,6 +58,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		maxT := pol.MaxPublicTier
 		exportTrue := true
 		in.Anchor = false
+		in.PolicyPrincipal = nil
 		in.SimulatePassID = ""
 		in.KeyRing = nil
 		in.RequireExplicitKeyRing = false
@@ -78,6 +79,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		in.PolicyPrincipal = nil
 		in.SimulatePassID = ""
 		in.RequireExplicitKeyRing = true
 		in.AuthenticatedCallerPubHex = auth.CallerPubHex
@@ -133,6 +135,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 		maxT := pol.MaxPublicTier
 		exportTrue := true
 		in.Anchor = false
+		in.PolicyPrincipal = nil
 		in.SimulatePassID = ""
 		in.KeyRing = nil
 		in.RequireExplicitKeyRing = false
@@ -154,6 +157,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		in.PolicyPrincipal = nil
 		in.SimulatePassID = ""
 		in.RequireExplicitKeyRing = true
 		in.AuthenticatedCallerPubHex = auth.CallerPubHex

@@ -215,7 +215,11 @@ func (s *Service) PublishDefaultPackToHub(
 		return nil, fmt.Errorf("memory: refusing to publish pack %q because built-in golden self-tests failed", normID)
 	}
 
-	zipBytes, man, err := s.ExportLawBookZip(ctx, packShard, nil)
+	packKR, krErr := s.IssueOwnerKeyRing(ctx, packShard, 1, 0, []int{0, 25}, nil)
+	if krErr != nil {
+		return nil, fmt.Errorf("memory: issue scoped pack KeyRing: %w", krErr)
+	}
+	zipBytes, man, err := s.ExportLawBookZip(ctx, packShard, packKR)
 	if err != nil {
 		return nil, fmt.Errorf("memory: export pack zip: %w", err)
 	}

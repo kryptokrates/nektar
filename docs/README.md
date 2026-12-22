@@ -2,6 +2,11 @@
 
 > **Honesty Rule:** Cryptographic receipts verify that a memory was **recorded, unaltered, and derivable by consensus block time** — never that its content is objectively true, and model identity is *declared*, not zkML-proven.
 
+## Product Thesis & Calibrated Spec Cards
+
+- [specs/00-product-thesis.md](specs/00-product-thesis.md) — Unified **Shared Agent Brain, Immune System & BSV Brain-Pack Exchange** thesis + plain-English Access Zones (`Public`, `Working Memory`, `Locked Vault`).
+- [specs/01-living-memory-and-drift.md](specs/01-living-memory-and-drift.md) · [specs/02-immune-system-and-zip-proof.md](specs/02-immune-system-and-zip-proof.md) · [specs/03-scoped-handoff-keyrings.md](specs/03-scoped-handoff-keyrings.md) · [specs/04-bsv-brain-pack-exchange.md](specs/04-bsv-brain-pack-exchange.md)
+
 ## Builder & Operator Guides
 
 - [INTEGRATION.md](INTEGRATION.md) — MCP client integration, `nektar gate` PreToolUse hooks, 5-tool `"judge"` default MCP surface (`NEKTAR_TOOL_PROFILE=operator` for admin tools), and `.receipt.json` verification API.

@@ -76,7 +76,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            VERSION=${{ github.ref_type == 'tag' && github.ref_name || '0.1.0' }}
+            VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('0.0.0-nightly.{0}', github.sha) }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ github.event.head_commit.timestamp || 'unknown' }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -138,7 +138,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            VERSION=${{ github.ref_type == 'tag' && github.ref_name || '0.1.0' }}
+            VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('0.0.0-nightly.{0}', github.sha) }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ github.event.head_commit.timestamp || 'unknown' }}
           tags: ${{ steps.meta.outputs.tags }}

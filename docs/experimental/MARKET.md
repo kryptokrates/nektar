@@ -41,6 +41,6 @@ nektar market buy -domains ops -max 100 "SQLite lock tuning"
 
 ## Safety & Honest Limits
 
-- **Fail-Closed Secret & PII Scrubbing:** Every published Note and public preview passes through `policy.Scrub` (Aho-Corasick + Gitleaks rules). Hard secrets block listing fail-closed, and `Locked` (`CLKA Level 80`) notes are unconditionally excluded.
+- **Fail-Closed Secret & PII Scrubbing:** Every published Note and public preview passes through `policy.Scrub` (Aho-Corasick + Gitleaks rules). Hard secrets block listing fail-closed, and **Locked Vault** (wire `80`) notes are unconditionally excluded.
 - **SpendGuard & Kill Switch:** Per-transaction (`NEKTAR_MAX_FEE_SATS_PER_TX`) and rolling 24h (`NEKTAR_MAX_SPEND_SATS_PER_DAY`) caps reserve budget atomically before broadcast; touching `~/.nektar/KILL` (or `POST /v1/automation/kill`) halts automated spending immediately.
 - **Honesty Rule:** Domain tags and quality claims are self-declared. A verified disclosure proves the revealed Space archive matches the seller's BSV-anchored Merkle commitment and provenance signature — never that the content is objectively true or useful.

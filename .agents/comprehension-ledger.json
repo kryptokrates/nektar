@@ -1,0 +1,106 @@
+{
+  "schema": "comprehension-ledger/v1",
+  "updatedAt": "2026-12-22T08:44:04.514Z",
+  "entries": {
+    "nektar-memory:internal/service": {
+      "repo": "nektar-memory",
+      "path": "internal/service",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:28:29.022Z",
+      "commitSha": "da2b3eba657c613fefb5f192f833177be9c2c724",
+      "treeSha": "14dc776b69f98aefbf53daf39641bac8e94274c5",
+      "specCard": "docs/specs/01-living-memory-and-drift.md",
+      "notes": "Pillar 1: Remember/Recall + [!LOCK] Level-80 siphon"
+    },
+    "nektar-memory:internal/memindex": {
+      "repo": "nektar-memory",
+      "path": "internal/memindex",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:28:29.170Z",
+      "commitSha": "da2b3eba657c613fefb5f192f833177be9c2c724",
+      "treeSha": "88e4c0e8f6f8ae90dfd11b310efe878fbf1b4b2c",
+      "specCard": "docs/specs/01-living-memory-and-drift.md",
+      "notes": "Pillar 1: <2ms 3-stage EvaluateNoteFreshness"
+    },
+    "nektar-core:memrepo": {
+      "repo": "nektar-core",
+      "path": "memrepo",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:28:29.346Z",
+      "commitSha": "c97a4d05a1db15076239bc4010e5dd7ec5e52f7b",
+      "treeSha": "0901b8eacb49e2a22a5a5ec2068ea4e7820e6152",
+      "specCard": "docs/specs/01-living-memory-and-drift.md",
+      "notes": "Pillar 1: invertible DeltaPatch Git-DAG"
+    },
+    "nektar:internal/reasoning": {
+      "repo": "nektar",
+      "path": "internal/reasoning",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:44:03.371Z",
+      "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
+      "treeSha": "646f92591d6a44db04d0b64861f300bdecb72e79",
+      "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
+      "notes": "Pillar 2: Mangle Immune System & base-zone prohibition lock"
+    },
+    "nektar:internal/policy": {
+      "repo": "nektar",
+      "path": "internal/policy",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:44:03.597Z",
+      "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
+      "treeSha": "7094cb9ba79586123806b096c8c3ed70e17e2870",
+      "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
+      "notes": "Pillar 2: PolicyDAG write/read authz"
+    },
+    "nektar:internal/verifycore": {
+      "repo": "nektar",
+      "path": "internal/verifycore",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:44:03.813Z",
+      "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
+      "treeSha": "448a89863917c4506c032c48ceaf93abfb5a58ac",
+      "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
+      "notes": "Pillar 2: offline .zip & WASM verifier"
+    },
+    "nektar:internal/ilangpack": {
+      "repo": "nektar",
+      "path": "internal/ilangpack",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:44:04.001Z",
+      "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
+      "treeSha": "f7ee37e661bbc9815e249e57487bd5556b257157",
+      "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
+      "notes": "Pillar 2: Hermes/OpenClaw soul, autopilot & web-shield packs"
+    },
+    "nektar-core:lattice": {
+      "repo": "nektar-core",
+      "path": "lattice",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:44:04.168Z",
+      "commitSha": "c97a4d05a1db15076239bc4010e5dd7ec5e52f7b",
+      "treeSha": "e96732f7a562353a929af9bfc247174850c86928",
+      "specCard": "docs/specs/03-scoped-handoff-keyrings.md",
+      "notes": "Pillar 3: Public / Working Memory / Locked Vault & KeyRing slices"
+    },
+    "nektar:internal/verdictstore": {
+      "repo": "nektar",
+      "path": "internal/verdictstore",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:44:04.336Z",
+      "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
+      "treeSha": "14a6dcc8baf80e08665fed7404da1e2f239ea717",
+      "specCard": "docs/specs/04-bsv-brain-pack-exchange.md",
+      "notes": "Pillar 4: BRC-105 HTTP 402 & DisclosureSale L1 escrow"
+    },
+    "nektar:internal/offers": {
+      "repo": "nektar",
+      "path": "internal/offers",
+      "status": "CALIBRATED",
+      "calibratedAt": "2026-12-22T08:44:04.514Z",
+      "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
+      "treeSha": "48c83495b7caae5a98a0b86db8dafae72b7bf405",
+      "specCard": "docs/specs/04-bsv-brain-pack-exchange.md",
+      "notes": "Pillar 4: live --tunnel oracle offers & buyer circuit breaker"
+    }
+  }
+}

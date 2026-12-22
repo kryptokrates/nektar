@@ -240,7 +240,7 @@ func (s *Service) evaluateAdjudicationPolicy(
 	shard string,
 	kr *lattice.KeyRing,
 ) (princ policy.Principal, action string, res policy.Resource, denied bool, proof *policy.PolicyDAGProof, polRoot string, err error) {
-	if in.PolicyPrincipal != nil {
+	if in.PolicyPrincipal != nil && !in.RequireExplicitKeyRing {
 		princ = *in.PolicyPrincipal
 	} else {
 		princ = principalFromKeyRing(kr, shard)

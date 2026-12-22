@@ -227,7 +227,11 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 			}
 		}
 		if len(unit.PolicyDAGRules) > 0 {
-			if _, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Name: "default", Merge: true, Rules: unit.PolicyDAGRules}); pErr != nil {
+			polName := "default"
+			if shard != "" && shard != "default" {
+				polName = "shard:" + shard
+			}
+			if _, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Name: polName, Merge: true, Rules: unit.PolicyDAGRules}); pErr != nil {
 				return nil, pErr
 			}
 		}
@@ -367,7 +371,11 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 		ilangMGSHA = unit.CompiledMGSHA256
 		s.recordShardILangBinding(shard, in.Path, in.ILangSource, unit)
 		if len(unit.PolicyDAGRules) > 0 {
-			dag, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Name: "default", Merge: true, Rules: unit.PolicyDAGRules})
+			polName := "default"
+			if shard != "" && shard != "default" {
+				polName = "shard:" + shard
+			}
+			dag, pErr := s.CommitPolicy(ctx, CommitPolicyInput{Name: polName, Merge: true, Rules: unit.PolicyDAGRules})
 			if pErr != nil {
 				return nil, pErr
 			}
@@ -512,6 +520,8 @@ func normalizePolicyRuleKey(raw string) string {
 
 // CommitPolicy compiles, level-isolation checks, conflict-sweeps, and commits a v2 PolicyDAG.
 func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy.PolicyDAG, error) {
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
 	if strings.TrimSpace(in.ILangSource) != "" {
 		unit, cErr := s.CompileILangForShard("default", in.ILangSource, 0)
 		if cErr != nil {

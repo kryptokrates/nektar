@@ -1,14 +1,14 @@
 ---
 name: nektar
 description: >
-  Persistent encrypted memory, deterministic pre-tool safety shield, zero-token verification-before-completion
-  gates, and offline self-verifying .proof.html Proof Cards across Claude Code, Codex, Cursor, Windsurf,
-  Hermes, and parallel Git worktrees. Layers cleanly underneath workflow skills like obra/superpowers and gstack.
+  Shared local Agent Brain, hard Immune System, zero-token verification-before-completion gates, and
+  offline self-verifying .proof.html Proof Cards across Hermes, OpenClaw, Claude Code, Codex, Cursor,
+  Windsurf, and parallel Git worktrees. Layers cleanly underneath workflow skills like obra/superpowers and gstack.
 ---
 
-# Nektar — Verifiable Agent Memory & Deterministic Safety Spine
+# Nektar — Shared Agent Brain & Hard Immune System
 
-Every important piece of agent work becomes a reusable, verifiable memory across sessions, competing coding agents, and parallel Git worktrees — with deterministic pre-tool safety and completion gates enforced outside the model.
+Every important piece of agent work becomes a reusable, drift-checked memory across **Hermes, OpenClaw, Claude Code, Cursor, Codex**, and parallel Git worktrees — protected by deterministic Immune-System rules outside the model (`Public`, `Working Memory`, and `Locked Vault` Access Zones).
 
 ## Quick Setup (Once Per Machine)
 
@@ -27,7 +27,7 @@ Optional zero-token engineering discipline gates (enforced in `<5 ms` by hooks w
 
 1. **Recall before re-investigating:** Call `recall(query="<keywords>")` (add `includeGraph: true` for `[[wikilinks]]` and code-symbol neighbors) before exploring unfamiliar repository behavior. Linked `git worktree` checkouts automatically share the parent repository's `project/<repo>` Space.
 2. **Respect Known Dead-Ends:** If injected context includes `[Known Dead-Ends in This Repo]`, do not repeat those failed commands or hypotheses blindly; investigate why they failed first.
-3. **Keep secrets vaulted (`[!LOCK]`):** Wrap sensitive credentials or private identifiers in `> [!LOCK]` blocks (Markdown) or `[LOCK]...[/LOCK]` (plain text). Never paste raw secrets into normal notes or outbound commands.
+3. **Keep secrets in your Locked Vault (`[!LOCK]`):** Wrap sensitive credentials or private identifiers in `> [!LOCK]` blocks (Markdown) or `[LOCK]...[/LOCK]` (plain text). They are hidden from keyword search, blocked from chat/browser bots, and redacted on export. Never paste raw secrets into normal **Working Memory** notes or outbound commands.
 4. **Save irreducible decisions (`remember`):** Persist non-obvious root causes, architectural constraints, and user preferences via `remember(text="<concise finding>")`. Do not duplicate facts that `git` or reading source files directly already shows.
 5. **Formal allow/deny checks (`adjudicate`):** For policy or spend boundaries, call `adjudicate(ledger="<rulebook>", queryAtom="<atom>")` and respect `DENIED` / `UNPROVABLE` fail-closed.
 6. **Checkable offline proofs (`verify` & `nektar share`):**

@@ -2,7 +2,7 @@
 
 > **Honesty Rule:** Nektar proves inclusion, derivation, non-membership, and BSV anchoring via **cryptographic selective disclosure** (`gnark` is banned by `arch_test.go`). Proofs establish **recorded + unaltered + derivable from the locked Law Book** — never that an external axiom is objectively true in the real world.
 
-This runbook takes a pure-Go Nektar Robot Judge node, 2-of-2 Spend Vault, optional headless `nektar-memory` companion, or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary.
+This runbook takes a pure-Go Nektar Immune System node, optional headless `nektar-memory` companion, 2-of-2 Spend Vault, or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary.
 
 ---
 

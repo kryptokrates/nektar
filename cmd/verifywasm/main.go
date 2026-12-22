@@ -13,7 +13,7 @@
 // receipt signature, delegations, Merkle inclusion, grounding, claim/assertion proofs, revocation
 // proofs) and reports headersVerified=false. Run `nektar verify receipt.json` for full SPV.
 //
-// Build: GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o site/verify/verifycore.wasm ./cmd/verifywasm
+// Build: GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -tags nektar_lite -trimpath -ldflags="-s -w" -o verifycore.wasm ./cmd/verifywasm
 package main
 
 import (

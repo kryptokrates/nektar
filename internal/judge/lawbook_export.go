@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"codeberg.org/TauCeti/mangle-go/ast"
 	"codeberg.org/TauCeti/mangle-go/parse"
 
 	"github.com/kryptokrates/nektar-core/bstack"
@@ -117,6 +118,9 @@ func (s *Service) GetLawBookState(shard string) (*LawBookStateSummary, error) {
 
 // ExportLawBookZip exports all facts and rules unlocked by `kr` (or an explicit owner KeyRing if kr==nil)
 // into a standard, human-readable `.zip` Law Book archive (`nektar-lawbook-archive/v2`) signed by the node key.
+// Scoped KeyRing exports (`kr != nil`) omit node-global PolicyDAG rules so unrelated shard/operator ACLs
+// never leak to buyers or external recipients. Owner exports (`kr == nil`) filter out rules restricted
+// strictly to other shards via positive `resource_shard(_, "<other>")` guards.
 func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattice.KeyRing) ([]byte, *verifycore.LawBookArchiveManifest, error) {
 	sh := strings.TrimSpace(shard)
 	if sh == "" {
@@ -125,6 +129,7 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 	if err := ValidateShardName(sh, false); err != nil {
 		return nil, nil, err
 	}
+	isScopedExport := kr != nil
 	if kr == nil {
 		var err error
 		kr, err = s.IssueOwnerKeyRing(ctx, sh, 1, s.lattice.CurrentEpoch(sh), nil, nil)
@@ -145,8 +150,10 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 		return nil, nil, err
 	}
 	var polRules []string
-	if dag := s.PolicyDAG(); dag != nil {
-		polRules = dag.Rules()
+	if !isScopedExport {
+		if dag := s.PolicyDAG(); dag != nil {
+			polRules = filterPolicyRulesForShard(dag.Rules(), sh)
+		}
 	}
 	signPub, err := s.port.SigningPubKey(ctx)
 	if err != nil {
@@ -378,4 +385,80 @@ func collectActiveConsistencyProgram(factsByTier, rulesByTier map[int][]string, 
 		allRules = append(allRules, list...)
 	}
 	return allFacts, allRules
+}
+
+func eqVarString(left, right ast.BaseTerm) (string, string, bool) {
+	v, okV := left.(ast.Variable)
+	c, okC := right.(ast.Constant)
+	if !okV || !okC {
+		return "", "", false
+	}
+	sv, err := c.StringValue()
+	if err != nil {
+		return "", "", false
+	}
+	return v.Symbol, sv, true
+}
+
+func collectClauseStringEqs(premises []ast.Term) map[string]string {
+	varEq := make(map[string]string)
+	for _, pr := range premises {
+		eq, ok := pr.(ast.Eq)
+		if !ok {
+			continue
+		}
+		if sym, val, okLR := eqVarString(eq.Left, eq.Right); okLR {
+			varEq[sym] = val
+		} else if sym, val, okRL := eqVarString(eq.Right, eq.Left); okRL {
+			varEq[sym] = val
+		}
+	}
+	return varEq
+}
+
+func clauseExcludesShard(cl ast.Clause, shard string) bool {
+	varEq := collectClauseStringEqs(cl.Premises)
+	for _, pr := range cl.Premises {
+		atom, ok := pr.(ast.Atom)
+		if !ok || atom.Predicate.Symbol != "resource_shard" || len(atom.Args) != 2 {
+			continue
+		}
+		if c, okC := atom.Args[1].(ast.Constant); okC {
+			if sv, sErr := c.StringValue(); sErr == nil && sv != shard {
+				return true
+			}
+		} else if v, okV := atom.Args[1].(ast.Variable); okV {
+			if sv, okEq := varEq[v.Symbol]; okEq && sv != shard {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// filterPolicyRulesForShard retains default/global rules and rules matching shard while dropping
+// rules whose positive resource_shard(_, s) premises exclusively target other shards.
+func filterPolicyRulesForShard(rules []string, shard string) []string {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(rules))
+	for _, rt := range rules {
+		u, err := parse.Unit(strings.NewReader(rt + "\n"))
+		if err != nil || len(u.Clauses) == 0 {
+			out = append(out, rt)
+			continue
+		}
+		allExcluded := true
+		for _, cl := range u.Clauses {
+			if !clauseExcludesShard(cl, shard) {
+				allExcluded = false
+				break
+			}
+		}
+		if !allExcluded {
+			out = append(out, rt)
+		}
+	}
+	return out
 }

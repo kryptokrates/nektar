@@ -416,8 +416,8 @@ func emitGateDecision(harness string, allow bool, reason, receiptTok string, std
 		// Cursor expects clean JSON stdout (`permission: deny`) with exit 0 rather than a hook-crash exit code.
 		_ = json.NewEncoder(stdout).Encode(map[string]any{
 			"permission":    "deny",
-			"user_message":  "Blocked by Nektar Robot Judge: " + fullReason,
-			"agent_message": "DENIED by Nektar Robot Judge: " + fullReason,
+			"user_message":  "Blocked by Nektar Immune System: " + fullReason,
+			"agent_message": "DENIED by Nektar Immune System: " + fullReason,
 		})
 		return nil
 	case "hermes":
@@ -432,7 +432,7 @@ func emitGateDecision(harness string, allow bool, reason, receiptTok string, std
 		}
 		_ = json.NewEncoder(stdout).Encode(map[string]any{
 			"action":  "block",
-			"message": "Blocked by Nektar Robot Judge: " + fullReason,
+			"message": "Blocked by Nektar Immune System: " + fullReason,
 			"receipt": receiptTok,
 		})
 		_, _ = fmt.Fprintf(stderr, "NEKTAR GATE BLOCKED: %s\n", fullReason)

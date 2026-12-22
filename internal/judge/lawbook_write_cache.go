@@ -304,6 +304,25 @@ func (s *Service) commitLawBookIncrementalLocked(
 	nextConsProg := ws.consistencyProg
 	var nextRulesByTier map[int][]string
 
+	nextFactsByTier := ws.factsByTier
+	if len(newAtoms) > 0 {
+		nextFactsByTier = make(map[int][]string, len(ws.factsByTier)+1)
+		for t, list := range ws.factsByTier {
+			nextFactsByTier[t] = append([]string(nil), list...)
+		}
+		nextFactsByTier[tier] = append(nextFactsByTier[tier], newAtoms...)
+	}
+	var extraSafetyPreds []string
+	if s.vaults != nil {
+		if vs, vErr := s.vaults.List(shard); vErr == nil {
+			for _, vr := range vs {
+				if p := strings.TrimSpace(vr.ProhibitionPredicate); p != "" {
+					extraSafetyPreds = append(extraSafetyPreds, p)
+				}
+			}
+		}
+	}
+
 	if len(newRules) > 0 {
 		nextRulesByTier = make(map[int][]string, len(ws.rulesByTier)+1)
 		for t, list := range ws.rulesByTier {
@@ -314,18 +333,12 @@ func (s *Service) commitLawBookIncrementalLocked(
 		}
 		nextRulesByTier[tier] = dedupeRuleSliceByHash(ws.rulesByTier[tier], newRules)
 
+		if mErr := reasoning.ValidateTieredMonotonicityClosure(nextFactsByTier, nextRulesByTier, extraSafetyPreds); mErr != nil {
+			return nil, nil, fmt.Errorf("memory: lattice monotonicity violation: %w", mErr)
+		}
 		nextRulesDAG, err = reasoning.CompileTieredRulesDAG(nextRulesByTier)
 		if err != nil {
 			return nil, nil, fmt.Errorf("memory: cumulative rule stratification failed: %w", err)
-		}
-		// Full TBox + ABox consistency check (including synthetic TBox class satisfiability) when rules change!
-		nextFactsByTier := ws.factsByTier
-		if len(newAtoms) > 0 {
-			nextFactsByTier = make(map[int][]string, len(ws.factsByTier)+1)
-			for t, list := range ws.factsByTier {
-				nextFactsByTier[t] = append([]string(nil), list...)
-			}
-			nextFactsByTier[tier] = append(nextFactsByTier[tier], newAtoms...)
 		}
 		allFacts, allRules := collectActiveConsistencyProgram(nextFactsByTier, nextRulesByTier, globalRules)
 		rep, cErr := reasoning.CheckOntologyConsistency(allFacts, allRules)
@@ -341,6 +354,9 @@ func (s *Service) commitLawBookIncrementalLocked(
 			return nil, nil, fmt.Errorf("memory: compile consistency program: %w", err)
 		}
 	} else {
+		if mErr := reasoning.ValidateTieredMonotonicityClosure(nextFactsByTier, ws.rulesByTier, extraSafetyPreds); mErr != nil {
+			return nil, nil, fmt.Errorf("memory: lattice monotonicity violation: %w", mErr)
+		}
 		// Pure ABox fact assertion: rules did NOT change, so skip TBox class satisfiability and evaluate
 		// ONLY the cone-sliced precompiled consistency rules!
 		rep, cErr := reasoning.CheckPrecompiledABoxConsistency(candPreparsed, nextConsProg)

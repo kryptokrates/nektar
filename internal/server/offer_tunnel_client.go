@@ -227,7 +227,8 @@ func (a *App) runSingleOfferTunnelSession(
 			case <-ctx.Done():
 				return true, ctx.Err()
 			default:
-				go a.postSignedTunnelReply(ctx, replyClient, hubURL, pubHex, tReq.ReqID, http.StatusServiceUnavailable,
+				// Do not spawn unbounded overflow goroutines; drop busy reply if tunnel worker pool is saturated.
+				a.postSignedTunnelReply(ctx, replyClient, hubURL, pubHex, tReq.ReqID, http.StatusServiceUnavailable,
 					map[string]string{"Content-Type": "application/json"},
 					[]byte(`{"code":"ERR_TUNNEL_BUSY","error":"provider tunnel concurrency limit reached"}`))
 			}

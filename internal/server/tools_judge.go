@@ -180,12 +180,12 @@ type MCPStoreInput struct {
 	CheckoutToken string `json:"checkoutToken,omitempty" jsonschema:"Verified enterprise fiat checkout token"`
 }
 
-func isDelegatedBRC104Agent(auth CallerAuth) bool {
-	return auth.IsCapabilityBearer || (!auth.IsOperator && auth.CallerPubHex != "")
+func isNonOperatorCaller(auth CallerAuth) bool {
+	return auth.IsCapabilityBearer || !auth.IsOperator
 }
 
 func requireOperatorForJudgeTool(ctx context.Context, toolName string) error {
-	if auth, ok := CallerAuthFromContext(ctx); ok && isDelegatedBRC104Agent(auth) {
+	if auth, ok := CallerAuthFromContext(ctx); ok && isNonOperatorCaller(auth) {
 		return fmt.Errorf("ERR_OPERATOR_REQUIRED: %s requires operator authentication", toolName)
 	}
 	return nil
@@ -565,7 +565,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	}
 	exportBundle := in.IncludeBundle
 	auth, hasAuth := CallerAuthFromContext(ctx)
-	isDelegated := hasAuth && isDelegatedBRC104Agent(auth)
+	isDelegated := hasAuth && isNonOperatorCaller(auth)
 
 	if len(in.Queries) > 0 {
 		batchQueries := make([]judge.AdjudicateBatchQuery, 0, len(in.Queries))
@@ -602,6 +602,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 			ExportBundle:     &batchExportBundle,
 		}
 		if isDelegated {
+			batchIn.PolicyPrincipal = nil
 			batchIn.RequireExplicitKeyRing = true
 			batchIn.AuthenticatedCallerPubHex = auth.CallerPubHex
 		}
@@ -646,6 +647,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		ExportBundle:         &exportBundle,
 	}
 	if isDelegated {
+		adjIn.PolicyPrincipal = nil
 		adjIn.RequireExplicitKeyRing = true
 		adjIn.AuthenticatedCallerPubHex = auth.CallerPubHex
 	}

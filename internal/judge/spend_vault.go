@@ -78,6 +78,17 @@ func (s *Service) lockVault(vaultID string) func() {
 // CreateSpendVault creates a non-custodial 2-of-2 multisig vault (`OP_2 <AgentPub> <JudgePub> OP_2 OP_CHECKMULTISIG`)
 // and funds it from either the node wallet (`DepositSats`) or an externally verified BEEF (`DepositBEEFHex`).
 func (s *Service) CreateSpendVault(ctx context.Context, in CreateSpendVaultInput) (*SpendVaultRecord, error) {
+	// Validate optional BRC-181 spend policy envelope BEFORE broadcasting L1 vault funding
+	// so invalid envelopes never strand a policy-free funded 2-of-2 vault on-chain.
+	if in.SpendPolicyEnvelope != nil {
+		issuerHex, iErr := s.judgeIssuerPubHex(ctx)
+		if iErr != nil {
+			return nil, iErr
+		}
+		if _, err := spendpolicy.VerifyPolicyEnvelope(in.SpendPolicyEnvelope, issuerHex); err != nil {
+			return nil, fmt.Errorf("memory: invalid spendPolicyEnvelope: %w", err)
+		}
+	}
 	rec, err := s.vaults.CreateAndFund(ctx, in)
 	if err != nil {
 		return nil, err
@@ -296,12 +307,6 @@ func (s *Service) finalizeVaultCosignBroadcast(
 		if cErr := policyRes.Commit(txid); cErr != nil {
 			log.Printf("nektar: warn: commit BRC-181 vault spend reservation seq=%d txid=%s: %v", policyRes.Seq, txid, cErr)
 		}
-		if policyAllowance != nil {
-			if rErr := policyAllowance.ReconcileReservation(policyRes.Seq, true); rErr != nil {
-				log.Printf("nektar: warn: reconcile BRC-181 vault spend reservation seq=%d: %v", policyRes.Seq, rErr)
-			}
-			policySpentTotal = policyAllowance.Snapshot(0).SpentTotal
-		}
 	}
 	beefHex := candidateBeefHex
 
@@ -317,8 +322,16 @@ func (s *Service) finalizeVaultCosignBroadcast(
 		vRec.BalanceSats = 0
 		vRec.Spent = true
 	}
+	// Persist the updated vault UTXO BEFORE deleting HeldReservation so a crash at Save()
+	// retains the recovery record needed by applyConfirmedVaultRollforward.
 	if err := s.vaults.Save(vRec); err != nil {
 		return nil, fmt.Errorf("memory: persist updated vault %q UTXO: %w", vRec.ID, err)
+	}
+	if policyRes != nil && policyAllowance != nil {
+		if rErr := policyAllowance.ReconcileReservation(policyRes.Seq, true); rErr != nil {
+			log.Printf("nektar: warn: reconcile BRC-181 vault spend reservation seq=%d: %v", policyRes.Seq, rErr)
+		}
+		policySpentTotal = policyAllowance.Snapshot(0).SpentTotal
 	}
 
 	autoStepTxID, autoErr := s.maybeStepLinkedVaultAutomaton(ctx, vRec, adjRes, txid)

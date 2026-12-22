@@ -1,0 +1,83 @@
+{
+  "recordedAt": "2026-12-22T09:24:16.213Z",
+  "repos": [
+    {
+      "name": "nektar",
+      "headSha": "43855ef362c91bd99b32c533ab282a6f4ec91742"
+    },
+    {
+      "name": "nektar-core",
+      "headSha": "c97a4d05a1db15076239bc4010e5dd7ec5e52f7b"
+    },
+    {
+      "name": "nektar-memory",
+      "headSha": "da2b3eba657c613fefb5f192f833177be9c2c724"
+    },
+    {
+      "name": "nektar-hermes",
+      "headSha": "7a3b2fc1b32b54f61d776d8382df4fcee1aa83ef"
+    },
+    {
+      "name": "nektar-obsidian",
+      "headSha": "eed2fda70c83024414c1220090cb4cf396f01798"
+    }
+  ],
+  "specs": [
+    {
+      "spec": "docs/specs/00-product-thesis.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 0,
+      "citationsExact": 0
+    },
+    {
+      "spec": "docs/specs/01-living-memory-and-drift.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 18,
+      "citationsExact": 18
+    },
+    {
+      "spec": "docs/specs/02-immune-system-and-zip-proof.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 20,
+      "citationsExact": 20
+    },
+    {
+      "spec": "docs/specs/03-scoped-handoff-keyrings.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 8,
+      "citationsExact": 8
+    },
+    {
+      "spec": "docs/specs/04-bsv-brain-pack-exchange.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 15,
+      "citationsExact": 15
+    }
+  ],
+  "frozenPackages": [
+    {
+      "package": "nektar/internal/vault",
+      "prodFiles": 1,
+      "prodLoc": 536,
+      "exportedSymbols": 9
+    },
+    {
+      "package": "nektar/internal/spendpolicy",
+      "prodFiles": 5,
+      "prodLoc": 2068,
+      "exportedSymbols": 36
+    },
+    {
+      "package": "nektar/internal/capmanifest",
+      "prodFiles": 2,
+      "prodLoc": 812,
+      "exportedSymbols": 18
+    },
+    {
+      "package": "nektar/internal/automaton",
+      "prodFiles": 1,
+      "prodLoc": 616,
+      "exportedSymbols": 10
+    }
+  ]
+}

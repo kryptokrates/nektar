@@ -35,7 +35,8 @@ Before reporting ANY finding, actively attempt to **disprove** it against the ac
 Unlike one-off Markdown audit reports that another agent forgets three weeks later, lock every confirmed fix permanently:
 1. **Write a failing-then-passing regression test** proving the exploit/hazard is closed (`go test`, `pytest`, `vitest`, etc.).
 2. **Lock operational/tool hazards deterministically outside the LLM** when applicable:
-   - Commit an L0 prohibition or `TieredRulesDAG` Mangle rule (`nektar rule` / `nektar policy` / `commit_rule`) so future agents cannot execute the dangerous pattern even under indirect prompt injection.
+   - Commit a base **`Public`-zone** prohibition or `TieredRulesDAG` Mangle rule (`nektar rule` / `nektar policy` / `commit_rule`) so future agents cannot execute the dangerous pattern even under indirect prompt injection.
+   - Verify exported `.zip` Brain-Packs offline with `nektar verify <file.zip>` (checks Merkle roots, signatures, base-zone monotonicity, and consistency).
    - Verify the active rule in plain English with `nektar rules` or test live blocking via `nektar protect --test "<dangerous command>"`.
 3. **Persist the irreducible invariant & export proof:**
    - Record the root cause and trust-boundary invariant in memory (`remember(...)`, keeping any sensitive material inside `> [!LOCK]`).

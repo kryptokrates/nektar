@@ -237,7 +237,7 @@ locals {
         NEKTAR_SYNC_RING_PRICE_SATS         = "2"
         NEKTAR_HEADERS_SOURCE               = "woc:main,arcade:https://arcade-v2-us-1.bsvblockchain.tech,arcade:https://arcade-eu-1.bsvblockchain.tech"
         NEKTAR_SETTLE_SPEC                  = "broadcaster:main"
-        NEKTAR_DENY_FILE                    = "/var/lib/nektar/overlay2/denylist.json"
+        NEKTAR_DENY_FILE                    = "/var/lib/nektar/overlay2-spine/denylist.json"
         NEKTAR_TAKEDOWN_POLICY_URL          = "https://nektar.run/legal/takedown"
         NEKTAR_ABUSE_CONTACT                = "abuse@nektar.run"
         NEKTAR_SPONSOR_ENABLED              = "0"

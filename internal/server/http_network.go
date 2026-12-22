@@ -225,7 +225,16 @@ func autoStartSiblingDaemon(ctx context.Context, raw string, defaultPort int) (b
 	sCtx, sCancel := context.WithTimeout(ctx, 20*time.Second)
 	defer sCancel()
 	cmd := exec.CommandContext(sCtx, exePath, upArgs...)
-	cmd.Env = os.Environ()
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "NEKTAR_HTTP_LISTEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_DATA_DIR=") ||
+			strings.HasPrefix(kv, "NEKTAR_NETWORK=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = env
 	var startErr string
 	if outBytes, runErr := cmd.CombinedOutput(); runErr != nil {
 		startErr = strings.TrimSpace(string(outBytes))

@@ -194,7 +194,8 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 		return "", 0, nil, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
 	}
 
-	// 2. Durable SQLite anti-replay check (survives process restarts with zero response-body bloat).
+	// 2. Durable SQLite anti-replay check with two-phase claim (`inflight -> fulfilled`)
+	// so 5xx/timeout/restart before handler returns HTTP 200 does NOT permanently burn buyer's payment.
 	var usedMeta map[string]brc105UsedTxMeta
 	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxMeta, &usedMeta)
 	if usedMeta == nil {
@@ -203,6 +204,10 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 	if prevMeta, replay := usedMeta[pv.TxID]; replay {
 		if prevMeta.QueryHash != "" && queryHash != "" && prevMeta.QueryHash != queryHash {
 			return "", 0, nil, ErrBRC105PaymentReplayed
+		}
+		if prevMeta.Status == "inflight" {
+			// Allow safe retry of identical (txid, queryHash) if previous attempt failed/crashed before HTTP 200.
+			return pv.TxID, prevMeta.PaidSats, nil, nil
 		}
 		return "", 0, nil, errors.New("verdictstore: replayed BRC-105 payment transaction rejected")
 	}
@@ -216,19 +221,51 @@ func (s *Store) verifyBRC105PaymentHeader(ctx context.Context, rawHeader string,
 	}
 
 	nowUnix := nowTime.Unix()
-	usedLegacy[pv.TxID] = nowUnix
-	if err := s.mem.DB().SetJSON(kvUsedBRC105TxIDs, usedLegacy); err != nil {
-		return "", 0, nil, err
-	}
 	usedMeta[pv.TxID] = brc105UsedTxMeta{
 		QueryHash: queryHash,
 		PaidSats:  paidSats,
 		CreatedAt: nowUnix,
+		Status:    "inflight",
 	}
 	if err := s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta); err != nil {
 		return "", 0, nil, err
 	}
 	return pv.TxID, paidSats, nil, nil
+}
+
+func (s *Store) finalizeBRC105Claim(txID, queryHash string, paidSats uint64, status int) {
+	if txID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var usedMeta map[string]brc105UsedTxMeta
+	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxMeta, &usedMeta)
+	if usedMeta == nil {
+		usedMeta = make(map[string]brc105UsedTxMeta)
+	}
+	if status == http.StatusOK {
+		usedMeta[txID] = brc105UsedTxMeta{
+			QueryHash: queryHash,
+			PaidSats:  paidSats,
+			CreatedAt: time.Now().Unix(),
+			Status:    "fulfilled",
+		}
+		_ = s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta)
+		var usedLegacy map[string]int64
+		_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxIDs, &usedLegacy)
+		if usedLegacy == nil {
+			usedLegacy = make(map[string]int64)
+		}
+		usedLegacy[txID] = time.Now().Unix()
+		_ = s.mem.DB().SetJSON(kvUsedBRC105TxIDs, usedLegacy)
+	} else if status >= 500 || status == 0 {
+		// Release inflight claim on server failure so buyer can retry without being double-charged.
+		if cur, ok := usedMeta[txID]; ok && cur.Status == "inflight" {
+			delete(usedMeta, txID)
+			_ = s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta)
+		}
+	}
 }
 
 func (s *Store) pruneIdempotentBodiesLocked(now time.Time) {
@@ -444,6 +481,7 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 				})
 				rec := &responseCaptureWriter{ResponseWriter: w}
 				next.ServeHTTP(rec, r.WithContext(paidCtx))
+				s.finalizeBRC105Claim(txID, qHash, paidSats, rec.status)
 				s.storeBRC105IdempotentResponse(txID, qHash, paidSats, rec.status, rec.buf.Bytes())
 				return
 			}

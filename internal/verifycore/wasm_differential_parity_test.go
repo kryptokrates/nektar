@@ -128,6 +128,26 @@ func TestWASMDifferentialParity(t *testing.T) {
 	lawZipTampered := mutateZipFileEntry(t, lawZip, "tier_25.mg", func(b []byte) []byte {
 		return []byte(strings.Replace(string(b), "5000", "99999", 1))
 	})
+	lawZipConflict, _, err := verifycore.ExportLawBookZip(verifycore.LawBookZipInput{
+		Shard: "parity-conflict",
+		FactsByTier: map[int][]string{
+			0: {`account_state("acct-1", "active")`, `account_state("acct-1", "frozen")`},
+		},
+		RulesByTier: map[int][]string{
+			0: {`ontology_conflict(X, "disjoint", "status") :- account_state(X, "frozen"), account_state(X, "active").`},
+		},
+		IssuerPubHex: pubHex,
+		SignDigest: func(d []byte) ([]byte, error) {
+			sig, sErr := priv.Sign(d)
+			if sErr != nil {
+				return nil, sErr
+			}
+			return sig.Serialize(), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// 2. Build signed Space .zip (valid + tampered).
 	spaceZip := buildSeedSpaceArchiveZip(t)
@@ -145,6 +165,7 @@ func TestWASMDifferentialParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, goLawTamperErr := verifycore.ReplayQueryAgainstLawBookZip(lawZipTampered, `approved("agent-ok", 3200)`, pubHex)
+	_, goLawConflictErr := verifycore.VerifyLawBookZip(lawZipConflict, pubHex)
 
 	goSpaceOK, err := verifycore.VerifySpaceArchive(context.Background(), spaceZip, verifycore.ArchiveVerifyOptions{OfflineStructural: true})
 	if err != nil {
@@ -156,6 +177,7 @@ func TestWASMDifferentialParity(t *testing.T) {
 	corpusJSON, err := json.Marshal(map[string]string{
 		"lawZipB64":         base64.StdEncoding.EncodeToString(lawZip),
 		"lawTamperedB64":    base64.StdEncoding.EncodeToString(lawZipTampered),
+		"lawConflictB64":    base64.StdEncoding.EncodeToString(lawZipConflict),
 		"pubHex":            pubHex,
 		"queryProven":       `approved("agent-ok", 3200)`,
 		"queryUnprovable":   `approved("agent-ok", 9999)`,
@@ -187,6 +209,7 @@ require(process.argv[2]);
     lawProven: JSON.parse(globalThis.nektarVerifyLawBook(c.lawZipB64, c.queryProven, c.pubHex)),
     lawUnprovable: JSON.parse(globalThis.nektarVerifyLawBook(c.lawZipB64, c.queryUnprovable, c.pubHex)),
     lawTampered: JSON.parse(globalThis.nektarVerifyLawBook(c.lawTamperedB64, c.queryProven, c.pubHex)),
+    lawConflict: JSON.parse(globalThis.nektarVerifyLawBook(c.lawConflictB64, '', c.pubHex)),
     spaceValid: JSON.parse(globalThis.nektarVerifyArchive(c.spaceZipB64)),
     spaceTampered: JSON.parse(globalThis.nektarVerifyArchive(c.spaceTamperedB64)),
     badReceipt: JSON.parse(globalThis.nektarVerifyReceipt(c.badReceiptPayload)),
@@ -209,6 +232,7 @@ require(process.argv[2]);
 		LawProven     struct{ OK, Entailed bool; Verdict string } `json:"lawProven"`
 		LawUnprovable struct{ OK, Entailed bool; Verdict string } `json:"lawUnprovable"`
 		LawTampered   struct{ OK bool }                           `json:"lawTampered"`
+		LawConflict   struct{ OK bool }                           `json:"lawConflict"`
 		SpaceValid    struct{ OK bool; Verdict string }           `json:"spaceValid"`
 		SpaceTampered struct{ OK bool; Verdict string }           `json:"spaceTampered"`
 		BadReceipt    struct{ OK bool; Verdict string }           `json:"badReceipt"`
@@ -225,6 +249,9 @@ require(process.argv[2]);
 	}
 	if wasmOut.LawTampered.OK != (goLawTamperErr == nil) {
 		t.Fatalf("Tampered LawBook mismatch: wasm.OK=%v vs goErr=%v", wasmOut.LawTampered.OK, goLawTamperErr)
+	}
+	if wasmOut.LawConflict.OK != (goLawConflictErr == nil) || wasmOut.LawConflict.OK {
+		t.Fatalf("Contradictory LawBook must be rejected identically by Go and WASM: wasm.OK=%v goErr=%v", wasmOut.LawConflict.OK, goLawConflictErr)
 	}
 	if wasmOut.SpaceValid.OK != goSpaceOK.OK {
 		t.Fatalf("Valid Space .zip mismatch: wasm=%+v vs go=%+v", wasmOut.SpaceValid, goSpaceOK)

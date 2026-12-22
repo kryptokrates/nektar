@@ -51,6 +51,7 @@ var shellInterpreters = map[string]bool{
 	"fish":       true,
 	"pwsh":       true,
 	"powershell": true,
+	"cmd":        true,
 }
 
 var fileReaderBinaries = map[string]bool{
@@ -300,10 +301,17 @@ func analyzeGitOrRmCall(bin string, rest []string, rawJoined string, addSub func
 		canon, tags := canonicalizeGitCommand(rest)
 		addSub(SubAction{ToolClass: "shell", Canonical: canon, Raw: rawJoined, Verb: "EXEC", RiskTags: tags})
 		return true
-	case "rm":
+	case "rm", "rd", "rmdir":
 		canon, tags := canonicalizeRmCommand(rest)
 		addSub(SubAction{ToolClass: "shell", Canonical: canon, Raw: rawJoined, Verb: "DEL", RiskTags: tags})
 		return true
+	case "del", "erase":
+		for _, r := range rest {
+			if strings.EqualFold(r, "/s") || strings.EqualFold(r, "-r") || strings.HasPrefix(strings.ToLower(r), "-rec") {
+				addSub(SubAction{ToolClass: "shell", Canonical: "rm -rf " + strings.Join(rest, " "), Raw: rawJoined, Verb: "DEL", RiskTags: []string{"recursive_delete"}})
+				return true
+			}
+		}
 	case "find":
 		if slices.Contains(rest, "-delete") {
 			addSub(SubAction{ToolClass: "shell", Canonical: "rm -rf " + strings.Join(rest, " "), Raw: rawJoined, Verb: "DEL", RiskTags: []string{"recursive_delete"}})

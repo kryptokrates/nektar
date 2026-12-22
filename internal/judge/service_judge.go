@@ -34,6 +34,7 @@ type Service struct {
 	*memengine.Service
 
 	mu                sync.RWMutex
+	policyMu          sync.Mutex
 	decisionMu        sync.Mutex
 	policyText        string
 	policyCommit      *policy.PolicyCommitment

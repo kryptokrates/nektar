@@ -49,8 +49,35 @@ func initEmbeddedHub(rt *runtimeBundle, opts serveOptions) (*hub.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	hubNode.SetSponsoredNotarizerPort(rt.mem.Chain(), 20*time.Second)
+	if sponsorEnvEnabled(os.Getenv) {
+		floorSats := parseSponsorReserveFloor(os.Getenv)
+		hubNode.SetSponsoredNotarizerPortWithFloor(rt.mem.Chain(), 20*time.Second, floorSats)
+	}
 	return hubNode, nil
+}
+
+func sponsorEnvEnabled(getenv func(string) string) bool {
+	if getenv == nil {
+		return false
+	}
+	v := strings.ToLower(strings.TrimSpace(getenv("NEKTAR_SPONSOR_ENABLED")))
+	return v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+func parseSponsorReserveFloor(getenv func(string) string) uint64 {
+	const defaultFloor uint64 = 250_000
+	if getenv == nil {
+		return defaultFloor
+	}
+	raw := strings.TrimSpace(getenv("NEKTAR_SPONSOR_RESERVE_FLOOR_SATS"))
+	if raw == "" {
+		return defaultFloor
+	}
+	n, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return defaultFloor
+	}
+	return n
 }
 
 // wireEmbeddedHub binds hubNode.Handler() onto its own bare-origin TCP listener (never a /hub subpath).

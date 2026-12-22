@@ -1,12 +1,12 @@
 # Integrating Agents with Nektar — Headless MCP, Gate & Receipt Verification
 
-Connect any MCP-capable AI agent to the **Nektar Robot Judge** (`assert → rule → adjudicate → verify`) and `nektar gate` PreToolUse blocker using a single zero-CGO Go binary (`nektar`).
+Connect any MCP-capable AI agent to the **Nektar Shared Agent Brain & Immune System** (`assert → rule → adjudicate → verify`) and `nektar gate` PreToolUse blocker using a single zero-CGO Go binary (`nektar`).
 
 > **Honesty Rule:** A verified receipt (`nektarr1.*` or `.receipt.json`) proves a verdict was **recorded, unaltered, and derivable** from the locked Law Book by consensus block time — never that an external premise is objectively true.
 
 ---
 
-## 1. Start the Headless Robot Judge Daemon
+## 1. Start the Headless Nektar Immune System Daemon
 
 ```sh
 # Foreground headless daemon (follows BSV Wallet or defaults to Mainnet http://127.0.0.1:18420, ~/.nektar/main; pass --testnet for :18430)
@@ -100,12 +100,12 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 |---|---|---|
 | `assert_fact` | `judge` (default) | Commit strict ground Mangle atoms or typed `CanonicalAssertion`s with schema/consistency gates. |
 | `commit_rule` | `judge` (default) | Commit stratified Horn clauses or v2 `PolicyDAG` rules with L0 prohibition monotonicity checks. |
-| `adjudicate` | `judge` (default) | Run pure keyless CLKA/GGM Robot Judge adjudication emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
+| `adjudicate` | `judge` (default) | Run pure keyless CLKA/GGM Immune System adjudication emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
 | `verify` | `judge` (default) | Verify standalone `.receipt.json` `AuditBundle`s, `nektarr1.*` tokens, or signed `.zip` Law Books offline. |
 | `ledger` | `judge` (default) | Inspect Law Book roots, `AdjudicationTransition` chains, GGM `KeyRing`s, `.zip` export, and L1 `NektarAutomaton` covenants. |
 | `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Formal Store. |
 
-> **Encrypted Markdown memory:** For free-form Markdown memory (`remember`, `recall`, `groundedAnswer`, Git-versioned notes), install the companion [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) daemon (`:18422`) and Hermes plugin (`hermes plugins install kryptokrates/nektar-memory#integrations/hermes --enable`). For the Hermes `pre_tool_call` Robot Judge gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
+> **Encrypted Markdown memory:** For free-form Markdown memory (`remember`, `recall`, `groundedAnswer`, Git-versioned notes), install the companion [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) daemon (`:18422`). For the Hermes unified Brain + `pre_tool_call` Immune System gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
 
 ---
 
@@ -125,4 +125,4 @@ nektar verify verdict.receipt.json
 - `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
 - `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook-archive/v2` `.zip` archives.
 - `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (renders a self-contained local HTML status card for browser `Accept: text/html` requests, JSON for APIs).
-- `POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules` — Direct JSON REST equivalents of the Robot Judge loop (schema at `GET /v1/openapi.json`).
+- `POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules` — Direct JSON REST equivalents of the Immune System loop (schema at `GET /v1/openapi.json`).

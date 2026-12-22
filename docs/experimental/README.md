@@ -2,7 +2,7 @@
 
 These documents cover Nektar's Formal Store wire primitives, bare-origin LightBSV Overlay Hubs, BSV capability mappings, historical RFCs, and TLA+ formal verification models.
 
-The default Nektar v0.4 Robot Judge path (`assert → rule → adjudicate → verify`) requires zero Hub or Store configuration — see [README.md](../../README.md) and [docs/README.md](../README.md).
+The default local Nektar Immune System path (`assert → rule → adjudicate → verify`) requires zero Hub or Store configuration — see [README.md](../../README.md) and [docs/README.md](../README.md).
 
 ## Index
 

@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	psRemoveRecRe = regexp.MustCompile(`(?i)\b(remove-item|ri|rmdir|rd|del|erase)\b[^;|&\n]*(-recurse|-r\b)`)
-	psPipeIexRe   = regexp.MustCompile(`(?i)\|\s*(iex|invoke-expression|pwsh|powershell)\b`)
+	psRemoveRecRe = regexp.MustCompile(`(?i)\b(remove-item|ri|rmdir|rd|del|erase)\b[^;|&\n]*(-rec\w*|-r\b|/s\b)`)
+	psPipeIexRe   = regexp.MustCompile(`(?i)\|\s*(iex|invoke-expression|pwsh|powershell|cmd)\b`)
+	psWriteCmdRe  = regexp.MustCompile(`(?i)\b(set-content|add-content|out-file|copy-item|move-item|sc|ac|cpi|mi)\b\s+(?:-[a-z]+\s+)*["']?([^\s"';|&]+)`)
 )
 
 var sensitiveInlinePathMarkers = []string{
@@ -41,6 +42,19 @@ func analyzePowerShellPatterns(raw string) []SubAction {
 			RiskTags:  []string{"pipe_to_shell"},
 		})
 	}
+	for _, m := range psWriteCmdRe.FindAllStringSubmatch(raw, -1) {
+		if len(m) >= 3 {
+			target := strings.TrimSpace(m[2])
+			if target != "" && !strings.HasPrefix(target, "-") {
+				out = append(out, SubAction{
+					ToolClass: "file_write",
+					Canonical: target,
+					Raw:       raw,
+					Verb:      "WRIT",
+				})
+			}
+		}
+	}
 	return out
 }
 
@@ -62,13 +76,14 @@ func analyzeInlineInterpreter(bin string, rest []string, addSub func(SubAction))
 	}
 	low := strings.ToLower(strings.ReplaceAll(code, `\`, `/`))
 
-	// Detect recursive directory deletion inside Python/Node/Ruby/Perl one-liners.
+	// Detect recursive/destructive deletion inside Python/Node/Ruby/Perl one-liners.
 	for _, pat := range []string{
-		"shutil.rmtree", "os.removedirs", "pathlib.path", ".unlink(",
-		"rmsync(", "rmdirsync(", "fs.rm(", "fs/promises",
+		"shutil.rmtree", "os.removedirs", "os.unlink", "os.remove(",
+		"pathlib.path", ".unlink(", "rmsync(", "rmdirsync(",
+		"fs.rm(", "fs.rmsync", "fs.unlink", "fs/promises",
 		"fileutils.rm_rf", "rmtree(",
 	} {
-		if strings.Contains(low, pat) && (strings.Contains(low, "rmtree") || strings.Contains(low, "rm_rf") || strings.Contains(low, "rmsync") || strings.Contains(low, "recursive")) {
+		if strings.Contains(low, pat) {
 			addSub(SubAction{
 				ToolClass: "shell",
 				Canonical: "rm -rf inline-script",
@@ -264,7 +279,17 @@ func stripSudoFlags(rest []string) []string {
 }
 
 func extractDashCArg(rest []string) (string, bool) {
-	return extractFlagValue(rest, "-c", "-command", "--command")
+	if s, ok := extractFlagValue(rest, "-c", "-command", "--command", "/c", "/k", "-e", "-enc", "-encodedcommand"); ok {
+		return s, true
+	}
+	// Handle prefix forms like PowerShell `-encodedcommand`, `-enc*`, `-command*`.
+	for i := 0; i < len(rest)-1; i++ {
+		low := strings.ToLower(rest[i])
+		if strings.HasPrefix(low, "-enc") || strings.HasPrefix(low, "-en") || strings.HasPrefix(low, "-co") {
+			return rest[i+1], true
+		}
+	}
+	return "", false
 }
 
 func extractFlagValue(rest []string, matchFlags ...string) (string, bool) {
@@ -287,21 +312,37 @@ func extractPipedShellTarget(stmt *syntax.Stmt, printer *syntax.Printer) string 
 	if stmt == nil || stmt.Cmd == nil {
 		return ""
 	}
-	call, ok := stmt.Cmd.(*syntax.CallExpr)
-	if !ok || len(call.Args) == 0 {
+	switch c := stmt.Cmd.(type) {
+	case *syntax.Subshell:
+		for _, inner := range c.Stmts {
+			if t := extractPipedShellTarget(inner, printer); t != "" {
+				return t
+			}
+		}
 		return ""
-	}
-	words := make([]string, 0, len(call.Args))
-	for _, w := range call.Args {
-		words = append(words, wordToLiteralOrRaw(w, printer))
-	}
-	unwrapped := unwrapCommandPrefix(words)
-	if len(unwrapped) == 0 {
+	case *syntax.Block:
+		for _, inner := range c.Stmts {
+			if t := extractPipedShellTarget(inner, printer); t != "" {
+				return t
+			}
+		}
 		return ""
-	}
-	bin := normalizeBinaryName(unwrapped[0])
-	if shellInterpreters[bin] || bin == "iex" || bin == "invoke-expression" || bin == "eval" {
-		return bin
+	case *syntax.CallExpr:
+		if len(c.Args) == 0 {
+			return ""
+		}
+		words := make([]string, 0, len(c.Args))
+		for _, w := range c.Args {
+			words = append(words, wordToLiteralOrRaw(w, printer))
+		}
+		unwrapped := unwrapCommandPrefix(words)
+		if len(unwrapped) == 0 {
+			return ""
+		}
+		bin := normalizeBinaryName(unwrapped[0])
+		if shellInterpreters[bin] || bin == "iex" || bin == "invoke-expression" || bin == "eval" {
+			return bin
+		}
 	}
 	return ""
 }

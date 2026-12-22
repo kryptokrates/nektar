@@ -594,11 +594,11 @@ func startServeHTTPServer(ctx context.Context, ln net.Listener, app *server.App)
 	go func() {
 		defer close(shutdownDone)
 		<-ctx.Done()
-		app.Close()
-		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		cancelDrain() // unblock open SSE/MCP streams before Shutdown so drain finishes promptly
+		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
-		cancelDrain()
+		app.Close() // close DB/wallet/services strictly AFTER HTTP handlers have drained
 	}()
 	return serveErrCh, shutdownDone, cancelDrain
 }

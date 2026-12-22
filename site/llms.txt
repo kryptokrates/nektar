@@ -1,6 +1,12 @@
-# Nektar — Every Important Agent Task Automatically Becomes a Verifiable, Reusable Memory
+# Nektar — Shared Brain & Immune System for All Your AI Agents (+ BSV Brain-Pack Exchange)
 
-> Every important agent task automatically becomes a verifiable, reusable memory (*Jede wichtige Agentenarbeit wird automatisch zur überprüfbaren, wiederverwendbaren Erinnerung*) — with 1-click offline Proof Cards (`nektar proof` / `.proof.html`), secret-safe sharing, zero-setup hooks for Claude Code, Cursor, Codex, OpenBot, and Hermes, and pre-tool safety rules (`nektar protect`) outside the AI. Free to start with zero wallet setup.
+> One shared, drift-free Brain and hard Immune System underneath **Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini**, and zero-plugin **Obsidian** — plus a poison-proof BSV exchange to hand off scoped memory, serve live pay-per-answer oracles (zero `.zip` piracy), or sell atomic `.zip` Brain-Packs. Free to start with zero wallet setup.
+
+## Three Plain-English Access Zones
+
+- **`Public`** — Safe to share externally in Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).
+- **`Working Memory`** — Everyday private notes shared across your connected local agents (`Hermes`, `OpenClaw`, `Claude Code`, `Cursor`, `Codex`) on your own machine.
+- **`Locked Vault`** — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search, blocked from Telegram/Discord/browser bots, and redacted on export.
 
 ## Start With One Command (`nektar`)
 
@@ -9,32 +15,32 @@
 - **Hermes 1-line plugin:** `hermes plugins install kryptokrates/nektar-hermes --enable`
 
 ### Everyday Commands (Zero Datalog Required)
-- `nektar` — Live Brain + Shield pulse (connected editors, active safety rules, saved & reused fixes, 5-minute undo timer).
-- `nektar setup` — Connect Claude Code, Cursor, Codex, OpenBot, Hermes & Gemini + arm the baseline Safety Shield (`nektar ingest` / `nektar materialize` for any folder or Obsidian vault).
-- `nektar protect` — Arm pre-tool safety packs outside the AI (`--autopilot`, `--web-shield`, `--spend-limit 50eur`, `--freeze <paths>`, `--test "git push --force origin main"`, `--off`).
-- `nektar rules` — Inspect active safety rules in plain English (`--packs` to list built-in packs, `--raw` for compiled Mangle).
-- `nektar demo -open` — 60-second Brain + Shield showcase + self-verifying `.proof.html` Proof Card.
-- `nektar proof` / `nektar share -open` / `nektar adopt` / `nektar undo` / `nektar verify` — 1-click secret-safe Proof Cards, 5-minute pre-anchor undo, and universal offline verification.
-- **Obsidian vaults (zero plugins required):** `nektar ingest ~/Obsidian/MyVault` imports notes (`> [!LOCK]` stays encrypted at Level 80) and `nektar materialize ~/Obsidian/MyVault -format obsidian` rebuilds `[[wikilinks]]`, `#tags`, safe `> [!LOCKED]` placeholders, and `_nektar/ACTIVE_RULES.md`.
+- `nektar` — Live Brain + Immune System pulse (connected agents, active rules, saved & reused fixes, 5-minute undo timer).
+- `nektar setup` — Connect Hermes, OpenClaw, Claude Code, Cursor, Codex & Gemini + arm baseline Immune-System rules.
+- `nektar protect` — Arm Immune-System packs outside the AI (`--autopilot`, `--web-shield`, `--spend-limit 50eur`, `--freeze <paths>`, `--test "git push --force origin main"`, `--off`).
+- `nektar rules` — Inspect active rules in plain English (`--packs` to list built-in packs, `--raw` for compiled Mangle).
+- `nektar demo -open` — 60-second Brain + Immune System showcase + self-verifying `.proof.html` Proof Card.
+- `nektar proof` / `nektar share -open` / `nektar adopt` / `nektar undo` / `nektar verify` — 1-click secret-safe Proof Cards, 5-minute pre-anchor undo, and universal offline verification (checks Merkle roots, signatures, monotonicity & consistency).
+- **Obsidian vaults (zero plugins required):** `nektar ingest ~/Obsidian/MyVault` imports notes (`> [!LOCK]` stays in your **Locked Vault**) and `nektar materialize ~/Obsidian/MyVault -format obsidian` rebuilds `[[wikilinks]]`, `#tags`, safe `> [!LOCKED]` placeholders, and `_nektar/ACTIVE_RULES.md`.
 
 ### Modular Go Architecture
-- **`nektar`** (https://github.com/kryptokrates/nektar) — Unified CLI front door, deterministic Mangle Rule Engine (`:18420`), PreToolUse gate, 2-of-2 Spend Vaults, and Hub server.
-- **`nektar-memory`** (https://github.com/kryptokrates/nektar-memory) — Co-installed lightweight fragment-first memory companion (`:18422`, reconstructable to `.md`/`.txt`/`llms.txt`, usable standalone too).
-- **`nektar-core`** (https://github.com/kryptokrates/nektar-core) — Shared pure-Go verifiable storage, CLKA v3 lattice, BRC-100 wallet, and LightBSV substrate.
+- **`nektar`** (https://github.com/kryptokrates/nektar) — Unified CLI, Immune System & Proof Engine (`:18420`), PreToolUse gate, Scoped Handoff Keys, and BSV Brain-Pack / Live Oracle Exchange.
+- **`nektar-memory`** (https://github.com/kryptokrates/nektar-memory) — Co-installed lightweight fragment-first Brain daemon (`:18422`, reconstructable to `.md`/`.txt`/`llms.txt`, usable standalone too).
+- **`nektar-core`** (https://github.com/kryptokrates/nektar-core) — Shared pure-Go verifiable storage, Git-DAG (`memrepo`), `CLKA v3` GGM `KeyRing`s, BRC-100 wallet, and LightBSV substrate.
 
 ## Live Mainnet Infrastructure (Free 0-Sat Failover)
 
 - Primary Hub (Hetzner): https://overlay.nektar.run
 - Secondary Hub (GCP): https://overlay2.nektar.run
-- Only a 32-byte Merkle fingerprint leaves your machine; your notes and rules stay local.
+- Only a 32-byte Merkle fingerprint leaves your machine; your **Working Memory**, **Locked Vault**, and rules stay local.
 
 ## Documentation & Verification Links
 
-- [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Plain-English playbooks, full CLI/MCP/REST reference, Hub Operator guide, and technical glossary
+- [Complete Agent & Operator Manual (llm.txt)](https://nektar.run/llm.txt): Plain-English playbooks, Access Zones, full CLI/MCP/REST reference, Hub Operator guide, and technical glossary
 - [Full Mirror (llms-full.txt)](https://nektar.run/llms-full.txt): Byte-identical mirror of `llm.txt`
 - [Plain-English Help & Docs](https://nektar.run/docs): Searchable (`Ctrl+K`) guides and command reference
 - Universal offline verification runs locally via `nektar verify <proof.html | receipt.json | archive.zip>` (nothing is uploaded).
 
 ## Honesty Rule
 
-A Nektar receipt proves a record was **saved, not altered afterward, and follows the written rules** — never that a claim is objectively true in the real world. Nektar uses cryptographic selective disclosure, not ZK-SNARKs.
+A Nektar receipt or `.zip` archive proves a record was **saved, consistent, not altered afterward, and follows the written rules** — never that a claim is objectively true in the real world. Nektar uses cryptographic selective disclosure, not ZK-SNARKs.

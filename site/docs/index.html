@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Help &amp; Docs · nektar</title>
-    <meta name="description" content="Simple guide and command reference for nektar-memory (encrypted fragment-first memory for Hermes, Claude Code, Cursor, Codex, and OpenBot) and nektar (AI safety rules, tool gates, spend caps, and offline receipts)." />
+    <meta name="description" content="Plain-English guide and command reference for Nektar: one shared Agent Brain (nektar-memory), hard Immune System (nektar), Scoped Handoff Keys, and poison-proof BSV Brain-Pack &amp; Live Oracle exchange." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
@@ -116,10 +116,10 @@
 
         <h1>Nektar Help</h1>
         <p>
-          Nektar keeps your AI notes in plain Markdown files on your computer, and checks risky AI actions against your own rules before they run.
+          Nektar is the shared <strong>Brain &amp; Immune System</strong> underneath all your AI agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian) — plus a poison-proof BSV exchange to hand off scoped memory, serve live pay-per-answer oracles, or sell verified <code>.zip</code> Brain-Packs.
         </p>
         <p>
-          Everything runs locally as two small headless command-line tools. There is no web dashboard, no cloud database, and no wallet setup required.
+          Everything runs locally as two small headless command-line tools. There is no web dashboard, no cloud database, and no wallet setup required to start.
         </p>
 
         <!-- 1. Get started -->
@@ -129,9 +129,19 @@
             Nektar gives you <strong>one simple command (<code>nektar</code>)</strong> backed by two isolated local engines across a cryptographic Glass Wall so casual chat notes can never overwrite your safety rules:
           </p>
           <ul>
-            <li><strong>Brain (Memory · <code>:18422</code>)</strong> automatically captures verified fixes, discards failed dead-ends, locks private paragraphs (<code>&gt; [!LOCK]</code> / <code>[LOCK]</code>), imports/reconstructs any folder (<code>.md</code>, <code>.txt</code>, <code>llms.txt</code>), and exports self-verifying <code>.proof.html</code> Proof Cards.</li>
-            <li><strong>Spine (Safety Shield · <code>:18420</code>)</strong> enforces hard allow/deny rules outside the AI (<code>nektar protect</code>), blocks risky commands before they run, caps agent spending, and signs offline-verifiable receipts (<code>nektar verify</code>).</li>
+            <li><strong>Brain (Memory · <code>:18422</code>)</strong> automatically captures verified fixes, discards failed dead-ends, checks live code drift in &lt;2 ms, moves <code>&gt; [!LOCK]</code> secrets into your <strong>Locked Vault</strong>, imports/reconstructs any folder (<code>.md</code>, <code>.txt</code>, <code>llms.txt</code>, Obsidian), and exports self-verifying <code>.proof.html</code> Proof Cards.</li>
+            <li><strong>Immune System &amp; Proof Engine (<code>:18420</code>)</strong> protects <code>soul.md</code> / <code>MEMORY.md</code> from prompt injection, blocks risky commands outside the AI (<code>nektar protect</code>), verifies <code>.zip</code> Brain-Packs offline (roots, signatures, monotonicity &amp; consistency), and powers Scoped Handoff Keys and BSV Brain-Pack / Live Oracle exchange.</li>
           </ul>
+          <table class="docs-table">
+            <thead>
+              <tr><th>Access Zone</th><th>Who can read it</th><th>What belongs here</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Public</strong></td><td>Safe to share externally</td><td>Reusable Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).</td></tr>
+              <tr><td><strong>Working Memory</strong></td><td>Your connected local agents</td><td>Everyday private notes shared across Hermes, OpenClaw, Claude Code, Cursor, and Codex on your machine.</td></tr>
+              <tr><td><strong>Locked Vault</strong></td><td>You only (<code>&gt; [!LOCK]</code>)</td><td>Passwords, API keys, and sensitive passages — hidden from keyword search, blocked from chat/browser bots, and redacted on export.</td></tr>
+            </tbody>
+          </table>
 
           <h3>Install &amp; try in 60 seconds</h3>
           <div class="docs-code">
@@ -192,7 +202,7 @@ nektar rules</pre>
             Nektar works with any Obsidian vault out of the box with <strong>zero plugins and zero vendor lock-in</strong>. Encrypted local fragments stay the single source of truth — Obsidian simply reads the reconstructed Markdown files.
           </p>
           <p>
-            Import an existing vault into encrypted fragments (any <code>&gt; [!LOCK]</code> callouts are encrypted at Level 80) and reconstruct a clean Obsidian view preserving <code>[[wikilinks]]</code>, <code>#tags</code>, safe <code>&gt; [!LOCKED]</code> placeholders, and a read-only <code>_nektar/ACTIVE_RULES.md</code> summary:
+            Import an existing vault into encrypted fragments (any <code>&gt; [!LOCK]</code> callouts stay in your <strong>Locked Vault</strong>) and reconstruct a clean Obsidian view preserving <code>[[wikilinks]]</code>, <code>#tags</code>, safe <code>&gt; [!LOCKED]</code> placeholders, and a read-only <code>_nektar/ACTIVE_RULES.md</code> summary:
           </p>
           <div class="docs-code">
             <pre class="mono">nektar ingest ~/Obsidian/MyVault
@@ -325,14 +335,15 @@ nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allo
             <button type="button" class="copy-mini" data-copy="nektar gate -client hermes -mode strict">Copy</button>
           </div>
 
-          <h3 id="spend-vaults">Cap AI spending</h3>
+          <h3 id="spend-vaults">Share, hand off, and monetize Brain-Packs (BSV)</h3>
           <p>
-            A 2-of-2 Spend Vault lets an agent pay for services within a strict budget. Every transaction needs two signatures (the agent plus your local Rule Engine). Requests above your per-payment or daily limit pause until you approve or deny them in your terminal:
+            Once your brain is rule-gated and poison-proof, you can hand a scoped slice to a teammate or contractor using expiring Handoff Keys (<code>nektar clearance</code>, choosing <strong>Public</strong> / <strong>Working Memory</strong> and a time window with zero master-key exposure), keep a specialist brain private behind live pay-per-answer HTTP 402 oracles (zero <code>.zip</code> piracy), or sell full <code>.zip</code> Brain-Packs via atomic on-chain <code>DisclosureSale</code> escrow (<code>nektar store</code>). Optional legacy 2-of-2 Spend Vault commands (<code>nektar vault</code>) remain available for existing setups.
           </p>
           <div class="docs-code">
-            <pre class="mono">nektar vault escalations
-nektar vault decide -id &lt;ID&gt; -decision approve</pre>
-            <button type="button" class="copy-mini" data-copy="nektar vault escalations">Copy</button>
+            <pre class="mono">nektar clearance -shard finance -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json
+nektar ledger export -shard finance -out finance-pack.zip
+nektar verify finance-pack.zip</pre>
+            <button type="button" class="copy-mini" data-copy="nektar clearance -shard finance -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json">Copy</button>
           </div>
 
           <h3 id="verify-offline">Verify receipts and archives offline</h3>
@@ -440,14 +451,16 @@ nektar doctor --mainnet --hub</pre>
               <tr><th>Everyday term</th><th>Code and protocol name</th><th>Meaning</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Rule Book</strong></td><td><code>Law Book</code>, <code>TieredRulesDAG</code></td><td>Local Git-versioned store of typed facts and deterministic allow/deny rules evaluated with Google Mangle Datalog.</td></tr>
+              <tr><td><strong>Rule Book</strong></td><td><code>Law Book</code>, <code>TieredRulesDAG</code></td><td>Local Git-versioned store of typed facts and deterministic Immune-System rules evaluated with Google Mangle Datalog.</td></tr>
+              <tr><td><strong>Access Zones</strong></td><td><code>Public</code> (<code>0</code>) · <code>Working Memory</code> (<code>25</code>) · <code>Locked Vault</code> (<code>80</code>)</td><td>Plain-English privacy zones separating shareable Brain-Packs &amp; base bans, private local-agent notes, and <code>&gt; [!LOCK]</code> secrets.</td></tr>
               <tr><td><strong>Receipt</strong></td><td><code>.receipt.json</code>, <code>nektarr1.*</code></td><td>Self-contained proof showing which facts and rules produced a verdict, checkable offline.</td></tr>
-              <tr><td><strong>Locked paragraph</strong></td><td><code>&gt; [!LOCK]</code>, <code>CLKA v3 KeyRing</code></td><td>Time-bounded, clearance-bounded encryption keeping private text hidden from AI tools and untrusted servers.</td></tr>
-              <tr><td><strong>Tool gate</strong></td><td><code>nektar gate</code> (<code>PreToolUse</code>)</td><td>Fail-closed check that evaluates every AI shell, file, or HTTP action against your rules before execution.</td></tr>
-              <tr><td><strong>Spend vault</strong></td><td>2-of-2 Spend Vault (<code>BRC-181</code>, <code>BRC-326</code>)</td><td>Wallet vault requiring signatures from both the agent and your Rule Engine, with human approval for exceptions.</td></tr>
+              <tr><td><strong>Scoped Handoff Key</strong></td><td><code>CLKA v3 KeyRing</code></td><td>Time- and zone-bounded binary key bundle letting someone unlock only one approved slice of a brain with zero master-key exposure.</td></tr>
+              <tr><td><strong>Live Oracle &amp; Brain-Pack</strong></td><td><code>BRC-105</code> HTTP 402 · <code>DisclosureSale</code></td><td>Monetize private rule-gated answers per query (zero <code>.zip</code> piracy) or sell verified <code>.zip</code> archives via atomic on-chain key-reveal escrow.</td></tr>
+              <tr><td><strong>Tool gate</strong></td><td><code>nektar gate</code> (<code>PreToolUse</code>)</td><td>Fail-closed check that evaluates every AI shell, file, or HTTP action against your Immune-System rules before execution.</td></tr>
+              <tr><td><strong>Spend vault (frozen)</strong></td><td>2-of-2 Spend Vault (<code>BRC-181</code>, <code>BRC-326</code>)</td><td>Optional frozen crypto-banking module kept for existing setups; not required for Brain/Immune System/Exchange use.</td></tr>
               <tr><td><strong>Secret door</strong></td><td><code>bsecret://</code>, <code>borg</code></td><td>Encrypted credential store that unlocks a secret in memory only when your signed task handoff permits it.</td></tr>
               <tr><td><strong>Free timestamping</strong></td><td>0-sat <code>BRC-104</code> Sponsored Notarization</td><td>Sends only a 32-byte Merkle root to public Hubs to anchor changes on BSV with zero wallet setup.</td></tr>
-              <tr><td><strong>Offline checker</strong></td><td><code>internal/verifycore</code>, <code>mangle-go</code></td><td>Single Go verification engine compiled identically into the CLI and local server.</td></tr>
+              <tr><td><strong>Offline checker</strong></td><td><code>internal/verifycore</code>, <code>mangle-go</code></td><td>Single Go verification engine checking roots, signatures, monotonicity, and consistency offline in CLI, server, and WASM.</td></tr>
             </tbody>
           </table>
         </section>
@@ -677,7 +690,7 @@ nektar doctor --mainnet --hub</pre>
             roles: ['ai', 'operator'],
             roleText: 'Scoped access keys',
             keywords: 'clearance keyring expiring scoped capability tiers epochs',
-            desc: 'Create an expiring access key file so an agent or auditor can decrypt only the specific Rule Book tiers and time window you approve.',
+            desc: 'Create an expiring Scoped Handoff Key file so a teammate, agent, or auditor can unlock only the Public / Working Memory zones and time window you approve (zero master-key exposure).',
             example: 'nektar clearance -shard finance -min-epoch 0 -max-epoch 10 -tiers 0,25 -out agent.keyring.json'
           },
           {
@@ -697,7 +710,7 @@ nektar doctor --mainnet --hub</pre>
             roles: ['ai', 'operator'],
             roleText: 'Offline checks and exports',
             keywords: 'verify ledger export transitions zip receipt.json nektarr1 offline',
-            desc: 'Verify any .receipt.json file, receipt token, or signed .zip archive 100% offline, or inspect Rule Book change history and export .zip snapshots.',
+            desc: 'Verify any .receipt.json file, receipt token, or signed .zip Brain-Pack 100% offline (checks Merkle roots, signatures, monotonicity & consistency), or inspect history and export .zip snapshots.',
             example: 'nektar verify verdict.receipt.json\nnektar ledger export -shard finance -out finance-lawbook.zip'
           },
           {
@@ -713,11 +726,11 @@ nektar doctor --mainnet --hub</pre>
           {
             id: 'vault',
             bin: 'nektar ',
-            name: 'vault',
+            name: 'vault (optional / frozen)',
             roles: ['operator'],
-            roleText: '2-of-2 Spend Vault',
+            roleText: 'Frozen Spend Vault',
             keywords: 'vault spend budget 2-of-2 escalations decide reconcile freeze',
-            desc: 'Manage 2-of-2 agent spending vaults with per-payment caps, daily limits, allowlists, and terminal approval prompts for over-limit requests.',
+            desc: 'Optional frozen 2-of-2 agent spending vault module kept for existing setups (not required for Brain, Immune System, or Brain-Pack Exchange).',
             example: 'nektar vault escalations\nnektar vault decide -id <ID> -decision approve'
           },
           {

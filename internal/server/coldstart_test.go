@@ -105,8 +105,19 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	}
 	assResp.Body.Close()
 
+	// Non-operator HTTP token MUST be refused keyless adjudication (R-01 privilege boundary).
+	reqAdjDenied, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", strings.NewReader(`{"shard":"welcome-judge","queryAtom":"ready(\"ok\")"}`))
+	reqAdjDenied.Header.Set("Authorization", "Bearer http-secret-1")
+	reqAdjDenied.Header.Set("Content-Type", "application/json")
+	if dResp, dErr := http.DefaultClient.Do(reqAdjDenied); dErr == nil {
+		dResp.Body.Close()
+		if dResp.StatusCode == http.StatusOK {
+			t.Fatalf("SECURITY FAILURE: non-operator http-token allowed keyless /v1/tools/adjudicate")
+		}
+	}
+
 	reqAdj, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/adjudicate", strings.NewReader(`{"shard":"welcome-judge","queryAtom":"ready(\"ok\")"}`))
-	reqAdj.Header.Set("Authorization", "Bearer http-secret-1")
+	reqAdj.Header.Set("Authorization", "Bearer op-secret-2")
 	reqAdj.Header.Set("Content-Type", "application/json")
 	adjResp, err := http.DefaultClient.Do(reqAdj)
 	if err != nil || adjResp.StatusCode != http.StatusOK {
@@ -169,7 +180,7 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ledger","arguments":{"action":"state","ledger":"welcome-judge"}}}`,
 	}, "\n") + "\n"
 	var stdout bytes.Buffer
-	if err := RunStdioBridgeWithOptions(ctx, StdioBridgeOptions{DaemonURL: ts.URL, BearerToken: "http-secret-1"}, strings.NewReader(stdinPayload), &stdout); err != nil {
+	if err := RunStdioBridgeWithOptions(ctx, StdioBridgeOptions{DaemonURL: ts.URL, BearerToken: "op-secret-2"}, strings.NewReader(stdinPayload), &stdout); err != nil {
 		t.Fatalf("RunStdioBridge failed: %v", err)
 	}
 	outStr := stdout.String()

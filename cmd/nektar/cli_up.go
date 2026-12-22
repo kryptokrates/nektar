@@ -561,7 +561,7 @@ func printUpSummaryCard(v upSummaryView) {
 	}
 
 	fmt.Println("\nNext:")
-	fmt.Println(`  1. Robot Judge loop: ` + "`nektar assert -ledger finance 'tx_limit(\"eur\", 5000)'`" + ` -> ` + "`nektar rule -ledger finance '...'`" + ` -> ` + "`nektar adjudicate -ledger finance -o verdict.receipt.json '...'`" + ` -> ` + "`nektar verify verdict.receipt.json`")
+	fmt.Println(`  1. Immune-System rule loop: ` + "`nektar assert -ledger finance 'tx_limit(\"eur\", 5000)'`" + ` -> ` + "`nektar rule -ledger finance '...'`" + ` -> ` + "`nektar adjudicate -ledger finance -o verdict.receipt.json '...'`" + ` -> ` + "`nektar verify verdict.receipt.json`")
 	fmt.Println(formatConsoleText("  2. Status: `nektar status` · Doctor: `nektar doctor` · Stop: `nektar down`"))
 }
 

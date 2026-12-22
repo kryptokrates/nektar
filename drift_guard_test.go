@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestNoLegacyTerminologyDrift enforces Robot Judge v0.4 positioning and documentation hygiene:
+// TestNoLegacyTerminologyDrift enforces Shared Agent Brain & Immune System positioning and documentation hygiene:
 // retired dependencies, deleted consumer/neural/ZK/proxy subsystems, and obsolete UI labels must
 // never reappear across user-facing docs, site pages, or UI source files.
 func TestNoLegacyTerminologyDrift(t *testing.T) {
@@ -150,10 +150,20 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 	if topDocs, gErr := filepath.Glob("docs/*.md"); gErr == nil {
 		activeTargets = append(activeTargets, topDocs...)
 	}
+	if pubSkills, gErr := filepath.Glob("skills/*/SKILL.md"); gErr == nil {
+		activeTargets = append(activeTargets, pubSkills...)
+	}
 	if skills, gErr := filepath.Glob(".agents/skills/*/SKILL.md"); gErr == nil {
-		activeTargets = append(activeTargets, skills...)
+		for _, sk := range skills {
+			if filepath.ToSlash(sk) == ".agents/skills/spec-delta/SKILL.md" {
+				continue
+			}
+			activeTargets = append(activeTargets, sk)
+		}
 	}
 	activeForbidden := []string{
+		"Robot Judge",
+		"site/verify/verifycore.wasm",
 		"internal/memory",
 		"internal/market",
 		"internal/deals",

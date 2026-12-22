@@ -72,6 +72,8 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 		if r.Body != nil && r.Body != http.NoBody {
 			maxBytes := int64(8 << 20) // 8 MiB default hard HTTP body ceiling
 			switch {
+			case p == "/v1/verify/bundle":
+				maxBytes = 16 << 20 // 16 MiB for full AuditBundle JSON verification
 			case p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
 				(strings.HasPrefix(p, "/v1/lawbook/") && strings.HasSuffix(p, "/import")) ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
@@ -111,6 +113,10 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 		if a.toolbox != nil && a.toolbox.CapabilityEnforcer() != nil {
 			capFP = a.toolbox.CapabilityEnforcer().Fingerprint()
 		}
+		idPub := ""
+		if a.mem != nil && a.mem.Chain() != nil {
+			idPub = a.mem.Chain().IdentityPubHex()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":                            true,
 			"status":                        "ok",
@@ -121,6 +127,7 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 			"minSupportedVersion":           buildinfo.MinSupportedAPIVersion,
 			"wireVersion":                   buildinfo.MarketWireVersion,
 			"network":                       a.mem.Chain().Network(),
+			"identityPub":                   idPub,
 			"capabilityManifestFingerprint": capFP,
 		})
 	}

@@ -362,8 +362,13 @@ func (s *Service) ImportLawBookZip(ctx context.Context, targetShard string, zipB
 
 	importedPolicy := 0
 	if len(ver.PolicyRules) > 0 {
+		polName := "default"
+		if sh != "" && sh != "default" {
+			polName = "shard:" + sh
+		}
 		if _, err := s.CommitPolicy(ctx, CommitPolicyInput{
-			Name:  "default",
+			Name:  polName,
+			Merge: true,
 			Rules: ver.PolicyRules,
 		}); err != nil {
 			return nil, fmt.Errorf("memory: import policy rules: %w", err)

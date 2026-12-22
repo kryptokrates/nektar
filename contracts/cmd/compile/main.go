@@ -72,11 +72,7 @@ func writeArtifact(outDir, name string, raw []byte) (int, bool, error) {
 }
 
 func defaultContractsOutDir() string {
-	coreArtifacts := filepath.Join("..", "..", "nektar-core", "contracts", "artifacts")
-	if info, err := os.Stat(coreArtifacts); err == nil && info.IsDir() {
-		return coreArtifacts
-	}
-	return filepath.Join("..", "internal", "contracts", "artifacts")
+	return filepath.Join("..", "..", "nektar-core", "contracts", "artifacts")
 }
 
 func main() {

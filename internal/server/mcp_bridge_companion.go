@@ -316,6 +316,9 @@ func (m *companionMCPMux) ensureCompanionProbed(ctx context.Context, hdr bridgeC
 		return
 	}
 	tools := m.fetchCompanionTools(ctx, hdr)
+	if len(tools) == 0 {
+		return // retry on next call once companion finishes cold boot / auth discovery
+	}
 	m.mu.Lock()
 	m.probed = true
 	for _, rawTool := range tools {

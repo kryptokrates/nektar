@@ -47,6 +47,19 @@ func verifyAuditAdjudicationAndRenderOffline(ctx context.Context, bundle *AuditB
 		if err := render.VerifyCompiledOutput(*bundle.CompiledOutput, bundle.ProvenAssertions, nil); err != nil {
 			return fmt.Errorf("AuditBundle CompiledOutput verification failed: %w", err)
 		}
+		if bundle.Adjudication != nil && strings.TrimSpace(bundle.Adjudication.OutputDigest) != "" {
+			wantOutDig := core.ToHex(core.DSHA256(core.Concat(
+				[]byte("nektar:adj-out:v2"),
+				core.Field([]byte(bundle.Adjudication.Verdict)),
+				core.Field([]byte(bundle.Adjudication.QueryAtom)),
+				core.Field([]byte(bundle.Adjudication.DerivationDigest)),
+				core.Field([]byte(bundle.CompiledOutput.OutputDigest)),
+			)))
+			if !strings.EqualFold(bundle.Adjudication.OutputDigest, wantOutDig) {
+				return fmt.Errorf("AuditBundle AdjudicationTransition.OutputDigest %s mismatches recomputed digest %s over CompiledOutput.OutputDigest",
+					bundle.Adjudication.OutputDigest, wantOutDig)
+			}
+		}
 		if bundle.CompiledOutput.OutputDAG != nil && len(bundle.Receipt.Derivations) > 0 {
 			if err := render.VerifyOutputDAG(bundle.CompiledOutput.OutputDAG, &bundle.Receipt.Derivations[0], bundle.CompiledOutput.OutputDigest); err != nil {
 				return fmt.Errorf("AuditBundle OutputDAG (§18) verification failed: %w", err)

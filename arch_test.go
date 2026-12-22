@@ -342,3 +342,86 @@ func TestArchFileSizeRatchet(t *testing.T) {
 		}
 	}
 }
+
+// TestArchFrozenOffThesisSurface mechanically enforces docs/specs/00-product-thesis.md:
+// autonomous crypto-banking packages (internal/{vault,spendpolicy,capmanifest,automaton}) are
+// frozen off-thesis surfaces — safety bugfixes inside existing methods are allowed, while new
+// production files, new exported API declarations, or unbounded LOC growth fail closed.
+func TestArchFrozenOffThesisSurface(t *testing.T) {
+	type frozenBudget struct {
+		maxProdFiles     int
+		maxProdLines     int
+		maxExportedDecls int
+	}
+	frozenOffThesis := map[string]frozenBudget{
+		"vault":       {maxProdFiles: 1, maxProdLines: 590, maxExportedDecls: 22},
+		"spendpolicy": {maxProdFiles: 5, maxProdLines: 2230, maxExportedDecls: 56},
+		"capmanifest": {maxProdFiles: 2, maxProdLines: 890, maxExportedDecls: 71},
+		"automaton":   {maxProdFiles: 1, maxProdLines: 680, maxExportedDecls: 14},
+	}
+
+	type observed struct {
+		files   int
+		lines   int
+		exports int
+	}
+	got := make(map[string]*observed, len(frozenOffThesis))
+	for pkg := range frozenOffThesis {
+		got[pkg] = &observed{}
+	}
+
+	walkProdGoFiles(t, []string{"internal"}, func(relPath string, f *ast.File) {
+		pkg := internalPkgName(relPath)
+		obs, frozen := got[pkg]
+		if !frozen {
+			return
+		}
+		obs.files++
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Errorf("read %s: %v", relPath, err)
+			return
+		}
+		lines := bytes.Count(raw, []byte("\n"))
+		if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+			lines++
+		}
+		obs.lines += lines
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil && d.Name != nil && d.Name.IsExported() {
+					obs.exports++
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch s := spec.(type) {
+					case *ast.TypeSpec:
+						if s.Name != nil && s.Name.IsExported() {
+							obs.exports++
+						}
+					case *ast.ValueSpec:
+						for _, id := range s.Names {
+							if id != nil && id.IsExported() {
+								obs.exports++
+							}
+						}
+					}
+				}
+			}
+		}
+	})
+
+	for pkg, budget := range frozenOffThesis {
+		obs := got[pkg]
+		if obs.files > budget.maxProdFiles {
+			t.Errorf("frozen off-thesis package internal/%s grew to %d production files (max %d) — requires explicit founder sign-off", pkg, obs.files, budget.maxProdFiles)
+		}
+		if obs.lines > budget.maxProdLines {
+			t.Errorf("frozen off-thesis package internal/%s grew to %d LOC (max %d) — requires explicit founder sign-off", pkg, obs.lines, budget.maxProdLines)
+		}
+		if obs.exports > budget.maxExportedDecls {
+			t.Errorf("frozen off-thesis package internal/%s grew to %d exported top-level declarations (max %d) — requires explicit founder sign-off", pkg, obs.exports, budget.maxExportedDecls)
+		}
+	}
+}

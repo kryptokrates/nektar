@@ -67,7 +67,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 			"type":     "object",
 			"required": []string{"action"},
 			"properties": map[string]any{
-				"action":       map[string]any{"type": "string", "description": "list|status|schema|state|transitions|anchor|export_zip|discover_offers|publish_offer|deploy_rulebook"},
+				"action":       map[string]any{"type": "string", "description": "list|status|schema|state|transitions|anchor|export_zip|discover_offers|publish_offer"},
 				"ledger":       map[string]any{"type": "string"},
 				"maxTier":      map[string]any{"type": "integer"},
 				"includeRules": map[string]any{"type": "boolean"},
@@ -77,10 +77,6 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"title":        map[string]any{"type": "string"},
 				"summary":      map[string]any{"type": "string"},
 				"tunnel":       map[string]any{"type": "boolean"},
-				"factEntries":  map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
-				"ruleEntries":  map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
-				"publishOffer": map[string]any{"type": "boolean"},
-				"anchorAfter":  map[string]any{"type": "boolean"},
 			},
 		}
 	default:

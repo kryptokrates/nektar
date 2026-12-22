@@ -425,9 +425,11 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 			log.Printf("overlay host self-join warning (%s): %v", overlayOrigin, jErr)
 		}
 	}
-	defer registerServeDaemonInfo(st.rt, actualPort, actualURL, st.apiTok, st.dockTok)()
 	reconcileLocalAgentCredentialsOnBoot(ctx, st.rt, st.opts, actualURL)
+	// Start and wait for the co-located nektar-memory companion (:18422) BEFORE publishing daemon.json
+	// so cold-started IDE `nektar mcp` stdio bridges immediately discover all unified Brain + Judge tools.
 	defer startMemoryCompanionAuto(ctx, st.opts, st.rt.mem.Chain().Network(), actualURL, firstNonEmptyStr(st.opTok, st.apiTok))()
+	defer registerServeDaemonInfo(st.rt, actualPort, actualURL, st.apiTok, st.dockTok)()
 
 	if st.opts.withHub {
 		st.postBootWG.Go(func() {

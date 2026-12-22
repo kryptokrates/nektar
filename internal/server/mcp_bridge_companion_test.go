@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -167,7 +169,7 @@ func TestStdioBridgeUnifiedCompanionMultiplexing(t *testing.T) {
 }
 
 func TestStdioBridgeCompanionGracefulOfflineAndLoopbackGuard(t *testing.T) {
-	if ep, _ := resolveCompanionBridgeEndpoint(StdioBridgeOptions{CompanionMemoryURL: "https://evil.example.com"}); ep != "" {
+	if ep, _, _ := resolveCompanionBridgeEndpoint(StdioBridgeOptions{CompanionMemoryURL: "https://evil.example.com"}); ep != "" {
 		t.Fatalf("expected non-loopback companion URL to be rejected, got %q", ep)
 	}
 
@@ -193,3 +195,61 @@ func TestStdioBridgeCompanionGracefulOfflineAndLoopbackGuard(t *testing.T) {
 		t.Fatalf("expected judge tools returned when companion offline, got: %s", stdout.String())
 	}
 }
+
+func TestStdioBridgeAutoDiscoverRetriesColdBootCompanion(t *testing.T) {
+	var attempts atomic.Int32
+	compDir := t.TempDir()
+
+	judgeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"assert_fact"},{"name":"verify"}]}}`))
+	}))
+	defer judgeSrv.Close()
+
+	compSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if n == 1 {
+			// Simulate companion still initializing on the first probe, then writing http-token before retry.
+			_ = writeTestCompanionToken(compDir, "late-boot-tok")
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer late-boot-tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"remember"},{"name":"recall"},{"name":"groundedAnswer"},{"name":"memory"},{"name":"verify"}]}}`))
+	}))
+	defer compSrv.Close()
+
+	t.Setenv("NEKTAR_MEMORY_URL", compSrv.URL)
+
+	var stdout bytes.Buffer
+	err := RunStdioBridgeWithOptions(context.Background(), StdioBridgeOptions{
+		DaemonURL:             judgeSrv.URL,
+		PinnedDataDir:         compDir,
+		AutoDiscoverCompanion: true,
+	}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`+"\n"), &stdout)
+	if err != nil {
+		t.Fatalf("RunStdioBridgeWithOptions cold-boot retry: %v", err)
+	}
+	got := stdout.String()
+	for _, want := range []string{`"assert_fact"`, `"verify"`, `"remember"`, `"recall"`, `"groundedAnswer"`, `"memory"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected unified cold-boot tools/list to include %s, got: %s", want, got)
+		}
+	}
+	if attempts.Load() < 2 {
+		t.Fatalf("expected cold-boot retry on transient 503, got %d attempt(s)", attempts.Load())
+	}
+}
+
+func writeTestCompanionToken(pinnedDir, tok string) error {
+	memDir := filepath.Join(pinnedDir, "memory")
+	if err := os.MkdirAll(memDir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(memDir, "http-token"), []byte(tok+"\n"), 0o600)
+}
+

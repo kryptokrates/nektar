@@ -37,7 +37,8 @@ const companionToolsCacheTTL = 30 * time.Second
 
 type companionMCPMux struct {
 	endpoint       string
-	token          string
+	resolveToken   func() string
+	autoDiscovered bool
 	probeHC        *http.Client
 	callHC         *http.Client
 	cb             *gobreaker.CircuitBreaker[[]json.RawMessage]
@@ -50,7 +51,7 @@ type companionMCPMux struct {
 }
 
 func newCompanionMCPMux(opts StdioBridgeOptions, callHC *http.Client) *companionMCPMux {
-	ep, tok := resolveCompanionBridgeEndpoint(opts)
+	ep, tokFn, autoDisc := resolveCompanionBridgeEndpoint(opts)
 	if ep == "" {
 		return nil
 	}
@@ -60,14 +61,15 @@ func newCompanionMCPMux(opts StdioBridgeOptions, callHC *http.Client) *companion
 		Name:        "nektar-companion-mcp",
 		MaxRequests: 1,
 		Interval:    30 * time.Second,
-		Timeout:     15 * time.Second,
+		Timeout:     3 * time.Second,
 		ReadyToTrip: func(counts gobreaker.Counts) bool {
-			return counts.ConsecutiveFailures >= 1
+			return counts.ConsecutiveFailures >= 2
 		},
 	})
 	return &companionMCPMux{
 		endpoint:       ep,
-		token:          tok,
+		resolveToken:   tokFn,
+		autoDiscovered: autoDisc,
 		probeHC:        newBridgeHTTPClient(1500 * time.Millisecond),
 		callHC:         callHC,
 		cb:             cb,
@@ -76,21 +78,34 @@ func newCompanionMCPMux(opts StdioBridgeOptions, callHC *http.Client) *companion
 	}
 }
 
-func resolveCompanionBridgeEndpoint(opts StdioBridgeOptions) (string, string) {
+func resolveCompanionBridgeEndpoint(opts StdioBridgeOptions) (string, func() string, bool) {
 	rawURL := strings.TrimSpace(opts.CompanionMemoryURL)
-	tok := strings.TrimSpace(opts.CompanionMemoryToken)
+	explicitTok := strings.TrimSpace(opts.CompanionMemoryToken)
+	autoDisc := false
 	if rawURL == "" {
-		rawURL, tok = autoDiscoverCompanionTarget(opts, tok)
+		rawURL = autoDiscoverCompanionURL(opts)
+		autoDisc = rawURL != ""
 	}
 	if rawURL == "" || !core.IsLoopbackEndpointURL(rawURL) {
-		return "", ""
+		return "", nil, false
 	}
-	return strings.TrimRight(rawURL, "/") + "/mcp", tok
+	netName := strings.ToLower(strings.TrimSpace(opts.CompanionNetwork))
+	if netName == "" {
+		netName = strings.ToLower(strings.TrimSpace(opts.ExpectedNetwork))
+	}
+	pinnedDir := strings.TrimSpace(opts.PinnedDataDir)
+	tokFn := func() string {
+		if explicitTok != "" {
+			return explicitTok
+		}
+		return readCompanionMemoryTokenWithDataDir(netName, pinnedDir)
+	}
+	return strings.TrimRight(rawURL, "/") + "/mcp", tokFn, autoDisc
 }
 
-func autoDiscoverCompanionTarget(opts StdioBridgeOptions, tok string) (string, string) {
+func autoDiscoverCompanionURL(opts StdioBridgeOptions) string {
 	if !opts.AutoDiscoverCompanion || strings.TrimSpace(os.Getenv("NEKTAR_MCP_NO_COMPANION")) == "1" {
-		return "", ""
+		return ""
 	}
 	netName := strings.ToLower(strings.TrimSpace(opts.CompanionNetwork))
 	if netName == "" {
@@ -103,15 +118,19 @@ func autoDiscoverCompanionTarget(opts StdioBridgeOptions, tok string) (string, s
 			rawURL = "http://127.0.0.1:18432"
 		}
 	}
-	if tok == "" {
-		tok = readCompanionMemoryToken(netName)
-	}
-	return rawURL, tok
+	return rawURL
 }
 
-func readCompanionMemoryToken(netName string) string {
+func readCompanionMemoryTokenWithDataDir(netName, pinnedDataDir string) string {
 	if tok := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_TOKEN")); tok != "" {
 		return tok
+	}
+	if pinnedDataDir != "" {
+		if raw, err := os.ReadFile(filepath.Join(pinnedDataDir, "memory", "http-token")); err == nil { //nolint:gosec // loopback companion data-dir token
+			if tok := strings.TrimSpace(string(raw)); tok != "" {
+				return tok
+			}
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -126,6 +145,13 @@ func readCompanionMemoryToken(netName string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(raw))
+}
+
+func (m *companionMCPMux) currentToken() string {
+	if m == nil || m.resolveToken == nil {
+		return ""
+	}
+	return m.resolveToken()
 }
 
 func extractJSONRPCMethodAndTool(line string) (method, toolName string) {
@@ -186,9 +212,13 @@ func (m *companionMCPMux) fetchCompanionTools(ctx context.Context, hdr bridgeCli
 	}
 	m.mu.RUnlock()
 
+	m.mu.RLock()
+	alreadyProbed := m.probed
+	m.mu.RUnlock()
+
 	doFetch := func() ([]json.RawMessage, error) {
 		reqLine := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
-		resp, err := postBridgeLine(ctx, m.probeHC, m.endpoint, m.token, reqLine, hdr)
+		resp, err := postBridgeLine(ctx, m.probeHC, m.endpoint, m.currentToken(), reqLine, hdr)
 		if err != nil {
 			return nil, err
 		}
@@ -217,10 +247,27 @@ func (m *companionMCPMux) fetchCompanionTools(ctx context.Context, hdr bridgeCli
 
 	var tools []json.RawMessage
 	var err error
-	if m.cb != nil {
-		tools, err = m.cb.Execute(doFetch)
-	} else {
-		tools, err = doFetch()
+	maxAttempts := 1
+	if m.autoDiscovered && !alreadyProbed {
+		maxAttempts = 4
+	}
+	for attempt := range maxAttempts {
+		switch {
+		case attempt > 0:
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(200 * time.Millisecond):
+			}
+			tools, err = doFetch()
+		case m.cb != nil:
+			tools, err = m.cb.Execute(doFetch)
+		default:
+			tools, err = doFetch()
+		}
+		if err == nil && len(tools) > 0 {
+			break
+		}
 	}
 	if err != nil {
 		return nil
@@ -355,7 +402,7 @@ func (m *companionMCPMux) handleToolCall(ctx context.Context, out io.Writer, f c
 	if !isComp {
 		return false
 	}
-	resp, callErr := postBridgeLine(ctx, m.callHC, m.endpoint, m.token, f.line, f.hdr)
+	resp, callErr := postBridgeLine(ctx, m.callHC, m.endpoint, m.currentToken(), f.line, f.hdr)
 	if callErr != nil {
 		if f.hasID {
 			writeJSONRPCBridgeError(out, f.reqID, -32000, callErr.Error())

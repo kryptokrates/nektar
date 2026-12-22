@@ -56,6 +56,8 @@ func cmdVerify(args []string) error {
 	token := fs.String("token", "", "Receipt or proof header token (nektarr1.* | nektarp1.*)")
 	bundlePath := fs.String("bundle", "", "Verify a standalone offline §16 AuditBundle JSON file (zero SQLite required)")
 	exportBundle := fs.String("export-bundle", "", "Export a self-contained §16 AuditBundle JSON file for -token")
+	renewArchive := fs.String("renew", "", "Wrap an existing verified .zip archive in a fresh RFC-4998-style signed evidence renewal envelope")
+	outPathFlag := fs.String("out", "", "Output path for -renew")
 	trustedDAGRoot := fs.String("policy-dag-root", "", "Optional pinned 64-hex PolicyDAG Merkle root for -bundle")
 	queryAtom := fs.String("query", "", "Optional query atom for offline signed .zip Law Book replay")
 	expectedPub := fs.String("issuer-pub", "", "Optional pinned 66-hex issuer pubkey for .zip Law Book or nektarp1.* token")
@@ -74,6 +76,9 @@ func cmdVerify(args []string) error {
 		return err
 	}
 
+	if renewIn := strings.TrimSpace(*renewArchive); renewIn != "" {
+		return renewArchiveFileCLI(renewIn, *outPathFlag, *dataDir, *netName, *asJSON)
+	}
 	if bp := strings.TrimSpace(*bundlePath); bp != "" {
 		return verifyAuditBundleFileCLI(bp, *netName, *offlineStructural, *trustedDAGRoot, *asJSON)
 	}
@@ -419,22 +424,28 @@ func verifyCapsuleFileCLI(filePath, netFlag string, offlineStructural, asJSON bo
 		return err
 	}
 	if rep.OK && !rep.EncryptedVault {
-		_, dagRep, dErr := memrepo.VerifyCapsuleStream(ctx, strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
-			Tracker:              tracker,
-			MemoryMode:           offlineStructural || memoryMode,
-			AllowMissingExternal: true,
-		})
-		if dErr != nil {
-			rep.OK = false
-			rep.Verdict = "red"
-			rep.Reason = dErr.Error()
-		} else if dagRep != nil && !dagRep.OK {
-			rep.OK = false
-			rep.Verdict = "red"
-			rep.Reason = dagRep.Reason
+		if rep.RenewalsVerified == 0 {
+			_, dagRep, dErr := memrepo.VerifyCapsuleStream(ctx, strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
+				Tracker:              tracker,
+				MemoryMode:           offlineStructural || memoryMode,
+				AllowMissingExternal: true,
+			})
+			if dErr != nil {
+				rep.OK = false
+				rep.Verdict = "red"
+				rep.Reason = dErr.Error()
+			} else if dagRep != nil && !dagRep.OK {
+				rep.OK = false
+				rep.Verdict = "red"
+				rep.Reason = dagRep.Reason
+			}
 		}
 		if rep.OK {
-			if fErr := verifySpaceArchiveTrajectoryFaithfulness(raw, rep); fErr != nil {
+			trajTarget := raw
+			if rep.RenewalsVerified > 0 {
+				trajTarget = unwrapInnerPriorZipIfRenewed(raw)
+			}
+			if fErr := verifySpaceArchiveTrajectoryFaithfulness(trajTarget, rep); fErr != nil {
 				rep.OK = false
 				rep.Verdict = "red"
 				rep.Reason = fErr.Error()
@@ -463,10 +474,26 @@ func printArchiveVerifyCLI(filePath string, rep *verifycore.ArchiveVerifyReport,
 	if !rep.OK {
 		badge = "✗ " + verifycore.ClassifyRefusalCode(rep.Reason)
 	} else if rep.Verdict == "amber" {
-		badge = "⚠ SIGNED (unanchored)"
+		if rep.Finality == "mempool_accepted" {
+			badge = "⚠ BROADCAST (awaiting block)"
+		} else {
+			badge = "⚠ SIGNED (unanchored)"
+		}
 	}
 	fmt.Printf("%s  %s (%s · %d note(s), %d trace(s), %d anchor(s))\n",
 		badge, filePath, rep.Space, rep.NotesVerified, rep.TracesVerified, rep.AnchorsVerified)
+	if rep.Finality != "" {
+		fmt.Printf("  Finality: %s\n", rep.Finality)
+	}
+	if rep.NotBeforeMinHeight > 0 || rep.AnchoredMaxHeight > 0 {
+		fmt.Printf("  Time window: after block #%d -> settled block #%d\n", rep.NotBeforeMinHeight, rep.AnchoredMaxHeight)
+	}
+	if rep.RenewalsVerified > 0 {
+		fmt.Printf("  Renewals: %d verified evidence renewal(s)\n", rep.RenewalsVerified)
+	}
+	if rep.LatencyNote != "" {
+		fmt.Printf("  Latency:  %s\n", rep.LatencyNote)
+	}
 	if rep.Reason != "" {
 		fmt.Printf("  %s\n", rep.Reason)
 	}
@@ -617,6 +644,12 @@ func printAuditBundleHumanVerdict(filePath string, bundle *judge.AuditBundle, ve
 	}
 	if ver.CitationsDraft > 0 {
 		fmt.Printf("  Anchor:     unanchored signed draft (not yet anchored to a Bitcoin block)\n")
+	}
+	if ver.NotBeforeMinHeight > 0 || ver.AnchoredMaxHeight > 0 {
+		fmt.Printf("  Time window: after block #%d -> settled block #%d\n", ver.NotBeforeMinHeight, ver.AnchoredMaxHeight)
+	}
+	if ver.LatencyNote != "" {
+		fmt.Printf("  Latency:    %s\n", ver.LatencyNote)
 	}
 	fmt.Printf("  TruthNote:  %s\n", ver.TruthNote)
 }

@@ -36,35 +36,56 @@ type standaloneTrajectoryStepMeta struct {
 	Target             string `json:"target,omitempty"`
 }
 
+type standaloneTrajectoryEndMeta struct {
+	NektarTrajectoryEndV1 bool   `json:"nektarTrajectoryEndV1"`
+	TotalSteps            int    `json:"totalSteps"`
+	LastStepSeq           int    `json:"lastStepSeq"`
+	TerminalState         string `json:"terminalState"`
+	InterruptionCount     int    `json:"interruptionCount,omitempty"`
+}
+
+type standaloneParsedTrajectory struct {
+	steps       []standaloneTrajectoryStepMeta
+	endMeta     *standaloneTrajectoryEndMeta
+	endTraceIdx int
+	transitions []core.CanonicalTransition
+	notesMD     string
+}
+
 type standaloneTrajectoryValidation struct {
 	edited   map[string]int
 	lastEdit int
 	lastPass int
 }
 
-func readZipTrajectoryEntry(f *zip.File) ([]standaloneTrajectoryStepMeta, string) {
+func readZipTrajectoryEntry(f *zip.File) standaloneParsedTrajectory {
+	out := standaloneParsedTrajectory{endTraceIdx: -1}
 	if f.UncompressedSize64 > 4<<20 {
-		return nil, ""
+		return out
 	}
 	low := strings.ToLower(f.Name)
 	isTrace := strings.HasPrefix(low, "traces/") && strings.HasSuffix(low, ".jsonl")
 	isNote := strings.HasPrefix(low, "notes/") && strings.HasSuffix(low, ".md")
 	if !isTrace && !isNote {
-		return nil, ""
+		return out
 	}
 	rc, err := f.Open()
 	if err != nil {
-		return nil, ""
+		return out
 	}
 	defer func() { _ = rc.Close() }()
 
 	if isNote {
 		raw, _ := io.ReadAll(io.LimitReader(rc, 2<<20))
-		return nil, string(raw)
+		out.notesMD = string(raw)
+		return out
 	}
-	var steps []standaloneTrajectoryStepMeta
 	sc := bufio.NewScanner(io.LimitReader(rc, 4<<20))
 	for sc.Scan() {
+		var ct core.CanonicalTransition
+		if json.Unmarshal(sc.Bytes(), &ct) == nil && ct.Version == 1 && ct.Class == core.RecordClassTrace {
+			out.transitions = append(out.transitions, ct)
+		}
 		var row struct {
 			Summary string `json:"summary"`
 		}
@@ -73,27 +94,43 @@ func readZipTrajectoryEntry(f *zip.File) ([]standaloneTrajectoryStepMeta, string
 		}
 		var m standaloneTrajectoryStepMeta
 		if json.Unmarshal([]byte(row.Summary), &m) == nil && m.NektarTrajectoryV1 {
-			steps = append(steps, m)
+			out.steps = append(out.steps, m)
+			continue
+		}
+		var em standaloneTrajectoryEndMeta
+		if json.Unmarshal([]byte(row.Summary), &em) == nil && em.NektarTrajectoryEndV1 {
+			cp := em
+			out.endMeta = &cp
+			out.endTraceIdx = len(out.transitions) - 1
 		}
 	}
-	return steps, ""
+	return out
 }
 
-func extractStandaloneZipTrajectory(zipBytes []byte) ([]standaloneTrajectoryStepMeta, string, error) {
+func extractStandaloneZipTrajectory(zipBytes []byte) (standaloneParsedTrajectory, error) {
 	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
-		return nil, "", fmt.Errorf("open archive zip: %w", err)
+		return standaloneParsedTrajectory{}, fmt.Errorf("open archive zip: %w", err)
 	}
-	var steps []standaloneTrajectoryStepMeta
+	out := standaloneParsedTrajectory{endTraceIdx: -1}
 	var mdBodies []string
 	for _, f := range zr.File {
-		st, note := readZipTrajectoryEntry(f)
-		steps = append(steps, st...)
-		if note != "" {
-			mdBodies = append(mdBodies, note)
+		part := readZipTrajectoryEntry(f)
+		baseOff := len(out.transitions)
+		out.steps = append(out.steps, part.steps...)
+		out.transitions = append(out.transitions, part.transitions...)
+		if part.endMeta != nil {
+			out.endMeta = part.endMeta
+			if part.endTraceIdx >= 0 {
+				out.endTraceIdx = baseOff + part.endTraceIdx
+			}
+		}
+		if part.notesMD != "" {
+			mdBodies = append(mdBodies, part.notesMD)
 		}
 	}
-	return steps, strings.Join(mdBodies, "\n"), nil
+	out.notesMD = strings.Join(mdBodies, "\n")
+	return out, nil
 }
 
 func checkStandaloneTrajectorySteps(steps []standaloneTrajectoryStepMeta) (standaloneTrajectoryValidation, error) {
@@ -131,17 +168,45 @@ func hasStandalonePassingClaim(fullMD string) bool {
 
 // verifySpaceArchiveTrajectoryFaithfulness checks that a Space `.zip` containing `nektarTrajectoryV1`
 // trace steps (`traces/*.jsonl`) is chronologically consistent with the claims in `notes/*.md`.
+func validateStandaloneSessionEnd(parsed standaloneParsedTrajectory) error {
+	if parsed.endMeta == nil {
+		return nil
+	}
+	if parsed.endTraceIdx >= 0 && parsed.endTraceIdx != len(parsed.transitions)-1 {
+		return fmt.Errorf("trajectory faithfulness failed: session_end marker is not the terminal trace")
+	}
+	lastStep := parsed.steps[len(parsed.steps)-1].Step
+	if parsed.endMeta.TotalSteps != len(parsed.steps) || parsed.endMeta.LastStepSeq != lastStep {
+		return fmt.Errorf("trajectory faithfulness failed: truncated trajectory (got %d step(s) ending at #%d, session_end declares %d ending at #%d)", len(parsed.steps), lastStep, parsed.endMeta.TotalSteps, parsed.endMeta.LastStepSeq)
+	}
+	return nil
+}
+
 func verifySpaceArchiveTrajectoryFaithfulness(zipBytes []byte, rep *verifycore.ArchiveVerifyReport) error {
-	steps, fullMD, err := extractStandaloneZipTrajectory(zipBytes)
+	parsed, err := extractStandaloneZipTrajectory(zipBytes)
 	if err != nil {
 		return err
 	}
-	if len(steps) == 0 {
+	if len(parsed.steps) == 0 {
 		return nil
 	}
-	if rep != nil && rep.TracesVerified < len(steps) {
-		return fmt.Errorf("trajectory faithfulness failed: verified %d trace(s), expected >= %d", rep.TracesVerified, len(steps))
+	expectedTraces := len(parsed.steps)
+	if parsed.endMeta != nil {
+		expectedTraces++
 	}
+	if rep != nil && rep.TracesVerified < expectedTraces {
+		return fmt.Errorf("trajectory faithfulness failed: archive verified %d trace(s), expected >= %d signed trajectory step(s)", rep.TracesVerified, expectedTraces)
+	}
+	if len(parsed.transitions) > 0 {
+		if _, cErr := core.VerifyCanonicalTransitionChain(parsed.transitions, false); cErr != nil {
+			return fmt.Errorf("trajectory faithfulness failed: truncated or broken trace chain: %w", cErr)
+		}
+	}
+	if err := validateStandaloneSessionEnd(parsed); err != nil {
+		return err
+	}
+	steps := parsed.steps
+	fullMD := parsed.notesMD
 	val, err := checkStandaloneTrajectorySteps(steps)
 	if err != nil {
 		return err

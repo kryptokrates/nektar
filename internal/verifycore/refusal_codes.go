@@ -10,10 +10,12 @@ import "strings"
 //        REFUSED-TAMPERED | REFUSED-REPLAY | REFUSED-PARSE | REFUSED-NETWORK
 //   - 4: REFUSED-UNTRUSTED (signer key/handle/policy root mismatch)
 const (
-	RefusalSig        = "REFUSED-SIG"
-	RefusalBump       = "REFUSED-BUMP"
-	RefusalTrajectory = "REFUSED-TRAJECTORY"
-	RefusalPolicy     = "REFUSED-POLICY"
+	RefusalSig                 = "REFUSED-SIG"
+	RefusalBump                = "REFUSED-BUMP"
+	RefusalReorgedBranch       = "REFUSED-REORGED-BRANCH"
+	RefusalTrajectory          = "REFUSED-TRAJECTORY"
+	RefusalTruncatedTrajectory = "REFUSED-TRUNCATED-TRAJECTORY"
+	RefusalPolicy              = "REFUSED-POLICY"
 	RefusalRetracted  = "REFUSED-RETRACTED"
 	RefusalTampered   = "REFUSED-TAMPERED"
 	RefusalUntrusted  = "REFUSED-UNTRUSTED"
@@ -42,6 +44,14 @@ func ClassifyRefusalCode(reasons ...string) string {
 		return RefusalUntrusted
 	case strings.Contains(joined, "network") && (strings.Contains(joined, "mismatch") || strings.Contains(joined, "cross-network")):
 		return RefusalNetwork
+	case strings.Contains(joined, "reorg") || strings.Contains(joined, "orphaned"):
+		return RefusalReorgedBranch
+	case strings.Contains(joined, "trajectory") &&
+		(strings.Contains(joined, "truncat") ||
+			strings.Contains(joined, "session_end") ||
+			strings.Contains(joined, "unsealed") ||
+			strings.Contains(joined, "broken trace chain")):
+		return RefusalTruncatedTrajectory
 	case strings.Contains(joined, "trajectory") ||
 		strings.Contains(joined, "unfaithful") ||
 		strings.Contains(joined, "untested") ||

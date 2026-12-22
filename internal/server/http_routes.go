@@ -42,6 +42,7 @@ func (a *App) buildMux() http.Handler {
 	// 3. Robot Judge Glass Wall, Law Book, Adjudicate, Render, Automaton, VerdictStore & Memory REST API.
 	a.registerRobotJudgeRoutes(mux)
 	a.registerMemoryRESTRoutes(mux)
+	a.registerArchiveRenewRoutes(mux)
 	a.registerSecurityTrustRoutes(mux)
 	a.registerSecretVaultRoutes(mux)
 	if a.mem != nil && a.mem.Objects() != nil {
@@ -74,7 +75,7 @@ func (a *App) withMaxBodyGuard(next http.Handler) http.Handler {
 			switch {
 			case p == "/v1/verify/bundle":
 				maxBytes = 16 << 20 // 16 MiB for full AuditBundle JSON verification
-			case p == "/v1/verify/archive" || p == "/v1/verify/lawbook" ||
+			case p == "/v1/verify/archive" || p == "/v1/verify/lawbook" || p == "/v1/archive/renew" ||
 				(strings.HasPrefix(p, "/v1/lawbook/") && strings.HasSuffix(p, "/import")) ||
 				strings.HasPrefix(p, "/chirp/v1/uploads/"):
 				maxBytes = 68 << 20 // 68 MiB for 64 MiB .zip Law Book / Space archive / CHIRP uploads

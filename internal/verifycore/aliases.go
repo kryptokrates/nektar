@@ -20,6 +20,9 @@ const (
 	ArchiveProofPath         = archive.ArchiveProofPath
 	ArchiveVaultEnvelopePath = archive.ArchiveVaultEnvelopePath
 	ArchiveVaultPayloadPath  = archive.ArchiveVaultPayloadPath
+	ArchiveRenewalFormatV1   = archive.ArchiveRenewalFormatV1
+	ArchiveRenewalPath       = archive.ArchiveRenewalPath
+	ArchivePriorZipPath      = archive.ArchivePriorZipPath
 	MaxArchiveEntries        = archive.MaxArchiveEntries
 	MaxArchiveEntryBytes     = archive.MaxArchiveEntryBytes
 )
@@ -29,6 +32,7 @@ type (
 	ArchiveFragmentProof       = archive.ArchiveFragmentProof
 	ArchiveManifest            = archive.ArchiveManifest
 	ArchiveProofDoc            = archive.ArchiveProofDoc
+	ArchiveRenewalRecord       = archive.ArchiveRenewalRecord
 	ArchiveVaultEnvelope       = archive.ArchiveVaultEnvelope
 	ArchiveVerifyOptions       = archive.ArchiveVerifyOptions
 	ArchiveVerifyReport        = archive.ArchiveVerifyReport
@@ -41,6 +45,8 @@ type (
 
 var (
 	ArchiveManifestDigest    = archive.ArchiveManifestDigest
+	ArchiveRenewalDigest     = archive.ArchiveRenewalDigest
+	BuildRenewedSpaceArchive = archive.BuildRenewedSpaceArchive
 	ComputeJointPolicyHash   = archive.ComputeJointPolicyHash
 	IsNektarArchiveZIP       = archive.IsNektarArchiveZIP
 	IsSystemShard            = archive.IsSystemShard

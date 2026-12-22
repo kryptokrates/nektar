@@ -50,7 +50,7 @@ func verifyReceipt(text string) string {
 	out := verifyResult{Mode: "structural", HeadersNote: headersNote, Build: buildName()}
 	var bundle verifycore.AuditBundle
 	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &bundle); err != nil {
-		out.AuditBundleVerification = &verifycore.AuditBundleVerification{Verdict: "red", Reason: "not a valid .receipt.json AuditBundle"}
+		out.AuditBundleVerification = &verifycore.AuditBundleVerification{Verdict: "red", Reason: "not a valid .receipt.json AuditBundle", TruthNote: receipt.TruthNote}
 		out.ParseError = err.Error()
 		return encode(out, t0)
 	}
@@ -61,7 +61,7 @@ func verifyReceipt(text string) string {
 		AllowUnanchored:   true,
 	})
 	if err != nil {
-		ver = &verifycore.AuditBundleVerification{Verdict: "red", Reason: err.Error()}
+		ver = &verifycore.AuditBundleVerification{Verdict: "red", Reason: err.Error(), TruthNote: receipt.TruthNote}
 	}
 	out.AuditBundleVerification = ver
 	out.Answer = bundle.Receipt.Answer
@@ -105,7 +105,7 @@ func verifyArchiveBytes(raw []byte) string {
 		OfflineStructural: true,
 	})
 	if err != nil {
-		rep = &verifycore.ArchiveVerifyReport{Verdict: "red", Reason: err.Error()}
+		rep = &verifycore.ArchiveVerifyReport{Verdict: "red", Reason: err.Error(), TruthNote: receipt.TruthNote}
 	}
 	out.ArchiveVerifyReport = rep
 	out.ElapsedMs = time.Since(t0).Milliseconds()

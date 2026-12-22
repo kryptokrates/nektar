@@ -738,4 +738,5 @@ func finalizeAuditBundleVerdict(bundle *AuditBundle, out *AuditBundleVerificatio
 		}
 		out.Reason = "self-contained AuditBundle SPV, PolicyDAG, non-revocation, and grounding proofs verified offline"
 	}
+	applyAuditBundleFinalityHonesty(out)
 }

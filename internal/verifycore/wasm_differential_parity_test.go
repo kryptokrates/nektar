@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -149,10 +150,38 @@ func TestWASMDifferentialParity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. Build signed Space .zip (valid + tampered).
+	// 2. Build signed Space .zip (valid + tampered + RFC-4998 evidence renewal + tampered renewal).
 	spaceZip := buildSeedSpaceArchiveZip(t)
 	spaceZipTampered := mutateZipFileEntry(t, spaceZip, "fix.md", func(b []byte) []byte {
 		return append(b, []byte("\nFORGED LINE")...)
+	})
+	spaceSum := sha256.Sum256(spaceZip)
+	renewRec := verifycore.ArchiveRenewalRecord{
+		Version:            1,
+		Format:             verifycore.ArchiveRenewalFormatV1,
+		PriorArchiveSHA256: hex.EncodeToString(spaceSum[:]),
+		PriorFormat:        verifycore.ArchiveFormatV2,
+		RenewedAtUnix:      1766500000,
+		Reason:             "evidence_renewal",
+		SignerPub:          pubHex,
+	}
+	rDig, err := verifycore.ArchiveRenewalDigest(renewRec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rSig, err := priv.Sign(rDig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewRec.Signature = hex.EncodeToString(rSig.Serialize())
+	spaceZipRenewed, err := verifycore.BuildRenewedSpaceArchive(spaceZip, renewRec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaceZipRenewedTampered := mutateZipFileEntry(t, spaceZipRenewed, "prior-archive.zip", func(b []byte) []byte {
+		cp := append([]byte(nil), b...)
+		cp[len(cp)-1] ^= 0xff
+		return cp
 	})
 
 	// Native Go ground-truth verdicts:
@@ -172,18 +201,25 @@ func TestWASMDifferentialParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	goSpaceBad, _ := verifycore.VerifySpaceArchive(context.Background(), spaceZipTampered, verifycore.ArchiveVerifyOptions{OfflineStructural: true})
+	goSpaceRenewed, err := verifycore.VerifySpaceArchive(context.Background(), spaceZipRenewed, verifycore.ArchiveVerifyOptions{OfflineStructural: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	goSpaceRenewedBad, _ := verifycore.VerifySpaceArchive(context.Background(), spaceZipRenewedTampered, verifycore.ArchiveVerifyOptions{OfflineStructural: true})
 
 	// Run identical corpus inside verifycore.wasm under Node.js!
 	corpusJSON, err := json.Marshal(map[string]string{
-		"lawZipB64":         base64.StdEncoding.EncodeToString(lawZip),
-		"lawTamperedB64":    base64.StdEncoding.EncodeToString(lawZipTampered),
-		"lawConflictB64":    base64.StdEncoding.EncodeToString(lawZipConflict),
-		"pubHex":            pubHex,
-		"queryProven":       `approved("agent-ok", 3200)`,
-		"queryUnprovable":   `approved("agent-ok", 9999)`,
-		"spaceZipB64":       base64.StdEncoding.EncodeToString(spaceZip),
-		"spaceTamperedB64":  base64.StdEncoding.EncodeToString(spaceZipTampered),
-		"badReceiptPayload": `{"not":"a-valid-bundle"}`,
+		"lawZipB64":               base64.StdEncoding.EncodeToString(lawZip),
+		"lawTamperedB64":          base64.StdEncoding.EncodeToString(lawZipTampered),
+		"lawConflictB64":          base64.StdEncoding.EncodeToString(lawZipConflict),
+		"pubHex":                  pubHex,
+		"queryProven":             `approved("agent-ok", 3200)`,
+		"queryUnprovable":         `approved("agent-ok", 9999)`,
+		"spaceZipB64":             base64.StdEncoding.EncodeToString(spaceZip),
+		"spaceTamperedB64":        base64.StdEncoding.EncodeToString(spaceZipTampered),
+		"spaceRenewedB64":         base64.StdEncoding.EncodeToString(spaceZipRenewed),
+		"spaceRenewedTamperedB64": base64.StdEncoding.EncodeToString(spaceZipRenewedTampered),
+		"badReceiptPayload":       `{"not":"a-valid-bundle"}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +248,8 @@ require(process.argv[2]);
     lawConflict: JSON.parse(globalThis.nektarVerifyLawBook(c.lawConflictB64, '', c.pubHex)),
     spaceValid: JSON.parse(globalThis.nektarVerifyArchive(c.spaceZipB64)),
     spaceTampered: JSON.parse(globalThis.nektarVerifyArchive(c.spaceTamperedB64)),
+    spaceRenewed: JSON.parse(globalThis.nektarVerifyArchive(c.spaceRenewedB64)),
+    spaceRenewedTampered: JSON.parse(globalThis.nektarVerifyArchive(c.spaceRenewedTamperedB64)),
     badReceipt: JSON.parse(globalThis.nektarVerifyReceipt(c.badReceiptPayload)),
   };
   process.stdout.write(JSON.stringify(out));
@@ -233,9 +271,11 @@ require(process.argv[2]);
 		LawUnprovable struct{ OK, Entailed bool; Verdict string } `json:"lawUnprovable"`
 		LawTampered   struct{ OK bool }                           `json:"lawTampered"`
 		LawConflict   struct{ OK bool }                           `json:"lawConflict"`
-		SpaceValid    struct{ OK bool; Verdict string }           `json:"spaceValid"`
-		SpaceTampered struct{ OK bool; Verdict string }           `json:"spaceTampered"`
-		BadReceipt    struct{ OK bool; Verdict string }           `json:"badReceipt"`
+		SpaceValid           struct{ OK bool; Verdict, Finality, LatencyNote, TruthNote string } `json:"spaceValid"`
+		SpaceTampered        struct{ OK bool; Verdict string }                                   `json:"spaceTampered"`
+		SpaceRenewed         struct{ OK bool; Verdict, Finality string; RenewalsVerified int }   `json:"spaceRenewed"`
+		SpaceRenewedTampered struct{ OK bool; Verdict string }                                   `json:"spaceRenewedTampered"`
+		BadReceipt           struct{ OK bool; Verdict, TruthNote string }                        `json:"badReceipt"`
 	}
 	if err := json.Unmarshal(rawOut, &wasmOut); err != nil {
 		t.Fatalf("decode WASM JSON output: %v\nraw=%s", err, string(rawOut))
@@ -253,13 +293,19 @@ require(process.argv[2]);
 	if wasmOut.LawConflict.OK != (goLawConflictErr == nil) || wasmOut.LawConflict.OK {
 		t.Fatalf("Contradictory LawBook must be rejected identically by Go and WASM: wasm.OK=%v goErr=%v", wasmOut.LawConflict.OK, goLawConflictErr)
 	}
-	if wasmOut.SpaceValid.OK != goSpaceOK.OK {
+	if wasmOut.SpaceValid.OK != goSpaceOK.OK || wasmOut.SpaceValid.Finality != goSpaceOK.Finality || wasmOut.SpaceValid.LatencyNote == "" || wasmOut.SpaceValid.TruthNote == "" {
 		t.Fatalf("Valid Space .zip mismatch: wasm=%+v vs go=%+v", wasmOut.SpaceValid, goSpaceOK)
 	}
 	if wasmOut.SpaceTampered.OK != (goSpaceBad != nil && goSpaceBad.OK) {
 		t.Fatalf("Tampered Space .zip mismatch: wasm=%+v vs go=%+v", wasmOut.SpaceTampered, goSpaceBad)
 	}
-	if wasmOut.BadReceipt.OK || wasmOut.BadReceipt.Verdict != "red" {
-		t.Fatalf("Malformed receipt must be rejected in WASM: %+v", wasmOut.BadReceipt)
+	if wasmOut.SpaceRenewed.OK != goSpaceRenewed.OK || wasmOut.SpaceRenewed.RenewalsVerified != 1 {
+		t.Fatalf("Renewed Space .zip mismatch: wasm=%+v vs go=%+v", wasmOut.SpaceRenewed, goSpaceRenewed)
+	}
+	if wasmOut.SpaceRenewedTampered.OK || (goSpaceRenewedBad != nil && goSpaceRenewedBad.OK) {
+		t.Fatalf("Tampered renewed Space .zip must be rejected by both Go and WASM: wasm=%+v go=%+v", wasmOut.SpaceRenewedTampered, goSpaceRenewedBad)
+	}
+	if wasmOut.BadReceipt.OK || wasmOut.BadReceipt.Verdict != "red" || wasmOut.BadReceipt.TruthNote == "" {
+		t.Fatalf("Malformed receipt must be rejected with TruthNote in WASM: %+v", wasmOut.BadReceipt)
 	}
 }

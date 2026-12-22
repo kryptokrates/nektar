@@ -132,7 +132,7 @@ case "${os}-${arch}" in
 esac
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-release_tag="${NEKTAR_VERSION:-v1.3.0-rc.1}"
+release_tag="${NEKTAR_VERSION:-v1.3.0-rc.2}"
 base_dl="${NEKTAR_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar/releases/download/$release_tag}"
 printf -- '-- downloading %s and SHA256SUMS from release source\n' "$asset"
 curl -fsSL "$base_dl/$asset" -o "$tmp/$asset"

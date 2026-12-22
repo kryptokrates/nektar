@@ -20,6 +20,7 @@ const (
 	kvPublishedOffers        = "lawbook:published_offers:v1"
 	kvPublishedOffersByOffer = "lawbook:published_offers_by_offer:v1"
 	kvTrippedOfferProviders  = "lawbook:tripped_offer_providers:v1"
+	kvKnownOfferProviders    = "lawbook:known_offer_providers:v1"
 	MaxCallerQueryFacts      = 32
 )
 
@@ -365,4 +366,46 @@ func (s *Store) ResetProvider(providerPubHex string) {
 	}
 	delete(m, k)
 	_ = s.db.SetJSON(kvTrippedOfferProviders, m)
+}
+
+// RememberOfferProvider records the verified providerPubHex for (hubURL, offerID) so local
+// circuit-breaker checks reject tripped offers offline before making another Hub manifest HTTP call.
+func (s *Store) RememberOfferProvider(hubURL, offerID, providerPubHex string) {
+	if s == nil || s.db == nil {
+		return
+	}
+	ck := compositeKey(hubURL, offerID)
+	pub := strings.ToLower(strings.TrimSpace(providerPubHex))
+	if ck == "" || pub == "" {
+		return
+	}
+	var m map[string]string
+	_, _ = s.db.GetJSON(kvKnownOfferProviders, &m)
+	if m == nil {
+		m = make(map[string]string)
+	}
+	if m[ck] == pub {
+		return
+	}
+	m[ck] = pub
+	_ = s.db.SetJSON(kvKnownOfferProviders, m)
+}
+
+// IsOfferTripped reports whether the known provider for (hubURL, offerID) is locally circuit-broken.
+func (s *Store) IsOfferTripped(hubURL, offerID string) (string, bool) {
+	if s == nil || s.db == nil {
+		return "", false
+	}
+	ck := compositeKey(hubURL, offerID)
+	if ck == "" {
+		return "", false
+	}
+	var m map[string]string
+	_, _ = s.db.GetJSON(kvKnownOfferProviders, &m)
+	if pub := strings.TrimSpace(m[ck]); pub != "" {
+		if reason, tripped := s.IsProviderTripped(pub); tripped {
+			return reason, true
+		}
+	}
+	return "", false
 }

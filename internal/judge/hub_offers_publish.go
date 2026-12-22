@@ -404,5 +404,8 @@ func (s *Service) FetchHubOfferManifest(ctx context.Context, hubURL, offerID str
 	if body.Manifest.Status != "active" || body.Manifest.ExpiresAt <= time.Now().Unix() {
 		return nil, fmt.Errorf("memory: offer %q is no longer active", id)
 	}
+	if s != nil && s.offers != nil {
+		s.offers.RememberOfferProvider(u, id, body.Manifest.ProviderPubHex)
+	}
 	return &body.Manifest, nil
 }

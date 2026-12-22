@@ -216,6 +216,9 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 	if strings.TrimSpace(in.QueryAtom) == "" {
 		return nil, errors.New("memory: queryAtom is required")
 	}
+	if reason, tripped := s.IsOfferTripped(in.HubURL, in.OfferID); tripped {
+		return nil, fmt.Errorf("%w (%s)", ErrOfferProviderTripped, reason)
+	}
 	offer, err := s.FetchHubOfferManifest(ctx, in.HubURL, in.OfferID)
 	if err != nil {
 		return nil, err
@@ -307,6 +310,9 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 	}
 	if len(in.Queries) == 0 || len(in.Queries) > 32 {
 		return nil, fmt.Errorf("memory: paid batch adjudication requires 1..32 queries (got %d)", len(in.Queries))
+	}
+	if reason, tripped := s.IsOfferTripped(in.HubURL, in.OfferID); tripped {
+		return nil, fmt.Errorf("%w (%s)", ErrOfferProviderTripped, reason)
 	}
 	offer, err := s.FetchHubOfferManifest(ctx, in.HubURL, in.OfferID)
 	if err != nil {

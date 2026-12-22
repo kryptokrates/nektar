@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Write-Output "`n== nektar install (native single static Go binary -- zero Docker, zero Node.js) =="
 $zip = Join-Path $env:TEMP 'nektar-windows-amd64.zip'
 $sums = Join-Path $env:TEMP 'nektar-SHA256SUMS'
-$releaseTag = if ($env:NEKTAR_VERSION) { $env:NEKTAR_VERSION.Trim() } else { 'v1.3.0-rc.1' }
+$releaseTag = if ($env:NEKTAR_VERSION) { $env:NEKTAR_VERSION.Trim() } else { 'v1.3.0-rc.2' }
 $baseDl = if ($env:NEKTAR_RELEASE_BASE_URL) { $env:NEKTAR_RELEASE_BASE_URL.TrimEnd('/') } else { "https://github.com/kryptokrates/nektar/releases/download/$releaseTag" }
 Write-Output '-- downloading nektar-windows-amd64.zip and SHA256SUMS from release source'
 Invoke-WebRequest -UseBasicParsing -Uri "$baseDl/nektar-windows-amd64.zip" -OutFile $zip

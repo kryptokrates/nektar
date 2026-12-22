@@ -139,3 +139,10 @@ func (s *Service) ResetOfferProvider(providerPubHex string) {
 		s.offers.ResetProvider(providerPubHex)
 	}
 }
+
+func (s *Service) IsOfferTripped(hubURL, offerID string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	return s.offers.IsOfferTripped(hubURL, offerID)
+}

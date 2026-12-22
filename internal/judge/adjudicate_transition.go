@@ -51,6 +51,9 @@ func (s *Service) appendAdjudicationTransition(
 		} else {
 			cand.PreStateRoot = prevPostStateRoot
 		}
+		if tErr := s.stampIssuerTransparency(&cand); tErr != nil {
+			return store.AdjudicationTransitionRow{}, tErr
+		}
 		fin, fErr := core.FinalizeAdjudicationTransition(cand, issuerPubHex, func(digest32 []byte) ([]byte, error) {
 			return s.port.SignDigest(ctx, digest32)
 		})

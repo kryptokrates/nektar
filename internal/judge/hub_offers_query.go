@@ -154,6 +154,7 @@ func (s *Service) verifyAndCachePaidOfferVerdict(
 			gotRoot = tr.RulesRoot
 		}
 		s.TripOfferProvider(offer.ProviderPubHex, fmt.Sprintf("%srulesRoot mismatch: got %s want %s", prefix, gotRoot, offer.RulesRoot))
+		s.maybeReportOfferRootViolation(ctx, offer, hubURL, tr)
 		return nil, fmt.Errorf("%w (%sgot rulesRoot=%s, hub manifest pinned=%s)", ErrOfferRulesRootMismatch, prefix, gotRoot, offer.RulesRoot)
 	}
 	if offer.ABoxMode == "pinned" && !strings.EqualFold(tr.ABoxRoot, offer.ABoxRoot) {
@@ -219,6 +220,7 @@ func (s *Service) QueryPaidHubOffer(ctx context.Context, in QueryPaidOfferInput)
 	if err != nil {
 		return nil, err
 	}
+	s.syncHubFraudProofsForProvider(ctx, in.HubURL, offer.ProviderPubHex)
 	if reason, tripped := s.IsOfferProviderTripped(offer.ProviderPubHex); tripped {
 		return nil, fmt.Errorf("%w (%s)", ErrOfferProviderTripped, reason)
 	}
@@ -310,6 +312,7 @@ func (s *Service) QueryPaidHubOfferBatch(ctx context.Context, in QueryPaidOfferB
 	if err != nil {
 		return nil, err
 	}
+	s.syncHubFraudProofsForProvider(ctx, in.HubURL, offer.ProviderPubHex)
 	if reason, tripped := s.IsOfferProviderTripped(offer.ProviderPubHex); tripped {
 		return nil, fmt.Errorf("%w (%s)", ErrOfferProviderTripped, reason)
 	}

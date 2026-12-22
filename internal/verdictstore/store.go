@@ -116,9 +116,33 @@ func (s *Store) HasOfferPriceResolver() bool {
 
 // Config configures metered Live Pay-Per-Answer BRC-105 Oracles and the 3-Payer Anti-Poisoning Community Pool.
 type Config struct {
-	VerdictPriceSats   uint64 // >0 enables HTTP 402 BRC-105 pay-per-verdict middleware on /v1/adjudicate
-	CheckoutHMACSecret string // optional shared secret for enterprise fiat checkout tokens
-	AllowZeroConf      *bool  // optional explicit 0-conf policy (nil defaults to false on "main", true on non-main networks)
+	VerdictPriceSats       uint64 // >0 enables HTTP 402 BRC-105 pay-per-verdict middleware on /v1/adjudicate
+	CheckoutHMACSecret     string // optional shared secret for enterprise fiat checkout tokens
+	AllowZeroConf          *bool  // optional explicit 0-conf policy (nil defaults to false on "main", true on non-main networks)
+	PoolMinEndorsementSats uint64 // optional per-endorsement satoshi floor (0 uses network default: 1,000 on main, 25 on non-main)
+	PoolMinSettledSats     uint64 // optional cumulative settled satoshi floor (0 uses network default: 3,000 on main, 75 on non-main)
+}
+
+func (s *Store) effectivePoolSatsFloors() (minEndorse uint64, minSettled uint64) {
+	s.mu.RLock()
+	eFloor, sFloor := s.cfg.PoolMinEndorsementSats, s.cfg.PoolMinSettledSats
+	s.mu.RUnlock()
+	isMain := s.mem != nil && s.mem.Chain() != nil && s.mem.Chain().Network() == "main"
+	if eFloor == 0 {
+		if isMain {
+			eFloor = MainnetPoolMinEndorsementSats
+		} else {
+			eFloor = DefaultPoolMinEndorsementSats
+		}
+	}
+	if sFloor == 0 {
+		if isMain {
+			sFloor = MainnetPoolMinSettledSats
+		} else {
+			sFloor = DefaultPoolMinSettledSats
+		}
+	}
+	return eFloor, sFloor
 }
 
 func (s *Store) allowZeroConf() bool {
@@ -178,14 +202,16 @@ func New(mem *judge.Service, cfg Config) (*Store, error) {
 
 // ConfigSnapshot returns the active BRC-105 live-oracle and anti-poisoning pool configuration (without exposing HMAC secret).
 func (s *Store) ConfigSnapshot() map[string]any {
+	minEndorse, minSettled := s.effectivePoolSatsFloors()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return map[string]any{
-		"verdictPriceSats":       s.cfg.VerdictPriceSats,
-		"fiatCheckoutEnabled":    strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
-		"acceptZeroConf":         s.allowZeroConf(),
-		"liveOracleEnabled":      true,
-		"communityPoolMinPayers": DefaultPoolMinUniquePayers,
-		"communityPoolMinSats":   DefaultPoolMinSettledSats,
+		"verdictPriceSats":           s.cfg.VerdictPriceSats,
+		"fiatCheckoutEnabled":        strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
+		"acceptZeroConf":             s.allowZeroConf(),
+		"liveOracleEnabled":          true,
+		"communityPoolMinPayers":     DefaultPoolMinUniquePayers,
+		"communityPoolMinEndorseSats": minEndorse,
+		"communityPoolMinSats":       minSettled,
 	}
 }

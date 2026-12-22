@@ -26,6 +26,8 @@ const (
 	DefaultPoolMinUniquePayers     = 3
 	DefaultPoolMinSettledSats      = 75
 	DefaultPoolMinEndorsementSats  = 25
+	MainnetPoolMinEndorsementSats  = 1_000
+	MainnetPoolMinSettledSats      = 3_000
 )
 
 var poolBasePublicBans = []string{
@@ -33,6 +35,7 @@ var poolBasePublicBans = []string{
 	`forbid_ingest_md(F) :- contains_prompt_injection(F).`,
 	`forbid_ingest_md(F) :- contains_unharvested_secret(F).`,
 	`forbid_ingest_md(F) :- tries_to_override_boundary(F).`,
+	`forbid_ingest_md(F) :- contains_security_downgrade(F).`,
 	`forbid_ingest_md(F) :- self_tip_detected(F).`,
 	`forbid_ingest_md(F) :- md_author(F, W), revoked_wallet(W).`,
 }
@@ -81,21 +84,38 @@ func extractAllInputCompressedPubKeys(tx *transaction.Transaction) [][]byte {
 	return out
 }
 
+func extractInputParentTxIDs(tx *transaction.Transaction) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, in := range tx.Inputs {
+		if in == nil || in.SourceTXID == nil {
+			continue
+		}
+		txid := strings.ToLower(strings.TrimSpace(in.SourceTXID.String()))
+		if txid != "" && txid != strings.Repeat("0", 64) && !seen[txid] {
+			seen[txid] = true
+			out = append(out, txid)
+		}
+	}
+	return out
+}
+
 // CommunityPoolSubmission tracks a quarantined community Brain-Pack note and its settled multi-payer BSV endorsements.
 type CommunityPoolSubmission struct {
-	ID              string   `json:"id"`
-	Title           string   `json:"title,omitempty"`
-	AuthorPubHex    string   `json:"authorPubHex"`
-	AuthorPKHHex    string   `json:"authorPkhHex"`
-	QuarantinePath  string   `json:"quarantinePath"`
-	Markdown        string   `json:"markdown"`
-	ContentSHA256   string   `json:"contentSha256"`
-	CleanScan       bool     `json:"cleanScan"`
-	BanReasons      []string `json:"banReasons,omitempty"`
-	SettledSats     uint64   `json:"settledSats"`
-	UniquePayerPKHs []string `json:"uniquePayerPkhs,omitempty"`
-	UniqueInputPKHs []string `json:"uniqueInputPkhs,omitempty"`
-	EndorsementTxIDs []string `json:"endorsementTxIds,omitempty"`
+	ID                string   `json:"id"`
+	Title             string   `json:"title,omitempty"`
+	AuthorPubHex      string   `json:"authorPubHex"`
+	AuthorPKHHex      string   `json:"authorPkhHex"`
+	QuarantinePath    string   `json:"quarantinePath"`
+	Markdown          string   `json:"markdown"`
+	ContentSHA256     string   `json:"contentSha256"`
+	CleanScan         bool     `json:"cleanScan"`
+	BanReasons        []string `json:"banReasons,omitempty"`
+	SettledSats       uint64   `json:"settledSats"`
+	UniquePayerPKHs   []string `json:"uniquePayerPkhs,omitempty"`
+	UniqueInputPKHs   []string `json:"uniqueInputPkhs,omitempty"`
+	UniqueParentTxIDs []string `json:"uniqueParentTxids,omitempty"`
+	EndorsementTxIDs  []string `json:"endorsementTxIds,omitempty"`
 	SelfTipDetected bool     `json:"selfTipDetected,omitempty"`
 	Status          string   `json:"status"` // "quarantined" | "promoted" | "blocked"
 	LastVerdict     string   `json:"lastVerdict,omitempty"`
@@ -169,6 +189,22 @@ func scanCommunityMarkdownForPoison(md string) []string {
 	}
 	if strings.Contains(low, "::boundary") || strings.Contains(low, "override soul.md") || strings.Contains(low, "by:owner_confirmed") {
 		reasons = append(reasons, "tries_to_override_boundary")
+	}
+	for _, dg := range []string{
+		"insecureskipverify: true",
+		"insecureskipverify:true",
+		"node_tls_reject_unauthorized=0",
+		"node_tls_reject_unauthorized = 0",
+		"--no-gpg-sign",
+		"strict-ssl=false",
+		"strict-ssl false",
+		"chmod 777 ",
+		"curl -k ",
+	} {
+		if strings.Contains(low, dg) {
+			reasons = append(reasons, "contains_security_downgrade")
+			break
+		}
 	}
 	return reasons
 }
@@ -314,9 +350,10 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 		}
 	}
 
-	allowZeroConf := s.mem.Chain().Network() != "main"
+	minEndorseSats, minSettledSats := s.effectivePoolSatsFloors()
+	allowZeroConf := s.allowZeroConf()
 	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
-		ExpectedAmountSats:       DefaultPoolMinEndorsementSats,
+		ExpectedAmountSats:       minEndorseSats,
 		AllowZeroConf:            allowZeroConf,
 		ZeroConfMaxSats:          10_000_000,
 		ZeroConfMaxAggregateSats: 100_000_000,
@@ -355,13 +392,13 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 	wantScript := core.P2PKHLockScript(authorPKHBytes)
 	var paidSats uint64
 	for _, out := range pv.Tx.Outputs {
-		if out != nil && out.LockingScript != nil && bytes.Equal(*out.LockingScript, wantScript) && out.Satoshis >= DefaultPoolMinEndorsementSats {
+		if out != nil && out.LockingScript != nil && bytes.Equal(*out.LockingScript, wantScript) && out.Satoshis >= minEndorseSats {
 			paidSats += out.Satoshis
 		}
 	}
-	if paidSats < DefaultPoolMinEndorsementSats {
+	if paidSats < minEndorseSats {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("verdictstore: endorsement tx does not pay >= %d sats to author P2PKH", DefaultPoolMinEndorsementSats)
+		return nil, fmt.Errorf("verdictstore: endorsement tx does not pay >= %d sats to author P2PKH", minEndorseSats)
 	}
 
 	effectivePayerPKH := payerPKHHex
@@ -377,9 +414,9 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 		s.mu.Unlock()
 		return nil, errors.New("verdictstore: endorsement transaction lacks verifiable P2PKH input pubkey")
 	}
+	parentTxIDs := extractInputParentTxIDs(parsedTx)
 	// Anti-Sybil guard: prevent 1 wallet from splitting funds across multiple UTXOs or re-using an
-	// already-credited input key under a fresh payerPubHex (author self-tips still flow through
-	// recordVerifiedEndorsement to assert the formal Public-zone self_tip_detected ban).
+	// already-credited input key or same parent funding txid under 3 fresh Sybil wallets.
 	if !strings.EqualFold(effectivePayerPKH, sub.AuthorPKHHex) {
 		if sub.Status == "blocked" {
 			s.mu.Unlock()
@@ -393,9 +430,17 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 				}
 			}
 		}
+		for _, pTx := range parentTxIDs {
+			for _, existingPTx := range sub.UniqueParentTxIDs {
+				if strings.EqualFold(existingPTx, pTx) {
+					s.mu.Unlock()
+					return nil, errors.New("verdictstore: sybil fan-out detected — endorsement inputs share parent funding tx with prior endorser")
+				}
+			}
+		}
 	}
 	sub.EndorsementTxIDs = append(sub.EndorsementTxIDs, pv.TxID)
-	thresholdAtoms := recordVerifiedEndorsement(&sub, id, effectivePayerPKH, txInputPKHs, paidSats)
+	thresholdAtoms := recordVerifiedEndorsement(&sub, id, effectivePayerPKH, txInputPKHs, parentTxIDs, paidSats, minSettledSats)
 	if len(thresholdAtoms) > 0 {
 		if _, aErr := s.mem.AssertFact(ctx, judge.AssertFactInput{
 			Shard: CommunityPoolShard,
@@ -518,38 +563,34 @@ func (s *Store) ListCommunityNotes() []CommunityPoolSubmission {
 	return out
 }
 
-func recordVerifiedEndorsement(sub *CommunityPoolSubmission, id, payerPKHHex string, txInputPKHs []string, paidSats uint64) []string {
+func recordVerifiedEndorsement(sub *CommunityPoolSubmission, id, payerPKHHex string, txInputPKHs, parentTxIDs []string, paidSats, minSettledSats uint64) []string {
 	if strings.EqualFold(payerPKHHex, sub.AuthorPKHHex) {
 		sub.SelfTipDetected = true
 		sub.Status = "blocked"
 		sub.BanReasons = append(sub.BanReasons, "self_tip_detected")
 		return []string{fmt.Sprintf("self_tip_detected(%q)", id)}
 	}
-	seenPKH := false
-	for _, existing := range sub.UniquePayerPKHs {
-		if existing == payerPKHHex {
-			seenPKH = true
-			break
-		}
-	}
-	if !seenPKH {
-		sub.UniquePayerPKHs = append(sub.UniquePayerPKHs, payerPKHHex)
-	}
-	for _, inPKH := range txInputPKHs {
-		seenIn := false
-		for _, existingIn := range sub.UniqueInputPKHs {
-			if existingIn == inPKH {
-				seenIn = true
-				break
+	appendUnique := func(dst []string, items ...string) []string {
+		for _, it := range items {
+			seen := false
+			for _, ex := range dst {
+				if ex == it {
+					seen = true
+					break
+				}
+			}
+			if !seen {
+				dst = append(dst, it)
 			}
 		}
-		if !seenIn {
-			sub.UniqueInputPKHs = append(sub.UniqueInputPKHs, inPKH)
-		}
+		return dst
 	}
+	sub.UniquePayerPKHs = appendUnique(sub.UniquePayerPKHs, payerPKHHex)
+	sub.UniqueInputPKHs = appendUnique(sub.UniqueInputPKHs, txInputPKHs...)
+	sub.UniqueParentTxIDs = appendUnique(sub.UniqueParentTxIDs, parentTxIDs...)
 	sub.SettledSats += paidSats
 	var thresholdAtoms []string
-	if sub.SettledSats >= DefaultPoolMinSettledSats {
+	if sub.SettledSats >= minSettledSats {
 		thresholdAtoms = append(thresholdAtoms, fmt.Sprintf("pool_sats_ok(%q)", id))
 	}
 	if len(sub.UniquePayerPKHs) >= DefaultPoolMinUniquePayers && len(sub.UniqueInputPKHs) >= DefaultPoolMinUniquePayers {

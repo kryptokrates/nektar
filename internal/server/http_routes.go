@@ -118,6 +118,13 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 		if a.toolbox != nil {
 			prof = a.toolbox.Profile()
 		}
+		var issuerHeadSeq uint64
+		var issuerLogRoot string
+		if a.mem != nil {
+			th := a.mem.GetIssuerTransparencyHead()
+			issuerHeadSeq = th.Seq
+			issuerLogRoot = th.LogRoot
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":                  true,
 			"status":              "ok",
@@ -129,6 +136,8 @@ func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 			"wireVersion":         buildinfo.MarketWireVersion,
 			"network":             a.mem.Chain().Network(),
 			"identityPub":         idPub,
+			"issuerHeadSeq":       issuerHeadSeq,
+			"issuerLogRoot":       issuerLogRoot,
 			"toolProfile":         prof,
 		})
 	}

@@ -512,6 +512,9 @@ func (s *Service) finalizeAdjudicationResult(ctx context.Context, f adjFinalizeI
 		baseTr.Seq = 0
 		baseTr.Detached = true
 		baseTr.PreStateRoot = strings.Repeat("0", 64)
+		if err = s.stampIssuerTransparency(&baseTr); err != nil {
+			return nil, err
+		}
 		tr, err = core.FinalizeAdjudicationTransition(baseTr, f.issuerPubHex, func(digest32 []byte) ([]byte, error) {
 			return s.port.SignDigest(ctx, digest32)
 		})

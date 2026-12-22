@@ -130,6 +130,8 @@ type AuditVerifyOptions struct {
 	DisclosureKeyRing    *lattice.KeyRing                                         // optional higher-tier GGM KeyRing to decrypt redacted SealedEnvelopes for trustless replay
 	DisclosureManifests  map[string]*lattice.Manifest                             // optional GGM domain-DAG manifests accompanying DisclosureKeyRing
 	ResolveHandlePub     func(ctx context.Context, handle string) (string, error) // optional bfinger/BRC-169 handle -> pubkey resolver; mismatches fail closed
+	KnownIssuerHeadSeq   uint64                                                   // optional observed node-global IssuerSeq head for cherry-pick gap detection
+	KnownIssuerLogRoots  map[uint64]string                                        // optional pinned IssuerSeq -> IssuerLogRoot checkpoints for split-view equivocation detection
 }
 
 // AuditBundleVerification summarizes the standalone offline verification verdict for an AuditBundle.
@@ -170,8 +172,9 @@ type AuditBundleVerification struct {
 	AuthzReceiptVerified     bool   `json:"authzReceiptVerified,omitempty"`
 	DerivedTier              int    `json:"derivedTier,omitempty"`
 	PartiallyRedacted        bool   `json:"partiallyRedacted,omitempty"`
-	CompiledOutputVerified   bool   `json:"compiledOutputVerified,omitempty"`
-	AttestationOnly          bool   `json:"attestationOnly,omitempty"`
+	CompiledOutputVerified   bool                      `json:"compiledOutputVerified,omitempty"`
+	Transparency             *TransparencyVerification `json:"transparency,omitempty"`
+	AttestationOnly          bool                      `json:"attestationOnly,omitempty"`
 	HonestyNote              string `json:"honestyNote,omitempty"`
 	TruthNote                string `json:"truthNote"`
 }

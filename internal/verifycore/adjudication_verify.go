@@ -199,6 +199,9 @@ func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle,
 	if err := verifyAuditAdjudicationAnchorBinding(ctx, bundle, opts); err != nil {
 		return err
 	}
+	if err := verifyAdjudicationIssuerTransparency(adj, opts, out); err != nil {
+		return err
+	}
 	out.AdjudicationVerdict = string(adj.Verdict)
 	out.AdjudicationVerified = true
 	if adj.DerivedTier > 0 {

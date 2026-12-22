@@ -115,15 +115,17 @@ func analyzeInlineInterpreter(bin string, rest []string, addSub func(SubAction))
 		}
 	}
 	if strings.Contains(low, `".env"`) || strings.Contains(low, `'.env'`) || strings.Contains(low, `/.env`) {
+		tc, verb, tag := "file_read", "READ", "inline_script_dotenv_read"
 		if isWrite {
-			addSub(SubAction{
-				ToolClass: "file_write",
-				Canonical: ".env",
-				Raw:       code,
-				Verb:      "WRIT",
-				RiskTags:  []string{"inline_script_dotenv_write"},
-			})
+			tc, verb, tag = "file_write", "WRIT", "inline_script_dotenv_write"
 		}
+		addSub(SubAction{
+			ToolClass: tc,
+			Canonical: ".env",
+			Raw:       code,
+			Verb:      verb,
+			RiskTags:  []string{tag},
+		})
 	}
 
 	addSub(SubAction{

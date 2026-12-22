@@ -11,12 +11,12 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-// BuildDynamicMCPInstructions returns concise static Glass Wall Robot Judge instructions for MCP InitializeResult.Instructions.
+// BuildDynamicMCPInstructions returns concise static Immune System instructions for MCP InitializeResult.Instructions.
 func BuildDynamicMCPInstructions(tb *Toolbox, _ string) string {
 	if tb != nil && (tb.Profile() == "judge" || tb.Profile() == "" || tb.Profile() == "strict-readonly") {
-		return "Nektar (Hard Rules & Offline Receipts): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or jargon (Mangle, Datalog, Horn clauses, CLKA, GGM, PolicyDAG, BRC-105, ABox, RulesRoot, shards) unless asked. Fast path: (1) List local rulebooks via `ledger(action=\"list\")`, find public experts via `ledger(action=\"discover_offers\")` (no hubUrl needed), or inspect rules via `ledger(action=\"schema\", ledger=\"...\", maxTier=25)`. (2) Save facts via `assert_fact` (`entries[]` batches levels) and rules via `commit_rule` (always `kind=\"rules\"`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, hard bans at tier 0). (3) Check questions via `adjudicate` (`queries[]` batches up to 32 checks, `queryFacts` passes temporary `input_*` facts, pass `prohibitionQueryAtom` when a ban rule exists so forbidden cases return DENIED, `maxTier` keeps private secrets hidden). Always cite the returned `receiptToken` and `verifyUrl` literally; never fabricate a receipt. Proofs show recorded + unaltered + derivable, never external truth."
+		return "Nektar (Shared Brain & Immune System): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or wire numbers unless asked. Access Zones: Public (safe to share; base bans always live here), Working Memory (private notes shared across local agents), Locked Vault (secrets hidden from search, chat bots, and exports). Fast path: (1) List local Law Books via `ledger(action=\"list\")`, inspect rules via `ledger(action=\"schema\", ledger=\"...\", maxTier=25)`, or optionally discover public Live Oracles via `ledger(action=\"discover_offers\")`. (2) Save facts via `assert_fact` (`entries[]` batches zones) and rules via `commit_rule` (always `kind=\"rules\"`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, base bans in Public zone). (3) Evaluate via `adjudicate` (`queries[]` batches up to 32 checks, `queryFacts` passes temporary `input_*` facts, pass `prohibitionQueryAtom` when a ban rule exists so forbidden cases return DENIED, `maxTier` keeps Locked Vault hidden). Always cite returned `receiptToken` and `verifyUrl` literally; never fabricate receipts. Outcomes: PROVEN / DENIED / UNPROVABLE (label partial UNPROVABLE receipts: \"Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)\"). Proofs show recorded + unaltered + derivable, never external truth."
 	}
-	return "Nektar Rules & Operator Tools: Always explain results in plain everyday language unless technical details are requested. Use `ledger` (`list`, `discover_offers`, `schema`, `state`), `assert_fact`/`commit_rule` (`entries[]`), `adjudicate` (`queries[]`, `maxTier`), `verify` (`tokens[]`), plus `network`, `node`, `security`, and `store`."
+	return "Nektar Immune System & Operator Tools: Explain results in plain everyday language using Access Zones (Public, Working Memory, Locked Vault). Use `ledger` (`list`, `schema`, `state`, optional `discover_offers`), `assert_fact`/`commit_rule` (`entries[]`), `adjudicate` (`queries[]`, `maxTier`), `verify` (`tokens[]`), plus `network`, `node`, `security`, and `store`."
 }
 
 // NewMCPServerWithToolbox constructs the default MCP server backed by tb.
@@ -61,7 +61,7 @@ func NewMCPServerForClient(tb *Toolbox, clientID string) *mcp.Server {
 func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 	// Pure BRC-179 READ/VERIFY default-on surface (zero OPS/CRYPTO/SPEND/ADMIN tools exposed).
 	addMCPTool(srv, tb, "adjudicate",
-		"Run pure keyless CLKA/GGM Robot Judge adjudication for a formal ground query atom. Returns strictly PROVEN, DENIED, or UNPROVABLE.",
+		"Run deterministic Immune System adjudication for a formal ground query atom. Returns strictly PROVEN, DENIED, or UNPROVABLE.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
@@ -76,23 +76,23 @@ func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
 	// --- 5 Glass Wall Robot Judge Governor Tools (`judge` default profile) ---
 	addMCPTool(srv, tb, "assert_fact",
-		"Save structured facts (budgets, limits, roles, or private notes) into a Nektar rulebook; supports `entries[]` to batch visibility levels in 1 call.",
+		"Save structured facts (budgets, limits, roles, or private notes) into a Nektar Law Book; supports `entries[]` to batch Access Zones in 1 call.",
 		func(ctx context.Context, in MCPAssertFactInput) (any, error) { return tb.ExecAssertFact(ctx, in) })
 
 	addMCPTool(srv, tb, "commit_rule",
-		"Add deterministic yes/no rules and level-0 hard prohibitions to a Nektar rulebook; supports `entries[]` to batch multiple visibility levels in 1 call.",
+		"Add deterministic yes/no rules and base Public-zone hard prohibitions to a Nektar Law Book; supports `entries[]` to batch Access Zones in 1 call.",
 		func(ctx context.Context, in MCPCommitRuleInput) (any, error) { return tb.ExecCommitRule(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
-		"Check one or up to 32 questions against a Nektar rulebook returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary per-check `queryFacts`, `maxTier` privacy caps, and paid queries to shared Hub rulebooks.",
+		"Check one or up to 32 questions against a Nektar Law Book returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary per-check `queryFacts`, `maxTier` Access Zone caps, and optional Live Oracle queries.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify single or batched (`tokens[]`) `nektarr1.*` receipt tokens (from both Nektar Rulebooks and connected Nektar Memory spaces), standalone `.receipt.json` proof files, or signed `.zip` rulebook backups offline.",
+		"Verify single or batched (`tokens[]`) `nektarr1.*` receipt tokens (from both Nektar Law Books and connected Nektar Memory spaces), standalone `.receipt.json` proof files, or signed `.zip` audit snapshots offline.",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
 
 	addMCPTool(srv, tb, "ledger",
-		"List local rulebooks (`list`), discover public expert rulebooks on Nektar Hubs (`discover_offers`), inspect rules/history (`schema`, `state`), export `.zip` backups, timestamp on-chain (`anchor`), or publish/revoke Hub offers.",
+		"List local Law Books (`list`), inspect rules/history (`schema`, `state`), export `.zip` audit snapshots, timestamp on-chain (`anchor`), or optionally discover/publish creator Live Oracles (`discover_offers`).",
 		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 

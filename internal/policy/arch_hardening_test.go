@@ -12,27 +12,18 @@ func TestAuthorizeFailsClosedOnInvalidPolicySyntax(t *testing.T) {
 	}
 }
 
-func TestAuthorizeSellEnforcesDistilledAndPrivateCodeGuards(t *testing.T) {
-	seller := Principal{Type: "Agent", ID: "seller", Level: 1}
+func TestDefaultPolicyDeniesCommercialSell(t *testing.T) {
+	seller := Principal{Type: "Agent", ID: "seller", Level: 25}
 	rawFrag := Resource{Type: "Fragment", ID: "f1", Level: 0, Shard: "ops", Distilled: false}
 	distFrag := Resource{Type: "Fragment", ID: "f2", Level: 0, Shard: "ops", Distilled: true}
-	codeFrag := Resource{Type: "Fragment", ID: "f3", Level: 0, Shard: "code-app", Distilled: true}
-	highFrag := Resource{Type: "Fragment", ID: "f4", Level: 5, Shard: "ops", Distilled: true}
-
 	if dec, err := AuthorizeSell(DefaultPolicySet, seller, rawFrag, false); err != nil || dec.Allow {
-		t.Fatalf("expected raw sell denied without allowRawOverride, got %+v err=%v", dec, err)
+		t.Fatalf("expected default policy to deny raw sell, got %+v err=%v", dec, err)
 	}
-	if dec, err := AuthorizeSell(DefaultPolicySet, seller, distFrag, false); err != nil || !dec.Allow {
-		t.Fatalf("expected distilled sell allowed, got %+v err=%v", dec, err)
+	if dec, err := AuthorizeSell(DefaultPolicySet, seller, distFrag, false); err != nil || dec.Allow {
+		t.Fatalf("expected default policy to deny distilled .zip sell, got %+v err=%v", dec, err)
 	}
-	if dec, err := AuthorizeSell(DefaultPolicySet, seller, rawFrag, true); err != nil || !dec.Allow {
-		t.Fatalf("expected raw sell allowed with allowRawOverride, got %+v err=%v", dec, err)
-	}
-	if dec, err := AuthorizeSell(DefaultPolicySet, seller, codeFrag, false); err != nil || dec.Allow {
-		t.Fatalf("expected code-* sell forbidden without allowRawOverride, got %+v err=%v", dec, err)
-	}
-	if dec, err := AuthorizeSell(DefaultPolicySet, seller, highFrag, true); err != nil || dec.Allow {
-		t.Fatalf("expected high-level sell denied for low-level seller, got %+v err=%v", dec, err)
+	if dec, err := AuthorizeSell(DefaultPolicySet, seller, rawFrag, true); err != nil || dec.Allow {
+		t.Fatalf("expected default policy to deny sell even with allowRawOverride, got %+v err=%v", dec, err)
 	}
 }
 

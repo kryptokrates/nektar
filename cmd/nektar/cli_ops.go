@@ -29,6 +29,24 @@ func callLiveAPI(info *server.DaemonInfo, method, path string, body any) (any, e
 	return callLiveAPIWithContext(ctx, info, method, path, body)
 }
 
+func resolveLiveOperatorToken(info *server.DaemonInfo) string {
+	if info == nil {
+		return ""
+	}
+	tok := info.AuthToken
+	if tok == "" {
+		tok = info.Token
+	}
+	if opTok := strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_TOKEN")); opTok != "" {
+		tok = opTok
+	} else if rawOp, rErr := os.ReadFile(filepath.Join(filepath.Clean(info.DataDir), "operator-token")); rErr == nil { //nolint:gosec // G703: fixed operator-token file under local daemon dataDir
+		if s := strings.TrimSpace(string(rawOp)); s != "" {
+			tok = s
+		}
+	}
+	return tok
+}
+
 func callLiveAPIWithContext(ctx context.Context, info *server.DaemonInfo, method, path string, body any) (any, error) {
 	if info == nil || !core.IsLoopbackEndpointURL(info.URL) {
 		return nil, fmt.Errorf("refusing non-loopback daemon URL in daemon.json")
@@ -52,18 +70,7 @@ func callLiveAPIWithContext(ctx context.Context, info *server.DaemonInfo, method
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	tok := info.AuthToken
-	if tok == "" {
-		tok = info.Token
-	}
-	if opTok := strings.TrimSpace(os.Getenv("NEKTAR_OPERATOR_TOKEN")); opTok != "" {
-		tok = opTok
-	} else if rawOp, rErr := os.ReadFile(filepath.Join(info.DataDir, "operator-token")); rErr == nil {
-		if s := strings.TrimSpace(string(rawOp)); s != "" {
-			tok = s
-		}
-	}
-	if tok != "" {
+	if tok := resolveLiveOperatorToken(info); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := (&http.Client{}).Do(req) //nolint:gosec // info.URL is verified loopback by core.IsLoopbackEndpointURL above

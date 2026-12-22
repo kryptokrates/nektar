@@ -36,7 +36,7 @@ func syncBuildVersion() {
 	if Version != "" && Version != "dev" {
 		buildinfo.Version = Version
 	} else if buildinfo.Version == "" || buildinfo.Version == "1.0.0" {
-		buildinfo.Version = "1.2.4"
+		buildinfo.Version = "0.8.0"
 	}
 	Version = buildinfo.CleanVersion()
 }
@@ -75,6 +75,7 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"adjudicate": cmdAdjudicate,
 	"gate":       cmdGate,
 	"ledger":     cmdLedger,
+	"eval":       cmdEval,
 	"vault":       walletVault,
 	"wallet":      cmdWallet,
 	"sync":        cmdSync,
@@ -181,11 +182,11 @@ func printUsage() {
 	fmt.Printf("nektar v%s — One shared memory for all your AI agents (can't be poisoned, never leaks secrets)\n", buildinfo.CleanVersion())
 	fmt.Println(`
 Usage:
-  nektar                    Show live Brain + Shield pulse (connected agents, rules & saved work)
+  nektar                    Show live Shared Brain + Immune System pulse (connected agents, rules & saved work)
   nektar <command> [flags]
 
-Get Started & Safety Shield (Zero Datalog Required):
-  setup       Connect Hermes, OpenClaw, Claude Code, Cursor & Codex + arm Immune System
+Get Started & Immune System (Zero Datalog Required):
+  setup       Connect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw + arm Immune System
   protect     Arm Immune-System rules (soul protection, rm -rf/force-push/secret blocks & caps)
   rules       Inspect active Immune-System rules in plain English (--packs to browse, --raw for Mangle)
   demo        Run the 60-second live Brain + Immune System demo (-open to view .proof.html card)
@@ -204,33 +205,34 @@ Everyday Memory, GitHub PR Proofs & Offline Proof Cards:
 Background Engine:
   up          Start background Nektar engine (Judge :18420 + Memory :18422; free 0-sat timestamping)
   down        Stop running background Nektar engine (--uninstall-service)
-  status      Show local engine health, active Rulebooks, and timestamping status
+  status      Show local engine health, active Law Books, and timestamping status
 
-Run 'nektar <command> --help' for options, or 'nektar help --all' for Datalog Judge, Spend Vaults, Store & Hub commands.`)
+Run 'nektar <command> --help' for options, or 'nektar help --all' for Law Book, Handoff Key, Sync & Hub commands.`)
 }
 
 func printUsageAll() {
 	printUsage()
 	fmt.Println(`
-Deterministic Datalog Rule Engine & PreToolUse Gate (assert -> rule -> adjudicate -> verify):
+Deterministic Immune System & PreToolUse Gate (assert -> rule -> adjudicate -> verify):
   serve       Run headless Nektar MCP & HTTP server in foreground (127.0.0.1:18420; --testnet :18430)
-  assert      Save typed ground facts into an encrypted Rule Book (rejects ambiguous prose/floats)
-  rule        Add deterministic allow/deny Mangle Datalog rules into a tiered Rule Book
+  assert      Save typed ground facts into an encrypted Law Book (rejects ambiguous prose/floats)
+  rule        Add deterministic allow/deny Mangle Datalog rules into a tiered Law Book
   policy      Commit a base Public-zone safety blocklist with conflict detection
-  clearance   Mint a scoped, expiring Handoff KeyRing (Public / Working Memory, bounded epochs)
+  clearance   Mint a scoped, expiring Handoff Key (Space, Domain, Access Zone, date window)
   adjudicate  Evaluate an action (PROVEN, DENIED, or UNPROVABLE) and export .receipt.json
   gate        PreToolUse harness hook executable or proof-gated HTTP API proxy (snippet | proxy)
-  ledger      Inspect Rule Book history, decision logs, timestamps, or export signed .zip snapshots
+  ledger      Inspect Law Book history, decision logs, timestamps, or export signed .zip snapshots
+  eval        Run reproducible offline memory-poisoning & exfiltration eval suite (` + "`nektar eval poison`" + `)
   retract     Inspect or retract a single anchored artifact via its witness UTXO (REFUSED-RETRACTED)
 
-Spend Vaults, Covenants, Sync, Store & Infrastructure:
-  vault       Create & co-sign 2-of-2 BSV Spend Vaults, BRC-181 policies, and operator escalations
+Sync, Expansion & Infrastructure:
+  vault       [frozen] Legacy 2-of-2 BSV Spend Vaults (do not expand)
   wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)
   sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
   ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
   materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments (-at commit, -unseal)
-  automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
-  store       Live BRC-105 Oracle Config & 3-Payer Anti-Poisoning Pool: config | list | submit | endorse | evaluate
+  automaton   [frozen] Legacy L1 Rúnar covenant commands (do not expand)
+  store       [expansion] Live BRC-105 Oracles & 3-Payer Anti-Poisoning Pool: config | list | submit | endorse | evaluate
   trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status
@@ -259,6 +261,20 @@ func envUint64(key string, fallback uint64) uint64 {
 		}
 	}
 	return fallback
+}
+
+func parseOptionalBoolEnv(key string) *bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	switch v {
+	case "1", "true", "yes", "on":
+		b := true
+		return &b
+	case "0", "false", "no", "off":
+		b := false
+		return &b
+	default:
+		return nil
+	}
 }
 
 func parseCSVEnv(key string) []string {
@@ -488,8 +504,8 @@ func resolveVerifyBaseURL(net, listenPort, rawPublicURL string) string {
 		return rawVerifyBase
 	}
 	if rawPublicURL != "" && !strings.Contains(rawPublicURL, "127.0.0.1") && !strings.Contains(rawPublicURL, "localhost") {
-		cleanPub := strings.TrimSuffix(rawPublicURL, "/v1/verify")
-		return cleanPub + "/verify#"
+		cleanPub := strings.TrimRight(strings.TrimSuffix(rawPublicURL, "/v1/verify"), "/")
+		return cleanPub + "/v1/verify"
 	}
 	if relay := strings.TrimSpace(os.Getenv("NEKTAR_PUBLIC_VERIFY_RELAY")); relay != "" && strings.ToLower(relay) != "off" {
 		return relay
@@ -574,11 +590,11 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 		releaseLock()
 		return nil, err
 	}
-	if sg := mem.Chain().SpendGuard(); sg != nil && killActive(dir) {
+	if sg := mem.Chain().SpendGuard(); sg != nil && killEnvActive() {
 		sg.EngageKillSwitch()
 	}
 	hasSponsorRelays := false
-	if net != "memory" {
+	if net != "memory" && !isOfflineMode(dir) {
 		sponsorEnv := strings.TrimSpace(os.Getenv("NEKTAR_NOTARIZE_URL"))
 		if sponsorEnv == "" {
 			sponsorEnv = strings.TrimSpace(os.Getenv("NEKTAR_SPONSOR_NOTARIZE_URL"))
@@ -589,6 +605,8 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 			sponsorRelays = nil
 		case sponsorEnv != "":
 			sponsorRelays = []string{sponsorEnv}
+		case len(parseCSVEnv("NEKTAR_SPONSOR_RELAYS")) > 0:
+			sponsorRelays = parseCSVEnv("NEKTAR_SPONSOR_RELAYS")
 		case len(parseCSVEnv("NEKTAR_MARKET_HOSTS")) > 0:
 			sponsorRelays = parseCSVEnv("NEKTAR_MARKET_HOSTS")
 		default:
@@ -619,8 +637,29 @@ func openRuntime(ctx context.Context, networkOverride, dataDirOverride string, l
 	}, nil
 }
 
+func killEnvActive() bool {
+	for _, k := range []string{"NEKTAR_KILL", "NEKTAR_KILL_SWITCH"} {
+		if v := strings.ToLower(strings.TrimSpace(os.Getenv(k))); v == "1" || v == "true" || v == "yes" {
+			return true
+		}
+	}
+	return false
+}
+
+func isOfflineMode(dataDir string) bool {
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_OFFLINE"))); v == "1" || v == "true" || v == "yes" {
+		return true
+	}
+	if dataDir != "" {
+		if _, err := os.Stat(filepath.Join(filepath.Clean(dataDir), "OFFLINE")); err == nil { //nolint:gosec // G703: fixed OFFLINE sentinel under resolved local dataDir
+			return true
+		}
+	}
+	return false
+}
+
 func killActive(dataDir string) bool {
-	if v := strings.ToLower(strings.TrimSpace(os.Getenv("NEKTAR_KILL"))); v == "1" || v == "true" || v == "yes" {
+	if killEnvActive() {
 		return true
 	}
 	if dataDir != "" {

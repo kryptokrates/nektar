@@ -1,7 +1,7 @@
 {
   "name": "Nektar",
   "short_name": "Nektar",
-  "description": "Deterministic Rulebook, Safety Governor, and verifiable offline receipts for AI agents, anchored on BSV.",
+  "description": "One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#161413",
@@ -30,7 +30,7 @@
       "description": "Permissions Nektar needs to sign rules, receipts, and optional on-chain checkpoints",
       "spendingAuthorization": {
         "amount": 5000,
-        "description": "Optional on-chain rulebook checkpoints and co-signed spend vaults"
+        "description": "Optional on-chain Law Book checkpoints and creator Live Oracle / Community Pool activity"
       },
       "protocolPermissions": [
         {
@@ -65,11 +65,7 @@
       "basketAccess": [
         {
           "basket": "nektar anchors",
-          "description": "Track live rulebook anchor checkpoints"
-        },
-        {
-          "basket": "nektar escrows",
-          "description": "Track active store escrow outputs"
+          "description": "Track live Law Book anchor checkpoints"
         },
         {
           "basket": "nektar record funding",
@@ -116,11 +112,7 @@
     "basketPermissions": [
       {
         "basket": "nektar anchors",
-        "description": "Track live rulebook anchor checkpoints"
-      },
-      {
-        "basket": "nektar escrows",
-        "description": "Track active store escrow outputs"
+        "description": "Track live Law Book anchor checkpoints"
       },
       {
         "basket": "nektar record funding",

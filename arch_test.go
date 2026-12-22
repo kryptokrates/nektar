@@ -15,10 +15,10 @@ import (
 
 const moduleInternalPrefix = "github.com/kryptokrates/nektar/internal/"
 
-// packageLayer defines Nektar's directed architectural layering for Robot Judge internal/* packages.
+// packageLayer defines Nektar's directed architectural layering for Immune System internal/* packages.
 // Foundational verifiable storage, crypto, wallet, chain, memrepo, lattice, and hub packages live in nektar-core.
 var packageLayer = map[string]int{
-	// Layer 0: foundational Robot Judge capability manifest & pure-Go shell AST canonicalizer.
+	// Layer 0: foundational capability manifest & pure-Go shell AST canonicalizer.
 	"capmanifest": 0,
 	"shellcanon":  0,
 
@@ -35,10 +35,10 @@ var packageLayer = map[string]int{
 	"vault":      2,
 	"offers":     2,
 
-	// Layer 3: Robot Judge domain service wrapping nektar-core/memengine.
+	// Layer 3: Immune System domain service wrapping nektar-core/memengine.
 	"judge": 3,
 
-	// Layer 4: Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105).
+	// Layer 4: Formal Law Book & Live Oracle / Community Pool Store (BRC-105).
 	"verdictstore": 4,
 
 	// Layer 5: HTTP / MCP / dashboard transport.
@@ -238,8 +238,7 @@ func TestArchGuardedBEEFParsing(t *testing.T) {
 
 // TestArchVerifyWasmImportGraphFrozen locks the transitive import graph of the single-engine
 // browser verifier (`GOOS=js GOARCH=wasm go list -tags nektar_lite -deps ./cmd/verifywasm`)
-// so the ~210 KiB Brotli headroom under the 5.50 MiB budget in site/verify/size-budget.mjs
-// cannot silently erode via accidental package imports.
+// so Brotli size headroom cannot silently erode via accidental package imports.
 func TestArchVerifyWasmImportGraphFrozen(t *testing.T) {
 	cmd := exec.Command("go", "list", "-tags", "nektar_lite", "-deps", "./cmd/verifywasm")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
@@ -422,6 +421,102 @@ func TestArchFrozenOffThesisSurface(t *testing.T) {
 		}
 		if obs.exports > budget.maxExportedDecls {
 			t.Errorf("frozen off-thesis package internal/%s grew to %d exported top-level declarations (max %d) — requires explicit founder sign-off", pkg, obs.exports, budget.maxExportedDecls)
+		}
+	}
+}
+
+// TestArchPackageSizeRatchet prevents lateral God-package sprawl (where agents split files under 750 LOC
+// while piling 20,000+ LOC of shared mutable state into one package, exceeding the 40% context cliff).
+func TestArchPackageSizeRatchet(t *testing.T) {
+	const defaultMaxPkgProdLines = 5500
+	legacyPkgCeilings := map[string]int{
+		"cmd/nektar":      19800,
+		"internal/server": 17900,
+		"internal/judge":  17500,
+	}
+
+	got := make(map[string]int)
+	walkProdGoFiles(t, []string{"internal", "cmd", "pkg"}, func(relPath string, _ *ast.File) {
+		pkgDir := filepath.ToSlash(filepath.Dir(relPath))
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Errorf("read %s: %v", relPath, err)
+			return
+		}
+		lines := bytes.Count(raw, []byte("\n"))
+		if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+			lines++
+		}
+		got[pkgDir] += lines
+	})
+
+	for pkgDir, lines := range got {
+		if ceiling, pinned := legacyPkgCeilings[pkgDir]; pinned {
+			if lines > ceiling {
+				t.Errorf("%s: package grew to %d prod LOC (exceeds anti-calcification ceiling %d LOC) — extract focused subpackage or delete dead surface", pkgDir, lines, ceiling)
+			}
+			if lines <= defaultMaxPkgProdLines {
+				t.Errorf("%s: shrunk to %d prod LOC (<= %d); remove from legacyPkgCeilings to tighten ratchet", pkgDir, lines, defaultMaxPkgProdLines)
+			}
+			continue
+		}
+		if lines > defaultMaxPkgProdLines {
+			t.Errorf("%s: package grew to %d prod LOC (exceeds default package cap %d LOC); carve clean subpackage boundary", pkgDir, lines, defaultMaxPkgProdLines)
+		}
+	}
+	for pkgDir := range legacyPkgCeilings {
+		if _, ok := got[pkgDir]; !ok {
+			t.Errorf("%s: stale entry in legacyPkgCeilings; delete it", pkgDir)
+		}
+	}
+}
+
+// TestArchDefaultCLIHeadlineWedgeFrozen ensures `nektar --help` (`defaultCLICommands` in cmd/nektar/main.go)
+// stays boiled down to plain-English Shared Brain & Immune System workflows and never leaks frozen off-thesis
+// (`vault`, `automaton`) or raw operator/BSV plumbing commands into the outsider headline UX.
+func TestArchDefaultCLIHeadlineWedgeFrozen(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "cmd/nektar/main.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse cmd/nektar/main.go: %v", err)
+	}
+	forbiddenInDefaultHelp := map[string]bool{
+		"vault": true, "automaton": true, "wallet": true, "store": true,
+		"hub": true, "ops": true, "handle": true, "assert": true,
+		"rule": true, "policy": true, "adjudicate": true, "serve": true,
+	}
+	var cmds []string
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok || len(vs.Names) == 0 || vs.Names[0].Name != "defaultCLICommands" || len(vs.Values) == 0 {
+				continue
+			}
+			cl, ok := vs.Values[0].(*ast.CompositeLit)
+			if !ok {
+				continue
+			}
+			for _, elt := range cl.Elts {
+				bl, ok := elt.(*ast.BasicLit)
+				if ok && bl.Kind == token.STRING {
+					cmds = append(cmds, strings.Trim(bl.Value, `"`))
+				}
+			}
+		}
+	}
+	if len(cmds) == 0 {
+		t.Fatal("defaultCLICommands not found in cmd/nektar/main.go")
+	}
+	if len(cmds) > 18 {
+		t.Errorf("defaultCLICommands grew to %d commands (max 18) — keep `nektar --help` boiled down and place advanced commands under `--help-all`", len(cmds))
+	}
+	for _, c := range cmds {
+		if forbiddenInDefaultHelp[c] {
+			t.Errorf("defaultCLICommands contains off-headline/frozen command %q — keep out of default `nektar --help` per 00-product-thesis.md §6", c)
 		}
 	}
 }

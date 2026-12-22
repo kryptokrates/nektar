@@ -48,6 +48,7 @@ type Config struct {
 	CapabilityManifestFile string                // optional on-disk BRC-179 manifest checked strictly against build pin
 	ToolPrices             map[string]uint64     // optional BRC-105/402 satoshi price per route/tool name
 	VerdictPriceSats    uint64            // optional BRC-105 pay-per-verdict price on POST /v1/adjudicate
+	AllowZeroConf       *bool             // optional explicit 0-conf policy for BRC-105 oracles (nil => false on main)
 	CheckoutHMACSecret  string            // optional enterprise fiat checkout HMAC secret for /v1/clearances & /v1/store
 	Hub                 *hub.Node         // optional co-process LightBSV overlay host (served on bare OverlayOrigin)
 	OverlayOrigin       string            // bare origin of co-process or domain overlay host (e.g. http://127.0.0.1:18421 or https://overlay.example.com)
@@ -185,6 +186,7 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		if created, vsErr := verdictstore.New(mem, verdictstore.Config{
 			VerdictPriceSats:   cfg.VerdictPriceSats,
 			CheckoutHMACSecret: cfg.CheckoutHMACSecret,
+			AllowZeroConf:      cfg.AllowZeroConf,
 		}); vsErr == nil {
 			vs = created
 			tb.SetVerdictStore(vs)

@@ -1,7 +1,7 @@
 {
   "name": "nektar",
-  "version": "1.2.4",
-  "description": "Nektar v1.1.0 — Verifiable Agent Memory, Deterministic PreToolUse Safety & Verification Gates, and Offline Proof Cards.",
+  "version": "0.8.0",
+  "description": "Nektar v0.8.0 — One shared memory for all your AI agents, deterministic PreToolUse safety gates, and offline Proof Cards.",
   "contextFileName": "skills/nektar/SKILL.md",
   "mcpServers": {
     "nektar": {

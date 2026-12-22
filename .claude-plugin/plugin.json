@@ -1,6 +1,6 @@
 {
   "name": "nektar",
-  "version": "1.2.4",
+  "version": "0.8.0",
   "description": "Persistent encrypted agent memory, deterministic pre-tool safety & verify-before-stop gates, and offline .proof.html Proof Cards.",
   "author": {
     "name": "kryptokrates",

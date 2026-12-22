@@ -22,10 +22,10 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/lawbooks", a.withAuth(http.HandlerFunc(a.handleListLawBooks)))
 	mux.Handle("GET /v1/lawbook/{shard}/schema", a.withAuth(http.HandlerFunc(a.handleLawBookSchema)))
 	mux.Handle("GET /v1/lawbook/{shard}/state", a.withAuth(http.HandlerFunc(a.handleLawBookState)))
-	mux.Handle("GET /v1/lawbook/{shard}/contents", a.withAuth(http.HandlerFunc(a.handleLawBookContents)))
+	mux.Handle("GET /v1/lawbook/{shard}/contents", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookContents)))
 	mux.Handle("POST /v1/lawbook/{shard}/facts", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookAssertFact)))
 	mux.Handle("POST /v1/lawbook/{shard}/rules", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookCommitRules)))
-	mux.Handle("GET /v1/lawbook/{shard}/export", a.withAuth(http.HandlerFunc(a.handleLawBookExportZip)))
+	mux.Handle("GET /v1/lawbook/{shard}/export", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookExportZip)))
 	mux.Handle("POST /v1/lawbook/{shard}/import", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookImportZip)))
 	mux.Handle("POST /v1/lawbook/{shard}/rotate-epoch", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookRotateEpoch)))
 	mux.Handle("GET /v1/lawbook/{shard}/domains", a.withAuth(http.HandlerFunc(a.handleLawBookGetDomains)))
@@ -36,7 +36,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	// PolicyDAG v2, iLang v5.0 Core Compiler/Packs & GGM KeyRing Issuance + bbox/bsecret/borg Vaulting & Identity bfinger
 	mux.Handle("POST /v1/policies/dag", a.withOperatorAuth(http.HandlerFunc(a.handleCommitPolicyDAG)))
 	a.registerILangCoreRoutes(mux)
-	mux.Handle("GET /v1/clearances", a.withAuth(http.HandlerFunc(a.handleListAccessPasses)))
+	mux.Handle("GET /v1/clearances", a.withOperatorAuth(http.HandlerFunc(a.handleListAccessPasses)))
 	mux.Handle("POST /v1/clearances", a.withOperatorAuth(http.HandlerFunc(a.handleIssueKeyRing)))
 	mux.Handle("POST /v1/clearances/seal", a.withOperatorAuth(http.HandlerFunc(a.handleSealKeyRing)))
 	mux.Handle("POST /v1/clearances/open", a.withOperatorAuth(http.HandlerFunc(a.handleOpenKeyRing)))
@@ -63,15 +63,15 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/render", a.withAuth(http.HandlerFunc(a.handleRenderCompile)))
 
 	// Unified v2 AdjudicationTransition Audit Ledger & Explicit BSV Anchor
-	mux.Handle("GET /v1/ledger/{shard}/transitions", a.withAuth(http.HandlerFunc(a.handleLedgerTransitions)))
+	mux.Handle("GET /v1/ledger/{shard}/transitions", a.withOperatorAuth(http.HandlerFunc(a.handleLedgerTransitions)))
 	mux.Handle("POST /v1/anchor", a.withOperatorAuth(http.HandlerFunc(a.handleAnchorShard)))
 
 	// Decoupled L1 NektarAutomaton Covenant Adapter & 2-of-2 Policy-Cosigned Spend Vaults
-	mux.Handle("GET /v1/automaton", a.withAuth(http.HandlerFunc(a.handleAutomatonList)))
+	mux.Handle("GET /v1/automaton", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonList)))
 	mux.Handle("POST /v1/automaton/deploy", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonDeploy)))
 	mux.Handle("POST /v1/automaton/step", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonStep)))
 	mux.Handle("POST /v1/automaton/halt", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonHalt)))
-	mux.Handle("GET /v1/automaton/{id}", a.withAuth(http.HandlerFunc(a.handleAutomatonGet)))
+	mux.Handle("GET /v1/automaton/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonGet)))
 	a.registerSpendVaultRoutes(mux)
 
 	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
@@ -105,6 +105,12 @@ func (a *App) handleLawBookSchema(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		maxTierPtr = &v
+	}
+	if auth, ok := CallerAuthFromContext(r.Context()); ok && !auth.IsOperator {
+		if maxTierPtr == nil || *maxTierPtr > 25 {
+			capped := 25
+			maxTierPtr = &capped
+		}
 	}
 	sc, err := a.mem.GetLawBookSchema(r.Context(), shard, maxTierPtr, nil)
 	if err != nil {
@@ -397,6 +403,14 @@ func (a *App) handleIssueKeyRing(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	for _, g := range in.Grants {
+		for _, t := range g.AllowedTiers {
+			if t >= 80 || t < 0 {
+				writeErr(w, http.StatusBadRequest, errors.New("handoff KeyRing cannot include Locked Vault tier (>= 80)"))
+				return
+			}
+		}
 	}
 	kr, err := a.mem.IssueKeyRing(r.Context(), in.KeyRingRequest)
 	if err != nil {

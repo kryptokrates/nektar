@@ -163,6 +163,7 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 	}
 	activeForbidden := []string{
 		"Robot Judge",
+		"nektar.run/verify",
 		"site/verify/verifycore.wasm",
 		"internal/memory",
 		"internal/market",

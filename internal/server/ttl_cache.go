@@ -50,10 +50,3 @@ func (c *ttlCache[K, V]) Set(key K, val V, ttl time.Duration) {
 	}
 	c.cache.Add(key, ttlEntry[V]{val: val, expiresAt: time.Now().Add(ttl)})
 }
-
-func (c *ttlCache[K, V]) Clear() {
-	if c == nil || c.cache == nil {
-		return
-	}
-	c.cache.Purge()
-}

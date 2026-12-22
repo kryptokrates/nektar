@@ -33,6 +33,10 @@ func cmdAutomaton(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		return dispatchAutomatonViaLiveDaemon(ctx, info, sub, *id, *specFile)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -245,7 +249,7 @@ func runLiveLedgerExportZip(ctx context.Context, info *server.DaemonInfo, shard,
 	if err != nil {
 		return err
 	}
-	if tok := firstNonEmptyStr(info.AuthToken, info.Token); tok != "" {
+	if tok := resolveLiveOperatorToken(info); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req) //nolint:gosec // verified loopback daemon URL from daemon.json

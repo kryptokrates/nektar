@@ -537,8 +537,8 @@ func (s *Service) reenterILangJudgeEscalation(
 		}
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_ILANG_RECHECK_NOT_PROVEN",
-			"mangle-rulebook",
-			"Blocked by Rulebook on Re-Check",
+			"mangle-lawbook",
+			"Blocked by Law Book on Re-Check",
 			fmt.Sprintf("Formal Law Book re-check failed (%s).", errStr),
 		)
 		fail.EscalationID = rec.ID
@@ -547,7 +547,7 @@ func (s *Service) reenterILangJudgeEscalation(
 	if payload.RulesRoot != "" && adjRes.RulesRoot != "" && !strings.EqualFold(payload.RulesRoot, adjRes.RulesRoot) {
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_ESCALATION_RULES_CHANGED",
-			"mangle-rulebook",
+			"mangle-lawbook",
 			"Blocked — Law Book Rules Changed While Waiting",
 			"The shard's TieredRulesDAG changed while this iLang referral was waiting. The agent must submit a fresh request.",
 		)

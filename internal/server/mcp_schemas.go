@@ -10,8 +10,8 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":     map[string]any{"type": "string", "description": "Rulebook name (default: default)"},
-				"tier":       map[string]any{"type": "integer", "description": "0=public, 25=standard, 80=private"},
+				"ledger":     map[string]any{"type": "string", "description": "Law Book name (default: default)"},
+				"tier":       map[string]any{"type": "integer", "description": "Access Zone (0=Public, 25=Working Memory, 80=Locked Vault)"},
 				"domain":     map[string]any{"type": "string"},
 				"atoms":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ground Mangle atoms"},
 				"annotation": map[string]any{"type": "string"},
@@ -23,9 +23,9 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":  map[string]any{"type": "string", "description": "Rulebook name"},
+				"ledger":  map[string]any{"type": "string", "description": "Law Book name"},
 				"kind":    map[string]any{"type": "string", "description": "rules|policy"},
-				"tier":    map[string]any{"type": "integer", "description": "0..100 (prohibitions=0)"},
+				"tier":    map[string]any{"type": "integer", "description": "Access Zone (0=Public bans, 25=Working Memory, 80=Locked Vault)"},
 				"domain":  map[string]any{"type": "string"},
 				"rules":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Mangle Horn clauses"},
 				"entries": map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Batch multi-tier groups"},
@@ -36,7 +36,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":               map[string]any{"type": "string", "description": "Rulebook name"},
+				"ledger":               map[string]any{"type": "string", "description": "Law Book name"},
 				"queryAtom":            map[string]any{"type": "string", "description": "Ground Mangle query atom"},
 				"prohibitionQueryAtom": map[string]any{"type": "string"},
 				"queryFacts":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ephemeral input_*/req_*/case_* facts"},
@@ -46,7 +46,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 				"hubUrl":               map[string]any{"type": "string"},
 				"offerId":              map[string]any{"type": "string"},
 				"maxPriceSats":         map[string]any{"type": "integer"},
-				"keyRing":              map[string]any{"type": "object"},
+				"keyRing":              map[string]any{"type": "object", "description": "Scoped Handoff Key JSON"},
 				"includeBundle":        map[string]any{"type": "boolean"},
 			},
 		}

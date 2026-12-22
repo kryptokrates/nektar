@@ -1,7 +1,7 @@
 {
   "name": "Nektar",
   "short_name": "Nektar",
-  "description": "Private memory and verifiable execution traces across all your AI apps, anchored on BSV.",
+  "description": "One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#161413",

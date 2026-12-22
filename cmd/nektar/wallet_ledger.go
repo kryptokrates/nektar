@@ -45,9 +45,9 @@ func collectLedgerMetaFromStore(db *store.DB) map[string]nwallet.LedgerTxContext
 			if txid == "" {
 				continue
 			}
-			cat := "capsule_buy"
+			cat := "oracle_pay"
 			if strings.EqualFold(d.Role, "seller") {
-				cat = "capsule_sell"
+				cat = "oracle_earn"
 			}
 			meta[txid] = nwallet.LedgerTxContext{
 				Category:        cat,

@@ -125,4 +125,4 @@ nektar verify verdict.receipt.json
 - `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
 - `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook-archive/v2` `.zip` archives.
 - `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (renders a self-contained local HTML status card for browser `Accept: text/html` requests, JSON for APIs).
-- `POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules` — Direct JSON REST equivalents of the Immune System loop (schema at `GET /v1/openapi.json`).
+- `POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules` — Direct JSON REST equivalents of the Immune System loop.

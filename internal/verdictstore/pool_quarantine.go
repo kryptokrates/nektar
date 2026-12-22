@@ -64,7 +64,8 @@ func ComputePoolEndorsementDigest(submissionID, txID string) []byte {
 	return core.DSHA256([]byte(msg))
 }
 
-func extractFirstInputCompressedPubKey(tx *transaction.Transaction) ([]byte, bool) {
+func extractAllInputCompressedPubKeys(tx *transaction.Transaction) [][]byte {
+	var out [][]byte
 	for _, in := range tx.Inputs {
 		if in == nil || in.UnlockingScript == nil {
 			continue
@@ -73,11 +74,11 @@ func extractFirstInputCompressedPubKey(tx *transaction.Transaction) ([]byte, boo
 		if len(raw) >= 34 && raw[len(raw)-34] == 33 && (raw[len(raw)-33] == 0x02 || raw[len(raw)-33] == 0x03) {
 			cand := raw[len(raw)-33:]
 			if _, pubBytes, err := core.ParseStrictCompressedPubKey(hex.EncodeToString(cand)); err == nil {
-				return pubBytes, true
+				out = append(out, pubBytes)
 			}
 		}
 	}
-	return nil, false
+	return out
 }
 
 // CommunityPoolSubmission tracks a quarantined community Brain-Pack note and its settled multi-payer BSV endorsements.
@@ -93,6 +94,7 @@ type CommunityPoolSubmission struct {
 	BanReasons      []string `json:"banReasons,omitempty"`
 	SettledSats     uint64   `json:"settledSats"`
 	UniquePayerPKHs []string `json:"uniquePayerPkhs,omitempty"`
+	UniqueInputPKHs []string `json:"uniqueInputPkhs,omitempty"`
 	EndorsementTxIDs []string `json:"endorsementTxIds,omitempty"`
 	SelfTipDetected bool     `json:"selfTipDetected,omitempty"`
 	Status          string   `json:"status"` // "quarantined" | "promoted" | "blocked"
@@ -115,11 +117,13 @@ func (s *Store) ensureCommunityPoolInitialized(ctx context.Context) error {
 		return nil
 	}
 	if pack, err := ilangpack.GetPack("community_md_pool"); err == nil && len(pack.PolicyDAGRules) > 0 {
-		_, _ = s.mem.CommitPolicy(ctx, judge.CommitPolicyInput{
+		if _, pErr := s.mem.CommitPolicy(ctx, judge.CommitPolicyInput{
 			Name:  "community-md-pool-l0",
 			Rules: pack.PolicyDAGRules,
 			Merge: true,
-		})
+		}); pErr != nil {
+			return fmt.Errorf("verdictstore: commit community pool policy: %w", pErr)
+		}
 	}
 	if _, err := s.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard: CommunityPoolShard,
@@ -184,6 +188,23 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 	authorHex := hex.EncodeToString(authorPubBytes)
 	authorPKH := hex.EncodeToString(core.Hash160(authorPubBytes))
 
+	contentSHA := hex.EncodeToString(core.SHA256([]byte(in.Markdown)))
+	s.mu.Lock()
+	var existingSubs map[string]CommunityPoolSubmission
+	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &existingSubs); gErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
+	}
+	if prev, dup := existingSubs[id]; dup {
+		s.mu.Unlock()
+		if prev.ContentSHA256 != contentSHA {
+			return nil, fmt.Errorf("verdictstore: submission %q already exists with different content (use a new submission id)", id)
+		}
+		cp := prev
+		return &cp, nil
+	}
+	s.mu.Unlock()
+
 	bans := scanCommunityMarkdownForPoison(in.Markdown)
 	sub := CommunityPoolSubmission{
 		ID:             id,
@@ -192,7 +213,7 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 		AuthorPKHHex:   authorPKH,
 		QuarantinePath: "memory/imports/" + id + ".md",
 		Markdown:       in.Markdown,
-		ContentSHA256:  hex.EncodeToString(core.SHA256([]byte(in.Markdown))),
+		ContentSHA256:  contentSHA,
 		CleanScan:      len(bans) == 0,
 		BanReasons:     bans,
 		Status:         "quarantined",
@@ -224,9 +245,20 @@ func (s *Store) SubmitCommunityNote(ctx context.Context, in SubmitPoolNoteInput)
 
 	s.mu.Lock()
 	var subs map[string]CommunityPoolSubmission
-	_, _ = s.mem.DB().GetJSON(kvPoolSubmissions, &subs)
+	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &subs); gErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
+	}
 	if subs == nil {
 		subs = make(map[string]CommunityPoolSubmission)
+	}
+	if prev, dup := subs[id]; dup {
+		s.mu.Unlock()
+		if prev.ContentSHA256 != contentSHA {
+			return nil, fmt.Errorf("verdictstore: submission %q already exists with different content (use a new submission id)", id)
+		}
+		cp := prev
+		return &cp, nil
 	}
 	subs[id] = sub
 	err = s.mem.DB().SetJSON(kvPoolSubmissions, subs)
@@ -256,27 +288,38 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 		return nil, fmt.Errorf("verdictstore: invalid endorsement AtomicBEEF: %w", pErr)
 	}
 	txIDStr := parsedTx.TxID().String()
+	inputPubs := extractAllInputCompressedPubKeys(parsedTx)
 	// Authenticate PayerPubHex either via explicit BRC-100 endorsement signature over (submissionID, txID)
-	// or by matching the 33-byte compressed pubkey inside the P2PKH unlocking script (defeating identity spoofing).
+	// (when inputs spend BRC-42 derived UTXOs) or by matching a P2PKH input spender pubkey directly.
 	if sigHex := strings.TrimSpace(in.PayerSigHex); sigHex != "" {
+		if len(inputPubs) == 0 {
+			return nil, errors.New("verdictstore: endorsement transaction lacks verifiable P2PKH input pubkey")
+		}
 		dig := ComputePoolEndorsementDigest(id, txIDStr)
 		if vErr := core.FastVerifyStrictHex(hex.EncodeToString(payerPubBytes), strings.ToLower(sigHex), dig); vErr != nil {
 			return nil, fmt.Errorf("verdictstore: invalid payerSigHex for endorsement: %w", vErr)
 		}
 	} else {
-		inPub, ok := extractFirstInputCompressedPubKey(parsedTx)
-		if !ok || !bytes.Equal(inPub, payerPubBytes) {
+		matchesSpender := false
+		for _, ip := range inputPubs {
+			if bytes.Equal(ip, payerPubBytes) {
+				matchesSpender = true
+				break
+			}
+		}
+		if !matchesSpender {
 			return nil, errors.New("verdictstore: payerPubHex must match transaction input pubkey or carry valid payerSigHex")
 		}
 	}
 
+	allowZeroConf := s.mem.Chain().Network() != "main"
 	pv, err := s.mem.Chain().VerifyPaymentBEEF(ctx, rawBeef, chain.PaymentVerifyOpts{
 		ExpectedAmountSats:       DefaultPoolMinEndorsementSats,
-		AllowZeroConf:            true,
+		AllowZeroConf:            allowZeroConf,
 		ZeroConfMaxSats:          10_000_000,
 		ZeroConfMaxAggregateSats: 100_000_000,
 		MaxUnconfirmedAncestors:  chain.DefaultMaxUnconfirmedAncestors,
-		TrackOnZeroConf:          true,
+		TrackOnZeroConf:          allowZeroConf,
 	})
 	if err != nil || pv == nil || pv.Tx == nil {
 		return nil, fmt.Errorf("verdictstore: endorsement SPV verification failed: %w", err)
@@ -284,14 +327,20 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 
 	s.mu.Lock()
 	var subs map[string]CommunityPoolSubmission
-	_, _ = s.mem.DB().GetJSON(kvPoolSubmissions, &subs)
+	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &subs); gErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
+	}
 	sub, exists := subs[id]
 	if !exists {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("verdictstore: submission %q not found", id)
 	}
 	var usedTx map[string]string
-	_, _ = s.mem.DB().GetJSON(kvPoolUsedEndorseTxIDs, &usedTx)
+	if _, gErr := s.mem.DB().GetJSON(kvPoolUsedEndorseTxIDs, &usedTx); gErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: read used endorsement txids: %w", gErr)
+	}
 	if usedTx == nil {
 		usedTx = make(map[string]string)
 	}
@@ -313,23 +362,38 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 		return nil, fmt.Errorf("verdictstore: endorsement tx does not pay >= %d sats to author P2PKH", DefaultPoolMinEndorsementSats)
 	}
 
-	usedTx[pv.TxID] = id
-	_ = s.mem.DB().SetJSON(kvPoolUsedEndorseTxIDs, usedTx)
+	effectivePayerPKH := payerPKHHex
+	var txInputPKHs []string
+	for _, ip := range inputPubs {
+		ipPKH := hex.EncodeToString(core.Hash160(ip))
+		txInputPKHs = append(txInputPKHs, ipPKH)
+		if strings.EqualFold(ipPKH, sub.AuthorPKHHex) {
+			effectivePayerPKH = sub.AuthorPKHHex
+		}
+	}
 	sub.EndorsementTxIDs = append(sub.EndorsementTxIDs, pv.TxID)
-	thresholdAtoms := recordVerifiedEndorsement(&sub, id, payerPKHHex, paidSats)
-	subs[id] = sub
-	_ = s.mem.DB().SetJSON(kvPoolSubmissions, subs)
-	s.mu.Unlock()
-
+	thresholdAtoms := recordVerifiedEndorsement(&sub, id, effectivePayerPKH, txInputPKHs, paidSats)
 	if len(thresholdAtoms) > 0 {
 		if _, aErr := s.mem.AssertFact(ctx, judge.AssertFactInput{
 			Shard: CommunityPoolShard,
 			Tier:  0,
 			Atoms: thresholdAtoms,
 		}); aErr != nil {
+			s.mu.Unlock()
 			return nil, aErr
 		}
 	}
+	usedTx[pv.TxID] = id
+	if sErr := s.mem.DB().SetJSON(kvPoolUsedEndorseTxIDs, usedTx); sErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: persist endorsement txid: %w", sErr)
+	}
+	subs[id] = sub
+	if sErr := s.mem.DB().SetJSON(kvPoolSubmissions, subs); sErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: persist pool submission: %w", sErr)
+	}
+	s.mu.Unlock()
 	return &sub, nil
 }
 
@@ -373,13 +437,29 @@ func (s *Store) EvaluateAndPromoteCommunityNote(ctx context.Context, agentID, su
 	}
 
 	s.mu.Lock()
-	_, _ = s.mem.DB().GetJSON(kvPoolSubmissions, &subs)
+	if _, gErr := s.mem.DB().GetJSON(kvPoolSubmissions, &subs); gErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: read pool submissions: %w", gErr)
+	}
 	if subs == nil {
 		subs = make(map[string]CommunityPoolSubmission)
 	}
-	subs[id] = sub
-	_ = s.mem.DB().SetJSON(kvPoolSubmissions, subs)
+	latest := subs[id]
+	latest.LastVerdict = verdict
+	latest.ReceiptToken = adj.ReceiptToken
+	switch verdict {
+	case "PROVEN":
+		latest.Status = "promoted"
+	case "DENIED":
+		latest.Status = "blocked"
+	}
+	subs[id] = latest
+	if sErr := s.mem.DB().SetJSON(kvPoolSubmissions, subs); sErr != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("verdictstore: persist pool evaluation: %w", sErr)
+	}
 	s.mu.Unlock()
+	sub = latest
 
 	return &CommunityPoolEvalResult{
 		Submission:   sub,
@@ -403,7 +483,7 @@ func (s *Store) ListCommunityNotes() []CommunityPoolSubmission {
 	return out
 }
 
-func recordVerifiedEndorsement(sub *CommunityPoolSubmission, id, payerPKHHex string, paidSats uint64) []string {
+func recordVerifiedEndorsement(sub *CommunityPoolSubmission, id, payerPKHHex string, txInputPKHs []string, paidSats uint64) []string {
 	if strings.EqualFold(payerPKHHex, sub.AuthorPKHHex) {
 		sub.SelfTipDetected = true
 		sub.Status = "blocked"
@@ -420,12 +500,24 @@ func recordVerifiedEndorsement(sub *CommunityPoolSubmission, id, payerPKHHex str
 	if !seenPKH {
 		sub.UniquePayerPKHs = append(sub.UniquePayerPKHs, payerPKHHex)
 	}
+	for _, inPKH := range txInputPKHs {
+		seenIn := false
+		for _, existingIn := range sub.UniqueInputPKHs {
+			if existingIn == inPKH {
+				seenIn = true
+				break
+			}
+		}
+		if !seenIn {
+			sub.UniqueInputPKHs = append(sub.UniqueInputPKHs, inPKH)
+		}
+	}
 	sub.SettledSats += paidSats
 	var thresholdAtoms []string
 	if sub.SettledSats >= DefaultPoolMinSettledSats {
 		thresholdAtoms = append(thresholdAtoms, fmt.Sprintf("pool_sats_ok(%q)", id))
 	}
-	if len(sub.UniquePayerPKHs) >= DefaultPoolMinUniquePayers {
+	if len(sub.UniquePayerPKHs) >= DefaultPoolMinUniquePayers && len(sub.UniqueInputPKHs) >= DefaultPoolMinUniquePayers {
 		thresholdAtoms = append(thresholdAtoms, fmt.Sprintf("pool_payers_ok(%q)", id))
 	}
 	return thresholdAtoms

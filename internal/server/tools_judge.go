@@ -19,7 +19,7 @@ import (
 // --- 5 Glass Wall Robot Judge Governor MCP Tools (`judge` default profile) ---
 
 type MCPAssertFactEntry struct {
-	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0=public/prohibitions, 25=standard, 80=restricted)"`
+	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
 	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"Strict ground Mangle Datalog atoms"`
@@ -33,7 +33,7 @@ type MCPAssertFactEntry struct {
 type MCPAssertFactInput struct {
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for ledger"`
-	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0=public/prohibitions, 25=standard, 80=restricted)"`
+	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
 	Atoms       []string                  `json:"atoms,omitempty" jsonschema:"PRIMARY: strict ground Mangle Datalog atoms, e.g. [\"allergy(\\\"maya\\\", \\\"penicillin\\\")\", \"med_request(\\\"maya\\\", \\\"ibuprofen\\\", 400)\"] (raw prose rejected)"`
@@ -129,7 +129,7 @@ type MCPLedgerInput struct {
 	Category           string                       `json:"category,omitempty" jsonschema:"Optional offer category (publish_offer or deploy_rulebook)"`
 	AdjudicateURL      string                       `json:"adjudicateUrl,omitempty" jsonschema:"Optional public POST /v1/adjudicate URL (omit or set tunnel=true to auto-relay via Hub outbound reverse-tunnel)"`
 	Tunnel             bool                         `json:"tunnel,omitempty" jsonschema:"Enable NAT-traversal outbound SSE reverse-tunnel via hubUrl (no public HTTPS server needed)"`
-	MaxPublicTier      int                          `json:"maxPublicTier,omitempty" jsonschema:"Highest CLKA clearance tier reachable by external paid callers (default: 25; higher tiers stay cryptographically unreachable)"`
+	MaxPublicTier      *int                         `json:"maxPublicTier,omitempty" jsonschema:"Highest Access Zone reachable by external paid callers (default: 0 Public; 25 Working Memory; Locked Vault >= 80 rejected)"`
 	VerdictPriceSats   uint64                       `json:"verdictPriceSats,omitempty" jsonschema:"Satoshis charged per BRC-105 paid verdict (publish_offer or deploy_rulebook)"`
 	ABoxMode           string                       `json:"aboxMode,omitempty" jsonschema:"pinned | anchored_tip (default: anchored_tip) for publish_offer or deploy_rulebook"`
 	TTLSeconds         int64                        `json:"ttlSeconds,omitempty" jsonschema:"Optional offer validity window in seconds (publish_offer or deploy_rulebook)"`

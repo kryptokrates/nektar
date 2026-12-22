@@ -4,8 +4,8 @@
 
 ## Product Thesis & Calibrated Spec Cards
 
-- [specs/00-product-thesis.md](specs/00-product-thesis.md) — Unified **Shared Agent Brain, Immune System & BSV Brain-Pack Exchange** thesis + plain-English Access Zones (`Public`, `Working Memory`, `Locked Vault`).
-- [specs/01-living-memory-and-drift.md](specs/01-living-memory-and-drift.md) · [specs/02-immune-system-and-zip-proof.md](specs/02-immune-system-and-zip-proof.md) · [specs/03-scoped-handoff-keyrings.md](specs/03-scoped-handoff-keyrings.md) · [specs/04-bsv-brain-pack-exchange.md](specs/04-bsv-brain-pack-exchange.md)
+- [specs/00-product-thesis.md](specs/00-product-thesis.md) — Unified **Shared Agent Brain & Immune System** thesis (+ optional creator BSV Live Oracle / Community Pool expansion) and plain-English Access Zones (`Public`, `Working Memory`, `Locked Vault`).
+- [specs/01-living-memory-and-drift.md](specs/01-living-memory-and-drift.md) · [specs/02-immune-system-and-zip-proof.md](specs/02-immune-system-and-zip-proof.md) · [specs/03-scoped-handoff-keyrings.md](specs/03-scoped-handoff-keyrings.md) · [specs/04-bsv-brain-pack-exchange.md](specs/04-bsv-brain-pack-exchange.md) (expansion, for creators)
 
 ## Builder & Operator Guides
 

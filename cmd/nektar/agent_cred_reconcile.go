@@ -63,8 +63,15 @@ func isTempDirPath(dir string) bool {
 }
 
 func resolveLocalCredsDir() string {
+	return resolveLocalCredsDirForHome("")
+}
+
+func resolveLocalCredsDirForHome(homeOverride string) string {
 	if env := strings.TrimSpace(os.Getenv("NEKTAR_CREDS_DIR")); env != "" {
 		return env
+	}
+	if h := strings.TrimSpace(homeOverride); h != "" {
+		return filepath.Join(h, ".config", "nektar", "creds")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {

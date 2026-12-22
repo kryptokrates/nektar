@@ -8,6 +8,7 @@ import (
 )
 
 func TestCompanionLifecycleGuardsAndBinaryDiscovery(t *testing.T) {
+	t.Setenv("NEKTAR_NO_MEMORY", "")
 	if got := companionAddrForNetwork("main"); got != "127.0.0.1:18422" {
 		t.Fatalf("main companion addr = %q", got)
 	}

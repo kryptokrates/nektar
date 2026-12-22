@@ -177,7 +177,7 @@ Flags:
 		fmt.Println()
 	}
 
-	printExplainedList("Tier-0 Unbreakable Safety Boundaries (PolicyDAG)", policyExpl, 12)
+	printExplainedList("Unbreakable Base Safety Boundaries (Public zone)", policyExpl, 12)
 	printExplainedList("Rulebook Logic ("+shardVal+")", shardExpl, 12)
 	if !*rawMangle {
 		fmt.Println("  Tip: pass `--all` to show every tier clause, or `--raw` to audit compiled Mangle.")
@@ -228,8 +228,7 @@ func consolidatePlainRules(policyExpl, shardExpl []render.RuleExplanation) []pla
 			strings.Contains(rc, "key_epoch") || strings.Contains(rc, "spv_settled") ||
 			strings.Contains(rc, "quorum_met") || strings.Contains(rc, "resource_level(") ||
 			strings.Contains(rc, "level_ok(") || strings.Contains(rc, "keyring_epoch") ||
-			strings.Contains(rc, "quorum_signed") || strings.Contains(rc, "resource_distilled(") ||
-			strings.Contains(rc, "allowRawOverride") {
+			strings.Contains(rc, "quorum_signed") {
 			continue
 		}
 		badge := "[RULE]"

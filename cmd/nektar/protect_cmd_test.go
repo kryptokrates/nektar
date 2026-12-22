@@ -246,6 +246,8 @@ func TestProtectDisciplineFlagsPersistAndResetOnOff(t *testing.T) {
 	dataDir := filepath.Join(tmp, "nektar-data")
 	t.Setenv("NEKTAR_DATA_DIR", dataDir)
 	t.Setenv("NEKTAR_HOME", filepath.Join(fakeHome, ".nektar"))
+	t.Setenv("NEKTAR_CREDS_DIR", filepath.Join(tmp, "creds"))
+	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
 
 	raw := captureOutput(t, func() {
 		if err := cmdProtect([]string{

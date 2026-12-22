@@ -209,6 +209,13 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			}
 			req.Grants = grants
 		}
+		for _, g := range req.Grants {
+			for _, t := range g.AllowedTiers {
+				if t >= 80 || t < 0 {
+					return nil, errors.New("handoff KeyRing cannot include Locked Vault tier (>= 80)")
+				}
+			}
+		}
 		return tb.mem.IssueKeyRing(ctx, req)
 	case "rotate_epoch":
 		ep, err := tb.mem.RotateLatticeEpoch(sh)

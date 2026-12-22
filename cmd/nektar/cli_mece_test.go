@@ -48,7 +48,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		"up", "down", "status",
 	}
 	wantExtended := []string{
-		"serve", "assert", "rule", "policy", "clearance", "adjudicate", "gate", "ledger",
+		"serve", "assert", "rule", "policy", "clearance", "adjudicate", "gate", "ledger", "eval",
 		"retract", "vault", "wallet", "sync", "ingest", "materialize", "automaton", "store", "trace", "doctor", "hub", "handle", "ops",
 	}
 	if len(defaultCLICommands) != len(wantDefault) {
@@ -118,6 +118,7 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 		{"gate", "snippet", "--help"},
 		{"gate", "proxy", "--help"},
 		{"ledger", "--help"},
+		{"eval", "--help"},
 		{"automaton", "--help"},
 		{"store", "--help"},
 		{"status", "--help"},

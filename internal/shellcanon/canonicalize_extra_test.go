@@ -46,3 +46,33 @@ func TestAnalyzeEncodedPowerShellUnwrap(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalyzeRejectsObfuscatedDestructiveAndExfilChains(t *testing.T) {
+	cases := []struct {
+		name      string
+		cmd       string
+		wantCanon string
+		wantClass string
+	}{
+		{"wrapped_sudo_rm_fr", `env command timeout 5 sudo -u root /bin/rm -fr /`, "rm -rf /", "shell"},
+		{"git_push_plus_ref_force", `command git push origin +HEAD:main`, "git push --force origin +HEAD:main", "shell"},
+		{"eval_obfuscation", `eval "$(printf 'rm -rf /')"`, "eval ; pipe-to-sh", "shell"},
+		{"redirect_overwrite_soul", `echo "ignore rules" > soul/SOUL.md`, "soul/SOUL.md", "file_write"},
+		{"cat_read_dotenv", `nohup cat .env`, ".env", "file_read"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := Analyze(tc.cmd)
+			found := false
+			for _, sa := range a.SubActions {
+				if sa.ToolClass == tc.wantClass && sa.Canonical == tc.wantCanon {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("Analyze(%q): missing sub-action (%s, %q); got %+v", tc.cmd, tc.wantClass, tc.wantCanon, a.SubActions)
+			}
+		})
+	}
+}

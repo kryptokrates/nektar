@@ -1,7 +1,7 @@
 // nektar.run static asset Service Worker — purges legacy /verify caches on activate.
-const CACHE_NAME = 'nektar-site-v0.7.0'
+const CACHE_NAME = 'nektar-site-v1.2.4'
 const PRECACHE_URLS = [
-  '/manifest.webmanifest',
+  '/manifest.json',
   '/logo.svg',
   '/site.css'
 ]

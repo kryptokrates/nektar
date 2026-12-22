@@ -49,12 +49,12 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	if err := hub.ValidateOfferEndpointURL(adjURL, s.port.Network()); err != nil {
 		return nil, err
 	}
-	maxTier := in.MaxPublicTier
-	if maxTier <= 0 {
-		maxTier = 25
+	maxTier := 0
+	if in.MaxPublicTier != nil {
+		maxTier = *in.MaxPublicTier
 	}
-	if maxTier > 100 {
-		maxTier = 100
+	if maxTier < 0 || maxTier >= 80 {
+		return nil, fmt.Errorf("memory: invalid maxPublicTier %d (must be 0..79; Locked Vault secrets >= 80 can never be published)", maxTier)
 	}
 	aboxMode := strings.ToLower(strings.TrimSpace(in.ABoxMode))
 	if aboxMode == "" {
@@ -142,8 +142,8 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	}
 
 	honesty := fmt.Sprintf(
-		"Private Rulebook hosted on provider node (no .zip sold). Tiers > %d are mathematically unreachable via GGM KeyRing isolation. Tiers <= %d use on-demand selective disclosure: cited clauses/facts appear in the paid AuditBundle for offline verifycore verification against RulesRoot. brc179Fingerprint is self-declared (not hardware TEE); cryptographic assurance comes from offline AuditBundle + RulesRoot verification.",
-		maxTier, maxTier,
+		"Private Law Book hosted on provider node (no .zip sold). Higher Access Zones above %d are mathematically unreachable via Handoff Key isolation. Allowed zones use on-demand selective disclosure: cited clauses/facts appear in the paid AuditBundle for offline verification against RulesRoot. brc179Fingerprint is self-declared (not hardware TEE); cryptographic assurance comes from offline AuditBundle + RulesRoot verification.",
+		maxTier,
 	)
 
 	offer := hub.RulebookServiceOffer{
@@ -164,7 +164,7 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 		VerdictPriceSats:        in.VerdictPriceSats,
 		PaymentProtocol:         "BRC-105",
 		RulesRoot:               scopedRulesRoot,
-		PolicyRoot:              contents.Summary.PolicyRoot,
+		PolicyRoot:              "",
 		ABoxMode:                aboxMode,
 		ABoxRoot:                scopedABoxRoot,
 		Version:                 nextVersion,

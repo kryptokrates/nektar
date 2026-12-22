@@ -2,7 +2,6 @@ package judge
 
 import (
 	"context"
-	"strings"
 )
 
 const DefaultGovernanceImmuneShard = "governance"
@@ -48,12 +47,6 @@ func (s *Service) EnsureBaselineGovernanceImmuneShard(ctx context.Context) error
 	}
 	if s.HasAllShardRulesAtTier(ctx, DefaultGovernanceImmuneShard, 0, baselineGovernancePublicRules) {
 		return nil
-	}
-	shards, _ := s.DB().ListShards()
-	for _, sh := range shards {
-		if strings.EqualFold(strings.TrimSpace(sh), DefaultGovernanceImmuneShard) {
-			return nil
-		}
 	}
 	if _, err := s.AssertFact(ctx, AssertFactInput{
 		Shard: DefaultGovernanceImmuneShard,

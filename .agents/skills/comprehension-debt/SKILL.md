@@ -69,9 +69,9 @@ Use immediately whenever an agent-built codebase has outgrown the owner's mental
    - **Lens 3 — Context & `AGENTS.md` Budget (Ch. 4):** `>60`-line descriptive bloat, *"pink elephant"* anchoring, missing sibling/subdir checklists, and MCP/tool prompt tax.
    - **Lens 4 — Prose-to-Gate Ratchet (Ch. 3):** *"Always/never"* rules living only in prose/comments that belong in `arch_test.go`, pre-tool hooks, or formal rules.
 4. **Deliver the Scorecard & Let the User Pick:**
-   - **Table 1 — Top Comprehension Hotspots (`CDI` Ranked):** `Rank | Repo/Package | CDI | Why Flagged (Blast × Load × Churn) | Ledger Status (UNCALIBRATED / DRIFTED +LOC / CALIBRATED)`.
+   - **Table 1 — Top Comprehension Hotspots (`CDI` Ranked, Thesis-Weighted):** `Rank | Repo/Package | Thesis Role (CORE_WEDGE / CONTINUITY_TEAM / CREATOR_EXPANSION / FROZEN_OFF_THESIS) | CDI | Why Flagged | Spec Card & Ledger Status`.
    - **Table 2 — Osmani Workflow & Harness Intent Leaks:** `Lens | Where (commit or file:line) | Silent Fork / Leak | Cheapest Outer-Loop Fix`.
-   - Ask the user which hotspot (or recent commit batch) to drill first.
+   - Ask the user which `CORE_WEDGE` (or newly churned) hotspot to drill first.
 
 ---
 
@@ -111,7 +111,7 @@ Load [references/spec-card-and-ledger.md](references/spec-card-and-ledger.md) an
    node <skill-dir>/scripts/comprehension-radar.mjs <repo-root> --record <pkg-path> --status CALIBRATED --notes "<1-line takeaway>"
    ```
    Pins both `commitSha` and `git rev-parse HEAD:<pkg-path>` (`treeSha`) so unrelated commits elsewhere never cause false drift, while future edits inside `<pkg-path>` automatically flip status to `DRIFTED (+A/-D LOC)`.
-2. **Write Concise Intent & 3am Spec Card (`docs/specs/<slug>.md`, `<600` words):** Captures Goal, Hard Invariants, Silent Trade-Offs ("Why Not X?"), Boundaries, 5–8 hop `file:line` Spine, and 3am Incident Runbook so neither you nor future agents lose intent as greenfield ages into brownfield.
+2. **Write Concise Intent & 3am Spec Card (`docs/specs/<slug>.md`, `<600` words):** Starts with a 3-line plain-English `User Story (Why You'd Care)` (`Who / Pain / Outcome`) using `docs/specs/00-product-thesis.md` §8 Glossary terms, followed by Goal, Hard Invariants, Silent Trade-Offs ("Why Not X?"), Boundaries, 5–8 hop `file:line` Spine, and 3am Incident Runbook.
 3. **Optional Harness Ratchet:** If Beat 3 exposed Verification Theater (a missing invariant test) or a Prose-Only rule, propose the smallest regression test or `arch_test.go`/hook gate.
 
 ---

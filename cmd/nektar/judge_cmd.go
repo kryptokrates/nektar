@@ -92,8 +92,8 @@ func bindOutputFlag(fs *flag.FlagSet, usage string) *string {
 func cmdAssert(args []string) error {
 	fs := flag.NewFlagSet("assert", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
-	tier := fs.Int("tier", 25, "CLKA clearance tier (0=prohibitions/public, 25=standard, 80=restricted)")
-	domain := fs.String("domain", "default", "CLKA domain scope")
+	tier := fs.Int("tier", 25, "Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)")
+	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	annotation := fs.String("annotation", "", "Optional non-executable display annotation")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang facts file (::FACT, ::STATE, ::DECIDE)")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV NektarAnchor")
@@ -151,8 +151,8 @@ func cmdAssert(args []string) error {
 func cmdRule(args []string) error {
 	fs := flag.NewFlagSet("rule", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
-	tier := fs.Int("tier", 25, "CLKA clearance tier for Horn clauses (0..100)")
-	domain := fs.String("domain", "default", "CLKA domain scope")
+	tier := fs.Int("tier", 25, "Access Zone for rules (0=Public bans, 25=Working Memory, 80=Locked Vault)")
+	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang rules/boundaries file (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...])")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
 	dataDir := fs.String("data-dir", "", "Override data directory")
@@ -269,11 +269,11 @@ func cmdClearance(args []string) error {
 	principal := fs.String("principal", "", "Recipient compressed secp256k1 pubkey hex")
 	minEp := fs.Uint64("min-epoch", 1, "Minimum GGM epoch bound (inclusive)")
 	maxEp := fs.Uint64("max-epoch", 1, "Maximum GGM epoch bound (inclusive)")
-	tiersStr := fs.String("tiers", "0,25", "Comma-separated allowed clearance tiers")
-	domainsStr := fs.String("domains", "default", "Comma-separated allowed CLKA domains")
-	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child domain DAG edges to configure on ledger (e.g. finance>finance/eu)")
+	tiersStr := fs.String("tiers", "0,25", "Comma-separated allowed Access Zones (0=Public, 25=Working Memory)")
+	domainsStr := fs.String("domains", "default", "Comma-separated allowed topics (Domains)")
+	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child topic DAG edges to configure on Law Book (e.g. finance>finance/eu)")
 	counterpartyPub := fs.String("counterparty", "", "Optional 2-party ECDH counterparty compressed secp256k1 pubkey hex")
-	outPath := bindOutputFlag(fs, "Optional output file path for signed KeyRing JSON (subcommands: keygen | import-sealed)")
+	outPath := bindOutputFlag(fs, "Optional output file path for signed Handoff Key JSON (subcommands: keygen | import-sealed)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args); err != nil {
@@ -284,6 +284,10 @@ func cmdClearance(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		return issueClearanceViaLiveDaemon(ctx, info, *ledger, *principal, *setDomainsStr, *counterpartyPub, *domainsStr, *outPath, *minEp, *maxEp, tiers)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -329,7 +333,7 @@ func cmdClearance(args []string) error {
 		if wErr := os.WriteFile(*outPath, raw, 0o600); wErr != nil {
 			return wErr
 		}
-		fmt.Printf("wrote signed KeyRing (%s) to %s\n", kr.ClearanceRoot, *outPath)
+		fmt.Printf("wrote signed Handoff Key (%s) to %s\n", kr.ClearanceRoot, *outPath)
 		return nil
 	}
 	return printPrettyJSON(kr)
@@ -340,7 +344,7 @@ func cmdAdjudicate(args []string) error {
 	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
 	queryFlag := fs.String("query", "", "Formal ground query atom (positional '<query_atom>' also accepted)")
 	prohib := fs.String("prohibition", "", "Optional formal prohibition query atom (emits DENIED proof if entailed)")
-	keyringPath := fs.String("keyring", "", "Optional path to signed GGM KeyRing JSON file")
+	keyringPath := fs.String("keyring", "", "Optional path to signed Handoff Key JSON file")
 	credPath := fs.String("credential", "", "Optional self-custodied agent .cred.json (authenticates over BRC-104 with holder-bound KeyRing)")
 	identityPath := fs.String("identity", "", "Optional override path to agent.identity.json when using -credential")
 	serverURL := fs.String("server", "", "Judge server URL for BRC-104 -credential adjudication")

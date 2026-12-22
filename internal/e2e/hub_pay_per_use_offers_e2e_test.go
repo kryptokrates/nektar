@@ -138,7 +138,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 		Summary:          "Pay-per-use MiCA transfer verification with offline selective-disclosure proofs.",
 		Category:         "Compliance",
 		AdjudicateURL:    providerSrv.URL + "/v1/adjudicate",
-		MaxPublicTier:    25,
+		MaxPublicTier:    func(v int) *int { return &v }(25),
 		VerdictPriceSats: 25,
 		ABoxMode:         "anchored_tip",
 		ExpectedOutcomes: []hub.ExpectedVerdictSpec{
@@ -411,7 +411,7 @@ func TestHubPayPerUseCallerQueryFactsAndAntiSpoof(t *testing.T) {
 		Shard:            "wire-check",
 		Title:            "Wire Check Oracle",
 		AdjudicateURL:    providerSrv.URL + "/v1/adjudicate",
-		MaxPublicTier:    25,
+		MaxPublicTier:    func(v int) *int { return &v }(25),
 		VerdictPriceSats: 15,
 		ABoxMode:         "anchored_tip",
 	}); err != nil {

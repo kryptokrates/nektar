@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,6 +84,22 @@ func walletVaultCreate(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/vaults", judge.CreateSpendVaultInput{
+			ID:                   *id,
+			Shard:                *ledger,
+			AgentPubHex:          *agentPub,
+			DepositSats:          *sats,
+			Predicate:            *pred,
+			ProhibitionPredicate: *prohib,
+			MaxFeeSats:           *maxFee,
+			AutomatonID:          *autoID,
+		})
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -113,6 +130,17 @@ func walletVaultList(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		path := "/v1/vaults"
+		if strings.TrimSpace(*ledger) != "" {
+			path += "?shard=" + url.QueryEscape(strings.TrimSpace(*ledger))
+		}
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, path, nil)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -282,6 +310,9 @@ func walletVaultPolicySign(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		return fmt.Errorf("nektar daemon is already running at %s (pid %d); stop it with `nektar down` before running `policy-sign`", info.URL, info.PID)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -342,6 +373,13 @@ func walletVaultPolicyAttach(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/vaults/"+url.PathEscape(*vaultID)+"/policy", env)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -371,6 +409,19 @@ func walletVaultFreeze(args []string, freeze bool) error {
 		return fmt.Errorf("usage: nektar %s -vault <id>", name)
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		action := "unfreeze"
+		body := map[string]any{}
+		if freeze {
+			action = "freeze"
+			body["reason"] = *reason
+		}
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/vaults/"+url.PathEscape(*vaultID)+"/"+action, body)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -400,6 +451,24 @@ func walletVaultEscalations(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		q := url.Values{}
+		if strings.TrimSpace(*status) != "" {
+			q.Set("status", strings.TrimSpace(*status))
+		}
+		if strings.TrimSpace(*vaultID) != "" {
+			q.Set("vaultId", strings.TrimSpace(*vaultID))
+		}
+		apiPath := "/v1/escalations"
+		if enc := q.Encode(); enc != "" {
+			apiPath += "?" + enc
+		}
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, apiPath, nil)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -427,6 +496,16 @@ func walletVaultDecide(args []string) error {
 		return errors.New("usage: nektar wallet vault decide -id <escId> (-approve | -deny) [-note <text>]")
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/escalations/"+url.PathEscape(*id)+"/decide", map[string]any{
+			"approve": *approve,
+			"note":    *note,
+		})
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err
@@ -452,6 +531,13 @@ func walletVaultReconcile(args []string) error {
 		return errors.New("usage: nektar wallet vault reconcile -vault <id> -seq <n>")
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDir, resolveEffectiveNetworkForDir(getNet(), *dataDir)); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, fmt.Sprintf("/v1/vaults/%s/reconcile/%d", url.PathEscape(*vaultID), *seq), map[string]any{})
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
 		return err

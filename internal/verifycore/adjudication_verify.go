@@ -25,7 +25,7 @@ import (
 const (
 	UnprovableAttestationHonestyNote        = "Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)."
 	VerdictPartiallyRedactedAttestation     = "PARTIALLY_REDACTED_ATTESTATION"
-	PartiallyRedactedAttestationHonestyNote = "Signed selective-disclosure attestation: citations above MaxDisclosedTier carry SPV-verified Merkle commitments and CLKA SealedEnvelopes (supply a higher-tier KeyRing for full trustless derivation replay)."
+	PartiallyRedactedAttestationHonestyNote = "Signed selective-disclosure attestation: citations in higher Access Zones above MaxDisclosedTier carry SPV-verified Merkle commitments and encrypted envelopes (supply a broader Handoff Key for full offline derivation replay)."
 )
 
 func verifyAuditAdjudicationAndRenderOffline(ctx context.Context, bundle *AuditBundle, opts AuditVerifyOptions, out *AuditBundleVerification) error {

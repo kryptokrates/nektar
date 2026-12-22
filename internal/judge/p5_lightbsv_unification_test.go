@@ -191,7 +191,7 @@ func TestP5_OfflineBfingerSPVKeyRingVaultsBorgRotationAndReplication(t *testing.
 	}
 
 	// Publish ls_nektar LawBookRelease & AdjudicationHead carriers and verify MarketTopicManager admission!
-	rel, relTopic, relBeef, err := judgeSvc.PublishLawBookReleaseCarrier(ctx, "compliance", 500)
+	rel, relTopic, relBeef, err := judgeSvc.PublishLawBookReleaseCarrier(ctx, "compliance", 0)
 	if err != nil || rel == nil || len(relBeef) == 0 {
 		t.Fatalf("PublishLawBookReleaseCarrier: err=%v", err)
 	}

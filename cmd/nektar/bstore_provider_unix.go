@@ -153,7 +153,7 @@ func runBstoreProvider(ctx context.Context, cfgPath string) error {
 				}
 			}
 			if cfg.Policy.HoldUnbountied && r.ContentLength > int64(bstack.DefaultBstoreFreeTierBytes) {
-				http.Error(w, "free unbountied capsule tier is capped at 64 KiB", http.StatusPaymentRequired)
+				http.Error(w, "free unbountied object tier is capped at 64 KiB", http.StatusPaymentRequired)
 				return
 			}
 		}

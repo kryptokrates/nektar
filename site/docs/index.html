@@ -237,7 +237,7 @@ nektar-memory share -out fix.proof.html</pre>
 
           <h3 id="device-sync">Sync between your own machines (optional)</h3>
           <p>
-            Pair a second laptop to share the same memory. Sync is end-to-end encrypted, costs nothing, and stays off until you pair. Hubs only ever relay ciphertext.
+            Pair a second laptop to share your rules, facts, and note summaries (for full encrypted Markdown vaults, use <code>nektar-memory remote-install</code> + <code>git push nektar main</code>). Sync is end-to-end encrypted, costs nothing, and stays off until you pair. Hubs only ever relay ciphertext.
           </p>
           <div class="docs-code">
             <pre class="mono"># on the first machine
@@ -430,7 +430,7 @@ nektar verify finance-pack.zip</pre>
         <section class="docs-sec" id="rest-api" data-roles="brain,ai,operator,infra">
           <h2>Local HTTP API</h2>
           <p>
-            Both services run as headless local JSON and MCP daemons: <code>nektar</code> listens on <code>127.0.0.1:18420</code> (<code>:18430</code> on <code>--testnet</code>) and <code>nektar-memory</code> listens on <code>127.0.0.1:18422</code> (<code>:18432</code> on <code>--testnet</code>). Fetch the full machine-readable schema anytime at <code>GET /v1/openapi.json</code>.
+            Both services run as headless local JSON and MCP daemons: <code>nektar</code> listens on <code>127.0.0.1:18420</code> (<code>:18430</code> on <code>--testnet</code>) and <code>nektar-memory</code> listens on <code>127.0.0.1:18422</code> (<code>:18432</code> on <code>--testnet</code>).
           </p>
           <table class="docs-table">
             <thead>
@@ -794,7 +794,7 @@ nektar doctor --mainnet --hub</pre>
         ];
 
         const REST_ROWS = [
-          ['GET /, /v1/health, /readyz, /v1/openapi.json', 'Headless service status, readiness checks, and OpenAPI 3.1 schema on :18420 and :18422.'],
+          ['GET /, /v1/health, /readyz, /v1/status', 'Headless service status and readiness checks on :18420 and :18422.'],
           ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Shared vs. Private preview, 1-click Proof Card archive links, and deterministic work-proof auto-promotion on :18422.'],
           ['POST /mcp', 'Model Context Protocol endpoint for AI editors and agents (:18420 for rules, :18422 for notes).'],
           ['GET|POST /v1/lawbook/{shard}/*, POST /v1/adjudicate', 'Read Law Book state, commit facts and rules, export .zip snapshots, and run verdicts (:18420).'],

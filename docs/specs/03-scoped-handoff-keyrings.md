@@ -28,6 +28,7 @@ Let an agent owner or team hand off or audit **one exact slice of an Agent Brain
 
 - **Chose GGM Binary Interval Trees over Per-Note Re-Encryption:** Re-encrypting 50,000 agent memories every time a contractor leaves would stall local SQLite; depth-64 GGM covers any `[MinEpoch, MaxEpoch]` range in at most ~128 32-byte seeds (`~4 KB`).
 - **Owner Write Gate vs. External Keyless Read:** Only local owner write-time consistency checks call `OpenFragmentGGMForOwner` (`keyring.go:190`); every external query, continuity handoff, or offline audit replay runs strictly through keyless `KeyRing` session opening.
+- **Explicit Expiry Convention:** `KeyRing.Scope.ExpiresAt` is **inclusive** (`nowUnix <= ExpiresAt`, `nektar-core/lattice/keyring.go:391`), matching single-use door grants (`door_gate.go:260`), whereas signed Hub marketplace offers expire **exclusively** (`ExpiresAt <= now`, `hub_offers_publish.go:358`).
 
 ## Execution Spine
 
@@ -39,5 +40,5 @@ Let an agent owner or team hand off or audit **one exact slice of an Agent Brain
 
 | Symptom | First Place to Look | Safe Mitigation |
 |---|---|---|
-| Handoff recipient gets `UNPROVABLE` on expected facts | `KeyRing.Scope.Grants` (`MinEpoch..MaxEpoch` vs `CurrentEpoch`, or missing `Working Memory` zone `25`) | Re-issue `KeyRing` covering the epoch range where the required facts were recorded |
+| Handoff recipient gets `UNPROVABLE` on expected facts | `KeyRing.Scope.Grants` (`MinEpoch..MaxEpoch` vs `CurrentEpoch`, missing `Domain`, or missing `Working Memory` zone `25`) | Re-issue `KeyRing` covering the epoch range, `Domain`, and Access Zone where the required facts were recorded |
 | Contractor offboarded / key revoked | `lattice` shard epoch rotation (`borg` / `AdvanceEpoch`) | Advance shard epoch so old `KeyRing` `MaxEpoch` cannot derive keys for any new memory writes |

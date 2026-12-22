@@ -278,7 +278,7 @@ func cmdProof(args []string) error {
 }
 
 func cmdHandoff(args []string) error {
-	return delegateToMemoryCompanion("handoff", "Build a compact, secret-safe context packet to switch coding agents mid-task (--copy, --out).", args)
+	return delegateToMemoryCompanion("handoff", "Build or accept a secret-safe agent handoff packet (-to, -accept, -as, -copy, -out).", args)
 }
 
 func cmdAdopt(args []string) error {

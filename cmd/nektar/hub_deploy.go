@@ -401,7 +401,7 @@ func printHubUpSummary(cfg hubUpConfig, localBase string, ready bool) {
 	fmt.Printf("  down     : nektar hub down --dir %q\n", cfg.hubDir)
 	if cfg.domain != "" {
 		fmt.Printf("  manifest : https://%s/manifest.json  (BRC-180 bare origin)\n", cfg.domain)
-		fmt.Printf("  handles  : nektar domain-docs --domain %s --handle operator\n", cfg.domain)
+		fmt.Printf("  handles  : nektar handle domain-docs --domain %s --handle operator\n", cfg.domain)
 		fmt.Printf("  reverse  : caddy reverse-proxy --from %s --to 127.0.0.1:%s\n", cfg.domain, cfg.hubPort)
 	} else {
 		fmt.Printf("  local    : %s/manifest.json\n", localBase)

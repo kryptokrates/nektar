@@ -278,7 +278,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	if err != nil || !strings.EqualFold(replayZip.Verdict, "PROVEN") {
 		t.Fatalf("ReplayQueryAgainstLawBookZip failed: %+v err=%v", replayZip, err)
 	}
-	if _, _, relBeef, err := svc.PublishLawBookReleaseCarrier(ctx, "treasury", 600); err != nil || len(relBeef) == 0 {
+	if _, _, relBeef, err := svc.PublishLawBookReleaseCarrier(ctx, "treasury", 0); err != nil || len(relBeef) == 0 {
 		t.Fatalf("PublishLawBookReleaseCarrier: %v", err)
 	}
 	if _, _, headBeef, err := svc.PublishAdjudicationHeadCarrier(ctx, "treasury"); err != nil || len(headBeef) == 0 {

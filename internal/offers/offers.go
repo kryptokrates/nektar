@@ -64,7 +64,7 @@ type PublishInput struct {
 	Category         string                    `json:"category,omitempty"`
 	AdjudicateURL    string                    `json:"adjudicateUrl,omitempty"`
 	Tunnel           bool                      `json:"tunnel,omitempty"`
-	MaxPublicTier    int                       `json:"maxPublicTier,omitempty"`
+	MaxPublicTier    *int                      `json:"maxPublicTier,omitempty"`
 	VerdictPriceSats uint64                    `json:"verdictPriceSats"`
 	ABoxMode         string                    `json:"aboxMode,omitempty"`
 	TTLSeconds       int64                     `json:"ttlSeconds,omitempty"`

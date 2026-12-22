@@ -153,7 +153,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, verbose bool) {
 		fmt.Fprintf(&b, "nektar status: STOPPED (offline snapshot · %s)\n", m["network"])
 	}
 	fmt.Fprintf(&b, "  identity     : %v\n", m["identityPub"])
-	fmt.Fprintf(&b, "  rulebooks    : %v\n", m["shards"])
+	fmt.Fprintf(&b, "  law books    : %v\n", m["shards"])
 	fmt.Fprintf(&b, "  policy       : %v\n", m["policyHash"])
 	if verbose || isPositiveSatBalance(m["balanceSats"]) {
 		fmt.Fprintf(&b, "  wallet       : %v (%v sats · %v UTXO(s))\n", m["fundAddress"], m["balanceSats"], m["utxos"])

@@ -65,7 +65,7 @@ func TestBatch402ValidateBeforeChargeAndIdempotentRetryE2E(t *testing.T) {
 		Title:            "Wire Batch Oracle",
 		Summary:          "Validates wire batches.",
 		AdjudicateURL:    providerSrv.URL + "/v1/adjudicate",
-		MaxPublicTier:    25,
+		MaxPublicTier:    func(v int) *int { return &v }(25),
 		VerdictPriceSats: 5,
 		ABoxMode:         "anchored_tip",
 	})
@@ -349,7 +349,7 @@ func TestHubReverseTunnelStrictAllowlistAuthStripAndPaidBatchE2E(t *testing.T) {
 		Title:            "NAT-Traversal Wire Oracle",
 		Summary:          "Runs behind NAT via Hub SSE reverse-tunnel.",
 		Tunnel:           true,
-		MaxPublicTier:    25,
+		MaxPublicTier:    func(v int) *int { return &v }(25),
 		VerdictPriceSats: 5,
 		ABoxMode:         "anchored_tip",
 	})

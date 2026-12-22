@@ -306,6 +306,14 @@ func restartLiveDaemonGracefully(info *server.DaemonInfo) {
 
 func cmdUp(args []string) error {
 	if cleanArgs, isOffline := stripBoolFlag(args, "offline"); isOffline {
+		if cfg, pErr := parseUpFlags(cleanArgs); pErr == nil {
+			dir := cfg.opts.DataDir
+			if dir == "" {
+				dir = defaultDataDirForNetwork(envOr("NEKTAR_NETWORK", "main"))
+			}
+			_ = os.MkdirAll(dir, 0o700)
+			_ = os.WriteFile(filepath.Join(dir, "OFFLINE"), []byte("1\n"), 0o600)
+		}
 		return cmdInit(cleanArgs)
 	}
 	if cleanArgs, isFG := stripBoolFlag(args, "foreground"); isFG {
@@ -315,6 +323,11 @@ func cmdUp(args []string) error {
 	cfg, err := parseUpFlags(args)
 	if err != nil {
 		return err
+	}
+	if cfg.opts.DataDir != "" {
+		_ = os.Remove(filepath.Join(cfg.opts.DataDir, "OFFLINE"))
+	} else {
+		_ = os.Remove(filepath.Join(defaultDataDirForNetwork(envOr("NEKTAR_NETWORK", "main")), "OFFLINE"))
 	}
 	if cfg.openOnly {
 		if _, ok := detectDaemon(cfg.opts.DataDir, cfg.opts.Network); ok {
@@ -513,7 +526,7 @@ func printUpSummaryCard(v upSummaryView) {
 		fmt.Fprintf(&card, "│ Memory    : %s  (Fragment/Markdown/Git engine ready)\n", v.companion.URL)
 	}
 	fmt.Fprintf(&card, "│ Runtime   : %s\n", v.runtimeDesc)
-	if v.fundAddr != "" {
+	if v.fundAddr != "" && v.balanceSats > 0 {
 		custodyTag := "embedded BRC-100"
 		if v.activeWalletMode == "client" {
 			custodyTag = "BSV Desktop BRC-100 (zero local spending keys)"
@@ -536,28 +549,7 @@ func printUpSummaryCard(v upSummaryView) {
 	fmt.Print(formatConsoleText(card.String()))
 
 	if (v.info.Network == "main" || v.info.Network == "testnet") && v.activeWalletMode != "client" && v.balanceSats == 0 && v.fundAddr != "" {
-		fmt.Println("\nOptional funding (Rulebooks, receipts & 0-sat anchoring already work free):")
-		switch {
-		case v.desktopProbe.Available && desktopNetworkMatches(v.info.Network, v.desktopProbe.Network):
-			fmt.Printf("  Option 1 — BSV Desktop detected on %s (%s):\n", v.desktopProbe.WireURL, v.desktopProbe.Network)
-			fmt.Println(formatConsoleText("             Use BSV Desktop custody directly: `nektar up --wallet client`"))
-			fmt.Println(formatConsoleText("             Or top up embedded wallet: `nektar wallet fund --from-desktop --sats 10000`"))
-		case v.desktopProbe.Available:
-			fmt.Printf("  Option 1 — BSV Desktop detected on %s (%s — different from this %s node):\n", v.desktopProbe.WireURL, v.desktopProbe.Network, v.info.Network)
-			if core.NormalizeNetwork(v.desktopProbe.Network) == "main" {
-				fmt.Println(formatConsoleText("             Switch Nektar to Mainnet to use it: `nektar up --mainnet` (or switch BSV Desktop to Testnet)."))
-			} else {
-				fmt.Println(formatConsoleText("             Switch BSV Desktop to Mainnet (or start Nektar on Testnet with `nektar up --testnet`)."))
-			}
-		default:
-			fmt.Println(formatConsoleText("  Option 1 — Connect BSV Desktop wallet (:3321):"))
-			fmt.Println(formatConsoleText("             Open BSV Desktop, then run `nektar up --wallet client` (or connect from the Dashboard Wallet tab)."))
-		}
-		if v.info.Network == "main" {
-			fmt.Printf("  Option 2 — Or send BSV Mainnet funds directly to %s (5,000–10,000 sats is a few cents).\n", v.fundAddr)
-		} else {
-			fmt.Printf("  Option 2 — Or send BSV Testnet funds directly to %s.\n", v.fundAddr)
-		}
+		fmt.Printf("\nNo wallet needed — Shared Brain, Immune System & timestamping work free. (Optional creator funding: `nektar wallet address`)\n")
 	}
 
 	fmt.Println("\nNext:")

@@ -50,7 +50,11 @@ func parseSpendLimitSpec(raw string) (amountStr, currency string, err error) {
 }
 
 func resolveLocalGateIdentityAndCredPaths() (idPath, credPath string) {
-	dir := resolveLocalCredsDir()
+	return resolveLocalGateIdentityAndCredPathsForHome("")
+}
+
+func resolveLocalGateIdentityAndCredPathsForHome(homeOverride string) (idPath, credPath string) {
+	dir := resolveLocalCredsDirForHome(homeOverride)
 	if dir == "" {
 		return defaultOutOfWorkspaceCredPath(localGateAgentBaseName + ".identity"), defaultOutOfWorkspaceCredPath(localGateAgentBaseName)
 	}
@@ -137,7 +141,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 		lang = "en"
 	}
 	effNet := resolveEffectiveNetworkForDir(opts.Network, opts.DataDir)
-	idPath, credPath := resolveLocalGateIdentityAndCredPaths()
+	idPath, credPath := resolveLocalGateIdentityAndCredPathsForHome(opts.Home)
 	agentPub, err := ensureLocalGateIdentity(idPath, effNet == "main")
 	if err != nil {
 		return nil, fmt.Errorf("initialize local gate identity: %w", err)
@@ -219,7 +223,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 		}
 		kr = issued
 		serverURL = core.DefaultDaemonURLForNetwork(rt.mem.Chain().Network())
-		syncCompanionHermesCredential(ctx, rt.mem, nil, effNet, serverURL, shard)
+		syncCompanionHermesCredential(ctx, rt.mem, nil, opts.Home, effNet, serverURL, shard)
 	} else {
 		serverURL = strings.TrimRight(info.URL, "/")
 		err = callLiveAPIInto(ctx, info, http.MethodPost, "/v1/ilang/packs/"+opts.PackID+"/apply", map[string]any{
@@ -259,7 +263,7 @@ func executeProtect(ctx context.Context, opts protectOptions) (*protectSummary, 
 			return nil, err
 		}
 		kr = krResp.KeyRing
-		syncCompanionHermesCredential(ctx, nil, info, effNet, serverURL, shard)
+		syncCompanionHermesCredential(ctx, nil, info, opts.Home, effNet, serverURL, shard)
 	}
 
 	absID, _ := filepath.Abs(idPath)
@@ -304,9 +308,9 @@ func syncCompanionHermesCredential(
 	ctx context.Context,
 	inProcMem *judge.Service,
 	info *server.DaemonInfo,
-	effNet, serverURL, shard string,
+	homeOverride, effNet, serverURL, shard string,
 ) {
-	credsDir := resolveLocalCredsDir()
+	credsDir := resolveLocalCredsDirForHome(homeOverride)
 	if credsDir == "" {
 		return
 	}
@@ -605,7 +609,7 @@ func runProtectLiveTest(cmdText, shard string, strict bool, dataDir, netFlag str
 		"tool_name":       "Bash",
 		"tool_input":      map[string]any{"command": cmdText},
 	})
-	gateArgs := []string{"-client", "hermes", "-mode", mode, "-shard", shard, "-credential", credPath}
+	gateArgs := []string{"-client", "auto", "-mode", mode, "-shard", shard, "-credential", credPath}
 	if info, ok := detectDaemon(dataDir, netFlag); ok && info != nil {
 		gateArgs = append(gateArgs, "-server", info.URL)
 	}

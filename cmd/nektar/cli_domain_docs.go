@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/kryptokrates/nektar-core/discovery"
@@ -51,7 +52,34 @@ func cmdDomainDocs(args []string) error {
 	return nil
 }
 
+func resolveLiveDaemonDomainDocsPubKey(netName, dataDir string, hubURL *string) string {
+	info, ok := detectDaemon(dataDir, netName)
+	if !ok || info == nil {
+		return ""
+	}
+	raw, err := callLiveAPI(info, http.MethodGet, "/.well-known/nektar", nil)
+	if err != nil {
+		return ""
+	}
+	m, okM := raw.(map[string]any)
+	if !okM {
+		return ""
+	}
+	if *hubURL == "" {
+		if hosts, okH := m["hosts"].([]any); okH && len(hosts) > 0 {
+			if h, okS := hosts[0].(string); okS && h != "" {
+				*hubURL = h
+			}
+		}
+	}
+	pub, _ := m["identityPub"].(string)
+	return pub
+}
+
 func resolveDomainDocsPubKey(netName, dataDir string, hubURL *string) string {
+	if pub := resolveLiveDaemonDomainDocsPubKey(netName, dataDir, hubURL); pub != "" {
+		return pub
+	}
 	rt, err := openRuntime(context.Background(), netName, dataDir, DefaultLocalPort)
 	if err != nil || rt == nil {
 		return ""

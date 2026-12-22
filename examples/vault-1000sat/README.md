@@ -1,6 +1,6 @@
-# 60-Second 1,000-Sat Gate 2 Spend Vault Demo
+# 60-Second 1,000-Sat Gate 2 Spend Vault Demo *(frozen off-thesis legacy example)*
 
-See a non-custodial 2-of-2 BSV Spend Vault (`OP_2 <AgentPub> <JudgePub> OP_2 OP_CHECKMULTISIG`) enforce **both** a signed BRC-181 Spend Policy and Google Mangle Robot Judge rules, emit BRC-326 structured failure envelopes, exercise attended BRC-181 `ESCALATE` Check-1 re-entry, and verify the emitted `.receipt.json` offline.
+See a non-custodial 2-of-2 BSV Spend Vault (`OP_2 <AgentPub> <JudgePub> OP_2 OP_CHECKMULTISIG`) enforce **both** a signed BRC-181 Spend Policy and Google Mangle Immune-System rules, emit BRC-326 structured failure envelopes, exercise attended BRC-181 `ESCALATE` Check-1 re-entry, and verify the emitted `.receipt.json` offline. *(Frozen per `docs/specs/00-product-thesis.md`.)*
 
 ## Run in 1 Command (Zero-Cost Local Mode)
 

@@ -1,7 +1,7 @@
-# nektar market — opt-in Memory Pack trading guide (`--enable-market`)
+# *(Retired / historical)* nektar market — former Memory Pack `.zip` trading guide
 
-> [!NOTE]
-> **Opt-In Extension (`--enable-market` / `NEKTAR_ENABLE_MARKET=1`):** Local memory Spaces, recall, traces, and receipts run 100% locally and satoshi-free by default. Pass `--enable-market` (or enable `Settings → Extensions` in the dashboard) to unlock manual Space archive trading (`nektar market`) and the 8-tool `"agent"` MCP profile.
+> [!WARNING]
+> **Retired:** Commercial `.zip` selling (`nektar market`, `--enable-market`, `internal/market`) has been removed per [`docs/specs/00-product-thesis.md`](../specs/00-product-thesis.md). Optional creator commerce now uses Live Pay-Per-Answer `BRC-105` HTTP 402 Oracles and 3-payer anti-poisoning Community Pools via `nektar store`. This document is kept strictly for historical protocol reference.
 
 Buyers publish signed **wants** (or unlock catalog **offers** directly), sellers answer with signed **offers**, and the single-SQLite deal & outbox engine closes the exchange: quote, BRC-29 / `DisclosureSale` settlement, BRC-369 disclosure, SPV verification, and automatic timelocked refund on timeout. Overlay Hubs are replaceable LightBSV carriers, never a trust root.
 

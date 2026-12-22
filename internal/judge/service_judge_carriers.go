@@ -47,12 +47,15 @@ func (s *Service) RevokeBorgMemberAndRotateEpoch(ctx context.Context, groupID, s
 	return newEpoch, smtRoot, nil
 }
 
-// PublishLawBookReleaseCarrier exports shard as a signed .zip Law Book and publishes an nk\x02 carrier.
+// PublishLawBookReleaseCarrier exports a shard's Public zone (0) as a free signed .zip Law Book and publishes an nk\x02 carrier.
 func (s *Service) PublishLawBookReleaseCarrier(ctx context.Context, shard string, priceSats uint64) (*bstack.SignedLawBookRelease, string, []byte, error) {
 	if s == nil || s.port == nil {
 		return nil, "", nil, errors.New("memory: chain port required")
 	}
-	exportKR, err := s.IssueOwnerKeyRing(ctx, shard, 1, 0, []int{0, 25}, nil)
+	if priceSats > 0 {
+		return nil, "", nil, errors.New("memory: commercial .zip Law Book selling is disabled; use Live Pay-Per-Answer BRC-105 Oracles")
+	}
+	exportKR, err := s.IssueOwnerKeyRing(ctx, shard, 1, 0, []int{0}, nil)
 	if err != nil {
 		return nil, "", nil, err
 	}

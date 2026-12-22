@@ -12,13 +12,27 @@ import (
 )
 
 const (
-	kvUsedBRC105TxIDs        = "verdictstore:used_brc105_txids"
-	kvUsedBRC105TxMeta       = "verdictstore:used_brc105_txmeta_v1"
-	maxBRC105BodyTTL         = 15 * time.Minute
-	maxBRC105BodyCount       = 64
-	maxBRC105BodyTotalBytes  = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
-	maxBRC105SingleBodyBytes = 1 << 20 // 1 MiB max per cached response body
+	kvUsedBRC105TxIDs         = "verdictstore:used_brc105_txids"
+	kvUsedBRC105TxMeta        = "verdictstore:used_brc105_txmeta_v1"
+	kvBRC105PaymentExceptions = "verdictstore:brc105_exceptions_v1"
+	maxBRC105Exceptions       = 256
+	maxBRC105BodyTTL          = 15 * time.Minute
+	maxBRC105BodyCount        = 64
+	maxBRC105BodyTotalBytes   = 8 << 20 // 8 MiB hard RAM cap for cached HTTP retry responses
+	maxBRC105SingleBodyBytes  = 1 << 20 // 1 MiB max per cached response body
 )
+
+// BRC105PaymentException records a presented payment txid that could not be matched or settled
+// automatically (e.g. underpaid, wrong recipient, or pending confirmation) for operator reconciliation.
+type BRC105PaymentException struct {
+	TxID          string `json:"txid"`
+	Code          string `json:"code"`
+	QueryHash     string `json:"queryHash,omitempty"`
+	RequiredSats  uint64 `json:"requiredSats"`
+	ObservedSats  uint64 `json:"observedSats,omitempty"`
+	Reason        string `json:"reason"`
+	CreatedAtUnix int64  `json:"createdAtUnix"`
+}
 
 type brc105PaidCtxKey struct{}
 
@@ -103,6 +117,20 @@ func (s *Store) HasOfferPriceResolver() bool {
 type Config struct {
 	VerdictPriceSats   uint64 // >0 enables HTTP 402 BRC-105 pay-per-verdict middleware on /v1/adjudicate
 	CheckoutHMACSecret string // optional shared secret for enterprise fiat checkout tokens
+	AllowZeroConf      *bool  // optional explicit 0-conf policy (nil defaults to false on "main", true on non-main networks)
+}
+
+func (s *Store) allowZeroConf() bool {
+	s.mu.RLock()
+	pol := s.cfg.AllowZeroConf
+	s.mu.RUnlock()
+	if pol != nil {
+		return *pol
+	}
+	if s.mem != nil && s.mem.Chain() != nil {
+		return s.mem.Chain().Network() != "main"
+	}
+	return false
 }
 
 type brc105TxInflightEntry struct {
@@ -140,10 +168,11 @@ func (s *Store) ConfigSnapshot() map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return map[string]any{
-		"verdictPriceSats":      s.cfg.VerdictPriceSats,
-		"fiatCheckoutEnabled":   strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
-		"liveOracleEnabled":     true,
+		"verdictPriceSats":       s.cfg.VerdictPriceSats,
+		"fiatCheckoutEnabled":    strings.TrimSpace(s.cfg.CheckoutHMACSecret) != "",
+		"acceptZeroConf":         s.allowZeroConf(),
+		"liveOracleEnabled":      true,
 		"communityPoolMinPayers": DefaultPoolMinUniquePayers,
-		"communityPoolMinSats":  DefaultPoolMinSettledSats,
+		"communityPoolMinSats":   DefaultPoolMinSettledSats,
 	}
 }

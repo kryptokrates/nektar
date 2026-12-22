@@ -24,7 +24,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o nektar.exe ./cmd/n
 
 `nektar serve` and `nektar up` start the Nektar Immune System daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
 - Exposes the headless **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`) and BRC-179 capability-pinned REST API.
-- Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first memory (reconstructable to `.md`, `.txt`, `llms.txt`, or original files) for Hermes, Claude Code, Cursor, Codex, OpenBot, and Gemini.
+- Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first memory (reconstructable to `.md`, `.txt`, `llms.txt`, or original files) for Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw.
 - Attended BRC-181 `ESCALATE` holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
 
 ```sh
@@ -58,7 +58,7 @@ HTTP observability & verification endpoints (`:18420` Mainnet / `:18430` Testnet
 - `GET /.well-known/nektar` — BRC-179 build-pinned capability manifest
 - `GET /v1/health`, `GET /healthz`, `GET /readyz` — Liveness & readiness probes (returns `503` on live networks if SPV headers are unsynced or stale > 2h)
 - `GET /v1/metrics` (and Bearer-guarded `/metrics`) — Prometheus metrics matching `ops/alerts.yml` (including `nektar_brc181_uncertain_reservations`)
-- `POST /v1/verify/bundle`, `POST /v1/verify/lawbook`, `GET /verify` — Standalone offline `.receipt.json` & signed Law Book `.zip` verification
+- `POST /v1/verify/bundle`, `POST /v1/verify/lawbook`, `GET /v1/verify/{tok}` — Standalone offline `.receipt.json` & signed Law Book `.zip` verification
 
 ---
 

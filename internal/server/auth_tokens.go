@@ -286,12 +286,10 @@ func FormatStartupBanner(opts StartupBannerOpts) string {
 		if opts.BalanceSats == 0 && opts.DepthCappedSats > 0 {
 			fmt.Fprintf(&b, "│ Wallet  : %s (0 spendable now · %d sats awaiting block confirmation at depth %d)\n",
 				opts.FeeAddress, opts.DepthCappedSats, opts.MaxUnprovenDepth)
-		} else {
-			hint := ""
-			if opts.BalanceSats == 0 && opts.TotalSats == 0 && (opts.Network == "main" || opts.Network == "testnet") {
-				hint = " — free 0-sat anchoring active; connect BSV Desktop (:3321) or fund for paid queries"
-			}
-			fmt.Fprintf(&b, "│ Wallet  : %s (%d sats)%s\n", opts.FeeAddress, opts.BalanceSats, hint)
+		} else if opts.BalanceSats > 0 || opts.TotalSats > 0 {
+			fmt.Fprintf(&b, "│ Wallet  : %s (%d sats)\n", opts.FeeAddress, opts.BalanceSats)
+		} else if opts.Network == "main" || opts.Network == "testnet" {
+			b.WriteString("│ Wallet  : optional (not needed for Shared Brain, Immune System, or free timestamping)\n")
 		}
 	}
 	if opts.GeneratedTokens {

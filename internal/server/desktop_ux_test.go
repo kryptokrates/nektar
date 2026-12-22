@@ -68,8 +68,8 @@ func TestDoctorWalletCheck_ClientModeGreenWhenDesktopAvailable(t *testing.T) {
 	if strings.Contains(embBanner, "Scan to fund") || strings.Contains(embBanner, "█") || strings.Contains(embBanner, "Fee Key") || strings.Contains(embBanner, "local Memories") {
 		t.Fatalf("startup banner must not print terminal QR or legacy wording:\n%s", embBanner)
 	}
-	if strings.Count(embBanner, "/mcp") != 1 || !strings.Contains(embBanner, "free 0-sat anchoring active") {
-		t.Fatalf("startup banner must print MCP once and current 0-sat anchoring hint:\n%s", embBanner)
+	if strings.Count(embBanner, "/mcp") != 1 || !strings.Contains(embBanner, "free timestamping") {
+		t.Fatalf("startup banner must print MCP once and quiet optional-wallet free timestamping hint:\n%s", embBanner)
 	}
 }
 

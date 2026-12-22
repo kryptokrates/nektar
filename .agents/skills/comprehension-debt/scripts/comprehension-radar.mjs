@@ -90,7 +90,6 @@ const NEKTAR_TIERS = {
     'nektar-core:ilangcore',
     'nektar-memory:internal/service',
     'nektar-memory:internal/server',
-    'nektar-memory:internal/mdsync',
     'nektar-memory:internal/materialize',
     'nektar-memory:internal/ingest',
     'nektar-memory:internal/ilang',
@@ -102,6 +101,181 @@ const NEKTAR_TIERS = {
     'nektar-memory:cmd/nektar-memory',
   ]),
 };
+
+// Thesis-role classification aligned with docs/specs/00-product-thesis.md (§3 & §6):
+// - CORE_WEDGE: Pillars 1+2 (Shared Brain + Immune System across daytime IDEs & 24/7 assistants)
+// - CONTINUITY_TEAM: Pillar 3 (Scoped Handoff Keys / KeyRing)
+// - CREATOR_EXPANSION: Pillar 4 (Optional BSV Live Oracles & 3-Payer Community Pools)
+// - FROZEN_OFF_THESIS: Frozen autonomous crypto-banking surface (deprioritized unless churned!)
+const NEKTAR_THESIS_ROLES = {
+  FROZEN_OFF_THESIS: new Set([
+    'nektar:internal/vault',
+    'nektar:internal/spendpolicy',
+    'nektar:internal/capmanifest',
+    'nektar:internal/automaton',
+    'nektar:contracts',
+    'nektar:contracts/src',
+  ]),
+  CREATOR_EXPANSION: new Set([
+    'nektar:internal/verdictstore',
+    'nektar:internal/offers',
+    'nektar:pkg/proofgate',
+    'nektar:examples/community-md-pool',
+    'nektar-core:wallet',
+    'nektar-core:guard',
+    'nektar-core:chain',
+    'nektar-core:bstack',
+    'nektar-core:hub',
+    'nektar-core:p2pgasp',
+    'nektar-core:fabric',
+    'nektar-core:discovery',
+  ]),
+  CONTINUITY_TEAM: new Set([
+    'nektar-core:lattice',
+    'nektar-core:archive',
+    'nektar-core:backup',
+  ]),
+  CORE_WEDGE: new Set([
+    'nektar:cmd/nektar',
+    'nektar:cmd/verifywasm',
+    'nektar:internal/judge',
+    'nektar:internal/reasoning',
+    'nektar:internal/policy',
+    'nektar:internal/verifycore',
+    'nektar:internal/ilangpack',
+    'nektar:internal/shellcanon',
+    'nektar:internal/render',
+    'nektar:internal/server',
+    'nektar-core:store',
+    'nektar-core:memrepo',
+    'nektar-core:memengine',
+    'nektar-core:receipt',
+    'nektar-core:artifactsig',
+    'nektar-core:ilangcore',
+    'nektar-core:core',
+    'nektar-memory:cmd/nektar-memory',
+    'nektar-memory:internal/service',
+    'nektar-memory:internal/memindex',
+    'nektar-memory:internal/judgebridge',
+    'nektar-memory:internal/hooks',
+    'nektar-memory:internal/doors',
+    'nektar-memory:internal/materialize',
+    'nektar-memory:internal/ingest',
+    'nektar-memory:internal/ilang',
+    'nektar-memory:internal/extract',
+    'nektar-memory:internal/server',
+  ]),
+};
+
+function classifyThesisRole(repoName, pkgPath, specTier, hasRecentChurn) {
+  const key = `${repoName}:${pkgPath}`;
+  if (NEKTAR_THESIS_ROLES.FROZEN_OFF_THESIS.has(key)) {
+    // Routine drills skip frozen packages, but any fresh churn flags UNAUTHORIZED_CREEP priority!
+    return {
+      role: 'FROZEN_OFF_THESIS',
+      multiplier: hasRecentChurn ? 1.15 : 0.35,
+    };
+  }
+  if (specTier === 'expansion' || NEKTAR_THESIS_ROLES.CREATOR_EXPANSION.has(key)) {
+    return { role: 'CREATOR_EXPANSION', multiplier: 0.75 };
+  }
+  if (NEKTAR_THESIS_ROLES.CONTINUITY_TEAM.has(key)) {
+    return { role: 'CONTINUITY_TEAM', multiplier: 0.95 };
+  }
+  if (NEKTAR_THESIS_ROLES.CORE_WEDGE.has(key)) {
+    return { role: 'CORE_WEDGE', multiplier: 1.0 };
+  }
+  return { role: 'SUPPORTING', multiplier: 0.85 };
+}
+
+function expandBraces(pattern) {
+  const m = pattern.match(/^(.*?)\{([^{}]+)\}(.*)$/);
+  if (!m) return [pattern];
+  const [, prefix, inner, suffix] = m;
+  const out = [];
+  for (const part of inner.split(',')) {
+    for (const rest of expandBraces(`${prefix}${part.trim()}${suffix}`)) {
+      out.push(rest);
+    }
+  }
+  return out;
+}
+
+function normalizeSpecPkgPath(subPath) {
+  const clean = subPath.replace(/^\/+|\/+$/g, '').replace(/\.[a-z0-9]+$/i, '');
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length === 0) return '.';
+  if (['internal', 'cmd', 'pkg', 'examples', 'packages', 'apps', 'src', 'contracts'].includes(parts[0])) {
+    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : parts[0];
+  }
+  return parts[0];
+}
+
+function buildWorkspaceSpecIndex(repos) {
+  const knownRepoNames = new Set(repos.map((r) => r.name));
+  // key "<repo>:<pkgPath>" -> { cards: Set<string>, tier: string|null }
+  const pkgSpecMap = new Map();
+  let freezeEpochTs = 0;
+
+  function addMapping(key, cardRel, tier) {
+    if (!pkgSpecMap.has(key)) {
+      pkgSpecMap.set(key, { cards: new Set(), tier: null });
+    }
+    const entry = pkgSpecMap.get(key);
+    entry.cards.add(cardRel);
+    if (tier === 'expansion' && !entry.tier) entry.tier = 'expansion';
+  }
+
+  for (const repo of repos) {
+    const specsDir = path.join(repo.dir, 'docs', 'specs');
+    if (!fs.existsSync(specsDir)) continue;
+    let files = [];
+    try {
+      files = fs.readdirSync(specsDir).filter((f) => f.endsWith('.md'));
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const cardRel = `docs/specs/${file}`;
+      let raw = '';
+      try {
+        raw = fs.readFileSync(path.join(specsDir, file), 'utf8');
+      } catch {
+        continue;
+      }
+      const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      if (!fmMatch) continue;
+      const fm = fmMatch[1];
+      const subMatch = fm.match(/^subsystem:\s*(.+)$/m);
+      const tierMatch = fm.match(/^tier:\s*(\S+)/m);
+      const tier = tierMatch ? tierMatch[1].trim().toLowerCase() : null;
+      if (!subMatch) continue;
+      const subRaw = subMatch[1].trim();
+      if (subRaw === 'product-thesis') {
+        const ts = Number(runGit(repo.dir, ['log', '-1', '--format=%ct', '--', cardRel])) || 0;
+        if (ts > freezeEpochTs) freezeEpochTs = ts;
+        continue;
+      }
+
+      for (const clause of subRaw.split(/\s*\+\s*/)) {
+        for (const expanded of expandBraces(clause.trim())) {
+          const clean = expanded.replace(/^\/+|\/+$/g, '');
+          if (!clean) continue;
+          const segs = clean.split('/');
+          let targetRepo = repo.name;
+          let relSub = clean;
+          if (segs.length >= 2 && knownRepoNames.has(segs[0])) {
+            targetRepo = segs[0];
+            relSub = segs.slice(1).join('/');
+          }
+          const pkgGroup = normalizeSpecPkgPath(relSub);
+          addMapping(`${targetRepo}:${pkgGroup}`, cardRel, tier);
+        }
+      }
+    }
+  }
+  return { pkgSpecMap, freezeEpochTs };
+}
 
 function parseArgs(argv) {
   const opts = {
@@ -395,9 +569,12 @@ function scanGitChurn(repoDir, days) {
 
     const pkgPath = packageGroupForFile(filePath);
     if (!pkgChurn.has(pkgPath)) {
-      pkgChurn.set(pkgPath, { commits: 0, added: 0, deleted: 0, lastSubject: current.subject, lastHash: current.shortHash });
+      pkgChurn.set(pkgPath, { commits: 0, added: 0, deleted: 0, lastTs: 0, lastSubject: current.subject, lastHash: current.shortHash });
     }
     const entry = pkgChurn.get(pkgPath);
+    if ((current.ts || 0) > (entry.lastTs || 0)) {
+      entry.lastTs = current.ts || 0;
+    }
     if (!current.pkgs.has(pkgPath)) {
       entry.commits++;
       current.pkgs.add(pkgPath);
@@ -520,6 +697,7 @@ function computeHotspots(repos, ledger, opts) {
   const allHotspots = [];
   const repoAudits = [];
   const burstCommits = [];
+  const { pkgSpecMap, freezeEpochTs } = buildWorkspaceSpecIndex(repos);
 
   for (const repo of repos) {
     const harness = auditRepoHarness(repo.name, repo.dir);
@@ -555,10 +733,23 @@ function computeHotspots(repos, ledger, opts) {
         Math.min(6.0, churn.commits * 0.35 + Math.log1p(churnChanged) * 0.45).toFixed(2)
       );
 
+      // Ledger & Spec Card lookup (supports cross-repo Pillar cards via frontmatter `subsystem:` + ledger `specCard`)
+      const ledgerKey = `${repo.name}:${pkgPath}`;
+      const ledgerEntry = ledger.entries?.[ledgerKey] || null;
+      const mappedSpec = pkgSpecMap.get(ledgerKey) || null;
+      const matchedSpecCards = new Set(mappedSpec ? Array.from(mappedSpec.cards) : []);
+      if (ledgerEntry?.specCard) {
+        const candidateAbs = path.join(opts.rootDir, ledgerEntry.specCard);
+        if (fs.existsSync(candidateAbs)) {
+          matchedSpecCards.add(ledgerEntry.specCard);
+        }
+      }
+
       // Spec & Verification Theater Signal
       const slugGuess = pkgPath.replace(/\//g, '-').toLowerCase();
       const baseSlug = path.basename(pkgPath).toLowerCase();
-      const hasSpecCard = specSet.has(slugGuess) || specSet.has(baseSlug);
+      const hasFilenameSpec = specSet.has(slugGuess) || specSet.has(baseSlug);
+      const hasSpecCard = matchedSpecCards.size > 0 || hasFilenameSpec;
       const testRatio = m.prodLoc > 0 ? m.testLoc / m.prodLoc : 0;
       const lowAdversarialTests =
         blast.weight >= 2.2 && (m.testFiles === 0 || (m.adversarialTestSignals < 4 && testRatio < 0.35));
@@ -569,8 +760,6 @@ function computeHotspots(repos, ledger, opts) {
       if (lowAdversarialTests) intentDeficit += 0.25;
 
       // Ledger Git-Tree Drift check
-      const ledgerKey = `${repo.name}:${pkgPath}`;
-      const ledgerEntry = ledger.entries?.[ledgerKey] || null;
       let ledgerStatus = 'UNCALIBRATED';
       let driftDetail = null;
       let driftFactor = 1.0;
@@ -594,19 +783,35 @@ function computeHotspots(repos, ledger, opts) {
         }
       }
 
-      const cdi = Number(
+      let postFreezeCreep = ledgerStatus === 'DRIFTED';
+      if (!postFreezeCreep && NEKTAR_THESIS_ROLES.FROZEN_OFF_THESIS.has(ledgerKey)) {
+        const committedAfterFreeze = freezeEpochTs > 0 && (churn.lastTs || 0) > freezeEpochTs;
+        const dirtyFrozenTree = runGit(repo.dir, ['status', '--porcelain', '--', pkgPath]).length > 0;
+        postFreezeCreep = committedAfterFreeze || dirtyFrozenTree;
+      }
+      const thesis = classifyThesisRole(
+        repo.name,
+        pkgPath,
+        mappedSpec?.tier || null,
+        postFreezeCreep
+      );
+      const rawCdi = Number(
         (blast.weight * (cognitiveLoad + churnVelocity) * intentDeficit * driftFactor).toFixed(1)
       );
+      const cdi = Number((rawCdi * thesis.multiplier).toFixed(1));
 
       allHotspots.push({
         id: ledgerKey,
         repo: repo.name,
         path: pkgPath,
         cdi,
+        rawCdi,
+        thesisRole: thesis.role,
         blastTier: blast.tier,
         blastWeight: blast.weight,
         blastReason: blast.reason,
         ledgerStatus,
+        specCards: Array.from(matchedSpecCards),
         driftDetail,
         metrics: {
           prodLoc: m.prodLoc,

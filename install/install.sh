@@ -271,7 +271,7 @@ if [ "$DO_UP" = "1" ]; then
   fi
 else
   printf '\nNext:\n'
-  printf '  nektar setup         # connect Claude Code, Cursor, Codex & OpenBot + arm baseline Safety Shield\n'
+  printf '  nektar setup         # connect Claude Code, Cursor, Codex, Gemini, OpenClaw & Hermes + arm baseline Safety Shield\n'
   printf '  nektar demo -open    # run the 60-second Brain + Shield live showcase\n'
   printf '  nektar rules         # view active safety rules in plain English\n\n'
 fi

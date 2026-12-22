@@ -217,9 +217,9 @@ func writeVaultCosignErr(w http.ResponseWriter, res *judge.CosignVaultSpendResul
 		status, code = http.StatusForbidden, "ERR_SPEND_NOT_PROVEN"
 		failure = core.NewPolicyBlockedFailure(
 			code,
-			"mangle-rulebook",
-			"Blocked by Rulebook",
-			"The Robot Judge could not derive a valid approval proof for this spend. Stopped automatically without signing.",
+			"mangle-lawbook",
+			"Blocked by Law Book",
+			"The Immune System could not derive a valid approval proof for this spend. Stopped automatically without signing.",
 		)
 	case errors.Is(err, judge.ErrVaultTxTopology):
 		status, code = http.StatusBadRequest, "ERR_VAULT_TX_TOPOLOGY"

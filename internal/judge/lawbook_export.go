@@ -43,6 +43,9 @@ func (s *Service) RebuildLawBookIndex(ctx context.Context, shard string) (*LawBo
 			return nil, fmt.Errorf("memory: synced shard %s L%d rule monotonicity violation: %w", sh, tier, mErr)
 		}
 	}
+	if mErr := reasoning.ValidateTieredMonotonicityClosure(factsByTier, rulesByTier, nil); mErr != nil {
+		return nil, fmt.Errorf("memory: synced shard %s tiered monotonicity closure violation: %w", sh, mErr)
+	}
 	rulesDAG, err := reasoning.CompileTieredRulesDAG(rulesByTier)
 	if err != nil {
 		return nil, fmt.Errorf("memory: synced shard %s stratification failed: %w", sh, err)

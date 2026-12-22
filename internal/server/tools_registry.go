@@ -36,7 +36,6 @@ type Toolbox struct {
 	verdictStore  *verdictstore.Store
 	watchdog      *autonomy.Watchdog
 	backupMgr     *backup.Manager
-	xray          *XRayTracker
 	profile       string // "judge" (5 Glass Wall tools default) | "strict-readonly" | "memory" | "agent" | "operator"
 	capEnforcer   *capmanifest.Enforcer
 	httpClient    *http.Client
@@ -64,7 +63,6 @@ func NewToolbox(mem *judge.Service, disc *discovery.Service, hubNode *hub.Node, 
 		mem:         mem,
 		disc:        disc,
 		hubNode:     hubNode,
-		xray:        newXRayTracker(),
 		profile:     prof,
 		capEnforcer: capEnf,
 		httpClient:  core.SafeHTTPClientForNetwork(netName, 15*time.Second),
@@ -222,16 +220,16 @@ func (tb *Toolbox) currentBackup() *backup.Manager {
 // (`judge` = 5 Glass Wall Robot Judge tools default; `strict-readonly` = 3; `operator` = 9).
 func (tb *Toolbox) ListTools() []ToolSpec {
 	judgeReadOnly := []ToolSpec{
-		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run pure keyless CLKA/GGM Robot Judge adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
+		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run deterministic Immune System adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
 		{Name: "verify", Profile: "strict-readonly", Description: "Verify .receipt.json AuditBundles, nektarr1.* tokens, or signed .zip Law Book archives offline."},
 		{Name: "ledger", Profile: "strict-readonly", Description: "Read-only Law Book roots, AdjudicationTransition chains, .zip export, and InstanceDAG export."},
 	}
 	judgeCore := []ToolSpec{
 		{Name: "assert_fact", Profile: "judge", Description: "Commit strict ground Mangle atoms or typed CanonicalAssertions with transactional schema/consistency gates."},
 		{Name: "commit_rule", Profile: "judge", Description: "Commit stratified Horn clauses or v2 PolicyDAG rules with conflict and monotonicity checks."},
-		{Name: "adjudicate", Profile: "judge", Description: "Run pure keyless CLKA/GGM Robot Judge adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
+		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Immune System adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
 		{Name: "verify", Profile: "judge", Description: "Verify .receipt.json AuditBundles, nektarr1.* tokens, or signed .zip Law Book archives offline."},
-		{Name: "ledger", Profile: "judge", Description: "Inspect Law Book roots, AdjudicationTransition chains, GGM KeyRings, .zip export, and L1 NektarAutomaton covenants."},
+		{Name: "ledger", Profile: "judge", Description: "Inspect Law Book roots, AdjudicationTransition chains, Handoff Keys, and .zip audit exports."},
 	}
 	extended := []ToolSpec{
 		{Name: "network", Profile: "operator", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},

@@ -102,7 +102,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 	if err := json.Unmarshal(raw, &polResp); err != nil {
 		t.Fatal(err)
 	}
-	if !polResp.OK || polResp.RuleCount < 8 || !slices.Contains(polResp.Rules, ilangForbid) {
+	if !polResp.OK || polResp.RuleCount < 6 || !slices.Contains(polResp.Rules, ilangForbid) {
 		t.Fatalf("expected merged PolicyDAG containing default permits + iLang forbid, got %+v", polResp)
 	}
 
@@ -173,7 +173,7 @@ func TestPolicyDAGMergeAndILangRestrictiveAdjudication(t *testing.T) {
 		Rules     []string `json:"rules"`
 	}{}
 	_ = json.Unmarshal(raw, &polResp)
-	if slices.Contains(polResp.Rules, ilangForbid) || polResp.RuleCount < 7 {
+	if slices.Contains(polResp.Rules, ilangForbid) || polResp.RuleCount < 5 {
 		t.Fatalf("expected iLang forbid removed while keeping default permits, got %+v", polResp)
 	}
 }

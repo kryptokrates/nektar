@@ -1,9 +1,9 @@
 {
-  "recordedAt": "2026-12-22T10:36:50.013Z",
+  "recordedAt": "2026-12-22T12:42:36.013Z",
   "repos": [
     {
       "name": "nektar",
-      "headSha": "24c8640ca79f8e8b3cd54fa99d45ef4fc1be845a"
+      "headSha": "3c61b11e1b024f3cf4f3fbbfbac3fe25001904f4"
     },
     {
       "name": "nektar-core",
@@ -26,20 +26,20 @@
     {
       "spec": "docs/specs/00-product-thesis.md",
       "updated": "2026-12-22",
-      "citationsTotal": 0,
-      "citationsExact": 0
+      "citationsTotal": 3,
+      "citationsExact": 3
     },
     {
       "spec": "docs/specs/01-living-memory-and-drift.md",
       "updated": "2026-12-22",
-      "citationsTotal": 23,
-      "citationsExact": 23
+      "citationsTotal": 25,
+      "citationsExact": 25
     },
     {
       "spec": "docs/specs/02-immune-system-and-zip-proof.md",
       "updated": "2026-12-22",
-      "citationsTotal": 22,
-      "citationsExact": 22
+      "citationsTotal": 21,
+      "citationsExact": 21
     },
     {
       "spec": "docs/specs/03-scoped-handoff-keyrings.md",
@@ -52,6 +52,24 @@
       "updated": "2026-12-22",
       "citationsTotal": 18,
       "citationsExact": 18
+    },
+    {
+      "spec": "docs/specs/05-hooks-secret-doors-and-shellcanon.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 20,
+      "citationsExact": 20
+    },
+    {
+      "spec": "docs/specs/06-companion-bridge-and-daemon-lifecycle.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 14,
+      "citationsExact": 14
+    },
+    {
+      "spec": "docs/specs/07-sqlite-wal-anchoring-and-spendguard.md",
+      "updated": "2026-12-22",
+      "citationsTotal": 15,
+      "citationsExact": 15
     }
   ],
   "frozenPackages": [

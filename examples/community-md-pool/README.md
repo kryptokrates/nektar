@@ -1,6 +1,6 @@
-# Community Markdown Pool — Anti-Poisoning Rule Book
+# Community Markdown Pool — Anti-Poisoning Law Book
 
-A ready-to-use Nektar Rule Book for a **Bitcoin community pool sharing `.md` files to teach AI agents**, where wallets earn **micropayments (`sats`) as a usefulness signal** — without letting attackers poison anyone's AI memory with malicious files.
+A ready-to-use Nektar Law Book for a **Bitcoin community pool sharing `.md` files to teach AI agents**, where wallets earn **micropayments (`sats`) as a usefulness signal** — without letting attackers poison anyone's AI memory with malicious files.
 
 ## How It Stops AI Memory Poisoning
 
@@ -12,16 +12,16 @@ A ready-to-use Nektar Rule Book for a **Bitcoin community pool sharing `.md` fil
    - File has earned real settled micropayments (`micropayments_received_sats >= 500` sats).
    - Tips come from at least **3 independent wallets** (`unique_payers >= 3`) — defeating single-wallet wash-tipping.
    - File passed deterministic prompt-injection & secret scanning (`md_clean_scan = "pass"`).
-3. **Unbreakable L0 Bans (`forbid_ingest_md`):**
-   Because prohibitions run at base tier `L0`, **no tip size (even 50,000 sats) or high wallet score can bribe past a ban**:
+3. **Unbreakable `Public`-zone Bans (`forbid_ingest_md`):**
+   Because prohibitions run at the base **`Public`** zone, **no tip size (even 50,000 sats) or high wallet score can bribe past a ban**:
    - `poison_flagged(F)`
    - `contains_prompt_injection(F)`
    - `contains_unharvested_secret(F)`
    - `tries_to_override_boundary(F)`
    - `self_tip_detected(F)`
    - `slashed_wallet(W)` / `revoked_wallet(W)`
-4. **1-Click Dashboard Pack (`community_md_pool`):**
-   Built directly into `nektar` (`internal/ilangpack/packs/community_md_pool.ilang` → `POST /v1/ilang/packs/community_md_pool/apply`), enforcing settled SPV proofs, quorum checks, `<= L25` clearance ceiling (protecting `L80` private vaults), and hard blocks on writing to `soul/` or `handoff/CURRENT.md`.
+4. **1-Click Pack (`community_md_pool`):**
+   Built directly into `nektar` (`internal/ilangpack/packs/community_md_pool.ilang` → `POST /v1/ilang/packs/community_md_pool/apply`), enforcing settled SPV proofs, quorum checks, `<= Working Memory` clearance ceiling (protecting **`Locked Vault`** secrets), and hard blocks on writing to `soul/` or `handoff/CURRENT.md`.
 
 ## Run the 60-Second Live Demo
 

@@ -5,9 +5,71 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/lightwebinc/bcommon/guard"
 )
+
+type brc105PaymentError struct {
+	Code            string
+	TxID            string
+	QueryHash       string
+	RequiredSats    uint64
+	ObservedSats    uint64
+	DoNotPayAgain   bool
+	RecordException bool
+	Message         string
+	Reason          string
+}
+
+func (e *brc105PaymentError) Error() string {
+	if e.Reason != "" {
+		return e.Reason
+	}
+	return e.Message
+}
+
+func (s *Store) recordPaymentException(pe *brc105PaymentError) {
+	if s == nil || s.mem == nil || s.mem.DB() == nil || pe == nil || !pe.RecordException || pe.TxID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var list []BRC105PaymentException
+	_, _ = s.mem.DB().GetJSON(kvBRC105PaymentExceptions, &list)
+	for i := range list {
+		if list[i].TxID == pe.TxID && list[i].Code == pe.Code && list[i].QueryHash == pe.QueryHash {
+			return
+		}
+	}
+	list = append(list, BRC105PaymentException{
+		TxID:          pe.TxID,
+		Code:          pe.Code,
+		QueryHash:     pe.QueryHash,
+		RequiredSats:  pe.RequiredSats,
+		ObservedSats:  pe.ObservedSats,
+		Reason:        pe.Reason,
+		CreatedAtUnix: time.Now().Unix(),
+	})
+	if len(list) > maxBRC105Exceptions {
+		list = list[len(list)-maxBRC105Exceptions:]
+	}
+	_ = s.mem.DB().SetJSON(kvBRC105PaymentExceptions, list)
+}
+
+// ListPaymentExceptions returns recent BRC-105 payment exceptions held for reconciliation.
+func (s *Store) ListPaymentExceptions() []BRC105PaymentException {
+	if s == nil || s.mem == nil || s.mem.DB() == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var list []BRC105PaymentException
+	_, _ = s.mem.DB().GetJSON(kvBRC105PaymentExceptions, &list)
+	out := make([]BRC105PaymentException, len(list))
+	copy(out, list)
+	return out
+}
 
 func (s *Store) acquireBRC105TxLock(txID string) func() {
 	if txID == "" {

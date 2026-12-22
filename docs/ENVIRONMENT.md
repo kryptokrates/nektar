@@ -63,7 +63,12 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_ARCADE_KEY` / `NEKTAR_WOC_KEY` / `NEKTAR_RPC_USER` / `NEKTAR_RPC_PASS` | *(empty)* | Optional API/RPC credentials for broadcaster, WoC, or regtest node |
 | `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-shard batch anchor interval (seconds) |
 | `NEKTAR_SPONSOR_URL` | `https://testnet.nektar.run` | Testnet cold-start starter-fuel faucet origin (`off` to disable) |
-| `NEKTAR_SPONSOR_NOTARIZE_URL` | `https://overlay.nektar.run` (`https://testnet.nektar.run` on `testnet`) | 0-sat BRC-104 Sponsored Notarization Hub origin receiving 32-byte Merkle roots (`off` to disable) |
+| `NEKTAR_SPONSOR_NOTARIZE_URL` / `NEKTAR_SPONSOR_RELAYS` | `https://overlay.nektar.run` (`overlay2.nektar.run` failover) | 0-sat BRC-104 Sponsored Notarization Hub origin (or comma-separated failover Hub URLs) receiving 32-byte Merkle roots (`off` or `NEKTAR_OFFLINE=1` to disable) |
+| `NEKTAR_OFFLINE` | `0` | Disables background Hub timestamping and sponsor relays for strict local-only daemon operation (`1` / `true`, or persisted by `nektar up --offline`) |
+| `NEKTAR_KILL_SWITCH` / `NEKTAR_KILL` | `0` | Immediate emergency spend & broadcast halt (`1` / `true`; complements live `<dataDir>/KILL` file check) |
+| `NEKTAR_REQUIRE_JUDGE_GATE` / `NEKTAR_NO_BASELINE_SHIELD` | `1` (paired autostart) / `0` | Enforces fail-closed `:18420` Immune-System policy gating in `nektar-memory` and seeds baseline `Public`-zone governance bans on startup |
+| `NEKTAR_TRUSTED_PROXIES` / `NEKTAR_ALLOWED_ORIGINS` | *(loopback only)* | Trusted reverse-proxy CIDRs and explicit loopback CORS origin allowlist |
+| `NEKTAR_PAYEE_KEY` / `NEKTAR_PAYEE_KEY_FILE` | *(node identity)* | Optional separate payee public/private key configuration for BRC-105 Live Oracle settlements |
 | `NEKTAR_SPONSOR_ENABLED` / `NEKTAR_SPONSOR_POW_BITS` / `NEKTAR_SPONSOR_HOURLY_CAP_SATS` / `NEKTAR_SPONSOR_DAILY_CAP_SATS` / `NEKTAR_SPONSOR_RESERVE_FLOOR_SATS` | `0` / Hub defaults | Hub-side BRC-104 Sponsored Notarization toggle, anti-spam PoW bits, hourly/daily spend caps, and reserve alert floor |
 | `NEKTAR_MAX_MTP_DRIFT_MIN` | `150` | Maximum allowed drift (minutes) between local clock and consensus BSV PoW header `MedianTimePast` |
 

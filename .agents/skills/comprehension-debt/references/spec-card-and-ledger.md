@@ -9,8 +9,8 @@ Comprehension decays silently whenever autonomous agents keep shipping into a pa
 Tracks **human owner comprehension** per subsystem/package, pinned to both the repository commit SHA (`commitSha`) and the subtree's exact Git tree hash (`treeSha = git rev-parse HEAD:<path>`).
 
 ### Why `treeSha` Matters
-- If 100 commits land elsewhere in the repository without touching `internal/vault`, `git rev-parse HEAD:internal/vault` equals `treeSha` → status remains **`CALIBRATED (0 drift)`**.
-- The instant an agent modifies a single byte inside `internal/vault`, `HEAD:internal/vault != treeSha` → `comprehension-radar.mjs` automatically flips status to **`DRIFTED`** and computes exact `commitsSince`, `linesAdded`, and `linesDeleted` so your next drill reviews **only the delta**!
+- If 100 commits land elsewhere in the repository without touching `internal/verifycore`, `git rev-parse HEAD:internal/verifycore` equals `treeSha` → status remains **`CALIBRATED (0 drift)`**.
+- The instant an agent modifies a single byte inside `internal/verifycore`, `HEAD:internal/verifycore != treeSha` → `comprehension-radar.mjs` automatically flips status to **`DRIFTED`** and computes exact `commitsSince`, `linesAdded`, and `linesDeleted` so your next drill reviews **only the delta**!
 
 ### Schema (`.agents/comprehension-ledger.json`)
 
@@ -19,19 +19,19 @@ Tracks **human owner comprehension** per subsystem/package, pinned to both the r
   "schema": "comprehension-ledger/v1",
   "updatedAt": "2026-12-22T09:00:00Z",
   "entries": {
-    "nektar:internal/vault": {
+    "nektar:internal/verifycore": {
       "repo": "nektar",
-      "path": "internal/vault",
+      "path": "internal/verifycore",
       "status": "CALIBRATED",
       "calibratedAt": "2026-12-22T09:00:00Z",
       "commitSha": "a1b2c3d4e5f6...",
       "treeSha": "9f8e7d6c5b4a...",
-      "specCard": "docs/specs/internal-vault.md",
+      "specCard": "docs/specs/02-immune-system-and-zip-proof.md",
       "keyInvariants": [
-        "2-of-2 UTXO reservation locks inside SQLite tx before wire proposal signing",
-        "Wire-tx output topology verified fail-closed against SpendPolicy caps"
+        "Single mangle-go offline replay across CLI, server, and verifycore.wasm",
+        "VerifyLawBookZip re-checks monotonicity and ontology consistency offline"
       ],
-      "notes": "Passed 3am crash-between-reserve-and-broadcast drill"
+      "notes": "Passed 3am offline non-monotonic archive & WASM parity drill"
     }
   }
 }
@@ -45,11 +45,11 @@ node <skill-dir>/scripts/comprehension-radar.mjs <repo-root> --with-siblings
 
 # Record a newly calibrated package after user passes Beat 3 (3am Drill)
 node <skill-dir>/scripts/comprehension-radar.mjs <repo-root> \
-  --record internal/vault \
+  --record internal/verifycore \
   --repo nektar \
   --status CALIBRATED \
-  --spec docs/specs/internal-vault.md \
-  --notes "Verified UTXO lock + wire-tx topology fail-closed paths"
+  --spec docs/specs/02-immune-system-and-zip-proof.md \
+  --notes "Verified offline monotonicity/consistency replay + WASM parity"
 ```
 
 ---
@@ -62,17 +62,26 @@ Write or update `docs/specs/<slug>.md` **only after user sign-off**. Link its `t
 
 ### Template (`docs/specs/<slug>.md` — Strict `<600` Words)
 
+*(Note: `docs/specs/00-product-thesis.md` is the outsider-readable product thesis & canonical glossary; Spec Cards `01`–`0N` are internal 3am engineering contracts that always start with a 3-line plain-English `User Story` header and use exact `00` §8 Glossary names.)*
+
 ```markdown
 ---
-subsystem: <repo>/<package-or-feature-path>
+subsystem: <repo>/<package-or-brace-glob> [+ <other-repo>/<package>]
 status: calibrated          # draft | calibrated | drifted
+tier: core                  # omit for core/continuity; set `expansion` for optional non-wedge pillars (e.g. 04)
 owner: <human-handle>
 calibrated_commit: <short-sha>
 calibrated_tree: <tree-sha>
 updated: <YYYY-MM-DD>
 ---
 
-# <Subsystem / Feature Name> — Intent & 3am Spec Card
+# <Pillar or Subsystem Name> — Intent & 3am Spec Card
+
+## User Story (Why You'd Care)
+
+- **Who:** <1 line: the real user & agent setup hitting this path>
+- **Pain:** <1 line: what breaks or leaks without this subsystem>
+- **Outcome:** <1 line: plain-English guarantee using `00-product-thesis.md` §8 Glossary terms>
 
 ## Goal (Plain-English Why)
 <1 paragraph, max 3 sentences: what concrete problem this solves, who gets hurt if it is wrong, and the tie-breaker rule when choosing between implementations.>
@@ -105,6 +114,7 @@ updated: <YYYY-MM-DD>
 ```
 
 ### Anti-Patterns When Writing Spec Cards (Osmani Ch. 5)
+- **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Shared Brain`, `Immune System`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Law Book`, `Proof Card`, `Brain-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
 - **Never write an encyclopedia:** Over 600 words dilutes model and human attention. Push deep protocol math to links (`docs/PROOFS.md`, `docs/ARCHITECTURE.md`).
 - **Never hide assumptions behind "standard/appropriate":** Replace *"handles errors appropriately"* with *"aborts `RunRepoTx` and leaves `ABoxIndexRoot` unchanged."*
 - **Never squeeze Spec Cards into `AGENTS.md`:** `AGENTS.md` is the `<60`-line cross-cutting pilot checklist loaded every turn; `docs/specs/*.md` is loaded on demand only when touching that subsystem.

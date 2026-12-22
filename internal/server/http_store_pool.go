@@ -14,7 +14,7 @@ func (a *App) registerPoolRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/pool/submissions", a.withAuth(http.HandlerFunc(a.handleListCommunityPool)))
 	mux.Handle("POST /v1/pool/submit", a.withOperatorAuth(http.HandlerFunc(a.handleSubmitCommunityPool)))
 	mux.Handle("POST /v1/pool/endorse", a.withOperatorAuth(http.HandlerFunc(a.handleEndorseCommunityPool)))
-	mux.Handle("POST /v1/pool/evaluate", a.withAuth(http.HandlerFunc(a.handleEvaluateCommunityPool)))
+	mux.Handle("POST /v1/pool/evaluate", a.withOperatorAuth(http.HandlerFunc(a.handleEvaluateCommunityPool)))
 }
 
 func (a *App) handleListCommunityPool(w http.ResponseWriter, _ *http.Request) {

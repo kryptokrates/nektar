@@ -10,7 +10,7 @@
       "commitSha": "da2b3eba657c613fefb5f192f833177be9c2c724",
       "treeSha": "14dc776b69f98aefbf53daf39641bac8e94274c5",
       "specCard": "docs/specs/01-living-memory-and-drift.md",
-      "notes": "Pillar 1: Remember/Recall + [!LOCK] Level-80 siphon"
+      "notes": "Pillar 1: Remember/Recall + [!LOCK] Locked Vault siphon"
     },
     "nektar-memory:internal/memindex": {
       "repo": "nektar-memory",
@@ -90,7 +90,7 @@
       "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
       "treeSha": "14a6dcc8baf80e08665fed7404da1e2f239ea717",
       "specCard": "docs/specs/04-bsv-brain-pack-exchange.md",
-      "notes": "Pillar 4: BRC-105 HTTP 402 & DisclosureSale L1 escrow"
+      "notes": "Pillar 4 (expansion): BRC-105 HTTP 402 Live Oracles & 3-payer Community Pool quarantine"
     },
     "nektar:internal/offers": {
       "repo": "nektar",
@@ -100,7 +100,7 @@
       "commitSha": "43855ef362c91bd99b32c533ab282a6f4ec91742",
       "treeSha": "48c83495b7caae5a98a0b86db8dafae72b7bf405",
       "specCard": "docs/specs/04-bsv-brain-pack-exchange.md",
-      "notes": "Pillar 4: live --tunnel oracle offers & buyer circuit breaker"
+      "notes": "Pillar 4 (expansion): live --tunnel oracle offers & buyer circuit breaker"
     }
   }
 }

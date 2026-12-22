@@ -21,8 +21,9 @@ import (
 )
 
 func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
+	checkoutOK := verdictstore.CheckoutAuthorizedFromContext(r.Context())
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid {
+		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid && !checkoutOK {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "authentication or verified BRC-105 payment required",
 				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
@@ -37,10 +38,10 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 	}
 	adjCtx := r.Context()
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-		// External pay-per-use BRC-105 caller: strictly require verified payment + published-shard allowlist
+		// External pay-per-use BRC-105 (or checkout-token) caller: strictly require verified payment + published-shard allowlist
 		// + server-forced MaxTier + ZeroRetention detached mode + 2s CPU budget (never leaking private shards or hoarding PII).
 		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
-		if !paid {
+		if !paid && !checkoutOK {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "authentication or verified BRC-105 payment required",
 				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",

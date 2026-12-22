@@ -63,7 +63,6 @@ type (
 	RememberResult            = memengine.RememberResult
 	RepoAnchorSummary         = memengine.RepoAnchorSummary
 	RepoSummary               = memengine.RepoSummary
-	SellEvaluation            = memengine.SellEvaluation
 	ShardChainReport          = memengine.ShardChainReport
 	ShardPackResult           = memengine.ShardPackResult
 	SponsoredBatchEnvelope    = memengine.SponsoredBatchEnvelope

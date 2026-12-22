@@ -14,7 +14,7 @@ Nektar is a pure-Go (`go 1.27`, `CGO_ENABLED=0`, single static binary `cmd/nekta
 | **§§10–12, 17, 19 Delegation, Deontic SLAs, Header Time, `InstanceDAG` & Rotation** | BRC-93 attenuated capability chains (`VerifyDelegationChain`), SPV 80-byte PoW `HeaderTimeUnix * 1000` (`consensus_clock_ms/1` with `MedianTimePast` floor), bi-temporal `ValidFromMS`/`ValidToMS` + `sla_obligation/4` rules, standalone offline `VerifyInstanceDAGBundle` (CLI + server + WASM), and transition-pinned `RevocationSMTRoot` snapshots distinguishing routine rotation from compromise. |
 | **§14 Always-On `PolicyDAG` v2 & Offline `azr\x01` Authz** | `internal/policy`: enforced on `AssertFact`, `CommitRules`, and `Adjudicate` (+ per-citation `"read"` gates), with complete `forbid`-stratum `PolicyDAGProof`s, zero-wallet BRC-43 `VerifyDecisionReceipt` (`azr\x01`) in `verifycore.wasm`, and `NEKTAR_ACCESS_LOG=1` `__access__` audit vertices. |
 | **§18 Closed-Grammar Output Compiler & `OutputDAG`** | `internal/render`: hash-committed polarity/deontic-preserving templates, closed finite discourse-connector/heading grammar for `slot_compiled` transition glue, and 5-property topological `OutputDAG` (`VerifyOutputDAG` + terminal ECDSA $\sigma_i$). |
-| **LightBSV Native Settlement, Identity & Replication** | Real SPV-verified L1 `DisclosureSale` escrow & `DisclosureSale.Buy` key-reveal (`ERR_ESCROW_UNVERIFIED` on stubs), SPV-verified `BRC-105` AtomicBEEF pay-per-verdict headers, strictly offline `bfinger` (`bf\x01` + `bfr\x01`) handle SPV proofs in `verifycore.wasm` (`net/http` & `bdns` statically banned in `verifycore`), and `blogs` / `bstore` / `beefcat` / `ls_nektar` (`lawbook_release`, `adjudication_head`) / BRC-223 `fabric` replication. |
+| **LightBSV Native Settlement, Identity & Replication** | Optional creator `BRC-105` AtomicBEEF pay-per-verdict headers & 3-payer anti-poisoning Community Pools (legacy L1 `DisclosureSale` commercial `.zip` selling is retired), strictly offline `bfinger` (`bf\x01` + `bfr\x01`) handle SPV proofs in `verifycore.wasm` (`net/http` & `bdns` statically banned in `verifycore`), and `blogs` / `bstore` / `beefcat` / `ls_nektar` (`lawbook_release`, `adjudication_head`) / BRC-223 `fabric` replication. |
 | **Honest Scope (Selective Disclosure vs. §13 ZK)** | Nektar uses **cryptographic selective disclosure** (committed atoms + Merkle inclusion, adjacent-leaf non-membership, and hashed prefix-slice paths), **not** ZK-SNARKs (`gnark` is excluded and prohibited by `arch_test.go`). |
 
 ## 2. Layered Pure-Go Architecture (`arch_test.go`)
@@ -27,7 +27,7 @@ flowchart TB
     SRV["5-Tool Judge MCP (stdio + /mcp) · Headless JSON REST API · Single-Engine verifycore.wasm"]
   end
   subgraph L4["Layer 4 — Lean Formal Store (internal/verdictstore)"]
-    VST["Signed Law Book .zip Catalog · DisclosureSale Fair Exchange · BRC-105 HTTP 402 · HMAC Enterprise Checkout"]
+    VST["Optional Creator Live Oracle (BRC-105 HTTP 402) · 3-Payer Community Pool · HMAC Checkout (legacy DisclosureSale retired)"]
   end
   subgraph L3["Layer 3 — Immune System Domain & Extracted Subdomains (internal/judge, internal/automaton, internal/vault, internal/offers)"]
     MEM["LawBook (AssertFact/CommitRules/CommitPolicy) · Precompiled Keyless Adjudicate · L1 Automaton · 2-of-2 Spend Vault · Hub Offers"]
@@ -36,7 +36,7 @@ flowchart TB
     CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · Sponsored Notarization Hub · NKTBAK02"]
   end
   subgraph L1["Layer 1 — Pure Formal Core, Covenants & Wallet (internal/{reasoning,policy,render,spendpolicy,capmanifest}, nektar-core/{lattice,contracts,wallet,bstack,fabric})"]
-    COV["4 Rúnar Covenants (NektarAnchor, NektarAutomaton, NektarRelayBounty, DisclosureSale) · BRC-100 Wallet"]
+    COV["Rúnar Covenants (NektarAnchor, NektarRelayBounty; frozen NektarAutomaton; legacy DisclosureSale) · BRC-100 Wallet"]
     GOV["Canonical Precompiled mangle-go · PolicyDAG v2 · CLKA v3 GGM KeyRing · Zero-Reflect Output Compiler (Zero net/http)"]
   end
   subgraph L0["Layer 0 — Foundational Primitives & Offline Verifier (nektar-core/{core,store,eventbus}, internal/verifycore)"]
@@ -89,7 +89,7 @@ sequenceDiagram
 
 - **`NektarAnchor` (Singleton Law Book Head UTXO):** Enforces `n + 1` sequence monotonicity, Metanet `R'`, `StateHash` ($Q_n$ bound to latest `AdjudicationTransition.PostStateRoot`), and `MmrRoot` across `Append` and `Rotate`.
 - **`NektarAutomaton` (On-Chain Merkle DFA, Paper §3):** Enforces deterministic transitions `(fromQ, eventHash, toQ) ∈ δ` via depth-8 double-SHA-256 Merkle inclusion proofs against `deltaRoot` and terminal halting `q ∈ F` against `finalRoot`. Fed cleanly by signed Nektar verdicts via `internal/automaton` and `internal/judge/automaton_adapter.go`.
-- **`DisclosureSale` & `NektarRelayBounty`:** Hash-preimage fair exchange (`SHA256(wrapped) == HWrapped`, timelocked `Refund`) powering `internal/verdictstore` signed Law Book sales, and multi-hop LightBSV Hub relay bounties.
+- **`DisclosureSale` *(legacy/retired)* & `NektarRelayBounty`:** Hash-preimage fair exchange (`DisclosureSale` retained only for reference after commercial `.zip` selling was retired in favor of Live Pay-Per-Answer `BRC-105` Oracles), and multi-hop LightBSV Hub relay bounties.
 
 ## 6. Verification Gates
 

@@ -209,7 +209,7 @@ func TestOfferTunnelMultiHubDistinctPricingAndNonDestructiveRevoke(t *testing.T)
 		Shard:            "wire-multi",
 		Title:            "Hub A Offer",
 		Tunnel:           true,
-		MaxPublicTier:    25,
+		MaxPublicTier:    func(v int) *int { return &v }(25),
 		VerdictPriceSats: 10,
 	}); err != nil {
 		t.Fatalf("publish Hub A: %v", err)
@@ -220,7 +220,7 @@ func TestOfferTunnelMultiHubDistinctPricingAndNonDestructiveRevoke(t *testing.T)
 		Shard:            "wire-multi",
 		Title:            "Hub B Offer",
 		Tunnel:           true,
-		MaxPublicTier:    25,
+		MaxPublicTier:    func(v int) *int { return &v }(25),
 		VerdictPriceSats: 15,
 	}); err != nil {
 		t.Fatalf("publish Hub B: %v", err)

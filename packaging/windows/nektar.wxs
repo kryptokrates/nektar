@@ -2,10 +2,10 @@
 <!--
   Nektar per-user Windows MSI installer (WiX Toolset v4 — zero UAC / zero Administrator required).
   Build:
-    wix build -d Version=0.1.0 -d BinDir=dist packaging/windows/nektar.wxs -o nektar-windows-amd64.msi
+    wix build -d Version=0.8.0 -d BinDir=dist packaging/windows/nektar.wxs -o nektar-windows-amd64.msi
 -->
 <?ifndef Version ?>
-  <?define Version = "0.1.0" ?>
+  <?define Version = "0.8.0" ?>
 <?endif?>
 <?ifndef BinDir ?>
   <?define BinDir = "dist" ?>
@@ -22,7 +22,7 @@
     Compressed="yes">
 
     <SummaryInformation
-      Description="Nektar — Private memory and verifiable execution traces across AI apps"
+      Description="Nektar — One shared memory for all your AI agents that can't be poisoned and never leaks your secrets"
       Manufacturer="Nektar Project" />
 
     <MajorUpgrade
@@ -64,7 +64,7 @@
       <Shortcut
         Id="StartNektarShortcut"
         Name="Nektar"
-        Description="Start Nektar background daemon, wire AI apps, and open the local dashboard"
+        Description="Start Nektar background services and wire detected AI agents"
         Target="[INSTALLFOLDER]nektar.exe"
         Arguments="up --install-service"
         WorkingDirectory="INSTALLFOLDER" />

@@ -78,12 +78,12 @@ func (a *App) handlePublicCard(w http.ResponseWriter, r *http.Request) {
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Nektar">
 <meta property="og:title" content="Nektar — Shared Agent Brain &amp; Immune System">
-<meta property="og:description" content="%v checkable receipts · %v sats on BSV %s — Deterministic Mangle Datalog verdicts &amp; offline SPV proofs.">
+<meta property="og:description" content="%v checkable receipts · Shared drift-checked memory &amp; deterministic Immune System (%v sats on BSV %s optional).">
 <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@nektardotrun">
 <meta name="twitter:title" content="Nektar — Shared Agent Brain &amp; Immune System">
-<meta name="twitter:description" content="%v checkable receipts · %v sats on BSV %s — Deterministic Mangle Datalog verdicts &amp; offline SPV proofs.">
+<meta name="twitter:description" content="%v checkable receipts · Shared drift-checked memory &amp; deterministic Immune System (%v sats on BSV %s optional).">
 <meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3">
 <script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script>
 <style>:root{color-scheme:dark;--bg:#141110;--card:#1d1a18;--line:#3a2f28;--ink:#f4efe6;--mut:#9e958a;--amber:#f59e0b}
@@ -94,13 +94,13 @@ body{font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:1
 h1{color:var(--amber);margin:0 0 .4rem}.sub{color:var(--mut);margin-top:0}code{color:var(--amber);word-break:break-all}a{color:var(--amber)}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.75rem;overflow-x:auto;font-size:.82rem}</style></head><body>
 <div class="card"><h1>Nektar Shared Agent Brain &amp; Immune System</h1>
-<p class="sub">Deterministic proof-carrying Mangle Datalog Immune System, drift-checked Agent Memory &amp; Live BSV Oracles.</p>
+<p class="sub">One shared, drift-checked memory and deterministic Immune System for your AI agents (optional creator Live Oracles on BSV).</p>
 <p><strong>Identity:</strong> <code>%s</code></p>
 <p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a></p>
 <p><strong>Checkable Receipts:</strong> %v · <strong>Earned:</strong> %v sats</p>
 <p><small>%s</small></p></div>
 <div class="card"><h3>Dock your AI agents in 25 seconds</h3>
-<p>Give Claude Code, Cursor, Codex, Hermes, OpenClaw, and 9 more AI clients shared, verifiable memory &amp; receipts in 1 command:</p>
+<p>Give Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw shared, poison-proof memory &amp; receipts in 1 command:</p>
 <pre>curl -fsSL https://nektar.run/install.sh | sh</pre>
 <p><small><a href="https://nektar.run">nektar.run ↗</a> · <a href="https://github.com/kryptokrates/nektar">GitHub &amp; Windows installer ↗</a></small></p></div></body></html>`,
 		card["receiptCount"], card["earnedSats"], html.EscapeString(netName),

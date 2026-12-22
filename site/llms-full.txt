@@ -28,7 +28,7 @@
 > - **`Working Memory`** — Everyday private notes readable by your connected local agents (`Claude Code`/`Cursor`/`Codex`/`Gemini` daytime + `Hermes`/`OpenClaw` 24/7) on your machine.
 > - **`Locked Vault`** — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search (`FTS5`), blocked from Telegram/Discord/browser bots, and redacted on export.
 >
-> Everything works locally as headless daemons and starts **free with zero wallet setup**. **Tamper-evident by default:** every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`), so history can't be quietly rewritten; `--offline` turns it off. **Secret Doors** swap API keys found in notes for `{{NAME}}` placeholders (Locked Vault holds passages you mark yourself). Optional end-to-end encrypted **device sync** between your own machines: `nektar sync pair` / `nektar sync join <token>`.
+> Everything works locally as headless daemons and starts **free with zero wallet setup**. **Tamper-evident by default:** every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`), so history can't be quietly rewritten; `--offline` turns it off. **Secret Doors** swap API keys found in notes for `{{NAME}}` placeholders (Locked Vault holds passages you mark yourself). Optional end-to-end encrypted **device sync** of rules, facts, and note summaries between your own machines: `nektar sync pair` / `nektar sync join <token>` (full encrypted Markdown vaults sync via `nektar-memory remote-install` + `git push nektar main`).
 
 ---
 
@@ -200,10 +200,11 @@ Default `"judge"` profile (5 tools):
 4. `verify` — Offline verification of `.receipt.json`, `nektarr1.*` / `nektarp1.*` tokens, or signed `.zip` archives.
 5. `ledger` — Inspect Law Book state, Git history, decision transitions, anchoring, epoch rotation, or export signed `.zip`.
 
-Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
+Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +4 tools):
 6. `network` — Manage connected Hubs and `bfinger` handles.
 7. `node` — Inspect network profile, wallet balance, SpendGuard caps, capability manifest, and health.
 8. `security` — Manage `PolicyDAG` rules, time-limited `KeyRing`s, revocations, and epoch rotations.
+9. `store` — Manage optional Live BRC-105 Pay-Per-Answer Oracles and 3-payer anti-poisoning Community Pools.
 
 ### MCP Tools — Shared Brain (`nektar-memory`, `:18422/mcp` or `nektar-memory mcp`)
 1. `remember` — Save Markdown notes or structured blocks into Git-versioned Spaces (auto-encrypts `> [!LOCK]`, protects owner boundaries).
@@ -214,7 +215,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 6. `ilang` — 100% offline SHA-256-pinned MIT iLang v5.0 lookup, validator, and `f_v5` evaluator.
 
 ### Core HTTP REST Endpoints (`:18420` & `:18422`)
-- `GET /.well-known/nektar`, `/v1/health`, `/healthz`, `/readyz`, `/v1/status`, `/v1/openapi.json`
+- `GET /.well-known/nektar`, `/v1/health`, `/healthz`, `/readyz`, `/v1/status`
 - `POST /mcp`, `POST /.well-known/auth`, `GET /v1/metrics`
 - `GET /v1/lawbook/{shard}/state`, `POST /v1/lawbook/{shard}/{facts|rules|rotate-epoch}`, `GET /v1/lawbook/{shard}/export`
 - `POST /v1/policies/dag`, `POST /v1/clearances`, `POST /v1/adjudicate`, `POST /v1/render`
@@ -239,7 +240,7 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 
 ### Repository Map (Zero-CGO Pure Go)
 - **`github.com/kryptokrates/nektar-core`:** Shared pure-Go verifiable substrate (`eventbus`, `core`, `ilangcore`, `store`, `lattice`, `wallet`, `contracts`, `chain`, `memrepo`, `bstack`, `fabric`, `discovery`, `module`, `hub`, `backup`, `autonomy`, `guard`, `receipt`, `archive`, `memengine`). Raw private-key construction is confined to `wallet` and low-level signing helpers allowlisted in `nektar-core/arch_test.go`.
-- **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted **Brain** daemon, CLI (`watch`, `sync`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), and offline MIT iLang v5.0 (Hermes plugin lives in `github.com/kryptokrates/nektar-hermes`).
+- **`github.com/kryptokrates/nektar-memory`:** Universal headless encrypted **Brain** daemon, CLI (`ingest`, `materialize`, `remember`, `recall -graph`, `ask`, `sessions`, `brain consolidate`), 6-tool MCP server, `git-remote-nektar` (`nektar://`), Secret Doors (`bsecret://`), and offline MIT iLang v5.0 (Hermes plugin lives in `github.com/kryptokrates/nektar-hermes`).
 - **`github.com/kryptokrates/nektar`:** Headless **Immune System & Proof Engine** (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`), frozen optional crypto-banking packages (`internal/{vault,spendpolicy,capmanifest,automaton}`), and OpenTofu Hub IaC (`deploy/iac/`).
 
 ### Plain-English to Protocol Mapping

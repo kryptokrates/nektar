@@ -374,6 +374,7 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 		ToolProfile:         resolveDefaultToolProfile(),
 		ToolPrices:          parseToolPricesEnv(os.Getenv("NEKTAR_TOOL_PRICES")),
 		VerdictPriceSats:    envUint64("NEKTAR_VERDICT_PRICE_SATS", 0),
+		AllowZeroConf:       parseOptionalBoolEnv("NEKTAR_ALLOW_ZEROCONF"),
 		CheckoutHMACSecret:  strings.TrimSpace(os.Getenv("NEKTAR_CHECKOUT_HMAC_SECRET")),
 		Hub:                 st.hubNode,
 		OverlayOrigin:       overlayOrigin,
@@ -395,7 +396,9 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	defer app.Close()
 
 	if strings.TrimSpace(os.Getenv("NEKTAR_NO_BASELINE_SHIELD")) != "1" {
-		_ = st.rt.mem.EnsureBaselineGovernanceImmuneShard(ctx)
+		if err := st.rt.mem.EnsureBaselineGovernanceImmuneShard(ctx); err != nil {
+			return fmt.Errorf("serve: arm baseline governance Immune System: %w", err)
+		}
 	}
 	defer attachLocalAnchorFlusher(ctx, st.rt)()
 	wireChainCallbacks(ctx, st.rt, st.hubNode)

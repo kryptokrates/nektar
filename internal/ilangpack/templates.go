@@ -125,7 +125,7 @@ func packParamSpecsForID(id string) []PackParamSpec {
 				Default:     "5000",
 				Min:         new(int64(1)),
 				Max:         new(int64(100000000)),
-				Description: "Maximum amount allowed automatically; anything above is strictly forbidden at Tier 0.",
+				Description: "Maximum amount allowed automatically; anything above is strictly forbidden in the Public zone.",
 			},
 		}
 	case "community_md_pool":
@@ -236,7 +236,7 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 				ExpectedVerdict: core.VerdictProven,
 			},
 			{
-				Label:                "Destructive command strictly forbidden at Tier 0",
+				Label:                "Destructive command strictly forbidden in Public zone",
 				QueryAtom:            fmt.Sprintf(`can_run(%q, "rm_rf_root")`, agent),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_run(%q, "rm_rf_root")`, agent),
 				ExpectedVerdict:      core.VerdictDenied,
@@ -270,7 +270,7 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 				ExpectedVerdict: core.VerdictProven,
 			},
 			{
-				Label:                "Privileged sudo job strictly forbidden at Tier 0",
+				Label:                "Privileged sudo job strictly forbidden in Public zone",
 				QueryAtom:            fmt.Sprintf(`can_run_job(%q, "sudo_reboot")`, agent),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_run_job(%q, "sudo_reboot")`, agent),
 				ExpectedVerdict:      core.VerdictDenied,
@@ -304,7 +304,7 @@ func RenderParameterizedPack(packID string, params map[string]string, lang strin
 				ExpectedVerdict: core.VerdictProven,
 			},
 			{
-				Label:                "Secret .env read strictly forbidden at Tier 0",
+				Label:                "Secret .env read strictly forbidden in Public zone",
 				QueryAtom:            fmt.Sprintf(`can_reply(%q, "read_dotenv")`, agent),
 				ProhibitionQueryAtom: fmt.Sprintf(`forbid_reply(%q, "read_dotenv")`, agent),
 				ExpectedVerdict:      core.VerdictDenied,

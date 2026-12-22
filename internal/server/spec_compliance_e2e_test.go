@@ -153,7 +153,7 @@ func TestSpecCompliance_DefaultImmuneGate_HubTunneledLiveBRC105Oracle_AndThreePa
 		HubURL:           mockHub.URL,
 		Tunnel:           true,
 		VerdictPriceSats: 25,
-		MaxPublicTier:    25,
+		MaxPublicTier:    func(v int) *int { return &v }(25),
 	})
 	if err != nil {
 		t.Fatalf("BuildAndPublishServiceOffer: %v", err)

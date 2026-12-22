@@ -116,66 +116,175 @@ func ValidateTieredMonotonicityClosure(
 		}
 	}
 
-	// Seed the safety cone with all prohibition predicates, extraSafetyPreds, and negated premises in L0 rules.
+	// 1. Compute minDeriveTier[pred]: the lowest lattice tier at which `pred` can possibly be derived
+	// from `factsByTier` + `rulesByTier` (ignoring negations so minDeriveTier is a conservative lower bound).
+	const infTier = 1 << 30
+	minDeriveTier := make(map[string]int)
+	getMinTier := func(sym string) int {
+		if t, ok := minDeriveTier[sym]; ok {
+			return t
+		}
+		return infTier
+	}
+	for tier, atoms := range factsByTier {
+		effTier := max(0, tier)
+		for _, raw := range atoms {
+			a, ok := ParseGroundFact(raw)
+			if !ok {
+				continue
+			}
+			ps := strings.ToLower(strings.TrimSpace(a.Predicate.Symbol))
+			if ps != "" && effTier < getMinTier(ps) {
+				minDeriveTier[ps] = effTier
+			}
+		}
+	}
+	ruleFireTier := func(pr parsedRule) int {
+		ft := max(0, pr.tier)
+		for _, prem := range pr.clause.Premises {
+			if pt, ok := prem.(ast.Atom); ok {
+				ps := strings.ToLower(strings.TrimSpace(pt.Predicate.Symbol))
+				if ps != "" && !strings.HasPrefix(ps, ":") {
+					if ptTier := getMinTier(ps); ptTier > ft {
+						ft = ptTier
+					}
+				}
+			}
+		}
+		return ft
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, pr := range allRules {
+			hs := strings.ToLower(strings.TrimSpace(pr.clause.Head.Predicate.Symbol))
+			if hs == "" {
+				continue
+			}
+			if ft := ruleFireTier(pr); ft < getMinTier(hs) {
+				minDeriveTier[hs] = ft
+				changed = true
+			}
+		}
+	}
+
+	// 2. Seed safetyCone (for rule-tier placement at L0) and polarity-aware maxPosTier/maxNegTier bounds for facts.
+	// Prohibition rule heads cannot rely on facts sitting above minAllowRuleTier (the lowest tier at which any
+	// non-prohibition rule's positive body can fire; unbounded when no non-prohibition rule exists yet so
+	// L0 bans can be committed before L25 allow rules — adding an allow rule at tier T immediately tightens
+	// the bound to <= T), and negated premises `!N` of any non-prohibition rule `R` cannot rely on facts above ruleFireTier(R).
 	safetyCone := make(map[string]bool)
+	extraSet := make(map[string]bool, len(extraSafetyPreds))
+	maxPosTier := make(map[string]int)
+	maxNegTier := make(map[string]int)
+	getPosBound := func(sym string) int {
+		if t, ok := maxPosTier[sym]; ok {
+			return t
+		}
+		return infTier
+	}
+	getNegBound := func(sym string) int {
+		if t, ok := maxNegTier[sym]; ok {
+			return t
+		}
+		return infTier
+	}
 	for _, p := range extraSafetyPreds {
 		if s := strings.ToLower(strings.TrimSpace(p)); s != "" {
 			safetyCone[s] = true
+			extraSet[s] = true
+		}
+	}
+	minAllowRuleTier := infTier
+	for _, pr := range allRules {
+		headSym := strings.ToLower(strings.TrimSpace(pr.clause.Head.Predicate.Symbol))
+		isBanHead := IsProhibitionOrSafetyPredicate(headSym) || extraSet[headSym]
+		ft := ruleFireTier(pr)
+		if !isBanHead && ft < minAllowRuleTier {
+			minAllowRuleTier = ft
+		}
+		if isBanHead {
+			safetyCone[headSym] = true
+		}
+		for _, prem := range pr.clause.Premises {
+			if pt, ok := prem.(ast.NegAtom); ok {
+				ns := strings.ToLower(strings.TrimSpace(pt.Atom.Predicate.Symbol))
+				if ns == "" || strings.HasPrefix(ns, ":") {
+					continue
+				}
+				if pr.tier == 0 {
+					safetyCone[ns] = true
+				}
+				if !isBanHead && ft < getPosBound(ns) {
+					maxPosTier[ns] = ft
+				}
+			}
+		}
+	}
+	for _, p := range extraSafetyPreds {
+		if s := strings.ToLower(strings.TrimSpace(p)); s != "" && minAllowRuleTier < getPosBound(s) {
+			maxPosTier[s] = minAllowRuleTier
 		}
 	}
 	for _, pr := range allRules {
 		headSym := strings.ToLower(strings.TrimSpace(pr.clause.Head.Predicate.Symbol))
-		if IsProhibitionOrSafetyPredicate(headSym) {
-			safetyCone[headSym] = true
+		if (IsProhibitionOrSafetyPredicate(headSym) || extraSet[headSym]) && minAllowRuleTier < getPosBound(headSym) {
+			maxPosTier[headSym] = minAllowRuleTier
 		}
-		if pr.tier == 0 {
+	}
+
+	// 3. Backward transitive closure over rule premises for safetyCone and polarity-tracked tier bounds.
+	for changed := true; changed; {
+		changed = false
+		for _, pr := range allRules {
+			headSym := strings.ToLower(strings.TrimSpace(pr.clause.Head.Predicate.Symbol))
+			inSafety := safetyCone[headSym]
+			headPos := getPosBound(headSym)
+			headNeg := getNegBound(headSym)
+			if !inSafety && headPos >= infTier && headNeg >= infTier {
+				continue
+			}
 			for _, prem := range pr.clause.Premises {
-				if neg, ok := prem.(ast.NegAtom); ok {
-					ns := strings.ToLower(strings.TrimSpace(neg.Atom.Predicate.Symbol))
-					if ns != "" && !strings.HasPrefix(ns, ":") {
-						safetyCone[ns] = true
+				switch pt := prem.(type) {
+				case ast.Atom:
+					sym := strings.ToLower(strings.TrimSpace(pt.Predicate.Symbol))
+					if sym == "" || strings.HasPrefix(sym, ":") {
+						continue
+					}
+					if inSafety && !safetyCone[sym] {
+						safetyCone[sym] = true
+						changed = true
+					}
+					if headPos < getPosBound(sym) {
+						maxPosTier[sym] = headPos
+						changed = true
+					}
+					if headNeg < getNegBound(sym) {
+						maxNegTier[sym] = headNeg
+						changed = true
+					}
+				case ast.NegAtom:
+					sym := strings.ToLower(strings.TrimSpace(pt.Atom.Predicate.Symbol))
+					if sym == "" || strings.HasPrefix(sym, ":") {
+						continue
+					}
+					if inSafety && !safetyCone[sym] {
+						safetyCone[sym] = true
+						changed = true
+					}
+					if headPos < getNegBound(sym) {
+						maxNegTier[sym] = headPos
+						changed = true
+					}
+					if headNeg < getPosBound(sym) {
+						maxPosTier[sym] = headNeg
+						changed = true
 					}
 				}
 			}
 		}
 	}
 
-	// Compute backward transitive closure over rule premises for all predicates in safetyCone.
-	changed := true
-	for changed {
-		changed = false
-		for _, pr := range allRules {
-			headSym := strings.ToLower(strings.TrimSpace(pr.clause.Head.Predicate.Symbol))
-			if !safetyCone[headSym] {
-				continue
-			}
-			for _, prem := range pr.clause.Premises {
-				var sym string
-				switch pt := prem.(type) {
-				case ast.Atom:
-					sym = strings.ToLower(strings.TrimSpace(pt.Predicate.Symbol))
-				case ast.NegAtom:
-					sym = strings.ToLower(strings.TrimSpace(pt.Atom.Predicate.Symbol))
-				}
-				if sym != "" && !strings.HasPrefix(sym, ":") && !safetyCone[sym] {
-					safetyCone[sym] = true
-					changed = true
-				}
-			}
-		}
-	}
-
-	// Reject any rule head in the safety cone committed above L0, and any direct safety/prohibition/extraSafety fact above L0.
-	// Note: Domain facts referenced positively by both L0 prohibition rules and higher-tier rules
-	// (e.g. approved_vendor/sanctioned_bank in tiered policy packs) are intentionally allowed at higher tiers
-	// because hiding a positive premise yields UNPROVABLE (never PROVEN) when evaluated under a lower KeyRing;
-	// callers requiring strict full fact-closure checks can invoke ValidateStrictTieredFactClosure.
-	extraSet := make(map[string]bool, len(extraSafetyPreds))
-	for _, p := range extraSafetyPreds {
-		if s := strings.ToLower(strings.TrimSpace(p)); s != "" {
-			extraSet[s] = true
-		}
-	}
+	// 4. Reject any fact above its allowed maxPosTier bound, and any rule head in safetyCone above L0.
 	for tier, atoms := range factsByTier {
 		if tier <= 0 {
 			continue
@@ -186,9 +295,13 @@ func ValidateTieredMonotonicityClosure(
 				continue
 			}
 			predLow := strings.ToLower(strings.TrimSpace(a.Predicate.Symbol))
+			bound := getPosBound(predLow)
 			if IsProhibitionOrSafetyPredicate(predLow) || extraSet[predLow] {
-				return fmt.Errorf("%w: safety/prohibition fact %q cannot reside at tier %d (must be tier 0)",
-					ErrLatticeMonotonicityViolation, a.String(), tier)
+				bound = 0
+			}
+			if tier > bound {
+				return fmt.Errorf("%w: safety/prohibition fact %q feeds ban/negated premise active at tier %d and cannot reside at tier %d",
+					ErrLatticeMonotonicityViolation, a.String(), bound, tier)
 			}
 		}
 	}

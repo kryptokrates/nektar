@@ -59,21 +59,25 @@ func TestPhase4UnifiedPolicyDAGAndDeonticProhibition(t *testing.T) {
 		t.Fatalf("expected signed PolicyEdgeCommitment lineage, got %+v", polRec)
 	}
 
-	// 3. Deontic prohibition committed into __ontology__ blocks AuthorizeAction & AuthorizeSell even when PolicyDAG permits!
+	// 3. Retired commercial "sell" action is denied by default; deontic prohibition blocks "disclose" even when PolicyDAG permits!
 	contractor := policy.Principal{Type: "ExternalVendor", ID: "vendor:acme", Level: 50}
 	res := policy.Resource{Type: "Fragment", ID: "sales#1", Level: 10, Shard: "sales", Class: "fact", Distilled: true}
-	decBefore, err := svc.AuthorizeSell(contractor, res, false)
+	decSell, err := svc.AuthorizeSell(contractor, res, false)
+	if err != nil || decSell.Allow {
+		t.Fatalf("expected default PolicyDAG to deny retired AuthorizeSell, got dec=%+v err=%v", decSell, err)
+	}
+	decBefore, err := svc.AuthorizeAction(contractor, "disclose", res)
 	if err != nil || !decBefore.Allow {
-		t.Fatalf("expected AuthorizeSell to allow distilled fragment before deontic prohibition, got dec=%+v err=%v", decBefore, err)
+		t.Fatalf("expected AuthorizeAction(disclose) to allow distilled fragment before deontic prohibition, got dec=%+v err=%v", decBefore, err)
 	}
 	if _, err := svc.CommitOntologyAxioms(ctx, []reasoning.OntologyAxiom{
-		{ID: "no-vendor-sell", Kind: reasoning.AxiomDeonticProhibition, Subject: "ExternalVendor", Object: "sell"},
+		{ID: "no-vendor-disclose", Kind: reasoning.AxiomDeonticProhibition, Subject: "ExternalVendor", Object: "disclose"},
 	}, false); err != nil {
 		t.Fatalf("CommitOntologyAxioms(prohibition): %v", err)
 	}
-	decAfter, err := svc.AuthorizeSell(contractor, res, false)
+	decAfter, err := svc.AuthorizeAction(contractor, "disclose", res)
 	if err != nil || decAfter.Allow {
-		t.Fatalf("expected AuthorizeSell to deny ExternalVendor under deontic prohibition, got dec=%+v err=%v", decAfter, err)
+		t.Fatalf("expected AuthorizeAction(disclose) to deny ExternalVendor under deontic prohibition, got dec=%+v err=%v", decAfter, err)
 	}
 	if len(decAfter.Reasons) == 0 || !strings.Contains(decAfter.Reasons[0], "deontic-ontology-prohibition") {
 		t.Fatalf("expected deontic-ontology-prohibition reason, got %+v", decAfter.Reasons)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/chain"
@@ -87,6 +88,8 @@ func cmdBackupNow(args []string) error {
 		if handled, lErr := tryLiveDaemonBackupNow(ctx, *dataDirFlag, netOverride, *outDir, *keep); handled {
 			return lErr
 		}
+	} else if info, alive := detectDaemon(*dataDirFlag, netOverride); alive && info != nil {
+		return fmt.Errorf("backup create --file/--include-identity requires stopping the running daemon first (`nektar down`) so wallet/nektar.sqlite locks are quiescent (daemon active at %s)", info.URL)
 	}
 
 	rt, err := openRuntime(ctx, netOverride, *dataDirFlag, "")
@@ -197,17 +200,25 @@ func tryLiveDaemonBackupNow(ctx context.Context, dataDirFlag, netOverride, outDi
 func cmdBackupVerify(args []string) error {
 	fs := flag.NewFlagSet("backup verify", flag.ContinueOnError)
 	fileFlag := fs.String("file", "", "Path to .nktbak encrypted archive")
+	dirFlag := fs.String("dir", "", "Directory containing .nktbak encrypted archives (verifies latest archive)")
 	netFlag := fs.String("network", "", "Network override")
 	dataDirFlag := fs.String("data-dir", "", "Data directory holding wallet/identity.json (or BSV Desktop mode)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	targetFile := strings.TrimSpace(*fileFlag)
+	if targetFile == "" && strings.TrimSpace(*dirFlag) != "" {
+		latest, err := findLatestBackupArchiveInDir(strings.TrimSpace(*dirFlag))
+		if err != nil {
+			return err
+		}
+		targetFile = latest
+	}
 	if targetFile == "" && fs.NArg() > 0 {
 		targetFile = strings.TrimSpace(fs.Arg(0))
 	}
 	if targetFile == "" {
-		return errors.New("backup verify requires --file <archive.nktbak>")
+		return errors.New("backup verify requires --file <archive.nktbak> or --dir <backups-dir>")
 	}
 
 	ctx := context.Background()

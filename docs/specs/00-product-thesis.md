@@ -15,7 +15,7 @@ updated: 2026-12-22
 
 ### What That Looks Like on a Tuesday
 
-- **11:00 (`Cursor`):** You fix a flaky auth bug. Nektar saves the verified fix anchored to your auth code's hash and moves an inline `> [!LOCK]` test token straight into your **Locked Vault**.
+- **11:00 (`Cursor`):** You fix a flaky auth bug. Nektar saves the verified fix anchored to your auth code's hash and moves a `> [!LOCK]` paragraph holding client creds straight into your **Locked Vault** (and auto-swaps any forgotten inline API key into a **Secret Door** placeholder).
 - **15:00 (`Claude Code`):** Hits the same package and recalls that fix automatically — or flags it as drifted in `<2 ms` if your auth code changed since 11:00.
 - **03:00 (`Hermes` 24/7):** Reads a poisoned webpage trying to rewrite `soul.md` or run `rm -rf`. Nektar's deterministic **Immune System** blocks the write outside the LLM before anything touches disk.
 
@@ -37,7 +37,7 @@ If you run more than one AI agent — say `Claude Code` or `Cursor` during the d
 1. **Shared Brain (Pillar 1):** Every connected agent reads and writes one encrypted local memory. Before a note is recalled, Nektar checks it against your live files in `<2 ms` and flags anything that went stale.
 2. **Immune System (Pillar 2):** Deterministic rules that run **outside** the LLM decide what may enter that memory. Untrusted webpages, chat DMs, overnight crons, and imported skills cannot overwrite `soul.md` / `MEMORY.md`, contradict locked facts, or read secrets — no matter how convincing the prompt.
 
-**Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV), so nobody, including a compromised agent, can quietly rewrite history later. Your notes never leave your machine, it is free with no wallet, and `--offline` turns it off.
+**Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV) so nobody, including a compromised agent, can quietly rewrite history later. Your notes never leave your machine, it is Hub-sponsored at 0 sats to you (no wallet needed), queues locally when offline, and `--offline` turns it off.
 
 Supporting features, not the headline:
 
@@ -48,7 +48,7 @@ Supporting features, not the headline:
 
 | Access Zone | Who can read it | What belongs here |
 |---|---|---|
-| **`Public`** | Anyone you share with | Reusable Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override them). |
+| **`Public`** | Anyone you share with (stays local until you export/publish) | Reusable Brain-Packs, Proof Cards, and base Immune-System bans (placed at the lowest layer only so higher zones can never bypass them — nothing leaves your machine unless you export or publish it). |
 | **`Working Memory`** | Your connected local agents only | Everyday private notes shared across your agents, on your machine. |
 | **`Locked Vault`** | You only (`> [!LOCK]`) | Passwords, API keys, sensitive passages — hidden from search, blocked from chat bots, redacted on every export. |
 
@@ -72,9 +72,8 @@ Only measurable, reproducible claims belong here.
 | Stale notes are flagged before recall in `<2 ms` | Spec Card `01` (I4), drift check bounded to `2 MiB` per file |
 | Remembering a note costs `~0.47 ms` locally | [`BENCHMARKS.md`](../../BENCHMARKS.md) |
 | Guardrails block red-team command rewrites with a receipt | Red-team cases in `cmd/nektar/gate_cmd_test.go` |
+| Reproducible zero-LLM memory-poisoning & secret-exfiltration corpus blocks 12/12 attacks (`0` false positives) | `nektar eval poison` (`cmd/nektar/eval_cmd.go:55`, `TestEvalPoisonReproducibleSuite`) |
 | Every proof replays offline with one engine (CLI, server, browser) | WASM differential parity tests (Spec Card `02`, I4) |
-
-**Open roadmap (not yet built):** a public, reproducible **memory-poisoning attack eval suite** (working name `nektar eval poison`) so anyone can measure how often an injection gets into agent memory with and without Nektar. Until it ships, do not claim a poisoning block rate.
 
 ## 6. Hard Non-Goals & Anti-Drift Boundaries
 
@@ -101,8 +100,8 @@ Only measurable, reproducible claims belong here.
 | **Domain** | A topic inside a Space (e.g. "billing"). |
 | **Handoff Key** | An expiring key that opens one Space + Domain + Access Zone + date range (internally: `KeyRing`). |
 | **Secret Door** | An API key or token Nektar found in your notes and swapped for a `{{NAME}}` placeholder; the real value stays encrypted on your machine. Locked Vault holds passages *you* mark; Secret Doors catch keys you forgot to mark. |
-| **Timestamping** | The free, default 32-byte fingerprint sent to public Hubs every 20 seconds so history can't be quietly rewritten (`--offline` turns it off). |
-| **Device sync** | Opt-in, end-to-end encrypted sync of your Shared Brain between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
+| **Timestamping** | The free, default 32-byte fingerprint sent to public Hubs 20 seconds after edits so history can't be quietly rewritten (`--offline` / `NEKTAR_OFFLINE=1` turns it off). |
+| **Device sync** | Opt-in, end-to-end encrypted sync of your Law Book rules, facts, and note summaries between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
 | **Law Book** | The signed set of facts and rules the Immune System enforces. |
 | **Proof Card** | A self-contained `.proof.html` file anyone can open offline to check what an agent did. |
 | **Brain-Pack** | A shareable, verifiable bundle of `Public` memory and rules. |

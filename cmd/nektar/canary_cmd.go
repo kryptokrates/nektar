@@ -209,6 +209,9 @@ func cmdSeed(args []string) error {
 	}
 
 	ctx := context.Background()
+	if info, ok := detectDaemon(*dataDirFlag, *netFlag); ok && info != nil {
+		return fmt.Errorf("nektar daemon is already running at %s (pid %d); stop it with `nektar down` before running `nektar ops seed`", info.URL, info.PID)
+	}
 	rt, err := openRuntime(ctx, *netFlag, *dataDirFlag, "")
 	if err != nil {
 		return err

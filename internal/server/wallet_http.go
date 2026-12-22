@@ -60,9 +60,9 @@ func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
 				if txid == "" {
 					continue
 				}
-				cat := "capsule_buy"
+				cat := "oracle_pay"
 				if strings.EqualFold(d.Role, "seller") {
-					cat = "capsule_sell"
+					cat = "oracle_earn"
 				}
 				handle := ""
 				if a.disc != nil && d.CounterpartyPub != "" {

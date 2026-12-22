@@ -23,8 +23,6 @@ var DefaultPolicyDAGRules = []string{
 	`permit(P, "disclose", R) :- requested_action(P, "disclose", R), level_ok(P, R), !forbid(P, "disclose", R).`,
 	`permit(P, "rotate", R) :- requested_action(P, "rotate", R), level_ok(P, R), !forbid(P, "rotate", R).`,
 	`permit(P, "revoke", R) :- requested_action(P, "revoke", R), level_ok(P, R), !forbid(P, "revoke", R).`,
-	`permit(P, "sell", R) :- requested_action(P, "sell", R), level_ok(P, R), resource_distilled(R, "true"), !forbid(P, "sell", R).`,
-	`permit(P, "sell", R) :- requested_action(P, "sell", R), level_ok(P, R), context_attr("allowRawOverride", "true"), !forbid(P, "sell", R).`,
 }
 
 // PolicyRuleInclusion proves one canonical Mangle policy rule belongs to PolicyDAG.RootHex (§14).

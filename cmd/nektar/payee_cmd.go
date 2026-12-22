@@ -110,6 +110,9 @@ func cmdPayee(args []string) error {
 	cmd.App = app
 	cmd.KeyDir = walletDir
 	cmd.Open = func(ctx context.Context) (*payeecmd.Session, error) {
+		if info, ok := detectDaemon(dir, netName); ok && info != nil {
+			return nil, fmt.Errorf("nektar daemon is already running at %s (pid %d); stop it with `nektar down` before running payee mode", info.URL, info.PID)
+		}
 		rt, err := openRuntime(ctx, netName, dir, "")
 		if err != nil {
 			return nil, err

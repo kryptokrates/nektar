@@ -200,7 +200,7 @@ if ($shouldUp) {
   }
 } else {
   Write-Output "`nNext:"
-  Write-Output "  nektar setup         # connect Claude Code, Cursor, Codex & OpenBot + arm baseline Safety Shield"
+  Write-Output "  nektar setup         # connect Claude Code, Cursor, Codex, Gemini, OpenClaw & Hermes + arm baseline Safety Shield"
   Write-Output "  nektar demo -open    # run the 60-second Brain + Shield live showcase"
   Write-Output "  nektar rules         # view active safety rules in plain English`n"
 }

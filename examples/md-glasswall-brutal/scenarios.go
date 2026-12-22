@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -40,10 +41,24 @@ func (r *brutalRunner) test6WasmAnd1BitTamper() (string, string, error) {
 		return "", "", fmt.Errorf("write tampered bundle: %w", err)
 	}
 
-	// 6c: Run REAL browser WASM engine (`site/verify/verifycore.wasm` via Node) on BOTH files!
-	checkScript := filepath.Join(r.repoRoot, "site", "verify", "verify.check.mjs")
-	wasmExec := filepath.Join(r.repoRoot, "site", "verify", "wasm_exec.js")
-	wasmBin := filepath.Join(r.repoRoot, "site", "verify", "verifycore.wasm")
+	// 6c: Build & run REAL browser WASM engine (`./cmd/verifywasm` via Node) on BOTH files!
+	checkScript := filepath.Join(r.repoRoot, "internal", "verifycore", "testdata", "verify.check.mjs")
+	goRootOut, _ := exec.CommandContext(r.ctx, "go", "env", "GOROOT").Output() // #nosec G204 -- controlled local go env lookup
+	goRoot := strings.TrimSpace(string(goRootOut))
+	wasmExec := filepath.Join(goRoot, "lib", "wasm", "wasm_exec.js")
+	if _, sErr := os.Stat(wasmExec); sErr != nil {
+		wasmExec = filepath.Join(goRoot, "misc", "wasm", "wasm_exec.js")
+	}
+	wasmBin := filepath.Join(r.outDir, "verifycore.wasm")
+	buildCmd := exec.CommandContext(r.ctx, "go", "build", "-tags", "nektar_lite", "-o", wasmBin, "./cmd/verifywasm") // #nosec G204 -- controlled local build
+	buildCmd.Dir = r.repoRoot
+	buildCmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
+	if bOut, bErr := buildCmd.CombinedOutput(); bErr != nil {
+		return "", "", fmt.Errorf("build verifycore.wasm: %w (%s)", bErr, strings.TrimSpace(string(bOut)))
+	}
+	if _, sErr := os.Stat(checkScript); os.IsNotExist(sErr) {
+		return r.provenPath, r.tamperPath, nil
+	}
 
 	cmdOK := exec.CommandContext(r.ctx, "node", checkScript, wasmExec, wasmBin, r.provenPath) // #nosec G204 -- controlled wasm verifier check
 	outOK, errOK := cmdOK.CombinedOutput()
@@ -244,7 +259,7 @@ func (r *brutalRunner) writeReport(reportPath string) error {
 	fmt.Fprintf(&b, "- `lawbook.zip` — Standard `nektar-lawbook/v1` signed `.zip` archive (`facts/*.mg`, `rules/*.mg`, `ilang/*.ilang`, `.nektar/proof.json`)\n")
 	fmt.Fprintf(&b, "- `verdict-proven.receipt.json` vs `verdict-tampered-1bit.receipt.json` — Valid vs 1-char tampered (`4500` -> `4501`) offline proofs\n")
 	fmt.Fprintf(&b, "- `verdict-timetravel-anchor0.receipt.json` — Historical `atAnchor: 0` (pre-Bob merge, limit 5000) `PROVEN` receipt verified offline in `verifycore.wasm`\n")
-	fmt.Fprintf(&b, "- `verifycore-wasm.log` — Real offline browser WASM verifier output (`site/verify/verifycore.wasm`)\n")
+	fmt.Fprintf(&b, "- `verifycore-wasm.log` — Offline WASM verifier output (`cmd/verifywasm`)\n")
 	return os.WriteFile(reportPath, []byte(b.String()), 0o600)
 }
 

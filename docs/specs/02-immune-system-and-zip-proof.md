@@ -5,23 +5,23 @@ owner: founder
 updated: 2026-12-22
 ---
 
-# Pillar 2: Agent Immune System & Buyer `.zip` Proofs — Intent & 3am Spec Card
+# Pillar 2: Agent Immune System & Offline Audit Proofs — Intent & 3am Spec Card
 
 ## Goal (Plain-English Why)
 
-Act as the deterministic **Immune System** outside the LLM so untrusted webpages, Telegram/Discord DMs, overnight `Hermes` crons, and imported Brain-Packs can never poison `soul.md` / `MEMORY.md`, introduce logical contradictions, or leak **Locked Vault** secrets — and let any recipient verify exported `.zip` Brain-Packs 100% offline.
+Act as the deterministic **Immune System** outside the LLM so untrusted webpages, Telegram/Discord DMs, overnight `Hermes` crons, and imported notes can never poison `soul.md` / `MEMORY.md`, introduce logical contradictions, or leak **Locked Vault** secrets — and let any auditor or teammate verify offline Law Book audit snapshots 100% locally.
 
 ## Hard Invariants (Must Never Break)
 
 - **I1 — Structured Facts Only (Zero Prose Slop):** `validateLawBookFactInputs` (`internal/judge/lawbook.go:245`) rejects raw unstructured prose; executable memory claims must be typed ground Mangle atoms or canonical `::FACT` / `::BOUNDARY` declarations (human notes stay in non-executable `Annotation`).
-- **I2 — Base-Zone Prohibition Lock:** `ValidateLatticeMonotonicity` (`internal/judge/lawbook.go:249`) anchors hard bans (`forbid`, `revoked`, `retracted_key`, `soul_baseline`, `web_chat_shield`, `overnight_autopilot`) in the base **`Public`** zone (`0`) so **`Working Memory`** (`25`) or **`Locked Vault`** (`80`) rules can never override a base prohibition.
+- **I2 — Base-Zone Prohibition Lock & Default Boot Shield:** `ValidateLatticeMonotonicity` (`internal/judge/lawbook.go:249`) anchors hard bans (`forbid`, `revoked`, `retracted_key`, `soul_baseline`, `web_chat_shield`, `overnight_autopilot`) in the base **`Public`** zone (`0`), and `EnsureBaselineGovernanceImmuneShard` (`internal/judge/governance_baseline.go:42`) arms default `Public`-zone memory-governance bans on daemon startup (`cli_serve.go:398`) paired with `-require-judge-gate` (`companion_autostart.go:57`).
 - **I3 — Atomic Contradiction Rejection:** `commitLawBookUnderLock` (`lawbook.go:299`) and `RebuildLawBookIndex` (`lawbook_export.go:24`) run `reasoning.CheckOntologyConsistency` (`lawbook_write_cache.go:344`, `lawbook_export.go:54`) inside the shard lock + SQLite transaction; any conflict or deontic violation aborts the write cleanly.
 - **I4 — Single-Engine Offline Replay:** `VerifyLawBookZip` (`internal/verifycore/lawbook_zip_verify.go:85`) runs the identical `mangle-go` engine across CLI, server, and browser `verifycore.wasm` (zero SQLite, zero `net/http`, zip-bomb/path-traversal capped).
 
-## Enforced Marketplace Hardening Fixes (Completed 2026-12-22)
+## Enforced Export & Offline Replay Hardening Fixes (Completed 2026-12-22)
 
-- **Fix A — Scoped Export Policy Privacy (`internal/judge/lawbook_export.go`, `internal/verdictstore/store.go`, `internal/judge/hub_packs.go`):** Scoped `KeyRing` exports (`kr != nil`), marketplace listings (`PublishLawBook`), and public Hub starter packs (`PublishDefaultPackToHub`) omit node-global `PolicyDAG` rules entirely (`policies/policy_dag.mg` omitted, `PolicyRoot = ""`, `PolicyRuleCount = 0`). Owner exports (`kr == nil`) filter out rules constrained strictly to other shards via `filterPolicyRulesForShard`.
-- **Fix B — Offline Buyer Monotonicity & Consistency Re-Check (`internal/verifycore/lawbook_zip_verify.go`):** `VerifyLawBookZip` runs `validateLawBookZipSemantics` (`reasoning.ValidateLatticeMonotonicity` + `reasoning.CheckOntologyConsistency`) on every signed `.zip` archive after cheap root/signature/revocation verification so buyers reject non-monotonic or contradictory seller archives offline in both Go and `verifycore.wasm` (`TestVerifyLawBookZipRejectsSignedNonMonotonicAndContradictoryArchives`, `TestWASMDifferentialParity`). *(Note: static `site/verify/` hosting was removed in commit `84e9f855`; WASM parity is enforced directly against `./cmd/verifywasm` via `TestArchVerifyWasmImportGraphFrozen` + `TestWASMDifferentialParity`.)*
+- **Fix A — Scoped Export Policy Privacy (`internal/judge/lawbook_export.go`, `internal/judge/hub_packs.go`):** Scoped `KeyRing` audit exports (`kr != nil`) and public Hub starter packs (`PublishDefaultPackToHub`) omit node-global `PolicyDAG` rules entirely (`policies/policy_dag.mg` omitted, `PolicyRoot = ""`, `PolicyRuleCount = 0`). Owner exports (`kr == nil`) filter out rules constrained strictly to other shards via `filterPolicyRulesForShard`.
+- **Fix B — Offline Monotonicity & Consistency Re-Check (`internal/verifycore/lawbook_zip_verify.go`):** `VerifyLawBookZip` runs `validateLawBookZipSemantics` (`reasoning.ValidateLatticeMonotonicity` + `reasoning.CheckOntologyConsistency`) on every signed `.zip` audit snapshot after cheap root/signature/revocation verification so recipients reject non-monotonic or contradictory archives offline in both Go and `verifycore.wasm` (`TestVerifyLawBookZipRejectsSignedNonMonotonicAndContradictoryArchives`, `TestWASMDifferentialParity`). *(Note: static `site/verify/` hosting was removed in commit `84e9f855`; WASM parity is enforced directly against `./cmd/verifywasm` via `TestArchVerifyWasmImportGraphFrozen` + `TestWASMDifferentialParity`.)*
 
 ## Execution Spine
 

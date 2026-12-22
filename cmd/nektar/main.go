@@ -36,7 +36,7 @@ func syncBuildVersion() {
 	if Version != "" && Version != "dev" {
 		buildinfo.Version = Version
 	} else if buildinfo.Version == "" || buildinfo.Version == "1.0.0" {
-		buildinfo.Version = "1.2.2"
+		buildinfo.Version = "1.2.4"
 	}
 	Version = buildinfo.CleanVersion()
 }
@@ -230,7 +230,7 @@ Spend Vaults, Covenants, Sync, Store & Infrastructure:
   ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
   materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments (-at commit, -unseal)
   automaton   Drive decoupled L1 Rúnar NektarAutomaton covenants: deploy | step | halt | get
-  store       Brain-Pack & Live Oracle Exchange (DisclosureSale + BRC-105): catalog | publish | order | complete
+  store       Live BRC-105 Oracle Config & 3-Payer Anti-Poisoning Pool: config | list | submit | endorse | evaluate
   trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status

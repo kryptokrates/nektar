@@ -137,6 +137,9 @@ func ensureMemoryCompanionDaemon(ctx context.Context, selfExe string, info *serv
 	_ = core.HardenSecretFileACL(logPath)
 
 	args := []string{"serve", "-addr", addr, "-judge-url", strings.TrimRight(info.URL, "/")}
+	if strings.TrimSpace(os.Getenv("NEKTAR_NO_JUDGE_GATE")) != "1" {
+		args = append(args, "-require-judge-gate")
+	}
 	if core.NormalizeNetwork(info.Network) == "testnet" {
 		args = append(args, "-testnet")
 	}

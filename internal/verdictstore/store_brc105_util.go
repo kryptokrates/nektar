@@ -5,25 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
-	"sync"
 
 	"github.com/lightwebinc/bcommon/guard"
 )
-
-func (s *Store) lockOrder(orderID string) func() {
-	s.orderMu.Lock()
-	if s.orderLocks == nil {
-		s.orderLocks = make(map[string]*sync.Mutex)
-	}
-	mu, ok := s.orderLocks[orderID]
-	if !ok {
-		mu = &sync.Mutex{}
-		s.orderLocks[orderID] = mu
-	}
-	s.orderMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
-}
 
 func (s *Store) acquireBRC105TxLock(txID string) func() {
 	if txID == "" {

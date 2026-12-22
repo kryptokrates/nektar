@@ -1,6 +1,6 @@
 # Nektar — Shared Brain & Immune System for All Your AI Agents (+ BSV Brain-Pack Exchange)
 
-> One shared, drift-free Brain and hard Immune System underneath **Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini**, and zero-plugin **Obsidian** — plus a poison-proof BSV exchange to hand off scoped memory, serve live pay-per-answer oracles (zero `.zip` piracy), or sell atomic `.zip` Brain-Packs. Free to start with zero wallet setup.
+> One shared, drift-free Brain and hard Immune System underneath **Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini**, and zero-plugin **Obsidian** — plus a piracy-free BSV exchange to hand off scoped memory, serve live pay-per-answer oracles (zero `.zip` piracy), and curate 3-payer anti-poisoning community pools. Free to start with zero wallet setup.
 
 ## Three Plain-English Access Zones
 

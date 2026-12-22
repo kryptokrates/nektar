@@ -239,7 +239,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 	}
 	opOnly := []ToolSpec{
 		{Name: "security", Profile: "operator", Description: "Manage BRC-369 Borg encryption groups, CLKA clearances, lattice epoch rotation, and PolicyDAG authorization."},
-		{Name: "store", Profile: "operator", Description: "Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-369 + BRC-105)."},
+		{Name: "store", Profile: "operator", Description: "Live Pay-Per-Answer BRC-105 Oracle Config & 3-Payer Anti-Poisoning Community Markdown Pool."},
 	}
 	switch tb.profile {
 	case "strict-readonly", "readonly", "verify-only":

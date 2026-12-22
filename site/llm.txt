@@ -10,7 +10,7 @@
 >    2. **Run the 60-second Brain + Immune System demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
 >    3. **Arm Immune-System packs (`nektar protect` / `nektar rules`)** — Protect `soul.md` / `MEMORY.md` from prompt injection (`--web-shield`, `--autopilot`), block `rm -rf`, force-push, and `.env`/`~/.ssh` leaks, and inspect rules in plain English.
 >    4. **Share, adopt, or verify a secret-safe Proof Card or Brain-Pack (`nektar share -open` / `nektar verify`)** — Preview what stays in **Working Memory** / **Locked Vault** vs. **Public** (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card, `.receipt.json`, or `.zip` Brain-Pack offline.
->    5. **Hand off scoped memory or monetize Brain-Packs on BSV** — Issue time-bounded Handoff Keys (`nektar clearance`), publish live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` piracy), or exchange `.zip` snapshots via atomic `DisclosureSale` escrow (`nektar store`).
+>    5. **Hand off scoped memory or monetize Live Oracles on BSV** — Issue time-bounded Handoff Keys (`nektar clearance`), publish live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` piracy), or curate 3-payer anti-poisoning community Markdown pools (`nektar store`).
 >    6. **Check health, write custom Mangle rules, or host a Hub** — Run diagnostics (`nektar doctor`), commit custom Immune-System rules (`nektar assert` / `nektar rule` / `nektar adjudicate`), or deploy your own Hub.
 >
 >    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
@@ -187,7 +187,7 @@ Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exa
 ## 4. Complete CLI, MCP, REST & Environment Reference
 
 ### Local Ports & Profiles (100% Headless)
-- `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--offline` / `--network memory` (100% offline). Optional commercial Law Book / paid verdict CLI: `nektar store catalog|publish|order|complete`.
+- `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--offline` / `--network memory` (100% offline). Live BRC-105 oracle & anti-poisoning pool CLI: `nektar store config|list|submit|endorse|evaluate`.
 - `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Both `nektar` and `nektar-memory` are headless JSON & MCP daemons (`GET /` returns a `"mode": "headless"` JSON descriptor).
 
 ### MCP Tools — Rule Engine (`nektar`, `:18420/mcp` or stdio)
@@ -250,4 +250,4 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 - **Free timestamping** -> 0-sat `BRC-104` Sponsored Notarization (`POST /v1/notarize/root`, 32-byte root only) with automatic multi-hub failover and post-mining BUMP settlement upgrade (`UpgradeHubProofBEEF`).
 - **Offline checker** -> Single canonical `mangle-go` + SPV engine in `internal/verifycore`, compiled identically into CLI and server (zero SQLite).
 - **Safe output compiler** -> `internal/render` zero-reflect Output-as-a-Compiler with hash-committed templates and strict negation/numeric injection guards.
-- **On-chain covenants & BSV Exchange** -> Rúnar Bitcoin Script covenants (`NektarAnchor`, `NektarRelayBounty`, `DisclosureSale`, frozen `NektarAutomaton`), `BRC-369` + `BRC-105` HTTP 402 Brain-Pack & Live Oracle Exchange (scoped `KeyRing` exports omit node-global `PolicyDAG` rules; `VerifyLawBookZip` enforces monotonicity & consistency offline), `NKTBAK02` AES-256-GCM backups, and RFC 6962 **Locked Vault** `blogs`.
+- **On-chain covenants & BSV Exchange** -> Rúnar Bitcoin Script covenants (`NektarAnchor`, `NektarRelayBounty`, frozen `NektarAutomaton`), `BRC-105` HTTP 402 Live Pay-Per-Answer Oracles & 3-Payer Anti-Poisoning Community Pools (scoped `KeyRing` audit exports omit node-global `PolicyDAG` rules; `VerifyLawBookZip` enforces monotonicity & consistency offline), `NKTBAK02` AES-256-GCM backups, and RFC 6962 **Locked Vault** `blogs`.

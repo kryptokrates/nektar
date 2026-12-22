@@ -53,6 +53,9 @@ func startMemoryCompanionAuto(parentCtx context.Context, opts serveOptions, netN
 
 	childCtx, cancel := context.WithCancel(parentCtx)
 	args := []string{"serve", "-addr", memAddr, "-judge-url", judgeURL}
+	if strings.TrimSpace(os.Getenv("NEKTAR_NO_JUDGE_GATE")) != "1" {
+		args = append(args, "-require-judge-gate")
+	}
 	if normNet == "testnet" {
 		args = append(args, "--testnet")
 	}

@@ -167,17 +167,15 @@ type MCPVerifyJudgeInput struct {
 }
 
 type MCPStoreInput struct {
-	Action        string `json:"action" jsonschema:"config|catalog|publish|order|complete"`
-	Ledger        string `json:"ledger,omitempty" jsonschema:"Shard/ledger to publish"`
-	Shard         string `json:"shard,omitempty" jsonschema:"Alias for ledger"`
-	Title         string `json:"title,omitempty" jsonschema:"Law Book listing title"`
-	Description   string `json:"description,omitempty" jsonschema:"Law Book listing description"`
-	PriceSats     uint64 `json:"priceSats,omitempty" jsonschema:"Price in satoshis"`
-	ListingID     string `json:"listingId,omitempty" jsonschema:"Listing ID for action=order"`
-	BuyerPubHex   string `json:"buyerPubHex,omitempty" jsonschema:"Buyer compressed secp256k1 pubkey hex"`
-	OrderID       string `json:"orderId,omitempty" jsonschema:"Order ID for action=complete"`
-	SettlementRef string `json:"settlementRef,omitempty" jsonschema:"64-hex BSV txid settlement reference"`
-	CheckoutToken string `json:"checkoutToken,omitempty" jsonschema:"Verified enterprise fiat checkout token"`
+	Action         string `json:"action" jsonschema:"config|pool_list|pool_submit|pool_endorse|pool_evaluate"`
+	SubmissionID   string `json:"submissionId,omitempty" jsonschema:"Community pool submission ID"`
+	Title          string `json:"title,omitempty" jsonschema:"Community Markdown note title"`
+	AuthorPubHex   string `json:"authorPubHex,omitempty" jsonschema:"Author compressed secp256k1 pubkey hex"`
+	Markdown       string `json:"markdown,omitempty" jsonschema:"Community Markdown content for quarantine"`
+	PayerPubHex    string `json:"payerPubHex,omitempty" jsonschema:"Endorsing payer compressed secp256k1 pubkey hex"`
+	PayerSigHex    string `json:"payerSigHex,omitempty" jsonschema:"Endorsing payer signature hex"`
+	PaymentBeefHex string `json:"paymentBeefHex,omitempty" jsonschema:"Settled SPV AtomicBEEF endorsement payment hex"`
+	AgentID        string `json:"agentId,omitempty" jsonschema:"Agent ID for pool_evaluate"`
 }
 
 func isNonOperatorCaller(auth CallerAuth) bool {

@@ -503,15 +503,3 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 		_, _ = fmt.Fprintf(w, `{"error":"payment_required","protocol":"BRC-105","satoshisRequired":%d,"queryCount":%d}`, requiredSats, queryCount)
 	})
 }
-
-func (s *Store) loadListingsLocked() []LawBookListing {
-	var out []LawBookListing
-	_, _ = s.mem.DB().GetJSON("verdictstore:listings", &out)
-	return out
-}
-
-func (s *Store) loadOrdersLocked() []LawBookOrder {
-	var out []LawBookOrder
-	_, _ = s.mem.DB().GetJSON("verdictstore:orders", &out)
-	return out
-}

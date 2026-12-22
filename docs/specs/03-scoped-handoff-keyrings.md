@@ -9,7 +9,7 @@ updated: 2026-12-22
 
 ## Goal (Plain-English Why)
 
-Let an agent owner or team hand off, audit, or sell **one exact slice of an Agent Brain** — bounded by **Space**, **Access Zone (`Public` vs `Working Memory`, never `Locked Vault`)**, **Domain**, and **Time Window (`MinEpoch..MaxEpoch`)** — using pure cryptography so the recipient never touches the master key and cannot read past or future epochs.
+Let an agent owner or team hand off or audit **one exact slice of an Agent Brain** — bounded by **Space**, **Access Zone (`Public` vs `Working Memory`, never `Locked Vault`)**, **Domain**, and **Time Window (`MinEpoch..MaxEpoch`)** — using pure cryptography so the teammate or contractor never touches the master key and cannot read past or future epochs.
 
 ## Hard Invariants (Must Never Break)
 
@@ -20,14 +20,14 @@ Let an agent owner or team hand off, audit, or sell **one exact slice of an Agen
 
 ## Silent Trade-Offs ("Why Not X?")
 
-- **Chose GGM Binary Interval Trees over Per-Note Re-Encryption:** Re-encrypting 50,000 agent memories every time a contractor leaves or a Brain-Pack is sold would stall local SQLite; depth-64 GGM covers any `[MinEpoch, MaxEpoch]` range in at most ~128 32-byte seeds (`~4 KB`).
-- **Owner Write Gate vs. External Keyless Read:** Only local owner write-time consistency checks call `OpenFragmentGGMForOwner` (`keyring.go:190`); every external query, share, or buyer export runs strictly through keyless `KeyRing` session opening.
+- **Chose GGM Binary Interval Trees over Per-Note Re-Encryption:** Re-encrypting 50,000 agent memories every time a contractor leaves would stall local SQLite; depth-64 GGM covers any `[MinEpoch, MaxEpoch]` range in at most ~128 32-byte seeds (`~4 KB`).
+- **Owner Write Gate vs. External Keyless Read:** Only local owner write-time consistency checks call `OpenFragmentGGMForOwner` (`keyring.go:190`); every external query, continuity handoff, or offline audit replay runs strictly through keyless `KeyRing` session opening.
 
 ## Execution Spine
 
 1. **Seal on Write:** `Manager.SealFragmentGGM` (`nektar-core/lattice/keyring.go:141`) derives `(AccessZone, Epoch)` + `(Domain, Epoch)` keys from `shardMaster` and seals ciphertext (`SchemeV4GGM`).
 2. **Mint Scoped Handoff Key:** `Manager.IssueKeyRing` (`keyring.go:308`) -> `buildClearanceGrant` (`:230`) computes `CoverGGMEpochInterval` seeds for only the allowed zones (e.g. `Public` + `Working Memory`, omitting `Locked Vault`) and `[MinEpoch..MaxEpoch]`, commits secret-free `ClearanceRoot`, and signs with the node authority key.
-3. **Keyless Open / Replay:** Recipient or buyer passes `KeyRing` into `ExportLawBookZip` or `EvaluateLawBookWithKeyRing`; records outside `[MinEpoch..MaxEpoch]` or in `Locked Vault` stay cryptographically opaque.
+3. **Keyless Open / Replay Across Both Memory Spaces & LawBooks:** Teammate or auditor passes `KeyRing` into `App.ExportScopedBrainZip` (`nektar-memory/internal/service/keyring_brain_zip.go:219`, verified offline by `VerifyScopedBrainZip` at `:289`), `ExportLawBookZip` (`nektar/internal/judge/lawbook_export.go:120`), or `EvaluateLawBookWithKeyRing`; records outside `[MinEpoch..MaxEpoch]` or in `Locked Vault` stay cryptographically opaque.
 
 ## 3am Incident Runbook
 

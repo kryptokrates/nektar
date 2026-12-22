@@ -13,10 +13,11 @@ Capture institutional and operational memory as encrypted, reversible Git-DAG fr
 
 ## Hard Invariants (Must Never Break)
 
-- **I1 — Write-Time Boundary Gate:** `App.Remember` (`nektar-memory/internal/service/app.go:407`, `brain_provenance.go:172`, `checkPathlessWriteGovernance` in `memory_verify.go:34`) — reached by MCP/HTTP/CLI, `ImportSource` (`app.go:777`), and `InProcessBackend.RememberNote` hooks — rejects any write that violates `soul/soul.md` `::BOUNDARY` rules, replays a stale `handoff_seq`, or forges `@OWNER` provenance.
+- **I1 — Write-Time Boundary & Untrusted-Channel Gate:** `App.Remember` (`nektar-memory/internal/service/app.go:408`) runs `enforceUntrustedChannelShield` (`judge_autosync.go:92`), `checkAndNormalizeBrainWrite` (`brain_provenance.go:172`), `checkPathlessWriteGovernance` (`memory_verify.go:34`), and default-armed `Judge.CheckPolicyGate` (`app.go:432`) — armed on autostart by `startMemoryCompanionAuto` (`cmd/nektar/companion_autostart.go:20`) — rejecting untrusted `web`/`telegram`/`discord`/`cron`/`import` writes to `soul/*`/`AGENTS.md`, prompt-injection overrides, stale `handoff_seq`, or forged `@OWNER` provenance.
 - **I2 — Locked Vault `[!LOCK]` Secret Isolation:** `siphonInlineLocksOnRemember` (`nektar-memory/internal/service/remember_lock_siphon.go:91`) extracts every `> [!LOCK]` / `[LOCK]` span, commits it separately in the **Locked Vault** (wire tier `80`, `len(Ciphertext) > 0` verified), and replaces it in the **Working Memory** note (wire tier `25`) with a `{{NEKTAR_LOCK:...}}` token — zero plaintext secrets rest in **Working Memory** or enter SQLite FTS5.
 - **I3 — Lossless Invertible Revisions:** Every revision commits a byte-exact `DeltaPatch` (`Equal` / `Delete` / `Insert` + `OldSHA256` + `NewSHA256` in `nektar-core/memrepo/delta.go:75`), forming an exact bijection for forward/backward audit replay.
-- **I4 — Bounded `<2 ms` Recall Freshness:** `EvaluateNoteFreshness` (`nektar-memory/internal/memindex/freshness.go:301`) caps inspected workspace files at `2 MiB` (`maxFreshnessFileLen`) and prevents path traversal outside `repoRoot` (`safeResolveRepoFile`).
+- **I4 — Bounded `<2 ms` Zero-Config Recall Freshness:** `EvaluateNoteFreshness` (`nektar-memory/internal/memindex/freshness.go:301`) caps inspected workspace files at `2 MiB` (`maxFreshnessFileLen`), prevents path traversal outside `repoRoot`, and auto-binds `repoRoot` (`codegraph.go:281`) even on default `"personal"` pure-MCP writes.
+- **I5 — Automatic Glass-Wall Bridge (`Remember` → `LawBook`):** `autoSyncRememberedNoteToJudge` (`nektar-memory/internal/service/judge_autosync.go:137`) automatically mirrors `Public` (`0`) and `Working Memory` (`25`) provenance atoms and `::FACT`/`::RULE`/`::BOUNDARY` declarations into `nektar` while **never** transmitting `Locked Vault` (`80`) notes.
 
 ## Silent Trade-Offs & Open Product Forks
 
@@ -25,7 +26,7 @@ Capture institutional and operational memory as encrypted, reversible Git-DAG fr
 
 ## Execution Spine
 
-1. **Save Entry:** `App.Remember` (`nektar-memory/internal/service/app.go:399`) resolves clearance level and validates `soul.md` boundaries (+ optional `Judge.CheckPolicyGate` on `:18420`).
+1. **Save Entry:** `App.Remember` (`nektar-memory/internal/service/app.go:408`) resolves clearance level and validates `soul.md` boundaries (+ optional `Judge.CheckPolicyGate` on `:18420`).
 2. **Secret Siphon:** `siphonInlineLocksOnRemember` (`remember_lock_siphon.go:91`) moves secrets into the **Locked Vault** and rewrites **Working Memory** placeholders.
 3. **Fragment + Anchor Commit:** `Engine.Remember` persists ciphertext + Git-DAG delta (`memrepo/delta.go:75`); `AfterRemember` (`app.go:152`) populates FTS5 and `memory_code_anchors` (normalized `\n` file SHA-256 + symbols).
 4. **Recall & Drift Check:** `App.Recall` (`app.go:288`) runs FTS5 `<1 ms` candidate lookup, decrypts matching fragments, and runs `EvaluateNoteFreshness` (`freshness.go:301`) to label/filter `STALE` or `DRIFTED` notes.

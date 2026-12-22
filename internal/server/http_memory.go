@@ -77,12 +77,12 @@ func (a *App) handlePublicCard(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>Nektar Agent Card</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Nektar">
-<meta property="og:title" content="Nektar — Robot Judge &amp; Agent Safety Governor">
+<meta property="og:title" content="Nektar — Shared Agent Brain &amp; Immune System">
 <meta property="og:description" content="%v checkable receipts · %v sats on BSV %s — Deterministic Mangle Datalog verdicts &amp; offline SPV proofs.">
 <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@nektardotrun">
-<meta name="twitter:title" content="Nektar — Robot Judge &amp; Agent Safety Governor">
+<meta name="twitter:title" content="Nektar — Shared Agent Brain &amp; Immune System">
 <meta name="twitter:description" content="%v checkable receipts · %v sats on BSV %s — Deterministic Mangle Datalog verdicts &amp; offline SPV proofs.">
 <meta name="twitter:image" content="https://nektar.run/og-card.jpg?v=3">
 <script>(function(){try{var p=localStorage.getItem('nektar.theme');var r=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=r;}catch(e){}})();</script>
@@ -93,8 +93,8 @@ body{font-family:system-ui,sans-serif;max-width:680px;margin:2rem auto;padding:1
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.5rem;margin-bottom:1rem}
 h1{color:var(--amber);margin:0 0 .4rem}.sub{color:var(--mut);margin-top:0}code{color:var(--amber);word-break:break-all}a{color:var(--amber)}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.75rem;overflow-x:auto;font-size:.82rem}</style></head><body>
-<div class="card"><h1>Nektar Robot Judge</h1>
-<p class="sub">Deterministic proof-carrying Mangle Datalog adjudication, 2-of-2 BSV Spend Vaults &amp; offline SPV proofs.</p>
+<div class="card"><h1>Nektar Shared Agent Brain &amp; Immune System</h1>
+<p class="sub">Deterministic proof-carrying Mangle Datalog Immune System, drift-checked Agent Memory &amp; Live BSV Oracles.</p>
 <p><strong>Identity:</strong> <code>%s</code></p>
 <p><strong>Network:</strong> %s · <a href="/.well-known/nektar">Discovery JSON ↗</a></p>
 <p><strong>Checkable Receipts:</strong> %v · <strong>Earned:</strong> %v sats</p>

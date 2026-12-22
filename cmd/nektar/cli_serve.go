@@ -394,6 +394,9 @@ func runServeServer(ctx context.Context, st serveRunState) error {
 	}
 	defer app.Close()
 
+	if strings.TrimSpace(os.Getenv("NEKTAR_NO_BASELINE_SHIELD")) != "1" {
+		_ = st.rt.mem.EnsureBaselineGovernanceImmuneShard(ctx)
+	}
 	defer attachLocalAnchorFlusher(ctx, st.rt)()
 	wireChainCallbacks(ctx, st.rt, st.hubNode)
 

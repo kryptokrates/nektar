@@ -551,41 +551,27 @@ func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error)
 	switch strings.ToLower(strings.TrimSpace(in.Action)) {
 	case "", "config":
 		return tb.verdictStore.ConfigSnapshot(), nil
-	case "catalog":
-		items, err := tb.verdictStore.ListCatalog()
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"count": len(items), "listings": items}, nil
-	case "publish":
-		return tb.verdictStore.PublishLawBook(ctx, verdictstore.PublishLawBookInput{
-			Shard:       resolveMCPLedger(in.Ledger, in.Shard),
-			Title:       in.Title,
-			Description: in.Description,
-			PriceSats:   in.PriceSats,
+	case "pool_list":
+		subs := tb.verdictStore.ListCommunityNotes()
+		return map[string]any{"count": len(subs), "submissions": subs}, nil
+	case "pool_submit":
+		return tb.verdictStore.SubmitCommunityNote(ctx, verdictstore.SubmitPoolNoteInput{
+			ID:           in.SubmissionID,
+			Title:        in.Title,
+			AuthorPubHex: in.AuthorPubHex,
+			Markdown:     in.Markdown,
 		})
-	case "order":
-		return tb.verdictStore.CreateOrder(ctx, verdictstore.CreateOrderInput{
-			ListingID:   in.ListingID,
-			BuyerPubHex: in.BuyerPubHex,
+	case "pool_endorse":
+		return tb.verdictStore.EndorseCommunityNoteWithBSV(ctx, verdictstore.EndorsePoolNoteInput{
+			SubmissionID:   in.SubmissionID,
+			PayerPubHex:    in.PayerPubHex,
+			PayerSigHex:    in.PayerSigHex,
+			PaymentBeefHex: in.PaymentBeefHex,
 		})
-	case "complete":
-		res, err := tb.verdictStore.CompleteOrderAndUnlock(ctx, verdictstore.CompleteOrderInput{
-			OrderID:       in.OrderID,
-			SettlementRef: in.SettlementRef,
-			CheckoutToken: in.CheckoutToken,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"order":          res.Order,
-			"releasedKeyHex": res.ReleasedKeyHex,
-			"verified":       res.Verified,
-			"zipBase64":      base64.StdEncoding.EncodeToString(res.ZipBytes),
-		}, nil
+	case "pool_evaluate":
+		return tb.verdictStore.EvaluateAndPromoteCommunityNote(ctx, in.AgentID, in.SubmissionID)
 	default:
-		return nil, fmt.Errorf("unsupported store action %q (expected config|catalog|publish|order|complete)", in.Action)
+		return nil, fmt.Errorf("unsupported store action %q (expected config|pool_list|pool_submit|pool_endorse|pool_evaluate)", in.Action)
 	}
 }
 

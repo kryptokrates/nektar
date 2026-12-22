@@ -16,7 +16,6 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"github.com/kryptokrates/nektar/internal/render"
-	"github.com/kryptokrates/nektar/internal/verdictstore"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -266,41 +265,16 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 		t.Fatalf("HaltAutomaton L1 failed: rec=%+v err=%v", autoHalted, err)
 	}
 
-	// 9. Real L1 DisclosureSale fair exchange + SPV BRC-105 + ls_nektar overlay carrier publication!
-	vs, err := verdictstore.New(svc, verdictstore.Config{VerdictPriceSats: 40})
-	if err != nil {
-		t.Fatal(err)
+	// 9. Offline KeyRing-scoped Law Book .zip audit replay + ls_nektar overlay carrier publication!
+	zipBytes, man, err := svc.ExportLawBookZip(ctx, "treasury", krRestored)
+	if err != nil || man == nil {
+		t.Fatalf("ExportLawBookZip: man=%+v err=%v", man, err)
 	}
-	listing, err := vs.PublishLawBook(ctx, verdictstore.PublishLawBookInput{
-		Shard:     "treasury",
-		Title:     "Suite 5 Treasury Law Book",
-		PriceSats: 600,
-		KeyRing:   krRestored,
-	})
-	if err != nil || listing.SellerHandle != fp.Handle {
-		t.Fatalf("PublishLawBook: listing=%+v err=%v", listing, err)
+	verifiedZip, err := verifycore.VerifyLawBookZip(zipBytes, man.IssuerPub)
+	if err != nil || !verifiedZip.OK || !verifiedZip.HandleVerified {
+		t.Fatalf("VerifyLawBookZip failed: %+v err=%v", verifiedZip, err)
 	}
-	buyerPriv, _ := ec.NewPrivateKey()
-	order, err := vs.CreateOrder(ctx, verdictstore.CreateOrderInput{
-		ListingID:   listing.ID,
-		BuyerPubHex: hex.EncodeToString(buyerPriv.PubKey().Compressed()),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	funded, err := vs.FundOrderEscrow(ctx, order.OrderID)
-	if err != nil {
-		t.Fatalf("FundOrderEscrow: %v", err)
-	}
-	unlocked, err := vs.CompleteOrderAndUnlock(ctx, verdictstore.CompleteOrderInput{
-		OrderID:       order.OrderID,
-		EscrowBeefHex: funded.EscrowBeefHex,
-		EscrowVout:    funded.EscrowVout,
-	})
-	if err != nil || unlocked.BuyTxID == "" || !unlocked.Verified.OK || !unlocked.Verified.HandleVerified {
-		t.Fatalf("CompleteOrderAndUnlock L1 DisclosureSale failed: %+v err=%v", unlocked, err)
-	}
-	replayZip, err := verifycore.ReplayQueryAgainstLawBookZip(unlocked.ZipBytes, `payout_cleared("agent-1")`, listing.SellerPub)
+	replayZip, err := verifycore.ReplayQueryAgainstLawBookZip(zipBytes, `payout_cleared("agent-1")`, man.IssuerPub)
 	if err != nil || !strings.EqualFold(replayZip.Verdict, "PROVEN") {
 		t.Fatalf("ReplayQueryAgainstLawBookZip failed: %+v err=%v", replayZip, err)
 	}

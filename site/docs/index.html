@@ -116,7 +116,7 @@
 
         <h1>Nektar Help</h1>
         <p>
-          Nektar is the shared <strong>Brain &amp; Immune System</strong> underneath all your AI agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian) — plus a poison-proof BSV exchange to hand off scoped memory, serve live pay-per-answer oracles, or sell verified <code>.zip</code> Brain-Packs.
+          Nektar is the shared <strong>Brain &amp; Immune System</strong> underneath all your AI agents (Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian) — plus a piracy-free BSV exchange to hand off scoped memory, serve live pay-per-answer oracles, and curate 3-payer anti-poisoning community pools.
         </p>
         <p>
           Everything runs locally as two small headless command-line tools. There is no web dashboard, no cloud database, and no wallet setup required to start.
@@ -335,9 +335,9 @@ nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allo
             <button type="button" class="copy-mini" data-copy="nektar gate -client hermes -mode strict">Copy</button>
           </div>
 
-          <h3 id="spend-vaults">Share, hand off, and monetize Brain-Packs (BSV)</h3>
+          <h3 id="spend-vaults">Hand off scoped memory and monetize Live Oracles (BSV)</h3>
           <p>
-            Once your brain is rule-gated and poison-proof, you can hand a scoped slice to a teammate or contractor using expiring Handoff Keys (<code>nektar clearance</code>, choosing <strong>Public</strong> / <strong>Working Memory</strong> and a time window with zero master-key exposure), keep a specialist brain private behind live pay-per-answer HTTP 402 oracles (zero <code>.zip</code> piracy), or sell full <code>.zip</code> Brain-Packs via atomic on-chain <code>DisclosureSale</code> escrow (<code>nektar store</code>). Optional legacy 2-of-2 Spend Vault commands (<code>nektar vault</code>) remain available for existing setups.
+            Once your brain is rule-gated and poison-proof, you can hand a scoped slice to a teammate or contractor using expiring Handoff Keys (<code>nektar clearance</code>, choosing <strong>Public</strong> / <strong>Working Memory</strong> and a time window with zero master-key exposure), keep a specialist brain private behind live pay-per-answer HTTP 402 oracles (zero <code>.zip</code> piracy), or curate 3-payer anti-poisoning community Markdown pools (<code>nektar store</code>). Optional legacy 2-of-2 Spend Vault commands (<code>nektar vault</code>) remain available for existing setups.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar clearance -shard finance -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json
@@ -455,7 +455,7 @@ nektar doctor --mainnet --hub</pre>
               <tr><td><strong>Access Zones</strong></td><td><code>Public</code> (<code>0</code>) · <code>Working Memory</code> (<code>25</code>) · <code>Locked Vault</code> (<code>80</code>)</td><td>Plain-English privacy zones separating shareable Brain-Packs &amp; base bans, private local-agent notes, and <code>&gt; [!LOCK]</code> secrets.</td></tr>
               <tr><td><strong>Receipt</strong></td><td><code>.receipt.json</code>, <code>nektarr1.*</code></td><td>Self-contained proof showing which facts and rules produced a verdict, checkable offline.</td></tr>
               <tr><td><strong>Scoped Handoff Key</strong></td><td><code>CLKA v3 KeyRing</code></td><td>Time- and zone-bounded binary key bundle letting someone unlock only one approved slice of a brain with zero master-key exposure.</td></tr>
-              <tr><td><strong>Live Oracle &amp; Brain-Pack</strong></td><td><code>BRC-105</code> HTTP 402 · <code>DisclosureSale</code></td><td>Monetize private rule-gated answers per query (zero <code>.zip</code> piracy) or sell verified <code>.zip</code> archives via atomic on-chain key-reveal escrow.</td></tr>
+              <tr><td><strong>Live Oracle &amp; Community Pool</strong></td><td><code>BRC-105</code> HTTP 402 · 3-Payer Quarantine</td><td>Monetize private rule-gated answers per query (zero <code>.zip</code> piracy) and require <code>&gt;= 3</code> paying BSV wallets + base-zone scans before promoting community Markdown.</td></tr>
               <tr><td><strong>Tool gate</strong></td><td><code>nektar gate</code> (<code>PreToolUse</code>)</td><td>Fail-closed check that evaluates every AI shell, file, or HTTP action against your Immune-System rules before execution.</td></tr>
               <tr><td><strong>Spend vault (frozen)</strong></td><td>2-of-2 Spend Vault (<code>BRC-181</code>, <code>BRC-326</code>)</td><td>Optional frozen crypto-banking module kept for existing setups; not required for Brain/Immune System/Exchange use.</td></tr>
               <tr><td><strong>Secret door</strong></td><td><code>bsecret://</code>, <code>borg</code></td><td>Encrypted credential store that unlocks a secret in memory only when your signed task handoff permits it.</td></tr>

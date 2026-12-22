@@ -343,69 +343,6 @@ func (a *App) handleVerdictStoreConfig(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, a.verdictStore.ConfigSnapshot())
 }
 
-func (a *App) handleVerdictStoreCatalog(w http.ResponseWriter, _ *http.Request) {
-	if a.verdictStore == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"count": 0, "listings": []any{}})
-		return
-	}
-	items, err := a.verdictStore.ListCatalog()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "listings": items})
-}
-
-func (a *App) handleVerdictStorePublish(w http.ResponseWriter, r *http.Request) {
-	if a.verdictStore == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
-		return
-	}
-	var in verdictstore.PublishLawBookInput
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	listing, err := a.verdictStore.PublishLawBook(r.Context(), in)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, listing)
-}
-
-func (a *App) handleVerdictStoreCreateOrder(w http.ResponseWriter, r *http.Request) {
-	if a.verdictStore == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
-		return
-	}
-	var in verdictstore.CreateOrderInput
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	order, err := a.verdictStore.CreateOrder(r.Context(), in)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, order)
-}
-
-func (a *App) handleVerdictStoreFundOrder(w http.ResponseWriter, r *http.Request) {
-	if a.verdictStore == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
-		return
-	}
-	orderID := strings.TrimSpace(r.PathValue("id"))
-	order, err := a.verdictStore.FundOrderEscrow(r.Context(), orderID)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, order)
-}
-
 func (a *App) handleSealKeyRing(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		KeyRing         *lattice.KeyRing `json:"keyRing"`
@@ -575,32 +512,6 @@ func (a *App) handleLawBookPublishOverlay(w http.ResponseWriter, r *http.Request
 		"release": rel,
 		"topic":   topic,
 		"beefHex": hex.EncodeToString(beef),
-	})
-}
-
-func (a *App) handleVerdictStoreCompleteOrder(w http.ResponseWriter, r *http.Request) {
-	if a.verdictStore == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("verdictstore unavailable"))
-		return
-	}
-	var in verdictstore.CompleteOrderInput
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	if id := strings.TrimSpace(r.PathValue("id")); id != "" {
-		in.OrderID = id
-	}
-	res, err := a.verdictStore.CompleteOrderAndUnlock(r.Context(), in)
-	if err != nil {
-		writeErr(w, http.StatusPaymentRequired, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"order":          res.Order,
-		"releasedKeyHex": res.ReleasedKeyHex,
-		"verified":       res.Verified,
-		"zipBase64":      base64.StdEncoding.EncodeToString(res.ZipBytes),
 	})
 }
 

@@ -52,7 +52,11 @@ func (s *Service) PublishLawBookReleaseCarrier(ctx context.Context, shard string
 	if s == nil || s.port == nil {
 		return nil, "", nil, errors.New("memory: chain port required")
 	}
-	zipBytes, man, err := s.ExportLawBookZip(ctx, shard, nil)
+	exportKR, err := s.IssueOwnerKeyRing(ctx, shard, 1, 0, []int{0, 25}, nil)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	zipBytes, man, err := s.ExportLawBookZip(ctx, shard, exportKR)
 	if err != nil {
 		return nil, "", nil, err
 	}

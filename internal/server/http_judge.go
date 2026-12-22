@@ -80,13 +80,9 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/verify/instance", a.handleVerifyInstanceDAG)
 	mux.HandleFunc("OPTIONS /v1/verify/instance", a.handleVerifyInstanceDAG)
 
-	// Lean Formal Law Book & Paid Verdict Store (DisclosureSale + BRC-105)
+	// Live Pay-Per-Answer BRC-105 Oracle Config & 3-Payer Anti-Poisoning Community Pool (zero .zip selling)
 	mux.HandleFunc("GET /v1/store/config", a.handleVerdictStoreConfig)
-	mux.HandleFunc("GET /v1/store/catalog", a.handleVerdictStoreCatalog)
-	mux.Handle("POST /v1/store/publish", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStorePublish)))
-	mux.Handle("POST /v1/store/orders", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreCreateOrder)))
-	mux.Handle("POST /v1/store/orders/{id}/fund", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreFundOrder)))
-	mux.Handle("POST /v1/store/orders/{id}/complete", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreCompleteOrder)))
+	a.registerPoolRoutes(mux)
 }
 
 func (a *App) handleListLawBooks(w http.ResponseWriter, _ *http.Request) {

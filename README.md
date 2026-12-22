@@ -32,7 +32,7 @@ Whether you run a 24/7 **Hermes / OpenClaw** assistant or daytime coding agents 
 - **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Hermes, Claude Code, Cursor, Codex, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically.
 - **2. Hard Immune System Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep.
 - **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (`Space`, `Access Zone`, and time window) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
-- **4. Poison-Proof BSV Brain-Pack & Live Oracle Exchange:** Share free 1-click `.proof.html` Proof Cards, run anti-poisoning community pools (`>= 3` independent paying wallets + `Public` prompt-injection checks), keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` piracy), or sell full `.zip` snapshots via atomic on-chain escrow.
+- **4. Poison-Proof BSV Live Oracle & Community Pool Exchange:** Share free 1-click `.proof.html` Proof Cards, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
 
 ### Three Plain-English Access Zones
 
@@ -137,7 +137,7 @@ Run `nektar help --all` to see all advanced commands, including MCP server contr
 <summary><strong>For Power Users: BSV Brain-Pack Exchange, Live Oracles &amp; Hub Operators</strong></summary>
 
 - **Monetize specialist memory without `.zip` piracy (Live Oracle):** Keep your rule-gated brain private on your machine and serve pay-per-answer `nektarr1.*` selective-disclosure proofs over BRC-105 HTTP 402 (`x-bsv-payment`).
-- **Atomic `.zip` buyouts:** `nektar store publish` / `order` / `complete` exchanges full or `KeyRing`-scoped `.zip` Brain-Packs via SPV-verified `DisclosureSale` escrow (payment reveals the decryption key on-chain).
+- **Anti-poisoning community pool (`>= 3` independent paying wallets):** `nektar store submit` / `endorse` / `evaluate` quarantines community Markdown contributions until at least 3 distinct BSV wallets settle SPV endorsements (with anti-replay & Sybil self-tip blocking) and `Public`-zone prompt-injection scans pass.
 - **Run your own private or public timestamp Hub:** `nektar hub up --domain overlay.example.com` (automatic HTTPS via Caddy, plus OpenTofu IaC templates in [`deploy/iac/hetzner`](deploy/iac/hetzner) and [`deploy/iac/gcp`](deploy/iac/gcp)). See [nektar.run/docs#hub-operators](https://nektar.run/docs#hub-operators).
 - **Optional self-funding:** Run `nektar wallet address --qr` and `nektar wallet sync` (or `--wallet client` for local BSV Desktop) only if you want direct on-chain timestamps, paid Brain-Pack listings, or to host a Hub.
 - **Experimental / frozen off-thesis commands:** `nektar vault` (2-of-2 Spend Vaults) and `nektar automaton` (L1 state covenants) remain available for existing setups and are frozen per [`docs/specs/00-product-thesis.md`](docs/specs/00-product-thesis.md).

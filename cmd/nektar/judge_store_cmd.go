@@ -85,29 +85,94 @@ func cmdAutomaton(args []string) error {
 }
 
 func cmdStore(args []string) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar store <catalog|publish|order|fund|complete> [flags]")
+	if len(args) == 0 || isHelpArg(args[0]) {
+		fmt.Println("Usage: nektar store <config|list|submit|endorse|evaluate> [flags]")
 		return nil
 	}
-	sub := args[0]
+	sub := strings.ToLower(strings.TrimSpace(args[0]))
 	fs := flag.NewFlagSet("store "+sub, flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Law Book ledger to publish")
-	title := fs.String("title", "", "Listing title")
-	price := fs.Uint64("price", 1000, "Price in satoshis")
-	listingID := fs.String("listing", "", "Listing ID")
-	buyerPub := fs.String("buyer-pub", "", "Buyer compressed pubkey hex")
-	orderID := fs.String("order", "", "Order ID")
-	escrowBeef := fs.String("escrow-beef", "", "Hex AtomicBEEF of funded DisclosureSale escrow tx")
-	escrowVout := fs.Uint("escrow-vout", 0, "Output index of DisclosureSale escrow UTXO")
-	settlementRef := fs.String("txid", "", "64-hex BSV settlement txid (for locally funded escrow)")
-	checkoutTok := fs.String("checkout-token", "", "Verified enterprise checkout token")
+	id := fs.String("id", "", "Community pool submission ID")
+	title := fs.String("title", "", "Community Markdown note title")
+	authorPub := fs.String("author-pub", "", "Author compressed pubkey hex")
+	mdFile := fs.String("file", "", "Path to Markdown file for submission")
+	payerPub := fs.String("payer-pub", "", "Endorsing payer compressed pubkey hex")
+	payerSig := fs.String("payer-sig", "", "Endorsing payer signature hex")
+	paymentBeef := fs.String("payment-beef", "", "Settled SPV AtomicBEEF endorsement payment hex")
+	agentID := fs.String("agent", "local-agent", "Agent ID for evaluate")
 	dataDir := fs.String("data-dir", "", "Override data directory")
 	getNet := registerNetworkFlags(fs, "")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
 	ctx := context.Background()
-	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
+	effNet := getNet()
+	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
+		return runLiveStoreSubcommand(ctx, info, sub, storeCLIFlags{
+			id: *id, title: *title, authorPub: *authorPub, mdFile: *mdFile,
+			payerPub: *payerPub, payerSig: *payerSig, paymentBeef: *paymentBeef, agentID: *agentID,
+		})
+	}
+	return runOfflineStoreSubcommand(ctx, effNet, *dataDir, sub, storeCLIFlags{
+		id: *id, title: *title, authorPub: *authorPub, mdFile: *mdFile,
+		payerPub: *payerPub, payerSig: *payerSig, paymentBeef: *paymentBeef, agentID: *agentID,
+	})
+}
+
+type storeCLIFlags struct {
+	id, title, authorPub, mdFile         string
+	payerPub, payerSig, paymentBeef      string
+	agentID                              string
+}
+
+func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub string, f storeCLIFlags) error {
+	switch sub {
+	case "config":
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	case "list", "pool-list":
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/pool/submissions", nil)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	case "submit", "pool-submit":
+		rawMD, err := readCLIInputFile(f.mdFile)
+		if err != nil {
+			return err
+		}
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/submit", verdictstore.SubmitPoolNoteInput{
+			ID: f.id, Title: f.title, AuthorPubHex: f.authorPub, Markdown: string(rawMD),
+		})
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	case "endorse", "pool-endorse":
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/endorse", verdictstore.EndorsePoolNoteInput{
+			SubmissionID: f.id, PayerPubHex: f.payerPub, PayerSigHex: f.payerSig, PaymentBeefHex: f.paymentBeef,
+		})
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	case "evaluate", "pool-evaluate":
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/evaluate", map[string]string{
+			"agentId": f.agentID, "submissionId": f.id,
+		})
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	default:
+		return fmt.Errorf("unknown store subcommand %q (expected config|list|submit|endorse|evaluate)", sub)
+	}
+}
+
+func runOfflineStoreSubcommand(ctx context.Context, effNet, dataDir, sub string, f storeCLIFlags) error {
+	rt, err := openRuntime(ctx, effNet, dataDir, "")
 	if err != nil {
 		return err
 	}
@@ -119,48 +184,38 @@ func cmdStore(args []string) error {
 		return err
 	}
 	switch sub {
-	case "catalog":
-		items, err := vs.ListCatalog()
-		if err != nil {
-			return err
+	case "config":
+		return printPrettyJSON(vs.ConfigSnapshot())
+	case "list", "pool-list":
+		return printPrettyJSON(vs.ListCommunityNotes())
+	case "submit", "pool-submit":
+		rawMD, rErr := readCLIInputFile(f.mdFile)
+		if rErr != nil {
+			return rErr
 		}
-		return printPrettyJSON(items)
-	case "publish":
-		l, err := vs.PublishLawBook(ctx, verdictstore.PublishLawBookInput{
-			Shard: *ledger, Title: *title, PriceSats: *price,
+		res, sErr := vs.SubmitCommunityNote(ctx, verdictstore.SubmitPoolNoteInput{
+			ID: f.id, Title: f.title, AuthorPubHex: f.authorPub, Markdown: string(rawMD),
 		})
-		if err != nil {
-			return err
+		if sErr != nil {
+			return sErr
 		}
-		return printPrettyJSON(l)
-	case "order":
-		o, err := vs.CreateOrder(ctx, verdictstore.CreateOrderInput{
-			ListingID: *listingID, BuyerPubHex: *buyerPub,
+		return printPrettyJSON(res)
+	case "endorse", "pool-endorse":
+		res, eErr := vs.EndorseCommunityNoteWithBSV(ctx, verdictstore.EndorsePoolNoteInput{
+			SubmissionID: f.id, PayerPubHex: f.payerPub, PayerSigHex: f.payerSig, PaymentBeefHex: f.paymentBeef,
 		})
-		if err != nil {
-			return err
+		if eErr != nil {
+			return eErr
 		}
-		return printPrettyJSON(o)
-	case "fund":
-		o, err := vs.FundOrderEscrow(ctx, *orderID)
-		if err != nil {
-			return err
+		return printPrettyJSON(res)
+	case "evaluate", "pool-evaluate":
+		res, vErr := vs.EvaluateAndPromoteCommunityNote(ctx, f.agentID, f.id)
+		if vErr != nil {
+			return vErr
 		}
-		return printPrettyJSON(o)
-	case "complete":
-		u, err := vs.CompleteOrderAndUnlock(ctx, verdictstore.CompleteOrderInput{
-			OrderID:       *orderID,
-			EscrowBeefHex: *escrowBeef,
-			EscrowVout:    uint32(*escrowVout), // #nosec G115
-			SettlementRef: *settlementRef,
-			CheckoutToken: *checkoutTok,
-		})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(map[string]any{"order": u.Order, "buyTxId": u.BuyTxID, "verified": u.Verified, "zipBytes": len(u.ZipBytes)})
+		return printPrettyJSON(res)
 	default:
-		return fmt.Errorf("unknown store subcommand %q (expected catalog|publish|order|fund|complete)", sub)
+		return fmt.Errorf("unknown store subcommand %q (expected config|list|submit|endorse|evaluate)", sub)
 	}
 }
 

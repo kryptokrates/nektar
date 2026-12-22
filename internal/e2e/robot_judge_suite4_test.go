@@ -3,7 +3,6 @@ package e2e_test
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar/internal/judge"
@@ -145,7 +142,7 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 		t.Fatal("SECURITY FAILURE: VerifyAuditBundle accepted tampered CompiledOutput span!")
 	}
 
-	// 5. Lean Formal Store (DisclosureSale + BRC-369 fair exchange + BRC-105 HTTP 402 pay-per-verdict)!
+	// 5. Metered Live BRC-105 Oracle (SPV HTTP 402 pay-per-verdict)!
 	app, err := server.NewApp(svc, server.Config{
 		VerdictPriceSats:   50,
 		CheckoutHMACSecret: "suite4-enterprise-hmac",
@@ -156,59 +153,6 @@ func TestSuite4TypedAssertionsOutputCompilerAndVerdictStore(t *testing.T) {
 	t.Cleanup(func() { app.Close() })
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
-
-	// Publish Law Book via REST -> Create DisclosureSale Order -> Complete & Unlock -> Verify offline!
-	pubBody, _ := json.Marshal(verdictstore.PublishLawBookInput{
-		Shard:     "catalog",
-		Title:     "Verified Preferences Law Book",
-		PriceSats: 500,
-	})
-	respPub, err := ts.Client().Post(ts.URL+"/v1/store/publish", "application/json", bytes.NewReader(pubBody))
-	if err != nil || respPub.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/store/publish: resp=%v err=%v", respPub, err)
-	}
-	var listing verdictstore.LawBookListing
-	if err := json.NewDecoder(respPub.Body).Decode(&listing); err != nil {
-		t.Fatal(err)
-	}
-	_ = respPub.Body.Close()
-
-	buyerPriv, _ := ec.NewPrivateKey()
-	ordBody, _ := json.Marshal(verdictstore.CreateOrderInput{
-		ListingID:   listing.ID,
-		BuyerPubHex: hex.EncodeToString(buyerPriv.PubKey().Compressed()),
-	})
-	respOrd, err := ts.Client().Post(ts.URL+"/v1/store/orders", "application/json", bytes.NewReader(ordBody))
-	if err != nil || respOrd.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/store/orders: resp=%v err=%v", respOrd, err)
-	}
-	var order verdictstore.LawBookOrder
-	if err := json.NewDecoder(respOrd.Body).Decode(&order); err != nil {
-		t.Fatal(err)
-	}
-	_ = respOrd.Body.Close()
-	if order.EscrowScriptHex == "" {
-		t.Fatal("expected L1 DisclosureSale escrowScriptHex")
-	}
-
-	compBody, _ := json.Marshal(verdictstore.CompleteOrderInput{
-		OrderID:       order.OrderID,
-		CheckoutToken: verdictstore.ComputeCheckoutToken("suite4-enterprise-hmac", order.OrderID),
-	})
-	respComp, err := ts.Client().Post(ts.URL+"/v1/store/orders/"+order.OrderID+"/complete", "application/json", bytes.NewReader(compBody))
-	if err != nil || respComp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/store/orders/{id}/complete: resp=%v err=%v", respComp, err)
-	}
-	var compOut struct {
-		Verified *verifycore.LawBookZipVerifyResult `json:"verified"`
-	}
-	if err := json.NewDecoder(respComp.Body).Decode(&compOut); err != nil {
-		t.Fatal(err)
-	}
-	_ = respComp.Body.Close()
-	if compOut.Verified == nil || !compOut.Verified.OK || !compOut.Verified.SignatureVerified || compOut.Verified.Manifest.IssuerPub != pubHex {
-		t.Fatalf("expected verified purchased Law Book matching seller pubkey, got %+v", compOut.Verified)
-	}
 
 	// Metered BRC-105 POST /v1/adjudicate: HTTP 402 unpaid -> HTTP 402 fake stub -> HTTP 200 real SPV AtomicBEEF!
 	adjBody, _ := json.Marshal(map[string]any{"shard": "catalog", "queryAtom": `favourite_phone("Alice", "iPhone 17")`})

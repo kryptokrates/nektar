@@ -112,7 +112,7 @@ func registerMCPOperatorTools(srv *mcp.Server, tb *Toolbox) {
 		func(ctx context.Context, in MCPSecurityInput) (any, error) { return tb.ExecSecurityMECE(ctx, in) })
 
 	addMCPTool(srv, tb, "store",
-		"Formal Law Book & Paid Verdict Store: publish signed .zip Law Books under DisclosureSale + BRC-369, create escrow orders, and unlock verified archives (`action: config|catalog|publish|order|complete`).",
+		"Live Pay-Per-Answer BRC-105 Oracle Config & 3-Payer Anti-Poisoning Community Markdown Pool (`action: config|pool_list|pool_submit|pool_endorse|pool_evaluate`).",
 		func(ctx context.Context, in MCPStoreInput) (any, error) { return tb.ExecStore(ctx, in) })
 }
 

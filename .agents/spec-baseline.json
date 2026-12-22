@@ -1,25 +1,25 @@
 {
-  "recordedAt": "2026-12-22T09:24:16.213Z",
+  "recordedAt": "2026-12-22T10:36:50.013Z",
   "repos": [
     {
       "name": "nektar",
-      "headSha": "43855ef362c91bd99b32c533ab282a6f4ec91742"
+      "headSha": "24c8640ca79f8e8b3cd54fa99d45ef4fc1be845a"
     },
     {
       "name": "nektar-core",
-      "headSha": "c97a4d05a1db15076239bc4010e5dd7ec5e52f7b"
+      "headSha": "0da8481fec973c53fcef1bf5dd17c54ec6d4090b"
     },
     {
       "name": "nektar-memory",
-      "headSha": "da2b3eba657c613fefb5f192f833177be9c2c724"
+      "headSha": "30105c57408952051e2cdfd99b8a80ebedfd2f4c"
     },
     {
       "name": "nektar-hermes",
-      "headSha": "7a3b2fc1b32b54f61d776d8382df4fcee1aa83ef"
+      "headSha": "ab32764156f895146090273f9da3b3625ddefee9"
     },
     {
       "name": "nektar-obsidian",
-      "headSha": "eed2fda70c83024414c1220090cb4cf396f01798"
+      "headSha": "263895d3326e8c8c76c4949777000098b8b7ea3c"
     }
   ],
   "specs": [
@@ -32,26 +32,26 @@
     {
       "spec": "docs/specs/01-living-memory-and-drift.md",
       "updated": "2026-12-22",
-      "citationsTotal": 18,
-      "citationsExact": 18
+      "citationsTotal": 23,
+      "citationsExact": 23
     },
     {
       "spec": "docs/specs/02-immune-system-and-zip-proof.md",
       "updated": "2026-12-22",
-      "citationsTotal": 20,
-      "citationsExact": 20
+      "citationsTotal": 22,
+      "citationsExact": 22
     },
     {
       "spec": "docs/specs/03-scoped-handoff-keyrings.md",
       "updated": "2026-12-22",
-      "citationsTotal": 8,
-      "citationsExact": 8
+      "citationsTotal": 10,
+      "citationsExact": 10
     },
     {
       "spec": "docs/specs/04-bsv-brain-pack-exchange.md",
       "updated": "2026-12-22",
-      "citationsTotal": 15,
-      "citationsExact": 15
+      "citationsTotal": 18,
+      "citationsExact": 18
     }
   ],
   "frozenPackages": [

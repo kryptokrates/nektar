@@ -68,7 +68,7 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 		APIToken:      "agent-api-secret",
 		OperatorToken: "operator-root-secret",
 		ToolProfile:   "operator",
-		ToolPrices:    map[string]uint64{"assert_fact": 100},
+		ToolPrices:    map[string]uint64{"rules": 100},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,14 +155,14 @@ func TestSecurityBoundariesAuthCSRFPaywallProxyAndLeakage(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	// 7. Paywall (402) enforced consistently across /v1/tools/assert_fact AND /mcp!
+	// 7. Paywall (402) enforced consistently across /v1/tools/rules AND /mcp!
 	payTests := []struct {
 		name string
 		path string
 		body string
 	}{
-		{"tools", "/v1/tools/assert_fact", `{"shard":"ops","atoms":["paywalled(\"yes\")"]}`},
-		{"mcp", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"assert_fact","arguments":{"shard":"ops","atoms":["paywalled(\"yes\")"]}}}`},
+		{"tools", "/v1/tools/rules", `{"action":"add_facts","shard":"ops","atoms":["paywalled(\"yes\")"]}`},
+		{"mcp", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rules","arguments":{"action":"add_facts","shard":"ops","atoms":["paywalled(\"yes\")"]}}}`},
 	}
 	for _, tc := range payTests {
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+tc.path, strings.NewReader(tc.body))

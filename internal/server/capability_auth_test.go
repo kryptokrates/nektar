@@ -257,10 +257,10 @@ func TestZeroDirectoryBRC104HolderBoundCapabilityAuth(t *testing.T) {
 	}
 
 	// 9. Zero-Directory BRC-104 MCP stdio bridge: Agent A calls MCP `adjudicate` (auto-injecting holder-bound KeyRing!)
-	// and is blocked on MCP `assert_fact` (ERR_OPERATOR_REQUIRED).
+	// and is blocked on MCP `rules(add_facts)` (ERR_OPERATOR_REQUIRED).
 	mcpScript := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"adjudicate","arguments":{"ledger":"finance","queryAtom":"can_spend(\"trader-1\", \"eur\", 4500)"}}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"assert_fact","arguments":{"ledger":"finance","atoms":["forged(\"x\")"]}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rules","arguments":{"action":"add_facts","ledger":"finance","atoms":["forged(\"x\")"]}}}`,
 	}, "\n") + "\n"
 	var mcpOut bytes.Buffer
 	if err := RunStdioBridgeWithOptions(ctx, StdioBridgeOptions{

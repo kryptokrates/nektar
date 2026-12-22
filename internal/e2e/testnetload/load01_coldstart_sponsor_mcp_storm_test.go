@@ -87,7 +87,7 @@ func TestLoad01_ColdStartAndMCPStorm(t *testing.T) {
 					payload = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"recall","arguments":{"query":"MCP load storm worker %d","limit":5}}}`,
 						worker*100+i+1, worker)
 				case 2:
-					payload = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"memory","arguments":{"action":"list"}}}`,
+					payload = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"spaces","arguments":{"action":"list"}}}`,
 						worker*100+i+1)
 				default:
 					payload = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"resources/list","params":{}}`, worker*100+i+1)

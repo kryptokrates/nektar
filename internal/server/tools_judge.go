@@ -19,6 +19,7 @@ import (
 // --- 5 Glass Wall Robot Judge Governor MCP Tools (`judge` default profile) ---
 
 type MCPAssertFactEntry struct {
+	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
@@ -33,6 +34,7 @@ type MCPAssertFactEntry struct {
 type MCPAssertFactInput struct {
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for ledger"`
+	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path for computeDelta/invertDelta history"`
@@ -48,6 +50,7 @@ type MCPAssertFactInput struct {
 
 type MCPCommitRuleEntry struct {
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default) | policy"`
+	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier (0..100)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
@@ -64,6 +67,7 @@ type MCPCommitRuleInput struct {
 	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for ledger"`
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default: tier-sealed Horn clauses) | policy (v2 PolicyDAG)"`
+	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier for Horn clauses (0..100)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
 	Path        string                    `json:"path,omitempty" jsonschema:"Optional logical Git path"`
@@ -101,6 +105,7 @@ type MCPAdjudicateInput struct {
 	QueryFacts           []string                 `json:"queryFacts,omitempty" jsonschema:"Optional ephemeral caller-supplied ground facts (strictly input_*/req_*/case_* predicates) evaluated without persisting them"`
 	Queries              []MCPAdjudicateQuery     `json:"queries,omitempty" jsonschema:"Optional batch of ground queries evaluated in a single call against one shared Law Book snapshot (or paid external Hub offer)"`
 	KeyRing              map[string]any           `json:"keyRing,omitempty" jsonschema:"Optional signed GGM KeyRing JSON object bounding decryption mathematically"`
+	MaxZone              string                   `json:"maxZone,omitempty" jsonschema:"Optional Access Zone ceiling: public | working_memory | locked_vault"`
 	MaxTier              *int                     `json:"maxTier,omitempty" jsonschema:"Optional operator-only CLKA tier ceiling (e.g. 25 excludes Tier 80 secrets via a real GGM KeyRing); rejected for delegated agents"`
 	AtAnchor             *int64                   `json:"atAnchor,omitempty" jsonschema:"Optional historical anchor batch N for deterministic time-travel replay"`
 	PolicyPrincipal      *policy.Principal        `json:"policyPrincipal,omitempty" jsonschema:"Optional PolicyDAG principal"`
@@ -149,13 +154,15 @@ type MCPLedgerInput struct {
 }
 
 type MCPVerifyJudgeInput struct {
-	Action               string          `json:"action,omitempty" jsonschema:"bundle|token|lawbook|instance_dag (default: auto-detect)"`
+	Action               string          `json:"action,omitempty" jsonschema:"bundle|token|lawbook|instance_dag|pr_proof (default: auto-detect)"`
 	Token                string          `json:"token,omitempty" jsonschema:"nektarr1.* receipt token"`
 	Tokens               []string        `json:"tokens,omitempty" jsonschema:"Optional batch of nektarr1.* receipt tokens verified in a single call"`
+	Markdown             string          `json:"markdown,omitempty" jsonschema:"Optional PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"`
 	Bundle               json.RawMessage `json:"bundle,omitempty" jsonschema:"Standalone .receipt.json AuditBundle JSON object"`
 	InstanceDAG          json.RawMessage `json:"instanceDag,omitempty" jsonschema:"Signed §17 InstanceDAGBundle JSON object"`
 	DisclosureKeyRing    json.RawMessage `json:"disclosureKeyRing,omitempty" jsonschema:"Optional higher-tier GGM KeyRing JSON to decrypt redacted SealedEnvelopes offline"`
-	LawBookZipBase64     string          `json:"lawBookZipBase64,omitempty" jsonschema:"Base64-encoded signed .zip Law Book archive"`
+	ZipBase64            string          `json:"zipBase64,omitempty" jsonschema:"Base64-encoded signed .zip Law Book archive"`
+	LawBookZipBase64     string          `json:"lawBookZipBase64,omitempty" jsonschema:"Alias for zipBase64"`
 	LawBookZipPath       string          `json:"lawBookZipPath,omitempty" jsonschema:"Local file path to a signed .zip Law Book archive (preferred over base64 for local offline verification)"`
 	QueryAtom            string          `json:"queryAtom,omitempty" jsonschema:"Optional query atom for independent offline .zip Law Book replay"`
 	ExpectedIssuerPubHex string          `json:"expectedIssuerPubHex,omitempty" jsonschema:"Optional pinned issuer pubkey hex"`
@@ -194,13 +201,29 @@ func resolveMCPLedger(ledger, shard string) string {
 }
 
 func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (any, error) {
-	if err := requireOperatorForJudgeTool(ctx, "assert_fact"); err != nil {
+	topTier, err := resolveJudgeZoneToTier(in.Zone, in.Tier)
+	if err != nil {
 		return nil, err
 	}
 	targetLedger := resolveMCPLedger(in.Ledger, in.Shard)
 	if len(in.Entries) > 0 {
 		if len(in.Entries) > 32 {
 			return nil, fmt.Errorf("assert_fact entries supports at most 32 groups per call (got %d)", len(in.Entries))
+		}
+		entryTiers := make([]int, len(in.Entries))
+		for i, e := range in.Entries {
+			fallback := e.Tier
+			if e.Zone == "" && e.Tier == 0 && in.Zone != "" {
+				fallback = topTier
+			}
+			et, zErr := resolveJudgeZoneToTier(e.Zone, fallback)
+			if zErr != nil {
+				return nil, fmt.Errorf("assert_fact entries[%d]: %w", i, zErr)
+			}
+			if wErr := enforceJudgeWriteAccess(ctx, "rules(add_facts)", targetLedger, et, "facts", in.Anchor); wErr != nil {
+				return nil, wErr
+			}
+			entryTiers[i] = et
 		}
 		results := make([]any, 0, len(in.Entries))
 		for i, e := range in.Entries {
@@ -210,7 +233,7 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 			}
 			res, err := tb.mem.AssertFact(ctx, judge.AssertFactInput{
 				Shard:       targetLedger,
-				Tier:        e.Tier,
+				Tier:        entryTiers[i],
 				Domain:      dom,
 				Path:        e.Path,
 				Atoms:       e.Atoms,
@@ -234,9 +257,12 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 			"results": results,
 		}, nil
 	}
+	if err := enforceJudgeWriteAccess(ctx, "rules(add_facts)", targetLedger, topTier, "facts", in.Anchor); err != nil {
+		return nil, err
+	}
 	return tb.mem.AssertFact(ctx, judge.AssertFactInput{
 		Shard:       targetLedger,
-		Tier:        in.Tier,
+		Tier:        topTier,
 		Domain:      in.Domain,
 		Path:        in.Path,
 		Atoms:       in.Atoms,
@@ -250,13 +276,33 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 }
 
 func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (any, error) {
-	if err := requireOperatorForJudgeTool(ctx, "commit_rule"); err != nil {
+	topTier, err := resolveJudgeZoneToTier(in.Zone, in.Tier)
+	if err != nil {
 		return nil, err
 	}
 	targetLedger := resolveMCPLedger(in.Ledger, in.Shard)
 	if len(in.Entries) > 0 {
 		if len(in.Entries) > 32 {
 			return nil, fmt.Errorf("commit_rule entries supports at most 32 groups per call (got %d)", len(in.Entries))
+		}
+		entryTiers := make([]int, len(in.Entries))
+		for i, e := range in.Entries {
+			kind := e.Kind
+			if kind == "" {
+				kind = in.Kind
+			}
+			fallback := e.Tier
+			if e.Zone == "" && e.Tier == 0 && in.Zone != "" {
+				fallback = topTier
+			}
+			et, zErr := resolveJudgeZoneToTier(e.Zone, fallback)
+			if zErr != nil {
+				return nil, fmt.Errorf("commit_rule entries[%d]: %w", i, zErr)
+			}
+			if wErr := enforceJudgeWriteAccess(ctx, "rules(add_rules)", targetLedger, et, kind, in.Anchor); wErr != nil {
+				return nil, wErr
+			}
+			entryTiers[i] = et
 		}
 		results := make([]any, 0, len(in.Entries))
 		for i, e := range in.Entries {
@@ -288,7 +334,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 			}
 			res, err := tb.mem.CommitRules(ctx, judge.CommitRulesInput{
 				Shard:       targetLedger,
-				Tier:        e.Tier,
+				Tier:        entryTiers[i],
 				Domain:      dom,
 				Path:        e.Path,
 				Rules:       e.Rules,
@@ -311,6 +357,9 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 			"results": results,
 		}, nil
 	}
+	if err := enforceJudgeWriteAccess(ctx, "rules(add_rules)", targetLedger, topTier, in.Kind, in.Anchor); err != nil {
+		return nil, err
+	}
 	if strings.EqualFold(strings.TrimSpace(in.Kind), "policy") {
 		dag, err := tb.mem.CommitPolicy(ctx, judge.CommitPolicyInput{
 			Name:        in.Name,
@@ -330,7 +379,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 	}
 	return tb.mem.CommitRules(ctx, judge.CommitRulesInput{
 		Shard:       targetLedger,
-		Tier:        in.Tier,
+		Tier:        topTier,
 		Domain:      in.Domain,
 		Path:        in.Path,
 		Rules:       in.Rules,
@@ -558,9 +607,18 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	if err != nil {
 		return nil, err
 	}
+	effMaxTier, err := resolveJudgeMaxZoneCap(ctx, in.MaxZone, in.MaxTier)
+	if err != nil {
+		return nil, err
+	}
 	exportBundle := in.IncludeBundle
 	auth, hasAuth := CallerAuthFromContext(ctx)
-	isDelegated := hasAuth && isNonOperatorCaller(auth)
+	if hasAuth && isDockedWorkingMemoryCaller(auth) {
+		if err := validateDockedKeyRingNoVault(kr); err != nil {
+			return nil, err
+		}
+	}
+	isDelegated := hasAuth && isExternalCapabilityOnlyCaller(auth)
 
 	if len(in.Queries) > 0 {
 		batchQueries := make([]judge.AdjudicateBatchQuery, 0, len(in.Queries))
@@ -587,7 +645,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 			Shard:            targetLedger,
 			Queries:          batchQueries,
 			KeyRing:          kr,
-			MaxTier:          in.MaxTier,
+			MaxTier:          effMaxTier,
 			AtAnchor:         in.AtAnchor,
 			PolicyPrincipal:  in.PolicyPrincipal,
 			ContextAttrs:     in.ContextAttrs,
@@ -596,8 +654,10 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 			MaxDisclosedTier: in.MaxDisclosedTier,
 			ExportBundle:     &batchExportBundle,
 		}
-		if isDelegated {
+		if hasAuth && !auth.IsOperator {
 			batchIn.PolicyPrincipal = nil
+		}
+		if isDelegated {
 			batchIn.RequireExplicitKeyRing = true
 			batchIn.AuthenticatedCallerPubHex = auth.CallerPubHex
 		}
@@ -627,7 +687,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		ProhibitionQueryAtom: in.ProhibitionQueryAtom,
 		QueryFacts:           in.QueryFacts,
 		KeyRing:              kr,
-		MaxTier:              in.MaxTier,
+		MaxTier:              effMaxTier,
 		AtAnchor:             in.AtAnchor,
 		PolicyPrincipal:      in.PolicyPrincipal,
 		PolicyAction:         in.PolicyAction,
@@ -641,8 +701,10 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 		MaxDisclosedTier:     in.MaxDisclosedTier,
 		ExportBundle:         &exportBundle,
 	}
-	if isDelegated {
+	if hasAuth && !auth.IsOperator {
 		adjIn.PolicyPrincipal = nil
+	}
+	if isDelegated {
 		adjIn.RequireExplicitKeyRing = true
 		adjIn.AuthenticatedCallerPubHex = auth.CallerPubHex
 	}

@@ -298,18 +298,18 @@ func TestHolistic10_RealBinaryCLIDaemonLifecycleAndStdioMCP(t *testing.T) {
 	require.True(t, ok, "stdio tools/list result missing: %+v", toolsRPC)
 	toolsSlice, ok := resMap["tools"].([]any)
 	require.True(t, ok)
-	require.Len(t, toolsSlice, 5, "stdio nektar mcp against default memory daemon must expose 5 tools")
+	require.Len(t, toolsSlice, 3, "stdio nektar mcp against default standalone Judge daemon must expose 3 tools (rules, adjudicate, verify)")
 
 	remRPC := sendRPC(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      3,
 		"method":  "tools/call",
 		"params": map[string]any{
-			"name":      "assert_fact",
-			"arguments": map[string]any{"ledger": "stdio-bridge", "atoms": []string{`bridge_fact("stdio", "ok")`}},
+			"name":      "rules",
+			"arguments": map[string]any{"action": "add_facts", "ledger": "stdio-bridge", "atoms": []string{`bridge_fact("stdio", "ok")`}},
 		},
 	})
-	require.Nil(t, remRPC["error"], "stdio MCP assert_fact failed: %+v", remRPC)
+	require.Nil(t, remRPC["error"], "stdio MCP rules(add_facts) failed: %+v", remRPC)
 
 	_ = stdin.Close()
 	_ = mcpCmd.Wait()

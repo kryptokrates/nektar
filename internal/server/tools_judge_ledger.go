@@ -26,9 +26,10 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	if sh == "" {
 		sh = "default"
 	}
-	if auth, ok := CallerAuthFromContext(ctx); ok && isNonOperatorCaller(auth) {
+	auth, hasAuth := CallerAuthFromContext(ctx)
+	if hasAuth && isExternalCapabilityOnlyCaller(auth) {
 		if act != "instance_dag" && act != "schema" {
-			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: ledger action=%q requires operator authentication", act)
+			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: rules action=%q requires operator or docked local agent authentication", act)
 		}
 		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 		if err != nil {
@@ -44,6 +45,18 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			Predicates: in.Predicates,
 			KeyRing:    kr,
 		}, CallerContextFor(ctx, policy.Principal{}).Principal)
+	}
+	isDocked := hasAuth && isDockedWorkingMemoryCaller(auth)
+	if isDocked {
+		switch act {
+		case "anchor", "publish_offer", "revoke_offer", "issue_keyring", "rotate_epoch", "set_domains", "set_counterparty":
+			return nil, fmt.Errorf("ERR_OPERATOR_REQUIRED: rules action=%q requires human CLI (`nektar`) or operator authentication (hint: docked agents can inspect Law Books, author user rules/facts in Public or Working Memory, and export scoped .zip snapshots)", act)
+		}
+		effMax, err := resolveJudgeMaxZoneCap(ctx, "", in.MaxTier)
+		if err != nil {
+			return nil, err
+		}
+		in.MaxTier = effMax
 	}
 	switch act {
 	case "list":
@@ -95,6 +108,11 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		if err != nil {
 			return nil, err
 		}
+		if isDocked {
+			if err := validateDockedKeyRingNoVault(kr); err != nil {
+				return nil, err
+			}
+		}
 		return tb.mem.GetLawBookSchema(ctx, sh, in.MaxTier, kr)
 	case "", "state":
 		st, err := tb.mem.GetLawBookState(sh)
@@ -109,6 +127,11 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 			if err != nil {
 				return nil, err
+			}
+			if isDocked {
+				if err := validateDockedKeyRingNoVault(kr); err != nil {
+					return nil, err
+				}
 			}
 			if sc, sErr := tb.mem.GetLawBookSchema(ctx, sh, in.MaxTier, kr); sErr == nil && sc != nil {
 				out["schema"] = sc
@@ -171,6 +194,17 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		if err != nil {
 			return nil, err
 		}
+		if isDocked {
+			if err := validateDockedKeyRingNoVault(kr); err != nil {
+				return nil, err
+			}
+			if kr == nil {
+				kr, err = tb.issueDockedWorkingMemoryExportKeyRing(ctx, sh)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
 		zipBytes, man, err := tb.mem.ExportLawBookZip(ctx, sh, kr)
 		if err != nil {
 			return nil, err
@@ -184,6 +218,17 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 		kr, err := decodeOptionalKeyRingMap(in.KeyRing)
 		if err != nil {
 			return nil, err
+		}
+		if isDocked {
+			if err := validateDockedKeyRingNoVault(kr); err != nil {
+				return nil, err
+			}
+			if kr == nil {
+				kr, err = tb.issueDockedWorkingMemoryExportKeyRing(ctx, sh)
+				if err != nil {
+					return nil, err
+				}
+			}
 		}
 		return tb.mem.InstanceDAGWithOptions(ctx, sh, judge.InstanceDAGOptions{
 			Predicates: in.Predicates,
@@ -310,8 +355,10 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 // BEFORE writing a single record to SQLite, then commits facts, rules, optional Hub offer
 // (with auto reverse-tunnel when tunnel=true or adjudicateUrl==""), and optional BSV anchor in 1 call.
 func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, in MCPLedgerInput) (any, error) {
-	if err := requireOperatorForJudgeTool(ctx, "ledger"); err != nil {
-		return nil, err
+	if auth, ok := CallerAuthFromContext(ctx); ok && isDockedWorkingMemoryCaller(auth) {
+		if in.PublishOffer || in.AnchorAfter || in.VerdictPriceSats > 0 {
+			return nil, errors.New("ERR_OPERATOR_REQUIRED: publishing Live Oracles or manual on-chain spend anchoring requires human CLI (`nektar`) or operator authentication")
+		}
 	}
 	if len(in.FactEntries) == 0 && len(in.RuleEntries) == 0 {
 		return nil, errors.New("deploy_rulebook requires at least one entry in factEntries or ruleEntries")
@@ -324,6 +371,26 @@ func (tb *Toolbox) execDeployRulebookAtomic(ctx context.Context, shard string, i
 	}
 
 	// Phase 1: Pure in-memory pre-validation of ALL factEntries and ALL ruleEntries (fail closed, zero partial writes!).
+	for i := range in.FactEntries {
+		et, zErr := resolveJudgeZoneToTier(in.FactEntries[i].Zone, in.FactEntries[i].Tier)
+		if zErr != nil {
+			return nil, fmt.Errorf("deploy_rulebook factEntries[%d]: %w", i, zErr)
+		}
+		if wErr := enforceJudgeWriteAccess(ctx, "rules(deploy_rulebook)", shard, et, "facts", in.AnchorAfter); wErr != nil {
+			return nil, wErr
+		}
+		in.FactEntries[i].Tier = et
+	}
+	for i := range in.RuleEntries {
+		et, zErr := resolveJudgeZoneToTier(in.RuleEntries[i].Zone, in.RuleEntries[i].Tier)
+		if zErr != nil {
+			return nil, fmt.Errorf("deploy_rulebook ruleEntries[%d]: %w", i, zErr)
+		}
+		if wErr := enforceJudgeWriteAccess(ctx, "rules(deploy_rulebook)", shard, et, in.RuleEntries[i].Kind, in.AnchorAfter); wErr != nil {
+			return nil, wErr
+		}
+		in.RuleEntries[i].Tier = et
+	}
 	for i, fe := range in.FactEntries {
 		if fe.Tier < 0 || fe.Tier > 100 {
 			return nil, fmt.Errorf("deploy_rulebook pre-validation failed: factEntries[%d].tier %d out of range [0..100]", i, fe.Tier)
@@ -565,20 +632,8 @@ func (tb *Toolbox) ExecStore(ctx context.Context, in MCPStoreInput) (any, error)
 	}
 }
 
-func (tb *Toolbox) callAssertFactTool(ctx context.Context, raw json.RawMessage) (any, error) {
-	return callTypedTool(ctx, raw, tb.ExecAssertFact)
-}
-
-func (tb *Toolbox) callCommitRuleTool(ctx context.Context, raw json.RawMessage) (any, error) {
-	return callTypedTool(ctx, raw, tb.ExecCommitRule)
-}
-
 func (tb *Toolbox) callAdjudicateTool(ctx context.Context, raw json.RawMessage) (any, error) {
 	return callTypedTool(ctx, raw, tb.ExecAdjudicate)
-}
-
-func (tb *Toolbox) callLedgerTool(ctx context.Context, raw json.RawMessage) (any, error) {
-	return callTypedTool(ctx, raw, tb.ExecLedger)
 }
 
 func (tb *Toolbox) callStoreTool(ctx context.Context, raw json.RawMessage) (any, error) {

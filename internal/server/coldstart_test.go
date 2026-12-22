@@ -95,13 +95,13 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	}
 	stResp.Body.Close()
 
-	// 4. Robot Judge flow: POST /v1/tools/assert_fact + /v1/tools/adjudicate + GET /v1/verify?r=<token>!
-	reqAssert, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/assert_fact", strings.NewReader(`{"shard":"welcome-judge","atoms":["ready(\"ok\")"]}`))
+	// 4. Immune System flow: POST /v1/tools/rules + /v1/tools/adjudicate + GET /v1/verify?r=<token>!
+	reqAssert, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/tools/rules", strings.NewReader(`{"action":"add_facts","shard":"welcome-judge","atoms":["ready(\"ok\")"]}`))
 	reqAssert.Header.Set("Authorization", "Bearer op-secret-2")
 	reqAssert.Header.Set("Content-Type", "application/json")
 	assResp, err := http.DefaultClient.Do(reqAssert)
 	if err != nil || assResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /v1/tools/assert_fact failed: %+v err=%v", assResp, err)
+		t.Fatalf("POST /v1/tools/rules failed: %+v err=%v", assResp, err)
 	}
 	assResp.Body.Close()
 
@@ -177,15 +177,15 @@ func TestColdStartDashboardParityPairingAndStdioMCPBridge(t *testing.T) {
 	stdinPayload := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test-cli","version":"1.0"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ledger","arguments":{"action":"state","ledger":"welcome-judge"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"rules","arguments":{"action":"state","ledger":"welcome-judge"}}}`,
 	}, "\n") + "\n"
 	var stdout bytes.Buffer
 	if err := RunStdioBridgeWithOptions(ctx, StdioBridgeOptions{DaemonURL: ts.URL, BearerToken: "op-secret-2"}, strings.NewReader(stdinPayload), &stdout); err != nil {
 		t.Fatalf("RunStdioBridge failed: %v", err)
 	}
 	outStr := stdout.String()
-	if !strings.Contains(outStr, `"name":"adjudicate"`) || !strings.Contains(outStr, `"name":"ledger"`) {
-		t.Fatalf("expected MCP bridge tools/list to include adjudicate & ledger, got:\n%s", outStr)
+	if !strings.Contains(outStr, `"name":"adjudicate"`) || !strings.Contains(outStr, `"name":"rules"`) {
+		t.Fatalf("expected MCP bridge tools/list to include adjudicate & rules, got:\n%s", outStr)
 	}
 	if !strings.Contains(outStr, "welcome-judge") {
 		t.Fatalf("expected MCP bridge ledger state to return welcome-judge shard, got:\n%s", outStr)

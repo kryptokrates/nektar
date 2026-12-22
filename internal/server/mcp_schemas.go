@@ -1,82 +1,78 @@
 package server
 
-// compactJudgeInputSchema returns a slim, token-efficient JSON Schema for the 5 default "judge"
-// MCP tools while keeping all extended/expert fields accepted on the wire via the full Go input structs.
-// This cuts `tools/list` from ~36 KB (~9,000 tokens) to < 8 KB (~1,900 tokens), avoiding forced
-// LLM `tool_describe` round-trips and slashing per-turn input token costs across agent harnesses.
+// compactJudgeInputSchema returns a slim, plain-English JSON Schema for the 3 default "judge"
+// Immune System MCP tools (`rules`, `adjudicate`, `verify`) while keeping all extended/operator
+// fields accepted on the wire via the full Go input structs.
 func compactJudgeInputSchema(toolName string) map[string]any {
+	zoneProp := map[string]any{
+		"type":        "string",
+		"description": "Access Zone: public | working_memory | locked_vault (public = shareable & base bans; working_memory = private across local agents; locked_vault = hidden secrets)",
+	}
 	switch toolName {
-	case "assert_fact":
-		return map[string]any{
+	case "rules":
+		entrySchema := map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":     map[string]any{"type": "string", "description": "Law Book name (default: default)"},
-				"tier":       map[string]any{"type": "integer", "description": "Access Zone (0=Public, 25=Working Memory, 80=Locked Vault)"},
+				"zone":       zoneProp,
 				"domain":     map[string]any{"type": "string"},
-				"atoms":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ground Mangle atoms"},
+				"atoms":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ground Mangle atoms (for add_facts)"},
+				"rules":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Stratified Mangle Horn clauses ending with . (for add_rules)"},
 				"annotation": map[string]any{"type": "string"},
-				"entries":    map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Batch multi-tier groups"},
-				"anchor":     map[string]any{"type": "boolean"},
 			},
 		}
-	case "commit_rule":
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":  map[string]any{"type": "string", "description": "Law Book name"},
-				"kind":    map[string]any{"type": "string", "description": "rules|policy"},
-				"tier":    map[string]any{"type": "integer", "description": "Access Zone (0=Public bans, 25=Working Memory, 80=Locked Vault)"},
-				"domain":  map[string]any{"type": "string"},
-				"rules":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Mangle Horn clauses"},
-				"entries": map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Batch multi-tier groups"},
-				"anchor":  map[string]any{"type": "boolean"},
+				"action": map[string]any{
+					"type":        "string",
+					"description": "list|status|schema|state|transitions|add_facts|add_rules|export_zip (default: list, or add_facts/add_rules when atoms/rules are provided)",
+				},
+				"ledger":             map[string]any{"type": "string", "description": "Law Book name (default: default)"},
+				"zone":               zoneProp,
+				"maxZone":            zoneProp,
+				"domain":             map[string]any{"type": "string"},
+				"atoms":              map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ground Mangle atoms for action=add_facts"},
+				"rules":              map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Stratified Mangle Horn clauses ending with . for action=add_rules"},
+				"annotation":         map[string]any{"type": "string"},
+				"entries":            map[string]any{"type": "array", "items": entrySchema, "description": "Batch multi-zone fact or rule groups in 1 call"},
+				"includeRules":       map[string]any{"type": "boolean"},
+				"includeTransitions": map[string]any{"type": "boolean"},
 			},
 		}
 	case "adjudicate":
+		queryItemSchema := map[string]any{
+			"type":     "object",
+			"required": []string{"queryAtom"},
+			"properties": map[string]any{
+				"queryAtom":            map[string]any{"type": "string", "description": "Ground Mangle query atom to prove or refute"},
+				"prohibitionQueryAtom": map[string]any{"type": "string", "description": "Optional Public-zone ban atom returning DENIED when triggered"},
+				"queryFacts":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Temporary input_*/req_*/case_* facts for this check"},
+			},
+		}
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":               map[string]any{"type": "string", "description": "Law Book name"},
-				"queryAtom":            map[string]any{"type": "string", "description": "Ground Mangle query atom"},
-				"prohibitionQueryAtom": map[string]any{"type": "string"},
-				"queryFacts":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Ephemeral input_*/req_*/case_* facts"},
-				"queries":              map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Batch 1..32 queries"},
-				"maxTier":              map[string]any{"type": "integer"},
-				"atAnchor":             map[string]any{"type": "integer"},
-				"hubUrl":               map[string]any{"type": "string"},
-				"offerId":              map[string]any{"type": "string"},
-				"maxPriceSats":         map[string]any{"type": "integer"},
-				"keyRing":              map[string]any{"type": "object", "description": "Scoped Handoff Key JSON"},
-				"includeBundle":        map[string]any{"type": "boolean"},
+				"ledger":               map[string]any{"type": "string", "description": "Law Book name (default: default)"},
+				"queryAtom":            map[string]any{"type": "string", "description": "Ground Mangle query atom (omit when batching via queries[])"},
+				"prohibitionQueryAtom": map[string]any{"type": "string", "description": "Optional Public-zone ban atom returning DENIED when triggered"},
+				"queryFacts":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Temporary input_*/req_*/case_* facts evaluated without persisting"},
+				"queries":              map[string]any{"type": "array", "items": queryItemSchema, "description": "Batch 1..32 checks against one Law Book snapshot"},
+				"maxZone":              zoneProp,
+				"atAnchor":             map[string]any{"type": "integer", "description": "Optional historical batch number for replay"},
+				"keyRing":              map[string]any{"type": "object", "description": "Optional scoped Handoff Key JSON"},
 			},
 		}
 	case "verify":
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":         map[string]any{"type": "string", "description": "token|bundle|lawbook|instance_dag"},
-				"token":          map[string]any{"type": "string", "description": "nektarr1.* token"},
-				"tokens":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				"bundle":         map[string]any{"type": "object"},
-				"lawBookZipPath": map[string]any{"type": "string"},
-				"queryAtom":      map[string]any{"type": "string"},
-			},
-		}
-	case "ledger":
-		return map[string]any{
-			"type":     "object",
-			"required": []string{"action"},
-			"properties": map[string]any{
-				"action":       map[string]any{"type": "string", "description": "list|status|schema|state|transitions|anchor|export_zip|discover_offers|publish_offer"},
-				"ledger":       map[string]any{"type": "string"},
-				"maxTier":      map[string]any{"type": "integer"},
-				"includeRules": map[string]any{"type": "boolean"},
-				"async":        map[string]any{"type": "boolean"},
-				"hubUrl":       map[string]any{"type": "string"},
-				"offerId":      map[string]any{"type": "string"},
-				"title":        map[string]any{"type": "string"},
-				"summary":      map[string]any{"type": "string"},
-				"tunnel":       map[string]any{"type": "boolean"},
+				"action":    map[string]any{"type": "string", "description": "token|pr_proof|bundle|lawbook|instance_dag (default: auto-detect)"},
+				"token":     map[string]any{"type": "string", "description": "Single nektarr1.* or nektarp1.* receipt token"},
+				"tokens":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 receipt tokens in 1 call"},
+				"markdown":  map[string]any{"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"},
+				"bundle":    map[string]any{"type": "object", "description": "Standalone .receipt.json AuditBundle JSON"},
+				"zipBase64": map[string]any{"type": "string", "description": "Base64-encoded signed .zip Law Book snapshot"},
+				"queryAtom": map[string]any{"type": "string", "description": "Optional query atom for independent offline .zip replay"},
 			},
 		}
 	default:

@@ -474,7 +474,7 @@ func injectBridgeDefaultKeyRing(line string, kr *lattice.KeyRing) string {
 		return line
 	}
 	name, _ := params["name"].(string)
-	if name != "adjudicate" && name != "ledger" {
+	if name != "adjudicate" && name != "rules" {
 		return line
 	}
 	args, ok := params["arguments"].(map[string]any)
@@ -482,7 +482,7 @@ func injectBridgeDefaultKeyRing(line string, kr *lattice.KeyRing) string {
 		args = map[string]any{}
 		params["arguments"] = args
 	}
-	if name == "ledger" {
+	if name == "rules" {
 		act, _ := args["action"].(string)
 		normAct := strings.ToLower(strings.TrimSpace(act))
 		if normAct != "instance_dag" && normAct != "schema" {

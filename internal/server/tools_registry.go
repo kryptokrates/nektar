@@ -236,19 +236,17 @@ func (tb *Toolbox) currentBackup() *backup.Manager {
 }
 
 // ListTools returns the canonical catalog visible to the active MCP tool profile
-// (`judge` = 5 Glass Wall Robot Judge tools default; `strict-readonly` = 3; `operator` = 9).
+// (`judge` = 3 Immune System tools default; `strict-readonly` = 3; `operator` = 7).
 func (tb *Toolbox) ListTools() []ToolSpec {
 	judgeReadOnly := []ToolSpec{
+		{Name: "rules", Profile: "strict-readonly", Description: "Read-only Law Book list, schema, state, transition audit history, and scoped .zip snapshot export."},
 		{Name: "adjudicate", Profile: "strict-readonly", Description: "Run deterministic Immune System adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
-		{Name: "verify", Profile: "strict-readonly", Description: "Verify .receipt.json AuditBundles, nektarr1.* tokens, or signed .zip Law Book archives offline."},
-		{Name: "ledger", Profile: "strict-readonly", Description: "Read-only Law Book roots, AdjudicationTransition chains, .zip export, and InstanceDAG export."},
+		{Name: "verify", Profile: "strict-readonly", Description: "Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, .receipt.json AuditBundles, or signed .zip Law Book archives offline."},
 	}
 	judgeCore := []ToolSpec{
-		{Name: "assert_fact", Profile: "judge", Description: "Commit strict ground Mangle atoms or typed CanonicalAssertions with transactional schema/consistency gates."},
-		{Name: "commit_rule", Profile: "judge", Description: "Commit stratified Horn clauses or v2 PolicyDAG rules with conflict and monotonicity checks."},
-		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Immune System adjudication emitting PROVEN, DENIED, or UNPROVABLE."},
-		{Name: "verify", Profile: "judge", Description: "Verify .receipt.json AuditBundles, nektarr1.* tokens, or signed .zip Law Book archives offline."},
-		{Name: "ledger", Profile: "judge", Description: "Inspect Law Book roots, AdjudicationTransition chains, Handoff Keys, and .zip audit exports."},
+		{Name: "rules", Profile: "judge", Description: "List and inspect Immune System Law Books, author deterministic facts and Mangle rules across Access Zones, or export scoped .zip snapshots."},
+		{Name: "adjudicate", Profile: "judge", Description: "Run deterministic Immune System adjudication emitting PROVEN, DENIED, or UNPROVABLE with an offline-verifiable receiptToken."},
+		{Name: "verify", Profile: "judge", Description: "Verify nektarr1.* / nektarp1.* tokens (from both Law Books and Shared Brain spaces), PR proof Markdown, .receipt.json bundles, or signed .zip archives offline."},
 	}
 	extended := []ToolSpec{
 		{Name: "network", Profile: "operator", Description: "Discover peers & BRC-180 Hubs, join/leave Hubs, or claim/show/resolve <handle>@nektar.run identities."},
@@ -274,7 +272,7 @@ func (tb *Toolbox) ListTools() []ToolSpec {
 	}
 }
 
-// IsAllowedTool reports whether tool name is permitted on REST /v1/tools/{name} under the active tool profile.
+// IsAllowedTool reports whether tool name is advertised in ListTools() under the active tool profile.
 func (tb *Toolbox) IsAllowedTool(name string) bool {
 	for _, t := range tb.ListTools() {
 		if t.Name == name {
@@ -294,12 +292,10 @@ func callTypedTool[In any, Out any](ctx context.Context, rawArgs json.RawMessage
 
 func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessage) (any, error) {
 	return map[string]func(context.Context, json.RawMessage) (any, error){
-		// 5 Glass Wall Robot Judge Governor tools (`judge` default profile):
-		"assert_fact": tb.callAssertFactTool,
-		"commit_rule": tb.callCommitRuleTool,
-		"adjudicate":  tb.callAdjudicateTool,
-		"verify":      func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyJudge) },
-		"ledger":      tb.callLedgerTool,
+		// 3 Immune System core tools (`judge` default profile):
+		"rules":      tb.callRulesTool,
+		"adjudicate": tb.callAdjudicateTool,
+		"verify":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecVerifyJudge) },
 		// Extended operator tools (`NEKTAR_TOOL_PROFILE=operator`):
 		"network":  func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNetworkMECE) },
 		"node":     func(ctx context.Context, raw json.RawMessage) (any, error) { return callTypedTool(ctx, raw, tb.ExecNodeMECE) },

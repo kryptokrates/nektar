@@ -76,29 +76,31 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	}
 
 	checkMCPProfile(roNode, 3, "verify")
-	checkMCPProfile(memOnlyNode, 5, "adjudicate")
-	checkMCPProfile(opNode, 9, "security")
+	checkMCPProfile(memOnlyNode, 3, "rules")
+	checkMCPProfile(opNode, 7, "security")
 
-	// --- MCP tools/call (assert_fact -> commit_rule -> adjudicate) + Resources & Prompts ---
+	// --- MCP tools/call (rules(add_facts) -> rules(add_rules) -> adjudicate) + Resources & Prompts ---
 	st, callRes, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 3, "tools/call", map[string]any{
-		"name": "assert_fact",
+		"name": "rules",
 		"arguments": map[string]any{
+			"action": "add_facts",
 			"ledger": "playground-lab",
 			"atoms":  []string{`db_version("postgres", 16)`, `wal_archiving("postgres", "enabled")`},
 		},
 	})
 	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Nil(t, callRes["error"], "MCP assert_fact failed: %s", string(raw))
+	require.Nil(t, callRes["error"], "MCP rules(add_facts) failed: %s", string(raw))
 
 	st, ruleRes, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 31, "tools/call", map[string]any{
-		"name": "commit_rule",
+		"name": "rules",
 		"arguments": map[string]any{
+			"action": "add_rules",
 			"ledger": "playground-lab",
 			"rules":  []string{`prod_ready(DB) :- db_version(DB, 16), wal_archiving(DB, "enabled").`},
 		},
 	})
 	require.Equal(t, http.StatusOK, st, string(raw))
-	require.Nil(t, ruleRes["error"], "MCP commit_rule failed: %s", string(raw))
+	require.Nil(t, ruleRes["error"], "MCP rules(add_rules) failed: %s", string(raw))
 
 	// Anchor so adjudication has a settled BSV proof.
 	st, raw = opNode.doJSON(t, ctx, http.MethodPost, "/v1/anchor", map[string]any{"shard": "playground-lab"}, nil, opNode.opHeaders())
@@ -121,10 +123,11 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.NotNil(t, resList["result"])
 
-	for _, uri := range []string{"nektar://welcome", "nektar://memories"} {
+	for _, uri := range []string{"nektar://welcome", "nektar://memories", "nektar://spaces", "nektar://hygiene", "nektar://rules"} {
 		st, readRes, rRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 6, "resources/read", map[string]any{"uri": uri})
 		require.Equal(t, http.StatusOK, st, "resources/read %s: %s", uri, string(rRaw))
 		require.Nil(t, readRes["error"], "resources/read %s error: %s", uri, string(rRaw))
+		require.Less(t, len(rRaw), 4096, "static resource %s exceeded <4 KB budget (%d bytes)", uri, len(rRaw))
 	}
 
 	// Resource templates (`nektar://memory/{m}/tree`, `/log`).
@@ -138,26 +141,26 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	st, pList, raw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 8, "prompts/list", map[string]any{})
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.NotNil(t, pList["result"])
-	for _, pName := range []string{"adjudicate_action", "author_lawbook", "verify_receipt"} {
+	for _, pName := range []string{"adjudicate_action", "author_lawbook", "verify_receipt", "remember_fix", "check_drift", "prepare_pr_proof", "handoff_session"} {
 		st, pGet, pRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 9, "prompts/get", map[string]any{
 			"name":      pName,
-			"arguments": map[string]any{"shard": "playground-lab", "queryAtom": `allow("agent-1")`, "domain": "finance", "receipt": "nektarr1.sample"},
+			"arguments": map[string]any{"shard": "playground-lab", "queryAtom": `allow("agent-1")`, "goal": "finance", "receipt": "nektarr1.sample", "summary": "fix retry"},
 		})
 		require.Equal(t, http.StatusOK, st, "prompts/get %s: %s", pName, string(pRaw))
 		require.Nil(t, pGet["error"], "prompts/get %s error: %s", pName, string(pRaw))
 	}
 
-	// --- Full MECE MCP Coverage (ledger, store, network, node, security) ---
+	// --- Full MECE MCP Coverage (rules, store, network, node, security) ---
 	meceCalls := []struct {
 		node *holisticNode
 		name string
 		args map[string]any
 	}{
-		{opNode, "ledger", map[string]any{"action": "list"}},
-		{opNode, "ledger", map[string]any{"action": "state", "ledger": "playground-lab"}},
-		{opNode, "ledger", map[string]any{"action": "transitions", "ledger": "playground-lab"}},
-		{opNode, "ledger", map[string]any{"action": "log", "ledger": "playground-lab"}},
-		{opNode, "ledger", map[string]any{"action": "export_zip", "ledger": "playground-lab"}},
+		{opNode, "rules", map[string]any{"action": "list"}},
+		{opNode, "rules", map[string]any{"action": "state", "ledger": "playground-lab"}},
+		{opNode, "rules", map[string]any{"action": "transitions", "ledger": "playground-lab"}},
+		{opNode, "rules", map[string]any{"action": "schema", "ledger": "playground-lab"}},
+		{opNode, "rules", map[string]any{"action": "export_zip", "ledger": "playground-lab"}},
 		{opNode, "store", map[string]any{"action": "catalog"}},
 		{opNode, "network", map[string]any{"action": "peers"}},
 		{opNode, "network", map[string]any{"action": "handleShow"}},

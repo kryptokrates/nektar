@@ -149,18 +149,23 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 	var env struct {
 		Params struct {
 			Arguments struct {
-				Action  string `json:"action"`
-				Ledger  string `json:"ledger"`
-				Shard   string `json:"shard"`
-				Space   string `json:"space"`
-				Memory  string `json:"memory"`
-				Kind    string `json:"kind"`
-				OfferID string `json:"offerId"`
+				Action      string            `json:"action"`
+				Ledger      string            `json:"ledger"`
+				Shard       string            `json:"shard"`
+				Space       string            `json:"space"`
+				Memory      string            `json:"memory"`
+				Kind        string            `json:"kind"`
+				OfferID     string            `json:"offerId"`
+				Trigger     bool              `json:"trigger"`
+				Atoms       []json.RawMessage `json:"atoms"`
+				Rules       []json.RawMessage `json:"rules"`
+				Entries     []json.RawMessage `json:"entries"`
 			} `json:"arguments"`
 		} `json:"params"`
 	}
 	_ = json.Unmarshal([]byte(line), &env)
 	args := env.Params.Arguments
+	act := strings.ToLower(strings.TrimSpace(args.Action))
 	resolveShard := func(prefix string) string {
 		for _, cand := range []string{args.Ledger, args.Shard, args.Space, args.Memory} {
 			if c := strings.ToLower(strings.TrimSpace(cand)); c != "" {
@@ -178,28 +183,53 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 			return true, "", false
 		}
 		return true, resolveShard("lb:"), false
-	case "assert_fact":
-		return true, resolveShard("lb:"), true
-	case "commit_rule":
+	case "rules":
 		if strings.EqualFold(strings.TrimSpace(args.Kind), "policy") {
 			return false, "", true
 		}
-		return true, resolveShard("lb:"), true
+		if act == "" && (len(args.Atoms) > 0 || len(args.Rules) > 0 || len(args.Entries) > 0) {
+			return true, resolveShard("lb:"), true
+		}
+		switch act {
+		case "", "list", "status", "discover_offers", "offer_manifest":
+			return true, "", false
+		case "state", "schema", "transitions", "get_domains", "instance_dag":
+			return true, resolveShard("lb:"), false
+		case "add_facts", "add_rules", "anchor", "deploy_rulebook", "rotate_epoch",
+			"set_domains", "set_counterparty", "publish_offer", "revoke_offer", "export_zip", "issue_keyring":
+			return true, resolveShard("lb:"), true
+		default:
+			return false, "", true
+		}
 	case "recall", "groundedAnswer":
 		return true, resolveShard("mem:"), false
 	case "remember":
 		return true, resolveShard("mem:"), true
-	case "ledger":
-		switch strings.ToLower(strings.TrimSpace(args.Action)) {
-		case "discover_offers", "offer_manifest":
+	case "spaces":
+		switch act {
+		case "", "list":
 			return true, "", false
-		case "state", "schema", "transitions", "get_domains", "instance_dag":
-			return true, resolveShard("lb:"), false
-		case "anchor", "deploy_rulebook", "rotate_epoch", "set_domains", "set_counterparty",
-			"publish_offer", "revoke_offer", "export_zip", "issue_keyring":
-			return true, resolveShard("lb:"), true
+		case "read", "log", "branches", "diff", "tags", "graph", "backlinks", "sessions":
+			return true, resolveShard("mem:"), false
 		default:
+			return true, resolveShard("mem:"), true
+		}
+	case "hygiene":
+		if act == "sync" && args.Trigger {
 			return false, "", true
+		}
+		switch act {
+		case "", "summary", "status", "hygiene", "verify_workspace", "list_undo", "audit", "doors", "clients", "sync":
+			return true, resolveShard("mem:"), false
+		default:
+			return true, resolveShard("mem:"), true
+		}
+	case "handoff":
+		switch act {
+		case "pr_verify", "boot_packet", "paste_packet":
+			return true, resolveShard("mem:"), false
+		default:
+			return true, resolveShard("mem:"), true
 		}
 	default:
 		return false, "", true

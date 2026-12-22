@@ -21,11 +21,9 @@ import (
 // defaultJudgeToolNames prevents a companion server from ever shadowing a Robot Judge tool
 // even if a client sends tools/call before tools/list.
 var defaultJudgeToolNames = map[string]bool{
-	"assert_fact": true,
-	"commit_rule": true,
+	"rules":       true,
 	"adjudicate":  true,
 	"verify":      true,
-	"ledger":      true,
 	"network":     true,
 	"node":        true,
 	"security":    true,

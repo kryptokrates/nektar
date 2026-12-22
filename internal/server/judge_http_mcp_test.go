@@ -67,31 +67,33 @@ func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	sort.Strings(names)
-	want := []string{"adjudicate", "assert_fact", "commit_rule", "ledger", "verify"}
+	want := []string{"adjudicate", "rules", "verify"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("default MCP tools = %v, want %v", names, want)
 	}
 
-	// 2. Drive assert_fact -> commit_rule -> adjudicate through MCP!
+	// 2. Drive rules(add_facts) -> rules(add_rules) -> adjudicate through MCP!
 	if res, err := sess.CallTool(ctx, &mcp.CallToolParams{
-		Name: "assert_fact",
+		Name: "rules",
 		Arguments: map[string]any{
+			"action": "add_facts",
 			"ledger": "ops",
-			"tier":   25,
+			"zone":   "working_memory",
 			"atoms":  []string{`entity_role("alice", "approver")`, `request_tx("alice", 3000)`},
 		},
 	}); err != nil || res.IsError {
-		t.Fatalf("MCP assert_fact failed: res=%+v err=%v", res, err)
+		t.Fatalf("MCP rules(add_facts) failed: res=%+v err=%v", res, err)
 	}
 	if res, err := sess.CallTool(ctx, &mcp.CallToolParams{
-		Name: "commit_rule",
+		Name: "rules",
 		Arguments: map[string]any{
+			"action": "add_rules",
 			"ledger": "ops",
-			"tier":   25,
+			"zone":   "working_memory",
 			"rules":  []string{`can_approve(A, Amt) :- entity_role(A, "approver"), request_tx(A, Amt), :le(Amt, 5000).`},
 		},
 	}); err != nil || res.IsError {
-		t.Fatalf("MCP commit_rule failed: res=%+v err=%v", res, err)
+		t.Fatalf("MCP rules(add_rules) failed: res=%+v err=%v", res, err)
 	}
 	adjRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
 		Name: "adjudicate",
@@ -203,39 +205,41 @@ func TestRobotJudgeFastPathBatchedMCPTwoTurns(t *testing.T) {
 	}
 	defer func() { _ = sess.Close() }()
 
-	// Turn 1: Multi-tier assert_fact(entries) + multi-tier commit_rule(entries) in 2 calls.
+	// Turn 1: Multi-zone rules(add_facts, entries) + multi-zone rules(add_rules, entries) in 2 calls.
 	if res, err := sess.CallTool(ctx, &mcp.CallToolParams{
-		Name: "assert_fact",
+		Name: "rules",
 		Arguments: map[string]any{
+			"action": "add_facts",
 			"ledger": "match-tickets",
 			"entries": []map[string]any{
-				{"tier": 25, "atoms": []string{`home_ticket_usd(60)`, `home_ticket_usd(140)`, `home_ticket_eur(100)`}},
-				{"tier": 80, "path": "boss/derby-exception", "atoms": []string{`boss_derby_limit_usd(250)`}},
+				{"zone": "working_memory", "atoms": []string{`home_ticket_usd(60)`, `home_ticket_usd(140)`, `home_ticket_eur(100)`}},
+				{"zone": "locked_vault", "path": "boss/derby-exception", "atoms": []string{`boss_derby_limit_usd(250)`}},
 			},
 		},
 	}); err != nil || res.IsError {
-		t.Fatalf("MCP batched assert_fact failed: res=%+v err=%v", res, err)
+		t.Fatalf("MCP batched rules(add_facts) failed: res=%+v err=%v", res, err)
 	}
 	if res, err := sess.CallTool(ctx, &mcp.CallToolParams{
-		Name: "commit_rule",
+		Name: "rules",
 		Arguments: map[string]any{
+			"action": "add_rules",
 			"ledger": "match-tickets",
 			"entries": []map[string]any{
-				{"tier": 0, "rules": []string{`forbid_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :gt(Amt, 80).`}},
-				{"tier": 25, "rules": []string{`allow_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :le(Amt, 80).`}},
-				{"tier": 80, "rules": []string{`allow_boss_derby(Amt) :- home_ticket_usd(Amt), boss_derby_limit_usd(Max), :le(Amt, Max).`}},
+				{"zone": "public", "rules": []string{`forbid_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :gt(Amt, 80).`}},
+				{"zone": "working_memory", "rules": []string{`allow_home_ticket_usd(Amt) :- home_ticket_usd(Amt), :le(Amt, 80).`}},
+				{"zone": "locked_vault", "rules": []string{`allow_boss_derby(Amt) :- home_ticket_usd(Amt), boss_derby_limit_usd(Max), :le(Amt, Max).`}},
 			},
 		},
 	}); err != nil || res.IsError {
-		t.Fatalf("MCP batched commit_rule failed: res=%+v err=%v", res, err)
+		t.Fatalf("MCP batched rules(add_rules) failed: res=%+v err=%v", res, err)
 	}
 
-	// Turn 2: Single batched adjudicate with maxTier=25 evaluates all 4 queries in 1 MCP call.
+	// Turn 2: Single batched adjudicate with maxZone="working_memory" evaluates all 4 queries in 1 MCP call.
 	adjRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
 		Name: "adjudicate",
 		Arguments: map[string]any{
 			"ledger":  "match-tickets",
-			"maxTier": 25,
+			"maxZone": "working_memory",
 			"queries": []map[string]any{
 				{"queryAtom": `allow_home_ticket_usd(60)`, "prohibitionQueryAtom": `forbid_home_ticket_usd(60)`},
 				{"queryAtom": `allow_home_ticket_usd(140)`, "prohibitionQueryAtom": `forbid_home_ticket_usd(140)`},
@@ -301,9 +305,9 @@ func TestRobotJudgeFastPathBatchedMCPTwoTurns(t *testing.T) {
 		t.Fatalf("unexpected batched verify output: %s", vtc.Text)
 	}
 
-	// Single-call ledger(action="anchor", includeTransitions=true) returns anchor + state + transitions together.
+	// Single-call rules(action="anchor", includeTransitions=true) returns anchor + state + transitions together.
 	ancRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ledger",
+		Name: "rules",
 		Arguments: map[string]any{
 			"action":             "anchor",
 			"ledger":             "match-tickets",

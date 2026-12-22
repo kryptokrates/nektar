@@ -40,7 +40,7 @@ func TestStdioBridgeUnifiedCompanionMultiplexing(t *testing.T) {
 				"id":      req.ID,
 				"result": map[string]any{
 					"tools": []map[string]any{
-						{"name": "assert_fact", "description": "judge fact"},
+						{"name": "rules", "description": "judge rules"},
 						{"name": "verify", "description": "judge verify"},
 					},
 				},
@@ -151,7 +151,7 @@ func TestStdioBridgeUnifiedCompanionMultiplexing(t *testing.T) {
 		seen[tool.Name] = tool.Description
 	}
 	if len(listResp.Result.Tools) != 4 {
-		t.Fatalf("expected 4 deduplicated tools (assert_fact, verify, remember, recall), got %d: %+v", len(listResp.Result.Tools), listResp.Result.Tools)
+		t.Fatalf("expected 4 deduplicated tools (rules, verify, remember, recall), got %d: %+v", len(listResp.Result.Tools), listResp.Result.Tools)
 	}
 	if seen["verify"] != "judge verify" {
 		t.Fatalf("expected judge verify to win deduplication, got %q", seen["verify"])
@@ -175,7 +175,7 @@ func TestStdioBridgeCompanionGracefulOfflineAndLoopbackGuard(t *testing.T) {
 
 	judgeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"assert_fact"}]}}`))
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"rules"}]}}`))
 	}))
 	defer judgeSrv.Close()
 
@@ -191,7 +191,7 @@ func TestStdioBridgeCompanionGracefulOfflineAndLoopbackGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunStdioBridgeWithOptions offline companion: %v", err)
 	}
-	if !strings.Contains(stdout.String(), `"assert_fact"`) {
+	if !strings.Contains(stdout.String(), `"rules"`) {
 		t.Fatalf("expected judge tools returned when companion offline, got: %s", stdout.String())
 	}
 }
@@ -202,7 +202,7 @@ func TestStdioBridgeAutoDiscoverRetriesColdBootCompanion(t *testing.T) {
 
 	judgeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"assert_fact"},{"name":"verify"}]}}`))
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"rules"},{"name":"adjudicate"},{"name":"verify"}]}}`))
 	}))
 	defer judgeSrv.Close()
 
@@ -219,7 +219,7 @@ func TestStdioBridgeAutoDiscoverRetriesColdBootCompanion(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"remember"},{"name":"recall"},{"name":"groundedAnswer"},{"name":"memory"},{"name":"verify"}]}}`))
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"remember"},{"name":"recall"},{"name":"groundedAnswer"},{"name":"spaces"},{"name":"hygiene"},{"name":"handoff"},{"name":"verify"}]}}`))
 	}))
 	defer compSrv.Close()
 
@@ -235,7 +235,7 @@ func TestStdioBridgeAutoDiscoverRetriesColdBootCompanion(t *testing.T) {
 		t.Fatalf("RunStdioBridgeWithOptions cold-boot retry: %v", err)
 	}
 	got := stdout.String()
-	for _, want := range []string{`"assert_fact"`, `"verify"`, `"remember"`, `"recall"`, `"groundedAnswer"`, `"memory"`} {
+	for _, want := range []string{`"rules"`, `"adjudicate"`, `"verify"`, `"remember"`, `"recall"`, `"groundedAnswer"`, `"spaces"`, `"hygiene"`, `"handoff"`} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected unified cold-boot tools/list to include %s, got: %s", want, got)
 		}

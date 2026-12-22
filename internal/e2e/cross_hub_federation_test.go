@@ -366,7 +366,7 @@ func TestCrossHubSixHubFederationE2E(t *testing.T) {
 	// PHASE 3: MCP STDIO + FAIL-CLOSED AUTH & SPENDGUARD
 	// =========================================================================
 	t.Run("Phase3_MCPAndFailClosedSecurity", func(t *testing.T) {
-		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ledger","arguments":{"action":"state","ledger":"travel/rebook"}}}` + "\n"
+		in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rules","arguments":{"action":"state","ledger":"travel/rebook"}}}` + "\n"
 		var out bytes.Buffer
 		if err := server.RunStdioBridgeWithOptions(ctx, server.StdioBridgeOptions{DaemonURL: agent3.ts.URL}, strings.NewReader(in), &out); err != nil {
 			t.Fatalf("MCP stdio bridge failed: %v", err)

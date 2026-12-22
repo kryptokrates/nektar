@@ -156,7 +156,7 @@ func TestOnboardingInstallAndDocsFrictionRatchets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"nektar up", "nektar assert", "nektar rule", "nektar adjudicate", "nektar verify", "nektar ledger", "nektar store", "assert_fact"} {
+	for _, want := range []string{"nektar up", "nektar assert", "nektar rule", "nektar adjudicate", "nektar verify", "nektar ledger", "nektar store", "rules"} {
 		if !strings.Contains(string(llmTxt), want) {
 			t.Fatalf("site/llm.txt missing zero-friction onboarding verb %q", want)
 		}

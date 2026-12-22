@@ -2,7 +2,7 @@
 
 > **AGENT INSTRUCTION — FIRST-TIME INTERACTIVE KICKOFF (READ THIS FIRST):**
 > If the user just pasted this manual, installed Nektar for the first time, or asked *"what can I do with Nektar?"*, **do NOT dump a wall of technical docs**.
-> 1. Silently check whether `nektar` / `nektar-memory` (or MCP tools `adjudicate`, `ledger`, `remember`, `recall`) are already available.
+> 1. Silently check whether `nektar` / `nektar-memory` (or MCP tools `remember`, `recall`, `rules`, `adjudicate`, `verify`) are already available.
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
@@ -192,27 +192,26 @@ Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exa
 - `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--offline` / `--network memory` (100% offline). Live BRC-105 oracle & anti-poisoning pool CLI: `nektar store config|list|submit|endorse|evaluate`.
 - `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Both `nektar` and `nektar-memory` are headless JSON & MCP daemons (`GET /` returns a `"mode": "headless"` JSON descriptor).
 
-### MCP Tools — Immune System (`nektar`, `:18420/mcp` or stdio)
-Default `"judge"` profile (5 tools):
-1. `assert_fact` — Save typed ground facts into a Law Book (rejects prose and floats).
-2. `commit_rule` — Add stratified allow/deny rules (enforces Public-zone prohibition monotonicity).
-3. `adjudicate` — Deterministically evaluate a query (`PROVEN`, `DENIED`, `UNPROVABLE`) + signed `nektarr1.*` receipt.
-4. `verify` — Offline verification of `.receipt.json`, `nektarr1.*` / `nektarp1.*` tokens, or signed `.zip` archives.
-5. `ledger` — Inspect Law Book state, Git history, decision transitions, anchoring, epoch rotation, or export signed `.zip`.
+### Unified Brain-First 9-Tool MCP Surface (`nektar mcp` multiplexes `:18422` Brain + `:18420` Immune System)
 
-Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +4 tools):
-6. `network` — Manage connected Hubs and `bfinger` handles.
-7. `node` — Inspect network profile, wallet balance, SpendGuard caps, capability manifest, and health.
-8. `security` — Manage `PolicyDAG` rules, time-limited `KeyRing`s, revocations, and epoch rotations.
-9. `store` — Manage optional Live BRC-105 Pay-Per-Answer Oracles and 3-payer anti-poisoning Community Pools.
+#### Shared Brain (`nektar-memory`, `:18422/mcp` — 6 tools)
+1. `remember` — Save or supersede Markdown notes, fixes, and decisions into Git-versioned Spaces using `zone: "public" | "working_memory" | "locked_vault"` (auto-encrypts `> [!LOCK]`).
+2. `recall` — Fast local FTS5 + `<2 ms` code-drift search respecting Locked Vault isolation (`includeGraph`, `includeSessions`).
+3. `groundedAnswer` — Verify typed `claims[]` against saved notes, returning a `nektarr1.*` receipt and honest TruthNote.
+4. `spaces` — Manage Git-versioned Spaces, files, branches, unified diffs, 3-way merges, signed tags, `[[wikilinks]]` graphs, and sessions.
+5. `hygiene` — Workspace health `summary`, `verify_workspace` drift check, `undo`/`list_undo`, `confirm`/`refute`, `forget`, zero-LLM `consolidate`, secret-free `doors` (`bsecret://` handles), docked `clients`, `audit`, and paired `sync`.
+6. `handoff` — Generate/verify `pr_proof` blocks, `boot_packet`/`paste_packet`, `handoff_review`, secret-safe `share`/`adopt` Proof Cards & Brain-Packs, `promote_to_judge`, scoped Handoff Keys, and `.zip` snapshots. *(Specialist `ilang` is opt-in via `NEKTAR_MCP_ENABLE_ILANG=1`.)*
 
-### MCP Tools — Shared Brain (`nektar-memory`, `:18422/mcp` or `nektar-memory mcp`)
-1. `remember` — Save Markdown notes or structured blocks into Git-versioned Spaces (auto-encrypts `> [!LOCK]`, protects owner boundaries).
-2. `recall` — Fast local FTS5 + lexical search (~10 ms) respecting locked vaults, with optional `includeGraph` (1-hop `[[wikilinks]]`/backlinks) and `includeSessions`.
-3. `groundedAnswer` — Citation-grounded answer carrying a verifiable `nektarr1.*` receipt and honest TruthNote.
-4. `verify` — Offline verification of note receipts or signed memory `.zip` archives.
-5. `memory` — Inspect Spaces, Git history, branches, merges, timestamps, ~400-token session boot summaries, work `sessions` (`promote_session`), secret-safe Proof Cards (`share` / `share_preview`), `graph`/`backlinks`, and zero-LLM `consolidate`.
-6. `ilang` — 100% offline SHA-256-pinned MIT iLang v5.0 lookup, validator, and `f_v5` evaluator.
+#### Immune System (`nektar`, `:18420/mcp` — 3 tools default `"judge"` profile)
+7. `rules` — List and inspect Law Books (`list`, `schema`, `state`, `transitions`), author facts and Mangle rules (`add_facts`, `add_rules` with `entries[]` across `zone="public"` or `"working_memory"`), or export scoped `.zip` snapshots (`export_zip`).
+8. `adjudicate` — Deterministically evaluate 1..32 `queries[]` (`PROVEN`, `DENIED`, `UNPROVABLE`) with temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, `maxZone` caps, and an offline-verifiable `nektarr1.*` receipt.
+9. `verify` — Offline verification of single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Shared Brain spaces and Immune System Law Books), PR proof `markdown`, `.receipt.json` bundles, or signed `.zip` archives.
+
+Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +4 tools on `:18420`):
+- `network` — Manage connected Hubs and `bfinger` handles.
+- `node` — Inspect network profile, wallet balance, SpendGuard caps, pending approvals, and diagnostics.
+- `security` — Manage `PolicyDAG` rules, Borg groups, clearances, revocations, and epoch rotations.
+- `store` — Manage optional Live BRC-105 Pay-Per-Answer Oracles and 3-payer anti-poisoning Community Pools.
 
 ### Core HTTP REST Endpoints (`:18420` & `:18422`)
 - `GET /.well-known/nektar`, `/v1/health`, `/healthz`, `/readyz`, `/v1/status`

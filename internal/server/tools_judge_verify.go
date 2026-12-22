@@ -13,10 +13,33 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
 const maxVerifyLawBookZipBytes = 16 << 20 // 16 MiB local .zip verification cap
+
+var embeddedReceiptTokenRE = regexp.MustCompile(`\bnektar[rp]1\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\b`)
+
+func extractMarkdownReceiptTokens(markdown string) []string {
+	matches := embeddedReceiptTokenRE.FindAllString(markdown, 64)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(matches))
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		if _, dup := seen[m]; dup {
+			continue
+		}
+		seen[m] = struct{}{}
+		out = append(out, m)
+		if len(out) == 32 {
+			break
+		}
+	}
+	return out
+}
 
 func loadLawBookZipBytesForVerify(ctx context.Context, in MCPVerifyJudgeInput) ([]byte, error) {
 	if raw := strings.TrimSpace(in.LawBookZipBase64); raw != "" {
@@ -63,6 +86,9 @@ func loadLawBookZipBytesForVerify(ctx context.Context, in MCPVerifyJudgeInput) (
 }
 
 func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) (any, error) {
+	if strings.TrimSpace(in.LawBookZipBase64) == "" && strings.TrimSpace(in.ZipBase64) != "" {
+		in.LawBookZipBase64 = in.ZipBase64
+	}
 	act := strings.ToLower(strings.TrimSpace(in.Action))
 	if act == "" {
 		switch {
@@ -72,9 +98,24 @@ func (tb *Toolbox) ExecVerifyJudge(ctx context.Context, in MCPVerifyJudgeInput) 
 			act = "instance_dag"
 		case len(in.Bundle) > 0 && string(in.Bundle) != "null":
 			act = "bundle"
+		case strings.TrimSpace(in.Markdown) != "":
+			act = "pr_proof"
 		default:
 			act = "token"
 		}
+	}
+	if act == "pr_proof" || act == "markdown" {
+		toks := extractMarkdownReceiptTokens(in.Markdown)
+		if len(toks) == 0 {
+			return map[string]any{
+				"ok":     false,
+				"count":  0,
+				"reason": "no nektarr1.* or nektarp1.* receipt tokens found in markdown",
+				"hint":   "Generate a PR proof block via handoff(action=\"pr_proof\") or adjudicate first, then pass its markdown or tokens to verify.",
+			}, nil
+		}
+		in.Tokens = toks
+		act = "token"
 	}
 	switch act {
 	case "instance_dag":
@@ -218,16 +259,19 @@ func redactPrivateReceiptForCaller(ver *judge.ReceiptVerification, cc CallerCont
 func (tb *Toolbox) verifyReceiptTokenWithCompanion(ctx context.Context, token string) (*judge.ReceiptVerification, error) {
 	tok := strings.TrimSpace(token)
 	cc := CallerContextFor(ctx, policy.Principal{})
+	auth, _ := CallerAuthFromContext(ctx)
 	verPrincipal := policy.Principal{Type: "Agent", ID: "verifier", Level: 0}
 	if cc.IsOperator {
 		verPrincipal = policy.Principal{Type: "Agent", ID: "owner", Level: 100}
+	} else if auth.IsDockedApp {
+		verPrincipal = policy.Principal{Type: "Agent", ID: "docked", Level: dockedWorkingMemoryMaxTier}
 	}
 	res, err := tb.mem.VerifyReceiptAuthorized(ctx, tok, 0, verPrincipal)
 	if err == nil && res != nil && res.OK {
 		redactPrivateReceiptForCaller(res, cc)
 		return res, nil
 	}
-	if strings.HasPrefix(tok, "nektarr1.") && cc.IsOperator {
+	if strings.HasPrefix(tok, "nektarr1.") && (cc.IsOperator || auth.IsDockedApp) {
 		tb.mu.RLock()
 		compFn := tb.companionVerify
 		tb.mu.RUnlock()

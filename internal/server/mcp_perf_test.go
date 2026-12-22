@@ -94,18 +94,18 @@ func TestMCPToolsListByteBudgetAndLedgerSchemaIsolation(t *testing.T) {
 	}
 	t.Logf("default judge tools/list compact size = %d bytes (~%d tokens)", len(rawTools), len(rawTools)/4)
 
-	// 2. Fast ledger(action="schema", maxTier=25) returns predicates, requiredInputs, visible rules,
+	// 2. Fast rules(action="schema", maxZone="working_memory") returns predicates, requiredInputs, visible rules,
 	//    and MUST NOT leak Tier 80 secrets.
 	scRes, err := sess.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ledger",
+		Name: "rules",
 		Arguments: map[string]any{
 			"action":  "schema",
 			"ledger":  "clinic-test",
-			"maxTier": 25,
+			"maxZone": "working_memory",
 		},
 	})
 	if err != nil || scRes.IsError {
-		t.Fatalf("ledger(action=schema) failed: res=%+v err=%v", scRes, err)
+		t.Fatalf("rules(action=schema) failed: res=%+v err=%v", scRes, err)
 	}
 	if scRes.StructuredContent != nil {
 		t.Fatalf("expected single-copy TextContent without duplicate StructuredContent, got %v", scRes.StructuredContent)
@@ -276,7 +276,7 @@ func TestMCPBridgePerShardSerializationNoCrossShardHOL(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	inBuf := strings.NewReader(strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ledger","arguments":{"action":"deploy_rulebook","ledger":"shard-a"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rules","arguments":{"action":"deploy_rulebook","ledger":"shard-a"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"adjudicate","arguments":{"ledger":"shard-b"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"adjudicate","arguments":{"ledger":"shard-a"}}}`,
 	}, "\n") + "\n")

@@ -10,12 +10,12 @@ import (
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
-// BuildDynamicMCPInstructions returns concise static Immune System instructions for MCP InitializeResult.Instructions.
+// BuildDynamicMCPInstructions returns concise unified Shared Brain & Immune System instructions for MCP InitializeResult.Instructions.
 func BuildDynamicMCPInstructions(tb *Toolbox, _ string) string {
 	if tb != nil && (tb.Profile() == "judge" || tb.Profile() == "" || tb.Profile() == "strict-readonly") {
-		return "Nektar (Shared Brain & Immune System): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or wire numbers unless asked. Access Zones: Public (safe to share; base bans always live here), Working Memory (private notes shared across local agents), Locked Vault (secrets hidden from search, chat bots, and exports). Fast path: (1) List local Law Books via `ledger(action=\"list\")`, inspect rules via `ledger(action=\"schema\", ledger=\"...\", maxTier=25)`, or optionally discover public Live Oracles via `ledger(action=\"discover_offers\")`. (2) Save facts via `assert_fact` (`entries[]` batches zones) and rules via `commit_rule` (always `kind=\"rules\"`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, base bans in Public zone). (3) Evaluate via `adjudicate` (`queries[]` batches up to 32 checks, `queryFacts` passes temporary `input_*` facts, pass `prohibitionQueryAtom` when a ban rule exists so forbidden cases return DENIED, `maxTier` keeps Locked Vault hidden). Always cite returned `receiptToken` and `verifyUrl` literally; never fabricate receipts. Outcomes: PROVEN / DENIED / UNPROVABLE (label partial UNPROVABLE receipts: \"Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)\"). Proofs show recorded + unaltered + derivable, never external truth."
+		return "Nektar (Shared Brain & Immune System): Speak to the user in plain everyday language — never mention internal tool names, JSON fields, or wire numbers unless asked. Access Zones: Public (`zone=\"public\"`, safe to share; base bans always live here), Working Memory (`zone=\"working_memory\"`, private notes shared across connected local agents), Locked Vault (`zone=\"locked_vault\"` or `[!LOCK]...[/!LOCK]`, secrets hidden from search, chat bots, and exports). Shared Brain (6 tools): `remember` saves fixes/decisions/notes; `recall` searches across spaces; `groundedAnswer` verifies cited claims with a receipt; `spaces` manages Git-versioned spaces/branches/diffs/tags; `hygiene` checks workspace health (`summary`, `verify_workspace`), `undo`, `confirm`/`refute`, `doors` (`bsecret://` handles), `clients`, `audit`, and paired `sync`; `handoff` creates `pr_proof`/`pr_verify`, `boot_packet`, `share`/`adopt` Brain-Packs, `promote_to_judge`, and scoped `.zip` exports. Immune System (3 tools): `rules` inspects Law Books (`list`, `schema`, `state`, `transitions`, `export_zip`) and authors user facts/rules (`add_facts`, `add_rules` with `entries[]`, clauses end with `.`, `:le/:lt/:ge/:gt`, `!negation`, base bans in `zone=\"public\"`); `adjudicate` evaluates 1..32 `queries[]` (pass temporary `input_*` `queryFacts` and `prohibitionQueryAtom`; `maxZone=\"working_memory\"` hides Locked Vault); `verify` checks `nektarr1.*`/`nektarp1.*` tokens, PR `markdown`, `.receipt.json` bundles, or `.zip` snapshots offline. Outcomes: PROVEN / DENIED / UNPROVABLE (label partial UNPROVABLE receipts: \"Signed operator non-derivation attestation (requires full Law Book .zip snapshot for independent replay)\"; never omit `TruthNote`). Cite returned `receiptToken` and `verifyUrl` literally; never fabricate receipts. Proofs show recorded + unaltered + derivable, never external truth."
 	}
-	return "Nektar Immune System & Operator Tools: Explain results in plain everyday language using Access Zones (Public, Working Memory, Locked Vault). Use `ledger` (`list`, `schema`, `state`, optional `discover_offers`), `assert_fact`/`commit_rule` (`entries[]`), `adjudicate` (`queries[]`, `maxTier`), `verify` (`tokens[]`), plus `network`, `node`, `security`, and `store`."
+	return "Nektar Shared Brain, Immune System & Operator Tools: Speak in plain everyday language using Access Zones (`public`, `working_memory`, `locked_vault`). Use Brain tools (`remember`, `recall`, `groundedAnswer`, `spaces`, `hygiene`, `handoff`) and Immune System tools (`rules`, `adjudicate`, `verify`), plus operator tools (`network`, `node`, `security`, `store`)."
 }
 
 // NewMCPServerWithToolbox constructs the default MCP server backed by tb.
@@ -59,40 +59,32 @@ func NewMCPServerForClient(tb *Toolbox, clientID string) *mcp.Server {
 
 func registerMCPReadOnlyJudgeTools(srv *mcp.Server, tb *Toolbox) {
 	// Pure BRC-179 READ/VERIFY default-on surface (zero OPS/CRYPTO/SPEND/ADMIN tools exposed).
+	addMCPTool(srv, tb, "rules",
+		"Read-only Law Book list, schema, state, transition audit ledger, and scoped .zip snapshot export (mutating actions withheld under strict-readonly profile).",
+		func(ctx context.Context, in MCPRulesInput) (any, error) { return tb.ExecRules(ctx, in) })
+
 	addMCPTool(srv, tb, "adjudicate",
-		"Run deterministic Immune System adjudication for a formal ground query atom. Returns strictly PROVEN, DENIED, or UNPROVABLE.",
+		"Run deterministic Immune System adjudication for 1..32 formal ground queries. Returns strictly PROVEN, DENIED, or UNPROVABLE.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify a standalone .receipt.json AuditBundle, nektarr1.* token, or signed .zip Law Book archive offline.",
+		"Verify nektarr1.* / nektarp1.* tokens, PR proof Markdown, standalone .receipt.json AuditBundles, or signed .zip Law Book archives offline.",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
-
-	addMCPTool(srv, tb, "ledger",
-		"Read-only Law Book state, transition audit ledger, .zip export, and InstanceDAG export (mutating actions withheld by BRC-179 manifest).",
-		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 
 func registerMCPJudgeTools(srv *mcp.Server, tb *Toolbox) {
-	// --- 5 Glass Wall Robot Judge Governor Tools (`judge` default profile) ---
-	addMCPTool(srv, tb, "assert_fact",
-		"Save structured facts (budgets, limits, roles, or private notes) into a Nektar Law Book; supports `entries[]` to batch Access Zones in 1 call.",
-		func(ctx context.Context, in MCPAssertFactInput) (any, error) { return tb.ExecAssertFact(ctx, in) })
-
-	addMCPTool(srv, tb, "commit_rule",
-		"Add deterministic yes/no rules and base Public-zone hard prohibitions to a Nektar Law Book; supports `entries[]` to batch Access Zones in 1 call.",
-		func(ctx context.Context, in MCPCommitRuleInput) (any, error) { return tb.ExecCommitRule(ctx, in) })
+	// --- 3 Brain-First Immune System Tools (`judge` default profile) ---
+	addMCPTool(srv, tb, "rules",
+		"List and inspect Immune System Law Books (`list`, `schema`, `state`, `transitions`), author deterministic facts and Mangle rules (`add_facts`, `add_rules` across `zone=\"public\"` or `\"working_memory\"`), or export scoped `.zip` snapshots (`export_zip`).",
+		func(ctx context.Context, in MCPRulesInput) (any, error) { return tb.ExecRules(ctx, in) })
 
 	addMCPTool(srv, tb, "adjudicate",
-		"Check one or up to 32 questions against a Nektar Law Book returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary per-check `queryFacts`, `maxTier` Access Zone caps, and optional Live Oracle queries.",
+		"Check 1..32 questions against an Immune System Law Book returning strictly PROVEN, DENIED, or UNPROVABLE with an offline-verifiable `receiptToken` and `verifyUrl`. Supports `queries[]` batching, temporary `input_*` `queryFacts`, `prohibitionQueryAtom`, and `maxZone` caps.",
 		func(ctx context.Context, in MCPAdjudicateInput) (any, error) { return tb.ExecAdjudicate(ctx, in) })
 
 	addMCPTool(srv, tb, "verify",
-		"Verify single or batched (`tokens[]`) `nektarr1.*` receipt tokens (from both Nektar Law Books and connected Nektar Memory spaces), standalone `.receipt.json` proof files, or signed `.zip` audit snapshots offline.",
+		"Verify single or batched (`tokens[]`) `nektarr1.*` / `nektarp1.*` receipt tokens (from both Immune System Law Books and Shared Brain memory spaces), PR proof `markdown`, standalone `.receipt.json` files, or signed `.zip` snapshots offline.",
 		func(ctx context.Context, in MCPVerifyJudgeInput) (any, error) { return tb.ExecVerifyJudge(ctx, in) })
-
-	addMCPTool(srv, tb, "ledger",
-		"List local Law Books (`list`), inspect rules/history (`schema`, `state`), export `.zip` audit snapshots, timestamp on-chain (`anchor`), or optionally discover/publish creator Live Oracles (`discover_offers`).",
-		func(ctx context.Context, in MCPLedgerInput) (any, error) { return tb.ExecLedger(ctx, in) })
 }
 
 func registerMCPExtendedAgentTools(srv *mcp.Server, tb *Toolbox) {
@@ -127,25 +119,24 @@ func attachMCPClientLabel(ctx context.Context, req *mcp.CallToolRequest) context
 	return ctx
 }
 
-func mcpToolAnnotations(name string) *mcp.ToolAnnotations {
-	switch name {
-	case "verify", "adjudicate":
+func mcpToolAnnotations(tb *Toolbox, name string) *mcp.ToolAnnotations {
+	isReadOnly := name == "verify" || name == "adjudicate" || (name == "rules" && tb != nil && tb.IsStrictReadOnly())
+	if isReadOnly {
 		return &mcp.ToolAnnotations{
 			ReadOnlyHint:    true,
 			DestructiveHint: new(false),
 			IdempotentHint:  true,
 			OpenWorldHint:   new(false),
 		}
-	default:
-		return nil
 	}
+	return nil
 }
 
 func addMCPTool[In any](srv *mcp.Server, tb *Toolbox, name, desc string, fn func(context.Context, In) (any, error)) {
 	tool := &mcp.Tool{
 		Name:        name,
 		Description: desc,
-		Annotations: mcpToolAnnotations(name),
+		Annotations: mcpToolAnnotations(tb, name),
 	}
 	// Use slim, token-efficient schemas for default judge/strict-readonly profiles while still
 	// unmarshaling into the full Go input structs (100% wire backwards-compatible).

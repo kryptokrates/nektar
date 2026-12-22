@@ -184,20 +184,6 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 	})
 
 	srv.AddResource(&mcp.Resource{
-		URI:         "nektar://memories",
-		Name:        "Nektar Memories Overview",
-		Description: "Compact summary of local Git-versioned Memories and branch heads (<4 KB).",
-		MIMEType:    "application/json",
-	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		cc := CallerContextFor(ctx, policy.Principal{})
-		repos, err := tb.mem.ListReposAuthorized(ctx, cc.Principal)
-		if err != nil {
-			return nil, err
-		}
-		return jsonResourceResult(req.Params.URI, compactRepoListPayload(repos)), nil
-	})
-
-	srv.AddResource(&mcp.Resource{
 		URI:         "nektar://spaces",
 		Name:        "Shared Brain Memory Spaces",
 		Description: "Compact list of active Shared Brain memory spaces across connected local agents (<4 KB).",

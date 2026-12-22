@@ -425,6 +425,7 @@ type MCPAdjudicateCompactResult struct {
 	DerivedAtom          string                    `json:"derivedAtom,omitempty"`
 	RuleText             string                    `json:"ruleText,omitempty"`
 	DerivedTier          int                       `json:"derivedTier"`
+	Zone                 string                    `json:"zone,omitempty"`
 	TransitionID         string                    `json:"transitionId,omitempty"`
 	AnchorTxID           string                    `json:"anchorTxid,omitempty"`
 	ABoxRoot             string                    `json:"aboxRoot,omitempty"`
@@ -457,6 +458,17 @@ type MCPAdjudicateBatchCompactResult struct {
 	TruthNote     string                       `json:"truthNote"`
 }
 
+func plainZoneFromTier(tier int) string {
+	switch {
+	case tier >= 80:
+		return "locked_vault"
+	case tier > 0:
+		return "working_memory"
+	default:
+		return "public"
+	}
+}
+
 func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote bool) MCPAdjudicateCompactResult {
 	out := MCPAdjudicateCompactResult{
 		Verdict:              r.Verdict,
@@ -468,6 +480,7 @@ func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote bool) M
 		AnchorStatus:         r.AnchorStatus,
 		Finality:             r.Finality,
 		DerivedTier:          r.DerivedTier,
+		Zone:                 plainZoneFromTier(r.DerivedTier),
 		TransitionID:         r.Transition.ID,
 		AnchorTxID:           r.Transition.AnchorTxID,
 		ABoxRoot:             r.ABoxRoot,

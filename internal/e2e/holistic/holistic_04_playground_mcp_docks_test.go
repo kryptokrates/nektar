@@ -123,7 +123,7 @@ func TestHolistic04_MCPProfilesResourcesPromptsAndBridge(t *testing.T) {
 	require.Equal(t, http.StatusOK, st, string(raw))
 	require.NotNil(t, resList["result"])
 
-	for _, uri := range []string{"nektar://welcome", "nektar://memories", "nektar://spaces", "nektar://hygiene", "nektar://rules"} {
+	for _, uri := range []string{"nektar://welcome", "nektar://spaces", "nektar://hygiene", "nektar://rules"} {
 		st, readRes, rRaw := opNode.mcpCall(t, ctx, opNode.opHeaders(), 6, "resources/read", map[string]any{"uri": uri})
 		require.Equal(t, http.StatusOK, st, "resources/read %s: %s", uri, string(rRaw))
 		require.Nil(t, readRes["error"], "resources/read %s error: %s", uri, string(rRaw))

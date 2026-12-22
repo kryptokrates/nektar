@@ -145,7 +145,19 @@ func ensureMemoryCompanionDaemon(ctx context.Context, selfExe string, info *serv
 	}
 
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), binPath, args...) //nolint:gosec // verified local nektar-memory binary
-	env := os.Environ()
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "NEKTAR_OPERATOR_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_API_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_DOCK_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_HTTP_TOKEN=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	if core.IsOfflineMode(info.DataDir) {
+		env = append(env, "NEKTAR_OFFLINE=1")
+	}
 	if opRaw, rErr := os.ReadFile(filepath.Join(info.DataDir, "operator-token")); rErr == nil {
 		if opTok := strings.TrimSpace(string(opRaw)); opTok != "" {
 			env = append(env, "NEKTAR_JUDGE_TOKEN="+opTok)

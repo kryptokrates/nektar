@@ -13,80 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
-
-func cmdAutomaton(args []string) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Println("Usage: nektar automaton <deploy|step|halt|get> [flags]")
-		return nil
-	}
-	sub := args[0]
-	fs := flag.NewFlagSet("automaton "+sub, flag.ContinueOnError)
-	id := fs.String("id", "", "Automaton covenant ID")
-	specFile := fs.String("file", "", "Path to JSON request payload (deploySpec or stepSpec)")
-	dataDir := fs.String("data-dir", "", "Override data directory")
-	getNet := registerNetworkFlags(fs, "")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	ctx := context.Background()
-	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
-	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
-		return dispatchAutomatonViaLiveDaemon(ctx, info, sub, *id, *specFile)
-	}
-	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
-	if err != nil {
-		return err
-	}
-	defer rt.closeFn()
-	switch sub {
-	case "get":
-		rec, err := rt.mem.GetAutomaton(*id)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	case "halt":
-		rec, err := rt.mem.HaltAutomaton(ctx, *id)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	case "deploy":
-		raw, err := readCLIInputFile(*specFile)
-		if err != nil {
-			return err
-		}
-		var in judge.DeployAutomatonInput
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return err
-		}
-		rec, err := rt.mem.DeployAutomaton(ctx, in)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	case "step":
-		raw, err := readCLIInputFile(*specFile)
-		if err != nil {
-			return err
-		}
-		var in judge.StepAutomatonInput
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return err
-		}
-		rec, err := rt.mem.StepAutomatonWithVerdict(ctx, in)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(rec)
-	default:
-		return fmt.Errorf("unknown automaton subcommand %q (expected deploy|step|halt|get)", sub)
-	}
-}
 
 func cmdStore(args []string) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
@@ -306,38 +235,5 @@ func tryRunLiveLedgerSubcommand(ctx context.Context, info *server.DaemonInfo, su
 		return true, runLiveLedgerExportZip(ctx, info, shard, outPath)
 	default:
 		return false, nil
-	}
-}
-
-func dispatchAutomatonViaLiveDaemon(ctx context.Context, info *server.DaemonInfo, sub, id, specFile string) error {
-	switch sub {
-	case "get":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/automaton/"+url.PathEscape(id), nil)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
-	case "halt":
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/automaton/halt", map[string]any{"id": id})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
-	case "deploy", "step":
-		raw, err := readCLIInputFile(specFile)
-		if err != nil {
-			return err
-		}
-		var body map[string]any
-		if err := json.Unmarshal(raw, &body); err != nil {
-			return err
-		}
-		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/automaton/"+sub, body)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
-	default:
-		return fmt.Errorf("unknown automaton subcommand %q (expected deploy|step|halt|get)", sub)
 	}
 }

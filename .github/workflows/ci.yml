@@ -152,12 +152,10 @@ jobs:
         run: |
           CGO_ENABLED=0 go test -v ./...
           CGO_ENABLED=0 go run ./cmd/compile -out /tmp/nektar-contracts-ci
-      - name: Formal reasoning, PolicyDAG, BRC-179/181 & proofgate hardening tests
+      - name: Formal reasoning, PolicyDAG & proofgate hardening tests
         run: |
           go test -v ./internal/reasoning -run 'TestDelegationAndReceiptHardening|TestR1|TestR2|TestR3|TestP1'
           go test -v ./internal/policy -run 'TestDecisionReceiptSigning|TestR1PolicyDAG|TestR1DetectPolicyConflicts'
-          go test -v ./internal/capmanifest -run 'TestBRC179|TestBuiltinNektarManifestPins'
-          go test -v ./internal/spendpolicy -run 'TestBRC181'
           go test -v ./internal/verifycore -run 'TestCompositeNotarization|TestVerifycoreWASMImportFence|TestR3LawBookZip'
           go test -v ./pkg/proofgate
       - name: Fuzz smoke (3s each)

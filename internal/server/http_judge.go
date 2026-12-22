@@ -43,7 +43,6 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/clearances/revoke-rotate", a.withOperatorAuth(http.HandlerFunc(a.handleRevokeBorgAndRotateEpoch)))
 	mux.Handle("POST /v1/identity/bfinger/proof", a.withOperatorAuth(http.HandlerFunc(a.handlePublishBfingerHandle)))
 	mux.Handle("GET /v1/identity/bfinger/proof", a.withAuth(http.HandlerFunc(a.handleGetBfingerHandle)))
-	mux.Handle("POST /v1/lawbook/{shard}/publish-overlay", a.withOperatorAuth(http.HandlerFunc(a.handleLawBookPublishOverlay)))
 
 	// Deterministic Adjudication (zero-directory BRC-104 capability auth + optional BRC-105 pay-per-use metering)
 	// Store dedicated metered handlers (WITHOUT operator-token bypass) for Track 3 Hub reverse-tunnel dispatch.
@@ -66,13 +65,8 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/ledger/{shard}/transitions", a.withOperatorAuth(http.HandlerFunc(a.handleLedgerTransitions)))
 	mux.Handle("POST /v1/anchor", a.withOperatorAuth(http.HandlerFunc(a.handleAnchorShard)))
 
-	// Decoupled L1 NektarAutomaton Covenant Adapter & 2-of-2 Policy-Cosigned Spend Vaults
-	mux.Handle("GET /v1/automaton", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonList)))
-	mux.Handle("POST /v1/automaton/deploy", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonDeploy)))
-	mux.Handle("POST /v1/automaton/step", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonStep)))
-	mux.Handle("POST /v1/automaton/halt", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonHalt)))
-	mux.Handle("GET /v1/automaton/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleAutomatonGet)))
-	a.registerSpendVaultRoutes(mux)
+	// Secret Door adjudication & operator escalation approvals
+	a.registerDoorGateRoutes(mux)
 
 	// Offline Law Book .zip Verification & Independent UNPROVABLE Replay (public / IP-throttled & concurrency-bounded)
 	mux.HandleFunc("POST /v1/verify/lawbook", a.handleVerifyLawBookZip)

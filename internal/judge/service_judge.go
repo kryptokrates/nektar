@@ -13,12 +13,9 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/memengine"
 	"github.com/kryptokrates/nektar-core/store"
-	"github.com/kryptokrates/nektar/internal/automaton"
 	"github.com/kryptokrates/nektar/internal/offers"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
-	"github.com/kryptokrates/nektar/internal/spendpolicy"
-	"github.com/kryptokrates/nektar/internal/vault"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"slices"
 	"strings"
@@ -44,12 +41,7 @@ type Service struct {
 	rules             []string
 	committedRules    []reasoning.CommittedRule
 	ontologyHead      string
-	automatons        *automaton.Manager
-	vaults            *vault.Manager
 	offers            *offers.Store
-	brc181Mu          sync.Mutex
-	brc181Allowances  map[string]*spendpolicy.AgentAllowance
-	brc181Tokens      *spendpolicy.TokenRegistry
 	unattendedMode    bool
 	optSigMu          sync.Mutex
 	optSigCooldown    map[string]time.Time
@@ -132,8 +124,6 @@ func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects b
 		policyCommit:   pc,
 		policyDAG:      polDAG,
 		rules:          rules,
-		automatons:     automaton.New(base),
-		vaults:         vault.New(base),
 		offers:         offers.NewStore(base.DB()),
 		shardCache:     newCompiledShardCache(compiledShardCacheMaxEntries),
 		unattendedMode: base.UnattendedMode(),

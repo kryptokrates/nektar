@@ -14,6 +14,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/ilangcore"
+	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/policy"
@@ -37,15 +38,24 @@ var (
 )
 
 type persistedILangBinding struct {
-	Path             string `json:"path"`
-	SourceSHA256     string `json:"sourceSha256"`
-	CompilerVersion  string `json:"compilerVersion"`
-	CompiledMGSHA256 string `json:"compiledMgSha256"`
-	Source           string `json:"source"`
+	Path             string                  `json:"path"`
+	SourceSHA256     string                  `json:"sourceSha256"`
+	CompilerVersion  string                  `json:"compilerVersion"`
+	CompiledMGSHA256 string                  `json:"compiledMgSha256"`
+	Source           string                  `json:"source,omitempty"`
+	SealedSource     *lattice.SealedEnvelope `json:"sealedSource,omitempty"`
+	Tier             int                     `json:"tier,omitempty"`
+	HasPolicy        bool                    `json:"hasPolicy,omitempty"`
 }
 
-func (s *Service) recordShardILangBinding(shard, rawPath, src string, unit *ilangcore.CompiledUnit) {
+func (s *Service) recordShardILangBinding(shard, rawPath, src string, unit *ilangcore.CompiledUnit, tier int) {
 	if s == nil || s.db == nil || unit == nil || strings.TrimSpace(src) == "" {
+		return
+	}
+	// Security invariant (C-04): Locked Vault (tier >= 80) and ::POLICY raw .ilang NEVER persist in KV or export.
+	// Working Memory (0 < tier < 80) is sealed via GGM CLKA at rest so zero plaintext resides in unencrypted KV
+	// and scoped KeyRing exports unlock ONLY bindings granted by the caller's KeyRing.
+	if tier >= 80 || len(unit.PolicyDAGRules) > 0 {
 		return
 	}
 	ilangBindingMu.Lock()
@@ -72,7 +82,29 @@ func (s *Service) recordShardILangBinding(shard, rawPath, src string, unit *ilan
 		SourceSHA256:     unit.SourceSHA256,
 		CompilerVersion:  unit.CompilerVersion,
 		CompiledMGSHA256: unit.CompiledMGSHA256,
-		Source:           src,
+		Tier:             tier,
+		HasPolicy:        len(unit.PolicyDAGRules) > 0,
+	}
+	if tier > 0 {
+		if s.lattice == nil {
+			return
+		}
+		var cid [32]byte
+		copy(cid[:], core.SHA256([]byte(src)))
+		env, k, sErr := s.lattice.SealFragmentGGM(context.Background(), lattice.GGMSealInput{
+			Shard:     sh,
+			Level:     tier,
+			Domain:    lattice.DefaultDomain,
+			ContentID: cid,
+			Plaintext: []byte(src),
+		})
+		core.Zero32Array(&k)
+		if sErr != nil || env == nil {
+			return
+		}
+		entry.SealedSource = env
+	} else {
+		entry.Source = src
 	}
 	for i := range list {
 		if list[i].Path == zipPath || list[i].SourceSHA256 == unit.SourceSHA256 {
@@ -87,7 +119,43 @@ func (s *Service) recordShardILangBinding(shard, rawPath, src string, unit *ilan
 	_ = s.db.SetJSON(ilangBindingsKVPrefix+sh, list)
 }
 
-func (s *Service) loadShardILangBindings(shard string) []verifycore.LawBookILangBinding {
+func (s *Service) openPersistedILangBindingSource(
+	ctx context.Context,
+	b persistedILangBinding,
+	kr *lattice.KeyRing,
+	manifests map[string]*lattice.Manifest,
+	isScopedExport bool,
+) (string, bool) {
+	if b.Tier >= 80 || b.HasPolicy {
+		return "", false
+	}
+	if b.SealedSource == nil {
+		if isScopedExport && b.Tier > 0 {
+			return "", false
+		}
+		return b.Source, strings.TrimSpace(b.Source) != ""
+	}
+	if isScopedExport {
+		if kr == nil {
+			return "", false
+		}
+		plain, ok, err := lattice.OpenWithKeyRing(b.SealedSource, kr, manifests)
+		if err != nil || !ok {
+			return "", false
+		}
+		return string(plain), strings.TrimSpace(string(plain)) != ""
+	}
+	if s.lattice == nil {
+		return "", false
+	}
+	plain, err := s.lattice.OpenFragmentGGMForOwner(ctx, b.SealedSource)
+	if err != nil {
+		return "", false
+	}
+	return string(plain), strings.TrimSpace(string(plain)) != ""
+}
+
+func (s *Service) loadShardILangBindingsForExport(ctx context.Context, shard string, kr *lattice.KeyRing, manifests map[string]*lattice.Manifest, isScopedExport bool) []verifycore.LawBookILangBinding {
 	if s == nil || s.db == nil {
 		return nil
 	}
@@ -101,12 +169,19 @@ func (s *Service) loadShardILangBindings(shard string) []verifycore.LawBookILang
 	}
 	out := make([]verifycore.LawBookILangBinding, 0, len(list))
 	for _, b := range list {
+		src, ok := s.openPersistedILangBindingSource(ctx, b, kr, manifests, isScopedExport)
+		if !ok {
+			continue
+		}
+		if isScopedExport && strings.Contains(strings.ToUpper(src), "::POLICY") {
+			continue
+		}
 		out = append(out, verifycore.LawBookILangBinding{
 			Path:             b.Path,
 			SourceSHA256:     b.SourceSHA256,
 			CompilerVersion:  b.CompilerVersion,
 			CompiledMGSHA256: b.CompiledMGSHA256,
-			Source:           b.Source,
+			Source:           src,
 		})
 	}
 	return out
@@ -187,7 +262,7 @@ func (s *Service) ApplyILangPack(ctx context.Context, shard, packID string) (*il
 	sh := strings.TrimSpace(shard)
 	if sh != "" {
 		if unit, cErr := ilangcore.CompileILangUnit(pack.ILangSource, ilangcore.CompileOptions{EmitLegacyToolAliases: true}); cErr == nil {
-			s.recordShardILangBinding(sh, "pack_"+pack.ID+".ilang", pack.ILangSource, unit)
+			s.recordShardILangBinding(sh, "pack_"+pack.ID+".ilang", pack.ILangSource, unit, 0)
 		}
 		if len(pack.LawBookRulesL0) > 0 && !s.HasAllShardRulesAtTier(ctx, sh, 0, pack.LawBookRulesL0) {
 			_, rErr := s.CommitRules(ctx, CommitRulesInput{
@@ -294,7 +369,7 @@ func (s *Service) SyncVerifiedSpaceILang(ctx context.Context, in SyncSpaceILangI
 		return nil, cErr
 	}
 
-	s.recordShardILangBinding(sh, in.Path, in.RawMarkdown, unit)
+	s.recordShardILangBinding(sh, in.Path, in.RawMarkdown, unit, in.Tier)
 	out := &SyncSpaceILangResult{
 		Shard:                sh,
 		Space:                sp,

@@ -229,7 +229,12 @@ func autoStartSiblingDaemon(ctx context.Context, raw string, defaultPort int) (b
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, "NEKTAR_HTTP_LISTEN=") ||
 			strings.HasPrefix(kv, "NEKTAR_DATA_DIR=") ||
-			strings.HasPrefix(kv, "NEKTAR_NETWORK=") {
+			strings.HasPrefix(kv, "NEKTAR_NETWORK=") ||
+			strings.HasPrefix(kv, "NEKTAR_OPERATOR_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_API_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_DOCK_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_MEMORY_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_HTTP_TOKEN=") {
 			continue
 		}
 		env = append(env, kv)

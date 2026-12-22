@@ -10,8 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kryptokrates/nektar-core/core"
 )
 
 // startMemoryCompanionAuto starts the local `nektar-memory` companion daemon automatically
@@ -75,10 +78,16 @@ func startMemoryCompanionAuto(parentCtx context.Context, opts serveOptions, netN
 	cmd.WaitDelay = 3 * time.Second
 	var env []string
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "NEKTAR_HTTP_TOKEN=") || strings.HasPrefix(kv, "NEKTAR_OPERATOR_TOKEN=") {
+		if strings.HasPrefix(kv, "NEKTAR_HTTP_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_OPERATOR_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_API_TOKEN=") ||
+			strings.HasPrefix(kv, "NEKTAR_DOCK_TOKEN=") {
 			continue
 		}
 		env = append(env, kv)
+	}
+	if core.IsOfflineMode(opts.dataDir) {
+		env = append(env, "NEKTAR_OFFLINE=1")
 	}
 	if strings.TrimSpace(judgeToken) != "" {
 		env = append(env, "NEKTAR_JUDGE_TOKEN="+strings.TrimSpace(judgeToken))
@@ -88,6 +97,11 @@ func startMemoryCompanionAuto(parentCtx context.Context, opts serveOptions, netN
 		cancel()
 		log.Printf("memory companion auto-start skipped (%s): %v", binPath, err)
 		return func() {}
+	}
+	pidPath := ""
+	if strings.TrimSpace(opts.dataDir) != "" && cmd.Process != nil && cmd.Process.Pid > 0 {
+		pidPath = companionPIDFilePath(opts.dataDir)
+		_ = os.WriteFile(pidPath, []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600)
 	}
 
 	// Best-effort brief readiness check so the first browser load of /brain sees connected=true immediately.
@@ -114,6 +128,9 @@ func startMemoryCompanionAuto(parentCtx context.Context, opts serveOptions, netN
 			if cmd.Process != nil {
 				_ = cmd.Process.Kill()
 			}
+		}
+		if pidPath != "" {
+			_ = os.Remove(pidPath)
 		}
 	}
 }

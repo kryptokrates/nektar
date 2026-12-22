@@ -313,15 +313,6 @@ func (s *Service) commitLawBookIncrementalLocked(
 		nextFactsByTier[tier] = append(nextFactsByTier[tier], newAtoms...)
 	}
 	var extraSafetyPreds []string
-	if s.vaults != nil {
-		if vs, vErr := s.vaults.List(shard); vErr == nil {
-			for _, vr := range vs {
-				if p := strings.TrimSpace(vr.ProhibitionPredicate); p != "" {
-					extraSafetyPreds = append(extraSafetyPreds, p)
-				}
-			}
-		}
-	}
 
 	if len(newRules) > 0 {
 		nextRulesByTier = make(map[int][]string, len(ws.rulesByTier)+1)

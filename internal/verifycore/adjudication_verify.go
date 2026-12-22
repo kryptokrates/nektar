@@ -141,6 +141,15 @@ func verifyAuditAdjudicationAnchorBinding(ctx context.Context, bundle *AuditBund
 	return nil
 }
 
+func canonicalAtomsEqual(a, b string) bool {
+	pa, okA := reasoning.ParseGroundFact(a)
+	pb, okB := reasoning.ParseGroundFact(b)
+	if okA && okB {
+		return pa.String() == pb.String()
+	}
+	return strings.TrimSpace(a) == strings.TrimSpace(b)
+}
+
 func verifyAuditContextAttrsInputDigest(bundle *AuditBundle, adj *core.AdjudicationTransition) error {
 	// Always recompute InputDigest over bundle.ContextAttrs (never skip on empty ContextAttrs or
 	// presence of PolicyDAGProofs, so an attacker cannot strip signed ContextAttrs post-signing).
@@ -171,14 +180,8 @@ func verifyAuditAdjudicationTransition(ctx context.Context, bundle *AuditBundle,
 	if bundle.PolicyDAGRoot != "" && !strings.EqualFold(adj.PolicyRoot, bundle.PolicyDAGRoot) {
 		return errors.New("AuditBundle AdjudicationTransition.PolicyRoot mismatches bundle PolicyDAGRoot")
 	}
-	if len(bundle.Receipt.Derivations) > 0 && adj.Verdict != core.VerdictUnprovable {
-		wantDigest, err := reasoning.ComputeDerivationDigest(&bundle.Receipt.Derivations[0])
-		if err != nil {
-			return fmt.Errorf("AuditBundle compute derivation digest: %w", err)
-		}
-		if !strings.EqualFold(wantDigest, adj.DerivationDigest) {
-			return fmt.Errorf("AuditBundle AdjudicationTransition.DerivationDigest mismatch (%s != %s)", adj.DerivationDigest, wantDigest)
-		}
+	if err := verifyTransitionDerivationsBinding(bundle, adj); err != nil {
+		return err
 	}
 	if adj.Detached {
 		if len(bundle.AdjudicationChain) > 0 {
@@ -672,5 +675,67 @@ func collectNegatedAndAggSteps(
 		if p.Step != nil {
 			collectNegatedAndAggSteps(p.Step, negOut, aggOut)
 		}
+	}
+}
+
+func verifyTransitionDerivationsBinding(bundle *AuditBundle, adj *core.AdjudicationTransition) error {
+	if adj.Verdict == core.VerdictUnprovable {
+		return nil
+	}
+	if len(bundle.Receipt.Derivations) == 0 {
+		if adj.Verdict == core.VerdictProven && !bundle.PartiallyRedacted && bundle.SealedDerivations == nil {
+			return errors.New("AuditBundle PROVEN adjudication missing formal derivation proof")
+		}
+		return nil
+	}
+	wantDigest, err := reasoning.ComputeDerivationDigest(&bundle.Receipt.Derivations[0])
+	if err != nil {
+		return fmt.Errorf("AuditBundle compute derivation digest: %w", err)
+	}
+	if !strings.EqualFold(wantDigest, adj.DerivationDigest) {
+		return fmt.Errorf("AuditBundle AdjudicationTransition.DerivationDigest mismatch (%s != %s)", adj.DerivationDigest, wantDigest)
+	}
+	if adj.Verdict == core.VerdictProven && !canonicalAtomsEqual(bundle.Receipt.Derivations[0].DerivedAtom, adj.QueryAtom) {
+		return fmt.Errorf("AuditBundle PROVEN derivation atom %q mismatches AdjudicationTransition.QueryAtom %q", bundle.Receipt.Derivations[0].DerivedAtom, adj.QueryAtom)
+	}
+	return nil
+}
+
+func verifyProvenAdjudicationDerivations(adj *core.AdjudicationTransition, derivs []reasoning.DerivationStep) error {
+	if adj == nil || adj.Verdict != core.VerdictProven {
+		return nil
+	}
+	if len(derivs) == 0 {
+		return errors.New("AuditBundle PROVEN adjudication missing formal derivation proof")
+	}
+	if !canonicalAtomsEqual(derivs[0].DerivedAtom, adj.QueryAtom) {
+		return fmt.Errorf("AuditBundle PROVEN derivation atom %q mismatches QueryAtom %q", derivs[0].DerivedAtom, adj.QueryAtom)
+	}
+	return nil
+}
+
+func finalizeAuditBundleVerdict(bundle *AuditBundle, out *AuditBundleVerification) {
+	out.OK = true
+	switch {
+	case out.CitationsDraft > 0:
+		out.Verdict = "amber"
+		out.Finality = "local_signed"
+		out.Reason = "signed unanchored draft AuditBundle verified offline (--allow-unanchored)"
+	case out.CitationsBroadcast > 0:
+		out.Verdict = "amber"
+		out.Finality = "mempool_accepted"
+		out.Reason = "AuditBundle SPV-verified offline (anchor broadcast on-chain with mined input ancestry; awaiting block confirmation)"
+	case bundle.Receipt.GroundingTier == "quote-synthesis":
+		out.Verdict = "amber"
+		out.Finality = "local_signed"
+		out.Reason = "AuditBundle verified offline (lexical quote synthesis without formal derivation or full verbatim span, §18)"
+	default:
+		out.Verdict = "green"
+		if out.CitationsMined > 0 || out.SponsoredProofsVerified > 0 || (bundle.AdjudicationAnchorMeta != nil && bundle.AdjudicationAnchorMeta.BlockHeaderHex != "") {
+			out.Finality = "block_settled"
+		} else {
+			out.Finality = "local_signed"
+		}
+		out.Reason = "self-contained AuditBundle SPV, PolicyDAG, non-revocation, and grounding proofs verified offline"
 	}
 }

@@ -190,33 +190,7 @@ func TestRobotJudgeReadImportPassesAndPairedVerifyEndpoints(t *testing.T) {
 		t.Fatalf("expected pass status revoked, got %+v", passList.Passes[0])
 	}
 
-	// 5. Deploy Automaton -> List Automatons.
-	code, raw = postJSON("/v1/automaton/deploy", judge.DeployAutomatonInput{
-		ID:           "lock-1",
-		Shard:        "finance",
-		InitialState: "PENDING",
-		FinalStates:  []string{"RELEASED"},
-		Rules:        []judge.AutomatonRuleSpec{{FromState: "PENDING", Symbol: "PROVEN:can_spend", ToState: "RELEASED"}},
-		LocalOnly:    true,
-	})
-	if code != http.StatusOK {
-		t.Fatalf("deploy automaton status=%d body=%s", code, raw)
-	}
-	autoResp, err := ts.Client().Get(ts.URL + "/v1/automaton?shard=finance")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var autoList struct {
-		Count      int                      `json:"count"`
-		Automatons []judge.AutomatonRecord `json:"automatons"`
-	}
-	_ = json.NewDecoder(autoResp.Body).Decode(&autoList)
-	_ = autoResp.Body.Close()
-	if autoList.Count != 1 || autoList.Automatons[0].ID != "lock-1" {
-		t.Fatalf("unexpected automaton list: %+v", autoList)
-	}
-
-	// 6. Adjudicate UNPROVABLE -> Verify bundle both raw and wrapped with paired .zip!
+	// 5. Adjudicate UNPROVABLE -> Verify bundle both raw and wrapped with paired .zip!
 	code, raw = postJSON("/v1/adjudicate", map[string]any{
 		"shard":     "finance",
 		"queryAtom": `can_spend("agent-1", "eur", 9000)`,

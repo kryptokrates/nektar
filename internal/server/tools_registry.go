@@ -12,7 +12,6 @@ import (
 	"github.com/kryptokrates/nektar-core/autonomy"
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
 	"github.com/kryptokrates/nektar-core/hub"
@@ -20,6 +19,26 @@ import (
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
 )
+
+// isValidToolProfile reports whether profile is a recognized server tool profile.
+func isValidToolProfile(profile string) bool {
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "strict-readonly", "readonly", "verify-only", "judge", "operator", "agent", "memory":
+		return true
+	default:
+		return false
+	}
+}
+
+// isReadOnlyLedgerAction reports whether a ledger sub-action is permitted under strict-readonly profile.
+func isReadOnlyLedgerAction(act string) bool {
+	switch strings.ToLower(strings.TrimSpace(act)) {
+	case "", "list", "status", "schema", "state", "transitions", "export_zip", "instance_dag", "get_domains", "discover_offers", "offer_manifest":
+		return true
+	default:
+		return false
+	}
+}
 
 // ToolSpec describes one unified tool exposed across MCP, POST /v1/tools/{name}, and GET /v1/tools.
 type ToolSpec struct {
@@ -36,9 +55,8 @@ type Toolbox struct {
 	verdictStore  *verdictstore.Store
 	watchdog      *autonomy.Watchdog
 	backupMgr     *backup.Manager
-	profile       string // "judge" (5 Glass Wall tools default) | "strict-readonly" | "memory" | "agent" | "operator"
-	capEnforcer   *capmanifest.Enforcer
-	httpClient    *http.Client
+	profile           string // "judge" (5 Glass Wall tools default) | "strict-readonly" | "memory" | "agent" | "operator"
+	httpClient        *http.Client
 	dataDir           string
 	sessionAudit      *bstack.SessionAuditWriter
 	ensureOfferTunnel func(hubURL string)
@@ -55,17 +73,12 @@ func NewToolbox(mem *judge.Service, disc *discovery.Service, hubNode *hub.Node, 
 		netName = mem.Chain().Network()
 	}
 	prof := strings.ToLower(strings.TrimSpace(profile))
-	var capEnf *capmanifest.Enforcer
-	if m, pin, mErr := capmanifest.BuiltinManifestForProfile(prof); mErr == nil {
-		capEnf, _ = capmanifest.NewEnforcer(m, pin)
-	}
 	return &Toolbox{
-		mem:         mem,
-		disc:        disc,
-		hubNode:     hubNode,
-		profile:     prof,
-		capEnforcer: capEnf,
-		httpClient:  core.SafeHTTPClientForNetwork(netName, 15*time.Second),
+		mem:        mem,
+		disc:       disc,
+		hubNode:    hubNode,
+		profile:    prof,
+		httpClient: core.SafeHTTPClientForNetwork(netName, 15*time.Second),
 	}
 }
 
@@ -137,34 +150,40 @@ func (tb *Toolbox) defaultPrimaryHubURL() string {
 	return targets[0]
 }
 
-// CapabilityEnforcer returns the active build-pinned BRC-179 enforcer.
-func (tb *Toolbox) CapabilityEnforcer() *capmanifest.Enforcer {
+// IsStrictReadOnly reports whether this toolbox enforces read-only tool access.
+func (tb *Toolbox) IsStrictReadOnly() bool {
 	if tb == nil {
-		return nil
+		return true
 	}
-	tb.mu.RLock()
-	e := tb.capEnforcer
-	tb.mu.RUnlock()
-	return e
+	switch tb.profile {
+	case "strict-readonly", "readonly", "verify-only":
+		return true
+	default:
+		return false
+	}
 }
 
-// SetCapabilityEnforcer attaches an explicitly verified BRC-179 enforcer to Toolbox.
-func (tb *Toolbox) SetCapabilityEnforcer(e *capmanifest.Enforcer) {
-	if tb == nil {
-		return
+// EnforceToolAllowed checks that tool name is permitted under the active profile (fail-closed).
+func (tb *Toolbox) EnforceToolAllowed(name string) error {
+	if tb == nil || !tb.IsAllowedTool(name) {
+		prof := ""
+		if tb != nil {
+			prof = tb.profile
+		}
+		return fmt.Errorf("%w: tool %q is disabled under profile %q", errToolForbidden, name, prof)
 	}
-	tb.mu.Lock()
-	tb.capEnforcer = e
-	tb.mu.Unlock()
+	return nil
 }
 
-// EnforceCapability runs the fail-closed BRC-179 §11 capability gate BEFORE caller auth or work.
-func (tb *Toolbox) EnforceCapability(capID string) error {
-	enf := tb.CapabilityEnforcer()
-	if enf == nil {
-		return fmt.Errorf("%w: %s: capability enforcer not initialized (fail-closed)", capmanifest.ErrCapabilityDenied, capID)
+// EnforceLedgerActionAllowed rejects mutating ledger actions under strict-readonly profile.
+func (tb *Toolbox) EnforceLedgerActionAllowed(act string) error {
+	if tb == nil || !isValidToolProfile(tb.profile) {
+		return fmt.Errorf("%w: invalid tool profile", errToolForbidden)
 	}
-	return enf.Enforce(capID)
+	if tb.IsStrictReadOnly() && !isReadOnlyLedgerAction(act) {
+		return fmt.Errorf("%w: ledger action %q is disabled under strict-readonly profile", errToolForbidden, act)
+	}
+	return nil
 }
 
 // SetVerdictStore attaches the lean Formal Law Book & Paid Verdict Store to Toolbox.
@@ -291,18 +310,13 @@ func (tb *Toolbox) toolHandlers() map[string]func(context.Context, json.RawMessa
 
 // Call executes any tool by name from raw JSON args (used identically by HTTP /v1/tools/{name} and CLI).
 func (tb *Toolbox) Call(ctx context.Context, name string, rawArgs json.RawMessage) (any, error) {
-	// BRC-179 §11: enforce declared MCP tool capabilities BEFORE caller auth or work!
-	enf := tb.CapabilityEnforcer()
-	if enf == nil || enf.Manifest() == nil {
-		return nil, fmt.Errorf("%w: %w: capability enforcer not initialized (fail-closed)", errToolForbidden, capmanifest.ErrCapabilityDenied)
-	}
-	capID := capmanifest.MCPToolCapability(name)
-	if _, declared := enf.Manifest().Lookup(capID); declared {
-		if err := enf.Enforce(capID); err != nil {
-			return nil, fmt.Errorf("%w: %w", errToolForbidden, err)
-		}
+	if !isValidToolProfile(tb.profile) {
+		return nil, fmt.Errorf("%w: unsupported tool profile %q (fail-closed)", errToolForbidden, tb.profile)
 	}
 	cc := CallerContextFor(ctx, policy.Principal{})
+	if tb.IsStrictReadOnly() && !tb.IsAllowedTool(name) {
+		return nil, fmt.Errorf("%w: tool %q is disabled under profile %q", errToolForbidden, name, tb.profile)
+	}
 	if !tb.IsAllowedTool(name) && !cc.IsOperator {
 		return nil, fmt.Errorf("%w: tool %q is disabled under profile %q (set NEKTAR_TOOL_PROFILE=operator to enable)", errToolForbidden, name, tb.profile)
 	}

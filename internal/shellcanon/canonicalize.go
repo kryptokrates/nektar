@@ -317,8 +317,31 @@ func analyzeGitOrRmCall(bin string, rest []string, rawJoined string, addSub func
 			addSub(SubAction{ToolClass: "shell", Canonical: "rm -rf " + strings.Join(rest, " "), Raw: rawJoined, Verb: "DEL", RiskTags: []string{"recursive_delete"}})
 			return true
 		}
+		if extractFindExecActions(rest, addSub) {
+			return true
+		}
 	}
 	return false
+}
+
+func extractFindExecActions(rest []string, addSub func(SubAction)) bool {
+	found := false
+	for i := 0; i < len(rest); i++ {
+		if rest[i] != "-exec" && rest[i] != "-execdir" && rest[i] != "-ok" && rest[i] != "-okdir" {
+			continue
+		}
+		j := i + 1
+		for j < len(rest) && rest[j] != ";" && rest[j] != "+" && rest[j] != `\;` {
+			j++
+		}
+		if j > i+1 {
+			inner := rest[i+1 : j]
+			analyzeCallWords(inner, false, addSub)
+			found = true
+		}
+		i = j
+	}
+	return found
 }
 
 func analyzeSideEffectFileArgs(bin string, rest []string, addSub func(SubAction)) {
@@ -351,18 +374,65 @@ func analyzeCurlUploadArgs(rest []string, addSub func(SubAction)) {
 	}
 }
 
+func trimCurlFormMeta(raw string) string {
+	s := strings.TrimSpace(raw)
+	if semi := strings.IndexByte(s, ';'); semi >= 0 {
+		s = s[:semi]
+	}
+	return strings.TrimSpace(s)
+}
+
 func extractCurlFileArg(arg string, rest []string, idx int) string {
 	if strings.HasPrefix(arg, "@") && len(arg) > 1 {
-		return arg[1:]
+		return trimCurlFormMeta(arg[1:])
 	}
-	isDataFlag := arg == "-d" || arg == "--data" || arg == "--data-binary" || arg == "--data-raw" || arg == "-F"
+	// Attached short/long forms: -d@.env, -T.env, --data=@.env, --data-binary=@.env, --upload-file=.env, -Fkey=@.env, --form=key=@.env
+	for _, pref := range []string{"-d@", "-T"} {
+		if strings.HasPrefix(arg, pref) && len(arg) > len(pref) {
+			return trimCurlFormMeta(arg[len(pref):])
+		}
+	}
+	for _, pref := range []string{"--data=@", "--data-binary=@", "--data-raw=@", "--data-ascii=@", "--data-urlencode=@", "--upload-file="} {
+		if strings.HasPrefix(arg, pref) && len(arg) > len(pref) {
+			return trimCurlFormMeta(strings.TrimPrefix(arg[len(pref):], "@"))
+		}
+	}
+	if strings.HasPrefix(arg, "-F") && len(arg) > 2 {
+		if _, after, ok := strings.Cut(arg[2:], "=@"); ok && after != "" {
+			return trimCurlFormMeta(after)
+		}
+		if _, after, ok := strings.Cut(arg[2:], "=<"); ok && after != "" {
+			return trimCurlFormMeta(after)
+		}
+	}
+	if strings.HasPrefix(arg, "--form=") || strings.HasPrefix(arg, "--form-string=") {
+		if _, after, ok := strings.Cut(arg, "=@"); ok && after != "" {
+			return trimCurlFormMeta(after)
+		}
+		if _, after, ok := strings.Cut(arg, "=<"); ok && after != "" {
+			return trimCurlFormMeta(after)
+		}
+	}
+	isDataFlag := arg == "-d" || arg == "--data" || arg == "--data-binary" || arg == "--data-raw" || arg == "--data-ascii" || arg == "--data-urlencode"
+	isFormFlag := arg == "-F" || arg == "--form"
 	isUploadFlag := arg == "--upload-file" || arg == "-T"
-	if (!isDataFlag && !isUploadFlag) || idx+1 >= len(rest) {
+	if (!isDataFlag && !isFormFlag && !isUploadFlag) || idx+1 >= len(rest) {
 		return ""
 	}
 	nxt := rest[idx+1]
-	if isUploadFlag || strings.HasPrefix(nxt, "@") {
-		return strings.TrimPrefix(nxt, "@")
+	if isUploadFlag {
+		return trimCurlFormMeta(strings.TrimPrefix(nxt, "@"))
+	}
+	if strings.HasPrefix(nxt, "@") {
+		return trimCurlFormMeta(nxt[1:])
+	}
+	if isFormFlag {
+		if _, after, ok := strings.Cut(nxt, "=@"); ok && after != "" {
+			return trimCurlFormMeta(after)
+		}
+		if _, after, ok := strings.Cut(nxt, "=<"); ok && after != "" {
+			return trimCurlFormMeta(after)
+		}
 	}
 	return ""
 }

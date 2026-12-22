@@ -297,6 +297,13 @@ func (s *stdioBridgeSession) snapshotHeaders(line string) bridgeClientHeaders {
 	return snap
 }
 
+func (s *stdioBridgeSession) currentCompMux() *companionMCPMux {
+	s.stateMu.RLock()
+	cm := s.compMux
+	s.stateMu.RUnlock()
+	return cm
+}
+
 func (s *stdioBridgeSession) postWithRebind(ctx context.Context, wireLine string, hdr bridgeClientHeaders) (*http.Response, error, error) {
 	bc := bridgePostClient{hc: s.hc, af: s.af}
 	s.stateMu.RLock()
@@ -327,6 +334,15 @@ func (s *stdioBridgeSession) postWithRebind(ctx context.Context, wireLine string
 	curEndpoint, curToken = s.endpoint, s.bearerToken
 	if nextFP := DaemonFingerprint(info); nextFP != "" && nextFP != s.lastFP {
 		s.lastFP = nextFP
+		reboundOpts := s.opts
+		if strings.TrimSpace(info.Network) != "" {
+			reboundOpts.CompanionNetwork = info.Network
+			reboundOpts.ExpectedNetwork = info.Network
+			if strings.TrimSpace(s.opts.CompanionMemoryURL) == "" {
+				reboundOpts.CompanionMemoryToken = ""
+			}
+		}
+		s.compMux = newCompanionMCPMux(reboundOpts, s.hc)
 		_, _ = fmt.Fprintln(s.safeOut, `{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`)
 	}
 	s.stateMu.Unlock()
@@ -344,7 +360,8 @@ type bridgeFrame struct {
 }
 
 func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) error {
-	if fr.method == "tools/call" && s.compMux.handleToolCall(ctx, s.safeOut, companionCallFrame{
+	compMux := s.currentCompMux()
+	if fr.method == "tools/call" && compMux.handleToolCall(ctx, s.safeOut, companionCallFrame{
 		reqID:    fr.reqID,
 		hasID:    fr.hasID,
 		toolName: fr.toolName,
@@ -365,8 +382,9 @@ func (s *stdioBridgeSession) handleFrame(ctx context.Context, fr bridgeFrame) er
 	ct := resp.Header.Get("Content-Type")
 	status := resp.StatusCode
 	_ = resp.Body.Close()
-	if fr.method == "tools/list" && status >= 200 && status < 300 && s.compMux != nil {
-		if merged, ok := s.compMux.mergeToolsList(ctx, ct, body, fr.hdr); ok {
+	compMux = s.currentCompMux()
+	if fr.method == "tools/list" && status >= 200 && status < 300 && compMux != nil {
+		if merged, ok := compMux.mergeToolsList(ctx, ct, body, fr.hdr); ok {
 			_, _ = fmt.Fprintln(s.safeOut, string(merged))
 			return nil
 		}

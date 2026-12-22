@@ -270,9 +270,22 @@ func (w *SyncWorker) defaultDeviceLabel() string {
 	return "nektar-device"
 }
 
+func (w *SyncWorker) isOfflineMode() bool {
+	if w == nil {
+		return core.IsOfflineMode("")
+	}
+	dir := ""
+	if w.svc != nil && w.svc.DB() != nil {
+		if fp := strings.TrimSpace(w.svc.DB().FilePath()); fp != "" && fp != ":memory:" {
+			dir = filepath.Dir(fp)
+		}
+	}
+	return core.IsOfflineMode(dir)
+}
+
 // Start activates background SSE listening and debounced EventBus pushing whenever a SyncGroup is paired.
 func (w *SyncWorker) Start(ctx context.Context) {
-	if w == nil {
+	if w == nil || w.isOfflineMode() {
 		return
 	}
 	w.mu.Lock()
@@ -309,6 +322,9 @@ func (w *SyncWorker) Stop() {
 }
 
 func (w *SyncWorker) ensureLoopsRunning() {
+	if w.isOfflineMode() {
+		return
+	}
 	w.mu.Lock()
 	if w.running || w.cfg == nil || w.cfg.GroupID == "" {
 		w.mu.Unlock()
@@ -575,6 +591,9 @@ func (w *SyncWorker) SetTransport(mode string) error {
 
 // SyncNow executes an immediate bidirectional catch-up: pull missed remote frames, then push local dirty shards & policy.
 func (w *SyncWorker) SyncNow(ctx context.Context) (*SyncNowResult, error) {
+	if w.isOfflineMode() {
+		return nil, errors.New("sync: disabled in offline mode (NEKTAR_OFFLINE=1 or OFFLINE marker)")
+	}
 	w.mu.RLock()
 	paired := w.cfg != nil && w.cfg.GroupID != ""
 	transport := ""

@@ -268,8 +268,9 @@ func (s *Service) IssueOwnerKeyRing(
 		}
 	}
 	return s.IssueKeyRing(ctx, lattice.KeyRingRequest{
-		PrincipalPubHex: pubHex,
-		IssuedAt:        time.Now().Unix(),
+		PrincipalPubHex:         pubHex,
+		IssuedAt:                time.Now().Unix(),
+		AllowOwnerVaultInternal: true,
 		Grants: []lattice.KeyRingGrantRequest{{
 			Shard:          shard,
 			MinEpoch:       minEpoch,

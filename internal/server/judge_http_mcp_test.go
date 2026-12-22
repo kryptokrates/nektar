@@ -131,7 +131,7 @@ func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
 
 	req200, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(body))
 	req200.Header.Set("Content-Type", "application/json")
-	req200.Header.Set("X-Nektar-Checkout-Token", verdictstore.ComputeCheckoutToken("fiat-webhook-secret-test", "adjudicate"))
+	req200.Header.Set("X-Nektar-Checkout-Token", verdictstore.ComputeCheckoutTokenForRequest("fiat-webhook-secret-test", "adjudicate", body))
 	resp200, err := ts.Client().Do(req200)
 	if err != nil {
 		t.Fatal(err)

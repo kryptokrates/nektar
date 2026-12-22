@@ -351,20 +351,3 @@ func (a *App) handlePolicyPreset(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, rec)
 }
-
-func (a *App) handleApprovalDecision(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	var in struct {
-		Approve bool `json:"approve"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	appr, err := a.mem.DB().DecideApproval(id, in.Approve) //nolint:contextcheck // store.DB.DecideApproval has no context parameter
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"approval": appr})
-}

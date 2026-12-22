@@ -102,7 +102,10 @@ type doorApprovedGrant struct {
 	Consumed          bool   `json:"consumed"`
 }
 
-var doorGrantMu sync.Mutex
+var (
+	doorGrantMu      sync.Mutex
+	doorHandoffSeqMu sync.Mutex
+)
 
 func normDoorSpace(space string) string {
 	s := strings.ToLower(strings.TrimSpace(space))
@@ -178,6 +181,8 @@ func (s *Service) AdvanceDoorHandoffSeqFloor(ctx context.Context, space string, 
 		return 0, "", err
 	}
 	sp := normDoorSpace(space)
+	doorHandoffSeqMu.Lock()
+	defer doorHandoffSeqMu.Unlock()
 	cur := s.GetDoorHandoffMinSeq(sp)
 	next := max(minSeq, cur)
 	if err := s.db.SetKV(doorHandoffMinSeqPrefix+sp, strconv.FormatUint(next, 10)); err != nil {
@@ -248,19 +253,32 @@ func doorActiveGrantKey(space, vault, callerPub, doorIdent string) string {
 	return fmt.Sprintf("%s%s:%s:%s:%s", doorActiveGrantPrefix, normDoorSpace(space), normDoorVault(vault, space), strings.ToLower(callerPub), doorIdent)
 }
 
-func (s *Service) consumeApprovedDoorGrant(space, vault, callerPub, doorIdent, smtRoot string, nowUnix int64) (*doorApprovedGrant, bool) {
+type doorGrantConsumeQuery struct {
+	space             string
+	vault             string
+	callerPub         string
+	doorIdent         string
+	requestedScopeKey string
+	smtRoot           string
+	nowUnix           int64
+}
+
+func (s *Service) consumeApprovedDoorGrant(q doorGrantConsumeQuery) (*doorApprovedGrant, bool) {
 	doorGrantMu.Lock()
 	defer doorGrantMu.Unlock()
 
-	key := doorActiveGrantKey(space, vault, callerPub, doorIdent)
+	key := doorActiveGrantKey(q.space, q.vault, q.callerPub, q.doorIdent)
 	var gr doorApprovedGrant
 	if ok, err := s.db.GetJSON(key, &gr); err != nil || !ok {
 		return nil, false
 	}
-	if gr.Consumed || nowUnix > gr.ExpiresAt {
+	if gr.Consumed || q.nowUnix > gr.ExpiresAt {
 		return nil, false
 	}
-	if gr.RevocationSMTRoot != "" && smtRoot != "" && !strings.EqualFold(gr.RevocationSMTRoot, smtRoot) {
+	if gr.ScopeKey != "" && gr.ScopeKey != q.requestedScopeKey {
+		return nil, false
+	}
+	if gr.RevocationSMTRoot != "" && q.smtRoot != "" && !strings.EqualFold(gr.RevocationSMTRoot, q.smtRoot) {
 		return nil, false
 	}
 	gr.Consumed = true
@@ -373,7 +391,15 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 	if strings.TrimSpace(in.ApprovalTicket) != "" && s.verifyAndBurnOwnerOTPTicket(pinnedOwnerPub, space, vault, doorIdent, in.ApprovalTicket, nowUnix) {
 		return s.proveAndEmitDoorVerdict(ctx, shard, space, vault, callerPub, doorIdent, "owner_otp", 0)
 	}
-	if gr, ok := s.consumeApprovedDoorGrant(space, vault, callerPub, doorIdent, in.RevocationSMTRoot, nowUnix); ok {
+	if gr, ok := s.consumeApprovedDoorGrant(doorGrantConsumeQuery{
+		space:             space,
+		vault:             vault,
+		callerPub:         callerPub,
+		doorIdent:         doorIdent,
+		requestedScopeKey: canonicalScopeKey(in.RequestedScope),
+		smtRoot:           in.RevocationSMTRoot,
+		nowUnix:           nowUnix,
+	}); ok {
 		return s.proveAndEmitDoorVerdict(ctx, shard, space, vault, callerPub, doorIdent, "attended_escalation:"+gr.EscalationID, 0)
 	}
 
@@ -413,14 +439,15 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 
 	// Step 4: Server-side Top-Door clamping & BRC-100 ECDSA + monotonic `handoff_seq` anti-replay check!
 	effectiveTop := in.Top || core.IsTopDoorKind(in.DoorKind) || strings.EqualFold(strings.TrimSpace(in.GrantMode), "once")
+	doorHandoffSeqMu.Lock()
 	minSeq := s.GetDoorHandoffMinSeq(space)
 	verifiedProg, sigErr := core.VerifyFreshSignedHandoffProgress(pinnedOwnerPub, space, in.RawProgressBlock, minSeq, nowUnix)
 	handoffFreshAndSigned := sigErr == nil && verifiedProg != nil
-
 	if handoffFreshAndSigned && verifiedProg.HandoffSeq > minSeq {
 		// Monotonic server-side ratchet!
 		_ = s.db.SetKV(doorHandoffMinSeqPrefix+space, strconv.FormatUint(verifiedProg.HandoffSeq, 10))
 	}
+	doorHandoffSeqMu.Unlock()
 
 	// Step 5: Standing non-top door with fresh BRC-100 Owner-signed ::PROGRESS -> Automatic PROVEN!
 	if !effectiveTop && handoffFreshAndSigned {
@@ -429,7 +456,7 @@ func (s *Service) AdjudicateDoorUnlock(ctx context.Context, in DoorAdjudicateInp
 
 	// Step 6: Top Door OR unsigned / agent-edited / replayed ::PROGRESS -> Attended ESCALATE (or fail-closed DENIED if unattended)!
 	escKind, escReason := classifyDoorEscalation(doorIdent, in.DoorKind, effectiveTop, sigErr)
-	if strings.TrimSpace(os.Getenv("NEKTAR_UNATTENDED")) == "1" {
+	if s.unattendedMode || strings.TrimSpace(os.Getenv("NEKTAR_UNATTENDED")) == "1" {
 		fail := core.NewPolicyBlockedFailure(
 			"ERR_DOOR_ESCALATION_UNATTENDED",
 			"jit-door-gate",

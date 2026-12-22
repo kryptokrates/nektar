@@ -7,7 +7,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 )
 
@@ -156,9 +155,8 @@ func addMCPTool[In any](srv *mcp.Server, tb *Toolbox, name, desc string, fn func
 		}
 	}
 	mcp.AddTool(srv, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-		// BRC-179 §11: enforce build-pinned capability gate BEFORE any auth or tool work.
 		if tb != nil {
-			if err := tb.EnforceCapability(capmanifest.MCPToolCapability(name)); err != nil {
+			if err := tb.EnforceToolAllowed(name); err != nil {
 				return nil, nil, err
 			}
 		}

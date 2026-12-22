@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 )
 
 func (a *App) resolvedOverlayOrigin(domainOrigin string) string {
@@ -25,22 +23,17 @@ func (a *App) resolvedOverlayOrigin(domainOrigin string) string {
 	return strings.TrimRight(strings.TrimSpace(domainOrigin), "/")
 }
 
-func requestOrigin(r *http.Request) string {
-	scheme := "https"
-	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "http"
+func (a *App) manifestOrigin(r *http.Request) string {
+	if pub := strings.TrimRight(strings.TrimSpace(a.cfg.PublicURL), "/"); pub != "" {
+		return pub
 	}
-	host := strings.TrimSpace(r.Host)
-	if host == "" {
-		host = "127.0.0.1:18420"
-	}
-	return scheme + "://" + host
+	return requestBaseURL(r)
 }
 
 func (a *App) registerAppManifestRoutes(mux *http.ServeMux) {
 	if a.cfg.Hub != nil || strings.TrimSpace(a.cfg.OverlayOrigin) != "" || strings.TrimSpace(os.Getenv("NEKTAR_OVERLAY_ORIGIN")) != "" {
 		mux.HandleFunc("GET /manifest.json", func(w http.ResponseWriter, r *http.Request) {
-			domOrigin := requestOrigin(r)
+			domOrigin := a.manifestOrigin(r)
 			ovOrigin := a.resolvedOverlayOrigin(domOrigin)
 			if a.cfg.Hub != nil {
 				doc := a.cfg.Hub.ManifestObject(domOrigin, ovOrigin)
@@ -120,15 +113,10 @@ func (a *App) attachJudgePayPerUseManifest(doc map[string]any, domOrigin string)
 		nektarSec = map[string]any{}
 		metanet["nektar"] = nektarSec
 	}
-	fp := ""
-	if _, pinned, err := capmanifest.BuiltinManifestForProfile("judge"); err == nil {
-		fp = pinned
-	}
 	nektarSec["adjudicate"] = map[string]any{
-		"url":               strings.TrimRight(domOrigin, "/") + "/v1/adjudicate",
-		"paymentProtocol":   "BRC-105",
-		"paymentVersion":    "1.0",
-		"verdictPriceSats":  a.verdictStore.VerdictPriceSats(),
-		"brc179Fingerprint": fp,
+		"url":              strings.TrimRight(domOrigin, "/") + "/v1/adjudicate",
+		"paymentProtocol":  "BRC-105",
+		"paymentVersion":   "1.0",
+		"verdictPriceSats": a.verdictStore.VerdictPriceSats(),
 	}
 }

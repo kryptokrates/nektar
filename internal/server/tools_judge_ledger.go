@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/reasoning"
@@ -20,9 +19,7 @@ import (
 
 func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, error) {
 	act := strings.ToLower(strings.TrimSpace(in.Action))
-	// BRC-179 §11: enforce per-action ledger capability BEFORE auth or execution (so e.g.
-	// `anchor` / `automaton_deploy` / `issue_keyring` are blocked fail-closed under strict-readonly).
-	if err := tb.EnforceCapability(capmanifest.LedgerActionCapability(act)); err != nil {
+	if err := tb.EnforceLedgerActionAllowed(act); err != nil {
 		return nil, err
 	}
 	sh := resolveMCPLedger(in.Ledger, in.Shard)
@@ -235,20 +232,6 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 			return nil, err
 		}
 		return map[string]any{"ok": true, "ledger": sh, "counterpartyPubHex": strings.ToLower(strings.TrimSpace(in.CounterpartyPubHex))}, nil
-	case "automaton_deploy":
-		if in.DeploySpec == nil {
-			return nil, errors.New("ledger action=automaton_deploy requires deploySpec")
-		}
-		return tb.mem.DeployAutomaton(ctx, *in.DeploySpec)
-	case "automaton_step":
-		if in.StepSpec == nil {
-			return nil, errors.New("ledger action=automaton_step requires stepSpec")
-		}
-		return tb.mem.StepAutomatonWithVerdict(ctx, *in.StepSpec)
-	case "automaton_halt":
-		return tb.mem.HaltAutomaton(ctx, in.AutomatonID)
-	case "automaton_get":
-		return tb.mem.GetAutomaton(in.AutomatonID)
 	case "publish_offer":
 		hubURL := strings.TrimSpace(in.HubURL)
 		if hubURL == "" {

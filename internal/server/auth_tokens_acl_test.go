@@ -12,7 +12,7 @@ import (
 
 func TestHandleGetZKProofMissingReturns404WithoutPanic(t *testing.T) {
 	app, _ := newTestAuthApp(t, Config{})
-	req := httptest.NewRequest(http.MethodGet, "/v1/zkproof/abababababababababababababababababababababababababababababababab", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18420/v1/zkproof/abababababababababababababababababababababababababababababababab", nil)
 	req.RemoteAddr = "127.0.0.1:41234"
 	rec := httptest.NewRecorder()
 	app.Handler().ServeHTTP(rec, req)

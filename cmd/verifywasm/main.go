@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/kryptokrates/nektar-core/buildinfo"
+	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -146,14 +147,14 @@ func verifyLawBookBytes(raw []byte, queryAtom, expectedPub string) string {
 		b, _ := json.Marshal(map[string]any{
 			"ok": rep.OK, "verdict": rep.Verdict, "entailed": rep.Entailed, "queryAtom": rep.QueryAtom,
 			"derivationDigest": rep.DerivationDigest, "proof": rep.Proof, "manifest": rep.Manifest,
-			"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
+			"truthNote": receipt.TruthNote, "build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
 		})
 		return string(b)
 	}
 	ver, err := verifycore.VerifyLawBookZip(raw, expectedPub)
 	if err != nil {
 		b, _ := json.Marshal(map[string]any{
-			"ok": false, "reason": err.Error(), "build": buildName(),
+			"ok": false, "reason": err.Error(), "truthNote": receipt.TruthNote, "build": buildName(),
 			"elapsedMs": time.Since(t0).Milliseconds(),
 		})
 		return string(b)
@@ -162,7 +163,7 @@ func verifyLawBookBytes(raw []byte, queryAtom, expectedPub string) string {
 		"ok": ver.OK, "signatureVerified": ver.SignatureVerified, "handleVerified": ver.HandleVerified,
 		"manifest": ver.Manifest,
 		"factsByTier": ver.FactsByTier, "rulesByTier": ver.RulesByTier, "policyRules": ver.PolicyRules,
-		"build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
+		"truthNote": receipt.TruthNote, "build": buildName(), "elapsedMs": time.Since(t0).Milliseconds(),
 	})
 	return string(b)
 }

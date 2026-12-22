@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -625,6 +626,24 @@ func exportAuditBundleFileCLI(tok, outPath, dataDir, netName string) error {
 		return errors.New("verify -export-bundle requires a receipt token (-token nektarr1....)")
 	}
 	ctx := context.Background()
+	if info, ok := detectDaemon(dataDir, netName); ok && info != nil {
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/verify/"+url.PathEscape(tok)+"?format=bundle", nil)
+		if err != nil {
+			return err
+		}
+		raw, err := json.MarshalIndent(out, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Clean(outPath), append(raw, '\n'), 0o600); err != nil { //nolint:gosec // CLI user-supplied output path
+			return err
+		}
+		bundleHash := ""
+		if m, okM := out.(map[string]any); okM {
+			bundleHash, _ = m["bundleHash"].(string)
+		}
+		return printJSON(map[string]any{"ok": true, "out": outPath, "bundleHash": bundleHash})
+	}
 	rt, err := openRuntime(ctx, netName, dataDir, DefaultLocalPort)
 	if err != nil {
 		return err

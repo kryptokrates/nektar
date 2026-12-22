@@ -262,6 +262,9 @@ func isAutoAnchorMode(rt *runtimeBundle) bool {
 	if rt == nil || rt.mem == nil || rt.mem.DB() == nil {
 		return true
 	}
+	if core.IsOfflineMode(rt.dataDir) {
+		return false
+	}
 	isClientWallet := rt.mem.Chain() != nil && rt.mem.Chain().WalletMode() == "client"
 	var st struct {
 		Mode string `json:"mode"`

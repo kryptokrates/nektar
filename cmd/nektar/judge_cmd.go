@@ -90,10 +90,26 @@ func bindOutputFlag(fs *flag.FlagSet, usage string) *string {
 	return out
 }
 
+func parseAccessZoneFlag(zone string, fallbackTier int) (int, error) {
+	switch strings.ToLower(strings.TrimSpace(zone)) {
+	case "":
+		return fallbackTier, nil
+	case "public", "0":
+		return 0, nil
+	case "working", "working-memory", "working_memory", "25":
+		return 25, nil
+	case "vault", "locked", "locked-vault", "locked_vault", "80":
+		return 80, nil
+	default:
+		return 0, fmt.Errorf("invalid -zone %q (expected public, working, or vault)", zone)
+	}
+}
+
 func cmdAssert(args []string) error {
 	fs := flag.NewFlagSet("assert", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
 	tier := fs.Int("tier", 25, "Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)")
+	zone := fs.String("zone", "", "Plain-English Access Zone: public (0) | working (25) | vault (80) (overrides -tier)")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	annotation := fs.String("annotation", "", "Optional non-executable display annotation")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang facts file (::FACT, ::STATE, ::DECIDE)")
@@ -117,12 +133,16 @@ func cmdAssert(args []string) error {
 	atoms := append([]string(nil), flagAtoms...)
 	atoms = append(atoms, pos...)
 	if len(atoms) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar assert [-ledger <name>] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar assert [-ledger <name>] [-zone public|working|vault] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
+	}
+	effTier, zErr := parseAccessZoneFlag(*zone, *tier)
+	if zErr != nil {
+		return zErr
 	}
 	ctx := context.Background()
 	in := judge.AssertFactInput{
 		Shard:       *ledger,
-		Tier:        *tier,
+		Tier:        effTier,
 		Domain:      *domain,
 		Atoms:       atoms,
 		ILangSource: ilangSrc,
@@ -153,6 +173,7 @@ func cmdRule(args []string) error {
 	fs := flag.NewFlagSet("rule", flag.ContinueOnError)
 	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
 	tier := fs.Int("tier", 25, "Access Zone for rules (0=Public bans, 25=Working Memory, 80=Locked Vault)")
+	zone := fs.String("zone", "", "Plain-English Access Zone: public (0) | working (25) | vault (80) (overrides -tier)")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang rules/boundaries file (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...])")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
@@ -175,12 +196,16 @@ func cmdRule(args []string) error {
 	rules := append([]string(nil), flagRules...)
 	rules = append(rules, pos...)
 	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar rule [-ledger <name>] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar rule [-ledger <name>] [-zone public|working|vault] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
+	}
+	effTier, zErr := parseAccessZoneFlag(*zone, *tier)
+	if zErr != nil {
+		return zErr
 	}
 	ctx := context.Background()
 	in := judge.CommitRulesInput{
 		Shard:       *ledger,
-		Tier:        *tier,
+		Tier:        effTier,
 		Domain:      *domain,
 		Rules:       rules,
 		ILangSource: ilangSrc,

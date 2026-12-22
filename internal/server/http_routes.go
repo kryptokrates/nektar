@@ -109,26 +109,26 @@ func (a *App) withProtocolVersionGuard(next http.Handler) http.Handler {
 func (a *App) registerDiscoveryAndToolRoutes(mux *http.ServeMux) {
 	a.registerAppManifestRoutes(mux)
 	healthHandler := func(w http.ResponseWriter, _ *http.Request) {
-		capFP := ""
-		if a.toolbox != nil && a.toolbox.CapabilityEnforcer() != nil {
-			capFP = a.toolbox.CapabilityEnforcer().Fingerprint()
-		}
 		idPub := ""
 		if a.mem != nil && a.mem.Chain() != nil {
 			idPub = a.mem.Chain().IdentityPubHex()
 		}
+		prof := ""
+		if a.toolbox != nil {
+			prof = a.toolbox.Profile()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":                            true,
-			"status":                        "ok",
-			"pid":                           os.Getpid(),
-			"version":                       buildinfo.CleanVersion(),
-			"commit":                        buildinfo.Commit,
-			"protocolVersion":               buildinfo.APIProtocolVersion,
-			"minSupportedVersion":           buildinfo.MinSupportedAPIVersion,
-			"wireVersion":                   buildinfo.MarketWireVersion,
-			"network":                       a.mem.Chain().Network(),
-			"identityPub":                   idPub,
-			"capabilityManifestFingerprint": capFP,
+			"ok":                  true,
+			"status":              "ok",
+			"pid":                 os.Getpid(),
+			"version":             buildinfo.CleanVersion(),
+			"commit":              buildinfo.Commit,
+			"protocolVersion":     buildinfo.APIProtocolVersion,
+			"minSupportedVersion": buildinfo.MinSupportedAPIVersion,
+			"wireVersion":         buildinfo.MarketWireVersion,
+			"network":             a.mem.Chain().Network(),
+			"identityPub":         idPub,
+			"toolProfile":         prof,
 		})
 	}
 	mux.HandleFunc("GET /v1/health", healthHandler)
@@ -223,10 +223,8 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 		"spvHeaderAgeSec":             tipAgeSec,
 		"arcHealthy":                  arcHealthy,
 		"arcOpenBreakers":             arcOpen,
-		"sponsor":                     a.SponsorStatusSnapshot(),
-		"brc181StaleReservations":     a.mem.StaleBRC181ReservationCount(5 * time.Minute),
-		"brc181UncertainReservations": a.mem.UncertainBRC181ReservationCount(),
-		"brc181PendingEscalations":    a.mem.PendingBRC181EscalationCount(),
+		"sponsor":          a.SponsorStatusSnapshot(),
+		"pendingApprovals": a.mem.PendingBRC181EscalationCount(),
 	}
 	if a.cfg.Hub != nil {
 		lastSync, lagSec, syncErrs, peerCnt := a.cfg.Hub.GASPSyncMetrics()
@@ -247,38 +245,33 @@ func (a *App) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (a *App) handleCapabilitiesManifest(w http.ResponseWriter, _ *http.Request) {
-	if a.toolbox == nil || a.toolbox.CapabilityEnforcer() == nil || a.toolbox.CapabilityEnforcer().Manifest() == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "capability manifest enforcer unavailable"})
+	if a.toolbox == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "toolbox unavailable"})
 		return
 	}
-	raw, err := a.toolbox.CapabilityEnforcer().Manifest().MarshalJSONDocument()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(raw)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"profile": a.toolbox.Profile(),
+		"tools":   a.toolbox.ListTools(),
+	})
 }
 
 func (a *App) handleWellKnownNektar(w http.ResponseWriter, _ *http.Request) {
-	capFP := ""
-	if a.toolbox != nil && a.toolbox.CapabilityEnforcer() != nil {
-		capFP = a.toolbox.CapabilityEnforcer().Fingerprint()
+	prof := ""
+	if a.toolbox != nil {
+		prof = a.toolbox.Profile()
 	}
 	resp := map[string]any{
-		"version":                       buildinfo.CleanVersion(),
-		"commit":                        buildinfo.Commit,
-		"protocolVersion":               buildinfo.APIProtocolVersion,
-		"minSupportedVersion":           buildinfo.MinSupportedAPIVersion,
-		"wireVersion":                   buildinfo.MarketWireVersion,
-		"identityPub":                   a.mem.Chain().IdentityPubHex(),
-		"network":                       a.mem.Chain().Network(),
-		"verifyBase":                    "/v1/verify/",
-		"mcp":                           "/mcp",
-		"capabilityManifest":            "/v1/capabilities/manifest",
-		"capabilityManifestFingerprint": capFP,
-		"hosts":                         a.disc.ActiveHosts(), //nolint:contextcheck // discovery.ActiveHosts has no context parameter
+		"version":             buildinfo.CleanVersion(),
+		"commit":              buildinfo.Commit,
+		"protocolVersion":     buildinfo.APIProtocolVersion,
+		"minSupportedVersion": buildinfo.MinSupportedAPIVersion,
+		"wireVersion":         buildinfo.MarketWireVersion,
+		"identityPub":         a.mem.Chain().IdentityPubHex(),
+		"network":             a.mem.Chain().Network(),
+		"verifyBase":          "/v1/verify/",
+		"mcp":                 "/mcp",
+		"toolProfile":         prof,
+		"hosts":               a.disc.ActiveHosts(), //nolint:contextcheck // discovery.ActiveHosts has no context parameter
 	}
 	if pubURL := strings.TrimRight(strings.TrimSpace(a.cfg.PublicURL), "/"); pubURL != "" && !isLoopbackURL(pubURL) {
 		resp["publicUrl"] = pubURL
@@ -324,7 +317,6 @@ func (a *App) registerHubPolicyAndAutonomyRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/autonomy/backup/status", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackupStatus)))
 	mux.Handle("POST /v1/autonomy/backup/config", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyBackupConfig)))
 	mux.Handle("POST /v1/autonomy/reset", a.withOperatorAuth(http.HandlerFunc(a.handleAutonomyReset)))
-	mux.Handle("POST /v1/automation/approvals/{id}", a.withOperatorAuth(http.HandlerFunc(a.handleApprovalDecision)))
 }
 
 func (a *App) handleDoctor(w http.ResponseWriter, r *http.Request) {

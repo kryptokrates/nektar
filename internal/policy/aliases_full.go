@@ -6,16 +6,13 @@ import (
 	"github.com/kryptokrates/nektar-core/guard"
 )
 
-// Re-export full-build security, scrubbing, Borg team, and denylist primitives from nektar-core/guard.
+// Re-export full-build security, scrubbing, and denylist primitives from nektar-core/guard.
 type (
-	BorgDecision       = guard.BorgDecision
-	BorgTeamAuthorizer = guard.BorgTeamAuthorizer
-	BorgTeamConfig     = guard.BorgTeamConfig
-	DenyList           = guard.DenyList
-	DenyRule           = guard.DenyRule
-	InboundScanResult  = guard.InboundScanResult
-	ScrubResult        = guard.ScrubResult
-	ScrubVerdict       = guard.ScrubVerdict
+	DenyList          = guard.DenyList
+	DenyRule          = guard.DenyRule
+	InboundScanResult = guard.InboundScanResult
+	ScrubResult       = guard.ScrubResult
+	ScrubVerdict      = guard.ScrubVerdict
 )
 
 const (
@@ -31,12 +28,11 @@ const (
 )
 
 var (
-	BlindDenyEntry        = guard.BlindDenyEntry
-	NormalizeDenyEntry    = guard.NormalizeDenyEntry
-	SignDecisionReceipt   = guard.SignDecisionReceipt
-	NewBorgTeamAuthorizer = guard.NewBorgTeamAuthorizer
-	NewDenyList           = guard.NewDenyList
-	NewDenyListFromEnv    = guard.NewDenyListFromEnv
-	ScanInboundKnowledge  = guard.ScanInboundKnowledge
-	Scrub                 = guard.Scrub
+	BlindDenyEntry       = guard.BlindDenyEntry
+	NormalizeDenyEntry   = guard.NormalizeDenyEntry
+	SignDecisionReceipt  = guard.SignDecisionReceipt
+	NewDenyList          = guard.NewDenyList
+	NewDenyListFromEnv   = guard.NewDenyListFromEnv
+	ScanInboundKnowledge = guard.ScanInboundKnowledge
+	Scrub                = guard.Scrub
 )

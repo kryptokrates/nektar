@@ -14,6 +14,7 @@ import (
 const (
 	kvUsedBRC105TxIDs         = "verdictstore:used_brc105_txids"
 	kvUsedBRC105TxMeta        = "verdictstore:used_brc105_txmeta_v1"
+	kvUsedCheckoutOrders      = "verdictstore:used_checkout_orders_v1"
 	kvBRC105PaymentExceptions = "verdictstore:brc105_exceptions_v1"
 	maxBRC105Exceptions       = 256
 	maxBRC105BodyTTL          = 15 * time.Minute
@@ -144,10 +145,22 @@ type Store struct {
 	mem                *judge.Service
 	cfg                Config
 	offerPriceResolver BRC105OfferPriceResolver
+	onPoolPromote      func(ctx context.Context, sub CommunityPoolSubmission) error
 	idempotentBodies   map[string]brc105CachedBody // strictly TTL- & byte-bounded in-memory retry body cache
 	idempotentBytes    int
 	inflightMu         sync.Mutex
 	inflightTx         map[string]*brc105TxInflightEntry
+}
+
+// SetOnPoolPromote registers a hook invoked whenever a quarantined Community Pool note earns a formal PROVEN verdict
+// (used by the server to bridge promoted Markdown notes into loopback nektar-memory).
+func (s *Store) SetOnPoolPromote(fn func(ctx context.Context, sub CommunityPoolSubmission) error) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onPoolPromote = fn
+	s.mu.Unlock()
 }
 
 // New creates a Live BRC-105 Oracle & Anti-Poisoning Pool Store backed by mem.

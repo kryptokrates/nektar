@@ -695,6 +695,9 @@ func verifyAuditCitationsRulesAndClaims(
 		out.HonestyNote = PartiallyRedactedAttestationHonestyNote
 		return out, nil
 	}
+	if err := verifyProvenAdjudicationDerivations(workBundle.Adjudication, derivRcp.Derivations); err != nil {
+		return fail(err.Error())
+	}
 	if err := verifyAuditDerivationsOffline(auditDerivCtx{
 		rcp:                    &derivRcp,
 		factsByRef:             factsByRef,
@@ -722,28 +725,6 @@ func verifyAuditCitationsRulesAndClaims(
 		out.AttestationOnly = false
 		out.HonestyNote = ""
 	}
-	out.OK = true
-	switch {
-	case out.CitationsDraft > 0:
-		out.Verdict = "amber"
-		out.Finality = "local_signed"
-		out.Reason = "signed unanchored draft AuditBundle verified offline (--allow-unanchored)"
-	case out.CitationsBroadcast > 0:
-		out.Verdict = "amber"
-		out.Finality = "mempool_accepted"
-		out.Reason = "AuditBundle SPV-verified offline (anchor broadcast on-chain with mined input ancestry; awaiting block confirmation)"
-	case bundle.Receipt.GroundingTier == "quote-synthesis":
-		out.Verdict = "amber"
-		out.Finality = "local_signed"
-		out.Reason = "AuditBundle verified offline (lexical quote synthesis without formal derivation or full verbatim span, §18)"
-	default:
-		out.Verdict = "green"
-		if out.CitationsMined > 0 || out.SponsoredProofsVerified > 0 || (bundle.AdjudicationAnchorMeta != nil && bundle.AdjudicationAnchorMeta.BlockHeaderHex != "") {
-			out.Finality = "block_settled"
-		} else {
-			out.Finality = "local_signed"
-		}
-		out.Reason = "self-contained AuditBundle SPV, PolicyDAG, non-revocation, and grounding proofs verified offline"
-	}
+	finalizeAuditBundleVerdict(bundle, out)
 	return out, nil
 }

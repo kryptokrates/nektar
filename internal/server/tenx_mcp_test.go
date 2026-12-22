@@ -36,39 +36,41 @@ func TestNonceGuardedSpendApprovalAndKillSwitch(t *testing.T) {
 	defer app.Close()
 	tb := app.Toolbox()
 
-	// 1. Seed a pending ApprovalRecord.
-	if err := db.SaveApproval(store.ApprovalRecord{
-		ID:           "appr-10x-1",
-		DealID:       "deal-10x-1",
-		Reason:       "exceeds RequireApprovalAboveSats",
-		MaxExtraSats: 750,
-		Status:       "pending",
-		ExpiresAt:    time.Now().Add(time.Hour).Unix(),
-		CreatedAt:    time.Now().Unix(),
+	// 1. Seed a pending operator escalation record.
+	if err := db.CreateBRC181Escalation(store.BRC181EscalationRecord{
+		ID:            "esc-10x-1",
+		Kind:          "door_unlock",
+		Status:        "pending",
+		VaultID:          "personal",
+		EscalationReason: "door unlock requires operator approval",
+		RequestJSON:      []byte(`{}`),
+		RequestSHA256: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+		ExpiresAt:     time.Now().Add(time.Hour).Unix(),
+		CreatedAt:     time.Now().Unix(),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	// 2. Calling ExecDecideApproval without operator auth MUST fail closed!
 	if _, err := tb.ExecDecideApproval(ctx, DecideApprovalInput{
-		ApprovalID: "appr-10x-1",
-		Approve:    true,
+		ApprovalID: "esc-10x-1",
+		Approve:    false,
 	}); err == nil {
 		t.Fatal("expected unauthenticated ExecDecideApproval to be rejected")
 	}
 
-	// 3. Verified operator context approves pending approval cleanly!
+	// 3. Verified operator context declines pending escalation cleanly!
 	opCtx := WithCallerAuth(ctx, CallerAuth{Authenticated: true, IsOperator: true})
 	res, err := tb.ExecDecideApproval(opCtx, DecideApprovalInput{
-		ApprovalID: "appr-10x-1",
-		Approve:    true,
+		ApprovalID: "esc-10x-1",
+		Approve:    false,
 	})
 	if err != nil || res["ok"] != true {
-		t.Fatalf("expected operator approval to succeed, got res=%+v err=%v", res, err)
+		t.Fatalf("expected operator decision to succeed, got res=%+v err=%v", res, err)
 	}
-	pending, err := db.ListPendingApprovals()
+	pending, err := db.ListBRC181Escalations("pending", "", 50)
 	if err != nil || len(pending) != 0 {
-		t.Fatalf("expected 0 pending approvals after approve, got %d err=%v", len(pending), err)
+		t.Fatalf("expected 0 pending escalations after decision, got %d err=%v", len(pending), err)
 	}
 
 	// 4. Verified operator toggles SpendGuard kill switch & reflects in ExecWalletStatus + ExecListApprovals.

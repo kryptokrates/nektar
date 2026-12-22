@@ -108,12 +108,41 @@ func TestVerdictStoreBRC105MeteringAndDurableAntiReplay(t *testing.T) {
 		t.Fatalf("SECURITY FAILURE: replayed BRC-105 payment returned %d instead of 402", recReplayBSV.Code)
 	}
 
-	reqPaidFiat := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", nil)
-	reqPaidFiat.Header.Set("X-Nektar-Checkout-Token", ComputeCheckoutToken("super-secret-stripe-webhook-key", "adjudicate"))
+	fiatBody := []byte(`{"shard":"eu-ai-act","queryAtom":"compliant_actor(\"bot-7\")"}`)
+	// Unbound static "adjudicate" token MUST fail closed with HTTP 402 (C-17 anti-replay).
+	reqUnboundFiat := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(string(fiatBody)))
+	reqUnboundFiat.Header.Set("X-Nektar-Checkout-Token", ComputeCheckoutToken("super-secret-stripe-webhook-key", "adjudicate"))
+	recUnboundFiat := httptest.NewRecorder()
+	handler.ServeHTTP(recUnboundFiat, reqUnboundFiat)
+	if recUnboundFiat.Code != http.StatusPaymentRequired {
+		t.Fatalf("SECURITY FAILURE: unbound static checkout token returned %d instead of 402", recUnboundFiat.Code)
+	}
+
+	reqPaidFiat := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(string(fiatBody)))
+	reqPaidFiat.Header.Set("X-Nektar-Checkout-Token", ComputeCheckoutTokenForRequest("super-secret-stripe-webhook-key", "adjudicate", fiatBody))
 	recPaidFiat := httptest.NewRecorder()
 	handler.ServeHTTP(recPaidFiat, reqPaidFiat)
 	if recPaidFiat.Code != http.StatusOK || !strings.Contains(recPaidFiat.Body.String(), "PROVEN") {
-		t.Fatalf("expected HTTP 200 for enterprise checkout token, got code=%d", recPaidFiat.Code)
+		t.Fatalf("expected HTTP 200 for query-bound enterprise checkout token, got code=%d", recPaidFiat.Code)
+	}
+
+	// Single-use order checkout token succeeds once and returns 409 ERR_PAYMENT_REPLAYED on second use.
+	orderTok := ComputeCheckoutTokenForOrder("super-secret-stripe-webhook-key", "ord-42", fiatBody)
+	reqOrd1 := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(string(fiatBody)))
+	reqOrd1.Header.Set("X-Nektar-Checkout-Order-Id", "ord-42")
+	reqOrd1.Header.Set("X-Nektar-Checkout-Token", orderTok)
+	recOrd1 := httptest.NewRecorder()
+	handler.ServeHTTP(recOrd1, reqOrd1)
+	if recOrd1.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200 for first order checkout token use, got %d", recOrd1.Code)
+	}
+	reqOrd2 := httptest.NewRequest(http.MethodPost, "/v1/adjudicate", strings.NewReader(string(fiatBody)))
+	reqOrd2.Header.Set("X-Nektar-Checkout-Order-Id", "ord-42")
+	reqOrd2.Header.Set("X-Nektar-Checkout-Token", orderTok)
+	recOrd2 := httptest.NewRecorder()
+	handler.ServeHTTP(recOrd2, reqOrd2)
+	if recOrd2.Code != http.StatusConflict {
+		t.Fatalf("SECURITY FAILURE: replayed single-use order checkout token returned %d instead of 409", recOrd2.Code)
 	}
 
 	// 2. Simulated restart: reopening Store on the same SQLite DB MUST still reject replayed BRC-105 txids!

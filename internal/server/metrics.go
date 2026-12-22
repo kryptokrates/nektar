@@ -12,6 +12,7 @@ import (
 
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/telemetry"
+	"github.com/kryptokrates/nektar/internal/policy"
 )
 
 const (
@@ -228,11 +229,10 @@ func (a *App) writeOperationalReadinessMetrics(b *strings.Builder) {
 
 func (a *App) writeMemoryMetrics(b *strings.Builder) {
 	var totalFrags, anchoredFrags, unsettledAnchors, pendingAnchors int
-	var receiptCount, dealCount, walBytes int64
+	var receiptCount, walBytes int64
 	if a.mem != nil && a.mem.DB() != nil {
 		totalFrags, anchoredFrags, _ = a.mem.DB().CountFragments()
 		receiptCount, _ = a.mem.DB().CountReceipts()
-		dealCount, _ = a.mem.DB().CountDeals()
 		unsettledAnchors, _ = a.mem.DB().CountUnsettledAnchors()
 		pendingAnchors, _ = a.mem.DB().CountPendingAnchors()
 		walBytes = a.mem.DB().WALSizeBytes()
@@ -245,7 +245,6 @@ func (a *App) writeMemoryMetrics(b *strings.Builder) {
 	writePromGauge(b, "nektar_pending_anchors", "In-flight anchor batches awaiting broadcast completion.", float64(pendingAnchors))
 	writePromGauge(b, "nektar_receipts_total", "Total issued nektarr1 receipts.", float64(receiptCount))
 	writePromCounter(b, "nektar_verify_views_total", "Total receipt verification views.", float64(a.verifyViews.Load()))
-	writePromGauge(b, "nektar_deals_total", "Total market deals recorded.", float64(dealCount))
 	writePromGauge(b, "nektar_sqlite_wal_bytes", "Current on-disk byte size of nektar.sqlite-wal.", float64(walBytes))
 }
 
@@ -282,11 +281,6 @@ func (a *App) writeWalletMetrics(ctx context.Context, b *strings.Builder) {
 	writePromGauge(b, "nektar_spend_guard_spent_sats", "Satoshis spent today under SpendGuard.", float64(spentTodaySats))
 	writePromGauge(b, "nektar_spend_guard_daily_cap_sats", "Daily satoshi spend cap enforced by SpendGuard.", float64(dailyCapSats))
 	writePromCounter(b, "nektar_spend_guard_tx_total", "Total broadcasts recorded by SpendGuard today.", float64(spendTxCount))
-
-	if openOb, overdueOb, err := a.mem.DB().CountObligations(); err == nil { //nolint:contextcheck // store.DB.CountObligations has no context parameter
-		writePromGauge(b, "nektar_obligations_open", "Open surviving commercial obligations.", float64(openOb))
-		writePromGauge(b, "nektar_obligations_overdue", "Overdue surviving commercial obligations requiring attention.", float64(overdueOb))
-	}
 }
 
 func (a *App) writeAutonomyMetrics(b *strings.Builder) {
@@ -307,11 +301,6 @@ func (a *App) writeAutonomyMetrics(b *strings.Builder) {
 		writePromGauge(b, "nektar_backup_size_bytes", "Byte size of the last encrypted backup archive.", float64(bst.LastSizeBytes))
 		writePromCounter(b, "nektar_backup_total", "Total completed encrypted state backups.", float64(bst.TotalBackups))
 	}
-	var uncertainRes int
-	if a.mem != nil {
-		uncertainRes = a.mem.UncertainBRC181ReservationCount()
-	}
-	writePromGauge(b, "nektar_brc181_uncertain_reservations", "Count of 2-of-2 Spend Vault reservations with uncertain broadcast outcome.", float64(uncertainRes))
 	if a.sessionAudit != nil {
 		_, auditEvents := a.sessionAudit.SnapshotRoot()
 		writePromCounter(b, "nektar_session_audit_events_total", "Total structured session audit events committed to the LightBSV blogs Merkle buffer.", float64(auditEvents))
@@ -396,7 +385,7 @@ func (a *App) handleVerifyBadge(w http.ResponseWriter, r *http.Request) {
 	}
 	defer releaseVerify()
 	tok := strings.TrimSpace(r.PathValue("token"))
-	ver, err := a.mem.VerifyReceipt(r.Context(), tok)
+	ver, err := a.mem.VerifyReceiptAuthorized(r.Context(), tok, 0, policy.Principal{Type: "Agent", ID: "badge", Level: 0})
 	label := "nektar receipt"
 	status := "unverified"
 	color := "#dc2626"

@@ -115,6 +115,10 @@ func (a *App) handleWalletFundDesktop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	if strings.TrimSpace(in.WireURL) != "" && !isLoopbackURL(in.WireURL) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "wireUrl must be a loopback endpoint (127.0.0.1 / localhost)"})
+		return
+	}
 	if in.Sats == 0 {
 		in.Sats = 10_000
 	}

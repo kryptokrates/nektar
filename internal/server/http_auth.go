@@ -85,13 +85,10 @@ func (a *App) matchDockToken(got string) (clientID string, hmacBound, ok bool) {
 }
 
 func (a *App) isOperatorToken(got string) bool {
-	if got == "" || strings.HasPrefix(got, "nkt_at_") {
+	if got == "" || strings.HasPrefix(got, "nkt_at_") || a.cfg.OperatorToken == "" {
 		return false
 	}
-	if a.cfg.OperatorToken != "" {
-		return subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.OperatorToken)) == 1
-	}
-	return a.cfg.APIToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.APIToken)) == 1
+	return subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.OperatorToken)) == 1
 }
 
 func (a *App) extractToken(r *http.Request) string {

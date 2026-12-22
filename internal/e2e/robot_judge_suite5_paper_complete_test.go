@@ -102,7 +102,8 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 
 	// 4. Issue parent-domain ("finance") L80 KeyRing, verify bbox & bsecret vault round-trips, and build BRC-93 Delegation chain!
 	krL80, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
-		PrincipalPubHex: svc.Chain().IdentityPubHex(),
+		PrincipalPubHex:         svc.Chain().IdentityPubHex(),
+		AllowOwnerVaultInternal: true,
 		Grants: []lattice.KeyRingGrantRequest{{
 			Shard:          "treasury",
 			MinEpoch:       1,
@@ -237,35 +238,7 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 		t.Fatalf("VerifyInstanceDAGSigned failed: vertices=%d err=%v", len(instBundle.Vertices), err)
 	}
 
-	// 8. Real L1 NektarAutomaton Rúnar Covenant: Deploy -> Step (fed by signed Verdict) -> Halt on BSV!
-	autoRec, err := svc.DeployAutomaton(ctx, judge.DeployAutomatonInput{
-		ID:           "suite5-treasury-dfa",
-		Shard:        "treasury",
-		InitialState: "AWAITING_CLEARANCE",
-		FinalStates:  []string{"DISBURSED"},
-		Rules: []judge.AutomatonRuleSpec{{
-			FromState: "AWAITING_CLEARANCE",
-			Symbol:    "PROVEN:payout_cleared",
-			ToState:   "DISBURSED",
-		}},
-	})
-	if err != nil || autoRec.TxID == "" {
-		t.Fatalf("DeployAutomaton L1 failed: rec=%+v err=%v", autoRec, err)
-	}
-	autoStepped, err := svc.StepAutomatonWithVerdict(ctx, judge.StepAutomatonInput{
-		ID:         "suite5-treasury-dfa",
-		Symbol:     "PROVEN:payout_cleared",
-		Transition: res.Transition,
-	})
-	if err != nil || autoStepped.TxID == "" || autoStepped.TxID == autoRec.TxID || autoStepped.CurrentLabel != "DISBURSED" {
-		t.Fatalf("StepAutomatonWithVerdict L1 failed: rec=%+v err=%v", autoStepped, err)
-	}
-	autoHalted, err := svc.HaltAutomaton(ctx, "suite5-treasury-dfa")
-	if err != nil || !autoHalted.Halted || autoHalted.TxID == "" || autoHalted.TxID == autoStepped.TxID {
-		t.Fatalf("HaltAutomaton L1 failed: rec=%+v err=%v", autoHalted, err)
-	}
-
-	// 9. Offline KeyRing-scoped Law Book .zip audit replay + ls_nektar overlay carrier publication!
+	// 8. Offline KeyRing-scoped Law Book .zip audit replay!
 	zipBytes, man, err := svc.ExportLawBookZip(ctx, "treasury", krRestored)
 	if err != nil || man == nil {
 		t.Fatalf("ExportLawBookZip: man=%+v err=%v", man, err)
@@ -277,11 +250,5 @@ func TestSuite5PaperCompleteMangleAndLightBSV(t *testing.T) {
 	replayZip, err := verifycore.ReplayQueryAgainstLawBookZip(zipBytes, `payout_cleared("agent-1")`, man.IssuerPub)
 	if err != nil || !strings.EqualFold(replayZip.Verdict, "PROVEN") {
 		t.Fatalf("ReplayQueryAgainstLawBookZip failed: %+v err=%v", replayZip, err)
-	}
-	if _, _, relBeef, err := svc.PublishLawBookReleaseCarrier(ctx, "treasury", 0); err != nil || len(relBeef) == 0 {
-		t.Fatalf("PublishLawBookReleaseCarrier: %v", err)
-	}
-	if _, _, headBeef, err := svc.PublishAdjudicationHeadCarrier(ctx, "treasury"); err != nil || len(headBeef) == 0 {
-		t.Fatalf("PublishAdjudicationHeadCarrier: %v", err)
 	}
 }

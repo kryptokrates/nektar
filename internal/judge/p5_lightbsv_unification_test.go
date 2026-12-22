@@ -5,9 +5,6 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
-
-	"github.com/lightwebinc/bcommon/guard"
 
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/chain"
@@ -188,37 +185,5 @@ func TestP5_OfflineBfingerSPVKeyRingVaultsBorgRotationAndReplication(t *testing.
 	recvBytes, recvSum, err := judgeSvc.ReceiveArtifactViaBeefcat(ctx, &streamBuf, []string{judgePort.IdentityPubHex()})
 	if err != nil || !recvSum.Pinned || !bytes.Equal(recvBytes, largePayload) {
 		t.Fatalf("ReceiveArtifactViaBeefcat mismatch: sum=%+v err=%v", recvSum, err)
-	}
-
-	// Publish ls_nektar LawBookRelease & AdjudicationHead carriers and verify MarketTopicManager admission!
-	rel, relTopic, relBeef, err := judgeSvc.PublishLawBookReleaseCarrier(ctx, "compliance", 0)
-	if err != nil || rel == nil || len(relBeef) == 0 {
-		t.Fatalf("PublishLawBookReleaseCarrier: err=%v", err)
-	}
-	head, headTopic, headBeef, err := judgeSvc.PublishAdjudicationHeadCarrier(ctx, "compliance")
-	if err != nil || head == nil || len(headBeef) == 0 {
-		t.Fatalf("PublishAdjudicationHeadCarrier: err=%v", err)
-	}
-	tm := &bstack.MarketTopicManager{
-		Net:    judgePort.Network(),
-		Topic:  relTopic,
-		Nibble: bstack.LaneNibble("compliance"),
-		Now:    time.Now,
-	}
-	parsedRelBeef, _, relTxID, err := guard.ParseBEEF(relBeef, guard.DefaultBound)
-	if err != nil {
-		t.Fatal(err)
-	}
-	admRel, err := tm.IdentifyAdmissibleOutputs(ctx, parsedRelBeef, relTxID, nil)
-	if err != nil || len(admRel.OutputsToAdmit) == 0 {
-		t.Fatalf("MarketTopicManager rejected LawBookRelease carrier on %s: adm=%+v err=%v", relTopic, admRel, err)
-	}
-	parsedHeadBeef, _, headTxID, err := guard.ParseBEEF(headBeef, guard.DefaultBound)
-	if err != nil {
-		t.Fatal(err)
-	}
-	admHead, err := tm.IdentifyAdmissibleOutputs(ctx, parsedHeadBeef, headTxID, nil)
-	if err != nil || headTopic != relTopic || len(admHead.OutputsToAdmit) == 0 {
-		t.Fatalf("MarketTopicManager rejected AdjudicationHead carrier on %s: adm=%+v err=%v", headTopic, admHead, err)
 	}
 }

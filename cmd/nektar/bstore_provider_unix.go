@@ -152,9 +152,12 @@ func runBstoreProvider(ctx context.Context, cfgPath string) error {
 					return
 				}
 			}
-			if cfg.Policy.HoldUnbountied && r.ContentLength > int64(bstack.DefaultBstoreFreeTierBytes) {
-				http.Error(w, "free unbountied object tier is capped at 64 KiB", http.StatusPaymentRequired)
-				return
+			if cfg.Policy.HoldUnbountied && strings.TrimSpace(r.Header.Get("X-BSV-Payment")) == "" {
+				if r.ContentLength > int64(bstack.DefaultBstoreFreeTierBytes) {
+					http.Error(w, "free unbountied object tier is capped at 64 KiB", http.StatusPaymentRequired)
+					return
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, int64(bstack.DefaultBstoreFreeTierBytes))
 			}
 		}
 		rp.ServeHTTP(w, r)

@@ -39,23 +39,6 @@ func collectLedgerMetaFromStore(db *store.DB) map[string]nwallet.LedgerTxContext
 	if db == nil {
 		return meta
 	}
-	if deals, err := db.ListDeals(5000); err == nil {
-		for _, d := range deals {
-			txid := strings.ToLower(strings.TrimSpace(d.PaymentTxID))
-			if txid == "" {
-				continue
-			}
-			cat := "oracle_pay"
-			if strings.EqualFold(d.Role, "seller") {
-				cat = "oracle_earn"
-			}
-			meta[txid] = nwallet.LedgerTxContext{
-				Category:        cat,
-				ItemName:        d.Shard,
-				CounterpartyPub: d.CounterpartyPub,
-			}
-		}
-	}
 	if shards, err := db.ListShards(); err == nil {
 		for _, sh := range shards {
 			if ancs, aErr := db.ListAnchors(sh); aErr == nil {
@@ -171,8 +154,8 @@ func callLiveWalletRaw(info *server.DaemonInfo, method, path string) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	if info.AuthToken != "" {
-		req.Header.Set("Authorization", "Bearer "+info.AuthToken)
+	if tok := resolveLiveOperatorToken(info); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	cli := &http.Client{Timeout: 30 * time.Second}
 	resp, err := cli.Do(req)

@@ -160,9 +160,6 @@ func (a *App) buildTelemetrySnapshot(ctx context.Context, forceProbe bool) telem
 func (a *App) collectTelemetryMetricsAndArc(ctx context.Context) (telemetryMetricsPayload, []arcEndpointTelemetry) {
 	var m telemetryMetricsPayload
 
-	if a.mem != nil {
-		m.BRC181UncertainCount = a.mem.UncertainBRC181ReservationCount()
-	}
 	if a.mem != nil && a.mem.DB() != nil {
 		total, anchored, _ := a.mem.DB().CountFragments()
 		m.MemoriesTotal = total

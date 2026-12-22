@@ -148,9 +148,10 @@ func TestP3_PartiallyRedactedAttestationAndKeylessSealedReplay(t *testing.T) {
 		t.Fatalf("expected PARTIALLY_REDACTED_ATTESTATION + AuthzReceiptVerified, got v=%+v err=%v", vPublic, err)
 	}
 
-	// 2. Auditor holding an L80 KeyRing unlocks SealedEnvelope offline via pure OpenWithKeyRing -> full trustless replay!
+	// 2. Owner-internal L80 KeyRing unlocks SealedEnvelope offline via pure OpenWithKeyRing -> full trustless replay!
 	auditorKR, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
-		PrincipalPubHex: "02" + strings.Repeat("bb", 32),
+		PrincipalPubHex:         "02" + strings.Repeat("bb", 32),
+		AllowOwnerVaultInternal: true,
 		Grants: []lattice.KeyRingGrantRequest{{
 			Shard:        "classified",
 			MinEpoch:     1,

@@ -2,6 +2,8 @@ package judge
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -371,6 +373,11 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 				ilangFailure = &fail
 			}
 		}
+	}
+
+	if verdict == core.VerdictDenied && (derivDigest == "" || derivDigest == strings.Repeat("0", 64)) {
+		sum := sha256.Sum256([]byte("nektar:denial-digest:v1\x00" + shard + "\x00" + denialSource + "\x00" + polRoot + "\x00" + normQuery))
+		derivDigest = hex.EncodeToString(sum[:])
 	}
 
 	derivedTier := computeAdjudicationDerivedTierWithSnapshot(snap, snap.FactRecords, snap.EvalRuleRecords, finalStep)

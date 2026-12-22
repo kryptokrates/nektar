@@ -266,8 +266,8 @@ func (a *App) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 		ver = &verCp
 	}
 	if r.Method == http.MethodGet && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "bundle") {
-		if !isAuthed {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required to export audit bundle"})
+		if !isOperator {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authentication required to export audit bundle"})
 			return
 		}
 		bundle, bErr := a.mem.ExportAuditBundleWithOpts(r.Context(), tok, judge.ExportAuditOptions{
@@ -331,8 +331,12 @@ func (a *App) resolveCompanionMemoryTarget() (*url.URL, string) {
 		}
 	}
 	u, err := url.Parse(strings.TrimRight(rawURL, "/"))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		u, _ = url.Parse("http://127.0.0.1:18422")
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !isLoopbackURL(u.String()) {
+		if netName == "testnet" {
+			u, _ = url.Parse("http://127.0.0.1:18432")
+		} else {
+			u, _ = url.Parse("http://127.0.0.1:18422")
+		}
 	}
 	tok := strings.TrimSpace(os.Getenv("NEKTAR_MEMORY_TOKEN"))
 	if tok == "" {
@@ -659,6 +663,16 @@ func (a *App) handleVerifySpaceArchive(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if !a.allowVerifyIP(r) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+		return
+	}
+	releaseVerify, ok := a.acquireVerifySlot(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "verification capacity busy; retry shortly"})
+		return
+	}
+	defer releaseVerify()
 	r.Body = http.MaxBytesReader(w, r.Body, memrepo.MaxCapsuleDecodedBytes)
 	raw, err := readArchiveVerifyBody(r)
 	if err != nil {
@@ -677,7 +691,7 @@ func (a *App) handleVerifySpaceArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rep.OK && !rep.EncryptedVault {
-		_, dagRep, dErr := memrepo.VerifyCapsuleStream(r.Context(), strings.NewReader(string(raw)), memrepo.CapsuleVerifyOpts{
+		_, dagRep, dErr := memrepo.VerifyCapsuleStream(r.Context(), bytes.NewReader(raw), memrepo.CapsuleVerifyOpts{
 			Objects:              a.mem.Objects(),
 			Tracker:              opts.Tracker,
 			MemoryMode:           opts.OfflineStructural,

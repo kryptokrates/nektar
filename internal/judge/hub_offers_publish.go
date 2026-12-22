@@ -11,7 +11,6 @@ import (
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/hub"
 	"github.com/kryptokrates/nektar-core/lattice"
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/reasoning"
 	"io"
 	"net/http"
@@ -117,9 +116,6 @@ func (s *Service) BuildAndPublishServiceOffer(ctx context.Context, in PublishSer
 	pubHex := strings.ToLower(hex.EncodeToString(signPub.Compressed()))
 
 	brc179FP := ""
-	if _, fp, fErr := capmanifest.BuiltinManifestForProfile("judge"); fErr == nil {
-		brc179FP = fp
-	}
 
 	title := strings.TrimSpace(in.Title)
 	if title == "" {

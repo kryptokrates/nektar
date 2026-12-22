@@ -166,7 +166,7 @@ func TestHubPayPerUseExternalOffersE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchHubOfferManifest: %v", err)
 	}
-	if manifest.VerdictPriceSats != 25 || manifest.ABoxMode != "anchored_tip" || len(manifest.ExpectedOutcomes) != 3 || manifest.BRC179Fingerprint == "" {
+	if manifest.VerdictPriceSats != 25 || manifest.ABoxMode != "anchored_tip" || len(manifest.ExpectedOutcomes) != 3 || manifest.ManifestHash == "" || manifest.ManifestSigHex == "" {
 		t.Fatalf("unexpected Capability Manifest: %+v", manifest)
 	}
 

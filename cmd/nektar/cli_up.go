@@ -59,6 +59,7 @@ type backgroundDaemonOpts struct {
 	Listen        string
 	DataDir       string
 	WithHub       bool
+	Offline       bool
 	Quiet         bool
 }
 
@@ -81,6 +82,9 @@ func buildServeArgs(opts backgroundDaemonOpts) []string {
 	}
 	if opts.WithHub {
 		args = append(args, "--hub")
+	}
+	if opts.Offline {
+		args = append(args, "--offline")
 	}
 	return args
 }
@@ -128,6 +132,9 @@ func ensureBackgroundDaemon(ctx context.Context, opts backgroundDaemonOpts) (*se
 	cmd, err := startDetachedExec(func() *exec.Cmd {
 		c := exec.CommandContext(context.WithoutCancel(ctx), exePath, serveArgs...)
 		c.Env = os.Environ()
+		if opts.Offline {
+			c.Env = append(c.Env, "NEKTAR_OFFLINE=1")
+		}
 		c.Stdout = logFile
 		c.Stderr = logFile
 		c.Stdin = nil
@@ -239,7 +246,7 @@ func parseUpFlags(args []string) (upFlags, error) {
 	noOpen := fs.Bool("no-open", false, "Do not auto-open the Dashboard in your browser")
 	noMemory := fs.Bool("no-memory", false, "Do not auto-start the co-located nektar-memory companion")
 	openOnly := fs.Bool("open", false, "Open the Dashboard for an already-running daemon (starts one if stopped)")
-	offline := fs.Bool("offline", false, "Initialize offline workspace + local receipt check without starting a daemon")
+	offline := fs.Bool("offline", false, "Start daemon in strict offline mode (zero outbound network, anchoring, or Hub/P2P sync)")
 	foreground := fs.Bool("foreground", false, "Run the Nektar daemon in the foreground instead of detaching")
 	installSvc := fs.Bool("install-service", false, "Install supervised OS service (launchd / systemd --user / Windows Service)")
 	asJSON := fs.Bool("json", false, "Machine-readable JSON output")
@@ -259,6 +266,7 @@ func parseUpFlags(args []string) (upFlags, error) {
 			Listen:        *listenAddr,
 			DataDir:       *dataDir,
 			WithHub:       *withHub,
+			Offline:       *offline,
 			Quiet:         *asJSON,
 		},
 		handle:     strings.TrimSpace(*handleFlag),
@@ -305,17 +313,6 @@ func restartLiveDaemonGracefully(info *server.DaemonInfo) {
 }
 
 func cmdUp(args []string) error {
-	if cleanArgs, isOffline := stripBoolFlag(args, "offline"); isOffline {
-		if cfg, pErr := parseUpFlags(cleanArgs); pErr == nil {
-			dir := cfg.opts.DataDir
-			if dir == "" {
-				dir = defaultDataDirForNetwork(envOr("NEKTAR_NETWORK", "main"))
-			}
-			_ = os.MkdirAll(dir, 0o700)
-			_ = os.WriteFile(filepath.Join(dir, "OFFLINE"), []byte("1\n"), 0o600)
-		}
-		return cmdInit(cleanArgs)
-	}
 	if cleanArgs, isFG := stripBoolFlag(args, "foreground"); isFG {
 		return cmdServe(cleanArgs)
 	}
@@ -324,10 +321,18 @@ func cmdUp(args []string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.opts.DataDir != "" {
-		_ = os.Remove(filepath.Join(cfg.opts.DataDir, "OFFLINE"))
+	offlineDir := cfg.opts.DataDir
+	if offlineDir == "" {
+		offlineDir = defaultDataDirForNetwork(envOr("NEKTAR_NETWORK", "main"))
+	}
+	if cfg.offline || strings.TrimSpace(os.Getenv("NEKTAR_OFFLINE")) == "1" {
+		cfg.offline = true
+		cfg.opts.Offline = true
+		_ = os.Setenv("NEKTAR_OFFLINE", "1")
+		_ = os.MkdirAll(offlineDir, 0o700)
+		_ = os.WriteFile(filepath.Join(offlineDir, "OFFLINE"), []byte("1\n"), 0o600)
 	} else {
-		_ = os.Remove(filepath.Join(defaultDataDirForNetwork(envOr("NEKTAR_NETWORK", "main")), "OFFLINE"))
+		_ = os.Remove(filepath.Join(offlineDir, "OFFLINE"))
 	}
 	if cfg.openOnly {
 		if _, ok := detectDaemon(cfg.opts.DataDir, cfg.opts.Network); ok {

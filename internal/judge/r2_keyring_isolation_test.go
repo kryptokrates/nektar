@@ -97,9 +97,24 @@ func TestR2KeylessKeyRingMathematicalIsolationAndMonotonicity(t *testing.T) {
 		t.Fatalf("IssueKeyRing(analyst): %v", err)
 	}
 
-	// Issue signed KeyRing #2: Compliance Officer — finance, epochs [1..3], tiers [0, 25, 80], both domains.
-	complianceKR, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
+	// External KeyRing export MUST reject Locked Vault (Tier 80) unless AllowOwnerVaultInternal is set (Spec 03 I2).
+	if _, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
 		PrincipalPubHex: "02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:          "finance",
+			MinEpoch:       1,
+			MaxEpoch:       3,
+			AllowedTiers:   []int{0, 25, 80},
+			AllowedDomains: []string{"default", "finance/public", "finance/restricted"},
+		}},
+	}); err == nil {
+		t.Fatal("SECURITY FAILURE: external IssueKeyRing allowed exporting Locked Vault tier 80")
+	}
+
+	// Issue signed KeyRing #2: Owner-internal Compliance KeyRing — finance, epochs [1..3], tiers [0, 25, 80], both domains.
+	complianceKR, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
+		PrincipalPubHex:         "02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		AllowOwnerVaultInternal: true,
 		Grants: []lattice.KeyRingGrantRequest{{
 			Shard:          "finance",
 			MinEpoch:       1,

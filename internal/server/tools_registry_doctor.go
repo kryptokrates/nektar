@@ -202,17 +202,6 @@ func (tb *Toolbox) doctorIntegrityChecks() []DoctorCheck {
 	if chk, ok := tb.doctorShardIntegrityCheck(); ok {
 		checks = append(checks, chk)
 	}
-	if openOb, overdueOb, oErr := tb.mem.DB().CountObligations(); oErr == nil { //nolint:contextcheck // store.DB has no ctx
-		st := "green"
-		if overdueOb > 0 {
-			st = "amber"
-		}
-		checks = append(checks, DoctorCheck{
-			Name:   "obligations",
-			Status: st,
-			Detail: fmt.Sprintf("open=%d overdue=%d surviving obligations", openOb, overdueOb),
-		})
-	}
 	return checks
 }
 

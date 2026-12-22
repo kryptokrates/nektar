@@ -116,7 +116,7 @@ func TestLawBookRoutesAndPoolEvaluateEnforceOperatorAuthAndCheckoutToken(t *test
 	body, _ := json.Marshal(map[string]any{"shard": "sec", "queryAtom": `public_budget("ops", 100)`})
 	reqChk, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/adjudicate", bytes.NewReader(body))
 	reqChk.Header.Set("Content-Type", "application/json")
-	reqChk.Header.Set("X-Nektar-Checkout-Token", verdictstore.ComputeCheckoutToken(checkoutSecret, "adjudicate"))
+	reqChk.Header.Set("X-Nektar-Checkout-Token", verdictstore.ComputeCheckoutTokenForRequest(checkoutSecret, "adjudicate", body))
 	respChk, err := ts.Client().Do(reqChk)
 	if err != nil {
 		t.Fatal(err)

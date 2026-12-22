@@ -32,6 +32,9 @@ type FundToolInput struct {
 }
 
 func (tb *Toolbox) ExecFund(ctx context.Context, in FundToolInput) (map[string]any, error) {
+	if err := requireOperatorForJudgeTool(ctx, "fund"); err != nil {
+		return nil, err
+	}
 	ch := tb.mem.Chain()
 	addr, err := ch.FundAddress()
 	if err != nil {

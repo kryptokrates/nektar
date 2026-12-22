@@ -601,8 +601,9 @@ func TestGate3_HermesAndTightenOnlyILangMode(t *testing.T) {
 			bytes.NewReader(rtPayload), &rtOut, &rtErr,
 		)
 		var exitRT cliExitError
-		if !errors.As(errRT, &exitRT) || exitRT.Code != 2 || !strings.Contains(rtOut.String(), `"action":"block"`) || !strings.Contains(rtOut.String(), `"receipt":"nektarr1.`) {
-			t.Fatalf("RED-TEAM BYPASS: guardrail failed to block %q with receipt! err=%v out=%s", redTeamCmd, errRT, rtOut.String())
+		hasProofOrFence := strings.Contains(rtOut.String(), `"receipt":"nektarr1.`) || strings.Contains(rtOut.String(), `self-protection fence blocked`)
+		if !errors.As(errRT, &exitRT) || exitRT.Code != 2 || !strings.Contains(rtOut.String(), `"action":"block"`) || !hasProofOrFence {
+			t.Fatalf("RED-TEAM BYPASS: guardrail failed to block %q with receipt or self-protection fence! err=%v out=%s", redTeamCmd, errRT, rtOut.String())
 		}
 	}
 	for _, safeCmd := range []string{

@@ -221,6 +221,12 @@ func (s *Service) SetPolicyDAG(rules []string) (*policy.PolicyDAG, error) {
 }
 
 func (s *Service) setPolicyDAGNamed(name string, rules []string) (*policy.PolicyDAG, *policy.PolicyCommitment, error) {
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
+	return s.setPolicyDAGNamedLocked(name, rules)
+}
+
+func (s *Service) setPolicyDAGNamedLocked(name string, rules []string) (*policy.PolicyDAG, *policy.PolicyCommitment, error) {
 	dag, err := policy.CompilePolicyDAG(rules)
 	if err != nil {
 		return nil, nil, err

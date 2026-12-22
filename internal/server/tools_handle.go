@@ -75,6 +75,9 @@ func (tb *Toolbox) ExecHandle(ctx context.Context, in HandleToolInput) (any, err
 			"hosts":       peer.Hosts,
 		}, nil
 	case "claim", "register":
+		if err := requireOperatorForJudgeTool(ctx, "handle(claim)"); err != nil {
+			return nil, err
+		}
 		if strings.TrimSpace(in.Handle) == "" {
 			return nil, errors.New("server: handle is required for action=claim")
 		}

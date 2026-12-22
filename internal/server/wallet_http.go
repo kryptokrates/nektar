@@ -14,13 +14,13 @@ import (
 
 func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/wallet", a.withAuth(http.HandlerFunc(a.handleWalletStatus)))
-	mux.Handle("GET /v1/wallet/desktop", a.withAuth(http.HandlerFunc(a.handleWalletDesktopProbe)))
-	mux.Handle("GET /v1/wallet/baskets", a.withAuth(http.HandlerFunc(a.handleWalletBaskets)))
-	mux.Handle("GET /v1/wallet/utxos", a.withAuth(http.HandlerFunc(a.handleWalletUTXOs)))
-	mux.Handle("GET /v1/wallet/actions", a.withAuth(http.HandlerFunc(a.handleWalletActions)))
-	mux.Handle("GET /v1/wallet/ledger", a.withAuth(http.HandlerFunc(a.handleWalletLedger)))
-	mux.Handle("POST /v1/wallet/sync", a.withAuth(http.HandlerFunc(a.handleWalletSync)))
-	mux.Handle("POST /v1/wallet/import", a.withAuth(http.HandlerFunc(a.handleWalletImport)))
+	mux.Handle("GET /v1/wallet/desktop", a.withOperatorAuth(http.HandlerFunc(a.handleWalletDesktopProbe)))
+	mux.Handle("GET /v1/wallet/baskets", a.withOperatorAuth(http.HandlerFunc(a.handleWalletBaskets)))
+	mux.Handle("GET /v1/wallet/utxos", a.withOperatorAuth(http.HandlerFunc(a.handleWalletUTXOs)))
+	mux.Handle("GET /v1/wallet/actions", a.withOperatorAuth(http.HandlerFunc(a.handleWalletActions)))
+	mux.Handle("GET /v1/wallet/ledger", a.withOperatorAuth(http.HandlerFunc(a.handleWalletLedger)))
+	mux.Handle("POST /v1/wallet/sync", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSync)))
+	mux.Handle("POST /v1/wallet/import", a.withOperatorAuth(http.HandlerFunc(a.handleWalletImport)))
 	mux.Handle("POST /v1/wallet/fund-desktop", a.withOperatorAuth(http.HandlerFunc(a.handleWalletFundDesktop)))
 	mux.Handle("POST /v1/wallet/send", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSend)))
 	mux.Handle("POST /v1/wallet/sweep", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSweep)))
@@ -54,28 +54,6 @@ func (a *App) handleWalletLedger(w http.ResponseWriter, r *http.Request) {
 
 	meta := make(map[string]nwallet.LedgerTxContext)
 	if a.mem != nil && a.mem.DB() != nil {
-		if deals, err := a.mem.DB().ListDeals(5000); err == nil {
-			for _, d := range deals {
-				txid := strings.ToLower(strings.TrimSpace(d.PaymentTxID))
-				if txid == "" {
-					continue
-				}
-				cat := "oracle_pay"
-				if strings.EqualFold(d.Role, "seller") {
-					cat = "oracle_earn"
-				}
-				handle := ""
-				if a.disc != nil && d.CounterpartyPub != "" {
-					handle = a.disc.HandleForPub(d.CounterpartyPub)
-				}
-				meta[txid] = nwallet.LedgerTxContext{
-					Category:           cat,
-					ItemName:           d.Shard,
-					CounterpartyPub:    d.CounterpartyPub,
-					CounterpartyHandle: handle,
-				}
-			}
-		}
 		if shards, err := a.mem.DB().ListShards(); err == nil {
 			for _, sh := range shards {
 				if ancs, aErr := a.mem.DB().ListAnchors(sh); aErr == nil {
@@ -172,6 +150,10 @@ func (a *App) handleWalletDesktopProbe(w http.ResponseWriter, r *http.Request) {
 	wireURL := strings.TrimSpace(r.URL.Query().Get("wireUrl"))
 	if wireURL == "" {
 		wireURL = nwallet.DefaultDesktopWireURL
+	}
+	if !isLoopbackURL(wireURL) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "wireUrl must be a loopback endpoint (127.0.0.1 / localhost)"})
+		return
 	}
 	probe := nwallet.ProbeDesktopWallet(r.Context(), wireURL)
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -355,7 +355,7 @@ func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 // rejects cross-site browser CSRF requests on mutation routes, and requires application/json
 // for browser-originated JSON API mutations.
 func (a *App) withBrowserOriginGuard(next http.Handler) http.Handler {
-	loopbackOnly := a.cfg.ListenAddr != "" && !IsNonLoopbackListen(a.cfg.ListenAddr)
+	loopbackOnly := !IsNonLoopbackListen(a.cfg.ListenAddr)
 	var publicHost string
 	if a.cfg.PublicURL != "" {
 		if pu, err := url.Parse(a.cfg.PublicURL); err == nil {

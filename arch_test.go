@@ -18,21 +18,17 @@ const moduleInternalPrefix = "github.com/kryptokrates/nektar/internal/"
 // packageLayer defines Nektar's directed architectural layering for Immune System internal/* packages.
 // Foundational verifiable storage, crypto, wallet, chain, memrepo, lattice, and hub packages live in nektar-core.
 var packageLayer = map[string]int{
-	// Layer 0: foundational capability manifest & pure-Go shell AST canonicalizer.
-	"capmanifest": 0,
-	"shellcanon":  0,
+	// Layer 0: pure-Go shell AST canonicalizer.
+	"shellcanon": 0,
 
-	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, spend policy, iLang compiler packs.
-	"ilangpack":   1,
-	"policy":      1,
-	"reasoning":   1,
-	"render":      1,
-	"spendpolicy": 1,
+	// Layer 1: deterministic Datalog reasoning, PolicyDAG, Output-as-a-Compiler, iLang compiler packs.
+	"ilangpack": 1,
+	"policy":    1,
+	"reasoning": 1,
+	"render":    1,
 
-	// Layer 2: offline single-engine verifier & decoupled L1 automaton/vault/offer domain packages.
+	// Layer 2: offline single-engine verifier & decoupled Live Oracle offer store.
 	"verifycore": 2,
-	"automaton":  2,
-	"vault":      2,
 	"offers":     2,
 
 	// Layer 3: Immune System domain service wrapping nektar-core/memengine.
@@ -190,8 +186,8 @@ func TestArchForbiddenImportsAndSymbols(t *testing.T) {
 					t.Errorf("%s: forbidden dependency %q (violates Robot Judge purity boundary)", relPath, p)
 				}
 			}
-			// Glass Wall invariant: formal logic, policy, render, capmanifest, spendpolicy, ilangpack, and offline verifycore packages must never make outbound HTTP calls.
-			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "capmanifest" || pkg == "shellcanon" || pkg == "spendpolicy" || pkg == "ilangpack" || pkg == "automaton" || pkg == "vault" || pkg == "offers") && p == "net/http" {
+			// Glass Wall invariant: formal logic, policy, render, shellcanon, ilangpack, offers, and offline verifycore packages must never make outbound HTTP calls.
+			if (pkg == "reasoning" || pkg == "policy" || pkg == "render" || pkg == "verifycore" || pkg == "shellcanon" || pkg == "ilangpack" || pkg == "offers") && p == "net/http" {
 				t.Errorf("%s: forbidden net/http import inside deterministic formal/offline core internal/%s", relPath, pkg)
 			}
 			if pkg == "verifycore" && (p == "github.com/lightwebinc/bdns" || strings.HasPrefix(p, "github.com/lightwebinc/bdns/")) {
@@ -342,85 +338,15 @@ func TestArchFileSizeRatchet(t *testing.T) {
 	}
 }
 
-// TestArchFrozenOffThesisSurface mechanically enforces docs/specs/00-product-thesis.md:
-// autonomous crypto-banking packages (internal/{vault,spendpolicy,capmanifest,automaton}) are
-// frozen off-thesis surfaces — safety bugfixes inside existing methods are allowed, while new
-// production files, new exported API declarations, or unbounded LOC growth fail closed.
-func TestArchFrozenOffThesisSurface(t *testing.T) {
-	type frozenBudget struct {
-		maxProdFiles     int
-		maxProdLines     int
-		maxExportedDecls int
-	}
-	frozenOffThesis := map[string]frozenBudget{
-		"vault":       {maxProdFiles: 1, maxProdLines: 590, maxExportedDecls: 22},
-		"spendpolicy": {maxProdFiles: 5, maxProdLines: 2230, maxExportedDecls: 56},
-		"capmanifest": {maxProdFiles: 2, maxProdLines: 890, maxExportedDecls: 71},
-		"automaton":   {maxProdFiles: 1, maxProdLines: 680, maxExportedDecls: 14},
-	}
-
-	type observed struct {
-		files   int
-		lines   int
-		exports int
-	}
-	got := make(map[string]*observed, len(frozenOffThesis))
-	for pkg := range frozenOffThesis {
-		got[pkg] = &observed{}
-	}
-
-	walkProdGoFiles(t, []string{"internal"}, func(relPath string, f *ast.File) {
-		pkg := internalPkgName(relPath)
-		obs, frozen := got[pkg]
-		if !frozen {
-			return
-		}
-		obs.files++
-		raw, err := os.ReadFile(relPath)
-		if err != nil {
-			t.Errorf("read %s: %v", relPath, err)
-			return
-		}
-		lines := bytes.Count(raw, []byte("\n"))
-		if len(raw) > 0 && raw[len(raw)-1] != '\n' {
-			lines++
-		}
-		obs.lines += lines
-		for _, decl := range f.Decls {
-			switch d := decl.(type) {
-			case *ast.FuncDecl:
-				if d.Recv == nil && d.Name != nil && d.Name.IsExported() {
-					obs.exports++
-				}
-			case *ast.GenDecl:
-				for _, spec := range d.Specs {
-					switch s := spec.(type) {
-					case *ast.TypeSpec:
-						if s.Name != nil && s.Name.IsExported() {
-							obs.exports++
-						}
-					case *ast.ValueSpec:
-						for _, id := range s.Names {
-							if id != nil && id.IsExported() {
-								obs.exports++
-							}
-						}
-					}
-				}
-			}
-		}
-	})
-
-	for pkg, budget := range frozenOffThesis {
-		obs := got[pkg]
-		if obs.files > budget.maxProdFiles {
-			t.Errorf("frozen off-thesis package internal/%s grew to %d production files (max %d) — requires explicit founder sign-off", pkg, obs.files, budget.maxProdFiles)
-		}
-		if obs.lines > budget.maxProdLines {
-			t.Errorf("frozen off-thesis package internal/%s grew to %d LOC (max %d) — requires explicit founder sign-off", pkg, obs.lines, budget.maxProdLines)
-		}
-		if obs.exports > budget.maxExportedDecls {
-			t.Errorf("frozen off-thesis package internal/%s grew to %d exported top-level declarations (max %d) — requires explicit founder sign-off", pkg, obs.exports, budget.maxExportedDecls)
+// TestArchNoOffThesisPackagesReintroduced mechanically enforces docs/specs/00-product-thesis.md §6:
+// retired off-thesis crypto-banking packages (internal/{vault,spendpolicy,capmanifest,automaton})
+// have been deleted and must never be reintroduced without explicit founder sign-off.
+func TestArchNoOffThesisPackagesReintroduced(t *testing.T) {
+	retiredOffThesis := []string{"vault", "spendpolicy", "capmanifest", "automaton"}
+	for _, pkg := range retiredOffThesis {
+		dir := filepath.Join("internal", pkg)
+		if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+			t.Errorf("retired off-thesis package %s contains %d entries — must stay deleted per docs/specs/00-product-thesis.md §6", dir, len(entries))
 		}
 	}
 }

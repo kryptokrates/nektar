@@ -2,17 +2,12 @@ package e2e_test
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/bsv-blockchain/go-sdk/script"
-	"github.com/bsv-blockchain/go-sdk/transaction"
 
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
@@ -75,7 +70,6 @@ func TestE2E_MarkdownGlassWallBrutalTortureSuite(t *testing.T) {
 	runBrutalTest4HandoffReplayAndTopDoorEscalate(t, env)
 	runBrutalTest5CrossTierKeyRingAndL0Monotonicity(t, env)
 	runBrutalTest6SelectiveForgettingAnd1BitTamper(t, env, provenBundle)
-	runBrutalTest7SpendVaultAndFeeBurnBlock(t, env)
 	runBrutalTest8MultiAuthorGitBranchesAndConflict(t, env)
 	runBrutalTest9RoguePRRevisionAndTimeTravel(t, env)
 }
@@ -494,134 +488,6 @@ func runBrutalTest6SelectiveForgettingAnd1BitTamper(t *testing.T, env *brutalTes
 	})
 	if err != nil || vrAfter == nil || !vrAfter.OK {
 		t.Fatalf("Test #6c FAIL: historical proof broke after unrelated forgetting: err=%v", err)
-	}
-}
-
-// Test #7: 2-of-2 Policy-Cosigned Spend Vault + BRC-181 cap blocks over-cap and miner-fee burn attacks,
-// and co-signs + broadcasts valid within-cap spend with Chronicle Script VM proof.
-func runBrutalTest7SpendVaultAndFeeBurnBlock(t *testing.T, env *brutalTestEnv) {
-	t.Helper()
-	const shard = "md-vault"
-	agentIDPath := filepath.Join(env.dir, "vault-agent.identity.json")
-	agentPub, err := wallet.CreateAgentIdentityFile(agentIDPath, false)
-	if err != nil {
-		t.Fatalf("Test #7 CreateAgentIdentityFile agent: %v", err)
-	}
-	payeeIDPath := filepath.Join(env.dir, "vault-payee.identity.json")
-	payeePub, err := wallet.CreateAgentIdentityFile(payeeIDPath, false)
-	if err != nil {
-		t.Fatalf("Test #7 CreateAgentIdentityFile payee: %v", err)
-	}
-	payeeBytes, _ := hex.DecodeString(payeePub)
-	destAddrObj, err := script.NewAddressFromPublicKeyHash(core.Hash160(payeeBytes), false)
-	if err != nil {
-		t.Fatalf("Test #7 dest address: %v", err)
-	}
-	destAddr := destAddrObj.AddressString
-
-	if _, err := env.svc.AssertFact(env.ctx, judge.AssertFactInput{
-		Shard: shard,
-		Atoms: []string{
-			fmt.Sprintf(`allowed_payee(%q)`, destAddr),
-			fmt.Sprintf(`invoice_approved(%q, %q, 400)`, agentPub, destAddr),
-			fmt.Sprintf(`invoice_approved(%q, %q, 1200)`, agentPub, destAddr),
-			`max_invoice_sats(1000)`,
-		},
-	}); err != nil {
-		t.Fatalf("Test #7 AssertFact: %v", err)
-	}
-	if _, err := env.svc.CommitRules(env.ctx, judge.CommitRulesInput{
-		Shard: shard,
-		Rules: []string{`can_spend_sats(A, Dest, Amt) :- invoice_approved(A, Dest, Amt), allowed_payee(Dest), max_invoice_sats(Cap), :le(Amt, Cap), !revoked(A).`},
-	}); err != nil {
-		t.Fatalf("Test #7 CommitRules: %v", err)
-	}
-
-	vaultRec, err := env.svc.CreateSpendVault(env.ctx, judge.CreateSpendVaultInput{
-		ID:          "brutal-vault-1",
-		Shard:       shard,
-		AgentPubHex: agentPub,
-		DepositSats: 5000,
-		MaxFeeSats:  500,
-	})
-	if err != nil {
-		t.Fatalf("Test #7 CreateSpendVault: %v", err)
-	}
-	if _, err := env.svc.SignAndAttachVaultPolicy(env.ctx, "brutal-vault-1", judge.SignVaultPolicyInput{
-		PerTxCap:      600,
-		PeriodCap:     2000,
-		PeriodWindowS: 86400,
-		TotalBudget:   5000,
-		MaxFee:        500,
-		AllowDestinations: []string{destAddr},
-		Purpose:       "brutal-torture-vault",
-	}); err != nil {
-		t.Fatalf("Test #7 SignAndAttachVaultPolicy: %v", err)
-	}
-
-	kr, err := env.svc.IssueKeyRing(env.ctx, lattice.KeyRingRequest{
-		PrincipalPubHex: agentPub,
-		Grants: []lattice.KeyRingGrantRequest{{
-			Shard:          shard,
-			MinEpoch:       1,
-			MaxEpoch:       10,
-			AllowedTiers:   []int{0, 25},
-			AllowedDomains: []string{lattice.DefaultDomain},
-		}},
-	})
-	if err != nil {
-		t.Fatalf("Test #7 IssueKeyRing: %v", err)
-	}
-
-	cosign := func(unsignedHex, sighashHex string) (*judge.CosignVaultSpendResult, error) {
-		sh32, dErr := hex.DecodeString(sighashHex)
-		if dErr != nil {
-			return nil, dErr
-		}
-		sig, _, sErr := wallet.SignAgentIdentitySighash(agentIDPath, sh32)
-		if sErr != nil {
-			return nil, sErr
-		}
-		return env.svc.CosignVaultSpend(env.ctx, judge.CosignVaultSpendInput{
-			VaultID:                   vaultRec.ID,
-			UnsignedTxHex:             unsignedHex,
-			AgentSigHex:               hex.EncodeToString(sig),
-			KeyRing:                   kr,
-			RequireExplicitKeyRing:    true,
-			AuthenticatedCallerPubHex: agentPub,
-		})
-	}
-
-	// 7a: Over-cap spend (1200 > BRC-181 perTxCap 600) MUST be blocked!
-	propOver, err := env.svc.PrepareVaultSpendProposal(vaultRec.ID, destAddr, 1200, 250)
-	if err != nil {
-		t.Fatalf("Test #7a propose over-cap: %v", err)
-	}
-	if _, err := cosign(propOver.UnsignedTxHex, propOver.SighashHex); err == nil {
-		t.Fatalf("Test #7a FAIL: over-cap 1200-sat vault spend MUST be rejected")
-	}
-
-	// 7b: Miner-fee burn attack (400 sats to dest + 3600 sats burned as miner fee, only 1000 change) MUST be blocked!
-	propValid, err := env.svc.PrepareVaultSpendProposal(vaultRec.ID, destAddr, 400, 250)
-	if err != nil {
-		t.Fatalf("Test #7b propose valid: %v", err)
-	}
-	burnTx, err := transaction.NewTransactionFromHex(propValid.UnsignedTxHex)
-	if err != nil {
-		t.Fatalf("Test #7b parse tx: %v", err)
-	}
-	burnTx.Outputs[1].Satoshis = 1000 // leaves 3600 sats implied miner fee > maxFeeSats 500!
-	if _, err := cosign(burnTx.Hex(), propValid.SighashHex); !errors.Is(err, judge.ErrVaultExcessiveFee) {
-		t.Fatalf("Test #7b FAIL: miner-fee burn attack MUST fail with ErrVaultExcessiveFee, got %v", err)
-	}
-
-	// 7c: Valid within-cap spend (400 sats + 250 fee) succeeds and rolls balance to 4350 sats!
-	resOK, err := cosign(propValid.UnsignedTxHex, propValid.SighashHex)
-	if err != nil {
-		t.Fatalf("Test #7c FAIL: valid 400-sat vault spend failed: %v", err)
-	}
-	if resOK.TxID == "" || resOK.RemainingSats != 4350 || resOK.Adjudication == nil || resOK.Adjudication.Verdict != core.VerdictProven {
-		t.Fatalf("Test #7c FAIL: unexpected vault spend outcome: %+v", resOK)
 	}
 }
 

@@ -318,6 +318,7 @@ func stopWindowsUserDaemon(opts serviceInstallOpts) {
 			_ = p.Kill()
 		}
 	}
+	_ = stopMemoryCompanionDaemon(info.DataDir)
 	_ = os.Remove(server.DaemonInfoPath(info.DataDir))
 }
 

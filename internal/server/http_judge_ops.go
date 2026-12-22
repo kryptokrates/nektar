@@ -101,8 +101,9 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
+	checkoutOK := verdictstore.CheckoutAuthorizedFromContext(r.Context())
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
-		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid {
+		if _, paid := verdictstore.BRC105PaymentFromContext(r.Context()); !paid && !checkoutOK {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "authentication or verified BRC-105 payment required",
 				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
@@ -118,7 +119,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 	adjCtx := r.Context()
 	if auth, hasAuth := CallerAuthFromContext(r.Context()); hasAuth && !auth.Authenticated {
 		payCtx, paid := verdictstore.BRC105PaymentFromContext(r.Context())
-		if !paid {
+		if !paid && !checkoutOK {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "authentication or verified BRC-105 payment required",
 				"code":  "ERR_AUTH_OR_PAYMENT_REQUIRED",
@@ -200,69 +201,6 @@ func (a *App) handleLedgerTransitions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shard": shard, "count": len(trs), "transitions": trs})
-}
-
-func (a *App) handleAutomatonDeploy(w http.ResponseWriter, r *http.Request) {
-	var in judge.DeployAutomatonInput
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	rec, err := a.mem.DeployAutomaton(r.Context(), in)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, rec)
-}
-
-func (a *App) handleAutomatonStep(w http.ResponseWriter, r *http.Request) {
-	var in judge.StepAutomatonInput
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	rec, err := a.mem.StepAutomatonWithVerdict(r.Context(), in)
-	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, rec)
-}
-
-func (a *App) handleAutomatonHalt(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ID string `json:"id"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	rec, err := a.mem.HaltAutomaton(r.Context(), req.ID)
-	if err != nil {
-		writeErr(w, http.StatusUnprocessableEntity, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, rec)
-}
-
-func (a *App) handleAutomatonList(w http.ResponseWriter, r *http.Request) {
-	shard := strings.TrimSpace(r.URL.Query().Get("shard"))
-	items, err := a.mem.ListAutomatons(shard)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "automatons": items})
-}
-
-func (a *App) handleAutomatonGet(w http.ResponseWriter, r *http.Request) {
-	rec, err := a.mem.GetAutomaton(strings.TrimSpace(r.PathValue("id")))
-	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, rec)
 }
 
 func decodeLawBookVerifyBody(r *http.Request) (zipBytes []byte, queryAtom, expectedPub string, err error) {
@@ -496,24 +434,6 @@ func (a *App) handleGetBfingerHandle(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"registered": true, "fingerProof": fp})
-}
-
-func (a *App) handleLawBookPublishOverlay(w http.ResponseWriter, r *http.Request) {
-	shard := strings.TrimSpace(r.PathValue("shard"))
-	var in struct {
-		PriceSats uint64 `json:"priceSats,omitempty"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
-	rel, topic, beef, err := a.mem.PublishLawBookReleaseCarrier(r.Context(), shard, in.PriceSats)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"release": rel,
-		"topic":   topic,
-		"beefHex": hex.EncodeToString(beef),
-	})
 }
 
 func (a *App) handleAnchorShard(w http.ResponseWriter, r *http.Request) {

@@ -36,6 +36,7 @@ type serveOptions struct {
 	netName   string
 	dataDir   string
 	ephemeral bool
+	offline   bool
 	publicURL string
 	hosts     string
 }
@@ -50,6 +51,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	walletWireFlag := fs.String("wallet-wire-url", os.Getenv("NEKTAR_WALLET_WIRE_URL"), "BSV Desktop / BRC-100 wire URL (default http://127.0.0.1:3321)")
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	ephemeral := fs.Bool("ephemeral", false, "Run with in-memory SQLite (data discarded on exit)")
+	offlineFlag := fs.Bool("offline", false, "Strict offline mode: zero outbound network calls, zero auto-anchoring, zero P2P/Hub sync")
 	publicURLFlag := fs.String("public-url", os.Getenv("NEKTAR_PUBLIC_URL"), "Publicly reachable HTTP base URL")
 	hostsFlag := fs.String("hosts", os.Getenv("NEKTAR_MARKET_HOSTS"), "Comma-separated bare-origin overlay host URLs to join")
 	if err := fs.Parse(args); err != nil {
@@ -115,6 +117,10 @@ func parseServeFlags(args []string) (serveOptions, error) {
 	if *ephemeral {
 		_ = os.Setenv("NEKTAR_EPHEMERAL", "1")
 	}
+	effOffline := *offlineFlag || core.IsOfflineMode(*dataDir)
+	if effOffline {
+		_ = os.Setenv("NEKTAR_OFFLINE", "1")
+	}
 	return serveOptions{
 		addr:      resolvedAddr,
 		withHub:   *withHub,
@@ -122,6 +128,7 @@ func parseServeFlags(args []string) (serveOptions, error) {
 		netName:   netOverride,
 		dataDir:   *dataDir,
 		ephemeral: *ephemeral,
+		offline:   effOffline,
 		publicURL: *publicURLFlag,
 		hosts:     *hostsFlag,
 	}, nil
@@ -500,7 +507,17 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 		}
 	}
 
-	rt.mem.Chain().StartBackground(ctx)
+	isOffline := opts.offline || core.IsOfflineMode(rt.dataDir)
+	if isOffline {
+		_ = os.Setenv("NEKTAR_OFFLINE", "1")
+		if opts.offline && !opts.ephemeral && rt.dataDir != "" {
+			_ = os.WriteFile(filepath.Join(rt.dataDir, "OFFLINE"), []byte("1\n"), 0o600)
+		}
+	}
+
+	if !isOffline {
+		rt.mem.Chain().StartBackground(ctx)
+	}
 
 	var postBootWG sync.WaitGroup
 	bgCtx, cancelBG := context.WithCancel(ctx)
@@ -508,7 +525,7 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 		cancelBG()
 		postBootWG.Wait()
 	}()
-	if rt.mem.Chain().Network() != "memory" {
+	if !isOffline && rt.mem.Chain().Network() != "memory" {
 		postBootWG.Go(func() {
 			rCtx, rCancel := context.WithTimeout(bgCtx, 10*time.Second)
 			defer rCancel()
@@ -526,8 +543,10 @@ func cmdServeWithContext(parentCtx context.Context, args []string) error {
 			})
 		}
 	}
-	schedulePostBootSync(bgCtx, rt, &postBootWG)
-	defer startAnchorProofRefresher(ctx, rt.mem)()
+	if !isOffline {
+		schedulePostBootSync(bgCtx, rt, &postBootWG)
+		defer startAnchorProofRefresher(ctx, rt.mem)()
+	}
 
 	var hubNode *hub.Node
 	if opts.withHub {

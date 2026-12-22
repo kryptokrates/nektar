@@ -75,14 +75,12 @@ var canonicalCLICommands = map[string]func([]string) error{
 	"adjudicate": cmdAdjudicate,
 	"gate":       cmdGate,
 	"ledger":     cmdLedger,
-	"eval":       cmdEval,
-	"vault":       walletVault,
+	"eval":        cmdEval,
 	"wallet":      cmdWallet,
 	"sync":        cmdSync,
 	"ingest":      cmdIngest,
 	"materialize": cmdMaterialize,
-	"automaton":   cmdAutomaton,
-	"store":      cmdStore,
+	"store":       cmdStore,
 	"trace":      cmdTrace,
 	"doctor":     cmdDoctor,
 	"hub":        cmdHub,
@@ -226,18 +224,16 @@ Deterministic Immune System & PreToolUse Gate (assert -> rule -> adjudicate -> v
   retract     Inspect or retract a single anchored artifact via its witness UTXO (REFUSED-RETRACTED)
 
 Sync, Expansion & Infrastructure:
-  vault       [frozen] Legacy 2-of-2 BSV Spend Vaults (do not expand)
   wallet      Optional self-funding & BRC-100 wallet status (not required for free default usage)
   sync        Real-time E2E-encrypted multi-device sync (0 sats): status | pair | join | now | devices | revoke
   ingest      Shatter local .md, .txt, or folder files losslessly into encrypted Memory fragments
   materialize Reconstruct read-only .md, .txt, llms.txt, or original files from fragments (-at commit, -unseal)
-  automaton   [frozen] Legacy L1 Rúnar covenant commands (do not expand)
   store       [expansion] Live BRC-105 Oracles & 3-Payer Anti-Poisoning Pool: config | list | submit | endorse | evaluate
   trace       Inspect hash-chained transition records and lineage (` + "`nektar trace --help`" + `)
   doctor      Run health & pre-flight checks (--mainnet | --hub | --strict)
   hub         Discovery Hubs & overlay infra: list | join | leave | up | down | status
   handle      Human identity (<name>@nektar.run): claim | show | resolve | rotate
-  ops         Maintenance: backup | service | seed | version | upgrade | compact-traces | manifest`)
+  ops         Maintenance: backup | service | seed | version | upgrade | compact-traces`)
 }
 
 func resolveDefaultToolProfile() string {

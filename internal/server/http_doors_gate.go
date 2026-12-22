@@ -4,14 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar/internal/judge"
 )
 
 func (a *App) registerDoorGateRoutes(mux *http.ServeMux) {
-	mux.Handle("POST /v1/doors/adjudicate", a.withCapabilityGate(capmanifest.CapDoorAdjudicate, a.withCapabilityAuth(http.HandlerFunc(a.handleDoorAdjudicate))))
-	mux.Handle("POST /v1/doors/handoff-seq/advance", a.withCapabilityGate(capmanifest.CapDoorHandoffSeqAdvance, a.withOperatorAuth(http.HandlerFunc(a.handleDoorHandoffSeqAdvance))))
+	mux.Handle("POST /v1/doors/adjudicate", a.withCapabilityAuth(http.HandlerFunc(a.handleDoorAdjudicate)))
+	mux.Handle("POST /v1/doors/handoff-seq/advance", a.withOperatorAuth(http.HandlerFunc(a.handleDoorHandoffSeqAdvance)))
+	mux.Handle("GET /v1/escalations", a.withOperatorAuth(http.HandlerFunc(a.handleEscalationsList)))
+	mux.Handle("POST /v1/escalations/{id}/decide", a.withOperatorAuth(http.HandlerFunc(a.handleEscalationDecide)))
 }
 
 func (a *App) handleDoorAdjudicate(w http.ResponseWriter, r *http.Request) {
@@ -69,4 +72,46 @@ func (a *App) handleDoorHandoffSeqAdvance(w http.ResponseWriter, r *http.Request
 		"minSeq":         floor,
 		"pinnedOwnerPub": pinnedPub,
 	})
+}
+
+func (a *App) handleEscalationsList(w http.ResponseWriter, r *http.Request) {
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	vaultID := strings.TrimSpace(r.URL.Query().Get("vaultId"))
+	limit := 50
+	if rawLim := strings.TrimSpace(r.URL.Query().Get("limit")); rawLim != "" {
+		if v, err := strconv.Atoi(rawLim); err == nil && v > 0 && v <= 200 {
+			limit = v
+		}
+	}
+	items, err := a.mem.ListBRC181Escalations(status, vaultID, limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"count":       len(items),
+		"escalations": items,
+	})
+}
+
+func (a *App) handleEscalationDecide(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	var req struct {
+		Approve bool   `json:"approve"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := a.mem.DecideBRC181Escalation(r.Context(), id, req.Approve, req.Note)
+	if err != nil {
+		if errors.Is(err, judge.ErrEscalationNotPending) {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

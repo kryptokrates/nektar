@@ -10,11 +10,11 @@ import (
 
 func (a *App) registerSyncRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/sync/status", a.withAuth(http.HandlerFunc(a.handleSyncStatus)))
-	mux.Handle("POST /v1/sync/pair", a.withAuth(http.HandlerFunc(a.handleSyncPair)))
-	mux.Handle("POST /v1/sync/join", a.withAuth(http.HandlerFunc(a.handleSyncJoin)))
-	mux.Handle("POST /v1/sync/now", a.withAuth(http.HandlerFunc(a.handleSyncNow)))
-	mux.Handle("POST /v1/sync/revoke", a.withAuth(http.HandlerFunc(a.handleSyncRevoke)))
-	mux.Handle("POST /v1/sync/config", a.withAuth(http.HandlerFunc(a.handleSyncConfig)))
+	mux.Handle("POST /v1/sync/pair", a.withOperatorAuth(http.HandlerFunc(a.handleSyncPair)))
+	mux.Handle("POST /v1/sync/join", a.withOperatorAuth(http.HandlerFunc(a.handleSyncJoin)))
+	mux.Handle("POST /v1/sync/now", a.withOperatorAuth(http.HandlerFunc(a.handleSyncNow)))
+	mux.Handle("POST /v1/sync/revoke", a.withOperatorAuth(http.HandlerFunc(a.handleSyncRevoke)))
+	mux.Handle("POST /v1/sync/config", a.withOperatorAuth(http.HandlerFunc(a.handleSyncConfig)))
 }
 
 func (a *App) handleSyncStatus(w http.ResponseWriter, _ *http.Request) {

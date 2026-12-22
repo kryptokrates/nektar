@@ -67,8 +67,8 @@ func TestPhase2SideChannelsAndClearanceVerification(t *testing.T) {
 	if err := json.Unmarshal(storedFrag.KeyedMeta, &env); err != nil {
 		t.Fatalf("unmarshal KeyedMeta: %v", err)
 	}
-	if env.Scheme != lattice.SchemeV3 || env.PolicyHash == "" || env.Timestamp <= 0 || env.RefRoot == "" {
-		t.Fatalf("expected CLKA v3 context-bound envelope, got %+v", env)
+	if env.Scheme != lattice.SchemeV4GGM || env.PolicyHash == "" || env.Timestamp <= 0 || env.RefRoot == "" {
+		t.Fatalf("expected CLKA v4 GGM context-bound envelope, got %+v", env)
 	}
 
 	// O-07: Encrypted BlobObject.ContentSHA256 must NOT equal unsalted SHA256(plaintext).
@@ -112,8 +112,19 @@ func TestPhase2SideChannelsAndClearanceVerification(t *testing.T) {
 		}
 	}
 
-	// O-07 + O-09: Receipt citing Level-50 secret is encrypted at rest (NKTRENC1) and blocked for Level-0 verifiers.
+	// O-07 + O-09 + C-08: Zero-value Principal MUST fail closed on Level-50 citations; owner Principal succeeds,
+	// encrypts the receipt at rest (NKTRENC1), and blocks Level-0 verifiers.
+	unauthGA, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
+		Claims: []reasoning.Claim{{
+			Text:  secretText,
+			Cites: []reasoning.FragmentRef{{Shard: "classified", Seq: remSecret.Seq}},
+		}},
+	})
+	if err != nil || !unauthGA.Ungrounded || unauthGA.ReceiptStatus != "unauthorized_citation" {
+		t.Fatalf("C-08 SECURITY FAILURE: zero-value Principal accessed Level-50 fragment: err=%v ga=%+v", err, unauthGA)
+	}
 	ga, err := svc.GroundedAnswer(ctx, GroundedAnswerInput{
+		Principal: policy.Principal{Type: "Agent", ID: "owner", Level: 100},
 		Claims: []reasoning.Claim{{
 			Text:  secretText,
 			Cites: []reasoning.FragmentRef{{Shard: "classified", Seq: remSecret.Seq}},

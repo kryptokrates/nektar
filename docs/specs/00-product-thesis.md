@@ -37,7 +37,7 @@ If you run more than one AI agent — say `Claude Code` or `Cursor` during the d
 1. **Shared Brain (Pillar 1):** Every connected agent reads and writes one encrypted local memory. Before a note is recalled, Nektar checks it against your live files in `<2 ms` and flags anything that went stale.
 2. **Immune System (Pillar 2):** Deterministic rules that run **outside** the LLM decide what may enter that memory. Untrusted webpages, chat DMs, overnight crons, and imported skills cannot overwrite `soul.md` / `MEMORY.md`, contradict locked facts, or read secrets — no matter how convincing the prompt.
 
-**Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV) so nobody, including a compromised agent, can quietly rewrite history later. Your notes never leave your machine, it is Hub-sponsored at 0 sats to you (no wallet needed), queues locally when offline, and `--offline` turns it off.
+**Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV) so nobody, including a compromised agent, can quietly rewrite history later. AI agents can effortlessly fabricate a convincing log or memory after the fact; timestamping commits a fingerprint into an independently passing history so neither an agent nor an operator can manufacture the past. Your notes never leave your machine, it is Hub-sponsored at 0 sats to you (no wallet needed), queues locally when offline, and `--offline` turns it off.
 
 Supporting features, not the headline:
 
@@ -80,11 +80,12 @@ Only measurable, reproducible claims belong here.
 - **One product across daytime and 24/7 agents:** Do not split developer IDEs (`Claude Code`/`Cursor`/`Codex`) and 24/7 assistants (`Hermes`/`OpenClaw`) into separate products — uniting one protected brain across both is the core wedge.
 - **Rules serve the Brain:** Do not pitch an abstract standalone "decision engine"; rules are the **Immune System** protecting memory integrity and safe imports.
 - **BSV stays out of the headline:** Pillar 4 is an optional creator expansion. Lead every outsider surface with the Shared Brain + Immune System.
-- **Frozen off-thesis surface (do not expand):** Autonomous AI crypto-banking (`internal/vault` 2-of-2 spend cages, `internal/spendpolicy` BRC-181 allowances, `internal/capmanifest` BRC-179, `internal/automaton` L1 state covenants).
+- **Removed off-thesis surface (do not reintroduce):** Autonomous AI crypto-banking (`internal/vault` 2-of-2 spend cages, `internal/spendpolicy` BRC-181 allowances, `internal/capmanifest` BRC-179, `internal/automaton` L1 state covenants) has been deleted and is blocked from reintroduction by `TestArchNoOffThesisPackagesReintroduced`.
 
 ## 7. Honesty Invariants
 
 - **Recorded, not omniscient:** Proofs establish *recorded + unaltered + consistent with the locked rulebook*, never external real-world truth.
+- **Event accountability, not mind-reading:** Receipts and Proof Cards prove what inputs, tool outputs, deterministic verdicts, and human approvals were recorded (and when) — never that an LLM's prose explanation reflects its internal computation.
 - **Selective disclosure, not ZK-SNARKs:** Proofs reveal cited committed facts and their Merkle paths.
 - **Three outcomes only:** every rule check ends in `PROVEN`, `DENIED`, or `UNPROVABLE` — never a guess.
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/kryptokrates/nektar/internal/policy"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"io"
 	"os"
@@ -201,13 +202,32 @@ func (tb *Toolbox) SetCompanionVerifier(fn func(ctx context.Context, tok string)
 	tb.mu.Unlock()
 }
 
+func redactPrivateReceiptForCaller(ver *judge.ReceiptVerification, cc CallerContext) {
+	if cc.IsOperator || ver == nil || ver.Receipt == nil || !ver.Receipt.PrivateCitations {
+		return
+	}
+	redacted := *ver.Receipt
+	redacted.Answer = "[redacted private receipt — operator authentication required to view plaintext]"
+	redacted.GroundedClaims = nil
+	redacted.Derivations = nil
+	redacted.FragmentRefs = nil
+	ver.Receipt = &redacted
+	ver.TraceText = ""
+}
+
 func (tb *Toolbox) verifyReceiptTokenWithCompanion(ctx context.Context, token string) (*judge.ReceiptVerification, error) {
 	tok := strings.TrimSpace(token)
-	res, err := tb.mem.VerifyReceipt(ctx, tok)
+	cc := CallerContextFor(ctx, policy.Principal{})
+	verPrincipal := policy.Principal{Type: "Agent", ID: "verifier", Level: 0}
+	if cc.IsOperator {
+		verPrincipal = policy.Principal{Type: "Agent", ID: "owner", Level: 100}
+	}
+	res, err := tb.mem.VerifyReceiptAuthorized(ctx, tok, 0, verPrincipal)
 	if err == nil && res != nil && res.OK {
+		redactPrivateReceiptForCaller(res, cc)
 		return res, nil
 	}
-	if strings.HasPrefix(tok, "nektarr1.") {
+	if strings.HasPrefix(tok, "nektarr1.") && cc.IsOperator {
 		tb.mu.RLock()
 		compFn := tb.companionVerify
 		tb.mu.RUnlock()
@@ -217,5 +237,6 @@ func (tb *Toolbox) verifyReceiptTokenWithCompanion(ctx context.Context, token st
 			}
 		}
 	}
+	redactPrivateReceiptForCaller(res, cc)
 	return res, err
 }

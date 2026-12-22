@@ -108,6 +108,10 @@ func cmdModerateBlockOrTombstone(tombstone bool, args []string) error {
 			if effDir == "" {
 				effDir = defaultDataDirForNetwork(effNet)
 			}
+			if info, ok := detectDaemon(effDir, effNet); ok && info != nil {
+				cancel()
+				return fmt.Errorf("live nektar daemon (pid %d at %s) holds instance.lock; stop it first or pass a loopback --hub-admin-url", info.PID, info.URL)
+			}
 			if port, pErr := chain.Open(ctx, chain.Config{Network: effNet, DataDir: effDir}); pErr == nil {
 				hc := core.SafeHTTPClientForNetwork(port.Network(), 8*time.Second)
 				if resp, _, dErr := discovery.FetchWithBRC104And105Detailed(

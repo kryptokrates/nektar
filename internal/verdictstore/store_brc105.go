@@ -31,12 +31,26 @@ func CheckoutAuthorizedFromContext(ctx context.Context) bool {
 }
 
 // ComputeCheckoutToken computes a deterministic HMAC-SHA256 enterprise checkout token binding `subject`
-// (e.g. orderID, principalPubHex, or "adjudicate") to the operator's fiat billing webhook secret.
+// (e.g. orderID, principalPubHex, or "adjudicate:<queryHash>") to the operator's fiat billing webhook secret.
 func ComputeCheckoutToken(secret, subject string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write([]byte("nektar:checkout:v1:"))
 	_, _ = mac.Write([]byte(strings.TrimSpace(subject)))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// ComputeCheckoutTokenForRequest binds a fiat/enterprise checkout token strictly to the canonicalized
+// request payload (queryHash) so a token issued for one shard/query cannot be replayed against another.
+func ComputeCheckoutTokenForRequest(secret, subject string, reqBody []byte) string {
+	qHash := computeBRC105RequestQueryHash(reqBody)
+	return ComputeCheckoutToken(secret, strings.TrimSpace(subject)+":"+qHash)
+}
+
+// ComputeCheckoutTokenForOrder binds a single-use enterprise checkout token to both an explicit orderID
+// and the canonicalized request payload (queryHash).
+func ComputeCheckoutTokenForOrder(secret, orderID string, reqBody []byte) string {
+	qHash := computeBRC105RequestQueryHash(reqBody)
+	return ComputeCheckoutToken(secret, "order:"+strings.TrimSpace(orderID)+":"+qHash)
 }
 
 // VerifyCheckoutToken checks a fiat/enterprise checkout token in constant time.
@@ -49,6 +63,35 @@ func (s *Store) VerifyCheckoutToken(token, subject string) bool {
 	}
 	want := ComputeCheckoutToken(secret, subject)
 	return hmac.Equal([]byte(strings.ToLower(strings.TrimSpace(token))), []byte(want))
+}
+
+// verifyAndConsumeCheckoutRequest checks X-Nektar-Checkout-Token bound to the request's canonical queryHash
+// (and optional single-use X-Nektar-Checkout-Order-Id with durable anti-replay).
+func (s *Store) verifyAndConsumeCheckoutRequest(token, orderID, qHash string) (allowed bool, replayed bool) {
+	tok := strings.TrimSpace(token)
+	if tok == "" {
+		return false, false
+	}
+	ord := strings.TrimSpace(orderID)
+	if ord != "" {
+		if !s.VerifyCheckoutToken(tok, "order:"+ord+":"+qHash) {
+			return false, false
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var used map[string]int64
+		_, _ = s.mem.DB().GetJSON(kvUsedCheckoutOrders, &used)
+		if used == nil {
+			used = make(map[string]int64)
+		}
+		if _, seen := used[ord]; seen {
+			return false, true
+		}
+		used[ord] = time.Now().Unix()
+		_ = s.mem.DB().SetJSON(kvUsedCheckoutOrders, used)
+		return true, false
+	}
+	return s.VerifyCheckoutToken(tok, "adjudicate:"+qHash), false
 }
 
 type brc105PaymentEnvelope struct {
@@ -356,8 +399,8 @@ func (s *Store) finalizeBRC105Claim(txID, queryHash string, paidSats uint64, sta
 		}
 		usedLegacy[txID] = time.Now().Unix()
 		_ = s.mem.DB().SetJSON(kvUsedBRC105TxIDs, usedLegacy)
-	} else if status >= 500 || status == 0 {
-		// Release inflight claim on server failure so buyer can retry without being double-charged.
+	} else if status < 200 || status >= 300 {
+		// Release inflight claim on any non-2xx failure so a rejected or failed request never traps a valid payment.
 		if cur, ok := usedMeta[txID]; ok && cur.Status == "inflight" {
 			delete(usedMeta, txID)
 			_ = s.mem.DB().SetJSON(kvUsedBRC105TxMeta, usedMeta)
@@ -487,10 +530,6 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 			next.ServeHTTP(w, r)
 			return
 		}
-		if s.VerifyCheckoutToken(r.Header.Get("X-Nektar-Checkout-Token"), "adjudicate") {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), checkoutAuthorizedCtxKey{}, true)))
-			return
-		}
 		var reqBody []byte
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -518,7 +557,7 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 			return
 		}
 
-		// Validate-Before-Charge: reject malformed queries or disallowed shards BEFORE touching x-bsv-payment!
+		// Validate-Before-Charge: reject malformed queries or disallowed shards BEFORE touching checkout or x-bsv-payment!
 		queryCount := 1
 		if validateFn != nil {
 			qc, errStatus, vErr := validateFn(r, reqBody)
@@ -541,6 +580,23 @@ func (s *Store) MeteredAdjudicateMiddlewareWithValidator(validateFn BRC105Reques
 
 		requiredSats := price * uint64(queryCount)
 		qHash := computeBRC105RequestQueryHash(reqBody)
+
+		if chkTok := strings.TrimSpace(r.Header.Get("X-Nektar-Checkout-Token")); chkTok != "" {
+			okChk, replayedChk := s.verifyAndConsumeCheckoutRequest(chkTok, r.Header.Get("X-Nektar-Checkout-Order-Id"), qHash)
+			if replayedChk {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"code":  "ERR_PAYMENT_REPLAYED",
+					"error": "checkout order token already consumed",
+				})
+				return
+			}
+			if okChk {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), checkoutAuthorizedCtxKey{}, true)))
+				return
+			}
+		}
 
 		var payErr *brc105PaymentError
 		if payHdr := strings.TrimSpace(r.Header.Get("x-bsv-payment")); payHdr != "" {

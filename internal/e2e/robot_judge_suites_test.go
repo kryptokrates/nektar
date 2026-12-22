@@ -157,33 +157,6 @@ func TestSuite1AgentSpendGovernorEndToEnd(t *testing.T) {
 	if err != nil || !verDenied.OK || verDenied.AdjudicationVerdict != "DENIED" {
 		t.Fatalf("offline VerifyAuditBundle(DENIED) failed: ver=%+v err=%v", verDenied, err)
 	}
-
-	// 6. Decoupled L1 NektarAutomaton covenant adapter driven by signed PROVEN verdict!
-	auto, err := svc.DeployAutomaton(ctx, judge.DeployAutomatonInput{
-		ID:           "escrow-4821",
-		Shard:        "governor",
-		InitialState: "PENDING",
-		FinalStates:  []string{"RELEASED", "BLOCKED"},
-		Rules: []judge.AutomatonRuleSpec{
-			{FromState: "PENDING", Symbol: "PROVEN:can_spend", ToState: "RELEASED"},
-			{FromState: "PENDING", Symbol: "DENIED:can_spend", ToState: "BLOCKED"},
-		},
-	})
-	if err != nil || auto.LockingScriptHex == "" {
-		t.Fatalf("DeployAutomaton: auto=%+v err=%v", auto, err)
-	}
-	stepped, err := svc.StepAutomatonWithVerdict(ctx, judge.StepAutomatonInput{
-		ID:         "escrow-4821",
-		Symbol:     "PROVEN:can_spend",
-		Transition: resProven.Transition,
-	})
-	if err != nil || stepped.CurrentLabel != "RELEASED" || stepped.StepCount != 1 {
-		t.Fatalf("StepAutomatonWithVerdict: stepped=%+v err=%v", stepped, err)
-	}
-	halted, err := svc.HaltAutomaton(ctx, "escrow-4821")
-	if err != nil || !halted.Halted {
-		t.Fatalf("HaltAutomaton: halted=%+v err=%v", halted, err)
-	}
 }
 
 // Flagship Suite 2 — Multi-Clearance GGM KeyRing Mathematical Isolation:
@@ -247,7 +220,8 @@ func TestSuite2MultiClearanceGGMIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	complianceKR, err := svc.IssueKeyRing(ctx, lattice.KeyRingRequest{
-		PrincipalPubHex: "022222222222222222222222222222222222222222222222222222222222222222",
+		PrincipalPubHex:         "022222222222222222222222222222222222222222222222222222222222222222",
+		AllowOwnerVaultInternal: true,
 		Grants: []lattice.KeyRingGrantRequest{{
 			Shard: "treasury", MinEpoch: 1, MaxEpoch: 2,
 			AllowedTiers: []int{0, 25, 80}, AllowedDomains: []string{"default", "finance/public", "finance/restricted"},

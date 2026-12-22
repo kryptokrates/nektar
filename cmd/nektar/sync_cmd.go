@@ -116,7 +116,7 @@ func callLocalSyncAPI(ctx context.Context, info server.DaemonInfo, method, path 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	tok := strings.TrimSpace(info.AuthToken)
+	tok := resolveLiveOperatorToken(&info)
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}

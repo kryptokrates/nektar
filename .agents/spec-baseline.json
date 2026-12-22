@@ -1,9 +1,9 @@
 {
-  "recordedAt": "2026-12-22T13:50:52.894Z",
+  "recordedAt": "2026-12-22T16:08:01.021Z",
   "repos": [
     {
       "name": "nektar",
-      "headSha": "6cd6799a7ba1a77c8ae159d5c9cbbdd5150cb939"
+      "headSha": "15b6a073e117ba8096e3bd32a5f8d35ccd306495"
     },
     {
       "name": "nektar-core",
@@ -11,7 +11,7 @@
     },
     {
       "name": "nektar-memory",
-      "headSha": "492a22770801639d721fee499d7a483cd3bce087"
+      "headSha": "376e0ff92e56c1e7207467b76ada022c572b999b"
     },
     {
       "name": "nektar-hermes",
@@ -75,27 +75,27 @@
   "frozenPackages": [
     {
       "package": "nektar/internal/vault",
-      "prodFiles": 1,
-      "prodLoc": 536,
-      "exportedSymbols": 9
+      "prodFiles": 0,
+      "prodLoc": 0,
+      "exportedSymbols": 0
     },
     {
       "package": "nektar/internal/spendpolicy",
-      "prodFiles": 5,
-      "prodLoc": 2068,
-      "exportedSymbols": 36
+      "prodFiles": 0,
+      "prodLoc": 0,
+      "exportedSymbols": 0
     },
     {
       "package": "nektar/internal/capmanifest",
-      "prodFiles": 2,
-      "prodLoc": 812,
-      "exportedSymbols": 18
+      "prodFiles": 0,
+      "prodLoc": 0,
+      "exportedSymbols": 0
     },
     {
       "package": "nektar/internal/automaton",
-      "prodFiles": 1,
-      "prodLoc": 616,
-      "exportedSymbols": 10
+      "prodFiles": 0,
+      "prodLoc": 0,
+      "exportedSymbols": 0
     }
   ]
 }

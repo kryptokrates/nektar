@@ -179,21 +179,24 @@ func TestHolistic07_WalletCustodySpendGuardKillSwitchAndNetworkSwitch(t *testing
 	st, raw = node.doJSON(t, ctx, http.MethodGet, "/v1/policies/active", nil, nil, node.opHeaders())
 	require.Equal(t, http.StatusOK, st, string(raw))
 
-	// Seed a pending approval in SQLite, then deny it via POST /v1/automation/approvals/{id}!
-	err = node.db.SaveApproval(store.ApprovalRecord{
-		ID:           "appr-holistic-07",
-		DealID:       "deal-holistic-07",
-		Reason:       "Approve 500 sat capsule purchase",
-		MaxExtraSats: 500,
-		Status:       "pending",
-		ExpiresAt:    time.Now().Add(10 * time.Minute).Unix(),
+	// Seed a pending operator escalation in SQLite, then decline it via POST /v1/escalations/{id}/decide!
+	err = node.db.CreateBRC181Escalation(store.BRC181EscalationRecord{
+		ID:               "esc-holistic-07",
+		Kind:             "door_unlock",
+		Status:           "pending",
+		VaultID:          "personal",
+		EscalationReason: "Approve Secret Door unlock request",
+		RequestJSON:      []byte(`{}`),
+		RequestSHA256:    "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+		ExpiresAt:        time.Now().Add(10 * time.Minute).Unix(),
+		CreatedAt:        time.Now().Unix(),
 	})
 	require.NoError(t, err)
 
-	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/automation/approvals/appr-holistic-07", map[string]any{
+	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/escalations/esc-holistic-07/decide", map[string]any{
 		"approve": false,
 	}, nil, node.opHeaders())
-	require.Equal(t, http.StatusOK, st, "approval decision: %s", string(raw))
+	require.Equal(t, http.StatusOK, st, "escalation decision: %s", string(raw))
 
 	// Emergency KILL switch on -> verify reflected in SpendGuard and /v1/status -> autonomy reset -> KILL switch off!
 	st, raw = node.doJSON(t, ctx, http.MethodPost, "/v1/automation/kill", map[string]any{"enabled": true}, nil, node.opHeaders())

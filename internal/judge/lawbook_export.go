@@ -192,7 +192,7 @@ func (s *Service) ExportLawBookZip(ctx context.Context, shard string, kr *lattic
 		FactsByTier:       uf.byTier,
 		RulesByTier:       rulesByTier,
 		PolicyRules:       polRules,
-		ILangBindings:     s.loadShardILangBindings(sh),
+		ILangBindings:     s.loadShardILangBindingsForExport(ctx, sh, kr, manifests, isScopedExport),
 		IssuerPubHex:      issuerPubHex,
 		IssuerHandle:      handleStr,
 		FingerProof:       fp,

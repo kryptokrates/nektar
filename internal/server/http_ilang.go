@@ -316,7 +316,7 @@ func (a *App) handleHubOfferPublish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if strings.TrimSpace(in.AdjudicateURL) == "" {
-		in.AdjudicateURL = requestOrigin(r) + "/v1/adjudicate"
+		in.AdjudicateURL = a.manifestOrigin(r) + "/v1/adjudicate"
 	}
 	if in.VerdictPriceSats == 0 && a.verdictStore != nil && a.verdictStore.VerdictPriceSats() > 0 {
 		in.VerdictPriceSats = a.verdictStore.VerdictPriceSats()

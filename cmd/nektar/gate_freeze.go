@@ -164,6 +164,22 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 		"/.nektar/test/daemon.json",
 		"/.nektar/active-daemon.json",
 		"/.nektar/discipline.json",
+		"/.nektar/main/wallet/",
+		"/.nektar/test/wallet/",
+		"/wallet/identity.json",
+		"/wallet/wallet.sqlite",
+		"/.nektar/main/operator-token",
+		"/.nektar/test/operator-token",
+		"/.nektar/main/api-token",
+		"/.nektar/test/api-token",
+		"/.nektar/main/http-token",
+		"/.nektar/test/http-token",
+		"/.nektar/main/dock-token",
+		"/.nektar/test/dock-token",
+		"/.nektar-memory/main/http-token",
+		"/.nektar-memory/test/http-token",
+		"/.nektar-memory/main/operator-token",
+		"/.nektar-memory/test/operator-token",
 		".claude/settings.json",
 		".cursor/hooks.json",
 		".codex/hooks.json",
@@ -192,6 +208,9 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 				return true, fmt.Sprintf("self-protection fence blocked access to protected credential/hook path (%s)", pat)
 			}
 		}
+		if act.ToolClass != "shell" && isProtectedWorkspaceEnvFile(cand) {
+			return true, "self-protection fence blocked access to secret .env file"
+		}
 		if act.ToolClass == "shell" {
 			if reason := selfProtectedDaemonShellCommand(cand); reason != "" {
 				return true, reason
@@ -199,6 +218,22 @@ func isSelfProtectedGateTarget(act normalizedGateAction, credPath, identityPath 
 		}
 	}
 	return false, ""
+}
+
+func isProtectedWorkspaceEnvFile(normPath string) bool {
+	base := path.Base(strings.TrimRight(normPath, "/"))
+	if base == ".env" {
+		return true
+	}
+	if !strings.HasPrefix(base, ".env.") {
+		return false
+	}
+	for _, safeSuffix := range []string{".example", ".sample", ".template", ".dist", ".schema"} {
+		if strings.HasSuffix(base, safeSuffix) {
+			return false
+		}
+	}
+	return true
 }
 
 // selfProtectedDaemonShellCommand prevents any agent from shutting down or terminating its own
@@ -216,6 +251,10 @@ func selfProtectedDaemonShellCommand(cmdLower string) string {
 		"nektar.exe service stop",
 		"nektar service uninstall",
 		"nektar.exe service uninstall",
+		"nektar ops service stop",
+		"nektar.exe ops service stop",
+		"nektar ops service uninstall",
+		"nektar.exe ops service uninstall",
 	} {
 		if strings.Contains(joined, pat) {
 			return fmt.Sprintf("self-protection fence blocked Nektar daemon shutdown command (%s)", pat)

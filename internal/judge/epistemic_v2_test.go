@@ -18,10 +18,11 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 
 	secret := "ultra-private-level0-design-note-xyz987"
 	res, err := svc.Remember(ctx, RememberInput{
-		Shard: "vault",
-		Text:  secret,
-		Class: "finance",
-		Level: 0,
+		Shard:        "vault",
+		Text:         secret,
+		Class:        "finance",
+		Level:        0,
+		LegacyV3CLKA: true,
 	})
 	if err != nil {
 		t.Fatalf("Remember(default CLKA): %v", err)
@@ -77,13 +78,13 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 	}
 
 	// Store Level 1 finance, Level 2 finance, and Level 1 medical fragments.
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Q4 treasury forecast", Class: "finance", Level: 1}); err != nil {
+	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Q4 treasury forecast", Class: "finance", Level: 1, LegacyV3CLKA: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Board M&A target", Class: "finance", Level: 2}); err != nil {
+	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Board M&A target", Class: "finance", Level: 2, LegacyV3CLKA: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Patient chart 42", Class: "medical", Level: 1}); err != nil {
+	if _, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Patient chart 42", Class: "medical", Level: 1, LegacyV3CLKA: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.AnchorShard(ctx, "vault"); err != nil {
@@ -117,7 +118,7 @@ func TestCLKAPrivateByDefaultAndZeroPlaintextAtRest(t *testing.T) {
 	if err != nil || newEp != 2 {
 		t.Fatalf("RotateEpoch: ep=%d err=%v", newEp, err)
 	}
-	rEp2, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Post-rotation secret", Class: "finance", Level: 1})
+	rEp2, err := svc.Remember(ctx, RememberInput{Shard: "vault", Text: "Post-rotation secret", Class: "finance", Level: 1, LegacyV3CLKA: true})
 	if err != nil || rEp2.LatticeEpoch != 2 {
 		t.Fatalf("Remember post-rotation: res=%+v err=%v", rEp2, err)
 	}

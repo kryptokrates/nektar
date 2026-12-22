@@ -128,7 +128,7 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 		if tok == "" {
 			return nil, fmt.Errorf("invalid receipt URI %q", req.Params.URI)
 		}
-		ver, err := tb.mem.VerifyReceipt(ctx, tok)
+		ver, err := tb.verifyReceiptTokenWithCompanion(ctx, tok)
 		if err != nil {
 			return nil, err
 		}

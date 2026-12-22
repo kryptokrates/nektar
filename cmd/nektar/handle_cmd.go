@@ -220,6 +220,9 @@ func cmdHandleExportRecovery(args []string) error {
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
 
+	if info, ok := detectDaemon(*dataDir, *netName); ok && info != nil {
+		return fmt.Errorf("live nektar daemon (pid %d at %s) holds instance.lock; stop it first with 'nektar down' before running handle export-recovery", info.PID, info.URL)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	rt, err := openRuntime(ctx, *netName, *dataDir, DefaultLocalPort)
@@ -260,6 +263,9 @@ func cmdHandleRotate(args []string) error {
 	if strings.TrimSpace(*toPub) == "" {
 		return errors.New("usage: nektar handle rotate --to-pubkey <66-hex-pubkey> [--public-url https://...]")
 	}
+	if info, ok := detectDaemon(*dataDir, *netName); ok && info != nil {
+		return fmt.Errorf("live nektar daemon (pid %d at %s) holds instance.lock; stop it first with 'nektar down' before running handle rotate", info.PID, info.URL)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	rt, err := openRuntime(ctx, *netName, *dataDir, DefaultLocalPort)
@@ -295,6 +301,9 @@ func cmdHandleRetire(args []string) error {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
+	if info, ok := detectDaemon(*dataDir, *netName); ok && info != nil {
+		return fmt.Errorf("live nektar daemon (pid %d at %s) holds instance.lock; stop it first with 'nektar down' before running handle retire", info.PID, info.URL)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -322,6 +331,9 @@ func cmdHandleKill(args []string) error {
 	dataDir := fs.String("data-dir", "", "Data directory override")
 	netName := fs.String("network", "", "Network override")
 	_ = fs.Parse(args)
+	if info, ok := detectDaemon(*dataDir, *netName); ok && info != nil {
+		return fmt.Errorf("live nektar daemon (pid %d at %s) holds instance.lock; stop it first with 'nektar down' before running handle kill", info.PID, info.URL)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()

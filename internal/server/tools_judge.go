@@ -117,7 +117,7 @@ type MCPAdjudicateInput struct {
 }
 
 type MCPLedgerInput struct {
-	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|automaton_deploy|automaton_step|automaton_halt|automaton_get|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
+	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
 	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
 	Shard              string                       `json:"shard,omitempty" jsonschema:"Alias for ledger"`
 	MaxTier            *int                         `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
@@ -146,9 +146,6 @@ type MCPLedgerInput struct {
 	KeyRing            map[string]any               `json:"keyRing,omitempty" jsonschema:"Optional KeyRing JSON object for action=export_zip or instance_dag"`
 	DomainEdges        []lattice.DomainEdge         `json:"domainEdges,omitempty" jsonschema:"For action=set_domains"`
 	CounterpartyPubHex string                       `json:"counterpartyPubHex,omitempty" jsonschema:"For action=set_counterparty"`
-	AutomatonID        string                       `json:"automatonId,omitempty" jsonschema:"For automaton_* actions"`
-	DeploySpec         *judge.DeployAutomatonInput `json:"deploySpec,omitempty" jsonschema:"For action=automaton_deploy"`
-	StepSpec           *judge.StepAutomatonInput   `json:"stepSpec,omitempty" jsonschema:"For action=automaton_step"`
 }
 
 type MCPVerifyJudgeInput struct {

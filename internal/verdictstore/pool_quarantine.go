@@ -105,11 +105,13 @@ type CommunityPoolSubmission struct {
 
 // CommunityPoolEvalResult returns the deterministic Mangle verdict + nektarr1.* receipt for quarantine promotion.
 type CommunityPoolEvalResult struct {
-	Submission   CommunityPoolSubmission `json:"submission"`
-	Verdict      string                  `json:"verdict"`
-	ReceiptToken string                  `json:"receiptToken,omitempty"`
-	Promoted     bool                    `json:"promoted"`
-	Reason       string                  `json:"reason,omitempty"`
+	Submission      CommunityPoolSubmission `json:"submission"`
+	Verdict         string                  `json:"verdict"`
+	ReceiptToken    string                  `json:"receiptToken,omitempty"`
+	Promoted        bool                    `json:"promoted"`
+	MemorySynced    bool                    `json:"memorySynced,omitempty"`
+	MemorySyncError string                  `json:"memorySyncError,omitempty"`
+	Reason          string                  `json:"reason,omitempty"`
 }
 
 func (s *Store) ensureCommunityPoolInitialized(ctx context.Context) error {
@@ -371,6 +373,27 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 			effectivePayerPKH = sub.AuthorPKHHex
 		}
 	}
+	if len(txInputPKHs) == 0 {
+		s.mu.Unlock()
+		return nil, errors.New("verdictstore: endorsement transaction lacks verifiable P2PKH input pubkey")
+	}
+	// Anti-Sybil guard: prevent 1 wallet from splitting funds across multiple UTXOs or re-using an
+	// already-credited input key under a fresh payerPubHex (author self-tips still flow through
+	// recordVerifiedEndorsement to assert the formal Public-zone self_tip_detected ban).
+	if !strings.EqualFold(effectivePayerPKH, sub.AuthorPKHHex) {
+		if sub.Status == "blocked" {
+			s.mu.Unlock()
+			return nil, errors.New("verdictstore: submission is blocked by Public-zone anti-poisoning rules")
+		}
+		for _, inPKH := range txInputPKHs {
+			for _, existingIn := range sub.UniqueInputPKHs {
+				if strings.EqualFold(existingIn, inPKH) {
+					s.mu.Unlock()
+					return nil, errors.New("verdictstore: duplicate endorsement spender input key already credited for this submission")
+				}
+			}
+		}
+	}
 	sub.EndorsementTxIDs = append(sub.EndorsementTxIDs, pv.TxID)
 	thresholdAtoms := recordVerifiedEndorsement(&sub, id, effectivePayerPKH, txInputPKHs, paidSats)
 	if len(thresholdAtoms) > 0 {
@@ -461,12 +484,24 @@ func (s *Store) EvaluateAndPromoteCommunityNote(ctx context.Context, agentID, su
 	s.mu.Unlock()
 	sub = latest
 
-	return &CommunityPoolEvalResult{
+	s.mu.RLock()
+	onPromote := s.onPoolPromote
+	s.mu.RUnlock()
+
+	res := &CommunityPoolEvalResult{
 		Submission:   sub,
 		Verdict:      verdict,
 		ReceiptToken: adj.ReceiptToken,
 		Promoted:     verdict == "PROVEN",
-	}, nil
+	}
+	if res.Promoted && onPromote != nil {
+		if pErr := onPromote(ctx, sub); pErr != nil {
+			res.MemorySyncError = pErr.Error()
+		} else {
+			res.MemorySynced = true
+		}
+	}
+	return res, nil
 }
 
 // ListCommunityNotes returns all quarantined, promoted, and blocked community submissions.

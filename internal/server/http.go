@@ -21,7 +21,6 @@ import (
 	"github.com/kryptokrates/nektar-core/backup"
 	"github.com/kryptokrates/nektar-core/bstack"
 	"github.com/kryptokrates/nektar-core/buildinfo"
-	"github.com/kryptokrates/nektar/internal/capmanifest"
 	"github.com/kryptokrates/nektar-core/contracts"
 	"github.com/kryptokrates/nektar-core/core"
 	"github.com/kryptokrates/nektar-core/discovery"
@@ -43,10 +42,8 @@ type Config struct {
 	OperatorToken       string            // optional higher-privilege operator token (Level 100: approvals/policies/hosts/Locked)
 	OperatorPubKey      string            // optional BRC-104 compressed secp256k1 operator pubkey (NEKTAR_OPERATOR_PUBKEY)
 	AllowedAgentPubKeys []string          // optional BRC-104 compressed secp256k1 agent pubkeys (NEKTAR_ALLOWED_AGENT_PUBKEYS)
-	ToolProfile            string                // judge (default 5-tool Glass Wall) | strict-readonly | memory | agent | operator
-	CapabilityEnforcer     *capmanifest.Enforcer // optional explicit build-pinned BRC-179 enforcer
-	CapabilityManifestFile string                // optional on-disk BRC-179 manifest checked strictly against build pin
-	ToolPrices             map[string]uint64     // optional BRC-105/402 satoshi price per route/tool name
+	ToolProfile      string            // judge (default 5-tool Glass Wall) | strict-readonly | memory | agent | operator
+	ToolPrices       map[string]uint64 // optional BRC-105/402 satoshi price per route/tool name
 	VerdictPriceSats    uint64            // optional BRC-105 pay-per-verdict price on POST /v1/adjudicate
 	AllowZeroConf       *bool             // optional explicit 0-conf policy for BRC-105 oracles (nil => false on main)
 	CheckoutHMACSecret  string            // optional enterprise fiat checkout HMAC secret for /v1/clearances & /v1/store
@@ -152,35 +149,11 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 	if toolProfile == "" {
 		toolProfile = "judge"
 	}
-	tb := NewToolbox(mem, disc, cfg.Hub, toolProfile)
-	if cfg.CapabilityEnforcer != nil {
-		tb.SetCapabilityEnforcer(cfg.CapabilityEnforcer)
-	} else if mfPath := strings.TrimSpace(cfg.CapabilityManifestFile); mfPath != "" {
-		rawMF, rErr := os.ReadFile(mfPath) // #nosec G304 -- explicit operator config path checked against build pin
-		if rErr != nil {
-			bgCancel()
-			return nil, rErr
-		}
-		parsedMF, pErr := capmanifest.ParseManifestJSON(rawMF)
-		if pErr != nil {
-			bgCancel()
-			return nil, pErr
-		}
-		_, wantPin, bErr := capmanifest.BuiltinManifestForProfile(toolProfile)
-		if bErr != nil {
-			bgCancel()
-			return nil, bErr
-		}
-		enf, eErr := capmanifest.NewEnforcer(parsedMF, wantPin)
-		if eErr != nil {
-			bgCancel()
-			return nil, eErr
-		}
-		tb.SetCapabilityEnforcer(enf)
-	} else if tb.CapabilityEnforcer() == nil {
+	if !isValidToolProfile(toolProfile) {
 		bgCancel()
-		return nil, fmt.Errorf("%w: unsupported tool profile %q (expected strict-readonly, judge, or operator)", capmanifest.ErrManifestStructural, toolProfile)
+		return nil, fmt.Errorf("server: unsupported tool profile %q (expected strict-readonly, judge, or operator)", toolProfile)
 	}
+	tb := NewToolbox(mem, disc, cfg.Hub, toolProfile)
 	var vs *verdictstore.Store
 	if mem != nil {
 		if created, vsErr := verdictstore.New(mem, verdictstore.Config{
@@ -257,6 +230,9 @@ func NewApp(mem *judge.Service, cfg Config) (*App, error) {
 		sessionAudit:  sessionAudit,
 	}
 	tb.SetCompanionVerifier(app.tryVerifyCompanionReceipt)
+	if vs != nil {
+		vs.SetOnPoolPromote(app.bridgePromotedCommunityNoteToMemory)
+	}
 	if mem != nil && mem.Chain() != nil && mem.Chain().WalletInterface() != nil {
 		if aSrv, aErr := auth104.New(bgCtx, auth104.Config{
 			Wallet:     mem.Chain().WalletInterface(),

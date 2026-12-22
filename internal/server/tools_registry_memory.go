@@ -54,6 +54,9 @@ type BorgGroupInput struct {
 
 // ExecAuthorize evaluates the active PolicyDAG and DeonticOntology policy set and returns a signed decision receipt.
 func (tb *Toolbox) ExecAuthorize(ctx context.Context, in AuthorizeToolInput) (map[string]any, error) {
+	if err := requireOperatorForJudgeTool(ctx, "authorize"); err != nil {
+		return nil, err
+	}
 	pc := tb.mem.PolicyCommit()
 	dec, err := tb.mem.AuthorizeAction(in.Principal, in.Action, in.Resource)
 	if err != nil {

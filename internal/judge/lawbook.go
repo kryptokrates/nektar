@@ -203,7 +203,7 @@ func (s *Service) AssertFact(ctx context.Context, in AssertFactInput) (*LawBookC
 		ilangSHA = unit.SourceSHA256
 		ilangCompVer = unit.CompilerVersion
 		ilangMGSHA = unit.CompiledMGSHA256
-		s.recordShardILangBinding(shard, in.Path, in.ILangSource, unit)
+		s.recordShardILangBinding(shard, in.Path, in.ILangSource, unit, in.Tier)
 		in.Assertions = append(in.Assertions, unit.Assertions...)
 		in.Atoms = append(in.Atoms, unit.GroundAtomsTiered...)
 		if len(unit.GroundAtomsL0) > 0 {
@@ -369,7 +369,7 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 		ilangSHA = unit.SourceSHA256
 		ilangCompVer = unit.CompilerVersion
 		ilangMGSHA = unit.CompiledMGSHA256
-		s.recordShardILangBinding(shard, in.Path, in.ILangSource, unit)
+		s.recordShardILangBinding(shard, in.Path, in.ILangSource, unit, in.Tier)
 		if len(unit.PolicyDAGRules) > 0 {
 			polName := "default"
 			if shard != "" && shard != "default" {
@@ -383,13 +383,26 @@ func (s *Service) CommitRules(ctx context.Context, in CommitRulesInput) (*LawBoo
 				polRoot = dag.RootHex()
 			}
 		}
-		if len(unit.Assertions) > 0 || len(unit.GroundAtomsTiered) > 0 || len(unit.GroundAtomsL0) > 0 {
+		if len(unit.GroundAtomsL0) > 0 {
+			if _, fErr := s.AssertFact(ctx, AssertFactInput{
+				Shard:           shard,
+				Domain:          dom,
+				Tier:            0,
+				Atoms:           unit.GroundAtomsL0,
+				KeyRing:         in.KeyRing,
+				PolicyPrincipal: in.PolicyPrincipal,
+				ContextAttrs:    in.ContextAttrs,
+			}); fErr != nil {
+				return nil, fErr
+			}
+		}
+		if len(unit.Assertions) > 0 || len(unit.GroundAtomsTiered) > 0 {
 			if _, fErr := s.AssertFact(ctx, AssertFactInput{
 				Shard:           shard,
 				Domain:          dom,
 				Tier:            in.Tier,
 				Assertions:      unit.Assertions,
-				Atoms:           append(append([]string(nil), unit.GroundAtomsTiered...), unit.GroundAtomsL0...),
+				Atoms:           unit.GroundAtomsTiered,
 				KeyRing:         in.KeyRing,
 				PolicyPrincipal: in.PolicyPrincipal,
 				ContextAttrs:    in.ContextAttrs,
@@ -573,7 +586,7 @@ func (s *Service) CommitPolicy(_ context.Context, in CommitPolicyInput) (*policy
 		}
 		rules = merged
 	}
-	dag, _, err := s.setPolicyDAGNamed(name, rules)
+	dag, _, err := s.setPolicyDAGNamedLocked(name, rules)
 	if err == nil {
 		s.InvalidateOwnerKeyRingCache("")
 		if s.bus != nil {

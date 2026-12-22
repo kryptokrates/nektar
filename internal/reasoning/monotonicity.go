@@ -139,6 +139,28 @@ func ValidateTieredMonotonicityClosure(
 			}
 		}
 	}
+	// Seed open / ephemeral caller-input predicates (referenced positively in rule bodies with zero
+	// defining rules and zero committed facts — e.g. req_*, input_*, case_* passed as QueryFacts at Tier 0)
+	// at tier 0 so rules joining caller inputs cannot bypass cross-tier prohibition monotonicity.
+	ruleHeads := make(map[string]bool, len(allRules))
+	for _, pr := range allRules {
+		if hs := strings.ToLower(strings.TrimSpace(pr.clause.Head.Predicate.Symbol)); hs != "" {
+			ruleHeads[hs] = true
+		}
+	}
+	for _, pr := range allRules {
+		for _, prem := range pr.clause.Premises {
+			if pt, ok := prem.(ast.Atom); ok {
+				ps := strings.ToLower(strings.TrimSpace(pt.Predicate.Symbol))
+				if ps == "" || strings.HasPrefix(ps, ":") || ruleHeads[ps] {
+					continue
+				}
+				if _, hasCommittedFact := minDeriveTier[ps]; !hasCommittedFact {
+					minDeriveTier[ps] = 0
+				}
+			}
+		}
+	}
 	ruleFireTier := func(pr parsedRule) int {
 		ft := max(0, pr.tier)
 		for _, prem := range pr.clause.Premises {

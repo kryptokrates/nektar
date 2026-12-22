@@ -21,9 +21,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Run formal reasoning, PolicyDAG, render, BRC-179/181 & proofgate hardening tests
+      - name: Run formal reasoning, PolicyDAG, render & proofgate hardening tests
         run: |
-          go test -race -v ./internal/reasoning ./internal/policy ./internal/render ./internal/spendpolicy ./internal/capmanifest ./internal/verifycore ./pkg/proofgate
+          go test -race -v ./internal/reasoning ./internal/policy ./internal/render ./internal/verifycore ./pkg/proofgate
 
       - name: Run native Go fuzzers (15s each)
         run: |

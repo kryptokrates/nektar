@@ -360,21 +360,9 @@ func (s *Service) ImportLawBookZip(ctx context.Context, targetShard string, zipB
 		importedRules += len(clauses)
 	}
 
+	// Security invariant (H-17 / Spec 03): never auto-merge policies/policy_dag.mg from an imported
+	// .zip or Hub starter pack into node-global PolicyDAG (which governs every shard and operator ACL).
 	importedPolicy := 0
-	if len(ver.PolicyRules) > 0 {
-		polName := "default"
-		if sh != "" && sh != "default" {
-			polName = "shard:" + sh
-		}
-		if _, err := s.CommitPolicy(ctx, CommitPolicyInput{
-			Name:  polName,
-			Merge: true,
-			Rules: ver.PolicyRules,
-		}); err != nil {
-			return nil, fmt.Errorf("memory: import policy rules: %w", err)
-		}
-		importedPolicy = len(ver.PolicyRules)
-	}
 
 	st, _ := s.GetLawBookState(sh)
 	aboxRoot := ""

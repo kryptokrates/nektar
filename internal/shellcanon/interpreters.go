@@ -200,7 +200,7 @@ func canonicalizeRmCommand(rest []string) (string, []string) {
 			continue
 		}
 		if strings.HasPrefix(a, "--") {
-			if a == "--recursive" {
+			if a == "--recursive" || strings.HasPrefix(a, "--rec") {
 				hasRec = true
 			}
 			continue
@@ -233,15 +233,19 @@ func unwrapCommandPrefix(words []string) []string {
 			break
 		}
 		idx++
-		// Skip wrapper flags (`env -i VAR=1 ...`, `timeout 10s ...`, `nice -n 5 ...`).
+		// Skip wrapper flags (`env -u VAR ...`, `xargs -n 1 ...`, `stdbuf -o 0 ...`, `ionice -c 3 ...`, `timeout 10s ...`, `nice -n 5 ...`).
 		for idx < len(words) {
 			cur := words[idx]
+			if cur == "--" {
+				idx++
+				break
+			}
 			if eq := strings.IndexByte(cur, '='); eq > 0 && !strings.HasPrefix(cur, "-") {
 				idx++
 				continue
 			}
 			if strings.HasPrefix(cur, "-") {
-				if (bin == "nice" && cur == "-n") || (bin == "timeout" && (cur == "-k" || cur == "-s")) {
+				if wrapperFlagTakesArg(bin, cur) {
 					idx += 2
 					continue
 				}
@@ -255,6 +259,28 @@ func unwrapCommandPrefix(words []string) []string {
 		}
 	}
 	return words[idx:]
+}
+
+func wrapperFlagTakesArg(bin, flag string) bool {
+	if strings.Contains(flag, "=") {
+		return false
+	}
+	switch bin {
+	case "nice":
+		return flag == "-n" || flag == "--adjustment"
+	case "timeout":
+		return flag == "-k" || flag == "-s" || flag == "--kill-after" || flag == "--signal"
+	case "env":
+		return flag == "-u" || flag == "-C" || flag == "-S" || flag == "--unset" || flag == "--chdir" || flag == "--split-string"
+	case "xargs":
+		return flag == "-n" || flag == "-L" || flag == "-I" || flag == "-P" || flag == "-d" || flag == "-a" || flag == "-s" || flag == "-E" || flag == "-e" || flag == "-R" || flag == "-J" ||
+			flag == "--max-args" || flag == "--max-lines" || flag == "--replace" || flag == "--max-procs" || flag == "--delimiter" || flag == "--arg-file" || flag == "--max-chars"
+	case "stdbuf":
+		return flag == "-i" || flag == "-o" || flag == "-e" || flag == "--input" || flag == "--output" || flag == "--error"
+	case "ionice":
+		return flag == "-c" || flag == "-n" || flag == "-p" || flag == "-P" || flag == "-u" || flag == "--class" || flag == "--classdata"
+	}
+	return false
 }
 
 func normalizeBinaryName(raw string) string {

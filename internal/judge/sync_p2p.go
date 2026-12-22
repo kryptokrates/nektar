@@ -81,7 +81,7 @@ func (w *SyncWorker) P2PMesh() *p2pgasp.Mesh {
 }
 
 func (w *SyncWorker) startP2PMeshLocked(loopCtx context.Context) {
-	if strings.TrimSpace(os.Getenv("NEKTAR_SYNC_DISABLE_P2P")) == "1" {
+	if w.isOfflineMode() || strings.TrimSpace(os.Getenv("NEKTAR_SYNC_DISABLE_P2P")) == "1" {
 		return
 	}
 	if w.p2pMesh != nil || w.svc == nil || w.svc.Chain() == nil || w.svc.Chain().WalletInterface() == nil {

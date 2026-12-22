@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
@@ -155,6 +156,13 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, verbose bool) {
 	fmt.Fprintf(&b, "  identity     : %v\n", m["identityPub"])
 	fmt.Fprintf(&b, "  law books    : %v\n", m["shards"])
 	fmt.Fprintf(&b, "  policy       : %v\n", m["policyHash"])
+	if netStr := fmt.Sprintf("%v", m["network"]); netStr != "" && netStr != "memory" {
+		ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+		if hRow, _, okH := fetchCompanionHygieneCheck(ctx, netStr); okH {
+			fmt.Fprintf(&b, "  memory       : %v\n", hRow["detail"])
+		}
+		cancel()
+	}
 	if verbose || isPositiveSatBalance(m["balanceSats"]) {
 		fmt.Fprintf(&b, "  wallet       : %v (%v sats · %v UTXO(s))\n", m["fundAddress"], m["balanceSats"], m["utxos"])
 		if sg, ok := m["spendGuard"].(map[string]any); ok {

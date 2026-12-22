@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,11 +29,13 @@ func (s *Service) RecordOracleFraudProof(ctx context.Context, fp core.OracleFrau
 		return core.OracleFraudProof{}, err
 	}
 	// Also assert Public-zone wallet revocation in community-md-pool so a slashed oracle cannot promote pool notes.
-	_, _ = s.AssertFact(ctx, AssertFactInput{
+	if _, aErr := s.AssertFact(ctx, AssertFactInput{
 		Shard: communityPoolRevocationShard,
 		Tier:  0,
 		Atoms: []string{fmt.Sprintf("revoked_wallet(%q)", verified.ProviderPubHex)},
-	})
+	}); aErr != nil {
+		log.Printf("judge: assert revoked_wallet for slashed oracle %s: %v", verified.ProviderPubHex, aErr)
+	}
 	if base := strings.TrimRight(strings.TrimSpace(hubURL), "/"); base != "" {
 		s.bestEffortBroadcastFraudProof(ctx, base, verified)
 	}
@@ -60,13 +63,15 @@ func (s *Service) maybeReportOfferRootViolation(
 	if err != nil {
 		return
 	}
-	_, _ = s.RecordOracleFraudProof(ctx, core.OracleFraudProof{
+	if _, rErr := s.RecordOracleFraudProof(ctx, core.OracleFraudProof{
 		Kind:           core.FraudKindOfferRootViolation,
 		ProviderPubHex: offer.ProviderPubHex,
 		OfferID:        offer.ID,
 		OfferRawJSON:   rawOffer,
 		TransitionA:    *tr,
-	}, hubURL)
+	}, hubURL); rErr != nil {
+		log.Printf("judge: record offer root violation fraud proof (%s): %v", offer.ID, rErr)
+	}
 }
 
 func (s *Service) bestEffortBroadcastFraudProof(ctx context.Context, baseHubURL string, fp core.OracleFraudProof) {
@@ -115,6 +120,8 @@ func (s *Service) syncHubFraudProofsForProvider(ctx context.Context, hubURL, pro
 		return
 	}
 	for _, fp := range body.FraudProofs {
-		_, _ = s.offers.RecordAndVerifyFraudProof(fp)
+		if _, vErr := s.offers.RecordAndVerifyFraudProof(fp); vErr != nil {
+			continue
+		}
 	}
 }

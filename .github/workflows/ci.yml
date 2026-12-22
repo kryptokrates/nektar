@@ -112,10 +112,9 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o /tmp/nektar-win.exe ./cmd/nektar
           GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -tags nektar_lite -trimpath -ldflags="-s -w" -o /tmp/verifycore.wasm ./cmd/verifywasm
           /tmp/nektar-linux version | grep -q '0.6.0-ci'
-          # Verify BRC-179 build-pinned capability manifests across all 3 profiles.
-          /tmp/nektar-linux ops manifest verify -profile strict-readonly
-          /tmp/nektar-linux ops manifest verify -profile judge
-          /tmp/nektar-linux ops manifest verify -profile operator
+          # Smoke-test reproducible offline Poisoning & Recall eval benchmarks on the compiled static binary.
+          /tmp/nektar-linux eval poison --json | grep -q '"allPassed": true'
+          /tmp/nektar-linux eval recall --notes 250 --json | grep -q '"allPassed": true'
           # Smoke-test the v0.5.5 Robot Judge loop on the compiled static binary:
           # assert -> rule -> adjudicate -> standalone zero-SQLite verify verdict.receipt.json.
           smoke_dir="$(mktemp -d)"

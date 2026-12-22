@@ -107,9 +107,12 @@ func cmdBackupNow(args []string) error {
 			if err := os.MkdirAll(baseOut, 0o700); err != nil {
 				return err
 			}
-			dstFile = filepath.Join(baseOut, fmt.Sprintf("nektar-%s-%d.nktbak", rt.mem.Chain().Network(), os.Getpid()))
-		} else if err := os.MkdirAll(filepath.Dir(dstFile), 0o700); err != nil {
-			return err
+			dstFile = backup.NextRevisionedBackupPath(baseOut, rt.mem.Chain().Network(), time.Now())
+		} else {
+			if err := os.MkdirAll(filepath.Dir(filepath.Clean(dstFile)), 0o700); err != nil { //nolint:gosec // operator-specified local backup output path
+				return err
+			}
+			dstFile = backup.AvoidOverwriteRevisionPath(dstFile)
 		}
 		manifest, sizeBytes, shaHex, cErr := backup.CreateEncryptedArchiveToFileWithPassphrase(ctx, rt.mem.DB(), rt.mem.Chain(), rt.dataDir, dstFile, passphrase)
 		if cErr != nil {
@@ -118,6 +121,7 @@ func cmdBackupNow(args []string) error {
 		enc, _ := json.MarshalIndent(map[string]any{
 			"ok":              true,
 			"file":            dstFile,
+			"checksumCard":    backup.ChecksumCardPath(dstFile),
 			"sizeBytes":       sizeBytes,
 			"sha256":          shaHex,
 			"includeIdentity": *includeID,

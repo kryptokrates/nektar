@@ -135,17 +135,69 @@ func fetchCompanionAgentCheck(ctx context.Context, netName string) (map[string]a
 	return buildDoctorAgentsCheck(wrap.Clients, time.Now())
 }
 
-func mergeDoctorAgentCheck(raw any, netName string) {
-	m, ok := raw.(map[string]any)
-	if !ok {
-		return
+type companionHygieneSummary struct {
+	SpacesCount          int      `json:"spacesCount"`
+	PublicNotes          int      `json:"publicNotes"`
+	WorkingMemoryNotes   int      `json:"workingMemoryNotes"`
+	LockedVaultNotes     int      `json:"lockedVaultNotes"`
+	SupersededNotes      int      `json:"supersededNotes"`
+	DriftedNotes         int      `json:"driftedNotes"`
+	AgingUnverifiedNotes int      `json:"agingUnverifiedNotes"`
+	ConflictBranches     []string `json:"conflictBranches"`
+	SettledAnchors       int      `json:"settledAnchors"`
+	VaultAuditEvents     int      `json:"vaultAuditEvents"`
+}
+
+func fetchCompanionHygieneCheck(ctx context.Context, netName string) (map[string]any, string, bool) {
+	if core.NormalizeNetwork(netName) == "memory" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_MEMORY")) == "1" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_COMPANION")) == "1" {
+		return nil, "", false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+	baseURL := "http://" + companionAddrForNetwork(netName)
+	if !core.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
+		return nil, "", false
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
 	defer cancel()
-	row, action, found := fetchCompanionAgentCheck(ctx, netName)
-	if !found {
-		return
+	req, err := http.NewRequestWithContext(pCtx, http.MethodGet, baseURL+"/v1/hygiene/summary", nil)
+	if err != nil {
+		return nil, "", false
 	}
+	if tok := readCompanionBearerToken(netName); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	hc := &http.Client{Timeout: 800 * time.Millisecond}
+	resp, err := hc.Do(req) //nolint:gosec // verified loopback URL above
+	if err != nil {
+		return nil, "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", false
+	}
+	var wrap struct {
+		Summary companionHygieneSummary `json:"summary"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&wrap); err != nil {
+		return nil, "", false
+	}
+	s := wrap.Summary
+	status := "green"
+	var action string
+	detail := fmt.Sprintf("%d space(s) · Public=%d · Working Memory=%d · Locked Vault=%d · superseded=%d · drifted=%d · Glass Wall audit=%d",
+		s.SpacesCount, s.PublicNotes, s.WorkingMemoryNotes, s.LockedVaultNotes, s.SupersededNotes, s.DriftedNotes, s.VaultAuditEvents)
+	if len(s.ConflictBranches) > 0 {
+		status = "amber"
+		detail += fmt.Sprintf(" · conflicts=%s", strings.Join(s.ConflictBranches, ", "))
+		action = fmt.Sprintf("Review quarantined multi-device sync branch (%s) via `nektar-memory repo branches`.", s.ConflictBranches[0])
+	}
+	return map[string]any{
+		"name":   "memory_hygiene",
+		"status": status,
+		"detail": detail,
+	}, action, true
+}
+
+func appendDoctorRowAndAction(m map[string]any, row map[string]any, action string) {
 	switch existing := m["checks"].(type) {
 	case []any:
 		m["checks"] = append(existing, row)
@@ -174,5 +226,20 @@ func mergeDoctorAgentCheck(raw any, netName string) {
 			m["verdict"] = "amber"
 			m["trafficLight"] = "WARN"
 		}
+	}
+}
+
+func mergeDoctorAgentCheck(raw any, netName string) {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1400*time.Millisecond)
+	defer cancel()
+	if row, action, found := fetchCompanionAgentCheck(ctx, netName); found {
+		appendDoctorRowAndAction(m, row, action)
+	}
+	if hRow, hAction, hFound := fetchCompanionHygieneCheck(ctx, netName); hFound {
+		appendDoctorRowAndAction(m, hRow, hAction)
 	}
 }

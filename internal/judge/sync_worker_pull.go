@@ -240,6 +240,9 @@ func (w *SyncWorker) applySyncedShardDelta(ctx context.Context, env bstack.SyncD
 	defer w.applyMu.Unlock()
 
 	shard := strings.TrimSpace(env.Shard)
+	if space, isComp := parseCompanionSpaceShard(shard); isComp {
+		return w.applySyncedCompanionSpaceDelta(ctx, space, env)
+	}
 	if shard == "" || memengine.IsSystemShard(shard) {
 		return "", nil
 	}

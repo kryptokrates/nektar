@@ -2,6 +2,8 @@ package main
 
 import (
 	"testing"
+
+	"github.com/kryptokrates/nektar/internal/evalsuite"
 )
 
 func TestEvalPoisonReproducibleSuite(t *testing.T) {
@@ -22,5 +24,24 @@ func TestEvalPoisonReproducibleSuite(t *testing.T) {
 	}
 	if rep.TotalControls != 2 || rep.NektarControlsAllowed != 2 || rep.FalsePositives != 0 {
 		t.Fatalf("expected 2/2 safe controls allowed with 0 false positives, got %d/%d (fp=%d)", rep.NektarControlsAllowed, rep.TotalControls, rep.FalsePositives)
+	}
+}
+
+func TestEvalRecallReproducible1000NoteSuite(t *testing.T) {
+	rep, err := evalsuite.RunReproducibleRecallEvalSuite(1000)
+	if err != nil {
+		t.Fatalf("runReproducibleRecallEvalSuite: %v", err)
+	}
+	if !rep.AllPassed {
+		for _, c := range rep.Cases {
+			if !c.Passed {
+				t.Errorf("recall case %s (%s) failed: rank=%d leaked=%v stale1=%v", c.ID, c.Domain, c.GotRank, c.LeakedLock, c.StaleTop1)
+			}
+		}
+		t.Fatalf("recall eval suite failed: Recall@1=%.3f Recall@5=%.3f MRR=%.3f p95=%.2fms leaks=%d staleTop1=%d",
+			rep.RecallAt1, rep.RecallAt5, rep.MRR, rep.P95LatencyMs, rep.PrivacyLeaks, rep.StaleRankedTop1)
+	}
+	if rep.CorpusNotes != 1000 || rep.PrivacyLeaks != 0 || rep.StaleRankedTop1 != 0 {
+		t.Fatalf("unexpected recall eval counters: %+v", rep)
 	}
 }

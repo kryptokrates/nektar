@@ -31,8 +31,9 @@ var packageLayer = map[string]int{
 	"verifycore": 2,
 	"offers":     2,
 
-	// Layer 3: Immune System domain service wrapping nektar-core/memengine.
-	"judge": 3,
+	// Layer 3: Immune System domain service & offline reproducible eval suites wrapping nektar-core/memengine.
+	"judge":     3,
+	"evalsuite": 3,
 
 	// Layer 4: Formal Law Book & Live Oracle / Community Pool Store (BRC-105).
 	"verdictstore": 4,

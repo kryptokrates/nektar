@@ -280,11 +280,15 @@ jobs:
             exit 1
           fi
           if [ "$IS_TAG" = "1" ]; then
+            REL_FLAGS=(--latest)
+            if [[ "$TAG" == *-* ]]; then
+              REL_FLAGS=(--prerelease --latest=false)
+            fi
             if ! gh release view "$TAG" >/dev/null 2>&1; then
-              gh release create "$TAG" --latest --title "nektar $TAG" --generate-notes
+              gh release create "$TAG" "${REL_FLAGS[@]}" --title "nektar $TAG" --generate-notes
             fi
             gh release upload "$TAG" nektar-*.tar.gz nektar-*.zip nektar-*.mcpb "${EXTRA_FILES[@]}" --clobber
-            gh release edit "$TAG" --latest
+            gh release edit "$TAG" "${REL_FLAGS[@]}"
           else
             if ! gh release view "$TAG" >/dev/null 2>&1; then
               gh release create "$TAG" --prerelease --latest=false --title "nektar nightly" --notes "Rolling build from master."

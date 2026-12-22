@@ -156,7 +156,7 @@ func (a *syncP2PAdapter) Wallet() sdkwallet.Interface {
 	return a.w.svc.Chain().WalletInterface()
 }
 
-func (a *syncP2PAdapter) LocalDigest(_ context.Context) (p2pgasp.DigestState, error) {
+func (a *syncP2PAdapter) LocalDigest(ctx context.Context) (p2pgasp.DigestState, error) {
 	st := p2pgasp.DigestState{Shards: make(map[string]string)}
 	cfg := a.GroupConfig()
 	if cfg != nil {
@@ -180,10 +180,22 @@ func (a *syncP2PAdapter) LocalDigest(_ context.Context) (p2pgasp.DigestState, er
 			st.Shards[sh] = br.HeadCommit
 		}
 	}
+	for _, sp := range a.w.listCompanionSpaceHeads(ctx) {
+		wireShard := companionSpaceShardPrefix + sp.Space
+		if cfg != nil && (cfg.IsShardExcluded(wireShard) || cfg.IsShardExcluded(sp.Space)) {
+			continue
+		}
+		if sp.HeadCommit != "" {
+			st.Shards[wireShard] = sp.HeadCommit
+		}
+	}
 	return st, nil
 }
 
 func (a *syncP2PAdapter) HasCommit(shard, commitHash string) bool {
+	if sp, ok := parseCompanionSpaceShard(shard); ok {
+		return a.w.companionHasHead(context.Background(), sp, commitHash)
+	}
 	if a.w.svc == nil || a.w.svc.DB() == nil || strings.TrimSpace(commitHash) == "" {
 		return false
 	}
@@ -192,6 +204,10 @@ func (a *syncP2PAdapter) HasCommit(shard, commitHash string) bool {
 }
 
 func (a *syncP2PAdapter) ExportShardDelta(ctx context.Context, shard, sinceCommit string) ([]bstack.SyncDeltaEnvelope, bool, error) {
+	if sp, ok := parseCompanionSpaceShard(shard); ok {
+		chunks, _, exported, err := a.w.exportCompanionSpaceChunks(ctx, sp, sinceCommit)
+		return chunks, exported, err
+	}
 	if a.w.svc == nil || memengine.IsSystemShard(shard) {
 		return nil, false, nil
 	}

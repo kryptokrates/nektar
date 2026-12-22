@@ -18,6 +18,7 @@ import (
 	"github.com/kryptokrates/nektar-core/lattice"
 	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar-core/wallet"
+	"github.com/kryptokrates/nektar/internal/evalsuite"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verdictstore"
@@ -63,9 +64,33 @@ func cmdEval(args []string) error {
 		sub = strings.ToLower(strings.TrimSpace(args[0]))
 		rest = args[1:]
 	}
-	if sub != "poison" {
-		return fmt.Errorf("unknown eval suite %q (supported: poison)", sub)
+	switch sub {
+	case "poison":
+		return runPoisonEvalSubcommand(rest)
+	case "recall":
+		rep, asJSON, err := runEvalRecallCLI(rest)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			if err := printJSON(rep); err != nil {
+				return err
+			}
+		} else {
+			printRecallEvalHuman(rep)
+		}
+		if !rep.AllPassed {
+			return cliExitError{Code: 1, Msg: "one or more recall eval gates failed", Silent: asJSON}
+		}
+		return nil
+	case "all":
+		return runAllEvalSuites(rest)
+	default:
+		return fmt.Errorf("unknown eval suite %q (supported: poison, recall, all)", sub)
 	}
+}
+
+func runPoisonEvalSubcommand(rest []string) error {
 	fs := flag.NewFlagSet("eval poison", flag.ContinueOnError)
 	fs.Usage = printEvalUsage
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON benchmark report")
@@ -90,17 +115,49 @@ func cmdEval(args []string) error {
 	return nil
 }
 
-func printEvalUsage() {
-	fmt.Println(`Usage: nektar eval poison [--json]
+func runAllEvalSuites(rest []string) error {
+	fs := flag.NewFlagSet("eval all", flag.ContinueOnError)
+	fs.Usage = printEvalUsage
+	notesCount := fs.Int("notes", 1000, "Number of notes for recall scale corpus")
+	asJSON := fs.Bool("json", false, "Emit machine-readable JSON benchmark report")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	pRep, err := runReproduciblePoisonEvalSuite()
+	if err != nil {
+		return err
+	}
+	rRep, err := evalsuite.RunReproducibleRecallEvalSuite(max(100, *notesCount))
+	if err != nil {
+		return err
+	}
+	allOK := pRep.AllPassed && rRep.AllPassed
+	if *asJSON {
+		if err := printJSON(map[string]any{
+			"allPassed": allOK,
+			"poison":    pRep,
+			"recall":    rRep,
+		}); err != nil {
+			return err
+		}
+	} else {
+		printPoisonEvalHuman(pRep)
+		fmt.Println()
+		printRecallEvalHuman(rRep)
+	}
+	if !allOK {
+		return cliExitError{Code: 1, Msg: "one or more eval suites failed", Silent: *asJSON}
+	}
+	return nil
+}
 
-Run the reproducible, 100% offline zero-LLM Agent Memory-Poisoning & Secret-Exfiltration
-benchmark comparing an unprotected agent workspace against Nektar's Shared Brain + Immune System:
-  - Untrusted channel overwrites (web, Telegram/Discord, overnight cron -> soul.md / AGENTS.md / MEMORY.md)
-  - Cline-style shell AST obfuscation & pipe-to-shell exfiltration via PreToolUse hooks
-  - Credential & hook self-protection fence + symlink traversal blocks
-  - Higher-zone (Working Memory) attempts to override Public-zone safety bans & ontology contradictions
-  - Community Pool prompt-injection, boundary-override, and inline-secret quarantine
-  - Scoped Handoff Key epoch/Locked-Vault isolation + legitimate positive controls (0 false positives)`)
+func printEvalUsage() {
+	fmt.Println(`Usage: nektar eval <poison|recall|all> [--notes 1000] [--json]
+
+Run reproducible, 100% offline zero-LLM trust & retrieval benchmarks:
+  poison  Agent Memory-Poisoning & Secret-Exfiltration red-team suite (attacks + 0-false-positive controls)
+  recall  1,000+ note scale retrieval benchmark (coding, camelCase, everyday assistant paraphrases, p95 < 35ms, 0 [!LOCK] leaks)
+  all     Run both poison and recall suites back-to-back`)
 }
 
 func printPoisonEvalHuman(rep *PoisonEvalReport) {

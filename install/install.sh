@@ -132,7 +132,8 @@ case "${os}-${arch}" in
 esac
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-base_dl="${NEKTAR_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar/releases/latest/download}"
+release_tag="${NEKTAR_VERSION:-v1.3.0-rc.1}"
+base_dl="${NEKTAR_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar/releases/download/$release_tag}"
 printf -- '-- downloading %s and SHA256SUMS from release source\n' "$asset"
 curl -fsSL "$base_dl/$asset" -o "$tmp/$asset"
 if ! curl -fsSL "$base_dl/SHA256SUMS" -o "$tmp/SHA256SUMS"; then
@@ -220,7 +221,7 @@ if [ "$WITH_MEMORY" = "1" ]; then
     *) mem_arc="" ;;
   esac
   if [ -n "$mem_arc" ]; then
-    mem_base_dl="${NEKTAR_MEMORY_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar-memory/releases/latest/download}"
+    mem_base_dl="${NEKTAR_MEMORY_RELEASE_BASE_URL:-https://github.com/kryptokrates/nektar-memory/releases/download/$release_tag}"
     mem_url="${mem_base_dl}/${mem_arc}"
     mem_sums_url="${mem_base_dl}/SHA256SUMS"
     if curl -fsSL "$mem_url" -o "$tmp/$mem_arc" 2>/dev/null; then

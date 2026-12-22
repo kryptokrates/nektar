@@ -35,10 +35,11 @@ func (a *App) handleSyncPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Label     string   `json:"label,omitempty"`
-		HubURLs   []string `json:"hubUrls,omitempty"`
-		Transport string   `json:"transport,omitempty"`
-		TTLSec    int64    `json:"ttlSec,omitempty"`
+		Label              string   `json:"label,omitempty"`
+		HubURLs            []string `json:"hubUrls,omitempty"`
+		Transport          string   `json:"transport,omitempty"`
+		IncludeLockedVault *bool    `json:"includeLockedVault,omitempty"`
+		TTLSec             int64    `json:"ttlSec,omitempty"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req)
@@ -51,6 +52,14 @@ func (a *App) handleSyncPair(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
+	}
+	if req.IncludeLockedVault != nil && *req.IncludeLockedVault {
+		_ = a.syncWorker.SetIncludeLockedVault(true)
+		tok, payload, err = a.syncWorker.Pair(r.Context(), req.Label, req.HubURLs, req.Transport, ttl)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
@@ -66,8 +75,9 @@ func (a *App) handleSyncJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Token string `json:"token"`
-		Label string `json:"label,omitempty"`
+		Token              string `json:"token"`
+		Label              string `json:"label,omitempty"`
+		IncludeLockedVault *bool  `json:"includeLockedVault,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
@@ -78,6 +88,9 @@ func (a *App) handleSyncJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := a.syncWorker.Join(r.Context(), req.Token, req.Label)
+	if err == nil && req.IncludeLockedVault != nil {
+		_ = a.syncWorker.SetIncludeLockedVault(*req.IncludeLockedVault)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "result": res, "status": a.syncWorker.Status()})
 		return
@@ -136,9 +149,10 @@ func (a *App) handleSyncConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ExcludeShard string `json:"excludeShard,omitempty"`
-		IncludeShard string `json:"includeShard,omitempty"`
-		Transport    string `json:"transport,omitempty"`
+		ExcludeShard       string `json:"excludeShard,omitempty"`
+		IncludeShard       string `json:"includeShard,omitempty"`
+		Transport          string `json:"transport,omitempty"`
+		IncludeLockedVault *bool  `json:"includeLockedVault,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid JSON body"})
@@ -158,6 +172,12 @@ func (a *App) handleSyncConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if t := strings.TrimSpace(req.Transport); t != "" {
 		if err := a.syncWorker.SetTransport(t); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+	}
+	if req.IncludeLockedVault != nil {
+		if err := a.syncWorker.SetIncludeLockedVault(*req.IncludeLockedVault); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}

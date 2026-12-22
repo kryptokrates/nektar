@@ -74,7 +74,9 @@ func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
 	policyDirty := false
 	var timer *time.Timer
 	var timerC <-chan time.Time
+	compTick := time.NewTicker(4 * time.Second)
 	defer func() {
+		compTick.Stop()
 		if timer != nil {
 			timer.Stop()
 		}
@@ -111,6 +113,10 @@ func (w *SyncWorker) runEventPushLoop(ctx context.Context) {
 		case <-w.policyDirtyCh:
 			policyDirty = true
 			resetDebounceTimer(&timer, &timerC)
+		case <-compTick.C:
+			pCtx, pCancel := context.WithTimeout(ctx, 15*time.Second)
+			_, _ = w.pushDirtyCompanionSpaces(pCtx)
+			pCancel()
 		case <-timerC:
 			timerC = nil
 			timer = nil
@@ -354,6 +360,12 @@ func (w *SyncWorker) pushAllDirty(ctx context.Context) (int, error) {
 		}
 		if didPush {
 			pushed++
+		}
+	}
+	if cPushed, cErr := w.pushDirtyCompanionSpaces(ctx); cPushed > 0 || (cErr != nil && !errors.Is(cErr, errCompanionUnavailable)) {
+		pushed += cPushed
+		if cErr != nil && lastErr == nil {
+			lastErr = cErr
 		}
 	}
 	if pErr := w.pushPolicySync(ctx); pErr != nil && lastErr == nil {

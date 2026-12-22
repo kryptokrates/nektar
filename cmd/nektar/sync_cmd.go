@@ -36,6 +36,7 @@ func cmdSync(args []string) error {
 	label := fs.String("label", "", "Human label for this laptop/device")
 	hubFlag := fs.String("hub", "", "Comma-separated Hub URLs (defaults to active Mainnet/Testnet Hubs)")
 	modeFlag := fs.String("mode", "", "Sync transport mode: auto (direct P2P first + Hub fallback) | p2p (zero-Hub direct) | ring | blogs")
+	incLocked := fs.Bool("include-locked-vault", false, "Opt in to E2E-encrypted syncing of Locked Vault [!LOCK] notes (Secret Doors always stay device-local)")
 	asJSON := fs.Bool("json", false, "Emit machine-readable JSON")
 	pos, err := parseMemoryArgs(fs, rest)
 	if err != nil {
@@ -48,14 +49,15 @@ func cmdSync(args []string) error {
 
 	ctx := context.Background()
 	req := syncCLIReq{
-		netName:  getNet(),
-		dataDir:  *dataDir,
-		sub:      sub,
-		pos:      pos,
-		label:    *label,
-		hubFlag:  *hubFlag,
-		modeFlag: *modeFlag,
-		asJSON:   *asJSON,
+		netName:            getNet(),
+		dataDir:            *dataDir,
+		sub:                sub,
+		pos:                pos,
+		label:              *label,
+		hubFlag:            *hubFlag,
+		modeFlag:           *modeFlag,
+		includeLockedVault: *incLocked,
+		asJSON:             *asJSON,
 	}
 	dir := resolveMemoryDataDir(req.dataDir, req.netName)
 
@@ -67,14 +69,15 @@ func cmdSync(args []string) error {
 }
 
 type syncCLIReq struct {
-	netName  string
-	dataDir  string
-	sub      string
-	pos      []string
-	label    string
-	hubFlag  string
-	modeFlag string
-	asJSON   bool
+	netName            string
+	dataDir            string
+	sub                string
+	pos                []string
+	label              string
+	hubFlag            string
+	modeFlag           string
+	includeLockedVault bool
+	asJSON             bool
 }
 
 func printSyncHelp() {
@@ -149,19 +152,27 @@ func runSyncViaDaemon(ctx context.Context, info server.DaemonInfo, req syncCLIRe
 	case "status", "devices":
 		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodGet, "/v1/sync/status", nil)
 	case "pair":
-		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/pair", map[string]any{
+		body := map[string]any{
 			"label":     req.label,
 			"hubUrls":   splitHubCSV(req.hubFlag),
 			"transport": req.modeFlag,
-		})
+		}
+		if req.includeLockedVault {
+			body["includeLockedVault"] = true
+		}
+		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/pair", body)
 	case "join":
 		if len(req.pos) == 0 {
 			return errors.New("usage: nektar sync join <nektarsync1...>")
 		}
-		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/join", map[string]any{
+		body := map[string]any{
 			"token": req.pos[0],
 			"label": req.label,
-		})
+		}
+		if req.includeLockedVault {
+			body["includeLockedVault"] = true
+		}
+		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/join", body)
 	case "now":
 		raw, status, err = callLocalSyncAPI(ctx, info, http.MethodPost, "/v1/sync/now", map[string]any{})
 	case "revoke":
@@ -220,6 +231,13 @@ func execDirectSyncAction(ctx context.Context, sw *judge.SyncWorker, req syncCLI
 		if err != nil {
 			return nil, err
 		}
+		if req.includeLockedVault {
+			_ = sw.SetIncludeLockedVault(true)
+			tok, payload, err = sw.Pair(ctx, req.label, splitHubCSV(req.hubFlag), req.modeFlag, bstack.DefaultSyncPairingTTL)
+			if err != nil {
+				return nil, err
+			}
+		}
 		return map[string]any{"ok": true, "token": tok, "payload": payload, "status": sw.Status()}, nil
 	case "join":
 		if len(req.pos) == 0 {
@@ -228,6 +246,9 @@ func execDirectSyncAction(ctx context.Context, sw *judge.SyncWorker, req syncCLI
 		res, err := sw.Join(ctx, req.pos[0], req.label)
 		if err != nil {
 			return nil, err
+		}
+		if req.includeLockedVault {
+			_ = sw.SetIncludeLockedVault(true)
 		}
 		return map[string]any{"ok": true, "result": res, "status": sw.Status()}, nil
 	case "now":
@@ -363,7 +384,12 @@ func printSyncHuman(sub string, raw []byte) {
 				}
 			}
 		}
-		fmt.Printf("Synced rulebooks: %d | Devices: %d\n", st.SyncedShards, len(st.Devices))
+		zonePolicy := "Public + Working Memory (Locked Vault & Secret Doors stay device-local)"
+		if st.IncludeLockedVault {
+			zonePolicy = "Public + Working Memory + Locked Vault [!LOCK] (Secret Doors stay device-local)"
+		}
+		fmt.Printf("Access Zones: %s\n", zonePolicy)
+		fmt.Printf("Synced rulebooks: %d | Memory spaces: %d | Devices: %d\n", st.SyncedShards, st.SyncedMemorySpaces, len(st.Devices))
 		for _, d := range st.Devices {
 			tag := "active"
 			if d.RevokedAt > 0 {

@@ -47,9 +47,11 @@ type SyncStatus struct {
 	Epoch          uint64              `json:"epoch,omitempty"`
 	Transport      string              `json:"transport,omitempty"`
 	HubURLs        []string            `json:"hubUrls,omitempty"`
-	Devices        []bstack.SyncDevice `json:"devices,omitempty"`
-	ExcludedShards []string            `json:"excludedShards,omitempty"`
-	SyncedShards   int                 `json:"syncedShards"`
+	Devices            []bstack.SyncDevice `json:"devices,omitempty"`
+	IncludeLockedVault bool                `json:"includeLockedVault"`
+	ExcludedShards     []string            `json:"excludedShards,omitempty"`
+	SyncedShards       int                 `json:"syncedShards"`
+	SyncedMemorySpaces int                 `json:"syncedMemorySpaces"`
 	LastPushAt     int64               `json:"lastPushAt,omitempty"`
 	LastPullAt     int64               `json:"lastPullAt,omitempty"`
 	LastError      string              `json:"lastError,omitempty"`
@@ -95,6 +97,8 @@ type SyncWorker struct {
 	sseClient       *http.Client
 	p2pConfig       *p2pgasp.MeshConfig
 	p2pMesh         *p2pgasp.Mesh
+	companionURL    string
+	companionToken  string
 	hubBytesSent    atomic.Uint64
 	chunkAsm        *bstack.SyncChunkAssembler
 	pullMu          sync.Mutex
@@ -379,8 +383,15 @@ func (w *SyncWorker) Status() SyncStatus {
 		st.Transport = w.cfg.Transport
 		st.HubURLs = append([]string(nil), w.cfg.HubURLs...)
 		st.Devices = append([]bstack.SyncDevice(nil), w.cfg.Devices...)
+		st.IncludeLockedVault = w.cfg.IncludeLockedVault
 		st.ExcludedShards = append([]string(nil), w.cfg.ExcludedShards...)
-		st.SyncedShards = len(w.cfg.LastPushedCommit)
+		for k := range w.cfg.LastPushedCommit {
+			if isCompanionSpaceShard(k) {
+				st.SyncedMemorySpaces++
+			} else {
+				st.SyncedShards++
+			}
+		}
 	}
 	w.mu.RUnlock()
 	// Call mesh.Status() strictly AFTER releasing w.mu.RUnlock() because Mesh.Status()
@@ -566,6 +577,30 @@ func (w *SyncWorker) IncludeShard(shard string) error {
 	}
 	w.cfg.ExcludedShards = out
 	delete(w.cfg.LastPushedCommit, s)
+	rawCfg, err := w.snapshotConfigLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return w.persistConfigBytes(rawCfg)
+}
+
+// SetIncludeLockedVault toggles opt-in E2E multi-device syncing of Level-80 `[!LOCK]` Locked Vault notes.
+// Secret Doors (`bsecret://`) always remain strictly device-local regardless of this flag.
+func (w *SyncWorker) SetIncludeLockedVault(include bool) error {
+	w.mu.Lock()
+	if w.cfg == nil || w.cfg.GroupID == "" {
+		w.mu.Unlock()
+		return errors.New("sync: device is not paired")
+	}
+	w.cfg.IncludeLockedVault = include
+	if include {
+		for k := range w.cfg.LastPushedCommit {
+			if isCompanionSpaceShard(k) {
+				delete(w.cfg.LastPushedCommit, k)
+			}
+		}
+	}
 	rawCfg, err := w.snapshotConfigLocked()
 	w.mu.Unlock()
 	if err != nil {

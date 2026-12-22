@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>nektar · Shared Brain &amp; Immune System for your AI agents</title>
-    <meta name="description" content="One shared, drift-free Brain and hard Immune System underneath Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian — plus a poison-proof BSV Brain-Pack and Live Oracle exchange." />
+    <title>nektar · One shared memory for all your AI agents</title>
+    <meta name="description" content="One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Runs locally underneath Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian. No account, no wallet." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/" />
-    <meta property="og:title" content="nektar · Shared Brain &amp; Immune System for AI agents" />
-    <meta property="og:description" content="Drift-free local memory, prompt-injection defense, and poison-proof BSV Brain-Pack exchange across Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian." />
+    <meta property="og:title" content="nektar · One shared memory for all your AI agents" />
+    <meta property="og:description" content="One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Local-first across Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=11" />
+    <link rel="stylesheet" href="/site.css?v=15" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -36,7 +36,7 @@
         "url": "https://nektar.run/",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "One shared, drift-free Brain and hard Immune System underneath Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian — plus a poison-proof BSV Brain-Pack and Live Oracle exchange.",
+        "description": "One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Runs locally underneath Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian.",
         "softwareVersion": "1.2.4",
         "license": "https://github.com/kryptokrates/nektar/blob/master/LICENSE",
         "codeRepository": "https://github.com/kryptokrates/nektar"
@@ -66,8 +66,8 @@
 
     <main class="home-main">
       <section class="home-hero" id="install">
-        <h1 class="hero-h1" id="hero-h1">One shared Brain &amp; Immune System for <span class="accent">all your AI agents.</span></h1>
-        <p class="hero-sub">Drift-free memory, prompt-injection defense, and poison-proof BSV Brain-Pack exchange across Hermes, OpenClaw, Claude Code, Cursor, Codex, and Obsidian.</p>
+        <h1 class="hero-h1" id="hero-h1">One shared memory for <span class="accent">all your AI agents.</span></h1>
+        <p class="hero-sub">Can't be poisoned. Never leaks your secrets.</p>
 
         <div class="install-bar" aria-label="Install Nektar">
           <div class="inst-grid" role="tablist" aria-label="Installation method">
@@ -124,120 +124,99 @@
         </div>
       </section>
 
-      <section class="beat">
-        <h2>One shared brain, zero drift.</h2>
-        <p>Your 24/7 Hermes assistant and daytime coding tools share one encrypted local brain — automatically checked against live files in under 2 ms before recall.</p>
-        <div class="beat-rows">
-          <div class="beat-row">
-            <span class="beat-k">Claude / Cursor</span>
-            <span class="beat-v">Fixes bug &amp; passes tests · saved to <span class="ok-txt mono">Working Memory</span> automatically</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k">Hermes / Codex</span>
-            <span class="beat-v">Reuses verified fix or switches mid-task via <span class="ok-txt mono">nektar handoff --copy</span></span>
-          </div>
-        </div>
-      </section>
+      <section class="dia-wrap" aria-label="How Nektar works: every agent shares one memory; poisoned writes are denied; secrets stay hidden">
+        <svg class="dia dia-wide" viewBox="0 18 1000 340" role="img" aria-hidden="true" focusable="false">
+          <defs>
+            <radialGradient id="hubGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#f7991b" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#f7991b" stop-opacity="0" />
+            </radialGradient>
+          </defs>
 
-      <section class="beat">
-        <h2>Three plain-English privacy zones.</h2>
-        <p>Secrets stay in your Locked Vault on your device while clean Public Brain-Packs and Proof Cards verify offline without an account.</p>
-        <div class="seg" role="tablist" aria-label="Privacy boundary">
-          <button type="button" id="priv-local" class="on">Stays private</button>
-          <button type="button" id="priv-shared">Safe to share</button>
-        </div>
-        <div class="beat-rows" id="priv-rows">
-          <div class="beat-row">
-            <span class="beat-k amber-txt">Working Memory</span>
-            <span class="beat-v">Private notes shared only across your connected local agents.</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k amber-txt">Locked Vault</span>
-            <span class="beat-v">API keys and [!LOCK] blocks — hidden from search, chat bots, and exports.</span>
-          </div>
-        </div>
-      </section>
+          <text class="dia-group" x="150" y="42" text-anchor="middle">Every agent, one memory</text>
+          <text class="dia-group bad" x="850" y="72" text-anchor="middle">Can't be poisoned</text>
+          <text class="dia-group bad" x="850" y="338" text-anchor="middle">Never leaks</text>
 
-      <section class="beat">
-        <h2>Hard Immune System outside the AI.</h2>
-        <p>Prompt injection from webpages, Telegram DMs, or imported skills cannot hijack soul.md, leak Locked Vault secrets, or run destructive commands.</p>
-        <div class="beat-rows mono">
-          <div class="beat-row">
-            <span class="beat-k amber-txt">DENIED</span>
-            <span class="beat-v">git push --force origin main · blocked outside LLM</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k ok-txt">PROVEN</span>
-            <span class="beat-v">go test ./... · allowed in 3 ms · receipt signed</span>
-          </div>
-        </div>
-      </section>
+          <path id="pA" class="dia-line ok" d="M260 100 C350 100 360 200 436 200" />
+          <path id="pB" class="dia-line ok" d="M260 200 L436 200" />
+          <path id="pC" class="dia-line ok" d="M260 300 C350 300 360 200 436 200" />
+          <path id="pD" class="dia-line bad" d="M740 120 C650 120 640 200 564 200" />
+          <path id="pE" class="dia-line warn" d="M740 280 C650 280 640 200 564 200" />
 
-      <section class="beat">
-        <h2>Monetize Live Oracles &amp; Pool Memory on BSV.</h2>
-        <p>Keep specialist brains private behind live pay-per-answer oracles (zero copy piracy), curate poison-proof 3-payer community pools, or hand teammates scoped Handoff Keys.</p>
-        <div class="beat-rows">
-          <div class="beat-row">
-            <span class="beat-k ok-txt">Live Oracle</span>
-            <span class="beat-v">Serve verified answers over HTTP 402 sats without ever exposing your database.</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k ok-txt">Anti-Poison</span>
-            <span class="beat-v">Community Markdown stays quarantined until Public bans &amp; 3-payer checks pass.</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k violet-txt">Continuity</span>
-            <span class="beat-v">Hand a teammate an expiring KeyRing slice covering only approved Access Zones.</span>
-          </div>
-        </div>
-      </section>
+          <circle class="dia-dot" r="5"><animateMotion dur="2.4s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#pA" /></animateMotion></circle>
+          <circle class="dia-dot" r="5"><animateMotion dur="2.4s" begin="0.8s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#pB" /></animateMotion></circle>
+          <circle class="dia-dot" r="5"><animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#pC" /></animateMotion></circle>
+          <circle class="dia-dot bad" r="5"><animateMotion dur="1.8s" repeatCount="indefinite" keyPoints="0;0.47" keyTimes="0;1" calcMode="linear"><mpath href="#pD" /></animateMotion></circle>
+          <circle class="dia-dot warn" r="5"><animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" keyPoints="0;0.47" keyTimes="0;1" calcMode="linear"><mpath href="#pE" /></animateMotion></circle>
 
-      <section class="beat beat-obsidian" id="obsidian">
-        <span class="obsidian-badge">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-            <path d="M12.6 2.2L6.9 6.6 4.4 13.4l4.1 6.7 7.1 1.7 4-5.2-1.8-9.2-5.2-5.2z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-            <path d="M12.6 2.2l-1.9 8.7 4.9 10.9M6.9 6.6l3.8 4.3-2.2 9.2M10.7 10.9l7.1-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span>Obsidian · Zero plugins required</span>
-        </span>
-        <h2>Works with Obsidian out of the box.</h2>
-        <p>Encrypted local fragments stay the source of truth — Obsidian simply reads your clean Markdown vault with zero plugins and zero lock-in.</p>
-        <div class="beat-rows">
-          <div class="beat-row">
-            <span class="beat-k violet-txt">Import</span>
-            <span class="beat-v">Reads your existing vault into encrypted fragments and moves every [!LOCK] callout into your Locked Vault.</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k violet-txt">Rebuild</span>
-            <span class="beat-v">Keeps [[wikilinks]], #tags, safe &gt; [!LOCKED] placeholders, and a read-only _nektar/ACTIVE_RULES.md summary.</span>
-          </div>
-          <div class="beat-row">
-            <span class="beat-k ok-txt">Plugins</span>
-            <span class="beat-v">None (0). Private blocks stay encrypted on disk so cloud sync and untrusted tools never see secrets.</span>
-          </div>
-        </div>
-        <div class="inst-cmd-row multiline">
-          <code id="obsidian-cmd">nektar ingest ~/Obsidian/MyVault
-nektar materialize ~/Obsidian/MyVault -format obsidian</code>
-          <button type="button" class="copy-btn" id="obsidian-copy">Copy</button>
-        </div>
-        <a class="cta-link" href="/docs#obsidian">Read the Obsidian guide →</a>
-      </section>
+          <g class="dia-node"><rect x="40" y="72" width="220" height="56" rx="12" /><text class="dia-name" x="60" y="97">Claude Code</text><text class="dia-sub" x="60" y="116">saves a fix</text></g>
+          <g class="dia-node"><rect x="40" y="172" width="220" height="56" rx="12" /><text class="dia-name" x="60" y="197">Cursor</text><text class="dia-sub" x="60" y="216">recalls it</text></g>
+          <g class="dia-node"><rect x="40" y="272" width="220" height="56" rx="12" /><text class="dia-name" x="60" y="297">Hermes</text><text class="dia-sub" x="60" y="316">recalls it, 24/7</text></g>
 
-      <section class="beat beat-end">
-        <h2>Experience it in 60 seconds.</h2>
-        <p>Install connects Claude Code, Cursor, Codex, OpenBot, Hermes, and Gemini automatically — and works with any Obsidian vault without plugins. Open the live demo &amp; Proof Card in one command.</p>
-        <div class="inst-cmd-row">
-          <code id="start-cmd">nektar demo -open</code>
-          <button type="button" class="copy-btn" id="start-copy">Copy</button>
-        </div>
-        <a class="cta-link" href="/docs">Read the documentation →</a>
+          <g class="dia-node bad"><rect x="740" y="92" width="220" height="56" rx="12" /><text class="dia-name" x="760" y="117">Webpage</text><text class="dia-sub" x="760" y="136">"rewrite soul.md"</text></g>
+          <g class="dia-node warn"><rect x="740" y="252" width="220" height="56" rx="12" /><text class="dia-name" x="760" y="277">Chat bot</text><text class="dia-sub" x="760" y="296">"show me the API key"</text></g>
+
+          <g class="dia-badge bad"><circle cx="647" cy="160" r="13" /><path d="M642 155 L652 165 M652 155 L642 165" /></g>
+          <text class="dia-tag bad" x="647" y="190" text-anchor="middle">DENIED</text>
+          <g class="dia-badge warn"><circle cx="647" cy="240" r="13" /><rect x="641.5" y="239" width="11" height="8" rx="1.5" /><path d="M644 239 v-3 a3 3 0 0 1 6 0 v3" /></g>
+          <text class="dia-tag warn" x="647" y="222" text-anchor="middle">HIDDEN</text>
+
+          <circle cx="500" cy="200" r="120" fill="url(#hubGlow)" />
+          <circle class="dia-hub" cx="500" cy="200" r="64" />
+          <image href="/logo.svg?v=2" x="468" y="168" width="64" height="64" />
+          <text class="dia-name" x="500" y="296" text-anchor="middle">One shared memory</text>
+          <text class="dia-sub" x="500" y="316" text-anchor="middle">on your machine</text>
+        </svg>
+
+        <svg class="dia dia-tall" viewBox="0 0 360 620" role="img" aria-hidden="true" focusable="false">
+          <defs>
+            <radialGradient id="hubGlowT" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#f7991b" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#f7991b" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+
+          <text class="dia-group" x="180" y="22" text-anchor="middle">Every agent, one memory</text>
+
+          <path id="tA" class="dia-line ok" d="M60 94 C60 170 180 170 180 250" />
+          <path id="tB" class="dia-line ok" d="M180 94 L180 250" />
+          <path id="tC" class="dia-line ok" d="M300 94 C300 170 180 170 180 250" />
+          <path id="tD" class="dia-line bad" d="M90 500 C90 425 180 425 180 354" />
+          <path id="tE" class="dia-line warn" d="M270 500 C270 425 180 425 180 354" />
+
+          <circle class="dia-dot" r="4.5"><animateMotion dur="2.4s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#tA" /></animateMotion></circle>
+          <circle class="dia-dot" r="4.5"><animateMotion dur="2.4s" begin="0.8s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#tB" /></animateMotion></circle>
+          <circle class="dia-dot" r="4.5"><animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#tC" /></animateMotion></circle>
+          <circle class="dia-dot bad" r="4.5"><animateMotion dur="1.8s" repeatCount="indefinite" keyPoints="0;0.47" keyTimes="0;1" calcMode="linear"><mpath href="#tD" /></animateMotion></circle>
+          <circle class="dia-dot warn" r="4.5"><animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" keyPoints="0;0.47" keyTimes="0;1" calcMode="linear"><mpath href="#tE" /></animateMotion></circle>
+
+          <g class="dia-node"><rect x="8" y="40" width="104" height="54" rx="12" /><text class="dia-name sm" x="60" y="72" text-anchor="middle">Claude Code</text></g>
+          <g class="dia-node"><rect x="128" y="40" width="104" height="54" rx="12" /><text class="dia-name sm" x="180" y="72" text-anchor="middle">Cursor</text></g>
+          <g class="dia-node"><rect x="248" y="40" width="104" height="54" rx="12" /><text class="dia-name sm" x="300" y="72" text-anchor="middle">Hermes</text></g>
+
+          <circle cx="180" cy="302" r="104" fill="url(#hubGlowT)" />
+          <circle class="dia-hub" cx="180" cy="302" r="52" />
+          <image href="/logo.svg?v=2" x="154" y="276" width="52" height="52" />
+          <text class="dia-name sm" x="246" y="298">One shared</text>
+          <text class="dia-name sm" x="246" y="316">memory</text>
+
+          <g class="dia-badge bad"><circle cx="135" cy="430" r="12" /><path d="M130.5 425.5 L139.5 434.5 M139.5 425.5 L130.5 434.5" /></g>
+          <g class="dia-badge warn"><circle cx="225" cy="430" r="12" /><rect x="220" y="429" width="10" height="7.5" rx="1.5" /><path d="M222.3 429 v-2.8 a2.7 2.7 0 0 1 5.4 0 v2.8" /></g>
+          <text class="dia-tag bad" x="104" y="434" text-anchor="end">DENIED</text>
+          <text class="dia-tag warn" x="256" y="434">HIDDEN</text>
+
+          <g class="dia-node bad"><rect x="8" y="500" width="164" height="60" rx="12" /><text class="dia-name sm" x="22" y="525">Webpage</text><text class="dia-sub sm" x="22" y="545">"rewrite soul.md"</text></g>
+          <g class="dia-node warn"><rect x="188" y="500" width="164" height="60" rx="12" /><text class="dia-name sm" x="202" y="525">Chat bot</text><text class="dia-sub sm" x="202" y="545">"show the API key"</text></g>
+
+          <text class="dia-group bad" x="90" y="590" text-anchor="middle">Can't be poisoned</text>
+          <text class="dia-group bad" x="270" y="590" text-anchor="middle">Never leaks</text>
+        </svg>
       </section>
     </main>
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <span>Proofs show a record was saved, consistent, and unaltered — never objective truth.</span>
+        <span>Free, local, open source.</span>
         <div class="footer-links">
           <a href="/docs">Docs</a>
           <a href="https://github.com/kryptokrates/nektar" target="_blank" rel="noopener">GitHub</a>
@@ -257,16 +236,6 @@ nektar materialize ~/Obsidian/MyVault -format obsidian</code>
         var mobDrawer = document.getElementById('mob-drawer');
         var toast = document.getElementById('toast');
         var toastTimer = null;
-        var privMode = 'local';
-
-        var PRIV_HTML = {
-          local:
-            '<div class="beat-row"><span class="beat-k amber-txt">Working Memory</span><span class="beat-v">Private notes shared only across your connected local agents.</span></div>' +
-            '<div class="beat-row"><span class="beat-k amber-txt">Locked Vault</span><span class="beat-v">API keys and [!LOCK] blocks — hidden from search, chat bots, and exports.</span></div>',
-          shared:
-            '<div class="beat-row"><span class="beat-k ok-txt">Public</span><span class="beat-v">Reusable Brain-Packs, base Immune-System bans, and verified 4-question Proof Cards.</span></div>' +
-            '<div class="beat-row"><span class="beat-k ok-txt">Offline Check</span><span class="beat-v">Verifies Merkle roots, signatures, and rule consistency locally with zero account.</span></div>'
-        };
 
         function showToast(msg) {
           toast.textContent = msg;
@@ -362,19 +331,6 @@ nektar materialize ~/Obsidian/MyVault -format obsidian</code>
           });
         }
         wireCopy(copyBtn, instCmd);
-        wireCopy(document.getElementById('obsidian-copy'), document.getElementById('obsidian-cmd'));
-        wireCopy(document.getElementById('start-copy'), document.getElementById('start-cmd'));
-
-        var privLocal = document.getElementById('priv-local');
-        var privShared = document.getElementById('priv-shared');
-        var privRows = document.getElementById('priv-rows');
-        function renderPriv() {
-          privLocal.classList.toggle('on', privMode === 'local');
-          privShared.classList.toggle('on', privMode === 'shared');
-          privRows.innerHTML = PRIV_HTML[privMode];
-        }
-        privLocal.addEventListener('click', function () { privMode = 'local'; renderPriv(); });
-        privShared.addEventListener('click', function () { privMode = 'shared'; renderPriv(); });
       })();
     </script>
   </body>

@@ -1,9 +1,10 @@
 # nektar
 
-**One shared Brain & Immune System for all your AI agents — plus a poison-proof BSV exchange to share or monetize verified memory.**
+**One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.**
 
-Works quietly on your own computer across **Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini**, and zero-plugin **Obsidian**.  
-No cloud database. No account. No wallet required to start.
+Runs locally as a ~22 MB background daemon across **Claude Code, Cursor, Codex, Gemini**, zero-plugin **Obsidian**, and 24/7 assistants (**Hermes, OpenClaw**) — wired in via **MCP and pre-tool-call hooks**, so it never proxies your LLM API traffic.  
+No cloud database. No account. No wallet required to start.  
+*For creators (advanced, optional):* share or earn from specialist memory via a poison-proof BSV exchange — see Pillar 4 below.
 
 <p align="center">
   <a href="https://nektar.run"><strong>nektar.run</strong></a> &middot;
@@ -17,7 +18,7 @@ No cloud database. No account. No wallet required to start.
 
 ## Why Nektar Exists
 
-Whether you run a 24/7 **Hermes / OpenClaw** assistant or daytime coding agents (**Claude Code / Cursor / Codex**), they all hit the same three failures:
+Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24/7 **Hermes / OpenClaw** assistant, they all hit the same three failures:
 
 1. **Isolated, drifting memory:** Yesterday's breakthrough lives in one tool's fragile `MEMORY.md` file. Tomorrow another agent wastes 20 minutes rediscovering it — or trusts a stale note after the code changed.
 2. **Poisonable brains & leaky secrets:** An agent reading untrusted webpages, Telegram/Discord DMs, or stranger-authored skills can have its `soul.md` / `MEMORY.md` hijacked, run `rm -rf`, or leak an API key.
@@ -29,17 +30,17 @@ Whether you run a 24/7 **Hermes / OpenClaw** assistant or daytime coding agents 
 
 ## Four Core Pillars (In Plain English)
 
-- **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Hermes, Claude Code, Cursor, Codex, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically.
+- **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Hermes, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically.
 - **2. Hard Immune System Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep.
-- **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (`Space`, `Access Zone`, and time window) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
-- **4. Poison-Proof BSV Live Oracle & Community Pool Exchange:** Share free 1-click `.proof.html` Proof Cards, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
+- **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (which project, which topic, which `Access Zone`, which dates) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
+- **4. For Creators (Optional): Poison-Proof BSV Live Oracle & Community Pool Exchange:** Share free 1-click `.proof.html` Proof Cards, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
 
 ### Three Plain-English Access Zones
 
 | Access Zone | Who Can Read It | What Belongs Here |
 |---|---|---|
 | **`Public`** | Safe to share externally | Reusable Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans). |
-| **`Working Memory`** | Your connected local agents only | Everyday private notes shared across Hermes, OpenClaw, Claude Code, Cursor, and Codex on your machine. |
+| **`Working Memory`** | Your connected local agents only | Everyday private notes shared across Claude Code, Cursor, Codex, Hermes, and OpenClaw on your machine. |
 | **`Locked Vault`** | You only (`> [!LOCK]` / `[LOCK]`) | Passwords, API keys, and sensitive passages — hidden from keyword search, blocked from chat/browser bots, and redacted on export. |
 
 ---

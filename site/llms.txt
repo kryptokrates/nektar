@@ -1,11 +1,11 @@
-# Nektar — Shared Brain & Immune System for All Your AI Agents (+ BSV Brain-Pack Exchange)
+# Nektar — One Shared Memory for All Your AI Agents
 
-> One shared, drift-free Brain and hard Immune System underneath **Hermes, OpenClaw, Claude Code, Cursor, Codex, Gemini**, and zero-plugin **Obsidian** — plus a piracy-free BSV exchange to hand off scoped memory, serve live pay-per-answer oracles (zero `.zip` piracy), and curate 3-payer anti-poisoning community pools. Free to start with zero wallet setup.
+> One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Runs locally as a ~22 MB background daemon wired into **Claude Code, Cursor, Codex, Gemini**, zero-plugin **Obsidian**, and 24/7 assistants (**Hermes, OpenClaw**) via **MCP and pre-tool-call hooks** (never proxies your LLM API traffic; free to start with zero wallet setup). Scoped Handoff Keys share one slice with a teammate; creators can optionally serve live pay-per-answer BSV oracles (zero `.zip` piracy) and 3-payer anti-poisoning community pools.
 
 ## Three Plain-English Access Zones
 
 - **`Public`** — Safe to share externally in Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).
-- **`Working Memory`** — Everyday private notes shared across your connected local agents (`Hermes`, `OpenClaw`, `Claude Code`, `Cursor`, `Codex`) on your own machine.
+- **`Working Memory`** — Everyday private notes shared across your connected local agents (`Claude Code`, `Cursor`, `Codex`, `Hermes`, `OpenClaw`) on your own machine.
 - **`Locked Vault`** — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search, blocked from Telegram/Discord/browser bots, and redacted on export.
 
 ## Start With One Command (`nektar`)

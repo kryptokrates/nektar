@@ -5,7 +5,15 @@ owner: founder
 updated: 2026-12-22
 ---
 
-# Pillar 2: Agent Immune System & Offline Audit Proofs — Intent & 3am Spec Card
+# Pillar 2: Immune System & Offline Audit Proofs — Intent & 3am Spec Card
+
+*(Filename keeps the historical `zip-proof` slug for link stability; `.zip` files are offline audit snapshots only — never a commercial product.)*
+
+## User Story (Why You'd Care)
+
+- **Who:** Your agents read untrusted webpages, Telegram/Discord DMs, cron output, and stranger-authored skills.
+- **Pain:** One convincing prompt can rewrite `soul.md` / `MEMORY.md`, contradict a locked fact, or leak an API key — and the model is the only judge.
+- **Outcome:** Deterministic **Immune System** rules outside the LLM block those writes with `PROVEN` / `DENIED` / `UNPROVABLE` outcomes, and anyone can replay the **Law Book** offline to check.
 
 ## Goal (Plain-English Why)
 

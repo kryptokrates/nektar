@@ -178,7 +178,7 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Printf("nektar v%s — Shared Brain & Immune System for AI Agents (+ BSV Brain-Pack Exchange)\n", buildinfo.CleanVersion())
+	fmt.Printf("nektar v%s — One shared memory for all your AI agents (can't be poisoned, never leaks secrets)\n", buildinfo.CleanVersion())
 	fmt.Println(`
 Usage:
   nektar                    Show live Brain + Shield pulse (connected agents, rules & saved work)

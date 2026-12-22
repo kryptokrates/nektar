@@ -6,24 +6,26 @@
 > 2. Greet the user briefly in plain English (no jargon — note that everything runs locally and starts **free with zero wallet setup**) and immediately offer this interactive menu so they can just reply with a number:
 >
 >    **What would you like to do with Nektar first?**
->    1. **One-command auto-setup & Immune System (`nektar setup`)** — Connect Hermes, OpenClaw, Claude Code, Cursor, Codex & Gemini to one shared **Working Memory** AND arm baseline prompt-injection / safety rules.
+>    1. **One-command auto-setup & Immune System (`nektar setup`)** — Connect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw to one shared **Working Memory** AND arm baseline prompt-injection / safety rules.
 >    2. **Run the 60-second Brain + Immune System demo (`nektar demo -open`)** — Watch Agent A solve & verify a bug, see Agent B reuse it in ~12 ms, watch `git push --force` get blocked outside the AI with a signed receipt, and open an offline `.proof.html` Proof Card.
 >    3. **Arm Immune-System packs (`nektar protect` / `nektar rules`)** — Protect `soul.md` / `MEMORY.md` from prompt injection (`--web-shield`, `--autopilot`), block `rm -rf`, force-push, and `.env`/`~/.ssh` leaks, and inspect rules in plain English.
 >    4. **Share, adopt, or verify a secret-safe Proof Card or Brain-Pack (`nektar share -open` / `nektar verify`)** — Preview what stays in **Working Memory** / **Locked Vault** vs. **Public** (auto-scrubs API keys, 5m `nektar undo`), export `.proof.html`, and verify any card, `.receipt.json`, or `.zip` Brain-Pack offline.
->    5. **Hand off scoped memory or monetize Live Oracles on BSV** — Issue time-bounded Handoff Keys (`nektar clearance`), publish live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` piracy), or curate 3-payer anti-poisoning community Markdown pools (`nektar store`).
+>    5. **Hand off scoped memory to a teammate (`nektar clearance`)** — Issue an expiring Handoff Key for one project, topic, Access Zone, and date range (never the **Locked Vault**). *(Optional, for creators: publish live pay-per-answer BSV oracles with `--tunnel`, or curate 3-payer anti-poisoning community pools with `nektar store`.)*
 >    6. **Check health, write custom Mangle rules, or host a Hub** — Run diagnostics (`nektar doctor`), commit custom Immune-System rules (`nektar assert` / `nektar rule` / `nektar adjudicate`), or deploy your own Hub.
 >
 >    *(Reply with a number 1–6, or tell me what you're trying to protect!)*
 >
 > 3. Once the user picks an option, execute the matching Playbook in Section 2 step by step, confirm the result, and suggest the next logical action.
 
-> **Overview:** Nektar is the **shared Brain & Immune System** underneath all your AI agents (`Hermes`, `OpenClaw`, `Claude Code`, `Cursor`, `Codex`, `Gemini`, and zero-plugin `Obsidian`), built from two focused Go binaries on one shared Go library (`nektar-core`):
+> **In one sentence:** One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.
+>
+> **Overview:** Nektar is the **shared Brain & Immune System** underneath all your AI agents (`Claude Code`, `Cursor`, `Codex`, `Gemini`, zero-plugin `Obsidian`, and 24/7 assistants like `Hermes` and `OpenClaw`), wired in locally via **MCP and pre-tool-call hooks** (never an LLM API traffic proxy) and built from two focused Go binaries (~22 MB RAM total) on one shared Go library (`nektar-core`):
 > 1. **`nektar-memory`** — Encrypted, Git-versioned fragment-first **Brain** (`:18422`) with `<2 ms` drift checks, **Locked Vault** `[!LOCK]` isolation, and lossless reconstruction to `.md`, `.txt`, `llms.txt`, or Obsidian.
-> 2. **`nektar`** — Deterministic **Immune System & Proof Engine** (`:18420`, internal package `internal/judge`), tool gate, scoped Handoff Keys, offline `.zip` / receipt verifier, BSV Brain-Pack & Live Oracle exchange, and Hub server.
+> 2. **`nektar`** — Deterministic **Immune System & Proof Engine** (`:18420`, internal package `internal/judge`), tool gate, scoped Handoff Keys, offline `.zip` / receipt verifier, Hub server, and an optional creator exchange (BSV Live Oracles & Community Pools).
 >
 > **Three Plain-English Access Zones:**
 > - **`Public`** (wire `0`) — Safe to share externally in Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).
-> - **`Working Memory`** (wire `25`) — Everyday private notes readable by your connected local agents (`Hermes` 24/7 + `Claude`/`Cursor` daytime) on your machine.
+> - **`Working Memory`** (wire `25`) — Everyday private notes readable by your connected local agents (`Claude Code`/`Cursor`/`Codex` daytime + `Hermes`/`OpenClaw` 24/7) on your machine.
 > - **`Locked Vault`** (wire `80`) — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search (`FTS5`), blocked from Telegram/Discord/browser bots, and redacted on export.
 >
 > Everything works locally as headless daemons and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).

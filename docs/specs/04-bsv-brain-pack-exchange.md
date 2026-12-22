@@ -1,11 +1,20 @@
 ---
 subsystem: nektar/internal/{verdictstore,offers} + examples/community-md-pool + pkg/proofgate
 status: calibrated
+tier: expansion
 owner: founder
 updated: 2026-12-22
 ---
 
-# Pillar 4: BSV Live Oracle & Anti-Poisoning Exchange — Intent & 3am Spec Card
+# Pillar 4 (Expansion, For Creators): BSV Live Oracle & Anti-Poisoning Exchange — Intent & 3am Spec Card
+
+*Optional expansion — not part of the headline wedge ([00-product-thesis.md](00-product-thesis.md) §3). Nektar's Shared Brain and Immune System work fully without a wallet.*
+
+## User Story (Why You'd Care)
+
+- **Who:** You've built specialist agent memory (a niche codebase, a regulatory domain) that other agents would pay to ask.
+- **Pain:** Selling a file means it gets copied once and pirated forever; free community notes invite poisoning.
+- **Outcome:** A **Live Oracle** keeps the memory on your machine and charges per answer; **Community Pools** only trust notes backed by `>= 3` independent paying wallets plus `Public`-zone safety checks.
 
 ## Goal (Plain-English Why)
 

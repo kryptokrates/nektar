@@ -7,6 +7,12 @@ updated: 2026-12-22
 
 # Pillar 3: Scoped Handoff Keys (`KeyRing`) — Intent & 3am Spec Card
 
+## User Story (Why You'd Care)
+
+- **Who:** You need a teammate, contractor, or auditor to pick up where your agents left off.
+- **Pain:** Sharing a memory folder or master key hands over everything — every project, every secret, forever.
+- **Outcome:** A **Handoff Key** opens exactly *which project (Space), which topic (Domain), which Access Zone, which dates* — never the **Locked Vault**, and it expires by construction.
+
 ## Goal (Plain-English Why)
 
 Let an agent owner or team hand off or audit **one exact slice of an Agent Brain** — bounded by **Space**, **Access Zone (`Public` vs `Working Memory`, never `Locked Vault`)**, **Domain**, and **Time Window (`MinEpoch..MaxEpoch`)** — using pure cryptography so the teammate or contractor never touches the master key and cannot read past or future epochs.

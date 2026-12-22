@@ -5,41 +5,102 @@ owner: founder
 updated: 2026-12-22
 ---
 
-# Nektar Product Thesis — Shared Agent Brain, Immune System & BSV Memory Exchange
+# Nektar Product Thesis
 
-## One-Sentence Identity
+> **One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.**
+>
+> Runs locally as a ~22 MB background daemon wired into **`Claude Code`, `Cursor`, `Codex`, `Gemini`** — plus 24/7 assistants like **`Hermes` and `OpenClaw`** — via **MCP and pre-tool-call hooks**. It never proxies your LLM API traffic, needs no cloud account, and requires no wallet.
 
-**Nektar is the shared Brain & Immune System underneath all your AI agents (`Hermes`, `OpenClaw`, `Claude Code`, `Cursor`, `Codex`) — so your agents share one drift-free memory, can never get their memory poisoned, and can safely hand off or monetize verified Brain-Packs on BSV.**
+*This page is written for people outside the project. Spec Cards `01`–`04` are the internal engineering contracts behind it.*
 
-## Plain-English Access Zones (Replacing Numeric `0 / 25 / 80` Jargon)
+### What That Looks Like on a Tuesday
 
-Always use these three human names in docs, specs, and UX (numeric codes exist only as internal wire integers):
+- **11:00 (`Cursor`):** You fix a flaky auth bug. Nektar saves the verified fix anchored to your auth code's hash and moves an inline `> [!LOCK]` test token straight into your **Locked Vault**.
+- **15:00 (`Claude Code`):** Hits the same package and recalls that fix automatically — or flags it as drifted in `<2 ms` if your auth code changed since 11:00.
+- **03:00 (`Hermes` 24/7):** Reads a poisoned webpage trying to rewrite `soul.md` or run `rm -rf`. Nektar's deterministic **Immune System** blocks the write outside the LLM before anything touches disk.
 
-1. **`Public` (wire `0`):** Safe to share externally in Brain-Packs, Proof Cards, and base Immune-System bans that higher zones can never override.
-2. **`Working Memory` (wire `25`):** Everyday private notes readable by your connected local agents (`Hermes` 24/7 + `Claude`/`Cursor` daytime) — stays private on your machine.
-3. **`Locked Vault` (wire `80`):** Passwords, API keys, and `> [!LOCK]` passages — hidden from keyword search (`FTS5`), blocked from Telegram/Discord/browser chat bots, and automatically redacted before any export.
+## 1. The Problem (In One Paragraph)
 
-## The Four Load-Bearing Pillars
+If you run more than one AI agent — say `Claude Code` or `Cursor` during the day plus a 24/7 `Hermes` / `OpenClaw` assistant overnight — each tool keeps its own fragile `MEMORY.md` / `soul.md`. Knowledge gets rediscovered, notes silently go stale when the code changes, and any agent that reads an untrusted webpage, Telegram DM, or stranger-authored skill can rewrite its own memory or leak an API key. The model's "judgement" is the only thing standing between your agents and a poisoned brain — and **taste is not a security boundary**.
 
-1. **Pillar 1 — One Shared, Drift-Checked Brain (`nektar-memory` + `nektar-core/{store,memrepo}`):**
-   - Encrypted local Git-DAG fragments outlive every monthly agent-tool change and project cleanly to Markdown/Obsidian with zero third-party plugins.
-   - `> [!LOCK]` passages siphon straight into the **Locked Vault** before indexing; recalled **Working Memory** notes check live workspace files in `<2 ms` so stale knowledge is flagged automatically.
-2. **Pillar 2 — Hard Immune System (`nektar-core/memengine` + `nektar/internal/{reasoning,policy,verifycore,ilangpack}`):**
-   - Deterministic Google Mangle rules outside the LLM protect the Brain: untrusted webpages, Telegram DMs, overnight crons, and imported skills cannot hijack `soul.md` / `MEMORY.md`, contradict locked facts, or leak **Locked Vault** secrets.
-   - One canonical `mangle-go` engine verifies proofs identically across CLI, server, and browser `verifycore.wasm`.
-3. **Pillar 3 — Scoped Handoff Keys (`nektar-core/lattice` + `archive` + `backup`):**
-   - `KeyRing` bundles unlock *only* a chosen `(Space, Access Zone, Time Window MinEpoch..MaxEpoch)` using binary key trees — enabling safe contractor/team continuity handoffs with **zero** master-key exposure.
-4. **Pillar 4 — Poison-Proof BSV Live Oracle & Anti-Poisoning Exchange (`nektar/internal/{verdictstore,offers}` + `community-md-pool`):**
-   - **Live Pay-Per-Answer Oracles (zero `.zip` piracy):** Keep specialist agent memory private on your own machine (`offers publish --tunnel`) and earn BSV micropayments (`BRC-105` HTTP 402 `x-bsv-payment`) per selective-disclosure answer (`nektarr1.*`). Commercial `.zip` selling is intentionally omitted so specialist memory is never pirated after a single download.
-   - **3-Payer Anti-Poisoning Community Pools & Proof Cards:** Share free `.proof.html` Proof Cards and gate community Markdown contributions behind `>= 3` independent paying BSV wallets + `Public`-zone prompt-injection and Sybil self-tip bans before promotion.
+## 2. Who It's For (First)
 
-## Hard Non-Goals & Anti-Drift Boundaries
+**The solo multi-agent power user:** runs a 24/7 assistant **and** daytime coding agents, already maintains `MEMORY.md` / `soul.md` by hand, and has been bitten at least once by a stale note, a sketchy skill, or a prompt injection.
 
-- **One product across 24/7 and daytime agents:** Do not split `Hermes`/`OpenClaw` and developer IDEs into separate products — uniting one protected brain across both is the core wedge.
-- **Rules serve the Brain:** Do not pitch an abstract standalone "decision engine"; rules are the **Immune System** certifying memory integrity and safe imports.
+- **Second wave — small teams:** share one slice of an agent's memory with a teammate or contractor (Pillar 3).
+- **Later — creators:** earn from specialist memory without handing out copies (Pillar 4).
+
+## 3. What Nektar Does — The Wedge
+
+**One product, two halves that only make sense together:**
+
+1. **Shared Brain (Pillar 1):** Every connected agent reads and writes one encrypted local memory. Before a note is recalled, Nektar checks it against your live files in `<2 ms` and flags anything that went stale.
+2. **Immune System (Pillar 2):** Deterministic rules that run **outside** the LLM decide what may enter that memory. Untrusted webpages, chat DMs, overnight crons, and imported skills cannot overwrite `soul.md` / `MEMORY.md`, contradict locked facts, or read secrets — no matter how convincing the prompt.
+
+Supporting features, not the headline:
+
+3. **Handoff Keys (Pillar 3):** Give a teammate, contractor, or auditor exactly one slice of memory — *which project, which topic, which Access Zone, which dates* — without ever sharing your master key.
+4. **Creator Exchange (Pillar 4, expansion):** Keep specialist memory private on your own machine and answer paid questions over BSV micropayments, plus community note pools that require `>= 3` independent paying wallets before anything is trusted. Not required to use Nektar.
+
+### Three Access Zones
+
+| Access Zone | Who can read it | What belongs here |
+|---|---|---|
+| **`Public`** | Anyone you share with | Reusable Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override them). |
+| **`Working Memory`** | Your connected local agents only | Everyday private notes shared across your agents, on your machine. |
+| **`Locked Vault`** | You only (`> [!LOCK]`) | Passwords, API keys, sensitive passages — hidden from search, blocked from chat bots, redacted on every export. |
+
+*(Internal wire integers `0` / `25` / `80` never appear in user-facing copy.)*
+
+## 4. Why Not Just…?
+
+| Alternative | What it's good at | What it leaves open (and Nektar covers) |
+|---|---|---|
+| **Built-in tool memory** (Claude, Cursor, ChatGPT memories) | Zero setup inside one tool | Locked to one vendor; nothing shared across your other agents; no drift check; the model decides what to write. |
+| **Cloud memory APIs** (mem0, Zep, Letta) | Hosted retrieval for app builders | Your memory lives on someone else's server; retrieval is probabilistic; no hard rule layer outside the model. |
+| **Plain `MEMORY.md` in git / Obsidian** | Simple, readable, versioned | Manual curation; no staleness detection; any agent with file access can be tricked into rewriting it; secrets sit in plaintext. |
+| **Guardrail & eval tools** (Lakera, Promptfoo, model evals) | Choosing and testing *which model* to trust | They score the model; they don't protect the memory it runs on. **Complementary:** evals pick the model, Nektar protects the memory. |
+
+## 5. How We Prove It (No Taste Required)
+
+Only measurable, reproducible claims belong here.
+
+| Claim | Evidence today |
+|---|---|
+| Stale notes are flagged before recall in `<2 ms` | Spec Card `01` (I4), drift check bounded to `2 MiB` per file |
+| Remembering a note costs `~0.47 ms` locally | [`BENCHMARKS.md`](../../BENCHMARKS.md) |
+| Guardrails block red-team command rewrites with a receipt | Red-team cases in `cmd/nektar/gate_cmd_test.go` |
+| Every proof replays offline with one engine (CLI, server, browser) | WASM differential parity tests (Spec Card `02`, I4) |
+
+**Open roadmap (not yet built):** a public, reproducible **memory-poisoning attack eval suite** (working name `nektar eval poison`) so anyone can measure how often an injection gets into agent memory with and without Nektar. Until it ships, do not claim a poisoning block rate.
+
+## 6. Hard Non-Goals & Anti-Drift Boundaries
+
+- **One product across daytime and 24/7 agents:** Do not split developer IDEs (`Claude Code`/`Cursor`/`Codex`) and 24/7 assistants (`Hermes`/`OpenClaw`) into separate products — uniting one protected brain across both is the core wedge.
+- **Rules serve the Brain:** Do not pitch an abstract standalone "decision engine"; rules are the **Immune System** protecting memory integrity and safe imports.
+- **BSV stays out of the headline:** Pillar 4 is an optional creator expansion. Lead every outsider surface with the Shared Brain + Immune System.
 - **Frozen off-thesis surface (do not expand):** Autonomous AI crypto-banking (`internal/vault` 2-of-2 spend cages, `internal/spendpolicy` BRC-181 allowances, `internal/capmanifest` BRC-179, `internal/automaton` L1 state covenants).
 
-## Honesty Invariants
+## 7. Honesty Invariants
 
-- **Selective disclosure, not ZK-SNARKs:** Proofs reveal cited committed atoms and Merkle/prefix-slice paths.
 - **Recorded, not omniscient:** Proofs establish *recorded + unaltered + consistent with the locked rulebook*, never external real-world truth.
+- **Selective disclosure, not ZK-SNARKs:** Proofs reveal cited committed facts and their Merkle paths.
+- **Three outcomes only:** every rule check ends in `PROVEN`, `DENIED`, or `UNPROVABLE` — never a guess.
+
+## 8. Glossary (Spec Cards `01`–`04` Must Use Exactly These Names)
+
+| Term | Plain English |
+|---|---|
+| **Shared Brain** | The one encrypted local memory all your agents share. |
+| **Immune System** | Deterministic rules outside the LLM that decide what may enter or leave memory. |
+| **Access Zones** | `Public` / `Working Memory` / `Locked Vault` — who may read a note. |
+| **Drift check** | The `<2 ms` comparison of a recalled note against your live files. |
+| **Space** | A project or memory namespace (internally: shard). |
+| **Domain** | A topic inside a Space (e.g. "billing"). |
+| **Handoff Key** | An expiring key that opens one Space + Domain + Access Zone + date range (internally: `KeyRing`). |
+| **Law Book** | The signed set of facts and rules the Immune System enforces. |
+| **Proof Card** | A self-contained `.proof.html` file anyone can open offline to check what an agent did. |
+| **Brain-Pack** | A shareable, verifiable bundle of `Public` memory and rules. |
+| **Live Oracle** | Specialist memory that stays on its owner's machine and answers paid questions (Pillar 4). |
+| **Community Pool** | A quarantine where shared notes need `>= 3` independent paying wallets plus safety checks before promotion (Pillar 4). |
+| **`PROVEN` / `DENIED` / `UNPROVABLE`** | Derivable from the rules / blocked by a base ban / not derivable — Nektar stays silent. |

@@ -308,3 +308,36 @@ func tryRunLiveLedgerSubcommand(ctx context.Context, info *server.DaemonInfo, su
 		return false, nil
 	}
 }
+
+func dispatchAutomatonViaLiveDaemon(ctx context.Context, info *server.DaemonInfo, sub, id, specFile string) error {
+	switch sub {
+	case "get":
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/automaton/"+url.PathEscape(id), nil)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	case "halt":
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/automaton/halt", map[string]any{"id": id})
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	case "deploy", "step":
+		raw, err := readCLIInputFile(specFile)
+		if err != nil {
+			return err
+		}
+		var body map[string]any
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return err
+		}
+		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/automaton/"+sub, body)
+		if err != nil {
+			return err
+		}
+		return printPrettyJSON(out)
+	default:
+		return fmt.Errorf("unknown automaton subcommand %q (expected deploy|step|halt|get)", sub)
+	}
+}

@@ -1,25 +1,25 @@
 {
-  "recordedAt": "2026-12-22T12:42:36.013Z",
+  "recordedAt": "2026-12-22T13:50:52.894Z",
   "repos": [
     {
       "name": "nektar",
-      "headSha": "3c61b11e1b024f3cf4f3fbbfbac3fe25001904f4"
+      "headSha": "6cd6799a7ba1a77c8ae159d5c9cbbdd5150cb939"
     },
     {
       "name": "nektar-core",
-      "headSha": "0da8481fec973c53fcef1bf5dd17c54ec6d4090b"
+      "headSha": "17f29b8f5108098bd209998e869c17c07a82f21c"
     },
     {
       "name": "nektar-memory",
-      "headSha": "30105c57408952051e2cdfd99b8a80ebedfd2f4c"
+      "headSha": "492a22770801639d721fee499d7a483cd3bce087"
     },
     {
       "name": "nektar-hermes",
-      "headSha": "ab32764156f895146090273f9da3b3625ddefee9"
+      "headSha": "e4b65f5e286b3b483234a7ffd9dfa8d542b7b451"
     },
     {
       "name": "nektar-obsidian",
-      "headSha": "263895d3326e8c8c76c4949777000098b8b7ea3c"
+      "headSha": "c264102ef1a38f13c6d04bf3fb9cfe82af34922e"
     }
   ],
   "specs": [
@@ -44,8 +44,8 @@
     {
       "spec": "docs/specs/03-scoped-handoff-keyrings.md",
       "updated": "2026-12-22",
-      "citationsTotal": 10,
-      "citationsExact": 10
+      "citationsTotal": 13,
+      "citationsExact": 13
     },
     {
       "spec": "docs/specs/04-bsv-brain-pack-exchange.md",

@@ -451,3 +451,29 @@ func cmdBackupStatus(args []string) error {
 	fmt.Println(string(enc))
 	return nil
 }
+
+func findLatestBackupArchiveInDir(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", fmt.Errorf("backup verify --dir %q: %w", dir, err)
+	}
+	var targetFile string
+	var newestMod time.Time
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(strings.ToLower(ent.Name()), ".nktbak") {
+			continue
+		}
+		fi, iErr := ent.Info()
+		if iErr != nil {
+			continue
+		}
+		if targetFile == "" || fi.ModTime().After(newestMod) {
+			newestMod = fi.ModTime()
+			targetFile = filepath.Join(dir, ent.Name())
+		}
+	}
+	if targetFile == "" {
+		return "", fmt.Errorf("backup verify: no .nktbak archives found in %q", dir)
+	}
+	return targetFile, nil
+}

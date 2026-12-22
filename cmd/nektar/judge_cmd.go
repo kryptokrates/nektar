@@ -17,6 +17,7 @@ import (
 	"github.com/kryptokrates/nektar-core/receipt"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/policy"
+	"github.com/kryptokrates/nektar/internal/server"
 	"github.com/kryptokrates/nektar/internal/verifycore"
 )
 
@@ -286,7 +287,17 @@ func cmdClearance(args []string) error {
 	ctx := context.Background()
 	effNet := resolveEffectiveNetworkForDir(getNet(), *dataDir)
 	if info, ok := detectDaemon(*dataDir, effNet); ok && info != nil {
-		return issueClearanceViaLiveDaemon(ctx, info, *ledger, *principal, *setDomainsStr, *counterpartyPub, *domainsStr, *outPath, *minEp, *maxEp, tiers)
+		return issueClearanceViaLiveDaemon(ctx, info, liveClearanceParams{
+			ledger:          *ledger,
+			principal:       *principal,
+			setDomainsStr:   *setDomainsStr,
+			counterpartyPub: *counterpartyPub,
+			domainsStr:      *domainsStr,
+			outPath:         *outPath,
+			minEp:           *minEp,
+			maxEp:           *maxEp,
+			tiers:           tiers,
+		})
 	}
 	rt, err := openRuntime(ctx, getNet(), *dataDir, "")
 	if err != nil {
@@ -588,4 +599,64 @@ func cmdLedger(args []string) error {
 	default:
 		return fmt.Errorf("unknown ledger subcommand %q", sub)
 	}
+}
+
+type liveClearanceParams struct {
+	ledger          string
+	principal       string
+	setDomainsStr   string
+	counterpartyPub string
+	domainsStr      string
+	outPath         string
+	minEp           uint64
+	maxEp           uint64
+	tiers           []int
+}
+
+func issueClearanceViaLiveDaemon(ctx context.Context, info *server.DaemonInfo, p liveClearanceParams) error {
+	if strings.TrimSpace(p.setDomainsStr) != "" {
+		var edges []lattice.DomainEdge
+		for _, spec := range parseStrCSV(p.setDomainsStr) {
+			parent, child, okE := strings.Cut(spec, ">")
+			if !okE || strings.TrimSpace(parent) == "" || strings.TrimSpace(child) == "" {
+				return fmt.Errorf("invalid domain edge %q (expected Parent>Child)", spec)
+			}
+			edges = append(edges, lattice.DomainEdge{Parent: strings.TrimSpace(parent), Child: strings.TrimSpace(child)})
+		}
+		if _, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/lawbook/"+url.PathEscape(p.ledger)+"/domains", map[string]any{"edges": edges}); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(p.counterpartyPub) != "" {
+		if _, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/lawbook/"+url.PathEscape(p.ledger)+"/counterparty", map[string]any{"counterpartyPubHex": strings.TrimSpace(p.counterpartyPub)}); err != nil {
+			return err
+		}
+	}
+	krReq := lattice.KeyRingRequest{
+		PrincipalPubHex: p.principal,
+		Grants: []lattice.KeyRingGrantRequest{{
+			Shard:           p.ledger,
+			MinEpoch:        p.minEp,
+			MaxEpoch:        p.maxEp,
+			AllowedTiers:    p.tiers,
+			AllowedDomains:  parseStrCSV(p.domainsStr),
+			CounterpartyPub: strings.TrimSpace(p.counterpartyPub),
+		}},
+	}
+	out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/clearances", krReq)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(p.outPath) != "" {
+		raw, mErr := json.MarshalIndent(out, "", "  ")
+		if mErr != nil {
+			return mErr
+		}
+		if wErr := os.WriteFile(filepath.Clean(p.outPath), raw, 0o600); wErr != nil { //nolint:gosec // explicit operator CLI output path
+			return wErr
+		}
+		fmt.Printf("wrote signed Handoff Key to %s\n", p.outPath)
+		return nil
+	}
+	return printPrettyJSON(out)
 }

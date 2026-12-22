@@ -35,6 +35,7 @@ linters:
     - rowserrcheck  # unchecked sql.Rows.Err()
     - noctx         # outbound HTTP / exec without context.Context
     - contextcheck  # broken context propagation across calls
+    - fatcontext    # catches nested context.WithValue inside loops (memory/perf leak)
 
     # Static analysis, security & structural idioms
     - govet       # go vet checks (also in default: standard; listed explicitly for clarity)
@@ -100,6 +101,10 @@ linters:
               desc: "Nektar uses pure-Go single-SQLite execution (no Restate sidecar)."
             - pkg: github.com/cschleiden/go-workflows
               desc: "Nektar uses pure-Go single-SQLite execution (no go-workflows coroutine SDK)."
+            - pkg: io/ioutil
+              desc: "Deprecated stdlib package — use os or io instead."
+            - pkg: github.com/pkg/errors
+              desc: "Deprecated — use stdlib errors + fmt.Errorf(\"%w\") instead."
     forbidigo:
       forbid:
         - pattern: '^http\.DefaultClient$'

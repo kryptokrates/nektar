@@ -447,3 +447,69 @@ func TestArchDefaultCLIHeadlineWedgeFrozen(t *testing.T) {
 		}
 	}
 }
+
+// TestArchAllowedDependencies enforces a strict dependency-cruiser-style package import allowlist
+// across internal/* packages so horizontal same-layer tangles cannot silently form.
+func TestArchAllowedDependencies(t *testing.T) {
+	allowed := map[string]map[string]bool{
+		"shellcanon":   {},
+		"reasoning":    {},
+		"policy":       {"reasoning": true},
+		"render":       {"reasoning": true},
+		"ilangpack":    {"policy": true, "reasoning": true, "render": true},
+		"verifycore":   {"policy": true, "reasoning": true, "render": true},
+		"offers":       {"reasoning": true, "verifycore": true},
+		"evalsuite":    {},
+		"judge":        {"ilangpack": true, "offers": true, "policy": true, "reasoning": true, "render": true, "verifycore": true},
+		"verdictstore": {"ilangpack": true, "judge": true},
+		"server":       {"ilangpack": true, "judge": true, "policy": true, "reasoning": true, "render": true, "verdictstore": true, "verifycore": true},
+		"e2e":          {"ilangpack": true, "judge": true, "offers": true, "policy": true, "reasoning": true, "render": true, "server": true, "shellcanon": true, "verdictstore": true, "verifycore": true},
+	}
+
+	walkProdGoFiles(t, []string{"internal"}, func(relPath string, f *ast.File) {
+		src := internalPkgName(relPath)
+		allowSet, ok := allowed[src]
+		if !ok {
+			t.Errorf("%s: internal/%s missing from TestArchAllowedDependencies allowlist", relPath, src)
+			return
+		}
+		for _, imp := range f.Imports {
+			dst, isInternal := strings.CutPrefix(strings.Trim(imp.Path.Value, `"`), moduleInternalPrefix)
+			if !isInternal {
+				continue
+			}
+			dst, _, _ = strings.Cut(dst, "/")
+			if dst == src {
+				continue
+			}
+			if !allowSet[dst] {
+				t.Errorf("%s: forbidden horizontal/spaghetti import internal/%s -> internal/%s (not in TestArchAllowedDependencies allowlist)", relPath, src, dst)
+			}
+		}
+	})
+}
+
+// TestArchFileFanOutAndNoInitSpaghetti prevents single files from becoming high-fan-out spaghetti hubs
+// and forbids hidden package-level func init() side effects.
+func TestArchFileFanOutAndNoInitSpaghetti(t *testing.T) {
+	const maxInternalImportsPerFile = 6
+	walkProdGoFiles(t, []string{"internal", "cmd"}, func(relPath string, f *ast.File) {
+		seen := make(map[string]bool)
+		for _, imp := range f.Imports {
+			dst, ok := strings.CutPrefix(strings.Trim(imp.Path.Value, `"`), moduleInternalPrefix)
+			if !ok {
+				continue
+			}
+			dst, _, _ = strings.Cut(dst, "/")
+			seen[dst] = true
+		}
+		if len(seen) > maxInternalImportsPerFile {
+			t.Errorf("%s: imports %d internal packages (max %d) — split orchestration to avoid spaghetti coupling", relPath, len(seen), maxInternalImportsPerFile)
+		}
+		for _, decl := range f.Decls {
+			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "init" {
+				t.Errorf("%s: forbidden hidden func init() side effect — use explicit initialization instead", relPath)
+			}
+		}
+	})
+}

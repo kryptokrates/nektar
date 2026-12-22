@@ -200,7 +200,7 @@ Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exa
 3. `groundedAnswer` — Verify typed `claims[]` against saved notes, returning a `nektarr1.*` receipt and honest TruthNote.
 4. `spaces` — Manage Git-versioned Spaces, files, branches, unified diffs, 3-way merges, signed tags, `[[wikilinks]]` graphs, and sessions.
 5. `hygiene` — Workspace health `summary`, `verify_workspace` drift check, `undo`/`list_undo`, `confirm`/`refute`, `forget`, zero-LLM `consolidate`, secret-free `doors` (`bsecret://` handles), docked `clients`, `audit`, and paired `sync`.
-6. `handoff` — Generate/verify `pr_proof` blocks, `boot_packet`/`paste_packet`, `handoff_review`, secret-safe `share`/`adopt` Proof Cards & Brain-Packs, `promote_to_judge`, scoped Handoff Keys, and `.zip` snapshots. *(Specialist `ilang` is opt-in via `NEKTAR_MCP_ENABLE_ILANG=1`.)*
+6. `handoff` — Create `pr_proof` blocks, `boot_packet`/`paste_packet`, `handoff_review`, secret-safe `share`/`adopt` Proof Cards & Brain-Packs, `promote_to_judge` (targeting `ledger`), scoped Handoff Keys, and `.zip` exports (verify PR proofs with `verify`). *(Specialist `ilang` is opt-in via `NEKTAR_MCP_ENABLE_ILANG=1`.)*
 
 #### Immune System (`nektar`, `:18420/mcp` — 3 tools default `"judge"` profile)
 7. `rules` — List and inspect Law Books (`list`, `schema`, `state`, `transitions`), author facts and Mangle rules (`add_facts`, `add_rules` with `entries[]` across `zone="public"` or `"working_memory"`), or export scoped `.zip` snapshots (`export_zip`).

@@ -6,7 +6,8 @@ package server
 func compactJudgeInputSchema(toolName string) map[string]any {
 	zoneProp := map[string]any{
 		"type":        "string",
-		"description": "Access Zone: public | working_memory | locked_vault (public = shareable & base bans; working_memory = private across local agents; locked_vault = hidden secrets)",
+		"enum":        []string{"public", "working_memory", "locked_vault"},
+		"description": "Access Zone (public = shareable & base bans; working_memory = private across local agents; locked_vault = hidden secrets)",
 	}
 	switch toolName {
 	case "rules":
@@ -66,7 +67,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action":    map[string]any{"type": "string", "description": "token|pr_proof|bundle|lawbook|instance_dag (default: auto-detect)"},
+				"action":    map[string]any{"type": "string", "enum": []string{"token", "pr_proof", "bundle", "lawbook", "instance_dag"}, "description": "Verification target (default: auto-detect)"},
 				"token":     map[string]any{"type": "string", "description": "Single nektarr1.* or nektarp1.* receipt token"},
 				"tokens":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Batch up to 32 receipt tokens in 1 call"},
 				"markdown":  map[string]any{"type": "string", "description": "PR / handoff Markdown containing embedded nektarr1.* or nektarp1.* tokens"},

@@ -226,7 +226,7 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 		}
 	case "handoff":
 		switch act {
-		case "pr_verify", "boot_packet", "paste_packet":
+		case "boot_packet", "paste_packet":
 			return true, resolveShard("mem:"), false
 		default:
 			return true, resolveShard("mem:"), true

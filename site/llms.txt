@@ -1,6 +1,6 @@
 # Nektar — One Shared Memory for All Your AI Agents
 
-> One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Runs locally as a ~22 MB background daemon wired into **Claude Code, Cursor, Codex, Gemini**, zero-plugin **Obsidian**, and 24/7 assistants (**Hermes, OpenClaw**) via **MCP and pre-tool-call hooks** (never proxies your LLM API traffic; free to start with zero wallet setup). Scoped Handoff Keys share one slice with a teammate; creators can optionally serve live pay-per-answer BSV oracles (zero `.zip` piracy) and 3-payer anti-poisoning community pools.
+> One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Runs locally as a ~22 MB background daemon wired into **Claude Code, Cursor, Codex, Gemini**, zero-plugin **Obsidian**, and 24/7 assistants (**Hermes, OpenClaw**) via **MCP and pre-tool-call hooks** (never proxies your LLM API traffic; free to start with zero wallet setup). Tamper-evident by default: a free 32-byte fingerprint is timestamped on public Hubs every 20 seconds so history can't be quietly rewritten (`--offline` turns it off). Scoped Handoff Keys share one slice with a teammate; creators can optionally serve live pay-per-answer BSV oracles (zero `.zip` piracy) and 3-payer anti-poisoning community pools.
 
 ## Three Plain-English Access Zones
 
@@ -16,7 +16,7 @@
 
 ### Everyday Commands (Zero Datalog Required)
 - `nektar` — Live Brain + Immune System pulse (connected agents, active rules, saved & reused fixes, 5-minute undo timer).
-- `nektar setup` — Connect Hermes, OpenClaw, Claude Code, Cursor, Codex & Gemini + arm baseline Immune-System rules.
+- `nektar setup` — Connect Claude Code, Cursor, Codex, Gemini, Hermes & OpenClaw + arm baseline Immune-System rules.
 - `nektar protect` — Arm Immune-System packs outside the AI (`--autopilot`, `--web-shield`, `--spend-limit 50eur`, `--freeze <paths>`, `--test "git push --force origin main"`, `--off`).
 - `nektar rules` — Inspect active rules in plain English (`--packs` to list built-in packs, `--raw` for compiled Mangle).
 - `nektar demo -open` — 60-second Brain + Immune System showcase + self-verifying `.proof.html` Proof Card.
@@ -24,7 +24,7 @@
 - **Obsidian vaults (zero plugins required):** `nektar ingest ~/Obsidian/MyVault` imports notes (`> [!LOCK]` stays in your **Locked Vault**) and `nektar materialize ~/Obsidian/MyVault -format obsidian` rebuilds `[[wikilinks]]`, `#tags`, safe `> [!LOCKED]` placeholders, and `_nektar/ACTIVE_RULES.md`.
 
 ### Modular Go Architecture
-- **`nektar`** (https://github.com/kryptokrates/nektar) — Unified CLI, Immune System & Proof Engine (`:18420`), PreToolUse gate, Scoped Handoff Keys, and BSV Brain-Pack / Live Oracle Exchange.
+- **`nektar`** (https://github.com/kryptokrates/nektar) — Unified CLI, Immune System & Proof Engine (`:18420`), PreToolUse gate, Scoped Handoff Keys, and optional creator Live Oracles & Community Pools.
 - **`nektar-memory`** (https://github.com/kryptokrates/nektar-memory) — Co-installed lightweight fragment-first Brain daemon (`:18422`, reconstructable to `.md`/`.txt`/`llms.txt`, usable standalone too).
 - **`nektar-core`** (https://github.com/kryptokrates/nektar-core) — Shared pure-Go verifiable storage, Git-DAG (`memrepo`), `CLKA v3` GGM `KeyRing`s, BRC-100 wallet, and LightBSV substrate.
 

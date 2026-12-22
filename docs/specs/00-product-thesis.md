@@ -37,6 +37,8 @@ If you run more than one AI agent — say `Claude Code` or `Cursor` during the d
 1. **Shared Brain (Pillar 1):** Every connected agent reads and writes one encrypted local memory. Before a note is recalled, Nektar checks it against your live files in `<2 ms` and flags anything that went stale.
 2. **Immune System (Pillar 2):** Deterministic rules that run **outside** the LLM decide what may enter that memory. Untrusted webpages, chat DMs, overnight crons, and imported skills cannot overwrite `soul.md` / `MEMORY.md`, contradict locked facts, or read secrets — no matter how convincing the prompt.
 
+**Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV), so nobody, including a compromised agent, can quietly rewrite history later. Your notes never leave your machine, it is free with no wallet, and `--offline` turns it off.
+
 Supporting features, not the headline:
 
 3. **Handoff Keys (Pillar 3):** Give a teammate, contractor, or auditor exactly one slice of memory — *which project, which topic, which Access Zone, which dates* — without ever sharing your master key.
@@ -98,6 +100,9 @@ Only measurable, reproducible claims belong here.
 | **Space** | A project or memory namespace (internally: shard). |
 | **Domain** | A topic inside a Space (e.g. "billing"). |
 | **Handoff Key** | An expiring key that opens one Space + Domain + Access Zone + date range (internally: `KeyRing`). |
+| **Secret Door** | An API key or token Nektar found in your notes and swapped for a `{{NAME}}` placeholder; the real value stays encrypted on your machine. Locked Vault holds passages *you* mark; Secret Doors catch keys you forgot to mark. |
+| **Timestamping** | The free, default 32-byte fingerprint sent to public Hubs every 20 seconds so history can't be quietly rewritten (`--offline` turns it off). |
+| **Device sync** | Opt-in, end-to-end encrypted sync of your Shared Brain between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
 | **Law Book** | The signed set of facts and rules the Immune System enforces. |
 | **Proof Card** | A self-contained `.proof.html` file anyone can open offline to check what an agent did. |
 | **Brain-Pack** | A shareable, verifiable bundle of `Public` memory and rules. |

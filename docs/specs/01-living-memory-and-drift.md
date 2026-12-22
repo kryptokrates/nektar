@@ -30,6 +30,12 @@ Capture institutional and operational memory as encrypted, reversible Git-DAG fr
 - **Symbol-Name Forgiveness (`freshness.go:329-332`):** If a cited file's SHA-256 changed while all top-10 cited symbol names (`checkSymbols`) still appear in the file, Nektar classifies the memory as `FRESH` rather than `DRIFTED` to avoid false-positive noise on unrelated edits. *(Open option: add a strict `modified-file` warning tier for high-value commercial memory.)*
 - **Default-On Recall Drift Flags (`memory_verify.go:116`):** `applyRecallFreshnessPolicy` runs `<2 ms` drift annotation **by default** (`!opts.SkipDriftCheck || opts.AnnotateDrift`) across MCP `recall`, CLI `recall`, and HTTP `/v1/recall`; callers must pass `SkipDriftCheck: true` to opt out.
 
+## Supporting Feature: Device Sync (Opt-In)
+
+- **What:** One Shared Brain across your own machines. `nektar sync pair` prints a `nektarsync1...` token; `nektar sync join <token>` on the second machine (`cmd/nektar/sync_cmd.go:320`).
+- **How:** `SyncWorker` pushes end-to-end encrypted envelopes through the same Hubs used for Timestamping, woken by scoped SSE (`internal/judge/sync_worker.go:70`); concurrent offline edits land on a separate conflict branch instead of overwriting.
+- **Boundary:** Off until paired; costs 0 sats; Hubs only ever see ciphertext.
+
 ## Execution Spine
 
 1. **Save Entry:** `App.Remember` (`nektar-memory/internal/service/app.go:408`) resolves clearance level and validates `soul.md` boundaries (+ optional `Judge.CheckPolicyGate` on `:18420`).

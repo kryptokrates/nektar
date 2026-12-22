@@ -22,18 +22,19 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 
 1. **Isolated, drifting memory:** Yesterday's breakthrough lives in one tool's fragile `MEMORY.md` file. Tomorrow another agent wastes 20 minutes rediscovering it — or trusts a stale note after the code changed.
 2. **Poisonable brains & leaky secrets:** An agent reading untrusted webpages, Telegram/Discord DMs, or stranger-authored skills can have its `soul.md` / `MEMORY.md` hijacked, run `rm -rf`, or leak an API key.
-3. **Unverifiable sharing & copy piracy:** Passing raw Markdown files around gives zero proof of what was tested, invites prompt injection, and leaves creators with no way to monetize specialized agent memory without piracy.
+3. **Unverifiable sharing:** Passing raw Markdown files around gives zero proof of what was tested and invites prompt injection into another agent's memory.
 
 **Nektar solves all three with one local-first engine underneath all your agents.**
 
 ---
 
-## Four Core Pillars (In Plain English)
+## Three Core Pillars (Plus Optional Creator Expansion)
 
-- **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Hermes, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically.
-- **2. Hard Immune System Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep.
+- **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically. Optional end-to-end encrypted sync between your own machines: `nektar sync pair`.
+- **2. Hard Immune System Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep. **Tamper-evident by default:** every 20 seconds a free 32-byte fingerprint is timestamped on public Hubs, so history can't be quietly rewritten later (`--offline` turns it off).
 - **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (which project, which topic, which `Access Zone`, which dates) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
-- **4. For Creators (Optional): Poison-Proof BSV Live Oracle & Community Pool Exchange:** Share free 1-click `.proof.html` Proof Cards, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
+
+*Optional expansion for creators:* **Poison-Proof BSV Live Oracle & Community Pool Exchange** — share free 1-click `.proof.html` Proof Cards, run anti-poisoning community Markdown pools (`>= 3` independent paying wallets + `Public` prompt-injection checks via `nektar store`), and keep specialist brains private behind live pay-per-answer HTTP 402 oracles (`--tunnel`, zero `.zip` copy-piracy).
 
 ### Three Plain-English Access Zones
 
@@ -68,7 +69,7 @@ hermes plugins install kryptokrates/nektar-hermes --enable
 nektar setup
 ```
 
-That's it. `nektar setup` detects Claude Code, Cursor, Codex, OpenBot, Hermes, and Gemini, connects them to your shared **Working Memory**, and turns on baseline Immune-System rules. (Using **Obsidian** or plain Markdown folders? Zero plugins needed: run `nektar ingest ~/Obsidian/MyVault` and `nektar materialize ~/Obsidian/MyVault -format obsidian` — see [Using Nektar with Obsidian](docs/GUIDE.md#7-using-nektar-with-obsidian).)
+That's it. `nektar setup` detects Claude Code, Cursor, Codex, Gemini, OpenClaw, and Hermes, connects them to your shared **Working Memory**, and turns on baseline Immune-System rules. (Using **Obsidian** or plain Markdown folders? Zero plugins needed: run `nektar ingest ~/Obsidian/MyVault` and `nektar materialize ~/Obsidian/MyVault -format obsidian` — see [Using Nektar with Obsidian](docs/GUIDE.md#7-using-nektar-with-obsidian).)
 
 ### 3. See it work in 60 seconds (optional)
 
@@ -90,7 +91,7 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 | `nektar setup` | Connects your AI tools and starts the local background engine. |
 | `nektar protect` | Arms Immune-System packs (`--autopilot`, `--web-shield`, `--spend-limit 50eur`). Run `nektar rules` to read them in plain English. |
 | `nektar proof` | Opens your latest 1-click `.proof.html` Proof Card (`nektar share -open -copy` to preview **Working Memory** / **Locked Vault** boundaries & copy a PR/Slack summary). |
-| `nektar handoff --copy` | Generates a compact, secret-scrubbed context packet to switch mid-task between Hermes, Claude Code, Cursor, or Codex. |
+| `nektar handoff --copy` | Generates a compact, secret-scrubbed context packet to switch mid-task between Claude Code, Cursor, Codex, Gemini, or Hermes. |
 | `nektar undo` | Cancels a recent auto-saved memory within 5 minutes before it is timestamped. |
 | `nektar verify` | Audits your workspace (memory, code drift, Immune System; `--strict` for CI) — or checks any `.proof.html`, PR `.md`, `.zip` Brain-Pack, or `.receipt.json` offline. |
 | `nektar adopt <file>` | Safely verifies and imports someone else's `.proof.html` fix or Brain-Pack into quarantine before active recall. |
@@ -121,8 +122,8 @@ nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Am
 # 3. Evaluate and save a standalone offline receipt
 nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 
-# 4. Mint a scoped continuity Handoff Key (Public + Working Memory only, never Locked Vault)
-nektar clearance -shard finance -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json
+# 4. Mint a scoped continuity Handoff Key (one Space, Domain, Access Zone & epoch window — never Locked Vault)
+nektar clearance -shard finance -domains billing -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json
 
 # 5. Export & verify a full Brain-Pack .zip 100% offline (checks Merkle roots, signatures, monotonicity & consistency)
 nektar ledger export -shard finance -out finance-pack.zip

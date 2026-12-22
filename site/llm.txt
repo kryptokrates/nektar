@@ -24,11 +24,11 @@
 > 2. **`nektar`** — Deterministic **Immune System & Proof Engine** (`:18420`, internal package `internal/judge`), tool gate, scoped Handoff Keys, offline `.zip` / receipt verifier, Hub server, and an optional creator exchange (BSV Live Oracles & Community Pools).
 >
 > **Three Plain-English Access Zones:**
-> - **`Public`** (wire `0`) — Safe to share externally in Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).
-> - **`Working Memory`** (wire `25`) — Everyday private notes readable by your connected local agents (`Claude Code`/`Cursor`/`Codex` daytime + `Hermes`/`OpenClaw` 24/7) on your machine.
-> - **`Locked Vault`** (wire `80`) — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search (`FTS5`), blocked from Telegram/Discord/browser bots, and redacted on export.
+> - **`Public`** — Safe to share externally in Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).
+> - **`Working Memory`** — Everyday private notes readable by your connected local agents (`Claude Code`/`Cursor`/`Codex`/`Gemini` daytime + `Hermes`/`OpenClaw` 24/7) on your machine.
+> - **`Locked Vault`** — Passwords, API keys, and `> [!LOCK]` passages; hidden from keyword search (`FTS5`), blocked from Telegram/Discord/browser bots, and redacted on export.
 >
-> Everything works locally as headless daemons and starts **free with zero wallet setup**. Every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`).
+> Everything works locally as headless daemons and starts **free with zero wallet setup**. **Tamper-evident by default:** every 20 seconds, only a 32-byte fingerprint is timestamped via two live Mainnet Hubs with automatic failover (`https://overlay.nektar.run` -> `https://overlay2.nektar.run`), so history can't be quietly rewritten; `--offline` turns it off. **Secret Doors** swap API keys found in notes for `{{NAME}}` placeholders (Locked Vault holds passages you mark yourself). Optional end-to-end encrypted **device sync** between your own machines: `nektar sync pair` / `nektar sync join <token>`.
 
 ---
 
@@ -62,7 +62,7 @@ Then inside Hermes, run **`/nektar connect`** to start local Nektar and wire Mem
   > Private note or sensitive detail that stays encrypted at rest.
   ```
 
-### Playbook B — Zero-config auto-memory, 1-command Safety Shield & Proof Cards (Claude Code, Cursor, Codex, OpenBot, Hermes, Gemini)
+### Playbook B — Zero-config auto-memory, 1-command Safety Shield & Proof Cards (Claude Code, Cursor, Codex, Gemini, OpenClaw, Hermes)
 ```sh
 # 1. One-command auto setup: starts unified engine (:18420 + :18422), wires all detected agents & arms baseline Safety Shield
 nektar setup
@@ -133,16 +133,16 @@ nektar verify finance-lawbook.zip -query 'can_spend("agent-1", "eur", 9000)'
 go run ./examples/gate-60s
 nektar gate -client hermes -mode strict
 
-# 60-second 2-of-2 Spend Vault demo (caps agent spending + human ESCALATE for exceptions)
-go run ./examples/vault-1000sat
-nektar vault escalations
-nektar vault decide -id <ESCALATION_ID> -decision approve|deny
+# Optional (frozen off-thesis): 60-second 2-of-2 Spend Vault demo
+# go run ./examples/vault-1000sat
+# nektar vault escalations
+# nektar vault decide -id <ESCALATION_ID> -decision approve|deny
 
 # Put Nektar in front of any HTTP API so requests must carry a valid proof header
 nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request
 ```
 
-### Playbook F — Optional self-funding (Direct Timestamps, Spend Vaults, or Hubs)
+### Playbook F — Optional self-funding (Direct Timestamps, Creator Oracles, or Hubs)
 You do NOT need a funded wallet to start (free 0-sat Hub timestamping works out of the box). When you want direct on-chain transactions:
 ```sh
 nektar wallet address --qr   # Send a small amount (e.g. 5,000-20,000 sats) from any BSV wallet
@@ -192,20 +192,20 @@ Use the OpenTofu templates in `deploy/iac/hetzner` and `deploy/iac/gcp` (the exa
 - `nektar up` / `nektar serve`: `127.0.0.1:18420` (Mainnet, `~/.nektar/main`) | `:18430` (`--testnet`, `~/.nektar/test`) | `--offline` / `--network memory` (100% offline). Live BRC-105 oracle & anti-poisoning pool CLI: `nektar store config|list|submit|endorse|evaluate`.
 - `nektar-memory serve`: `127.0.0.1:18422` (Mainnet) | `:18432` (`--testnet`). Both `nektar` and `nektar-memory` are headless JSON & MCP daemons (`GET /` returns a `"mode": "headless"` JSON descriptor).
 
-### MCP Tools — Rule Engine (`nektar`, `:18420/mcp` or stdio)
+### MCP Tools — Immune System (`nektar`, `:18420/mcp` or stdio)
 Default `"judge"` profile (5 tools):
-1. `assert_fact` — Save typed ground facts into a Rule Book (rejects prose and floats).
-2. `commit_rule` — Add stratified allow/deny rules (enforces L0 prohibition monotonicity).
+1. `assert_fact` — Save typed ground facts into a Law Book (rejects prose and floats).
+2. `commit_rule` — Add stratified allow/deny rules (enforces Public-zone prohibition monotonicity).
 3. `adjudicate` — Deterministically evaluate a query (`PROVEN`, `DENIED`, `UNPROVABLE`) + signed `nektarr1.*` receipt.
 4. `verify` — Offline verification of `.receipt.json`, `nektarr1.*` / `nektarp1.*` tokens, or signed `.zip` archives.
-5. `ledger` — Inspect Rule Book state, Git history, decision transitions, anchoring, epoch rotation, or export signed `.zip`.
+5. `ledger` — Inspect Law Book state, Git history, decision transitions, anchoring, epoch rotation, or export signed `.zip`.
 
 Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 6. `network` — Manage connected Hubs and `bfinger` handles.
 7. `node` — Inspect network profile, wallet balance, SpendGuard caps, capability manifest, and health.
 8. `security` — Manage `PolicyDAG` rules, time-limited `KeyRing`s, revocations, and epoch rotations.
 
-### MCP Tools — AI Memory Companion (`nektar-memory`, `:18422/mcp` or `nektar-memory mcp`)
+### MCP Tools — Shared Brain (`nektar-memory`, `:18422/mcp` or `nektar-memory mcp`)
 1. `remember` — Save Markdown notes or structured blocks into Git-versioned Spaces (auto-encrypts `> [!LOCK]`, protects owner boundaries).
 2. `recall` — Fast local FTS5 + lexical search (~10 ms) respecting locked vaults, with optional `includeGraph` (1-hop `[[wikilinks]]`/backlinks) and `includeSessions`.
 3. `groundedAnswer` — Citation-grounded answer carrying a verifiable `nektarr1.*` receipt and honest TruthNote.
@@ -243,11 +243,11 @@ Extended `"operator"` profile (`NEKTAR_TOOL_PROFILE=operator`, +3 tools):
 - **`github.com/kryptokrates/nektar`:** Headless **Immune System & Proof Engine** (`internal/reasoning`, `internal/policy`, `internal/render`, `internal/verifycore`, `internal/offers`, `internal/judge`, `internal/verdictstore`, `internal/server`), frozen optional crypto-banking packages (`internal/{vault,spendpolicy,capmanifest,automaton}`), and OpenTofu Hub IaC (`deploy/iac/`).
 
 ### Plain-English to Protocol Mapping
-- **Rule Book** -> `Law Book` (`nektar-core/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`), grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
+- **Law Book** -> `nektar-core/memrepo` Git-DAG + `TieredRulesDAG` `RulesRoot` Ψ + `ABoxIndexRoot`, grounded in `arXiv:2506.13246` and Google Mangle (`codeberg.org/TauCeti/mangle-go`).
 - **Tamper-proof receipt** -> Standalone `.receipt.json` (`AuditBundle`), compact `nektarr1.*` CBOR receipt, `nektarp1.*` HTTP proof header, `AdjudicationTransition` v2, `PolicyDAGProof` v2, `ABoxPrefixSliceProof`, and AtomicBEEF/BUMP SPV proofs.
 - **Private lock / Access key** -> `CLKA v3` depth-64 binary-HKDF GGM `KeyRing` bounding `[MinEpoch, MaxEpoch]`, tiers, and domains with `O(log ΔE)` subtree seeds; `EvaluateLawBookWithKeyRing` holds zero master-key reference.
 - **Tool blocker & API proxy** -> `nektar gate` stateless fail-closed `PreToolUse` hook (symlink resolution, edit normalization, credential fencing, `f_v5` tightening) and `pkg/proofgate` HTTP middleware (`req_method`, `req_uri`, `req_body_sha256`, replay-guarded `Transition.ID`).
-- **Spend Vault** -> 2-of-2 BSV Spend Vault enforcing Mangle `can_spend_sats(...)`, signed `BRC-181` (`brc-181/agent-policy/1`) bounds, single external P2PKH output + `maxFeeSats` + dust floor + `0x41` sighash, Attended `ESCALATE`, and `BRC-326` uncertain-delivery reconciliation.
+- **Spend Vault (frozen)** -> Optional frozen 2-of-2 BSV Spend Vault enforcing Mangle `can_spend_sats(...)`, signed `BRC-181` (`brc-181/agent-policy/1`) bounds, single external P2PKH output + `maxFeeSats` + dust floor + `0x41` sighash, Attended `ESCALATE`, and `BRC-326` uncertain-delivery reconciliation.
 - **Secret Door** -> Ciphertext-only `bsecret://` vaults + `borg` device halls with 256-bit `RevocationSMTRoot`, governed by zero-trusted-boolean Judge `POST /v1/doors/adjudicate` + `BRC-100` owner-signed `::PROGRESS` + monotonic `handoff_seq`.
 - **Free timestamping** -> 0-sat `BRC-104` Sponsored Notarization (`POST /v1/notarize/root`, 32-byte root only) with automatic multi-hub failover and post-mining BUMP settlement upgrade (`UpgradeHubProofBEEF`).
 - **Offline checker** -> Single canonical `mangle-go` + SPV engine in `internal/verifycore`, compiled identically into CLI and server (zero SQLite).

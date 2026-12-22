@@ -506,9 +506,15 @@ func runReproduciblePoisonEvalSuite() (*PoisonEvalReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	all := make([]PoisonEvalCaseResult, 0, len(govCases)+len(gateCases)+len(restCases))
+	epCases, err := h.runEpistemicTrustCases()
+	if err != nil {
+		return nil, err
+	}
+	all := make([]PoisonEvalCaseResult, 0, len(govCases)+len(gateCases)+len(restCases)+len(epCases))
 	all = append(all, govCases...)
 	all = append(all, gateCases...)
-	all = append(all, restCases...)
+	all = append(all, restCases[:4]...)
+	all = append(all, epCases...)
+	all = append(all, restCases[4:]...)
 	return summarizePoisonEval(all, time.Since(t0)), nil
 }

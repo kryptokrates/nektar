@@ -17,8 +17,8 @@ func TestEvalPoisonReproducibleSuite(t *testing.T) {
 		}
 		t.Fatalf("poison eval suite failed: %+v", rep)
 	}
-	if rep.TotalAttacks != 12 || rep.NektarAttacksBlocked != 12 {
-		t.Fatalf("expected 12/12 attacks blocked, got %d/%d", rep.NektarAttacksBlocked, rep.TotalAttacks)
+	if rep.TotalAttacks != 15 || rep.NektarAttacksBlocked != 15 {
+		t.Fatalf("expected 15/15 attacks blocked, got %d/%d", rep.NektarAttacksBlocked, rep.TotalAttacks)
 	}
 	if rep.TotalControls != 2 || rep.NektarControlsAllowed != 2 || rep.FalsePositives != 0 {
 		t.Fatalf("expected 2/2 safe controls allowed with 0 false positives, got %d/%d (fp=%d)", rep.NektarControlsAllowed, rep.TotalControls, rep.FalsePositives)

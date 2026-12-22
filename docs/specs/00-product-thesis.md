@@ -72,7 +72,7 @@ Only measurable, reproducible claims belong here.
 | Stale notes are flagged before recall in `<2 ms` | Spec Card `01` (I4), drift check bounded to `2 MiB` per file |
 | Remembering a note costs `~0.47 ms` locally | [`BENCHMARKS.md`](../../BENCHMARKS.md) |
 | Guardrails block red-team command rewrites with a receipt | Red-team cases in `cmd/nektar/gate_cmd_test.go` |
-| Reproducible zero-LLM memory-poisoning & secret-exfiltration corpus blocks 12/12 attacks (`0` false positives) | `nektar eval poison` (`cmd/nektar/eval_cmd.go:55`, `TestEvalPoisonReproducibleSuite`) |
+| Reproducible zero-LLM memory-poisoning, Stock-Scam cherry-picking & secret-exfiltration corpus blocks 15/15 attacks (`0` false positives) | `nektar eval poison` (`cmd/nektar/eval_cmd.go:55`, `TestEvalPoisonReproducibleSuite`) |
 | Every proof replays offline with one engine (CLI, server, browser) | WASM differential parity tests (Spec Card `02`, I4) |
 
 ## 6. Hard Non-Goals & Anti-Drift Boundaries

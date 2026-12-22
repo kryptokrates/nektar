@@ -17,6 +17,16 @@ type IssuerTransparencyHead struct {
 	UpdatedMS int64  `json:"updatedMs,omitempty"`
 }
 
+func (s *Service) ensureIssuerHeadLoadedLocked() {
+	if s.issuerHeadLoaded || s.db == nil {
+		return
+	}
+	var h IssuerTransparencyHead
+	_, _ = s.db.GetJSON(kvIssuerTransparencyHead, &h)
+	s.issuerHead = h
+	s.issuerHeadLoaded = true
+}
+
 // GetIssuerTransparencyHead returns the current node-global monotonic issuance counter and log root.
 func (s *Service) GetIssuerTransparencyHead() IssuerTransparencyHead {
 	if s == nil || s.db == nil {
@@ -24,38 +34,54 @@ func (s *Service) GetIssuerTransparencyHead() IssuerTransparencyHead {
 	}
 	s.issuerLogMu.Lock()
 	defer s.issuerLogMu.Unlock()
-	var h IssuerTransparencyHead
-	_, _ = s.db.GetJSON(kvIssuerTransparencyHead, &h)
-	return h
+	s.ensureIssuerHeadLoadedLocked()
+	return s.issuerHead
 }
 
+// computeNextIssuerTransparencyLocked computes (nextSeq, nextRoot) purely in RAM while s.issuerLogMu
+// is held (safe to call inside store.DB write callbacks without re-entering db.writeMu).
+func (s *Service) computeNextIssuerTransparencyLocked(tr *core.AdjudicationTransition) (IssuerTransparencyHead, error) {
+	blindEntry, err := core.PrepareAdjudicationForIssuerLog(tr)
+	if err != nil {
+		return IssuerTransparencyHead{}, fmt.Errorf("memory: prepare issuer transparency commitment: %w", err)
+	}
+	nextSeq := s.issuerHead.Seq + 1
+	nextRoot, err := core.AdvanceIssuerLogRoot(s.issuerHead.LogRoot, nextSeq, blindEntry)
+	if err != nil {
+		return IssuerTransparencyHead{}, fmt.Errorf("memory: advance issuer transparency root: %w", err)
+	}
+	tr.IssuerSeq = nextSeq
+	tr.IssuerLogRoot = nextRoot
+	return IssuerTransparencyHead{
+		Seq:       nextSeq,
+		LogRoot:   nextRoot,
+		UpdatedMS: tr.TimestampMS,
+	}, nil
+}
+
+func (s *Service) commitIssuerTransparencyHeadLocked(next IssuerTransparencyHead) error {
+	s.issuerHead = next
+	if s.db == nil {
+		return nil
+	}
+	if err := s.db.SetJSON(kvIssuerTransparencyHead, next); err != nil {
+		return fmt.Errorf("memory: persist issuer transparency head: %w", err)
+	}
+	return nil
+}
+
+// stampIssuerTransparency allocates and persists the next global IssuerSeq/IssuerLogRoot for detached
+// transitions (acquiring s.issuerLogMu -> db.writeMu in strict non-reentrant lock order).
 func (s *Service) stampIssuerTransparency(tr *core.AdjudicationTransition) error {
 	if s == nil || s.db == nil || tr == nil {
 		return nil
 	}
-	blindEntry, err := core.PrepareAdjudicationForIssuerLog(tr)
-	if err != nil {
-		return fmt.Errorf("memory: prepare issuer transparency commitment: %w", err)
-	}
 	s.issuerLogMu.Lock()
 	defer s.issuerLogMu.Unlock()
-
-	var head IssuerTransparencyHead
-	_, _ = s.db.GetJSON(kvIssuerTransparencyHead, &head)
-	nextSeq := head.Seq + 1
-	nextRoot, err := core.AdvanceIssuerLogRoot(head.LogRoot, nextSeq, blindEntry)
+	s.ensureIssuerHeadLoadedLocked()
+	next, err := s.computeNextIssuerTransparencyLocked(tr)
 	if err != nil {
-		return fmt.Errorf("memory: advance issuer transparency root: %w", err)
+		return err
 	}
-	nextHead := IssuerTransparencyHead{
-		Seq:       nextSeq,
-		LogRoot:   nextRoot,
-		UpdatedMS: tr.TimestampMS,
-	}
-	if err := s.db.SetJSON(kvIssuerTransparencyHead, nextHead); err != nil {
-		return fmt.Errorf("memory: persist issuer transparency head: %w", err)
-	}
-	tr.IssuerSeq = nextSeq
-	tr.IssuerLogRoot = nextRoot
-	return nil
+	return s.commitIssuerTransparencyHeadLocked(next)
 }

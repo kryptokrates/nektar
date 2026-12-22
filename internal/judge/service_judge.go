@@ -59,6 +59,8 @@ type Service struct {
 	anchorInFlight    map[string]chan struct{}
 	paidCacheMu       sync.Mutex
 	issuerLogMu       sync.Mutex
+	issuerHeadLoaded  bool
+	issuerHead        IssuerTransparencyHead
 
 	// Shorthand handles matching existing internal Robot Judge methods.
 	db      *store.DB

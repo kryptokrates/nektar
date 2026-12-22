@@ -42,7 +42,12 @@ func (s *Service) appendAdjudicationTransition(
 	unlock := s.lockShard(shard)
 	defer unlock()
 
+	s.issuerLogMu.Lock()
+	defer s.issuerLogMu.Unlock()
+	s.ensureIssuerHeadLoadedLocked()
+
 	var finalized core.AdjudicationTransition
+	var pendingHead IssuerTransparencyHead
 	_, err := s.db.AppendAdjudicationTransition(shard, func(nextSeq uint64, prevPostStateRoot string) (store.AdjudicationTransitionRow, error) {
 		cand := tr
 		cand.Seq = nextSeq
@@ -51,9 +56,11 @@ func (s *Service) appendAdjudicationTransition(
 		} else {
 			cand.PreStateRoot = prevPostStateRoot
 		}
-		if tErr := s.stampIssuerTransparency(&cand); tErr != nil {
+		nh, tErr := s.computeNextIssuerTransparencyLocked(&cand)
+		if tErr != nil {
 			return store.AdjudicationTransitionRow{}, tErr
 		}
+		pendingHead = nh
 		fin, fErr := core.FinalizeAdjudicationTransition(cand, issuerPubHex, func(digest32 []byte) ([]byte, error) {
 			return s.port.SignDigest(ctx, digest32)
 		})
@@ -77,6 +84,9 @@ func (s *Service) appendAdjudicationTransition(
 	})
 	if err != nil {
 		return core.AdjudicationTransition{}, fmt.Errorf("memory: persist adjudication transition: %w", err)
+	}
+	if err := s.commitIssuerTransparencyHeadLocked(pendingHead); err != nil {
+		return core.AdjudicationTransition{}, err
 	}
 	s.adjChainMu.Lock()
 	if existing, ok := s.adjChainCache[shard]; ok && uint64(len(existing))+1 == finalized.Seq {

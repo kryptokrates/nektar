@@ -11,7 +11,7 @@ updated: 2026-12-22
 >
 > Runs locally as a ~22 MB background daemon wired into **`Claude Code`, `Cursor`, `Codex`, `Gemini`** — plus 24/7 assistants like **`Hermes` and `OpenClaw`** — via **MCP and pre-tool-call hooks**. It never proxies your LLM API traffic, needs no cloud account, and requires no wallet.
 
-*This page is written for people outside the project. Spec Cards `01`–`04` are the internal engineering contracts behind it.*
+*This page is written for people outside the project. Spec Cards `01`–`07` are the internal engineering contracts behind it: Pillars `01`–`04`, enforcement hooks (`05`), and the daemon & storage seams (`06`–`07`).*
 
 ### What That Looks Like on a Tuesday
 
@@ -37,7 +37,7 @@ If you run more than one AI agent — say `Claude Code` or `Cursor` during the d
 1. **Brain (Pillar 1):** Every connected agent reads and writes one encrypted local memory. Before a note is recalled, Nektar checks it against your live files in `<2 ms` and flags anything that went stale.
 2. **Rules (Pillar 2):** Deterministic rules that run **outside** the LLM decide what may enter that memory. Untrusted webpages, chat DMs, overnight crons, and imported skills cannot overwrite `soul.md` / `MEMORY.md`, contradict locked facts, or read secrets — no matter how convincing the prompt.
 
-**Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV) so nobody, including a compromised agent, can quietly rewrite history later. AI agents can effortlessly fabricate a convincing log or memory after the fact; timestamping commits a fingerprint into an independently passing history so neither an agent nor an operator can manufacture the past. Your notes never leave your machine, it is Hub-sponsored at 0 sats to you (no wallet needed), queues locally when offline, and `--offline` turns it off.
+**Tamper-evident by default:** every 20 seconds Nektar timestamps a 32-byte fingerprint of your latest memory and rules on public Hubs (BSV), so nobody — including a compromised agent — can quietly rewrite history later. AI agents can effortlessly fabricate a convincing log after the fact; timestamping commits a fingerprint into an independently passing history that neither an agent nor an operator can manufacture. Your notes never leave your machine. Timestamping is Hub-sponsored at 0 sats (no wallet needed), queues locally while offline, and `--offline` turns it off.
 
 Supporting features, not the headline:
 
@@ -52,7 +52,17 @@ Supporting features, not the headline:
 | **`Working Memory`** | Your connected local agents only | Everyday private notes shared across your agents, on your machine. |
 | **`Locked Vault`** | You only (`> [!LOCK]`) | Passwords, API keys, sensitive passages — hidden from search, blocked from chat bots, redacted on every export. |
 
-*(Internal wire integers `0` / `25` / `80` never appear in user-facing copy.)*
+### Spec Card Map
+
+| Card | Group | Covers |
+|---|---|---|
+| [`01`](01-living-memory-and-drift.md) | Pillar 1 | Brain writes, `[!LOCK]` siphon, drift check |
+| [`02`](02-immune-system-and-zip-proof.md) | Pillar 2 | Law Book rules, offline proof replay |
+| [`03`](03-scoped-handoff-keyrings.md) | Pillar 3 | Scoped Handoff Keys (`KeyRing`) |
+| [`04`](04-bsv-brain-pack-exchange.md) | Pillar 4 (expansion) | Live Oracles, Community Pools |
+| [`05`](05-hooks-secret-doors-and-shellcanon.md) | Enforcement hooks | Pre-tool gating, Secret Doors, shell canonicalization |
+| [`06`](06-companion-bridge-and-daemon-lifecycle.md) | Runtime seam | `:18420` ↔ `:18422` daemon pairing |
+| [`07`](07-sqlite-wal-anchoring-and-spendguard.md) | Storage seam | SQLite WAL, timestamping, `SpendGuard` |
 
 ## 4. Why Not Just…?
 

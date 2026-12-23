@@ -56,11 +56,11 @@ node <skill-dir>/scripts/comprehension-radar.mjs <repo-root> \
 
 ## 2. Concise Intent & 3am Spec Card (`docs/specs/<slug>.md`)
 
-Adapted from Addy Osmani's Chapter 5 (*Specs as Leverage*) 7-category spec discipline (`<800` words max; **target `<600` words**, dense constraints, zero warm-up prose).
+Adapted from Addy Osmani's Chapter 5 (*Specs as Leverage*) 7-category spec discipline (`<800` words max; dense constraints, zero warm-up prose; **standalone-readable**: product terms resolve via `00` §8, card-specific jargon gets a ≤one-line inline gloss or a link — never an inlined glossary table).
 
 Write or update `docs/specs/<slug>.md` **only after user sign-off**. Link its `treeSha` and `commitSha` in frontmatter so agents and humans can immediately tell if a Spec Card is current or stale!
 
-### Template (`docs/specs/<slug>.md` — Strict `<600` Words)
+### Template (`docs/specs/<slug>.md` — Strict `<800` Words, Standalone-Readable, Constraints Not Prose)
 
 *(Note: `docs/specs/00-product-thesis.md` is the outsider-readable product thesis & canonical glossary; Spec Cards `01`–`0N` are internal 3am engineering contracts that always start with a 3-line plain-English `User Story` header and use exact `00` §8 Glossary names.)*
 
@@ -77,6 +77,8 @@ updated: <YYYY-MM-DD>
 
 # <Pillar or Subsystem Name> — Intent & 3am Spec Card
 
+*Product terms (<the `00` §8 names this card uses>): `00` §8 glossary. <One inline gloss for any card-specific jargon that can't parse alone, e.g. a port or daemon alias.>*
+
 ## User Story (Why You'd Care)
 
 - **Who:** <1 line: the real user & agent setup hitting this path>
@@ -87,9 +89,9 @@ updated: <YYYY-MM-DD>
 <1 paragraph, max 3 sentences: what concrete problem this solves, who gets hurt if it is wrong, and the tie-breaker rule when choosing between implementations.>
 
 ## Hard Invariants (Must Never Break)
-- **I1 — <Name>:** <What must always hold> — enforced at [`<file.go>`](../../<path/file.go>#L10-L25) and tested by `<TestName>`.
-- **I2 — <Name>:** <What must always hold> — enforced at [`<file.go>`](../../<path/file.go>#L40-L55).
-- **I3 — <Name>:** <What must always hold>.
+- **I1 — <Name>:** <One plain-English claim sentence: what must always hold>.
+  - Mechanism: `<Func>` (`<file.go:line>`), `<Func>` (`<file.go:line>`) — grouped citations, out of prose flow.
+  - Evidence: `<TestName>`.
 
 ## Silent Trade-Offs & Prior Art ("Why Not X?")
 - **Chose <A> over <B>:** <1–2 sentences on why the obvious alternative fails or was rejected, e.g., memory pressure, TOCTOU race, WASM binary budget, zero-CGO constraint>.
@@ -115,6 +117,8 @@ updated: <YYYY-MM-DD>
 
 ### Anti-Patterns When Writing Spec Cards (Osmani Ch. 5)
 - **Never drift from the `00-product-thesis.md` §8 Glossary:** Use exact canonical names (`Brain`, `Rules`, `Access Zones` = `Public` / `Working Memory` / `Locked Vault`, `Handoff Key`, `Space`, `Domain`, `Law Book`, `Proof Card`, `Brain-Pack`, `Live Oracle`, `Community Pool`, `PROVEN` / `DENIED` / `UNPROVABLE`). Never use raw wire integers (`0` / `25` / `80`) as user nouns.
-- **Never write an encyclopedia:** Over 600 words dilutes model and human attention. Push deep protocol math to links (`docs/PROOFS.md`, `docs/ARCHITECTURE.md`).
+- **Never write an encyclopedia:** Over 800 words dilutes model and human attention — a longer spec drops adherence across *all* its rules. Push deep protocol math to links (`docs/PROOFS.md`, `docs/ARCHITECTURE.md`); specs are constraints, not prose.
+- **Never inline a glossary or spec map:** Product terms resolve via `00` §8; a card-specific term gets a ≤one-line inline gloss at first use or a link-out. A reader must parse any single card without reading others — but brevity is the mechanism, not a definition table.
+- **Never run one 100+-word invariant sentence:** One plain-English claim line, then `Mechanism:`/`Evidence:` sub-bullets carrying grouped `file.go:line` citations out of the prose flow.
 - **Never hide assumptions behind "standard/appropriate":** Replace *"handles errors appropriately"* with *"aborts `RunRepoTx` and leaves `ABoxIndexRoot` unchanged."*
 - **Never squeeze Spec Cards into `AGENTS.md`:** `AGENTS.md` is the `<60`-line cross-cutting pilot checklist loaded every turn; `docs/specs/*.md` is loaded on demand only when touching that subsystem.

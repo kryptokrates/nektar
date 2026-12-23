@@ -1,6 +1,6 @@
 # Developer guide (DOC-002)
 
-Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar. See also [Product Thesis & Spec Cards 00–04](specs/00-product-thesis.md), [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [OPERATIONS.md](OPERATIONS.md), and [ENVIRONMENT.md](ENVIRONMENT.md).
+Pure-Go 1.27 single-binary (`CGO_ENABLED=0`) developer reference for Nektar. See also [Product Thesis & Spec Cards 00–07](specs/00-product-thesis.md), [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [OPERATIONS.md](OPERATIONS.md), and [ENVIRONMENT.md](ENVIRONMENT.md).
 
 ## Hard rules
 

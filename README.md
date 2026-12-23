@@ -159,7 +159,7 @@ go test -race ./...
 go test -v -run "TestArch|TestNoLegacyTerminologyDrift" .
 ```
 
-See [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) for the calibrated 4-pillar Spec Card suite and [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) for the calibrated Spec Card suite (`01`–`07`: four pillars, hooks, and the daemon & storage seams) and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 </details>
 
@@ -167,7 +167,7 @@ See [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) for the c
 
 | Guide | What it covers |
 |---|---|
-| [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) | Concise product thesis & Spec Cards `01`–`04` (Living Brain, Rules, Handoff Keys, BSV Exchange). |
+| [docs/specs/00-product-thesis.md](docs/specs/00-product-thesis.md) | Concise product thesis & Spec Cards `01`–`07` (Living Brain, Rules, Handoff Keys, BSV Exchange, Hooks, Daemon Bridge, Storage). |
 | [examples/community-md-pool](examples/community-md-pool/README.md) &middot; [examples/two-agents-60s](examples/two-agents-60s/README.md) &middot; [examples/gate-60s](examples/gate-60s/README.md) &middot; [examples/proofgated-api](examples/proofgated-api) | Runnable demos for anti-poisoning Brain-Pack pools, agent handoffs, tool blocking, and proof-gated APIs. |
 | [nektar.run/docs](https://nektar.run/docs) &middot; [nektar.run/llm.txt](https://nektar.run/llm.txt) | Plain-English web docs and complete agent manual. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) &middot; [docs/PROOFS.md](docs/PROOFS.md) &middot; [docs/OPERATIONS.md](docs/OPERATIONS.md) | Deep-dive architecture, cryptographic proofs, and operations. |

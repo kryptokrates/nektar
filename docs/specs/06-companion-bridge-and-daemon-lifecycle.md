@@ -7,6 +7,8 @@ updated: 2026-12-22
 
 # Cross-Repo Seam: Loopback Companion Bridge (`:18420` ↔ `:18422`) — Intent & 3am Spec Card
 
+*Product terms (Brain, Rules, `nektarr1.*` receipts): `00` §8 glossary. The two daemons: `nektar` = Rules (`:18420`), `nektar-memory` = Brain (`:18422`).*
+
 ## User Story (Why You'd Care)
 
 - **Who:** You run `nektar up` once and connect `Claude Code`, `Cursor`, `Codex`, `Gemini`, and `Hermes` simultaneously.
@@ -19,15 +21,25 @@ Keep **Brain** (`nektar-memory`) and **Rules** (`nektar`) cleanly decoupled acro
 
 ## Hard Invariants (Must Never Break)
 
-- **I1 — Loopback-Only Auto-Start & Default-Armed Policy Gate:** `startMemoryCompanionAuto` (`nektar/cmd/nektar/companion_autostart.go:20`) rejects non-loopback `NEKTAR_MEMORY_URL` hosts (`:38`), strips parent `NEKTAR_HTTP_TOKEN` / `NEKTAR_OPERATOR_TOKEN` from child env (`:78`), and passes `-require-judge-gate` by default (`:57`) unless `NEKTAR_NO_JUDGE_GATE=1` is explicitly set.
-- **I2 — Fail-Closed `CheckPolicyGate` & Zero-Trust `::JUDGE` Bridge:** When `RequirePolicyGate` is true, `Client.CheckPolicyGate` (`nektar-memory/internal/judgebridge/client.go:478`) fails closed on missing URL, network timeout, or any verdict other than `"PROVEN"` (`:510`). `AttachILangTightenAttrs` (`:132`) forwards raw `::JUDGE{v5.0}` blocks (synthesizing restrictive `M8` on forged `M:` headers) rather than trusted booleans, and `AdjudicateDoorUnlock` (`:615`) fails closed whenever `:18420` is unreachable.
-- **I3 — Cross-Daemon Verification Loop Breaker:** `VerifyRemote` (`nektar-memory/internal/judgebridge/client.go:517`) sets `HeaderNoCompanionForward` (`X-Nektar-No-Companion-Forward: 1`, `:330, 520`) so `:18420` and `:18422` never enter an infinite recursion loop when verifying an unknown `nektarr1.*` receipt token.
-- **I4 — Atomic PID-Checked Daemon Discovery & Cross-Network Guard:** `WriteDaemonInfo` (`nektar/internal/server/mcp_bridge.go:100`) writes `daemon.json` atomically (`0600`), `WriteActiveDaemonPointer` (`:131`) skips temp/isolated dirs (`NEKTAR_ISOLATED_DAEMON=1`) to prevent test/multi-node split-brain, `detectLiveDaemonAtFile` (`:163`) rejects non-loopback URLs and stale PID mismatches (`:202`), and `verifyDaemonNetworkMatch` (`:430`) aborts on `ErrCrossNetworkArtifact` (`main` vs `testnet`).
+- **I1 — Loopback-Only Auto-Start & Default-Armed Policy Gate:** The companion spawns only on loopback, never inherits parent tokens, and arms the policy gate by default.
+  - Mechanism: `startMemoryCompanionAuto` (`nektar/cmd/nektar/companion_autostart.go:20`) rejects non-loopback `NEKTAR_MEMORY_URL` hosts (`:38`), strips parent `NEKTAR_HTTP_TOKEN` / `NEKTAR_OPERATOR_TOKEN` from child env (`:78`), and passes `-require-judge-gate` by default (`:57`) unless `NEKTAR_NO_JUDGE_GATE=1` is explicitly set.
+- **I2 — Fail-Closed `CheckPolicyGate` & Zero-Trust `::JUDGE` Bridge:** The pre-write verdict call fails closed on any non-`PROVEN` verdict or unreachable Rules daemon; `::JUDGE` governance attributes forward raw for server-side re-verification — never trusted booleans.
+  - Mechanism: `Client.CheckPolicyGate` (`nektar-memory/internal/judgebridge/client.go:478`) fails closed on missing URL, timeout, or non-`"PROVEN"` (`:510`); `AttachILangTightenAttrs` (`:132`) forwards raw `::JUDGE{v5.0}` blocks (synthesizing restrictive `M8` on forged `M:` headers); `AdjudicateDoorUnlock` (`:615`) fails closed whenever `:18420` is unreachable.
+- **I3 — Cross-Daemon Verification Loop Breaker:** The two daemons can never enter an infinite recursion loop verifying an unknown receipt token.
+  - Mechanism: `VerifyRemote` (`nektar-memory/internal/judgebridge/client.go:517`) sets `HeaderNoCompanionForward` (`X-Nektar-No-Companion-Forward: 1`, `:330, 520`) so `:18420` and `:18422` never forward the same `nektarr1.*` token back and forth.
+- **I4 — Atomic PID-Checked Daemon Discovery & Cross-Network Guard:** Discovery files (`daemon.json`/`active-daemon.json` telling clients which daemon is live) are atomic and PID-checked; temp/test dirs and wrong networks are refused.
+  - Mechanism: `WriteDaemonInfo` (`nektar/internal/server/mcp_bridge.go:100`) writes `daemon.json` atomically (`0600`), `WriteActiveDaemonPointer` (`:131`) skips temp/isolated dirs (`NEKTAR_ISOLATED_DAEMON=1`), `detectLiveDaemonAtFile` (`:163`) rejects non-loopback URLs and stale PID mismatches (`:202`), and `verifyDaemonNetworkMatch` (`:430`) aborts on `ErrCrossNetworkArtifact` (`main` vs `testnet`).
 
 ## Silent Trade-Offs ("Why Not X?")
 
 - **Two Loopback Binaries over Single Monolithic Binary:** Compiling Markdown/FTS5/UI/hook dependencies into `nektar` would bloat the formal **Rules** trust boundary (`arch_test.go:161`). Process separation + `judgebridge` HTTP keeps `nektar` formal-only while `nektar up` hides the two-process seam completely.
 - **Windows Temp-Dir Lock Guard (`companion_autostart.go:21`):** Isolated Windows E2E tests pass `NEKTAR_NO_MEMORY=1` (or `ephemeral`) so an untracked `nektar-memory.exe` child never holds `t.TempDir()` open after test teardown.
+
+## Boundaries (In Scope vs. Out of Scope)
+
+- **Owns:** Daemon pairing/autostart, discovery files, the `judgebridge` loopback client, MCP stdio fan-in, clean shutdown.
+- **Must NOT touch:** Note storage internals (card `01`), rule evaluation (card `02`), non-loopback binding.
+- **At the wall:** If a feature needs a non-loopback listener or cross-repo storage access, stop and escalate — never bind beyond `127.0.0.1`.
 
 ## Execution Spine
 
@@ -38,7 +50,7 @@ Keep **Brain** (`nektar-memory`) and **Rules** (`nektar`) cleanly decoupled acro
 
 ## 3am Incident Runbook
 
-| Symptom | First Place to Look | Safe Mitigation |
+|Symptom|First Place to Look|Safe Mitigation|
 |---|---|---|
-| Writes in `nektar-memory` fail with `policy gate ... failed closed` | `judgebridge/client.go:478` & `nektar status` (`:18420` health) | Restart `nektar up` so `:18420` is reachable, or inspect base `Public`-zone bans in `governance` shard |
-| CLI / MCP hits wrong network (`ErrCrossNetworkArtifact`) | `~/.nektar/active-profile.json`, `active-daemon.json` & `mcp_bridge.go:430` | Pass explicit `--mainnet` / `--testnet` or restart `nektar down && nektar up` on the intended network |
+|Writes in `nektar-memory` fail with `policy gate ... failed closed`|`judgebridge/client.go:478` & `nektar status` (`:18420` health)|Restart `nektar up` so `:18420` is reachable, or inspect base `Public`-zone bans in `governance` shard|
+|CLI / MCP hits wrong network (`ErrCrossNetworkArtifact`)|`~/.nektar/active-profile.json`, `active-daemon.json` & `mcp_bridge.go:430`|Pass explicit `--mainnet` / `--testnet` or restart `nektar down && nektar up` on the intended network|

@@ -8,7 +8,7 @@ updated: 2026-12-22
 
 # Pillar 4 (Expansion, For Creators): BSV Live Oracle & Anti-Poisoning Exchange — Intent & 3am Spec Card
 
-*Optional expansion — not part of the headline wedge ([00-product-thesis.md](00-product-thesis.md) §3). Nektar's Brain and Rules work fully without a wallet.*
+*Optional expansion — not the headline wedge (`00` §3); Brain and Rules work fully without a wallet. Product terms (Live Oracle, Community Pool, `nektarr1.*` receipts): `00` §8.*
 
 ## User Story (Why You'd Care)
 
@@ -30,10 +30,22 @@ Let `Hermes`, `OpenClaw`, and developer agents safely query and monetize verifie
 
 ## Hard Invariants (Must Never Break)
 
-- **I1 — Validate Request Before Charging Sats:** `BRC105RequestValidator` (`internal/verdictstore/store.go:52`) validates query syntax before accepting `x-bsv-payment` so malformed calls aren't charged, and `MaxCallerQueryFacts = 32` (`offers.go:23, 36`) restricts caller inputs strictly to `input_*` / `req_*` / `case_*` predicates so buyers cannot inject rules into the seller's Brain.
-- **I2 — Durable Anti-Replay + Safe Idempotent Retries:** Every spent `BRC-105` `txid` is bound to `QueryHash` in SQLite (`kvUsedBRC105TxMeta`, `store.go:16, 61`): replaying the same `txid` on a *different* query returns `HTTP 409 ERR_PAYMENT_REPLAYED` with `doNotPayAgain: true`, while retrying the *exact same* query within 15 minutes returns the cached response (`maxBRC105BodyTotalBytes = 8 MiB` cap). Failed/unconfirmed/underpaid real `txid`s disclose `zeroConfAccepted`, return actionable `ERR_PAYMENT_PENDING` / `ERR_PAYMENT_UNDERPAID` (`doNotPayAgain: true`), and log into `kvBRC105PaymentExceptions` for reconciliation (`ListPaymentExceptions`).
-- **I3 — Buyer Circuit Breaker & Global Self-Verifying `OracleFraudProof` Slashing (`arXiv:2507.08844v1` §4–§5):** If a paid answer's `RulesRoot` mismatches the signed Hub offer (`ErrOfferRulesRootMismatch`, `offers.go:30`) or equivocates on `IssuerSeq` (`VerifyOracleFraudProof`, `nektar-core/core/issuer_transparency.go:123`), `RecordOracleFraudProof` (`internal/judge/hub_fraud_proofs.go:22`) and `RecordAndVerifyFraudProof` (`internal/offers/fraud_proofs.go:20`) trip the local circuit breaker (`kvTrippedOfferProviders`), revoke the provider wallet in `CommunityPoolShard`, and broadcast a self-verifying ECDSA `OracleFraudProof` to `POST /v1/offers/fraud-proofs` (`handleReportOfferFraudProof`, `nektar-core/hub/fraud_proofs.go:88`) — auto-delisting the provider's offers on the Hub and tripping other buyers' circuit breakers via pre-payment `syncHubFraudProofsForProvider` before spending 1 sat (`TestGlobalOracleFraudProofSlashesAcrossBuyers`).
-- **I4 — Multi-Payer Sybil, Fan-Out & Downgrade Poison Gate Before Promotion:** `EndorseCommunityNoteWithBSV` (`pool_quarantine.go:316`) verifies SPV payment (requiring `1,000` / `3,000` sats confirmed on Mainnet via `effectivePoolSatsFloors`, `store.go:127`) + payer identity signature (`ComputePoolEndorsementDigest`), blocks replayed endorsement `txid`s (`ErrBRC105PaymentReplayed`), duplicate spender input keys, shared parent-funding-tx fan-out Sybils (`UniqueParentTxIDs`), author self-tips (`self_tip_detected`), and TLS/auth security-downgrade poison (`contains_security_downgrade`), promoting only on a formal `PROVEN` Mangle verdict at `>= 3` independent paying wallets (`EvaluateAndPromoteCommunityNote`, `pool_quarantine.go:484`, `TestPoolRejectsSameParentTxFanOutSybilAndDowngradePoison`).
+- **I1 — Validate Request Before Charging Sats:** Malformed queries are rejected before payment, and callers can never inject rules into the seller's Brain.
+  - Mechanism: `BRC105RequestValidator` (`internal/verdictstore/store.go:52`) validates query syntax before accepting `x-bsv-payment`; `MaxCallerQueryFacts = 32` (`offers.go:23, 36`) restricts caller inputs strictly to `input_*` / `req_*` / `case_*` predicates.
+- **I2 — Durable Anti-Replay + Safe Idempotent Retries:** Every spent `txid` binds to one `QueryHash` forever; identical retries get a cached response, different queries are rejected.
+  - Mechanism: `txid -> QueryHash` binding in SQLite (`kvUsedBRC105TxMeta`, `store.go:16, 61`); replaying a `txid` on a *different* query returns `HTTP 409 ERR_PAYMENT_REPLAYED` with `doNotPayAgain: true`, retrying the *exact same* query within 15 minutes returns the cached response (`maxBRC105BodyTotalBytes = 8 MiB` cap). Failed/unconfirmed/underpaid `txid`s disclose `zeroConfAccepted`, return actionable `ERR_PAYMENT_PENDING` / `ERR_PAYMENT_UNDERPAID` (`doNotPayAgain: true`), and log into `kvBRC105PaymentExceptions` for reconciliation (`ListPaymentExceptions`).
+- **I3 — Buyer Circuit Breaker & Global Self-Verifying `OracleFraudProof` Slashing (`arXiv:2507.08844v1` §4–§5):** A proven-fraud provider is locally circuit-broken, revoked in `CommunityPoolShard`, and auto-delisted on the Hub — tripping other buyers' breakers before they spend 1 sat.
+  - Mechanism: on `RulesRoot` mismatch (`ErrOfferRulesRootMismatch`, `offers.go:30`) or `IssuerSeq` equivocation (`VerifyOracleFraudProof`, `nektar-core/core/issuer_transparency.go:123`), `RecordOracleFraudProof` (`internal/judge/hub_fraud_proofs.go:22`) and `RecordAndVerifyFraudProof` (`internal/offers/fraud_proofs.go:20`) trip `kvTrippedOfferProviders` and broadcast a self-verifying ECDSA `OracleFraudProof` to `POST /v1/offers/fraud-proofs` (`handleReportOfferFraudProof`, `nektar-core/hub/fraud_proofs.go:88`); pre-payment `syncHubFraudProofsForProvider` spreads the trip.
+  - Evidence: `TestGlobalOracleFraudProofSlashesAcrossBuyers`.
+- **I4 — Multi-Payer Sybil, Fan-Out & Downgrade Poison Gate Before Promotion:** A note promotes only on a formal `PROVEN` verdict backed by `>= 3` independent paying wallets — Sybils, replays, self-tips, and security downgrades are all blocked.
+  - Mechanism: `EndorseCommunityNoteWithBSV` (`pool_quarantine.go:316`) verifies SPV payment (`1,000`/`3,000` sats confirmed on Mainnet via `effectivePoolSatsFloors`, `store.go:127`) + payer identity signature (`ComputePoolEndorsementDigest`), blocks replayed `txid`s (`ErrBRC105PaymentReplayed`), duplicate spender input keys, shared parent-funding-tx fan-out (`UniqueParentTxIDs`), author self-tips (`self_tip_detected`), and TLS/auth security-downgrade poison (`contains_security_downgrade`); promotion runs `EvaluateAndPromoteCommunityNote` (`pool_quarantine.go:484`).
+  - Evidence: `TestPoolRejectsSameParentTxFanOutSybilAndDowngradePoison`.
+
+## Boundaries (In Scope vs. Out of Scope)
+
+- **Owns:** `x-bsv-payment` query path, pool quarantine/promotion, fraud proofs.
+- **Must NOT touch:** Wallet custody internals (`SpendGuard`-guarded) or `Locked Vault` answers (always rejected).
+- **At the wall:** Custody or `Locked Vault` changes → reject and escalate; money and the `Locked Vault` never widen here.
 
 ## Execution Spine (Live Agent-to-Agent Paid Query)
 
@@ -44,7 +56,7 @@ Let `Hermes`, `OpenClaw`, and developer agents safely query and monetize verifie
 
 ## 3am Incident Runbook
 
-| Symptom | First Place to Look | Safe Mitigation |
+|Symptom|First Place to Look|Safe Mitigation|
 |---|---|---|
-| Buyer gets `409 ERR_PAYMENT_REPLAYED` on network retry | `store.go:48` & `store_brc105.go:135` (`QueryHash` changed between retries) | Ensure client retries send byte-identical request body for the same `x-bsv-payment` `txid` |
-| External oracle tripped (`ERR_OFFER_PROVIDER_TRIPPED`) | `offers.go:22, 31` (`kvTrippedOfferProviders` in SQLite KV) | Provider rotated rulebook without republishing Hub offer; inspect mismatch before clearing breaker |
+|Buyer gets `409 ERR_PAYMENT_REPLAYED` on network retry|`store.go:48` & `store_brc105.go:135` (`QueryHash` changed between retries)|Ensure client retries send byte-identical request body for the same `x-bsv-payment` `txid`|
+|External oracle tripped (`ERR_OFFER_PROVIDER_TRIPPED`)|`offers.go:22, 31` (`kvTrippedOfferProviders` in SQLite KV)|Provider rotated rulebook without republishing Hub offer; inspect mismatch before clearing breaker|

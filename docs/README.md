@@ -6,6 +6,7 @@
 
 - [specs/00-product-thesis.md](specs/00-product-thesis.md) — Unified **Brain & Rules** thesis (+ optional creator BSV Live Oracle / Community Pool expansion) and plain-English Access Zones (`Public`, `Working Memory`, `Locked Vault`).
 - [specs/01-living-memory-and-drift.md](specs/01-living-memory-and-drift.md) · [specs/02-immune-system-and-zip-proof.md](specs/02-immune-system-and-zip-proof.md) · [specs/03-scoped-handoff-keyrings.md](specs/03-scoped-handoff-keyrings.md) · [specs/04-bsv-brain-pack-exchange.md](specs/04-bsv-brain-pack-exchange.md) (expansion, for creators)
+- [specs/05-hooks-secret-doors-and-shellcanon.md](specs/05-hooks-secret-doors-and-shellcanon.md) (enforcement hooks) · [specs/06-companion-bridge-and-daemon-lifecycle.md](specs/06-companion-bridge-and-daemon-lifecycle.md) (runtime seam) · [specs/07-sqlite-wal-anchoring-and-spendguard.md](specs/07-sqlite-wal-anchoring-and-spendguard.md) (storage seam)
 
 ## Builder & Operator Guides
 

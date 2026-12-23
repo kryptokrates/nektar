@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=15" />
+    <link rel="stylesheet" href="/site.css?v=17" />
   </head>
   <body>
     <header class="site-header solid">
@@ -37,27 +37,27 @@
 
       <p>
         Nektar is open-source, local-first software comprising the shared <strong>Agent Brain</strong> (<code>nektar-memory</code>) and the deterministic <strong>Immune System &amp; Proof Engine</strong> (<code>nektar</code>).
-        This policy explains what information is processed on <code>nektar.run</code> and when you operate local Nektar daemons or connect to LightBSV Hubs.
+        This policy explains what information is processed on <code>nektar.run</code> and when you operate local Nektar daemons or connect to public Hubs.
       </p>
 
       <h2>1. Static Website (nektar.run)</h2>
       <ul>
         <li><code>nektar.run</code> serves static documentation and install scripts without third-party advertising trackers or marketing cookies.</li>
-        <li>Receipt (<code>.receipt.json</code>) and signed archive (<code>.zip</code>) verification runs 100% locally via the offline CLI (<code>nektar verify</code> / <code>nektar-memory verify</code>) or standalone offline <code>.proof.html</code> files — zero file bytes are uploaded to any server.</li>
+        <li>Receipt (<code>.receipt.json</code>), Proof Card (<code>.proof.html</code>), and signed snapshot verification runs 100% locally via the offline CLI (<code>nektar verify</code>) — zero file bytes are uploaded to any server.</li>
         <li>Reverse-proxy access logs on <code>nektar.run</code> and <code>overlay.nektar.run</code> are configured with <code>output discard</code> by default.</li>
       </ul>
 
       <h2>2. Local-First Custodial Boundary</h2>
       <ul>
-        <li>Your Law Books, <strong>Working Memory</strong> Markdown spaces, <strong>Locked Vault</strong> (<code>&gt; [!LOCK]</code>) secrets, Git-DAG objects, <code>bsecret://</code> credential vaults, and embedded BRC-100 SQLite wallet stay on your own machine (for example under <code>~/.nektar</code> and <code>~/.nektar-memory</code>).</li>
+        <li>Your Law Books, <strong>Working Memory</strong> Markdown Spaces, <strong>Locked Vault</strong> (<code>&gt; [!LOCK]</code>) secrets, Git-DAG objects, <code>bsecret://</code> Secret Doors, and embedded BRC-100 SQLite wallet stay on your own machine (for example under <code>~/.nektar</code> and <code>~/.nektar-memory</code>).</li>
         <li>Raw private keys stay confined to <code>nektar-core/wallet</code> and allowlisted low-level signing helpers (or your local BSV Desktop signer on <code>127.0.0.1:3321</code>).</li>
         <li>Fail-closed secret guards (<code>doors harvest</code>, <code>CheckPushSecretSafety</code>, and <code>brain pre-push-check</code>) block accidental pushes to public GitHub/Gitee repositories and scan pushed blobs (including <code>log/**</code>) for unencrypted API keys.</li>
       </ul>
 
       <h2>3. Sponsored Notarization, Public Hubs &amp; BSV Anchoring</h2>
       <ul>
-        <li>When using 0-sat BRC-104 Sponsored Notarization (<code>POST /v1/notarize/root</code>), your node sends <strong>only a 32-byte SHA-256 Merkle root</strong> — zero plaintext facts, rules, or notes leave your machine.</li>
-        <li>When you anchor Merkle roots, step 2-of-2 Spend Vaults, or publish opt-in Law Book listings on the BSV blockchain, cryptographic commitments and settlement transactions are recorded permanently on a public append-only ledger.</li>
+        <li>When using free Sponsored Notarization (<code>POST /v1/notarize/root</code>), your node sends <strong>only a 32-byte SHA-256 Merkle root</strong> — zero plaintext facts, rules, or notes leave your machine.</li>
+        <li>When you anchor Merkle roots or publish opt-in Law Book listings on the BSV blockchain, cryptographic commitments and settlement transactions are recorded permanently on a public append-only ledger.</li>
       </ul>
 
       <h2>4. Contact &amp; Security Disclosures</h2>
@@ -67,7 +67,7 @@
     </main>
     <footer class="site-footer">
       <div class="footer-inner">
-        <span>nektar v1.2.4 · shared Agent Brain &amp; deterministic Immune System</span>
+        <span>nektar · one shared memory for all your AI agents</span>
         <div class="footer-links">
           <a href="/">Home</a>
           <a href="/docs">Docs</a>

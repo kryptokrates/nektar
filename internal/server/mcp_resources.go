@@ -446,7 +446,7 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call recall {space:%q, query:%q} to check if an older note should be superseded.\n2. Call remember {space:%q, zone:\"working_memory\", text:%q} (pass `supersedes` if updating an older note; wrap any secrets in `[!LOCK]...[/!LOCK]`).", sp, sum, sp, sum),
+					Text: fmt.Sprintf("1. Call recall {space:%q, query:%q} to check if an older note should be superseded.\n2. Call remember {space:%q, zone:\"working_memory\", text:%q} (pass `supersedes` if updating an older note; wrap any secrets in `> [!LOCK]` callouts or `[LOCK]...[/LOCK]`).", sp, sum, sp, sum),
 				},
 			}},
 		}, nil

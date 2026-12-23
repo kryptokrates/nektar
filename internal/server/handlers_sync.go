@@ -24,8 +24,10 @@ func (a *App) handleSyncStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 	st := a.syncWorker.Status()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":     true,
-		"status": st,
+		"ok":      true,
+		"paired":  st.Paired,
+		"running": st.Running,
+		"status":  st,
 	})
 }
 

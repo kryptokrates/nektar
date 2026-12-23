@@ -66,7 +66,10 @@ type storeCLIFlags struct {
 func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub string, f storeCLIFlags) error {
 	switch sub {
 	case "status":
-		cfgOut, _ := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
+		cfgOut, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/status", nil)
+		if err != nil {
+			cfgOut, _ = callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
+		}
 		stOut, _ := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/status", nil)
 		poolOut, _ := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/pool/submissions", nil)
 		sum := cli.BuildStoreCreatorSummary(true, cfgOut, stOut, poolOut, collectLiveUnprovableAtoms(ctx, info))
@@ -77,16 +80,10 @@ func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub st
 		return nil
 	case "config":
 		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/store/config", nil)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
+		return firstErrOrPrint(out, err)
 	case "list", "pool-list":
 		out, err := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/pool/submissions", nil)
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
+		return firstErrOrPrint(out, err)
 	case "submit", "pool-submit":
 		rawMD, err := readCLIInputFile(f.mdFile)
 		if err != nil {
@@ -95,24 +92,15 @@ func runLiveStoreSubcommand(ctx context.Context, info *server.DaemonInfo, sub st
 		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/submit", verdictstore.SubmitPoolNoteInput{
 			ID: f.id, Title: f.title, AuthorPubHex: f.authorPub, Markdown: string(rawMD),
 		})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
+		return firstErrOrPrint(out, err)
 	case "endorse", "pool-endorse":
 		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/endorse", verdictstore.EndorsePoolNoteInput{
 			SubmissionID: f.id, PayerPubHex: f.payerPub, PayerSigHex: f.payerSig, PaymentBeefHex: f.paymentBeef,
 		})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
+		return firstErrOrPrint(out, err)
 	case "evaluate", "pool-evaluate":
 		out, err := callLiveAPIWithContext(ctx, info, http.MethodPost, "/v1/pool/evaluate", map[string]string{"agentId": f.agentID, "submissionId": f.id})
-		if err != nil {
-			return err
-		}
-		return printPrettyJSON(out)
+		return firstErrOrPrint(out, err)
 	default:
 		return fmt.Errorf("unknown store subcommand %q (expected status|config|list|submit|endorse|evaluate)", sub)
 	}
@@ -123,25 +111,10 @@ func collectLiveUnprovableAtoms(ctx context.Context, info *server.DaemonInfo) []
 	if err != nil {
 		return nil
 	}
-	lbMap, _ := lbOut.(map[string]any)
-	rawShards, _ := lbMap["shards"].([]any)
 	var atoms []string
-	for _, s := range rawShards {
-		shard := strings.TrimSpace(fmt.Sprint(s))
-		if shard == "" {
-			continue
-		}
-		trOut, tErr := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/ledger/"+url.PathEscape(shard)+"/transitions", nil)
-		if tErr != nil {
-			continue
-		}
-		trMap, _ := trOut.(map[string]any)
-		trs, _ := trMap["transitions"].([]any)
-		for _, item := range trs {
-			row, _ := item.(map[string]any)
-			if strings.EqualFold(fmt.Sprint(row["verdict"]), "UNPROVABLE") {
-				atoms = append(atoms, shard+": "+fmt.Sprint(row["queryAtom"]))
-			}
+	for _, shard := range cli.ExtractShardList(lbOut) {
+		if trOut, tErr := callLiveAPIWithContext(ctx, info, http.MethodGet, "/v1/ledger/"+url.PathEscape(shard)+"/transitions", nil); tErr == nil {
+			atoms = append(atoms, cli.ExtractUnprovableAtoms(shard, trOut)...)
 		}
 	}
 	return atoms
@@ -159,24 +132,7 @@ func runOfflineStoreSubcommand(ctx context.Context, effNet, dataDir, sub string,
 	}
 	switch sub {
 	case "status":
-		var atoms []string
-		if shards, sErr := rt.mem.DB().ListShards(); sErr == nil {
-			for _, shard := range shards {
-				if trs, tErr := rt.mem.ListAdjudicationTransitions(shard); tErr == nil {
-					for _, tr := range trs {
-						if strings.EqualFold(tr.Verdict, "UNPROVABLE") {
-							atoms = append(atoms, shard+": "+tr.QueryAtom)
-						}
-					}
-				}
-			}
-		}
-		sum := cli.BuildStoreCreatorSummary(false, vs.ConfigSnapshot(), server.BuildStatus(ctx, rt.mem), vs.ListCommunityNotes(), atoms)
-		if f.asJSON {
-			return printPrettyJSON(sum)
-		}
-		fmt.Print(formatConsoleText(cli.FormatStoreCreatorStatus(sum)))
-		return nil
+		return runOfflineStoreStatus(ctx, rt, vs, f.asJSON)
 	case "config":
 		return printPrettyJSON(vs.ConfigSnapshot())
 	case "list", "pool-list":
@@ -187,25 +143,43 @@ func runOfflineStoreSubcommand(ctx context.Context, effNet, dataDir, sub string,
 			return rErr
 		}
 		res, sErr := vs.SubmitCommunityNote(ctx, verdictstore.SubmitPoolNoteInput{ID: f.id, Title: f.title, AuthorPubHex: f.authorPub, Markdown: string(rawMD)})
-		if sErr != nil {
-			return sErr
-		}
-		return printPrettyJSON(res)
+		return firstErrOrPrint(res, sErr)
 	case "endorse", "pool-endorse":
 		res, eErr := vs.EndorseCommunityNoteWithBSV(ctx, verdictstore.EndorsePoolNoteInput{SubmissionID: f.id, PayerPubHex: f.payerPub, PayerSigHex: f.payerSig, PaymentBeefHex: f.paymentBeef})
-		if eErr != nil {
-			return eErr
-		}
-		return printPrettyJSON(res)
+		return firstErrOrPrint(res, eErr)
 	case "evaluate", "pool-evaluate":
 		res, vErr := vs.EvaluateAndPromoteCommunityNote(ctx, f.agentID, f.id)
-		if vErr != nil {
-			return vErr
-		}
-		return printPrettyJSON(res)
+		return firstErrOrPrint(res, vErr)
 	default:
 		return fmt.Errorf("unknown store subcommand %q (expected status|config|list|submit|endorse|evaluate)", sub)
 	}
+}
+
+func runOfflineStoreStatus(ctx context.Context, rt *runtimeBundle, vs *verdictstore.Store, asJSON bool) error {
+	var atoms []string
+	if shards, sErr := rt.mem.DB().ListShards(); sErr == nil {
+		for _, shard := range shards {
+			trs, _ := rt.mem.ListAdjudicationTransitions(shard)
+			for _, tr := range trs {
+				if strings.EqualFold(string(tr.Verdict), "UNPROVABLE") {
+					atoms = append(atoms, shard+": "+tr.QueryAtom)
+				}
+			}
+		}
+	}
+	pols, tunOffers := rt.mem.ListPublishedOfferPolicies(), 0
+	for _, p := range pols {
+		if p.TunnelMode {
+			tunOffers++
+		}
+	}
+	wrap := map[string]any{"config": vs.ConfigSnapshot(), "settlement": vs.SettlementStats(), "tunnel": map[string]any{"offerCount": len(pols), "tunnelOfferCount": tunOffers}}
+	sum := cli.BuildStoreCreatorSummary(false, wrap, server.BuildStatus(ctx, rt.mem), vs.ListCommunityNotes(), atoms)
+	if asJSON {
+		return printPrettyJSON(sum)
+	}
+	fmt.Print(formatConsoleText(cli.FormatStoreCreatorStatus(sum)))
+	return nil
 }
 
 func runLiveLedgerInstance(ctx context.Context, info *server.DaemonInfo, shard, predsStr, outPath string) error {

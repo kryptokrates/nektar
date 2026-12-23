@@ -207,7 +207,7 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 			t.Errorf("quiet `nektar status` leaked verbose/crypto field %q:\n%s", banned, stQuiet)
 		}
 	}
-	for _, want := range []string{"nektar (this repo)", "Claude Code: last hook 2m ago", "2 blocked (24h)", "<140 ms hooks · 9 MCP tools"} {
+	for _, want := range []string{"nektar (this repo)", "Claude Code: last hook 2m ago", "2 blocked total", "budget <140 ms · 9 MCP tools"} {
 		if !strings.Contains(stQuiet, want) {
 			t.Errorf("expected quiet `nektar status` 6-line Now glance card to contain %q:\n%s", want, stQuiet)
 		}
@@ -227,7 +227,11 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 
 	creatorSum := BuildStoreCreatorSummary(
 		true,
-		map[string]any{"verdictPriceSats": 25, "communityPoolMinPayers": 3, "communityPoolMinSats": 3000},
+		map[string]any{
+			"config":     map[string]any{"verdictPriceSats": 25, "communityPoolMinPayers": 3, "communityPoolMinSats": 3000},
+			"settlement": map[string]any{"settledQueries": 14, "settledSats": 350, "exceptionsCount": 1},
+			"tunnel":     map[string]any{"offerCount": 2, "tunnelOfferCount": 1, "activeHubs": []any{"https://overlay.nektar.run"}},
+		},
 		map[string]any{"network": "main", "balanceSats": "12500", "fundAddress": "1CreatorAddr"},
 		map[string]any{"submissions": []map[string]any{{"status": "promoted"}, {"status": "quarantined"}}},
 		[]string{"tax-de: vat_exempt(\"saas_eu\")"},
@@ -237,8 +241,10 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 		"IP & Privacy Boundary (C1)",
 		"Unmet Buyer Demand — UNPROVABLE Gaps (C2)",
 		"tax-de: vat_exempt(\"saas_eu\")",
-		"Oracle Pricing, Pool & Wallet Settlement (C3)",
+		"Oracle Pricing, Earnings, Pool & Tunnel (C3)",
 		"25 sats / answer",
+		"14 settled paid quer(y/ies) · 350 sats gross",
+		"CONNECTED (1 hub stream(s) · 1/2 offer(s) tunneled)",
 		"1 promoted · 1 quarantined",
 	} {
 		if !strings.Contains(creatorText, want) {

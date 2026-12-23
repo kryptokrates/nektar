@@ -32,9 +32,7 @@ export NEKTAR_SETTLE_SPEC="broadcaster:main"
 export NEKTAR_MAX_FEE_SATS_PER_TX=2000
 export NEKTAR_MAX_SPEND_SATS_PER_DAY=10000
 
-nektar ops manifest verify -profile strict-readonly
-nektar ops manifest verify -profile judge
-nektar ops manifest verify -profile operator
+# Tool profiles (strict-readonly | judge | operator) are enforced by `nektar serve --tool-profile=<name>`.
 nektar doctor --mainnet --strict
 ```
 

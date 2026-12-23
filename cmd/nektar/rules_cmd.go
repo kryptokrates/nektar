@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kryptokrates/nektar/internal/cli"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
 	"github.com/kryptokrates/nektar/internal/render"
@@ -48,11 +49,16 @@ Flags:
 		return printBuiltinSafetyPacks(*lang, *asJSON)
 	}
 	if *showTriggers {
-		list := loadGateTriggerSummary()
+		data := loadGateTriggerFile()
 		if *asJSON {
-			return printJSON(map[string]any{"ok": true, "triggers": list})
+			return printJSON(map[string]any{
+				"ok":       true,
+				"triggers": cli.SortedGateCounters(data.Counters),
+				"byAgent":  cli.SortedGateAgentCounters(data.ByAgent),
+				"recent":   data.Recent,
+			})
 		}
-		printGateTriggerSummary(list)
+		printGateTriggerSummary(data)
 		return nil
 	}
 

@@ -153,9 +153,9 @@ nektar demo -open</pre>
           </p>
 
           <div class="callout">
-            <div class="callout-title">Free tamper-evident timestamps by default</div>
+            <div class="callout-title">$0 forever · Plain Markdown exit · Offline survival</div>
             <p>
-              Every 20 seconds, Nektar timestamps only a <strong>32-byte fingerprint</strong> via <code>overlay.nektar.run</code> and <code>overlay2.nektar.run</code> so nobody — not even a compromised agent — can quietly rewrite history. Notes and secrets never leave your machine. Pass <code>--offline</code> anytime for strict local-only mode.
+              Local <strong>Brain</strong>, <strong>Rules</strong>, offline verification, <strong>Handoff Keys</strong>, opt-in encrypted <strong>Device sync</strong>, and Hub-sponsored timestamping (32-byte anonymous fingerprint only; pass <code>--offline</code> to disable) are MIT-licensed and free forever with no account or wallet. Leave anytime with <code>nektar materialize ~/Notes -format md</code> (or <code>-format obsidian</code>) — and if <code>nektar.run</code> vanishes tomorrow, existing <code>.proof.html</code>, <code>.receipt.json</code>, and <code>.zip</code> snapshots still verify 100% offline.
             </p>
           </div>
 
@@ -264,7 +264,7 @@ nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allo
             <button type="button" class="copy-mini" data-copy="nektar gate -client hermes -mode strict">Copy</button>
           </div>
           <p>
-            If a rule check fails or a guardrail cannot be verified, the gate fails closed.
+            Protected commands and governed writes <strong>fail closed</strong> (stopping with <code>DENIED</code> / <code>UNPROVABLE</code> and naming the rule that fired rather than guessing if Nektar stops or lacks proof). Read-only memory prefetch fails open on timeout (&lt;140&nbsp;ms budget) so editing never stalls.
           </p>
 
           <h3 id="write-rules">Custom deterministic rules (3 verdicts only)</h3>

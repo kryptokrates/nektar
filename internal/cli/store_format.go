@@ -20,6 +20,12 @@ type StoreCreatorSummary struct {
 	PoolTotal           int      `json:"poolTotal"`
 	PoolPromoted        int      `json:"poolPromoted"`
 	PoolQuarantined     int      `json:"poolQuarantined"`
+	SettledQueries      uint64   `json:"settledQueries"`
+	SettledSats         uint64   `json:"settledSats"`
+	PaymentExceptions   uint64   `json:"paymentExceptions"`
+	OfferCount          uint64   `json:"offerCount"`
+	TunnelOfferCount    uint64   `json:"tunnelOfferCount"`
+	ActiveTunnelHubs    []string `json:"activeTunnelHubs,omitempty"`
 	UnprovableCount     int      `json:"unprovableCount"`
 	UnprovableSamples   []string `json:"unprovableSamples,omitempty"`
 	BalanceSats         string   `json:"balanceSats,omitempty"`
@@ -34,6 +40,25 @@ func BuildStoreCreatorSummary(running bool, cfgRaw, statusRaw, poolRaw any, unpr
 		PoolMinPayers: 3,
 	}
 	if cfgMap := toStringMap(cfgRaw); cfgMap != nil {
+		if inner := toStringMap(cfgMap["config"]); inner != nil {
+			if st := toStringMap(cfgMap["settlement"]); st != nil {
+				sum.SettledQueries = toUint64(st["settledQueries"])
+				sum.SettledSats = toUint64(st["settledSats"])
+				sum.PaymentExceptions = toUint64(st["exceptionsCount"])
+			}
+			if tun := toStringMap(cfgMap["tunnel"]); tun != nil {
+				sum.OfferCount = toUint64(tun["offerCount"])
+				sum.TunnelOfferCount = toUint64(tun["tunnelOfferCount"])
+				if rawHubs, ok := tun["activeHubs"].([]any); ok {
+					for _, h := range rawHubs {
+						if s := cleanMapString(h); s != "" {
+							sum.ActiveTunnelHubs = append(sum.ActiveTunnelHubs, s)
+						}
+					}
+				}
+			}
+			cfgMap = inner
+		}
 		sum.VerdictPriceSats = toUint64(cfgMap["verdictPriceSats"])
 		sum.FiatCheckoutEnabled, _ = cfgMap["fiatCheckoutEnabled"].(bool)
 		sum.AcceptZeroConf, _ = cfgMap["acceptZeroConf"].(bool)
@@ -106,12 +131,29 @@ func FormatStoreCreatorStatus(v StoreCreatorSummary) string {
 		b.WriteString("\n")
 	}
 
-	// C3: How many paid queries settled, how many sats did my Oracle earn, and is my Hub healthy?
-	b.WriteString("  Oracle Pricing, Pool & Wallet Settlement (C3)\n")
+	// C3: How many paid queries settled, how many sats did my Oracle earn, and are my wallet & tunnel healthy?
+	b.WriteString("  Oracle Pricing, Earnings, Pool & Tunnel (C3)\n")
 	if v.VerdictPriceSats > 0 {
 		fmt.Fprintf(&b, "    Oracle Price  : %d sats / answer (HTTP 402 BRC-105 pay-per-verdict active)\n", v.VerdictPriceSats)
 	} else {
 		b.WriteString("    Oracle Price  : per-offer pricing (0 global floor; publish offers via `nektar hub`)\n")
+	}
+	fmt.Fprintf(&b, "    Earned Total  : %d settled paid quer(y/ies) · %d sats gross", v.SettledQueries, v.SettledSats)
+	if v.PaymentExceptions > 0 {
+		fmt.Fprintf(&b, " · %d exception(s) awaiting review", v.PaymentExceptions)
+	}
+	b.WriteString("\n")
+	switch {
+	case v.TunnelOfferCount > 0 && len(v.ActiveTunnelHubs) > 0:
+		fmt.Fprintf(&b, "    Tunnel Health : CONNECTED (%d hub stream(s) · %d/%d offer(s) tunneled)\n",
+			len(v.ActiveTunnelHubs), v.TunnelOfferCount, v.OfferCount)
+	case v.TunnelOfferCount > 0:
+		fmt.Fprintf(&b, "    Tunnel Health : OFFLINE / RECONNECTING (0 active streams · %d/%d offer(s) tunneled)\n",
+			v.TunnelOfferCount, v.OfferCount)
+	case v.OfferCount > 0:
+		fmt.Fprintf(&b, "    Tunnel Health : direct HTTPS (%d published offer(s), 0 tunneled)\n", v.OfferCount)
+	default:
+		b.WriteString("    Tunnel Health : idle (no published Live Oracle offers)\n")
 	}
 	fmt.Fprintf(&b, "    Community Pool: %d submission(s) (%d promoted · %d quarantined · >=%d payers & %d sats floor)\n",
 		v.PoolTotal, v.PoolPromoted, v.PoolQuarantined, max(v.PoolMinPayers, 3), v.PoolMinSats)
@@ -201,4 +243,31 @@ func cleanMapString(v any) string {
 		return ""
 	}
 	return s
+}
+
+// ExtractShardList extracts shard names from `/v1/lawbooks` JSON responses.
+func ExtractShardList(lbOut any) []string {
+	m := toStringMap(lbOut)
+	raw, _ := m["shards"].([]any)
+	var out []string
+	for _, s := range raw {
+		if name := cleanMapString(s); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// ExtractUnprovableAtoms extracts `shard: queryAtom` entries from `/v1/ledger/{shard}/transitions` responses.
+func ExtractUnprovableAtoms(shard string, trOut any) []string {
+	m := toStringMap(trOut)
+	trs, _ := m["transitions"].([]any)
+	var out []string
+	for _, item := range trs {
+		row := toStringMap(item)
+		if strings.EqualFold(cleanMapString(row["verdict"]), "UNPROVABLE") {
+			out = append(out, shard+": "+cleanMapString(row["queryAtom"]))
+		}
+	}
+	return out
 }

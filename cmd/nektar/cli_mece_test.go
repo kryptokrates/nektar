@@ -74,9 +74,14 @@ func TestCLIHelpCoversAllCommandsAndSubcommands(t *testing.T) {
 			t.Fatalf("extended command %q must be hidden from default printUsage():\n%s", ext, usage)
 		}
 	}
-	for _, grp := range []string{"brain", "rules", "receipts", "agents", "system"} {
+	for _, grp := range []string{"brain", "rules", "system"} {
 		if !strings.Contains(usage, "\n  "+grp+" ") {
 			t.Fatalf("workspace noun group %q missing from printUsage():\n%s", grp, usage)
+		}
+	}
+	for _, retiredTabGrp := range []string{"receipts", "agents"} {
+		if strings.Contains(usage, "\n  "+retiredTabGrp+" ") {
+			t.Fatalf("demoted 6-tab group %q must stay hidden from default 3-view printUsage():\n%s", retiredTabGrp, usage)
 		}
 	}
 

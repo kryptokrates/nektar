@@ -55,6 +55,7 @@ type AdjudicateInput struct {
 	PaidTxID                  string                   `json:"-"` // server-attached BRC-105 payment txid for hash-only meter audit
 	PaidSats                  uint64                   `json:"-"` // server-attached BRC-105 paid satoshis for hash-only meter audit
 	skipILangEscalationHold   bool                     `json:"-"` // internal Check-1 re-entry bypass flag
+	selfTestNoRecord          bool                     `json:"-"` // internal pack self-test: formal verdict with zero ledger/audit/transparency writes
 	approvedEscalationID      string                   `json:"-"` // internal server-only escalation audit tag (never deserialized from JSON)
 }
 
@@ -329,7 +330,7 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 		}
 		fail := core.NewPolicyBlockedFailure("ERR_ILANG_HARD_STOP", "ilang-fv5-l0", "Blocked by iLang Survival Gate ("+effectiveILangMode+")", reason)
 		ilangFailure = &fail
-	} else if verdict == core.VerdictProven && !in.skipILangEscalationHold && ilangcore.RequiresAttendedEscalation(effectiveILangMode) {
+	} else if !in.selfTestNoRecord && verdict == core.VerdictProven && !in.skipILangEscalationHold && ilangcore.RequiresAttendedEscalation(effectiveILangMode) {
 		actorPub := strings.ToLower(strings.TrimSpace(kr.Scope.PrincipalPubHex))
 		effSMTRoot := p.pinnedSMTRoot
 		if effSMTRoot == "" {
@@ -378,6 +379,20 @@ func (s *Service) adjudicateSingleOnSnapshot(ctx context.Context, p adjSingleSna
 	if verdict == core.VerdictDenied && (derivDigest == "" || derivDigest == strings.Repeat("0", 64)) {
 		sum := sha256.Sum256([]byte("nektar:denial-digest:v1\x00" + shard + "\x00" + denialSource + "\x00" + polRoot + "\x00" + normQuery))
 		derivDigest = hex.EncodeToString(sum[:])
+	}
+
+	if in.selfTestNoRecord {
+		return &AdjudicateResult{
+			Verdict:          verdict,
+			QueryAtom:        normQuery,
+			Shard:            shard,
+			DerivationDigest: derivDigest,
+			ABoxRoot:         evalRes.ABoxIndex.TopRootHex(),
+			RulesRoot:        evalRes.RulesDAG.RootHex(),
+			PolicyRoot:       polRoot,
+			DenialSource:     denialSource,
+			TruthNote:        reasoning.TruthNote,
+		}, nil
 	}
 
 	derivedTier := computeAdjudicationDerivedTierWithSnapshot(snap, snap.FactRecords, snap.EvalRuleRecords, finalStep)

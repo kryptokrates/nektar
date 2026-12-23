@@ -402,7 +402,7 @@ func firstNonEmptyStr(vals ...string) string {
 }
 
 func emitGateDecision(harness string, allow bool, reason, receiptTok string, stdout, stderr io.Writer) error {
-	recordGateTrigger(allow, reason)
+	recordGateTrigger(harness, allow, reason, receiptTok)
 	fullReason := strings.TrimSpace(reason)
 	if receiptTok != "" {
 		fullReason = fmt.Sprintf("%s [receipt: %s]", fullReason, receiptTok)

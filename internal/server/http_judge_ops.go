@@ -16,6 +16,7 @@ import (
 	"github.com/kryptokrates/nektar/internal/verifycore"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -282,6 +283,46 @@ func (a *App) handleVerdictStoreConfig(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.verdictStore.ConfigSnapshot())
+}
+
+func (a *App) handleVerdictStoreStatus(w http.ResponseWriter, _ *http.Request) {
+	var cfg map[string]any
+	var settlement map[string]any
+	if a.verdictStore != nil {
+		cfg = a.verdictStore.ConfigSnapshot()
+		st := a.verdictStore.SettlementStats()
+		settlement = map[string]any{
+			"settledQueries":  st.SettledQueries,
+			"settledSats":     st.SettledSats,
+			"exceptionsCount": st.ExceptionsCount,
+		}
+	}
+	var offerCount, tunnelOfferCount int
+	if a.mem != nil {
+		pols := a.mem.ListPublishedOfferPolicies()
+		offerCount = len(pols)
+		for _, p := range pols {
+			if p.TunnelMode {
+				tunnelOfferCount++
+			}
+		}
+	}
+	a.tunnelMu.Lock()
+	activeHubs := make([]string, 0, len(a.offerTunnels))
+	for hubURL := range a.offerTunnels {
+		activeHubs = append(activeHubs, hubURL)
+	}
+	a.tunnelMu.Unlock()
+	sort.Strings(activeHubs)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config":     cfg,
+		"settlement": settlement,
+		"tunnel": map[string]any{
+			"offerCount":       offerCount,
+			"tunnelOfferCount": tunnelOfferCount,
+			"activeHubs":       activeHubs,
+		},
+	})
 }
 
 func (a *App) handleSealKeyRing(w http.ResponseWriter, r *http.Request) {

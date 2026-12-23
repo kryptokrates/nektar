@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -99,6 +100,7 @@ type StatusSummary struct {
 	AgentPulse   string
 	VaultSummary string
 	Blocked24h   int64
+	BlockedIs24h bool
 	RulesURL     string
 	PID          int
 	BrainDetail  string
@@ -151,9 +153,13 @@ func FormatStatusSummary(v StatusSummary, verbose bool) string {
 	if len(v.ArmedClients) > 0 {
 		blocked := ""
 		if v.Blocked24h > 0 {
-			blocked = fmt.Sprintf(" · %d blocked (24h)", v.Blocked24h)
+			unit := "blocked total"
+			if v.BlockedIs24h {
+				unit = "blocked (24h)"
+			}
+			blocked = fmt.Sprintf(" · %d %s", v.Blocked24h, unit)
 		}
-		fmt.Fprintf(&b, "  Rules   : ARMED (%s)%s · <140 ms hooks · 9 MCP tools · ≤1.8 KB\n",
+		fmt.Fprintf(&b, "  Rules   : ARMED (%s)%s · budget <140 ms · 9 MCP tools · ≤1.8 KB\n",
 			strings.Join(v.ArmedClients, ", "), blocked)
 	} else if v.Running {
 		b.WriteString("  Rules   : running (run `nektar setup` to protect your AI agents)\n")
@@ -268,6 +274,70 @@ func ProtectArgsForPack(packID, effNet, dataDir string) []string {
 		args = append(args, "--data-dir", strings.TrimSpace(dataDir))
 	}
 	return args
+}
+
+// BuildTestRuleArgs builds `nektar protect --test <input> --json ...` arguments.
+func BuildTestRuleArgs(input, space, effNet, dataDir string) []string {
+	args := []string{"protect", "--test", input, "--json"}
+	if s := strings.TrimSpace(space); s != "" {
+		args = append(args, "--shard", s)
+	}
+	if n := strings.TrimSpace(effNet); n != "" {
+		args = append(args, "--network", n)
+	}
+	if d := strings.TrimSpace(dataDir); d != "" {
+		args = append(args, "--data-dir", d)
+	}
+	return args
+}
+
+// BuildScopedSpaceArgs appends `<flagName> <space>` when space is non-empty.
+func BuildScopedSpaceArgs(base []string, flagName, space string) []string {
+	out := append([]string(nil), base...)
+	if s := strings.TrimSpace(space); s != "" {
+		out = append(out, flagName, s)
+	}
+	return out
+}
+
+// ParseArgsReordered reorders flags before positional arguments so callers can pass flags anywhere.
+func ParseArgsReordered(fs *flag.FlagSet, args []string) ([]string, error) {
+	var flagArgs, posArgs []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			posArgs = append(posArgs, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			flagArgs = append(flagArgs, a)
+			if flagTakesValue(fs, a) && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+			continue
+		}
+		posArgs = append(posArgs, a)
+	}
+	if err := fs.Parse(flagArgs); err != nil {
+		return nil, err
+	}
+	return append(posArgs, fs.Args()...), nil
+}
+
+func flagTakesValue(fs *flag.FlagSet, arg string) bool {
+	raw := strings.TrimLeft(arg, "-")
+	if raw == "h" || raw == "help" || strings.ContainsRune(raw, '=') {
+		return false
+	}
+	f := fs.Lookup(raw)
+	if f == nil {
+		return false
+	}
+	if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+		return false
+	}
+	return true
 }
 
 // AgentSummary holds one row for `nektar agents`.

@@ -76,6 +76,7 @@ func (a *App) registerRobotJudgeRoutes(mux *http.ServeMux) {
 
 	// Live Pay-Per-Answer BRC-105 Oracle Config & 3-Payer Anti-Poisoning Community Pool (zero .zip selling)
 	mux.HandleFunc("GET /v1/store/config", a.handleVerdictStoreConfig)
+	mux.Handle("GET /v1/store/status", a.withOperatorAuth(http.HandlerFunc(a.handleVerdictStoreStatus)))
 	a.registerPoolRoutes(mux)
 }
 

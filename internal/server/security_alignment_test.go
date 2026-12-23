@@ -65,12 +65,13 @@ func TestLawBookRoutesAndPoolEvaluateEnforceOperatorAuthAndCheckoutToken(t *test
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 
-	// 1. Non-operator dock token MUST receive 403 on /export, /contents, and /v1/pool/evaluate.
+	// 1. Non-operator dock token MUST receive 403 on /export, /contents, /v1/pool/evaluate, and /v1/store/status.
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/lawbook/sec/export"},
 		{http.MethodGet, "/v1/lawbook/sec/contents"},
 		{http.MethodPost, "/v1/pool/evaluate"},
 		{http.MethodGet, "/v1/clearances"},
+		{http.MethodGet, "/v1/store/status"},
 	} {
 		req, _ := http.NewRequestWithContext(ctx, tc.method, ts.URL+tc.path, bytes.NewReader([]byte(`{}`)))
 		req.Header.Set("Authorization", "Bearer "+dockTok)

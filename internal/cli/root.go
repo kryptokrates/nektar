@@ -273,7 +273,7 @@ Core Commands:
 Workspace Groups:
   brain       Brain notes, Spaces, undo, handoff, ingest & plain-Markdown exit
   rules       Plain-English Rules, 1-click safety packs, live tester & pre-tool gate
-  system      Sync, doctor, backups, OS service, hubs, store & shell completion
+  system      Sync, doctor, backups, OS service & shell completion
 
 Inside 'nektar': 1-3 views (Now · Brain · Rules) · ↑↓ select · J/K scroll · c handoff · p proof · t test · / search · Shift+Tab mode · q quit.
 Run 'nektar help --all' for the complete command reference.`)

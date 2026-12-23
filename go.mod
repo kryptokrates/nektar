@@ -9,6 +9,7 @@ require (
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
 	github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223140313-56c36b466f69
+	github.com/kryptokrates/nektar-tui v0.1.1-0.20261223174925-5d837804c2f3
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bstore v0.40.0
 	github.com/lightwebinc/overlay-bridge v0.18.2
@@ -16,6 +17,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/prometheus/common v0.73.0
 	github.com/sony/gobreaker/v2 v2.4.0
+	github.com/spf13/cobra v1.9.1
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/mod v0.43.0
 	golang.org/x/sync v0.25.0
@@ -64,7 +66,6 @@ require (
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
-	github.com/kryptokrates/nektar-tui v0.1.1-0.20261223141302-ee09920df926 // indirect
 	github.com/lightwebinc/bbox v0.7.2 // indirect
 	github.com/lightwebinc/bdns v0.4.2 // indirect
 	github.com/lightwebinc/beefcat v0.2.3 // indirect
@@ -107,7 +108,6 @@ require (
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e // indirect
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
-	github.com/spf13/cobra v1.9.1 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/transparency-dev/merkle v0.0.2 // indirect
 	github.com/tyler-smith/go-bip39 v1.1.0 // indirect

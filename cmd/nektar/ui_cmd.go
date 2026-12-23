@@ -51,6 +51,7 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 		RefreshInterval:    refresh,
 		DetectArmedClients: func() []string { return detectArmedGateClients("") },
 		LoadTriggers:       loadTUITriggers,
+		LoadGateDecisions:  loadTUIGateDecisions,
 		LoadDiscipline:     loadTUIDiscipline,
 		IsOffline:          func() bool { return isOfflineMode(resolvedDir) },
 		SetMode: func(_ context.Context, mode tui.RuleMode, arg string) (string, error) {
@@ -69,11 +70,7 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 			return "Exported & opened latest offline .proof.html Proof Card", nil
 		},
 		CopyPRProof: func(ctx context.Context, space string) (string, error) {
-			pArgs := []string{"pr", "--md"}
-			if clean := strings.TrimSpace(space); clean != "" {
-				pArgs = append(pArgs, "--space", clean)
-			}
-			out, err := runSelfCLICaptured(ctx, pArgs...)
+			out, err := runSelfCLICaptured(ctx, cli.BuildScopedSpaceArgs([]string{"pr", "--md"}, "--space", space)...)
 			if err != nil {
 				return "", err
 			}
@@ -89,21 +86,13 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 			return "Copied secret-safe handoff packet to clipboard", nil
 		},
 		CopyHandoffSpace: func(ctx context.Context, space string) (string, error) {
-			hArgs := []string{"handoff", "-copy"}
-			if clean := strings.TrimSpace(space); clean != "" {
-				hArgs = append(hArgs, "-space", clean)
-			}
-			if _, err := runSelfCLICaptured(ctx, hArgs...); err != nil {
+			if _, err := runSelfCLICaptured(ctx, cli.BuildScopedSpaceArgs([]string{"handoff", "-copy"}, "-space", space)...); err != nil {
 				return "", err
 			}
 			return "Copied secret-safe handoff packet for " + strings.TrimSpace(space), nil
 		},
 		ExportMarkdown: func(ctx context.Context, space, outDir string) (string, error) {
-			mArgs := []string{"materialize", outDir, "-format", "md"}
-			if clean := strings.TrimSpace(space); clean != "" {
-				mArgs = append(mArgs, "-space", clean)
-			}
-			if _, err := runSelfCLICaptured(ctx, mArgs...); err != nil {
+			if _, err := runSelfCLICaptured(ctx, cli.BuildScopedSpaceArgs([]string{"materialize", outDir, "-format", "md"}, "-space", space)...); err != nil {
 				return "", err
 			}
 			return "Exported plain Markdown to " + outDir, nil
@@ -135,17 +124,7 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 			return "Connected & protected detected AI agents", nil
 		},
 		TestRule: func(ctx context.Context, space, input string) (tui.RuleTestResult, error) {
-			args := []string{"protect", "--test", input, "--json"}
-			if clean := strings.TrimSpace(space); clean != "" {
-				args = append(args, "--shard", clean)
-			}
-			if effNet != "" {
-				args = append(args, "--network", effNet)
-			}
-			if strings.TrimSpace(opts.DataDir) != "" {
-				args = append(args, "--data-dir", strings.TrimSpace(opts.DataDir))
-			}
-			out, err := runSelfCLICaptured(ctx, args...)
+			out, err := runSelfCLICaptured(ctx, cli.BuildTestRuleArgs(input, space, effNet, opts.DataDir)...)
 			if parsed, ok := cli.ParseRuleTestJSON(out); ok {
 				return tui.RuleTestResult{Input: input, Space: space, Verdict: parsed.Verdict, Reason: parsed.Reason, Receipt: parsed.Receipt, ElapsedMs: parsed.ElapsedMs}, nil
 			}
@@ -177,6 +156,15 @@ func loadTUITriggers() []tui.TriggerStat {
 	out := make([]tui.TriggerStat, 0, len(raw))
 	for _, c := range raw {
 		out = append(out, tui.TriggerStat{Category: c.Category, Allowed: c.Allowed, Blocked: c.Blocked, LastAtUnix: c.LastAtUnix})
+	}
+	return out
+}
+
+func loadTUIGateDecisions() []tui.GateDecision {
+	raw := loadGateTriggerFile().Recent
+	out := make([]tui.GateDecision, 0, len(raw))
+	for _, d := range raw {
+		out = append(out, tui.GateDecision{AtUnix: d.AtUnix, Agent: d.Agent, Decision: d.Decision, Category: d.Category, RuleSpace: d.RuleSpace, ToolClass: d.ToolClass, Why: d.Why, Receipt: d.Receipt})
 	}
 	return out
 }

@@ -76,23 +76,8 @@ Flags:
 		}, false)
 	}
 
-	var shieldSum *protectSummary
-	if !*noProtect && !*dryRun {
-		shieldSum, err = executeProtect(ctx, protectOptions{
-			PackID:   "soul_baseline",
-			Shard:    defaultProtectShard,
-			Mode:     "guardrail",
-			Network:  effNet,
-			DataDir:  *dataDir,
-			Home:     resolveProtectHome(*homeFlag),
-			Targets:  pos,
-			NoDaemon: *noDaemon,
-		})
-		if err != nil {
-			return err
-		}
-	}
-
+	// Run nektar-memory setup BEFORE executeProtect so companion hook writers
+	// never clobber sibling `nektar gate` PreToolUse hooks (e.g. Antigravity hooks.json).
 	var memSetupOut map[string]any
 	compBin := findLocalMemoryCompanionBinary(selfExe)
 	if compBin != "" {
@@ -121,6 +106,23 @@ Flags:
 		cmd.Env = env
 		if raw, cErr := cmd.Output(); cErr == nil {
 			_ = json.Unmarshal(raw, &memSetupOut)
+		}
+	}
+
+	var shieldSum *protectSummary
+	if !*noProtect && !*dryRun {
+		shieldSum, err = executeProtect(ctx, protectOptions{
+			PackID:   "soul_baseline",
+			Shard:    defaultProtectShard,
+			Mode:     "guardrail",
+			Network:  effNet,
+			DataDir:  *dataDir,
+			Home:     resolveProtectHome(*homeFlag),
+			Targets:  pos,
+			NoDaemon: *noDaemon,
+		})
+		if err != nil {
+			return err
 		}
 	}
 

@@ -133,6 +133,11 @@ func TestBRC105MainnetZeroConfPolicyAndPaymentExceptions(t *testing.T) {
 	if err := json.Unmarshal(recUnder.Body.Bytes(), &underBody); err != nil {
 		t.Fatalf("decode underpaid 402 body: %v", err)
 	}
+	vsStrictPrice.finalizeBRC105Claim("tx-settled-1", "qh-1", 100, http.StatusOK)
+	stats := vsStrictPrice.SettlementStats()
+	if stats.SettledQueries != 1 || stats.SettledSats != 100 {
+		t.Fatalf("expected SettlementStats={1, 100}, got %+v", stats)
+	}
 	if recUnder.Code != http.StatusPaymentRequired || underBody["doNotPayAgain"] != true || underBody["txid"] == "" {
 		t.Fatalf("expected 402 with doNotPayAgain=true and txid, got code=%d body=%+v", recUnder.Code, underBody)
 	}

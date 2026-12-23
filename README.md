@@ -3,8 +3,7 @@
 **One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.**
 
 Runs locally as a ~22 MB background daemon across **Claude Code, Cursor, Codex, Gemini**, zero-plugin **Obsidian**, and 24/7 assistants (**Hermes, OpenClaw**) — wired in via **MCP and pre-tool-call hooks**, so it never proxies your LLM API traffic.  
-No cloud database. No account. No wallet required to start.  
-*For creators (advanced, optional):* share or earn from specialist memory via a poison-proof BSV exchange — see Pillar 4 below.
+Free & MIT-licensed forever in local mode. No cloud database. No account. No wallet required.
 
 <p align="center">
   <a href="https://nektar.run"><strong>nektar.run</strong></a> &middot;
@@ -98,11 +97,12 @@ You rarely need to touch the terminal once `nektar setup` is done. When you do, 
 
 ---
 
-## Privacy & Honesty Promise
+## Privacy, Cost, Exit & Failure Guarantee
 
 > [!IMPORTANT]
-> - **Your data stays on your device:** **Working Memory** and **Locked Vault** passages stay encrypted locally on your machine. Wrap any sensitive paragraph in `> [!LOCK]` to keep it out of search, chat bots, and exports.
-> - **No account or wallet needed to start:** Free background timestamping sends only a tiny 32-byte anonymous fingerprint (never your text or code). Pass `--offline` anytime for strict local-only mode.
+> - **Your data stays on your device:** **Working Memory** and **Locked Vault** passages stay encrypted locally on your machine. Wrap any sensitive paragraph in `> [!LOCK]` to keep it out of search, chat bots, and exports. Forgotten inline API keys are auto-swapped into **Secret Doors** (`{{NAME}}`).
+> - **\$0 forever & zero lock-in:** Local **Brain**, **Rules**, offline proofs, **Handoff Keys**, opt-in **Device sync**, and Hub-sponsored timestamping (a 32-byte anonymous fingerprint, disabled with `--offline`) need zero account, zero subscription, and zero wallet. Leave anytime with `nektar materialize ~/Notes -format md` (or `-format obsidian`) — and if `nektar.run` disappears tomorrow, every `.proof.html`, `.receipt.json`, and `.zip` snapshot still verifies 100% offline.
+> - **Fail-safe on both sides:** Protected commands and governed writes **fail closed** (`DENIED` / `UNPROVABLE` — never guess when Nektar stops or lacks proof), while read-only memory prefetch fails open on timeout (`<140 ms` budget) so typing never freezes.
 > - **What a Proof Card or `.zip` proves (and doesn't):** Proofs verify that records, steps, and rules were **saved, executed in order, consistent, and not altered afterward** — never that a human claim is objectively true in the real world. Nektar uses cryptographic selective disclosure, not ZK-SNARKs.
 
 ---

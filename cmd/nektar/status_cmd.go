@@ -32,44 +32,8 @@ func openMemoryNode(ctx context.Context, netName, dataDir string) (*judge.Servic
 	return rt.mem, rt.closeFn, nil
 }
 
-// parseMemoryArgs reorders flags before positional arguments so callers can pass flags anywhere.
 func parseMemoryArgs(fs *flag.FlagSet, args []string) ([]string, error) {
-	var flagArgs, posArgs []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			posArgs = append(posArgs, args[i+1:]...)
-			break
-		}
-		if strings.HasPrefix(a, "-") && len(a) > 1 {
-			flagArgs = append(flagArgs, a)
-			if flagTakesValue(fs, a) && i+1 < len(args) {
-				i++
-				flagArgs = append(flagArgs, args[i])
-			}
-			continue
-		}
-		posArgs = append(posArgs, a)
-	}
-	if err := fs.Parse(flagArgs); err != nil {
-		return nil, err
-	}
-	return append(posArgs, fs.Args()...), nil
-}
-
-func flagTakesValue(fs *flag.FlagSet, arg string) bool {
-	raw := strings.TrimLeft(arg, "-")
-	if raw == "h" || raw == "help" || strings.ContainsRune(raw, '=') {
-		return false
-	}
-	f := fs.Lookup(raw)
-	if f == nil {
-		return false
-	}
-	if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
-		return false
-	}
-	return true
+	return cli.ParseArgsReordered(fs, args)
 }
 
 func cmdStatus(args []string) error {
@@ -152,13 +116,16 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 		return
 	}
 	netStr := fmt.Sprintf("%v", m["network"])
-	brainDetail, agentPulse := "", ""
+	brainDetail, agentPulse, vaultSummary := "", "", ""
 	if netStr != "" && netStr != "memory" {
 		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-		if hRow, _, okH := fetchCompanionHygieneCheck(ctx, netStr); okH {
-			brainDetail = fmt.Sprintf("%v", hRow["detail"])
+		if hs, okH := fetchCompanionHygieneSummary(ctx, netStr); okH {
+			brainDetail = fmt.Sprintf("%d space(s) · Public=%d · Working Memory=%d · drifted=%d", hs.SpacesCount, hs.PublicNotes, hs.WorkingMemoryNotes, hs.DriftedNotes)
+			vaultSummary = fmt.Sprintf("%d [!LOCK] block(s) hidden · Glass Wall audit=%d", hs.LockedVaultNotes, hs.VaultAuditEvents)
 		} else if probeCompanionHealth(ctx, "http://"+companionAddrForNetwork(netStr)) {
 			brainDetail = "running"
+		} else {
+			vaultSummary = "unknown (Brain stopped)"
 		}
 		if aRow, _, okA := fetchCompanionAgentCheck(ctx, netStr); okA {
 			agentPulse = fmt.Sprintf("%v", aRow["detail"])
@@ -173,10 +140,7 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 	case disc.RequireVerify || disc.TDD:
 		mode = "Strict"
 	}
-	var blocked24h int64
-	for _, c := range loadGateTriggerSummary() {
-		blocked24h += c.Blocked
-	}
+	blocked24h, is24h := cli.CountGateBlockedSince(loadGateTriggerFile(), time.Now().Add(-24*time.Hour).Unix())
 	cwd, _ := os.Getwd()
 	resolvedDir := resolveMemoryDataDir(dataDirFlag, netStr)
 	sum := cli.StatusSummary{
@@ -186,7 +150,9 @@ func printStatusHuman(daemon *server.DaemonInfo, raw any, dataDirFlag string, ve
 		Mode:         mode,
 		Space:        cli.RepoSpaceSlug(cwd),
 		AgentPulse:   agentPulse,
+		VaultSummary: vaultSummary,
 		Blocked24h:   blocked24h,
+		BlockedIs24h: is24h,
 		BrainDetail:  brainDetail,
 		ArmedClients: detectArmedGateClients(""),
 		IdentityPub:  fmt.Sprintf("%v", m["identityPub"]),

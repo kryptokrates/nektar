@@ -200,6 +200,36 @@ func New(mem *judge.Service, cfg Config) (*Store, error) {
 	}, nil
 }
 
+// SettlementSummary reports durable settled BRC-105 oracle queries and earned satoshis
+// for operator-only `nektar store status` reporting (never exposed on unauthenticated config endpoints).
+type SettlementSummary struct {
+	SettledQueries  int    `json:"settledQueries"`
+	SettledSats     uint64 `json:"settledSats"`
+	ExceptionsCount int    `json:"exceptionsCount"`
+}
+
+// SettlementStats aggregates fulfilled BRC-105 oracle queries and payment exceptions from SQLite.
+func (s *Store) SettlementStats() SettlementSummary {
+	if s == nil || s.mem == nil || s.mem.DB() == nil {
+		return SettlementSummary{}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var meta map[string]brc105UsedTxMeta
+	_, _ = s.mem.DB().GetJSON(kvUsedBRC105TxMeta, &meta)
+	var out SettlementSummary
+	for _, rec := range meta {
+		if strings.EqualFold(strings.TrimSpace(rec.Status), "fulfilled") || rec.Status == "" {
+			out.SettledQueries++
+			out.SettledSats += rec.PaidSats
+		}
+	}
+	var ex []BRC105PaymentException
+	_, _ = s.mem.DB().GetJSON(kvBRC105PaymentExceptions, &ex)
+	out.ExceptionsCount = len(ex)
+	return out
+}
+
 // ConfigSnapshot returns the active BRC-105 live-oracle and anti-poisoning pool configuration (without exposing HMAC secret).
 func (s *Store) ConfigSnapshot() map[string]any {
 	minEndorse, minSettled := s.effectivePoolSatsFloors()

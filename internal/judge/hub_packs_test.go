@@ -42,6 +42,12 @@ func TestApplyParameterizedPackAll5DefaultsPassBuiltInSelfTests(t *testing.T) {
 		if len(res.ExplainedRules) < 2 {
 			t.Fatalf("pack %s missing plain-language rule explanations", tc.packID)
 		}
+		if trs, lErr := svc.ListAdjudicationTransitions("tpl-" + tc.packID); lErr != nil || len(trs) != 0 {
+			t.Fatalf("pack %s self-tests polluted live transition ledger: len=%d err=%v", tc.packID, len(trs), lErr)
+		}
+		if recs := svc.ListPaidMeterAuditRecords(); len(recs) != 0 {
+			t.Fatalf("pack %s self-tests polluted paid meter audit: len=%d", tc.packID, len(recs))
+		}
 	}
 }
 

@@ -149,38 +149,10 @@ type companionHygieneSummary struct {
 }
 
 func fetchCompanionHygieneCheck(ctx context.Context, netName string) (map[string]any, string, bool) {
-	if core.NormalizeNetwork(netName) == "memory" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_MEMORY")) == "1" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_COMPANION")) == "1" {
+	s, ok := fetchCompanionHygieneSummary(ctx, netName)
+	if !ok {
 		return nil, "", false
 	}
-	baseURL := "http://" + companionAddrForNetwork(netName)
-	if !core.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
-		return nil, "", false
-	}
-	pCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(pCtx, http.MethodGet, baseURL+"/v1/hygiene/summary", nil)
-	if err != nil {
-		return nil, "", false
-	}
-	if tok := readCompanionBearerToken(netName); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	hc := &http.Client{Timeout: 800 * time.Millisecond}
-	resp, err := hc.Do(req) //nolint:gosec // verified loopback URL above
-	if err != nil {
-		return nil, "", false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, "", false
-	}
-	var wrap struct {
-		Summary companionHygieneSummary `json:"summary"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&wrap); err != nil {
-		return nil, "", false
-	}
-	s := wrap.Summary
 	status := "green"
 	var action string
 	detail := fmt.Sprintf("%d space(s) · Public=%d · Working Memory=%d · Locked Vault=%d · superseded=%d · drifted=%d · Glass Wall audit=%d",
@@ -190,11 +162,41 @@ func fetchCompanionHygieneCheck(ctx context.Context, netName string) (map[string
 		detail += fmt.Sprintf(" · conflicts=%s", strings.Join(s.ConflictBranches, ", "))
 		action = fmt.Sprintf("Review quarantined multi-device sync branch (%s) via `nektar-memory repo branches`.", s.ConflictBranches[0])
 	}
-	return map[string]any{
-		"name":   "memory_hygiene",
-		"status": status,
-		"detail": detail,
-	}, action, true
+	return map[string]any{"name": "memory_hygiene", "status": status, "detail": detail}, action, true
+}
+
+func fetchCompanionHygieneSummary(ctx context.Context, netName string) (companionHygieneSummary, bool) {
+	if core.NormalizeNetwork(netName) == "memory" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_MEMORY")) == "1" || strings.TrimSpace(readEnvOrEmpty("NEKTAR_NO_COMPANION")) == "1" {
+		return companionHygieneSummary{}, false
+	}
+	baseURL := "http://" + companionAddrForNetwork(netName)
+	if !core.IsLoopbackEndpointURL(baseURL) || !probeCompanionHealth(ctx, baseURL) {
+		return companionHygieneSummary{}, false
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(pCtx, http.MethodGet, baseURL+"/v1/hygiene/summary", nil)
+	if err != nil {
+		return companionHygieneSummary{}, false
+	}
+	if tok := readCompanionBearerToken(netName); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := (&http.Client{Timeout: 800 * time.Millisecond}).Do(req) //nolint:gosec // verified loopback URL above
+	if err != nil {
+		return companionHygieneSummary{}, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return companionHygieneSummary{}, false
+	}
+	var wrap struct {
+		Summary companionHygieneSummary `json:"summary"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256<<10)).Decode(&wrap); err != nil {
+		return companionHygieneSummary{}, false
+	}
+	return wrap.Summary, true
 }
 
 func appendDoctorRowAndAction(m map[string]any, row map[string]any, action string) {

@@ -159,6 +159,7 @@ func (s *Service) ApplyParameterizedPack(ctx context.Context, in ApplyPackInput)
 				Shard:                sh,
 				QueryAtom:            tc.QueryAtom,
 				ProhibitionQueryAtom: tc.ProhibitionQueryAtom,
+				selfTestNoRecord:     true,
 			})
 			oc := PackSelfTestOutcome{
 				Label:     tc.Label,

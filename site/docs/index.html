@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Help &amp; Docs · nektar</title>
-    <meta name="description" content="Plain-English guide and command reference for Nektar: one shared Agent Brain (nektar-memory), hard Immune System (nektar), Scoped Handoff Keys, and an optional BSV creator exchange." />
+    <title>Docs · nektar</title>
+    <meta name="description" content="Plain-English guide, unified 9-tool MCP reference, and CLI manual for Nektar: one shared memory for all your AI agents — that can't be poisoned and never leaks your secrets." />
     <meta name="theme-color" content="#161312" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="nektar" />
     <meta property="og:url" content="https://nektar.run/docs" />
-    <meta property="og:title" content="Help &amp; Docs · nektar" />
-    <meta property="og:description" content="One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Setup, commands, and guides." />
+    <meta property="og:title" content="Docs · nektar" />
+    <meta property="og:description" content="One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets. Quickstart, 9-tool MCP spec, and CLI reference." />
     <meta property="og:image" content="https://nektar.run/og-card.jpg?v=3" />
     <link rel="canonical" href="https://nektar.run/docs" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg?v=2" />
@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/site.css?v=15" />
+    <link rel="stylesheet" href="/site.css?v=16" />
   </head>
   <body>
     <header class="site-header solid">
@@ -44,7 +44,7 @@
 
     <div class="docs-frame">
       <!-- Left Navigation Sidebar -->
-      <aside class="docs-rail" aria-label="Help topics">
+      <aside class="docs-rail" aria-label="Docs topics">
         <div class="docs-search-wrap">
           <input type="search" class="docs-search" id="cmd-search" placeholder="Search docs..." aria-label="Search documentation" />
           <span class="docs-kbd">Ctrl K</span>
@@ -55,50 +55,42 @@
             <div class="rail-group-title">Start</div>
             <div class="rail-links">
               <a href="#start">Install in 60 seconds</a>
-              <a href="#hermes">Connect your agents</a>
+              <a href="#agents">Connect your agents</a>
             </div>
           </div>
 
           <div class="rail-group">
-            <div class="rail-group-title">Shared memory</div>
+            <div class="rail-group-title">Core promises</div>
             <div class="rail-links">
-              <a href="#fragments">Save and recall notes</a>
-              <a href="#obsidian">Use with Obsidian</a>
-              <a href="#device-sync">Sync your machines</a>
+              <a href="#memory">Shared memory</a>
+              <a href="#obsidian">Obsidian &amp; folders</a>
+              <a href="#immune">Can't be poisoned</a>
+              <a href="#secrets">Never leaks secrets</a>
+              <a href="#verify-offline">Offline verification</a>
             </div>
           </div>
 
           <div class="rail-group">
-            <div class="rail-group-title">Can't be poisoned</div>
+            <div class="rail-group-title">MCP (9 tools)</div>
             <div class="rail-links">
-              <a href="#judge">Turn on protection</a>
-              <a href="#gates">Block risky tool calls</a>
-              <a href="#write-rules">Write custom rules</a>
+              <a href="#mcp-tools">Unified 9-tool reference</a>
+              <a href="#mcp-resources">Resources &amp; prompts</a>
+              <a href="#mcp-security">Docked permissions</a>
             </div>
           </div>
 
           <div class="rail-group">
-            <div class="rail-group-title">Never leaks</div>
+            <div class="rail-group-title">Share &amp; sync</div>
             <div class="rail-links">
-              <a href="#brain">Lock secrets</a>
-              <a href="#secret-doors">Secret doors and Git sync</a>
-              <a href="#verify-offline">Verify offline</a>
-            </div>
-          </div>
-
-          <div class="rail-group">
-            <div class="rail-group-title">Share</div>
-            <div class="rail-links">
-              <a href="#share">Handoff Keys</a>
-              <a href="#creators">For creators (BSV)</a>
+              <a href="#share">Handoff Keys &amp; sync</a>
+              <a href="#creators">Optional BSV exchange</a>
             </div>
           </div>
 
           <div class="rail-group">
             <div class="rail-group-title">Reference</div>
             <div class="rail-links">
-              <a href="#commands">Command reference</a>
-              <a href="#mcp-tools">MCP tools</a>
+              <a href="#commands">CLI commands</a>
               <a href="#rest-api">Local HTTP API</a>
               <a href="#hub-operators">Host a Hub</a>
               <a href="#glossary">Glossary</a>
@@ -107,28 +99,41 @@
         </div>
       </aside>
 
-      <!-- Center Help Article Sheet -->
+      <!-- Main Docs Article -->
       <main class="docs-main">
         <div class="docs-mob-bar">
-          <input type="search" class="docs-search" id="cmd-search-mob" placeholder="Search guides or commands..." aria-label="Search documentation" />
+          <input type="search" class="docs-search" id="cmd-search-mob" placeholder="Search guides, MCP tools, or commands..." aria-label="Search documentation" />
         </div>
 
-        <h1>Nektar Help</h1>
+        <h1>Nektar Docs</h1>
         <p>
-          <strong>One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.</strong> Nektar runs locally underneath Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian: every agent reads the same drift-checked notes, rules outside the AI block poisoned writes, and <code>[!LOCK]</code> secrets stay in your Locked Vault.
-        </p>
-        <p>
-          Everything runs on your machine. There is no web dashboard, no cloud database, and no wallet setup required to start.
+          <strong>One shared memory for all your AI agents — that can't be poisoned and never leaks your secrets.</strong> Local-first underneath Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian. No cloud database, no account, and zero wallet setup to start.
         </p>
 
-        <!-- Start -->
-        <section class="docs-sec" id="start" data-roles="brain,ai,operator,infra">
-          <h2>Get started</h2>
+        <div class="docs-pillars" aria-label="Three core guarantees">
+          <a class="docs-pillar" href="#memory">
+            <div class="docs-pillar-kicker">01 · Shared Brain</div>
+            <div class="docs-pillar-title">One memory</div>
+            <div class="docs-pillar-desc">Every agent reads the same Git-versioned notes with &lt;2 ms live code-drift checks.</div>
+          </a>
+          <a class="docs-pillar" href="#immune">
+            <div class="docs-pillar-kicker">02 · Immune System</div>
+            <div class="docs-pillar-title">Can't be poisoned</div>
+            <div class="docs-pillar-desc">Deterministic rules outside the AI return strictly <code>PROVEN</code>, <code>DENIED</code>, or <code>UNPROVABLE</code>.</div>
+          </a>
+          <a class="docs-pillar" href="#secrets">
+            <div class="docs-pillar-kicker">03 · Access Zones</div>
+            <div class="docs-pillar-title">Never leaks</div>
+            <div class="docs-pillar-desc"><code>Public</code>, <code>Working Memory</code>, and <code>Locked Vault</code> isolate <code>[!LOCK]</code> secrets and API keys.</div>
+          </a>
+        </div>
+
+        <!-- 1. Start -->
+        <section class="docs-sec" id="start">
+          <h2>Install in 60 seconds</h2>
           <p>
-            Install, connect your agents, and see all three promises work in about a minute.
+            Install one CLI, wire every detected agent on your machine, and watch all three promises run live.
           </p>
-
-          <h3 id="install">Install and try it in 60 seconds</h3>
           <div class="docs-code">
             <pre class="mono"># macOS and Linux
 curl -fsSL https://nektar.run/install.sh | sh
@@ -136,126 +141,95 @@ curl -fsSL https://nektar.run/install.sh | sh
 # Windows PowerShell
 irm https://nektar.run/install.ps1 | iex
 
-# Connect every detected agent and turn on protection
+# Start local engines (:18420 + :18422), connect agents, arm safety shield
 nektar setup
 
-# Watch two agents share a fix and a force-push get blocked
+# 60-second demo: Agent A saves a fix -> Agent B reuses it -> force-push blocked
 nektar demo -open</pre>
             <button type="button" class="copy-mini" data-copy="curl -fsSL https://nektar.run/install.sh | sh">Copy</button>
           </div>
           <p>
-            Run <code>nektar</code> anytime to see connected agents, saved fixes, and active rules. Run <code>nektar rules</code> to read your protection rules in plain English.
+            Run <code>nektar</code> anytime for a quick status view, or <code>nektar rules</code> to read active protections in plain English.
           </p>
 
           <div class="callout">
-            <div class="callout-title">Tamper-evident by default (free)</div>
+            <div class="callout-title">Free tamper-evident timestamps by default</div>
             <p>
-              Every 20 seconds, Nektar creates a 32-byte fingerprint of your latest changes and timestamps it for free via <code>overlay.nektar.run</code> and <code>overlay2.nektar.run</code>, so nobody, including a compromised agent, can quietly rewrite history later. Your notes and rules never leave your computer and you need no wallet. Pass <code>--offline</code> or <code>-memory-net</code> anytime for local-only mode.
+              Every 20 seconds, Nektar timestamps only a <strong>32-byte fingerprint</strong> via <code>overlay.nektar.run</code> and <code>overlay2.nektar.run</code> so nobody — not even a compromised agent — can quietly rewrite history. Notes and secrets never leave your machine. Pass <code>--offline</code> or <code>--memory-net</code> anytime for local-only mode.
             </p>
           </div>
 
           <details class="docs-details">
-            <summary>How it works: two small local engines</summary>
+            <summary>How it fits together: two tiny headless daemons (~22 MB RAM)</summary>
             <ul>
-              <li><strong>Memory (<code>nektar-memory</code>, <code>:18422</code>)</strong> captures verified fixes, discards failed dead-ends, checks live code drift in &lt;2 ms, moves <code>&gt; [!LOCK]</code> secrets into your <strong>Locked Vault</strong>, imports and rebuilds any folder (<code>.md</code>, <code>.txt</code>, <code>llms.txt</code>, Obsidian), and exports self-verifying <code>.proof.html</code> Proof Cards.</li>
-              <li><strong>Immune System (<code>nektar</code>, <code>:18420</code>)</strong> protects <code>soul.md</code> / <code>MEMORY.md</code> from prompt injection, blocks risky commands outside the AI, verifies receipts and <code>.zip</code> archives offline, and issues Handoff Keys.</li>
+              <li><strong>Shared Brain (<code>nektar-memory</code>, <code>:18422</code>):</strong> Encrypted Git-versioned notes, &lt;5 ms search, &lt;2 ms code-drift checks, <code>[!LOCK]</code> isolation, Secret Doors, Proof Cards, and 6 MCP tools.</li>
+              <li><strong>Immune System (<code>nektar</code>, <code>:18420</code>):</strong> Zero-LLM rule engine, pre-tool Safety Shield, boot-shield locks, scoped Handoff Keys, offline verifier, and 3 MCP tools.</li>
             </ul>
-            <p>Both sit behind one command (<code>nektar</code>), separated so casual chat notes can never overwrite your safety rules.</p>
+            <p><code>nektar mcp</code> merges both into one clean <strong>9-tool</strong> MCP server over stdio. Keeping storage and rules in separate processes stops untrusted chat notes from ever modifying your safety rules.</p>
           </details>
         </section>
 
-        <section class="docs-sec" id="hermes" data-roles="brain,operator">
+        <!-- 2. Connect agents -->
+        <section class="docs-sec" id="agents">
           <h2>Connect your agents</h2>
           <p>
-            One command wires every detected coding agent. Hermes gets a one-line plugin.
+            Nektar plugs into agents via local MCP and pre-tool hooks — never an LLM API traffic proxy.
           </p>
 
-          <h3 id="coding-agents">Claude Code, Cursor, Codex, Gemini, or OpenClaw</h3>
-          <p>
-            Wire all detected coding agents, start the silent background services (<code>:18420</code> + <code>:18422</code>), and arm the baseline pre-tool Safety Shield in a single command:
-          </p>
+          <h3 id="coding-agents">Claude Code, Cursor, Codex, Gemini, and OpenClaw</h3>
           <div class="docs-code">
             <pre class="mono">nektar setup</pre>
             <button type="button" class="copy-mini" data-copy="nektar setup">Copy</button>
           </div>
           <p>
-            Editor hooks finish in under 20 milliseconds, start the background service automatically on reboot, and turn completed tasks (file edits + passing tests, fixed checks, or multi-source research) into reusable memories without manual “please save” prompts.
+            Hooks finish in under 20 ms, start the background daemons on reboot, arm baseline safety rules, and automatically capture verified work (file edits + passing tests) into shared memory with a 5-minute undo window (<code>nektar undo</code>).
           </p>
 
-          <h3 id="hermes-agent">Hermes Agent</h3>
+          <h3 id="hermes-agent">Hermes Agent (1-line plugin)</h3>
           <div class="docs-code">
             <pre class="mono">hermes plugins install kryptokrates/nektar-hermes --enable</pre>
             <button type="button" class="copy-mini" data-copy="hermes plugins install kryptokrates/nektar-hermes --enable">Copy</button>
           </div>
           <p>
-            Hermes stores notes locally in Git, hides accidental secrets, preserves active task progress across context resets, and keeps background subagents read-only.
+            Wires the exact same 3 Immune System tools (<code>nektar_rules</code>, <code>nektar_adjudicate</code>, <code>nektar_verify</code>) plus outbound fake-receipt blocking, human approval on any spend/chain action, and read-only subagents. Inside Hermes, run <code>/nektar connect</code>.
           </p>
         </section>
 
-        <!-- Shared memory -->
-        <section class="docs-sec" id="fragments" data-roles="brain">
-          <h2>Save and recall notes</h2>
+        <!-- 3. Shared memory -->
+        <section class="docs-sec" id="memory">
+          <h2>Shared memory</h2>
           <p>
-            Encrypted local fragments are the single source of truth, with no app lock-in and no background file watchers. Every agent reads and writes the same memory, and each recalled note is checked against your live files first.
+            Encrypted local fragments are the single source of truth. Every recall checks cited source files in &lt;2 ms so stale notes are flagged before your agent repeats an outdated fix.
           </p>
 
-          <h3 id="link-sessions">Automatic memories and recall</h3>
-          <p>
-            Once wired via <code>nektar setup</code>, completed agent tasks (research reads, file edits, test results, and verified outcomes, scrubbed of secrets) become reusable memories automatically, with a 5-minute undo window before timestamping. Connect ideas with Markdown links, <code>[[Note Name]]</code>, and <code>#tags</code>.
-          </p>
+          <h3 id="recall-and-share">Search, review, undo, and share</h3>
           <div class="docs-code">
-            <pre class="mono">nektar-memory ask "how did we fix the webhook retry bug"
-nektar-memory recent
-nektar-memory share -preview
-nektar-memory share -out fix.proof.html</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory ask &quot;how did we fix the webhook retry bug&quot;">Copy</button>
+            <pre class="mono">nektar ask "how did we fix the webhook retry bug"
+nektar undo -list
+nektar proof
+nektar share -preview
+nektar share -out fix.proof.html</pre>
+            <button type="button" class="copy-mini" data-copy="nektar ask &quot;how did we fix the webhook retry bug&quot;">Copy</button>
           </div>
           <p>
-            Before anything leaves your machine, <code>nektar-memory share</code> shows a clear <strong>Shared vs. Private</strong> preview, moves detected API keys into encrypted Secret Doors, strips local home paths, and keeps <code>&gt; [!LOCK]</code> blocks encrypted on your device.
-          </p>
-
-          <h3 id="import">Import an existing folder</h3>
-          <p>
-            Point <code>nektar-memory ingest</code> at any folder (Markdown, plain text, HTML, PDF, images, or Office docs). It tracks Git history and encrypts any private blocks marked with <code>&gt; [!LOCK]</code> or <code>[LOCK]...[/LOCK]</code>.
-          </p>
-          <div class="docs-code">
-            <pre class="mono">nektar-memory ingest ~/Notes/MyProject</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory ingest ~/Notes/MyProject">Copy</button>
-          </div>
-          <p>
-            Rebuild a read-only folder anytime with <code>nektar materialize ~/Notes/Export -format md</code> (or <code>obsidian</code>, <code>auto</code>, <code>txt</code>, <code>llms-txt</code>; pass <code>-unseal</code> locally to decrypt locked blocks onto disk).
+            <code>share -preview</code> shows a clear <strong>Shared vs. Private</strong> diff before anything leaves your laptop, strips local home paths, swaps API keys into Secret Doors, and leaves <code>&gt; [!LOCK]</code> blocks encrypted on disk.
           </p>
 
           <h3 id="consolidate">Clean up duplicates and broken links</h3>
-          <p>
-            Run <code>brain consolidate</code> to spot near-duplicate notes, conflicting values, and broken links locally with zero LLM calls:
-          </p>
           <div class="docs-code">
             <pre class="mono">nektar-memory brain consolidate -dir ~/Notes/MyProject</pre>
             <button type="button" class="copy-mini" data-copy="nektar-memory brain consolidate -dir ~/Notes/MyProject">Copy</button>
           </div>
-
-          <h3 id="device-sync">Sync between your own machines (optional)</h3>
           <p>
-            Pair a second laptop to share your rules, facts, and note summaries (for full encrypted Markdown vaults, use <code>nektar-memory remote-install</code> + <code>git push nektar main</code>). Sync is end-to-end encrypted, costs nothing, and stays off until you pair. Hubs only ever relay ciphertext.
+            Spots near-duplicate notes, contradictions, and broken <code>[[wikilinks]]</code> locally with zero LLM calls.
           </p>
-          <div class="docs-code">
-            <pre class="mono"># on the first machine
-nektar sync pair
-
-# on the second machine
-nektar sync join &lt;token&gt;</pre>
-            <button type="button" class="copy-mini" data-copy="nektar sync pair">Copy</button>
-          </div>
         </section>
 
-        <section class="docs-sec" id="obsidian" data-roles="brain">
-          <h2>Use with Obsidian (zero plugins required)</h2>
+        <!-- 4. Obsidian & folders -->
+        <section class="docs-sec" id="obsidian">
+          <h2>Obsidian &amp; folders (zero plugins)</h2>
           <p>
-            Nektar works with any Obsidian vault out of the box with <strong>zero plugins and zero vendor lock-in</strong>. Encrypted local fragments stay the single source of truth; Obsidian simply reads the rebuilt Markdown files.
-          </p>
-          <p>
-            Import an existing vault (any <code>&gt; [!LOCK]</code> callouts stay in your <strong>Locked Vault</strong>) and rebuild a clean Obsidian view preserving <code>[[wikilinks]]</code>, <code>#tags</code>, safe <code>&gt; [!LOCKED]</code> placeholders, and a read-only <code>_nektar/ACTIVE_RULES.md</code> summary:
+            Point Nektar at any folder or Obsidian vault (Markdown, text, HTML, PDF, Office docs, images). Fragments stay authoritative; folders are rebuilt on demand with zero background file watchers and zero vendor plugins.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar ingest ~/Obsidian/MyVault
@@ -263,21 +237,18 @@ nektar materialize ~/Obsidian/MyVault -format obsidian</pre>
             <button type="button" class="copy-mini" data-copy="nektar ingest ~/Obsidian/MyVault&#10;nektar materialize ~/Obsidian/MyVault -format obsidian">Copy</button>
           </div>
           <p>
-            Locked paragraphs stay encrypted on disk so cloud sync and untrusted tools never see your secrets. Pass <code>-unseal</code> only when you explicitly want <code>[!LOCKED]</code> blocks written in plaintext locally.
+            Supports <code>-format auto|md|obsidian|txt|llms-txt</code>. Obsidian exports preserve <code>[[wikilinks]]</code>, <code>#tags</code>, safe <code>&gt; [!LOCKED]</code> stubs, and a read-only <code>_nektar/ACTIVE_RULES.md</code> summary. Pass <code>-unseal</code> only when you intentionally want locked blocks written in plaintext locally.
           </p>
         </section>
 
-        <!-- Can't be poisoned -->
-        <section class="docs-sec" id="judge" data-roles="ai,operator">
+        <!-- 5. Immune System -->
+        <section class="docs-sec" id="immune">
           <h2>Can't be poisoned</h2>
           <p>
-            System prompts are polite requests, not hard boundaries. A webpage, Telegram DM, or imported skill can talk a model into rewriting its own memory or running a destructive command. <code>nektar</code> checks every write and action outside the AI using exact rules with zero LLM calls.
+            System prompts are polite requests, not boundaries. <code>nektar</code> evaluates every protected write and risky tool call <strong>outside the AI</strong> with pure deterministic logic (zero LLM calls inside the trust boundary).
           </p>
 
-          <h3 id="protect">Turn on protection</h3>
-          <p>
-            <code>nektar setup</code> already arms baseline rules. Add packs for 24/7 agents and web browsing, test a command, or read what is active:
-          </p>
+          <h3 id="protect">One-command safety packs</h3>
           <div class="docs-code">
             <pre class="mono">nektar protect --autopilot --web-shield
 nektar protect --test "git push --force origin main"
@@ -285,97 +256,157 @@ nektar rules</pre>
             <button type="button" class="copy-mini" data-copy="nektar protect --autopilot --web-shield">Copy</button>
           </div>
 
-          <h3 id="gates">Block risky tool calls</h3>
-          <p>
-            Run <code>nektar gate</code> as a pre-execution hook for Claude Code, Cursor, Codex, Gemini, or Hermes. It inspects every shell command, file write, and web request before it runs, and blocks by default if a check fails. You can also place <code>nektar gate proxy</code> in front of any HTTP API so callers must include a valid proof header.
-          </p>
+          <h3 id="gates">Pre-tool &amp; HTTP API gates</h3>
           <div class="docs-code">
             <pre class="mono">nektar gate -client hermes -mode strict
 nektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request</pre>
             <button type="button" class="copy-mini" data-copy="nektar gate -client hermes -mode strict">Copy</button>
           </div>
-
-          <h3 id="write-rules">Write custom rules (advanced)</h3>
           <p>
-            Save clear facts with <code>assert</code>, add an allow or deny rule with <code>rule</code>, and check any proposed action with <code>adjudicate</code>. Every check returns one of three results:
+            If a rule check fails or a guardrail cannot be verified, the gate fails closed.
           </p>
+
+          <h3 id="write-rules">Custom deterministic rules (3 verdicts only)</h3>
           <ul>
-            <li><strong><code>PROVEN</code>:</strong> Allowed by your saved facts and rules, paired with a <code>.receipt.json</code> proof file.</li>
-            <li><strong><code>DENIED</code>:</strong> Blocked by an explicit ban or revocation rule.</li>
-            <li><strong><code>UNPROVABLE</code>:</strong> Not enough saved facts to prove it. Nektar stays silent instead of guessing.</li>
+            <li><strong><code>PROVEN</code></strong> — Derived from your saved facts and rules, with a standalone receipt.</li>
+            <li><strong><code>DENIED</code></strong> — Triggered by a base <code>Public</code> prohibition rule (higher zones can never override base bans).</li>
+            <li><strong><code>UNPROVABLE</code></strong> — Hard silence. Missing facts never turn into a guess.</li>
           </ul>
           <div class="docs-code">
-            <pre class="mono">nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")'
-nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+            <pre class="mono">nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
+nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 nektar verify verdict.receipt.json</pre>
-            <button type="button" class="copy-mini" data-copy="nektar assert -shard finance -atom 'tx_limit(&quot;eur&quot;, 5000)' -atom 'agent_role(&quot;agent-1&quot;, &quot;trader&quot;)'&#10;nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- agent_role(A, &quot;trader&quot;), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'&#10;nektar adjudicate -shard finance -query 'can_spend(&quot;agent-1&quot;, &quot;eur&quot;, 4500)' -out verdict.receipt.json&#10;nektar verify verdict.receipt.json">Copy</button>
+            <button type="button" class="copy-mini" data-copy="nektar assert -shard finance -atom 'tx_limit(&quot;eur&quot;, 5000)' -atom 'agent_role(&quot;agent-1&quot;, &quot;trader&quot;)' -atom 'spend_request(&quot;agent-1&quot;, &quot;eur&quot;, 4500)'&#10;nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, &quot;trader&quot;), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'&#10;nektar adjudicate -shard finance -query 'can_spend(&quot;agent-1&quot;, &quot;eur&quot;, 4500)' -out verdict.receipt.json&#10;nektar verify verdict.receipt.json">Copy</button>
           </div>
         </section>
 
-        <!-- Never leaks -->
-        <section class="docs-sec" id="brain" data-roles="brain,operator">
+        <!-- 6. Secrets -->
+        <section class="docs-sec" id="secrets">
           <h2>Never leaks your secrets</h2>
           <p>
-            Every note lives in one of three Access Zones. Secrets go to the Locked Vault and never reach search, chat bots, or exports. The Locked Vault holds passages <em>you</em> mark with <code>[!LOCK]</code>; Secret Doors catch API keys you forgot to mark.
+            Every note and rule lives in one of three plain-English Access Zones. All MCP tools accept <code>zone: "public" | "working_memory" | "locked_vault"</code> directly.
           </p>
           <table class="docs-table">
             <thead>
-              <tr><th>Access Zone</th><th>Who can read it</th><th>What belongs here</th></tr>
+              <tr><th>Access Zone</th><th><code>zone</code> value</th><th>Who can read it</th><th>What belongs here</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Public</strong></td><td>Safe to share externally</td><td>Reusable Brain-Packs, Proof Cards, and base Immune-System bans (higher zones can never override base bans).</td></tr>
-              <tr><td><strong>Working Memory</strong></td><td>Your connected local agents</td><td>Everyday private notes shared across Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw on your machine.</td></tr>
-              <tr><td><strong>Locked Vault</strong></td><td>You only (<code>&gt; [!LOCK]</code>)</td><td>Passwords, API keys, and sensitive passages, hidden from keyword search, blocked from chat/browser bots, and redacted on export.</td></tr>
+              <tr><td><strong>Public</strong></td><td><code>public</code></td><td>Safe to share externally</td><td>Reusable Brain-Packs, Proof Cards, and base Immune-System bans.</td></tr>
+              <tr><td><strong>Working Memory</strong></td><td><code>working_memory</code></td><td>Connected local agents</td><td>Everyday project notes, bugfixes, and decisions (default zone).</td></tr>
+              <tr><td><strong>Locked Vault</strong></td><td><code>locked_vault</code></td><td>You only</td><td><code>&gt; [!LOCK]</code> secrets — hidden from search, chat bots, MCP agents, and exports.</td></tr>
             </tbody>
           </table>
 
-          <h3 id="lock-notes">Lock private paragraphs</h3>
-          <p>
-            Wrap any sensitive note or client detail in a lock callout (or <code>[LOCK]...[/LOCK]</code> in plain text):
-          </p>
+          <h3 id="lock-blocks">Mark private blocks with <code>[!LOCK]</code></h3>
           <div class="docs-code">
             <pre class="mono">&gt; [!LOCK]
-&gt; Private recovery note or client detail.</pre>
-            <button type="button" class="copy-mini" data-copy="> [!LOCK]&#10;> Private recovery note or client detail.">Copy</button>
+&gt; Recovery note or client detail encrypted locally.</pre>
+            <button type="button" class="copy-mini" data-copy="> [!LOCK]&#10;> Recovery note or client detail encrypted locally.">Copy</button>
           </div>
-          <p>
-            When saved or ingested, <code>nektar-memory</code> encrypts that block into your local vault and replaces it with a safe <code>&gt; [!LOCKED]</code> / <code>[LOCKED]</code> placeholder during <code>materialize</code>. AI agents cannot read locked blocks unless you pass <code>-unseal</code> on the local CLI.
-          </p>
 
-          <h3 id="secret-doors">Secret doors and private Git sync</h3>
-          <ul>
-            <li><strong>Sweep accidental keys:</strong> <code>nektar-memory doors harvest -dir ~/Notes/MyProject</code> finds pasted tokens and replaces them with encrypted Secret Door placeholders (<code>{{DOOR_NAME}}</code>).</li>
-            <li><strong>Block public GitHub leaks:</strong> <code>nektar-memory brain install-push-guard -dir ~/Notes/MyProject</code> blocks pushes to public remotes and scans commits for exposed secrets.</li>
-            <li><strong>Sync without GitHub:</strong> Run <code>nektar-memory remote-install</code> once, then push encrypted notes with standard Git commands:</li>
-          </ul>
+          <h3 id="secret-doors">Secret Doors &amp; push guard</h3>
+          <p>
+            <code>Locked Vault</code> protects passages <em>you</em> mark; <strong>Secret Doors</strong> (<code>bsecret://</code>) catch pasted API keys you forgot to mark and replace them with safe <code>{{NAME}}</code> placeholders.
+          </p>
           <div class="docs-code">
-            <pre class="mono">nektar-memory remote-install
-git remote add nektar nektar://my-vault
-git push nektar main</pre>
-            <button type="button" class="copy-mini" data-copy="nektar-memory remote-install&#10;git remote add nektar nektar://my-vault&#10;git push nektar main">Copy</button>
+            <pre class="mono">nektar-memory doors harvest -dir ~/Notes/MyProject
+nektar-memory brain install-push-guard -dir ~/Notes/MyProject</pre>
+            <button type="button" class="copy-mini" data-copy="nektar-memory doors harvest -dir ~/Notes/MyProject">Copy</button>
           </div>
-
-          <h3 id="verify-offline">Verify receipts and archives offline</h3>
           <p>
-            Share a standalone offline Proof Card (<code>nektar-memory share -out work.proof.html</code>), a <code>.receipt.json</code> file, or a signed <code>.zip</code> archive with any teammate or auditor. They can verify it 100% locally offline with <code>nektar verify</code> or <code>nektar-memory verify</code> without an account or network upload.
+            Docked agents can list secret-free Door handles via <code>hygiene(action="doors")</code>, never secret values or operator verification commands.
           </p>
+        </section>
+
+        <!-- 7. Offline verification -->
+        <section class="docs-sec" id="verify-offline">
+          <h2>Verify offline</h2>
+          <p>
+            Anyone with a <code>.proof.html</code> Proof Card, <code>.receipt.json</code> bundle, PR proof Markdown block, <code>nektarr1.*</code> token, or signed <code>.zip</code> snapshot can verify it locally with zero account and zero upload.
+          </p>
+          <div class="docs-code">
+            <pre class="mono">nektar verify fix.proof.html
+nektar verify verdict.receipt.json
+nektar verify finance-lawbook.zip -query 'can_spend("agent-1", "eur", 9000)'</pre>
+            <button type="button" class="copy-mini" data-copy="nektar verify verdict.receipt.json">Copy</button>
+          </div>
           <div class="callout">
-            <div class="callout-title">What a receipt proves</div>
+            <div class="callout-title">Honesty rule: selective disclosure, not ZK</div>
             <p>
-              A Nektar receipt proves that a note or rule was <strong>saved, not altered afterward, and follows your written rules</strong>. It never proves that a fact you typed is true in the real world. Nektar uses cryptographic selective disclosure (showing only the cited lines and their fingerprint paths), not zero-knowledge SNARKs. When an answer is <code>UNPROVABLE</code>, a single receipt is a signed statement from the operator; independent third-party replay of <code>UNPROVABLE</code> requires a full signed <code>.zip</code> export.
+              A Nektar receipt proves a record was <strong>saved, unaltered afterward, and follows the written rules</strong> — never that an external fact is true in the real world. Nektar uses cryptographic selective disclosure, not zero-knowledge SNARKs. Short <code>UNPROVABLE</code> receipts are signed operator attestations; independent third-party replay of <code>UNPROVABLE</code> requires a full signed <code>.zip</code> snapshot.
             </p>
           </div>
         </section>
 
-        <!-- Share -->
-        <section class="docs-sec" id="share" data-roles="operator,infra">
-          <h2>Share one slice</h2>
+        <!-- 8. MCP Tools (Unified 9-tool reference) -->
+        <section class="docs-sec" id="mcp-tools">
+          <h2>MCP tools (unified 9-tool surface)</h2>
           <p>
-            Hand a teammate, contractor, or auditor exactly one project, topic, Access Zone, and date range. The Locked Vault is never included, and the key expires by construction.
+            Running <code>nektar mcp</code> merges Shared Brain (<code>:18422</code>) and Immune System (<code>:18420</code>) into <strong>exactly 9 non-overlapping tools</strong> (~14.5 KB total <code>tools/list</code>) with full MCP 2025-06-18 <code>title</code> and honest safety <code>annotations</code>, strict JSON Schema <code>enum</code> arrays, and zero legacy aliases.
           </p>
 
-          <h3 id="handoff-keys">Handoff Keys</h3>
+          <h3 id="mcp-brain">Shared Brain (6 tools · <code>nektar-memory</code>)</h3>
+          <table class="docs-table">
+            <thead>
+              <tr><th>Tool</th><th>Safety</th><th>Purpose &amp; key parameters</th></tr>
+            </thead>
+            <tbody id="mcp-brain-rows"></tbody>
+          </table>
+
+          <h3 id="mcp-immune">Immune System (3 tools · <code>nektar</code>)</h3>
+          <table class="docs-table">
+            <thead>
+              <tr><th>Tool</th><th>Safety</th><th>Purpose &amp; key parameters</th></tr>
+            </thead>
+            <tbody id="mcp-immune-rows"></tbody>
+          </table>
+
+          <div class="callout" id="mcp-security">
+            <div class="callout-title">Docked local clearance &amp; boot-shield lock</div>
+            <p>
+              Connected local editors and assistants (authenticated via per-client <code>DockToken</code>) work smoothly out of the box in <code>Public</code> and <code>Working Memory</code> — no unexpected <code>ERR_OPERATOR_REQUIRED</code> errors on <code>rules(list|add_facts|add_rules)</code>, <code>adjudicate</code>, or cross-daemon <code>verify</code>.
+            </p>
+            <p>
+              Prompt-injected agents are still blocked from mutating protected boot-shield Law Books (<code>governance</code>, <code>safety</code>, <code>default-shield</code>, <code>__*</code>), global <code>PolicyDAG</code> rules, <code>Locked Vault</code> secrets, arbitrary host <code>.zip</code> file paths, or any on-chain spend.
+            </p>
+          </div>
+
+          <h3 id="mcp-resources">Resources (&lt;4 KB) &amp; workflow prompts</h3>
+          <table class="docs-table">
+            <thead>
+              <tr><th>Static resource</th><th>Returns</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>nektar://welcome</code></td><td>Starter quickstart notes and active Access Zone names.</td></tr>
+              <tr><td><code>nektar://spaces</code></td><td>Compact overview of Shared Brain Memory Spaces and branch heads.</td></tr>
+              <tr><td><code>nektar://hygiene</code></td><td>Workspace drift, stale notes, contradictions, and Locked Vault isolation summary.</td></tr>
+              <tr><td><code>nektar://rules</code></td><td>Local Law Books, fact/rule counts, boot-shield status, and active policy root.</td></tr>
+            </tbody>
+          </table>
+          <p>
+            <strong>Dynamic URI templates:</strong> <code>nektar://memory/{space}/tree</code> · <code>nektar://memory/{space}/log</code> · <code>nektar://lawbook/{shard}/schema</code> · <code>nektar://receipt/{token}</code>.
+          </p>
+          <p>
+            <strong>7 workflow prompts:</strong> <code>remember_fix</code> · <code>check_drift</code> · <code>prepare_pr_proof</code> · <code>handoff_session</code> · <code>author_lawbook</code> · <code>adjudicate_action</code> · <code>verify_receipt</code>.
+          </p>
+
+          <details class="docs-details">
+            <summary>Advanced: operator tools &amp; opt-in iLang</summary>
+            <ul>
+              <li><strong><code>NEKTAR_TOOL_PROFILE=operator</code></strong> adds 4 admin tools on <code>:18420</code>: <code>network</code> (Hubs &amp; handles), <code>node</code> (status, wallet &amp; doctor), <code>security</code> (clearances, Borg &amp; policy), and <code>store</code> (optional BSV Live Oracles &amp; Community Pools).</li>
+              <li><strong><code>NEKTAR_TOOL_PROFILE=strict-readonly</code></strong> keeps only read-only <code>rules</code>, <code>adjudicate</code>, and <code>verify</code>.</li>
+              <li><strong><code>NEKTAR_MCP_ENABLE_ILANG=1</code></strong> enables the opt-in offline <code>ilang</code> lookup/validator tool on <code>nektar-memory</code>.</li>
+            </ul>
+          </details>
+        </section>
+
+        <!-- 9. Share & sync -->
+        <section class="docs-sec" id="share">
+          <h2>Handoff Keys &amp; encrypted sync</h2>
+          <p>
+            Share one slice — one project, one topic, one Access Zone, and one epoch window — with an expiring Handoff Key. The Locked Vault is never included.
+          </p>
           <div class="docs-code">
             <pre class="mono">nektar clearance -shard finance -domains billing -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json
 nektar ledger export -shard finance -out finance-pack.zip
@@ -383,68 +414,65 @@ nektar verify finance-pack.zip</pre>
             <button type="button" class="copy-mini" data-copy="nektar clearance -shard finance -domains billing -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json">Copy</button>
           </div>
 
-          <h3 id="creators">For creators (optional, BSV)</h3>
+          <h3 id="device-sync">Sync your own machines</h3>
           <p>
-            Keep a specialist brain private on your machine behind live pay-per-answer HTTP 402 oracles (no <code>.zip</code> copies to pirate), or curate 3-payer anti-poisoning community Markdown pools with <code>nektar store</code>. None of this is needed to use Nektar. Legacy 2-of-2 Spend Vault commands (<code>nektar vault</code>) remain available for existing setups.
+            End-to-end encrypted, free, and off until you pair. Hubs only ever relay ciphertext.
           </p>
+          <div class="docs-code">
+            <pre class="mono"># First machine
+nektar sync pair
+
+# Second machine
+nektar sync join &lt;token&gt;
+
+# Full encrypted Markdown vault sync via standard Git
+nektar-memory remote-install
+git remote add nektar nektar://my-vault
+git push nektar main</pre>
+            <button type="button" class="copy-mini" data-copy="nektar sync pair">Copy</button>
+          </div>
+
+          <h3 id="creators">Optional creator exchange (BSV)</h3>
+          <details class="docs-details">
+            <summary>Live pay-per-answer oracles &amp; anti-poisoning community pools</summary>
+            <p>
+              Keep specialist rules private on your machine and serve paid per-query verdicts over BRC-105 HTTP 402 (zero <code>.zip</code> copy piracy), or curate 3-payer anti-poisoning community Markdown pools with <code>nektar store</code>. Optional and never required for everyday Shared Brain or Immune System use.
+            </p>
+            <p>
+              Legacy 2-of-2 Spend Vault commands (<code>nektar vault</code>) remain frozen for existing setups.
+            </p>
+          </details>
         </section>
 
-        <!-- 6. Command reference -->
-        <section class="docs-sec" id="commands" data-roles="brain,ai,operator,infra">
-          <h2>Command reference</h2>
+        <!-- 10. CLI commands -->
+        <section class="docs-sec" id="commands">
+          <h2>CLI commands</h2>
           <p>
-            Filter commands with the search box (<code>Ctrl K</code>). Run any command with <code>--help</code> in your terminal to see every optional flag.
+            Press <code>Ctrl K</code> to filter commands, or run any command with <code>--help</code> in your terminal.
           </p>
           <div class="cmd-list" id="cmd-list"></div>
-          <div class="docs-empty" id="docs-empty" hidden>No topics or commands matched your search. Clear the search box to see everything.</div>
+          <div class="docs-empty" id="docs-empty" hidden>No topics, MCP tools, or commands matched your search. Clear the search box to see everything.</div>
         </section>
 
-        <!-- 7. MCP tools -->
-        <section class="docs-sec" id="mcp-tools" data-roles="brain,ai,operator">
-          <h2>MCP tools</h2>
-          <p>
-            AI agents talk to Nektar over the Model Context Protocol (MCP). Notes and safety rules run on separate local endpoints so untrusted chat text cannot modify your Law Books.
-          </p>
-
-          <h3>Memory tools on <code>nektar-memory</code> (<code>127.0.0.1:18422/mcp</code> or <code>nektar-memory mcp</code>)</h3>
-          <table class="docs-table">
-            <thead>
-              <tr><th>Tool</th><th>Purpose</th></tr>
-            </thead>
-            <tbody id="mcp-brain-rows"></tbody>
-          </table>
-
-          <h3>Rule tools on <code>nektar</code> (<code>127.0.0.1:18420/mcp</code> or <code>nektar mcp</code>)</h3>
-          <table class="docs-table">
-            <thead>
-              <tr><th>Tool</th><th>Purpose</th></tr>
-            </thead>
-            <tbody id="mcp-mem-rows"></tbody>
-          </table>
-          <p>
-            Set <code>NEKTAR_TOOL_PROFILE=operator</code> if an admin agent also needs the three infrastructure tools: <code>network</code> (Hubs and handles), <code>node</code> (health and wallet status), and <code>security</code> (deny policies and key rotation).
-          </p>
-        </section>
-
-        <!-- 8. Local HTTP API -->
-        <section class="docs-sec" id="rest-api" data-roles="brain,ai,operator,infra">
+        <!-- 11. Local HTTP API -->
+        <section class="docs-sec" id="rest-api">
           <h2>Local HTTP API</h2>
           <p>
-            Both services run as headless local JSON and MCP daemons: <code>nektar</code> listens on <code>127.0.0.1:18420</code> (<code>:18430</code> on <code>--testnet</code>) and <code>nektar-memory</code> listens on <code>127.0.0.1:18422</code> (<code>:18432</code> on <code>--testnet</code>).
+            Both services are headless loopback-only JSON &amp; MCP daemons: <code>nektar</code> listens on <code>127.0.0.1:18420</code> (<code>:18430</code> on <code>--testnet</code>) and <code>nektar-memory</code> listens on <code>127.0.0.1:18422</code> (<code>:18432</code> on <code>--testnet</code>). DNS-rebinding <code>Host</code> headers are rejected with <code>403</code>.
           </p>
           <table class="docs-table">
             <thead>
-              <tr><th>Endpoint group</th><th>Purpose</th></tr>
+              <tr><th>Endpoints</th><th>Purpose</th></tr>
             </thead>
             <tbody id="rest-rows"></tbody>
           </table>
         </section>
 
-        <!-- 9. Host a Hub -->
-        <section class="docs-sec" id="hub-operators" data-roles="infra">
+        <!-- 12. Host a Hub -->
+        <section class="docs-sec" id="hub-operators">
           <h2>Host a Hub</h2>
           <p>
-            A Nektar Hub is an optional server for teams or communities. It timestamps 32-byte fingerprints, relays encrypted Git syncs and backups, and resolves <code>name@yourdomain</code> handles. A Hub never sees plaintext private notes.
+            An optional server for teams or communities: timestamps 32-byte fingerprints, relays encrypted backups/Git syncs, and resolves <code>name@yourdomain</code> handles without ever seeing plaintext private notes.
           </p>
           <div class="docs-code">
             <pre class="mono">nektar hub up --domain overlay.example.com
@@ -453,50 +481,45 @@ nektar wallet sync
 nektar doctor --mainnet --hub</pre>
             <button type="button" class="copy-mini" data-copy="nektar hub up --domain overlay.example.com">Copy</button>
           </div>
-          <p>
-            For production servers on Hetzner or Google Cloud, use the OpenTofu templates in <code>deploy/iac/hetzner</code> and <code>deploy/iac/gcp</code>. They configure five built-in safeguards:
-          </p>
           <table class="docs-table">
             <thead>
-              <tr><th>Setting</th><th>How it protects your Hub</th></tr>
+              <tr><th>Safeguard</th><th>What it does</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>NEKTAR_MAX_SPEND_PER_DAY</code></td><td>Sets a hard daily satoshi cap (for example <code>25000</code>) so traffic spikes cannot drain your Hub wallet.</td></tr>
-              <tr><td><code>NEKTAR_OPERATOR_PUBKEY</code></td><td>Pins an offline operator key so a compromised host cannot raise its own spending limits.</td></tr>
-              <tr><td><code>NEKTAR_BACKUP_DIR</code></td><td>Writes scheduled encrypted SQLite backups for clean disk recovery.</td></tr>
+              <tr><td><code>NEKTAR_MAX_SPEND_PER_DAY</code></td><td>Hard daily satoshi ceiling (e.g. <code>25000</code>) preventing traffic spikes from draining the sponsor wallet.</td></tr>
+              <tr><td><code>NEKTAR_OPERATOR_PUBKEY</code></td><td>Pins an offline operator key so a compromised host cannot raise its own spend caps.</td></tr>
+              <tr><td><code>NEKTAR_BACKUP_DIR</code></td><td>Writes encrypted SQLite backups on schedule for clean recovery.</td></tr>
               <tr><td><code>nektar-hub-watchdog.timer</code></td><td>Checks wallet balance, disk space, and <code>/v1/health</code> every 15 minutes.</td></tr>
-              <tr><td><code>NEKTAR_SPONSOR_RELAYS</code></td><td>Lets clients list multiple Hub URLs for automatic failover during restarts.</td></tr>
+              <tr><td><code>NEKTAR_SPONSOR_RELAYS</code></td><td>Comma-separated failover Hub list used by clients automatically.</td></tr>
             </tbody>
           </table>
         </section>
 
-        <!-- 10. Glossary -->
-        <section class="docs-sec" id="glossary" data-roles="brain,ai,operator,infra">
+        <!-- 13. Glossary -->
+        <section class="docs-sec" id="glossary">
           <h2>Glossary</h2>
           <p>
-            This table maps the everyday terms used in this guide to the exact names in the Go source code and protocol specs (see <a class="inline-link" href="/llm.txt">llm.txt</a> for deep auditor documentation).
+            Everyday terms mapped to internal Go and protocol names (see <a class="inline-link" href="/llm.txt">llm.txt</a> for deep auditor documentation).
           </p>
           <table class="docs-table">
             <thead>
-              <tr><th>Everyday term</th><th>Code and protocol name</th><th>Meaning</th></tr>
+              <tr><th>Everyday term</th><th>Code / protocol name</th><th>Meaning</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Law Book</strong></td><td><code>TieredRulesDAG</code> (<code>shard</code>)</td><td>Local Git-versioned store of typed facts and deterministic Immune-System rules evaluated with Google Mangle Datalog.</td></tr>
-              <tr><td><strong>Access Zones</strong></td><td><code>Public</code> (<code>0</code>) · <code>Working Memory</code> (<code>25</code>) · <code>Locked Vault</code> (<code>80</code>)</td><td>Plain-English privacy zones separating shareable Brain-Packs &amp; base bans, private local-agent notes, and <code>&gt; [!LOCK]</code> secrets.</td></tr>
-              <tr><td><strong>Receipt</strong></td><td><code>.receipt.json</code>, <code>nektarr1.*</code></td><td>Self-contained proof showing which facts and rules produced a verdict, checkable offline.</td></tr>
-              <tr><td><strong>Scoped Handoff Key</strong></td><td><code>CLKA v3 KeyRing</code></td><td>Binary key bundle scoped to one Space (project), Domain (topic), Access Zone, and date/epoch window with zero master-key exposure.</td></tr>
-              <tr><td><strong>Live Oracle &amp; Community Pool</strong></td><td><code>BRC-105</code> HTTP 402 · 3-Payer Quarantine</td><td>Monetize private rule-gated answers per query (zero <code>.zip</code> piracy) and require <code>&gt;= 3</code> paying BSV wallets + base-zone scans before promoting community Markdown.</td></tr>
-              <tr><td><strong>Tool gate</strong></td><td><code>nektar gate</code> (<code>PreToolUse</code>)</td><td>Fail-closed check that evaluates every AI shell, file, or HTTP action against your Immune-System rules before execution.</td></tr>
-              <tr><td><strong>Spend vault (frozen)</strong></td><td>2-of-2 Spend Vault (<code>BRC-181</code>, <code>BRC-326</code>)</td><td>Optional frozen crypto-banking module kept for existing setups; not required for Brain/Immune System/Exchange use.</td></tr>
-              <tr><td><strong>Secret door</strong></td><td><code>bsecret://</code>, <code>borg</code></td><td>Encrypted credential store that unlocks a secret in memory only when your signed task handoff permits it.</td></tr>
-              <tr><td><strong>Free timestamping</strong></td><td>0-sat <code>BRC-104</code> Sponsored Notarization</td><td>Sends only a 32-byte Merkle root to public Hubs to anchor changes on BSV with zero wallet setup.</td></tr>
-              <tr><td><strong>Offline checker</strong></td><td><code>internal/verifycore</code>, <code>mangle-go</code></td><td>Single Go verification engine checking roots, signatures, monotonicity, and consistency offline in CLI, server, and WASM.</td></tr>
+              <tr><td><strong>Space</strong></td><td><code>memrepo</code> / <code>space</code></td><td>Git-versioned encrypted Markdown memory repository in <code>nektar-memory</code>.</td></tr>
+              <tr><td><strong>Law Book</strong></td><td><code>TieredRulesDAG</code> (<code>ledger</code>)</td><td>Local Git-versioned store of typed facts and deterministic rules evaluated with Google Mangle Datalog.</td></tr>
+              <tr><td><strong>Access Zones</strong></td><td><code>public</code> · <code>working_memory</code> · <code>locked_vault</code></td><td>Three plain-English privacy zones (wire <code>0</code>, <code>25</code>, <code>80</code>) separating shareable packs &amp; base bans, local agents, and locked secrets.</td></tr>
+              <tr><td><strong>Receipt</strong></td><td><code>.receipt.json</code>, <code>nektarr1.*</code></td><td>Selective-disclosure proof linking a verdict or grounded note to exact cited records and Merkle roots.</td></tr>
+              <tr><td><strong>Handoff Key</strong></td><td><code>CLKA v3 KeyRing</code></td><td>Expiring key scoped to one Space, Domain, Access Zone, and epoch window (zero master-key exposure).</td></tr>
+              <tr><td><strong>Secret Door</strong></td><td><code>bsecret://</code>, <code>borg</code></td><td>Ciphertext-only credential store substituting <code>{{NAME}}</code> placeholders so pasted API keys never sit in Markdown.</td></tr>
+              <tr><td><strong>Free timestamping</strong></td><td>0-sat <code>BRC-104</code> Sponsored Notarization</td><td>Sends only a 32-byte Merkle root to public Hubs every 20 seconds with zero wallet setup.</td></tr>
+              <tr><td><strong>Offline checker</strong></td><td><code>internal/verifycore</code>, <code>mangle-go</code></td><td>One canonical Go verification engine shared by CLI, server, and WASM verifier.</td></tr>
             </tbody>
           </table>
         </section>
       </main>
 
-      <!-- Right On-This-Page Rail -->
+      <!-- Right On-This-Page TOC -->
       <aside class="docs-toc" aria-label="On this page" id="docs-toc">
         <div class="toc-title" id="toc-title">On this page</div>
         <nav class="toc-links" id="toc-links"></nav>
@@ -543,275 +566,200 @@ nektar doctor --mainnet --hub</pre>
           toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
         }
 
+        const MCP_BRAIN = [
+          {
+            name: 'remember',
+            title: 'Save Memory Note',
+            badge: ['write', 'Write'],
+            desc: 'Save or supersede an encrypted Markdown note. Auto-locks <code>&gt; [!LOCK]</code> blocks.',
+            params: 'text*, space, zone (public|working_memory|locked_vault), path, branch, supersedes, cwd'
+          },
+          {
+            name: 'recall',
+            title: 'Search Memory Notes',
+            badge: ['ro', 'Read-only'],
+            desc: 'Search across Spaces in &lt;5 ms with automatic &lt;2 ms live code-drift checks and optional graph hops.',
+            params: 'query, space, branch, atCommit, cwd, limit, includeGraph, includeSessions, excludeStale'
+          },
+          {
+            name: 'groundedAnswer',
+            title: 'Verify Grounded Answer',
+            badge: ['ro', 'Read-only'],
+            desc: 'Verify exact verbatim claims against cited notes and issue a signed <code>nektarr1.*</code> receipt.',
+            params: 'claims* ([{ text, citations: [{ space, seq, quote? }] }]), allowUnanchoredDraft'
+          },
+          {
+            name: 'spaces',
+            title: 'Manage Memory Spaces',
+            badge: ['write', 'Write'],
+            desc: 'Git-versioned Spaces, files, branches, unified diffs, 3-way merges, signed tags, graphs, sessions, and folder transfer.',
+            params: 'action* (list|read|log|branches|branch|diff|merge|tag|tags|graph|backlinks|sessions|promote_session|ingest|materialize), space, from, to, folderPath, outPath, format, strategy'
+          },
+          {
+            name: 'hygiene',
+            title: 'Memory Health & Hygiene',
+            badge: ['destr', 'Destructive'],
+            desc: 'Drift summary, 5-min undo queue, confirm/refute/forget, offline consolidate, secret-free audit/doors, clients, and paired sync.',
+            params: 'action* (summary|verify_workspace|undo|list_undo|confirm|refute|forget|consolidate|audit|doors|clients|sync), space, seq, captureId, cwd, trigger'
+          },
+          {
+            name: 'handoff',
+            title: 'PR Proofs & Session Handoff',
+            badge: ['open', 'Open-world'],
+            desc: 'Create PR proof blocks, share/adopt Proof Cards, build boot/paste packets, promote facts to Law Books, and export scoped <code>.zip</code> keys.',
+            params: 'action* (pr_proof|share|adopt|boot_packet|paste_packet|handoff_review|promote_to_judge|issue_keyring|rotate_epoch|export_zip|import_zip), space, zone, cardSource, ledger, expectedIssuerPubHex, zipBase64'
+          }
+        ];
+
+        const MCP_IMMUNE = [
+          {
+            name: 'rules',
+            title: 'Immune System Law Books',
+            badge: ['write', 'Write · RO in strict'],
+            desc: 'List/inspect Law Books, author facts and deterministic Mangle rules across Access Zones, or export scoped <code>.zip</code> snapshots.',
+            params: 'action (list|status|schema|state|transitions|add_facts|add_rules|export_zip), ledger, zone, maxZone, atoms, rules, entries, includeRules, includeTransitions'
+          },
+          {
+            name: 'adjudicate',
+            title: 'Check Rule Verdict',
+            badge: ['ro', 'Read-only'],
+            desc: 'Evaluate 1..32 checks returning strictly <code>PROVEN</code>, <code>DENIED</code>, or <code>UNPROVABLE</code> with receiptToken, verifyUrl, and plain-English <code>zone</code>.',
+            params: 'ledger, queryAtom, prohibitionQueryAtom, queryFacts, queries[], maxZone, atAnchor, keyRing'
+          },
+          {
+            name: 'verify',
+            title: 'Verify Receipt or Proof',
+            badge: ['ro', 'Read-only'],
+            desc: 'Single offline verifier for <code>nektarr1.*</code>/<code>nektarp1.*</code> tokens (both Brain &amp; Law Books), PR proof <code>markdown</code>, <code>.receipt.json</code>, and <code>.zip</code> archives.',
+            params: 'action (token|pr_proof|bundle|lawbook|instance_dag), token, tokens[], markdown, bundle, zipBase64, queryAtom'
+          }
+        ];
+
         const COMMANDS = [
           {
             id: 'setup',
-            bin: 'nektar-memory ',
-            name: 'setup',
-            roles: ['brain', 'operator'],
-            roleText: '1-command auto setup',
-            keywords: 'setup init dock claude cursor codex gemini openclaw hermes daemon hooks',
-            desc: 'Auto-connect Claude Code, Cursor, Codex, Gemini, OpenClaw, and other detected AI tools with <20 ms work-proof hooks and start the silent local background service.',
-            example: 'nektar-memory setup\nnektar-memory setup -dry-run'
+            bin: 'nektar ',
+            name: 'setup / demo',
+            roleText: 'Start in 60 seconds',
+            keywords: 'setup init demo dock claude cursor codex gemini openclaw hermes hooks shield',
+            desc: 'Start both local daemons (:18420 + :18422), connect every detected agent with <20 ms hooks, arm baseline safety rules, and run the 2-agent aha demo.',
+            example: 'nektar setup\nnektar demo -open'
           },
           {
-            id: 'demo',
-            bin: 'nektar-memory ',
-            name: 'demo',
-            roles: ['brain', 'ai'],
-            roleText: '60-second 2-agent demo',
-            keywords: 'demo two agents aha proof card secret preview offline',
-            desc: 'Run the self-contained 60-second two-agent showcase (Agent A fixes & verifies -> Agent B reuses in ~12 ms -> Shared vs. Private preview -> 1-click Proof Card).',
-            example: 'nektar-memory demo\nnektar-memory demo -out demo.proof.html'
+            id: 'protect',
+            bin: 'nektar ',
+            name: 'protect / rules / gate',
+            roleText: 'Immune System & shield',
+            keywords: 'protect autopilot web-shield rules gate pretooluse proxy strict',
+            desc: 'Arm safety packs, read active rules in plain English, test blocked commands, or run the fail-closed PreToolUse hook / HTTP proof proxy.',
+            example: 'nektar protect --autopilot --web-shield\nnektar protect --test "git push --force origin main"\nnektar rules'
           },
           {
-            id: 'share',
-            bin: 'nektar-memory ',
-            name: 'share',
-            roles: ['brain', 'ai'],
-            roleText: 'Secret-safe Proof Card',
-            keywords: 'share preview proof card secret scrub lock archive url html',
-            desc: 'Show a two-column Shared vs. Private preview, auto-scrub API keys into Secret Doors, keep > [!LOCK] blocks local, and generate a 1-click offline browser Proof Card link.',
-            example: 'nektar-memory share -preview\nnektar-memory share -out work.proof.html'
-          },
-          {
-            id: 'recent',
-            bin: 'nektar-memory ',
-            name: 'recent / today',
-            roles: ['brain'],
-            roleText: 'Automatic work digest',
-            keywords: 'recent today work log sessions saved steps proof share',
-            desc: 'List your latest automatically captured agent work logs with research/file/test step counts, estimated steps saved, and 1-line share commands.',
-            example: 'nektar-memory recent\nnektar-memory today'
+            id: 'ask',
+            bin: 'nektar ',
+            name: 'ask / undo / proof / share',
+            roleText: 'Recall, undo & Proof Cards',
+            keywords: 'ask recall undo list proof share preview card html secret scrub',
+            desc: 'Search verified notes and sessions, undo recent auto-captures within 5 minutes, open your latest Proof Card, or export a secret-safe .proof.html.',
+            example: 'nektar ask "webhook retry bug"\nnektar undo -list\nnektar share -preview'
           },
           {
             id: 'ingest',
             bin: 'nektar ',
-            name: 'ingest / materialize (Markdown & Obsidian)',
-            roles: ['brain'],
-            roleText: 'Folders, Markdown & Obsidian',
-            keywords: 'ingest materialize obsidian vault wikilinks active_rules fragments markdown txt llms-txt folder lock git time-travel',
-            desc: 'Shatter any folder or Obsidian vault into encrypted fragments (ingest) and reconstruct read-only .md, Obsidian (-format obsidian), .txt, llms.txt, or original files anytime with zero plugins (materialize).',
+            name: 'ingest / materialize',
+            roleText: 'Folders & Obsidian',
+            keywords: 'ingest materialize obsidian vault wikilinks markdown txt llms-txt unseal',
+            desc: 'Import any folder or Obsidian vault into encrypted fragments and rebuild read-only .md, Obsidian, .txt, or llms.txt views with zero plugins.',
             example: 'nektar ingest ~/Obsidian/MyVault\nnektar materialize ~/Obsidian/MyVault -format obsidian'
-          },
-          {
-            id: 'remember',
-            bin: 'nektar-memory ',
-            name: 'remember / recall',
-            roles: ['brain'],
-            roleText: 'Save and search notes',
-            keywords: 'remember recall search fts5 wikilinks graph backlinks tags sessions',
-            desc: 'Save a Markdown note from the terminal or search notes in ~10 ms. Pass -graph to follow 1-hop [[wikilinks]] and backlinks, or -sessions to include coding sessions.',
-            example: 'nektar-memory remember -space work -title "Auth" -text "Use UTC timestamps."\nnektar-memory recall -space work -query "UTC" -graph'
-          },
-          {
-            id: 'ask',
-            bin: 'nektar-memory ',
-            name: 'ask',
-            roles: ['brain'],
-            roleText: 'Unified recall',
-            keywords: 'ask query notes wikilinks sessions coding history',
-            desc: 'Search your Markdown notes, 1-hop [[wikilinks]], and auto-captured coding sessions together in a single command.',
-            example: 'nektar-memory ask "how did we fix the auth timeout"'
-          },
-          {
-            id: 'sessions',
-            bin: 'nektar-memory ',
-            name: 'sessions',
-            roles: ['brain'],
-            roleText: 'Coding session history',
-            keywords: 'sessions list search show promote forget passive capture capsule',
-            desc: 'List, search, inspect, promote to a permanent Markdown note, or delete auto-captured coding session summaries.',
-            example: 'nektar-memory sessions list\nnektar-memory sessions promote -id <SESSION_ID> -space work'
-          },
-          {
-            id: 'dock',
-            bin: 'nektar-memory ',
-            name: 'dock',
-            roles: ['brain', 'operator'],
-            roleText: 'Connect AI editors',
-            keywords: 'dock apply status claude cursor codex gemini hermes mcp hooks',
-            desc: 'Connect MCP tools and fast (<20 ms) session hooks to Claude Code, Cursor, Codex, and Gemini in one step.',
-            example: 'nektar-memory dock status\nnektar-memory dock apply -clients claude,cursor,codex,gemini'
-          },
-          {
-            id: 'brain-cmd',
-            bin: 'nektar-memory ',
-            name: 'brain',
-            roles: ['brain', 'operator'],
-            roleText: 'Vault hygiene and guards',
-            keywords: 'brain init consolidate sign-handoff install-push-guard duplicates broken wikilinks',
-            desc: 'Initialize a structured memory folder, check duplicates and broken [[wikilinks]] offline (consolidate), sign task handoffs, or block accidental public Git pushes.',
-            example: 'nektar-memory brain consolidate -dir ~/Notes/MyProject\nnektar-memory brain install-push-guard -dir ~/Notes/MyProject'
-          },
-          {
-            id: 'doors-cmd',
-            bin: 'nektar-memory ',
-            name: 'doors',
-            roles: ['brain', 'operator'],
-            roleText: 'Secret Doors',
-            keywords: 'doors harvest add unlock otp api keys passwords bsecret',
-            desc: 'Sweep accidental API keys out of Markdown files into encrypted Secret Doors ({{DOOR_NAME}}) and unlock credentials in memory only for authorized tasks.',
-            example: 'nektar-memory doors harvest -dir ~/Notes/MyProject\nnektar-memory doors unlock -space work -name PROD_DB -scope db'
-          },
-          {
-            id: 'remote-install',
-            bin: 'nektar-memory ',
-            name: 'remote-install / materialize -unseal',
-            roles: ['brain', 'infra'],
-            roleText: 'Encrypted Git and unseal',
-            keywords: 'remote-install git-remote-nektar nektar:// push clone materialize unseal locked',
-            desc: 'Enable standard git push and git clone over encrypted nektar:// remotes without GitHub, or decrypt [!LOCKED] blocks locally during materialize -unseal.',
-            example: 'nektar-memory remote-install\nnektar-memory materialize ~/Notes/Private -unseal'
-          },
-          {
-            id: 'mem-serve',
-            bin: 'nektar-memory ',
-            name: 'serve / repo / verify',
-            roles: ['brain'],
-            roleText: 'Headless daemon (:18422)',
-            keywords: 'serve up repo export verify zip backup 18422 headless',
-            desc: 'Run the headless memory API and MCP server on 127.0.0.1:18422, export a signed .zip backup of a space, or verify an archive offline.',
-            example: 'nektar-memory serve\nnektar-memory repo export -space work -out work-backup.zip'
-          },
-          {
-            id: 'up',
-            bin: 'nektar ',
-            name: 'up / down / serve',
-            roles: ['ai', 'operator'],
-            roleText: 'Headless daemon (:18420)',
-            keywords: 'up down serve daemon background headless 18420 mcp offline testnet',
-            desc: 'Start or stop the headless Rule Engine API and 5-tool MCP server on 127.0.0.1:18420 (pass --offline for local-only mode or --install-service for login autostart).',
-            example: 'nektar up\nnektar down'
           },
           {
             id: 'assert',
             bin: 'nektar ',
-            name: 'assert',
-            roles: ['ai'],
-            roleText: 'Save structured facts',
-            keywords: 'assert fact shard atom role limit tier',
-            desc: 'Save typed facts (such as roles or spending limits) into a named Law Book. Rejects free-form prose and ambiguous decimals so checks stay exact.',
-            example: 'nektar assert -shard finance -atom \'agent_role("agent-1", "trader")\' -atom \'tx_limit("eur", 5000)\''
-          },
-          {
-            id: 'rule',
-            bin: 'nektar ',
-            name: 'rule / policy',
-            roles: ['ai', 'operator'],
-            roleText: 'Allow and deny rules',
-            keywords: 'rule policy forbid allow deny datalog mangle blocklist',
-            desc: 'Add deterministic allow/deny rules or base-level safety blocklists. Bans always run at the lowest tier so higher-tier rules cannot bypass them.',
-            example: 'nektar rule -shard finance -rule \'can_spend(A, C, Amt) :- agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).\''
+            name: 'assert / rule / adjudicate / verify',
+            roleText: 'Custom rules & offline proofs',
+            keywords: 'assert rule adjudicate verify proven denied unprovable receipt zip mangle',
+            desc: 'Save typed facts, add deterministic allow/deny rules, check actions with zero LLM calls, and verify receipts or .zip archives offline.',
+            example: 'nektar assert -shard finance -atom \'tx_limit("eur", 5000)\' -atom \'spend_request("a1", "eur", 4500)\'\nnektar verify verdict.receipt.json'
           },
           {
             id: 'clearance',
             bin: 'nektar ',
-            name: 'clearance',
-            roles: ['ai', 'operator'],
-            roleText: 'Scoped access keys',
-            keywords: 'clearance keyring expiring scoped capability tiers epochs',
-            desc: 'Create an expiring Scoped Handoff Key file scoped to one Space (project), Domain (topic), Access Zone (Public / Working Memory), and epoch window (zero master-key exposure).',
-            example: 'nektar clearance -shard finance -domains billing -min-epoch 0 -max-epoch 10 -tiers 0,25 -out agent.keyring.json'
+            name: 'clearance / ledger export',
+            roleText: 'Scoped Handoff Keys',
+            keywords: 'clearance keyring export zip scoped epoch domain zone',
+            desc: 'Issue expiring keys scoped to one project, topic, Access Zone (Public / Working Memory), and epoch window — never the Locked Vault.',
+            example: 'nektar clearance -shard finance -domains billing -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json'
           },
           {
-            id: 'adjudicate',
+            id: 'sync',
             bin: 'nektar ',
-            name: 'adjudicate',
-            roles: ['ai'],
-            roleText: 'Check and export receipt',
-            keywords: 'adjudicate proven denied unprovable query verdict receipt.json',
-            desc: 'Check whether an action is allowed with zero LLM calls. Always outputs PROVEN, DENIED, or UNPROVABLE and writes a standalone .receipt.json proof.',
-            example: 'nektar adjudicate -shard finance -query \'can_spend("agent-1", "eur", 4500)\' -out verdict.receipt.json'
+            name: 'sync pair / join / remote-install',
+            roleText: 'Encrypted device sync',
+            keywords: 'sync pair join remote-install git-remote-nektar nektar:// push clone',
+            desc: 'End-to-end encrypted multi-device sync for rules and note summaries, or full encrypted Markdown vaults over nektar:// Git remotes.',
+            example: 'nektar sync pair\nnektar-memory remote-install'
           },
           {
-            id: 'verify',
-            bin: 'nektar ',
-            name: 'verify / ledger',
-            roles: ['ai', 'operator'],
-            roleText: 'Offline checks and exports',
-            keywords: 'verify ledger export transitions zip receipt.json nektarr1 offline',
-            desc: 'Verify any .receipt.json file, receipt token, or signed .zip Brain-Pack 100% offline (checks Merkle roots, signatures, monotonicity & consistency), or inspect history and export .zip snapshots.',
-            example: 'nektar verify verdict.receipt.json\nnektar ledger export -shard finance -out finance-lawbook.zip'
+            id: 'doors',
+            bin: 'nektar-memory ',
+            name: 'doors / brain consolidate',
+            roleText: 'Secret Doors & hygiene',
+            keywords: 'doors harvest bsecret push-guard consolidate duplicates wikilinks',
+            desc: 'Sweep pasted API keys into encrypted {{DOOR_NAME}} placeholders, block accidental public Git pushes, and clean duplicate/broken notes offline.',
+            example: 'nektar-memory doors harvest -dir ~/Notes/MyProject\nnektar-memory brain consolidate -dir ~/Notes/MyProject'
           },
           {
-            id: 'gate',
+            id: 'mcp',
             bin: 'nektar ',
-            name: 'gate',
-            roles: ['operator'],
-            roleText: 'Tool and API blocker',
-            keywords: 'gate pretooluse proxy claude cursor codex gemini hermes strict http',
-            desc: 'Block unsafe shell, file, or web tool calls before execution in Claude Code, Cursor, Codex, Gemini, and Hermes, or guard an HTTP upstream with proof headers.',
-            example: 'nektar gate -client auto -mode strict\nnektar gate proxy -listen :18500 -upstream http://127.0.0.1:8080 -predicate allow_http_request'
-          },
-          {
-            id: 'vault',
-            bin: 'nektar ',
-            name: 'vault (optional / frozen)',
-            roles: ['operator'],
-            roleText: 'Frozen Spend Vault',
-            keywords: 'vault spend budget 2-of-2 escalations decide reconcile freeze',
-            desc: 'Optional frozen 2-of-2 agent spending vault module kept for existing setups (not required for Brain, Immune System, or Brain-Pack Exchange).',
-            example: 'nektar vault escalations\nnektar vault decide -id <ID> -decision approve'
-          },
-          {
-            id: 'status',
-            bin: 'nektar ',
-            name: 'status / doctor / wallet / ops',
-            roles: ['operator', 'infra'],
-            roleText: 'Health, backups, and funding',
-            keywords: 'status doctor wallet address sync ops backup health mainnet',
-            desc: 'Check daemon and timestamping status, run pre-flight health checks, create encrypted backups, or optionally fund your built-in wallet.',
-            example: 'nektar status\nnektar doctor --mainnet\nnektar ops backup now --out ./backups'
+            name: 'mcp / up / down / status / doctor',
+            roleText: 'Daemon, MCP & health',
+            keywords: 'mcp up down serve status doctor ops backup 18420 18422',
+            desc: 'Run the unified 9-tool stdio MCP bridge, manage headless background daemons, inspect timestamping health, and create encrypted backups.',
+            example: 'nektar mcp\nnektar status\nnektar doctor --mainnet'
           },
           {
             id: 'hub',
             bin: 'nektar ',
-            name: 'hub / handle / store',
-            roles: ['infra'],
-            roleText: 'Hubs, handles, and store',
-            keywords: 'hub up list join handle claim resolve store catalog publish',
-            desc: 'Connect to or host a Nektar Hub with automatic HTTPS, claim a readable name@domain handle, or publish optional Live Oracle offers.',
-            example: 'nektar hub list\nnektar hub up --domain overlay.example.com\nnektar handle claim alice'
+            name: 'hub / handle / store / vault',
+            roleText: 'Hubs & optional BSV',
+            keywords: 'hub up handle claim store oracle pool vault frozen wallet',
+            desc: 'Host a Hub, claim name@domain handles, manage optional BSV Live Oracles / 3-payer community pools, or access legacy frozen 2-of-2 Spend Vaults.',
+            example: 'nektar hub up --domain overlay.example.com\nnektar handle claim alice'
           }
         ];
 
-        const MCP_BRAIN = [
-          ['remember', 'Save a Markdown note into a Git-versioned space, encrypting > [!LOCK] blocks automatically.'],
-          ['recall', 'Search authorized notes in ~10 ms, with optional includeGraph (1-hop [[wikilinks]]) and includeSessions.'],
-          ['groundedAnswer', 'Answer a question strictly from cited notes with a checkable nektarr1.* receipt footer.'],
-          ['verify', 'Verify a note receipt or signed memory .zip archive offline.'],
-          ['memory', 'List spaces, inspect Git history, browse or promote work sessions, preview/create secret-safe Proof Cards (share / share_preview), look up backlinks, and run consolidate checks.'],
-          ['ilang', 'Validate compact structured iLang v5.0 blocks offline with zero external network calls.']
-        ];
-
-        const MCP_MEM = [
-          ['assert_fact', 'Save a typed fact (such as a role or limit) into a Law Book.'],
-          ['commit_rule', 'Add a deterministic allow or deny rule while keeping base-level bans enforced.'],
-          ['adjudicate', 'Check if an action is allowed. Returns PROVEN, DENIED, or UNPROVABLE plus a signed receipt.'],
-          ['verify', 'Verify a .receipt.json proof, compact receipt token, or signed .zip Law Book offline.'],
-          ['ledger', 'Inspect Law Book history, decision logs, timestamps, or export a signed .zip snapshot.']
-        ];
-
         const REST_ROWS = [
-          ['GET /, /v1/health, /readyz, /v1/status', 'Headless service status and readiness checks on :18420 and :18422.'],
-          ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Shared vs. Private preview, 1-click Proof Card archive links, and deterministic work-proof auto-promotion on :18422.'],
-          ['POST /mcp', 'Model Context Protocol endpoint for AI editors and agents (:18420 for rules, :18422 for notes).'],
-          ['GET|POST /v1/lawbook/{shard}/*, POST /v1/adjudicate', 'Read Law Book state, commit facts and rules, export .zip snapshots, and run verdicts (:18420).'],
-          ['GET|POST /v1/vaults/*, GET|POST /v1/escalations/*', 'Manage 2-of-2 Spend Vaults and approve or deny paused requests (:18420).'],
-          ['POST /v1/verify/*, GET /v1/verify/{token}', 'Stateless offline verification for .receipt.json bundles, .zip archives, and receipt tokens.'],
-          ['POST /v1/brain/*, GET|POST /v1/doors/{space}/*', 'Consolidate notes, manage signed task handoffs, and unlock Secret Doors (:18422).'],
-          ['POST /v1/anchor, POST /v1/notarize/root', 'Trigger local batch timestamping or 0-sat 32-byte root notarization on a Hub.']
+          ['GET /, /v1/health, /readyz, /v1/status', 'Headless status and readiness probes on :18420 and :18422.'],
+          ['POST /mcp', 'Streamable HTTP MCP endpoint (:18420 Immune System, :18422 Shared Brain; unified via nektar mcp).'],
+          ['GET /v1/spaces, /v1/hygiene/summary, POST /v1/remember, /v1/recall', 'Memory Spaces, drift hygiene, search, and notes (:18422).'],
+          ['POST /v1/share, /v1/share/preview, /v1/sessions/{id}/auto-promote', 'Secret-safe Proof Cards and automatic work-proof promotion (:18422).'],
+          ['GET|POST /v1/lawbook/{shard}/*, POST /v1/adjudicate', 'Law Book state, facts/rules, scoped .zip exports, and deterministic verdicts (:18420).'],
+          ['POST /v1/verify/*, GET /v1/verify/{token}', 'Stateless offline verification for tokens, .receipt.json bundles, and .zip snapshots.'],
+          ['GET /v1/sync/status, POST /v1/sync/now', 'Check paired device sync state or trigger sync across already-paired devices (:18420).'],
+          ['POST /v1/brain/*, GET|POST /v1/doors/{space}/*', 'Note consolidation, signed handoffs, and Secret Door status (:18422).']
         ];
 
         function esc(s) {
           return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
 
+        function renderMCPTable(elId, rows) {
+          document.getElementById(elId).innerHTML = rows.map((t) =>
+            '<tr>'
+            + '<td><code>' + esc(t.name) + '</code><span class="docs-tool-title">' + esc(t.title) + '</span></td>'
+            + '<td><span class="mcp-badge ' + esc(t.badge[0]) + '">' + esc(t.badge[1]) + '</span></td>'
+            + '<td>' + t.desc + '<div class="mcp-params">Params: <code>' + esc(t.params) + '</code></div></td>'
+            + '</tr>'
+          ).join('');
+        }
+
+        renderMCPTable('mcp-brain-rows', MCP_BRAIN);
+        renderMCPTable('mcp-immune-rows', MCP_IMMUNE);
+
         const cmdListEl = document.getElementById('cmd-list');
         cmdListEl.innerHTML = COMMANDS.map((c) => {
           const blob = (c.bin + ' ' + c.name + ' ' + c.roleText + ' ' + c.desc + ' ' + c.keywords + ' ' + c.example).toLowerCase();
-          return '<div class="cmd-item" id="cmd-' + esc(c.id) + '" data-roles="' + esc(c.roles.join(',')) + '" data-search="' + esc(blob) + '">'
+          return '<div class="cmd-item" id="cmd-' + esc(c.id) + '" data-search="' + esc(blob) + '">'
             + '<div class="cmd-item-head">'
             + '<div class="cmd-sig"><span class="bin">' + esc(c.bin) + '</span><span class="sub">' + esc(c.name) + '</span></div>'
             + '<span class="cmd-meta-role">' + esc(c.roleText) + '</span>'
@@ -824,11 +772,8 @@ nektar doctor --mainnet --hub</pre>
             + '</div>';
         }).join('');
 
-        document.getElementById('mcp-brain-rows').innerHTML = MCP_BRAIN.map((t) => '<tr><td><code>' + esc(t[0]) + '</code></td><td>' + esc(t[1]) + '</td></tr>').join('');
-        document.getElementById('mcp-mem-rows').innerHTML = MCP_MEM.map((t) => '<tr><td><code>' + esc(t[0]) + '</code></td><td>' + esc(t[1]) + '</td></tr>').join('');
         document.getElementById('rest-rows').innerHTML = REST_ROWS.map((r) => '<tr><td><code>' + esc(r[0]) + '</code></td><td>' + esc(r[1]) + '</td></tr>').join('');
 
-        // Copy button handlers
         document.querySelectorAll('[data-copy]').forEach((btn) => {
           btn.addEventListener('click', async () => {
             const val = btn.getAttribute('data-copy') || '';
@@ -840,7 +785,6 @@ nektar doctor --mainnet --hub</pre>
           });
         });
 
-        // Search across guide sections and command rows
         let query = '';
         const searchDesktop = document.getElementById('cmd-search');
         const searchMob = document.getElementById('cmd-search-mob');
@@ -912,7 +856,6 @@ nektar doctor --mainnet --hub</pre>
           }
         });
 
-        // Scrollspy: left rail marks the current topic; right TOC lists the current section's steps.
         const railLinks = Array.from(railNav.querySelectorAll('a'));
         const tocTitle = document.getElementById('toc-title');
         const tocLinksEl = document.getElementById('toc-links');

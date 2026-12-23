@@ -24,13 +24,13 @@ Nektar enforces strict directed package layering and Immune System purity via CI
 ```mermaid
 flowchart TB
   subgraph L5["Layer 5 — Headless Glass Wall Transport (internal/server, cmd/nektar, cmd/verifywasm)"]
-    SRV["5-Tool Judge MCP (stdio + /mcp) · Headless JSON REST API · Single-Engine verifycore.wasm"]
+    SRV["3-Tool Immune System MCP (9-Tool Unified Bridge) · Headless JSON REST API · Single-Engine verifycore.wasm"]
   end
   subgraph L4["Layer 4 — Lean Formal Store (internal/verdictstore)"]
     VST["Optional Creator Live Oracle (BRC-105 HTTP 402) · 3-Payer Community Pool · HMAC Checkout (legacy DisclosureSale retired)"]
   end
-  subgraph L3["Layer 3 — Immune System Domain & Extracted Subdomains (internal/judge, internal/automaton, internal/vault, internal/offers)"]
-    MEM["LawBook (AssertFact/CommitRules/CommitPolicy) · Precompiled Keyless Adjudicate · L1 Automaton · 2-of-2 Spend Vault · Hub Offers"]
+  subgraph L3["Layer 3 — Immune System Domain & Extracted Subdomains (internal/judge, internal/offers)"]
+    MEM["LawBook (AssertFact/CommitRules/CommitPolicy) · Precompiled Keyless Adjudicate · Hub Offers"]
   end
   subgraph L2["Layer 2 — Chain Port, Git Law Book DAG, Discovery & Hub (nektar-core/{chain,memrepo,backup,discovery,hub})"]
     CHN["ChainPort · Dual-Witness PoW Headers · Git Commit/Tree/Blob DAG · Sponsored Notarization Hub · NKTBAK02"]

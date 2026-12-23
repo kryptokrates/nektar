@@ -39,7 +39,8 @@ type MCPSecurityInput struct {
 	Action         string                  `json:"action" jsonschema:"borg|clearance|rotateLattice|authorize|rotateKey|revokeKey"`
 	Op             string                  `json:"op,omitempty" jsonschema:"Borg op: create|add|revoke|get|bindHall|exportEpoch|importEpoch"`
 	GroupID        string                  `json:"groupId,omitempty" jsonschema:"Borg group ID"`
-	Memory         string                  `json:"memory,omitempty" jsonschema:"Target Law Book shard for clearance/rotateLattice/authorize/rotateKey"`
+	Space          string                  `json:"space,omitempty" jsonschema:"Target Space name for clearance/rotateLattice/authorize/rotateKey"`
+	Memory         string                  `json:"memory,omitempty" jsonschema:"Alias for space"`
 	PubHex         string                  `json:"pubHex,omitempty" jsonschema:"Member, recipient, new owner, or revoked compressed secp256k1 pubkey hex"`
 	GenesisPubHex  string                  `json:"genesisPubHex,omitempty" jsonschema:"Genesis pubkey hex for dual-signed RotationCert"`
 	RotationCert   *contracts.RotationCert `json:"rotationCert,omitempty" jsonschema:"Dual-signed §19 RotationCert to append to __identity__"`
@@ -115,18 +116,18 @@ func (tb *Toolbox) ExecSecurityMECE(ctx context.Context, in MCPSecurityInput) (a
 		})
 	case "clearance":
 		return tb.ExecProvisionClearance(ctx, ProvisionClearanceInput{
-			Shard:           in.Memory,
+			Shard:           firstNonEmpty(in.Space, in.Memory),
 			MaxLevel:        in.MaxLevel,
 			Domains:         in.Domains,
 			RecipientPubHex: in.PubHex,
 		})
 	case "rotatelattice":
-		return tb.ExecRotateLattice(ctx, RotateLatticeInput{Shard: in.Memory})
+		return tb.ExecRotateLattice(ctx, RotateLatticeInput{Shard: firstNonEmpty(in.Space, in.Memory)})
 	case "authorize":
 		return tb.ExecAuthorize(ctx, AuthorizeToolInput{
 			Principal: policy.Principal{Type: "Agent", ID: firstNonEmpty(in.PrincipalID, "agent"), Level: in.PrincipalLevel},
 			Action:    in.AuthAction,
-			Resource:  policy.Resource{Type: "Fragment", ID: in.ResourceID, Shard: in.Memory},
+			Resource:  policy.Resource{Type: "Fragment", ID: in.ResourceID, Shard: firstNonEmpty(in.Space, in.Memory)},
 		})
 	case "rotatekey":
 		return tb.execSecurityRotateKey(ctx, in)
@@ -158,16 +159,17 @@ func (tb *Toolbox) execSecurityRotateKey(ctx context.Context, in MCPSecurityInpu
 			out["identityAnchorTxid"] = batch.TxID
 		}
 	}
-	if strings.TrimSpace(in.Memory) != "" && strings.TrimSpace(in.PubHex) != "" {
-		rotBatch, err := tb.mem.RotateShardOwner(ctx, strings.TrimSpace(in.Memory), strings.TrimSpace(in.PubHex))
+	if sp := firstNonEmpty(in.Space, in.Memory); sp != "" && strings.TrimSpace(in.PubHex) != "" {
+		rotBatch, err := tb.mem.RotateShardOwner(ctx, sp, strings.TrimSpace(in.PubHex))
 		if err != nil {
 			return nil, err
 		}
-		out["memory"] = in.Memory
+		out["space"] = sp
+		out["memory"] = sp
 		out["rotateTxid"] = rotBatch.TxID
 	}
 	if len(out) == 0 {
-		return nil, errors.New("security rotateKey requires rotationCert or (memory + pubHex)")
+		return nil, errors.New("security rotateKey requires rotationCert or (space + pubHex)")
 	}
 	return out, nil
 }

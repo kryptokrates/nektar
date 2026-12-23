@@ -19,7 +19,7 @@ nektar up
 By default, `nektar serve` and `nektar up`:
 - Follow your running BSV Desktop wallet network (`main` or `testnet`), defaulting to Mainnet (`~/.nektar/main`, `:18420`). Local Law Book commits, adjudications, and 0-sat BRC-104 Sponsored Notarization work free at **0 sats**.
 - Flush dirty Law Books into on-chain BSV Merkle batch anchors every **20 seconds** (`NEKTAR_ANCHOR_CADENCE_SEC=20`).
-- Expose the headless **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and stdio via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`).
+- Expose the headless **3-tool Immune System MCP profile** (`rules`, `adjudicate`, `verify`) at `http://127.0.0.1:18420/mcp` (or `:18430/mcp` on Testnet) and the unified **9-tool Brain + Immune System** stdio bridge via `nektar mcp` (set `NEKTAR_TOOL_PROFILE=operator` to add `network`, `node`, `security`, `store`).
 
 ---
 
@@ -94,18 +94,17 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 
 ---
 
-## 3. Default 5-Tool `"judge"` MCP Surface (`nektar`) & Companion `"nektar-memory"`
+## 3. Unified 9-Tool Brain + Immune System MCP Surface (`nektar mcp`)
 
-| Tool | Profile | Purpose |
+| Tool | Subsystem / Profile | Purpose |
 |---|---|---|
-| `assert_fact` | `judge` (default) | Commit strict ground Mangle atoms or typed `CanonicalAssertion`s with schema/consistency gates. |
-| `commit_rule` | `judge` (default) | Commit stratified Horn clauses or v2 `PolicyDAG` rules with L0 prohibition monotonicity checks. |
-| `adjudicate` | `judge` (default) | Run pure keyless CLKA/GGM Immune System adjudication emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
-| `verify` | `judge` (default) | Verify standalone `.receipt.json` `AuditBundle`s, `nektarr1.*` tokens, or signed `.zip` Law Books offline. |
-| `ledger` | `judge` (default) | Inspect Law Book roots, `AdjudicationTransition` chains, GGM `KeyRing`s, and `.zip` audit export. |
-| `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Formal Store. |
+| `remember` / `recall` / `groundedAnswer` / `spaces` / `hygiene` / `handoff` | Shared Brain (`:18422`) | Save/search encrypted notes across Spaces and Access Zones (`public`, `working_memory`, `locked_vault`), verify verbatim grounded claims, manage Git branches/merges, check `<2 ms` drift, and create PR proofs / Proof Cards. |
+| `rules` | Immune System (`judge`, default) | List/inspect Law Books by `space`, author ground Mangle atoms (`add_facts`) and stratified rules (`add_rules`) with base `Public`-zone prohibition monotonicity, or export scoped `.zip` snapshots. |
+| `adjudicate` | Immune System (`judge`, default) | Run pure keyless CLKA/GGM Immune System adjudication in a `space` emitting strictly `PROVEN`, `DENIED`, or `UNPROVABLE` + `nektarr1.*` receipt. |
+| `verify` | Immune System (`judge`, default) | Verify single/batched `nektarr1.*` / `nektarp1.*` tokens (across both Brain Spaces and Law Books), PR proof `markdown`, standalone `.receipt.json` `AuditBundle`s, or signed `.zip` Law Books offline. |
+| `network` / `node` / `security` / `store` | `operator` (opt-in) | Peer/Hub discovery, wallet/SpendGuard diagnostics, CLKA/Borg security ops, and Live BRC-105 Oracles / Community Pools. |
 
-> **Encrypted Markdown memory:** For free-form Markdown memory (`remember`, `recall`, `groundedAnswer`, Git-versioned notes), install the companion [`nektar-memory`](https://github.com/kryptokrates/nektar-memory) daemon (`:18422`). For the Hermes unified Brain + `pre_tool_call` Immune System gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
+> **Hermes plugin:** For the Hermes unified Brain + `pre_tool_call` Immune System gate, use [`kryptokrates/nektar-hermes`](https://github.com/kryptokrates/nektar-hermes).
 
 ---
 
@@ -114,9 +113,9 @@ Prefer native ecosystem installers over global config-file patching? Start `nekt
 Third parties (customers, compliance auditors, CI pipelines) can verify an exported `.receipt.json` `AuditBundle` with **zero SQLite database, zero running daemon, and zero trust in the operator**:
 
 ```sh
-nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
-nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
-nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
+nektar assert -space finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
+nektar rule -space finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar adjudicate -space finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 nektar verify verdict.receipt.json
 ```
 
@@ -125,4 +124,4 @@ nektar verify verdict.receipt.json
 - `POST /v1/verify/bundle` — Accepts raw `.receipt.json` (`AuditBundle`) or `{"bundle": {...}}` (up to 8 MiB) and returns SPV + derivation verdict JSON.
 - `POST /v1/verify/lawbook` — Offline verification and optional query replay of signed `nektar-lawbook-archive/v2` `.zip` archives.
 - `GET /v1/verify/{token}` & `POST /v1/verify` — Inspect a `nektarr1.*` receipt token on the issuing node (renders a self-contained local HTML status card for browser `Accept: text/html` requests, JSON for APIs).
-- `POST /v1/adjudicate`, `POST /v1/lawbook/{shard}/facts`, `POST /v1/lawbook/{shard}/rules` — Direct JSON REST equivalents of the Immune System loop.
+- `POST /v1/adjudicate`, `POST /v1/lawbook/{space}/facts`, `POST /v1/lawbook/{space}/rules` — Direct JSON REST equivalents of the Immune System loop.

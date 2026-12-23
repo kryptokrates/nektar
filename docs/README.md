@@ -9,7 +9,7 @@
 
 ## Builder & Operator Guides
 
-- [INTEGRATION.md](INTEGRATION.md) — MCP client integration, `nektar gate` PreToolUse hooks, 5-tool `"judge"` default MCP surface (`NEKTAR_TOOL_PROFILE=operator` for admin tools), and `.receipt.json` verification API.
+- [INTEGRATION.md](INTEGRATION.md) — MCP client integration, `nektar gate` PreToolUse hooks, unified 9-tool Brain + Immune System MCP surface (`NEKTAR_TOOL_PROFILE=operator` for admin tools), and `.receipt.json` verification API.
 - [PROOFS.md](PROOFS.md) — What each proof proves (and does not prove), from `Provenance` signatures and SPV `ProofBundle`s to standalone `.receipt.json` `AuditBundle` verification.
 - [../examples/two-agents-60s/README.md](../examples/two-agents-60s/README.md) — 60-second two-agent verified handoff demo (`go run ./examples/two-agents-60s` and `nektar-memory demo`).
 - [OPERATIONS.md](OPERATIONS.md) — Headless daemon lifecycle (`nektar serve`, `nektar up`, `nektar down`), custody, Mainnet Go/No-Go checklist, backups, and emergency kill switch.

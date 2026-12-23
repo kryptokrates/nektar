@@ -93,13 +93,13 @@ func ShouldAllowLoopbackBRC100Auth(listenAddr, publicURL, envAPITok, envOpTok, e
 }
 
 const (
-	// DefaultDockedAppClearance is the default clearance level (25 = "My AI Apps") granted
-	// to local AI apps docked via `nektar dock` / `nektar mcp` (reading Shareable L0 + My AI Apps L25,
-	// while remaining blocked from Only Me L80 personal vault notes unless explicitly unlocked).
+	// DefaultDockedAppClearance is the default Working Memory Access Zone (wire 25) granted
+	// to local AI apps docked via `nektar setup` / `nektar mcp` (reading Public + Working Memory,
+	// while remaining blocked from Locked Vault secrets unless explicitly unlocked).
 	DefaultDockedAppClearance = 25
 
-	// VaultUnlockedClearance is the clearance level (80 = "Only Me") granted to a docked AI app
-	// only when the operator explicitly unlocks personal vault access for that app in AI Apps.
+	// VaultUnlockedClearance is the Locked Vault Access Zone (wire 80) granted to a docked AI app
+	// only when the operator explicitly unlocks Locked Vault access for that app.
 	VaultUnlockedClearance = 80
 )
 

@@ -30,7 +30,7 @@ Whether you run daytime coding agents (**Claude Code / Cursor / Codex**) or a 24
 
 ## Three Core Pillars (Plus Optional Creator Expansion)
 
-- **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically. Optional end-to-end encrypted sync of your rules, facts, and note summaries between your own machines: `nektar sync pair` (or encrypted Git vault push via `nektar-memory remote-install`).
+- **1. One Shared, Drift-Checked Brain:** Encrypts verified work fixes automatically across Claude Code, Cursor, Codex, Gemini, Hermes, OpenClaw, and Obsidian (no manual *"please save this"*), keeps failed dead-ends separate, and checks live files in `<2 ms` before recall so stale notes are flagged automatically. Optional end-to-end encrypted sync of your rules, facts, and note summaries between your own machines: `nektar sync pair` (or encrypted Git Space push via `nektar-memory remote-install`).
 - **2. Hard Immune System Outside the AI:** Deterministic rules (`nektar protect`) run outside the LLM — stopping prompt injection from overwriting `soul.md` / `MEMORY.md`, blocking `git push --force` and destructive deletes, rejecting contradictory writes, and keeping secrets isolated even while you sleep. **Tamper-evident by default:** every 20 seconds a free 32-byte fingerprint is timestamped on public Hubs, so history can't be quietly rewritten later (`--offline` turns it off).
 - **3. Scoped Continuity Handoffs:** Hand a teammate, contractor, or auditor **one exact slice** of an agent brain (which project, which topic, which `Access Zone`, which dates) using expiring cryptographic Handoff Keys — with **zero** master-key exposure.
 
@@ -114,19 +114,19 @@ Write deterministic allow/deny rules outside any LLM prompt (evaluated by a sing
 
 ```sh
 # 1. Save structured facts
-nektar assert -shard finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
+nektar assert -space finance -atom 'tx_limit("eur", 5000)' -atom 'agent_role("agent-1", "trader")' -atom 'spend_request("agent-1", "eur", 4500)'
 
 # 2. Add a deterministic allow rule (base Public-zone bans can never be bypassed)
-nektar rule -shard finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar rule -space finance -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
 
 # 3. Evaluate and save a standalone offline receipt
-nektar adjudicate -shard finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
+nektar adjudicate -space finance -query 'can_spend("agent-1", "eur", 4500)' -out verdict.receipt.json
 
 # 4. Mint a scoped continuity Handoff Key (one Space, Domain, Access Zone & epoch window — never Locked Vault)
-nektar clearance -shard finance -domains billing -min-epoch 1 -max-epoch 10 -tiers 0,25 -out handoff.keyring.json
+nektar clearance -space finance -domains billing -min-epoch 1 -max-epoch 10 -zones public,working_memory -out handoff.keyring.json
 
 # 5. Export & verify a full Brain-Pack .zip 100% offline (checks Merkle roots, signatures, monotonicity & consistency)
-nektar ledger export -shard finance -out finance-pack.zip
+nektar ledger export -space finance -out finance-pack.zip
 nektar verify verdict.receipt.json
 nektar verify finance-pack.zip -query 'can_spend("agent-1", "eur", 4500)'
 ```
@@ -142,8 +142,6 @@ Run `nektar help --all` to see all advanced commands, including MCP server contr
 - **Anti-poisoning community pool (`>= 3` independent paying wallets):** `nektar store submit` / `endorse` / `evaluate` quarantines community Markdown contributions until at least 3 distinct BSV wallets settle SPV endorsements (with anti-replay & Sybil self-tip blocking) and `Public`-zone prompt-injection scans pass.
 - **Run your own private or public timestamp Hub:** `nektar hub up --domain overlay.example.com` (automatic HTTPS via Caddy, plus OpenTofu IaC templates in [`deploy/iac/hetzner`](deploy/iac/hetzner) and [`deploy/iac/gcp`](deploy/iac/gcp)). See [nektar.run/docs#hub-operators](https://nektar.run/docs#hub-operators).
 - **Optional self-funding:** Run `nektar wallet address --qr` and `nektar wallet sync` (or `--wallet client` for local BSV Desktop) only if you want direct on-chain timestamps, paid Brain-Pack listings, or to host a Hub.
-- **Experimental / frozen off-thesis commands:** `nektar vault` (2-of-2 Spend Vaults) and `nektar automaton` (L1 state covenants) remain available for existing setups and are frozen per [`docs/specs/00-product-thesis.md`](docs/specs/00-product-thesis.md).
-
 </details>
 
 <details>

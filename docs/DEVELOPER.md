@@ -18,7 +18,7 @@ Shared verifiable primitives (`core`, `store`, `lattice`, `wallet`, `contracts`,
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/nektar` | Single static zero-CGO CLI (`serve`, `up`, `down`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate`, `vault`, `automaton`, `verify`, `ledger`, `trace`, `store`, `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`) |
+| `cmd/nektar` | Single static zero-CGO CLI (`setup`, `serve`, `up`, `down`, `protect`, `rules`, `assert`, `rule`, `policy`, `clearance`, `adjudicate`, `gate`, `verify`, `ledger`, `trace`, `store`, `sync`, `status`, `doctor`, `wallet`, `hub`, `handle`, `ops`) |
 | `cmd/verifywasm` | Canonical single-engine WASM verifier (zero SQLite, frozen import graph tested by `TestArchVerifyWasmImportGraphFrozen` + `TestWASMDifferentialParity`) |
 | `internal/ilangpack` | Canonical Hermes/OpenClaw base `Public`-zone iLang v5.0 Immune-System & pool packs compiled deterministically to Mangle |
 | `internal/reasoning` | Single canonical Google Mangle (`codeberg.org/TauCeti/mangle-go`) engine, precompiled cone-of-influence `CompiledProgram`, `TieredRulesDAG`, Public-zone prohibition monotonicity, `nektarr1.*` receipts (zero `net/http`) |
@@ -29,7 +29,7 @@ Shared verifiable primitives (`core`, `store`, `lattice`, `wallet`, `contracts`,
 | `internal/offers` | Pure Layer-2 Hub Rulebook Service Offer policy store, caller `queryFacts` validator, and provider circuit breaker |
 | `internal/judge` | Agent Immune System & Law Book domain service embedding `nektar-core/memengine.Service` (`AssertFact`, `CommitRules`, `CommitPolicy`, `ExportLawBookZip`, keyless `EvaluateLawBookWithKeyRing`, `Adjudicate`, `ListAdjudicationTransitions`) |
 | `internal/verdictstore` | Optional creator BRC-105 HTTP 402 Live Pay-Per-Answer Oracle, 3-payer anti-poisoning Community Pool & HMAC checkout (commercial `.zip` selling retired) |
-| `internal/server` | Headless Glass Wall 5-tool `"judge"` MCP (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/vaults/*`, `/v1/verify/*`, `/v1/store/*`) |
+| `internal/server` | Headless 3-tool Immune System MCP + 9-tool unified `nektar mcp` bridge (`stdio` + `/mcp`) and REST API (`/v1/lawbook/*`, `/v1/adjudicate`, `/v1/sync/*`, `/v1/verify/*`, `/v1/store/*`) |
 
 ## Common commands
 

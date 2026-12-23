@@ -79,9 +79,10 @@ func (m *multiStringFlag) Set(val string) error {
 }
 
 func bindLedgerFlag(fs *flag.FlagSet, usage string) *string {
-	ledger := fs.String("ledger", "default", usage)
-	fs.StringVar(ledger, "shard", "default", "Alias for -ledger")
-	return ledger
+	space := fs.String("space", "default", usage)
+	fs.StringVar(space, "ledger", "default", "Alias for -space")
+	fs.StringVar(space, "shard", "default", "Alias for -space")
+	return space
 }
 
 func bindOutputFlag(fs *flag.FlagSet, usage string) *string {
@@ -96,20 +97,40 @@ func parseAccessZoneFlag(zone string, fallbackTier int) (int, error) {
 		return fallbackTier, nil
 	case "public", "0":
 		return 0, nil
-	case "working", "working-memory", "working_memory", "25":
+	case "working_memory", "working-memory", "working", "25":
 		return 25, nil
-	case "vault", "locked", "locked-vault", "locked_vault", "80":
+	case "locked_vault", "locked-vault", "locked", "vault", "80":
 		return 80, nil
 	default:
-		return 0, fmt.Errorf("invalid -zone %q (expected public, working, or vault)", zone)
+		return 0, fmt.Errorf("invalid -zone %q (expected public, working_memory, or locked_vault)", zone)
 	}
+}
+
+func parseAccessZonesCSV(raw string) ([]int, error) {
+	parts := parseStrCSV(raw)
+	if len(parts) == 0 {
+		return nil, errors.New("at least one Access Zone is required (e.g. public,working_memory)")
+	}
+	out := make([]int, 0, len(parts))
+	seen := make(map[int]bool, len(parts))
+	for _, p := range parts {
+		lvl, err := parseAccessZoneFlag(p, -1)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[lvl] {
+			seen[lvl] = true
+			out = append(out, lvl)
+		}
+	}
+	return out, nil
 }
 
 func cmdAssert(args []string) error {
 	fs := flag.NewFlagSet("assert", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
-	tier := fs.Int("tier", 25, "Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)")
-	zone := fs.String("zone", "", "Plain-English Access Zone: public (0) | working (25) | vault (80) (overrides -tier)")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
+	tier := fs.Int("tier", 25, "Legacy alias for -zone")
+	zone := fs.String("zone", "", "Access Zone: public | working_memory | locked_vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	annotation := fs.String("annotation", "", "Optional non-executable display annotation")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang facts file (::FACT, ::STATE, ::DECIDE)")
@@ -133,7 +154,7 @@ func cmdAssert(args []string) error {
 	atoms := append([]string(nil), flagAtoms...)
 	atoms = append(atoms, pos...)
 	if len(atoms) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar assert [-ledger <name>] [-zone public|working|vault] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar assert [-space <name>] [-zone public|working_memory|locked_vault] [-atom '<ground_atom>'] ['<ground_atom>' ...] (or -ilang <file.ilang>)")
 	}
 	effTier, zErr := parseAccessZoneFlag(*zone, *tier)
 	if zErr != nil {
@@ -171,9 +192,9 @@ func cmdAssert(args []string) error {
 
 func cmdRule(args []string) error {
 	fs := flag.NewFlagSet("rule", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
-	tier := fs.Int("tier", 25, "Access Zone for rules (0=Public bans, 25=Working Memory, 80=Locked Vault)")
-	zone := fs.String("zone", "", "Plain-English Access Zone: public (0) | working (25) | vault (80) (overrides -tier)")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
+	tier := fs.Int("tier", 25, "Legacy alias for -zone")
+	zone := fs.String("zone", "", "Access Zone: public | working_memory | locked_vault")
 	domain := fs.String("domain", "default", "Topic (Domain) inside the Space")
 	ilangFile := fs.String("ilang", "", "Optional path to .ilang rules/boundaries file (::RULE, ::BOUNDARY, ::EXCLUDE, [VERB:...])")
 	anchor := fs.Bool("anchor", false, "Anchor immediately on BSV")
@@ -196,7 +217,7 @@ func cmdRule(args []string) error {
 	rules := append([]string(nil), flagRules...)
 	rules = append(rules, pos...)
 	if len(rules) == 0 && strings.TrimSpace(ilangSrc) == "" {
-		return errors.New("usage: nektar rule [-ledger <name>] [-zone public|working|vault] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
+		return errors.New("usage: nektar rule [-space <name>] [-zone public|working_memory|locked_vault] [-rule '<horn_clause>'] ['<horn_clause>' ...] (or -ilang <file.ilang>)")
 	}
 	effTier, zErr := parseAccessZoneFlag(*zone, *tier)
 	if zErr != nil {
@@ -291,13 +312,14 @@ func cmdClearance(args []string) error {
 		}
 	}
 	fs := flag.NewFlagSet("clearance", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
 	principal := fs.String("principal", "", "Recipient compressed secp256k1 pubkey hex")
 	minEp := fs.Uint64("min-epoch", 1, "Minimum GGM epoch bound (inclusive)")
 	maxEp := fs.Uint64("max-epoch", 1, "Maximum GGM epoch bound (inclusive)")
-	tiersStr := fs.String("tiers", "0,25", "Comma-separated allowed Access Zones (0=Public, 25=Working Memory)")
+	zonesStr := fs.String("zones", "public,working_memory", "Comma-separated allowed Access Zones (public,working_memory)")
+	tiersStr := fs.String("tiers", "", "Legacy numeric alias for -zones")
 	domainsStr := fs.String("domains", "default", "Comma-separated allowed topics (Domains)")
-	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child topic DAG edges to configure on Law Book (e.g. finance>finance/eu)")
+	setDomainsStr := fs.String("set-domains", "", "Optional comma-separated Parent>Child topic DAG edges to configure on Space Law Book (e.g. finance>finance/eu)")
 	counterpartyPub := fs.String("counterparty", "", "Optional 2-party ECDH counterparty compressed secp256k1 pubkey hex")
 	outPath := bindOutputFlag(fs, "Optional output file path for signed Handoff Key JSON (subcommands: keygen | import-sealed)")
 	dataDir := fs.String("data-dir", "", "Override data directory")
@@ -305,7 +327,15 @@ func cmdClearance(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	tiers, err := parseIntCSV(*tiersStr)
+	var (
+		tiers []int
+		err   error
+	)
+	if strings.TrimSpace(*tiersStr) != "" {
+		tiers, err = parseIntCSV(*tiersStr)
+	} else {
+		tiers, err = parseAccessZonesCSV(*zonesStr)
+	}
 	if err != nil {
 		return err
 	}
@@ -377,7 +407,7 @@ func cmdClearance(args []string) error {
 
 func cmdAdjudicate(args []string) error {
 	fs := flag.NewFlagSet("adjudicate", flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
 	queryFlag := fs.String("query", "", "Formal ground query atom (positional '<query_atom>' also accepted)")
 	prohib := fs.String("prohibition", "", "Optional formal prohibition query atom (emits DENIED proof if entailed)")
 	keyringPath := fs.String("keyring", "", "Optional path to signed Handoff Key JSON file")
@@ -400,7 +430,7 @@ func cmdAdjudicate(args []string) error {
 		queryAtom = strings.TrimSpace(pos[0])
 	}
 	if queryAtom == "" {
-		return errors.New("usage: nektar adjudicate [-ledger <name>] [-query '<query_atom>' | '<query_atom>'] [-o verdict.receipt.json]")
+		return errors.New("usage: nektar adjudicate [-space <name>] [-query '<query_atom>' | '<query_atom>'] [-o verdict.receipt.json]")
 	}
 	var anchorPtr *int64
 	if *atAnchor >= 0 {
@@ -513,7 +543,7 @@ func cmdLedger(args []string) error {
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("ledger "+sub, flag.ContinueOnError)
-	ledger := bindLedgerFlag(fs, "Target Law Book ledger/shard")
+	ledger := bindLedgerFlag(fs, "Target Space name (holds the Law Book rules)")
 	predsStr := fs.String("predicates", "", "Optional comma-separated predicate filter for ledger instance")
 	outPath := bindOutputFlag(fs, "Output path for export/export-zip or instance")
 	zipPath := fs.String("zip", "", "Path to signed .zip Law Book for offline verify-zip")

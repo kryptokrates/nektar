@@ -22,7 +22,7 @@ func (tb *Toolbox) ExecLedger(ctx context.Context, in MCPLedgerInput) (any, erro
 	if err := tb.EnforceLedgerActionAllowed(act); err != nil {
 		return nil, err
 	}
-	sh := resolveMCPLedger(in.Ledger, in.Shard)
+	sh := resolveMCPLedger(in.Space, in.Ledger, in.Shard)
 	if sh == "" {
 		sh = "default"
 	}

@@ -113,10 +113,10 @@ func groundAtomParseHint(s string) string {
 		hints = append(hints, `use double quotes "str" instead of single quotes 'str'`)
 	}
 	if strings.Contains(s, "<=") || strings.Contains(s, ">=") || strings.Contains(s, "==") || strings.Contains(s, "!=") {
-		hints = append(hints, "ground atoms cannot contain comparison operators; put :le/:ge/:lt/:gt inside rules via commit_rule")
+		hints = append(hints, "ground atoms cannot contain comparison operators; put :le/:ge/:lt/:gt inside rules via rules(action=\"add_rules\") or `nektar rule`")
 	}
 	if strings.HasPrefix(s, "!") || strings.HasPrefix(s, "not ") || strings.Contains(s, " not ") {
-		hints = append(hints, "ground atoms cannot be negated (!pred); put !pred(...) inside rules via commit_rule")
+		hints = append(hints, "ground atoms cannot be negated (!pred); put !pred(...) inside rules via rules(action=\"add_rules\") or `nektar rule`")
 	}
 	if hasUnquotedAlphaArg(s) {
 		hints = append(hints, `quote string literals in double quotes, e.g. "eur" (in Windows PowerShell 5.1 escape inner quotes as '\"eur\"')`)
@@ -187,9 +187,9 @@ func ParseGroundFactErr(raw string) (ast.Atom, error) {
 	}
 	if containsUnquotedRuleOrTransform(s) {
 		if strings.Contains(s, ":-") {
-			return ast.Atom{}, fmt.Errorf("mangle: expected a ground atom, not a Horn rule (`:-`); commit rules via `nektar rule` or `commit_rule`")
+			return ast.Atom{}, fmt.Errorf("mangle: expected a ground atom, not a Horn rule (`:-`); add rules via `nektar rule` or `rules(action=\"add_rules\")`")
 		}
-		return ast.Atom{}, fmt.Errorf("mangle: expected a ground atom, not a `|>` transform pipeline; commit rules via `nektar rule` or `commit_rule`")
+		return ast.Atom{}, fmt.Errorf("mangle: expected a ground atom, not a `|>` transform pipeline; add rules via `nektar rule` or `rules(action=\"add_rules\")`")
 	}
 	s = strings.TrimSpace(strings.TrimSuffix(s, "."))
 	if hasTrailingTokensAfterAtom(s) {
@@ -203,7 +203,7 @@ func ParseGroundFactErr(raw string) (ast.Atom, error) {
 	for _, arg := range atom.Args {
 		if varSym, hasVar := firstVariableInBaseTerm(arg); hasVar {
 			return ast.Atom{}, fmt.Errorf(
-				"mangle: argument %q is an unquoted variable (uppercase identifiers are variables in Mangle); quote string literals as %q, or inspect all derived facts via `nektar ledger instance-dag` / `ledger(action=\"instance_dag\")`",
+				"mangle: argument %q is an unquoted variable (uppercase identifiers are variables in Mangle); quote string literals as %q, or inspect all derived facts via `nektar ledger instance-dag` / `rules(action=\"instance_dag\")`",
 				varSym, QuoteMangleString(strings.ToLower(varSym)),
 			)
 		}

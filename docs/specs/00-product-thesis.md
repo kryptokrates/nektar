@@ -89,23 +89,25 @@ Only measurable, reproducible claims belong here.
 - **Selective disclosure, not ZK-SNARKs:** Proofs reveal cited committed facts and their Merkle paths.
 - **Three outcomes only:** every rule check ends in `PROVEN`, `DENIED`, or `UNPROVABLE` — never a guess.
 
-## 8. Glossary (Spec Cards `01`–`04` Must Use Exactly These Names)
+## 8. Glossary (All Specs, MCP Tools, CLI, Docs & Comments Must Use Exactly These Names)
+
+Two orthogonal axes govern everything in Nektar: **Space** (*where* — project namespace holding both Brain notes and Law Book rules) and **Access Zone** (*who may read* — `public` / `working_memory` / `locked_vault`). Never mix them, and never overload the word "vault" outside **Locked Vault** (or explicit "Obsidian vault").
 
 | Term | Plain English |
 |---|---|
-| **Shared Brain** | The one encrypted local memory all your agents share. |
-| **Immune System** | Deterministic rules outside the LLM that decide what may enter or leave memory. |
-| **Access Zones** | `Public` / `Working Memory` / `Locked Vault` — who may read a note. |
+| **Shared Brain** | The one encrypted local memory all your agents share (`nektar-memory`, `:18422`). |
+| **Immune System** | Deterministic rules outside the LLM that decide what may enter or leave memory (`nektar`, `:18420`). |
+| **Space** | A project namespace (`space`, e.g. `"finance"`, `"personal"`) holding both your Shared Brain notes and its Immune System Law Book *(internally: shard; never exposed as `shard` or `ledger` in UX/MCP/CLI docs)*. |
+| **Domain** | A topic inside a Space (e.g. `"billing"`). |
+| **Access Zones** | `Public` (`public`) / `Working Memory` (`working_memory`) / `Locked Vault` (`locked_vault`) — who may read a note or rule. Wire numbers (`0`/`25`/`80`) never appear in user copy. |
 | **Drift check** | The `<2 ms` comparison of a recalled note against your live files. |
-| **Space** | A project or memory namespace (internally: shard). |
-| **Domain** | A topic inside a Space (e.g. "billing"). |
-| **Handoff Key** | An expiring key that opens one Space + Domain + Access Zone + date range (internally: `KeyRing`). |
-| **Secret Door** | An API key or token Nektar found in your notes and swapped for a `{{NAME}}` placeholder; the real value stays encrypted on your machine. Locked Vault holds passages *you* mark; Secret Doors catch keys you forgot to mark. |
+| **Handoff Key** | An expiring key that opens one Space + Domain + Access Zone + epoch window (internally: `KeyRing`). |
+| **Secret Door** | An API key or token Nektar found in your notes and swapped for a `{{NAME}}` placeholder (`bsecret://`); the real value stays encrypted on your machine. **Locked Vault** holds passages *you* mark with `> [!LOCK]`; **Secret Doors** catch keys you forgot to mark (never call a Secret Door a "vault"). |
 | **Timestamping** | The free, default 32-byte fingerprint sent to public Hubs 20 seconds after edits so history can't be quietly rewritten (`--offline` / `NEKTAR_OFFLINE=1` turns it off). |
 | **Device sync** | Opt-in, end-to-end encrypted sync of your Law Book rules, facts, and note summaries between your own machines (`nektar sync pair` / `nektar sync join`), relayed through the same Hubs. |
-| **Law Book** | The signed set of facts and rules the Immune System enforces. |
+| **Law Book** | The signed set of facts and rules the Immune System enforces inside a Space. |
 | **Proof Card** | A self-contained `.proof.html` file anyone can open offline to check what an agent did. |
 | **Brain-Pack** | A shareable, verifiable bundle of `Public` memory and rules. |
 | **Live Oracle** | Specialist memory that stays on its owner's machine and answers paid questions (Pillar 4). |
 | **Community Pool** | A quarantine where shared notes need `>= 3` independent paying wallets plus safety checks before promotion (Pillar 4). |
-| **`PROVEN` / `DENIED` / `UNPROVABLE`** | Derivable from the rules / blocked by a base ban / not derivable — Nektar stays silent. |
+| **`PROVEN` / `DENIED` / `UNPROVABLE`** | Derivable from the rules / blocked by a base `Public`-zone ban / not derivable — Nektar stays silent. |

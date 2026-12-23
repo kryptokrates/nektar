@@ -76,8 +76,8 @@ Encrypted local fragments are always the single source of truth — Obsidian vau
 # Import an existing vault into encrypted fragments (> [!LOCK] callouts stay in your Locked Vault)
 nektar ingest ~/Obsidian/MyVault
 
-# Reconstruct an Obsidian view with [[wikilinks]], #tags, > [!LOCKED] placeholders & _nektar/ACTIVE_RULES.md
+# Reconstruct an Obsidian view with [[wikilinks]], #tags, redacted > [!LOCKED] placeholder stubs & _nektar/ACTIVE_RULES.md
 nektar materialize ~/Obsidian/MyVault -format obsidian
 ```
 
-Locked paragraphs stay encrypted on disk so cloud sync and untrusted tools never see your secrets. Pass `-unseal` only when you explicitly want `[!LOCKED]` blocks written to disk in plaintext.
+Locked paragraphs stay encrypted on disk so cloud sync and untrusted tools never see your secrets. Pass `-unseal` only when you explicitly want `> [!LOCK]` blocks written to disk in plaintext.

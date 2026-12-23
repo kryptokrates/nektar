@@ -2,7 +2,7 @@
 
 > **Honesty Rule:** Nektar proves inclusion, derivation, non-membership, and BSV anchoring via **cryptographic selective disclosure** (`gnark` is banned by `arch_test.go`). Proofs establish **recorded + unaltered + derivable from the locked Law Book** — never that an external axiom is objectively true in the real world.
 
-This runbook takes a pure-Go Nektar Immune System node, optional headless `nektar-memory` companion, 2-of-2 Spend Vault, or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary.
+This runbook takes a pure-Go Nektar Immune System node, headless `nektar-memory` companion, or LightBSV Overlay Hub from Testnet verification to a controlled **5,000–10,000 satoshi** live BSV Mainnet canary.
 
 ---
 
@@ -18,7 +18,7 @@ This runbook takes a pure-Go Nektar Immune System node, optional headless `nekta
    export NEKTAR_OPERATOR_PUBKEY="02<66-hex-compressed-cold-pubkey>"
    ```
    When set, operator policy changes and SpendGuard updates must carry a valid signature from `NEKTAR_OPERATOR_PUBKEY`; the hot node cannot raise its own caps.
-3. **Keep hot canary floats small:** Fund an embedded canary wallet with **5,000–10,000 sats** — enough for hundreds of 20-second `NektarAnchor` batches and 2-of-2 Spend Vault canaries. Standard local adjudication + 0-sat BRC-104 Sponsored Notarization on `https://overlay.nektar.run` requires **0 sats**.
+3. **Keep hot canary floats small:** Fund an embedded canary wallet with **5,000–10,000 sats** — enough for hundreds of 20-second `NektarAnchor` batches and Live Oracle canaries. Standard local adjudication + 0-sat BRC-104 Sponsored Notarization on `https://overlay.nektar.run` requires **0 sats**.
 
 ---
 
@@ -65,17 +65,18 @@ nektar wallet sync
 
 ### Step B — Law Book Commit → Adjudicate → Offline Verify
 ```bash
-nektar assert -shard canary -atom 'agent_role("canary-1", "trader")' -atom 'tx_limit("sats", 1000)' -atom 'spend_request("canary-1", "sats", 500)' -anchor
-nektar rule   -shard canary -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
-nektar adjudicate -shard canary -query 'can_spend("canary-1", "sats", 500)' -out canary.receipt.json
+nektar assert -space canary -atom 'agent_role("canary-1", "trader")' -atom 'tx_limit("sats", 1000)' -atom 'spend_request("canary-1", "sats", 500)' -anchor
+nektar rule   -space canary -rule 'can_spend(A, C, Amt) :- spend_request(A, C, Amt), agent_role(A, "trader"), tx_limit(C, Max), :le(Amt, Max), !revoked(A).'
+nektar adjudicate -space canary -query 'can_spend("canary-1", "sats", 500)' -out canary.receipt.json
 nektar verify -network main canary.receipt.json
 ```
 
-### Step C — 2-of-2 Spend Vault (BRC-181 + BRC-326) & Offline Browser Verify
+### Step C — Scoped `.zip` Law Book Export & Offline Replay
 ```bash
-go run ./examples/vault-1000sat --network main
+nektar ledger export -space canary -out canary-lawbook.zip
+nektar verify canary-lawbook.zip -query 'can_spend("canary-1", "sats", 500)'
 ```
-Run `nektar verify <exported.receipt.json>` offline to confirm a `GREEN` single-engine `internal/verifycore` verdict.
+Confirm a `GREEN` single-engine `internal/verifycore` verdict offline.
 
 ### Step D — Optional Companion `nektar-memory` + `git-remote-nektar` (CHIRP)
 ```bash

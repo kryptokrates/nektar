@@ -29,7 +29,7 @@ func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFact
 	}
 	if f.in.KeyRing != nil && f.evalRes != nil && f.evalRes.UnlockedFactCount == 0 && len(f.factRecs) > 0 {
 		return fmt.Sprintf(
-			"explicit keyRing unlocked 0 of %d facts in ledger %q; verify shard, epoch range, allowedTiers, and allowedDomains (default domain is %q)",
+			"explicit Handoff Key unlocked 0 of %d facts in space %q; verify space, epoch range, allowed Access Zones, and allowed Domains (default domain is %q)",
 			len(f.factRecs), f.shard, lattice.DefaultDomain,
 		)
 	}
@@ -39,7 +39,7 @@ func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFact
 	}
 	if len(f.factRecs) == 0 && userRuleRecords == 0 && len(extraFacts) == 0 {
 		return fmt.Sprintf(
-			"ledger %q is empty (0 committed facts, 0 user rules); commit facts via assert_fact / 'nektar assert' and rules via commit_rule / 'nektar rule'",
+			"space %q Law Book is empty (0 committed facts, 0 user rules); add facts via rules(action=\"add_facts\") / 'nektar assert' and rules via rules(action=\"add_rules\") / 'nektar rule'",
 			f.shard,
 		)
 	}
@@ -50,13 +50,13 @@ func buildUnprovableDiagnosticHint(f adjFinalizeInput, qAtom ast.Atom, extraFact
 	if !snapshotDefinesPredicate(f.snap, target, extraFacts) {
 		known := collectKnownUnlockedPredicates(f.snap, extraFacts)
 		if sug := suggestPredicateMismatch(target, known); sug != "" {
-			return fmt.Sprintf("query predicate %s/%d has no matching facts or rule heads in unlocked ledger %q (%s)", target.Symbol, target.Arity, f.shard, sug)
+			return fmt.Sprintf("query predicate %s/%d has no matching facts or rule heads in unlocked space %q (%s)", target.Symbol, target.Arity, f.shard, sug)
 		}
-		return fmt.Sprintf("query predicate %s/%d has no matching facts or rule heads in unlocked ledger %q", target.Symbol, target.Arity, f.shard)
+		return fmt.Sprintf("query predicate %s/%d has no matching facts or rule heads in unlocked space %q", target.Symbol, target.Arity, f.shard)
 	}
 	if strings.TrimSpace(f.in.ProhibitionQueryAtom) == "" && f.snap != nil && len(f.snap.L0ForbidHeads) > 0 {
 		return fmt.Sprintf(
-			"query %s was not entailed; ledger %q defines L0 prohibition heads — pass prohibitionQueryAtom to emit an explicit DENIED proof when a prohibition applies",
+			"query %s was not entailed; space %q defines Public-zone prohibition rules — pass prohibitionQueryAtom to emit an explicit DENIED proof when a ban applies",
 			f.normQuery, f.shard,
 		)
 	}

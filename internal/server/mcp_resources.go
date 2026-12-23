@@ -258,6 +258,7 @@ func registerMCPStaticResources(srv *mcp.Server, tb *Toolbox) {
 		for i := range limit {
 			name := names[i]
 			item := map[string]any{
+				"space":     name,
 				"ledger":    name,
 				"protected": isProtectedBootShieldShard(name),
 			}
@@ -295,45 +296,45 @@ func jsonResourceResult(uri string, payload any) *mcp.ReadResourceResult {
 
 func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
-		URITemplate: "nektar://memory/{memory}/tree",
-		Name:        "Memory File Tree",
-		Description: "Active file tree snapshot of a Memory (default branch main).",
+		URITemplate: "nektar://memory/{space}/tree",
+		Name:        "Space File Tree",
+		Description: "Active file tree snapshot of a Shared Brain Space (default branch main).",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		memName := extractMemoryFromResourceURI(req.Params.URI, "/tree")
 		if memName == "" {
-			return nil, fmt.Errorf("invalid memory tree URI %q", req.Params.URI)
+			return nil, fmt.Errorf("invalid space tree URI %q", req.Params.URI)
 		}
 		cc := CallerContextFor(ctx, policy.Principal{})
 		c, tr, _, err := tb.mem.RepoTreeAuthorized(ctx, memName, memrepo.DefaultBranch, "", cc.Principal, cc.DisallowBorg)
 		if err != nil {
 			return nil, err
 		}
-		return jsonResourceResult(req.Params.URI, map[string]any{"memory": memName, "repo": memName, "commit": c, "tree": tr}), nil
+		return jsonResourceResult(req.Params.URI, map[string]any{"space": memName, "memory": memName, "repo": memName, "commit": c, "tree": tr}), nil
 	})
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
-		URITemplate: "nektar://memory/{memory}/log",
-		Name:        "Memory Commit Log",
-		Description: "Recent signed Git commits and timestamps for a Memory.",
+		URITemplate: "nektar://memory/{space}/log",
+		Name:        "Space Commit Log",
+		Description: "Recent signed Git commits and timestamps for a Shared Brain Space.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		memName := extractMemoryFromResourceURI(req.Params.URI, "/log")
 		if memName == "" {
-			return nil, fmt.Errorf("invalid memory log URI %q", req.Params.URI)
+			return nil, fmt.Errorf("invalid space log URI %q", req.Params.URI)
 		}
 		cc := CallerContextFor(ctx, policy.Principal{})
 		commits, err := tb.mem.RepoLogAuthorized(ctx, memName, "", 25, cc.Principal)
 		if err != nil {
 			return nil, err
 		}
-		return jsonResourceResult(req.Params.URI, map[string]any{"memory": memName, "repo": memName, "commits": commits}), nil
+		return jsonResourceResult(req.Params.URI, map[string]any{"space": memName, "memory": memName, "repo": memName, "commits": commits}), nil
 	})
 
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
-		URITemplate: "nektar://lawbook/{shard}/schema",
+		URITemplate: "nektar://lawbook/{space}/schema",
 		Name:        "Law Book Schema",
-		Description: "Compact predicates, required input_* atoms, and visible Mangle rules for a Law Book shard.",
+		Description: "Compact predicates, required input_* atoms, and visible Mangle rules for a Space's Law Book.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		shard := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(req.Params.URI, "nektar://lawbook/"), "/schema"))
@@ -372,20 +373,20 @@ func registerMCPMemoryResourceTemplates(srv *mcp.Server, tb *Toolbox) {
 func registerMCPWorkflowPrompts(srv *mcp.Server) {
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "adjudicate_action",
-		Description: "Adjudicate a proposed action formally against an Immune System Law Book returning PROVEN, DENIED, or UNPROVABLE.",
+		Description: "Adjudicate a proposed action formally against a Space's Immune System Law Book returning PROVEN, DENIED, or UNPROVABLE.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "queryAtom", Description: "Ground Mangle query atom to prove or refute", Required: true},
-			{Name: "ledger", Description: "Optional Law Book name (default: default)", Required: false},
+			{Name: "space", Description: "Optional Space name holding the Law Book (default: default)", Required: false},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		q := req.Params.Arguments["queryAtom"]
-		ledger := firstNonEmpty(req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "default")
+		space := firstNonEmpty(req.Params.Arguments["space"], req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "default")
 		return &mcp.GetPromptResult{
 			Description: "Formally adjudicate a ground Mangle query atom",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call adjudicate with {ledger:%q, queryAtom:%q, maxZone:\"working_memory\"}.\n2. Report the exact deterministic verdict (PROVEN, DENIED, or UNPROVABLE).\n3. Cite receiptToken ONLY when returned verbatim by adjudicate; if UNPROVABLE, maintain epistemic silence.", ledger, q),
+					Text: fmt.Sprintf("1. Call adjudicate with {space:%q, queryAtom:%q, maxZone:\"working_memory\"}.\n2. Report the exact deterministic verdict (PROVEN, DENIED, or UNPROVABLE).\n3. Cite receiptToken ONLY when returned verbatim by adjudicate; if UNPROVABLE, maintain epistemic silence.", space, q),
 				},
 			}},
 		}, nil
@@ -393,20 +394,20 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "author_lawbook",
-		Description: "Author typed ground facts and stratified Mangle rules into a user Law Book with Public-zone prohibition safety.",
+		Description: "Author typed ground facts and stratified Mangle rules into a Space's Law Book with Public-zone prohibition safety.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "ledger", Description: "Target user Law Book name (e.g. project or finance)", Required: true},
+			{Name: "space", Description: "Target Space name for the Law Book (e.g. project or finance)", Required: true},
 			{Name: "goal", Description: "Safety, budget, or governance rule to encode", Required: true},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-		ledger := firstNonEmpty(req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "project")
+		space := firstNonEmpty(req.Params.Arguments["space"], req.Params.Arguments["ledger"], req.Params.Arguments["shard"], "project")
 		goal := req.Params.Arguments["goal"]
 		return &mcp.GetPromptResult{
 			Description: "Author typed facts, Public-zone bans, and Working Memory rules via `rules`",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("In Law Book %q for goal %q:\n1. Call rules {action:\"schema\", ledger:%q, maxZone:\"working_memory\"} to inspect existing predicates.\n2. Save typed ground Mangle atoms via rules {action:\"add_facts\", ledger:%q, zone:\"working_memory\", atoms:[...]}.\n3. Save base bans in Public (zone:\"public\") and allow rules in Working Memory (zone:\"working_memory\") via rules {action:\"add_rules\", ledger:%q, entries:[...]}, then test positive and negative cases with adjudicate.", ledger, goal, ledger, ledger, ledger),
+					Text: fmt.Sprintf("In Space %q for goal %q:\n1. Call rules {action:\"schema\", space:%q, maxZone:\"working_memory\"} to inspect existing predicates.\n2. Save typed ground Mangle atoms via rules {action:\"add_facts\", space:%q, zone:\"working_memory\", atoms:[...]}.\n3. Save base bans in Public (zone:\"public\") and allow rules in Working Memory (zone:\"working_memory\") via rules {action:\"add_rules\", space:%q, entries:[...]}, then test positive and negative cases with adjudicate.", space, goal, space, space, space),
 				},
 			}},
 		}, nil
@@ -475,18 +476,18 @@ func registerMCPWorkflowPrompts(srv *mcp.Server) {
 		Name:        "prepare_pr_proof",
 		Description: "Generate and verify a secret-free PR proof block citing Shared Brain notes and Immune System rule checks.",
 		Arguments: []*mcp.PromptArgument{
-			{Name: "space", Description: "Memory space for cited notes", Required: false},
-			{Name: "ledger", Description: "Optional Law Book for safety/governance checks", Required: false},
+			{Name: "space", Description: "Space name for cited notes and optional Law Book checks", Required: false},
+			{Name: "ruleSpace", Description: "Optional separate Space name for safety/governance rules (defaults to space)", Required: false},
 		},
 	}, func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		sp := firstNonEmpty(req.Params.Arguments["space"], "default")
-		lb := firstNonEmpty(req.Params.Arguments["ledger"], "default")
+		lb := firstNonEmpty(req.Params.Arguments["ruleSpace"], req.Params.Arguments["ledger"], sp)
 		return &mcp.GetPromptResult{
 			Description: "Build and offline-verify a PR proof block",
 			Messages: []*mcp.PromptMessage{{
 				Role: mcp.Role("user"),
 				Content: &mcp.TextContent{
-					Text: fmt.Sprintf("1. Call handoff {action:\"pr_proof\", space:%q} (and adjudicate against Law Book %q if safety rules apply).\n2. Call verify {markdown:\"<generated PR proof>\"} to confirm every embedded nektarr1.* receipt verifies offline before sharing.", sp, lb),
+					Text: fmt.Sprintf("1. Call handoff {action:\"pr_proof\", space:%q} (and adjudicate against Space %q if safety rules apply).\n2. Call verify {markdown:\"<generated PR proof>\"} to confirm every embedded nektarr1.* receipt verifies offline before sharing.", sp, lb),
 				},
 			}},
 		}, nil

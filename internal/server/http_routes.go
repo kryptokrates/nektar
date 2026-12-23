@@ -39,7 +39,7 @@ func (a *App) buildMux() http.Handler {
 	a.registerDiscoveryAndToolRoutes(mux)
 	a.registerNetworkRoutes(mux)
 
-	// 3. Robot Judge Glass Wall, Law Book, Adjudicate, Render, Automaton, VerdictStore & Memory REST API.
+	// 3. Immune System Law Book, Adjudicate, Render, VerdictStore & Memory REST API.
 	a.registerRobotJudgeRoutes(mux)
 	a.registerMemoryRESTRoutes(mux)
 	a.registerArchiveRenewRoutes(mux)

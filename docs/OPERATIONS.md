@@ -23,9 +23,9 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o nektar.exe ./cmd/n
 ## 2. Running & Operating a Node
 
 `nektar serve` and `nektar up` start the Nektar Immune System daemon on BSV Mainnet (`127.0.0.1:18420`, `~/.nektar/main`; pass `--testnet` for `:18430`, `~/.nektar/test`, or `--network memory` for 100% offline testing):
-- Exposes the headless **5-tool `"judge"` MCP profile** (`assert_fact`, `commit_rule`, `adjudicate`, `verify`, `ledger`) and BRC-179 capability-pinned REST API.
-- Optional headless **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first memory (reconstructable to `.md`, `.txt`, `llms.txt`, or original files) for Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw.
-- Attended BRC-181 `ESCALATE` holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
+- Exposes the headless **3-tool Immune System MCP profile** (`rules`, `adjudicate`, `verify`) and unified 9-tool `nektar mcp` bridge (plus capability-pinned REST API).
+- Co-located **`nektar-memory`** companion (`:18422` Mainnet / `:18432` Testnet) provides encrypted fragment-first **Shared Brain** memory (reconstructable to `.md`, `.txt`, `llms.txt`, or Obsidian) for Claude Code, Cursor, Codex, Gemini, Hermes, and OpenClaw.
+- Attended escalation holds are enabled by default in `nektar serve`; set `NEKTAR_UNATTENDED=1` on headless servers to force `ESCALATE` strictly to `REJECT`.
 
 ```sh
 nektar serve                   # Foreground Nektar Immune System daemon (:18420)
@@ -70,7 +70,7 @@ HTTP observability & verification endpoints (`:18420` Mainnet / `:18430` Testnet
 | **BRC-179 Capability Pins** | `nektar ops manifest verify -profile strict-readonly\|judge\|operator` | All 3 build-pinned digests verified |
 | **Mainnet Pre-Flight** | `nektar doctor --mainnet --strict` | `>= 2` PoW header witnesses, ARC broadcasters, `SpendGuard`, and `NEKTAR_OPERATOR_PUBKEY` green |
 | **WASM Verifier Parity** | `go test -v -run "TestArchVerifyWasmImportGraphFrozen" . && go test -v -run "TestWASMDifferentialParity" ./internal/verifycore` | Frozen import graph passes; Go and Node WASM agree on valid, tampered, and contradictory `.zip` archives |
-| **Canary & Vaults** | Complete [MAINNET-CANARY.md](MAINNET-CANARY.md) | Anchored verdict + 2-of-2 Spend Vault + 0-sat Sponsored Notarization verified |
+| **Mainnet Canary** | Complete [MAINNET-CANARY.md](MAINNET-CANARY.md) | Anchored verdict + 0-sat Sponsored Notarization + backup/kill-switch drill verified |
 | **Backup & Kill-Switch** | `nektar ops backup now && nektar ops backup verify` + `~/.nektar/KILL` | Encrypted `NKTBAK02` snapshot verifies and kill switch halts spending immediately |
 
 ---

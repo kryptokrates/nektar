@@ -29,7 +29,7 @@ const (
 
 // ErrProvenanceSignatureRequired is returned when a Working Brain Space sync (`soul/soul.md` / `memory/*.md`)
 // attempts to install L0 `::BOUNDARY`, `::EXCLUDE`, `::RULE`, or `::POLICY` blocks without a valid BRC-100
-// Owner ECDSA signature verified directly by the Robot Judge (Trap 3).
+// Owner ECDSA signature verified directly by the Immune System (Trap 3).
 var ErrProvenanceSignatureRequired = errors.New("ERR_PROVENANCE_SIGNATURE_REQUIRED: Space-to-Judge L0 boundary/rule sync requires a valid BRC-100 Owner signature on every governance block")
 
 var (
@@ -302,7 +302,7 @@ func (s *Service) CompileILangForShard(shard, src string, tier int) (*ilangcore.
 }
 
 // SyncSpaceILangInput carries raw Working Brain iLang/Markdown text + OwnerPubHex across the Glass Wall
-// so the Robot Judge verifies BRC-100 Owner ECDSA signatures itself (never trusting nektar-memory to pre-verify).
+// so the Immune System verifies BRC-100 Owner ECDSA signatures itself (never trusting nektar-memory to pre-verify).
 type SyncSpaceILangInput struct {
 	Shard       string `json:"shard"`
 	Space       string `json:"space"`
@@ -336,7 +336,7 @@ type SyncSpaceILangResult struct {
 
 // SyncVerifiedSpaceILang enforces Trap 3:
 //  1. Resolves/pins the Space's BRC-100 Owner public key (`ResolveOrPinDoorOwnerPub`, rejecting mismatches).
-//  2. Compiles raw iLang declarations on the Robot Judge with `RequireOwnerSigForL0: true` and `SkipImportedOrTentative: true`,
+//  2. Compiles raw iLang declarations on the Immune System with `RequireOwnerSigForL0: true` and `SkipImportedOrTentative: true`,
 //     rejecting ANY unsigned or forged `::BOUNDARY`, `::EXCLUDE`, `::RULE`, or `::POLICY` block fail-closed!
 //  3. Commits verified L0 PolicyDAG clauses, L0 Law Book safety rules, and non-quarantined assertions atomically.
 func (s *Service) SyncVerifiedSpaceILang(ctx context.Context, in SyncSpaceILangInput, callerIsOperator bool) (*SyncSpaceILangResult, error) {

@@ -33,7 +33,7 @@ Capture institutional and operational memory as encrypted, reversible Git-DAG fr
 
 ## Supporting Feature: Device Sync (Opt-In)
 
-- **What:** Syncs your Law Book rules, facts, and 200-rune note-summary provenance atoms across your own machines (`nektar sync pair` prints a `nektarsync1...` token; `nektar sync join <token>` on the second machine at `cmd/nektar/sync_cmd.go:320`; full raw Markdown vault sync uses `nektar-memory remote-install` / `git push nektar main`).
+- **What:** Syncs your Law Book rules, facts, and 200-rune note-summary provenance atoms across your own machines (`nektar sync pair` prints a `nektarsync1...` token; `nektar sync join <token>` on the second machine at `cmd/nektar/sync_cmd.go:320`; full raw Markdown Space sync uses `nektar-memory remote-install` / `git push nektar main`).
 - **How:** `SyncWorker` pushes end-to-end encrypted envelopes through the same Hubs used for Timestamping, woken by scoped SSE (`internal/judge/sync_worker.go:72`); concurrent offline edits land on a separate conflict branch instead of overwriting.
 - **Boundary:** Off until paired; costs 0 sats; Hubs only ever see ciphertext.
 

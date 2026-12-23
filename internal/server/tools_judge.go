@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-// --- 5 Glass Wall Robot Judge Governor MCP Tools (`judge` default profile) ---
+// --- 3 Brain-First Immune System MCP Tools (default "judge" profile) ---
 
 type MCPAssertFactEntry struct {
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
@@ -32,8 +32,9 @@ type MCPAssertFactEntry struct {
 }
 
 type MCPAssertFactInput struct {
-	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
-	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for ledger"`
+	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"Access Zone (0=Public / base bans, 25=Working Memory, 80=Locked Vault)"`
 	Domain      string                    `json:"domain,omitempty" jsonschema:"CLKA domain scope (default: general)"`
@@ -64,8 +65,9 @@ type MCPCommitRuleEntry struct {
 }
 
 type MCPCommitRuleInput struct {
-	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
-	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for ledger"`
+	Space       string                    `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Ledger      string                    `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard       string                    `json:"shard,omitempty" jsonschema:"Alias for space"`
 	Kind        string                    `json:"kind,omitempty" jsonschema:"rules (default: tier-sealed Horn clauses) | policy (v2 PolicyDAG)"`
 	Zone        string                    `json:"zone,omitempty" jsonschema:"Access Zone: public | working_memory | locked_vault"`
 	Tier        int                       `json:"tier,omitempty" jsonschema:"CLKA clearance tier for Horn clauses (0..100)"`
@@ -95,8 +97,9 @@ type MCPAdjudicateQuery struct {
 }
 
 type MCPAdjudicateInput struct {
-	Ledger               string                   `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
-	Shard                string                   `json:"shard,omitempty" jsonschema:"Alias for ledger"`
+	Space                string                   `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Ledger               string                   `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard                string                   `json:"shard,omitempty" jsonschema:"Alias for space"`
 	HubURL               string                   `json:"hubUrl,omitempty" jsonschema:"External paid Rulebook mode: Hub URL hosting the provider's signed Capability Manifest"`
 	OfferID              string                   `json:"offerId,omitempty" jsonschema:"External paid Rulebook mode: Offer ID discovered on hubUrl; pays via BRC-105 HTTP 402 and verifies AuditBundle + RulesRoot offline"`
 	MaxPriceSats         uint64                   `json:"maxPriceSats,omitempty" jsonschema:"External paid Rulebook mode: buyer maximum satoshis willing to pay per check (default: 100)"`
@@ -123,8 +126,9 @@ type MCPAdjudicateInput struct {
 
 type MCPLedgerInput struct {
 	Action             string                       `json:"action" jsonschema:"list|status|schema|state|transitions|anchor|export_zip|instance_dag|issue_keyring|rotate_epoch|set_domains|get_domains|set_counterparty|publish_offer|discover_offers|offer_manifest|revoke_offer|deploy_rulebook"`
-	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Target Law Book ledger/shard name (default: default)"`
-	Shard              string                       `json:"shard,omitempty" jsonschema:"Alias for ledger"`
+	Space              string                       `json:"space,omitempty" jsonschema:"Target Space name (holds the Law Book rules; default: default)"`
+	Ledger             string                       `json:"ledger,omitempty" jsonschema:"Alias for space"`
+	Shard              string                       `json:"shard,omitempty" jsonschema:"Alias for space"`
 	MaxTier            *int                         `json:"maxTier,omitempty" jsonschema:"Optional CLKA clearance ceiling for action=schema or action=state (e.g. 25 hides Tier 80)"`
 	IncludeRules       bool                         `json:"includeRules,omitempty" jsonschema:"For action=state: include tier-bounded predicates, requiredInputs, and visible rules inline"`
 	HubURL             string                       `json:"hubUrl,omitempty" jsonschema:"Hub base URL for publish_offer, discover_offers, offer_manifest, revoke_offer, or deploy_rulebook"`
@@ -193,11 +197,13 @@ func requireOperatorForJudgeTool(ctx context.Context, toolName string) error {
 	return nil
 }
 
-func resolveMCPLedger(ledger, shard string) string {
-	if s := strings.TrimSpace(ledger); s != "" {
-		return s
+func resolveMCPLedger(space, ledger, shard string) string {
+	for _, cand := range []string{space, ledger, shard} {
+		if s := strings.TrimSpace(cand); s != "" {
+			return s
+		}
 	}
-	return strings.TrimSpace(shard)
+	return ""
 }
 
 func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (any, error) {
@@ -205,10 +211,10 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 	if err != nil {
 		return nil, err
 	}
-	targetLedger := resolveMCPLedger(in.Ledger, in.Shard)
+	targetLedger := resolveMCPLedger(in.Space, in.Ledger, in.Shard)
 	if len(in.Entries) > 0 {
 		if len(in.Entries) > 32 {
-			return nil, fmt.Errorf("assert_fact entries supports at most 32 groups per call (got %d)", len(in.Entries))
+			return nil, fmt.Errorf("rules(add_facts) entries supports at most 32 groups per call (got %d)", len(in.Entries))
 		}
 		entryTiers := make([]int, len(in.Entries))
 		for i, e := range in.Entries {
@@ -218,7 +224,7 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 			}
 			et, zErr := resolveJudgeZoneToTier(e.Zone, fallback)
 			if zErr != nil {
-				return nil, fmt.Errorf("assert_fact entries[%d]: %w", i, zErr)
+				return nil, fmt.Errorf("rules(add_facts) entries[%d]: %w", i, zErr)
 			}
 			if wErr := enforceJudgeWriteAccess(ctx, "rules(add_facts)", targetLedger, et, "facts", in.Anchor); wErr != nil {
 				return nil, wErr
@@ -245,12 +251,13 @@ func (tb *Toolbox) ExecAssertFact(ctx context.Context, in MCPAssertFactInput) (a
 				Anchor:      in.Anchor && i == len(in.Entries)-1,
 			})
 			if err != nil {
-				return nil, fmt.Errorf("assert_fact entries[%d]: %w", i, err)
+				return nil, fmt.Errorf("rules(add_facts) entries[%d]: %w", i, err)
 			}
 			results = append(results, res)
 		}
 		return map[string]any{
 			"ok":      true,
+			"space":   targetLedger,
 			"ledger":  targetLedger,
 			"shard":   targetLedger,
 			"count":   len(results),
@@ -280,10 +287,10 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 	if err != nil {
 		return nil, err
 	}
-	targetLedger := resolveMCPLedger(in.Ledger, in.Shard)
+	targetLedger := resolveMCPLedger(in.Space, in.Ledger, in.Shard)
 	if len(in.Entries) > 0 {
 		if len(in.Entries) > 32 {
-			return nil, fmt.Errorf("commit_rule entries supports at most 32 groups per call (got %d)", len(in.Entries))
+			return nil, fmt.Errorf("rules(add_rules) entries supports at most 32 groups per call (got %d)", len(in.Entries))
 		}
 		entryTiers := make([]int, len(in.Entries))
 		for i, e := range in.Entries {
@@ -297,7 +304,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 			}
 			et, zErr := resolveJudgeZoneToTier(e.Zone, fallback)
 			if zErr != nil {
-				return nil, fmt.Errorf("commit_rule entries[%d]: %w", i, zErr)
+				return nil, fmt.Errorf("rules(add_rules) entries[%d]: %w", i, zErr)
 			}
 			if wErr := enforceJudgeWriteAccess(ctx, "rules(add_rules)", targetLedger, et, kind, in.Anchor); wErr != nil {
 				return nil, wErr
@@ -322,7 +329,7 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 					Merge:       e.Merge,
 				})
 				if err != nil {
-					return nil, fmt.Errorf("commit_rule entries[%d]: %w", i, err)
+					return nil, fmt.Errorf("rules(add_rules) entries[%d]: %w", i, err)
 				}
 				results = append(results, map[string]any{
 					"ok":         true,
@@ -345,12 +352,13 @@ func (tb *Toolbox) ExecCommitRule(ctx context.Context, in MCPCommitRuleInput) (a
 				Anchor:      in.Anchor && i == len(in.Entries)-1,
 			})
 			if err != nil {
-				return nil, fmt.Errorf("commit_rule entries[%d]: %w", i, err)
+				return nil, fmt.Errorf("rules(add_rules) entries[%d]: %w", i, err)
 			}
 			results = append(results, res)
 		}
 		return map[string]any{
 			"ok":      true,
+			"space":   targetLedger,
 			"ledger":  targetLedger,
 			"shard":   targetLedger,
 			"count":   len(results),
@@ -416,6 +424,7 @@ func decodeOptionalKeyRingMap(raw map[string]any) (*lattice.KeyRing, error) {
 type MCPAdjudicateCompactResult struct {
 	Verdict              core.AdjudicationVerdict  `json:"verdict"`
 	QueryAtom            string                    `json:"queryAtom"`
+	Space                string                    `json:"space,omitempty"`
 	Shard                string                    `json:"shard"`
 	ReceiptToken         string                    `json:"receiptToken"`
 	VerifyURL            string                    `json:"verifyUrl,omitempty"`
@@ -448,6 +457,7 @@ type MCPAdjudicateCompactResult struct {
 }
 
 type MCPAdjudicateBatchCompactResult struct {
+	Space         string                       `json:"space,omitempty"`
 	Ledger        string                       `json:"ledger"`
 	Shard         string                       `json:"shard"`
 	Count         int                          `json:"count"`
@@ -473,6 +483,7 @@ func compactAdjudicateResult(r *judge.AdjudicateResult, includeTruthNote bool) M
 	out := MCPAdjudicateCompactResult{
 		Verdict:              r.Verdict,
 		QueryAtom:            r.QueryAtom,
+		Space:                r.Shard,
 		Shard:                r.Shard,
 		ReceiptToken:         r.ReceiptToken,
 		VerifyURL:            r.VerifyURL,
@@ -532,6 +543,7 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 			out = MCPAdjudicateCompactResult{
 				Verdict:      pr.Verdict,
 				QueryAtom:    pr.QueryAtom,
+				Space:        pr.Shard,
 				Shard:        pr.Shard,
 				ReceiptToken: pr.ReceiptToken,
 				VerifyURL:    pr.VerifyURL,
@@ -582,6 +594,7 @@ func (tb *Toolbox) execPaidHubOfferAdjudicate(ctx context.Context, in MCPAdjudic
 		return map[string]any{
 			"hubUrl":           hubURL,
 			"offerId":          offerID,
+			"space":            br.Shard,
 			"ledger":           br.Shard,
 			"count":            len(results),
 			"totalPaidSats":    br.TotalPaidSats,
@@ -652,7 +665,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 				PresentationPlan:     q.PresentationPlan,
 			})
 		}
-		targetLedger := resolveMCPLedger(in.Ledger, in.Shard)
+		targetLedger := resolveMCPLedger(in.Space, in.Ledger, in.Shard)
 		batchExportBundle := false
 		batchIn := judge.AdjudicateBatchInput{
 			Shard:            targetLedger,
@@ -683,6 +696,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 			compact = append(compact, compactAdjudicateResult(item, false))
 		}
 		return MCPAdjudicateBatchCompactResult{
+			Space:         res.Ledger,
 			Ledger:        res.Ledger,
 			Shard:         res.Ledger,
 			Count:         res.Count,
@@ -695,7 +709,7 @@ func (tb *Toolbox) ExecAdjudicate(ctx context.Context, in MCPAdjudicateInput) (a
 	}
 
 	adjIn := judge.AdjudicateInput{
-		Shard:                resolveMCPLedger(in.Ledger, in.Shard),
+		Shard:                resolveMCPLedger(in.Space, in.Ledger, in.Shard),
 		QueryAtom:            in.QueryAtom,
 		ProhibitionQueryAtom: in.ProhibitionQueryAtom,
 		QueryFacts:           in.QueryFacts,

@@ -44,7 +44,7 @@ type StdioBridgeOptions struct {
 	AllowRemote bool
 	// AutoDiscoverCompanion multiplexes a running loopback `nektar-memory` companion daemon's MCP tools
 	// (e.g. remember, recall, groundedAnswer, memory, ilang) into the unified `nektar` MCP session
-	// without shadowing Robot Judge tools (such as verify). Disabled by default for hermetic tests.
+	// without shadowing Immune System tools (such as verify). Disabled by default for hermetic tests.
 	AutoDiscoverCompanion bool
 	// CompanionNetwork overrides network detection ("main" -> :18422, "testnet" -> :18432) for companion discovery.
 	CompanionNetwork string
@@ -167,7 +167,7 @@ func classifyBridgeFrame(method, toolName, line string) (concurrent bool, shardK
 	args := env.Params.Arguments
 	act := strings.ToLower(strings.TrimSpace(args.Action))
 	resolveShard := func(prefix string) string {
-		for _, cand := range []string{args.Ledger, args.Shard, args.Space, args.Memory} {
+		for _, cand := range []string{args.Space, args.Ledger, args.Shard, args.Memory} {
 			if c := strings.ToLower(strings.TrimSpace(cand)); c != "" {
 				return prefix + c
 			}

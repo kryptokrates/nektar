@@ -1,6 +1,6 @@
 # `NEKTAR_*` Environment Contract — Shared Agent Brain & Immune System
 
-Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 5-tool `judge` MCP profile, and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
+Every variable below is read directly by the single zero-CGO Go binary (`cmd/nektar`) or its embedded packages (`internal/*` / `nektar-core/*`). None are required for zero-env local boot (`nektar serve` / `nektar up` follow a running BSV Desktop wallet or default to `main`, `127.0.0.1:18420`, `~/.nektar/main`, the 3-tool Immune System `judge` MCP profile [9 tools unified with `nektar-memory`], and embedded BRC-100 wallet custody; pass `--testnet` for isolated Testnet on `:18430`).
 
 > **Load-Bearing Safety Guards:** SpendGuard caps (`NEKTAR_MAX_FEE_SATS_PER_TX`, `NEKTAR_MAX_SPEND_SATS_PER_DAY`) are enforced fail-closed before every broadcast, and each profile directory is locked by its `NETWORK` sentinel (`~/.nektar/main` vs `~/.nektar/test`).
 
@@ -31,14 +31,14 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_PUBLIC_VERIFY_RELAY` | *(empty)* | Optional public verify relay URL for loopback nodes (`off` to disable) |
 | `NEKTAR_TRUST_PROXY` | `0` | Set `1` behind Caddy/Traefik/Ingress to trust `X-Forwarded-Proto`/`Host` |
 | `NEKTAR_API_TOKEN` / `NEKTAR_HTTP_TOKEN` | *(auto-generated)* | Bearer token for `/mcp`, `/v1/tools/*`, and headless REST endpoints |
-| `NEKTAR_OPERATOR_TOKEN` | *(auto-generated)* | Higher-privilege token for policies, clearances, Spend Vaults, and admin mutations |
+| `NEKTAR_OPERATOR_TOKEN` | *(auto-generated)* | Higher-privilege token for policies, clearances, device sync, and admin mutations |
 | `NEKTAR_OPERATOR_PUBKEY` | *(empty)* | Pinned 33-byte compressed cold pubkey required to sign operator policy approvals |
 | `NEKTAR_JUDGE_TOKEN` / `NEKTAR_DOCK_TOKEN` / `NEKTAR_DOCK_CLIENT_TOKEN` | *(empty)* | Optional scoped caller / dock bearer tokens |
 | `NEKTAR_ALLOWED_AGENT_PUBKEYS` | *(empty)* | Comma-separated compressed secp256k1 pubkeys allowed for agent gate/auth |
 | `NEKTAR_AGENT_IDENTITY` / `NEKTAR_CREDENTIAL` / `NEKTAR_CLIENT` | *(empty)* | Agent credential file / client identifier for `nektar gate` |
 | `NEKTAR_CONTAINER` | `0` (`1` in Dockerfile) | Forces non-loopback bind and auto-generated mode-0600 auth tokens |
 | `NEKTAR_INSECURE_LOOPBACK` | `0` | Test/dev-only loopback bypass (never active on `main`, behind proxies, or in containers) |
-| `NEKTAR_TOOL_PROFILE` | `judge` | Exposed MCP `tools/list` surface (`judge` [5 tools, default] \| `strict-readonly` \| `operator`) |
+| `NEKTAR_TOOL_PROFILE` | `judge` | Exposed Immune System MCP `tools/list` surface (`judge` [3 tools, default] \| `strict-readonly` \| `operator`) |
 | `NEKTAR_TOOL_PRICES` / `NEKTAR_PRICES` | *(empty)* | Optional BRC-105 HTTP 402 prices per tool |
 | `NEKTAR_VERDICT_PRICE_SATS` | `0` | Optional BRC-105 HTTP 402 price (sats) for metered `POST /v1/adjudicate` |
 | `NEKTAR_CHECKOUT_HMAC_SECRET` | *(empty)* | Optional HMAC secret for enterprise fiat checkout webhooks in Formal Store |
@@ -61,7 +61,7 @@ Every variable below is read directly by the single zero-CGO Go binary (`cmd/nek
 | `NEKTAR_ZERO_CONF_MAX_SATS` / `NEKTAR_ZERO_CONF_AGG_SATS` | SpendGuard defaults | Per-tx and aggregate 0-conf acceptance ceilings (sats) |
 | `NEKTAR_MIN_BROADCAST_INTERVAL_MS` | `0` | Minimum milliseconds between broadcasts |
 | `NEKTAR_ARCADE_KEY` / `NEKTAR_WOC_KEY` / `NEKTAR_RPC_USER` / `NEKTAR_RPC_PASS` | *(empty)* | Optional API/RPC credentials for broadcaster, WoC, or regtest node |
-| `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-shard batch anchor interval (seconds) |
+| `NEKTAR_ANCHOR_CADENCE_SEC` | `20` | Debounced dirty-Space batch timestamping interval (seconds) |
 | `NEKTAR_SPONSOR_URL` | `https://testnet.nektar.run` | Testnet cold-start starter-fuel faucet origin (`off` to disable) |
 | `NEKTAR_SPONSOR_NOTARIZE_URL` / `NEKTAR_SPONSOR_RELAYS` | `https://overlay.nektar.run` (`overlay2.nektar.run` failover) | 0-sat BRC-104 Sponsored Notarization Hub origin (or comma-separated failover Hub URLs) receiving 32-byte Merkle roots (`off` or `NEKTAR_OFFLINE=1` to disable) |
 | `NEKTAR_OFFLINE` | `0` | Disables background Hub timestamping and sponsor relays for strict local-only daemon operation (`1` / `true`, or persisted by `nektar up --offline`) |

@@ -91,7 +91,8 @@ func cmdGateProxy(args []string) error {
 	listen := fs.String("listen", "127.0.0.1:18480", "Listen address for proof-gated reverse proxy")
 	upstream := fs.String("upstream", "", "Upstream HTTP API URL to protect (e.g. http://127.0.0.1:9000)")
 	issuer := fs.String("issuer", "", "Pinned 66-hex compressed secp256k1 Judge public key (required)")
-	shard := fs.String("shard", "", "Optional pinned Law Book shard")
+	shard := fs.String("space", "", "Optional pinned Space name (holds the Law Book rules)")
+	fs.StringVar(shard, "shard", "", "Alias for -space")
 	predicate := fs.String("predicate", "allow_http_request", "Required head predicate of PROVEN queryAtom (blocks arbitrary-predicate substitution)")
 	maxAge := fs.Duration("max-age", proofgate.DefaultMaxAge, "Maximum signed Transition.TimestampMS age")
 	requireAnchored := fs.Bool("require-anchored", false, "Require BSV SPV anchor inside proof bundle")
@@ -99,7 +100,7 @@ func cmdGateProxy(args []string) error {
 		return err
 	}
 	if strings.TrimSpace(*upstream) == "" || strings.TrimSpace(*issuer) == "" {
-		return errors.New("usage: nektar gate proxy -upstream <url> -issuer <66hexJudgePub> [-listen 127.0.0.1:18480] [-shard <shard>] [-predicate allow_http_request]")
+		return errors.New("usage: nektar gate proxy -upstream <url> -issuer <66hexIssuerPub> [-listen 127.0.0.1:18480] [-space <space>] [-predicate allow_http_request]")
 	}
 	if strings.TrimSpace(*predicate) == "" {
 		return errors.New("nektar gate proxy requires non-empty -predicate to prevent arbitrary-proof substitution")

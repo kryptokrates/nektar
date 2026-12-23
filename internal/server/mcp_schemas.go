@@ -7,7 +7,11 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 	zoneProp := map[string]any{
 		"type":        "string",
 		"enum":        []string{"public", "working_memory", "locked_vault"},
-		"description": "Access Zone (public = shareable & base bans; working_memory = private across local agents; locked_vault = hidden secrets)",
+		"description": "Access Zone (public = safe to share & base bans; working_memory = private across local agents; locked_vault = hidden secrets)",
+	}
+	spaceProp := map[string]any{
+		"type":        "string",
+		"description": "Space name (holds the Law Book rules; default: default)",
 	}
 	switch toolName {
 	case "rules":
@@ -28,7 +32,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 					"type":        "string",
 					"description": "list|status|schema|state|transitions|add_facts|add_rules|export_zip (default: list, or add_facts/add_rules when atoms/rules are provided)",
 				},
-				"ledger":             map[string]any{"type": "string", "description": "Law Book name (default: default)"},
+				"space":              spaceProp,
 				"zone":               zoneProp,
 				"maxZone":            zoneProp,
 				"domain":             map[string]any{"type": "string"},
@@ -53,7 +57,7 @@ func compactJudgeInputSchema(toolName string) map[string]any {
 		return map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ledger":               map[string]any{"type": "string", "description": "Law Book name (default: default)"},
+				"space":                spaceProp,
 				"queryAtom":            map[string]any{"type": "string", "description": "Ground Mangle query atom (omit when batching via queries[])"},
 				"prohibitionQueryAtom": map[string]any{"type": "string", "description": "Optional Public-zone ban atom returning DENIED when triggered"},
 				"queryFacts":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Temporary input_*/req_*/case_* facts evaluated without persisting"},

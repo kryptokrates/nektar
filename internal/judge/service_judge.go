@@ -23,10 +23,10 @@ import (
 	"time"
 )
 
-// Service is the Robot Judge & Agent Safety Governor domain service embedding
+// Service is the deterministic Immune System & Agent Safety Governor domain service embedding
 // the shared pure-Go verifiable substrate (*memengine.Service) from nektar-core
 // and extending it with Google Mangle Datalog PolicyDAG, Law Book adjudication,
-// GGM KeyRing evaluation, L1 NektarAutomaton, and BRC-181 spend vaults.
+// and GGM KeyRing evaluation.
 type Service struct {
 	*memengine.Service
 
@@ -62,7 +62,7 @@ type Service struct {
 	issuerHeadLoaded  bool
 	issuerHead        IssuerTransparencyHead
 
-	// Shorthand handles matching existing internal Robot Judge methods.
+	// Shorthand handles matching existing internal Immune System methods.
 	db      *store.DB
 	port    *chain.Port
 	groups  *bstack.GroupRegistry
@@ -93,7 +93,7 @@ func resolveInitialPolicyDAG(db *store.DB, cfgPolicy string, cfgRules []string) 
 	return policy.CompilePolicyDAG(nil)
 }
 
-// New constructs a Robot Judge Service backed by nektar-core/memengine.
+// New constructs an Immune System Service backed by nektar-core/memengine.
 func New(db *store.DB, port *chain.Port, groups *bstack.GroupRegistry, objects bstack.ObjectStore, cfg Config) (*Service, error) {
 	if db == nil || port == nil {
 		return nil, errors.New("memory: db and chain port are required")
@@ -306,7 +306,7 @@ func (s *Service) finalizeRememberOutcome(ctx context.Context, prep *memengine.P
 	return s.FinalizeRememberOutcome(ctx, prep, out, skipAnchor)
 }
 
-// --- PolicyDAG, Ontology & Law Shard Management (Robot Judge domain) ---
+// --- PolicyDAG, Ontology & Law Book Management (Immune System domain) ---
 
 func (s *Service) PolicyCommit() *policy.PolicyCommitment {
 	s.mu.RLock()

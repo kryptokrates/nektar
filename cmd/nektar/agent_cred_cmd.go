@@ -67,7 +67,9 @@ func cmdClearanceImportSealed(args []string) error {
 	sealedArg := fs.String("sealed", "", "Hex-encoded BRC-169/78 sealed KeyRing envelope (or @file path)")
 	issuerPub := fs.String("issuer", "", "Law Book issuer compressed secp256k1 pubkey hex")
 	serverURL := fs.String("server", "", "Judge server base URL (e.g. http://127.0.0.1:18420 or https://judge.example)")
-	shard := fs.String("ledger", "", "Default Law Book ledger/shard")
+	shard := fs.String("space", "", "Default Space name (holds the Law Book rules)")
+	fs.StringVar(shard, "ledger", "", "Alias for -space")
+	fs.StringVar(shard, "shard", "", "Alias for -space")
 	outPath := fs.String("o", defaultOutOfWorkspaceCredPath("agent"), "Output path for portable self-custodied credential bundle (0600, outside workspace)")
 	if err := fs.Parse(args); err != nil {
 		return err

@@ -38,7 +38,7 @@ var (
 	ErrDoorOwnerKeyMismatch = errors.New("ERR_DOOR_OWNER_MISMATCH: ownerPubHex does not match Judge-pinned owner key")
 )
 
-// DoorAdjudicateInput carries raw evidence (zero trusted booleans!) from nektar-memory to the Robot Judge.
+// DoorAdjudicateInput carries raw evidence (zero trusted booleans!) from nektar-memory to the Immune System.
 type DoorAdjudicateInput struct {
 	Shard                     string   `json:"shard,omitempty"`
 	Space                     string   `json:"space"`
@@ -60,7 +60,7 @@ type DoorAdjudicateInput struct {
 	AuthenticatedCallerPubHex string   `json:"-"`
 }
 
-// DoorAdjudicateResult reports the Robot Judge's formal door authorization outcome.
+// DoorAdjudicateResult reports the Immune System's formal Secret Door authorization outcome.
 type DoorAdjudicateResult struct {
 	Verdict        string                    `json:"verdict"` // PROVEN | DENIED | ESCALATED_PENDING_APPROVAL
 	Status         string                    `json:"status,omitempty"`

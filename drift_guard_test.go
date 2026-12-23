@@ -127,25 +127,29 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 		}
 	}
 
-	// Ensure site/llms-full.txt remains an exact byte-for-byte mirror of site/llm.txt.
+	// Ensure site/llms.txt and site/llms-full.txt remain exact byte-for-byte mirrors of site/llm.txt.
 	llmTxt, err := os.ReadFile(filepath.Join("site", "llm.txt"))
 	if err != nil {
 		t.Fatalf("read site/llm.txt: %v", err)
 	}
-	llmsFull, err := os.ReadFile(filepath.Join("site", "llms-full.txt"))
-	if err != nil {
-		t.Fatalf("read site/llms-full.txt: %v", err)
-	}
-	if !bytes.Equal(llmTxt, llmsFull) {
-		t.Fatalf("site/llms-full.txt drifted from site/llm.txt (%d vs %d bytes); keep them byte-identical", len(llmsFull), len(llmTxt))
+	for _, mirror := range []string{"llms.txt", "llms-full.txt"} {
+		mirrorBytes, mErr := os.ReadFile(filepath.Join("site", mirror))
+		if mErr != nil {
+			t.Fatalf("read site/%s: %v", mirror, mErr)
+		}
+		if !bytes.Equal(llmTxt, mirrorBytes) {
+			t.Fatalf("site/%s drifted from site/llm.txt (%d vs %d bytes); keep them byte-identical", mirror, len(mirrorBytes), len(llmTxt))
+		}
 	}
 
-	// Enforce post-simplification package names, headless routes, and range-restricted Quickstart rules
-	// across active docs, agent manuals, and workspace skills.
+	// Enforce post-simplification package names, unified space/zone vocabulary, headless routes,
+	// and range-restricted Quickstart rules across active docs, website pages, and workspace skills.
 	activeTargets := []string{
 		"README.md",
 		"AGENTS.md",
 		"site/llm.txt",
+		"site/index.html",
+		"site/docs/index.html",
 	}
 	if topDocs, gErr := filepath.Glob("docs/*.md"); gErr == nil {
 		activeTargets = append(activeTargets, topDocs...)
@@ -163,6 +167,17 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 	}
 	activeForbidden := []string{
 		"Robot Judge",
+		"Spend Vault",
+		"/v1/vaults",
+		"nektar vault",
+		"assert_fact",
+		"commit_rule",
+		"pr_verify",
+		"5-tool \"judge\"",
+		"5-Tool Judge",
+		"5-tool `judge`",
+		"-shard ",
+		"-tiers ",
 		"nektar.run/verify",
 		"site/verify/verifycore.wasm",
 		"internal/memory",
@@ -194,5 +209,55 @@ func TestNoLegacyTerminologyDrift(t *testing.T) {
 				t.Errorf("%s contains retired/broken pattern %q", filepath.ToSlash(rel), bad)
 			}
 		}
+	}
+}
+
+// TestNoLegacyTerminologyInMCPSchemasAndRuntimeHints guards MCP schemas, prompts, resources,
+// CLI help, and live Mangle/adjudication diagnostic hints against stale tool names or retired zone jargon.
+func TestNoLegacyTerminologyInMCPSchemasAndRuntimeHints(t *testing.T) {
+	codeTargets := []string{
+		"internal/server/mcp.go",
+		"internal/server/mcp_schemas.go",
+		"internal/server/mcp_rules_tool.go",
+		"internal/server/mcp_resources.go",
+		"internal/server/auth_tokens.go",
+		"internal/judge/adjudicate_diagnostics.go",
+		"internal/reasoning/mangle.go",
+		"cmd/nektar/judge_cmd.go",
+	}
+	forbidden := []string{
+		"Robot Judge",
+		"Only Me",
+		"ONLY-ME",
+		"My AI Apps",
+		"Shareable",
+		"Spend Vault",
+		"assert_fact",
+		"commit_rule",
+		`ledger(action="instance_dag")`,
+	}
+	for _, rel := range codeTargets {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(raw)
+		for _, bad := range forbidden {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s contains retired/inconsistent terminology %q", rel, bad)
+			}
+		}
+	}
+	// Ensure compact MCP schemas for rules and adjudicate expose unified "space" instead of "ledger".
+	rawSchema, err := os.ReadFile("internal/server/mcp_schemas.go")
+	if err != nil {
+		t.Fatalf("read internal/server/mcp_schemas.go: %v", err)
+	}
+	schemaText := string(rawSchema)
+	if strings.Contains(schemaText, `"ledger":`) {
+		t.Errorf("internal/server/mcp_schemas.go still exposes \"ledger\" instead of unified \"space\"")
+	}
+	if !strings.Contains(schemaText, `"space":`) {
+		t.Errorf("internal/server/mcp_schemas.go must expose unified \"space\" property")
 	}
 }

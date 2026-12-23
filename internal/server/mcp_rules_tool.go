@@ -30,6 +30,7 @@ type MCPRulesEntry struct {
 // (`add_facts|add_rules`) under plain-English `zone` ("public" | "working_memory" | "locked_vault").
 type MCPRulesInput struct {
 	Action             string            `json:"action"`
+	Space              string            `json:"space,omitempty"`
 	Ledger             string            `json:"ledger,omitempty"`
 	Shard              string            `json:"shard,omitempty"`
 	Zone               string            `json:"zone,omitempty"`
@@ -122,8 +123,7 @@ func resolveJudgeMaxZoneCap(ctx context.Context, rawMaxZone string, explicitMaxT
 	return tierPtr, nil
 }
 
-// enforceJudgeWriteAccess is the single chokepoint governing Law Book mutations across `rules`, `assert_fact`,
-// `commit_rule`, and `ledger(deploy_rulebook)`.
+// enforceJudgeWriteAccess is the single chokepoint governing Law Book mutations across `rules`.
 func enforceJudgeWriteAccess(ctx context.Context, toolLabel, shard string, tier int, kind string, anchorSpend bool) error {
 	auth, hasAuth := CallerAuthFromContext(ctx)
 	if !hasAuth || auth.IsOperator {
@@ -140,7 +140,7 @@ func enforceJudgeWriteAccess(ctx context.Context, toolLabel, shard string, tier 
 		effShard = "default"
 	}
 	if isProtectedBootShieldShard(effShard) {
-		return fmt.Errorf("ERR_BOOT_SHIELD_LOCKED: Law Book %q is a protected Immune System boot-shield shard (hint: author project/budget rules in a user Law Book such as \"project\" or \"finance\", or edit boot-shield rules from a terminal with `nektar protect` / `nektar rules`)", effShard)
+		return fmt.Errorf("ERR_BOOT_SHIELD_LOCKED: Space %q is a protected Immune System boot-shield Law Book (hint: author project/budget rules in a user Space such as \"project\" or \"finance\", or edit boot-shield rules from a terminal with `nektar protect` / `nektar rules`)", effShard)
 	}
 	if tier >= 80 || tier < 0 {
 		return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents may write Public or Working Memory rules/facts (zone=\"public\" or \"working_memory\"), never Locked Vault")
@@ -158,12 +158,12 @@ func validateDockedKeyRingNoVault(kr *lattice.KeyRing) error {
 	for _, g := range kr.Grants {
 		for tier := range g.TierEpochSeeds {
 			if tier >= 80 || tier < 0 {
-				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Locked Vault tiers via KeyRing")
+				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Locked Vault zones via Handoff Key")
 			}
 		}
 		for _, tier := range g.Scope.AllowedTiers {
 			if tier >= 80 || tier < 0 {
-				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Locked Vault tiers via KeyRing")
+				return errors.New("ERR_LOCKED_VAULT_PROTECTED: docked agents cannot unlock Locked Vault zones via Handoff Key")
 			}
 		}
 	}
@@ -224,6 +224,7 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 			})
 		}
 		return tb.ExecAssertFact(ctx, MCPAssertFactInput{
+			Space:      in.Space,
 			Ledger:     in.Ledger,
 			Shard:      in.Shard,
 			Tier:       tier,
@@ -255,6 +256,7 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 			})
 		}
 		return tb.ExecCommitRule(ctx, MCPCommitRuleInput{
+			Space:   in.Space,
 			Ledger:  in.Ledger,
 			Shard:   in.Shard,
 			Kind:    in.Kind,
@@ -273,6 +275,7 @@ func (tb *Toolbox) ExecRules(ctx context.Context, in MCPRulesInput) (any, error)
 		}
 		return tb.ExecLedger(ctx, MCPLedgerInput{
 			Action:             act,
+			Space:              in.Space,
 			Ledger:             in.Ledger,
 			Shard:              in.Shard,
 			MaxTier:            maxT,

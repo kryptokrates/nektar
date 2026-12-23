@@ -103,7 +103,7 @@ func isSimpleLowerIdent(s string) bool {
 }
 
 // BuiltinLawBookRules returns the combined deterministic schema + monotonic revision + bi-temporal/deontic rules
-// automatically available inside every Nektar Robot Judge Law Book.
+// automatically available inside every Nektar Immune System Law Book.
 func BuiltinLawBookRules() []string {
 	s := BuiltinSchemaRules()
 	r := BuiltinRevisionRules()

@@ -65,6 +65,9 @@ func TestRobotJudgeGlassWallMCPAndRESTEndToEnd(t *testing.T) {
 	names := make([]string, 0, len(listRes.Tools))
 	for _, tl := range listRes.Tools {
 		names = append(names, tl.Name)
+		if tl.Title == "" || tl.Annotations == nil {
+			t.Fatalf("expected MCP 2025-06-18 Title and Annotations on %q, got title=%q ann=%+v", tl.Name, tl.Title, tl.Annotations)
+		}
 	}
 	sort.Strings(names)
 	want := []string{"adjudicate", "rules", "verify"}

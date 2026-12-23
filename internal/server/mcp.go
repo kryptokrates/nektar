@@ -119,22 +119,75 @@ func attachMCPClientLabel(ctx context.Context, req *mcp.CallToolRequest) context
 	return ctx
 }
 
+func mcpToolTitle(name string) string {
+	switch name {
+	case "rules":
+		return "Immune System Law Books"
+	case "adjudicate":
+		return "Check Rule Verdict"
+	case "verify":
+		return "Verify Receipt or Proof"
+	case "network":
+		return "Manage Hubs & Handles"
+	case "node":
+		return "Node Status & Diagnostics"
+	case "security":
+		return "Keys, Clearances & Policy"
+	case "store":
+		return "Live Oracles & Community Pool"
+	default:
+		return name
+	}
+}
+
 func mcpToolAnnotations(tb *Toolbox, name string) *mcp.ToolAnnotations {
-	isReadOnly := name == "verify" || name == "adjudicate" || (name == "rules" && tb != nil && tb.IsStrictReadOnly())
-	if isReadOnly {
+	isROProf := tb != nil && tb.IsStrictReadOnly()
+	isOpProf := tb != nil && (tb.Profile() == "operator" || tb.Profile() == "agent" || tb.Profile() == "memory")
+	switch name {
+	case "verify":
 		return &mcp.ToolAnnotations{
 			ReadOnlyHint:    true,
 			DestructiveHint: new(false),
 			IdempotentHint:  true,
 			OpenWorldHint:   new(false),
 		}
+	case "adjudicate":
+		return &mcp.ToolAnnotations{
+			ReadOnlyHint:    true,
+			DestructiveHint: new(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   new(isOpProf),
+		}
+	case "rules":
+		return &mcp.ToolAnnotations{
+			ReadOnlyHint:    isROProf,
+			DestructiveHint: new(false),
+			IdempotentHint:  isROProf,
+			OpenWorldHint:   new(isOpProf),
+		}
+	case "network", "store":
+		return &mcp.ToolAnnotations{
+			ReadOnlyHint:    false,
+			DestructiveHint: new(false),
+			IdempotentHint:  false,
+			OpenWorldHint:   new(true),
+		}
+	case "node", "security":
+		return &mcp.ToolAnnotations{
+			ReadOnlyHint:    false,
+			DestructiveHint: new(true),
+			IdempotentHint:  false,
+			OpenWorldHint:   new(false),
+		}
+	default:
+		return nil
 	}
-	return nil
 }
 
 func addMCPTool[In any](srv *mcp.Server, tb *Toolbox, name, desc string, fn func(context.Context, In) (any, error)) {
 	tool := &mcp.Tool{
 		Name:        name,
+		Title:       mcpToolTitle(name),
 		Description: desc,
 		Annotations: mcpToolAnnotations(tb, name),
 	}

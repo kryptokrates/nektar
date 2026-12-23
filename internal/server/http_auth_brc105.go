@@ -14,6 +14,7 @@ import (
 	sdkwallet "github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
+	"github.com/kryptokrates/nektar-core/store"
 	nwallet "github.com/kryptokrates/nektar-core/wallet"
 	"github.com/lightwebinc/bcommon/acceptance"
 	"github.com/lightwebinc/bcommon/bwallet"
@@ -606,6 +607,22 @@ func (a *App) commitPreparedBRC105Payment(
 			Class:             prep.label,
 			Inputs:            prep.inKeys,
 			At:                time.Now().Unix(),
+		})
+	}
+	earnedSats := paid
+	if prep.isSplit {
+		earnedSats = 0
+		if prep.hasSellerShare {
+			earnedSats = prep.sellerShare
+		}
+	}
+	if earnedSats > 0 && prep.txid != "" && a.mem != nil && a.mem.DB() != nil {
+		_ = a.mem.DB().RecordPayment(store.PaymentRecord{
+			Direction: store.PaymentDirIn,
+			Sats:      earnedSats,
+			Space:     prep.label,
+			TxID:      prep.txid,
+			Kind:      store.PaymentKindAnswer,
 		})
 	}
 	w.Header().Set("X-Bsv-Payment-Satoshis-Paid", strconv.FormatUint(paid, 10))

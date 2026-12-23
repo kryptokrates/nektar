@@ -123,6 +123,8 @@ github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223082157-d041982fb073 h1
 github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223082157-d041982fb073/go.mod h1:5CgTPyvbgWAhKnDQZV3YnZHgxxLxqPn45q87/it2a48=
 github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223113909-8295cc52eea5 h1:VhTDPm9m2BOeh9zKpuS0Pqlk4l40d4EpKizXGVgAnOk=
 github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223113909-8295cc52eea5/go.mod h1:5CgTPyvbgWAhKnDQZV3YnZHgxxLxqPn45q87/it2a48=
+github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223140313-56c36b466f69 h1:EVoh0aOmOn5WNGtL2qRwOkxykKlH+5TCW0x0jCkSZ4A=
+github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223140313-56c36b466f69/go.mod h1:5CgTPyvbgWAhKnDQZV3YnZHgxxLxqPn45q87/it2a48=
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223095321-fcd3836de37f h1:bjv809NHaZC7VFcagh5GhvreTc+h/8C4JlBfQY0u3Zc=
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223095321-fcd3836de37f/go.mod h1:Dz2+VpRgn4vvln2ShqhsGZAOFqUg+Nmt6fEJBrFYNYI=
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223104908-78e377dd509e h1:BRFFSwrvkJ6rH/ng5xuZKYfo0sd0989+ov8FfG4snAo=
@@ -141,6 +143,8 @@ github.com/kryptokrates/nektar-tui v0.1.1-0.20261223133213-d5afe3f6be49 h1:7zRzo
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223133213-d5afe3f6be49/go.mod h1:Dz2+VpRgn4vvln2ShqhsGZAOFqUg+Nmt6fEJBrFYNYI=
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223135626-897847c8a749 h1:z4cy+hHb2RTyy0n2fYHMEEpB87memLxZuVXjABe/25E=
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223135626-897847c8a749/go.mod h1:Dz2+VpRgn4vvln2ShqhsGZAOFqUg+Nmt6fEJBrFYNYI=
+github.com/kryptokrates/nektar-tui v0.1.1-0.20261223140631-8932adff52cb h1:oEfphEiDYxPMZiMSE6OzpBDWwy9MRVmyuxKSTZRQF98=
+github.com/kryptokrates/nektar-tui v0.1.1-0.20261223140631-8932adff52cb/go.mod h1:Dz2+VpRgn4vvln2ShqhsGZAOFqUg+Nmt6fEJBrFYNYI=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lightwebinc/bbox v0.7.2 h1:7YkhrNFzdUuR0yOYAB3ZaJJNPQsFJdUDh3eRvBjIGbI=

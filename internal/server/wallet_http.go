@@ -19,6 +19,7 @@ func (a *App) registerWalletRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/wallet/utxos", a.withOperatorAuth(http.HandlerFunc(a.handleWalletUTXOs)))
 	mux.Handle("GET /v1/wallet/actions", a.withOperatorAuth(http.HandlerFunc(a.handleWalletActions)))
 	mux.Handle("GET /v1/wallet/ledger", a.withOperatorAuth(http.HandlerFunc(a.handleWalletLedger)))
+	a.registerWalletPaymentsRoutes(mux)
 	mux.Handle("POST /v1/wallet/sync", a.withOperatorAuth(http.HandlerFunc(a.handleWalletSync)))
 	mux.Handle("POST /v1/wallet/import", a.withOperatorAuth(http.HandlerFunc(a.handleWalletImport)))
 	mux.Handle("POST /v1/wallet/fund-desktop", a.withOperatorAuth(http.HandlerFunc(a.handleWalletFundDesktop)))

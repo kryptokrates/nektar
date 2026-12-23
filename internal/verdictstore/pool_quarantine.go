@@ -14,20 +14,21 @@ import (
 	"github.com/kryptokrates/nektar-core/chain"
 	"github.com/kryptokrates/nektar-core/core"
 	ngguard "github.com/kryptokrates/nektar-core/guard"
-	"github.com/lightwebinc/bcommon/guard"
+	"github.com/kryptokrates/nektar-core/store"
 	"github.com/kryptokrates/nektar/internal/ilangpack"
 	"github.com/kryptokrates/nektar/internal/judge"
+	"github.com/lightwebinc/bcommon/guard"
 )
 
 const (
-	CommunityPoolShard             = "community-md-pool"
-	kvPoolSubmissions              = "verdictstore:pool:submissions:v1"
-	kvPoolUsedEndorseTxIDs         = "verdictstore:pool:used_txids:v1"
-	DefaultPoolMinUniquePayers     = 3
-	DefaultPoolMinSettledSats      = 75
-	DefaultPoolMinEndorsementSats  = 25
-	MainnetPoolMinEndorsementSats  = 1_000
-	MainnetPoolMinSettledSats      = 3_000
+	CommunityPoolShard            = "community-md-pool"
+	kvPoolSubmissions             = "verdictstore:pool:submissions:v1"
+	kvPoolUsedEndorseTxIDs        = "verdictstore:pool:used_txids:v1"
+	DefaultPoolMinUniquePayers    = 3
+	DefaultPoolMinSettledSats     = 75
+	DefaultPoolMinEndorsementSats = 25
+	MainnetPoolMinEndorsementSats = 1_000
+	MainnetPoolMinSettledSats     = 3_000
 )
 
 var poolBasePublicBans = []string{
@@ -116,11 +117,11 @@ type CommunityPoolSubmission struct {
 	UniqueInputPKHs   []string `json:"uniqueInputPkhs,omitempty"`
 	UniqueParentTxIDs []string `json:"uniqueParentTxids,omitempty"`
 	EndorsementTxIDs  []string `json:"endorsementTxIds,omitempty"`
-	SelfTipDetected bool     `json:"selfTipDetected,omitempty"`
-	Status          string   `json:"status"` // "quarantined" | "promoted" | "blocked"
-	LastVerdict     string   `json:"lastVerdict,omitempty"`
-	ReceiptToken    string   `json:"receiptToken,omitempty"`
-	SubmittedAt     int64    `json:"submittedAt"`
+	SelfTipDetected   bool     `json:"selfTipDetected,omitempty"`
+	Status            string   `json:"status"` // "quarantined" | "promoted" | "blocked"
+	LastVerdict       string   `json:"lastVerdict,omitempty"`
+	ReceiptToken      string   `json:"receiptToken,omitempty"`
+	SubmittedAt       int64    `json:"submittedAt"`
 }
 
 // CommunityPoolEvalResult returns the deterministic Mangle verdict + nektarr1.* receipt for quarantine promotion.
@@ -462,6 +463,20 @@ func (s *Store) EndorseCommunityNoteWithBSV(ctx context.Context, in EndorsePoolN
 		return nil, fmt.Errorf("verdictstore: persist pool submission: %w", sErr)
 	}
 	s.mu.Unlock()
+	if s.mem != nil && s.mem.Chain() != nil {
+		if _, selfPub, pErr := core.ParseStrictCompressedPubKey(s.mem.Chain().IdentityPubHex()); pErr == nil {
+			if strings.EqualFold(hex.EncodeToString(core.Hash160(selfPub)), sub.AuthorPKHHex) {
+				_ = s.mem.DB().RecordPayment(store.PaymentRecord{
+					Direction: store.PaymentDirIn,
+					Sats:      paidSats,
+					Space:     CommunityPoolShard,
+					OfferID:   id,
+					TxID:      pv.TxID,
+					Kind:      store.PaymentKindPool,
+				})
+			}
+		}
+	}
 	return &sub, nil
 }
 

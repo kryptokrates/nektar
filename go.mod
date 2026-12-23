@@ -8,7 +8,7 @@ require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/kardianos/service v1.3.0
-	github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223113909-8295cc52eea5
+	github.com/kryptokrates/nektar-core v1.3.0-rc.2.0.20261223140313-56c36b466f69
 	github.com/lightwebinc/bcommon v0.40.0
 	github.com/lightwebinc/bstore v0.40.0
 	github.com/lightwebinc/overlay-bridge v0.18.2
@@ -64,7 +64,7 @@ require (
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
-	github.com/kryptokrates/nektar-tui v0.1.1-0.20261223135626-897847c8a749 // indirect
+	github.com/kryptokrates/nektar-tui v0.1.1-0.20261223140631-8932adff52cb // indirect
 	github.com/lightwebinc/bbox v0.7.2 // indirect
 	github.com/lightwebinc/bdns v0.4.2 // indirect
 	github.com/lightwebinc/beefcat v0.2.3 // indirect

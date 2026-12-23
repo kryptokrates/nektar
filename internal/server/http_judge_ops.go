@@ -97,6 +97,7 @@ func (a *App) handleAdjudicate(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityAuthErr(w, err)
 		return
 	}
+	a.recordAnswerPayment(r.Context(), in.Shard, in.PaidTxID, in.PaidSats)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -176,6 +177,7 @@ func (a *App) handleAdjudicateBatch(w http.ResponseWriter, r *http.Request) {
 		writeCapabilityAuthErr(w, err)
 		return
 	}
+	a.recordAnswerPayment(r.Context(), in.Shard, in.PaidTxID, in.PaidSats)
 	writeJSON(w, http.StatusOK, res)
 }
 

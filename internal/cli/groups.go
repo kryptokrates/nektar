@@ -60,9 +60,9 @@ func addWorkspaceGroups(root *cobra.Command, h Handlers) {
 	root.AddCommand(
 		buildBrainGroup(h),
 		buildRulesGroup(h),
-		buildProofsGroup(h),
+		buildReceiptsGroup(h),
 		buildAgentsGroup(h),
-		buildHiddenReceiptsGroup(h),
+		buildHiddenProofsGroup(h),
 		buildHiddenHistoryGroup(h),
 	)
 }
@@ -171,18 +171,18 @@ func (o rulesFlagOpts) toArgs() []string {
 	return args
 }
 
-func buildProofsGroup(h Handlers) *cobra.Command {
+func buildReceiptsGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
-		Use:     "proofs",
-		Aliases: []string{"proof-cards"},
-		Short:   "Offline verification, Proof Cards, PR proofs, traces & Law Book ledger",
+		Use:     "receipts",
+		Aliases: []string{"receipt"},
+		Short:   "Offline verification, HTML receipts, PR proofs, traces & Law Book ledger",
 		GroupID: groupWorkspace,
 	}
 	grp.AddCommand(
 		legacyLeaf("verify", "Verify .proof.html, .receipt.json, signed .zip, or nektarr1.* offline", h.Verify),
-		legacyLeaf("proof", "Open your latest self-verifying .proof.html Proof Card", h.Proof),
-		legacyLeaf("share", "Preview Shared vs. Private secrets & save a .proof.html Proof Card", h.Share),
-		legacyLeaf("adopt", "Verify a .proof.html or .zip offline & adopt the fix", h.Adopt),
+		legacyLeaf("proof", "Export & open your latest shareable HTML receipt", h.Proof),
+		legacyLeaf("share", "Preview Shared vs. Private secrets & export a shareable HTML receipt", h.Share),
+		legacyLeaf("adopt", "Verify an HTML receipt or .zip offline & adopt the fix", h.Adopt),
 		legacyLeaf("pr", "Attach or verify a secret-safe Agent Work Proof on a GitHub PR", h.PR),
 		legacyLeaf("retract", "Inspect or retract an anchored artifact via its witness UTXO", h.Retract),
 		legacyLeaf("traces", "Inspect hash-chained transition records and lineage", h.Trace),
@@ -191,20 +191,22 @@ func buildProofsGroup(h Handlers) *cobra.Command {
 	return grp
 }
 
-func buildHiddenReceiptsGroup(h Handlers) *cobra.Command {
+func buildHiddenProofsGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
-		Use:     "receipts",
-		Aliases: []string{"receipt"},
-		Short:   "Legacy alias for `nektar proofs`",
+		Use:     "proofs",
+		Aliases: []string{"proof-cards"},
+		Short:   "Legacy alias for `nektar receipts`",
 		Hidden:  true,
 	}
 	grp.AddCommand(
 		legacyLeaf("verify", "Verify offline", h.Verify),
-		legacyLeaf("proof", "Open Proof Card", h.Proof),
-		legacyLeaf("share", "Save Proof Card", h.Share),
+		legacyLeaf("proof", "Export HTML receipt", h.Proof),
+		legacyLeaf("share", "Save HTML receipt", h.Share),
 		legacyLeaf("adopt", "Adopt verified fix", h.Adopt),
 		legacyLeaf("pr", "GitHub PR proof", h.PR),
 		legacyLeaf("retract", "Retract anchored artifact", h.Retract),
+		legacyLeaf("traces", "Inspect hash-chained transition records", h.Trace),
+		legacyLeaf("ledger", "Inspect Law Book history or export signed .zip", h.Ledger),
 	)
 	return grp
 }

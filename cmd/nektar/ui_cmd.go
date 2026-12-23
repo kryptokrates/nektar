@@ -58,7 +58,7 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 			if _, err := runSelfCLICaptured(ctx, "proof"); err != nil {
 				return "", err
 			}
-			return "Opened latest offline .proof.html Proof Card", nil
+			return "Exported & opened latest shareable HTML receipt", nil
 		},
 		CopyHandoff: func(ctx context.Context) (string, error) {
 			if _, err := runSelfCLICaptured(ctx, "handoff", "-copy"); err != nil {

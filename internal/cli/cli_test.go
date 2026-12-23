@@ -78,12 +78,12 @@ func TestCobraNounVerbTreeAndHiddenCompatAliases(t *testing.T) {
 		{[]string{"rules", "test", "git push --force"}, "protect", "--test"},
 		{[]string{"rules", "packs"}, "rules", "--packs"},
 		{[]string{"rules", "assert", "-shard", "finance"}, "assert", "-shard"},
-		{[]string{"proofs", "verify", "-offline"}, "verify", "-offline"},
-		{[]string{"proofs", "proof", "-open"}, "proof", "-open"},
-		{[]string{"proofs", "traces"}, "trace", ""},
-		{[]string{"proofs", "ledger", "export"}, "ledger", "export"},
-		// Hidden backward-compat workspace aliases (`receipts`, `history`).
 		{[]string{"receipts", "verify", "-offline"}, "verify", "-offline"},
+		{[]string{"receipts", "proof", "-open"}, "proof", "-open"},
+		{[]string{"receipts", "traces"}, "trace", ""},
+		{[]string{"receipts", "ledger", "export"}, "ledger", "export"},
+		// Hidden backward-compat workspace aliases (`proofs`, `history`).
+		{[]string{"proofs", "verify", "-offline"}, "verify", "-offline"},
 		{[]string{"history", "traces"}, "trace", ""},
 		{[]string{"agents"}, "agents_list", ""},
 		{[]string{"agents", "setup", "claude"}, "setup", "claude"},

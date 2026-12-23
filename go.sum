@@ -133,6 +133,8 @@ github.com/kryptokrates/nektar-tui v0.1.1-0.20261223122826-b62cba10a265 h1:8wCcU
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223122826-b62cba10a265/go.mod h1:Dz2+VpRgn4vvln2ShqhsGZAOFqUg+Nmt6fEJBrFYNYI=
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223124020-e1cd2770b7ed h1:NLJj7PYEWAH2Ek+4R5pI7nhrulG37E/b+Z4TChKfKiw=
 github.com/kryptokrates/nektar-tui v0.1.1-0.20261223124020-e1cd2770b7ed/go.mod h1:Dz2+VpRgn4vvln2ShqhsGZAOFqUg+Nmt6fEJBrFYNYI=
+github.com/kryptokrates/nektar-tui v0.1.1-0.20261223124528-4799071291ad h1:mDkXiQWOUB+/v986NCH8VUAjnYrROLSkEtEKaDuN41k=
+github.com/kryptokrates/nektar-tui v0.1.1-0.20261223124528-4799071291ad/go.mod h1:Dz2+VpRgn4vvln2ShqhsGZAOFqUg+Nmt6fEJBrFYNYI=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lightwebinc/bbox v0.7.2 h1:7YkhrNFzdUuR0yOYAB3ZaJJNPQsFJdUDh3eRvBjIGbI=

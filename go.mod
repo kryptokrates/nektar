@@ -64,7 +64,7 @@ require (
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
-	github.com/kryptokrates/nektar-tui v0.1.1-0.20261223124020-e1cd2770b7ed // indirect
+	github.com/kryptokrates/nektar-tui v0.1.1-0.20261223124528-4799071291ad // indirect
 	github.com/lightwebinc/bbox v0.7.2 // indirect
 	github.com/lightwebinc/bdns v0.4.2 // indirect
 	github.com/lightwebinc/beefcat v0.2.3 // indirect

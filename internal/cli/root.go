@@ -173,7 +173,7 @@ func bindRootFlags(root *cobra.Command, opts *RootOptions, mainnet, testnet, hel
 	f.BoolVar(&opts.StreamJSON, "stream-json", false, "Stream live Brain activity as newline-delimited JSON")
 	f.BoolVar(&opts.AsJSON, "json", false, "Machine-readable JSON output (with -p)")
 	f.IntVar(&opts.Limit, "limit", 10, "Maximum Brain matches to return (with -p)")
-	f.StringVar(&opts.Tab, "tab", "home", "Initial cockpit tab (home|brain|rules|proofs|agents)")
+	f.StringVar(&opts.Tab, "tab", "home", "Initial cockpit tab (home|brain|rules|receipts|agents)")
 	f.BoolVar(&opts.NoAnim, "no-anim", false, "Skip the animated honey-droplet intro")
 	f.BoolVar(&opts.Inline, "inline", false, "Start cockpit in inline scrollback mode instead of alt-screen")
 	f.DurationVar(&opts.Refresh, "refresh", 5*time.Second, "Cockpit background refresh interval")
@@ -273,11 +273,11 @@ Core Commands:
 Workspace Groups:
   brain       Brain notes, Spaces, undo, handoff, ingest & materialize
   rules       System & project-space Rules, 1-click packs, live tester & pre-tool gate
-  proofs      Offline verification, Proof Cards, PR proofs, traces & Law Book ledger
+  receipts    Offline verification, HTML receipts, PR proofs, traces & Law Book ledger
   agents      Connected AI agents, hooks, Health (Doctor) & one-step setup
   system      Sync, doctor, backups, OS service, hubs, wallet & shell completion
 
-Inside 'nektar': 1-5 tabs · ←→ panes · ↑↓ select · t test rule · / search · : cmd · Shift+Tab mode · u undo · q quit.
+Inside 'nektar': Tab/1-5 tabs · ←→ panes · ↑↓ select · t test rule · / search · : cmd · Shift+Tab mode · u undo · q quit.
 Run 'nektar help --all' for the complete command reference.`)
 }
 
@@ -285,10 +285,10 @@ Run 'nektar help --all' for the complete command reference.`)
 func PrintUsageAll(w io.Writer, version string) {
 	PrintUsage(w, version)
 	_, _ = fmt.Fprintln(w, `
-All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar pr', 'nektar sync', 'nektar receipts', 'nektar history' still work):
+All Workspace Subcommands (legacy flat aliases like 'nektar protect', 'nektar pr', 'nektar sync', 'nektar proofs', 'nektar history' still work):
   brain     ask · remember · undo · ingest · materialize · handoff · demo
   rules     list · test · protect · packs · triggers · assert · add · policy · adjudicate · gate · eval · clearance
-  proofs    verify · proof · share · adopt · pr · retract · traces · ledger
+  receipts  verify · proof · share · adopt · pr · retract · traces · ledger
   agents    list · setup · doctor
   system    serve · sync · doctor · backup · service · hub · wallet · store · handle · upgrade · version · compact-traces · completion
 

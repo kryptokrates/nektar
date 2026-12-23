@@ -31,8 +31,12 @@ func TestEmbeddedTUIConfigEnablesSilentAutoBootAndRequiresZeroExternalBinary(t *
 	if cfg.InitialTab != tui.TabRules {
 		t.Fatalf("expected InitialTab=TabRules, got %v", cfg.InitialTab)
 	}
-	if cfg.StartEngines == nil || cfg.ConnectAgent == nil || cfg.SetMode == nil || cfg.TestRule == nil || cfg.OpenProofCard == nil {
+	if cfg.StartEngines == nil || cfg.ConnectAgent == nil || cfg.SetMode == nil || cfg.TestRule == nil ||
+		cfg.OpenProofCard == nil || cfg.ApplyPack == nil || cfg.CopyPRProof == nil || cfg.CopyHandoffSpace == nil || cfg.ExportMarkdown == nil {
 		t.Fatal("expected embedded cockpit host callbacks wired")
+	}
+	if strings.TrimSpace(cfg.CWD) == "" {
+		t.Fatal("expected embedded cockpit CWD populated for active-repo Space pinning")
 	}
 }
 
@@ -67,11 +71,36 @@ func TestApplyTUIRuleModeTransitions(t *testing.T) {
 		t.Fatal("expected OFFLINE sentinel set")
 	}
 
+	if _, err := applyTUIRuleMode(dataDir, tui.ModeOffline, "off"); err != nil {
+		t.Fatalf("ModeOffline off failed: %v", err)
+	}
+	if isOfflineMode(dataDir) {
+		t.Fatal("expected `:online` (`ModeOffline` arg='off') to clear OFFLINE sentinel")
+	}
+
+	if _, err := applyTUIRuleMode(dataDir, tui.ModeOffline, "on"); err != nil {
+		t.Fatalf("ModeOffline on failed: %v", err)
+	}
 	if _, err := applyTUIRuleMode(dataDir, tui.ModeGuardrail, ""); err != nil {
 		t.Fatalf("ModeGuardrail failed: %v", err)
 	}
 	if isOfflineMode(dataDir) {
 		t.Fatal("expected OFFLINE sentinel removed when returning to Guardrail")
+	}
+}
+
+func TestCmdStoreStatusAnswersCreatorC1ToC3(t *testing.T) {
+	t.Setenv("NEKTAR_ISOLATED_DAEMON", "1")
+	dir := t.TempDir()
+	out := captureOutput(t, func() {
+		if err := cmdStore([]string{"status", "-data-dir", dir, "-network", "memory"}); err != nil {
+			t.Fatalf("cmdStore status failed: %v", err)
+		}
+	})
+	for _, want := range []string{"(C1)", "(C2)", "(C3)", "Selective-disclosure"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected `nektar store status` output to contain %q, got:\n%s", want, out)
+		}
 	}
 }
 

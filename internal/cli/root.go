@@ -154,7 +154,7 @@ func NewRootCmd(version string, h Handlers) *cobra.Command {
 
 	root.AddGroup(
 		&cobra.Group{ID: groupCore, Title: "Core Commands:"},
-		&cobra.Group{ID: groupWorkspace, Title: "Workspace Groups (mirror Cockpit tabs):"},
+		&cobra.Group{ID: groupWorkspace, Title: "Workspace Groups (mirror 3 Cockpit views):"},
 		&cobra.Group{ID: groupSystem, Title: "System & Infrastructure:"},
 	)
 
@@ -173,7 +173,7 @@ func bindRootFlags(root *cobra.Command, opts *RootOptions, mainnet, testnet, hel
 	f.BoolVar(&opts.StreamJSON, "stream-json", false, "Stream live Brain activity as newline-delimited JSON")
 	f.BoolVar(&opts.AsJSON, "json", false, "Machine-readable JSON output (with -p)")
 	f.IntVar(&opts.Limit, "limit", 10, "Maximum Brain matches to return (with -p)")
-	f.StringVar(&opts.Tab, "tab", "home", "Initial cockpit tab (home|brain|rules|receipts|agents)")
+	f.StringVar(&opts.Tab, "tab", "now", "Initial cockpit view (now|brain|rules)")
 	f.BoolVar(&opts.NoAnim, "no-anim", false, "Skip the animated honey-droplet intro")
 	f.BoolVar(&opts.Inline, "inline", false, "Start cockpit in inline scrollback mode instead of alt-screen")
 	f.DurationVar(&opts.Refresh, "refresh", 5*time.Second, "Cockpit background refresh interval")
@@ -271,13 +271,11 @@ Core Commands:
   verify      Verify any .proof.html card, .receipt.json, signed .zip, or nektarr1.* token offline
 
 Workspace Groups:
-  brain       Brain notes, Spaces, undo, handoff, ingest & materialize
-  rules       System & project-space Rules, 1-click packs, live tester & pre-tool gate
-  receipts    Offline verification, HTML receipts, PR proofs, traces & Law Book ledger
-  agents      Connected AI agents, hooks, Health (Doctor) & one-step setup
-  system      Sync, doctor, backups, OS service, hubs, wallet & shell completion
+  brain       Brain notes, Spaces, undo, handoff, ingest & plain-Markdown exit
+  rules       Plain-English Rules, 1-click safety packs, live tester & pre-tool gate
+  system      Sync, doctor, backups, OS service, hubs, store & shell completion
 
-Inside 'nektar': Tab/1-5 tabs · ←→ panes · ↑↓ select · t test rule · / search · : cmd · Shift+Tab mode · u undo · q quit.
+Inside 'nektar': 1-3 views (Now · Brain · Rules) · ↑↓ select · J/K scroll · c handoff · p proof · t test · / search · Shift+Tab mode · q quit.
 Run 'nektar help --all' for the complete command reference.`)
 }
 

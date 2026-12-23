@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -88,11 +89,16 @@ func FormatUpSummary(v UpSummary, verbose bool) string {
 	return b.String()
 }
 
-// StatusSummary holds structured status data for `nektar status`.
+// StatusSummary holds structured status data for `nektar status` (6-line 'Now' glance card).
 type StatusSummary struct {
 	Running      bool
+	Offline      bool
 	Network      string
 	Mode         string
+	Space        string
+	AgentPulse   string
+	VaultSummary string
+	Blocked24h   int64
 	RulesURL     string
 	PID          int
 	BrainDetail  string
@@ -106,26 +112,49 @@ type StatusSummary struct {
 	SpendGuard   string
 }
 
-// FormatStatusSummary renders 3–4 calm plain-English status lines by default,
-// revealing identity keys, policy roots, ports, and wallet telemetry under --verbose.
+// FormatStatusSummary renders a zero-crypto 6-line 'Now' glance card by default,
+// revealing network profile, identity keys, policy roots, ports, and wallet telemetry under --verbose.
 func FormatStatusSummary(v StatusSummary, verbose bool) string {
 	mode := strings.TrimSpace(v.Mode)
 	if mode == "" {
 		mode = "Guardrail"
 	}
+	tags := []string{mode}
+	if v.Offline {
+		tags = append(tags, "Offline")
+	}
+	if netTag := nonDefaultNetworkTag(v.Network); netTag != "" {
+		tags = append(tags, netTag)
+	}
 	var b strings.Builder
 	if v.Running {
-		fmt.Fprintf(&b, "● nektar running (%s · %s)\n", v.Network, mode)
+		fmt.Fprintf(&b, "● nektar running (%s)\n", strings.Join(tags, " · "))
+	} else if netTag := nonDefaultNetworkTag(v.Network); netTag != "" {
+		fmt.Fprintf(&b, "○ nektar stopped (%s)\n", netTag)
 	} else {
-		fmt.Fprintf(&b, "○ nektar stopped (%s)\n", v.Network)
+		b.WriteString("○ nektar stopped\n")
+	}
+	if sp := strings.TrimSpace(v.Space); sp != "" && v.Running {
+		fmt.Fprintf(&b, "  Space   : %s (this repo)\n", sp)
+	}
+	if pulse := strings.TrimSpace(v.AgentPulse); pulse != "" {
+		fmt.Fprintf(&b, "  Agents  : %s\n", pulse)
 	}
 	if strings.TrimSpace(v.BrainDetail) != "" {
 		fmt.Fprintf(&b, "  Brain   : %s\n", strings.TrimSpace(v.BrainDetail))
 	} else if v.Running {
 		b.WriteString("  Brain   : idle\n")
 	}
+	if vault := strings.TrimSpace(v.VaultSummary); vault != "" {
+		fmt.Fprintf(&b, "  Vault   : %s\n", vault)
+	}
 	if len(v.ArmedClients) > 0 {
-		fmt.Fprintf(&b, "  Rules   : ARMED (%s)\n", strings.Join(v.ArmedClients, ", "))
+		blocked := ""
+		if v.Blocked24h > 0 {
+			blocked = fmt.Sprintf(" · %d blocked (24h)", v.Blocked24h)
+		}
+		fmt.Fprintf(&b, "  Rules   : ARMED (%s)%s · <140 ms hooks · 9 MCP tools · ≤1.8 KB\n",
+			strings.Join(v.ArmedClients, ", "), blocked)
 	} else if v.Running {
 		b.WriteString("  Rules   : running (run `nektar setup` to protect your AI agents)\n")
 	}
@@ -139,6 +168,9 @@ func FormatStatusSummary(v StatusSummary, verbose bool) string {
 	}
 
 	b.WriteString("\n")
+	if strings.TrimSpace(v.Network) != "" {
+		fmt.Fprintf(&b, "  Network   : %s\n", strings.TrimSpace(v.Network))
+	}
 	if v.Running && v.RulesURL != "" {
 		fmt.Fprintf(&b, "  Endpoint  : %s (pid %d)\n", v.RulesURL, v.PID)
 	}
@@ -158,6 +190,84 @@ func FormatStatusSummary(v StatusSummary, verbose bool) string {
 		fmt.Fprintf(&b, "  SpendCap  : %s\n", v.SpendGuard)
 	}
 	return b.String()
+}
+
+func nonDefaultNetworkTag(netName string) string {
+	switch strings.ToLower(strings.TrimSpace(netName)) {
+	case "", "main", "mainnet", "memory":
+		return ""
+	case "test", "testnet":
+		return "Testnet"
+	case "regtest":
+		return "Regtest"
+	default:
+		return strings.TrimSpace(netName)
+	}
+}
+
+// IsPositiveBalance reports whether a dynamic JSON/Go numeric value represents >0 sats.
+func IsPositiveBalance(v any) bool {
+	switch n := v.(type) {
+	case float64:
+		return n > 0
+	case uint64:
+		return n > 0
+	case int64:
+		return n > 0
+	case int:
+		return n > 0
+	default:
+		s := strings.TrimSpace(fmt.Sprintf("%v", v))
+		return s != "" && s != "0" && s != "<nil>"
+	}
+}
+
+// RepoSpaceSlug derives a clean project Space slug from cwd (returning "" for root/home paths).
+func RepoSpaceSlug(cwd string) string {
+	clean := strings.TrimSpace(cwd)
+	if clean == "" {
+		return ""
+	}
+	base := strings.ToLower(strings.TrimSpace(filepath.Base(filepath.Clean(clean))))
+	switch base {
+	case "", ".", "/", "\\":
+		return ""
+	}
+	var b strings.Builder
+	lastDash := false
+	for _, r := range base {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+			lastDash = false
+		case (r == '-' || r == '_' || r == '.') && b.Len() > 0 && !lastDash:
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// ProtectArgsForPack builds the `nektar protect ...` CLI arguments for arming a built-in safety pack
+// while syncing IDE pre-tool hooks.
+func ProtectArgsForPack(packID, effNet, dataDir string) []string {
+	args := []string{"protect"}
+	switch strings.ToLower(strings.TrimSpace(packID)) {
+	case "", "soul_baseline":
+	case "overnight_autopilot":
+		args = append(args, "--autopilot")
+	case "web_chat_shield":
+		args = append(args, "--web-shield")
+	default:
+		args = append(args, "--pack", strings.TrimSpace(packID))
+	}
+	if strings.TrimSpace(effNet) != "" {
+		args = append(args, "--network", strings.TrimSpace(effNet))
+	}
+	if strings.TrimSpace(dataDir) != "" {
+		args = append(args, "--data-dir", strings.TrimSpace(dataDir))
+	}
+	return args
 }
 
 // AgentSummary holds one row for `nektar agents`.

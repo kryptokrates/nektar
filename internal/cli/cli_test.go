@@ -190,6 +190,9 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 		Running:      true,
 		Network:      "main",
 		Mode:         "Guardrail",
+		Space:        "nektar",
+		AgentPulse:   "Claude Code: last hook 2m ago",
+		Blocked24h:   2,
 		RulesURL:     "http://127.0.0.1:18420",
 		PID:          40060,
 		BrainDetail:  "12 spaces · 0 drifted",
@@ -199,9 +202,47 @@ func TestQuietSteveJobsOutputDiet(t *testing.T) {
 		WalletAddr:   "165WeUda",
 		BalanceSats:  "0",
 	}, false)
-	for _, banned := range []string{"02abcdef", "deadbeef", "165WeUda", "0-sat", "18420"} {
+	for _, banned := range []string{"02abcdef", "deadbeef", "165WeUda", "0-sat", "18420", "(main"} {
 		if strings.Contains(stQuiet, banned) {
-			t.Errorf("quiet `nektar status` leaked verbose field %q:\n%s", banned, stQuiet)
+			t.Errorf("quiet `nektar status` leaked verbose/crypto field %q:\n%s", banned, stQuiet)
+		}
+	}
+	for _, want := range []string{"nektar (this repo)", "Claude Code: last hook 2m ago", "2 blocked (24h)", "<140 ms hooks · 9 MCP tools"} {
+		if !strings.Contains(stQuiet, want) {
+			t.Errorf("expected quiet `nektar status` 6-line Now glance card to contain %q:\n%s", want, stQuiet)
+		}
+	}
+
+	var helpBuf bytes.Buffer
+	PrintUsage(&helpBuf, "1.3.0-rc.2")
+	helpText := helpBuf.String()
+	if !strings.Contains(helpText, "1-3 views (Now · Brain · Rules)") {
+		t.Errorf("expected 3-view footer in `nektar --help`, got:\n%s", helpText)
+	}
+	for _, demoted := range []string{"\n  receipts ", "\n  agents ", "\n  wallet "} {
+		if strings.Contains(helpText, demoted) {
+			t.Errorf("default `nektar --help` should not surface demoted workspace %q:\n%s", demoted, helpText)
+		}
+	}
+
+	creatorSum := BuildStoreCreatorSummary(
+		true,
+		map[string]any{"verdictPriceSats": 25, "communityPoolMinPayers": 3, "communityPoolMinSats": 3000},
+		map[string]any{"network": "main", "balanceSats": "12500", "fundAddress": "1CreatorAddr"},
+		map[string]any{"submissions": []map[string]any{{"status": "promoted"}, {"status": "quarantined"}}},
+		[]string{"tax-de: vat_exempt(\"saas_eu\")"},
+	)
+	creatorText := FormatStoreCreatorStatus(creatorSum)
+	for _, want := range []string{
+		"IP & Privacy Boundary (C1)",
+		"Unmet Buyer Demand — UNPROVABLE Gaps (C2)",
+		"tax-de: vat_exempt(\"saas_eu\")",
+		"Oracle Pricing, Pool & Wallet Settlement (C3)",
+		"25 sats / answer",
+		"1 promoted · 1 quarantined",
+	} {
+		if !strings.Contains(creatorText, want) {
+			t.Errorf("expected FormatStoreCreatorStatus to answer C1-C3 with %q:\n%s", want, creatorText)
 		}
 	}
 }

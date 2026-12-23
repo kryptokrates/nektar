@@ -2,7 +2,7 @@
 subsystem: product-thesis
 status: calibrated
 owner: founder
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Nektar Product Thesis
@@ -23,12 +23,74 @@ updated: 2026-12-22
 
 If you run more than one AI agent — say `Claude Code` or `Cursor` during the day plus a 24/7 `Hermes` / `OpenClaw` assistant overnight — each tool keeps its own fragile `MEMORY.md` / `soul.md`. Knowledge gets rediscovered, notes silently go stale when the code changes, and any agent that reads an untrusted webpage, Telegram DM, or stranger-authored skill can rewrite its own memory or leak an API key. The model's "judgement" is the only thing standing between your agents and a poisoned brain — and **taste is not a security boundary**.
 
-## 2. Who It's For (First)
+## 2. Who It's For & What They Ask at Each Moment
 
-**The solo multi-agent power user:** runs a 24/7 assistant **and** daytime coding agents, already maintains `MEMORY.md` / `soul.md` by hand, and has been bitten at least once by a stale note, a sketchy skill, or a prompt injection.
+**Primary persona — the solo multi-agent power user:** runs a 24/7 assistant (`Hermes` / `OpenClaw`) **and** daytime coding agents (`Claude Code` / `Cursor` / `Codex` / `Gemini`), already maintains `MEMORY.md` / `soul.md` by hand, and has been bitten at least once by a stale note, a sketchy skill, or a prompt injection.
 
-- **Second wave — small teams:** share one slice of an agent's memory with a teammate or contractor (Pillar 3).
-- **Later — creators:** earn from specialist memory without handing out copies (Pillar 4).
+- **Second wave — small teams:** share one slice of an agent's memory with a teammate, contractor, or PR reviewer (Pillar 3).
+- **Later — creators (optional expansion):** earn from specialist memory without handing out copies (Pillar 4).
+
+A skeptical reader scanning `nektar.run`, an active user on Day 14, and an optional Live Oracle creator ask **completely different questions**. Mixing those moments — or building daily UX around pre-install Merkle skepticism or creator monetization — breaks both trust and retention.
+
+### 2.1 Moment A — Before Installing (60-Second Trust Gate)
+
+*Surfaces: [site/index.html](../../site/index.html), top of [README.md](../../README.md), and [site/docs/index.html](../../site/docs/index.html) `#start`.*
+
+1. **A0 — Concrete Tuesday pain & fit (must land in the first 5 seconds, before `#1–#4`):** *What real AI screw-up does this stop today without wrecking my workflow — and why isn't `CLAUDE.md`, `MEMORY.md`, or built-in IDE memory enough?*
+2. **A1 — Privacy & zero-crypto friction (two distinct fears):**
+   - *Exfiltration:* Do my notes, secrets, or prompts ever touch your servers or a blockchain? *(No — encrypted fragments stay on your machine, LLM API traffic is never proxied, default timestamping sends only a 32-byte anonymous fingerprint, and `--offline` disables even that.)*
+   - *Wallet/stigma friction:* Do I have to buy tokens, manage a wallet, sign up, or explain "blockchain" to my team? *(No account, no wallet, no tokens.)*
+3. **A2 — Cost, zero-lock-in exit & 60-second trial:** *Is local use \$0 forever? When does anything ever cost money? If `nektar.run` vanishes tomorrow, can I export back to plain `.md` files and still verify old proofs offline? How do I test it in 60 seconds?* (`nektar setup` + `nektar demo -open`.)
+4. **A3 — Independent verification without vendor trust:** *Can an outsider verify a `.proof.html` Proof Card, `.zip` audit snapshot, or receipt 100% offline without trusting Nektar's servers?* (`nektar verify`, `nektar eval poison`.)
+5. **A4 — Two-sided failure posture:**
+   - *No reckless fail-open:* If Nektar crashes or lacks proof on a risky command or governed write, it stops (`DENIED` / `UNPROVABLE`) — never guesses.
+   - *No editor-freezing annoyance:* Read-only `<140 ms` memory prefetch fails open on timeout so typing never stalls, and any block names the exact rule that fired.
+
+### 2.2 Moment B — While Actually Using Nektar (Day 1–30 Retention Gate)
+
+*Surfaces: `nektar` CLI status, MCP tool responses, pre-tool hook feedback, and `nektar doctor`.*
+
+Active users hit **Brain** (`remember` / `recall`) ~50× a day and hit a `DENIED` rule block ~1× a day. Daily UX must center on **Q1–Q7** (ranked by frequency and churn risk), not purely on hostile audit/block screens:
+
+1. **Q1 — Cross-agent continuity & liveness (solving "Silence by Design"):** *"Are all my agents actually wired in right now, and does `Claude Code` already know what `Cursor` or `Hermes` just solved without me re-explaining it?"* (`<20 ms` invisible hooks feel identical to broken hooks unless `nektar` status / `nektar doctor` and recall attribution make cross-agent pickups obvious.)
+2. **Q2 — Brain hygiene, drift & slop control:** *"What did my AI auto-save behind my back today, did it go stale when my code changed, and how do I kill a bad note in 5 seconds?"* (Answered by `<2 ms` live file-hash **Drift checks** labeling `FRESH` vs. `DRIFTED`/`STALE`, 14-day decay on uncorroborated `agent_unverified` notes, dead-end separation, the 5-minute `nektar undo` grace window, and `hygiene` `forget`/`refute`.)
+3. **Q3 — Project / `Space` bleed:** *"Which `Space` am I in right now — is Client A's repo bleeding into Client B or my personal `Hermes` chat?"* (Explicit `Space` scoping across CLI, MCP, and prefetch.)
+4. **Q4 — Forgotten secrets (not just intentional `[!LOCK]`):** *"My agent or I just touched `.env` or pasted an API key without wrapping it in `> [!LOCK]` — can search, chat bots, or sync see it?"* (**Locked Vault** isolates `> [!LOCK]` passages; **Secret Doors** auto-swap forgotten inline tokens into `{{NAME}}` `bsecret://` placeholders; `nektar share -preview` shows an explicit **Shared vs. Private** diff before anything leaves the machine.)
+5. **Q5 — Context-window (`/context`) & latency tax:** *"Is Nektar bloating my prompt tokens with giant MCP schemas and old notes, or slowing down my coding loop?"* (Compact unified **9-tool** MCP surface, `1,800`-byte stale-filtered prefetch cap, `<140 ms` pre-hook ceiling, `<5 ms` local search.)
+6. **Q6 — 10-second block escape hatch (daytime) & overnight summary (24/7):**
+   - *At the keyboard:* *"Why did it say `DENIED` / `UNPROVABLE` (`REFUSED-POLICY`), which exact rule fired or fact was missing, and how do I fix or approve a legit task in 10 seconds without `nektar down`?"*
+   - *Morning check (`Hermes` / `OpenClaw`):* *"What did webpages, skills, or DMs try to write or run while I slept, and what did **Rules** block?"*
+7. **Q7 — Frictionless handoff & proof preview:** *"An agent hit a rate limit / I'm opening a PR — can I jump tools (`nektar handoff --copy`) or share a `.proof.html` Proof Card / PR proof (`nektar proof`, `nektar pr`) knowing zero private context slipped in?"*
+
+### 2.3 Moment C — Quarantined Creator Tab Only (Pillar 4 Expansion)
+
+*Surfaces: `nektar store` and [site/docs/index.html](../../site/docs/index.html) `#creators` — never mixed into the front-door pitch.*
+
+Drop *"How much money did I make selling my fragments?"* everywhere: 98% of users never arrive to monetize notes, front-door monetization triggers fear **A1**, and Nektar intentionally removed static fragment/`.zip` sales (which suffer instant copy-piracy). For the ~2% running **Live Oracles** or **Community Pools**, questions fire in this order:
+
+1. **C1 — Private Brain & IP non-exposure:** *"Can outside agents pay per check (`BRC-105` HTTP 402) without my raw notes, full rulebook, or **Locked Vault** ever leaving my machine?"* (Selective-disclosure `nektarr1.*` receipts default to `Public` ceiling; **Locked Vault** is always rejected.)
+2. **C2 — Unmet buyer demand (`UNPROVABLE` gap signal):** *"Which paid queries returned `UNPROVABLE` this week so I know what high-value facts or rules to add next?"*
+3. **C3 — Settled queries, satoshi earnings & node health:** *"How many paid checks settled, what did my Live Oracle earn net of fees under `SpendGuard`, and are my `--tunnel` and wallet healthy?"*
+
+### 2.4 Surface Routing Matrix
+
+| Surface | Target Persona & Moment | Must Answer Clearly | Must Quarantine / Omit |
+|---|---|---|---|
+| [site/index.html](../../site/index.html) & top of [README.md](../../README.md) | Skeptical builder (60s gate) | **A0–A4** (Tuesday pain, local/zero-wallet privacy, \$0 + plain-`.md` exit + 60s `nektar demo -open`, offline proof, fail-closed safety) | Raw crypto/BSV jargon, wire tier integers (`0`/`25`/`80`), creator earnings |
+| `nektar` CLI, MCP, hooks & [docs/GUIDE.md](../GUIDE.md) | Active user (Day 1–30) | **Q1–Q7** (agent hook liveness, drift/slop/5m `undo`, active `Space`, **Locked Vault** + **Secret Doors**, low token/latency tax, 10s rule diagnosis, `share -preview` / `handoff`) | Repeated onboarding pitches or unprompted wallet prompts |
+| `nektar store` & `/docs#creators` | Specialist creator (2% opt-in) | **C1–C3** (selective-disclosure IP safety, `UNPROVABLE` demand gaps, settled sats & tunnel health) | Any claim of static fragment/`.zip` selling |
+
+### 2.5 Terminal Cockpit & CLI UX Contract (3 Flat Views, Zero Toggling)
+
+Typing `nektar` in a terminal must answer **Q1–Q7** immediately without nested sidebars, crypto chrome, or multi-pane toggle mazes:
+
+- **Instant warm start & `cwd` Space pinning:** Opens in `0 ms` whenever local daemons are already running (the animated intro runs only while cold-starting stopped daemons) and auto-pins to the current directory's `Space` (**Q3**). Header badges show `[OFFLINE]` or `[TESTNET]` only when non-default — never a permanent `MAIN` chain badge.
+- **Strictly 3 flat views (`1 Now` · `2 Brain` · `3 Rules`) — zero nested left sidebars:**
+  1. **`1 Now` (default):** Left Unified Live Stream (`Needs You` approvals, 5-minute `u` undo countdowns, `[DRIFTED]` warnings, and unrestarted agents pinned above a plain-English cross-agent & overnight activity feed — zero raw Mangle atoms) + Right Calm Glance Rail (live per-agent hook freshness **Q1**, **Locked Vault** + secret-free **Secret Door** `{{NAME}}` handles **Q4**, `<140 ms` / `9-tool` / `<= 1.8 KB` footprint **Q5**, 24h **Rules** summary **Q6**, and 1-key `c` Handoff / `p` Proof preview **Q7**).
+  2. **`2 Brain`:** 2-pane `Notes, Files & Secret Doors │ Full Scrollable Reader + inline history` scoped to the active `Space` by default (`S` switches Spaces; `/` searches current `Space` first with 1-key toggle to all Spaces), preserving `[DRIFTED]` / `[UNVERIFIED]` badges (**Q2**) and binding `Backspace`/`x` to forget bad notes even after the 5-minute undo window.
+  3. **`3 Rules`:** 2-pane `1-Click Local Safety Packs + Active System & Space Rules │ Plain-English "Why & 10s Fix" + Live Tester (t)`. `Shift+Tab` toggles strictly `Guardrail ↔ Strict` (moving `:freeze` and `:offline` to explicit `:` palette commands so nobody freezes edits or cuts network sync by accident), and pack toggles always sync IDE hooks.
+- **Inline overlays instead of extra tabs:** `d` opens a dismissible merged `:18420` + `:18422` Doctor & Sync overlay; `p` opens a **Shared vs. Private** redaction preview before exporting `.proof.html` or copying PR Markdown; `:export` materializes plain `.md` files (**A2**); narrow IDE split terminals (`<88` cols) auto-expand the selected item's detail inline (zero `o` expand toggle).
+- **100% pure Brain & Rules cockpit + CLI parity:** `nektar-tui` contains zero wallet tabs, `$ sell` prompts, `SPV Tip` / `Overlay Hubs` panels, or BSV-only packs. Non-interactive `nektar status`, `--line`, `-p`, and `--help` mirror the same zero-crypto 3-view model, while `nektar store status` owns **C1–C3** on the CLI for optional **Live Oracle** creators.
 
 ## 3. What Nektar Does — The Wedge
 
@@ -51,6 +113,12 @@ Supporting features, not the headline:
 | **`Public`** | Anyone you share with (stays local until you export/publish) | Reusable Brain-Packs, Proof Cards, and base Rule bans (placed at the lowest layer only so higher zones can never bypass them — nothing leaves your machine unless you export or publish it). |
 | **`Working Memory`** | Your connected local agents only | Everyday private notes shared across your agents, on your machine. |
 | **`Locked Vault`** | You only (`> [!LOCK]`) | Passwords, API keys, sensitive passages — hidden from search, blocked from chat bots, redacted on every export. |
+
+### Cost & Zero-Lock-In Exit Guarantee
+
+- **Local mode is \$0 and MIT-licensed forever:** Local **Brain**, **Rules**, offline proofs, **Handoff Keys**, opt-in encrypted **Device sync**, and Hub-sponsored **Timestamping** require zero account, zero subscription, and zero wallet. Wallets/satoshis only ever enter if you choose to self-host an on-chain Hub (`nektar hub up`) or buy/sell specialist answers on the optional Creator Exchange (`nektar store`).
+- **Plain-Markdown exit in one command:** Encrypted local fragments never trap your notes. `nektar materialize ~/Notes -format md` (or `-format obsidian`, plus `-unseal` when you explicitly want **Locked Vault** blocks written out in plaintext) reconstructs clean folders with `[[wikilinks]]` and `#tags` requiring zero Nektar plugins.
+- **Offline survival if `nektar.run` disappears tomorrow:** Pass `--offline` (`NEKTAR_OFFLINE=1`) to cut all Hub traffic immediately. Existing `.proof.html` **Proof Cards**, `.receipt.json` bundles, and `.zip` **Law Book** snapshots continue to verify 100% offline forever via the standalone MIT-licensed pure-Go/WASM `nektar verify` engine.
 
 ### Spec Card Map
 
@@ -88,9 +156,9 @@ Only measurable, reproducible claims belong here.
 ## 6. Hard Non-Goals & Anti-Drift Boundaries
 
 - **One product across daytime and 24/7 agents:** Do not split developer IDEs (`Claude Code`/`Cursor`/`Codex`) and 24/7 assistants (`Hermes`/`OpenClaw`) into separate products — uniting one protected brain across both is the core wedge.
-- **Rules protect Brain:** Do not pitch an abstract standalone "decision engine"; **Rules** protect Brain integrity and safe imports.
-- **BSV stays out of the headline:** Pillar 4 is an optional creator expansion. Lead every outsider surface with **Brain & Rules**.
-- **Removed off-thesis surface (do not reintroduce):** Autonomous AI crypto-banking (`internal/vault` 2-of-2 spend cages, `internal/spendpolicy` BRC-181 allowances, `internal/capmanifest` BRC-179, `internal/automaton` L1 state covenants) has been deleted and is blocked from reintroduction by `TestArchNoOffThesisPackagesReintroduced`.
+- **Rules protect Brain (never a standalone compliance-cop UX):** Do not pitch an abstract standalone "decision engine" or build daily UX exclusively around `DENIED` blocks and hostile audits; users hit **Brain** continuity and drift/slop hygiene (`Q1`–`Q5`, `Q7`) 50× more often than rule blocks (`Q6`).
+- **BSV & monetization stay out of the front door:** Pillar 4 (`C1`–`C3`) is an optional creator expansion quarantined to `nektar store` and `/docs#creators`. Lead every outsider surface with **Brain & Rules**, never mix *"protect my private memory"* with *"make money selling fragments"*, and never expose raw Access Zone wire integers (`0`/`25`/`80` or `"Tier-80"`) in user copy.
+- **Removed off-thesis surface (do not reintroduce):** Autonomous AI crypto-banking (`internal/vault` 2-of-2 spend cages, `internal/spendpolicy` BRC-181 allowances, `internal/capmanifest` BRC-179, `internal/automaton` L1 state covenants) and commercial `.zip` fragment selling have been deleted and are blocked from reintroduction by `TestArchNoOffThesisPackagesReintroduced`.
 
 ## 7. Honesty Invariants
 

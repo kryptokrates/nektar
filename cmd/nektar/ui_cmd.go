@@ -33,11 +33,13 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 	if refresh <= 0 {
 		refresh = 5 * time.Second
 	}
+	cwd, _ := os.Getwd()
 
 	return tui.Config{
 		Version:            buildinfo.CleanVersion(),
 		Network:            effNet,
 		DataDir:            resolvedDir,
+		CWD:                cwd,
 		JudgeURL:           judgeURL,
 		JudgeToken:         judgeTok,
 		MemoryURL:          "http://" + companionAddrForNetwork(effNet),
@@ -54,11 +56,31 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 		SetMode: func(_ context.Context, mode tui.RuleMode, arg string) (string, error) {
 			return applyTUIRuleMode(resolvedDir, mode, arg)
 		},
+		ApplyPack: func(ctx context.Context, packID string) (string, error) {
+			if _, err := runSelfCLICaptured(ctx, cli.ProtectArgsForPack(packID, effNet, opts.DataDir)...); err != nil {
+				return "", err
+			}
+			return "Armed " + packID + " & synced IDE hooks", nil
+		},
 		OpenProofCard: func(ctx context.Context) (string, error) {
 			if _, err := runSelfCLICaptured(ctx, "proof"); err != nil {
 				return "", err
 			}
-			return "Exported & opened latest shareable HTML receipt", nil
+			return "Exported & opened latest offline .proof.html Proof Card", nil
+		},
+		CopyPRProof: func(ctx context.Context, space string) (string, error) {
+			pArgs := []string{"pr", "--md"}
+			if clean := strings.TrimSpace(space); clean != "" {
+				pArgs = append(pArgs, "--space", clean)
+			}
+			out, err := runSelfCLICaptured(ctx, pArgs...)
+			if err != nil {
+				return "", err
+			}
+			if err := tui.CopyToClipboard(ctx, string(out)); err != nil {
+				return "", err
+			}
+			return "Copied secret-safe PR Proof Markdown to clipboard", nil
 		},
 		CopyHandoff: func(ctx context.Context) (string, error) {
 			if _, err := runSelfCLICaptured(ctx, "handoff", "-copy"); err != nil {
@@ -66,27 +88,48 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 			}
 			return "Copied secret-safe handoff packet to clipboard", nil
 		},
+		CopyHandoffSpace: func(ctx context.Context, space string) (string, error) {
+			hArgs := []string{"handoff", "-copy"}
+			if clean := strings.TrimSpace(space); clean != "" {
+				hArgs = append(hArgs, "-space", clean)
+			}
+			if _, err := runSelfCLICaptured(ctx, hArgs...); err != nil {
+				return "", err
+			}
+			return "Copied secret-safe handoff packet for " + strings.TrimSpace(space), nil
+		},
+		ExportMarkdown: func(ctx context.Context, space, outDir string) (string, error) {
+			mArgs := []string{"materialize", outDir, "-format", "md"}
+			if clean := strings.TrimSpace(space); clean != "" {
+				mArgs = append(mArgs, "-space", clean)
+			}
+			if _, err := runSelfCLICaptured(ctx, mArgs...); err != nil {
+				return "", err
+			}
+			return "Exported plain Markdown to " + outDir, nil
+		},
 		StartEngines: func(ctx context.Context) (string, error) {
-			info, err := ensureBackgroundDaemon(ctx, backgroundDaemonOpts{Network: effNet, DataDir: opts.DataDir, Quiet: true})
+			bgOpts := backgroundDaemonOpts{Network: effNet, DataDir: opts.DataDir, Quiet: true}
+			info, err := ensureBackgroundDaemon(ctx, bgOpts)
 			if err != nil {
 				return "", err
 			}
 			selfExe, _ := os.Executable()
-			comp := ensureMemoryCompanionDaemon(ctx, selfExe, info, backgroundDaemonOpts{Network: effNet, DataDir: opts.DataDir, Quiet: true}, false)
-			if comp != nil && comp.Running {
+			if comp := ensureMemoryCompanionDaemon(ctx, selfExe, info, bgOpts, false); comp != nil && comp.Running {
 				return "Brain & Rules engines running", nil
 			}
 			return "Rules engine running", nil
 		},
 		ConnectAgent: func(ctx context.Context, agentID string) (string, error) {
 			setupArgs := []string{"setup", "--json"}
-			if clean := strings.TrimSpace(agentID); clean != "" {
+			clean := strings.TrimSpace(agentID)
+			if clean != "" {
 				setupArgs = append(setupArgs, clean)
 			}
 			if _, err := runSelfCLICaptured(ctx, setupArgs...); err != nil {
 				return "", err
 			}
-			if clean := strings.TrimSpace(agentID); clean != "" {
+			if clean != "" {
 				return "Connected & protected " + clean, nil
 			}
 			return "Connected & protected detected AI agents", nil
@@ -115,8 +158,6 @@ func buildTUIConfig(opts cli.RootOptions, autoStart bool) tui.Config {
 }
 
 func runSelfCLICaptured(ctx context.Context, args ...string) ([]byte, error) {
-	// Run interactive cockpit actions in a captured child process so stdout/stderr
-	// never leak onto Bubble Tea's active alt-screen.
 	selfExe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -135,29 +176,24 @@ func loadTUITriggers() []tui.TriggerStat {
 	raw := loadGateTriggerSummary()
 	out := make([]tui.TriggerStat, 0, len(raw))
 	for _, c := range raw {
-		out = append(out, tui.TriggerStat{
-			Category:   c.Category,
-			Allowed:    c.Allowed,
-			Blocked:    c.Blocked,
-			LastAtUnix: c.LastAtUnix,
-		})
+		out = append(out, tui.TriggerStat{Category: c.Category, Allowed: c.Allowed, Blocked: c.Blocked, LastAtUnix: c.LastAtUnix})
 	}
 	return out
 }
 
 func loadTUIDiscipline() tui.DisciplineInfo {
 	d := loadLocalDisciplineConfig("")
-	return tui.DisciplineInfo{
-		RequireVerify: d.RequireVerify,
-		TDD:           d.TDD,
-		FreezePaths:   d.FreezePaths,
-	}
+	return tui.DisciplineInfo{RequireVerify: d.RequireVerify, TDD: d.TDD, FreezePaths: d.FreezePaths}
 }
 
 func applyTUIRuleMode(dataDir string, mode tui.RuleMode, freezeArg string) (string, error) {
 	home := resolveProtectHome("")
 	offlineSentinel := filepath.Join(filepath.Clean(dataDir), "OFFLINE")
 	if mode == tui.ModeOffline {
+		if strings.EqualFold(strings.TrimSpace(freezeArg), "off") || strings.EqualFold(strings.TrimSpace(freezeArg), "online") {
+			_ = os.Remove(offlineSentinel)
+			return "Online mode: free 32-byte Hub timestamping resumed", nil
+		}
 		if err := os.MkdirAll(filepath.Dir(offlineSentinel), 0o700); err != nil {
 			return "", err
 		}
@@ -206,12 +242,10 @@ func runInteractiveHomeOpts(opts cli.RootOptions) error {
 	return tui.Run(ctx, cfg, tui.NewHTTPDataSource(cfg))
 }
 
-// runInteractiveHome parses legacy flag slices (`nektar status -i`, `nektar up --open`)
-// and opens the embedded cockpit directly with zero external binary dependencies.
 func runInteractiveHome(args []string) error {
 	fs := flag.NewFlagSet("nektar", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", "", "Data directory override")
-	tabFlag := fs.String("tab", "home", "Initial view")
+	tabFlag := fs.String("tab", "now", "Initial view (now|brain|rules)")
 	noAnim := fs.Bool("no-anim", false, "Skip intro animation")
 	inlineMode := fs.Bool("inline", false, "Inline scrollback renderer")
 	refresh := fs.Duration("refresh", 5*time.Second, "Auto-refresh interval")
@@ -220,12 +254,7 @@ func runInteractiveHome(args []string) error {
 		return err
 	}
 	return runInteractiveHomeOpts(cli.RootOptions{
-		DataDir: *dataDir,
-		Network: getNet(),
-		Tab:     *tabFlag,
-		NoAnim:  *noAnim,
-		Inline:  *inlineMode,
-		Refresh: *refresh,
+		DataDir: *dataDir, Network: getNet(), Tab: *tabFlag, NoAnim: *noAnim, Inline: *inlineMode, Refresh: *refresh,
 	})
 }
 
@@ -246,35 +275,28 @@ func runPrintModeOpts(opts cli.RootOptions) error {
 		limit = 10
 	}
 	return tui.RunPrint(ctx, ds, tui.PrintOptions{
-		Version: buildinfo.CleanVersion(),
-		Input:   input,
-		Limit:   limit,
-		AsJSON:  opts.AsJSON,
-		Out:     os.Stdout,
+		Version: buildinfo.CleanVersion(), Input: input, Limit: limit, AsJSON: opts.AsJSON, Out: os.Stdout,
 		VerifyFn: func(tok string, jsonOut bool) error {
-			vArgs := []string{tok}
 			if jsonOut {
-				vArgs = append(vArgs, "--json")
+				return cmdVerify([]string{tok, "--json"})
 			}
-			return cmdVerify(vArgs)
+			return cmdVerify([]string{tok})
 		},
 	})
 }
 
 func runStreamJSONOpts(opts cli.RootOptions) error {
 	cfg := buildTUIConfig(opts, false)
-	ds := tui.NewHTTPDataSource(cfg)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return ds.StreamEventsNDJSON(ctx, os.Stdout)
+	return tui.NewHTTPDataSource(cfg).StreamEventsNDJSON(ctx, os.Stdout)
 }
 
 func printStatusLine(dataDir, netName string) error {
 	cfg := buildTUIConfig(cli.RootOptions{DataDir: dataDir, Network: netName}, false)
-	ds := tui.NewHTTPDataSource(cfg)
 	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
 	defer cancel()
-	snap, err := ds.FetchSnapshot(ctx)
+	snap, err := tui.NewHTTPDataSource(cfg).FetchSnapshot(ctx)
 	if err != nil {
 		return err
 	}
@@ -291,10 +313,9 @@ func cmdAgentsList(args []string) error {
 		return err
 	}
 	cfg := buildTUIConfig(cli.RootOptions{DataDir: *dataDir, Network: getNet()}, false)
-	ds := tui.NewHTTPDataSource(cfg)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	snap, _ := ds.FetchSnapshot(ctx)
+	snap, _ := tui.NewHTTPDataSource(cfg).FetchSnapshot(ctx)
 	if *asJSON {
 		return printJSON(map[string]any{"ok": true, "armedRules": snap.ArmedRules, "agents": snap.Agents})
 	}

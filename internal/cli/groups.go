@@ -176,7 +176,7 @@ func buildReceiptsGroup(h Handlers) *cobra.Command {
 		Use:     "receipts",
 		Aliases: []string{"receipt"},
 		Short:   "Offline verification, HTML receipts, PR proofs, traces & Law Book ledger",
-		GroupID: groupWorkspace,
+		Hidden:  true,
 	}
 	grp.AddCommand(
 		legacyLeaf("verify", "Verify .proof.html, .receipt.json, signed .zip, or nektarr1.* offline", h.Verify),
@@ -226,9 +226,9 @@ func buildHiddenHistoryGroup(h Handlers) *cobra.Command {
 
 func buildAgentsGroup(h Handlers) *cobra.Command {
 	grp := &cobra.Command{
-		Use:     "agents",
-		Short:   "Connected AI agents, hooks & one-step setup",
-		GroupID: groupWorkspace,
+		Use:    "agents",
+		Short:  "Connected AI agents, hooks & one-step setup",
+		Hidden: true,
 		RunE: func(_ *cobra.Command, args []string) error {
 			if h.AgentsList != nil {
 				return h.AgentsList(args)
